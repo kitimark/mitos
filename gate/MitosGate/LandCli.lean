@@ -19,7 +19,7 @@ The snapshot is what a reader has already parsed from GitHub; this command parse
   "pr": 153,
   "event": { "kind": "gateDone", "pr": 153, "gate": "success" },   -- optional: who wakes
   "notes": [ { "pr": 153, "unread": ["dashboard"], "unmet": ["entry"],
-                "ownerMayDecide": true } ] }
+                "ownerMayDecide": true, "ownerWord": "stands" } ] }
 ```
 
 A pull request has the fields of `Land.Obs`: `pr`, `updatable`, `enforced`, `head`, `pushes` (each
@@ -32,9 +32,10 @@ ownerLand, said, about, approves}`, `{kind: ownerHold, said}`, `{kind: ownerSpok
 field says the safe thing: nothing is known, so nothing is covered, reviewed, approved or unkept.
 
 `notes` is optional and changes no decision. A note is `Snapshot.Note` of its pull request: the
-reads that failed, the parts of `rest` that are unmet, and `ownerMayDecide`, which is false only
-when the comments were read and hold no `/land` and no `/hold` of the owner's. Only `land-answers`
-reads it, to word an answer.
+reads that failed, the parts of `rest` that are unmet, `ownerMayDecide`, which is false only when
+the comments were read and hold no `/land` and no `/hold` of the owner's, and `ownerWord`, the
+`word` the pull request has once the failed reads succeed (absent: a read that the word is read
+from failed, so it is not known). Only `land-answers` reads it, to word an answer.
 
 The decision is `{"next": <pr or null>, "plan": ..., "step": ..., "word": ..., "wake": ...}`.
 `step` and `word` are there when the snapshot names `me` and `pr`, and `wake` when it names an
@@ -201,11 +202,13 @@ private def event : D Event := tagged
    ("ownerSpoke", ["pr"], fun j => return .ownerSpoke (← at' "pr" nat j))]
 
 private def note : D (Pr × MitosGate.Snapshot.Note) := fun j => do
-  obj ["pr", "unread", "unmet", "ownerMayDecide"] j
+  obj ["pr", "unread", "unmet", "ownerMayDecide", "ownerWord"] j
   return (← at' "pr" nat j,
     ⟨← at' "unread" (list (named (MitosGate.Snapshot.Unread.all.map fun u => (u.name, u)))) j,
      ← at' "unmet" (list (named (MitosGate.Snapshot.Unmet.all.map fun u => (u.name, u)))) j,
-     ← at' "ownerMayDecide" bool j⟩)
+     ← at' "ownerMayDecide" bool j,
+     ← opt "ownerWord" (named (MitosGate.Snapshot.ownerWords.map fun w =>
+        (MitosGate.Snapshot.ownerWordName w, w))) j⟩)
 
 structure Snapshot where
   prs : List Obs
@@ -296,9 +299,7 @@ def stepJson : Step → Json
   | .present head => kind "present" [("head", .str head)]
   | .stop why => stopJson why
 
-def wordName : OwnerWord → String
-  | .none => "none" | .held => "held" | .unnamed => "unnamed" | .spoke => "spoke"
-  | .stale => "stale" | .stands => "stands"
+def wordName : OwnerWord → String := MitosGate.Snapshot.ownerWordName
 
 def wakeJson : Wake → Json
   | .nobody => kind "nobody"

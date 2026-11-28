@@ -827,6 +827,59 @@ else
   bad "a pull request with no provenance entry: the answer names the missing entry" \
     "$(cat "$tmp/snap.err" "$tmp/no-entry.answers")"
 fi
+owner9() {
+  printf '{id: %s, user: {login: "owner"}, performed_via_github_app: null, created_at: "2026-11-14T%sZ", updated_at: "2026-11-14T%sZ", body: "%s"}' \
+    "$1" "$2" "${4:-$2}" "$3"
+}
+line_of() { "$bin" land-answers "$tmp/snap.json" 2>&1 | jq -r --argjson n "$1" '.answers[] | select(.pr == $n) | .line'; }
+word_of() { jq -c --argjson n "$1" '.notes[] | select(.pr == $n) | .ownerWord' "$tmp/snap.json"; }
+unread_answer() {
+  local name=$1 word=$2 want=$3 n=${4:-9}
+  if snap && [ "$(word_of "$n")" = "$word" ] && [ "$(line_of "$n")" = "$want" ]; then ok "$name"
+  else bad "$name" "word: $(word_of "$n")" "line: $(line_of "$n")" "$(cat "$tmp/snap.err")"; fi
+}
+land9=$(owner9 9001 08:00:00 "/land $q1")
+hold_line="Held by your /hold or an edited comment. Comment /land $q1 to go on."
+fresh
+said9 "$land9"
+rm "$d/protection.json"
+unread_answer "unread protection beside a /land that stands: no new comment is needed" '"stands"' \
+  "Held at $q1: a read failed (unread protection). The next run reads again, so no new comment is needed."
+fresh
+said9 "$land9, $(owner9 9002 08:01:00 wait)"
+rm "$d/protection.json"
+unread_answer "unread protection beside a later owner comment: both are named, and a new /land is asked for" '"spoke"' \
+  "Held at $q1: a read failed (unread protection), and your later comment paused it. Comment /land $q1 to go on."
+fresh
+said9 "$land9, $(owner9 9002 08:01:00 /hold)"
+unread_answer "the owner's /hold with every read is answered as the owner's hold" '"held"' "$hold_line"
+rm "$d/protection.json"
+unread_answer "unread protection beside the owner's /hold changes no word of that answer" '"held"' "$hold_line"
+fresh
+said9 "$(owner9 9001 08:00:00 "/land $q1" 08:00:05)"
+rm "$d/protection.json"
+unread_answer "unread protection beside an edited comment changes no word of that answer" '"held"' "$hold_line"
+fresh
+said9 "$(owner9 9001 08:00:00 "/land $p1")"
+jq --arg o "$p1" --arg h "$q1" '.[0] = [{timestamp: "2026-11-14T08:30:00Z", activity_type: "push",
+    actor: {login: "owner"}, before: $o, after: $h}, (.[0][0] | .after = $o)]' "$b/activity-9.json" >"$d/activity-9.json"
+rm "$d/protection.json"
+unread_answer "unread protection beside a /land typed before a push: both are named" '"stale"' \
+  "Held at $q1: a read failed (unread protection), and $q1 is new content since your /land. Comment /land $q1 to go on."
+fresh
+said9 "$(owner9 9001 08:00:00 /land)"
+rm "$d/protection.json"
+unread_answer "unread protection beside a bare /land on a kept path: both are named" '"unnamed"' \
+  "Held at $q1: a read failed (unread protection), and this PR touches a path you keep, which your /land does not approve. Comment /land $q1 to go on."
+fresh
+said9 "$land9, $(owner9 9002 08:01:00 wait)"
+rm "$d/activity-9.json"
+unread_answer "unread activity beside a later owner comment: the note has no word, and the answer promises nothing" null \
+  "Held at $q1: a read failed (unread activity). The next run reads again."
+fresh
+rm "$d/activity-7.json"
+unread_answer "a bare /land whose activity is unread is not called the owner's hold" null \
+  "Held at $p1: a read failed (unread activity). The next run reads again." 7
 fresh
 jq -n '[[{filename: "gate/Main.lean"}]]' >"$d/files-9.json"
 expect_land "a bare /land on a kept path: approves false, no entry, and its word is unnamed" "$me9" \

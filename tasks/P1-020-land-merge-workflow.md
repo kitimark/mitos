@@ -1806,9 +1806,10 @@ answer on #518 equalled the report already there, so `report` posted nothing for
   would no longer hold. The table names no repository, so the link's owner and name are not
   compared. `LinkedCellIsItsPullLink` and `OnlyALinkedCellIsNew` state the new arm.
 - **A note beside each observation.** `mitos-gate snapshot` also prints `notes`, one
-  `Snapshot.Note` per pull request: the reads that failed, the parts of `rest` that are unmet, and
+  `Snapshot.Note` per pull request: the reads that failed, the parts of `rest` that are unmet,
   `ownerMayDecide`, which is false only when the comments were read and hold no `/land` and no
-  `/hold` of the owner's. `land` decodes a note and decides nothing from it. `land-answers` words
+  `/hold` of the owner's, and `ownerWord` (round 3, below). `land` decodes a note and decides
+  nothing from it. `land-answers` words
   a held or not-admitted answer from it (`LandAnswer.named`). `reply`, `answers` and
   `Answer.lines` are unchanged, and an answer without a note keeps its line.
 - **One answer per `/land`.** Each answer carries `land`, the comment of the owner's newest
@@ -1820,6 +1821,26 @@ answer on #518 equalled the report already there, so `report` posted nothing for
 - **Round 2.** `commentId` decodes a word's position to its comment's id, in `handoff` and in
   `lands`. `completeWords` names the words of a read with nothing missing. The `/no-comments` pass
   at 33c939a deleted five comments and trimmed two.
+- **Round 3: the owner's word beside a failed read.** At 742b628 a held answer with a failed read
+  always ended "so no new comment is needed". That is false when the owner's own word also stops
+  the land. The note now carries `ownerWord`, the word the pull request has once the failed reads
+  succeed (`Snapshot.wordObs`). It is absent when a read that the word is read from failed: the
+  comments, the review comments, the reviews, the activity or the files. With the activity unread,
+  for example, a bare `/land` reads as a hold, so that word is not the owner's.
+  `OwnerWordIsTheCompleteReadsWord` and `OwnerWordNeedsItsReads` state both. The held answer
+  follows the word (`LandAnswer.ask`):
+  - `stands`: the answer names the read and says no new comment is needed.
+  - `spoke`, `stale` or `unnamed`: the answer names the read and the owner's reason, and ends
+    "Comment /land h to go on."
+  - `held`, a `/hold` or an edit: the answer is the one the hold has with every read complete, so
+    a failed read posts no new comment there (`AFailedReadChangesNoAnswerToTheOwnersHold`).
+  - no word: the answer names the read and says only "The next run reads again."
+
+  `NoNewCommentOnlyWhereTheLandStands` proves that the first answer is given only where a read
+  failed and every complete read with the same comments, review comments, reviews, activity and
+  files gives a `/land` that stands at this head. One case is left for #598: on a pull request
+  held by a `/hold` or an edit, a failed read of its own comments, review comments, reviews,
+  activity or files changes the answer to the no-word line and back, which is two comments.
 - **Not done here.** Closing the issues a land merge links (#509, second half) needs
   `issues: write` on `report`, which is a `land.yml` change with its pins in
   `Workflow/LandPins.lean`. Its cause is not tested: #505 was merged by `mitos-pr-updater[bot]`,

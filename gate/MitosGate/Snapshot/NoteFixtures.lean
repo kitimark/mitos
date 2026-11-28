@@ -7,7 +7,8 @@ namespace Fixture
 
 def noteOf (g : Global := g) (p : Pull := pull) (r : Reads := reads) : Note := note g p r git
 
-theorem aCompleteAdmittedReadNotesNothing : noteOf = ⟨[], [], true⟩ := by decide +kernel
+theorem aCompleteAdmittedReadNotesNothing : noteOf = ⟨[], [], true, some .stands⟩ := by
+  decide +kernel
 theorem eachFailedReadIsNoted :
     [(noteOf (g := { g with protection := none })).unread,
      (noteOf (g := { g with stacked := none })).unread,
@@ -52,6 +53,50 @@ theorem theOwnerDecidesByALandOrAHold :
      (noteOf (r := withComments [{ land with body := "/hold" }])).ownerMayDecide,
      (noteOf (r := { reads with comments := none })).ownerMayDecide] =
       [true, false, false, true, true] := by decide +kernel
+
+def unreadDashboard : Global := { g with verdictCells := none }
+def laterComment (body : String) : Speech.Comment :=
+  ⟨950, owner, none, 20261114080100, 20261114080100, body⟩
+def wordsAt (r : Reads) (p : Pull := pull) : Option Land.OwnerWord × Land.OwnerWord :=
+  ((note unreadDashboard p r git).ownerWord, (obs unreadDashboard p r git).word)
+
+theorem aStandingLandIsNotedBesideAFailedRead : wordsAt reads = (some .stands, .held) := by
+  decide +kernel
+theorem aLaterCommentIsNotedBesideAFailedRead :
+    wordsAt (withComments [land, laterComment "wait"]) = (some .spoke, .held) := by decide +kernel
+theorem aHoldIsNotedBesideAFailedRead :
+    wordsAt (withComments [land, laterComment "/hold"]) = (some .held, .held) := by decide +kernel
+theorem anEditIsNotedBesideAFailedRead :
+    wordsAt (withComments [{ question with updated := 20261114080100 }, land]) =
+      (some .held, .held) := by decide +kernel
+theorem aLandBeforeAPushIsNotedBesideAFailedRead :
+    wordsAt (withActivity (⟨"2026-11-14T08:30:00Z", "push", owner, hB, hC⟩ :: pushes))
+      { pull with head := hC } = (some .stale, .held) := by decide +kernel
+theorem aBareLandOnAKeptPathIsNotedBesideAFailedRead :
+    wordsAt (withComments [{ land with body := "/land" }]) = (some .unnamed, .held) := by
+  decide +kernel
+theorem noOwnerWordIsNotedBesideAFailedRead :
+    wordsAt (withComments [question]) = (some .none, .held) := by decide +kernel
+theorem theWordIsNotedOnlyWhereItsReadsSucceeded :
+    [(noteOf (g := { g with protection := none })).ownerWord,
+     (noteOf (g := { g with stacked := none })).ownerWord,
+     (noteOf (g := { g with verdictCells := none })).ownerWord,
+     (noteOf (r := { reads with comments := none })).ownerWord,
+     (noteOf (r := { reads with reviewComments := none })).ownerWord,
+     (noteOf (r := { reads with reviews := none })).ownerWord,
+     (noteOf (r := { reads with activity := none })).ownerWord,
+     (noteOf (r := { reads with files := none })).ownerWord,
+     (noteOf (r := { reads with checks := none })).ownerWord] =
+      [some .stands, some .stands, some .stands, none, none, none, none, none, some .stands] := by
+  decide +kernel
+theorem aBareLandWithoutTheActivityIsNoWord :
+    (noteOf (r := { withComments [{ land with body := "/land" }] with activity := none })).ownerWord =
+      none ∧
+    (wordObs g pull { withComments [{ land with body := "/land" }] with activity := none } git).word =
+      .held := by decide +kernel
+theorem eachWordHasTheNameLandPrints :
+    ownerWords.map ownerWordName = ["none", "held", "unnamed", "spoke", "stale", "stands"] := by
+  decide +kernel
 
 end Fixture
 

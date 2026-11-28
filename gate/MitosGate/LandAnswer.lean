@@ -13,8 +13,8 @@ as the workflow sees it: a teammate that is no delegate (`Shadow.outsider`). The
 plan merges is `apply`'s to answer, from the merge call's result.
 
 `named` is what `report` posts from: each answer with the snapshot's `Note` for its pull request,
-which names the failed read or the unmet part of `rest`, and with the comment of the owner's newest
-`/land`, so `report` answers each new `/land` once (#509, #520).
+which names the failed read, the owner's own word beside it and the unmet part of `rest`, and with
+the comment of the owner's newest `/land`, so `report` answers each new `/land` once (#509, #520).
 -/
 
 namespace MitosGate.LandAnswer
@@ -148,14 +148,41 @@ def clauseTextWith (n : Option Note) : Clause → String
     | _ => clauseText .rest
   | c => clauseText c
 
+inductive Ask
+  | nothing
+  | wait
+  | land
+  deriving DecidableEq
+
+def ask (note : Note) : Ask :=
+  if note.unread.isEmpty then .land
+  else
+    match note.ownerWord with
+    | some .stands => .nothing
+    | some .held | some .spoke | some .stale | some .unnamed => .land
+    | _ => .wait
+
+def Ask.text (h : Sha) : Ask → String
+  | .nothing => "The next run reads again, so no new comment is needed."
+  | .wait => "The next run reads again."
+  | .land => s!"Comment /land {h} to go on."
+
+def alsoText (h : Sha) : OwnerWord → String
+  | .spoke => ", and your later comment paused it"
+  | .stale => s!", and {h} is new content since your /land"
+  | .unnamed => ", and this PR touches a path you keep, which your /land does not approve"
+  | _ => ""
+
+def heldWhy (h : Sha) (note : Note) : String :=
+  if note.unread.isEmpty || note.ownerWord == some .held then
+    "Held by your /hold or an edited comment."
+  else
+    s!"Held at {h}: a read failed (unread {", ".intercalate (note.unread.map (·.name))}){(note.ownerWord.map (alsoText h)).getD ""}."
+
 def Answer.linesWith (n : Option Note) : Answer → List String
   | .held h =>
     match n with
-    | some note =>
-      if note.unread.isEmpty then
-        [s!"Held by your /hold or an edited comment. Comment /land {h} to go on."]
-      else
-        [s!"Held at {h}: a read failed (unread {", ".intercalate (note.unread.map (·.name))}). The next run reads again, so no new comment is needed."]
+    | some note => [s!"{heldWhy h note} {(ask note).text h}"]
     | none => (Answer.held h).lines
   | .notEligible ls =>
     [s!"Stopped: {", ".intercalate ((clauseOrder.filter ls.contains).map (clauseTextWith n))}."]
@@ -225,6 +252,22 @@ def AskedIsTheOwnersNewestLand : Prop :=
   ∀ (o : Obs) c, asked o = some c →
     (∃ m, Word.ownerLand m ∈ o.words ∧ m.said = 2 * c) ∧
       ∀ m, Word.ownerLand m ∈ o.words → m.said % 2 = 0 → m.said ≤ 2 * c
+
+def TheAskFollowsTheOwnersWord : Prop :=
+  ∀ note : Note,
+    (ask note = .nothing ↔ note.unread ≠ [] ∧ note.ownerWord = some .stands) ∧
+    (ask note = .land ↔ note.unread = [] ∨
+      note.ownerWord ∈ [some OwnerWord.held, some .spoke, some .stale, some .unnamed])
+
+def NoNewCommentOnlyWhereTheLandStands : Prop :=
+  ∀ g p r x, ask (Snapshot.note g p r x) = .nothing →
+    Snapshot.complete g p r = false ∧
+      ∀ g' r', Snapshot.SameWordReads g g' r r' → Snapshot.complete g' p r' = true →
+        (Snapshot.obs g' p r' x).word = .stands
+
+def AFailedReadChangesNoAnswerToTheOwnersHold : Prop :=
+  ∀ (h : Sha) (note : Note), note.ownerWord = some .held →
+    (Answer.held h).linesWith (some note) = (Answer.held h).linesWith (some { note with unread := [] })
 
 theorem commentId_eq {said c : Nat} (h : commentId said = some c) : said = 2 * c := by
   unfold commentId at h
@@ -319,6 +362,26 @@ theorem askedIsTheOwnersNewestLand : AskedIsTheOwnersNewestLand := by
       exact ⟨.ownerLand m, hm, by simp [commentId, he]⟩
     have := hmax _ this
     omega
+
+theorem theAskFollowsTheOwnersWord : TheAskFollowsTheOwnersWord := by
+  intro note
+  unfold ask
+  cases hu : note.unread with
+  | nil => simp
+  | cons u us =>
+    cases hw : note.ownerWord with
+    | none => simp
+    | some w => cases w <;> simp
+
+theorem noNewCommentOnlyWhereTheLandStands : NoNewCommentOnlyWhereTheLandStands := by
+  intro g p r x h
+  obtain ⟨hu, hw⟩ := (theAskFollowsTheOwnersWord _).1.1 h
+  exact ⟨(Snapshot.everyFailedReadIsNamed g p r x).2 hu,
+    Snapshot.ownerWordIsTheCompleteReadsWord g p r x _ hw⟩
+
+theorem aFailedReadChangesNoAnswerToTheOwnersHold : AFailedReadChangesNoAnswerToTheOwnersHold := by
+  intro h note hw
+  simp [Answer.linesWith, heldWhy, ask, hw]
 
 theorem answersOnlyOwnerWords : AnswersOnlyOwnerWords := by
   intro q o
@@ -439,11 +502,11 @@ def namedLines (notes : List (Pr × Note)) (os : List Obs) : List (Pr × String 
 def notAdmitted : Obs := { ownerKeptPushed with author := none, verdicts := [], rest := false }
 
 theorem aFailedReadNamesTheRead :
-    namedLines [(153, ⟨[.dashboard, .protection], [], true⟩)] [ownerKeptHeld] =
+    namedLines [(153, ⟨[.dashboard, .protection], [], true, some .stands⟩)] [ownerKeptHeld] =
       [(153, "Held at aaa: a read failed (unread dashboard, protection). The next run reads again, so no new comment is needed.",
         some 450)] := by decide +kernel
 theorem aHoldWithEveryReadIsTheOwners :
-    namedLines [(153, ⟨[], [], true⟩)] [ownerKeptHeld] =
+    namedLines [(153, ⟨[], [], true, some .held⟩)] [ownerKeptHeld] =
       [(153, "Held by your /hold or an edited comment. Comment /land aaa to go on.", some 450)] := by
   decide +kernel
 theorem aHoldWithoutANoteKeepsTheGeneralLine :
@@ -451,32 +514,35 @@ theorem aHoldWithoutANoteKeepsTheGeneralLine :
       [(153, "Held by your /hold, an edited comment or a failed read. Comment /land aaa to go on.",
         some 450)] := by decide +kernel
 theorem aReadHoldWhereTheOwnerAskedNothingIsLeftOut :
-    namedLines [(153, ⟨[.dashboard], [], false⟩)] [{ ownerKeptBehind with words := [.ownerHold 307] }] =
+    namedLines [(153, ⟨[.dashboard], [], false, some .none⟩)]
+      [{ ownerKeptBehind with words := [.ownerHold 307] }] =
       [] ∧
     answers [{ ownerKeptBehind with words := [.ownerHold 307] }] = [(153, .held "aaa")] := by
   decide +kernel
 theorem aReadHoldWhereTheOwnerAskedIsAnswered :
-    (namedLines [(153, ⟨[.dashboard], [], true⟩)] [ownerKeptHeld]).map (·.1) = [153] := by
-  decide +kernel
+    (namedLines [(153, ⟨[.dashboard], [], true, some .stands⟩)] [ownerKeptHeld]).map (·.1) =
+      [153] := by decide +kernel
 theorem theOwnersOwnHoldIsAnsweredWhateverTheNoteSays :
-    (namedLines [(153, ⟨[], [], false⟩)] [ownerKeptHeld]).map (·.1) = [153] := by decide +kernel
+    (namedLines [(153, ⟨[], [], false, some .held⟩)] [ownerKeptHeld]).map (·.1) = [153] := by
+  decide +kernel
 theorem aMissingEntryIsNamed :
-    namedLines [(153, ⟨[], [.entry], true⟩)] [notAdmitted] =
+    namedLines [(153, ⟨[], [.entry], true, some .stands⟩)] [notAdmitted] =
       [(153, "Stopped: no covering verdict, no provenance entry for the author (provenance admission incomplete).",
         some 450)] := by decide +kernel
 theorem severalUnmetPartsAreNamedInOrder :
-    namedLines [(153, ⟨[], [.unanswered, .label, .verdict], true⟩)] [{ ownerKeptPushed with rest := false }] =
+    namedLines [(153, ⟨[], [.unanswered, .label, .verdict], true, some .stands⟩)]
+      [{ ownerKeptPushed with rest := false }] =
       [(153, "Stopped: an unanswered owner comment, a spec path without the spec-approved label, verdicts short of the reviewer requirements (provenance admission incomplete).",
         some 450)] := by decide +kernel
 theorem aNoteThatNamesNothingKeepsTheGeneralLine :
-    namedLines [(153, ⟨[], [], true⟩)] [{ ownerKeptPushed with rest := false }] =
+    namedLines [(153, ⟨[], [], true, some .stands⟩)] [{ ownerKeptPushed with rest := false }] =
       namedLines [] [{ ownerKeptPushed with rest := false }] ∧
     namedLines [] [{ ownerKeptPushed with rest := false }] =
       [(153, "Stopped: an unanswered owner comment, a missing required label or footer, or unmet author or reviewer verification requirements.",
         some 450)] := by decide +kernel
 theorem aNoteForAnotherPullRequestNamesNothing :
-    namedLines [(154, ⟨[.dashboard], [.entry], false⟩)] [ownerKeptHeld] = namedLines [] [ownerKeptHeld] := by
-  decide +kernel
+    namedLines [(154, ⟨[.dashboard], [.entry], false, none⟩)] [ownerKeptHeld] =
+      namedLines [] [ownerKeptHeld] := by decide +kernel
 theorem eachUnmetPartHasItsWords :
     Unmet.all.map unmetText =
       ["a PR body without exactly one footer or with a session link", "an unanswered owner comment",
@@ -496,9 +562,47 @@ theorem theNewestLandIsTheOneAnswered :
     asked { ownerKeptBehind with words := [.ownerHold 950, .ownerSpoke 960] } = none ∧
     asked agentBehind = none := by decide +kernel
 theorem theBodyStartsWithTheMarker :
-    (named [(153, ⟨[.dashboard], [], true⟩)] [ownerKeptHeld]).map (·.body) =
+    (named [(153, ⟨[.dashboard], [], true, some .stands⟩)] [ownerKeptHeld]).map (·.body) =
       ["<!-- land-report -->\nHeld at aaa: a read failed (unread dashboard). The next run reads again, so no new comment is needed."] := by
   decide +kernel
+
+def unreadWith (o : Obs) (ws : List Word) : Obs := { o with words := ws ++ [.ownerHold 1901] }
+def laterComment : Obs := unreadWith ownerKeptBehind [.ownerLand ownerKeptMark, .ownerSpoke 1900]
+def unreadLine (w : Option OwnerWord) (o : Obs) (unread : List Unread := [.dashboard]) :
+    List (Pr × String × Option Nat) :=
+  namedLines [(153, ⟨unread, [], true, w⟩)] [o]
+
+theorem aLaterCommentAndAFailedReadAreBothNamed :
+    unreadLine (some .spoke) laterComment =
+      [(153, "Held at aaa: a read failed (unread dashboard), and your later comment paused it. Comment /land aaa to go on.",
+        some 450)] ∧
+    unreadLine (some .spoke) laterComment [.activity] =
+      [(153, "Held at aaa: a read failed (unread activity), and your later comment paused it. Comment /land aaa to go on.",
+        some 450)] := by decide +kernel
+theorem aFailedReadChangesNoAnswerToAHoldOrAnEdit :
+    unreadLine (some .held) (unreadWith ownerKeptBehind [.ownerLand ownerKeptMark, .ownerHold 950]) =
+      [(153, "Held by your /hold or an edited comment. Comment /land aaa to go on.", some 450)] ∧
+    unreadLine (some .held) (unreadWith ownerKeptBehind [.ownerLand ownerKeptMark, .ownerHold 901]) =
+      namedLines [(153, ⟨[], [], true, some .held⟩)] [ownerKeptHeld] := by decide +kernel
+theorem newContentAndAFailedReadAreBothNamed :
+    unreadLine (some .stale) (unreadWith ownerKeptNewContent [.ownerLand ownerKeptMark]) =
+      [(153, "Held at fff: a read failed (unread dashboard), and fff is new content since your /land. Comment /land fff to go on.",
+        some 450)] := by decide +kernel
+theorem aBareLandOnAKeptPathAndAFailedReadAreBothNamed :
+    unreadLine (some .unnamed) (unreadWith ownerKeptBehind [.ownerLand ⟨900, "aaa", false⟩]) =
+      [(153, "Held at aaa: a read failed (unread dashboard), and this PR touches a path you keep, which your /land does not approve. Comment /land aaa to go on.",
+        some 450)] := by decide +kernel
+theorem withoutAWordTheAnswerOnlyNamesTheRead :
+    unreadLine none laterComment [.activity] =
+      [(153, "Held at aaa: a read failed (unread activity). The next run reads again.", some 450)] ∧
+    unreadLine (some .none) laterComment = unreadLine none laterComment := by decide +kernel
+theorem eachAskHasItsWords :
+    [Ask.nothing, .wait, .land].map (·.text "aaa") =
+      ["The next run reads again, so no new comment is needed.", "The next run reads again.",
+       "Comment /land aaa to go on."] := by decide +kernel
+theorem onlyAStandingWordAsksNothing :
+    (none :: Snapshot.ownerWords.map some).map (fun w => ask ⟨[.dashboard], [], true, w⟩) =
+      [.wait, .wait, .land, .land, .land, .land, .nothing] := by decide +kernel
 
 end Fixture
 
@@ -510,7 +614,9 @@ open Lean in
   if fixtures.isEmpty then throwError "no fixture theorem found"
   for n in [``answersOnlyOwnerWords, ``landingIsThePlannedMerge, ``handoffIsThePlannedMerge,
       ``namedAnswersAreAnswers, ``onlyAnUnaskedReadHoldIsLeftOut, ``withoutANoteTheLinesAreTheSame,
-      ``askedIsTheOwnersNewestLand] ++ fixtures.toList do
+      ``askedIsTheOwnersNewestLand, ``theAskFollowsTheOwnersWord,
+      ``noNewCommentOnlyWhereTheLandStands, ``aFailedReadChangesNoAnswerToTheOwnersHold] ++
+      fixtures.toList do
     for a in ← collectAxioms n do
       unless standard.contains a do
         throwError "{n} depends on the axiom {a}"
