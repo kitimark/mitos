@@ -288,8 +288,8 @@ cases. It stays between 4.63 and 4.83 GiB (4,855,436 to 5,055,668 KiB). A new ca
 The design-time runner kept every import and reached 10.8 GB at this row's 72 cases (19 generated
 Challenges). That figure is the `VmHWM` of the `mitos-mutants` process under `--prepare`, one run,
 at `3d939da`. Its source is the table that #547 (`5914856`) removed from this section. The table
-gave each peak in GB to one decimal and no KiB reading. So the figure is about 10.1 GiB if its GB is
-decimal, and it does not compare digit for digit with the KiB rows below. Since the #521 fix
+gave each peak in GB to one or two decimals and no KiB reading. So the figure is about 10.1 GiB if
+its GB is decimal, and it does not compare digit for digit with the KiB rows below. Since the #521 fix
 (`a046630`, #536), the runner frees each Lean import after its check. It holds the approved
 Challenge, the parse check's set and one generated Challenge at a time. The first step checks the
 generated Challenges before any case is judged, and `--prepare` runs that step, writes the
@@ -325,7 +325,7 @@ Measured peaks of the `mitos-mutants` process:
   host-level samples taken every 2 s, and no cgroup counter was captured. The host's used memory
   (`MemTotal` minus `MemAvailable`) peaked at 14,695,636 KiB in that run and at 7,612,168 KiB in
   the higher one. The 72-case full run had a host peak of 14,675,448 KiB and the highest runner
-  peak, so a full host does not always lower the figure.
+  peak. Each is a maximum over the whole run, and no record shows that the two happened together.
 - While a case is judged, the comparator's children run beside the runner. The largest were one
   `leanexport` at 1,678,412 KiB and one `lean` at 1,648,800 KiB (`VmHWM`, the 72-case run). The
   sum of `RssAnon` over the whole process tree, sampled every 2 s, peaked at 4,156,900 KiB
