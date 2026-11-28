@@ -25,6 +25,14 @@ escalation: hint → automation → stronger model → pair → split → revisi
 Written once at plan time and amended in place. `touches` and `must_not_touch` above are its file
 lists. This amendment, written after P2-006 merged (#272), changes neither.
 
+Amended by #282 (`tasks/282-obligations-order-count.md`): `Mitos.Anchored` now also states
+`Mitos.InFileOrder`, no fact twice and no fact after one that starts later. `GoMod.anchored`
+proves it through `run_eq` with the private `lines_go_pairwise`, `entry_within` and
+`readingsFrom_pairwise`, so the plugin is 112 lines. Where the text below says that the
+obligations are about membership only, that the gate does not pin order or count, or gives the
+unfolded `GoMod.anchored` and its route, it describes the plugin before #282. `run_eq` is still
+the only statement that the output equals `Models.GoMod.facts`.
+
 depth: build. The sketch under `types` is all of `examples/acme/Plugins/GoMod.lean`. Every
 definition and statement is final text, and each `sorry` is a proof whose route under `statements`
 closes as written. The sketch type-checks on Lean v4.35.0 against `main` at 9bc5b8b. `main` is at
