@@ -1,0 +1,11 @@
+package p
+
+// import "commented/out"
+/* import "block/comment" */
+
+import "strings"
+
+var s = "import \"in/a/string\""
+var r = `import "in/a/raw/string"`
+
+func F() string { return strings.TrimSpace(s + r) }

@@ -1,0 +1,21 @@
+# case	fact kind	identity kind	key
+anchor	requires	gha-uses	actions/cache@v4
+anchor	requires	gha-uses	actions/checkout@v4
+block-scalar	requires	gha-uses	actions/checkout@v4
+crlf	requires	gha-uses	crlf/folded @v1
+crlf	requires	gha-uses	crlf/plain@v1
+duplicate	requires	gha-uses	actions/checkout@v4
+expression	requires	gha-uses	${{ matrix.action }}
+expression	requires	gha-uses	./.github/actions/${{ matrix.name }}
+expression	requires	gha-uses	actions/cache@${{ inputs.ref }}
+flow	requires	gha-uses	actions/checkout@v4
+merge-key	requires	gha-uses	actions/checkout@v4
+not-uses	requires	gha-uses	actions/checkout@v4
+quoted	requires	gha-uses	./.github/actions/setup
+quoted	requires	gha-uses	actions/checkout@v4
+quoted	requires	gha-uses	actions/upload-artifact@v4
+quoted	requires	gha-uses	docker://alpine:3.20
+reusable	requires	gha-uses	actions/cache@v4
+reusable	requires	gha-uses	octo-org/shared/.github/workflows/build.yml@v1
+steps	requires	gha-uses	actions/checkout@v4
+steps	requires	gha-uses	actions/setup-go@v5

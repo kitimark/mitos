@@ -1,0 +1,9 @@
+package p
+
+import "os"
+
+func F() {
+	_ = os.Setenv("SET_ONLY", "1")
+	_ = os.Unsetenv("UNSET")
+	_ = os.ExpandEnv("$EXPANDED")
+}

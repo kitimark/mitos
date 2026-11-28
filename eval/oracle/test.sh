@@ -1,0 +1,128 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+export GOTOOLCHAIN=local GOWORK=off GOENV=off GOFLAGS='' GOPROXY=off CGO_ENABLED=0
+(cd "$here" && go vet ./... && go test -count=1 ./...)
+if command -v shellcheck > /dev/null; then
+  shellcheck "$here/refresh.sh" "$here/test.sh"
+  echo "ok: shellcheck"
+else
+  echo "skip: shellcheck is not installed"
+fi
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+fail() { echo "FAIL: $1" >&2; cat "$tmp/err" >&2 2> /dev/null || true; exit 1; }
+
+for golden in "$here"/testdata/*/want.tsv; do
+  [ "$(head -n 1 "$golden")" = "$(printf '# case\tfact kind\tidentity kind\tkey')" ] || fail "$golden: line 1 is not the header"
+  tail -n +2 "$golden" | LC_ALL=C sort -c -u || fail "$golden: rows are not LC_ALL=C sort -u order"
+done
+echo "ok: every golden is a header and rows in LC_ALL=C sort -u order"
+
+mkdir -p "$tmp/Models/GhaUses"
+cp -r "$here/testdata/GhaUses" "$tmp/Models/GhaUses/Corpus"
+rm "$tmp/Models/GhaUses/Corpus/want.tsv"
+rows=$(($(wc -l < "$here/testdata/GhaUses/want.tsv") - 1))
+cases=$(find "$tmp/Models/GhaUses/Corpus/cases" -type f | wc -l)
+tool='python 3\.[0-9]+\.[0-9]+, PyYAML 6\.0\.1'
+"$here/refresh.sh" "$tmp/Models/GhaUses/Corpus" > "$tmp/out"
+grep -Eqx "GhaUses: $cases cases, $rows rows, written \($tool\)" "$tmp/out" || fail "refresh.sh did not write GhaUses"
+cmp "$tmp/Models/GhaUses/Corpus/expected.tsv" "$here/testdata/GhaUses/want.tsv" || fail "refresh.sh wrote other bytes"
+"$here/refresh.sh" "$tmp/Models/GhaUses/Corpus" > "$tmp/out"
+grep -Eqx "GhaUses: $cases cases, $rows rows, unchanged \($tool\)" "$tmp/out" || fail "a second run was not unchanged"
+[ "$(find "$tmp/Models/GhaUses/Corpus" -mindepth 1 -maxdepth 1 -printf '%f\n' | LC_ALL=C sort | tr '\n' ' ')" = 'cases expected.tsv pins.tsv ' ] || fail "refresh.sh left another file in the corpus"
+echo "ok: refresh.sh writes the golden, a second run changes nothing, and no other file is written"
+
+cp "$tmp/Models/GhaUses/Corpus/expected.tsv" "$tmp/golden"
+sed -i '/^steps\trequires\tgha-uses\tactions\/setup-go@v5$/d' "$tmp/Models/GhaUses/Corpus/expected.tsv"
+cp "$tmp/Models/GhaUses/Corpus/expected.tsv" "$tmp/drifted"
+got=0
+"$here/refresh.sh" --check "$tmp/Models/GhaUses/Corpus" > "$tmp/out" 2> "$tmp/err" || got=$?
+[ "$got" = 1 ] || fail "refresh.sh --check on a drifted corpus exited $got, wanted 1"
+grep -Eq "^GhaUses: .* differs \(" "$tmp/out" || fail "--check did not say differs"
+grep -qx '+steps	requires	gha-uses	actions/setup-go@v5' "$tmp/out" || fail "--check printed no diff line"
+cmp "$tmp/Models/GhaUses/Corpus/expected.tsv" "$tmp/drifted" || fail "--check wrote"
+"$here/refresh.sh" "$tmp/Models/GhaUses/Corpus" > /dev/null
+"$here/refresh.sh" --check "$tmp/Models/GhaUses/Corpus" > "$tmp/out"
+grep -Eq "^GhaUses: .* unchanged \(" "$tmp/out" || fail "--check on a refreshed corpus was not unchanged"
+cmp "$tmp/Models/GhaUses/Corpus/expected.tsv" "$tmp/golden" || fail "the plain run did not restore the golden"
+echo "ok: refresh.sh --check exits 1 with a diff and writes nothing, and exits 0 on a refreshed corpus"
+
+got=0
+"$here/refresh.sh" 2> "$tmp/err" > /dev/null || got=$?
+[ "$got" = 2 ] || fail "refresh.sh with no corpus exited $got, wanted 2"
+grep -q '^usage: ' "$tmp/err" || fail "no usage message"
+echo "ok: refresh.sh without --check needs a corpus"
+
+tree="$tmp/tree"
+mkdir -p "$tree/eval/diff" "$tree/eval/oracle" "$tree/examples/acme/Models/GoImport" "$tree/examples/acme/Models/GoMod/Corpus" "$tree/examples/acme/Models/ToyRequire/Corpus"
+cp "$here/../diff/.go-version" "$tree/eval/diff/"
+cp "$here/refresh.sh" "$here/go.mod" "$here"/*.go "$here/ghauses.py" "$tree/eval/oracle/"
+rm "$tree"/eval/oracle/*_test.go
+cp -r "$tmp/Models/GhaUses" "$tree/examples/acme/Models/GhaUses"
+cp -r "$here/testdata/GoImport" "$tree/examples/acme/Models/GoImport/Corpus"
+rm "$tree/examples/acme/Models/GoImport/Corpus/want.tsv"
+"$tree/eval/oracle/refresh.sh" "$tree/examples/acme/Models/GoImport/Corpus" > /dev/null
+"$tree/eval/oracle/refresh.sh" --check > "$tmp/out"
+grep -c ' unchanged (' "$tmp/out" | grep -qx 2 || fail "--check with no corpus did not cover GhaUses and GoImport"
+grep -qx 'ToyRequire: not refreshed, its expected.tsv is written by hand' "$tmp/out" || fail "--check with no corpus skipped ToyRequire"
+grep -qx 'GoMod: not refreshed, eval/diff --refresh writes it' "$tmp/out" || fail "--check with no corpus skipped GoMod"
+echo x >> "$tree/examples/acme/Models/GoImport/Corpus/expected.tsv"
+got=0
+"$tree/eval/oracle/refresh.sh" --check > "$tmp/out" 2> "$tmp/err" || got=$?
+[ "$got" = 1 ] || fail "--check with no corpus on a drifted tree exited $got, wanted 1"
+grep -Eq '^GoImport: .* differs \(' "$tmp/out" || fail "--check with no corpus did not report the drifted GoImport"
+grep -Eq '^GhaUses: .* unchanged \(' "$tmp/out" || fail "--check with no corpus did not report GhaUses"
+rm -r "${tree:?}/examples/acme/Models"/*
+got=0
+"$tree/eval/oracle/refresh.sh" --check 2> "$tmp/err" > /dev/null || got=$?
+[ "$got" = 2 ] || fail "--check with no corpus anywhere exited $got, wanted 2"
+echo "ok: refresh.sh --check with no corpus covers every examples/acme/Models/*/Corpus"
+
+mkdir -p "$tmp/bin"
+REAL_GO=$(command -v go)
+export REAL_GO
+cat > "$tmp/bin/go" <<'GO'
+#!/usr/bin/env bash
+if [ "$1 $2" = "env GOVERSION" ]; then
+  [ "$PWD" = / ] && exec "$REAL_GO" "$@"
+  echo go1.98.0
+  exit 0
+fi
+exec "$REAL_GO" "$@"
+GO
+chmod +x "$tmp/bin/go"
+mkdir -p "$tmp/elsewhere"
+(cd "$tmp/elsewhere" && PATH="$tmp/bin:$PATH" "$here/refresh.sh" "$tmp/Models/GhaUses/Corpus" > "$tmp/out" 2> "$tmp/err") || fail "refresh.sh asked go for its version from the caller's directory"
+echo "ok: refresh.sh asks go for its version from /"
+
+cat > "$tmp/bin/go" <<'GO'
+#!/usr/bin/env bash
+if [ "$1 $2" = "env GOVERSION" ]; then echo go1.99.0; exit 0; fi
+exec "$REAL_GO" "$@"
+GO
+printf 'left as it was\n' > "$tmp/Models/GhaUses/Corpus/expected.tsv"
+got=0
+PATH="$tmp/bin:$PATH" "$here/refresh.sh" "$tmp/Models/GhaUses/Corpus" 2> "$tmp/err" > /dev/null || got=$?
+[ "$got" = 2 ] || fail "refresh.sh with the wrong Go exited $got, wanted 2"
+grep -qF "needs go$(tr -d '[:space:]' < "$here/../diff/.go-version") (eval/diff/.go-version); go env GOVERSION printed go1.99.0" "$tmp/err" || fail "no Go version message"
+[ "$(cat "$tmp/Models/GhaUses/Corpus/expected.tsv")" = 'left as it was' ] || fail "refresh.sh wrote with the wrong Go"
+echo "ok: refresh.sh refuses another Go and writes nothing"
+
+mkdir -p "$tmp/fake"
+cp "$here/ghauses.py" "$tmp/fake/ghauses.py"
+printf '__version__ = "5.4.1"\nclass BaseLoader:\n    pass\n' > "$tmp/fake/yaml.py"
+got=0
+python3 "$tmp/fake/ghauses.py" "$here/testdata/GhaUses/cases/steps" 2> "$tmp/err" > /dev/null || got=$?
+[ "$got" = 2 ] || fail "ghauses.py with another PyYAML exited $got, wanted 2"
+grep -qF "PyYAML 5.4.1 is not the pinned 6.0.1" "$tmp/err" || fail "no PyYAML version message"
+echo "ok: ghauses.py refuses another PyYAML"
+
+got=0
+"$here/refresh.sh" "$here/testdata/GhaUses" 2> "$tmp/err" > /dev/null || got=$?
+[ "$got" = 2 ] || fail "refresh.sh on a fixture directory exited $got, wanted 2"
+[ ! -e "$here/testdata/GhaUses/expected.tsv" ] || fail "refresh.sh wrote into the fixtures"
+echo "ok: refresh.sh refuses a fixture directory, so no golden is written by the tool it tests"
+
+python3 "$here/mutants.py" "$here" "$tmp/mutants"
+echo "ok: every planted mutant is caught"
