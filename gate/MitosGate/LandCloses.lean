@@ -16,9 +16,9 @@ def lower (cs : List Char) : List Char := cs.map Char.toLower
 
 def trimEnd (cs : List Char) : List Char := (cs.reverse.dropWhile isSpace).reverse
 
-def special (c : Char) : Bool := "`[$~<\\&".toList.contains c
+def hidesRestOfLine (c : Char) : Bool := "`[$~<\\&".toList.contains c
 
-def ends : List Char → Bool
+def mayFollowTheNumber : List Char → Bool
   | [] => true
   | c :: rest => isSpace c || (".,;:!?".toList.contains c && rest.head?.all isSpace)
 
@@ -27,7 +27,8 @@ def number : List Char → Option Nat
   | c :: cs => if c != '0' && cs.length < 7 then parseNat (c :: cs) else none
 
 def numberAt (cs : List Char) : Option Nat :=
-  if ends (cs.dropWhile Char.isDigit) then number (cs.takeWhile Char.isDigit) else none
+  if mayFollowTheNumber (cs.dropWhile Char.isDigit) then number (cs.takeWhile Char.isDigit)
+  else none
 
 def nameChar (c : Char) : Bool := c.isAlphanum || c == '-' || c == '_' || c == '.'
 
@@ -60,7 +61,8 @@ def itemAt (cs : List Char) : Option Target :=
 def scan : Bool → List Char → List Target
   | _, [] => []
   | prev, c :: cs =>
-    if special c then [] else (if prev then (itemAt (c :: cs)).toList else []) ++ scan (isSpace c) cs
+    if hidesRestOfLine c then []
+    else (if prev then (itemAt (c :: cs)).toList else []) ++ scan (isSpace c) cs
 
 def afterMarker (l : List Char) : List Char :=
   match l with
@@ -71,9 +73,11 @@ def afterMarker (l : List Char) : List Char :=
     | c :: ' ' :: r => if (c == '.' || c == ')') && 1 ≤ ds.length && ds.length ≤ 9 then r else l
     | _ => l
 
+def startsWithALetter (text : List Char) : Bool := text.head?.any Char.isAlpha
+
 def refs (l : List Char) : List Target :=
   let x := afterMarker l
-  if x.head?.any Char.isAlpha then scan true x else []
+  if startsWithALetter x then scan true x else []
 
 def blank (cs : List Char) : Bool := cs.all isSpace
 
@@ -123,19 +127,20 @@ def leavesOpen (l : List Char) : Bool :=
 
 def autolinks (l : List Char) : Bool := hasSub "://".toList l || hasSub "www.".toList (lower l)
 
-def mayBeHtml (l : List Char) : Bool :=
+def lessThanMayBeHtml (l : List Char) : Bool :=
   l.contains '$' || l.contains '|' || autolinks l || rawHtml l
 
-def taints (l : List Char) : Bool :=
+def mayCarryASpanBelow (l : List Char) : Bool :=
   l.contains '$' || (l.contains '`' && autolinks l) || leavesOpen l || (codeScan l).2
 
 def blocks (l : List Char) : Bool :=
   hasSub "```".toList l || hasSub "~~~".toList l || hasSub "$$".toList l
 
-def stops (tainted : Bool) (l : List Char) : Bool :=
-  (blocks l || (l.contains '<' && (tainted || mayBeHtml l))) && !comment l
+def endsReading (tainted : Bool) (l : List Char) : Bool :=
+  (blocks l || (l.contains '<' && (tainted || lessThanMayBeHtml l))) && !comment l
 
-def step (tainted : Bool) (l : List Char) : Bool := (tainted || taints l) && !resets l
+def taintedAfter (tainted : Bool) (l : List Char) : Bool :=
+  (tainted || mayCarryASpanBelow l) && !resets l
 
 def runOf (c : Char) (l : List Char) : Nat := (l.takeWhile (· == c)).length
 
@@ -161,7 +166,7 @@ def advance : Mode → List Char → Option Mode
   | .text t, l =>
     match opensFence l with
     | some (c, k) => some (.fence c k)
-    | none => if stops t l then none else some (.text (step t l))
+    | none => if endsReading t l then none else some (.text (taintedAfter t l))
 
 def modeAfter : Mode → List (List Char) → Option Mode
   | m, [] => some m
@@ -218,8 +223,8 @@ def ClosedIsANamedOpenIssueHere : Prop :=
 def NamedIsAReadReference : Prop :=
   ∀ repo body n, n ∈ named repo body →
     ∃ pre l post, bodyLines body = pre ++ l :: post ∧
-      modeAfter (.text false) pre = some (.text false) ∧ (afterMarker l).head?.any Char.isAlpha ∧
-      ∃ u v t, afterMarker l = u ++ v ∧ u.all (!special ·) ∧ u.getLast?.all isSpace ∧
+      modeAfter (.text false) pre = some (.text false) ∧ startsWithALetter (afterMarker l) ∧
+      ∃ u v t, afterMarker l = u ++ v ∧ u.all (!hidesRestOfLine ·) ∧ u.getLast?.all isSpace ∧
         itemAt v = some t ∧ t.ours repo = some n
 
 def AnItemIsAKeywordASpaceAndAReference : Prop :=
@@ -228,7 +233,7 @@ def AnItemIsAKeywordASpaceAndAReference : Prop :=
 def AReferenceIsANumberOfThisRepository : Prop :=
   ∀ repo r t n, refAt r = some t → t.ours repo = some n →
     ∃ name ds rest, r = name ++ '#' :: ds ++ rest ∧ (name = [] ∨ lower name = lower repo) ∧
-      number ds = some n ∧ ends rest
+      number ds = some n ∧ mayFollowTheNumber rest
 
 def AStopIsABlockOrALessThan : Prop :=
   ∀ t l, advance (.text t) l = none →
@@ -295,7 +300,7 @@ theorem mem_counted {m : Mode} {ls : List (List Char)} {l : List Char} (h : l �
       · simp at h
 
 theorem mem_scan {prev : Bool} {cs : List Char} {t : Target} (h : t ∈ scan prev cs) :
-    ∃ u v, cs = u ++ v ∧ u.all (!special ·) ∧
+    ∃ u v, cs = u ++ v ∧ u.all (!hidesRestOfLine ·) ∧
       ((u = [] ∧ prev = true) ∨ (u ≠ [] ∧ u.getLast?.all isSpace)) ∧ itemAt v = some t := by
   induction cs generalizing prev with
   | nil => simp [scan] at h
@@ -351,7 +356,7 @@ theorem anItemIsAKeywordASpaceAndAReference : AnItemIsAKeywordASpaceAndAReferenc
   · simp at h
 
 theorem numberAt_shape {cs : List Char} {n : Nat} (h : numberAt cs = some n) :
-    ∃ ds rest, cs = ds ++ rest ∧ number ds = some n ∧ ends rest := by
+    ∃ ds rest, cs = ds ++ rest ∧ number ds = some n ∧ mayFollowTheNumber rest := by
   simp only [numberAt] at h
   split at h
   · rename_i he
@@ -395,7 +400,7 @@ theorem aStopIsABlockOrALessThan : AStopIsABlockOrALessThan := by
   · simp at h
   · split at h
     · next hs =>
-      simp only [stops, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at hs
+      simp only [endsReading, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at hs
       obtain ⟨hb, hc⟩ := hs
       refine ⟨?_, hc⟩
       rcases hb with hb | ⟨hl, _⟩
@@ -410,7 +415,7 @@ theorem aTaintLastsToItsParagraphsEnd : ATaintLastsToItsParagraphsEnd := by
   · simp at h
   · split at h
     · simp at h
-    · simp only [Option.some.injEq, Mode.text.injEq, step, Bool.true_or, Bool.true_and,
+    · simp only [Option.some.injEq, Mode.text.injEq, taintedAfter, Bool.true_or, Bool.true_and,
         Bool.not_eq_false'] at h
       exact h
 
