@@ -1,5 +1,6 @@
 import Lean.Data.Json
 import MitosGate.LandCloses
+import MitosGate.LandCloses.Fixtures
 import MitosGate.Util
 
 open Lean (Json)
