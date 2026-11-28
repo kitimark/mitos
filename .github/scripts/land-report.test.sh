@@ -172,8 +172,10 @@ named_answer() {
   body_is 153 "$marker"$'\n'"$3"
 }
 own_hold='.prs[0].words += [{"kind":"ownerHold","said":1901}]'
-named_answer read "$own_hold | .notes = [{pr: 153, unread: [\"dashboard\"], unmet: [], ownerMayDecide: true}]" \
+named_answer read "$own_hold | .notes = [{pr: 153, unread: [\"dashboard\"], unmet: [], ownerMayDecide: true, ownerWord: \"stands\"}]" \
   'Held at aaa: a read failed (unread dashboard). The next run reads again, so no new comment is needed.'
+named_answer both "$own_hold | .prs[0].words[0].approves = false | .notes = [{pr: 153, unread: [\"dashboard\"], unmet: [], ownerMayDecide: true, ownerWord: \"unnamed\"}]" \
+  'Held at aaa: a read failed (unread dashboard), and this PR touches a path you keep, which your /land does not approve. Comment /land aaa to go on.'
 named_answer hold "$own_hold | .notes = [{pr: 153, unread: [], unmet: [], ownerMayDecide: true}]" \
   'Held by your /hold or an edited comment. Comment /land aaa to go on.'
 while IFS='|' read -r part text <&3; do
@@ -192,6 +194,20 @@ PARTS
 named_answer fallback '.prs[0].rest = false' \
   'Stopped: an unanswered owner comment, a missing required label or footer, or unmet author or reviewer verification requirements.'
 finish the-tools-named-reasons-are-posted
+
+start
+prepare hold-then-unread
+prior 2000 "$marker"$'\n''Held by your /hold or an edited comment. Comment /land aaa to go on.'
+for unread in '[]' '["dashboard"]' '[]'; do
+  jq -c ".prs[0].words += [{kind: \"ownerHold\", said: 950}, {kind: \"ownerHold\", said: 1901}]
+    | .notes = [{pr: 153, unread: $unread, unmet: [], ownerMayDecide: true, ownerWord: \"held\"}]" \
+    "$root/gate/land-fixtures/queue.json" >"$dir/snapshot.json"
+  run LAND_ANSWERS="$("$real" land-answers "$dir/snapshot.json" | jq -c .answers)"
+  exits 0
+done
+no_post
+[ "$(grep -c 'comments?per_page=100' "$dir/calls")" = 3 ] || note "expected three reads: $(cat "$dir/calls")"
+finish a-failed-read-on-the-owners-hold-posts-nothing-new
 
 start
 prepare pushed-bare

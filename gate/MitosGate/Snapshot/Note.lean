@@ -2,7 +2,7 @@ import MitosGate.Snapshot.Obs
 
 namespace MitosGate.Snapshot
 
-open Land (Word newestOwner)
+open Land (Obs OwnerWord Word newestOwner)
 
 inductive Unread
   | protection | stacks | dashboard | comments | reviewComments | reviews | activity | files | checks
@@ -26,10 +26,17 @@ def Unmet.name : Unmet → String
 
 def Unmet.all : List Unmet := [.footer, .unanswered, .label, .provenance, .entry, .author, .verdict]
 
+def ownerWords : List OwnerWord := [.none, .held, .unnamed, .spoke, .stale, .stands]
+
+def ownerWordName : OwnerWord → String
+  | .none => "none" | .held => "held" | .unnamed => "unnamed" | .spoke => "spoke"
+  | .stale => "stale" | .stands => "stands"
+
 structure Note where
   unread : List Unread
   unmet : List Unmet
   ownerMayDecide : Bool
+  ownerWord : Option OwnerWord
   deriving DecidableEq
 
 def flagged (l : List (α × Bool)) : List α := l.filterMap fun (k, b) => if b then some k else none
@@ -56,8 +63,22 @@ def completeWords (g : Global) (p : Pull) (r : Reads) : List Word :=
 def ownerMayDecide (g : Global) (p : Pull) (r : Reads) : Bool :=
   r.comments.isNone || (completeWords g p r).any (·.decides)
 
+def wordReads (p : Pull) (r : Reads) : Bool :=
+  r.comments.isSome && r.reviewComments.isSome && r.reviews.isSome && (activity p r).isSome &&
+    r.files.isSome
+
+def wordObs (g : Global) (p : Pull) (r : Reads) (x : Git) : Obs :=
+  { sourceObs g p r x with words := withReviewSpeech g p r (completeWords g p r) }
+
+def ownerWord (g : Global) (p : Pull) (r : Reads) (x : Git) : Option OwnerWord :=
+  if wordReads p r then some (wordObs g p r x).word else none
+
 def note (g : Global) (p : Pull) (r : Reads) (x : Git) : Note :=
-  ⟨unreadOf g p r, unmetOf g p r x, ownerMayDecide g p r⟩
+  ⟨unreadOf g p r, unmetOf g p r x, ownerMayDecide g p r, ownerWord g p r x⟩
+
+def SameWordReads (g g' : Global) (r r' : Reads) : Prop :=
+  g'.owner = g.owner ∧ r'.comments = r.comments ∧ r'.reviewComments = r.reviewComments ∧
+    r'.reviews = r.reviews ∧ r'.activity = r.activity ∧ r'.files = r.files
 
 def EveryFailedReadIsNamed : Prop :=
   ∀ g p r x, complete g p r = false ↔ (note g p r x).unread ≠ []
@@ -69,6 +90,15 @@ def NoOwnerWordWhereTheOwnerDecidedNothing : Prop :=
   ∀ g p r x, (note g p r x).ownerMayDecide = false →
     r.comments.isSome = true ∧
       newestOwner (withReviewSpeech g p r (completeWords g p r)) = none
+
+def OwnerWordIsTheCompleteReadsWord : Prop :=
+  ∀ g p r x w, (note g p r x).ownerWord = some w →
+    ∀ g' r', SameWordReads g g' r r' → complete g' p r' = true → (obs g' p r' x).word = w
+
+def OwnerWordNeedsItsReads : Prop :=
+  ∀ g p r x, (note g p r x).ownerWord.isSome = true ↔
+    ∀ u ∈ [Unread.comments, .reviewComments, .reviews, .activity, .files],
+      u ∉ (note g p r x).unread
 
 theorem flagged_ne_nil (l : List (α × Bool)) : flagged l ≠ [] ↔ l.any (·.2) = true := by
   induction l with
@@ -125,5 +155,50 @@ theorem noOwnerWordWhereTheOwnerDecidedNothing : NoOwnerWordWhereTheOwnerDecided
     simpa [List.filter_eq_nil_iff] using h.2
   rw [this]
   rfl
+
+theorem word_of_complete {g : Global} {p : Pull} {r : Reads} (x : Git)
+    (hc : complete g p r = true) : (obs g p r x).word = (wordObs g p r x).word := by
+  rw [obs_projection]
+  simp only [wordObs, sourceObs, completeWords, hc]
+  rfl
+
+theorem wordObs_sameReads {g g' : Global} {p : Pull} {r r' : Reads} (x : Git)
+    (h : SameWordReads g g' r r') : (wordObs g' p r' x).word = (wordObs g p r x).word := by
+  obtain ⟨ho, hc, hrc, hrv, ha, hf⟩ := h
+  cases g
+  cases g'
+  cases r
+  cases r'
+  simp only at ho hc hrc hrv ha hf
+  subst ho hc hrc hrv ha hf
+  rfl
+
+theorem ownerWordIsTheCompleteReadsWord : OwnerWordIsTheCompleteReadsWord := by
+  intro g p r x w h g' r' hs hc
+  simp only [note, ownerWord] at h
+  split at h
+  · cases h
+    rw [word_of_complete x hc]
+    exact wordObs_sameReads x hs
+  · cases h
+
+theorem mem_flagged {k : α} {l : List (α × Bool)} : k ∈ flagged l ↔ (k, true) ∈ l := by
+  induction l with
+  | nil => simp [flagged]
+  | cons a l ih =>
+    obtain ⟨j, b⟩ := a
+    cases b <;> simp_all [flagged]
+
+theorem ownerWordNeedsItsReads : OwnerWordNeedsItsReads := by
+  intro g p r x
+  have bools : ∀ (a b c d e f h i j : Bool) (w : OwnerWord),
+      (if (a && b && c && d && e) = true then some w else none).isSome = true ↔
+        ∀ u ∈ [Unread.comments, .reviewComments, .reviews, .activity, .files],
+          ¬(u, true) ∈ [(Unread.protection, !f), (.stacks, !h), (.dashboard, !i), (.comments, !a),
+            (.reviewComments, !b), (.reviews, !c), (.activity, !d), (.files, !e), (.checks, !j)] := by
+    intro a b c d e f h i j w
+    cases a <;> cases b <;> cases c <;> cases d <;> cases e <;> simp
+  simp only [note, ownerWord, unreadOf, wordReads, mem_flagged, ← Option.not_isSome]
+  exact bools ..
 
 end MitosGate.Snapshot

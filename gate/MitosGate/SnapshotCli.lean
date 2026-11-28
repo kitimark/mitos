@@ -11,7 +11,8 @@ import MitosGate.Provenance.Decode
 `<dir>` and prints one line of JSON, `{"prs": [...], "notes": [...]}`, which `mitos-gate land`
 reads. A response that is missing (its read failed) or not of its route's shape is a failed read,
 and `MitosGate.Snapshot` decides what it does: the pull requests that need it hold. `notes` holds
-`Snapshot.note` of each pull request, which says why it holds or is not admitted.
+`Snapshot.note` of each pull request, which says why it holds or is not admitted, and what the
+owner's word is once the failed reads succeed.
 
 Two reads have no such fallback, so the command stops with one line on standard error and exit 1:
 the repository and the list of open pull requests, and the commit of `main`. A usage error is
@@ -285,8 +286,11 @@ def unread (g : Global) (p : Pull) (r : Reads) : List String :=
   (unreadOf g p r).map (·.name) ++ if g.provenance.isNone then ["provenance"] else []
 
 def noteJson (pr : Nat) (x : Note) : Json :=
-  Json.mkObj [("pr", n pr), ("unread", .arr (x.unread.map fun u => Json.str u.name).toArray),
-    ("unmet", .arr (x.unmet.map fun u => Json.str u.name).toArray), ("ownerMayDecide", .bool x.ownerMayDecide)]
+  Json.mkObj <|
+    [("pr", n pr), ("unread", .arr (x.unread.map fun u => Json.str u.name).toArray),
+     ("unmet", .arr (x.unmet.map fun u => Json.str u.name).toArray),
+     ("ownerMayDecide", .bool x.ownerMayDecide)] ++
+    (x.ownerWord.map fun w => [("ownerWord", Json.str (ownerWordName w))]).getD []
 
 private def stop (m : String) : IO UInt32 := do
   IO.eprintln (ciLine s!"snapshot: {m}")

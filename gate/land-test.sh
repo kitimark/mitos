@@ -309,13 +309,39 @@ held153='.prs[0].words += [{"kind":"ownerHold","said":1901}]'
 answers_are "an answer names the comment of the owner's newest /land" '.' \
   '[[153,"Queued at aaa: waiting for the replay.",450]]'
 answers_are "a hold with a failed read names the read" \
-  "$held153 | .notes = [{pr: 153, unread: [\"dashboard\", \"protection\"], unmet: [], ownerMayDecide: true}]" \
+  "$held153 | .notes = [{pr: 153, unread: [\"dashboard\", \"protection\"], unmet: [], ownerMayDecide: true, ownerWord: \"stands\"}]" \
   '[[153,"Held at aaa: a read failed (unread dashboard, protection). The next run reads again, so no new comment is needed.",450]]'
 answers_are "a hold with every read done is the owner's own" \
   "$held153 | .notes = [{pr: 153, unread: [], unmet: [], ownerMayDecide: true}]" \
   '[[153,"Held by your /hold or an edited comment. Comment /land aaa to go on.",450]]'
 answers_are "a hold with no note keeps the general line" "$held153" \
   '[[153,"Held by your /hold, an edited comment or a failed read. Comment /land aaa to go on.",450]]'
+unread153() { printf '.notes = [{pr: 153, unread: ["%s"], unmet: [], ownerMayDecide: true%s}]' "$1" "${2:+, ownerWord: \"$2\"}"; }
+spoke153='.prs[0].words += [{"kind":"ownerSpoke","said":1900},{"kind":"ownerHold","said":1901}]'
+answers_are "a failed read beside a later owner comment names both, and asks for a new /land" \
+  "$spoke153 | $(unread153 dashboard spoke)" \
+  '[[153,"Held at aaa: a read failed (unread dashboard), and your later comment paused it. Comment /land aaa to go on.",450]]'
+answers_are "the same words with the activity unread and no word in the note promise nothing" \
+  "$spoke153 | $(unread153 activity)" \
+  '[[153,"Held at aaa: a read failed (unread activity). The next run reads again.",450]]'
+answers_are "the same words with the activity unread and the word spoke name both" \
+  "$spoke153 | $(unread153 activity spoke)" \
+  '[[153,"Held at aaa: a read failed (unread activity), and your later comment paused it. Comment /land aaa to go on.",450]]'
+for said in 950 901; do
+  answers_are "a failed read beside the owner's hold at $said changes no word of the answer" \
+    ".prs[0].words += [{kind: \"ownerHold\", said: $said}] | $held153 | $(unread153 dashboard held)" \
+    '[[153,"Held by your /hold or an edited comment. Comment /land aaa to go on.",450]]'
+done
+answers_are "a failed read beside a /land for older content names both" \
+  ".prs[0] |= (.head = \"fff\" | .pushes = [{byUpdater: false, before: \"aaa\", after: \"fff\"}] |
+    .ids = [{sha: \"aaa\", id: \"id-a\"}, {sha: \"fff\", id: \"id-f\"}]) | $held153 | $(unread153 dashboard stale)" \
+  '[[153,"Held at fff: a read failed (unread dashboard), and fff is new content since your /land. Comment /land fff to go on.",450]]'
+answers_are "a failed read beside a bare /land on a kept path names both" \
+  ".prs[0].words[0].approves = false | $held153 | $(unread153 dashboard unnamed)" \
+  '[[153,"Held at aaa: a read failed (unread dashboard), and this PR touches a path you keep, which your /land does not approve. Comment /land aaa to go on.",450]]'
+answers_are "a failed read where the comments hold no word of the owner's promises nothing" \
+  "$held153 | $(unread153 dashboard none)" \
+  '[[153,"Held at aaa: a read failed (unread dashboard). The next run reads again.",450]]'
 read_hold149='.prs = [.prs[1] | .words = [{"kind":"ownerHold","said":1601}]] | .pr = 149'
 answers_are "a read hold where the owner asked nothing is left out" \
   "$read_hold149 | .notes = [{pr: 149, unread: [\"dashboard\"], unmet: [], ownerMayDecide: false}]" '[]'
@@ -327,7 +353,7 @@ answers_are "a missing provenance entry is named" \
 answers_are "with no note, an unmet rest keeps the general line" '.prs[0].rest = false' \
   '[[153,"Stopped: an unanswered owner comment, a missing required label or footer, or unmet author or reviewer verification requirements.",450]]'
 jq -c "$held153" "$base" >"$tmp/plain"
-jq -c "$held153 | .notes = [{pr: 153, unread: [\"dashboard\"], unmet: [\"entry\"], ownerMayDecide: false}]" "$base" >"$tmp/noted"
+jq -c "$held153 | .notes = [{pr: 153, unread: [\"dashboard\"], unmet: [\"entry\"], ownerMayDecide: false, ownerWord: \"stands\"}]" "$base" >"$tmp/noted"
 if "$bin" land "$tmp/plain" >"$tmp/plain.out" 2>"$tmp/err" && "$bin" land "$tmp/noted" >"$tmp/noted.out" 2>>"$tmp/err" &&
   [ -s "$tmp/plain.out" ] && cmp -s "$tmp/plain.out" "$tmp/noted.out"; then
   ok "a note changes no decision of land"
@@ -342,6 +368,11 @@ refuses "a note with a field the format does not define" \
   '.notes = [{pr: 153, unread: [], unmet: [], ownerMayDecide: true, why: "x"}]' 'notes\[0\]\."why": not a field here'
 refuses "a note without ownerMayDecide" '.notes = [{pr: 153, unread: [], unmet: []}]' \
   'notes\[0\]\.ownerMayDecide: missing'
+refuses "a note with a word that does not exist" \
+  '.notes = [{pr: 153, unread: [], unmet: [], ownerMayDecide: true, ownerWord: "stand"}]' \
+  'notes\[0\]\.ownerWord: "stand" is not one of "none", "held", "unnamed", "spoke", "stale", "stands"'
+refuses "a note whose word has another key" \
+  '.notes = [{pr: 153, unread: [], unmet: [], ownerMayDecide: true, word: "stands"}]' 'notes\[0\]\."word": not a field here'
 refuses "two notes for one pull request" \
   '.notes = [{pr: 153, unread: [], unmet: [], ownerMayDecide: true}, {pr: 153, unread: [], unmet: [], ownerMayDecide: false}]' \
   'notes: pull request 153 has two notes'
