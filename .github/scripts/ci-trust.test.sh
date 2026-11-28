@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# The label rule and gate's prove result, under bash -e without pipefail. The
-# script under test sets its own flags. `--live` is the real labels route.
+# `--live` is the real labels route.
 # shellcheck disable=SC2034 # assignments feed the git, grep and gh stubs
 set -eu
 
@@ -171,7 +170,6 @@ run_cmd() {
   shift 2
   local st
   set +e
-  # A bound that is never hit would loop: 60 s stops it as a failure.
   timeout 60 env "$@" "$script" "${cmd:-aggregate}" >"$work/out" 2>"$work/err"
   st=$?
   set -e
@@ -275,8 +273,6 @@ run_cmd 0 "push check" EVENT_NAME=push
 [ ! -s "$log" ] || fail "a push called gh during check"
 ok "a push does not call the labels API"
 
-# aggregate on a push or a pull-request event that runs prove: gate needs prove,
-# so it reads this run's result from PROVE and calls no jobs or runs route.
 reset
 readme_diff
 cmd=aggregate
@@ -293,8 +289,6 @@ run_cmd 0 "content event, no wait" EVENT_NAME=pull_request EVENT_ACTION=synchron
 grep -q "prove succeeded on run 100" "$work/out" || fail "the pull request did not name the run"
 ok "a pull-request event passes on prove's success with no poll and no bound"
 
-# Anything other than success fails gate, before any labels read, on every
-# event that runs prove: failure, cancelled, skipped, empty, unset or unknown.
 for event in push opened synchronize reopened; do
   if [ "$event" = push ]; then name=push action=; else name=pull_request action=$event; fi
   for result in failure cancelled skipped timed_out neutral Success 'success ' '' unset; do
@@ -315,8 +309,6 @@ for event in push opened synchronize reopened; do
 done
 ok "a failed, cancelled, skipped, empty, unset or unknown prove fails gate on every content event"
 
-# The label rule reads the labels live, after prove finished: gate starts only
-# once prove is done, and reads them once there.
 reset
 spec_diff
 STUB_LABELS=needs-rebase
@@ -344,7 +336,6 @@ grep -q 'HTTP 403' "$work/err" || fail "HTTP 403 was not reported"
 grep -q 'without the spec-approved label' "$work/err" && fail "HTTP 403 became a missing label"
 ok "the labels route fails closed after prove succeeded"
 
-# aggregate on a label event: prove is skipped here, and PROVE must say so.
 for result in success failure cancelled '' unset; do
   reset
   spec_diff
@@ -454,8 +445,6 @@ run_cmd 1 "run completed with no prove" EVENT_NAME=pull_request EVENT_ACTION=lab
 grep -q 'completed with no prove' "$work/err" || fail "a missing prove was accepted"
 ok "a completed run with no prove is red"
 
-# The aggregate step gets this run's prove result. cheat-shard.test.sh pins
-# that gate needs prove and runs always().
 awk '
   /^  gate:$/ { g = 1; next }
   /^  [a-z0-9-]+:$/ { g = 0 }
@@ -469,7 +458,6 @@ grep -qFx '        run: .github/scripts/ci-trust.sh aggregate' "$work/gate" \
   || fail "gate does not run the aggregate"
 ok "gate passes prove's result to the aggregate"
 
-# Gate's permissions are the three reads.
 awk '
   /^  gate:$/ { g = 1; next }
   /^  [a-z0-9-]+:$/ { g = 0 }
