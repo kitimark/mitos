@@ -43,7 +43,8 @@ included (637 s, `OutsideFixtures` 101 s), and `lake env lean gate/ProvenancePro
 exited 0. Each figure is from one run, made while the design was placed in `tasks/`.
 
 Comments were removed from the sketch files after that build, and the code lines are unchanged.
-The type-check of the files as they now stand is not repeated here.
+The files as they now stand were copied over main at f966e9b: `lake build mitos-gate` built 721
+jobs and `lake env lean gate/ProvenanceProviderTest.lean` exited 0 (one run each).
 
 ## Mutants
 
