@@ -3,6 +3,7 @@ import MitosGate.Workflow.LandPins
 import MitosGate.Workflow.ProtectionPins
 import MitosGate.Workflow.AppTokenPins
 import MitosGate.Workflow.CiPins
+import MitosGate.Workflow.ComparatorPins
 import MitosGate.Util
 
 namespace MitosGate.Workflow.Pins
@@ -15,10 +16,11 @@ structure Inputs where
   ci : Doc
   updater : Doc
   ownerPing : Doc
+  nightly : Doc
   otherWorkflows : List Doc
 
 def Inputs.unprivilegedWorkflows (i : Inputs) : List Doc :=
-  [i.ci, i.ownerPing] ++ i.otherWorkflows
+  [i.ci, i.ownerPing, i.nightly] ++ i.otherWorkflows
 
 private def ownerPingOk (d : Doc) : Bool :=
   match seqAt? d [.key "jobs", .key "issue", .key "steps"],
@@ -36,7 +38,8 @@ private def ownerPingOk (d : Doc) : Bool :=
 
 def holds (i : Inputs) : Prop :=
   LandPins.holds i.land ∧ ProtectionPins.holds i.protection i.land ∧
-    AppTokenPins.holds i.land i.protection i.updater i.unprivilegedWorkflows ∧ CiPins.holds i.ci ∧ ownerPingOk i.ownerPing = true
+    AppTokenPins.holds i.land i.protection i.updater i.unprivilegedWorkflows ∧ CiPins.holds i.ci ∧ ownerPingOk i.ownerPing = true ∧
+    ComparatorPins.holds i.ci i.nightly
 
 def check (i : Inputs) : Except String Unit :=
   match LandPins.check i.land, ProtectionPins.check i.protection i.land,
@@ -46,7 +49,8 @@ def check (i : Inputs) : Except String Unit :=
   | _, _, .error rule, _ => .error rule
   | _, _, _, .error rule => .error rule
   | .ok (), .ok (), .ok (), .ok () =>
-    if ownerPingOk i.ownerPing then .ok () else .error "owner-ping.steps"
+    if ownerPingOk i.ownerPing then ComparatorPins.check i.ci i.nightly
+    else .error "owner-ping.steps"
 
 theorem check_sound (h : check i = .ok ()) : holds i := by
   cases hl : LandPins.check i.land <;>
@@ -56,8 +60,11 @@ theorem check_sound (h : check i = .ok ()) : holds i := by
     simp_all [check]
   rename_i ul up um uc
   cases ul; cases up; cases um; cases uc
-  exact ⟨LandPins.check_sound hl, ProtectionPins.check_sound hp,
-    AppTokenPins.check_sound hm, CiPins.check_sound hc, h⟩
+  split at h
+  · next ho =>
+    exact ⟨LandPins.check_sound hl, ProtectionPins.check_sound hp,
+      AppTokenPins.check_sound hm, CiPins.check_sound hc, ho, ComparatorPins.check_sound h⟩
+  · simp at h
 
 theorem check_apply_condition (h : check i = .ok ()) :
     i.land.scalarAt? LandPins.applyPath = some (.text LandPins.applyIf) :=
@@ -68,7 +75,7 @@ theorem check_no_unprivileged_mint (h : check i = .ok ()) :
   (check_sound h).2.2.1.2.2.2.2
 
 private def requiredNames : List String :=
-  ["land.yml", "land-protection.yml", "ci.yml", "update-prs.yml", "owner-ping.yml"]
+  ["land.yml", "land-protection.yml", "ci.yml", "update-prs.yml", "owner-ping.yml", "nightly.yml"]
 
 def run (root : System.FilePath) : IO UInt32 := do
   let directory := root / ".github" / "workflows"
@@ -94,7 +101,8 @@ def run (root : System.FilePath) : IO UInt32 := do
   let some ci := files.lookup "ci.yml" | return 2
   let some updater := files.lookup "update-prs.yml" | return 2
   let some ownerPing := files.lookup "owner-ping.yml" | return 2
-  let inputs : Inputs := ⟨land, protection, ci, updater, ownerPing,
+  let some nightly := files.lookup "nightly.yml" | return 2
+  let inputs : Inputs := ⟨land, protection, ci, updater, ownerPing, nightly,
     (files.filter fun entry => !requiredNames.contains entry.1).map Prod.snd⟩
   match check inputs with
   | .ok () => return 0
