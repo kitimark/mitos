@@ -111,7 +111,6 @@ same() {
   diff <(printed "$1" "$2") - || { echo "judgment-test: $2 prints another excerpt" >&2; exit 1; }
 }
 
-# An error message above the last 15 lines is printed, with one line for the lines left out (#292).
 {
   printf '%s\n' 'GATE 2 sandbox build: FAIL' '  | error: Plugins/P.lean:3:2: unsolved goals' \
     '  | ⊢ False' '  (28 lines not shown)'
@@ -119,7 +118,6 @@ same() {
   printf '%s\n' '  | error: build failed' '  | error: Child exited with 1' '  | '
 } | same stdout-report far-error
 
-# An error line among the last 15 lines is printed once.
 printf '%s\n' 'GATE 2 sandbox build: FAIL' '  | error: Plugins.P.lean:1:0: Type mismatch' \
   '  | error: build failed' '  | error: Child exited with 1' '  | ' | same forged-build real-build
 echo "judgment-test: the excerpts of far-error and real-build are as expected"
