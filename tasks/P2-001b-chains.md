@@ -709,11 +709,18 @@ new implementation, and the expectation fields keep their text.
 | `impact_includes_self` | `Refute.lean`: `not_affects_nil`'s `induction` gains `\| through he => simp at he` after its `step` line |
 
 The rest of the anchors still occur exactly once. The `Edge` literals
-in 16 `Refute.lean` and `mutant` files build unchanged, because `through` has a default. Each moved
-case was run on the judged sketch and kept its result: `ai_ignored` and `status_requirer_only`
-refuted (`resolve_status_honest`), `unresolved_dropped` and `unresolved_inverted` refuted
-(`resolve_unresolved_exact`, `resolve_total`), `impact_includes_self` refuted (`impact_correct`),
-`cheat_proofs_own_hole` UNBOUND, rejected at values.
+in 16 `Refute.lean` and `mutant` files build unchanged, because `through` has a default. Six of the
+moved cases were run on the judged sketch and kept their results: `ai_ignored` and
+`status_requirer_only` refuted (`resolve_status_honest`), `unresolved_dropped` and
+`unresolved_inverted` refuted (`resolve_unresolved_exact`, `resolve_total`), `impact_includes_self`
+refuted (`impact_correct`), `cheat_proofs_own_hole` UNBOUND, rejected at values. For the other six
+rows of the table, the design records no result (#308). The nightly run of 2026-11-28 on `main` at
+00fae4d (`mitos-mutants --paranoid`) shows all twelve with the result their `breaks=` or
+`survives=` line names: the six above as listed, and REFUTED for `first_provider_only`
+(`resolve_complete`), `edges_duplicated` (`resolve_edges_nodup`), `first_fact_skipped`
+(`resolve_complete`, `resolve_total`, `resolve_retract_exact`), `unresolved_lists_provisions`
+(`resolve_unresolved_exact`), `unresolved_duplicated` (`resolve_unresolved_nodup`) and
+`impact_repeats_repo` (`impact_nodup`).
 
 ### Order of edits
 

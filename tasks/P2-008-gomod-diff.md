@@ -1420,6 +1420,8 @@ And nothing in CI builds this project until P2-012, so its own build has to carr
 - `compare` returns the mismatches of two `Keys` as lists, repeats counted, and an `order`
   mismatch when shared paths come in another order, even when membership also differs. `compare_eq_nil` states what an empty answer
   means. `verdict_clean` states what exit 0 means. The rest of the report is presentation.
+  `shared` keeps the first shared occurrences of a repeated path, so plugin `[a,b,a]` against Go
+  `[b,a]` reports `order` next to `only in the plugin` for `a` (#308). That is loud, not silent.
 - The plugin side cites `GoMod.run_eq`, so this build is a second guard on #282's gap, and a
   mismatch speaks about the model. If someone drops the citation too, the run itself shows the
   order (W3).
@@ -1475,7 +1477,8 @@ vendor and refresh; a verifier can re-run every claim with no Go), and checked b
 - Grafted from B:
   - The lax opener as a build-checked guard on the compiled plugin (A had it as a measurement),
     with B's three-reader table, rerun here against Go 1.24.7's strict and lax parsers.
-  - `Keys.ofGoJson` guards (A had F11 as a scratch measurement), and five `compare` guards.
+  - `Keys.ofGoJson` guards (A had F11 as a scratch measurement), and `compare` guards: five in the
+    first design, eight since the review revision, as `eval/diff/Diff/Compare.lean` has.
   - A committed `selftest.sh` with no Go, no network and no `jq` (A's F1 to F8 needed Go, `jq` and
     a download, and lived in the task file); the stand-in `go` for the `--refresh` plumbing is the
     judge's.
@@ -1611,7 +1614,10 @@ each unless said. The runners' own measurements, on `68e37a9`, agreed.
 - The run: F0 as in Usage, exit 0 with the two triage lines and exit 1 with an empty `triage.tsv`
   (the report then prints both lines ending in `#?`). F1, F2 and F3 as listed.
 - `eval/diff/check-pins.sh`: exit 0 in 0.3 s; with `--online`, exit 0 in 2.3 s, all 13 hashes equal
-  to sum.golang.org's go.mod lines. `shellcheck` clean on both scripts.
+  to sum.golang.org's go.mod lines. `shellcheck` clean on both scripts of the original sketch. The
+  review revision's `selftest.sh` sketch gave one SC2016 (info), on the single-quoted `grep` text
+  of T17 (#308). The committed script double-quotes that text, and `shellcheck` 0.11.0 is clean on
+  both committed scripts (`main` at f966e9b, one run).
 - Original sketch: `eval/diff/selftest.sh` printed sixteen `ok:` lines in 3.8 s.
 - Review revision: the extracted project builds all 46 jobs without warnings; real Go 1.24.7
   `--refresh` keeps the 13-case report and its two triaged findings; the offline and online pin
