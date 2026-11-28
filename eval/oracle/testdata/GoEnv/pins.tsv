@@ -1,0 +1,13 @@
+# case	path	repository	revision	licence (SPDX)
+alias	alias.go	-	-	-
+blank	blank.go	-	-	-
+crlf	crlf.go	-	-	-
+dot	dot.go	-	-	-
+duplicate	duplicate.go	-	-	-
+escape	escape.go	-	-	-
+nonliteral	nonliteral.go	-	-	-
+notos	notos.go	-	-	-
+paren	paren.go	-	-	-
+plain	plain.go	-	-	-
+setenv	setenv.go	-	-	-
+shadow	shadow.go	-	-	-

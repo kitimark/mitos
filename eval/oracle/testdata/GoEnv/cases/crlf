@@ -1,0 +1,6 @@
+package p
+
+import "os"
+
+var A = os.Getenv("CRLF_A")
+var B = os.Getenv(`CRLF_B`)

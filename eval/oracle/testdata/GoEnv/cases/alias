@@ -1,0 +1,5 @@
+package p
+
+import sys "os"
+
+var Dir = sys.Getenv("TMPDIR")

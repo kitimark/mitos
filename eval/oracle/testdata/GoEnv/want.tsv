@@ -1,0 +1,14 @@
+# case	fact kind	identity kind	key
+alias	requires	env	TMPDIR
+crlf	requires	env	CRLF_A
+crlf	requires	env	CRLF_B
+dot	requires	env	USER
+duplicate	requires	env	HOME
+escape	requires	env	ESCAPED
+escape	requires	env	OCT
+escape	requires	env	RAW_NAME
+paren	requires	env	PAREN_ARG
+paren	requires	env	PAREN_FUN
+plain	requires	env	HOME
+plain	requires	env	MITOS_DEBUG
+shadow	requires	env	REAL

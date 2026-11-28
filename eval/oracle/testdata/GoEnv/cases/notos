@@ -1,0 +1,10 @@
+package p
+
+import (
+	"syscall"
+
+	os "github.com/example/notos"
+)
+
+var A = os.Getenv("NOT_OS")
+var B, _ = syscall.Getenv("SYSCALL")

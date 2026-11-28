@@ -1,0 +1,6 @@
+package p
+
+import (
+	"crlf/one"
+	"crlf/two"
+)
