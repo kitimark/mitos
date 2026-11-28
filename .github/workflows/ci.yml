@@ -326,12 +326,7 @@ jobs:
         run: cd core && lake check
 
       - name: Core implementation proves the approved Challenge
-        run: |
-          if [ -f core/Mitos/Proofs/Resolver.lean ]; then
-            cd core && lake comparator --paranoid
-          else
-            echo "No implementation yet (core/Mitos/Proofs/Resolver.lean); Challenge not judged."
-          fi
+        run: cd core && lake comparator --paranoid
 
       - name: Example workspace builds
         run: cd examples/acme && lake build
