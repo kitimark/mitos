@@ -5,7 +5,15 @@ namespace MitosGate.Speech
 
 open Land (Sha)
 
-def pushLike (k : String) : Bool := k == "push" || k == "force_push" || k == "branch_creation"
+def pushLike (k : String) : Bool :=
+  k == "push" || k == "force_push" || k == "branch_creation" || k == "pr_merge"
+
+def PushLikeKinds : Prop :=
+  ∀ k, pushLike k = true ↔ k = "push" ∨ k = "force_push" ∨ k = "branch_creation" ∨ k = "pr_merge"
+
+theorem pushLikeKinds : PushLikeKinds := by
+  intro k
+  simp [pushLike, or_assoc]
 
 def stamps : List Carry.Push → Option (List (Stamp × Carry.Push))
   | [] => some []

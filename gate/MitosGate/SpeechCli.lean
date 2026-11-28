@@ -86,6 +86,7 @@ structure Args where
   owner : Option String := none
   pr : Option Nat := none
   pushes : Option String := none
+  noSpec : Bool := false
   file : Option String := none
 
 def parse : List String → Args → Option Args
@@ -95,11 +96,14 @@ def parse : List String → Args → Option Args
     if a.pr.isSome then none else v.toNat?.bind fun n => parse rest { a with pr := n }
   | "--pushes" :: v :: rest, a =>
     if a.pushes.isSome then none else parse rest { a with pushes := v }
+  | "--no-spec" :: rest, a =>
+    if a.noSpec then none else parse rest { a with noSpec := true }
   | v :: rest, a => if a.file.isSome || v.startsWith "--" then none else parse rest { a with file := v }
 
 def cli (args : List String) (usage : String) : IO UInt32 := do
-  let some { owner := some owner, pr := some pr, pushes, file := some file } := parse args {} | do
-    IO.eprintln "speech needs --owner <login>, --pr <n> and one comments file, with at most one --pushes <tsv>"
+  let some { owner := some owner, pr := some pr, pushes, noSpec, file := some file } :=
+      parse args {} | do
+    IO.eprintln "speech needs --owner <login>, --pr <n> and one comments file, with at most one --pushes <tsv> and one --no-spec"
     IO.eprintln usage
     return 2
   try
@@ -116,7 +120,8 @@ def cli (args : List String) (usage : String) : IO UInt32 := do
       IO.eprintln (ciLine s!"speech: the comments are refused: {e}")
       return 1
     | .ok cs =>
-      let x : Ctx := { owner, pr, known := ps.flatMap fun p => [p.before, p.after] }
+      let x : Ctx :=
+        { owner, pr, known := ps.flatMap fun p => [p.before, p.after], requiresSpec := !noSpec }
       for c in cs do
         if c.login == owner then IO.println (line x cs ps c).ciLine
       return 0

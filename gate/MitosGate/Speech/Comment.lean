@@ -18,6 +18,7 @@ structure Ctx where
   owner : String
   pr : Pr
   known : List Sha
+  requiresSpec : Bool
   apps : List (String × String) := Speech.apps
 
 def delegates : List Teammate := []
@@ -140,7 +141,7 @@ def ownerRead (x : Ctx) (pushes : List Carry.Push) (t : Stamp) (b : List Char) :
     | some why => .hold why
     | none =>
       match target x pushes t arg with
-      | some s => .land s (decide (arg ≠ []) && onlyWords b)
+      | some s => .land s ((decide (arg ≠ []) || !x.requiresSpec) && onlyWords b)
       | none => .hold (unresolved x arg)
   | .ok _ => .hold .severalWords
 
@@ -500,7 +501,7 @@ theorem holdLineHolds : HoldLineHolds := by
 theorem ownerRead_land {x : Ctx} {pushes : List Carry.Push} {t : Stamp} {b : List Char}
     {s : Sha} {a : Bool} (h : ownerRead x pushes t b = .land s a) :
     ∃ arg, ownerLines b = .ok [.land arg] ∧ target x pushes t arg = some s ∧
-      a = (decide (arg ≠ []) && onlyWords b) := by
+      a = ((decide (arg ≠ []) || !x.requiresSpec) && onlyWords b) := by
   unfold ownerRead at h
   split at h
   · cases h
@@ -522,6 +523,14 @@ theorem target_named {x : Ctx} {pushes : List Carry.Push} {t : Stamp} {arg : Lis
   split at h
   · exact h
   · cases h
+
+theorem target_pinned {x : Ctx} {pushes : List Carry.Push} {t : Stamp} {arg : List Char}
+    {s : Sha} (h : target x pushes t arg = some s) :
+    (arg = [] ∧ headAt pushes t = some s) ∨ (arg ≠ [] ∧ resolve x.known arg = some s) := by
+  by_cases ha : arg = []
+  · subst ha
+    exact .inl ⟨rfl, by simpa [target] using h⟩
+  · exact .inr ⟨ha, target_named ha h⟩
 
 theorem ownerRead_byOwner {x : Ctx} {pushes : List Carry.Push} {t : Stamp} {b : List Char}
     (hf : footer (unbom b) = false) : (ownerRead x pushes t b).byOwner = true := by

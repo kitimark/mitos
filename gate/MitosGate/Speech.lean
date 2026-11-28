@@ -18,7 +18,9 @@ def pushes : List Carry.Push :=
    ⟨"2026-11-13T12:00:04Z", "push", "owner", hA, hB⟩,
    ⟨"2026-11-13T12:00:02Z", "branch_creation", "owner", h0, hA⟩]
 
-def ctx : Ctx := { owner := "owner", pr := 7, known := [hC, hB, h0, hA, hB, hA, hC] }
+def ctx : Ctx :=
+  { owner := "owner", pr := 7, known := [hC, hB, h0, hA, hB, hA, hC], requiresSpec := false }
+def specCtx : Ctx := { ctx with requiresSpec := true }
 
 def at' (s : Nat) : Stamp := 20261113120000 + s
 
@@ -112,7 +114,7 @@ theorem quotedFooterThenLand :
       "\n\n/land")) = .land hC false := by decide +kernel
 theorem crlfLand : readOf (typed 112 12 "please land it\r\n/land\r\n") = .land hC false := by
   decide +kernel
-theorem indentedUpToThreeSpaces : readOf (typed 112 12 "   /land") = .land hC false := by
+theorem indentedUpToThreeSpaces : readOf (typed 112 12 "   /land") = .land hC true := by
   decide +kernel
 theorem quotedLandIsSpoke : readOf (typed 112 12 "> /land") = .spoke := by
   decide +kernel
@@ -180,7 +182,7 @@ theorem bomListQuoteHoldsALand :
 theorem bomQuoteDoesNotLiftAHold :
     stepOf [typed 108 8 "/hold", typed 112 12 "\uFEFF> example\n/land"] = .stop .held := by
   decide +kernel
-theorem bomThenLandLands : readOf (typed 112 12 "\uFEFF/land") = .land hC false := by decide +kernel
+theorem bomThenLandLands : readOf (typed 112 12 "\uFEFF/land") = .land hC true := by decide +kernel
 theorem bomThenHoldHolds :
     stepOf [typed 108 8 "/land", typed 112 12 "\uFEFF/hold"] = .stop .held := by decide +kernel
 theorem bomFenceHidesARecord :
@@ -228,7 +230,16 @@ theorem landInAPushSecondHolds : readOf (typed 104 4 "/land") = .hold .noHead :=
 theorem landAfterAPushToANonShaHolds :
     read ctx [⟨"2026-11-13T12:00:02Z", "push", "owner", h0, "not-a-sha"⟩]
       (typed 105 5 "/land") = .hold .noHead := by decide +kernel
-theorem landNamesTheHeadOfItsTime : readOf (typed 105 5 "/land") = .land hB false := by
+theorem landAfterASubPrMergeApprovesItsTip :
+    read ctx [⟨"2026-11-13T12:00:02Z", "pr_merge", "owner", hA, hB⟩] (typed 105 5 "/land") =
+      .land hB true := by decide +kernel
+theorem landInASubPrMergesSecondHolds :
+    read ctx [⟨"2026-11-13T12:00:05Z", "pr_merge", "owner", hA, hB⟩] (typed 105 5 "/land") =
+      .hold .noHead := by decide +kernel
+theorem landAfterAnUnknownEventHolds :
+    read ctx [⟨"2026-11-13T12:00:02Z", "merge_queue_merge", "owner", hA, hB⟩]
+      (typed 105 5 "/land") = .hold .noHead := by decide +kernel
+theorem landNamesTheHeadOfItsTime : readOf (typed 105 5 "/land") = .land hB true := by
   decide +kernel
 theorem landOfAnOlderHeadIsNoEntry : stepOf [typed 105 5 "/land"] = .stop .noEntry := by
   decide +kernel
@@ -312,11 +323,22 @@ theorem editedRecordHolds :
 def planOf (cs : List Comment) : Land.Plan :=
   let o := { obs (words ctx cs pushes true).1 with paths := some ["CLAUDE.md"] }
   Land.plan (queueOf [o])
+def keptObs (cs : List Comment) : Obs :=
+  { obs (words ctx cs pushes true).1 with paths := some ["CLAUDE.md"] }
+def specObs (cs : List Comment) : Obs :=
+  { obs (words specCtx cs pushes true).1 with
+    paths := some ["statements.lock"],
+    verdicts := [⟨1, hC, ⟨"claude", "verifier"⟩, "opus", .pass⟩] }
+def specPlanOf (cs : List Comment) : Land.Plan := Land.plan (queueOf [specObs cs])
 
 theorem namedLandAloneApproves : readOf (typed 112 12 "/land c0ffee0") = .land hC true := by
   decide +kernel
-theorem bareLandDoesNotApprove : readOf (typed 112 12 "/land") = .land hC false := by
+theorem bareLandAloneApproves : readOf (typed 112 12 "/land") = .land hC true := by
   decide +kernel
+theorem bareLandWithTrailingBlanksApproves :
+    readOf (typed 112 12 "/land  \n\n") = .land hC true := by decide +kernel
+theorem bareLandWithOtherTextDoesNotApprove :
+    readOf (typed 112 12 "approved\n/land") = .land hC false := by decide +kernel
 theorem namedLandWithOtherTextDoesNotApprove :
     readOf (typed 112 12 "approved, after the other one\n/land c0ffee0") = .land hC false := by
   decide +kernel
@@ -329,8 +351,51 @@ theorem approvalThenCommentAreBothWords :
       [.ownerLand ⟨216, hC, true⟩, .ownerSpoke 224] := by decide +kernel
 theorem typedApprovalOnAKeptPathIsMerged :
     planOf [typed 112 12 "/land c0ffee0"] = .merge 7 hC := by decide +kernel
-theorem typedBareLandOnAKeptPathIsNotMerged : planOf [typed 112 12 "/land"] = .idle := by
+theorem typedBareLandOnAKeptPathIsMerged : planOf [typed 112 12 "/land"] = .merge 7 hC := by
   decide +kernel
+theorem bareLandWithOtherTextOnAKeptPathIsNotMerged :
+    planOf [typed 112 12 "approved\n/land"] = .idle ∧
+      (keptObs [typed 112 12 "approved\n/land"]).word = .unnamed := by decide +kernel
+theorem bareLandBeforeAPushIsNotMerged : planOf [typed 105 5 "/land"] = .idle := by
+  decide +kernel
+theorem bareLandBeforeAPushIsStale :
+    ({ keptObs [typed 105 5 "/land"] with ids := [(hC, "id-c"), (hB, "id-c")] }).word = .stale := by
+  decide +kernel
+theorem bareLandBeforeAnUpdaterReplayIsMerged :
+    Land.plan (queueOf [{ keptObs [typed 105 5 "/land"] with
+      pushes := [⟨true, hB, hC⟩], ids := [(hC, "id-c"), (hB, "id-c")] }]) = .merge 7 hC := by
+  decide +kernel
+theorem bareLandInAPushSecondIsNotMerged :
+    planOf [typed 104 4 "/land"] = .idle ∧ (keptObs [typed 104 4 "/land"]).word = .held := by
+  decide +kernel
+theorem editedBareLandIsNotMerged :
+    planOf [edited (typed 112 12 "/land") 13] = .idle ∧
+      (keptObs [edited (typed 112 12 "/land") 13]).word = .held := by decide +kernel
+theorem holdAfterABareLandIsNotMerged :
+    planOf [typed 108 8 "/land", typed 112 12 "/hold"] = .idle := by decide +kernel
+theorem laterTypedCommentRetiresABareLand :
+    planOf [typed 108 8 "/land", typed 112 12 "wait, not yet"] = .idle ∧
+      (keptObs [typed 108 8 "/land", typed 112 12 "wait, not yet"]).word = .spoke := by
+  decide +kernel
+theorem bareLandAfterANamedApprovalApprovesItsOwnHead :
+    planOf [typed 108 8 "/land a1b2c3d1", typed 112 12 "/land"] = .merge 7 hC := by
+  decide +kernel
+theorem appPostedBareLandIsNotMerged : planOf [app "claude" 112 12 "/land"] = .idle := by
+  decide +kernel
+theorem footerBareLandIsNotMerged :
+    planOf [typed 112 12 ("/land" ++ claudeFooter)] = .idle := by decide +kernel
+theorem bareLandOnASpecPullRequestDoesNotApprove :
+    read specCtx pushes (typed 112 12 "/land") = .land hC false := by decide +kernel
+theorem namedLandOnASpecPullRequestApproves :
+    read specCtx pushes (typed 112 12 "/land c0ffee0") = .land hC true := by decide +kernel
+theorem bareLandOnASpecPullRequestIsNotMerged : specPlanOf [typed 112 12 "/land"] = .idle := by
+  decide +kernel
+theorem bareLandOnASpecPullRequestIsUnnamed :
+    (specObs [typed 112 12 "/land"]).word = .unnamed := by decide +kernel
+theorem namedLandOnASpecPullRequestIsMerged :
+    specPlanOf [typed 112 12 "/land c0ffee0"] = .merge 7 hC := by decide +kernel
+theorem bareLandAfterANamedApprovalOnASpecPullRequestIsNotMerged :
+    specPlanOf [typed 108 8 "/land c0ffee0", typed 112 12 "/land"] = .idle := by decide +kernel
 theorem approvalWithOtherTextIsNotMerged :
     planOf [typed 112 12 "approved\n/land c0ffee0"] = .idle := by decide +kernel
 theorem appPostedApprovalIsNotMerged :
@@ -370,7 +435,7 @@ open Lean in
       ``agentNeedsSlugProviderTaskHead, ``fenceDuplicateKeyMalformed, ``severalWordLinesHold,
       ``unresolvedLandHolds, ``holdLineHolds, ``resolveUnique, ``resolveFullSelf, ``headAtSound,
       ``sameSecondUnknown, ``incompleteReadHolds, ``positionsAscendingDistinct, ``wordTraces,
-      ``ownerLandIsTyped, ``bomIsSkipped, ``approvalIsTypedAndNamed,
+      ``ownerLandIsTyped, ``bomIsSkipped, ``approvalIsTypedAndPinned, ``pushLikeKinds,
       ``typedCommentIsAWord] ++ fixtures.toList do
     for a in ← collectAxioms n do
       unless standard.contains a do

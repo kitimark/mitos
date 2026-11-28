@@ -34,11 +34,12 @@ comment() {
     "$1" "$2" "$slug" "$4" "$5" "$6"
 }
 
+flag=--no-spec
 reads() {
   local name=$1 want=$2 got=0
   shift 2
   (IFS=,; echo "[$*]") >"$tmp/in.json"
-  "$bin" speech --owner owner --pr 7 --pushes "$tmp/pushes.tsv" "$tmp/in.json" >"$tmp/out" 2>"$tmp/err" || got=$?
+  "$bin" speech --owner owner --pr 7 --pushes "$tmp/pushes.tsv" ${flag:+"$flag"} "$tmp/in.json" >"$tmp/out" 2>"$tmp/err" || got=$?
   if [ "$got" != 0 ]; then bad "$name" "exit $got, expected 0" "$(cat "$tmp/err")"; return; fi
   if [ "$(cat "$tmp/out")" != "$(printf '%b' "$want")" ]; then
     bad "$name" "got:  $(cat "$tmp/out")" "want: $(printf '%b' "$want")"
@@ -66,17 +67,25 @@ refuses() {
   ok "$name"
 }
 
-reads "a typed /land names the head of its second" "112 ownerLand@224 $hC land" \
+reads "a bare /land alone approves the head of its second" "112 ownerLand@224 $hC approves" \
   "$(comment 112 owner null 12 12 '"/land"')"
-reads "a /land between two pushes names the head then" "105 ownerLand@210 $hB land" \
+reads "a bare /land between two pushes approves the head then" "105 ownerLand@210 $hB approves" \
   "$(comment 105 owner null 5 5 '"/land"')"
+reads "a bare /land with other text does not approve" "112 ownerLand@224 $hC land" \
+  "$(comment 112 owner null 12 12 '"approved\n/land"')"
+reads "a bare /land with trailing blanks approves" "112 ownerLand@224 $hC approves" \
+  "$(comment 112 owner null 12 12 '"/land  \n\n"')"
+flag='' reads "a bare /land does not approve a pull request that needs spec-approved" \
+  "112 ownerLand@224 $hC land" "$(comment 112 owner null 12 12 '"/land"')"
+flag='' reads "a named /land approves a pull request that needs spec-approved" \
+  "112 ownerLand@224 $hC approves" "$(comment 112 owner null 12 12 "\"/land $hC\"")"
 reads "an app's /land is no word" "112 ignored app-post-without-record" \
   "$(comment 112 owner claude 12 12 '"/land"')"
 reads "a Grok relay's /land is no word" "112 ignored app-post-without-record" \
   "$(comment 112 owner cursor 12 12 '"/land"')"
 reads "another login prints nothing" "" "$(comment 112 someone null 12 12 '"/land"')"
 reads "an edited comment holds above every comment of the edit's second" \
-  "101 ownerHold@221 edited\n110 ownerLand@220 $hC land" \
+  "101 ownerHold@221 edited\n110 ownerLand@220 $hC approves" \
   "$(comment 101 owner null 1 10 '"hello"')" "$(comment 110 owner null 10 10 '"/land"')"
 reads "an edited app post holds" "112 ownerHold@225 edited" \
   "$(comment 112 owner claude 12 13 '"notes"')"
@@ -137,6 +146,19 @@ else
   bad "without --pushes a bare /land has no head" "got: $(cat "$tmp/out") $(cat "$tmp/err")"
 fi
 
+latest_is() {
+  local name=$1 kind=$2 want=$3
+  printf '%s\t%s\t%s\t%s\t%s\n' 2026-11-13T12:00:02Z "$kind" owner "$hA" "$hB" >"$tmp/latest.tsv"
+  "$bin" speech --owner owner --pr 7 --pushes "$tmp/latest.tsv" --no-spec \
+    <(echo "[$(comment 105 owner null 5 5 '"/land"')]") >"$tmp/out" 2>"$tmp/err" || true
+  if [ "$(cat "$tmp/out")" = "$want" ]; then ok "$name"
+  else bad "$name" "got:  $(cat "$tmp/out") $(cat "$tmp/err")" "want: $want"; fi
+}
+latest_is "a bare /land after a pull request merged into the branch approves that merge's tip" \
+  pr_merge "105 ownerLand@210 $hB approves"
+latest_is "a bare /land after an event of another kind has no head" \
+  merge_queue_merge "105 ownerHold@210 no-head-at-that-second"
+
 echo "[$(comment 112 owner null 12 12 '"/land"')]" >"$tmp/good.json"
 echo '[{"id":1,"user":{"login":"owner"},"created_at":"2026-11-13T12:00:01Z","updated_at":"2026-11-13T12:00:01Z","body":"/land"}]' >"$tmp/noapp.json"
 echo '[{"id":1,"user":{"login":"owner"},"performed_via_github_app":null,"created_at":"2026-11-13 12:00:01","updated_at":"2026-11-13T12:00:01Z","body":"/land"}]' >"$tmp/stamp.json"
@@ -171,6 +193,8 @@ refuses "--pr must be a number" 2 '^speech needs' --owner owner --pr seven "$tmp
 refuses "--owner is needed" 2 '^speech needs' --pr 7 "$tmp/good.json"
 refuses "one comments file" 2 '^speech needs' --owner owner --pr 7 "$tmp/good.json" "$tmp/good.json"
 refuses "an unknown flag is a usage error" 2 '^speech needs' --owner owner --pr 7 --head x "$tmp/good.json"
+refuses "--no-spec twice is a usage error" 2 '^speech needs' \
+  --owner owner --pr 7 --no-spec --no-spec "$tmp/good.json"
 
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]

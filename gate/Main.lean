@@ -81,10 +81,12 @@ def usage : String := s!"usage:
   mitos-gate land [<snapshot.json>]              the landing decision for one snapshot (file, or standard
                                                  input): who is next, what is pushed, the caller's step,
                                                  who wakes; one line of JSON. Exit 1: snapshot refused
-  mitos-gate speech --owner <login> --pr <n> [--pushes <tsv>] <comments.json>
+  mitos-gate speech --owner <login> --pr <n> [--pushes <tsv>] [--no-spec] <comments.json>
                                                  what each of <login>'s issue comments on the pull
                                                  request says: one line each (id, reading, why); the
-                                                 pushes are the branch's activity as carry reads it
+                                                 pushes are the branch's activity as carry reads it;
+                                                 --no-spec says the pull request changes no spec path,
+                                                 and without it a bare /land does not approve
   mitos-gate snapshot <dir>                      the snapshot land reads, from the REST reads that
                                                  gate/snapshot-fetch.sh saved in <dir>, with content
                                                  ids and replays from git in this clone; a failed

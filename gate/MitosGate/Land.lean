@@ -1645,6 +1645,10 @@ theorem snapshotOwnerAndAgentWordsWakeTheLander :
       [.agentLand orchestrator agentMark, .ownerLand ⟨810, "bbb", true⟩] }] (.gateDone 149 .success) =
       .lander 149 := by decide +kernel
 
+/-- In this section a bare `/land` is one the reader does not count as approval: one whose comment
+holds other text, or a bare one on a pull request that needs `spec-approved`. That covers every
+fixture below, with `laterOwnerCommentRetiresABareLandOffKeptPathsToo` and
+`bareLandAfterAnApprovalStandsForNothing`. -/
 def bare : Mark := ⟨900, "aaa", false⟩
 def bareKeptBehind : Obs := { ownerKeptBehind with words := [.ownerLand bare] }
 def bareKeptOnMain : Obs := { ownerKeptPushed with words := [.ownerLand bare] }

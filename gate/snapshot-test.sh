@@ -889,13 +889,55 @@ unread_answer "a bare /land whose activity is unread is not called the owner's h
   "Held at $p1: a read failed (unread activity). The next run reads again." 7
 fresh
 jq -n '[[{filename: "gate/Main.lean"}]]' >"$d/files-9.json"
-expect_land "a bare /land on a kept path: approves false, no entry, and its word is unnamed" "$me9" \
-  "{\"next\":7,\"plan\":{\"expect\":\"$p1\",\"kind\":\"push\",\"pr\":7,\"replay\":\"$replay\"},\"step\":{\"kind\":\"stop\",\"why\":\"noEntry\"},\"word\":\"unnamed\"}"
-if [ "$(words9)" = "[{\"about\":\"$q1\",\"approves\":false,\"kind\":\"ownerLand\",\"said\":18002}]" ]; then
-  ok "the snapshot prints approves false for a bare /land"
+expect_land "a bare /land on a kept path approves the head of its second, and land plans its merge" "$me9" \
+  "{\"next\":9,\"plan\":{\"head\":\"$q1\",\"kind\":\"merge\",\"pr\":9},\"step\":{\"head\":\"$q1\",\"kind\":\"present\"},\"word\":\"stands\"}"
+if [ "$(words9)" = "[{\"about\":\"$q1\",\"approves\":true,\"kind\":\"ownerLand\",\"said\":18002}]" ]; then
+  ok "the snapshot prints approves true for a bare /land"
 else
-  bad "the snapshot prints approves false for a bare /land" "$(words9)"
+  bad "the snapshot prints approves true for a bare /land" "$(words9)"
 fi
+push7="{\"expect\":\"$p1\",\"kind\":\"push\",\"pr\":7,\"replay\":\"$replay\"}"
+unnamed9="{\"next\":7,\"plan\":$push7,\"step\":{\"kind\":\"stop\",\"why\":\"noEntry\"},\"word\":\"unnamed\"}"
+merge9="{\"next\":9,\"plan\":{\"head\":\"$q1\",\"kind\":\"merge\",\"pr\":9},\"step\":{\"head\":\"$q1\",\"kind\":\"present\"},\"word\":\"stands\"}"
+no_approval9="[{\"about\":\"$q1\",\"approves\":false,\"kind\":\"ownerLand\",\"said\":18002}]"
+fresh
+# shellcheck disable=SC2016
+said9 '{id: 9001, user: {login: "owner"}, performed_via_github_app: null, created_at: "2026-11-14T08:00:00Z", updated_at: "2026-11-14T08:00:00Z", body: "approved\n/land"}, {id: 9002, user: {login: "owner"}, performed_via_github_app: {slug: "claude"}, created_at: "2026-11-14T08:01:00Z", updated_at: "2026-11-14T08:01:00Z", body: ("Noted." + $footer)}'
+expect_land "a /land with other text on a kept path: approves false, no entry, and its word is unnamed" "$me9" "$unnamed9"
+if [ "$(words9)" = "$no_approval9" ] && jq -e '.prs[] | select(.pr == 9) | .rest' "$tmp/snap.json" >/dev/null; then
+  ok "the snapshot prints approves false for a /land with other text, and the rest holds"
+else
+  bad "the snapshot prints approves false for a /land with other text, and the rest holds" "$(words9)"
+fi
+activity9() {
+  jq -n --arg t "$1" --arg kind "$2" --arg from "$m2" --arg q "$q1" --arg z "$zero" \
+    '[[{timestamp: $t, activity_type: $kind, actor: {login: "owner"}, before: $from, after: $q},
+       {timestamp: "2026-11-14T07:00:00Z", activity_type: "branch_creation", actor: {login: "owner"},
+        before: $z, after: $from}]]' >"$d/activity-9.json"
+  jq -n '[[{filename: "gate/Main.lean"}]]' >"$d/files-9.json"
+}
+fresh
+activity9 2026-11-14T07:30:00Z pr_merge
+expect_land "a bare /land after a pull request merged into the branch approves that merge's tip" "$me9" "$merge9"
+fresh
+activity9 2026-11-14T07:30:00Z merge_queue_merge
+expect_land "a bare /land after an event of another kind holds" "$me9" \
+  "{\"next\":7,\"plan\":$push7,\"step\":$held,\"word\":\"held\"}"
+for kind in push pr_merge; do
+  fresh
+  activity9 2026-11-14T08:00:00Z "$kind"
+  expect_land "a bare /land in the second of a $kind holds" "$me9" \
+    "{\"next\":7,\"plan\":$push7,\"step\":$held,\"word\":\"held\"}"
+  fresh
+  activity9 2026-11-14T08:00:30Z "$kind"
+  expect_land "a $kind after a bare /land makes it stale" "$me9" \
+    "{\"next\":7,\"plan\":$push7,\"step\":{\"kind\":\"stop\",\"why\":\"noEntry\"},\"word\":\"stale\"}"
+  if [ "$(words9)" = "[{\"about\":\"$m2\",\"approves\":true,\"kind\":\"ownerLand\",\"said\":18002}]" ]; then
+    ok "the bare /land before a $kind pins the head of its second"
+  else
+    bad "the bare /land before a $kind pins the head of its second" "$(words9)"
+  fi
+done
 fresh
 echo '[[]]' >"$d/comments-7.json"
 said9 "$typed9, {id: 9002, user: {login: \"owner\"}, performed_via_github_app: null, created_at: \"2026-11-14T08:01:00Z\", updated_at: \"2026-11-14T08:01:00Z\", body: \"wait\"}, {id: 9003, user: {login: \"owner\"}, performed_via_github_app: {slug: \"claude\"}, created_at: \"2026-11-14T08:02:00Z\", updated_at: \"2026-11-14T08:02:00Z\", body: (\"Waiting.\" + \$footer)}"
@@ -1078,6 +1120,32 @@ if snap && [ "$(rest9)" = true ]; then
 else
   bad "a spec path with the label gives rest true" "$(rest9)" "$(cat "$tmp/snap.err")"
 fi
+spec9() {
+  jq '.[0] |= map(if .number == 9 then .labels = [{name: "spec-approved"}] else . end)' "$b/open.json" >"$d/open.json"
+  jq -n "[[$1]]" >"$d/files-9.json"
+}
+# shellcheck disable=SC2016
+want_line=$(printf '<!-- land-report -->\nThis PR touches a path you keep. To approve and merge it, comment only this line:\n\n```\n/land %s\n```' "$q1")
+for files in '{filename: "statements.lock"}' '{filename: "core/Mitos/Core/Graph.lean"}' \
+    '{filename: "gate/Main.lean"}, {filename: "examples/acme/models.lock"}' \
+    '{filename: "gate/Moved.lean", previous_filename: "core/Challenge/Resolver.lean"}'; do
+  fresh
+  spec9 "$files"
+  expect_land "a bare /land on a pull request that needs spec-approved does not approve: $files" "$me9" "$unnamed9"
+  if [ "$(words9)" = "$no_approval9" ] && jq -e '.prs[] | select(.pr == 9) | .rest' "$tmp/snap.json" >/dev/null &&
+      "$bin" land-answers "$tmp/snap.json" >"$tmp/spec.answers" 2>&1 &&
+      jq -e --arg body "$want_line" '.merge == null and any(.answers[]; .pr == 9 and .body == $body)' \
+        "$tmp/spec.answers" >/dev/null; then
+    ok "its label is there, the snapshot prints approves false, and the answer is the line to type: $files"
+  else
+    bad "its label is there, the snapshot prints approves false, and the answer is the line to type: $files" \
+      "$(words9)" "$(cat "$tmp/spec.answers")"
+  fi
+  fresh
+  said9 "$typed9"
+  spec9 "$files"
+  expect_land "/land <head> on a pull request that needs spec-approved plans its merge: $files" "$me9" "$merge9"
+done
 
 errs() {
   local name=$1 pat=$2 got=0
