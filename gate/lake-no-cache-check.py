@@ -30,6 +30,7 @@ GITHUB_ENV_RE = re.compile(r"\bGITHUB_ENV\b")
 
 EXPECTED_LAKE_JOBS = {
     ("ci.yml", "checks"),
+    ("ci.yml", "checks-eval"),
     ("ci.yml", "gate-tests"),
     ("ci.yml", "cheat-shard"),
     ("land.yml", "decide"),

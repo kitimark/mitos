@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The label rule and the prove wait, under bash -e without pipefail. The script
-# under test sets its own flags. `--live` is the real labels route.
+# The label rule and gate's prove result, under bash -e without pipefail. The
+# script under test sets its own flags. `--live` is the real labels route.
 # shellcheck disable=SC2034 # assignments feed the git, grep and gh stubs
 set -eu
 
@@ -155,13 +155,12 @@ reset() {
   rm -rf "$work/stub"
   mkdir -p "$work/stub"
   unset STUB_GIT_STATUS STUB_GIT_FILE STUB_GREP_STATUS STUB_GREP_EMPTY
-  unset STUB_LABELS STUB_LABELS_2 STUB_LABELS_STATUS
+  unset STUB_LABELS STUB_LABELS_2 STUB_LABELS_STATUS PROVE
 }
 
 spec_diff() { printf 'core/Challenge/A.lean\0' >"$work/diff"; export STUB_GIT_FILE=$work/diff; }
 readme_diff() { printf 'README.md\0' >"$work/diff"; export STUB_GIT_FILE=$work/diff; }
 
-prove_success() { printf 'prove\tcompleted\tsuccess\n' >"$work/stub/jobs-100"; }
 checks_and_prove() {
   local id=$1 conclusion=$2
   printf 'checks\tcompleted\tsuccess\nprove\tcompleted\t%s\n' "$conclusion" >"$work/stub/jobs-$id"
@@ -172,7 +171,8 @@ run_cmd() {
   shift 2
   local st
   set +e
-  env "$@" "$script" "${cmd:-aggregate}" >"$work/out" 2>"$work/err"
+  # A bound that is never hit would loop: 60 s stops it as a failure.
+  timeout 60 env "$@" "$script" "${cmd:-aggregate}" >"$work/out" 2>"$work/err"
   st=$?
   set -e
   unset STUB_GREP_STATUS STUB_GREP_EMPTY
@@ -275,25 +275,92 @@ run_cmd 0 "push check" EVENT_NAME=push
 [ ! -s "$log" ] || fail "a push called gh during check"
 ok "a push does not call the labels API"
 
-# aggregate: this run, prove succeeds, no spec path, so no labels call.
+# aggregate on a push or a pull-request event that runs prove: gate needs prove,
+# so it reads this run's result from PROVE and calls no jobs or runs route.
 reset
 readme_diff
-prove_success
 cmd=aggregate
-run_cmd 0 "push aggregate" EVENT_NAME=push
-grep -q '/labels' "$log" && fail "a push aggregate called the labels API"
-grep -q 'workflows/ci.yml' "$log" && fail "a push looked up other runs"
+run_cmd 0 "push aggregate" EVENT_NAME=push PROVE=success
+[ ! -s "$log" ] || fail "a push aggregate called gh: $(cat "$log")"
 grep -q "prove succeeded on run 100" "$work/out" || fail "the push did not name the run"
-ok "a push waits on this run and does not read labels"
+ok "a push reads prove's result, does not poll and does not read labels"
 
 reset
 readme_diff
-printf 'prove\tin_progress\t\n' >"$work/stub/jobs-100-1"
-printf 'prove\tin_progress\t\n' >"$work/stub/jobs-100-2"
-printf 'prove\tcompleted\tsuccess\n' >"$work/stub/jobs-100-3"
 cmd=aggregate
-run_cmd 0 "prove on the third poll" EVENT_NAME=pull_request EVENT_ACTION=synchronize
-ok "this run lists prove from the third poll"
+run_cmd 0 "content event, no wait" EVENT_NAME=pull_request EVENT_ACTION=synchronize PROVE=success WAIT_SECONDS=0
+[ ! -s "$log" ] || fail "a content event called gh: $(cat "$log")"
+grep -q "prove succeeded on run 100" "$work/out" || fail "the pull request did not name the run"
+ok "a pull-request event passes on prove's success with no poll and no bound"
+
+# Anything other than success fails gate, before any labels read, on every
+# event that runs prove: failure, cancelled, skipped, empty, unset or unknown.
+for event in push opened synchronize reopened; do
+  if [ "$event" = push ]; then name=push action=; else name=pull_request action=$event; fi
+  for result in failure cancelled skipped timed_out neutral Success 'success ' '' unset; do
+    reset
+    spec_diff
+    STUB_LABELS=spec-approved
+    cmd=aggregate
+    if [ "$result" = unset ]; then
+      run_cmd 1 "$event prove $result" -u PROVE EVENT_NAME=$name EVENT_ACTION=$action
+      want='concluded unknown'
+    else
+      run_cmd 1 "$event prove [$result]" EVENT_NAME=$name EVENT_ACTION=$action PROVE="$result"
+      want="prove on run 100 concluded ${result:-unknown}"
+    fi
+    grep -qF "$want" "$work/err" || fail "$event prove [$result] was not named: $(cat "$work/err")"
+    [ ! -s "$log" ] || fail "$event prove [$result] called gh: $(cat "$log")"
+  done
+done
+ok "a failed, cancelled, skipped, empty, unset or unknown prove fails gate on every content event"
+
+# The label rule reads the labels live, after prove finished: gate starts only
+# once prove is done, and reads them once there.
+reset
+spec_diff
+STUB_LABELS=needs-rebase
+cmd=aggregate
+run_cmd 1 "content event without the label" EVENT_NAME=pull_request EVENT_ACTION=synchronize PROVE=success
+grep -q 'without the spec-approved label' "$work/err" || fail "a missing label passed after prove"
+[ "$(grep -c '/labels' "$log")" = 1 ] || fail "labels were not read exactly once: $(cat "$log")"
+ok "a spec path without the label is red after prove succeeded"
+
+reset
+spec_diff
+STUB_LABELS=spec-approved
+cmd=aggregate
+run_cmd 0 "content event with the label" EVENT_NAME=pull_request EVENT_ACTION=synchronize PROVE=success
+[ "$(grep -c '/labels' "$log")" = 1 ] || fail "labels were not read exactly once: $(cat "$log")"
+grep -E '/jobs|workflows/' "$log" && fail "a content event polled"
+ok "a spec path with the label passes, read once after prove"
+
+reset
+spec_diff
+STUB_LABELS_STATUS=403
+cmd=aggregate
+run_cmd 1 "content event labels 403" EVENT_NAME=pull_request EVENT_ACTION=synchronize PROVE=success
+grep -q 'HTTP 403' "$work/err" || fail "HTTP 403 was not reported"
+grep -q 'without the spec-approved label' "$work/err" && fail "HTTP 403 became a missing label"
+ok "the labels route fails closed after prove succeeded"
+
+# aggregate on a label event: prove is skipped here, and PROVE must say so.
+for result in success failure cancelled '' unset; do
+  reset
+  spec_diff
+  STUB_LABELS=spec-approved
+  printf '200\tcompleted\tsuccess\n' >"$work/stub/runs"
+  checks_and_prove 200 success
+  cmd=aggregate
+  if [ "$result" = unset ]; then
+    run_cmd 1 "label prove $result" -u PROVE EVENT_NAME=pull_request EVENT_ACTION=labeled
+  else
+    run_cmd 1 "label prove [$result]" EVENT_NAME=pull_request EVENT_ACTION=labeled PROVE="$result"
+  fi
+  grep -q 'not skipped' "$work/err" || fail "label prove [$result] was accepted: $(cat "$work/err")"
+  [ ! -s "$log" ] || fail "label prove [$result] called gh: $(cat "$log")"
+done
+ok "a label event whose own prove is not skipped is red"
 
 reset
 readme_diff
@@ -302,29 +369,40 @@ printf 'checks\tin_progress\t\nprove\tin_progress\t\n' >"$work/stub/jobs-200-1"
 printf 'checks\tin_progress\t\nprove\tin_progress\t\n' >"$work/stub/jobs-200-2"
 printf 'checks\tcompleted\tsuccess\nprove\tcompleted\tsuccess\n' >"$work/stub/jobs-200-3"
 cmd=aggregate
-run_cmd 0 "label run third poll" EVENT_NAME=pull_request EVENT_ACTION=labeled
+run_cmd 0 "label run third poll" EVENT_NAME=pull_request EVENT_ACTION=labeled PROVE=skipped
 grep -q 'prove succeeded on run 200' "$work/out" || fail "the label run did not name run 200"
 grep -q 'workflows/ci.yml' "$log" || fail "the label run did not query ci.yml"
 grep -E 'workflows/[^c]|workflows/c[^i]' "$log" && fail "a workflow other than ci.yml was queried"
 ok "a label run lists prove from the third poll of the other ci run"
 
 reset
+readme_diff
+printf '100\tin_progress\t\n200\tcompleted\tsuccess\n' >"$work/stub/runs"
+checks_and_prove 200 success
+cmd=aggregate
+run_cmd 0 "own label run listed" EVENT_NAME=pull_request EVENT_ACTION=labeled PROVE=skipped WAIT_SECONDS=0
+grep -q 'prove succeeded on run 200' "$work/out" || fail "the label run did not pass over its own run"
+grep -q 'runs/100/jobs' "$log" && fail "the label run read its own jobs"
+ok "a label run passes over its own run"
+
+reset
 spec_diff
 STUB_LABELS=spec-approved
 STUB_LABELS_2=needs-rebase
-printf 'prove\tin_progress\t\n' >"$work/stub/jobs-100-1"
-printf 'prove\tcompleted\tsuccess\n' >"$work/stub/jobs-100-2"
+printf '200\tin_progress\t\n' >"$work/stub/runs"
+printf 'checks\tin_progress\t\nprove\tin_progress\t\n' >"$work/stub/jobs-200-1"
+printf 'checks\tcompleted\tsuccess\nprove\tcompleted\tsuccess\n' >"$work/stub/jobs-200-2"
 cmd=aggregate
-run_cmd 1 "label removed on the second check" EVENT_NAME=pull_request EVENT_ACTION=synchronize
+run_cmd 1 "label removed on the second check" EVENT_NAME=pull_request EVENT_ACTION=labeled PROVE=skipped
 grep -q 'without the spec-approved label' "$work/err" || fail "the second check did not see the removal"
-ok "a label removed while prove runs turns this gate red"
+ok "a label removed while the earlier prove runs turns this gate red"
 
 reset
 readme_diff
 printf 'checks\tcompleted\tskipped\nprove\tcompleted\tskipped\n' >"$work/stub/jobs-300"
 printf '300\tcompleted\tsuccess\n' >"$work/stub/runs"
 cmd=aggregate
-run_cmd 1 "only skipped prove" EVENT_NAME=pull_request EVENT_ACTION=labeled
+run_cmd 1 "only skipped prove" EVENT_NAME=pull_request EVENT_ACTION=labeled PROVE=skipped
 grep -q 'no ci run' "$work/err" || fail "only skipped prove runs were accepted"
 ok "only skipped prove runs are red"
 
@@ -334,7 +412,7 @@ printf 'checks\tcompleted\tskipped\nprove\tcompleted\tskipped\n' >"$work/stub/jo
 checks_and_prove 300 success
 printf '400\tcompleted\tsuccess\n300\tcompleted\tsuccess\n' >"$work/stub/runs"
 cmd=aggregate
-run_cmd 0 "skipped plus older success" EVENT_NAME=pull_request EVENT_ACTION=unlabeled
+run_cmd 0 "skipped plus older success" EVENT_NAME=pull_request EVENT_ACTION=unlabeled PROVE=skipped
 grep -q 'prove succeeded on run 300' "$work/out" || fail "the older success was not the one kept"
 ok "a label run is passed over for an older prove success"
 
@@ -344,37 +422,54 @@ checks_and_prove 400 failure
 checks_and_prove 300 success
 printf '400\tcompleted\tsuccess\n300\tcompleted\tsuccess\n' >"$work/stub/runs"
 cmd=aggregate
-run_cmd 1 "newer failure" EVENT_NAME=pull_request EVENT_ACTION=labeled
+run_cmd 1 "newer failure" EVENT_NAME=pull_request EVENT_ACTION=labeled PROVE=skipped
 grep -q 'prove on run 400 concluded failure' "$work/err" || fail "the newer failure was not named"
 grep -q 'run 300' "$work/out" && fail "an older success hid a newer failure"
 ok "a newer prove failure is red"
 
 reset
 readme_diff
-printf 'prove\tcompleted\tcancelled\n' >"$work/stub/jobs-100"
+checks_and_prove 200 cancelled
+printf '200\tcompleted\tcancelled\n' >"$work/stub/runs"
 cmd=aggregate
-run_cmd 1 "prove cancelled" EVENT_NAME=pull_request EVENT_ACTION=synchronize
-grep -q 'concluded cancelled' "$work/err" || fail "a cancelled prove was not named"
-ok "a cancelled prove is red"
+run_cmd 1 "earlier prove cancelled" EVENT_NAME=pull_request EVENT_ACTION=labeled PROVE=skipped
+grep -q 'prove on run 200 concluded cancelled' "$work/err" || fail "a cancelled earlier prove was not named"
+ok "a cancelled earlier prove is red"
 
 reset
 readme_diff
-printf 'prove\tin_progress\t\n' >"$work/stub/jobs-100"
+printf '200\tin_progress\t\n' >"$work/stub/runs"
+printf 'checks\tcompleted\tsuccess\nprove\tin_progress\t\n' >"$work/stub/jobs-200"
 cmd=aggregate
-run_cmd 1 "prove never finishes" EVENT_NAME=pull_request EVENT_ACTION=opened WAIT_SECONDS=0
-grep -q 'still pending at the bound' "$work/err" || fail "the wait bound was not hit"
-ok "a prove that never finishes hits the wait bound"
+run_cmd 1 "earlier prove never finishes" EVENT_NAME=pull_request EVENT_ACTION=labeled PROVE=skipped WAIT_SECONDS=0
+grep -q 'still pending at the bound on run 200' "$work/err" || fail "the wait bound was not hit"
+ok "an earlier prove that never finishes hits the wait bound"
 
 reset
 readme_diff
 printf '200\tcompleted\tsuccess\n' >"$work/stub/runs"
 printf 'checks\tcompleted\tsuccess\n' >"$work/stub/jobs-200"
 cmd=aggregate
-run_cmd 1 "run completed with no prove" EVENT_NAME=pull_request EVENT_ACTION=labeled
+run_cmd 1 "run completed with no prove" EVENT_NAME=pull_request EVENT_ACTION=labeled PROVE=skipped
 grep -q 'completed with no prove' "$work/err" || fail "a missing prove was accepted"
 ok "a completed run with no prove is red"
 
-# Gate's permissions are the three reads, and the job cannot be skipped.
+# The aggregate step gets this run's prove result. cheat-shard.test.sh pins
+# that gate needs prove and runs always().
+awk '
+  /^  gate:$/ { g = 1; next }
+  /^  [a-z0-9-]+:$/ { g = 0 }
+  g { print }
+' "$root/.github/workflows/ci.yml" >"$work/gate"
+[ "$(grep -c 'PROVE:' "$work/gate")" = 1 ] || fail "gate does not set PROVE exactly once"
+# shellcheck disable=SC2016 # the workflow expression is literal text
+grep -qFx '          PROVE: ${{ needs.prove.result }}' "$work/gate" \
+  || fail "gate does not pass needs.prove.result as PROVE"
+grep -qFx '        run: .github/scripts/ci-trust.sh aggregate' "$work/gate" \
+  || fail "gate does not run the aggregate"
+ok "gate passes prove's result to the aggregate"
+
+# Gate's permissions are the three reads.
 awk '
   /^  gate:$/ { g = 1; next }
   /^  [a-z0-9-]+:$/ { g = 0 }
