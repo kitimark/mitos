@@ -114,6 +114,9 @@ owner_decisions:
 
 ### The paragraph (verbatim)
 
+This block is the text as this task proposed it and #269 landed it. #644 and the #273 follow-ups
+later amended the paragraph in `docs/process.md`, so check 3 below held only until #644.
+
 ```markdown
 Two rows are the exception: P2-001a and P2-001b of `plan/phase-2.md`. Each lands as one PR that
 carries its spec change together with the implementation, the proofs and every other file the change
@@ -142,7 +145,8 @@ side. The diff is 11 added lines (the paragraph and one blank line) and no remov
 - More runs, not fewer. `cd core && lake check` and `lake comparator --paranoid` run at the head of
   each row's PR, so the new statements are proved at the merge that adds them. Two PRs would need
   a spec PR that passes `gate` only with the implementation deleted, and the comparator step then
-  takes its skip branch (C4) until the implementation PR lands.
+  takes its skip branch (C4) until the implementation PR lands. That was CI when this task was
+  written. #644 removed the skip branch, so such a spec PR now fails `gate`.
 - The two-PR rule's purpose holds. It keeps statements fixed before and apart from the proofs, so a
   builder cannot fit a statement to a proof. Here the statements are fixed in the row's task file
   before the builder starts, R4 names every departure in the PR body, and the counterexample exit

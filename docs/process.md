@@ -78,15 +78,18 @@ characters.
 
 Two rows are the exception: P2-001a and P2-001b of `plan/phase-2.md`. Each lands as one PR that
 carries its spec change together with the implementation, the proofs and every other file the change
-breaks. Both change `Edge`, which `Mitos.Impl.*`, `Mitos.Proofs.*`, the scorer and the mutants use,
-so the spec change alone does not build. Phase 1's spec could land first because no implementation
+breaks. P2-001a changes the fields of `Edge`, which `Mitos.Impl.*`, `Mitos.Proofs.*`, the scorer and
+the mutants use, so its spec change alone does not build. P2-001b restates `Mitos.Spec.Sound` over
+its new field `Edge.through`, so the earlier proof of `Mitos.Proofs.resolve_sound` does not prove
+the new statement. Phase 1's spec could land first because no implementation
 existed yet, and CI then skipped `lake comparator` while `core/Mitos/Proofs/Resolver.lean` was
 missing. CI now always runs it, and it fails without that file. So a spec-only PR cannot pass
 `gate` now: with the implementation deleted, `checks` fails instead of skipping the
 comparator. Each row's PR is still a spec PR: it needs `spec-approved`, and the owner reviews
 its spec files (the paths above). Its body names each statement that differs from its row's task
 file on `main`, or says that none does, so the owner sees the statements apart from the proofs. Lean
-and the comparator check the rest at the same merge.
+and the comparator check the rest at the same merge. The exception ends when both rows have merged,
+and both have: P2-001a in #277 and P2-001b in #545.
 
 ### The task file
 
@@ -113,7 +116,7 @@ when the plan lands (`.claude/skills/kitimark-mode/SKILL.md`, Plan-time designs)
 | Owner | person | statements, models, lock files, phase plans; merges trusted paths | — |
 | Orchestrator | agent, the session the owner talks to | task choice, agent briefs, merges of verified PRs, catch-ups on GitHub (§4) | any repository file, which it hands to other agents |
 | Planner | agent | task files; draft statements, submitted as a spec PR | proofs, gate, eval |
-| Builder | agent (a few in parallel) | code and proofs inside the task's `touches` | statements, lock files, `gate/`, `eval/`, models |
+| Builder | agent (a few in parallel) | code and proofs inside the task's `touches` | statements, lock files, `gate/`, `eval/`, models. The PRs of P2-001a and P2-001b carried statements, `statements.lock` and `eval/` files under the exception above ("Two PRs per feature") |
 | Implementor | outside agent (Codex, Cursor or another) building a task's issue | code and proofs inside the task's `touches`, its own PR's branch and body, replies on its PR's review threads, the task file and the run log | the Provenance record issue (#586); a milestone description; a verdict on its own PR; the owner's assignment on any item; labels |
 | Red team | agent | new cases in `eval/cheats/`, counterexamples | anything merged into trusted code |
 | Verifier | agent that did not write the PR, on another model, plus an `opus` one on a trust-critical PR | a pass or fail verdict on one PR head | the code it checks |
@@ -218,15 +221,20 @@ field's default value.
 | Core: no `sorry`, standard axioms only | `cd core && lake check` | ✓ | ✓ | ✓ | yes |
 | Core implementation proves the Challenge | `cd core && lake comparator --paranoid` | ✓ | ✓ | ✓ | yes |
 | Spec changes carry `spec-approved` | CI step | | ✓ | | yes |
-| Plugin lint (gate 1) | `lake exe mitos-gate lint <file>` | ✓ | ✓ | | yes |
+| Plugin lint (gate 1) | `lake exe mitos-gate lint <file>`. CI has no step of its own for it. The lint runs there as gate 1 of every accept and of every full cheat run | ✓ | ✓ | ✓ | yes |
 | Model lint allowlist accepts and rejects each command kind | `lake exe mitos-lint-test` | when touching `gate/` | ✓ | | yes |
-| Honest plugin accepted, gates 0–6 | `lake exe mitos-gate accept … --paranoid` | ✓ | ✓ | ✓ | yes |
+| Every plugin in `examples/acme/Plugins/` is accepted, gates 0–6 with `--paranoid`, and every committed record in `examples/acme/accepted/` is the one the gate writes | `.github/scripts/accept-plugins.sh --record` | ✓ | ✓ | ✓ | yes |
 | Cheat corpus rejected | `lake exe mitos-gate cheats` | when touching `gate/` | ✓ | ✓ | yes |
-| Fixture scorecard: precision and recall per edge type against hand labels | `lake --dir eval/score exe mitos-score eval/fixtures/toy` | when touching the resolver, a plugin, the fixture or the scorer | ✓, posted on the PR | | the numbers no; a scorer error yes |
-| Full evaluation scorecard | Phase 1 | | | ✓ | — |
-| Differential tests against real tools | Phase 2 | | | ✓ | — |
-| Mutation testing of our own theorems | Phase 1 | | | ✓ | — |
-| Next Lean release-candidate canary (`nightly.yml`, job `canary`) | Phase 1 | | | ✓ | — |
+| Fixture scorecard: precision and recall per edge type against hand labels, one card for each directory in `eval/fixtures/` | `lake --dir eval/score exe mitos-score <fixture-dir>`, once for each directory | when touching the resolver, a plugin, a fixture or the scorer | ✓, posted on the PR | | the numbers no; a scorer error yes |
+| Nightly scorecard: every fixture's numbers, the most derivations any repo-level edge has, and the diff against the baseline. The baseline is what `mitos-score --numbers` printed in `main`'s newest completed nightly run that still has its `scorecard-numbers` artifact. The numbers alone never fail the nightly. The job reports them, and it warns when a repo-level edge has more derivations than D1's threshold (`plan/phase-2.md`, Scope decisions). A scorer error fails the job | `lake --dir eval/score exe mitos-score --all eval/fixtures [<baseline>]` | | | ✓ | — |
+| Differential tests against real tools: what the `GoMod` plugin reads from the `go.mod` of each pinned module in `eval/diff/` against `go mod edit -json` of that file. A PR compares with the vendored outputs and needs no Go. The nightly installs the Go release that `eval/diff/.go-version` names, rewrites the outputs with it, and then requires `eval/diff` to be clean in git | PR: `lake --dir eval/diff build`, `eval/diff/check-pins.sh`, `eval/diff/selftest.sh`, `lake --dir eval/diff exe mitos-diff eval/diff`. Nightly: `eval/diff/check-pins.sh --online`, the build and the selftest, `lake --dir eval/diff exe mitos-diff eval/diff --refresh` | | ✓ | ✓ | the build, the pins, the selftest and unreadable input yes; a mismatch that `eval/diff/triage.tsv` does not explain, or a stale line there, no. It warns on a PR and fails the nightly |
+| Mutation testing of our own theorems, with the cases in `eval/mutants/cases/`. A PR judges nothing: every case must prepare, the lint must refuse exactly the cases whose manifest has `rejects=lint`, and every Challenge theorem must be named by a case with `breaks=` and no `rejects=`. The nightly judges every case with the external kernels: every case must end as its manifest expects, and every Challenge theorem must be broken by a refuted case | PR: `lake --dir eval/mutants exe mitos-mutants --prepare <dir>`. Nightly: `lake --dir eval/mutants exe mitos-mutants --paranoid` | | ✓ | ✓ | yes |
+| Toolchain canary (`nightly.yml`, job `canary`): the checks on the newest stable Lean release, and on the newest release candidate when it is for a later version, each unless it is the pinned toolchain | `.github/scripts/bump-lean.sh <version>` and `--lock`, then `lake build`, `lake check`, `lake comparator`, `.github/scripts/accept-plugins.sh --no-record`, the cheat corpus and `mitos-mutants` | | | ✓ | — |
+
+The table is not the full list of the checks CI runs on a PR. `.github/workflows/ci.yml` is, and it
+also runs the run-log check (`lake exe mitos-gate runlog`, see `ops/runs/README.md`), the example
+workspace's build (`cd examples/acme && lake build`), every `gate/*-test.sh` suite, and the script
+tests under `.github/scripts/`. A failure in any of them fails `gate`.
 
 ### The acceptance gate
 
@@ -532,9 +540,10 @@ holding the record on one line (or as CI artifacts); schema and merging rules in
   hours per toolchain bump.
 - **Bug ledger:** for each bug, whether proofs, differential tests, evaluation or users found it.
 
-PRs get the fixture scorecard (`eval/fixtures/toy`, hand labels in its `labels.tsv`) as a
-comment from the `scorecard-comment` job in `ci.yml`. The diff against `main`'s scorecard comes
-with the nightly scorecard.
+PRs get the fixture scorecard as a comment from the `scorecard-comment` job in `ci.yml`. It has
+one card for each directory in `eval/fixtures/`, scored against the hand labels in that
+directory's `labels.tsv`. The diff against `main`'s numbers comes with the nightly scorecard,
+which `nightly.yml` writes to the run summary and uploads as the `scorecard` artifact.
 
 ### Owner catch-up on GitHub
 
