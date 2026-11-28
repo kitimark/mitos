@@ -50,8 +50,8 @@ modules: one topic per file. Line counts are rough budgets.
   copies `examples/acme/Models/ToyRequire/Adequacy.lean`. `golden_of_entries` is here, not in the
   model file as the toy's `golden_of_requirements` is, because it is about golden files.
 - `examples/acme/models.lock`: written by `lock-models`, 7 lines.
-  `examples/acme/accepted/ToyRequire.json`: re-recorded by the gate; only `models_lock_sha256`
-  moves.
+  `examples/acme/accepted/ToyRequire.json`: re-recorded by the gate; `models_lock_sha256` moves,
+  and `core_sha256` too (Build notes).
 
 ### Usage (caller's view)
 
@@ -745,15 +745,18 @@ before writing the other eleven.
 
 ### Build notes
 
-Built from `main` at 0892ce4 on Lean v4.35.0.
+Built from `main` at 0892ce4 on Lean v4.35.0. The branch was first pushed on
+bd40993, and its merged head sat on 91125d0; `core/` is the same at all three.
 - Every definition and statement of the sketch is its text above; only the `sorry`s changed.
   Two helpers are new, in `Tokens.lean`, for the proof route "a word comes only out of `endWord`,
   and `punctuation` gives none": `endWord_word` and `punctuation_not_word`.
 - Lines against the budgets: `Tokens.lean` 93 (90), `GoMod.lean` 151 (150), `Examples.lean` 89
   (90), `Adequacy.lean` 79 (85). No file outgrew its topic.
 - The record moves `core_sha256` as well as `models_lock_sha256`. `core/` is unchanged here, but
-  four commits changed `core/Mitos` after the record was last written (f4e0ea4): cabbc2f,
-  fe55e33, c72192e and f225ac6. The new value is that of `main`'s core.
+  the old value (`7d98f551…`) was wrong from the commit that wrote it (f4e0ea4, #275): that
+  commit's own core hashes to `94026ccd…`, by the sum that gives `8ae154a0…` at the merged head.
+  Four commits changed `core/Mitos` after f4e0ea4: cabbc2f, fe55e33, c72192e and f225ac6. The new
+  value (`8ae154a0…`) is that of `main`'s core.
 - Kernel cost, each from one run on 4 vCPU and 15 GiB: `Models.GoMod.Adequacy` elaborates in
   6.8 s. The probe accept with `--paranoid` takes 2 min 10 s wall, and the toy accept with
   `--paranoid --record` 1 min 31 s. Gate 6 alone (`--keep`, then
