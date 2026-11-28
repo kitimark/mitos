@@ -116,15 +116,12 @@ jobs:
           cancel_runs_whose_head_differs
           # end-cancel-superseded-body
 
-  # Today's gate body, without the corpus and without the spec-label step, in
-  # two jobs that run side by side: checks and checks-eval (#681).
+  # Today's gate body, without the corpus and without the spec-label step.
   # #164 replaces the script-test steps in place. #168's setup action replaces
   # the inline elan, bubblewrap and cache steps. Only this job saves the Lean
   # cache, and only on a push to main, so a shard's smaller .lake cannot win
-  # the save. Its lake check builds core's default targets, and it saves the
-  # example and eval builds as it restored them; checks-eval rebuilds what
-  # changed since. #167's pin check is not here; it belongs on gate, first
-  # after checkout, once that change lands.
+  # the save. #167's pin check is not here; it belongs on gate, first after
+  # checkout, once that change lands.
   checks:
     if: >-
       github.event_name == 'push' ||
@@ -334,9 +331,6 @@ jobs:
       - name: Model lint allowlist accepts and rejects each command kind
         run: lake exe mitos-lint-test
 
-  # The other half of checks (#681), on its own runner: the example
-  # workspace, the eval runners, the scorecard and plugin acceptance. Same
-  # skip rule and bound as checks. It restores the Lean cache and saves none.
   checks-eval:
     if: >-
       github.event_name == 'push' ||
@@ -624,9 +618,8 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
-  # Runs when a half of checks or a shard failed, so a failed or cancelled job
-  # becomes a failed prove. Skipped on a label event, where gate reads an
-  # earlier run.
+  # Runs when checks or a shard failed, so a failed or cancelled shard becomes
+  # a failed prove. Skipped on a label event, where gate reads an earlier run.
   prove:
     needs: [checks, checks-eval, gate-tests, cheat-shard]
     if: >-
@@ -686,13 +679,7 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
-  # The only required check. A skipped required check counts as passed, so
-  # gate runs on every path: always() runs it after a failed, cancelled or
-  # skipped prove, and on a cancelled run. It starts once prove is done and
-  # fails unless the spec label holds and prove succeeded, including when a
-  # shard failed, was cancelled, or was skipped on a run that should have run
-  # the corpus. On a label event prove is skipped, and gate waits for the prove
-  # of an earlier run at the same head (#680).
+  # The only required check. A skipped required check counts as passed.
   gate:
     needs: [prove]
     if: always()

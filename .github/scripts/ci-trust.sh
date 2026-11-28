@@ -7,15 +7,6 @@
 # and fails if git does. Grep status 0 or 1 is a result; any other status
 # fails, and status 0 with empty stdout fails. A spec path needs an exact
 # `spec-approved` label from the API.
-#
-# `aggregate` decides `gate`, which needs `prove` and so starts once `prove`
-# is done. On a push or a pull-request event that runs `prove`, PROVE (the
-# `needs.prove.result` of this run) must be `success`; then `check` reads the
-# labels, after `prove` finished. Any other PROVE fails: failure, cancelled,
-# skipped, empty or unknown. On a label event `prove` is skipped, and PROVE
-# must say so. Then `aggregate` runs `check`, waits until the `prove` of an
-# earlier run at the same head succeeded, within the bound, and runs `check`
-# again, so a label removed during that corpus fails this run too.
 set -euo pipefail
 
 SPEC_RE='(^|/)(statements|models)\.lock$|^core/Challenge/|^core/comparator\.json$|^core/Mitos/Core(/|\.lean$|$)'
