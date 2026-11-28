@@ -1,4 +1,5 @@
 import MitosGate.Cheats
+import MitosGate.Excerpt
 import MitosGate.GateId
 import MitosGate.Lint
 import MitosGate.Outcome
@@ -579,21 +580,15 @@ def judgeModel (c : Config) (m : LockedModels) (dir : System.FilePath) :
     return .error { reason := adequacyFailure m.model cause f, output := ad.output, cause }
   return .ok ()
 
-def comparatorTail (out : String) : List String :=
-  let frame (l : String) := l == "backtrace:" || (l.startsWith "/" && (l.splitOn " [0x").length > 1)
-  let lines := (out.splitOn "\n").filter fun l =>
-    !(l.startsWith "✔") && !(l.startsWith "Exporting") && !frame l
-  (lines.reverse.take 15).reverse.map fun l => ciLine s!"  | {l}"
-
-def showComparatorTail (out : String) : IO Unit := do
-  for l in comparatorTail out do IO.println l
+def showExcerpt (out : String) : IO Unit := do
+  for l in Excerpt.ofLog out do IO.println l
 
 def pluginGates (c : Config) (j : Judgment) : GateM Unit := do
   if let .failed f := j.outcome then
     let g := pluginFailure f
     let cause := j.cause f
     report g false (if cause == .noJudgment then "no judgment" else "")
-    showComparatorTail j.output
+    showExcerpt j.output
     throw (g, cause)
   report .sandbox true
   report .statements true
@@ -604,7 +599,7 @@ def adequacyGate (m : LockedModels) (j : Except ModelFailure Unit)
     (rebuilt : Option String) : GateM Unit := do
   if let .error f := j then
     report .adequacy false f.reason
-    unless f.output.isEmpty do showComparatorTail f.output
+    unless f.output.isEmpty do showExcerpt f.output
     throw (.adequacy, f.cause)
   if let some why := rebuilt then
     report .adequacy false
