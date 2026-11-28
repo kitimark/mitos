@@ -401,6 +401,7 @@ structure CiCase where
   args : List String := []
   files : List (String × String) := []
   toy : Bool := false
+  linkPackages : Bool := false
   /-- Lines checked in place of a `mitos-gate` run. The comparator excerpt is this case. -/
   direct : Option (List String) := none
 
@@ -416,7 +417,8 @@ def ciCases (root : String) : List CiCase :=
       args := ["imports"], files := [("core/Mitos/x##[warning]forged.lean", "import Lean\n")] },
     { name := "lock --check, the legacy form and a CR in statements.lock"
       args := ["lock", "--check"],
-      files := [("statements.lock", "x##[warning]forged\nx\r::warning::forged\n")] },
+      files := [("statements.lock", "x##[warning]forged\nx\r::warning::forged\n")],
+      linkPackages := true },
     { name := "lock-models --check, a workspace named ::, the legacy form in a model and its lock"
       args := ["lock-models", "--workspace", "::warning::forged", "--check"],
       files := [("::warning::forged/models.lock", "x##[warning]forged\n"),
@@ -472,6 +474,15 @@ def ciLog (root : System.FilePath) : IO (Array (String × String)) := do
           copyFile (acme / "lean-toolchain") (dir / "lean-toolchain")
           copyFile (acme / "models.lock") (dir / "models.lock")
           copyLeanTree (acme / "Models") (dir / "Models")
+        if c.linkPackages then
+          IO.FS.createDirAll (dir / "core" / ".lake")
+          copyFile (root / "lake-manifest.json") (dir / "lake-manifest.json")
+          copyFile (root / "core" / "lake-manifest.json") (dir / "core" / "lake-manifest.json")
+          let packages := root / "core" / ".lake" / "packages"
+          let link := dir / "core" / ".lake" / "packages"
+          let linked ← IO.Process.output { cmd := "ln", args := #["-s", packages.toString, link.toString] }
+          unless linked.exitCode == 0 do
+            throw (IO.userError s!"could not link {packages}: {linked.stderr}")
         let out ← IO.Process.output { cmd := gate.toString, args := c.args.toArray, cwd := dir }
         let bad := (runnerLines out.stdout ++ runnerLines out.stderr).filter (startsCommand ·)
         if let some l := bad.head? then

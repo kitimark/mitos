@@ -1,5 +1,6 @@
 import Mitos.Core.Fact
 import Mathlib.Data.List.Nodup
+import Mathlib.Data.Set.Operations
 
 namespace Mitos
 
@@ -67,9 +68,9 @@ abbrev Resolver := List Located → Resolution
 
 def WellFormed (fs : List Located) : Prop := (fs.map (·.id)).Nodup
 
-theorem WellFormed.eq_of_id {fs : List Located} (wf : WellFormed fs) :
-    ∀ {a b : Located}, a ∈ fs → b ∈ fs → a.id = b.id → a = b :=
-  fun ha hb hid => List.inj_on_of_nodup_map wf ha hb hid
+theorem WellFormed.injOn {fs : List Located} (wf : WellFormed fs) :
+    Set.InjOn Located.id {a | a ∈ fs} :=
+  fun _ ha _ hb hid => List.inj_on_of_nodup_map wf ha hb hid
 
 def retract (a : Assumption) (fs : List Located) : List Located :=
   fs.filter (fun l => l.origin != a)

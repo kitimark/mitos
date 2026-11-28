@@ -121,8 +121,14 @@ restore_sources
 python3 - <<'PY' || exit 1
 from pathlib import Path
 p = Path("core/Mitos/Core/Graph.lean")
-old = "    ∀ {a b : Located}, a ∈ fs → b ∈ fs → a.id = b.id → a = b :=\n"
-new = "    ∀ {factA factB : Located}, factA ∈ fs → factB ∈ fs → factA.id = factB.id → factA = factB :=\n"
+old = (
+    "theorem WellFormed.injOn {fs : List Located} (wf : WellFormed fs) :\n"
+    "    Set.InjOn Located.id {a | a ∈ fs} :=\n"
+)
+new = (
+    "theorem WellFormed.injOn {facts : List Located} (wf : WellFormed facts) :\n"
+    "    Set.InjOn Located.id {factA | factA ∈ facts} :=\n"
+)
 text = p.read_text()
 if old not in text:
     raise SystemExit("missing binder line")
@@ -132,7 +138,7 @@ PY
 if rebuild "renamed binder"; then
   if run_lock_and_text "$tmp/binder.canon" "$tmp/binder.text"; then
     if cmp -s "$tmp/base.canon" "$tmp/binder.canon" &&
-        changed_ids "$tmp/base.text" "$tmp/binder.text" | grep -qx 'theorem Mitos.WellFormed.eq_of_id'; then
+        changed_ids "$tmp/base.text" "$tmp/binder.text" | grep -qx 'theorem Mitos.WellFormed.injOn'; then
       ok "a renamed binder keeps the canonical lock"
     else
       bad "a renamed binder"
@@ -268,39 +274,53 @@ python3 - <<'PY' || exit 1
 from pathlib import Path
 p = Path("core/Mitos/Core/Graph.lean")
 old = (
-    "    ∀ {a b : Located}, a ∈ fs → b ∈ fs → a.id = b.id → a = b :=\n"
-    "  fun ha hb hid => List.inj_on_of_nodup_map wf ha hb hid\n"
+    "    Set.InjOn Located.id {a | a ∈ fs} :=\n"
+    "  fun _ ha _ hb hid => List.inj_on_of_nodup_map wf ha hb hid\n"
 )
 new = (
-    "    ∀ {a b : Located}, a ∈ fs → b ∈ fs → a.id = b.id → b = a :=\n"
-    "  fun ha hb hid => (List.inj_on_of_nodup_map wf ha hb hid).symm\n"
+    "    Set.InjOn Located.id {a | a ∈ fs} ∧ ∀ a b : Located, a = b → a = b :=\n"
+    "  ⟨fun _ ha _ hb hid => List.inj_on_of_nodup_map wf ha hb hid, fun _ _ h => h⟩\n"
 )
 text = p.read_text()
 if old not in text:
-    raise SystemExit("missing eq_of_id conclusion")
+    raise SystemExit("missing injOn statement")
 p.write_text(text.replace(old, new, 1))
 d = Path("core/Mitos/Core/Spec/Derivations.lean")
 src = d.read_text()
-for original, replacement in [
-    ("exact wf.eq_of_id hq hp\n        (H (Chain.direct r q) (hdirect.mpr ⟨r, hr, q, hq, hqm, rfl⟩) rfl)",
-     "exact Eq.symm (wf.eq_of_id hq hp\n        (H (Chain.direct r q) (hdirect.mpr ⟨r, hr, q, hq, hqm, rfl⟩) rfl))"),
-    ("have hrr : r' = r := wf.eq_of_id hr' hr hid",
-     "have hrr : r' = r := Eq.symm (wf.eq_of_id hr' hr hid)"),
-]:
-    if src.count(original) != 1:
-        raise SystemExit("expected one eq_of_id use: " + original.splitlines()[0])
-    src = src.replace(original, replacement, 1)
-d.write_text(src)
+if src.count("wf.injOn ") != 7:
+    raise SystemExit("expected seven injOn uses")
+d.write_text(src.replace("wf.injOn ", "wf.injOn.1 "))
 PY
 
-if rebuild "eq_of_id"; then
+if rebuild "injOn"; then
   write_lock "$tmp/eq.canon"
   got=$(changed_ids "$tmp/base.canon" "$tmp/eq.canon")
-  if [ "$got" = "theorem Mitos.WellFormed.eq_of_id" ]; then
-    ok "an eq_of_id statement change moves its line"
-  else
-    bad "an eq_of_id statement change"
-    printf '%s\n' "$got" | sed 's/^/  /'
+  python3 - <<'PY' || exit 1
+from pathlib import Path
+p = Path("core/Mitos/Core/Graph.lean")
+old = (
+    "    Set.InjOn Located.id {a | a ∈ fs} ∧ ∀ a b : Located, a = b → a = b :=\n"
+    "  ⟨fun _ ha _ hb hid => List.inj_on_of_nodup_map wf ha hb hid, fun _ _ h => h⟩\n"
+)
+new = (
+    "    Set.InjOn Located.id {a | a ∈ fs} ∧ ∀ a b : Located, a = b → b = a :=\n"
+    "  ⟨fun _ ha _ hb hid => List.inj_on_of_nodup_map wf ha hb hid, fun _ _ h => h.symm⟩\n"
+)
+text = p.read_text()
+if old not in text:
+    raise SystemExit("missing injOn equality")
+p.write_text(text.replace(old, new, 1))
+PY
+  if rebuild "injOn swapped sides"; then
+    write_lock "$tmp/eq-swapped.canon"
+    swapped=$(changed_ids "$tmp/eq.canon" "$tmp/eq-swapped.canon")
+    if [ "$got" = "theorem Mitos.WellFormed.injOn" ] && [ "$swapped" = "theorem Mitos.WellFormed.injOn" ]; then
+      ok "an injOn statement change moves its line, and so does swapping the sides of an equality in it"
+    else
+      bad "an injOn statement change"
+      printf '%s\n' "$got" | sed 's/^/  statement: /'
+      printf '%s\n' "$swapped" | sed 's/^/  swapped sides: /'
+    fi
   fi
 fi
 restore_sources

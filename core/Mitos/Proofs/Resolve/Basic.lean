@@ -115,10 +115,10 @@ theorem ends_derivations {fs : List Located} (wf : WellFormed fs) {r : Located} 
     · exact H (Chain.bound r b q) (mem_derivations.mpr (.inr ⟨r, hr, b, hb, q, hq, hm, rfl⟩)) rfl
   · intro H c hc hid
     rcases mem_derivations.mp hc with ⟨r', hr', p, hp, hm, rfl⟩ | ⟨r', hr', b, hb, p, hp, hm, rfl⟩
-    · have := wf.eq_of_id hr' hr hid
+    · have := wf.injOn hr' hr hid
       subst this
       exact H p (mem_ends.mpr ⟨hp, .inl hm⟩)
-    · have := wf.eq_of_id hr' hr hid
+    · have := wf.injOn hr' hr hid
       subst this
       exact H p (mem_ends.mpr ⟨hp, .inr ⟨b, hb, hm⟩⟩)
 
