@@ -86,7 +86,7 @@ theorem projectionPreservesEvents (o : Obs) (p : PullFact) :
 theorem eligibleNeedsAdmission {o : Obs} {p : PullFact} {labels : List String}
     (h : (project o p labels).eligibleBeforeRebase = true) : admitted o p labels = true := by
   simp only [Land.Obs.eligibleBeforeRebase, Bool.and_eq_true] at h
-  have hc : (withFacts o p).covered = true := h.1.1.2
+  have hc : (withFacts o p).covered = true := h.1.2
   have hr : o.rest && sourceGuard o p labels = true := h.2
   exact Bool.and_eq_true_iff.mpr ⟨hc, (Bool.and_eq_true_iff.mp hr).2⟩
 

@@ -393,3 +393,26 @@ items of #200:
 - New fixtures pin each entry of the kept and critical path lists, unread paths as critical,
   a stale bot review, a head without a content id and the holder wake of an uncovered gate in
   nobody's line. 164 `Land` fixtures (154 before).
+
+## After merge: #614, land asks for no bot review
+
+The owner ruled on [#614](https://github.com/kitimark/mitos/issues/614) that a PR may land without
+a CodeRabbit review. One later PR took the review out of `Land`:
+- `Obs.eligibleBeforeRebase` is `updatable && enforced && covered && rest`. `Obs.reviewed` and the
+  field `Obs.botAt` are gone, and so is `Snapshot.botAt` with the three helpers only it used. A
+  snapshot that names `botAt` is refused, like any field the format does not define.
+- Statement 15, `PlannedMergeIsGated`, lost the conjunct `o.reviewed = true`. No other statement's
+  text changed.
+- `Shadow.lacks` and the report's `Stopped:` answer name four clauses. "no bot review" is no
+  longer an answer.
+- The fixtures `botReviewMissingMergesNothing` and `botReviewOfOtherContentMergesNothing` went
+  with the field. `Snapshot.Fixture` pins the new rule, where a read can still lack the review:
+  `noBotReviewIsMerged`, and twelve `noBotReviewAnd…` cases in which each other missing condition
+  still stops the merge. `Land` has two fixtures fewer, and `Snapshot` has nine more (137).
+- `Event.botReviewed` and its wake rule stay. They say who is woken, not what may land.
+- `.claude/scripts/land.sh` prints no `botAt=` in its read line
+  (`tasks/P1-013-claude-connector.md`, After #614).
+
+The sketches above, and those in `tasks/P1-012-shadow-decide.md`,
+`tasks/P1-013-claude-connector.md` and `tasks/P1-020-land-merge-workflow.md`, show the rule as it
+was before #614.

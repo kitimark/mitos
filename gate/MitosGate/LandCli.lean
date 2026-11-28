@@ -26,10 +26,10 @@ A pull request has the fields of `Land.Obs`: `pr`, `updatable`, `enforced`, `hea
 `{byUpdater, before, after}`, newest first), `ids` (each `{sha, id}`), `paths` (absent: not read),
 `base` (`{kind: current | conflict | mergedMain | unread}` or `{kind: clean, replay}`), `gate`,
 `author` (`{who, model}`, absent: not known), `verdicts` (each `{said, head, judge, model,
-result}`), `botAt` (absent: the bot has not reviewed), `delegates`, `words` (each `{kind:
+result}`), `delegates`, `words` (each `{kind:
 ownerLand, said, about, approves}`, `{kind: ownerHold, said}`, `{kind: ownerSpoke, said}` or
 `{kind: agentLand, who, said, about}`, in ascending comment id) and `rest`. An absent optional
-field says the safe thing: nothing is known, so nothing is covered, reviewed, approved or unkept.
+field says the safe thing: nothing is known, so nothing is covered, approved or unkept.
 
 `notes` is optional and changes no decision. A note is `Snapshot.Note` of its pull request: the
 reads that failed, the parts of `rest` that are unmet, `ownerMayDecide`, which is false only when
@@ -182,13 +182,13 @@ private def gate : D Gate :=
 
 private def observation : D Obs := fun j => do
   obj ["pr", "updatable", "enforced", "head", "pushes", "ids", "paths", "base", "gate", "author",
-    "verdicts", "botAt", "delegates", "words", "rest"] j
+    "verdicts", "delegates", "words", "rest"] j
   return { pr := ← at' "pr" nat j, updatable := ← at' "updatable" bool j,
            enforced := ← at' "enforced" bool j, head := ← at' "head" sha j,
            pushes := ← at' "pushes" (list push) j, ids := ← at' "ids" (list idPair) j,
            paths := ← opt "paths" (list str) j, base := ← at' "base" base j,
            gate := ← at' "gate" gate j, author := ← opt "author" author j,
-           verdicts := ← at' "verdicts" (list verdict) j, botAt := ← opt "botAt" sha j,
+           verdicts := ← at' "verdicts" (list verdict) j,
            delegates := ← at' "delegates" (list teammate) j, words := ← at' "words" (list word) j,
            rest := ← at' "rest" bool j }
 

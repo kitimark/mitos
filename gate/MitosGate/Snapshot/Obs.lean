@@ -51,7 +51,7 @@ def sourceObs (g : Global) (p : Pull) (r : Reads) (x : Git) : Obs :=
   { pr := p.number, updatable := updatable g p, enforced := enforced g, head := p.head,
     pushes := ((activity p r).getD []).map toLand, ids := x.ids, paths := r.files, base := x.base,
     gate := gateOf p.head (r.checks.getD []), author := none, verdicts := [],
-    botAt := botAt p.head (r.checks.getD []) (r.reviews.getD []), delegates := Speech.delegates,
+    delegates := Speech.delegates,
     words := withReviewSpeech g p r (Speech.words (ctx g p r) (r.comments.getD [])
       ((activity p r).getD []) (complete g p r)).1,
     rest := rest g p r }
@@ -83,7 +83,7 @@ def abouts : List Word → List Sha
 def contentIdCommits (o : Obs) : List Sha :=
   (o.head :: (match o.base with
     | .clean r => [r]
-    | _ => []) ++ o.verdicts.map (·.head) ++ abouts o.words ++ o.botAt.toList).eraseDups
+    | _ => []) ++ o.verdicts.map (·.head) ++ abouts o.words).eraseDups
 
 def FailedReadHolds : Prop :=
   ∀ g p r x, complete g p r = false →
@@ -160,7 +160,7 @@ theorem mem_withReviewSpeech {g : Global} {p : Pull} {r : Reads} {ws : List Word
 
 theorem keptMergeIsTheOwnersTypedApproval : KeptMergeIsTheOwnersTypedApproval := by
   intro g p r x q h e hn hp hk
-  obtain ⟨e', o', hn', -, -, -, -, -, -, -, -, -, -, hw, hs, hcar, ha⟩ :=
+  obtain ⟨e', o', hn', -, -, -, -, -, -, -, -, -, hw, hs, hcar, ha⟩ :=
     Land.plannedMergeIsGated q p.number h hp
   rw [hn] at hn'
   cases hn'

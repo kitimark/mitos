@@ -108,7 +108,7 @@ theorem readyIsOneWordFromLanding : ReadyIsOneWordFromLanding := by
   obtain ⟨he, hst⟩ := hel
   have hcov : o.covered = true := by
     simp only [Obs.eligibleBeforeRebase, Bool.and_eq_true] at he
-    exact he.1.1.2
+    exact he.1.2
   have hid := covered_head_id hcov
   have hn := newestOwner_append_land ⟨said, o.head, true⟩ o.words hs
   have hsp : spokeSince (o.words ++ [.ownerLand ⟨said, o.head, true⟩]) said = false := by

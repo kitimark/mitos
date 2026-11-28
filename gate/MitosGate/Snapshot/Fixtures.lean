@@ -348,22 +348,11 @@ theorem aSpecPathWithTheLabelIsPresented :
     stepOf (p := { pull with labels := ["spec-approved"] })
       (r := { reads with files := some ["examples/acme/models.lock"] }) = .present hB := by
   decide +kernel
-theorem noBotReviewIsNotEligible :
-    stepOf (r := { reads with reviews := some [] }) = .stop .notEligible := by decide +kernel
-theorem aReviewByAnotherLoginIsNoBotReview :
-    stepOf (r := { reads with reviews := some [{ rabbit with login := "someone" }] }) =
-      .stop .notEligible := by decide +kernel
-theorem aPassedRabbitCheckAtTheHeadIsAReview :
-    stepOf (r := withChecks [gateRun, ⟨11, "CodeRabbit", "coderabbitai", hB, "completed", "success"⟩]) =
-      .present hB := by decide +kernel
-theorem aRabbitCheckFromAnotherAppIsNoReview :
-    botAt hB [⟨13, "CodeRabbit", "other-app", hB, "completed", "success"⟩] [] = none := by
-  decide +kernel
-theorem aRabbitCheckFromAnotherAppDoesNotMakeItEligible :
-    stepOf (r := withChecks [gateRun, ⟨11, "CodeRabbit", "other-app", hB, "completed", "success"⟩]) =
-      .stop .notEligible := by decide +kernel
-theorem aRabbitCheckAtAnotherHeadIsNoReview :
-    botAt hB [⟨13, "CodeRabbit", "coderabbitai", hA, "completed", "success"⟩] [] = none := by
+def skippedRabbit : Check := ⟨11, "CodeRabbit", "coderabbitai", hB, "completed", "skipped"⟩
+def unreviewed : Reads := withChecks [gateRun, skippedRabbit]
+theorem noBotReviewIsPresented :
+    stepOf (r := { reads with reviews := some [] }) = .present hB := by decide +kernel
+theorem aSkippedRabbitCheckAndNoReviewIsPresented : stepOf (r := unreviewed) = .present hB := by
   decide +kernel
 theorem aGateRunFromAnotherAppIsNoGate :
     gateOf hB [⟨12, "gate", "other-app", hB, "completed", "success"⟩] = .missing := by decide +kernel
@@ -402,6 +391,43 @@ theorem aLinkedRowLeavesTheTypedApprovalToMerge :
 theorem aLinkToAnotherNumberStillHolds :
     stepOf (g := { g with verdictCells := rows (dash linked7To8) }) = .stop .held := by
   decide +kernel
+
+def unreviewedPlan (g : Global := g) (p : Pull := pull) (r : Reads := unreviewed) (x : Git := git) :
+    Land.Plan := Land.plan (Land.queueOf [o g p r x])
+
+theorem noBotReviewIsMerged : unreviewedPlan = .merge 7 hB := by decide +kernel
+theorem noBotReviewAndNoVerdictIsNotMerged :
+    unreviewedPlan (g := { g with provenance := some [] }) = .idle := by decide +kernel
+theorem noBotReviewAndAVerdictOnTheAuthorsModelIsNotMerged :
+    unreviewedPlan (g := withSource (source (some "claude-opus-4-6"))) = .idle := by decide +kernel
+theorem noBotReviewAndARedGateIsNotMerged :
+    unreviewedPlan (r := withChecks [{ gateRun with conclusion := "failure" }, skippedRabbit]) =
+      .idle := by decide +kernel
+theorem noBotReviewAndARunningGateIsNotMerged :
+    unreviewedPlan (r := withChecks [{ gateRun with status := "in_progress", conclusion := "" },
+      skippedRabbit]) = .idle := by decide +kernel
+theorem noBotReviewAndABehindBaseIsPushedNotMerged :
+    unreviewedPlan (x := ⟨[(hB, "id-1"), (hA, "id-1"), (hC, "id-1")], .clean hC⟩) =
+      .push 7 hB hC := by decide +kernel
+theorem noBotReviewAndAConflictIsNotMerged :
+    unreviewedPlan (x := ⟨git.ids, .conflict⟩) = .idle := by decide +kernel
+theorem noBotReviewAndAnUnansweredOwnerCommentIsNotMerged :
+    unreviewedPlan (r := { unreviewed with comments := some [question, land] }) = .idle := by
+  decide +kernel
+theorem noBotReviewAndASpecPathWithoutTheLabelIsNotMerged :
+    unreviewedPlan (r := { unreviewed with files := some ["core/Mitos/Core/Graph.lean"] }) =
+      .idle := by decide +kernel
+theorem noBotReviewAndADraftIsNotMerged :
+    unreviewedPlan (p := { pull with draft := true }) = .idle := by decide +kernel
+theorem noBotReviewAndUnenforcedProtectionIsNotMerged :
+    unreviewedPlan (g := { g with protection := some { protection with admins := false } }) =
+      .idle := by decide +kernel
+theorem noBotReviewAndAHoldIsNotMerged :
+    unreviewedPlan (r := { unreviewed with comments := some [land,
+      ⟨950, owner, none, 20261114080100, 20261114080100, "/hold"⟩] }) = .idle := by decide +kernel
+theorem noBotReviewAndNoLandIsNotMerged :
+    unreviewedPlan (r := { unreviewed with comments := some [] }) = .idle := by decide +kernel
+
 theorem anAnsweredReviewCommentAfterTheApprovalRetiresIt :
     planOf (r := withReviewComments [rename 20261114080100, renamed 20261114080200]) = .idle := by
   decide +kernel

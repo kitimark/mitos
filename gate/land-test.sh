@@ -163,6 +163,7 @@ else
 fi
 refuses "a field the format does not define" '.prs[0].extra = 1' \
   'prs\[0\]\."extra": not a field here'
+refuses "the retired botAt field" '.prs[0].botAt = "aaa"' 'prs\[0\]\."botAt": not a field here'
 refuses "a field with a hostile name is printed escaped, on one line" '.prs[0]["::error::x\ny"] = 1' \
   'prs\[0\]\."::error::x\\u\{005C\}ny": not a field here$'
 refuses "a missing field" 'del(.prs[1].rest)' 'prs\[1\]\.rest: missing'

@@ -342,7 +342,7 @@ is "carry covers only the summary's commit: still paused, with the summary's com
   "coderabbit #86: paused: last reviewed ${C:0:7}, head ${A:0:7}" 1
 check_asked "the summary's commit is never the start of the cover check" "$B"
 GATE_COVERS=$B run 86
-is "carry covers the newest review's commit: reviewed, as botAt reads it" "$covered" 0
+is "carry covers the newest review's commit: reviewed" "$covered" 0
 summary "$summary_tag walkthrough"
 
 write_check_runs "$A" "[$(coderabbit_run 5 completed '"success"' Finished)]"

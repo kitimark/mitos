@@ -310,7 +310,7 @@ finish a-push-plan-records-its-tree
 
 h=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 jq -c --arg h "$h" '{prs:[.prs[0]]} | .prs[0] |= (.head=$h | .base={kind:"current"} |
-  .pushes=[] | .ids=[{sha:$h,id:"a"}] | .words[0].about=$h | .botAt=$h |
+  .pushes=[] | .ids=[{sha:$h,id:"a"}] | .words[0].about=$h |
   .verdicts |= map(.head=$h))' "$queue" >"$tmp/merge.json"
 read_comments='[[{"id":450,"user":{"login":"owner"},"created_at":"2026-11-14T08:00:00Z","updated_at":"2026-11-14T08:00:00Z","body":"/land"}]]'
 start

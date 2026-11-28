@@ -39,7 +39,7 @@ def obs (ws : List Word) (ds : List Teammate := delegates) : Obs :=
   { pr := 7, updatable := true, enforced := true, head := hC, pushes := [⟨false, hB, hC⟩],
     ids := [(hC, "id-c")], paths := some ["README.md"], base := .current, gate := .success,
     author := some ⟨⟨"grok", "builder"⟩, .reported "grok"⟩,
-    verdicts := [⟨1, hC, ⟨"claude", "verifier"⟩, "sonnet", .pass⟩], botAt := some hC,
+    verdicts := [⟨1, hC, ⟨"claude", "verifier"⟩, "sonnet", .pass⟩],
     delegates := ds, words := ws, rest := true }
 
 def stepOf (cs : List Comment) (ds : List Teammate := delegates) (complete := true) : Step :=

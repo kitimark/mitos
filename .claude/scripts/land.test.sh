@@ -296,7 +296,7 @@ obs='{pr: 7, updatable: true, enforced: true, head: $h, pushes: [], ids: [{sha: 
   paths: ["README.md"], base: {kind: "current"}, gate: "success",
   author: {who: {provider: "grok", name: "builder"}, model: "grok"},
   verdicts: [{said: 1, head: $h, judge: {provider: "claude", name: "verifier"}, model: "sonnet", result: "pass"}],
-  botAt: $h, delegates: [{provider: "claude", name: "orchestrator"}], words: [], rest: true}'
+  delegates: [{provider: "claude", name: "orchestrator"}], words: [], rest: true}'
 defs='def record: {kind: "agentLand", who: {provider: "claude", name: "orchestrator"}, said: 800, about: $h};
   def owner_land(a): {kind: "ownerLand", said: 900, about: $h, approves: a};
   def kept: .prs[0].paths = [".claude/scripts/land.sh"];'
@@ -379,7 +379,7 @@ record="POST repos/acme/widgets/issues/7/comments body"
 merge="PUT repos/acme/widgets/pulls/7/merge merge_method=rebase sha=$H"
 rerun="POST repos/acme/widgets/actions/runs/901/rerun-failed-jobs "
 read_line() {
-  echo "land: #7 as read: updatable=true enforced=true rest=true base=${2:-current} gate=${3:-success} author=grok verdicts=1 botAt=$h word=${1:-none}"
+  echo "land: #7 as read: updatable=true enforced=true rest=true base=${2:-current} gate=${3:-success} author=grok verdicts=1 word=${1:-none}"
 }
 
 fresh
@@ -540,11 +540,11 @@ stops() {
 }
 fresh
 stops "unenforced stops, and a stop prints what was read" '.prs[0].enforced = false' unenforced \
-  "land: #7 as read: updatable=true enforced=false rest=true base=current gate=success author=grok verdicts=1 botAt=$h word=none"
-stops "not eligible stops" '.prs[0].rest = false | del(.prs[0].botAt) | del(.prs[0].author) | .prs[0].verdicts = []' notEligible \
-  "land: #7 as read: updatable=true enforced=true rest=false base=current gate=success author=none verdicts=0 botAt=none word=none"
+  "land: #7 as read: updatable=true enforced=false rest=true base=current gate=success author=grok verdicts=1 word=none"
+stops "not eligible stops" '.prs[0].rest = false | del(.prs[0].author) | .prs[0].verdicts = []' notEligible \
+  "land: #7 as read: updatable=true enforced=true rest=false base=current gate=success author=none verdicts=0 word=none"
 stops "an author model that is not a plain id is not printed" '.prs[0].rest = false | .prs[0].author.model = "x$(y)"' notEligible \
-  "land: #7 as read: updatable=true enforced=true rest=false base=current gate=success author=? verdicts=1 botAt=$h word=none"
+  "land: #7 as read: updatable=true enforced=true rest=false base=current gate=success author=? verdicts=1 word=none"
 stops "a conflict stops" '.prs[0].base = {kind: "conflict"}' "stuck conflict" "$(read_line none conflict)"
 stops "a red gate stops" '.prs[0].gate = "failure"' "stuck red" "$(read_line none current failure)"
 stops "a replay that changes content stops" '.prs[0].base = {kind: "clean", replay: $r} | .prs[0].ids += [{sha: $r, id: "id-r"}]' \

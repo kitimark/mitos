@@ -279,8 +279,7 @@ def obsJson (o : Obs) : Json :=
      ("delegates", .arr (o.delegates.map teamJson).toArray),
      ("words", .arr (o.words.map wordJson).toArray), ("rest", .bool o.rest)] ++
     (o.paths.map fun ps => [("paths", Json.arr (ps.map Json.str).toArray)]).getD [] ++
-    (o.author.map fun a => [("author", Json.mkObj [("who", teamJson a.who), ("model", authorModelJson a.model)])]).getD [] ++
-    (o.botAt.map fun b => [("botAt", Json.str b)]).getD []
+    (o.author.map fun a => [("author", Json.mkObj [("who", teamJson a.who), ("model", authorModelJson a.model)])]).getD []
 
 def unread (g : Global) (p : Pull) (r : Reads) : List String :=
   (unreadOf g p r).map (·.name) ++ if g.provenance.isNone then ["provenance"] else []
