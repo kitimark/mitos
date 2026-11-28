@@ -35,12 +35,7 @@ jobs:
       - run: cd core && lake check
 
       - name: Core implementation proves the approved Challenge (paranoid)
-        run: |
-          if [ -f core/Mitos/Proofs/Resolver.lean ]; then
-            cd core && lake comparator --paranoid
-          else
-            echo "No implementation yet (core/Mitos/Proofs/Resolver.lean); Challenge not judged."
-          fi
+        run: cd core && lake comparator --paranoid
 
       - run: cd examples/acme && lake build
       - name: Every plugin in examples/acme/Plugins is accepted, and its committed record is the one the gate writes
@@ -276,7 +271,7 @@ jobs:
           trap 'kill "$sampler" 2>/dev/null || true' EXIT
           lake build
           (cd core && lake check)
-          if [ -f core/Mitos/Proofs/Resolver.lean ]; then (cd core && lake comparator); fi
+          (cd core && lake comparator)
           .github/scripts/accept-plugins.sh --no-record
           lake exe mitos-gate cheats --jobs 4
           lake --dir eval/mutants build
