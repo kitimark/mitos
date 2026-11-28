@@ -122,6 +122,7 @@ if [ "${1:-}" = --mutants ]; then
   mutant lib/land-snapshot.sh "the dashboard number is the one in the tree of the caller" 's/"\$tool_dir\/.github\/workflows\/land.yml"/.github\/workflows\/land.yml/'
   mutant lib/land-snapshot.sh "the snapshot runs in the tree of the caller" 's/(cd "\$tool_dir" && timeout/(timeout/'
   mutant lib/land-snapshot.sh "two dashboard numbers pick the first" 's/land.yml" 2>\/dev\/null)$/land.yml" 2>\/dev\/null | head -n 1)/'
+  mutant lib/land-snapshot.sh "the issue number is read from another key than land.yml names" '/^  dash=/s/\^ \*[A-Z_]*: /^ *LAND_ISSUE: /'
   mutant lib/land-snapshot.sh "a relative folder is taken" '/takes an absolute folder/d'
   wait
   passed=0
@@ -159,7 +160,15 @@ cp "$FAKE_DIR"/read/*.json "$3"/
 exit "${FETCH_EXIT:-0}"
 EOF
 chmod +x "$work/seed/gate/snapshot-fetch.sh"
-dashboards() { printf 'jobs:\n  decide:\n    env:\n'; printf '      LAND_DASHBOARD: %s\n' "$@"; }
+issue_key=$(sed -n 's|^ *run: \.github/scripts/land-decide\.sh "\$GITHUB_REPOSITORY" "\$\([A-Z_]*\)" .*$|\1|p' \
+  "$root/.github/workflows/land.yml")
+[[ $issue_key =~ ^[A-Z][A-Z_]*$ ]] \
+  || { echo "FAIL  this tree's land.yml does not hand land-decide.sh one variable as the issue"; exit 1; }
+dashboards() {
+  local n
+  printf 'jobs:\n  decide:\n    env:\n'
+  for n in "$@"; do printf '      %s: %s\n' "$issue_key" "$n"; done
+}
 main_yml() {
   printf '%s\n' "$1" >"$work/seed/.github/workflows/land.yml"
   g "$work/seed" add -A
@@ -779,11 +788,18 @@ check "land_snapshot refuses a relative folder" "$out $?" "land_snapshot takes a
 
 main_yml "$(dashboards 43 44)"
 run 7
-is "two dashboard numbers in main's land.yml are an error" "" "land: main's land.yml does not name one LAND_DASHBOARD" 2
+is "two dashboard numbers in main's land.yml are an error" "" "land: main's land.yml does not name one $issue_key" 2
 main_yml "$(dashboards 0 '43 # the old one')"
 run 7
-is "no dashboard number in main's land.yml is an error" "" "land: main's land.yml does not name one LAND_DASHBOARD" 2
+is "no dashboard number in main's land.yml is an error" "" "land: main's land.yml does not name one $issue_key" 2
 check "main's tool is built again when main's land.yml changes" "$(grep -c build "$work/lake.log")" 3
+main_yml "$(cat "$root/.github/workflows/land.yml")"
+fresh
+run 7
+is "this tree's land.yml as main's names one issue number, and the delegate enters" \
+  "land #7: entered $h, record 7001" "" 3 "$record"
+check "and the fetch is asked for that number" "$(cut -d' ' -f1,2 "$work/fetch.calls")" \
+  "acme/widgets $(sed -n "s/^ *$issue_key: //p" "$root/.github/workflows/land.yml")"
 check "the fetch in the caller's tree never runs" "$([ -e "$work/tree-fetch-ran" ] && echo ran || echo never)" never
 
 code() { grep -vE '^[[:space:]]*#' "$1"; }
