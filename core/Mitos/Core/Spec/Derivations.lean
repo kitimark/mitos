@@ -59,11 +59,11 @@ theorem derivations_key_inj {fs : List Located} (wf : WellFormed fs) {c d : Chai
   rcases mem_derivations.mp hc with ⟨r, hr, p, hp, -, rfl⟩ | ⟨r, hr, b, hb, p, hp, -, rfl⟩ <;>
     rcases mem_derivations.mp hd with ⟨r', hr', p', hp', -, rfl⟩ | ⟨r', hr', b', hb', p', hp', -, rfl⟩
   · obtain ⟨h1, h2⟩ := Derivation.direct.inj h
-    rw [wf.eq_of_id hr hr' h1, wf.eq_of_id hp hp' h2]
+    rw [wf.injOn hr hr' h1, wf.injOn hp hp' h2]
   · cases h
   · cases h
   · obtain ⟨h1, h2, h3⟩ := Derivation.bound.inj h
-    rw [wf.eq_of_id hr hr' h1, wf.eq_of_id hb hb' h2, wf.eq_of_id hp hp' h3]
+    rw [wf.injOn hr hr' h1, wf.injOn hb hb' h2, wf.injOn hp hp' h3]
 
 theorem mem_derivations_retract {a : Assumption} {fs : List Located} {c : Chain} :
     c ∈ derivations (retract a fs) ↔ c ∈ derivations fs ∧ a ∉ c.origins := by
@@ -114,7 +114,7 @@ theorem derivations_single_provider {fs : List Located} (wf : WellFormed fs) (hn
     have hall : ∀ q ∈ fs.filter (matchesB r), q = p := by
       intro q hq
       obtain ⟨hq, hqm⟩ := List.mem_filter.mp hq
-      exact wf.eq_of_id hq hp
+      exact wf.injOn hq hp
         (H (Chain.direct r q) (hdirect.mpr ⟨r, hr, q, hq, hqm, rfl⟩) rfl)
     have hnd : (fs.filter (matchesB r)).Nodup := by
       unfold WellFormed List.Nodup at wf
@@ -126,7 +126,7 @@ theorem derivations_single_provider {fs : List Located} (wf : WellFormed fs) (hn
   · intro hlen d hd hid
     obtain ⟨q, hq⟩ := List.length_eq_one_iff.mp hlen
     obtain ⟨r', hr', p', hp', hm', rfl⟩ := hdirect.mp hd
-    have hrr : r' = r := wf.eq_of_id hr' hr hid
+    have hrr : r' = r := wf.injOn hr' hr hid
     subst hrr
     have hp'L : p' ∈ fs.filter (matchesB r') := List.mem_filter.mpr ⟨hp', hm'⟩
     rw [hq, List.mem_singleton] at hp'L hpL
