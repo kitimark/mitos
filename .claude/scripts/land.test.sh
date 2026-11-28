@@ -82,6 +82,9 @@ if [ "${1:-}" = --mutants ]; then
   mutant land.sh "the oldest gate run is re-run" 's/max_by(.id)/min_by(.id)/'
   mutant land.sh "the gate run of another app is re-run" 's/ and \.app\.slug == "github-actions"//'
   mutant land.sh "the gate run of another head is re-run" 's/^      and \.head_sha == \$h)\]/      )]/'
+  mutant land.sh "a failed gate is read as cancelled whatever its run" 's/\.conclusion == "cancelled"/true/'
+  mutant land.sh "a failed gate whose run was cancelled stays red" 's/select(.pr == \$n and .gate == "failure")/select(false)/'
+  mutant land.sh "a gate of any state is read as cancelled" 's/select(.pr == \$n and .gate == "failure")/select(.pr == $n)/'
   mutant land.sh "present merges" 's/^  merge)$/  merge | present)/; s/^  present)$/  present-off)/'
   mutant land.sh "awaitPush merges" 's/^  merge)$/  merge | awaitPush)/; s/^  awaitPush)$/  awaitPush-off)/'
   mutant land.sh "a 422 only waits" 's/^      405 | 409)$/      405 | 409 | 422)/'
@@ -538,6 +541,26 @@ jq '.[0].check_runs |= map(select(.id > 30))' "$work/read/checks-7.json" >"$work
 mv "$work/checks.part" "$work/read/checks-7.json"
 run 7
 is "a cancelled gate with no run of github-actions at the head is not re-run" "land #7: waiting: gate cancelled at $h" "" 3
+fresh
+now run-901 '.conclusion = "cancelled"'
+snap ".prs[0].gate = \"failure\" | $entered"
+run 7
+is "a failed gate whose run was cancelled is re-run as a cancelled one" \
+  "land #7: waiting: gate cancelled at $h, re-ran the failed jobs of run 901" "" 3 "$rerun"
+check "the calls are the read, the run twice and the re-run" "$(calls)" 4
+now run-901 '.run_attempt = 3'
+run 7
+is "a failed gate whose third attempt was cancelled waits as cancelled" "land #7: waiting: gate cancelled at $h" "" 3
+now run-901 '.run_attempt = 1 | .conclusion = "failure"'
+run 7
+is "a failed gate whose run failed is red" "land #7: stopped: stuck red" "$(read_line none current failure)" 1
+now run-901 '.conclusion = "cancelled"'
+FAIL_ROUTE="GET repos/acme/widgets/actions/runs/901" run 7
+is "a failed gate whose run cannot be read is red" "land #7: stopped: stuck red" "$(read_line none current failure)" 1
+snap "$entered"
+run 7
+is "a green gate whose run was cancelled merges" "land #7: merged $h" "" 0 "$merge"
+check "with no read of the run" "$(calls)" 8
 fresh
 for gate in pending missing skipped; do
   snap ".prs[0].gate = \"$gate\" | $entered"
