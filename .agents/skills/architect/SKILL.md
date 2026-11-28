@@ -82,4 +82,4 @@ The caller's usage is written first and the type sketch derived from it. One fil
 
 For a plan row, the package lands in the row's task file or issue body, not in a scratchpad file, and later changes amend it there (the **kitimark-mode** skill, Plan-time designs).
 
-Under the **kitimark-mode** skill, each open question the rationale leaves for the human names the bullet of that skill's What stays with the user section that keeps it. A question that no bullet keeps becomes a default, and the synthesis decision records it with its reason.
+Under the **kitimark-mode** skill, each open question the rationale leaves for the human names the rule that leaves it to the user: a bullet of that skill's What stays with the user section, or another of its rules, such as those its Needs you bullet names. A question that no rule leaves to the user becomes a default, and the synthesis decision records it with its reason.

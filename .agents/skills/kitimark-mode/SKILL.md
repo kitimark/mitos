@@ -270,10 +270,12 @@ rely on both.
   confidential key, token or ID in the diff or a post also blocks, and Catching the user up rules
   those out. A problem that `main` already has blocks only if the PR copies it, newly reaches it
   or is meant to fix it. Everything else is minor. A PR that adds a check states its threat model
-  in its body, with a closed list of what is in scope and what is out of scope. A finding outside
-  that list is minor, and its reply quotes the list. From the second finding of one class, the PR
-  owner writes that list instead of another fix. #153 ran 30 commits because each bot round found
-  one more bash spelling of the same call, and each one was fixed as blocking.
+  in its body before its first review, with a closed list of what is in scope and what is out of
+  scope. A list written or widened after a bypass turns up does not count. Only another way past
+  the added check, in a class the list rules out, is minor, and its reply quotes the list. Every
+  other kind of blocking finding above still blocks, such as a cheat that `main` rejects and the
+  head accepts. #153 ran 30 commits because each bot round found one more bash spelling of the
+  same call, and each one was fixed as blocking.
 - Minor findings go into one `follow-up` issue per PR, which the PR body links. The PR owner files
   the minor findings it holds in its round, and the root files those of a passing verdict. A minor
   fix joins a round only when it is one line in a file that round already touches. A finding
@@ -291,9 +293,12 @@ rely on both.
   round starts, the root narrows or splits the PR. The PR keeps its task's change and the blocking
   fixes, and the rest moves to separate PRs or the follow-up issue. Splitting may also mean
   closing the PR and opening smaller replacements, each with a closed scope. The user prefers that
-  to saving a sprawled PR, as with #153. The third brief names what is left. A PR that still fails
-  after its third round stops there. The root starts no fourth round and posts a catch-up that
-  names what still fails.
+  to saving a sprawled PR, as with #153. Each replacement links the closed PR and carries over
+  that PR's unanswered comments from the user and its open security threads. The closed PR's round
+  count carries over to the replacements, and a second replacement of the same work goes to the
+  user in a catch-up. The third brief names what is left. A PR that still fails after its third
+  round stops there. The root starts no fourth round and posts a catch-up that names what still
+  fails.
 
 ## Verdicts
 
@@ -527,8 +532,9 @@ rely on both.
 
 ## What stays with the user
 
-For the paths below, the user keeps the approval, which is the `spec-approved` label or the merge.
-Agents start, build and verify work on those paths without asking first.
+For the paths in the first three bullets, the user keeps the approval: the `spec-approved` label
+where one is needed, and the merge. Agents start, build and verify work on those paths without
+asking first, except a step that Outside the repo keeps.
 
 - **Spec approval.** The `spec-approved` label stays with the user. PRs that change
   `statements.lock`, `models.lock`, `core/Mitos/Core.lean`, `core/Mitos/Core/`, `core/Challenge/`
@@ -540,7 +546,7 @@ Agents start, build and verify work on those paths without asking first.
   `core/lake-manifest.json`, which pin what the root build and `lake check` resolve. They decide
   what CI checks and what the gate trusts, so a PR that touches them is trust-critical (see
   Verdicts).
-- **Agent rules and plans.** `docs/process.md`, `CLAUDE.md`, `.claude/`, `.agents/` and `plan/`.
+- **Agent rules and plans.** `docs/process.md`, `CLAUDE.md`, `.claude/`, `.cursor/` and `plan/`.
 - The user merges every PR that needs `spec-approved` or touches a path in the first three
   bullets above. The exception is a PR whose only change to those paths is issue links in the
   Issue column of a `plan/phase-N.md`, such as `[#31](https://github.com/kitimark/mitos/issues/31)`.
@@ -584,7 +590,9 @@ an agent lists go in its report to the root, not in a post. The routes are in **
   - What comes next and the open follow-ups are in the milestones (see Milestones and issues).
 - **Needs you means assigned to the user.** Assign `kitimark` to each issue or PR that waits on
   the user, and unassign them when their part is done. Before each assignment, re-assignment or
-  move of the queue, test each call on the item again against What stays with the user. Assign
+  move of the queue, test each call on the item again against What stays with the user, or
+  another rule that leaves the call to the user. Examples are an open security thread, a new
+  topic milestone, deleting a PR body's first revision, and a call that changes the goal. Assign
   the user only for a call they can act on now. A call that waits on other work goes in its
   milestone's `Next up` line instead. #511 and #512 sat assigned while they waited on #510. The
   user's queue is the search `is:open assignee:kitimark`. Agents act through the user's account,
@@ -638,11 +646,13 @@ an agent lists go in its report to the root, not in a post. The routes are in **
   plan's. The root marks each criterion `(met in #n)` once #n reads merged over REST. It changes
   the criteria text only to match the plan on `main`, which the user keeps. The user's own queue
   stays the search `is:open assignee:kitimark`. Work found during a task becomes an issue
-  labelled `follow-up`. A finding about agent rules (`.claude/`, `.agents/`, `CLAUDE.md`,
+  labelled `follow-up`. A finding about agent rules (`.claude/`, `.cursor/`, `CLAUDE.md`,
   `docs/process.md`) gets the `process` label. A tracker issue's steps become rows in the current
   plan, each with its own issue. The tracker body lists those issue links instead of checkboxes.
   When a merge, a plan or a close replaces an open proposal, an agent closes or re-scopes that
-  proposal with a link to what replaced it, and the root unassigns the user in the same step.
+  proposal with a link to what replaced it. The root unassigns the user only when nothing left on
+  the item needs them, and otherwise posts a new catch-up for what is left. For an item assigned
+  to the user, a merge or close counts as replacing it only when it settles the item's call.
 - **Plan-time designs.** When a plan or a tracker lands, the Architect (see Roles) writes a task
   file from `tasks/TEMPLATE.md` for each open row, Design block included. The row's issue links
   that file. The design stays in that file or the issue body (`.agents/skills/architect/SKILL.md`,
@@ -670,14 +680,15 @@ an agent lists go in its report to the root, not in a post. The routes are in **
     the root itself.
     Never call a bot's verdict or your own independent.
   - **Next steps:** numbered, with a `gh` command (one per code block) wherever one exists. Say
-    "browser only" where none does. Each step names the bullet of What stays with the user that
-    keeps it.
+    "browser only" where none does. Each step names the rule that leaves it to the user: a bullet
+    of What stays with the user, or another rule (see Needs you).
   - **Expected result** of each step, and what to do if it differs.
-  - **Defaults taken:** each call that no bullet of What stays with the user keeps, with the
-    root's pick and its reason. The root takes these calls itself, so none of them is a step.
+  - **Defaults taken:** each call that no rule leaves to the user (see Needs you), with the root's
+    pick and its reason. The root takes these calls itself, so none of them is a step.
   A known fix that is not pushed yet, such as one held back to save bot reviews, goes in a new
-  catch-up as "hold the merge until N fixes land". When the state changes, post a new catch-up
-  rather than editing an old one, and reassign as Needs you says.
+  catch-up as "hold the merge until N fixes land". Until they land, that merge waits on other work
+  (see Needs you). When the state changes, post a new catch-up rather than editing an old one, and
+  reassign as Needs you says.
 - The root's monitor (see Watchers) runs from the moment the first PR opens, not only after a
   catch-up, and covers every open PR. After every catch-up that waits on a user action, the root
   checks that the monitor reports that exact condition (a label, a merge, an assignment or a
