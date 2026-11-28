@@ -266,18 +266,23 @@ Surviving residues, each failing closed or bounded as stated:
 1. Can Codex or Antigravity claim a head that someone else pushed through the owner's account?
    Yes. GitHub records the owner as that pusher. Only PR 2's rule ("Claude never pushes onto an
    outside branch; a takeover is a new `claude` pull request") stops it. Cursor is covered by the
-   witness.
+   witness, except that a later `cursor[bot]` push on top of a Claude commit is witnessed and
+   carries, so only PR 2's rule covers that case.
 2. Will a harness that runs a Claude model report a non-Claude id? The code cannot tell. The owner
    can pin the model settings ([OWNER-CALLS.md](OWNER-CALLS.md), call 3). Admission still needs a
    Claude PASS, so a review still happens. But its independence from the real author is then not
-   guaranteed.
+   guaranteed. A Claude model under a vendor-prefixed id, such as one that starts with
+   `anthropic.` or with another prefix before `claude`, is not refused either. The refusal is the
+   family key plus a lowercase prefix test, and such an id passes both. Today's hand-record path
+   has the same gap. `outsideModelIsNotClaude` states only that an outside model has no Claude key.
 3. Who can make the app post or push? Anyone who can trigger `cursor[bot]` makes claims as
    Cursor. That identity is true, but the content follows the trigger. This is the owner's setting.
 4. Could a slug be reused by another app? Slugs are unique on GitHub. Pinning the numeric id is a
    follow-up.
-5. Any holder of the owner's token can delete a comment. Deleting the newest claim can revive an
-   older claim by the same app at the same head. The older claim's head must still carry, so this
-   rolls back to a claim the app really made.
+5. Any holder of the owner's token can delete or edit a comment. Deleting or editing the newest
+   claim can revive an older claim by the same app at the same head, because an edited claim is
+   ignored. The older claim's head must still carry, so this rolls back to a claim the app really
+   made.
 6. Hand-formatted author-less bytes published before PR 1 would make every pull request hold. The
    renderer from main refuses them, and the rules forbid hand-formatting.
 7. A session whose checkout predates PR 1 holds every candidate in its hook until it refreshes.
@@ -293,4 +298,5 @@ Start PR 1 from main by copying [`sketch/`](sketch/) into `gate/`. Its `Snapshot
 ([`sketch/CHECK.md`](sketch/CHECK.md), "Main moved: #599"), so copy them like the rest, after a
 check that main's two files have not changed since ed7567d. If they have, apply the design's hunks
 to main's copies instead. Then resolve the reshape flags in the task file, add the two fetch lines
-and the native controls, migrate `provenance-provider-mutants.py`, and run the check matrix.
+and the native controls, migrate `provenance-provider-mutants.py` and `provenance-transport-test.sh`
+(the task file's Decoder consumers), and run the check matrix.
