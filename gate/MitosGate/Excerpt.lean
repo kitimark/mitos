@@ -9,16 +9,7 @@ occurs, and linter warnings and Lake's own summary follow it (#292). So the exce
 `errorMessages` error messages of the log and then its tail, in the log's order.
 
 Lake starts each message with its level and a colon (`error:`, `warning:`, `info:`, `trace:`), and
-a Lean message goes on over the next lines, as the goal of `unsolved goals` does. An error message
-is shown from its `error:` line up to the next message, `messageLines` lines at most. Where lines
-are left out between two printed lines, one line says how many. Lines left out above the first
-printed line get no such line, so a log with no `error:` line above its tail prints as its tail
-alone (`excerpt_eq_tail`).
-
-The excerpt has at most `maxLines` lines (`excerpt_length_le`). A line's length is not bounded.
-A plugin controls the log, so every line goes through `ciLine` (`excerpt_not_startsCommand`,
-`excerpt_no_break`). A log line prints after `  | `. The gate's own line about left-out lines has
-no `|`, so no log line prints as one (`line_ne_gap`).
+a Lean message goes on over the next lines, as the goal of `unsolved goals` does.
 -/
 
 namespace MitosGate.Excerpt
@@ -53,11 +44,9 @@ def Piece.line? : Piece → Option String
 
 def gapOf (hidden : Nat) : List Piece := if hidden = 0 then [] else [.gap hidden]
 
-/-- The lines of a message after its first line, where `rest` is the log after that line. -/
 def messageBody (rest : List String) : List String :=
   (rest.takeWhile (!isHeader ·)).take (messageLines - 1)
 
-/-- The first `n` error messages of `ls`, then `tail`. -/
 def pieces : Nat → List String → List String → List Piece
   | 0, ls, tail => gapOf ls.length ++ tail.map .line
   | n + 1, ls, tail =>
@@ -87,9 +76,6 @@ def ofLog (out : String) : List String :=
 example : selection (["error: a", "goal", "warning: w"] ++ List.replicate 17 "x") =
     [.line "error: a", .line "goal", .gap 3] ++ (List.replicate 15 "x").map .line := by
   decide +kernel
-
-/-! Mathlib has the next two lemmas under these names. `gate/` may import only `Init`, `Std` and
-`Lean` (`Imports.gateImports`). -/
 
 theorem mem_takeWhile_imp {α : Type} {p : α → Bool} {ls : List α} {l : α}
     (h : l ∈ ls.takeWhile p) : p l = true := by
@@ -146,7 +132,6 @@ theorem messageBody_no_error (rest : List String) : (messageBody rest).filter is
   have hm := mem_takeWhile_imp (List.mem_of_mem_take hl)
   simp [isHeader_of_isError he] at hm
 
-/-- `ls` split at its first error line. -/
 theorem split_at_error {ls rest : List String} {e : String}
     (h : ls.dropWhile (!isError ·) = e :: rest) :
     ls = ls.takeWhile (!isError ·) ++
@@ -286,8 +271,6 @@ theorem suffix_withoutLeadingGap {ps : List Piece} {ls : List String}
     · exact h
   · exact h
 
-/-- The log lines the excerpt shows, in its order, are lines of the log at increasing positions.
-So the excerpt prints no line of the log twice, also where an error message reaches the tail. -/
 theorem selection_lines_sublist (ls : List String) :
     ((selection ls).filterMap Piece.line?).Sublist ls := by
   have := pieces_lines_sublist errorMessages (ls.take (ls.length - tailLines))
@@ -317,7 +300,6 @@ theorem excerpt_length_le (ls : List String) : (excerpt ls).length ≤ maxLines 
   simp only [excerpt, selection, List.length_map]
   exact Nat.le_trans (selection_length ..) (Nat.add_le_add_left ht _)
 
-/-- Each line is a line of the log after `  | `, or the gate's line about left-out lines. -/
 theorem excerpt_line (ls : List String) :
     ∀ x ∈ excerpt ls,
       (∃ l ∈ ls, x = ciLine s!"  | {l}") ∨ ∃ n, x = ciLine (Piece.gap n).text := by
@@ -350,7 +332,6 @@ theorem excerpt_no_break (ls : List String) :
   obtain ⟨p, -, rfl⟩ := List.mem_map.mp hx
   exact ciLine_no_break _
 
-/-- Each of the log's first `errorMessages` error lines is printed. -/
 theorem excerpt_shows_errors (ls : List String) :
     ∀ e ∈ (ls.filter isError).take errorMessages, ciLine s!"  | {e}" ∈ excerpt ls := by
   intro e he
@@ -366,8 +347,6 @@ theorem tail_eq (ls : List String) :
     (ls.reverse.take tailLines).reverse = ls.drop (ls.length - tailLines) := by
   rw [List.take_reverse, List.reverse_reverse]
 
-/-- The excerpt ends with the log's last `tailLines` lines, which were the whole excerpt before
-#292. -/
 theorem excerpt_ends_with_tail (ls : List String) :
     ((ls.reverse.take tailLines).reverse.map fun l => ciLine s!"  | {l}") <:+ excerpt ls := by
   rw [tail_eq]
@@ -376,7 +355,6 @@ theorem excerpt_ends_with_tail (ls : List String) :
       fun p => ciLine p.text
   rwa [List.map_map] at this
 
-/-- With no error line above the log's tail, the excerpt is that tail alone. -/
 theorem excerpt_eq_tail {ls : List String}
     (h : ∀ l ∈ ls.take (ls.length - tailLines), isError l = false) :
     excerpt ls = (ls.reverse.take tailLines).reverse.map fun l => ciLine s!"  | {l}" := by
