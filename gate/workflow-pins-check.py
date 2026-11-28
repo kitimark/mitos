@@ -350,6 +350,46 @@ with tempfile.TemporaryDirectory(prefix='workflow-pins-') as scratch:
     case('ci-steps-absent', 'ci.yml', remove_ci_steps, 'ci.steps')
     case('ci-steps-and-trigger-absent', 'ci.yml', lambda s:
          change(remove_ci_steps(s), ci_on, ''), 'ci.steps')
+    guard = 'if [ -f core/Mitos/Proofs/Resolver.lean ]; then'
+    judged = '        run: cd core && lake comparator --paranoid\n'
+    skipped = ('        run: |\n          ' + guard + '\n            cd core && lake comparator --paranoid\n'
+               '          else\n            echo "No implementation yet (core/Mitos/Proofs/Resolver.lean); Challenge not judged."\n'
+               '          fi\n')
+    for file, name, rule in [('ci.yml', 'Core implementation proves the approved Challenge', 'ci.comparator'),
+                             ('nightly.yml', 'Core implementation proves the approved Challenge (paranoid)', 'nightly.comparator')]:
+        judge = '      - name: ' + name + '\n' + judged
+        for mutation, replacement in [
+                ('file-guard', judge.replace(judged, skipped)),
+                ('one-line-guard', judge.replace('run: ', 'run: ' + guard + ' ').replace('--paranoid', '--paranoid; fi')),
+                ('missing', ''),
+                ('if', judge.replace(judged, "        if: hashFiles('core/Mitos/Proofs/Resolver.lean') != ''\n" + judged)),
+                ('continue', judge + '        continue-on-error: true\n'),
+                ('masked', judge.replace('--paranoid', '--paranoid || true')),
+                ('not-paranoid', judge.replace(' --paranoid', '')),
+                ('shell', judge + '        shell: bash -c true {0}\n'),
+                ('directory', judge + '        working-directory: eval\n'),
+                ('env', judge + '        env:\n          BASH_ENV: /tmp/hook\n')]:
+            case(rule + '-' + mutation, file, lambda s, j=judge, r=replacement: change(s, j, r), rule)
+        case('safe-' + rule + '-name', file, lambda s, j=judge: change(s, j, '      - name: Judge\n' + judged))
+        case('safe-' + rule + '-shell', file, lambda s, j=judge: change(s, j, j + '        shell: bash\n'))
+    canary = '          (cd core && lake comparator)\n'
+    for mutation, old, replacement in [
+            ('file-guard', canary, '          ' + guard + ' (cd core && lake comparator); fi\n'),
+            ('block-guard', canary, '          ' + guard + '\n  ' + canary + '          fi\n'),
+            ('early-exit', canary, '          [ -f core/Mitos/Proofs/Resolver.lean ] || exit 0\n' + canary),
+            ('masked', canary, canary.replace(')', ') || true')),
+            ('missing', canary, ''),
+            ('no-errexit', '          set -euo pipefail\n          trap', '          set -uo pipefail\n          trap'),
+            ('trap', "tripwires).\\n\" \"$VERSION\"", "tripwires).\\n\"; exit 0 #\"$VERSION\""),
+            ('shell', '        shell: bash\n        run: |\n          set -euo pipefail\n          trap',
+             '        shell: sh\n        run: |\n          set -euo pipefail\n          trap'),
+            ('if', '        shell: bash\n        run: |\n          set -euo pipefail\n          trap',
+             "        if: hashFiles('core/Mitos/Proofs/Resolver.lean') != ''\n        shell: bash\n        run: |\n          set -euo pipefail\n          trap"),
+            ('continue', '        shell: bash\n        run: |\n          set -euo pipefail\n          trap',
+             '        continue-on-error: true\n        shell: bash\n        run: |\n          set -euo pipefail\n          trap')]:
+        case('nightly.canary-' + mutation, 'nightly.yml', lambda s, o=old, r=replacement: change(s, o, r), 'nightly.canary')
+    case('safe-nightly.canary-later-line', 'nightly.yml', lambda s: change(s,
+         canary + '          .github/scripts/accept-plugins.sh --no-record\n', canary + '          true\n'))
     case('owner-ping-drift', 'owner-ping.yml', lambda s: change(s, 'name: Comment with the first line of the latest catch-up', 'name: different', 1), 'owner-ping.steps')
     folder = scratch / 'owner-ping-anchor'
     shutil.copytree(SOURCE, folder / '.github/workflows')
@@ -366,7 +406,7 @@ with tempfile.TemporaryDirectory(prefix='workflow-pins-') as scratch:
          f'      LAND_PROVENANCE_ISSUE: "##[error]data $(touch {sentinel})"'))
     assert not sentinel.exists(), 'workflow scalar executed'
 
-    for name in ['land.yml', 'land-protection.yml', 'ci.yml', 'update-prs.yml', 'owner-ping.yml']:
+    for name in ['land.yml', 'land-protection.yml', 'ci.yml', 'update-prs.yml', 'owner-ping.yml', 'nightly.yml']:
         folder = scratch / ('missing-' + name)
         shutil.copytree(SOURCE, folder / '.github/workflows')
         (folder / '.github/workflows' / name).unlink()
