@@ -108,8 +108,7 @@ The owner's decisions on the draft are in
   refines owner decision 3 on #156, which said "exactly one derivation"
   ([comment](https://github.com/kitimark/mitos/issues/156#issuecomment-6795388085)).
 - **Union view status:** in the scorecard, a repo-level edge is `confirmed` if any of its
-  derivations is. Today `collapse` in `eval/score/Score.lean` marks it `inferred` if any is, so
-  the `confirmed` numbers move from the Phase 1 baseline when P2-009a lands.
+  derivations is (`Score.collapse_union`).
 - **Impact through bindings:** a change in the repo that holds a binding counts as impact
   (`Edge.through` and `Affects.through` *(new)*).
 - **Revisit D1 by measurement.** The nightly scorecard reports the most derivations any
