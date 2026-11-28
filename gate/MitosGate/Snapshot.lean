@@ -25,9 +25,9 @@ open Lean in
       ``ModelIdentity.canonicalOutsideNotClaude, ``ModelIdentity.fableKeyIsNeverOpus,
       ``ModelIdentity.fableKeysAreOneFamily, ``Land.reportedCovered_iff, ``obs_projection,
       ``reviewCommentsSpeakWhenSubmitted, ``restNeedsAnswersAndTheLabel,
-      ``keptMergeIsTheOwnersTypedApproval, ``linkedCellIsItsPullLink, ``onlyALinkedCellIsNew,
-      ``everyFailedReadIsNamed, ``unmetRestIsNamed, ``noOwnerWordWhereTheOwnerDecidedNothing,
-      ``ownerWordIsTheCompleteReadsWord, ``ownerWordNeedsItsReads] ++ fixtures.toList do
+      ``keptMergeIsTheOwnersTypedApproval, ``everyFailedReadIsNamed, ``unmetRestIsNamed,
+      ``noOwnerWordWhereTheOwnerDecidedNothing, ``ownerWordIsTheCompleteReadsWord,
+      ``ownerWordNeedsItsReads] ++ fixtures.toList do
     for a in ← collectAxioms n do
       unless standard.contains a do
         throwError "{n} depends on the axiom {a}"

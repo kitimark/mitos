@@ -18,7 +18,7 @@ The snapshot is what a reader has already parsed from GitHub; this command parse
   "me": { "provider": "claude", "name": "orchestrator" },   -- with "pr": the caller of `land`
   "pr": 153,
   "event": { "kind": "gateDone", "pr": 153, "gate": "success" },   -- optional: who wakes
-  "notes": [ { "pr": 153, "unread": ["dashboard"], "unmet": ["entry"],
+  "notes": [ { "pr": 153, "unread": ["provenance-issue"], "unmet": ["entry"],
                 "ownerMayDecide": true, "ownerWord": "stands" } ] }
 ```
 

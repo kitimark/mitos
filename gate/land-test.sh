@@ -310,8 +310,8 @@ held153='.prs[0].words += [{"kind":"ownerHold","said":1901}]'
 answers_are "an answer names the comment of the owner's newest /land" '.' \
   '[[153,"Queued at aaa: waiting for the replay.",450]]'
 answers_are "a hold with a failed read names the read" \
-  "$held153 | .notes = [{pr: 153, unread: [\"dashboard\", \"protection\"], unmet: [], ownerMayDecide: true, ownerWord: \"stands\"}]" \
-  '[[153,"Held at aaa: a read failed (unread dashboard, protection). The next run reads again, so no new comment is needed.",450]]'
+  "$held153 | .notes = [{pr: 153, unread: [\"provenance-issue\", \"protection\"], unmet: [], ownerMayDecide: true, ownerWord: \"stands\"}]" \
+  '[[153,"Held at aaa: a read failed (unread provenance-issue, protection). The next run reads again, so no new comment is needed.",450]]'
 answers_are "a hold with every read done is the owner's own" \
   "$held153 | .notes = [{pr: 153, unread: [], unmet: [], ownerMayDecide: true}]" \
   '[[153,"Held by your /hold or an edited comment. Comment /land aaa to go on.",450]]'
@@ -320,8 +320,8 @@ answers_are "a hold with no note keeps the general line" "$held153" \
 unread153() { printf '.notes = [{pr: 153, unread: ["%s"], unmet: [], ownerMayDecide: true%s}]' "$1" "${2:+, ownerWord: \"$2\"}"; }
 spoke153='.prs[0].words += [{"kind":"ownerSpoke","said":1900},{"kind":"ownerHold","said":1901}]'
 answers_are "a failed read beside a later owner comment names both, and asks for a new /land" \
-  "$spoke153 | $(unread153 dashboard spoke)" \
-  '[[153,"Held at aaa: a read failed (unread dashboard), and your later comment paused it. Comment /land aaa to go on.",450]]'
+  "$spoke153 | $(unread153 provenance-issue spoke)" \
+  '[[153,"Held at aaa: a read failed (unread provenance-issue), and your later comment paused it. Comment /land aaa to go on.",450]]'
 answers_are "the same words with the activity unread and no word in the note promise nothing" \
   "$spoke153 | $(unread153 activity)" \
   '[[153,"Held at aaa: a read failed (unread activity). The next run reads again.",450]]'
@@ -330,22 +330,22 @@ answers_are "the same words with the activity unread and the word spoke name bot
   '[[153,"Held at aaa: a read failed (unread activity), and your later comment paused it. Comment /land aaa to go on.",450]]'
 for said in 950 901; do
   answers_are "a failed read beside the owner's hold at $said changes no word of the answer" \
-    ".prs[0].words += [{kind: \"ownerHold\", said: $said}] | $held153 | $(unread153 dashboard held)" \
+    ".prs[0].words += [{kind: \"ownerHold\", said: $said}] | $held153 | $(unread153 provenance-issue held)" \
     '[[153,"Held by your /hold or an edited comment. Comment /land aaa to go on.",450]]'
 done
 answers_are "a failed read beside a /land for older content names both" \
   ".prs[0] |= (.head = \"fff\" | .pushes = [{byUpdater: false, before: \"aaa\", after: \"fff\"}] |
-    .ids = [{sha: \"aaa\", id: \"id-a\"}, {sha: \"fff\", id: \"id-f\"}]) | $held153 | $(unread153 dashboard stale)" \
-  '[[153,"Held at fff: a read failed (unread dashboard), and fff is new content since your /land. Comment /land fff to go on.",450]]'
+    .ids = [{sha: \"aaa\", id: \"id-a\"}, {sha: \"fff\", id: \"id-f\"}]) | $held153 | $(unread153 provenance-issue stale)" \
+  '[[153,"Held at fff: a read failed (unread provenance-issue), and fff is new content since your /land. Comment /land fff to go on.",450]]'
 answers_are "a failed read beside a bare /land on a kept path names both" \
-  ".prs[0].words[0].approves = false | $held153 | $(unread153 dashboard unnamed)" \
-  '[[153,"Held at aaa: a read failed (unread dashboard), and this PR touches a path you keep, which your /land does not approve. Comment /land aaa to go on.",450]]'
+  ".prs[0].words[0].approves = false | $held153 | $(unread153 provenance-issue unnamed)" \
+  '[[153,"Held at aaa: a read failed (unread provenance-issue), and this PR touches a path you keep, which your /land does not approve. Comment /land aaa to go on.",450]]'
 answers_are "a failed read where the comments hold no word of the owner's promises nothing" \
-  "$held153 | $(unread153 dashboard none)" \
-  '[[153,"Held at aaa: a read failed (unread dashboard). The next run reads again.",450]]'
+  "$held153 | $(unread153 provenance-issue none)" \
+  '[[153,"Held at aaa: a read failed (unread provenance-issue). The next run reads again.",450]]'
 read_hold149='.prs = [.prs[1] | .words = [{"kind":"ownerHold","said":1601}]] | .pr = 149'
 answers_are "a read hold where the owner asked nothing is left out" \
-  "$read_hold149 | .notes = [{pr: 149, unread: [\"dashboard\"], unmet: [], ownerMayDecide: false}]" '[]'
+  "$read_hold149 | .notes = [{pr: 149, unread: [\"provenance-issue\"], unmet: [], ownerMayDecide: false}]" '[]'
 answers_are "the same hold with no note is answered, and names no /land" "$read_hold149" \
   '[[149,"Held by your /hold, an edited comment or a failed read. Comment /land bbb to go on.",null]]'
 answers_are "a missing provenance entry is named" \
@@ -354,14 +354,14 @@ answers_are "a missing provenance entry is named" \
 answers_are "with no note, an unmet rest keeps the general line" '.prs[0].rest = false' \
   '[[153,"Stopped: an unanswered owner comment, a missing required label or footer, or unmet author or reviewer verification requirements.",450]]'
 jq -c "$held153" "$base" >"$tmp/plain"
-jq -c "$held153 | .notes = [{pr: 153, unread: [\"dashboard\"], unmet: [\"entry\"], ownerMayDecide: false, ownerWord: \"stands\"}]" "$base" >"$tmp/noted"
+jq -c "$held153 | .notes = [{pr: 153, unread: [\"provenance-issue\"], unmet: [\"entry\"], ownerMayDecide: false, ownerWord: \"stands\"}]" "$base" >"$tmp/noted"
 if "$bin" land "$tmp/plain" >"$tmp/plain.out" 2>"$tmp/err" && "$bin" land "$tmp/noted" >"$tmp/noted.out" 2>>"$tmp/err" &&
   [ -s "$tmp/plain.out" ] && cmp -s "$tmp/plain.out" "$tmp/noted.out"; then
   ok "a note changes no decision of land"
 else bad "a note changes no decision of land" "$(cat "$tmp/plain.out" "$tmp/noted.out" "$tmp/err")"; fi
 refuses "a note with a read that does not exist" \
-  '.notes = [{pr: 153, unread: ["dashbord"], unmet: [], ownerMayDecide: true}]' \
-  'notes\[0\]\.unread\[0\]: "dashbord" is not one of "protection", "stacks", "dashboard"'
+  '.notes = [{pr: 153, unread: ["dashboard"], unmet: [], ownerMayDecide: true}]' \
+  'notes\[0\]\.unread\[0\]: "dashboard" is not one of "protection", "stacks", "provenance-issue"'
 refuses "a note with an unmet part that does not exist" \
   '.notes = [{pr: 153, unread: [], unmet: ["luck"], ownerMayDecide: true}]' \
   'notes\[0\]\.unmet\[0\]: "luck" is not one of "footer", "unanswered", "label"'

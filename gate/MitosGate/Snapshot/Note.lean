@@ -5,16 +5,18 @@ namespace MitosGate.Snapshot
 open Land (Obs OwnerWord Word newestOwner)
 
 inductive Unread
-  | protection | stacks | dashboard | comments | reviewComments | reviews | activity | files | checks
+  | protection | stacks | provenanceIssue | comments | reviewComments | reviews | activity | files
+  | checks
   deriving DecidableEq
 
 def Unread.name : Unread → String
-  | .protection => "protection" | .stacks => "stacks" | .dashboard => "dashboard"
+  | .protection => "protection" | .stacks => "stacks" | .provenanceIssue => "provenance-issue"
   | .comments => "comments" | .reviewComments => "review-comments" | .reviews => "reviews"
   | .activity => "activity" | .files => "files" | .checks => "checks"
 
 def Unread.all : List Unread :=
-  [.protection, .stacks, .dashboard, .comments, .reviewComments, .reviews, .activity, .files, .checks]
+  [.protection, .stacks, .provenanceIssue, .comments, .reviewComments, .reviews, .activity, .files,
+   .checks]
 
 inductive Unmet
   | footer | unanswered | label | provenance | entry | author | verdict
@@ -43,7 +45,7 @@ def flagged (l : List (α × Bool)) : List α := l.filterMap fun (k, b) => if b 
 
 def unreadOf (g : Global) (p : Pull) (r : Reads) : List Unread :=
   flagged [(.protection, g.protection.isNone), (.stacks, g.stacked.isNone),
-    (.dashboard, g.verdictCells.isNone), (.comments, r.comments.isNone),
+    (.provenanceIssue, !g.issueRead), (.comments, r.comments.isNone),
     (.reviewComments, r.reviewComments.isNone), (.reviews, r.reviews.isNone),
     (.activity, (activity p r).isNone), (.files, r.files.isNone), (.checks, r.checks.isNone)]
 
@@ -194,8 +196,9 @@ theorem ownerWordNeedsItsReads : OwnerWordNeedsItsReads := by
   have bools : ∀ (a b c d e f h i j : Bool) (w : OwnerWord),
       (if (a && b && c && d && e) = true then some w else none).isSome = true ↔
         ∀ u ∈ [Unread.comments, .reviewComments, .reviews, .activity, .files],
-          ¬(u, true) ∈ [(Unread.protection, !f), (.stacks, !h), (.dashboard, !i), (.comments, !a),
-            (.reviewComments, !b), (.reviews, !c), (.activity, !d), (.files, !e), (.checks, !j)] := by
+          ¬(u, true) ∈ [(Unread.protection, !f), (.stacks, !h), (.provenanceIssue, !i),
+            (.comments, !a), (.reviewComments, !b), (.reviews, !c), (.activity, !d), (.files, !e),
+            (.checks, !j)] := by
     intro a b c d e f h i j w
     cases a <;> cases b <;> cases c <;> cases d <;> cases e <;> simp
   simp only [note, ownerWord, unreadOf, wordReads, mem_flagged, ← Option.not_isSome]

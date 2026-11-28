@@ -501,8 +501,8 @@ def namedLines (notes : List (Pr × Note)) (os : List Obs) : List (Pr × String 
 def notAdmitted : Obs := { ownerKeptPushed with author := none, verdicts := [], rest := false }
 
 theorem aFailedReadNamesTheRead :
-    namedLines [(153, ⟨[.dashboard, .protection], [], true, some .stands⟩)] [ownerKeptHeld] =
-      [(153, "Held at aaa: a read failed (unread dashboard, protection). The next run reads again, so no new comment is needed.",
+    namedLines [(153, ⟨[.provenanceIssue, .protection], [], true, some .stands⟩)] [ownerKeptHeld] =
+      [(153, "Held at aaa: a read failed (unread provenance-issue, protection). The next run reads again, so no new comment is needed.",
         some 450)] := by decide +kernel
 theorem aHoldWithEveryReadIsTheOwners :
     namedLines [(153, ⟨[], [], true, some .held⟩)] [ownerKeptHeld] =
@@ -513,13 +513,13 @@ theorem aHoldWithoutANoteKeepsTheGeneralLine :
       [(153, "Held by your /hold, an edited comment or a failed read. Comment /land aaa to go on.",
         some 450)] := by decide +kernel
 theorem aReadHoldWhereTheOwnerAskedNothingIsLeftOut :
-    namedLines [(153, ⟨[.dashboard], [], false, some .none⟩)]
+    namedLines [(153, ⟨[.provenanceIssue], [], false, some .none⟩)]
       [{ ownerKeptBehind with words := [.ownerHold 307] }] =
       [] ∧
     answers [{ ownerKeptBehind with words := [.ownerHold 307] }] = [(153, .held "aaa")] := by
   decide +kernel
 theorem aReadHoldWhereTheOwnerAskedIsAnswered :
-    (namedLines [(153, ⟨[.dashboard], [], true, some .stands⟩)] [ownerKeptHeld]).map (·.1) =
+    (namedLines [(153, ⟨[.provenanceIssue], [], true, some .stands⟩)] [ownerKeptHeld]).map (·.1) =
       [153] := by decide +kernel
 theorem theOwnersOwnHoldIsAnsweredWhateverTheNoteSays :
     (namedLines [(153, ⟨[], [], false, some .held⟩)] [ownerKeptHeld]).map (·.1) = [153] := by
@@ -540,7 +540,7 @@ theorem aNoteThatNamesNothingKeepsTheGeneralLine :
       [(153, "Stopped: an unanswered owner comment, a missing required label or footer, or unmet author or reviewer verification requirements.",
         some 450)] := by decide +kernel
 theorem aNoteForAnotherPullRequestNamesNothing :
-    namedLines [(154, ⟨[.dashboard], [.entry], false, none⟩)] [ownerKeptHeld] =
+    namedLines [(154, ⟨[.provenanceIssue], [.entry], false, none⟩)] [ownerKeptHeld] =
       namedLines [] [ownerKeptHeld] := by decide +kernel
 theorem eachUnmetPartHasItsWords :
     Unmet.all.map unmetText =
@@ -552,8 +552,8 @@ theorem eachUnmetPartHasItsWords :
        "verdicts short of the reviewer requirements (provenance admission incomplete)"] := by
   decide +kernel
 theorem eachReadHasTheNameSnapshotPrints :
-    Unread.all.map (·.name) = ["protection", "stacks", "dashboard", "comments", "review-comments",
-      "reviews", "activity", "files", "checks"] := by decide +kernel
+    Unread.all.map (·.name) = ["protection", "stacks", "provenance-issue", "comments",
+      "review-comments", "reviews", "activity", "files", "checks"] := by decide +kernel
 theorem theNewestLandIsTheOneAnswered :
     asked { ownerKeptBehind with
       words := [.ownerLand ownerKeptMark, .ownerHold 950, .ownerLand ⟨1000, "aaa", true⟩] } =
@@ -561,19 +561,19 @@ theorem theNewestLandIsTheOneAnswered :
     asked { ownerKeptBehind with words := [.ownerHold 950, .ownerSpoke 960] } = none ∧
     asked agentBehind = none := by decide +kernel
 theorem theBodyStartsWithTheMarker :
-    (named [(153, ⟨[.dashboard], [], true, some .stands⟩)] [ownerKeptHeld]).map (·.body) =
-      ["<!-- land-report -->\nHeld at aaa: a read failed (unread dashboard). The next run reads again, so no new comment is needed."] := by
+    (named [(153, ⟨[.provenanceIssue], [], true, some .stands⟩)] [ownerKeptHeld]).map (·.body) =
+      ["<!-- land-report -->\nHeld at aaa: a read failed (unread provenance-issue). The next run reads again, so no new comment is needed."] := by
   decide +kernel
 
 def unreadWith (o : Obs) (ws : List Word) : Obs := { o with words := ws ++ [.ownerHold 1901] }
 def laterComment : Obs := unreadWith ownerKeptBehind [.ownerLand ownerKeptMark, .ownerSpoke 1900]
-def unreadLine (w : Option OwnerWord) (o : Obs) (unread : List Unread := [.dashboard]) :
+def unreadLine (w : Option OwnerWord) (o : Obs) (unread : List Unread := [.provenanceIssue]) :
     List (Pr × String × Option Nat) :=
   namedLines [(153, ⟨unread, [], true, w⟩)] [o]
 
 theorem aLaterCommentAndAFailedReadAreBothNamed :
     unreadLine (some .spoke) laterComment =
-      [(153, "Held at aaa: a read failed (unread dashboard), and your later comment paused it. Comment /land aaa to go on.",
+      [(153, "Held at aaa: a read failed (unread provenance-issue), and your later comment paused it. Comment /land aaa to go on.",
         some 450)] ∧
     unreadLine (some .spoke) laterComment [.activity] =
       [(153, "Held at aaa: a read failed (unread activity), and your later comment paused it. Comment /land aaa to go on.",
@@ -585,11 +585,11 @@ theorem aFailedReadChangesNoAnswerToAHoldOrAnEdit :
       namedLines [(153, ⟨[], [], true, some .held⟩)] [ownerKeptHeld] := by decide +kernel
 theorem newContentAndAFailedReadAreBothNamed :
     unreadLine (some .stale) (unreadWith ownerKeptNewContent [.ownerLand ownerKeptMark]) =
-      [(153, "Held at fff: a read failed (unread dashboard), and fff is new content since your /land. Comment /land fff to go on.",
+      [(153, "Held at fff: a read failed (unread provenance-issue), and fff is new content since your /land. Comment /land fff to go on.",
         some 450)] := by decide +kernel
 theorem aBareLandOnAKeptPathAndAFailedReadAreBothNamed :
     unreadLine (some .unnamed) (unreadWith ownerKeptBehind [.ownerLand ⟨900, "aaa", false⟩]) =
-      [(153, "Held at aaa: a read failed (unread dashboard), and this PR touches a path you keep, which your /land does not approve. Comment /land aaa to go on.",
+      [(153, "Held at aaa: a read failed (unread provenance-issue), and this PR touches a path you keep, which your /land does not approve. Comment /land aaa to go on.",
         some 450)] := by decide +kernel
 theorem withoutAWordTheAnswerOnlyNamesTheRead :
     unreadLine none laterComment [.activity] =
@@ -600,7 +600,7 @@ theorem eachAskHasItsWords :
       ["The next run reads again, so no new comment is needed.", "The next run reads again.",
        "Comment /land aaa to go on."] := by decide +kernel
 theorem onlyAStandingWordAsksNothing :
-    (none :: Snapshot.ownerWords.map some).map (fun w => ask ⟨[.dashboard], [], true, w⟩) =
+    (none :: Snapshot.ownerWords.map some).map (fun w => ask ⟨[.provenanceIssue], [], true, w⟩) =
       [.wait, .wait, .land, .land, .land, .land, .nothing] := by decide +kernel
 
 end Fixture
