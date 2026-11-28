@@ -78,6 +78,8 @@ on `main`; a verifier re-runs them.
 - C4 "CI skips `lake comparator` while `core/Mitos/Proofs/Resolver.lean` is missing":
   `.github/workflows/ci.yml`, step "Core implementation proves the approved Challenge", runs
   `if [ -f core/Mitos/Proofs/Resolver.lean ]` and otherwise prints "No implementation yet".
+  #644 removed that test and rewrote the two sentences of the paragraph that rest on it, so C4
+  holds only on `main` before #644.
 - C5 "Phase 1's spec could land first because no implementation existed yet":
   `git log --diff-filter=A --format='%h %s' origin/main -- core/Mitos/Proofs/Resolver.lean` gives
   86b34ac (Phase 1 implementation), which came after 241b7e4 (Phase 1 spec), the commit that added
