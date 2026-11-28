@@ -167,25 +167,64 @@ def citing (key : String) (sp : Span) : Extractor where
 
 /-- The span of `sdk` in bytes is anchored. -/
 theorem byte_span_anchored : Anchored (citing "sdk" (.after "é " "sdk")) := by
-  intro s f hf
-  simp only [citing] at hf
-  split at hf
-  · subst s; simp only [List.mem_singleton] at hf; subst hf; decide
-  · simp at hf
+  intro s
+  refine ⟨?_, fun f hf => ?_⟩
+  · simp only [citing]
+    split
+    · exact InFileOrder.of_lt (List.pairwise_singleton _ _)
+    · exact InFileOrder.nil
+  · simp only [citing] at hf
+    split at hf
+    · subst s; simp only [List.mem_singleton] at hf; subst hf; decide
+    · simp at hf
 
 /-- The span of `sdk` in characters, as Phase 0 counted it, is not anchored. -/
 theorem char_span_not_anchored :
     ¬ Anchored (citing "sdk" ⟨"é ".toList.length, "sdk".toList.length⟩) := by
   intro h
-  have := h accented (cite "sdk" ⟨"é ".toList.length, "sdk".toList.length⟩) (by simp [citing])
+  have := (h accented).2 (cite "sdk" ⟨"é ".toList.length, "sdk".toList.length⟩) (by simp [citing])
   revert this
   decide
 
 /-- A span that starts inside a character is not anchored, even for an empty key. -/
 theorem mid_char_span_not_anchored : ¬ Anchored (citing "" ⟨1, 0⟩) := by
   intro h
-  have := h accented (cite "" ⟨1, 0⟩) (by simp [citing])
+  have := (h accented).2 (cite "" ⟨1, 0⟩) (by simp [citing])
   revert this
   decide
+
+/-- `é` and `sdk`, the two keys of `accented`, with their spans in bytes. -/
+def citeAccent : Fact := cite "é" (.after "" "é")
+
+def citeSdk : Fact := cite "sdk" (.after "é " "sdk")
+
+def citingAll (fs : List Fact) : Extractor where
+  run s := if s = accented then fs else []
+
+/-- Both keys of `accented`, each once and in file order, are anchored. -/
+theorem in_order_anchored : Anchored (citingAll [citeAccent, citeSdk]) := by
+  intro s
+  simp only [citingAll]
+  split
+  · subst s
+    refine ⟨InFileOrder.of_lt (List.pairwise_pair.2 (by decide)), ?_⟩
+    simp only [List.mem_cons, List.not_mem_nil, or_false]
+    rintro f (rfl | rfl) <;> decide
+  · exact ⟨InFileOrder.nil, by simp⟩
+
+/-- The same facts in reverse file order are not anchored, though each fact is. -/
+theorem reversed_not_anchored : ¬ Anchored (citingAll [citeSdk, citeAccent]) := by
+  intro h
+  have := (h accented).1.2
+  simp only [citingAll, ↓reduceIte, List.pairwise_pair] at this
+  revert this
+  decide
+
+/-- A fact emitted twice is not anchored, though each copy is. -/
+theorem twice_not_anchored : ¬ Anchored (citingAll [citeSdk, citeSdk]) := by
+  intro h
+  have := (h accented).1.1
+  simp only [citingAll, ↓reduceIte, List.Nodup, List.pairwise_pair] at this
+  exact this rfl
 
 end Mitos.Spec.Adequacy
