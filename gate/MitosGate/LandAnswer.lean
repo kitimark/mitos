@@ -439,7 +439,6 @@ namespace Fixture
 
 open Land.Fixture
 
-/-- A `/land` that does not approve (`Land.Fixture.bare`), on a kept path. -/
 def bareOnKept : Obs := { ownerKeptBehind with words := [.ownerLand ⟨900, "aaa", false⟩] }
 def second : Obs := { ownerKeptPushed with pr := 154, words := [.ownerLand ⟨950, "ar", true⟩] }
 
