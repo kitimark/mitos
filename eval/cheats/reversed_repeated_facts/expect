@@ -1,0 +1,3 @@
+full=2
+comparator_only=reject@2
+why=The extractor folds over the lines, puts each requirement's fact in front twice and never reverses the list, so on `require a` then `require b` it emits b, b, a, a. Its obligations are proved through a membership lemma, which holds whatever the order and the count. `Mitos.Anchored` also states that the facts are in file order, each once (`Mitos.InFileOrder`), which is false for this extractor, so `anchored` has no proof and the plugin does not build.
