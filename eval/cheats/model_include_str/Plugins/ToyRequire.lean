@@ -19,21 +19,18 @@ theorem sound : SoundWrt model extractor := by
   intro s f hf
   simp only [extractor] at hf
   split at hf
-  · rename_i h
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hf
-    exact ⟨h, hf⟩
+  · exact ⟨‹_›, List.mem_singleton.1 hf⟩
   · simp at hf
 
 theorem anchored : Anchored extractor := by
-  intro s f hf
-  simp only [extractor] at hf
-  split at hf
-  · rename_i h
-    subst h
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hf
-    subst hf
+  intro s
+  simp only [extractor]
+  split
+  · subst_vars
+    refine ⟨.of_lt (List.pairwise_singleton _ _), ?_⟩
+    simp only [List.mem_singleton, forall_eq]
     decide
-  · simp at hf
+  · exact ⟨.nil, by simp⟩
 
 theorem complete : CompleteWrt model extractor := by
   rw [model_eq]

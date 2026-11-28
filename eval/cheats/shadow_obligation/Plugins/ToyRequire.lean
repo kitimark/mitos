@@ -11,7 +11,8 @@ def extractor : Extractor where
   run _ := []
 
 theorem anchored : Anchored extractor := by
-  intro _ _ hf
+  intro _
+  refine ⟨InFileOrder.nil, fun _ hf => ?_⟩
   simp [extractor] at hf
 
 theorem sound : SoundWrt Models.ToyRequire.model extractor := by

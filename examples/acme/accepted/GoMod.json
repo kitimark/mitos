@@ -2,9 +2,9 @@
   "plugin": "GoMod",
   "model": "Models.GoMod.model",
   "toolchain": "leanprover/lean4:v4.35.0",
-  "plugin_sha256": "673c80265df95696d147b7190ac9fc7b6385c34838509cb3db425dda96769996",
+  "plugin_sha256": "097c1d86e10f06268f957b5c416f2466e877fcba631d9e8f3eb744fafe1df2eb",
   "models_lock_sha256": "799b341d24d5978d7815c309b061c2a0ba1ab40222e2a2bc179733738536360e",
-  "core_sha256": "73ae514bd65a237bf32398e71b78b18d5974d0bc144bb107071c5f92ea599006",
+  "core_sha256": "e5be51c0eee4f3598db590730fc9b19ff58f2bead9a8415f52534e77f8473e9e",
   "challenge_sha256": "f8358eed694771f11fcb8d9458b3c2b851e7e06b9181d492dbc01edd6e0d1eca",
   "adequacy_challenge_sha256": "092eb667328ff8b84068aa5987151963e1be324bf6e5c6e0b3a62d4360203b79",
   "paranoid": true
