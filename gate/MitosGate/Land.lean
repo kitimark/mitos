@@ -77,7 +77,6 @@ structure Obs where
   gate : Gate
   author : Option Author
   verdicts : List Verdict
-  botAt : Option Sha
   delegates : List Teammate
   words : List Word
   rest : Bool
@@ -156,12 +155,10 @@ instance (o : Obs) : Decidable o.Covered := by unfold Obs.Covered; split <;> inf
 
 def Obs.covered (o : Obs) : Bool := decide o.Covered
 
-def Obs.reviewed (o : Obs) : Bool := o.botAt.any o.carries
-
 def Obs.keeps (o : Obs) (r : Sha) : Bool := (o.id? r).isSome && o.id? r == o.id? o.head
 
 def Obs.eligibleBeforeRebase (o : Obs) : Bool :=
-  o.updatable && o.enforced && o.covered && o.reviewed && o.rest
+  o.updatable && o.enforced && o.covered && o.rest
 
 def Obs.mayMerge (o : Obs) (t : Teammate) : Bool := !o.kept && o.delegates.contains t
 
@@ -385,7 +382,7 @@ def MergeIsGated : Prop :=
 def PlannedMergeIsGated : Prop :=
   ∀ q p h, plan q = .merge p h →
     ∃ e o, next q = some (e, o) ∧ o.pr = p ∧ h = o.head ∧ o.base = .current ∧ o.gate = .success ∧
-      o.enforced = true ∧ o.updatable = true ∧ o.Covered ∧ o.reviewed = true ∧ o.rest = true ∧
+      o.enforced = true ∧ o.updatable = true ∧ o.Covered ∧ o.rest = true ∧
       e.lander = .owner ∧ newestOwner o.words = some (.ownerLand e.mark) ∧
       (∀ s, Word.ownerSpoke s ∈ o.words → s ≤ e.mark.said) ∧
       o.carries e.mark.about = true ∧ (o.kept = true → e.mark.approves = true)
@@ -674,20 +671,12 @@ theorem pushIsNotRepeated : PushIsNotRepeated := by
       · cases h3
   simp only [landable, Bool.and_eq_true, Entry.valid, Obs.eligibleBeforeRebase,
     Option.isNone_iff_eq_none] at hl ⊢
-  obtain ⟨⟨⟨hin, ⟨⟨⟨⟨hu, hen⟩, hcov⟩, hrev⟩, hrest⟩⟩, habout⟩, _⟩ := hl
+  obtain ⟨⟨⟨hin, ⟨⟨⟨hu, hen⟩, hcov⟩, hrest⟩⟩, habout⟩, _⟩ := hl
   have hcar : ∀ v ∈ o.verdicts, (pushed r o).carries v.head = o.carries v.head :=
     fun v hv => pushed_carries_iff hk (hfresh v hv)
-  refine ⟨⟨⟨by rw [pushed_entries]; exact hin, ⟨⟨⟨⟨hu, hen⟩, ?_⟩, ?_⟩, hrest⟩⟩, ?_⟩, ?_⟩
+  refine ⟨⟨⟨by rw [pushed_entries]; exact hin, ⟨⟨⟨hu, hen⟩, ?_⟩, hrest⟩⟩, ?_⟩, ?_⟩
   · exact decide_eq_true
       ((covered_congr (o := o) (o' := pushed r o) rfl rfl rfl hcar).2 (of_decide_eq_true hcov))
-  · simp only [Obs.reviewed] at hrev ⊢
-    show o.botAt.any (pushed r o).carries = true
-    cases hbot : o.botAt with
-    | none => rw [hbot] at hrev; cases hrev
-    | some b =>
-      rw [hbot] at hrev
-      simp only [Option.any_some] at hrev ⊢
-      exact pushKeepsCover o b r hrev hk
   · exact pushKeepsCover o _ r habout hk
   · simp [Obs.stuck?, pushed]
 
@@ -827,8 +816,8 @@ theorem plannedMergeIsGated : PlannedMergeIsGated := by
           | owner => rfl
           | agent t => rw [hx] at how; cases how
         obtain ⟨_, hw, hs, ha⟩ := ownerEntryIsTheirLastWord o e hmem hlan
-        exact ⟨e, o, hn, rfl, rfl, hb, hg, hel.1.1.1.2, hel.1.1.1.1, of_decide_eq_true hel.1.1.2,
-          hel.1.2, hel.2, hlan, hw, hs, hcar, ha⟩
+        exact ⟨e, o, hn, rfl, rfl, hb, hg, hel.1.1.2, hel.1.1.1, of_decide_eq_true hel.1.2,
+          hel.2, hlan, hw, hs, hcar, ha⟩
       · cases hp
     · cases hp
   · cases hp
@@ -894,7 +883,7 @@ theorem mergeIsGated : MergeIsGated := by
           simp only [Obs.mayMerge, Bool.and_eq_true, Bool.not_eq_true', List.contains_iff_mem]
             at hm
           simp only [Obs.eligibleBeforeRebase, Bool.and_eq_true] at hel
-          exact ⟨rfl, hb, hg, hen, hm.1, hm.2, of_decide_eq_true hel.1.1.2⟩
+          exact ⟨rfl, hb, hg, hen, hm.1, hm.2, of_decide_eq_true hel.1.2⟩
         · rw [h1] at hs; cases hs
         · rw [h1] at hs; cases hs
         · rw [h1] at hs; cases hs
@@ -1229,18 +1218,17 @@ def ownerKeptBehind : Obs :=
     base := .clean "ar", gate := .success, author := some ⟨grokBuilder, .reported "grok"⟩,
     verdicts := [⟨850, "aaa", verifierOpus, "opus", .pass⟩,
       ⟨851, "aaa", verifier, "sonnet", .pass⟩],
-    botAt := some "aaa", delegates := [orchestrator], words := [.ownerLand ownerKeptMark],
-    rest := true }
+    delegates := [orchestrator], words := [.ownerLand ownerKeptMark], rest := true }
 def agentBehind : Obs :=
   { ownerKeptBehind with pr := 149, head := "bbb", ids := [("bbb", "id-b"), ("br", "id-b")],
                          paths := some ["core/Mitos/Chain.lean"], base := .clean "br",
                          verdicts := [⟨750, "bbb", verifier, "sonnet", .pass⟩],
-                         botAt := some "bbb", words := [.agentLand orchestrator agentMark] }
+                         words := [.agentLand orchestrator agentMark] }
 def agentPushedGatePending : Obs :=
   { agentBehind with pr := 159, head := "cc2", pushes := [⟨true, "ccc", "cc2"⟩],
                      ids := [("ccc", "id-c"), ("cc2", "id-c")], base := .current,
                      gate := .pending, verdicts := [⟨650, "ccc", verifier, "sonnet", .pass⟩],
-                     botAt := some "ccc", words := [.agentLand orchestrator agentPushedMark] }
+                     words := [.agentLand orchestrator agentPushedMark] }
 def ownerKeptJustPushed : Obs := pushed "ar" ownerKeptBehind
 def ownerKeptPushed : Obs := { ownerKeptJustPushed with gate := .success }
 def agentOnMain : Obs := { agentBehind with base := .current }
@@ -1340,7 +1328,7 @@ theorem headAlreadyOnMainLetsTheLineMoveOn :
 def agentBehindNewer : Obs :=
   { agentBehind with pr := 147, head := "ddd", ids := [("ddd", "id-d"), ("dr", "id-d")],
                      base := .clean "dr", verdicts := [⟨760, "ddd", verifier, "sonnet", .pass⟩],
-                     botAt := some "ddd", words := [.agentLand orchestrator ⟨820, "ddd", false⟩] }
+                     words := [.agentLand orchestrator ⟨820, "ddd", false⟩] }
 theorem olderAgentEntryIsPushedFirst :
     plan (queueOf [agentBehindNewer, agentBehind]) = .push 149 "bbb" "br" := by decide +kernel
 theorem newContentRetiresTheOwnerWord :
@@ -1418,7 +1406,7 @@ def opusWrittenReady : Obs :=
   { pr := 201, updatable := true, enforced := true, head := "h", pushes := [],
     ids := [("h", "id-h"), ("g", "id-g")], paths := some ["core/Mitos/Chain.lean"],
     base := .current, gate := .success, author := some ⟨holderOpus, .reported "opus"⟩,
-    verdicts := [⟨10, "h", verifierSonnet, "sonnet", .pass⟩], botAt := some "h",
+    verdicts := [⟨10, "h", verifierSonnet, "sonnet", .pass⟩],
     delegates := [orchestrator], words := [.agentLand orchestrator ⟨30, "h", false⟩], rest := true }
 def onTrustPath (o : Obs) : Obs := { o with paths := some ["gate/Main.lean"] }
 def behindMain (o : Obs) : Obs :=
@@ -1665,7 +1653,7 @@ def approvedThenNewContent : Obs :=
   { ownerKeptPushed with head := "fff", pushes := [⟨false, "ar", "fff"⟩, ⟨true, "aaa", "ar"⟩],
                          ids := [("aaa", "id-a"), ("ar", "id-a"), ("fff", "id-f")],
                          verdicts := [⟨870, "fff", verifierOpus, "opus", .pass⟩,
-                           ⟨871, "fff", verifier, "sonnet", .pass⟩], botAt := some "fff" }
+                           ⟨871, "fff", verifier, "sonnet", .pass⟩] }
 def approvedJudgedOnTheAuthorsModel : Obs :=
   { ownerKeptPushed with paths := some ["core/Mitos/Chain.lean", "CLAUDE.md"],
                          author := some ⟨grokBuilder, .reported "sonnet"⟩,
@@ -1747,10 +1735,6 @@ theorem missingSpecLabelOrUnansweredCommentMergesNothing :
     plan (queueOf [{ ownerKeptPushed with rest := false }]) = .idle := by decide +kernel
 theorem draftForkOrStackMergesNothing :
     plan (queueOf [{ ownerKeptPushed with updatable := false }]) = .idle := by decide +kernel
-theorem botReviewMissingMergesNothing :
-    plan (queueOf [{ ownerKeptPushed with botAt := none }]) = .idle := by decide +kernel
-theorem botReviewOfOtherContentMergesNothing :
-    plan (queueOf [{ ownerKeptPushed with botAt := some "zzz" }]) = .idle := by decide +kernel
 theorem aHeadWithoutAContentIdMergesNothing :
     plan (queueOf [{ ownerKeptPushed with ids := [] }]) = .idle := by decide +kernel
 theorem redGateMergesNothing :

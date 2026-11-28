@@ -31,7 +31,7 @@ def main (args : List String) : IO UInt32 := do
   let o : Land.Obs :=
     { pr := 488, updatable := true, enforced := true, head, pushes := [],
       ids := [(head, "same-content")], paths := some (if mode == "critical" then ["gate/Test.lean"] else ["ordinary"]),
-      base := .current, gate := .success, author := none, verdicts := [], botAt := some head,
+      base := .current, gate := .success, author := none, verdicts := [],
       delegates := [], words := [], rest := true }
   let p := if mode == "typed-placeholder" then
     { p with author := { p.author with identity := { p.author.identity with actualModel := some "inherited" } } }

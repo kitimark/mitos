@@ -38,7 +38,6 @@ def clauseName : Clause → String
   | .updatable => "updatable"
   | .enforced => "enforced"
   | .covered => "covered"
-  | .reviewed => "reviewed"
   | .rest => "rest"
 
 def findingName : Finding → String

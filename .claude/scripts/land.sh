@@ -139,7 +139,7 @@ as_read() {
     | ($o.author.model // "none" | if test("^[a-z0-9.-]{1,20}$") then . else "?" end) as $author
     | ["updatable=\($o.updatable)", "enforced=\($o.enforced)", "rest=\($o.rest)",
        "base=\($o.base.kind)", "gate=\($o.gate)", "author=\($author)",
-       "verdicts=\($o.verdicts | length)", "botAt=\(($o.botAt // "none")[0:7])", "word=\($word)"]
+       "verdicts=\($o.verdicts | length)", "word=\($word)"]
     | "#\($o.pr) as read: " + join(" ")' "$w/snapshot.json" 2>/dev/null \
     | while IFS= read -r line; do say "$line"; done
 }

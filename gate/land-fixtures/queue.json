@@ -14,7 +14,6 @@
         { "said": 851, "head": "aaa", "judge": { "provider": "claude", "name": "verifier" },
           "model": "sonnet", "result": "pass" }
       ],
-      "botAt": "aaa",
       "delegates": [ { "provider": "claude", "name": "orchestrator" } ],
       "words": [ { "kind": "ownerLand", "said": 900, "about": "aaa", "approves": true } ],
       "rest": true
@@ -29,7 +28,6 @@
         { "said": 750, "head": "bbb", "judge": { "provider": "claude", "name": "verifier" },
           "model": "sonnet", "result": "pass" }
       ],
-      "botAt": "bbb",
       "delegates": [ { "provider": "claude", "name": "orchestrator" } ],
       "words": [
         { "kind": "agentLand", "who": { "provider": "claude", "name": "orchestrator" },
@@ -48,7 +46,6 @@
         { "said": 650, "head": "ccc", "judge": { "provider": "claude", "name": "verifier" },
           "model": "sonnet", "result": "pass" }
       ],
-      "botAt": "ccc",
       "delegates": [ { "provider": "claude", "name": "orchestrator" } ],
       "words": [
         { "kind": "agentLand", "who": { "provider": "claude", "name": "orchestrator" },

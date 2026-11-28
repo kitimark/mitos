@@ -5,7 +5,7 @@ record 1009-1: unreadable: v is 2, and this scorer reads v 1
 #311 at a311a31: blind. unseen
 #310 at a310a31: blind. unseen
 #306 at f306f30: other tree. stop notEligible, lacks covered; another tree merged; record of run 1004, 300 s old; no author
-#305 at a305a30: disagrees. stop notEligible, lacks reviewed; record of run 1003, 60 s old
+#305 at a305a30: disagrees. stop notEligible, lacks rest; record of run 1003, 60 s old
 #303 at a303a30: waits. one word away, then wait for #304; record of run 1003, 59 s old
 #302 at f302f30: agrees. awaitPush; its replay merged; record of run 1002, 30 s old; 2 updater pushes
 #308 at a308a30: blind. not listed in run 1001

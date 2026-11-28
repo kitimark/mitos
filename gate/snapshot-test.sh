@@ -156,6 +156,13 @@ fresh
 expect_land "the owner's /land on a head already on main goes first, and its plan is that merge" "$me7" \
   "{\"next\":9,\"plan\":{\"head\":\"$q1\",\"kind\":\"merge\",\"pr\":9},\"step\":{\"ahead\":9,\"kind\":\"wait\"},\"word\":\"stands\"}"
 fresh
+echo '[[]]' >"$d/reviews-9.json"
+jq --arg h "$q1" '.[0].total_count = 2 | .[0].check_runs += [{id: 11, name: "CodeRabbit",
+    app: {slug: "coderabbitai"}, head_sha: $h, status: "completed", conclusion: "skipped"}]' \
+  "$b/checks-9.json" >"$d/checks-9.json"
+expect_land "with no CodeRabbit review and its check skipped, the plan is still that merge" "$me7" \
+  "{\"next\":9,\"plan\":{\"head\":\"$q1\",\"kind\":\"merge\",\"pr\":9},\"step\":{\"ahead\":9,\"kind\":\"wait\"},\"word\":\"stands\"}"
+fresh
 echo '[[]]' >"$d/comments-9.json"
 expect_land "with no word on the head on main, the clean replay is pushed" "$me7" \
   "{\"next\":7,\"plan\":{\"expect\":\"$p1\",\"kind\":\"push\",\"pr\":7,\"replay\":\"$replay\"},\"step\":{\"head\":\"$p1\",\"kind\":\"awaitPush\"},\"word\":\"stands\"}"
@@ -311,7 +318,7 @@ native_hook_matches() {
   local wanted=${1:-} hook_wanted=${2:-} expected
   prepare_native_hook
   jq -c '{prs:[.prs[0] | .updatable = true | .enforced = true | .base = {kind:"current"} |
-      .gate = "success" | .words = [] | .botAt = .head],
+      .gate = "success" | .words = []],
       me:{provider:"claude",name:"orchestrator"},pr:7}' "$tmp/snap.json" |
     "$bin" land >"$tmp/policy-decision.json" || return 1
   expected=$(jq -c '.step.why != "notEligible"' "$tmp/policy-decision.json")

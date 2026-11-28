@@ -33,7 +33,7 @@ private def observation (p : Snapshot.Pull) (paths : List String) (pushes : List
     (ids : List (Sha × String)) : Obs :=
   { pr := p.number, updatable := false, enforced := false, head := p.head,
     pushes := pushes.map Snapshot.toLand, ids, paths := some paths, base := .unread,
-    gate := .missing, author := none, verdicts := [], botAt := none, delegates := [],
+    gate := .missing, author := none, verdicts := [], delegates := [],
     words := [], rest := true }
 
 private def localId (main head : Sha) : IO (Option String) := do

@@ -136,7 +136,7 @@ On a path the owner keeps, the same command never merges. A stop also prints wha
 
 ```
 $ .claude/scripts/land.sh 282
-land: #282 as read: updatable=true enforced=true rest=true base=current gate=success author=opus verdicts=2 botAt=3f1eba7 word=none
+land: #282 as read: updatable=true enforced=true rest=true base=current gate=success author=opus verdicts=2 word=none
 land #282: stopped: noEntry
 ```
 
@@ -790,6 +790,16 @@ Left to later.
 - **#591** holds the other minor findings: the read line, the two views of "the conversation
   changed", the list `gh-api-rest.test.sh` scans, the lock and record files that stay in the git
   directory, and that CI runs none of these tests before P1-014.
+
+### After #614: the read line has no `botAt`
+
+The owner ruled on [#614](https://github.com/kitimark/mitos/issues/614) that a PR may land without
+a CodeRabbit review, and `Land` no longer reads one (`tasks/P1-018-land-approval.md`, After merge:
+#614). The snapshot has no `botAt`, and `mitos-gate land` refuses a snapshot that names it. So
+the read line of `land.sh` lost `botAt=<sha>`, and the stub snapshot of `land.test.sh` lost the
+field. Nothing else in the three files changed. `bot-review.sh` and `carry.sh` are as PR 1 left
+them. The sketches and notes in this file that name `Snapshot.botAt` or `Obs.reviewed` describe
+`main` before #614.
 
 ### The wake rules (PR 4)
 

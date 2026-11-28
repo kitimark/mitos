@@ -95,11 +95,10 @@ def handoff (q : Queue) : Option Handoff :=
 
 def marker : String := "<!-- land-report -->"
 
-def clauseOrder : List Clause := [.covered, .reviewed, .rest, .updatable, .enforced]
+def clauseOrder : List Clause := [.covered, .rest, .updatable, .enforced]
 
 def clauseText : Clause → String
   | .covered => "no covering verdict"
-  | .reviewed => "no bot review"
   | .rest => "an unanswered owner comment, a missing required label or footer, or unmet author or reviewer verification requirements"
   | .updatable => "a draft or a stack"
   | .enforced => "protection"
@@ -430,7 +429,7 @@ theorem handoffIsThePlannedMerge : HandoffIsThePlannedMerge := by
     | some c =>
       rw [hc] at hx
       cases hx
-      obtain ⟨e', o, hn', hpr, hh, -, -, -, -, -, -, -, hl, hw, -⟩ := plannedMergeIsGated q p h hp
+      obtain ⟨e', o, hn', hpr, hh, -, -, -, -, -, -, hl, hw, -⟩ := plannedMergeIsGated q p h hp
       rw [hn] at hn'
       cases hn'
       exact ⟨hp, e, o', hn, hpr, hh.symm, hl, commentId_eq hc, hw, rfl⟩
@@ -478,9 +477,9 @@ theorem newContentNamesBothCommits :
     lineOf (queueOf [ownerKeptNewContent]) ownerKeptNewContent =
       some "fff is new content since aaa. After its verdict, comment /land fff." := by decide +kernel
 theorem eachMissingClauseIsNamedInOrder :
-    lineOf (queueOf [{ ownerKeptPushed with botAt := none, verdicts := [] }])
-      { ownerKeptPushed with botAt := none, verdicts := [] } =
-      some "Stopped: no covering verdict, no bot review." := by decide +kernel
+    lineOf (queueOf [{ ownerKeptPushed with updatable := false, verdicts := [] }])
+      { ownerKeptPushed with updatable := false, verdicts := [] } =
+      some "Stopped: no covering verdict, a draft or a stack." := by decide +kernel
 theorem unenforcedIsProtection :
     lineOf (queueOf [{ ownerKeptPushed with enforced := false }])
       { ownerKeptPushed with enforced := false } = some "Stopped: protection." := by decide +kernel
