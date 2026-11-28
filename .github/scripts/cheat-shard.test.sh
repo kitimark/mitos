@@ -44,7 +44,7 @@ awk '
   /^  [a-z0-9-]+:$/ { job = $1; gsub(":", "", job) }
   /^    timeout-minutes:/ { print job, $2 }
 ' "$wf" >"$work/timeouts"
-expect=$'cancel-superseded 5\nchecks 20\nchecks-eval 20\ngate-tests 20\ncheat-shard 30\nprove 10\ngate 30\nscorecard-comment 5'
+expect=$'cancel-superseded 5\nchecks 30\nchecks-eval 30\ngate-tests 20\ncheat-shard 30\nprove 10\ngate 30\nscorecard-comment 5'
 [ "$(cat "$work/timeouts")" = "$expect" ] || fail "timeouts are [$(cat "$work/timeouts")]"
 awk '
   /^jobs:$/ { jobs = 1; next }
