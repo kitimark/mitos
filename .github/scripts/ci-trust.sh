@@ -11,7 +11,7 @@ set -euo pipefail
 
 SPEC_RE='(^|/)(statements|models)\.lock$|^core/Challenge/|^core/comparator\.json$|^core/Mitos/Core(/|\.lean$|$)'
 POLL_SECONDS=${POLL_SECONDS:-15}
-WAIT_SECONDS=${WAIT_SECONDS:-1500}
+WAIT_SECONDS=${WAIT_SECONDS:-2400}
 
 die() { printf '%s\n' "$*" >&2; exit 1; }
 
