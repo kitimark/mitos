@@ -193,7 +193,6 @@ theorem mid_char_span_not_anchored : ¬ Anchored (citing "" ⟨1, 0⟩) := by
   revert this
   decide
 
-/-- `é` and `sdk`, the two keys of `accented`, with their spans in bytes. -/
 def citeAccent : Fact := cite "é" (.after "" "é")
 
 def citeSdk : Fact := cite "sdk" (.after "é " "sdk")
@@ -201,7 +200,6 @@ def citeSdk : Fact := cite "sdk" (.after "é " "sdk")
 def citingAll (fs : List Fact) : Extractor where
   run s := if s = accented then fs else []
 
-/-- Both keys of `accented`, each once and in file order, are anchored. -/
 theorem in_order_anchored : Anchored (citingAll [citeAccent, citeSdk]) := by
   intro s
   simp only [citingAll]
@@ -212,7 +210,6 @@ theorem in_order_anchored : Anchored (citingAll [citeAccent, citeSdk]) := by
     rintro f (rfl | rfl) <;> decide
   · exact ⟨InFileOrder.nil, by simp⟩
 
-/-- The same facts in reverse file order are not anchored, though each fact is. -/
 theorem reversed_not_anchored : ¬ Anchored (citingAll [citeSdk, citeAccent]) := by
   intro h
   have := (h accented).1.2
@@ -220,7 +217,6 @@ theorem reversed_not_anchored : ¬ Anchored (citingAll [citeSdk, citeAccent]) :=
   revert this
   decide
 
-/-- A fact emitted twice is not anchored, though each copy is. -/
 theorem twice_not_anchored : ¬ Anchored (citingAll [citeSdk, citeSdk]) := by
   intro h
   have := (h accented).1.1
