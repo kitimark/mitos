@@ -10,7 +10,7 @@ ok() { printf 'ok   %s\n' "$*"; }
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-for job in checks gate-tests cheat-shard; do
+for job in checks checks-eval gate-tests cheat-shard; do
   awk -v target="$job:" '
     /^  [a-z0-9-]+:$/ { inside = ($1 == target) }
     inside { print }
@@ -33,8 +33,8 @@ ok "workflow shard, binary upload and empty-record check are present"
 
 co=$(grep -c 'uses: actions/checkout@v4' "$wf")
 pc=$(grep -c 'persist-credentials: false' "$wf")
-if [ "$co" != 5 ] || [ "$pc" != 5 ]; then
-  fail "checkout=$co persist-credentials=$pc, want 5 and 5"
+if [ "$co" != 6 ] || [ "$pc" != 6 ]; then
+  fail "checkout=$co persist-credentials=$pc, want 6 and 6"
 fi
 grep -q '^concurrency:' "$wf" && fail "ci.yml has a top-level concurrency group"
 ok "checkouts and the absent top-level concurrency group match"
@@ -44,7 +44,7 @@ awk '
   /^  [a-z0-9-]+:$/ { job = $1; gsub(":", "", job) }
   /^    timeout-minutes:/ { print job, $2 }
 ' "$wf" >"$work/timeouts"
-expect=$'cancel-superseded 5\nchecks 20\ngate-tests 20\ncheat-shard 30\nprove 10\ngate 30\nscorecard-comment 5'
+expect=$'cancel-superseded 5\nchecks 20\nchecks-eval 20\ngate-tests 20\ncheat-shard 30\nprove 10\ngate 30\nscorecard-comment 5'
 [ "$(cat "$work/timeouts")" = "$expect" ] || fail "timeouts are [$(cat "$work/timeouts")]"
 awk '
   /^jobs:$/ { jobs = 1; next }
@@ -57,21 +57,30 @@ ok "job timeouts match the agreed minutes"
 awk '
   /^  gate:$/ { g = 1; next }
   /^  [a-z0-9-]+:$/ { g = 0 }
-  g && /^    needs:/ { bad = 1 }
-  g && /^    if:/ { bad = 1 }
-  END { exit bad }
-' "$wf" || fail "gate has needs or a job if, so a skip would count as passed"
+  g { print }
+' "$wf" >"$work/gate"
+[ "$(grep -E '^    (needs|if):' "$work/gate")" = $'    needs: [prove]\n    if: always()' ] \
+  || fail "gate must need exactly prove and run always(), so no path skips it and a skip would count as passed"
+grep -Eq '^ +(if|continue-on-error):' <(grep -v '^    if: always()$' "$work/gate") \
+  && fail "a gate step is conditional or hides a failure"
 awk '
   /^  prove:$/ { p = 1; next }
   /^  [a-z0-9-]+:$/ { p = 0 }
   p { print }
 ' "$wf" >"$work/prove"
-[ "$(grep '^    needs:' "$work/prove")" = '    needs: [checks, gate-tests, cheat-shard]' ] \
-  || fail "prove must need exactly checks, gate-tests and cheat-shard"
+[ "$(grep '^    needs:' "$work/prove")" = '    needs: [checks, checks-eval, gate-tests, cheat-shard]' ] \
+  || fail "prove must need exactly checks, checks-eval, gate-tests and cheat-shard"
 grep -qFx '      always() &&' "$work/prove" \
   || fail "prove does not run after a failed, cancelled or skipped dependency"
 grep -qFx '          CHECKS: ${{ needs.checks.result }}' "$work/prove" \
   || fail "prove does not pass the checks result"
+grep -qFx '          CHECKS_EVAL: ${{ needs.checks-eval.result }}' "$work/prove" \
+  || fail "prove does not pass the checks-eval result"
+grep -qFx '          if [ "$CHECKS_EVAL" != success ]; then' "$work/prove" \
+  || fail "prove does not refuse a checks-eval that did not succeed"
+[ "$(grep -n 'if \[ "$CHECKS_EVAL" != success \]' "$work/prove" | cut -d: -f1)" -lt \
+  "$(grep -n 'gate-bin/mitos-gate cheats aggregate' "$work/prove" | cut -d: -f1)" ] \
+  || fail "prove checks checks-eval after aggregation"
 grep -qFx '          SHARDS: ${{ needs.cheat-shard.result }}' "$work/prove" \
   || fail "prove does not pass the cheat-shard result"
 grep -qF -- '--checks "$CHECKS" --shards "$SHARDS" --merged merged' "$work/prove" \
@@ -130,9 +139,10 @@ grep -qFx '          if-no-files-found: error' "$work/gate-tests" || fail "gate-
   || fail "checks does not test the gate-tests protocol exactly once"
 grep -q 'for t in gate/\*-test.sh' "$work/checks" && fail "checks still runs the serial suite loop"
 grep -q 'continue-on-error:' "$work/gate-tests" && fail "gate-tests hides a failure"
-for job in checks gate-tests cheat-shard; do
+for job in checks checks-eval gate-tests cheat-shard; do
   sed -n '/^    if: >-$/,/^    runs-on:/p' "$work/$job" >"$work/$job-condition"
 done
+cmp -s "$work/checks-condition" "$work/checks-eval-condition" || fail "checks-eval event rule differs"
 cmp -s "$work/checks-condition" "$work/gate-tests-condition" || fail "gate-tests event rule differs"
 cmp -s "$work/checks-condition" "$work/cheat-shard-condition" || fail "cheat-shard event rule differs"
 ok "gate-tests isolated execution, artifacts and event rules are pinned"

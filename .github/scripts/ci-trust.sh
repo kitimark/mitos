@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The spec-label rule and the wait for `prove`. This script sets its own
-# flags: the step that calls it may be bash -e without pipefail.
+# The spec-label rule and the `prove` result for `gate`. This script sets its
+# own flags: the step that calls it may be bash -e without pipefail.
 #
 # `check` is the label rule. On a push it returns 0 and does not read labels.
 # On a pull request it writes `git diff --no-renames --name-only -z` to a file
@@ -8,8 +8,14 @@
 # fails, and status 0 with empty stdout fails. A spec path needs an exact
 # `spec-approved` label from the API.
 #
-# `aggregate` runs `check`, waits until `prove` succeeded, then runs `check`
-# again. A label removed during the corpus fails this run too.
+# `aggregate` decides `gate`, which needs `prove` and so starts once `prove`
+# is done. On a push or a pull-request event that runs `prove`, PROVE (the
+# `needs.prove.result` of this run) must be `success`; then `check` reads the
+# labels, after `prove` finished. Any other PROVE fails: failure, cancelled,
+# skipped, empty or unknown. On a label event `prove` is skipped, and PROVE
+# must say so. Then `aggregate` runs `check`, waits until the `prove` of an
+# earlier run at the same head succeeded, within the bound, and runs `check`
+# again, so a label removed during that corpus fails this run too.
 set -euo pipefail
 
 SPEC_RE='(^|/)(statements|models)\.lock$|^core/Challenge/|^core/comparator\.json$|^core/Mitos/Core(/|\.lean$|$)'
@@ -93,24 +99,6 @@ check() {
 
 past_bound() { [ "$SECONDS" -ge "$deadline" ]; }
 
-poll_this_run() {
-  local jobs st co
-  while true; do
-    jobs=$(list_jobs "$RUN_ID") || die "could not list jobs of run $RUN_ID"
-    st=$(tsv_field "$jobs" prove 2)
-    co=$(tsv_field "$jobs" prove 3)
-    if [ "$st" = completed ]; then
-      [ "$co" = success ] || die "prove on run $RUN_ID concluded ${co:-unknown}"
-      printf 'prove succeeded on run %s\n' "$RUN_ID"
-      return 0
-    fi
-    if past_bound; then
-      die "prove was still pending at the bound on run $RUN_ID"
-    fi
-    sleep "$POLL_SECONDS"
-  done
-}
-
 poll_label_run() {
   local runs id status conclusion jobs st co cst cco found
   while true; do
@@ -173,24 +161,32 @@ this_run() {
   [ "${EVENT_ACTION:-}" != labeled ] && [ "${EVENT_ACTION:-}" != unlabeled ]
 }
 
-find_prove() {
+this_prove() {
+  [ "${PROVE:-}" = success ] || die "prove on run $RUN_ID concluded ${PROVE:-unknown}"
+  printf 'prove succeeded on run %s\n' "$RUN_ID"
+}
+
+label_skipped() {
+  [ "${PROVE:-}" = skipped ] \
+    || die "prove on label run $RUN_ID concluded ${PROVE:-unknown}, not skipped"
+}
+
+aggregate() {
   require_num "$POLL_SECONDS" "poll interval"
   require_num "$WAIT_SECONDS" "wait bound"
   require_repo "${REPO:-}"
   require_num "${RUN_ID:-}" "run id"
   require_sha "${HEAD_SHA:-}"
-  deadline=$((SECONDS + WAIT_SECONDS))
   if this_run; then
-    poll_this_run
+    this_prove
+    check
   else
+    label_skipped
+    check
+    deadline=$((SECONDS + WAIT_SECONDS))
     poll_label_run
+    check
   fi
-}
-
-aggregate() {
-  check
-  find_prove
-  check
 }
 
 cmd=${1:-}

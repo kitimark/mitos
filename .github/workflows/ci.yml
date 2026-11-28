@@ -116,12 +116,15 @@ jobs:
           cancel_runs_whose_head_differs
           # end-cancel-superseded-body
 
-  # Today's gate body, without the corpus and without the spec-label step.
+  # Today's gate body, without the corpus and without the spec-label step, in
+  # two jobs that run side by side: checks and checks-eval (#681).
   # #164 replaces the script-test steps in place. #168's setup action replaces
   # the inline elan, bubblewrap and cache steps. Only this job saves the Lean
   # cache, and only on a push to main, so a shard's smaller .lake cannot win
-  # the save. #167's pin check is not here; it belongs on gate, first after
-  # checkout, once that change lands.
+  # the save. Its lake check builds core's default targets, and it saves the
+  # example and eval builds as it restored them; checks-eval rebuilds what
+  # changed since. #167's pin check is not here; it belongs on gate, first
+  # after checkout, once that change lands.
   checks:
     if: >-
       github.event_name == 'push' ||
@@ -328,6 +331,71 @@ jobs:
       - name: Core implementation proves the approved Challenge
         run: cd core && lake comparator --paranoid
 
+      - name: Model lint allowlist accepts and rejects each command kind
+        run: lake exe mitos-lint-test
+
+  # The other half of checks (#681), on its own runner: the example
+  # workspace, the eval runners, the scorecard and plugin acceptance. Same
+  # skip rule and bound as checks. It restores the Lean cache and saves none.
+  checks-eval:
+    if: >-
+      github.event_name == 'push' ||
+      (github.event_name == 'pull_request' &&
+       github.event.action != 'labeled' &&
+       github.event.action != 'unlabeled')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      LAKE_NO_CACHE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.elan
+            .lake
+            core/.lake
+            examples/acme/.lake
+            eval/score/.lake
+            eval/mutants/.lake
+          key: lean-${{ hashFiles('core/lake-manifest.json', 'eval/diff/lake-manifest.json', 'eval/diff/lean-toolchain', 'eval/mutants/lake-manifest.json', 'eval/mutants/lean-toolchain', 'eval/score/lake-manifest.json', 'eval/score/lean-toolchain', 'examples/acme/lake-manifest.json', 'examples/acme/lean-toolchain', 'lake-manifest.json', 'lean-toolchain') }}-${{ github.sha }}
+          restore-keys: lean-${{ hashFiles('core/lake-manifest.json', 'eval/diff/lake-manifest.json', 'eval/diff/lean-toolchain', 'eval/mutants/lake-manifest.json', 'eval/mutants/lean-toolchain', 'eval/score/lake-manifest.json', 'eval/score/lean-toolchain', 'examples/acme/lake-manifest.json', 'examples/acme/lean-toolchain', 'lake-manifest.json', 'lean-toolchain') }}-
+
+      - name: Drop restored cheat and mutant logs
+        if: always()
+        run: rm -rf .lake/cheats .lake/mutants
+
+      - name: Install elan if the cache has none (pinned, checked, retried)
+        run: .github/scripts/install-elan.sh
+
+      - name: Cache key and folder of the pinned bubblewrap .deb
+        id: bwrap
+        run: .github/scripts/install-bubblewrap.sh --cache-key >> "$GITHUB_OUTPUT"
+
+      - name: Restore the pinned bubblewrap .deb (saved at the end of a job that downloaded it)
+        uses: actions/cache@v4
+        with:
+          path: ${{ steps.bwrap.outputs.dir }}
+          key: ${{ steps.bwrap.outputs.key }}
+
+      - name: Install bubblewrap (sandbox for lake comparator)
+        run: |
+          .github/scripts/install-bubblewrap.sh
+          # Ubuntu 24.04 restricts unprivileged user namespaces through AppArmor; bwrap needs them.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: Install the Lean toolchains from lean-toolchain (retried; no download on a cache hit)
+        run: .github/scripts/install-toolchains.sh
+
+      - name: Build core and gate
+        run: lake build
+
       - name: Example workspace builds
         run: cd examples/acme && lake build
 
@@ -380,9 +448,6 @@ jobs:
 
       - name: Every plugin in examples/acme/Plugins is accepted (gates 0-6, independent kernels), and its committed record is the one the gate writes
         run: .github/scripts/accept-plugins.sh --record
-
-      - name: Model lint allowlist accepts and rejects each command kind
-        run: lake exe mitos-lint-test
 
   gate-tests:
     if: >-
@@ -559,10 +624,11 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
-  # Runs when checks or a shard failed, so a failed or cancelled shard becomes
-  # a failed prove. Skipped on a label event, where gate reads an earlier run.
+  # Runs when a half of checks or a shard failed, so a failed or cancelled job
+  # becomes a failed prove. Skipped on a label event, where gate reads an
+  # earlier run.
   prove:
-    needs: [checks, gate-tests, cheat-shard]
+    needs: [checks, checks-eval, gate-tests, cheat-shard]
     if: >-
       always() &&
       (github.event_name == 'push' ||
@@ -596,10 +662,15 @@ jobs:
       - name: Cheat corpus is rejected (mitos-gate cheats, runs in parallel)
         env:
           CHECKS: ${{ needs.checks.result }}
+          CHECKS_EVAL: ${{ needs.checks-eval.result }}
           SHARDS: ${{ needs.cheat-shard.result }}
           GATE_TESTS: ${{ needs.gate-tests.result }}
         run: |
           set -euo pipefail
+          if [ "$CHECKS_EVAL" != success ]; then
+            echo "::error::refusing corpus: checks-eval=${CHECKS_EVAL:-unknown}"
+            exit 1
+          fi
           python3 -I .github/scripts/gate-tests.py verify --job "$GATE_TESTS" --shards 3 \
             gate-test-logs/gate-tests-0 gate-test-logs/gate-tests-1 gate-test-logs/gate-tests-2
           chmod +x gate-bin/mitos-gate
@@ -615,11 +686,16 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
-  # The only required check. No needs and no job if: a skipped required check
-  # counts as passed. It fails unless the spec label holds and prove succeeded,
-  # including when a shard failed, was cancelled, or was skipped on a run that
-  # should have run the corpus.
+  # The only required check. A skipped required check counts as passed, so
+  # gate runs on every path: always() runs it after a failed, cancelled or
+  # skipped prove, and on a cancelled run. It starts once prove is done and
+  # fails unless the spec label holds and prove succeeded, including when a
+  # shard failed, was cancelled, or was skipped on a run that should have run
+  # the corpus. On a label event prove is skipped, and gate waits for the prove
+  # of an earlier run at the same head (#680).
   gate:
+    needs: [prove]
+    if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -650,9 +726,10 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           EVENT_ACTION: ${{ github.event.action }}
           RUN_ID: ${{ github.run_id }}
+          PROVE: ${{ needs.prove.result }}
         run: .github/scripts/ci-trust.sh aggregate
 
-  # A fork's token cannot comment; its scorecard stays in the checks job's summary.
+  # A fork's token cannot comment; its scorecard stays in the checks-eval job's summary.
   # The comment follows prove, not the label: a spec PR labelled after its push
   # still gets one.
   scorecard-comment:
@@ -681,7 +758,7 @@ jobs:
           SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           marker='<!-- mitos-scorecard -->'
-          { echo "$marker"; cat scorecard.md; echo; echo "_Head ${SHA}, from the \`checks\` job._"; } > body.md
+          { echo "$marker"; cat scorecard.md; echo; echo "_Head ${SHA}, from the \`checks-eval\` job._"; } > body.md
           ids=$(gh api --paginate "repos/$REPO/issues/$PR/comments" \
             --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id")
           id=${ids%%$'\n'*}

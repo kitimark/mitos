@@ -246,6 +246,7 @@ class GateTests(unittest.TestCase):
         prove = workflow["jobs"]["prove"]
         step = next(s for s in prove["steps"] if s.get("name", "").startswith("Cheat corpus is rejected"))
         self.assertEqual(step["env"], {"CHECKS": "${{ needs.checks.result }}",
+                         "CHECKS_EVAL": "${{ needs.checks-eval.result }}",
                          "SHARDS": "${{ needs.cheat-shard.result }}",
                          "GATE_TESTS": "${{ needs.gate-tests.result }}"})
         f = self.fixture()
@@ -255,25 +256,31 @@ class GateTests(unittest.TestCase):
         (f.root / "gate-bin/mitos-gate").write_text(
             '#!/bin/sh\nprintf "%s\\n" "$*" > "$NATIVE_MARKER"\nmkdir merged\n')
         marker = f.base / "native-called"
-        for status in ("failure", "cancelled", "skipped", "timed_out", "", "unknown", "success"):
-            with self.subTest(status=status):
-                result = subprocess.run(["bash", "-c", step["run"]], cwd=f.root,
-                    env={**f.env, "CHECKS": "success", "SHARDS": "success", "GATE_TESTS": status,
-                         "NATIVE_MARKER": str(marker)}, capture_output=True, text=True, timeout=20)
-                if status == "success":
-                    self.good(result)
-                    self.assertTrue(marker.exists())
-                    self.assertIn('--checks success --shards success --merged merged', marker.read_text())
-                else:
-                    self.bad(result)
-                    self.assertFalse(marker.exists())
-                    self.assertFalse((f.root / "merged").exists())
-        marker.unlink()
-        shutil.rmtree(f.root / "merged")
+        ok = {"CHECKS": "success", "CHECKS_EVAL": "success", "SHARDS": "success", "GATE_TESTS": "success"}
+        for job in ("GATE_TESTS", "CHECKS_EVAL"):
+            for status in ("failure", "cancelled", "skipped", "timed_out", "", "unknown", "Success", "success"):
+                with self.subTest(job=job, status=status):
+                    result = subprocess.run(["bash", "-c", step["run"]], cwd=f.root,
+                        env={**f.env, **ok, job: status, "NATIVE_MARKER": str(marker)},
+                        capture_output=True, text=True, timeout=20)
+                    if status == "success":
+                        self.good(result)
+                        self.assertTrue(marker.exists())
+                        self.assertIn('--checks success --shards success --merged merged', marker.read_text())
+                        marker.unlink()
+                        shutil.rmtree(f.root / "merged")
+                    else:
+                        self.bad(result)
+                        self.assertFalse(marker.exists())
+                        self.assertFalse((f.root / "merged").exists())
+        env = {key: value for key, value in {**f.env, **ok}.items() if key != "CHECKS_EVAL"}
+        result = subprocess.run(["bash", "-c", step["run"]], cwd=f.root,
+            env={**env, "NATIVE_MARKER": str(marker)}, capture_output=True, text=True, timeout=20)
+        self.bad(result)
+        self.assertFalse(marker.exists())
         (f.root / "gate-test-logs/gate-tests-0/record.json").unlink()
         result = subprocess.run(["bash", "-c", step["run"]], cwd=f.root,
-            env={**f.env, "CHECKS": "success", "SHARDS": "success", "GATE_TESTS": "success",
-                 "NATIVE_MARKER": str(marker)}, capture_output=True, text=True, timeout=20)
+            env={**f.env, **ok, "NATIVE_MARKER": str(marker)}, capture_output=True, text=True, timeout=20)
         self.bad(result)
         self.assertFalse(marker.exists())
         self.assertFalse((f.root / "merged").exists())
@@ -286,11 +293,14 @@ class GateTests(unittest.TestCase):
         self.assertEqual(worker["permissions"], {"contents": "read"})
         self.assertEqual(worker["strategy"], {"fail-fast": False, "matrix": {"shard": [0, 1, 2]}})
         self.assertEqual(worker["if"], jobs["checks"]["if"])
+        self.assertEqual(jobs["checks-eval"]["if"], jobs["checks"]["if"])
         execute = next(s for s in worker["steps"] if "gate-tests.py run" in s.get("run", ""))
         self.assertEqual(set(execute), {"name", "run"})
-        self.assertEqual(jobs["prove"]["needs"], ["checks", "gate-tests", "cheat-shard"])
-        self.assertNotIn("needs", jobs["gate"])
-        self.assertNotIn("if", jobs["gate"])
+        self.assertEqual(jobs["prove"]["needs"], ["checks", "checks-eval", "gate-tests", "cheat-shard"])
+        self.assertEqual(jobs["gate"]["needs"], ["prove"])
+        self.assertEqual(jobs["gate"]["if"], "always()")
+        for step in jobs["gate"]["steps"]:
+            self.assertFalse({"if", "continue-on-error"} & set(step), step)
         f = self.fixture(1)
         checker = f.root / ".github/scripts/cheat-shard.test.sh"
         shutil.copyfile(ROOT / ".github/scripts/cheat-shard.test.sh", checker)
@@ -319,10 +329,25 @@ class GateTests(unittest.TestCase):
         }
         mutations = {name: WORKFLOW[:start] + source + WORKFLOW[end:] for name, source in changes.items()}
         mutations.update({
-            "needs": WORKFLOW.replace("needs: [checks, gate-tests, cheat-shard]", "needs: [checks, cheat-shard]"),
+            "needs": WORKFLOW.replace("needs: [checks, checks-eval, gate-tests, cheat-shard]", "needs: [checks, cheat-shard]"),
+            "needs no eval half": WORKFLOW.replace("needs: [checks, checks-eval, gate-tests, cheat-shard]",
+                                                   "needs: [checks, gate-tests, cheat-shard]"),
             "constant status": WORKFLOW.replace("GATE_TESTS: ${{ needs.gate-tests.result }}", "GATE_TESTS: success"),
-            "gate needs": WORKFLOW.replace("  gate:\n", "  gate:\n    needs: prove\n"),
-            "gate skip": WORKFLOW.replace("  gate:\n", "  gate:\n    if: success()\n"),
+            "constant eval status": WORKFLOW.replace("CHECKS_EVAL: ${{ needs.checks-eval.result }}", "CHECKS_EVAL: success"),
+            "unchecked eval status": WORKFLOW.replace('if [ "$CHECKS_EVAL" != success ]; then', 'if false; then'),
+            "gate no needs": WORKFLOW.replace("  gate:\n    needs: [prove]\n", "  gate:\n"),
+            "gate needs more": WORKFLOW.replace("  gate:\n    needs: [prove]\n", "  gate:\n    needs: [prove, checks]\n"),
+            "gate skip": WORKFLOW.replace("  gate:\n    needs: [prove]\n    if: always()\n",
+                                          "  gate:\n    needs: [prove]\n    if: success()\n"),
+            "gate not on cancel": WORKFLOW.replace("  gate:\n    needs: [prove]\n    if: always()\n",
+                                                   "  gate:\n    needs: [prove]\n    if: ${{ !cancelled() }}\n"),
+            "gate no if": WORKFLOW.replace("  gate:\n    needs: [prove]\n    if: always()\n", "  gate:\n    needs: [prove]\n"),
+            "gate step skip": WORKFLOW.replace("        run: .github/scripts/ci-trust.sh aggregate\n",
+                                               "        if: success()\n        run: .github/scripts/ci-trust.sh aggregate\n"),
+            "gate step hidden": WORKFLOW.replace("        run: .github/scripts/ci-trust.sh aggregate\n",
+                                                 "        continue-on-error: true\n        run: .github/scripts/ci-trust.sh aggregate\n"),
+            "eval half rule": WORKFLOW.replace("  checks-eval:\n    if: >-\n      github.event_name == 'push' ||\n",
+                                               "  checks-eval:\n    if: >-\n      github.event_name == 'pull_request' ||\n"),
             "removed verification": WORKFLOW.replace("gate-tests.py verify", "gate-tests.py omitted"),
             "missing protocol test": WORKFLOW.replace("gate-tests.test.py", "omitted.test.py"),
         })
