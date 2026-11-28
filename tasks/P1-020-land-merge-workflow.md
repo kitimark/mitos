@@ -1845,6 +1845,7 @@ answer on #518 equalled the report already there, so `report` posted nothing for
   `issues: write` on `report`, which is a `land.yml` change with its pins in
   `Workflow/LandPins.lean`. Its cause is not tested: #505 was merged by `mitos-pr-updater[bot]`,
   and #485 stayed open until the owner closed it eight minutes later.
+  `tasks/509-land-report-closes-issues.md` does it.
 
 ## Done when
 - [ ] `land-apply.test.sh`, `land-report.test.sh` and `app-token.test.sh` pass, and run in ci

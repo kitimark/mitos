@@ -5,9 +5,13 @@
 # typed after that comment (amendment #178, section 4; #520). Env: GH_TOKEN, GITHUB_SERVER_URL,
 # GITHUB_RUN_ID, LAND_ANSWERS (decide's list of {pr, line, body, land}, where land is the id of the
 # comment with the owner's newest /land, or null), LAND_PR and LAND_HEAD (decide's planned merge,
-# empty if none), LAND_APPLY_RESULT and LAND_APPLIED (apply's job result and outcome).
-# Exit 0: every answer was read and posted as needed. Exit 1: a read or a post failed, or the merge
-# call failed. Exit 2: usage or malformed input, and nothing was called.
+# empty if none), LAND_CLOSES (the issues decide found that merge closes, null when they were not
+# read, empty with no merge), LAND_APPLY_RESULT and LAND_APPLIED (apply's job result and outcome).
+# Only when apply merged does it close each of those issues that a new read shows is still an open
+# issue of <owner/name> (#509).
+# Exit 0: every answer was read and posted as needed, and every issue the merge closes is closed.
+# Exit 1: a read, a post or a close failed, or the merge call failed. Exit 2: usage or malformed
+# input, and nothing was called.
 set -u
 marker='<!-- land-report -->'
 die() { printf 'land-report: %s\n' "$1" >&2; exit 2; }
@@ -29,15 +33,23 @@ answers=$(jq -ce --arg m "$marker" --arg p "$pr" 'if type == "array" and length 
     and (.line as $l | .body == $m + "\n" + $l or (.body | startswith($m + "\n" + $l + "\n"))))
     and ([.[].pr] | length == (unique | length)) then sort_by(.pr) else error("bad") end' \
   <<<"${LAND_ANSWERS:-[]}" 2>/dev/null) || die "the answers are not of their shape"
+closes=${LAND_CLOSES:-}
+if [ -z "$pr" ]; then
+  [ -z "$closes" ] || die "the issues to close come without a planned merge"
+elif [ "$closes" != null ]; then
+  closes=$(jq -ce 'if type == "array" and length <= 10 and all(.[]; type == "number" and . >= 1
+      and . <= 9999999 and floor == .) and length == (unique | length) then . else error("bad") end' \
+    <<<"$closes" 2>/dev/null) || die "the issues to close are not of their shape"
+fi
 
-planned='' failed=0
+planned='' failed=0 merged=0
 if [ -n "$pr" ]; then
   kind=$(jq -r '.kind // ""' <<<"${LAND_APPLIED:-null}" 2>/dev/null) || kind=
   again="Comment /land $head again to go on."
   case ${LAND_APPLY_RESULT:-}/$kind in
     success/merged)
       main=$(jq -r '.main' <<<"$LAND_APPLIED")
-      [[ $main =~ ^[0-9a-f]{40}$ ]] && planned="Landed $head on your /land. main is $main." ;;
+      [[ $main =~ ^[0-9a-f]{40}$ ]] && planned="Landed $head on your /land. main is $main." merged=1 ;;
     success/failed)
       status=$(jq -r '.status' <<<"$LAND_APPLIED")
       [[ $status =~ ^([0-9]{3}|none)$ ]] || status=none
@@ -79,5 +91,26 @@ done < <(jq -c '.[]' <<<"$answers")
 if [ -n "$planned" ]; then
   post_due "$pr" "$marker"$'\n'"$planned" null \
     || { printf 'land-report: #%s was not answered\n' "$pr" >&2; problems=1; }
+fi
+close_due() {
+  timeout -k 5 120 gh api "repos/$repo/issues/$1" >"$tmp/i.json" 2>/dev/null </dev/null || return 1
+  jq -e --argjson n "$1" --arg u "https://api.github.com/repos/$repo" '.number == $n
+    and (has("pull_request") | not) and .repository_url == $u' "$tmp/i.json" >/dev/null 2>&1 \
+    || return 1
+  jq -e '.state == "closed"' "$tmp/i.json" >/dev/null 2>&1 && return 0
+  jq -e '.state == "open"' "$tmp/i.json" >/dev/null 2>&1 || return 1
+  timeout -k 5 120 gh api -X PATCH "repos/$repo/issues/$1" -f state=closed -f state_reason=completed \
+    >"$tmp/i.json" 2>/dev/null </dev/null || return 1
+  jq -e '.state == "closed"' "$tmp/i.json" >/dev/null 2>&1
+}
+if [ "$merged" = 1 ]; then
+  if [ "$closes" = null ]; then
+    printf 'land-report: the issues #%s closes were not read\n' "$pr" >&2
+    problems=1
+  else
+    while IFS= read -r n; do
+      close_due "$n" || { printf 'land-report: #%s was not closed\n' "$n" >&2; problems=1; }
+    done < <(jq -r '.[]' <<<"$closes")
+  fi
 fi
 [ "$problems" = 0 ] && [ "$failed" = 0 ]

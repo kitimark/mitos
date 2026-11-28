@@ -88,7 +88,7 @@ private def decideJob (d : Doc) : Bool :=
     | none => false) &&
   nodeAt d (jp "decide" [.key "env", .key "LAKE_NO_CACHE"]) (.text "1") &&
   nodeAt d (jp "decide" [.key "outputs"]) (.map (
-    ["pr", "head", "approval", "digest", "requires_spec", "answers"].map fun name =>
+    ["pr", "head", "approval", "digest", "requires_spec", "answers", "closes"].map fun name =>
       (name, .text ("${{ steps.decide.outputs." ++ name ++ " }}")))) &&
   nodeAt d (jp "decide" [.key "permissions"])
     (permissions ["contents", "pull-requests", "issues", "checks", "actions"]) &&
@@ -162,13 +162,14 @@ private def report (d : Doc) : Bool :=
   nodeAt d (jp "report" [.key "if"])
     (.text "always() && github.ref == 'refs/heads/main' && needs.decide.result == 'success' && ((needs.decide.outputs.answers != '' && needs.decide.outputs.answers != '[]') ||\n  needs.decide.outputs.pr != '')") &&
   nodeAt d (jp "report" [.key "permissions"])
-    (.map [("contents", .text "read"), ("pull-requests", .text "write")]) &&
+    (.map [("contents", .text "read"), ("pull-requests", .text "write"), ("issues", .text "write")]) &&
   nodeAt d (jp "report" [.key "steps"]) (.seq [checkout,
-    .map [("name", .text "Answer each owner word whose answer changed"),
+    .map [("name", .text "Answer each owner word whose answer changed, and close the issues a merge closes"),
       ("env", .map [("GH_TOKEN", .text "${{ github.token }}"),
         ("LAND_ANSWERS", .text "${{ needs.decide.outputs.answers }}"),
         ("LAND_PR", .text "${{ needs.decide.outputs.pr }}"),
         ("LAND_HEAD", .text "${{ needs.decide.outputs.head }}"),
+        ("LAND_CLOSES", .text "${{ needs.decide.outputs.closes }}"),
         ("LAND_APPLY_RESULT", .text "${{ needs.apply.result }}"),
         ("LAND_APPLIED", .text "${{ needs.apply.outputs.outcome }}")]),
       ("run", .text ".github/scripts/land-report.sh \"$GITHUB_REPOSITORY\"")]]) &&
