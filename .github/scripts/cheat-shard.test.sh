@@ -31,7 +31,7 @@ grep -q 'mitos-gate-bin' "$wf" || fail "prove is not given the checks binary"
 grep -qF '/\.elan/' "$wf" || fail "the ldd guard does not refuse a toolchain library"
 ok "workflow shard, binary upload and empty-record check are present"
 
-co=$(grep -c 'uses: actions/checkout@v4' "$wf")
+co=$(grep -cE 'uses: actions/checkout@(v4|11d5960a326750d5838078e36cf38b85af677262)$' "$wf")
 pc=$(grep -c 'persist-credentials: false' "$wf")
 if [ "$co" != 6 ] || [ "$pc" != 6 ]; then
   fail "checkout=$co persist-credentials=$pc, want 6 and 6"
