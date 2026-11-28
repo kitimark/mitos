@@ -7,6 +7,7 @@ import MitosGate.ContentId
 import MitosGate.Carry
 import MitosGate.CheatsRun
 import MitosGate.LandCli
+import MitosGate.LandClosesCli
 import MitosGate.SpeechCli
 import MitosGate.SnapshotCli
 import MitosGate.ShadowCli
@@ -78,6 +79,10 @@ def usage : String := s!"usage:
                                                  succeeded and the records are the partition of the
                                                  case directory; publish the logs into <dir>
   mitos-gate land-answers [<snapshot.json>]        the planned merge and one answer per owner word, as JSON
+  mitos-gate land-closes <repo> <pull.json> [<issues-dir>]
+                                                 the issues a land merge of the pull request closes:
+                                                 those its body names, and with the issue reads in
+                                                 <issues-dir>, those that are open issues of <repo>
   mitos-gate land [<snapshot.json>]              the landing decision for one snapshot (file, or standard
                                                  input): who is next, what is pushed, the caller's step,
                                                  who wakes; one line of JSON. Exit 1: snapshot refused
@@ -249,6 +254,7 @@ def cli (args : List String) : IO UInt32 := do
   | "cheats" :: rest => CheatsRun.cli rest usage
   | "land" :: rest => LandCli.cli rest usage
   | "land-answers" :: rest => LandCli.answersCli rest usage
+  | "land-closes" :: rest => LandClosesCli.cli rest usage
   | "speech" :: rest => SpeechCli.cli rest usage
   | "snapshot" :: rest => SnapshotCli.cli rest usage
   | "shadow" :: rest => ShadowCli.cli rest usage

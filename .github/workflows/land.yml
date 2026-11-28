@@ -46,6 +46,7 @@ jobs:
       digest: ${{ steps.decide.outputs.digest }}
       requires_spec: ${{ steps.decide.outputs.requires_spec }}
       answers: ${{ steps.decide.outputs.answers }}
+      closes: ${{ steps.decide.outputs.closes }}
     steps:
       - id: t0
         run: echo "at=$(date +%s)" >> "$GITHUB_OUTPUT"
@@ -147,17 +148,19 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
+      issues: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           sparse-checkout: .github/scripts
           persist-credentials: false
-      - name: Answer each owner word whose answer changed
+      - name: Answer each owner word whose answer changed, and close the issues a merge closes
         env:
           GH_TOKEN: ${{ github.token }}
           LAND_ANSWERS: ${{ needs.decide.outputs.answers }}
           LAND_PR: ${{ needs.decide.outputs.pr }}
           LAND_HEAD: ${{ needs.decide.outputs.head }}
+          LAND_CLOSES: ${{ needs.decide.outputs.closes }}
           LAND_APPLY_RESULT: ${{ needs.apply.result }}
           LAND_APPLIED: ${{ needs.apply.outputs.outcome }}
         run: .github/scripts/land-report.sh "$GITHUB_REPOSITORY"

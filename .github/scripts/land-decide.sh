@@ -106,8 +106,26 @@ jq -c --argjson head "$head" --argjson trees "$trees" --slurpfile decision "$out
     notes: $notes}}' "$out/snapshot.json" >"$out/record.json" || unwritten
 cat "$out/decision.json" "$out/snapshot.err"
 
+closes_of() {
+  local d=$out/closes n got decided
+  mkdir -p -- "$d/issues" || return 1
+  jq -ce --argjson n "$1" '[.[][] | select(.number == $n)] | if length == 1 then .[0] else error("") end' \
+    "$out/reads/open.json" >"$d/pull.json" 2>/dev/null || return 1
+  "$gate" land-closes "$repo" "$d/pull.json" >"$d/named.json" 2>>"$d/err" || return 1
+  while IFS= read -r n; do
+    [[ $n =~ ^[1-9][0-9]{0,6}$ ]] || return 1
+    if got=$(timeout -k 5 120 gh api "repos/$repo/issues/$n" 2>>"$d/err" </dev/null); then
+      printf '%s\n' "$got" >"$d/issues/issue-$n.json" || return 1
+    else
+      jq -e '.status == "404" or .status == "410"' <<<"$got" >/dev/null 2>&1 || return 1
+    fi
+  done < <(jq -r '.named[]' "$d/named.json")
+  decided=$("$gate" land-closes "$repo" "$d/pull.json" "$d/issues" 2>>"$d/err") || return 1
+  jq -ce '.closes | arrays | select(length <= 10)' <<<"$decided"
+}
+
 handoff() {
-  local merge pr='' head='' approval='' digest='' requires_spec='' answers
+  local merge pr='' head='' approval='' digest='' requires_spec='' answers closes=''
   "$gate" land-answers "$out/snapshot.json" >"$out/answers.json" 2>"$out/answers.err" || return 1
   jq -e 'type == "object" and has("merge") and has("answers")' "$out/answers.json" >/dev/null || return 1
   answers=$(jq -ce '.answers | arrays | select(length <= 100)' "$out/answers.json") && [ "${#answers}" -le 65536 ] || return 1
@@ -122,8 +140,13 @@ handoff() {
     [[ $requires_spec = true || $requires_spec = false ]] || return 1
     digest=$("$digester" "$out/reads/comments-$pr.json" "$out/reads/review-comments-$pr.json" \
       "$out/reads/reviews-$pr.json") || return 1
+    closes=$(closes_of "$pr") || {
+      closes=null
+      cat -- "$out/closes/err" >&2 2>/dev/null
+      printf 'land-decide: the issues #%s closes were not read\n' "$pr" >&2
+    }
   fi
-  [ -z "${GITHUB_OUTPUT:-}" ] || printf 'pr=%s\nhead=%s\napproval=%s\ndigest=%s\nrequires_spec=%s\nanswers=%s\n' \
-    "$pr" "$head" "$approval" "$digest" "$requires_spec" "$answers" >>"$GITHUB_OUTPUT"
+  [ -z "${GITHUB_OUTPUT:-}" ] || printf 'pr=%s\nhead=%s\napproval=%s\ndigest=%s\nrequires_spec=%s\nanswers=%s\ncloses=%s\n' \
+    "$pr" "$head" "$approval" "$digest" "$requires_spec" "$answers" "$closes" >>"$GITHUB_OUTPUT"
 }
 handoff || { cat "$out/answers.err" >&2; printf 'land-decide: the handoff was not written\n' >&2; exit 1; }

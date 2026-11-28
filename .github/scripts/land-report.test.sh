@@ -46,6 +46,20 @@ elif [ $# = 6 ] && [ "$1 $2 $3" = 'api -X POST' ] && [ "$5" = -f ] \
         performed_via_github_app:{slug:"github-actions"},body:$body}]' \
     "$STUB_DIR/comments-$pr.json" >"$STUB_DIR/changed.json"
   mv "$STUB_DIR/changed.json" "$STUB_DIR/comments-$pr.json"
+elif [ $# = 2 ] && [ "$1" = api ] && [[ $2 =~ ^repos/owner/mitos/issues/([1-9][0-9]*)$ ]]; then
+  n=${BASH_REMATCH[1]}
+  [ "${STUB_FAIL_ISSUE:-}" != "$n" ] || { echo '{"message":"Server Error","status":"500"}'; exit 1; }
+  [ -f "$STUB_DIR/issue-$n.json" ] || { echo '{"message":"Not Found","status":"404"}'; exit 1; }
+  cat "$STUB_DIR/issue-$n.json"
+elif [ $# = 8 ] && [ "$1 $2 $3" = 'api -X PATCH' ] && [[ $4 =~ ^repos/owner/mitos/issues/([1-9][0-9]*)$ ]] \
+  && [ "$5 $6 $7 $8" = '-f state=closed -f state_reason=completed' ]; then
+  n=${BASH_REMATCH[1]}
+  echo "$n" >>"$STUB_DIR/patches"
+  [ "${STUB_FAIL_PATCH:-}" != "$n" ] || exit 1
+  if [ "${STUB_OPEN_PATCH:-}" = "$n" ]; then cat "$STUB_DIR/issue-$n.json"; exit 0; fi
+  jq '.state = "closed" | .state_reason = "completed"' "$STUB_DIR/issue-$n.json" >"$STUB_DIR/changed.json"
+  mv "$STUB_DIR/changed.json" "$STUB_DIR/issue-$n.json"
+  cat "$STUB_DIR/issue-$n.json"
 else
   echo "unexpected call: $*" >&2
   exit 64
@@ -60,6 +74,7 @@ prepare() {
   for pr in 153 154 155; do echo '[[]]' >"$dir/comments-$pr.json"; done
   : >"$dir/calls"
   : >"$dir/posts"
+  : >"$dir/patches"
   invocation=0
 }
 run() {
@@ -67,10 +82,20 @@ run() {
   invocation=$((invocation + 1))
   mkdir -p "$dir/run-$invocation"
   env PATH="$tmp/bin:$PATH" GH_TOKEN=report-token STUB_DIR="$dir" STUB_RUN="$dir/run-$invocation" \
-    STUB_FAIL_READ= STUB_JUNK_READ= STUB_FAIL_POST= GITHUB_RUN_ID=43 \
-    GITHUB_SERVER_URL=https://github.com LAND_PR= LAND_HEAD= LAND_ANSWERS='[]' \
-    LAND_APPLIED=null LAND_APPLY_RESULT=success "$@" "$script" owner/mitos \
+    STUB_FAIL_READ= STUB_JUNK_READ= STUB_FAIL_POST= STUB_FAIL_ISSUE= STUB_FAIL_PATCH= STUB_OPEN_PATCH= \
+    GITHUB_RUN_ID=43 GITHUB_SERVER_URL=https://github.com LAND_PR= LAND_HEAD= LAND_CLOSES= \
+    LAND_ANSWERS='[]' LAND_APPLIED=null LAND_APPLY_RESULT=success "$@" "$script" owner/mitos \
     >"$dir/stdout" 2>"$dir/stderr" || code=$?
+}
+issue() {
+  jq -n --argjson n "$1" --arg state "$2" --arg url "https://api.github.com/repos/${3:-owner/mitos}" \
+    '{number: $n, repository_url: $url, state: $state, state_reason: null}' >"$dir/issue-$1.json"
+}
+patched() {
+  [ "$(paste -sd ' ' "$dir/patches")" = "$1" ] || note "patched [$(paste -sd ' ' "$dir/patches")], expected [$1]"
+}
+no_issue_call() {
+  ! grep -qE '"repos/owner/mitos/issues/[0-9]+"' "$dir/calls" || note "an issue was read or written: $(cat "$dir/calls")"
 }
 exits() { [ "$code" = "$1" ] || note "exit $code, expected $1" "$(cat "$dir/stderr")"; }
 no_call() { [ ! -s "$dir/calls" ] || note "unexpected calls: $(cat "$dir/calls")"; }
@@ -239,11 +264,11 @@ finish the-newest-report-decides
 
 start
 prepare once
-run LAND_ANSWERS="$many" LAND_PR=155 LAND_HEAD="$head" LAND_APPLIED="{\"kind\":\"merged\",\"main\":\"$main\"}"
+run LAND_ANSWERS="$many" LAND_PR=155 LAND_HEAD="$head" LAND_CLOSES='[]' LAND_APPLIED="{\"kind\":\"merged\",\"main\":\"$main\"}"
 exits 0
 jq -es 'length == 3 and (group_by(.pr) | all(.[]; length == 1))' "$dir/posts" >/dev/null \
   || note "more than one post per pull request"
-run LAND_ANSWERS="$many" LAND_PR=155 LAND_HEAD="$head" LAND_APPLIED="{\"kind\":\"merged\",\"main\":\"$main\"}"
+run LAND_ANSWERS="$many" LAND_PR=155 LAND_HEAD="$head" LAND_CLOSES='[]' LAND_APPLIED="{\"kind\":\"merged\",\"main\":\"$main\"}"
 exits 0
 [ "$(wc -l <"$dir/posts")" = 3 ] || note "the repeated run posted another unchanged answer"
 finish one-post-per-pull-request-per-run
@@ -264,7 +289,7 @@ finish a-forged-marker-is-ignored
 
 start
 prepare landed
-run LAND_PR=153 LAND_HEAD="$head" LAND_APPLIED="{\"kind\":\"merged\",\"main\":\"$main\"}"
+run LAND_PR=153 LAND_HEAD="$head" LAND_CLOSES='[]' LAND_APPLIED="{\"kind\":\"merged\",\"main\":\"$main\"}"
 exits 0
 body_is 153 "$marker"$'\n'"Landed $head on your /land. main is $main."
 finish landed-names-head-and-main
@@ -272,7 +297,7 @@ finish landed-names-head-and-main
 start
 for status in 401 403 422 500 200 none; do
   prepare "failed-$status"
-  run LAND_PR=153 LAND_HEAD="$head" LAND_APPLIED="{\"kind\":\"failed\",\"status\":\"$status\"}"
+  run LAND_PR=153 LAND_HEAD="$head" LAND_CLOSES='[]' LAND_APPLIED="{\"kind\":\"failed\",\"status\":\"$status\"}"
   exits 1
   body_is 153 "$marker"$'\n'"Merge call failed: $status."$'\n\n'"$run_link"
 done
@@ -280,7 +305,7 @@ finish a-failed-call-posts-its-status-and-the-run
 
 start
 prepare failed-job
-run LAND_PR=153 LAND_HEAD="$head" LAND_APPLY_RESULT=failure
+run LAND_PR=153 LAND_HEAD="$head" LAND_CLOSES='[]' LAND_APPLY_RESULT=failure
 exits 1
 body_is 153 "$marker"$'\n''Merge call failed: no outcome.'$'\n\n'"$run_link"
 finish a-failed-apply-job-posts-no-outcome
@@ -295,7 +320,7 @@ for why in digest approval label read off; do
     read) expected="Not merged yet at $head: a read failed. Comment /land $head again to go on."$'\n\n'"$run_link" ;;
     off) expected='Not merged: the merge switch is off.' ;;
   esac
-  run LAND_PR=153 LAND_HEAD="$head" LAND_APPLIED="{\"kind\":\"stopped\",\"why\":\"$why\"}"
+  run LAND_PR=153 LAND_HEAD="$head" LAND_CLOSES='[]' LAND_APPLIED="{\"kind\":\"stopped\",\"why\":\"$why\"}"
   exits 0
   body_is 153 "$marker"$'\n'"$expected"
 done
@@ -305,7 +330,7 @@ start
 for result in '{"kind":"refused","status":"405"}' '{"kind":"refused","status":"409"}' \
   '{"kind":"stopped","why":"attempt"}' '{"kind":"stopped","why":"input"}' '{"kind":"stopped","why":"pr"}'; do
   prepare "silent-${#result}"
-  run LAND_PR=153 LAND_HEAD="$head" LAND_APPLIED="$result"
+  run LAND_PR=153 LAND_HEAD="$head" LAND_CLOSES='[]' LAND_APPLIED="$result"
   exits 0
   no_call
 done
@@ -314,7 +339,7 @@ finish a-refusal-or-another-stop-posts-nothing
 start
 for result in skipped cancelled; do
   prepare "$result"
-  run LAND_PR=153 LAND_HEAD="$head" LAND_APPLY_RESULT="$result"
+  run LAND_PR=153 LAND_HEAD="$head" LAND_CLOSES='[]' LAND_APPLY_RESULT="$result"
   exits 0
   no_call
 done
@@ -363,7 +388,7 @@ finish malformed-answers-call-nothing
 
 start
 prepare planned-answer
-run LAND_PR=153 LAND_HEAD="$head" LAND_ANSWERS="$answers"
+run LAND_PR=153 LAND_HEAD="$head" LAND_CLOSES='[]' LAND_ANSWERS="$answers"
 exits 2
 no_call
 finish the-planned-pr-among-answers-is-refused
@@ -403,6 +428,133 @@ while IFS= read -r post; do
 done < <(cat "$tmp/runs/"*/posts)
 [ "$(cat "$tmp/runs/"*/posts | wc -l)" -gt 0 ] || note "no posts were observed"
 finish every-post-starts-with-the-marker
+
+merged_json="{\"kind\":\"merged\",\"main\":\"$main\"}"
+landed="$marker"$'\n'"Landed $head on your /land. main is $main."
+start
+prepare closes
+issue 509 open
+issue 485 open
+run LAND_PR=153 LAND_HEAD="$head" LAND_CLOSES='[509,485]' LAND_APPLIED="$merged_json"
+exits 0
+body_is 153 "$landed"
+patched '509 485'
+jq -e '.state == "closed" and .state_reason == "completed"' "$dir/issue-509.json" >/dev/null \
+  || note "509: $(cat "$dir/issue-509.json")"
+jq -se 'map(select(.args[2] == "PATCH")) | length == 2 and all(.[]; .token == "report-token")' \
+  "$dir/calls" >/dev/null || note "the closes did not use the report token: $(cat "$dir/calls")"
+run LAND_PR=153 LAND_HEAD="$head" LAND_CLOSES='[509,485]' LAND_APPLIED="$merged_json"
+exits 0
+patched '509 485'
+finish a-merge-closes-each-open-issue-once
+start
+prepare closed-already
+issue 509 closed
+jq '.state_reason = "not_planned"' "$dir/issue-509.json" >"$dir/changed.json"
+mv "$dir/changed.json" "$dir/issue-509.json"
+run LAND_PR=153 LAND_HEAD="$head" LAND_CLOSES='[509]' LAND_APPLIED="$merged_json"
+exits 0
+patched ''
+jq -e '.state_reason == "not_planned"' "$dir/issue-509.json" >/dev/null || note "the closed issue changed"
+finish an-issue-closed-already-stays-as-it-is
+start
+for shape in pull other-repo other-number other-state; do
+  prepare "not-closable-$shape"
+  issue 485 open
+  case $shape in
+    pull) jq '.pull_request = {url: "x"}' "$dir/issue-485.json" >"$dir/changed.json" ;;
+    other-repo) issue 485 open other/mitos; cp "$dir/issue-485.json" "$dir/changed.json" ;;
+    other-number) jq '.number = 486' "$dir/issue-485.json" >"$dir/changed.json" ;;
+    other-state) jq '.state = "locked"' "$dir/issue-485.json" >"$dir/changed.json" ;;
+  esac
+  mv "$dir/changed.json" "$dir/issue-485.json"
+  issue 509 open
+  run LAND_PR=153 LAND_HEAD="$head" LAND_CLOSES='[485,509]' LAND_APPLIED="$merged_json"
+  exits 1
+  patched '509'
+  grep -qx 'land-report: #485 was not closed' "$dir/stderr" || note "$shape: $(cat "$dir/stderr")"
+  body_is 153 "$landed"
+done
+finish a-pull-request-or-another-repositorys-issue-is-never-closed
+start
+for outcome in failed-job failed stopped refused skipped cancelled; do
+  prepare "unmerged-$outcome"
+  issue 509 open
+  case $outcome in
+    failed-job) more=(LAND_APPLY_RESULT=failure) ;;
+    failed) more=(LAND_APPLIED='{"kind":"failed","status":"500"}') ;;
+    stopped) more=(LAND_APPLIED='{"kind":"stopped","why":"digest"}') ;;
+    refused) more=(LAND_APPLIED='{"kind":"refused","status":"409"}') ;;
+    skipped | cancelled) more=(LAND_APPLY_RESULT="$outcome") ;;
+  esac
+  run LAND_PR=153 LAND_HEAD="$head" LAND_CLOSES='[509]' "${more[@]}"
+  no_issue_call
+  patched ''
+done
+prepare unmerged-junk-main
+issue 509 open
+run LAND_PR=153 LAND_HEAD="$head" LAND_CLOSES='[509]' LAND_APPLIED='{"kind":"merged","main":"x"}'
+no_issue_call
+prepare unmerged-answers-only
+issue 509 open
+run LAND_ANSWERS="$answers"
+exits 0
+no_issue_call
+finish nothing-closes-unless-this-run-merged
+start
+prepare closes-unread
+run LAND_PR=153 LAND_HEAD="$head" LAND_CLOSES=null LAND_APPLIED="$merged_json"
+exits 1
+body_is 153 "$landed"
+no_issue_call
+grep -qx 'land-report: the issues #153 closes were not read' "$dir/stderr" || note "stderr: $(cat "$dir/stderr")"
+prepare closes-unread-unmerged
+run LAND_PR=153 LAND_HEAD="$head" LAND_CLOSES=null LAND_APPLIED='{"kind":"stopped","why":"off"}'
+exits 0
+no_issue_call
+finish unread-closes-fail-the-job-only-on-a-merge
+start
+for failure in read patch open-patch; do
+  prepare "close-$failure"
+  issue 509 open
+  issue 485 open
+  case $failure in
+    read) more=(STUB_FAIL_ISSUE=509) ;;
+    patch) more=(STUB_FAIL_PATCH=509) ;;
+    open-patch) more=(STUB_OPEN_PATCH=509) ;;
+  esac
+  run LAND_PR=153 LAND_HEAD="$head" LAND_CLOSES='[509,485]' LAND_APPLIED="$merged_json" "${more[@]}"
+  exits 1
+  grep -qx 'land-report: #509 was not closed' "$dir/stderr" || note "$failure: $(cat "$dir/stderr")"
+  jq -e '.state == "closed"' "$dir/issue-485.json" >/dev/null || note "$failure: the other issue stayed open"
+  body_is 153 "$landed"
+done
+prepare close-missing
+issue 485 open
+run LAND_PR=153 LAND_HEAD="$head" LAND_CLOSES='[509,485]' LAND_APPLIED="$merged_json"
+exits 1
+patched '485'
+finish a-failed-read-or-close-fails-the-job-and-keeps-the-others
+start
+for payload in '' '{}' 'not JSON' '[0]' '[1.5]' '["5"]' '[5,5]' '[10000000]' '[-1]' '[[5]]' \
+  "$(jq -cn '[range(1;12)]')"; do
+  prepare "bad-closes-${#payload}"
+  run LAND_PR=153 LAND_HEAD="$head" LAND_CLOSES="$payload" LAND_APPLIED="$merged_json"
+  exits 2
+  no_call
+done
+for payload in '[]' null '[5]'; do
+  prepare "closes-without-a-merge-${#payload}"
+  run LAND_CLOSES="$payload" LAND_ANSWERS="$answers"
+  exits 2
+  no_call
+done
+prepare closes-cap
+issue 1 open
+run LAND_PR=153 LAND_HEAD="$head" LAND_CLOSES="$(jq -cn '[range(1;11)]')" LAND_APPLIED="$merged_json"
+exits 1
+patched '1'
+finish malformed-closes-call-nothing
 
 start
 "$real" workflow pins "$root" || note "decoded workflow authority pins were refused"

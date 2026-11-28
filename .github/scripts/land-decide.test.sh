@@ -42,6 +42,12 @@ mkdir -p "$tmp/bin"
 cat >"$tmp/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$STUB_LOG"
+if [ $# = 2 ] && [ "$1" = api ] && [[ $2 =~ ^repos/owner/mitos/issues/([1-9][0-9]*)$ ]]; then
+  n=${BASH_REMATCH[1]}
+  case " ${STUB_ISSUE_FAIL:-} " in *" $n "*) echo '{"message":"Server Error","status":"500"}'; exit 1 ;; esac
+  [ -f "$STUB_ISSUES/issue-$n.json" ] || { echo '{"message":"Not Found","status":"404"}'; exit 1; }
+  exec cat "$STUB_ISSUES/issue-$n.json"
+fi
 [ $# = 4 ] && [ "$1" = api ] && [ "$3" = --jq ] || { echo "stub gh: unexpected call" >&2; exit 64; }
 case "$2 $4" in
   "rate_limit .resources.core.remaining")
@@ -66,6 +72,8 @@ echo '{"full_name":"owner/mitos","owner":{"login":"owner"}}' >"$3/repo.json"
 [ -n "${STUB_NO_MAIN:-}" ] || jq -n --arg s "$STUB_MAIN" '{commit: {sha: $s}}' >"$3/main.json"
 [ -z "${STUB_FETCH_ERR:-}" ] || printf '%s\n' "$STUB_FETCH_ERR" >&2
 if [ -n "${STUB_MERGE_READS:-}" ]; then
+  [ -n "${STUB_NO_OPEN:-}" ] || jq -n --arg body "${STUB_BODY-Closes #509}" \
+    '[[{number: 152, body: "Closes #485"}, {number: 153, body: $body}]]' >"$3/open.json"
   for read_pr in 153 "${STUB_EXTRA_READ_PR:-153}"; do
     printf '%s\n' "$STUB_MERGE_READS" >"$3/comments-$read_pr.json"
     echo '[[]]' >"$3/review-comments-$read_pr.json"
@@ -92,10 +100,23 @@ case "$1" in
   land-answers)
     [ -z "${STUB_ANSWERS:-}" ] || { cat "$STUB_ANSWERS"; exit; }
     shift; exec "$REAL_GATE" land-answers "$@" ;;
+  land-closes) shift; exec "$REAL_GATE" land-closes "$@" ;;
   *) exit 64 ;;
 esac
 EOF
 chmod +x "$tmp/bin/gh" "$tmp/fetch" "$tmp/gate"
+mkdir -p "$tmp/issues"
+issue() {
+  jq -n --argjson n "$1" --arg s "$2" --arg u "https://api.github.com/repos/${3:-owner/mitos}" \
+    '{number: $n, repository_url: $u, state: $s}' >"$tmp/issues/issue-$1.json"
+}
+issue 509 open
+issue 485 open
+issue 8 closed
+issue 9 open other/mitos
+issue 7 open
+jq '. + {pull_request: {url: "x"}}' "$tmp/issues/issue-7.json" >"$tmp/issues/pull.json"
+mv "$tmp/issues/pull.json" "$tmp/issues/issue-7.json"
 
 jq -c '{prs}' "$queue" >"$tmp/queue.json"
 want_queue=$("$real" land "$tmp/queue.json") || { echo "FAIL mitos-gate land on the fixture"; exit 1; }
@@ -117,7 +138,7 @@ run() {
   (cd "$clone" && env -u LAND_EVENT -u LAND_EVENT_HEAD -u LAND_EVENT_CONCLUSION -u LAND_EVENT_PR \
     -u LAND_EVENT_COMMENT -u LAND_T0 -u LAND_REST_FLOOR -u MITOS_GATE -u SNAPSHOT_FETCH \
     PATH="$tmp/bin:$PATH" LAND_DIGEST_SCRIPT="$root/.github/scripts/land-digest.sh" MITOS_GATE="$tmp/gate" SNAPSHOT_FETCH="$tmp/fetch" REAL_GATE="$real" \
-    STUB_LOG="$dir/gh.log" STUB_FETCH_ARGS="$dir/fetch.args" STUB_MAIN="$m1" \
+    STUB_LOG="$dir/gh.log" STUB_FETCH_ARGS="$dir/fetch.args" STUB_MAIN="$m1" STUB_ISSUES="$tmp/issues" \
     GITHUB_OUTPUT="$dir/outputs" STUB_SNAPSHOT=file STUB_SNAPSHOT_FILE="$tmp/queue.json" "$@" \
     "$script" owner/mitos 43 "$dir/out") >"$dir/stdout" 2>"$dir/stderr" || code=$?
   [ ! -f "$dir/gh.log" ] || cat "$dir/gh.log" >>"$calls"
@@ -319,9 +340,48 @@ exits 0
 want_answers=$("$real" land-answers "$tmp/merge.json")
 digest=$("$root/.github/scripts/land-digest.sh" "$dir/out/reads/comments-153.json" \
   "$dir/out/reads/review-comments-153.json" "$dir/out/reads/reviews-153.json")
-[ "$(cat "$dir/outputs")" = "$(printf 'pr=153\nhead=%s\napproval=450\ndigest=%s\nrequires_spec=false\nanswers=%s' \
+[ "$(cat "$dir/outputs")" = "$(printf 'pr=153\nhead=%s\napproval=450\ndigest=%s\nrequires_spec=false\nanswers=%s\ncloses=[509]' \
   "$h" "$digest" "$(jq -c .answers <<<"$want_answers")")" ] || note "outputs: $(cat "$dir/outputs")"
 finish decide-outputs-on-a-merge-plan
+closes_are() {
+  [ "$(sed -n 's/^closes=//p' "$dir/outputs")" = "$1" ] || note "closes: $(sed -n 's/^closes=//p' "$dir/outputs"), expected $1"
+}
+issue_reads() {
+  [ "$(sed -n 's|^api repos/owner/mitos/issues/||p' "$dir/gh.log" | paste -sd ' ')" = "$1" ] \
+    || note "issue reads: $(sed -n 's|^api repos/owner/mitos/issues/||p' "$dir/gh.log" | paste -sd ' '), expected $1"
+}
+start
+run closes-follow-each-read STUB_SNAPSHOT_FILE="$tmp/merge.json" STUB_MERGE_READS="$read_comments" \
+  STUB_BODY=$'Closes #509, fixes #7, fixes #8, fixes #9, closes #404\nResolves owner/mitos#485.\nPart of #11\nCloses other/mitos#12'
+exits 0
+closes_are '[509,485]'
+issue_reads '509 7 8 9 404 485'
+grep -qx 'pr=153' "$dir/outputs" || note "outputs: $(cat "$dir/outputs")"
+finish closes-are-the-named-open-issues-of-this-repository
+start
+run closes-none STUB_SNAPSHOT_FILE="$tmp/merge.json" STUB_MERGE_READS="$read_comments" STUB_BODY='Part of #509'
+exits 0
+closes_are '[]'
+issue_reads ''
+run closes-eleven STUB_SNAPSHOT_FILE="$tmp/merge.json" STUB_MERGE_READS="$read_comments" \
+  STUB_BODY="$(printf 'Closes #%s\n' 1 2 3 4 5 6 7 8 9 10 11)"
+exits 0
+closes_are '[]'
+issue_reads ''
+finish a-body-that-names-none-closes-none
+start
+run closes-read-fails STUB_SNAPSHOT_FILE="$tmp/merge.json" STUB_MERGE_READS="$read_comments" \
+  STUB_BODY='Closes #509, closes #485' STUB_ISSUE_FAIL=485
+exits 0
+closes_are null
+grep -qx 'land-decide: the issues #153 closes were not read' "$dir/stderr" || note "stderr: $(cat "$dir/stderr")"
+{ grep -qx 'pr=153' "$dir/outputs" && grep -qx 'approval=450' "$dir/outputs"; } || note "outputs: $(cat "$dir/outputs")"
+run closes-unlisted STUB_SNAPSHOT_FILE="$tmp/merge.json" STUB_MERGE_READS="$read_comments" STUB_NO_OPEN=1
+exits 0
+closes_are null
+issue_reads ''
+grep -qx 'pr=153' "$dir/outputs" || note "outputs: $(cat "$dir/outputs")"
+finish a-failed-read-hands-on-unread-closes-and-the-merge
 start
 jq -cn --arg h "$h" '{merge:{pr:999,head:$h,approval:450,requiresSpec:false},answers:[]}' >"$tmp/wrong-pr.json"
 run wrong-pr STUB_SNAPSHOT_FILE="$tmp/merge.json" STUB_MERGE_READS="$read_comments" STUB_EXTRA_READ_PR=999 STUB_ANSWERS="$tmp/wrong-pr.json"
@@ -340,7 +400,7 @@ for file in "$tmp/queue.json" "$tmp/push.json"; do
   exits 0
   if grep -qx 'pr=' "$dir/outputs" && grep -qx 'head=' "$dir/outputs" && grep -qx 'approval=' "$dir/outputs" \
     && grep -qx 'digest=' "$dir/outputs" && grep -qx 'requires_spec=' "$dir/outputs" \
-    && grep -q '^answers=\[' "$dir/outputs"; then :
+    && grep -q '^answers=\[' "$dir/outputs" && grep -qx 'closes=' "$dir/outputs"; then :
   else note "nonmerge handoff: $(cat "$dir/outputs")"; fi
 done
 finish no-merge-hands-nothing-to-apply
@@ -406,18 +466,19 @@ joined=$(sed -e ':a' -e '/\\$/N; s/\\\n//; ta' "$script")
 start
 "$real" workflow pins "$root" || note "decoded workflow authority pins were refused"
 gh_lines=$(grep -wE 'gh' <<<"$joined" | grep -vE '^for tool in ')
-[ "$(grep -c '' <<<"$gh_lines")" = 2 ] || note "land-decide.sh does not make exactly two gh calls"
+[ "$(grep -c '' <<<"$gh_lines")" = 3 ] || note "land-decide.sh does not make exactly three gh calls"
 while IFS= read -r l; do
   grep -qF -e 'gh api rate_limit --jq .resources.core.remaining ' \
-    -e 'gh api "repos/$repo/branches/main" --jq .commit.sha ' <<<"$l" \
-    || note "a gh call that is not one of the two reads: [$l]"
+    -e 'gh api "repos/$repo/branches/main" --jq .commit.sha ' \
+    -e 'gh api "repos/$repo/issues/$n" 2>>' <<<"$l" \
+    || note "a gh call that is not one of the three reads: [$l]"
   ! grep -qE -- '(^|[[:space:]])(-X|-f|-F|--method|--field|--raw-field|--input)([[:space:]=]|$)' <<<"$l" \
     || note "a gh call with a write flag: [$l]"
 done <<<"$gh_lines"
 ! grep -nwE 'curl|wget' "$script" || note "land-decide.sh names curl or wget"
 ! grep -wE 'git' <<<"$joined" | grep -vE '^for tool in |git rev-parse --verify --quiet ' \
   || note "land-decide.sh runs git other than rev-parse"
-bad_calls=$(grep -vxE 'api rate_limit --jq \.resources\.core\.remaining|api repos/owner/mitos/branches/main --jq \.commit\.sha' "$calls")
+bad_calls=$(grep -vxE 'api rate_limit --jq \.resources\.core\.remaining|api repos/owner/mitos/branches/main --jq \.commit\.sha|api repos/owner/mitos/issues/[1-9][0-9]*' "$calls")
 [ -z "$bad_calls" ] || note "the stub gh saw other calls:" "$bad_calls"
 [ -s "$calls" ] || note "the stub gh saw no call"
 finish holds-no-key
