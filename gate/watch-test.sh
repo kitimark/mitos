@@ -157,6 +157,10 @@ echo '{"id":1}' >"$tmp/object.json"
 refuses "an object is not a list of pages" 1 \
   '^watch unanswered: --reviews is refused: expected a list of pages$' \
   unanswered --owner o --reviews "$tmp/object.json"
+echo '[]' >"$tmp/nopages.json"
+refuses "an answer with no page is refused" 1 \
+  '^watch unanswered: --reviews is refused: expected at least one page$' \
+  unanswered --owner o --reviews "$tmp/nopages.json"
 printf '[["\377"]]' >"$tmp/latin.json"
 refuses "a file that is not UTF-8 is refused" 1 \
   '^watch unanswered: --reviews is refused: .*latin\.json: not valid UTF-8$' \
@@ -201,8 +205,315 @@ refuses "a flag with no value is a usage error" 2 \
   '^watch unanswered: a flag is unknown, repeated or has no value$' unanswered --owner o --reviews
 refuses "watch wait is not built yet" 2 '^watch wait is not built yet$' wait --state "$tmp"
 
+page tiewords "$(issue 61 o null 5 7 '"words"')"
+page tieanswer "$(review 62 COMMENTED 5 "\"Done.$footer\"")"
+answers "words in the same second as an answer are hidden" '{}' \
+  --issue-comments "$tmp/tiewords.json" --reviews "$tmp/tieanswer.json"
+twice=$(issue 71 o null 1 7 '"words"')
+echo "[[$twice],[$twice]]" >"$tmp/twice.json"
+answers "a comment that two pages repeat is listed once" '{"7":[71]}' \
+  --issue-comments "$tmp/twice.json"
+page nosubmitted '{"id":44,"user":{"login":"o"},"state":"COMMENTED","pull_request_url":"https://api.github.com/repos/o/r/pulls/7","body":"words"}'
+refuses "a review that is not pending and has no submitted_at is refused" 1 \
+  '^watch unanswered: --reviews: review 44 is refused: \[0\]\[0\]\.submitted_at: missing$' \
+  unanswered --owner o --reviews "$tmp/nosubmitted.json"
+for flag in --owner --issue-comments --review-comments; do
+  refuses "$flag given twice is a usage error" 2 \
+    '^watch unanswered: a flag is unknown, repeated or has no value$' \
+    unanswered --owner o "$flag" "$tmp/order.json" "$flag" "$tmp/order.json"
+done
+
+login=o
+reads() {
+  local name=$1 want=$2 route=$3 file=$4 got=0
+  MITOS_WATCH_TEST=1 "$bin" watch read "$route" --owner "$login" "$file" >"$tmp/out" 2>"$tmp/err" || got=$?
+  if [ "$got" != 0 ] || [ -s "$tmp/err" ] || ! printf '%s\n' "$want" | cmp -s - "$tmp/out"; then
+    bad "$name" "exit $got, stdout: $(cat "$tmp/out")" "want: $want" "stderr: $(head -n 3 "$tmp/err")"
+    return
+  fi
+  ok "$name"
+}
+sha=0123456789abcdef0123456789abcdef01234567
+
+refuses "watch read is refused without MITOS_WATCH_TEST=1" 2 \
+  '^watch read is for tests only: it needs MITOS_WATCH_TEST=1$' \
+  read issueCommentsSince --owner o "$tmp/order.json"
+refuses "watch argv is refused without MITOS_WATCH_TEST=1" 2 \
+  '^watch argv is for tests only: it needs MITOS_WATCH_TEST=1$' argv main --repo o/r --owner o
+MITOS_WATCH_TEST=0 refuses "watch read is refused with MITOS_WATCH_TEST=0" 2 \
+  '^watch read is for tests only: it needs MITOS_WATCH_TEST=1$' \
+  read issueCommentsSince --owner o "$tmp/order.json"
+MITOS_WATCH_TEST=1 refuses "watch read: --owner given twice is a usage error" 2 \
+  '^watch read: a flag is unknown, repeated or has no value$' \
+  read issueCommentsSince --owner o --owner o "$tmp/order.json"
+MITOS_WATCH_TEST=1 refuses "watch read of an unknown route is a usage error" 2 \
+  '^usage: mitos-gate watch read <route> --owner <login> <file>$' \
+  read issue-comments --owner o "$tmp/order.json"
+
+page badamong "$(issue 20 o null 1 7 '"first"')" "$(keyless 21 o)" "$(issue 22 o null 3 7 '"third"')"
+reads "one bad owner item among good ones is a refused item, and the rest is read" \
+  "said id=20 thread=7 via=null created=2026-11-13T12:00:01Z updated=2026-11-13T12:00:01Z state=none body=first
+said id=22 thread=7 via=null created=2026-11-13T12:00:03Z updated=2026-11-13T12:00:03Z state=none body=third
+refused issue comment 21: [0][1].performed_via_github_app: missing" \
+  issueCommentsSince "$tmp/badamong.json"
+reads "the same item from another login is dropped" \
+  "said id=20 thread=7 via=null created=2026-11-13T12:00:01Z updated=2026-11-13T12:00:01Z state=none body=first" \
+  issueCommentsSince "$tmp/otherskey.json"
+reads "a review comment's app key is read as no key" \
+  "said id=31 thread=7 via=no-key created=2026-11-13T12:00:01Z updated=2026-11-13T12:00:01Z state=none body=words" \
+  reviewCommentsSince "$tmp/appkey.json"
+MITOS_WATCH_TEST=1 refuses "watch read refuses a file that is not UTF-8" 1 \
+  '^watch read: reviews is refused: not valid UTF-8$' read reviews --owner o "$tmp/latin.json"
+
+echo "[{\"total_count\":2,\"check_runs\":[{\"id\":1,\"name\":\"gate\",\"conclusion\":null},{\"id\":2,\"name\":\"lint\",\"conclusion\":\"success\"}]}]" \
+  >"$tmp/checks.json"
+reads "checks: a listed name, another name and a run that has not ended" \
+  "check id=1 name=gate run=pending
+check id=2 name=unlisted run=done:success" checks "$tmp/checks.json"
+jq -c '.[0].total_count = 3' "$tmp/checks.json" >"$tmp/short.json"
+MITOS_WATCH_TEST=1 refuses "checks: a total_count that its pages do not hold refuses the answer" 1 \
+  '^watch read: checks is refused: total_count is 3, but the pages hold 2 check runs$' \
+  read checks --owner o "$tmp/short.json"
+
+pull() {
+  printf '{"number":%s,"user":{"login":"%s"},"state":"open","head":{"sha":"%s"},"labels":[{"name":"b"},{"name":"a,c"},{"name":"b"}],"assignees":[{"login":"o"}]}' \
+    "$1" "$2" "$3"
+}
+page pulls "$(pull 7 o "$sha")" "$(pull 8 someone "$sha")" "$(pull 9 someone short)"
+reads "open pulls: an outside pull that does not read is a refused item, and the rest is read" \
+  "open number=7 author=own login=\"o\" head=$sha labels=[\"a,c\",\"b\"] assignees=[\"o\"]
+open number=8 author=outside login=\"someone\" head=$sha labels=[\"a,c\",\"b\"] assignees=[\"o\"]
+refused open pull 9: [0][2].head.sha: expected 40 hex digits" openPulls "$tmp/pulls.json"
+page ownpull "$(pull 7 o short)"
+MITOS_WATCH_TEST=1 refuses "open pulls: the owner's pull that does not read refuses the answer" 1 \
+  '^watch read: openPulls is refused: \[0\]\[0\]\.head\.sha: expected 40 hex digits$' \
+  read openPulls --owner o "$tmp/ownpull.json"
+
+page nouserpull "$(pull 7 o "$sha" | jq -c '.user = null')"
+reads "open pulls: a pull with no user is read with no login, as an outside pull" \
+  "open number=7 author=outside login=null head=$sha labels=[\"a,c\",\"b\"] assignees=[\"o\"]" \
+  openPulls "$tmp/nouserpull.json"
+MITOS_WATCH_TEST=1 refuses "watch read refuses an empty --owner" 2 '^watch read: --owner is empty$' \
+  read openPulls --owner '' "$tmp/nouserpull.json"
+MITOS_WATCH_TEST=1 refuses "watch argv refuses an empty --owner" 2 '^watch argv: --owner is empty$' \
+  argv main --repo o/r --owner ''
+page nolabels "$(pull 7 o "$sha" | jq -c 'del(.labels)')"
+MITOS_WATCH_TEST=1 refuses "open pulls: the owner's pull with no labels refuses the answer" 1 \
+  '^watch read: openPulls is refused: \[0\]\[0\]\.labels: missing$' \
+  read openPulls --owner o "$tmp/nolabels.json"
+
+closed() {
+  printf '{"number":%s,"user":{"login":"o"},"closed_at":"2026-11-13T12:00:04Z"%s}' "$1" "$2"
+}
+page closed "$(closed 5 ',"pull_request":{"merged_at":"2026-11-13T12:00:04Z"}')" \
+  "$(closed 6 ',"pull_request":{"merged_at":null}')" "$(closed 4 '')" \
+  "$(closed 3 ',"pull_request":{}')"
+reads "closes: merged, closed without a merge, an issue is skipped, no merged_at is refused" \
+  "closed number=5 author=own merged=true at=2026-11-13T12:00:04Z
+closed number=6 author=own merged=false at=2026-11-13T12:00:04Z
+refused close 3: [0][3].pull_request.merged_at: missing" closedIssuesSince "$tmp/closed.json"
+
+page closedbad "$(closed 5 ',"pull_request":{"merged_at":null}')" \
+  "$(closed 6 ',"pull_request":{"merged_at":null}' | jq -c '.user = {}')" \
+  "$(closed 7 ',"pull_request":{"merged_at":null}' | jq -c 'del(.closed_at)')" \
+  "$(closed 8 ',"pull_request":{"merged_at":"soon"}')"
+reads "closes: a close whose user, closed_at or merged_at does not read is a refused item" \
+  "closed number=5 author=own merged=false at=2026-11-13T12:00:04Z
+refused close 6: [0][1].user.login: missing
+refused close 7: [0][2].closed_at: missing
+refused close 8: [0][3].pull_request.merged_at: expected YYYY-MM-DDTHH:MM:SSZ" \
+  closedIssuesSince "$tmp/closedbad.json"
+page closednonumber "$(closed 5 ',"pull_request":{"merged_at":null}' | jq -c 'del(.number)')"
+MITOS_WATCH_TEST=1 refuses "closes: a close with no number refuses the answer" 1 \
+  '^watch read: closedIssuesSince is refused: \[0\]\[0\]\.number: missing$' \
+  read closedIssuesSince --owner o "$tmp/closednonumber.json"
+
+page reviewsmixed "$(review 42 COMMENTED 1 '"first"')" \
+  '{"id":44,"user":{"login":"o"},"state":"COMMENTED","pull_request_url":"https://api.github.com/repos/o/r/pulls/7","body":"words"}' \
+  "$(review 45 APPROVED 3 '""')"
+reads "reviews: one review that does not read is a refused item, and the rest is read" \
+  "said id=42 thread=7 via=no-key created=2026-11-13T12:00:01Z updated=2026-11-13T12:00:01Z state=COMMENTED body=first
+said id=45 thread=7 via=no-key created=2026-11-13T12:00:03Z updated=2026-11-13T12:00:03Z state=APPROVED body=
+refused review 44: [0][1].submitted_at: missing" reviews "$tmp/reviewsmixed.json"
+
+echo "{\"total_count\":1679,\"workflow_runs\":[{\"id\":9,\"head_sha\":\"$sha\",\"status\":\"queued\",\"created_at\":\"$(at 2)\"}]}" \
+  >"$tmp/runs.json"
+reads "runs: one object, read without its total_count" \
+  "run id=9 sha=$sha status=queued created=2026-11-13T12:00:02Z" runs "$tmp/runs.json"
+reads "runsAt reads the same shape" \
+  "run id=9 sha=$sha status=queued created=2026-11-13T12:00:02Z" runsAt "$tmp/runs.json"
+jq -c 'del(.workflow_runs[0].created_at)' "$tmp/runs.json" >"$tmp/runsbad.json"
+MITOS_WATCH_TEST=1 refuses "runs: a run that does not read refuses the answer" 1 \
+  '^watch read: runs is refused: \.workflow_runs\[0\]\.created_at: missing$' \
+  read runs --owner o "$tmp/runsbad.json"
+
+jq -c 'del(.[0].check_runs[0].conclusion)' "$tmp/checks.json" >"$tmp/noconclusion.json"
+MITOS_WATCH_TEST=1 refuses "checks: a run with no conclusion key refuses the answer" 1 \
+  '^watch read: checks is refused: \[0\]\.check_runs\[0\]\.conclusion: missing$' \
+  read checks --owner o "$tmp/noconclusion.json"
+jq -c '. + [{total_count: 3, check_runs: []}]' "$tmp/checks.json" >"$tmp/counts.json"
+MITOS_WATCH_TEST=1 refuses "checks: a page with another total_count refuses the answer" 1 \
+  '^watch read: checks is refused: \[1\]\.total_count: expected 2, as on the first page$' \
+  read checks --owner o "$tmp/counts.json"
+
+pull 7 o "$sha" >"$tmp/pullopen.json"
+reads "pull: an open pull reads as the open list reads it" \
+  "open number=7 author=own login=\"o\" head=$sha labels=[\"a,c\",\"b\"] assignees=[\"o\"]" \
+  pull "$tmp/pullopen.json"
+echo "{\"number\":7,\"user\":{\"login\":\"someone\"},\"state\":\"closed\",\"merged_at\":\"$(at 4)\",\"closed_at\":\"$(at 4)\"}" \
+  >"$tmp/pullmerged.json"
+reads "pull: a merged pull of another login" \
+  "closed number=7 author=outside merged=true at=2026-11-13T12:00:04Z" pull "$tmp/pullmerged.json"
+jq -c '.merged_at = null' "$tmp/pullmerged.json" >"$tmp/pullclosed.json"
+reads "pull: a pull closed without a merge" \
+  "closed number=7 author=outside merged=false at=2026-11-13T12:00:04Z" pull "$tmp/pullclosed.json"
+jq -c 'del(.merged_at)' "$tmp/pullmerged.json" >"$tmp/pullnomerged.json"
+MITOS_WATCH_TEST=1 refuses "pull: a closed pull with no merged_at refuses the answer" 1 \
+  '^watch read: pull is refused: \.merged_at: missing$' read pull --owner o "$tmp/pullnomerged.json"
+jq -c '.state = "draft"' "$tmp/pullmerged.json" >"$tmp/pullstate.json"
+MITOS_WATCH_TEST=1 refuses "pull: another state refuses the answer" 1 \
+  '^watch read: pull is refused: \.state: expected open or closed$' \
+  read pull --owner o "$tmp/pullstate.json"
+
+printf 'HTTP/2.0 200 OK\nContent-Type: application/json\r\nDate: Fri, 13 Nov 2026 12:00:01 GMT\r\n\r\n{"commit":{"sha":"%s"}}' \
+  "$sha" >"$tmp/main.raw"
+reads "main: the Date header and the body are read through the CR LF framing" \
+  "date 2026-11-13T12:00:01Z
+main $sha" main "$tmp/main.raw"
+printf 'HTTP/2.0 200 OK\nContent-Type: application/json\r\n\r\n{"commit":{"sha":"%s"}}' "$sha" \
+  >"$tmp/nodate.raw"
+MITOS_WATCH_TEST=1 refuses "main: an answer with no Date header is refused" 1 \
+  '^watch read: main is refused: no Date header$' read main --owner o "$tmp/nodate.raw"
+printf 'HTTP/2.0 200 OK\nDate: Fri, 13 Nov 2026 12:00:01 GMT\r\nDate: Fri, 13 Nov 2026 12:00:02 GMT\r\n\r\n{"commit":{"sha":"%s"}}' \
+  "$sha" >"$tmp/twodates.raw"
+MITOS_WATCH_TEST=1 refuses "main: an answer with two Date headers is refused" 1 \
+  '^watch read: main is refused: more than one Date header$' read main --owner o "$tmp/twodates.raw"
+printf 'HTTP/2.0 200 OK\nDate: Fri, 13 Nov 2026 12:00:01 GMT\r\n\r\n{"commit":{"sha":"0123456"}}' \
+  >"$tmp/shortmain.raw"
+MITOS_WATCH_TEST=1 refuses "main: a commit SHA that is not 40 hex digits is refused" 1 \
+  '^watch read: main is refused: \.commit\.sha: expected 40 hex digits$' \
+  read main --owner o "$tmp/shortmain.raw"
+
+argv() {
+  local name=$1 want=$2 got=0
+  shift 2
+  MITOS_WATCH_TEST=1 "$bin" watch argv "$@" >"$tmp/out" 2>"$tmp/err" || got=$?
+  if [ "$got" != 0 ] || [ -s "$tmp/err" ] || [ "$(tr '\n' ' ' <"$tmp/out")" != "$want " ]; then
+    bad "$name" "exit $got, stdout: $(tr '\n' ' ' <"$tmp/out")" "want: $want" "stderr: $(head -n 3 "$tmp/err")"
+    return
+  fi
+  ok "$name"
+}
+while IFS=$'\t' read -r route want; do
+  argv "argv: $route is $want" "$want" \
+    "$route" --repo o/r --owner o --since 2026-11-13T12:00:01Z --pr 7 --sha "$sha"
+done <<ROUTES
+main	api --include repos/o/r/branches/main
+runs	api repos/o/r/actions/workflows/ci.yml/runs?per_page=100
+openPulls	api --paginate --slurp repos/o/r/pulls?state=open&per_page=100
+closedIssuesSince	api --paginate --slurp repos/o/r/issues?state=closed&sort=updated&direction=desc&since=2026-11-13T12:00:01Z&per_page=100
+issueCommentsSince	api --paginate --slurp repos/o/r/issues/comments?since=2026-11-13T12:00:01Z&per_page=100
+reviewCommentsSince	api --paginate --slurp repos/o/r/pulls/comments?since=2026-11-13T12:00:01Z&per_page=100
+checks	api --paginate --slurp repos/o/r/commits/$sha/check-runs?per_page=100
+reviews	api --paginate --slurp repos/o/r/pulls/7/reviews?per_page=100
+runsAt	api repos/o/r/actions/workflows/ci.yml/runs?head_sha=$sha&per_page=5
+pull	api repos/o/r/pulls/7
+ROUTES
+MITOS_WATCH_TEST=1 refuses "argv: a repo name with a dot-dot part is refused" 2 \
+  '^watch argv needs --owner <login> and --repo <owner/name>$' argv main --repo ../r --owner o
+MITOS_WATCH_TEST=1 refuses "argv: a short SHA is refused" 2 \
+  '^watch argv: the route, or a flag it needs, does not read$' \
+  argv checks --repo o/r --owner o --pr 7 --sha 0123456
+MITOS_WATCH_TEST=1 refuses "argv: a Since route with no --since is refused" 2 \
+  '^watch argv: the route, or a flag it needs, does not read$' \
+  argv issueCommentsSince --repo o/r --owner o
+for name in o/r/x 'o/r?x' 'o/r#x' 'o/r x' 'o/r%2fx' 'o/r&x' 'o/r=x' 'o/r:x' o/. /r o; do
+  MITOS_WATCH_TEST=1 refuses "argv: the repo name $name is refused" 2 \
+    '^watch argv needs --owner <login> and --repo <owner/name>$' argv main --repo "$name" --owner o
+done
+nohead() {
+  MITOS_WATCH_TEST=1 refuses "argv: checks with --pr $1 --sha $2 is refused" 2 \
+    '^watch argv: the route, or a flag it needs, does not read$' \
+    argv checks --repo o/r --owner o --pr "$1" --sha "$2"
+}
+nohead 7/x "$sha"
+nohead -7 "$sha"
+nohead 7 "${sha%??}/x"
+nohead 7 "${sha%?}G"
+MITOS_WATCH_TEST=1 refuses "argv: a time of another shape is refused" 2 \
+  '^watch argv: the route, or a flag it needs, does not read$' \
+  argv closedIssuesSince --repo o/r --owner o --since '2026-11-13T12:00:01+00:00'
+MITOS_WATCH_TEST=1 refuses "argv: 30 February is refused" 2 \
+  '^watch argv: the route, or a flag it needs, does not read$' \
+  argv closedIssuesSince --repo o/r --owner o --since 2026-02-30T12:00:01Z
+
+captured="$root/gate/watch-fixtures/routes"
+login=kitimark
+cat >"$tmp/lines.jq" <<'JQ'
+def author: if .user.login == $o then "own" else "outside" end;
+def names(f): map(f) | unique | tojson;
+def said(thread; via; created; updated; state):
+  select(.user.login == $o)
+  | "said id=\(.id) thread=\(thread | split("/") | last) via=\(via) created=\(created) updated=\(updated) state=\(state)";
+def open:
+  "open number=\(.number) author=\(author) login=\(.user.login | tojson) head=\(.head.sha) labels=\(.labels | names(.name)) assignees=\(.assignees | names(.login))";
+if $route == "issueCommentsSince" then
+  .[][] | said(.issue_url; .performed_via_github_app | if . == null then "null" else "app:\(.slug)" end;
+    .created_at; .updated_at; "none")
+elif $route == "reviewCommentsSince" then
+  .[][] | said(.pull_request_url; "no-key"; .created_at; .updated_at; "none")
+elif $route == "reviews" then
+  .[][] | select(.state != "PENDING")
+  | said(.pull_request_url; "no-key"; .submitted_at; .submitted_at; .state)
+elif $route == "closedIssuesSince" then
+  .[][] | select(has("pull_request"))
+  | "closed number=\(.number) author=\(author) merged=\(.pull_request.merged_at != null) at=\(.closed_at)"
+elif $route == "openPulls" then .[][] | open
+elif $route == "pull" then select(.state == "open") | open
+elif $route == "runs" or $route == "runsAt" then
+  .workflow_runs[] | "run id=\(.id) sha=\(.head_sha) status=\(.status) created=\(.created_at)"
+elif $route == "checks" then
+  .[].check_runs[]
+  | "check id=\(.id) name=\(.name | if IN("gate", "prove", "scorecard-comment", "CodeRabbit") then . else "unlisted" end) run=\(.conclusion | if . == null then "pending" else "done:\(.)" end)"
+else error("no such route") end
+JQ
+for route in runs openPulls closedIssuesSince issueCommentsSince reviewCommentsSince checks reviews \
+  runsAt pull; do
+  name="routes/$route.json: every item reads, and the lines are the ones a jq of the same file gives"
+  got=0
+  MITOS_WATCH_TEST=1 "$bin" watch read "$route" --owner "$login" "$captured/$route.json" \
+    >"$tmp/out" 2>"$tmp/err" || got=$?
+  jq -r --arg o "$login" --arg route "$route" -f "$tmp/lines.jq" "$captured/$route.json" \
+    >"$tmp/want" 2>>"$tmp/err"
+  if [ "$got" = 0 ] && [ ! -s "$tmp/err" ] && [ -s "$tmp/want" ] &&
+    sed 's/ body=.*$//' "$tmp/out" | cmp -s - "$tmp/want"; then
+    ok "$name"
+  else
+    bad "$name" "exit $got, stderr: $(head -n 3 "$tmp/err")" \
+      "$(sed 's/ body=.*$//' "$tmp/out" | diff - "$tmp/want" | head -n 6)"
+  fi
+done
+name="routes/main.raw keeps the CR bytes of its two header lines and of the empty line"
+if [ "$(grep -a -c $'\r$' "$captured/main.raw")" = 3 ] &&
+  [ "$(sed -n '2,3p' "$captured/main.raw" | grep -a -c -E $'^(Content-Type|Date): .*\r$')" = 2 ] &&
+  [ "$(sed -n '4p' "$captured/main.raw")" = $'\r' ]; then
+  ok "$name"
+else
+  bad "$name" "$(head -n 4 "$captured/main.raw" | cat -A)"
+fi
+reads "routes/main.raw: the captured --include answer reads through frame" \
+  "date 2026-11-28T20:03:02Z
+main eb093a367e8c7c0847796af30bdbd31eb69d5819" main "$captured/main.raw"
+name="routes/ names no session, token, machine path or email"
+if grep -r -a -E -l 'claude\.ai/code/|session_|gh[pousr]_|github_pat_|Bearer |/home/|/tmp/|[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.[A-Za-z]{2,}' \
+  "$captured" >"$tmp/out"; then
+  bad "$name" "$(cat "$tmp/out")"
+else
+  ok "$name"
+fi
+
 audit() {
-  printf 'import MitosGate.Watch\n\n%s\n\n#eval show Lean.CoreM Unit from do\n  for n in ← MitosGate.WatchAudit.auditedStatements do IO.println n\n' \
+  printf 'import MitosGate.Watch\nimport MitosGate.Watch.Gh\n\n%s\n\n#eval show Lean.CoreM Unit from do\n  for n in ← MitosGate.WatchAudit.auditedStatements do IO.println n\n' \
     "$1" >"$tmp/Audit.lean"
   (cd "$root" && lake env lean "$tmp/Audit.lean") >"$tmp/audit" 2>"$tmp/err"
 }
@@ -222,8 +533,10 @@ name="Watch.olean is in the build of mitos-gate"
 if [ -f "$root/.lake/build/lib/lean/MitosGate/Watch.olean" ]; then ok "$name"; else bad "$name"; fi
 
 statements=(AnAppPostIsNeverWords AnswersAsLandUnlessTyped ExcerptIsOneLine
-  ReviewRoutesAreNeverTyped SpeaksAsLandUnlessTyped TypedIsAlwaysWords
-  TypedOnlyFromAnIssueCommentWithNoApp TypedWordsAreListedUntilAnswered)
+  HeadsComeFromOpenPulls IsoReadsBack NamesOfIgnoresOrderAndRepeats OnlyRestReads
+  OutsidePullsAreNeverRead PollCallsBounded ReviewRoutesAreNeverTyped SegmentsAreSafe
+  SpeaksAsLandUnlessTyped TypedIsAlwaysWords TypedOnlyFromAnIssueCommentWithNoApp
+  TypedWordsAreListedUntilAnswered)
 name="the audit finds a theorem for each of the ${#statements[@]} statements, and no other statement"
 got=0
 audit '' || got=$?
@@ -245,6 +558,25 @@ def Planted : Prop := n = n
 theorem planted : Planted n := rfl
 end
 end MitosGate.Watch'
+planted "the audit refuses a statement whose type is another name for Prop" \
+  'the statement MitosGate\.Watch\.Planted has no theorem$' \
+  'abbrev Claim := Prop
+def MitosGate.Watch.Planted : Claim := True'
+planted "the audit refuses a predicate whose type is another name for Prop" \
+  'MitosGate\.Watch\.Planted is a definition into Prop that takes arguments: ' \
+  'abbrev Claim := Prop
+def MitosGate.Watch.Planted (n : Nat) : Claim := n = n'
+planted "the audit refuses a predicate whose type is another name for a function into Prop" \
+  'MitosGate\.Watch\.Planted is a definition into Prop that takes arguments: ' \
+  'abbrev Claims := Nat → Prop
+def MitosGate.Watch.Planted : Claims := fun n => n = n'
+planted "the audit refuses an inductive predicate" \
+  'MitosGate\.Watch\.Planted is a definition into Prop that takes arguments: ' \
+  'inductive MitosGate.Watch.Planted : Nat → Prop
+  | zero : Planted 0'
+planted "the audit refuses an opaque statement" \
+  'the statement MitosGate\.Watch\.Planted has no theorem$' \
+  'opaque MitosGate.Watch.Planted : Prop'
 planted "the audit refuses a private theorem with sorry" \
   '_private\..*\.MitosGate\.Watch\.planted depends on the axiom sorryAx$' \
   'namespace MitosGate.Watch
@@ -253,6 +585,19 @@ end MitosGate.Watch'
 planted "the audit refuses an axiom" \
   'MitosGate\.Watch\.planted depends on the axiom MitosGate\.Watch\.planted$' \
   'axiom MitosGate.Watch.planted : False'
+
+name="Watch.lean runs the audit when it is built: a copy with an axiom planted does not build"
+awk '!done && NR > 1 && !/^import / { print "axiom MitosGate.Watch.planted : False"; done = 1 }
+  { print }' "$root/gate/MitosGate/Watch.lean" >"$tmp/WatchCopy.lean"
+got=0
+(cd "$root" && lake env lean "$tmp/WatchCopy.lean") >"$tmp/audit" 2>"$tmp/err" || got=$?
+if [ "$got" != 0 ] && [ "$(grep -c ': error: ' "$tmp/audit")" = 1 ] &&
+  grep -qE ': error: MitosGate\.Watch\.planted depends on the axiom MitosGate\.Watch\.planted$' \
+    "$tmp/audit"; then
+  ok "$name"
+else
+  bad "$name" "exit $got" "$(head -n 20 "$tmp/audit" "$tmp/err")"
+fi
 
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]

@@ -1,4 +1,6 @@
+import Lean.Meta.Basic
 import MitosGate.Watch.Time
+import MitosGate.Watch.Route
 import MitosGate.Watch.Voice
 import MitosGate.Watch.Observe
 
@@ -6,7 +8,11 @@ namespace MitosGate.WatchAudit
 
 open Lean
 
-def predicates : List Name := []
+def predicates : List Name := [``MitosGate.Watch.SafeSegment]
+
+def propArity? (type : Expr) : Meta.MetaM (Option Nat) :=
+  Meta.forallTelescopeReducing type fun xs body => do
+    return if (← Meta.whnfD body) == .sort .zero then some xs.size else none
 
 def auditedStatements : CoreM (Array Name) := do
   let standard := [``propext, ``Classical.choice, ``Quot.sound]
@@ -18,9 +24,9 @@ def auditedStatements : CoreM (Array Name) := do
     throwError "no fixture theorem found"
   let mut found : Array Name := #[]
   for (n, c) in everything do
-    let .defnInfo d := c | continue
-    unless d.type.getForallBody == .sort .zero do continue
-    if d.type == .sort .zero then
+    unless c matches .defnInfo _ | .inductInfo _ | .opaqueInfo _ do continue
+    let some arity ← (propArity? c.type).run' | continue
+    if arity == 0 then
       unless theorems.any (fun (_, t) => t.type.isConstOf n) do
         throwError "the statement {n} has no theorem"
       found := found.push n
