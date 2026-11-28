@@ -2,57 +2,29 @@ import MitosGate.Apps
 import MitosGate.Provenance.Decode
 import MitosGate.Speech.Comment
 
-/-!
-# Who authored a pull request, from the app that opened it
-
-GitHub names the app that opened a pull request (`performed_via_github_app.slug` on its issue
-route), and the app that posted each issue comment. No agent can set either for another agent.
-
-* A pull request that the `claude` app opened takes its author from the root's record, whose
-  provider must be `claude`.
-* A pull request that an outside app opened takes its author from that app's newest claim: an
-  unedited comment through the same app, from the owner's login or the app's own bot, holding one
-  `mitos-protocol` record `{"v":1,"kind":"author","task":<this pull>,"head":<sha>,"model":<id>}`.
-  The provider is the app's row and the actor its slug, so the agent chooses only the head and the
-  model. A record author beside it holds. A bot app's head must be a push by that bot.
-* Any other opener holds: an unread read, a hand-opened pull request, another login's pull request,
-  an app outside the list.
-
-`authorOf` then checks, as for every author, that the head carries to the current head, so a
-push by anyone but the updater after the claim leaves no author until the agent claims again.
--/
-
 namespace MitosGate.Provenance.Outside
 
 open Land (Sha Pr)
 
-/-- What the pull request's issue route says opened it. -/
 inductive Opener
-  /-- The owner's pull request, opened through this app. -/
   | app (slug : String)
-  /-- The owner's pull request, with `performed_via_github_app: null`: a token that is no app's. -/
   | hand
-  /-- Another login's pull request. -/
   | stranger
-  /-- The read failed or is not of its route's shape. -/
   | unread
   deriving DecidableEq, Repr
 
-/-- Everything `resolve` reads besides the record entry. -/
 structure Seen where
   owner : String
   opener : Opener
   comments : List Speech.Comment
   pushes : List Carry.Push
 
-/-- Why a pull request has no author fact. Each one holds. -/
 inductive Why
   | openerUnread | hand | stranger | unknownApp
   | unrecorded | notClaude
   | recordBesideClaims | unclaimed | modelMissing | modelRefused | unwitnessed
   deriving DecidableEq, Repr
 
-/-- The reason the hook and the snapshot print, which fits the hook's `^[a-z][a-z0-9-]{0,39}$`. -/
 def Why.name : Why → String
   | .openerUnread => "opener-unread"
   | .hand => "opener-without-app"
@@ -66,7 +38,6 @@ def Why.name : Why → String
   | .modelRefused => "claim-model-refused"
   | .unwitnessed => "claim-head-not-the-bots"
 
-/-- One author claim: the comment that made it, its head, and its model as written. -/
 structure Claim where
   said : Nat
   head : Sha
@@ -75,7 +46,6 @@ structure Claim where
 
 def keys : List (List Char) := ["v", "kind", "task", "head", "model"].map String.toList
 
-/-- The author record in a fence body, for this pull request. A missing `model` is `none`. -/
 def record? (pr : Pr) (cs : List Char) : Option Claim :=
   match Speech.fields? cs with
   | none => none
@@ -90,7 +60,6 @@ def record? (pr : Pr) (cs : List Char) : Option Claim :=
         if k == "author".toList && t == pr then some ⟨0, h, some (String.ofList m)⟩ else none
       | _, _, _, _, _ => none
 
-/-- A comment that is this app's claim on this pull request. -/
 def claim? (owner : String) (pr : Pr) (a : Apps.App) (c : Speech.Comment) : Option Claim :=
   if c.slug != some a.slug || !a.speaksAs owner c.login || c.updated != c.created then none
   else
@@ -103,7 +72,6 @@ def claim? (owner : String) (pr : Pr) (a : Apps.App) (c : Speech.Comment) : Opti
 def claims (owner : String) (pr : Pr) (a : Apps.App) (cs : List Speech.Comment) : List Claim :=
   cs.filterMap (claim? owner pr a)
 
-/-- The claim with the greatest comment id. -/
 def newest : List Claim → Option Claim
   | [] => none
   | c :: cs =>
@@ -111,7 +79,6 @@ def newest : List Claim → Option Claim
     | none => some c
     | some d => if d.said < c.said then some c else some d
 
-/-- The claim's identity: the app's provider, its slug as actor, the claimed model. -/
 def identity (a : Apps.App) (c : Claim) : Except Why Identity :=
   match c.model, a.models with
   | none, .vendor => .ok ⟨a.provider, a.slug, none, none⟩
@@ -121,8 +88,6 @@ def identity (a : Apps.App) (c : Claim) : Except Why Identity :=
       .ok ⟨a.provider, a.slug, some m, none⟩
     else .error .modelRefused
 
-/-- A bot app's head is the commit one of its own pushes left. An owner-account app's pushes
-are the owner's on GitHub, so they witness nothing. -/
 def witnessed (a : Apps.App) (pushes : List Carry.Push) (h : Sha) : Bool :=
   match a.account with
   | .owner => true
@@ -153,8 +118,6 @@ def resolve (s : Seen) (r : PullRecord) : Except Why PullFact :=
       | some a =>
         if r.author.isSome then .error .recordBesideClaims
         else (claimed s r.number a).map fun f => ⟨r.number, f, r.verdicts⟩
-
-/-! ## Statements -/
 
 theorem mem_claims {owner : String} {pr : Pr} {a : Apps.App} {cs : List Speech.Comment} {cl : Claim} :
     cl ∈ claims owner pr a cs ↔ ∃ c ∈ cs, claim? owner pr a c = some cl := by
@@ -236,7 +199,6 @@ theorem claimed_ok {s : Seen} {pr : Pr} {a : Apps.App} {f : AuthorFact}
         exact ⟨cl, newest_mem hn, rfl, hid, hh, hm, hw⟩
       · cases h
 
-/-- The resolved provider is the opener's: `claude` for the `claude` app, the row's otherwise. -/
 theorem providerIsTheOpener {s : Seen} {r : PullRecord} {f : PullFact} (h : resolve s r = .ok f) :
     (s.opener = .app Apps.claude ∧ f.author.identity.provider = "claude") ∨
       ∃ a ∈ Apps.outside, s.opener = .app a.slug ∧ f.author.identity.provider = a.provider := by
@@ -276,9 +238,6 @@ theorem claudeOnlyFromTheClaudeApp {s : Seen} {r : PullRecord} {f : PullFact}
   · exact ho
   · exact absurd (hpa.symm.trans hp) (Apps.notClaude_of_mem ha).2
 
-/-- A non-Claude author is exactly the opener app's newest claim. The record names no author, the
-claim is an unedited comment through that app from a login that speaks for it, the head and the
-model are the claim's, and the provider and actor are the app's. -/
 theorem outsideAuthorIsAClaim {s : Seen} {r : PullRecord} {f : PullFact}
     (h : resolve s r = .ok f) (hp : f.author.identity.provider ≠ "claude") :
     ∃ a ∈ Apps.outside, s.opener = .app a.slug ∧ r.author = none ∧ f.number = r.number ∧
@@ -319,7 +278,6 @@ theorem outsideAuthorIsAClaim {s : Seen} {r : PullRecord} {f : PullFact}
             refine ⟨a, hm.1, by rw [hs, hm.2], by simpa using hr, rfl, rfl, c, hc, h1, h2, h3, cl, hcc,
               hh, hid, hw⟩
 
-/-- A non-Claude author's model, when it has one, is an outside model: never a Claude key. -/
 theorem outsideModelIsNeverClaude {s : Seen} {r : PullRecord} {f : PullFact} {m : String}
     (h : resolve s r = .ok f) (hp : f.author.identity.provider ≠ "claude")
     (hm : f.author.identity.actualModel = some m) :
@@ -354,7 +312,6 @@ theorem outsideModelIsNeverClaude {s : Seen} {r : PullRecord} {f : PullFact} {m 
             have hpv : af.identity.provider = a.provider := by simp [hid]
             exact ⟨by rw [hpv]; exact ho, ModelIdentity.outsideModelIsNotClaude ho⟩
 
-/-- A harness app's author always names its model. -/
 theorem harnessNamesItsModel {s : Seen} {r : PullRecord} {f : PullFact} {a : Apps.App}
     (h : resolve s r = .ok f) (ha : a ∈ Apps.outside) (hs : s.opener = .app a.slug)
     (hh : a.models = .harness) : f.author.identity.actualModel.isSome = true := by
@@ -370,7 +327,6 @@ theorem harnessNamesItsModel {s : Seen} {r : PullRecord} {f : PullFact} {a : App
       obtain ⟨cl, -, -, hid, hmod, -⟩ := claimed_ok hcl
       simpa [hid] using hmod hh
 
-/-- A bot app's author head is the commit one of that bot's pushes left. -/
 theorem botHeadWasPushedByTheBot {s : Seen} {r : PullRecord} {f : PullFact} {a : Apps.App}
     {b : String} (h : resolve s r = .ok f) (ha : a ∈ Apps.outside) (hs : s.opener = .app a.slug)
     (hb : a.account = .bot b) :
@@ -389,14 +345,12 @@ theorem botHeadWasPushedByTheBot {s : Seen} {r : PullRecord} {f : PullFact} {a :
       obtain ⟨p, hp, ⟨h1, h2⟩, h3⟩ := hw
       exact ⟨p, hp, by rw [h1, hh], h2, h3⟩
 
-/-- On an outside app's pull request, a record that names an author holds, whatever the claims. -/
 theorem recordBesideClaimsHolds {s : Seen} {r : PullRecord} {a : Apps.App}
     (ha : a ∈ Apps.outside) (hs : s.opener = .app a.slug) (hr : r.author.isSome = true) :
     resolve s r = .error .recordBesideClaims := by
   have hne : (a.slug == Apps.claude) = false := by simpa using (Apps.notClaude_of_mem ha).1
   simp [resolve, hs, hne, Apps.find?_self a ha, hr]
 
-/-- Without the owner's pull request opened through a known app, nothing is an author. -/
 theorem withoutAnAppNothingIsAnAuthor (s : Seen) (r : PullRecord)
     (hs : s.opener = .unread ∨ s.opener = .hand ∨ s.opener = .stranger) :
     (resolve s r).toOption = none := by
@@ -415,7 +369,6 @@ theorem claim?_edited {owner : String} {pr : Pr} {a : Apps.App} {c : Speech.Comm
     (h : c.updated ≠ c.created) : claim? owner pr a c = none := by
   simp [claim?, h]
 
-/-- Comments through any other app, or through none, are no input. -/
 theorem otherAppsCannotClaim (owner : String) (pr : Pr) (a : Apps.App) (cs : List Speech.Comment) :
     claims owner pr a (cs.filter (·.slug == some a.slug)) = claims owner pr a cs := by
   unfold claims
@@ -428,7 +381,6 @@ theorem otherAppsCannotClaim (owner : String) (pr : Pr) (a : Apps.App) (cs : Lis
         claim?_otherApp hc]
       exact ih
 
-/-- Edited comments are no input. -/
 theorem editsCannotClaim (owner : String) (pr : Pr) (a : Apps.App) (cs : List Speech.Comment) :
     claims owner pr a (cs.filter fun c => c.updated == c.created) = claims owner pr a cs := by
   unfold claims

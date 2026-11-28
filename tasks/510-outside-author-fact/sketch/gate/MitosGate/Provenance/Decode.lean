@@ -8,14 +8,11 @@ namespace MitosGate.Provenance
 open Lean (Json)
 open Land (Sha Pr Teammate Author Verdict Result Obs)
 
-/-- One pull request's entry in the record. The author is left out for a pull request that an
-outside agent's app opened, whose author comes from that app's claim (`Outside.resolve`). -/
 structure PullRecord where
   number : Pr
   author : Option AuthorFact
   verdicts : List VerdictFact
 
-/-- The fact the record states by itself, when it names the author. -/
 def PullRecord.recorded? (r : PullRecord) : Option PullFact :=
   r.author.map fun a => ⟨r.number, a, r.verdicts⟩
 
@@ -42,8 +39,6 @@ private def token (s : String) (limit : Nat) : Bool :=
   !s.isEmpty && s.length ≤ limit && s.toList.all (fun c =>
     c.isLower || c.isDigit || c == '-' || c == '_' || c == '.')
 
-/-- A model id the record or a claim may carry for a provider: one token, a model that keys, no
-bare family or vendor name, and a Claude model only under `claude` as one `claudeKey` reads. -/
 def actualOk (provider s : String) : Bool :=
   token s 128 && (ModelIdentity.key provider s).isSome &&
     !["opus", "sonnet", "haiku", "fable", "gpt", "codex", "grok", "claude"].contains s &&
@@ -108,8 +103,6 @@ private def verdict (repo : String) (n : Nat) (j : Json) : Except String Verdict
 private def consistentActors (xs : List Identity) : Bool :=
   xs.all fun a => xs.all fun b => a.actor != b.actor || a.provider == b.provider
 
-/-- A missing `author` key leaves the author out. `"author": null` stays malformed, so absence has
-one spelling. -/
 private def pull (repo : String) (j : Json) : Except String PullRecord := do
   fields j ["number", "author", "verdicts"]
   let n ← (← get j "number").getNat?.mapError fun _ => "invalid pull number"

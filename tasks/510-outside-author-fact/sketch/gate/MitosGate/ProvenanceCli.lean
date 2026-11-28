@@ -44,8 +44,6 @@ private def localId (main head : Sha) : IO (Option String) := do
     | .error _ => return none
   catch _ => return none
 
-/-- The issue comments are read only for an outside app's pull request, the only kind whose author
-they give, so a `claude` pull request parses no thread. -/
 private def finalValue (dir : System.FilePath) (owner : String) (main : Sha) (p : Snapshot.Pull)
     (e : Provenance.PullRecord) : IO Json := do
   let some filesJ ← read dir s!"files-{p.number}"
