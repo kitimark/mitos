@@ -2,18 +2,6 @@ import Lean.Data.Json
 import MitosGate.LandCloses
 import MitosGate.Util
 
-/-!
-# `mitos-gate land-closes`: the issues a land merge closes
-
-`mitos-gate land-closes <owner/name> <pull.json> [<issues-dir>]` reads one pull request, as the
-REST pull request routes return it, and prints one line, `{"pr": <n>, "named": [...]}`: the issue
-numbers its body closes (`LandCloses.named`). With `<issues-dir>`, which holds
-`issue-<n>.json` for a named `<n>` as `repos/<owner>/<name>/issues/<n>` returns it, the line
-also has `"closes"`, the named numbers whose read is an open issue of this repository
-(`LandCloses.closes`). A named number without its file is one that route did not find, and it is
-not closed. A file that is not of its shape is refused with exit 1. A usage error is exit 2.
--/
-
 open Lean (Json)
 
 namespace MitosGate.LandClosesCli
