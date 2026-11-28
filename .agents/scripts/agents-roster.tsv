@@ -14,7 +14,7 @@ in-your-own-words	mirror	claude	explicit	vendored	-	-
 interrogate	rewrite	none	explicit	kept	-	f7e5884acc2af686455006804e8588201f21a18213fe7772c1b1670902432190
 ketchup	rewrite	none	explicit	kept	-	4244311187b0c6a732aa2037cfe0758c9a5091af1e6cb762766a192f378e8d94
 ketchup-video	mirror	agents	explicit	vendored	-	-
-kitimark-mode	rewrite	none	named	kept	-	a1b437e21693d6c988c52efeddede4eebfca55aeb0c32c2ce8c7fe206de4b0b7
+kitimark-mode	rewrite	none	named	kept	-	84d00e6a4f3e183be2b10b9450de5c38f93b5e60b820c121740fb44a98d5d6cb
 maintain-formal-verification-skill	mirror	agents	explicit	vendored	-	-
 maintain-verification-skill	rewrite	none	explicit	kept	-	-
 make-bot-ui	mirror	agents	explicit	vendored	-	-
@@ -47,7 +47,7 @@ principle-subtract-before-you-add	mirror	claude	explicit	vendored	-	-
 principle-test-behavior-not-implementation	mirror	claude	explicit	vendored	-	-
 principle-type-system-discipline	mirror	claude	explicit	kept	-	-
 recall	mirror	agents	explicit	vendored	-	-
-reflect	rewrite	none	explicit	kept	-	3d8ff63b55ca689193a79e414a7e7f4953d7e1d30aee30a1dfd56aae1e082db4
+reflect	rewrite	none	explicit	kept	-	75b05294e519b3544f181930465eb9da510ce020f2223857b2f9d5d72af9df68
 setup-pstack	mirror	agents	open	vendored	-	-
 sharpen	mirror	agents	explicit	vendored	-	-
 show-me-your-work	rewrite	none	explicit	kept	-	5c4266b273bf08c2860382d28533ee965866e65d0f0dc7322ae00fb18acc1c62

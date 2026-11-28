@@ -533,8 +533,9 @@ rely on both.
 ## What stays with the user
 
 For the paths in the first three bullets, the user keeps the approval: the `spec-approved` label
-where one is needed, and the merge. Agents start, build and verify work on those paths without
-asking first, except a step that Outside the repo keeps.
+where one is needed, and the merge, except the issue-link PRs the merge bullet below names. Agents
+start, build and verify work on those paths without asking first, except a step that Outside the
+repo keeps.
 
 - **Spec approval.** The `spec-approved` label stays with the user. PRs that change
   `statements.lock`, `models.lock`, `core/Mitos/Core.lean`, `core/Mitos/Core/`, `core/Challenge/`
@@ -651,8 +652,9 @@ an agent lists go in its report to the root, not in a post. The routes are in **
   plan, each with its own issue. The tracker body lists those issue links instead of checkboxes.
   When a merge, a plan or a close replaces an open proposal, an agent closes or re-scopes that
   proposal with a link to what replaced it. The root unassigns the user only when nothing left on
-  the item needs them, and otherwise posts a new catch-up for what is left. For an item assigned
-  to the user, a merge or close counts as replacing it only when it settles the item's call.
+  the item needs them, and otherwise posts a new catch-up for what is left. An item may hold a call
+  left to the user, whether the user is assigned or the call waits in its milestone's `Next up`
+  line. A merge or close counts as replacing such an item only when it settles that call.
 - **Plan-time designs.** When a plan or a tracker lands, the Architect (see Roles) writes a task
   file from `tasks/TEMPLATE.md` for each open row, Design block included. The row's issue links
   that file. The design stays in that file or the issue body (`.agents/skills/architect/SKILL.md`,
