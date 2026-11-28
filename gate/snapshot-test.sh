@@ -875,9 +875,15 @@ unread_answer "unread protection beside a /land typed before a push: both are na
   "Held at $q1: a read failed (unread protection), and $q1 is new content since your /land. Comment /land $q1 to go on."
 fresh
 said9 "$(owner9 9001 08:00:00 /land)"
+jq -n '[[{filename: "core/Mitos/Core/Graph.lean"}]]' >"$d/files-9.json"
 rm "$d/protection.json"
-unread_answer "unread protection beside a bare /land on a kept path: both are named" '"unnamed"' \
+unread_answer "unread protection beside a bare /land on a spec path: both are named" '"unnamed"' \
   "Held at $q1: a read failed (unread protection), and this PR touches a path you keep, which your /land does not approve. Comment /land $q1 to go on."
+fresh
+said9 "$(owner9 9001 08:00:00 /land)"
+rm "$d/protection.json"
+unread_answer "unread protection beside a bare /land on a kept path: the /land stands, and no new comment is needed" '"stands"' \
+  "Held at $q1: a read failed (unread protection). The next run reads again, so no new comment is needed."
 fresh
 said9 "$land9, $(owner9 9002 08:01:00 wait)"
 rm "$d/activity-9.json"

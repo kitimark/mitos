@@ -72,8 +72,12 @@ theorem anEditIsNotedBesideAFailedRead :
 theorem aLandBeforeAPushIsNotedBesideAFailedRead :
     wordsAt (withActivity (⟨"2026-11-14T08:30:00Z", "push", owner, hB, hC⟩ :: pushes))
       { pull with head := hC } = (some .stale, .held) := by decide +kernel
-theorem aBareLandOnAKeptPathIsNotedBesideAFailedRead :
-    wordsAt (withComments [{ land with body := "/land" }]) = (some .unnamed, .held) := by
+theorem aBareLandOnASpecPathIsNotedBesideAFailedRead :
+    wordsAt { withComments [{ land with body := "/land" }] with
+      files := some ["core/Mitos/Core/Graph.lean"] } = (some .unnamed, .held) := by
+  decide +kernel
+theorem aBareLandOnAKeptPathStandsBesideAFailedRead :
+    wordsAt (withComments [{ land with body := "/land" }]) = (some .stands, .held) := by
   decide +kernel
 theorem noOwnerWordIsNotedBesideAFailedRead :
     wordsAt (withComments [question]) = (some .none, .held) := by decide +kernel
