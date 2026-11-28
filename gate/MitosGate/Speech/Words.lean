@@ -77,12 +77,13 @@ def OwnerLandIsTyped : Prop :=
       footer c.body.toList = false ∧ m.said = 2 * c.id ∧
       ∃ arg, ownerLines c.body.toList = .ok [.land arg] ∧ target x pushes c.created arg = some m.about
 
-def ApprovalIsTypedAndNamed : Prop :=
+def ApprovalIsTypedAndPinned : Prop :=
   ∀ (x : Ctx) cs pushes b m, Word.ownerLand m ∈ (words x cs pushes b).1 → m.approves = true →
     ∃ c ∈ cs, c.login = x.owner ∧ c.slug = none ∧ c.updated = c.created ∧
       footer c.body.toList = false ∧ m.said = 2 * c.id ∧ onlyWords c.body.toList = true ∧
-      ∃ arg, arg ≠ [] ∧ ownerLines c.body.toList = .ok [.land arg] ∧
-        resolve x.known arg = some m.about
+      ∃ arg, ownerLines c.body.toList = .ok [.land arg] ∧
+        ((arg = [] ∧ x.requiresSpec = false ∧ headAt pushes c.created = some m.about) ∨
+          (arg ≠ [] ∧ resolve x.known arg = some m.about))
 
 def TypedCommentIsAWord : Prop :=
   ∀ (x : Ctx) cs pushes b (c : Comment), c ∈ cs → typed x c = true →
@@ -392,15 +393,19 @@ theorem ownerLandIsTyped : OwnerLandIsTyped := by
   obtain ⟨arg, hl, ht, -⟩ := ownerRead_land hr
   exact ⟨c, hc, ho, hs, hu, ownerLines_footer hl, hsaid, arg, hl, ht⟩
 
-theorem approvalIsTypedAndNamed : ApprovalIsTypedAndNamed := by
+theorem approvalIsTypedAndPinned : ApprovalIsTypedAndPinned := by
   intro x cs pushes b m hm ha
   obtain ⟨c, hc, ho, hs, hu, hr, hsaid⟩ := ownerLand_read hm
   obtain ⟨arg, hl, ht, hap⟩ := ownerRead_land hr
   rw [ha] at hap
   have hap' := hap.symm
-  simp only [Bool.and_eq_true, decide_eq_true_eq] at hap'
-  exact ⟨c, hc, ho, hs, hu, ownerLines_footer hl, hsaid, hap'.2, arg, hap'.1, hl,
-    target_named hap'.1 ht⟩
+  simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq, Bool.not_eq_true'] at hap'
+  refine ⟨c, hc, ho, hs, hu, ownerLines_footer hl, hsaid, hap'.2, arg, hl, ?_⟩
+  rcases target_pinned ht with ⟨he, hh⟩ | hn
+  · rcases hap'.1 with hne | hb
+    · exact absurd he hne
+    · exact .inl ⟨he, hb, hh⟩
+  · exact .inr hn
 
 theorem typedCommentIsAWord : TypedCommentIsAWord := by
   intro x cs pushes b c hc ht

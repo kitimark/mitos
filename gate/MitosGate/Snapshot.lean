@@ -15,6 +15,7 @@ open Lean in
   if fixtures.isEmpty then throwError "no fixture theorem found"
   for n in [``failedReadHolds, ``enforcedNeedsProtection, ``updatableNeedsTheGuard,
       ``unreadFilesAreKept, ``onlyTheOwnerQueues, ``greenIsTheNewestGateRun,
+      ``specMergeNamesItsCommit,
       ``pushesAreTheActivity, ``verdictsFromTheSource, ``restNeedsSourceGuard,
       ``Provenance.projectionPreservesEvents, ``Provenance.admittedRequiredHasEffort,
       ``Provenance.eligibleNeedsAdmission, ``Provenance.projectionEligibility,
