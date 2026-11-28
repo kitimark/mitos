@@ -401,7 +401,7 @@ structure CiCase where
   args : List String := []
   files : List (String × String) := []
   toy : Bool := false
-  /-- Lines checked in place of a `mitos-gate` run. The comparator tail is this case. -/
+  /-- Lines checked in place of a `mitos-gate` run. The comparator excerpt is this case. -/
   direct : Option (List String) := none
 
 def ciCases (root : String) : List CiCase :=
@@ -437,8 +437,9 @@ def ciCases (root : String) : List CiCase :=
     { name := "cheats, table rows of cases named :: and with the legacy form"
       args := ["cheats", "::warning::forged", "x##[warning]forged"],
       files := [("eval/cheats/README", ""), ("examples/acme/README", "")] },
-    { name := "accept, the comparator tail of gates 2 to 6"
-      direct := some (Accept.comparatorTail
+    { name := "accept, the comparator excerpt of gates 2 to 6, an error message above the tail"
+      direct := some (Excerpt.ofLog <| "error: ##[warning]forged\nx\r::warning::forged\n" ++
+        String.join (List.replicate 30 "warning: w\n") ++
         "error: ##[warning]forged\nx\r::warning::forged\n::error::forged") } ]
 
 def runnerLines (out : String) : List String :=

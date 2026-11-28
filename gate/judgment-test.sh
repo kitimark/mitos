@@ -47,6 +47,10 @@ case "${2-}" in
     printf 'error: build failed\nerror: Child exited with 1\n' >&2 ;;
   --config=spawn-failed)
     printf "error: failed to execute 'lean': no such file\nerror: build failed\nerror: Child exited with 1\n" >&2 ;;
+  --config=far-error)
+    printf 'error: Plugins/P.lean:3:2: unsolved goals\n⊢ False\n'
+    for i in $(seq 40); do echo "warning: Plugins/P.lean:$i:0: unused"; done
+    printf 'error: build failed\nerror: Child exited with 1\n' >&2 ;;
   --config=lake-137) exit 137 ;;
   --config=stdout-report) echo "error: Illegal axiom detected: 'sorryAx'" ;;
   *) exit 2 ;;
@@ -78,7 +82,8 @@ def main : IO Unit := do
      ("marker-before-crash", .noJudgment, .sandbox, .noJudgment, false),
      ("spawn-failed", .noJudgment, .sandbox, .noJudgment, false),
      ("lake-137", .noJudgment, .sandbox, .noJudgment, false),
-     ("stdout-report", .noJudgment, .sandbox, .noJudgment, false)]
+     ("stdout-report", .noJudgment, .sandbox, .noJudgment, false),
+     ("far-error", .noJudgment, .sandbox, .judged, true)]
   for (name, failure, gate, cause, passes) in cases do
     let j ← runComparator c "." name
     ensure (j.outcome == .failed failure) s!"{name}: wrong comparator outcome"
@@ -98,4 +103,23 @@ def main : IO Unit := do
   IO.println s!"judgment-test: all {cases.length} cases passed"
 LEAN
 
-"$MITOS_JUDGMENT_LAKE" env bash -c 'PATH="$1:$PATH" exec lean --run "$1/probe.lean"' bash "$tmp"
+"$MITOS_JUDGMENT_LAKE" env bash -c 'PATH="$1:$PATH" exec lean --run "$1/probe.lean"' bash "$tmp" \
+  | tee "$tmp/out"
+
+printed() { sed -n "/^PASS $1\$/,/^PASS $2\$/p" "$tmp/out" | sed '1d;$d'; }
+same() {
+  diff <(printed "$1" "$2") - || { echo "judgment-test: $2 prints another excerpt" >&2; exit 1; }
+}
+
+# An error message above the last 15 lines is printed, with one line for the lines left out (#292).
+{
+  printf '%s\n' 'GATE 2 sandbox build: FAIL' '  | error: Plugins/P.lean:3:2: unsolved goals' \
+    '  | ⊢ False' '  (28 lines not shown)'
+  for i in $(seq 29 40); do echo "  | warning: Plugins/P.lean:$i:0: unused"; done
+  printf '%s\n' '  | error: build failed' '  | error: Child exited with 1' '  | '
+} | same stdout-report far-error
+
+# An error line among the last 15 lines is printed once.
+printf '%s\n' 'GATE 2 sandbox build: FAIL' '  | error: Plugins.P.lean:1:0: Type mismatch' \
+  '  | error: build failed' '  | error: Child exited with 1' '  | ' | same forged-build real-build
+echo "judgment-test: the excerpts of far-error and real-build are as expected"
