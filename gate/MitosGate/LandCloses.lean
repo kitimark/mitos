@@ -2,38 +2,6 @@ import Lean.CoreM
 import Lean.Util.CollectAxioms
 import MitosGate.Base.Text
 
-/-!
-# The issues a land merge closes
-
-When `land`'s app merges a pull request, GitHub closes none of the issues that its body closes
-(#509), so `report` closes them, and `closes` decides which. It names only issues that GitHub's
-rule closes on a merge by hand, and it may leave out some that the rule closes:
-
-- A reference is a keyword, one of GitHub's nine in any ASCII case, at the start of a line's text
-  or after a space or tab; one space; `#<n>` or `<owner>/<name>#<n>`; then the line's end, a space
-  or tab, or one of `.,;:!?` before the end, a space or a tab. `<n>` has 1 to 7 digits and no
-  leading zero.
-- It names this repository's `<n>` when it is `#<n>`, or when its `<owner>/<name>` is this
-  repository's in ASCII case.
-- A line's text follows a list marker (`-`, `*`, `+`, or 1 to 9 digits and `.` or `)`, then one
-  space), or is the whole line. It is read only when it starts with an ASCII letter, so never in
-  indented code, a quote, a heading or a table, and only before its first `` ` ``, `[`, `$`, `~`,
-  `<`, `\` or `&`.
-- A fence starts at a line that begins with three or more backticks or tildes, and a backtick
-  fence's line holds no other backtick. Its lines are not read up to the line that closes it: up
-  to three spaces, at least as many of the same character, then only spaces or tabs.
-- Outside a fence, reading stops for good at a line that holds three backticks, three tildes,
-  `$$`, or a `<` that may be raw HTML, unless the line is one whole HTML comment. A `<` may be raw
-  HTML unless it lies in a code span that its line opens and closes, the line's paragraph is not
-  tainted, and the line holds no `$`, `|`, `://` or `www.`.
-- A paragraph is tainted from a line that could carry a span into the lines below it: one that
-  leaves a code span open, holds `[` or `~` outside code, holds `$`, or holds a backtick and `://`
-  or `www.`. Its later lines are not read. A paragraph ends at a blank line, at a line that is one
-  whole HTML comment, and at a fence.
-- More than ten numbers name none.
-- A named number is closed only when its read is an open issue of this repository.
--/
-
 namespace MitosGate.LandCloses
 
 open Base.Text (split lines hasSub parseNat)
@@ -244,8 +212,6 @@ def Issue.closable (repo : List Char) (n : Nat) (i : Issue) : Bool :=
 def closes (repo body : List Char) (reads : Nat → Option Issue) : List Nat :=
   (named repo body).filter fun n => (reads n).any (·.closable repo n)
 
-/-! ## Statements -/
-
 def ClosedIsANamedOpenIssueHere : Prop :=
   ∀ repo body reads n, n ∈ closes repo body reads →
     n ∈ named repo body ∧ ∃ i, reads n = some i ∧ i.number = n ∧
@@ -290,8 +256,6 @@ def ClosingAgainClosesNothing : Prop :=
     (∀ n ∈ closes repo body reads, ∀ i, reads' n = some i → i.state ≠ openState) →
     (∀ n, n ∉ closes repo body reads → reads' n = reads n) →
     closes repo body reads' = []
-
-/-! ## Proofs -/
 
 theorem mem_named {repo body : List Char} {n : Nat} (h : n ∈ named repo body) :
     n ∈ mentioned repo body := by
@@ -529,8 +493,6 @@ theorem closingAgainClosesNothing : ClosingAgainClosesNothing := by
       simp [Issue.closable, this]
   · rw [hsame n hc]
     simpa [closes, List.mem_filter, hn] using hc
-
-/-! ## Fixtures -/
 
 namespace Fixture
 
