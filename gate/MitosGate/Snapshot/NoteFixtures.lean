@@ -12,20 +12,15 @@ theorem aCompleteAdmittedReadNotesNothing : noteOf = ⟨[], [], true, some .stan
 theorem eachFailedReadIsNoted :
     [(noteOf (g := { g with protection := none })).unread,
      (noteOf (g := { g with stacked := none })).unread,
-     (noteOf (g := { g with verdictCells := none })).unread,
+     (noteOf (g := { g with issueRead := false })).unread,
      (noteOf (r := { reads with comments := none })).unread,
      (noteOf (r := { reads with reviewComments := none })).unread,
      (noteOf (r := { reads with reviews := none })).unread,
      (noteOf (r := { reads with activity := none })).unread,
      (noteOf (r := { reads with files := none })).unread,
      (noteOf (r := { reads with checks := none })).unread] =
-      [[.protection], [.stacks], [.dashboard], [.comments], [.reviewComments], [.reviews],
+      [[.protection], [.stacks], [.provenanceIssue], [.comments], [.reviewComments], [.reviews],
        [.activity], [.files], [.checks]] := by decide +kernel
-theorem aLinkToAnotherNumberIsAnUnreadDashboard :
-    (noteOf (g := { g with verdictCells := rows (dash linked7To8) })).unread =
-      [.dashboard] ∧
-    (noteOf (g := { g with verdictCells := rows (dash linked7) })).unread = [] := by
-  decide +kernel
 theorem unreadProvenanceIsNoted :
     (noteOf (g := { g with provenance := none })).unmet = [.provenance] := by decide +kernel
 theorem aMissingEntryIsNoted :
@@ -54,11 +49,11 @@ theorem theOwnerDecidesByALandOrAHold :
      (noteOf (r := { reads with comments := none })).ownerMayDecide] =
       [true, false, false, true, true] := by decide +kernel
 
-def unreadDashboard : Global := { g with verdictCells := none }
+def unreadIssue : Global := { g with issueRead := false }
 def laterComment (body : String) : Speech.Comment :=
   ⟨950, owner, none, 20261114080100, 20261114080100, body⟩
 def wordsAt (r : Reads) (p : Pull := pull) : Option Land.OwnerWord × Land.OwnerWord :=
-  ((note unreadDashboard p r git).ownerWord, (obs unreadDashboard p r git).word)
+  ((note unreadIssue p r git).ownerWord, (obs unreadIssue p r git).word)
 
 theorem aStandingLandIsNotedBesideAFailedRead : wordsAt reads = (some .stands, .held) := by
   decide +kernel
@@ -84,7 +79,7 @@ theorem noOwnerWordIsNotedBesideAFailedRead :
 theorem theWordIsNotedOnlyWhereItsReadsSucceeded :
     [(noteOf (g := { g with protection := none })).ownerWord,
      (noteOf (g := { g with stacked := none })).ownerWord,
-     (noteOf (g := { g with verdictCells := none })).ownerWord,
+     (noteOf (g := { g with issueRead := false })).ownerWord,
      (noteOf (r := { reads with comments := none })).ownerWord,
      (noteOf (r := { reads with reviewComments := none })).ownerWord,
      (noteOf (r := { reads with reviews := none })).ownerWord,

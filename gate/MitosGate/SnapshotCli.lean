@@ -307,12 +307,12 @@ def run (dir : System.FilePath) : IO UInt32 := do
     | stop "the read of main has no commit"
   unless (← ensure main) do
     return (← stop s!"main's commit {main} is not in this clone and could not be fetched")
-  let issue := (← load dir "dashboard").bind (provenanceIssueOf owner)
+  let issue := (← load dir "provenance-issue").bind (provenanceIssueOf owner)
   let provenance := issue.bind fun body => (Provenance.decode repo body).toOption
   let g : Global :=
     { repo, owner, protection := (← load dir "protection").bind protectionOf,
       stacked := (← load dir "stacks").bind stacksOf,
-      verdictCells := issue.bind rows, provenance }
+      issueRead := issue.isSome, provenance }
   let mut out : Array Json := #[]
   let mut notes : Array Json := #[]
   for p in pulls.mergeSort (fun a b => a.number ≤ b.number) do
