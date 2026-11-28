@@ -176,10 +176,10 @@ unchanged() {
     api --paginate --slurp "$route" >"$w/now-$f.json" || return 2
     same "$talk_view" "$w/now-$f.json" "$w/reads/$f-$pr.json" || return 1
   done
-  dash=$(jq -r '.number | numbers' "$w/reads/dashboard.json" 2>/dev/null)
+  dash=$(jq -r '.number | numbers' "$w/reads/provenance-issue.json" 2>/dev/null)
   [[ $dash =~ ^[1-9][0-9]{0,6}$ ]] || return 1
-  api "repos/$repo/issues/$dash" >"$w/now-dashboard.json" || return 2
-  same "$board_view" "$w/now-dashboard.json" "$w/reads/dashboard.json" || return 1
+  api "repos/$repo/issues/$dash" >"$w/now-provenance-issue.json" || return 2
+  same "$board_view" "$w/now-provenance-issue.json" "$w/reads/provenance-issue.json" || return 1
 }
 read_again() {
   unchanged

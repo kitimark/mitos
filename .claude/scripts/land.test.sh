@@ -68,6 +68,8 @@ if [ "${1:-}" = --mutants ]; then
   mutant land.sh "the read again ignores the body of the pull request" '/(\[.labels/s/, (.body \/\/ "")\]/]/'
   mutant land.sh "the read again ignores the dashboard" 's/^  same "\$board_view" .*$/  :/'
   mutant land.sh "the read again ignores a closed dashboard" 's/\[.title, .state, /[.title, /'
+  mutant land.sh "the issue number is read from another file than the fetch writes" '/^  dash=/s/reads\/[a-z-]*\.json/reads\/issue.json/'
+  mutant land.sh "the issue is compared with another file than the fetch writes" '/^  same "\$board_view"/s/reads\/[a-z-]*\.json/reads\/issue.json/'
   mutant land.sh "a record without the app counts" 's/^    \[ "\$slug" = "\$app" \] \\$/    false \\/'
   mutant land.sh "a record that is read and no word is posted again" 's/if \[ "\$was" = "\$about" \] &&/if false \&\&/'
   mutant land.sh "a record of another head stops a new one" 's/if \[ "\$was" = "\$about" \] &&/if true \&\&/'
@@ -216,7 +218,8 @@ case "$method $route" in
   "GET repos/acme/widgets/issues/7/comments?per_page=100") cat "$now/comments.json" ;;
   "GET repos/acme/widgets/pulls/7/comments?per_page=100") cat "$now/review-comments.json" ;;
   "GET repos/acme/widgets/pulls/7/reviews?per_page=100") cat "$now/reviews.json" ;;
-  "GET repos/acme/widgets/issues/43") cat "$now/dashboard.json" ;;
+  "GET repos/acme/widgets/issues/43") cat "$now/issue.json" ;;
+  "GET repos/acme/widgets/pulls?state=open&per_page=100") jq -c '[[.]]' "$now/pr.json" ;;
   "GET repos/acme/widgets/actions/runs/90"[0-9]) cat "$now/run-${route##*/}.json" ;;
   "GET repos/acme/widgets/actions/runs/901/attempts/"*"/jobs?per_page=100") page "$now/jobs-901.json" ;;
   "GET repos/acme/widgets/check-runs/"*"/annotations?per_page=100")
@@ -316,11 +319,11 @@ fresh() {
     created_at: $t, updated_at: $t, body: "a nit"}]]' >"$work/now/review-comments.json"
   jq -n --arg t "$t" --arg h "$H" '[[{id: 6201, user: {login: "owner"}, state: "COMMENTED",
     commit_id: $h, submitted_at: $t, body: "one"}]]' >"$work/now/reviews.json"
-  jq -n '{number: 43, title: "Owner dashboard", state: "open", user: {login: "owner"}, body: "verdicts"}' \
-    >"$work/now/dashboard.json"
+  jq -n '{number: 43, title: "Provenance record", state: "open", user: {login: "owner"}, body: "verdicts"}' \
+    >"$work/now/issue.json"
   jq -n '{status: "completed", run_attempt: 1}' >"$work/now/run-901.json"
   jq -c '[[.]]' "$work/now/pr.json" >"$work/read/open.json"
-  cp "$work/now/dashboard.json" "$work/read/dashboard.json"
+  cp "$work/now/issue.json" "$work/read/$issue_read.json"
   for f in comments review-comments reviews; do cp "$work/now/$f.json" "$work/read/$f-7.json"; done
   jq -n --arg h "$H" --arg o "$other" '
     def run(id; name; app; head; n): {id: id, name: name, app: {slug: app}, head_sha: head,
@@ -343,6 +346,18 @@ envs() {
     FAKE_DIR="$work" REAL_GATE="$real" CLAUDE_PROJECT_DIR="$work/clone" GH_TOKEN=dummy \
     HTTPS_PROXY=http://127.0.0.1:9 https_proxy=http://127.0.0.1:9 "$@"
 }
+tree_fetch() {
+  rm -rf "$work/tree"
+  mkdir "$work/tree"
+  cp -r "$1" "$work/tree/now"
+  (cd "$work" && envs FAKE_DIR="$work/tree" "$root/gate/snapshot-fetch.sh" acme/widgets 43 "$2" >/dev/null 2>&1)
+}
+mkdir "$work/asked"
+echo '{"number": 43}' >"$work/asked/issue.json"
+tree_fetch "$work/asked" "$work/asked-read"
+issue_read=$(grep -lsx '{"number": 43}' "$work"/asked-read/*.json | sed 's|.*/||; s|\.json$||')
+[[ $issue_read =~ ^[a-z][a-z-]*$ ]] \
+  || { echo "FAIL  this tree's snapshot-fetch.sh does not write the issue it is asked for to one file"; exit 1; }
 : >"$work/unknown"
 runs=0 odd_answers='' many_writes=''
 run() {
@@ -482,8 +497,8 @@ changed "a removed label" pr '.labels = []'
 changed "a pull request turned draft" pr '.draft = true'
 changed "an edited pull request body" pr '.body = "no footer"'
 changed "another base branch" pr '.base.ref = "release"'
-changed "an edited dashboard" dashboard '.body = "a failed verdict"'
-changed "a closed dashboard" dashboard '.state = "closed"'
+changed "an edited dashboard" issue '.body = "a failed verdict"'
+changed "a closed dashboard" issue '.state = "closed"'
 fresh
 now comments '.[0] += [{id: 6002, updated_at: "x", body: "/hold"}]'
 run 7
@@ -503,10 +518,16 @@ fresh
 FAIL_ROUTE="GET repos/acme/widgets/issues/43" run 7
 is "a failed read again posts no record" "" "land: cannot read #7 again" 2
 fresh
-rm "$work/read/dashboard.json"
+rm "$work/read/$issue_read.json"
 snap "$entered"
 run 7
 is "with no dashboard read to compare, nothing merges" "land #7: waiting: #7 changed since the read" "" 3
+fresh
+snap "$entered"
+rm -rf "$work/read"
+tree_fetch "$work/now" "$work/read"
+run 7
+is "what this tree's snapshot-fetch.sh writes reads the same again, so the record merges" "land #7: merged $h" "" 0 "$merge"
 
 fresh
 snap 'kept | .prs[0].words = [owner_land(true)]'
