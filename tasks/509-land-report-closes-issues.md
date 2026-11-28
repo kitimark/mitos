@@ -3,7 +3,7 @@
 phase: 1 (Land; item 2 of #509)
 goal: When land's app merges a pull request on the owner's `/land`, the open issues of this repository that its body closes are closed too.
 statement: none in `statements.lock` (land tooling); gate statements `MitosGate.LandCloses.closedIsANamedOpenIssueHere`, `namedIsAReadReference`, `anItemIsAKeywordASpaceAndAReference`, `aReferenceIsANumberOfThisRepository`, `aStopIsABlockOrALessThan`, `aTaintLastsToItsParagraphsEnd`, `nothingAfterAStop`, `nothingInAnOpenFence`, `atMostTenEachOnce`, `closingAgainClosesNothing`
-touches: gate/MitosGate/LandCloses.lean (new), gate/MitosGate/LandClosesCli.lean (new), gate/Main.lean, gate/MitosGate/Workflow/LandPins.lean, gate/workflow-pins-check.py, gate/land-closes-test.sh (new), .github/workflows/land.yml, .github/scripts/land-decide.sh, .github/scripts/land-decide.test.sh, .github/scripts/land-report.sh, .github/scripts/land-report.test.sh, tasks/509-land-report-closes-issues.md, tasks/P1-020-land-merge-workflow.md, ops/runs/2026-11-28/509-land-report-closes-issues-builder-1.json
+touches: gate/MitosGate/LandCloses.lean (new), gate/MitosGate/LandCloses/Fixtures.lean (new), gate/MitosGate/LandClosesCli.lean (new), gate/Main.lean, gate/MitosGate/Workflow/LandPins.lean, gate/workflow-pins-check.py, gate/land-closes-test.sh (new), .github/workflows/land.yml, .github/scripts/land-decide.sh, .github/scripts/land-decide.test.sh, .github/scripts/land-report.sh, .github/scripts/land-report.test.sh, tasks/509-land-report-closes-issues.md, tasks/P1-020-land-merge-workflow.md, ops/runs/2026-11-28/509-land-report-closes-issues-builder-1.json, ops/runs/2026-11-28/509-land-report-closes-issues-builder-2.json
 must_not_touch: statements.lock, models.lock, core/, eval/cheats/, plan/, the `apply` job and its app token
 checks: build, imports, lock, mitos-lint-test, runlog, workflow pins and placement, every gate/*-test.sh, land-decide.test.sh, land-apply.test.sh, land-protection.test.sh, land-report.test.sh, app-token.test.sh, shellcheck, actionlint
 budget: 30 iterations · 6h wall · tokens not counted
@@ -15,13 +15,16 @@ escalation: hint → automation → stronger model → pair → split → revisi
 stopped, merged with #520. This file is item 2: close the issues a land merge closes. The
 `Held answers` section of `tasks/P1-020-land-merge-workflow.md` left it here.
 
-**Cause.** GitHub closes the issues a pull request's body names only when the merge's actor may
-close them. Read over REST on 28 Nov: each pull request the owner's account merged since 22 Nov
-whose body this rule names (#554, #588, #590, #597, #604, #607, #609, #612, #613, #618, #620)
-closed each named issue within 3 seconds, closed by `kitimark`. The land merge of #505, by
-`mitos-pr-updater[bot]` at 09:43:48 UTC on 19 Nov, left #485 open until the owner closed it at
-09:51:18. The app token `apply` mints has only `contents` and `workflows` write. That is one app
-merge, so the cause is strongly suggested, not proved.
+**Cause.** The suggested cause is that GitHub closes the issues a pull request's body names only
+when the merge's actor may close them, so it closes none when land's app merges. One observation
+suggests it, and nothing proves it. Read over REST on 28 Nov: each pull request the owner's
+account merged since 22 Nov whose body this rule names (#554, #588, #590, #597, #604, #607, #609,
+#612, #613, #618, #620) closed each named issue within 3 seconds, closed by `kitimark`. The land
+merge of #505, by `mitos-pr-updater[bot]` at 09:43:48 UTC on 19 Nov, left #485 open until the
+owner closed it at 09:51:18. The app token `apply` mints has only `contents` and `workflows`
+write. #505 and #485 are the only app merge and issue observed, and no run tried the token with
+`issues: write`, so one observation cannot rule out another cause. `report` closes the issues
+either way, and a run that finds them already closed leaves them as they are.
 
 **The pick** stays the root's recorded default: `report` closes the issues, with `issues: write`
 on `report` alone. Widening the app token to `issues: write`, so that GitHub would close natively
@@ -34,9 +37,11 @@ depth: build
 revisit_when: none
 modules:
   - `gate/MitosGate/LandCloses.lean`: which issues a land merge closes, from the pull request's
-    body and one read of each issue the body names; the statements, their proofs and the
-    fixtures; about 680 lines; laid out as `gate/MitosGate/LandAnswer.lean` (definitions,
-    statements, proofs, fixtures, axiom check).
+    body and one read of each issue the body names, with the statements and their proofs beside
+    the definitions; about 500 lines.
+  - `gate/MitosGate/LandCloses/Fixtures.lean`: the fixture theorems of that rule, and the axiom
+    check of every statement's proof and fixture; about 150 lines. `LandClosesCli.lean` imports
+    it, so `lake build` checks both.
   - `gate/MitosGate/LandClosesCli.lean`: `mitos-gate land-closes <owner/name> <pull.json>
     [<issues-dir>]`, the REST reads in and one JSON line out; about 90 lines; laid out as
     `gate/MitosGate/LandCli.lean`.
@@ -56,7 +61,8 @@ statements:
     request number is never closed without a read that shows it is an issue.
   - `NamedIsAReadReference`: a named number comes from a line read outside a fence, after no stop,
     in an untainted paragraph, whose text (after a list marker) starts with a letter, from a
-    keyword at the text's start or after a space, before the text's first special character.
+    keyword at the text's start or after a space, before the text's first character that hides
+    the rest of the line.
   - `AnItemIsAKeywordASpaceAndAReference`: such an item is one of the nine keywords in ASCII case,
     one space, and a reference.
   - `AReferenceIsANumberOfThisRepository`: the reference is `#<n>` or this repository's
@@ -73,7 +79,8 @@ statements:
 reuse: `MitosGate.Base.Text` (`split`, `lines`, `hasSub`, `parseNat`); `ciLine`; the Std lemmas
   `List.mem_eraseDups`, `List.eraseDups_cons`, `List.nodup_cons`, `List.Nodup.filter`,
   `List.length_filter_le`, `List.filter_eq_nil_iff`, `List.takeWhile_append_dropWhile`
-fixtures: in `MitosGate.LandCloses.Fixture`, each proved by `decide +kernel`:
+fixtures: in `MitosGate.LandCloses.Fixture` (`gate/MitosGate/LandCloses/Fixtures.lean`), each
+  proved by `decide +kernel`:
   `theRepositorysOwnForms`, `aMarkerCommentAboveIsRead`, `partOfClosesNothing`,
   `everyKeywordInAnyCase`, `otherWordsCloseNothing`, `aKeywordInProseCloses`,
   `eachReferenceNeedsItsKeyword`, `whatMayFollowTheNumber`, `numbersOfOneToSevenDigits`,
@@ -94,12 +101,51 @@ owner_decisions: none beyond the recorded pick; the owner approves `issues: writ
 
 ## The rule
 
-`LandCloses.lean`'s module doc is the rule. It names a subset of what GitHub's rule closes: a
-keyword, one space, `#<n>` or this repository's `<owner>/<name>#<n>`, in plain text of a line
-that GitHub renders as text. Where the Markdown around a line could make it code, a link, math,
-a strike or HTML, the line is not read, and where it could hide what follows, reading stops.
-Being a subset means a body can name an issue that this rule leaves open. Then the owner closes
-it as before. The fixtures pin each form the rule reads and each it leaves out.
+This section is the rule in prose. `closes` in `gate/MitosGate/LandCloses.lean` is the rule
+itself, and the names in parentheses are its steps. It reads a subset of what GitHub's rule
+closes on a merge by hand: a keyword, one space, `#<n>` or this repository's `<owner>/<name>#<n>`,
+in plain text of a line that GitHub renders as text. Where the Markdown around a line could make
+it code, a link, math, a strike or HTML, the line is not read, and where it could hide what
+follows, reading stops.
+
+- **A closing reference** is a keyword, one of GitHub's nine (`close`, `closes`, `closed`,
+  `fix`, `fixes`, `fixed`, `resolve`, `resolves`, `resolved`) in any ASCII case, at the start of
+  a line's text or after a space or tab; then exactly one space; then `#<n>` or
+  `<owner>/<name>#<n>`; then the line's end, a space or tab, or one of `.,;:!?` followed by the
+  line's end, a space or a tab (`mayFollowTheNumber`). `<n>` has 1 to 7 digits and no leading
+  zero. Each reference needs its own keyword, so `Closes #5, #6` names only 5.
+- **This repository.** `#<n>` names this repository's `<n>`. `<owner>/<name>#<n>` names it only
+  when `<owner>/<name>` is this repository's in ASCII case. Any other reference names nothing.
+- **A line's text** is what follows a list marker (`-`, `*` or `+`, or 1 to 9 digits and `.` or
+  `)`, then one space), or else the whole line (`afterMarker`). It is read only when it starts
+  with an ASCII letter (`startsWithALetter`), so never in indented code, a quote, a heading or a
+  table. It is read only before its first `` ` ``, `[`, `$`, `~`, `<`, `\` or `&`
+  (`hidesRestOfLine`). Lines end at a line feed, and a carriage return before it is dropped.
+- **Fences.** A fence opens at a line whose first characters are three or more backticks or
+  tildes; a backtick fence's opening line holds no other backtick. Its lines are not read up to
+  the line that closes it: up to three spaces, at least as many of the same character, then only
+  spaces or tabs. A fence that never closes hides the rest of the body.
+- **What stops reading.** Outside a fence, a line that does not open one stops reading for good
+  (`endsReading`) when it holds three backticks, three tildes, `$$`, or a `<` that may be raw
+  HTML, unless the line is one whole HTML comment: `<!--` at its first column, `-->` at its end
+  before any spaces or tabs, and no other `<` or `>`. A `<` may be raw HTML
+  (`lessThanMayBeHtml`) unless it lies in a code span that its line opens and closes, the line's
+  paragraph is not tainted, and the line holds no `$`, `|`, `://` or `www.`.
+- **Tainted paragraphs.** A paragraph is tainted from a line that could carry a span into the
+  lines below it (`mayCarryASpanBelow`): one that leaves a code span open, holds `[` or `~`
+  outside code, holds `$`, or holds a backtick and `://` or `www.`. The paragraph's later lines
+  are not read (`taintedAfter`). A paragraph ends at a blank line (only spaces or tabs), at a
+  line that is one whole HTML comment, and at a fence.
+- **The cap of ten.** Each number is named once. When more than ten different numbers are
+  named, none is.
+- **The read.** A named number is closed only when its read is an issue with that number, this
+  repository's `repository_url` (`https://api.github.com/repos/<owner>/<name>`), no
+  `pull_request` and state `open`.
+
+The rule is meant to name only numbers that GitHub's rule would close on an owner merge.
+GitHub does not publish how its parser reads Markdown, so the fixtures and the survey below are
+the evidence for that, not a proof. A body can name an issue that this rule leaves open. Then
+the owner closes it as before. The fixtures pin each form the rule reads and each it leaves out.
 
 On the 224 merged pull requests read on 28 Nov, the rule names nothing that a loose regex
 (`close[sd]?|fix(e[sd])?|resolve[sd]?`, an optional colon, spaces, `#<n>`) does not find. Of the 90
@@ -154,6 +200,33 @@ here:
   Any other failed read hands on `closes=null`. After a merge, `report` then says the issues were
   not read and fails.
 - The landed answer's text is unchanged, so an earlier answer still matches.
+
+## The /no-comments round (attempt 2)
+
+The pass on #692 at 43a2d71 deleted the module docs of `LandCloses.lean` and
+`LandClosesCli.lean` and the `Statements`, `Proofs` and `Fixtures` banners. This round pushed
+those deletions and the reshape they called for. No statement, definition, proof or fixture
+changed in meaning.
+
+- The fixtures and the axiom check moved to `LandCloses/Fixtures.lean`, text only. The proofs
+  stayed beside their statements and definitions in `LandCloses.lean`. The brief asked to move
+  them too, but `.claude/skills/principle-split-by-topic/SKILL.md` keeps a proof in the file of
+  the definition it is about and never splits a topic into definitions, proofs and fixtures
+  files. No gate module keeps proofs apart from their definitions, while `Snapshot/Fixtures.lean`
+  and `Provenance/Fixtures.lean` keep fixtures apart.
+- Six steps were renamed for what the deleted doc said they do: `special` to `hidesRestOfLine`,
+  `ends` to `mayFollowTheNumber`, `mayBeHtml` to `lessThanMayBeHtml`, `taints` to
+  `mayCarryASpanBelow`, `step` to `taintedAfter` and `stops` to `endsReading`. The letter rule
+  is its own step, `startsWithALetter`, used by `refs` and `NamedIsAReadReference`. A scratch
+  check compared each round-1 declaration with its renamed one: 376 types and values were
+  identical after the renames, and the other 3 (`refs`, `NamedIsAReadReference` and the type of
+  `namedIsAReadReference`) were equal once `startsWithALetter` unfolds. It failed on a changed
+  definition and on a changed fixture.
+- The taint stays a `Bool`. With a named two-value type, every proof followed except
+  `aTaintLastsToItsParagraphsEnd`, whose `simp only` needed five more lemmas and one more line,
+  and the statements would have changed beyond a rename. It is left as a minor follow-up.
+- The rule above is now the only prose statement of the rule, and the cause above says that one
+  observation suggests it.
 
 ## Done when
 - [x] all `checks` pass locally
