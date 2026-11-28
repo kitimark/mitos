@@ -3,9 +3,9 @@
 phase: none (topic milestone Provenance and verdicts)
 goal: A pull request that an outside agent's GitHub App opened gets its author fact from that app's own claim comment, so the root writes no author for it, and the fact stays bound to an identity that no other agent can set.
 statement: none locked (tooling task); new gate theorems `Apps.outsideIsSound`, `Apps.slugsDistinct`, `Apps.vendorIsCanonical`, `ModelIdentity.outsideModelIsNotClaude`, `ModelIdentity.outsideModelDiffersFromEveryClaudeJudge`, `Provenance.Outside.providerIsTheOpener`, `Provenance.Outside.claudeOnlyFromTheClaudeApp`, `Provenance.Outside.outsideAuthorIsAClaim`, `Provenance.Outside.outsideModelIsNeverClaude`, `Provenance.Outside.harnessNamesItsModel`, `Provenance.Outside.botHeadWasPushedByTheBot`, `Provenance.Outside.recordBesideClaimsHolds`, `Provenance.Outside.withoutAnAppNothingIsAnAuthor`, `Provenance.Outside.otherAppsCannotClaim`, `Provenance.Outside.editsCannotClaim`, and the kernel fixtures in `Provenance.Fixture.Outside`
-touches: PR 1: gate/MitosGate/Apps.lean (new), gate/MitosGate/Provenance/Outside.lean (new), gate/MitosGate/Provenance/OutsideFixtures.lean (new), gate/MitosGate/ModelIdentity.lean, gate/MitosGate/Provenance/Decode.lean, gate/MitosGate/Provenance/Fixtures.lean, gate/MitosGate/SnapshotCli.lean, gate/MitosGate/ProvenanceCli.lean, gate/MitosGate/Snapshot.lean (import and axiom audit list only), gate/ProvenanceProviderTest.lean, gate/snapshot-fetch.sh, gate/snapshot-test.sh, gate/provenance-hook-test.sh, gate/provenance-provider-mutants.py, .claude/hooks/pr-state.sh (one fetch line), .claude/hooks/pr-state.test.sh, this task, one run record. PR 2: .claude/skills/kitimark-mode/SKILL.md, .agents/skills/kitimark-mode/SKILL.md (regenerated), docs/process.md, one run record
+touches: PR 1: gate/MitosGate/Apps.lean (new), gate/MitosGate/Provenance/Outside.lean (new), gate/MitosGate/Provenance/OutsideFixtures.lean (new), gate/MitosGate/ModelIdentity.lean, gate/MitosGate/Provenance/Decode.lean, gate/MitosGate/Provenance/Fixtures.lean, gate/MitosGate/SnapshotCli.lean, gate/MitosGate/ProvenanceCli.lean, gate/MitosGate/Snapshot.lean (import and axiom audit list only), gate/ProvenanceProviderTest.lean, gate/snapshot-fetch.sh, gate/snapshot-test.sh, gate/provenance-transport-test.sh, gate/provenance-provider-mutants.py, .claude/hooks/pr-state.sh (one fetch line), .claude/hooks/pr-state.test.sh, this task, one run record. PR 2: .claude/skills/kitimark-mode/SKILL.md, .agents/skills/kitimark-mode/SKILL.md (regenerated), docs/process.md, one run record
 must_not_touch: statements.lock, models.lock, core/, eval/cheats/, .github/, gate/MitosGate/Provenance.lean, gate/MitosGate/Snapshot/Obs.lean, gate/MitosGate/Snapshot/Types.lean, gate/MitosGate/Speech.lean, gate/MitosGate/Speech/Comment.lean, gate/MitosGate/Land.lean, the source schema and its version, the record version, archived records, the #586 record bytes
-checks: full gate build with the axiom audit, provenance and snapshot tests, provenance hook test, provider test and its mutants, pr-state test, Land, Speech, Shadow, carry, imports, lock, runlog, agents-skills (PR 2), `cd core && lake check`, `lake comparator --paranoid`, hosted CI at the head
+checks: full gate build with the axiom audit, provenance transport, provenance legacy and snapshot tests, provenance hook test, provider test and its mutants, pr-state test, Land, Speech, Shadow, carry, imports, lock, runlog, agents-skills (PR 2), `cd core && lake check`, `lake comparator --paranoid`, hosted CI at the head
 budget: PR 1 60 iterations · 4h wall · tokens unmetered; PR 2 20 iterations · 1h wall
 escalation: hint → automation → stronger model → pair → split → revisit statement
 
@@ -109,9 +109,10 @@ match Provenance.Outside.resolve ⟨owner, opener, comments, pushes⟩ entry wit
 | `gate/MitosGate/ProvenanceCli.lean` | Reads `opener-{n}`; reads `thread-ic-{n}` only for an outside opener; prints the reason | +16 −4 | itself |
 | `gate/MitosGate/Snapshot.lean` | Imports the fixtures; adds the new statements to the axiom audit list | +9 −1 | itself |
 | `gate/ProvenanceProviderTest.lean` | Reads `PullRecord.recorded?` | +2 −1 | itself |
+| `gate/provenance-transport-test.sh` | Its embedded `Facts.lean` parity probe takes `PullRecord`, and its source gains a pull with no `author` (see Decoder consumers) | about +10 −3 | itself |
 | `gate/snapshot-fetch.sh` | Adds `read_to "opener-$n" "repos/$repo/issues/$n"` to the per-pull loop | +1 | itself |
 | `.claude/hooks/pr-state.sh` | Adds `fetch "opener-$n" "repos/$repo/issues/$n" &` to the candidate branch of round 2 | +1 | itself |
-| `gate/snapshot-test.sh`, `gate/provenance-hook-test.sh`, `.claude/hooks/pr-state.test.sh` | Native controls listed under Fixtures | about +120 | themselves |
+| `gate/snapshot-test.sh`, `.claude/hooks/pr-state.test.sh` | Native controls listed under Fixtures, and an `opener-$n` read in each existing `snapshot-test.sh` case that expects admission (see Decoder consumers) | about +120 | themselves |
 | `gate/provenance-provider-mutants.py` | Migrates its two anchors (the Decode `identity` text and the probe's `.ok [p] := decode`) and adds the guard mutants listed under Cheat cases | about +40 | itself |
 
 The fixtures live in their own file, as `Provenance/Fixtures.lean` does on main. They need
@@ -122,6 +123,33 @@ build.
 Make `keys`, `record?`, `newest`, `identity` and `claimed` private in the build, along with
 `identity_ok` and `claimed_ok`. `claim?`, `claims` and `witnessed` stay public because public
 statements name them.
+
+### Decoder consumers
+
+`decode` now returns `List PullRecord`, and PR 1 migrates every caller on main:
+`SnapshotCli.run`, `ProvenanceCli.inputs`, the `decodePayload` fixtures in
+`Provenance/Fixtures.lean`, `ProvenanceProviderTest.lean`, the probe that
+`provenance-provider-mutants.py` writes, and the `Facts.lean` probe that
+`provenance-transport-test.sh` writes. Run over the sketch's `Decode`, main's `Facts.lean` fails
+with `Application type mismatch` at `old.map factView`. In the build, its `factView` takes a
+`PullRecord` and shows a missing author as one `no author` cell, and the check stays
+`old.map factView = fresh.map factView`. The test gains one case: its source gets a second pull
+with no `author` key, which keeps v1/v2 parity, and the same pull with `"author": null` refuses
+with empty stdout in both versions.
+
+The opener read changes what the native tests see, though no type changes for them. A pull
+request with no `opener-$n` read holds as `opener-unread`. So each existing `snapshot-test.sh`
+case that expects a pull request to pass admission gains an `opener-$n` read that names the
+`claude` app, both in its read folder and in `prepare_native_hook`. The fetch case's exact file
+list gains `opener-$n.json`.
+
+Nothing else needs a change. `Snapshot/Fixtures.lean`, `Snapshot/Note.lean` and
+`Snapshot/Obs.lean` build a `PullFact` themselves, or take one, and keep today's type.
+`land-decide.test.sh` and `land.test.sh` stub the snapshot. `shadow-test.sh` and the shadow
+replay in `provenance-provider-test.sh` replay stored snapshots. `pr-state.test.sh` runs a stub
+tool, and `provenance-hook-test.sh` only runs `pr-state.test.sh`. When a hold stops
+`.claude/scripts/land.sh`, it already prints a failed `opener-$n` read's line for that pull
+request only, because its pattern takes any `[a-z-]+-<n>` read.
 
 ### Types
 
@@ -272,14 +300,18 @@ The build PR adds these, which the sketch does not have:
 - `authorClaimIsNotLand`, in `OutsideFixtures.lean`: Cursor's claim read by
   `Speech.read` is `.ignored .notLand`, so a claim never acts as a land record. Main's
   `Speech.otherKindIsNotLand` already shows this for another kind.
-- Native, in `provenance-hook-test.sh`: a Codex candidate with `opener-$n` and a claim in
-  `thread-ic-$n` is eligible. Without the opener file the reason is `opener-unread`, which is
-  the old-hook case. A Cursor claim with no model gives `claim-without-model`, and a record
-  author on a Codex pull request gives `record-beside-claims`.
+- Native `provenance hook` cases, in `snapshot-test.sh` beside its existing ones, because
+  `provenance-hook-test.sh` only runs `pr-state.test.sh`, whose tool is a stub: a Codex candidate
+  with `opener-$n` and a claim in `thread-ic-$n` is eligible. Without the opener file the reason
+  is `opener-unread`, which is the old-hook case. A Cursor claim with no model gives
+  `claim-without-model`, and a record author on a Codex pull request gives
+  `record-beside-claims`.
 - Native, in `snapshot-test.sh`: `snapshot: #k holds: provenance opener-without-app` for an
   explicit `null` app, and the same Codex case eligible end to end.
 - `pr-state.test.sh`: the opener fetch is in round 2 for candidates only, and the budget
   arithmetic is unchanged.
+- Native, in `provenance-transport-test.sh`: a pull with no `author` keeps v1/v2 parity, and
+  `"author": null` refuses in both versions (see Decoder consumers).
 
 ### Cheat cases
 
@@ -320,7 +352,8 @@ the fixture.
 - **The claim names the head.** The fact must name the head it covers (#510, Moving heads). Taking
   the current head instead would admit a Claude push onto a Codex branch as Codex work.
 - **The newest claim decides.** A newer claim with a refused model is not skipped in favor of an
-  older one, so an agent cannot fall back to a favorable claim.
+  older one, so an agent cannot fall back to a favorable claim, except by deleting or editing the
+  newer one. An edited claim is ignored, so the older claim stands if its head still carries.
 - **Cursor's provider is `cursor`,** the harness, as the #505 record already says. Cursor runs
   several vendors' models, so no model vendor names it truthfully.
 - **Antigravity is a harness, so its claim names a model.** Antigravity can run Claude models, and
@@ -336,8 +369,9 @@ the fixture.
 - **A Claude takeover of an outside pull request is a new pull request that the `claude` app
   opens.** Claude never pushes onto an outside branch, and that rule is in PR 2. The code already makes
   a Claude push alone hold on every outside pull request, because the claim's head no longer
-  carries. For a bot app, the witness also refuses a later claim of that head. For an
-  owner-account app, only this rule stops the outside agent from claiming it.
+  carries. For a bot app, the witness also refuses a later claim of that head, but a later
+  `cursor[bot]` push on top of a Claude commit is witnessed and carries, so only this rule covers
+  it. For an owner-account app, only this rule stops the outside agent from claiming it.
 - **The claim is its own new comment.** Antigravity edits its status comments (#504), and an
   edited comment counts for nothing.
 - **No `consistentActors` check in `resolve`.** The decoder still checks the record's verdict
@@ -353,6 +387,9 @@ the fixture.
   hand record did. When PR 2 merges, the root names the row: the next open plan row that suits
   Codex. Starting the run stays with the owner
   ([`OWNER-CALLS.md`](510-outside-author-fact/OWNER-CALLS.md), call 5).
+- **The transport test's `factView` takes a `PullRecord`,** not the `recorded?` facts, because a
+  filter through `recorded?` drops an entry without an author from the parity check, so a v1/v2
+  difference in that entry's verdicts would pass.
 
 ### Cut line
 
@@ -439,10 +476,10 @@ candidates only. A `claude` pull request parses no thread (see `finalValue`). Ov
 native call's 1 s gives `native-timeout`, which holds. The build PR measures the native call on
 a 10-candidate fixture with 100 comments each, and reports the run count and spread.
 
-## Reshape at build (from the no-comments pass)
+## Reshape at build
 
-The sketch's comments were removed after the build, and six places leaned on a comment to excuse
-their shape. PR 1's builder resolves each one in code:
+The no-comments pass removed the sketch's comments after the build, and six places leaned on a
+comment to excuse their shape. PR 1's builder resolves each one in code:
 
 - `ModelIdentity.outsideModel`: `model.toList.any Char.isDigit` stands in for "not a harness or
   mode name such as cursor or auto". Replace it with an explicit check.
@@ -456,6 +493,11 @@ their shape. PR 1's builder resolves each one in code:
   `claim?` overwrites. Return the record without the id.
 - `Provenance.Decode.pull`: a missing `author` and `"author": null` are told apart only by two
   theorems. Make the type say it.
+
+The design's verdict added one more:
+
+- `Provenance.Outside.reasonsFitTheHook`: it checks the length and the alphabet only. Also state
+  that each reason starts with a lowercase letter, as the hook's `^[a-z][a-z0-9-]{0,39}$` requires.
 
 A `performed_via_github_app: null` opener, the case `Opener` names for a token that is no app's,
 was not observed on any pull request in this repository.

@@ -46,6 +46,25 @@ Comments were removed from the sketch files after that build, and the code lines
 The files as they now stand were copied over main at f966e9b: `lake build mitos-gate` built 721
 jobs and `lake env lean gate/ProvenanceProviderTest.lean` exited 0 (one run each).
 
+## The transport test's probe
+
+`provenance-transport-test.sh` writes a `Facts.lean` probe that maps `factView : PullFact → …`
+over `decode`'s result. The sketch's `ModelIdentity.lean` and `Decode.lean`, and main's
+`Land.lean`, `Provenance.lean` and `Speech/Commit.lean`, which sit between them, were compiled
+with plain `lean` over a build of the modules that the sketch leaves unchanged. Each probe ran
+with `lean --run` on frames made the way the test makes them:
+
+- Main's probe, unchanged: `Application type mismatch`, `old` has type `List PullRecord` but is
+  expected to have type `List PullFact`.
+- `factView` over `PullRecord`, with a missing author as one `no author` cell: the test's source
+  keeps v1/v2 parity, and so does that source with a second pull that has no `author`. A pair
+  whose author-less pulls differ in one verdict's result fails the check. `"author": null`
+  refuses.
+- `factView` over the `recorded?` facts: that same differing pair passes the check, which is why
+  the task file chooses the `PullRecord` view.
+
+Each result is from one run.
+
 ## Mutants
 
 Every mutant replaces one guard and was then rebuilt.
@@ -64,7 +83,8 @@ table maps each mutant to the fixture that kills it. The mutants ran at 357b41f 
 These need the build pull request:
 
 - `lake check`;
-- the native tests (`snapshot-test.sh`, `provenance-hook-test.sh`, `pr-state.test.sh`);
+- the native tests (`snapshot-test.sh`, `provenance-transport-test.sh` beyond its probe,
+  `provenance-hook-test.sh`, `pr-state.test.sh`);
 - the two shell fetch lines;
 - `provenance-provider-mutants.py`.
 
