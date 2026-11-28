@@ -73,9 +73,6 @@ def acceptedClaude (provider model : String) : Bool :=
 def opus (provider model : String) : Bool :=
   provider == "claude" && claudeKey model == some .opus
 
-/-- A model an outside app may claim: an exact id that keys as itself under the provider, so no
-Claude family, placeholder or bare alias, and that carries a version digit, so no harness or mode
-name such as `cursor` or `auto`. -/
 def outsideModel (provider model : String) : Bool :=
   key provider model == some (.reported provider model) && model.toList.any Char.isDigit
 
@@ -249,7 +246,6 @@ theorem claudeJudgeKeyIsNotReported {vm : String} {v : Key} (h : key "claude" vm
       exact claudeKeyIsNotReported hf p q
     · simp at h
 
-/-- An outside model is `different` from every Claude judge that keys at all. -/
 theorem outsideModelDiffersFromEveryClaudeJudge {p m vm : String} (h : outsideModel p m = true)
     (hv : (key "claude" vm).isSome = true) : different p (.reported m) "claude" vm = true := by
   rw [reportedDifferent_eq, outsideModel_key h]

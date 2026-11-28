@@ -55,11 +55,12 @@ rebases over them.
 
 #599 merged after 357b41f, on 28 November. It changed two of the files the sketch edits:
 `SnapshotCli.lean` (`unread`, a new `noteJson`, and a `notes` list in `run`'s output) and
-`Snapshot.lean` (two imports and seven names in the audit list). So the sketch's copies of those
-two files are main at 357b41f plus this design's hunks, and copying them over main would undo
-#599. The build applies those hunks to main's two files instead. The other eight sketch files
-copy over main unchanged. [`sketch/CHECK.md`](510-outside-author-fact/sketch/CHECK.md) gives the
-merge and the build of the merged tree against main at ed7567d. #599 also added `Snapshot.note`,
+`Snapshot.lean` (two imports and seven names in the audit list). The sketch's copies of those two
+files were first main at 357b41f plus this design's hunks, and copying them over main would have
+undone #599. They now carry the three-way merge, so the build copies all ten sketch files over
+main. [`sketch/CHECK.md`](510-outside-author-fact/sketch/CHECK.md) gives the merge and the build of
+the merged tree against main at ed7567d. If either file has changed on main since, the build
+applies the design's hunks to main's copy instead. #599 also added `Snapshot.note`,
 which `/land` uses to say why a pull request holds (#509). An entry that `resolve` refuses has no
 fact, so its note names `entry`, not the `Why`. Whether the note names the `Why` is the re-check
 that #599's merge leaves to PR 1.
@@ -437,6 +438,27 @@ line 71 is unchanged. The native `provenance hook` call now parses `thread-ic-$n
 candidates only. A `claude` pull request parses no thread (see `finalValue`). Overrunning the
 native call's 1 s gives `native-timeout`, which holds. The build PR measures the native call on
 a 10-candidate fixture with 100 comments each, and reports the run count and spread.
+
+## Reshape at build (from the no-comments pass)
+
+The sketch's comments were removed after the build, and six places leaned on a comment to excuse
+their shape. PR 1's builder resolves each one in code:
+
+- `ModelIdentity.outsideModel`: `model.toList.any Char.isDigit` stands in for "not a harness or
+  mode name such as cursor or auto". Replace it with an explicit check.
+- `Apps.Models` (`vendor` and `harness`): the names do not say that `vendor` means the claim may
+  omit the model. Rename them or use a named field.
+- `Apps.App.sound`: the vendor branch relies on `authorOf` admitting a canonical provider with an
+  unknown model. Add a theorem that states that link.
+- `Provenance.Outside.witnessed`: it returns true for owner-account apps, where a push witnesses
+  nothing. Split it into a bot-only push check and put the owner case at the caller.
+- `Provenance.Outside.record?`: it returns a `Claim` with `said := 0` as a placeholder that
+  `claim?` overwrites. Return the record without the id.
+- `Provenance.Decode.pull`: a missing `author` and `"author": null` are told apart only by two
+  theorems. Make the type say it.
+
+A `performed_via_github_app: null` opener, the case `Opener` names for a token that is no app's,
+was not observed on any pull request in this repository.
 
 ## Done when
 

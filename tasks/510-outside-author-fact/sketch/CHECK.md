@@ -7,7 +7,8 @@ The files sit at their repository paths under `gate/`. Copied over a checkout of
   `gate/MitosGate/Provenance/OutsideFixtures.lean`.
 - Edited: `ModelIdentity.lean`, `Provenance/Decode.lean`, `Provenance/Fixtures.lean`,
   `SnapshotCli.lean`, `ProvenanceCli.lean` and `Snapshot.lean`, all under `gate/MitosGate/`,
-  plus `gate/ProvenanceProviderTest.lean`.
+  plus `gate/ProvenanceProviderTest.lean`. The last two of those three are the merged files (see
+  "Main moved: #599").
 
 ## Build
 
@@ -26,21 +27,23 @@ that closure compiled.
 ## Main moved: #599
 
 #599 merged after 357b41f and changed two of the edited files on main: `SnapshotCli.lean` and
-`Snapshot.lean`. The other eight files are the same on main at ed7567d as at 357b41f, or are
-new. So copy those eight, and apply the sketch's hunks to main's `SnapshotCli.lean` and
-`Snapshot.lean` instead of copying them, or #599's changes are lost.
+`Snapshot.lean`. The sketch now carries those two files already merged, so copying the whole
+sketch over main keeps #599's changes. The merge is a three-way merge (base 357b41f, main at
+ed7567d, the sketch) that gave one conflict in each file, and each conflict keeps both sides:
 
-A three-way merge (base 357b41f, main at ed7567d, the sketch) gives one conflict in each file,
-and each keeps both sides:
-
-- `Snapshot.lean`: the audit list takes #599's seven names and then the sketch's thirteen.
+- `Snapshot.lean`: the audit list takes #599's seven names and then the sketch's thirteen, and
+  the two imports are #599's.
 - `SnapshotCli.lean`: `run` takes the sketch's two loops, and the second loop keeps #599's
-  `let mut notes : Array Json := #[]` beside `out`. #599's `notes` push and its final
+  `let mut notes : Array Json := #[]` beside `out`. #599's `notes` push, `noteJson` and its final
   `{"prs": ..., "notes": ...}` line merge without a conflict.
 
+Main's two files have not changed since ed7567d, so the merge still holds at main's current tip.
 With that merge over main at ed7567d, `lake build` built all 719 jobs, the Snapshot audit
 included (637 s, `OutsideFixtures` 101 s), and `lake env lean gate/ProvenanceProviderTest.lean`
 exited 0. Each figure is from one run, made while the design was placed in `tasks/`.
+
+Comments were removed from the sketch files after that build, and the code lines are unchanged.
+The type-check of the files as they now stand is not repeated here.
 
 ## Mutants
 

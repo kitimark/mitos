@@ -1,23 +1,15 @@
 import MitosGate.ModelIdentity
 
 /-!
-# The GitHub Apps that open pull requests here
-
 GitHub sets `performed_via_github_app.slug` on a pull request (its issue route) and on each issue
-comment from the token that made the request, so an agent cannot set it for another agent. Every
-agent here acts as the owner's login, so the slug is the only identity GitHub gives.
-
-`claude` is the root's own app. Its pull requests take their author from the root's record, as
-before. Each app in `outside` is an outside agent's: its pull requests take their author from that
-app's own claim (`Provenance.Outside`). Onboarding an agent is one row in `outside`, with fixtures.
+comment from the token that made the request. Every agent here acts as the owner's login, so the
+slug is the only identity GitHub gives.
 -/
 
 namespace MitosGate.Apps
 
-/-- The root's own app, which the root, its PR owners and its verifiers share. -/
 def claude : String := "claude"
 
-/-- The account an app posts and pushes through here. -/
 inductive Account
   /-- The owner's login, as every agent here uses. GitHub then records the owner as the pusher. -/
   | owner
@@ -25,12 +17,8 @@ inductive Account
   | bot (login : String)
   deriving DecidableEq, Repr
 
-/-- Which models an app's author may run, and so whether its claim may leave the model out. -/
 inductive Models
-  /-- Only its provider's models. A claim may leave the model out, and the author is then the
-  provider's unknown model, which only a canonical outside provider admits. -/
   | vendor
-  /-- Several vendors' models, Claude's among them. A claim names the model. -/
   | harness
   deriving DecidableEq, Repr
 
@@ -49,15 +37,12 @@ def outside : List App := [codex, cursor, antigravity]
 
 def find? (slug : String) : Option App := outside.find? (·.slug == slug)
 
-/-- A login that speaks for the app: the owner's, or the app's own bot. -/
 def App.speaksAs (a : App) (owner login : String) : Bool :=
   login == owner ||
     match a.account with
     | .bot b => login == b
     | .owner => false
 
-/-- The row rules: distinct slugs, none of them `claude`; no outside provider is `claude`; a vendor
-app's provider is canonical, so `authorOf` admits its unknown model. -/
 def App.sound (a : App) : Bool :=
   a.slug != claude && a.provider != "claude" &&
     match a.models with

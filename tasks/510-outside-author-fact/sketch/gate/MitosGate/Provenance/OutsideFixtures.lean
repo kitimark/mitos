@@ -1,11 +1,6 @@
 import MitosGate.Provenance.Outside
 import MitosGate.Provenance.Fixtures
 
-/-!
-Kernel controls for `Provenance.Outside`: each source rule, each spoof that it refuses, and the real
-shapes of #559 (Codex), #505 (Cursor) and #504 (Antigravity) with the claim that each would post.
--/
-
 namespace MitosGate.Provenance.Fixture.Outside
 
 open Land (Sha Obs)
@@ -18,7 +13,6 @@ def hC : Sha := "c0ffee00cccccccccccccccccccccccccccccccc"
 
 def at' (s : Nat) : Speech.Stamp := 20261128120000 + s
 
-/-- The author pushed `hA`, and the updater rebased it to `hB`, with the same content. -/
 def pushedBy (author : String) : List Carry.Push :=
   [⟨"2026-11-28T12:00:20Z", "force_push", Carry.updater, hA, hB⟩,
    ⟨"2026-11-28T12:00:10Z", "branch_creation", author, h0, hA⟩]
@@ -29,7 +23,6 @@ def rebased : Obs :=
     gate := .success, author := none, verdicts := [], botAt := some hB, delegates := [], words := [],
     rest := true }
 
-/-- Someone then pushed `hC` through the owner's account, which is not a rebase. -/
 def pushedAgain : Obs :=
   { rebased with head := hC, pushes := [⟨false, hB, hC⟩, ⟨true, hA, hB⟩, ⟨false, h0, hA⟩] }
 
@@ -66,7 +59,6 @@ def opusAt (h : Sha) : VerdictFact :=
 
 def entry (author : Option AuthorFact := none) : PullRecord := ⟨7, author, [opusAt hB]⟩
 
-/-- The same entry with its verdict at `hC`, the head after `pushedAgain`. -/
 def entryAtC : PullRecord := ⟨7, none, [opusAt hC]⟩
 
 def seen (opener : Opener) (cs : List Speech.Comment) (pusher : String := "owner") : Seen :=
@@ -102,9 +94,6 @@ theorem codexClaimCarriesAcrossTheUpdaterRebase :
 theorem codexClaimWithoutAModelUsesProviderIndependence :
     lands rebased (seen codexPull [codexSays hA none]) = true := by decide +kernel
 
-/-- A push through the owner's account after the claim, such as a Claude push onto a Codex
-branch: the claim still resolves, but `authorOf` finds that its head does not carry, even with a
-verdict at the new head. -/
 theorem aPushAfterTheClaimLeavesNoAuthor :
     (resolve (seen codexPull [codexSays hA]) entryAtC).isOk = true ∧
       lands pushedAgain (seen codexPull [codexSays hA]) entryAtC = false := by decide +kernel
@@ -225,7 +214,6 @@ theorem strangerOpenerHolds : why (seen .stranger [codexSays hA]) = some .strang
 
 theorem unreadOpenerHolds : why (seen .unread [codexSays hA]) = some .openerUnread := by decide +kernel
 
-/-- #488 as the record holds it, and as a Codex claim without a model would derive it. -/
 def real488Claim : Speech.Comment :=
   via (some "chatgpt-codex-connector") "kitimark" 900 10 (claimBody real488.author.head none 488)
 
@@ -235,7 +223,6 @@ theorem theDerivedCodexFactAdmitsLikeTheRecordedOne :
       | .error _ => false) = admitted real488Context real488 ∧
       admitted real488Context real488 = true := by decide +kernel
 
-/-- #505's last push, by `cursor[bot]`, and a claim of its run log's model. -/
 def real505Pushes : List Carry.Push :=
   [⟨"2026-11-19T08:34:56Z", "push", "cursor[bot]", "1d8c603000000000000000000000000000000000",
     "d5f989eceae74bc6d7acdcbe487d975c3a9c47c4"⟩]
@@ -248,7 +235,6 @@ theorem real505CursorClaimResolves :
       (fun f => (f.author.head, f.author.identity.provider, f.author.identity.actualModel)) =
       some ("d5f989eceae74bc6d7acdcbe487d975c3a9c47c4", "cursor", some "grok-4.7") := by decide +kernel
 
-/-- #504's run logs say `unknown`, so under this rule its agent must name a model to land. -/
 theorem real504WithoutAModelHolds :
     why ⟨"kitimark", antigravityPull,
       [via (some "antigravity-for-github") "kitimark" 900 10

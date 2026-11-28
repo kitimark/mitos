@@ -1,5 +1,7 @@
 import MitosGate.Snapshot.Obs
+import MitosGate.Snapshot.Note
 import MitosGate.Snapshot.Fixtures
+import MitosGate.Snapshot.NoteFixtures
 import MitosGate.Provenance.Fixtures
 import MitosGate.Provenance.OutsideFixtures
 
@@ -23,7 +25,9 @@ open Lean in
       ``ModelIdentity.canonicalOutsideNotClaude, ``ModelIdentity.fableKeyIsNeverOpus,
       ``ModelIdentity.fableKeysAreOneFamily, ``Land.reportedCovered_iff, ``obs_projection,
       ``reviewCommentsSpeakWhenSubmitted, ``restNeedsAnswersAndTheLabel,
-      ``keptMergeIsTheOwnersTypedApproval, ``Apps.vendorIsCanonical,
+      ``keptMergeIsTheOwnersTypedApproval, ``linkedCellIsItsPullLink, ``onlyALinkedCellIsNew,
+      ``everyFailedReadIsNamed, ``unmetRestIsNamed, ``noOwnerWordWhereTheOwnerDecidedNothing,
+      ``ownerWordIsTheCompleteReadsWord, ``ownerWordNeedsItsReads, ``Apps.vendorIsCanonical,
       ``ModelIdentity.outsideModelIsNotClaude, ``ModelIdentity.outsideModelDiffersFromEveryClaudeJudge,
       ``Provenance.Outside.providerIsTheOpener, ``Provenance.Outside.claudeOnlyFromTheClaudeApp,
       ``Provenance.Outside.outsideAuthorIsAClaim, ``Provenance.Outside.outsideModelIsNeverClaude,

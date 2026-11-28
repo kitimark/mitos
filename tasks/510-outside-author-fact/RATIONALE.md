@@ -288,8 +288,9 @@ Surviving residues, each failing closed or bounded as stated:
 
 ## Next implementation step
 
-Start PR 1 from main by copying [`sketch/`](sketch/) into `gate/`, except `SnapshotCli.lean` and
-`Snapshot.lean`. #599 changed those two on main after 357b41f, so apply the sketch's hunks to
-main's copies instead ([`sketch/CHECK.md`](sketch/CHECK.md), "Main moved: #599"). Then add the
-two fetch lines and the native controls, migrate `provenance-provider-mutants.py`, and run the
-check matrix.
+Start PR 1 from main by copying [`sketch/`](sketch/) into `gate/`. Its `SnapshotCli.lean` and
+`Snapshot.lean` already carry #599's changes, merged with this design's hunks
+([`sketch/CHECK.md`](sketch/CHECK.md), "Main moved: #599"), so copy them like the rest, after a
+check that main's two files have not changed since ed7567d. If they have, apply the design's hunks
+to main's copies instead. Then resolve the reshape flags in the task file, add the two fetch lines
+and the native controls, migrate `provenance-provider-mutants.py`, and run the check matrix.
