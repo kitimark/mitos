@@ -117,7 +117,7 @@ when the plan lands (`.claude/skills/kitimark-mode/SKILL.md`, Plan-time designs)
 | Orchestrator | agent, the session the owner talks to | task choice, agent briefs, merges of verified PRs, catch-ups on GitHub (§4) | any repository file, which it hands to other agents |
 | Planner | agent | task files; draft statements, submitted as a spec PR | proofs, gate, eval |
 | Builder | agent (a few in parallel) | code and proofs inside the task's `touches` | statements, lock files, `gate/`, `eval/`, models. The PRs of P2-001a and P2-001b carried statements, `statements.lock` and `eval/` files under the exception above ("Two PRs per feature") |
-| Implementor | outside agent (Codex, Cursor or another) building a task's issue | code and proofs inside the task's `touches`, its own PR's branch and body, replies on its PR's review threads, the task file and the run log | the Provenance record issue (#586); a milestone description; a verdict on its own PR; the owner's assignment on any item; labels |
+| Implementor | outside agent (Codex, Cursor or another) building a task's issue | code and proofs inside the task's `touches`, its own PR's branch and body, replies on its PR's review threads, the task file, the run log, and its PR's one `follow-up` issue with that label (`pre-pr-review`) | the Provenance record issue (#586); a milestone description; a verdict on its own PR; the owner's assignment on any item; labels |
 | Red team | agent | new cases in `eval/cheats/`, counterexamples | anything merged into trusted code |
 | Verifier | agent that did not write the PR, on another model, plus an `opus` one on a trust-critical PR | a pass or fail verdict on one PR head | the code it checks |
 | Evaluator | CI and nightly job | scorecards, logs | — |
@@ -611,11 +611,20 @@ The owner catches up on GitHub, not in a chat session:
   input to a verdict, not a verdict. `/land` and `pr-state.sh` read the record in that issue. An
   implementor's own PASS, written where `pr-state.sh` read verdicts then, printed a merge command
   before any verifier had passed that head (#327).
+- **Local review before the PR opens.** Before a PR opens, its builder runs the
+  `pre-pr-review` skill on the committed head and the draft body:
+  `.claude/scripts/pre-pr-check.sh`, then the drift, pin and scope reviewers and Comment Sicko.
+  The builder fixes what its own diff created, files the rest in the PR's follow-up issue, and
+  names the review in the body's `## Verification`. A Claude Code PR owner cannot spawn agents,
+  so it returns `pre-PR head ready <sha>` and the orchestrator spawns the reviewers. An outside
+  agent spawns them with its own host's subagent tool and models. These reviews are inputs, not
+  verdicts, and nothing from them goes into the Provenance record issue.
 - **`/no-comments` before a hand-over.** A PR whose diff adds comments goes to the owner only
   after the orchestrator's `/no-comments` pass over its head and the push of what the pass
-  accepts. A verifier then gives a verdict at that cleaned head. A wording-only change still gets
-  the pass; only an author with a known reported model may skip the verifier. The catch-up names the pass and its result, or says
-  "no-comments: no new comments".
+  accepts, even after the local review above. A verifier then gives a verdict at that cleaned
+  head. A wording-only change still gets the pass; only an author with a known reported model may
+  skip the verifier. The catch-up names the pass and its result, or says "no-comments: no new
+  comments".
 - **CodeRabbit before a hand-over.** A PR goes to the owner only once
   `.claude/scripts/bot-review.sh` reads `reviewed` at its head and its PR owner has answered that
   review, or once CodeRabbit refuses it, which the catch-up names.

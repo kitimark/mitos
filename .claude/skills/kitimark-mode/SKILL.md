@@ -53,6 +53,9 @@ Agent tool.
 | Verifier | checks one head it did not write and returns pass or fail with evidence | `general-purpose`, worktree | the model that did not write most of the diff | `xhigh`, or `high` at a rebase or small-fix head (a few lines changed since the last verified head) |
 | Watcher | waits on one condition the root's GitHub monitor cannot report (see Watchers) and returns when it changes | `general-purpose` | `sonnet` | `low` |
 | Researcher | reads docs or prior art, or diagnoses a failure, and edits nothing | `general-purpose` | `sonnet`, or `opus` for a judgment call | `medium`, or `high` on `opus` |
+| Drift reviewer | before a PR opens, reports each line outside the changed code that its diff made wrong (**pre-pr-review**) | `drift-reviewer` | `sonnet` | `high` |
+| Pin reviewer | before a PR opens, reports each new guard whose one-line mutant leaves its tests green (**pre-pr-review**) | `pin-reviewer`, worktree | `opus` | `high` |
+| Scope reviewer | before a PR opens, checks the draft body and task file against the scope and link rules (**pre-pr-review**) | `scope-reviewer` | `sonnet` | `medium` |
 
 All `opus` spawns share one weekly limit, the `opus` verifiers that trust-critical PRs need (see
 Verdicts) included. Spend it first on what many agents reuse: plan-time designs and verdicts.
@@ -233,6 +236,8 @@ later round goes to a fresh PR owner with consolidated scope. Such a round is, f
 check after a later rebase, a new blocking bot finding on a reported head, or a failed verdict.
 The consolidated scope is the first brief, every later directive, the last report and the
 branch. The **poteto-mode** skill's "Fresh subagents by default" names the same exception.
+Before the PR opens, an owner may also return once as `pre-PR head ready <sha>` (step 3), and
+the root resumes that same owner the same way.
 
 1. Branch from the latest `main`. Give each PR one concern: one task, or a few tightly coupled
    ones. A fix the task does not need goes in its own PR. So does a security fix found while
@@ -252,7 +257,17 @@ branch. The **poteto-mode** skill's "Fresh subagents by default" names the same 
 2. Before pushing, run locally every check in the `docs/process.md` check matrix that the change
    can affect. For Lean work, that includes `cd core && lake check` and
    `lake comparator --paranoid`.
-3. Open the PR without asking, with `.claude/scripts/open-pr.sh --head <branch> --title <title>
+3. Before the PR opens, run the **pre-pr-review** skill (`.claude/skills/pre-pr-review/SKILL.md`)
+   on the committed head and the draft body. It runs `.claude/scripts/pre-pr-check.sh`, then the
+   drift, pin and scope reviewers and Comment Sicko. A PR owner cannot spawn them, so at that
+   skill's step 2 it returns `pre-PR head ready <sha>` with its body file path and worktree path.
+   This is the one return before the PR opens. The root spawns the three reviewers from the role
+   table on that head and runs the **no-comments** skill's steps 1 and 2 there. Then it resumes
+   the same owner with SendMessage and the reports. The owner fixes what its diff created, files
+   the rest and opens the PR (step 4). The reports are inputs, not verdicts, so no verdict line
+   and no Provenance record event comes from them. The root's `/no-comments` pass on the head the
+   owner reports still runs (see Needs you means assigned to the user).
+4. Open the PR without asking, with `.claude/scripts/open-pr.sh --head <branch> --title <title>
    --body-file <file>`. The session proxy adds a session link to the body of every PR create. The
    script reads the body back and cleans it. `check-no-session-link.sh` refuses any other command
    whose text names a create, even one that only mentions it, so run the script alone. The first
@@ -261,7 +276,7 @@ branch. The **poteto-mode** skill's "Fresh subagents by default" names the same 
    bots as **Watchers** says for a PR owner. Make at most two bounded calls, then report "pushed,
    waiting on CI" and return until the root resumes you. Batch known fixes into one push, because
    each push starts CI and a paid bot review.
-4. When CI is red, reproduce the failure locally, fix it and push. Never weaken a theorem, gate or
+5. When CI is red, reproduce the failure locally, fix it and push. Never weaken a theorem, gate or
    cheat expectation to get green. That is a spec change, and it goes to the user. A `gate` that
    was cancelled, or whose log says `prove` was still pending at the bound or concluded
    `cancelled`, is not red, unless a job of its run timed out. A job that hits `timeout-minutes`
@@ -270,10 +285,10 @@ branch. The **poteto-mode** skill's "Fresh subagents by default" names the same 
    (`gh api -X POST repos/{owner}/{repo}/actions/runs/<id>/rerun-failed-jobs`). When `prove`
    failed because a job it needs was cancelled (not timed out) at the current head, re-run the
    run that `gate`'s message names, not the latest run.
-5. Check each bot finding against the code. Fix the real blocking ones and file the real minor
+6. Check each bot finding against the code. Fix the real blocking ones and file the real minor
    ones (see Rounds). Reply on every thread with the fixing commit, the follow-up issue or the
    reason the code stays as it is. Leave a security finding's thread open for the user.
-6. Update the task file and the run log in the same PR. The run log is one new file per attempt,
+7. Update the task file and the run log in the same PR. The run log is one new file per attempt,
    `ops/runs/<date>/<task>-<role>-<attempt>.json`, with the record on one line
    (`ops/runs/README.md`). Each round is an attempt and adds its own file. The PR may rewrite its
    own files until it merges. A file on `main` never changes, so an update to an earlier record
@@ -282,7 +297,7 @@ branch. The **poteto-mode** skill's "Fresh subagents by default" names the same 
    shows only `A` lines. The PR body says `Closes #n` for the task's issue when the PR finishes
    the task, and `Part of #n` otherwise. The plan records no status, so a task PR leaves `plan/`
    alone.
-7. Push every known fix, then report the head as merge-ready or as waiting on the user.
+8. Push every known fix, then report the head as merge-ready or as waiting on the user.
 
 Every agent that posts to GitHub ends each post with the footer, a `---` line and then
 `_Generated by [Claude Code](https://claude.ai/code)_`. This rule covers PR owners and any other
@@ -298,7 +313,7 @@ rely on both.
   pins it (`docs/process.md`, Security fixes), or a doc line the PR made wrong. A check, cheat
   case, theorem or `expect` line that the diff removes or weakens also blocks. Examples are a
   deleted case, `reject@N` relaxed to `reject`, or a check that a conflict resolution drops. These
-  block because weakening one is a spec change for the user (PR owners carry their PR, step 4). A
+  block because weakening one is a spec change for the user (PR owners carry their PR, step 5). A
   definition or theorem that the diff adds by hand also blocks when a library that its file's
   layer may import already has it and the task file's `library:` field gives no reason
   (`docs/process.md`, Libraries). A
@@ -492,7 +507,7 @@ rely on both.
   the parent of its own first commit, not the base branch's last tip, which the updater may have
   rebased since. These sessions block GraphQL. `gh stack submit` and `gh stack link` find and open
   PRs over GraphQL, so they fail here. Open each PR with `.claude/scripts/open-pr.sh` instead
-  (step 3 of PR owners carry their PR, plus `--base <branch>`). Open the bottom one on `main` and
+  (step 4 of PR owners carry their PR, plus `--base <branch>`). Open the bottom one on `main` and
   each next one on the branch below it. Then make the stack with
   `gh api -X POST repos/{owner}/{repo}/stacks -H "X-GitHub-Api-Version: 2026-03-10"
   -F 'pull_requests[]=<bottom>' -F 'pull_requests[]=<next>'`, one `-F` per PR, bottom to top. That
@@ -652,7 +667,9 @@ an agent lists go in its report to the root, not in a post. The routes are in **
   applies `.claude/skills/no-comments/SKILL.md` to the head's diff against `main`. The root runs
   the pass, because the pass spawns Comment Sicko and a PR owner may have no Agent tool. A PR
   owner never runs the pass itself, no brief asks it to, and there is no fallback. The PR owner
-  pushes the accepted deletions and fixes, and it answers the bot threads. A PR whose diff adds
+  pushes the accepted deletions and fixes, and it answers the bot threads. Comment Sicko already
+  ran in the pre-PR review (PR owners carry their PR, step 3), so the pass should find nothing,
+  and it still runs. A PR whose diff adds
   no comments, such as a pure deletion, plan-row links or a run-log-only change, needs no pass.
   Its catch-up says "no-comments: no new comments". A head that only rebases a passed head keeps
   the pass when `mitos-gate carry` exits 0, as a verdict does. Its catch-up names the pass and the

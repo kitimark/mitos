@@ -194,6 +194,7 @@ def main() -> int:
         fixture_mirror_drift(check)
         fixture_source_split(check)
         fixture_stamp(check)
+        fixture_agents_stamp(check)
         fixture_openai_missing(check)
         fixture_named_has_yaml(check)
         fixture_kitimark_phrase(check)
@@ -368,6 +369,19 @@ def fixture_stamp(check: Check) -> None:
 
     proc = with_base(mutate)
     check.expect("StampMismatch:" in proc.stdout, proc.stdout)
+
+
+def fixture_agents_stamp(check: Check) -> None:
+    def mutate(root: Path) -> None:
+        path = root / ".agents" / "agents" / "comment-sicko.md"
+        path.write_text(path.read_text(encoding="utf-8") + "changed\n", encoding="utf-8")
+
+    proc = with_base(mutate)
+    check.expect(
+        "StampMismatch: .agents/skills/no-comments: agents stamp does not match "
+        ".agents/agents/comment-sicko.md" in proc.stdout,
+        proc.stdout,
+    )
 
 
 def fixture_openai_missing(check: Check) -> None:
