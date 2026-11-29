@@ -25,9 +25,9 @@ theorem model.adequate : model.Adequate model.examples := by
   have h4 := golden_of_entries (g := moduleBlock)
     [(.provides, 10, "example.com/app".toList)]
     (by decide +kernel) (by simp [moduleBlock, fact] <;> decide +kernel)
-  have h5 := golden_of_entries (g := quotedPathIsNotRead)
-    [(.requires, 41, "example.com/util".toList)]
-    (by decide +kernel) (by simp [quotedPathIsNotRead, fact] <;> decide +kernel)
+  have h5 := golden_of_entries (g := quotedPath)
+    [(.requires, 9, "example.com/lib".toList), (.requires, 41, "example.com/util".toList)]
+    (by decide +kernel) (by simp [quotedPath, fact] <;> decide +kernel)
   have h6 := golden_of_entries (g := wrongArgumentCount) [] (by decide +kernel) rfl
   have h7 := golden_of_entries (g := commentTouchingPath)
     [(.provides, 7, "example.com/app".toList)]
@@ -43,37 +43,54 @@ theorem model.adequate : model.Adequate model.examples := by
     (by decide +kernel) (by simp [charOffsetNotByteOffset, fact] <;> decide +kernel)
   have h11 := golden_of_entries (g := lonePunctuationIsNotAPath) [] (by decide +kernel) rfl
   have h12 := golden_of_entries (g := quoteInsidePath) [] (by decide +kernel) rfl
-  refine ⟨?_, ?_, wholeFile, .head _, commentedOutLine, .tail _ (.head _), _, .head _,
-    fun _ h => absurd h List.not_mem_nil⟩
-  · intro g hg
+  have h13 := golden_of_entries (g := quotedModulePath)
+    [(.provides, 8, "example.com/app".toList)]
+    (by decide +kernel) (by simp [quotedModulePath, fact] <;> decide +kernel)
+  have h14 := golden_of_entries (g := quotesHoldOneToken)
+    [(.requires, 9, "example.com/my lib//(x)".toList)]
+    (by decide +kernel) (by simp [quotesHoldOneToken, fact] <;> decide +kernel)
+  have h15 := golden_of_entries (g := quoteTouchingVersion)
+    [(.requires, 9, "example.com/lib".toList)]
+    (by decide +kernel) (by simp [quoteTouchingVersion, fact] <;> decide +kernel)
+  have h16 := golden_of_entries (g := escapedPathIsNotRead) [] (by decide +kernel) rfl
+  have h17 := golden_of_entries (g := emptyQuotesAreNotAPath) [] (by decide +kernel) rfl
+  have h18 := golden_of_entries (g := quotedVerbIsNotAVerb) [] (by decide +kernel) rfl
+  have h19 := golden_of_entries (g := unclosedQuoteIsNotAPath) [] (by decide +kernel) rfl
+  have h20 := golden_of_entries (g := quoteInsideWordOpensNoString) [] (by decide +kernel) rfl
+  have h21 := golden_of_entries (g := backquotedPathIsNotRead) [] (by decide +kernel) rfl
+  have h22 := golden_of_entries (g := doubleQuoteInsidePath) [] (by decide +kernel) rfl
+  have h23 := golden_of_entries (g := singleQuotedPathIsNotRead) [] (by decide +kernel) rfl
+  have all : ∀ g ∈ model.examples.golden,
+      (∀ f, model.Holds g.file f ↔ f ∈ g.facts) ∧
+      (∀ f ∈ g.facts, f.span.text g.file.toList = some f.ident.key.toList) := by
+    intro g hg
     simp only [model.examples, List.mem_cons, List.not_mem_nil, or_false] at hg
-    rcases hg with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-    · exact h1.1
-    · exact h2.1
-    · exact h3.1
-    · exact h4.1
-    · exact h5.1
-    · exact h6.1
-    · exact h7.1
-    · exact h8.1
-    · exact h9.1
-    · exact h10.1
-    · exact h11.1
-    · exact h12.1
-  · intro g hg
-    simp only [model.examples, List.mem_cons, List.not_mem_nil, or_false] at hg
-    rcases hg with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-    · exact h1.2
-    · exact h2.2
-    · exact h3.2
-    · exact h4.2
-    · exact h5.2
-    · exact h6.2
-    · exact h7.2
-    · exact h8.2
-    · exact h9.2
-    · exact h10.2
-    · exact h11.2
-    · exact h12.2
+    rcases hg with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+      rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    · exact h1
+    · exact h2
+    · exact h3
+    · exact h4
+    · exact h5
+    · exact h6
+    · exact h7
+    · exact h8
+    · exact h9
+    · exact h10
+    · exact h11
+    · exact h12
+    · exact h13
+    · exact h14
+    · exact h15
+    · exact h16
+    · exact h17
+    · exact h18
+    · exact h19
+    · exact h20
+    · exact h21
+    · exact h22
+    · exact h23
+  exact ⟨fun g hg => (all g hg).1, fun g hg => (all g hg).2, wholeFile, .head _,
+    commentedOutLine, .tail _ (.head _), _, .head _, fun _ h => absurd h List.not_mem_nil⟩
 
 end Models.GoMod

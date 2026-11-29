@@ -33,10 +33,12 @@ def moduleBlock : Mitos.GoldenFile where
     [ { kind := .provides, ident := { kind := "go-module", key := "example.com/app" },
         span := .after "module (\n\t" "example.com/app", scope := .runtime } ]
 
-def quotedPathIsNotRead : Mitos.GoldenFile where
+def quotedPath : Mitos.GoldenFile where
   file := "require \"example.com/lib\" v1.2.0\nrequire example.com/util \"v0.4.1\"\n"
   facts :=
-    [ { kind := .requires, ident := { kind := "go-module", key := "example.com/util" },
+    [ { kind := .requires, ident := { kind := "go-module", key := "example.com/lib" },
+        span := .after "require \"" "example.com/lib", scope := .runtime },
+      { kind := .requires, ident := { kind := "go-module", key := "example.com/util" },
         span := .after "require \"example.com/lib\" v1.2.0\nrequire " "example.com/util",
         scope := .runtime } ]
 
@@ -80,10 +82,63 @@ def quoteInsidePath : Mitos.GoldenFile where
   file := "module example.com/it's\n"
   facts := []
 
+def quotedModulePath : Mitos.GoldenFile where
+  file := "module \"example.com/app\"\n"
+  facts :=
+    [ { kind := .provides, ident := { kind := "go-module", key := "example.com/app" },
+        span := .after "module \"" "example.com/app", scope := .runtime } ]
+
+def quotesHoldOneToken : Mitos.GoldenFile where
+  file := "require \"example.com/my lib//(x)\" v1.2.0\n"
+  facts :=
+    [ { kind := .requires, ident := { kind := "go-module", key := "example.com/my lib//(x)" },
+        span := .after "require \"" "example.com/my lib//(x)", scope := .runtime } ]
+
+def quoteTouchingVersion : Mitos.GoldenFile where
+  file := "require \"example.com/lib\"v1.2.0\n"
+  facts :=
+    [ { kind := .requires, ident := { kind := "go-module", key := "example.com/lib" },
+        span := .after "require \"" "example.com/lib", scope := .runtime } ]
+
+def escapedPathIsNotRead : Mitos.GoldenFile where
+  file := "require \"example.com/l\\x69b\" v1.2.0\n"
+  facts := []
+
+def emptyQuotesAreNotAPath : Mitos.GoldenFile where
+  file := "module \"\"\nrequire \"\" v1.2.0\n"
+  facts := []
+
+def quotedVerbIsNotAVerb : Mitos.GoldenFile where
+  file := "\"require\" example.com/lib v1.2.0\n"
+  facts := []
+
+def unclosedQuoteIsNotAPath : Mitos.GoldenFile where
+  file := "module \"example.com/app\n"
+  facts := []
+
+def quoteInsideWordOpensNoString : Mitos.GoldenFile where
+  file := "require example.com/lib\"v1.2.0\"\n"
+  facts := []
+
+def backquotedPathIsNotRead : Mitos.GoldenFile where
+  file := "module `example.com/app`\n"
+  facts := []
+
+def doubleQuoteInsidePath : Mitos.GoldenFile where
+  file := "module example.com/a\"b\n"
+  facts := []
+
+def singleQuotedPathIsNotRead : Mitos.GoldenFile where
+  file := "module 'example.com/app'\n"
+  facts := []
+
 def model.examples : Mitos.ModelExamples where
   golden :=
-    [ wholeFile, commentedOutLine, excludeBlockIsNotRequired, moduleBlock, quotedPathIsNotRead,
+    [ wholeFile, commentedOutLine, excludeBlockIsNotRequired, moduleBlock, quotedPath,
       wrongArgumentCount, commentTouchingPath, carriageReturnIsNotInPath, parenTouchingVerb,
-      charOffsetNotByteOffset, lonePunctuationIsNotAPath, quoteInsidePath ]
+      charOffsetNotByteOffset, lonePunctuationIsNotAPath, quoteInsidePath, quotedModulePath,
+      quotesHoldOneToken, quoteTouchingVersion, escapedPathIsNotRead, emptyQuotesAreNotAPath,
+      quotedVerbIsNotAVerb, unclosedQuoteIsNotAPath, quoteInsideWordOpensNoString,
+      backquotedPathIsNotRead, doubleQuoteInsidePath, singleQuotedPathIsNotRead ]
 
 end Models.GoMod
