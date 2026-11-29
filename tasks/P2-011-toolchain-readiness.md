@@ -486,7 +486,7 @@ PR A goes to the owner instead of an agent merge.
 
 ### PR B, attempt 1 (29 Nov 2026)
 
-`.github/scripts/bump-lean.sh v4.36.0` and `--lock` did steps 2 and 4: they moved the six
+`.github/scripts/bump-lean.sh v4.36.0` and `--lock` did steps 2 and 4: they moved the five
 `lean-toolchain` files and the Mathlib `rev`, and Lake re-resolved the six manifests. Core's
 packages are the revs that Mathlib v4.36.0's own manifest pins. The toolchain came from the
 official lean4 GitHub release, because the session's proxy refused `release.lean-lang.org`. Its
@@ -611,6 +611,39 @@ Also found at the bump:
   instances in the namespace it names, so a plugin can declare instances without an `instance`
   token. The instances are proved (`decidable_of_iff'`), so they cannot decide a false
   proposition.
+
+### PR B, attempt 2 (29 Nov 2026)
+
+Both verdicts at 32063f9 passed, Sonnet and Opus at xhigh. The root found three of their findings
+blocking, and this round fixes them. The other findings are in #755.
+
+- The audit did not check what an admitted `csimp` theorem states. A forged entry could pair any
+  theorem, such as `Nat.add_comm`, with any swap. Now `statesSwap` requires the theorem's type to
+  be `@f.{us} = @g.{us}`, for exactly the entry's source and replacement, with `us` distinct
+  universe parameters. That is the form `Lean.Compiler.CSimp.add` checks in v4.36.0 before it
+  records an entry.
+- While building that check, a second gap showed. Lean accepts
+  `@[csimp] unsafe def h : @f = @g := h`, which uses no axiom. In a scratch file with `f x = x`
+  and `g x = x + 1`, compiled code that calls `f 1` returned 2. Put into the vendored
+  `ScalarFast.lean`, the attack built at 32063f9. So `compiledReasons` now also requires
+  the entry's theorem to be a `theorem`. The upstream swaps are `lemma`s and pass. With that
+  check, the same attack fails the build:
+  `csimp L4YAML.Scanner.scanPlainScalar_eq_unsafe is not a theorem`.
+- No guard pinned that the axiom check is transitive. A new guard uses a theorem with the right
+  statement that reaches `sorryAx` only through a helper theorem.
+- The guards now forge each swap with a theorem whose statement is right, so each guard expects
+  only its own reason. The unsafe replacement is the exception. A safe theorem cannot name an
+  unsafe constant, so that guard also expects "is not a theorem".
+- Two guards admit the upstream swap and a real `@[csimp]` theorem. A table of six statements
+  checks `statesSwap`. The other guards refuse each of these: an unrelated theorem, an unsafe definition as the
+  proof, an unsafe replacement, an `implemented_by` replacement, a theorem that uses `sorry`, one
+  that reaches it through a helper, a missing theorem, a replacement that a `csimp` replaces in
+  turn, and an `implemented_by` dependency reached only through a replacement.
+- Fourteen mutants of the audit, one per check or conjunct, each fail the build at their own
+  guard. One of them makes the axiom check read only the theorem's own value.
+- Attempt 1 said "six `lean-toolchain` files". There are five (root, `eval/diff`, `eval/mutants`,
+  `eval/score`, `examples/acme`), beside six manifests. This file, the run log and the PR body now
+  say five. The bump commit's message keeps "six", because pushed commits are not rewritten.
 
 ### Rationale
 
