@@ -142,7 +142,6 @@ reviews:
       enabled: true
     github-checks:
       enabled: true
-      timeout_ms: 90000
     markdownlint:
       enabled: false
     languagetool:
