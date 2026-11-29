@@ -357,7 +357,7 @@ out=$(jq -n -r --arg now "$now" --arg cutoff "$cutoff" --argjson pp "$closed_pp"
   [$o[] | {n: (.number | num), draft: (.draft | bool), sha: (.head.sha | hex),
            labels: [.labels | arr | .[] | .name | clean],
            who: [.assignees | arr | .[] | .login | clean],
-           link: (.body // "" | if type == "string" then test("claude\\.ai/code/session_")
+           link: (.body // "" | if type == "string" then test("claude\\.ai/code/(session_|project/)")
                                else error("bad body") end)}] as $op |
   [$cl[] | {n: (.number | num), closed: (.closed_at | tsn), merged: (.merged_at | tsn),
             upd: (.updated_at | ts), sha: (.head.sha | hex)}] as $cp |
@@ -391,7 +391,7 @@ out=$(jq -n -r --arg now "$now" --arg cutoff "$cutoff" --argjson pp "$closed_pp"
   (if ($op | length) > 10 then "open PRs: more than 10, the rest are not listed" else empty end),
   ([$op[0:10][] | select(.link) | "#\(.n)"]
    | if length == 0 then empty
-     else "session link in the body of open \(join(", ")): patch each clean with gh api -X PATCH repos/\($repo)/pulls/<n> -F body=@<clean file>, then read it back (open-pr.sh does both)" end),
+     else "session or project link in the body of open \(join(", ")): patch each clean with gh api -X PATCH repos/\($repo)/pulls/<n> -F body=@<clean file>, then read it back (open-pr.sh does both)" end),
   (($owner_unanswered_by_thread // {}) | to_entries | map(select(.key as $k | $ex | has($k) | not))
    | if length == 0 then empty
      else "owner comments with no later footer comment, elsewhere: "

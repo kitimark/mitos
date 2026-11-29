@@ -5,7 +5,8 @@
 #
 # Usage: open-pr.sh --head <branch> --title <title> --body-file <file> [--base <branch>] [--draft]
 # The base defaults to main. It prints the PR number and URL and whether the create was rewritten,
-# and exits 1 if any call fails or the title or body still holds a session link after the PATCH.
+# and exits 1 if any call fails or the title or body still holds a session or project link after
+# the PATCH.
 set -u
 
 say() { printf 'open-pr: %s\n' "$1"; }
@@ -30,10 +31,10 @@ done
 [ -n "$head" ] && [ -n "$title" ] && [ -n "$body" ] || die "$usage"
 [[ $head =~ ^[A-Za-z0-9._/-]+$ && $base =~ ^[A-Za-z0-9._/-]+$ ]] || die "a branch name has a character other than A-Z a-z 0-9 . _ / -"
 [ -f "$body" ] && [ -r "$body" ] || die "cannot read the body file $body"
-link_re='claude\.ai/code/session_'
-grep -Eq "$link_re" "$body" && die "the body file holds a session link; remove it first"
+link_re='claude\.ai/code/(session_|project/)'
+grep -Eq "$link_re" "$body" && die "the body file holds a session or project link; remove it first"
 grep -Eq '^[[:space:]>]*Claude-Session:' "$body" && die "the body file holds a Claude-Session line; remove it first"
-grep -Eq "$link_re" <<<"$title" && die "the title holds a session link; remove it first"
+grep -Eq "$link_re" <<<"$title" && die "the title holds a session or project link; remove it first"
 grep -Eq 'Claude-Session:' <<<"$title" && die "the title holds a Claude-Session line; remove it first"
 for tool in gh jq git; do
   command -v "$tool" >/dev/null 2>&1 || die "$tool is not installed"
@@ -62,12 +63,12 @@ if ! grep -Eq "$link_re" "$tmp/first"; then
   say "the title and body came back clean at create"
   exit 0
 fi
-say "the title or body came back with a session link at create; patching both ($body is the body)"
+say "the title or body came back with a session or project link at create; patching both ($body is the body)"
 gh api -X PATCH "repos/$repo/pulls/$n" -f "title=$title" -F "body=@$body" >/dev/null 2>"$tmp/err" \
-  || die "the PATCH of #$n failed: $(head -c 300 "$tmp/err"); the title or body still holds a session link"
+  || die "the PATCH of #$n failed: $(head -c 300 "$tmp/err"); the title or body still holds a session or project link"
 readback "$tmp/second"
 if grep -Eq "$link_re" "$tmp/second"; then
-  die "#$n still holds a session link after the PATCH, in its title or body; fix it with gh api -X PATCH repos/$repo/pulls/$n -f title=<clean title> -F body=@<clean file>"
+  die "#$n still holds a session or project link after the PATCH, in its title or body; fix it with gh api -X PATCH repos/$repo/pulls/$n -f title=<clean title> -F body=@<clean file>"
 fi
 say "read back clean after the PATCH; the first revision in the edit history still holds the link"
 exit 0

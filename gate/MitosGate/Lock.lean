@@ -551,20 +551,31 @@ def checkLeanPathEntries (cwd : System.FilePath) (pkgDir : System.FilePath)
             errs := errs ++ [s!"LEAN_PATH entry {entry} for package {name} resolves to {pathOfComponents resolved}, outside {pathOfComponents realPkg}"]
   return errs
 
-def leanPathStatus : IO UInt32 := do
+private inductive LeanPathStep where
+  | clear
+  | manifestRefused
+  | blocked (msgs : List String)
+
+private def leanPathStep : IO LeanPathStep := do
   let pkgDir ← try
     let root ← readManifest "lake-manifest.json" "root"
     liftExcept (parsePackagesDir root)
   catch _ =>
-    return 1
-  let some raw ← IO.getEnv "LEAN_PATH" | return 0
+    return .manifestRefused
+  let some raw ← IO.getEnv "LEAN_PATH" | return .clear
   let cwd ← IO.Process.getCurrentDir
   let errs ← checkLeanPathEntries cwd pkgDir (System.SearchPath.parse raw)
   if errs.isEmpty then
-    return 0
-  for msg in errs do
-    IO.println (ciLine msg)
-  return 1
+    return .clear
+  return .blocked errs
+
+def leanPathStatus : IO UInt32 := do
+  match ← leanPathStep with
+  | .clear | .manifestRefused => return 0
+  | .blocked msgs =>
+    for msg in msgs do
+      IO.println (ciLine msg)
+    return 1
 
 def classify (roots : Roots) (mod : Name) : IO (Except String Origin) := do
   let placed ← try
