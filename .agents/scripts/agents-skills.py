@@ -55,6 +55,18 @@ DIALECT_STAMP_EXTRAS = {
         "agents": (".agents/agents/comment-sicko.md",),
         "claude": (".claude/agents/comment-sicko.md",),
     },
+    "pre-pr-review": {
+        "agents": (
+            ".agents/agents/drift-reviewer.md",
+            ".agents/agents/pin-reviewer.md",
+            ".agents/agents/scope-reviewer.md",
+        ),
+        "claude": (
+            ".claude/agents/drift-reviewer.md",
+            ".claude/agents/pin-reviewer.md",
+            ".claude/agents/scope-reviewer.md",
+        ),
+    },
 }
 
 KITIMARK_PHRASES = (
@@ -791,11 +803,12 @@ def _stamp(
     else:
         digest = tree_sha256(agents_payload)
         if digest != row.cursor_sha256:
+            names = ", ".join(rel for rel, _data in agents_payload)
             faults.append(
                 Fault(
                     FaultKind.StampMismatch,
-                    f".agents/agents/comment-sicko.md",
-                    "agents stamp does not match the dialect bytes",
+                    f".agents/skills/{row.name}",
+                    f"agents stamp does not match {names}",
                 )
             )
     if claude_payload is None:
