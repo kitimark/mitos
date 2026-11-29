@@ -8,6 +8,8 @@ import MitosGate.Watch.View
 import MitosGate.Watch.View.Health
 import MitosGate.Watch.Feed
 import MitosGate.Watch.Shared
+import MitosGate.Watch.Topic
+import MitosGate.Watch.Wake
 
 namespace MitosGate.WatchAudit
 

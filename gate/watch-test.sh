@@ -557,21 +557,29 @@ planted() {
 name="Watch.olean is in the build of mitos-gate"
 if [ -f "$root/.lake/build/lib/lean/MitosGate/Watch.olean" ]; then ok "$name"; else bad "$name"; fi
 
-statements=(AFailedLookMovesNothing AFailingHeadReadIsTold ANewFactIsAfterEveryOlderMark
-  ANewFeedAsksForADay AReReadAddsNoPostOrClose AReReadMovesOnlyHealth ARereadFactKeepsItsPoll
+statements=(ACatchAllHearsEveryKindButPeers AChangeIsAboutItsOwnKind AFailedLookMovesNothing
+  AFailingHeadReadIsTold AHeadLineFailsOnANewFailure ANewFactIsAfterEveryOlderMark
+  ANewFeedAsksForADay AReReadAddsNoPostOrClose AReReadMovesOnlyHealth ARecordIsSpentTwoPollsLater
+  ARecordOfAnotherGenerationIsDead ARereadFactKeepsItsPoll
   ARunOnThePageIsFound ASuspectedHeadGetsTheSecondLook AddKeepsEachKeyOnce AddKeepsPollsBelow
   AddKeepsTheWindow AfterIsOnlyNewer AnAppPostIsNeverWords AnUnpolledDayIsAGap
   AnswersAsLandUnlessTyped CursorNeverGoesBack CursorNeverPassesGitHubNow DiffNamesEveryChange
-  DiffNamesOnlyChanges DiffOnePerKey DiffSeesOnlyLookups DiffSelf ExcerptIsOneLine
-  FailedPollKeepsTheView FailuresCount HeadsAreOpenOwnedPulls HeadsComeFromOpenPulls IsoReadsBack
-  MissesCountFailedReads NamesOfIgnoresOrderAndRepeats NoRunFoundNeedsASuccessfulLook
-  NoRunNeedsTheSecondLook OfIsWF OnlyRestReads OnlyTheOwnersPostsAreKept OutsidePullsAreNeverRead
+  DiffNamesOnlyChanges DiffOnePerKey DiffSeesOnlyLookups DiffSelf EchoAddsOnlyWhatWasWritten
+  EchoDropsOnlyWhatWasWritten ExcerptIsOneLine FailedPollKeepsTheView FailuresCount
+  FinishedCheckWakes HeadsAreOpenOwnedPulls HeadsComeFromOpenPulls IsoReadsBack KindNamesReadBack
+  MissesCountFailedReads NamesOfIgnoresOrderAndRepeats NoLiveWriteNoEcho
+  NoRunFoundNeedsASuccessfulLook NoRunNeedsTheSecondLook OfIsWF OnlyAMergeExplainsAMerge
+  OnlyChecksAlarmsAndOutsideRide OnlyPendingIsQuiet OnlyRestReads OnlyTheOwnersPostsAreKept
+  OutsidePullsAreNeverRead
   PollCallsBounded PollsCountSuccesses PrevReachesOnlyUnreadHeadsAndStarts
-  PullsAreTheOpenPullsRead QueuedIsMeasuredOnGitHubsClock RabbitAlarmNeedsTheOwnerAssigned
+  PullsAreTheOpenPullsRead QueuedIsMeasuredOnGitHubsClock QuietIgnoresTheText QuietNeedsARecord
+  RabbitAlarmNeedsTheOwnerAssigned
   ReadHeadShowsItsChecks ReviewRoutesAreNeverTyped SegmentsAreSafe SetKeepsWF
   SpeaksAsLandUnlessTyped StaleNeedsAnUnfinishedRunOffEveryHead StartHasInv StepKeepsInv
-  StepKeepsTheGeneration TheFeedIgnoresTheLocalClock TheSameFactsTwiceAddNothing TypedIsAlwaysWords
-  TypedOnlyFromAnIssueCommentWithNoApp TypedWordsAreListedUntilAnswered UnreadHeadKeepsItsFacts)
+  StepKeepsTheGeneration TheFeedIgnoresTheLocalClock TheSameFactsTwiceAddNothing
+  TheSpeakerDecidesThePostKind TheTrailerFlagsReadBack TypedIsAlwaysWords
+  TypedOnlyFromAnIssueCommentWithNoApp TypedWordsAreListedUntilAnswered TypedWordsAreNeverQuiet
+  UnreadHeadKeepsItsFacts UntoldIsHeardUnlessRecorded)
 name="the audit finds a theorem for each of the ${#statements[@]} statements, and no other statement"
 got=0
 audit '' || got=$?
