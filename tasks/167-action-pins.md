@@ -25,6 +25,7 @@ modules:
 - The workflow pin expectations own the same commit SHAs the decoded `uses:` values now have. A trailing comment is not part of that value.
 types: a third-party value is `owner/repo[/path]@<40 lowercase hex> # vX.Y.Z`. A local value is `./.github/actions/<name>`.
 statements: none
+library: none applies: the Lean edits replace action-pin string literals, and no library declares those commits
 reuse: the run-log step's `BASE_REF` and `git merge-base` for the pull-request lookup. Dependabot's own comment form.
 fixtures: an unpinned `@v4` tree, a short SHA, a missing comment, an uppercase SHA, a Docker ref, quotes, a missing tag, a wrong SHA with a right comment, a lightweight tag, an annotated tag, a sub-path action.
 cut_line: pin the lines, enforce the grammar on every `gate` run, resolve changed lines on a pull request, and add the Dependabot config. No change to permissions, cache keys, or the updater's rebase behavior.
