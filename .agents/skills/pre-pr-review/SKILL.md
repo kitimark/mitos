@@ -55,10 +55,13 @@ in `git show origin/main:.agents/skills/kitimark-mode/SKILL.md`. Each report tag
    subagent, stops here instead. It returns to the root with exactly `pre-PR head ready <sha>`,
    the body file path and its worktree path. That is the only return before the PR opens (the
    **kitimark-mode** skill, PR owners carry their PR, step 3). The root spawns the three reviewers
-   and runs the **no-comments** skill's steps 1 and 2. Then it resumes the same owner with
-   SendMessage, the three reports, Comment Sicko's report and the flags that the root accepted and
-   rejected. The owner restores each rejected deletion and does the **no-comments** steps 3 to 5
-   itself, with no one to ask: it deletes, and reports each claimed constraint as open.
+   and runs the **no-comments** skill's steps 1 and 2. When an accepted flag needs a shape, or
+   step 2 reported section banners, the root also runs that skill's architect sketch (its step 3),
+   because the **architect** skill spawns. Then it resumes the same owner with SendMessage, the
+   three reports, Comment Sicko's report, the flags that the root accepted and rejected, and the
+   sketch. The owner restores each rejected deletion, makes the trivial fixes, implements the
+   sketch (the **no-comments** step 4) and does its step 5 with no one to ask: it deletes, and
+   reports each claimed constraint as open.
 3. Fix every finding that the diff itself created in a file the diff touches, whatever its tag.
    Before the PR opens there is no round, so the "Blocking only" rule of **Rounds** does not apply
    yet. Fix each `BLOCKING` finding too, wherever it is, because it would hold the PR. A mutant that

@@ -262,8 +262,8 @@ the root resumes that same owner the same way.
    drift, pin and scope reviewers and Comment Sicko. A PR owner cannot spawn them, so at that
    skill's step 2 it returns `pre-PR head ready <sha>` with its body file path and worktree path.
    This is the one return before the PR opens. The root spawns the three reviewers from the role
-   table on that head and runs the **no-comments** skill's steps 1 and 2 there. Then it resumes
-   the same owner with SendMessage and the reports. The owner fixes what its diff created, files
+   table on that head and runs the **no-comments** skill's steps 1 and 2 there, plus its architect
+   sketch when step 3 needs one. Then it resumes the same owner with SendMessage and the reports. The owner fixes what its diff created, files
    the rest and opens the PR (step 4). The reports are inputs, not verdicts, so no verdict line
    and no Provenance record event comes from them. The root's `/no-comments` pass on the head the
    owner reports still runs (see Needs you means assigned to the user).
