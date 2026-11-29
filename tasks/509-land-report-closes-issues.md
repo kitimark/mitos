@@ -2,8 +2,8 @@
 
 phase: 1 (Land; item 2 of #509)
 goal: When land's app merges a pull request on the owner's `/land`, the open issues of this repository that its body closes are closed too.
-statement: none in `statements.lock` (land tooling); gate statements `MitosGate.LandCloses.closedIsANamedOpenIssueHere`, `namedIsAReadReference`, `anItemIsAKeywordASpaceAndAReference`, `aReferenceIsANumberOfThisRepository`, `aStopIsABlockOrALessThan`, `aTaintLastsToItsParagraphsEnd`, `nothingAfterAStop`, `nothingInAnOpenFence`, `atMostTenEachOnce`, `closingAgainClosesNothing`
-touches: gate/MitosGate/LandCloses.lean (new), gate/MitosGate/LandCloses/Fixtures.lean (new), gate/MitosGate/LandClosesCli.lean (new), gate/Main.lean, gate/MitosGate/Workflow/LandPins.lean, gate/workflow-pins-check.py, gate/land-closes-test.sh (new), .github/workflows/land.yml, .github/scripts/land-decide.sh, .github/scripts/land-decide.test.sh, .github/scripts/land-report.sh, .github/scripts/land-report.test.sh, tasks/509-land-report-closes-issues.md, tasks/P1-020-land-merge-workflow.md, ops/runs/2026-11-28/509-land-report-closes-issues-builder-1.json, ops/runs/2026-11-28/509-land-report-closes-issues-builder-2.json
+statement: none in `statements.lock` (land tooling); gate statements `MitosGate.LandCloses.closedIsANamedOpenIssueHere`, `namedIsAReadReference`, `aReadLineHoldsNoLineEnding`, `anItemIsAKeywordASpaceAndAReference`, `aReferenceIsANumberOfThisRepository`, `aStopIsABlockOrALessThan`, `aTaintLastsToItsParagraphsEnd`, `nothingAfterAStop`, `nothingInAnOpenFence`, `atMostTenEachOnce`, `closingAgainClosesNothing`
+touches: gate/MitosGate/LandCloses.lean (new), gate/MitosGate/LandCloses/Fixtures.lean (new), gate/MitosGate/LandClosesCli.lean (new), gate/Main.lean, gate/MitosGate/Workflow/LandPins.lean, gate/workflow-pins-check.py, gate/land-closes-test.sh (new), .github/workflows/land.yml, .github/scripts/land-decide.sh, .github/scripts/land-decide.test.sh, .github/scripts/land-report.sh, .github/scripts/land-report.test.sh, tasks/509-land-report-closes-issues.md, tasks/P1-020-land-merge-workflow.md, ops/runs/2026-11-28/509-land-report-closes-issues-builder-1.json, ops/runs/2026-11-28/509-land-report-closes-issues-builder-2.json, ops/runs/2026-11-29/509-land-report-closes-issues-builder-3.json
 must_not_touch: statements.lock, models.lock, core/, eval/cheats/, plan/, the `apply` job and its app token
 checks: build, imports, lock, mitos-lint-test, runlog, workflow pins and placement, every gate/*-test.sh, land-decide.test.sh, land-apply.test.sh, land-protection.test.sh, land-report.test.sh, app-token.test.sh, shellcheck, actionlint
 budget: 30 iterations · 6h wall · tokens not counted
@@ -16,14 +16,18 @@ stopped, merged with #520. This file is item 2: close the issues a land merge cl
 `Held answers` section of `tasks/P1-020-land-merge-workflow.md` left it here.
 
 **Cause.** The suggested cause is that GitHub closes the issues a pull request's body names only
-when the merge's actor may close them, so it closes none when land's app merges. One observation
-suggests it, and nothing proves it. Read over REST on 28 Nov: each pull request the owner's
-account merged since 22 Nov whose body this rule names (#554, #588, #590, #597, #604, #607, #609,
-#612, #613, #618, #620) closed each named issue within 3 seconds, closed by `kitimark`. The land
-merge of #505, by `mitos-pr-updater[bot]` at 09:43:48 UTC on 19 Nov, left #485 open until the
-owner closed it at 09:51:18. The app token `apply` mints has only `contents` and `workflows`
-write. #505 and #485 are the only app merge and issue observed, and no run tried the token with
-`issues: write`, so one observation cannot rule out another cause. `report` closes the issues
+when the merge's actor may close them, so it closes none when land's app merges. The
+observations below suggest it, and nothing proves it. Read over REST on 28 Nov: each pull request
+the owner's account merged since 22 Nov whose body this rule names (#554, #588, #590, #597, #604,
+#607, #609, #612, #613, #618, #620) closed each named issue within 3 seconds, closed by
+`kitimark`. Read over REST on 29 Nov: four pull requests that land's app merged, as
+`mitos-pr-updater[bot]`, closed none of the issues this rule names in their bodies. Each issue
+stayed open until the owner's account closed it minutes later, with no commit. #505, merged at
+09:43:48 UTC on 19 Nov, left #485 open until 09:51:18. On 29 Nov, #690 (07:11:55) left #680 and
+#681 open until 07:13:04 and 07:13:06, #696 (08:13:04) left #695 open until 08:24:06, and #688
+(08:22:51) left #565 open until 08:27:41. The app token
+`apply` mints has only `contents` and `workflows` write. No run tried the token with
+`issues: write`, so these observations cannot rule out another cause. `report` closes the issues
 either way, and a run that finds them already closed leaves them as they are.
 
 **The pick** stays the root's recorded default: `report` closes the issues, with `issues: write`
@@ -63,6 +67,9 @@ statements:
     in an untainted paragraph, whose text (after a list marker) starts with a letter, from a
     keyword at the text's start or after a space, before the text's first character that hides
     the rest of the line.
+  - `AReadLineHoldsNoLineEnding`: each line the rule reads holds no line feed and no carriage
+    return, the two characters CommonMark ends a line at, so a lone carriage return cannot join
+    two lines into one that the rule reads.
   - `AnItemIsAKeywordASpaceAndAReference`: such an item is one of the nine keywords in ASCII case,
     one space, and a reference.
   - `AReferenceIsANumberOfThisRepository`: the reference is `#<n>` or this repository's
@@ -76,16 +83,18 @@ statements:
   - `AtMostTenEachOnce`: at most ten numbers close, each once.
   - `ClosingAgainClosesNothing`: once each closed number reads as not open, the same body closes
     nothing, so a second run is a no-op.
-reuse: `MitosGate.Base.Text` (`split`, `lines`, `hasSub`, `parseNat`); `ciLine`; the Std lemmas
-  `List.mem_eraseDups`, `List.eraseDups_cons`, `List.nodup_cons`, `List.Nodup.filter`,
-  `List.length_filter_le`, `List.filter_eq_nil_iff`, `List.takeWhile_append_dropWhile`
+reuse: `MitosGate.Base.Text` (`split`, `lines`, `hasSub`, `parseNat`, `sep_not_mem_split`);
+  `ciLine`; the Std lemmas `List.mem_eraseDups`, `List.eraseDups_cons`, `List.nodup_cons`,
+  `List.Nodup.filter`, `List.length_filter_le`, `List.filter_eq_nil_iff`,
+  `List.takeWhile_append_dropWhile`, `List.all_takeWhile`, `List.takeWhile_prefix`,
+  `List.takeWhile_append`, `List.IsPrefix.eq_of_length`, `List.dropLast_subset`
 fixtures: in `MitosGate.LandCloses.Fixture` (`gate/MitosGate/LandCloses/Fixtures.lean`), each
   proved by `decide +kernel`:
   `theRepositorysOwnForms`, `aMarkerCommentAboveIsRead`, `partOfClosesNothing`,
   `everyKeywordInAnyCase`, `otherWordsCloseNothing`, `aKeywordInProseCloses`,
   `eachReferenceNeedsItsKeyword`, `whatMayFollowTheNumber`, `numbersOfOneToSevenDigits`,
-  `fullNamesOfThisRepositoryOnly`, `aListItemIsRead`, `onlyALetterFirstText`, `crlfLines`,
-  `eachNumberOnce`, `tenAreNamedElevenAreNot`, `anotherRepositoryDoesNotCount`,
+  `fullNamesOfThisRepositoryOnly`, `aListItemIsRead`, `onlyALetterFirstText`,
+  `aTextLineInsideABlockIsRead`, `crlfLines`, `aLoneCarriageReturnStopsReading`, `eachNumberOnce`, `tenAreNamedElevenAreNot`, `anotherRepositoryDoesNotCount`,
   `codeInTheLineClosesNothing`, `aCodeSpanLeftOpenTaintsItsParagraph`,
   `aLinkStrikeOrMathTaintsItsParagraph`, `aBlankLineOfSpacesEndsAParagraph`,
   `aFenceHidesItsLines`, `anOpenFenceHidesTheRest`, `aFenceElsewhereStops`,
@@ -118,9 +127,15 @@ follows, reading stops.
   when `<owner>/<name>` is this repository's in ASCII case. Any other reference names nothing.
 - **A line's text** is what follows a list marker (`-`, `*` or `+`, or 1 to 9 digits and `.` or
   `)`, then one space), or else the whole line (`afterMarker`). It is read only when it starts
-  with an ASCII letter (`startsWithALetter`), so never in indented code, a quote, a heading or a
-  table. It is read only before its first `` ` ``, `[`, `$`, `~`, `<`, `\` or `&`
-  (`hidesRestOfLine`). Lines end at a line feed, and a carriage return before it is dropped.
+  with an ASCII letter (`startsWithALetter`). So a line of indented code is never read, nor a
+  line that starts with a quote's `>`, an ATX heading's `#` or a table row's leading `|`. A line
+  that GitHub renders as text inside such a block is read: a quote's lazy continuation line
+  (`> a`, then `Closes #5`), the text of a setext heading (`Closes #5`, then `===`) and a table
+  row with no leading pipe (`a | b`, `--|--`, then `Closes #5 | x`). It is read only before its
+  first `` ` ``, `[`, `$`, `~`, `<`, `\` or `&` (`hidesRestOfLine`). Lines end at a line feed,
+  and a carriage return before it is dropped. Reading stops for good at the first line that
+  still holds a carriage return (`bodyLines`). CommonMark also ends a line at a lone carriage
+  return, so in `a\r\r    Closes #5` the last line is indented code.
 - **Fences.** A fence opens at a line whose first characters are three or more backticks or
   tildes; a backtick fence's opening line holds no other backtick. Its lines are not read up to
   the line that closes it: up to three spaces, at least as many of the same character, then only
@@ -152,7 +167,12 @@ On the 224 merged pull requests read on 28 Nov, the rule names nothing that a lo
 bodies the regex matches, it names the same numbers in 81. In 6 of the other 9, reading stops
 early at a line with a `<` in code beside a `|` (#225, and the tables of #246 and #608), `://`
 (#288, #336) or `$` (#447). The last 3 are `closes #58)` (#274), `resolved #9's` (#15), and
-`Closes #190` inside a code span (#248), which GitHub does not close either.
+`Closes #190` inside a code span (#248). There GitHub's parser is looser than this rule, which is
+the safe direction. Read over REST on 29 Nov: #58 closed at 06:55:52 UTC on 15 Nov, 4 seconds
+after #274 merged, and #9, a pull request, closed 2 seconds after #15 merged at 12:55:27 on 7 Nov,
+both closed by `kitimark` with no commit. #248 shows nothing about code spans, because #246's
+`Closes #190.` had closed #190 at 13:10:00 on 14 Nov, before #248 merged at 13:25:36. No
+observation here shows GitHub skipping a reference in code.
 
 ## What a pull request's author can make `report` close
 
@@ -227,6 +247,32 @@ changed in meaning.
   and the statements would have changed beyond a rename. It is left as a minor follow-up.
 - The rule above is now the only prose statement of the rule, and the cause above says that one
   observation suggests it.
+
+## The fix round (attempt 3)
+
+The verdict at 79da591 failed on three findings. This round fixed those and two one-line items,
+and nothing else.
+
+- **A lone carriage return.** `bodyLines` split only at a line feed, so `a\r\r    Closes #5`,
+  the same with a tab, and `- a\r\r      Closes #5` named 5, where GitHub renders indented code.
+  Two fixes were open: split at a lone carriage return too, or stop reading at the first line
+  that still holds one after a CRLF's is dropped. Both make the same new statement true,
+  `AReadLineHoldsNoLineEnding`, in a few lines from `sep_not_mem_split` and Std's `takeWhile`
+  lemmas, and the split would have kept `bodyLines_append` as it was. The stop was taken because
+  it only reads fewer lines than before, so it needs no claim about GitHub. The split would read
+  lines that the rule never read, such as both lines of `Closes #5\rFixes #6`, and nothing
+  observed shows how GitHub's closing rule reads a lone carriage return. `bodyLines_append` now
+  says that a body joined at a line feed reads as the first part's lines, then the second part's
+  or none, and `nothingAfterAStop` and `nothingInAnOpenFence` take both cases. Their statements
+  are unchanged. `aLoneCarriageReturnStopsReading` pins the three bodies, a lone carriage return
+  after the number, and that the lines before the stop are read. `crlfLines` still names 5 and 6.
+- **Quotes, headings and tables.** The rule's prose said the rule never reads them. It reads the
+  three forms that GitHub renders as text, so the prose now says that, and
+  `aTextLineInsideABlockIsRead` pins them. The rule did not change for them.
+- **The survey.** It said GitHub does not close the three forms the rule leaves out. GitHub
+  closed two of them, and the third shows nothing, so the survey now says so.
+- `whatMayFollowTheNumber` also pins that a `#` right after the number names nothing.
+- The cause cites the four land merges read on 29 Nov.
 
 ## Done when
 - [x] all `checks` pass locally
