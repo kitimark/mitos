@@ -96,5 +96,9 @@ pull 10 "$(printf 'Closes #%s\n' 1 2 3 4 5 6 7 8 9 10 11)"
 run kitimark/mitos "$tmp/pull.json"
 expect more-than-ten-name-none 0 '{"named":[],"pr":10}'
 
+pull 11 $'Closes #4\na\r\r    Closes #5'
+run kitimark/mitos "$tmp/pull.json"
+expect a-lone-carriage-return-stops-reading 0 '{"named":[4],"pr":11}'
+
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
