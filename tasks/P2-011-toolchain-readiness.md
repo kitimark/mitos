@@ -498,6 +498,12 @@ Also found at the bump:
 
 - `gate/MitosGate/Watch/Observe/Pulls.lean` (P2-016, after PR A) used seven `String` order lemmas
   that v4.36.0 deprecates. They become the `Std` lemmas that are their bodies, as in PR A.
+- `eval/score` did not build at v4.36.0, and the canary does not build it (deferrals). With Mathlib
+  v4.36.0, `decide` picks Batteries' `Decidable (∀ c : Char, P c)` for `∀ c ∈ l, P c`. That
+  instance tries every character, so the five `decide +kernel` proofs that #600 added run out of
+  kernel stack. `eval/score/Score.lean` removes Batteries' two `Char` quantifier instances for the
+  rest of the file, so `decide` uses `List.decidableBAll` again. That is outside `touches`. The
+  three scorecards match line for line the ones CI posted on #713 at v4.35.0.
 - Three more mentions name the pin. They are in `gate/MitosGate/Outcome.lean` (Lake's comparator)
   and in `gate/MitosGate/Accept.lean` and the record paragraph of `docs/process.md` (no fsync).
   Lake's `CLI/Check.lean`, `Check/Compare.lean`, `Check/Axioms.lean` and `Check/Util.lean` are the
