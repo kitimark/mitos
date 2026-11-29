@@ -1,0 +1,418 @@
+#!/usr/bin/env bash
+# Usage: pre-pr-check.sh [--base <ref>] [--task <tasks/file.md>] [--body-file <file>]
+#
+# A builder runs it on its committed head before it opens a PR. It is advisory: it is not a merge
+# gate, and CI runs only its test. It needs bash, git and python3, and no model, network or Lean.
+# It reads the diff from the merge base of <ref> (default origin/main) to HEAD and the files at
+# HEAD, not the working tree, so commit first; it reads the --task and --body-file files as given.
+# It prints one line per finding, `pre-pr-check: <kind>: <detail>`,
+# and exits 1 when there is any finding. When there is none, it prints one `clean at <head>` line
+# and exits 0. A bad argument, a missing ref or a failed git call exits 2.
+#
+# Its scope is honest mistakes a builder makes, not an adversary. The kinds are a closed list:
+#   stale-name       a name the diff renamed that a tracked file at HEAD still holds
+#   untested-script  a test script the diff adds that no workflow, or docs/process.md, names
+#   mirror           the diff touches .claude/skills/, .claude/agents/ or .agents/, and
+#                    `python3 .agents/scripts/agents-skills.py check` fails on HEAD's tree
+#   run-log          the diff changes or deletes a run record that is on the base
+#   touches          with --task, a changed file that the task file's touches: list leaves out
+#   body             with --body-file, a session or project link, a Claude-Session: line, or a
+#                    footer other than one blank line, `---`, then the Claude Code footer line
+# The rules for each kind, with their cases, are in pre-pr-check.test.sh.
+set -u
+
+usage() { echo "usage: pre-pr-check.sh [--base <ref>] [--task <tasks/file.md>] [--body-file <file>]"; }
+die() { printf 'pre-pr-check: %s\n' "$1" >&2; exit 2; }
+
+base=origin/main task= body=
+while [ $# -gt 0 ]; do
+  case $1 in
+    --base|--task|--body-file)
+      if [ $# -lt 2 ] || [ -z "$2" ]; then usage >&2; exit 2; fi
+      case $1 in --base) base=$2 ;; --task) task=$2 ;; --body-file) body=$2 ;; esac
+      shift 2 ;;
+    -h|--help) usage; exit 0 ;;
+    *) usage >&2; exit 2 ;;
+  esac
+done
+
+command -v python3 >/dev/null 2>&1 || die "python3 is not installed"
+for f in "$task" "$body"; do
+  [ -z "$f" ] || [ -f "$f" ] || die "no file $f"
+done
+[ -z "$task" ] || task=$(cd "$(dirname "$task")" && pwd -P)/$(basename "$task")
+[ -z "$body" ] || body=$(cd "$(dirname "$body")" && pwd -P)/$(basename "$body")
+top=$(git rev-parse --show-toplevel 2>/dev/null) || die "not inside a git work tree"
+cd "$top" || die "cannot enter $top"
+git rev-parse -q --verify "$base^{commit}" >/dev/null || die "no commit $base; fetch it first"
+git rev-parse -q --verify "HEAD^{commit}" >/dev/null || die "HEAD has no commit"
+git merge-base "$base" HEAD >/dev/null 2>&1 || die "$base and HEAD have no merge base"
+
+exec python3 -I - "$base" "$task" "$body" <<'PY'
+import io
+import os
+import re
+import subprocess
+import sys
+import tarfile
+import tempfile
+from difflib import SequenceMatcher
+
+base, task, body = sys.argv[1:4]
+rng = f"{base}...HEAD"
+found = 0
+
+
+def say(kind, detail):
+    global found
+    found += 1
+    print(f"pre-pr-check: {kind}: {detail}", flush=True)
+
+
+def git(*args, ok=(0,), raw=False):
+    p = subprocess.run(["git", "-c", "core.quotePath=false", *args], capture_output=True)
+    if p.returncode not in ok:
+        err = p.stderr.decode("utf-8", "replace").strip().splitlines()
+        sys.stderr.write(f"pre-pr-check: git {args[0]} failed: {err[0] if err else p.returncode}\n")
+        sys.exit(2)
+    return p.stdout if raw else p.stdout.decode("utf-8", "replace")
+
+
+def zlist(*args):
+    return [p for p in git(*args).split("\0") if p]
+
+
+def head_text(path):
+    p = subprocess.run(["git", "cat-file", "blob", f"HEAD:{path}"], capture_output=True)
+    return p.stdout.decode("utf-8", "replace") if p.returncode == 0 else ""
+
+
+def basename(path):
+    return path.rsplit("/", 1)[-1]
+
+
+# Append-only or frozen history that nobody updates after a rename: run records, the research
+# snapshots, the vendored upstream parser, and recorded inputs in any folder named *fixtures.
+HISTORY = ("ops/runs/", "reports/", "research_notes/", "gate/vendor/")
+
+
+def history(path):
+    return path.startswith(HISTORY) or any(d.endswith("fixtures") for d in path.split("/")[:-1])
+
+
+changed = zlist("diff", "--name-only", "-z", "--no-renames", rng)
+added_files = zlist("diff", "--name-only", "-z", "--no-renames", "--diff-filter=A", rng)
+head_files = zlist("ls-tree", "-r", "-z", "--name-only", "HEAD")
+head_set = set(head_files)
+head_names = {basename(p) for p in head_files}
+extensions = {basename(p).rsplit(".", 1)[1] for p in head_files if "." in basename(p)}
+
+# 1. stale-name ---------------------------------------------------------------------------------
+
+TOKEN = re.compile(r"[A-Za-z0-9_.-]+|[^\sA-Za-z0-9_.-]")
+NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_.-]{3,}")
+WORD = re.compile(r"[A-Za-z_][A-Za-z0-9_.-]*")
+
+
+def tokens(line):
+    out = []
+    for t in TOKEN.findall(line):
+        out.append(t.rstrip(".-") or t if len(t) > 1 else t)
+    return out
+
+
+def is_name(tok, quoted):
+    if not NAME.fullmatch(tok):
+        return False
+    return bool(
+        re.search(r"[A-Za-z0-9]_[A-Za-z0-9]", tok)
+        or re.search(r"[a-z][A-Z]", tok)
+        or re.search(r"\.[A-Za-z]", tok)
+        or (quoted and re.search(r"[A-Za-z]-[A-Za-z]", tok))
+    )
+
+
+def quoted_at(toks, i):
+    return 0 < i < len(toks) - 1 and toks[i - 1] == "`" and toks[i + 1] == "`"
+
+
+# Lean's own library: a PR cannot rename these, so a swap of one is a proof edit.
+LIBRARY = {"Array", "Bool", "Char", "Classical", "Decidable", "Eq", "Except", "Fin", "Function",
+           "IO", "Iff", "Init", "Int", "Lean", "List", "Mathlib", "Nat", "Option", "Prod", "Std",
+           "String", "Subtype", "Sum", "System", "UInt8", "UInt16", "UInt32", "UInt64"}
+DECLARE = {"def", "theorem", "lemma", "abbrev", "structure", "inductive", "class", "instance",
+           "opaque", "axiom", "function"}
+
+
+def renamed_from(path, tr, i):
+    old = tr[i]
+    if not is_name(old, quoted_at(tr, i)):
+        return False
+    parts = old.split(".")
+    if parts[0] in LIBRARY:
+        return False
+    if len(parts) > 1 and re.fullmatch(r"[a-z]+", parts[0]) and parts[-1] not in extensions:
+        return False
+    if path.endswith(".lean") and tr[:i].count("[") > tr[:i].count("]"):
+        return False
+    module = "/" + old.replace(".", "/") + ".lean"
+    return not any(("/" + f).endswith(module) for f in head_files)
+
+
+def renamed_to(tr, i, ta, j):
+    new = ta[j]
+    if not WORD.fullmatch(new):
+        return False
+    return is_name(new, quoted_at(ta, j)) or (i > 0 and tr[i - 1] in DECLARE)
+
+
+def hunks():
+    path, removed, added, in_hunk = None, [], [], False
+    for line in git("diff", "-U0", "-M", "--no-color", "--no-ext-diff",
+                    "--no-textconv", rng).split("\n"):
+        if line.startswith("diff --git ") or line.startswith("@@"):
+            if in_hunk:
+                yield path, removed, added
+            removed, added = [], []
+            in_hunk = line.startswith("@@")
+            if not in_hunk:
+                path = None
+            continue
+        if not in_hunk:
+            if line.startswith("+++ "):
+                target = line[4:]
+                path = target[2:] if target.startswith("b/") else path
+            elif line.startswith("--- ") and line[4:].startswith("a/"):
+                path = line[6:]
+            continue
+        if line.startswith("-"):
+            removed.append(line[1:])
+        elif line.startswith("+"):
+            added.append(line[1:])
+    if in_hunk:
+        yield path, removed, added
+
+
+def boundary_re(name):
+    return re.compile(r"(?<![A-Za-z0-9_])" + re.escape(name) + r"(?![A-Za-z0-9_])")
+
+
+# A file the diff renames: its old file name, or its old path when only the folder changed.
+renamed = {}
+items = zlist("diff", "--name-status", "-z", "-M", "--diff-filter=R", rng)
+for k in range(0, len(items) - 2, 3):
+    old, new = items[k + 1], items[k + 2]
+    if history(old):
+        continue
+    if basename(old) != basename(new):
+        if len(basename(old)) >= 4:
+            renamed.setdefault(basename(old), (basename(new), False))
+    else:
+        renamed.setdefault(old, (new, False))
+
+# A name that a changed line swaps one for one for another name.
+added_lines = []
+for path, removed, added in hunks():
+    if path is None or history(path):
+        continue
+    added_lines.extend(added)
+    if not removed or not added:
+        continue
+    added_toks = [tokens(a) for a in added]
+    for i, r in enumerate(removed):
+        tr = tokens(r)
+        if len(removed) == 1 and len(added) == 1:
+            best = 0
+        else:
+            centre = i * len(added) // len(removed)
+            best, floor = None, 0.5
+            sm = SequenceMatcher(None, autojunk=False)
+            sm.set_seq2(tr)
+            for j in range(max(0, centre - 40), min(len(added), centre + 41)):
+                sm.set_seq1(added_toks[j])
+                if sm.real_quick_ratio() < floor or sm.quick_ratio() < floor:
+                    continue
+                got = sm.ratio()
+                if got > floor or (best is None and got == floor):
+                    best, floor = j, got
+            if best is None:
+                continue
+        ta = added_toks[best]
+        for tag, i1, i2, j1, j2 in SequenceMatcher(None, tr, ta, autojunk=False).get_opcodes():
+            if tag != "replace" or i2 - i1 != 1 or j2 - j1 != 1:
+                continue
+            if renamed_from(path, tr, i1) and renamed_to(tr, i1, ta, j1):
+                renamed.setdefault(tr[i1], (ta[j1], True))
+
+added_text = "\n".join(added_lines)
+changed_set = set(changed)
+excludes = [f":(exclude){h.rstrip('/')}" for h in HISTORY]
+excludes += [":(exclude,glob)**/*fixtures/**"]
+for old, (new, from_line) in renamed.items():
+    if boundary_re(old).search(added_text) or old in head_set or old in head_names:
+        continue
+    escaped = re.sub(r"([.\[\]()*+?{}|^$\\])", r"\\\1", old)
+    pattern = "(^|[^A-Za-z0-9_])" + escaped + "($|[^A-Za-z0-9_])"
+    out = git("grep", "-I", "-n", "-z", "-E", "-e", pattern, "HEAD", "--", ".", *excludes,
+              ok=(0, 1))
+    hits = []
+    for rec in out.split("\n"):
+        parts = rec.split("\0")
+        if len(parts) >= 2 and parts[0].startswith("HEAD:"):
+            hits.append((parts[0][5:], parts[1]))
+    if from_line and any(path in changed_set for path, _ in hits):
+        continue
+    hits = [f"{path}:{n}" for path, n in hits]
+    if hits:
+        more = f" and {len(hits) - 3} more" if len(hits) > 3 else ""
+        say("stale-name", f"`{old}` became `{new}` in the diff, but it is still in "
+            f"{', '.join(hits[:3])}{more}")
+
+# 2. untested-script ----------------------------------------------------------------------------
+
+
+def names_path(text, path):
+    for needle in (path, basename(path)):
+        if re.search(r"(?<![A-Za-z0-9_.-])" + re.escape(needle) + r"(?![A-Za-z0-9_-])", text):
+            return True
+    for glob in re.findall(r"[A-Za-z0-9_./*-]*\*[A-Za-z0-9_./*-]*", text):
+        if "/" in glob:
+            rx = re.escape(glob).replace(r"\*\*", ".*").replace(r"\*", "[^/]*")
+            if re.fullmatch(rx, path):
+                return True
+    return False
+
+
+tests = [p for p in added_files if re.search(r"[.-]test\.sh\Z", basename(p))]
+if tests:
+    workflows = "\n".join(head_text(p) for p in head_files if p.startswith(".github/workflows/"))
+    docs = head_text("docs/process.md")
+    gate_glob = 'glob("*-test.sh")' in head_text(".github/scripts/gate-tests.py")
+    github_tests = "script tests under `.github/scripts/`" in " ".join(docs.split())
+    for p in tests:
+        in_ci = names_path(workflows, p) or (gate_glob and re.fullmatch(r"gate/[^/]*-test\.sh", p))
+        in_docs = names_path(docs, p) or (
+            github_tests and re.fullmatch(r"\.github/scripts/[^/]*\.test\.sh", p))
+        if not in_ci:
+            say("untested-script", f"{p}: no workflow under .github/workflows/ runs it")
+        if not in_docs:
+            say("untested-script", f"{p}: docs/process.md does not name it")
+
+# 3. mirror -------------------------------------------------------------------------------------
+
+touched = any(p.startswith((".claude/skills/", ".claude/agents/", ".agents/")) for p in changed)
+if touched and ".agents/scripts/agents-skills.py" not in head_set:
+    say("mirror", "HEAD has no .agents/scripts/agents-skills.py to check the mirror with")
+elif touched:
+    tops = sorted({p.split("/", 1)[0] for p in head_files if "/" in p} & {".agents", ".claude",
+                                                                           ".cursor"})
+    tops += [p for p in ("AGENTS.md",) if p in head_set]
+    with tempfile.TemporaryDirectory(prefix="pre-pr-check.") as tree:
+        data = git("archive", "--format=tar", "HEAD", "--", *tops, raw=True)
+        with tarfile.open(fileobj=io.BytesIO(data)) as tar:
+            tar.extractall(tree, filter="tar")
+        script = os.path.join(tree, ".agents", "scripts", "agents-skills.py")
+        p = subprocess.run([sys.executable, "-I", script, "check", "--root", tree],
+                           capture_output=True, text=True)
+        if p.returncode != 0:
+            lines = [l for l in (p.stdout + p.stderr).splitlines() if l.strip()]
+            for l in lines[:20]:
+                say("mirror", f"agents-skills.py check: {l.replace(tree, '.')}")
+            if len(lines) > 20:
+                say("mirror", f"agents-skills.py check: {len(lines) - 20} more lines")
+            if not lines:
+                say("mirror", f"agents-skills.py check exits {p.returncode}")
+
+# 4. run-log ------------------------------------------------------------------------------------
+
+items = zlist("diff", "--name-status", "-z", "--no-renames", rng, "--", "ops/runs",
+              ":!ops/runs/README.md")
+for k in range(0, len(items) - 1, 2):
+    status, path = items[k], items[k + 1]
+    if status != "A":
+        say("run-log", f"{status} {path}: a record on {base} never changes; add a new attempt's "
+            "record and put the correction in its note (ops/runs/README.md)")
+
+# 5. touches ------------------------------------------------------------------------------------
+
+
+def expand(word):
+    m = re.search(r"\{([^{}]*)\}", word)
+    if not m:
+        return [word]
+    return [v for alt in m.group(1).split(",")
+            for v in expand(word[:m.start()] + alt + word[m.end():])]
+
+
+def covers(pat, path):
+    pat = pat[2:] if pat.startswith("./") else pat
+    if pat.endswith("/"):
+        return path.startswith(pat)
+    if any(c in pat for c in "*?["):
+        rx = (re.escape(pat).replace(r"\*\*", ".*").replace(r"\*", "[^/]*")
+              .replace(r"\?", "[^/]"))
+        return re.fullmatch(rx, path) is not None or re.match(rx + "/", path) is not None
+    if path == pat or path.startswith(pat + "/"):
+        return True
+    if "." not in basename(pat) and path.startswith(pat + "."):
+        return True
+    return "/" not in pat and basename(path) == pat
+
+
+if task:
+    rel = os.path.relpath(task, os.path.realpath(os.getcwd()))
+    with open(task, encoding="utf-8", errors="replace") as fh:
+        m = re.search(r"^touches:[ \t]*(.*)$", fh.read(), re.M)
+    if not m:
+        say("touches", f"{rel} has no touches: line")
+    else:
+        pats = []
+        for word in re.findall(r"(?:[^\s,;()`'\"{}]|\{[^{}]*\})+", m.group(1)):
+            word = word.rstrip(".:")
+            if word.startswith(("http:", "https:")):
+                continue
+            if "/" in word or "*" in word or re.search(r"\.[A-Za-z0-9]+\Z", word):
+                pats.extend(expand(word))
+        for path in changed:
+            if path == rel or path.startswith("ops/runs/"):
+                continue
+            if not any(covers(p, path) for p in pats):
+                say("touches", f"{path} is not in the touches: list of {rel}")
+
+# 6. body ---------------------------------------------------------------------------------------
+
+FOOTER = "_Generated by [Claude Code](https://claude.ai/code)_"
+if body:
+    with open(body, encoding="utf-8", errors="replace") as fh:
+        lines = fh.read().replace("\r\n", "\n").split("\n")
+    for n, line in enumerate(lines, 1):
+        if "claude.ai/code/session_" in line:
+            say("body", f"line {n} holds a session link (claude.ai/code/session_)")
+        if "claude.ai/code/project/" in line:
+            say("body", f"line {n} holds a project link (claude.ai/code/project/)")
+        if re.match(r"[\s>]*Claude-Session:", line):
+            say("body", f"line {n} is a Claude-Session: line")
+    end = len(lines)
+    while end and lines[end - 1] == "":
+        end -= 1
+    foot = end - 1 if end and lines[end - 1] == FOOTER else None
+    if foot is None:
+        say("body", f"the last line is not the footer {FOOTER}")
+    elif foot < 1 or lines[foot - 1] != "---":
+        say("body", "the line above the footer is not ---")
+    elif foot < 2 or lines[foot - 2] != "":
+        say("body", "the line above the footer's --- is not blank")
+    elif foot < 3 or lines[foot - 3].strip() == "":
+        say("body", "more than one blank line, or nothing, comes before the footer's ---")
+    for n, line in enumerate(lines[:end], 1):
+        if n - 1 == foot:
+            continue
+        lead = re.sub(r"^(?:[^A-Za-z<]|<[^>]*>)*", "", line)
+        if re.match(r"(?i)generated (by|with)\b", lead):
+            say("body", f"line {n} is another generated-by line: {line.strip()[:100]}")
+
+if found:
+    sys.exit(1)
+short = git("rev-parse", "--short", "HEAD").strip()
+print(f"pre-pr-check: clean at {short} against {base}")
+PY
