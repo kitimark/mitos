@@ -67,8 +67,10 @@ trap 'rm -rf "$dir"' EXIT
 closed_pp=50
 files_per_page=100
 hook_timeout_s=15 fetch_rounds=2 fetch_timeout_s=3 fetch_kill_s=1
-provenance_calls=2 provenance_timeout_s=1 provenance_kill_s=1
-(( fetch_rounds * (fetch_timeout_s + fetch_kill_s) + provenance_calls * (provenance_timeout_s + provenance_kill_s) < hook_timeout_s )) \
+# Only the final call computes local content IDs for the current, author and verdict heads.
+candidates_timeout_s=1 carry_timeout_s=3 provenance_kill_s=1
+(( fetch_rounds * (fetch_timeout_s + fetch_kill_s)
+   + (candidates_timeout_s + provenance_kill_s) + (carry_timeout_s + provenance_kill_s) < hook_timeout_s )) \
   || unavailable "fetch and provenance budget exceeds the hook timeout"
 fetch() {
   timeout -k "$fetch_kill_s" "$fetch_timeout_s" gh api "$2" >"$dir/$1.json" 2>/dev/null \
@@ -144,10 +146,10 @@ provenance_output_ok() {
 provenance_read() {
   local mode=$1 status=0
   if [ "$mode" = candidates ]; then
-    (cd "$proj" && timeout -k "$provenance_kill_s" "$provenance_timeout_s" "$tool_bin" \
+    (cd "$proj" && timeout -k "$provenance_kill_s" "$candidates_timeout_s" "$tool_bin" \
       provenance candidates "$dir" "$repo" "$owner") >"$dir/provenance.json" 2>"$dir/provenance.err" || status=$?
   else
-    (cd "$proj" && timeout -k "$provenance_kill_s" "$provenance_timeout_s" "$tool_bin" \
+    (cd "$proj" && timeout -k "$provenance_kill_s" "$carry_timeout_s" "$tool_bin" \
       provenance hook "$dir" "$repo" "$owner" "$main_sha") >"$dir/provenance.json" 2>"$dir/provenance.err" || status=$?
   fi
   if [ "$status" != 0 ]; then

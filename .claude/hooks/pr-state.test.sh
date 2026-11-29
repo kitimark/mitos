@@ -1340,4 +1340,79 @@ mkdir -m 700 "$work/xdg"
 runHookWithExplicitState XDG_RUNTIME_DIR="$work/xdg" HOME="$work/home2" "$ss"
 same_text "XDG_RUNTIME_DIR comes first" "$work/xdg/mitos-hook-state/s1.sha" "$A"
 
+# The gate suite supplies the built native tool. All GitHub reads here use fixtures.
+if [ "$#" -eq 0 ]; then exit "$failed"; fi
+set -e
+bin=$1
+ready_reset
+proj=$work/carry
+export GIT_AUTHOR_DATE=2026-11-18T07:00:00Z GIT_COMMITTER_DATE=2026-11-18T07:00:00Z
+git init -q -b main "$proj"
+g() { git -C "$proj" -c user.name=test -c user.email=test@example.invalid -c commit.gpgsign=false "$@"; }
+g remote add origin https://github.com/acme/widgets.git
+mkdir "$proj/gate"
+echo old >"$proj/gate/value"
+g add gate/value
+g commit -qm base
+g checkout -qb pr-45
+echo new >"$proj/gate/value"
+g commit -qam change
+head=$(g rev-parse HEAD)
+for i in 1 2 3 4 5; do
+  g checkout -q main
+  echo "$i" >"$proj/upstream"
+  g add upstream
+  g commit -qm "upstream $i"
+  g checkout -q pr-45
+  g rebase -q main
+  next=$(g rev-parse HEAD)
+  echo "$head $next" >>"$work/pushes"
+  head=$next
+done
+base=$(g rev-parse main)
+jq -Rn '[inputs | split(" ")] | [reverse | map({before:.[0], after:.[1], activity_type:"force_push",
+  actor:{login:"mitos-pr-updater[bot]"}, timestamp:"2026-11-18T07:00:00Z"})]' <"$work/pushes" >"$work/activity-45.json"
+jq -RnSc '[inputs | split(" ")[0]] as $heads | {version:1,repository:"acme/widgets",pulls:[{number:45,
+  author:{head:$heads[0],provider:"openai",actor:"builder",actualModel:null},
+  verdicts:[$heads | to_entries[] | {head:.value,provider:"claude",actor:"reviewer",actualModel:"claude-opus-4-6",
+    effort:"xhigh",result:"pass",order:(.key+1),evidence:"https://github.com/acme/widgets/pull/45#v\(.key)"}]}]}' \
+  <"$work/pushes" >"$work/facts.json"
+publish_carry() {
+  "$bin" provenance render acme/widgets "$1" >"$work/block"
+  jq -n --rawfile body "$work/block" '{number:586,title:"Provenance record",state:"open",user:{login:"kitimark"},body:$body}' >"$work/dash.json"
+}
+publish_carry "$work/facts.json"
+jq --arg h "$head" '[.[0] | .head += {sha:$h,repo:{full_name:"acme/widgets"}} |
+  . + {base:{ref:"main",repo:{full_name:"acme/widgets"}},state:"open",body:""}]' "$work/open.json" >"$work/carry-open"
+mv "$work/carry-open" "$work/open.json"
+jq -n --arg h "$base" '{commit:{sha:$h}}' >"$work/main.json"
+echo '[{"filename":"gate/value"}]' >"$work/files-45.json"
+cp "$work/checks-$H45.json" "$work/checks-$head.json"
+MITOS_MAIN_TOOL=$work/carry-tool
+mkdir -p "$MITOS_MAIN_TOOL/.lake/build/bin" "$work/carry-bin"
+ln -s "$bin" "$MITOS_MAIN_TOOL/.lake/build/bin/mitos-gate"
+echo "$base" >"$MITOS_MAIN_TOOL/.lake/main-tool.built"
+export TEST_REAL_TIMEOUT
+TEST_REAL_TIMEOUT=$(command -v timeout)
+cat >"$work/carry-bin/timeout" <<'SH'
+#!/usr/bin/env bash
+if [[ ${5:-} == provenance ]]; then echo "$6 $1 $2 $3" >>"$FAKE_DIR/deadlines"; fi
+exec "$TEST_REAL_TIMEOUT" "$@"
+SH
+chmod +x "$work/carry-bin/timeout"
+PATH="$work/carry-bin:$PATH" run ok
+expect "five updater rebases preserve the exact owner-only ready line" "$(mline 45 "$head" "$userkeeps")"
+if [[ $(cat "$work/deadlines") == $'candidates -k 1 1\nhook -k 1 3' ]]; then pass "native deadlines include both kill allowances"
+else fail "unexpected native deadlines: $(cat "$work/deadlines")"; fi
+
+jq -cS '.pulls[0].verdicts[0] |= (.actor="other-reviewer" | .result="fail")' "$work/facts.json" >"$work/negative.json"
+publish_carry "$work/negative.json"
+run ok
+expect "a carried fail from another reviewer still holds" "merge-hold=provenance-incomplete"
+reject "a carried fail across five rebases gets no command" "merge-ready"
+jq -cS '.pulls[0].verdicts[1].head = ("f" * 40)' "$work/facts.json" >"$work/missing.json"
+publish_carry "$work/missing.json"
+run ok
+expect "an unavailable earlier verdict head holds the PR" "merge-hold=local-content-unavailable"
+reject "missing historical content gets no command" "merge-ready"
 exit "$failed"
