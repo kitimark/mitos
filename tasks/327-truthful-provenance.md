@@ -145,3 +145,37 @@ Four cases in `gate/snapshot-test.sh` retain the valid structured source and cha
 The full snapshot/native-hook/raw-record suite passes159/159, with shell syntax, ShellCheck and run-log checks passing. In scratch-only one-module native relinks, bypassing `dashboardOf` with the raw body fails all four new assertions and admits all four forbidden inputs; deleting the title guard fails its new assertion and admits the wrong title; deleting the open-state guard fails its new assertion and admits the closed dashboard. The unmutated native positive control admits, and all four identity variants exit1 with empty stdout. These are runtime mutation probes against otherwise unchanged compiled objects, not fresh whole-project adversarial proof builds.
 
 The production executable remains SHA256 `0246e9e0b25562f28fb831c7f6372ecaf120dcd6e18959c512b03ee375c28d0b`. This test-only round does not rerun the core, full corpus or450-record replay; the previous exact-`dede6f5` replay and complete shadow-output evidence remain prior-head evidence with identical production bytes. Prior local bubblewrap limits still apply. Fresh exact-head CI, no-comments, independent verification and external Opus review remain required; local checks do not revoke either formal FAIL. The source-refused versus native-unavailable diagnostic (M1) is deferred to [#481](https://github.com/kitimark/mitos/issues/481), alongside its existing `.failed`-marker coverage item (M2); [#480](https://github.com/kitimark/mitos/issues/480) remains separate.
+
+## Native hook deadline (#487)
+
+On 2026-11-29, main `c452243` read issue #586 and eight open PRs. Three had verdicts.
+The final call checks the current head, author head and every distinct verdict head. A
+missing object even for a superseded verdict holds the PR. Two PRs can therefore share
+a timeout even if only one has a long review history.
+
+The shell gives candidate selection 1 second and the final check 3 seconds. With two
+3-second fetch rounds and a 1-second kill allowance for each of the four operations,
+the assertion charges 14 seconds against the 15-second outer timeout. Three seconds
+covers the 2.574 and 2.729 seconds reported in [#487](https://github.com/kitimark/mitos/issues/487).
+All timing below is local with a main-built native binary. Each cell gives the median
+and range of five successful native invocations.
+
+| Input | Native candidates | Native hook |
+| --- | ---: | ---: |
+| #586, eight open PRs, fetched file lists, fixture activity tips | 34 ms (31–37) | 186 ms (164–196) |
+| #694's 11-file patch on 14 distinct heads, with 13 fixture updater pushes | 31 ms (30–34) | 567 ms (558–594) |
+| 14 historical #336 heads, plus a positive #715 fixture | 32 ms (31–32) | 1.825 s (1.787–1.875) |
+
+The last case uses the first-parent sequence ending at `67a573d`, 13 prior verdict
+heads and the current head. Direct `content-id` calls against `c452243` produced 14
+different IDs. Reusing an ID by head or identical patch cannot remove those reads.
+In five interleaved runs per shell version, the original hook held both PRs with
+`native-timeout` (1.257–1.280 s end to end). The revised hook reported
+`provenance-incomplete` for #336 and printed the owner-only ready line for the
+positive fixture (2.019–2.093 s).
+
+The #586 issue body, open pulls and candidate file lists came from GitHub. The activity
+route was unavailable from this environment. With that input missing, all three
+candidates returned `input-unavailable`. The full hook runs used local REST fixtures,
+including activity, gate and thread responses. The historical rows use fixture verdicts.
+Live readiness and production latency still require an owner-side read.
