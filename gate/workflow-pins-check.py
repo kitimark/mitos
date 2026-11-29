@@ -111,7 +111,7 @@ with tempfile.TemporaryDirectory(prefix='workflow-pins-') as scratch:
                 .replace('elan-', "${{ github['token'] }}elan-")
                 .replace('lake-', "${{ github['token'] }}lake-"))
 
-    for name, anchor in [('path', '            ~/.elan'), ('elan-key', '          key: elan-'),
+    for name, anchor in [('path', '          path: ~/.elan'), ('elan-key', '          key: elan-'),
                           ('lake-key', '          key: lake-'),
                           ('restore-key', '          restore-keys: lake-')]:
         case('cache-' + name + '-context', 'land.yml', lambda s, a=anchor: change(s, a, poison(a)), 'land.decide')

@@ -49,10 +49,10 @@ One run: `checks` of push run 46299547678, head `c452243`, job 141461057961, the
 - Eight main-scoped `lean-<same hash>-<sha>` entries, sizes 1245692908, 1247147818, 1245525830, 1245307285, 1243843749, 1244332609, 1242946346, 1244315539. Sum 9959112084. Plus the bubblewrap entry, 50697 bytes.
 - Prefix hit (not primary) of the key for `e49e025`: download 1247147818 bytes in 5.25 s. Restore wall, from the hit log at 19:12:35.779 to "Cache restored successfully" at 19:12:51.824, is 16.04 s. Extract is the other ~10.8 s. The limiter is extracting 1.25 GB. Warm `lake build` on that hit was about 1.9 s (19:12:54.359 to 19:12:56.304).
 - The log cannot split that archive into elan and lake. Do not read it as a lake size under 100 MB. The split's proven win on this run is that elan has no commit suffix, so it is not re-uploaded every main commit, and that a pull request, a nightly run, and a canary never save. Eight commit archives currently fill the cap.
-- This PR's own CI misses both `elan-` and `lake-`, because nothing has saved them. The miss is the cold build. The size after the split waits for the merge commit's push.
+- This PR's own CI misses both `elan-` and `lake-`, because nothing has saved them. On `checks` of run 46301728783 (pull request, one run): the elan save step was skipped, the elan restore missed in 282 ms, the lake save step was skipped, and the lake restore missed the primary key and the prefix in 322 ms. The post step saved nothing for those keys. `lake build` on that miss ran from 19:35:54 to 19:44:27, about 8.5 min. The size after the split waits for the merge commit's push.
 
 ## Done when
 
 - [x] `cache-key.test.sh` passes locally
-- [ ] `mitos-gate workflow pins` and `gate/cache-logs-test.sh` pass in CI (no local toolchain or `mitos-gate` binary)
+- [ ] `mitos-gate workflow pins` and `gate/cache-logs-test.sh` pass in CI (no local toolchain or `mitos-gate` binary). Round 1: the real `land.yml` matched `LandPins`. Shard 0 failed because the path mutation still searched for the old block-scalar line `            ~/.elan`. The elan path is the plain scalar `path: ~/.elan`.
 - [x] run-log record written
