@@ -91,16 +91,72 @@ fresh; run env; expect 0 "A14 --lint-only runs gate 0 and gate 1 for each plugin
 [ "$(grep -c -- '--lint-only$' "$work/lake.log")" = 2 ] || fail "A14: not two --lint-only calls"
 grep -q -- '--record' "$work/lake.log" && fail "A14: --record was passed"
 grep -q ' build' "$work/lake.log" && fail "A14: a build ran"
-fresh; run env REJECT=GoMod; expect 1 "A15 a lint rejection stops the step" "VERDICT: REJECTED"
-[ "$(wc -l < "$work/lake.log")" = 2 ] || fail "A15: the rejection did not stop at the second plugin"
-order() {
-  awk '
-    /accept-plugins\.sh --lint-only/ { if (!seen) lint = NR; seen = 1 }
-    /cd examples\/acme && lake build/ { if (!lint || NR < lint) bad = 1 }
-    END { exit (bad || !lint) ? 1 : 0 }
-  ' "$1" || fail "$2 lints a judged file after a workspace build, or does not lint"
-}
-order "$root/.github/workflows/ci.yml" "A16 ci.yml"
-order "$root/.github/workflows/nightly.yml" "A16 nightly.yml"
-ok "A16 both workflows lint judged files before the workspace build"
+fresh; run env REJECT=ToyRequire; expect 1 "A15 a lint rejection stops the step" "VERDICT: REJECTED"
+[ "$(wc -l < "$work/lake.log")" = 1 ] || fail "A15: the rejection did not stop at the first plugin"
+python3 - "$root/.github/workflows/ci.yml" "$root/.github/workflows/nightly.yml" <<'PY' || fail "A16 a judged build is not gated on the lint step"
+import re, sys
+build = re.compile(
+    r"cd examples/acme && lake build|lake --dir eval/(?:score|diff) (?:build|exe)"
+)
+
+def steps_of(path):
+    lines = open(path).read().splitlines()
+    in_jobs = False
+    job = None
+    step = None
+    found = []
+    def flush():
+        nonlocal step
+        if step is not None:
+            found.append((job, "\n".join(step)))
+            step = None
+    for line in lines:
+        if line == "jobs:":
+            in_jobs = True
+            continue
+        if not in_jobs:
+            continue
+        if line.startswith("  ") and not line.startswith("   ") and line.endswith(":"):
+            flush()
+            job = line.strip()[:-1]
+            continue
+        if line.startswith("      - "):
+            flush()
+            step = [line]
+            continue
+        if step is not None and (line.startswith("       ") or line.strip() == ""):
+            step.append(line)
+        elif step is not None:
+            flush()
+    flush()
+    return found
+
+for path in sys.argv[1:]:
+    current = None
+    lint_id = None
+    gated = set()
+    for job_name, text in steps_of(path):
+        if current != job_name:
+            current = job_name
+            lint_id = None
+        if "accept-plugins.sh --lint-only" in text:
+            if re.search(r"(?m)^\s*continue-on-error:", text):
+                sys.exit(f"{path} {job_name}: the lint step sets continue-on-error")
+            found = re.search(r"(?m)^\s*id:\s*(\S+)", text)
+            if not found:
+                sys.exit(f"{path} {job_name}: the lint step has no id")
+            lint_id = found.group(1)
+        if build.search(text):
+            if not lint_id:
+                sys.exit(f"{path} {job_name}: a judged build has no lint step before it")
+            if f"steps.{lint_id}.outcome == 'success'" not in text:
+                sys.exit(f"{path} {job_name}: a judged build does not require {lint_id} to succeed")
+            gated.add(job_name)
+    needed = {"ci.yml": {"checks-eval"}, "nightly.yml": {"full", "diff"}}
+    name = path.rsplit("/", 1)[-1]
+    missing = needed[name] - gated
+    if missing:
+        sys.exit(f"{path}: no gated judged build in {', '.join(sorted(missing))}")
+PY
+ok "A16 judged builds require the lint step to succeed"
 echo "accept-plugins: done"

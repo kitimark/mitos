@@ -250,6 +250,9 @@ def cli (args : List String) : IO UInt32 := do
       if c.lintOnly && c.skipLint then
         IO.eprintln (ciLine "--lint-only cannot be combined with --skip-lint")
         return 2
+      if c.lintOnly && c.record then
+        IO.eprintln (ciLine "--lint-only cannot be combined with --record")
+        return 2
       Accept.runAccept c
   | "runlog" :: rest => RunLog.cli rest usage
   | "content-id" :: rest => ContentId.cli rest usage

@@ -38,12 +38,16 @@ jobs:
         run: cd core && lake comparator --paranoid
 
       - name: Judged files pass gate 1 before any build
+        id: judged
         run: .github/scripts/accept-plugins.sh --lint-only
-      - run: cd examples/acme && lake build
+      - name: Example workspace builds
+        if: ${{ success() && steps.judged.outcome == 'success' }}
+        run: cd examples/acme && lake build
       - name: Every plugin in examples/acme/Plugins is accepted, and its committed record is the one the gate writes
         id: accept
+        if: ${{ success() && steps.judged.outcome == 'success' }}
         run: .github/scripts/accept-plugins.sh --record
-      - if: ${{ !cancelled() && (success() || steps.accept.outcome == 'failure') }}
+      - if: ${{ !cancelled() && (success() || steps.accept.outcome == 'failure' || steps.judged.outcome == 'failure') }}
         run: lake exe mitos-gate cheats --jobs 4
 
       - name: Build the mutant runner
@@ -71,7 +75,7 @@ jobs:
         run: .github/scripts/nightly-baseline.sh
 
       - name: Scorecard of every fixture, its diff against main's numbers, and the most derivations any repo-level edge has
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.judged.outcome == 'success' }}
         shell: bash
         run: |
           lake --dir eval/score build
@@ -146,12 +150,18 @@ jobs:
       - name: The pins match their bytes, sum.golang.org and the reviewed licence sources
         run: eval/diff/check-pins.sh --online
 
+      - name: Judged files pass gate 1 before any build
+        id: judged
+        run: .github/scripts/accept-plugins.sh --lint-only
+
       - name: Build eval/diff and run its selftest
+        if: ${{ success() && steps.judged.outcome == 'success' }}
         run: |
           lake --dir eval/diff build
           eval/diff/selftest.sh
 
       - name: Go rewrites the vendored outputs, then the differential run compares them with the plugin
+        if: ${{ success() && steps.judged.outcome == 'success' }}
         shell: bash
         run: |
           status=0
