@@ -528,15 +528,14 @@ private def overrideReasons (env : Environment) (n : Name) : CoreM (List String)
   if (getExternAttrData? env n).isSome then r := r ++ ["extern"]
   return r
 
-/-- The reasons the audit refuses the compiled code of `n`: its `overrideReasons`, and, when a
-`csimp` theorem replaces `n` in compiled code, a missing theorem, each axiom of the theorem other
-than `propext`, `Classical.choice` and `Quot.sound`, the replacement's own `overrideReasons`, and
-a `csimp` on the replacement. The second value is the replacement, which the walk then audits like
-any dependency. The owner admitted `csimp` replacements proved this way on 2026-11-29 (P2-011). -/
-private def compiledReasons (env : Environment) (n : Name) : CoreM (List String × Option Name) := do
+private structure CompiledAudit where
+  reasons : List String
+  replacement : Option Name
+
+private def compiledReasons (env : Environment) (n : Name) : CoreM CompiledAudit := do
   let mut r ← overrideReasons env n
   let csimps := (Compiler.CSimp.ext.getState env).map
-  let some e := csimps.find? n | return (r, none)
+  let some e := csimps.find? n | return { reasons := r, replacement := none }
   if env.contains e.thmName then
     for a in ← collectAxioms e.thmName do
       unless [``propext, ``Classical.choice, ``Quot.sound].contains a do
@@ -547,11 +546,8 @@ private def compiledReasons (env : Environment) (n : Name) : CoreM (List String 
     r := r ++ [s!"csimp replacement {e.toDeclName}: {reason}"]
   if (csimps.find? e.toDeclName).isSome then
     r := r ++ [s!"csimp replacement {e.toDeclName} is itself replaced by csimp"]
-  return (r, some e.toDeclName)
+  return { reasons := r, replacement := some e.toDeclName }
 
-/-- Walk the types and bodies reachable from `roots`, and refuse each `L4YAML` declaration among
-them whose compiled code `compiledReasons` refuses. The walk also follows each `csimp`
-replacement and each unsafe recursive companion. -/
 private def auditReach (env : Environment) (roots : Array Name) : CoreM Unit := do
   let mut pending := roots
   let mut seen : NameSet := {}
@@ -563,10 +559,10 @@ private def auditReach (env : Environment) (roots : Array Name) : CoreM Unit := 
       seen := seen.insert n
       let some info := env.find? n | throwError "YAML audit: unknown declaration {n}"
       if (`L4YAML).isPrefixOf (privateToUserName n) then
-        let (reasons, replacement) ← compiledReasons env n
-        unless reasons.isEmpty do
-          throwError "YAML audit: unsafe or overridden parser dependency {n}: {reasons}"
-        if let some twin := replacement then pending := pending.push twin
+        let audit ← compiledReasons env n
+        unless audit.reasons.isEmpty do
+          throwError "YAML audit: unsafe or overridden parser dependency {n}: {audit.reasons}"
+        if let some twin := audit.replacement then pending := pending.push twin
         let companionName := Compiler.mkUnsafeRecName n
         if (env.find? companionName).isSome then pending := pending.push companionName
       pending := pending ++ info.type.getUsedConstants
@@ -802,8 +798,8 @@ open Lean in
   let saved ← getEnv
   let expect (n : Name) (want : List String) (twin : Name) : CoreM Unit := do
     let got ← compiledReasons (← getEnv) n
-    unless got == (want, some twin) do
-      throwError "audit guard: {n} csimp reasons {got.1} replacement {got.2}"
+    unless got.reasons == want && got.replacement == some twin do
+      throwError "audit guard: {n} csimp reasons {got.reasons} replacement {got.replacement}"
   let forge (src twin thm : Name) : CoreM Unit :=
     modifyEnv (Compiler.CSimp.ext.addEntry · { fromDeclName := src, toDeclName := twin, thmName := thm })
   let strNat := Expr.forallE `x (mkConst ``String) (mkConst ``Nat) .default
