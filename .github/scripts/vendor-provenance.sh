@@ -61,7 +61,7 @@ while read -r hash path extra || [ -n "${hash:-}${path:-}${extra:-}" ]; do
   [ "$(git hash-object --no-filters "$vendor/$path")" = "$hash" ] || fail "$vendor/$path blob differs"
   printf '%s\n' "$path" >> "$work/expected"
 done < "$vendor/MANIFEST"
-[ "$(wc -l < "$work/expected")" -eq 20 ] || fail "$vendor/MANIFEST must list 20 files"
+[ "$(wc -l < "$work/expected")" -eq 22 ] || fail "$vendor/MANIFEST must list 22 files"
 find "$vendor" -type f ! -path "$vendor/PIN" ! -path "$vendor/MANIFEST" \
   | sed "s|^$vendor/||" | sort > "$work/actual"
 diff -u "$work/expected" "$work/actual" || fail "$vendor file set differs"

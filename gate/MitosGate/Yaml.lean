@@ -528,6 +528,51 @@ private def overrideReasons (env : Environment) (n : Name) : CoreM (List String)
   if (getExternAttrData? env n).isSome then r := r ++ ["extern"]
   return r
 
+/-- The reasons the audit refuses the compiled code of `n`: its `overrideReasons`, and, when a
+`csimp` theorem replaces `n` in compiled code, a missing theorem, each axiom of the theorem other
+than `propext`, `Classical.choice` and `Quot.sound`, the replacement's own `overrideReasons`, and
+a `csimp` on the replacement. The second value is the replacement, which the walk then audits like
+any dependency. The owner admitted `csimp` replacements proved this way on 2026-11-29 (P2-011). -/
+private def compiledReasons (env : Environment) (n : Name) : CoreM (List String × Option Name) := do
+  let mut r ← overrideReasons env n
+  let csimps := (Compiler.CSimp.ext.getState env).map
+  let some e := csimps.find? n | return (r, none)
+  if env.contains e.thmName then
+    for a in ← collectAxioms e.thmName do
+      unless [``propext, ``Classical.choice, ``Quot.sound].contains a do
+        r := r ++ [s!"csimp {e.thmName} uses axiom {a}"]
+  else
+    r := r ++ [s!"csimp theorem {e.thmName} is missing"]
+  for reason in ← overrideReasons env e.toDeclName do
+    r := r ++ [s!"csimp replacement {e.toDeclName}: {reason}"]
+  if (csimps.find? e.toDeclName).isSome then
+    r := r ++ [s!"csimp replacement {e.toDeclName} is itself replaced by csimp"]
+  return (r, some e.toDeclName)
+
+/-- Walk the types and bodies reachable from `roots`, and refuse each `L4YAML` declaration among
+them whose compiled code `compiledReasons` refuses. The walk also follows each `csimp`
+replacement and each unsafe recursive companion. -/
+private def auditReach (env : Environment) (roots : Array Name) : CoreM Unit := do
+  let mut pending := roots
+  let mut seen : NameSet := {}
+  let mut cursor := 0
+  while cursor < pending.size do
+    let n := pending[cursor]!
+    cursor := cursor + 1
+    unless seen.contains n do
+      seen := seen.insert n
+      let some info := env.find? n | throwError "YAML audit: unknown declaration {n}"
+      if (`L4YAML).isPrefixOf (privateToUserName n) then
+        let (reasons, replacement) ← compiledReasons env n
+        unless reasons.isEmpty do
+          throwError "YAML audit: unsafe or overridden parser dependency {n}: {reasons}"
+        if let some twin := replacement then pending := pending.push twin
+        let companionName := Compiler.mkUnsafeRecName n
+        if (env.find? companionName).isSome then pending := pending.push companionName
+      pending := pending ++ info.type.getUsedConstants
+      if let some value := info.value? (allowOpaque := true) then
+        pending := pending ++ value.getUsedConstants
+
 private def rawCtorIdx (env : Environment) (ind : InductiveVal) : Except String Expr := do
   if ind.numParams != 0 || ind.numIndices != 0 then
     throw s!"{ind.name} is not a parameter-free fixture"
@@ -589,26 +634,7 @@ open Lean in
     for a in ← collectAxioms n do
       unless [``propext, ``Classical.choice, ``Quot.sound].contains a do
         throwError "YAML audit: {n} depends on axiom {a}"
-  let mut pending := #[``read]
-  let mut seen : NameSet := {}
-  let mut cursor := 0
-  while cursor < pending.size do
-    let n := pending[cursor]!
-    cursor := cursor + 1
-    unless seen.contains n do
-      seen := seen.insert n
-      let some info := env.find? n | throwError "YAML audit: unknown declaration {n}"
-      if (`L4YAML).isPrefixOf (privateToUserName n) then
-        let reasons ← overrideReasons env n
-        unless reasons.isEmpty do
-          throwError "YAML audit: unsafe or overridden parser dependency {n}: {reasons}"
-        if (Compiler.CSimp.ext.getState env).map.find? n |>.isSome then
-          throwError "YAML audit: csimp parser dependency {n}"
-        let companionName := Compiler.mkUnsafeRecName n
-        if (env.find? companionName).isSome then pending := pending.push companionName
-      pending := pending ++ info.type.getUsedConstants
-      if let some value := info.value? (allowOpaque := true) then
-        pending := pending ++ value.getUsedConstants
+  auditReach env #[``read]
   for (n, info) in env.constants.toList do
     if (`MitosGate.Yaml).isPrefixOf n && !isPrivateName n then
       let mut typePending := info.type.getUsedConstants
@@ -758,5 +784,82 @@ open Lean in
     setEnv saved
     if (← getEnv).contains objTagNat then
       throwError "audit guard: root getObjTagNat was left in the environment"
+
+private def auditSlow (x : Nat) : Nat := x + 0
+
+private def auditFast (x : Nat) : Nat := x
+
+@[csimp] private theorem auditSlow_eq : @auditSlow = @auditFast := by
+  funext x
+  rfl
+
+private def auditSource (_ : String) : Nat := 1
+
+private def auditTwin (_ : String) : Nat := 1
+
+open Lean in
+#eval show CoreM Unit from do
+  let saved ← getEnv
+  let expect (n : Name) (want : List String) (twin : Name) : CoreM Unit := do
+    let got ← compiledReasons (← getEnv) n
+    unless got == (want, some twin) do
+      throwError "audit guard: {n} csimp reasons {got.1} replacement {got.2}"
+  let forge (src twin thm : Name) : CoreM Unit :=
+    modifyEnv (Compiler.CSimp.ext.addEntry · { fromDeclName := src, toDeclName := twin, thmName := thm })
+  let strNat := Expr.forallE `x (mkConst ``String) (mkConst ``Nat) .default
+  let one := Expr.lam `x (mkConst ``String) (mkNatLit 1) .default
+  let def_ (n : Name) (value : Expr) (safety : DefinitionSafety) : CoreM Unit :=
+    Lean.addDecl <| .defnDecl {
+      name := n, levelParams := [], type := strNat, value, hints := .opaque, safety }
+  expect ``auditSlow [] ``auditFast
+  expect ``L4YAML.Scanner.scanDoubleQuoted [] ``L4YAML.Scanner.scanDoubleQuotedFast
+  let unsafeTwin := `MitosGate.Yaml.auditUnsafeTwin
+  def_ unsafeTwin one .unsafe
+  forge ``auditSource unsafeTwin ``auditSlow_eq
+  expect ``auditSource [s!"csimp replacement {unsafeTwin}: unsafe"] unsafeTwin
+  setEnv saved
+  forge ``auditSource ``auditHandWritten ``auditSlow_eq
+  expect ``auditSource [s!"csimp replacement {``auditHandWritten}: implemented_by {``auditEvil}"]
+    ``auditHandWritten
+  setEnv saved
+  let sorryEq := `MitosGate.Yaml.auditSorryEq
+  let eqType := mkApp3 (mkConst ``Eq [Level.succ .zero]) strNat (mkConst ``auditSource) (mkConst ``auditTwin)
+  withOptions (·.setBool `warn.sorry false) <| Lean.addDecl <| .thmDecl {
+    name := sorryEq, levelParams := [], type := eqType
+    value := mkApp2 (mkConst ``sorryAx [Level.zero]) eqType (toExpr false) }
+  forge ``auditSource ``auditTwin sorryEq
+  expect ``auditSource [s!"csimp {sorryEq} uses axiom {``sorryAx}"] ``auditTwin
+  setEnv saved
+  let missingEq := `MitosGate.Yaml.auditMissingEq
+  forge ``auditSource ``auditTwin missingEq
+  expect ``auditSource [s!"csimp theorem {missingEq} is missing"] ``auditTwin
+  setEnv saved
+  forge ``auditSource ``auditTwin ``auditSlow_eq
+  forge ``auditTwin ``auditSource ``auditSlow_eq
+  expect ``auditSource [s!"csimp replacement {``auditTwin} is itself replaced by csimp"] ``auditTwin
+  setEnv saved
+  let src := `L4YAML.MitosAudit.src
+  let twin := `L4YAML.MitosAudit.twin
+  let dep := `L4YAML.MitosAudit.dep
+  def_ dep one .safe
+  setImplementedBy dep ``auditEvil
+  def_ twin (.lam `x (mkConst ``String) (mkApp (mkConst dep) (.bvar 0)) .default) .safe
+  def_ src one .safe
+  forge src twin ``auditSlow_eq
+  expect src [] twin
+  let refused ← try
+      auditReach (← getEnv) #[src]
+      pure none
+    catch e => pure (some (← e.toMessageData.toString))
+  match refused with
+  | some msg =>
+    unless msg.startsWith "YAML audit: unsafe or overridden parser dependency" &&
+        (msg.splitOn s!"{dep}").length > 1 do
+      throwError "audit guard: the csimp walk refused with {msg}"
+  | none => throwError "audit guard: the csimp walk admitted {dep} behind {twin}"
+  setEnv saved
+  for n in [unsafeTwin, sorryEq, src, twin, dep] do
+    if (← getEnv).contains n then
+      throwError "audit guard: {n} was left in the environment"
 
 end MitosGate.Yaml

@@ -79,6 +79,13 @@ structure ScannerState where
   col : Nat := 0
   /-- Indentation stack. Bottom entry: `{ column := -1 }`. -/
   indents : Array IndentEntry := #[{ column := -1, isSequence := false }]
+  /-- One slot per `indents` level: the line of the `?` whose explicit entry is
+      still open at that mapping level (§8.2.2 [190]).  Set by `scanKey`, cleared
+      by the level's own `:` or by a sibling entry at its column, popped with the
+      level.  The `explicitKeyLine`/`explicitKeyCol` register is the innermost
+      `some`, re-read whenever a level's key closes, so an outer `?` survives an
+      inner one's value (item 335). -/
+  pendingKeys : Array (Option Nat) := #[none]
   /-- Flow nesting level. 0 = block context. -/
   flowLevel : Nat := 0
   /-- Emitted tokens -/
@@ -134,6 +141,14 @@ structure ScannerState where
       `s-l+block-indented` with the compact alternatives) does not set it,
       which is what keeps `? a⏎: - b` and `? a⏎: b: c` served. -/
   implicitValueLine : Option Nat := none
+  /-- Line of the most recent `---` document-start marker (item 299).  §9.1.1's
+      `[203] c-directives-end` line admits `s-l-comments` or one same-line
+      node and nothing else, so a block indicator or value indicator
+      dispatched with the marker still on the line has no derivation.  Set by
+      `scanDocumentStart` and written by nothing else; never cleared, since
+      lines only grow and a marker on an earlier line never reads as "on the
+      line" again.  `markerOnLine` is the read the three block checks make. -/
+  docStartLine : Option Nat := none
   /-- Column of the pending `?` (item 48), meaningful only while
       `explicitKeyLine` is set: an implicit `:` whose resolved key sits
       DEEPER than this column is inside the explicit key's own content
@@ -304,6 +319,80 @@ def ScannerState.currentIndent (s : ScannerState) : Int :=
   | some e => e.column
   | none => -1
 
+/-- Mark the innermost indent level as holding a pending explicit key opened on
+    `line` (`scanKey`, after `pushMappingIndent` has made the `?`'s level the top).
+    `pendingKeys` runs in lockstep with `indents` (one slot per level). -/
+def ScannerState.markPendingKey (s : ScannerState) (line : Nat) : ScannerState :=
+  { s with pendingKeys := s.pendingKeys.set! (s.indents.size - 1) (some line) }
+
+/-- `pendingKeys` with the slot of the level at column `col` closed (its `:` value
+    indicator arrived, or a sibling entry at its column ended the entry).  `cols`
+    is the indent stack's columns, in lockstep with `pks`. -/
+def PendingKeys.closeAt (cols : Array Int) (pks : Array (Option Nat)) (col : Int) :
+    Array (Option Nat) :=
+  (Array.range pks.size).map fun i =>
+    if cols[i]? == some col then none else pks[i]?.getD none
+
+/-- Whether the `-` or `:` under the cursor is an indicator: followed by a blank or EOF
+    (the dispatcher's `isBlockEntryCandidate` / block-context `isValueCandidate` test). -/
+def PendingKeys.indicatorAt (c : Char) (next : Option Char) : Bool :=
+  (c == '-' || c == ':') && (match next with | some n => isBlankBool n | none => true)
+
+/-- The stale-key gate: the cursor at `col` with `c` under it (and `next` after it) ends the
+    entry of the level at column `m` — `col ≤ m`, a `-` indicator only strictly left of `m`,
+    a `:` indicator not at `m` itself (that `:` is its value); a non-indicator `-`/`:` is
+    content and closes like any other character. -/
+def PendingKeys.staleGate (col m : Int) (c : Char) (next : Option Char) : Bool :=
+  let ind := PendingKeys.indicatorAt c next
+  col ≤ m && (!(c == '-' && ind) || col < m) && !(c == ':' && ind && col == m)
+
+/-- `pendingKeys` with every level the gate closes emptied. -/
+def PendingKeys.closeStale (cols : Array Int) (pks : Array (Option Nat)) (col : Int)
+    (c : Char) (next : Option Char) : Array (Option Nat) :=
+  (Array.range pks.size).map fun i =>
+    match cols[i]? with
+    | some m => if PendingKeys.staleGate col m c next then none else pks[i]?.getD none
+    | none => pks[i]?.getD none
+
+/-- The innermost pending explicit key as the register pair `(line, column)`;
+    `(none, -1)` when no level holds one. -/
+def PendingKeys.innermost (cols : Array Int) (pks : Array (Option Nat)) : Option Nat × Int :=
+  match (Array.range pks.size).findSomeRev? (fun i =>
+      (pks[i]?.getD none).map fun l => (l, cols[i]?.getD (-1))) with
+  | some (l, c) => (some l, c)
+  | none => (none, -1)
+
+/-- Close the level at `col` and re-read the register: the new stack, then the
+    innermost pending key's `(line, column)` — the one triple a `:` that ends an
+    explicit entry writes. -/
+def PendingKeys.close (cols : Array Int) (pks : Array (Option Nat)) (col : Int) :
+    Array (Option Nat) × Option Nat × Int :=
+  (PendingKeys.closeAt cols pks col,
+   (PendingKeys.innermost cols (PendingKeys.closeAt cols pks col)).1,
+   (PendingKeys.innermost cols (PendingKeys.closeAt cols pks col)).2)
+
+/-- The indent stack's columns, in lockstep with `pendingKeys`. -/
+def ScannerState.indentColumns (s : ScannerState) : Array Int := s.indents.map (·.column)
+
+/-- Close the pending explicit key of the level at column `col`. -/
+def ScannerState.clearPendingKeyAt (s : ScannerState) (col : Int) : ScannerState :=
+  { s with pendingKeys := PendingKeys.closeAt s.indentColumns s.pendingKeys col }
+
+/-- Close every pending explicit key the content `c` under the cursor lands past
+    (`PendingKeys.closeStale`). -/
+def ScannerState.closeStaleAt (s : ScannerState) (c : Char) : ScannerState :=
+  { s with pendingKeys :=
+      PendingKeys.closeStale s.indentColumns s.pendingKeys s.col c (s.peekAt? 1) }
+
+/-- The innermost pending explicit key, as the register pair `(line, column)`;
+    `(none, -1)` when no level holds one. -/
+def ScannerState.innermostPendingKey (s : ScannerState) : Option Nat × Int :=
+  PendingKeys.innermost s.indentColumns s.pendingKeys
+
+/-- Re-read the explicit-key register off the pending-key stack (block context). -/
+def ScannerState.readPendingKey (s : ScannerState) : ScannerState :=
+  { s with explicitKeyLine := s.innermostPendingKey.1, explicitKeyCol := s.innermostPendingKey.2 }
+
 /-- Emit a token at the current scanner position. -/
 def ScannerState.emit (s : ScannerState) (tok : YamlToken) : ScannerState :=
   { s with tokens := s.tokens.push { pos := s.currentPos, val := tok } }
@@ -311,6 +400,13 @@ def ScannerState.emit (s : ScannerState) (tok : YamlToken) : ScannerState :=
 /-- Emit a token at a previously saved position (for post-hoc token attribution). -/
 def ScannerState.emitAt (s : ScannerState) (pos : YamlPos) (tok : YamlToken) : ScannerState :=
   { s with tokens := s.tokens.push { pos := pos, val := tok } }
+
+/-- The `---` marker is on the current line (item 299): the read §9.1.1's three
+    block checks make (`scanBlockEntry`, `scanKey`, `scanValueValidate`), off
+    the `docStartLine` field `scanDocumentStart` writes. -/
+@[yaml_spec "9.1.1" 203 "c-directives-end"]
+def ScannerState.markerOnLine (s : ScannerState) : Bool :=
+  s.docStartLine == some s.line
 
 end L4YAML.Scanner
 

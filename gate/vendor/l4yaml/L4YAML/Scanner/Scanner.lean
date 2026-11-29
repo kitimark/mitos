@@ -12,6 +12,7 @@ public import L4YAML.Scanner.TokenQueries
 public import L4YAML.Scanner.Document
 public import L4YAML.Scanner.NodeProperties
 public import L4YAML.Scanner.Scalar
+public import L4YAML.Scanner.ScalarFast
 public import L4YAML.Scanner.SimpleKey
 
 public meta import L4YAML.Spec.YamlSpec
@@ -582,6 +583,7 @@ def scanNextToken_preprocess (s : ScannerState) :
   if s.indents.size < savedIndentSize && (s.col : Int) > s.currentIndent then
     return ← .error (.trailingContent s.line s.col)
   let s := saveSimpleKey s
+  let s := closeStaleExplicitKey s
   match s.peek? with
   | none => return none
   | some c => return some (s, c)

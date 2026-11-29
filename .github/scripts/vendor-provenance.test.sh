@@ -11,7 +11,7 @@ cp "$root/.github/scripts/vendor-provenance.sh" "$work/clean/.github/scripts/"
 cp "$root/lean-toolchain" "$work/clean/"
 cp -a "$root/gate/vendor/l4yaml/L4YAML" "$root/gate/vendor/l4yaml/LICENSE" "$work/upstream/"
 cp "$root/lean-toolchain" "$work/upstream/"
-git -C "$work/upstream" init -q -b v4.35.0
+git -C "$work/upstream" init -q -b v4.36.0
 git -C "$work/upstream" add .
 git -C "$work/upstream" -c user.name=vendor-test -c user.email=vendor-test@invalid commit -qm fixture
 rev=$(git -C "$work/upstream" rev-parse HEAD)
@@ -45,8 +45,8 @@ expect() {
 offline=gate/vendor-test.sh
 online=.github/scripts/vendor-provenance.sh
 reset_case
-expect "$offline" 0 '19 modules'
-expect "$online" 0 '20 files equal upstream'
+expect "$offline" 0 '21 modules'
+expect "$online" 0 '22 files equal upstream'
 for path in L4YAML/Parser/Composition.lean LICENSE; do
   reset_case
   printf 'x' >> "$vendor/$path"
@@ -88,11 +88,17 @@ expect "$offline" 1 L4YAML/Missing.lean
 reset_case
 sed -i '8i public meta import /- outer /- nested -/ -/ L4YAML.Parser.State -- extra edge' "$vendor/L4YAML/Parser/Composition.lean"
 rehash L4YAML/Parser/Composition.lean
-expect "$offline" 0 '19 modules'
+expect "$offline" 0 '21 modules'
 reset_case
 sed -i '8i public import all L4YAML.Parser.State' "$vendor/L4YAML/Parser/Composition.lean"
 rehash L4YAML/Parser/Composition.lean
 expect "$offline" 1 'unsupported import header'
+for module in Std Std.Data.HashMap.Raw Lean.Elab.Command; do
+  reset_case
+  sed -i "8i public import $module" "$vendor/L4YAML/Parser/Composition.lean"
+  rehash L4YAML/Parser/Composition.lean
+  expect "$offline" 1 'unsupported import header'
+done
 for command in 'run_cmd IO.println "x"' '#eval 1' 'notation "extra" => True' 'infixl:60 "~extra~" => Nat.add' 'declare_syntax_cat extra' '/- prefix -/ initialize pure ()' 'builtin_initialize pure ()' 'macro_rules' 'elab_rules' '@[csimp] theorem extra : True := True.intro'; do
   reset_case
   printf '\n%s\n' "$command" >> "$vendor/L4YAML/Parser/Composition.lean"
@@ -160,18 +166,18 @@ expect "$online" 1 LICENSE
 git -C "$work/upstream" checkout -q --orphan unrelated "$rev"
 git -C "$work/upstream" -c user.name=vendor-test -c user.email=vendor-test@invalid commit -qm unrelated
 orphan_rev=$(git -C "$work/upstream" rev-parse HEAD)
-git -C "$work/upstream" checkout -q v4.35.0
+git -C "$work/upstream" checkout -q v4.36.0
 reset_case
 sed -i "s/^rev=.*/rev=$orphan_rev/" "$vendor/PIN"
 expect "$online" 1 'not on upstream branch'
 reset_case
 expect "$online" 0 'equal upstream'
-branch_tip=$(git -C "$work/upstream" rev-parse v4.35.0)
-git -C "$work/upstream" update-ref refs/heads/v4.35.0 "$orphan_rev"
+branch_tip=$(git -C "$work/upstream" rev-parse v4.36.0)
+git -C "$work/upstream" update-ref refs/heads/v4.36.0 "$orphan_rev"
 expect "$online" 1 'not on upstream branch'
-git -C "$work/upstream" update-ref -d refs/heads/v4.35.0
+git -C "$work/upstream" update-ref -d refs/heads/v4.36.0
 expect "$online" 2 'cannot fetch'
-git -C "$work/upstream" update-ref refs/heads/v4.35.0 "$branch_tip"
+git -C "$work/upstream" update-ref refs/heads/v4.36.0 "$branch_tip"
 
 reset_case
 git -C "$work/case" init -q
