@@ -262,7 +262,9 @@ branch. The **poteto-mode** skill's "Fresh subagents by default" names the same 
 4. When CI is red, reproduce the failure locally, fix it and push. Never weaken a theorem, gate or
    cheat expectation to get green. That is a spec change, and it goes to the user. A `gate` that
    was cancelled, or whose log says `prove` was still pending at the bound or concluded
-   `cancelled`, is not red. Once its run completes, re-run its failed jobs
+   `cancelled`, is not red, unless a job of its run timed out. A job that hits `timeout-minutes`
+   concludes `cancelled` too, and its annotation says it exceeded the maximum execution time.
+   Once its run completes, re-run its failed jobs
    (`gh api -X POST repos/{owner}/{repo}/actions/runs/<id>/rerun-failed-jobs`). When `prove`
    failed because a job it needs was cancelled (not timed out) at the current head, re-run the
    run that `gate`'s message names, not the latest run.
