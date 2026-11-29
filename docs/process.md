@@ -268,7 +268,7 @@ field's default value.
 | Core: no `sorry`, standard axioms only | `cd core && lake check` | ✓ | ✓ | ✓ | yes |
 | Core implementation proves the Challenge | `cd core && lake comparator --paranoid` | ✓ | ✓ | ✓ | yes |
 | Spec changes carry `spec-approved` | CI step | | ✓ | | yes |
-| Plugin lint (gate 1) | `lake exe mitos-gate lint <file>`. CI has no step of its own for it. The lint runs there as gate 1 of every accept and of every full cheat run | ✓ | ✓ | ✓ | yes |
+| Plugin lint (gate 1) | `.github/scripts/accept-plugins.sh --lint-only` in `checks-eval` and in the nightly `full` and `diff` jobs, before any step that builds `examples/acme` outside the sandbox. A failure of that step skips those builds. An accept and a full cheat run also run gate 1 | ✓ | ✓ | ✓ | yes |
 | Model lint allowlist accepts and rejects each command kind | `lake exe mitos-lint-test` | when touching `gate/` | ✓ | | yes |
 | Every plugin in `examples/acme/Plugins/` is accepted, gates 0–6 with `--paranoid`, and the gate's writes leave `examples/acme/accepted/` clean in Git, including the index | `.github/scripts/accept-plugins.sh --record` | ✓ | ✓ | ✓ | yes |
 | Cheat corpus rejected | `lake exe mitos-gate cheats` | when touching `gate/` | ✓ | ✓ | yes |

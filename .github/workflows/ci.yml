@@ -314,12 +314,15 @@ jobs:
         run: lake build
 
       - name: Judged files pass gate 1 before any build
+        id: judged
         run: .github/scripts/accept-plugins.sh --lint-only
 
       - name: Example workspace builds
+        if: ${{ success() && steps.judged.outcome == 'success' }}
         run: cd examples/acme && lake build
 
       - name: The go.mod differential runner builds, its pins and selftest pass, and its report is in the summary (no Go; a mismatch warns)
+        if: ${{ success() && steps.judged.outcome == 'success' }}
         shell: bash
         run: |
           lake --dir eval/diff build
@@ -350,6 +353,7 @@ jobs:
           PYMEM
 
       - name: Scorecard on every fixture (precision and recall per edge type against hand labels)
+        if: ${{ success() && steps.judged.outcome == 'success' }}
         shell: bash
         run: |
           lake --dir eval/score build
@@ -367,6 +371,7 @@ jobs:
           path: ${{ runner.temp }}/scorecard.md
 
       - name: Every plugin in examples/acme/Plugins is accepted (gates 0-6, independent kernels), and its committed record is the one the gate writes
+        if: ${{ success() && steps.judged.outcome == 'success' }}
         run: .github/scripts/accept-plugins.sh --record
 
   gate-tests:
