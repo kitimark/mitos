@@ -129,8 +129,8 @@ read_blocks() {
       else prefix = "lean"
       key_files = hash_of($0)
     }
+    in_step && /^[[:space:]]*restore-keys:/ { restore_seen = 1 }
     in_step && /restore-keys:[[:space:]]*(elan|lake|lean)-/ {
-      restore_seen = 1
       restore_files = hash_of($0)
     }
     END { if (in_step) emit() }
@@ -357,20 +357,54 @@ scan_fixture() {
   done <"$blocks"
 }
 
-cat >"$work/elan-restore-keys.yml" <<'EOF'
-    - uses: actions/cache/restore@v4
-      if: inputs.cache == 'true' && (inputs.save != 'true' || github.event_name != 'push' || github.ref != 'refs/heads/main')
+reject_elan_restore_keys() {
+  local name=$1
+  local status=0 out
+  read_blocks "$work/$name.yml" ".github/actions/setup/action.yml" >"$work/$name.blocks"
+  out=$(scan_fixture "$work/$name.blocks" 2>&1) || status=$?
+  [ "$status" -ne 0 ] || fail "$name was accepted"
+  printf '%s\n' "$out" | grep -F -q "elan cache has restore-keys" \
+    || fail "$name failed for another reason: $out"
+}
+
+elan_head() {
+  local uses=$1 if_text=$2
+  cat <<EOF
+    - uses: $uses
+      if: $if_text
       with:
         path: ~/.elan
-        key: elan-${{ hashFiles('.github/scripts/install-elan.sh', 'eval/diff/lean-toolchain', 'eval/mutants/lean-toolchain', 'eval/score/lean-toolchain', 'examples/acme/lean-toolchain', 'lean-toolchain') }}
-        restore-keys: elan-
+        key: elan-\${{ hashFiles('.github/scripts/install-elan.sh', 'eval/diff/lean-toolchain', 'eval/mutants/lean-toolchain', 'eval/score/lean-toolchain', 'examples/acme/lean-toolchain', 'lean-toolchain') }}
 EOF
-read_blocks "$work/elan-restore-keys.yml" ".github/actions/setup/action.yml" >"$work/elan-restore-blocks"
-status=0
-out=$(scan_fixture "$work/elan-restore-blocks" 2>&1) || status=$?
-[ "$status" -ne 0 ] || fail "elan restore-keys: elan- was accepted"
-printf '%s\n' "$out" | grep -F -q "elan cache has restore-keys" \
-  || fail "elan restore-keys: elan- failed for another reason: $out"
+}
+
+save_if_line="inputs.cache == 'true' && inputs.save == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'"
+restore_if_line="inputs.cache == 'true' && (inputs.save != 'true' || github.event_name != 'push' || github.ref != 'refs/heads/main')"
+{
+  elan_head 'actions/cache/restore@v4' "$restore_if_line"
+  printf '        restore-keys: elan-\n'
+} >"$work/elan-plain-restore.yml"
+{
+  elan_head 'actions/cache@v4' "$save_if_line"
+  printf '        restore-keys: "elan-"\n'
+} >"$work/elan-quoted-save.yml"
+{
+  elan_head 'actions/cache/restore@v4' "$restore_if_line"
+  printf '        restore-keys: "elan-"\n'
+} >"$work/elan-quoted-restore.yml"
+{
+  elan_head 'actions/cache@v4' "$save_if_line"
+  printf '        restore-keys: |\n          elan-\n'
+} >"$work/elan-block-save.yml"
+{
+  elan_head 'actions/cache/restore@v4' "$restore_if_line"
+  printf '        restore-keys: |\n          elan-\n'
+} >"$work/elan-block-restore.yml"
+reject_elan_restore_keys elan-plain-restore
+reject_elan_restore_keys elan-quoted-save
+reject_elan_restore_keys elan-quoted-restore
+reject_elan_restore_keys elan-block-save
+reject_elan_restore_keys elan-block-restore
 
 file_n=$(wc -l <"$work/expected" | tr -d ' ')
 elan_n=$(wc -l <"$work/expected-elan-files" | tr -d ' ')
