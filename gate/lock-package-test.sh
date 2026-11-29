@@ -1052,22 +1052,23 @@ else
 fi
 
 mandir="$tmp/manifests"
-mkdir -p "$mandir/core"
+mkdir -p "$mandir/core/Mitos"
 pin aaa >"$mandir/lake-manifest.json"
 pin bbb >"$mandir/core/lake-manifest.json"
 cp "$cleanws/statements.lock" "$mandir/statements.lock"
+cp -R "$cleanws/core/Mitos/Core" "$mandir/core/Mitos/Core"
 clean_env
 lock_ec=0
 (cd "$mandir" && "$bin" lock --check >"$out" 2>&1) || lock_ec=$?
-if [ "$lock_ec" = 1 ] && grep -q 'toyext' "$out" && grep -q 'disagree' "$out"; then
+if [ "$lock_ec" = 1 ] && grep -q 'toyext' "$out" && grep -q 'disagree' "$out" \
+    && grep -q 'statements.lock up to date' "$out" \
+    && grep -q 'every spec module is reached' "$out"; then
   ok "root and core manifests that differ exit 1"
 else
   bad "root and core manifests that differ exit 1"
 fi
 
 pin aaa >"$mandir/core/lake-manifest.json"
-mkdir -p "$mandir/core/Mitos"
-cp -R "$cleanws/core/Mitos/Core" "$mandir/core/Mitos/Core"
 lock_ec=0
 (cd "$mandir" && "$bin" lock --check >"$out" 2>&1) || lock_ec=$?
 if [ "$lock_ec" = 0 ] && grep -q 'statements.lock up to date' "$out"; then
@@ -1079,7 +1080,9 @@ fi
 printf '{not json' >"$mandir/lake-manifest.json"
 lock_ec=0
 (cd "$mandir" && "$bin" lock --check >"$out" 2>&1) || lock_ec=$?
-if [ "$lock_ec" = 1 ] && grep -q 'not JSON' "$out"; then
+if [ "$lock_ec" = 1 ] && grep -q 'not JSON' "$out" \
+    && grep -q 'statements.lock up to date' "$out" \
+    && grep -q 'every spec module is reached' "$out"; then
   ok "a manifest that is not JSON is refused"
 else
   bad "a manifest that is not JSON is refused"
@@ -1226,9 +1229,11 @@ else
   bad "lock refuses to write statements.lock when a package LEAN_PATH entry escapes its tree"
 fi
 
-cp "$root/statements.lock" "$relws/statements.lock"
+cp "$cleanws/statements.lock" "$relws/statements.lock"
 run_at "$relws" lock --check
 if [ "$lock_ec" = 1 ] && grep -q 'relpkg' "$out" && grep -q 'outside' "$out" \
+    && grep -q 'statements.lock up to date' "$out" \
+    && grep -q 'every spec module is reached' "$out" \
     && ! grep -q 'uncaught exception' "$out"; then
   ok "lock --check refuses a package LEAN_PATH entry that escapes its tree via .."
 else
