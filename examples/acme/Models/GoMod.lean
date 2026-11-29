@@ -19,9 +19,9 @@ def moduleVerb : List Char := ['m', 'o', 'd', 'u', 'l', 'e']
 def requireVerb : List Char := ['r', 'e', 'q', 'u', 'i', 'r', 'e']
 
 def statement (verb : List Char) : List Token → Reading
-  | [.word start path] =>
+  | [.word start path] | [.quoted start path] =>
     if verb = moduleVerb then .gives .provides start path else .unread
-  | [.word start path, _] =>
+  | [.word start path, _] | [.quoted start path, _] =>
     if verb = requireVerb then .gives .requires start path else .unread
   | _ => .unread
 
@@ -71,34 +71,45 @@ def facts (s : String) : List Mitos.Fact := (entries s).map fact
 def model : Mitos.Model where
   Holds s f := f ∈ facts s
 
-theorem statement_word {verb : List Char} {args : List Token} {kind : Mitos.FactKind}
+theorem statement_path {verb : List Char} {args : List Token} {kind : Mitos.FactKind}
     {start : Nat} {path : List Char} (h : statement verb args = .gives kind start path) :
-    Token.word start path ∈ args := by
+    ∃ token ∈ args, token = .word start path ∨ token = .quoted start path := by
   unfold statement at h
   split at h
   · split at h
     · simp only [Reading.gives.injEq] at h
       obtain ⟨-, rfl, rfl⟩ := h
-      exact List.mem_singleton_self _
+      exact ⟨_, List.mem_singleton_self _, .inl rfl⟩
     · exact Reading.noConfusion h
   · split at h
     · simp only [Reading.gives.injEq] at h
       obtain ⟨-, rfl, rfl⟩ := h
-      exact List.mem_cons_self
+      exact ⟨_, List.mem_singleton_self _, .inr rfl⟩
+    · exact Reading.noConfusion h
+  · split at h
+    · simp only [Reading.gives.injEq] at h
+      obtain ⟨-, rfl, rfl⟩ := h
+      exact ⟨_, List.mem_cons_self, .inl rfl⟩
+    · exact Reading.noConfusion h
+  · split at h
+    · simp only [Reading.gives.injEq] at h
+      obtain ⟨-, rfl, rfl⟩ := h
+      exact ⟨_, List.mem_cons_self, .inr rfl⟩
     · exact Reading.noConfusion h
   · exact Reading.noConfusion h
 
-theorem Mode.read_word {mode : Mode} {lineTokens : List Token} {kind : Mitos.FactKind}
+theorem Mode.read_path {mode : Mode} {lineTokens : List Token} {kind : Mitos.FactKind}
     {start : Nat} {path : List Char} (h : mode.read lineTokens = .gives kind start path) :
-    Token.word start path ∈ lineTokens := by
+    ∃ token ∈ lineTokens, token = .word start path ∨ token = .quoted start path := by
   unfold Mode.read at h
   split at h
   · exact Reading.noConfusion h
   · exact Reading.noConfusion h
-  · exact List.mem_cons_of_mem _ (statement_word h)
+  · obtain ⟨token, hm, ht⟩ := statement_path h
+    exact ⟨token, List.mem_cons_of_mem _ hm, ht⟩
   · exact Reading.noConfusion h
   · exact Reading.noConfusion h
-  · exact statement_word h
+  · exact statement_path h
 
 theorem Mode.step_reading (mode : Mode) (line : Nat × List Char) :
     (mode.step line).2 = mode.read (tokens line.1 line.2) := by
@@ -136,7 +147,8 @@ theorem entries_anchored {s : String} {kind : Mitos.FactKind} {start : Nat} {pat
       rfl
     | _ => simp only [Reading.entry?, reduceCtorEq] at he
   obtain ⟨before, line, hl, hread⟩ := mem_readingsFrom hr
-  obtain ⟨pre, post, hline, hstart⟩ := tokens_anchor (Mode.read_word (hread.trans hg))
+  obtain ⟨token, hm, ht⟩ := Mode.read_path (hread.trans hg)
+  obtain ⟨pre, post, hline, hstart⟩ := tokens_anchor hm ht
   obtain ⟨pre', post', hs, ho, -⟩ := Mitos.Span.text_eq_some.1 (Mitos.mem_lines hl)
   refine Mitos.Span.text_eq_some.2 ⟨pre' ++ pre, post ++ post', ?_, ?_, rfl⟩
   · simp only [hs, hline, List.append_assoc]

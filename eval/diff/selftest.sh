@@ -7,8 +7,8 @@ trap 'rm -rf "$tmp"' EXIT
 d=$tmp/d
 okmod=$'module example.com/app\n\nrequire example.com/lib v1.2.0\n'
 okjson='{"Module":{"Path":"example.com/app"},"Require":[{"Path":"example.com/lib","Version":"v1.2.0"}],"Exclude":null,"Replace":null,"Retract":null,"Tool":null}'
-quotedmod=$'module example.com/app\n\nrequire (\n\texample.com/lib v1.2.0\n)\n\nrequire "example.com/q" v1.2.0\n'
-quotedjson='{"Module":{"Path":"example.com/app"},"Require":[{"Path":"example.com/lib","Version":"v1.2.0"},{"Path":"example.com/q","Version":"v1.2.0"}],"Exclude":null,"Replace":null,"Retract":null,"Tool":null}'
+escapedmod=$'module example.com/app\n\nrequire (\n\texample.com/lib v1.2.0\n)\n\nrequire "example.com/\\x71" v1.2.0\n'
+escapedjson='{"Module":{"Path":"example.com/app"},"Require":[{"Path":"example.com/lib","Version":"v1.2.0"},{"Path":"example.com/q","Version":"v1.2.0"}],"Exclude":null,"Replace":null,"Retract":null,"Tool":null}'
 pairmod=$'module example.com/app\n\nrequire (\n\texample.com/a v1.0.0\n\texample.com/b v1.0.0\n)\n'
 swappedjson='{"Module":{"Path":"example.com/app"},"Require":[{"Path":"example.com/b","Version":"v1.0.0"},{"Path":"example.com/a","Version":"v1.0.0"}],"Exclude":null,"Replace":null,"Retract":null,"Tool":null}'
 
@@ -46,10 +46,10 @@ expect() {
 fresh; pin ok "$okmod" "$okjson"
 expect 0 "Stale triage lines: none."
 
-fresh; pin quoted "$quotedmod" "$quotedjson"
-expect 1 "$(printf 'quoted\tonly-in-go\trequire\texample.com/q\t#?')"
+fresh; pin escaped "$escapedmod" "$escapedjson"
+expect 1 "$(printf 'escaped\tonly-in-go\trequire\texample.com/q\t#?')"
 
-printf 'quoted\tonly-in-go\trequire\texample.com/q\t#7\n' > "$d/triage.tsv"
+printf 'escaped\tonly-in-go\trequire\texample.com/q\t#7\n' > "$d/triage.tsv"
 expect 0 "(#7)"
 
 fresh; pin ok "$okmod" "$okjson"
