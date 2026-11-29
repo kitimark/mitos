@@ -156,6 +156,9 @@ jobs:
       - name: Every plan row that links an issue has a task file with a design, or is listed as pending
         run: .claude/scripts/plan-tasks.test.sh
 
+      - name: The pre-PR check reports each kind on its replayed past finding and stays quiet on the near miss
+        run: .claude/scripts/pre-pr-check.test.sh
+
       - name: Vendor checks reject changed bytes, imports and unsafe metadata
         run: .github/scripts/vendor-provenance.test.sh
 
