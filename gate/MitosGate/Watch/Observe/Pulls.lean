@@ -45,14 +45,14 @@ private theorem insertLine_sorted (x : String) (ys : List String) (h : ys.Pairwi
     · next hlt =>
       refine List.pairwise_cons.mpr ⟨fun z hz => ?_, ih hs.2⟩
       rcases (mem_insertLine x z ys).mp hz with rfl | hz
-      · exact String.lt_asymm hlt
+      · exact Std.not_gt_of_lt hlt
       · exact hs.1 z hz
     · next hge =>
-      have hxy : x ≤ y := String.not_lt.mp hge
+      have hxy : x ≤ y := Std.not_lt.mp hge
       refine List.pairwise_cons.mpr ⟨fun z hz => ?_, h⟩
       rcases List.mem_cons.mp hz with rfl | hz
       · exact hxy
-      · exact String.le_trans hxy (hs.1 z hz)
+      · exact Std.le_trans hxy (hs.1 z hz)
 
 private theorem sortStrings_sorted (xs : List String) :
     (DecideList.sortStrings xs).Pairwise (· ≤ ·) := by
@@ -70,7 +70,7 @@ private theorem eraseDups_strictly_sorted :
     rw [List.mem_eraseDups, List.mem_filter] at hb
     have hne : a ≠ b := fun e => by simp [e] at hb
     exact Classical.byContradiction fun hlt =>
-      hne (String.le_antisymm (hs.1 b hb.1) (String.not_lt.mp hlt))
+      hne (Std.le_antisymm (hs.1 b hb.1) (Std.not_lt.mp hlt))
 termination_by l => l.length
 decreasing_by
   simp only [List.length_cons]
@@ -85,12 +85,12 @@ theorem namesOfIgnoresOrderAndRepeats : NamesOfIgnoresOrderAndRepeats := by
     eraseDups_strictly_sorted _ (sortStrings_sorted zs)
   have nodup (zs : List String) : (Names.of zs).items.Nodup :=
     List.Pairwise.imp (S := (· ≠ ·)) (fun {a b} (hlt : a < b) (e : a = b) =>
-      String.lt_irrefl b (e ▸ hlt)) (sorted zs)
+      Std.lt_irrefl (e ▸ hlt)) (sorted zs)
   have perm : (Names.of xs).items.Perm (Names.of ys).items :=
     (List.perm_ext_iff_of_nodup (nodup xs) (nodup ys)).mpr fun x => by
       rw [Names.mem_of, Names.mem_of, h]
   have items : (Names.of xs).items = (Names.of ys).items :=
-    perm.eq_of_pairwise (fun a b _ _ hab hba => absurd hba (String.lt_asymm hab)) (sorted xs)
+    perm.eq_of_pairwise (fun a b _ _ hab hba => absurd hba (Std.not_gt_of_lt hab)) (sorted xs)
       (sorted ys)
   cases hx : Names.of xs
   cases hy : Names.of ys
