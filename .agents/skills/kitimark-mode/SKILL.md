@@ -269,6 +269,9 @@ rely on both.
   case, theorem or `expect` line that the diff removes or weakens also blocks. Examples are a
   deleted case, `reject@N` relaxed to `reject`, or a check that a conflict resolution drops. These
   block because weakening one is a spec change for the user (PR owners carry their PR, step 4). A
+  definition or theorem that the diff adds by hand also blocks when a library that its file's
+  layer may import already has it and the task file's `library:` field gives no reason
+  (`docs/process.md`, Libraries). A
   confidential key, token or ID in the diff or a post also blocks, and Catching the user up rules
   those out. A problem that `main` already has blocks only if the PR copies it, newly reaches it
   or is meant to fix it. Everything else is minor. A PR that adds a check states its threat model

@@ -21,6 +21,10 @@ modules: <each file, the one topic it owns, a rough line budget, and the existin
 types: <types and signatures>
 statements: <named statements>
 reuse: <existing modules to reuse>
+library: <for each touched Lean file: the library modules it imports (the narrowest module that
+  declares each name) and the names it uses; each own definition or lemma it keeps where a library
+  has one, with the reason (does not reduce under `decide +kernel`, or the layer may not import
+  it) and its bridge theorem; the refactor-first rows this row waits for; or "none" and the reason>
 fixtures: <named fixtures>
 cut_line: <what this task ships, and what it leaves to `deferrals`>
 deferrals: <each finding deferred to or from this row, with the row or issue it moves from or to>
