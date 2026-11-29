@@ -188,28 +188,35 @@ owner_decisions:
    refuses, with exit 2, when one of them is not a regular file (links followed). It never
    searches `PATH`. CI's runner image and the pinned `.deb` give all five: util-linux gives
    `unshare` and `prlimit` on Ubuntu 24.04 (2.39.3 in this container, which runs 24.04), and CI
-   already runs `unshare` through `namespaced`. A developer machine with `bwrap` elsewhere is
-   refused, and the message names the path.
+   already runs `unshare` through `namespaced`. `--map-current-user` needs util-linux 2.38 or
+   later (the second attack pass on the third round; util-linux's release notes were not
+   reachable here). CI's runners run Ubuntu 24.04, as this container does, and on an older host
+   the suite's start refusal quotes `unshare`'s line (Notes for the builder). A developer machine
+   with `bwrap` elsewhere is refused, and the message names the path.
 3. **In Lean**, `MitosGate.Sandbox`: `AbsPath.parse`, `worker`, `Policy.tighten`, `argv` and
    `render`. The constructors are private, so `author` and `worker` are the only policies, and a
    caller can change only the time limit, and only down. `argv` is pure and checks nothing about
    the host. A Lean caller (P3-005) must not run as root; must give descriptors 0, 1 and 2 as
    pipes, sockets or devices other than a terminal, because the front step refuses anything else
    (item 4); must leak no descriptor; must keep no key in its session keyring that the command
-   may not read (out-of-scope 14); must read the worker only through pipes with a cap; and must
-   treat each of item 4's start failures as no judgment.
+   may not read (out-of-scope 14); must read the worker only through pipes with a cap; must give
+   each run output pipes of its own, which no other writer shares, because the command can reopen
+   its descriptor 1 or 2 for reading through `/proc/self/fd/N` and take bytes from the pipe
+   before the reader does (out-of-scope 3); and must treat each of item 4's start failures as no
+   judgment.
 4. **The printed command** is a fixed front step, then the outer step (`unshare`), `timeout`,
    `bwrap` and `prlimit`. The front step is
    `/bin/bash -p -c 'for n in 0 1 2; do if [ -t $n ] || ! { [ -p /dev/fd/$n ] || [ -S /dev/fd/$n ] || [ -c /dev/fd/$n ]; }; then echo "sandbox: descriptor $n is not a pipe, a socket or a device other than a terminal" >&2; exit 125; fi; done; for f in /proc/self/fd/*; do n=${f##*/}; if [ "$n" -gt 2 ]; then eval "exec $n>&-"; fi; done; exec -c "$@"' sandbox`.
-   - It first refuses, with exit 125 and that `sandbox:` line, unless each of descriptors 0, 1
-     and 2 is open and a pipe, a socket or a character device that is not a terminal. Read in the
-     0.9.0 source, not run: `bwrap` opens the `/proc` it starts with at the lowest free descriptor
-     (`bubblewrap.c:2818`), and its pid 1 keeps every descriptor up to 2 (`:413-428`,
+   - It first refuses, with exit 125 and that `sandbox:` line, unless each of descriptors 0, 1 and 2
+     is open and a pipe, a socket or a character device that is not a terminal. When descriptor 2 is
+     the closed one, the line has nowhere to go, so the step exits 125 with no line (stand-in). Read
+     in the 0.9.0 source, not run: `bwrap` opens the `/proc` it starts with at the lowest free
+     descriptor (`bubblewrap.c:2818`), and its pid 1 keeps every descriptor up to 2 (`:413-428`,
      `:3330-3338`). So with 0, 1 or 2 closed, pid 1 would hold a `/proc` from outside the view
-     there, under `/proc/1/fd`. A regular file there would let the command reopen that file
-     through `/proc/self/fd` with another access mode, and a terminal would let it change the
-     terminal's settings and window size or push keystrokes into it. All three are shown in a
-     stand-in (Build notes).
+     there, under `/proc/1/fd`. A regular file there would let the command reopen that file through
+     `/proc/self/fd` with another access mode, and a terminal would let it change the terminal's
+     settings and window size or push keystrokes into it. All three are shown in a stand-in (Build
+     notes).
    - It then closes every descriptor above 2 and starts the outer step with an empty
      environment. It is bash, not sh, because dash refuses a descriptor above 9 in a redirection.
      `-p` keeps the caller's `BASH_ENV`, exported functions and `SHELLOPTS` from changing the
@@ -227,6 +234,13 @@ owner_decisions:
      own `/proc`, which `bwrap` needs: it opens `/proc` before it starts (`:2818`) and opens
      `<pid>/ns` of its child there by the pid it sees (`:2590-2600`, `:2932`; read in the 0.9.0
      source, not run). `--kill-child` ends the namespace when `unshare` itself is killed.
+     CI already starts a `bwrap` behind these flags on the runner: the cheat corpus runs each
+     case's `mitos-gate accept` through `namespaced` (`CheatsRun.lean:93-95`, used at `:112`,
+     run at `:136`), and `accept` runs `lake comparator` (`Accept.lean:364`), which starts its
+     own `bwrap` with `--proc /proc` (`Lake/CLI/Check.lean:167-201`, item 11). That is the
+     `cheat-shard` job (`ci.yml:532`, with bubblewrap installed at `:583` and the corpus run at
+     `:602`). The policies' own `bwrap` flags have not run behind the outer step yet (Evidence so
+     far).
    - Nothing after the front step reads an inherited variable: the four tools run by absolute
      path, `bwrap` reads only `HOME`, and only without `--chdir` (`:3277-3296`, read in the
      source, not run), and `prlimit` and the command get only what `bwrap` sets.
@@ -241,8 +255,9 @@ owner_decisions:
    - When the sandbox cannot start, the command exits 1 with an `unshare:`, `bwrap:` or
      `prlimit:` line on standard error (`bwrap`'s `die`, `utils.c:92-100`, read in the source; `unshare`
      and `prlimit` shown in a stand-in). `prlimit` does so also when the caller's hard limit is
-     below the policy's. The front step's refusal exits 125 with its `sandbox:` line. A caller
-     treats each of these as no judgment, as `Accept.endedJudged` does for the comparator.
+     below the policy's. The front step's refusal exits 125 with its `sandbox:` line, or with no
+     line when descriptor 2 is closed. A caller treats each of these as no judgment, as
+     `Accept.endedJudged` does for the comparator.
 5. **The worker's view:** `/usr`, and `/bin`, `/lib`, `/lib64` and `/sbin` where the host has
    them, read-only; the program file read-only at its own path; a fresh `/proc` and `/dev`;
    nothing writable; no network but its own `lo`; no variable but `PWD=/`, which `bwrap` sets
@@ -277,16 +292,16 @@ owner_decisions:
    - The agent containers here run as root, so the wrapper refuses there until the author
      session runs as a normal user (plan line 4). They have no Yama, and none is needed: the
      stand-in ran there as uid 1000.
-   - The base passed `LEAN_PATH` from `lake env printenv LEAN_PATH` through `/usr/bin/env`. That
-     step goes if the end-to-end run in CI passes without it. If it must stay, the PR says why,
-     and the cli takes one more author option, `--lean-path <list>`, at most once. `AuthorPaths`
-     gains a `leanPath : List AbsPath` field that `make` takes. The cli splits the list at `:`,
-     and checks each part as item 1 checks an author path. `make` checks each part against the
-     scratch directory as it checks the others. `fixedBinds` lists a read-only bind of each part
-     that no other bind covers, after the fixed binds and in the list's order, so
-     `make_scratch_apart` covers them, and the printer sets `LEAN_PATH` to the list with
-     `--setenv`, after `LAKE_NO_CACHE`. The wrapper passes the list there, and a third golden and
-     `#guard` cases cover it.
+   - The base passed `LEAN_PATH` from `lake env printenv LEAN_PATH` through `/usr/bin/env`. The
+     builder first runs the end-to-end probe without it. If that run fails for a missing module
+     path, the builder adds one more author option, `--lean-path <list>`, at most once, and Build
+     notes say so, with the failing line. `AuthorPaths` gains a `leanPath : List AbsPath` field that
+     `make` takes. The cli splits the list at `:`, and checks each part as item 1 checks an author
+     path. `make` checks each part against the scratch directory as it checks the others.
+     `fixedBinds` lists a read-only bind of each part that no other bind covers, after the fixed
+     binds and in the list's order, so `make_scratch_apart` covers them, and the printer sets
+     `LEAN_PATH` to the list with `--setenv`, after `LAKE_NO_CACHE`. The wrapper passes the list
+     there, and a third golden and `#guard` cases cover it.
 8. **The host** needs the five tools at their paths, unprivileged user namespaces, nested (the
    outer step, `bwrap`'s two levels, and inside the author policy the comparator's `bwrap` and
    gate 7's worker), and a caller that is not root. It needs no Yama setting. Read in the 0.9.0
@@ -298,7 +313,8 @@ owner_decisions:
    Ubuntu 24.04 the AppArmor restriction on unprivileged user namespaces must be off, as CI's
    bubblewrap step sets it (`kernel.apparmor_restrict_unprivileged_userns=0`). The agent
    containers here run as root, which the wrapper and the suite refuse, so the suite runs in CI
-   only.
+   only. The policies do not stop vsock: on a host with a vsock transport, the command can reach
+   what listens on the host's CID (out-of-scope 15, plan line 5).
 9. **Limits** (per process):
 
    | Limit | Author | Worker |
@@ -317,10 +333,10 @@ owner_decisions:
    peak is the largest `VmPeak` (the most address space the process has had, which is what
    `--as` limits) that a loop of `sandbox-test.sh` reads from `/proc/<pid>/status` every 0.2 s,
    on the host side, for each process of the run with that `comm`. Another user's `VmPeak` is
-   readable there, unlike its `maps` (shown in this container). A process that peaks and exits
-   between two reads is under-counted, so each peak is a lower bound, and the builder writes the
-   number of reads per name beside it. The builder writes both numbers and the margin into Build
-   notes.
+   readable there, unlike its `maps`. A process that peaks and exits between two reads is
+   under-counted, so each peak is a lower bound, and the builder writes the number of reads per
+   name beside it. Both are shown in a stand-in (`vmpeak.sh`, `vmpeak.out`, Build notes). The
+   builder writes both numbers and the margin into Build notes.
 10. **Nesting.** The worker policy runs inside the author policy (gate 7 needs it). A probe shows
     it. The worker's printed command has its own front step and outer step, so the probe also
     shows that a new `/proc` mounts in a pid namespace nested in the author policy. If
@@ -328,7 +344,7 @@ owner_decisions:
     P3-006, rather than P3-006 finding it out.
 11. **The comparator's own `bwrap`.** Gates 2 to 6 run `lake comparator` in the judging directory
     (`runComparator`, `gate/MitosGate/Accept.lean:364` at 4675634). Lake starts its own `bwrap`
-    there (`Lake/CLI/Check.lean:167-195` in v4.35.0): `/` read-only, a tmpfs over `/home`, `/root`,
+    there (`Lake/CLI/Check.lean:167-201` in v4.35.0): `/` read-only, a tmpfs over `/home`, `/root`,
     `/run/user` and `/tmp`, `--unshare-all`, `--clearenv`, `--die-with-parent` and
     `--new-session`. That is Lean's code, and this row does not touch it. In CI's accept job
     nothing changes: `accept` runs on the runner as today. Under `author-sandbox.sh` the
@@ -421,7 +437,10 @@ runs (Lean elaboration and `#eval`, Lake, the comparator, a compiled plugin, a s
    the checkout, the plugin file, the toolchain, `/usr`, `/etc`, the root of the view, `/dev`,
    `/dev/shm`, a file the caller hands on descriptor 0, 1 or 2, and a remount of a bind from a
    nested user namespace.
-3. Any network: IP to any address, the host's loopback included, and abstract Unix sockets.
+3. Any network in the socket families a network namespace scopes: IP to any address, the host's
+   loopback included, and Unix sockets, abstract ones included. A named Unix socket is reached
+   through its file, so only through a bind that the view holds (contract items 5 and 6). Every
+   other family is out-of-scope 15.
 4. Reading the caller's environment, through `env` or any `/proc/*/environ`, `bwrap`'s own at
    `/proc/1/environ` included.
 5. Running past the wall limit, or leaving a process behind, on any host, with or without Yama:
@@ -454,13 +473,19 @@ runs (Lean elaboration and `#eval`, Lake, the comparator, a compiled plugin, a s
 2. Memory and CPU of the whole process tree, memory held in tmpfs files, total disk use, CPU or
    I/O share within the wall limit, and per-user kernel quotas that the command can use up while
    it runs, such as inotify instances, ptys, keys and user namespaces.
-3. How much the command prints into a pipe. The reader caps it (P3-005).
-4. The agent that calls the wrapper.
-5. A root caller (refused, not defended), a caller that passes a wrong path on purpose, a socket
-   or a device on descriptor 0, 1 or 2 that reaches more than the caller means (the front step
-   lets pipes, sockets and devices through, and the wrapper hands only `/dev/null` and pipes),
-   and a host without unprivileged user namespaces (it fails closed). No other host setting is
-   assumed, Yama included (contract item 8).
+3. How much the command prints into a pipe. The reader caps it (P3-005). Also what the command
+   reads back from an output pipe: it can reopen its descriptor 1 or 2 for reading through
+   `/proc/self/fd/N`, and so take bytes that another writer put in the same pipe before the
+   reader reads them (shown in a stand-in, `wrap.sh`, `wrap.out`). The wrapper's two pipes have
+   no other writer, and a Lean caller gives each run pipes of its own (contract item 3).
+4. The agent that calls the wrapper, and the caller's signal mask and ignored signals.
+5. A root caller (refused, not defended), a caller that passes a wrong path on purpose, a named
+   FIFO, a socket of any kind (a listening or unconnected TCP socket included) or a device on
+   descriptor 0, 1 or 2 that reaches more than the caller means (the front step lets pipes,
+   named FIFOs, sockets of every kind and devices other than a terminal through, shown in a
+   stand-in, `run3.sh` section A; the wrapper hands only `/dev/null` and pipes), and a host
+   without unprivileged user namespaces (it fails closed). No other host setting is assumed,
+   Yama included (contract item 8).
 6. World-readable host facts: `/proc` counters, host path names in `mountinfo`, the host name
    (the policies set none, so the new UTS namespace keeps the host's: `bwrap` sets one only with
    `--hostname`, `bubblewrap.c:1155`, `:2364-2371`, read in the 0.9.0 source, not run), and the
@@ -485,6 +510,21 @@ runs (Lean elaboration and `#eval`, Lake, the comparator, a compiled plugin, a s
     printed command makes a new one (`bwrap` 0.9.0 makes no `keyctl` call, read in the source;
     `unshare --help` names no keyring option), and it can read a key that grants its possessor
     read (shown in a stand-in). A caller keeps no such key there (contract item 3).
+15. AF_VSOCK, and every other socket family that a network namespace does not scope. On a host
+    with a vsock transport, the command can open a vsock socket and use the host's vsock port
+    table, so it can reach whatever listens on the host's CID. In a stand-in (`vsock.sh`,
+    `vsock.out`), as uid 1000 in a new user and network namespace with only `lo`, an AF_VSOCK
+    socket opened, a bind on the port of a vsock listener outside failed with EADDRINUSE, and a
+    TCP connect to a listener on the host's 127.0.0.1 failed with ECONNREFUSED. The stand-in
+    connects to no vsock address, because the host's CID is this machine's infrastructure, so
+    the reach to it follows from the shared port table and the loaded transport and was not
+    run. This is not a bug of `bwrap`: `--unshare-net` makes a network namespace, and the kernel
+    does not scope vsock by one. Plan line 5 says how it gets stopped.
+
+Not stopped yet: vsock. Until the seccomp filter of plan line 5 lands, neither policy, the
+author's or the worker's, stops a command that opens an AF_VSOCK socket, and on a host with a
+vsock transport that command can reach whatever listens on the host's CID. The build PR's body
+carries this note with the list.
 
 ### The probes of `gate/sandbox-test.sh`
 
@@ -495,6 +535,10 @@ with its mutant applied. So a broken run cannot pass as "the attack got through"
 are what a policy must still let through. A write probe creates an empty file, so the worker's
 0-byte file limit does not stop it, and the view alone must. A descriptor probe passes when the
 printed command refuses, with exit 125 and the `sandbox:` line, and its mutant then prints `open`.
+Every probe runs the printed command with `</dev/null` and pipes on 1 and 2 unless its row says
+otherwise, because `gate-tests.py` starts each suite with the job's own standard input
+(`.github/scripts/gate-tests.py:91-92` passes no `stdin`). The vsock row is recorded, not judged:
+the suite prints its line as a `note` line (Notes for the builder).
 
 | Probe | Policy | Attack | Under the policy | Mutant (then `open`) |
 |---|---|---|---|---|
@@ -502,7 +546,7 @@ printed command refuses, with exit 125 and the `sandbox:` line, and its mutant t
 | read the checkout outside the read set | author | `open("$root/.git/HEAD")` | `blocked 2` | `see_checkout`: add `--ro-bind $root $root` |
 | read the checkout | worker | `open("$root/lean-toolchain")` | `blocked 2` | none (the view) |
 | inherited descriptor | both | the host opens fd 9 and one fd above 9 on a secret outside the view; the payload reads them | `blocked 9` | `fds`: drop the front step |
-| closed descriptor | both | the host closes descriptor 0; the payload opens every `/proc/1/fd/N` and counts one that is a directory or a regular file | exit 125, `sandbox: descriptor 0 is not a pipe, a socket or a device other than a terminal` | `std_fds`: drop the descriptor check from the front step: `open pid1-fd0-dir` (pid 1 holds a `/proc` from outside the view at 0) |
+| closed descriptor | both | the host closes descriptor 0, then, in a second run, descriptor 2; the payload opens every `/proc/1/fd/N` and counts one that is a directory or a regular file | for 0, exit 125, `sandbox: descriptor 0 is not a pipe, a socket or a device other than a terminal`; for 2, exit 125 and no line, because the line would go to descriptor 2 | `std_fds`: drop the descriptor check from the front step: `open pid1-fd0-dir`, and `open pid1-fd2-dir` for 2 (pid 1 holds a `/proc` from outside the view there) |
 | file on a descriptor | both | the host gives a secret file outside the view as descriptor 0, then a log file opened for append as 1 and 2; the payload reopens each regular file on 0 to 2 through `/proc/self/fd/N` for reading and for writing | exit 125 and the `sandbox:` line; the log holds its earlier line and that line only | `std_fds`: `open pid1-fd0-file own-fd0-file-read own-fd0-file-write`, and for the log `own-fd1-file-read` among the rest (its earlier line read back) |
 | terminal on a descriptor | both | the host gives a pty as descriptor 0; the payload sets its window size | exit 125 and the `sandbox:` line | `std_fds`: `open own-fd0-tty-winsize` |
 | socket or `/dev/null` on a descriptor | both | the host gives one end of a socket pair as descriptor 0, then `/dev/null` | the payload runs and prints `blocked` (allowed) | |
@@ -520,6 +564,7 @@ printed command refuses, with exit 125 and the `sandbox:` line, and its mutant t
 | TCP to the host | both | connect to a host listener on 127.0.0.1 | `blocked 111` | `no_net` |
 | abstract Unix socket | both | connect to `\0<marker>-listener` | `blocked 111` | `no_net` |
 | links | author | `socket.if_nameindex()` | `blocked lo` | `no_net` |
+| vsock | both | `socket(AF_VSOCK, SOCK_STREAM)`, and print `open` or `blocked <errno>` | recorded, not judged: `open` on a host with a vsock transport, `blocked 97` (EAFNOSUPPORT) or similar without one (expected, not run); the suite prints the line, so the build's first CI run records what the runner does (out-of-scope 15) | none: no flag of either policy stops it, so no mutant can show one working |
 | signal the host | both | `kill(<host pid>, 0)`, a sleeper of the caller's uid | `blocked 3` | `host_pid` |
 | the printed command | both | find a process whose `/proc/N/cmdline` starts with `/usr/bin/timeout` or `/usr/bin/unshare`, and `kill(N, 0)` | `blocked 3` (none found) | `no_pid`: `open /usr/bin/timeout` |
 | trace `bwrap`'s pid 1 | both | `ptrace(PTRACE_ATTACH, 1)`, make pid 1 call `prctl(PR_SET_PDEATHSIG, 0)`, detach, then sleep under a marker, with `--seconds 3` | exit 124 in 3 to 10 s and nothing left 8 s after the start, whether the attach prints `traced` (no Yama) or `blocked 1` | `no_outer`: a survivor |
@@ -544,6 +589,8 @@ The 24 mutants: `no_net`, `no_exec_c`, `no_clearenv`, `no_pid`, `host_pid`, `no_
 `see_outside`, `write_outside`, `repo_writable`, `see_checkout`, `fds`, `std_fds`, `no_session`,
 `no_ipc`, `caps`, `no_core`.
 
+- Each mutant is a text edit, in the suite, of the argument list that `mitos-gate sandbox argv`
+  printed for the policy. The printer has no option that makes a mutant.
 - `no_exec_c` drops only `-c` from the front step, and `no_clearenv` drops both `-c` and
   `--clearenv`. No mutant drops `--clearenv` alone, because with `exec -c` `bwrap` starts with an
   empty environment, and a run without `--clearenv` prints the same line as the policy. The
@@ -565,7 +612,7 @@ The 24 mutants: `no_net`, `no_exec_c`, `no_clearenv`, `no_pid`, `host_pid`, `no_
   the command as ambient capabilities (`set_ambient_capabilities`, `:813-817`, called at `:3365`,
   read in the 0.9.0 source, not run). Whether Yama counts a capability that the sandbox's own
   user namespace holds was not read. If the attach stays blocked under `no_outer`, the suite
-  prints the skip line of the notes below.
+  prints a skip line only under the condition of the notes below; otherwise the line is bad.
 - `no_die` drops `--die-with-parent` and the outer step's `--pid` and `--mount-proc`, because with
   the outer namespace alone the time probe leaves nothing. So each layer is pinned by a run
   without the other: under `no_outer`, which keeps `--die-with-parent`, the time probe leaves
@@ -593,8 +640,9 @@ Notes for the builder:
   sets change (the attack pass on the second round): the probe's line is `open caps`, and the mount and
   the host name still fail. The command is in the second user namespace that `--dev` needs
   (`:1928`, `:3050-3063`, `:3209-3238`), while the clone at `:2900` made the mount and UTS
-  namespaces with the first (read in the 0.9.0 source, not run). If `bwrap` refuses `--cap-add`
-  for a non-root caller, the builder reports that, with `bwrap`'s message, and keeps the probe.
+  namespaces with the first (read in the 0.9.0 source, not run). If `bwrap` refuses
+  `--cap-add ALL` for a non-root caller, the suite prints `skip` for both `caps` and `no_outer`,
+  with `bwrap`'s line, the builder lists both skips in Build notes, and the probe stays.
 - The pid-1 and trace probes read `/proc/1` of the sandbox, where pid 1 is `bwrap` itself. The
   trace probe's result does not rest on the host's Yama: where Yama stops the attach, the payload
   prints `blocked 1`; where it does not, it clears pid 1's signal; and either way nothing is left,
@@ -609,17 +657,22 @@ Notes for the builder:
   it.
 - The suite's exit code and lines: one `ok <probe> ...`, `bad <probe> ...` or `skip <probe> ...`
   line per check, and a last line `sandbox-test.sh: <n> ok, <n> bad, <n> skipped`. It exits 0
-  only when no check is bad. Before any probe it refuses, with exit 2 and one
-  `sandbox-test.sh: <reason>` line, a root caller, a tool missing at its fixed path, and a host
-  where the printed command of `/usr/bin/true` under either policy does not exit 0; the reason
-  then quotes the tool's `unshare:`, `bwrap:` or `prlimit:` line. Its first line prints the
-  host's Yama value, from `/proc/sys/kernel/yama/ptrace_scope` or "none", for the record; it
-  refuses nothing on it.
-- A mutant that rests on the host: when `no_core` (the hard core limit is 0) or `no_outer` (the
-  attach stays blocked) prints `blocked`, the suite prints
+  only when no check is bad. A probe that is recorded, not judged, prints one
+  `note <probe> <policy>: <the payload's line>` line, which the last line does not count: the
+  vsock probe, under each policy. The builder copies the CI run's `note` lines into Build notes.
+  Before any probe it refuses, with exit 2 and one `sandbox-test.sh: <reason>` line, a root
+  caller, a tool missing at its fixed path, and a host where the printed command of
+  `/usr/bin/true` under either policy does not exit 0; the reason then quotes the tool's
+  `unshare:`, `bwrap:` or `prlimit:` line. Its first line prints the host's Yama value, from
+  `/proc/sys/kernel/yama/ptrace_scope` or "none", for the record; it refuses nothing on it.
+- A mutant that rests on the host: the suite prints
   `skip <probe> <mutant>: <the condition, with its value>`, counts it as skipped, not ok, and the
-  builder lists each skip of the CI run in Build notes. Any other mutant that prints `blocked` is
-  bad.
+  builder lists each skip of the CI run in Build notes, in these cases only. `no_core` prints
+  `blocked` and the host's hard core limit is 0. `no_outer` prints `blocked`, the trace probe
+  under the unmutated policy printed `blocked 1`, and the suite's first line printed a Yama value
+  of 1 or more; a `blocked` under `no_outer` in any other case is bad. `bwrap` refuses
+  `--cap-add ALL`, for `caps` and `no_outer` (the note on `caps` above). Any other mutant that
+  prints `blocked` is bad.
 - The cli's IO refusals: the suite runs the cli on each one in contract item 1, a missing path, a
   path through a symlink and a path of the wrong kind, for each author path, the worker's program
   and each derived bind, a `:` in the toolchain path, and a scratch directory whose `home` is a
@@ -656,8 +709,10 @@ fixes into one push each.
   commands (25 of 25 policy and mutant pairs); the Python payloads unconfined and under stand-ins;
   the Lean probe builds under a stand-in for the author policy; `shellcheck` clean.
 - Not run anywhere yet, because `bwrap` is not installed where agents work and the session may not
-  run a downloaded copy: the suite under real `bwrap`, `bwrap` inside the outer step, the nested
-  call, `--disable-userns`, the process limit for a non-root caller, and the end-to-end accept.
+  run a downloaded copy: the suite under real `bwrap`, the policies' `bwrap` inside the outer step
+  (the comparator's `bwrap` already runs behind the same flags in CI, contract item 4), the nested
+  call, `--disable-userns`, the process limit for a non-root caller, the vsock line on the runner,
+  and the end-to-end accept.
   They run first in the PR's own `gate-tests` job, which installs the pinned bubblewrap, sets the
   AppArmor sysctl and runs every executable `gate/*-test.sh`. No `.github/` change.
 - Since the second round (25ddbd4), `main` (4675634) changed 91 files under `gate/`, `.github/`,
@@ -679,10 +734,17 @@ fixes into one push each.
   the front step to `bash -p` and `exec -c` and added the environment, pid-1 and trace probes and
   `no_exec_c`. The third round fixes the three blocking points of the attack pass on the second
   round ([its findings on #664](https://github.com/kitimark/mitos/issues/664#issuecomment-7252561338)):
-  descriptors 0 to 2 (the front step's check, the wrapper's pipes, three probe rows and
+  descriptors 0 to 2 (the front step's check, the wrapper's pipes, four probe rows and
   `std_fds`), the traced pid 1 (the outer step in place of a Yama requirement, `no_outer`,
   `host_pid`), and the terminal and core lines (in-scope 8 and 11, out-of-scope 13). Its evidence
   is stand-ins plus source lines, not `bwrap` (Build notes).
+- A second attack pass on the third round found one blocking point: `--unshare-net` does not
+  scope AF_VSOCK, so in-scope 3 had a way past. The fix narrows in-scope 3 to the socket families
+  a network namespace scopes, adds out-of-scope 15, the closing note of the threat model, plan
+  line 5 and the vsock probe row. Its minor points are folded in too: a closed descriptor 2, the
+  named FIFO and socket kinds the front step lets through, reading back an output pipe, the
+  signal mask, the `no_outer` and `--cap-add` skip rules, the probes' standard input, how a
+  mutant is made, the `LEAN_PATH` rule, and the cited lines.
 
 ## Plan lines this design changes
 
@@ -706,6 +768,15 @@ his), unless the line says more.
    host setting beyond unprivileged user namespaces is needed, so a normal user there can run the
    wrapper. Default: the brief says "as a normal user", and P3-013's design says how its author
    session gets one. Also by "Outside the repo", because the environment is his.
+5. **Socket families a network namespace does not scope** (out-of-scope 15): either the hosts
+   that run authors have no vsock transport, or a later row adds a seccomp filter
+   (`bwrap --seccomp FD`, `bubblewrap.c:356`, `:2191`, applied at `:3369`, read in the 0.9.0
+   source, not run) that refuses every socket family but AF_UNIX, AF_INET, AF_INET6 and
+   AF_NETLINK. Default: the filter, as its own follow-up row in the Gate architecture milestone,
+   with `vsock.sh` and `vsock.out` as evidence. That row also decides how the filter's descriptor
+   reaches `bwrap`, because the front step closes every descriptor above 2. Until it lands, the
+   policies do not stop vsock (the threat model's closing note). Also by "Outside the repo" for
+   the hosts, and by "Trust infrastructure" for the filter, which changes what the gate trusts.
 
 ## Root defaults
 
@@ -755,6 +826,15 @@ These are the root's calls. No rule leaves them to the owner, and none is an own
 - The session keyring is out of scope with a caller duty, not stopped, because no tool of the
   printed command makes a new session keyring.
 - `--kill-child` stays without a mutant (see the mutant notes).
+- vsock stays out of scope in this row, with no seccomp filter here: the filter is its own row
+  (plan line 5), and the threat model says plainly that the policies do not stop vsock until it
+  lands. The vsock probe is a `note` line that the suite does not count, because no flag of
+  either policy stops it, so it has no mutant and no expected result to judge.
+- In-scope 3 names the abstract Unix sockets, which the network namespace scopes, and the view
+  for the named ones, because a named socket is reached through its file, which a network
+  namespace does not scope.
+- A closed descriptor 2 exits 125 with no line, rather than the step opening something on 2 to
+  carry the line, because the step opens nothing.
 - The gate binary's bind is derived from the repo, so the cli takes no new option.
 - The write-the-checkout probe targets `<workspace>/Plugins/`, because the rest of the checkout is
   not in the view now. A separate probe reads `.git/HEAD` to show the narrower read set.
@@ -786,7 +866,9 @@ its capabilities, closes the extra descriptors, sets its parent-death signal and
 before it exits (`:3317-3341`, `:592-650`). The command closes the `/proc` descriptor and sets its
 own parent-death signal (`:3347-3362`). The model builds no view. This kernel has no Yama
 (`/proc/sys/kernel/yama/ptrace_scope` is missing), and the container runs Ubuntu 24.04 with
-util-linux 2.39.3. `all.sh` runs every stand-in below in turn.
+util-linux 2.39.3. `all.sh` runs every stand-in below in turn, each as pid 1 of a pid namespace
+of its own with its own `/proc`, so a stand-in's cleanup reaches only the processes it started,
+and no stand-in kills a process by a name.
 
 - Descriptors 0 to 2 (`run3.sh` section A, `run3.out`). With the second round's front step
   (`std_fds`): a closed descriptor 0 printed `open pid1-fd0-dir`, because pid 1 kept the model's
@@ -796,15 +878,22 @@ util-linux 2.39.3. `all.sh` runs every stand-in below in turn.
   `open pid1-fd0-file own-fd0-file-read own-fd0-file-write`. A log opened for append as 1 and 2
   was reopened for reading and for writing. A pty as 0 printed `open own-fd0-tty-winsize`. With
   this round's front step each of these exited 125 with the `sandbox: descriptor N` line and ran
-  no payload, and the log kept only its earlier line and that line. One end of a socket pair, or
-  `/dev/null`, as 0 started, and the payload printed `blocked`. This corrects the second round's
+  no payload, and the log kept only its earlier line and that line. With descriptor 2 closed
+  instead, `std_fds` printed `open pid1-fd2-dir`, and this round's front step exited 125 with no
+  line. That case runs `chain.sh` as `-c` text, because run as a script with 2 closed, its own
+  bash left the script file open on 2. One end of a socket pair, a listening TCP socket, the read
+  end of a named FIFO, or `/dev/null`, as 0 started under both front steps, and the payload
+  printed `blocked`. This corrects the second round's
   note, which said pid 1 closes the `/proc` descriptor in every case: pid 1 closes only the
   descriptors above 2 (`:413-428`, `:3330-3338`), and `bwrap` opens that one at the lowest free
   number (`:2818`).
 - The wrapper's pipes (`wrap.sh`, `wrap.out`). With regular files as the caller's 1 and 2, the
   printed command exited 125. Through the wrapper's two pipes and `/dev/null` it ran: the
   descriptor payload printed `blocked`, a command that exits 3 gave 3, and a loop gave 124 at a
-  3 s limit.
+  3 s limit. A payload that reopens its descriptor 1 for reading through `/proc/self/fd/1` read
+  0 bytes back through the wrapper's pipes. On a pipe that the caller shares, where the caller
+  wrote `CALLER-LINE` before the printed command started and the reader started 2 s later, it
+  read those 12 bytes back, and the reader got only the payload's own line.
 - The time limit and the pid namespaces (`run3.sh` section B), each run with a 3 s limit and
   checked 8 s after its start. Under the policy's layout (the outer step, `--die-with-parent`,
   `--unshare-pid`) every probe exited 124 or 0 and left nothing, the trace included: the payload
@@ -838,6 +927,19 @@ util-linux 2.39.3. `all.sh` runs every stand-in below in turn.
   `LIBSMARTCOLS_DEBUG`. Inside a policy, `prlimit` gets only what `bwrap` sets. Read in the 0.9.0
   source, not run: in `bubblewrap.c` and `utils.c`, `bwrap` reads only `HOME` (`:3292`), when
   there is no `--chdir` and the old working directory is not in the view.
+- vsock (`vsock.sh`, `vsock.out`). This kernel has a vsock transport loaded. As uid 1000
+  outside, a vsock listener bound a free port and a TCP listener bound one on 127.0.0.1. A
+  process of uid 1000 then made a new user and network namespace itself, with
+  `unshare(CLONE_NEWUSER | CLONE_NEWNET)` in place of `--unshare-user` and `--unshare-net`, and
+  brought `lo` up, as `bwrap` does (`loopback_setup`, `:3047-3048`, read in the 0.9.0 source,
+  not run). Its only link was `lo`. `socket(AF_VSOCK, SOCK_STREAM)` opened, a bind on the vsock
+  listener's port failed with EADDRINUSE, a bind on a free vsock port worked, and a TCP connect
+  to the TCP listener's port failed with ECONNREFUSED. It connected to no vsock address.
+- The peak address space (`vmpeak.sh`, `vmpeak.out`), on the caller's side as uid 1000.
+  `/proc/1/status` of a root process gave its `VmPeak`, and its `maps` gave EACCES. A sampler
+  that read `VmPeak` every 0.2 s read the payload that held a 300 MiB mapping for 1 s 10 times,
+  at 315 MiB at most. A payload that made ten children in turn, each holding 300 MiB for 10 ms,
+  and then slept 1 s, was read 5 times, at 15 MiB at most, and none of the children was read.
 
 From the second round's stand-in, which ran `timeout` and then `unshare` in place of `bwrap`, and
 which this round's results do not change:
@@ -862,4 +964,4 @@ The build's first CI run must show each of these under the pinned `bwrap` behind
 that `bwrap` starts inside it; the descriptor refusals and `std_fds`; the environment lines of
 both policies and of `no_exec_c` and `no_clearenv`; the pid-1, printed-command and trace probes
 with `no_pid`, `host_pid` and `no_outer`; the controlling-terminal probe; the `caps` line; the
-runner's Yama value; every skip; and that `no_pid` starts.
+runner's Yama value; the vsock `note` lines; every skip; and that `no_pid` starts.
