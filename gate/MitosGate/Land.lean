@@ -245,37 +245,24 @@ def queueOf (os : List Obs) : Queue := os.flatMap fun o => o.entries.map fun e =
 
 def landable (x : Entry × Obs) : Bool := x.1.valid x.2 && x.2.stuck?.isNone
 
-/-! ## The place in line
+/-! ## The place in line -/
 
-The owner's place is the start of their current, unbroken run of `/land`. A repeat `/land` joins
-the run and so keeps the place. A `/hold` (or an edited comment), a later typed comment, or a
-`/land` that no longer names this content ends the run, and the next `/land` starts a new one.
-Agents' words never end it. The entry's mark stays the owner's newest word, which says what they
-approved (`OwnerEntryIsTheirLastWord`); only where the entry stands comes from the run. -/
-
-/-- The id of a word that ends a run of the owner's `/land`, or nothing. -/
 def breaks (o : Obs) : Word → Option Nat
   | .ownerHold s => some s
   | .ownerSpoke s => some s
   | .ownerLand m => if o.carries m.about && (!o.kept || m.approves) then none else some m.said
   | .agentLand _ _ => none
 
-/-- The id of a `/land` in the owner's current run: it names this content, a kept path's `/land`
-approves it, and every word that ends a run is older. -/
 def inRun (o : Obs) : Word → Option Nat
   | .ownerLand w =>
     if o.carries w.about && (!o.kept || w.approves) &&
       (o.words.filterMap (breaks o)).all (· < w.said) then some w.said else none
   | _ => none
 
-/-- The owner's place: the oldest `/land` of the current run, or the mark's own id when the run
-holds none older. -/
 def place (o : Obs) (m : Mark) : Nat := (o.words.filterMap (inRun o)).foldl min m.said
 
-/-- Where an entry stands: the owner's place, or an agent's own word. -/
 def placeOf (e : Entry) (o : Obs) : Nat := if e.lander.isOwner then place o e.mark else e.mark.said
 
-/-- The owner first, then a head on `main`'s tip (the landing in flight), then the place in line. -/
 def rank (e : Entry) (o : Obs) : Nat × Nat × Nat :=
   (if e.lander.isOwner then 0 else 1, if o.base == .current then 0 else 1, placeOf e o)
 
@@ -1307,7 +1294,6 @@ theorem foldl_min_of_mem {l : List Nat} {a b : Nat} (hb : b ∈ l) (hab : b ≤ 
       · exact foldl_min_le_mem l a _ hv
     · exact foldl_min_le_mem l b _ ha
 
-/-- An agent's entries, as `Obs.entries` lists them after the owner's. -/
 def agentsOf (o : Obs) : List Entry := o.words.filterMap fun
   | .agentLand t m => if o.mayMerge t then some ⟨o.pr, m, .agent t⟩ else none
   | _ => none
@@ -1390,8 +1376,6 @@ theorem inRun_said {o : Obs} {w : Word} {s : Nat} (h : inRun o w = some s) :
   | ownerSpoke c => cases h
   | agentLand t m => cases h
 
-/-- Every word that ends a run is older than the owner's newest `/land` while that `/land`
-stands. -/
 theorem breaks_lt_mark {o : Obs} {m : Mark} (hn : (o.words.map Word.said).Nodup)
     (hw : newestOwner o.words = some (.ownerLand m)) (hs : spokeSince o.words m.said = false)
     (hc : o.carries m.about = true) (hk : (!o.kept || m.approves) = true) :
@@ -1430,7 +1414,6 @@ theorem inRun_append_land {o : Obs} {m : Mark} (hc : o.carries m.about = true)
   | ownerSpoke c => rfl
   | agentLand t v => rfl
 
-/-- The core of R1: the place of a repeat `/land` is the place of the `/land` it repeats. -/
 theorem place_append_land {o : Obs} {e m : Mark} (hn : (o.words.map Word.said).Nodup)
     (hw : newestOwner o.words = some (.ownerLand e)) (hs : spokeSince o.words e.said = false)
     (hce : o.carries e.about = true) (hke : (!o.kept || e.approves) = true)
@@ -1473,7 +1456,8 @@ theorem entries_append_land {o : Obs} {m : Mark} (hk : (!o.kept || m.approves) =
   rfl
 
 /-- R1, proved. It rules out the flips of 29 Nov 2026: at 13:56:17 the owner's repeat `/land` on
-#716 put it behind #714, and at 15:16:31 the repeat on #714 put it behind #716. -/
+#716 put it behind #714, and at 15:16:31 the repeat on #714 put it behind #716. Pinned by
+`Fixture.the714RepeatKeepsItsPlace` and `Fixture.the716RepeatKeepsItsPlace`. -/
 theorem repeatLandKeepsPlace : RepeatLandKeepsPlace := by
   intro o e m hn he hl hv hc ha hlt
   rcases entries_cases he with ⟨t, ht, _⟩ | ⟨_, _, hw, hs, hka⟩
@@ -1486,7 +1470,6 @@ theorem repeatLandKeepsPlace : RepeatLandKeepsPlace := by
     rw [entries_append_land hk hlt]
     exact List.mem_cons_self
 
-/-- What `next` reads of an entry: whether it can land, its rank, and its pull request. -/
 def view (x : Entry × Obs) : Bool × (Nat × Nat × Nat) × Pr :=
   (landable x, rank x.1 x.2, x.2.pr)
 
@@ -1522,7 +1505,8 @@ theorem next_pr_of_view {q q' : Queue} (h : q.map view = q'.map view) :
   cases h1 : next q <;> cases h2 : next q' <;> rw [h1, h2] at this <;> simp_all [view]
 
 /-- R1b, proved. It rules out a nudge reordering the line: typing `/land` again to move a pull
-request that looks stuck no longer changes which pull request is next. -/
+request that looks stuck no longer changes which pull request is next. Pinned by
+`Fixture.placeRuleKeeps716NextAt1356` and `Fixture.today1517The714RepeatNoLongerFlipsTheFront`. -/
 theorem repeatLandKeepsNext : RepeatLandKeepsNext := by
   intro rest o m hn ⟨e, he, hl, hv⟩ hc ha hlt
   rcases entries_cases he with ⟨t, ht, _⟩ | ⟨_, _, hw, hs, hka⟩
@@ -1557,7 +1541,9 @@ theorem repeatLandKeepsNext : RepeatLandKeepsNext := by
       rfl
 
 /-- R1c, proved. It rules out an older entry starved by newer ones: among the owner's landable
-entries on the same side of `main`'s tip, the oldest place goes first. -/
+entries on the same side of `main`'s tip, the oldest place goes first. Pinned by
+`Fixture.placeRuleKeeps716NextAt1356` (#716's older place goes before #714) and
+`Fixture.holdAndLandAgainGoesBehind` (after a real exit, #714's place is the older one). -/
 theorem noOvertaking : NoOvertaking := by
   intro q x y hx _ hlx _ hxo hyo hb hp hn
   have h := next_le hn x hx hlx
@@ -1605,7 +1591,6 @@ theorem mem_entries {o : Obs} {e : Entry} (he : e ∈ o.entries) :
     · exact he
   · exact .inr ⟨hl, (newestOwner_max hw).1⟩
 
-/-- An owner entry stands at a `/land` of the owner's, an agent's entry at its own word. -/
 theorem placeOf_word {o : Obs} {e : Entry} (he : e ∈ o.entries) :
     (∃ w, Word.ownerLand w ∈ o.words ∧ placeOf e o = w.said) ∨
       ∃ t, e.lander = .agent t ∧ Word.agentLand t e.mark ∈ o.words ∧
@@ -2316,7 +2301,6 @@ def rulePaths : List String :=
   [".agents/scripts/agents-roster.tsv", ".agents/skills/kitimark-mode/SKILL.md",
     ".claude/skills/kitimark-mode/SKILL.md"]
 
-/-- #714 after its first `/land` (comment 7256907970, 13:55:43 UTC). -/
 def pr714 : Obs :=
   { pr := 714, updatable := true, enforced := true, head := "74ded2a", pushes := [],
     ids := [("74ded2a", "id-714"), ("e96650d", "id-714")], paths := some rulePaths,
@@ -2325,11 +2309,8 @@ def pr714 : Obs :=
     verdicts := [⟨2 * 7254635218, "74ded2a", verifierSonnet, "sonnet", .pass⟩],
     delegates := [orchestrator], words := [.ownerLand ⟨2 * 7256907970, "74ded2a", true⟩],
     rest := true }
-/-- #714 after the owner's repeat `/land` (comment 7257959677, 15:16:31 UTC). -/
 def pr714again : Obs :=
   { pr714 with words := pr714.words ++ [.ownerLand ⟨2 * 7257959677, "74ded2a", true⟩] }
-/-- #716 before 13:56:17: the edited comment (a hold, 7254622959) and `/land c56dfc9`
-(7254695188, 10:49:40 UTC). -/
 def pr716before : Obs :=
   { pr714 with
     pr := 716
@@ -2338,13 +2319,10 @@ def pr716before : Obs :=
     base := .clean "564a4ac"
     verdicts := [⟨2 * 7254608688, "c56dfc9", verifierSonnet, "sonnet", .pass⟩]
     words := [.ownerHold (2 * 7254622959), .ownerLand ⟨2 * 7254695188, "c56dfc9", true⟩] }
-/-- #716 after the owner's repeat `/land` (comment 7256915056, 13:56:17 UTC). -/
 def pr716 : Obs :=
   { pr716before with
     words := pr716before.words ++ [.ownerLand ⟨2 * 7256915056, "c56dfc9", true⟩] }
 
-/-- The order before the place in line ranked the owner's entries by their newest `/land`. It is
-kept here only to show what `main` decided on these words. -/
 def rankByNewestWord (e : Entry) (o : Obs) : Nat × Nat × Nat :=
   (if e.lander.isOwner then 0 else 1, if o.base == .current then 0 else 1, e.mark.said)
 
@@ -2371,60 +2349,43 @@ next before it and after it. -/
 theorem placeRuleKeeps716NextAt1356 :
     (next (queueOf [pr714, pr716before])).map (·.2.pr) = some 716 ∧
       (next (queueOf [pr714, pr716])).map (·.2.pr) = some 716 := by decide +kernel
-/-- At 14:00 #716 is next, where `main` pushed #714 (run 46270008209). -/
-theorem placeRuleKeeps716NextAt1400 :
-    (next (queueOf [pr714, pr716])).map (·.2.pr) = some 716 := by decide +kernel
-/-- At 15:17 #716 is still next. -/
-theorem placeRuleKeeps716NextAt1517 :
-    (next (queueOf [pr714again, pr716])).map (·.2.pr) = some 716 := by decide +kernel
 /-- The 15:16:31 repeat `/land` on #714 no longer flips the front: the plan at 15:17 is the plan at
 14:00, the push of #716's replay. -/
 theorem today1517The714RepeatNoLongerFlipsTheFront :
     plan (queueOf [pr714again, pr716]) = plan (queueOf [pr714, pr716]) ∧
       plan (queueOf [pr714again, pr716]) = .push 716 "c56dfc9" "564a4ac" := by decide +kernel
-/-- So #714's answer stays "waiting for #716 to land first" across its own repeat `/land`. -/
 theorem the714WaitsFor716BeforeAndAfterItsRepeat :
     step orchestrator (queueOf [pr714, pr716]) pr714 = .wait 716 ∧
       step orchestrator (queueOf [pr714again, pr716]) pr714again = .wait 716 := by decide +kernel
-/-- R1 on today's words: each repeat `/land` keeps the place of the `/land` it repeats. -/
 theorem the714RepeatKeepsItsPlace :
     place pr714again ⟨2 * 7257959677, "74ded2a", true⟩ =
         place pr714 ⟨2 * 7256907970, "74ded2a", true⟩ ∧
       place pr714 ⟨2 * 7256907970, "74ded2a", true⟩ = 2 * 7256907970 := by decide +kernel
-/-- And #716's repeat keeps its place at 10:49:40, after the hold that its edited comment is. -/
 theorem the716RepeatKeepsItsPlace :
     place pr716 ⟨2 * 7256915056, "c56dfc9", true⟩ =
         place pr716before ⟨2 * 7254695188, "c56dfc9", true⟩ ∧
       place pr716before ⟨2 * 7254695188, "c56dfc9", true⟩ = 2 * 7254695188 := by decide +kernel
-/-- A `/hold` between two `/land` words starts a new place: the owner left the line and came back
-(the hold's id is made up for the test). -/
 theorem holdThenLandStartsANewPlace :
     place { pr714again with words := [.ownerLand ⟨2 * 7256907970, "74ded2a", true⟩,
       .ownerHold (2 * 7257000000), .ownerLand ⟨2 * 7257959677, "74ded2a", true⟩] }
       ⟨2 * 7257959677, "74ded2a", true⟩ = 2 * 7257959677 := by decide +kernel
-/-- So does a later owner comment. -/
 theorem laterCommentThenLandStartsANewPlace :
     place { pr714again with words := [.ownerLand ⟨2 * 7256907970, "74ded2a", true⟩,
       .ownerSpoke (2 * 7257000000), .ownerLand ⟨2 * 7257959677, "74ded2a", true⟩] }
       ⟨2 * 7257959677, "74ded2a", true⟩ = 2 * 7257959677 := by decide +kernel
-/-- A `/land` of content that a push replaced does not keep the place for the new content. -/
 theorem newContentStartsANewPlace :
     place { pr714again with words := [.ownerLand ⟨2 * 7256907970, "old", true⟩,
       .ownerLand ⟨2 * 7257959677, "74ded2a", true⟩] } ⟨2 * 7257959677, "74ded2a", true⟩ =
       2 * 7257959677 := by decide +kernel
-/-- An agent's word between two `/land` words does not end the owner's run. -/
 theorem agentWordKeepsThePlace :
     place { pr714again with words := [.ownerLand ⟨2 * 7256907970, "74ded2a", true⟩,
       .agentLand orchestrator ⟨2 * 7257000000, "74ded2a", false⟩,
       .ownerLand ⟨2 * 7257959677, "74ded2a", true⟩] }
       ⟨2 * 7257959677, "74ded2a", true⟩ = 2 * 7256907970 := by decide +kernel
-/-- A real exit still sends a pull request to the back: after a `/hold` and a new `/land` (with ids
-made up for the test, after 15:16), #716 stands behind #714. -/
 theorem holdAndLandAgainGoesBehind :
     (next (queueOf [pr714, { pr716 with words := pr716.words ++
       [.ownerHold (2 * 7258000000), .ownerLand ⟨2 * 7258000001, "c56dfc9", true⟩] }])).map
       (·.2.pr) = some 714 := by decide +kernel
-/-- #714 after an updater run, dispatched by hand while #716 is next, rebased it onto `main`. -/
 def pr714handRebased : Obs :=
   { pr714again with
     head := "r714"
@@ -2432,13 +2393,9 @@ def pr714handRebased : Obs :=
     gate := .pending
     pushes := [⟨true, "74ded2a", "r714"⟩]
     ids := [("74ded2a", "id-714"), ("r714", "id-714")] }
-/-- The in-flight rule stays: a head on `main`'s tip goes first, before an older place behind it.
-So a hand rebase still jumps the line, and only `land`'s own push may make a pull request current
-(#193). -/
 theorem aHandRebaseJumpsTheLine :
     (next (queueOf [pr714handRebased, pr716])).map (·.2.pr) = some 714 := by decide +kernel
 
-/-- Two owner entries whose `/land` words share an id. `LandCli` refuses such a snapshot. -/
 def tieFirst : Obs :=
   { ownerKeptBehind with words := [.ownerLand ownerKeptMark, .ownerLand ⟨950, "aaa", true⟩] }
 def tieSecond : Obs :=
