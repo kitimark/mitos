@@ -79,6 +79,16 @@ reuse: `readChallenge`, `importForm`, `theoremHole`, `sorrySuffix`, `holeName` (
 `parseProblems`, `refutationGen`, `valuesGen`, `holesName`, `declKind`, `probeDefs`
 (Mutants.Output); `Std.le_trans`, `Std.le_total`, `Std.le_antisymm` (Init); the canary as it is.
 
+library: no file gains an import and none keeps an own definition or lemma where a library has
+one. PR A: the `eval/mutants` probe files use only their own readers and `Init`;
+`gate/MitosGate/ContentId.lean` uses `Std.le_trans`, `Std.le_total` and `Std.le_antisymm` from
+`Init`. PR B: `gate/MitosGate/Watch/Observe/Pulls.lean` swaps the deprecated `String` order lemmas
+for `Std.not_gt_of_lt`, `Std.not_lt`, `Std.le_trans`, `Std.le_antisymm` and `Std.lt_irrefl` from
+`Init`; `eval/score/Score.lean` imports nothing new and removes, for that file only, the two
+`Char` instances of `Batteries.Data.Char.Basic` (`Char.instDecidableForallOfDecidablePred_batteries`
+and `Char.instDecidableExistsOfDecidablePred_batteries`), which its imports already reach; the
+other Lean files change comments only. No refactor-first row applies.
+
 fixtures (names for this file; in Lean they are unnamed `#guard`s, as the file's others are):
 - `probesAreMisreads`: for every cross-check, parse and output probe, `readChallenge` does not
   read its source as `misread` does (this replaces the old `[true, true, false]` guard).
