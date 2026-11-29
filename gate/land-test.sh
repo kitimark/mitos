@@ -93,7 +93,6 @@ decides "an owner push after the approval leaves it stale" \
   '.prs[0] |= (.head = "fff" | .pushes = [{"byUpdater":false,"before":"aaa","after":"fff"}] | .ids += [{"sha":"fff","id":"id-f"}] | .base = {"kind":"current"})' \
   '{"next":159,"plan":{"kind":"idle"},"step":{"kind":"stop","why":"notEligible"},"word":"stale"}'
 
-# repeat-land-keeps-place: #714 and #716 on 29 Nov 2026, with their comment ids, each said twice.
 pr714='(.prs[0] | .pr = 714 | .head = "74ded2a" | .base = {kind: "clean", replay: "e96650d"} |
   .ids = [{sha: "74ded2a", id: "id-714"}, {sha: "e96650d", id: "id-714"}] |
   .verdicts |= map(.head = "74ded2a") |
