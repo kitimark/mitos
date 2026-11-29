@@ -86,4 +86,21 @@ fresh; mkdir -p "$work/repo/examples/acme/Models"; : > "$work/repo/examples/acme
 ln -s ../Models "$work/repo/examples/acme/Plugins/Evil"; run env
 expect 1 "A13 a symlink to a directory in Plugins/ is red before any accept" "examples/acme/Plugins/Evil"
 [ ! -s "$work/lake.log" ] || fail "A13: an accept ran"
+mode=--lint-only
+fresh; run env; expect 0 "A14 --lint-only runs gate 0 and gate 1 for each plugin and does not record"
+[ "$(grep -c -- '--lint-only$' "$work/lake.log")" = 2 ] || fail "A14: not two --lint-only calls"
+grep -q -- '--record' "$work/lake.log" && fail "A14: --record was passed"
+grep -q ' build' "$work/lake.log" && fail "A14: a build ran"
+fresh; run env REJECT=GoMod; expect 1 "A15 a lint rejection stops the step" "VERDICT: REJECTED"
+[ "$(wc -l < "$work/lake.log")" = 2 ] || fail "A15: the rejection did not stop at the second plugin"
+order() {
+  awk '
+    /accept-plugins\.sh --lint-only/ { if (!seen) lint = NR; seen = 1 }
+    /cd examples\/acme && lake build/ { if (!lint || NR < lint) bad = 1 }
+    END { exit (bad || !lint) ? 1 : 0 }
+  ' "$1" || fail "$2 lints a judged file after a workspace build, or does not lint"
+}
+order "$root/.github/workflows/ci.yml" "A16 ci.yml"
+order "$root/.github/workflows/nightly.yml" "A16 nightly.yml"
+ok "A16 both workflows lint judged files before the workspace build"
 echo "accept-plugins: done"

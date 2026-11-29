@@ -8,8 +8,8 @@ PLUGINS=(
 
 mode=${1:-}
 case $mode in
-  --record|--no-record) ;;
-  *) echo "usage: accept-plugins.sh --record|--no-record" >&2; exit 2 ;;
+  --record|--no-record|--lint-only) ;;
+  *) echo "usage: accept-plugins.sh --record|--no-record|--lint-only" >&2; exit 2 ;;
 esac
 cd "$(dirname "$0")/../.."
 ws=examples/acme
@@ -28,7 +28,10 @@ recorded=$(find "$ws/accepted" -maxdepth 1 -type f -name '*.json' -printf '%f\n'
 
 for entry in "${PLUGINS[@]}"; do
   args=(accept --workspace "$ws" --plugin "${entry%%:*}" --model "${entry#*:}" --paranoid)
-  if [ "$mode" = --record ]; then args+=(--record); fi
+  case $mode in
+    --record) args+=(--record) ;;
+    --lint-only) args+=(--lint-only) ;;
+  esac
   lake exe mitos-gate "${args[@]}"
 done
 
