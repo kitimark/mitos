@@ -1,4 +1,4 @@
-import MitosGate.Snapshot.Fixtures
+import MitosGate.Snapshot.Fixture.World
 import MitosGate.Snapshot.Note
 
 namespace MitosGate.Snapshot
