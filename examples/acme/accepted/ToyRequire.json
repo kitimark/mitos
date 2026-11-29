@@ -1,7 +1,7 @@
 {
   "plugin": "ToyRequire",
   "model": "Models.ToyRequire.model",
-  "toolchain": "leanprover/lean4:v4.35.0",
+  "toolchain": "leanprover/lean4:v4.36.0",
   "plugin_sha256": "9cfcd99fc133a2f52b5b93c4f4ee73a6b9e026e3f6ebf918d523f218b2e8e90e",
   "models_lock_sha256": "16ea3f0074fccd194e79a05ae442a10d3cc2c748e8bec03e60d0db419849d2aa",
   "core_sha256": "e5be51c0eee4f3598db590730fc9b19ff58f2bead9a8415f52534e77f8473e9e",

@@ -41,7 +41,7 @@ private theorem occursIn_iff {pat s : List Char} : occursIn pat s = true ↔ pat
   rw [occursIn_eq_isInfixOf, List.isInfixOf_internal_iff_isInfix]
 
 /-!
-`lake comparator` (Lake's `CLI/Check.lean` at v4.35.0, which `lean-toolchain` pins) ends a judgment
+`lake comparator` (Lake's `CLI/Check.lean` at v4.36.0, which `lean-toolchain` pins) ends a judgment
 that does not pass in one handler: it prints `error: ` and the reason to stderr and returns 1. It
 prints that line after every sandboxed child it started has exited, and `bwrap` gives each child
 its own PID namespace, whose processes die with it, so nothing the plugin started can write after
