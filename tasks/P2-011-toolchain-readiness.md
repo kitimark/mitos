@@ -494,6 +494,29 @@ Step 5 stops the bump (cut_line): `lock --check` fails at v4.36.0.
   `WellFormed.injOn` do not change, and the proof checks on v4.36.0.
 - So the bump is a spec change and waits for the owner's `spec-approved`.
 
+A second owner call blocks the bump: the vendored YAML parser's pin.
+
+- `gate/vendor-test.sh` and `.github/scripts/vendor-provenance.sh` require the `toolchain=` line of
+  `gate/vendor/l4yaml/PIN` to equal the root `lean-toolchain`. The online check also requires it to
+  equal the pinned upstream revision's own `lean-toolchain`. Revision 742f718 on upstream branch
+  `v4.35.0` pins v4.35.0, so `vendor-test.sh` fails at v4.36.0. It is the one local gate suite out of
+  29 that fails. The canary runs no gate suite.
+- On upstream's `v4.36.0` and `chore/lean-4.36.0` branches, only the tip of `v4.36.0` (37d8025)
+  pins v4.36.0. Of its 20 vendored
+  files, 13 differ (328 lines added, 102 removed), and it imports two modules that the vendored
+  closure lacks (`L4YAML.Parser.AnchorIndex`, `L4YAML.Scanner.ScalarFast`). 742f718 is not its
+  ancestor. So no change to PIN alone keeps both checks, and writing `toolchain=v4.36.0` beside
+  742f718 would record a false upstream fact.
+- The vendored bytes build on v4.36.0, and `gate/yaml-read-test.sh` and `gate/yaml-view-test.sh`
+  pass there.
+- The owner chooses (GA-Y3: the owner approves each pin, and a pin change needs a new startup
+  review). Either choice lands with the bump, because the checks tie the two pins together.
+  - (a) Re-vendor at 37d8025: the 13 files, the two new modules, the closure and file counts in
+    both scripts, and a new startup review.
+  - (b) PIN records the upstream revision's own toolchain, and the two scripts stop requiring it
+    to equal the root pin. The reviewed bytes stay as they are, and the build and the YAML suites
+    show they work on the root pin.
+
 Also found at the bump:
 
 - `gate/MitosGate/Watch/Observe/Pulls.lean` (P2-016, after PR A) used seven `String` order lemmas
