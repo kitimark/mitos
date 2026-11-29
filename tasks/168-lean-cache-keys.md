@@ -53,6 +53,6 @@ One run: `checks` of push run 46299547678, head `c452243`, job 141461057961, the
 
 ## Done when
 
-- [x] `cache-key.test.sh` passes locally
+- [x] `cache-key.test.sh` passes locally. Round 3 rejects `rm -rf .lake/cheats .lake/mutants-old` and an elan block whose `restore-keys: elan-` has no `hashFiles`.
 - [ ] `mitos-gate workflow pins` and `gate/cache-logs-test.sh` pass in CI (no local toolchain or `mitos-gate` binary). Round 1: the real `land.yml` matched `LandPins`. Shard 0 failed because the path mutation still searched for the old block-scalar line `            ~/.elan`. The elan path is the plain scalar `path: ~/.elan`.
 - [x] run-log record written

@@ -68,6 +68,7 @@ read_blocks() {
       printf "PATHS\n%s", paths
       printf "KEY\n%s", key_files
       printf "RESTORE\n%s", restore_files
+      if (restore_seen) printf "RESTORE_SEEN\n"
       if (if_text != "") printf "IF\n%s\n", if_text
       else printf "IF\n"
       printf "END\n"
@@ -78,6 +79,7 @@ read_blocks() {
       paths = ""
       key_files = ""
       restore_files = ""
+      restore_seen = 0
       prefix = ""
       if_text = ""
       in_paths = 0
@@ -128,6 +130,7 @@ read_blocks() {
       key_files = hash_of($0)
     }
     in_step && /restore-keys:[[:space:]]*(elan|lake|lean)-/ {
+      restore_seen = 1
       restore_files = hash_of($0)
     }
     END { if (in_step) emit() }
@@ -135,7 +138,7 @@ read_blocks() {
 }
 
 check_block() {
-  local label=$1 paths=$2 key=$3 restore=$4 if_text=$5
+  local label=$1 paths=$2 key=$3 restore=$4 if_text=$5 restore_seen=$6
   local file kind prefix
   file=${label%% *}
   prefix=${label##* }
@@ -152,6 +155,7 @@ check_block() {
         diff -u "$work/expected-elan-paths" "$paths" >&2 || true
         fail "$label path list differs"
       fi
+      [ "$restore_seen" = 0 ] || fail "$label elan cache has restore-keys"
       [ ! -s "$restore" ] || fail "$label elan cache has restore-keys"
       ;;
     lake)
@@ -207,6 +211,7 @@ land_lake=0
 label=""
 section=""
 if_text=""
+restore_seen=0
 : >"$work/names"
 while IFS= read -r line || [ -n "$line" ]; do
   case $line in
@@ -216,6 +221,7 @@ while IFS= read -r line || [ -n "$line" ]; do
       block_n=$((block_n + 1))
       section=""
       if_text=""
+      restore_seen=0
       : >"$work/paths"
       : >"$work/key"
       : >"$work/restore"
@@ -223,9 +229,12 @@ while IFS= read -r line || [ -n "$line" ]; do
     PATHS|KEY|RESTORE|IF)
       section=$line
       ;;
+    RESTORE_SEEN)
+      restore_seen=1
+      ;;
     END)
       [ -n "$label" ] || fail "cache block ended before it started"
-      check_block "$label" "$work/paths" "$work/key" "$work/restore" "$if_text"
+      check_block "$label" "$work/paths" "$work/key" "$work/restore" "$if_text" "$restore_seen"
       case $label in
         .github/actions/setup/action.yml\ *\ save\ elan) elan_save=$((elan_save + 1)) ;;
         .github/actions/setup/action.yml\ *\ restore\ elan) elan_restore=$((elan_restore + 1)) ;;
@@ -298,13 +307,70 @@ if grep -q lean-toolchain "$work/comment-blocks"; then
   fail "comment-only.yml setup save: hashFiles in a trailing comment was accepted"
 fi
 
-awk '
-  /name: Drop restored cheat and mutant logs/ { hit = 1 }
-  hit && /if: always\(\)/ { always = 1 }
-  hit && /run: rm -rf \.lake\/cheats \.lake\/mutants/ { run = 1 }
-  END { exit !(hit && always && run) }
-' "$root/.github/actions/setup/action.yml" \
+cleanup_drops() {
+  awk '
+    /name: Drop restored cheat and mutant logs/ { hit = 1 }
+    hit && /if: always\(\)/ { always = 1 }
+    hit && /run: rm -rf \.lake\/cheats \.lake\/mutants$/ { run = 1 }
+    END { exit !(hit && always && run) }
+  ' "$1"
+}
+cleanup_drops "$root/.github/actions/setup/action.yml" \
   || fail "setup action does not drop restored cheat and mutant logs"
+cat >"$work/cleanup-prefix.yml" <<'EOF'
+    - name: Drop restored cheat and mutant logs
+      if: always()
+      run: rm -rf .lake/cheats .lake/mutants-old
+EOF
+cleanup_drops "$work/cleanup-prefix.yml" \
+  && fail "setup action cleanup accepts a mutants-old prefix"
+
+scan_fixture() {
+  local blocks=$1
+  local label="" section="" if_text="" line seen=0
+  while IFS= read -r line || [ -n "$line" ]; do
+    case $line in
+      BLOCK$'\t'*)
+        label=${line#BLOCK$'\t'}
+        section=""
+        if_text=""
+        seen=0
+        : >"$work/fx-paths"
+        : >"$work/fx-key"
+        : >"$work/fx-restore"
+        ;;
+      PATHS|KEY|RESTORE|IF) section=$line ;;
+      RESTORE_SEEN) seen=1 ;;
+      END)
+        check_block "$label" "$work/fx-paths" "$work/fx-key" "$work/fx-restore" "$if_text" "$seen"
+        ;;
+      *)
+        case $section in
+          PATHS) printf '%s\n' "$line" >>"$work/fx-paths" ;;
+          KEY) printf '%s\n' "$line" >>"$work/fx-key" ;;
+          RESTORE) printf '%s\n' "$line" >>"$work/fx-restore" ;;
+          IF) if_text=$line ;;
+          *) fail "unexpected cache-block line: $line" ;;
+        esac
+        ;;
+    esac
+  done <"$blocks"
+}
+
+cat >"$work/elan-restore-keys.yml" <<'EOF'
+    - uses: actions/cache/restore@v4
+      if: inputs.cache == 'true' && (inputs.save != 'true' || github.event_name != 'push' || github.ref != 'refs/heads/main')
+      with:
+        path: ~/.elan
+        key: elan-${{ hashFiles('.github/scripts/install-elan.sh', 'eval/diff/lean-toolchain', 'eval/mutants/lean-toolchain', 'eval/score/lean-toolchain', 'examples/acme/lean-toolchain', 'lean-toolchain') }}
+        restore-keys: elan-
+EOF
+read_blocks "$work/elan-restore-keys.yml" ".github/actions/setup/action.yml" >"$work/elan-restore-blocks"
+status=0
+out=$(scan_fixture "$work/elan-restore-blocks" 2>&1) || status=$?
+[ "$status" -ne 0 ] || fail "elan restore-keys: elan- was accepted"
+printf '%s\n' "$out" | grep -F -q "elan cache has restore-keys" \
+  || fail "elan restore-keys: elan- failed for another reason: $out"
 
 file_n=$(wc -l <"$work/expected" | tr -d ' ')
 elan_n=$(wc -l <"$work/expected-elan-files" | tr -d ' ')
