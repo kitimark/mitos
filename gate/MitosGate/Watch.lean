@@ -3,12 +3,17 @@ import MitosGate.Watch.Time
 import MitosGate.Watch.Route
 import MitosGate.Watch.Voice
 import MitosGate.Watch.Observe
+import MitosGate.Watch.KeyMap
+import MitosGate.Watch.View
+import MitosGate.Watch.View.Health
 
 namespace MitosGate.WatchAudit
 
 open Lean
 
-def predicates : List Name := [``MitosGate.Watch.SafeSegment]
+def predicates : List Name :=
+  [``MitosGate.Watch.SafeSegment, ``MitosGate.Watch.KeyMap.WF, ``MitosGate.Watch.KeyMap.Equiv,
+    ``MitosGate.Watch.View.WF, ``MitosGate.Watch.View.Equiv, ``MitosGate.Watch.HeadRead.alone]
 
 def propArity? (type : Expr) : Meta.MetaM (Option Nat) :=
   Meta.forallTelescopeReducing type fun xs body => do
