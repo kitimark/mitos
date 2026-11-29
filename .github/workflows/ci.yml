@@ -116,12 +116,6 @@ jobs:
           cancel_runs_whose_head_differs
           # end-cancel-superseded-body
 
-  # Today's gate body, without the corpus and without the spec-label step.
-  # #164 replaces the script-test steps in place. #168's setup action replaces
-  # the inline elan, bubblewrap and cache steps. Only this job saves the Lean
-  # cache, and only on a push to main, so a shard's smaller .lake cannot win
-  # the save. #167's pin check is not here; it belongs on gate, first after
-  # checkout, once that change lands.
   checks:
     if: >-
       github.event_name == 'push' ||
@@ -194,60 +188,11 @@ jobs:
       - name: A force-added file under .lake fails that check
         run: .github/scripts/no-tracked-lake.test.sh
 
-      # Restore on a pull request. Save on a push to main, which is the only
-      # push this workflow runs. #168 turns this pair into the setup action.
-      - uses: actions/cache/restore@v4
-        if: github.event_name != 'push'
-        with:
-          path: |
-            ~/.elan
-            .lake
-            core/.lake
-            examples/acme/.lake
-            eval/score/.lake
-            eval/mutants/.lake
-          key: lean-${{ hashFiles('core/lake-manifest.json', 'eval/diff/lake-manifest.json', 'eval/diff/lean-toolchain', 'eval/mutants/lake-manifest.json', 'eval/mutants/lean-toolchain', 'eval/score/lake-manifest.json', 'eval/score/lean-toolchain', 'examples/acme/lake-manifest.json', 'examples/acme/lean-toolchain', 'lake-manifest.json', 'lean-toolchain') }}-${{ github.sha }}
-          restore-keys: lean-${{ hashFiles('core/lake-manifest.json', 'eval/diff/lake-manifest.json', 'eval/diff/lean-toolchain', 'eval/mutants/lake-manifest.json', 'eval/mutants/lean-toolchain', 'eval/score/lake-manifest.json', 'eval/score/lean-toolchain', 'examples/acme/lake-manifest.json', 'examples/acme/lean-toolchain', 'lake-manifest.json', 'lean-toolchain') }}-
+      - uses: ./.github/actions/setup
 
-      - uses: actions/cache@v4
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        with:
-          path: |
-            ~/.elan
-            .lake
-            core/.lake
-            examples/acme/.lake
-            eval/score/.lake
-            eval/mutants/.lake
-          key: lean-${{ hashFiles('core/lake-manifest.json', 'eval/diff/lake-manifest.json', 'eval/diff/lean-toolchain', 'eval/mutants/lake-manifest.json', 'eval/mutants/lean-toolchain', 'eval/score/lake-manifest.json', 'eval/score/lean-toolchain', 'examples/acme/lake-manifest.json', 'examples/acme/lean-toolchain', 'lake-manifest.json', 'lean-toolchain') }}-${{ github.sha }}
-          restore-keys: lean-${{ hashFiles('core/lake-manifest.json', 'eval/diff/lake-manifest.json', 'eval/diff/lean-toolchain', 'eval/mutants/lake-manifest.json', 'eval/mutants/lean-toolchain', 'eval/score/lake-manifest.json', 'eval/score/lean-toolchain', 'examples/acme/lake-manifest.json', 'examples/acme/lean-toolchain', 'lake-manifest.json', 'lean-toolchain') }}-
-
-      # #168's setup action owns this rm. A restored .lake can hold another run's logs.
       - name: Drop restored cheat and mutant logs
         if: always()
         run: rm -rf .lake/cheats .lake/mutants
-
-      - name: Install elan if the cache has none (pinned, checked, retried)
-        run: .github/scripts/install-elan.sh
-
-      - name: Cache key and folder of the pinned bubblewrap .deb
-        id: bwrap
-        run: .github/scripts/install-bubblewrap.sh --cache-key >> "$GITHUB_OUTPUT"
-
-      - name: Restore the pinned bubblewrap .deb (saved at the end of a job that downloaded it)
-        uses: actions/cache@v4
-        with:
-          path: ${{ steps.bwrap.outputs.dir }}
-          key: ${{ steps.bwrap.outputs.key }}
-
-      - name: Install bubblewrap (sandbox for lake comparator)
-        run: |
-          .github/scripts/install-bubblewrap.sh
-          # Ubuntu 24.04 restricts unprivileged user namespaces through AppArmor; bwrap needs them.
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-
-      - name: Install the Lean toolchains from lean-toolchain (retried; no download on a cache hit)
-        run: .github/scripts/install-toolchains.sh
 
       - name: Build core and gate
         run: lake build
@@ -357,43 +302,13 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+      - uses: ./.github/actions/setup
         with:
-          path: |
-            ~/.elan
-            .lake
-            core/.lake
-            examples/acme/.lake
-            eval/score/.lake
-            eval/mutants/.lake
-          key: lean-${{ hashFiles('core/lake-manifest.json', 'eval/diff/lake-manifest.json', 'eval/diff/lean-toolchain', 'eval/mutants/lake-manifest.json', 'eval/mutants/lean-toolchain', 'eval/score/lake-manifest.json', 'eval/score/lean-toolchain', 'examples/acme/lake-manifest.json', 'examples/acme/lean-toolchain', 'lake-manifest.json', 'lean-toolchain') }}-${{ github.sha }}
-          restore-keys: lean-${{ hashFiles('core/lake-manifest.json', 'eval/diff/lake-manifest.json', 'eval/diff/lean-toolchain', 'eval/mutants/lake-manifest.json', 'eval/mutants/lean-toolchain', 'eval/score/lake-manifest.json', 'eval/score/lean-toolchain', 'examples/acme/lake-manifest.json', 'examples/acme/lean-toolchain', 'lake-manifest.json', 'lean-toolchain') }}-
+          save: "false"
 
       - name: Drop restored cheat and mutant logs
         if: always()
         run: rm -rf .lake/cheats .lake/mutants
-
-      - name: Install elan if the cache has none (pinned, checked, retried)
-        run: .github/scripts/install-elan.sh
-
-      - name: Cache key and folder of the pinned bubblewrap .deb
-        id: bwrap
-        run: .github/scripts/install-bubblewrap.sh --cache-key >> "$GITHUB_OUTPUT"
-
-      - name: Restore the pinned bubblewrap .deb (saved at the end of a job that downloaded it)
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
-        with:
-          path: ${{ steps.bwrap.outputs.dir }}
-          key: ${{ steps.bwrap.outputs.key }}
-
-      - name: Install bubblewrap (sandbox for lake comparator)
-        run: |
-          .github/scripts/install-bubblewrap.sh
-          # Ubuntu 24.04 restricts unprivileged user namespaces through AppArmor; bwrap needs them.
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-
-      - name: Install the Lean toolchains from lean-toolchain (retried; no download on a cache hit)
-        run: .github/scripts/install-toolchains.sh
 
       - name: Build core and gate
         run: lake build
@@ -473,43 +388,13 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - uses: actions/cache/restore@v4
+      - uses: ./.github/actions/setup
         with:
-          path: |
-            ~/.elan
-            .lake
-            core/.lake
-            examples/acme/.lake
-            eval/score/.lake
-            eval/mutants/.lake
-          key: lean-${{ hashFiles('core/lake-manifest.json', 'eval/diff/lake-manifest.json', 'eval/diff/lean-toolchain', 'eval/mutants/lake-manifest.json', 'eval/mutants/lean-toolchain', 'eval/score/lake-manifest.json', 'eval/score/lean-toolchain', 'examples/acme/lake-manifest.json', 'examples/acme/lean-toolchain', 'lake-manifest.json', 'lean-toolchain') }}-${{ github.sha }}
-          restore-keys: lean-${{ hashFiles('core/lake-manifest.json', 'eval/diff/lake-manifest.json', 'eval/diff/lean-toolchain', 'eval/mutants/lake-manifest.json', 'eval/mutants/lean-toolchain', 'eval/score/lake-manifest.json', 'eval/score/lean-toolchain', 'examples/acme/lake-manifest.json', 'examples/acme/lean-toolchain', 'lake-manifest.json', 'lean-toolchain') }}-
+          save: "false"
 
       - name: Drop restored cheat and mutant logs
         if: always()
         run: rm -rf .lake/cheats .lake/mutants
-
-      - name: Install elan if the cache has none (pinned, checked, retried)
-        run: .github/scripts/install-elan.sh
-
-      - name: Cache key and folder of the pinned bubblewrap .deb
-        id: bwrap
-        run: .github/scripts/install-bubblewrap.sh --cache-key >> "$GITHUB_OUTPUT"
-
-      - name: Restore the pinned bubblewrap .deb (saved at the end of a job that downloaded it)
-        uses: actions/cache@v4
-        with:
-          path: ${{ steps.bwrap.outputs.dir }}
-          key: ${{ steps.bwrap.outputs.key }}
-
-      - name: Install bubblewrap (sandbox for lake comparator)
-        run: |
-          .github/scripts/install-bubblewrap.sh
-          # Ubuntu 24.04 restricts unprivileged user namespaces through AppArmor; bwrap needs them.
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-
-      - name: Install the Lean toolchains from lean-toolchain (retried; no download on a cache hit)
-        run: .github/scripts/install-toolchains.sh
 
       - name: Build core and gate
         run: lake build
@@ -558,44 +443,13 @@ jobs:
         with:
           persist-credentials: false
 
-      # Restore only. #168's setup action replaces these inline steps.
-      - uses: actions/cache/restore@v4
+      - uses: ./.github/actions/setup
         with:
-          path: |
-            ~/.elan
-            .lake
-            core/.lake
-            examples/acme/.lake
-            eval/score/.lake
-            eval/mutants/.lake
-          key: lean-${{ hashFiles('core/lake-manifest.json', 'eval/diff/lake-manifest.json', 'eval/diff/lean-toolchain', 'eval/mutants/lake-manifest.json', 'eval/mutants/lean-toolchain', 'eval/score/lake-manifest.json', 'eval/score/lean-toolchain', 'examples/acme/lake-manifest.json', 'examples/acme/lean-toolchain', 'lake-manifest.json', 'lean-toolchain') }}-${{ github.sha }}
-          restore-keys: lean-${{ hashFiles('core/lake-manifest.json', 'eval/diff/lake-manifest.json', 'eval/diff/lean-toolchain', 'eval/mutants/lake-manifest.json', 'eval/mutants/lean-toolchain', 'eval/score/lake-manifest.json', 'eval/score/lean-toolchain', 'examples/acme/lake-manifest.json', 'examples/acme/lean-toolchain', 'lake-manifest.json', 'lean-toolchain') }}-
+          save: "false"
 
       - name: Drop restored cheat and mutant logs
         if: always()
         run: rm -rf .lake/cheats .lake/mutants
-
-      - name: Install elan if the cache has none (pinned, checked, retried)
-        run: .github/scripts/install-elan.sh
-
-      - name: Cache key and folder of the pinned bubblewrap .deb
-        id: bwrap
-        run: .github/scripts/install-bubblewrap.sh --cache-key >> "$GITHUB_OUTPUT"
-
-      - name: Restore the pinned bubblewrap .deb (saved at the end of a job that downloaded it)
-        uses: actions/cache@v4
-        with:
-          path: ${{ steps.bwrap.outputs.dir }}
-          key: ${{ steps.bwrap.outputs.key }}
-
-      - name: Install bubblewrap (sandbox for lake comparator)
-        run: |
-          .github/scripts/install-bubblewrap.sh
-          # Ubuntu 24.04 restricts unprivileged user namespaces through AppArmor; bwrap needs them.
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-
-      - name: Install the Lean toolchains from lean-toolchain (retried; no download on a cache hit)
-        run: .github/scripts/install-toolchains.sh
 
       - name: Build core and gate
         run: lake build

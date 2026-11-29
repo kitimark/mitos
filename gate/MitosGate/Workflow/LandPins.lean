@@ -62,12 +62,18 @@ private def host (d : Doc) (job minutes : String) : Bool :=
   nodeAt d (jp job [.key "runs-on"]) (.text "ubuntu-24.04") &&
   nodeAt d (jp job [.key "timeout-minutes"]) (.text minutes)
 
-private def cachePrefix : String :=
-  "lean-${{ hashFiles('core/lake-manifest.json', 'eval/diff/lake-manifest.json', 'eval/diff/lean-toolchain', 'eval/mutants/lake-manifest.json', 'eval/mutants/lean-toolchain', 'eval/score/lake-manifest.json', 'eval/score/lean-toolchain', 'examples/acme/lake-manifest.json', 'examples/acme/lean-toolchain', 'lake-manifest.json', 'lean-toolchain') }}-"
+private def elanKey : String :=
+  "elan-${{ hashFiles('.github/scripts/install-elan.sh', 'eval/diff/lean-toolchain', 'eval/mutants/lean-toolchain', 'eval/score/lean-toolchain', 'examples/acme/lean-toolchain', 'lean-toolchain') }}"
 
-private def cacheInputs : Node := .map [
-  ("path", .text "~/.elan\n.lake\ncore/.lake\nexamples/acme/.lake\neval/score/.lake\neval/mutants/.lake\n"),
-  ("key", .text (cachePrefix ++ "${{ github.sha }}")), ("restore-keys", .text cachePrefix)]
+private def lakePrefix : String :=
+  "lake-${{ hashFiles('core/lake-manifest.json', 'eval/diff/lake-manifest.json', 'eval/diff/lean-toolchain', 'eval/mutants/lake-manifest.json', 'eval/mutants/lean-toolchain', 'eval/score/lake-manifest.json', 'eval/score/lean-toolchain', 'examples/acme/lake-manifest.json', 'examples/acme/lean-toolchain', 'lake-manifest.json', 'lean-toolchain') }}-"
+
+private def elanInputs : Node := .map [
+  ("path", .text "~/.elan"), ("key", .text elanKey)]
+
+private def lakeInputs : Node := .map [
+  ("path", .text ".lake\ncore/.lake\nexamples/acme/.lake\neval/score/.lake\neval/mutants/.lake\n"),
+  ("key", .text (lakePrefix ++ "${{ github.sha }}")), ("restore-keys", .text lakePrefix)]
 
 private def topology (d : Doc) : Bool :=
   keysAt d [] ["name", "on", "permissions", "env", "jobs"] &&
@@ -96,7 +102,7 @@ private def decideJob (d : Doc) : Bool :=
   keyless d "decide" &&
   forbidden d "decide" ["write", "environment", "github-app-token", "app-id", "private-key", "id-token"] &&
   (match seqAt? d (jp "decide" [.key "steps"]) with
-    | some steps => steps.length == 9
+    | some steps => steps.length == 10
     | none => false) &&
   nodeAt d (sp "decide" 0) (.map [("id", .text "t0"), ("run", .text "echo \"at=$(date +%s)\" >> \"$GITHUB_OUTPUT\"")]) &&
   nodeAt d (sp "decide" 1) (.map [
@@ -104,11 +110,14 @@ private def decideJob (d : Doc) : Bool :=
     ("with", .map [("fetch-depth", .text "0"), ("persist-credentials", .text "false")])]) &&
   keysAt d (sp "decide" 2) ["uses", "with"] &&
   nodeAt d (sp "decide" 2 [.key "uses"]) (.text "actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830") &&
-  nodeAt d (sp "decide" 2 [.key "with"]) cacheInputs &&
-  nodeAt d (sp "decide" 3) (.map [("run", .text ".github/scripts/install-elan.sh")]) &&
-  nodeAt d (sp "decide" 4) (.map [("run", .text ".github/scripts/install-toolchains.sh")]) &&
-  nodeAt d (sp "decide" 5) (.map [("run", .text "lake build mitos-gate")]) &&
-  nodeAt d (sp "decide" 6) (.map [
+  nodeAt d (sp "decide" 2 [.key "with"]) elanInputs &&
+  keysAt d (sp "decide" 3) ["uses", "with"] &&
+  nodeAt d (sp "decide" 3 [.key "uses"]) (.text "actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830") &&
+  nodeAt d (sp "decide" 3 [.key "with"]) lakeInputs &&
+  nodeAt d (sp "decide" 4) (.map [("run", .text ".github/scripts/install-elan.sh")]) &&
+  nodeAt d (sp "decide" 5) (.map [("run", .text ".github/scripts/install-toolchains.sh")]) &&
+  nodeAt d (sp "decide" 6) (.map [("run", .text "lake build mitos-gate")]) &&
+  nodeAt d (sp "decide" 7) (.map [
     ("name", .text "Decide"), ("id", .text "decide"),
     ("env", .map [("GH_TOKEN", .text "${{ github.token }}"),
       ("LAND_T0", .text "${{ steps.t0.outputs.at }}"),
@@ -118,12 +127,12 @@ private def decideJob (d : Doc) : Bool :=
       ("LAND_EVENT_PR", .text "${{ github.event.issue.number }}"),
       ("LAND_EVENT_COMMENT", .text "${{ github.event.comment.id }}")]),
     ("run", .text ".github/scripts/land-decide.sh \"$GITHUB_REPOSITORY\" \"$LAND_PROVENANCE_ISSUE\" \"$RUNNER_TEMP/land\"")]) &&
-  nodeAt d (sp "decide" 7) (.map [
+  nodeAt d (sp "decide" 8) (.map [
     ("if", .text "always()"),
     ("uses", .text "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02"),
     ("with", .map [("name", .text "land-record-${{ github.run_id }}-${{ github.run_attempt }}"),
       ("path", .text "${{ runner.temp }}/land/record.json"), ("retention-days", .text "90")])]) &&
-  nodeAt d (sp "decide" 8) (.map [
+  nodeAt d (sp "decide" 9) (.map [
     ("if", .text "always()"),
     ("uses", .text "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02"),
     ("with", .map [("name", .text "land-reads-${{ github.run_id }}-${{ github.run_attempt }}"),
@@ -178,7 +187,7 @@ private def report (d : Doc) : Bool :=
 
 private def globalScope (d : Doc) : Bool :=
   nodeAt d [.key "env"] (.map [("LAND_MERGE", .text "on")]) &&
-  onlyRefs d (has "github.token") [sp "decide" 6 [.key "env", .key "GH_TOKEN"],
+  onlyRefs d (has "github.token") [sp "decide" 7 [.key "env", .key "GH_TOKEN"],
     sp "apply" 2 [.key "env", .key "GH_TOKEN"], sp "report" 1 [.key "env", .key "GH_TOKEN"]] &&
   onlyRefs d (has "steps.app.outputs.token") [sp "apply" 2 [.key "env", .key "LAND_MERGE_TOKEN"]] &&
   onlyRefs d (hasIdentifierCI "secrets") [sp "apply" 1 [.key "with", .key "private-key"]] &&
@@ -195,10 +204,10 @@ private def globalScope (d : Doc) : Bool :=
   d.leaves.all (fun leaf => match leaf.value with
     | .text value => !callsGh value &&
       (!(has "${{" value && has "github.event." value) ||
-        [sp "decide" 6 [.key "env", .key "LAND_EVENT_HEAD"],
-         sp "decide" 6 [.key "env", .key "LAND_EVENT_CONCLUSION"],
-         sp "decide" 6 [.key "env", .key "LAND_EVENT_PR"],
-         sp "decide" 6 [.key "env", .key "LAND_EVENT_COMMENT"]].contains leaf.path)
+        [sp "decide" 7 [.key "env", .key "LAND_EVENT_HEAD"],
+         sp "decide" 7 [.key "env", .key "LAND_EVENT_CONCLUSION"],
+         sp "decide" 7 [.key "env", .key "LAND_EVENT_PR"],
+         sp "decide" 7 [.key "env", .key "LAND_EVENT_COMMENT"]].contains leaf.path)
     | _ => true) && Workflow.placementOk d
 
 def applyCondition (d : Doc) : Bool := decide (d.scalarAt? applyPath = some (.text applyIf))
