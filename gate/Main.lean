@@ -53,7 +53,7 @@ def usage : String := s!"usage:
   mitos-gate lock-models --workspace <dir> [--check]
                                                  write or check <dir>/models.lock, as gate 0 reads the models
   mitos-gate accept --workspace <dir> --plugin <Name> --model <Module.const>
-                    [--plugin-file <f>] [--paranoid] [--record] [--keep] [--skip-lint]
+                    [--plugin-file <f>] [--paranoid] [--record] [--keep] [--skip-lint] [--lint-only]
   mitos-gate runlog [--base <dir>] --head <dir>   run-log records parse, one per (task, role, attempt),
                                                  each record file named by its key; with --base, every
                                                  day file equals the base and every base record file
@@ -113,6 +113,7 @@ partial def parseAccept (args : List String) (c : Accept.Config) : Except String
   | "--record" :: rest => parseAccept rest { c with record := true }
   | "--keep" :: rest => parseAccept rest { c with keep := true }
   | "--skip-lint" :: rest => parseAccept rest { c with skipLint := true }
+  | "--lint-only" :: rest => parseAccept rest { c with lintOnly := true }
   | a :: _ => .error s!"unknown argument {a}"
 
 def lockHeaderStatus : IO UInt32 := do
@@ -242,6 +243,9 @@ def cli (args : List String) : IO UInt32 := do
     | .ok c =>
       if c.workspace.toString.isEmpty || c.plugin.isEmpty || c.model.isEmpty then
         IO.eprintln usage; return 2
+      if c.lintOnly && c.skipLint then
+        IO.eprintln (ciLine "--lint-only cannot be combined with --skip-lint")
+        return 2
       Accept.runAccept c
   | "runlog" :: rest => RunLog.cli rest usage
   | "content-id" :: rest => ContentId.cli rest usage

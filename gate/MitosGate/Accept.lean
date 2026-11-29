@@ -16,6 +16,7 @@ structure Config where
   pluginFile : Option System.FilePath := none
   paranoid   : Bool := false
   skipLint   : Bool := false
+  lintOnly   : Bool := false
   record     : Bool := false
   keep       : Bool := false
 
@@ -729,13 +730,16 @@ def runAccept (c : Config) : IO UInt32 := do
   let gates : GateM (IO Unit) := do
     let i ← atGate .provenance (provenance c pluginFile)
     atGate .lint (lint c pluginFile i)
-    let chal := challenge c.plugin i.models.model
-    let adequacyChal := adequacyChallenge i.models
-    judge c i chal adequacyChal
-    return writeRecord c i chal adequacyChal
+    if c.lintOnly then
+      return (pure ())
+    else do
+      let chal := challenge c.plugin i.models.model
+      let adequacyChal := adequacyChallenge i.models
+      judge c i chal adequacyChal
+      return writeRecord c i chal adequacyChal
   let ended : RunEnd ← match ← gates.run with
     | .ok record =>
-      if c.record then
+      if c.record && !c.lintOnly then
         try record; pure .accepted
         catch e => pure (.unrecorded (toString e))
       else pure .accepted

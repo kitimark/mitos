@@ -390,6 +390,9 @@ jobs:
       - name: Build core and gate
         run: lake build
 
+      - name: Judged files pass gate 1 before any build
+        run: .github/scripts/accept-plugins.sh --lint-only
+
       - name: Example workspace builds
         run: cd examples/acme && lake build
 
