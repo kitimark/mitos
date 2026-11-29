@@ -21,7 +21,7 @@ structure Ctx where
   requiresSpec : Bool
   apps : List (String × String) := Speech.apps
 
-def delegates : List Teammate := []
+def delegates : List Teammate := [⟨"claude", "orchestrator"⟩]
 
 inductive Why
   | notOwner | unknownApp | noRecord | malformed | notLand | wrongTask | wrongProvider
