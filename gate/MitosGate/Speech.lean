@@ -70,6 +70,36 @@ theorem agentLandMergesWhenDelegated :
     stepOf [app "claude" 105 5 "notes",
       app "claude" 111 11 (fence (landBy "claude" "worker" 7 hC))] [worker] = .merge hC := by
   decide +kernel
+
+def orchestrator : Teammate := ⟨"claude", "orchestrator"⟩
+
+def stepAs (who : Teammate) (cs : List Comment) (paths : List String := ["README.md"]) : Step :=
+  let o := { obs (words ctx cs pushes true).1 with paths := some paths }
+  step who (queueOf [o]) o
+
+theorem theOrchestratorIsTheDelegate : delegates = [orchestrator] := rfl
+theorem orchestratorRecordOffKeptPathsMerges :
+    stepAs orchestrator [app "claude" 111 11 (fence (landBy "claude" "orchestrator" 7 hC))] =
+      .merge hC := by decide +kernel
+theorem orchestratorEntersWithNoRecord : stepAs orchestrator [] = .enter hC := by decide +kernel
+theorem undelegatedRecordIsNoEntry :
+    stepAs worker [app "claude" 111 11 (fence (landBy "claude" "worker" 7 hC))] =
+      .stop .noEntry := by decide +kernel
+theorem orchestratorRecordOnAKeptPathIsNoEntry :
+    stepAs orchestrator [app "claude" 111 11 (fence (landBy "claude" "orchestrator" 7 hC))]
+      [".claude/scripts/land.sh"] = .stop .noEntry := by decide +kernel
+theorem grokRecordAsTheOrchestratorIsNoEntry :
+    stepAs worker [app "cursor" 111 11 ("```mitos-protocol\n" ++
+      landBy "grok" "orchestrator" 7 hC ++ "\n```")] = .stop .noEntry := by decide +kernel
+theorem ownerLandOffKeptPathsMergesForTheOrchestrator :
+    stepAs orchestrator [typed 112 12 "/land"] = .merge hC := by decide +kernel
+theorem ownerLandOnAKeptPathIsPresentedToTheOrchestrator :
+    stepAs orchestrator [typed 112 12 "/land"] [".claude/scripts/land.sh"] = .present hC := by
+  decide +kernel
+theorem landShRecordIsTheOrchestratorsWord :
+    readOf (app "claude" 111 11 ("```mitos-protocol\n" ++ landBy "claude" "orchestrator" 7 hC ++
+      "\n```\n" ++ claudeFooter)) = .agent orchestrator hC := by decide +kernel
+
 theorem agentLandAfterAnEditHolds :
     stepOf [edited (app "claude" 105 5 "notes") 10,
       app "claude" 111 11 (fence (landBy "claude" "worker" 7 hC))] [worker] = .stop .held := by

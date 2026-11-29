@@ -14,7 +14,7 @@ open Lean in
         (`MitosGate.Provenance.Fixture).isPrefixOf n) && c.isTheorem then acc.push n else acc) #[]
   if fixtures.isEmpty then throwError "no fixture theorem found"
   for n in [``failedReadHolds, ``enforcedNeedsProtection, ``updatableNeedsTheGuard,
-      ``unreadFilesAreKept, ``onlyTheOwnerQueues, ``greenIsTheNewestGateRun,
+      ``unreadFilesAreKept, ``onlyTheOwnerOrADelegateQueues, ``greenIsTheNewestGateRun,
       ``specMergeNamesItsCommit,
       ``pushesAreTheActivity, ``verdictsFromTheSource, ``restNeedsSourceGuard,
       ``Provenance.projectionPreservesEvents, ``Provenance.admittedRequiredHasEffort,

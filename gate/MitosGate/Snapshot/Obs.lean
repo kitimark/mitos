@@ -101,8 +101,9 @@ def UpdatableNeedsTheGuard : Prop :=
 def UnreadFilesAreKept : Prop :=
   ∀ g p r x, r.files = none → (obs g p r x).kept = true ∧ (obs g p r x).critical = true
 
-def OnlyTheOwnerQueues : Prop :=
-  ∀ g p r x, ∀ e ∈ (obs g p r x).entries, e.lander = .owner
+def OnlyTheOwnerOrADelegateQueues : Prop :=
+  ∀ g p r x, ∀ e ∈ (obs g p r x).entries, e.lander = .owner ∨
+    ∃ t, e.lander = .agent t ∧ t ∈ Speech.delegates ∧ (obs g p r x).kept = false
 
 def PushesAreTheActivity : Prop :=
   ∀ g p r x, (obs g p r x).pushes ≠ [] →
@@ -263,13 +264,14 @@ theorem unreadFilesAreKept : UnreadFilesAreKept := by
   intro g p r x h
   simp [obs_projection, sourceObs, Obs.kept, Obs.critical, h]
 
-theorem onlyTheOwnerQueues : OnlyTheOwnerQueues := by
+theorem onlyTheOwnerOrADelegateQueues : OnlyTheOwnerOrADelegateQueues := by
   intro g p r x e he
   cases hl : e.lander with
-  | owner => rfl
+  | owner => exact .inl rfl
   | agent t =>
-    have := (Land.onlyMergersQueue _ e t he hl).2
-    simp [obs_projection, sourceObs, Speech.delegates] at this
+    obtain ⟨hk, hd⟩ := Land.onlyMergersQueue _ e t he hl
+    rw [obs_projection] at hd
+    exact .inr ⟨t, rfl, hd, hk⟩
 
 theorem pushesAreTheActivity : PushesAreTheActivity := by
   intro g p r x h
