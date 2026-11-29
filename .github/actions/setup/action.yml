@@ -1,26 +1,57 @@
 name: setup
-description: Restore the build cache (optional), then install elan (only if the cache has none), the Lean toolchains, and bubblewrap (the sandbox for lake comparator).
+description: Restore the Lean caches (optional), then install elan (only if the cache has none), the Lean toolchains, and bubblewrap (the sandbox for lake comparator).
 
 inputs:
   cache:
-    description: Restore and save the build cache. The key hashes every tracked lean-toolchain and lake-manifest.json.
+    description: Restore the elan and lake caches. Save them on a push to main when save is true.
+    default: "true"
+  save:
+    description: Save the Lean caches on a push to main. false restores only, including on that push.
     default: "true"
 
 runs:
   using: composite
   steps:
-    - if: inputs.cache == 'true'
-      uses: actions/cache@v4
+    - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      if: inputs.cache == 'true' && inputs.save == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+      with:
+        path: ~/.elan
+        key: elan-${{ hashFiles('.github/scripts/install-elan.sh', 'eval/diff/lean-toolchain', 'eval/mutants/lean-toolchain', 'eval/score/lean-toolchain', 'examples/acme/lean-toolchain', 'lean-toolchain') }}
+
+    - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      if: inputs.cache == 'true' && (inputs.save != 'true' || github.event_name != 'push' || github.ref != 'refs/heads/main')
+      with:
+        path: ~/.elan
+        key: elan-${{ hashFiles('.github/scripts/install-elan.sh', 'eval/diff/lean-toolchain', 'eval/mutants/lean-toolchain', 'eval/score/lean-toolchain', 'examples/acme/lean-toolchain', 'lean-toolchain') }}
+
+    - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      if: inputs.cache == 'true' && inputs.save == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
       with:
         path: |
-          ~/.elan
           .lake
           core/.lake
           examples/acme/.lake
           eval/score/.lake
           eval/mutants/.lake
-        key: lean-${{ hashFiles('core/lake-manifest.json', 'eval/diff/lake-manifest.json', 'eval/diff/lean-toolchain', 'eval/mutants/lake-manifest.json', 'eval/mutants/lean-toolchain', 'eval/score/lake-manifest.json', 'eval/score/lean-toolchain', 'examples/acme/lake-manifest.json', 'examples/acme/lean-toolchain', 'lake-manifest.json', 'lean-toolchain') }}-${{ github.sha }}
-        restore-keys: lean-${{ hashFiles('core/lake-manifest.json', 'eval/diff/lake-manifest.json', 'eval/diff/lean-toolchain', 'eval/mutants/lake-manifest.json', 'eval/mutants/lean-toolchain', 'eval/score/lake-manifest.json', 'eval/score/lean-toolchain', 'examples/acme/lake-manifest.json', 'examples/acme/lean-toolchain', 'lake-manifest.json', 'lean-toolchain') }}-
+        key: lake-${{ hashFiles('core/lake-manifest.json', 'eval/diff/lake-manifest.json', 'eval/diff/lean-toolchain', 'eval/mutants/lake-manifest.json', 'eval/mutants/lean-toolchain', 'eval/score/lake-manifest.json', 'eval/score/lean-toolchain', 'examples/acme/lake-manifest.json', 'examples/acme/lean-toolchain', 'lake-manifest.json', 'lean-toolchain') }}-${{ github.sha }}
+        restore-keys: lake-${{ hashFiles('core/lake-manifest.json', 'eval/diff/lake-manifest.json', 'eval/diff/lean-toolchain', 'eval/mutants/lake-manifest.json', 'eval/mutants/lean-toolchain', 'eval/score/lake-manifest.json', 'eval/score/lean-toolchain', 'examples/acme/lake-manifest.json', 'examples/acme/lean-toolchain', 'lake-manifest.json', 'lean-toolchain') }}-
+
+    - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      if: inputs.cache == 'true' && (inputs.save != 'true' || github.event_name != 'push' || github.ref != 'refs/heads/main')
+      with:
+        path: |
+          .lake
+          core/.lake
+          examples/acme/.lake
+          eval/score/.lake
+          eval/mutants/.lake
+        key: lake-${{ hashFiles('core/lake-manifest.json', 'eval/diff/lake-manifest.json', 'eval/diff/lean-toolchain', 'eval/mutants/lake-manifest.json', 'eval/mutants/lean-toolchain', 'eval/score/lake-manifest.json', 'eval/score/lean-toolchain', 'examples/acme/lake-manifest.json', 'examples/acme/lean-toolchain', 'lake-manifest.json', 'lean-toolchain') }}-${{ github.sha }}
+        restore-keys: lake-${{ hashFiles('core/lake-manifest.json', 'eval/diff/lake-manifest.json', 'eval/diff/lean-toolchain', 'eval/mutants/lake-manifest.json', 'eval/mutants/lean-toolchain', 'eval/score/lake-manifest.json', 'eval/score/lean-toolchain', 'examples/acme/lake-manifest.json', 'examples/acme/lean-toolchain', 'lake-manifest.json', 'lean-toolchain') }}-
+
+    - name: Drop restored cheat and mutant logs
+      if: always()
+      shell: bash
+      run: rm -rf .lake/cheats .lake/mutants
 
     - name: Install elan if the cache has none (pinned, checked, retried)
       shell: bash
@@ -32,7 +63,7 @@ runs:
       run: ${{ github.action_path }}/../../scripts/install-bubblewrap.sh --cache-key >> "$GITHUB_OUTPUT"
 
     - name: Restore the pinned bubblewrap .deb (saved at the end of a job that downloaded it)
-      uses: actions/cache@v4
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
       with:
         path: ${{ steps.bwrap.outputs.dir }}
         key: ${{ steps.bwrap.outputs.key }}

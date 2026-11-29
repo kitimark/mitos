@@ -83,7 +83,9 @@ with tempfile.TemporaryDirectory(prefix='workflow-pins-') as scratch:
             ('record-upload', upload, 'actions/upload-artifact@v4', 0),
             ('reads-upload', upload, 'actions/upload-artifact@v4', 1)]:
         case('floating-' + name, 'land.yml', lambda s, o=old, n=new, i=number: change(s, o, n, i), 'land.decide')
+    case('floating-cache-second', 'land.yml', lambda s: change(s, cache, 'actions/cache/restore@v4', 1), 'land.decide')
     case('wrong-sha', 'land.yml', lambda s: change(s, cache, 'actions/cache/restore@' + '0' * 40), 'land.decide')
+    case('wrong-sha-second', 'land.yml', lambda s: change(s, cache, 'actions/cache/restore@' + '0' * 40, 1), 'land.decide')
     case('checkout-credentials', 'land.yml', lambda s: change(s, '          persist-credentials: false', '          persist-credentials: true'), 'land.decide')
     case('decide-condition', 'land.yml', lambda s: change(s, "github.event.comment.user.login == github.repository_owner", 'true'), 'land.decide')
     for name, expression in [('token', "github['token']"), ('context', 'toJSON(github)'),
@@ -103,10 +105,16 @@ with tempfile.TemporaryDirectory(prefix='workflow-pins-') as scratch:
     for job, value, occurrence in [('decide', '15', 0), ('apply', '5', 0), ('report', '5', 1)]:
         case(job + '-timeout-context', 'land.yml', lambda s, v=value, i=occurrence: change(s,
              '    timeout-minutes: ' + v, '    timeout-minutes: ${{ toJSON(github) }}', i), 'land.' + job)
-    for name, anchor in [('path', '            ~/.elan'), ('key', '          key: lean-'),
-                          ('restore-key', '          restore-keys: lean-')]:
-        case('cache-' + name + '-context', 'land.yml', lambda s, a=anchor: change(s,
-             a, a.replace('~/.elan', "${{ github['token'] }}").replace('lean-', "${{ github['token'] }}lean-")), 'land.decide')
+    def poison(anchor):
+        return (anchor
+                .replace('~/.elan', "${{ github['token'] }}")
+                .replace('elan-', "${{ github['token'] }}elan-")
+                .replace('lake-', "${{ github['token'] }}lake-"))
+
+    for name, anchor in [('path', '            ~/.elan'), ('elan-key', '          key: elan-'),
+                          ('lake-key', '          key: lake-'),
+                          ('restore-key', '          restore-keys: lake-')]:
+        case('cache-' + name + '-context', 'land.yml', lambda s, a=anchor: change(s, a, poison(a)), 'land.decide')
     case('apply-output-context', 'land.yml', lambda s: change(s,
          '      outcome: ${{ steps.apply.outputs.outcome }}', '      outcome: ${{ toJSON(github) }}'), 'land.apply')
     case('report-condition-context', 'land.yml', lambda s: change(s,

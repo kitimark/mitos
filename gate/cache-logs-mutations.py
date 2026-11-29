@@ -32,9 +32,9 @@ with tempfile.TemporaryDirectory(prefix="cache-logs-mutations-") as tmp:
                 parsed = subprocess.run([str(BIN), "workflow", "parse", str(file)],
                                         capture_output=True, text=True, timeout=20)
                 assert parsed.returncode == 0, (mutation, parsed)
-                predecessor = {"checks": "actions/cache@v4",
-                               "checks-eval": "actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830",
-                               "cheat-shard": "actions/cache/restore@v4", "gate-tests": "actions/cache/restore@v4",
+                predecessor = {"checks": "./.github/actions/setup",
+                               "checks-eval": "./.github/actions/setup",
+                               "cheat-shard": "./.github/actions/setup", "gate-tests": "./.github/actions/setup",
                                "full": "./.github/actions/setup"}[job]
                 out = subprocess.run([str(CHECK), str(file), job, predecessor],
                                      capture_output=True, text=True, timeout=30)

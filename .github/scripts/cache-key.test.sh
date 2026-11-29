@@ -22,8 +22,15 @@ if ! cmp -s "$work/found-toolchains" "$work/listed-toolchains"; then
   fail "toolchain list differs from toolchain_files_to_install"
 fi
 
-cat >"$work/expected-paths" <<'EOF'
+sort -u "$work/listed-toolchains" >"$work/expected-elan-files"
+printf '%s\n' '.github/scripts/install-elan.sh' >>"$work/expected-elan-files"
+LC_ALL=C sort -o "$work/expected-elan-files" "$work/expected-elan-files"
+
+cat >"$work/expected-elan-paths" <<'EOF'
 ~/.elan
+EOF
+
+cat >"$work/expected-lake-paths" <<'EOF'
 .lake
 core/.lake
 examples/acme/.lake
@@ -31,7 +38,9 @@ eval/score/.lake
 eval/mutants/.lake
 EOF
 
-: >"$work/blocks"
+save_if="inputs.cache == 'true' && inputs.save == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'"
+restore_if="inputs.cache == 'true' && (inputs.save != 'true' || github.event_name != 'push' || github.ref != 'refs/heads/main')"
+
 read_blocks() {
   awk -v file="$2" '
     function strip(s,    q) {
@@ -51,14 +60,16 @@ read_blocks() {
       return out
     }
     function emit(    kind, label) {
-      if (!lean) return
+      if (prefix == "") return
       kind = (uses ~ /cache\/restore/) ? "restore" : "save"
       if (job == "") job = "setup"
-      label = file " " job " " kind
+      label = file " " job " " kind " " prefix
       printf "BLOCK\t%s\n", label
       printf "PATHS\n%s", paths
       printf "KEY\n%s", key_files
       printf "RESTORE\n%s", restore_files
+      if (if_text != "") printf "IF\n%s\n", if_text
+      else printf "IF\n"
       printf "END\n"
     }
     function reset() {
@@ -67,7 +78,8 @@ read_blocks() {
       paths = ""
       key_files = ""
       restore_files = ""
-      lean = 0
+      prefix = ""
+      if_text = ""
       in_paths = 0
       path_indent = 0
     }
@@ -83,11 +95,22 @@ read_blocks() {
       reset()
     }
     in_step && /uses:[[:space:]]*actions\/cache/ { uses = $0 }
+    in_step && /^[[:space:]]*if:[[:space:]]*/ {
+      if_text = $0
+      sub(/^[[:space:]]*if:[[:space:]]*/, "", if_text)
+      sub(/[[:space:]]#.*$/, "", if_text)
+      gsub(/^[[:space:]]+|[[:space:]]+$/, "", if_text)
+    }
     in_step && /^[[:space:]]*path:[[:space:]]*\|[[:space:]]*$/ {
       in_paths = 1
       match($0, /[^[:space:]]/)
       path_indent = RSTART
       next
+    }
+    in_step && /^[[:space:]]*path:[[:space:]]*[^|[:space:]]/ {
+      paths = $0
+      sub(/^[[:space:]]*path:[[:space:]]*/, "", paths)
+      paths = strip(paths) "\n"
     }
     in_step && in_paths {
       match($0, /[^[:space:]]/)
@@ -98,25 +121,92 @@ read_blocks() {
         next
       }
     }
-    in_step && /key:[[:space:]]*lean-/ {
-      lean = 1
+    in_step && /key:[[:space:]]*(elan|lake|lean)-/ {
+      if ($0 ~ /key:[[:space:]]*elan-/) prefix = "elan"
+      else if ($0 ~ /key:[[:space:]]*lake-/) prefix = "lake"
+      else prefix = "lean"
       key_files = hash_of($0)
     }
-    in_step && /restore-keys:[[:space:]]*lean-/ {
+    in_step && /restore-keys:[[:space:]]*(elan|lake|lean)-/ {
       restore_files = hash_of($0)
     }
     END { if (in_step) emit() }
   ' "$1"
 }
 
+check_block() {
+  local label=$1 paths=$2 key=$3 restore=$4 if_text=$5
+  local file kind prefix
+  file=${label%% *}
+  prefix=${label##* }
+  kind=${label#* }
+  kind=${kind#* }
+  kind=${kind%% *}
+  case $prefix in
+    elan)
+      if ! cmp -s "$work/expected-elan-files" "$key"; then
+        diff -u "$work/expected-elan-files" "$key" >&2 || true
+        fail "$label key: hash list differs from the toolchain files and install-elan.sh"
+      fi
+      if ! cmp -s "$work/expected-elan-paths" "$paths"; then
+        diff -u "$work/expected-elan-paths" "$paths" >&2 || true
+        fail "$label path list differs"
+      fi
+      [ ! -s "$restore" ] || fail "$label elan cache has restore-keys"
+      ;;
+    lake)
+      if ! cmp -s "$work/expected" "$key"; then
+        diff -u "$work/expected" "$key" >&2 || true
+        fail "$label key: hash list differs from git ls-files"
+      fi
+      if ! cmp -s "$work/expected" "$restore"; then
+        diff -u "$work/expected" "$restore" >&2 || true
+        fail "$label restore-keys: hash list differs from git ls-files"
+      fi
+      if ! cmp -s "$work/expected-lake-paths" "$paths"; then
+        diff -u "$work/expected-lake-paths" "$paths" >&2 || true
+        fail "$label path list differs"
+      fi
+      ;;
+    *)
+      fail "$label uses the retired lean- prefix"
+      ;;
+  esac
+  case $kind in
+    save)
+      [ "$file" = .github/actions/setup/action.yml ] || fail "$label saves outside the setup action"
+      [ "$if_text" = "$save_if" ] || fail "$label save condition is not a push to main: $if_text"
+      ;;
+    restore)
+      if [ "$file" = .github/actions/setup/action.yml ]; then
+        [ "$if_text" = "$restore_if" ] || fail "$label restore condition is not the complement of a main push: $if_text"
+      else
+        [ "$file" = .github/workflows/land.yml ] || fail "$label restores outside the setup action and land"
+        [ -z "$if_text" ] || fail "$label land restore is conditional"
+      fi
+      ;;
+    *)
+      fail "$label has an unknown cache kind"
+      ;;
+  esac
+}
+
+: >"$work/blocks"
 while IFS= read -r workflow; do
   rel=${workflow#"$root"/}
   read_blocks "$workflow" "$rel" >>"$work/blocks"
 done < <(find "$root/.github" -type f \( -name '*.yml' -o -name '*.yaml' \) | sort)
 
 block_n=0
+elan_save=0
+elan_restore=0
+lake_save=0
+lake_restore=0
+land_elan=0
+land_lake=0
 label=""
 section=""
+if_text=""
 : >"$work/names"
 while IFS= read -r line || [ -n "$line" ]; do
   case $line in
@@ -125,42 +215,75 @@ while IFS= read -r line || [ -n "$line" ]; do
       printf '%s\n' "$label" >>"$work/names"
       block_n=$((block_n + 1))
       section=""
+      if_text=""
       : >"$work/paths"
       : >"$work/key"
       : >"$work/restore"
       ;;
-    PATHS|KEY|RESTORE)
+    PATHS|KEY|RESTORE|IF)
       section=$line
       ;;
     END)
       [ -n "$label" ] || fail "cache block ended before it started"
-      if ! cmp -s "$work/expected" "$work/key"; then
-        diff -u "$work/expected" "$work/key" >&2 || true
-        fail "$label key: hash list differs from git ls-files"
-      fi
-      if ! cmp -s "$work/expected" "$work/restore"; then
-        diff -u "$work/expected" "$work/restore" >&2 || true
-        fail "$label restore-keys: hash list differs from git ls-files"
-      fi
-      if ! cmp -s "$work/expected-paths" "$work/paths"; then
-        diff -u "$work/expected-paths" "$work/paths" >&2 || true
-        fail "$label path list differs"
-      fi
+      check_block "$label" "$work/paths" "$work/key" "$work/restore" "$if_text"
+      case $label in
+        .github/actions/setup/action.yml\ *\ save\ elan) elan_save=$((elan_save + 1)) ;;
+        .github/actions/setup/action.yml\ *\ restore\ elan) elan_restore=$((elan_restore + 1)) ;;
+        .github/actions/setup/action.yml\ *\ save\ lake) lake_save=$((lake_save + 1)) ;;
+        .github/actions/setup/action.yml\ *\ restore\ lake) lake_restore=$((lake_restore + 1)) ;;
+        .github/workflows/land.yml\ *\ restore\ elan) land_elan=$((land_elan + 1)) ;;
+        .github/workflows/land.yml\ *\ restore\ lake) land_lake=$((land_lake + 1)) ;;
+        *) fail "unexpected lean cache block $label" ;;
+      esac
       label=""
       section=""
+      if_text=""
       ;;
     *)
       case $section in
         PATHS) printf '%s\n' "$line" >>"$work/paths" ;;
         KEY) printf '%s\n' "$line" >>"$work/key" ;;
         RESTORE) printf '%s\n' "$line" >>"$work/restore" ;;
+        IF) if_text=$line ;;
         *) fail "unexpected cache-block line: $line" ;;
       esac
       ;;
   esac
 done <"$work/blocks"
 
-[ "$block_n" -eq 7 ] || fail "found $block_n lean cache blocks, want 7: $(paste -sd ' ' "$work/names")"
+[ "$elan_save" -eq 1 ] && [ "$elan_restore" -eq 1 ] && [ "$lake_save" -eq 1 ] && [ "$lake_restore" -eq 1 ] \
+  || fail "setup action cache blocks are $elan_save/$elan_restore/$lake_save/$lake_restore, want 1/1/1/1"
+[ "$land_elan" -eq 1 ] && [ "$land_lake" -eq 1 ] \
+  || fail "land restores are elan=$land_elan lake=$land_lake, want 1 and 1"
+[ "$block_n" -eq 6 ] || fail "found $block_n lean cache blocks, want 6: $(paste -sd ' ' "$work/names")"
+
+awk '
+  function finish(    uses, rest) {
+    if (chunk !~ /uses:[[:space:]]*\.\/\.github\/actions\/setup/) return
+    uses = index(chunk, "uses: ./.github/actions/setup")
+    rest = substr(chunk, uses)
+    sub(/\n      - .*/, "", rest)
+    if (rest ~ /\n[[:space:]]*save: "false"/) false_n++
+    else if (rest ~ /\n[[:space:]]*save:/) bad = bad " " job
+    else {
+      bare++
+      bare_job = bare_job " " job
+    }
+  }
+  /^  [a-z0-9-]+:[[:space:]]*$/ {
+    if (job != "") finish()
+    job = $1
+    sub(/:$/, "", job)
+    chunk = ""
+    next
+  }
+  job { chunk = chunk $0 "\n" }
+  END {
+    if (job != "") finish()
+    printf "bare %s%s false %s bad%s\n", bare, bare_job, false_n, bad
+    if (bare != 1 || bare_job != " checks" || false_n < 1 || bad != "") exit 1
+  }
+' "$root/.github/workflows/ci.yml" >"$work/ci-saves" || fail "ci.yml lets a job other than checks save: $(cat "$work/ci-saves" 2>/dev/null)"
 
 cat >"$work/comment-only.yml" <<'EOF'
     - uses: actions/cache@v4
@@ -169,13 +292,21 @@ cat >"$work/comment-only.yml" <<'EOF'
         restore-keys: lean-fixed # ${{ hashFiles('lean-toolchain') }}
 EOF
 read_blocks "$work/comment-only.yml" "comment-only.yml" >"$work/comment-blocks"
-grep -q $'BLOCK\tcomment-only.yml setup save' "$work/comment-blocks" \
+grep -q $'BLOCK\tcomment-only.yml setup save lean' "$work/comment-blocks" \
   || fail "comment-only.yml setup save was not read"
 if grep -q lean-toolchain "$work/comment-blocks"; then
   fail "comment-only.yml setup save: hashFiles in a trailing comment was accepted"
 fi
 
+awk '
+  /name: Drop restored cheat and mutant logs/ { hit = 1 }
+  hit && /if: always\(\)/ { always = 1 }
+  hit && /run: rm -rf \.lake\/cheats \.lake\/mutants/ { run = 1 }
+  END { exit !(hit && always && run) }
+' "$root/.github/actions/setup/action.yml" \
+  || fail "setup action does not drop restored cheat and mutant logs"
+
 file_n=$(wc -l <"$work/expected" | tr -d ' ')
-path_n=$(wc -l <"$work/expected-paths" | tr -d ' ')
-printf 'ok   cache key: %s blocks hash the same %s files\n' "$block_n" "$file_n"
-printf 'ok   cache paths: %s blocks list the same %s paths\n' "$block_n" "$path_n"
+elan_n=$(wc -l <"$work/expected-elan-files" | tr -d ' ')
+printf 'ok   cache key: %s blocks, lake hashes %s files, elan hashes %s files\n' "$block_n" "$file_n" "$elan_n"
+printf 'ok   cache saves: setup action only, and only on a push to main\n'
