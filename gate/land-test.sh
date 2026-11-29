@@ -93,6 +93,32 @@ decides "an owner push after the approval leaves it stale" \
   '.prs[0] |= (.head = "fff" | .pushes = [{"byUpdater":false,"before":"aaa","after":"fff"}] | .ids += [{"sha":"fff","id":"id-f"}] | .base = {"kind":"current"})' \
   '{"next":159,"plan":{"kind":"idle"},"step":{"kind":"stop","why":"notEligible"},"word":"stale"}'
 
+# repeat-land-keeps-place: #714 and #716 on 29 Nov 2026, with their comment ids, each said twice.
+pr714='(.prs[0] | .pr = 714 | .head = "74ded2a" | .base = {kind: "clean", replay: "e96650d"} |
+  .ids = [{sha: "74ded2a", id: "id-714"}, {sha: "e96650d", id: "id-714"}] |
+  .verdicts |= map(.head = "74ded2a") |
+  .words = [{kind: "ownerLand", said: 14513815940, about: "74ded2a", approves: true}])'
+pr716='(.prs[0] | .pr = 716 | .head = "c56dfc9" | .base = {kind: "clean", replay: "564a4ac"} |
+  .ids = [{sha: "c56dfc9", id: "id-716"}, {sha: "564a4ac", id: "id-716"}] |
+  .verdicts |= map(.head = "c56dfc9") |
+  .words = [{kind: "ownerHold", said: 14509245918},
+    {kind: "ownerLand", said: 14509390376, about: "c56dfc9", approves: true}])'
+again714='.words += [{kind: "ownerLand", said: 14515919354, about: "74ded2a", approves: true}]'
+again716='.words += [{kind: "ownerLand", said: 14513830112, about: "c56dfc9", approves: true}]'
+first716='{"next":716,"plan":{"expect":"c56dfc9","kind":"push","pr":716,"replay":"564a4ac"},"step":{"ahead":716,"kind":"wait"},"word":"stands"}'
+decides "repeat-land-keeps-place: before 13:56:17, #716, in line since 10:49:40, is next" \
+  ".prs = [$pr714, $pr716] | .pr = 714" "$first716"
+decides "repeat-land-keeps-place: #716's repeat /land at 13:56:17 keeps it next" \
+  ".prs = [$pr714, ($pr716 | $again716)] | .pr = 714" "$first716"
+decides "repeat-land-keeps-place: #714's repeat /land at 15:16:31 keeps #716 next" \
+  ".prs = [($pr714 | $again714), ($pr716 | $again716)] | .pr = 714" "$first716"
+decides "repeat-land-keeps-place: the listing order does not change it" \
+  ".prs = [($pr716 | $again716), ($pr714 | $again714)] | .pr = 714" "$first716"
+decides "repeat-land-keeps-place: a /hold and a new /land send #716 behind #714" \
+  ".prs = [$pr714, ($pr716 | $again716 | .words += [{kind: \"ownerHold\", said: 14516000000},
+    {kind: \"ownerLand\", said: 14516000002, about: \"c56dfc9\", approves: true}])] | .pr = 714" \
+  '{"next":714,"plan":{"expect":"74ded2a","kind":"push","pr":714,"replay":"e96650d"},"step":{"head":"74ded2a","kind":"awaitPush"},"word":"stands"}'
+
 decides "a standing fail from a judge on the author's model blocks" \
   "$only149"' | .prs[0].verdicts += [{"said":760,"head":"bbb","judge":{"provider":"claude","name":"reviewer"},"model":"grok","result":"fail"}]' \
   '{"next":null,"plan":{"kind":"idle"},"step":{"kind":"stop","why":"notEligible"},"word":"none"}'

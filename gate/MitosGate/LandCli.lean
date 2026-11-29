@@ -47,7 +47,8 @@ every value its type; a commit is 1 to 64 letters and digits (so no printed line
 runner could read as a command); pull request numbers are distinct; the pull requests named by
 `pr` and by `event.pr` are listed, so `wake` never decides about one the snapshot has not read; no
 two words share a comment
-id, which statement 13 (`nextIgnoresListingOrder`) and `newestOwner_perm` need; and a pull
+id, which `newestOwner_perm` needs and which gives each entry a place of its own
+(`distinctIdsGiveDistinctPlaces`), as statement 13 (`nextIgnoresListingOrder`) needs; and a pull
 request's words are in ascending comment id, the reader's contract. The decision does not depend
 on that order: the newest owner word is the one with the greatest comment id wherever it is listed.
 A note names a listed pull request, and no two notes name the same one.
