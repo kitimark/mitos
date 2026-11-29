@@ -158,11 +158,11 @@ def Mitos.matchesB params=0 type=5b25306f4b573c1f96bf2f45ef80873d value=59d32f2b
 def Mitos.retract params=0 type=cd0534d0705286145cf3d07aaee9c1cb value=c20559b8d3b0d2a32432b1f593bebeb6
 def Mitos.splitBytes params=0 type=21f360a27bc0d2ec178fe568c0b053a5 value=111c1eced04ed4093ada33009f7bcab0
 def Mitos.utf8Len params=0 type=0e390aa785aa414fa1bd80c24e4f2365 value=f23bedf0a98e4f9ff2880aa813e408e3
-ext def Set params=1 type=4b99545959ef39494d03470c3bf85ed0 value=a371fa36d8bfd90e5a0d53588a62b9eb
+ext ctor Set.ofPred params=1 type=c31c213eccc2e243dedd234d3560e3a9 cidx=0
 ext def Set.InjOn params=2 type=4a1c5b3e72222784bc47cf7fc32d61d1 value=1988fc328804affc818deef88eeacef9
-ext def Set.Mem params=1 type=9add29d01662f7456ff94478402c69eb value=581f34813f36b37dd3c750b32afb63c5
+ext def Set.Mem params=1 type=9add29d01662f7456ff94478402c69eb value=8dc8310101e4f71b7442c1c196ed1715
 ext def Set.instMembership params=1 type=b94ba48adf4004205d5f3af72e837267 value=d3d7977ffcd3c6e980b54fa590250b90
-ext def Set.ofPred params=1 type=c31c213eccc2e243dedd234d3560e3a9 value=ca6059e8448084c19e5d583ecfc0d064
+ext inductive Set params=1 type=4b99545959ef39494d03470c3bf85ed0 ctors=Set.ofPred
 inductive Mitos.Affects params=0 type=77eb65f6f4620b55f9cbc048368808d4
 inductive Mitos.Assumption params=0 type=6ee78366d8d44bf375e68b8975cf8ee2
 inductive Mitos.Chain params=0 type=6ee78366d8d44bf375e68b8975cf8ee2
