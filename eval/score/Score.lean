@@ -112,6 +112,11 @@ def code (s : String) : String := "`" ++ inert s ++ "`"
 
 def logLine (s : String) : String := "mitos-score: " ++ inert s
 
+-- Batteries decides `∀ c : Char, P c` by trying every character, so the kernel `decide`s below,
+-- which quantify over lists of characters, would run out of stack with it.
+attribute [-instance] Char.instDecidableForallOfDecidablePred_batteries
+  Char.instDecidableExistsOfDecidablePred_batteries
+
 private theorem escape_safe {t : List (Char × List Char)} {bs : List Char}
     (h₁ : ∀ p ∈ t, ∀ x ∈ p.2, x ∉ bs) (h₂ : ∀ b ∈ bs, ∃ p ∈ t, p.1 = b) {d c : Char}
     (h : c ∈ escape t d) : c ∉ bs := by
