@@ -856,8 +856,8 @@ rm -f "$work/pull-21.json"
 
 for f in gate/x.lean eval/cheats/c/run.sh .github/workflows/ci.yml statements.lock examples/acme/models.lock \
   core/Mitos/Core.lean core/Mitos/Core/Spec.lean core/Challenge/A.lean core/comparator.json lean-toolchain \
-  lakefile.toml core/lakefile.toml lake-manifest.json core/lake-manifest.json docs/process.md CLAUDE.md plan/phase-1.md \
-  .cursor/rules/kitimark-mode.mdc .cursor/skills/kitimark-mode/SKILL.md; do
+  lakefile.toml core/lakefile.toml lake-manifest.json core/lake-manifest.json docs/process.md CLAUDE.md AGENTS.md \
+  plan/phase-1.md .cursor/rules/kitimark-mode.mdc .cursor/skills/kitimark-mode/SKILL.md; do
   jq -n --arg f "$f" '[{filename: "src/a.lean"}, {filename: $f}]' >"$work/files-21.json"
   native_result 21 true true provenance-ready
   run ok
@@ -868,7 +868,7 @@ run ok
 expect "user-kept: a file renamed out of a user path" "$(mline 21 "$H21" "$userkeeps")"
 for f in core/Mitos/Resolve.lean eval/fixtures/toy/a.json examples/acme/Models/M.lean ops/runs/2026-11-09.ndjson docs/other.md \
   eval/score/lake-manifest.json eval/mutants/lake-manifest.json eval/diff/lake-manifest.json \
-  examples/acme/lake-manifest.json lake-manifest.json.bak core/lake-manifest.json.bak; do
+  examples/acme/lake-manifest.json lake-manifest.json.bak core/lake-manifest.json.bak docs/AGENTS.md AGENTS.md.bak; do
   jq -n --arg f "$f" '[{filename: $f}]' >"$work/files-21.json"
   run ok
   expect "not user-kept: $f" "$(mline 21 "$H21" "an agent merges")"

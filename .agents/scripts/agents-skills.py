@@ -88,10 +88,20 @@ MERGE_RULE_FILES = (
 )
 
 FORBIDDEN_PATHS = (
-    "AGENTS.md",
     ".agents/rules",
     ".agents/README.md",
-    ".agents/AGENTS.md",
+)
+
+ROOT_AGENTS = "AGENTS.md"
+AGENTS_NAMES = ("AGENTS.md", "AGENTS.override.md")
+GIT_ENTRY = ".git"
+SKIPPED_DIRS = (GIT_ENTRY, ".lake")
+ROOT_AGENTS_MAX_LINES = 40
+ROOT_AGENTS_MAX_BYTES = 4096
+ROOT_AGENTS_PHRASES = (
+    ".agents/skills/kitimark-mode/SKILL.md",
+    "docs/process.md",
+    "origin/main",
 )
 
 POLICY_REL = "agents/openai.yaml"
@@ -150,6 +160,7 @@ class FaultKind(Enum):
     RosterOrphan = "RosterOrphan"
     RosterInvariant = "RosterInvariant"
     ForbiddenAlwaysOn = "ForbiddenAlwaysOn"
+    RootAgentsNotThin = "RootAgentsNotThin"
     BannedToken = "BannedToken"
     KitimarkPhraseMissing = "KitimarkPhraseMissing"
     MergeRuleMissing = "MergeRuleMissing"
@@ -608,6 +619,8 @@ def evaluate(root: Path) -> tuple[Fault, ...]:
                 Fault(FaultKind.RosterOrphan, f".agents/skills/{row.name}", "no SKILL.md")
             )
     faults.extend(_forbidden(root))
+    faults.extend(_root_agents(root))
+    faults.extend(_other_agents(root))
     faults.extend(_agents_shape(root, roster))
     for row in roster.rows:
         faults.extend(_row_tree(root, row, excluded))
@@ -620,6 +633,60 @@ def _forbidden(root: Path) -> list[Fault]:
         path = root / rel
         if path.is_symlink() or path.exists():
             faults.append(Fault(FaultKind.ForbiddenAlwaysOn, rel, "forbidden path"))
+    return faults
+
+
+def _root_agents(root: Path) -> list[Fault]:
+    path = root / ROOT_AGENTS
+    if path.is_symlink():
+        return [Fault(FaultKind.Symlink, ROOT_AGENTS, "symlink")]
+    if not path.exists():
+        return []
+    if not path.is_file():
+        return [Fault(FaultKind.RootAgentsNotThin, ROOT_AGENTS, "not a regular file")]
+    data = path.read_bytes()
+    try:
+        text = data.decode("utf-8")
+    except UnicodeError:
+        return [Fault(FaultKind.RootAgentsNotThin, ROOT_AGENTS, "not UTF-8")]
+    faults: list[Fault] = []
+    lines = len(text.splitlines())
+    if lines > ROOT_AGENTS_MAX_LINES:
+        faults.append(
+            Fault(
+                FaultKind.RootAgentsNotThin,
+                ROOT_AGENTS,
+                f"{lines} lines, more than {ROOT_AGENTS_MAX_LINES}",
+            )
+        )
+    if len(data) > ROOT_AGENTS_MAX_BYTES:
+        faults.append(
+            Fault(
+                FaultKind.RootAgentsNotThin,
+                ROOT_AGENTS,
+                f"{len(data)} bytes, more than {ROOT_AGENTS_MAX_BYTES}",
+            )
+        )
+    for phrase in ROOT_AGENTS_PHRASES:
+        if phrase not in text:
+            faults.append(Fault(FaultKind.RootAgentsNotThin, ROOT_AGENTS, f"missing {phrase}"))
+    return faults
+
+
+def _other_agents(root: Path) -> list[Fault]:
+    faults: list[Fault] = []
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+        current = Path(dirpath)
+        if current != root and (current / GIT_ENTRY).exists():
+            dirnames[:] = []
+            continue
+        for name in sorted(dirnames + filenames):
+            if name not in AGENTS_NAMES:
+                continue
+            rel = (current / name).relative_to(root).as_posix()
+            if rel != ROOT_AGENTS:
+                faults.append(Fault(FaultKind.ForbiddenAlwaysOn, rel, "forbidden path"))
+        dirnames[:] = sorted(name for name in dirnames if name not in SKIPPED_DIRS)
     return faults
 
 
@@ -660,19 +727,10 @@ def _agents_shape(root: Path, roster: Roster) -> list[Fault]:
             continue
         if row.klass is Class.exclude:
             faults.append(Fault(FaultKind.ExcludedPresent, rel, "exclude class has a neutral directory"))
-        nested, nested_faults = _walk(child)
+        _files, nested_faults = _walk(child)
         faults.extend(
             Fault(item.kind, _under_root(root, item.path), item.detail) for item in nested_faults
         )
-        for entry in nested:
-            if entry.rel == "AGENTS.md" or entry.rel.endswith("/AGENTS.md"):
-                faults.append(
-                    Fault(
-                        FaultKind.ForbiddenAlwaysOn,
-                        f"{rel}/{entry.rel}",
-                        "forbidden path",
-                    )
-                )
     return faults
 
 

@@ -33,7 +33,7 @@ FANOUT = (
 KITIMARK = f"""\
 # kitimark mode
 
-The process lives in `docs/process.md`. Never add the label `spec-approved`. The owner merges a PR that needs that label or that touches a path the owner keeps. Never enable auto-merge, and never post a merge command. The repository has no `AGENTS.md`.
+The process lives in `docs/process.md`. Never add the label `spec-approved`. The owner merges a PR that needs that label or that touches a path the owner keeps. Never enable auto-merge, and never post a merge command. The root `AGENTS.md` only points to this skill and `docs/process.md`.
 
 {FANOUT}
 
@@ -59,6 +59,18 @@ PLAYBOOK_TEXT = (
 )
 
 CANONICAL_POLICY = "policy:\n  allow_implicit_invocation: false\n"
+
+ROOT_AGENTS = (
+    "# Fixture\n"
+    "\n"
+    "Read `.agents/skills/kitimark-mode/SKILL.md` and `docs/process.md`.\n"
+    "When you review a PR, read them from `origin/main`.\n"
+)
+ROOT_AGENTS_PHRASES = (
+    ".agents/skills/kitimark-mode/SKILL.md",
+    "docs/process.md",
+    "origin/main",
+)
 
 
 class Check:
@@ -147,6 +159,7 @@ def build_base(root: Path) -> None:
         path = root / rel
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(PLAYBOOK_TEXT, encoding="utf-8")
+    (root / "AGENTS.md").write_text(ROOT_AGENTS, encoding="utf-8")
     roster = root / ".agents" / "scripts" / "agents-roster.tsv"
     roster.parent.mkdir(parents=True, exist_ok=True)
     roster.write_text("".join(rows), encoding="utf-8")
@@ -189,6 +202,7 @@ def main() -> int:
         fixture_paths_key(check)
         fixture_symlink(check)
         fixture_agents_md(check)
+        fixture_other_agents_md(check)
         fixture_rules(check)
         fixture_excluded_present(check)
         fixture_mirror_drift(check)
@@ -316,11 +330,140 @@ def fixture_symlink(check: Check) -> None:
 
 
 def fixture_agents_md(check: Check) -> None:
-    def mutate(root: Path) -> None:
-        (root / "AGENTS.md").write_text("no\n", encoding="utf-8")
+    def drop(root: Path) -> None:
+        (root / "AGENTS.md").unlink()
 
-    proc = with_base(mutate)
-    check.expect("ForbiddenAlwaysOn:" in proc.stdout and "AGENTS.md" in proc.stdout, proc.stdout)
+    proc = with_base(drop)
+    check.expect(proc.returncode == 0 and proc.stdout == "", f"no root AGENTS.md\n{proc.stdout}")
+
+    base_lines = len(ROOT_AGENTS.splitlines())
+
+    def lines(count: int):
+        def mutate(root: Path) -> None:
+            text = ROOT_AGENTS + "x\n" * (count - base_lines)
+            (root / "AGENTS.md").write_text(text, encoding="utf-8")
+
+        return mutate
+
+    proc = with_base(lines(40))
+    check.expect(proc.returncode == 0 and proc.stdout == "", f"40 lines\n{proc.stdout}")
+    proc = with_base(lines(41))
+    check.expect(
+        proc.returncode == 1 and "RootAgentsNotThin: AGENTS.md: 41 lines, more than 40\n" in proc.stdout,
+        f"41 lines\n{proc.stdout}",
+    )
+
+    base_bytes = len(ROOT_AGENTS.encode("utf-8"))
+
+    def size(count: int):
+        def mutate(root: Path) -> None:
+            text = ROOT_AGENTS + "x" * (count - base_bytes - 1) + "\n"
+            (root / "AGENTS.md").write_text(text, encoding="utf-8")
+
+        return mutate
+
+    proc = with_base(size(4096))
+    check.expect(proc.returncode == 0 and proc.stdout == "", f"4096 bytes\n{proc.stdout}")
+    proc = with_base(size(4097))
+    check.expect(
+        proc.returncode == 1
+        and proc.stdout == "RootAgentsNotThin: AGENTS.md: 4097 bytes, more than 4096\n",
+        f"4097 bytes\n{proc.stdout}",
+    )
+
+    for phrase in ROOT_AGENTS_PHRASES:
+        def drop_phrase(root: Path, phrase: str = phrase) -> None:
+            text = ROOT_AGENTS.replace(phrase, "elsewhere")
+            (root / "AGENTS.md").write_text(text, encoding="utf-8")
+
+        proc = with_base(drop_phrase)
+        check.expect(
+            proc.returncode == 1 and proc.stdout == f"RootAgentsNotThin: AGENTS.md: missing {phrase}\n",
+            f"without {phrase}\n{proc.stdout}",
+        )
+
+    def link(root: Path) -> None:
+        held = root / "held-agents.md"
+        (root / "AGENTS.md").rename(held)
+        (root / "AGENTS.md").symlink_to(held)
+
+    proc = with_base(link)
+    check.expect(
+        proc.returncode == 1 and proc.stdout == "Symlink: AGENTS.md: symlink\n",
+        f"linked AGENTS.md\n{proc.stdout}",
+    )
+
+    def folder(root: Path) -> None:
+        (root / "AGENTS.md").unlink()
+        (root / "AGENTS.md").mkdir()
+
+    proc = with_base(folder)
+    check.expect(
+        proc.returncode == 1 and proc.stdout == "RootAgentsNotThin: AGENTS.md: not a regular file\n",
+        f"AGENTS.md folder\n{proc.stdout}",
+    )
+
+    def binary(root: Path) -> None:
+        (root / "AGENTS.md").write_bytes(ROOT_AGENTS.encode("utf-8") + b"\xff\n")
+
+    proc = with_base(binary)
+    check.expect(
+        proc.returncode == 1 and proc.stdout == "RootAgentsNotThin: AGENTS.md: not UTF-8\n",
+        f"AGENTS.md not UTF-8\n{proc.stdout}",
+    )
+
+
+def fixture_other_agents_md(check: Check) -> None:
+    for rel in (
+        ".agents/AGENTS.md",
+        ".agents/skills/tdd/AGENTS.md",
+        "docs/AGENTS.md",
+        "AGENTS.override.md",
+        "core/sub/AGENTS.override.md",
+    ):
+        def place(root: Path, rel: str = rel) -> None:
+            path = root / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(ROOT_AGENTS, encoding="utf-8")
+
+        proc = with_base(place)
+        check.expect(
+            proc.returncode == 1 and f"ForbiddenAlwaysOn: {rel}: forbidden path\n" in proc.stdout,
+            f"{rel}\n{proc.stdout}",
+        )
+
+    def linked(root: Path) -> None:
+        (root / "docs").mkdir()
+        (root / "docs" / "AGENTS.md").symlink_to(root / "AGENTS.md")
+
+    proc = with_base(linked)
+    check.expect(
+        proc.returncode == 1 and proc.stdout == "ForbiddenAlwaysOn: docs/AGENTS.md: forbidden path\n",
+        f"linked docs/AGENTS.md\n{proc.stdout}",
+    )
+
+    def folder(root: Path) -> None:
+        (root / "docs" / "AGENTS.md").mkdir(parents=True)
+
+    proc = with_base(folder)
+    check.expect(
+        proc.returncode == 1 and proc.stdout == "ForbiddenAlwaysOn: docs/AGENTS.md: forbidden path\n",
+        f"docs/AGENTS.md folder\n{proc.stdout}",
+    )
+
+    def skipped(root: Path) -> None:
+        for rel in (".git/AGENTS.md", ".lake/packages/dep/AGENTS.md", "core/.lake/AGENTS.override.md"):
+            path = root / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("vendored\n", encoding="utf-8")
+        worktree = root / ".claude" / "worktrees" / "agent-x"
+        (worktree / "docs").mkdir(parents=True)
+        (worktree / ".git").write_text("gitdir: elsewhere\n", encoding="utf-8")
+        (worktree / "AGENTS.md").write_text("another checkout\n", encoding="utf-8")
+        (worktree / "docs" / "AGENTS.md").write_text("another checkout\n", encoding="utf-8")
+
+    proc = with_base(skipped)
+    check.expect(proc.returncode == 0 and proc.stdout == "", f"skipped folders\n{proc.stdout}")
 
 
 def fixture_rules(check: Check) -> None:

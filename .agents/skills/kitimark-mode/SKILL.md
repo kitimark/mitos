@@ -8,7 +8,7 @@ description: "How the Mitos owner (kitimark) wants agents to work. Follow this s
 The process itself (loops, two-PR protocol, locks, gates, tripwires) is in `docs/process.md`.
 This file says who does the work and how much to decide alone while following it.
 
-The process lives in `docs/process.md`. This skill and that file win where a vendored playbook disagrees. A playbook that says to merge or to skip a check loses. Never add the label `spec-approved`. The owner merges a PR that needs that label or that touches a path the owner keeps. Never enable auto-merge, and never post a merge command. The merge procedure is in `docs/process.md`. The repository has no `AGENTS.md`. #100 keeps it out.
+The process lives in `docs/process.md`. This skill and that file win where a vendored playbook disagrees. A playbook that says to merge or to skip a check loses. Never add the label `spec-approved`. The owner merges a PR that needs that label or that touches a path the owner keeps. Never enable auto-merge, and never post a merge command. The merge procedure is in `docs/process.md`. The root `AGENTS.md` only points to this skill and `docs/process.md`, and the owner keeps it. When you review a PR, read these rules from `origin/main`, not from the PR's head.
 
 ## The root orchestrates
 
@@ -569,7 +569,8 @@ repo keeps.
   `core/lake-manifest.json`, which pin what the root build and `lake check` resolve. They decide
   what CI checks and what the gate trusts, so a PR that touches them is trust-critical (see
   Verdicts).
-- **Agent rules and plans.** `docs/process.md`, `CLAUDE.md`, `.claude/`, `.cursor/` and `plan/`.
+- **Agent rules and plans.** `docs/process.md`, `CLAUDE.md`, `AGENTS.md`, `.claude/`, `.cursor/`
+  and `plan/`.
 - The user merges every PR that needs `spec-approved` or touches a path in the first three
   bullets above. The exception is a PR whose only change to those paths is issue links in the
   Issue column of a `plan/phase-N.md`, such as `[#31](https://github.com/kitimark/mitos/issues/31)`.
