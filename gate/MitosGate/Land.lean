@@ -245,8 +245,39 @@ def queueOf (os : List Obs) : Queue := os.flatMap fun o => o.entries.map fun e =
 
 def landable (x : Entry × Obs) : Bool := x.1.valid x.2 && x.2.stuck?.isNone
 
+/-! ## The place in line
+
+The owner's place is the start of their current, unbroken run of `/land`. A repeat `/land` joins
+the run and so keeps the place. A `/hold` (or an edited comment), a later typed comment, or a
+`/land` that no longer names this content ends the run, and the next `/land` starts a new one.
+Agents' words never end it. The entry's mark stays the owner's newest word, which says what they
+approved (`OwnerEntryIsTheirLastWord`); only where the entry stands comes from the run. -/
+
+/-- The id of a word that ends a run of the owner's `/land`, or nothing. -/
+def breaks (o : Obs) : Word → Option Nat
+  | .ownerHold s => some s
+  | .ownerSpoke s => some s
+  | .ownerLand m => if o.carries m.about && (!o.kept || m.approves) then none else some m.said
+  | .agentLand _ _ => none
+
+/-- The id of a `/land` in the owner's current run: it names this content, a kept path's `/land`
+approves it, and every word that ends a run is older. -/
+def inRun (o : Obs) : Word → Option Nat
+  | .ownerLand w =>
+    if o.carries w.about && (!o.kept || w.approves) &&
+      (o.words.filterMap (breaks o)).all (· < w.said) then some w.said else none
+  | _ => none
+
+/-- The owner's place: the oldest `/land` of the current run, or the mark's own id when the run
+holds none older. -/
+def place (o : Obs) (m : Mark) : Nat := (o.words.filterMap (inRun o)).foldl min m.said
+
+/-- Where an entry stands: the owner's place, or an agent's own word. -/
+def placeOf (e : Entry) (o : Obs) : Nat := if e.lander.isOwner then place o e.mark else e.mark.said
+
+/-- The owner first, then a head on `main`'s tip (the landing in flight), then the place in line. -/
 def rank (e : Entry) (o : Obs) : Nat × Nat × Nat :=
-  (if e.lander.isOwner then 0 else 1, if o.base == .current then 0 else 1, e.mark.said)
+  (if e.lander.isOwner then 0 else 1, if o.base == .current then 0 else 1, placeOf e o)
 
 def before (a b : Nat × Nat × Nat) : Bool :=
   decide (a.1 < b.1) ||
@@ -424,8 +455,47 @@ def StuckDoesNotBlock : Prop :=
 def NextNeverWaits : Prop :=
   ∀ me q o e g ahead, next q = some (e, g) → e.pr = o.pr → step me q o ≠ .wait ahead
 
+/-- The order a reader lists the queue in never chooses the next pull request, while no two entries
+share a place. The place is the rank's last field, so two entries that share one are a tie that
+only the listing could break (`Fixture.distinctMarksDoNotOrderEqualPlaces`). Every snapshot that
+`LandCli` accepts has distinct places (`DistinctIdsGiveDistinctPlaces`). -/
 def NextIgnoresListingOrder : Prop :=
-  ∀ q q' : Queue, q.Perm q' → (q.map fun x => x.1.mark.said).Nodup → next q = next q'
+  ∀ q q' : Queue, q.Perm q' → (q.map fun x => placeOf x.1 x.2).Nodup → next q = next q'
+
+/-- No two words of a snapshot share a comment id, which `LandCli` checks: then no two entries of
+its queue share a place, and `NextIgnoresListingOrder` holds of it. -/
+def DistinctIdsGiveDistinctPlaces : Prop :=
+  ∀ os : List Obs, (os.flatMap fun o => o.words.map Word.said).Nodup →
+    ((queueOf os).map fun x => placeOf x.1 x.2).Nodup
+
+/-- R1. A repeat `/land` keeps the place: the owner's newer `/land` of the same content, added to a
+pull request whose owner entry stands, leaves the place of its owner entry where it was. -/
+def RepeatLandKeepsPlace : Prop :=
+  ∀ (o : Obs) (e : Entry) (m : Mark), (o.words.map Word.said).Nodup →
+    e ∈ o.entries → e.lander = .owner → e.valid o = true →
+    o.carries m.about = true → (o.kept = true → m.approves = true) →
+    (∀ w ∈ o.words, w.said < m.said) →
+    ∃ e' ∈ ({ o with words := o.words ++ [.ownerLand m] } : Obs).entries,
+      e'.lander = .owner ∧
+        place { o with words := o.words ++ [.ownerLand m] } e'.mark = place o e.mark
+
+/-- R1b. So, with every other pull request as it was, a repeat `/land` does not change which pull
+request is next. -/
+def RepeatLandKeepsNext : Prop :=
+  ∀ (rest : List Obs) (o : Obs) (m : Mark), (o.words.map Word.said).Nodup →
+    (∃ e ∈ o.entries, e.lander = .owner ∧ e.valid o = true) →
+    o.carries m.about = true → (o.kept = true → m.approves = true) →
+    (∀ w ∈ o.words, w.said < m.said) →
+    (next (queueOf ({ o with words := o.words ++ [.ownerLand m] } :: rest))).map (·.2.pr) =
+      (next (queueOf (o :: rest))).map (·.2.pr)
+
+/-- R1c. First in, first out among the owner's entries on the same side of `main`'s tip: an older
+place is never overtaken. -/
+def NoOvertaking : Prop :=
+  ∀ q (x y : Entry × Obs), x ∈ q → y ∈ q → landable x = true → landable y = true →
+    x.1.lander = .owner → y.1.lander = .owner →
+    (x.2.base == .current) = (y.2.base == .current) →
+    placeOf x.1 x.2 < placeOf y.1 y.2 → next q ≠ some y
 
 def QuietAfterRebase : Prop :=
   ∀ (agentInLine ownerInLine covered : Pr → Bool) (p : Pr) (g : Gate), g ≠ .failure →
@@ -1055,7 +1125,7 @@ def pick (x : Entry × Obs) : Option (Entry × Obs) → Option (Entry × Obs)
 theorem next_cons (x : Entry × Obs) (l : Queue) : next (x :: l) = pick x (next l) := by
   simp only [next, pick]
 
-theorem said_ne {x y : Entry × Obs} (h : x.1.mark.said ≠ y.1.mark.said) :
+theorem place_ne {x y : Entry × Obs} (h : placeOf x.1 x.2 ≠ placeOf y.1 y.2) :
     (rank x.1 x.2).2.2 ≠ (rank y.1 y.2).2.2 := h
 
 theorem before_asymm {r s : Nat × Nat × Nat} (h : r.2.2 ≠ s.2.2) :
@@ -1072,9 +1142,9 @@ theorem pick_some (x y : Entry × Obs) :
   by_cases l : landable x = true <;>
     by_cases h : before (rank x.1 x.2) (rank y.1 y.2) = true <;> simp [l, h]
 
-theorem best_comm {x y : Entry × Obs} (h : x.1.mark.said ≠ y.1.mark.said) :
+theorem best_comm {x y : Entry × Obs} (h : placeOf x.1 x.2 ≠ placeOf y.1 y.2) :
     best x y = best y x := by
-  have hb := before_asymm (said_ne h)
+  have hb := before_asymm (place_ne h)
   simp only [best]
   by_cases h1 : before (rank x.1 x.2) (rank y.1 y.2) = true
   · have h2 : ¬before (rank y.1 y.2) (rank x.1 x.2) = true := fun hh => hb.1 hh h1
@@ -1082,12 +1152,12 @@ theorem best_comm {x y : Entry × Obs} (h : x.1.mark.said ≠ y.1.mark.said) :
   · have h2 : before (rank y.1 y.2) (rank x.1 x.2) = true := hb.2 h1
     simp [h1, h2]
 
-theorem best_assoc {x y z : Entry × Obs} (hxy : x.1.mark.said ≠ y.1.mark.said)
-    (hyz : y.1.mark.said ≠ z.1.mark.said) (hxz : x.1.mark.said ≠ z.1.mark.said) :
+theorem best_assoc {x y z : Entry × Obs} (hxy : placeOf x.1 x.2 ≠ placeOf y.1 y.2)
+    (hyz : placeOf y.1 y.2 ≠ placeOf z.1 z.2) (hxz : placeOf x.1 x.2 ≠ placeOf z.1 z.2) :
     best x (best y z) = best y (best x z) := by
-  have nxy := said_ne hxy
-  have nyz := said_ne hyz
-  have nxz := said_ne hxz
+  have nxy := place_ne hxy
+  have nyz := place_ne hyz
+  have nxz := place_ne hxz
   have a1 := before_asymm nxy
   simp only [best]
   by_cases h1 : before (rank x.1 x.2) (rank y.1 y.2) = true <;>
@@ -1101,8 +1171,9 @@ theorem best_assoc {x y z : Entry × Obs} (hxy : x.1.mark.said ≠ y.1.mark.said
          omega)
 
 theorem pick_swap {a b : Entry × Obs} {o : Option (Entry × Obs)}
-    (hab : a.1.mark.said ≠ b.1.mark.said)
-    (ho : ∀ y, o = some y → a.1.mark.said ≠ y.1.mark.said ∧ b.1.mark.said ≠ y.1.mark.said) :
+    (hab : placeOf a.1 a.2 ≠ placeOf b.1 b.2)
+    (ho : ∀ y, o = some y →
+      placeOf a.1 a.2 ≠ placeOf y.1 y.2 ∧ placeOf b.1 b.2 ≠ placeOf y.1 y.2) :
     pick a (pick b o) = pick b (pick a o) := by
   cases o with
   | none =>
@@ -1199,6 +1270,416 @@ theorem mem_queueOf {os : List Obs} {x : Entry × Obs} :
     exact ⟨a, ha, h2.symm, h1 ▸ hb⟩
   · rintro ⟨a, ha, h2, hb⟩
     exact ⟨a, ha, e, hb, rfl, h2.symm⟩
+
+/-! ### The place in line, proved -/
+
+theorem foldl_min_le_init : ∀ (l : List Nat) (a : Nat), l.foldl min a ≤ a
+  | [], _ => Nat.le_refl _
+  | x :: l, a => Nat.le_trans (foldl_min_le_init l (min a x)) (Nat.min_le_left a x)
+
+theorem foldl_min_le_mem : ∀ (l : List Nat) (a : Nat), ∀ x ∈ l, l.foldl min a ≤ x
+  | [], _, _, h => by cases h
+  | y :: l, a, x, h => by
+    rcases List.mem_cons.1 h with rfl | h
+    · exact Nat.le_trans (foldl_min_le_init l (min a x)) (Nat.min_le_right a x)
+    · exact foldl_min_le_mem l (min a y) x h
+
+theorem foldl_min_mem : ∀ (l : List Nat) (a : Nat), l.foldl min a = a ∨ l.foldl min a ∈ l
+  | [], _ => .inl rfl
+  | y :: l, a => by
+    rcases foldl_min_mem l (min a y) with h | h
+    · show l.foldl min (min a y) = a ∨ l.foldl min (min a y) ∈ y :: l
+      rw [h]
+      rcases Nat.le_total a y with hle | hle
+      · exact .inl (Nat.min_eq_left hle)
+      · rw [Nat.min_eq_right hle]; exact .inr List.mem_cons_self
+    · exact .inr (List.mem_cons_of_mem _ h)
+
+theorem foldl_min_of_mem {l : List Nat} {a b : Nat} (hb : b ∈ l) (hab : b ≤ a) :
+    l.foldl min a = l.foldl min b := by
+  have h3 := foldl_min_le_mem l a b hb
+  rcases foldl_min_mem l a with ha | ha
+  · have : a = b := by omega
+    subst this; rfl
+  · apply Nat.le_antisymm
+    · rcases foldl_min_mem l b with hv | hv
+      · omega
+      · exact foldl_min_le_mem l a _ hv
+    · exact foldl_min_le_mem l b _ ha
+
+/-- An agent's entries, as `Obs.entries` lists them after the owner's. -/
+def agentsOf (o : Obs) : List Entry := o.words.filterMap fun
+  | .agentLand t m => if o.mayMerge t then some ⟨o.pr, m, .agent t⟩ else none
+  | _ => none
+
+theorem entries_eq (o : Obs) : o.entries =
+    match newestOwner o.words with
+    | some (.ownerHold _) => []
+    | some (.ownerLand m) =>
+      if (!o.kept || m.approves) && !spokeSince o.words m.said then
+        ⟨o.pr, m, .owner⟩ :: agentsOf o
+      else agentsOf o
+    | _ => agentsOf o := rfl
+
+theorem entries_owner {o : Obs} {m : Mark} (hw : newestOwner o.words = some (.ownerLand m))
+    (hk : (!o.kept || m.approves) = true) (hs : spokeSince o.words m.said = false) :
+    o.entries = ⟨o.pr, m, .owner⟩ :: agentsOf o := by
+  rw [entries_eq, hw]
+  simp [hk, hs]
+
+theorem agentsOf_agent {o : Obs} {a : Entry} (h : a ∈ agentsOf o) :
+    ∃ t m, a.lander = .agent t ∧ a.mark = m ∧ Word.agentLand t m ∈ o.words := by
+  obtain ⟨w, hw, he⟩ := List.mem_filterMap.1 h
+  cases w with
+  | agentLand t m =>
+    simp only at he
+    split at he
+    · cases he; exact ⟨t, m, rfl, rfl, hw⟩
+    · cases he
+  | ownerLand m => cases he
+  | ownerHold c => cases he
+  | ownerSpoke c => cases he
+
+theorem kept_iff {o : Obs} {m : Mark} : (o.kept = true → m.approves = true) ↔
+    (!o.kept || m.approves) = true := by
+  cases o.kept <;> cases m.approves <;> simp
+
+theorem newestOwner_append_newest {ws : List Word} {x : Word} (hx : x.decides = true)
+    (h : ∀ w ∈ ws, w.said < x.said) : newestOwner (ws ++ [x]) = some x := by
+  induction ws with
+  | nil => simp [newestOwner, hx]
+  | cons w ws ih =>
+    simp only [List.cons_append, newestOwner]
+    rw [ih (fun v hv => h v (List.mem_cons_of_mem _ hv))]
+    have := h w List.mem_cons_self
+    simp only
+    have hn : (w.decides && decide (x.said < w.said)) = false := by
+      simp only [Bool.and_eq_false_iff, decide_eq_false_iff_not]; right; omega
+    simp [hn]
+
+theorem spokeSince_append_land {ws : List Word} {m : Mark} (h : ∀ w ∈ ws, w.said < m.said) :
+    spokeSince (ws ++ [.ownerLand m]) m.said = false := by
+  simp only [spokeSince, List.any_eq_false]
+  intro w hw
+  rcases List.mem_append.1 hw with hw | hw
+  · cases w with
+    | ownerSpoke s => have := h _ hw; simp only [Word.said] at this; simp; omega
+    | _ => simp
+  · simp only [List.mem_singleton] at hw; subst hw; simp
+
+theorem breaks_said {o : Obs} {w : Word} {s : Nat} (h : breaks o w = some s) : s = w.said := by
+  cases w with
+  | ownerHold c => simp only [breaks, Option.some.injEq] at h; exact h.symm
+  | ownerSpoke c => simp only [breaks, Option.some.injEq] at h; exact h.symm
+  | ownerLand m =>
+    simp only [breaks] at h
+    split at h
+    · cases h
+    · cases h; rfl
+  | agentLand t m => cases h
+
+theorem inRun_said {o : Obs} {w : Word} {s : Nat} (h : inRun o w = some s) :
+    ∃ m, w = .ownerLand m ∧ s = m.said := by
+  cases w with
+  | ownerLand m =>
+    simp only [inRun] at h
+    split at h
+    · cases h; exact ⟨m, rfl, rfl⟩
+    · cases h
+  | ownerHold c => cases h
+  | ownerSpoke c => cases h
+  | agentLand t m => cases h
+
+/-- Every word that ends a run is older than the owner's newest `/land` while that `/land`
+stands. -/
+theorem breaks_lt_mark {o : Obs} {m : Mark} (hn : (o.words.map Word.said).Nodup)
+    (hw : newestOwner o.words = some (.ownerLand m)) (hs : spokeSince o.words m.said = false)
+    (hc : o.carries m.about = true) (hk : (!o.kept || m.approves) = true) :
+    ∀ s ∈ o.words.filterMap (breaks o), s < m.said := by
+  intro s hsm
+  obtain ⟨w, hwm, hb⟩ := List.mem_filterMap.1 hsm
+  obtain ⟨hmm, _, hmax⟩ := newestOwner_max hw
+  have hne : w ≠ .ownerLand m := by
+    rintro rfl; simp [breaks, hc, hk] at hb
+  have hsaid : w.said ≠ m.said := fun h => hne (eq_of_said_eq hn hwm hmm h)
+  have hle : w.said ≤ m.said := by
+    cases w with
+    | ownerHold c => exact hmax _ hwm rfl
+    | ownerSpoke c => exact spokeSince_false hs c hwm
+    | ownerLand w' => exact hmax _ hwm rfl
+    | agentLand t w' => simp [breaks] at hb
+  rw [breaks_said hb]
+  omega
+
+theorem breaks_append_land {o : Obs} {m : Mark} (hc : o.carries m.about = true)
+    (hk : (!o.kept || m.approves) = true) :
+    (o.words ++ [Word.ownerLand m]).filterMap (breaks o) = o.words.filterMap (breaks o) := by
+  simp [breaks, hc, hk]
+
+theorem inRun_append_land {o : Obs} {m : Mark} (hc : o.carries m.about = true)
+    (hk : (!o.kept || m.approves) = true) (w : Word) :
+    inRun { o with words := o.words ++ [.ownerLand m] } w = inRun o w := by
+  cases w with
+  | ownerLand v =>
+    show (if o.carries v.about && (!o.kept || v.approves) &&
+      ((o.words ++ [Word.ownerLand m]).filterMap (breaks o)).all (· < v.said) then some v.said
+      else none) = _
+    rw [breaks_append_land hc hk]
+    rfl
+  | ownerHold c => rfl
+  | ownerSpoke c => rfl
+  | agentLand t v => rfl
+
+/-- The core of R1: the place of a repeat `/land` is the place of the `/land` it repeats. -/
+theorem place_append_land {o : Obs} {e m : Mark} (hn : (o.words.map Word.said).Nodup)
+    (hw : newestOwner o.words = some (.ownerLand e)) (hs : spokeSince o.words e.said = false)
+    (hce : o.carries e.about = true) (hke : (!o.kept || e.approves) = true)
+    (hc : o.carries m.about = true) (hk : (!o.kept || m.approves) = true)
+    (hlt : ∀ w ∈ o.words, w.said < m.said) :
+    place { o with words := o.words ++ [.ownerLand m] } m = place o e := by
+  have hm : inRun o (.ownerLand m) = some m.said := by
+    have hall : (o.words.filterMap (breaks o)).all (· < m.said) = true := by
+      simp only [List.all_eq_true, decide_eq_true_eq]
+      intro s hsm
+      obtain ⟨w, hwm, hb⟩ := List.mem_filterMap.1 hsm
+      rw [breaks_said hb]; exact hlt w hwm
+    simp [inRun, hc, hk, hall]
+  have he : e.said ∈ o.words.filterMap (inRun o) := by
+    refine List.mem_filterMap.2 ⟨.ownerLand e, (newestOwner_max hw).1, ?_⟩
+    have hall : (o.words.filterMap (breaks o)).all (· < e.said) = true := by
+      simp only [List.all_eq_true, decide_eq_true_eq]
+      exact breaks_lt_mark hn hw hs hce hke
+    simp [inRun, hce, hke, hall]
+  have hle : e.said ≤ m.said := Nat.le_of_lt (hlt _ (newestOwner_max hw).1)
+  show ((o.words ++ [Word.ownerLand m]).filterMap
+    (inRun { o with words := o.words ++ [.ownerLand m] })).foldl min m.said = _
+  rw [show inRun { o with words := o.words ++ [Word.ownerLand m] } = inRun o from
+    funext (inRun_append_land hc hk), List.filterMap_append, List.foldl_append]
+  simp only [List.filterMap_cons, hm, List.filterMap_nil, List.foldl_cons, List.foldl_nil]
+  rw [Nat.min_eq_left (foldl_min_le_init _ _)]
+  exact foldl_min_of_mem he hle
+
+theorem entries_append_land {o : Obs} {m : Mark} (hk : (!o.kept || m.approves) = true)
+    (hlt : ∀ w ∈ o.words, w.said < m.said) :
+    ({ o with words := o.words ++ [.ownerLand m] } : Obs).entries =
+      ⟨o.pr, m, .owner⟩ :: agentsOf o := by
+  have h1 := entries_owner (o := { o with words := o.words ++ [.ownerLand m] }) (m := m)
+    (newestOwner_append_newest rfl hlt) hk (spokeSince_append_land hlt)
+  rw [h1]
+  congr 1
+  show (o.words ++ [Word.ownerLand m]).filterMap _ = _
+  rw [List.filterMap_append]
+  simp only [List.filterMap_cons, List.filterMap_nil, List.append_nil]
+  rfl
+
+/-- R1, proved. It rules out the flips of 29 Nov 2026: at 13:56:17 the owner's repeat `/land` on
+#716 put it behind #714, and at 15:16:31 the repeat on #714 put it behind #716. -/
+theorem repeatLandKeepsPlace : RepeatLandKeepsPlace := by
+  intro o e m hn he hl hv hc ha hlt
+  rcases entries_cases he with ⟨t, ht, _⟩ | ⟨_, _, hw, hs, hka⟩
+  · rw [hl] at ht; cases ht
+  · have hk := kept_iff.1 ha
+    have hke := kept_iff.1 hka
+    have hce : o.carries e.mark.about = true := by
+      simp only [Entry.valid, Bool.and_eq_true] at hv; exact hv.2
+    refine ⟨⟨o.pr, m, .owner⟩, ?_, rfl, place_append_land hn hw hs hce hke hc hk hlt⟩
+    rw [entries_append_land hk hlt]
+    exact List.mem_cons_self
+
+/-- What `next` reads of an entry: whether it can land, its rank, and its pull request. -/
+def view (x : Entry × Obs) : Bool × (Nat × Nat × Nat) × Pr :=
+  (landable x, rank x.1 x.2, x.2.pr)
+
+theorem next_view : ∀ {q q' : Queue}, q.map view = q'.map view →
+    (next q).map view = (next q').map view
+  | [], [], _ => rfl
+  | [], _ :: _, h => by cases h
+  | _ :: _, [], h => by cases h
+  | x :: q, y :: q', h => by
+    simp only [List.map_cons, List.cons.injEq] at h
+    obtain ⟨hxy, hq⟩ := h
+    have ih := next_view hq
+    simp only [view, Prod.mk.injEq] at hxy
+    obtain ⟨hl, hr, hp⟩ := hxy
+    simp only [next]
+    cases h1 : next q <;> cases h2 : next q' <;> rw [h1, h2] at ih <;> simp only [Option.map] at ih
+    · simp only
+      rw [hl]
+      by_cases c : landable y = true <;> simp [c, view, hl, hr, hp]
+    · cases ih
+    · cases ih
+    · next y1 y2 =>
+      simp only [Option.some.injEq, view, Prod.mk.injEq] at ih
+      obtain ⟨_, hr', _⟩ := ih
+      simp only
+      rw [hl, hr, hr']
+      by_cases c : (landable y && before (rank y.1 y.2) (rank y2.1 y2.2)) = true <;>
+        simp only [c, ite_true, ite_false, Bool.false_eq_true] <;> simp [view, *]
+
+theorem next_pr_of_view {q q' : Queue} (h : q.map view = q'.map view) :
+    (next q).map (·.2.pr) = (next q').map (·.2.pr) := by
+  have := next_view h
+  cases h1 : next q <;> cases h2 : next q' <;> rw [h1, h2] at this <;> simp_all [view]
+
+/-- R1b, proved. It rules out a nudge reordering the line: typing `/land` again to move a pull
+request that looks stuck no longer changes which pull request is next. -/
+theorem repeatLandKeepsNext : RepeatLandKeepsNext := by
+  intro rest o m hn ⟨e, he, hl, hv⟩ hc ha hlt
+  rcases entries_cases he with ⟨t, ht, _⟩ | ⟨_, _, hw, hs, hka⟩
+  · rw [hl] at ht; cases ht
+  · have hk := kept_iff.1 ha
+    have hke := kept_iff.1 hka
+    simp only [Entry.valid, Bool.and_eq_true] at hv
+    obtain ⟨⟨_, hel⟩, hce⟩ := hv
+    have h1 := entries_append_land hk hlt
+    have h0 := entries_owner hw hke hs
+    have hel' : ({ o with words := o.words ++ [Word.ownerLand m] } : Obs).eligibleBeforeRebase =
+      true := hel
+    have hc' : ({ o with words := o.words ++ [Word.ownerLand m] } : Obs).carries m.about =
+      true := hc
+    have hst : ({ o with words := o.words ++ [Word.ownerLand m] } : Obs).stuck? = o.stuck? := rfl
+    apply next_pr_of_view
+    show (({ o with words := o.words ++ [Word.ownerLand m] } : Obs).entries.map _ ++
+      queueOf rest).map view = (o.entries.map _ ++ queueOf rest).map view
+    rw [h1, h0]
+    simp only [List.map_cons, List.map_append, List.map_map, List.cons_append]
+    congr 1
+    · simp only [view, landable, Entry.valid, h1, h0, rank, placeOf, Lander.isOwner, ite_true,
+        List.contains_cons, beq_self_eq_true, Bool.true_or, Bool.true_and, hel, hel', hc', hce,
+        hst, place_append_land hn hw hs hce hke hc hk hlt]
+    · congr 1
+      apply List.map_congr_left
+      intro a ha
+      obtain ⟨t, _, hat, _, _⟩ := agentsOf_agent ha
+      have hmem : (agentsOf o).contains a = true := List.elem_iff.2 ha
+      simp only [Function.comp, view, landable, Entry.valid, h1, h0, rank, placeOf, hat,
+        Lander.isOwner, List.contains_cons, hmem, Bool.or_true, Bool.true_and, hst]
+      rfl
+
+/-- R1c, proved. It rules out an older entry starved by newer ones: among the owner's landable
+entries on the same side of `main`'s tip, the oldest place goes first. -/
+theorem noOvertaking : NoOvertaking := by
+  intro q x y hx _ hlx _ hxo hyo hb hp hn
+  have h := next_le hn x hx hlx
+  simp only [rank, hxo, hyo, Lander.isOwner, ite_true, ← hb] at h
+  cases hc : (x.2.base == .current) <;>
+    simp only [hc, before, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq]
+      at h <;>
+    omega
+
+theorem nodup_filterMap_said : ∀ {ws : List Word} {f : Word → Option Nat},
+    (∀ w s, f w = some s → s = w.said) → (ws.map Word.said).Nodup → (ws.filterMap f).Nodup
+  | [], _, _, _ => List.nodup_nil
+  | w :: ws, f, hf, hn => by
+    simp only [List.map_cons, List.nodup_cons, List.mem_map, not_exists, not_and] at hn
+    obtain ⟨hw, hn⟩ := hn
+    have ih := nodup_filterMap_said hf hn
+    cases h : f w with
+    | none => simp only [List.filterMap_cons, h]; exact ih
+    | some s =>
+      simp only [List.filterMap_cons, h]
+      refine List.nodup_cons.2 ⟨fun hs => ?_, ih⟩
+      obtain ⟨v, hv, hfv⟩ := List.mem_filterMap.1 hs
+      exact hw v hv ((hf v s hfv).symm.trans (hf w s h))
+
+theorem place_mem (o : Obs) (m : Mark) :
+    place o m = m.said ∨ ∃ w, Word.ownerLand w ∈ o.words ∧ place o m = w.said := by
+  rcases foldl_min_mem (o.words.filterMap (inRun o)) m.said with h | h
+  · exact .inl h
+  · obtain ⟨w, hw, hr⟩ := List.mem_filterMap.1 h
+    obtain ⟨v, rfl, hs⟩ := inRun_said hr
+    exact .inr ⟨v, hw, hs⟩
+
+theorem mem_entries {o : Obs} {e : Entry} (he : e ∈ o.entries) :
+    e ∈ agentsOf o ∨ (e.lander = .owner ∧ Word.ownerLand e.mark ∈ o.words) := by
+  rcases entries_cases he with ⟨t, ht, _⟩ | ⟨hl, _, hw, _, _⟩
+  · left
+    rw [entries_eq] at he
+    split at he
+    · cases he
+    · split at he
+      · rcases List.mem_cons.1 he with rfl | he
+        · cases ht
+        · exact he
+      · exact he
+    · exact he
+  · exact .inr ⟨hl, (newestOwner_max hw).1⟩
+
+/-- An owner entry stands at a `/land` of the owner's, an agent's entry at its own word. -/
+theorem placeOf_word {o : Obs} {e : Entry} (he : e ∈ o.entries) :
+    (∃ w, Word.ownerLand w ∈ o.words ∧ placeOf e o = w.said) ∨
+      ∃ t, e.lander = .agent t ∧ Word.agentLand t e.mark ∈ o.words ∧
+        placeOf e o = e.mark.said := by
+  rcases mem_entries he with ha | ⟨hl, hw⟩
+  · obtain ⟨t, _, hat, rfl, hm⟩ := agentsOf_agent ha
+    exact .inr ⟨t, hat, hm, by simp [placeOf, hat, Lander.isOwner]⟩
+  · have hp : placeOf e o = place o e.mark := by simp [placeOf, hl, Lander.isOwner]
+    rw [hp]
+    rcases place_mem o e.mark with h | ⟨w, hw', h⟩
+    · exact .inl ⟨e.mark, hw, h⟩
+    · exact .inl ⟨w, hw', h⟩
+
+theorem placeOf_said {o : Obs} {e : Entry} (he : e ∈ o.entries) :
+    placeOf e o ∈ o.words.map Word.said := by
+  rcases placeOf_word he with ⟨w, hw, h⟩ | ⟨t, _, hw, h⟩
+  · exact List.mem_map.2 ⟨_, hw, h.symm⟩
+  · exact List.mem_map.2 ⟨_, hw, h.symm⟩
+
+theorem entries_places_nodup {o : Obs} (hn : (o.words.map Word.said).Nodup) :
+    (o.entries.map fun e => placeOf e o).Nodup := by
+  have hag : ((agentsOf o).map fun e => placeOf e o).Nodup := by
+    rw [agentsOf, List.map_filterMap]
+    apply nodup_filterMap_said _ hn
+    intro w s h
+    cases w with
+    | agentLand t m =>
+      simp only at h
+      split at h
+      · simp [placeOf, Lander.isOwner] at h
+        simp [← h, Word.said]
+      · cases h
+    | ownerLand m => cases h
+    | ownerHold c => cases h
+    | ownerSpoke c => cases h
+  rw [entries_eq]
+  split
+  · exact List.nodup_nil
+  · next m hm =>
+    split
+    · next hc =>
+      have hown : (⟨o.pr, m, .owner⟩ : Entry) ∈ o.entries := by
+        rw [entries_owner hm (by simp_all) (by simp_all)]; exact List.mem_cons_self
+      refine List.nodup_cons.2 ⟨fun hmem => ?_, hag⟩
+      obtain ⟨a, ha, hpa⟩ := List.mem_map.1 hmem
+      obtain ⟨t, _, hat, rfl, hwa⟩ := agentsOf_agent ha
+      have hpa' : placeOf a o = a.mark.said := by simp [placeOf, hat, Lander.isOwner]
+      rcases placeOf_word hown with ⟨w, hw, h⟩ | ⟨t', ht', _, _⟩
+      · have := eq_of_said_eq hn hw hwa
+          (by show w.said = a.mark.said; rw [← h, ← hpa']; exact hpa.symm)
+        cases this
+      · cases ht'
+    · exact hag
+  · exact hag
+
+/-- Rules out a tie of places that the listing order would break, on every snapshot that `LandCli`
+accepts. -/
+theorem distinctIdsGiveDistinctPlaces : DistinctIdsGiveDistinctPlaces := by
+  intro os h
+  induction os with
+  | nil => exact List.nodup_nil
+  | cons o os ih =>
+    rw [List.flatMap_cons, List.nodup_append] at h
+    obtain ⟨h1, h2, h3⟩ := h
+    show (((o.entries.map fun e => (e, o)) ++ queueOf os).map fun x => placeOf x.1 x.2).Nodup
+    rw [List.map_append, List.map_map, List.nodup_append]
+    refine ⟨entries_places_nodup h1, ih h2, ?_⟩
+    intro a ha b hb hab
+    obtain ⟨e, he, rfl⟩ := List.mem_map.1 ha
+    obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hb
+    obtain ⟨o', ho', hxo, hxe⟩ := mem_queueOf.1 hx
+    have hb' : placeOf x.1 x.2 ∈ os.flatMap fun o => o.words.map Word.said := by
+      rw [hxo]; exact List.mem_flatMap.2 ⟨o', ho', placeOf_said hxe⟩
+    exact h3 _ (placeOf_said he) _ hb' hab
 
 
 namespace Fixture
@@ -1825,6 +2306,160 @@ theorem aBareFableNameIsTheFableFamily :
     ({ fableWrittenReady with verdicts := [⟨10, "h", verifierFable, "fable", .pass⟩] } :
       Obs).covered = false := by decide +kernel
 
+/-! ### The place in line on 29 Nov 2026: #714 and #716, with their real comment ids and heads
+
+A reader places a comment's word at twice its id. Both pull requests were behind `main` e49e025
+all afternoon, and both were the owner's. -/
+
+def prOwnerOpus : Teammate := ⟨"claude", "pr-owner-opus"⟩
+def rulePaths : List String :=
+  [".agents/scripts/agents-roster.tsv", ".agents/skills/kitimark-mode/SKILL.md",
+    ".claude/skills/kitimark-mode/SKILL.md"]
+
+/-- #714 after its first `/land` (comment 7256907970, 13:55:43 UTC). -/
+def pr714 : Obs :=
+  { pr := 714, updatable := true, enforced := true, head := "74ded2a", pushes := [],
+    ids := [("74ded2a", "id-714"), ("e96650d", "id-714")], paths := some rulePaths,
+    base := .clean "e96650d", gate := .success,
+    author := some ⟨prOwnerOpus, .reported "opus"⟩,
+    verdicts := [⟨2 * 7254635218, "74ded2a", verifierSonnet, "sonnet", .pass⟩],
+    delegates := [orchestrator], words := [.ownerLand ⟨2 * 7256907970, "74ded2a", true⟩],
+    rest := true }
+/-- #714 after the owner's repeat `/land` (comment 7257959677, 15:16:31 UTC). -/
+def pr714again : Obs :=
+  { pr714 with words := pr714.words ++ [.ownerLand ⟨2 * 7257959677, "74ded2a", true⟩] }
+/-- #716 before 13:56:17: the edited comment (a hold, 7254622959) and `/land c56dfc9`
+(7254695188, 10:49:40 UTC). -/
+def pr716before : Obs :=
+  { pr714 with
+    pr := 716
+    head := "c56dfc9"
+    ids := [("c56dfc9", "id-716"), ("564a4ac", "id-716")]
+    base := .clean "564a4ac"
+    verdicts := [⟨2 * 7254608688, "c56dfc9", verifierSonnet, "sonnet", .pass⟩]
+    words := [.ownerHold (2 * 7254622959), .ownerLand ⟨2 * 7254695188, "c56dfc9", true⟩] }
+/-- #716 after the owner's repeat `/land` (comment 7256915056, 13:56:17 UTC). -/
+def pr716 : Obs :=
+  { pr716before with
+    words := pr716before.words ++ [.ownerLand ⟨2 * 7256915056, "c56dfc9", true⟩] }
+
+/-- The order before the place in line ranked the owner's entries by their newest `/land`. It is
+kept here only to show what `main` decided on these words. -/
+def rankByNewestWord (e : Entry) (o : Obs) : Nat × Nat × Nat :=
+  (if e.lander.isOwner then 0 else 1, if o.base == .current then 0 else 1, e.mark.said)
+
+def nextByNewestWord : Queue → Option (Entry × Obs)
+  | [] => none
+  | x :: rest =>
+    match nextByNewestWord rest with
+    | none => if landable x then some x else none
+    | some y =>
+      if landable x && before (rankByNewestWord x.1 x.2) (rankByNewestWord y.1 y.2) then some x
+      else some y
+
+/-- The newest-word order reproduces both flips of the day. The repeat `/land` on #716 at 13:56:17
+moved the front from #716 to #714 (run 46270008209 planned the push of #714 at 14:00:28). The
+repeat on #714 at 15:16:31 moved it back to #716 (run 46277486385 planned the push of #716 at
+15:17:17). -/
+theorem todayTheNewestWordFlipsAtEachRepeat :
+    (nextByNewestWord (queueOf [pr714, pr716before])).map (·.2.pr) = some 716 ∧
+      (nextByNewestWord (queueOf [pr714, pr716])).map (·.2.pr) = some 714 ∧
+      (nextByNewestWord (queueOf [pr714again, pr716])).map (·.2.pr) = some 716 := by
+  decide +kernel
+/-- The 13:56:17 repeat `/land` on #716 no longer flips the front: #716, in line since 10:49:40, is
+next before it and after it. -/
+theorem placeRuleKeeps716NextAt1356 :
+    (next (queueOf [pr714, pr716before])).map (·.2.pr) = some 716 ∧
+      (next (queueOf [pr714, pr716])).map (·.2.pr) = some 716 := by decide +kernel
+/-- At 14:00 #716 is next, where `main` pushed #714 (run 46270008209). -/
+theorem placeRuleKeeps716NextAt1400 :
+    (next (queueOf [pr714, pr716])).map (·.2.pr) = some 716 := by decide +kernel
+/-- At 15:17 #716 is still next. -/
+theorem placeRuleKeeps716NextAt1517 :
+    (next (queueOf [pr714again, pr716])).map (·.2.pr) = some 716 := by decide +kernel
+/-- The 15:16:31 repeat `/land` on #714 no longer flips the front: the plan at 15:17 is the plan at
+14:00, the push of #716's replay. -/
+theorem today1517The714RepeatNoLongerFlipsTheFront :
+    plan (queueOf [pr714again, pr716]) = plan (queueOf [pr714, pr716]) ∧
+      plan (queueOf [pr714again, pr716]) = .push 716 "c56dfc9" "564a4ac" := by decide +kernel
+/-- So #714's answer stays "waiting for #716 to land first" across its own repeat `/land`. -/
+theorem the714WaitsFor716BeforeAndAfterItsRepeat :
+    step orchestrator (queueOf [pr714, pr716]) pr714 = .wait 716 ∧
+      step orchestrator (queueOf [pr714again, pr716]) pr714again = .wait 716 := by decide +kernel
+/-- R1 on today's words: each repeat `/land` keeps the place of the `/land` it repeats. -/
+theorem the714RepeatKeepsItsPlace :
+    place pr714again ⟨2 * 7257959677, "74ded2a", true⟩ =
+        place pr714 ⟨2 * 7256907970, "74ded2a", true⟩ ∧
+      place pr714 ⟨2 * 7256907970, "74ded2a", true⟩ = 2 * 7256907970 := by decide +kernel
+/-- And #716's repeat keeps its place at 10:49:40, after the hold that its edited comment is. -/
+theorem the716RepeatKeepsItsPlace :
+    place pr716 ⟨2 * 7256915056, "c56dfc9", true⟩ =
+        place pr716before ⟨2 * 7254695188, "c56dfc9", true⟩ ∧
+      place pr716before ⟨2 * 7254695188, "c56dfc9", true⟩ = 2 * 7254695188 := by decide +kernel
+/-- A `/hold` between two `/land` words starts a new place: the owner left the line and came back
+(the hold's id is made up for the test). -/
+theorem holdThenLandStartsANewPlace :
+    place { pr714again with words := [.ownerLand ⟨2 * 7256907970, "74ded2a", true⟩,
+      .ownerHold (2 * 7257000000), .ownerLand ⟨2 * 7257959677, "74ded2a", true⟩] }
+      ⟨2 * 7257959677, "74ded2a", true⟩ = 2 * 7257959677 := by decide +kernel
+/-- So does a later owner comment. -/
+theorem laterCommentThenLandStartsANewPlace :
+    place { pr714again with words := [.ownerLand ⟨2 * 7256907970, "74ded2a", true⟩,
+      .ownerSpoke (2 * 7257000000), .ownerLand ⟨2 * 7257959677, "74ded2a", true⟩] }
+      ⟨2 * 7257959677, "74ded2a", true⟩ = 2 * 7257959677 := by decide +kernel
+/-- A `/land` of content that a push replaced does not keep the place for the new content. -/
+theorem newContentStartsANewPlace :
+    place { pr714again with words := [.ownerLand ⟨2 * 7256907970, "old", true⟩,
+      .ownerLand ⟨2 * 7257959677, "74ded2a", true⟩] } ⟨2 * 7257959677, "74ded2a", true⟩ =
+      2 * 7257959677 := by decide +kernel
+/-- An agent's word between two `/land` words does not end the owner's run. -/
+theorem agentWordKeepsThePlace :
+    place { pr714again with words := [.ownerLand ⟨2 * 7256907970, "74ded2a", true⟩,
+      .agentLand orchestrator ⟨2 * 7257000000, "74ded2a", false⟩,
+      .ownerLand ⟨2 * 7257959677, "74ded2a", true⟩] }
+      ⟨2 * 7257959677, "74ded2a", true⟩ = 2 * 7256907970 := by decide +kernel
+/-- A real exit still sends a pull request to the back: after a `/hold` and a new `/land` (with ids
+made up for the test, after 15:16), #716 stands behind #714. -/
+theorem holdAndLandAgainGoesBehind :
+    (next (queueOf [pr714, { pr716 with words := pr716.words ++
+      [.ownerHold (2 * 7258000000), .ownerLand ⟨2 * 7258000001, "c56dfc9", true⟩] }])).map
+      (·.2.pr) = some 714 := by decide +kernel
+/-- #714 after an updater run, dispatched by hand while #716 is next, rebased it onto `main`. -/
+def pr714handRebased : Obs :=
+  { pr714again with
+    head := "r714"
+    base := .current
+    gate := .pending
+    pushes := [⟨true, "74ded2a", "r714"⟩]
+    ids := [("74ded2a", "id-714"), ("r714", "id-714")] }
+/-- The in-flight rule stays: a head on `main`'s tip goes first, before an older place behind it.
+So a hand rebase still jumps the line, and only `land`'s own push may make a pull request current
+(#193). -/
+theorem aHandRebaseJumpsTheLine :
+    (next (queueOf [pr714handRebased, pr716])).map (·.2.pr) = some 714 := by decide +kernel
+
+/-- Two owner entries whose `/land` words share an id. `LandCli` refuses such a snapshot. -/
+def tieFirst : Obs :=
+  { ownerKeptBehind with words := [.ownerLand ownerKeptMark, .ownerLand ⟨950, "aaa", true⟩] }
+def tieSecond : Obs :=
+  { secondApproved with words := [.ownerLand ownerKeptMark, .ownerLand ⟨960, "aaa", true⟩] }
+/-- Why `NextIgnoresListingOrder` asks for distinct places: with the place in line, distinct marks
+are not enough. `tieFirst` and `tieSecond` have the marks 950 and 960 and the one place 900, and
+the listing order breaks the tie. -/
+theorem distinctMarksDoNotOrderEqualPlaces :
+    ¬∀ q q' : Queue, q.Perm q' → (q.map fun x => x.1.mark.said).Nodup →
+      next q = next q' := by
+  intro h
+  have hp : (queueOf [tieFirst, tieSecond]).Perm (queueOf [tieSecond, tieFirst]) := by
+    simp only [queueOf, List.flatMap_cons, List.flatMap_nil, List.append_nil]
+    exact List.perm_append_comm
+  have hn : ((queueOf [tieFirst, tieSecond]).map fun x => x.1.mark.said).Nodup := by
+    decide +kernel
+  have h1 : (next (queueOf [tieFirst, tieSecond])).map (·.2.pr) = some 153 := by decide +kernel
+  have h2 : (next (queueOf [tieSecond, tieFirst])).map (·.2.pr) = some 154 := by decide +kernel
+  rw [h _ _ hp hn, h2] at h1
+  cases h1
+
 
 end Fixture
 
@@ -1846,7 +2481,12 @@ open Lean in
       ``unknownAuthorCoversNothing, ``standingFailOrHoldCoversNothing,
       ``coverIsAnotherJudgesWord, ``criticalCoverIsAnOpusPassOrWordingOnly,
       ``mem_queueOf, ``newestOwner_perm, ``toCarry_updaterForcePush,
-      ``Fixture.trustFilesAreCritical, ``Fixture.nonJudgeManifestsAreNotKeptOrCritical] do
+      ``repeatLandKeepsPlace, ``repeatLandKeepsNext, ``noOvertaking,
+      ``distinctIdsGiveDistinctPlaces,
+      ``Fixture.trustFilesAreCritical, ``Fixture.nonJudgeManifestsAreNotKeptOrCritical,
+      ``Fixture.todayTheNewestWordFlipsAtEachRepeat, ``Fixture.placeRuleKeeps716NextAt1356,
+      ``Fixture.today1517The714RepeatNoLongerFlipsTheFront,
+      ``Fixture.distinctMarksDoNotOrderEqualPlaces] do
     unless mine.contains n do throwError "{n} is not a theorem of this file"
   let mut bad : Array MessageData := #[]
   for n in mine do
