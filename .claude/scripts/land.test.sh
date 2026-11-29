@@ -78,13 +78,26 @@ if [ "${1:-}" = --mutants ]; then
   mutant land.sh "a pending gate is re-run" 's/if \[ "\$gate" = cancelled \] &&/if true \&\&/'
   mutant land.sh "a third attempt is re-run" 's/ and \. < 3)/ and . < 9)/'
   mutant land.sh "a run with no attempt number is re-run" 's/(.run_attempt | type == "number" and \. < 3)/.run_attempt < 3/'
-  mutant land.sh "a run that is not over is re-run" 's/\.status == "completed" and (/(/'
+  mutant land.sh "a run that is not over is re-run" 's/^    \*) gate=pending; return ;;$/    *) gate=cancelled rerun=$run; return ;;/'
+  mutant land.sh "a run that is not over is red" 's/^    \*) gate=pending; return ;;$/    *) return ;;/'
+  mutant land.sh "a run that is not over is green" 's/^    \*) gate=pending; return ;;$/    *) gate=success; return ;;/'
+  mutant land.sh "a run with no status waits" "s/^    '') return ;;\$/    '') gate=pending; return ;;/"
+  mutant land.sh "a cancelled run is green" 's/^  gate=cancelled rerun=\$run$/  gate=success rerun=$run/'
+  mutant land.sh "a gate its run does not show cancelled waits" 's/^    gate=failure$/    gate=pending/'
+  mutant land.sh "a gate its run does not show cancelled is re-run" 's/^    gate=failure$/    gate=cancelled/'
   mutant land.sh "the oldest gate run is re-run" 's/max_by(.id)/min_by(.id)/'
   mutant land.sh "the gate run of another app is re-run" 's/ and \.app\.slug == "github-actions"//'
   mutant land.sh "the gate run of another head is re-run" 's/^      and \.head_sha == \$h)\]/      )]/'
   mutant land.sh "a failed gate is read as cancelled whatever its run" 's/\.conclusion == "cancelled"/true/'
-  mutant land.sh "a failed gate whose run was cancelled stays red" 's/select(.pr == \$n and .gate == "failure")/select(false)/'
-  mutant land.sh "a gate of any state is read as cancelled" 's/select(.pr == \$n and .gate == "failure")/select(.pr == $n)/'
+  mutant land.sh "a failed gate is not read from its run" 's/^  failure | cancelled)$/  cancelled)/'
+  mutant land.sh "a cancelled gate is not read from its run" 's/^  failure | cancelled)$/  failure)/'
+  mutant land.sh "a gate of any state is read from its run" 's/^  failure | cancelled)$/  *)/'
+  mutant land.sh "a cancelled run is read as cancelled whatever its jobs say" 's/"\$w\/notes.json" >\/dev\/null 2>&1 || return$/"$w\/notes.json" >\/dev\/null 2>\&1 || :/'
+  mutant land.sh "a timed-out job does not make the run red" 's/and all(startswith("The job has exceeded the maximum execution time") | not)/and true/'
+  mutant land.sh "a cancel by no actor is read as cancelled" 's/any(startswith("The run was canceled by @"))/true/'
+  mutant land.sh "a job whose annotations cannot be read is skipped" 's/>>"\$w\/notes.json" || return$/>>"$w\/notes.json" || :/'
+  mutant land.sh "the jobs read are those of the first attempt" 's|/attempts/\$attempt/jobs|/attempts/1/jobs|'
+  mutant land.sh "a run at the head is re-run for a step at another head" 's/ && \[ "\$head" = "\$at" \]//'
   mutant land.sh "present merges" 's/^  merge)$/  merge | present)/; s/^  present)$/  present-off)/'
   mutant land.sh "awaitPush merges" 's/^  merge)$/  merge | awaitPush)/; s/^  awaitPush)$/  awaitPush-off)/'
   mutant land.sh "a 422 only waits" 's/^      405 | 409)$/      405 | 409 | 422)/'
@@ -170,7 +183,7 @@ printf '%s\n' "${*//$'\n'/ }" >>"$FAKE_DIR/calls"
 unknown() { echo "$1" >>"$FAKE_DIR/unknown"; exit 64; }
 [ "${1:-}" = api ] || unknown "gh $*"
 shift
-method=GET route='' fields=()
+method=GET route='' fields=() slurp=''
 while [ $# -gt 0 ]; do
   case $1 in
     -X) method=$2; shift 2 ;;
@@ -180,7 +193,8 @@ while [ $# -gt 0 ]; do
         fields+=(body)
       else fields+=("$2"); fi
       shift 2 ;;
-    --paginate | --slurp) shift ;;
+    --paginate) shift ;;
+    --slurp) slurp=1; shift ;;
     -*) unknown "flag $1" ;;
     *) route=$1; shift ;;
   esac
@@ -188,7 +202,9 @@ done
 [ "$method" = GET ] || printf '%s\n' "$method $route ${fields[*]}" >>"$FAKE_DIR/writes"
 refuse() { printf '{"message":"%s"}\n' "$2"; echo "gh: $2 (HTTP $1)" >&2; exit 1; }
 [ -z "${FAIL_ROUTE:-}" ] || [[ "$method $route" != *"$FAIL_ROUTE"* ]] || refuse 500 "Server Error"
+[ -z "${DROP_ROUTE:-}" ] || [[ "$method $route" != *"$DROP_ROUTE"* ]] || { echo "gh: connection reset" >&2; exit 1; }
 now=$FAKE_DIR/now
+page() { if [ -n "$slurp" ]; then jq -cs . "$1"; else cat "$1"; fi; }
 case "$method $route" in
   "GET repos/acme/widgets/pulls/7")
     seen=$(($(cat "$FAKE_DIR/pr.reads" 2>/dev/null || echo 0) + 1))
@@ -202,6 +218,10 @@ case "$method $route" in
   "GET repos/acme/widgets/pulls/7/reviews?per_page=100") cat "$now/reviews.json" ;;
   "GET repos/acme/widgets/issues/43") cat "$now/dashboard.json" ;;
   "GET repos/acme/widgets/actions/runs/90"[0-9]) cat "$now/run-${route##*/}.json" ;;
+  "GET repos/acme/widgets/actions/runs/901/attempts/"*"/jobs?per_page=100") page "$now/jobs-901.json" ;;
+  "GET repos/acme/widgets/check-runs/"*"/annotations?per_page=100")
+    id=${route#repos/acme/widgets/check-runs/}
+    page "$FAKE_DIR/real/notes-${id%%/*}.json" ;;
   "POST repos/acme/widgets/issues/7/comments")
     [ "${POST_ID:-7001}" != none ] || { echo '{}'; exit 0; }
     jq -n --argjson id "${POST_ID:-7001}" --arg app "${POST_APP:-claude}" \
@@ -237,6 +257,7 @@ case "$1" in
   land)
     if [ -n "${LAND_SAYS:-}" ]; then printf '%s\n' "$LAND_SAYS"; exit 0; fi
     jq -c '{me, pr}' "$2" >"$FAKE_DIR/land.asked"
+    jq -r '.prs[] | select(.pr == 7) | .gate' "$2" >"$FAKE_DIR/land.gate"
     shift
     exec "$REAL_GATE" land "$@" ;;
   *) exit 64 ;;
@@ -245,6 +266,29 @@ EOF
 chmod +x "$work/bin/gh" "$work/lakebin/lake" "$work/gate-stub"
 path="$work/bin:$work/lakebin:/usr/bin:/bin"
 [ "$(PATH=$path type -P gh)" = "$work/bin/gh" ] || { echo "FAIL  gh is not the fake"; exit 1; }
+mkdir "$work/real"
+while read -r name body; do printf '%s\n' "$body" >"$work/real/$name.json"; done <<'EOF'
+run-44302006132 {"id":44302006132,"event":"pull_request","status":"completed","conclusion":"cancelled","run_attempt":1,"head_sha":"bae5db513037c8bc1777fcb63fbf1673089d7bb5","updated_at":"2026-11-18T12:30:09Z"}
+jobs-44302006132-1 {"total_count":8,"jobs":[{"id":134793833459,"run_attempt":1,"name":"checks","status":"completed","conclusion":"cancelled"},{"id":134793833715,"run_attempt":1,"name":"cheat-shard (0)","status":"completed","conclusion":"success"},{"id":134793833718,"run_attempt":1,"name":"cheat-shard (1)","status":"completed","conclusion":"success"},{"id":134793833847,"run_attempt":1,"name":"cheat-shard (2)","status":"completed","conclusion":"success"},{"id":134793833872,"run_attempt":1,"name":"cancel-superseded","status":"completed","conclusion":"success"},{"id":134793833892,"run_attempt":1,"name":"gate","status":"completed","conclusion":"cancelled"},{"id":134802263677,"run_attempt":1,"name":"prove","status":"completed","conclusion":"failure"},{"id":134802486597,"run_attempt":1,"name":"scorecard-comment","status":"completed","conclusion":"cancelled"}]}
+notes-134793833459 [{"annotation_level":"failure","message":"The run was canceled by @github-actions[bot]."},{"annotation_level":"warning","message":"Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/cache/restore@v4, actions/cache@v4, actions/checkout@v4, actions/upload-artifact@v4. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/"},{"annotation_level":"failure","message":"The operation was canceled."}]
+notes-134793833892 [{"annotation_level":"failure","message":"The run was canceled by @github-actions[bot]."},{"annotation_level":"warning","message":"Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@v4. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/"},{"annotation_level":"failure","message":"The operation was canceled."}]
+notes-134802486597 []
+run-43724947711 {"id":43724947711,"event":"pull_request","status":"completed","conclusion":"cancelled","run_attempt":2,"head_sha":"184a10e874b89088c3846180c661a4cdcc0d9967","updated_at":"2026-11-15T14:48:03Z"}
+jobs-43724947711-2 {"total_count":8,"jobs":[{"id":132846064796,"run_attempt":2,"name":"checks","status":"completed","conclusion":"success"},{"id":132846064918,"run_attempt":2,"name":"cheat-shard (0)","status":"completed","conclusion":"success"},{"id":132846064962,"run_attempt":2,"name":"cheat-shard (1)","status":"completed","conclusion":"success"},{"id":132846064982,"run_attempt":2,"name":"cheat-shard (2)","status":"completed","conclusion":"success"},{"id":132846064989,"run_attempt":2,"name":"gate","status":"completed","conclusion":"cancelled"},{"id":132846066501,"run_attempt":2,"name":"cancel-superseded","status":"completed","conclusion":"success"},{"id":132848829171,"run_attempt":2,"name":"prove","status":"completed","conclusion":"success"},{"id":132848874701,"run_attempt":2,"name":"scorecard-comment","status":"completed","conclusion":"cancelled"}]}
+notes-132846064989 [{"annotation_level":"failure","message":"The run was canceled by @kitimark."},{"annotation_level":"warning","message":"Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@v4. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/"},{"annotation_level":"failure","message":"The operation was canceled."}]
+notes-132848874701 [{"annotation_level":"failure","message":"The run was canceled by @kitimark."},{"annotation_level":"failure","message":"A task was canceled."}]
+run-44314571686 {"id":44314571686,"event":"pull_request","status":"completed","conclusion":"cancelled","run_attempt":1,"head_sha":"0ed3425613ea310f680bd690f6e6a4a4a9ad179c","updated_at":"2026-11-18T13:52:04Z"}
+jobs-44314571686-1 {"total_count":8,"jobs":[{"id":134837176436,"run_attempt":1,"name":"checks","status":"completed","conclusion":"cancelled"},{"id":134837176886,"run_attempt":1,"name":"cheat-shard (0)","status":"completed","conclusion":"success"},{"id":134837176929,"run_attempt":1,"name":"cancel-superseded","status":"completed","conclusion":"success"},{"id":134837176946,"run_attempt":1,"name":"gate","status":"completed","conclusion":"failure"},{"id":134837177071,"run_attempt":1,"name":"cheat-shard (2)","status":"completed","conclusion":"success"},{"id":134837177073,"run_attempt":1,"name":"cheat-shard (1)","status":"completed","conclusion":"success"},{"id":134849303033,"run_attempt":1,"name":"prove","status":"completed","conclusion":"failure"},{"id":134849421959,"run_attempt":1,"name":"scorecard-comment","status":"completed","conclusion":"skipped"}]}
+notes-134837176436 [{"annotation_level":"failure","message":"The job has exceeded the maximum execution time of 20m0s"},{"annotation_level":"warning","message":"Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/cache/restore@v4, actions/cache@v4, actions/checkout@v4, actions/upload-artifact@v4. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/"},{"annotation_level":"failure","message":"The operation was canceled."}]
+run-44175226225 {"id":44175226225,"event":"pull_request","status":"completed","conclusion":"cancelled","run_attempt":1,"head_sha":"5338f5f8a01efdef175650a190e466aa42e4b890","updated_at":"2026-11-17T21:21:13Z"}
+jobs-44175226225-1 {"total_count":8,"jobs":[{"id":134364678180,"run_attempt":1,"name":"gate","status":"completed","conclusion":"failure"},{"id":134364678565,"run_attempt":1,"name":"cheat-shard (0)","status":"completed","conclusion":"success"},{"id":134364678669,"run_attempt":1,"name":"cancel-superseded","status":"completed","conclusion":"success"},{"id":134364678827,"run_attempt":1,"name":"cheat-shard (1)","status":"completed","conclusion":"success"},{"id":134364678829,"run_attempt":1,"name":"cheat-shard (2)","status":"completed","conclusion":"success"},{"id":134364678859,"run_attempt":1,"name":"checks","status":"completed","conclusion":"cancelled"},{"id":134377311022,"run_attempt":1,"name":"prove","status":"completed","conclusion":"failure"},{"id":134377473367,"run_attempt":1,"name":"scorecard-comment","status":"completed","conclusion":"skipped"}]}
+notes-134364678859 [{"annotation_level":"failure","message":"The job has exceeded the maximum execution time of 20m0s"},{"annotation_level":"warning","message":"Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/cache/restore@v4, actions/cache@v4, actions/checkout@v4, actions/upload-artifact@v4. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/"},{"annotation_level":"failure","message":"The operation was canceled."}]
+run-42628265474 {"id":42628265474,"event":"pull_request","status":"completed","conclusion":"cancelled","run_attempt":1,"head_sha":"0dbd476c24178f4d02a1bdc40e972313ea2a1fc6","updated_at":"2026-11-09T13:47:18Z"}
+jobs-42628265474-1 {"total_count":2,"jobs":[{"id":129197579559,"run_attempt":1,"name":"gate","status":"completed","conclusion":"cancelled"},{"id":129198498370,"run_attempt":1,"name":"scorecard-comment","status":"completed","conclusion":"cancelled"}]}
+notes-129197579559 [{"annotation_level":"failure","message":"Canceling since a higher priority waiting request for ci-114 exists"},{"annotation_level":"warning","message":"Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/cache@v4, actions/checkout@v4, actions/upload-artifact@v4. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/"},{"annotation_level":"failure","message":"The operation was canceled."}]
+notes-129198498370 []
+run-46200092429 {"id":46200092429,"event":"pull_request","status":"completed","conclusion":"failure","run_attempt":1,"head_sha":"1566365114f125252752e50ac0ae4185e0bbf199","updated_at":"2026-11-28T23:19:11Z"}
+EOF
 
 footer=$'\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_'
 t=2026-11-28T09:00:00Z
@@ -288,6 +332,11 @@ fresh() {
   snap
 }
 now() { jq "$2" "$work/now/$1.json" >"$work/now/$1.part" && mv "$work/now/$1.part" "$work/now/$1.json"; }
+real() {
+  cp "$work/real/run-$1.json" "$work/now/run-901.json"
+  rm -f "$work/now/jobs-901.json"
+  [ -z "${2:-}" ] || cp "$work/real/jobs-$1-$2.json" "$work/now/jobs-901.json"
+}
 
 envs() {
   env -u GH_HOST -u GITHUB_TOKEN -u MITOS_MAIN_TOOL LAND_SNAPSHOT_STEP_SECONDS="${SNAPSHOT_STEP_SECONDS:-}" PATH="$path" \
@@ -297,7 +346,7 @@ envs() {
 : >"$work/unknown"
 runs=0 odd_answers='' many_writes=''
 run() {
-  rm -f "$work/writes" "$work/land.asked" "$work/snapshot.call"
+  rm -f "$work/writes" "$work/land.asked" "$work/land.gate" "$work/snapshot.call"
   : >"$work/calls"
   : >"$work/fetch.calls"
   out=$(cd "$work/clone" && envs "$script" "$@" 2>"$work/stderr")
@@ -322,6 +371,10 @@ is() {
   check "$1: writes" "$writes" "${5:-}"
 }
 calls() { grep -c . "$work/calls"; }
+asked() { cat "$work/land.gate" 2>/dev/null; }
+jobs_read() {
+  grep -cxF "api --paginate --slurp repos/acme/widgets/actions/runs/901/attempts/$1/jobs?per_page=100" "$work/calls"
+}
 record="POST repos/acme/widgets/issues/7/comments body"
 merge="PUT repos/acme/widgets/pulls/7/merge merge_method=rebase sha=$H"
 rerun="POST repos/acme/widgets/actions/runs/901/rerun-failed-jobs "
@@ -518,45 +571,88 @@ fresh
 snap ".prs[0].base = {kind: \"clean\", replay: \$r} | .prs[0].ids += [{sha: \$r, id: \"id-h\"}] | $entered"
 run 7
 is "behind main waits for the replay" "land #7: waiting: the replay of $h onto main" "" 3
+red() { is "$1" "land #7: stopped: stuck red" "$(read_line none current failure)" 1; }
+for g in failure cancelled; do
+  fresh
+  snap ".prs[0].gate = \"$g\" | $entered"
+  real 44302006132 1
+  run 7
+  is "a $g gate whose run github-actions[bot] cancelled (44302006132) is re-run, the newest gate run of github-actions at the head" \
+    "land #7: waiting: gate cancelled at $h, re-ran the failed jobs of run 901" "" 3 "$rerun"
+  check "a $g gate in a cancelled run: land is asked about a cancelled gate" "$(asked)" cancelled
+  check "a $g gate in a cancelled run: the calls are the read, the run, its jobs, the annotations of its 3 cancelled jobs and the re-run" \
+    "$(calls)" 7
+  check "a $g gate in a cancelled run: the jobs are those of the attempt the run names" "$(jobs_read 1)" 1
+  now run-901 '.status = "in_progress" | .conclusion = null | .run_attempt = 2'
+  run 7
+  is "a $g gate whose run is re-running (44302006132 at attempt 2, in progress) waits as pending" \
+    "land #7: waiting: gate pending at $h" "" 3
+  check "a $g gate in a run that is not over: land is asked about a pending gate" "$(asked)" pending
+  check "a $g gate in a run that is not over: one read of the run, and none of its jobs" "$(calls)" 2
+  now run-901 '.status = "queued"'
+  run 7
+  is "a $g gate whose re-run is queued waits as pending" "land #7: waiting: gate pending at $h" "" 3
+  real 43724947711 2
+  run 7
+  is "a $g gate whose run kitimark cancelled at its second attempt (43724947711) is re-run" \
+    "land #7: waiting: gate cancelled at $h, re-ran the failed jobs of run 901" "" 3 "$rerun"
+  check "a $g gate cancelled at the second attempt: the jobs are those of attempt 2" "$(jobs_read 2)" 1
+  now run-901 '.run_attempt = 3'
+  run 7
+  red "a $g gate whose run was cancelled at its third attempt is red, and does not wait"
+  check "a $g gate cancelled at the third attempt: land is asked about a failed gate" "$(asked)" failure
+  check "a $g gate cancelled at the third attempt: no read of its jobs" "$(calls)" 2
+  real 44314571686 1
+  run 7
+  red "a $g gate whose run timed out (44314571686, checks at 20m0s) is red"
+  check "a $g gate in a timed-out run: land is asked about a failed gate" "$(asked)" failure
+  real 44175226225 1
+  run 7
+  red "a $g gate whose run timed out (44175226225, checks at 20m0s) is red"
+  real 44314571686 1
+  jq -c --slurpfile c "$work/real/jobs-44302006132-1.json" '.jobs += [$c[0].jobs[] | select(.name == "gate")]' \
+    "$work/now/jobs-901.json" >"$work/now/jobs.part" && mv "$work/now/jobs.part" "$work/now/jobs-901.json"
+  run 7
+  red "a $g gate whose run has a timed-out job is red, though github-actions[bot] cancelled another"
+  FAIL_ROUTE="GET repos/acme/widgets/check-runs/134837176436/annotations" run 7
+  red "a $g gate whose run has a job whose annotations cannot be read is red"
+  DROP_ROUTE="GET repos/acme/widgets/check-runs/134837176436/annotations" run 7
+  red "a $g gate whose run has a job whose annotations read is dropped, with no body, is red"
+  real 42628265474 1
+  run 7
+  red "a $g gate whose run a concurrency group cancelled, with no cancel by an actor (42628265474), is red"
+  real 46200092429
+  run 7
+  red "a $g gate whose run failed (46200092429) is red"
+  check "a $g gate in a failed run: no read of its jobs" "$(calls)" 2
+  cp "$work/real/jobs-44302006132-1.json" "$work/now/jobs-901.json"
+  run 7
+  red "a $g gate whose run failed is red, whatever its jobs say"
+  real 44302006132 1
+  now run-901 'del(.run_attempt)'
+  run 7
+  red "a $g gate whose run has no attempt number is red"
+  real 44302006132 1
+  now run-901 'del(.status)'
+  run 7
+  red "a $g gate whose run has no status is red"
+  real 44302006132 1
+  FAIL_ROUTE="GET repos/acme/widgets/actions/runs/901" run 7
+  red "a $g gate whose run cannot be read is red"
+  FAIL_ROUTE="GET repos/acme/widgets/actions/runs/901/attempts/" run 7
+  red "a $g gate whose run's jobs cannot be read is red"
+  jq '.[0].check_runs |= map(select(.id > 30))' "$work/read/checks-7.json" >"$work/checks.part"
+  mv "$work/checks.part" "$work/read/checks-7.json"
+  run 7
+  red "a $g gate with no gate run of github-actions at the head is red"
+done
+fresh
+real 44302006132 1
 snap ".prs[0].gate = \"cancelled\" | $entered"
-run 7
-is "a cancelled gate is re-run, the newest gate run of github-actions at the head" \
-  "land #7: waiting: gate cancelled at $h, re-ran the failed jobs of run 901" "" 3 "$rerun"
-check "the calls are the read, the run and the re-run" "$(calls)" 3
-now run-901 '.run_attempt = 3'
-run 7
-is "a third attempt is not re-run" "land #7: waiting: gate cancelled at $h" "" 3
-now run-901 '.run_attempt = 2 | .status = "in_progress"'
-run 7
-is "a run that is not over is not re-run" "land #7: waiting: gate cancelled at $h" "" 3
-now run-901 '{status: "completed"}'
-run 7
-is "a run with no attempt number is not re-run" "land #7: waiting: gate cancelled at $h" "" 3
-now run-901 '{status: "completed", run_attempt: 1}'
-FAIL_ROUTE="GET repos/acme/widgets/actions/runs/901" run 7
-is "a run that cannot be read is not re-run" "land #7: waiting: gate cancelled at $h" "" 3
 FAIL_ROUTE="POST repos/acme/widgets/actions/runs/901" run 7
 is "a re-run that fails is an error" "" "land: cannot re-run the failed jobs of run 901" 2 "$rerun"
-jq '.[0].check_runs |= map(select(.id > 30))' "$work/read/checks-7.json" >"$work/checks.part"
-mv "$work/checks.part" "$work/read/checks-7.json"
-run 7
-is "a cancelled gate with no run of github-actions at the head is not re-run" "land #7: waiting: gate cancelled at $h" "" 3
-fresh
-now run-901 '.conclusion = "cancelled"'
-snap ".prs[0].gate = \"failure\" | $entered"
-run 7
-is "a failed gate whose run was cancelled is re-run as a cancelled one" \
-  "land #7: waiting: gate cancelled at $h, re-ran the failed jobs of run 901" "" 3 "$rerun"
-check "the calls are the read, the run twice and the re-run" "$(calls)" 4
-now run-901 '.run_attempt = 3'
-run 7
-is "a failed gate whose third attempt was cancelled waits as cancelled" "land #7: waiting: gate cancelled at $h" "" 3
-now run-901 '.run_attempt = 1 | .conclusion = "failure"'
-run 7
-is "a failed gate whose run failed is red" "land #7: stopped: stuck red" "$(read_line none current failure)" 1
-now run-901 '.conclusion = "cancelled"'
-FAIL_ROUTE="GET repos/acme/widgets/actions/runs/901" run 7
-is "a failed gate whose run cannot be read is red" "land #7: stopped: stuck red" "$(read_line none current failure)" 1
+LAND_SAYS="{\"step\":{\"kind\":\"awaitGate\",\"head\":\"$other\"}}" run 7
+is "a run cancelled at the head is not re-run for a step at another head" "land #7: waiting: gate cancelled at ${other:0:7}" "" 3
 snap "$entered"
 run 7
 is "a green gate whose run was cancelled merges" "land #7: merged $h" "" 0 "$merge"
