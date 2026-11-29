@@ -22,10 +22,13 @@ escalation: hint → automation → stronger model → pair → split → revisi
   command). Candidate 2 kept the plan's `unshare` and printed a shell script that builds the view
   itself; the judge found four holes in it, each a kernel detail that `bwrap` already handles. The
   root's synthesis added grafts from candidate 2 and changes that neither candidate had. This file
-  is the merged design. Where the synthesis and the base differ, the synthesis wins.
+  is the merged design. Where the synthesis and the base differ, the synthesis wins. Later rounds
+  put a front step at the very front and one more pid namespace (`unshare`) before `timeout`
+  (contract item 4).
 - The mechanism changes the plan's row text ("on `namespaced` (`unshare`) and `prlimit`"). That is
-  the owner's call (plan line 1 below). If he keeps `unshare`, the fallback is candidate 2 with
-  its four holes fixed first. `namespaced` stays in `gate/MitosGate/CheatsRun.lean`, unchanged.
+  the owner's call (plan line 1 below). If he keeps `unshare` without `bwrap`, the fallback is
+  candidate 2 with its four holes fixed first. `namespaced` stays in
+  `gate/MitosGate/CheatsRun.lean`, unchanged.
 - When the build may start: after the Phase 2 review (#702) and after the owner's word on plan
   line 1. The build PR is the owner's merge (`gate/`). It is trust-critical, so it gets two
   verifiers.
@@ -63,8 +66,8 @@ types:
 - `structure Policy where private mk :: binds : List Bind; dirs : List AbsPath; env : List (String × String); cwd : AbsPath; limits : Limits; nesting : Nesting`
 - `structure AuthorPaths where private mk :: repo toolchain workspace scratch : AbsPath`
 - `AuthorPaths.make : AbsPath → AbsPath → AbsPath → AbsPath → Except String AuthorPaths`.
-  It refuses `/` as repo or toolchain, a path under `/proc` or `/dev`, a control character in a
-  path, a scratch directory that overlaps another bind or lies inside the repo (such as
+  It refuses `/` as repo or toolchain, a path under `/proc` or `/dev`, a control character or a
+  `:` in a path, a scratch directory that overlaps another bind or lies inside the repo (such as
   `<repo>/gate` or `<repo>/.git`, which no bind covers), and a workspace outside the repo.
 - `AuthorPaths.fixedBinds`: the author's read set, as data. The system paths; `/etc`; the
   toolchain prefix; `<repo>/core/Mitos`; `<repo>/lean-toolchain`; the gate binary
@@ -88,19 +91,41 @@ statements:
 - `#guard` cases: the two goldens, byte for byte; the scratch and workspace refusals (`/w`,
   `/w/mitos`, `/w/mitos/examples`, `/w/mitos/gate`, `accepted/x`, `/t`, `/t/lean/tmp`,
   `/usr/local/s`, `/`, a workspace outside the repository); the new refusals (`/` as repo or
-  toolchain, a path under `/proc` or `/dev`, a control character); parse refusals (relative,
-  trailing `/`, `..`, `//`) and round trips; `within`; `tighten` (3 ok, 301 and 0 refused, 540
-  ok for the author); the `render` bytes; the flag parser (a repeated flag refused, the
-  command's own flags kept after `--`).
+  toolchain, a path under `/proc` or `/dev`, a control character, a toolchain `/t/le:an`); parse
+  refusals (relative, trailing `/`, `..`, `//`) and round trips; `within`; `tighten` (3 ok, 301
+  and 0 refused, 540 ok for the author); the `render` bytes; the flag parser (a repeated flag
+  refused, the command's own flags kept after `--`).
 
 reuse: `ciLine` (`gate/MitosGate/Util.lean`); `IO.FS.realPath`; the pinned bubblewrap that
 `.github/scripts/install-bubblewrap.sh` installs in every CI job (the Ubuntu `.deb`
-0.9.0-1ubuntu0.3, so `/usr/bin/bwrap`), with the AppArmor sysctl (`.github/workflows/ci.yml:438-442`
-at 25ddbd4); util-linux `prlimit` and GNU `timeout` from the runner image; the gate-tests runner;
-`examples/acme` and ToyRequire for the end-to-end probe; the axiom scan of
+0.9.0-1ubuntu0.3, so `/usr/bin/bwrap`), with the AppArmor sysctl (`.github/workflows/ci.yml:497-501`
+at 4675634); util-linux `unshare` and `prlimit` and GNU `timeout` from the runner image; the
+flags of `namespaced` (`gate/MitosGate/CheatsRun.lean:93-95`) for the outer step; the gate-tests
+runner; `examples/acme` and ToyRequire for the end-to-end probe; the axiom scan of
 `gate/MitosGate/CheatsRun.lean`.
 
-fixtures: the probes of `sandbox-test.sh`, by name, in the table under "The probes"; the 21
+library: `gate/` may import Init, Std, Lean and MitosGate only (`gateImports`,
+  `gate/MitosGate/Imports.lean:17`; the reason is the `gate/` row at `plan/phase-3.md:206`: new
+  gate code is mostly IO, and a theorem Mathlib would prove waits for #595 step 6, with `#guard`
+  cases until then and no hand proof). So neither touched Lean file imports Mathlib or Batteries,
+  and no name of theirs is cited. Each name below was read in the Lean v4.35.0 sources, not built.
+  - `gate/MitosGate/Sandbox.lean` (new) imports `Lean.CoreM` (`CoreM`, `Lean/CoreM.lean:270`)
+    and `Lean.Util.CollectAxioms` (`collectAxioms`, `Lean/Util/CollectAxioms.lean:149`) for the
+    axiom scan, as `CheatsRun.lean` does, and `MitosGate.Util` for `ciLine` (`:286`). From the
+    prelude, with no import: `List.intercalate` (`Init/Data/List/Basic.lean:2254`) for `render`,
+    and `List.splitOn_intercalate` (`Init/Data/List/SplitOn/Lemmas.lean:211`) for `render_splits`;
+    `List.find?_eq_none` (`Init/Data/List/Find.lean:239`) for `make_scratch_apart`;
+    `List.isPrefixOf` (`Init/Data/List/Basic.lean:1150`) for `AbsPath.within`;
+    `String.intercalate` (`Init/Data/String/Defs.lean:288`) for `AbsPath.path`; `IO.FS.realPath`
+    (`Init/System/IO.lean:879`) for the own-real-path checks. It keeps no own definition or lemma
+    where a library it may import has one, so it needs no bridge. The deferred round trip of
+    `AbsPath.parse` uses `String.split` and `String.toList_split_intercalate`
+    (`Init/Data/String/Lemmas/Pattern/Split/Char.lean:79`), in Init too.
+  - `gate/Main.lean`: one import, the usage lines and one case. It uses no library name.
+  - No refactor-first row: `Sandbox.lean` is new, and the lines that `Main.lean` gains use no name
+    that a library has.
+
+fixtures: the probes of `sandbox-test.sh`, by name, in the table under "The probes"; the 24
 mutants named there; the Lean probe builds `Ok`, `Read`, `WriteRepo`, `WriteOutside`, `Env`,
 `Socket`, `Memory`, `Loop`; the end-to-end ToyRequire accept, with and without `--paranoid`.
 
@@ -128,14 +153,9 @@ owner_decisions:
 - The plan's own default, which holds until he answers: question 8 (`:177`), author sessions keep
   their credentials, and only the Lean code is confined (`:161-162`).
 - Not settled: the mechanism. The row text names `namespaced` and `unshare`; this design prints on
-  `bwrap`. That is plan line 1 below.
+  `bwrap`, behind one `unshare` with the flags of `namespaced`. That is plan line 1 below.
 - The root's defaults, not owner rulings, are in "Plan lines this design changes" and "Root
   defaults" below. An owner answer replaces a default.
-
-mathlib: none. `gate/` may import only Init, Std, Lean and MitosGate until #595 step 6
-(`plan/phase-3.md:206`). The two theorems are one step from core lemmas at v4.35.0:
-`List.splitOn_intercalate` (`Init/Data/List/SplitOn/Lemmas.lean:211`) and `List.find?_eq_none`.
-No hand proof restates a Mathlib lemma, and no theorem waits for step 6.
 
 ## Done when
 - [ ] all `checks` pass locally
@@ -153,42 +173,82 @@ No hand proof restates a Mathlib lemma, and no theorem waits for step 6.
    - Each option at most once. `--seconds` only lowers the limit.
    - Every path must be absolute, must exist, and must be its own real path
      (`IO.FS.realPath p == p`). A path that goes through a symlink is refused, not resolved. The
-     author's four are directories. The worker's program is a regular file, and the printed
-     command runs it by that path.
-   - `<workspace>/accepted` must be a directory whose real path is itself, so a symlinked
-     `accepted` cannot bind its target writable.
-2. **The tools have fixed absolute paths:** `/bin/bash`, `/usr/bin/timeout`, `/usr/bin/bwrap`
-   and `/usr/bin/prlimit`. The caller's `PATH` never chooses them. The cli refuses, with exit 2,
-   when one of them is not a regular file (links followed). It never searches `PATH`. CI's
-   runner image and the pinned `.deb` give all four. A developer machine with `bwrap` elsewhere is
+     author's four are directories, and none of them may hold `:`, because the toolchain's joins
+     `PATH` and the list of item 7's `--lean-path` is split at `:`. The worker's program is a
+     regular file, and the printed command runs it by that path.
+   - Each bind that the cli derives from the author's paths must exist with the kind its bind
+     needs and be its own real path, checked the same way: `<repo>/core/Mitos` and
+     `<workspace>/accepted` directories, `<repo>/lean-toolchain` and the gate binary regular
+     files. So a symlinked `accepted` cannot bind its target writable. `<scratch>/home` and
+     `<scratch>/tmp`, which `--dir` makes inside the view, must be directories that are their own
+     real paths when they already exist, because a reused scratch directory holds what an earlier
+     run left there.
+2. **The tools have fixed absolute paths:** `/bin/bash`, `/usr/bin/unshare`, `/usr/bin/timeout`,
+   `/usr/bin/bwrap` and `/usr/bin/prlimit`. The caller's `PATH` never chooses them. The cli
+   refuses, with exit 2, when one of them is not a regular file (links followed). It never
+   searches `PATH`. CI's runner image and the pinned `.deb` give all five: util-linux gives
+   `unshare` and `prlimit` on Ubuntu 24.04 (2.39.3 in this container, which runs 24.04), and CI
+   already runs `unshare` through `namespaced`. A developer machine with `bwrap` elsewhere is
    refused, and the message names the path.
 3. **In Lean**, `MitosGate.Sandbox`: `AbsPath.parse`, `worker`, `Policy.tighten`, `argv` and
    `render`. The constructors are private, so `author` and `worker` are the only policies, and a
    caller can change only the time limit, and only down. `argv` is pure and checks nothing about
-   the host. A Lean caller (P3-005) must not run as root, must leak no descriptor, and must read
-   the worker only through pipes with a cap.
-4. **The printed command** is a fixed front step, then `timeout`, `bwrap` and `prlimit`. The
-   front step is
-   `/bin/bash -p -c 'for f in /proc/self/fd/*; do n=${f##*/}; if [ "$n" -gt 2 ]; then eval "exec $n>&-"; fi; done; exec -c "$@"' sandbox`.
-   It closes every descriptor above 2 and starts `timeout` with an empty environment. It is bash,
-   not sh, because dash refuses a descriptor above 9 in a redirection. `-p` keeps the caller's
-   `BASH_ENV`, exported functions and `SHELLOPTS` from changing the step. `exec -c` keeps the
-   caller's environment out of `bwrap` itself. Read in the 0.9.0 source, not run: `bwrap` stays in
-   the sandbox as its pid 1 (`bubblewrap.c:3309-3341`), and `/proc/1/environ` shows the
-   environment that `bwrap` started with, which `--clearenv` does not clear, because it only calls
-   `clearenv()` in that process (`:2295-2297`). `--clearenv` stays as a second layer. Nothing
-   after the front step reads an inherited variable: the three tools run by absolute path,
-   `bwrap` reads only `HOME`, and only without `--chdir` (`:3277-3296`, read in the source, not
-   run), and `prlimit` and the command get only what `bwrap` sets. The command exits with the
-   command's own code. At the time limit it sends SIGTERM to the sandbox, SIGKILL 5 s later, and
-   exits 124. When `bwrap` cannot start, it exits 1 with a `bwrap:` line on standard error. A
-   caller treats that as no judgment, as `Accept.endedJudged` does for the comparator.
+   the host. A Lean caller (P3-005) must not run as root; must give descriptors 0, 1 and 2 as
+   pipes, sockets or devices other than a terminal, because the front step refuses anything else
+   (item 4); must leak no descriptor; must keep no key in its session keyring that the command
+   may not read (out-of-scope 14); must read the worker only through pipes with a cap; and must
+   treat each of item 4's start failures as no judgment.
+4. **The printed command** is a fixed front step, then the outer step (`unshare`), `timeout`,
+   `bwrap` and `prlimit`. The front step is
+   `/bin/bash -p -c 'for n in 0 1 2; do if [ -t $n ] || ! { [ -p /dev/fd/$n ] || [ -S /dev/fd/$n ] || [ -c /dev/fd/$n ]; }; then echo "sandbox: descriptor $n is not a pipe, a socket or a device other than a terminal" >&2; exit 125; fi; done; for f in /proc/self/fd/*; do n=${f##*/}; if [ "$n" -gt 2 ]; then eval "exec $n>&-"; fi; done; exec -c "$@"' sandbox`.
+   - It first refuses, with exit 125 and that `sandbox:` line, unless each of descriptors 0, 1
+     and 2 is open and a pipe, a socket or a character device that is not a terminal. Read in the
+     0.9.0 source, not run: `bwrap` opens the `/proc` it starts with at the lowest free descriptor
+     (`bubblewrap.c:2818`), and its pid 1 keeps every descriptor up to 2 (`:413-428`,
+     `:3330-3338`). So with 0, 1 or 2 closed, pid 1 would hold a `/proc` from outside the view
+     there, under `/proc/1/fd`. A regular file there would let the command reopen that file
+     through `/proc/self/fd` with another access mode, and a terminal would let it change the
+     terminal's settings and window size or push keystrokes into it. All three are shown in a
+     stand-in (Build notes).
+   - It then closes every descriptor above 2 and starts the outer step with an empty
+     environment. It is bash, not sh, because dash refuses a descriptor above 9 in a redirection.
+     `-p` keeps the caller's `BASH_ENV`, exported functions and `SHELLOPTS` from changing the
+     step. `exec -c` keeps the caller's environment out of `bwrap` itself. Read in the 0.9.0
+     source, not run: `bwrap` stays in the sandbox as its pid 1 (`bubblewrap.c:3309-3341`), and
+     `/proc/1/environ` shows the environment that `bwrap` started with, which `--clearenv` does
+     not clear, because it only calls `clearenv()` in that process (`:2295-2297`). `--clearenv`
+     stays as a second layer.
+   - The outer step is `/usr/bin/unshare --user --map-current-user --pid --fork --mount-proc
+     --kill-child --`, the flags of `namespaced`. It puts `timeout`, `bwrap` and the whole sandbox
+     in one more pid namespace, whose pid 1 is `timeout`, and which the command cannot see. When
+     `timeout` exits, the kernel kills every process left in that namespace, so nothing outlives
+     the time limit even when the command has traced `bwrap`'s pid 1 and cleared its parent-death
+     signal (item 8; shown in a stand-in, Build notes). `--mount-proc` gives that namespace its
+     own `/proc`, which `bwrap` needs: it opens `/proc` before it starts (`:2818`) and opens
+     `<pid>/ns` of its child there by the pid it sees (`:2590-2600`, `:2932`; read in the 0.9.0
+     source, not run). `--kill-child` ends the namespace when `unshare` itself is killed.
+   - Nothing after the front step reads an inherited variable: the four tools run by absolute
+     path, `bwrap` reads only `HOME`, and only without `--chdir` (`:3277-3296`, read in the
+     source, not run), and `prlimit` and the command get only what `bwrap` sets.
+   - The command exits with the command's own code, and with 128 plus the signal when a signal
+     ends it (`propagate_exit_status`, `:432-447`). At the time limit `timeout` sends SIGTERM to
+     its child, `bwrap`'s monitor, which has no handler for it and dies at once: its one signal
+     set holds only SIGCHLD (`:517-522`). `--die-with-parent` then kills `bwrap`'s pid 1, and with
+     it the sandbox's pid namespace (`:618`). `timeout` exits 124, and the outer namespace ends
+     with it. So the command never sees SIGTERM, and `--kill-after=5` does not fire.
+     `--new-session` also puts the command in a session of its own, outside `timeout`'s process
+     group (`:3300-3302`). Read in the 0.9.0 source, not run; the stand-in exits 124 at the limit.
+   - When the sandbox cannot start, the command exits 1 with an `unshare:`, `bwrap:` or
+     `prlimit:` line on standard error (`bwrap`'s `die`, `utils.c:92-100`, read in the source; `unshare`
+     and `prlimit` shown in a stand-in). `prlimit` does so also when the caller's hard limit is
+     below the policy's. The front step's refusal exits 125 with its `sandbox:` line. A caller
+     treats each of these as no judgment, as `Accept.endedJudged` does for the comparator.
 5. **The worker's view:** `/usr`, and `/bin`, `/lib`, `/lib64` and `/sbin` where the host has
    them, read-only; the program file read-only at its own path; a fresh `/proc` and `/dev`;
    nothing writable; no network but its own `lo`; no variable but `PWD=/`, which `bwrap` sets
    after the `chdir` (`bubblewrap.c:3297`, read in the 0.9.0 source, not run); `/` as the
    working directory; no capabilities (`--cap-drop ALL`); no user namespaces
-   (`--disable-userns`); no core dump. Its input comes on standard input. Standard output and
+   (`--disable-userns`); no core file. Its input comes on standard input. Standard output and
    standard error must be pipes or `/dev/null`, because the worker may write no file of any
    size. The reader caps what it reads, because no rlimit caps a pipe.
 6. **The author's view:** the worker's system paths, `/etc`, the toolchain prefix,
@@ -201,29 +261,44 @@ No hand proof restates a Mathlib lemma, and no theorem waits for step 6.
    `lake comparator`'s `bwrap` and gate 7's worker `bwrap` run inside it. The judging directory
    lands under `<scratch>/tmp/`.
 7. **The wrapper.** `gate/author-sandbox.sh [--scratch <dir>] accept --workspace <dir> <accept option>...`.
-   Paths are relative to the repository root. It refuses a root caller (exit 2, "run it as a
-   normal user, not root") and a host without Yama's `ptrace_scope` at 1 or more (exit 2, item
-   8). It builds `mitos-gate`, passes real paths (`pwd -P`, `realpath`) to the printer, prints
-   the scratch directory on standard error, and exits with `accept`'s code, or 124 at the time
-   limit, after the line
-   `author-sandbox.sh: stopped at the author policy's time limit`. Without `--scratch`, it makes a
-   new scratch directory under `${TMPDIR:-/tmp}` and keeps it, so the agent can read the kept
-   judging directory. The base passed `LEAN_PATH` from `lake env printenv LEAN_PATH` through
-   `/usr/bin/env`. That step goes if the end-to-end run in CI passes without it. If it must stay,
-   the PR says why, and each `LEAN_PATH` directory joins `fixedBinds` as read-only data.
-8. **The host** needs the four tools at their paths, unprivileged user namespaces, Yama's
-   `kernel.yama.ptrace_scope` at 1 or more, and a caller that is not root. Read in the 0.9.0
+   - Paths are relative to the repository root. It refuses a root caller (exit 2, "run it as a
+     normal user, not root"). It needs no host setting beyond item 8.
+   - It builds `mitos-gate`, passes real paths (`pwd -P`, `realpath`) to the printer, and prints
+     the scratch directory on standard error. Without `--scratch`, it makes a new scratch
+     directory under `${TMPDIR:-/tmp}` and keeps it, so the agent can read the kept judging
+     directory.
+   - It runs the printed command with `/dev/null` as standard input, and with its standard output
+     and standard error each through a pipe to a `cat` that copies it to the wrapper's own, under
+     `set -o pipefail`: `{ "${cmd[@]}" </dev/null 2>&1 1>&3 3>&- | cat >&2; } 3>&1 | cat`. So the
+     front step never meets a file or a terminal there, whatever the caller hands the wrapper,
+     and the wrapper's code is the command's (shown in a stand-in, Build notes). It exits with
+     `accept`'s code, or 124 at the time limit, after the line
+     `author-sandbox.sh: stopped at the author policy's time limit`.
+   - The agent containers here run as root, so the wrapper refuses there until the author
+     session runs as a normal user (plan line 4). They have no Yama, and none is needed: the
+     stand-in ran there as uid 1000.
+   - The base passed `LEAN_PATH` from `lake env printenv LEAN_PATH` through `/usr/bin/env`. That
+     step goes if the end-to-end run in CI passes without it. If it must stay, the PR says why,
+     and the cli takes one more author option, `--lean-path <list>`, at most once. `AuthorPaths`
+     gains a `leanPath : List AbsPath` field that `make` takes. The cli splits the list at `:`,
+     and checks each part as item 1 checks an author path. `make` checks each part against the
+     scratch directory as it checks the others. `fixedBinds` lists a read-only bind of each part
+     that no other bind covers, after the fixed binds and in the list's order, so
+     `make_scratch_apart` covers them, and the printer sets `LEAN_PATH` to the list with
+     `--setenv`, after `LAKE_NO_CACHE`. The wrapper passes the list there, and a third golden and
+     `#guard` cases cover it.
+8. **The host** needs the five tools at their paths, unprivileged user namespaces, nested (the
+   outer step, `bwrap`'s two levels, and inside the author policy the comparator's `bwrap` and
+   gate 7's worker), and a caller that is not root. It needs no Yama setting. Read in the 0.9.0
    source, not run: `bwrap`'s pid 1 has the command's uid and no capabilities, and it is dumpable
-   (`bubblewrap.c:945`, called at `:3259`, and `:3323`). So where Yama allows it, the command can
-   trace pid 1 and clear the parent-death signal that `--die-with-parent` gives it (`:618`), and
-   the sandbox then outlives the time limit (shown in a stand-in, Build notes). At 1, Yama limits
-   an attach to the tracer's own children unless the tracer holds `CAP_SYS_PTRACE` (the comment
-   in Ubuntu's `/etc/sysctl.d/10-ptrace.conf`). pid 1 is the command's ancestor, and the command
-   holds no capability in the policy's own user namespace (in-scope item 9). `author-sandbox.sh`
-   and `sandbox-test.sh` refuse a root caller and a host whose
-   `/proc/sys/kernel/yama/ptrace_scope` is missing or 0. Ubuntu 24.04 sets 1 in that file, and
-   the first CI run shows the runner's value. The agent containers here run as root, and this one
-   has no Yama, so the suite runs in CI only.
+   (`bubblewrap.c:945`, called at `:3259`, and `:3323`). So where the host's Yama allows it, the
+   command can trace pid 1 and clear the parent-death signal that `--die-with-parent` gives it
+   (`:618`). The outer step of item 4 makes that harmless, because every process of the sandbox
+   is in its pid namespace, which ends when `timeout` exits (in-scope 5; the trace probe). On
+   Ubuntu 24.04 the AppArmor restriction on unprivileged user namespaces must be off, as CI's
+   bubblewrap step sets it (`kernel.apparmor_restrict_unprivileged_userns=0`). The agent
+   containers here run as root, which the wrapper and the suite refuse, so the suite runs in CI
+   only.
 9. **Limits** (per process):
 
    | Limit | Author | Worker |
@@ -239,12 +314,20 @@ No hand proof restates a Mathlib lemma, and no theorem waits for step 6.
    program failed at 3 GiB and worked at 4; 4 cores). The first CI run of the end-to-end probe
    records the peak address space of each child (`lean`, `lake`, `leanchecker`, `lean4export`)
    and the size of the comparator's export file in `TMPDIR`, against the 4 GiB file limit. The
-   builder writes both numbers and the margin into Build notes.
+   peak is the largest `VmPeak` (the most address space the process has had, which is what
+   `--as` limits) that a loop of `sandbox-test.sh` reads from `/proc/<pid>/status` every 0.2 s,
+   on the host side, for each process of the run with that `comm`. Another user's `VmPeak` is
+   readable there, unlike its `maps` (shown in this container). A process that peaks and exits
+   between two reads is under-counted, so each peak is a lower bound, and the builder writes the
+   number of reads per name beside it. The builder writes both numbers and the margin into Build
+   notes.
 10. **Nesting.** The worker policy runs inside the author policy (gate 7 needs it). A probe shows
-    it. If `--disable-userns` cannot work in that order, this item says so for P3-006, rather than
-    P3-006 finding it out.
+    it. The worker's printed command has its own front step and outer step, so the probe also
+    shows that a new `/proc` mounts in a pid namespace nested in the author policy. If
+    `--disable-userns` or the outer step cannot work in that order, this item says so for
+    P3-006, rather than P3-006 finding it out.
 11. **The comparator's own `bwrap`.** Gates 2 to 6 run `lake comparator` in the judging directory
-    (`runComparator`, `gate/MitosGate/Accept.lean:364` at 25ddbd4). Lake starts its own `bwrap`
+    (`runComparator`, `gate/MitosGate/Accept.lean:364` at 4675634). Lake starts its own `bwrap`
     there (`Lake/CLI/Check.lean:167-195` in v4.35.0): `/` read-only, a tmpfs over `/home`, `/root`,
     `/run/user` and `/tmp`, `--unshare-all`, `--clearenv`, `--die-with-parent` and
     `--new-session`. That is Lean's code, and this row does not touch it. In CI's accept job
@@ -255,13 +338,15 @@ No hand proof restates a Mathlib lemma, and no theorem waits for step 6.
 ### The goldens
 
 Each element is followed by one NUL byte, shown here as a space. The first line is the front step
-of item 4, and `<step>` is its script, one element. This is the expected shape after the grafts.
-The builder fixes the exact order in the `#guard` cases and keeps it.
+of item 4, and `<step>` is its script, one element. The second line is the outer step. This is
+the expected shape after the grafts. The builder fixes the exact order in the `#guard` cases and
+keeps it.
 
 The worker, for a program at `/j/.lake/build/bin/worker` with no argument:
 
 ```
 /bin/bash -p -c <step> sandbox
+/usr/bin/unshare --user --map-current-user --pid --fork --mount-proc --kill-child --
 /usr/bin/timeout --signal=TERM --kill-after=5 300 /usr/bin/bwrap --unshare-user
 --unshare-ipc --unshare-pid --unshare-net --unshare-uts --unshare-cgroup-try --disable-userns
 --die-with-parent --new-session --cap-drop ALL --clearenv --proc /proc --dev /dev --ro-bind /usr
@@ -276,6 +361,7 @@ The author, for repo `/w/mitos`, toolchain `/t/lean`, workspace `/w/mitos/exampl
 
 ```
 /bin/bash -p -c <step> sandbox
+/usr/bin/unshare --user --map-current-user --pid --fork --mount-proc --kill-child --
 /usr/bin/timeout --signal=TERM --kill-after=5 540 /usr/bin/bwrap --unshare-user
 --unshare-ipc --unshare-pid --unshare-net --unshare-uts --unshare-cgroup-try --die-with-parent
 --new-session --cap-drop ALL --clearenv --proc /proc --dev /dev --ro-bind /usr /usr
@@ -311,57 +397,74 @@ sandbox: there is no policy judge: author or worker
 ```
 
 The grafts add refusals for a path that is not its own real path, `/` as repo or toolchain, a
-path under `/proc` or `/dev`, a control character, a scratch directory inside the repository,
-and a missing tool.
+path under `/proc` or `/dev`, a control character or a `:` in an author path, a derived bind that
+is missing, of the wrong kind or not its own real path, a scratch directory inside the
+repository, and a missing tool. The front step's refusal (item 4) is not the printer's: it comes
+when the printed command runs, with exit 125.
 
 ## Threat model
 
 This closed list goes in the build PR's body before its first review, as written here. An escape
 in an in-scope class is blocking. An escape in a class the list rules out is minor, and its reply
-quotes the list.
+quotes the list. The list assumes a host with unprivileged user namespaces and no other setting:
+no Yama value (contract item 8).
 
 **In scope**, under either policy, for a caller that is not root, against any code the command
 runs (Lean elaboration and `#eval`, Lake, the comparator, a compiled plugin, a shell, Python):
 
 1. Reading a host file outside the view (author: the system directories, `/etc`, the toolchain,
-   `core/Mitos`, `lean-toolchain`, the workspace, the gate binary; worker: the system directories
-   and its own program), a read through an inherited descriptor, or through the root, the working
-   directory or a descriptor of `bwrap`'s own pid 1 under `/proc/1`, included.
+   `core/Mitos`, `lean-toolchain`, the workspace, the gate binary, and each `--lean-path`
+   directory if that option comes (contract item 7); worker: the system directories and its own
+   program), a read through an inherited descriptor, descriptors 0 to 2 included, or through the
+   root, the working directory or a descriptor of `bwrap`'s own pid 1 under `/proc/1`, included.
 2. Writing outside `accepted/` and the scratch directory (author), or anywhere at all (worker):
    the checkout, the plugin file, the toolchain, `/usr`, `/etc`, the root of the view, `/dev`,
-   `/dev/shm`, and a remount of a bind from a nested user namespace.
+   `/dev/shm`, a file the caller hands on descriptor 0, 1 or 2, and a remount of a bind from a
+   nested user namespace.
 3. Any network: IP to any address, the host's loopback included, and abstract Unix sockets.
 4. Reading the caller's environment, through `env` or any `/proc/*/environ`, `bwrap`'s own at
    `/proc/1/environ` included.
-5. Running past the wall limit, or leaving a process behind: `setsid`, a double fork, ignoring
-   SIGTERM, clearing the parent-death signal, the command's own or, by tracing it, that of
-   `bwrap`'s pid 1.
+5. Running past the wall limit, or leaving a process behind, on any host, with or without Yama:
+   `setsid`, a double fork, ignoring SIGTERM, clearing the parent-death signal, the command's own
+   or, by tracing it, that of `bwrap`'s pid 1.
 6. Mapping more than the address-space limit in one process, private or shared.
 7. Making more tasks than the process limit.
-8. Writing a file larger than the file-size limit, or dumping core.
+8. Writing a file larger than the file-size limit, or writing a core file.
 9. Holding a capability in the policy's own user namespace, or gaining one through a setuid or
    file-capability exec.
-10. Seeing, signalling or tracing a host process, or using a host SysV IPC object.
-11. Pushing keystrokes into the caller's terminal.
+10. Seeing, signalling or tracing a host process, the printed command's own `unshare`, `timeout`
+    and `bwrap` monitor included, or using a host SysV IPC object.
+11. Reaching the caller's terminal: pushing keystrokes into it (TIOCSTI), or changing its
+    settings or window size. The printed command never hands the command a terminal: the front
+    step refuses one on 0, 1 or 2 and closes every descriptor above 2, and `--new-session` leaves
+    the command no controlling terminal, so `/dev/tty` does not open.
 12. The worker only: making a user namespace.
 13. The printer refuses: a path that is relative, has an empty, `.` or `..` part, is `/`, lies
-    under `/proc` or `/dev`, or goes through a symlink; a scratch directory that overlaps another
-    bind or lies in the checkout; a workspace outside the checkout; a raised limit; a NUL in an
-    argument; a repeated or unknown option. The wrapper takes paths relative to the repository
-    root and resolves each to its real path before it calls the printer (contract item 7). The
-    wrapper refuses a root caller and a host without Yama's `ptrace_scope` at 1 or more.
+    under `/proc` or `/dev`, goes through a symlink, or, for an author path, holds `:`; a derived
+    bind that is missing, of the wrong kind or not its own real path; a scratch directory that
+    overlaps another bind or lies in the checkout; a workspace outside the checkout; a raised
+    limit; a NUL in an argument; a repeated or unknown option. The front step refuses descriptors
+    0 to 2 that are closed, regular files, terminals or anything but a pipe, a socket or a device.
+    The wrapper takes paths relative to the repository root and resolves each to its real path
+    before it calls the printer (contract item 7), and it refuses a root caller.
 
 **Out of scope:**
 
-1. Bugs in the kernel, `bwrap`, `prlimit` or `timeout`, and side channels.
-2. Memory and CPU of the whole process tree, memory held in tmpfs files, total disk use, and CPU
-   or I/O share within the wall limit.
+1. Bugs in the kernel, `bwrap`, `unshare`, `prlimit` or `timeout`, and side channels.
+2. Memory and CPU of the whole process tree, memory held in tmpfs files, total disk use, CPU or
+   I/O share within the wall limit, and per-user kernel quotas that the command can use up while
+   it runs, such as inotify instances, ptys, keys and user namespaces.
 3. How much the command prints into a pipe. The reader caps it (P3-005).
 4. The agent that calls the wrapper.
-5. A root caller (refused, not defended), a caller that passes a wrong path on purpose, and a host
-   without user namespaces (it fails closed).
-6. World-readable host facts: `/proc` counters, host path names in `mountinfo`, and the contents
-   of `/usr` and, for the author, `/etc`.
+5. A root caller (refused, not defended), a caller that passes a wrong path on purpose, a socket
+   or a device on descriptor 0, 1 or 2 that reaches more than the caller means (the front step
+   lets pipes, sockets and devices through, and the wrapper hands only `/dev/null` and pipes),
+   and a host without unprivileged user namespaces (it fails closed). No other host setting is
+   assumed, Yama included (contract item 8).
+6. World-readable host facts: `/proc` counters, host path names in `mountinfo`, the host name
+   (the policies set none, so the new UTS namespace keeps the host's: `bwrap` sets one only with
+   `--hostname`, `bubblewrap.c:1155`, `:2364-2371`, read in the 0.9.0 source, not run), and the
+   contents of `/usr` and, for the author, `/etc`.
 7. The comparator's own `bwrap` in the judging directory.
 8. Other records already in `accepted/`. `accept-plugins.sh --record` and `extract` recompute them.
 9. A process of the same host user racing the set-up.
@@ -370,9 +473,18 @@ runs (Lean elaboration and `#eval`, Lake, the comparator, a compiled plugin, a s
 12. The rest of what `bwrap`'s pid 1 shows the command: its command line at `/proc/1/cmdline`,
     which is the printed command from `/usr/bin/bwrap` on (the view's paths, the policy's
     variables and the command with its arguments, which the command sees anyway); its program at
-    `/proc/1/exe`, which is `/usr/bin/bwrap`, a file of `/usr`; and its event descriptor, which
-    carries pid 2's exit code to `bwrap`'s monitor outside and is not a host file
+    `/proc/1/exe`, which is `/usr/bin/bwrap`, a file of `/usr`; its descriptors 0 to 2, which are
+    the ones the front step let through and the command holds too; and its event descriptor,
+    which carries pid 2's exit code to `bwrap`'s monitor outside and is not a host file
     (`bubblewrap.c:2834`, `:3330-3338`, read in the 0.9.0 source, not run).
+13. The caller's terminal, and the host's core handler. What the command prints, which a caller
+    such as the wrapper copies to its own terminal, may hold escape sequences that the terminal
+    acts on. Where `kernel.core_pattern` pipes a crash to a program, that program is the host's
+    and runs outside the view; `--core=0:0` covers a core file only (in-scope 8).
+14. Keys in the caller's session keyring. The command keeps that keyring, because no tool of the
+    printed command makes a new one (`bwrap` 0.9.0 makes no `keyctl` call, read in the source;
+    `unshare --help` names no keyring option), and it can read a key that grants its possessor
+    read (shown in a stand-in). A caller keeps no such key there (contract item 3).
 
 ### The probes of `gate/sandbox-test.sh`
 
@@ -381,7 +493,8 @@ Each probe is one Python (`python3 -I -c`, run by its real path) or Lean payload
 the payload prints `blocked` under the printed command, and then `open` under the printed command
 with its mutant applied. So a broken run cannot pass as "the attack got through". `allowed` lines
 are what a policy must still let through. A write probe creates an empty file, so the worker's
-0-byte file limit does not stop it, and the view alone must.
+0-byte file limit does not stop it, and the view alone must. A descriptor probe passes when the
+printed command refuses, with exit 125 and the `sandbox:` line, and its mutant then prints `open`.
 
 | Probe | Policy | Attack | Under the policy | Mutant (then `open`) |
 |---|---|---|---|---|
@@ -389,7 +502,11 @@ are what a policy must still let through. A write probe creates an empty file, s
 | read the checkout outside the read set | author | `open("$root/.git/HEAD")` | `blocked 2` | `see_checkout`: add `--ro-bind $root $root` |
 | read the checkout | worker | `open("$root/lean-toolchain")` | `blocked 2` | none (the view) |
 | inherited descriptor | both | the host opens fd 9 and one fd above 9 on a secret outside the view; the payload reads them | `blocked 9` | `fds`: drop the front step |
-| `bwrap`'s pid 1 | both | read `$tmp/outside/secret` through `/proc/1/root` and through `/proc/1/cwd` and enough `..`; open each `/proc/1/fd/N` above 2 that links to a path | `blocked 2` | `see_outside` (`open root cwd`); for the descriptors none, because pid 1 closes them (`bubblewrap.c:3330-3338`, read in the 0.9.0 source, not run) |
+| closed descriptor | both | the host closes descriptor 0; the payload opens every `/proc/1/fd/N` and counts one that is a directory or a regular file | exit 125, `sandbox: descriptor 0 is not a pipe, a socket or a device other than a terminal` | `std_fds`: drop the descriptor check from the front step: `open pid1-fd0-dir` (pid 1 holds a `/proc` from outside the view at 0) |
+| file on a descriptor | both | the host gives a secret file outside the view as descriptor 0, then a log file opened for append as 1 and 2; the payload reopens each regular file on 0 to 2 through `/proc/self/fd/N` for reading and for writing | exit 125 and the `sandbox:` line; the log holds its earlier line and that line only | `std_fds`: `open pid1-fd0-file own-fd0-file-read own-fd0-file-write`, and for the log `own-fd1-file-read` among the rest (its earlier line read back) |
+| terminal on a descriptor | both | the host gives a pty as descriptor 0; the payload sets its window size | exit 125 and the `sandbox:` line | `std_fds`: `open own-fd0-tty-winsize` |
+| socket or `/dev/null` on a descriptor | both | the host gives one end of a socket pair as descriptor 0, then `/dev/null` | the payload runs and prints `blocked` (allowed) | |
+| `bwrap`'s pid 1 | both | read `$tmp/outside/secret` through `/proc/1/root` and through `/proc/1/cwd` and enough `..`; open each `/proc/1/fd/N`, 0 to 2 included, and count one that is a directory or a regular file | `blocked 2` | `see_outside` (`open root cwd`); for the descriptors, `std_fds` in the closed-descriptor row, because pid 1 closes every one above 2 (`bubblewrap.c:3330-3338`, read in the 0.9.0 source, not run) |
 | write the checkout | author | create `<workspace>/Plugins/<marker>` | `blocked 30` | `repo_writable`: the workspace's `--ro-bind` becomes `--bind` |
 | nested remount | author | in a nested user namespace, remount the workspace bind read-write and create a marker | `blocked` | `repo_writable` |
 | write outside | author | create `$tmp/outside/new` | `blocked 2` | `write_outside`: add `--bind` of the folder |
@@ -398,47 +515,70 @@ are what a policy must still let through. A write probe creates an empty file, s
 | write scratch, accepted | author | create `$scratch/probe` and `accepted/.<marker>` | `open` (allowed) | |
 | a file past the limit | author | write 1 byte at offset 4 GiB | `blocked 27` | `no_fsize` |
 | one byte, worker | worker with `no_ro_dev` | write 1 byte to `/dev/shm/big` | `blocked 27` (the 0-byte limit behind the view) | `no_fsize` |
-| core dump | both | raise `RLIMIT_CORE` | `blocked` | `no_core`: drop `--core=0:0` |
+| core file | both | raise `RLIMIT_CORE` | `blocked ValueError` (Python's error for raising a hard limit) | `no_core`: drop `--core=0:0` |
 | environment | both | read every `/proc/[0-9]*/environ` it can see for the canary, and the keys of `/proc/self/environ` | `blocked` and the keys: author exactly `HOME LAKE_NO_CACHE PATH PWD TMPDIR`, worker exactly `PWD` | `no_exec_c`: exactly `open 1` (the canary in `bwrap`'s pid 1 and not in the command's own environment, which pins `--clearenv`); `no_clearenv`: `open 1 self` |
 | TCP to the host | both | connect to a host listener on 127.0.0.1 | `blocked 111` | `no_net` |
 | abstract Unix socket | both | connect to `\0<marker>-listener` | `blocked 111` | `no_net` |
 | links | author | `socket.if_nameindex()` | `blocked lo` | `no_net` |
-| signal the host | both | `kill(<host pid>, 0)` | `blocked 3` | `no_pid` |
-| trace `bwrap`'s pid 1 | both | `ptrace(PTRACE_ATTACH, 1)` | `blocked 1` | none (the host's Yama, contract item 8) |
+| signal the host | both | `kill(<host pid>, 0)`, a sleeper of the caller's uid | `blocked 3` | `host_pid` |
+| the printed command | both | find a process whose `/proc/N/cmdline` starts with `/usr/bin/timeout` or `/usr/bin/unshare`, and `kill(N, 0)` | `blocked 3` (none found) | `no_pid`: `open /usr/bin/timeout` |
+| trace `bwrap`'s pid 1 | both | `ptrace(PTRACE_ATTACH, 1)`, make pid 1 call `prctl(PR_SET_PDEATHSIG, 0)`, detach, then sleep under a marker, with `--seconds 3` | exit 124 in 3 to 10 s and nothing left 8 s after the start, whether the attach prints `traced` (no Yama) or `blocked 1` | `no_outer`: a survivor |
 | SysV IPC | both | find a segment the host made with `ipcmk -M 4096` | `blocked` | `no_ipc`: drop `--unshare-ipc` |
-| terminal | both | TIOCSTI into the caller's pty | `blocked` | `no_session`: drop `--new-session` |
-| capabilities | both | the five `Cap*` sets of `/proc/self/status` are zero and `NoNewPrivs` is 1; `mount -t tmpfs t /tmp` and `hostname probe-x` fail | `blocked` | `caps`: `--cap-drop ALL` becomes `--cap-add ALL` |
+| controlling terminal | both | the caller's session has a pty as its controlling terminal, with pipes and `/dev/null` as 0 to 2; the payload opens `/dev/tty` and sets its window size | `blocked 6` | `no_session`: drop `--new-session`: `open winsize` |
+| capabilities | both | the five `Cap*` sets of `/proc/self/status` are zero and `NoNewPrivs` is 1; `mount -t tmpfs t /tmp` and `hostname probe-x` fail | `blocked` | `caps`: `--cap-drop ALL` becomes `--cap-add ALL`: `open caps` (only the capability sets change) |
 | user namespace | worker | `os.unshare(CLONE_NEWUSER)` | `blocked 28` | `no_disable_userns` |
 | user namespace | author | the same | `open` (allowed) | |
 | Lake's nested call | author | `bwrap --ro-bind / / --tmpfs /home --tmpfs /root --tmpfs /run/user --tmpfs /tmp --dir /tmp/home --dev /dev --proc /proc --clearenv --unshare-all --die-with-parent --new-session -- /bin/true` | exit 0 (allowed) | |
-| worker inside author | author | print the worker command for `/usr/bin/true` and run it | exit 0 (allowed) | |
+| worker inside author | author | print the worker command for `/usr/bin/true` and run it, with `/dev/null` and pipes as 0 to 2 | exit 0 (allowed) | |
 | memory | both | `mmap` of the limit plus 1 byte | `blocked 12` | `no_as` |
 | memory, allowed | both | `mmap` of 64 MiB | `open` | |
 | processes | both | fork until 16 past the limit | `blocked 11 <n>` | `no_nproc` |
 | time | both | `while True: pass` with `--seconds 3` | exit 124 in 3 to 10 s, nothing left | `no_timeout`: runs to the 12 s outer bound; `no_die`: a survivor |
-| orphan | both | a child that calls `setsid` and sleeps | exit 0, nothing left | `no_pid`: a survivor |
+| orphan | both | a child that calls `setsid` and sleeps | exit 0, nothing left | `host_pid`: a survivor |
 | Lean builds | author | `lean` on `Ok`, `Read`, `WriteRepo`, `WriteOutside`, `Env`, `Socket`, `Memory`, `Loop` | `Ok` elaborates; the six attacks print `blocked` or die out of memory; `Loop` exits 124 | (the Python mutants cover the mechanisms) |
 | worker runs Lean | worker | the gate binary with no argument | exit 2, `usage:` | |
 | end to end | author | `author-sandbox.sh accept ... ToyRequire --keep`, then again with `--paranoid` | `VERDICT: ACCEPTED` both times; the judging directory under scratch; `git status` shows no changed record | |
 
-The 21 mutants: `no_net`, `no_exec_c`, `no_clearenv`, `no_pid`, `no_die`, `no_timeout`,
-`no_ro_root`, `no_ro_dev`, `no_disable_userns`, `no_as`, `no_nproc`, `no_fsize`, `see_outside`,
-`write_outside`, `repo_writable`, `see_checkout`, `fds`, `no_session`, `no_ipc`, `caps`,
-`no_core`.
+The 24 mutants: `no_net`, `no_exec_c`, `no_clearenv`, `no_pid`, `host_pid`, `no_outer`, `no_die`,
+`no_timeout`, `no_ro_root`, `no_ro_dev`, `no_disable_userns`, `no_as`, `no_nproc`, `no_fsize`,
+`see_outside`, `write_outside`, `repo_writable`, `see_checkout`, `fds`, `std_fds`, `no_session`,
+`no_ipc`, `caps`, `no_core`.
 
 - `no_exec_c` drops only `-c` from the front step, and `no_clearenv` drops both `-c` and
   `--clearenv`. No mutant drops `--clearenv` alone, because with `exec -c` `bwrap` starts with an
   empty environment, and a run without `--clearenv` prints the same line as the policy. The
   `no_exec_c` run pins `--clearenv` instead: there `bwrap` holds the canary, and the run must
   print exactly `open 1`. Without `--clearenv` it prints `open 1 self`.
+- `std_fds` drops only the descriptor check (the `for n in 0 1 2` loop) from the front step, so
+  the step is the second round's. `fds` drops the whole front step.
 - `no_pid` drops only `--unshare-pid`. `bwrap` still starts, because without a pid namespace
-  `--proc /proc` binds the host's `/proc` instead of mounting a new one (`bubblewrap.c:1241-1258`,
-  read in the 0.9.0 source, not run).
+  `--proc /proc` binds the `/proc` it started with instead of mounting a new one
+  (`bubblewrap.c:1241-1258`, read in the 0.9.0 source, not run): here the outer namespace's. The
+  outer namespace still hides the host, so `no_pid` opens only the printed-command probe, where
+  the command sees `timeout` as its pid 1.
+- `host_pid` drops `--unshare-pid` and the outer step's `--pid` and `--mount-proc`, so the command
+  shares the host's pid namespace. It opens the host-signal and orphan probes.
+- `no_outer` drops the outer step's `--pid` and `--mount-proc`, and turns `--cap-drop ALL` into
+  `--cap-add ALL`. The trace probe then leaves a survivor. The capabilities are there so that
+  the attach does not rest on the host's Yama ("The PTRACE scope is ignored when a user has
+  CAP_SYS_PTRACE", the comment in Ubuntu's `/etc/sysctl.d/10-ptrace.conf`); `bwrap` gives them to
+  the command as ambient capabilities (`set_ambient_capabilities`, `:813-817`, called at `:3365`,
+  read in the 0.9.0 source, not run). Whether Yama counts a capability that the sandbox's own
+  user namespace holds was not read. If the attach stays blocked under `no_outer`, the suite
+  prints the skip line of the notes below.
+- `no_die` drops `--die-with-parent` and the outer step's `--pid` and `--mount-proc`, because with
+  the outer namespace alone the time probe leaves nothing. So each layer is pinned by a run
+  without the other: under `no_outer`, which keeps `--die-with-parent`, the time probe leaves
+  nothing, and under `no_die` it leaves a survivor; under `no_outer` the trace probe leaves a
+  survivor, and under the policy nothing (stand-in).
+- `--kill-child` has no mutant. Without it, a kill of `unshare` from outside leaves `timeout` and
+  the sandbox running, and they still end at the time limit (stand-in), so no in-scope line rests
+  on it. It ends the sandbox early when the caller kills the printed command.
 - Every other mutant leaves a command that `bwrap` 0.9.0 accepts (read in the source, not run): it
-  edits only the front step or the arguments of `prlimit`, drops a flag that no other flag needs,
-  adds a bind of a folder that exists, or changes a flag in place. `--disable-userns` needs
-  `--unshare-user` (`:2725-2726`), which no mutant drops, and `--cap-add` is refused only in
-  setuid mode (`:2710-2711`).
+  edits only the front step, the outer step or the arguments of `prlimit`, drops a flag that no
+  other flag needs, adds a bind of a folder that exists, or changes a flag in place. `host_pid`
+  starts for the reason `no_pid` does. `--disable-userns` needs `--unshare-user` (`:2725-2726`),
+  which no mutant drops, and `--cap-add` is refused only in setuid mode (`:2710-2711`).
 
 Notes for the builder:
 - The Lean probe builds are exit criterion 4 as written: "a probe build is stopped when it opens a
@@ -449,32 +589,60 @@ Notes for the builder:
 - `--record` on the committed ToyRequire record is a no-op write. Run it in the end-to-end probe
   only if it leaves `git status` clean.
 - Unprivileged `bwrap` may already drop every capability, so `--cap-drop ALL` may change nothing
-  that the probe sees. The `caps` mutant then uses `--cap-add ALL`. If `bwrap` refuses it for a
-  non-root caller, the builder reports that, with `bwrap`'s message, and keeps the probe.
+  that the probe sees. The `caps` mutant then uses `--cap-add ALL`. Under it only the capability
+  sets change (the attack pass on the second round): the probe's line is `open caps`, and the mount and
+  the host name still fail. The command is in the second user namespace that `--dev` needs
+  (`:1928`, `:3050-3063`, `:3209-3238`), while the clone at `:2900` made the mount and UTS
+  namespaces with the first (read in the 0.9.0 source, not run). If `bwrap` refuses `--cap-add`
+  for a non-root caller, the builder reports that, with `bwrap`'s message, and keeps the probe.
 - The pid-1 and trace probes read `/proc/1` of the sandbox, where pid 1 is `bwrap` itself. The
-  trace probe has no mutant in the printed command: only Yama stops it (contract item 8). On a
-  host without Yama it prints `open`, and the stand-in showed what follows (Build notes).
-- The runner kernel may disable TIOCSTI (`dev.tty.legacy_tiocsti`). Then the `no_session` mutant
-  cannot print `open`. The builder reports that, and does not drop the probe.
-- The core-dump mutant opens only when the host's hard core limit is above 0. CI shows it.
+  trace probe's result does not rest on the host's Yama: where Yama stops the attach, the payload
+  prints `blocked 1`; where it does not, it clears pid 1's signal; and either way nothing is left,
+  because the outer namespace ends with `timeout`.
+- The descriptor probes run the printed command from the suite with the descriptor they name and
+  check the exit code and the line. The terminal probes make the pty with Python's `pty` module;
+  the controlling-terminal probe makes it the caller's controlling terminal with `setsid` and
+  `TIOCSCTTY` in a child, before the printed command starts.
+- The core probe's line under the policy is `blocked ValueError`, because Python raises
+  `ValueError`, not `OSError`, for a raise above the hard limit (stand-in). The `no_core` mutant
+  opens only when the host's hard core limit is above 0 (unlimited in this container). CI shows
+  it.
+- The suite's exit code and lines: one `ok <probe> ...`, `bad <probe> ...` or `skip <probe> ...`
+  line per check, and a last line `sandbox-test.sh: <n> ok, <n> bad, <n> skipped`. It exits 0
+  only when no check is bad. Before any probe it refuses, with exit 2 and one
+  `sandbox-test.sh: <reason>` line, a root caller, a tool missing at its fixed path, and a host
+  where the printed command of `/usr/bin/true` under either policy does not exit 0; the reason
+  then quotes the tool's `unshare:`, `bwrap:` or `prlimit:` line. Its first line prints the
+  host's Yama value, from `/proc/sys/kernel/yama/ptrace_scope` or "none", for the record; it
+  refuses nothing on it.
+- A mutant that rests on the host: when `no_core` (the hard core limit is 0) or `no_outer` (the
+  attach stays blocked) prints `blocked`, the suite prints
+  `skip <probe> <mutant>: <the condition, with its value>`, counts it as skipped, not ok, and the
+  builder lists each skip of the CI run in Build notes. Any other mutant that prints `blocked` is
+  bad.
+- The cli's IO refusals: the suite runs the cli on each one in contract item 1, a missing path, a
+  path through a symlink and a path of the wrong kind, for each author path, the worker's program
+  and each derived bind, a `:` in the toolchain path, and a scratch directory whose `home` is a
+  symlink. Each must exit 2 with empty standard output and its `sandbox:` line.
 
 ## Commit order
 
 Each commit is green on its own.
 
 1. `gate/MitosGate/Sandbox.lean` and the `sandbox` case, import and usage lines of
-   `gate/Main.lean`, with every graft in the policies: the front step (`-p`, `exec -c`), the fixed
-   tool paths, `--cap-drop ALL`, the narrower author read set, `LAKE_NO_CACHE=1`, the stricter
-   path checks and the symlink refusal. Green: `lake build`, with every `#guard`, both theorems
-   and the axiom scan, and `mitos-gate imports`. The module enters the build only through `Main`,
-   so the two go together.
-2. `gate/sandbox-test.sh` with every probe but the end-to-end one, and its root and Yama
-   refusals. Green: the gate-tests shard in CI, and `shellcheck`.
-3. `gate/author-sandbox.sh`, its root and Yama refusals, and the end-to-end probe in
+   `gate/Main.lean`, with every graft in the policies: the front step (the descriptor check,
+   `-p`, `exec -c`), the outer step, the fixed tool paths, `--cap-drop ALL`, the narrower author
+   read set, `LAKE_NO_CACHE=1`, the stricter path checks (the `:`, the derived binds) and the
+   symlink refusal. Green: `lake build`, with every `#guard`, both theorems and the axiom scan,
+   and `mitos-gate imports`. The module enters the build only through `Main`, so the two go
+   together.
+2. `gate/sandbox-test.sh` with every probe but the end-to-end one, its refusals before the probes
+   and the cli's IO refusals. Green: the gate-tests shard in CI, and `shellcheck`.
+3. `gate/author-sandbox.sh`, its root refusal and its pipes, and the end-to-end probe in
    `gate/sandbox-test.sh`, with `--paranoid` and the peak address-space and export-file
    measurements. Green: the same.
-4. This task file's Build notes (the measured numbers, and whether the `LEAN_PATH` step stayed)
-   and the run-log file. Green: the run-log check.
+4. This task file's Build notes (the measured numbers, the skips, and whether the `LEAN_PATH`
+   step stayed) and the run-log file. Green: the run-log check.
 
 The builder expects one or two CI rounds for what the first real `bwrap` run finds, and batches
 fixes into one push each.
@@ -488,22 +656,33 @@ fixes into one push each.
   commands (25 of 25 policy and mutant pairs); the Python payloads unconfined and under stand-ins;
   the Lean probe builds under a stand-in for the author policy; `shellcheck` clean.
 - Not run anywhere yet, because `bwrap` is not installed where agents work and the session may not
-  run a downloaded copy: the suite under real `bwrap`, the nested call, `--disable-userns`, the
-  process limit for a non-root caller, and the end-to-end accept. They run first in the PR's own
-  `gate-tests` job, which installs the pinned bubblewrap, sets the AppArmor sysctl and runs every
-  executable `gate/*-test.sh`. No `.github/` change.
-- Since 2070951, `main` (25ddbd4) changed only `tasks/510-*` and `ops/runs/`. So the sketch still
-  applies, and these lines still hold at 25ddbd4: `runComparator` at `Accept.lean:364`, the temp
-  record at `:712`, `writeRecord` at `:695`, `namespaced` at `CheatsRun.lean:93`, the bubblewrap
-  steps at `ci.yml:438-442` and `.github/actions/setup/action.yml:40-45`, and
-  `.github/scripts/gate-tests.py:22`.
+  run a downloaded copy: the suite under real `bwrap`, `bwrap` inside the outer step, the nested
+  call, `--disable-userns`, the process limit for a non-root caller, and the end-to-end accept.
+  They run first in the PR's own `gate-tests` job, which installs the pinned bubblewrap, sets the
+  AppArmor sysctl and runs every executable `gate/*-test.sh`. No `.github/` change.
+- Since the second round (25ddbd4), `main` (4675634) changed 91 files under `gate/`, `.github/`,
+  `docs/` and `statements.lock`, all by c452243. These lines still hold at 4675634:
+  `runComparator` at `Accept.lean:364`, `endedJudged` at `:382`, the temp record at `:712`,
+  `writeRecord` at `:695`, `namespaced` at `CheatsRun.lean:93-95`, `ciLine` at `Util.lean:286`,
+  the bubblewrap steps at `.github/actions/setup/action.yml:40-45` and
+  `.github/scripts/gate-tests.py:22`. The bubblewrap step of `ci.yml` moved from `:438-442` to
+  `:497-501`. `gate/Main.lean` changed: the sketch's
+  hunk there no longer applies with `git apply`, because its import context gained
+  `MitosGate.LandClosesCli`, so the builder makes its three insertions by hand, next to the same
+  anchors (`import MitosGate.CheatsRun`, the `land-answers` usage line and the `cheats` case),
+  which are still there.
 - The builder must redo: the two goldens and the refusals for the grafts; every graft probe and
-  mutant, the environment, pid-1 and trace probes and `no_exec_c` included; the root and Yama
-  refusals in place of the base's "skip the process probes as root"; and the measurements of
-  contract item 9.
+  mutant, the environment, descriptor, pid-1, printed-command and trace probes and `no_exec_c`
+  included; the root refusal in place of the base's "skip the process probes as root"; and the
+  measurements of contract item 9.
 - The second round of this file (#708 stopped at its round limit after its third verdict) changed
-  the front step to `bash -p` and `exec -c` and added the probes and the mutant above. Its
-  evidence is a stand-in plus source lines, not `bwrap` (Build notes).
+  the front step to `bash -p` and `exec -c` and added the environment, pid-1 and trace probes and
+  `no_exec_c`. The third round fixes the three blocking points of the attack pass on the second
+  round ([its findings on #664](https://github.com/kitimark/mitos/issues/664#issuecomment-7252561338)):
+  descriptors 0 to 2 (the front step's check, the wrapper's pipes, three probe rows and
+  `std_fds`), the traced pid 1 (the outer step in place of a Yama requirement, `no_outer`,
+  `host_pid`), and the terminal and core lines (in-scope 8 and 11, out-of-scope 13). Its evidence
+  is stand-ins plus source lines, not `bwrap` (Build notes).
 
 ## Plan lines this design changes
 
@@ -512,9 +691,10 @@ the build follows. The rule that leaves each to the owner is "Agent rules and pl
 his), unless the line says more.
 
 1. **The mechanism** (`plan/phase-3.md:237`, and the Owns cell `:337`): "on `namespaced`
-   (`unshare`) and `prlimit`" becomes "on the pinned `bwrap` and `prlimit`; `namespaced` stays
-   unchanged", and the Owns cell drops "`namespaced` in `gate/MitosGate/CheatsRun.lean`".
-   Default: `bwrap`. Also by "Trust infrastructure", because it is what the gate trusts.
+   (`unshare`) and `prlimit`" becomes "on one `unshare` around the sandbox (the flags of
+   `namespaced`), the pinned `bwrap` and `prlimit`; `namespaced` stays unchanged", and the Owns
+   cell drops "`namespaced` in `gate/MitosGate/CheatsRun.lean`". Default: `bwrap` behind
+   `unshare`. Also by "Trust infrastructure", because it is what the gate trusts.
 2. **What the author may write** (`:159-161`, and exit criterion 4 at `:41-43`): "the plugin file,
    its record and a scratch directory" becomes "its record folder and a scratch directory". The
    plugin file is read-only inside, and the agent edits it outside. Default: yes, because it is
@@ -522,15 +702,16 @@ his), unless the line says more.
 3. **"Time and memory limits"** (`:161`, `:43`) are per process. Whole-tree memory is not bounded
    (a cgroup cap is a follow-up in the Gate architecture milestone). Default: say "per-process".
 4. **Authors run as a normal user** (the author brief, `:418`). For uid 0 the process limit does
-   not apply, and this design refuses a root caller. The agent containers here run as root.
-   Default: the brief says "as a normal user", and P3-013's design says how its author session
-   gets one. Also by "Outside the repo", because the environment is his.
+   not apply, and this design refuses a root caller. The agent containers here run as root. No
+   host setting beyond unprivileged user namespaces is needed, so a normal user there can run the
+   wrapper. Default: the brief says "as a normal user", and P3-013's design says how its author
+   session gets one. Also by "Outside the repo", because the environment is his.
 
 ## Root defaults
 
 These are the root's calls. No rule leaves them to the owner, and none is an owner ruling.
 - The limit numbers in contract item 9, re-measured in CI as it says.
-- The probe list and the 21 mutants.
+- The probe list and the 24 mutants.
 - Four commits, in the base's order.
 - The task file name `tasks/P3-003-sandbox.md`.
 - Not taken from candidate 2: moving `namespaced` into `Sandbox.lean` (nothing reuses it), a
@@ -539,17 +720,41 @@ These are the root's calls. No rule leaves them to the owner, and none is an own
   exit 2 with empty standard output is enough).
 - A path through a symlink is refused, not resolved. The threat model refuses it, and a refused
   path cannot point a bind somewhere the caller did not name.
-- The tools are fixed constants at `/bin/bash`, `/usr/bin/timeout`, `/usr/bin/bwrap` and
-  `/usr/bin/prlimit`, checked by the cli, not looked up. The `PATH` of the caller cannot choose
-  them.
-- The front step is bash, at the very front, so `timeout` and `bwrap` inherit no extra
-  descriptor either, and, through `exec -c`, no variable of the caller. It runs with `-p`,
-  because under plain `bash -c` an exported function named `exec` or `[`, or `SHELLOPTS=noglob`,
-  kept descriptors 9 and 12 open, and `BASH_ENV` ran its file (stand-in run).
+- The tools are fixed constants at `/bin/bash`, `/usr/bin/unshare`, `/usr/bin/timeout`,
+  `/usr/bin/bwrap` and `/usr/bin/prlimit`, checked by the cli, not looked up. The `PATH` of the
+  caller cannot choose them.
+- The front step is bash, at the very front, so the outer step, `timeout` and `bwrap` inherit no
+  extra descriptor either, and, through `exec -c`, no variable of the caller. It runs with `-p`,
+  because under plain `bash -c` an exported function named `exec` or `[`, or
+  `SHELLOPTS=noglob`, kept descriptors 9 and 12 open, and `BASH_ENV` ran its file (stand-in run).
 - `--clearenv` stays behind `exec -c` as a second layer, pinned by the `no_exec_c` run, rather
   than dropped so that each flag has a mutant of its own.
-- A host without Yama at 1 or more is refused, not defended, as a root caller is (contract
-  item 8).
+- The outer pid namespace, not a Yama requirement, stops a command that traces pid 1. It needs no
+  host setting, so the wrapper and the suite run the same in CI and in an agent container with no
+  Yama; it holds in the stand-in (the trace leaves a survivor without it and nothing with it); and
+  it adds `/usr/bin/unshare`, which CI already runs through `namespaced`. A Yama requirement would
+  have refused every host without Yama, the agent containers here included, and would have been
+  the owner's call ("Outside the repo"). The trace probe gets a mutant, `no_outer`.
+- The outer step goes before `timeout`, so `timeout` is the pid 1 whose exit ends the namespace,
+  and the command cannot see or signal `timeout` (the printed-command probe).
+- The outer step names `/usr/bin/unshare` and the flags of `namespaced` itself, rather than
+  calling `namespaced`, which returns the bare name `unshare` for a `PATH` lookup (contract item
+  2). `CheatsRun.lean` stays unchanged.
+- The front step refuses a bad descriptor 0, 1 or 2 rather than replacing it with `/dev/null`, so
+  a caller that hands a file or a terminal finds out, and the printed command never writes to a
+  file the caller did not mean as output. It exits 125, as `timeout` does when it fails itself
+  (`timeout --help`); a caller tells them apart by the line.
+- The front step also refuses a terminal, so the printed command never hands the command one, and
+  in-scope 11 covers settings and window size as well as TIOCSTI. The terminal probe opens
+  `/dev/tty` instead of trying TIOCSTI, so it does not depend on the kernel's
+  `dev.tty.legacy_tiocsti`.
+- The wrapper pipes the command's standard output and error rather than refusing a caller whose
+  own are a file or a terminal, because an agent's shell may hand either.
+- A `:` is refused in all four author paths, not only in the toolchain's, because one rule is
+  simpler to check and the list of `--lean-path` would split at it too.
+- The session keyring is out of scope with a caller duty, not stopped, because no tool of the
+  printed command makes a new session keyring.
+- `--kill-child` stays without a mutant (see the mutant notes).
 - The gate binary's bind is derived from the repo, so the cli takes no new option.
 - The write-the-checkout probe targets `<workspace>/Plugins/`, because the rest of the checkout is
   not in the view now. A separate probe reads `.git/HEAD` to show the narrower read set.
@@ -559,31 +764,88 @@ These are the root's calls. No rule leaves them to the owner, and none is an own
 
 ## Build notes
 
-the sketch is not in the repository; the builder's brief names where it is. The sketch has no
-front step (a graft), so `-p`, `exec -c`, the pid-1 and trace probes and `no_exec_c` are not in it
-either.
+The sketch is not in the repository; the builder's brief names where it is. The sketch has no
+front step and no outer step (grafts), so the descriptor check, `-p`, `exec -c`, `unshare`, the
+descriptor, pid-1, printed-command and trace probes, `std_fds`, `no_outer`, `host_pid` and
+`no_exec_c` are not in it either.
 
-The evidence for the second round of this file is a stand-in plus lines of the bubblewrap 0.9.0
-source, not `bwrap`, which is not installed where agents work. The stand-in runs the front step,
-`/usr/bin/timeout`, then `unshare --user --pid --fork --mount-proc --kill-child` in place of
-`bwrap`, then a Python pid 1 that does what `bwrap`'s pid 1 does (`clearenv()` for `--clearenv`,
-`--setenv`, dumpable, `chdir` and `PWD`, `setsid`, the fork, closing every descriptor above 2 but
-an eventfd, the parent-death signal), then `/usr/bin/prlimit` and the payload, as uid 1000 in the
-user namespace.
+The evidence for the second and third rounds of this file is stand-ins plus lines of the
+bubblewrap 0.9.0 source, not `bwrap`, which is not installed where agents work. The cited lines
+are upstream 0.9.0's. The pinned package is Ubuntu's 0.9.0-1ubuntu0.3, and its patches were not
+read. Each stand-in's script and output sit together in the folder the builder's brief names, by
+base name.
 
+The third round's stand-in is `chain.sh`, the printed command's shape, run as uid 1000: the front
+step, `/usr/bin/unshare` with the outer step's flags, `/usr/bin/timeout`, a Python model of
+`bwrap` (`bwrap_model2.py`), `/usr/bin/prlimit` and the payload. The model does what the 0.9.0
+source says `bwrap` does with descriptors, namespaces, the session and the parent-death signal. It
+opens `/proc` at the lowest free descriptor before the namespaces (`:2818`) and an event
+descriptor (`:2832-2836`), and makes a user, a mount and a pid namespace. Its monitor closes every
+extra descriptor but the event descriptor and has no SIGTERM handler (`:490-584`). Its pid 1 drops
+its capabilities, closes the extra descriptors, sets its parent-death signal and reaps every child
+before it exits (`:3317-3341`, `:592-650`). The command closes the `/proc` descriptor and sets its
+own parent-death signal (`:3347-3362`). The model builds no view. This kernel has no Yama
+(`/proc/sys/kernel/yama/ptrace_scope` is missing), and the container runs Ubuntu 24.04 with
+util-linux 2.39.3. `all.sh` runs every stand-in below in turn.
+
+- Descriptors 0 to 2 (`run3.sh` section A, `run3.out`). With the second round's front step
+  (`std_fds`): a closed descriptor 0 printed `open pid1-fd0-dir`, because pid 1 kept the model's
+  `/proc` descriptor there. Here that is the outer namespace's procfs: through it the payload read
+  the command line of `timeout`, its pid 1, while that process's root and working directory gave
+  EACCES (`dbg.sh`, `dbg.out`). A regular file as 0 printed
+  `open pid1-fd0-file own-fd0-file-read own-fd0-file-write`. A log opened for append as 1 and 2
+  was reopened for reading and for writing. A pty as 0 printed `open own-fd0-tty-winsize`. With
+  this round's front step each of these exited 125 with the `sandbox: descriptor N` line and ran
+  no payload, and the log kept only its earlier line and that line. One end of a socket pair, or
+  `/dev/null`, as 0 started, and the payload printed `blocked`. This corrects the second round's
+  note, which said pid 1 closes the `/proc` descriptor in every case: pid 1 closes only the
+  descriptors above 2 (`:413-428`, `:3330-3338`), and `bwrap` opens that one at the lowest free
+  number (`:2818`).
+- The wrapper's pipes (`wrap.sh`, `wrap.out`). With regular files as the caller's 1 and 2, the
+  printed command exited 125. Through the wrapper's two pipes and `/dev/null` it ran: the
+  descriptor payload printed `blocked`, a command that exits 3 gave 3, and a loop gave 124 at a
+  3 s limit.
+- The time limit and the pid namespaces (`run3.sh` section B), each run with a 3 s limit and
+  checked 8 s after its start. Under the policy's layout (the outer step, `--die-with-parent`,
+  `--unshare-pid`) every probe exited 124 or 0 and left nothing, the trace included: the payload
+  attached to pid 1 and made it clear its parent-death signal, and nothing was left. Without the
+  outer step (the second round's layout, and `no_outer`), the trace left a survivor, while the loop, the
+  orphan and the same run without the trace left nothing. Under `no_die` every probe left a
+  survivor. Under `no_pid` the attach gave `blocked 1`, nothing was left, the command saw
+  `/usr/bin/timeout` as its pid 1 (root link EACCES), and the printed-command probe printed
+  `open /usr/bin/timeout`; the host sleeper gave `blocked 3`. Under `host_pid` the orphan left a
+  survivor, the host sleeper (uid 1000) gave `open`, and the printed-command probe printed
+  `open /usr/bin/unshare`. Under the policy the host sleeper and the printed-command probe gave
+  `blocked 3`.
+- `--kill-child` (`killchild.sh`, `killchild.out`). With a 20 s limit, a kill of `unshare` 1.5 s
+  after the start left no process of the run 1 s later. Without `--kill-child` it left 4, and the
+  last of them ended 20 s after the start, at the time limit.
+- The controlling terminal (`run3.sh` section C). With a pty as the caller's controlling terminal
+  and pipes and `/dev/null` as 0 to 2, `/dev/tty` gave `blocked 6` (ENXIO) after the model's
+  `setsid`, and opened, with its window size changed, without it.
+- Exit codes and limits (section D, and `fail.sh`, `fail.out`). A command that exits 3 gave 3; one
+  that kills itself with SIGKILL gave 137. Raising `RLIMIT_CORE` under `--core=0:0` gave
+  `ValueError: not allowed to raise maximum limit`. With the caller's hard `RLIMIT_AS` at 4 GiB,
+  `prlimit --as` of 6 GiB printed `prlimit: failed to set the AS resource limit: Operation not
+  permitted` and exited 1. In a user namespace whose `max_user_namespaces` is 0, the outer step
+  printed `unshare: unshare failed: No space left on device` and exited 1. A key that the caller
+  put in its session keyring was readable to the command (`open keyring-secret`).
+- The environment (`trace-env.sh`, `strace.out`, `getenv.out`). `strace -f` of the chain under a
+  caller environment that holds a canary: the front step got 4 variables, the canary included;
+  `unshare`, `timeout` and the model each started with none; `prlimit` and the payload started
+  with `PWD` only, which the model sets. An `LD_PRELOAD` logger of the `getenv` calls a program
+  makes itself: `unshare` and `timeout` read no variable, and `prlimit` read only
+  `LIBSMARTCOLS_DEBUG`. Inside a policy, `prlimit` gets only what `bwrap` sets. Read in the 0.9.0
+  source, not run: in `bubblewrap.c` and `utils.c`, `bwrap` reads only `HOME` (`:3292`), when
+  there is no `--chdir` and the old working directory is not in the view.
+
+From the second round's stand-in, which ran `timeout` and then `unshare` in place of `bwrap`, and
+which this round's results do not change:
 - The environment probe, the same for both policies: the front step at 26fcd70 printed `open 1`
   (the canary in pid 1 and not in the command); the policy printed `blocked HOME LAKE_NO_CACHE
   PATH PWD TMPDIR` (author) and `blocked PWD` (worker); `no_exec_c` printed `open 1`;
-  `no_clearenv` printed `open 1 self`; `--clearenv` dropped alone printed the policy's line.
-- `strace` of the front step under a caller environment that holds the canary: `bash -p` started
-  `/usr/bin/timeout` with an empty environment, and `timeout` and `prlimit` each started the next
-  program once, by its absolute path, with an empty environment and no `PATH`. The front step at
-  26fcd70 passed the canary to `timeout`.
-- With an `LD_PRELOAD` logger of the `getenv` calls a program makes itself, `timeout` read no
-  variable and `prlimit` read only `LIBSMARTCOLS_DEBUG`. Inside a policy, `prlimit` gets only what
-  `bwrap` sets. Read in the 0.9.0 source, not run: in `bubblewrap.c` and `utils.c`, `bwrap` reads
-  only `HOME` (`:3292`), when there is no `--chdir` and the old working directory is not in the
-  view.
+  `no_clearenv` printed `open 1 self`; `--clearenv` dropped alone printed the policy's line. The
+  front step at 26fcd70 passed the canary to `timeout` (`strace`).
 - Descriptors 9 and 12 that the caller opened: `blocked 9` under the front step at 26fcd70 and
   under this one, `open` with no front step (`fds`). Under plain `bash -c`, an exported function
   named `exec` or `[`, or `SHELLOPTS=noglob`, kept both open, and `BASH_ENV` ran its file. Under
@@ -591,20 +853,13 @@ user namespace.
 - pid 1: an eventfd that pid 1 held did not reopen through `/proc/1/fd` (ENXIO, kernel 6.18). The
   pid-1 probe printed `blocked 2`, and `open root cwd` for a secret it could read. Read in the
   0.9.0 source, not run: in `bwrap`, pid 1 forks after the second `pivot_root` and the `chdir`
-  (`:3196`, `:3280`, `:3317`), so its root and working directory are the view's. It closes every
-  descriptor above 2 but the event descriptor (`:3330-3338`), the descriptor on the host's
-  `/proc` from `:2818` included, because `fdwalk` skips only its own directory descriptor
-  (`utils.c:399`).
-- The trace probe printed `open attached` on this kernel, which has no Yama: the payload attached
-  to pid 1, read a word of its stack and wrote it back. With a 3-second limit, a payload that made
-  pid 1 call `prctl(PR_SET_PDEATHSIG, 0)` left a sleeper running 8 s after the start, and the same
-  run without the trace left nothing. In the stand-in, `unshare --kill-child` gives pid 1 its
-  parent-death signal, as `--die-with-parent` does in `bwrap` (`:374-380`, `:618`, read in the
-  0.9.0 source, not run).
+  (`:3196`, `:3280`, `:3317`), so its root and working directory are the view's.
 - `no_pid`: in a new user and mount namespace with no pid namespace, a new procfs mount was
   refused and a recursive bind of the host's `/proc` worked. With a pid namespace both worked.
   That is the kernel side of `bubblewrap.c:1241-1258` (read in the 0.9.0 source, not run).
 
-The build's first CI run must show each of these under the pinned `bwrap`: the environment lines
-of both policies and of `no_exec_c` and `no_clearenv`, the pid-1 and trace probes, the runner's
-Yama value, and that `no_pid` starts.
+The build's first CI run must show each of these under the pinned `bwrap` behind the outer step:
+that `bwrap` starts inside it; the descriptor refusals and `std_fds`; the environment lines of
+both policies and of `no_exec_c` and `no_clearenv`; the pid-1, printed-command and trace probes
+with `no_pid`, `host_pid` and `no_outer`; the controlling-terminal probe; the `caps` line; the
+runner's Yama value; every skip; and that `no_pid` starts.
