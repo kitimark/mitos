@@ -92,7 +92,7 @@ def Obs.carries (o : Obs) (v : Sha) : Bool :=
 
 def rulePath (p : String) : Bool :=
   [".claude/", ".cursor/", "plan/"].any (·.isPrefixOf p) ||
-  ["CLAUDE.md", "docs/process.md"].contains p
+  ["CLAUDE.md", "AGENTS.md", "docs/process.md"].contains p
 
 def criticalPath (p : String) : Bool :=
   ["gate/", "eval/cheats/", ".github/", "core/Mitos/Core/", "core/Challenge/"].any
@@ -2140,8 +2140,9 @@ theorem criticalPathsByName :
       criticalPath "gate/Main.lean"] = [false, false, true] := by decide +kernel
 theorem ruleFilesAreKeptButNotCritical :
     [".claude/settings.json", ".cursor/rules/x.mdc", "plan/phase-2.md", "CLAUDE.md",
-      "docs/process.md"].map (fun p => (keptPath p, criticalPath p)) =
-      [(true, false), (true, false), (true, false), (true, false), (true, false)] := by
+      "AGENTS.md", "docs/process.md"].map (fun p => (keptPath p, criticalPath p)) =
+      [(true, false), (true, false), (true, false), (true, false), (true, false),
+        (true, false)] := by
   decide +kernel
 theorem trustTreesAreCritical :
     ["gate/Main.lean", "eval/cheats/sorry/expect", ".github/workflows/ci.yml",
@@ -2159,9 +2160,9 @@ theorem trustFilesAreCritical :
   decide +kernel
 theorem nearMissesAreNotKept :
     ["gateway/x.lean", "eval/cheatsheet.md", "core/Mitos/CoreX.lean", "plans/x.md",
-      "docs/process.md.orig", "xCLAUDE.md", "lean-toolchain.bak", "xstatements.lock",
-      "xmodels.lock"].map keptPath =
-      [false, false, false, false, false, false, false, false, false] := by
+      "docs/process.md.orig", "xCLAUDE.md", "xAGENTS.md", "lean-toolchain.bak",
+      "xstatements.lock", "xmodels.lock"].map keptPath =
+      [false, false, false, false, false, false, false, false, false, false] := by
   decide +kernel
 theorem nonJudgeManifestsAreNotKeptOrCritical :
     ["eval/score/lake-manifest.json", "eval/mutants/lake-manifest.json",

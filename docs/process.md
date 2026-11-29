@@ -682,8 +682,9 @@ reviewer to read the rules from `origin/main`. #100 had kept it out, because out
 read instructions from the PR's head. The owner reversed that on 2026-11-29 and keeps the file
 (`.claude/skills/kitimark-mode/SKILL.md`, What stays with the user). The roster checker fails a
 root `AGENTS.md` that has more than 40 lines or 4096 bytes or does not name both files and
-`origin/main`, and any other file or folder named `AGENTS.md` or `AGENTS.override.md` outside
-`.git`, `.lake` and nested checkouts. `.agents/` has no `rules/` directory and no README,
+`origin/main`, and any other file or folder named `AGENTS.md` or `AGENTS.override.md`. Under
+`.agents/` it skips no folder. Elsewhere it skips `.git`, `.lake` and nested checkouts.
+`.agents/` has no `rules/` directory and no README,
 because those would be a second always-on copy.
 
 ## 6. Local setup

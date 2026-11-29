@@ -677,7 +677,8 @@ def _other_agents(root: Path) -> list[Fault]:
     faults: list[Fault] = []
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
         current = Path(dirpath)
-        if current != root and (current / GIT_ENTRY).exists():
+        skips = current.relative_to(root).parts[:1] != (".agents",)
+        if skips and current != root and (current / GIT_ENTRY).exists():
             dirnames[:] = []
             continue
         for name in sorted(dirnames + filenames):
@@ -686,7 +687,7 @@ def _other_agents(root: Path) -> list[Fault]:
             rel = (current / name).relative_to(root).as_posix()
             if rel != ROOT_AGENTS:
                 faults.append(Fault(FaultKind.ForbiddenAlwaysOn, rel, "forbidden path"))
-        dirnames[:] = sorted(name for name in dirnames if name not in SKIPPED_DIRS)
+        dirnames[:] = sorted(name for name in dirnames if not (skips and name in SKIPPED_DIRS))
     return faults
 
 
