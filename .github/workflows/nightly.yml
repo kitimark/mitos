@@ -37,6 +37,8 @@ jobs:
       - name: Core implementation proves the approved Challenge (paranoid)
         run: cd core && lake comparator --paranoid
 
+      - name: Judged files pass gate 1 before any build
+        run: .github/scripts/accept-plugins.sh --lint-only
       - run: cd examples/acme && lake build
       - name: Every plugin in examples/acme/Plugins is accepted, and its committed record is the one the gate writes
         id: accept
