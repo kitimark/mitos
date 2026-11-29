@@ -171,10 +171,11 @@ proofs as before.
   theorem, the refactor to the library is its own PR, and it lands before the task's new code and
   proofs. The Architect lists those sites in the task file's `library:` field at plan time, with
   the library modules and names that each touched Lean file uses. A task with nothing to list
-  writes `none` and the reason. `.claude/scripts/plan-tasks.test.sh` fails a new or edited task
-  file that touches a Lean file and has no filled `library:` line. The verifier checks the field
-  against the diff (`.claude/skills/kitimark-mode/SKILL.md`, Rounds). No check decides "the
-  library has this".
+  writes `none` and the reason. `.claude/scripts/plan-tasks.test.sh` fails a top-level task file,
+  new or edited since the merge base with `origin/main` (any one when there is no merge base),
+  whose `touches:` field names a `.lean` path and whose Design block has no filled `library:`
+  line, unless it says `Design: n/a (<reason>)`. The verifier checks the field against the diff
+  (`.claude/skills/kitimark-mode/SKILL.md`, Rounds). No check decides "the library has this".
 - **Narrowest module.** Import the module that declares the name, or the narrowest one the file's
   layer may import that reaches it, not a parent such as `Mathlib`. An import brings its whole
   import closure into the build, for the file and for every file that imports it, and
@@ -182,7 +183,10 @@ proofs as before.
 - **Own definition plus bridge.** Keep a hand-written definition only when the library's does not
   reduce under `decide +kernel` where a fixture needs it, or when the file's layer may not import
   the library. State its meaning against the library's with a bridge theorem in a file that may
-  import the library, as `MitosGate.Base.Text.isPrefix_iff` states `isPrefix` as `List.IsPrefix`.
+  import the library. `main` has no bridge to Mathlib or Batteries yet.
+  `MitosGate.Base.Text.isPrefix_iff` shows the same pattern against Lean core instead: it states
+  `isPrefix` as `List.IsPrefix`, which is in `Init`, in the Base layer that the table closes to
+  the libraries.
 - **One pin.** Mathlib's rev is set once, in `core/lakefile.toml`. Every other workspace reaches
   Mathlib and Batteries through a path requirement on `mitos-core`, directly or through
   `examples/acme`, and all of them share `core/.lake/packages`.

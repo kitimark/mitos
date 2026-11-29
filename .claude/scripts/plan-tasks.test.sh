@@ -155,22 +155,25 @@ library_files() {
   local tree=$1 base f
   if base=$(git -C "$tree" merge-base origin/main HEAD 2>/dev/null); then
     {
-      git -C "$tree" diff --name-only --no-renames --diff-filter=d "$base" -- ':(glob)tasks/*.md'
-      git -C "$tree" ls-files --others --exclude-standard -- ':(glob)tasks/*.md'
-    } | sort -u
+      git -C "$tree" diff -z --name-only --no-renames --diff-filter=d "$base" -- ':(glob)tasks/*.md'
+      git -C "$tree" ls-files -z --others --exclude-standard -- ':(glob)tasks/*.md'
+    } | sort -zu
   else
     echo "no merge base with origin/main: the library check reads every task file" >&2
     for f in "$tree"/tasks/*.md; do
-      [ -f "$f" ] && echo "tasks/${f##*/}"
+      [ -f "$f" ] && printf 'tasks/%s\0' "${f##*/}"
     done
   fi
 }
 
 library_field() {
   local tree=$1 f
-  while IFS= read -r f; do
+  while IFS= read -r -d '' f; do
     [ "$f" = tasks/TEMPLATE.md ] && continue
-    [ -f "$tree/$f" ] || continue
+    [ -f "$tree/$f" ] || {
+      echo "$f is a changed task path but not a file the library check can read"
+      continue
+    }
     grep -qE '^Design: n/a \(.+\)[[:space:]]*$' "$tree/$f" && continue
     touches_field "$tree/$f" | grep -qF '.lean' || continue
     library_value "$tree/$f" | grep -vxFf <(library_value "$tree/tasks/TEMPLATE.md") | grep -q . ||
@@ -434,5 +437,46 @@ base
 mkdir -p "$t/tasks/P9-024"
 lean_task P9-024/NOTES.md ''
 expect "a note in a folder under tasks/ is not a task file" ok
+
+umlaut=$'P9-025-\303\274.md'
+quote='P9-026-a"b.md'
+
+fresh
+base
+lean_task "$umlaut" ''
+expect "a new Lean task with a non-ASCII name and no library line, not committed" fail
+
+fresh
+base
+lean_task "$umlaut" ''
+commit "add a task"
+expect "a new Lean task with a non-ASCII name and no library line, committed" fail
+
+fresh
+base
+lean_task "$umlaut" 'library: Mathlib.Data.List.Nodup for List.Nodup'
+expect "a new Lean task with a non-ASCII name and a filled library line" ok
+
+fresh
+base
+lean_task "$quote" ''
+expect "a new Lean task with a quote in its name and no library line, not committed" fail
+
+fresh
+base
+lean_task "$quote" ''
+commit "add a task"
+expect "a new Lean task with a quote in its name and no library line, committed" fail
+
+fresh
+base
+lean_task "$quote" 'library: Mathlib.Data.List.Nodup for List.Nodup'
+commit "add a task"
+expect "a new Lean task with a quote in its name and a filled library line" ok
+
+fresh
+base
+ln -s P9-027-gone.md "$t/tasks/P9-027-link.md"
+expect "a changed task path that is no file, such as a dangling link" fail
 
 exit "$failed"
