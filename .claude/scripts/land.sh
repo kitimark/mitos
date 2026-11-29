@@ -74,15 +74,44 @@ gate_run() {
       and .head_sha == $h)] | max_by(.id) | .details_url // ""
     | capture("/actions/runs/(?<r>[0-9]+)/").r // empty' "$w/reads/checks-$pr.json" 2>/dev/null
 }
-red=$(jq -r --argjson n "$pr" '.prs[] | select(.pr == $n and .gate == "failure") | .head | strings' \
-  "$w/snapshot.json" 2>/dev/null)
-if sha "$red" && run=$(gate_run "$red") && [[ $run =~ ^[1-9][0-9]*$ ]] \
-  && api "repos/$repo/actions/runs/$run" >"$w/run.json" \
-  && jq -e '.conclusion == "cancelled"' "$w/run.json" >/dev/null 2>&1; then
-  jq -c --argjson n "$pr" '.prs |= map(if .pr == $n then .gate = "cancelled" else . end)' \
-    "$w/snapshot.json" >"$w/as-cancelled.json" && mv "$w/as-cancelled.json" "$w/snapshot.json" \
-    || die "cannot read the gate of #$pr as cancelled"
-fi
+# GitHub creates a job's check run only once the jobs it needs are done, so while a re-run waits on
+# prove, the newest gate check at the head is the one of an earlier attempt. A job that hits its
+# timeout-minutes concludes cancelled, as a cancelled one does, and only its annotations differ.
+read_gate() {
+  local run attempt id
+  run=$(gate_run "$1") && [[ $run =~ ^[1-9][0-9]*$ ]] || return
+  api "repos/$repo/actions/runs/$run" >"$w/run.json" || return
+  case $(jq -r '.status | strings' "$w/run.json" 2>/dev/null) in
+    completed) ;;
+    '') return ;;
+    *) gate=pending; return ;;
+  esac
+  jq -e '.conclusion == "cancelled" and (.run_attempt | type == "number" and . < 3)' "$w/run.json" \
+    >/dev/null 2>&1 || return
+  attempt=$(jq -r .run_attempt "$w/run.json")
+  api --paginate --slurp "repos/$repo/actions/runs/$run/attempts/$attempt/jobs?per_page=100" \
+    >"$w/jobs.json" || return
+  : >"$w/notes.json"
+  for id in $(jq -r '.[].jobs[] | select(.conclusion == "cancelled") | .id | numbers' "$w/jobs.json" \
+    2>/dev/null); do
+    api --paginate --slurp "repos/$repo/check-runs/$id/annotations?per_page=100" >>"$w/notes.json" || return
+  done
+  jq -se '[.[][][].message | strings] | any(startswith("The run was canceled by @"))
+      and all(startswith("The job has exceeded the maximum execution time") | not)' \
+    "$w/notes.json" >/dev/null 2>&1 || return
+  gate=cancelled rerun=$run
+}
+rerun=''
+gate=$(jq -r --argjson n "$pr" '.prs[] | select(.pr == $n) | .gate | strings' "$w/snapshot.json" 2>/dev/null)
+at=$(jq -r --argjson n "$pr" '.prs[] | select(.pr == $n) | .head | strings' "$w/snapshot.json" 2>/dev/null)
+case $gate in
+  failure | cancelled)
+    gate=failure
+    if sha "$at"; then read_gate "$at"; fi
+    jq -c --argjson n "$pr" --arg g "$gate" '.prs |= map(if .pr == $n then .gate = $g else . end)' \
+      "$w/snapshot.json" >"$w/as-read.json" && mv "$w/as-read.json" "$w/snapshot.json" \
+      || die "cannot read the gate of #$pr from its run" ;;
+esac
 jq -c --arg p "$provider" --arg t "$teammate" --argjson n "$pr" \
   '. + {me: {provider: $p, name: $t}, pr: $n}' "$w/snapshot.json" >"$w/input.json" \
   || die "cannot name the caller in the snapshot"
@@ -219,13 +248,10 @@ case $(field kind) in
   awaitGate)
     head=$(field head) gate=$(obs gate)
     sha "$head" || die "the step names no full commit"
-    if [ "$gate" = cancelled ] && run=$(gate_run "$head") && [[ $run =~ ^[1-9][0-9]*$ ]] \
-      && api "repos/$repo/actions/runs/$run" >"$w/run.json" \
-      && jq -e '.status == "completed" and (.run_attempt | type == "number" and . < 3)' "$w/run.json" \
-        >/dev/null 2>&1; then
-      api -X POST "repos/$repo/actions/runs/$run/rerun-failed-jobs" >/dev/null \
-        || die "cannot re-run the failed jobs of run $run"
-      answer "waiting: gate cancelled at $(short "$head"), re-ran the failed jobs of run $run" 3
+    if [ "$gate" = cancelled ] && [ "$head" = "$at" ]; then
+      api -X POST "repos/$repo/actions/runs/$rerun/rerun-failed-jobs" >/dev/null \
+        || die "cannot re-run the failed jobs of run $rerun"
+      answer "waiting: gate cancelled at $(short "$head"), re-ran the failed jobs of run $rerun" 3
     fi
     case $gate in
       success | failure | cancelled | skipped | pending | missing) ;;
