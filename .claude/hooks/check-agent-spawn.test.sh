@@ -242,6 +242,28 @@ printf '%s pass\n' "$(date +%s)" >"$MITOS_HOOK_STATE/p1.probe-fable"
 check "a fresh fable probe silences the fable warning" \
   "$(limit_brief "Fable is at its limit, so this runs on Opus." opus)" ""
 rm -f "$MITOS_HOOK_STATE/p1.probe-fable"
+fable_msg="runs on Fable, which no role, default or fallback uses. Run it only when the owner asked for Fable on this task"
+check "a fable spawn whose brief names no owner ask warns" "$(limit_brief "Rebase #12 onto main." fable)" "This Agent call $fable_msg"
+check "a resolved fable id with no owner ask warns" "$(limit_brief "Verify #12 at 3c6e3bb." claude-fable-5-2)" "$fable_msg"
+check "a fable spawn whose brief says the owner asked for Fable is silent" \
+  "$(limit_brief "The owner asked for Fable on this task (#12, their comment). Verify #12." fable)" ""
+check "an owner request named by login is silent" \
+  "$(limit_brief "kitimark requested a Fable review of #12." claude-fable-5-2)" ""
+check "a Fable run requested by the owner is silent" \
+  "$(limit_brief "Fable review, requested by the owner on #12." fable)" ""
+check "an owner ask in the description is read" \
+  "$(limit_brief "Review #12." fable | jq -c '.tool_input.description = "Owner asked for Fable: review #12"')" ""
+check "an owner ask in another sentence does not count" \
+  "$(limit_brief "The owner asked for a review. Run it on Fable." fable)" "$fable_msg"
+check "an owner ask past the first 2000 characters is not read" \
+  "$(limit_brief "$(printf 'x%.0s' $(seq 2100)) The owner asked for Fable." fable)" "$fable_msg"
+check "an opus spawn whose brief names Fable gets no Fable warning" \
+  "$(limit_brief "Remove Fable from the default rows." opus)" ""
+check "a fable probe gets no owner-ask warning" \
+  "$(probe_call PreToolUse fable "" | jq -c 'del(.hook_event_name, .tool_response)')" ""
+check "the Fable warning joins the others" \
+  '{"tool_name":"Agent","tool_input":{"subagent_type":"general-purpose","model":"Fable","run_in_background":true,"prompt":"p"}}' \
+  "sets no effort. Set both from the role table in .claude/skills/kitimark-mode/SKILL.md, or say why the session default is right. This Agent call $fable_msg"
 check "'hit your weekly limit' in a brief is a limit claim" \
   "$(limit_brief "You hit your weekly limit on Opus, so run on Sonnet." sonnet)" "no probe of opus $limit_msg"
 
