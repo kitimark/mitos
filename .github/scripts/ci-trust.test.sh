@@ -170,10 +170,11 @@ run_cmd() {
   shift 2
   local st
   set +e
-  timeout 60 env "$@" "$script" "${cmd:-aggregate}" >"$work/out" 2>"$work/err"
+  timeout "${bound:-60}" env "$@" "$script" "${cmd:-aggregate}" >"$work/out" 2>"$work/err"
   st=$?
   set -e
   unset STUB_GREP_STATUS STUB_GREP_EMPTY
+  [ "$st" -ne 124 ] || fail "$title did not finish within ${bound:-60} s"
   if [ "$expect" = 0 ]; then
     [ "$st" -eq 0 ] || fail "$title exited $st: $(cat "$work/err")"
   else
@@ -444,6 +445,25 @@ cmd=aggregate
 run_cmd 1 "run completed with no prove" EVENT_NAME=pull_request EVENT_ACTION=labeled PROVE=skipped
 grep -q 'completed with no prove' "$work/err" || fail "a missing prove was accepted"
 ok "a completed run with no prove is red"
+
+src=$(cat "$script")
+[[ $src == *"' EXIT"* ]] || fail "ci-trust.sh has no EXIT trap to make hang"
+printf '%s\n' "${src/"' EXIT"/"; sleep 600' EXIT"}" >"$work/hang.sh"
+chmod +x "$work/hang.sh"
+for result in success failure; do
+  reset
+  readme_diff
+  cmd=aggregate
+  expect=1 want="prove on run 100 concluded $result"
+  [ "$result" = failure ] || expect=0 want='prove succeeded on run 100'
+  if (script=$work/hang.sh bound=2; run_cmd "$expect" "hang [$result]" EVENT_NAME=push PROVE=$result) \
+    2>"$work/harness"; then
+    fail "a copy that hangs after prove [$result] passed"
+  fi
+  grep -qF 'did not finish within 2 s' "$work/harness" || fail "hang [$result]: $(cat "$work/harness")"
+  grep -qF "$want" "$work/out" "$work/err" || fail "the hanging copy did not print [$want]"
+done
+ok "a copy that prints prove's result and then hangs is red, whatever exit the case expects"
 
 awk '
   /^  gate:$/ { g = 1; next }

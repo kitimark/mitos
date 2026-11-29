@@ -114,6 +114,11 @@ Choices and reasons:
 - Pins. The three action references that `checks-eval` copies from `checks` are pinned to the
   commits their `v4` tags name today (`actions/checkout` v4.4.0, `actions/cache` v4.3.0), the
   same pins `land.yml` uses, so the job runs the same code. The rest of `ci.yml` stays for #167.
+- The test's bound. Round 1 gave each `ci-trust.test.sh` case a 60 s `timeout`, and a case that
+  expected a nonzero exit took the bound's 124 for that exit, so a copy of `ci-trust.sh` that
+  printed its failure and then hung passed. Round 3 fails any case that the bound cut, whatever
+  exit it expected. A copy whose EXIT trap sleeps runs one expected-zero and one expected-nonzero
+  case under a 2 s bound, and the suite must fail both, which adds about 4 s.
 
 ## Done when
 - [x] all `checks` pass locally
