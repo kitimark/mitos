@@ -56,8 +56,9 @@ Agent tool.
 
 All `opus` spawns share one weekly limit, the `opus` verifiers that trust-critical PRs need (see
 Verdicts) included. Spend it first on what many agents reuse: plan-time designs and verdicts.
-`fable` runs only when the owner asks for it on a specific task. No row, default or fallback uses
-it otherwise.
+No role row, default, fallback, routed skill, playbook or workflow names or picks `fable`. Opus
+(`opus`, `claude-opus-5-5`) takes those slots. An agent runs on `fable` only when the owner asked
+for Fable on that specific task, and its brief quotes or links that ask.
 
 - **Briefs.** Each brief states the user's goal, the task, the paths the agent may write, the
   evidence that proves the job done, and where the agent stops. A brief for a plan row names the
@@ -195,9 +196,10 @@ when a fork sets either. It warns when `run_in_background` is not true, except f
 whole prompt is `probe`, because a probe runs in the foreground. It warns when a PR owner or
 verifier spawn has no `isolation: "worktree"`. It also warns when a brief claims a model is at
 its limit, or downgrades away from it, and no completed foreground `probe` call of that model
-(`opus`, `sonnet`, `haiku` or `fable`) is on record from the last hour. When rule files changed
-on `main` after the session loaded its rules, the hook repeats `pr-state.sh`'s note. Put that
-note in the brief.
+(`opus`, `sonnet`, `haiku` or `fable`) is on record from the last hour. It warns when a call's
+`model` names `fable` and its brief does not say that the owner asked for Fable on this task
+(see Roles). When rule files changed on `main` after the session loaded its rules, the hook
+repeats `pr-state.sh`'s note. Put that note in the brief.
 
 ## Decide, don't ask
 
@@ -355,10 +357,13 @@ rely on both.
   to every PR. Snapshot and `pr-state.sh` use the same main-built provenance decoder. They require
   a known author, an accepted independent Claude PASS from another model family, and, for
   critical work, an independent Claude Opus PASS with actual effort `xhigh` or `max`. For an Opus
-  author, these are two witnesses. For a known GPT or Grok author, one qualifying Opus review can
-  supply both. Fable is its own model family for independence, so Fable and Opus, Sonnet or Haiku
-  verify each other, and Fable does not verify Fable. The critical witness stays Opus at `xhigh` or
-  `max`, and a Fable PASS never supplies it.
+  author, these are two witnesses: a `sonnet` verifier gives the PASS from another family, and an
+  `opus` verifier at `xhigh` or `max` gives the critical one. An outside GPT, Grok or Google
+  review never supplies the Claude PASS. For a Sonnet author, or a known GPT or Grok author, one
+  qualifying Opus review can supply both. The default verifier pairing is Opus and Sonnet, with
+  no Fable. On a Fable run that the owner asked for (see Roles), Fable is its own model family
+  for independence, so Fable and Opus, Sonnet or Haiku verify each other, and Fable does not
+  verify Fable. A Fable PASS never supplies the critical Opus witness.
   An author whose actual model is null may instead use provider independence when
   its canonical provider is exactly `openai` or `google`. It still needs a standing accepted
   actual Claude PASS from another giver and provider. Critical work and `spec-approved` still need

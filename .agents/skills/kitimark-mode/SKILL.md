@@ -54,7 +54,7 @@ Only the root spawns agents. A subagent spawns one only after a probe in the cur
 | Watcher | waits on one condition the root's GitHub monitor cannot report (see Watchers) and returns when it changes |
 | Researcher | reads docs or prior art, or diagnoses a failure, and edits nothing |
 
-A host usage limit is spent first on what many agents reuse: plan-time designs and verdicts. A model the owner did not ask for on that task is not a row, a default, or a fallback.
+A host usage limit is spent first on what many agents reuse: plan-time designs and verdicts. No role row, default, fallback, routed skill, playbook or workflow names or picks Fable. Opus takes those slots. An agent runs on Fable only when the owner asked for Fable on that specific task, and its brief quotes or links that ask.
 
 - **Briefs.** Each brief states the user's goal, the task, the paths the agent may write, the evidence that proves the job done, and where the agent stops. A brief for a plan row names the row and where its design is (see Plan-time designs), and states only what differs from that design. A worktree spawn names the commit to start from, because an isolated worktree starts from the default branch.
 - **Other spawns.** When a routed skill (`how`, `swarm`, `reflect` and the like) names a spawn, follow that skill. Inherit the parent model, or the host's default. Under the **poteto-mode** skill, a PR owner's subagent reads `.agents/skills/poteto-mode/SKILL.md` first. If the host rejects a spawn field, omit that field and say so.
@@ -167,9 +167,10 @@ when a fork sets either. It warns when `in parallel` is not true, except for a c
 whole prompt is `probe`, because a probe runs in the foreground. It warns when a PR owner or
 verifier spawn has no `isolation: "worktree"`. It also warns when a brief claims a model is at
 its limit, or downgrades away from it, and no completed foreground `probe` call of that model
-the model named in the brief is on record from the last hour. When rule files changed
-on `main` after the session loaded its rules, the hook repeats `pr-state.sh`'s note. Put that
-note in the brief.
+is on record from the last hour. It warns when a call's model names Fable and its brief does not
+say that the owner asked for Fable on this task (see Roles). When rule files changed on `main`
+after the session loaded its rules, the hook repeats `pr-state.sh`'s note. Put that note in the
+brief.
 
 ## Decide, don't ask
 
@@ -327,10 +328,13 @@ rely on both.
   to every PR. Snapshot and `pr-state.sh` use the same main-built provenance decoder. They require
   a known author, an accepted independent Claude PASS from another model family, and, for
   critical work, an independent Claude Opus PASS with actual effort `xhigh` or `max`. For an Opus
-  author, these are two witnesses. For a known GPT or Grok author, one qualifying Opus review can
-  supply both. Fable is its own model family for independence, so Fable and Opus, Sonnet or Haiku
-  verify each other, and Fable does not verify Fable. The critical witness stays Opus at `xhigh` or
-  `max`, and a Fable PASS never supplies it.
+  author, these are two witnesses: a sonnet verifier gives the PASS from another family, and an
+  opus verifier at `xhigh` or `max` gives the critical one. An outside GPT, Grok or Google
+  review never supplies the Claude PASS. For a Sonnet author, or a known GPT or Grok author, one
+  qualifying Opus review can supply both. The default verifier pairing is Opus and Sonnet, with
+  no Fable. On a Fable run that the owner asked for (see Roles), Fable is its own model family
+  for independence, so Fable and Opus, Sonnet or Haiku verify each other, and Fable does not
+  verify Fable. A Fable PASS never supplies the critical Opus witness.
   An author whose actual model is null may instead use provider independence when
   its canonical provider is exactly `openai` or `google`. It still needs a standing accepted
   actual Claude PASS from another giver and provider. Critical work and `spec-approved` still need

@@ -60,6 +60,9 @@ jq -c --arg note "$note" --arg probes "$probes" --argjson now "$(date +%s)" '
     | if $named == [] then (if $spawned == "opus" then [] else ["opus"] end) else $named end;
   def fresh_probe($family):
     [ $probes | split("\n")[] | split(" ") | select(length == 3 and .[0] == $family and (.[1] | test("^[0-9]+$")) and (($now - (.[1] | tonumber)) < probe_window)) ] | length > 0;
+  def owner_asked_for_fable($in):
+    ((($in.description // "") | tostring) + " " + (($in.prompt // "") | tostring | .[0:2000]))
+    | test("\\b(owner|user|kitimark)\\b[^.\\n]{0,80}\\b(ask|asked|asks|request|requested|requests|wants|chose)\\b[^.\\n]{0,80}fable|fable[^.\\n]{0,80}\\b(asked|requested|chosen)\\b[^.\\n]{0,20}\\bby\\b[^.\\n]{0,10}\\b(owner|user|kitimark)\\b"; "i");
   def names_pr_owner_or_verifier($in):
     ((($in.description // "") | tostring) + " " + (($in.prompt // "") | tostring | .[0:brief_chars]))
     | test("\\b(PR owner|verifier)\\b"; "i");
@@ -81,6 +84,9 @@ jq -c --arg note "$note" --arg probes "$probes" --argjson now "$(date +%s)" '
   | [ $fields_msg[],
       (if $in.run_in_background != true and (is_probe($in) | not) then
          "This Agent call does not set run_in_background: true. Every spawn runs in the background, so the root stays free to answer the user (kitimark-mode, Roles)."
+       else empty end),
+      (if (($in.model // "") | tostring | ascii_downcase | contains("fable")) and (is_probe($in) | not) and (owner_asked_for_fable($in) | not) then
+         "This Agent call runs on Fable, which no role, default or fallback uses. Run it only when the owner asked for Fable on this task, and quote or link that ask in the brief (kitimark-mode, Roles)."
        else empty end),
       (if $type != "fork" and names_pr_owner_or_verifier($in) and $in.isolation != "worktree" then
          "This PR owner or verifier spawn sets no isolation: \"worktree\". Give it one and name the commit to start from (kitimark-mode, Roles, Briefs)."
