@@ -251,7 +251,7 @@ field's default value.
 | Each Lean file under `core/` and `gate/` imports only the roots of its layer (see Libraries; the table is in `gate/MitosGate/Imports.lean`); the vendored parser's name appears only under `gate/vendor/` and in its seam | `lake exe mitos-gate imports` | ✓ | ✓ | ✓ | yes |
 | Lock matches the compiled core, and the root and core git dependencies agree. `statements.lock` starts with `MitosGate.Lock.header`, including the `# format: canon-1` line | `lake exe mitos-gate lock --check` | ✓ | ✓ | ✓ | yes |
 | `pr-state.sh`, `watch-github.sh` and the files they source run `gh` only as `gh api` in their wrappers, and never name GraphQL | `.claude/scripts/gh-api-rest.test.sh` | ✓ | ✓ | | yes |
-| Neutral skill tree matches the roster | `python3 .agents/scripts/agents-skills.py check` | ✓ | ✓ | | yes |
+| Neutral skill tree matches the roster, and the root `AGENTS.md` stays a short pointer (§5) | `python3 .agents/scripts/agents-skills.py check` | ✓ | ✓ | | yes |
 | `hook-state.sh` and every `.claude/scripts/lib/*.sh` name bash with a shebang, and `shellcheck -x` follows the scripts that source them | `.claude/scripts/sourced-bash.test.sh` | ✓ | ✓ | | yes |
 | `main-tool.sh` finds and builds main's tool in a checkout inside the git directory, builds only when a tool input changed, and `ensure` waits out another caller's build | `.claude/scripts/main-tool.test.sh` | ✓ | | | no |
 | `carry.sh` asks `mitos-gate carry` of main's tool whether a commit covers a PR's head, and `bot-review.sh` reads `reviewed … (carried from <sha>)` only when it does | `.claude/scripts/carry.test.sh`, `.claude/scripts/bot-review.test.sh` | ✓ | | | no |
@@ -676,8 +676,14 @@ and this document. The agents are under `.agents/agents/`, and the roster checke
 `python3 .agents/scripts/agents-skills.py check`. pstack is installed in Cursor as a plugin
 (`/add-plugin pstack`,
 [cursor/plugins](https://github.com/cursor/plugins/tree/main/pstack)), and `.claude/` is the port
-this repository maintains. #100 leaves `AGENTS.md` out of the repository, because outside
-reviewers read instructions from the head. `.agents/` has no `rules/` directory and no README,
+this repository maintains. The root `AGENTS.md` points Codex, Cursor, Antigravity and other
+outside agents to `.agents/skills/kitimark-mode/SKILL.md` and this document, and it tells a
+reviewer to read the rules from `origin/main`. #100 had kept it out, because outside reviewers
+read instructions from the PR's head. The owner reversed that on 2026-11-29 and keeps the file
+(`.claude/skills/kitimark-mode/SKILL.md`, What stays with the user). The roster checker fails a
+root `AGENTS.md` that has more than 40 lines or 4096 bytes or does not name both files and
+`origin/main`, and any other file or folder named `AGENTS.md` or `AGENTS.override.md` outside
+`.git`, `.lake` and nested checkouts. `.agents/` has no `rules/` directory and no README,
 because those would be a second always-on copy.
 
 ## 6. Local setup

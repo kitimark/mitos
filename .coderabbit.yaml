@@ -95,12 +95,14 @@ reviews:
         CI is the merge gate. Flag anything that skips, weakens or reorders a check, loosens
         the `spec-approved` label check or its path list, widens workflow permissions, uses
         untrusted input in a `run:` script, or pushes with a token that would not start CI.
-    - path: "{CLAUDE.md,.claude/**}"
+    - path: "{CLAUDE.md,AGENTS.md,.claude/**}"
       instructions: >-
         Rules for AI agents working in this repository. Flag any change that lets an agent act
         on something docs/process.md reserves for the owner: spec approval, trust
-        infrastructure, plans, anything outside the repository. Text under .claude/skills that
-        is ported from pstack is upstream text; review only the adaptations.
+        infrastructure, plans, anything outside the repository. AGENTS.md stays a short pointer
+        to .agents/skills/kitimark-mode/SKILL.md and docs/process.md, not a second copy of
+        their rules. Text under .claude/skills that is ported from pstack is upstream text;
+        review only the adaptations.
     - path: "{docs,plan,tasks}/**"
       instructions: >-
         Process documentation. Flag statements that no longer match the code, CI or the lock
