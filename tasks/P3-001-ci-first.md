@@ -1649,7 +1649,7 @@ naming rule is not one of them: plan line 5 leaves it to the owner.
 - `accept` and `run-project` take the event rule from `plugins` through `needs`, not by a copy of
   the `if`. It is one rule in one place, and it saves 340 bytes of the line-work budget.
 - `run-project` runs the root build, so P3-007's test can call `mitos-gate extract` without a
-  `.github/` change. P3-007 cannot edit `.github/` (`plan/phase-3.md:377`).
+  `.github/` change. P3-007 cannot edit `.github/` (`plan/phase-3.md:378`).
 - Three commits, in the order above.
 - No `docs/process.md` row in this PR. The two rows go to the next rules batch (see deferrals).
 - #696 has merged, so a cold `checks` has 30 minutes. Every run of the build PR is cold.
