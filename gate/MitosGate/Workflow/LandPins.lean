@@ -49,7 +49,7 @@ private def decideIf : String :=
   "github.ref == 'refs/heads/main' && (\n  github.event_name == 'push' || github.event_name == 'workflow_dispatch' ||\n  (github.event_name == 'workflow_run' &&\n    github.event.workflow_run.event == 'pull_request' &&\n    github.event.workflow_run.head_repository.full_name == github.repository) ||\n  (github.event_name == 'issue_comment' && github.event.issue.pull_request &&\n    github.event.comment.user.login == github.repository_owner))"
 
 private def checkout : Node := .map [
-  ("uses", .text "actions/checkout@11d5960a326750d5838078e36cf38b85af677262"),
+  ("uses", .text "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"),
   ("with", .map [("sparse-checkout", .text ".github/scripts"), ("persist-credentials", .text "false")])]
 
 private def permissions (names : List String) : Node :=
@@ -106,13 +106,13 @@ private def decideJob (d : Doc) : Bool :=
     | none => false) &&
   nodeAt d (sp "decide" 0) (.map [("id", .text "t0"), ("run", .text "echo \"at=$(date +%s)\" >> \"$GITHUB_OUTPUT\"")]) &&
   nodeAt d (sp "decide" 1) (.map [
-    ("uses", .text "actions/checkout@11d5960a326750d5838078e36cf38b85af677262"),
+    ("uses", .text "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"),
     ("with", .map [("fetch-depth", .text "0"), ("persist-credentials", .text "false")])]) &&
   keysAt d (sp "decide" 2) ["uses", "with"] &&
-  nodeAt d (sp "decide" 2 [.key "uses"]) (.text "actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830") &&
+  nodeAt d (sp "decide" 2 [.key "uses"]) (.text "actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9") &&
   nodeAt d (sp "decide" 2 [.key "with"]) elanInputs &&
   keysAt d (sp "decide" 3) ["uses", "with"] &&
-  nodeAt d (sp "decide" 3 [.key "uses"]) (.text "actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830") &&
+  nodeAt d (sp "decide" 3 [.key "uses"]) (.text "actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9") &&
   nodeAt d (sp "decide" 3 [.key "with"]) lakeInputs &&
   nodeAt d (sp "decide" 4) (.map [("run", .text ".github/scripts/install-elan.sh")]) &&
   nodeAt d (sp "decide" 5) (.map [("run", .text ".github/scripts/install-toolchains.sh")]) &&
@@ -129,12 +129,12 @@ private def decideJob (d : Doc) : Bool :=
     ("run", .text ".github/scripts/land-decide.sh \"$GITHUB_REPOSITORY\" \"$LAND_PROVENANCE_ISSUE\" \"$RUNNER_TEMP/land\"")]) &&
   nodeAt d (sp "decide" 8) (.map [
     ("if", .text "always()"),
-    ("uses", .text "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02"),
+    ("uses", .text "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"),
     ("with", .map [("name", .text "land-record-${{ github.run_id }}-${{ github.run_attempt }}"),
       ("path", .text "${{ runner.temp }}/land/record.json"), ("retention-days", .text "90")])]) &&
   nodeAt d (sp "decide" 9) (.map [
     ("if", .text "always()"),
-    ("uses", .text "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02"),
+    ("uses", .text "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"),
     ("with", .map [("name", .text "land-reads-${{ github.run_id }}-${{ github.run_attempt }}"),
       ("path", .text "${{ runner.temp }}/land/reads"), ("retention-days", .text "7")])])
 

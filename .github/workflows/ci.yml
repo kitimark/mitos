@@ -129,7 +129,7 @@ jobs:
     env:
       LAKE_NO_CACHE: '1'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -188,6 +188,9 @@ jobs:
       - name: A force-added file under .lake fails that check
         run: .github/scripts/no-tracked-lake.test.sh
 
+      - name: An unpinned action fails the pin check
+        run: .github/scripts/check-pins.test.sh
+
       - uses: ./.github/actions/setup
 
       - name: Drop restored cheat and mutant logs
@@ -237,7 +240,7 @@ jobs:
           strip -o "$RUNNER_TEMP/mitos-gate" "$bin"
 
       - name: Upload the gate binary for prove
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mitos-gate-bin
           path: ${{ runner.temp }}/mitos-gate
@@ -297,7 +300,7 @@ jobs:
     env:
       LAKE_NO_CACHE: '1'
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -358,7 +361,7 @@ jobs:
           cat "$RUNNER_TEMP/scorecard.md"
           cat "$RUNNER_TEMP/scorecard.md" >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: scorecard
           path: ${{ runner.temp }}/scorecard.md
@@ -383,7 +386,7 @@ jobs:
     env:
       LAKE_NO_CACHE: '1'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -411,7 +414,7 @@ jobs:
 
       - name: Upload gate suite execution records
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: gate-tests-${{ matrix.shard }}
           path: ${{ runner.temp }}/gate-tests-${{ matrix.shard }}
@@ -439,7 +442,7 @@ jobs:
     env:
       LAKE_NO_CACHE: '1'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -473,7 +476,7 @@ jobs:
 
       - name: Upload shard logs
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: cheat-shard-logs-${{ matrix.shard }}
           path: .lake/cheats/
@@ -495,21 +498,21 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: cheat-shard-logs-*
           path: shards
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: mitos-gate-bin
           path: gate-bin
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: gate-tests-*
           path: gate-test-logs
@@ -534,7 +537,7 @@ jobs:
             shards/cheat-shard-logs-0 shards/cheat-shard-logs-1 shards/cheat-shard-logs-2
 
       - name: Upload the merged cheat logs
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: cheat-logs
           path: merged/
@@ -552,10 +555,16 @@ jobs:
       pull-requests: read
       actions: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
+
+      - name: Third-party actions are pinned to a commit
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+        run: .github/scripts/check-pins.sh
 
       - name: The labels route fails closed
         env:
@@ -594,7 +603,7 @@ jobs:
     concurrency:
       group: scorecard-comment-${{ github.event.pull_request.number }}
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: scorecard
 

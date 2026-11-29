@@ -1,0 +1,196 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/../.." && pwd)
+local_re='^\./\.github/actions/[A-Za-z0-9_.-]+$'
+pin_re='^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*@[0-9a-f]{40} # v[0-9]+\.[0-9]+\.[0-9]+$'
+
+die() { printf 'check-pins: %s\n' "$*" >&2; exit 1; }
+
+is_local() { [[ $1 =~ $local_re ]]; }
+is_pin() { [[ $1 =~ $pin_re ]]; }
+
+scan_file() {
+  local file=$1 line value n=0 status=0
+  [ ! -L "$file" ] || { printf 'check-pins: symlink %s\n' "$file" >&2; return 1; }
+  while IFS= read -r line || [ -n "$line" ]; do
+    n=$((n + 1))
+    if [[ $line =~ ^[[:space:]]*(-[[:space:]]+)?uses:[[:space:]]*(.*)$ ]]; then
+      value=${BASH_REMATCH[2]}
+      if is_local "$value" || is_pin "$value"; then
+        continue
+      fi
+      printf 'check-pins: %s:%s: %s\n' "$file" "$n" "$value" >&2
+      status=1
+    fi
+  done <"$file"
+  return "$status"
+}
+
+scan_tree() {
+  local dir=$1 status=0 f
+  local files=("$dir"/.github/workflows/*.yml "$dir"/.github/workflows/*.yaml \
+    "$dir"/.github/actions/*/action.yml "$dir"/.github/actions/*/action.yaml)
+  [ "${#files[@]}" -gt 0 ] || {
+    printf 'check-pins: no workflow or composite action under %s\n' "$dir" >&2
+    return 1
+  }
+  for f in "${files[@]}"; do
+    scan_file "$f" || status=1
+  done
+  return "$status"
+}
+
+check_dependabot() {
+  local file=$1/.github/dependabot.yml
+  if [ ! -f "$file" ] || [ -L "$file" ]; then
+    die "dependabot.yml is missing"
+  fi
+  grep -Eq '^[[:space:]]*(-[[:space:]]+)?package-ecosystem:[[:space:]]*"?github-actions"?[[:space:]]*$' "$file" \
+    || die "dependabot.yml has no github-actions entry"
+}
+
+expect_fail() {
+  local name=$1 body=$2 needle=$3 dir err st
+  dir=$(mktemp -d)
+  mkdir -p "$dir/.github/workflows"
+  printf '%s\n' "$body" >"$dir/.github/workflows/t.yml"
+  st=0
+  err=$(scan_tree "$dir" 2>&1) || st=$?
+  rm -rf "$dir"
+  [ "$st" -eq 1 ] || die "self-test $name exited $st"
+  printf '%s\n' "$err" | grep -qF -- "$needle" || die "self-test $name did not report $needle"
+}
+
+expect_ok() {
+  local name=$1 body=$2 dir err st
+  dir=$(mktemp -d)
+  mkdir -p "$dir/.github/workflows"
+  printf '%s\n' "$body" >"$dir/.github/workflows/t.yml"
+  st=0
+  err=$(scan_tree "$dir" 2>&1) || st=$?
+  rm -rf "$dir"
+  [ "$st" -eq 0 ] || die "self-test $name exited $st: $err"
+  [ -z "$err" ] || die "self-test $name printed $err"
+}
+
+self_test() {
+  local sha=3d3c42e5aac5ba805825da76410c181273ba90b1
+  local upper=3D3C42E5AAC5BA805825DA76410C181273BA90B1
+  expect_fail tag '      - uses: actions/checkout@v4' '@v4'
+  expect_fail short '      - uses: actions/checkout@3d3c42e' '@3d3c42e'
+  expect_fail bare "      - uses: actions/checkout@${sha}" "@${sha}"
+  expect_fail upper "      - uses: actions/checkout@${upper} # v7.0.1" "@${upper}"
+  expect_fail docker '      - uses: docker://alpine:3.8' 'docker://alpine:3.8'
+  expect_fail quotes "      - uses: \"actions/checkout@${sha} # v7.0.1\"" "\"actions/checkout@"
+  expect_fail quotes2 "      - uses: 'actions/checkout@${sha} # v7.0.1'" "'actions/checkout@"
+  expect_fail branch '      - uses: actions/checkout@main' '@main'
+  expect_fail major '      - uses: actions/checkout@v7.0.1' '@v7.0.1'
+  expect_fail local_comment '      - uses: ./.github/actions/setup # local' '# local'
+  expect_fail run_line '      - run: echo ok
+        uses: actions/checkout@v4' '@v4'
+  expect_ok local '      - uses: ./.github/actions/setup'
+  expect_ok pin "      - uses: actions/checkout@${sha} # v7.0.1"
+  expect_ok subpath '        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0'
+  expect_ok run_text '      - run: echo uses: actions/checkout@v4
+      - uses: ./.github/actions/setup'
+  printf 'ok   self-test\n'
+}
+
+resolve_value() {
+  local value=$1 attempt st out errfile sum refname peeled='' plain='' want=''
+  if is_local "$value"; then
+    return 0
+  fi
+  is_pin "$value" || die "not a pin: $value"
+  local action=${value%%@*} sha=${value#*@} tag=${value##* }
+  sha=${sha%% *}
+  local owner=${action%%/*}
+  local rest=${action#*/}
+  local repo=${rest%%/*}
+  local url="https://github.com/${owner}/${repo}"
+  errfile=$(mktemp)
+  st=1
+  for attempt in 1 2 3; do
+    st=0
+    out=$(GIT_TERMINAL_PROMPT=0 timeout 20 git ls-remote --exit-code --tags "$url" \
+      "refs/tags/${tag}" "refs/tags/${tag}^{}" 2>"$errfile") || st=$?
+    if [ "$st" -eq 0 ] || [ "$st" -eq 2 ]; then
+      break
+    fi
+    sleep "$attempt"
+  done
+  if [ "$st" -ne 0 ] && [ "$st" -ne 2 ]; then
+    die "lookup of ${owner}/${repo} ${tag} failed: $(head -n 1 "$errfile")"
+  fi
+  rm -f "$errfile"
+  while read -r sum refname; do
+    [[ $sum =~ ^[0-9a-f]{40}$ ]] || continue
+    case $refname in
+      *"^{}") peeled=$sum ;;
+      "refs/tags/${tag}") plain=$sum ;;
+    esac
+  done <<<"$out"
+  want=${peeled:-$plain}
+  [ -n "$want" ] || die "tag ${tag} has no commit on ${owner}/${repo}"
+  [ "$want" = "$sha" ] || die "${owner}/${repo} ${tag} is ${want}, not ${sha}"
+}
+
+resolve_diff() {
+  local base st=0 diff line value count=0
+  [ -n "${BASE_REF:-}" ] || die "empty BASE_REF"
+  [[ $BASE_REF =~ ^[A-Za-z0-9._/-]+$ && $BASE_REF != *..* && $BASE_REF != -* ]] \
+    || die "BASE_REF is not a branch name"
+  base=$(git merge-base "origin/${BASE_REF}" HEAD) || die "merge-base failed"
+  diff=$(git diff -U0 --no-color "$base" HEAD -- .github/workflows .github/actions) || st=$?
+  [ "$st" -le 1 ] || die "diff failed"
+  while IFS= read -r line; do
+    case $line in
+      +++*) continue ;;
+      +*)
+        line=${line#+}
+        if [[ $line =~ ^[[:space:]]*(-[[:space:]]+)?uses:[[:space:]]*(.*)$ ]]; then
+          value=${BASH_REMATCH[2]}
+          resolve_value "$value"
+          if is_pin "$value"; then
+            count=$((count + 1))
+          fi
+        fi
+        ;;
+    esac
+  done <<<"$diff"
+  printf 'ok   resolved %s changed pins\n' "$count"
+}
+
+shopt -s nullglob
+
+case ${1:-} in
+  --self-test)
+    self_test
+    ;;
+  --scan)
+    [ $# -eq 2 ] || die "usage: check-pins.sh --scan DIR"
+    scan_tree "$2"
+    ;;
+  --dependabot)
+    [ $# -eq 2 ] || die "usage: check-pins.sh --dependabot DIR"
+    check_dependabot "$2"
+    ;;
+  --resolve-value)
+    [ $# -eq 2 ] || die "usage: check-pins.sh --resolve-value VALUE"
+    resolve_value "$2"
+    ;;
+  "")
+    cd "$root"
+    self_test
+    scan_tree "$root"
+    printf 'ok   pinned actions\n'
+    check_dependabot "$root"
+    if [ "${EVENT_NAME:-}" = pull_request ]; then
+      resolve_diff
+    fi
+    ;;
+  *)
+    die "usage: check-pins.sh [--self-test | --scan DIR | --dependabot DIR | --resolve-value VALUE]"
+    ;;
+esac

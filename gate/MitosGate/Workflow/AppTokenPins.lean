@@ -108,7 +108,7 @@ private def updaterRoot : Node := .map [
         ("if", configured),
         ("uses", .text "actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510"),
         ("with", updaterPermissionInputs)],
-      .map [("uses", .text "actions/checkout@11d5960a326750d5838078e36cf38b85af677262"),
+      .map [("uses", .text "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"),
         ("if", configured), ("with", .map [("fetch-depth", .text "0"),
           ("token", .text "${{ steps.app.outputs.token }}")])],
       .map [("name", .text "Rebase the named PR onto main"), ("if", configured),
