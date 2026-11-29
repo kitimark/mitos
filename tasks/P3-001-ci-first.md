@@ -148,11 +148,28 @@ fixtures:
   `::error::run-project ended <RUN_PROJECT>`. So a pair with both statuses bad prints only the
   accept line, and the empty status prints `::error::accept ended ` with nothing after it. Also
   the new mutations of `test_workflow_shape_and_contract_mutations`.
-- `cheat-shard.test.sh`: the new job pins. On the simulated `ci.yml` (see Evidence so far) four
-  of its pins at c452243 fail: the checkout count (9 and 9, want 6 and 6), the timeout list, the
-  job list, and prove's `needs`. The builder adds `plugins 5`, `accept 20` and `run-project 20`
-  after `cheat-shard 30`, the three jobs to the job list, and `accept, run-project` to prove's
-  `needs`. `cache-key.test.sh`: 8 blocks (7 at c452243, plus the setup action's restore block).
+- `cheat-shard.test.sh`: the new job pins, 18 in all, written on `main`'s test. The sketch's hunk
+  for this file was made on 2070951, and 5 of its 6 hunks do not apply at c452243 (see Evidence
+  so far). So the builder carries every pin over by hand:
+  - The four pins of c452243 that fail on the simulated `ci.yml`:
+    - the checkout count becomes 9 and 9, which is 6 plus `plugins`, `accept` and `run-project`;
+    - the timeout list gains `plugins 5`, `accept 20` and `run-project 20` after `cheat-shard 30`;
+    - the job list, which is read from the timeout list, gains the three jobs;
+    - prove's `needs` becomes `[checks, checks-eval, gate-tests, cheat-shard, accept, run-project]`.
+  - prove's last step has `ACCEPT: ${{ needs.accept.result }}` and
+    `RUN_PROJECT: ${{ needs.run-project.result }}`, and the two exit lines of "The CI graph".
+  - `plugins` has the event rule of `checks`.
+  - `accept` and `run-project` each have `needs: plugins` and no `if` of their own, and each passes
+    `cache: restore` to the setup action.
+  - The `accept` matrix is `plugin: ${{ fromJSON(needs.plugins.outputs.names) }}`, with
+    `fail-fast: false`.
+  - `plugins` runs `names=$(.github/scripts/accept-plugins.sh --list)` as a line of its own, so a
+    failed `--list` stops the step before it writes the output.
+  - The test's job loop also reads `plugins`, `accept` and `run-project`.
+
+  With these pins ported onto `main`'s test, the test passes on the simulated `ci.yml`. Each pin
+  fails on a tree that lacks its line.
+- `cache-key.test.sh`: 8 blocks (7 at c452243, plus the setup action's restore block).
   `lake-no-cache-check.py`: `accept` and `run-project` in `EXPECTED_LAKE_JOBS`, 10 jobs and not
   `plugins`, and the one `LAKE_STEP_RE` line of "For later steps in the new jobs". Its run on the
   simulated `ci.yml` pins 10 jobs and rejects 33 mutations; at c452243 it pins 8 and rejects 29.
@@ -420,9 +437,11 @@ They use the sketch's helpers `fresh`, `record`, `run`, `expect` and `no_accept`
 
 ### `run-boundary.sh`, as designed
 
-The whole script, as the build PR adds it. It is the sketch's script (42 lines, 33 kept byte for
+The whole script, as the build PR adds it. It is the sketch's script (42 lines, 32 kept byte for
 byte) with these changes:
 - the header comment;
+- the message about a leftover hold folder quotes its path with `printf '%q'`, as the other
+  messages that name a path do;
 - the refusal of every entry under `run/` that is not a regular file or a directory, symbolic
   links included;
 - the refusal of a tracked file under `run/.lake`;
@@ -455,7 +474,7 @@ cd "$root"
 fail() { echo "::error::run-boundary.sh: $*" >&2; exit 1; }
 
 left=$(find .lake -maxdepth 1 -name 'run-boundary.*' -print 2>/dev/null || true)
-[ -z "$left" ] || fail "an earlier run left examples/ moved aside in $left; move it back, then run again"
+[ -z "$left" ] || fail "an earlier run left examples/ moved aside in $(printf '%q' "$left"); move it back, then run again"
 for d in examples run; do
   [ -d "$d" ] && [ ! -L "$d" ] || fail "$d/ is missing or is a symlink"
 done
@@ -612,7 +631,8 @@ odd=$(find run -path run/.lake -prune -o ! -type f ! -type d -print -quit) || fa
   none. A plain copy of plugin source is out of scope (see the threat model).
 - **It leaves out `run/.lake`,** because the script deletes it before the build. `rm -rf run/.lake`
   takes no trailing slash, so a `run/.lake` that is itself a link is deleted, and its target is
-  not.
+  not. No case pins the prune, because taking it out only makes the check refuse more (see
+  Build notes).
 - **Place**: after the regular-file checks, before the toolchain tie.
   - It needs `run/` to be a directory and not a link, which the third check settles, so `find`
     walks the tree and not a link to one.
@@ -1327,6 +1347,7 @@ Out of scope:
 | The boundary refuses each way out, and each control holds | `run-boundary.test.sh` | `run-project` |
 | `run/` builds and its test passes | `run/test.sh` | `run-project` |
 | `prove` fails unless `accept` and `run-project` succeeded | prove's last step | `prove` |
+| The three jobs keep their shape: the 18 pins of fixtures (counts and lists, prove's `ACCEPT` and `RUN_PROJECT` lines, the event rule, `needs: plugins` with no `if`, `cache: restore`, the `fromJSON` matrix, `fail-fast: false`, the `--list` line) | `cheat-shard.test.sh` | `checks` |
 
 ## Commit order
 
@@ -1344,9 +1365,10 @@ Each commit is green on its own.
    stays green. CI does not run the boundary yet.
 3. The setup action's restore mode and the three jobs, prove's needs and funnel step, the accept
    step out of `checks-eval`, `cache-key.test.sh` at 8, A10's workflow lines, the pins in
-   `cheat-shard.test.sh`, `gate-tests.test.py` (49 status pairs) and `lake-no-cache-check.py`
-   (the two jobs, 10 in all and 33 mutations, and the one `LAKE_STEP_RE` line, which names
-   `accept-plugins.sh` only with `--record` or `--no-record`).
+   `cheat-shard.test.sh` (all 18 of fixtures, written on `main`'s test), `gate-tests.test.py`
+   (49 status pairs) and `lake-no-cache-check.py` (the two jobs, 10 in all and 33 mutations, and
+   the one `LAKE_STEP_RE` line, which names `accept-plugins.sh` only with `--record` or
+   `--no-record`). The commit is not done while any of the 18 is missing.
 
 ### The CI PRs that landed first
 
@@ -1458,6 +1480,8 @@ funnel step as in the sketch, and prove's wider `needs`. The first two rows equa
     - the file-kind refusal narrowed to links: B38 (43 green);
     - the file-kind refusal taken out: B5, B22, B23, B24 and B38 (39 green). B5 then stops at the
       build, and B22 at the schema;
+    - the prune of `run/.lake` taken out: none (44 green). Taking it out only makes the check
+      refuse more (see Build notes);
     - the tracked-file check: B39; one JSON document: B40, which then stops at the build; the
       check for a new `examples/`, with the trap moving the real one back unchecked: B41, which
       then exits 0; the manifest check after the build: B25; the toolchain tie: B15. Each has
@@ -1535,8 +1559,20 @@ funnel step as in the sketch, and prove's wider `needs`. The first two rows equa
       None, want '1'`;
     - unchanged, it fails because it finds `accept` and `run-project` outside
       `EXPECTED_LAKE_JOBS`.
-  - **`cheat-shard.test.sh` of c452243** passes on `main`'s `ci.yml`. On the simulated one, it
-    fails exactly the four pins named in fixtures.
+  - **`cheat-shard.test.sh` of c452243** ran with `fail` made non-fatal, so every broken pin
+    prints. Each tree held `gate/MitosGate/CheatsShard.lean`, which the test reads. On `main`'s
+    `ci.yml` it has 0 FAIL lines. On the simulated one it has exactly 4, the four pins named in
+    fixtures.
+  - **The 18 pins of fixtures**, ported onto `main`'s test, ran on three trees:
+    - on the simulated `ci.yml`, the test passes as written (exit 0, no FAIL line);
+    - on `main`'s `ci.yml`, 16 pins fail. The other two are the "no `if` of their own" pins,
+      which need the two jobs;
+    - on the simulated `ci.yml` with `if: always()` added to `accept` and `run-project`, those
+      two fail.
+  - **The sketch's patch, dry-run on c452243** (`patch --dry-run`, one run per file section):
+    15 of its 19 sections apply and 4 fail. The four are `ci.yml` (3 of 8 hunks fail),
+    `cheat-shard.test.sh` (5 of 6), `gate-tests.test.py` (2 of 3) and `cache-key.test.sh`. That
+    file's one hunk, 6 to 7, is already on `main`, so patch skips it as applied.
   - **`gate-tests.test.py`** of c452243 runs 11 tests, OK.
   - **Not re-run here**: `bump-lean.test.sh`, `cache-key.test.sh`, LandPins, `workflow-pins-test.sh`
     and `workflow-diff.sh`, which need the sketch's files rebuilt on `main`, or Lean.
@@ -1548,15 +1584,22 @@ funnel step as in the sketch, and prove's wider `needs`. The first two rows equa
   `examples/acme`.
 - Since 2070951, `main` moved to c452243. #690 and #696 merged, and `ci.yml`, `land.yml`,
   `LandPins.lean` (the land outputs, not `cachePrefix`) and the CI pins changed with them. So the
-  sketch's `ci.yml` hunk does not apply as it is: the builder writes it on `main`'s layout, as the
-  simulated `ci.yml` of "YAML budget" does. The sketch's other files still apply, since `run/`,
-  `examples/acme/accepted/`, `bump-lean.sh`, `accept-plugins.sh` and the hashed files did not
-  change. The builder must still:
+  sketch's patch does not apply as it is. Four of its 19 file sections fail on c452243: `ci.yml`,
+  `cheat-shard.test.sh`, `gate-tests.test.py` and `cache-key.test.sh` (see the dry run above).
+  The builder writes `ci.yml` on `main`'s layout, as the simulated `ci.yml` of "YAML budget" does.
+  The other 15 sections apply: `land.yml` at an offset of 1 line, `lake-no-cache-check.py` with
+  fuzz 1, and the rest as they are. `run/`, `examples/acme/accepted/`, `bump-lean.sh`,
+  `accept-plugins.sh` and the hashed files did not change. The builder must still:
   - take `run-boundary.sh` and `run-boundary.test.sh` as designed above, and run the test with
     real Lake;
   - write the other grafts: the lines of round 3 for `accept-plugins.sh`, the A10 guard, the 49
     pairs and the `LAKE_STEP_RE` line;
-  - redo the `cheat-shard.test.sh` pins;
+  - redo the `cheat-shard.test.sh` pins, all 18 of fixtures;
+  - in `gate-tests.test.py`, the sketch's first hunk applies, but it is the 25-pair test that the
+    49 pairs replace. Rewrite the other two hunks on `main`'s test: prove's `needs` assertion,
+    and the mutations `needs`, `accept needs`, `constant accept`, `constant run-project`,
+    `accept own rule` and `accept saves`, each on prove's new `needs` list;
+  - make `cache-key.test.sh` go from 7 to 8;
   - re-measure the YAML budget at the rebase.
 - Only CI can show: the accept legs (gates 2 to 6 run under bubblewrap), the cold-key times, the
   matrix from `fromJSON`, and the setup action's restore mode. The builder reads, in the PR's CI
@@ -1621,6 +1664,17 @@ The sketch is not in the repository; the builder's brief names where it is.
     round 3.
   - jq, `python3 -I`, shellcheck and the accept test with its stub ran on the lines as written.
   - No signal reached the traps, and no case makes `find` fail.
+  - No case pins the `-prune` of `run/.lake` in the file-kind `find`, and none can show a
+    weakening there. The prune only spares entries that the script deletes before its build.
+    Taken out, the check refuses more trees, never fewer. With the stub:
+    - the base build leaves no entry under `run/.lake` that is not a regular file or a
+      directory;
+    - with the prune taken out, all 44 runs of the cases stay green;
+    - a link or a fifo under an untracked `run/.lake` passes the designed script, which then
+      deletes it, and is refused once the prune is taken out.
+
+    With real Lake, a local run after a build would also be refused if Lake left such an entry
+    in `run/.lake`.
   - The claims in "What Lake does, read in its source" were read in Lake's source, not run.
 - **Saved outputs.** The runs of Evidence so far are saved in the PR owner's scratch folder,
   which the owner's report to the root names, each next to the script that made it:
@@ -1636,8 +1690,14 @@ The sketch is not in the repository; the builder's brief names where it is.
     `acc/accept-en_US.final.out` and `acc/mutants.final.out` (`acc/recut.sh`);
   - shellcheck: `shellcheck.final.out` (`final-cut.sh`);
   - `plan-tasks.test.sh`: `plan-tasks.final.out`;
-  - the runs for `main` at c452243: `main2/measure.out`, `main2/lnc.out`, `main2/shard-pins.out`,
-    `main2/jobtimes.out`, each from the `.sh` of the same name, and `gate-tests-main.out`.
+  - the prune of `run/.lake`: `prune-demo.out` (`prune-demo.sh`), and the `no-prune` line of
+    `harness2.final.out`;
+  - the runs for `main` at c452243, each from the `.sh` of the same name:
+    - `main2/measure.out`, `main2/lnc.out` and `main2/jobtimes.out`;
+    - `main2/shard-pins.out`, in trees that hold `gate/MitosGate/CheatsShard.lean`;
+    - `main2/port-pins.out`, the 18 pins ported (`port-pins.py`);
+    - `main2/dry.out`, the sketch's patch dry-run;
+    - and `gate-tests-main.out`.
 - **What the stub cannot show.** It models only what its header lists.
   - It builds every module each time and reuses no output from `run/.lake`. So it cannot show
     that the script's `rm -rf run/.lake` matters. The controls of B17 and B18 show that with real
