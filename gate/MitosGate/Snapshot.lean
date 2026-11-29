@@ -1,6 +1,10 @@
 import MitosGate.Snapshot.Obs
 import MitosGate.Snapshot.Note
-import MitosGate.Snapshot.Fixtures
+import MitosGate.Snapshot.Fixture.Hold
+import MitosGate.Snapshot.Fixture.Step
+import MitosGate.Snapshot.Fixture.Merge
+import MitosGate.Snapshot.Fixture.Retire
+import MitosGate.Snapshot.Fixture.Bare
 import MitosGate.Snapshot.NoteFixtures
 import MitosGate.Provenance.Fixtures
 
