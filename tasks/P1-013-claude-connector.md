@@ -1141,6 +1141,32 @@ Neither rebase had a conflict. The counts below are from the last build. `gate/s
 `land-report.test.sh` 26 of 26. `mitos-gate imports` found 0 violations, and
 `mitos-gate lock --check` passed. shellcheck 0.11.0 `-x` is clean on `gate/snapshot-test.sh`.
 
+The round was taken over at ddf6bba: its first owner, on another model, was stopped mid-round.
+That head sat on `main` at fa595ea, a third move (#689, docs and run logs only). The reads of
+#630 keep their names here: the dashboard read is `provenance-issue.json` in every case of
+`gate/snapshot-test.sh`, and `complete` reads `issueRead`. The re-check against the sketch and
+`main` found nothing to change in the five `gate/` files.
+
+Run again at ddf6bba, each once, on 4 shared cores. From a build of 71a0b30, `lake build`
+rebuilt every module that imports `Speech/Comment.lean`, each with its axiom check
+(`MitosGate.Speech` 156 s, `MitosGate.Snapshot.Fixtures` 162 s), 719 jobs in all. Every count
+above came out the same. `land.test.sh --mutants` also ran: each of its 74 mutants fails a check
+(712 s), and the mutant "the caller is another teammate" fails 124. `main-tool.test.sh` and
+`carry.test.sh` passed 66 and 88 checks. The copy of `gate/snapshot-test.sh` on `main` at fa595ea
+passes 320 of its 321 cases against this build. It fails only "an app's /land is no entry", which
+answers `enter` as `claude/orchestrator`.
+
+`main` then moved three times more, and the branch was rebased onto each, with no conflict: onto
+8e8f487 (ML-B6, a spec change to `core/Mitos/Core/Graph.lean` and `statements.lock`, with
+`gate/LintTest.lean` and `gate/lock-meaning-test.sh`), onto 167c78c (P2-017, the watch view under
+`gate/MitosGate/Watch/` and `gate/watch-test.sh`), then onto abc53db (#509, `LandCloses` and the
+land workflow's decide and report scripts). None touches a file of this PR, and none names
+`delegates`, `mayMerge` or the replaced statement. No rebuild after them reached `Speech`,
+`Snapshot` or their fixtures. On abc53db `lake build` has 735 jobs, `mitos-gate lock --check`
+reads 262 declarations, and every count above came out the same but two, which #509 raised:
+`land-decide.test.sh` 32 of 32 and `land-report.test.sh` 33 of 33. `gate/land-closes-test.sh`
+passed 16 of 16. The mutants did not run again.
+
 ### Contract only: main's protection outside a workflow (re-check after #278)
 
 `land.sh`, `carry.sh` and the wake filter run in a session, not in a workflow. On `main` today
