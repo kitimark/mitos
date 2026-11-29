@@ -160,6 +160,7 @@ def build_base(root: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(PLAYBOOK_TEXT, encoding="utf-8")
     (root / "AGENTS.md").write_text(ROOT_AGENTS, encoding="utf-8")
+    (root / ".git").mkdir()
     roster = root / ".agents" / "scripts" / "agents-roster.tsv"
     roster.parent.mkdir(parents=True, exist_ok=True)
     roster.write_text("".join(rows), encoding="utf-8")
@@ -417,6 +418,7 @@ def fixture_other_agents_md(check: Check) -> None:
     for rel in (
         ".agents/AGENTS.md",
         ".agents/skills/tdd/AGENTS.md",
+        ".agents/skills/kitimark-mode/.lake/AGENTS.md",
         "docs/AGENTS.md",
         "AGENTS.override.md",
         "core/sub/AGENTS.override.md",
@@ -464,6 +466,19 @@ def fixture_other_agents_md(check: Check) -> None:
 
     proc = with_base(skipped)
     check.expect(proc.returncode == 0 and proc.stdout == "", f"skipped folders\n{proc.stdout}")
+
+    def checkout_in_agents(root: Path) -> None:
+        nested = root / ".agents" / "skills" / "kitimark-mode" / "sub"
+        nested.mkdir(parents=True)
+        (nested / ".git").write_text("gitdir: elsewhere\n", encoding="utf-8")
+        (nested / "AGENTS.md").write_text("another checkout\n", encoding="utf-8")
+
+    proc = with_base(checkout_in_agents)
+    rel = ".agents/skills/kitimark-mode/sub/AGENTS.md"
+    check.expect(
+        proc.returncode == 1 and f"ForbiddenAlwaysOn: {rel}: forbidden path\n" in proc.stdout,
+        f"checkout under .agents\n{proc.stdout}",
+    )
 
 
 def fixture_rules(check: Check) -> None:
