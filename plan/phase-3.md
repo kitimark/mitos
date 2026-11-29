@@ -39,8 +39,9 @@ and issue and PR states over REST on 28 Nov at 19:10 UTC.
    log as `merged`, `stuck` or `counterexample`. Each author did not write its model, started
    after it merged, and built only through `gate/author-sandbox.sh` *(new)*, as its run log says.
    An agent merged each plugin PR after an independent PASS. `gate/sandbox-test.sh` *(new)* passes
-   in CI: a probe build is stopped when it opens a socket, writes outside the plugin file and its
-   scratch directory, reads the caller's environment, loops, or passes its memory limit.
+   in CI: a probe build is stopped when it opens a socket in a family that a network namespace
+   scopes, writes outside its record folder and its scratch directory, reads the caller's
+   environment, loops, or passes its per-process memory limit.
 5. **A model bug through gate 7.** With #694's change to the GoMod model reverted and no triage
    line, gate 7 rejects GoMod on case `rsc-quote` (#328). With `main`'s model, gate 7 accepts it.
    Both CI runs are linked in P3-009's issue. Each gap a pilot finds is a model issue.
@@ -102,8 +103,9 @@ No other PR is a prerequisite. An open PR that touches no core file can merge du
   (question 11).
 - **CI first.** P3-001 gives each record its own accept job, outside `checks`, before gate 7 adds
   time to each accept (in the runs #475 names, `checks` took 739 s and 875 s and once hit its
-  20-minute limit). It also adds the `run/` project's toolchain and manifest to the 6 Lean cache
-  blocks, which must hash every tracked one (`.github/scripts/cache-key.test.sh`, run at
+  20-minute limit). It also adds the `run/` project's toolchain and manifest to the 8 Lean cache
+  blocks (7 since #690, and a restore-only block in the setup action for a job that must not
+  save), which must hash every tracked one (`.github/scripts/cache-key.test.sh`, run at
   `ci.yml:177`), and to the workspace lists of `bump-lean.sh` (`:223-227`, `:278-283`,
   `:341-344`). The `key` and `restore-keys` text of `land.yml`'s cache step is pinned a second time
   in `gate/MitosGate/Workflow/LandPins.lean:65-70,107`, which `mitos-gate workflow pins` checks
@@ -157,9 +159,12 @@ No other PR is a prerequisite. An open PR that touches no core file can merge du
 - **Authors build inside a sandbox.** An author did not write its model. It starts after its model,
   #282's PR and P3-007 merged, so the runner has printed the 20 known edges before a new plugin's
   facts reach it. It builds only with `gate/author-sandbox.sh`: `accept --keep` under the `author`
-  policy, with no network, none of the caller's environment, writes only to the plugin file, its
-  record and a scratch directory, and time and memory limits. That confines the Lean code, not the
-  agent.
+  policy, with no network, none of the caller's environment, writes only to its record folder and
+  a scratch directory, and per-process time and memory limits. That confines the Lean code, not
+  the agent. A network namespace does not scope AF_VSOCK, so the policies do not stop vsock until
+  a seccomp filter (`bwrap --seccomp`) refuses every socket family but AF_UNIX, AF_INET, AF_INET6
+  and AF_NETLINK. The filter is its own follow-up row in the Gate architecture milestone (the
+  root's default; the other way is hosts that run authors with no vsock transport).
 - **The run is pinned, batch and measured.** `run/repos.tsv` *(new)* pins a URL, a commit and a
   licence per repository. The runner reads blob bytes with `git cat-file`. No store and no
   incremental run. The resolver's work grows roughly with the square of the fact count (read in
@@ -232,14 +237,14 @@ assume it.
 
 | # | Task | Kind | Issue |
 |---|---|---|---|
-| P3-001 | CI first, one early `.github` PR. `accept-plugins.sh` takes each plugin and model from `examples/acme/accepted/*.json`: its `PLUGINS` array goes, and the check that `Plugins/` and the records match stays. One accept job per record, outside `checks`. The `run/` project *(new)*: `lakefile.toml` (requires core, not `examples/acme`), `lean-toolchain`, `lake-manifest.json`, a stub `Main.lean` and `test.sh`, in the 6 cache blocks, in the cache text that `gate/MitosGate/Workflow/LandPins.lean` pins (the two `run/` files join the hash list; the 6 cached paths stay, so `run/.lake` is not cached) and in `bump-lean.sh`. CI builds `run/`, runs `run/test.sh`, and fails when `run/` requires `examples/acme` (owner-gated: `.github/`, `gate/`) | ci | none yet |
-| P3-002 | What a model is judged on. `Models.GoMod.reads` and `Models.ToyRequire.reads` *(new)*, with the `decide` theorems from `eval/score/Score/GoMod.lean`; the scorer calls them. Gate 0 and `lock-models` pin every file under `Models/<M>/Corpus/`; lint and the layout check still read only `.lean` files. Corpora for ToyRequire (by hand) and GoMod (the 13 `eval/diff` cases, their `go mod edit -json` keys, and no triage line since #694). Cheat case `corpus_case_tamper` *(new)*, rejected at gate 0. Records re-recorded (owner-gated: `gate/`, `eval/cheats/`, `docs/process.md`, `models.lock`, `spec-approved`) | model, gate | none yet |
-| P3-003 | The sandbox. `gate/MitosGate/Sandbox.lean` *(new)* states the `author` and `worker` policies as data and prints each as a command (`mitos-gate sandbox argv` *(new)*), on `namespaced` (`gate/MitosGate/CheatsRun.lean:93`, `unshare`) and `prlimit`. `gate/author-sandbox.sh` and the probes of `gate/sandbox-test.sh`. No plugin runs (owner-gated: `gate/`) | gate | none yet |
+| P3-001 | CI first, one early `.github` PR. `accept-plugins.sh` takes each plugin and model from `examples/acme/accepted/*.json`: its `PLUGINS` array goes, and the check that `Plugins/` and the records match stays. A record `accepted/<P>.json` names the model `Models.<P>.model` (the naming rule). One accept job per record, outside `checks`. The `run/` project *(new)*: `lakefile.toml` (requires core, not `examples/acme`), `lean-toolchain`, `lake-manifest.json`, a stub `Main.lean` and `test.sh`, in the 8 cache blocks, in the cache text that `gate/MitosGate/Workflow/LandPins.lean` pins (the two `run/` files join the hash list; the 6 cached paths stay, so `run/.lake` is not cached) and in `bump-lean.sh`. CI builds `run/`, runs `run/test.sh`, and fails when `run/` requires `examples/acme` (owner-gated: `.github/`, `gate/`) | ci | [#662](https://github.com/kitimark/mitos/issues/662) |
+| P3-002 | What a model is judged on. `Models.GoMod.reads` and `Models.ToyRequire.reads` *(new)*, with the `decide` theorems from `eval/score/Score/GoMod.lean`; the scorer calls them. Gate 0 and `lock-models` pin every file under `Models/`; lint and the layout check still read only `.lean` files. Corpora for ToyRequire (by hand) and GoMod (the 13 `eval/diff` cases, their `go mod edit -json` keys, and no triage line since #694). Cheat case `corpus_case_tamper` *(new)*, rejected at gate 0. Records re-recorded (owner-gated: `gate/`, `eval/cheats/`, `docs/process.md`, `models.lock`, `spec-approved`) | model, gate | [#663](https://github.com/kitimark/mitos/issues/663) |
+| P3-003 | The sandbox. `gate/MitosGate/Sandbox.lean` *(new)* states the `author` and `worker` policies as data and prints each as a command (`mitos-gate sandbox argv` *(new)*), on one `unshare` around the sandbox (the flags of `namespaced`, `gate/MitosGate/CheatsRun.lean:93`), the pinned `bwrap` and `prlimit`; `namespaced` stays unchanged. `gate/author-sandbox.sh` and the probes of `gate/sandbox-test.sh`. No plugin runs (owner-gated: `gate/`) | gate | [#664](https://github.com/kitimark/mitos/issues/664) |
 | P3-004 | Admission and evidence. `core/Mitos/Core/Spec/Run.lean` *(new)*: `Mark`, `Reading`, `admit`, `graph`, `Admitted` and `EveryEdgeEvidenced` *(new)*, with `admit_admitted`, `admit_wellFormed`, `admit_accounts`, `graph_evidenced` and `graph_keeps_edges` *(new)* proved in the spec. A mark's key is read with `Span.text`; ids are positions. `graph_evidenced_impl` in `core/Mitos/Proofs/Run.lean` *(new)*; `statements.lock` (owner-gated: `core/Mitos/Core/`, `statements.lock`, `spec-approved`) | spec | none yet |
 | P3-005 | The worker. `gate/MitosGate/Worker.lean` *(new)* writes the worker program into the judging directory (names from `_root_`, as the Challenge text does), builds it and runs it under `worker`. `mitos-gate extract select` and `extract run`, with the record check. `gate/extract-test.sh` *(new)*: on the 13 go.mod cases the gate's reading of the marks gives the GoMod model's facts, a one-byte plugin edit exits 2, and a plugin over its time limit is stopped. Build and per-file time, 3 runs (owner-gated: `gate/`) | gate | none yet |
 | P3-006 | Gate 7. `gate/MitosGate/Corpus.lean` *(new)*, `GateId.corpus` *(new)*, its call in `accept`, the gate-number parse in `gate/MitosGate/Cheats.lean` (`:764` takes 0 to 6), and the gates text in `docs/process.md`. Cheat cases `corpus_model_gap`, `corpus_missing`, `corpus_stale_triage`, `corpus_slow` and `runtime_diverges` *(new)*. No record moves (owner-gated: `gate/`, `eval/cheats/`, `docs/process.md`) | gate | none yet |
 | P3-007 | The runner, in `run/`. First `Score.ingest` moves onto `Run.admit`. `mitos-run graph` reads `run/repos.tsv` (each module's `go.mod` at its commit equals the GoMod corpus's copy under `examples/acme/Models/GoMod/Corpus/cases/`, which P3-002 makes byte-equal to `eval/diff/cases/*/module.mod`; the runner never reads `eval/diff/cases/`, so P3-016 can delete it), reads blobs, calls `extract` for each record, then `Run.graph Impl.resolve`, and writes `graph.md` and `graph.json`. `run/check-evidence.sh` re-reads each span with git and no Lean. `run/test.sh` builds a fixture git repository. Gives exit criterion 3 with fact counts, wall time and peak memory, 3 runs | tooling | none yet |
-| P3-008 | Oracles: `eval/oracle/` *(new)*, a Go module with `goimport` (`go/parser`) and `goenv` (`go/ast`), and `ghauses.py` (PyYAML, as `.github/scripts/gate-tests.test.py` uses). `refresh.sh` writes a corpus's `expected.tsv` | tooling | none yet |
+| P3-008 | Oracles: `eval/oracle/` *(new)*, a Go module with `goimport` (`go/parser`) and `goenv` (`go/ast`), and `ghauses.py` (PyYAML, as `.github/scripts/gate-tests.test.py` uses). `refresh.sh` writes a corpus's `expected.tsv` | tooling | [#669](https://github.com/kitimark/mitos/issues/669) |
 | P3-009 | #328 through gate 7. #694 fixed #328 before gate 7. Its first head reverts #694's change to the GoMod model and its golden files, and gate 7 rejects case `rsc-quote`. Its last head returns to `main`'s model, and gate 7 accepts. Records re-recorded at each head. Its issue is new, because #694 closes #328 (owner-gated: `models.lock`, `spec-approved`) | model | none yet |
 | P3-010 | Go lexer and the GoImport model: `Models/GoLex.lean` *(new)*, Go tokens with byte spans (comments, strings, runes, identifiers); `Models/GoImport.lean` *(new)*, a declarative `Holds` over tokens, `reads`, golden files, the adequacy module, and a corpus of sampled `.go` files plus hard cases (escapes, aliases, `import "C"`, build tags) (owner-gated: `models.lock`, `spec-approved`) | model | none yet |
 | P3-011 | The GhaUses model: `Models/GhaUses.lean` *(new)* over `Mitos.lines`, `reads` for `.github/workflows/*.yml` and `*.yaml`, golden files, the adequacy module and the corpus (owner-gated: `models.lock`, `spec-approved`) | model | none yet |
@@ -247,10 +252,10 @@ assume it.
 | P3-013 | Pilot author: `Plugins/GoImport.lean` and `accepted/GoImport.json`, under the author brief | impl | none yet |
 | P3-014 | Pilot author: `Plugins/GhaUses.lean` and its record, under the author brief | impl | none yet |
 | P3-015 | Pilot author: `Plugins/GoEnv.lean` and its record, under the author brief | impl | none yet |
-| P3-016 | One late `.github` PR. The differential run moves onto gate 7: `eval/diff/` keeps its Go adapter, `--refresh` and `check-pins.sh`, which now use the GoMod corpus, and its compare, triage reader and `cases/` go. `pins.tsv` and `licences.tsv` stay, because `check-pins.sh` and exit criterion 3 read them. Nightly: refresh each corpus with its oracle and fail on any change, run the graph on the pinned repositories, run `check-evidence.sh` (owner-gated: `.github/`) | ci | none yet |
+| P3-016 | One late `.github` PR. The differential run moves onto gate 7: `eval/diff/` keeps its Go adapter, `--refresh` and `check-pins.sh`, which now use the GoMod corpus, and its compare, triage reader and `cases/` go. `check-pins.sh` reads the corpus's licences (`licences/<case>/`). `pins.tsv` and `licences.tsv` stay, because `check-pins.sh` and exit criterion 3 read them. Nightly: refresh each corpus with its oracle and fail on any change, run the graph on the pinned repositories, run `check-evidence.sh` (owner-gated: `.github/`) | ci | none yet |
 | P3-017 | `reports/phase-3-pilot.md`: the numbers of exit criterion 8 and the requirement list for the rule DSL | doc | none yet |
-| P3-M1 | Only if question 2 is yes, or before #595 step 7. The judging directory carries core's pinned Mathlib (`judgeManifest`; link or copy, measured), and the record gains `mathlib_rev` *(new)*. Cheat case `judge_package_swap` *(new)* (owner-gated: `gate/`, `eval/cheats/`) | gate | none yet |
-| P3-M2 | Only if question 2 is yes. `pluginImports` gains Mathlib. Lint keeps Init and Std syntax, so a Mathlib tactic or notation fails closed at gate 1, and models stay without Mathlib. Cheat cases `plugin_mathlib_tactic` and `model_imports_mathlib` *(new)*, and a gate test that accepts a plugin using a Mathlib lemma (owner-gated: `gate/`, `eval/cheats/`) | gate | none yet |
+| P3-M1 | Only if question 2 is yes, or before #595 step 7. The judging directory carries core's pinned Mathlib (`judgeManifest`; link or copy, measured), and the record gains `mathlib_rev` *(new)*. Cheat case `judge_package_swap` *(new)* (owner-gated: `gate/`, `eval/cheats/`) | gate | none: ML-C8 (#661) covers it |
+| P3-M2 | Only if question 2 is yes. `pluginImports` gains Mathlib. Lint keeps Init and Std syntax, so a Mathlib tactic or notation fails closed at gate 1, and models stay without Mathlib. Cheat cases `plugin_mathlib_tactic` and `model_imports_mathlib` *(new)*, and a gate test that accepts a plugin using a Mathlib lemma (owner-gated: `gate/`, `eval/cheats/`) | gate | none: ML-C8 (#661) covers it |
 
 Each open row gets an issue in the Phase 3 milestone once this plan merges, and its status lives in
 that issue and its PRs. Before a row starts, the Architect writes its task file. P3-007 gets a
@@ -265,6 +270,7 @@ Models/<M>/Corpus/pins.tsv      case  path  repository  revision  licence (SPDX)
 Models/<M>/Corpus/expected.tsv  case  fact kind  identity kind  key
 Models/<M>/Corpus/triage.tsv    case  missing|extra  fact kind  identity kind  key  issue
 Models/<M>/Corpus/cases/<case>  the file's exact bytes (.gitattributes: * -text)
+Models/<M>/Corpus/licences/<case>/  LICENSE, and NOTICE where the repository has one
 ```
 
 Gate 7 passes when, for every case: `reads` holds on its path; the worker ends within the budget;
@@ -332,13 +338,13 @@ its cell names it, and then the owner merges. "Shared files" orders a path that 
 
 | Row | Owns | Reads | Also must not touch |
 |---|---|---|---|
-| P3-001 | `.github/scripts/accept-plugins.sh` and its test, the accept job, the `run/` steps and the 4 Lean cache blocks of `.github/workflows/ci.yml`, the cache blocks of `.github/workflows/land.yml` and `.github/actions/setup/action.yml`, `.github/scripts/bump-lean.sh` and its test, `gate/MitosGate/Workflow/LandPins.lean` (the hash list of its cache text), `run/lakefile.toml`, `run/lean-toolchain`, `run/lake-manifest.json`, `run/Main.lean`, `run/test.sh` | `examples/acme/accepted/*.json`, `.github/scripts/cache-key.test.sh`, `gate/workflow-pins-test.sh`, `eval/diff/lakefile.toml` | `.github/workflows/nightly.yml`, the rest of `gate/`, `eval/`, `examples/` |
-| P3-002 | the `reads` definitions in `examples/acme/Models/GoMod.lean` and `ToyRequire.lean`, `examples/acme/Models/GoMod/Corpus/` and `ToyRequire/Corpus/` *(new)*, `examples/acme/models.lock`, `examples/acme/accepted/*.json`, `modelFiles` and the gate 0 lock check in `gate/MitosGate/Accept.lean`, one new case in `eval/cheats/`, `eval/score/Score/GoMod.lean`, the `reads` calls in `eval/score/Score.lean`, the `models.lock` row of the lock table in `docs/process.md` | `eval/diff/cases/`, `eval/diff/triage.tsv`, `eval/diff/licences.tsv` | each model's `Holds`, `examples/acme/Plugins/`, `eval/diff/` |
-| P3-003 | `gate/MitosGate/Sandbox.lean`, `namespaced` in `gate/MitosGate/CheatsRun.lean`, the `sandbox` case of `gate/Main.lean`, `gate/author-sandbox.sh`, `gate/sandbox-test.sh` | the judging directory in `gate/MitosGate/Accept.lean` | `gate/MitosGate/Accept.lean`, `gate/MitosGate/Watch/`, the other cases of `gate/Main.lean` |
+| P3-001 | `.github/scripts/accept-plugins.sh` and its test, the accept job, the `run/` steps and the 5 Lean cache blocks of `.github/workflows/ci.yml`, the cache blocks of `.github/workflows/land.yml` and `.github/actions/setup/action.yml`, `.github/scripts/bump-lean.sh` and its test, `.github/scripts/cache-key.test.sh`, `.github/scripts/cheat-shard.test.sh`, `.github/scripts/gate-tests.test.py`, `.github/scripts/run-boundary.sh` *(new)* and its test, `gate/MitosGate/Workflow/LandPins.lean` (the hash list of its cache text), `gate/lake-no-cache-check.py`, `run/lakefile.toml`, `run/lean-toolchain`, `run/lake-manifest.json`, `run/Main.lean`, `run/test.sh` | `examples/acme/accepted/*.json`, `gate/workflow-pins-test.sh`, `eval/diff/lakefile.toml` | `.github/workflows/nightly.yml`, the rest of `gate/`, `eval/`, `examples/` |
+| P3-002 | the `reads` definitions in `examples/acme/Models/GoMod.lean` and `ToyRequire.lean`, `examples/acme/Models/GoMod/Corpus/` and `ToyRequire/Corpus/` *(new)*, `examples/acme/models.lock`, `examples/acme/accepted/*.json`, `modelFiles` and the gate 0 lock check in `gate/MitosGate/Accept.lean`, one new case in `eval/cheats/`, `eval/score/Score/GoMod.lean`, the `reads` calls in `eval/score/Score.lean`, `gate/LintTest.lean`, `copyLeanTree` in `gate/MitosGate/Util.lean`, the `lock-models` text in `gate/Main.lean`, in `docs/process.md` the `models.lock` row of the lock table, the gate 0 cell of the gates table and two sentences of the cheat corpus section | `eval/diff/cases/`, `eval/diff/triage.tsv`, `eval/diff/licences.tsv`, `eval/diff/pins.tsv`, the network (the pin recipe) | each model's `Holds`, `examples/acme/Plugins/`, `eval/diff/` |
+| P3-003 | `gate/MitosGate/Sandbox.lean`, the `sandbox` case of `gate/Main.lean`, `gate/author-sandbox.sh`, `gate/sandbox-test.sh` | the judging directory in `gate/MitosGate/Accept.lean` | `gate/MitosGate/Accept.lean`, `gate/MitosGate/Watch/`, the other cases of `gate/Main.lean` |
 | P3-004 | `core/Mitos/Core/Spec/Run.lean`, one import line in `core/Mitos/Core/Spec.lean`, `core/Mitos/Proofs/Run.lean`, `statements.lock` | `core/Mitos/Core/Graph.lean`, `core/Mitos/Core/Spec/Derivations.lean`, `core/Mitos/Proofs/Resolve/` | `core/Mitos/Core.lean` and what it imports, `core/Challenge/`, `core/comparator.json`, `core/Mitos/Impl/`, `examples/` |
 | P3-005 | `gate/MitosGate/Worker.lean`, the judging-directory writer in `gate/MitosGate/Accept.lean` (factored, no change in behaviour), the `extract` case of `gate/Main.lean`, `gate/extract-test.sh` | `gate/MitosGate/Sandbox.lean`, `examples/acme/` | `gate/MitosGate/GateId.lean`, `gate/MitosGate/Watch/`, the other cases of `gate/Main.lean` |
-| P3-006 | `gate/MitosGate/Corpus.lean`, `gate/MitosGate/GateId.lean`, the gate 7 call in `gate/MitosGate/Accept.lean`, the gate-number parse in `gate/MitosGate/Cheats.lean`, new cases in `eval/cheats/` and each strengthened `expect` line it lists, the gates table, the gate 7 and 8 text and the sentence on them at `docs/process.md:380` | `gate/MitosGate/Worker.lean`, `examples/acme/Models/*/Corpus/` | `examples/acme/Models/`, `examples/acme/models.lock`, `eval/diff/` |
-| P3-007 | all of `run/` but `run/lean-toolchain`, `ingest` in `eval/score/Score.lean` | `core/Mitos/Core/Spec/Run.lean`, the worker protocol, `eval/diff/pins.tsv` and `licences.tsv`, `examples/acme/Models/GoMod/Corpus/` | `examples/acme/`, `gate/`, `core/`, `.github/` |
+| P3-006 | `gate/MitosGate/Corpus.lean`, `gate/MitosGate/GateId.lean`, the gate 7 call in `gate/MitosGate/Accept.lean`, the gate-number parse in `gate/MitosGate/Cheats.lean`, new cases in `eval/cheats/` and each strengthened `expect` line it lists, the gates table but its gate 0 cell (P3-002's), the gate 7 and 8 text and the sentence on them at `docs/process.md:380` | `gate/MitosGate/Worker.lean`, `examples/acme/Models/*/Corpus/` | `examples/acme/Models/`, `examples/acme/models.lock`, `eval/diff/` |
+| P3-007 | all of `run/` but `run/lean-toolchain`, `ingest` in `eval/score/Score.lean`. A new require in `run/`, or a key or value of `run/lakefile.toml` outside the schema of `.github/scripts/run-boundary.sh`, needs a `.github/` change, which the owner merges | `core/Mitos/Core/Spec/Run.lean`, the worker protocol, `eval/diff/pins.tsv` and `licences.tsv`, `examples/acme/Models/GoMod/Corpus/` | `examples/acme/`, `gate/`, `core/`, `.github/` |
 | P3-008 | `eval/oracle/` *(new)* | `eval/diff/Diff/Go.lean`, `.github/scripts/install-go.sh` | `eval/diff/`, `examples/acme/` |
 | P3-009 | `examples/acme/Models/GoMod.lean`, `examples/acme/Models/GoMod/`, `examples/acme/models.lock`, `examples/acme/accepted/*.json`, `examples/acme/Plugins/GoMod.lean` only if its proof breaks | #328, #694, `eval/diff/cases/rsc-quote/` | `examples/acme/Models/ToyRequire*`, `eval/diff/` |
 | P3-010 to P3-012 | `examples/acme/Models/<M>.lean` and `examples/acme/Models/<M>/` *(new)*, with `Models/GoLex.lean` in P3-010; `examples/acme/models.lock`, `examples/acme/accepted/*.json` | `eval/oracle/`, `core/Mitos/Core/Lines.lean`, `examples/acme/Models/GoMod/`; `Models/GoLex.lean` in P3-012 | `examples/acme/Plugins/`, the other models (a lexer change is its own model PR) |
@@ -368,15 +374,19 @@ its cell names it, and then the owner merges. "Shared files" orders a path that 
    `gate/MitosGate/Snapshot/` and `WatchCli.lean` and no `Main.lean` case, and #595 step 6 also
    edits `gate/`. A row that resolves a conflict there lists the
    file, and its verifier reads the resolution against both sides.
-5. **`eval/score/Score.lean` and `docs/process.md`.** P3-002 edits the `reads` calls and the lock
-   table. P3-007 moves `ingest`, and P3-006 edits the gates text. #369's rule text is elsewhere.
+5. **`eval/score/Score.lean` and `docs/process.md`.** P3-002 edits the `reads` calls, the lock
+   table, the gate 0 cell of the gates table and two sentences of the cheat corpus section.
+   P3-007 moves `ingest`, and P3-006 edits the rest of the gates text, rebased onto P3-002.
+   #369's rule text is elsewhere.
 6. **`eval/cheats/`.** New case directories collide with nothing. An existing `expect` line changes
    only as a strengthening, such as `comparator_only=accept` to `reject@7`, which the PR lists.
 7. **Two copies of the go.mod cases and their triage** live from P3-002 to P3-016: the GoMod corpus
    and `eval/diff/`. #694 removes the #328 lines before P3-002 makes the first copy, and P3-016
    deletes the second copy.
-8. **`.github/`, `ops/runs/`, `tasks/`.** Only P3-001 and P3-016 write `.github/`. Run-log and task
-   files carry the row id (`ops/runs/<UTC date>/<row>-builder-<attempt>.json`).
+8. **`.github/`, `ops/runs/`, `tasks/`.** Only P3-001 and P3-016 write `.github/`. So a new
+   dependency of the runner, or a `run/lakefile.toml` key outside P3-001's schema, is the owner's
+   merge. Run-log and task files carry the row id
+   (`ops/runs/<UTC date>/<row>-builder-<attempt>.json`).
 
 **Who decides.**
 
@@ -408,16 +418,17 @@ Gate before each push, the lines the change can affect (docs/process.md, "What r
   cd core && lake check && lake comparator --paranoid
   .github/scripts/accept-plugins.sh --record
   lake exe mitos-gate cheats <new or edited cases>
-  lake --dir run build && run/test.sh
+  lake --dir run build && run/test.sh && .github/scripts/run-boundary.sh
 Done when: <observable result>; generated files regenerated at the head; PR says Closes #<n>;
   gate green at the head; every bot thread answered.
 Stop and report when: an edit falls outside Owns; a statement or a model looks false
   (counterexample, model issue); a theorem, gate, cheat case or expect line would weaken.
 Budget: <iterations> iterations, <hours> h wall; when it runs out, a stuck report.
 Report: PR, head, each check and result, resolved conflicts, post ids. No session link or ID.
-Author rows also: you did not write <M>; do not read eval/cheats/ or other plugins. Each
-  iteration is one gate/author-sandbox.sh accept --workspace examples/acme --plugin <P> --model
-  <M> --keep; --paranoid at the end, --record last. A key mismatch at gate 7 is a model gap: open
+Author rows also: you did not write <M>; do not read eval/cheats/ or other plugins. Run as a
+  normal user; P3-013's design says how the author session gets one. Each iteration is one
+  gate/author-sandbox.sh accept --workspace examples/acme --plugin <P> --model <M> --keep;
+  --paranoid at the end, --record last. A key mismatch at gate 7 is a model gap: open
   a model issue with the case, the key and a golden file, and stop (counterexample). Budget 40
   accept runs and 6 h (no prior number). Report failures by gate, Mathlib sites and tokens.
 ```
