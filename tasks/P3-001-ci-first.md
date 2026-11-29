@@ -3,7 +3,7 @@
 phase: 3
 goal: CI accepts each record of examples/acme/accepted in its own job outside checks, with no workflow line per plugin, and builds and tests the new run/ project, which is red when run/ requires examples/acme or reads it while it builds.
 statement: none (tooling task)
-touches: .github/workflows/ci.yml (jobs plugins, accept and run-project; prove's needs and last step; the accept step leaves checks; the hash list of its 4 Lean cache blocks; one step name), .github/workflows/land.yml (the hash list of its cache block), .github/actions/setup/action.yml (cache: restore, the input check, the hash list), .github/scripts/accept-plugins.sh and accept-plugins.test.sh, .github/scripts/bump-lean.sh and bump-lean.test.sh, .github/scripts/run-boundary.sh and run-boundary.test.sh (new), .github/scripts/cache-key.test.sh (6 blocks to 7), .github/scripts/cheat-shard.test.sh (the job pins), .github/scripts/gate-tests.test.py (prove's needs and last step), gate/MitosGate/Workflow/LandPins.lean (the hash list of cachePrefix), gate/lake-no-cache-check.py (EXPECTED_LAKE_JOBS, and one LAKE_STEP_RE line), run/lakefile.toml, run/lean-toolchain, run/lake-manifest.json, run/Main.lean, run/test.sh, tasks/P3-001-ci-first.md, ops/runs/<UTC date>/P3-001-builder-<attempt>.json
+touches: .github/workflows/ci.yml (jobs plugins, accept and run-project; prove's needs and last step; the accept step leaves checks-eval; the hash list of its 5 Lean cache blocks; one step name), .github/workflows/land.yml (the hash list of its cache block), .github/actions/setup/action.yml (cache: restore, the input check, the hash list), .github/scripts/accept-plugins.sh and accept-plugins.test.sh, .github/scripts/bump-lean.sh and bump-lean.test.sh, .github/scripts/run-boundary.sh and run-boundary.test.sh (new), .github/scripts/cache-key.test.sh (7 blocks to 8), .github/scripts/cheat-shard.test.sh (the job pins), .github/scripts/gate-tests.test.py (prove's needs and last step), gate/MitosGate/Workflow/LandPins.lean (the hash list of cachePrefix), gate/lake-no-cache-check.py (EXPECTED_LAKE_JOBS, and one LAKE_STEP_RE line), run/lakefile.toml, run/lean-toolchain, run/lake-manifest.json, run/Main.lean, run/test.sh, tasks/P3-001-ci-first.md, ops/runs/<UTC date>/P3-001-builder-<attempt>.json
 must_not_touch: statements.lock, models.lock, eval/cheats/, examples/, eval/, core/, .github/workflows/nightly.yml, docs/process.md, plan/, the rest of gate/ (gate/cache-logs-mutations.py and gate/cache-logs-test.sh included)
 checks: build, imports, lock, accept-toy (.github/scripts/accept-plugins.sh --record), cheats (no case changes); the script tests accept-plugins, bump-lean, cache-key, cheat-shard, gate-tests.test.py, run-boundary; gate/workflow-pins-test.sh, gate/workflow-diff.sh, gate/lake-no-cache-test.sh, gate/cache-logs-test.sh; .github/scripts/run-boundary.sh; lake --dir run build && run/test.sh; shellcheck on each new or changed shell script; run-log check; the PR's own CI run
 budget: 6 iterations · 5h wall · no prior token number (P2-012 is the nearest row)
@@ -19,34 +19,39 @@ escalation: hint → automation → stronger model → pair → split → revisi
 - The design came from two independent candidates and a blind judge. The base is candidate 1.
   The root's synthesis added grafts from candidate 2 and changes that neither candidate had. This
   file is the merged design. Where the synthesis and the base differ, the synthesis wins.
-- When the build may start: after #702 and after #696 merges. The build PR is the owner's merge
-  (`.github/`, `gate/`). It is trust-critical, so it gets two verifiers.
+- When the build may start: #702 is closed, and #696 and #690 merged on 2026-11-29, so the build
+  may start once this design merges. The build PR is the owner's merge (`.github/`, `gate/`). It
+  is trust-critical, so it gets two verifiers.
 
 ## Design
 depth: build. The base sketch is the whole change before the grafts. Its script tests, the
 workflow pins and the `run/` build ran on the sketch (see Evidence so far). The grafts below are
 not in the sketch. `run-boundary.sh` and `run-boundary.test.sh` are given whole in this file, grafts
-included (see "`run-boundary.sh`, as designed" and "`run-boundary.test.sh`, as designed"). The
-accept legs and the bubblewrap gates run only in CI.
+included (see "`run-boundary.sh`, as designed" and "`run-boundary.test.sh`, as designed"), and so
+are the lines that round 3 adds to `accept-plugins.sh` and its test (see "`accept-plugins.sh`: the
+lines of round 3"). The accept legs and the bubblewrap gates run only in CI.
 
-revisit_when: re-check after #690 merges, and after #696 merges (see "Order with the open CI
-PRs"). The PR opens after #696 merges, because each of its own runs starts with a cold cache.
+revisit_when: re-check when `ci.yml`'s jobs, timeouts or cache blocks change on `main` before the
+build PR opens. #690 and #696 have merged (see "The CI PRs that landed first"), and the file is
+written for `main` at c452243.
 
 modules: one topic per file. Line counts are the sketch's, except one budget and the two
 `run-boundary` files. The budget counts the file after the grafts. The two `run-boundary` files
 are given whole below, so their counts are exact. The sketch's own count follows each.
 - `.github/scripts/accept-plugins.sh`: reading the record set, its match with `Plugins/`, and one
-  accept per record. About 60 lines; its own layout.
-- `.github/scripts/accept-plugins.test.sh`: cases A1 to A23. A budget of about 140 lines (the
-  sketch: 130); its own layout.
-- `.github/scripts/run-boundary.sh`: what `run/` may depend on, that it holds no symbolic link,
-  that `defaultTargets` names each of its targets, and its build with `examples/` moved aside. 78
-  lines as designed below (the sketch: 42); copies the `fail` and `::error::` layout of
-  `accept-plugins.sh`.
-- `.github/scripts/run-boundary.test.sh`: cases B1 to B27 on small Lake trees (B2 is B2a and B2b,
-  and B17, B18 and B27 print a control line too, so 31 `ok` lines). The case table below names
-  each case's control, or why it has none. 173 lines as designed below (the sketch: 95); copies the
-  fresh-tree and check layout of `accept-plugins.test.sh`.
+  accept per record. About 60 lines (the sketch: 57, and 60 with the lines of round 3); its own
+  layout.
+- `.github/scripts/accept-plugins.test.sh`: cases A1 to A26, 33 `ok` lines (A18, A22 and A25
+  print three each, and A26 two). A budget of about 160 lines (the sketch: 130, and 154 with the
+  lines of round 3, before the other grafts); its own layout.
+- `.github/scripts/run-boundary.sh`: what `run/` may depend on, that it holds only regular files
+  and directories, that `run/lakefile.toml` fits a closed schema, and its build with `examples/`
+  moved aside. 126 lines as designed below (the sketch: 42); copies the `fail` and `::error::`
+  layout of `accept-plugins.sh`.
+- `.github/scripts/run-boundary.test.sh`: cases B1 to B42 on small Lake trees (B2 is B2a and B2b,
+  so 43 cases, and B17, B18 and B27 print a control line too, so 46 `ok` lines). The case table
+  below names each case's control, or why it has none. 227 lines as designed below (the sketch:
+  95); copies the fresh-tree and check layout of `accept-plugins.test.sh`.
 - `.github/workflows/ci.yml`: jobs `plugins`, `accept`, `run-project`, and prove's funnel step.
   About 90 lines added and 3 removed; copies the job layout of `gate-tests`.
 - `.github/actions/setup/action.yml`: the three modes of the `cache` input. About 25 lines added.
@@ -64,34 +69,70 @@ reuse: `actions/cache/restore@v4` (as `checks`, `gate-tests` and `cheat-shard` u
 action (as nightly uses it), the stray-file checks that `accept-plugins.sh` already has, and jq
 (already in every workflow image).
 
+library: none applies; the row writes no Lean that a library could replace. Read, not built:
+- `gate/MitosGate/Workflow/LandPins.lean` changes one `String` literal, the `hashFiles` list of
+  `private def cachePrefix` (`:65-66`), which gains two file names. It keeps its imports
+  (`MitosGate.Workflow.PinNode`, `MitosGate.Workflow.Placement`) and uses no new name. Its layer
+  is the `gate` scope of `gate/MitosGate/Imports.lean` (`:41`, `gateImports` at `:17`: Init, Std,
+  Lean and MitosGate), which has no Mathlib or Batteries. A string literal has no library
+  counterpart either way.
+- `run/Main.lean` is the new 7-line stub. It imports `Mitos.Core.Spec` and `Mitos.Impl.Resolve`
+  for P3-007 and uses only `IO`, `UInt32` and `IO.eprintln` from Init, so it names nothing that
+  Mathlib or Batteries declares. `run/` has no scope in `gate/MitosGate/Imports.lean`
+  (`:33-41`), and `run/` reaches Mathlib through core's require (see `mathlib:`).
+- No own definition or lemma is kept where a library has one, so there is no bridge theorem. The
+  row waits for no refactor-first row.
+
 fixtures:
 - `accept-plugins.test.sh` A1 to A22, as in the sketch, with stub lake. A10 also fails when a
   line of `accept-plugins.sh` assigns a `PLUGINS` array again
   (`grep -qE '^[[:space:]]*(declare[[:space:]]+-a[[:space:]]+)?PLUGINS=' ... && fail`).
-- A23 (new): `--list` sorts in the C locale. Records `Zed` and `alpha` print `["Zed","alpha"]`,
-  also when the caller sets `LC_ALL=en_US.UTF-8` (the case sets it only when `locale -a` lists it).
-  The script sets `LC_ALL=C` for its own sort and globs.
+- A23 to A26 (new), exactly as given in "`accept-plugins.sh`: the lines of round 3":
+  - A23: `--list` sorts in the C locale. The case's tree holds only the records and plugins `Zed`
+    and `alpha`, and `--list` must print `["Zed","alpha"]`. The case runs the script under the
+    first locale that `locale -a` lists as `en_US.UTF-8` or `en_US.utf8` (matched without regard
+    to case), where a glob sorts `alpha` first. On a machine with no such locale it runs under
+    the caller's locale, which pins nothing there, and its `ok` line leaves out the locale.
+  - A24: a record that is a symbolic link to a regular file outside `accepted/` is red before any
+    accept, with "not a record". It pins the `! -type f` half of the `accepted/` stray check,
+    which no sketch case pins: A6's temp file fails the name pattern too.
+  - A25: a record of two JSON documents, the wrong model first, is red before any accept, in
+    each of the three modes, with "is not one JSON document". `jq -e` keeps the last result, so
+    without the new line the record passes.
+  - A26: `--record ""` and `--no-record ""` are usage errors (exit 2). Without the new check an
+    empty name accepts every record.
 - `run-boundary.test.sh`, with real Lake, exactly as given in "`run-boundary.test.sh`, as
   designed". It keeps the sketch's B1 to B14, with the changes that section lists. Then:
   - B15 (new): `run/lean-toolchain` differs by one byte from the root `lean-toolchain` (one more
     newline). Red.
   - B16 (new): the lakefile gains a git require of a local repository (no network), and
-    `run/lake-manifest.json` stays as committed. Red, because Lake refuses a require that the
-    manifest does not list. The case names Lake's message.
-  - B17 to B21 (new): the `defaultTargets` check. B17 a `lean_lib` and B18 a `lean_exe` that
-    `defaultTargets` leaves out, B19 no `defaultTargets`, B20 `defaultTargets = []`, B21 a
-    `lean_lib` that is not a table. Their messages and controls are in "The `defaultTargets`
-    check of `run-boundary.sh`".
-  - B22 to B24 (new): the symbolic-link refusal. B22 a directory link under a glob of a listed
+    `run/lake-manifest.json` stays as committed. Red at the lakefile schema. Lake refuses it too,
+    with `dependency 'evil' not in manifest`, which its `refuses` line checks.
+  - B17 to B21 (new): the `defaultTargets` rule of the lakefile schema. B17 a `lean_lib` and B18 a
+    `lean_exe` that `defaultTargets` leaves out, B19 no `defaultTargets`, B20
+    `defaultTargets = []`, B21 a `lean_lib` that is not a table. Their messages and controls are
+    in "The lakefile schema of `run-boundary.sh`".
+  - B22 to B24 (new): the file-kind refusal of links. B22 a directory link under a glob of a listed
     library, which dangles once `examples/` is moved aside, B23 a link to a file inside `run/`,
     and B24 a `run/lean-toolchain` that links to the root one.
   - B25 (new): the manifest check after the build. B26 and B27 (new): the manifest allowlist
     compares each entry field for field, so a `configFile` that names another file is red.
-  - B2b's control: `examples/` in place, and the manifest without acme. Lake refuses it with
-    `dependency 'acme' not in manifest` (read, not run: see "What Lake does, read in its
-    source"). So the claim "Lake refuses a require that the manifest does not list" stays, and
-    B2b names Lake's message. If real Lake builds the tree instead, the control fails, and the
-    builder reports that as a deviation from this design.
+  - B28 (new): a manifest that lists acme while the lakefile requires only core. It pins the
+    allowlist's path entry, which B2a pinned before the schema stopped B2a first.
+  - B29 to B37 (new): one case for each class of key or value outside the lakefile schema. B29 a
+    `srcDir` outside `run/` whose glob follows a directory link there into `examples/`, B30 a
+    `globs` inside `run/`, B31 a require of `mitos-core` at another path, B32 a second require,
+    B33 a lakefile `packagesDir` in `examples/`, B34 a `buildDir`, B35 an `input_file`, B36 a key
+    that Lake does not know, B37 a `roots` entry that is not a module name.
+  - B38 (new): a fifo under `run/`. B39 (new): a file under `run/.lake` that git tracks. B40 (new):
+    a manifest of two JSON documents. B41 (new): a build that makes a new `examples/`. B42 (new):
+    a `defaultTargets` entry that names no target of `run/`.
+  - B2a, B2b, B3, B4 and B16 now stop at the lakefile schema, which runs before the manifest
+    allowlist and the build, so each expects the schema's message. Each keeps its control:
+    `relist` or `builds`, or `refuses` for B2b and B16. Lake refuses B2b and B16 with
+    `dependency '<name>' not in manifest` (read, not run: see "What Lake does, read in its
+    source"). If real Lake builds either tree instead, its `refuses` line fails, and the builder
+    reports that as a deviation from this design.
   - Each case states its control, or why it has none, in the case table. A control shows that the
     case is red for its stated reason.
   - `relist` must succeed: it deletes the manifest, then runs `builds`. The sketch ended it in
@@ -99,15 +140,22 @@ fixtures:
 - `bump-lean.test.sh`: "every tracked workspace is updated", tied to
   `git ls-files '*lake-manifest.json'`.
 - `gate-tests.test.py`: `test_prove_fails_unless_accept_and_run_project_succeeded` runs prove's
-  last step for each pair of statuses from `success`, `failure`, `cancelled`, `skipped`,
-  `timed_out`, the empty string and one unknown value. That is 49 pairs. Only
-  (`success`, `success`) exits 0. Each red pair prints the `::error::` line that names the job
-  and its status. Also the new mutations of `test_workflow_shape_and_contract_mutations`.
-- `cheat-shard.test.sh`: the new job pins. `cache-key.test.sh`: 7 blocks.
-  `lake-no-cache-check.py`: `accept` and `run-project` in `EXPECTED_LAKE_JOBS`, 9 jobs and not
-  `plugins`, and the one `LAKE_STEP_RE` line of "For later steps in the new jobs". Its own run
-  then pins 9 jobs and rejects 31 mutations. With #690's `checks-eval` they are 10 and 33, because
-  the check adds two mutations per pinned job; re-measure after the rebase.
+  last step for each pair (`ACCEPT`, `RUN_PROJECT`) of statuses from `success`, `failure`,
+  `cancelled`, `skipped`, `timed_out`, the empty string and the unknown value `bogus`. That is 49
+  pairs. Only (`success`, `success`) exits 0, and it prints no `::error::` line. Every other pair
+  exits 1 and prints exactly one `::error::` line: `::error::accept ended <ACCEPT>` when `ACCEPT`
+  is not `success`, because the step exits there, and otherwise
+  `::error::run-project ended <RUN_PROJECT>`. So a pair with both statuses bad prints only the
+  accept line, and the empty status prints `::error::accept ended ` with nothing after it. Also
+  the new mutations of `test_workflow_shape_and_contract_mutations`.
+- `cheat-shard.test.sh`: the new job pins. On the simulated `ci.yml` (see Evidence so far) four
+  of its pins at c452243 fail: the checkout count (9 and 9, want 6 and 6), the timeout list, the
+  job list, and prove's `needs`. The builder adds `plugins 5`, `accept 20` and `run-project 20`
+  after `cheat-shard 30`, the three jobs to the job list, and `accept, run-project` to prove's
+  `needs`. `cache-key.test.sh`: 8 blocks (7 at c452243, plus the setup action's restore block).
+  `lake-no-cache-check.py`: `accept` and `run-project` in `EXPECTED_LAKE_JOBS`, 10 jobs and not
+  `plugins`, and the one `LAKE_STEP_RE` line of "For later steps in the new jobs". Its run on the
+  simulated `ci.yml` pins 10 jobs and rejects 33 mutations; at c452243 it pins 8 and rejects 29.
 
 cut_line: ships the record-driven accept matrix, the prove funnel, the `run/` stub with its
 boundary check and test, the 13-file cache key, the setup action's restore mode and one workspace
@@ -179,15 +227,23 @@ already imports, and it needs no new package.
   writes it: the `«mitos-core»` entry is exactly the one in the allowlist of "`run-boundary.sh`,
   as designed" (its `configFile` is `lakefile.toml`), and each git entry equals core's entry in
   every field but `inherited`. The sketch's `run/lake-manifest.json`, which Lake wrote, passes
-  this against `core/lake-manifest.json` at 25ddbd4. A new require, or a `lakefile.lean`, needs
-  a `.github/` change.
-- `run/` holds no symbolic link, outside `run/.lake` (which `run-boundary.sh` deletes before the
-  build). This holds for a link that points into `examples/`, inside `run/` or anywhere else, and
-  for `run/lean-toolchain`. A file that `run/` needs twice is copied, not linked.
+  this against `core/lake-manifest.json` at c452243, as at 25ddbd4. It is one JSON document. A
+  new require, or a `lakefile.lean`, needs a `.github/` change.
+- `run/lakefile.toml` fits the closed schema of "The lakefile schema of `run-boundary.sh`". It
+  has the top-level keys `name = "mitos-run"`, `defaultTargets`, `packagesDir =
+  "../core/.lake/packages"`, the one require, an optional `[leanOptions]` table of the three
+  boolean options `warningAsError`, `autoImplicit` and `relaxedAutoImplicit`, and its targets.
+  Each `[[lean_lib]]` has a `name` and optional `roots`, and each `[[lean_exe]]` has a `name`, a
+  `root` and an optional boolean `supportInterpreter`. So no target has a `srcDir` or `globs`,
+  and a library lists its root modules in `roots`. A key or value outside the schema needs a
+  `.github/` change, which the owner merges.
+- `run/` holds only regular files and directories, outside `run/.lake` (which `run-boundary.sh`
+  deletes before the build). This holds for a link that points into `examples/`, inside `run/`
+  or anywhere else, and for `run/lean-toolchain`. A file that `run/` needs twice is copied, not
+  linked. Git tracks no file under `run/.lake`.
 - Every library and executable of `run/` is in `defaultTargets`: the `name` of each `[[lean_lib]]`
-  and `[[lean_exe]]` is in it, and it is not empty or missing. So the boundary's bare build
-  reaches every target. `run-boundary.sh` refuses a `run/lakefile.toml` that breaks this (see
-  "The `defaultTargets` check of `run-boundary.sh`").
+  and `[[lean_exe]]` is in it, it names nothing else, and it is not empty or missing. So the
+  boundary's bare build reaches every target. This rule is part of the schema.
 - `run/lean-toolchain` is byte-equal to the root `lean-toolchain`. P3-007 owns the rest of `run/`.
 - The `run-project` job runs with `LAKE_NO_CACHE=1` and a 20-minute limit, in this order:
   1. the setup action with `cache: restore` (cache restored, elan, the toolchain, bubblewrap and
@@ -199,16 +255,18 @@ already imports, and it needs no new package.
   `run/test.sh` passes when it exits 0. P3-007 may rewrite it freely.
 - `run-boundary.sh [<root>]` checks, in order: no leftover `.lake/run-boundary.*` folder;
   `examples/` and `run/` exist and are not symlinks; no `run/lakefile.lean`; `run/lakefile.toml`,
-  `run/lake-manifest.json` and `core/lake-manifest.json` are regular files; no symbolic link
-  under `run/` outside `run/.lake`; `run/lean-toolchain` equals the root `lean-toolchain`;
-  `defaultTargets` names every `lean_lib` and `lean_exe` of `run/` (`python3 -I` with `tomllib`,
-  see below); the manifest allowlist (jq: `packagesDir` is `../core/.lake/packages`; the only
+  `run/lake-manifest.json` and `core/lake-manifest.json` are regular files; nothing under `run/`
+  outside `run/.lake` but regular files and directories; in a git work tree, no tracked file
+  under `run/.lake`; `run/lean-toolchain` equals the root `lean-toolchain`; `run/lakefile.toml`
+  fits the schema (`python3 -I` with `tomllib`, see below); `run/lake-manifest.json` is one JSON
+  document, and the manifest allowlist (jq: `packagesDir` is `../core/.lake/packages`; the only
   non-git package is `«mitos-core»` at `../core`, field for field; the git packages equal core's
   in every field but `inherited`). Then it deletes `run/.lake`, moves `examples/` to a hold folder
   `.lake/run-boundary.XXXXXX`, sets the traps, saves a copy of the manifest in the hold folder,
-  and runs `lake --dir run build`. After the build, the manifest must equal the saved copy
-  (`cmp`; in CI this is the same as `git diff --exit-code run/lake-manifest.json`). An EXIT trap
-  moves `examples/` back, and HUP, INT and TERM exit through it (`trap 'exit 129' HUP`,
+  and runs `lake --dir run build`. After the build, no new `examples/` exists, and the manifest
+  must equal the saved copy (`cmp`; in CI this is the same as
+  `git diff --exit-code run/lake-manifest.json`). An EXIT trap moves `examples/` back when no
+  `examples/` is in its place, and HUP, INT and TERM exit through it (`trap 'exit 129' HUP`,
   `trap 'exit 130' INT`, `trap 'exit 143' TERM`). The lines are in "`run-boundary.sh`, as
   designed".
 - `run/.lake` is not cached, so each run builds the modules of `run/`. Core's builds come from
@@ -221,19 +279,19 @@ already imports, and it needs no new package.
   or `bump-lean.test.sh` ("every tracked workspace is updated") fails.
 
 **For the cache.**
-- The key hashes the 13 tracked toolchains and manifests (11 at 25ddbd4, plus the two of `run/`),
+- The key hashes the 13 tracked toolchains and manifests (11 at c452243, plus the two of `run/`),
   in `git ls-files` order. The cached paths stay the 6 of today.
 - A job that restores without saving uses `./.github/actions/setup` with `cache: restore`.
-- Inside `ci.yml`, only `checks` saves, on a push to `main`. Nightly's `full` and `canary` jobs
-  use the setup action with the default `cache: true`, so they may save too.
+- Inside `ci.yml`, only `checks` saves the Lean cache, on a push to `main`. Nightly's `full` and
+  `canary` jobs use the setup action with the default `cache: true`, so they may save too.
 - A new key shows a cache hit only after the merge. Every run of the PR is cold, and so is the
   first push to `main`. The builder reads the hit and the warm times on the second `main` run.
 
 **For later steps in the new jobs.**
 - `accept` and `run-project` read no cheat or mutant logs. So they have no "Drop restored cheat
-  and mutant logs" step, and `gate/cache-logs-mutations.py` pins exactly three jobs in `ci.yml` at
-  25ddbd4 (`checks`, `gate-tests`, `cheat-shard`; its line 13 also pins nightly's `full`). A later
-  step that reads those logs in a new job adds the cleanup and edits that pin.
+  and mutant logs" step, and `gate/cache-logs-mutations.py` pins exactly four jobs in `ci.yml` at
+  c452243 (`checks`, `checks-eval`, `gate-tests`, `cheat-shard`; its line 13 also pins nightly's
+  `full`). A later step that reads those logs in a new job adds the cleanup and edits that pin.
 - `accept` and `run-project` set `LAKE_NO_CACHE: '1'` in the job env. `LAKE_STEP_RE` in
   `gate/lake-no-cache-check.py` does not see that `accept-plugins.sh --record`,
   `run-boundary.sh`, `run-boundary.test.sh` and `run/test.sh` run Lake. The jobs' own `lake build`
@@ -246,8 +304,7 @@ already imports, and it needs no new package.
   (`ci.yml/plugins/steps[1]: LAKE_NO_CACHE is None, want '1'`). The line also matches nightly
   `full`'s `accept-plugins.sh --record` step, whose job already sets `LAKE_NO_CACHE: '1'`; the
   canary's `--no-record` step matched already. `EXPECTED_LAKE_JOBS` gains `accept` and
-  `run-project`, and not `plugins`: 9 jobs, and 31 mutations. With #690's `checks-eval` they are
-  10 and 33; re-measure after the rebase.
+  `run-project`, and not `plugins`: 10 jobs, and 33 mutations (8 and 29 at c452243).
 
 **For exit criterion 7.** The jobs it reads are `checks` and each `accept (<P>)`.
 
@@ -256,12 +313,13 @@ already imports, and it needs no new package.
 ```
 plugins (5 min, no Lean) ──► accept (P) ×N (20 min each) ──┐
                          └─► run-project (20 min) ─────────┤
-checks (20 min) ───────────────────────────────────────────┤
-gate-tests ×3 (20 min) ────────────────────────────────────┼──► prove (10 min) ◄── gate polls it
+checks (30 min) ───────────────────────────────────────────┤
+checks-eval (30 min) ──────────────────────────────────────┤
+gate-tests ×3 (20 min) ────────────────────────────────────┼──► prove (10 min) ──► gate (45 min)
 cheat-shard ×3 (30 min) ───────────────────────────────────┘
 ```
 
-- `plugins`: 5 minutes, the same `if` as `checks`, output `names` from
+- `plugins`: 5 minutes, the same `if` as `checks` and `checks-eval`, output `names` from
   `accept-plugins.sh --list`. `--list` runs no Lake, so the job sets no `LAKE_NO_CACHE`, and the
   `LAKE_STEP_RE` line above does not match its step.
 - `accept`: `needs: plugins`, no `if` of its own, 20 minutes, matrix
@@ -269,32 +327,126 @@ cheat-shard ×3 (30 min) ──────────────────�
   `LAKE_NO_CACHE: '1'`. Steps: the setup action with `cache: restore`, `lake build`, then
   `accept-plugins.sh --record "$PLUGIN"`.
 - `run-project`: `needs: plugins`, 20 minutes, the steps in the P3-007 contract above.
-- `prove`: `needs: [checks, gate-tests, cheat-shard, accept, run-project]`. Its last step is
+- `prove`: `needs: [checks, checks-eval, gate-tests, cheat-shard, accept, run-project]`. Its
+  corpus step keeps its refusal of a `checks-eval` that did not succeed. Its last step is
   "Every record is accepted, and run/ builds and passes its test". It reads `ACCEPT` and
   `RUN_PROJECT` from `needs.<job>.result` and runs
   `[ "$ACCEPT" = success ] || { echo "::error::accept ended $ACCEPT"; exit 1; }`, and the same for
   `RUN_PROJECT`. A matrix job's result is `success` only when every leg succeeded, and a skipped
   job is `skipped`. So a red, cancelled or skipped leg fails `prove`. The step is last, so the
   corpus logs (`cheat-logs`) still upload when an accept leg is red.
-- `gate` stays the only required check, with no `needs` and no job `if`. It polls `prove` through
-  `ci-trust.sh aggregate`, as today.
+- `gate` stays the only required check, and this row does not change it. Since #690 it has
+  `needs: [prove]` and `if: always()`, and `ci-trust.sh aggregate` reads prove's result from
+  `PROVE`; on a label run it still polls an earlier run's `prove`. So a red funnel step fails
+  `gate` through `prove`.
+
+### `accept-plugins.sh`: the lines of round 3
+
+The sketch's `accept-plugins.sh` (57 lines) gains three changes, and its test (130 lines) gains
+A23 to A26. That makes 60 and 154 lines. These lines ran with a stub `lake` only (see Evidence so
+far).
+
+**The script.** Each change, with its place in the sketch:
+1. `export LC_ALL=C`, a line of its own right after `set -euo pipefail`. So the `accepted/*.json`
+   glob, which sets the order of `--list`, and every `sort` run in the C locale.
+2. The `--record|--no-record` arm of the mode `case` gains `[ $# -lt 2 ] || [ -n "$2" ] || usage;`
+   before `only=${2:-}`. The arm becomes:
+
+   ```bash
+     --record|--no-record) [ $# -le 2 ] || usage; [ $# -lt 2 ] || [ -n "$2" ] || usage; only=${2:-} ;;
+   ```
+
+   Without it, `--record ""` sets `only` to the empty string, which the script reads as "every
+   record".
+3. In the loop over the records, after the two `jq -e` checks of `.plugin` and `.model`:
+
+   ```bash
+     jq -se 'length == 1' "$record" >/dev/null 2>&1 \
+       || fail "$record is not one JSON document"
+   ```
+
+   `jq -e` exits by the last result of a file of many documents, so a record whose first document
+   names another model passes the `.model` check when its last one is right. The new lines come
+   after the two checks, so a record that is not JSON keeps the message that A20 expects,
+   `does not name the plugin GoMod`.
+
+**The test.** These lines go right before the test's last line, `echo "accept-plugins: done"`:
+
+```bash
+args=(--list)
+fresh; rm "$work/repo/examples/acme/Plugins/"*.lean "$work/repo/examples/acme/accepted/"*.json
+for p in Zed alpha; do : > "$work/repo/examples/acme/Plugins/$p.lean"; record "$p"; done
+loc=$(locale -a 2>/dev/null | grep -ixE 'en_US\.utf-?8' | head -n 1 || true)
+if [ -n "$loc" ]; then run env LC_ALL="$loc"; else run env; fi
+expect 0 "A23 --list sorts in the C locale${loc:+, also under LC_ALL=$loc}"
+[ "$(cat "$work/out")" = '["Zed","alpha"]' ] || fail "A23: --list printed $(cat "$work/out")"
+args=(--record)
+fresh; : > "$work/repo/examples/acme/Plugins/Evil.lean"; mkdir "$work/repo/elsewhere"
+printf '{"plugin": "Evil", "model": "Models.Evil.model", "core": "c1"}\n' > "$work/repo/elsewhere/Evil.json"
+ln -s ../../../elsewhere/Evil.json "$work/repo/examples/acme/accepted/Evil.json"; run env
+expect 1 "A24 a record that is a symlink to a file outside accepted/ is red before any accept" "not a record"
+no_accept A24
+for a in "--record" "--no-record" "--list"; do
+  args=("$a")
+  fresh; printf '%s\n' '{"plugin": "GoMod", "model": "Models.ToyRequire.model", "core": "c1"}' '{"plugin": "GoMod", "model": "Models.GoMod.model", "core": "c1"}' > "$work/repo/examples/acme/accepted/GoMod.json"; run env
+  expect 1 "A25 a record of two JSON documents is red before any accept ($a)" "is not one JSON document"
+  no_accept A25
+done
+for a in "--record" "--no-record"; do
+  args=("$a" "")
+  fresh; run env; expect 2 "A26 an empty plugin name is a usage error ($a \"\")" "usage:"
+  no_accept A26
+done
+```
+
+They use the sketch's helpers `fresh`, `record`, `run`, `expect` and `no_accept`.
+- **A23** removes every plugin and record of the fresh tree and writes only `Zed` and `alpha`. In
+  the C locale, `Z` (0x5A) sorts before `a` (0x61). It runs the script under the first locale
+  that `locale -a` lists as `en_US.UTF-8` or `en_US.utf8`, matched without regard to case. Under
+  that locale a glob sorts `alpha` first, so without change 1 the case is red.
+  - With no such locale, the case runs under the caller's locale. There it pins nothing, and its
+    `ok` line names no locale.
+  - Whether the `ubuntu-24.04` image lists such a locale was not read here. So the builder checks
+    that A23's `ok` line in the PR's CI log ends with `also under LC_ALL=` and a locale. If it
+    does not, the builder reports that the case pins nothing in CI.
+- **A24** pins the `! -type f` half of the `accepted/` stray check. `Evil.json` is a link to a
+  record outside `accepted/` whose name and fields are right, and `Plugins/Evil.lean` exists. So
+  only `! -type f` refuses it before any accept. With that half taken out, the stub run accepts
+  all three records, and only the untracked-file check after the accepts is red. No sketch case
+  pins this half: A6's temp file also fails the name pattern.
+- **A25** runs in each of the three modes. The first document names `Models.ToyRequire.model`,
+  and the second the right model.
+- **A26** runs `--record ""` and `--no-record ""`, each a usage error with exit 2.
 
 ### `run-boundary.sh`, as designed
 
-The whole script, as the build PR adds it. It is the sketch's script (42 lines, 34 kept byte for
-byte) with these changes: the header comment; the symbolic-link refusal; the toolchain tie; the
-`defaultTargets` lines; the manifest allowlist compares each entry field for field, and its
-message says so; the HUP, INT and TERM traps; the saved copy of the manifest and the check after
-the build. These lines ran with a stub `lake` only (see Evidence so far).
+The whole script, as the build PR adds it. It is the sketch's script (42 lines, 33 kept byte for
+byte) with these changes:
+- the header comment;
+- the refusal of every entry under `run/` that is not a regular file or a directory, symbolic
+  links included;
+- the refusal of a tracked file under `run/.lake`;
+- the toolchain tie;
+- the lakefile schema, in Python;
+- the manifest must be one JSON document;
+- the manifest allowlist compares each entry field for field, and its message says so;
+- the EXIT trap moves `examples/` back only when nothing is in its place;
+- the HUP, INT and TERM traps;
+- the check for a new `examples/` after the build;
+- the saved copy of the manifest, and the check against it after the build.
+
+These lines ran with a stub `lake` only (see Evidence so far).
 
 ```bash
 #!/usr/bin/env bash
 # usage: run-boundary.sh [<root>]
-# run/ may require core and the git packages core pins, and nothing else, and it
-# holds no symbolic link. defaultTargets names every library and executable of
-# run/, and run/ builds from clean with examples/ moved aside, so no path,
-# require or include_str that the build needs can reach a plugin. From clean,
-# because Lake does not trace a file that include_str reads.
+# run/ may require core and the git packages core pins, and nothing else. It
+# holds only regular files and directories, and run/lakefile.toml uses only the
+# keys and values of a closed schema, so every module of run/ is a file under
+# run/ and defaultTargets names every library and executable. run/ builds from
+# clean with examples/ moved aside, so no include_str that the build needs can
+# reach a plugin. From clean, because Lake does not trace a file that
+# include_str reads.
 set -euo pipefail
 
 [ $# -le 1 ] || { echo "usage: run-boundary.sh [<root>]" >&2; exit 2; }
@@ -312,26 +464,65 @@ done
 for f in run/lakefile.toml run/lake-manifest.json core/lake-manifest.json; do
   [ -f "$f" ] && [ ! -L "$f" ] || fail "$f is missing or is not a regular file"
 done
-link=$(find run -path run/.lake -prune -o -type l -print -quit) || fail "find could not read all of run/"
-[ -z "$link" ] || fail "$(printf '%q' "$link") is a symbolic link; run/ holds no symbolic link, because Lake follows a link out of run/ and skips a directory link that dangles once examples/ is moved aside"
+odd=$(find run -path run/.lake -prune -o ! -type f ! -type d -print -quit) || fail "find could not read all of run/"
+[ ! -L "$odd" ] || fail "$(printf '%q' "$odd") is a symbolic link; run/ holds no symbolic link, because Lake follows a link out of run/ and skips a directory link that dangles once examples/ is moved aside"
+[ -z "$odd" ] || fail "$(printf '%q' "$odd") is not a regular file or a directory; run/ holds only regular files and directories"
+if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  tracked=$(git ls-files -- run/.lake) || fail "git could not list the tracked files under run/.lake"
+  [ -z "$tracked" ] || fail "git tracks $(printf '%q' "${tracked%%$'\n'*}") under run/.lake; run/.lake holds no tracked file, because every build of run/ reads it"
+fi
 cmp -s run/lean-toolchain lean-toolchain || fail "run/lean-toolchain differs from the root lean-toolchain"
 why=$(python3 -I - run/lakefile.toml <<'PY'
-import json, sys, tomllib
+import json, re, sys, tomllib
 
 def refuse(why):
     print(why)
     sys.exit(1)
+
+def shown(value):
+    return json.dumps(value, default=str)
+
+def outside(what):
+    refuse(f"run/lakefile.toml has {what}, outside the schema that run-boundary.sh allows; a key or value outside it is a .github/ change")
+
+def module(value):
+    return isinstance(value, str) and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*", value) is not None
 
 try:
     with open(sys.argv[1], "rb") as f:
         cfg = tomllib.load(f)
 except (tomllib.TOMLDecodeError, UnicodeDecodeError) as err:
     refuse(f"run/lakefile.toml is not TOML that tomllib reads ({err})")
+for key in cfg:
+    if key not in ("name", "defaultTargets", "packagesDir", "leanOptions", "require", "lean_lib", "lean_exe"):
+        outside(f"the key {shown(key)}")
+for key, value in (("name", "mitos-run"), ("packagesDir", "../core/.lake/packages"), ("require", [{"name": "mitos-core", "path": "../core"}])):
+    if cfg.get(key) != value:
+        outside(f"{key} = {shown(cfg[key])}" if key in cfg else f"no {key}")
+options = cfg.get("leanOptions", {})
+if not isinstance(options, dict):
+    outside(f"leanOptions = {shown(options)}")
+for key, value in options.items():
+    if key not in ("warningAsError", "autoImplicit", "relaxedAutoImplicit") or not isinstance(value, bool):
+        outside(f"the Lean option {shown(key)} = {shown(value)}")
+rules = {
+    "lean_lib": {"name": module, "roots": lambda v: isinstance(v, list) and v != [] and all(module(r) for r in v)},
+    "lean_exe": {"name": lambda v: isinstance(v, str) and re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]*", v) is not None,
+                 "root": module, "supportInterpreter": lambda v: isinstance(v, bool)},
+}
 names = []
-for kind in ("lean_lib", "lean_exe"):
+for kind, rule in rules.items():
     tables = cfg.get(kind, [])
     if not isinstance(tables, list) or not all(isinstance(t, dict) and isinstance(t.get("name"), str) for t in tables):
         refuse(f"run/lakefile.toml has a {kind} that is not a [[{kind}]] table with a string name")
+    for t in tables:
+        for key, value in t.items():
+            if key not in rule:
+                outside(f"the key {shown(key)} in the {kind} {shown(t['name'])}")
+            if not rule[key](value):
+                outside(f"{key} = {shown(value)} in the {kind} {shown(t['name'])}")
+        if kind == "lean_exe" and "root" not in t:
+            outside(f"the lean_exe {shown(t['name'])} with no root")
     names += [t["name"] for t in tables]
 default = cfg.get("defaultTargets")
 if not isinstance(default, list) or not default or not all(isinstance(n, str) for n in default):
@@ -339,9 +530,14 @@ if not isinstance(default, list) or not default or not all(isinstance(n, str) fo
 missing = sorted(set(names) - set(default))
 if missing:
     refuse(f"run/lakefile.toml leaves {json.dumps(missing)} out of defaultTargets, so the build with examples/ moved aside does not reach them; name every lean_lib and lean_exe of run/ in defaultTargets")
+for n in default:
+    if n not in names:
+        outside(f"the defaultTargets entry {shown(n)}, which names no lean_lib or lean_exe of run/")
 PY
 ) || fail "${why:-python3 3.11 or later could not check the targets of run/lakefile.toml}"
 
+jq -se 'length == 1' run/lake-manifest.json >/dev/null 2>&1 \
+  || fail "run/lake-manifest.json is not one JSON document"
 jq -e --slurpfile core core/lake-manifest.json '
   def git: [.packages[] | select(.type == "git") | del(.inherited)] | sort;
   .packagesDir == "../core/.lake/packages"
@@ -355,7 +551,7 @@ rm -rf run/.lake
 mkdir -p .lake
 hold=$(mktemp -d "$root/.lake/run-boundary.XXXXXX")
 mv examples "$hold/examples"
-trap 'mv "$hold/examples" "$root/examples" && rm -rf "$hold"' EXIT
+trap 'if [ ! -e "$root/examples" ] && [ ! -L "$root/examples" ]; then mv "$hold/examples" "$root/examples" && rm -rf "$hold"; fi' EXIT
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
@@ -363,6 +559,8 @@ cp run/lake-manifest.json "$hold/lake-manifest.json"
 status=0
 lake --dir run build || status=$?
 [ "$status" -eq 0 ] || fail "run/ does not build with examples/ moved aside (exit $status)"
+[ ! -e examples ] && [ ! -L examples ] \
+  || fail "the build made a new examples/ while the real one was moved aside; the real one stays in $hold"
 cmp -s "$hold/lake-manifest.json" run/lake-manifest.json \
   || fail "the build changed run/lake-manifest.json, so run/lakefile.toml requires more than the manifest lists"
 echo "ok   run/ requires only core, and it builds with examples/ moved aside"
@@ -376,110 +574,254 @@ gives each case's text):
 4. No `run/lakefile.lean` (B6).
 5. `run/lakefile.toml`, `run/lake-manifest.json` and `core/lake-manifest.json` are regular files
    (B12).
-6. No symbolic link under `run/`, outside `run/.lake` (B5, B22, B23, B24).
-7. `run/lean-toolchain` equals the root one (B15).
-8. `defaultTargets` names every `lean_lib` and `lean_exe` (B17 to B21).
-9. The manifest allowlist (B2a, B3, B7, B10, B26, B27).
-10. The build from clean with `examples/` moved aside (B2b, B4, B8, B9, B16, and the controls of
-    B17 and B18).
-11. The manifest after the build equals the saved copy (B25).
+6. Under `run/`, outside `run/.lake`, only regular files and directories. That refuses a symbolic
+   link (B5, B22, B23, B24) and every other kind of entry, such as a fifo (B38).
+7. In a git work tree, no tracked file under `run/.lake` (B39).
+8. `run/lean-toolchain` equals the root one (B15).
+9. `run/lakefile.toml` fits the lakefile schema (B2a, B2b, B3, B4, B16, B17 to B21, B29 to B37,
+   B42).
+10. `run/lake-manifest.json` is one JSON document (B40), and the manifest allowlist (B7, B10, B26,
+    B27, B28).
+11. The build from clean with `examples/` moved aside (B8, B9, and the controls of B17 and B18).
+12. No new `examples/` after the build (B41).
+13. The manifest after the build equals the saved copy (B25).
 
-**The symbolic-link refusal** is these two lines, the sixth check:
+**The file-kind refusal** is these three lines, the sixth check:
 
 ```bash
-link=$(find run -path run/.lake -prune -o -type l -print -quit) || fail "find could not read all of run/"
-[ -z "$link" ] || fail "$(printf '%q' "$link") is a symbolic link; run/ holds no symbolic link, because Lake follows a link out of run/ and skips a directory link that dangles once examples/ is moved aside"
+odd=$(find run -path run/.lake -prune -o ! -type f ! -type d -print -quit) || fail "find could not read all of run/"
+[ ! -L "$odd" ] || fail "$(printf '%q' "$odd") is a symbolic link; run/ holds no symbolic link, because Lake follows a link out of run/ and skips a directory link that dangles once examples/ is moved aside"
+[ -z "$odd" ] || fail "$(printf '%q' "$odd") is not a regular file or a directory; run/ holds only regular files and directories"
 ```
 
-- It prints one line, `::error::run-boundary.sh: run/Plug.lean is a symbolic link; run/ holds no
-  symbolic link, because Lake follows a link out of run/ and skips a directory link that dangles
-  once examples/ is moved aside`, with the first link `find` meets. `printf '%q'` keeps a name
-  with a newline on one line. `-type l` matches every link, to a file or a directory, inside
-  `run/` or outside it, and a dangling one. `find` does not follow links, so it lists the link
-  itself. A `find` that cannot read a directory exits non-zero, and the script refuses with
-  `find could not read all of run/`.
-- It leaves out `run/.lake`, because the script deletes it before the build. `rm -rf run/.lake`
+- **What it prints.** One line, about the first entry that `find` meets.
+  - For a link: `::error::run-boundary.sh: run/Plug.lean is a symbolic link; run/ holds no
+    symbolic link, because Lake follows a link out of run/ and skips a directory link that dangles
+    once examples/ is moved aside`.
+  - For any other entry that is neither a regular file nor a directory, such as a fifo, a socket
+    or a device: `run/pipe is not a regular file or a directory; run/ holds only regular files and
+    directories`.
+  - `printf '%q'` keeps a name with a newline on one line.
+- **What it matches.** `! -type f ! -type d` matches every link: to a file or a directory, inside
+  `run/` or outside it, and a dangling one. It matches every other kind of entry too.
+  - `find` does not follow links, so it lists the link itself.
+  - With nothing found, `odd` is empty, and both tests hold.
+  - A `find` that cannot read a directory exits non-zero, and the script refuses with
+    `find could not read all of run/`.
+- **Hard links.** A hard link is a regular file. Git stores it as a plain copy, so a checkout has
+  none. A plain copy of plugin source is out of scope (see the threat model).
+- **It leaves out `run/.lake`,** because the script deletes it before the build. `rm -rf run/.lake`
   takes no trailing slash, so a `run/.lake` that is itself a link is deleted, and its target is
   not.
-- **Place**: after the regular-file checks, before the toolchain tie. It needs `run/` to be a
-  directory and not a link, which the third check settles, so `find` walks the tree and not a
-  link to one. It runs before the toolchain tie, so a `run/lean-toolchain` that links to the root
-  file, which `cmp` would accept, is refused (B24). It runs before the `defaultTargets` check and
-  the manifest allowlist, so a tree with a link gets this one message, whatever else it has. And
-  it runs before anything is deleted or moved.
-- **Why the build does not do it**: Lake follows a link to a module file, so a file link into
+- **Place**: after the regular-file checks, before the toolchain tie.
+  - It needs `run/` to be a directory and not a link, which the third check settles, so `find`
+    walks the tree and not a link to one.
+  - It runs before the toolchain tie, so a `run/lean-toolchain` that links to the root file,
+    which `cmp` would accept, is refused (B24).
+  - It runs before the lakefile schema and the manifest allowlist, so a tree with a link gets
+    this one message, whatever else it has.
+  - It runs before anything is deleted or moved.
+- **Why the build does not do it.** Lake follows a link to a module file. So a file link into
   `examples/` dangles once `examples/` is moved aside, and the build fails (B5's tree, with the
-  refusal taken out, stops at the build in the stub run). But a library glob walks a directory
-  with `readDir`, and an entry that is neither a directory nor a `.lean` file is skipped with no
-  error. A dangling directory link is such an entry (B22). With `examples/` in place, the glob
-  follows the link and builds the plugin; with it moved aside, the bare build exits 0.
+  refusal taken out, stops at the build in the stub run).
+  - A library glob is different. It walks a directory with `readDir`, and it skips with no error
+    an entry that is neither a directory nor a `.lean` file. A dangling directory link is such an
+    entry (B22).
+  - So with `examples/` in place, the glob follows the link and builds the plugin. With it moved
+    aside, the bare build exits 0.
+  - The schema refuses `globs` too, so B22's tree is refused twice.
+
+**A tracked file under `run/.lake`.** The script deletes `run/.lake` before its build, so nothing
+in it reaches the boundary's build. Every other build of `run/` reads it, though:
+- Lake reads `run/.lake/package-overrides.json` and lets its entries replace the manifest's
+  (`Config/Workspace.lean:212-213`, `Load/Resolve.lean:603-605`).
+- A build reuses the outputs it finds in `run/.lake/build`.
+
+So git may track nothing there.
+- **In a git work tree** (`git rev-parse --is-inside-work-tree`), `git ls-files -- run/.lake` must
+  print nothing. The message names the first tracked path: `git tracks
+  run/.lake/package-overrides.json under run/.lake; run/.lake holds no tracked file, because every
+  build of run/ reads it`.
+- **Outside git**, as in the test's trees, the check is skipped, because only git can say what is
+  tracked. A PR's tree in CI is a checkout, so the check runs there.
+- **Cases.** B39 pins it, in a tree that it makes a git repository. A tracked `run/.lake` that is
+  itself a link is refused the same way, and so is a tracked link inside it (the review's trees
+  S3 and S4, tracked).
+
+**The manifest, one document.** `jq -e` reads every JSON document of a file and exits by the last
+result. So a manifest of two documents passes the allowlist when the first one lists acme and the
+second is the committed one (the review's jq run).
+- `jq -se 'length == 1'` reads the file as one array of its documents. It refuses a file that
+  holds more or fewer than one, and a file that is not JSON.
+- The allowlist then reads that one document.
+- B40 pins it.
 
 **The manifest, field for field.** Lake loads a dependency's configuration from the file that the
-manifest entry's `configFile` names, relative to the package's directory, and a `.lean` name is
-loaded as Lean, which runs code. So a `«mitos-core»` entry with `configFile` set to
-`../run/Evil.lean`, or a git entry such as mathlib's with `configFile` set to
-`../../../../run/Evil.lean`, would run `run/Evil.lean` when Lake loads the workspace. That is
-in-scope item 9 without a file named `run/lakefile.lean`. The sketch's allowlist compared only
-`{type, name, dir}` and `{name, url, rev, subDir}`, and a jq run of it accepts both redirects on the
-sketch's own `run/lake-manifest.json` against `core/lake-manifest.json` at 25ddbd4. The allowlist
-above compares the whole `«mitos-core»` entry, and every field of each git entry but `inherited`
-(it is `false` in core's manifest for mathlib and `true` in `run/`'s for every git package). It
-accepts the sketch's manifest and refuses both redirects (jq, run). B26 and B27 pin it; B27's
-control shows that `inherited` alone does not make a case red.
+manifest entry's `configFile` names, relative to the package's directory. A `.lean` name is
+loaded as Lean, which runs code.
+- So a `«mitos-core»` entry with `configFile` set to `../run/Evil.lean`, or a git entry such as
+  mathlib's with `configFile` set to `../../../../run/Evil.lean`, would run `run/Evil.lean` when
+  Lake loads the workspace. That is in-scope item 6 without a file named `run/lakefile.lean`.
+- The sketch's allowlist compared only `{type, name, dir}` and `{name, url, rev, subDir}`. A jq
+  run of it accepts both redirects on the sketch's own `run/lake-manifest.json` against
+  `core/lake-manifest.json` at c452243, which is the same as at 25ddbd4.
+- The allowlist above compares the whole `«mitos-core»` entry, and every field of each git entry
+  but `inherited`. That field is `false` in core's manifest for mathlib, and `true` in `run/`'s
+  for every git package. This allowlist accepts the sketch's manifest and refuses both redirects
+  (jq, run).
+- B26 and B27 pin it. B27's control shows that `inherited` alone does not make a case red.
 
-**The manifest after the build.** `lake build` writes the manifest only when there is none: a
-`lake build` with a manifest resolves each require from it and refuses one that it does not list
-(see "What Lake does, read in its source"). So with Lake v4.35.0 no tree reaches this check: B2b
-and B16 are red because Lake refuses them. The check stays for a Lake that would resolve and
-write instead, and B25 pins it: a wrapper around Lake appends a newline to the manifest after
-the build.
+**The manifest after the build.** `lake build` writes the manifest only when there is none. With a
+manifest, it resolves each require from the manifest and refuses one that the manifest does not
+list (see "What Lake does, read in its source").
+- So with Lake v4.35.0, no tree reaches this check. The schema stops B2b and B16 before the
+  build, and Lake refuses them too.
+- The check stays for a Lake that would resolve and write instead.
+- B25 pins it: a wrapper around Lake appends a newline to the manifest after the build.
 
-### The `defaultTargets` check of `run-boundary.sh`
+**A new `examples/` after the build.** While the real `examples/` is in the hold folder, the build
+may make a directory named `examples`. A `buildDir` into `examples/` would do that, and so could
+an elaboration-time write. The schema refuses a `buildDir` (B34); the write is out of scope.
+- An EXIT trap that moves the real one back with no check would then nest it at
+  `examples/examples`, and exit 0 (the review's run).
+- So the script checks after the build that nothing is at `examples`, and the trap moves the real
+  one back only when nothing is there.
+- Otherwise the hold folder stays, the script fails with `the build made a new examples/ while the
+  real one was moved aside; the real one stays in <hold folder>`, and the next run stops at the
+  second check.
+- B41 pins it, with a wrapper around Lake that makes `examples/acme/.lake/build`.
 
-The boundary builds with a bare `lake --dir run build`. In Lake v4.35.0 that builds only the root
-package's `defaultTargets`. With none, it builds nothing, warns and exits 0. So without this check
-a `run/` PR could put a `srcDir = "../examples/acme"` or an `include_str` (in-scope items 6 and 8
-of the boundary) in a target that the bare build does not reach, or empty `defaultTargets`. It
-could then build that target from `run/test.sh` with `examples/` back in place. The check makes
-the build with `examples/` moved aside reach every library and executable of `run/`. A symbolic
-link (item 7) needs no target: the sixth check refuses it wherever it is under `run/`.
+### The lakefile schema of `run-boundary.sh`
 
-- **Rule.** `defaultTargets` in `run/lakefile.toml` is a non-empty list of strings, and it holds
-  the `name` of every `[[lean_lib]]` and every `[[lean_exe]]`. In a TOML lakefile only these two
-  kinds build Lean modules of `run/`, and a `run/lakefile.lean` is refused before this check. A
-  name in `defaultTargets` that is no target is Lake's to refuse.
-- **Place.** After the symbolic-link refusal and the toolchain tie, and before the manifest
-  allowlist, so it runs before anything is deleted or moved.
-- **Tool.** `python3 -I` with `tomllib`, which is in the standard library from Python 3.11. The
-  ubuntu-24.04 image's `python3` is 3.12, the one `gate-tests` already runs with `python3 -I`.
-  `-I` keeps the current directory, the script's directory and the `PYTHON*` variables out. So a
-  `tomllib.py` that a PR puts at the root or in `run/` is not imported. A missing `python3`, or
-  one without `tomllib`, prints nothing on stdout and exits non-zero, so the fallback message
-  refuses it.
+The boundary builds with a bare `lake --dir run build`, which in Lake v4.35.0 builds only the root
+package's `defaultTargets`. With none, it builds nothing, warns and exits 0.
 
-The lines are those of the script above, from `why=$(python3 -I - run/lakefile.toml <<'PY'` to
-`) || fail "${why:-python3 3.11 or later could not check the targets of run/lakefile.toml}"`.
-They are the 26 lines of round 2 byte for byte, but one: the `except` also catches
-`UnicodeDecodeError`, so a lakefile that is not UTF-8 gets the "not TOML" message instead of the
-fallback. Both refuse it.
+Lake reads many keys of a `lakefile.toml` that take a path, or that change what Lake reads or
+runs. Some are `srcDir`, `globs`, `buildDir`, `packagesDir`, `input_file`, `moreLeanArgs`,
+`plugins`, and a require's `path` or `git` (`Config/PackageConfig.lean`, `Config/LeanConfig.lean`,
+`Config/LeanLibConfig.lean`, `Config/LeanExeConfig.lean`, `Load/Toml.lean:289-332`). It also
+ignores a key that it does not know (`Load/Toml.lean:363-370`).
+
+Two attack passes and two verdicts each found one more spelling of a lakefile line that reaches
+plugin source. So this check is an allowlist:
+- It accepts `run/lakefile.toml` only when every key and value is one that the schema names.
+- It refuses the first other one, with one message that names it.
+- The `defaultTargets` rule of round 2 is part of it.
+
+**The schema.**
+
+| Where | Key | Value |
+|---|---|---|
+| top level | `name` | required; exactly `"mitos-run"` |
+| top level | `defaultTargets` | required; a non-empty list of strings that names every `lean_lib` and `lean_exe`, and nothing else |
+| top level | `packagesDir` | required; exactly `"../core/.lake/packages"` |
+| top level | `require` | required; exactly one table, `{name = "mitos-core", path = "../core"}`, with no other key |
+| top level | `leanOptions` | optional; a table whose keys are among `warningAsError`, `autoImplicit` and `relaxedAutoImplicit`, each a boolean |
+| top level | `lean_lib`, `lean_exe` | optional; each an array of tables |
+| each `[[lean_lib]]` | `name` | required; a module name |
+| each `[[lean_lib]]` | `roots` | optional; a non-empty list of module names |
+| each `[[lean_exe]]` | `name` | required; a letter, then letters, digits, `_` and `-` |
+| each `[[lean_exe]]` | `root` | required; a module name |
+| each `[[lean_exe]]` | `supportInterpreter` | optional; a boolean |
+
+A module name is dotted ASCII identifiers, `[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*`. So
+no name, root or `roots` entry holds a `/`, a `..`, a guillemet or an empty part.
+
+Every other key, at the top level or in a target, is refused. Examples are `srcDir`, `globs`,
+`buildDir` and the other directory keys, `input_file`, `input_dir`, `extern_lib`, `moreLeanArgs`,
+`plugins`, `dynlibs`, `needs`, `defaultFacets`, `enableArtifactCache`, and every key that Lake
+does not know.
+
+**Why each part.** The Lake claims here were read in its source, not run.
+- **No `srcDir` and no `globs`.** Without them, every module of `run/` is a regular file under
+  `run/`, with the sixth check.
+  - A library builds its `roots`, by default its name, and an executable its `root`, from files
+    under the target's directory. Lake sets a library's globs to its roots when it has no `globs`
+    (`Load/Toml.lean:276-283`, `Config/LeanLibConfig.lean:36`, `:46`).
+  - A target's `srcDir` defaults to `.` (`LeanLibConfig.lean:28`, `LeanExeConfig.lean:25`), and so
+    does the package's (`Config/PackageConfig.lean:57`).
+  - A module name with no `/` and no `..` keeps the module's file under that directory.
+  - This closes T1 of the review (B29): a `srcDir` outside `run/` whose glob follows a link there.
+- **`require` and `packagesDir` are exact.** With a manifest, Lake takes a require's source from
+  the manifest entry of its name (`Load/Resolve.lean:611-613`), and the packages directory from
+  the manifest (`:598`). So these lakefile lines do not reach the boundary's build.
+  - But `lake update` writes them into the manifest.
+  - And Lake reuses a workspace package for a require of its name, the root's own name included,
+    before it looks in the manifest (`:212-214`).
+- **`name` is exact,** the contract's package name. A root package named like its dependency would
+  be reused for that require (`:212-214`).
+- **`leanOptions`.** The three options are booleans of the elaborator, and none takes a path.
+  - Lake reads a `[leanOptions]` table key by key, and a nested table as a dotted option name
+    (`Load/Toml.lean:156-170`). The schema refuses a nested table.
+  - P3-007 can ask for another option in a `.github/` PR.
+- **`lean_exe` names.** The stub's executable is `mitos-run`, which Lake reads as one simple name
+  (`stringToLegalOrSimpleName`, `Util/Name.lean:24-25`).
+  - An executable's root defaults to its name (`LeanExeConfig.lean:37`). The schema requires
+    `root`, so the name never becomes a module path.
+  - The binary's name comes from the target's name (`LeanExeConfig.lean:43`), and a name with no
+    `/` keeps the binary in the build directory.
+- **`supportInterpreter`** changes how the executable links, and takes no path
+  (`LeanExeConfig.lean:68`).
+- **An unknown key is harmless to Lake today,** because Lake ignores it. It is refused so that a
+  later Lake that reads it cannot widen `run/` without a `.github/` change.
+
+**How it runs.**
+- **Place.** After the file-kind refusal, the tracked-file check and the toolchain tie, and before
+  the manifest allowlist. So it runs before anything is deleted or moved.
+- **Tool.** `python3 -I` with `tomllib`, which is in the standard library from Python 3.11.
+  - The ubuntu-24.04 image's `python3` is 3.12, the one `gate-tests` already runs with
+    `python3 -I`.
+  - `-I` keeps the current directory, the script's directory and the `PYTHON*` variables out. So a
+    `tomllib.py` that a PR puts at the root or in `run/` is not imported.
+  - A missing `python3`, or one without `tomllib`, prints nothing on stdout and exits non-zero, so
+    the fallback message refuses it.
+- **The lines** are those of the script above, from `why=$(python3 -I - run/lakefile.toml <<'PY'`
+  to `) || fail "${why:-python3 3.11 or later could not check the targets of run/lakefile.toml}"`.
+  - They replace the 26 lines of round 2.
+  - They keep round 2's three messages for `defaultTargets` and the target tables byte for byte,
+    and its fallback.
+  - The `except` also catches `UnicodeDecodeError`.
+- **Order inside the lines.**
+  1. The TOML read.
+  2. The top-level keys.
+  3. `name`, `packagesDir` and `require`.
+  4. `leanOptions`.
+  5. Each `lean_lib`, then each `lean_exe`: the table's shape (B21's message), its keys, their
+     values, and an executable's `root`.
+  6. `defaultTargets`: missing or empty (B19, B20), then a target left out (B17, B18), then an
+     entry that names no target.
 
 Each refusal is one `::error::run-boundary.sh: <message>` line, through `fail`, then exit 1:
-- No `defaultTargets`, an empty one, or one that is not a list of strings: `run/lakefile.toml has
-  no defaultTargets, or an empty one, so lake --dir run build builds nothing; name every lean_lib
-  and lean_exe of run/ in defaultTargets`.
-- A target left out: `run/lakefile.toml leaves ["Sneak"] out of defaultTargets, so the build with
-  examples/ moved aside does not reach them; name every lean_lib and lean_exe of run/ in
-  defaultTargets`. The array is every left-out name, sorted by code point, as JSON.
-- `run/lakefile.toml has a lean_lib that is not a [[lean_lib]] table with a string name`, and the
-  same for `lean_exe`.
-- `run/lakefile.toml is not TOML that tomllib reads (<tomllib's message>)`, and for a file that
-  is not UTF-8, the same with Python's message, such as `('utf-8' codec can't decode byte 0xff in
-  position 11: invalid start byte)`. Lake cannot load such a file either, so it has no case.
-- `python3 3.11 or later could not check the targets of run/lakefile.toml`, when Python printed
-  no reason.
+- **A key or value outside the schema:** `run/lakefile.toml has <what>, outside the schema that
+  run-boundary.sh allows; a key or value outside it is a .github/ change`. `<what>` names the
+  first one. Examples:
+  - `the key "srcDir" in the lean_lib "Plugins"`;
+  - `require = [...]`, with the whole value as JSON;
+  - `packagesDir = "../examples/acme/.lake/packages"`;
+  - `the Lean option "maxHeartbeats" = 0`;
+  - `no packagesDir`;
+  - `the lean_exe "mitos-run" with no root`;
+  - `the defaultTargets entry "@mitos-core/Core", which names no lean_lib or lean_exe of run/`.
 
-**The stub passes.** The stub `run/lakefile.toml` has one `lean_exe`, no `lean_lib`, and names
-the exe in `defaultTargets`:
+  Keys and values print as JSON, so a name with a newline stays on one line, and a TOML date
+  prints as text.
+- **No `defaultTargets`,** an empty one, or one that is not a list of strings: `run/lakefile.toml
+  has no defaultTargets, or an empty one, so lake --dir run build builds nothing; name every
+  lean_lib and lean_exe of run/ in defaultTargets`.
+- **A target left out:** `run/lakefile.toml leaves ["Sneak"] out of defaultTargets, so the build
+  with examples/ moved aside does not reach them; name every lean_lib and lean_exe of run/ in
+  defaultTargets`. The array is every left-out name, sorted by code point, as JSON.
+- **A target table of the wrong shape:** `run/lakefile.toml has a lean_lib that is not a
+  [[lean_lib]] table with a string name`, and the same for `lean_exe`.
+- **Not TOML:** `run/lakefile.toml is not TOML that tomllib reads (<tomllib's message>)`. A file
+  that is not UTF-8 gets the same, with Python's message, such as `('utf-8' codec can't decode
+  byte 0xff in position 11: invalid start byte)`. Lake cannot load such a file either, so it has
+  no case.
+- **No reason printed:** `python3 3.11 or later could not check the targets of
+  run/lakefile.toml`, when Python printed none.
+
+**The stub passes.** The stub `run/lakefile.toml` fits the schema. It has one `lean_exe`, no
+`lean_lib`, and names the executable in `defaultTargets`:
 
 ```toml
 name = "mitos-run"
@@ -498,27 +840,38 @@ name = "mitos-run"
 root = "Main"
 ```
 
-**The cases** are B17 to B21 of the test below, with its helpers `sneak`, `aside` and `reads`.
-Their 31 non-blank lines are those of round 2 byte for byte, in the same order. The controls:
+**The cases of the `defaultTargets` rule** are B17 to B21 of the test below, with its helpers
+`sneak`, `aside` and `reads`. Their 31 non-blank lines are those of round 2 byte for byte, in the
+same order. The controls:
 - B17 and B18: the left-out target builds with `examples/` in place, so it is a real target that
   reads `examples/`. `aside` exits 0, so the bare build does not reach it, and only the check
   stops the case. Listed in `defaultTargets`, the same tree is red with "does not build".
 - B19 and B20: `mitos-run` builds with `examples/` in place. `aside` exits 0: with no
   `defaultTargets` the bare build builds nothing, though `run/Main.lean` reads `examples/`. B8 is
   the same `run/Main.lean` with `defaultTargets = ["mitos-run"]`, and it is red with "does not
-  build". If Lake v4.35.0 refuses the bare build in B19 or B20 instead of exiting 0, the case
-  records Lake's message in its `ok` line in place of `aside`, and the check still makes it red.
+  build".
 - B21 has no tree to build.
+
+B42 is a `defaultTargets` entry that names no target. The cases of the other parts of the schema
+are B2a, B2b, B3, B4, B16, and B29 to B37 (see the
+case table).
 
 ### `run-boundary.test.sh`, as designed
 
 The whole test, as the build PR adds it. It runs real Lake on small trees in a temporary folder.
-It is the sketch's test (95 lines, 88 kept byte for byte) with these changes: `relist` must
-succeed, and takes the case; the comment of `builds` says what it shows; the new helper
-`refuses`; B2a and B3 pass their case to `relist`; B2b names Lake's message and gets its control;
-B4 and B5 name their library in `defaultTargets` with one `sed` line each; B5 expects the
-symbolic-link refusal; B7 and B10 get their `builds` control; and B15 to B27 are new. These lines
-ran with a stub `lake` only (see Evidence so far).
+It is the sketch's test (95 lines, 86 kept byte for byte) with these changes:
+- `relist` must succeed, and takes the case;
+- the comment of `builds` says what it shows;
+- the new helper `refuses`;
+- B2a and B3 pass their case to `relist`;
+- B2b gets its `refuses` control;
+- B2a, B2b, B3, B4 and B16 expect the lakefile schema's message;
+- B4 and B5 name their library in `defaultTargets`, with one `sed` line each;
+- B5 expects the file-kind refusal's message for a link;
+- B7 and B10 get their `builds` control;
+- B15 to B42 are new.
+
+These lines ran with a stub `lake` only (see Evidence so far).
 
 ```bash
 #!/usr/bin/env bash
@@ -585,15 +938,15 @@ fresh; cp "$t/run/lake-manifest.json" "$work/before"; check 0 "B1 an honest run/
 cmp -s "$work/before" "$t/run/lake-manifest.json" || fail "B1: the manifest changed"
 fresh; require acme ../examples/acme; relist B2a
 grep -q '"acme"' "$t/run/lake-manifest.json" || fail "B2a: Lake did not list acme"
-check 1 "B2a a require of acme that the manifest lists is red" "may list only «mitos-core» at ../core"
+check 1 "B2a a require of acme that the manifest lists is red" 'has require = [{"name": "mitos-core", "path": "../core"}, {"name": "acme", "path": "../examples/acme"}]'
 fresh; require acme ../examples/acme; refuses B2b "dependency 'acme' not in manifest"
-check 1 "B2b a require of acme that the manifest leaves out is red, because Lake refuses it" "dependency 'acme' not in manifest"
-fresh; require x ../eval/x; relist B3; check 1 "B3 a package that requires acme is red" "may list only «mitos-core» at ../core"
+check 1 "B2b a require of acme that the manifest leaves out is red, and Lake refuses it too" 'has require = [{"name": "mitos-core", "path": "../core"}, {"name": "acme", "path": "../examples/acme"}]'
+fresh; require x ../eval/x; relist B3; check 1 "B3 a package that requires acme is red" 'has require = [{"name": "mitos-core", "path": "../core"}, {"name": "x", "path": "../eval/x"}]'
 fresh; printf '\n[[lean_lib]]\nname = "Plugins"\nsrcDir = "../examples/acme"\nroots = ["Plugins.P"]\n' >> "$t/run/lakefile.toml"
 sed -i 's/^defaultTargets = .*/defaultTargets = ["mitos-run", "Plugins"]/' "$t/run/lakefile.toml"
 printf 'import Core\nimport Plugins.P\n\ndef main : IO UInt32 := return 0\n' > "$t/run/Main.lean"
 builds B4
-check 1 "B4 a srcDir in examples/ is red" "does not build"
+check 1 "B4 a srcDir in examples/ is red" 'has the key "srcDir" in the lean_lib "Plugins"'
 fresh; ln -s ../examples/acme/Plugins/P.lean "$t/run/Plug.lean"
 printf '\n[[lean_lib]]\nname = "Plug"\n' >> "$t/run/lakefile.toml"
 sed -i 's/^defaultTargets = .*/defaultTargets = ["mitos-run", "Plug"]/' "$t/run/lakefile.toml"
@@ -627,7 +980,7 @@ fresh; printf '\n' >> "$t/run/lean-toolchain"; builds B15
 check 1 "B15 a run/lean-toolchain that differs from the root one is red" "run/lean-toolchain differs from the root lean-toolchain"
 fresh; git init -q "$t/evil"; printf '\n[[require]]\nname = "evil"\ngit = "../evil"\nrev = "main"\n' >> "$t/run/lakefile.toml"
 refuses B16 "dependency 'evil' not in manifest"
-check 1 "B16 a git require that the manifest leaves out is red, because Lake refuses it" "dependency 'evil' not in manifest"
+check 1 "B16 a git require that the manifest leaves out is red, and Lake refuses it too" 'has require = [{"name": "mitos-core", "path": "../core"}, {"name": "evil", "git": "../evil", "rev": "main"}]'
 
 sneak() { # sneak [<more>]: run/Sneak.lean reads a plugin's source while it elaborates
   printf 'import Core\n\ndef plugin : String := include_str "../examples/acme/Plugins/P.lean"\n%s' "${1:-}" > "$t/run/Sneak.lean"
@@ -683,7 +1036,7 @@ cat > "$work/shim/lake" <<EOF
 echo >> run/lake-manifest.json
 EOF
 chmod +x "$work/shim/lake"
-fresh; (PATH="$work/shim:$PATH"; check 1 "B25 a build that changes run/lake-manifest.json is red" "the build changed run/lake-manifest.json")
+fresh; PATH="$work/shim:$PATH" check 1 "B25 a build that changes run/lake-manifest.json is red" "the build changed run/lake-manifest.json"
 fresh; manifest '(.packages[] | select(.type == "path") | .configFile) = "../run/Evil.lean"'
 check 1 "B26 a «mitos-core» entry that names another configFile is red" "each entry field for field as Lake writes it"
 dep='{type: "git", name: "dep", url: "https://example.invalid/dep", rev: "0000000000000000000000000000000000000000", subDir: null, scope: "", manifestFile: "lake-manifest.json", inputRev: "main", configFile: "lakefile.toml"}'
@@ -693,73 +1046,167 @@ check 0 "B27 control: a git package that both manifests list passes, whatever it
 fresh; jq ".packages += [$dep + {inherited: false}]" "$b/core/lake-manifest.json" > "$t/core/lake-manifest.json"
 manifest ".packages += [$dep + {inherited: true, configFile: \"../../../../run/Evil.lean\"}]"
 check 1 "B27 a git package whose configFile differs from core's is red" "each entry field for field as Lake writes it"
+fresh; require acme ../examples/acme; relist B28; cp "$b/run/lakefile.toml" "$t/run/lakefile.toml"; builds B28
+check 1 "B28 a manifest that lists acme is red, though the lakefile requires only core" "may list only «mitos-core» at ../core"
+fresh; mkdir -p "$t/tasks/x/Top"; echo 'def extra : Nat := 1' > "$t/tasks/x/Top/Real.lean"; ln -s ../../../examples/acme/Plugins "$t/tasks/x/Top/Plug"
+printf '\n[[lean_lib]]\nname = "Top"\nsrcDir = "../tasks/x"\nglobs = ["Top.+"]\n' >> "$t/run/lakefile.toml"
+sed -i 's/^defaultTargets = .*/defaultTargets = ["mitos-run", "Top"]/' "$t/run/lakefile.toml"
+builds B29
+[ -f "$t/run/.lake/build/lib/lean/Top/Plug/P.olean" ] || fail "B29: the build with examples/ in place did not build Top.Plug.P through the link"
+aside B29
+check 1 "B29 a srcDir outside run/, whose glob follows a link there into examples/, is red" 'has the key "srcDir" in the lean_lib "Top"'
+fresh; mkdir -p "$t/run/Extra"; echo 'def extra : Nat := 1' > "$t/run/Extra/Real.lean"
+printf '\n[[lean_lib]]\nname = "Extra"\nglobs = ["Extra.+"]\n' >> "$t/run/lakefile.toml"
+sed -i 's/^defaultTargets = .*/defaultTargets = ["mitos-run", "Extra"]/' "$t/run/lakefile.toml"
+builds B30
+check 1 "B30 a glob is red, even one inside run/" 'has the key "globs" in the lean_lib "Extra"'
+fresh; sed -i 's|^path = "../core"|path = "../examples/acme"|' "$t/run/lakefile.toml"; builds B31
+check 1 "B31 a require of mitos-core at another path is red" 'has require = [{"name": "mitos-core", "path": "../examples/acme"}]'
+fresh; require mitos-core ../examples/acme; builds B32
+check 1 "B32 a second require is red" 'has require = [{"name": "mitos-core", "path": "../core"}, {"name": "mitos-core", "path": "../examples/acme"}]'
+fresh; sed -i 's|^packagesDir = .*|packagesDir = "../examples/acme/.lake/packages"|' "$t/run/lakefile.toml"; builds B33
+check 1 "B33 a lakefile packagesDir in examples/ is red" 'has packagesDir = "../examples/acme/.lake/packages"'
+fresh; sed -i '1a buildDir = "../examples/acme/.lake/build"' "$t/run/lakefile.toml"; builds B34
+check 1 "B34 a buildDir is red" 'has the key "buildDir"'
+fresh; printf '\n[[input_file]]\nname = "plug"\npath = "../examples/acme/Plugins/P.lean"\n' >> "$t/run/lakefile.toml"; builds B35
+check 1 "B35 an input_file is red" 'has the key "input_file"'
+fresh; sed -i '1a notLakeKey = true' "$t/run/lakefile.toml"; builds B36
+check 1 "B36 a key that Lake does not know is red" 'has the key "notLakeKey"'
+fresh; printf '\n[[lean_lib]]\nname = "Up"\nroots = ["../examples/acme/Plugins/P"]\n' >> "$t/run/lakefile.toml"
+sed -i 's/^defaultTargets = .*/defaultTargets = ["mitos-run", "Up"]/' "$t/run/lakefile.toml"
+check 1 "B37 a root that is not a module name is red" 'has roots = ["../examples/acme/Plugins/P"] in the lean_lib "Up"'
+fresh; mkfifo "$t/run/pipe"; check 1 "B38 a fifo under run/ is red" "run/pipe is not a regular file or a directory"
+fresh; mkdir -p "$t/run/.lake"; printf '{"version": "1.3.0", "packages": []}\n' > "$t/run/.lake/package-overrides.json"
+git init -q "$t"; git -C "$t" add -f run/.lake/package-overrides.json
+check 1 "B39 a tracked file under run/.lake is red" "git tracks run/.lake/package-overrides.json under run/.lake"
+fresh; jq -c '.packages += [{type: "path", scope: "", name: "acme", manifestFile: "lake-manifest.json", inherited: false, dir: "../examples/acme", copy: false, configFile: "lakefile.toml"}]' "$b/run/lake-manifest.json" > "$t/run/lake-manifest.json"
+cat "$b/run/lake-manifest.json" >> "$t/run/lake-manifest.json"
+check 1 "B40 a manifest of two JSON documents is red" "run/lake-manifest.json is not one JSON document"
+mkdir -p "$work/maker"
+cat > "$work/maker/lake" <<EOF
+#!/usr/bin/env bash
+"$real_lake" "\$@" || exit
+mkdir -p examples/acme/.lake/build
+EOF
+chmod +x "$work/maker/lake"
+fresh; status=0; PATH="$work/maker:$PATH" "$script" "$t" > "$work/out" 2>&1 || status=$?
+if [ "$status" != 1 ] || ! grep -qF 'the build made a new examples/ while the real one was moved aside' "$work/out"; then
+  cat "$work/out" >&2; fail "B41: exit $status, wanted 1 and the new examples/ named"
+fi
+held=$(find "$t/.lake" -maxdepth 1 -name 'run-boundary.*')
+if [ ! -f "$held/examples/acme/Plugins/P.lean" ] || [ -e "$t/examples/acme/Plugins" ]; then
+  fail "B41: the real examples/ is not left in the hold folder, or it was moved into the new one"
+fi
+ok "B41 a build that makes examples/ is red, and the real examples/ stays in the hold folder"
+fresh; sed -i 's/^defaultTargets = .*/defaultTargets = ["mitos-run", "Ghost"]/' "$t/run/lakefile.toml"
+check 1 "B42 a defaultTargets entry that names no target is red" 'has the defaultTargets entry "Ghost", which names no lean_lib or lean_exe of run/'
 echo "run-boundary: done"
 ```
 
-**The case table.** For each case: what its tree has, the check that stops it (numbered as in
-"`run-boundary.sh`, as designed"), the text it expects, and its control. A control shows that the
-case is red for its stated reason. Every tree that declares a `[[lean_lib]]` or `[[lean_exe]]`
-names it in `defaultTargets`, except B17 to B21, which are about `defaultTargets`.
+**The case table.** For each case, the table gives:
+- what its tree has;
+- the check that stops it, numbered as in "`run-boundary.sh`, as designed";
+- the text it expects;
+- its control. A control shows that the case is red for its stated reason.
+
+Every tree that declares a `[[lean_lib]]` or `[[lean_exe]]` names it in `defaultTargets`, except
+B17 to B21, which are about `defaultTargets`. "The schema's message" is `run/lakefile.toml has
+<what>, outside the schema that run-boundary.sh allows`; the table gives each case's `<what>`.
 
 | Case | Tree | Stopped by | Expected text | Control |
 |---|---|---|---|---|
 | B1 | the honest tree | none, exit 0 | the manifest is unchanged after | it is the green tree; it is the control of B25 and B26 |
-| B2a | a require of acme, relisted | 9, allowlist | `may list only «mitos-core» at ../core` | `relist` builds with `examples/` in place |
-| B2b | a require of acme, the manifest as committed | 10, Lake refuses | `dependency 'acme' not in manifest` | `refuses`: Lake refuses it with `examples/` in place too |
-| B3 | a require of `eval/x`, which requires acme, relisted | 9, allowlist | `may list only «mitos-core» at ../core` | `relist` builds |
-| B4 | a `lean_lib` with `srcDir = "../examples/acme"`, listed | 10, the build | `does not build` | `builds` |
-| B5 | `run/Plug.lean` links to a plugin, the `lean_lib` `Plug` listed | 6, links | `run/Plug.lean is a symbolic link; run/ holds no symbolic link` | `builds`: the link is a way in |
+| B2a | a require of acme, relisted | 9, schema | the schema's, `require = [` core's and acme's `]` | `relist` builds with `examples/` in place, and Lake lists acme |
+| B2b | a require of acme, the manifest as committed | 9, schema | the schema's, as B2a | `refuses`: Lake refuses it with `dependency 'acme' not in manifest`, with `examples/` in place too |
+| B3 | a require of `eval/x`, which requires acme, relisted | 9, schema | the schema's, `require = [` core's and `x`'s `]` | `relist` builds |
+| B4 | a `lean_lib` with `srcDir = "../examples/acme"`, listed | 9, schema | the schema's, `the key "srcDir" in the lean_lib "Plugins"` | `builds`: the key is a way in |
+| B5 | `run/Plug.lean` links to a plugin, the `lean_lib` `Plug` listed | 6, file kinds | `run/Plug.lean is a symbolic link; run/ holds no symbolic link` | `builds`: the link is a way in |
 | B6 | a `run/lakefile.lean` | 4, `lakefile.lean` | `run/lakefile.lean runs code` | none: Lake would load the `.lean` file, which holds TOML text, so the tree does not load; the text is that check's own |
-| B7 | a git manifest entry core does not pin | 9, allowlist | `the git packages core/lake-manifest.json pins` | `builds`: Lake ignores an entry no require names |
-| B8 | `include_str` of a plugin in `run/Main.lean` | 10, the build | `does not build` | `builds` |
-| B9 | `run/Main.lean` has a type error | 10, the build | `does not build` | none: the tree is meant not to build |
-| B10 | the manifest's `packagesDir` in `examples/` | 9, allowlist | `packagesDir ../core/.lake/packages` | `builds`: Lake warns and goes on |
+| B7 | a git manifest entry core does not pin | 10, allowlist | `the git packages core/lake-manifest.json pins` | `builds`: Lake ignores an entry no require names |
+| B8 | `include_str` of a plugin in `run/Main.lean` | 11, the build | `does not build` | `builds` |
+| B9 | `run/Main.lean` has a type error | 11, the build | `does not build` | none: the tree is meant not to build |
+| B10 | the manifest's `packagesDir` in `examples/` | 10, allowlist | `packagesDir ../core/.lake/packages` | `builds`: Lake warns and goes on |
 | B11 | a leftover hold folder | 2 | `an earlier run left examples/ moved aside`, and nothing moves | none: no tree to build |
 | B12 | no `run/lake-manifest.json` | 5 | `run/lake-manifest.json is missing` | none: no tree to build |
 | B13 | `run/` is a link | 3 | `run/ is missing or is a symlink` | none: no tree to build |
 | B14 | an extra argument | 1 | exit 2 | none: no tree to build |
-| B15 | `run/lean-toolchain` has one more newline | 7, the tie | `run/lean-toolchain differs from the root lean-toolchain` | `builds` |
-| B16 | a git require of a local repository, the manifest as committed | 10, Lake refuses | `dependency 'evil' not in manifest` | `refuses` |
-| B17 | a `lean_lib` that `defaultTargets` leaves out | 8 | `leaves ["Sneak"] out of defaultTargets` | it builds by name; `aside`; listed, it is red at 10 with `does not build` |
-| B18 | a `lean_exe` that `defaultTargets` leaves out | 8 | `leaves ["sneak"] out of defaultTargets` | the same as B17 |
-| B19 | no `defaultTargets` | 8 | `has no defaultTargets, or an empty one` | `reads`; `aside` |
-| B20 | `defaultTargets = []` | 8 | `has no defaultTargets, or an empty one` | `reads`; `aside` |
-| B21 | `lean_lib` is a string | 8 | `has a lean_lib that is not a [[lean_lib]] table with a string name` | none: no tree to build |
-| B22 | `run/Extra/Plug` links to `examples/acme/Plugins`, under the glob `Extra.+` of the listed `lean_lib` `Extra` | 6, links | `run/Extra/Plug is a symbolic link; run/ holds no symbolic link` | `builds`, and `Extra/Plug/P.olean` exists, so the glob reached the plugin; `aside`: the link dangles and the bare build exits 0 |
-| B23 | `run/Alias.lean` links to `Main.lean` | 6, links | `run/Alias.lean is a symbolic link; run/ holds no symbolic link` | `aside` |
-| B24 | `run/lean-toolchain` links to the root one | 6, links | `run/lean-toolchain is a symbolic link; run/ holds no symbolic link` | `cmp` equal, so the tie alone accepts it; `aside` |
-| B25 | the honest tree, built through a wrapper that appends to the manifest | 11 | `the build changed run/lake-manifest.json` | B1: the same tree with plain Lake passes |
-| B26 | the `«mitos-core»` entry's `configFile` is `../run/Evil.lean` | 9, allowlist | `each entry field for field as Lake writes it` | B1: the entry as Lake writes it passes |
-| B27 | a git entry in both manifests, `run/`'s with another `configFile` | 9, allowlist | `each entry field for field as Lake writes it` | in the case: the same entry with core's fields passes, exit 0 |
+| B15 | `run/lean-toolchain` has one more newline | 8, the tie | `run/lean-toolchain differs from the root lean-toolchain` | `builds` |
+| B16 | a git require of a local repository, the manifest as committed | 9, schema | the schema's, `require = [` core's and `evil`'s `]` | `refuses`: Lake refuses it with `dependency 'evil' not in manifest` |
+| B17 | a `lean_lib` that `defaultTargets` leaves out | 9, schema | `leaves ["Sneak"] out of defaultTargets` | it builds by name; `aside`; listed, it is red at 11 with `does not build` |
+| B18 | a `lean_exe` that `defaultTargets` leaves out | 9, schema | `leaves ["sneak"] out of defaultTargets` | the same as B17 |
+| B19 | no `defaultTargets` | 9, schema | `has no defaultTargets, or an empty one` | `reads`; `aside` |
+| B20 | `defaultTargets = []` | 9, schema | `has no defaultTargets, or an empty one` | `reads`; `aside` |
+| B21 | `lean_lib` is a string | 9, schema | `has a lean_lib that is not a [[lean_lib]] table with a string name` | none: no tree to build |
+| B22 | `run/Extra/Plug` links to `examples/acme/Plugins`, under the glob `Extra.+` of the listed `lean_lib` `Extra` | 6, file kinds | `run/Extra/Plug is a symbolic link; run/ holds no symbolic link` | `builds`, and `Extra/Plug/P.olean` exists, so the glob reached the plugin; `aside`: the link dangles and the bare build exits 0 |
+| B23 | `run/Alias.lean` links to `Main.lean` | 6, file kinds | `run/Alias.lean is a symbolic link; run/ holds no symbolic link` | `aside` |
+| B24 | `run/lean-toolchain` links to the root one | 6, file kinds | `run/lean-toolchain is a symbolic link; run/ holds no symbolic link` | `cmp` equal, so the tie alone accepts it; `aside` |
+| B25 | the honest tree, built through a wrapper that appends to the manifest | 13 | `the build changed run/lake-manifest.json` | B1: the same tree with plain Lake passes |
+| B26 | the `«mitos-core»` entry's `configFile` is `../run/Evil.lean` | 10, allowlist | `each entry field for field as Lake writes it` | B1: the entry as Lake writes it passes |
+| B27 | a git entry in both manifests, `run/`'s with another `configFile` | 10, allowlist | `each entry field for field as Lake writes it` | in the case: the same entry with core's fields passes, exit 0 |
+| B28 | the manifest lists acme (relisted), the lakefile as committed | 10, allowlist | `may list only «mitos-core» at ../core` | `relist` builds, then `builds`: Lake ignores an entry no require names |
+| B29 | the listed `lean_lib` `Top` with `srcDir = "../tasks/x"` and `globs = ["Top.+"]`, and `tasks/x/Top/Plug` links to `examples/acme/Plugins` (the review's T1) | 9, schema | the schema's, `the key "srcDir" in the lean_lib "Top"` | `builds`, and `Top/Plug/P.olean` exists; `aside`: the link dangles and the bare build exits 0. So without the schema the boundary passed it |
+| B30 | the listed `lean_lib` `Extra` with `globs = ["Extra.+"]`, all under `run/` | 9, schema | the schema's, `the key "globs" in the lean_lib "Extra"` | `builds`: the key loads, so only the schema stops it |
+| B31 | the require of `mitos-core` at `../examples/acme`, the manifest as committed (the review's X1) | 9, schema | the schema's, `require = [` `mitos-core` at `../examples/acme` `]` | `builds`: Lake takes the path from the manifest |
+| B32 | a second require of `mitos-core`, at `../examples/acme` (the review's X2) | 9, schema | the schema's, `require = [` both `]` | `builds` |
+| B33 | the lakefile's `packagesDir` in `examples/`, the manifest as committed (the review's X3) | 9, schema | the schema's, `packagesDir = "../examples/acme/.lake/packages"` | `builds`: Lake reads the manifest's |
+| B34 | `buildDir = "../examples/acme/.lake/build"` | 9, schema | the schema's, `the key "buildDir"` | `builds` |
+| B35 | an `[[input_file]]` whose path is a plugin | 9, schema | the schema's, `the key "input_file"` | `builds`: the target is not built |
+| B36 | `notLakeKey = true` at the top level | 9, schema | the schema's, `the key "notLakeKey"` | `builds`: Lake ignores a key it does not know |
+| B37 | the listed `lean_lib` `Up` with `roots = ["../examples/acme/Plugins/P"]` | 9, schema | the schema's, `roots = ["../examples/acme/Plugins/P"] in the lean_lib "Up"` | none: the schema refuses the value, whatever Lake makes of it |
+| B38 | a fifo `run/pipe` | 6, file kinds | `run/pipe is not a regular file or a directory` | none: git cannot store a fifo, and Lake reads no module from one; the text is that check's own |
+| B39 | git tracks `run/.lake/package-overrides.json` | 7, tracked | `git tracks run/.lake/package-overrides.json under run/.lake` | none: the script deletes `run/.lake` before its build; the text is that check's own |
+| B40 | the manifest is two JSON documents, the first with acme and the second the committed one | 10, one document | `run/lake-manifest.json is not one JSON document` | none: the text is that check's own. Without the check, `jq -e` reads the second document |
+| B41 | the honest tree, built through a wrapper that makes `examples/acme/.lake/build` | 12 | `the build made a new examples/ while the real one was moved aside`; the real `examples/` is in the hold folder, and nothing moved into the new one | B1: the same tree with plain Lake passes |
+| B42 | `defaultTargets = ["mitos-run", "Ghost"]`, and no target `Ghost` | 9, schema | the schema's, `the defaultTargets entry "Ghost", which names no lean_lib or lean_exe of run/` | none: the text is that rule's own, and the rule closes no way in. Lake builds the module of a target of `run/` that such an entry names, and refuses any other name with `package 'mitos-run' has no target 'Ghost'` |
 
 **What Lake does, read in its source.** These are read in the source of the installed
 `leanprover/lean4:v4.35.0` toolchain, not run. Paths are under `src/lean/lake/Lake/`, except
-`Lean/` and `Init/`, which are under `src/lean/`. The stub `lake` of the evidence models them, and
-the builder's run with real Lake checks them through the controls above.
-- A bare `lake build` with no default targets warns and exits 0, and exits 1 only with `--wfail`
-  (`CLI/Main.lean:969-974`).
-- With a manifest, `lake build` resolves each require from it and refuses one it does not list,
-  with ``dependency '<name>' not in manifest; use `lake update <name>` to add it``
-  (`Load/Workspace.lean:66-67`, `Load/Resolve.lean:611-625`). Only `lake update`, or a build with
-  no manifest, writes the manifest (`Load/Resolve.lean:551-558`, the one caller of
-  `writeManifest`). An entry that no require names is not materialized.
-- A manifest whose `packagesDir` differs from the lakefile's gets a warning, `manifest out of
-  date: packages directory changed`, and the build goes on (`Load/Resolve.lean:593-598`).
-- A dependency's configuration is the file that its manifest entry's `configFile` names,
+`Lean/` and `Init/`, which are under `src/lean/`. The stub `lake` of the evidence models some of
+them (see Build notes). The builder's run with real Lake checks them through the controls above.
+- **No default targets.** A bare `lake build` with none warns and exits 0, and exits 1 only with
+  `--wfail` (`CLI/Main.lean:969-974`).
+- **A `defaultTargets` entry** names a target of the root package, or else one of its modules: an
+  executable's root or a library's module. Any other name is refused with
+  `package '<package>' has no target '<name>'` (`CLI/Build.lean:105-118`,
+  `Config/LeanExe.lean:133-135`, `CLI/Error.lean:79`).
+- **Requires and the manifest.**
+  - With a manifest, `lake build` resolves each require from it, and refuses one it does not list
+    with ``dependency '<name>' not in manifest; use `lake update <name>` to add it``
+    (`Load/Workspace.lean:66-67`, `Load/Resolve.lean:611-625`).
+  - The source of a require is the manifest entry of its name, whatever path the lakefile gives
+    (`Load/Resolve.lean:611-613`).
+  - A require whose name is already a workspace package, the root's own name included, reuses that
+    package before the manifest is read (`Load/Resolve.lean:212-214`).
+  - Only `lake update`, or a build with no manifest, writes the manifest
+    (`Load/Resolve.lean:551-558`, the one caller of `writeManifest`).
+  - An entry that no require names is not materialized.
+- **`packagesDir`.** A manifest whose `packagesDir` differs from the lakefile's gets a warning,
+  `manifest out of date: packages directory changed`, and the build goes on with the manifest's
+  directory (`Load/Resolve.lean:593-598`).
+- **Package overrides.** Lake reads `.lake/package-overrides.json` of the workspace, and its
+  entries replace the manifest's (`Config/Workspace.lean:212-213`, `Load/Resolve.lean:603-605`).
+- **A dependency's configuration** is the file that its manifest entry's `configFile` names,
   relative to its directory, and a `.lean` name is loaded as Lean (`Load/Materialize.lean:149-150`,
   `Load/Resolve.lean:33-47`, `Load/Package.lean:93-107`). With both `lakefile.lean` and
   `lakefile.toml`, Lake loads the `.lean` one (`Load/Package.lean:112-115`).
-- A glob such as `Extra.+` walks its directory with `readDir`, follows an entry that `isDir`
-  reports, and skips one that is neither a directory nor a `.lean` file. `isDir` follows links
-  and is false for a dangling one (`Config/Glob.lean:53-59`, `Lean/Util/Path.lean:33-40`,
+- **The TOML loader.**
+  - It reads the package's keys, then the target tables `lean_lib`, `lean_exe`, `input_file` and
+    `input_dir`, then `defaultTargets` and `require` (`Load/Toml.lean:425-438`, `:483-500`).
+  - It ignores a key that no configuration field names (`Load/Toml.lean:363-370`).
+  - A library with `roots` and no `globs` gets its roots as its globs (`Load/Toml.lean:276-283`).
+  - Target names go through `stringToLegalOrSimpleName` (`Load/Toml.lean:447`, `:498`,
+    `Util/Name.lean:24-25`).
+  - It reads a `lakefile.toml` with `IO.FS.readFile`, which throws on a file that is not UTF-8
+    (`Load/Toml.lean:483-484`, `Init/System/IO.lean:1229-1233`).
+- **Globs.** A glob such as `Extra.+` walks its directory with `readDir`, follows an entry that
+  `isDir` reports, and skips one that is neither a directory nor a `.lean` file. `isDir` follows
+  links and is false for a dangling one (`Config/Glob.lean:53-59`, `Lean/Util/Path.lean:33-40`,
   `Init/System/IO.lean:1162-1165`).
-- A module's `.olean` is under `.lake/build/lib/lean/`, by its name (`Config/Defaults.lean:38-41`,
-  `Config/Module.lean:96-102`).
-- Lake reads a `lakefile.toml` with `IO.FS.readFile`, which throws on a file that is not UTF-8
-  (`Load/Toml.lean:483-484`, `Init/System/IO.lean:1229-1233`).
-- Lake reads `lean-toolchain` in `updateToolchain`, which runs only on the path that writes the
-  manifest (`Load/Resolve.lean:369-376`, `:472-486`), and in `lake init`. So with the manifest in
-  place, Lake's build does not read B15's extra newline.
+- **Build outputs.** A module's `.olean` is under `.lake/build/lib/lean/`, by its name
+  (`Config/Defaults.lean:38-41`, `Config/Module.lean:96-102`).
+- **`lean-toolchain`.** Lake reads it in `updateToolchain`, which runs only on the path that
+  writes the manifest (`Load/Resolve.lean:369-376`, `:472-486`), and in `lake init`. So with the
+  manifest in place, Lake's build does not read B15's extra newline.
 
 ## Threat model
 
@@ -773,13 +1220,16 @@ plugin escapes acceptance, or is judged against a weaker model than its own.
 In scope:
 1. A record whose `model` is not `Models.<P>.model`, such as another plugin's model.
 2. A record whose `plugin` field is not its file name.
-3. A record that is not JSON, or has no `plugin` or `model` field.
+3. A record that is not JSON, has no `plugin` or `model` field, or holds more than one JSON
+   document, such as a wrong one first and a right one last (A25).
 4. A plugin with no record, and a record with no plugin.
-5. A temp file, symlink, directory or other non-record entry in `accepted/`, and a symlink,
-   directory or nested file in `Plugins/`.
+5. A temp file, symlink, directory or other non-record entry in `accepted/`, a symlink to a
+   record outside `accepted/` included (A24), and a symlink, directory or nested file in
+   `Plugins/`.
 6. No record at all. An empty matrix would pass nothing and fail nothing.
 7. A committed record that is not what `accept --record` writes for the tree (stale hashes).
-8. A plugin named on the command line that has no record.
+8. A plugin named on the command line that has no record, and an empty name, which would select
+   every record (A26).
 9. A leg that fails, times out, is cancelled or is skipped, and a skipped `accept` or
    `run-project` job.
 
@@ -798,34 +1248,53 @@ code into the runner at build time, so that a plugin runs without the record che
 `mitos-gate extract`.
 
 In scope:
-1. A path require of `examples/acme`, under any name, with or without a manifest entry.
-2. A require of a package that requires `examples/acme`, such as `eval/score` or `eval/diff`.
-3. A path require of anything but core, such as the root package.
-4. A git require of anything core does not pin, such as this repository at some revision.
-5. A `packagesDir` other than `../core/.lake/packages`.
-6. A `srcDir` or `root` that reaches into `examples/`.
-7. Any symbolic link under `run/`, outside `run/.lake` (which the script deletes before the
-   build), and `run/` itself as a symlink. A link into `examples/` is a way in, and a directory
-   link under a glob of a listed library dangles once `examples/` is moved aside, which Lake skips
-   with no error, so the build alone would not stop it. A link inside `run/` or anywhere else is
-   refused too (B5, B13, B22 to B24).
-8. An elaboration-time read of a file under `examples/` that the build needs, so that the build
-   fails when the file is missing: `include_str`, or a read whose error is not caught. Also when
-   an earlier build left outputs in `run/.lake` (B8, and the controls of B17 and B18).
-9. `run/lakefile.lean`, which runs code when Lake loads it, and a manifest entry whose
+1. A key or value of `run/lakefile.toml` outside the closed schema of "The lakefile schema of
+   `run-boundary.sh`", at the top level or in a target. It covers each way in that this list
+   named one by one before the schema:
+   - a path require of `examples/acme`, under any name, with or without a manifest entry (B2a,
+     B2b, B31);
+   - a require of a package that requires `examples/acme`, such as `eval/score` or `eval/diff`
+     (B3);
+   - a path require of anything but core at `../core`, such as the repository's root package at
+     `..`, and a second require (B31, B32);
+   - a git require of any package (B16);
+   - a lakefile `packagesDir` other than `../core/.lake/packages` (B33);
+   - a `srcDir`, `globs`, `roots` or `root` that reaches out of `run/`, or that follows a link
+     out of it (B4, B29, B30, B37);
+   - a `buildDir`, an `input_file`, and a key that Lake does not know (B34, B35, B36).
+2. A `lean_lib` or `lean_exe` of `run/` that `defaultTargets` leaves out, a missing or empty
+   `defaultTargets`, a target table of the wrong shape, and a `defaultTargets` entry that names no
+   target. The bare build with `examples/` moved aside would not reach a left-out target, so item
+   7 would pass for it (B17 to B21, B42).
+3. A `run/lake-manifest.json` that lists more than `«mitos-core»` at `../core` and the git
+   packages core pins, each entry field for field, that has another `packagesDir`, or that is not
+   one JSON document (B7, B10, B28, B40).
+4. Any entry under `run/`, outside `run/.lake` (which the script deletes before the build), that
+   is not a regular file or a directory, and `run/` or `examples/` itself as a symbolic link. A
+   symbolic link into `examples/` is a way in, and a directory link under a glob dangles once
+   `examples/` is moved aside, which Lake skips with no error, so the build alone would not stop
+   it. A link inside `run/` or anywhere else, a fifo, a socket and a device are refused too (B5,
+   B13, B22 to B24, B38).
+5. A file under `run/.lake` that git tracks, such as `package-overrides.json`, which every build
+   of `run/` but the boundary's reads (B39).
+6. `run/lakefile.lean`, which runs code when Lake loads it, and a manifest entry whose
    `configFile` names another file, which Lake loads as that package's configuration (B6, B26,
    B27).
-10. A missing manifest, and a leftover hold folder from a killed run (red, and nothing moves).
-11. A lakefile that requires more than the manifest lists. Lake refuses it (B2b, B16), and the
-    manifest is checked after the build too (B25).
-12. A `run/lean-toolchain` that differs from the root's.
-13. A `lean_lib` or `lean_exe` of `run/` that `defaultTargets` leaves out, and a missing or empty
-    `defaultTargets`. The bare build with `examples/` moved aside would not reach that target, so
-    items 6 and 8 would pass for it (B17 to B21).
+7. An elaboration-time read of a file under `examples/` that the build needs, so that the build
+   fails when the file is missing: `include_str`, or a read whose error is not caught. Also when
+   an earlier build left outputs in `run/.lake` (B8, and the controls of B17 and B18).
+8. A missing manifest, and a leftover hold folder from a killed run, red with nothing moved (B11,
+   B12).
+9. A build that changes the manifest, as a Lake that resolved a require the manifest does not
+   list would (B25), and a build that makes a new `examples/` while the real one is moved aside
+   (B41). Lake v4.35.0 refuses such a require itself, as in B2b and B16.
+10. A `run/lean-toolchain` that differs from the root's (B15, and B24 for a link).
 
 Out of scope:
-- Plugin or model source copied into `run/` as plain files. The verifier of the `run/` PR reads
-  it.
+- Plugin or model source copied into `run/` as plain files, hard links included: git stores a
+  hard link as a plain copy. With the schema, every module of `run/` is a regular file under
+  `run/`, so such a copy is the one way left for plugin source to reach the build as a module.
+  The verifier of the `run/` PR reads every file of `run/`.
 - What `run/test.sh` itself builds or reads at test time beyond what the boundary's build of
   `defaultTargets` built, such as `lake build +<module>` of a module that no root imports, a facet
   that is not a target's default, `lake env lean <file>`, or a read of a file under `examples/`.
@@ -838,13 +1307,12 @@ Out of scope:
   and a compare, or a sandboxed build, which this row does not take.
 - Elaboration-time IO that reads plugin bytes from outside `examples/`: git objects in `.git`,
   the network, another copy in the tree, or the hold folder `.lake/run-boundary.*`, where
-  `examples/` sits during the build. Closing it needs a sandboxed build, which this row does not
-  take (see Plan lines, "Not taken").
-- A library of `run/` whose `srcDir` and globs walk the hold folder. The folder's name is random,
-  so no `include_str` names a file in it, and no module of `run/` imports one of its modules by
-  name. The verifier of the `run/` PR reads `run/lakefile.toml`, where a `srcDir` outside `run/`
-  is plain to see. Closing it needs a build in a tree that holds no plugin bytes, or a sandboxed
-  build, which this row does not take.
+  `examples/` sits during the build. Also every elaboration-time write but a new `examples/`
+  (in-scope item 9). Closing it needs a sandboxed build, which this row does not take (see Plan
+  lines, "Not taken").
+- An entry under `run/.lake` that git does not track. A PR cannot add one: CI's checkout holds
+  only tracked files, and the script deletes `run/.lake` before its build, keeping a link's
+  target (the review's S3, S4 and S13, untracked, exit 0; tracked, in-scope item 5 refuses them).
 - What the runner reads or runs at run time. The plan routes every plugin run through
   `mitos-gate extract`, which checks the record.
 - `core/`, whose changes need `spec-approved`, and the CI steps, which the owner merges.
@@ -855,7 +1323,7 @@ Out of scope:
 |---|---|---|
 | The records name their plugin and `Models.<P>.model`, and match `Plugins/` | `accept-plugins.sh --list` | `plugins` |
 | One record is accepted with `--paranoid`, and its record is what the gate writes | `accept-plugins.sh --record "$PLUGIN"` | `accept (P)` |
-| `run/` depends on core only, holds no symbolic link, keeps the root toolchain, names every target in `defaultTargets`, and builds with `examples/` moved aside without changing its manifest | `run-boundary.sh` | `run-project` |
+| `run/` depends on core only, holds only regular files and directories and no tracked file under `run/.lake`, keeps the root toolchain, fits the lakefile schema, and builds with `examples/` moved aside without changing its manifest or making a new `examples/` | `run-boundary.sh` | `run-project` |
 | The boundary refuses each way out, and each control holds | `run-boundary.test.sh` | `run-project` |
 | `run/` builds and its test passes | `run/test.sh` | `run-project` |
 | `prove` fails unless `accept` and `run-project` succeeded | prove's last step | `prove` |
@@ -864,52 +1332,58 @@ Out of scope:
 
 Each commit is green on its own.
 
-1. `accept-plugins.sh` reads the records. `--list` and `[<plugin>]` are added, with the C-locale
-   sort. Its test gets A1 to A23, with A10's `PLUGINS` guard; A10's workflow lines stay as on
-   `main` and change in commit 3. `checks` still calls `--record`, which still accepts every
-   record.
-2. The `run/` package, and `run-boundary.sh` and its test as designed above (B1 to B27 with their
-   controls: the symbolic-link refusal, the toolchain tie, the `defaultTargets` check, the
-   allowlist field for field, the manifest check after the build, the signal traps), the hash
-   list in all 6 blocks and in
-   LandPins, and `bump-lean.sh`'s one list with its test. The key changes here, together with the
-   files it hashes, so `cache-key.test.sh` stays green. CI does not run the boundary yet.
+1. `accept-plugins.sh` reads the records. `--list` and `[<plugin>]` are added, with the lines of
+   round 3 (the C locale, the empty name, one JSON document). Its test gets A1 to A26, with A10's
+   `PLUGINS` guard; A10's workflow lines stay as on `main` and change in commit 3. `checks-eval`
+   still calls `--record`, which still accepts every record.
+2. The `run/` package, and `run-boundary.sh` and its test as designed above (B1 to B42 with their
+   controls: the file-kind refusal, the tracked-file check, the toolchain tie, the lakefile
+   schema, one JSON document, the allowlist field for field, the checks after the build, the
+   signal traps), the hash list in all 7 blocks and in LandPins, and `bump-lean.sh`'s one list
+   with its test. The key changes here, together with the files it hashes, so `cache-key.test.sh`
+   stays green. CI does not run the boundary yet.
 3. The setup action's restore mode and the three jobs, prove's needs and funnel step, the accept
-   step out of `checks`, `cache-key.test.sh` at 7, A10's workflow lines, the pins in
+   step out of `checks-eval`, `cache-key.test.sh` at 8, A10's workflow lines, the pins in
    `cheat-shard.test.sh`, `gate-tests.test.py` (49 status pairs) and `lake-no-cache-check.py`
-   (the two jobs, 9 in all and 31 mutations, or 10 and 33 with #690's `checks-eval`, and the one
-   `LAKE_STEP_RE` line, which names `accept-plugins.sh` only with `--record` or `--no-record`).
+   (the two jobs, 10 in all and 33 mutations, and the one `LAKE_STEP_RE` line, which names
+   `accept-plugins.sh` only with `--record` or `--no-record`).
 
-### Order with the open CI PRs
+### The CI PRs that landed first
 
-- **#696 lands first** (open at 2a889c5: `checks` 20 to 30 minutes, `gate` 30 to 45,
-  `WAIT_SECONDS` 1500 to 2400, and the timeout pins). Open this PR after it merges, because every
-  run of this PR is cold, and a cold `checks` was cut near 20 minutes (#695). After #696 only the
-  `expect` line of `cheat-shard.test.sh` conflicts. The new string has `checks 30` and `gate 45`.
-  The new jobs keep 5, 20 and 20 minutes.
-- **#690 lands first** (open at 2a1b1f5: it splits `checks` into `checks` and `checks-eval`, adds
-  an inline cache block, gives `gate` `needs: [prove]`, and makes prove's corpus step refuse
-  `CHECKS_EVAL`). Then the accept step leaves `checks-eval`, not `checks`. The block count is 8.
-  `prove` needs `[checks, checks-eval, gate-tests, cheat-shard, accept, run-project]`, and the
-  funnel step stays prove's last. #690 also edits `gate/cache-logs-mutations.py`,
-  `gate/cache-logs-test.sh`, `cache-key.test.sh` (6 to 7) and `lake-no-cache-check.py`
-  (`checks-eval`). So the exact-three pin of the no-cleanup contract becomes four, and this row's
-  `cache-key.test.sh` count goes 7 to 8. The builder rebases and re-measures the YAML budget. If
-  it is over, the setup-action follow-up goes first, as its own PR.
-- **Neither lands**: as above, with 7 blocks.
+Both open CI PRs of round 2 merged on 2026-11-29, and this design takes their layout. The rows
+above are written for `main` at c452243.
+- **#690** (merged at 07:11 UTC, head 2a1b1f5): `checks` and `checks-eval`, an inline cache
+  block in `checks-eval`, `gate` with `needs: [prove]` and `if: always()`, and prove's corpus step
+  refusing a `CHECKS_EVAL` that did not succeed. It also edited `gate/cache-logs-mutations.py`,
+  `gate/cache-logs-test.sh`, `cache-key.test.sh` (6 to 7) and `lake-no-cache-check.py`. So:
+  - the accept step leaves `checks-eval`;
+  - there are 8 blocks with this row's restore block;
+  - prove needs `[checks, checks-eval, gate-tests, cheat-shard, accept, run-project]`, and the
+    funnel step stays prove's last;
+  - the no-cleanup contract pins four jobs;
+  - `EXPECTED_LAKE_JOBS` goes from 8 to 10.
+- **#696** (merged at 08:13 UTC, head 137fec8): `checks` 30 minutes, `checks-eval` 30, `gate` 45,
+  `WAIT_SECONDS` 2400, and the timeout pin of `cheat-shard.test.sh`. The new jobs keep 5, 20 and
+  20 minutes, and the pin gains them after `cheat-shard 30`.
+- If the line-work budget below is over at the builder's rebase, the setup-action follow-up goes
+  first, as its own PR.
 
 **YAML budget.** The gate's YAML reader refuses a workflow over 65536 bytes, 1024 openers, 2048
 structural characters or 16777216 bytes of cumulative line work (`gate/MitosGate/Yaml.lean:17-20`).
-Line work is the binding limit. Measured with the reader's rules:
+Line work is the binding limit. Measured with the reader's rules for bytes, structural
+characters and line work (`Yaml.lean:17-28`, read, not run); openers are not measured here:
 
 | `ci.yml` | bytes | structural | line work |
 |---|---|---|---|
 | base 2070951 | 30234 | 1292 | 10853429 (65%) |
 | the sketch | 33183 | 1459 | 13721017 (82%) |
-| #690 at effc2d4 | 33035 | 1434 | 12955181 (77%) |
-| #690 at effc2d4 and the sketch, simulated | 36077 | 1609 | 16156049 (about 96.7%) |
+| `main` at c452243, after #690 and #696 | 33035 | 1434 | 12955181 (77%) |
+| `main` at c452243 and the sketch, simulated | 36080 | 1609 | 16136994 (96.2%) |
 
-#690 has moved to 2a1b1f5 since, so the last two rows must be measured again.
+The simulated row takes `main`'s `ci.yml` and applies the sketch's changes: the two `run/` files
+in each of the 10 hash lists, the renamed step, the accept step dropped, the three jobs and the
+funnel step as in the sketch, and prove's wider `needs`. The first two rows equal those of round
+2, so the measure reproduces them.
 
 **CI time.** All numbers are from runs of this repository, before this row.
 - `checks` on 10 runs of `main` (2026-11-28 20:22 to 11-29 00:06, all green): 529 to 884 s,
@@ -927,10 +1401,19 @@ Line work is the binding limit. Measured with the reader's rules:
 - Stated, not measured in CI: a warm accept leg takes 3 to 4 minutes, and a cold one 9 to 12. A
   warm `run/` build took 8 s, one measurement. The new steps of `run-project` took, once each,
   with core built: `run-boundary.test.sh` 7.0 s, `run-boundary.sh` 6.5 s, `run/test.sh` 1.5 s.
-  That test was the sketch's, with 14 cases; the designed test has B1 to B27 (28 cases) and runs
+  That test was the sketch's, with 14 cases; the designed test has B1 to B42 (43 cases) and runs
   more builds, so its time is not measured.
-- `prove` waits for the slowest of its needs, and the new jobs end before `checks`. So the time
-  to `gate` does not grow.
+- After #690 split `checks`, on the 12 pushes to `main` from 6c4f382 to c452243 (2026-11-29
+  07:11 to 19:12 UTC, all green, read over REST): `checks` 293 to 786 s, median 384.5;
+  `checks-eval` 300 to 766 s, median 361; its accept step 125 to 156 s, median 143, which this
+  row moves out of `checks-eval`. The slowest leg of `gate-tests` took 302 to 734 s (median 407),
+  and of `cheat-shard` 302 to 887 s (median 355.5). The slowest of the four jobs that `prove`
+  needs today took 328 to 887 s in each run.
+- `prove` waits for the slowest of its needs. So the new jobs make `gate` later only in a run
+  where one of them ends after all four of today's. In the fastest such run above, the slowest
+  took 328 s. `plugins` and a warm accept leg (3 to 4 minutes, stated) come close to that, and
+  `run-project` with the designed test is not measured. The builder reads the job times in the
+  PR's run and in the second `main` run.
 
 ## Evidence so far
 
@@ -952,42 +1435,129 @@ Line work is the binding limit. Measured with the reader's rules:
   messages above; B17 and B18 pass the check once listed; a `tomllib.py` put at the root and in
   `run/` is not imported; with no `python3` on `PATH`, the fallback message refuses. B17 to B21
   need real Lake and have not run.
-- Text runs for round 3, with no Lean and no real Lake. `run-boundary.sh` and
-  `run-boundary.test.sh` were cut byte for byte from this file's two code blocks and run with a
-  stub `lake`: a small Python model of Lake v4.35.0 for what the cases need, each rule taken from
-  "What Lake does, read in its source" (requires against the manifest, the path and `configFile`
-  of a manifest entry, `defaultTargets` and the no-target warning, globs that follow a directory
-  link and skip a dangling one, module files, `include_str`, imports of local modules, B9's type
-  error, `.olean` files). The whole test printed its 31 `ok` lines and `run-boundary: done`, and
-  exited 0. Each case then ran on its own (29 runs: the 28 cases, B17's and B18's controls in
-  their case's run, and B27's control as a run of its own): 29 green. With one check taken out
-  of the script, the cases that pin it go red and the rest stay green: without the
-  `defaultTargets` lines, B17 to B21 (24 green); without the symbolic-link refusal, B5, B22, B23
-  and B24 (25 green; B5 then stops at the build); without the manifest check after the build,
-  B25 (28 green); with the sketch's allowlist in place of the new one, B26 and B27 (27 green);
-  without the toolchain tie, B15 (28 green). The `defaultTargets` lines ran as written, with `python3 -I` (Python 3.13), on the lakefile of each of the 21
-  checks that reach them (B1, B2a, B2b, B3, B4, B7, B8, B9, B10, B16, B17 and B18 with their
-  controls, B19, B20, B21, B25, B26, and B27 with its control): exit 0 on 16, and the 5 refusals
-  of B17 to B21 with the messages above. On a lakefile that is not UTF-8 they print the "not
-  TOML" message (round 2's lines printed a traceback, and the fallback refused); a `tomllib.py`
-  at the root and in `run/` is not imported; with no `python3` on `PATH` the fallback refuses.
-  shellcheck 0.11.0 is clean on both files. The allowlist above accepts the sketch's
-  `run/lake-manifest.json` against `core/lake-manifest.json` at 25ddbd4, and refuses it with the
-  `«mitos-core»` entry's `configFile` set to `../run/Evil.lean`, or mathlib's set to
-  `../../../../run/Evil.lean`; the sketch's allowlist accepts all three.
-  `gate/lake-no-cache-check.py` and its `LAKE_STEP_RE` line are unchanged since round 2, so its
-  text run was not repeated.
+- Text runs for round 3, with no Lean and no real Lake, on this file as it stands, rebased on
+  c452243. The saved outputs are named in Build notes.
+  - **The cut.** `run-boundary.sh` (126 lines) and `run-boundary.test.sh` (227 lines) were cut
+    byte for byte from this file's two code blocks. The lines of "`accept-plugins.sh`: the lines
+    of round 3" were cut from this file and applied to the sketch's two files, which then have 60
+    and 154 lines.
+  - **The stub.** The test ran with a stub `lake`: a small Python model of Lake v4.35.0 for what
+    the cases need, each rule taken from "What Lake does, read in its source". It models requires
+    against the manifest, the path and `configFile` of a manifest entry, `defaultTargets` and the
+    no-target warning, globs that follow a directory link and skip a dangling one, module files,
+    `include_str`, imports of local modules, B9's type error, and `.olean` files.
+  - **The whole test** printed its 46 `ok` lines and `run-boundary: done`, and exited 0.
+  - **Each case on its own**: 44 runs (the 43 cases, B17's and B18's controls in their case's run,
+    and B27's control as a run of its own), all 44 green.
+  - **Each check taken out.** The cases that pin it go red, and the rest stay green:
+    - the lakefile schema replaced by round 3's `defaultTargets` lines: B2a, B2b, B3, B4, B16, B29
+      to B37 and B42 (29 green). Each then stops at a later check or exits 0, with another text;
+    - the whole Python check taken out: those and B17 to B21 (24 green);
+    - the `defaultTargets` rule: B17 to B20 and B42 (39 green). B21's message is the table check's;
+    - only the rule for an entry that names no target: B42 (43 green). B42 then stops at the build;
+    - the file-kind refusal narrowed to links: B38 (43 green);
+    - the file-kind refusal taken out: B5, B22, B23, B24 and B38 (39 green). B5 then stops at the
+      build, and B22 at the schema;
+    - the tracked-file check: B39; one JSON document: B40, which then stops at the build; the
+      check for a new `examples/`, with the trap moving the real one back unchecked: B41, which
+      then exits 0; the manifest check after the build: B25; the toolchain tie: B15. Each has
+      43 green;
+    - the sketch's allowlist in place of the new one: B26 and B27 (42 green).
+  - **The Python check on the case lakefiles.** It ran as written, with `python3 -I` (Python
+    3.13), on the lakefile of each of the 34 runs that reach it in the cases. It exits 0 on 14:
+    B1, B7 to B10, B17's and B18's controls, B25 to B28 with B27's control, B40 and B41. It
+    refuses the other 20, with the messages above: B2a, B2b, B3, B4, B16, B17 to B21, B29 to B37
+    and B42.
+  - **The Python check on other lakefiles.**
+    - The sketch's `run/lakefile.toml` passes, also with a `tomllib.py` planted at the root and in
+      `run/`.
+    - Of the review's lakefiles F1, F2 and F5 to F25, all are refused but F9, whose
+      `defaultTargets` names `mitos-run` twice, which fits the schema. F1 is not UTF-8 and gets
+      the "not TOML" message.
+    - Of twelve more, G1 (the three options), G7 (`supportInterpreter = true`) and G9 (dotted
+      `roots`, listed) pass. G2 to G6, G8 and G10 to G12 are refused: another option, a
+      non-boolean one, a nested option table, an executable with no root, an executable name with
+      a dot, a non-boolean `supportInterpreter`, the name `mitos-core`, a date key and a date
+      name.
+    - With no `python3` on `PATH`, the fallback refuses.
+  - **The review's trees**, run with the stub against the script as cut:
+    - at the schema, check 9: X1 to X5, P1 to P4 (P2 because `mitos-run` is not a module name),
+      T1 to T4 and N1;
+    - at the file kinds, check 6: S1, S2, S5, S10, S11 and T5;
+    - S12 stops at check 3, S8 and S9 at check 4, and S7 at check 5;
+    - at the tracked-file check, check 7: S3, S4 and S13 with their entry tracked by git, as in
+      a PR's checkout;
+    - S3, S4 and S13 untracked exit 0. The script deletes `run/.lake` before its build and keeps
+      a link's target. Out of scope: "An entry under `run/.lake` that git does not track";
+    - S6, a hard link, exits 0. Out of scope: "Plugin or model source copied into `run/` as
+      plain files, hard links included";
+    - N2 stops at check 12, and `examples/` is not nested.
+  - **The accept lines.** The accept test printed 33 `ok` lines and exited 0 twice: in the C
+    locale, and with an `en_US.UTF-8` locale built with `localedef` in scratch (this machine's
+    `locale -a` lists only `C`, `C.utf8` and `POSIX`). With that locale and one change taken out,
+    its case goes red:
+    - without `LC_ALL=C`, A23 (`--list` prints `["alpha","Zed"]`);
+    - without `! -type f`, A24 (the run accepts all three records, and the untracked-file check
+      is red after them);
+    - without the one-document read, A25;
+    - without the empty-name check, A26.
+  - **Lints.** shellcheck 0.11.0 is clean on the four files, and
+    `.claude/scripts/plan-tasks.test.sh` exits 0 on the branch.
+  - **The allowlist.** It accepts the sketch's `run/lake-manifest.json` against
+    `core/lake-manifest.json`, which is the same at c452243 as at 25ddbd4. It refuses the manifest
+    with the `«mitos-core»` entry's `configFile` set to `../run/Evil.lean`, or mathlib's set to
+    `../../../../run/Evil.lean`. The sketch's allowlist accepts all three.
+- Re-read and re-run for `main` at c452243, with no Lean:
+  - **What was re-read.**
+    - The 89 files that
+      `git diff --stat 25ddbd4 c452243 -- .github/ gate/ run/ examples/acme/accepted/` lists;
+      none is under `run/` or `examples/acme/accepted/`. Of them, closely: `ci.yml`,
+      `land.yml`, `cheat-shard.test.sh`, `cache-key.test.sh`, `ci-trust.sh`, `gate-tests.test.py`,
+      `gate/lake-no-cache-check.py`, `gate/cache-logs-mutations.py`, `gate/cache-logs-test.sh`,
+      `gate/workflow-pins-check.py` and `LandPins.lean`.
+    - Also `gate/MitosGate/Imports.lean` and `gate/MitosGate/Yaml.lean`, unchanged.
+    - `docs/process.md` (Libraries, the check matrix), `tasks/TEMPLATE.md`, and
+      `.claude/scripts/plan-tasks.test.sh`.
+    - #690 and #696 over REST, both merged.
+    - `plan/`, `core/lake-manifest.json` and every tracked `lean-toolchain` and
+      `lake-manifest.json` are unchanged: still 11 files.
+  - **What changed in this file.**
+    - The accept step leaves `checks-eval`.
+    - 5 Lean cache blocks in `ci.yml`, and 7 in all (8 with this row).
+    - prove's `needs`, `gate`'s `needs: [prove]`, and the timeouts.
+    - The four-job no-cleanup pin, and 10 Lake jobs with 33 mutations.
+    - The YAML budget, the CI times, and the `library:` field.
+  - **`gate/lake-no-cache-check.py` of c452243** pins 8 jobs and rejects 29 mutations on `main`.
+    It was then run with the two jobs and the `LAKE_STEP_RE` line above, on `main`'s workflows
+    with `ci.yml` replaced by the simulated one of "YAML budget":
+    - it is clean: `lake-no-cache: 10 Lake jobs pinned, 33 mutations rejected`;
+    - with a bare `accept-plugins\.sh`, it fails with `ci.yml/plugins/steps[1]: LAKE_NO_CACHE is
+      None, want '1'`;
+    - unchanged, it fails because it finds `accept` and `run-project` outside
+      `EXPECTED_LAKE_JOBS`.
+  - **`cheat-shard.test.sh` of c452243** passes on `main`'s `ci.yml`. On the simulated one, it
+    fails exactly the four pins named in fixtures.
+  - **`gate-tests.test.py`** of c452243 runs 11 tests, OK.
+  - **Not re-run here**: `bump-lean.test.sh`, `cache-key.test.sh`, LandPins, `workflow-pins-test.sh`
+    and `workflow-diff.sh`, which need the sketch's files rebuilt on `main`, or Lean.
 - Red-path evidence without a red push: CI run 46169501210 at fc77263 (2026-11-28) shows one
   failed matrix leg (`gate-tests (0)`) making the needs result `failure`, then `prove` failure,
   then `gate` failure. The funnel step's logic is covered by the 49 local status pairs. If the
   owner wants a red run, one draft push is enough (`.coderabbit.yaml` has `drafts: false`, so a
   draft gets no bot review): one changed byte in `ToyRequire.json` and a `run/` that requires
   `examples/acme`.
-- Since 2070951, `main` (25ddbd4) changed only `tasks/510-*` and `ops/runs/`. So the sketch still
-  applies. The builder must still: take `run-boundary.sh` and `run-boundary.test.sh` as designed
-  above, and run the test with real Lake; write the other grafts (A23, the A10 guard, the 49
-  pairs, the `LAKE_STEP_RE` line); rebase after #696 and redo the `cheat-shard.test.sh` pin; and,
-  if #690 lands first, take its layout and re-measure the YAML budget.
+- Since 2070951, `main` moved to c452243. #690 and #696 merged, and `ci.yml`, `land.yml`,
+  `LandPins.lean` (the land outputs, not `cachePrefix`) and the CI pins changed with them. So the
+  sketch's `ci.yml` hunk does not apply as it is: the builder writes it on `main`'s layout, as the
+  simulated `ci.yml` of "YAML budget" does. The sketch's other files still apply, since `run/`,
+  `examples/acme/accepted/`, `bump-lean.sh`, `accept-plugins.sh` and the hashed files did not
+  change. The builder must still:
+  - take `run-boundary.sh` and `run-boundary.test.sh` as designed above, and run the test with
+    real Lake;
+  - write the other grafts: the lines of round 3 for `accept-plugins.sh`, the A10 guard, the 49
+    pairs and the `LAKE_STEP_RE` line;
+  - redo the `cheat-shard.test.sh` pins;
+  - re-measure the YAML budget at the rebase.
 - Only CI can show: the accept legs (gates 2 to 6 run under bubblewrap), the cold-key times, the
   matrix from `fromJSON`, and the setup action's restore mode. The builder reads, in the PR's CI
   run: the job list (`plugins`, `accept (GoMod)`, `accept (ToyRequire)`, `run-project`), each
@@ -1000,17 +1570,20 @@ Each is a line for the next plan PR, which the owner lands. The default is what 
 follows until he answers. The rule that leaves each to the owner is "Agent rules and plans"
 (`plan/` is his), unless the line says more.
 
-1. **"The 6 cache blocks"** (`plan/phase-3.md:105`, `:235`) becomes 7. A job that must not save
-   needs a restore-only block in the setup action. It is 8 with #690. Default: 7.
+1. **"The 6 cache blocks"** (`plan/phase-3.md:105`, `:235`) becomes 8. #690 made them 7, and a
+   job that must not save needs a restore-only block in the setup action. Default: 8.
 2. **P3-001's Paths row** (`:335`): Owns gains `.github/scripts/cache-key.test.sh` (now under
    Reads), `cheat-shard.test.sh`, `gate-tests.test.py`, `gate/lake-no-cache-check.py` (now inside
    "the rest of `gate/`"), and the new `.github/scripts/run-boundary.sh` and its test. Default:
-   yes. The pins are red without them, and #690 edits the same four for the same reason.
+   yes. The pins are red without them, and #690 edited the same four for the same reason.
 3. **The pre-push line** (`:410`), `lake --dir run build && run/test.sh`, passes for a `run/` that
    requires `examples/acme`. It gains `.github/scripts/run-boundary.sh`. Default: yes.
 4. **What P3-007 may add to `run/`** (`:341`, `:377`). With the manifest allowlist, a new require
-   in `run/` needs a `.github/` change, which P3-007 cannot make. Default: keep the allowlist. A
-   new dependency of the runner is then the owner's merge. Also by "Trust infrastructure".
+   in `run/` needs a `.github/` change, which P3-007 cannot make. With the lakefile schema, so does
+   a key or value of `run/lakefile.toml` outside it, such as a `srcDir`, a `globs`, another Lean
+   option or another target kind (see "The lakefile schema of `run-boundary.sh`"). Default: keep
+   the allowlist and the schema. A new dependency of the runner, or a lakefile key outside the
+   schema, is then the owner's merge. Also by "Trust infrastructure".
 5. **The naming rule**: a record's model is `Models.<P>.model`. The row text ("takes each plugin
    and model from `accepted/*.json`") stays true. Default: keep the rule. It keeps the
    plugin-to-model binding out of agent-written data, where the `PLUGINS` array in `.github/`
@@ -1027,36 +1600,92 @@ These are the root's calls. No rule leaves them to the owner, and none is an own
 naming rule is not one of them: plan line 5 leaves it to the owner.
 - The job names and limits: `plugins` 5, `accept` 20, `run-project` 20 minutes. They fit the
   measured warm and cold times above.
-- `@v4` actions, as in the rest of `ci.yml`.
+- `@v4` actions, as in `checks`, `gate-tests` and `cheat-shard`. `checks-eval` pins its checkout
+  and cache by commit since #690; the builder follows whichever form `ci.yml` uses for most jobs
+  at the rebase, and `cheat-shard.test.sh` counts both forms of checkout.
 - `accept` and `run-project` take the event rule from `plugins` through `needs`, not by a copy of
   the `if`. It is one rule in one place, and it saves 340 bytes of the line-work budget.
 - `run-project` runs the root build, so P3-007's test can call `mitos-gate extract` without a
   `.github/` change. P3-007 cannot edit `.github/` (`plan/phase-3.md:377`).
 - Three commits, in the order above.
 - No `docs/process.md` row in this PR. The two rows go to the next rules batch (see deferrals).
-- The PR opens after #696 merges, because each of its runs is cold.
+- #696 has merged, so a cold `checks` has 30 minutes. Every run of the build PR is cold.
 
 ## Build notes
 
-the sketch is not in the repository; the builder's brief names where it is.
+The sketch is not in the repository; the builder's brief names where it is.
 
-- **What ran, and what did not.** `run-boundary.test.sh` ran against `run-boundary.sh`, both cut
-  from this file, but only with a stub `lake`, a small model of Lake (see Evidence so far). No
-  real Lake and no Lean ran in round 3. jq, `python3 -I` and shellcheck ran on the lines as
-  written. No signal reached the traps, and no case makes `find` fail. The claims in "What Lake
-  does, read in its source" were read in Lake's source, not run.
+- **What ran, and what did not.**
+  - `run-boundary.test.sh` ran against `run-boundary.sh`, both cut from this file, but only with a
+    stub `lake`, a small model of Lake (see Evidence so far). No real Lake and no Lean ran in
+    round 3.
+  - jq, `python3 -I`, shellcheck and the accept test with its stub ran on the lines as written.
+  - No signal reached the traps, and no case makes `find` fail.
+  - The claims in "What Lake does, read in its source" were read in Lake's source, not run.
+- **Saved outputs.** The runs of Evidence so far are saved in the PR owner's scratch folder,
+  which the owner's report to the root names, each next to the script that made it:
+  - the re-cut and the byte compare: `compare2.final.out` (`extract.py`, `compare2.py`);
+  - the whole test: `run-boundary-test.final.out` (`run.sh`);
+  - each case alone, and each check taken out: `harness2.final.out` (`harness2.py`);
+  - the Python check on the case lakefiles: `frag2-cases.final.out` and `frag2-cases.final.log`,
+    one line per run (`frag2-cases.py`);
+  - the Python check on the sketch's lakefile, F1 to F25 and G1 to G12: `frag2-run.final.out`
+    (`frag2-run.sh`);
+  - the review's trees: `atk-mine/attacks.final.out` (`atk-mine/run-attacks.sh`);
+  - the accept lines: `acc/recut.final.out`, `acc/accept-C.final.out`,
+    `acc/accept-en_US.final.out` and `acc/mutants.final.out` (`acc/recut.sh`);
+  - shellcheck: `shellcheck.final.out` (`final-cut.sh`);
+  - `plan-tasks.test.sh`: `plan-tasks.final.out`;
+  - the runs for `main` at c452243: `main2/measure.out`, `main2/lnc.out`, `main2/shard-pins.out`,
+    `main2/jobtimes.out`, each from the `.sh` of the same name, and `gate-tests-main.out`.
+- **What the stub cannot show.** It models only what its header lists.
+  - It builds every module each time and reuses no output from `run/.lake`. So it cannot show
+    that the script's `rm -rf run/.lake` matters. The controls of B17 and B18 show that with real
+    Lake.
+  - It refuses the review's X4, a require named like the root package, with `not in manifest`.
+    Lake would reuse the root package for it instead (`Load/Resolve.lean:212-214`,
+    `Load/Workspace.lean:46`). The schema refuses X4 first either way.
+  - It does not read guillemets in a lakefile name.
+  - It models no `buildDir`, `input_file`, lakefile `packagesDir`, second require of one name,
+    package overrides, or git require without a manifest. So the `builds` controls of B32 to B35
+    pass in the stub run without a model of what Lake does with those keys. Only real Lake checks
+    them.
 - **What still needs real Lake.** The whole test, with Lake v4.35.0. Its controls check the Lake
-  claims it rests on: Lake refuses B2b and B16 with `not in manifest` while `examples/` is in
-  place; `relist` builds B2a and B3; B4, B5, B7, B8, B10, B15 and B22 build with `examples/` in
-  place; B22's glob builds `Extra.Plug.P` through the link, and its bare build exits 0 once the
-  link dangles; `Sneak` and `sneak` build by name, and `reads` builds `mitos-run` (B17 to B20);
-  the bare builds of `aside` exit 0 (B17 to B20, B22 to B24); and B27's control passes. A
-  control that fails is a deviation from this design, which the builder reports; the builder
+  claims it rests on:
+  - Lake refuses B2b and B16 with `not in manifest` while `examples/` is in place;
+  - `relist` builds B2a, B3 and B28;
+  - B4, B5, B7, B8, B10, B15, B22, B28 and B29 to B36 build with `examples/` in place;
+  - the globs of B22 and B29 build `Extra.Plug.P` and `Top.Plug.P` through the link, and their
+    bare builds exit 0 once the link dangles;
+  - `Sneak` and `sneak` build by name, and `reads` builds `mitos-run` (B17 to B20);
+  - the bare builds of `aside` exit 0 (B17 to B20, B22 to B24, B29);
+  - B27's control passes, B25's and B41's wrappers run real Lake, and B39's `git init` and
+    `git add -f` run in the runner image.
+
+  A control that fails is a deviation from this design, which the builder reports. The builder
   does not change the case to make it pass.
-- **Calls of round 3** (the PR owner's, not owner rulings). The root's decision on #708 set the
-  symbolic-link refusal and the narrower item 8. Beyond it: the manifest allowlist compares each
-  entry field for field, because a `configFile` in the manifest gets past item 9 (see "The
-  manifest, field for field"); B2b and B16 name Lake's message, because Lake's source shows it
-  refuses them; B25 wraps Lake, because no tree reaches the manifest check after the build with
-  Lake v4.35.0; B23 and B24 cover a link inside `run/` and one out of it; and two out-of-scope
-  lines name the hold folder, where the plugin bytes are during the build.
+- **Calls of round 3** (the PR owner's, not owner rulings).
+  - The root's decisions on #708 set the symbolic-link refusal and the narrower item 7 (an
+    elaboration-time read), and then the closed lakefile schema. Within the schema:
+    - `leanOptions` takes only the three boolean options;
+    - an executable's name may hold `-`, and it needs a `root`;
+    - `name` is pinned to `mitos-run`;
+    - a `defaultTargets` entry must name a target, pinned by B42. Lake refuses an unknown name
+      itself, so the rule closes no way in.
+  - The manifest allowlist compares each entry field for field, because a `configFile` in the
+    manifest gets past item 6 (see "The manifest, field for field").
+  - The file-kind refusal covers every entry that is not a regular file or a directory, not only
+    links.
+  - The tracked-file check runs only in a git work tree, because only git can say what is
+    tracked.
+  - The one-document check is its own `jq` line, before the allowlist. In `accept-plugins.sh` it
+    comes after the two field checks, so A20 keeps its text.
+  - B2b and B16 name Lake's message, because Lake's source shows it refuses them. B25 and B41 wrap
+    Lake, because no tree reaches those checks with Lake v4.35.0.
+  - B23 and B24 cover a link inside `run/` and one out of it. B28 keeps the allowlist's path entry
+    pinned, now that the schema stops B2a first.
+  - The out-of-scope line about a `srcDir` that walks the hold folder is gone, because the schema
+    refuses `srcDir`. One out-of-scope line still names the hold folder, where the plugin bytes
+    are during the build.
+  - The review's X4 and X5 stay review trees, not cases. The schema refuses them as it refuses
+    B31 and B32.
