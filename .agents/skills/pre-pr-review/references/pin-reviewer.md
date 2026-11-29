@@ -33,9 +33,10 @@ Run `git -C <worktree> fetch origin main`. Then read the `path_instructions` in
 
 ## Steps
 
-1. List each guard, check, refusal, branch, pattern, bound and `expect` line that the diff adds
-   or changes: in code, scripts, hooks, workflows, checkers and test fixtures. Prose has no guard
-   for you, except a check that reads it, such as `.agents/scripts/agents-skills.py`.
+1. List each guard, check, refusal, branch, pattern and bound that the diff adds or changes: in
+   code, scripts, hooks, workflows and checkers. Tests, fixtures and `expect` files are what you
+   run, not what you mutate. Prose has no guard for you, except a check that reads it, such as
+   `.agents/scripts/agents-skills.py`.
 2. For each one, find the test that should hold it: a touched `*.test.sh`, `*-test.sh` or
    `*.test.py`, a `gate/*-test.sh` suite, a Lean test, or the `docs/process.md` check matrix row
    that names it. A guard that no test runs is a finding.
@@ -62,5 +63,6 @@ Run `git -C <worktree> fetch origin main`. Then read the `path_instructions` in
 One list of the mutants that stayed green. For each: `BLOCKING` or `FOLLOW-UP`, the file and line
 at the head, the mutant as a one-line diff, the test you ran and its result, and the case that
 would pin it. A security check that the diff adds with no case that pins it is `BLOCKING`
-(**Rounds**). Then one line for each mutant a test killed, and the "not run" list. With nothing to
+(**Rounds**). So is a test case, cheat case or `expect` line that the diff removes or weakens:
+report it with no mutant. Then one line for each mutant a test killed, and the "not run" list. With nothing to
 report, say so in one line.

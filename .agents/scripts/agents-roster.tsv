@@ -14,14 +14,14 @@ in-your-own-words	mirror	claude	explicit	vendored	-	-
 interrogate	rewrite	none	explicit	kept	-	f7e5884acc2af686455006804e8588201f21a18213fe7772c1b1670902432190
 ketchup	rewrite	none	explicit	kept	-	4244311187b0c6a732aa2037cfe0758c9a5091af1e6cb762766a192f378e8d94
 ketchup-video	mirror	agents	explicit	vendored	-	-
-kitimark-mode	rewrite	none	named	kept	-	6c3b16e924b12cc163084eb9d5ab1b1bcebf671b2c9b21102d2d707836d8d236
+kitimark-mode	rewrite	none	named	kept	-	2fd12207e96807cb2b933247b43fef78f9417d3a8e08715389b9b027d7076c2d
 maintain-formal-verification-skill	mirror	agents	explicit	vendored	-	-
 maintain-verification-skill	rewrite	none	explicit	kept	-	-
 make-bot-ui	mirror	agents	explicit	vendored	-	-
 no-comments	rewrite	none	explicit	kept	e67f7df3a121bca8567149c2870778b0fd65894c901366698f642fe5abf36468	8c5ba5b4e5cacafb0ac73641afd880841e31ba181fde2fcd614cf7c31e34c05e
 poteto-help	mirror	agents	explicit	vendored	-	-
 poteto-mode	rewrite	none	explicit	kept	-	8bb5d5d5e50ca92c1ff14e026eb467adaa8bee39e68aa90b58ccac4be120340d
-pre-pr-review	rewrite	none	explicit	kept	e38e65d14505f5977404765703c039711a7a586265a66551b1670c58f87e82d4	8ed73d3ff9781614c48989befbdfbc885d5a310397e75bcf789619d9b7e9abb5
+pre-pr-review	rewrite	none	explicit	kept	dafc99544741e526ebab74871b7db219effb99ce1e7505597383750e04ed9393	55db92a6f84df8f4fdf90f3350d3cf4aff180f89da21baa5563f6bdf822f25d3
 principle-attack-the-premise	mirror	claude	explicit	vendored	-	-
 principle-boundary-discipline	mirror	claude	explicit	vendored	-	-
 principle-build-the-lever	mirror	claude	explicit	vendored	-	-

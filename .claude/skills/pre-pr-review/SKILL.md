@@ -53,10 +53,13 @@ in `git show origin/main:.claude/skills/kitimark-mode/SKILL.md`. Each report tag
    stops here and returns to the root with exactly `pre-PR head ready <sha>`, the body file path
    and its worktree path. That is the only return before the PR opens (the **kitimark-mode** skill,
    PR owners carry their PR, step 3). The root spawns the three reviewers and runs the
-   **no-comments** skill's steps 1 and 2. Then it resumes the same owner with SendMessage, the
-   three reports, Comment Sicko's report and the flags that the root accepted and rejected. The
-   owner restores each rejected deletion and does the **no-comments** steps 3 to 5 itself, with no
-   one to ask: it deletes, and reports each claimed constraint as open. A session that can spawn,
+   **no-comments** skill's steps 1 and 2. When an accepted flag needs a shape, or step 2 reported
+   section banners, the root also runs that skill's architect sketch (its step 3), because the
+   **architect** skill spawns. Then it resumes the same owner with SendMessage, the three reports,
+   Comment Sicko's report, the flags that the root accepted and rejected, and the sketch. The owner
+   restores each rejected deletion, makes the trivial fixes, implements the sketch (the
+   **no-comments** step 4) and does its step 5 with no one to ask: it deletes, and reports each
+   claimed constraint as open. A session that can spawn,
    such as a root that builds its own PR, runs this step itself. With no way to spawn at all, read
    each reviewer's agent file under `.claude/agents/` and apply its lens yourself, one at a time,
    and say so in step 6's line.
