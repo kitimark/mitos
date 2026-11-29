@@ -472,6 +472,50 @@ pin `command`. The checks themselves (`problems`, `parseProblems`, `outProblems`
 `built`, `declOf`) do not change. If a verifier still calls a changed expectation a weakened check,
 PR A goes to the owner instead of an agent merge.
 
+### PR B, attempt 1 (29 Nov 2026)
+
+`.github/scripts/bump-lean.sh v4.36.0` and `--lock` did steps 2 and 4: they moved the six
+`lean-toolchain` files and the Mathlib `rev`, and Lake re-resolved the six manifests. Core's
+packages are the revs that Mathlib v4.36.0's own manifest pins. The toolchain came from the
+official lean4 GitHub release, because the session's proxy refused `release.lean-lang.org`. Its
+`lean --githash` is 611c117, the v4.36.0 tag.
+
+Step 5 stops the bump (cut_line): `lock --check` fails at v4.36.0.
+
+- Cause. Mathlib v4.36.0 makes `Set` a one-field structure,
+  `structure Set (α) where ofPred :: protected Mem : α → Prop`. At v4.35.0, `Set α` was
+  `α → Prop`, and `Set.ofPred` and `Set.Mem` were definitions. ML-B6 (22d4abf) made the spec reach
+  `Set` through `WellFormed.injOn : Set.InjOn Located.id {a | a ∈ fs}`. That was after the
+  28 Nov canary passed on v4.36.0 at 00fae4d, whose lock had no `Set` line.
+- The lock moves three lines. `ext def Set` becomes `ext inductive Set … ctors=Set.ofPred`.
+  `ext def Set.ofPred` becomes `ext ctor Set.ofPred … cidx=0`. `Set.Mem` keeps its type, and its
+  value becomes the projection. No type hash changes. The lines of `Set.InjOn`,
+  `Set.instMembership` and every `Mitos.*` declaration stay the same. The statement and proof of
+  `WellFormed.injOn` do not change, and the proof checks on v4.36.0.
+- So the bump is a spec change and waits for the owner's `spec-approved`.
+
+Also found at the bump:
+
+- `gate/MitosGate/Watch/Observe/Pulls.lean` (P2-016, after PR A) used seven `String` order lemmas
+  that v4.36.0 deprecates. They become the `Std` lemmas that are their bodies, as in PR A.
+- Three more mentions name the pin. They are in `gate/MitosGate/Outcome.lean` (Lake's comparator)
+  and in `gate/MitosGate/Accept.lean` and the record paragraph of `docs/process.md` (no fsync).
+  Lake's `CLI/Check.lean`, `Check/Compare.lean`, `Check/Axioms.lean` and `Check/Util.lean` are the
+  same at both tags. v4.36.0's `Init` and `Std` still have no fsync primitive.
+- Gate 1 recheck on v4.36.0. `mitos-lint-test` passes, with 363 scoped tokens, none of which starts
+  a literal or a comment. Its two timeout cases whose child ignores SIGTERM and waits end with exit
+  137 and nothing left. The evaluators that
+  the gate 1 row names have no new call site. Both toolchains have the same 187 builtin and 206
+  environment attributes. The new syntax evaluates no user term. It is the Verso doc-comment
+  kinds, `throws` clauses, `contract_eposts%`, `declare_decidable_int_quantifiers` and
+  `declare_decidable_uint_quantifiers`. `doc.verso` is off by default, and the lint allows no
+  `doc.*` option.
+- Minor, for the follow-up issue. `declare_decidable_uint_quantifiers` and
+  `declare_decidable_int_quantifiers` are new `Init` command macros. Each expands to two `Decidable`
+  instances in the namespace it names, so a plugin can declare instances without an `instance`
+  token. The instances are proved (`decidable_of_iff'`), so they cannot decide a false
+  proposition.
+
 ### Rationale
 
 **Problem.** The mutant runner reads the approved Challenge with a hand-written line reader and

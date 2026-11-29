@@ -1,7 +1,7 @@
 {
   "plugin": "GoMod",
   "model": "Models.GoMod.model",
-  "toolchain": "leanprover/lean4:v4.35.0",
+  "toolchain": "leanprover/lean4:v4.36.0",
   "plugin_sha256": "d90031ed45f7589c28d7208bd0c3de55b479b68d4677043179f490dd1817daab",
   "models_lock_sha256": "16ea3f0074fccd194e79a05ae442a10d3cc2c748e8bec03e60d0db419849d2aa",
   "core_sha256": "e5be51c0eee4f3598db590730fc9b19ff58f2bead9a8415f52534e77f8473e9e",

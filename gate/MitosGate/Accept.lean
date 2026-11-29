@@ -677,7 +677,7 @@ def judge (c : Config) (i : Inputs) (chal adequacyChal : String) : GateM Unit :=
 
 /-- The flush raises a failed write here; `IO.FS.writeFile` leaves it to the
 handle's finalizer, which drops it, and a short file would be renamed over `file`. Nothing fsyncs
-before the rename. Lean v4.35 has no fsync primitive, so a machine crash can drop the new file. -/
+before the rename. Lean v4.36 has no fsync primitive, so a machine crash can drop the new file. -/
 def writeByRename (tmp file : System.FilePath) (text : String) : IO Unit := do
   IO.FS.withFile tmp .writeNew fun h => do
     try
