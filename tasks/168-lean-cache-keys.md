@@ -53,6 +53,6 @@ One run: `checks` of push run 46299547678, head `c452243`, job 141461057961, the
 
 ## Done when
 
-- [x] `cache-key.test.sh` passes locally. Round 3 rejects `rm -rf .lake/cheats .lake/mutants-old` and an elan block whose `restore-keys: elan-` has no `hashFiles`. Round 4 records any `restore-keys:` line, so a block scalar and a quoted `elan-` fail in both the save block and the restore block.
+- [x] `cache-key.test.sh` passes locally. The cleanup step and the elan `restore-keys` ban are read with PyYAML. A commented-out cleanup step, `run: "true"` with the real command only in a comment, and the quoted, spaced, and explicit-key spellings of `restore-keys` on both elan steps are rejected.
 - [ ] `mitos-gate workflow pins` and `gate/cache-logs-test.sh` pass in CI (no local toolchain or `mitos-gate` binary). Round 1: the real `land.yml` matched `LandPins`. Shard 0 failed because the path mutation still searched for the old block-scalar line `            ~/.elan`. The elan path is the plain scalar `path: ~/.elan`.
 - [x] run-log record written

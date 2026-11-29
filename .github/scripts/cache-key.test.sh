@@ -406,6 +406,89 @@ reject_elan_restore_keys elan-quoted-restore
 reject_elan_restore_keys elan-block-save
 reject_elan_restore_keys elan-block-restore
 
+if ! python3 -I -c 'import yaml' 2>/dev/null; then
+  sudo apt-get update -q && sudo apt-get install -y -q python3-yaml
+fi
+cat >"$work/check-action.py" <<'PY'
+import sys
+import yaml
+
+with open(sys.argv[1]) as handle:
+    doc = yaml.safe_load(handle)
+steps = doc["runs"]["steps"]
+name = "Drop restored cheat and mutant logs"
+cleanups = [step for step in steps if isinstance(step, dict) and step.get("name") == name]
+if len(cleanups) != 1:
+    sys.exit("cleanup-missing")
+cleanup = cleanups[0]
+if cleanup.get("if") != "always()":
+    sys.exit("cleanup-if")
+if cleanup.get("run") != "rm -rf .lake/cheats .lake/mutants":
+    sys.exit("cleanup-run")
+for step in steps:
+    if not isinstance(step, dict):
+        continue
+    uses = step.get("uses") or ""
+    if not isinstance(uses, str) or "actions/cache" not in uses:
+        continue
+    body = step.get("with") or {}
+    if not isinstance(body, dict):
+        continue
+    key = body.get("key")
+    if isinstance(key, str) and key.startswith("elan-") and "restore-keys" in body:
+        sys.exit("elan-restore-keys")
+PY
+
+expect_action() {
+  local file=$1 needle=$2
+  local status=0 out
+  out=$(python3 -I "$work/check-action.py" "$file" 2>&1) || status=$?
+  if [ -n "$needle" ]; then
+    [ "$status" -ne 0 ] || fail "$file was accepted"
+    printf '%s\n' "$out" | grep -F -q -- "$needle" || fail "$file failed for another reason: $out"
+  else
+    [ "$status" -eq 0 ] || fail "action check failed: $out"
+  fi
+}
+
+expect_action "$root/.github/actions/setup/action.yml" ""
+
+awk '
+  /name: Drop restored cheat and mutant logs/ { hit = 1 }
+  hit && !done { print "# " $0; if ($0 ~ /run: rm -rf \.lake\/cheats \.lake\/mutants$/) done = 1; next }
+  { print }
+' "$root/.github/actions/setup/action.yml" >"$work/cleanup-commented.yml"
+expect_action "$work/cleanup-commented.yml" "cleanup-missing"
+
+sed 's|run: rm -rf \.lake/cheats \.lake/mutants|run: "true" # run: rm -rf .lake/cheats .lake/mutants|' \
+  "$root/.github/actions/setup/action.yml" >"$work/cleanup-true.yml"
+expect_action "$work/cleanup-true.yml" "cleanup-run"
+
+insert_after_elan_key() {
+  local n=$1 extra=$2 dest=$3
+  awk -v n="$n" -v extra="$extra" '
+    { print }
+    index($0, "key: elan-") {
+      seen++
+      if (seen == n) {
+        count = split(extra, lines, "\n")
+        for (i = 1; i <= count; i++) if (lines[i] != "") print lines[i]
+      }
+    }
+  ' "$root/.github/actions/setup/action.yml" >"$dest"
+}
+
+for n in 1 2; do
+  insert_after_elan_key "$n" '        "restore-keys": elan-' "$work/elan-qkey-$n.yml"
+  expect_action "$work/elan-qkey-$n.yml" "elan-restore-keys"
+  insert_after_elan_key "$n" "        'restore-keys': elan-" "$work/elan-skey-$n.yml"
+  expect_action "$work/elan-skey-$n.yml" "elan-restore-keys"
+  insert_after_elan_key "$n" '        restore-keys : elan-' "$work/elan-space-$n.yml"
+  expect_action "$work/elan-space-$n.yml" "elan-restore-keys"
+  insert_after_elan_key "$n" $'        ? restore-keys\n        : elan-' "$work/elan-explicit-$n.yml"
+  expect_action "$work/elan-explicit-$n.yml" "elan-restore-keys"
+done
+
 file_n=$(wc -l <"$work/expected" | tr -d ' ')
 elan_n=$(wc -l <"$work/expected-elan-files" | tr -d ' ')
 printf 'ok   cache key: %s blocks, lake hashes %s files, elan hashes %s files\n' "$block_n" "$file_n" "$elan_n"
