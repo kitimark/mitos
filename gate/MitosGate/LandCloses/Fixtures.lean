@@ -34,8 +34,9 @@ theorem eachReferenceNeedsItsKeyword :
       [[5, 6], [5], [5, 6]] := by decide +kernel
 theorem whatMayFollowTheNumber :
     [namedIn "Closes #5.", namedIn "Closes #5 (the bug)", namedIn "Closes #5.x", namedIn "Closes #5)",
-      namedIn "Closes #5a", namedIn "Closes #5_", namedIn "Closes #5/6", namedIn "Closes #5:\tx"] =
-      [[5], [5], [], [], [], [], [], [5]] := by decide +kernel
+      namedIn "Closes #5a", namedIn "Closes #5_", namedIn "Closes #5/6", namedIn "Closes #5:\tx",
+      namedIn "Closes #5#", namedIn "Closes #5#6"] =
+      [[5], [5], [], [], [], [], [], [5], [], []] := by decide +kernel
 theorem numbersOfOneToSevenDigits :
     [namedIn "Closes #0", namedIn "Closes #05", namedIn "Closes #9999999", namedIn "Closes #10000000",
       namedIn "Closes #"] = [[], [], [9999999], [], []] := by decide +kernel
@@ -54,7 +55,15 @@ theorem onlyALetterFirstText :
       namedIn "-  Closes #5", namedIn "- - Closes #5", namedIn "1234567890. Closes #5",
       namedIn "1.Closes #5", namedIn "- [x] Closes #5"] =
       [[], [], [], [], [], [], [], [], [], [], [], [], []] := by decide +kernel
+theorem aTextLineInsideABlockIsRead :
+    [namedIn "> a\nCloses #5", namedIn "Closes #5\n===", namedIn "a | b\n--|--\nCloses #5 | x"] =
+      [[5], [5], [5]] := by decide +kernel
 theorem crlfLines : namedIn "Closes #5\r\nFixes #6\r\n" = [5, 6] := by decide +kernel
+theorem aLoneCarriageReturnStopsReading :
+    [namedIn "a\r\r    Closes #5", namedIn "a\r\r\tCloses #5", namedIn "- a\r\r      Closes #5",
+      namedIn "Closes #5 \rx", namedIn "Closes #4\na\rb\nCloses #6",
+      namedIn "Closes #4\r\n\r\r\nCloses #6"] =
+      [[], [], [], [], [4], [4]] := by decide +kernel
 theorem eachNumberOnce : namedIn "Closes #5\nFixes #6\nresolves #5" = [5, 6] := by decide +kernel
 theorem tenAreNamedElevenAreNot :
     [namedIn "Closes #1, closes #2, closes #3, closes #4, closes #5\nCloses #6, closes #7, closes #8, closes #9, closes #10",
@@ -138,7 +147,7 @@ open Lean in
     if (`MitosGate.LandCloses.Fixture).isPrefixOf n && c.isTheorem then acc.push n else acc) #[]
   if fixtures.isEmpty then throwError "no fixture theorem found"
   for n in [``closedIsANamedOpenIssueHere, ``namedIsAReadReference,
-      ``anItemIsAKeywordASpaceAndAReference, ``aReferenceIsANumberOfThisRepository,
+      ``aReadLineHoldsNoLineEnding, ``anItemIsAKeywordASpaceAndAReference, ``aReferenceIsANumberOfThisRepository,
       ``aStopIsABlockOrALessThan, ``aTaintLastsToItsParagraphsEnd, ``nothingAfterAStop,
       ``nothingInAnOpenFence, ``atMostTenEachOnce, ``closingAgainClosesNothing] ++
       fixtures.toList do

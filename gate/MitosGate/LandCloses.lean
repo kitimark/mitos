@@ -2,7 +2,7 @@ import MitosGate.Base.Text
 
 namespace MitosGate.LandCloses
 
-open Base.Text (split lines hasSub parseNat)
+open Base.Text (split lines hasSub parseNat sep_not_mem_split)
 
 def keywords : List (List Char) :=
   ["close", "closes", "closed", "fix", "fixes", "fixed", "resolve", "resolves", "resolved"].map
@@ -185,7 +185,8 @@ def counted : Mode → List (List Char) → List (List Char)
 
 def dropCR (cs : List Char) : List Char := if cs.getLast? = some '\r' then cs.dropLast else cs
 
-def bodyLines (body : List Char) : List (List Char) := (lines body).map dropCR
+def bodyLines (body : List Char) : List (List Char) :=
+  ((lines body).map dropCR).takeWhile fun l => !l.contains '\r'
 
 def Target.ours (repo : List Char) : Target → Option Nat
   | .here n => some n
@@ -226,6 +227,9 @@ def NamedIsAReadReference : Prop :=
       modeAfter (.text false) pre = some (.text false) ∧ startsWithALetter (afterMarker l) ∧
       ∃ u v t, afterMarker l = u ++ v ∧ u.all (!hidesRestOfLine ·) ∧ u.getLast?.all isSpace ∧
         itemAt v = some t ∧ t.ours repo = some n
+
+def AReadLineHoldsNoLineEnding : Prop :=
+  ∀ body l, l ∈ bodyLines body → '\n' ∉ l ∧ '\r' ∉ l
 
 def AnItemIsAKeywordASpaceAndAReference : Prop :=
   ∀ v t, itemAt v = some t → ∃ w r, v = w ++ ' ' :: r ∧ lower w ∈ keywords ∧ refAt r = some t
@@ -343,6 +347,16 @@ theorem namedIsAReadReference : NamedIsAReadReference := by
     · exact hsp
   · simp at ht
 
+theorem aReadLineHoldsNoLineEnding : AReadLineHoldsNoLineEnding := by
+  intro body l h
+  have hr := List.all_eq_true.mp List.all_takeWhile l h
+  obtain ⟨x, hx, rfl⟩ := List.mem_map.mp ((List.takeWhile_prefix _).subset h)
+  refine ⟨fun hn => sep_not_mem_split '\n' body x hx ?_, by simpa using hr⟩
+  unfold dropCR at hn
+  split at hn
+  · exact List.dropLast_subset _ hn
+  · exact hn
+
 theorem anItemIsAKeywordASpaceAndAReference : AnItemIsAKeywordASpaceAndAReference := by
   intro v t h
   simp only [itemAt] at h
@@ -429,8 +443,14 @@ theorem split_go_append (sep : Char) (a b acc : List Char) :
     · simp [split.go, h, ih]
 
 theorem bodyLines_append (a b : List Char) :
-    bodyLines (a ++ '\n' :: b) = bodyLines a ++ bodyLines b := by
-  simp [bodyLines, lines, split, split_go_append]
+    bodyLines (a ++ '\n' :: b) = bodyLines a ++ bodyLines b ∨
+      bodyLines (a ++ '\n' :: b) = bodyLines a := by
+  have hs : (lines (a ++ '\n' :: b)).map dropCR = (lines a).map dropCR ++ (lines b).map dropCR := by
+    simp [lines, split, split_go_append]
+  simp only [bodyLines, hs, List.takeWhile_append]
+  split
+  · next h => exact .inl (by rw [(List.takeWhile_prefix _).eq_of_length h])
+  · exact .inr rfl
 
 theorem counted_append (m : Mode) (xs ys : List (List Char)) :
     counted m (xs ++ ys) = counted m xs ++
@@ -456,14 +476,19 @@ theorem counted_fence {c : Char} {k : Nat} {ls : List (List Char)}
 
 theorem nothingAfterAStop : NothingAfterAStop := by
   intro repo a b h
-  simp only [named, mentioned, bodyLines_append, counted_append, h, List.append_nil]
-  rfl
+  rcases bodyLines_append a b with hl | hl
+  · simp only [named, mentioned, hl, counted_append, h, List.append_nil]
+    rfl
+  · simp only [named, mentioned, hl]
+    rfl
 
 theorem nothingInAnOpenFence : NothingInAnOpenFence := by
   intro repo a b c k h hb
-  simp only [named, mentioned, bodyLines_append, counted_append, h, counted_fence hb,
-    List.append_nil]
-  rfl
+  rcases bodyLines_append a b with hl | hl
+  · simp only [named, mentioned, hl, counted_append, h, counted_fence hb, List.append_nil]
+    rfl
+  · simp only [named, mentioned, hl]
+    rfl
 
 theorem nodup_eraseDups : ∀ l : List Nat, l.eraseDups.Nodup
   | [] => by simp
