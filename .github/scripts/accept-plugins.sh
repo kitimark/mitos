@@ -2,6 +2,7 @@
 set -euo pipefail
 
 PLUGINS=(
+  "BannedEval:Models.ToyRequire.model"
   "ToyRequire:Models.ToyRequire.model"
   "GoMod:Models.GoMod.model"
 )
