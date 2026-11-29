@@ -532,11 +532,15 @@ planted() {
 name="Watch.olean is in the build of mitos-gate"
 if [ -f "$root/.lake/build/lib/lean/MitosGate/Watch.olean" ]; then ok "$name"; else bad "$name"; fi
 
-statements=(AnAppPostIsNeverWords AnswersAsLandUnlessTyped ExcerptIsOneLine
-  HeadsComeFromOpenPulls IsoReadsBack NamesOfIgnoresOrderAndRepeats OnlyRestReads
-  OutsidePullsAreNeverRead PollCallsBounded ReviewRoutesAreNeverTyped SegmentsAreSafe
-  SpeaksAsLandUnlessTyped TypedIsAlwaysWords TypedOnlyFromAnIssueCommentWithNoApp
-  TypedWordsAreListedUntilAnswered)
+statements=(AFailingHeadReadIsTold AReReadMovesOnlyHealth ASuspectedHeadGetsTheSecondLook
+  AnAppPostIsNeverWords AnswersAsLandUnlessTyped DiffNamesEveryChange DiffNamesOnlyChanges
+  DiffOnePerKey DiffSeesOnlyLookups DiffSelf ExcerptIsOneLine HeadsAreOpenOwnedPulls
+  HeadsComeFromOpenPulls IsoReadsBack NamesOfIgnoresOrderAndRepeats NoRunNeedsTheSecondLook OfIsWF
+  OnlyRestReads OutsidePullsAreNeverRead PollCallsBounded PrevReachesOnlyUnreadHeadsAndStarts
+  PullsAreTheOpenPullsRead QueuedIsMeasuredOnGitHubsClock RabbitAlarmNeedsTheOwnerAssigned
+  ReadHeadShowsItsChecks ReviewRoutesAreNeverTyped SegmentsAreSafe SetKeepsWF
+  SpeaksAsLandUnlessTyped StaleNeedsAnUnfinishedRunOffEveryHead TypedIsAlwaysWords
+  TypedOnlyFromAnIssueCommentWithNoApp TypedWordsAreListedUntilAnswered UnreadHeadKeepsItsFacts)
 name="the audit finds a theorem for each of the ${#statements[@]} statements, and no other statement"
 got=0
 audit '' || got=$?
