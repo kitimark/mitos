@@ -532,16 +532,27 @@ private structure CompiledAudit where
   reasons : List String
   replacement : Option Name
 
+private def statesSwap (e : Compiler.CSimp.Entry) (type : Expr) : Bool :=
+  match type.eq? with
+  | some (_, .const src us, .const dst vs) =>
+    src == e.fromDeclName && dst == e.toDeclName && us == vs && us.all Level.isParam &&
+      us.eraseDups.length == us.length
+  | _ => false
+
 private def compiledReasons (env : Environment) (n : Name) : CoreM CompiledAudit := do
   let mut r ← overrideReasons env n
   let csimps := (Compiler.CSimp.ext.getState env).map
   let some e := csimps.find? n | return { reasons := r, replacement := none }
-  if env.contains e.thmName then
+  match env.find? e.thmName with
+  | some info =>
+    unless info matches .thmInfo _ do
+      r := r ++ [s!"csimp {e.thmName} is not a theorem"]
+    unless statesSwap e info.type do
+      r := r ++ [s!"csimp {e.thmName} does not state @{e.fromDeclName} = @{e.toDeclName}"]
     for a in ← collectAxioms e.thmName do
       unless [``propext, ``Classical.choice, ``Quot.sound].contains a do
         r := r ++ [s!"csimp {e.thmName} uses axiom {a}"]
-  else
-    r := r ++ [s!"csimp theorem {e.thmName} is missing"]
+  | none => r := r ++ [s!"csimp theorem {e.thmName} is missing"]
   for reason in ← overrideReasons env e.toDeclName do
     r := r ++ [s!"csimp replacement {e.toDeclName}: {reason}"]
   if (csimps.find? e.toDeclName).isSome then
@@ -793,55 +804,93 @@ private def auditSource (_ : String) : Nat := 1
 
 private def auditTwin (_ : String) : Nat := 1
 
+private theorem auditSource_eq_twin : @auditSource = @auditTwin := rfl
+
+private theorem auditSource_eq_handWritten : @auditSource = @auditHandWritten := rfl
+
 open Lean in
 #eval show CoreM Unit from do
   let saved ← getEnv
   let expect (n : Name) (want : List String) (twin : Name) : CoreM Unit := do
     let got ← compiledReasons (← getEnv) n
     unless got.reasons == want && got.replacement == some twin do
-      throwError "audit guard: {n} csimp reasons {got.reasons} replacement {got.replacement}"
+      throwError
+        "audit guard: {n} csimp reasons {got.reasons} replacement {got.replacement}, want {want}"
   let forge (src twin thm : Name) : CoreM Unit :=
     modifyEnv (Compiler.CSimp.ext.addEntry · { fromDeclName := src, toDeclName := twin, thmName := thm })
   let strNat := Expr.forallE `x (mkConst ``String) (mkConst ``Nat) .default
   let one := Expr.lam `x (mkConst ``String) (mkNatLit 1) .default
-  let def_ (n : Name) (value : Expr) (safety : DefinitionSafety) : CoreM Unit :=
+  let eqOf (lhs rhs : Expr) := mkApp3 (mkConst ``Eq [Level.succ .zero]) strNat lhs rhs
+  let swap := eqOf (mkConst ``auditSource) (mkConst ``auditTwin)
+  let def_ (n : Name) (type value : Expr) (safety : DefinitionSafety) : CoreM Unit :=
     Lean.addDecl <| .defnDecl {
-      name := n, levelParams := [], type := strNat, value, hints := .opaque, safety }
+      name := n, levelParams := [], type, value, hints := .opaque, safety }
+  let thm (n : Name) (type value : Expr) : CoreM Unit :=
+    withOptions (·.setBool `warn.sorry false) <| Lean.addDecl <| .thmDecl {
+      name := n, levelParams := [], type, value }
   expect ``auditSlow [] ``auditFast
   expect ``L4YAML.Scanner.scanDoubleQuoted [] ``L4YAML.Scanner.scanDoubleQuotedFast
-  let unsafeTwin := `MitosGate.Yaml.auditUnsafeTwin
-  def_ unsafeTwin one .unsafe
-  forge ``auditSource unsafeTwin ``auditSlow_eq
-  expect ``auditSource [s!"csimp replacement {unsafeTwin}: unsafe"] unsafeTwin
+  let entry : Compiler.CSimp.Entry := { fromDeclName := `f, toDeclName := `g, thmName := `t }
+  let u := Level.param `u
+  let v := Level.param `v
+  for (lhs, rhs, want) in [(mkConst `f [u, v], mkConst `g [u, v], true),
+      (mkConst `g, mkConst `g, false), (mkConst `f, mkConst `f, false),
+      (mkConst `f [u], mkConst `g [v], false), (mkConst `f [.zero], mkConst `g [.zero], false),
+      (mkConst `f [u, u], mkConst `g [u, u], false)] do
+    unless statesSwap entry (eqOf lhs rhs) == want do
+      throwError "audit guard: statesSwap of f to g gave {!want} for {lhs}.{lhs.constLevels!} = \
+        {rhs}.{rhs.constLevels!}"
+  forge ``auditSource ``auditTwin ``Nat.add_comm
+  expect ``auditSource [s!"csimp {``Nat.add_comm} does not state @{``auditSource} = @{``auditTwin}"]
+    ``auditTwin
   setEnv saved
-  forge ``auditSource ``auditHandWritten ``auditSlow_eq
+  let unsafeEq := `MitosGate.Yaml.auditUnsafeEq
+  def_ unsafeEq swap (mkConst unsafeEq) .unsafe
+  forge ``auditSource ``auditTwin unsafeEq
+  expect ``auditSource [s!"csimp {unsafeEq} is not a theorem"] ``auditTwin
+  setEnv saved
+  let unsafeTwin := `MitosGate.Yaml.auditUnsafeTwin
+  let unsafeTwinEq := `MitosGate.Yaml.auditUnsafeTwinEq
+  def_ unsafeTwin strNat one .unsafe
+  def_ unsafeTwinEq (eqOf (mkConst ``auditSource) (mkConst unsafeTwin)) (mkConst unsafeTwinEq)
+    .unsafe
+  forge ``auditSource unsafeTwin unsafeTwinEq
+  expect ``auditSource
+    [s!"csimp {unsafeTwinEq} is not a theorem", s!"csimp replacement {unsafeTwin}: unsafe"]
+    unsafeTwin
+  setEnv saved
+  forge ``auditSource ``auditHandWritten ``auditSource_eq_handWritten
   expect ``auditSource [s!"csimp replacement {``auditHandWritten}: implemented_by {``auditEvil}"]
     ``auditHandWritten
   setEnv saved
   let sorryEq := `MitosGate.Yaml.auditSorryEq
-  let eqType := mkApp3 (mkConst ``Eq [Level.succ .zero]) strNat (mkConst ``auditSource) (mkConst ``auditTwin)
-  withOptions (·.setBool `warn.sorry false) <| Lean.addDecl <| .thmDecl {
-    name := sorryEq, levelParams := [], type := eqType
-    value := mkApp2 (mkConst ``sorryAx [Level.zero]) eqType (toExpr false) }
+  let viaSorry := `MitosGate.Yaml.auditViaSorryEq
+  thm sorryEq swap (mkApp2 (mkConst ``sorryAx [Level.zero]) swap (toExpr false))
   forge ``auditSource ``auditTwin sorryEq
   expect ``auditSource [s!"csimp {sorryEq} uses axiom {``sorryAx}"] ``auditTwin
+  thm viaSorry swap (mkConst sorryEq)
+  forge ``auditSource ``auditTwin viaSorry
+  expect ``auditSource [s!"csimp {viaSorry} uses axiom {``sorryAx}"] ``auditTwin
   setEnv saved
   let missingEq := `MitosGate.Yaml.auditMissingEq
   forge ``auditSource ``auditTwin missingEq
   expect ``auditSource [s!"csimp theorem {missingEq} is missing"] ``auditTwin
   setEnv saved
-  forge ``auditSource ``auditTwin ``auditSlow_eq
+  forge ``auditSource ``auditTwin ``auditSource_eq_twin
   forge ``auditTwin ``auditSource ``auditSlow_eq
   expect ``auditSource [s!"csimp replacement {``auditTwin} is itself replaced by csimp"] ``auditTwin
   setEnv saved
   let src := `L4YAML.MitosAudit.src
   let twin := `L4YAML.MitosAudit.twin
   let dep := `L4YAML.MitosAudit.dep
-  def_ dep one .safe
+  let walkEq := `L4YAML.MitosAudit.src_eq_twin
+  def_ dep strNat one .safe
   setImplementedBy dep ``auditEvil
-  def_ twin (.lam `x (mkConst ``String) (mkApp (mkConst dep) (.bvar 0)) .default) .safe
-  def_ src one .safe
-  forge src twin ``auditSlow_eq
+  def_ twin strNat (.lam `x (mkConst ``String) (mkApp (mkConst dep) (.bvar 0)) .default) .safe
+  def_ src strNat one .safe
+  thm walkEq (eqOf (mkConst src) (mkConst twin))
+    (mkApp2 (mkConst ``Eq.refl [Level.succ .zero]) strNat (mkConst src))
+  forge src twin walkEq
   expect src [] twin
   let refused ← try
       auditReach (← getEnv) #[src]
@@ -854,7 +903,7 @@ open Lean in
       throwError "audit guard: the csimp walk refused with {msg}"
   | none => throwError "audit guard: the csimp walk admitted {dep} behind {twin}"
   setEnv saved
-  for n in [unsafeTwin, sorryEq, src, twin, dep] do
+  for n in [unsafeEq, unsafeTwin, unsafeTwinEq, sorryEq, viaSorry, src, twin, dep, walkEq] do
     if (← getEnv).contains n then
       throwError "audit guard: {n} was left in the environment"
 
