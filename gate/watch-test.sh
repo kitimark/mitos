@@ -448,6 +448,7 @@ MITOS_WATCH_TEST=1 refuses "argv: 30 February is refused" 2 \
   argv closedIssuesSince --repo o/r --owner o --since 2026-02-30T12:00:01Z
 
 captured="$root/gate/watch-fixtures/routes"
+history="$root/gate/watch-fixtures/history-84"
 login=kitimark
 cat >"$tmp/lines.jq" <<'JQ'
 def author: if .user.login == $o then "own" else "outside" end;
@@ -504,13 +505,37 @@ fi
 reads "routes/main.raw: the captured --include answer reads through frame" \
   "date 2026-11-28T20:03:02Z
 main eb093a367e8c7c0847796af30bdbd31eb69d5819" main "$captured/main.raw"
-name="routes/ names no session, token, machine path or email"
+name="routes/ and history-84/ name no session, token, machine path or email"
 if grep -r -a -E -l 'claude\.ai/code/|session_|gh[pousr]_|github_pat_|Bearer |/home/|/tmp/|[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.[A-Za-z]{2,}' \
-  "$captured" >"$tmp/out"; then
+  "$captured" "$history" >"$tmp/out"; then
   bad "$name" "$(cat "$tmp/out")"
 else
   ok "$name"
 fi
+
+refuses "watch replay is refused without MITOS_WATCH_TEST=1" 2 \
+  '^watch replay is for tests only: it needs MITOS_WATCH_TEST=1$' \
+  replay --owner kitimark "$history/push"
+for seq in push past-the-page no-run; do
+  name="history-84 $seq: the replay prints expected.txt"
+  got=0
+  MITOS_WATCH_TEST=1 "$bin" watch replay --owner kitimark "$history/$seq" >"$tmp/out" \
+    2>"$tmp/err" || got=$?
+  if [ "$got" = 0 ] && [ ! -s "$tmp/err" ] && cmp -s "$history/$seq/expected.txt" "$tmp/out"; then
+    ok "$name"
+  else
+    bad "$name" "exit $got, stderr: $(head -n 3 "$tmp/err")" \
+      "$(diff "$history/$seq/expected.txt" "$tmp/out" | head -n 6)"
+  fi
+  name="history-84 $seq: each noRun follows a second look that found no run at its head"
+  if awk '$2 == "look" && $5 == "none" { looked[$3 " " $4] = 1 }
+    $2 == "health" && $3 == "noRun" && !looked[$4 " " $5] { late = 1 } END { exit late }' \
+    "$tmp/out"; then
+    ok "$name"
+  else
+    bad "$name" "$(grep -E ' (look|health noRun) ' "$tmp/out" | head -n 6)"
+  fi
+done
 
 audit() {
   printf 'import MitosGate.Watch\nimport MitosGate.Watch.Gh\n\n%s\n\n#eval show Lean.CoreM Unit from do\n  for n in ← MitosGate.WatchAudit.auditedStatements do IO.println n\n' \
@@ -532,14 +557,20 @@ planted() {
 name="Watch.olean is in the build of mitos-gate"
 if [ -f "$root/.lake/build/lib/lean/MitosGate/Watch.olean" ]; then ok "$name"; else bad "$name"; fi
 
-statements=(AFailingHeadReadIsTold AReReadMovesOnlyHealth ASuspectedHeadGetsTheSecondLook
-  AnAppPostIsNeverWords AnswersAsLandUnlessTyped DiffNamesEveryChange DiffNamesOnlyChanges
-  DiffOnePerKey DiffSeesOnlyLookups DiffSelf ExcerptIsOneLine HeadsAreOpenOwnedPulls
-  HeadsComeFromOpenPulls IsoReadsBack NamesOfIgnoresOrderAndRepeats NoRunNeedsTheSecondLook OfIsWF
-  OnlyRestReads OutsidePullsAreNeverRead PollCallsBounded PrevReachesOnlyUnreadHeadsAndStarts
+statements=(AFailedLookMovesNothing AFailingHeadReadIsTold ANewFactIsAfterEveryOlderMark
+  ANewFeedAsksForADay AReReadAddsNoPostOrClose AReReadMovesOnlyHealth ARereadFactKeepsItsPoll
+  ARunOnThePageIsFound ASuspectedHeadGetsTheSecondLook AddKeepsEachKeyOnce AddKeepsPollsBelow
+  AddKeepsTheWindow AfterIsOnlyNewer AnAppPostIsNeverWords AnUnpolledDayIsAGap
+  AnswersAsLandUnlessTyped CursorNeverGoesBack CursorNeverPassesGitHubNow DiffNamesEveryChange
+  DiffNamesOnlyChanges DiffOnePerKey DiffSeesOnlyLookups DiffSelf ExcerptIsOneLine
+  FailedPollKeepsTheView FailuresCount HeadsAreOpenOwnedPulls HeadsComeFromOpenPulls IsoReadsBack
+  MissesCountFailedReads NamesOfIgnoresOrderAndRepeats NoRunFoundNeedsASuccessfulLook
+  NoRunNeedsTheSecondLook OfIsWF OnlyRestReads OnlyTheOwnersPostsAreKept OutsidePullsAreNeverRead
+  PollCallsBounded PollsCountSuccesses PrevReachesOnlyUnreadHeadsAndStarts
   PullsAreTheOpenPullsRead QueuedIsMeasuredOnGitHubsClock RabbitAlarmNeedsTheOwnerAssigned
   ReadHeadShowsItsChecks ReviewRoutesAreNeverTyped SegmentsAreSafe SetKeepsWF
-  SpeaksAsLandUnlessTyped StaleNeedsAnUnfinishedRunOffEveryHead TypedIsAlwaysWords
+  SpeaksAsLandUnlessTyped StaleNeedsAnUnfinishedRunOffEveryHead StartHasInv StepKeepsInv
+  StepKeepsTheGeneration TheFeedIgnoresTheLocalClock TheSameFactsTwiceAddNothing TypedIsAlwaysWords
   TypedOnlyFromAnIssueCommentWithNoApp TypedWordsAreListedUntilAnswered UnreadHeadKeepsItsFacts)
 name="the audit finds a theorem for each of the ${#statements[@]} statements, and no other statement"
 got=0

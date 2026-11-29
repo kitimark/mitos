@@ -8,15 +8,16 @@ import MitosGate.Watch.Gh
   mitos-gate watch read <route> --owner <login> <file>                          (tests only)
   mitos-gate watch argv <route> --repo <owner/name> --owner <login>
       [--since <UTC>] [--pr <n>] [--sha <sha>]                                  (tests only)
+  mitos-gate watch replay --owner <login> <dir>                                 (tests only)
 
 `unanswered`: each file is one route's answer, read with `gh api --paginate --slurp`. It prints
 one line, `{"<thread>":[ids]}`: the owner's words that no later answer follows, threads and ids
 ascending. Exit 1: a file, an answer or one of the owner's items is refused, with nothing on
 standard output. Exit 2: usage.
 
-`read` and `argv` need `MITOS_WATCH_TEST=1`, else exit 2. A route is named as its constructor:
-`main`, `runs`, `openPulls`, `closedIssuesSince`, `issueCommentsSince`, `reviewCommentsSince`,
-`checks`, `reviews`, `runsAt`, `pull`.
+`read`, `argv` and `replay` need `MITOS_WATCH_TEST=1`, else exit 2. A route is named as its
+constructor: `main`, `runs`, `openPulls`, `closedIssuesSince`, `issueCommentsSince`,
+`reviewCommentsSince`, `checks`, `reviews`, `runsAt`, `pull`.
 
 `read` runs the route's reader on a saved answer and prints one line for each item it read, then
 one `refused <kind> <id>: <why>` line for each refused item. For `main` the file is the raw
@@ -25,7 +26,17 @@ answer is refused, with one line on standard error and nothing on standard outpu
 
 `argv` prints the arguments `gh` takes for the route, one per line. The three `Since` routes need
 `--since`, `pull` needs `--pr`, and `checks`, `reviews` and `runsAt` need `--pr` and `--sha`.
-Exit 2: usage, or a repo, a time, a number or a SHA that does not read. -/
+Exit 2: usage, or a repo, a time, a number or a SHA that does not read.
+
+`replay` folds `Shared.step` over the folders of `<dir>`, in name order, one poll each. A folder
+holds `now` (the local clock, in seconds), `main.raw` and one `<route>.json` per fixed route, and
+`checks-<pr>.json`, `reviews-<pr>.json`, `runsAt-<pr>.json` and `pull-<n>.json` for the reads the
+plan makes. A missing file is taken from the newest earlier folder that has it, and a `fail` file
+names the routes that get no answer. A failed fixed route fails the poll. Each poll prints
+`<poll> ok since <UTC>` or `<poll> failed <why>`, then `<poll> look <pr> <sha> found|none|failed`
+for each second look, `<poll> new <key>` for each feed entry the poll added, and
+`<poll> health <key> since <UTC>` for each health key of the view. Exit 1: an I/O error, or a
+state that breaks `Shared.Inv`. Exit 2: usage. -/
 
 namespace MitosGate.WatchCli
 
@@ -222,6 +233,115 @@ def argv (a : TestArgs) : IO UInt32 := do
     IO.eprintln "watch argv needs --owner <login> and --repo <owner/name>"
     return 2
 
+def keyText : EntryKey → String
+  | .post place id updated => s!"post {placeName place} {id} {iso updated}"
+  | .close pr closedAt => s!"close {pr} {iso closedAt}"
+  | .refused kind id => s!"refused {kindName kind} {id}"
+
+def routeName : HeadRoute → String
+  | .checks => "checks"
+  | .reviews => "reviews"
+  | .look => "look"
+
+def healthText : Health → String
+  | .noRun pr sha => s!"noRun {pr} {sha}"
+  | .queued run => s!"queued {run}"
+  | .stale run => s!"stale {run}"
+  | .rabbitSkipped pr sha => s!"rabbitSkipped {pr} {sha}"
+  | .unread pr sha route => s!"unread {pr} {sha} {routeName route}"
+
+def replayAnswer {α : Type} (dirs : List System.FilePath) (fails : List String) (name : String)
+    (reader : String → Except String α) : IO (Except String α) := do
+  let file := name ++ if name == "main" then ".raw" else ".json"
+  if fails.contains name then return .error s!"{name}: no answer"
+  for d in dirs.reverse do
+    if ← (d / file).pathExists then
+      return match String.fromUTF8? (← IO.FS.readBinFile (d / file)) with
+        | none => .error s!"{name}: not valid UTF-8"
+        | some text => (reader text).mapError (s!"{name}: " ++ ·)
+  return .error s!"{name}: no answer"
+
+def replayStep (owner : String) (dirs : List System.FilePath) (label : String) (s : Shared) :
+    IO (Shared × List String) := do
+  let dir := dirs.getLast?.getD "."
+  let fails ← if ← (dir / "fail").pathExists then
+      pure ((← IO.FS.readFile (dir / "fail")).splitOn "\n" |>.map MitosGate.trim)
+    else pure []
+  let some now := Base.Text.parseNatStr (MitosGate.trim (← IO.FS.readFile (dir / "now")))
+    | throw (IO.userError s!"{dir / "now"}: not a number")
+  let now : PollerTime := ⟨now⟩
+  let get {α : Type} := replayAnswer (α := α) dirs fails
+  let json {α : Type} (k : Lean.Json → Except String α) (text : String) := Json.parse text >>= k
+  let fixed? ← (show ExceptT String IO Fixed from do
+    let (date, main) ← ExceptT.mk <| get "main" fun text => do
+      let (date, body) ← Gh.frame text
+      return (date, ← Json.parse body >>= mainSha)
+    let runs ← ExceptT.mk <| get "runs" (json ciRuns)
+    let pulls ← ExceptT.mk <| get "openPulls" (json (openPulls owner))
+    let closed ← ExceptT.mk <| get "closedIssuesSince" (json (closedPulls owner))
+    let ic ← ExceptT.mk <| get "issueCommentsSince" (json (issueComments owner))
+    let rc ← ExceptT.mk <| get "reviewCommentsSince" (json (reviewComments owner))
+    return ⟨date, runs, pulls.items, closed.items, main, ic.items ++ rc.items,
+      pulls.refused ++ closed.refused ++ ic.refused ++ rc.refused⟩).run
+  match fixed? with
+  | .error e =>
+    let why := Excerpt.of e
+    return (s.step {} owner (.failed now why), [s!"{label} failed {why.text}"])
+  | .ok fixed =>
+    let plan := s.plan {} owner now fixed.serverNow fixed
+    let since := plan.findSome? fun | .closedIssuesSince t => some t | _ => none
+    let mut lines := [s!"{label} ok since {(since.map iso).getD "none"}"]
+    let mut reads : List (HeadRead owner) := []
+    let mut answers : List PullNow := []
+    for route in plan do
+      match route with
+      | .checks h =>
+        let checks := (← get s!"checks-{h.pr}" (json checkRuns)).mapError Excerpt.of
+        reads := reads ++ [⟨h, checks, .error (Excerpt.of s!"reviews-{h.pr}: not planned"), none⟩]
+      | .reviews h =>
+        let rs := (← get s!"reviews-{h.pr}" (json (reviews owner))).mapError Excerpt.of
+        reads := reads.map fun x => if x.head = h then { x with reviews := rs } else x
+      | .runsAt h =>
+        let look := (← get s!"runsAt-{h.pr}" (json ciRuns)).mapError Excerpt.of
+        let seen := match look with
+          | .ok runs => if runs.any (·.sha == h.sha.text) then "found" else "none"
+          | .error _ => "failed"
+        lines := lines ++ [s!"{label} look {h.pr} {h.sha.text} {seen}"]
+        reads := reads.map fun x => if x.head = h then { x with look := some look } else x
+      | .pull n =>
+        if let .ok a ← get s!"pull-{n}" (json (pullNow owner)) then
+          let number := match a with | .open p => p.number | .closed c => c.number
+          if number == n then answers := answers ++ [a]
+      | _ => pure ()
+    let t := s.step {} owner (.ok now (fixed.withPulls answers) reads)
+    lines := lines ++ (t.feed.newFor (.after s.polls)).map fun e =>
+      s!"{label} new {keyText e.fact.key}"
+    lines := lines ++ t.view.health.map fun (k, b) =>
+      s!"{label} health {healthText k} since {iso b.time}"
+    return (t, lines)
+
+def replay (a : TestArgs) : IO UInt32 := do
+  let some owner := a.owner | do
+    IO.eprintln "usage: mitos-gate watch replay --owner <login> <dir>"
+    return 2
+  let [dir] := a.words | do
+    IO.eprintln "usage: mitos-gate watch replay --owner <login> <dir>"
+    return 2
+  let mut polls : Array String := #[]
+  for e in ← System.FilePath.readDir dir do
+    if ← e.path.isDir then polls := polls.push e.fileName
+  let mut s := Shared.start "replay" owner "replay"
+  let mut dirs : List System.FilePath := []
+  for label in polls.qsort (· < ·) do
+    dirs := dirs ++ [(dir : System.FilePath) / label]
+    let (t, lines) ← replayStep owner dirs label s
+    for l in lines do IO.println (oneLine l)
+    if t.checked?.isNone then
+      IO.eprintln s!"watch replay: {label}: the state breaks its invariant"
+      return 1
+    s := t
+  return 0
+
 def testOnly (verb : String) (rest : List String) (run : TestArgs → IO UInt32) : IO UInt32 := do
   if (← IO.getEnv "MITOS_WATCH_TEST") != some "1" then
     IO.eprintln s!"watch {verb} is for tests only: it needs MITOS_WATCH_TEST=1"
@@ -243,6 +363,7 @@ def cli (args : List String) (usage : String) : IO UInt32 := do
   match args with
   | "read" :: rest => testOnly "read" rest read
   | "argv" :: rest => testOnly "argv" rest argv
+  | "replay" :: rest => testOnly "replay" rest replay
   | "unanswered" :: rest =>
     match parseUnanswered rest {} with
     | some a =>
