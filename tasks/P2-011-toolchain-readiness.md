@@ -86,8 +86,10 @@ one. PR A: the `eval/mutants` probe files use only their own readers and `Init`;
 for `Std.not_gt_of_lt`, `Std.not_lt`, `Std.le_trans`, `Std.le_antisymm` and `Std.lt_irrefl` from
 `Init`; `eval/score/Score.lean` imports nothing new and removes, for that file only, the two
 `Char` instances of `Batteries.Data.Char.Basic` (`Char.instDecidableForallOfDecidablePred_batteries`
-and `Char.instDecidableExistsOfDecidablePred_batteries`), which its imports already reach; the
-other Lean files change comments only. No refactor-first row applies.
+and `Char.instDecidableExistsOfDecidablePred_batteries`), which its imports already reach;
+`gate/MitosGate/Yaml.lean` imports nothing new and uses `Compiler.CSimp.ext`, `collectAxioms` and
+`setImplementedBy` from `Lean`; the other Lean files change comments only, and the vendored parser
+is upstream's bytes. No refactor-first row applies.
 
 fixtures (names for this file; in Lean they are unnamed `#guard`s, as the file's others are):
 - `probesAreMisreads`: for every cross-check, parse and output probe, `readChallenge` does not
@@ -526,6 +528,61 @@ A second owner call blocks the bump: the vendored YAML parser's pin.
   - (b) PIN records the upstream revision's own toolchain, and the two scripts stop requiring it
     to equal the root pin. The reviewed bytes stay as they are, and the build and the YAML suites
     show they work on the root pin.
+- Option (a) met a third rule. The YAML audit of GA-Y2 refused every compiler `csimp`
+  substitution among the parser code `read` reaches. 37d8025 adds `L4YAML/Scanner/ScalarFast.lean`,
+  whose three `@[csimp]` lemmas make compiled code run linear-time twins of `scanDoubleQuoted`,
+  `scanSingleQuoted` and `scanPlainScalar`. Each lemma uses only `propext`, `Classical.choice` and
+  `Quot.sound`. All 124 upstream commits that pin v4.36.0, on every branch, import that module.
+- **The owner's ruling (2026-11-29, on a decision card).** Take upstream v4.36.0
+  (option (a)), and let the YAML audit admit a compiler swap proved with standard axioms. The
+  ruling also covers the import allowlist widening and the three parser cases that move. It does
+  not approve the PR: the owner still reviews the pin, the license and the startup lines, and
+  merges. The reason: the swap is a kernel-checked equality, and the audit still walks the code
+  that runs.
+- As built:
+  - The vendored closure is 21 modules and LICENSE (22 manifest rows). PIN names 37d8025 on
+    branch `v4.36.0` with toolchain v4.36.0. Both vendor scripts count 22 files.
+  - `vendor-test.sh` also admits `Std.Data.HashMap` and `Std.Data.HashSet`, which `AnchorIndex`
+    imports, and its startup inventory gains the three `@[csimp]` lines (12 lines).
+  - `vendor-provenance.test.sh` adds three refusal cases (`Std`, `Std.Data.HashMap.Raw`,
+    `Lean.Elab.Command`).
+  - `MitosGate.Yaml.compiledReasons` admits a `csimp` on a parser dependency only when its
+    theorem exists, uses no other axiom, and names a replacement that has no `overrideReasons`
+    and no `csimp` of its own. `auditReach` then walks the replacement like any other dependency.
+  - Six guards pin the rule: an unsafe replacement, an `implemented_by` replacement, a theorem that
+    uses `sorry`, a missing theorem, a replacement that is itself replaced, and an
+    `implemented_by` dependency reached only through a replacement. Each was mutation-tested.
+  - Two workflow fixtures, `upstream-repeated-chomp` and `upstream-repeated-indent`, now expect
+    the parser's own refusal ("expected newline after block scalar header"). Upstream now refuses
+    `|++` and `|22` while it scans, before the seam's `qualify` check runs.
+- The startup review that GA-Y3 asks for, for the owner:
+  - The pin: 37d8025 (22 Nov 2026, "chore: migrate to Lean v4.36.0"), the tip of upstream branch
+    `v4.36.0`, and toolchain v4.36.0. 742f718 is not its ancestor (1302 commits from the merge
+    base 0b7c342). The LICENSE blob is unchanged.
+  - The closure: `Parser/AnchorIndex.lean` (250 lines: hash indexes of the anchors) and
+    `Scanner/ScalarFast.lean` (610 lines: the twins, their equality proofs and the three `@[csimp]`
+    lemmas). Its proofs keep `first | … | (trace_state; sorry)` fallbacks, and the axiom check shows
+    none of them is reached.
+  - The behavior changes, by file:
+    - Scanner `State`: per-level stack of open `?` keys, and `---` line tracking.
+    - `Indent`: that stack follows the indent stack.
+    - `SimpleKey`: a sibling entry closes a stale `?` key, and an outer `?` survives an inner one's
+      value. In flow, `{a:[1]}` (a value glued to `[` or `{` after a non-JSON key) is refused.
+    - `Document`: a `%TAG` handle must be `!`, `!!` or `!word!`, and `---` and `...` clear the
+      `?` register.
+    - `NodeProperties`: `!foo.bar` reads as one tag.
+    - `Scalar`: a block header takes at most one chomp and one indentation indicator.
+    - `Token`: a new `invalidTagHandle` error.
+    - Parser `State`: anchor lookups use the hash index, and values are cleaned before aliases
+      resolve.
+    - `TokenParser`: a stream step that makes no progress is refused as `trailingContent` and no
+      longer truncates.
+    - `CapstoneAttr` and `Init`: comments only.
+    - `TokenQueries`: drops `docStartOnLine`.
+  - The #405 cases: `!foo.bar` was refused and is now accepted with tag `!foo.bar`. `|++` and `|22`
+    were accepted and are now refused. The other four do not change. The seam still refuses all
+    three inputs.
+  - The audit change above.
 
 Also found at the bump:
 

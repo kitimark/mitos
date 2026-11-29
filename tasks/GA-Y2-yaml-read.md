@@ -62,7 +62,10 @@ Primary tags are retained by the parser and refused by the seam, or rejected by 
 - The build audits these declarations and `Doc.ofNode` for only `propext`, `Classical.choice`,
   and `Quot.sound` axioms. It traverses types and bodies reachable from `read`, including private
   names, rejecting unsafe/partial declarations and `implemented_by`, `extern`, and compiler
-  `csimp` substitutions within the `L4YAML.*` namespace. The one accepted `implemented_by` is
+  `csimp` substitutions within the `L4YAML.*` namespace. Since the owner's ruling of 2026-11-29
+  (P2-011), a `csimp` substitution is admitted when its theorem uses only those three axioms
+  and its replacement has none of these overrides and no `csimp` of its own. The walk then
+  audits the replacement too. The one accepted `implemented_by` is
   the `ctorIdx` reader Lean itself attaches, from v4.36.0-rc1, to a multi-constructor inductive:
   the kernel term stays that inductive's `casesOn` index table, and the runtime term is the
   compiler's unsafe `getObjTagNat` reader from `Init.Prelude`. A same-named declaration in any
