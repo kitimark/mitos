@@ -153,6 +153,43 @@ enforces it. `main` is protected: changes arrive by pull request with the `gate`
 - **Parallelism.** At most about three builders at once. Tasks that touch `core/` run one at a
   time, because proofs there depend on each other and proof merge conflicts are expensive.
 
+### Libraries
+
+Mathlib by default, in every layer, the gate included. Every agent that writes Lean uses the
+pinned Mathlib and Batteries wherever they have the definition or the theorem and the file's layer
+may import them, and does not hand-write one they have. A library makes a proof shorter, not more
+trusted. Its tactics run while a file elaborates, and the kernel still checks every proof term
+they produce. For the core, `cd core && lake check` and `lake comparator --paranoid` replay those
+proofs as before.
+
+- **What a file may import** under `core/` and `gate/` is the table in
+  `gate/MitosGate/Imports.lean`, and `lake exe mitos-gate imports` checks every Lean file there
+  against it. Prose names the table and does not restate it. The default is open: a layer takes
+  the libraries unless the table closes it, with the reason beside it. The rows of #595 open each
+  layer that is closed today with no written reason, or write its reason.
+- **Refactor first.** When a task touches Lean source where a library has the definition or the
+  theorem, the refactor to the library is its own PR, and it lands before the task's new code and
+  proofs. The Architect lists those sites in the task file's `library:` field at plan time, with
+  the library modules and names that each touched Lean file uses. A task with nothing to list
+  writes `none` and the reason. `.claude/scripts/plan-tasks.test.sh` fails a new or edited task
+  file that touches a Lean file and has no filled `library:` line. The verifier checks the field
+  against the diff (`.claude/skills/kitimark-mode/SKILL.md`, Rounds). No check decides "the
+  library has this".
+- **Narrowest module.** Import the module that declares the name, or the narrowest one the file's
+  layer may import that reaches it, not a parent such as `Mathlib`. An import brings its whole
+  import closure into the build, for the file and for every file that imports it, and
+  `import Mathlib` brings all of Mathlib.
+- **Own definition plus bridge.** Keep a hand-written definition only when the library's does not
+  reduce under `decide +kernel` where a fixture needs it, or when the file's layer may not import
+  the library. State its meaning against the library's with a bridge theorem in a file that may
+  import the library, as `MitosGate.Base.Text.isPrefix_iff` states `isPrefix` as `List.IsPrefix`.
+- **One pin.** Mathlib's rev is set once, in `core/lakefile.toml`. Every other workspace reaches
+  Mathlib and Batteries through a path requirement on `mitos-core`, directly or through
+  `examples/acme`, and all of them share `core/.lake/packages`.
+- **Plugins and models** stay package-free until the rows of ML-C8 (#704 to #707) land, and until
+  then gate 1 parses them with `Init` and `Std` alone. Those rows open them to the libraries
+  through one prelude module (#661).
+
 ## 3. How to verify
 
 ### Lock files pin meaning
@@ -207,7 +244,7 @@ field's default value.
 | Check | Command | L1 local | L2 PR | L3 nightly | Blocks merge |
 |---|---|---|---|---|---|
 | Build core and gate | `lake build` | ✓ | ✓ | ✓ | yes |
-| Core imports only `Init`, `Std`, `Mitos.*`; `core/Mitos/Proofs` may also import `Mathlib`, and only Proofs files import `Mitos.Proofs`; a file under `core/Mitos/Core/` outside the plugin-surface closure may also import `Mathlib`, and a file in that closure imports only `Init`, `Std` and `Mitos.Core`; gate imports only `Init`, `Std`, `Lean`, `MitosGate`, except the vendored parser and its exact YAML seam; the spec never imports implementations | `lake exe mitos-gate imports` | ✓ | ✓ | ✓ | yes |
+| Each Lean file under `core/` and `gate/` imports only the roots of its layer (see Libraries; the table is in `gate/MitosGate/Imports.lean`); the vendored parser's name appears only under `gate/vendor/` and in its seam | `lake exe mitos-gate imports` | ✓ | ✓ | ✓ | yes |
 | Lock matches the compiled core, and the root and core git dependencies agree. `statements.lock` starts with `MitosGate.Lock.header`, including the `# format: canon-1` line | `lake exe mitos-gate lock --check` | ✓ | ✓ | ✓ | yes |
 | `pr-state.sh`, `watch-github.sh` and the files they source run `gh` only as `gh api` in their wrappers, and never name GraphQL | `.claude/scripts/gh-api-rest.test.sh` | ✓ | ✓ | | yes |
 | Neutral skill tree matches the roster | `python3 .agents/scripts/agents-skills.py check` | ✓ | ✓ | | yes |
@@ -217,7 +254,7 @@ field's default value.
 | `land.sh` does only what `mitos-gate land` of main's tool answers for one PR: one answer line, at most one write a call (the land record or the pinned rebase merge, each after a read again, or the re-run of a `gate`'s run that someone cancelled, with no job timed out, below its third attempt), no write on `present`, and a failed or cancelled `gate` read from its run: pending while the run is not over, red when it failed, a job timed out, it reached its third attempt or it cannot be read | `.claude/scripts/land.test.sh`, and `.claude/scripts/land.test.sh --mutants` | ✓ | | | no |
 | `usage-sum.sh` counts each message id once per journal and sums calls, input, output, cache-read and cache-creation tokens per file, per workflow run and in total | `.claude/scripts/usage-sum.test.sh` | ✓ | | | no |
 | `mitos-gate watch unanswered` lists the owner's unanswered words per thread as land classifies posts, with a typed issue comment as words even with a footer; it refuses an owner item it cannot read; and the Watch audit finds a theorem for every statement | `bash gate/watch-test.sh` | when touching `gate/MitosGate/Watch*` or `gate/watch-*` | ✓ | | yes |
-| Every `plan/phase-N.md` row that links an issue has a `tasks/<id>-*.md` or `tasks/<id>.md` with a Design block or `Design: n/a (<reason>)`, unless `.claude/scripts/plan-tasks.pending` lists it; a listed row with a valid file fails, and so does an id added to the list since the merge base with `origin/main` (not checked in the PR that adds the list, where the base has none), so the list only shrinks | `.claude/scripts/plan-tasks.test.sh` | ✓ | ✓ | | yes |
+| Every `plan/phase-N.md` row that links an issue has a `tasks/<id>-*.md` or `tasks/<id>.md` with a Design block or `Design: n/a (<reason>)`, unless `.claude/scripts/plan-tasks.pending` lists it; a listed row with a valid file fails, and so does an id added to the list since the merge base with `origin/main` (not checked in the PR that adds the list, where the base has none), so the list only shrinks; and a top-level task file added or changed since that merge base, or every task file when there is none, whose `touches:` field names a `.lean` file has a filled `library:` line in its Design block, unless it says `Design: n/a (<reason>)` (see Libraries) | `.claude/scripts/plan-tasks.test.sh` | ✓ | ✓ | | yes |
 | Core: no `sorry`, standard axioms only | `cd core && lake check` | ✓ | ✓ | ✓ | yes |
 | Core implementation proves the Challenge | `cd core && lake comparator --paranoid` | ✓ | ✓ | ✓ | yes |
 | Spec changes carry `spec-approved` | CI step | | ✓ | | yes |

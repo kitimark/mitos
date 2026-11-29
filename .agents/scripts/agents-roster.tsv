@@ -1,5 +1,5 @@
 name	class	source	invocation	cursor	cursor_sha256	claude_sha256
-architect	rewrite	none	explicit	kept	-	beeda01c521bb0517de845cdce6b0228196c99914dae2987ea771d3341a0444d
+architect	rewrite	none	explicit	kept	-	313994032170c101e6a758064e6eb23a4d36442030f40a565f9f7dd15e5ef011
 arena	rewrite	none	explicit	kept	-	b1132fc7fc4ef455e47d22b2a074e701f9cf407e539c3fed45ea2065e9a72132
 automate-me	rewrite	none	explicit	kept	-	ee9ba331795ad96bea035964dfe8bbccb21199082a008e98b00dc9405dd15bfa
 benchmark-checklist	mirror	claude	explicit	vendored	-	-
@@ -14,7 +14,7 @@ in-your-own-words	mirror	claude	explicit	vendored	-	-
 interrogate	rewrite	none	explicit	kept	-	f7e5884acc2af686455006804e8588201f21a18213fe7772c1b1670902432190
 ketchup	rewrite	none	explicit	kept	-	4244311187b0c6a732aa2037cfe0758c9a5091af1e6cb762766a192f378e8d94
 ketchup-video	mirror	agents	explicit	vendored	-	-
-kitimark-mode	rewrite	none	named	kept	-	2293de25fa6b5639d0d9fed2227d39478e0374a1a75f7c24267669c0c9ec5715
+kitimark-mode	rewrite	none	named	kept	-	8b05c241c1477efff00a80030bbeefae31aa3fdf93f204a40f5bdd4a7d9cc625
 maintain-formal-verification-skill	mirror	agents	explicit	vendored	-	-
 maintain-verification-skill	rewrite	none	explicit	kept	-	-
 make-bot-ui	mirror	agents	explicit	vendored	-	-

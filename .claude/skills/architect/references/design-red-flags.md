@@ -64,6 +64,12 @@ Two or more places list the same items, and adding an item means editing every l
 
 Keep one list and derive the others from it. If a list can't be derived, make the build fail when the lists disagree.
 
+## Hand-written library duplicate
+
+The design defines or proves something that Mathlib or Batteries already has, in a layer that may import it. An agent copies the nearest local lemma, so the duplicate grows its own callers and never moves to the library.
+
+Use the library's name and import the narrowest module that declares it. Keep an own definition only when the library's does not reduce under `decide +kernel` where a fixture needs it, or the layer may not import the library, and then state its meaning against the library's with a bridge theorem in a file that may import it. Record either case in the task file's `library:` field. When the design touches an existing duplicate, its refactor is an earlier row.
+
 ## Meaning only in prose
 
 A rule lives only in a comment, a name or a position. A builder copies the comment into code or drops it, and a caller never sees the rule.

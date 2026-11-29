@@ -128,9 +128,59 @@ growth() {
   done < <(sed 's/#.*//; s/[[:space:]]//g' "$tree/$pending_rel" | grep .)
 }
 
+touches_field() {
+  awk '
+    /^touches:/ { on = 1; print; next }
+    on && /^[ \t]+[^ \t]/ { print; next }
+    { on = 0 }
+  ' "$1"
+}
+
+library_value() {
+  awk '
+    /^## / { indesign = ($0 == "## Design"); on = 0; next }
+    !indesign { next }
+    on && (/^[ \t]*$/ || /^[A-Za-z_]+:/) { on = 0 }
+    /^library:/ { on = 1; sub(/^library:/, "") }
+    on {
+      gsub(/[ \t]+/, " ")
+      sub(/^ /, "")
+      sub(/ $/, "")
+      if ($0 != "") print
+    }
+  ' "$1"
+}
+
+library_files() {
+  local tree=$1 base f
+  if base=$(git -C "$tree" merge-base origin/main HEAD 2>/dev/null); then
+    {
+      git -C "$tree" diff --name-only --no-renames --diff-filter=d "$base" -- ':(glob)tasks/*.md'
+      git -C "$tree" ls-files --others --exclude-standard -- ':(glob)tasks/*.md'
+    } | sort -u
+  else
+    echo "no merge base with origin/main: the library check reads every task file" >&2
+    for f in "$tree"/tasks/*.md; do
+      [ -f "$f" ] && echo "tasks/${f##*/}"
+    done
+  fi
+}
+
+library_field() {
+  local tree=$1 f
+  while IFS= read -r f; do
+    [ "$f" = tasks/TEMPLATE.md ] && continue
+    [ -f "$tree/$f" ] || continue
+    grep -qE '^Design: n/a \(.+\)[[:space:]]*$' "$tree/$f" && continue
+    touches_field "$tree/$f" | grep -qF '.lean' || continue
+    library_value "$tree/$f" | grep -vxFf <(library_value "$tree/tasks/TEMPLATE.md") | grep -q . ||
+      echo "$f touches a Lean file but its Design block has no filled 'library:' line (docs/process.md, Libraries)"
+  done < <(library_files "$tree")
+}
+
 problems() {
   local out
-  out=$(check "$1"; growth "$1")
+  out=$(check "$1"; growth "$1"; library_field "$1")
   [ -z "$out" ] || { echo "$out"; return 1; }
 }
 
@@ -291,5 +341,98 @@ cat >"$t/plan/track-x.md" <<'PLAN'
 PLAN
 printf '# tasks/P9-010-x.md\n\n## Design\nA real design.\n\n## Done when\n' >"$t/tasks/P9-010-x.md"
 expect "a linked row in a non-phase plan file with a valid file" ok
+
+commit() {
+  git -C "$t" add -A
+  git -C "$t" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -q -m "$1"
+}
+
+lean_task() {
+  local file=$t/tasks/$1 library=$2
+  printf '# tasks/%s\n\nphase: 9\ntouches: core/Mitos/Impl/X.lean, ops/runs/\n\n## Design\ndepth: build\n' "$1" >"$file"
+  [ -z "$library" ] || printf '%s\n' "$library" >>"$file"
+  printf 'fixtures: one\n\n## Done when\n' >>"$file"
+}
+
+fresh
+base
+lean_task P9-020-lean.md 'library: Mathlib.Data.List.Nodup for List.Nodup; no own lemma'
+expect "a new Lean task with a filled library line, not committed" ok
+
+fresh
+base
+lean_task P9-020-lean.md ''
+expect "a new Lean task with no library line, not committed" fail
+
+fresh
+base
+lean_task P9-020-lean.md ''
+commit "add a task"
+expect "a new Lean task with no library line, committed" fail
+
+fresh
+base
+lean_task P9-020-lean.md 'library:   '
+expect "a Lean task with an empty library line" fail
+
+fresh
+base
+lean_task P9-020-lean.md "$(sed -n '/^library:/,/^fixtures:/p' "$t/tasks/TEMPLATE.md" | sed '$d')"
+expect "a Lean task with the template's library field unfilled" fail
+
+fresh
+lean_task P9-020-lean.md ''
+base
+expect "a Lean task from before the merge base" ok
+
+fresh
+lean_task P9-020-lean.md ''
+base
+echo 'An edit.' >>"$t/tasks/P9-020-lean.md"
+expect "a Lean task from before the merge base that the change edits" fail
+
+fresh
+lean_task P9-020-lean.md ''
+base
+git -C "$t" update-ref -d refs/remotes/origin/main
+expect "with no origin/main, a Lean task from before the base is read" fail
+
+fresh
+base
+printf '# tasks/P9-021-docs.md\n\ntouches: docs/process.md, ops/runs/\n\n## Design\ndepth: build\n' >"$t/tasks/P9-021-docs.md"
+expect "a new task that touches no Lean file" ok
+
+fresh
+base
+printf '# tasks/P9-022-script.md\n\ntouches: gate/X.lean\nDesign: n/a (a script with no design choice)\n' >"$t/tasks/P9-022-script.md"
+expect "a new Lean task with Design: n/a and a reason" ok
+
+fresh
+base
+lean_task P9-020-lean.md 'library: none applies: the file adds a CLI verb, and no library has one'
+expect "a new Lean task whose library line says none applies, with a reason" ok
+
+fresh
+base
+lean_task P9-020-lean.md "$(printf 'library:\n- Mathlib.Data.List.Nodup: List.Nodup\n- no own lemma')"
+expect "a new Lean task whose library field is a list under the key" ok
+
+fresh
+base
+printf '# tasks/P9-023-wrap.md\n\ntouches: docs/process.md, ops/runs/,\n  core/Mitos/Impl/Y.lean\n\n## Design\ndepth: build\n' >"$t/tasks/P9-023-wrap.md"
+expect "a new Lean task whose touches line wraps before the Lean file" fail
+
+fresh
+lean_task P9-020-lean.md ''
+base
+git -C "$t" mv tasks/P9-020-lean.md tasks/P9-020-renamed.md
+echo 'An edit.' >>"$t/tasks/P9-020-renamed.md"
+expect "a Lean task from before the base, renamed and edited" fail
+
+fresh
+base
+mkdir -p "$t/tasks/P9-024"
+lean_task P9-024/NOTES.md ''
+expect "a note in a folder under tasks/ is not a task file" ok
 
 exit "$failed"
