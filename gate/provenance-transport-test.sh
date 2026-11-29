@@ -77,13 +77,14 @@ with tempfile.TemporaryDirectory() as directory:
                               capture_output=True, timeout=30)
 
     expected = frame(hex64(raw.encode()))
+    legacy = frame(raw, 1)
     rendered = render(raw)
     check("default writer emits exact uppercase hex64 text frame", rendered.returncode == 0 and
           rendered.stdout == (expected + "\n").encode())
     check("v2 accepts opaque nested evidence URL and requested URL", decode(expected)[0])
-    check("external legacy full-URL source remains accepted", decode(frame(raw, 1))[0])
+    check("external legacy full-URL source remains accepted", decode(legacy)[0])
 
-    (work / "legacy.txt").write_text(frame(raw, 1))
+    (work / "legacy.txt").write_text(legacy)
     (work / "current.txt").write_text(expected)
     (work / "Facts.lean").write_text('''import MitosGate.Provenance.Decode
 open MitosGate.Provenance
@@ -153,6 +154,8 @@ def main (args : List String) : IO UInt32 := do
         "wrong fence": expected.replace("```text", "```json"),
         "junk before opening fence": expected.replace("\n```text\n", "\nJUNK\n```text\n", 1),
         "junk after closing fence": expected.replace("\n```\n", "\n```\nJUNK", 1),
+        "v1 junk before opening fence": legacy.replace("\n```json\n", "\nJUNK\n```json\n", 1),
+        "v1 junk after closing fence": legacy.replace("\n```\n", "\n```\nJUNK\n", 1),
         "unknown version": expected.replace(":v2", ":v3"),
         "mismatched close": expected.replace("/mitos-provenance:v2", "/mitos-provenance:v1"),
         "unclosed frame": expected.rsplit("\n", 1)[0],
