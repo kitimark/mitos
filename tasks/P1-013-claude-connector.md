@@ -1090,6 +1090,57 @@ theorem ownerLandOnAKeptPathIsPresentedToTheOrchestrator :
   are added: "the orchestrator with no record is told to enter" and "the orchestrator's record
   lands off kept paths".
 
+### PR 2, as built (on `main` at 71a0b30)
+
+The re-checks of `revisit_when` came first. A1 (P1-018), A2 (P1-019) and P1-019b (#637) are on
+`main`, and so is #614. #278 merged without the protection branch.
+
+The sketch went in as written, with these differences.
+- **The proof has one more line**, `rw [obs_projection] at hd`. On `main` today `obs` takes the
+  author and the verdicts from the pull request's provenance entry through a `match`, so
+  `(obs g p r x).delegates` no longer unfolds to `Speech.delegates`. The sketch's proof stops at
+  its last `exact` with a type mismatch (run here). The statement is the sketch's, word for word.
+- **The eighth fixture keeps its first name and value**,
+  `ownerLandOnAKeptPathIsPresentedToTheOrchestrator`, `= .present hC`. `revisit_when` expected
+  `.stop .noEntry` once A1 merged. P1-019b came after A1: a bare `/land` approves the head of its
+  time again, unless the pull request needs `spec-approved` (`tasks/P1-019b-bare-land.md`, its
+  note on this file).
+- **`landShRecordIsTheOrchestratorsWord` is built**, the fixture listed above as "to add". The
+  reader takes the exact body `land.sh` posts as `.agent orchestrator hC`. So `Speech.Fixture`
+  gains nine theorems, with `orchestrator` and `stepAs`.
+- **`gate/snapshot-test.sh`.** The case "an app's /land is no entry" steps as `claude/worker`.
+  As `claude/orchestrator` it answers `enter` now: the copy of the script on `main` at 8c9257e
+  fails that one case against this build and passes the other 324. The first new case reads the step
+  `{"about":<head of #7>,"kind":"enter"}` beside the owner's merge of #9. The second posts the
+  body `land.sh` posts on #9 and reads the step `{"head":<head of #9>,"kind":"merge"}` with the
+  plan `idle`, because an agent's entry plans no merge for `apply`. **A third case is added**
+  beyond the sketch's two, "the orchestrator's record on a kept path is no entry": the same
+  record, with #9's one file `gate/Main.lean`, reads `{"kind":"stop","why":"noEntry"}` with no
+  next entry. It reads through the CLI the line a delegate may not cross.
+- **The protection branch is not in this PR.** The cut line gives it to PR 2 when #278 merges
+  without it. This PR keeps one concern, the delegate, and leaves `gate/snapshot-fetch.sh` as it
+  is. #591, item 2 holds the branch. Until it is on `main`, `land.sh` answers `stopped: held` in
+  a session, so the real landing waits on it.
+- **`.claude/scripts/land.test.sh` needs no edit.** Its case `the-caller-is-the-delegate` read an
+  empty list until now. It now compares the one delegate in the tree with the caller `land.sh`
+  names, and passes.
+- **No other fixture steps differently.** `Snapshot/Fixtures.lean` steps as `claude/orchestrator`
+  too, but every pull request there touches a kept path, where a delegate may not merge. It built
+  unchanged, and so did the shadow, which steps as `outsider`.
+
+Run here on 29 Nov, each once, on 4 cores beside other agents' builds. The first `lake build` was
+on `main` at 8c9257e: all 715 jobs with every module's axiom check, from a build of that `main`,
+in 13 min 24 s, of which `MitosGate.Speech` took 177 s and `MitosGate.Snapshot.Fixtures` 560 s.
+`main` moved twice while the branch was built. After the rebase onto f900fc0 the build had 723
+jobs. After the rebase onto 71a0b30, where #527 removed the table reader and
+`Snapshot/LegacyFixtures.lean`, it has 719 jobs and took 3 min 35 s from the build before it.
+Neither rebase had a conflict. The counts below are from the last build. `gate/snapshot-test.sh`
+324 of 324, `speech-test.sh` 51 of 51, `shadow-test.sh` 145 of 145, `land-test.sh` 105 of 105,
+`watch-test.sh` 133 of 133. `.claude/scripts/land.test.sh` 585 checks, none failed.
+`.github/scripts/land-decide.test.sh` 29 of 29, `land-apply.test.sh` 41 of 41,
+`land-report.test.sh` 26 of 26. `mitos-gate imports` found 0 violations, and
+`mitos-gate lock --check` passed. shellcheck 0.11.0 `-x` is clean on `gate/snapshot-test.sh`.
+
 ### Contract only: main's protection outside a workflow (re-check after #278)
 
 `land.sh`, `carry.sh` and the wake filter run in a session, not in a workflow. On `main` today
