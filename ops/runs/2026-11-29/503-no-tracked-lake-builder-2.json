@@ -1,0 +1,1 @@
+{"task":"503-no-tracked-lake","role":"builder","model":"grok-4.7","attempt":2,"iterations":1,"wall_min":12,"tokens":null,"errors_by_kind":{},"lint_hits":[],"escalations":[],"outcome":"in-review","note":"Blocking finding on adfcab6: a tracked file, symlink, or gitlink named .lake passed. The pattern is now .lake|.lake/*|*/.lake|*/.lake/*. Rebased onto ce64400. Minors are #738."}

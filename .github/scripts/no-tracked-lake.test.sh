@@ -49,16 +49,67 @@ printf 'readme\n' >"$repo/README"
 printf 'x\n' >"$repo/not.lake/x"
 printf 'x\n' >"$repo/pkg/.lake-cache/x"
 printf 'x\n' >"$repo/.lakefile"
-printf 'x\n' >"$repo/.lake"
-printf 'x\n' >"$repo/foo/bar/.lake"
+printf 'x\n' >"$repo/foo/bar/readme"
 printf 'x\n' >"$repo/.Lake/x"
-git -C "$repo" add -- .gitignore README not.lake pkg .lakefile .lake foo .Lake
-git -C "$repo" ls-files --error-unmatch -- .lake foo/bar/.lake .lakefile not.lake/x \
-  pkg/.lake-cache/x .Lake/x >/dev/null
+git -C "$repo" add -- .gitignore README not.lake pkg .lakefile foo .Lake
+git -C "$repo" ls-files --error-unmatch -- .lakefile not.lake/x pkg/.lake-cache/x \
+  foo/bar/readme .Lake/x >/dev/null
 git -C "$repo" commit -qm 'clean names'
-expect_clean "a tracked file named .lake is not under a .lake directory" "$repo"
+expect_clean "names other than a .lake component stay allowed" "$repo"
 
-git -C "$repo" rm -q -- .lake
+index_mode() {
+  git -C "$repo" ls-files -s -- "$1" | awk '{print $1; exit}'
+}
+
+drop_tracked() {
+  git -C "$repo" rm -q --cached -- "$1"
+  git -C "$repo" commit -qm "drop $1"
+  rm -f "$repo/$1"
+}
+
+refuse_blob() {
+  local path=$1 dir
+  dir=$(dirname "$path")
+  [ "$dir" = . ] || mkdir -p "$repo/$dir"
+  printf 'x\n' >"$repo/$path"
+  git -C "$repo" check-ignore -q -- "$path" && fail "gitignore ignored the file $path"
+  git -C "$repo" add -- "$path"
+  [ "$(index_mode "$path")" = 100644 ] || fail "$path was not stored as a regular file"
+  git -C "$repo" commit -qm "blob $path"
+  expect_tracked "$path" "a tracked regular file $path fails the check"
+  drop_tracked "$path"
+}
+
+refuse_symlink() {
+  local path=$1 dir
+  dir=$(dirname "$path")
+  [ "$dir" = . ] || mkdir -p "$repo/$dir"
+  ln -s poison "$repo/$path"
+  git -C "$repo" check-ignore -q -- "$path" && fail "gitignore ignored the symlink $path"
+  git -C "$repo" add -- "$path"
+  [ "$(index_mode "$path")" = 120000 ] || fail "$path was not stored as a symlink"
+  git -C "$repo" commit -qm "symlink $path"
+  expect_tracked "$path" "a tracked symlink $path fails the check"
+  drop_tracked "$path"
+}
+
+refuse_gitlink() {
+  local path=$1 rev
+  rev=$(git -C "$repo" rev-parse HEAD)
+  git -C "$repo" update-index --add --cacheinfo "160000,$rev,$path"
+  [ "$(index_mode "$path")" = 160000 ] || fail "$path was not stored as a gitlink"
+  git -C "$repo" commit -qm "gitlink $path"
+  expect_tracked "$path" "a tracked gitlink $path fails the check"
+  drop_tracked "$path"
+}
+
+refuse_blob .lake
+refuse_blob foo/bar/.lake
+refuse_symlink .lake
+refuse_symlink foo/bar/.lake
+refuse_gitlink .lake
+refuse_gitlink foo/bar/.lake
+
 mkdir -p "$repo/.lake"
 printf 'poison\n' >"$repo/.lake/poison.txt"
 git -C "$repo" check-ignore -q -- .lake/poison.txt \

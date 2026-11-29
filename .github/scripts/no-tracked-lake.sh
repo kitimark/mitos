@@ -25,14 +25,14 @@ git -C "$repo" ls-files -z >"$list"
 bad=()
 while IFS= read -r -d '' path; do
   case $path in
-    .lake/*|*/.lake/*) bad+=("$path") ;;
+    .lake|.lake/*|*/.lake|*/.lake/*) bad+=("$path") ;;
   esac
 done <"$list"
 
 if [ "${#bad[@]}" -ne 0 ]; then
-  printf 'tracked file under a .lake/ directory:\n' >&2
+  printf 'tracked path with a .lake component:\n' >&2
   printf '%s\n' "${bad[@]}" >&2
   exit 1
 fi
 
-printf 'no tracked file under a .lake/ directory\n'
+printf 'no tracked path has a .lake component\n'

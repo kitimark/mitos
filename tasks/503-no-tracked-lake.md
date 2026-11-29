@@ -39,8 +39,8 @@ fixtures: the throwaway repository in the test. Paths it force-adds are `.lake/p
 cut_line: the tracked-path check. The optional "package tree is clean at its manifest rev" check
 from #503 is not this change. It asks whether a checkout matches a rev, which is a different
 question from whether git tracks a path under `.lake/`.
-deferrals: the package-tree cleanliness check stays on #503's optional line. It is not filed as
-a new issue, because the issue already names it as optional and this PR does not do it.
+deferrals: the package-tree cleanliness check stays on #503's optional line. The pins and the
+`packagesDir`/`buildDir` gap from the verifier on #727 are [#738](https://github.com/kitimark/mitos/issues/738).
 owner_decisions: none. Skipping that optional check is the root's default. Its reason is the
 cut line above.
 
@@ -53,13 +53,16 @@ list, so this change does not edit the table.
 
 - **Index, not the worktree.** `git ls-files` lists tracked paths. An untracked file under
   `.lake/` is where Lake writes build products, and `.gitignore` already ignores that
-  directory. The attack is `git add -f`.
-- **A directory component named `.lake`.** A file named `.lake`, a directory named `.Lake`,
-  `.lake-cache`, or `not.lake` is not under a `.lake/` directory. The test tracks each of
-  those and requires the check to pass.
-- **Any depth.** The same rule matches `.lake/poison.txt`,
+  directory. The attack is `git add -f`, and also a symlink or gitlink named `.lake`, which
+  plain `git add` stores because the ignore rule `.lake/` matches only a directory.
+- **Any path component named `.lake`.** That includes a file under `.lake/`, and a regular
+  file, symlink, or gitlink whose own name is `.lake`, at the root and nested. `.Lake`,
+  `.lake-cache`, `not.lake`, and `.lakefile` have no such component. The test tracks those
+  and requires the check to pass.
+- **Any depth.** The same rule matches `.lake`, `foo/bar/.lake`, `.lake/poison.txt`,
   `core/.lake/packages/mathlib/MitosEvil.lean`, and `a/b/.lake/c/d e.txt`.
-- **No package-rev check.** See the cut line.
+- **No package-rev check.** See the cut line. A Lake `packagesDir` or `buildDir` that points
+  at a tracked folder under another name is the same kind of gap and stays out of this change.
 
 ## Done when
 
