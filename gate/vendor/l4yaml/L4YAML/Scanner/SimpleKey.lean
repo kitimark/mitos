@@ -135,7 +135,7 @@ def scanBlockEntry (s : ScannerState) : Except ScanError ScannerState := do
     -- (compact collections, `[185]`/`[192]`/`[201]`) set none of the three.
     else if s.implicitValueLine == some s.line
         || lastTokenIsNodePropertyOnLine s.tokens s.line
-        || docStartOnLine s.tokens s.line then
+        || s.markerOnLine then
       throw (.sameLineBlockCollection s.line s.col)
     -- §9.2 [211] (item 134): the `-` at a block mapping's own column with the
     -- entry complete — see `scanBlockEntryValidate`.
@@ -184,7 +184,7 @@ def scanKeyValidate (s : ScannerState) : Except ScanError Unit := do
   -- `&a ? b` and `--- ? a` have no derivation for the same three reasons.
   if s.implicitValueLine == some s.line
       || lastTokenIsNodePropertyOnLine s.tokens s.line
-      || docStartOnLine s.tokens s.line then
+      || s.markerOnLine then
     throw (.sameLineBlockCollection s.line s.col)
   -- §8.2.1: the `?` at a block sequence's own indent, the check
   -- `scanValueValidate` has always run for the `:`.
@@ -227,7 +227,10 @@ def scanKey (s : ScannerState) : Except ScanError ScannerState := do
   -- not confirmation of a new implicit key.
   .ok { s_after_advance with simpleKeyAllowed := true, explicitKeyLine := some s.line,
                               explicitKeyCol := (s.col : Int),
-                              simpleKey := { possible := false } }
+                              simpleKey := { possible := false },
+                              pendingKeys := if s.inFlow then s_after_advance.pendingKeys
+                                else s_after_advance.pendingKeys.set!
+                                  (s_after_advance.indents.size - 1) (some s.line) }
 
 /-! ### scanValue — value indicator `:` (§8.2.2, §7.4)
 
@@ -265,6 +268,35 @@ def scanValueClearKey (s : ScannerState) : ScannerState :=
       { s with simpleKey := { possible := false } }
     else s
   else s
+
+/-- Check whether a token is a JSON-like node end (§7.5 [160] c-flow-json-node).
+    JSON nodes are: quoted scalars (single/double), flow sequence end `]`,
+    and flow mapping end `}`.  Used by `isValueCandidate` to allow adjacent
+    `:` per [148]/[149]. -/
+@[yaml_spec "7.5" 160 "c-flow-json-node"]
+def isJsonNodeToken (tok : YamlToken) : Bool :=
+  match tok with
+  | .scalar _ .doubleQuoted => true
+  | .scalar _ .singleQuoted => true
+  | .flowSequenceEnd => true
+  | .flowMappingEnd => true
+  | _ => false
+
+/-- §7.4.2 [147]/[149]: in flow context a `:` glued to a `[`/`{` value is legal only after a
+    JSON-like key (`c-ns-flow-map-adjacent-value`); after a plain key `[147]` demands
+    `s-separate`.  The JSON test mirrors `isValueCandidate`'s two reservation branches. -/
+@[yaml_spec "7.4.2" 147 "c-ns-flow-map-separate-value",
+  yaml_spec "7.4.2" 149 "c-ns-flow-map-adjacent-value"]
+def flowGluedCollectionValue (s : ScannerState) : Bool :=
+  s.inFlow
+    && (match s.peekAt? 1 with
+        | some n => n == '[' || n == '{'
+        | none => false)
+    && !(match (if s.simpleKey.possible && s.simpleKey.pos.offset == s.offset
+                then s.tokens[s.simpleKey.tokenIndex - 1]?
+                else s.tokens[s.tokens.size - 1]?) with
+         | some tok => isJsonNodeToken tok.val
+         | none => false)
 
 /-- Validate pre-conditions for `:` as a value indicator.
     Returns `Unit` on success, throws on violation.
@@ -323,8 +355,13 @@ def scanValueValidate (s : ScannerState) : Except ScanError Unit := do
   -- Item 48: §9.1.1 — the `---` line admits one same-line NODE, not a
   -- same-line mapping entry, so a block-context `:` with the marker still on
   -- the line has no derivation (`--- : a`, `--- k: v`, `--- "a": b`).
-  if !s.inFlow && docStartOnLine s.tokens s.line then
+  -- Item 299: read off the `docStartLine` field, which `scanDocumentStart`
+  -- alone writes, in place of a walk over the line's tokens.
+  if !s.inFlow && s.markerOnLine then
     throw (.contentOnDocumentStartLine s.line s.col)
+  -- §7.4.2 [147]: `{a:[1]}` — a flow value glued to `[`/`{` after a non-JSON key.
+  if flowGluedCollectionValue s then
+    throw (.unseparatedValue s.line s.col)
 
 /-- Build the prepared state: resolve a pending simple key by overwriting
     placeholder slots (via `Array.setIfInBounds`), optionally pushing indent
@@ -343,7 +380,8 @@ def scanValuePrepare (s : ScannerState) : ScannerState :=
                       |>.setIfInBounds (idx + 1) ⟨s.simpleKey.pos, .key, s.simpleKey.pos⟩
         { s with
           tokens := tokens
-          indents := s.indents.push { column := (s.simpleKey.pos.col : Int), isSequence := false }
+          indents := s.indents.push { column := (s.simpleKey.pos.col : Int), isSequence := false },
+          pendingKeys := s.pendingKeys.push none
           simpleKey := { possible := false } }
       else
         let tokens := s.tokens.setIfInBounds (idx + 1) ⟨s.simpleKey.pos, .key, s.simpleKey.pos⟩
@@ -401,6 +439,18 @@ def scanValueIndentTabCheck (s : ScannerState) : Except ScanError Unit :=
     throw (.tabInIndentation s.line s.col)
   else .ok ()
 
+/-- Step 4 (item 335): does the pending explicit key survive this `:`?  In flow
+    never; in block a dead register has nothing to close, and a live one
+    survives an implicit `:` deeper than the key's column (the `:` is inside the
+    key's own content).  Named so proofs can split on it by name. -/
+def scanValueKeySurvives (s s_kc : ScannerState) : Bool :=
+  let explicitValue : Bool :=
+    s_kc.explicitKeyLine.isSome && !s_kc.simpleKey.possible
+      && (s.inFlow || (s.col : Int) == s_kc.explicitKeyCol)
+  !s.inFlow && (!s_kc.explicitKeyLine.isSome || !explicitValue
+    && (if s_kc.simpleKey.possible then (s_kc.simpleKey.pos.col : Int)
+        else (s.col : Int)) > s_kc.explicitKeyCol)
+
 /-- Check for illegal tab after explicit `:` at or below indent level (§6.1).
     `origCol`/`origIndent` come from the *original* state (before emit/advance);
     the peek is on the *advanced* state. -/
@@ -443,17 +493,53 @@ def scanValue (s : ScannerState) : Except ScanError ScannerState := do
   -- explicit value or killed by a sibling entry at the mapping's level.
   -- Item 51: the surviving entry's start is the resolved KEY when one is
   -- saved and the `:` itself otherwise (an empty-key entry survives too).
-  let ekl : Option Nat :=
-    if explicitValue then none
-    else if !s.inFlow
-        && (if s_kc.simpleKey.possible then (s_kc.simpleKey.pos.col : Int)
-            else (s.col : Int)) > s_kc.explicitKeyCol then
-      s_kc.explicitKeyLine
-    else none
-  let ekc : Int := if ekl.isSome then s_kc.explicitKeyCol else -1
-  .ok { s_after_advance with simpleKeyAllowed := true, explicitKeyLine := ekl, explicitKeyCol := ekc, implicitValueLine := ivl }
+  -- Step 4 (item 335): the register is the innermost pending level's.  In
+  -- flow the `:` ends any pending key; in block an implicit `:` deeper than
+  -- the key's column leaves it; the key's own value, or a shallower `:`, closes
+  -- the LEVEL's pending key and the register is re-read off the stack — so an
+  -- outer `?` survives an inner one's value (`?⏎  ? y⏎  : z⏎: w: x`).
+  let survives : Bool := scanValueKeySurvives s s_kc
+  let settle : Array (Option Nat) × Option Nat × Int :=
+    if s.inFlow then (s_after_advance.pendingKeys, none, -1)
+    else if survives then
+      (s_after_advance.pendingKeys, s_kc.explicitKeyLine,
+        if s_kc.explicitKeyLine.isSome then s_kc.explicitKeyCol else -1)
+    else PendingKeys.close s_after_advance.indentColumns s_after_advance.pendingKeys s_kc.explicitKeyCol
+  .ok { s_after_advance with
+        simpleKeyAllowed := true
+        explicitKeyLine := settle.2.1
+        explicitKeyCol := settle.2.2
+        pendingKeys := settle.1
+        implicitValueLine := ivl }
 
 /-! ## Simple-Key Tracking and Candidate Predicates -/
+
+/-- Item 333: a SIBLING entry ends the pending explicit key.  In block context a
+    token that starts a line at or left of the `?`'s column and is not `:` (the
+    explicit value, [197]), `-` (a compact sequence continuing the key node,
+    item 320) or `?` (the next explicit key, which `scanKey` re-arms) is the next
+    entry of the ENCLOSING collection — `? a⏎[1]: b` is `{a: null, [1]: b}` —
+    so the register is stale: the `?` already has its empty value.  Until now
+    the register survived to the entry's own `:` (where `scanValue` dropped it
+    for the same reason), so a flow collection opening the sibling parked a
+    live pair on `explicitKeyStack`.  On the reference inputs (items 317/320/325,
+    yaml-test-suite) acceptance is unchanged — the state now says what the
+    readers already decided; the one family that moves is `- ? a⏎- X⏎…` (the
+    `?` inside a sequence entry), where the stale register either admitted
+    `: Y` at column 0 (libyaml refuses) or refused `- : Y` (libyaml's verdict
+    there is the pre-existing `- : a` divergence).  Runs after the simple-key save (whose
+    register read is flow-only, so the order is immaterial to behaviour and lets
+    the proofs peel it off the outside).  Pure state transformation — never
+    modifies the token array. -/
+@[yaml_spec "8.2.2"]
+def closeStaleExplicitKey (s : ScannerState) : ScannerState :=
+  if s.inFlow then s
+  else match s.explicitKeyLine, s.peek? with
+    | some _, some c =>
+      if PendingKeys.staleGate (s.col : Int) s.explicitKeyCol c (s.peekAt? 1) then
+        (s.closeStaleAt c).readPendingKey
+      else s
+    | _, _ => s
 
 /-- Record the current position as a potential implicit key.
 
@@ -501,19 +587,6 @@ def isKeyCandidate (s : ScannerState) : Bool :=
   match s.peekAt? 1 with
   | some n => isBlankBool n || (s.inFlow && isFlowIndicatorBool n)
   | none => true
-
-/-- Check whether a token is a JSON-like node end (§7.5 [160] c-flow-json-node).
-    JSON nodes are: quoted scalars (single/double), flow sequence end `]`,
-    and flow mapping end `}`.  Used by `isValueCandidate` to allow adjacent
-    `:` per [148]/[149]. -/
-@[yaml_spec "7.5" 160 "c-flow-json-node"]
-def isJsonNodeToken (tok : YamlToken) : Bool :=
-  match tok with
-  | .scalar _ .doubleQuoted => true
-  | .scalar _ .singleQuoted => true
-  | .flowSequenceEnd => true
-  | .flowMappingEnd => true
-  | _ => false
 
 /-- Check whether a value indicator (`:`) should be recognized.
     §7.4.2 [147]: For YAML keys in flow context, `:` requires NOT-followed-by

@@ -36,7 +36,7 @@ while read -r hash path extra || [ -n "${hash:-}${path:-}${extra:-}" ]; do
   [ "$(git hash-object --no-filters "$vendor/$path")" = "$hash" ] || fail "$vendor/$path blob differs"
   printf '%s\n' "$path" >> "$work/expected"
 done < "$vendor/MANIFEST"
-[ "$(wc -l < "$work/expected")" -eq 20 ] || fail "$vendor/MANIFEST must list 20 files"
+[ "$(wc -l < "$work/expected")" -eq 22 ] || fail "$vendor/MANIFEST must list 22 files"
 find "$vendor" -type f ! -path "$vendor/PIN" ! -path "$vendor/MANIFEST" \
   | sed "s|^$vendor/||" | sort > "$work/actual"
 diff -u "$work/expected" "$work/actual" || fail "$vendor file set differs"
@@ -71,7 +71,8 @@ while [ -s "$work/pending" ]; do
       if (line ~ /^(public[ \t]+)?(meta[ \t]+)?import[ \t]+[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/) {
         n = split(line, words, /[ \t]+/)
         if (words[n] ~ /^L4YAML\./) print words[n]
-        else if (words[n] != "Lean" && words[n] != "Lean.Elab.Declaration") bad()
+        else if (words[n] != "Lean" && words[n] != "Lean.Elab.Declaration" &&
+                 words[n] != "Std.Data.HashMap" && words[n] != "Std.Data.HashSet") bad()
       } else if (line ~ /^(module|prelude|public|meta|import)([ \t]|$)/) bad()
       else exit
     }
@@ -92,6 +93,9 @@ L4YAML/CapstoneAttr.lean:73:elab "#capstones" : command => do
 L4YAML/CapstoneAttr.lean:84:elab "#assert_capstone_axioms" : command => do
 L4YAML/Init.lean:40:syntax (name := lemmaCmd) (priority := default + 1) declModifiers
 L4YAML/Init.lean:45:@[macro lemmaCmd] meta def expandLemma : Macro := fun stx =>
+L4YAML/Scanner/ScalarFast.lean:594:@[csimp] lemma scanDoubleQuoted_eq_fast : @scanDoubleQuoted = @scanDoubleQuotedFast := by
+L4YAML/Scanner/ScalarFast.lean:599:@[csimp] lemma scanSingleQuoted_eq_fast : @scanSingleQuoted = @scanSingleQuotedFast := by
+L4YAML/Scanner/ScalarFast.lean:605:@[csimp] lemma scanPlainScalar_eq_fast : @scanPlainScalar = @scanPlainScalarFast := by
 L4YAML/Spec/YamlSpec.lean:93:initialize yamlSpecExt :
 L4YAML/Spec/YamlSpec.lean:111:syntax (name := yaml_spec) "yaml_spec" str (num str)? : attr
 L4YAML/Spec/YamlSpec.lean:114:initialize registerBuiltinAttribute {
