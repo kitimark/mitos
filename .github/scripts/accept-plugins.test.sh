@@ -53,6 +53,9 @@ mode=--record
 fresh; run env; expect 0 "A1 both plugins accepted with --paranoid --record, records unchanged"
 [ "$(grep -c -- '--paranoid --record$' "$work/lake.log")" = 2 ] || fail "A1: not two --paranoid --record calls"
 fresh; run env CORE=c2; expect 1 "A2 a record that differs from the gate's is red" "is not what accept --record writes"
+git -C "$work/repo" add -- examples/acme/accepted/
+run env CORE=c2
+expect 1 "A2-staged a staged record that matches the gate's is red" "the gate left files that are not committed: M  examples/acme/accepted/GoMod.json"
 fresh; git -C "$work/repo" rm -q examples/acme/accepted/GoMod.json; run env; expect 1 "A3 a deleted record is red" "accepted/ holds records for [ToyRequire ]"
 fresh; : > "$work/repo/examples/acme/Plugins/Evil.lean"; run env; expect 1 "A4 an extra plugin is red before any accept" "Plugins/ holds [Evil GoMod ToyRequire ]"
 [ ! -s "$work/lake.log" ] || fail "A4: an accept ran"
