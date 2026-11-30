@@ -193,7 +193,7 @@ theorems are `decide` proofs and use none. The lock-check statement waits for #5
 deferrals).
 
 ## Done when
-- [ ] all `checks` pass locally
+- [ ] all `checks` pass locally (the full legacy cheat executions are left to CI; local coverage below)
 - [x] no new `sorry` or axioms
 - [x] run-log record written (ops/runs/)
 
@@ -500,3 +500,9 @@ The benign mismatch control uses the original gate 0 on the seven-file lock. The
 reports both changed files. The two new fixtures and two existing lock fixtures each reject
 at gate 0 in both modes. The 26 approved-model overlays were separately re-pinned and
 verified as data. CI exercises the full cheat suite.
+
+The baseline gate 0 reported `PASS` for the paired synthetic mismatch. On the reviewed change,
+imports reported zero violations and the core lock matched all 262 declarations. All 269 lint
+cases and 76 run-log tests passed. The core kernel check and paranoid comparator passed.
+The repository record-replay script reproduced both committed JSON files byte for byte.
+Local review added a direct empty-lock assertion and corrected the documentation.
