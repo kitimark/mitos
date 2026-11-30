@@ -333,10 +333,6 @@ native_hook_matches() {
       all($c[0][]; .eligible == false)' "$tmp/admission.json" >/dev/null
 }
 
-# An outside agent's pull request states its author in a claim comment through its own app, and
-# its record entry names no author. claim prints one such comment; claimed_by_app moves pull n's
-# record author into a claim through the app whose provider it names, so a case written as a
-# record author for openai, google or cursor reads the way such a pull request now does.
 # shellcheck disable=SC2016
 claim() {
   local app=$1 login=$2 head=$3 model=${4:-} id=${5:-7002} task=${6:-7} extra=${7:-'{}'} fields
