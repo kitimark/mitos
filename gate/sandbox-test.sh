@@ -49,6 +49,7 @@ done
 [[ -d /proc/self/fd && -r /proc/self/fd && -x /proc/self/fd ]] || exit 125
 for f in /proc/self/fd/*; do
   n=${f##*/}
+  [[ $n =~ ^[0-9]+$ ]] || exit 125
   if (( n > 2 )); then exec {n}>&- || exit 125; fi
 done
 exec -c "$@"'''
@@ -105,7 +106,9 @@ with tempfile.TemporaryDirectory(prefix="mitos-sandbox-") as temp:
             ("TMPDIR", scratch/"tmp"), ("LAKE_NO_CACHE", "1")], repo,
            ["--nproc=512:512", "--as=12884901888:12884901888",
             "--fsize=4294967296:4294967296", "--core=0:0"], [fixture_gate, "accept", *tail])
-    for label, options, limit in [("worker", ["worker", "--seconds", "3", "--", program], "3"),
+    for label, options, limit in [("worker minimum", ["worker", "--seconds", "1", "--", program], "1"),
+                                  ("worker maximum", ["worker", "--seconds", "300", "--", program], "300"),
+                                  ("worker", ["worker", "--seconds", "3", "--", program], "3"),
                                   ("author", author(extra=["--seconds", "540"]), "540")]:
         v = printed(label + " seconds", options)
         check(label + " limit", v[v.index("/usr/bin/bwrap") - 1] == limit)
@@ -127,7 +130,7 @@ with tempfile.TemporaryDirectory(prefix="mitos-sandbox-") as temp:
     ]:
         refused(name, args, why)
     for p in [repo, repo/"gate", ws/"accepted/x", base, tool/"tmp", "/usr/local/s"]:
-        refused("scratch overlap " + str(p).removeprefix(temp), author({"--scratch": p}), "overlaps")
+        refused("scratch overlap " + (str(p).removeprefix(temp) or "fixture root"), author({"--scratch": p}), "overlaps")
     for p in ["relative", "/", "/proc/example", "/dev/example", str(program) + "/",
               str(base) + "//program", str(base) + "/./program", str(base) + "/../program",
               str(base) + "/line\nbreak", str(base) + "/tab\tname"]:
@@ -217,15 +220,17 @@ with tempfile.TemporaryDirectory(prefix="mitos-sandbox-") as temp:
         os.link(gate, fixture_gate)
     except OSError:
         shutil.copy2(gate, fixture_gate)
-    def wrapped(*args):
+    def wrapped(*args, tool_prefix=tool):
         return subprocess.run([wrapper, *args], cwd=base, capture_output=True, timeout=15,
-                              env={"PATH": f"{stub_bin}:/usr/bin:/bin", "FIXTURE_TOOL": str(tool),
+                              env={"PATH": f"{stub_bin}:/usr/bin:/bin", "FIXTURE_TOOL": str(tool_prefix),
                                    "TMPDIR": temp})
     if os.geteuid() == 0:
         r = wrapped("accept", "--workspace", ws)
         check("wrapper root refusal", r.returncode == 2 and b"normal user" in r.stderr)
     else:
         for args, reason in [([], b"usage:"), (["--scratch"], b"usage:"),
+                             (["--scratch", base/"absent"], b"scratch directory"),
+                             (["accept", "--workspace", base/"absent"], b"workspace directory"),
                              (["accept", "--workspace", ws, "--workspace", ws], b"twice")]:
             r = wrapped(*args)
             check("wrapper " + reason.decode(), r.returncode == 2 and not r.stdout
@@ -235,6 +240,11 @@ with tempfile.TemporaryDirectory(prefix="mitos-sandbox-") as temp:
         r = wrapped("--scratch", invalid, "accept", "--workspace", ws)
         check("wrapper preserves the path for validation", r.returncode == 2 and not r.stdout
               and b"sandbox: invalid path" in r.stderr, r.stderr[:512])
+        invalid_tool = base / "tool\n"
+        invalid_tool.mkdir()
+        r = wrapped("--scratch", scratch, "accept", "--workspace", ws, tool_prefix=invalid_tool)
+        check("wrapper preserves toolchain prefix", r.returncode == 2 and not r.stdout
+              and b"sandbox: invalid path" in r.stderr, r.stderr[:512])
         accepted.rmdir()
         r = wrapped("--scratch", scratch, "accept", "--workspace", "examples/ws")
         check("wrapper propagates real printer refusal", r.returncode == 2 and not r.stdout
@@ -243,6 +253,13 @@ with tempfile.TemporaryDirectory(prefix="mitos-sandbox-") as temp:
         kept = list(base.glob("mitos-author.*"))
         check("wrapper default scratch kept after refusal", r.returncode == 2 and not r.stdout
               and len(kept) == 1 and kept[0].is_dir() and bytes(kept[0]) in r.stderr, r.stderr[:512])
+
+        fixture_gate.unlink()
+        fixture_gate.write_text("#!/bin/sh\nexit 0\n")
+        fixture_gate.chmod(0o755)
+        r = wrapped("--scratch", scratch, "accept", "--workspace", ws)
+        check("wrapper refuses empty printer output", r.returncode == 2 and not r.stdout
+              and b"empty command" in r.stderr, r.stderr[:512])
 
 print(f"sandbox configuration and refusal checks: {passed} passed, 0 failed")
 PY
