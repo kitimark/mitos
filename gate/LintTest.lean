@@ -473,7 +473,7 @@ def ciLog (root : System.FilePath) : IO (Array (String × String)) := do
           let acme := root / "examples" / "acme"
           copyFile (acme / "lean-toolchain") (dir / "lean-toolchain")
           copyFile (acme / "models.lock") (dir / "models.lock")
-          copyLeanTree (acme / "Models") (dir / "Models")
+          CheatsRun.copyTree (acme / "Models") (dir / "Models")
         if c.linkPackages then
           IO.FS.createDirAll (dir / "core" / ".lake")
           copyFile (root / "lake-manifest.json") (dir / "lake-manifest.json")

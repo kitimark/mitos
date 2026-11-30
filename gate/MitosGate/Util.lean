@@ -31,11 +31,6 @@ def copyFile (src dst : System.FilePath) : IO Unit := do
   if let some p := dst.parent then IO.FS.createDirAll p
   IO.FS.writeBinFile dst (← IO.FS.readBinFile src)
 
-def copyLeanTree (src dst : System.FilePath) : IO Unit := do
-  for f in ← leanFiles src do
-    let rel := relativeTo src f
-    copyFile f (dst / rel)
-
 def sha256 (s : String) : IO String := do
   let (code, out) ← run "sha256sum" #["-"] none (some s)
   if code != 0 then throw <| IO.userError s!"sha256sum failed: {out}"

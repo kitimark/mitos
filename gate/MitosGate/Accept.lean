@@ -40,6 +40,7 @@ structure LockedModels where
   private mk ::
   model : String
   files : Array (String × String)
+  data  : Array (String × String)
   lock  : String
 
 structure Inputs where
@@ -185,12 +186,41 @@ def atGate (g : GateId) (x : GateM α) : GateM α :=
     report g false s!"I/O error: {e}"
     throw (g, .ioError)
 
-/-- A workspace's model files: every `.lean` file under `Models/`, recursively, with its path
-relative to the workspace and its text, sorted by path. Gate 0 reads the models with it, and
-`mitos-gate lock-models` locks them. -/
+partial def regularFiles (dir : System.FilePath) (rel : String := "") :
+    ExceptT String IO (Array String) := do
+  let mut out := #[]
+  for e in ← dir.readDir do
+    let r := if rel.isEmpty then e.fileName else rel ++ "/" ++ e.fileName
+    match (← e.path.symlinkMetadata).type with
+    | .dir => out := out ++ (← regularFiles e.path r)
+    | .file => out := out.push r
+    | _ => throw s!"{r} is neither a regular file nor a directory"
+  return out.qsort (· < ·)
+
 def modelFiles (workspace : System.FilePath) : IO (Array (String × String)) := do
-  (← leanFiles (workspace / "Models")).mapM fun f =>
-    return (relativeTo workspace f, ← IO.FS.readFile f)
+  let dir := workspace / "Models"
+  match ← dir.symlinkMetadata.toBaseIO with
+  | .error (.noFileOrDirectory ..) => return #[]
+  | .error e => throw e
+  | .ok md =>
+    unless md.type == .dir do
+      throw <| IO.userError "Models is not a directory"
+    let paths ← IO.ofExcept (← (regularFiles dir "Models").run)
+    paths.mapM fun (path : String) => return (path, ← IO.FS.readFile (workspace / path))
+
+def isModule (path : String) : Bool :=
+  (System.FilePath.mk path).extension == some "lean"
+
+def corpusLeanError (path : String) : Option String :=
+  if isModule path && ((path.splitOn "/").drop 2).dropLast.contains "Corpus" then
+    some s!"{path}: a model corpus may not contain a Lean module"
+  else none
+
+#guard ["Models/GoMod.lean", "Models/GoMod/Corpus/cases/zap", "Models/GoMod/Corpus/pins.tsv",
+        "Models/GoMod/Corpus/.gitattributes"].map isModule == [true, false, false, false]
+#guard ["Models/A/Corpus/cases/x.lean", "Models/A/Corpus/x.lean", "Models/A/Sub/Corpus/x.lean",
+        "Models/A/Examples.lean", "Models/Corpus/Examples.lean"].map
+        (fun path => (corpusLeanError path).isSome) == [true, true, true, false, false]
 
 /-- Whether `h` is a SHA-256 as `sha256sum` prints it: 64 lower-case hexadecimal digits.
 `sha256sum --check` also accepts upper case; gate 0 does not. -/
@@ -284,6 +314,34 @@ theorem lockEntries_renderLock {es : List (String × String)}
   simp [kept, parsed es hashes spaces, bind, Except.bind, listedTwice_eq_none.mpr distinct]
   rfl
 
+def fileError (listed : List (String × String)) (file : String × String) : Option String :=
+  match listed.lookup file.1 with
+  | none => some s!"{file.1} is not in models.lock"
+  | some hash =>
+    if hash == file.2 then none else some s!"models.lock does not match the models: {file.1}: FAILED"
+
+def entryError (actual : List (String × String)) (entry : String × String) : Option String :=
+  if actual.any (·.1 == entry.1) then none
+  else some s!"models.lock lists {entry.1}, which is not a file under Models/"
+
+def lockErrors (actual listed : List (String × String)) : List String :=
+  actual.filterMap (fileError listed) ++ listed.filterMap (entryError actual)
+
+def lockCheck (lock : String) (actual : List (String × String)) : List String :=
+  if lock.isEmpty then ["workspace has no models.lock"] else
+  match lockEntries lock with
+  | .error e => [e]
+  | .ok listed => lockErrors actual listed
+
+#guard lockErrors [("Models/A/Corpus/cases/x", "a")] [("Models/A/Corpus/cases/x", "a")] == []
+#guard lockErrors [("Models/A/Corpus/cases/x", "a")] [("Models/A/Corpus/cases/x", "b")] ==
+  ["models.lock does not match the models: Models/A/Corpus/cases/x: FAILED"]
+#guard lockErrors [("Models/A/Corpus/cases/y", "a")] [] ==
+  ["Models/A/Corpus/cases/y is not in models.lock"]
+#guard lockErrors [] [("Models/A/Corpus/cases/z", "a")] ==
+  ["models.lock lists Models/A/Corpus/cases/z, which is not a file under Models/"]
+#guard lockCheck "x\n" [] == ["models.lock has a malformed line: x"]
+
 def provenance (c : Config) (pluginFile : System.FilePath) : GateM Inputs := do
   let mut errs := #[]
   unless validIdent c.plugin do errs := errs.push s!"plugin name `{c.plugin}` is not a plain identifier"
@@ -304,26 +362,17 @@ def provenance (c : Config) (pluginFile : System.FilePath) : GateM Inputs := do
   if ← pluginFile.pathExists then pluginSrc ← IO.FS.readFile pluginFile
   else errs := errs.push s!"plugin file {pluginFile} not found"
   let files ← modelFiles c.workspace
+  let (modules, data) := files.partition (isModule ·.1)
   let modelFile := ((System.mkFilePath parts.dropLast).addExtension "lean").toString
-  unless files.any (·.1 == modelFile) do
+  unless modules.any (·.1 == modelFile) do
     errs := errs.push s!"model module file {c.workspace / modelFile} not found"
   let lockFile := c.workspace / "models.lock"
   let lock ← if ← lockFile.pathExists then IO.FS.readFile lockFile else pure ""
-  if lock.isEmpty then errs := errs.push "workspace has no models.lock"
-  else match lockEntries lock with
-    | .error e => errs := errs.push e
-    | .ok listed =>
-      for (rel, txt) in files do
-        match List.lookup rel listed with
-        | none => errs := errs.push s!"model {rel} is not in models.lock"
-        | some h => unless h == (← sha256 txt) do
-            errs := errs.push s!"models.lock does not match the models: {rel}: FAILED"
-      for (path, _) in listed do
-        unless files.any (·.1 == path) do
-          errs := errs.push s!"models.lock lists {path}, which is not a model file"
+  let actual ← files.toList.mapM fun (path, txt) => return (path, ← sha256 txt)
+  errs := errs ++ files.filterMap (corpusLeanError ·.1) ++ (lockCheck lock actual).toArray
   report .provenance errs.isEmpty (String.intercalate "; " errs.toList)
   unless errs.isEmpty do throw (.provenance, .judged)
-  return { toolchain := tc, core, models := { model := c.model, files, lock }, pluginSrc }
+  return { toolchain := tc, core, models := { model := c.model, files := modules, data, lock }, pluginSrc }
 
 def lint (c : Config) (pluginFile : System.FilePath) (i : Inputs) : GateM Unit := do
   if c.skipLint then
@@ -506,20 +555,6 @@ example : (endedWith .importClash
 example : (endedWith .kernelReject
     ⟨"", "bwrap: Creating new namespace failed: Operation not permitted\nerror: Lean default exited with 1\n"⟩).cause
     .kernelReject = .noJudgment := by decide +kernel
-
-/-- The regular files under `dir`, recursively, relative to it and sorted. Anything else there, such
-as a symlink or a device, is an error: reading it could follow it out of the judging directory or
-never end, and Lake writes only regular files. -/
-partial def regularFiles (dir : System.FilePath) (rel : String := "") :
-    ExceptT String IO (Array String) := do
-  let mut out := #[]
-  for e in ← dir.readDir do
-    let r := if rel.isEmpty then e.fileName else rel ++ "/" ++ e.fileName
-    match (← e.path.symlinkMetadata).type with
-    | .dir => out := out ++ (← regularFiles e.path r)
-    | .file => out := out.push r
-    | _ => throw s!"{r} is neither a regular file nor a directory"
-  return out.qsort (· < ·)
 
 def buildOutputs (dir : System.FilePath) : ExceptT String IO (Array (String × String)) := do
   let lib := dir / ".lake" / "build" / "lib" / "lean"
