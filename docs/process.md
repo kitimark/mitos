@@ -264,7 +264,7 @@ field's default value.
 | `usage-sum.sh` counts each message id once per journal and sums calls, input, output, cache-read and cache-creation tokens per file, per workflow run and in total | `.claude/scripts/usage-sum.test.sh` | ✓ | | | no |
 | `mitos-gate watch unanswered` lists the owner's unanswered words per thread as land classifies posts, with a typed issue comment as words even with a footer; it refuses an owner item it cannot read; and the Watch audit finds a theorem for every statement | `bash gate/watch-test.sh` | when touching `gate/MitosGate/Watch*` or `gate/watch-*` | ✓ | | yes |
 | Every `plan/phase-N.md` row that links an issue has a `tasks/<id>-*.md` or `tasks/<id>.md` with a Design block or `Design: n/a (<reason>)`, unless `.claude/scripts/plan-tasks.pending` lists it; a listed row with a valid file fails, and so does an id added to the list since the merge base with `origin/main` (not checked in the PR that adds the list, where the base has none), so the list only shrinks; and a top-level task file added or changed since that merge base, or every task file when there is none, whose `touches:` field names a `.lean` file has a filled `library:` line in its Design block, unless it says `Design: n/a (<reason>)` (see Libraries) | `.claude/scripts/plan-tasks.test.sh` | ✓ | ✓ | | yes |
-| `pre-pr-check.sh`, the advisory check a builder runs on its committed head before it opens a PR, reports each of its six kinds on a replayed past finding and stays quiet on the near miss: `stale-name` (#173, #175), `untested-script` (#54), `mirror` (#717), `body` (#289), `run-log` and `touches`. CI runs this test, not the check, and the check gates no merge | `.claude/scripts/pre-pr-check.test.sh` | ✓ | ✓ | | yes |
+| `pre-pr-check.sh`, the advisory check a builder runs on its committed head before it opens a PR, reports each of its seven kinds on a replayed past finding and stays quiet on the near miss: `stale-name` (#173, #175), `untested-script` (#54), `mirror` (#717), `body` (#289), `run-log`, `touches` and `review` (the one-line local review form that the `## Local review` section replaced). CI runs this test, not the check, and the check gates no merge | `.claude/scripts/pre-pr-check.test.sh` | ✓ | ✓ | | yes |
 | Core: no `sorry`, standard axioms only | `cd core && lake check` | ✓ | ✓ | ✓ | yes |
 | Core implementation proves the Challenge | `cd core && lake comparator --paranoid` | ✓ | ✓ | ✓ | yes |
 | Spec changes carry `spec-approved` | CI step | | ✓ | | yes |
@@ -620,10 +620,13 @@ The owner catches up on GitHub, not in a chat session:
   `pre-pr-review` skill on the committed head and the draft body:
   `.claude/scripts/pre-pr-check.sh`, then the drift, pin and scope reviewers and Comment Sicko.
   The builder fixes what its own diff created, files the rest in the PR's follow-up issue, and
-  names the review in the body's `## Verification`. A Claude Code PR owner cannot spawn agents,
-  so it returns `pre-PR head ready <sha>` and the orchestrator spawns the reviewers. An outside
-  agent spawns them with its own host's subagent tool and models. These reviews are inputs, not
-  verdicts, and nothing from them goes into the Provenance record issue.
+  fills in the body's `## Local review` section in the form that skill gives on every host: the
+  head the reviewers read, the host, each lens with its model and its findings, fixed or filed,
+  the pin mutants with red or green, and the commands run. A Claude Code PR owner cannot spawn
+  agents, so it returns `pre-PR head ready <sha>` and the orchestrator spawns the reviewers. An
+  outside agent spawns them with its own host's subagent tool and models. The section is
+  self-reported, and these reviews are inputs, not verdicts: nothing from them goes into the
+  Provenance record issue, and a verifier still checks the head.
 - **`/no-comments` before a hand-over.** A PR whose diff adds comments goes to the owner only
   after the orchestrator's `/no-comments` pass over its head and the push of what the pass
   accepts, even after the local review above. A verifier then gives a verdict at that cleaned

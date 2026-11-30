@@ -35,8 +35,10 @@ in `git show origin/main:.agents/skills/kitimark-mode/SKILL.md`. Each report tag
 
 1. Run `.claude/scripts/pre-pr-check.sh --base <base> --body-file <body>`, plus
    `--task <task file>` when there is one. It reads the committed head, so commit first. Fix each
-   finding it prints, commit, and run it again until it exits 0. Exit 2 is a bad call or a missing
-   ref, not a finding. If you judge a finding wrong, leave it and give the reason in step 6's line.
+   finding it prints, commit, and run it again until it prints no finding but `review` ones. The
+   `review` kind reads the body's `## Local review` section, which step 5 writes. Exit 2 is a bad
+   call or a missing ref, not a finding. If you judge a finding wrong, leave it and give the reason
+   in that section.
 2. Run the reviewers in parallel on the head and the body. Give each the head SHA, the base, the
    worktree path, the body file and the task file.
    - The drift reviewer, with `references/drift-reviewer.md`.
@@ -51,9 +53,9 @@ in `git show origin/main:.agents/skills/kitimark-mode/SKILL.md`. Each report tag
    **Who runs them.** A builder that can spawn subagents spawns the four itself, with its own
    host's tool and models: spawn a subagent with your host's tool (Codex `spawn_agent`, Antigravity `invoke_subagent`, Cursor `Task`, Claude Code `Agent`); if none, run the steps one at a time. Inherit the parent model, or the host's default.
    With no subagent tool, read each reviewer file and apply its lens yourself, one at a time, and
-   say so in step 6's line. A PR owner that is a subagent and cannot spawn, such as a Claude Code
-   subagent, stops here instead. It returns to the root with exactly `pre-PR head ready <sha>`,
-   the body file path and its worktree path. That is the only return before the PR opens (the
+   say so on its lens line in the `## Local review` section. A PR owner that is a subagent and
+   cannot spawn, such as a Claude Code subagent, stops here instead. It returns to the root with
+   exactly `pre-PR head ready <sha>`, the body file path and its worktree path. That is the only return before the PR opens (the
    **kitimark-mode** skill, PR owners carry their PR, step 3). The root spawns the three reviewers
    and runs the **no-comments** skill's steps 1 and 2. When an accepted flag needs a shape, or
    step 2 reported section banners, the root also runs that skill's architect sketch (its step 3),
@@ -72,11 +74,53 @@ in `git show origin/main:.agents/skills/kitimark-mode/SKILL.md`. Each report tag
    link it and do not file it again. The scope reviewer lists those issues. File the issue now,
    with the topic milestone of the PR's work, the footer, and the branch in its body, and keep its
    id for your report. With nothing to file, there is no issue.
-5. Run `.claude/scripts/pre-pr-check.sh` again with the same flags, and every test script that
-   the fixes touched. Do not run the reviewers again.
+5. Write the body's `## Local review` section (below). Then run
+   `.claude/scripts/pre-pr-check.sh` again with the same flags, and every test script that the
+   fixes touched, and add each command and its result to the section. The `review` kind now
+   counts too: fix each finding and run the check again until it exits 0. Do not run the
+   reviewers again.
 6. Push the branch, then open the PR (the **kitimark-mode** skill, PR owners carry their PR,
-   step 4). The body links the follow-up issue. Its `## Verification` has one line for this
-   review:
-   `local review at <short head the reviewers read>: <host>, drift <model>, pin <model>, scope <model>, Comment Sicko <model or skipped>; fixed N, filed M`.
-   N counts the findings fixed in steps 1 and 3. M counts the findings in step 4, linked ones
-   included.
+   step 4). The body links the follow-up issue and holds the `## Local review` section.
+
+## The Local review section
+
+The PR body holds one `## Local review` section, after `## Verification`. Every host, Claude
+Code, Codex, Cursor or another, fills it in this form:
+
+```markdown
+## Local review
+
+Self-reported by the builder. It is an input to a verdict, not a verdict.
+
+- head: <short SHA of the commit the reviewers read>
+- host: <host>, <the builder's model>
+- drift: <model and effort>, no findings
+- pin: <model and effort>
+  - <mutant>: red
+  - <mutant>: stayed green, pinned in <commit>
+- scope: <model and effort>
+  - <finding>: fixed in <commit>
+  - <finding>: filed in <issue link>
+- Comment Sicko: skipped, the diff adds no comments
+- commands:
+  - `<command>`: <result>
+```
+
+- `head:` is the commit that the reviewers read, such as the one in `pre-PR head ready <sha>`,
+  not the head after the fixes. It is an ancestor of the PR's head.
+- Each lens line names the model and effort that ran the lens. A lens that did not run says
+  `skipped` and the reason. A lens that the builder applied itself (step 2) says so, with the
+  builder's model.
+- Under a lens, one item for each finding. It ends in `fixed in <commit>`, `filed in <issue link>`,
+  or `left:` and the reason, for a finding you judge wrong. A lens with no findings says
+  `no findings` on its line.
+- Under `pin:`, one item for each mutant it ran, with `red` or `stayed green`. A green one also
+  says where it was pinned or filed.
+- Under `commands:`, each command of steps 1 and 5 with its result, such as `clean at <sha>` or
+  `79 ok, 0 failed`. A `pre-pr-check.sh` finding that step 1 fixed goes here, with its commit.
+
+The section is self-reported: it says what the builder ran and saw, and nothing checks it against
+the runs. It does not replace a verifier's verdict. No verdict line and no Provenance record event
+comes from it, and the verifier at the reported head still runs. The `review` kind of
+`pre-pr-check.sh` reads only its form: the section, a `head:` line that names an ancestor of
+`HEAD`, and the four lens lines.
