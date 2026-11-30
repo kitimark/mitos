@@ -3,6 +3,28 @@ import Models.GoMod.Tokens
 
 namespace Models.GoMod
 
+def reads (path : String) : Bool :=
+  let fileName := "go.mod".toList
+  path.toList == fileName || ('/' :: fileName).isSuffixOf path.toList
+
+theorem reads_root : reads "go.mod" = true := by decide
+
+theorem reads_nested : reads "tools/cmd/go.mod" = true := by decide
+
+theorem not_reads_longer_name : reads "notgo.mod" = false := by decide
+
+theorem not_reads_backup : reads "go.mod.orig" = false := by decide
+
+theorem not_reads_directory : reads "go.mod/README" = false := by decide
+
+theorem reads_testdata : reads "testdata/go.mod" = true := by decide
+
+theorem reads_dot_directory : reads ".hidden/go.mod" = true := by decide
+
+theorem reads_underscore_directory : reads "_scratch/go.mod" = true := by decide
+
+theorem reads_under_testdata : reads "pkg/testdata/extra/go.mod" = true := by decide
+
 inductive Mode where
   | top
   | block (verb : List Char)

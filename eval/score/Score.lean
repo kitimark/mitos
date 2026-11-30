@@ -1,5 +1,7 @@
 import Mitos.Core.Spec
 import Mitos.Impl.Resolve
+import Models.GoMod
+import Models.ToyRequire
 import Plugins.ToyRequire
 import Score.Chain
 import Score.GoMod
@@ -40,29 +42,23 @@ def declared (src : String) : List Fact :=
              span := { start := o + utf8Len provideChars, len := utf8Len name } }
     else none
 
-def readsToy (path : String) : Bool := ".toy".toList.isSuffixOf path.toList
-
 def factsOf (f : SourceFile) : List (Fact × Assumption) :=
-  if GoMod.reads f.path then GoMod.facts f.text else
+  if Models.GoMod.reads f.path then GoMod.facts f.text else
   if Chain.reads f.path then Chain.facts f.repo f.path f.text else
-  if readsToy f.path then (ToyRequire.extractor.run f.text).map (·, .extractor "ToyRequire") else
+  if Models.ToyRequire.reads f.path then (ToyRequire.extractor.run f.text).map (·, .extractor "ToyRequire") else
   if f.path == "PROVIDES" then
     (declared f.text).map (·, .humanDeclaredOutsideSource s!"{f.repo}/PROVIDES")
   else []
 
 theorem factsOf_chain {f : SourceFile} (h : Chain.reads f.path = true) :
     factsOf f = Chain.facts f.repo f.path f.text := by
-  have hg : GoMod.reads f.path = false := by
+  have hg : Models.GoMod.reads f.path = false := by
     simp only [Chain.reads, Bool.or_eq_true, beq_iff_eq] at h
     rcases h with h | h <;> rw [h] <;> decide
   simp [factsOf, hg, h]
 
-theorem readsToy_cases :
-    ["deps.toy", "src/main.toy", "PROVIDES", "mail.yaml", "deps.toy.bak", "toy"].map readsToy =
-      [true, true, false, false, false, false] := by decide
-
-theorem factsOf_unclaimed {f : SourceFile} (hg : GoMod.reads f.path = false)
-    (hc : Chain.reads f.path = false) (ht : readsToy f.path = false) (hp : f.path ≠ "PROVIDES") :
+theorem factsOf_unclaimed {f : SourceFile} (hg : Models.GoMod.reads f.path = false)
+    (hc : Chain.reads f.path = false) (ht : Models.ToyRequire.reads f.path = false) (hp : f.path ≠ "PROVIDES") :
     factsOf f = [] := by
   simp [factsOf, hg, hc, ht, hp]
 
