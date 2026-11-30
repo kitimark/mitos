@@ -137,21 +137,43 @@ touches_field() {
 }
 
 library_value() {
-  awk '
-    /^## / { indesign = ($0 == "## Design"); on = 0; next }
-    !indesign { next }
-    on && (/^[ \t]*$/ || /^[A-Za-z_]+:/) { on = 0 }
-    /^library:/ { on = 1; sub(/^library:/, "") }
-    on {
-      gsub(/[ \t]+/, " ")
-      sub(/^ /, "")
-      sub(/ $/, "")
-      if ($0 != "") print
+  LC_ALL=C awk '
+    {
+      sub(/\r$/, "")
+      line = $0
+      sub(/^ ? ? ?/, "", line)
+      if (match(line, /^(```+|~~~+)/)) {
+        mark = substr(line, 1, 1)
+        size = RLENGTH
+        tail = substr(line, size + 1)
+        if (fence == "" && (mark == "~" || tail !~ /`/)) {
+          fence = mark
+          width = size
+          on = 0
+          next
+        }
+        if (fence == mark && size >= width && tail ~ /^[ \t]*$/) {
+          fence = ""
+          next
+        }
+      }
+      if (fence != "") next
+      if (/^## /) { indesign = ($0 == "## Design"); on = 0; next }
+      if (!indesign) next
+      gsub(/\302\205|\302\240|\341\232\200|\342\200[\200-\212]|\342\200\257|\342\201\237|\343\200\200/, " ")
+      if (on && (/^[[:space:]]*$/ || /^[^ \t*+-][^:]*:/)) on = 0
+      if (/^library:/) { on = 1; sub(/^library:/, "") }
+      if (on) {
+        gsub(/[[:space:]]+/, " ")
+        sub(/^ /, "")
+        sub(/ $/, "")
+        if ($0 != "") print
+      }
     }
   ' "$1"
 }
 
-library_files() {
+library_files() (
   local tree=$1 base f
   if base=$(git -C "$tree" merge-base origin/main HEAD 2>/dev/null); then
     {
@@ -160,11 +182,12 @@ library_files() {
     } | sort -zu
   else
     echo "no merge base with origin/main: the library check reads every task file" >&2
+    shopt -s dotglob
     for f in "$tree"/tasks/*.md; do
       [ -f "$f" ] && printf 'tasks/%s\0' "${f##*/}"
     done
   fi
-}
+)
 
 library_field() {
   local tree=$1 f
@@ -419,6 +442,52 @@ fresh
 base
 lean_task P9-020-lean.md "$(printf 'library:\n- Mathlib.Data.List.Nodup: List.Nodup\n- no own lemma')"
 expect "a new Lean task whose library field is a list under the key" ok
+
+fresh
+base
+lean_task P9-020-lean.md $'```markdown\nlibrary: not a field\n```'
+expect "a library line inside a code fence is not a field" fail
+
+fresh
+base
+lean_task P9-020-lean.md $'~~~markdown\nlibrary: not a field\n~~~\nlibrary: Mathlib.Data.List.Nodup'
+expect "a real library line after a code fence is read" ok
+
+fresh
+base
+lean_task P9-020-lean.md $'library:\nfixtures-x: next value'
+expect "a hyphenated new key ends the library field" fail
+
+fresh
+base
+lean_task P9-020-lean.md $'library:\nstep2: next value'
+expect "a numbered new key ends the library field" fail
+
+fresh
+base
+lean_task P9-020-lean.md $'library:\r'
+expect "a carriage return is not a library choice" fail
+
+fresh
+base
+lean_task P9-020-lean.md $'library: \302\240\302\240'
+expect "non-breaking spaces are not a library choice" fail
+
+fresh
+base
+lean_task P9-020-lean.md $'library:\n\302\205\nnot part of the field'
+expect "a Unicode-only blank line ends a multiline value" fail
+
+fresh
+base
+lean_task .P9-020-lean.md ''
+expect "a changed dotfile task is read" fail
+
+fresh
+lean_task .P9-020-lean.md ''
+base
+git -C "$t" update-ref -d refs/remotes/origin/main
+expect "with no origin/main, a dotfile task is read" fail
 
 fresh
 base
