@@ -214,14 +214,14 @@ wait
 if [ -z "$provenance_hold" ]; then provenance_read hook || :; fi
 
 fresh=''
-[ -n "$state_refused" ] && fresh="Rule freshness unknown: the hook state folder is not a private folder of this user, so this session's rules commit is not recorded. Read .claude/skills/kitimark-mode/SKILL.md, CLAUDE.md and docs/process.md on origin/main before acting."
+[ -n "$state_refused" ] && fresh="Rule freshness unknown: the hook state folder is not a private folder of this user, so this session's rules commit is not recorded. Read .claude/skills/kitimark-mode/SKILL.md and the files under its references/ that your role reads, CLAUDE.md and docs/process.md on origin/main before acting."
 if [ -n "$compare" ]; then
   # The route lists at most 300 files, so a full list may leave rule files out: unknown.
   if [ ! -e "$dir/compare.failed" ] && jq -e '.files | type == "array" and length < 300' "$dir/compare.json" >/dev/null 2>&1; then
     jq -r '.files[] | .filename | select(type == "string")' "$dir/compare.json" 2>/dev/null \
       | grep -E '^(\.claude/|CLAUDE\.md$|docs/process\.md$)' >"$dir/rules"
   else
-    fresh="Rule freshness unknown: main could not be compared with ${rules_loaded_at:0:7}, the commit this session loaded its rules from. Read .claude/skills/kitimark-mode/SKILL.md, CLAUDE.md and docs/process.md on origin/main before acting."
+    fresh="Rule freshness unknown: main could not be compared with ${rules_loaded_at:0:7}, the commit this session loaded its rules from. Read .claude/skills/kitimark-mode/SKILL.md and the files under its references/ that your role reads, CLAUDE.md and docs/process.md on origin/main before acting."
   fi
 fi
 if [ -z "$fresh" ] && [ -s "$dir/rules" ]; then
