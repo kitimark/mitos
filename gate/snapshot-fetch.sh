@@ -136,6 +136,7 @@ read_to provenance-issue "repos/$repo/issues/$issue"
 prs=$(jq -r '.[][] | [.number, .head.sha, .head.ref] | @tsv' "$out/open.json" 2>/dev/null) || exit 0
 while IFS=$'\t' read -r n sha ref; do
   [[ $n =~ ^[1-9][0-9]{0,6}$ ]] || continue
+  read_to "opener-$n" "repos/$repo/issues/$n"
   pages_to "comments-$n" "repos/$repo/issues/$n/comments?per_page=100"
   pages_to "review-comments-$n" "repos/$repo/pulls/$n/comments?per_page=100"
   pages_to "reviews-$n" "repos/$repo/pulls/$n/reviews?per_page=100"

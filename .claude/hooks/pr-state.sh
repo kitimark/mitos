@@ -182,6 +182,7 @@ while read -r n sha; do
   if [ "$candidate" = true ]; then
     echo "$n" >>"$dir/full_thread_prs"
     fetch "pull-$n" "repos/$repo/pulls/$n" &
+    fetch "opener-$n" "repos/$repo/issues/$n" &
     fetch_all_pages "thread-ic-$n" "repos/$repo/issues/$n/comments?per_page=100" &
     fetch_all_pages "thread-rc-$n" "repos/$repo/pulls/$n/comments?per_page=100" &
     fetch_all_pages "thread-rv-$n" "repos/$repo/pulls/$n/reviews?per_page=100" &

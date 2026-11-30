@@ -2,7 +2,7 @@
 
 phase: none (topic milestone Provenance and verdicts)
 goal: A pull request that an outside agent's GitHub App opened gets its author fact from that app's own claim comment, so the root writes no author for it, and the fact stays bound to an identity that no other agent can set.
-statement: none locked (tooling task); new gate theorems `Apps.outsideIsSound`, `Apps.slugsDistinct`, `Apps.vendorIsCanonical`, `ModelIdentity.outsideModelIsNotClaude`, `ModelIdentity.outsideModelDiffersFromEveryClaudeJudge`, `Provenance.Outside.providerIsTheOpener`, `Provenance.Outside.claudeOnlyFromTheClaudeApp`, `Provenance.Outside.outsideAuthorIsAClaim`, `Provenance.Outside.outsideModelIsNeverClaude`, `Provenance.Outside.harnessNamesItsModel`, `Provenance.Outside.botHeadWasPushedByTheBot`, `Provenance.Outside.recordBesideClaimsHolds`, `Provenance.Outside.withoutAnAppNothingIsAnAuthor`, `Provenance.Outside.otherAppsCannotClaim`, `Provenance.Outside.editsCannotClaim`, and the kernel fixtures in `Provenance.Fixture.Outside`
+statement: none locked (tooling task); new gate theorems `Apps.outsideIsSound`, `Apps.slugsDistinct`, `Apps.vendorIsCanonical`, `ModelIdentity.outsideModelIsNotClaude`, `ModelIdentity.outsideModelDiffersFromEveryClaudeJudge`, `Provenance.Outside.providerIsTheOpener`, `Provenance.Outside.claudeOnlyFromTheClaudeApp`, `Provenance.Outside.outsideAuthorIsAClaim`, `Provenance.Outside.outsideModelIsNeverClaude`, `Provenance.Outside.harnessNamesItsModel`, `Provenance.Outside.botHeadWasPushedByTheBot`, `Provenance.Outside.recordBesideClaimsHolds`, `Provenance.Outside.withoutAnAppNothingIsAnAuthor`, `Provenance.Outside.otherAppsCannotClaim`, `Provenance.Outside.editsCannotClaim`, `Apps.omittedModelIsAnAbsentAuthor`, `Provenance.Outside.modelessOutsideAuthorIsAbsent`, `Provenance.Outside.reasonsFitTheHook`, and the kernel fixtures in `Provenance.Fixture.Outside`
 touches: PR 1: gate/MitosGate/Apps.lean (new), gate/MitosGate/Provenance/Outside.lean (new), gate/MitosGate/Provenance/OutsideFixtures.lean (new), gate/MitosGate/ModelIdentity.lean, gate/MitosGate/Provenance/Decode.lean, gate/MitosGate/Provenance/Fixtures.lean, gate/MitosGate/SnapshotCli.lean, gate/MitosGate/ProvenanceCli.lean, gate/MitosGate/Snapshot.lean (import and axiom audit list only), gate/ProvenanceProviderTest.lean, gate/snapshot-fetch.sh, gate/snapshot-test.sh, gate/provenance-transport-test.sh, gate/provenance-provider-mutants.py, .claude/hooks/pr-state.sh (one fetch line), .claude/hooks/pr-state.test.sh, this task, one run record. PR 2: .claude/skills/kitimark-mode/SKILL.md, .agents/skills/kitimark-mode/SKILL.md (regenerated), docs/process.md, one run record
 must_not_touch: statements.lock, models.lock, core/, eval/cheats/, .github/, gate/MitosGate/Provenance.lean, gate/MitosGate/Snapshot/Obs.lean, gate/MitosGate/Snapshot/Types.lean, gate/MitosGate/Speech.lean, gate/MitosGate/Speech/Comment.lean, gate/MitosGate/Land.lean, the source schema and its version, the record version, archived records, the #586 record bytes
 checks: full gate build with the axiom audit, provenance transport, provenance legacy and snapshot tests, provenance hook test, provider test and its mutants, pr-state test, Land, Speech, Shadow, carry, imports, lock, runlog, agents-skills (PR 2), `cd core && lake check`, `lake comparator --paranoid`, hosted CI at the head
@@ -502,12 +502,104 @@ The design's verdict added one more:
 A `performed_via_github_app: null` opener, the case `Opener` names for a token that is no app's,
 was not observed on any pull request in this repository.
 
+## Build (PR 1)
+
+PR 1 starts from main at 243b665. The ten sketch files went in as the design's hunks on main's
+copies. Main had moved since ed7567d in three places the sketch touches:
+
+- `SnapshotCli.run` reads `provenance-issue` and sets `issueRead` (#592), where the sketch read
+  `dashboard`.
+- The audit list in `Snapshot.lean` is longer.
+- `Obs` has no `botAt` (#614), so `OutsideFixtures.rebased` no longer sets it.
+
+The reshape items were resolved as follows:
+
+- **`ModelIdentity.outsideModel`.** The digit rule is now the named `namesAVersion`, with the
+  reason in its docstring: an exact model id names its version. A deny list of harness and mode
+  names was rejected because it fails open, since a new mode name would pass it.
+  `aliasesPlaceholdersAndModesAreNotOutsideModels` pins `auto`, `cursor`, `antigravity`,
+  `gemini` and `codex`.
+- **`Apps.Models`.** It is now `Apps.ModelInClaim`, with `optional` (Codex) and `required`
+  (Cursor, Antigravity). `App.models` is now `App.modelInClaim`.
+- **`Apps.App.sound`.** `Apps.omittedModelIsAnAbsentAuthor` states the link: a row whose claim may
+  omit the model has a canonical provider, so `authorOf` keeps its author with an `.absent` model
+  when the head carries. `Outside.modelessOutsideAuthorIsAbsent` states the same for every
+  resolved outside author without a model.
+- **`Outside.witnessed`.** It is replaced by `botPushed`, which checks only a bot's push.
+  `claimed` matches on `a.account`, and an owner-account app's claim has no witness. `claimed_ok`
+  and `outsideAuthorIsAClaim` now end with
+  `∀ b, a.account = .bot b → botPushed b s.pushes cl.head = true`.
+- **`Outside.record?`.** It returns `Sha × Option String`, and `claim?` adds the comment's id.
+- **`Decode.pull`.** A private `Given` (`absent` or `value j`) tells a missing key from a value.
+  `"author": null` throws `null author`.
+- **`reasonsFitTheHook`.** It states that the first character is lowercase and is followed by at
+  most 39 characters from `[a-z0-9-]`. That is the hook's `^[a-z][a-z0-9-]{0,39}$`.
+
+`actualOk` is public now, and it gives one decode message (`unknown actual model`) where main had
+two. Neither message reaches any output.
+
+**Note re-check (#599).** `Snapshot.note` is unchanged and still names `entry` for an entry that
+`resolve` refuses. The `Why` reaches `/land` another way. The snapshot prints
+`snapshot: #k holds: provenance <why>` on stderr, and `land.sh`'s `held_lines` prints that line
+for its own pull request. The native hook prints the `Why` as its `reason`. Naming the `Why` in
+the note would change `Snapshot/Note.lean`, which this design leaves alone.
+
+**Existing snapshot cases.** The design asked only for an opener read in each existing
+`snapshot-test.sh` case. That was not enough. A `claude`-opened pull request with a non-`claude`
+record author now holds as `record-not-claude`, so 22 cases that used an `openai`, `google`,
+`grok` or `cursor` record author failed. `claimed_by_app` moves such a case's author into a
+claim through the app that names the provider. The case then reads the way an outside pull
+request reads after PR 2. Three expectations got stricter:
+
+- A Google author with no model holds as `claim-without-model`.
+- The Grok Sonnet case holds with no author.
+- The requested-alias case became two `record-beside-claims` and `author-unclaimed` cases.
+
+`outside_case` adds 20 native controls, each checked in the snapshot and in
+`provenance candidates` and `provenance hook`.
+
+**Mutants.** `provenance-provider-mutants.py` runs all 12 guards in both layers. In the
+fixture layer, the control and the 11 runs build in their own symlinked closure. Statement-layer
+kills in this build:
+
+| Guard | Statement layer | Fixture layer |
+|---|---|---|
+| edit | `claim?_spec`, `claim?_edited` | `editedClaimIsIgnored` |
+| slug | `claim?_spec`, `claim?_otherApp` | `claudeAppCannotClaimACodexPull`, `typedClaimIsIgnored` |
+| login | `claim?_spec` | `anotherLoginThroughTheAppIsIgnored` |
+| bot witness | `claimed_ok` | `cursorClaimAtAPushByTheOwnerAccountHolds` |
+| harness needs a model | `identity_ok` | the three named |
+| record beside claims | `outsideAuthorIsAClaim`, `harnessNamesItsModel`, `botHeadWasPushedByTheBot`, `recordBesideClaimsHolds` | `recordBesideClaimsHoldsEvenWithAClaim` |
+| task (model branch) | survives every statement | `claimForAnotherPullIsIgnored` |
+| `outsideModel` in `identity` | `identity_ok` | the three named |
+| `claude` record | `providerIsTheOpener`, `outsideAuthorIsAClaim`, `outsideModelIsNeverClaude` | `claudePullWithAnOutsideRecordHolds` |
+| newest | survives every statement | the three named |
+| nested | survives every statement | `aListItemBesideTheFenceIsRefused` |
+| digit rule | `outsideModel_key`, `aliasesPlaceholdersAndModesAreNotOutsideModels` | not run |
+
+The bot witness now dies in `claimed_ok`, not in `botHeadWasPushedByTheBot`, because the public
+statement goes through that lemma. The script requires each listed set as a subset of the
+failures. It also requires that every failure is a theorem, so a mutant that breaks a definition
+counts for nothing. Two runs of the whole script, with 2 parallel fixture builds on 4 cores, took
+11 min 39 s and 11 min 36 s, the 14 earlier probe mutants included.
+
+**Hook timing.** The fixture has 10 candidates, each with 100 issue comments (110 KB per thread),
+and one `mitos-protocol` claim. It runs in a local git repo, with content ids computed for each
+head. Each setting was run 20 times:
+
+- Codex openers, so every thread is parsed: median 205 ms, range 187 to 222 ms, standard
+  deviation 8 ms.
+- `claude` openers with recorded authors, so no thread is parsed: median 179 ms, range 170 to
+  207 ms.
+
+Every run ended `provenance-ready`. The native call's budget is 1 s.
+
 ## Done when
 
 - [ ] all `checks` pass locally and in CI at the head
-- [ ] no `sorry`, no new axioms; the new statements are in the axiom audit
-- [ ] every mutant in Cheat cases is killed in `provenance-provider-mutants.py`
-- [ ] the hook's native call time on the 10-candidate fixture is reported, with its run count and spread
+- [x] no `sorry`, no new axioms; the new statements are in the axiom audit
+- [x] every mutant in Cheat cases is killed in `provenance-provider-mutants.py`
+- [x] the hook's native call time on the 10-candidate fixture is reported, with its run count and spread
 - [ ] after PR 1 merges, the deployment check in step 1 is reported on PR 1
 - [ ] a real outside pull request lands through `/land` with its author from a claim, reported on #179
 - [ ] run-log record written for each PR (ops/runs/)

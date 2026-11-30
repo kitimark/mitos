@@ -1,6 +1,8 @@
+from concurrent.futures import ThreadPoolExecutor
 import copy
 import json
 import os
+import re
 import shutil
 from pathlib import Path
 import subprocess
@@ -26,7 +28,8 @@ probe = '''import MitosGate.Provenance.Decode
 open MitosGate MitosGate.Provenance
 def main (args : List String) : IO UInt32 := do
   let [path, mode] := args | return 2
-  let .ok [p] := decode "kitimark/mitos" (← IO.FS.readFile path) | return 1
+  let .ok [e] := decode "kitimark/mitos" (← IO.FS.readFile path) | return 1
+  let some p := e.recorded? | return 1
   let head := "60b10dc1c4428c26e5cbcb78a4f8aaf83e1977cc"
   let o : Land.Obs :=
     { pr := 488, updatable := true, enforced := true, head, pushes := [],
@@ -158,3 +161,137 @@ with tempfile.TemporaryDirectory(prefix="mitos-provider-mutants-") as directory:
         require(baseline == "false" and mutant == "true", (name, baseline, mutant))
         print(f"ok {name}: negative expectation false -> true ({scope}; fresh .olean closure + Lean interpreter)", flush=True)
 print(f"{len(cases)} guard mutants rejected by their named negative expectations")
+
+# The outside-author guards. In the statement layer the mutant is applied to the whole module, and
+# that module's own theorems must fail. In the fixture layer `Outside.lean` loses its statements
+# first, so only `OutsideFixtures.lean` can kill the mutant. A kill is a failed declaration that is
+# a theorem; a mutant that breaks a definition proves nothing.
+outside = "Provenance/Outside"
+outside_text = (base / "Provenance/Outside.lean").read_text()
+bare = outside_text[:outside_text.index("theorem mem_claims")] + "end MitosGate.Provenance.Outside\n"
+texts = {outside: outside_text, "ModelIdentity": (base / "ModelIdentity.lean").read_text()}
+guards = [
+    ("edit", outside, " || c.updated != c.created", "",
+     {"claim?_spec", "claim?_edited"}, {"editedClaimIsIgnored"}),
+    ("slug", outside, "c.slug != some a.slug || ", "",
+     {"claim?_spec", "claim?_otherApp"}, {"claudeAppCannotClaimACodexPull", "typedClaimIsIgnored"}),
+    ("login", outside, " || !a.speaksAs owner c.login", "", {"claim?_spec"}, {"anotherLoginThroughTheAppIsIgnored"}),
+    ("bot witness", outside, "if botPushed b s.pushes c.head then", "if true then",
+     {"claimed_ok"}, {"cursorClaimAtAPushByTheOwnerAccountHolds"}),
+    ("harness needs a model", outside, "| none, .required => .error .modelMissing",
+     "| none, .required => .ok ⟨a.provider, a.slug, none, none⟩",
+     {"identity_ok"}, {"cursorClaimWithoutAModelHolds", "antigravityClaimWithoutAModelHolds",
+                       "real504WithoutAModelHolds"}),
+    ("record beside claims", outside, "if r.author.isSome then .error .recordBesideClaims",
+     "if false then .error .recordBesideClaims",
+     {"outsideAuthorIsAClaim", "harnessNamesItsModel", "botHeadWasPushedByTheBot", "recordBesideClaimsHolds"},
+     {"recordBesideClaimsHoldsEvenWithAClaim"}),
+    ("task in the model branch", outside, 'if k == "author".toList && t == pr then some (h, some',
+     'if k == "author".toList then some (h, some', None, {"claimForAnotherPullIsIgnored"}),
+    ("outsideModel in identity", outside, "if actualOk a.provider m && ModelIdentity.outsideModel a.provider m then",
+     "if actualOk a.provider m then", {"identity_ok"},
+     {"claudeFamilyClaimIsRefused", "aliasPlaceholderAndModeClaimsAreRefused", "aNewerRefusedClaimIsNotSkipped"}),
+    ("claude app needs a claude record", outside, 'if f.identity.provider == "claude" then', "if true then",
+     {"providerIsTheOpener", "outsideAuthorIsAClaim", "outsideModelIsNeverClaude"},
+     {"claudePullWithAnOutsideRecordHolds"}),
+    ("newest picks the greatest id", outside, "if d.said < c.said then some c else some d",
+     "if c.said < d.said then some c else some d", None,
+     {"theNewestClaimNamesTheHead", "anOlderClaimDoesNotOutliveANewerOne", "aNewerRefusedClaimIsNotSkipped"}),
+    ("nothing nested beside the fence", outside,
+     "if (Speech.scan (Speech.unbom c.body.toList)).top.any Speech.nested then none", "if false then none",
+     None, {"aListItemBesideTheFenceIsRefused"}),
+    ("digit rule", "ModelIdentity", " && namesAVersion model", "",
+     {"outsideModel_key", "aliasesPlaceholdersAndModesAreNotOutsideModels"}, None),
+]
+header = re.compile(r"^(?:private |protected )?(theorem|def|abbrev|instance|example|inductive|structure)\s+(\S+)")
+error = re.compile(r"^.*?\.lean:(\d+):\d+: error")
+
+
+def failures(text, output):
+    lines = text.splitlines()
+    found = set()
+    for match in map(error.match, output.splitlines()):
+        if not match:
+            continue
+        line = int(match.group(1)) - 1
+        while line >= 0 and not header.match(lines[line]):
+            line -= 1
+        require(line >= 0, ("error before any declaration", output))
+        found.add(header.match(lines[line]).groups())
+    return found
+
+
+def compiled(path, env, cwd):
+    result = subprocess.run([lean, "-o", str(path.with_suffix(".olean")), str(path)], cwd=cwd, env=env,
+                            capture_output=True, timeout=900)
+    return result.returncode, result.stdout.decode() + result.stderr.decode()
+
+
+def statement_layer(name, module, text):
+    build = work / ("statement-" + name.replace(" ", "-"))
+    build.mkdir()
+    path = build / (module.replace("/", "-") + ".lean")
+    path.write_text(text)
+    code, output = compiled(path, dict(os.environ, LEAN_PATH=lean_path), build)
+    return code, failures(text, output), output
+
+
+def fixture_layer(name, text):
+    build = work / ("fixture-" + name.replace(" ", "-"))
+    library = root / ".lake/build/lib/lean/MitosGate"
+    shutil.copytree(library, build / "MitosGate", copy_function=os.symlink)
+    env = dict(os.environ, LEAN_PATH=str(build) + os.pathsep + lean_path)
+    target = build / "MitosGate/Provenance"
+    for stem in ["Outside", "OutsideFixtures"]:
+        for link in target.glob(stem + ".*"):
+            require(link.is_symlink(), link)
+            link.unlink()
+    (target / "Outside.lean").write_text(text)
+    code, output = compiled(target / "Outside.lean", env, build)
+    require(code == 0, (name, "Outside.lean without its statements must build", output))
+    fixtures = (base / "Provenance/OutsideFixtures.lean").read_text()
+    (target / "OutsideFixtures.lean").write_text(fixtures)
+    code, output = compiled(target / "OutsideFixtures.lean", env, build)
+    return code, failures(fixtures, output), output
+
+
+def mutated(module, old, new, text=None):
+    text = texts[module] if text is None else text
+    require(text.count(old) == 1, (module, old))
+    return text.replace(old, new)
+
+
+def names(found):
+    return sorted(n for _, n in found)
+
+
+with tempfile.TemporaryDirectory(prefix="mitos-outside-mutants-") as directory:
+    work = Path(directory)
+    for module, text in texts.items():
+        code, found, output = statement_layer("control " + module.replace("/", "-"), module, text)
+        require(code == 0 and not found, ("statement control", module, output))
+    print("ok statement-layer controls build with no mutant", flush=True)
+    jobs = [("control", bare, None)] + [(name, mutated(module, old, new, bare), kills)
+                                        for name, module, old, new, _, kills in guards if kills is not None]
+    workers = max(1, min(len(jobs), int(os.environ.get("MUTANT_JOBS", "2"))))
+    with ThreadPoolExecutor(workers) as pool:
+        running = {name: pool.submit(fixture_layer, name, text) for name, text, _ in jobs}
+        for name, module, old, new, wanted, _ in guards:
+            code, found, output = statement_layer(name, module, mutated(module, old, new))
+            require(all(kind == "theorem" for kind, _ in found), (name, "a definition failed", output))
+            if wanted is None:
+                result = "killed by " + ", ".join(names(found)) if found else "survives every statement"
+                print(f"ok {name}: statement layer not required ({result})", flush=True)
+            else:
+                require(code != 0 and wanted <= {n for _, n in found}, (name, names(found), output))
+                print(f"ok {name}: statement layer killed by {', '.join(names(found))}", flush=True)
+        for name, _, wanted in jobs:
+            code, found, output = running[name].result()
+            if wanted is None:
+                require(code == 0 and not found, ("fixture control", output))
+                print("ok fixture-layer control builds with no mutant", flush=True)
+                continue
+            require(all(kind == "theorem" for kind, _ in found), (name, "a definition failed", output))
+            require(code != 0 and wanted <= {n for _, n in found}, (name, names(found), output))
+            print(f"ok {name}: fixture layer killed by {', '.join(names(found))}", flush=True)
+print(f"{len(guards)} outside-author guard mutants killed")

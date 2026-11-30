@@ -20,7 +20,8 @@ private def factView (p : PullFact) : Json :=
 
 def main (args : List String) : IO UInt32 := do
   let [path] := args | return 2
-  let .ok [f] := decode "kitimark/mitos" (← IO.FS.readFile path) | return 1
+  let .ok [e] := decode "kitimark/mitos" (← IO.FS.readFile path) | return 1
+  let some f := e.recorded? | return 1
   let g : Snapshot.Global :=
     { Snapshot.Fixture.g with
       repo := "kitimark/mitos"

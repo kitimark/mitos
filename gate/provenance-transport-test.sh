@@ -54,6 +54,10 @@ for actor, actual, effort, result, order, event_head in [
                  requestedModel="https://example.invalid/requested/opus", evidence=verdict["evidence"] + result)
     source["pulls"][0]["verdicts"].append(event)
 raw = compact(source)
+unauthored = copy.deepcopy(source)
+unauthored["pulls"].append({"number": 8, "verdicts": [dict(verdict, order=4,
+                                                           evidence="https://github.com/owner/mitos/pull/8#v")]})
+unauthored_raw = compact(unauthored)
 
 
 with tempfile.TemporaryDirectory() as directory:
@@ -85,8 +89,10 @@ with tempfile.TemporaryDirectory() as directory:
 open MitosGate.Provenance
 def identityView (i : Identity) : List String :=
   [i.provider, i.actor, reprStr i.actualModel, reprStr i.requestedModel]
-def factView (p : PullFact) : List (List String) :=
-  ([toString p.number, p.author.head] ++ identityView p.author.identity) ::
+def factView (p : PullRecord) : List (List String) :=
+  (toString p.number :: match p.author with
+    | some a => a.head :: identityView a.identity
+    | none => ["no author"]) ::
     p.verdicts.map fun v =>
       [v.head, reprStr v.effort, (match v.result with
         | .pass => "pass" | .fail => "fail" | .hold => "hold" | .wordingOnly => "wordingOnly"),
@@ -95,6 +101,7 @@ def main (args : List String) : IO UInt32 := do
   let [oldPath, newPath] := args | return 2
   let .ok old := decode "owner/mitos" (← IO.FS.readFile oldPath) | return 1
   let .ok fresh := decode "owner/mitos" (← IO.FS.readFile newPath) | return 1
+  IO.println (fresh.map factView)
   return if old.map factView = fresh.map factView then 0 else 1
 ''')
     parity = subprocess.run(["lake", "env", "lean", "--run", str(work / "Facts.lean"),
@@ -104,6 +111,31 @@ def main (args : List String) : IO UInt32 := do
         print(parity.stdout.decode(), parity.stderr.decode(), file=sys.stderr)
     check("v1/v2 full typed facts preserve actual/requested/null/effort/giver/head/order/adverse evidence",
           parity.returncode == 0)
+
+    unauthored_v2 = frame(hex64(unauthored_raw.encode()))
+    rendered = render(unauthored_raw)
+    check("a pull with no author key renders", rendered.returncode == 0 and
+          rendered.stdout == (unauthored_v2 + "\n").encode())
+    check("a pull with no author key decodes in both versions",
+          decode(frame(unauthored_raw, 1))[0] and decode(unauthored_v2)[0])
+    (work / "legacy.txt").write_text(frame(unauthored_raw, 1))
+    (work / "current.txt").write_text(unauthored_v2)
+    parity = subprocess.run(["lake", "env", "lean", "--run", str(work / "Facts.lean"),
+                             str(work / "legacy.txt"), str(work / "current.txt")],
+                            cwd=Path(binary).parents[3], capture_output=True, timeout=30)
+    if parity.returncode != 0:
+        print(parity.stdout.decode(), parity.stderr.decode(), file=sys.stderr)
+    check("v1/v2 keep a pull with no author as no author",
+          parity.returncode == 0 and b"[8, no author]" in parity.stdout)
+    nulled = copy.deepcopy(unauthored)
+    nulled["pulls"][1]["author"] = None
+    nulled_raw = compact(nulled)
+    for version, body in [(1, frame(nulled_raw, 1)), (2, frame(hex64(nulled_raw.encode())))]:
+        accepted, result = decode(body)
+        check(f"v{version} null author refuses with empty stdout",
+              not accepted and result.returncode == 1 and not result.stdout)
+    result = render(nulled_raw)
+    check("writer refuses a null author with empty stdout", result.returncode == 1 and not result.stdout)
 
     payload = hex64(raw.encode())
     damaged = {

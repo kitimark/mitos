@@ -232,18 +232,18 @@ def sourceContext (paths : List String) : Obs :=
 
 def decodedAdmitted (paths : List String) (author judge : String) : Bool :=
   match decodePayload "owner/repo" (source (.str author) (.str judge)) with
-  | .ok [p] => admitted (sourceContext paths) p
+  | .ok [p] => (p.recorded?.map (admitted (sourceContext paths))).getD false
   | _ => false
 
 theorem fableAuthorDecodesExactly :
     ((decodePayload "owner/repo" (source "claude-fable-5-2" "claude-opus-5-5")).toOption.map
-      (·.map fun p => (p.author.identity.actualModel, p.verdicts.map (·.identity.actualModel)))) =
-      some [(some "claude-fable-5-2", [some "claude-opus-5-5"])] := by decide +kernel
+      (·.map fun p => (p.author.map (·.identity.actualModel), p.verdicts.map (·.identity.actualModel)))) =
+      some [(some (some "claude-fable-5-2"), [some "claude-opus-5-5"])] := by decide +kernel
 
 theorem fableVerifierDecodesExactly :
     ((decodePayload "owner/repo" (source "claude-opus-5-5" "claude-fable-5-2")).toOption.map
-      (·.map fun p => (p.author.identity.actualModel, p.verdicts.map (·.identity.actualModel)))) =
-      some [(some "claude-opus-5-5", [some "claude-fable-5-2"])] := by decide +kernel
+      (·.map fun p => (p.author.map (·.identity.actualModel), p.verdicts.map (·.identity.actualModel)))) =
+      some [(some (some "claude-opus-5-5"), [some "claude-fable-5-2"])] := by decide +kernel
 
 theorem decodedFableAuthorIsAdmittedWithOpus :
     decodedAdmitted ["gate/Main.lean"] "claude-fable-5-2" "claude-opus-5-5" = true := by
@@ -264,5 +264,27 @@ theorem bareOrMalformedFableIsRefused :
       !(decodePayload "owner/repo" (source (.str m) "claude-opus-5-5")).isOk &&
         !(decodePayload "owner/repo" (source "claude-opus-5-5" (.str m))).isOk) = true := by
   decide +kernel
+
+open Lean (Json) in
+def withoutAuthor (author : Option Json) : Json :=
+  Json.mkObj [("version", (1 : Nat)), ("repository", "owner/repo"),
+    ("pulls", Json.arr #[Json.mkObj (([("number", (1 : Nat))] : List (String × Json)) ++
+      ((author.map fun a => [("author", a)]).getD []) ++
+      [("verdicts", Json.arr #[Json.mkObj (sourceIdentity "reviewer" "claude-opus-5-5" ++
+        ([("effort", "xhigh"), ("result", "pass"), ("order", (1 : Nat)),
+          ("evidence", "https://github.com/owner/repo/pull/1#issuecomment-1")] :
+          List (String × Json)))])])])]
+
+theorem aMissingAuthorDecodesAsNone :
+    ((decodePayload "owner/repo" (withoutAuthor none)).toOption.map
+      (·.map fun p => (p.number, p.author.isNone, p.verdicts.length))) = some [(1, true, 1)] := by
+  decide +kernel
+
+theorem aNullAuthorIsMalformed :
+    (decodePayload "owner/repo" (withoutAuthor (some .null))).isOk = false := by decide +kernel
+
+theorem aMissingAuthorStatesNoFact :
+    ((decodePayload "owner/repo" (withoutAuthor none)).toOption.map
+      (·.map (·.recorded?.isSome))) = some [false] := by decide +kernel
 
 end MitosGate.Provenance.Fixture

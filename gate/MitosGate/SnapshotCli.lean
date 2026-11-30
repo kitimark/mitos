@@ -2,7 +2,7 @@ import Lean.Data.Json
 import MitosGate.Snapshot
 import MitosGate.SpeechCli
 import MitosGate.ContentId
-import MitosGate.Provenance.Decode
+import MitosGate.Provenance.Outside
 
 /-!
 # `mitos-gate snapshot`: what GitHub said, as one `land` snapshot
@@ -105,6 +105,34 @@ def provenanceIssueOf (owner : String) (j : Json) : Option String := do
   unless str "title" j == some "Provenance record" && login "user" j == some owner &&
       str "state" j == some "open" && (field "pull_request" j).isNone do none
   str "body" j
+
+/-- `repos/{repo}/issues/{n}`, the one route that names the app that opened pull request `n`. -/
+def openerOf (owner : String) (n : Nat) : Option Json → Provenance.Outside.Opener
+  | none => .unread
+  | some j =>
+    if nat "number" j != some n then .unread
+    else
+      match login "user" j, field "performed_via_github_app" j with
+      | some u, some a =>
+        if u != owner then .stranger
+        else
+          match a with
+          | .null => .hand
+          | _ => match str "slug" a with
+            | some s => .app s
+            | none => .unread
+      | _, _ => .unread
+
+def provenanceOf (owner : String) (records : List Provenance.PullRecord)
+    (pulls : List (Pull × Reads × Provenance.Outside.Opener)) :
+    List Provenance.PullFact × List (Nat × Provenance.Outside.Why) :=
+  pulls.foldr (fun (p, r, opener) (fs, ws) =>
+    match records.find? (·.number == p.number) with
+    | none => (fs, ws)
+    | some e =>
+      match Provenance.Outside.resolve ⟨owner, opener, r.comments.getD [], (activity p r).getD []⟩ e with
+      | .ok f => (f :: fs, ws)
+      | .error w => (fs, (p.number, w) :: ws)) ([], [])
 
 def commentsOf (j : Json) : Option (List Speech.Comment) :=
   pages j >>= (·.mapM fun c => (SpeechCli.comment c).toOption)
@@ -308,13 +336,8 @@ def run (dir : System.FilePath) : IO UInt32 := do
   unless (← ensure main) do
     return (← stop s!"main's commit {main} is not in this clone and could not be fetched")
   let issue := (← load dir "provenance-issue").bind (provenanceIssueOf owner)
-  let provenance := issue.bind fun body => (Provenance.decode repo body).toOption
-  let g : Global :=
-    { repo, owner, protection := (← load dir "protection").bind protectionOf,
-      stacked := (← load dir "stacks").bind stacksOf,
-      issueRead := issue.isSome, provenance }
-  let mut out : Array Json := #[]
-  let mut notes : Array Json := #[]
+  let records := issue.bind fun body => (Provenance.decode repo body).toOption
+  let mut reads := #[]
   for p in pulls.mergeSort (fun a b => a.number ≤ b.number) do
     let k := toString p.number
     let reviews := (← load dir s!"reviews-{k}").bind reviewsOf
@@ -326,6 +349,16 @@ def run (dir : System.FilePath) : IO UInt32 := do
         activity := (← load dir s!"activity-{k}").bind activityOf,
         files := (← load dir s!"files-{k}").bind filesOf,
         checks := (← load dir s!"checks-{k}").bind checksOf }
+    reads := reads.push (p, r, openerOf owner p.number (← load dir s!"opener-{k}"))
+  let resolved := records.map (provenanceOf owner · reads.toList)
+  let g : Global :=
+    { repo, owner, protection := (← load dir "protection").bind protectionOf,
+      stacked := (← load dir "stacks").bind stacksOf,
+      issueRead := issue.isSome, provenance := resolved.map (·.1) }
+  let mut out : Array Json := #[]
+  let mut notes : Array Json := #[]
+  for (p, r, _) in reads do
+    let k := toString p.number
     let base ← baseOf main p.head
     let authorHeads := ((provenanceFact g p.number).map fun f => [f.author.head]).getD []
     let shas := (contentIdCommits (obs g p r ⟨[], base⟩) ++ authorHeads).eraseDups
@@ -337,8 +370,11 @@ def run (dir : System.FilePath) : IO UInt32 := do
     let missing := unread g p r
     unless missing.isEmpty do
       IO.eprintln (ciLine s!"snapshot: #{k} holds: unread {", ".intercalate missing}")
-    unless (provenanceFact g p.number).any (fun f => Provenance.admitted (sourceObs g p r ⟨ids.toList, base⟩) f p.labels) do
-      IO.eprintln (ciLine s!"snapshot: #{k} holds: provenance admission incomplete")
+    match (resolved.map (·.2)).bind (·.lookup p.number) with
+    | some w => IO.eprintln (ciLine s!"snapshot: #{k} holds: provenance {w.name}")
+    | none =>
+      unless (provenanceFact g p.number).any (fun f => Provenance.admitted (sourceObs g p r ⟨ids.toList, base⟩) f p.labels) do
+        IO.eprintln (ciLine s!"snapshot: #{k} holds: provenance admission incomplete")
     out := out.push (obsJson (obs g p r ⟨ids.toList, base⟩))
     notes := notes.push (noteJson p.number (note g p r ⟨ids.toList, base⟩))
   IO.println (Json.mkObj [("prs", Json.arr out), ("notes", Json.arr notes)]).compress

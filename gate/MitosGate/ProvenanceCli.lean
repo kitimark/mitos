@@ -12,7 +12,7 @@ private def read (dir : System.FilePath) (name : String) : IO (Option Json) := d
   load dir name
 
 private def inputs (dir : System.FilePath) (repo owner : String) :
-    IO (Except String (List Snapshot.Pull × List Provenance.PullFact)) := do
+    IO (Except String (List Snapshot.Pull × List Provenance.PullRecord)) := do
   let some issue ← read dir "dash" | return .error "provenance issue unavailable"
   let some body := SnapshotCli.provenanceIssueOf owner issue | return .error "provenance issue refused"
   let .ok facts := Provenance.decode repo body | return .error "source refused"
@@ -44,8 +44,8 @@ private def localId (main head : Sha) : IO (Option String) := do
     | .error _ => return none
   catch _ => return none
 
-private def finalValue (dir : System.FilePath) (main : Sha) (p : Snapshot.Pull)
-    (f : Provenance.PullFact) : IO Json := do
+private def finalValue (dir : System.FilePath) (owner : String) (main : Sha) (p : Snapshot.Pull)
+    (e : Provenance.PullRecord) : IO Json := do
   let some filesJ ← read dir s!"files-{p.number}"
     | return value p.head true false "input-unavailable"
   let some fs := arr filesJ | return value p.head true false "input-unavailable"
@@ -56,6 +56,16 @@ private def finalValue (dir : System.FilePath) (main : Sha) (p : Snapshot.Pull)
     | return value p.head true false "input-unavailable"
   let some pushes := (SnapshotCli.activityOf activityJ).filter (Snapshot.pushesOk p.head)
     | return value p.head true false "input-unavailable"
+  let opener := SnapshotCli.openerOf owner p.number (← read dir s!"opener-{p.number}")
+  let comments ← match opener with
+    | .app slug =>
+      if slug == Apps.claude then pure (some [])
+      else pure ((← read dir s!"thread-ic-{p.number}").bind SnapshotCli.commentsOf)
+    | _ => pure (some [])
+  let some comments := comments | return value p.head true false "input-unavailable"
+  let f ← match Provenance.Outside.resolve ⟨owner, opener, comments, pushes⟩ e with
+    | .ok f => pure f
+    | .error w => return value p.head true false w.name
   let heads := (p.head :: f.author.head :: f.verdicts.map (·.head)).eraseDups
   let mut ids := []
   for head in heads do
@@ -81,7 +91,7 @@ private def run (dir : System.FilePath) (repo owner : String) (main : Option Sha
         if f.verdicts.isEmpty then pure (value p.head false false "source-pending")
         else match main with
           | none => pure (value p.head true false "source-pending")
-          | some sha => finalValue dir sha p f
+          | some sha => finalValue dir owner sha p f
     out := (toString p.number, v) :: out
   IO.println (Json.mkObj out.reverse).compress
   return 0
