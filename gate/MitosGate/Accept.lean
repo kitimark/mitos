@@ -340,6 +340,7 @@ def lockCheck (lock : String) (actual : List (String × String)) : List String :
   ["Models/A/Corpus/cases/y is not in models.lock"]
 #guard lockErrors [] [("Models/A/Corpus/cases/z", "a")] ==
   ["models.lock lists Models/A/Corpus/cases/z, which is not a file under Models/"]
+#guard lockCheck "" [] == ["workspace has no models.lock"]
 #guard lockCheck "x\n" [] == ["models.lock has a malformed line: x"]
 
 def provenance (c : Config) (pluginFile : System.FilePath) : GateM Inputs := do

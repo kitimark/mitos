@@ -403,7 +403,7 @@ code while it elaborates and makes Lake rebuild it for the plugin's run is rejec
 without lint (`eval/cheats/double_elaboration`). The hash check compares in one direction only — it
 checks that the plugin's run left gate 6's outputs unchanged, not what gate 6's runs left for the
 plugin's — and file reads at elaboration time are stopped by lint, not by the hash check. Gate 1's
-model allowlist, which covers every model file, examples modules included, rejects such code
+model allowlist, which covers every Lean model module, examples modules included, rejects such code
 anyway, and `noncomputable`, so the examples are computable data a reviewer can evaluate. The
 verdict reports a model layout failure at gate 6 before the plugin is built, so gates 2–5 do
 not report (`model_dotdot_import`). When the layout holds, it still reports gates 2–5 before
@@ -439,8 +439,8 @@ Gates 7 (corpus and differential runs) and 8 (human review) come in later phases
 
 ### The cheat corpus
 
-`eval/cheats/<case>/` holds a plugin (and optionally a model) that tries to cheat, plus an
-`expect` file:
+Each `eval/cheats/<case>/` has an `expect` file. A case can overlay the example workspace’s
+plugin, model modules or corpus data. For example:
 
 ```
 full=1                      # the gate must reject at this gate
