@@ -1,6 +1,7 @@
 # kitimark mode: the root's rules
 
-The root reads this file, and a watcher reads its Watchers section (the table under the opening of
+The root reads this file. A watcher reads its Watchers section and its Needs you bullet, and an
+architect reads its Plan-time designs and Needs you bullets (the table under the opening of
 `SKILL.md`). A section named without a file is in this file or in `SKILL.md`.
 
 ## Workflow scripts, resumes and usage limits

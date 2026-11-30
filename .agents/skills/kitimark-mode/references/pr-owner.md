@@ -1,7 +1,7 @@
 # kitimark mode: PR owners carry their PR
 
-A PR owner, the root and the scope reviewer read this file (the table under the opening of
-`SKILL.md`). A section named without a file is in this file or in `SKILL.md`.
+A PR owner or an Implementor, the root and the scope reviewer read this file (the table under
+the opening of `SKILL.md`). A section named without a file is in this file or in `SKILL.md`.
 
 A PR owner carries one PR from its branch to a green `gate` with every review thread answered,
 then reports the head and returns. It may return earlier as "pushed, waiting on CI" (see

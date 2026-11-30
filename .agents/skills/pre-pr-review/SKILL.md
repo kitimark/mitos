@@ -1,6 +1,6 @@
 ---
 name: pre-pr-review
-description: "Local review of a PR's committed head and draft body before the PR opens. Runs pre-pr-check.sh, then the drift, pin and scope reviewers and Comment Sicko, fixes what the diff created, files the rest in the PR's follow-up issue, and fills in the body's Local review section, the self-reported evidence of the review. At each later round head, it runs the drift lens again on the delta and the body, except after a rebase with no conflict and no body edit other than the `head:` line, which needs only the body check. A kitimark-mode builder runs it at step 3 of PR owners carry their PR (`references/pr-owner.md`)."
+description: "Local review of a PR's committed head and draft body before the PR opens. Runs pre-pr-check.sh, then the drift, pin and scope reviewers and Comment Sicko, fixes what the diff created, files the rest in the PR's follow-up issue, and fills in the body's Local review section, the self-reported evidence of the review. At each later round head, it runs the drift lens again on the delta and the body, except after a rebase with no conflict and no body edit other than the `head:` line, which needs only the body check. A kitimark-mode builder runs it at step 3 of PR owners carry their PR (`kitimark-mode/references/pr-owner.md`)."
 disable-model-invocation: true
 ---
 
@@ -11,7 +11,7 @@ round. Most minor findings on this repository's PRs could be seen in the PR's ow
 opened: doc drift, a new guard that no test pins, a leftover name, a scope list left open.
 
 These reviews are inputs, not verdicts. No verdict line and no Provenance record event comes from
-them, and the verifier at the reported head still runs (the **kitimark-mode** skill, `references/verdicts.md`, Verdicts).
+them, and the verifier at the reported head still runs (the **kitimark-mode** skill, `kitimark-mode/references/verdicts.md`, Verdicts).
 
 To use the **name** skill, read its `SKILL.md` (`.agents/skills/<name>/SKILL.md`) and follow it.
 
@@ -56,7 +56,7 @@ in `git show origin/main:.agents/skills/kitimark-mode/SKILL.md`. Each report tag
    say so on its lens line in the `## Local review` section. A PR owner that is a subagent and
    cannot spawn, such as a Claude Code subagent, stops here instead. It returns to the root with
    exactly `pre-PR head ready <sha>`, the body file path and its worktree path. That is the only
-   return before the PR opens (the **kitimark-mode** skill, `references/pr-owner.md`, PR owners carry their PR, step 3).
+   return before the PR opens (the **kitimark-mode** skill, `kitimark-mode/references/pr-owner.md`, PR owners carry their PR, step 3).
    The root spawns the three reviewers
    and runs the **no-comments** skill's steps 1 and 2. When an accepted flag needs a shape, or
    step 2 reported section banners, the root also runs that skill's architect sketch (its step 3),
@@ -80,7 +80,7 @@ in `git show origin/main:.agents/skills/kitimark-mode/SKILL.md`. Each report tag
    fixes touched, and add each command and its result to the section. The `review` kind now
    counts too: fix each finding and run the check again until it exits 0. Do not run the
    reviewers again.
-6. Push the branch, then open the PR (the **kitimark-mode** skill, `references/pr-owner.md`, PR owners carry their PR,
+6. Push the branch, then open the PR (the **kitimark-mode** skill, `kitimark-mode/references/pr-owner.md`, PR owners carry their PR,
    step 4). The body links the follow-up issue and holds the `## Local review` section.
 
 ## The Local review section

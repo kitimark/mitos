@@ -1,7 +1,7 @@
 # kitimark mode: Stacks
 
-The root, and a PR owner whose PR is in a stack, read this file (the table under the opening of
-`SKILL.md`). A section named without a file is in this file or in `SKILL.md`.
+The root, and a PR owner or an Implementor whose PR is in a stack, read this file (the table under
+the opening of `SKILL.md`). A section named without a file is in this file or in `SKILL.md`.
 
 - PRs that build on each other form a GitHub stack, not a base-branch chain retargeted by hand.
   A chain that exists anyway, such as #73 on #62's branch, gets no rebase and no `needs-rebase`

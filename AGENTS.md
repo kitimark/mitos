@@ -5,8 +5,9 @@ trusted core is Lean 4, and an extractor is accepted only with machine-checked p
 
 This file only points to the rules. Read these two files and follow them:
 
-- `.agents/skills/kitimark-mode/SKILL.md`: who does what, how a PR is carried, and what stays
-  with the owner.
+- `.agents/skills/kitimark-mode/SKILL.md`: who does what and what stays with the owner. Its
+  table names the files under its `references/` that your role also reads, such as
+  `references/pr-owner.md` on how a PR is carried.
 - `docs/process.md`: the loops, the checks, the acceptance gate and the run log.
 
 ## When you review a PR
