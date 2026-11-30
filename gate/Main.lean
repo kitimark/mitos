@@ -1,5 +1,5 @@
 import MitosGate.Lint
-import MitosGate.Imports
+import MitosGate.ImportsCli
 import MitosGate.Lock
 import MitosGate.Accept
 import MitosGate.RunLog
@@ -46,18 +46,7 @@ def usage : String := s!"usage:
   mitos-gate workflow get <file> <selector>      print the sole matching leaf value
   mitos-gate workflow each <file> <selector>     print matching path<TAB>value lines
   mitos-gate lint <file.lean>...                 gate 1 on plugin sources
-  mitos-gate imports                             import rule for core/ (Init, Std, Mitos.Core, Mitos.Impl;
-                                                 core/Mitos/Proofs may also import Mitos.Proofs and Mathlib;
-                                                 a core/Mitos/Core file outside the plugin-surface closure
-                                                 may also import Mathlib; a file in that closure imports
-                                                 only Init, Std, Mitos.Core)
-                                                 and for gate/ (Init, Std, Lean, MitosGate)
-                                                 and for gate/MitosGate/Base.lean and gate/MitosGate/Base/
-                                                 (Init, Std, Lean.Data.Json, MitosGate.Base)
-                                                 and for gate/vendor/l4yaml/ ({", ".intercalate Imports.vendorImports})
-                                                 and for gate/ outside gate/vendor/: {Imports.vendorName}
-                                                 appears only in {Imports.seamFile}, including comments;
-                                                 that exact seam may also import it
+  mitos-gate imports [--policy]                  check repository imports or print the policy
   mitos-gate lock [--check]                      write or check statements.lock; either fails when
                                                  Mitos.Core.Spec does not import, directly or
                                                  transitively, core/Mitos/Core.lean or a module under
@@ -236,18 +225,12 @@ def cli (args : List String) : IO UInt32 := do
     let env ← Lint.syntaxEnv
     let mut bad := 0
     for f in files do
-      let vs ← Lint.check env Accept.pluginImports (← IO.FS.readFile f)
+      let vs ← Lint.check env Imports.Layer.plugin.allowed (← IO.FS.readFile f)
       for v in vs do IO.println (ciLine (v.render f))
       bad := bad + vs.size
     IO.println s!"{bad} violation(s)"
     return if bad == 0 then 0 else 1
-  | ["imports"] =>
-    let vs ← Imports.check "core" ["core" / ".lake"]
-    let vs := vs ++ (← Imports.check "gate")
-    let vs := vs ++ (← Imports.checkSeam "gate")
-    for v in vs do IO.println (ciLine v)
-    IO.println s!"{vs.size} import violation(s) in core/ and gate/"
-    return if vs.isEmpty then 0 else 1
+  | "imports" :: rest => ImportsCli.cli rest usage
   | ["lock", "--check-header"] => lockHeaderStatus
   | ["lock", "--text"] =>
     let man ← Lock.manifestStatus

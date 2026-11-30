@@ -210,12 +210,13 @@ assume it.
 
 | Where Lean is written | May import today | The owner's rules | Phase 3 |
 |---|---|---|---|
-| `core/Mitos/Core/` outside the plugin surface, such as `Graph.lean` and `Spec/` | Init, Std, Mitos.Core, Mathlib (`resolverSpecImports`, `gate/MitosGate/Imports.lean:15`) | Mathlib by default | P3-004's definitions and theorems, with Mathlib. No rule change |
-| `core/Mitos/Proofs/` | adds Mitos.Impl, Mitos.Proofs, Mathlib (`proofsImports`, `:9`) | the same | `graph_evidenced_impl`. No rule change |
-| The plugin surface: `core/Mitos/Core.lean` and what it imports | Init, Std, Mitos.Core (`lockedSpecImports`, `:13`) | #369 reverses the Init and Std only ruling; #595 step 7 | No Phase 3 row edits it. Step 7 needs P3-M1 first: the judging directory has no packages (`judgeManifest`, `Accept.lean:169-171`) |
-| `core/Mitos/Impl/`, `core/Challenge/` | Init, Std, Mitos.Core, Mitos.Impl (`nonProofsImports`, `:11`) | #595 step 5 for `Impl/` | No Phase 3 row edits them |
-| `gate/` | Init, Std, Lean, MitosGate (`gateImports`, `:17`) | #369 includes the gate; #595 step 6 pins Mathlib for it | New gate code is mostly IO. A theorem Mathlib would prove waits for step 6, with `#guard` cases until then, and gets no hand proof |
-| Plugins | Init, Std, Mitos.Core, Models (`pluginImports`, `Accept.lean:23`); lint parses with Init and Std (`Lint.lean:71-74`) | left open on #369 | Question 2. If no, each author lists the sites where a Mathlib lemma would replace its proof |
+| `core/Mitos/Core/` outside the plugin surface, such as `Graph.lean` and `Spec/` | Init, Std, Mitos.Core, Batteries, Mathlib (`Imports.Layer.spec.allowed`) | Mathlib by default | P3-004's definitions and theorems, with Mathlib. No rule change |
+| `core/Mitos/Proofs/` | adds Mitos.Impl and Mitos.Proofs to the resolver spec roots (`Imports.Layer.proofs.allowed`) | the same | `graph_evidenced_impl`. No rule change |
+| The plugin surface: `core/Mitos/Core.lean` and what it imports | Init, Std, Mitos.Core (`Imports.Layer.surface.allowed`) | #369 reverses the Init and Std only ruling; #595 step 7 | No Phase 3 row edits it. Step 7 needs P3-M1 first: the judging directory has no packages (`judgeManifest`, `Accept.lean:169-171`) |
+| `core/Mitos/Impl/` | Init, Std, Mitos.Core, Mitos.Impl (`Imports.Layer.impl.allowed`) | #595 step 5 | No Phase 3 row edits it |
+| `core/Challenge/` | Init, Std, Mitos.Core (`Imports.Layer.challenge.allowed`) | closed in ML-C0b (#650) | No Phase 3 row edits it |
+| `gate/` | Init, Std, Lean, MitosGate (`Imports.Layer.gate.allowed`) | #369 includes the gate; #595 step 6 pins Mathlib for it | New gate code is mostly IO. A theorem Mathlib would prove waits for step 6, with `#guard` cases until then, and gets no hand proof |
+| Plugins | Init, Std, Mitos.Core, Models (`Imports.Layer.plugin.allowed`); lint parses with Init and Std (`Lint.lean:71-74`) | left open on #369 | Question 2. If no, each author lists the sites where a Mathlib lemma would replace its proof |
 | Models | Init, Std, Mitos.Core, Models (`examplesLayout`, `Accept.lean:158`) | left open on #369 | Question 3. `models.lock` pins a model's bytes, not its meaning, so a Mathlib bump could change `Holds` with no lock change |
 | `run/`, `eval/` | no rule: `mitos-gate imports` checks `core/` and `gate/` only (`gate/Main.lean:213-219`) | Mathlib by default | `run/` gets Mathlib through core's require |
 
@@ -261,7 +262,7 @@ assume it.
 | P3-016 | One late `.github` PR. The differential run moves onto gate 7: `eval/diff/` keeps its Go adapter, `--refresh` and `check-pins.sh`, which now use the GoMod corpus, and its compare, triage reader and `cases/` go. `check-pins.sh` reads the corpus's licences (`licences/<case>/`). `pins.tsv` and `licences.tsv` stay, because `check-pins.sh` and exit criterion 3 read them. Nightly: refresh each corpus with its oracle and fail on any change, run the graph on the pinned repositories, run `check-evidence.sh` (owner-gated: `.github/`) | ci | none yet |
 | P3-017 | `reports/phase-3-pilot.md`: the numbers of exit criterion 8 and the requirement list for the rule DSL | doc | none yet |
 | P3-M1 | Only if question 2 is yes, or before #595 step 7. The judging directory carries core's pinned Mathlib (`judgeManifest`; link or copy, measured), and the record gains `mathlib_rev` *(new)*. Cheat case `judge_package_swap` *(new)* (owner-gated: `gate/`, `eval/cheats/`) | gate | none: ML-C8 (#661) covers it |
-| P3-M2 | Only if question 2 is yes. `pluginImports` gains Mathlib. Lint keeps Init and Std syntax, so a Mathlib tactic or notation fails closed at gate 1, and models stay without Mathlib. Cheat cases `plugin_mathlib_tactic` and `model_imports_mathlib` *(new)*, and a gate test that accepts a plugin using a Mathlib lemma (owner-gated: `gate/`, `eval/cheats/`) | gate | none: ML-C8 (#661) covers it |
+| P3-M2 | Only if question 2 is yes. the judged import policy would open to libraries. Lint keeps Init and Std syntax, so a Mathlib tactic or notation fails closed at gate 1, and models stay without Mathlib. Cheat cases `plugin_mathlib_tactic` and `model_imports_mathlib` *(new)*, and a gate test that accepts a plugin using a Mathlib lemma (owner-gated: `gate/`, `eval/cheats/`) | gate | none: ML-C8 (#661) covers it |
 
 Each open row gets an issue in the Phase 3 milestone once this plan merges, and its status lives in
 that issue and its PRs. Before a row starts, the Architect writes its task file. P3-007 gets a
@@ -357,7 +358,7 @@ its cell names it, and then the owner merges. "Shared files" orders a path that 
 | P3-013 to P3-015 | `examples/acme/Plugins/<P>.lean`, `examples/acme/accepted/<P>.json` | `examples/acme/Models/<M>*`, `core/Mitos/Core/` | `examples/acme/Models/`, `examples/acme/models.lock`, `eval/cheats/`, the other plugins |
 | P3-016 | `.github/workflows/nightly.yml`, the differential step of `.github/workflows/ci.yml`, `eval/diff/` | every row | `examples/acme/` |
 | P3-017 | `reports/phase-3-pilot.md` | `ops/runs/`, the run outputs | everything else |
-| P3-M1, P3-M2 | P3-M1: `judgeManifest`, `judgeLakefile` and the record field in `gate/MitosGate/Accept.lean`, `examples/acme/accepted/*.json`. P3-M2: `pluginImports`, one gate test. Each: its new cases in `eval/cheats/` | `core/lake-manifest.json`, `gate/MitosGate/Lint.lean` | `gate/MitosGate/Lint.lean`, `examplesLayout` |
+| P3-M1, P3-M2 | P3-M1: `judgeManifest`, `judgeLakefile` and the record field in `gate/MitosGate/Accept.lean`, `examples/acme/accepted/*.json`. P3-M2: the judged import policy and one gate test. Each: its new cases in `eval/cheats/` | `core/lake-manifest.json`, `gate/MitosGate/Lint.lean` | `gate/MitosGate/Lint.lean`, `examplesLayout` |
 
 **Shared files.** These rules keep parallel rows apart with no change outside `plan/`.
 
