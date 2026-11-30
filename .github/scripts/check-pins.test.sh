@@ -103,6 +103,31 @@ err=$("$script" --scan "$work/action" 2>&1) || st=$?
 printf '%s\n' "$err" | grep -qF 'actions/checkout@v4' || fail "an action.yaml was not named: $err"
 ok "an action.yaml beside a pin is refused"
 
+refuse_spelling() {
+  local name=$1 rel=$2 body=$3 needle=$4 dir
+  dir=$work/spell-$name
+  mkdir -p "$dir/$(dirname "$rel")"
+  printf '%s\n' "$body" >"$dir/$rel"
+  st=0
+  err=$("$script" --scan "$dir" 2>&1) || st=$?
+  [ "$st" -eq 1 ] || fail "$name exited $st: $err"
+  printf '%s\n' "$err" | grep -qF -- "$needle" || fail "$name was not named: $err"
+  ok "$name"
+}
+refuse_spelling space '.github/workflows/t.yml' '      - uses : actions/checkout@v4' 'uses :'
+refuse_spelling dquote '.github/workflows/t.yml' '      - "uses": actions/checkout@v4' '"uses":'
+refuse_spelling squote '.github/workflows/t.yml' "      - 'uses': actions/checkout@v4" "'uses':"
+refuse_spelling explicit '.github/workflows/t.yml' '        ? uses' '? uses'
+refuse_spelling flow '.github/workflows/t.yml' '      - {name: cache, uses: actions/cache@v4}' '{name: cache, uses:'
+refuse_spelling dot-owner '.github/workflows/t.yml' \
+  "      - uses: ./.github/actions/setup@${sha} # v7.0.1" './.github/actions/setup@'
+refuse_spelling hidden '.github/workflows/.hidden.yml' '      - uses: actions/checkout@v4' '@v4'
+refuse_spelling upper-ext '.github/workflows/T.YML' '      - uses: actions/checkout@v4' '@v4'
+mkdir -p "$work/spell-composite/.github/workflows"
+printf '%s\n' "      - uses: actions/checkout@${sha} # v7.0.1" \
+  >"$work/spell-composite/.github/workflows/t.yml"
+refuse_spelling composite '.github/actions/cache/action.yml' '      uses : actions/cache@v4' 'uses :'
+
 "$script" --self-test >/dev/null
 ok "self-test"
 

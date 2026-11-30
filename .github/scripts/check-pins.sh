@@ -3,12 +3,21 @@ set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
 local_re='^\./\.github/actions/[A-Za-z0-9_.-]+$'
-pin_re='^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*@[0-9a-f]{40} # v[0-9]+\.[0-9]+\.[0-9]+$'
+pin_re='^[A-Za-z0-9_-][A-Za-z0-9_.-]*/[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*@[0-9a-f]{40} # v[0-9]+\.[0-9]+\.[0-9]+$'
 
 die() { printf 'check-pins: %s\n' "$*" >&2; exit 1; }
 
 is_local() { [[ $1 =~ $local_re ]]; }
 is_pin() { [[ $1 =~ $pin_re ]]; }
+
+odd_uses() {
+  local line=$1
+  local space_re='^[[:space:]]*(-[[:space:]]+)?uses[[:space:]]+:'
+  local quote_re='^[[:space:]]*(-[[:space:]]+)?["'\'']uses["'\''][[:space:]]*:'
+  local explicit_re='^[[:space:]]*\?[[:space:]]*["'\'']?uses["'\'']?[[:space:]]*$'
+  local flow_re='[{,][[:space:]]*["'\'']?uses["'\'']?[[:space:]]*:'
+  [[ $line =~ $space_re || $line =~ $quote_re || $line =~ $explicit_re || $line =~ $flow_re ]]
+}
 
 scan_file() {
   local file=$1 line value n=0 status=0
@@ -22,15 +31,24 @@ scan_file() {
       fi
       printf 'check-pins: %s:%s: %s\n' "$file" "$n" "$value" >&2
       status=1
+    elif odd_uses "$line"; then
+      printf 'check-pins: %s:%s: %s\n' "$file" "$n" "$line" >&2
+      status=1
     fi
   done <"$file"
   return "$status"
 }
 
 scan_tree() {
-  local dir=$1 status=0 f
+  local dir=$1 status=0 f had_dot=0 had_case=0
+  shopt -q dotglob && had_dot=1
+  shopt -q nocaseglob && had_case=1
+  shopt -s dotglob nocaseglob
   local files=("$dir"/.github/workflows/*.yml "$dir"/.github/workflows/*.yaml \
-    "$dir"/.github/actions/*/action.yml "$dir"/.github/actions/*/action.yaml)
+    "$dir"/.github/actions/*/action.[Yy][Mm][Ll] \
+    "$dir"/.github/actions/*/action.[Yy][Aa][Mm][Ll])
+  [ "$had_dot" -eq 1 ] || shopt -u dotglob
+  [ "$had_case" -eq 1 ] || shopt -u nocaseglob
   [ "${#files[@]}" -gt 0 ] || {
     printf 'check-pins: no workflow or composite action under %s\n' "$dir" >&2
     return 1
@@ -62,6 +80,18 @@ expect_fail() {
   printf '%s\n' "$err" | grep -qF -- "$needle" || die "self-test $name did not report $needle"
 }
 
+expect_fail_named() {
+  local name=$1 rel=$2 body=$3 needle=$4 dir err st
+  dir=$(mktemp -d)
+  mkdir -p "$dir/$(dirname "$rel")"
+  printf '%s\n' "$body" >"$dir/$rel"
+  st=0
+  err=$(scan_tree "$dir" 2>&1) || st=$?
+  rm -rf "$dir"
+  [ "$st" -eq 1 ] || die "self-test $name exited $st: $err"
+  printf '%s\n' "$err" | grep -qF -- "$needle" || die "self-test $name did not report $needle: $err"
+}
+
 expect_ok() {
   local name=$1 body=$2 dir err st
   dir=$(mktemp -d)
@@ -89,6 +119,15 @@ self_test() {
   expect_fail hex41 "      - uses: actions/checkout@${sha}a # v7.0.1" "@${sha}a "
   expect_fail hexg "      - uses: actions/checkout@${sha%?}g # v7.0.1" 'g # v7.0.1'
   expect_fail local_nested '      - uses: ./.github/actions/setup/extra' 'setup/extra'
+  expect_fail space '      - uses : actions/checkout@v4' 'uses :'
+  expect_fail dquote '      - "uses": actions/checkout@v4' '"uses":'
+  expect_fail squote "      - 'uses': actions/checkout@v4" "'uses':"
+  expect_fail explicit '        ? uses' '? uses'
+  expect_fail flow '      - {name: cache, uses: actions/cache@v4}' '{name: cache, uses:'
+  expect_fail dot_owner "      - uses: ./.github/actions/setup@${sha} # v7.0.1" './.github/actions/setup@'
+  expect_fail_named hidden '.github/workflows/.hidden.yml' '      - uses: actions/checkout@v4' '@v4'
+  expect_fail_named upper_ext '.github/workflows/T.YML' '      - uses: actions/checkout@v4' '@v4'
+  expect_fail_named composite '.github/actions/cache/action.yml' '      uses : actions/cache@v4' 'uses :'
   expect_fail upper "      - uses: actions/checkout@${upper} # v7.0.1" "@${upper}"
   expect_fail docker '      - uses: docker://alpine:3.8' 'docker://alpine:3.8'
   expect_fail quotes "      - uses: \"actions/checkout@${sha} # v7.0.1\"" "\"actions/checkout@"
@@ -164,6 +203,8 @@ resolve_diff() {
           if is_pin "$value"; then
             count=$((count + 1))
           fi
+        elif odd_uses "$line"; then
+          die "not a pin: $line"
         fi
         ;;
     esac
