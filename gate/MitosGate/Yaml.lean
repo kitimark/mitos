@@ -802,6 +802,10 @@ open Lean in
   let seen ← auditReach saved (· == ``auditSlow_eq) #[]
   unless seen.contains ``auditSlow && seen.contains ``auditFast do
     throwError "audit guard: vendor theorem did not reach its external source and replacement"
+  let reached ← auditReach saved (· == ``auditSlow) #[``auditSlow]
+  let outside ← auditReach saved (fun _ => false) #[``auditSlow]
+  unless reached.contains ``auditFast && !outside.contains ``auditFast do
+    throwError "audit guard: reached declaration ownership"
   expect ``auditSlow [] ``auditFast
   expect ``L4YAML.Scanner.scanDoubleQuoted [] ``L4YAML.Scanner.scanDoubleQuotedFast
   let entry : Compiler.CSimp.Entry := { fromDeclName := `f, toDeclName := `g, thmName := `t }
