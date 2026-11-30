@@ -438,38 +438,56 @@ if cleanup != expected:
     if cleanup.get("shell") != "bash":
         sys.exit("cleanup-shell")
     sys.exit("cleanup-extra")
+def cache_uses(uses):
+    return isinstance(uses, str) and "actions/cache" in uses.lower()
+
+def mapping(step):
+    body = step.get("with") if isinstance(step, dict) else None
+    return body if isinstance(body, dict) else {}
+
+def input_value(body, name):
+    for field, value in body.items():
+        if isinstance(field, str) and field.lower() == name:
+            return value
+    return None
+
 lake_at = []
 for index, step in enumerate(steps):
-    if not isinstance(step, dict):
+    if not isinstance(step, dict) or not cache_uses(step.get("uses")):
         continue
-    uses = step.get("uses") or ""
-    body = step.get("with") if isinstance(step.get("with"), dict) else {}
-    key = body.get("key")
-    if (
-        isinstance(uses, str)
-        and "actions/cache" in uses
-        and isinstance(key, str)
-        and key.startswith("lake-")
-    ):
+    key = input_value(mapping(step), "key")
+    if isinstance(key, str) and key.startswith("lake-"):
         lake_at.append(index)
-if not lake_at:
-    sys.exit("lake-missing")
+if len(lake_at) != 2:
+    sys.exit("lake-count")
+lake_paths = {
+    ".lake",
+    "core/.lake",
+    "examples/acme/.lake",
+    "eval/score/.lake",
+    "eval/mutants/.lake",
+}
+
+def path_lines(body):
+    raw = input_value(body, "path")
+    if isinstance(raw, list):
+        return {str(item).strip() for item in raw if str(item).strip()}
+    if not isinstance(raw, str):
+        return set()
+    return {line.strip() for line in raw.splitlines() if line.strip()}
+
+for index in lake_at:
+    if path_lines(mapping(steps[index])) != lake_paths:
+        sys.exit("lake-path")
 cleanup_at = next(index for index, step in enumerate(steps) if step is cleanup)
 if cleanup_at != lake_at[-1] + 1:
     sys.exit("cleanup-place")
-for step in steps:
-    if not isinstance(step, dict):
+exempt = set(lake_at)
+for index, step in enumerate(steps):
+    if index in exempt or not isinstance(step, dict) or not cache_uses(step.get("uses")):
         continue
-    uses = step.get("uses") or ""
-    if not isinstance(uses, str) or "actions/cache" not in uses:
-        continue
-    body = step.get("with") if isinstance(step.get("with"), dict) else {}
-    key = body.get("key")
-    if isinstance(key, str) and key.startswith("lake-"):
-        continue
-    for field in body:
-        if isinstance(field, str) and field.lower() == "restore-keys":
-            sys.exit("restore-keys")
+    if input_value(mapping(step), "restore-keys") is not None:
+        sys.exit("restore-keys")
 PY
 
 expect_action() {
@@ -565,6 +583,68 @@ insert = without.index("    - uses: actions/cache@")
 pathlib.Path(sys.argv[2]).write_text(without[:insert] + block + without[insert:])
 PY
 expect_action "$work/cleanup-moved.yml" "cleanup-place"
+
+python3 -I - "$root/.github/actions/setup/action.yml" "$work/lake-prefix-elan.yml" <<'PY'
+import pathlib, sys
+text = pathlib.Path(sys.argv[1]).read_text()
+marker = "    - name: Drop restored cheat and mutant logs\n"
+extra = """    - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      if: inputs.cache == 'true'
+      with:
+        path: ~/.elan
+        key: "lake-elan-${{ github.sha }}"
+        restore-keys: elan-
+
+"""
+pathlib.Path(sys.argv[2]).write_text(text.replace(marker, extra + marker, 1))
+PY
+expect_action "$work/lake-prefix-elan.yml" "lake-count"
+
+python3 -I - "$root/.github/actions/setup/action.yml" "$work/uses-case-order.yml" <<'PY'
+import pathlib, sys
+text = pathlib.Path(sys.argv[1]).read_text()
+old = "    - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0\n      if: inputs.cache == 'true' && (inputs.save != 'true' || github.event_name != 'push' || github.ref != 'refs/heads/main')\n      with:\n        path: |\n          .lake\n"
+new = old.replace("actions/cache/restore@", "actions/Cache/restore@", 1)
+if old not in text:
+    raise SystemExit("lake restore block missing")
+text = text.replace(old, new, 1)
+marker = "    - name: Drop restored cheat and mutant logs\n"
+start = text.index(marker)
+rest = text[start + len(marker):]
+rel = rest.index("\n    - ")
+block = text[start:start + len(marker) + rel + 1]
+without = text[:start] + text[start + len(block):]
+insert = without.index("    - uses: actions/Cache/restore@")
+pathlib.Path(sys.argv[2]).write_text(without[:insert] + block + without[insert:])
+PY
+expect_action "$work/uses-case-order.yml" "cleanup-place"
+
+python3 -I - "$root/.github/actions/setup/action.yml" "$work/uses-case-elan.yml" <<'PY'
+import pathlib, sys
+text = pathlib.Path(sys.argv[1]).read_text()
+old = "    - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0\n      if: inputs.cache == 'true' && inputs.save == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'\n      with:\n        path: ~/.elan\n"
+new = old.replace("actions/cache@", "Actions/Cache@", 1) + "        Restore-Keys: elan-\n"
+if old not in text:
+    raise SystemExit("elan save block missing")
+pathlib.Path(sys.argv[2]).write_text(text.replace(old, new, 1))
+PY
+expect_action "$work/uses-case-elan.yml" "restore-keys"
+
+python3 -I - "$root/.github/actions/setup/action.yml" "$work/elan-key-squat.yml" <<'PY'
+import pathlib, sys
+text = pathlib.Path(sys.argv[1]).read_text()
+text = text.replace("key: elan-", "key: lake-", 2)
+marker = "    - name: Drop restored cheat and mutant logs\n"
+lake = text.index("        path: |\n          .lake\n")
+step_start = text.rfind("\n    - ", 0, lake) + 1
+text = text[:step_start] + text[text.index(marker):]
+needle = "        key: lake-${{ hashFiles('.github/scripts/install-elan.sh'"
+if text.count(needle) != 2:
+    raise SystemExit("squat fixture did not find both elan keys")
+text = text.replace(needle, "        restore-keys: elan-\n" + needle)
+pathlib.Path(sys.argv[2]).write_text(text)
+PY
+expect_action "$work/elan-key-squat.yml" "lake-path"
 
 file_n=$(wc -l <"$work/expected" | tr -d ' ')
 elan_n=$(wc -l <"$work/expected-elan-files" | tr -d ' ')
