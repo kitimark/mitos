@@ -16,10 +16,10 @@
 #   touches          with --task, a changed file that the task file's touches: list leaves out
 #   body             with --body-file, a session or project link, a Claude-Session: line, or a
 #                    footer other than one blank line, `---`, then the Claude Code footer line
-#   review           with --body-file, no `## Local review` section, a `head:` line in it that
-#                    names no commit or one that is not an ancestor of HEAD, a lens line
-#                    (drift, pin, scope, Comment Sicko) missing from it, or a lens line whose
-#                    value starts with `<`, `not run`, `pending`, `tbd` or `todo`
+#   review           with --body-file, no `## Local review` section, no `head:` line in it, a
+#                    `head:` line that names no commit or one that is not an ancestor of HEAD,
+#                    a lens line (drift, pin, scope, Comment Sicko) missing from it, or a lens
+#                    line whose value starts with `<`, `not run`, `pending`, `tbd` or `todo`
 set -u
 
 usage() { echo "usage: pre-pr-check.sh [--base <ref>] [--task <tasks/file.md>] [--body-file <file>]"; }
@@ -460,7 +460,7 @@ def check_review(lines):
     if not heads:
         say("review", "## Local review has no head: line")
     for text in heads:
-        m = re.match(r"`?([0-9a-f]{7,40})", text)
+        m = re.match(r"`?([0-9a-f]{7,40})(?![0-9A-Za-z])", text)
         if not m:
             say("review", f"the head: line names no commit SHA: {text.strip()[:60]}")
             continue

@@ -706,6 +706,37 @@ $footer"
 want "a SHA after other words" 1
 has "it says the line names no SHA" "review: the head: line names no commit SHA: the pushed head"
 
+full=$(g rev-parse HEAD)
+body "## Local review
+
+- head: ${full}a
+$lenses
+
+---
+$footer"
+want "a 41-hex token for the head" 1
+has "it says the line names no SHA" "review: the head: line names no commit SHA: ${full}a"
+lines "it reports only that" review 1
+
+body "## Local review
+
+- head: ${read}xyz
+$lenses
+
+---
+$footer"
+want "a SHA with letters stuck on it" 1
+has "it says the line names no SHA" "review: the head: line names no commit SHA: ${read}xyz"
+
+body "## Local review
+
+- head: \`$read\` ($read before the rebase onto main; the reviewers read it)
+$lenses
+
+---
+$footer"
+want "a backticked SHA followed by a parenthetical" 0
+
 z=0000000000000000000000000000000000000001
 body "## Local review
 
@@ -757,6 +788,21 @@ body "## Local review
 $footer"
 want "pending, TBD and todo, in any case" 1
 lines "it reports the three" review 3
+
+body "## Local review
+
+- head: $read
+- drift: sonnet-high, no findings
+- drift: <model and effort>
+- pin: opus-high, no findings
+- scope: sonnet-medium, no findings
+- Comment Sicko: skipped, the diff adds no comments
+
+---
+$footer"
+want "a second drift line that is a placeholder" 1
+has "it names the drift line" "review: the drift: line in ## Local review is a placeholder: <model and effort>"
+lines "it reports only that" review 1
 
 body "## Local review
 
