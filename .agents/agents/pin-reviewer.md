@@ -44,8 +44,10 @@ Run `git -C <worktree> fetch origin main`. Then read the `path_instructions` in
 3. Write the smallest mutant that turns it off or turns it around: delete the line, flip the
    condition, widen the pattern, drop one entry from a list, move a bound by one. Write one mutant
    for each guard, or two when the guard has two sides.
-4. Apply the mutant in your scratch copy, run the test, note red or green, and undo it with
-   `git checkout -- .` before the next one.
+4. Run the test once in your scratch copy at the unmodified head. If it fails there, list its
+   mutants as "not run: the test fails at the head", with that failure. Otherwise apply the
+   mutant, run the test, note red or green, and undo it with `git checkout -- .` before the
+   next one.
 5. For each mutant that stays green, write the case that would turn it red: the input, the
    expected result and the test file it belongs in.
 
