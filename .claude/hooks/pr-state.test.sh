@@ -909,6 +909,41 @@ jq -n --arg u "$U" --arg f "$footer" '[
 thread45
 run ok
 expect "a later footer comment answers it" "$(mline 45 "$H45" "$userkeeps")"
+jq -n --arg u "$U" --arg f "$footer" '[
+  {id: 510, user: {login: "kitimark"}, performed_via_github_app: null, issue_url: "\($u)/issues/45", created_at: "2026-11-09T09:05:00Z", body: ("> Renamed in abc." + $f)},
+  {id: 501, user: {login: "kitimark"}, performed_via_github_app: null, issue_url: "\($u)/issues/45", created_at: "2026-11-09T09:00:00Z", body: "please rename it"}]' >"$work/icomments.json"
+thread45
+run ok
+expect "#501: a typed comment that ends with the footer is words and answers nothing" "owner-unanswered=501,510 user-kept=yes"
+jq -n --arg u "$U" --arg f "$footer" '[
+  {id: 511, user: {login: "kitimark"}, performed_via_github_app: {slug: "chatgpt-codex-connector"}, issue_url: "\($u)/issues/45", created_at: "2026-11-09T09:05:00Z", body: ("Renamed in abc." + $f)},
+  {id: 512, user: {login: "kitimark"}, performed_via_github_app: {slug: "chatgpt-codex-connector"}, issue_url: "\($u)/issues/45", created_at: "2026-11-09T09:06:00Z", body: "and a note"},
+  {id: 501, user: {login: "kitimark"}, performed_via_github_app: null, issue_url: "\($u)/issues/45", created_at: "2026-11-09T09:00:00Z", body: "please rename it"}]' >"$work/icomments.json"
+thread45
+run ok
+expect "a codex comment with the footer answers; one without it is not words" "$(mline 45 "$H45" "$userkeeps")"
+jq -n --arg u "$U" '[
+  {id: 513, user: {login: "kitimark"}, performed_via_github_app: {slug: "claude"}, issue_url: "\($u)/issues/45", created_at: "2026-11-09T09:05:00Z", body: "Renamed in abc."},
+  {id: 501, user: {login: "kitimark"}, performed_via_github_app: null, issue_url: "\($u)/issues/45", created_at: "2026-11-09T09:00:00Z", body: "please rename it"}]' >"$work/icomments.json"
+thread45
+run ok
+expect "a claude-app comment without the footer answers" "$(mline 45 "$H45" "$userkeeps")"
+jq -n --arg u "$U" '[
+  {id: 514, user: {login: "kitimark"}, performed_via_github_app: {slug: "chatgpt-codex-connector"}, issue_url: "\($u)/issues/45", created_at: "2026-11-09T09:05:00Z", body: "and a note"},
+  {id: 501, user: {login: "kitimark"}, performed_via_github_app: null, issue_url: "\($u)/issues/45", created_at: "2026-11-09T09:00:00Z", body: "please rename it"}]' >"$work/icomments.json"
+thread45
+run ok
+expect "a codex comment with no footer is not an answer" "owner-unanswered=501 user-kept=yes"
+reject "a codex comment with no footer: no merge command" "merge-ready #45"
+jq -n --arg u "$U" '[
+  {id: 515, user: {login: "kitimark"}, performed_via_github_app: {slug: "cursor"}, issue_url: "\($u)/issues/45", created_at: "2026-11-09T09:05:00Z", body: "Renamed in abc."},
+  {id: 501, user: {login: "kitimark"}, performed_via_github_app: null, issue_url: "\($u)/issues/45", created_at: "2026-11-09T09:00:00Z", body: "please rename it"}]' >"$work/icomments.json"
+thread45
+run ok
+expect "a cursor-app comment without the footer answers" "$(mline 45 "$H45" "$userkeeps")"
+jq -n --arg u "$U" --arg f "$footer" '[
+  {id: 503, user: {login: "kitimark"}, issue_url: "\($u)/issues/45", created_at: "2026-11-09T09:05:00Z", body: ("Renamed in abc." + $f)},
+  {id: 501, user: {login: "kitimark"}, issue_url: "\($u)/issues/45", created_at: "2026-11-09T09:00:00Z", body: "please rename it"}]' >"$work/icomments.json"
 jq -n --arg u "$U" '[
   {id: 601, user: {login: "kitimark"}, pull_request_url: "\($u)/pulls/45", created_at: "2026-11-09T09:06:00Z", body: "nit: this line"}]' >"$work/rcomments.json"
 thread45
@@ -934,8 +969,15 @@ jq -n --arg u "$U" --arg f "$footer" '[
   {id: 704, user: {login: "kitimark"}, issue_url: "\($u)/issues/45", created_at: "2026-11-09T09:01:00Z", body: ("> quoted" + $f + "\n\nno, keep it")}]' >"$work/icomments.json"
 thread45
 run ok
-expect "unanswered owner comments on an issue: one line" "owner comments with no later footer comment, elsewhere: #91 701,702"
+expect "unanswered owner comments on an issue: one line" "unanswered owner comments, elsewhere: #91 701,702"
 expect "a quoted footer is not an answer, but a later footer comment is" "$(mline 45 "$H45" "$userkeeps")"
+jq -n --arg u "$U" --arg f "$footer" '[
+  {id: 710, user: {login: "kitimark"}, performed_via_github_app: null, issue_url: "\($u)/issues/91", created_at: "2026-11-09T09:10:00Z", body: "keep it"},
+  {id: 711, user: {login: "kitimark"}, performed_via_github_app: null, issue_url: "\($u)/issues/91", created_at: "2026-11-09T09:11:00Z", body: ("> done" + $f)},
+  {id: 503, user: {login: "kitimark"}, issue_url: "\($u)/issues/45", created_at: "2026-11-09T09:05:00Z", body: ("Renamed in abc." + $f)}]' >"$work/icomments.json"
+thread45
+run ok
+expect "a typed footer comment on a thread that is not a candidate answers nothing" "unanswered owner comments, elsewhere: #91 710,711"
 echo '[]' >"$work/icomments.json"
 echo '[]' >"$work/rcomments.json"
 jq -n --arg f "$footer" '[[

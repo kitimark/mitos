@@ -465,8 +465,11 @@ rely on both.
   open PR's line. It shows a `merge-ready #N` line, with the merge command pinned to the head,
   only when the first three hold and the shared structured-provenance admission passes the checks
   above. For that, it reads every comment and review of a PR with source verdict events. But it
-  counts a footer post anywhere on the PR as the answer, so the comment-route read above still
-  decides.
+  counts an issue comment by the app rule (#501). A typed comment is the owner's words even
+  when it ends with the footer, and it answers nothing. A comment through Claude's or Cursor's
+  app answers even with no footer. A comment through any other app answers when it ends with
+  the footer. A review comment or a review that ends with the footer still counts as
+  the answer, so the comment-route read above still decides.
 - The PR merges with rebase and merge, pinned to that head. The merge procedure is in
   `docs/process.md`. Never enable auto-merge, and never post a merge command. A PR owner that is
   still running merges a PR `docs/process.md` allows that owner to merge, as in Autopilot-full
