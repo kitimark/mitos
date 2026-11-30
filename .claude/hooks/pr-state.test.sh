@@ -909,6 +909,28 @@ jq -n --arg u "$U" --arg f "$footer" '[
 thread45
 run ok
 expect "a later footer comment answers it" "$(mline 45 "$H45" "$userkeeps")"
+jq -n --arg u "$U" --arg f "$footer" '[
+  {id: 510, user: {login: "kitimark"}, performed_via_github_app: null, issue_url: "\($u)/issues/45", created_at: "2026-11-09T09:05:00Z", body: ("> Renamed in abc." + $f)},
+  {id: 501, user: {login: "kitimark"}, performed_via_github_app: null, issue_url: "\($u)/issues/45", created_at: "2026-11-09T09:00:00Z", body: "please rename it"}]' >"$work/icomments.json"
+thread45
+run ok
+expect "#501: a typed comment that ends with the footer is words and answers nothing" "owner-unanswered=501,510 user-kept=yes"
+jq -n --arg u "$U" --arg f "$footer" '[
+  {id: 511, user: {login: "kitimark"}, performed_via_github_app: {slug: "chatgpt-codex-connector"}, issue_url: "\($u)/issues/45", created_at: "2026-11-09T09:05:00Z", body: ("Renamed in abc." + $f)},
+  {id: 512, user: {login: "kitimark"}, performed_via_github_app: {slug: "chatgpt-codex-connector"}, issue_url: "\($u)/issues/45", created_at: "2026-11-09T09:06:00Z", body: "and a note"},
+  {id: 501, user: {login: "kitimark"}, performed_via_github_app: null, issue_url: "\($u)/issues/45", created_at: "2026-11-09T09:00:00Z", body: "please rename it"}]' >"$work/icomments.json"
+thread45
+run ok
+expect "a codex comment with the footer answers; one without it is not words" "$(mline 45 "$H45" "$userkeeps")"
+jq -n --arg u "$U" '[
+  {id: 513, user: {login: "kitimark"}, performed_via_github_app: {slug: "claude"}, issue_url: "\($u)/issues/45", created_at: "2026-11-09T09:05:00Z", body: "Renamed in abc."},
+  {id: 501, user: {login: "kitimark"}, performed_via_github_app: null, issue_url: "\($u)/issues/45", created_at: "2026-11-09T09:00:00Z", body: "please rename it"}]' >"$work/icomments.json"
+thread45
+run ok
+expect "a claude-app comment without the footer answers" "$(mline 45 "$H45" "$userkeeps")"
+jq -n --arg u "$U" --arg f "$footer" '[
+  {id: 503, user: {login: "kitimark"}, issue_url: "\($u)/issues/45", created_at: "2026-11-09T09:05:00Z", body: ("Renamed in abc." + $f)},
+  {id: 501, user: {login: "kitimark"}, issue_url: "\($u)/issues/45", created_at: "2026-11-09T09:00:00Z", body: "please rename it"}]' >"$work/icomments.json"
 jq -n --arg u "$U" '[
   {id: 601, user: {login: "kitimark"}, pull_request_url: "\($u)/pulls/45", created_at: "2026-11-09T09:06:00Z", body: "nit: this line"}]' >"$work/rcomments.json"
 thread45

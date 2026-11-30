@@ -1,0 +1,1 @@
+{"task":"501-pr-state-unanswered","role":"pr-owner","model":"grok-4.7","attempt":1,"iterations":1,"wall_min":20,"tokens":null,"errors_by_kind":{},"lint_hits":[],"escalations":[],"outcome":"in-review","note":"pr-state half of #501. pr-state.test.sh passed, including the three new cases. shellcheck -S warning -x is clean. The info SC2015 on line 55 is already on main."}
