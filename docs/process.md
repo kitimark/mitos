@@ -107,7 +107,7 @@ budget: 40 iterations · 2h wall · 1.5M tokens
 ```
 
 A plan row's task file also holds the row's design in the template's Design block, written once
-when the plan lands, in its own PR after an attack pass (`.claude/skills/kitimark-mode/SKILL.md`,
+when the plan lands, in its own PR after an attack pass (`.claude/skills/kitimark-mode/references/root.md`,
 Plan-time designs).
 
 ### Roles
@@ -127,7 +127,7 @@ Plan-time designs).
 Agents pick tasks, open PRs and merge implementation PRs on their own once CI is green on the
 PR's head and a verifier has passed its change. A wording-only change from an author with a known
 reported model needs no verifier; an unknown author still needs the independent PASS defined in the
-Verdicts rules. For every author, a later head keeps the verdict only when main's
+Verdicts rules (`.claude/skills/kitimark-mode/references/verdicts.md`). For every author, a later head keeps the verdict only when main's
 `mitos-gate carry` exits 0 under those authoritative rules: every push since the verified head
 must form a connected chain of force-pushes by `mitos-pr-updater[bot]` to the current head,
 and the content ids must match. An owner's push stops carry even with the same patch id.
@@ -652,7 +652,7 @@ The owner catches up on GitHub, not in a chat session:
   lives in the issue and its PRs. The labels `follow-up` and `process` mark work found along the
   way.
 
-The rules are in `.claude/skills/kitimark-mode/SKILL.md`, "Catching the user up".
+The rules are in `.claude/skills/kitimark-mode/references/root.md`, "Catching the user up".
 
 ### Tripwires: stop and fix first
 
@@ -688,7 +688,7 @@ At the end of each phase the owner reviews the scorecard trend and the run logs:
 
 This repository has no `.cursor` files. Cursor loads skills from `.agents/skills/` and also
 discovers `.claude/skills/`. The canonical instructions are `.claude/skills/kitimark-mode/SKILL.md`
-and this document. The agents are under `.agents/agents/`, and the roster checker is
+with its `references/`, and this document. The agents are under `.agents/agents/`, and the roster checker is
 `python3 .agents/scripts/agents-skills.py check`. pstack is installed in Cursor as a plugin
 (`/add-plugin pstack`,
 [cursor/plugins](https://github.com/cursor/plugins/tree/main/pstack)), and `.claude/` is the port

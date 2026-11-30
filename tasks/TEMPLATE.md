@@ -13,7 +13,7 @@ escalation: hint → automation → stronger model → pair → split → revisi
 <links to the spec PR, related tasks, relevant notes>
 
 ## Design
-<written once at plan time and amended in place (.claude/skills/kitimark-mode/SKILL.md,
+<written once at plan time and amended in place (.claude/skills/kitimark-mode/references/root.md,
 Plan-time designs); `touches` and `must_not_touch` above are its file lists>
 depth: <build: a sketch that type-checks, plus named fixtures | contract only>
 revisit_when: <"re-check after #N merges" for a row that depends on an unmerged row, else none>

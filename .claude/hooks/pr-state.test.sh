@@ -994,16 +994,17 @@ expect "forged prose cannot change native refusal" "open #21 head 2222222 ready 
 fr=$work/frepo
 git init -q "$fr"
 git -C "$fr" remote add origin "https://github.com/acme/widgets.git"
-mkdir -p "$fr/.claude/skills/x" "$fr/src" "$fr/docs"
+mkdir -p "$fr/.claude/skills/x" "$fr/.claude/skills/kitimark-mode/references" "$fr/src" "$fr/docs"
 echo one >"$fr/README.md"
 git -C "$fr" add -A && git -C "$fr" -c user.name=t -c user.email=t@example.com commit -qm A
 A=$(git -C "$fr" rev-parse HEAD)
-echo rule >"$fr/.claude/skills/x/SKILL.md"; echo c >"$fr/CLAUDE.md"; echo s >"$fr/src/a.lean"; echo p >"$fr/docs/process.md"
+echo rule >"$fr/.claude/skills/x/SKILL.md"; echo ref >"$fr/.claude/skills/kitimark-mode/references/root.md"; echo c >"$fr/CLAUDE.md"; echo s >"$fr/src/a.lean"; echo p >"$fr/docs/process.md"
 git -C "$fr" add -A && git -C "$fr" -c user.name=t -c user.email=t@example.com commit -qm B
 B=$(git -C "$fr" rev-parse HEAD)
 git -C "$fr" checkout -q "$A"
 rm -rf "$work/state"
-fresh_line="Rule files changed on main since this session loaded its rules at ${A:0:7}: .claude/skills/x/SKILL.md, CLAUDE.md, docs/process.md. Read these before acting: git fetch origin main, then git show origin/main:<file>."
+fresh_line="Rule files changed on main since this session loaded its rules at ${A:0:7}: .claude/skills/kitimark-mode/references/root.md, .claude/skills/x/SKILL.md, CLAUDE.md, docs/process.md. Read these before acting: git fetch origin main, then git show origin/main:<file>."
+read_rules="Read .claude/skills/kitimark-mode/SKILL.md and the files under its references/ that your role reads, CLAUDE.md and docs/process.md on origin/main before acting."
 ss='{"session_id":"s1","hook_event_name":"SessionStart","source":"startup"}'
 ups='{"session_id":"s1","hook_event_name":"UserPromptSubmit","prompt":"hi"}'
 freset() { reset; echo "{\"commit\":{\"sha\":\"$B\"}}" >"$work/main.json"; }
@@ -1042,14 +1043,15 @@ reject "no hook input: no freshness" "Rule"
 ups=${ups/s1/s2}
 C=cccccccccccccccccccccccccccccccccccccccc
 echo "{\"commit\":{\"sha\":\"$C\"}}" >"$work/main.json"
-echo '{"files":[{"filename":"src/a.lean"},{"filename":".claude/hooks/pr-state.sh"},{"filename":"CLAUDE.md"}]}' >"$work/compare.json"
+echo '{"files":[{"filename":"src/a.lean"},{"filename":".claude/hooks/pr-state.sh"},{"filename":".claude/skills/kitimark-mode/references/verdicts.md"},{"filename":"CLAUDE.md"}]}' >"$work/compare.json"
 : >"$work/calls"
 proj=$fr HOOK_INPUT=$ups run ok
-expect "freshness from the compare route" "Rule files changed on main since this session loaded its rules at ${A:0:7}: .claude/hooks/pr-state.sh, CLAUDE.md. Read these"
+expect "freshness from the compare route" "Rule files changed on main since this session loaded its rules at ${A:0:7}: .claude/hooks/pr-state.sh, .claude/skills/kitimark-mode/references/verdicts.md, CLAUDE.md. Read these"
 if grep -qxF "api repos/acme/widgets/compare/$A...$C" "$work/calls"; then pass "the compare route names both commits"; else fail "compare route: $(grep compare "$work/calls")"; fi
 rm -f "$work/compare.json"
 proj=$fr HOOK_INPUT=$ups run ok
 expect "a failed compare says freshness is unknown" "Rule freshness unknown: main could not be compared with ${A:0:7}"
+expect "an unknown freshness names the references to read" "the commit this session loaded its rules from. $read_rules"
 jq -n '{files: [range(12) | {filename: ".claude/skills/s\(.)/SKILL.md"}]}' >"$work/compare.json"
 proj=$fr HOOK_INPUT=$ups run ok
 expect "a long list is cut at 8 names" ".claude/skills/s7/SKILL.md (+4 more). Read these"
@@ -1098,6 +1100,7 @@ ln -s "$work/real" "$work/st-link"
 runHookWithExplicitState MITOS_HOOK_STATE="$work/st-link" "$ss"
 empty_dir "a symlinked folder is not written" "$work/real"
 expect "a symlinked folder is refused" "$refused"
+expect "a refused folder names the references to read" "this session's rules commit is not recorded. $read_rules"
 exit0 "a refused folder"
 expect "a refused folder: the PR state is still printed" "main ${B:0:7}; latest ci run on main"
 for end in / // /.; do
