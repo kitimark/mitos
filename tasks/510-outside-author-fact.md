@@ -650,7 +650,8 @@ Deviations:
   comment has no claim.
 - **Three rules beyond the design's bullets.** Without them, a rule would still tell a Claude
   agent to push onto an outside branch, or keep an author in the record:
-  - a `needs-rebase` label and a failed verdict on an outside pull request go back to its agent;
+  - a `needs-rebase` label, a later round, a failed verdict and a chained or stacked pull
+    request go back to the outside agent whose pull request it is;
   - the Builder row may not write an outside agent's branch;
   - each publish drops an author that an earlier publish wrote for an open outside pull request,
     which is what lets #721 and #729 leave `record-beside-claims` once their apps post claims.

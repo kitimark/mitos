@@ -235,7 +235,9 @@ resumes it. The resumed owner handles the red CI and the bot findings on that pu
 later round goes to a fresh PR owner with consolidated scope. Such a round is, for example, a red
 check after a later rebase, a new blocking bot finding on a reported head, or a failed verdict.
 The consolidated scope is the first brief, every later directive, the last report and the
-branch. The **poteto-mode** skill's "Fresh subagents by default" names the same exception.
+branch. The **poteto-mode** skill's "Fresh subagents by default" names the same exception. On an
+outside agent's PR, a later round goes to that agent instead (Verdicts, Claude never pushes onto
+an outside branch).
 Before the PR opens, an owner may also return once as `pre-PR head ready <sha>` (step 3), and
 the root resumes that same owner the same way.
 
@@ -525,9 +527,10 @@ rely on both.
     than the updater's rebase, leaves no author until a new claim names the new head.
   - A Cursor claim's head must be the head of a push by `cursor[bot]`, or the PR holds as
     `claim-head-not-the-bots`.
-  - A claim typed with no app, sent through another app, posted from another login or written
-    for another PR is ignored. With no claim the PR holds as `author-unclaimed`. A PR that no
-    known app opened holds too.
+  - A claim counts only from the owner's login, or from `cursor[bot]` for Cursor. A claim typed
+    with no app, sent through another app, posted from any other login or written for another
+    PR is ignored. With no claim the PR holds as `author-unclaimed`. A PR that no known app
+    opened holds too.
 - **Claude never pushes onto an outside branch.** GitHub shows the owner as the pusher of a Codex
   or Antigravity push, so the outside agent could claim a head that Claude wrote. Only the
   outside agent and the updater push to an outside PR's branch. A round, a rebase or a fix on an
@@ -556,9 +559,11 @@ rely on both.
 - PRs that build on each other form a GitHub stack, not a base-branch chain retargeted by hand.
   A chain that exists anyway, such as #73 on #62's branch, gets no rebase and no `needs-rebase`
   label, because the updater handles only PRs based on `main`. When its base merges, the root
-  gives it to a PR owner. The owner retargets it to `main`. Then the owner rebases and pushes it
-  the way the next bullet does for a stack's bottom branch. So the push starts `gate` against
-  `main`, and the pinned lease refuses the push if the updater pushed in between. Its old base is
+  gives it to a PR owner, except an outside agent's PR, which goes back to that agent (Verdicts,
+  Claude never pushes onto an outside branch). The owner retargets it to `main`. Then the owner
+  rebases and pushes it the way the next bullet does for a stack's bottom branch. So the push
+  starts `gate` against `main`, and the pinned lease refuses the push if the updater pushed in
+  between. Its old base is
   the parent of its own first commit, not the base branch's last tip, which the updater may have
   rebased since. These sessions block GraphQL. `gh stack submit` and `gh stack link` find and open
   PRs over GraphQL, so they fail here. Open each PR with `.claude/scripts/open-pr.sh` instead
@@ -572,6 +577,7 @@ rely on both.
   not rebase a stack when `main` moves ahead. `update-prs.yml` skips every PR in a stack, so it
   never labels one `needs-rebase`. When `main` moves ahead of a stack, its owner rebases the whole
   stack, or the root gives the stack to a PR owner, as it would a PR with a `needs-rebase` label.
+  A stack of an outside agent's PRs goes back to that agent.
   Fetch first. Then, for each branch, note its remote tip (`git rev-parse origin/<branch>`) and
   its base. The base is the branch below it, or `origin/main` for the bottom one. Note the base's
   `git rev-parse` before any rebase. Check that each local branch contains its noted tip
