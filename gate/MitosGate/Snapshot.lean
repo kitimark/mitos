@@ -5,6 +5,7 @@ import MitosGate.Snapshot.Fixture.Step
 import MitosGate.Snapshot.Fixture.Merge
 import MitosGate.Snapshot.Fixture.Retire
 import MitosGate.Snapshot.Fixture.Bare
+import MitosGate.Snapshot.Fixture.Rerun
 import MitosGate.Snapshot.NoteFixtures
 import MitosGate.Provenance.Fixtures
 import MitosGate.Provenance.OutsideFixtures
@@ -20,6 +21,8 @@ open Lean in
   if fixtures.isEmpty then throwError "no fixture theorem found"
   for n in [``failedReadHolds, ``enforcedNeedsProtection, ``updatableNeedsTheGuard,
       ``unreadFilesAreKept, ``onlyTheOwnerOrADelegateQueues, ``greenIsTheNewestGateRun,
+      ``gateReadOnlyNarrowsCancelled, ``cancelledGateMayBeRerun, ``rerunHasAnAttemptLeft,
+      ``noRerunAtTheLimit,
       ``specMergeNamesItsCommit,
       ``pushesAreTheActivity, ``verdictsFromTheSource, ``restNeedsSourceGuard,
       ``Provenance.projectionPreservesEvents, ``Provenance.admittedRequiredHasEffort,

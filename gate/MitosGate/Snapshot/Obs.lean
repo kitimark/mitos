@@ -50,7 +50,7 @@ def withReviewSpeech (g : Global) (p : Pull) (r : Reads) (ws : List Word) : List
 def sourceObs (g : Global) (p : Pull) (r : Reads) (x : Git) : Obs :=
   { pr := p.number, updatable := updatable g p, enforced := enforced g, head := p.head,
     pushes := ((activity p r).getD []).map toLand, ids := x.ids, paths := r.files, base := x.base,
-    gate := gateOf p.head (r.checks.getD []), author := none, verdicts := [],
+    gate := gateRead p.head (r.checks.getD []) (g.gateRun p.number), author := none, verdicts := [],
     delegates := Speech.delegates,
     words := withReviewSpeech g p r (Speech.words (ctx g p r) (r.comments.getD [])
       ((activity p r).getD []) (complete g p r)).1,
@@ -145,6 +145,39 @@ def SpecMergeNamesItsCommit : Prop :=
       Speech.footer c.body.toList = false ∧ Speech.onlyWords c.body.toList = true ∧
       ∃ arg s, arg ≠ [] ∧ Speech.ownerLines c.body.toList = .ok [.land arg] ∧
         Speech.resolve (ctx g p r).known arg = some s ∧ (obs g p r x).carries s = true
+
+/-- A re-run of the front names a run read again at the newest `gate` check's latest attempt,
+completed and cancelled by someone below its third attempt, with no job of it timed out. -/
+def RerunHasAnAttemptLeft : Prop :=
+  ∀ g p r x main q e pr h, Land.next q = some (e, obs g p r x) → Land.write main q = .rerun pr h →
+    ∃ y, g.gateRun p.number = some y ∧ y.head = p.head ∧ y.status = "completed" ∧
+      y.conclusion = "cancelled" ∧ y.attempt < rerunLimit ∧ (∃ m ∈ y.notes, cancelledBy m = true) ∧
+      ∀ m ∈ y.notes, timedOut m = false
+
+/-- A cancelled `gate` at its re-run limit writes no re-run. -/
+def NoRerunAtTheLimit : Prop :=
+  ∀ g p r x main q e y, Land.next q = some (e, obs g p r x) → g.gateRun p.number = some y →
+    rerunLimit ≤ y.attempt → ∀ pr h, Land.write main q ≠ .rerun pr h
+
+theorem obs_gate (g : Global) (p : Pull) (r : Reads) (x : Git) :
+    (obs g p r x).gate = gateRead p.head (r.checks.getD []) (g.gateRun p.number) := by
+  simp [obs_projection, sourceObs]
+
+theorem rerunHasAnAttemptLeft : RerunHasAnAttemptLeft := by
+  intro g p r x main q e pr h hn hw
+  obtain ⟨e', o', hn', -, -, -, -, -, hg⟩ := Land.rerunIsTheFrontsCancelledGate main q pr h hw
+  rw [hn] at hn'
+  cases hn'
+  rw [obs_gate] at hg
+  obtain ⟨_, y, -, -, -, hy, -, hh, -, hs, hc, ha, hm, ht⟩ := cancelledGateMayBeRerun _ _ _ hg
+  exact ⟨y, hy, hh, hs, hc, ha, hm, ht⟩
+
+theorem noRerunAtTheLimit : NoRerunAtTheLimit := by
+  intro g p r x main q e y hn hy hl pr h hw
+  obtain ⟨y', hy', -, -, -, ha, -⟩ := rerunHasAnAttemptLeft g p r x main q e pr h hn hw
+  rw [hy] at hy'
+  cases hy'
+  omega
 
 theorem newestOwner_append_spoke (ws : List Word) (n : Nat) :
     Land.newestOwner (ws ++ [.ownerSpoke n]) = Land.newestOwner ws := by
