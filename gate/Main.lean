@@ -6,6 +6,7 @@ import MitosGate.RunLog
 import MitosGate.ContentId
 import MitosGate.Carry
 import MitosGate.CheatsRun
+import MitosGate.Sandbox
 import MitosGate.LandCli
 import MitosGate.LandClosesCli
 import MitosGate.SpeechCli
@@ -66,6 +67,10 @@ def usage : String := s!"usage:
                                                  standard input (the REST activity route as TSV),
                                                  all updater rebases from the verified head to the
                                                  head, and the same content id
+  mitos-gate sandbox argv author --repo <dir> --toolchain <dir> --workspace <dir> --scratch <dir>
+                                [--seconds N] -- <command> [arg]...
+  mitos-gate sandbox argv worker [--seconds N] -- <program> [arg]...
+                                                 print each argument followed by a NUL byte
   mitos-gate cheats [--jobs N] [--timeout S] [case]...
                                                  run the cheat corpus (eval/cheats/), N runs at a time
                                                  (default 4), each stopped after S seconds (default 600)
@@ -257,6 +262,7 @@ def cli (args : List String) : IO UInt32 := do
   | "runlog" :: rest => RunLog.cli rest usage
   | "content-id" :: rest => ContentId.cli rest usage
   | "carry" :: rest => Carry.cli rest usage
+  | "sandbox" :: rest => Sandbox.cli rest usage
   | "cheats" :: rest => CheatsRun.cli rest usage
   | "land" :: rest => LandCli.cli rest usage
   | "land-answers" :: rest => LandCli.answersCli rest usage
