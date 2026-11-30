@@ -67,7 +67,6 @@ trap 'rm -rf "$dir"' EXIT
 closed_pp=50
 files_per_page=100
 hook_timeout_s=15 fetch_rounds=2 fetch_timeout_s=3 fetch_kill_s=1
-# Only the final call computes local content IDs for the current, author and verdict heads.
 candidates_timeout_s=1 carry_timeout_s=3 provenance_kill_s=1
 (( fetch_rounds * (fetch_timeout_s + fetch_kill_s)
    + (candidates_timeout_s + provenance_kill_s) + (carry_timeout_s + provenance_kill_s) < hook_timeout_s )) \

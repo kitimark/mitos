@@ -1340,7 +1340,6 @@ mkdir -m 700 "$work/xdg"
 runHookWithExplicitState XDG_RUNTIME_DIR="$work/xdg" HOME="$work/home2" "$ss"
 same_text "XDG_RUNTIME_DIR comes first" "$work/xdg/mitos-hook-state/s1.sha" "$A"
 
-# The gate suite supplies the built native tool. All GitHub reads here use fixtures.
 if [ "$#" -eq 0 ]; then exit "$failed"; fi
 set -e
 bin=$1
