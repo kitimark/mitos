@@ -2,6 +2,12 @@ import Mitos.Core
 
 namespace Models.ToyRequire
 
+def reads (path : String) : Bool := ".toy".toList.isSuffixOf path.toList
+
+theorem reads_cases :
+    ["deps.toy", "src/main.toy", "PROVIDES", "mail.yaml", "deps.toy.bak", "toy"].map reads =
+      [true, true, false, false, false, false] := by decide
+
 def prefixChars : List Char := "require ".toList
 
 def fact (lineByteOffset : Nat) (name : List Char) : Mitos.Fact :=
