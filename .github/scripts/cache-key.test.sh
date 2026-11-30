@@ -413,30 +413,63 @@ cat >"$work/check-action.py" <<'PY'
 import sys
 import yaml
 
-with open(sys.argv[1]) as handle:
-    doc = yaml.safe_load(handle)
+try:
+    with open(sys.argv[1]) as handle:
+        doc = yaml.safe_load(handle)
+except yaml.YAMLError:
+    sys.exit("yaml-error")
 steps = doc["runs"]["steps"]
 name = "Drop restored cheat and mutant logs"
+expected = {
+    "name": name,
+    "if": "always()",
+    "shell": "bash",
+    "run": "rm -rf .lake/cheats .lake/mutants",
+}
 cleanups = [step for step in steps if isinstance(step, dict) and step.get("name") == name]
 if len(cleanups) != 1:
     sys.exit("cleanup-missing")
 cleanup = cleanups[0]
-if cleanup.get("if") != "always()":
-    sys.exit("cleanup-if")
-if cleanup.get("run") != "rm -rf .lake/cheats .lake/mutants":
-    sys.exit("cleanup-run")
+if cleanup != expected:
+    if cleanup.get("if") != "always()":
+        sys.exit("cleanup-if")
+    if cleanup.get("run") != expected["run"]:
+        sys.exit("cleanup-run")
+    if cleanup.get("shell") != "bash":
+        sys.exit("cleanup-shell")
+    sys.exit("cleanup-extra")
+lake_at = []
+for index, step in enumerate(steps):
+    if not isinstance(step, dict):
+        continue
+    uses = step.get("uses") or ""
+    body = step.get("with") if isinstance(step.get("with"), dict) else {}
+    key = body.get("key")
+    if (
+        isinstance(uses, str)
+        and "actions/cache" in uses
+        and isinstance(key, str)
+        and key.startswith("lake-")
+    ):
+        lake_at.append(index)
+if not lake_at:
+    sys.exit("lake-missing")
+cleanup_at = next(index for index, step in enumerate(steps) if step is cleanup)
+if cleanup_at != lake_at[-1] + 1:
+    sys.exit("cleanup-place")
 for step in steps:
     if not isinstance(step, dict):
         continue
     uses = step.get("uses") or ""
     if not isinstance(uses, str) or "actions/cache" not in uses:
         continue
-    body = step.get("with") or {}
-    if not isinstance(body, dict):
-        continue
+    body = step.get("with") if isinstance(step.get("with"), dict) else {}
     key = body.get("key")
-    if isinstance(key, str) and key.startswith("elan-") and "restore-keys" in body:
-        sys.exit("elan-restore-keys")
+    if isinstance(key, str) and key.startswith("lake-"):
+        continue
+    for field in body:
+        if isinstance(field, str) and field.lower() == "restore-keys":
+            sys.exit("restore-keys")
 PY
 
 expect_action() {
@@ -480,14 +513,58 @@ insert_after_elan_key() {
 
 for n in 1 2; do
   insert_after_elan_key "$n" '        "restore-keys": elan-' "$work/elan-qkey-$n.yml"
-  expect_action "$work/elan-qkey-$n.yml" "elan-restore-keys"
+  expect_action "$work/elan-qkey-$n.yml" "restore-keys"
   insert_after_elan_key "$n" "        'restore-keys': elan-" "$work/elan-skey-$n.yml"
-  expect_action "$work/elan-skey-$n.yml" "elan-restore-keys"
+  expect_action "$work/elan-skey-$n.yml" "restore-keys"
   insert_after_elan_key "$n" '        restore-keys : elan-' "$work/elan-space-$n.yml"
-  expect_action "$work/elan-space-$n.yml" "elan-restore-keys"
+  expect_action "$work/elan-space-$n.yml" "restore-keys"
   insert_after_elan_key "$n" $'        ? restore-keys\n        : elan-' "$work/elan-explicit-$n.yml"
-  expect_action "$work/elan-explicit-$n.yml" "elan-restore-keys"
+  expect_action "$work/elan-explicit-$n.yml" "restore-keys"
+  insert_after_elan_key "$n" '        Restore-Keys: elan-' "$work/elan-title-$n.yml"
+  expect_action "$work/elan-title-$n.yml" "restore-keys"
+  insert_after_elan_key "$n" '        RESTORE-KEYS: elan-' "$work/elan-upper-$n.yml"
+  expect_action "$work/elan-upper-$n.yml" "restore-keys"
+  insert_after_elan_key "$n" '        "Restore-Keys": elan-' "$work/elan-qtitle-$n.yml"
+  expect_action "$work/elan-qtitle-$n.yml" "restore-keys"
 done
+
+awk '
+  /name: Drop restored cheat and mutant logs/ { hit = 1 }
+  hit && !done && /if: always\(\)/ {
+    sub(/if: always\(\)/, "if: success() # if: always()")
+    done = 1
+  }
+  { print }
+' "$root/.github/actions/setup/action.yml" >"$work/cleanup-if-comment.yml"
+expect_action "$work/cleanup-if-comment.yml" "cleanup-if"
+
+awk '
+  /name: Drop restored cheat and mutant logs/ { hit = 1 }
+  hit && !done && /shell: bash/ { sub(/shell: bash/, "shell: true {0}"); done = 1 }
+  { print }
+' "$root/.github/actions/setup/action.yml" >"$work/cleanup-shell.yml"
+expect_action "$work/cleanup-shell.yml" "cleanup-shell"
+
+awk '
+  /name: Drop restored cheat and mutant logs/ { hit = 1 }
+  { print }
+  hit && !done && /shell: bash/ { print "      working-directory: /tmp"; done = 1 }
+' "$root/.github/actions/setup/action.yml" >"$work/cleanup-workdir.yml"
+expect_action "$work/cleanup-workdir.yml" "cleanup-extra"
+
+python3 -I - "$root/.github/actions/setup/action.yml" "$work/cleanup-moved.yml" <<'PY'
+import pathlib, sys
+text = pathlib.Path(sys.argv[1]).read_text()
+marker = "    - name: Drop restored cheat and mutant logs\n"
+start = text.index(marker)
+rest = text[start + len(marker):]
+rel = rest.index("\n    - ")
+block = text[start:start + len(marker) + rel + 1]
+without = text[:start] + text[start + len(block):]
+insert = without.index("    - uses: actions/cache@")
+pathlib.Path(sys.argv[2]).write_text(without[:insert] + block + without[insert:])
+PY
+expect_action "$work/cleanup-moved.yml" "cleanup-place"
 
 file_n=$(wc -l <"$work/expected" | tr -d ' ')
 elan_n=$(wc -l <"$work/expected-elan-files" | tr -d ' ')
