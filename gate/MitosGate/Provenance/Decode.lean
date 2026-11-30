@@ -8,8 +8,25 @@ namespace MitosGate.Provenance
 open Lean (Json)
 open Land (Sha Pr Teammate Author Verdict Result Obs)
 
+structure PullRecord where
+  number : Pr
+  author : Option AuthorFact
+  verdicts : List VerdictFact
+
+def PullRecord.recorded? (r : PullRecord) : Option PullFact :=
+  r.author.map fun a => ⟨r.number, a, r.verdicts⟩
+
 private def get (j : Json) (k : String) : Except String Json :=
   (j.getObjVal? k).mapError fun _ => "missing field"
+
+private inductive Given
+  | absent
+  | value (j : Json)
+
+private def given (j : Json) (k : String) : Given :=
+  match j.getObjVal? k with
+  | .ok x => .value x
+  | .error _ => .absent
 
 private def text (j : Json) : Except String String := j.getStr?.mapError fun _ => "expected text"
 
@@ -31,6 +48,11 @@ private def token (s : String) (limit : Nat) : Bool :=
   !s.isEmpty && s.length ≤ limit && s.toList.all (fun c =>
     c.isLower || c.isDigit || c == '-' || c == '_' || c == '.')
 
+def actualOk (provider s : String) : Bool :=
+  token s 128 && (ModelIdentity.key provider s).isSome &&
+    !["opus", "sonnet", "haiku", "fable", "gpt", "codex", "grok", "claude"].contains s &&
+    (provider != "claude" || (ModelIdentity.claudeKey s).isSome)
+
 private def optionalText (j : Json) (k : String) : Except String (Option String) :=
   match j.getObjVal? k with
   | .error _ => .ok none
@@ -49,11 +71,7 @@ private def identity (j : Json) : Except String Identity := do
     | .null => pure none
     | x => do
       let s ← text x
-      unless token s 128 && (ModelIdentity.key provider s).isSome &&
-          !["opus", "sonnet", "haiku", "fable", "gpt", "codex", "grok", "claude"].contains s do
-        throw "unknown actual model"
-      unless provider != "claude" || (ModelIdentity.claudeKey s).isSome do
-        throw "unrecognized Claude model"
+      unless actualOk provider s do throw "unknown actual model"
       pure (some s)
   return ⟨provider, actor, actualModel, ← optionalText j "requestedModel"⟩
 
@@ -94,18 +112,22 @@ private def verdict (repo : String) (n : Nat) (j : Json) : Except String Verdict
 private def consistentActors (xs : List Identity) : Bool :=
   xs.all fun a => xs.all fun b => a.actor != b.actor || a.provider == b.provider
 
-private def pull (repo : String) (j : Json) : Except String PullFact := do
+private def pull (repo : String) (j : Json) : Except String PullRecord := do
   fields j ["number", "author", "verdicts"]
   let n ← (← get j "number").getNat?.mapError fun _ => "invalid pull number"
   unless 0 < n do throw "invalid pull number"
-  let a ← get j "author" >>= author
+  let a ← match given j "author" with
+    | .absent => pure none
+    | .value .null => throw "null author"
+    | .value x => some <$> author x
   let vs ← (← get j "verdicts" >>= fun v => array v 256).mapM (verdict repo n)
   unless (vs.map (·.order)).eraseDups.length == vs.length do throw "duplicate event order"
   unless (vs.map (·.evidence)).eraseDups.length == vs.length do throw "duplicate event evidence"
-  unless consistentActors (a.identity :: vs.map (·.identity)) do throw "conflicting actor provider"
+  unless consistentActors (a.toList.map (·.identity) ++ vs.map (·.identity)) do
+    throw "conflicting actor provider"
   return ⟨n, a, vs⟩
 
-def decodePayload (repo : String) (j : Json) : Except String (List PullFact) := do
+def decodePayload (repo : String) (j : Json) : Except String (List PullRecord) := do
   fields j ["version", "repository", "pulls"]
   let version ← (← get j "version").getNat?.mapError fun _ => "unrecognized source version"
   unless version == 1 do throw "unrecognized source version"
@@ -114,7 +136,7 @@ def decodePayload (repo : String) (j : Json) : Except String (List PullFact) := 
   unless (ps.map (·.number)).eraseDups.length == ps.length do throw "duplicate pull"
   return ps
 
-def decode (repo body : String) : Except String (List PullFact) := do
+def decode (repo body : String) : Except String (List PullRecord) := do
   decodePayload repo (← SourceTransport.readCanonicalJson body)
 
 def render (repo : String) (j : Json) : Except String String := do

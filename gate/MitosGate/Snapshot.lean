@@ -7,6 +7,7 @@ import MitosGate.Snapshot.Fixture.Retire
 import MitosGate.Snapshot.Fixture.Bare
 import MitosGate.Snapshot.NoteFixtures
 import MitosGate.Provenance.Fixtures
+import MitosGate.Provenance.OutsideFixtures
 
 namespace MitosGate.Snapshot
 
@@ -31,7 +32,20 @@ open Lean in
       ``reviewCommentsSpeakWhenSubmitted, ``restNeedsAnswersAndTheLabel,
       ``keptMergeIsTheOwnersTypedApproval, ``everyFailedReadIsNamed, ``unmetRestIsNamed,
       ``noOwnerWordWhereTheOwnerDecidedNothing, ``ownerWordIsTheCompleteReadsWord,
-      ``ownerWordNeedsItsReads] ++ fixtures.toList do
+      ``ownerWordNeedsItsReads, ``Apps.outsideIsSound, ``Apps.slugsDistinct, ``Apps.find?_claude,
+      ``Apps.find?_self, ``Apps.vendorIsCanonical, ``Apps.omittedModelIsAnAbsentAuthor,
+      ``ModelIdentity.outsideModelIsNotClaude,
+      ``ModelIdentity.outsideModelDiffersFromEveryClaudeJudge,
+      ``ModelIdentity.reportedOutsideModels, ``ModelIdentity.claudeIdsAreNotOutsideModels,
+      ``ModelIdentity.aliasesPlaceholdersAndModesAreNotOutsideModels,
+      ``Provenance.Outside.providerIsTheOpener, ``Provenance.Outside.claudeOnlyFromTheClaudeApp,
+      ``Provenance.Outside.outsideAuthorIsAClaim, ``Provenance.Outside.outsideModelIsNeverClaude,
+      ``Provenance.Outside.harnessNamesItsModel, ``Provenance.Outside.botHeadWasPushedByTheBot,
+      ``Provenance.Outside.recordBesideClaimsHolds,
+      ``Provenance.Outside.withoutAnAppNothingIsAnAuthor, ``Provenance.Outside.unknownAppHolds,
+      ``Provenance.Outside.otherAppsCannotClaim, ``Provenance.Outside.editsCannotClaim,
+      ``Provenance.Outside.modelessOutsideAuthorIsAbsent, ``Provenance.Outside.reasonsFitTheHook] ++
+      fixtures.toList do
     for a in ← collectAxioms n do
       unless standard.contains a do
         throwError "{n} depends on the axiom {a}"

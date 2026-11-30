@@ -87,8 +87,14 @@ publish() {
     '{title: "Provenance record", user: {login: "owner"}, state: "open", body: $body}'
 }
 publish >"$b/provenance-issue.json"
+opener() {
+  local app=${2:-'{"id": 1, "slug": "claude"}'}
+  jq -n --argjson n "$1" --argjson app "$app" --arg login "${3:-owner}" \
+    '{number: $n, user: {login: $login}, performed_via_github_app: $app}'
+}
 per_pr() {
   local n=$1 h=$2 file=$3
+  opener "$n" >"$b/opener-$n.json"
   jq -n --argjson id "${n}001" \
     '[[{id: $id, user: {login: "owner"}, performed_via_github_app: null,
         created_at: "2026-11-14T08:00:00Z", updated_at: "2026-11-14T08:00:00Z", body: "/land"}]]' \
@@ -287,6 +293,8 @@ prepare_native_hook() {
       jq '.[0]' "$d/files-$n.json" >"$tmp/native-hook/files-$n.json"
     fi
     cp "$d/activity-$n.json" "$tmp/native-hook/activity-$n.json"
+    if [ -e "$d/opener-$n.json" ]; then cp "$d/opener-$n.json" "$tmp/native-hook/opener-$n.json"; fi
+    if [ -e "$d/comments-$n.json" ]; then cp "$d/comments-$n.json" "$tmp/native-hook/thread-ic-$n.json"; fi
   done
 }
 
@@ -325,10 +333,40 @@ native_hook_matches() {
       all($c[0][]; .eligible == false)' "$tmp/admission.json" >/dev/null
 }
 
+# An outside agent's pull request states its author in a claim comment through its own app, and
+# its record entry names no author. claim prints one such comment; claimed_by_app moves pull n's
+# record author into a claim through the app whose provider it names, so a case written as a
+# record author for openai, google or cursor reads the way such a pull request now does.
+# shellcheck disable=SC2016
+claim() {
+  local app=$1 login=$2 head=$3 model=${4:-} id=${5:-7002} task=${6:-7} extra=${7:-'{}'} fields
+  fields=$(jq -cn --arg h "$head" --arg m "$model" --argjson t "$task" --argjson x "$extra" \
+    '{v: 1, kind: "author", task: $t, head: $h} + (if $m == "" then {} else {model: $m} end) + $x')
+  jq -cn --arg app "$app" --arg login "$login" --argjson id "$id" \
+    --arg body "$(printf 'Pushed.\n\n```mitos-protocol\n%s\n```' "$fields")" \
+    '{id: $id, user: {login: $login}, performed_via_github_app: {id: 2, slug: $app},
+      created_at: "2026-11-14T07:10:00Z", updated_at: "2026-11-14T07:10:00Z", body: $body}'
+}
+outside_apps='{"openai": "chatgpt-codex-connector", "google": "antigravity-for-github", "cursor": "cursor"}'
+claimed_by_app() {
+  local src=$1 n=$2 app head model
+  app=$(jq -r --argjson n "$n" --argjson apps "$outside_apps" \
+    '.pulls[] | select(.number == $n) | $apps[.author.provider? // ""] // empty' "$src")
+  [ -n "$app" ] || return 0
+  head=$(jq -r --argjson n "$n" '.pulls[] | select(.number == $n) | .author.head' "$src")
+  model=$(jq -r --argjson n "$n" '.pulls[] | select(.number == $n) | .author.actualModel // empty' "$src")
+  opener "$n" "$(jq -cn --arg s "$app" '{id: 2, slug: $s}')" >"$d/opener-$n.json"
+  jq --argjson c "$(claim "$app" owner "$head" "$model" "${n}002" "$n")" '.[0] += [$c]' \
+    "$d/comments-$n.json" >"$d/comments-$n.json.new" && mv "$d/comments-$n.json.new" "$d/comments-$n.json"
+  jq -cS --argjson n "$n" '.pulls |= map(if .number == $n then del(.author) else . end)' "$src" >"$src.new" \
+    && mv "$src.new" "$src"
+}
+
 source_case() {
   local name=$1 filter=$2 check=$3 mode=${4:-critical} wanted=${5:-}
   fresh
   jq -cS "$filter" "$tmp/source.json" >"$tmp/mutated.json" || { bad "$name" "mutation failed"; return; }
+  claimed_by_app "$tmp/mutated.json" 7
   if ! "$bin" provenance render owner/mitos "$tmp/mutated.json" >"$tmp/mutated.block"; then
     bad "$name" "renderer refused"; return
   fi
@@ -360,9 +398,9 @@ source_case() {
   else bad "$name" "$(cat "$tmp/snap.err")" "$(jq -c '.prs[0]' "$tmp/snap.json")"; fi
 }
 
-source_case "known GPT author is recorded without being relabelled Claude" \
+source_case "a known GPT author claimed through Codex is not relabelled Claude" \
   '.pulls[0].author |= (.provider = "openai" | .actualModel = "gpt-6.2-astra")' \
-  '.prs[0] | .author.who == {provider:"openai",name:"builder"} and .author.model == "gpt-6.2-astra" and .rest'
+  '.prs[0] | .author.who == {provider:"openai",name:"chatgpt-codex-connector"} and .author.model == "gpt-6.2-astra" and .rest'
 source_case "pending author identity exists before any verdict" \
   '.pulls[0].verdicts = []' '.prs[0] | .author.model == "claude-sonnet-5-5" and .verdicts == [] and (.rest | not)'
 source_case "unknown actual author is not replaced by requested Opus" \
@@ -384,9 +422,13 @@ source_case "an Opus-named OpenAI judge cannot become accepted Claude verificati
 source_case "unknown actual verifier remains unknown despite its requested Opus alias" \
   '.pulls[0].verdicts[0] |= (.actualModel = null | .requestedModel = "opus")' \
   '.prs[0] | (.rest | not) and .verdicts[0].result == "pass" and .verdicts[0].model == "unknown"'
-source_case "full Sonnet aliases across author systems do not create model independence" \
+source_case "a Sonnet author recorded under another provider is no author, so it gains no model independence" \
   '.pulls[0].author.provider = "grok" | .pulls[0].verdicts[0].actualModel = "claude-sonnet-4-6"' \
-  '.prs[0] | (.rest | not) and .author.who.provider == "grok"' ordinary
+  '.prs[0] | (.rest | not) and .author == null' ordinary
+if grep -qxF 'snapshot: #7 holds: provenance record-not-claude' "$tmp/snap.err" &&
+    jq -e '.["7"].reason == "record-not-claude"' "$tmp/admission.json" >/dev/null; then
+  ok "a record author on a claude pull request must name the claude provider"
+else bad "a record author on a claude pull request must name the claude provider" "$(cat "$tmp/snap.err" "$tmp/admission.json")"; fi
 
 source_case "an Opus author still needs another-model PASS" \
   '.pulls[0].author.actualModel = "claude-opus-4-6"' '.prs[0].rest | not'
@@ -438,11 +480,15 @@ source_case "critical Opus author uses a Fable PASS and another giver's Opus PAS
 
 null_author='.pulls[0].author |= (.provider = "openai" | .actualModel = null)'
 source_case "canonical null author uses the actual cross-provider Opus PASS" "$null_author" \
-  '.prs[0] | .author == {who:{provider:"openai",name:"builder"},model:null} and .rest' critical true
-source_case "requested aliases do not alter canonical null admission" \
-  "$null_author | .pulls[0].author.requestedModel = \"opus\"" '.prs[0] | .author.model == null and .rest' critical true
-source_case "canonical Google null author uses provider independence" \
-  '.pulls[0].author |= (.provider = "google" | .actualModel = null)' '.prs[0].rest' critical true
+  '.prs[0] | .author == {who:{provider:"openai",name:"chatgpt-codex-connector"},model:null} and .rest' critical true
+source_case "a Google author claimed through Antigravity without a model holds" \
+  '.pulls[0].author |= (.provider = "google" | .actualModel = null)' '.prs[0] | .author == null and (.rest | not)' critical false
+if grep -qxF 'snapshot: #7 holds: provenance claim-without-model' "$tmp/snap.err"; then
+  ok "a Google author without a model: the hold names claim-without-model"
+else bad "a Google author without a model: the hold names claim-without-model" "$(cat "$tmp/snap.err")"; fi
+source_case "a Google author claimed through Antigravity with its model uses the cross-provider Opus PASS" \
+  '.pulls[0].author |= (.provider = "google" | .actualModel = "gemini-3.5-pro")' \
+  '.prs[0] | .author == {who:{provider:"google",name:"antigravity-for-github"},model:"gemini-3.5-pro"} and .rest' critical true
 for provider in claude unknown outside opus sonnet haiku fable grok gemini xai anthropic; do
   source_case "null provider $provider stays held" \
     ".pulls[0].author |= (.provider = \"$provider\" | .actualModel = null)" \
@@ -452,7 +498,7 @@ source_case "same-provider unknown author stays held" \
   "$null_author | .pulls[0].verdicts[0] |= (.provider = \"openai\" | .actualModel = \"gpt-6.2-astra\")" \
   '.prs[0].rest | not' ordinary false
 source_case "unknown author with no PASS retains identity but keeps rest false" \
-  "$null_author | .pulls[0].verdicts = []" '.prs[0] | .author == {who:{provider:"openai",name:"builder"},model:null} and (.rest | not)' ordinary false
+  "$null_author | .pulls[0].verdicts = []" '.prs[0] | .author == {who:{provider:"openai",name:"chatgpt-codex-connector"},model:null} and (.rest | not)' ordinary false
 source_case "unknown author cannot use root wording-only instead of PASS" \
   "$null_author | .pulls[0].verdicts[0] |= (.actor = \"root\" | .result = \"wordingOnly\")" \
   '.prs[0].rest | not' ordinary false
@@ -474,6 +520,7 @@ sonnet_files_case() {
   fresh
   jq -cS '.pulls[0].author |= (.provider = "openai" | .actualModel = "gpt-6.2-astra") |
     .pulls[0].verdicts[0].actualModel = "claude-sonnet-5-5"' "$tmp/source.json" >"$tmp/mutated.json"
+  claimed_by_app "$tmp/mutated.json" 7
   "$bin" provenance render owner/mitos "$tmp/mutated.json" >"$tmp/mutated.block" || { bad "$name" "renderer refused"; return; }
   jq --arg body "$(dash_body)$(printf '\n\n'; cat "$tmp/mutated.block")" '.body = $body' \
     "$b/provenance-issue.json" >"$d/provenance-issue.json"
@@ -507,6 +554,81 @@ carry_case() {
 }
 carry_case "snapshot and native hook carry real author/verdict facts across an updater rebase" 'mitos-pr-updater[bot]' true
 carry_case "equal content never carries through an owner's push" owner false
+
+outside_case() {
+  local name=$1 app=$2 comment=$3 record=$4 reason=$5 pusher=${6:-owner}
+  fresh
+  if [ "$app" = unread ]; then rm "$d/opener-7.json"; else printf '%s\n' "$app" >"$d/opener-7.json"; fi
+  if [ -n "$comment" ]; then jq --argjson c "$comment" '.[0] += [$c]' "$b/comments-7.json" >"$d/comments-7.json"; fi
+  jq --arg p "$pusher" '.[0][0].actor.login = $p' "$b/activity-7.json" >"$d/activity-7.json"
+  jq -cS "$record" "$tmp/source.json" >"$tmp/outside.json"
+  "$bin" provenance render owner/mitos "$tmp/outside.json" >"$tmp/outside.block" || { bad "$name" "renderer refused"; return; }
+  jq --arg body "$(dash_body)$(printf '\n\n'; cat "$tmp/outside.block")" '.body = $body' \
+    "$b/provenance-issue.json" >"$d/provenance-issue.json"
+  echo '[[{"filename":"ordinary.txt"}]]' >"$d/files-7.json"
+  if ! snap; then bad "$name" "snapshot failed: $(cat "$tmp/snap.err")"; return; fi
+  prepare_native_hook
+  if ! (cd "$repo" && "$bin" provenance candidates "$tmp/native-hook" owner/mitos owner) >"$tmp/candidates.json" 2>"$tmp/candidates.err" ||
+      ! (cd "$repo" && "$bin" provenance hook "$tmp/native-hook" owner/mitos owner "$m2") >"$tmp/admission.json" 2>"$tmp/admission.err"; then
+    bad "$name" "native failed: $(cat "$tmp/candidates.err" "$tmp/admission.err")"; return
+  fi
+  if [ "$reason" = provenance-ready ]; then
+    if jq -e '.prs[0].rest' "$tmp/snap.json" >/dev/null && ! grep -q '^snapshot: #7 ' "$tmp/snap.err" &&
+        jq -e '.["7"] | .eligible and .reason == "provenance-ready"' "$tmp/admission.json" >/dev/null; then ok "$name"
+    else bad "$name" "$(cat "$tmp/snap.err")" "$(jq -c '.prs[0]' "$tmp/snap.json")" "$(cat "$tmp/admission.json")"; fi
+  elif jq -e '.prs[0] | (.rest | not) and .author == null' "$tmp/snap.json" >/dev/null &&
+      grep -qxF "snapshot: #7 holds: provenance $reason" "$tmp/snap.err" &&
+      jq -e --arg r "$reason" '.["7"] | (.eligible | not) and .reason == $r' "$tmp/admission.json" >/dev/null; then ok "$name"
+  else bad "$name" "$(cat "$tmp/snap.err")" "$(jq -c '.prs[0]' "$tmp/snap.json")" "$(cat "$tmp/admission.json")"; fi
+}
+codex='{"id": 2, "slug": "chatgpt-codex-connector"}'
+cursor='{"id": 3, "slug": "cursor"}'
+silent='del(.pulls[0].author)'
+outside_case "a Codex claim at the head is the author, end to end" \
+  "$(opener 7 "$codex")" "$(claim chatgpt-codex-connector owner "$p1")" "$silent" provenance-ready
+outside_case "a Codex claim that names its model is the author, end to end" \
+  "$(opener 7 "$codex")" "$(claim chatgpt-codex-connector owner "$p1" gpt-6.2-sol)" "$silent" provenance-ready
+outside_case "without the opener read, a Codex pull request holds: opener-unread" \
+  unread "$(claim chatgpt-codex-connector owner "$p1")" "$silent" opener-unread
+outside_case "an opener read of another number holds: opener-unread" \
+  "$(opener 8 "$codex")" "$(claim chatgpt-codex-connector owner "$p1")" "$silent" opener-unread
+outside_case "an opener read with no app key holds: opener-unread" \
+  "$(opener 7 "$codex" | jq -c 'del(.performed_via_github_app)')" "$(claim chatgpt-codex-connector owner "$p1")" \
+  "$silent" opener-unread
+outside_case "an app with no slug holds: opener-unread" \
+  "$(opener 7 '{"id": 2}')" "$(claim chatgpt-codex-connector owner "$p1")" "$silent" opener-unread
+outside_case "an explicit null app holds: opener-without-app" \
+  "$(opener 7 null)" "$(claim chatgpt-codex-connector owner "$p1")" "$silent" opener-without-app
+outside_case "a pull request another login opened holds: opener-not-the-owner" \
+  "$(opener 7 "$codex" someone)" "$(claim chatgpt-codex-connector owner "$p1")" "$silent" opener-not-the-owner
+outside_case "an app that Apps does not list holds: opener-app-unknown" \
+  "$(opener 7 '{"id": 9, "slug": "some-new-app"}')" "$(claim some-new-app owner "$p1")" "$silent" opener-app-unknown
+outside_case "a record author on a Codex pull request holds, whatever the claims: record-beside-claims" \
+  "$(opener 7 "$codex")" "$(claim chatgpt-codex-connector owner "$p1")" . record-beside-claims
+outside_case "a requested alias in a Codex pull request's record is a record author: record-beside-claims" \
+  "$(opener 7 "$codex")" "$(claim chatgpt-codex-connector owner "$p1")" \
+  '.pulls[0].author |= (.provider = "openai" | .actor = "codex" | .actualModel = null | .requestedModel = "opus")' \
+  record-beside-claims
+outside_case "a claim that adds a requested alias is no claim: author-unclaimed" \
+  "$(opener 7 "$codex")" "$(claim chatgpt-codex-connector owner "$p1" "" 7002 7 '{"requestedModel": "opus"}')" \
+  "$silent" author-unclaimed
+outside_case "a claim through the claude app on a Codex pull request is ignored: author-unclaimed" \
+  "$(opener 7 "$codex")" "$(claim claude owner "$p1")" "$silent" author-unclaimed
+outside_case "a claim for another pull request is ignored: author-unclaimed" \
+  "$(opener 7 "$codex")" "$(claim chatgpt-codex-connector owner "$p1" "" 7002 8)" "$silent" author-unclaimed
+outside_case "an edited claim is ignored: author-unclaimed" \
+  "$(opener 7 "$codex")" "$(claim chatgpt-codex-connector owner "$p1" | jq -c '.updated_at = "2026-11-14T07:20:00Z"')" \
+  "$silent" author-unclaimed
+outside_case "a Cursor claim at its bot's push is the author, end to end" \
+  "$(opener 7 "$cursor")" "$(claim cursor 'cursor[bot]' "$p1" grok-4.7)" "$silent" provenance-ready 'cursor[bot]'
+outside_case "a Cursor claim without a model holds: claim-without-model" \
+  "$(opener 7 "$cursor")" "$(claim cursor 'cursor[bot]' "$p1")" "$silent" claim-without-model 'cursor[bot]'
+outside_case "a Cursor claim of a Claude model holds: claim-model-refused" \
+  "$(opener 7 "$cursor")" "$(claim cursor 'cursor[bot]' "$p1" claude-sonnet-5-5)" "$silent" claim-model-refused 'cursor[bot]'
+outside_case "a Cursor claim of a head its bot did not push holds: claim-head-not-the-bots" \
+  "$(opener 7 "$cursor")" "$(claim cursor 'cursor[bot]' "$p1" grok-4.7)" "$silent" claim-head-not-the-bots
+outside_case "a claude pull request with no record author holds: author-unrecorded" \
+  "$(opener 7)" "$(claim claude owner "$p1" claude-sonnet-5-5)" "$silent" author-unrecorded
 
 refused_source() {
   local name=$1 raw=$2 native=${3:-} status=0
@@ -655,7 +777,7 @@ if (cd "$repo" && PATH="$tmp/record-bin:$PATH" MITOS_GATE="$bin" SNAPSHOT_FETCH=
     cmp -s "$tmp/null-replayed" "$tmp/null-stored-decision" &&
     cmp -s "$tmp/null-replayed" "$tmp/null-record/decision.json" &&
     jq -e '.v == 1 and .outcome.kind == "decided" and
-      (.outcome.snapshot.prs[0].author | .who == {provider:"openai",name:"builder"} and
+      (.outcome.snapshot.prs[0].author | .who == {provider:"openai",name:"chatgpt-codex-connector"} and
         has("model") and .model == null)' "$tmp/null-record/record.json" >/dev/null &&
     cmp -s "$d/provenance-issue.json" "$tmp/null-record/reads/provenance-issue.json" &&
     jq -c '.outcome.snapshot.prs[0].verdicts' "$tmp/null-record/record.json" >"$tmp/null-record-events" &&
@@ -1054,6 +1176,11 @@ boundary_window() {
     [{pr:9,time:"2026-11-14T08:03:00Z",before:$main,head:$head,tree:"",
       reviews:($reviews[0]|add),reviewComments:($comments[0]|add)}]' >"$dir/merges.json"
 }
+bc_claim() {
+  [ "$bc_identity" = claude ] && return 0
+  jq --argjson c "$(claim chatgpt-codex-connector owner "$q1" "" 9002 9)" '.[0] += [$c]' "$d/comments-9.json" \
+    >"$d/comments-9.json.new" && mv "$d/comments-9.json.new" "$d/comments-9.json"
+}
 for bc_identity in claude openai; do
   fresh
   echo '[[]]' >"$d/comments-7.json"
@@ -1063,6 +1190,7 @@ for bc_identity in claude openai; do
     .pulls |= map(if .number==9 then
       .author.provider=$provider | .author.actualModel=(if $provider=="openai" then null else "claude-sonnet-5-5" end) |
       .verdicts[0].actualModel="claude-opus-5-5" else . end)' >"$tmp/bc-source.json"
+  claimed_by_app "$tmp/bc-source.json" 9
   "$bin" provenance render owner/mitos "$tmp/bc-source.json" >"$tmp/bc-source.block" || exit 1
   jq --arg body "$(dash_body)$(printf '\n\n'; cat "$tmp/bc-source.block")" \
     '.body=$body' "$b/provenance-issue.json" >"$d/provenance-issue.json"
@@ -1079,6 +1207,7 @@ for bc_identity in claude openai; do
         >"$d/review-comments-9.json"
     fi
     echo '[[]]' >"$d/comments-9.json"
+    bc_claim
     if snap && jq -e --arg provider "$bc_identity" '.prs[] | select(.pr==9) |
         .rest and .words==[] and .author.who.provider==$provider and
         .author.model==(if $provider=="openai" then null else "claude-sonnet-5-5" end) and
@@ -1099,6 +1228,7 @@ for bc_identity in claude openai; do
       ok "$bc_identity $bc_case: native Shadow matches the real approval boundary"
     else bad "$bc_identity $bc_case: native Shadow matches the real approval boundary" "$(cat "$tmp/bc-shadow.out" "$tmp/bc-shadow.err")"; fi
     said9 "$typed9"
+    bc_claim
     if snap && decide "$me9" &&
         { if [ "$bc_case" = postless ]; then jq -e '.plan.kind=="idle" and .step.why=="noEntry"' "$tmp/land.out" >/dev/null
           else jq -e --arg h "$q1" '.plan.kind=="merge" and .plan.head==$h and .step.kind=="present"' "$tmp/land.out" >/dev/null; fi; }; then
@@ -1221,7 +1351,7 @@ fetch() {
 rm -f "$tmp/gh.log"
 if fetch owner/mitos 43 "$tmp/f"; then
   have=$(find "$tmp/f" -mindepth 1 -printf '%f\n' | sort | paste -sd' ' -)
-  want="activity-7.json checks-7.json checks-8.json comments-8.json comments-9.json provenance-issue.json files-7.json files-8.json files-9.json main.json open.json repo.json review-comments-7.json review-comments-8.json review-comments-9.json reviews-7.json reviews-8.json reviews-9.json stacks.json"
+  want="activity-7.json checks-7.json checks-8.json comments-8.json comments-9.json provenance-issue.json files-7.json files-8.json files-9.json main.json open.json opener-7.json opener-8.json opener-9.json repo.json review-comments-7.json review-comments-8.json review-comments-9.json reviews-7.json reviews-8.json reviews-9.json stacks.json"
   want=$(tr ' ' '\n' <<<"$want" | sort | paste -sd' ' -)
   if [ "$have" = "$want" ]; then
     ok "fetch: a failed read leaves no file, even after a first page"

@@ -73,6 +73,56 @@ def acceptedClaude (provider model : String) : Bool :=
 def opus (provider model : String) : Bool :=
   provider == "claude" && claudeKey model == some .opus
 
+/-- An exact model id names its version, as `gpt-6.2-sol` and `grok-4.7` do. A harness or mode
+name such as `cursor` or `auto`, and a family name such as `gemini`, names none. -/
+def namesAVersion (model : String) : Bool := model.toList.any Char.isDigit
+
+def outsideModel (provider model : String) : Bool :=
+  key provider model == some (.reported provider model) && namesAVersion model
+
+theorem outsideModel_key {p m : String} (h : outsideModel p m = true) :
+    key p m = some (.reported p m) := by
+  simp only [outsideModel, Bool.and_eq_true, beq_iff_eq] at h
+  exact h.1
+
+private theorem familyIsNotReported {s : String} {k : Key} (h : family s = some k) (p q : String) :
+    k ≠ .reported p q := by
+  intro he
+  subst he
+  unfold family at h
+  split at h <;> simp at h
+
+theorem claudeKeyIsNotReported {m : String} {k : Key} (h : claudeKey m = some k) (p q : String) :
+    k ≠ .reported p q := by
+  unfold claudeKey at h
+  split at h
+  · exact familyIsNotReported h p q
+  · split at h
+    · split at h
+      · cases h; exact familyIsNotReported ‹_› p q
+      · cases h
+    · split at h
+      · split at h
+        · exact familyIsNotReported h p q
+        · cases h
+      · split at h
+        · exact familyIsNotReported h p q
+        · cases h
+      · cases h
+  · cases h
+
+theorem outsideModelIsNotClaude {p m : String} (h : outsideModel p m = true) : claudeKey m = none := by
+  have hk := outsideModel_key h
+  cases hc : claudeKey m with
+  | none => rfl
+  | some f =>
+    exfalso
+    unfold key at hk
+    split at hk
+    · cases hk
+    · rw [hc] at hk
+      exact claudeKeyIsNotReported hc p m (Option.some.inj hk)
+
 def different (authorProvider : String) (authorModel : AuthorModel)
     (judgeProvider judgeModel : String) : Bool :=
   match authorModel with
@@ -188,5 +238,42 @@ theorem fableProviderCannotBeInferred : acceptedClaude "openai" "claude-fable-5-
   decide +kernel
 
 theorem compactFableAliasIsNotAnOpaqueAuthor : key "grok" "fable5.2" = none := by decide +kernel
+
+theorem claudeJudgeKeyIsNotReported {vm : String} {v : Key} (h : key "claude" vm = some v)
+    (p q : String) : v ≠ .reported p q := by
+  unfold key at h
+  split at h
+  · cases h
+  · split at h
+    · rename_i f hf
+      cases h
+      exact claudeKeyIsNotReported hf p q
+    · simp at h
+
+theorem outsideModelDiffersFromEveryClaudeJudge {p m vm : String} (h : outsideModel p m = true)
+    (hv : (key "claude" vm).isSome = true) : different p (.reported m) "claude" vm = true := by
+  rw [reportedDifferent_eq, outsideModel_key h]
+  cases hk : key "claude" vm with
+  | none => simp [hk] at hv
+  | some v =>
+    have hne := claudeJudgeKeyIsNotReported hk p m
+    simpa [bne_iff_ne] using Ne.symm hne
+
+theorem reportedOutsideModels :
+    [("cursor", "grok-4.7"), ("openai", "gpt-6.2-sol"), ("google", "gemini-3.5-pro"),
+      ("cursor", "composer-1"), ("google", "gpt-oss-120b")].all
+      (fun (p, m) => outsideModel p m) = true := by decide +kernel
+
+theorem claudeIdsAreNotOutsideModels :
+    [("cursor", "claude-opus-5-5"), ("google", "claude-sonnet-5-5"), ("openai", "claude-fable-5-2"),
+      ("cursor", "claude-haiku-4-5"), ("google", "claude-opus-4-6-thinking")].all
+      (fun (p, m) => !outsideModel p m) = true := by decide +kernel
+
+theorem aliasesPlaceholdersAndModesAreNotOutsideModels :
+    [("openai", "Opus-xhigh"), ("cursor", "sonnet4.5"), ("openai", "inherited"), ("google", "unknown"),
+      ("cursor", "claude_sonnet_5_5"), ("claude", "gpt-6.2-sol"), ("cursor", "auto"),
+      ("cursor", "cursor"), ("google", "antigravity"), ("google", "gemini"), ("openai", "codex"),
+      ("cursor", "claude-code-2")].all
+      (fun (p, m) => !outsideModel p m) = true := by decide +kernel
 
 end MitosGate.ModelIdentity

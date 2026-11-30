@@ -107,6 +107,9 @@ case "$2" in
     s=${2#repos/acme/widgets/pulls/}; name=files-${s%%/*}; empty='[]' ;;
   repos/acme/widgets/issues/*/comments*)
     s=${2#repos/acme/widgets/issues/}; name=thread-ic-${s%%/*}; empty='[[]]' ;;
+  repos/acme/widgets/issues/[0-9]*)
+    n=${2#repos/acme/widgets/issues/}; name=opener-$n
+    empty=$(jq -cn --argjson n "$n" '{number: $n, user: {login: "kitimark"}, performed_via_github_app: {slug: "claude"}}') ;;
   repos/acme/widgets/pulls/*/comments*)
     s=${2#repos/acme/widgets/pulls/}; name=thread-rc-${s%%/*}; empty='[[]]' ;;
   repos/acme/widgets/pulls/*/reviews*)
@@ -577,7 +580,16 @@ run ok
 reject "an ineligible entry: no merge command" "merge-ready #21"
 expect "another account gets no detail" "open #60 head 6666666 ready labels=- assignees=-"
 count "another account's line ends there" '^open #60 .*gate=' 0
-if [ "$(grep -c '^api ' "$work/calls")" -eq 21 ]; then pass "twenty-one bounded reads include negative candidates"; else fail "calls: $(grep -c '^api ' "$work/calls")"; fi
+if [ "$(grep -c '^api ' "$work/calls")" -eq 23 ]; then pass "twenty-three bounded reads include negative candidates"; else fail "calls: $(grep -c '^api ' "$work/calls")"; fi
+dash_at=$(grep -nxF "api repos/acme/widgets/issues/586" "$work/calls" | cut -d: -f1)
+for n in 45 21; do
+  opener_at=$(grep -nxF "api repos/acme/widgets/issues/$n" "$work/calls" | cut -d: -f1)
+  if [ -n "$opener_at" ] && [ -n "$dash_at" ] && [ "$opener_at" -gt "$dash_at" ]; then pass "candidate $n opener is read in round 2"
+  else fail "candidate $n opener read: $(grep -n "issues/$n" "$work/calls")"; fi
+done
+if grep -q 'hook_timeout_s=15 fetch_rounds=2 fetch_timeout_s=3 fetch_kill_s=1' "$hook" &&
+    grep -q 'provenance_calls=2 provenance_timeout_s=1 provenance_kill_s=1' "$hook"; then pass "the opener read keeps two fetch rounds and the budget"
+else fail "the hook budget changed"; fi
 if grep -q -e "pulls/60/" -e "$H60" "$work/calls"; then fail "another account got calls"; else pass "another account gets no calls"; fi
 # shellcheck disable=SC2016
 reject "the command does not reread the head" '$('
@@ -606,6 +618,7 @@ reject "no source event gets no command" "merge-ready #45"
 : >"$work/calls"
 run ok
 if grep -q 'pulls/45$' "$work/calls"; then fail "noncandidate got second reads"; else pass "noncandidate omits second reads"; fi
+if grep -q 'issues/45$' "$work/calls"; then fail "noncandidate got an opener read"; else pass "noncandidate omits the opener read"; fi
 native_result 45 true false provenance-incomplete
 run ok
 expect "negative evidence displays a bounded reason" "merge-hold=provenance-incomplete"
