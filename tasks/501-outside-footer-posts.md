@@ -19,4 +19,4 @@ The prompt hook projects unanswered owner words from both its paged per-PR route
 
 ## Fixtures
 
-The shell suites drive the watcher and the prompt hook with synthetic REST responses. The watcher records one Claude footer comment and reports the same text from another Claude session. It also covers Codex with and without a footer, typed footer quotes, the absent-key fallback, and seeded replay. The hook covers the same words and answers, a malformed app, and both sources of the unanswered column. Test fixtures stay local.
+The shell suites drive the watcher and the prompt hook with synthetic REST responses. The watcher records one Claude footer comment and reports the same text from another Claude session. It also covers Codex with and without a footer, typed footer quotes, the absent-key fallback, and seeded replay. The hook replays the recorded and unrecorded same-app posts beside two typed replies, one with a deliberately misrecorded ID. Both typed replies still hold the merge line. It also covers a malformed app, and both sources of the unanswered column. Test fixtures stay local.

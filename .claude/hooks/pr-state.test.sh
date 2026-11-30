@@ -915,6 +915,18 @@ jq -n --arg u "$U" --arg f "$footer" '[
 thread45
 run ok
 expect "#501: a typed comment that ends with the footer is words and answers nothing" "owner-unanswered=501,510 user-kept=yes"
+watcher="$(dirname "$hook")/../scripts/watch-github.sh"
+"$watcher" "$work/state" record-comment 34 || exit 1
+"$watcher" "$work/state" record-comment 37 || exit 1
+jq -n --arg u "$U/issues/45" --arg f "$footer" '[
+  ([31,34][] | {id:., user:{login:"kitimark"}, performed_via_github_app:{slug:"claude"}, issue_url:$u,
+                created_at:"2026-11-09T09:05:00Z", body:("done" + $f)}),
+  ([30,37][] | {id:., user:{login:"kitimark"}, performed_via_github_app:null, issue_url:$u,
+                created_at:"2026-11-09T09:06:00Z", body:("> it is done" + $f)})]' >"$work/icomments.json"
+thread45
+run ok
+expect "only typed footer replies are unanswered, even with a local record" "owner-unanswered=30,37 user-kept=yes"
+reject "recorded and unrecorded agent notifications cannot release the typed owner hold" "merge-ready #45"
 jq -n --arg u "$U" --arg f "$footer" '[
   {id: 511, user: {login: "kitimark"}, performed_via_github_app: {slug: "chatgpt-codex-connector"}, issue_url: "\($u)/issues/45", created_at: "2026-11-09T09:05:00Z", body: ("Renamed in abc." + $f)},
   {id: 512, user: {login: "kitimark"}, performed_via_github_app: {slug: "chatgpt-codex-connector"}, issue_url: "\($u)/issues/45", created_at: "2026-11-09T09:06:00Z", body: "and a note"},
@@ -935,11 +947,13 @@ jq -n --arg u "$U" --arg f "$footer" '[
   {id:523, user:{login:"kitimark"}, performed_via_github_app:{slug:"chatgpt-codex-connector"}, issue_url:"\($u)/issues/91", created_at:"2026-11-09T09:03:00Z", body:"looking"}]' >"$work/icomments.json"
 run ok
 expect "the repository feed uses the same words and answers as full threads" "unanswered owner comments elsewhere: #91 522"
-jq -n --arg u "$U" '[{id:524,user:{login:"kitimark"},performed_via_github_app:{slug:""},issue_url:"\($u)/issues/45",created_at:"2026-11-09T09:04:00Z",body:"look"}]' >"$work/icomments.json"
-thread45
-run ok
-expect "a malformed app leaves unanswered words unknown" "owner-unanswered=? user-kept=yes"
-reject "a malformed app holds the merge line" "merge-ready #45"
+for slug in '""' 7; do
+  jq -n --arg u "$U" --argjson slug "$slug" '[{id:524,user:{login:"kitimark"},performed_via_github_app:{slug:$slug},issue_url:"\($u)/issues/45",created_at:"2026-11-09T09:04:00Z",body:"look"}]' >"$work/icomments.json"
+  thread45
+  run ok
+  expect "invalid app slug $slug leaves unanswered words unknown" "owner-unanswered=? user-kept=yes"
+  reject "invalid app slug $slug holds the merge line" "merge-ready #45"
+done
 jq -n --arg u "$U" --arg f "$footer" '[
   {id: 503, user: {login: "kitimark"}, issue_url: "\($u)/issues/45", created_at: "2026-11-09T09:05:00Z", body: ("Renamed in abc." + $f)},
   {id: 501, user: {login: "kitimark"}, issue_url: "\($u)/issues/45", created_at: "2026-11-09T09:00:00Z", body: "please rename it"}]' >"$work/icomments.json"
@@ -950,7 +964,7 @@ run ok
 expect "an owner review comment after the answer" "owner-unanswered=601 user-kept=yes"
 reject "an owner review comment after the answer: no merge command" "merge-ready #45"
 jq -n --arg u "$U" --arg f "$footer" '[
-  {id: 602, user: {login: "kitimark"}, pull_request_url: "\($u)/pulls/45", created_at: "2026-11-09T09:07:00Z", body: ("Fixed in def." + $f)},
+  {id: 602, user: {login: "kitimark"}, performed_via_github_app: null, pull_request_url: "\($u)/pulls/45", created_at: "2026-11-09T09:07:00Z", body: ("Fixed in def." + $f)},
   {id: 601, user: {login: "kitimark"}, pull_request_url: "\($u)/pulls/45", created_at: "2026-11-09T09:06:00Z", body: "nit: this line"}]' >"$work/rcomments.json"
 thread45
 run ok

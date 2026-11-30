@@ -7,6 +7,9 @@ die() { say "$1"; exit 1; }
 usage="usage: watch-github.sh <state-dir>"
 dir=${1:-}
 [ -n "$dir" ] || die "$usage"
+if [ -e "$dir/posted-comment-ids" ] && [ ! -f "$dir/posted-comment-ids" ]; then
+  die "posted-comment-ids is not a regular file"
+fi
 if [ "$#" -ne 1 ]; then
   [[ $# == 3 && $2 == record-comment && $3 =~ ^[1-9][0-9]*$ ]] || die "$usage record-comment <id>"
   mkdir -p "$dir" || die "cannot make the state directory"
@@ -359,10 +362,10 @@ report() {
   local quiet=0
   if is_first_poll && [ ! -e "$dir/seeded" ]; then quiet=1; fi
   awk -F '\t' -v keys="$w/newkeys" -v quiet="$quiet" -v always="$w/always" '
-    FILENAME == ARGV[1] { if ($0 ~ /^[0-9]+$/) seen["comment " $0] = 1; next }
+    FILENAME == ARGV[1] { seen["comment " $0] = 1; next }
     FILENAME == ARGV[2] { seen[$0] = 1; next }
     !($1 in seen) { seen[$1] = 1; print $1 >keys; if (!quiet || FILENAME == always) print $2 "\t" $3 }' \
-    "$dir/posted-comment-ids" "$dir/seen" "$w/always" "$w/events" >"$w/new-events"
+    "$dir/posted-comment-ids" "$dir/seen" "$w/always" "$w/events" >"$w/new-events" || die "cannot read the event records"
   {
     cat "$w/new-events"
     if ! is_first_poll; then
