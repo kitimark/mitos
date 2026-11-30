@@ -1,0 +1,1 @@
+{"task":"501-outside-footer-posts","role":"builder","model":"GPT-6 (Codex)","attempt":1,"iterations":3,"wall_min":9,"tokens":null,"errors_by_kind":{},"lint_hits":["SC2015","SC2016"],"escalations":[],"outcome":"in-review","note":"Watcher and hook fixtures run offline. Host path ownership is needed for the unchanged hook-state cases. No Lean changes."}
