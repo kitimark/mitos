@@ -21,7 +21,9 @@ for arg do
 done
 
 lake build mitos-gate >&2
-prefix=$(lean --print-prefix)
+IFS= read -r -d '' prefix < <(lean --print-prefix && printf '\0') || fail 'could not read toolchain prefix'
+[[ $prefix == *$'\n' ]] || fail 'expected a line from lean --print-prefix'
+prefix=${prefix%$'\n'}
 IFS= read -r -d '' toolchain < <(realpath -ze -- "$prefix")
 if [[ -z $scratch ]]; then
   scratch=$(mktemp -d -- "${TMPDIR:-/tmp}/mitos-author.XXXXXXXX")

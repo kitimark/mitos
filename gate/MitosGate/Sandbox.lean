@@ -134,6 +134,7 @@ done
 [[ -d /proc/self/fd && -r /proc/self/fd && -x /proc/self/fd ]] || exit 125
 for f in /proc/self/fd/*; do
   n=${f##*/}
+  [[ $n =~ ^[0-9]+$ ]] || exit 125
   if (( n > 2 )); then exec {n}>&- || exit 125; fi
 done
 exec -c "$@""#
@@ -219,6 +220,10 @@ private def authorFrom (o : Options) : IO Policy := do
   for name in ["home", "tmp"] do checkScratchChild (p.scratch.child name)
   return author p
 
+private def requireTool (name : String) : IO Unit := do
+  unless (← (System.FilePath.mk name).metadata).type == .file do
+    throw <| IO.userError s!"missing regular tool {name}"
+
 private def command (args : List String) : IO (Array String) := do
   if args.any (·.contains '\x00') then throw <| IO.userError "an argument holds a NUL byte"
   let "argv" :: name :: rest := args | throw <| IO.userError "expected argv author or argv worker"
@@ -234,9 +239,7 @@ private def command (args : List String) : IO (Array String) := do
   if let some s := o.flags.lookup "--seconds" then
     let some n := s.toNat? | throw <| IO.userError "--seconds needs a positive integer"
     p ← IO.ofExcept (p.tighten n)
-  for name in [shell, unshare, timer, bwrap, prlimit] do
-    unless (← (System.FilePath.mk name).metadata).type == .file do
-      throw <| IO.userError s!"missing regular tool {name}"
+  for name in [shell, unshare, timer, bwrap, prlimit] do requireTool name
   return argv p o.cmd o.args.toArray
 
 def cli (args : List String) (usage : String) : IO UInt32 := do
@@ -259,6 +262,18 @@ def cli (args : List String) (usage : String) : IO UInt32 := do
 #guard (parseOptions ["--", "/x", "--repo", "a b"]).toOption == some ⟨[], "/x", ["--repo", "a b"]⟩
 #guard !(parseOptions ["--seconds", "1", "--seconds", "1", "--", "/x"]).isOk
 #guard let p := worker ⟨["program"]⟩; (p.tighten 3).isOk && !(p.tighten 301).isOk && !(p.tighten 0).isOk
+
+#eval show IO Unit from do
+  let .error e ← (command ["argv", "worker", "--", "/unused", "a\x00b"]).toBaseIO
+    | throw <| IO.userError "expected a NUL refusal"
+  unless e.toString == "an argument holds a NUL byte" do throw e
+  IO.FS.withTempDir fun dir => do
+    let file := dir / "tool"
+    for path in [file, dir] do
+      if (← (requireTool path.toString).toBaseIO).isOk then
+        throw <| IO.userError "accepted a missing or non-regular tool"
+    IO.FS.writeFile file ""
+    requireTool file.toString
 
 open Lean in
 #eval show CoreM Unit from do

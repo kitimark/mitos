@@ -1,12 +1,17 @@
 # tasks/P3-003-sandbox.md
 
+The goal, fixtures and probe table below specify the full issue. The current implementation
+provides the policy configuration and harmless refusal fixtures. The [implementation record](#defensive-configuration-implementation)
+lists the local results. The specialized enforcement fixtures still need implementation and
+independent execution under #664; the CI smoke suite alone cannot complete the issue.
+
 phase: 3
 goal: `mitos-gate sandbox argv author|worker` prints, one NUL byte after each argument, the one command that runs a program under the author or worker policy of gate/MitosGate/Sandbox.lean; gate/author-sandbox.sh runs accept under the author policy; and gate/sandbox-test.sh passes in CI, where each probe is stopped under its policy and gets through with its mechanism removed
 statement: none in the lock (tooling task). Two gate theorems, Sandbox.render_splits and Sandbox.AuthorPaths.make_scratch_apart, with standard axioms only (the module's axiom scan)
 touches: gate/MitosGate/Sandbox.lean (new); the `sandbox` case of gate/Main.lean with its import line and its usage lines; gate/author-sandbox.sh (new); gate/sandbox-test.sh (new); this file; ops/runs/<UTC date>/P3-003-builder-<attempt>.json
 must_not_touch: gate/MitosGate/Accept.lean, gate/MitosGate/CheatsRun.lean, gate/MitosGate/Watch/, the other cases of gate/Main.lean, .github/, eval/cheats/, core/, examples/, statements.lock, models.lock, plan/, docs/, .claude/, CLAUDE.md, the root lean-toolchain, lakefile.toml and lake-manifest.json
 checks: lake build (mitos-gate: the module's #guard cases, its two theorems and its axiom scan); lake exe mitos-gate imports; bash gate/imports-test.sh; shellcheck gate/author-sandbox.sh gate/sandbox-test.sh; bash gate/sandbox-test.sh in CI (the gate-tests shards run every tracked executable gate/*-test.sh, .github/scripts/gate-tests.py:22); the run-log check. No core, lock or cheat change, so lake check, lock --check and the cheat corpus run in CI as always
-budget: 10 iterations · 4h wall · 1.5M tokens (no prior number: sandbox-test.sh runs only in CI, where bwrap is, and each gate-tests round is about 10 minutes from push to result)
+budget: 10 iterations · 4h wall · 1.5M tokens (design estimate for the full boundary suite: each gate-tests round is about 10 minutes from push to result)
 escalation: hint → automation → stronger model → pair → split → revisit statement
 
 ## Context
@@ -37,7 +42,8 @@ escalation: hint → automation → stronger model → pair → split → revisi
 depth: build. In the base sketch, `Sandbox.lean` built with its `#guard` cases, both theorems and
 the axiom scan, and the `mitos-gate` binary built with the new case. The cli ran on 22 cases. The
 probe payloads ran unconfined and under stand-ins. The grafts below are not in the sketch.
-`sandbox-test.sh` itself and the end-to-end accept need `bwrap`, so they run in CI only.
+The planned full boundary suite and end-to-end accept need a host with working nested namespaces.
+The configuration and refusal subset runs locally and in CI.
 
 revisit_when: re-check after P3-005 merges (the worker protocol: pipes, the per-file `--seconds`,
 the stdout cap) and after P3-006 merges (gate 7 starts the worker's `bwrap` inside the author
@@ -88,7 +94,7 @@ statements:
 - `theorem AuthorPaths.make_scratch_apart (h : make repo toolchain workspace scratch = .ok p) : p.scratch = scratch ∧ ∀ b ∈ p.fixedBinds, b.path.overlaps p.scratch = false`.
   An accepted scratch directory overlaps no other bind, so no write bind can shadow a read-only
   one.
-- `#guard` cases: the two goldens, byte for byte; the scratch and workspace refusals (`/w`,
+- Planned cases (see Build notes for their implemented locations): the two goldens, byte for byte; the scratch and workspace refusals (`/w`,
   `/w/mitos`, `/w/mitos/examples`, `/w/mitos/gate`, `accepted/x`, `/t`, `/t/lean/tmp`,
   `/usr/local/s`, `/`, a workspace outside the repository); the new refusals (`/` as repo or
   toolchain, a path under `/proc` or `/dev`, a control character, a toolchain `/t/le:an`); parse
@@ -313,9 +319,8 @@ owner_decisions:
    (`:618`). The outer step of item 4 makes that harmless, because every process of the sandbox
    is in its pid namespace, which ends when `timeout` exits (in-scope 5; the trace probe). On
    Ubuntu 24.04 the AppArmor restriction on unprivileged user namespaces must be off, as CI's
-   bubblewrap step sets it (`kernel.apparmor_restrict_unprivileged_userns=0`). The agent
-   containers here run as root, which the wrapper and the suite refuse, so the suite runs in CI
-   only. The policies do not stop vsock: on a host with a vsock transport, the command can reach
+   bubblewrap step sets it (`kernel.apparmor_restrict_unprivileged_userns=0`). The design environment ran as root. The wrapper refuses root. The current smoke suite
+   checks that refusal on a root host and exercises descriptor refusals on a non-root host. The policies do not stop vsock: on a host with a vsock transport, the command can reach
    what listens on the host's CID (out-of-scope 15, plan line 5).
 9. **Limits** (per process):
 
@@ -529,6 +534,9 @@ vsock transport that command can reach whatever listens on the host's CID. The b
 carries this note with the list.
 
 ### The probes of `gate/sandbox-test.sh`
+
+This table specifies the full issue's boundary suite. The [implementation record](#defensive-configuration-implementation)
+identifies the subset exercised by the current fixture.
 
 Each probe is one Python (`python3 -I -c`, run by its real path) or Lean payload. It prints
 `blocked <errno>` when the attack fails and `open ...` when it gets through. A probe passes when
@@ -852,18 +860,19 @@ The author and worker policies share a NUL-delimited printer. The CLI checks the
 directories, the derived bind sources, existing scratch children, the worker executable's file
 kind and the fixed tool paths. The wrapper builds the gate in the checkout and checks the
 printer's exit status before reading its arguments. It resolves directory inputs with
-NUL-terminated output to preserve their names for validation. It keeps the allocated scratch
+NUL-terminated output and removes exactly one newline from Lean's toolchain prefix before validation. It keeps the allocated scratch
 directory and removes its private argument file before launch.
 
 The worker's root working directory is represented by `none` in `Policy.cwd`. This keeps the
 root out of the public bind-path type. The workspace must be a strict descendant of the repo.
-The front step also refuses uid 0 when invoked directly, requires a readable descriptor
-directory and checks that closing descriptors succeeds. It uses Bash's descriptor-variable
+The front step also refuses uid 0 when invoked directly, checks descriptor-directory access,
+requires numeric descriptor entries and checks that closing descriptors succeeds. It uses Bash's descriptor-variable
 redirection. No optional Lean search path was added.
 
 `gate/sandbox-test.sh` compares the complete emitted vectors at the CLI, including the front
 step, argument boundaries, default limits and both views. These are executable fixture goldens
-in place of duplicating the goldens in Lean. The compiled guards cover path syntax, component
+in place of duplicating the goldens in Lean. The compiled fixture also checks NUL rejection and missing, nonregular and regular tools.
+The compiled guards cover path syntax, component
 prefixes, argument preservation, timeout bounds and serialization. The two proofs reuse
 `List.splitOn_intercalate` and `List.find?_eq_none` and have an axiom scan.
 
@@ -875,7 +884,7 @@ successful nested launches, ToyRequire in both modes, and the peak address-space
 measurements. No enforcement result or limit calibration is inferred from the printed argv.
 The closed threat model and its AF_VSOCK limitation above still apply.
 
-On the non-root Cloud host, `lake build` completed 1410 jobs. The smoke suite reported 94 passed,
+On the non-root Cloud host, `lake build` completed 1410 jobs. The smoke suite reported 102 passed,
 0 failed, and the imports suite reported 64 passed, 0 failed. A separate fresh-directory smoke
 printed the worker vector for a private copy of `/usr/bin/true` with a 3-second cap. With an empty
 environment, null stdin and private pipes, the printer exited 0. The full command exited 1 at
