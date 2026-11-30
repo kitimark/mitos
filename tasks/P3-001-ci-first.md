@@ -213,7 +213,7 @@ already imports, and it needs no new package.
 
 ## Done when
 - [ ] all `checks` pass locally
-- [ ] no `sorry`, no new axioms
+- [x] no `sorry`, no new axioms
 - [x] run-log record written (ops/runs/)
 
 ## The contract later rows rely on
@@ -310,10 +310,11 @@ already imports, and it needs no new package.
   c452243 (`checks`, `checks-eval`, `gate-tests`, `cheat-shard`; its line 13 also pins nightly's
   `full`). A later step that reads those logs in a new job adds the cleanup and edits that pin.
 - `accept` and `run-project` set `LAKE_NO_CACHE: '1'` in the job env. `LAKE_STEP_RE` in
-  `gate/lake-no-cache-check.py` does not see that `accept-plugins.sh --record`,
-  `run-boundary.sh`, `run-boundary.test.sh` and `run/test.sh` run Lake. The jobs' own `lake build`
-  steps put them in the checked set anyway. The builder adds the scripts to the pattern in one
-  line, so a step that runs only a script is checked too:
+  `gate/lake-no-cache-check.py` covers the Lake calls in `accept-plugins.sh --record`,
+  `run-boundary.sh` and `run-boundary.test.sh`. The stub's `run/test.sh` invokes the built
+  executable directly. Its CI step is pinned too so that when P3-007 uses Lake it inherits the
+  same check. The jobs' root `lake build` steps already place them in the checked set. The
+  matcher includes the scripts as separate entry points:
   `r"|accept-plugins\.sh\s+--(?:no-)?record|run-boundary(?:\.test)?\.sh|run/test\.sh"`.
   It names `accept-plugins.sh` only with `--record` or `--no-record`, because `--list` runs no
   Lake. The `plugins` job runs `--list` and sets no `LAKE_NO_CACHE`, so a bare
@@ -1755,7 +1756,8 @@ The sketch is not in the repository; the builder's brief names where it is.
 - #690 and #696 had merged. Acceptance moved out of `checks-eval`; `checks` has a 30-minute
   timeout, and the two new Lean jobs each have 20 minutes. The seven existing Lean cache blocks
   gain the two `run/` hash inputs. The setup action adds an eighth, restore-only block. The six
-  cached paths exclude `run/.lake`. The action's default remains the mode its nightly callers use.
+  cached paths exclude `run/.lake`. Nightly `full` and `canary` use the setup default
+  `true`; nightly `diff` explicitly passes `false`.
 - #721, #729 and #730 were still open at the start of implementation. They own lint ordering,
   split cache policy and repository-wide action pins, respectively. The new checkout and restore
   steps use the revisions already present on the base. The base also includes the CI check for
@@ -1772,4 +1774,20 @@ The sketch is not in the repository; the builder's brief names where it is.
 - The normal accept suite adds A27–A29 to the designed cases. These exercise absent record
   directories (Git omits empty directories), a symlinked record directory, and a regular file
   outside the plugin filename rule. The full set is validated before selection, including when
-  the caller names just one plugin.
+  the caller names just one plugin. Pin review added A30 and A31 for each side's filename
+  grammar, A32 for the two record fields' types and presence, and an exact three-call check
+  with a new `Docs_2` record in A15.
+- The runner boundary takes a nonblocking lock while a tree is being checked. Its cleanup
+  handles interruption while the example tree is held. The normal boundary suite adds the seven
+  schema cases requested on #662 (B43–B49), malformed options and TOML, a linked examples root,
+  overlapping runs, and interruption. It uses small local packages and checks individual policy
+  refusals directly. B2b and B16 check Lake's refusal of an unlisted dependency. B8 builds
+  once with a required example input present. B15 builds with the extra toolchain newline.
+  B17 and B18 also build with the target listed. B27 uses a real local git package. B4, B5,
+  B7, B10, B19, B20, B22–B24 and B29–B36 use the valid core-only baseline and assert the
+  individual refusal. The extra positive builds or directory-link controls in those design
+  sketches are outside the fixture suite. B43–B55 extend its coverage. Pin review added B56 for empty and scalar library roots.
+- Five isolated script-command fixtures exercise the addition to the Lake command matcher.
+  `gate/lake-no-cache-test.sh` pinned 10 jobs and rejected 38 mutations on this implementation.
+  The workflow test also requires exactly the plugin axis and excludes the old serial call
+  in `checks-eval`.
