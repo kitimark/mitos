@@ -659,6 +659,26 @@ Deviations:
   Starting that agent stays with the owner, as Outside the repo and
   [`OWNER-CALLS.md`](510-outside-author-fact/OWNER-CALLS.md) call 5 already say.
 
+Round 2 starts from main at 0487951. The rebase changed only the roster stamp. It answers two
+CodeRabbit findings at 10b6070 and folds in three verifier minors:
+
+- **The claim names the model that wrote most of the PR's diff at its head,** not the model of
+  the last push. Verdicts runs the verifier on a model that did not write most of the diff. A
+  harness can run a Claude model, so with "the push", a PR that a Claude model wrote through
+  Cursor or Antigravity, followed by a small push from another model, would claim that model and
+  admit a Claude verifier of the same family. Now that claim names the Claude model and holds as
+  `claim-model-refused`. The gate cannot see which model wrote an earlier push, so the rule
+  carries this. Caller usage names only `<exact model id>`, so this does not depart from the
+  design.
+- **A stack that holds an outside agent's PR never goes to a Claude PR owner,** because the Stacks
+  push names every branch in one atomic push. A stack of only that agent's PRs goes back to that
+  agent, a mixed one waits on the owner, and Claude never stacks a PR with an outside agent's PR.
+  A chain is unaffected, because each of its branches is pushed alone.
+- Minors: the claim is a comment on the PR's conversation, not in a review, because
+  `snapshot-fetch.sh` reads `issues/<n>/comments`. A `null` model makes the claim count for
+  nothing, because `record?` matches only a missing key or a string. The example's `task` is
+  `<this PR's number>`, because #512 is an issue.
+
 ## Done when
 
 - [ ] all `checks` pass locally and in CI at the head
