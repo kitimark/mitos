@@ -1,6 +1,6 @@
 ---
 name: pre-pr-review
-description: Local review of a PR's committed head and draft body before the PR opens. Runs pre-pr-check.sh, then the drift, pin and scope reviewers and Comment Sicko, fixes what the diff created, files the rest in the PR's follow-up issue, and names the review in the body. A kitimark-mode PR owner runs it at step 3 of PR owners carry their PR.
+description: Local review of a PR's committed head and draft body before the PR opens. Runs pre-pr-check.sh, then the drift, pin and scope reviewers and Comment Sicko, fixes what the diff created, files the rest in the PR's follow-up issue, and fills in the body's Local review section, the self-reported evidence of the review. A kitimark-mode PR owner runs it at step 3 of PR owners carry their PR.
 disable-model-invocation: true
 ---
 
@@ -108,7 +108,8 @@ Self-reported by the builder. It is an input to a verdict, not a verdict.
 ```
 
 - `head:` is the commit that the reviewers read, such as the one in `pre-PR head ready <sha>`,
-  not the head after the fixes. It is an ancestor of the PR's head.
+  not the head after the fixes. It is an ancestor of the PR's head. After a rebase, name the
+  rebased copy of that commit first, then the one the reviewers read, in parentheses.
 - Each lens line names the model and effort that ran the lens. A lens that did not run says
   `skipped` and the reason. A lens that the builder applied itself (step 2) says so, with the
   builder's model.
@@ -124,4 +125,5 @@ The section is self-reported: it says what the builder ran and saw, and nothing 
 the runs. It does not replace a verifier's verdict. No verdict line and no Provenance record event
 comes from it, and the verifier at the reported head still runs. The `review` kind of
 `pre-pr-check.sh` reads only its form: the section, a `head:` line that names an ancestor of
-`HEAD`, and the four lens lines.
+`HEAD`, and the four lens lines, none of whose values starts with a placeholder: `<`, `not run`,
+`pending`, `tbd` or `todo`.
