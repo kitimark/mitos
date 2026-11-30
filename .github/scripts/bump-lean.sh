@@ -3,6 +3,7 @@ set -euo pipefail
 export LC_ALL=C
 
 script_dir=$(cd "$(dirname "$0")" && pwd)
+workspaces=(. examples/acme eval/score eval/mutants eval/diff run)
 
 die() {
   printf '%s\n' "$*" >&2
@@ -216,16 +217,11 @@ git_entries() {
 }
 
 check_manifests() {
-  local core_entries got bad=0 f
+  local core_entries got bad=0 ws f
   core_entries=$(git_entries core/lake-manifest.json) \
     || die "core/lake-manifest.json git entries are unreadable"
-  for f in \
-    lake-manifest.json \
-    examples/acme/lake-manifest.json \
-    eval/score/lake-manifest.json \
-    eval/mutants/lake-manifest.json \
-    eval/diff/lake-manifest.json
-  do
+  for ws in "${workspaces[@]}"; do
+    f=$ws/lake-manifest.json
     if [ -L "$f" ] || [ ! -f "$f" ]; then
       die "$f is missing"
     fi
@@ -274,21 +270,11 @@ check_packages() {
   version_ok "${candidate#leanprover/lean4:}" \
     || die "lean-toolchain is not a candidate pin"
   candidate=leanprover/lean4:${candidate#leanprover/lean4:}
-  for file in \
-    core/lakefile.toml \
-    lakefile.toml \
-    examples/acme/lakefile.toml \
-    eval/score/lakefile.toml \
-    eval/mutants/lakefile.toml \
-    eval/diff/lakefile.toml
-  do
+  for ws in core "${workspaces[@]}"; do
+    file=$ws/lakefile.toml
     if [ -L "$file" ] || [ ! -f "$file" ]; then
       die "$file is missing"
     fi
-    case $file in
-      lakefile.toml) ws=. ;;
-      *) ws=${file%/lakefile.toml} ;;
-    esac
     while IFS= read -r pkg; do
       [ -n "$pkg" ] || continue
       case $pkg in
@@ -325,7 +311,7 @@ check_lock() {
 }
 
 phase_lock() {
-  local state had=0
+  local state had=0 ws
   state=$(mathlib_state) || die "core/lakefile.toml mathlib require cannot be read"
   case $state in
     required) ;;
@@ -337,11 +323,9 @@ phase_lock() {
     had=1
   fi
   lake_update core update mathlib
-  lake_update . update
-  lake_update examples/acme update
-  lake_update eval/score update
-  lake_update eval/mutants update
-  lake_update eval/diff update
+  for ws in "${workspaces[@]}"; do
+    lake_update "$ws" update
+  done
   if [ "$had" -eq 0 ] && [ -e core/lean-toolchain ]; then
     if [ -L core/lean-toolchain ] || [ ! -f core/lean-toolchain ]; then
       die "core/lean-toolchain is not a regular file"

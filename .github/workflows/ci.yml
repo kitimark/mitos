@@ -206,7 +206,7 @@ jobs:
       - name: Every app token is narrowed in trusted
         run: .github/scripts/app-token.test.sh
 
-      - name: accept-plugins.sh accepts exactly the plugins in examples/acme/Plugins, and every workflow accepts through it
+      - name: Acceptance discovers the committed records and checks each plugin against its model
         run: .github/scripts/accept-plugins.test.sh
 
       - name: Nightly baselines select only this repository's main nightly and fail on API errors
@@ -370,10 +370,6 @@ jobs:
           name: scorecard
           path: ${{ runner.temp }}/scorecard.md
 
-      - name: Every plugin in examples/acme/Plugins is accepted (gates 0-6, independent kernels), and its committed record is the one the gate writes
-        if: ${{ success() && steps.judged.outcome == 'success' }}
-        run: .github/scripts/accept-plugins.sh --record
-
   gate-tests:
     if: >-
       github.event_name == 'push' ||
@@ -488,10 +484,78 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
+  plugins:
+    if: >-
+      github.event_name == 'push' ||
+      (github.event_name == 'pull_request' &&
+       github.event.action != 'labeled' &&
+       github.event.action != 'unlabeled')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      names: ${{ steps.records.outputs.names }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - id: records
+        run: |
+          names=$(.github/scripts/accept-plugins.sh --list)
+          echo "names=$names" >> "$GITHUB_OUTPUT"
+
+  accept:
+    needs: plugins
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        plugin: ${{ fromJSON(needs.plugins.outputs.names) }}
+    env:
+      LAKE_NO_CACHE: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          save: "false"
+      - run: lake build
+      - id: judged
+        run: .github/scripts/accept-plugins.sh --lint-only
+      - if: ${{ success() && steps.judged.outcome == 'success' }}
+        env:
+          PLUGIN: ${{ matrix.plugin }}
+        run: .github/scripts/accept-plugins.sh --record "$PLUGIN"
+
+  run-project:
+    needs: plugins
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      LAKE_NO_CACHE: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          save: "false"
+      - run: lake build
+      - run: .github/scripts/run-boundary.test.sh
+      - run: .github/scripts/run-boundary.sh
+      - run: run/test.sh
+
   # Runs when checks or a shard failed, so a failed or cancelled shard becomes
   # a failed prove. Skipped on a label event, where gate reads an earlier run.
   prove:
-    needs: [checks, checks-eval, gate-tests, cheat-shard]
+    needs: [checks, checks-eval, gate-tests, cheat-shard, accept, run-project]
     if: >-
       always() &&
       (github.event_name == 'push' ||
@@ -548,6 +612,14 @@ jobs:
           path: merged/
           if-no-files-found: error
           overwrite: true
+
+      - name: Every record is accepted, and run/ builds and passes its test
+        env:
+          ACCEPT: ${{ needs.accept.result }}
+          RUN_PROJECT: ${{ needs.run-project.result }}
+        run: |
+          [ "$ACCEPT" = success ] || { echo "::error::accept ended $ACCEPT"; exit 1; }
+          [ "$RUN_PROJECT" = success ] || { echo "::error::run-project ended $RUN_PROJECT"; exit 1; }
 
   # The only required check. A skipped required check counts as passed.
   gate:
