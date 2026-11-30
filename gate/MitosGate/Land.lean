@@ -539,7 +539,7 @@ def CriticalCoverIsAnOpusPassOrWordingOnly : Prop :=
     ∃ v ∈ o.verdicts, o.stands v ∧ v.judge ≠ a.who ∧
       (v.result = .wordingOnly ∨ (v.result = .pass ∧ ModelIdentity.opus v.judge.provider v.model = true))
 
-/-! ### The write: one a run, pinned, and every landable front of the owner's lane has one -/
+/-! ### The write: one a run, pinned, and every landable front of the owner's lane has one unless its gate run is still owed or was skipped -/
 
 def owed : Gate → Bool
   | .pending | .missing => true
@@ -2720,6 +2720,7 @@ theorem aSnapshotWithoutMainPinsNoMain :
 theorem cancelledGateIsRerun :
     write (some "e49e025") (queueOf [{ pr716 with base := .current, gate := .cancelled }]) =
       .rerun 716 "c56dfc9" := by decide +kernel
+theorem aRerunNamesItsPr : (Write.rerun 7 "h").pr? = some 7 := rfl
 def pr714conflict : Obs := { pr714again with base := .conflict }
 theorem after716The714ConflictLeavesTheLine :
     next (queueOf [pr714conflict]) = none ∧
@@ -2787,7 +2788,7 @@ open Lean in
       ``pushIsPinned, ``noEntryNoWrite, ``onePushAtATime, ``writtenPushIsNotRepeated,
       ``writtenMergeIsGated, ``rerunIsTheFrontsCancelledGate, ``writeIgnoresListingOrder,
       ``conflictLeavesTheLine, ``noWaitCycle, ``GitHubModel.leaseSerializes, ``mergeIsNotRepeated,
-      ``Fixture.placeRulePlansThe716Push, ``Fixture.cancelledGateIsRerun,
+      ``Fixture.placeRulePlansThe716Push, ``Fixture.cancelledGateIsRerun, ``Fixture.aRerunNamesItsPr,
       ``Fixture.after716The714ConflictLeavesTheLine, ``Fixture.the716MergeIsNotRepeated,
       ``Fixture.aSkippedGateAtTheFrontWritesNothing, ``Fixture.anAgentsLandingIsLeftToLandSh,
       ``Fixture.trustFilesAreCritical, ``Fixture.nonJudgeManifestsAreNotKeptOrCritical,
