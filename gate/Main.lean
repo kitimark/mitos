@@ -52,7 +52,7 @@ def usage : String := s!"usage:
                                                  the newline after its format line included
   mitos-gate lock --text                         print pre-canonical toString digest lines
   mitos-gate lock-models --workspace <dir> [--check]
-                                                 write or check <dir>/models.lock, as gate 0 reads the models
+                                                 write or check <dir>/models.lock, for all files under Models/
   mitos-gate accept --workspace <dir> --plugin <Name> --model <Module.const>
                     [--plugin-file <f>] [--paranoid] [--record] [--keep] [--skip-lint]
   mitos-gate runlog [--base <dir>] --head <dir>   run-log records parse, one per (task, role, attempt),
@@ -189,8 +189,7 @@ def lockStatements (check : Bool) : IO UInt32 := do
     IO.println (ciLine s!"{e}")
     return 1
 
-/-- Writes or checks `<workspace>/models.lock`. Gate 0's walker reads the models, and gate 0 reads
-back what this writes (`Accept.lockEntries_renderLock`). An I/O error is printed as one `::error::`
+/-- An I/O error is printed as one `::error::`
 line through `oneLine`, with exit 1, as `RunLog.cli` prints one. The Lean runtime would print an
 uncaught one raw, and the error names the path it failed on: a model file's name, which can hold a
 newline and a workflow command. A model file that is not UTF-8 throws one, and so does a name that
@@ -199,8 +198,8 @@ def lockModels (workspace : System.FilePath) (check : Bool) : IO UInt32 := do
   try
     let files ← Accept.modelFiles workspace
     let es ← files.toList.mapM fun (rel, txt) => return (rel, ← sha256 txt)
-    writeOrCheck (workspace / "models.lock") (Accept.renderLock es) check s!"{es.length} models"
-      "it does not match the models"
+    writeOrCheck (workspace / "models.lock") (Accept.renderLock es) check s!"{es.length} files"
+      "it does not match the files under Models/"
   catch e =>
     let msg := s!"lock-models stopped on an I/O error: {e}"
     IO.println s!"::error::{RunLog.escapeData (oneLine msg)}"
