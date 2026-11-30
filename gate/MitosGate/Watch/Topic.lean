@@ -192,6 +192,163 @@ theorem Topic.catchAll_iff (t : Topic) :
   · exact .inl hk
   · exact .inr (h k hk)
 
+theorem Scope.covers_iff (sc : Scope) (p : Pr) :
+    sc.covers p = true ↔ sc = .repo ∨ ∃ ns, sc = .items ns ∧ p ∈ ns := by
+  cases sc <;> simp [Scope.covers]
+
+theorem Scope.meets_iff (s s' : Scope) : s.meets s' = true ↔
+    s = .repo ∨ s' = .repo ∨ ∃ ns ms p, s = .items ns ∧ s' = .items ms ∧ p ∈ ns ∧ p ∈ ms := by
+  cases s <;> cases s' <;> simp [Scope.meets, List.any_eq_true]
+
+theorem Kind.names :
+    Kind.every.map (fun k => (k, k.name)) = [(.words, "words"), (.agents, "agents"),
+      (.peers, "peers"), (.passed, "passed"), (.failed, "failed"), (.pulls, "pulls"),
+      (.outside, "outside"), (.alarms, "alarms")] := rfl
+
+theorem Kind.ofName?_eq_some_iff {s : String} {k : Kind} :
+    Kind.ofName? s = some k ↔ s = k.name := by
+  refine ⟨fun h => ?_, ?_⟩
+  · have h' := List.find?_some (p := fun x : Kind => x.name == s) (l := Kind.every) h
+    exact (beq_iff_eq.mp h').symm
+  · rintro rfl
+    cases k <;> decide +kernel
+
+theorem Kinds.has_eq (ks : Kinds) : Kind.every.map ks.has =
+    [ks.words, ks.agents, ks.peers, ks.passed, ks.failed, ks.pulls, ks.outside, ks.alarms] := rfl
+
+theorem Kinds.has_add (ks : Kinds) (k j : Kind) : (ks.add k).has j = (j == k || ks.has j) := by
+  cases k <;> cases j <;> rfl
+
+theorem Kinds.has_ofList (ks : List Kind) (k : Kind) : (Kinds.ofList ks).has k = true ↔ k ∈ ks := by
+  suffices ∀ acc, (ks.foldl Kinds.add acc).has k = true ↔ acc.has k = true ∨ k ∈ ks by
+    have h0 : ({} : Kinds).has k = false := by cases k <;> rfl
+    rw [Kinds.ofList, this, h0]
+    simp
+  induction ks with
+  | nil => simp
+  | cons j ks ih =>
+    intro acc
+    rw [List.foldl_cons, ih, Kinds.has_add]
+    simp only [Bool.or_eq_true, beq_iff_eq, List.mem_cons, or_assoc]
+    exact or_left_comm
+
+theorem Kinds.items_sublist (ks : Kinds) : ks.items.Sublist Kind.every := List.filter_sublist
+
+theorem Kinds.has_everyButPeers (k : Kind) : Kinds.everyButPeers.has k = (k != .peers) := by
+  cases k <;> rfl
+
+theorem Rides.has_eq (r : Rides) :
+    Kind.every.map r.has = [false, false, false, r.passed, r.failed, false, r.outside, r.alarms] :=
+  rfl
+
+theorem Rides.add?_eq_none_iff (r : Rides) (k : Kind) :
+    r.add? k = none ↔ k = .words ∨ k = .agents ∨ k = .peers ∨ k = .pulls := by
+  cases k <;> simp [Rides.add?]
+
+theorem Rides.has_add? {r r' : Rides} {k : Kind} (h : r.add? k = some r') (j : Kind) :
+    r'.has j = (j == k || r.has j) := by
+  cases k <;> simp only [Rides.add?, reduceCtorEq, Option.some.injEq] at h <;> subst h <;>
+    cases j <;> rfl
+
+theorem Rides.ofKinds?_eq_none_iff (ks : List Kind) : Rides.ofKinds? ks = none ↔
+    ∃ k ∈ ks, k = .words ∨ k = .agents ∨ k = .peers ∨ k = .pulls := by
+  suffices ∀ acc, ks.foldlM Rides.add? acc = none ↔
+      ∃ k ∈ ks, k = .words ∨ k = .agents ∨ k = .peers ∨ k = .pulls from this {}
+  induction ks with
+  | nil => simp [List.foldlM]
+  | cons j ks ih =>
+    intro acc
+    rw [List.foldlM_cons]
+    cases h : acc.add? j with
+    | none => exact iff_of_true rfl ⟨j, by simp, (Rides.add?_eq_none_iff acc j).mp h⟩
+    | some s =>
+      have hj : ¬(j = .words ∨ j = .agents ∨ j = .peers ∨ j = .pulls) := fun hb => by
+        simp [(Rides.add?_eq_none_iff acc j).mpr hb] at h
+      simp only [Option.bind_eq_bind, Option.bind_some, ih, List.mem_cons]
+      constructor
+      · rintro ⟨k, hk, h'⟩
+        exact ⟨k, .inr hk, h'⟩
+      · rintro ⟨k, rfl | hk, h'⟩
+        · exact absurd h' hj
+        · exact ⟨k, hk, h'⟩
+
+theorem Rides.has_ofKinds? {ks : List Kind} {r : Rides} (h : Rides.ofKinds? ks = some r)
+    (k : Kind) : r.has k = true ↔ k ∈ ks := by
+  suffices ∀ acc, ks.foldlM Rides.add? acc = some r →
+      (r.has k = true ↔ acc.has k = true ∨ k ∈ ks) by
+    have h0 : ({} : Rides).has k = false := by cases k <;> rfl
+    rw [this {} h, h0]
+    simp
+  clear h
+  induction ks with
+  | nil => simp [List.foldlM]
+  | cons j ks ih =>
+    intro acc h'
+    rw [List.foldlM_cons, Option.bind_eq_bind, Option.bind_eq_some_iff] at h'
+    obtain ⟨s, hs, h'⟩ := h'
+    rw [ih s h', Rides.has_add? hs]
+    simp only [Bool.or_eq_true, beq_iff_eq, List.mem_cons, or_assoc]
+    exact or_left_comm
+
+theorem Rides.items_sublist (r : Rides) : r.items.Sublist Kind.every := List.filter_sublist
+
+theorem Rides.has_byDefault (k : Kind) : Rides.byDefault.has k = (k == .outside) := by
+  cases k <;> rfl
+
+theorem Subscription.flags_eq (hears : Kinds) (on : Scope) (rides : Rides) :
+    Subscription.flags ⟨⟨hears, on⟩, rides⟩ =
+      (if hears = Kinds.everyButPeers then [] else [.topics hears.items]) ++
+        (match on with | .repo => [] | .items ns => [.on ns]) ++
+        (if rides = Rides.byDefault then [] else [.ride rides.items]) := rfl
+
+theorem Subscription.add?_eq (sub : Subscription) (ks : List Kind) (ns : List Pr) :
+    sub.add? (.topics ks) =
+        (if ks = [] then none else some ⟨{ sub.topic with hears := Kinds.ofList ks }, sub.rides⟩) ∧
+      sub.add? (.on ns) = (if ns = [] ∨ ¬ns.Pairwise (· < ·) then none
+        else some ⟨{ sub.topic with on := .items ns }, sub.rides⟩) ∧
+      sub.add? (.ride ks) = (Rides.ofKinds? ks).map fun r => { sub with rides := r } := by
+  refine ⟨?_, ?_, rfl⟩ <;> simp [Subscription.add?]
+
+theorem Subscription.ofFlags?_eq (fs : List Flag) (f : Flag) :
+    Subscription.ofFlags? [] = some {} ∧
+      Subscription.ofFlags? (fs ++ [f]) = (Subscription.ofFlags? fs).bind (·.add? f) := by
+  simp [Subscription.ofFlags?, List.foldlM_append]
+
+theorem Subscription.canonical_iff (sub : Subscription) : sub.canonical = true ↔
+    sub.topic.hears ≠ {} ∧ ∀ ns, sub.topic.on = .items ns → ns ≠ [] ∧ ns.Pairwise (· < ·) := by
+  rcases sub with ⟨⟨hears, _ | ns⟩, rides⟩ <;> simp [Subscription.canonical]
+
+theorem Topic.mem_overlap {app app' : String} {t t' : Topic} {k : Kind} :
+    k ∈ Topic.overlap app app' t t' ↔ t.on.meets t'.on = true ∧ t.catchAll = false ∧
+      t'.catchAll = false ∧ t.hears.has k = true ∧ t'.hears.has k = true ∧
+      (app = app' ∨ k ≠ .agents ∧ k ≠ .peers) := by
+  unfold Topic.overlap
+  split <;> simp_all [Kind.mem_every, and_assoc]
+
+theorem Topic.overlap_sublist (app app' : String) (t t' : Topic) :
+    (Topic.overlap app app' t t').Sublist Kind.every := by
+  unfold Topic.overlap
+  split
+  · exact List.filter_sublist
+  · exact List.nil_sublist _
+
+theorem Scope.meets_comm (s s' : Scope) : s.meets s' = s'.meets s := by
+  rw [Bool.eq_iff_iff, Scope.meets_iff, Scope.meets_iff]
+  constructor <;> rintro (h | h | ⟨ns, ms, p, h, h', hn, hm⟩)
+  all_goals first
+    | exact .inr (.inl h)
+    | exact .inl h
+    | exact .inr (.inr ⟨ms, ns, p, h', h, hm, hn⟩)
+
+theorem Topic.overlap_comm (app app' : String) (t t' : Topic) :
+    Topic.overlap app app' t t' = Topic.overlap app' app t' t := by
+  simp only [Topic.overlap, Scope.meets_comm t.on t'.on, Bool.and_assoc, Bool.and_comm,
+    Bool.and_left_comm, BEq.comm (a := app)]
+
+theorem Subscription.defaults :
+    ({} : Topic) = ⟨Kinds.everyButPeers, .repo⟩ ∧ ({} : Subscription) = ⟨{}, Rides.byDefault⟩ :=
+  ⟨rfl, rfl⟩
+
 def KindNamesReadBack : Prop :=
   ∀ k : Kind, k ∈ Kind.every ∧ Kind.ofName? k.name = some k
 
@@ -249,7 +406,8 @@ theorem theDefaultIsACatchAll :
   decide +kernel
 
 theorem wordsAndPullsCannotRide :
-    Rides.ofKinds? [.failed, .words] = none ∧ Rides.ofKinds? [.pulls] = none := by
+    Rides.ofKinds? [.failed, .words] = none ∧ Rides.ofKinds? [.pulls] = none ∧
+      Rides.ofKinds? [.agents] = none ∧ Rides.ofKinds? [.peers] = none := by
   decide +kernel
 
 theorem rideNoneLetsNothingRide :
@@ -290,7 +448,10 @@ theorem aWordsAgentAndAPrOwnerOverlapOnWords :
       Topic.overlap "claude" "claude" { on := .items [512] } ⟨{ words := true }, .repo⟩ = [.words] ∧
       Topic.overlap "claude" "claude" { on := .items [7] } ⟨{ words := true }, .items [8]⟩ = [] ∧
       Topic.overlap "claude" "claude" { on := .items [7, 8] } ⟨{ words := true }, .items [8]⟩ =
-        [.words] := by
+        [.words] ∧
+      Topic.overlap "claude" "claude" ⟨{ words := true }, .repo⟩ {} = [] ∧
+      Topic.overlap "claude" "chatgpt-codex-connector" ⟨{ words := true, peers := true }, .repo⟩
+        ⟨{ words := true, peers := true }, .items [7]⟩ = [.words] := by
   decide +kernel
 
 theorem kindsAreEightWithDistinctNames :
