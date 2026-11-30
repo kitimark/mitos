@@ -36,7 +36,11 @@ Real shapes:
   It edited one of its own comments.
 - #535 (Antigravity): no comment through `antigravity-for-github` at all.
 
-Every outside pull request is merged or closed today, so nothing needs migrating.
+On 2026-11-30 six outside pull requests are open: #721, #729, #730 and #735 through the Cursor
+app, and #736 and #737 through the Codex app. Every other outside pull request is merged or
+closed. After PR 1 merges, #721 and #729 hold as `record-beside-claims`, because they have authors
+in the live provenance record and the apps will post claims for them. They stay held until those
+record authors are dropped and the apps post claims (PR 2 brings the rules).
 
 Two designs were compared (see
 [`510-outside-author-fact/RATIONALE.md`](510-outside-author-fact/RATIONALE.md)). This file is the
@@ -472,8 +476,11 @@ Order safety:
   hook only, until the checkout is refreshed. That is fail-closed. `/land` and the snapshot run
   from main and are not affected.
 - The reverse skew is harmless: the new script with an old tool fetches a file the tool ignores.
-- No outside pull request is open, so no live entry changes meaning. Merged entries keep their
-  authors, and the consumers read only open pull requests.
+- On 2026-11-30 six outside pull requests are open (#721, #729, #730, #735, #736, #737). After
+  PR 1 merges, #721 and #729, which have authors in the live provenance record, hold as
+  `record-beside-claims` until those record authors are dropped and the apps post claims (PR 2
+  brings the rules). Merged entries keep their authors, and the consumers read only open pull
+  requests.
 
 ### Hook budget
 
@@ -512,7 +519,7 @@ was not observed on any pull request in this repository.
 
 ## Build (PR 1)
 
-PR 1 starts from main at 243b665. The ten sketch files went in as the design's hunks on main's
+PR 1 starts from main at 5a6ea74. The ten sketch files went in as the design's hunks on main's
 copies. Main had moved since ed7567d in three places the sketch touches:
 
 - `SnapshotCli.run` reads `provenance-issue` and sets `issueRead` (#592), where the sketch read
@@ -522,8 +529,8 @@ copies. Main had moved since ed7567d in three places the sketch touches:
 
 The reshape items were resolved as follows:
 
-- **`ModelIdentity.outsideModel`.** The digit rule is now the named `namesAVersion`, with the
-  reason in its docstring: an exact model id names its version. A deny list of harness and mode
+- **`ModelIdentity.outsideModel`.** The digit rule is now the named `namesAVersion`: an exact
+  model id names its version. A deny list of harness and mode
   names was rejected because it fails open, since a new mode name would pass it.
   `aliasesPlaceholdersAndModesAreNotOutsideModels` pins `auto`, `cursor`, `antigravity`,
   `gemini` and `codex`.
@@ -569,8 +576,9 @@ request reads after PR 2. Three expectations got stricter:
 `outside_case` adds 20 native controls, each checked in the snapshot and in
 `provenance candidates` and `provenance hook`.
 
-**Mutants.** `provenance-provider-mutants.py` runs all 12 guards in both layers. In the
-fixture layer, the control and the 11 runs build in their own symlinked closure. Statement-layer
+**Mutants.** `provenance-provider-mutants.py` runs all 12 guards in the statement layer and 11 in the fixture
+layer, since the digit rule has no fixture-layer run. In the fixture layer, the control and the
+11 runs build in their own symlinked closure. Statement-layer
 kills in this build:
 
 | Guard | Statement layer | Fixture layer |
