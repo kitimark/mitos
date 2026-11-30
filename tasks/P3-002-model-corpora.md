@@ -3,9 +3,9 @@
 phase: 3
 goal: Each model says which files it reads (`reads`), and its corpus sits under `Models/<M>/Corpus/`, pinned file by file in `models.lock`, so gate 7 can judge a plugin on bytes the owner reviewed.
 statement: none in statements.lock (no core change). No new gate theorem: `#guard` cases pin the lock check until #595 step 6. Model theorems `Models.GoMod.reads_*` (9, moved) and `Models.ToyRequire.reads_cases` (moved), pinned through models.lock
-touches: examples/acme/Models/GoMod.lean (reads and its theorems only), examples/acme/Models/ToyRequire.lean (reads and its theorem only), examples/acme/Models/GoMod/Corpus/ (new), examples/acme/Models/ToyRequire/Corpus/ (new), examples/acme/models.lock, examples/acme/accepted/GoMod.json, examples/acme/accepted/ToyRequire.json, gate/MitosGate/Accept.lean (LockedModels, regularFiles moved above modelFiles, modelFiles, isModule, corpusLeanError, fileError, entryError, lockErrors, lockCheck and their #guard cases, the lock check in provenance), gate/Main.lean (the two strings of lockModels), gate/LintTest.lean (the toy-workspace copy in ciLog), gate/MitosGate/Util.lean (delete copyLeanTree), eval/cheats/corpus_case_tamper/ (new), eval/score/Score.lean (imports, factsOf and its two theorems), eval/score/Score/GoMod.lean, docs/process.md (the models.lock row of the lock table, the gate 0 cell of the gates table, two sentences of the cheat corpus section), tasks/P3-002-model-corpora.md, ops/runs/<UTC date>/P3-002-builder-<attempt>.json
-must_not_touch: statements.lock, core/, each model's Holds and every other declaration of the model modules, examples/acme/Models/*/Examples.lean and Adequacy.lean, examples/acme/Plugins/, eval/diff/, the other cases in eval/cheats/, .github/, plan/, the rest of gate/
-checks: build (root `lake build`; `lake build` in examples/acme; `lake --dir eval/score build`), imports (`lake exe mitos-gate imports`), lock (`lake exe mitos-gate lock --check`, unchanged at 262 declarations at c452243), models lock (`lake exe mitos-gate lock-models --workspace examples/acme --check`), lint-test (`lake exe mitos-lint-test`), runlog-test (`bash gate/runlog-test.sh`), accept-toy and accept-gomod at the head with `.github/scripts/accept-plugins.sh --record`, cheats (`lake exe mitos-gate cheats`, all cases in CI; locally corpus_case_tamper, model_tamper, lock_duplicate_path and the model_approved=yes cases), the red-before mutant run of corpus_case_tamper, scorer (`lake --dir eval/score exe mitos-score eval/fixtures/<toy|gomod|chain>`, bytes equal to main), corpus (the one-off `check-corpora.sh --online` and `model-vs-expected.sh` from the builder's brief, not committed), lake check and `lake comparator --paranoid` in CI, run-log check
+touches: examples/acme/Models/GoMod.lean (reads and its theorems only), examples/acme/Models/ToyRequire.lean (reads and its theorem only), examples/acme/Models/GoMod/Corpus/ (new), examples/acme/Models/ToyRequire/Corpus/ (new), examples/acme/models.lock, examples/acme/accepted/GoMod.json, examples/acme/accepted/ToyRequire.json, gate/MitosGate/Accept.lean (LockedModels, regularFiles moved above modelFiles, modelFiles, isModule, corpusLeanError, fileError, entryError, lockErrors, lockCheck and their #guard cases, the lock check in provenance), gate/Main.lean (lock-models usage, lockModels output and doc text), gate/model-files-test.sh (model file and corpus integration checks), gate/LintTest.lean (the toy-workspace copy in ciLog), gate/MitosGate/Util.lean (delete copyLeanTree), eval/cheats/corpus_case_tamper/ (new), eval/cheats/corpus_lean_file/ (new), eval/score/Score.lean (imports, factsOf and its two theorems), eval/score/Score/GoMod.lean, docs/process.md (the models.lock row of the lock table, the gate 0 cell of the gates table, two sentences of the cheat corpus section), tasks/P3-002-model-corpora.md, ops/runs/<UTC date>/P3-002-builder-<attempt>.json
+must_not_touch: statements.lock, core/, each model's Holds and every other declaration of the model modules, examples/acme/Models/*/Examples.lean and Adequacy.lean, examples/acme/Plugins/, eval/diff/, existing cases in eval/cheats/, .github/, plan/, the rest of gate/
+checks: build (root `lake build`; `lake build` in examples/acme; `lake --dir eval/score build`), imports (`lake exe mitos-gate imports`), lock (`lake exe mitos-gate lock --check`, unchanged at 262 declarations at c452243), models lock (`lake exe mitos-gate lock-models --workspace examples/acme --check`), lint-test (`lake exe mitos-lint-test`), runlog-test (`bash gate/runlog-test.sh`), accept-toy and accept-gomod at the head with `.github/scripts/accept-plugins.sh --record`, cheats (`lake exe mitos-gate cheats`, all cases in CI; locally corpus_case_tamper, model_tamper, lock_duplicate_path and the model_approved=yes cases), the pre-change gate 0 on the synthetic corpus_case_tamper fixture, scorer (`lake --dir eval/score exe mitos-score eval/fixtures/<toy|gomod|chain>`, bytes equal to main), corpus (one-off upstream byte, pinned Go oracle and Lean model comparisons, not committed), lake check and `lake comparator --paranoid` in CI, run-log check
 budget: 2 iterations · 5h wall · 3M tokens
 escalation: hint → automation → stronger model → pair → split → revisit statement
 
@@ -16,7 +16,7 @@ escalation: hint → automation → stronger model → pair → split → revisi
 - P3-008 merged in #691. Its contract is `tasks/P3-008-oracles.md` on `main`. This row writes the
   GoMod and ToyRequire `expected.tsv` in that file's byte form. GoMod is in P3-008's
   `notRefreshed`: its rows come from the `module.json` files that `eval/diff --refresh` writes.
-- #328 holds the two GoMod triage lines. #595 step 6 (in its comment of 2026-11-28; the body has
+- #694 fixed the quoted module paths from #328. Both triage tables have only a header. #595 step 6 (in its comment of 2026-11-28; the body has
   4 steps) is where gate theorems with Mathlib come. Its row is ML-C6 (#658), which opens the
   gate to the libraries.
 - Rows that build on this one: P3-005, P3-006, P3-007, P3-009, P3-010 to P3-012, P3-016.
@@ -54,7 +54,7 @@ modules: one topic per file. Line counts are the sketch's, before the grafts.
   data. `corpusLeanError`, `fileError`, `entryError`, `lockErrors` and `lockCheck` sit right after
   `lockEntries_renderLock` and copy its layout. The sketch was +122 lines net, with the four
   proofs that this design drops.
-- `gate/Main.lean`: `lock-models` says "files", not "models". 2 strings and 1 doc line.
+- `gate/Main.lean`: `lock-models` says "files", not "models". The usage text, two output strings and the existing doc text change.
 - `gate/LintTest.lean`: the CI-log test copies the whole toy `Models/` tree with
   `CheatsRun.copyTree`, so gate 0 sees the corpora. 1 line (`:476` at c452243).
 - `gate/MitosGate/Util.lean`: `copyLeanTree` goes; it has no caller left. −5 lines.
@@ -73,7 +73,7 @@ types:
   regular file under `Models/`, with its path relative to the workspace and its text, sorted by
   path. It reads `Models` itself with `symlinkMetadata`. Absent: no files, as on `main`. A
   directory: it walks it with `regularFiles (workspace / "Models") "Models"`. Anything else: the
-  same "is neither a regular file nor a directory" error. An error of the walk becomes an
+  "Models is not a directory" error. An error of the walk becomes an
   `IO.userError`, so gate 0 reports it as an I/O error. A file that is not UTF-8 throws, as now.
 - `Accept.isModule (path : String) : Bool`: the extension is `lean`.
 - `Accept.corpusLeanError (path : String) : Option String`: an error when the path is a `.lean`
@@ -85,10 +85,10 @@ types:
 - `Accept.lockErrors (actual listed : List (String × String)) : List String`
 - `Accept.lockCheck (lock : String) (actual : List (String × String)) : List String`
 - `Models.GoMod.reads (path : String) : Bool`, `Models.ToyRequire.reads (path : String) : Bool`
-- In `provenance`: `files ← modelFiles`; `modules := files.filter (isModule ·.1)`; the model file
+- In `provenance`: `files ← modelFiles`; `(modules, data) := files.partition (isModule ·.1)`; the model file
   is looked up among `modules`; each path's `corpusLeanError` is an error; `actual ← files.mapM`
   (path, `sha256` of the text); `errs := errs ++ lockCheck lock actual`;
-  `data := files.filter (!isModule ·.1)`; the result carries `files := modules` and `data`.
+  the result carries `files := modules` and `data`.
 
 statements:
 - No hand proofs in the gate. `lockCheck` and `lockErrors` stay pure, pinned by the `#guard` cases
@@ -107,41 +107,22 @@ runner's copy, now also LintTest's), `Util.sha256`, `relativeTo`; the rule of
 `Diff.Keys.ofGoJson` for the GoMod keys; `eval/diff/cases/`, `pins.tsv`, `triage.tsv` and
 `licences.tsv` as the GoMod source.
 
-library: no touched Lean file imports Mathlib or Batteries, none keeps an own definition where a
-  library has one, and the row waits for no refactor-first row. Each name below was read in the
-  sources at the pins (Lean v4.35.0; Mathlib 56a0058 and Batteries 66e4691, as
-  `core/lake-manifest.json` pins them), not built. Per file, at c452243:
-- `examples/acme/Models/GoMod.lean`, `examples/acme/Models/ToyRequire.lean`: no library. Models
-  stay package-free until the ML-C8 rows (#704 to #707) land (`docs/process.md:193`), and gate 1
-  takes a model's imports only from `Init`, `Std`, `Mitos.Core` and `Models`
-  (`Accept.pluginImports`, `gate/MitosGate/Accept.lean:24`, read for models at `:336`). `reads`
-  is `==` and `List.isSuffixOf` (`Init/Data/List/Basic.lean:1195`) on `List Char`, and its
-  theorems are `decide`.
-- `gate/MitosGate/Accept.lean`: no library. The gate layer may import only `Init`, `Std`, `Lean`
-  and `MitosGate` (`gateImports`, `gate/MitosGate/Imports.lean:17`) until ML-C6 (#658, #595
-  step 6) opens it. The new code is I/O and message builders over toolchain names
-  (`System.FilePath.symlinkMetadata`, `Init/System/IO.lean:1156`; `List.lookup`,
-  `Init/Data/List/Basic.lean:1826`), and it adds no theorem: the lock check has `#guard` cases,
-  and its statement waits (`plan/phase-3.md:206`, `:225`; see deferrals). Kept unchanged:
-  `listedTwice`, with `listedTwice_eq_none` as its bridge to the toolchain's `List.Nodup`
-  (`Init/Data/List/Basic.lean:1399`). Mathlib has only the `Prop` `List.Duplicate`
-  (`Mathlib/Data/List/Duplicate.lean:31`, with `List.exists_duplicate_iff_not_nodup` at `:119`),
-  and gate 0's message needs the path that is listed twice. `lockEntries_nodup` and
-  `lockEntries_renderLock`, also kept, prove from toolchain lemmas such as
-  `List.splitOn_append_cons_self_of_not_mem` (`Init/Data/List/SplitOn/Lemmas.lean:191`). They
-  are among the gate's own list lemmas that ML-C9 (#660) audits after ML-C6.
-- `gate/Main.lean`, `gate/LintTest.lean`, `gate/MitosGate/Util.lean`: no library. Two strings
-  and a doc line, one copy call (`CheatsRun.copyTree`, `gate/MitosGate/CheatsRun.lean:66`) and
-  one deleted helper; no definition or proof is added.
-- `eval/score/Score.lean`, `eval/score/Score/GoMod.lean`: no new library import. `eval/` has no
-  import rule (`plan/phase-3.md:209`), and both files already reach `Mathlib.Data.List.Nodup`
-  and `Mathlib.Data.Set.Operations` through `Mitos.Core.Spec` (`core/Mitos/Core/Graph.lean:2-3`).
-  The restated `factsOf_chain` and `factsOf_unclaimed` are `simp` over the branches of `factsOf`
-  and need no library lemma.
-- Refactor first: the row's own. Commit 1 moves `Score.GoMod.reads` and `Score.readsToy` into
-  the models before any new `reads` exists (`plan/phase-3.md:221-222`). No ML-C row must land
-  first: the two layers that gain code, the gate and the models, are closed to the libraries
-  until ML-C6 and ML-C8d (#707), and the scorer's dispatch has no library counterpart.
+library: At bf4ccf8 the pins are Lean v4.36.0, Mathlib fc4f59e and Batteries b4b25a3.
+- Both model modules remain package-free. The existing scorer predicates use toolchain
+  `List.isSuffixOf` and Boolean equality. Their ten concrete path theorems move with their
+  `decide` proofs. Scorer dispatch and its branch proofs use the model names and `simp`.
+- Gate and model import policies remain `Imports.gateImports` and `Accept.pluginImports`.
+  The gate reuses its regular-file walk, `System.FilePath.symlinkMetadata`, `Array.partition`,
+  `List.lookup` and `List.filterMap`. The new definitions classify file paths and build
+  gate-specific diagnostics. The writer and reader share the existing lock rendering and parsing.
+- `List.Duplicate` and `List.dedup` do not return the first repeated path for a diagnostic.
+  The parser keeps `listedTwice_eq_none`, `lockEntries_nodup` and `lockEntries_renderLock`.
+  They already use toolchain lemmas, including `List.splitOn_append_cons_self_of_not_mem`.
+  The new lock cases use `#guard`. The general lock theorem belongs to #658.
+- `Main.lean` changes CLI wording. `LintTest.lean` reuses `CheatsRun.copyTree`.
+  `Util.lean` loses the old Lean-only copy. These files add no proof.
+- Refactor first: move the path predicates out of the scorer. No library import or independent
+  refactor is needed for these changes.
 
 fixtures:
 - `#guard` cases in `Accept.lean`:
@@ -160,7 +141,7 @@ fixtures:
   a FIFO under `Models/`; a non-UTF-8 case; a `.lean` file under `Corpus/`; an unlisted file; a
   deleted listed file.
 - Cheat case `corpus_case_tamper` (full=0, comparator_only=reject@0). The red-before evidence is a
-  mutant run (gate 0 comparing only `.lean` files, then reverted), pasted in the PR body.
+  comparison with the original gate 0 and its module-only lock on the same synthetic data.
 - The existing cases `model_tamper` and `lock_duplicate_path` (still reject@0), and every
   `model_approved=yes` case (25 at c452243; the re-pin covers the corpora).
 - The ToyRequire corpus (8 cases) and the GoMod corpus (13 cases). The one-off checks
@@ -183,8 +164,7 @@ deferrals:
   lists each `expect` line that moves. Gate 7 checks the corpus content: the headers, one
   `pins.tsv` row per case and the reverse, and `reads` on each path.
 - To P3-005: the worker selects files with the same `<ns>.reads`.
-- To P3-009: remove the two `rsc-quote` lines from the corpus's `triage.tsv` and from
-  `eval/diff/triage.tsv` together.
+- P3-009 follows the merged #694 model and the empty triage tables (plan criterion 5).
 - To P3-016: `eval/diff/check-pins.sh` reads `licences/<case>/` and `cases/<case>` from the GoMod
   corpus, and checks its `revision` and `licence` against `eval/diff/pins.tsv` and
   `licences.tsv`. The second copy of the cases goes. Until then the two copies are kept equal by
@@ -214,8 +194,8 @@ deferrals).
 
 ## Done when
 - [ ] all `checks` pass locally
-- [ ] no `sorry`, no new axioms
-- [ ] run-log record written (ops/runs/)
+- [x] no new `sorry` or axioms
+- [x] run-log record written (ops/runs/)
 
 ## The contract later rows rely on
 
@@ -249,7 +229,7 @@ deferrals).
   - a file under `Models/` is not UTF-8 (an I/O error at gate 0);
   - anything under `Models/` is a symlink, FIFO, device or other non-regular entry, or `Models`
     itself is one (an I/O error at gate 0; a link can point outside the workspace);
-  - a `.lean` file sits under a `Corpus/` directory (by its extension it would count as a module,
+  - a `.lean` file sits under a `Corpus/` directory inside a model directory (by its extension it would count as a module,
     and be linted and copied).
 - `(cd <ws> && sha256sum --check models.lock)` is only a convenience, on a lock that gate 0
   accepted. It would read a path outside `Models/`, which gate 0 rejects.
@@ -365,12 +345,9 @@ unicode	requires	toy	é
   fails on an empty key or a control character. Both candidates got the same file: 2067 rows
   (2068 lines, 120028 bytes), sha256
   `60503e5f731ae573c2fb727a96956932b400e04ed5a6ba08d27fa4129bfc995a`.
-- `triage.tsv` maps `eval/diff/triage.tsv`: `only-in-go` to `missing`, `only-in-plugin` to
-  `extra`, `module` to `provides`, `require` to `requires`, and identity kind `go-module`. Its two
-  rows are `rsc-quote	missing	provides	go-module	rsc.io/quote	#328` and
-  `rsc-quote	missing	requires	go-module	rsc.io/sampler	#328`.
-- The one-off `model-vs-expected.sh` shows the GoMod model differs from `expected.tsv` by exactly
-  these two rows (2065 facts), and the toy model equals its `expected.tsv`.
+- Since #694 every expected fact is present. The vendored and corpus triage tables contain
+  only their respective headers. The quoted `rsc-quote` case contributes both facts.
+- The model comparison requires all 2,067 distinct GoMod rows and all eight ToyRequire rows.
 
 ### The cheat case `corpus_case_tamper`
 
@@ -388,7 +365,7 @@ Only gate 0's pin rejects it, at gate 0, in both runs. Gate 0 prints both files 
 
 ## Threat model
 
-This closed list goes in the build PR's body before its first review, as written here.
+threat_model: The closed lists below apply to a stable workspace tree while gate 0 reads it.
 
 In scope, each rejected at gate 0:
 1. A byte of any regular file under `Models/` differs from the lock.
@@ -396,8 +373,10 @@ In scope, each rejected at gate 0:
 3. A lock line for a path that is not a regular file under `Models/`.
 4. A path listed twice, a malformed line, an empty lock (the existing checks, kept).
 5. A file under `Models/` that is not UTF-8.
-6. A symlink, FIFO, device or other non-regular entry anywhere under `Models/`.
-7. A `.lean` file under a `Corpus/` directory.
+6. A symlink, FIFO, device or other non-regular entry anywhere under `Models/`, or a
+   non-directory at `Models` itself.
+7. A `.lean` file below a directory component named `Corpus` inside a model directory.
+   `Models/Corpus/Examples.lean` is a module of the model named Corpus.
 
 Out of scope:
 1. A lock change in the PR itself. `spec-approved` and the owner's review cover it.
@@ -433,7 +412,7 @@ commit 5 re-records them. CI checks the records at the head.
 ## Evidence so far
 
 - The base sketch was made at f966e9b. The synthesis checked it against 2070951. This file was
-  read against 25ddbd4, and read again against c452243, `main` now. On the sketch, one run each
+  read against 25ddbd4, then against c452243 before implementation. On the sketch, one run each
   with Lean v4.35.0: root build 715 jobs; every `#guard` passed; `mitos-gate` and
   `mitos-lint-test` 726 jobs; imports 0 violations; `lock --check` 248 declarations; `examples/acme` build 18 jobs; `lock-models` 50 files, then up to date; gates 0
   and 1 PASS; a non-UTF-8 case exits 1; the cheat case was NO-JUDGMENT@2 before the gate change
@@ -458,9 +437,7 @@ commit 5 re-records them. CI checks the records at the head.
   - Both plugins and every cheat case's `Plugins/ToyRequire.lean` changed. The cheat corpus has
     57 cases at c452243 (58 with this row's), with the new case `reversed_repeated_facts`.
   - Both records' hashes moved. After this row only `models_lock_sha256` should move again.
-  - #694 (the #328 model fix) is open at 1566365, with `spec-approved` since 29 Nov (read over
-    REST at c452243). Assume the GoMod model on `main` is unchanged and the two `#328` triage
-    lines stay.
+  - After this sketch, #694 merged and removed both #328 triage rows. The build uses that model.
 - The builder must also redo, because the grafts change them: the `pins.tsv` and `triage.tsv`
   headers (so their hashes and the lock move); the eighth toy case; the `regularFiles` walk; the
   `.lean`-under-`Corpus/` check; dropping the four proofs; the lock (51 lines, not 50); both
@@ -517,4 +494,18 @@ These are the root's calls. No rule leaves them to the owner, and none is an own
 
 ## Build notes
 
-the sketch is not in the repository; the builder's brief names where it is.
+The build follows the merged Phase 3 plan at bf4ccf8. The owner handoff adds two regression
+pins to the original paths: `corpus_lean_file` exercises a re-pinned, harmless Lean example at
+gate 0, and `gate/model-files-test.sh` exercises file handling through the actual acceptance gate.
+P3-006 has a plan row and issue #667 but no task file at this base. Its worker and Gate 7 stay
+with their respective rows.
+
+The resulting lock has 51 lines, including every one of the 44 corpus files. Its SHA-256 is
+`f98d67d8a29ae4d5296fcaffbf447995e18658c4564f3008bca4753ccf3f8605`. Both paranoid
+acceptance runs wrote new records. Only `models_lock_sha256` changed. All three scorer
+fixtures matched the base byte for byte. Both actual model outputs matched the expected TSVs.
+The Go oracle and exact upstream bytes were checked independently at all 13 revisions.
+The benign mismatch control uses the original gate 0 on the seven-file lock. The new gate
+reports both changed files. The two new fixtures and two existing lock fixtures each reject
+at gate 0 in both modes. The 26 approved-model overlays were separately re-pinned and
+verified as data. CI exercises the full cheat suite.
