@@ -78,7 +78,7 @@ When you scrap:
 
 ## Build depth
 
-A plan row's design reaches build depth at plan time, or at its upgrade from a contract once the row it waits on merges (the **kitimark-mode** skill, Plan-time designs). Build depth is a sketch that type-checks plus named fixtures. At build depth, and again at each upgrade, also pin the threat model of the row's PR:
+A plan row's design reaches build depth at plan time, or at its upgrade from a contract once the row it waits on merges (the **kitimark-mode** skill, `kitimark-mode/references/root.md`, Plan-time designs). Build depth is a sketch that type-checks plus named fixtures. At build depth, and again at each upgrade, also pin the threat model of the row's PR:
 
 1. List each function that the threat model puts in scope.
 2. Give each one a characterization: a plain theorem or a named statement that states its result on every input, as an `iff` or one equation per constructor. Write it in the sketch, so it type-checks with the rest. A fixture pins one input, not the function. With fixtures alone, each verifier can write one more wrong version that no case reaches, as on #756 (#759). Fixtures stay as the cheap check.
@@ -91,10 +91,10 @@ A review of the design checks first that each in-scope function is characterized
 
 The caller's usage is written first and the type sketch derived from it. One file with new types and signatures for small changes. Module map plus type definitions for larger work. For a plan row, the module map is the Design block's `modules:` field (`tasks/TEMPLATE.md`). The rationale ships alongside, shaped per `references/rationale-template.md`, including the usage sketch and the synthesis decision.
 
-For a plan row, the package lands in the row's task file or issue body, not in a scratchpad file, and later changes amend it there (the **kitimark-mode** skill, `references/root.md`, Plan-time designs).
+For a plan row, the package lands in the row's task file or issue body, not in a scratchpad file, and later changes amend it there (the **kitimark-mode** skill, `kitimark-mode/references/root.md`, Plan-time designs).
 
 For a plan row, the threat model is the Design block's `threat_model:` field (`tasks/TEMPLATE.md`). It holds each in-scope function with the theorem or statement that characterizes it, and the out-of-scope list with each reason, the compiled-code line included (Build depth). The row's PR body states both lists from it before its first review. A row whose PR states no threat model writes "none" and the reason.
 
 Before a plan row's task file opens as a PR, an agent that did not write the design runs an attack pass on the synthesized design and edits nothing. For each in-scope line of the `threat_model:` field, it names the check that stops the threat and tries one way past that check. For each fixture case, it walks the checks in the order they run and names the first one that stops the case. Its findings go into the design before any PR round is spent. They are inputs, not a verdict. Under the **kitimark-mode** skill, the pass runs on `sonnet` when the agent that synthesized the design runs on `opus`, and on `opus` otherwise, at `xhigh`.
 
-Under the **kitimark-mode** skill, each open question the rationale leaves for the human names the rule that leaves it to the user: a bullet of that skill's What stays with the user section, or another of its rules, such as those its Needs you bullet (`references/root.md`) names. A question that no rule leaves to the user becomes a default, and the synthesis decision records it with its reason.
+Under the **kitimark-mode** skill, each open question the rationale leaves for the human names the rule that leaves it to the user: a bullet of that skill's What stays with the user section, or another of its rules, such as those its Needs you bullet (`kitimark-mode/references/root.md`) names. A question that no rule leaves to the user becomes a default, and the synthesis decision records it with its reason.

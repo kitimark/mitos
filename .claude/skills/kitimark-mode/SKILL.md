@@ -18,10 +18,10 @@ names in `references/`, and a brief names them for the role it spawns.
 | Role | Also reads |
 | --- | --- |
 | Root | every file in `references/` |
-| PR owner | `pr-owner.md`; `stacks.md` when its PR is in a stack; `verdicts.md` when it resolves a conflict or merges |
+| PR owner, or an Implementor (an outside PR owner) | `pr-owner.md`; `stacks.md` when its PR is in a stack; `verdicts.md` when it resolves a conflict or merges |
 | Verifier | `verdicts.md` |
-| Watcher | the Watchers section of `root.md` |
-| Architect | the Plan-time designs bullet of `root.md` |
+| Watcher | the Watchers section of `root.md`, and its Needs you bullet for the owner-ping comments |
+| Architect | the Plan-time designs and Needs you bullets of `root.md` |
 | Scope reviewer | `pr-owner.md` |
 | Researcher, drift reviewer, pin reviewer | nothing more |
 | An agent that publishes the Provenance record | `provenance.md` |
@@ -77,7 +77,7 @@ No role row, default, fallback, routed skill, playbook or workflow names or pick
 (`opus`, `claude-opus-5-5`) takes those slots. An agent runs on `fable` only when the owner asked
 for Fable on that specific task, and its brief quotes or links that ask.
 
-- **Briefs.** Each brief states the user's goal, the task, the paths the agent may write, the
+- **Briefs.** Each brief states the user's goal, the task, the `references/` files its role reads, the paths the agent may write, the
   evidence that proves the job done, and where the agent stops. A brief for a plan row names the
   row and where its design is (see `references/root.md`, Plan-time designs), and states only what differs from that
   design. A worktree spawn sets `isolation: "worktree"` and names the commit to start from,
