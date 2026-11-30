@@ -659,6 +659,10 @@ def MitosGate.Watch.planted (n : Nat) : Nat := n
 planted "the audit refuses a swap that rests on sorry, with or without csimp" \
   'plantedSwap can swap compiled code and depends on the axiom sorryAx$' \
   'theorem plantedSwap : @Nat.succ = @Nat.pred := sorry'
+planted "the audit refuses an init function" \
+  'MitosGate\.Watch\.planted may run other code than its definition: \[init\]$' \
+  'def MitosGate.Watch.plantedInit : IO Nat := pure 1
+@[init MitosGate.Watch.plantedInit] def MitosGate.Watch.planted : Nat := 0'
 
 name="Watch.lean runs the audit when it is built: a copy with an axiom planted does not build"
 awk '!done && NR > 1 && !/^import / { print "axiom MitosGate.Watch.planted : False"; done = 1 }

@@ -1,6 +1,7 @@
 import Lean.Meta.Basic
 import Lean.Compiler.ExternAttr
 import Lean.Compiler.ImplementedByAttr
+import Lean.Compiler.InitAttr
 import Lean.Util.Recognizers
 import MitosGate.Watch.Time
 import MitosGate.Watch.Route
@@ -35,7 +36,8 @@ def otherCode (env : Environment) (n : Name) (c : ConstantInfo) : CoreM (List St
     (if total == some false then ["the body of a partial definition"] else []) ++
     (if total == some true && !made then ["a compiled body written by hand"] else []) ++
     ((Compiler.getImplementedBy? env n).toList.map (s!"implemented_by {·}")) ++
-    (if (getExternAttrData? env n).isSome then ["extern"] else [])
+    (if (getExternAttrData? env n).isSome then ["extern"] else []) ++
+    (if (getInitFnNameFor? env n).isSome || isIOUnitInitFn env n then ["init"] else [])
 
 def auditedStatements : CoreM (Array Name) := do
   let standard := [``propext, ``Classical.choice, ``Quot.sound]
