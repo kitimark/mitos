@@ -174,16 +174,18 @@ fresh; run env; expect 0 "A14 --list prints the matrix and runs no accept"
 [ "$(cat "$work/out")" = '["GoMod","ToyRequire"]' ] || fail "A14: wrong matrix"
 no_accept A14
 
-fresh; : > "$work/repo/examples/acme/Plugins/Extra.lean"; record Extra
+fresh; : > "$work/repo/examples/acme/Plugins/Docs_2.lean"; record Docs_2
 git -C "$work/repo" add examples/acme
-git -C "$work/repo" -c user.name=t -c user.email=t@t commit -qm 'add Extra'
+git -C "$work/repo" -c user.name=t -c user.email=t@t commit -qm 'add Docs_2'
 args=(--list); run env
 expect 0 "A15 a third committed record expands the matrix"
-[ "$(cat "$work/out")" = '["Extra","GoMod","ToyRequire"]' ] || fail "A15: wrong matrix"
+[ "$(cat "$work/out")" = '["Docs_2","GoMod","ToyRequire"]' ] || fail "A15: wrong matrix"
 no_accept A15
 args=(--record); run env; expect 0 "A15 a new committed record adds one accept"
 [ "$(wc -l < "$work/lake.log")" -eq 3 ] || fail "A15: wanted three accepts"
-grep -qxF 'exe mitos-gate accept --workspace examples/acme --plugin Extra --model Models.Extra.model --paranoid --record' "$work/lake.log" || fail "A15: missing Extra"
+for plugin in Docs_2 GoMod ToyRequire; do
+  grep -qxF "exe mitos-gate accept --workspace examples/acme --plugin $plugin --model Models.$plugin.model --paranoid --record" "$work/lake.log" || fail "A15: missing $plugin"
+done
 
 for mode in --record --no-record; do
   args=("$mode" ToyRequire)
@@ -258,4 +260,24 @@ no_accept A28
 fresh; : > "$work/repo/examples/acme/Plugins/README"; run env
 expect 1 "A29 Plugins/ holds only valid plugin files" "invalid plugin name"
 no_accept A29
+args=(--record)
+for name in 2Docs _Docs Docs-2; do
+  fresh; record "$name"; run env
+  expect 1 "A30 invalid record filename $name.json" "not a record: examples/acme/accepted/$name.json"
+  no_accept A30
+  fresh; : > "$work/repo/examples/acme/Plugins/$name.lean"; run env
+  expect 1 "A31 invalid plugin filename $name.lean" "invalid plugin name: examples/acme/Plugins/$name.lean"
+  no_accept A31
+done
+for field in plugin model; do
+  for kind in missing array; do
+    fresh
+    fixture=$work/repo/examples/acme/accepted/GoMod.json
+    jq --arg field "$field" --arg kind "$kind" 'if $kind == "missing" then del(.[$field]) else .[$field] |= [.] end' "$fixture" > "$work/record.json"
+    mv "$work/record.json" "$fixture"
+    run env
+    expect 1 "A32 invalid $field field ($kind)" "does not name the $field "
+    no_accept A32
+  done
+done
 echo "accept-plugins: done"
