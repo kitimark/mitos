@@ -208,7 +208,7 @@ while IFS='|' read -r part text <&3; do
     ".prs[0].rest = false | .notes = [{pr: 153, unread: [], unmet: [\"$part\"], ownerMayDecide: true}]" \
     "Stopped: $text."
 done 3<<'PARTS'
-footer|a PR body without exactly one footer or with a session link
+footer|a PR body without exactly one footer or with a session or project link
 unanswered|an unanswered owner comment
 label|a spec path without the spec-approved label
 provenance|unread provenance (provenance admission incomplete)

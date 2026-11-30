@@ -1187,6 +1187,22 @@ else
   bad "a pull request with no provenance entry: the answer names the missing entry" \
     "$(cat "$tmp/snap.err" "$tmp/no-entry.answers")"
 fi
+want_private=$(printf '<!-- land-report -->\nStopped: a PR body without exactly one footer or with a session or project link.')
+for link_path in session_FAKE project/FAKE; do
+  fresh
+  said9 "$typed9"
+  jq --arg link "https://claude.ai/code/$link_path" \
+    '.[0][] |= if .number == 9 then .body += "\n\n" + $link else . end' "$b/open.json" >"$d/open.json"
+  private_answer=
+  if snap && jq -e 'any(.notes[]; .pr == 9 and .unmet == ["footer"])' "$tmp/snap.json" >/dev/null &&
+      private_answer=$("$bin" land-answers "$tmp/snap.json") &&
+      jq -e --arg body "$want_private" '.merge == null and
+        any(.answers[]; .pr == 9 and .land == 9001 and .body == $body)' <<<"$private_answer" >/dev/null; then
+    ok "a one-footer body with $link_path gets the private-link stop answer"
+  else
+    bad "a one-footer body with $link_path gets the private-link stop answer" "$(cat "$tmp/snap.err")" "$private_answer"
+  fi
+done
 owner9() {
   printf '{id: %s, user: {login: "owner"}, performed_via_github_app: null, created_at: "2026-11-14T%sZ", updated_at: "2026-11-14T%sZ", body: "%s"}' \
     "$1" "$2" "${4:-$2}" "$3"

@@ -132,7 +132,7 @@ def Answer.line (a : Answer) : String := a.lines.headD ""
 def Answer.body (a : Answer) : String := "\n".intercalate (marker :: a.lines)
 
 def unmetText : Unmet → String
-  | .footer => "a PR body without exactly one footer or with a session link"
+  | .footer => "a PR body without exactly one footer or with a session or project link"
   | .unanswered => "an unanswered owner comment"
   | .label => "a spec path without the spec-approved label"
   | .provenance => "unread provenance (provenance admission incomplete)"
@@ -559,8 +559,8 @@ theorem aNoteForAnotherPullRequestNamesNothing :
       namedLines [] [ownerKeptHeld] := by decide +kernel
 theorem eachUnmetPartHasItsWords :
     Unmet.all.map unmetText =
-      ["a PR body without exactly one footer or with a session link", "an unanswered owner comment",
-       "a spec path without the spec-approved label",
+      ["a PR body without exactly one footer or with a session or project link",
+       "an unanswered owner comment", "a spec path without the spec-approved label",
        "unread provenance (provenance admission incomplete)",
        "no provenance entry for the author (provenance admission incomplete)",
        "a recorded author that does not cover this head (provenance admission incomplete)",
