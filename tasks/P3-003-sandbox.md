@@ -63,7 +63,7 @@ types:
 - `structure Bind where path : AbsPath; access : Access`
 - `inductive Nesting | sandboxes | refused`
 - `structure Limits where seconds processes memory fileBytes : Nat`
-- `structure Policy where private mk :: binds : List Bind; dirs : List AbsPath; env : List (String × String); cwd : AbsPath; limits : Limits; nesting : Nesting`
+- `structure Policy where private mk :: binds : List Bind; dirs : List AbsPath; env : List (String × String); cwd : Option AbsPath; limits : Limits; nesting : Nesting`
 - `structure AuthorPaths where private mk :: repo toolchain workspace scratch : AbsPath`
 - `AuthorPaths.make : AbsPath → AbsPath → AbsPath → AbsPath → Except String AuthorPaths`.
   It refuses `/` as repo or toolchain, a path under `/proc` or `/dev`, a control character or a
@@ -104,11 +104,13 @@ flags of `namespaced` (`gate/MitosGate/CheatsRun.lean:93-95`) for the outer step
 runner; `examples/acme` and ToyRequire for the end-to-end probe; the axiom scan of
 `gate/MitosGate/CheatsRun.lean`.
 
+mathlib: neither Mathlib nor Batteries is in the gate import allowlist. The two proofs use Init from Lean v4.36.0.
+
 library: `gate/` may import Init, Std, Lean and MitosGate only (`gateImports`,
   `gate/MitosGate/Imports.lean:17`; the reason is the `gate/` row at `plan/phase-3.md:206`: new
   gate code is mostly IO, and a theorem Mathlib would prove waits for #595 step 6, with `#guard`
   cases until then and no hand proof). So neither touched Lean file imports Mathlib or Batteries,
-  and no name of theirs is cited. Each name below was read in the Lean v4.35.0 sources, not built.
+  and no name of theirs is cited. The design used Lean v4.35.0. The implementation uses the current v4.36.0 pin.
   - `gate/MitosGate/Sandbox.lean` (new) imports `Lean.CoreM` (`CoreM`, `Lean/CoreM.lean:270`)
     and `Lean.Util.CollectAxioms` (`collectAxioms`, `Lean/Util/CollectAxioms.lean:149`) for the
     axiom scan, as `CheatsRun.lean` does, and `MitosGate.Util` for `ciLine` (`:286`). From the
@@ -159,8 +161,8 @@ owner_decisions:
 
 ## Done when
 - [ ] all `checks` pass locally
-- [ ] no `sorry`, no new axioms
-- [ ] run-log record written (ops/runs/)
+- [x] no `sorry`, no new axioms
+- [x] run-log record written (ops/runs/)
 
 ## The contract later rows rely on
 
@@ -843,6 +845,45 @@ These are the root's calls. No rule leaves them to the owner, and none is an own
   a merged-`/usr` host.
 
 ## Build notes
+
+### Defensive configuration implementation
+
+The author and worker policies share a NUL-delimited printer. The CLI checks the four author
+directories, the derived bind sources, existing scratch children, the worker executable's file
+kind and the fixed tool paths. The wrapper builds the gate in the checkout and checks the
+printer's exit status before reading its arguments. It resolves directory inputs with
+NUL-terminated output to preserve their names for validation. It keeps the allocated scratch
+directory and removes its private argument file before launch.
+
+The worker's root working directory is represented by `none` in `Policy.cwd`. This keeps the
+root out of the public bind-path type. The workspace must be a strict descendant of the repo.
+The front step also refuses uid 0 when invoked directly, requires a readable descriptor
+directory and checks that closing descriptors succeeds. It uses Bash's descriptor-variable
+redirection. No optional Lean search path was added.
+
+`gate/sandbox-test.sh` compares the complete emitted vectors at the CLI, including the front
+step, argument boundaries, default limits and both views. These are executable fixture goldens
+in place of duplicating the goldens in Lean. The compiled guards cover path syntax, component
+prefixes, argument preservation, timeout bounds and serialization. The two proofs reuse
+`List.splitOn_intercalate` and `List.find?_eq_none` and have an axiom scan.
+
+The fixture creates empty files and directories, an ephemeral terminal and private pipes.
+Wrapper tests use the real printer and stand-ins for the build and toolchain discovery. They
+stop on refusals. There is no plugin in the fixture. The separate independent verification
+for #664 still includes the named boundary probes and all 24 removal variants in the design,
+successful nested launches, ToyRequire in both modes, and the peak address-space and export
+measurements. No enforcement result or limit calibration is inferred from the printed argv.
+The closed threat model and its AF_VSOCK limitation above still apply.
+
+On the non-root Cloud host, `lake build` completed 1410 jobs. The smoke suite reported 94 passed,
+0 failed, and the imports suite reported 64 passed, 0 failed. A separate fresh-directory smoke
+printed the worker vector for a private copy of `/usr/bin/true` with a 3-second cap. With an empty
+environment, null stdin and private pipes, the printer exited 0. The full command exited 1 at
+`unshare: cannot open /proc/self/uid_map: Read-only file system`, before launching the program.
+The host had bubblewrap 0.12.0; the repository CI installer pins 0.9.0-1ubuntu0.3 or accepts
+a newer installed version. Independent verification needs a supported non-root Linux runner.
+
+### Prior design evidence
 
 The sketch is not in the repository; the builder's brief names where it is. The sketch has no
 front step and no outer step (grafts), so the descriptor check, `-p`, `exec -c`, `unshare`, the
