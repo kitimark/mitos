@@ -360,7 +360,9 @@ out=$(jq -n -r --arg now "$now" --arg cutoff "$cutoff" --argjson pp "$closed_pp"
            labels: [.labels | arr | .[] | .name | clean],
            who: [.assignees | arr | .[] | .login | clean],
            link: (.body // "" | if type == "string" then test("claude\\.ai/code/(session_|project/)")
-                               else error("bad body") end)}] as $op |
+                               else error("bad body") end),
+           agent_link: (.body // "" | if type == "string" then test("cursor\\.com/agents|bcId=")
+                                    else error("bad body") end)}] as $op |
   [$cl[] | {n: (.number | num), closed: (.closed_at | tsn), merged: (.merged_at | tsn),
             upd: (.updated_at | ts), sha: (.head.sha | hex)}] as $cp |
   ([$cp[] | select(.closed != null and .closed >= $cutoff)] | sort_by([.closed, .n]) | reverse) as $c |
@@ -394,6 +396,9 @@ out=$(jq -n -r --arg now "$now" --arg cutoff "$cutoff" --argjson pp "$closed_pp"
   ([$op[0:10][] | select(.link) | "#\(.n)"]
    | if length == 0 then empty
      else "session or project link in the body of open \(join(", ")): patch each clean with gh api -X PATCH repos/\($repo)/pulls/<n> -F body=@<clean file>, then read it back (open-pr.sh does both)" end),
+  ([$op[0:10][] | select(.agent_link) | "#\(.n)"]
+   | if length == 0 then empty
+     else "cursor agent-id link in the body of open \(join(", ")): strip the cursor.com/agents and bcId links, then read the body back. The first revision keeps them, and only the owner can delete that revision, in the browser" end),
   (($owner_unanswered_by_thread // {}) | to_entries | map(select(.key as $k | $ex | has($k) | not))
    | if length == 0 then empty
      else "owner comments with no later footer comment, elsewhere: "

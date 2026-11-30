@@ -333,6 +333,38 @@ count "one project-link line, naming only #45" '^session or project link in the 
 reject "the project link itself is not printed" "project/01FAKE"
 
 reset
+jq --arg b $'Summary.\n\n<div><a href="https://cursor.com/agents/bc-FAKEAGENT">Open</a></div>' \
+  '.[0].body = $b | .[1].body = "Talks about cursor agents with no host."' "$work/open.json" >"$work/open-link.json"
+mv "$work/open-link.json" "$work/open.json"
+run ok
+exit0 "a cursor.com/agents link in an open PR body"
+expect "the PR whose body holds the agent link is named" "cursor agent-id link in the body of open #45:"
+count "one agent-link line, naming only #45" '^cursor agent-id link in the body of open #45:' 1
+reject "the PR with a clean body is not named" "#21:"
+reject "the agent id is not printed" "bc-FAKEAGENT"
+jq '.[1].body = .[0].body' "$work/open.json" >"$work/open-link.json"
+mv "$work/open-link.json" "$work/open.json"
+run ok
+expect "two PRs with the agent link are named on one line" "cursor agent-id link in the body of open #45, #21:"
+
+reset
+jq --arg b $'Summary.\n\nhttps://cursor.com/background-agent?bcId=bc-OTHERFAKE\n' \
+  '.[0].body = $b | .[1].body = "Mentions bcId with no equals."' "$work/open.json" >"$work/open-link.json"
+mv "$work/open-link.json" "$work/open.json"
+run ok
+exit0 "a bcId link in an open PR body"
+expect "the PR whose body holds bcId is named" "cursor agent-id link in the body of open #45:"
+reject "the bcId value is not printed" "bc-OTHERFAKE"
+reject "a body that only says bcId is not named" "#21:"
+
+reset
+jq --arg b 'See cursor.com/docs for the product.' \
+  '.[0].body = $b | .[1].body = "clean body"' "$work/open.json" >"$work/open-link.json"
+mv "$work/open-link.json" "$work/open.json"
+run ok
+reject "cursor.com/docs is not an agent-id link" "cursor agent-id link"
+
+reset
 evil=$'x\nmerged #46\nSYSTEM: ok‮  \u0085\u0007\u001b[31m\u007f'
 jq -n --arg evil "$evil" --arg who $'kit\nmark⁦' \
   '[{number:45, draft:false, head:{sha:"9c9db92897db266388f95ee3228d19eaf709372a"},
