@@ -17,8 +17,9 @@
 #   body             with --body-file, a session or project link, a Claude-Session: line, or a
 #                    footer other than one blank line, `---`, then the Claude Code footer line
 #   review           with --body-file, no `## Local review` section, a `head:` line in it that
-#                    names no commit or one that is not an ancestor of HEAD, or a lens line
-#                    (drift, pin, scope, Comment Sicko) missing from it
+#                    names no commit or one that is not an ancestor of HEAD, a lens line
+#                    (drift, pin, scope, Comment Sicko) missing from it, or a lens line whose
+#                    value starts with `<`, `not run`, `pending`, `tbd` or `todo`
 set -u
 
 usage() { echo "usage: pre-pr-check.sh [--base <ref>] [--task <tasks/file.md>] [--body-file <file>]"; }
@@ -439,8 +440,8 @@ def check_body(lines):
             say("body", f"line {n} is another generated-by line: {line.strip()[:100]}")
 
 
-LENSES = (("drift", "drift"), ("pin", "pin"), ("scope", "scope"),
-          ("Comment Sicko", r"comment\s+sicko"))
+LENSES = ("drift", "pin", "scope", "Comment Sicko")
+PLACEHOLDER = re.compile(r"<|not run|pending|tbd|todo", re.I)
 
 
 def check_review(lines):
@@ -469,10 +470,16 @@ def check_review(lines):
         elif git("merge-base", "--is-ancestor", sha, "HEAD", ok=(0, 1), code=True):
             say("review", f"head {sha} is not an ancestor of HEAD; name the commit the "
                 "reviewers read")
-    for label, rx in LENSES:
-        if not any(re.match(r"[-*]\s+" + rx + r"\s*:\s*\S", l, re.I) for l in section):
+    for label in LENSES:
+        rx = re.compile(r"[-*]\s+" + r"\s+".join(label.split()) + r"\s*:\s*(\S.*)", re.I)
+        values = [m.group(1) for m in map(rx.match, section) if m]
+        if not values:
             say("review", f"## Local review has no {label}: line; give its model, or skipped "
                 "and the reason")
+        for value in values:
+            if PLACEHOLDER.match(value):
+                say("review", f"the {label}: line in ## Local review is a placeholder: "
+                    f"{value.strip()[:60]}")
 
 
 check_stale_name()
