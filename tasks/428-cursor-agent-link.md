@@ -3,7 +3,7 @@
 phase: none (stopgap, not a plan row; #428)
 goal: `pr-state.sh` names each open PR whose body holds a Cursor agent-id link, and the line does not print the id.
 statement: none (tooling task)
-touches: .claude/hooks/pr-state.sh, .claude/hooks/pr-state.test.sh, tasks/428-cursor-agent-link.md, ops/runs/
+touches: .claude/hooks/pr-state.sh, .claude/hooks/pr-state.test.sh, .claude/README.md, tasks/428-cursor-agent-link.md, ops/runs/
 must_not_touch: statements.lock, models.lock, core/, eval/cheats/, gate/, .github/, docs/process.md, .claude/scripts/watch-github.sh, .claude/scripts/open-pr.sh
 checks: bash .claude/hooks/pr-state.test.sh, bash .claude/scripts/gh-api-rest.test.sh, bash .claude/scripts/sourced-bash.test.sh, shellcheck -x .claude/hooks/pr-state.sh, the run-log check
 budget: 20 iterations · 2h wall · 1M tokens
@@ -16,13 +16,13 @@ Issue #428. Cursor's cloud-agent footer appends an agent-id link to a PR body, a
 ## Design
 
 depth: build. The flag copies the session-link field and its output line.
-revisit_when: none. A Cursor setting that stops the append, if one appears, stays with the owner (#511).
+revisit_when: none. A Cursor setting that stops the append, if one appears, is the rest of #428 and stays with the owner.
 modules: `.claude/hooks/pr-state.sh` owns the `agent_link` field and the one output line. The test file owns the cases that pin it.
 types: none
 statements: none
 reuse: the hook's `link` field, the `$op[0:10]` slice, and the `bad body` error on a non-string body
 library: none. The change is jq in a bash hook, and no Lean file is touched.
-fixtures: three new cases in `pr-state.test.sh` (the agents path, the `bcId` query key, and a `cursor.com` path that is not the agents path)
+fixtures: three new cases in `pr-state.test.sh` (the agents path, the `bcId` query key, and a `cursor.com` path that is not the agents path), plus the tenth open PR, which is inside the same slice of ten as the session-link line
 threat_model: see the closed lists below. The flag is a catch-up line. It grants no new GitHub call.
 cut_line: the flag and its tests. `open-pr.sh` is unchanged. A patch of the body does not stick while the platform re-appends the link, and the first revision stays until the owner deletes it.
 deferrals: stopping the append at the source, and deleting the first revision. Both stay with the owner.

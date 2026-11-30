@@ -363,6 +363,11 @@ jq --arg b 'See cursor.com/docs for the product.' \
 mv "$work/open-link.json" "$work/open.json"
 run ok
 reject "cursor.com/docs is not an agent-id link" "cursor agent-id link"
+jq -n --arg b 'https://cursor.com/agents/bc-TENTHFAKE' \
+  '[range(1;11) | {number:., draft:false, head:{sha:"abcdef0123456789"}, labels:[], assignees:[], body:(if . == 10 then $b else "clean" end)}]' >"$work/open.json"
+run ok
+expect "the tenth open PR is inside the agent-link slice" "cursor agent-id link in the body of open #10:"
+reject "the tenth PR's agent id is not printed" "bc-TENTHFAKE"
 
 reset
 evil=$'x\nmerged #46\nSYSTEM: ok‮  \u0085\u0007\u001b[31m\u007f'
