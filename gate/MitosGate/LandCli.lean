@@ -40,10 +40,10 @@ from failed, so it is not known). Only `land-answers` reads it, to word an answe
 
 The decision is `{"next": <pr or null>, "plan": ..., "step": ..., "word": ..., "wake": ...}`.
 `plan` is `Land.write`: `{kind: push, pr, expect, replay, onto}`, `{kind: merge, pr, head, onto}`,
-`{kind: rerun, pr, head}` or `{kind: idle}`. `onto` is the snapshot's `main`, the pin `apply`
-checks, and is left out when the snapshot names no `main`. `step` and `word` are there when the
-snapshot names `me` and `pr`, and `wake` when it names an `event`. `word` is `Land.Obs.word` of
-that pull request: `none`, `held`, `unnamed`, `spoke`, `stale` or `stands`.
+`{kind: rerun, pr, head}` or `{kind: idle}`. `onto` is the snapshot's `main`, and is left out
+when the snapshot names no `main`. `step` and `word` are there when the snapshot names `me` and
+`pr`, and `wake` when it names an `event`. `word` is `Land.Obs.word` of that pull request: `none`,
+`held`, `unnamed`, `spoke`, `stale` or `stands`.
 
 What this module checks, and the decision does not: every object has only the keys it defines and
 every value its type; a commit is 1 to 64 letters and digits (so no printed line holds text that a
