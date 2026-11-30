@@ -325,6 +325,11 @@ theorem Change.lineKinds?_isSome_of_wakes {ch : Change} (h : ch.wakes = true) :
   have := (finishedNew_iff b a).mp h
   cases hf : failedNew b a <;> cases hp : passedNew b a <;> simp_all
 
+theorem Scope.coversChange_iff (sc : Scope) (ch : Change) :
+    sc.coversChange ch = true ↔ sc = .repo ∨ ∃ ns p, sc = .items ns ∧ ch.pr? = some p ∧ p ∈ ns := by
+  unfold Scope.coversChange
+  split <;> simp_all
+
 theorem Names.mem_add (n : Names) (x y : String) :
     y ∈ (n.add x).items ↔ y = x ∨ y ∈ n.items := by
   simp [Names.add, Names.mem_of]
@@ -430,6 +435,134 @@ theorem mem_liveWrites {gen : String} {acked : Nat} {rs : List WriteRecord} {w :
 theorem WriteRecord.live_iff (gen : String) (acked : Nat) (r : WriteRecord) :
     r.live gen acked = true ↔ r.gen = gen ∧ acked ≤ r.pollsAtWrite + 1 := by
   simp [WriteRecord.live]
+
+theorem quiet_iff (recorded : List PostRecord) (p : Post) :
+    quiet recorded p = true ↔ p.speaker ≠ .typed ∧ ⟨p.place, p.id⟩ ∈ recorded := by
+  unfold quiet
+  split <;> simp_all
+
+theorem Names.add_drop (n : Names) (x : String) :
+    n.add x = Names.of (x :: n.items) ∧ n.drop x = Names.of (n.items.filter (· != x)) :=
+  ⟨rfl, rfl⟩
+
+theorem PullFacts.apply_eq (p q : Pr) (f : PullFacts) (x : String) :
+    f.apply p (.label q x) = (if q = p then { f with labels := f.labels.add x } else f) ∧
+      f.apply p (.unlabel q x) = (if q = p then { f with labels := f.labels.drop x } else f) ∧
+      f.apply p (.assign q x) = (if q = p then { f with assignees := f.assignees.add x } else f) ∧
+      f.apply p (.unassign q x) =
+        (if q = p then { f with assignees := f.assignees.drop x } else f) ∧
+      f.apply p (.merge q) = f ∧ f.apply p (.close q) = f := by
+  simp [PullFacts.apply]
+
+theorem applyWrites_eq (p : Pr) (b : PullFacts) (ws : List Write) (w : Write) :
+    applyWrites p [] b = b ∧ applyWrites p (ws ++ [w]) b = (applyWrites p ws b).apply p w := by
+  simp [applyWrites, List.foldl_append]
+
+theorem Write.about_eq (p : Pr) (x : String) :
+    (Write.assign p x).about = p ∧ (Write.unassign p x).about = p ∧ (Write.label p x).about = p ∧
+      (Write.unlabel p x).about = p ∧ (Write.merge p).about = p ∧ (Write.close p).about = p :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+theorem explains_iff (ws : List Write) (ch : Change) : explains ws ch = true ↔
+    ∃ p b a, ch = .pull ⟨p, some b, some a⟩ ∧ (∃ w ∈ ws, w.about = p) ∧ applyWrites p ws b = a := by
+  rcases ch with ⟨p, _ | b, _ | a⟩ | _ | _ <;> simp [explains, List.any_eq_true]
+  exact ⟨fun ⟨h, e⟩ => ⟨p, ⟨rfl, e.symm⟩, h⟩, fun ⟨_, ⟨e, e'⟩, h⟩ => e ▸ ⟨h, e'.symm⟩⟩
+
+theorem explainsClose_iff (ws : List Write) (c : ClosedPull) : explainsClose ws c = true ↔
+    (if c.merged then Write.merge c.number else .close c.number) ∈ ws := by
+  unfold explainsClose
+  split <;> simp
+
+theorem WriteRecord.precedes_iff (r s : WriteRecord) : r.precedes s = true ↔
+    r.pollsAtWrite < s.pollsAtWrite ∨ r.pollsAtWrite = s.pollsAtWrite ∧ r.seq ≤ s.seq := by
+  simp [WriteRecord.precedes]
+
+theorem liveWrites_eq (gen : String) (acked : Nat) (rs : List WriteRecord) :
+    liveWrites gen acked rs =
+      ((rs.filter (·.live gen acked)).mergeSort WriteRecord.precedes).map (·.write) := by
+  rw [liveWrites, WriteRecord.inOrder_eq_mergeSort]
+
+theorem Conclusion.passes_iff (c : Conclusion) :
+    c.passes = true ↔ c = .success ∨ c = .skipped ∨ c = .neutral := by
+  cases c <;> simp [Conclusion.passes]
+
+theorem Conclusion.ofText_known :
+    ["success", "skipped", "neutral", "failure", "cancelled", "timed_out", "action_required",
+      "stale"].map Conclusion.ofText =
+      [.success, .skipped, .neutral, .failure, .cancelled, .timedOut, .actionRequired, .stale] := by
+  decide +kernel
+
+theorem Conclusion.ofText_unseen {c : String} (h : c ∉ ["success", "skipped", "neutral", "failure",
+    "cancelled", "timed_out", "action_required", "stale"]) : Conclusion.ofText c = .unseen c := by
+  unfold Conclusion.ofText
+  split <;> simp_all
+
+theorem passedNew_iff (b : Option HeadFacts) (a : HeadFacts) : passedNew b a = true ↔
+    ∃ n c, a.checks.get n = some (.done c) ∧ (Conclusion.ofText c).passes = true ∧
+      ∀ x, b = some x → x.sha ≠ a.sha ∨ x.checks.get n ≠ some (.done c) :=
+  finishedWhere_iff _ b a
+
+theorem failedNew_iff (b : Option HeadFacts) (a : HeadFacts) : failedNew b a = true ↔
+    ∃ n c, a.checks.get n = some (.done c) ∧ (Conclusion.ofText c).passes = false ∧
+      ∀ x, b = some x → x.sha ≠ a.sha ∨ x.checks.get n ≠ some (.done c) := by
+  simpa [failedNew] using finishedWhere_iff (fun c => !c.passes) b a
+
+theorem Change.wakes_pull (p : Pr) (b a : Option PullFacts) :
+    (Change.pull ⟨p, b, a⟩).wakes = true ↔ b = none ∧ a ≠ none ∨ b ≠ none ∧ a = none ∨
+      ∃ x y, b = some x ∧ a = some y ∧ (x.labels ≠ y.labels ∨ x.assignees ≠ y.assignees) := by
+  cases b <;> cases a <;> simp [Change.wakes]
+
+theorem Change.wakes_head_none (p : Pr) (b : Option HeadFacts) :
+    Change.wakes (.head ⟨p, b, none⟩) = false := rfl
+
+theorem Change.wakes_health (h : Health) (b a : Option Began) :
+    (Change.health ⟨h, b, a⟩).wakes = true ↔ b = none ∧ a ≠ none := by
+  cases b <;> cases a <;> simp [Change.wakes]
+
+theorem Change.lineKinds?_eq (p : Pr) (b a : Option PullFacts) (d : Delta Health Began) :
+    (Change.pull ⟨p, b, a⟩).lineKinds? = (a.or b).map (.one ·.author.kind) ∧
+      (Change.health d).lineKinds? = some (.one .alarms) := by
+  cases b <;> cases a <;> exact ⟨rfl, rfl⟩
+
+theorem Change.lineKinds?_head (p : Pr) (b a : Option HeadFacts) :
+    (Change.head ⟨p, b, a⟩).lineKinds? = a.bind fun a =>
+      if failedNew b a then (if passedNew b a then some .passedAndFailed else some (.one .failed))
+      else if passedNew b a then some (.one .passed) else none := by
+  cases a with
+  | none => rfl
+  | some a =>
+    simp only [Change.lineKinds?, Option.bind]
+    cases failedNew b a <;> cases passedNew b a <;> rfl
+
+theorem Change.kinds_eq (ch : Change) : ch.kinds = (ch.lineKinds?.map LineKinds.items).getD [] := by
+  unfold Change.kinds
+  cases ch.lineKinds? <;> rfl
+
+theorem LineKinds.items_eq (k : Kind) :
+    (LineKinds.one k).items = [k] ∧ LineKinds.passedAndFailed.items = [.passed, .failed] :=
+  ⟨rfl, rfl⟩
+
+theorem Change.pr?_pull (d : Delta Pr PullFacts) : (Change.pull d).pr? = some d.key := rfl
+
+theorem Change.pr?_head (d : Delta Pr HeadFacts) : (Change.head d).pr? = some d.key := rfl
+
+theorem Change.pr?_health (p : Pr) (s : String) (n : Nat) (r : HeadRoute) (b a : Option Began) :
+    (Change.health ⟨.noRun p s, b, a⟩).pr? = some p ∧
+      (Change.health ⟨.rabbitSkipped p s, b, a⟩).pr? = some p ∧
+      (Change.health ⟨.unread p s r, b, a⟩).pr? = some p ∧
+      (Change.health ⟨.queued n, b, a⟩).pr? = none ∧ (Change.health ⟨.stale n, b, a⟩).pr? = none :=
+  ⟨rfl, rfl, rfl, rfl, rfl⟩
+
+theorem Change.leaves_eq_some_iff (ch : Change) (p : Pr) :
+    ch.leaves = some p ↔ ∃ b, ch = .pull ⟨p, some b, none⟩ := by
+  rcases ch with ⟨q, _ | b, _ | a⟩ | _ | _ <;> simp [Change.leaves, eq_comm]
+
+theorem Author.kind_eq : Author.kind .own = .pulls ∧ Author.kind .outside = .outside := ⟨rfl, rfl⟩
+
+theorem Refused.lineKind_eq (x : Refused) (pl : Place) :
+    (x.kind = .post pl → x.lineKind = .words) ∧ (x.kind = .close → x.lineKind = .pulls) ∧
+      (x.kind = .openPull → x.lineKind = .outside) := by
+  refine ⟨fun h => ?_, fun h => ?_, fun h => ?_⟩ <;> simp [Refused.lineKind, h]
 
 theorem typedWordsAreNeverQuiet : TypedWordsAreNeverQuiet := by
   intro recorded p h
@@ -539,7 +672,8 @@ theorem aClaudeAppPostIsPeersForClaudeAndAgentsForCodex :
     aClaudeAppPost.kind "claude" = .peers ∧
       aClaudeAppPost.kind "chatgpt-codex-connector" = .agents ∧
       quiet [] aClaudeAppPost = false ∧ quiet [⟨.issueComment, 31⟩] aClaudeAppPost = true ∧
-      quiet [⟨.reviewComment, 31⟩, ⟨.issueComment, 32⟩] aClaudeAppPost = false := by
+      quiet [⟨.reviewComment, 31⟩, ⟨.issueComment, 32⟩] aClaudeAppPost = false ∧
+      quiet [⟨.reviewComment, 31⟩] { aClaudeAppPost with place := .reviewComment } = true := by
   decide +kernel
 
 def rootCatchUp : Said := { codexCatchUp with id := 19, via := .app "claude" }
@@ -651,20 +785,40 @@ theorem eachFactHasItsKind :
       Change.kinds (.health ⟨.stale 41, some ⟨⟨5⟩⟩, none⟩) = [.alarms] ∧
       Change.wakes (.health ⟨.stale 41, none, some ⟨⟨5⟩⟩⟩) = true ∧
       Change.wakes (.health ⟨.stale 41, some ⟨⟨5⟩⟩, none⟩) = false ∧
+      Change.wakes (.health ⟨.queued 3, some ⟨⟨5⟩⟩, some ⟨⟨6⟩⟩⟩) = false ∧
       Change.pr? (.health ⟨.stale 41, none, some ⟨⟨5⟩⟩⟩) = none ∧
       Scope.coversChange (.items [7]) (.health ⟨.noRun 7 shaA.text, none, some ⟨⟨5⟩⟩⟩) ∧
       Scope.coversChange (.items [8]) (.pull ⟨7, none, some (ownPull [] [])⟩) = false ∧
       Scope.coversChange (.items [7]) (.health ⟨.stale 41, none, some ⟨⟨5⟩⟩⟩) = false ∧
       Scope.coversChange (.items [7]) (.pull ⟨7, none, some (ownPull [] [])⟩) ∧
       Scope.coversChange (.items [7]) (onHead greenAtA shaB greenGate) ∧
+      Scope.coversChange .repo (.health ⟨.stale 41, none, some ⟨⟨5⟩⟩⟩) ∧
+      Scope.coversChange .repo (newHead {}) ∧
+      Scope.coversChange (.items [7, 8, 9]) (.pull ⟨8, none, some (ownPull [] [])⟩) ∧
       Scope.covers (.items [7]) 8 = false ∧ Scope.covers (.items [7, 8]) 8 ∧ Scope.covers .repo 8 ∧
       Change.pr? (.health ⟨.rabbitSkipped 7 shaA.text, none, some ⟨⟨5⟩⟩⟩) = some 7 ∧
       Change.pr? (.health ⟨.unread 7 shaA.text .checks, none, some ⟨⟨5⟩⟩⟩) = some 7 ∧
       Change.pr? (.health ⟨.queued 41, none, some ⟨⟨5⟩⟩⟩) = none ∧
       Change.leaves (.pull ⟨7, none, some (ownPull [] [])⟩) = none ∧
       Change.leaves (.pull ⟨7, some (ownPull [] []), some (ownPull ["x"] [])⟩) = none ∧
+      Change.leaves (.head ⟨7, greenAtA, none⟩) = none ∧
       Author.kind .outside = .outside ∧ (refusedOf (.post .review)).lineKind = .words ∧
-      (refusedOf .close).lineKind = .pulls ∧ (refusedOf .openPull).lineKind = .outside := by
+      (refusedOf .close).lineKind = .pulls ∧ (refusedOf .openPull).lineKind = .outside ∧
+      Change.pr? (.pull ⟨8, some (ownPull [] []), some (ownPull ["x"] [])⟩) = some 8 ∧
+      Change.pr? (.pull ⟨8, some (ownPull [] []), none⟩) = some 8 ∧
+      Change.pr? (newHead {}) = some 512 ∧ Change.pr? (.head ⟨8, greenAtA, none⟩) = some 8 ∧
+      Change.wakes (.health ⟨.queued 3, none, some ⟨⟨5⟩⟩⟩) ∧
+      Change.wakes (.health ⟨.noRun 7 shaA.text, none, some ⟨⟨5⟩⟩⟩) ∧
+      Change.wakes (.health ⟨.rabbitSkipped 7 shaA.text, none, some ⟨⟨5⟩⟩⟩) ∧
+      Change.wakes (.health ⟨.unread 7 shaA.text .checks, none, some ⟨⟨5⟩⟩⟩) ∧
+      Change.wakes (.pull ⟨9, none, some (outsidePullFacts [])⟩) ∧
+      Change.wakes (.pull ⟨9, some (outsidePullFacts []), none⟩) ∧
+      Change.wakes (.pull ⟨7, some (ownPull ["a"] []), some (ownPull ["b"] [])⟩) ∧
+      Change.wakes (.pull ⟨7, some (ownPull [] ["a"]), some (ownPull [] ["b"])⟩) ∧
+      Change.leaves (.health ⟨.noRun 7 shaA.text, some ⟨⟨5⟩⟩, none⟩) = none ∧
+      Change.leaves (.pull ⟨7, none, none⟩) = none ∧
+      (refusedOf (.post .issueComment)).lineKind = .words ∧
+      Scope.covers (.items [7, 8, 9]) 10 = false := by
   decide +kernel
 
 def rootWrote (pollsAtWrite seq : Nat) (w : Write) : WriteRecord := ⟨"g1", pollsAtWrite, seq, w⟩

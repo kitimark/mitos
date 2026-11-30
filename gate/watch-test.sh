@@ -628,6 +628,37 @@ end MitosGate.Watch'
 planted "the audit refuses an axiom" \
   'MitosGate\.Watch\.planted depends on the axiom MitosGate\.Watch\.planted$' \
   'axiom MitosGate.Watch.planted : False'
+planted "the audit refuses an implemented_by" \
+  'MitosGate\.Watch\.planted may run other code than its definition: \[implemented_by MitosGate\.Watch\.plantedImpl\]$' \
+  'def MitosGate.Watch.plantedImpl (_ : Nat) : Nat := 0
+@[implemented_by MitosGate.Watch.plantedImpl] def MitosGate.Watch.planted (n : Nat) : Nat := n'
+planted "the audit refuses an implemented_by on a helper that a Watch definition calls" \
+  'plantedHelper may run other code than its definition: \[implemented_by plantedImpl\]$' \
+  'def plantedImpl (_ : Nat) : Nat := 0
+@[implemented_by plantedImpl] def plantedHelper (n : Nat) : Nat := n
+def MitosGate.Watch.planted (n : Nat) : Nat := plantedHelper n'
+planted "the audit refuses an extern" \
+  'MitosGate\.Watch\.planted may run other code than its definition: \[extern\]$' \
+  '@[extern "mitos_planted"] def MitosGate.Watch.planted (n : Nat) : Nat := n'
+planted "the audit refuses an unsafe definition" \
+  'MitosGate\.Watch\.planted may run other code than its definition: \[unsafe\]$' \
+  'unsafe def MitosGate.Watch.planted (n : Nat) : Nat := n'
+planted "the audit refuses a partial definition" \
+  'MitosGate\.Watch\.planted\._unsafe_rec may run other code than its definition: \[the body of a partial definition\]$' \
+  'partial def MitosGate.Watch.planted (n : Nat) : Nat := MitosGate.Watch.planted n'
+planted "the audit refuses a compiled body written by hand" \
+  'MitosGate\.Watch\.planted\._unsafe_rec may run other code than its definition: \[a compiled body written by hand\]$' \
+  'def MitosGate.Watch.planted._unsafe_rec (_ : Nat) : Nat := 0
+def MitosGate.Watch.planted (n : Nat) : Nat := n'
+planted "the audit reads the code that a csimp swaps in" \
+  'plantedFast may run other code than its definition: \[implemented_by plantedImpl\]$' \
+  'def plantedImpl (_ : Nat) : Nat := 0
+@[implemented_by plantedImpl] def plantedFast (n : Nat) : Nat := n
+def MitosGate.Watch.planted (n : Nat) : Nat := n
+@[csimp] theorem plantedSwap : @MitosGate.Watch.planted = @plantedFast := rfl'
+planted "the audit refuses a swap that rests on sorry, with or without csimp" \
+  'plantedSwap can swap compiled code and depends on the axiom sorryAx$' \
+  'theorem plantedSwap : @Nat.succ = @Nat.pred := sorry'
 
 name="Watch.lean runs the audit when it is built: a copy with an axiom planted does not build"
 awk '!done && NR > 1 && !/^import / { print "axiom MitosGate.Watch.planted : False"; done = 1 }

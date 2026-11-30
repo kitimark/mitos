@@ -1,4 +1,7 @@
 import Lean.Meta.Basic
+import Lean.Compiler.ExternAttr
+import Lean.Compiler.ImplementedByAttr
+import Lean.Util.Recognizers
 import MitosGate.Watch.Time
 import MitosGate.Watch.Route
 import MitosGate.Watch.Voice
@@ -23,6 +26,16 @@ def predicates : List Name :=
 def propArity? (type : Expr) : Meta.MetaM (Option Nat) :=
   Meta.forallTelescopeReducing type fun xs body => do
     return if (← Meta.whnfD body) == .sort .zero then some xs.size else none
+
+def otherCode (env : Environment) (n : Name) (c : ConstantInfo) : CoreM (List String) := do
+  let total := (Compiler.isUnsafeRecName? n).map fun p =>
+    (env.find? p).any (· matches .defnInfo { safety := .safe, .. })
+  let made := c.isPartial && (← findDeclarationRanges? n).isNone
+  return (if c.isUnsafe then ["unsafe"] else []) ++
+    (if total == some false then ["the body of a partial definition"] else []) ++
+    (if total == some true && !made then ["a compiled body written by hand"] else []) ++
+    ((Compiler.getImplementedBy? env n).toList.map (s!"implemented_by {·}")) ++
+    (if (getExternAttrData? env n).isSome then ["extern"] else [])
 
 def auditedStatements : CoreM (Array Name) := do
   let standard := [``propext, ``Classical.choice, ``Quot.sound]
@@ -50,6 +63,30 @@ def auditedStatements : CoreM (Array Name) := do
     for a in ← collectAxioms n do
       unless standard.contains a do
         throwError "{n} depends on the axiom {a}"
+  let env ← getEnv
+  let trusted (n : Name) := (env.getModuleIdxFor? n).any fun i =>
+    [`Init, `Std, `Lean].contains (env.header.moduleNames[i.toNat]!).getRoot
+  let swaps := env.constants.fold (fun acc n c => match c.type.eq? with
+    | some (_, .const _ _, .const g _) => if trusted n then acc else acc.push (n, g)
+    | _ => acc) #[]
+  for (n, _) in swaps do
+    for a in ← collectAxioms n do
+      unless standard.contains a do
+        throwError "{n} can swap compiled code and depends on the axiom {a}"
+  let mut pending := everything.map (·.1) ++ swaps.map (·.2)
+  let mut seen : NameSet := {}
+  let mut cursor := 0
+  while cursor < pending.size do
+    let n := pending[cursor]!
+    cursor := cursor + 1
+    if seen.contains n || trusted n then continue
+    seen := seen.insert n
+    let some c := env.find? n | continue
+    let reasons ← otherCode env n c
+    unless reasons.isEmpty do
+      throwError "{n} may run other code than its definition: {reasons}"
+    let body := ((c.value? true).map (·.getUsedConstants)).getD #[]
+    pending := pending ++ c.type.getUsedConstants ++ body |>.push (Compiler.mkUnsafeRecName n)
   return found.qsort (·.toString < ·.toString)
 
 end MitosGate.WatchAudit
