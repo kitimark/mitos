@@ -3,7 +3,7 @@
 phase: ci
 goal: Every third-party `uses:` is a full commit SHA with its version tag in a trailing comment, `gate` refuses any other shape, and Dependabot is the only updater of those lines.
 statement: none (tooling task)
-touches: .github/workflows/, .github/actions/setup/action.yml, .github/dependabot.yml, .github/scripts/check-pins.sh, .github/scripts/check-pins.test.sh, .github/scripts/cheat-shard.test.sh, gate/MitosGate/Workflow/{LandPins,ProtectionPins,AppTokenPins}.lean, gate/workflow-pins-check.py, gate/cache-logs-test.sh, gate/cache-logs-mutations.py, tasks/167-action-pins.md, tasks/P3-001-ci-first.md, tasks/CI-680-gate-needs-checks-split.md, tasks/GA-Q3-workflow-pins.md, tasks/P1-020-land-merge-workflow.md, ops/runs/
+touches: .github/workflows/, .github/actions/setup/action.yml, .github/dependabot.yml, .github/scripts/check-pins.sh, .github/scripts/check-pins.test.sh, .github/scripts/cheat-shard.test.sh, gate/MitosGate/Workflow/{LandPins,ProtectionPins,AppTokenPins}.lean, gate/workflow-pins-check.py, gate/cache-logs-test.sh, gate/cache-logs-mutations.py, tasks/167-action-pins.md, tasks/P3-001-ci-first.md, tasks/CI-680-gate-needs-checks-split.md, tasks/GA-Q3-workflow-pins.md, tasks/P1-020-land-merge-workflow.md, tasks/P2-012-ci-wiring.md, ops/runs/
 must_not_touch: statements.lock, models.lock, core/, eval/cheats/, plan/, .claude/, docs/process.md
 checks: check-pins.test.sh, cheat-shard.test.sh, cache-key.test.sh, shellcheck
 budget: 8 iterations · 2h wall · null tokens

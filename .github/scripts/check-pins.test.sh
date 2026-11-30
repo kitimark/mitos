@@ -133,6 +133,8 @@ refuse_ref() {
 }
 refuse_ref 'main/../other'
 refuse_ref '--upload-pack=x'
+refuse_ref 'main;x'
+refuse_ref '--upload-pack'
 ok "a BASE_REF that is not a branch name is refused before git"
 
 : >"$work/git.log"

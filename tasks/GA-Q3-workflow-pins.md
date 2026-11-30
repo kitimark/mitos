@@ -266,7 +266,7 @@ Outside YAML: lines 60–108 test production protection reader responses, failur
 | 377–378 | No write/secret/environment/app-token/key/id-token in decide | Decoded keys/text in decide subtree. |
 | 379–381 | github.token used once and only as Decide-step GH_TOKEN | Exact path/value plus exhaustive occurrence check. |
 | 382 | Checkout persist-credentials false | Checkout input at the correct step. |
-| 383–385 | Uses inventory exactly cache/restore@v4, checkout@v4, upload-artifact@v4 (set, currently mutable) | Exact uses inventory; action-pin blocker is separate recorded issue #167, but expected pins must update if addressed in this work. |
+| 383–385 | Uses inventory exactly cache/restore, checkout, and upload-artifact at the #167 commits (`55cc8345863c7cc4c66a329aec7e433d2d1c52a9`, `3d3c42e5aac5ba805825da76410c181273ba90b1`, `cf430e030ddbb5b0abf93d22962f4752f3646cd9`) | Exact uses inventory. |
 | 386–392 | Run sequence exactly t0 echo; install-elan; install-toolchains; lake build mitos-gate; land-decide command | Ordered decoded run values, not line starts. |
 | 405 | Workflow has no direct `gh` | Decoded executable/text values as policy; comments should not count. |
 | 426–431 | Decide condition contains five safety terms | Exact decoded condition is stronger than substring presence; at minimum don't lose any term/Boolean linkage. |

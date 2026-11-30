@@ -1643,9 +1643,10 @@ These are the root's calls. No rule leaves them to the owner, and none is an own
 naming rule is not one of them: plan line 5 leaves it to the owner.
 - The job names and limits: `plugins` 5, `accept` 20, `run-project` 20 minutes. They fit the
   measured warm and cold times above.
-- `@v4` actions, as in `checks`, `gate-tests` and `cheat-shard`. `checks-eval` pins its checkout
-  and cache by commit since #690; the builder follows whichever form `ci.yml` uses for most jobs
-  at the rebase, and `cheat-shard.test.sh` counts both forms of checkout.
+- `checks`, `gate-tests` and `cheat-shard` use checkout v7.0.1
+  `3d3c42e5aac5ba805825da76410c181273ba90b1` and cache/restore v6.1.0
+  `55cc8345863c7cc4c66a329aec7e433d2d1c52a9` (#167). `cheat-shard.test.sh` counts
+  `actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1`.
 - `accept` and `run-project` take the event rule from `plugins` through `needs`, not by a copy of
   the `if`. It is one rule in one place, and it saves 340 bytes of the line-work budget.
 - `run-project` runs the root build, so P3-007's test can call `mitos-gate extract` without a

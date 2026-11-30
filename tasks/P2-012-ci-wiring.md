@@ -580,14 +580,14 @@ Its steps:
           fi
 
       - if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: scorecard
           path: ${{ runner.temp }}/scorecard.md
           if-no-files-found: error
 
       - if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: scorecard-numbers
           path: ${{ runner.temp }}/numbers/numbers.tsv
@@ -603,7 +603,7 @@ The `# body unchanged` and `# C1 fetch, contract only` lines above only mark an 
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
@@ -641,7 +641,7 @@ The `# body unchanged` and `# C1 fetch, contract only` lines above only mark an 
           fi
 
       - if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: diff-report
           path: ${{ runner.temp }}/diff.md
