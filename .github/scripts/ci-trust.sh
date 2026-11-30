@@ -9,7 +9,7 @@
 # `spec-approved` label from the API.
 set -euo pipefail
 
-SPEC_RE='(^|/)(statements|models)\.lock$|^core/Challenge/|^core/comparator\.json$|^core/Mitos/Core(/|\.lean$|$)'
+SPEC_RE='(^|/)(statements|models)\.lock$|^core/Challenge/|^core/comparator\.json$|^core/Mitos/Core(/|\.lean$|$)|^lean-toolchain$|^core/lakefile\.toml$|^(core/)?lake-manifest\.json$'
 POLL_SECONDS=${POLL_SECONDS:-15}
 WAIT_SECONDS=${WAIT_SECONDS:-2400}
 

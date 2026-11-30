@@ -259,6 +259,32 @@ cmd=check
 run_cmd 0 "exact spec-approved" EVENT_NAME=pull_request
 ok "an exact spec-approved line passes"
 
+for pin in core/lake-manifest.json lake-manifest.json core/lakefile.toml lean-toolchain; do
+  reset
+  printf '%s\0' "$pin" >"$work/diff"
+  STUB_GIT_FILE=$work/diff
+  cmd=check
+  run_cmd 1 "$pin without approval" EVENT_NAME=pull_request
+  grep -qF 'without the spec-approved label' "$work/err" || fail "$pin: wrong refusal"
+  grep -qxF "$pin" "$work/err" || fail "$pin: pin not named"
+  [ "$(grep -c '/labels' "$log")" -eq 1 ] || fail "$pin: expected one label read"
+  STUB_LABELS=spec-approved
+  : >"$log"
+  run_cmd 0 "$pin with approval" EVENT_NAME=pull_request
+  [ "$(grep -c '/labels' "$log")" -eq 1 ] || fail "$pin: expected one label read"
+  ok "$pin needs exact spec-approved"
+done
+
+for path in examples/acme/lake-manifest.json eval/score/lake-manifest.json lakefile.toml; do
+  reset
+  printf '%s\0' "$path" >"$work/diff"
+  STUB_GIT_FILE=$work/diff
+  cmd=check
+  run_cmd 0 "$path without approval" EVENT_NAME=pull_request
+  [ ! -s "$log" ] || fail "$path called gh"
+  ok "$path reads no labels"
+done
+
 reset
 printf 'core/Challenge/a\377.lean\0' >"$work/diff"
 STUB_GIT_FILE=$work/diff

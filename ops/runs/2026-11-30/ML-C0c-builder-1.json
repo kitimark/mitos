@@ -1,0 +1,1 @@
+{"task":"ML-C0c","role":"builder","model":"unknown","attempt":1,"iterations":1,"wall_min":6,"tokens":null,"errors_by_kind":{},"lint_hits":[],"escalations":[],"outcome":"in-review","note":"Codex; 37 ci-trust cases passed, including the four exact pin paths and three exclusions. No live pin move or label change."}
