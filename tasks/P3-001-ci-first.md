@@ -212,7 +212,7 @@ through core's require, at the same tag. So P3-007 may import the Mathlib module
 already imports, and it needs no new package.
 
 ## Done when
-- [ ] all `checks` pass locally
+- [ ] all `checks` pass locally (namespace-dependent checks are recorded below)
 - [x] no `sorry`, no new axioms
 - [x] run-log record written (ops/runs/)
 
@@ -1791,3 +1791,24 @@ The sketch is not in the repository; the builder's brief names where it is.
   `gate/lake-no-cache-test.sh` pinned 10 jobs and rejected 38 mutations on this implementation.
   The workflow test also requires exactly the plugin axis and excludes the old serial call
   in `checks-eval`.
+
+### Implementation verification
+
+Built on Lean v4.36.0. The checkout was rebased onto `fb07512` (#768). The root build completed
+1,407 jobs and core completed 1,063 jobs. The runner built 1,565 jobs with the checkout's
+`examples/` held aside, restored the original directory, and passed `run/test.sh`. The two
+normal suites printed 48 `ok` lines for acceptance fixtures and 61 for the boundary fixtures.
+The discovery step returned `names=["GoMod","ToyRequire"]`. The check of the statement lock
+covered 262 declarations and 12 spec modules with an empty lock diff. Imports reported zero
+violations. The workflow pin tests passed 333 checks.
+
+In this checkout, bubblewrap reported `setting up uid map: Read-only file system`.
+Core's `lake check` and `lake comparator --paranoid` exited 1. The named acceptance commands
+for GoMod and ToyRequire each passed gates 0 and 1 and stopped at gate 2 with no judgment.
+The all-record command also exited 1. The lint-test executable passed 263 of 269 cases, and all
+57 cheat rows reported NO-VERDICT with the namespace unavailable. The PR body carries the
+invocations and outcomes. CI is needed for independent kernels and the hosted job times.
+
+Codex (GPT-6) performed the drift, pin, scope and no-comments reviews at `86df4e0`.
+Ten distinct findings were fixed, with zero new follow-up issues and zero comment deletions.
+The local review is an input to the independent trust-critical review at the published head.
