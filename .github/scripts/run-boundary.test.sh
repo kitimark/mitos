@@ -308,4 +308,11 @@ kill -TERM "$PPID"
 SHIM
 chmod +x "$work/interrupt/lake"
 PATH="$work/interrupt:$PATH" check 143 'B55 interrupted build restores examples' ''
+for roots in '[]' '"Extra"'; do
+  fresh
+  add_lib Extra
+  set_defaults '["mitos-run", "Extra"]'
+  printf 'roots = %s\n' "$roots" >> "$lakefile"
+  reject "B56 invalid library roots $roots" "roots = $roots"
+done
 echo 'run-boundary: done'

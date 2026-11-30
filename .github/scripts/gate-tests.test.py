@@ -3,6 +3,7 @@ import itertools
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -321,6 +322,14 @@ class GateTests(unittest.TestCase):
         ])
         setup = {"uses": "./.github/actions/setup", "with": {"save": "false"}}
         accept = jobs["accept"]
+        self.assertEqual(accept["strategy"], {
+            "fail-fast": False, "matrix": {"plugin": "${{ fromJSON(needs.plugins.outputs.names) }}"},
+        })
+        record_jobs = [
+            job_name for job_name, job in jobs.items() for step in job["steps"]
+            if re.search(r"\baccept-plugins\.sh\s+--record\b", step.get("run", ""))
+        ]
+        self.assertEqual(record_jobs, ["accept"])
         self.assertEqual(accept["steps"][1:], [
             setup, {"run": "lake build"},
             {"env": {"PLUGIN": "${{ matrix.plugin }}"},
