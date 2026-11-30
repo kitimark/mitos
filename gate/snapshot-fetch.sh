@@ -6,11 +6,6 @@
 # leaves no file, so the snapshot holds every pull request that needs it; a list is read with
 # `--paginate --slurp`, so a list with a failed page leaves no file either. It prints one line on
 # standard error per failed read and exits 0; a usage error exits 2.
-#
-# When the newest `gate` check at a pull request's head concluded cancelled, its run is read again,
-# so the snapshot can tell a gate that may be re-run from one at its limit: the run that the check's
-# `details_url` names, the jobs of the run's latest attempt once it is completed, and the
-# annotations of each of those jobs that concluded cancelled.
 set -u
 
 die() { printf 'snapshot-fetch: %s\n' "$1" >&2; exit 2; }

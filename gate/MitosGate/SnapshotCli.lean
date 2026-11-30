@@ -9,7 +9,7 @@ import MitosGate.Provenance.Outside
 
 `mitos-gate snapshot <dir>` reads the REST responses that `gate/snapshot-fetch.sh` saved in
 `<dir>` and prints one line of JSON, `{"prs": [...], "main": <sha>, "notes": [...]}`, which
-`mitos-gate land` reads. `main` is the commit `main` was read at, so each write is pinned onto it.
+`mitos-gate land` reads. `main` is the commit `main` was read at.
 A response that is missing (its read failed) or not of its route's shape is a failed read, and
 `MitosGate.Snapshot` decides what it does: the pull requests that need it hold. `notes` holds
 `Snapshot.note` of each pull request, which says why it holds or is not admitted, and what the
@@ -23,14 +23,7 @@ The commits come from git in the current clone, which must be the repository rea
 clone lacks is fetched from `origin`. Each content id is `mitos-gate content-id <main> <commit>`
 of this build, and a commit that cannot be fetched or measured has none, so nothing carries to or
 from it. The replay that `Base.clean` names picks each commit of the branch onto `main` with
-`git merge-tree`, so it adds objects and moves no ref. Each replayed commit keeps its author's
-name, email and date, and its message byte for byte, and is committed by `mitos-pr-updater` at the
-commit date of `main`. So the replay is a commit the updater can push, and the same `main` and head
-give the same replay. A commit whose header names another encoding than UTF-8 is not replayed, and
-the base is unread.
-
-A cancelled `gate` is read again from its run (`gate-run-<n>`, `gate-jobs-<n>` and
-`gate-notes-<n>-<job>`), which `Snapshot.gateRead` turns into `cancelled`, `pending` or `failure`.
+`git merge-tree`, so it adds objects and moves no ref.
 -/
 
 open Lean (Json)
@@ -175,8 +168,6 @@ def filesOf (j : Json) : Option (List String) := do
       | some (.str o) => some [n, o]
       | some _ => none).map List.flatten
 
-/-- The run that a check's `details_url` names,
-`https://github.com/<repo>/actions/runs/<run>/job/<check>`. -/
 def runNamed (repo : String) (check : Nat) (url : String) : Option Nat :=
   match url.splitOn "/" with
   | ["https:", "", "github.com", o, n, "actions", "runs", run, "job", job] =>
@@ -190,7 +181,6 @@ def runOf (repo : String) (j : Json) (check : Nat) : Option Nat := do
   let c ← runs.find? (nat "id" · == some check)
   runNamed repo check (← str "details_url" c)
 
-/-- The jobs of one attempt of a run, each with its conclusion. -/
 def jobsOf (attempt : Nat) (j : Json) : Option (List (Nat × String)) := do
   let ps ← arr j
   let total ← nat "total_count" (← ps.head?)
@@ -202,10 +192,9 @@ def jobsOf (attempt : Nat) (j : Json) : Option (List (Nat × String)) := do
     unless nat "run_attempt" c == some attempt do none
     return (← nat "id" c, ← strNullAsEmpty "conclusion" c)
 
-def notesOf (j : Json) : Option (List String) := pages j >>= (·.mapM (strNullAsEmpty "message"))
+def annotationsOf (j : Json) : Option (List String) :=
+  pages j >>= (·.mapM (strNullAsEmpty "message"))
 
-/-- The run of the newest `gate` check, read again; `none` when a read it needs failed or names
-another run. -/
 def readGateRun (dir : System.FilePath) (repo k : String) (head : Sha) (checks : Option Json)
     (cs : Option (List Check)) : IO (Option GateRun) := do
   let some c := newest ((cs.getD []).filter (isGate head)) | return none
@@ -215,14 +204,14 @@ def readGateRun (dir : System.FilePath) (repo k : String) (head : Sha) (checks :
   let (some sha, some status, some concl, some attempt) :=
     (str "head_sha" j, str "status" j, strNullAsEmpty "conclusion" j, nat "run_attempt" j)
     | return none
-  if status != "completed" then return some ⟨c.id, sha, status, concl, attempt, [], []⟩
+  if status != "completed" then return some (.running c.id sha attempt)
   let some jobs := (← load dir s!"gate-jobs-{k}").bind (jobsOf attempt) | return none
-  let mut notes := #[]
+  let mut cancelledAnnotations := #[]
   for (id, jc) in jobs do
     if jc == "cancelled" then
-      let some ns := (← load dir s!"gate-notes-{k}-{id}").bind notesOf | return none
-      notes := notes ++ ns.toArray
-  return some ⟨c.id, sha, status, concl, attempt, jobs.map (·.1), notes.toList⟩
+      let some ns := (← load dir s!"gate-notes-{k}-{id}").bind annotationsOf | return none
+      cancelledAnnotations := cancelledAnnotations ++ ns.toArray
+  return some (.completed c.id sha attempt concl (jobs.map (·.1)) cancelledAnnotations.toList)
 
 def checksOf (j : Json) : Option (List Check) := do
   let ps ← arr j
@@ -282,8 +271,6 @@ def gitIn (args : Array String) (env : Array (String × Option String)) (input :
   let code ← child.wait
   return (code, out)
 
-/-- A name, an email and a date, as a commit's header line holds them:
-`<key> <name> <<email>> <seconds> <zone>`. -/
 structure Ident where
   name : String
   email : String
@@ -306,8 +293,6 @@ def identOf? (key line : String) : Option Ident :=
     | _, _ => none
   | _ => none
 
-/-- A commit object's author, committer and message bytes. A commit whose header is not UTF-8 or
-names another encoding has none, since its message could not be kept as it is. -/
 structure Commit where
   author : Ident
   committer : Ident
@@ -319,7 +304,7 @@ def splitAtBlank (b : ByteArray) : Option (ByteArray × ByteArray) := Id.run do
       return some (b.extract 0 i, b.extract (i + 2) b.size)
   return none
 
-def commitOf (sha : Sha) : IO (Option Commit) := do
+def utf8CommitOf (sha : Sha) : IO (Option Commit) := do
   let .ok raw ← (ContentId.git #["cat-file", "commit", sha]).run | return none
   let some (head, message) := splitAtBlank raw | return none
   let some text := String.fromUTF8? head | return none
@@ -331,13 +316,12 @@ def commitOf (sha : Sha) : IO (Option Commit) := do
   let some committer := (line "committer").bind (identOf? "committer") | return none
   return some ⟨author, committer, message⟩
 
-/-- The identity the updater app commits a replay as. -/
-def replayer : String × String := ("mitos-pr-updater", "mitos-pr-updater@users.noreply.github.com")
+def updaterIdentity : String × String := ("mitos-pr-updater", "mitos-pr-updater@users.noreply.github.com")
 
 def replayEnv (author : Ident) (onto : String) : Array (String × Option String) :=
   #[("GIT_AUTHOR_NAME", some author.name), ("GIT_AUTHOR_EMAIL", some author.email),
-    ("GIT_AUTHOR_DATE", some s!"@{author.date}"), ("GIT_COMMITTER_NAME", some replayer.1),
-    ("GIT_COMMITTER_EMAIL", some replayer.2), ("GIT_COMMITTER_DATE", some s!"@{onto}")]
+    ("GIT_AUTHOR_DATE", some s!"@{author.date}"), ("GIT_COMMITTER_NAME", some updaterIdentity.1),
+    ("GIT_COMMITTER_EMAIL", some updaterIdentity.2), ("GIT_COMMITTER_DATE", some s!"@{onto}")]
 
 def singleParent? (line : String) : Option (Sha × Sha) :=
   match line.splitOn " " with
@@ -359,7 +343,7 @@ def baseOf (main head : Sha) : IO Base := do
   unless c == 0 do return .unread
   let (c, out) ← git #["rev-list", "--reverse", "--topo-order", "--parents", s!"{mb}..{head}"]
   unless c == 0 do return .unread
-  let some onto ← commitOf main | return .unread
+  let some onto ← utf8CommitOf main | return .unread
   let mut cur := main
   for l in splitLines out do
     let some (commit, parent) := singleParent? l | return .unread
@@ -367,7 +351,7 @@ def baseOf (main head : Sha) : IO Base := do
     if c == 1 then return .conflict
     let some tree := (splitLines out).head? | return .unread
     unless c == 0 do return .unread
-    let some picked ← commitOf commit | return .unread
+    let some picked ← utf8CommitOf commit | return .unread
     let (c, out) ← gitIn #["commit-tree", "--no-gpg-sign", tree, "-p", cur]
       (replayEnv picked.author onto.committer.date) picked.message
     let r := trim out

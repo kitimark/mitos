@@ -37,7 +37,6 @@ def gateOf (head : Sha) (cs : List Check) : Gate :=
   | none => .missing
   | some c => if c.status == "completed" then conclusion c.conclusion else .pending
 
-/-- A run is re-run at most up to its third attempt, as `land.sh` does. -/
 def rerunLimit : Nat := 3
 
 /-- A job that hits its `timeout-minutes` concludes cancelled too, and only its annotation tells
@@ -47,20 +46,16 @@ def cancelledBy (m : String) : Bool := "The run was canceled by @".toList.isPref
 def timedOut (m : String) : Bool :=
   "The job has exceeded the maximum execution time".toList.isPrefixOf m.toList
 
-def GateRun.rerunnable (x : GateRun) : Bool :=
-  x.status == "completed" && x.conclusion == "cancelled" && decide (x.attempt < rerunLimit) &&
-    x.notes.any cancelledBy && !x.notes.any timedOut
-
-/-- `gateOf`, with a cancelled `gate` read from its run: `cancelled` only while it may be re-run,
-`pending` while its run runs again, and `failure` otherwise, or when the run was not read or is
-not that check's. -/
 def gateRead (head : Sha) (cs : List Check) (x : Option GateRun) : Gate :=
   match gateOf head cs, newest (cs.filter (isGate head)), x with
   | .cancelled, some c, some y =>
-    if y.check != c.id || y.head != head then .failure
-    else if y.status != "completed" then .pending
-    else if y.jobs.contains c.id && y.rerunnable then .cancelled
-    else .failure
+    if y.checkId != c.id || y.head != head then .failure
+    else match y with
+      | .running .. => .pending
+      | .completed _ _ attempt conclusion jobs cancelledAnnotations =>
+        if jobs.contains c.id && conclusion == "cancelled" && decide (attempt < rerunLimit) &&
+            cancelledAnnotations.any cancelledBy && !cancelledAnnotations.any timedOut then .cancelled
+        else .failure
   | .cancelled, _, _ => .failure
   | g, _, _ => g
 
@@ -160,20 +155,17 @@ def GreenIsTheNewestGateRun : Prop :=
     ∃ c ∈ cs, isGate head c = true ∧ c.status = "completed" ∧ c.conclusion = "success" ∧
       ∀ d ∈ cs, isGate head d = true → d.id ≤ c.id
 
-/-- The run read changes only a cancelled `gate`, and only to `pending` or `failure`. -/
 def GateReadOnlyNarrowsCancelled : Prop :=
   ∀ head cs x, gateRead head cs x = gateOf head cs ∨
     (gateOf head cs = .cancelled ∧ (gateRead head cs x = .pending ∨ gateRead head cs x = .failure))
 
-/-- A `gate` read as cancelled is the newest `gate` check, cancelled, and the run read is that
-check's run at the head: completed, cancelled by someone below its third attempt, with the check
-among its latest attempt's jobs and no job of that attempt timed out. -/
 def CancelledGateMayBeRerun : Prop :=
   ∀ head cs x, gateRead head cs x = .cancelled →
-    ∃ c y, newest (cs.filter (isGate head)) = some c ∧ c.status = "completed" ∧
-      c.conclusion = "cancelled" ∧ x = some y ∧ y.check = c.id ∧ y.head = head ∧ c.id ∈ y.jobs ∧
-      y.status = "completed" ∧ y.conclusion = "cancelled" ∧ y.attempt < rerunLimit ∧
-      (∃ m ∈ y.notes, cancelledBy m = true) ∧ ∀ m ∈ y.notes, timedOut m = false
+    ∃ c attempt jobs cancelledAnnotations, newest (cs.filter (isGate head)) = some c ∧
+      c.status = "completed" ∧ c.conclusion = "cancelled" ∧
+      x = some (.completed c.id head attempt "cancelled" jobs cancelledAnnotations) ∧ c.id ∈ jobs ∧
+      attempt < rerunLimit ∧ (∃ m ∈ cancelledAnnotations, cancelledBy m = true) ∧
+      ∀ m ∈ cancelledAnnotations, timedOut m = false
 
 theorem newest_isSome (c : Check) (cs : List Check) : (newest (c :: cs)).isSome = true := by
   simp only [newest]
@@ -266,9 +258,11 @@ theorem gateReadOnlyNarrowsCancelled : GateReadOnlyNarrowsCancelled := by
         simp only
         split
         · exact .inr ⟨by simp, .inr rfl⟩
-        · split
-          · exact .inr ⟨by simp, .inl rfl⟩
-          · split
+        · cases y with
+          | running => exact .inr ⟨by simp, .inl rfl⟩
+          | completed =>
+            simp only
+            split
             · exact .inl rfl
             · exact .inr ⟨by simp, .inr rfl⟩
   | _ => exact .inl rfl
@@ -291,16 +285,20 @@ theorem cancelledGateMayBeRerun : CancelledGateMayBeRerun := by
         split at h
         · cases h
         · next hid =>
-          split at h
-          · cases h
-          · split at h
+          cases y with
+          | running => cases h
+          | completed ci hh attempt conclusion jobs ns =>
+            simp only at h
+            split at h
             · next hok =>
-              simp only [Bool.or_eq_true, bne_iff_ne, ne_eq, not_or, Decidable.not_not] at hid
-              simp only [GateRun.rerunnable, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq,
-                Bool.not_eq_true', List.contains_iff_mem, List.any_eq_true,
-                List.any_eq_false] at hok
-              obtain ⟨hj, ⟨⟨⟨⟨hst, hco⟩, hat⟩, ⟨m, hm, hmc⟩⟩, hto⟩⟩ := hok
-              exact ⟨c, y, rfl, hs, hc, rfl, hid.1, hid.2, hj, hst, hco, hat, ⟨m, hm, hmc⟩,
+              simp only [GateRun.checkId, GateRun.head, Bool.or_eq_true, bne_iff_ne, ne_eq, not_or,
+                Decidable.not_not] at hid
+              simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq, Bool.not_eq_true',
+                List.contains_iff_mem, List.any_eq_true, List.any_eq_false] at hok
+              obtain ⟨⟨⟨⟨hj, hco⟩, hat⟩, ⟨m, hm, hmc⟩⟩, hto⟩ := hok
+              obtain ⟨rfl, rfl⟩ := hid
+              subst hco
+              exact ⟨c, attempt, jobs, ns, rfl, hs, hc, rfl, hj, hat, ⟨m, hm, hmc⟩,
                 fun m hm => by simpa using hto m hm⟩
             · cases h
   | _ => rw [hg] at h; cases h

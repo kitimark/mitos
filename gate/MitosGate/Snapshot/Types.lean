@@ -11,18 +11,19 @@ structure Protection where
   strict : Bool
   checks : List String
 
-/-- The run of a cancelled `gate` check, read again: `repos/{repo}/actions/runs/{run}` for the run
-that the check's `details_url` names (`check` is that check's id), the ids of the jobs of the run's
-latest attempt, and the annotations of each of those jobs that concluded cancelled. While the run is
-not completed, `jobs` and `notes` are not read and stay empty. -/
-structure GateRun where
-  check : Nat
-  head : Sha
-  status : String
-  conclusion : String
-  attempt : Nat
-  jobs : List Nat
-  notes : List String
+inductive GateRun where
+  | running (checkId : Nat) (head : Sha) (attempt : Nat)
+  | completed (checkId : Nat) (head : Sha) (attempt : Nat) (conclusion : String) (jobs : List Nat)
+      (cancelledAnnotations : List String)
+
+def GateRun.checkId : GateRun → Nat
+  | .running c .. | .completed c .. => c
+
+def GateRun.head : GateRun → Sha
+  | .running _ h _ | .completed _ h .. => h
+
+def GateRun.attempt : GateRun → Nat
+  | .running _ _ a | .completed _ _ a .. => a
 
 structure Global where
   repo : String
@@ -31,8 +32,6 @@ structure Global where
   stacked : Option (List Nat)
   issueRead : Bool
   provenance : Option (List Provenance.PullFact) := none
-  /-- The run of a pull request's newest `gate` check, read again where that check concluded
-  cancelled. A pull request missing here has no such read. -/
   gateRuns : List (Pr × GateRun) := []
 
 def Global.gateRun (g : Global) (n : Pr) : Option GateRun := g.gateRuns.lookup n

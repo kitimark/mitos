@@ -146,15 +146,13 @@ def SpecMergeNamesItsCommit : Prop :=
       ∃ arg s, arg ≠ [] ∧ Speech.ownerLines c.body.toList = .ok [.land arg] ∧
         Speech.resolve (ctx g p r).known arg = some s ∧ (obs g p r x).carries s = true
 
-/-- A re-run of the front names a run read again at the newest `gate` check's latest attempt,
-completed and cancelled by someone below its third attempt, with no job of it timed out. -/
 def RerunHasAnAttemptLeft : Prop :=
   ∀ g p r x main q e pr h, Land.next q = some (e, obs g p r x) → Land.write main q = .rerun pr h →
-    ∃ y, g.gateRun p.number = some y ∧ y.head = p.head ∧ y.status = "completed" ∧
-      y.conclusion = "cancelled" ∧ y.attempt < rerunLimit ∧ (∃ m ∈ y.notes, cancelledBy m = true) ∧
-      ∀ m ∈ y.notes, timedOut m = false
+    ∃ checkId attempt jobs cancelledAnnotations,
+      g.gateRun p.number = some (.completed checkId p.head attempt "cancelled" jobs cancelledAnnotations) ∧
+      attempt < rerunLimit ∧ (∃ m ∈ cancelledAnnotations, cancelledBy m = true) ∧
+      ∀ m ∈ cancelledAnnotations, timedOut m = false
 
-/-- A cancelled `gate` at its re-run limit writes no re-run. -/
 def NoRerunAtTheLimit : Prop :=
   ∀ g p r x main q e y, Land.next q = some (e, obs g p r x) → g.gateRun p.number = some y →
     rerunLimit ≤ y.attempt → ∀ pr h, Land.write main q ≠ .rerun pr h
@@ -169,14 +167,15 @@ theorem rerunHasAnAttemptLeft : RerunHasAnAttemptLeft := by
   rw [hn] at hn'
   cases hn'
   rw [obs_gate] at hg
-  obtain ⟨_, y, -, -, -, hy, -, hh, -, hs, hc, ha, hm, ht⟩ := cancelledGateMayBeRerun _ _ _ hg
-  exact ⟨y, hy, hh, hs, hc, ha, hm, ht⟩
+  obtain ⟨c, attempt, jobs, ns, -, -, -, hy, -, ha, hm, ht⟩ := cancelledGateMayBeRerun _ _ _ hg
+  exact ⟨c.id, attempt, jobs, ns, hy, ha, hm, ht⟩
 
 theorem noRerunAtTheLimit : NoRerunAtTheLimit := by
   intro g p r x main q e y hn hy hl pr h hw
-  obtain ⟨y', hy', -, -, -, ha, -⟩ := rerunHasAnAttemptLeft g p r x main q e pr h hn hw
+  obtain ⟨_, attempt, _, _, hy', ha, -⟩ := rerunHasAnAttemptLeft g p r x main q e pr h hn hw
   rw [hy] at hy'
   cases hy'
+  simp only [GateRun.attempt] at hl
   omega
 
 theorem newestOwner_append_spoke (ws : List Word) (n : Nat) :
