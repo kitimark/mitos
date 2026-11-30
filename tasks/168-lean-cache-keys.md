@@ -39,7 +39,7 @@ Choices, and where they leave the Nov 11 note:
 - Land does not call the setup action. The action also installs bubblewrap and can save. Land keeps two `actions/cache/restore` steps, the bare SHA with no version comment (LandPins matches the `uses` string), then the existing install scripts. `placementOk` still sees no step `if` in land.yml.
 - The workflow `rm -rf .lake/cheats .lake/mutants` with `if: always()` stays immediately after the action in the four CI jobs and in nightly `full`. The action does the same `rm` with `if: always()`, so canary (no workflow `rm`) is covered and a failed cache step still deletes the logs. Duplicate `rm` is intentional.
 - Nightly is not edited. `full` and canary call the action with `save` at its default; their event is `schedule` or `workflow_dispatch`, so the action restores and does not save. `diff` already passes `cache: "false"`. Setting nightly `full` to `cache: "false"` is left to that workflow's owner.
-- The bubblewrap `.deb` step stays `actions/cache` (save on a miss). Its key is the pin, not a per-commit Lean key. It is now on the same SHA. The cache-key test ignores it.
+- The bubblewrap `.deb` step stays `actions/cache` (save on a miss). Its key is the pin, not a per-commit Lean key. It is now on the same SHA. The block scanner ignores that key. The action parser still refuses a `restore-keys` input on it, in any letter case, because it is not a lake step.
 
 ## Measured
 
@@ -53,6 +53,6 @@ One run: `checks` of push run 46299547678, head `c452243`, job 141461057961, the
 
 ## Done when
 
-- [x] `cache-key.test.sh` passes locally. The cleanup step and the elan `restore-keys` ban are read with PyYAML. A commented-out cleanup step, `run: "true"` with the real command only in a comment, and the quoted, spaced, and explicit-key spellings of `restore-keys` on both elan steps are rejected.
+- [x] `cache-key.test.sh` passes locally. PyYAML requires the cleanup step to equal `{name: "Drop restored cheat and mutant logs", if: "always()", shell: "bash", run: "rm -rf .lake/cheats .lake/mutants"}` and to sit immediately after the last `lake-` cache step. Every `actions/cache` step except the two lake steps refuses a `with` key equal to `restore-keys` in any letter case. Fixtures reject a commented-out step, `run: "true"`, `if: success() # if: always()`, `shell: true {0}`, `working-directory: /tmp`, the step moved above the cache steps, and the quoted, spaced, explicit, and mixed-case spellings of `restore-keys` on both elan steps.
 - [ ] `mitos-gate workflow pins` and `gate/cache-logs-test.sh` pass in CI (no local toolchain or `mitos-gate` binary). Round 1: the real `land.yml` matched `LandPins`. Shard 0 failed because the path mutation still searched for the old block-scalar line `            ~/.elan`. The elan path is the plain scalar `path: ~/.elan`.
 - [x] run-log record written
