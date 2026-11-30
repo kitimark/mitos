@@ -30,4 +30,6 @@ For items 5–7, main already refused primary tags and repeated chomping/indenta
 
 For item 8, both quantifier macro spellings enter the vendor inventory. The plugin ban ratchet and its corpus live outside the YAML handoff. No plugin macro execution is claimed. All three supplemental guard gaps in the issue comment remained on main.
 
-For item 9, GA-Y3's 19 modules, 20 manifest rows and nine startup lines describe its original pin. The current import closure at `37d8025` has 21 modules and 22 manifest rows. P2-011's Build section records the toolchain bump, but its initial path lists omit changes including the vendor files and provenance scripts, the seam and workflow fixtures, the scorer, and the Watch order-lemma edits. The actual path list can be read with `git diff --name-only 45ab458^ b949dd2`. These historical files are outside the handoff.
+The module ownership and exported-type rules here supersede the namespace wording under “Proofs and audit” in GA-Y2-yaml-read. The scanner handles repeated indicators at this pin.
+
+For item 9, GA-Y3's 19 modules, 20 manifest rows and nine startup lines describe its original pin. The current import closure at `37d8025` has 21 modules and 22 manifest rows. P2-011's Build section records the toolchain bump, but its initial path lists omit changes including the vendor files and provenance scripts, the seam and workflow fixtures, the scorer, and the Watch order-lemma edits. The merged PR changed 49 paths, listed by `git diff --name-only 8ae9b45 a39c9d0`. These historical files are outside the handoff.
