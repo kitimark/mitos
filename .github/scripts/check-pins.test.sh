@@ -45,6 +45,49 @@ err=$("$script" --dependabot "$work/nodep" 2>&1) || st=$?
 printf '%s\n' "$err" | grep -qF 'no github-actions entry' || fail "dependabot miss was not named: $err"
 ok "dependabot without github-actions is refused"
 
+mkdir -p "$work/depcom/.github"
+printf '%s\n' '# - package-ecosystem: github-actions' >"$work/depcom/.github/dependabot.yml"
+st=0
+err=$("$script" --dependabot "$work/depcom" 2>&1) || st=$?
+[ "$st" -eq 1 ] || fail "a commented ecosystem exited $st"
+printf '%s\n' "$err" | grep -qF 'no github-actions entry' || fail "a commented ecosystem was not named: $err"
+ok "a commented github-actions line is refused"
+
+mkdir -p "$work/dep-src" "$work/depsym/.github"
+printf '%s\n' '  - package-ecosystem: github-actions' >"$work/dep-src/dependabot.yml"
+ln -s "$work/dep-src/dependabot.yml" "$work/depsym/.github/dependabot.yml"
+st=0
+err=$("$script" --dependabot "$work/depsym" 2>&1) || st=$?
+[ "$st" -eq 1 ] || fail "a symlinked dependabot.yml exited $st"
+printf '%s\n' "$err" | grep -qF 'dependabot.yml is missing' || fail "a symlinked dependabot.yml was not named: $err"
+ok "a symlinked dependabot.yml is refused"
+
+mkdir -p "$work/yaml/.github/workflows" "$work/link-src" "$work/link/.github/workflows" \
+  "$work/action/.github/workflows" "$work/action/.github/actions/evil"
+printf '%s\n' "      - uses: actions/checkout@${sha} # v7.0.1" >"$work/yaml/.github/workflows/t.yml"
+printf '%s\n' '      - uses: actions/checkout@v4' >"$work/yaml/.github/workflows/bad.yaml"
+st=0
+err=$("$script" --scan "$work/yaml" 2>&1) || st=$?
+[ "$st" -eq 1 ] || fail "a .yaml workflow exited $st"
+printf '%s\n' "$err" | grep -qF 'actions/checkout@v4' || fail "a .yaml workflow was not named: $err"
+ok "a .yaml workflow beside a pin is refused"
+
+printf '%s\n' "      - uses: actions/checkout@${sha} # v7.0.1" >"$work/link-src/ok.yml"
+ln -s "$work/link-src/ok.yml" "$work/link/.github/workflows/t.yml"
+st=0
+err=$("$script" --scan "$work/link" 2>&1) || st=$?
+[ "$st" -eq 1 ] || fail "a symlinked workflow exited $st"
+printf '%s\n' "$err" | grep -qF 'symlink' || fail "a symlinked workflow was not named: $err"
+ok "a symlinked workflow is refused"
+
+printf '%s\n' "      - uses: actions/checkout@${sha} # v7.0.1" >"$work/action/.github/workflows/t.yml"
+printf '%s\n' '      - uses: actions/checkout@v4' >"$work/action/.github/actions/evil/action.yaml"
+st=0
+err=$("$script" --scan "$work/action" 2>&1) || st=$?
+[ "$st" -eq 1 ] || fail "an action.yaml exited $st"
+printf '%s\n' "$err" | grep -qF 'actions/checkout@v4' || fail "an action.yaml was not named: $err"
+ok "an action.yaml beside a pin is refused"
+
 "$script" --self-test >/dev/null
 ok "self-test"
 
@@ -62,6 +105,52 @@ err=$(cd "$root" && EVENT_NAME=pull_request BASE_REF=not-a-real-branch-167 "$scr
 [ "$st" -eq 1 ] || fail "a missing base exited $st"
 printf '%s\n' "$err" | grep -qF 'merge-base failed' || fail "a missing base was not named: $err"
 ok "a failed merge-base on a pull request is refused"
+
+mkdir -p "$work/bin"
+cat >"$work/bin/git" << 'EOF'
+#!/bin/sh
+printf '%s\n' "$*" >>"${GIT_WRAP_LOG:?}"
+if [ "$1" = ls-remote ]; then
+  exit 2
+fi
+if [ "$1" = diff ] && [ "${GIT_WRAP_DIFF:-}" = fail ]; then
+  exit 2
+fi
+exec /usr/bin/git "$@"
+EOF
+chmod +x "$work/bin/git"
+
+refuse_ref() {
+  local ref=$1 log=$work/git.log
+  : >"$log"
+  st=0
+  err=$(cd "$root" && GIT_WRAP_LOG="$log" PATH="$work/bin:$PATH" \
+    EVENT_NAME=pull_request BASE_REF="$ref" "$script" 2>&1 >/dev/null) || st=$?
+  [ "$st" -eq 1 ] || fail "BASE_REF $ref exited $st"
+  printf '%s\n' "$err" | grep -qF 'BASE_REF is not a branch name' \
+    || fail "BASE_REF $ref was not named: $err"
+  [ ! -s "$log" ] || fail "BASE_REF $ref ran git: $(cat "$log")"
+}
+refuse_ref 'main/../other'
+refuse_ref '--upload-pack=x'
+ok "a BASE_REF that is not a branch name is refused before git"
+
+: >"$work/git.log"
+st=0
+err=$(cd "$root" && GIT_WRAP_LOG="$work/git.log" GIT_WRAP_DIFF=fail PATH="$work/bin:$PATH" \
+  EVENT_NAME=pull_request BASE_REF=main "$script" 2>&1 >/dev/null) || st=$?
+[ "$st" -eq 1 ] || fail "a failed diff exited $st"
+printf '%s\n' "$err" | grep -qF 'diff failed' || fail "a failed diff was not named: $err"
+ok "a diff that cannot be read is refused"
+
+: >"$work/git.log"
+st=0
+err=$(cd "$root" && GIT_WRAP_LOG="$work/git.log" PATH="$work/bin:$PATH" \
+  EVENT_NAME=pull_request BASE_REF=main "$script" 2>&1 >/dev/null) || st=$?
+[ "$st" -eq 1 ] || fail "a missing lookup exited $st"
+printf '%s\n' "$err" | grep -qF 'has no commit' || fail "a missing lookup was not named: $err"
+grep -q ls-remote "$work/git.log" || fail "a pull request did not look up the changed pins"
+ok "a pull request looks up each changed pin"
 
 "$script" --resolve-value "actions/checkout@${sha} # v7.0.1"
 ok "lightweight tag v7.0.1 resolves through its own line"
@@ -147,8 +236,16 @@ grep -Eq '^[[:space:]]+if:' "$work/pin-step" && fail "the pin step is conditiona
 grep -q 'continue-on-error' "$work/pin-step" && fail "the pin step hides a failure"
 grep -qFx "          BASE_REF: \${{ github.base_ref }}" "$work/pin-step" \
   || fail "the pin step does not pass BASE_REF"
+grep -qFx "          EVENT_NAME: \${{ github.event_name }}" "$work/pin-step" \
+  || fail "the pin step does not pass EVENT_NAME"
 ok "gate runs the pin check first after checkout"
 
-grep -qFx '        run: .github/scripts/check-pins.test.sh' "$wf" \
+awk '
+  /^      - name: An unpinned action fails the pin check$/ { p = 1 }
+  p && /^      - / && !/^      - name: An unpinned/ { exit }
+  p { print }
+' "$wf" >"$work/pin-test-step"
+grep -qFx '        run: .github/scripts/check-pins.test.sh' "$work/pin-test-step" \
   || fail "checks does not run the pin test"
+grep -q 'continue-on-error' "$work/pin-test-step" && fail "the pin test hides a failure"
 ok "checks runs the failing case"

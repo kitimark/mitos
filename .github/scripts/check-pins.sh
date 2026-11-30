@@ -80,6 +80,7 @@ self_test() {
   expect_fail tag '      - uses: actions/checkout@v4' '@v4'
   expect_fail short '      - uses: actions/checkout@3d3c42e' '@3d3c42e'
   expect_fail bare "      - uses: actions/checkout@${sha}" "@${sha}"
+  expect_fail short_tag "      - uses: actions/checkout@${sha} # v7" '# v7'
   expect_fail upper "      - uses: actions/checkout@${upper} # v7.0.1" "@${upper}"
   expect_fail docker '      - uses: docker://alpine:3.8' 'docker://alpine:3.8'
   expect_fail quotes "      - uses: \"actions/checkout@${sha} # v7.0.1\"" "\"actions/checkout@"

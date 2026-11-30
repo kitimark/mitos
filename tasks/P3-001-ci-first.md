@@ -65,7 +65,7 @@ types: none in Lean. The shell contract is in "The contract later rows rely on".
 
 statements: none (tooling task). The fixtures below pin each rule.
 
-reuse: `actions/cache/restore@v4` (as `checks`, `gate-tests` and `cheat-shard` use it), the setup
+reuse: `actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0` (as `checks`, `gate-tests` and `cheat-shard` use it; #167 replaced `@v4`), the setup
 action (as nightly uses it), the stray-file checks that `accept-plugins.sh` already has, and jq
 (already in every workflow image).
 
@@ -187,7 +187,7 @@ deferrals:
   setup action with `cache: restore`, as #168 planned. It frees about 2.5 million of the YAML
   reader's line-work budget (measured on the sketch: 13721017 to 11264146). It edits
   `gate/cache-logs-test.sh` and `gate/cache-logs-mutations.py`, whose predecessor pins name
-  `actions/cache/restore@v4`.
+  `actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9`.
 - From this row to a follow-up issue: a second `restore-keys` fallback (`lean-`), so that a key
   change restores the last cache instead of starting cold. It edits `cache-key.test.sh` and
   LandPins.

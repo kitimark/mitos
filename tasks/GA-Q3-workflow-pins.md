@@ -11,6 +11,8 @@ escalation: hint → automation → stronger model → pair → split → revisi
 
 ## Design
 
+library: none applies: this edit only records the action pins #167 replaced, and adds no definition
+
 The user asked to adopt L4YAML on [#336](https://github.com/kitimark/mitos/pull/336) using
 architect and related principles, then no-comments and review catch-up. #455 already replaced
 the placement scanner. This round moves the remaining workflow pins, including #366 and
@@ -111,12 +113,15 @@ still refuse; no reader rule or placement policy is widened.
 
 ### Current review corrections
 
-The four producer actions use independently verified release identities: checkout v4.4.0
+The four producer actions used these release identities before #167: checkout v4.4.0
 `11d5960a326750d5838078e36cf38b85af677262`; cache/restore v4.3.0
 `0057852bfaa89a56745cba8c7296529d2fc39830`; both upload-artifact v4.6.2 steps
-`ea165f8d65b6e75b540449e92b4886f43607fa02`. Official tag objects and restore action metadata
-were read before applying them. This is #167's bounded parent blocker, not its broad upgrade
-or Dependabot rollout. Policy expected constants are independent from the workflow under test.
+`ea165f8d65b6e75b540449e92b4886f43607fa02`. #167 replaced them with checkout v7.0.1
+`3d3c42e5aac5ba805825da76410c181273ba90b1`, cache/restore v6.1.0
+`55cc8345863c7cc4c66a329aec7e433d2d1c52a9`, and upload-artifact v7.0.2
+`cf430e030ddbb5b0abf93d22962f4752f3646cd9`. Official tag objects and restore action metadata
+were read before applying the earlier identities. This record is #167's bounded parent blocker,
+not its Dependabot rollout. Policy expected constants are independent from the workflow under test.
 
 Fixture 12 adds four spaces to its original INPUT line, then asserts exactly
 `jobs.placement-fixture.env.INPUT` is the intended text. It remains accepted, paired with a

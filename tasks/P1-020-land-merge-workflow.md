@@ -30,6 +30,9 @@ escalation: hint → automation → stronger model → pair → split → revisi
   "Decisions on what the amendment did not check".
 
 ## Design
+
+library: none applies: this edit only records the checkout pin #167 replaced, and adds no definition
+
 Written once at plan time and amended in place. `touches` and `must_not_touch` above are its file
 lists. The sketches below were checked on 15 Nov against `main` at 2277138 (#312's shadow change
 included): every Lean sketch builds with `lake build` or
@@ -113,7 +116,8 @@ reuse:
   `Shadow.lacks` and `Shadow.Clause` for the "Stopped:" clauses.
 - `Snapshot.reviewsSpeak`, including its shared `speaks`/`counts`/matching-post rules, and both
   SnapshotCli review-route decoders in the shadow. There is one review predicate and two users.
-- `land-protection.yml`'s pins: `actions/checkout@11d5960…` (v4.4.0) and
+- `land-protection.yml`'s pins: `actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1`
+  (v7.0.1; #167 replaced `11d5960…` v4.4.0) and
   `actions/create-github-app-token@d72941d…` (v1.12.0).
 - `update-prs.yml`'s environment `trusted`, `vars.PR_UPDATER_APP_ID`, `secrets.PR_UPDATER_APP_KEY`.
 - `land-decide.test.sh`'s stub `gh`, which each new test copies, and its block extractors, which
@@ -604,7 +608,7 @@ jobs:
     outputs:
       outcome: ${{ steps.apply.outputs.outcome }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: .github/scripts
           persist-credentials: false
@@ -640,7 +644,7 @@ jobs:
       contents: read
       pull-requests: write
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: .github/scripts
           persist-credentials: false
@@ -669,7 +673,7 @@ jobs:
           permission-pull-requests: write   # gh pr list, edit and comment, the needs-rebase label
           permission-workflows: write       # a branch that edits .github/workflows/
 
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 ```
 
 No `permission-issues`: the app has none (Contents, Pull requests and Workflows write from PR #13,
