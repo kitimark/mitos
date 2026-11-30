@@ -3,6 +3,7 @@ import Lean.Compiler.ExternAttr
 import Lean.Compiler.ImplementedByAttr
 import Lean.Compiler.InitAttr
 import Lean.Util.Recognizers
+import MitosGate.CtorIdx
 import MitosGate.Watch.Time
 import MitosGate.Watch.Route
 import MitosGate.Watch.Voice
@@ -32,10 +33,15 @@ def otherCode (env : Environment) (n : Name) (c : ConstantInfo) : CoreM (List St
   let total := (Compiler.isUnsafeRecName? n).map fun p =>
     (env.find? p).any (· matches .defnInfo { safety := .safe, .. })
   let made := c.isPartial && (← findDeclarationRanges? n).isNone
-  return (if c.isUnsafe then ["unsafe"] else []) ++
+  let impl := Compiler.getImplementedBy? env n
+  let byLean ← match n, impl with
+    | .str p "_impl", none => CtorIdx.generatedCtorIdxImpl env p n
+    | _, some t => CtorIdx.generatedCtorIdxImpl env n t
+    | _, none => pure false
+  return (if c.isUnsafe && !byLean then ["unsafe"] else []) ++
     (if total == some false then ["the body of a partial definition"] else []) ++
     (if total == some true && !made then ["a compiled body written by hand"] else []) ++
-    ((Compiler.getImplementedBy? env n).toList.map (s!"implemented_by {·}")) ++
+    (if byLean then [] else impl.toList.map (s!"implemented_by {·}")) ++
     (if (getExternAttrData? env n).isSome then ["extern"] else []) ++
     (if (getInitFnNameFor? env n).isSome || isIOUnitInitFn env n then ["init"] else [])
 
