@@ -587,8 +587,8 @@ for n in 45 21; do
   if [ -n "$opener_at" ] && [ -n "$dash_at" ] && [ "$opener_at" -gt "$dash_at" ]; then pass "candidate $n opener is read in round 2"
   else fail "candidate $n opener read: $(grep -n "issues/$n" "$work/calls")"; fi
 done
-if grep -q 'hook_timeout_s=15 fetch_rounds=2 fetch_timeout_s=3 fetch_kill_s=1' "$hook" &&
-    grep -q 'provenance_calls=2 provenance_timeout_s=1 provenance_kill_s=1' "$hook"; then pass "the opener read keeps two fetch rounds and the budget"
+if grep -qxF 'hook_timeout_s=15 fetch_rounds=2 fetch_timeout_s=3 fetch_kill_s=1' "$hook" &&
+    grep -qxF 'candidates_timeout_s=1 carry_timeout_s=3 provenance_kill_s=1' "$hook"; then pass "the opener read keeps two fetch rounds and the budget"
 else fail "the hook budget changed"; fi
 if grep -q -e "pulls/60/" -e "$H60" "$work/calls"; then fail "another account got calls"; else pass "another account gets no calls"; fi
 # shellcheck disable=SC2016
@@ -1372,10 +1372,15 @@ base=$(g rev-parse main)
 jq -Rn '[inputs | split(" ")] | [reverse | map({before:.[0], after:.[1], activity_type:"force_push",
   actor:{login:"mitos-pr-updater[bot]"}, timestamp:"2026-11-18T07:00:00Z"})]' <"$work/pushes" >"$work/activity-45.json"
 jq -RnSc '[inputs | split(" ")[0]] as $heads | {version:1,repository:"acme/widgets",pulls:[{number:45,
-  author:{head:$heads[0],provider:"openai",actor:"builder",actualModel:null},
   verdicts:[$heads | to_entries[] | {head:.value,provider:"claude",actor:"reviewer",actualModel:"claude-opus-4-6",
     effort:"xhigh",result:"pass",order:(.key+1),evidence:"https://github.com/acme/widgets/pull/45#v\(.key)"}]}]}' \
   <"$work/pushes" >"$work/facts.json"
+codex='{"slug":"chatgpt-codex-connector"}'
+jq -n --argjson app "$codex" '{number:45,user:{login:"kitimark"},performed_via_github_app:$app}' >"$work/opener-45.json"
+read -r first _ <"$work/pushes"
+jq -n --argjson app "$codex" --arg h "$first" --arg f "$footer" '[[{id:4501,user:{login:"kitimark"},
+  performed_via_github_app:$app,created_at:"2026-11-18T07:00:00Z",updated_at:"2026-11-18T07:00:00Z",
+  body:("```mitos-protocol\n" + ({v:1,kind:"author",task:45,head:$h} | tojson) + "\n```" + $f)}]]' >"$work/thread-ic-45.json"
 publish_carry() {
   "$bin" provenance render acme/widgets "$1" >"$work/block"
   jq -n --rawfile body "$work/block" '{number:586,title:"Provenance record",state:"open",user:{login:"kitimark"},body:$body}' >"$work/dash.json"
