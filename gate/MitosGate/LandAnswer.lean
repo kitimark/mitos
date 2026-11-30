@@ -234,8 +234,6 @@ def HandoffIsThePlannedMerge : Prop :=
       e.lander = .owner ∧ e.mark.said = 2 * x.approval ∧ newestOwner o.words = some (.ownerLand e.mark) ∧
       x.requiresSpec = (o.paths.map (·.any Snapshot.specPath)).getD true
 
-/-- `land-decide.sh` hands `apply` only a merge: the handoff is the merge the run writes, pinned to
-the `main` it read, and a push or a re-run hands nothing. -/
 def HandoffIsTheWrittenMerge : Prop :=
   ∀ main q x, handoff q = some x → write main q = .merge x.pr x.head main
 

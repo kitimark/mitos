@@ -287,18 +287,9 @@ inductive Plan
   | merge (pr : Pr) (head : Sha)
   deriving DecidableEq
 
-/-- The one write a run of `land` makes, pinned to what the run read. `onto` is the `main` the
-snapshot read, `none` when it named none, and `apply` makes no write it cannot pin. Until the agent
-lane joins the plan, `land.sh` merges and re-runs for an agent's entry, so only an owner's entry is
-merged or re-run here. -/
 inductive Write
-  /-- `git push --force-with-lease=refs/heads/<ref>:<expect> origin <replay>:refs/heads/<ref>`,
-  only while `main` is `onto`. -/
   | push (pr : Pr) (expect replay : Sha) (onto : Option Sha)
-  /-- `PUT …/pulls/<pr>/merge` with `merge_method=rebase` and `sha=<head>`; strict protection
-  refuses a head that is no longer on `onto`'s tip. -/
   | merge (pr : Pr) (head : Sha) (onto : Option Sha)
-  /-- `POST …/actions/runs/<run>/rerun-failed-jobs` for the cancelled `gate` at `head`. -/
   | rerun (pr : Pr) (head : Sha)
   | idle
   deriving DecidableEq
@@ -327,7 +318,6 @@ def Write.pr? : Write → Option Pr
   | .push p _ _ _ | .merge p _ _ | .rerun p _ => some p
   | .idle => none
 
-/-- The write without its pin and without a re-run, as the readers of a push or a merge name it. -/
 def plan (q : Queue) : Plan := (write none q).plan
 
 def pushed (r : Sha) (o : Obs) : Obs :=
@@ -551,15 +541,10 @@ def CriticalCoverIsAnOpusPassOrWordingOnly : Prop :=
 
 /-! ### The write: one a run, pinned, and every landable front of the owner's lane has one -/
 
-/-- What `gate` still owes the line: a run GitHub will finish, whose end starts `land` again. -/
 def owed : Gate → Bool
   | .pending | .missing => true
   | _ => false
 
-/-- R2, for the owner's lane. If an owner's entry can land, the run writes, or the next entry is on
-`main`'s tip and waits for a `gate` run that GitHub owes. A skipped `gate` is the one exception:
-it stays in line (`Fixture.aSkippedGateAtTheFrontWritesNothing`), and its end wakes an agent
-(`SkippedGateWakesAnAgent`). -/
 def Progress : Prop :=
   ∀ main q, (∃ x ∈ q, landable x = true ∧ x.1.lander = .owner) →
     write main q ≠ .idle ∨
@@ -571,32 +556,24 @@ def SkippedGateWakesAnAgent : Prop :=
     wakeOf os (.gateDone o.pr .skipped) = .orchestrator ∨
       wakeOf os (.gateDone o.pr .skipped) = .lander o.pr
 
-/-- R3, and `PushOnlyNext` for the write. Every push names the `main` the run read, the head it read
-and a replay that keeps the content, so the lease and the base check compare something exact. -/
 def PushIsPinned : Prop :=
   ∀ main q p s r m, write main q = .push p s r m →
     m = main ∧ ∃ e o, next q = some (e, o) ∧ landable (e, o) = true ∧ o.pr = p ∧ s = o.head ∧
       o.base = .clean r ∧ o.keeps r = true
 
-/-- `NoEntryNoPush` for the write: no push, merge or re-run names a pull request with no entry. -/
 def NoEntryNoWrite : Prop :=
   ∀ main q p, (∀ x ∈ q, x.2.pr = p → x.1.valid x.2 = false) → (write main q).pr? ≠ some p
 
-/-- `OneLandingAtATime` for the write: while an entry is on `main`'s tip, a push is written only for
-an owner's entry ahead of an agent's landing. -/
 def OnePushAtATime : Prop :=
   ∀ main q x, x ∈ q → landable x = true → x.2.base = .current →
     ∀ p s r m, write main q = .push p s r m →
       ∃ e o, next q = some (e, o) ∧ e.lander = .owner ∧ x.1.lander ≠ .owner
 
-/-- `PushIsNotRepeated` for the write: once its replay is pushed, an entry is still landable, and no
-write pushes it again. -/
 def WrittenPushIsNotRepeated : Prop :=
   ∀ main q (e : Entry) (o : Obs) (r : Sha), landable (e, o) = true → o.base = .clean r →
     (∀ v ∈ o.verdicts, v.head ≠ r) → landable (e, pushed r o) = true ∧
       ∀ p s r' m, write main q = .push p s r' m → next q ≠ some (e, pushed r o)
 
-/-- `PlannedMergeIsGated` for the write, pinned to the `main` the run read. -/
 def WrittenMergeIsGated : Prop :=
   ∀ main q p h m, write main q = .merge p h m →
     m = main ∧ ∃ e o, next q = some (e, o) ∧ o.pr = p ∧ h = o.head ∧ o.base = .current ∧
@@ -610,35 +587,31 @@ def RerunIsTheFrontsCancelledGate : Prop :=
     ∃ e o, next q = some (e, o) ∧ landable (e, o) = true ∧ e.lander = .owner ∧ o.pr = p ∧
       h = o.head ∧ o.base = .current ∧ o.gate = .cancelled
 
-/-- `NextIgnoresListingOrder` for the write. -/
 def WriteIgnoresListingOrder : Prop :=
   ∀ main (q q' : Queue), q.Perm q' → (q.map fun x => placeOf x.1 x.2).Nodup →
     write main q = write main q'
 
-/-- R4. A conflicting replay leaves the line and does not block it. -/
 def ConflictLeavesTheLine : Prop :=
   ∀ q (x : Entry × Obs), x ∈ q → x.2.base = .conflict →
     next q ≠ some x ∧ ((∃ y ∈ q, landable y = true) → ∃ z, next q = some z ∧ z.2.base ≠ .conflict)
 
-/-- R5. No wait cycle: in one snapshot every waiting pull request waits on the same one, and that
-one waits on no pull request. -/
 def NoWaitCycle : Prop :=
   ∀ me q (o o' : Obs) a b, step me q o = .wait a → o'.pr = a → step me q o' ≠ .wait b
 
-/-- The one assumption about a push: GitHub's compare-and-swap on a ref. -/
+namespace GitHubModel
+
 def leasePush (live expect new : Sha) : Option Sha := if live = expect then some new else none
 
-/-- R6. A leased push never drops a push it did not read, and of two pushes from one read only the
-first lands. It is the model the executor's test pins; Lean does not prove GitHub keeps it. -/
 def LeaseSerializes : Prop :=
   (∀ live expect new r, leasePush live expect new = some r → live = expect ∧ r = new) ∧
     ∀ h r1 r2, r1 ≠ h → leasePush h h r1 = some r1 ∧ leasePush r1 h r2 = none
 
-/-- R7. Once its merge is observed, no write names that pull request: a merged pull request is
-closed, so not `updatable`, or its head is already on `main`. -/
+end GitHubModel
+
+def Obs.mergeObserved (o : Obs) : Prop := o.updatable = false ∨ o.base = .mergedMain
+
 def MergeIsNotRepeated : Prop :=
-  ∀ main q p, (∀ x ∈ q, x.2.pr = p → x.2.updatable = false ∨ x.2.base = .mergedMain) →
-    (write main q).pr? ≠ some p
+  ∀ main q p, (∀ x ∈ q, x.2.pr = p → x.2.mergeObserved) → (write main q).pr? ≠ some p
 
 theorem next_landable {q : Queue} {x : Entry × Obs} (h : next q = some x) : landable x = true := by
   induction q generalizing x with
@@ -840,7 +813,6 @@ theorem write_of_none (main : Option Sha) {q : Queue} (hn : next q = none) :
     write main q = .idle := by
   simp only [write, hn]
 
-/-- One decision: `main` changes only the pin, and `plan` reads the same write. -/
 theorem plan_eq (main : Option Sha) (q : Queue) : plan q = (write main q).plan := by
   show (write none q).plan = (write main q).plan
   cases hn : next q with
@@ -1895,8 +1867,6 @@ theorem next_owner {q : Queue} {e : Entry} {o : Obs} (hn : next q = some (e, o))
     simp only [before, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hb
     omega
 
-/-- R2, proved. It rules out a landable front with no actor: on 29 Nov 2026 the front waited for a
-replay push from 10:49 to 19:02 that nobody made (`Fixture.placeRulePlansThe716Push`). -/
 theorem progress : Progress := by
   intro main q h
   obtain ⟨⟨e, o⟩, hn⟩ := stuckDoesNotBlock q (by
@@ -1966,8 +1936,6 @@ theorem writeIgnoresListingOrder : WriteIgnoresListingOrder := by
   unfold write
   rw [nextIgnoresListingOrder q q' hp hn]
 
-/-- R4, proved. Pinned by `Fixture.after716The714ConflictLeavesTheLine`, the state of 19:12:57 on
-29 Nov 2026. -/
 theorem conflictLeavesTheLine : ConflictLeavesTheLine := by
   intro q x _ hc
   refine ⟨fun hn => ?_, fun h => ?_⟩
@@ -1990,29 +1958,26 @@ theorem step_wait {me : Teammate} {q : Queue} {o : Obs} {a : Pr} (h : step me q 
       · rw [h1] at h; cases h; exact ⟨n, g, hn, rfl⟩
       · rcases h1 with ⟨_, _, _, h1⟩ | ⟨_, _, _, h1⟩ | h1 | h1 <;> rw [h1] at h <;> cases h
 
-/-- R5, proved. It rules out the reading of 29 Nov 2026 that "#714 waits for #716 and #716 waits
-for #714": in one snapshot that is never both true. -/
 theorem noWaitCycle : NoWaitCycle := by
   intro me q o o' a b h ho'
   obtain ⟨n, g, hn, hp⟩ := step_wait h
   exact nextNeverWaits me q o' n g b hn (by rw [hp, ho'])
 
-theorem leaseSerializes : LeaseSerializes := by
+theorem GitHubModel.leaseSerializes : GitHubModel.LeaseSerializes := by
   refine ⟨fun live expect new r h => ?_, fun h r1 r2 hne => ?_⟩
-  · simp only [leasePush] at h
+  · simp only [GitHubModel.leasePush] at h
     split at h
     · cases h; exact ⟨by assumption, rfl⟩
     · cases h
-  · simp [leasePush, hne]
+  · simp [GitHubModel.leasePush, hne]
 
 theorem mergeIsNotRepeated : MergeIsNotRepeated := by
   intro main q p hq h
   obtain ⟨e, o, hn, hl, hp⟩ := write_names h
-  rcases hq (e, o) (next_mem hn) hp with hu | hm
-  · simp only at hu
-    simp [landable, Entry.valid, Obs.eligibleBeforeRebase, hu] at hl
-  · simp only at hm
-    rcases landable_base hl with hb | ⟨r, hb, _⟩ <;> simp only at hb <;> rw [hm] at hb <;> cases hb
+  rcases (show o.updatable = false ∨ o.base = .mergedMain from hq (e, o) (next_mem hn) hp)
+    with hu | hm
+  · simp [landable, Entry.valid, Obs.eligibleBeforeRebase, hu] at hl
+  · rcases landable_base hl with hb | ⟨r, hb, _⟩ <;> simp only at hb <;> rw [hm] at hb <;> cases hb
 
 
 namespace Fixture
@@ -2746,41 +2711,30 @@ theorem aHandRebaseJumpsTheLine :
 
 /-! ### The write on 29 Nov 2026 -/
 
-/-- R2 and R3 at 15:17: the write is the push of #716's replay, pinned to the head it read and to
-the `main` the run read, e49e025. -/
 theorem placeRulePlansThe716Push :
     write (some "e49e025") (queueOf [pr714again, pr716]) =
       .push 716 "c56dfc9" "564a4ac" (some "e49e025") := by decide +kernel
 theorem aSnapshotWithoutMainPinsNoMain :
     write none (queueOf [pr714again, pr716]) = .push 716 "c56dfc9" "564a4ac" none := by
   decide +kernel
-/-- A cancelled `gate` at the front of the owner's lane is re-run by the write, not left for an
-agent. -/
 theorem cancelledGateIsRerun :
     write (some "e49e025") (queueOf [{ pr716 with base := .current, gate := .cancelled }]) =
       .rerun 716 "c56dfc9" := by decide +kernel
 def pr714conflict : Obs := { pr714again with base := .conflict }
-/-- R4 at 19:12:57: #716 has merged and #714's replay conflicts in the roster. The line has no
-next, nothing is written, and #714 answers `Stopped: conflict` (run 46299547781). -/
 theorem after716The714ConflictLeavesTheLine :
     next (queueOf [pr714conflict]) = none ∧
       write (some "c452243") (queueOf [pr714conflict]) = .idle ∧
       step orchestrator (queueOf [pr714conflict]) pr714conflict = .stop (.stuck .conflict) := by
   decide +kernel
 def pr716green : Obs := { pr716 with base := .current, gate := .success }
-/-- R7: green on `main`'s tip, #716 is merged. A second run that reads it closed writes nothing for
-it, and pushes #714 next. -/
 theorem the716MergeIsNotRepeated :
     write (some "e49e025") (queueOf [pr714again, pr716green]) =
         .merge 716 "c56dfc9" (some "e49e025") ∧
       write (some "c452243") (queueOf [pr714again, { pr716green with updatable := false }]) =
         .push 714 "74ded2a" "e96650d" (some "c452243") := by decide +kernel
-/-- The state R2 leaves out: a skipped `gate` at the front writes nothing and is not owed. Its end
-wakes the orchestrator (`snapshotSkippedGateOnTheOwnersEntryWakesTheOrchestrator`). -/
 theorem aSkippedGateAtTheFrontWritesNothing :
     write (some "e49e025") (queueOf [{ ownerKeptPushed with gate := .skipped }]) = .idle ∧
       owed .skipped = false := by decide +kernel
-/-- Until the agent lane joins the plan, `land.sh` merges and re-runs for an agent's entry. -/
 theorem anAgentsLandingIsLeftToLandSh :
     write (some "e49e025") (queueOf [agentOnMain]) = .idle ∧
       write (some "e49e025") (queueOf [{ agentOnMain with gate := .cancelled }]) = .idle := by
@@ -2832,7 +2786,7 @@ open Lean in
       ``distinctIdsGiveDistinctPlaces, ``plan_eq, ``progress, ``skippedGateWakesAnAgent,
       ``pushIsPinned, ``noEntryNoWrite, ``onePushAtATime, ``writtenPushIsNotRepeated,
       ``writtenMergeIsGated, ``rerunIsTheFrontsCancelledGate, ``writeIgnoresListingOrder,
-      ``conflictLeavesTheLine, ``noWaitCycle, ``leaseSerializes, ``mergeIsNotRepeated,
+      ``conflictLeavesTheLine, ``noWaitCycle, ``GitHubModel.leaseSerializes, ``mergeIsNotRepeated,
       ``Fixture.placeRulePlansThe716Push, ``Fixture.cancelledGateIsRerun,
       ``Fixture.after716The714ConflictLeavesTheLine, ``Fixture.the716MergeIsNotRepeated,
       ``Fixture.aSkippedGateAtTheFrontWritesNothing, ``Fixture.anAgentsLandingIsLeftToLandSh,
