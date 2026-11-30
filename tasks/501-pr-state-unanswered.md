@@ -23,10 +23,10 @@ types: none
 statements: none
 reuse: the hook's existing `footer` test and the issue-comment pages it already fetches
 library: none. The change is jq in a bash hook, and no Lean file is touched.
-fixtures: the three new cases in the sketch diff, plus the existing case with no app key, which stays green
+fixtures: the three new cases in the sketch diff, plus a codex comment with no footer that is not an answer, a cursor-app comment with no footer that answers, and a typed footer comment on a thread that is not a candidate
 threat_model: none. The change classifies posts the hook already reads. It adds no check, and it grants no new GitHub call.
 cut_line: the two classifiers, and the two sentences that stated the old footer-answer rule (`docs/process.md`'s merge-readiness row, and the same sentence in both kitimark-mode copies). Review comments and reviews keep the footer rule.
-deferrals: none in this PR. The own-footer wording in #629, #511 and #512 waits on the owner. The elsewhere label in `pr-state.sh` still says "no later footer comment". It names the column the classifier already computed, and the tests pin that text.
+deferrals: none in this PR. The own-footer wording in #629, #511 and #512 waits on the owner. The elsewhere label now says "unanswered owner comments", because a typed footer does not clear earlier words and a Claude or Cursor comment with no footer does.
 owner_decisions: none. Default 5b leaves the review routes on the footer.
 
 Deviation: the PR 3a file list names only the hook and its test. The hook change makes the merge-readiness sentence false, so this PR updates that sentence in `docs/process.md` and both skill copies. #775 also edits the Verdicts section of those skills, so this PR may need a rebase after #775.

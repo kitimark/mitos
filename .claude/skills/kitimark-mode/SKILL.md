@@ -493,8 +493,9 @@ rely on both.
   only when the first three hold and the shared structured-provenance admission passes the checks
   above. For that, it reads every comment and review of a PR with source verdict events. But it
   counts an issue comment by the app rule (#501). A typed comment is the owner's words even
-  when it ends with the footer, and it answers nothing. A comment through Claude's app answers
-  even with no footer. A review comment or a review that ends with the footer still counts as
+  when it ends with the footer, and it answers nothing. A comment through Claude's or Cursor's
+  app answers even with no footer. A comment through any other app answers when it ends with
+  the footer. A review comment or a review that ends with the footer still counts as
   the answer, so the comment-route read above still decides.
 - The PR merges with rebase and merge, pinned to that head, through
   `gh api -X PUT repos/{owner}/{repo}/pulls/<pr>/merge -f merge_method=rebase -f sha=<head>` or the GitHub

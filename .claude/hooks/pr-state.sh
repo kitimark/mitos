@@ -408,7 +408,7 @@ out=$(jq -n -r --arg now "$now" --arg cutoff "$cutoff" --argjson pp "$closed_pp"
      else "session or project link in the body of open \(join(", ")): patch each clean with gh api -X PATCH repos/\($repo)/pulls/<n> -F body=@<clean file>, then read it back (open-pr.sh does both)" end),
   (($owner_unanswered_by_thread // {}) | to_entries | map(select(.key as $k | $ex | has($k) | not))
    | if length == 0 then empty
-     else "owner comments with no later footer comment, elsewhere: "
+     else "unanswered owner comments, elsewhere: "
        + (.[0:5] | map("#\(.key) \(.value | map(tostring) | lst)") | join("; "))
        + (if length > 5 then "; +\(length - 5) more" else "" end) end),
   (if ($c | length) == 0 then "closed or merged in the last 24h: none"
