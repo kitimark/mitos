@@ -287,14 +287,48 @@ inductive Plan
   | merge (pr : Pr) (head : Sha)
   deriving DecidableEq
 
-def plan (q : Queue) : Plan :=
+/-- The one write a run of `land` makes, pinned to what the run read. `onto` is the `main` the
+snapshot read, `none` when it named none, and `apply` makes no write it cannot pin. Until the agent
+lane joins the plan, `land.sh` merges and re-runs for an agent's entry, so only an owner's entry is
+merged or re-run here. -/
+inductive Write
+  /-- `git push --force-with-lease=refs/heads/<ref>:<expect> origin <replay>:refs/heads/<ref>`,
+  only while `main` is `onto`. -/
+  | push (pr : Pr) (expect replay : Sha) (onto : Option Sha)
+  /-- `PUT …/pulls/<pr>/merge` with `merge_method=rebase` and `sha=<head>`; strict protection
+  refuses a head that is no longer on `onto`'s tip. -/
+  | merge (pr : Pr) (head : Sha) (onto : Option Sha)
+  /-- `POST …/actions/runs/<run>/rerun-failed-jobs` for the cancelled `gate` at `head`. -/
+  | rerun (pr : Pr) (head : Sha)
+  | idle
+  deriving DecidableEq
+
+def write (main : Option Sha) (q : Queue) : Write :=
   match next q with
   | some (e, o) =>
     match o.base with
-    | .clean r => .push o.pr o.head r
-    | .current => if e.lander.isOwner && o.gate == .success then .merge o.pr o.head else .idle
+    | .clean r => .push o.pr o.head r main
+    | .current =>
+      if e.lander.isOwner then
+        match o.gate with
+        | .success => .merge o.pr o.head main
+        | .cancelled => .rerun o.pr o.head
+        | _ => .idle
+      else .idle
     | _ => .idle
   | none => .idle
+
+def Write.plan : Write → Plan
+  | .push p s r _ => .push p s r
+  | .merge p h _ => .merge p h
+  | .rerun _ _ | .idle => .idle
+
+def Write.pr? : Write → Option Pr
+  | .push p _ _ _ | .merge p _ _ | .rerun p _ => some p
+  | .idle => none
+
+/-- The write without its pin and without a re-run, as the readers of a push or a merge name it. -/
+def plan (q : Queue) : Plan := (write none q).plan
 
 def pushed (r : Sha) (o : Obs) : Obs :=
   { o with head := r, base := .current, gate := .pending, pushes := ⟨true, o.head, r⟩ :: o.pushes }
@@ -515,6 +549,97 @@ def CriticalCoverIsAnOpusPassOrWordingOnly : Prop :=
     ∃ v ∈ o.verdicts, o.stands v ∧ v.judge ≠ a.who ∧
       (v.result = .wordingOnly ∨ (v.result = .pass ∧ ModelIdentity.opus v.judge.provider v.model = true))
 
+/-! ### The write: one a run, pinned, and every landable front of the owner's lane has one -/
+
+/-- What `gate` still owes the line: a run GitHub will finish, whose end starts `land` again. -/
+def owed : Gate → Bool
+  | .pending | .missing => true
+  | _ => false
+
+/-- R2, for the owner's lane. If an owner's entry can land, the run writes, or the next entry is on
+`main`'s tip and waits for a `gate` run that GitHub owes. A skipped `gate` is the one exception:
+it stays in line (`Fixture.aSkippedGateAtTheFrontWritesNothing`), and its end wakes an agent
+(`SkippedGateWakesAnAgent`). -/
+def Progress : Prop :=
+  ∀ main q, (∃ x ∈ q, landable x = true ∧ x.1.lander = .owner) →
+    write main q ≠ .idle ∨
+      ∃ e o, next q = some (e, o) ∧ e.lander = .owner ∧ o.base = .current ∧
+        (owed o.gate = true ∨ o.gate = .skipped)
+
+def SkippedGateWakesAnAgent : Prop :=
+  ∀ os e o, next (queueOf os) = some (e, o) → e.lander = .owner → o.gate = .skipped →
+    wakeOf os (.gateDone o.pr .skipped) = .orchestrator ∨
+      wakeOf os (.gateDone o.pr .skipped) = .lander o.pr
+
+/-- R3, and `PushOnlyNext` for the write. Every push names the `main` the run read, the head it read
+and a replay that keeps the content, so the lease and the base check compare something exact. -/
+def PushIsPinned : Prop :=
+  ∀ main q p s r m, write main q = .push p s r m →
+    m = main ∧ ∃ e o, next q = some (e, o) ∧ landable (e, o) = true ∧ o.pr = p ∧ s = o.head ∧
+      o.base = .clean r ∧ o.keeps r = true
+
+/-- `NoEntryNoPush` for the write: no push, merge or re-run names a pull request with no entry. -/
+def NoEntryNoWrite : Prop :=
+  ∀ main q p, (∀ x ∈ q, x.2.pr = p → x.1.valid x.2 = false) → (write main q).pr? ≠ some p
+
+/-- `OneLandingAtATime` for the write: while an entry is on `main`'s tip, a push is written only for
+an owner's entry ahead of an agent's landing. -/
+def OnePushAtATime : Prop :=
+  ∀ main q x, x ∈ q → landable x = true → x.2.base = .current →
+    ∀ p s r m, write main q = .push p s r m →
+      ∃ e o, next q = some (e, o) ∧ e.lander = .owner ∧ x.1.lander ≠ .owner
+
+/-- `PushIsNotRepeated` for the write: once its replay is pushed, an entry is still landable, and no
+write pushes it again. -/
+def WrittenPushIsNotRepeated : Prop :=
+  ∀ main q (e : Entry) (o : Obs) (r : Sha), landable (e, o) = true → o.base = .clean r →
+    (∀ v ∈ o.verdicts, v.head ≠ r) → landable (e, pushed r o) = true ∧
+      ∀ p s r' m, write main q = .push p s r' m → next q ≠ some (e, pushed r o)
+
+/-- `PlannedMergeIsGated` for the write, pinned to the `main` the run read. -/
+def WrittenMergeIsGated : Prop :=
+  ∀ main q p h m, write main q = .merge p h m →
+    m = main ∧ ∃ e o, next q = some (e, o) ∧ o.pr = p ∧ h = o.head ∧ o.base = .current ∧
+      o.gate = .success ∧ o.enforced = true ∧ o.updatable = true ∧ o.Covered ∧ o.rest = true ∧
+      e.lander = .owner ∧ newestOwner o.words = some (.ownerLand e.mark) ∧
+      (∀ s, Word.ownerSpoke s ∈ o.words → s ≤ e.mark.said) ∧
+      o.carries e.mark.about = true ∧ (o.kept = true → e.mark.approves = true)
+
+def RerunIsTheFrontsCancelledGate : Prop :=
+  ∀ main q p h, write main q = .rerun p h →
+    ∃ e o, next q = some (e, o) ∧ landable (e, o) = true ∧ e.lander = .owner ∧ o.pr = p ∧
+      h = o.head ∧ o.base = .current ∧ o.gate = .cancelled
+
+/-- `NextIgnoresListingOrder` for the write. -/
+def WriteIgnoresListingOrder : Prop :=
+  ∀ main (q q' : Queue), q.Perm q' → (q.map fun x => placeOf x.1 x.2).Nodup →
+    write main q = write main q'
+
+/-- R4. A conflicting replay leaves the line and does not block it. -/
+def ConflictLeavesTheLine : Prop :=
+  ∀ q (x : Entry × Obs), x ∈ q → x.2.base = .conflict →
+    next q ≠ some x ∧ ((∃ y ∈ q, landable y = true) → ∃ z, next q = some z ∧ z.2.base ≠ .conflict)
+
+/-- R5. No wait cycle: in one snapshot every waiting pull request waits on the same one, and that
+one waits on no pull request. -/
+def NoWaitCycle : Prop :=
+  ∀ me q (o o' : Obs) a b, step me q o = .wait a → o'.pr = a → step me q o' ≠ .wait b
+
+/-- The one assumption about a push: GitHub's compare-and-swap on a ref. -/
+def leasePush (live expect new : Sha) : Option Sha := if live = expect then some new else none
+
+/-- R6. A leased push never drops a push it did not read, and of two pushes from one read only the
+first lands. It is the model the executor's test pins; Lean does not prove GitHub keeps it. -/
+def LeaseSerializes : Prop :=
+  (∀ live expect new r, leasePush live expect new = some r → live = expect ∧ r = new) ∧
+    ∀ h r1 r2, r1 ≠ h → leasePush h h r1 = some r1 ∧ leasePush r1 h r2 = none
+
+/-- R7. Once its merge is observed, no write names that pull request: a merged pull request is
+closed, so not `updatable`, or its head is already on `main`. -/
+def MergeIsNotRepeated : Prop :=
+  ∀ main q p, (∀ x ∈ q, x.2.pr = p → x.2.updatable = false ∨ x.2.base = .mergedMain) →
+    (write main q).pr? ≠ some p
+
 theorem next_landable {q : Queue} {x : Entry × Obs} (h : next q = some x) : landable x = true := by
   induction q generalizing x with
   | nil => simp [next] at h
@@ -614,26 +739,127 @@ theorem next_le {q : Queue} {y : Entry × Obs} (h : next q = some y) :
           · exfalso; apply hc; simp [hl, hb]
         · exact ih hr x hx hl
 
+theorem landable_base {x : Entry × Obs} (h : landable x = true) :
+    x.2.base = .current ∨ ∃ r, x.2.base = .clean r ∧ x.2.keeps r = true := by
+  simp only [landable, Bool.and_eq_true, Option.isNone_iff_eq_none, Obs.stuck?] at h
+  obtain ⟨_, h⟩ := h
+  split at h
+  · cases h
+  · revert h
+    cases hb : x.2.base with
+    | current => intro; exact .inl rfl
+    | clean r =>
+      simp only
+      split
+      · next hk => intro; exact .inr ⟨r, rfl, hk⟩
+      · intro h; cases h
+    | conflict => simp
+    | mergedMain => simp
+    | unread => simp
+
+theorem landable_gate {x : Entry × Obs} (h : landable x = true) : x.2.gate ≠ .failure := by
+  simp only [landable, Bool.and_eq_true, Option.isNone_iff_eq_none, Obs.stuck?] at h
+  intro hg
+  simp [hg] at h
+
+theorem write_cases (main : Option Sha) (q : Queue) :
+    write main q = .idle ∨
+      ∃ e o, next q = some (e, o) ∧ landable (e, o) = true ∧
+        ((∃ r, o.base = .clean r ∧ o.keeps r = true ∧ write main q = .push o.pr o.head r main) ∨
+          (o.base = .current ∧ e.lander = .owner ∧ o.gate = .success ∧
+            write main q = .merge o.pr o.head main) ∨
+          (o.base = .current ∧ e.lander = .owner ∧ o.gate = .cancelled ∧
+            write main q = .rerun o.pr o.head)) := by
+  cases hn : next q with
+  | none => exact .inl (by simp [write, hn])
+  | some x =>
+    obtain ⟨e, o⟩ := x
+    have hl := next_landable hn
+    rcases landable_base hl with hb | ⟨r, hb, hk⟩
+    · simp only at hb
+      cases hlo : e.lander with
+      | agent t => exact .inl (by simp [write, hn, hb, hlo, Lander.isOwner])
+      | owner =>
+        cases hg : o.gate with
+        | success =>
+          exact .inr ⟨e, o, rfl, hl, .inr (.inl ⟨hb, hlo, hg,
+            by simp [write, hn, hb, hlo, hg, Lander.isOwner]⟩)⟩
+        | cancelled =>
+          exact .inr ⟨e, o, rfl, hl, .inr (.inr ⟨hb, hlo, hg,
+            by simp [write, hn, hb, hlo, hg, Lander.isOwner]⟩)⟩
+        | failure => exact .inl (by simp [write, hn, hb, hlo, hg, Lander.isOwner])
+        | skipped => exact .inl (by simp [write, hn, hb, hlo, hg, Lander.isOwner])
+        | pending => exact .inl (by simp [write, hn, hb, hlo, hg, Lander.isOwner])
+        | missing => exact .inl (by simp [write, hn, hb, hlo, hg, Lander.isOwner])
+    · simp only at hb hk
+      exact .inr ⟨e, o, rfl, hl, .inl ⟨r, hb, hk, by simp [write, hn, hb]⟩⟩
+
+theorem write_names {main : Option Sha} {q : Queue} {p : Pr} (h : (write main q).pr? = some p) :
+    ∃ e o, next q = some (e, o) ∧ landable (e, o) = true ∧ o.pr = p := by
+  rcases write_cases main q with hw | ⟨e, o, hn, hl, ⟨_, _, _, hw⟩ | ⟨_, _, _, hw⟩ | ⟨_, _, _, hw⟩⟩ <;>
+    rw [hw] at h <;> simp only [Write.pr?, Option.some.injEq, reduceCtorEq] at h
+  all_goals exact ⟨e, o, hn, hl, h⟩
+
+theorem Write.plan_eq_push {w : Write} {p : Pr} {s r : Sha} (h : w.plan = .push p s r) :
+    ∃ m, w = .push p s r m := by
+  cases w with
+  | push p' s' r' m =>
+    simp only [Write.plan, Plan.push.injEq] at h
+    obtain ⟨rfl, rfl, rfl⟩ := h
+    exact ⟨m, rfl⟩
+  | merge _ _ _ => cases h
+  | rerun _ _ => cases h
+  | idle => cases h
+
+theorem Write.plan_eq_merge {w : Write} {p : Pr} {h : Sha} (hw : w.plan = .merge p h) :
+    ∃ m, w = .merge p h m := by
+  cases w with
+  | merge p' h' m =>
+    simp only [Write.plan, Plan.merge.injEq] at hw
+    obtain ⟨rfl, rfl⟩ := hw
+    exact ⟨m, rfl⟩
+  | push _ _ _ _ => cases hw
+  | rerun _ _ => cases hw
+  | idle => cases hw
+
+theorem write_of_next (main : Option Sha) {q : Queue} {e : Entry} {o : Obs}
+    (hn : next q = some (e, o)) : write main q =
+      match o.base with
+      | .clean r => .push o.pr o.head r main
+      | .current =>
+        if e.lander.isOwner then
+          match o.gate with
+          | .success => .merge o.pr o.head main
+          | .cancelled => .rerun o.pr o.head
+          | _ => .idle
+        else .idle
+      | _ => .idle := by
+  simp only [write, hn]
+
+theorem write_of_none (main : Option Sha) {q : Queue} (hn : next q = none) :
+    write main q = .idle := by
+  simp only [write, hn]
+
+/-- One decision: `main` changes only the pin, and `plan` reads the same write. -/
+theorem plan_eq (main : Option Sha) (q : Queue) : plan q = (write main q).plan := by
+  show (write none q).plan = (write main q).plan
+  cases hn : next q with
+  | none => rw [write_of_none none hn, write_of_none main hn]
+  | some x =>
+    obtain ⟨e, o⟩ := x
+    rw [write_of_next none hn, write_of_next main hn]
+    cases o.base <;> cases e.lander <;> cases o.gate <;> rfl
+
+theorem pushIsPinned : PushIsPinned := by
+  intro main q p s r m h
+  rcases write_cases main q with hw | ⟨e, o, hn, hl, ⟨r', hb, hk, hw⟩ | ⟨_, _, _, hw⟩ | ⟨_, _, _, hw⟩⟩ <;>
+    rw [hw] at h <;> cases h
+  exact ⟨rfl, e, o, hn, hl, rfl, rfl, hb, hk⟩
+
 theorem pushOnlyNext : PushOnlyNext := by
   intro q p s r h
-  simp only [plan] at h
-  split at h
-  · next e o hn =>
-    have hl := next_landable hn
-    split at h
-    · next r' hb =>
-      cases h
-      refine ⟨e, o, hn, hl, rfl, rfl, hb, ?_⟩
-      simp only [landable, Bool.and_eq_true, Option.isNone_iff_eq_none, Obs.stuck?, hb] at hl
-      have h2 := hl.2
-      split at h2
-      · cases h2
-      · split at h2
-        · next hk => exact hk
-        · cases h2
-    · split at h <;> cases h
-    · cases h
-  · cases h
+  obtain ⟨m, hm⟩ := Write.plan_eq_push (w := write none q) h
+  exact (pushIsPinned none q p s r m hm).2
 
 theorem noEntryNoPush : NoEntryNoPush := by
   intro q p hq s r h
@@ -851,33 +1077,22 @@ theorem keptEntryIsTheOwners : KeptEntryIsTheOwners := by
     rw [hk] at hm; cases hm.1
   · exact hl
 
+theorem writtenMergeIsGated : WrittenMergeIsGated := by
+  intro main q p h m hw
+  rcases write_cases main q with hw' | ⟨e, o, hn, hl, ⟨_, _, _, hw'⟩ | ⟨hb, hlan, hg, hw'⟩ | ⟨_, _, _, hw'⟩⟩ <;>
+    rw [hw'] at hw <;> cases hw
+  refine ⟨rfl, ?_⟩
+  simp only [landable, Entry.valid, Obs.eligibleBeforeRebase, Bool.and_eq_true,
+    List.contains_iff_mem] at hl
+  obtain ⟨⟨⟨hmem, hel⟩, hcar⟩, _⟩ := hl
+  obtain ⟨_, hwo, hs, ha⟩ := ownerEntryIsTheirLastWord o e hmem hlan
+  exact ⟨e, o, hn, rfl, rfl, hb, hg, hel.1.1.2, hel.1.1.1, of_decide_eq_true hel.1.2,
+    hel.2, hlan, hwo, hs, hcar, ha⟩
+
 theorem plannedMergeIsGated : PlannedMergeIsGated := by
   intro q p h hp
-  simp only [plan] at hp
-  split at hp
-  · next e o hn =>
-    have hl := next_landable hn
-    split at hp
-    · cases hp
-    · next hb =>
-      split at hp
-      · next hc =>
-        cases hp
-        simp only [Bool.and_eq_true, beq_iff_eq] at hc
-        obtain ⟨how, hg⟩ := hc
-        simp only [landable, Entry.valid, Obs.eligibleBeforeRebase, Bool.and_eq_true,
-          List.contains_iff_mem] at hl
-        obtain ⟨⟨⟨hmem, hel⟩, hcar⟩, _⟩ := hl
-        have hlan : e.lander = .owner := by
-          cases hx : e.lander with
-          | owner => rfl
-          | agent t => rw [hx] at how; cases how
-        obtain ⟨_, hw, hs, ha⟩ := ownerEntryIsTheirLastWord o e hmem hlan
-        exact ⟨e, o, hn, rfl, rfl, hb, hg, hel.1.1.2, hel.1.1.1, of_decide_eq_true hel.1.2,
-          hel.2, hlan, hw, hs, hcar, ha⟩
-      · cases hp
-    · cases hp
-  · cases hp
+  obtain ⟨m, hm⟩ := Write.plan_eq_merge (w := write none q) hp
+  exact (writtenMergeIsGated none q p h m hm).2
 
 theorem onlyLandOrHoldChangesTheWord : OnlyLandOrHoldChangesTheWord := by
   intro ws
@@ -1666,6 +1881,139 @@ theorem distinctIdsGiveDistinctPlaces : DistinctIdsGiveDistinctPlaces := by
       rw [hxo]; exact List.mem_flatMap.2 ⟨o', ho', placeOf_said hxe⟩
     exact h3 _ (placeOf_said he) _ hb' hab
 
+/-! ### The write, proved -/
+
+theorem next_owner {q : Queue} {e : Entry} {o : Obs} (hn : next q = some (e, o))
+    (h : ∃ x ∈ q, landable x = true ∧ x.1.lander = .owner) : e.lander = .owner := by
+  obtain ⟨x, hx, hl, ho⟩ := h
+  have hb : before (rank e o) (rank x.1 x.2) = true := next_le hn x hx hl
+  have h1 : (rank x.1 x.2).1 = 0 := by simp [rank, ho, Lander.isOwner]
+  cases he : e.lander with
+  | owner => rfl
+  | agent t =>
+    have h2 : (rank e o).1 = 1 := by simp [rank, he, Lander.isOwner]
+    simp only [before, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hb
+    omega
+
+/-- R2, proved. It rules out a landable front with no actor: on 29 Nov 2026 the front waited for a
+replay push from 10:49 to 19:02 that nobody made (`Fixture.placeRulePlansThe716Push`). -/
+theorem progress : Progress := by
+  intro main q h
+  obtain ⟨⟨e, o⟩, hn⟩ := stuckDoesNotBlock q (by
+    obtain ⟨x, hx, hl, _⟩ := h
+    exact ⟨x, hx, hl⟩)
+  have he := next_owner hn h
+  have hl := next_landable hn
+  have hg : o.gate ≠ .failure := landable_gate hl
+  rcases landable_base hl with hb | ⟨r, hb, _⟩
+  · simp only at hb
+    cases hgo : o.gate with
+    | success => exact .inl (by simp [write, hn, hb, he, hgo, Lander.isOwner])
+    | cancelled => exact .inl (by simp [write, hn, hb, he, hgo, Lander.isOwner])
+    | pending => exact .inr ⟨e, o, hn, he, hb, .inl (by simp [owed, hgo])⟩
+    | missing => exact .inr ⟨e, o, hn, he, hb, .inl (by simp [owed, hgo])⟩
+    | skipped => exact .inr ⟨e, o, hn, he, hb, .inr hgo⟩
+    | failure => exact absurd hgo hg
+  · simp only at hb
+    exact .inl (by simp [write, hn, hb])
+
+theorem wake_skipped (agentInLine ownerInLine covered : Pr → Bool) (p : Pr)
+    (h : ownerInLine p = true) :
+    wake agentInLine ownerInLine covered (.gateDone p .skipped) = .orchestrator ∨
+      wake agentInLine ownerInLine covered (.gateDone p .skipped) = .lander p := by
+  cases ha : agentInLine p <;> simp [wake, ha, h]
+
+theorem skippedGateWakesAnAgent : SkippedGateWakesAnAgent := by
+  intro os e o hn he _
+  have hin : (queueOf os).any (fun x =>
+      x.2.pr == o.pr && landable x && x.1.lander.isOwner == true) = true :=
+    List.any_eq_true.2 ⟨(e, o), next_mem hn, by simp [next_landable hn, he, Lander.isOwner]⟩
+  exact wake_skipped
+    (fun p => (queueOf os).any fun x => x.2.pr == p && landable x && x.1.lander.isOwner == false)
+    (fun p => (queueOf os).any fun x => x.2.pr == p && landable x && x.1.lander.isOwner == true)
+    (fun p => os.any fun o => o.pr == p && o.covered) o.pr hin
+
+theorem noEntryNoWrite : NoEntryNoWrite := by
+  intro main q p hq h
+  obtain ⟨e, o, hn, hl, hp⟩ := write_names h
+  have := hq (e, o) (next_mem hn) hp
+  simp only [landable, Bool.and_eq_true] at hl
+  rw [hl.1] at this
+  cases this
+
+theorem onePushAtATime : OnePushAtATime := by
+  intro main q x hx hl hc p s r m h
+  obtain ⟨_, e, o, hn, _, _, _, hb, _⟩ := pushIsPinned main q p s r m h
+  obtain ⟨he, hxo⟩ := oneLandingAtATime q x hx hl hc e o hn (by rw [hb]; exact fun h => by cases h)
+  exact ⟨e, o, hn, he, hxo⟩
+
+theorem writtenPushIsNotRepeated : WrittenPushIsNotRepeated := by
+  intro main q e o r hl hb hfresh
+  refine ⟨(pushIsNotRepeated e o r hl hb hfresh).1, fun p s r' m h hn => ?_⟩
+  obtain ⟨_, e', o', hn', _, _, _, hb', _⟩ := pushIsPinned main q p s r' m h
+  rw [hn] at hn'
+  cases hn'
+  simp [pushed] at hb'
+
+theorem rerunIsTheFrontsCancelledGate : RerunIsTheFrontsCancelledGate := by
+  intro main q p h hw
+  rcases write_cases main q with hw' | ⟨e, o, hn, hl, ⟨_, _, _, hw'⟩ | ⟨_, _, _, hw'⟩ | ⟨hb, he, hg, hw'⟩⟩ <;>
+    rw [hw'] at hw <;> cases hw
+  exact ⟨e, o, hn, hl, he, rfl, rfl, hb, hg⟩
+
+theorem writeIgnoresListingOrder : WriteIgnoresListingOrder := by
+  intro main q q' hp hn
+  unfold write
+  rw [nextIgnoresListingOrder q q' hp hn]
+
+/-- R4, proved. Pinned by `Fixture.after716The714ConflictLeavesTheLine`, the state of 19:12:57 on
+29 Nov 2026. -/
+theorem conflictLeavesTheLine : ConflictLeavesTheLine := by
+  intro q x _ hc
+  refine ⟨fun hn => ?_, fun h => ?_⟩
+  · rcases landable_base (next_landable hn) with hb | ⟨r, hb, _⟩ <;> rw [hc] at hb <;> cases hb
+  · obtain ⟨z, hz⟩ := stuckDoesNotBlock q h
+    refine ⟨z, hz, fun hzc => ?_⟩
+    rcases landable_base (next_landable hz) with hb | ⟨r, hb, _⟩ <;> rw [hzc] at hb <;> cases hb
+
+theorem step_wait {me : Teammate} {q : Queue} {o : Obs} {a : Pr} (h : step me q o = .wait a) :
+    ∃ n g, next q = some (n, g) ∧ n.pr = a := by
+  rcases step_cases me q o with ⟨_, _, h1⟩ | ⟨_, h1⟩
+  · rw [h1] at h; cases h
+  · rcases h1 with ⟨_, h1⟩ | ⟨_, _, h1⟩ | ⟨_, _, _, h1⟩ | ⟨_, _, _, _, h1⟩ | ⟨_, _, _, _, h1⟩
+    · rw [h1] at h; cases h
+    · rw [h1] at h; cases h
+    · rw [h1] at h; cases h
+    · rcases h1 with h1 | h1 <;> rw [h1] at h <;> cases h
+    · rcases h1 with h1 | ⟨n, g, hn, _, h1⟩ | ⟨_, _, _, _, h1⟩
+      · rw [h1] at h; cases h
+      · rw [h1] at h; cases h; exact ⟨n, g, hn, rfl⟩
+      · rcases h1 with ⟨_, _, _, h1⟩ | ⟨_, _, _, h1⟩ | h1 | h1 <;> rw [h1] at h <;> cases h
+
+/-- R5, proved. It rules out the reading of 29 Nov 2026 that "#714 waits for #716 and #716 waits
+for #714": in one snapshot that is never both true. -/
+theorem noWaitCycle : NoWaitCycle := by
+  intro me q o o' a b h ho'
+  obtain ⟨n, g, hn, hp⟩ := step_wait h
+  exact nextNeverWaits me q o' n g b hn (by rw [hp, ho'])
+
+theorem leaseSerializes : LeaseSerializes := by
+  refine ⟨fun live expect new r h => ?_, fun h r1 r2 hne => ?_⟩
+  · simp only [leasePush] at h
+    split at h
+    · cases h; exact ⟨by assumption, rfl⟩
+    · cases h
+  · simp [leasePush, hne]
+
+theorem mergeIsNotRepeated : MergeIsNotRepeated := by
+  intro main q p hq h
+  obtain ⟨e, o, hn, hl, hp⟩ := write_names h
+  rcases hq (e, o) (next_mem hn) hp with hu | hm
+  · simp only at hu
+    simp [landable, Entry.valid, Obs.eligibleBeforeRebase, hu] at hl
+  · simp only at hm
+    rcases landable_base hl with hb | ⟨r, hb, _⟩ <;> simp only at hb <;> rw [hm] at hb <;> cases hb
+
 
 namespace Fixture
 
@@ -2396,6 +2744,48 @@ def pr714handRebased : Obs :=
 theorem aHandRebaseJumpsTheLine :
     (next (queueOf [pr714handRebased, pr716])).map (·.2.pr) = some 714 := by decide +kernel
 
+/-! ### The write on 29 Nov 2026 -/
+
+/-- R2 and R3 at 15:17: the write is the push of #716's replay, pinned to the head it read and to
+the `main` the run read, e49e025. -/
+theorem placeRulePlansThe716Push :
+    write (some "e49e025") (queueOf [pr714again, pr716]) =
+      .push 716 "c56dfc9" "564a4ac" (some "e49e025") := by decide +kernel
+theorem aSnapshotWithoutMainPinsNoMain :
+    write none (queueOf [pr714again, pr716]) = .push 716 "c56dfc9" "564a4ac" none := by
+  decide +kernel
+/-- A cancelled `gate` at the front of the owner's lane is re-run by the write, not left for an
+agent. -/
+theorem cancelledGateIsRerun :
+    write (some "e49e025") (queueOf [{ pr716 with base := .current, gate := .cancelled }]) =
+      .rerun 716 "c56dfc9" := by decide +kernel
+def pr714conflict : Obs := { pr714again with base := .conflict }
+/-- R4 at 19:12:57: #716 has merged and #714's replay conflicts in the roster. The line has no
+next, nothing is written, and #714 answers `Stopped: conflict` (run 46299547781). -/
+theorem after716The714ConflictLeavesTheLine :
+    next (queueOf [pr714conflict]) = none ∧
+      write (some "c452243") (queueOf [pr714conflict]) = .idle ∧
+      step orchestrator (queueOf [pr714conflict]) pr714conflict = .stop (.stuck .conflict) := by
+  decide +kernel
+def pr716green : Obs := { pr716 with base := .current, gate := .success }
+/-- R7: green on `main`'s tip, #716 is merged. A second run that reads it closed writes nothing for
+it, and pushes #714 next. -/
+theorem the716MergeIsNotRepeated :
+    write (some "e49e025") (queueOf [pr714again, pr716green]) =
+        .merge 716 "c56dfc9" (some "e49e025") ∧
+      write (some "c452243") (queueOf [pr714again, { pr716green with updatable := false }]) =
+        .push 714 "74ded2a" "e96650d" (some "c452243") := by decide +kernel
+/-- The state R2 leaves out: a skipped `gate` at the front writes nothing and is not owed. Its end
+wakes the orchestrator (`snapshotSkippedGateOnTheOwnersEntryWakesTheOrchestrator`). -/
+theorem aSkippedGateAtTheFrontWritesNothing :
+    write (some "e49e025") (queueOf [{ ownerKeptPushed with gate := .skipped }]) = .idle ∧
+      owed .skipped = false := by decide +kernel
+/-- Until the agent lane joins the plan, `land.sh` merges and re-runs for an agent's entry. -/
+theorem anAgentsLandingIsLeftToLandSh :
+    write (some "e49e025") (queueOf [agentOnMain]) = .idle ∧
+      write (some "e49e025") (queueOf [{ agentOnMain with gate := .cancelled }]) = .idle := by
+  decide +kernel
+
 def tieFirst : Obs :=
   { ownerKeptBehind with words := [.ownerLand ownerKeptMark, .ownerLand ⟨950, "aaa", true⟩] }
 def tieSecond : Obs :=
@@ -2439,7 +2829,13 @@ open Lean in
       ``coverIsAnotherJudgesWord, ``criticalCoverIsAnOpusPassOrWordingOnly,
       ``mem_queueOf, ``newestOwner_perm, ``toCarry_updaterForcePush,
       ``repeatLandKeepsPlace, ``repeatLandKeepsNext, ``noOvertaking,
-      ``distinctIdsGiveDistinctPlaces,
+      ``distinctIdsGiveDistinctPlaces, ``plan_eq, ``progress, ``skippedGateWakesAnAgent,
+      ``pushIsPinned, ``noEntryNoWrite, ``onePushAtATime, ``writtenPushIsNotRepeated,
+      ``writtenMergeIsGated, ``rerunIsTheFrontsCancelledGate, ``writeIgnoresListingOrder,
+      ``conflictLeavesTheLine, ``noWaitCycle, ``leaseSerializes, ``mergeIsNotRepeated,
+      ``Fixture.placeRulePlansThe716Push, ``Fixture.cancelledGateIsRerun,
+      ``Fixture.after716The714ConflictLeavesTheLine, ``Fixture.the716MergeIsNotRepeated,
+      ``Fixture.aSkippedGateAtTheFrontWritesNothing, ``Fixture.anAgentsLandingIsLeftToLandSh,
       ``Fixture.trustFilesAreCritical, ``Fixture.nonJudgeManifestsAreNotKeptOrCritical,
       ``Fixture.todayTheNewestWordFlipsAtEachRepeat, ``Fixture.placeRuleKeeps716NextAt1356,
       ``Fixture.today1517The714RepeatNoLongerFlipsTheFront,

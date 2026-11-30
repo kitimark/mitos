@@ -15,6 +15,7 @@ The snapshot is what a reader has already parsed from GitHub; this command parse
 
 ```
 { "prs": [ <pull request>, ... ],
+  "main": "e49e025",                                         -- optional: the commit main was read at
   "me": { "provider": "claude", "name": "orchestrator" },   -- with "pr": the caller of `land`
   "pr": 153,
   "event": { "kind": "gateDone", "pr": 153, "gate": "success" },   -- optional: who wakes
@@ -38,9 +39,11 @@ the comments were read and hold no `/land` and no `/hold` of the owner's, and `o
 from failed, so it is not known). Only `land-answers` reads it, to word an answer.
 
 The decision is `{"next": <pr or null>, "plan": ..., "step": ..., "word": ..., "wake": ...}`.
-`step` and `word` are there when the snapshot names `me` and `pr`, and `wake` when it names an
-`event`. `word` is `Land.Obs.word` of that pull request: `none`, `held`, `unnamed`, `spoke`,
-`stale` or `stands`.
+`plan` is `Land.write`: `{kind: push, pr, expect, replay, onto}`, `{kind: merge, pr, head, onto}`,
+`{kind: rerun, pr, head}` or `{kind: idle}`. `onto` is the snapshot's `main`, the pin `apply`
+checks, and is left out when the snapshot names no `main`. `step` and `word` are there when the
+snapshot names `me` and `pr`, and `wake` when it names an `event`. `word` is `Land.Obs.word` of
+that pull request: `none`, `held`, `unnamed`, `spoke`, `stale` or `stands`.
 
 What this module checks, and the decision does not: every object has only the keys it defines and
 every value its type; a commit is 1 to 64 letters and digits (so no printed line holds text that a
@@ -213,14 +216,16 @@ private def note : D (Pr × MitosGate.Snapshot.Note) := fun j => do
 
 structure Snapshot where
   prs : List Obs
+  main : Option Sha := none
   me : Option Teammate
   pr : Option Pr
   event : Option Event
   notes : List (Pr × MitosGate.Snapshot.Note) := []
 
 private def snapshot : D Snapshot := fun j => do
-  obj ["prs", "me", "pr", "event", "notes"] j
-  return { prs := ← at' "prs" (list observation) j, me := ← opt "me" teammate j,
+  obj ["prs", "main", "me", "pr", "event", "notes"] j
+  return { prs := ← at' "prs" (list observation) j, main := ← opt "main" sha j,
+           me := ← opt "me" teammate j,
            pr := ← opt "pr" nat j, event := ← opt "event" event j,
            notes := (← opt "notes" (list note) j).getD [] }
 
@@ -257,13 +262,13 @@ def Snapshot.check (s : Snapshot) : Except String Unit := do
 
 structure Decision where
   next : Option Pr
-  plan : Plan
+  plan : Write
   step : Option (Step × OwnerWord)
   wake : Option Wake
 
 def Snapshot.decide (s : Snapshot) : Decision :=
   let q := queueOf s.prs
-  { next := (Land.next q).map (·.2.pr), plan := plan q,
+  { next := (Land.next q).map (·.2.pr), plan := write s.main q,
     step := match s.me, s.pr with
       | some me, some p => (s.prs.find? (·.pr == p)).map fun o => (step me q o, o.word)
       | _, _ => none,
@@ -274,11 +279,16 @@ private def kind (k : String) (fields : List (String × Json) := []) : Json :=
 
 private def n (x : Nat) : Json := Lean.toJson x
 
-def planJson : Plan → Json
-  | .push pr expect replay =>
-    kind "push" [("pr", n pr), ("expect", .str expect), ("replay", .str replay)]
+private def onto : Option Sha → List (String × Json)
+  | some m => [("onto", .str m)]
+  | none => []
+
+def planJson : Write → Json
+  | .push pr expect replay m =>
+    kind "push" ([("pr", n pr), ("expect", .str expect), ("replay", .str replay)] ++ onto m)
+  | .merge pr head m => kind "merge" ([("pr", n pr), ("head", .str head)] ++ onto m)
+  | .rerun pr head => kind "rerun" [("pr", n pr), ("head", .str head)]
   | .idle => kind "idle"
-  | .merge pr head => kind "merge" [("pr", n pr), ("head", .str head)]
 
 def stuckName : Stuck → String
   | .conflict => "conflict" | .contentChanged => "contentChanged" | .red => "red"
