@@ -3,12 +3,22 @@ description: Restore the build cache (optional), then install elan (only if the 
 
 inputs:
   cache:
-    description: Restore and save the build cache. The key hashes every tracked lean-toolchain and lake-manifest.json.
+    description: Use true to restore and save the build cache, restore to only restore it, or false to skip it.
     default: "true"
 
 runs:
   using: composite
   steps:
+    - name: Validate cache mode
+      shell: bash
+      env:
+        CACHE_MODE: ${{ inputs.cache }}
+      run: |
+        case "$CACHE_MODE" in
+          true|restore|false) ;;
+          *) echo "::error::invalid cache mode"; exit 1 ;;
+        esac
+
     - if: inputs.cache == 'true'
       uses: actions/cache@v4
       with:
@@ -19,8 +29,21 @@ runs:
           examples/acme/.lake
           eval/score/.lake
           eval/mutants/.lake
-        key: lean-${{ hashFiles('core/lake-manifest.json', 'eval/diff/lake-manifest.json', 'eval/diff/lean-toolchain', 'eval/mutants/lake-manifest.json', 'eval/mutants/lean-toolchain', 'eval/score/lake-manifest.json', 'eval/score/lean-toolchain', 'examples/acme/lake-manifest.json', 'examples/acme/lean-toolchain', 'lake-manifest.json', 'lean-toolchain') }}-${{ github.sha }}
-        restore-keys: lean-${{ hashFiles('core/lake-manifest.json', 'eval/diff/lake-manifest.json', 'eval/diff/lean-toolchain', 'eval/mutants/lake-manifest.json', 'eval/mutants/lean-toolchain', 'eval/score/lake-manifest.json', 'eval/score/lean-toolchain', 'examples/acme/lake-manifest.json', 'examples/acme/lean-toolchain', 'lake-manifest.json', 'lean-toolchain') }}-
+        key: lean-${{ hashFiles('core/lake-manifest.json', 'eval/diff/lake-manifest.json', 'eval/diff/lean-toolchain', 'eval/mutants/lake-manifest.json', 'eval/mutants/lean-toolchain', 'eval/score/lake-manifest.json', 'eval/score/lean-toolchain', 'examples/acme/lake-manifest.json', 'examples/acme/lean-toolchain', 'lake-manifest.json', 'lean-toolchain', 'run/lake-manifest.json', 'run/lean-toolchain') }}-${{ github.sha }}
+        restore-keys: lean-${{ hashFiles('core/lake-manifest.json', 'eval/diff/lake-manifest.json', 'eval/diff/lean-toolchain', 'eval/mutants/lake-manifest.json', 'eval/mutants/lean-toolchain', 'eval/score/lake-manifest.json', 'eval/score/lean-toolchain', 'examples/acme/lake-manifest.json', 'examples/acme/lean-toolchain', 'lake-manifest.json', 'lean-toolchain', 'run/lake-manifest.json', 'run/lean-toolchain') }}-
+
+    - if: inputs.cache == 'restore'
+      uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+      with:
+        path: |
+          ~/.elan
+          .lake
+          core/.lake
+          examples/acme/.lake
+          eval/score/.lake
+          eval/mutants/.lake
+        key: lean-${{ hashFiles('core/lake-manifest.json', 'eval/diff/lake-manifest.json', 'eval/diff/lean-toolchain', 'eval/mutants/lake-manifest.json', 'eval/mutants/lean-toolchain', 'eval/score/lake-manifest.json', 'eval/score/lean-toolchain', 'examples/acme/lake-manifest.json', 'examples/acme/lean-toolchain', 'lake-manifest.json', 'lean-toolchain', 'run/lake-manifest.json', 'run/lean-toolchain') }}-${{ github.sha }}
+        restore-keys: lean-${{ hashFiles('core/lake-manifest.json', 'eval/diff/lake-manifest.json', 'eval/diff/lean-toolchain', 'eval/mutants/lake-manifest.json', 'eval/mutants/lean-toolchain', 'eval/score/lake-manifest.json', 'eval/score/lean-toolchain', 'examples/acme/lake-manifest.json', 'examples/acme/lean-toolchain', 'lake-manifest.json', 'lean-toolchain', 'run/lake-manifest.json', 'run/lean-toolchain') }}-
 
     - name: Install elan if the cache has none (pinned, checked, retried)
       shell: bash

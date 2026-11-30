@@ -214,7 +214,7 @@ already imports, and it needs no new package.
 ## Done when
 - [ ] all `checks` pass locally
 - [ ] no `sorry`, no new axioms
-- [ ] run-log record written (ops/runs/)
+- [x] run-log record written (ops/runs/)
 
 ## The contract later rows rely on
 
@@ -1749,3 +1749,27 @@ The sketch is not in the repository; the builder's brief names where it is.
     are during the build.
   - The review's X4 and X5 stay review trees, not cases. The schema refuses them as it refuses
     B31 and B32.
+
+## Implementation on main at bf4ccf8
+
+- #690 and #696 had merged. Acceptance moved out of `checks-eval`; `checks` has a 30-minute
+  timeout, and the two new Lean jobs each have 20 minutes. The seven existing Lean cache blocks
+  gain the two `run/` hash inputs. The setup action adds an eighth, restore-only block. The six
+  cached paths exclude `run/.lake`. The action's default remains the mode its nightly callers use.
+- #721, #729 and #730 were still open at the start of implementation. They own lint ordering,
+  split cache policy and repository-wide action pins, respectively. The new checkout and restore
+  steps use the revisions already present on the base. The base also includes the CI check for
+  tracked files under any `.lake` directory. The runner boundary checks its own package when
+  called directly.
+- The runner toolchain matches the root at `leanprover/lean4:v4.36.0`; its manifest takes the
+  current package pins from core. The design evidence above used v4.35.0. The stub's two imports
+  and Init operations need no library lemma.
+- At the base, the normal accept suite had cases A1 through A13. #553 remains the owner of
+  the staged-record regression. #557 owns the corrections to the older P2-012 task file.
+- CI directly invokes `.github/scripts/run-boundary.test.sh` and `run/test.sh`. The former
+  belongs to the `.github/scripts/*.test.sh` suites covered by the check matrix. The two proposed
+  runner-specific check-matrix rows belong to the rules change in this design's deferrals.
+- The normal accept suite adds A27–A29 to the designed cases. These exercise absent record
+  directories (Git omits empty directories), a symlinked record directory, and a regular file
+  outside the plugin filename rule. The full set is validated before selection, including when
+  the caller names just one plugin.

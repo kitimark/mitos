@@ -10,7 +10,7 @@ ok() { printf 'ok   %s\n' "$*"; }
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-for job in checks checks-eval gate-tests cheat-shard; do
+for job in checks checks-eval gate-tests cheat-shard plugins accept run-project; do
   awk -v target="$job:" '
     /^  [a-z0-9-]+:$/ { inside = ($1 == target) }
     inside { print }
@@ -33,8 +33,8 @@ ok "workflow shard, binary upload and empty-record check are present"
 
 co=$(grep -cE 'uses: actions/checkout@(v4|11d5960a326750d5838078e36cf38b85af677262)$' "$wf")
 pc=$(grep -c 'persist-credentials: false' "$wf")
-if [ "$co" != 6 ] || [ "$pc" != 6 ]; then
-  fail "checkout=$co persist-credentials=$pc, want 6 and 6"
+if [ "$co" != 9 ] || [ "$pc" != 9 ]; then
+  fail "checkout=$co persist-credentials=$pc, want 9 and 9"
 fi
 grep -q '^concurrency:' "$wf" && fail "ci.yml has a top-level concurrency group"
 ok "checkouts and the absent top-level concurrency group match"
@@ -44,7 +44,7 @@ awk '
   /^  [a-z0-9-]+:$/ { job = $1; gsub(":", "", job) }
   /^    timeout-minutes:/ { print job, $2 }
 ' "$wf" >"$work/timeouts"
-expect=$'cancel-superseded 5\nchecks 30\nchecks-eval 30\ngate-tests 20\ncheat-shard 30\nprove 10\ngate 45\nscorecard-comment 5'
+expect=$'cancel-superseded 5\nchecks 30\nchecks-eval 30\ngate-tests 20\ncheat-shard 30\nplugins 5\naccept 20\nrun-project 20\nprove 10\ngate 45\nscorecard-comment 5'
 [ "$(cat "$work/timeouts")" = "$expect" ] || fail "timeouts are [$(cat "$work/timeouts")]"
 awk '
   /^jobs:$/ { jobs = 1; next }
@@ -68,8 +68,8 @@ awk '
   /^  [a-z0-9-]+:$/ { p = 0 }
   p { print }
 ' "$wf" >"$work/prove"
-[ "$(grep '^    needs:' "$work/prove")" = '    needs: [checks, checks-eval, gate-tests, cheat-shard]' ] \
-  || fail "prove must need exactly checks, checks-eval, gate-tests and cheat-shard"
+[ "$(grep '^    needs:' "$work/prove")" = '    needs: [checks, checks-eval, gate-tests, cheat-shard, accept, run-project]' ] \
+  || fail "prove must need checks, checks-eval, gate-tests, cheat-shard, accept and run-project"
 grep -qFx '      always() &&' "$work/prove" \
   || fail "prove does not run after a failed, cancelled or skipped dependency"
 grep -qFx '          CHECKS: ${{ needs.checks.result }}' "$work/prove" \
@@ -81,6 +81,14 @@ grep -qFx '          if [ "$CHECKS_EVAL" != success ]; then' "$work/prove" \
 [ "$(grep -n 'if \[ "$CHECKS_EVAL" != success \]' "$work/prove" | cut -d: -f1)" -lt \
   "$(grep -n 'gate-bin/mitos-gate cheats aggregate' "$work/prove" | cut -d: -f1)" ] \
   || fail "prove checks checks-eval after aggregation"
+while IFS= read -r line; do
+  grep -qFx "$line" "$work/prove" || fail "prove is missing: $line"
+done <<'EOF'
+          ACCEPT: ${{ needs.accept.result }}
+          RUN_PROJECT: ${{ needs.run-project.result }}
+          [ "$ACCEPT" = success ] || { echo "::error::accept ended $ACCEPT"; exit 1; }
+          [ "$RUN_PROJECT" = success ] || { echo "::error::run-project ended $RUN_PROJECT"; exit 1; }
+EOF
 grep -qFx '          SHARDS: ${{ needs.cheat-shard.result }}' "$work/prove" \
   || fail "prove does not pass the cheat-shard result"
 grep -qF -- '--checks "$CHECKS" --shards "$SHARDS" --merged merged' "$work/prove" \
@@ -139,12 +147,23 @@ grep -qFx '          if-no-files-found: error' "$work/gate-tests" || fail "gate-
   || fail "checks does not test the gate-tests protocol exactly once"
 grep -q 'for t in gate/\*-test.sh' "$work/checks" && fail "checks still runs the serial suite loop"
 grep -q 'continue-on-error:' "$work/gate-tests" && fail "gate-tests hides a failure"
-for job in checks checks-eval gate-tests cheat-shard; do
+for job in checks checks-eval gate-tests cheat-shard plugins; do
   sed -n '/^    if: >-$/,/^    runs-on:/p' "$work/$job" >"$work/$job-condition"
 done
 cmp -s "$work/checks-condition" "$work/checks-eval-condition" || fail "checks-eval event rule differs"
 cmp -s "$work/checks-condition" "$work/gate-tests-condition" || fail "gate-tests event rule differs"
 cmp -s "$work/checks-condition" "$work/cheat-shard-condition" || fail "cheat-shard event rule differs"
+cmp -s "$work/checks-condition" "$work/plugins-condition" || fail "plugins event rule differs"
+for job in accept run-project; do
+  [ "$(grep -E '^    (needs|if):' "$work/$job")" = '    needs: plugins' ] \
+    || fail "$job must depend on plugins without a separate condition"
+  grep -qFx '          cache: restore' "$work/$job" || fail "$job must only restore the Lean cache"
+done
+grep -qFx "        plugin: \${{ fromJSON(needs.plugins.outputs.names) }}" "$work/accept" \
+  || fail "accept must fan out from the discovered records"
+grep -qFx '      fail-fast: false' "$work/accept" || fail "accept must run each leg to completion"
+grep -qFx "          names=\$(.github/scripts/accept-plugins.sh --list)" "$work/plugins" \
+  || fail "plugins must stop when --list fails"
 ok "gate-tests isolated execution, artifacts and event rules are pinned"
 
 grep -q 'would be empty, and mitos-gate cheats with no names runs the whole corpus' \

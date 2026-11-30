@@ -160,7 +160,7 @@ while IFS= read -r line || [ -n "$line" ]; do
   esac
 done <"$work/blocks"
 
-[ "$block_n" -eq 7 ] || fail "found $block_n lean cache blocks, want 7: $(paste -sd ' ' "$work/names")"
+[ "$block_n" -eq 8 ] || fail "found $block_n lean cache blocks, want 8: $(paste -sd ' ' "$work/names")"
 
 cat >"$work/comment-only.yml" <<'EOF'
     - uses: actions/cache@v4

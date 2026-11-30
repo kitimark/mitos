@@ -63,7 +63,7 @@ private def host (d : Doc) (job minutes : String) : Bool :=
   nodeAt d (jp job [.key "timeout-minutes"]) (.text minutes)
 
 private def cachePrefix : String :=
-  "lean-${{ hashFiles('core/lake-manifest.json', 'eval/diff/lake-manifest.json', 'eval/diff/lean-toolchain', 'eval/mutants/lake-manifest.json', 'eval/mutants/lean-toolchain', 'eval/score/lake-manifest.json', 'eval/score/lean-toolchain', 'examples/acme/lake-manifest.json', 'examples/acme/lean-toolchain', 'lake-manifest.json', 'lean-toolchain') }}-"
+  "lean-${{ hashFiles('core/lake-manifest.json', 'eval/diff/lake-manifest.json', 'eval/diff/lean-toolchain', 'eval/mutants/lake-manifest.json', 'eval/mutants/lean-toolchain', 'eval/score/lake-manifest.json', 'eval/score/lean-toolchain', 'examples/acme/lake-manifest.json', 'examples/acme/lean-toolchain', 'lake-manifest.json', 'lean-toolchain', 'run/lake-manifest.json', 'run/lean-toolchain') }}-"
 
 private def cacheInputs : Node := .map [
   ("path", .text "~/.elan\n.lake\ncore/.lake\nexamples/acme/.lake\neval/score/.lake\neval/mutants/.lake\n"),

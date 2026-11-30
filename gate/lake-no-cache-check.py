@@ -12,6 +12,7 @@ WORKFLOWS = ROOT / ".github/workflows"
 LAKE_STEP_RE = re.compile(
     r"(?:^|[^A-Za-z0-9_./-])lake(?:\s|$)"
     r"|bump-lean\.sh"
+    r"|accept-plugins\.sh\s+--(?:no-)?record|run-boundary(?:\.test)?\.sh|run/test\.sh"
     r"|gate-tests\.py\s+run"
     r"|land-(?:protection|decide|apply|report)\.test\.sh"
     r"|app-token\.test\.sh"
@@ -33,6 +34,8 @@ EXPECTED_LAKE_JOBS = {
     ("ci.yml", "checks-eval"),
     ("ci.yml", "gate-tests"),
     ("ci.yml", "cheat-shard"),
+    ("ci.yml", "accept"),
+    ("ci.yml", "run-project"),
     ("land.yml", "decide"),
     ("nightly.yml", "full"),
     ("nightly.yml", "diff"),
@@ -283,6 +286,15 @@ with tempfile.TemporaryDirectory(prefix="lake-no-cache-") as tmp:
             1,
         ),
     )
+    for name, command in (
+        ("accept-record", ".github/scripts/accept-plugins.sh --record ToyRequire"),
+        ("accept-no-record", ".github/scripts/accept-plugins.sh --no-record"),
+        ("run-boundary", ".github/scripts/run-boundary.sh"),
+        ("test-boundary", ".github/scripts/run-boundary.test.sh"),
+        ("test-run", "run/test.sh"),
+    ):
+        mutate(name, "extra.yml", lambda _, cmd=command: f"jobs:\n  b:\n    steps:\n      - run: {cmd}\n")
+
     mutate(
         "new-lake-build-job",
         "extra.yml",
