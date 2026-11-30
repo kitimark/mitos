@@ -11,7 +11,7 @@ escalation: hint → automation → stronger model → pair → split → revisi
 
 ## Context
 
-#428. Cursor's cloud-agent footer appends an agent-id link to a PR body, and a prompt cannot stop that append. The settled repo change is the same kind of flag the hook already prints for a session or project link: name the PR, do not print the id. #425 item 5 and #112 item 9 name the same footer. This PR does not check them off.
+Issue #428. Cursor's cloud-agent footer appends an agent-id link to a PR body, and a prompt cannot stop that append. The settled repo change is the same kind of flag the hook already prints for a session or project link: name the PR, do not print the id. #425 item 5 and #112 item 9 name the same footer. This PR does not check them off.
 
 ## Design
 
