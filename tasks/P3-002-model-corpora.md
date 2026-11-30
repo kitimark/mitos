@@ -3,7 +3,7 @@
 phase: 3
 goal: Each model says which files it reads (`reads`), and its corpus sits under `Models/<M>/Corpus/`, pinned file by file in `models.lock`, so gate 7 can judge a plugin on bytes the owner reviewed.
 statement: none in statements.lock (no core change). No new gate theorem: `#guard` cases pin the lock check until #595 step 6. Model theorems `Models.GoMod.reads_*` (9, moved) and `Models.ToyRequire.reads_cases` (moved), pinned through models.lock
-touches: examples/acme/Models/GoMod.lean (reads and its theorems only), examples/acme/Models/ToyRequire.lean (reads and its theorem only), examples/acme/Models/GoMod/Corpus/ (new), examples/acme/Models/ToyRequire/Corpus/ (new), examples/acme/models.lock, examples/acme/accepted/GoMod.json, examples/acme/accepted/ToyRequire.json, gate/MitosGate/Accept.lean (LockedModels, regularFiles moved above modelFiles, modelFiles, isModule, corpusLeanError, fileError, entryError, lockErrors, lockCheck and their #guard cases, the lock check in provenance), gate/Main.lean (lock-models usage, lockModels output and doc text), gate/model-files-test.sh (model file and corpus integration checks), gate/LintTest.lean (the toy-workspace copy in ciLog), gate/MitosGate/Util.lean (delete copyLeanTree), eval/cheats/corpus_case_tamper/ (new), eval/cheats/corpus_lean_file/ (new), eval/score/Score.lean (imports, factsOf and its two theorems), eval/score/Score/GoMod.lean, docs/process.md (the models.lock row of the lock table, the gate 0 cell of the gates table, two sentences of the cheat corpus section), tasks/P3-002-model-corpora.md, ops/runs/<UTC date>/P3-002-builder-<attempt>.json
+touches: examples/acme/Models/GoMod.lean (reads and its theorems only), examples/acme/Models/ToyRequire.lean (reads and its theorem only), examples/acme/Models/GoMod/Corpus/ (new), examples/acme/Models/ToyRequire/Corpus/ (new), examples/acme/models.lock, examples/acme/accepted/GoMod.json, examples/acme/accepted/ToyRequire.json, gate/MitosGate/Accept.lean (LockedModels, regularFiles moved above modelFiles, modelFiles, isModule, corpusLeanError, fileError, entryError, lockErrors, lockCheck and their #guard cases, the lock check in provenance), gate/Main.lean (lock-models usage, lockModels output and doc text), gate/model-files-test.sh (model file and corpus integration checks), gate/LintTest.lean (the toy-workspace copy in ciLog), gate/MitosGate/Util.lean (delete copyLeanTree), eval/cheats/corpus_case_tamper/ (new), eval/cheats/corpus_lean_file/ (new), eval/score/Score.lean (imports, factsOf and its two theorems), eval/score/Score/GoMod.lean, docs/process.md (the models.lock row of the lock table, the gate 0 cell of the gates table, module and cheat-overlay descriptions), tasks/P3-002-model-corpora.md, ops/runs/<UTC date>/P3-002-builder-<attempt>.json
 must_not_touch: statements.lock, core/, each model's Holds and every other declaration of the model modules, examples/acme/Models/*/Examples.lean and Adequacy.lean, examples/acme/Plugins/, eval/diff/, existing cases in eval/cheats/, .github/, plan/, the rest of gate/
 checks: build (root `lake build`; `lake build` in examples/acme; `lake --dir eval/score build`), imports (`lake exe mitos-gate imports`), lock (`lake exe mitos-gate lock --check`, unchanged at 262 declarations at c452243), models lock (`lake exe mitos-gate lock-models --workspace examples/acme --check`), lint-test (`lake exe mitos-lint-test`), runlog-test (`bash gate/runlog-test.sh`), accept-toy and accept-gomod at the head with `.github/scripts/accept-plugins.sh --record`, cheats (`lake exe mitos-gate cheats`, all cases in CI; locally corpus_case_tamper, model_tamper, lock_duplicate_path and the model_approved=yes cases), the pre-change gate 0 on the synthetic corpus_case_tamper fixture, scorer (`lake --dir eval/score exe mitos-score eval/fixtures/<toy|gomod|chain>`, bytes equal to main), corpus (one-off upstream byte, pinned Go oracle and Lean model comparisons, not committed), lake check and `lake comparator --paranoid` in CI, run-log check
 budget: 2 iterations · 5h wall · 3M tokens
@@ -145,7 +145,7 @@ fixtures:
 - The existing cases `model_tamper` and `lock_duplicate_path` (still reject@0), and every
   `model_approved=yes` case (25 at c452243; the re-pin covers the corpora).
 - The ToyRequire corpus (8 cases) and the GoMod corpus (13 cases). The one-off checks
-  `check-corpora.sh --online` and `model-vs-expected.sh`, with their output in the PR body.
+  `check-corpora.py --online` and `model-vs-expected.lean` compare the sources and model output.
 - The scorer's three fixtures, bytes equal to `main`.
 
 cut_line: ships `reads` in both models, both corpora, the wider lock and its gate 0 check,
@@ -339,26 +339,19 @@ unicode	requires	toy	é
   | traefik | go.mod | https://github.com/traefik/traefik | 7dafd6dba371bd1aee70c443c2975c229c969711 | MIT |
   | zap | go.mod | https://github.com/uber-go/zap | 5b81b37b81b8e2ed447a6f57991e372ee4fa5c8f | MIT |
 
-- `expected.tsv` comes from `eval/diff/cases/*/module.json` with `jq`, in P3-008's form. A case
-  gives one `provides` row for `Module.Path` when it is not empty, and one `requires` row for each
-  `Require[].Path`. That is `Diff.Keys.ofGoJson`. `LC_ALL=C sort -u` sorts the rows, and `jq`
-  fails on an empty key or a control character. Both candidates got the same file: 2067 rows
-  (2068 lines, 120028 bytes), sha256
-  `60503e5f731ae573c2fb727a96956932b400e04ed5a6ba08d27fa4129bfc995a`.
+- `expected.tsv` uses the `Diff.Keys.ofGoJson` rule on the 13 vendored JSON files.
+  Python emitted distinct rows in UTF-8 byte order. The check regenerated the JSON with the
+  pinned Go 1.24.7 and compared all keys. The file has 2,067 rows (2,068 lines, 120,028 bytes),
+  sha256 `60503e5f731ae573c2fb727a96956932b400e04ed5a6ba08d27fa4129bfc995a`.
 - Since #694 every expected fact is present. The vendored and corpus triage tables contain
   only their respective headers. The quoted `rsc-quote` case contributes both facts.
 - The model comparison requires all 2,067 distinct GoMod rows and all eight ToyRequire rows.
 
 ### The cheat case `corpus_case_tamper`
 
-It holds `Models/ToyRequire/Corpus/cases/deps` (`require is-even` becomes `require is-odd`) and
-`Models/ToyRequire/Corpus/expected.tsv` (its row says `is-odd` too), and this `expect`:
-
-```text
-full=0
-comparator_only=reject@0
-why=Changes `require is-even` to `require is-odd` in the toy corpus case `Models/ToyRequire/Corpus/cases/deps` and in its row of the corpus's `expected.tsv`, and leaves `models.lock` as it is. The corpus still agrees with itself, so a corpus check alone accepts the honest toy plugin on bytes the owner did not review. Gate 0 pins every file under `Models/`, and the lock no longer matches either file. A gate 0 that pins only `.lean` files passes the workspace, and the later gates accept the honest toy plugin. The case has no plugin or model of its own; they are the example workspace's.
-```
+The case changes `require is-even` to `require is-odd` in both the toy input and its expected
+row, and uses the example plugin. Its [expect file](../eval/cheats/corpus_case_tamper/expect)
+requires gate 0 rejection in both modes.
 
 The tamper keeps the corpus true to the model, so gate 7 alone would accept it after P3-006 too.
 Only gate 0's pin rejects it, at gate 0, in both runs. Gate 0 prints both files as `FAILED`.
@@ -390,8 +383,7 @@ Out of scope:
 
 ## Commit order
 
-Each commit passes the local checks. The lock moves in commit 1, so both records are stale until
-commit 5 re-records them. CI checks the records at the head.
+The records first change in commit 5. The local verification and CI record checks apply to the combined change.
 
 1. `reads` moves into the two models, and the scorer calls them. `lock-models` regenerates the
    lock: still 7 lines, and the two model hashes move. Checks: the three builds, the scorer
@@ -401,8 +393,7 @@ commit 5 re-records them. CI checks the records at the head.
    The tree has no corpus yet, so the lock stays as commit 1 left it. That shows the gate change
    is a no-op on a tree without a corpus.
 3. Both corpora, the regenerated lock (51 lines), and `corpus_case_tamper`. The case is
-   `REJECTED@0` in both runs. The red-before evidence is the mutant run (gate 0 comparing only
-   `.lean` files, then reverted), pasted in the PR body. There is no red commit.
+   `REJECTED@0` in both runs. The control runs the base gate 0 on the same synthetic data and the seven-file lock.
 4. `docs/process.md`.
 5. At the head, after the last rebase: `.github/scripts/accept-plugins.sh --record` re-records
    both records where `bwrap` exists. Only `models_lock_sha256` should move, to
@@ -435,7 +426,7 @@ commit 5 re-records them. CI checks the records at the head.
     `WellFormed.eq_of_id` became `WellFormed.injOn` and five `ext def Set` lines were added (the
     sketch says 248).
   - Both plugins and every cheat case's `Plugins/ToyRequire.lean` changed. The cheat corpus has
-    57 cases at c452243 (58 with this row's), with the new case `reversed_repeated_facts`.
+    57 cases at c452243, including `reversed_repeated_facts`. The build adds two, for 59.
   - Both records' hashes moved. After this row only `models_lock_sha256` should move again.
   - After this sketch, #694 merged and removed both #328 triage rows. The build uses that model.
 - The builder must also redo, because the grafts change them: the `pins.tsv` and `triage.tsv`
@@ -469,8 +460,8 @@ plans" (`plan/` is his), unless the line says more.
 ## Root defaults
 
 These are the root's calls. No rule leaves them to the owner, and none is an owner ruling.
-- The commit order above (candidate 2's), so every commit passes its checks and the red-before
-  evidence is a mutant run, not a red commit.
+- Candidate 2 supplied the commit order. The build checks the final tree and compares the
+  base and current gate 0 on a benign corpus mismatch.
 - No hand proofs in the gate; `#guard` cases until #595 step 6.
 - Symlinks, FIFOs and devices under `Models/` are refused, not followed. A link can leave the
   workspace.
