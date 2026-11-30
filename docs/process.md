@@ -168,6 +168,10 @@ proofs as before.
   against it. Prose names the table and does not restate it. The default is open: a layer takes
   the libraries unless the table closes it, with the reason beside it. The rows of #595 open each
   layer that is closed today with no written reason, or write its reason.
+- **A pin move changes the judge.** The gate links the libraries it imports.
+  A PR that moves `lean-toolchain`, `core/lakefile.toml`, or the root or core
+  `lake-manifest.json` needs `spec-approved`. As on any PR, the cheat corpus
+  must reject every case at the gate its `expect` names.
 - **Refactor first.** When a task touches Lean source where a library has the definition or the
   theorem, the refactor to the library is its own PR, and it lands before the task's new code and
   proofs. The Architect lists those sites in the task file's `library:` field at plan time, with
