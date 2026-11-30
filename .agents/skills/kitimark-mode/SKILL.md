@@ -299,6 +299,10 @@ rely on both.
   other kind of blocking finding above still blocks, such as a cheat that `main` rejects and the
   head accepts. #153 ran 30 commits because each bot round found one more bash spelling of the
   same call, and each one was fixed as blocking.
+- A line of a design, such as a task file's Design block, blocks when it would make the builder
+  ship a red check, a wrong result or a hole inside the file's own in-scope threat list, when it
+  is a doc line the PR made wrong, or when it holds a confidential key, token or ID, and every
+  other finding on a design is minor.
 - Minor findings go into one `follow-up` issue per PR, which the PR body links. The PR owner files
   the minor findings it holds in its round, and the root files those of a passing verdict. A minor
   fix joins a round only when it is one line in a file that round already touches. A finding
@@ -689,7 +693,9 @@ an agent lists go in its report to the root, not in a post. The routes are in **
   statements, with `revisit_when` set to "re-check after #N merges". The Architect completes it
   when #N merges. An issue links a design only when the design covers the row at build depth,
   which means a sketch that type-checks plus named fixtures. Otherwise, the issue says "contract
-  only".
+  only". Each row's design goes in its own PR, which opens after the attack pass in the
+  **architect** skill's Outputs. So a finding in one design holds no other row, and each design
+  has its own round budget (#709).
 - A notification that changes nothing for the user gets no update. This covers an agent's
   interim status, a monitor expiring or a watcher re-arming, a monitor line that echoes the
   root's own write or shows a check still running, and every event a watcher drops. Such a turn
