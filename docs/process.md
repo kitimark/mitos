@@ -184,7 +184,7 @@ proofs as before.
 
 - **What a file may import** under `core/` and `gate/` is the table in
   `gate/MitosGate/Imports.lean`, and `lake exe mitos-gate imports` checks every Lean file there
-  against it. Prose names the table and does not restate it. The default is open: a layer takes
+  against it. Run `lake exe mitos-gate imports --policy` to see the table. Prose names the table without restating it. The default is open: a layer takes
   the libraries unless the table closes it, with the reason beside it. The rows of #595 open each
   layer that is closed today with no written reason, or write its reason.
 - **A pin move changes the judge.** The gate links the libraries it imports.

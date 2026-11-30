@@ -1,6 +1,6 @@
 import MitosGate.Lint
 import MitosGate.Accept
-import MitosGate.Imports
+import MitosGate.ImportsCli
 import MitosGate.CheatsRun
 import MitosGate.LockCases
 
@@ -145,9 +145,6 @@ def coreCases : List (String × String × Bool) :=
     ("import Lean", "import Lean\n\ndef x : Nat := 1\n", false),
     ("import Mitos.«..».Lean", "import Mitos.«..».Lean\n\ndef x : Nat := 1\n", false) ]
 
-/-- For each rule, a source and the rules of its violations (`Lint.Rule.id`), as a model
-(`checkModel`), a plugin (`check`) or a core file (`Imports.checkSource`). Each reports one rule
-but `import:modifier`, which parses only under a `module` header. -/
 def ruleCases : List (String × String × List Lint.Rule) :=
   [ ("plugin", "import Mitos.Core\n\ndef x : Nat := 1 ⊞ 2\n", [.parse]),
     ("plugin", "import Mitos.Core\ndef x := 1\nimport Lean\ntheorem t : 1 = 2 := sorry\n", [.parseStop]),
@@ -711,6 +708,21 @@ def importSyntaxExcludedFromRuleCases : Lint.Rule → Bool
   | .importSyntax => true
   | _ => false
 
+def baseClosureHasNoElaborator : IO Bool := do
+  let root : System.FilePath := "gate/MitosGate/Base"
+  let files ← leanFiles root
+  if files.isEmpty then return false
+  let facade := root.withExtension "lean"
+  let files := if ← facade.pathExists then files.push facade else files
+  for f in files do
+    let some stem := f.fileStem | return false
+    let m := (".".intercalate ((f.components.drop 1).dropLast ++ [stem])).toName
+    let env ← Lean.importModules #[{module := m}] {}
+    unless env.allImportedModuleNames.all (fun n =>
+        !(`Lean.Elab).isPrefixOf n && !(`Lean.Meta).isPrefixOf n) do
+      return false
+  return true
+
 def main : IO UInt32 := do
   let env ← Lint.syntaxEnv
   let toy ← IO.FS.readFile ("examples" / "acme" / "Models" / "ToyRequire.lean")
@@ -734,10 +746,12 @@ def main : IO UInt32 := do
       [⟨"core", "core/Mitos/Core.lean", ← IO.FS.readFile ("core" / "Mitos" / "Core.lean"), true⟩] ++
       coreCases.map (fun (n, s, w) => ⟨"core", n, s, w⟩)
   let lintAs (kind src : String) : IO (Array Lint.Violation) :=
-    if kind == "model" then Lint.checkModel env Accept.pluginImports src
-    else if kind == "core" then Imports.checkSource Imports.trustedCoreImports src
-    else Lint.check env Accept.pluginImports src
-  let mut fails := 0
+    if kind == "model" then Lint.checkModel env Imports.Layer.plugin.allowed src
+    else if kind == "core" then ImportsCli.checkSource Imports.Layer.surface.allowed src
+    else Lint.check env Imports.Layer.plugin.allowed src
+  let baseOk ← baseClosureHasNoElaborator
+  IO.println (if baseOk then "ok   base closure has no elaborator" else "FAIL base closure has elaborator or is missing")
+  let mut fails := if baseOk then 0 else 1
   for c in cases do
     let vs ← lintAs c.kind c.src
     let ok := vs.isEmpty
