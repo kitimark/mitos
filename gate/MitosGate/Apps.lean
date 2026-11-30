@@ -12,9 +12,7 @@ namespace MitosGate.Apps
 def claude : String := "claude"
 
 inductive Account
-  /-- The owner's login, as every agent here uses. GitHub then records the owner as the pusher. -/
   | owner
-  /-- The app's own bot account, which GitHub also records as the pusher. -/
   | bot (login : String)
   deriving DecidableEq, Repr
 

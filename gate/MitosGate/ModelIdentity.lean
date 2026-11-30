@@ -73,8 +73,6 @@ def acceptedClaude (provider model : String) : Bool :=
 def opus (provider model : String) : Bool :=
   provider == "claude" && claudeKey model == some .opus
 
-/-- An exact model id names its version, as `gpt-6.2-sol` and `grok-4.7` do. A harness or mode
-name such as `cursor` or `auto`, and a family name such as `gemini`, names none. -/
 def namesAVersion (model : String) : Bool := model.toList.any Char.isDigit
 
 def outsideModel (provider model : String) : Bool :=

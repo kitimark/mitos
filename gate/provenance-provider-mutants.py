@@ -162,10 +162,6 @@ with tempfile.TemporaryDirectory(prefix="mitos-provider-mutants-") as directory:
         print(f"ok {name}: negative expectation false -> true ({scope}; fresh .olean closure + Lean interpreter)", flush=True)
 print(f"{len(cases)} guard mutants rejected by their named negative expectations")
 
-# The outside-author guards. In the statement layer the mutant is applied to the whole module, and
-# that module's own theorems must fail. In the fixture layer `Outside.lean` loses its statements
-# first, so only `OutsideFixtures.lean` can kill the mutant. A kill is a failed declaration that is
-# a theorem; a mutant that breaks a definition proves nothing.
 outside = "Provenance/Outside"
 outside_text = (base / "Provenance/Outside.lean").read_text()
 bare = outside_text[:outside_text.index("theorem mem_claims")] + "end MitosGate.Provenance.Outside\n"
