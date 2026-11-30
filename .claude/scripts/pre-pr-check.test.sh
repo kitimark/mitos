@@ -628,5 +628,147 @@ has "it names the template" "review: the head: line names no commit SHA: <short 
 has "it names the word" "review: the head: line names no commit SHA: decade"
 lines "it reports both" review 2
 
+body "## Local review
+
+- head: $read
+# Notes
+$lenses
+
+---
+$footer"
+want "the lens lines under a later # heading" 1
+lines "it reports each lens" review 4
+
+body "## Local review notes
+
+- head: $read
+$lenses
+
+---
+$footer"
+want "a heading that only starts with Local review" 1
+has "it says the section is missing" "review: the body has no ## Local review section"
+
+printf '## Local review \n\n- head: %s\n%s\n\n---\n%s\n' "$read" "$lenses" "$footer" >"$work/body.md"
+check --body-file "$work/body.md"
+want "a trailing space after the heading" 0
+
+body "## Local review
+
+* head : $read
+$lenses
+
+---
+$footer"
+want "a space before the head: colon" 0
+
+body "## Verification
+
+- head: $read
+
+## Local review
+
+$lenses
+
+---
+$footer"
+want "a head: line only outside the section" 1
+has "it says the section has no head" "review: ## Local review has no head: line"
+
+body "## Local review
+
+- host: Claude Code
+  - head: $read
+$lenses
+
+---
+$footer"
+want "a head: line only nested under another item" 1
+has "it says the section has no head" "review: ## Local review has no head: line"
+
+body "## Local review
+
+- head: ABCDEF1
+$lenses
+
+---
+$footer"
+want "an uppercase SHA" 1
+has "it says the line names no SHA" "review: the head: line names no commit SHA: ABCDEF1"
+
+body "## Local review
+
+- head: the pushed head, $read
+$lenses
+
+---
+$footer"
+want "a SHA after other words" 1
+has "it says the line names no SHA" "review: the head: line names no commit SHA: the pushed head"
+
+z=0000000000000000000000000000000000000001
+body "## Local review
+
+- head: $z
+$lenses
+
+---
+$footer"
+want "a full 40-character SHA with no object" 1
+has "it names the full SHA" "review: head $z names no commit in this clone"
+
+body "## Local review
+
+- head: $read
+- drift: not run yet
+- pin: not run yet
+- scope: not run yet
+- Comment Sicko: not run yet
+
+---
+$footer"
+want "four lens lines that say not run yet" 1
+lines "it reports each lens" review 4
+has "it names the placeholder" "review: the drift: line in ## Local review is a placeholder: not run yet"
+
+body "## Local review
+
+- head: $read
+- drift: sonnet-high, no findings
+- pin: <model and effort>
+- scope: sonnet-medium, no findings
+- Comment Sicko: skipped, the diff adds no comments
+
+---
+$footer"
+want "the template's lens value left in" 1
+has "it names the pin line" "review: the pin: line in ## Local review is a placeholder: <model and effort>"
+lines "it reports only that" review 1
+
+body "## Local review
+
+- head: $read
+- drift: Pending
+- pin: TBD
+- scope: todo, ask the root
+- Comment Sicko: skipped, the diff adds no comments
+
+---
+$footer"
+want "pending, TBD and todo, in any case" 1
+lines "it reports the three" review 3
+
+body "## Local review
+
+- head: $read
+- drift: sonnet-high, no findings
+- pin: opus-high, no findings
+- scope: skipped, not run yet because the diff is a run log only
+- Comment Sicko: skipped, the diff adds no comments
+
+---
+$footer"
+want "a near miss: not run yet after skipped" 0
+
 echo "pre-pr-check.test.sh: $passed ok, $failed failed"
 [ "$failed" -eq 0 ]
