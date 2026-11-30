@@ -69,8 +69,11 @@ def footerLine (l : List Char) : Bool :=
 
 def sessionLink : List Char := ("claude.ai/code/" ++ "session_").toList
 
+def projectLink : List Char := ("claude.ai/code/" ++ "project/").toList
+
 def oneFooter (body : String) : Bool :=
-  ((lines body.toList).filter footerLine).length == 1 && !within sessionLink body.toList
+  ((lines body.toList).filter footerLine).length == 1 &&
+    !within sessionLink body.toList && !within projectLink body.toList
 
 def answers (g : Global) (s : Post) : Bool :=
   s.login == g.owner && (s.slug.any (fun x => (Speech.apps.lookup x).isSome) ||

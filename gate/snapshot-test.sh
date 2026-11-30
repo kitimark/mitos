@@ -241,6 +241,14 @@ fresh
 expect_land "the owner's /land on a head already on main goes first, and its plan is that merge" "$me7" \
   "{\"next\":9,\"plan\":{\"head\":\"$q1\",\"kind\":\"merge\",\"onto\":\"$m2\",\"pr\":9},\"step\":{\"ahead\":9,\"kind\":\"wait\"},\"word\":\"stands\"}"
 fresh
+jq --arg link $'\n\nhttps://claude.ai/code/project/FAKE' \
+  '.[0][] |= if .number == 9 then .body += $link else . end' "$b/open.json" >"$d/open.json"
+if snap && jq -e 'any(.prs[]; .pr == 9 and (.rest | not))' "$tmp/snap.json" >/dev/null; then
+  ok "a body with a project link holds even with one footer"
+else
+  bad "a body with a project link holds even with one footer" "$(cat "$tmp/snap.err")"
+fi
+fresh
 echo '[[]]' >"$d/reviews-9.json"
 jq --arg h "$q1" '.[0].total_count = 2 | .[0].check_runs += [{id: 11, name: "CodeRabbit",
     app: {slug: "coderabbitai"}, head_sha: $h, status: "completed", conclusion: "skipped"}]' \
