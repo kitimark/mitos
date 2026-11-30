@@ -600,6 +600,21 @@ pathlib.Path(sys.argv[2]).write_text(text.replace(marker, extra + marker, 1))
 PY
 expect_action "$work/lake-prefix-elan.yml" "lake-count"
 
+python3 -I - "$work/lake-prefix-elan.yml" "$work" <<'PY'
+import pathlib, sys
+text = pathlib.Path(sys.argv[1]).read_text()
+old = '        key: "lake-elan-${{ github.sha }}"\n'
+if text.count(old) != 1:
+    raise SystemExit("lake-prefix-elan key line missing")
+for name, new in (
+    ("lake-prefix-elan-qname", '        "key": lake-elan-${{ github.sha }}\n'),
+    ("lake-prefix-elan-folded", "        key: >-\n          lake-elan-${{ github.sha }}\n"),
+):
+    pathlib.Path(sys.argv[2], name + ".yml").write_text(text.replace(old, new))
+PY
+expect_action "$work/lake-prefix-elan-qname.yml" "lake-count"
+expect_action "$work/lake-prefix-elan-folded.yml" "lake-count"
+
 python3 -I - "$root/.github/actions/setup/action.yml" "$work/uses-case-order.yml" <<'PY'
 import pathlib, sys
 text = pathlib.Path(sys.argv[1]).read_text()
@@ -645,6 +660,12 @@ text = text.replace(needle, "        restore-keys: elan-\n" + needle)
 pathlib.Path(sys.argv[2]).write_text(text)
 PY
 expect_action "$work/elan-key-squat.yml" "lake-path"
+
+awk '
+  { print }
+  $0 == "        key: ${{ steps.bwrap.outputs.key }}" { print "        restore-keys: elan-" }
+' "$root/.github/actions/setup/action.yml" >"$work/bwrap-restore-keys.yml"
+expect_action "$work/bwrap-restore-keys.yml" "restore-keys"
 
 file_n=$(wc -l <"$work/expected" | tr -d ' ')
 elan_n=$(wc -l <"$work/expected-elan-files" | tr -d ' ')
