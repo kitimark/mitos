@@ -165,7 +165,7 @@ decides "a red gate on a pull request in line only on the owner's word wakes the
 pushed153='.prs[0] |= (.head = "ar" | .pushes = [{"byUpdater":true,"before":"aaa","after":"ar"}] | .base = {"kind":"current"})'
 decides "a cancelled gate on the owner's word alone wakes the orchestrator to re-run it" \
   "$pushed153"' | .prs[0].gate = "cancelled" | del(.prs[2]) | .event = {"kind":"gateDone","pr":153,"gate":"cancelled"}' \
-  '{"next":153,"plan":{"kind":"idle"},"step":{"head":"ar","kind":"awaitGate"},"wake":{"kind":"orchestrator"},"word":"stands"}'
+  '{"next":153,"plan":{"head":"ar","kind":"rerun","pr":153},"step":{"head":"ar","kind":"awaitGate"},"wake":{"kind":"orchestrator"},"word":"stands"}'
 decides "a skipped gate on the owner's word alone wakes the orchestrator, while the agent behind waits" \
   "$pushed153"' | .prs[0].gate = "skipped" | del(.prs[2]) | .pr = 149 | .event = {"kind":"gateDone","pr":153,"gate":"skipped"}' \
   '{"next":153,"plan":{"kind":"idle"},"step":{"ahead":153,"kind":"wait"},"wake":{"kind":"orchestrator"},"word":"none"}'
@@ -177,6 +177,24 @@ decides "a move of main wakes nobody" 'del(.me, .pr) | .event = {"kind":"mainMov
 decides "the step and the wake are both answered when both are asked" \
   '.event = {"kind":"updaterPushed","pr":153}' \
   '{"next":153,"plan":{"expect":"aaa","kind":"push","pr":153,"replay":"ar"},"step":{"head":"aaa","kind":"awaitPush"},"wake":{"kind":"nobody"},"word":"stands"}'
+
+decides "front-behind-plans-push: at 15:17 the write pushes #716's replay, pinned onto the main read" \
+  ".main = \"e49e025\" | .prs = [($pr714 | $again714), ($pr716 | $again716)] | .pr = 714" \
+  '{"next":716,"plan":{"expect":"c56dfc9","kind":"push","onto":"e49e025","pr":716,"replay":"564a4ac"},"step":{"ahead":716,"kind":"wait"},"word":"stands"}'
+decides "front-cancelled-plans-rerun: a cancelled gate at the front of the owner's lane is re-run" \
+  ".main = \"e49e025\" | .prs = [($pr716 | $again716 | .base = {kind: \"current\"} | .gate = \"cancelled\")] | .pr = 716" \
+  '{"next":716,"plan":{"head":"c56dfc9","kind":"rerun","pr":716},"step":{"head":"c56dfc9","kind":"awaitGate"},"word":"stands"}'
+decides "green on main, the merge is pinned onto the main read" \
+  "$pushed153"' | del(.prs[2]) | .main = "e49e025"' \
+  '{"next":153,"plan":{"head":"ar","kind":"merge","onto":"e49e025","pr":153},"step":{"head":"ar","kind":"present"},"word":"stands"}'
+decides "an agent's cancelled gate is left to land.sh" \
+  "$only149"' | .prs[0] |= (.base = {"kind":"current"} | .gate = "cancelled") | .main = "e49e025"' \
+  '{"next":149,"plan":{"kind":"idle"},"step":{"head":"bbb","kind":"awaitGate"},"word":"none"}'
+decides "a run that reads the merged pull request closed writes nothing for it" \
+  "$pushed153"' | .prs[0].updatable = false | del(.prs[2]) | .main = "c452243"' \
+  '{"next":149,"plan":{"expect":"bbb","kind":"push","onto":"c452243","pr":149,"replay":"br"},"step":{"kind":"stop","why":"notEligible"},"word":"stands"}'
+refuses "a main that is not a commit is refused" '.main = "e49e025 "' \
+  'main: expected a commit, 1 to 64 letters and digits'
 
 echo '{"prs": [' >"$tmp/in"
 got=0

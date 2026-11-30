@@ -234,6 +234,11 @@ def HandoffIsThePlannedMerge : Prop :=
       e.lander = .owner ∧ e.mark.said = 2 * x.approval ∧ newestOwner o.words = some (.ownerLand e.mark) ∧
       x.requiresSpec = (o.paths.map (·.any Snapshot.specPath)).getD true
 
+/-- `land-decide.sh` hands `apply` only a merge: the handoff is the merge the run writes, pinned to
+the `main` it read, and a push or a re-run hands nothing. -/
+def HandoffIsTheWrittenMerge : Prop :=
+  ∀ main q x, handoff q = some x → write main q = .merge x.pr x.head main
+
 def NamedAnswersAreAnswers : Prop :=
   ∀ notes os, ∀ x ∈ named notes os,
     (x.pr, x.answer) ∈ answers os ∧ x.note = notes.lookup x.pr ∧
@@ -435,6 +440,13 @@ theorem handoffIsThePlannedMerge : HandoffIsThePlannedMerge := by
       exact ⟨hp, e, o', hn, hpr, hh.symm, hl, commentId_eq hc, hw, rfl⟩
   · cases hx
 
+theorem handoffIsTheWrittenMerge : HandoffIsTheWrittenMerge := by
+  intro main q x hx
+  have hp := (handoffIsThePlannedMerge q x hx).1
+  rw [plan_eq main q] at hp
+  obtain ⟨m, hm⟩ := Write.plan_eq_merge hp
+  rw [hm, (writtenMergeIsGated main q x.pr x.head m hm).1]
+
 namespace Fixture
 
 open Land.Fixture
@@ -456,6 +468,11 @@ theorem theApprovedGreenHeadIsLeftToApply :
     reply (queueOf [ownerKeptPushed]) ownerKeptPushed = some (.landing "ar") ∧
       handoff (queueOf [ownerKeptPushed]) = some ⟨153, "ar", 450, false⟩ ∧
       answers [ownerKeptPushed] = [] := by decide +kernel
+theorem aRerunOrAPushHandsApplyNothing :
+    write (some "m") (queueOf [{ ownerKeptPushed with gate := .cancelled }]) = .rerun 153 "ar" ∧
+      handoff (queueOf [{ ownerKeptPushed with gate := .cancelled }]) = none ∧
+      write (some "m") (queueOf [ownerKeptBehind]) = .push 153 "aaa" "ar" (some "m") ∧
+      handoff (queueOf [ownerKeptBehind]) = none := by decide +kernel
 theorem anotherLandingGoesFirst :
     lineOf (queueOf [ownerKeptPushed, second]) second =
       some "Queued at ar: waiting for #153 to land first." := by decide +kernel
@@ -612,6 +629,7 @@ open Lean in
     if (`MitosGate.LandAnswer.Fixture).isPrefixOf n && c.isTheorem then acc.push n else acc) #[]
   if fixtures.isEmpty then throwError "no fixture theorem found"
   for n in [``answersOnlyOwnerWords, ``landingIsThePlannedMerge, ``handoffIsThePlannedMerge,
+      ``handoffIsTheWrittenMerge,
       ``namedAnswersAreAnswers, ``onlyAnUnaskedReadHoldIsLeftOut, ``withoutANoteTheLinesAreTheSame,
       ``askedIsTheOwnersNewestLand, ``theAskFollowsTheOwnersWord,
       ``noNewCommentOnlyWhereTheLandStands, ``aFailedReadChangesNoAnswerToTheOwnersHold] ++
