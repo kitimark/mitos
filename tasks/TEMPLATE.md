@@ -26,6 +26,15 @@ library: <for each touched Lean file: the library modules it imports (the narrow
   has one, with the reason (does not reduce under `decide +kernel`, or the layer may not import
   it) and its bridge theorem; the refactor-first rows this row waits for; or "none" and the reason>
 fixtures: <named fixtures>
+threat_model: <the closed lists the PR body states before its first review (kitimark-mode, Rounds),
+  or "none" and the reason. In scope: each function it names, with the plain theorem or named
+  statement that characterizes it, that is, states its result on every input (an `iff`, or an
+  equation per constructor). Fixtures stay as the cheap check. Out of scope: each item with its
+  reason, and each function that cannot get such a theorem. Compiled code: a theorem and a decide
+  fixture read the kernel definition, so say whether code that compiles to other than it is in
+  scope (`implemented_by`, `extern`, `init`, `builtin_init`, `csimp`, a `partial` or `unsafe`
+  body, a metaprogram that edits the environment) and name the check that covers it. Each source
+  in that list is refused by the named check, or listed out of scope with its reason>
 cut_line: <what this task ships, and what it leaves to `deferrals`>
 deferrals: <each finding deferred to or from this row, with the row or issue it moves from or to>
 owner_decisions: <the owner decisions the plan PR settles>
@@ -33,4 +42,5 @@ owner_decisions: <the owner decisions the plan PR settles>
 ## Done when
 - [ ] all `checks` pass locally
 - [ ] no `sorry`, no new axioms
+- [ ] each in-scope function of `threat_model` has its characterizing theorem, proved
 - [ ] run-log record written (ops/runs/)

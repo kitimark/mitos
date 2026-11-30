@@ -1,5 +1,5 @@
 name	class	source	invocation	cursor	cursor_sha256	claude_sha256
-architect	rewrite	none	explicit	kept	-	313994032170c101e6a758064e6eb23a4d36442030f40a565f9f7dd15e5ef011
+architect	rewrite	none	explicit	kept	-	0819f8d89f416850e7c91a757ed4e10b4c111b1b0766602edd4e18f1aa64b881
 arena	rewrite	none	explicit	kept	-	b1132fc7fc4ef455e47d22b2a074e701f9cf407e539c3fed45ea2065e9a72132
 automate-me	rewrite	none	explicit	kept	-	ee9ba331795ad96bea035964dfe8bbccb21199082a008e98b00dc9405dd15bfa
 benchmark-checklist	mirror	claude	explicit	vendored	-	-
