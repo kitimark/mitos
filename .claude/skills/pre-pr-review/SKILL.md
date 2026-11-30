@@ -75,8 +75,9 @@ in `git show origin/main:.claude/skills/kitimark-mode/SKILL.md`. Each report tag
    id for your report. With nothing to file, there is no issue.
 5. Run `.claude/scripts/pre-pr-check.sh` again with the same flags, and every test script that
    the fixes touched. Do not run the reviewers again.
-6. Open the PR (the **kitimark-mode** skill, PR owners carry their PR, step 4). The body links the
-   follow-up issue. Its `## Verification` has one line for this review:
+6. Push the branch, then open the PR (the **kitimark-mode** skill, PR owners carry their PR,
+   step 4). The body links the follow-up issue. Its `## Verification` has one line for this
+   review:
    `local review at <short head the reviewers read>: <host>, drift <model>, pin <model>, scope <model>, Comment Sicko <model or skipped>; fixed N, filed M`.
    N counts the findings fixed in steps 1 and 3. M counts the findings in step 4, linked ones
    included.
