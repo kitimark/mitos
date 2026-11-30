@@ -53,6 +53,14 @@ revisit_when: re-check after #630, #599, #637 or #643 merges. Each one edits `Sn
 `Provenance.lean`, `Snapshot/Obs.lean`, `Snapshot/Types.lean` and `Speech` untouched so that it
 rebases over them.
 
+library: `gate/MitosGate/Imports.lean` closes the gate layer to Init, Std, Lean and MitosGate, so
+no touched Lean file imports Mathlib or Batteries. From Lean core, `Outside.claimed` takes the
+newest claim with `List.maxOn?` (the first claim with the greatest id, `Init.Data.List.MinMaxOn`),
+and `claimed_ok` uses `List.maxOn?_mem`. The sketch's hand-written `newest` and `newest_mem` are
+gone. The other new code uses `List.any`, `List.all`, `List.find?` and `List.filterMap` from
+`Init`. The rest stays hand-written because no library has it: the app table, the claim reader
+and the reasons. No refactor-first row applies.
+
 #599 merged after 357b41f, on 28 November. It changed two of the files the sketch edits:
 `SnapshotCli.lean` (`unread`, a new `noteJson`, and a `notes` list in `run`'s output) and
 `Snapshot.lean` (two imports and seven names in the audit list). The sketch's copies of those two
@@ -530,6 +538,9 @@ The reshape items were resolved as follows:
   and `outsideAuthorIsAClaim` now end with
   `∀ b, a.account = .bot b → botPushed b s.pushes cl.head = true`.
 - **`Outside.record?`.** It returns `Sha × Option String`, and `claim?` adds the comment's id.
+- **`Outside.newest`.** It is replaced by Lean core's `List.maxOn? (·.said)` (see `library:`).
+  Comment ids are unique, so taking the first claim with the greatest id is the same as taking
+  the greatest.
 - **`Decode.pull`.** A private `Given` (`absent` or `value j`) tells a missing key from a value.
   `"author": null` throws `null author`.
 - **`reasonsFitTheHook`.** It states that the first character is lowercase and is followed by at
@@ -573,15 +584,16 @@ kills in this build:
 | task (model branch) | survives every statement | `claimForAnotherPullIsIgnored` |
 | `outsideModel` in `identity` | `identity_ok` | the three named |
 | `claude` record | `providerIsTheOpener`, `outsideAuthorIsAClaim`, `outsideModelIsNeverClaude` | `claudePullWithAnOutsideRecordHolds` |
-| newest | survives every statement | the three named |
+| newest (`maxOn?` becomes `minOn?`) | `claimed_ok`, only because its proof names `maxOn?`; no statement pins the choice, so the script does not require it | the three named |
 | nested | survives every statement | `aListItemBesideTheFenceIsRefused` |
 | digit rule | `outsideModel_key`, `aliasesPlaceholdersAndModesAreNotOutsideModels` | not run |
 
 The bot witness now dies in `claimed_ok`, not in `botHeadWasPushedByTheBot`, because the public
 statement goes through that lemma. The script requires each listed set as a subset of the
 failures. It also requires that every failure is a theorem, so a mutant that breaks a definition
-counts for nothing. Two runs of the whole script, with 2 parallel fixture builds on 4 cores, took
-11 min 39 s and 11 min 36 s, the 14 earlier probe mutants included.
+counts for nothing. Four runs of the whole script, with 2 parallel fixture builds on 4 cores, took from 11 min 36 s
+to 12 min 18 s each, the 14 earlier probe mutants included. The last of them ran at the head
+with `List.maxOn?`.
 
 **Hook timing.** The fixture has 10 candidates, each with 100 issue comments (110 KB per thread),
 and one `mitos-protocol` claim. It runs in a local git repo, with content ids computed for each

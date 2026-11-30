@@ -72,13 +72,6 @@ def claim? (owner : String) (pr : Pr) (a : Apps.App) (c : Speech.Comment) : Opti
 def claims (owner : String) (pr : Pr) (a : Apps.App) (cs : List Speech.Comment) : List Claim :=
   cs.filterMap (claim? owner pr a)
 
-private def newest : List Claim → Option Claim
-  | [] => none
-  | c :: cs =>
-    match newest cs with
-    | none => some c
-    | some d => if d.said < c.said then some c else some d
-
 private def identity (a : Apps.App) (c : Claim) : Except Why Identity :=
   match c.model, a.modelInClaim with
   | none, .optional => .ok ⟨a.provider, a.slug, none, none⟩
@@ -92,7 +85,7 @@ def botPushed (bot : String) (pushes : List Carry.Push) (h : Sha) : Bool :=
   pushes.any fun p => p.after == h && p.actor == bot && Speech.pushLike p.kind
 
 private def claimed (s : Seen) (pr : Pr) (a : Apps.App) : Except Why AuthorFact :=
-  match newest (claims s.owner pr a s.comments) with
+  match (claims s.owner pr a s.comments).maxOn? (·.said) with
   | none => .error .unclaimed
   | some c =>
     match identity a c, a.account with
@@ -121,19 +114,6 @@ def resolve (s : Seen) (r : PullRecord) : Except Why PullFact :=
 theorem mem_claims {owner : String} {pr : Pr} {a : Apps.App} {cs : List Speech.Comment} {cl : Claim} :
     cl ∈ claims owner pr a cs ↔ ∃ c ∈ cs, claim? owner pr a c = some cl := by
   simp [claims, List.mem_filterMap]
-
-private theorem newest_mem : ∀ {cs : List Claim} {c : Claim}, newest cs = some c → c ∈ cs
-  | [], _, h => by cases h
-  | x :: xs, c, h => by
-    simp only [newest] at h
-    cases hn : newest xs with
-    | none => rw [hn] at h; cases h; exact List.mem_cons_self
-    | some d =>
-      rw [hn] at h
-      simp only at h
-      split at h
-      · cases h; exact List.mem_cons_self
-      · cases h; exact List.mem_cons_of_mem _ (newest_mem hn)
 
 theorem claim?_spec {owner : String} {pr : Pr} {a : Apps.App} {c : Speech.Comment} {cl : Claim}
     (h : claim? owner pr a c = some cl) :
@@ -185,7 +165,7 @@ private theorem claimed_ok {s : Seen} {pr : Pr} {a : Apps.App} {f : AuthorFact}
         ModelIdentity.outsideModel a.provider m = true) ∧
       ∀ b, a.account = .bot b → botPushed b s.pushes cl.head = true := by
   unfold claimed at h
-  cases hn : newest (claims s.owner pr a s.comments) with
+  cases hn : (claims s.owner pr a s.comments).maxOn? (·.said) with
   | none => rw [hn] at h; cases h
   | some cl =>
     cases hi : identity a cl with
@@ -197,14 +177,14 @@ private theorem claimed_ok {s : Seen} {pr : Pr} {a : Apps.App} {f : AuthorFact}
         rw [hn] at h
         simp only [hi, hacc] at h
         cases h
-        exact ⟨cl, newest_mem hn, rfl, hid, hh, hm, fun b hb => by cases hb⟩
+        exact ⟨cl, List.maxOn?_mem hn, rfl, hid, hh, hm, fun b hb => by cases hb⟩
       | bot b =>
         rw [hn] at h
         simp only [hi, hacc] at h
         split at h
         · rename_i hw
           cases h
-          exact ⟨cl, newest_mem hn, rfl, hid, hh, hm, fun b' hb' => by cases hb'; exact hw⟩
+          exact ⟨cl, List.maxOn?_mem hn, rfl, hid, hh, hm, fun b' hb' => by cases hb'; exact hw⟩
         · cases h
 
 theorem providerIsTheOpener {s : Seen} {r : PullRecord} {f : PullFact} (h : resolve s r = .ok f) :

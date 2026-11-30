@@ -194,8 +194,8 @@ guards = [
     ("claude app needs a claude record", outside, 'if f.identity.provider == "claude" then', "if true then",
      {"providerIsTheOpener", "outsideAuthorIsAClaim", "outsideModelIsNeverClaude"},
      {"claudePullWithAnOutsideRecordHolds"}),
-    ("newest picks the greatest id", outside, "if d.said < c.said then some c else some d",
-     "if c.said < d.said then some c else some d", None,
+    ("newest picks the greatest id", outside, "match (claims s.owner pr a s.comments).maxOn? (·.said)",
+     "match (claims s.owner pr a s.comments).minOn? (·.said)", None,
      {"theNewestClaimNamesTheHead", "anOlderClaimDoesNotOutliveANewerOne", "aNewerRefusedClaimIsNotSkipped"}),
     ("nothing nested beside the fence", outside,
      "if (Speech.scan (Speech.unbom c.body.toList)).top.any Speech.nested then none", "if false then none",
@@ -273,11 +273,12 @@ with tempfile.TemporaryDirectory(prefix="mitos-outside-mutants-") as directory:
     print("ok statement-layer controls build with no mutant", flush=True)
     jobs = [("control", bare, None)] + [(name, mutated(module, old, new, bare), kills)
                                         for name, module, old, new, _, kills in guards if kills is not None]
+    statements = [(name, module, mutated(module, old, new), wanted) for name, module, old, new, wanted, _ in guards]
     workers = max(1, min(len(jobs), int(os.environ.get("MUTANT_JOBS", "2"))))
     with ThreadPoolExecutor(workers) as pool:
         running = {name: pool.submit(fixture_layer, name, text) for name, text, _ in jobs}
-        for name, module, old, new, wanted, _ in guards:
-            code, found, output = statement_layer(name, module, mutated(module, old, new))
+        for name, module, text, wanted in statements:
+            code, found, output = statement_layer(name, module, text)
             require(all(kind == "theorem" for kind, _ in found), (name, "a definition failed", output))
             if wanted is None:
                 result = "killed by " + ", ".join(names(found)) if found else "survives every statement"
