@@ -223,8 +223,9 @@ the root resumes that same owner the same way.
    fails and says why when it does not leave the PR current. It refuses a draft, a fork, a PR in a
    stack or on another base, and the `no-auto-rebase` label. It sets a `needs-rebase` label when
    the rebase conflicts. A PR with that label gets a PR owner, who rebases, resolves, reruns the
-   checks and force-pushes with a lease. A PR in a GitHub stack never gets that label, and it is
-   rebased only with its whole stack (see **Stacks**).
+   checks and force-pushes with a lease. An outside agent's PR goes back to that agent instead
+   (Verdicts, Claude never pushes onto an outside branch). A PR in a GitHub stack never gets that
+   label, and it is rebased only with its whole stack (see **Stacks**).
 2. Before pushing, run locally every check in the `docs/process.md` check matrix that the change
    can affect. For Lean work, that includes `cd core && lake check` and
    `lake comparator --paranoid`.
@@ -358,10 +359,13 @@ rely on both.
   no Fable. On a Fable run that the owner asked for (see Roles), Fable is its own model family
   for independence, so Fable and Opus, Sonnet or Haiku verify each other, and Fable does not
   verify Fable. A Fable PASS never supplies the critical Opus witness.
-  An author whose actual model is null may instead use provider independence when
-  its canonical provider is exactly `openai` or `google`. It still needs a standing accepted
-  actual Claude PASS from another giver and provider. Critical work and `spec-approved` still need
-  an actual Opus PASS at `xhigh` or `max`. The model stays null. Same-provider, null-Claude and
+  An author whose actual model is null may instead use provider independence. Such an author
+  comes only from an outside app's claim that leaves the model out. Only an app whose row in
+  `gate/MitosGate/Apps.lean` allows that may leave it out, and that row's provider is `openai` or
+  `google`. Today only Codex (`openai`) has such a row, so a Cursor or Antigravity claim names its
+  model (see Outside authors). The null-model author still needs a standing accepted actual
+  Claude PASS from another giver and provider. Critical work and `spec-approved` still need an
+  actual Opus PASS at `xhigh` or `max`. The model stays null. Same-provider, null-Claude and
   noncanonical unknown authors hold. A null verifier model or unknown effort supplies no favorable
   fact.
 - A verdict covers one head. A later head keeps it only when the later head only rebases, which
@@ -436,8 +440,14 @@ rely on both.
   current Provenance record issue, publish current real facts, read back the exact machine bytes
   and run the deployed shared decoder (#483).
   The decoded object has `version: 1`,
-  `repository: "owner/repo"`, and `pulls: [...]`. Each pull has `number`, an `author` object and
-  a `verdicts` list, which may be empty before any review completes. The author fields are `head`
+  `repository: "owner/repo"`, and `pulls: [...]`. Each pull has `number` and a `verdicts` list,
+  which may be empty before any review completes. A PR that the `claude` app opened also has an
+  `author` object whose `provider` is `claude`. Without one it holds as `author-unrecorded`, and
+  with another provider as `record-not-claude`. A PR that an outside agent's app opened has no
+  `author` key, and the root never writes one there. Its author is the app's claim (see Outside
+  authors), and an author in its entry holds it as `record-beside-claims`. So each publish drops
+  an author that an earlier publish wrote for an open outside PR. A merged PR's entry keeps its
+  author. `"author": null` is malformed, so leave the key out. The author fields are `head`
   (the full SHA), `provider`, `actor` (the stable real giver), `actualModel` (the reported exact
   ID, or null), and an optional `requestedModel` (only the requested text). Each verdict has the
   same identity and head fields, plus `effort` (`low`, `medium`, `high`, `xhigh`, `max` or null),
@@ -458,6 +468,44 @@ rely on both.
   or build within its 15-second budget. Raw snapshot reads keep effort, requested text and
   evidence. Canonical version 1 keeps truthful author and verdict facts. It uses source admission
   to gate eligibility without inventing a factual HOLD or owner speech.
+- **Outside authors.** Codex, Cursor and Antigravity open their PRs through their own GitHub Apps:
+  `chatgpt-codex-connector`, `cursor` and `antigravity-for-github`. GitHub names that app on the
+  PR's issue route and on each issue comment, from the token, so no other agent can set it. So
+  an outside PR's author is its app's own claim, and the gate reads it from the PR's comments
+  (`gate/MitosGate/Provenance/Outside.lean`). Once the PR is open, and after each later push to
+  it, the outside agent posts one new comment through its own app:
+
+  ~~~~
+  Pushed the fix for the reader.
+
+  ~~~mitos-protocol
+  {"v":1,"kind":"author","task":512,"head":"<the 40-hex head it pushed>","model":"<exact model id>"}
+  ~~~
+  ~~~~
+
+  - `task` is the PR's number, not its issue's. `head` is the full lowercase SHA that the agent
+    pushed. The object has no other key.
+  - `model` is the exact id of the model that wrote the push. Codex may leave it out. Cursor and
+    Antigravity must name it, or the PR holds as `claim-without-model`. A Claude model, a bare
+    family name, a placeholder such as `unknown`, a mode such as `auto`, or an id with no digit
+    holds as `claim-model-refused`.
+  - The comment has exactly one `mitos-protocol` fence, of tildes as above or of backticks. No
+    line outside a fence starts a list item or holds a `<`. A footer does not change who the
+    author is.
+  - The agent never edits the comment, because an edited claim counts for nothing. The newest
+    claim by comment id decides, and a refused newest claim is not skipped for an older one. Its
+    head must carry to the PR's head, as any author's head must. So a push after the claim, other
+    than the updater's rebase, leaves no author until a new claim names the new head.
+  - A Cursor claim's head must be the head of a push by `cursor[bot]`, or the PR holds as
+    `claim-head-not-the-bots`.
+  - A claim typed with no app, sent through another app, posted from another login or written
+    for another PR is ignored. With no claim the PR holds as `author-unclaimed`. A PR that no
+    known app opened holds too.
+- **Claude never pushes onto an outside branch.** GitHub shows the owner as the pusher of a Codex
+  or Antigravity push, so the outside agent could claim a head that Claude wrote. Only the
+  outside agent and the updater push to an outside PR's branch. A round, a rebase or a fix on an
+  outside PR goes to its outside agent, and starting that agent stays with the user (see Outside
+  the repo). Claude work on that task goes in a new PR that the `claude` app opens.
 - A PR merges when four things hold at its current head. It has a passing verdict, or it is a
   wording-only change from an author with a known reported model. Its `gate` is green. No review
   comment from the user is unanswered, as the comment routes in **Forge** show. It touches
@@ -472,7 +520,8 @@ rely on both.
   still running merges a PR `docs/process.md` allows that owner to merge, as in Autopilot-full
   step 5. Otherwise the root stops at merge-ready. A PR that needs `spec-approved` or touches a
   path the owner keeps stops at merge-ready. A PR that is part of a GitHub stack follows **Stacks**.
-- A failed verdict goes to a fresh PR owner with the findings.
+- A failed verdict goes to a fresh PR owner with the findings. On an outside agent's PR, it goes
+  to that agent.
 
 ## Stacks
 
