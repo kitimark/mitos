@@ -78,9 +78,7 @@ theorem resolve_edges_nodup : Spec.EdgesNodup resolve := by
     exact hne ((hreq r k hk).symm.trans (hreq r' k hk'))
 
 theorem resolve_edge_list_nodup {fs : List Located} (wf : WellFormed fs) :
-    (resolve fs).edges.Nodup := by
-  have h := resolve_edges_nodup fs wf
-  unfold List.Nodup at *
-  exact List.Pairwise.of_map Edge.key (fun _ _ hk heq => hk (congrArg Edge.key heq)) h
+    (resolve fs).edges.Nodup :=
+  List.Nodup.of_map Edge.key (resolve_edges_nodup fs wf)
 
 end Mitos.Proofs
