@@ -83,9 +83,31 @@ sort "$work/closure" > "$work/closed"
 sed '/^LICENSE$/d' "$work/expected" > "$work/modules"
 diff -u "$work/modules" "$work/closed" || fail "$vendor import closure differs"
 
+startup() {
+  grep -nE -e '(^|-/)[[:space:]]*((public|private|protected|noncomputable|meta|scoped|local)[[:space:]]+)*(initialize|builtin_initialize|syntax|macro|macro_rules|elab|elab_rules|run_cmd|#eval|notation|infixl|declare_syntax_cat)([[:space:]:]|$)|(^|-/)[[:space:]]*@\[[^]]*(macro|elab|csimp)|^[[:space:]]*(csimp|command_elab|term_elab)([[:space:]]|\])' \
+    -e '(^|[^[:alnum:]_])(csimp|run_elab|run_meta|declare_decidable_(u?int)_quantifiers)([^[:alnum:]_]|$)|(^|[^[:alnum:]_])attribute[[:space:]]*(\[|$)|#eval!?([^[:alnum:]_!]|$)' "$1" || [ "$?" -eq 1 ]
+}
+cat > "$work/forms.txt" <<'FORMS'
+attribute [local csimp]
+attribute [scoped csimp]
+@[scoped csimp]
+attribute    [fixture]
+attribute
+(csimp)
+run_elab
+run_meta
+#eval!
+open Fixture in #eval
+declare_decidable_uint_quantifiers
+declare_decidable_int_quantifiers
+FORMS
+awk '{print NR ":" $0}' "$work/forms.txt" > "$work/forms.expected"
+printf '%s\n' 'csimple' 'run_metadata' 'myattribute [fixture]' '#evaluation' 'declare_decidable_int_quantifiers_aux' >> "$work/forms.txt"
+startup "$work/forms.txt" > "$work/forms.actual"
+diff -u "$work/forms.expected" "$work/forms.actual" || fail "startup inventory forms differ"
+
 while read -r path; do
-  grep -nE '(^|-/)[[:space:]]*((public|private|protected|noncomputable|meta|scoped|local)[[:space:]]+)*(initialize|builtin_initialize|syntax|macro|macro_rules|elab|elab_rules|run_cmd|#eval|notation|infixl|declare_syntax_cat)([[:space:]:]|$)|(^|-/)[[:space:]]*@\[[^]]*(macro|elab|csimp)|^[[:space:]]*(csimp|command_elab|term_elab)([[:space:]]|\])' "$vendor/$path" \
-    | sed "s|^|$path:|" || [ "$?" -eq 1 ]
+  startup "$vendor/$path" | sed "s|^|$path:|"
 done < "$work/modules" > "$work/startup"
 cat > "$work/startup.expected" <<'STARTUP'
 L4YAML/CapstoneAttr.lean:46:initialize capstoneAttr : TagAttribute ←
@@ -93,6 +115,8 @@ L4YAML/CapstoneAttr.lean:73:elab "#capstones" : command => do
 L4YAML/CapstoneAttr.lean:84:elab "#assert_capstone_axioms" : command => do
 L4YAML/Init.lean:40:syntax (name := lemmaCmd) (priority := default + 1) declModifiers
 L4YAML/Init.lean:45:@[macro lemmaCmd] meta def expandLemma : Macro := fun stx =>
+L4YAML/Scanner/ScalarFast.lean:28:registers the `scanX` equalities with `@[csimp]`, so compiled code (the Lean
+L4YAML/Scanner/ScalarFast.lean:30:the specification loops.  Nothing observable changes: the `csimp` lemmas are
 L4YAML/Scanner/ScalarFast.lean:594:@[csimp] lemma scanDoubleQuoted_eq_fast : @scanDoubleQuoted = @scanDoubleQuotedFast := by
 L4YAML/Scanner/ScalarFast.lean:599:@[csimp] lemma scanSingleQuoted_eq_fast : @scanSingleQuoted = @scanSingleQuotedFast := by
 L4YAML/Scanner/ScalarFast.lean:605:@[csimp] lemma scanPlainScalar_eq_fast : @scanPlainScalar = @scanPlainScalarFast := by
@@ -100,6 +124,23 @@ L4YAML/Spec/YamlSpec.lean:93:initialize yamlSpecExt :
 L4YAML/Spec/YamlSpec.lean:111:syntax (name := yaml_spec) "yaml_spec" str (num str)? : attr
 L4YAML/Spec/YamlSpec.lean:114:initialize registerBuiltinAttribute {
 L4YAML/Spec/YamlSpec.lean:137:elab "#yaml_spec_coverage" : command => do
+L4YAML/Token/Token.lean:211:attribute [yaml_spec "5.3" 4 "c-sequence-entry"] YamlToken.blockEntry
+L4YAML/Token/Token.lean:212:attribute [yaml_spec "5.3" 5 "c-mapping-key"] YamlToken.key
+L4YAML/Token/Token.lean:213:attribute [yaml_spec "5.3" 6 "c-mapping-value"] YamlToken.value
+L4YAML/Token/Token.lean:214:attribute [yaml_spec "5.3" 7 "c-collect-entry"] YamlToken.flowEntry
+L4YAML/Token/Token.lean:215:attribute [yaml_spec "5.3" 8 "c-sequence-start"] YamlToken.flowSequenceStart
+L4YAML/Token/Token.lean:216:attribute [yaml_spec "5.3" 9 "c-sequence-end"] YamlToken.flowSequenceEnd
+L4YAML/Token/Token.lean:217:attribute [yaml_spec "5.3" 10 "c-mapping-start"] YamlToken.flowMappingStart
+L4YAML/Token/Token.lean:218:attribute [yaml_spec "5.3" 11 "c-mapping-end"] YamlToken.flowMappingEnd
+L4YAML/Token/Token.lean:220:attribute [yaml_spec "6.6" 75 "c-nb-comment-text"] YamlToken.comment
+L4YAML/Token/Token.lean:222:attribute [yaml_spec "6.8.1" 86 "ns-yaml-directive"] YamlToken.versionDirective
+L4YAML/Token/Token.lean:223:attribute [yaml_spec "6.8.2" 88 "ns-tag-directive"] YamlToken.tagDirective
+L4YAML/Token/Token.lean:225:attribute [yaml_spec "6.9" 97 "c-ns-tag-property"] YamlToken.tag
+L4YAML/Token/Token.lean:226:attribute [yaml_spec "6.9" 101 "c-ns-anchor-property"] YamlToken.anchor
+L4YAML/Token/Token.lean:228:attribute [yaml_spec "7.1" 104 "c-ns-alias-node"] YamlToken.alias
+L4YAML/Token/Token.lean:230:attribute [yaml_spec "7.3.1" 109 "c-double-quoted",
+L4YAML/Token/Token.lean:236:attribute [yaml_spec "9.1.2" 203 "c-directives-end"] YamlToken.documentStart
+L4YAML/Token/Token.lean:237:attribute [yaml_spec "9.1.2" 204 "c-document-end"] YamlToken.documentEnd
 STARTUP
 diff -u "$work/startup.expected" "$work/startup" || fail "$vendor startup inventory differs"
 lake build L4YAML
