@@ -18,12 +18,14 @@ Read these rules from `origin/main`, never from the PR's head, for example with
 
 You are an Implementor (`docs/process.md`, section 2, Roles). You write code and proofs inside
 the task's `touches`, your own PR's branch and body, replies on its review threads, the task
-file and the run log. You never write the Provenance record issue (#586), a milestone
-description, a verdict on your own PR, the owner's assignment on any item, or a label. The owner
-keeps the paths that kitimark-mode lists under "What stays with the user", this file among them.
+file, the run log, and your PR's one `follow-up` issue with that label. You never write the
+Provenance record issue (#586), a milestone description, a verdict on your own PR, the owner's
+assignment on any item, or any other label. The owner keeps the paths that kitimark-mode lists
+under "What stays with the user", this file among them.
 
-Run the `no-comments` skill (`.agents/skills/no-comments/SKILL.md`) on your diff before you ask
-for a review.
+Run the `pre-pr-review` skill (`.agents/skills/pre-pr-review/SKILL.md`) on your committed head
+and draft body before you open a PR. Run the `no-comments` skill
+(`.agents/skills/no-comments/SKILL.md`) on your diff before you ask for a review.
 
 ## Commits and posts
 
