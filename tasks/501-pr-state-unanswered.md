@@ -3,8 +3,8 @@
 phase: none (stopgap, not a plan row; #501, PR 3a of #502)
 goal: `pr-state.sh`'s two unanswered classifiers use the same app rule as `watch-github.sh`, so a typed owner comment that ends with a footer is unanswered words and answers nothing.
 statement: none (tooling task)
-touches: .claude/hooks/pr-state.sh, .claude/hooks/pr-state.test.sh, tasks/501-pr-state-unanswered.md, ops/runs/
-must_not_touch: statements.lock, models.lock, core/, eval/cheats/, gate/, .github/, docs/process.md, .claude/scripts/watch-github.sh
+touches: .claude/hooks/pr-state.sh, .claude/hooks/pr-state.test.sh, .claude/skills/kitimark-mode/SKILL.md, .agents/skills/kitimark-mode/SKILL.md, .agents/scripts/agents-roster.tsv, docs/process.md, tasks/501-pr-state-unanswered.md, ops/runs/
+must_not_touch: statements.lock, models.lock, core/, eval/cheats/, gate/, .github/, .claude/scripts/watch-github.sh
 checks: bash .claude/hooks/pr-state.test.sh, bash .claude/scripts/gh-api-rest.test.sh, bash .claude/scripts/sourced-bash.test.sh, shellcheck -x .claude/hooks/pr-state.sh, the run-log check
 budget: 20 iterations · 2h wall · 1M tokens
 escalation: hint → automation → stronger model → pair → split → revisit statement
@@ -25,9 +25,11 @@ reuse: the hook's existing `footer` test and the issue-comment pages it already 
 library: none. The change is jq in a bash hook, and no Lean file is touched.
 fixtures: the three new cases in the sketch diff, plus the existing case with no app key, which stays green
 threat_model: none. The change classifies posts the hook already reads. It adds no check, and it grants no new GitHub call.
-cut_line: the two classifiers. Review comments and reviews keep the footer rule.
-deferrals: none in this PR. The own-footer wording in #629, #511 and #512 waits on the owner.
+cut_line: the two classifiers, and the two sentences that stated the old footer-answer rule (`docs/process.md`'s merge-readiness row, and the same sentence in both kitimark-mode copies). Review comments and reviews keep the footer rule.
+deferrals: none in this PR. The own-footer wording in #629, #511 and #512 waits on the owner. The elsewhere label in `pr-state.sh` still says "no later footer comment". It names the column the classifier already computed, and the tests pin that text.
 owner_decisions: none. Default 5b leaves the review routes on the footer.
+
+Deviation: the PR 3a file list names only the hook and its test. The hook change makes the merge-readiness sentence false, so this PR updates that sentence in `docs/process.md` and both skill copies. #775 also edits the Verdicts section of those skills, so this PR may need a rebase after #775.
 
 ## Done when
 
