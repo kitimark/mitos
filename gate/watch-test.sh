@@ -663,6 +663,18 @@ planted "the audit refuses an init function" \
   'MitosGate\.Watch\.planted may run other code than its definition: \[init\]$' \
   'def MitosGate.Watch.plantedInit : IO Nat := pure 1
 @[init MitosGate.Watch.plantedInit] def MitosGate.Watch.planted : Nat := 0'
+planted "the audit refuses an implemented_by on a ctorIdx that Lean did not make" \
+  'PlantedT\.ctorIdx may run other code than its definition: \[implemented_by PlantedT\.ctorIdx\._impl\]$' \
+  'set_option genCtorIdx false in
+inductive PlantedT | a | b
+unsafe def PlantedT.ctorIdx._impl (x : PlantedT) : Nat := getObjTagNat x
+@[implemented_by PlantedT.ctorIdx._impl] def PlantedT.ctorIdx : PlantedT → Nat | .a => 0 | .b => 1
+def MitosGate.Watch.planted (x : PlantedT) : Nat := x.ctorIdx'
+planted "the audit refuses a ctorIdx._impl that Lean did not make" \
+  'MitosGate\.Watch\.Planted\.ctorIdx\._impl may run other code than its definition: \[unsafe\]$' \
+  'set_option genCtorIdx false in
+inductive MitosGate.Watch.Planted | a | b
+unsafe def MitosGate.Watch.Planted.ctorIdx._impl (x : MitosGate.Watch.Planted) : Nat := getObjTagNat x'
 
 name="Watch.lean runs the audit when it is built: a copy with an axiom planted does not build"
 awk '!done && NR > 1 && !/^import / { print "axiom MitosGate.Watch.planted : False"; done = 1 }
