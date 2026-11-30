@@ -150,6 +150,85 @@ if [ ! -s "$tmp/snap.err" ] && [ "$(grep -c '' "$tmp/snap.json")" = 1 ]; then
 else
   bad "all read: one line of JSON, nothing on standard error" "$(cat "$tmp/snap.err")"
 fi
+if [ "$(jq -r .main "$tmp/snap.json")" = "$m2" ]; then
+  ok "the snapshot names the main it read, so each write is pinned onto it"
+else
+  bad "the snapshot names the main it read, so each write is pinned onto it" "$(jq -c .main "$tmp/snap.json")"
+fi
+
+header() { g cat-file commit "$1" | sed -n "s/^$2 //p"; }
+message() { g cat-file commit "$1" | sed '1,/^$/d' >"$2"; }
+onto=$(header "$m2" committer | sed 's/.*> //')
+updater="mitos-pr-updater <mitos-pr-updater@users.noreply.github.com> $onto"
+replayed_as() {
+  local name=$1 r=$2 c=$3
+  message "$r" "$tmp/msg-replay"
+  message "$c" "$tmp/msg-commit"
+  if [ "$(header "$r" author)" = "$(header "$c" author)" ] && [ "$(header "$r" committer)" = "$updater" ] \
+    && cmp -s "$tmp/msg-replay" "$tmp/msg-commit" && [ -z "$(header "$r" gpgsig)" ]; then
+    ok "$name"
+  else
+    bad "$name" "replay: $(g cat-file commit "$r" | head -n 5)" "commit: $(g cat-file commit "$c" | head -n 5)"
+  fi
+}
+replayed_as "the replay keeps the author, the author date and the message, and the updater commits it at main's date" \
+  "$replay" "$p1"
+fresh
+snap
+if [ "$(jq -r '.prs[] | select(.pr == 7) | .base.replay' "$tmp/snap.json")" = "$replay" ]; then
+  ok "the same main and head give the same replay"
+else
+  bad "the same main and head give the same replay" "$(jq -c '.prs[0].base' "$tmp/snap.json")"
+fi
+remote="$tmp/remote.git"
+git init -q --bare "$remote"
+g push -q "$remote" "$p1:refs/heads/pr"
+if g push -q --force-with-lease="refs/heads/pr:$p1" "$remote" "$replay:refs/heads/pr" 2>"$tmp/push.err" \
+  && [ "$(git -C "$remote" rev-parse refs/heads/pr)" = "$replay" ] \
+  && ! g push -q --force-with-lease="refs/heads/pr:$p1" "$remote" "$m2:refs/heads/pr" 2>/dev/null \
+  && [ "$(git -C "$remote" rev-parse refs/heads/pr)" = "$replay" ]; then
+  ok "the replay pushes with a lease pinned to the head, and a second push from that read is refused"
+else
+  bad "the replay pushes with a lease pinned to the head, and a second push from that read is refused" "$(cat "$tmp/push.err")"
+fi
+
+printf 'odd subject  \n\n# not a comment\ntrailing spaces   \nlast line, no newline' >"$tmp/odd-msg"
+commit_tree() {
+  env GIT_AUTHOR_NAME='Ann Author' GIT_AUTHOR_EMAIL=ann@example.invalid GIT_AUTHOR_DATE='1700000000 +0530' \
+    GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.invalid GIT_COMMITTER_DATE='1700000100 +0000' \
+    git -C "$repo" -c commit.gpgsign=false "$@"
+}
+g checkout -q --detach "$m1"
+sed -i '2s/.*/two/' "$repo/a.txt"
+g add a.txt
+o1=$(commit_tree commit-tree "$(g write-tree)" -p "$m1" -F "$tmp/odd-msg")
+g reset -q --soft "$o1"
+sed -i '3s/.*/three/' "$repo/a.txt"
+g commit -qam O2
+o2=$(g rev-parse HEAD)
+printf 'caf\351\n' >"$tmp/latin1-msg"
+latin1=$(commit_tree -c i18n.commitEncoding=ISO-8859-1 commit-tree "$(g write-tree)" -p "$m1" -F "$tmp/latin1-msg")
+g checkout -q main
+head7() {
+  fresh
+  jq --arg s "$1" '.[0][0].head.sha = $s' "$b/open.json" >"$d/open.json"
+  snap
+}
+head7 "$o2"
+odd=$(jq -r '.prs[] | select(.pr == 7) | .base.replay' "$tmp/snap.json")
+if [ "$(g rev-parse "$odd^^" 2>/dev/null)" = "$m2" ]; then
+  replayed_as "each replayed commit keeps its own author and message, byte for byte" "$odd^" "$o1"
+  replayed_as "the last replayed commit keeps its author and message too" "$odd" "$o2"
+else
+  bad "each replayed commit keeps its own author and message, byte for byte" "$(jq -c '.prs[0].base' "$tmp/snap.json")"
+fi
+head7 "$latin1"
+if [ "$(jq -r '.prs[] | select(.pr == 7) | .base.kind' "$tmp/snap.json")" = unread ] \
+  && g cat-file commit "$latin1" | grep -qx 'encoding ISO-8859-1'; then
+  ok "a commit in another encoding is not replayed, so the base is unread"
+else
+  bad "a commit in another encoding is not replayed, so the base is unread" "$(jq -c '.prs[0].base' "$tmp/snap.json")"
+fi
 
 expect_land() {
   local name=$1 filter=$2 want=$3
@@ -160,21 +239,95 @@ expect_land() {
 }
 fresh
 expect_land "the owner's /land on a head already on main goes first, and its plan is that merge" "$me7" \
-  "{\"next\":9,\"plan\":{\"head\":\"$q1\",\"kind\":\"merge\",\"pr\":9},\"step\":{\"ahead\":9,\"kind\":\"wait\"},\"word\":\"stands\"}"
+  "{\"next\":9,\"plan\":{\"head\":\"$q1\",\"kind\":\"merge\",\"onto\":\"$m2\",\"pr\":9},\"step\":{\"ahead\":9,\"kind\":\"wait\"},\"word\":\"stands\"}"
 fresh
 echo '[[]]' >"$d/reviews-9.json"
 jq --arg h "$q1" '.[0].total_count = 2 | .[0].check_runs += [{id: 11, name: "CodeRabbit",
     app: {slug: "coderabbitai"}, head_sha: $h, status: "completed", conclusion: "skipped"}]' \
   "$b/checks-9.json" >"$d/checks-9.json"
 expect_land "with no CodeRabbit review and its check skipped, the plan is still that merge" "$me7" \
-  "{\"next\":9,\"plan\":{\"head\":\"$q1\",\"kind\":\"merge\",\"pr\":9},\"step\":{\"ahead\":9,\"kind\":\"wait\"},\"word\":\"stands\"}"
+  "{\"next\":9,\"plan\":{\"head\":\"$q1\",\"kind\":\"merge\",\"onto\":\"$m2\",\"pr\":9},\"step\":{\"ahead\":9,\"kind\":\"wait\"},\"word\":\"stands\"}"
 fresh
 echo '[[]]' >"$d/comments-9.json"
 expect_land "with no word on the head on main, the clean replay is pushed" "$me7" \
-  "{\"next\":7,\"plan\":{\"expect\":\"$p1\",\"kind\":\"push\",\"pr\":7,\"replay\":\"$replay\"},\"step\":{\"head\":\"$p1\",\"kind\":\"awaitPush\"},\"word\":\"stands\"}"
+  "{\"next\":7,\"plan\":{\"expect\":\"$p1\",\"kind\":\"push\",\"onto\":\"$m2\",\"pr\":7,\"replay\":\"$replay\"},\"step\":{\"head\":\"$p1\",\"kind\":\"awaitPush\"},\"word\":\"stands\"}"
 fresh
 expect_land "a conflict is stuck" '. + {me: {provider: "claude", name: "orchestrator"}, pr: 8}' \
-  "{\"next\":9,\"plan\":{\"head\":\"$q1\",\"kind\":\"merge\",\"pr\":9},\"step\":{\"kind\":\"stop\",\"stuck\":\"conflict\",\"why\":\"stuck\"},\"word\":\"stands\"}"
+  "{\"next\":9,\"plan\":{\"head\":\"$q1\",\"kind\":\"merge\",\"onto\":\"$m2\",\"pr\":9},\"step\":{\"kind\":\"stop\",\"stuck\":\"conflict\",\"why\":\"stuck\"},\"word\":\"stands\"}"
+
+cancel9() {
+  fresh
+  jq --arg h "$q1" '.[0].total_count = 2 | .[0].check_runs += [{id: 12, name: "gate",
+      app: {slug: "github-actions"}, head_sha: $h, status: "completed", conclusion: "cancelled",
+      details_url: "https://github.com/owner/mitos/actions/runs/901/job/12"}]' \
+    "$b/checks-9.json" >"$d/checks-9.json"
+  jq -n --arg h "$q1" '{id: 901, head_sha: $h, status: "completed", conclusion: "cancelled", run_attempt: 1}' \
+    >"$d/gate-run-9.json"
+  jq -n '[{total_count: 2, jobs: [{id: 11, run_attempt: 1, conclusion: "success"},
+      {id: 12, run_attempt: 1, conclusion: "cancelled"}]}]' >"$d/gate-jobs-9.json"
+  jq -n '[[{message: "The run was canceled by @owner."}, {message: "The operation was canceled."}]]' \
+    >"$d/gate-notes-9-12.json"
+}
+edit() { jq "$2" "$d/$1" >"$d/$1.part" && mv "$d/$1.part" "$d/$1"; }
+rerun9="{\"head\":\"$q1\",\"kind\":\"rerun\",\"pr\":9}"
+front7="{\"expect\":\"$p1\",\"kind\":\"push\",\"onto\":\"$m2\",\"pr\":7,\"replay\":\"$replay\"}"
+gate_read() {
+  local name=$1 gate=$2 plan=$3 said=$4 got
+  if ! snap; then bad "$name" "snapshot failed: $(cat "$tmp/snap.err")"; return; fi
+  if ! decide "$me7"; then bad "$name" "land refused: $(cat "$tmp/land.err")"; return; fi
+  got="$(jq -r '.prs[] | select(.pr == 9) | .gate' "$tmp/snap.json") $(jq -c .plan "$tmp/land.out")"
+  if [ "$got" != "$gate $plan" ]; then bad "$name" "got:  $got" "want: $gate $plan"; return; fi
+  if [ "$(cat "$tmp/snap.err")" != "snapshot: #9: the cancelled gate is read from its run as $gate$said" ]; then
+    bad "$name" "stderr: $(cat "$tmp/snap.err")"
+    return
+  fi
+  ok "$name"
+}
+cancel9
+gate_read "a gate someone cancelled at its first attempt is re-run" cancelled "$rerun9" ""
+cancel9
+edit gate-run-9.json '.run_attempt = 2'
+edit gate-jobs-9.json '.[0].jobs[].run_attempt = 2'
+gate_read "a gate someone cancelled at its second attempt is re-run" cancelled "$rerun9" ""
+cancel9
+edit gate-run-9.json '.run_attempt = 3'
+edit gate-jobs-9.json '.[0].jobs[].run_attempt = 3'
+gate_read "a gate cancelled at its third attempt is red, so no re-run is written and the line moves on" \
+  failure "$front7" ""
+cancel9
+edit gate-notes-9-12.json '.[0] += [{message: "The job has exceeded the maximum execution time of 45m0s"}]'
+gate_read "a gate with a job that timed out is red" failure "$front7" ""
+cancel9
+edit gate-notes-9-12.json '[[{message: "Canceling since a higher priority waiting request for ci-114 exists"}]]'
+gate_read "a gate cancelled with nobody named is red" failure "$front7" ""
+cancel9
+edit gate-run-9.json '.status = "in_progress" | .conclusion = null | .run_attempt = 2'
+rm "$d/gate-jobs-9.json" "$d/gate-notes-9-12.json"
+gate_read "a gate whose run runs again is pending, so it is not re-run twice" pending '{"kind":"idle"}' ""
+cancel9
+rm "$d/gate-run-9.json"
+gate_read "an unread run is red" failure "$front7" ", since its run was not read"
+cancel9
+rm "$d/gate-notes-9-12.json"
+gate_read "unread annotations of a cancelled job are red" failure "$front7" ", since its run was not read"
+cancel9
+rm "$d/gate-jobs-9.json"
+gate_read "unread jobs are red" failure "$front7" ", since its run was not read"
+cancel9
+edit gate-run-9.json '.id = 902'
+gate_read "a run read that is not the run the check names is red" failure "$front7" ", since its run was not read"
+cancel9
+edit checks-9.json '.[0].check_runs[1].details_url = "https://github.com/other/mitos/actions/runs/901/job/12"'
+gate_read "a check that names a run of another repository is red" failure "$front7" ", since its run was not read"
+cancel9
+edit gate-jobs-9.json '.[0].jobs[].run_attempt = 2'
+gate_read "jobs of another attempt are red" failure "$front7" ", since its run was not read"
+cancel9
+edit gate-jobs-9.json '.[0].jobs = [.[0].jobs[0]] | .[0].total_count = 1'
+gate_read "a latest attempt without the cancelled check is red" failure "$front7" ""
+cancel9
+edit gate-run-9.json ".head_sha = \"$p1\""
+gate_read "a run at another head is red" failure "$front7" ""
 
 held='{"kind":"stop","why":"held"}'
 holds() {
@@ -254,15 +407,15 @@ expect_land "protection that lets admins bypass lands nothing" "$me7" \
 fresh
 jq '.[0][0] |= (.updated_at = "2026-11-14T08:00:05Z")' "$b/comments-7.json" >"$d/comments-7.json"
 expect_land "an edited /land holds" "$me7" \
-  "{\"next\":9,\"plan\":{\"head\":\"$q1\",\"kind\":\"merge\",\"pr\":9},\"step\":{\"kind\":\"stop\",\"why\":\"held\"},\"word\":\"held\"}"
+  "{\"next\":9,\"plan\":{\"head\":\"$q1\",\"kind\":\"merge\",\"onto\":\"$m2\",\"pr\":9},\"step\":{\"kind\":\"stop\",\"why\":\"held\"},\"word\":\"held\"}"
 fresh
 jq '.[0][0].performed_via_github_app = {slug: "claude"}' "$b/comments-7.json" >"$d/comments-7.json"
 expect_land "an app's /land is no entry" '. + {me: {provider: "claude", name: "worker"}, pr: 7}' \
-  "{\"next\":9,\"plan\":{\"head\":\"$q1\",\"kind\":\"merge\",\"pr\":9},\"step\":{\"kind\":\"stop\",\"why\":\"noEntry\"},\"word\":\"none\"}"
+  "{\"next\":9,\"plan\":{\"head\":\"$q1\",\"kind\":\"merge\",\"onto\":\"$m2\",\"pr\":9},\"step\":{\"kind\":\"stop\",\"why\":\"noEntry\"},\"word\":\"none\"}"
 fresh
 echo '[[]]' >"$d/comments-7.json"
 expect_land "the orchestrator with no record is told to enter" "$me7" \
-  "{\"next\":9,\"plan\":{\"head\":\"$q1\",\"kind\":\"merge\",\"pr\":9},\"step\":{\"about\":\"$p1\",\"kind\":\"enter\"},\"word\":\"none\"}"
+  "{\"next\":9,\"plan\":{\"head\":\"$q1\",\"kind\":\"merge\",\"onto\":\"$m2\",\"pr\":9},\"step\":{\"about\":\"$p1\",\"kind\":\"enter\"},\"word\":\"none\"}"
 fresh
 echo '[[]]' >"$d/comments-7.json"
 # shellcheck disable=SC2016
@@ -887,7 +1040,7 @@ else bad "low-effort source refusal names verification requirements honestly" \
 fresh
 said9 "$typed9"
 expect_land "a typed approval on a kept path: the snapshot says approves, and land plans its merge" "$me9" \
-  "{\"next\":9,\"plan\":{\"head\":\"$q1\",\"kind\":\"merge\",\"pr\":9},\"step\":{\"head\":\"$q1\",\"kind\":\"present\"},\"word\":\"stands\"}"
+  "{\"next\":9,\"plan\":{\"head\":\"$q1\",\"kind\":\"merge\",\"onto\":\"$m2\",\"pr\":9},\"step\":{\"head\":\"$q1\",\"kind\":\"present\"},\"word\":\"stands\"}"
 if [ "$(words9)" = "[{\"about\":\"$q1\",\"approves\":true,\"kind\":\"ownerLand\",\"said\":18002}]" ]; then
   ok "the snapshot prints approves true for the typed approval"
 else
@@ -904,7 +1057,7 @@ fresh
 said9 "$typed9"
 linked_dash "$(linked_row 7 7 "$p1"; linked_row 8 8 "$c1"; linked_row 9 9 "$q1")"
 expect_land "linked PR cells (#518): the typed approval still plans its merge" "$me9" \
-  "{\"next\":9,\"plan\":{\"head\":\"$q1\",\"kind\":\"merge\",\"pr\":9},\"step\":{\"head\":\"$q1\",\"kind\":\"present\"},\"word\":\"stands\"}"
+  "{\"next\":9,\"plan\":{\"head\":\"$q1\",\"kind\":\"merge\",\"onto\":\"$m2\",\"pr\":9},\"step\":{\"head\":\"$q1\",\"kind\":\"present\"},\"word\":\"stands\"}"
 if ! grep -q 'holds' "$tmp/snap.err" && "$bin" land-answers "$tmp/snap.json" >"$tmp/linked.answers" 2>&1 &&
     jq -e '.merge.pr == 9 and all(.answers[]; .pr != 9)' "$tmp/linked.answers" >/dev/null &&
     jq -e 'all(.notes[]; .unread == [] and .unmet == [])' "$tmp/snap.json" >/dev/null; then
@@ -1013,15 +1166,15 @@ unread_answer "a bare /land whose activity is unread is not called the owner's h
 fresh
 jq -n '[[{filename: "gate/Main.lean"}]]' >"$d/files-9.json"
 expect_land "a bare /land on a kept path approves the head of its second, and land plans its merge" "$me9" \
-  "{\"next\":9,\"plan\":{\"head\":\"$q1\",\"kind\":\"merge\",\"pr\":9},\"step\":{\"head\":\"$q1\",\"kind\":\"present\"},\"word\":\"stands\"}"
+  "{\"next\":9,\"plan\":{\"head\":\"$q1\",\"kind\":\"merge\",\"onto\":\"$m2\",\"pr\":9},\"step\":{\"head\":\"$q1\",\"kind\":\"present\"},\"word\":\"stands\"}"
 if [ "$(words9)" = "[{\"about\":\"$q1\",\"approves\":true,\"kind\":\"ownerLand\",\"said\":18002}]" ]; then
   ok "the snapshot prints approves true for a bare /land"
 else
   bad "the snapshot prints approves true for a bare /land" "$(words9)"
 fi
-push7="{\"expect\":\"$p1\",\"kind\":\"push\",\"pr\":7,\"replay\":\"$replay\"}"
+push7="{\"expect\":\"$p1\",\"kind\":\"push\",\"onto\":\"$m2\",\"pr\":7,\"replay\":\"$replay\"}"
 unnamed9="{\"next\":7,\"plan\":$push7,\"step\":{\"kind\":\"stop\",\"why\":\"noEntry\"},\"word\":\"unnamed\"}"
-merge9="{\"next\":9,\"plan\":{\"head\":\"$q1\",\"kind\":\"merge\",\"pr\":9},\"step\":{\"head\":\"$q1\",\"kind\":\"present\"},\"word\":\"stands\"}"
+merge9="{\"next\":9,\"plan\":{\"head\":\"$q1\",\"kind\":\"merge\",\"onto\":\"$m2\",\"pr\":9},\"step\":{\"head\":\"$q1\",\"kind\":\"present\"},\"word\":\"stands\"}"
 no_approval9="[{\"about\":\"$q1\",\"approves\":false,\"kind\":\"ownerLand\",\"said\":18002}]"
 fresh
 # shellcheck disable=SC2016
@@ -1068,7 +1221,7 @@ expect_land "a later typed comment that an agent answered retires the approval t
   '{"next":null,"plan":{"kind":"idle"},"step":{"kind":"stop","why":"noEntry"},"word":"spoke"}'
 if [ "$(words9)" = "[{\"about\":\"$q1\",\"approves\":true,\"kind\":\"ownerLand\",\"said\":18002},{\"kind\":\"ownerSpoke\",\"said\":18004}]" ] \
   && decide '.prs |= map(.words |= map(select(.kind != "ownerSpoke")))' \
-  && [ "$(jq -c .plan "$tmp/land.out")" = "{\"head\":\"$q1\",\"kind\":\"merge\",\"pr\":9}" ]; then
+  && [ "$(jq -c .plan "$tmp/land.out")" = "{\"head\":\"$q1\",\"kind\":\"merge\",\"onto\":\"$m2\",\"pr\":9}" ]; then
   ok "the snapshot prints ownerSpoke, and without it land would merge"
 else
   bad "the snapshot prints ownerSpoke, and without it land would merge" "$(words9)" "$(cat "$tmp/land.out")"
@@ -1369,6 +1522,96 @@ if fetch owner/mitos 43 "$tmp/f"; then
 else
   bad "fetch: a failed read leaves no file, even after a first page" "exit non-zero: $(cat "$tmp/fetch.err")"
 fi
+gfake="$tmp/gfake"
+gd="$tmp/gd"
+mkdir -p "$gfake"
+cat >"$gfake/gh" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$G_DIR/gh.log"
+route=${*: -1}
+case "$route" in
+  "repos/owner/mitos/pulls?state=open&per_page=100")
+    printf '[[{"number":9,"head":{"sha":"%s","ref":"current"}}]]' "$G_SHA" ;;
+  "repos/owner/mitos/commits/$G_SHA/check-runs?filter=all&per_page=100") cat "$G_DIR/checks.json" ;;
+  repos/owner/mitos/actions/runs/901) cat "$G_DIR/run.json" ;;
+  "repos/owner/mitos/actions/runs/901/attempts/"*"/jobs?per_page=100") cat "$G_DIR/jobs.json" ;;
+  "repos/owner/mitos/check-runs/"*"/annotations?per_page=100")
+    id=${route#repos/owner/mitos/check-runs/}
+    cat "$G_DIR/notes-${id%%/*}.json" ;;
+  *) if [ "$2" = --paginate ]; then printf '[[]]'; else printf '{}'; fi ;;
+esac
+EOF
+chmod +x "$gfake/gh"
+gstart() {
+  rm -rf "$gd"
+  mkdir -p "$gd"
+  jq -n --arg h "$q1" '[{total_count: 2, check_runs: [
+      {id: 10, name: "gate", app: {slug: "github-actions"}, head_sha: $h, status: "completed",
+       conclusion: "success", details_url: "https://github.com/owner/mitos/actions/runs/900/job/10"},
+      {id: 12, name: "gate", app: {slug: "github-actions"}, head_sha: $h, status: "completed",
+       conclusion: "cancelled", details_url: "https://github.com/owner/mitos/actions/runs/901/job/12"}]}]' \
+    >"$gd/checks.json"
+  jq -n --arg h "$q1" '{id: 901, head_sha: $h, status: "completed", conclusion: "cancelled", run_attempt: 2}' \
+    >"$gd/run.json"
+  jq -n '[{total_count: 2, jobs: [{id: 11, run_attempt: 2, conclusion: "success"},
+      {id: 12, run_attempt: 2, conclusion: "cancelled"}]}]' >"$gd/jobs.json"
+  jq -n '[[{message: "The run was canceled by @owner."}]]' >"$gd/notes-12.json"
+}
+gfetch() {
+  rm -rf "$tmp/gf"
+  PATH="$gfake:$PATH" G_DIR="$gd" G_SHA="$q1" GITHUB_RUN_ID='' "$root/gate/snapshot-fetch.sh" owner/mitos 43 "$tmp/gf" \
+    >/dev/null 2>"$tmp/gf.err"
+}
+gate_files() { find "$tmp/gf" -name 'gate-*' -printf '%f\n' | sort | paste -sd' ' -; }
+actions_calls() { grep -E 'actions/runs/90|check-runs/[0-9]+/annotations' "$gd/gh.log"; }
+gstart
+gfetch
+if [ "$(gate_files)" = "gate-jobs-9.json gate-notes-9-12.json gate-run-9.json" ] \
+  && [ "$(actions_calls)" = "api repos/owner/mitos/actions/runs/901
+api --paginate --slurp repos/owner/mitos/actions/runs/901/attempts/2/jobs?per_page=100
+api --paginate --slurp repos/owner/mitos/check-runs/12/annotations?per_page=100" ]; then
+  ok "fetch: a cancelled gate reads its run, the jobs of its latest attempt and the annotations of each cancelled job"
+else
+  bad "fetch: a cancelled gate reads its run, the jobs of its latest attempt and the annotations of each cancelled job" \
+    "files: $(gate_files)" "$(actions_calls)"
+fi
+fresh
+cp "$tmp/gf/checks-9.json" "$tmp/gf"/gate-*.json "$d/"
+gate_read "fetch: what the fetch read of a cancelled gate is re-run" cancelled "$rerun9" ""
+gstart
+jq '.status = "in_progress" | .conclusion = null' "$gd/run.json" >"$gd/x" && mv "$gd/x" "$gd/run.json"
+gfetch
+if [ "$(gate_files)" = "gate-run-9.json" ] && [ "$(actions_calls)" = "api repos/owner/mitos/actions/runs/901" ]; then
+  ok "fetch: a run that runs again is read, and its jobs are not"
+else
+  bad "fetch: a run that runs again is read, and its jobs are not" "files: $(gate_files)" "$(actions_calls)"
+fi
+gstart
+jq '.[0].check_runs[0].id = 13' "$gd/checks.json" >"$gd/x" && mv "$gd/x" "$gd/checks.json"
+gfetch
+if [ -z "$(gate_files)" ] && [ -z "$(actions_calls)" ]; then
+  ok "fetch: a newer green gate reads no run"
+else
+  bad "fetch: a newer green gate reads no run" "files: $(gate_files)" "$(actions_calls)"
+fi
+gstart
+jq '.[0].check_runs[1].details_url = "https://github.com/owner/mitos/actions/runs/901"' "$gd/checks.json" \
+  >"$gd/x" && mv "$gd/x" "$gd/checks.json"
+gfetch
+if [ -z "$(gate_files)" ] && [ -z "$(actions_calls)" ]; then
+  ok "fetch: a details_url that names no job reads no run"
+else
+  bad "fetch: a details_url that names no job reads no run" "files: $(gate_files)" "$(actions_calls)"
+fi
+gstart
+rm "$gd/notes-12.json"
+gfetch
+if [ "$(gate_files)" = "gate-jobs-9.json gate-run-9.json" ] \
+  && grep -qx 'snapshot-fetch: the read of gate-notes-9-12 failed' "$tmp/gf.err"; then
+  ok "fetch: a failed read of annotations leaves no file and says so"
+else
+  bad "fetch: a failed read of annotations leaves no file and says so" "files: $(gate_files)" "$(cat "$tmp/gf.err")"
+fi
 refuses() {
   local args="$*"
   if fetch "$@"; then
@@ -1481,7 +1724,7 @@ else
   bad "protection: the snapshot reads the reader's file as the route's response" "$(cat "$tmp/snap.err")"
 fi
 expect_land "protection: with the reader's file, the owner's /land goes first" "$me7" \
-  "{\"next\":9,\"plan\":{\"head\":\"$q1\",\"kind\":\"merge\",\"pr\":9},\"step\":{\"ahead\":9,\"kind\":\"wait\"},\"word\":\"stands\"}"
+  "{\"next\":9,\"plan\":{\"head\":\"$q1\",\"kind\":\"merge\",\"onto\":\"$m2\",\"pr\":9},\"step\":{\"ahead\":9,\"kind\":\"wait\"},\"word\":\"stands\"}"
 if grep -qx "api repos/owner/mitos/actions/runs/77" "$pd/gh.log" \
   && grep -qx "api repos/owner/mitos/actions/runs/501/artifacts?name=land-protection-501-1&per_page=100" "$pd/gh.log" \
   && ! grep -q 'branches/main/protection' "$pd/gh.log" && [ "$(grep -c '^api ' "$pd/gh.log")" = "$(grep -c '' "$pd/gh.log")" ]; then

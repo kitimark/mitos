@@ -6,6 +6,11 @@
 # leaves no file, so the snapshot holds every pull request that needs it; a list is read with
 # `--paginate --slurp`, so a list with a failed page leaves no file either. It prints one line on
 # standard error per failed read and exits 0; a usage error exits 2.
+#
+# When the newest `gate` check at a pull request's head concluded cancelled, its run is read again,
+# so the snapshot can tell a gate that may be re-run from one at its limit: the run that the check's
+# `details_url` names, the jobs of the run's latest attempt once it is completed, and the
+# annotations of each of those jobs that concluded cancelled.
 set -u
 
 die() { printf 'snapshot-fetch: %s\n' "$1" >&2; exit 2; }
@@ -125,6 +130,27 @@ protection() {
   rm -rf -- "$s"
 }
 
+gate_run() {
+  local n=$1 sha=$2 run attempt id
+  [ -e "$out/checks-$n.json" ] || return 0
+  # shellcheck disable=SC2016
+  run=$(jq -r --arg h "$sha" '[.[].check_runs[]? | select(.name == "gate"
+      and .app.slug == "github-actions" and .head_sha == $h)] | max_by(.id)
+    | select(.status == "completed" and .conclusion == "cancelled") | .details_url | strings
+    | capture("/actions/runs/(?<r>[0-9]+)/job/").r' "$out/checks-$n.json" 2>/dev/null) || return 0
+  [[ $run =~ ^[1-9][0-9]{0,19}$ ]] || return 0
+  read_to "gate-run-$n" "repos/$repo/actions/runs/$run"
+  attempt=$(jq -r 'select(.status == "completed") | .run_attempt | numbers' "$out/gate-run-$n.json" \
+    2>/dev/null) || return 0
+  [[ $attempt =~ ^[1-9][0-9]{0,4}$ ]] || return 0
+  pages_to "gate-jobs-$n" "repos/$repo/actions/runs/$run/attempts/$attempt/jobs?per_page=100"
+  for id in $(jq -r '.[].jobs[]? | select(.conclusion == "cancelled") | .id | numbers' \
+    "$out/gate-jobs-$n.json" 2>/dev/null); do
+    [[ $id =~ ^[1-9][0-9]{0,19}$ ]] || continue
+    pages_to "gate-notes-$n-$id" "repos/$repo/check-runs/$id/annotations?per_page=100"
+  done
+}
+
 read_to repo "repos/$repo"
 pages_to open "repos/$repo/pulls?state=open&per_page=100"
 read_to main "repos/$repo/branches/main"
@@ -143,6 +169,7 @@ while IFS=$'\t' read -r n sha ref; do
   pages_to "files-$n" "repos/$repo/pulls/$n/files?per_page=100"
   if [[ $sha =~ ^[0-9a-f]{40}$ ]]; then
     pages_to "checks-$n" "repos/$repo/commits/$sha/check-runs?filter=all&per_page=100"
+    gate_run "$n" "$sha"
   fi
   if [[ $ref =~ ^[A-Za-z0-9._/-]+$ && $ref != -* && $ref != *..* ]]; then
     pages_to "activity-$n" "repos/$repo/activity?ref=refs/heads/$ref&direction=desc&per_page=100"
