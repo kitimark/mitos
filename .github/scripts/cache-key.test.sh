@@ -364,7 +364,7 @@ elan_head() {
       if: $if_text
       with:
         path: ~/.elan
-        key: elan-\${{ hashFiles('.github/scripts/install-elan.sh', 'eval/diff/lean-toolchain', 'eval/mutants/lean-toolchain', 'eval/score/lean-toolchain', 'examples/acme/lean-toolchain', 'lean-toolchain') }}
+        key: elan-\${{ hashFiles('.github/scripts/install-elan.sh', 'eval/diff/lean-toolchain', 'eval/mutants/lean-toolchain', 'eval/score/lean-toolchain', 'examples/acme/lean-toolchain', 'lean-toolchain', 'run/lean-toolchain') }}
 EOF
 }
 

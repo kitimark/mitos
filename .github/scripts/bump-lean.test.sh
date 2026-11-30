@@ -37,11 +37,11 @@ write_manifest() {
 seed() {
   local fx=$1 mathlib=$2 acme_rev=$3
   local ws
-  for ws in . examples/acme eval/score eval/mutants eval/diff eval/extra eval/yaml-oracle .lake/packages/decoy core/.lake/packages/mathlib; do
+  for ws in . examples/acme eval/score eval/mutants eval/diff run eval/extra eval/yaml-oracle .lake/packages/decoy core/.lake/packages/mathlib; do
     mkdir -p "$fx/$ws"
   done
   printf '%s\n' "$old" >"$fx/lean-toolchain"
-  for ws in examples/acme eval/score eval/mutants eval/diff eval/extra; do
+  for ws in examples/acme eval/score eval/mutants eval/diff run eval/extra; do
     printf '%s\n' "$old" >"$fx/$ws/lean-toolchain"
   done
   printf '%s\n' 'leanprover/lean4:v4.32.0' >"$fx/eval/yaml-oracle/lean-toolchain"
@@ -85,6 +85,15 @@ name = "mitos-core"
 path = "../../core"
 EOF
   done
+  cat >"$fx/run/lakefile.toml" <<'EOF'
+name = "mitos-run"
+
+[[require]]
+name = "mitos-core"
+path = "../core"
+EOF
+  write_manifest "$fx/run/lake-manifest.json" "$rev_old" true "../core/.lake/packages" \
+    '{"type":"path","name":"mitos-core","dir":"../core"}'
   write_manifest "$fx/core/lake-manifest.json" "$rev_old" false ".lake/packages" ""
   write_manifest "$fx/lake-manifest.json" "$rev_old" true "core/.lake/packages" \
     '{"type":"path","name":"mitos-core","dir":"core"}'
@@ -176,7 +185,7 @@ prepare() {
 assert_toolchains() {
   local fx=$1 ws
   for ws in lean-toolchain examples/acme/lean-toolchain eval/score/lean-toolchain \
-      eval/mutants/lean-toolchain eval/diff/lean-toolchain eval/extra/lean-toolchain \
+      eval/mutants/lean-toolchain eval/diff/lean-toolchain run/lean-toolchain eval/extra/lean-toolchain \
       eval/yaml-oracle/lean-toolchain; do
     [ "$(cat "$fx/$ws")" = "$candidate" ] || { printf 'toolchain not rewritten: %s\n' "$ws" >&2; return 1; }
   done
@@ -198,8 +207,23 @@ assert_update_order() {
     "$fx/examples/acme update" \
     "$fx/eval/score update" \
     "$fx/eval/mutants update" \
-    "$fx/eval/diff update" >"$log.want"
+    "$fx/eval/diff update" \
+    "$fx/run update" >"$log.want"
   cmp -s "$log.want" "$log.order"
+}
+
+case_all_workspaces() {
+  prepare yes "$rev_old" agree 1
+  run_bump "$fx" "$stubs" "$version" >/dev/null
+  run_bump "$fx" "$stubs" --lock >/dev/null
+  git -C "$root" ls-files '*lake-manifest.json' >"$stubs/tracked"
+  awk -F '\t' -v root="$fx" '
+    $3 ~ /^update( |$)/ {
+      dir = substr($1, length(root) + 1)
+      print (dir == "" ? "" : substr(dir, 2) "/") "lake-manifest.json"
+    }
+  ' "$LAKE_LOG" | sort >"$stubs/updated"
+  diff -u "$stubs/tracked" "$stubs/updated"
 }
 
 case_tag_exists() {
@@ -407,6 +431,7 @@ assert_harness_fails_closed() {
 
 check_workflow
 assert_harness_fails_closed
+run_case "every tracked workspace is updated" case_all_workspaces
 run_case "tag exists" case_tag_exists
 run_case "tag missing" case_tag_missing
 run_case "no mathlib require" case_no_mathlib

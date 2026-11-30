@@ -1,0 +1,14 @@
+name = "mitos-run"
+defaultTargets = ["mitos-run"]
+packagesDir = "../core/.lake/packages"
+
+[leanOptions]
+warningAsError = true
+
+[[require]]
+name = "mitos-core"
+path = "../core"
+
+[[lean_exe]]
+name = "mitos-run"
+root = "Main"
