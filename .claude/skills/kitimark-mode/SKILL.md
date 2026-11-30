@@ -502,22 +502,24 @@ rely on both.
   PR's issue route and on each issue comment, from the token, so no other agent can set it. So
   an outside PR's author is its app's own claim, and the gate reads it from the PR's comments
   (`gate/MitosGate/Provenance/Outside.lean`). Once the PR is open, and after each later push to
-  it, the outside agent posts one new comment through its own app:
+  it, the outside agent posts one new comment through its own app, on the PR's conversation and
+  not in a review:
 
   ~~~~
   Pushed the fix for the reader.
 
   ~~~mitos-protocol
-  {"v":1,"kind":"author","task":512,"head":"<the 40-hex head it pushed>","model":"<exact model id>"}
+  {"v":1,"kind":"author","task":<this PR's number>,"head":"<the 40-hex head it pushed>","model":"<exact model id>"}
   ~~~
   ~~~~
 
   - `task` is the PR's number, not its issue's. `head` is the full lowercase SHA that the agent
     pushed. The object has no other key.
-  - `model` is the exact id of the model that wrote the push. Codex may leave it out. Cursor and
-    Antigravity must name it, or the PR holds as `claim-without-model`. A Claude model, a bare
-    family name, a placeholder such as `unknown`, a mode such as `auto`, or an id with no digit
-    holds as `claim-model-refused`.
+  - `model` is the exact id of the model that wrote most of the PR's diff at that head, not only
+    the last push, because the verifier runs on another model. Codex may leave the key out, and
+    a `null` model makes the claim count for nothing. Cursor and Antigravity must name it, or the
+    PR holds as `claim-without-model`. A Claude model, a bare family name, a placeholder such as
+    `unknown`, a mode such as `auto`, or an id with no digit holds as `claim-model-refused`.
   - The comment has exactly one `mitos-protocol` fence, of tildes as above or of backticks. No
     line outside a fence starts a list item or holds a `<`. A footer does not change who the
     author is.
@@ -577,7 +579,9 @@ rely on both.
   not rebase a stack when `main` moves ahead. `update-prs.yml` skips every PR in a stack, so it
   never labels one `needs-rebase`. When `main` moves ahead of a stack, its owner rebases the whole
   stack, or the root gives the stack to a PR owner, as it would a PR with a `needs-rebase` label.
-  A stack of an outside agent's PRs goes back to that agent.
+  A stack that holds an outside agent's PR never goes to a Claude PR owner, because the push
+  below names every branch. A stack of only that agent's PRs goes back to that agent, and a
+  mixed one waits on the user. Claude never stacks a PR with an outside agent's PR.
   Fetch first. Then, for each branch, note its remote tip (`git rev-parse origin/<branch>`) and
   its base. The base is the branch below it, or `origin/main` for the bottom one. Note the base's
   `git rev-parse` before any rebase. Check that each local branch contains its noted tip
