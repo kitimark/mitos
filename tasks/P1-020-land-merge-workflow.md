@@ -31,7 +31,7 @@ escalation: hint → automation → stronger model → pair → split → revisi
 
 ## Design
 
-library: none applies: this edit only records the checkout pin #167 replaced, and adds no definition
+library: none applies: this edit records the checkout pin #167 replaced and the app token 64ab729a6294000f5aa4a4bc0b73d1f32bc45510, and adds no definition
 
 Written once at plan time and amended in place. `touches` and `must_not_touch` above are its file
 lists. The sketches below were checked on 15 Nov against `main` at 2277138 (#312's shadow change

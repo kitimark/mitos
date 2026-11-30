@@ -53,6 +53,21 @@ err=$("$script" --dependabot "$work/depcom" 2>&1) || st=$?
 printf '%s\n' "$err" | grep -qF 'no github-actions entry' || fail "a commented ecosystem was not named: $err"
 ok "a commented github-actions line is refused"
 
+mkdir -p "$work/depextra/.github"
+printf '%s\n' '  - package-ecosystem: github-actions-extra' >"$work/depextra/.github/dependabot.yml"
+st=0
+err=$("$script" --dependabot "$work/depextra" 2>&1) || st=$?
+[ "$st" -eq 1 ] || fail "github-actions-extra exited $st"
+printf '%s\n' "$err" | grep -qF 'no github-actions entry' || fail "github-actions-extra was not named: $err"
+ok "github-actions-extra is refused"
+
+mkdir -p "$work/depnone/.github"
+st=0
+err=$("$script" --dependabot "$work/depnone" 2>&1) || st=$?
+[ "$st" -eq 1 ] || fail "a missing dependabot.yml exited $st"
+printf '%s\n' "$err" | grep -qF 'dependabot.yml is missing' || fail "a missing dependabot.yml was not named: $err"
+ok "a missing dependabot.yml is refused"
+
 mkdir -p "$work/dep-src" "$work/depsym/.github"
 printf '%s\n' '  - package-ecosystem: github-actions' >"$work/dep-src/dependabot.yml"
 ln -s "$work/dep-src/dependabot.yml" "$work/depsym/.github/dependabot.yml"
@@ -111,6 +126,10 @@ cat >"$work/bin/git" << 'EOF'
 #!/bin/sh
 printf '%s\n' "$*" >>"${GIT_WRAP_LOG:?}"
 if [ "$1" = ls-remote ]; then
+  if [ "${GIT_WRAP_LS:-}" = error ]; then
+    echo offline >&2
+    exit 1
+  fi
   exit 2
 fi
 if [ "$1" = diff ] && [ "${GIT_WRAP_DIFF:-}" = fail ]; then
@@ -135,6 +154,9 @@ refuse_ref 'main/../other'
 refuse_ref '--upload-pack=x'
 refuse_ref 'main;x'
 refuse_ref '--upload-pack'
+refuse_ref 'main^'
+refuse_ref '-upload-pack'
+refuse_ref 'main..other'
 ok "a BASE_REF that is not a branch name is refused before git"
 
 : >"$work/git.log"
@@ -153,6 +175,15 @@ err=$(cd "$root" && GIT_WRAP_LOG="$work/git.log" PATH="$work/bin:$PATH" \
 printf '%s\n' "$err" | grep -qF 'has no commit' || fail "a missing lookup was not named: $err"
 grep -q ls-remote "$work/git.log" || fail "a pull request did not look up the changed pins"
 ok "a pull request looks up each changed pin"
+
+: >"$work/git.log"
+st=0
+err=$(cd "$root" && GIT_WRAP_LOG="$work/git.log" GIT_WRAP_LS=error PATH="$work/bin:$PATH" \
+  EVENT_NAME=pull_request BASE_REF=main "$script" 2>&1 >/dev/null) || st=$?
+[ "$st" -eq 1 ] || fail "a lookup error exited $st"
+printf '%s\n' "$err" | grep -qF 'lookup of' || fail "a lookup error was not named: $err"
+printf '%s\n' "$err" | grep -qF 'failed' || fail "a lookup error did not fail closed: $err"
+ok "a lookup error fails closed"
 
 "$script" --resolve-value "actions/checkout@${sha} # v7.0.1"
 ok "lightweight tag v7.0.1 resolves through its own line"

@@ -81,6 +81,14 @@ self_test() {
   expect_fail short '      - uses: actions/checkout@3d3c42e' '@3d3c42e'
   expect_fail bare "      - uses: actions/checkout@${sha}" "@${sha}"
   expect_fail short_tag "      - uses: actions/checkout@${sha} # v7" '# v7'
+  expect_fail two_part "      - uses: actions/checkout@${sha} # v7.0" '# v7.0'
+  expect_fail comment_tail "      - uses: actions/checkout@${sha} # v7.0.1 extra" 'extra'
+  expect_fail local_suffix '      - uses: actions/checkout@v4 # ./.github/actions/setup' 'checkout@v4 #'
+  expect_fail pin_suffix "      - uses: actions/checkout@v4 # actions/checkout@${sha} # v7.0.1" 'checkout@v4 #'
+  expect_fail hex39 "      - uses: actions/checkout@${sha%?} # v7.0.1" "@${sha%?} "
+  expect_fail hex41 "      - uses: actions/checkout@${sha}a # v7.0.1" "@${sha}a "
+  expect_fail hexg "      - uses: actions/checkout@${sha%?}g # v7.0.1" 'g # v7.0.1'
+  expect_fail local_nested '      - uses: ./.github/actions/setup/extra' 'setup/extra'
   expect_fail upper "      - uses: actions/checkout@${upper} # v7.0.1" "@${upper}"
   expect_fail docker '      - uses: docker://alpine:3.8' 'docker://alpine:3.8'
   expect_fail quotes "      - uses: \"actions/checkout@${sha} # v7.0.1\"" "\"actions/checkout@"
