@@ -56,6 +56,11 @@ escalation: hint → automation → stronger model → pair → split → revisi
 - **Landing this design.** The design PR removes `P2-012` from `.claude/scripts/plan-tasks.pending`, which is an owner path, so the owner merges the design PR. The builder's PR leaves `.claude/` alone.
 
 ## Design
+
+library: The mutant verdict proofs reuse Lean core's `List.mem_filter`, `List.isEmpty_iff`,
+`List.mem_flatMap`, `List.eq_nil_iff_forall_not_mem` and `Bool.and_eq_true`. The local definitions
+and lemmas state Mitos-specific rules for mutant coverage, run scope and lint preparation. The
+documentation follow-up adds no Lean definitions, proofs or imports.
 Written once at plan time and amended in place. `touches` and `must_not_touch` above are its file lists.
 
 depth:
@@ -107,6 +112,10 @@ modules: each existing file is edited in place, and each new file owns one topic
 types:
 
 `.github/scripts/accept-plugins.sh`, final text (shellcheck clean; A1 to A13 pass):
+
+The `nonregular Lean entry or a subdirectory` diagnostic also covers non-Lean entries such as a
+FIFO named `Plugins/Evil`. A11 matches `nonregular Lean entry`. Any rewording belongs with the
+acceptance script and its tests in #662.
 
 ```bash
 #!/usr/bin/env bash
@@ -728,6 +737,11 @@ Run the fixtures at the head, and the variants in a scratch worktree of the head
   - `full` is green: both accepts pass, mutation testing reads "all N cases as expected" with no `none` row and no UNBROKEN section, and the scorecard step follows C1. Its log prints `Most derivations any repo-level edge has: <n>`, its summary says `No baseline given, so nothing was compared.` because `main` has no `scorecard-numbers` yet, and `scorecard` and `scorecard-numbers` are uploaded.
   - `diff` is green, with the report in its summary.
   - The canary's result is reported. A canary failure on an rc is an early warning, not a blocker.
+- Nightly accept-failure evidence (#557 item 5): when the first nightly has a failed accept step,
+  record the run date and `full` job link, the failed accept step, the cheat step having run, and
+  the failed `full` conclusion. On [2026-11-29, the failed nightly's `full` job](https://github.com/kitimark/mitos/actions/runs/46259581289/job/141335938939)
+  was green, and both accept and cheats passed. The run failed in the toolchain canary. The
+  accept-failure case is still open.
 - F23 `scorecard-d1-line`, the check that this step and P2-010 still agree. At the head, after #212 merges, run the scorecard step with `eval/fixtures` in its text replaced by each root below. The `d1-8` and `d1-9` roots are P2-010's N7; the others are built the same way, in scratch:
 
   ```
