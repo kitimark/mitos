@@ -117,8 +117,8 @@ Plan-time designs).
 | Owner | person | statements, models, lock files, phase plans; merges trusted paths | — |
 | Orchestrator | agent, the session the owner talks to | task choice, agent briefs, merges of verified PRs, catch-ups on GitHub (§4) | any repository file, which it hands to other agents |
 | Planner | agent | task files; draft statements, submitted as a spec PR | proofs, gate, eval |
-| Builder | agent (a few in parallel) | code and proofs inside the task's `touches` | statements, lock files, `gate/`, `eval/`, models. The PRs of P2-001a and P2-001b carried statements, `statements.lock` and `eval/` files under the exception above ("Two PRs per feature") |
-| Implementor | outside agent (Codex, Cursor or another) building a task's issue | code and proofs inside the task's `touches`, its own PR's branch and body, replies on its PR's review threads, the task file, the run log, and its PR's one `follow-up` issue with that label (`pre-pr-review`) | the Provenance record issue (#586); a milestone description; a verdict on its own PR; the owner's assignment on any item; labels |
+| Builder | agent (a few in parallel) | code and proofs inside the task's `touches` | statements, lock files, `gate/`, `eval/`, models, an outside agent's PR branch. The PRs of P2-001a and P2-001b carried statements, `statements.lock` and `eval/` files under the exception above ("Two PRs per feature") |
+| Implementor | outside agent (Codex, Cursor or another) building a task's issue | code and proofs inside the task's `touches`, its own PR's branch and body, replies on its PR's review threads, its author claim comment through its own app after each push (§4), the task file, the run log, and its PR's one `follow-up` issue with that label (`pre-pr-review`) | the Provenance record issue (#586); a milestone description; a verdict on its own PR; the owner's assignment on any item; labels |
 | Red team | agent | new cases in `eval/cheats/`, counterexamples | anything merged into trusted code |
 | Verifier | agent that did not write the PR, on another model, plus an `opus` one on a trust-critical PR | a pass or fail verdict on one PR head | the code it checks |
 | Evaluator | CI and nightly job | scorecards, logs | — |
@@ -616,6 +616,12 @@ The owner catches up on GitHub, not in a chat session:
   input to a verdict, not a verdict. `/land` and `pr-state.sh` read the record in that issue. An
   implementor's own PASS, written where `pr-state.sh` read verdicts then, printed a merge command
   before any verifier had passed that head (#327).
+- **An outside PR's author is its app's claim.** The record names no author for a PR that an
+  outside agent's app opened. Once its PR is open, and after each later push, the implementor
+  posts one new claim comment through its own app, and the gate reads the author from it. The
+  format and the hold reasons are in `.claude/skills/kitimark-mode/SKILL.md`, Verdicts, Outside
+  authors. No Claude agent pushes onto an outside agent's branch. Claude work on that task goes
+  in a new PR that the `claude` app opens (#510).
 - **Local review before the PR opens.** Before a PR opens, its builder runs the
   `pre-pr-review` skill on the committed head and the draft body:
   `.claude/scripts/pre-pr-check.sh`, then the drift, pin and scope reviewers and Comment Sicko.

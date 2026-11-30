@@ -3,7 +3,7 @@
 phase: none (topic milestone Provenance and verdicts)
 goal: A pull request that an outside agent's GitHub App opened gets its author fact from that app's own claim comment, so the root writes no author for it, and the fact stays bound to an identity that no other agent can set.
 statement: none locked (tooling task); new gate theorems `Apps.outsideIsSound`, `Apps.slugsDistinct`, `Apps.vendorIsCanonical`, `ModelIdentity.outsideModelIsNotClaude`, `ModelIdentity.outsideModelDiffersFromEveryClaudeJudge`, `Provenance.Outside.providerIsTheOpener`, `Provenance.Outside.claudeOnlyFromTheClaudeApp`, `Provenance.Outside.outsideAuthorIsAClaim`, `Provenance.Outside.outsideModelIsNeverClaude`, `Provenance.Outside.harnessNamesItsModel`, `Provenance.Outside.botHeadWasPushedByTheBot`, `Provenance.Outside.recordBesideClaimsHolds`, `Provenance.Outside.withoutAnAppNothingIsAnAuthor`, `Provenance.Outside.otherAppsCannotClaim`, `Provenance.Outside.editsCannotClaim`, `Apps.omittedModelIsAnAbsentAuthor`, `Provenance.Outside.modelessOutsideAuthorIsAbsent`, `Provenance.Outside.reasonsFitTheHook`, and the kernel fixtures in `Provenance.Fixture.Outside`
-touches: PR 1: gate/MitosGate/Apps.lean (new), gate/MitosGate/Provenance/Outside.lean (new), gate/MitosGate/Provenance/OutsideFixtures.lean (new), gate/MitosGate/ModelIdentity.lean, gate/MitosGate/Provenance/Decode.lean, gate/MitosGate/Provenance/Fixtures.lean, gate/MitosGate/SnapshotCli.lean, gate/MitosGate/ProvenanceCli.lean, gate/MitosGate/Snapshot.lean (import and axiom audit list only), gate/ProvenanceProviderTest.lean, gate/snapshot-fetch.sh, gate/snapshot-test.sh, gate/provenance-transport-test.sh, gate/provenance-provider-mutants.py, .claude/hooks/pr-state.sh (one fetch line), .claude/hooks/pr-state.test.sh, this task, one run record. PR 2: .claude/skills/kitimark-mode/SKILL.md, .agents/skills/kitimark-mode/SKILL.md (regenerated), docs/process.md, one run record
+touches: PR 1: gate/MitosGate/Apps.lean (new), gate/MitosGate/Provenance/Outside.lean (new), gate/MitosGate/Provenance/OutsideFixtures.lean (new), gate/MitosGate/ModelIdentity.lean, gate/MitosGate/Provenance/Decode.lean, gate/MitosGate/Provenance/Fixtures.lean, gate/MitosGate/SnapshotCli.lean, gate/MitosGate/ProvenanceCli.lean, gate/MitosGate/Snapshot.lean (import and axiom audit list only), gate/ProvenanceProviderTest.lean, gate/snapshot-fetch.sh, gate/snapshot-test.sh, gate/provenance-transport-test.sh, gate/provenance-provider-mutants.py, .claude/hooks/pr-state.sh (one fetch line), .claude/hooks/pr-state.test.sh, this task, one run record. PR 2: .claude/skills/kitimark-mode/SKILL.md, .agents/skills/kitimark-mode/SKILL.md (its rewrite, edited by hand), .agents/scripts/agents-roster.tsv (the rewrite's stamp), docs/process.md, this task, one run record
 must_not_touch: statements.lock, models.lock, core/, eval/cheats/, .github/, gate/MitosGate/Provenance.lean, gate/MitosGate/Snapshot/Obs.lean, gate/MitosGate/Snapshot/Types.lean, gate/MitosGate/Speech.lean, gate/MitosGate/Speech/Comment.lean, gate/MitosGate/Land.lean, the source schema and its version, the record version, archived records, the #586 record bytes
 checks: full gate build with the axiom audit, provenance transport, provenance legacy and snapshot tests, provenance hook test, provider test and its mutants, pr-state test, Land, Speech, Shadow, carry, imports, lock, runlog, agents-skills (PR 2), `cd core && lake check`, `lake comparator --paranoid`, hosted CI at the head
 budget: PR 1 60 iterations · 4h wall · tokens unmetered; PR 2 20 iterations · 1h wall
@@ -446,7 +446,7 @@ No path needs `spec-approved`.
 | PR | Concern | Owner-kept paths | Who merges | Trust-critical |
 |---|---|---|---|---|
 | 1 | Derive an outside author from the opener app and its claim, in the gate and the hook | `gate/` (trust infrastructure), `.claude/hooks/pr-state.sh` and its test (agent rules) | owner | yes: the verifiers that Verdicts requires for trust-critical work |
-| 2 | Rules: an outside agent posts the claim after each push; the root writes no author for an outside app's pull request; Claude never pushes onto an outside branch; the Implementor row may write that claim comment | `.claude/skills/kitimark-mode/SKILL.md`, `docs/process.md` (agent rules); `.agents/skills/kitimark-mode/SKILL.md` regenerated with `python3 .agents/scripts/agents-skills.py` | owner | yes (agent rules) |
+| 2 | Rules: an outside agent posts the claim after each push; the root writes no author for an outside app's pull request; Claude never pushes onto an outside branch; the Implementor row may write that claim comment | `.claude/skills/kitimark-mode/SKILL.md`, `docs/process.md` (agent rules); `.agents/skills/kitimark-mode/SKILL.md` edited to match, and its stamp in `.agents/scripts/agents-roster.tsv` refreshed with `python3 .agents/scripts/agents-skills.py stamp` | owner | yes (agent rules) |
 | 3 | Proof run: the next outside agent's own task pull request lands through `/land`, with its author from a claim; the root reports it on #179 | none | `/land` | no new code |
 
 PR 2's bullets, at the line that defines the record shape
@@ -614,6 +614,50 @@ head. Each setting was run 20 times:
 
 Every run ended `provenance-ready`. The native call's budget is 1 s.
 
+## Build (PR 2)
+
+PR 2 starts from main at 4da6583, after PR 1 (#762) merged. The rules now say:
+
+- `.claude/skills/kitimark-mode/SKILL.md`, Verdicts: the record shape gives an `author` only to a
+  pull request that the `claude` app opened, with provider `claude`. The root writes none for an
+  outside app's pull request, and each publish drops one that an earlier publish wrote while that
+  pull request is open. A new **Outside authors** bullet holds the claim format, with the example
+  from Caller usage, and the hold reasons. A new **Claude never pushes onto an outside branch**
+  bullet holds the takeover rule. The null-model paragraph now says what `resolve` allows: only a
+  claim through an app whose row lets it leave the model out, which today is Codex. That fixes
+  the stale "exactly `openai` or `google`" line that #764 lists.
+- `docs/process.md`: the Implementor row may write its claim comment, the Builder row may not
+  write an outside agent's branch, and §4 points to kitimark-mode for the format.
+- `.agents/skills/kitimark-mode/SKILL.md` carries the same text.
+
+Deviations:
+
+- **The `.agents` copy is a rewrite, not a mirror.** Its roster row is `rewrite`, so
+  `agents-skills.py sync` writes nothing for it. The same edits went in by hand, and
+  `agents-skills.py stamp` refreshed the row's `claude_sha256` in
+  `.agents/scripts/agents-roster.tsv`. So PR 2 also touches the roster.
+- **The example uses `~~~` fences.** `agents-skills.py check` pairs backticks without reading
+  Markdown. A backtick fence in the example made it read the rest of the `.agents` copy as code
+  spans and refuse a model name there. The gate's scanner (`Speech.opener`) reads a `~~~` fence
+  as it reads a backtick fence, and the rule says that either works. Three `~~~` claims, with
+  the example's text, were added to a scratch copy of `gate/snapshot-test.sh` and run with a tool
+  built from main's `Outside.lean` and `Speech/Syntax.lean`. A Codex claim with and without a
+  model gave `provenance-ready`, and a Cursor claim with no model gave `claim-without-model`, in
+  the snapshot and in the native hook (349 passed, 0 failed, one run).
+- **The fence rule is the decoder's.** The design said "no list item or quote beside it". The
+  rule says what `Speech.nested` refuses: a line outside a fence that starts a list item or holds
+  a `<`. A `>` line does not refuse a claim, but a fence inside a quote is no fence, so that
+  comment has no claim.
+- **Three rules beyond the design's bullets.** Without them, a rule would still tell a Claude
+  agent to push onto an outside branch, or keep an author in the record:
+  - a `needs-rebase` label and a failed verdict on an outside pull request go back to its agent;
+  - the Builder row may not write an outside agent's branch;
+  - each publish drops an author that an earlier publish wrote for an open outside pull request,
+    which is what lets #721 and #729 leave `record-beside-claims` once their apps post claims.
+
+  Starting that agent stays with the owner, as Outside the repo and
+  [`OWNER-CALLS.md`](510-outside-author-fact/OWNER-CALLS.md) call 5 already say.
+
 ## Done when
 
 - [ ] all `checks` pass locally and in CI at the head
@@ -622,4 +666,4 @@ Every run ended `provenance-ready`. The native call's budget is 1 s.
 - [x] the hook's native call time on the 10-candidate fixture is reported, with its run count and spread
 - [ ] after PR 1 merges, the deployment check in step 1 is reported on PR 1
 - [ ] a real outside pull request lands through `/land` with its author from a claim, reported on #179
-- [ ] run-log record written for each PR (ops/runs/)
+- [x] run-log record written for each PR (ops/runs/)
