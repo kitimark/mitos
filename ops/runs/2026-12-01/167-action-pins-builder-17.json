@@ -1,0 +1,1 @@
+{"task":"167-action-pins","role":"builder","attempt":17,"model":"grok-4.7","iterations":1,"wall_min":10,"tokens":null,"errors_by_kind":{},"lint_hits":[],"escalations":[],"outcome":"in-review","note":"Drift review of 9bdec0e. The land-decide anchor 383-385 is the pre-migration @v4 inventory at parent 29809c6, not the current #167 commits. Restored that cell. Not pushed yet."}
