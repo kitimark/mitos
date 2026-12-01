@@ -17,7 +17,7 @@ theorem noBotReviewIsMerged : unreviewedPlan = .merge 7 hB := by decide +kernel
 theorem noBotReviewAndNoVerdictIsNotMerged :
     unreviewedPlan (g := { g with provenance := some [] }) = .idle := by decide +kernel
 theorem noBotReviewAndAVerdictOnTheAuthorsModelIsNotMerged :
-    unreviewedPlan (g := withSource sameModelSource) = .idle := by decide +kernel
+    unreviewedPlan (g := withSource (source (some "claude-opus-4-6"))) = .idle := by decide +kernel
 theorem noBotReviewAndARedGateIsNotMerged :
     unreviewedPlan (r := withChecks [{ gateRun with conclusion := "failure" }, skippedRabbit]) =
       .idle := by decide +kernel

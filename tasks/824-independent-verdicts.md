@@ -1,30 +1,29 @@
-# Independent verdicts on a Claude or GPT author's work
+# Additional GPT verdicts on Claude-authored work
 
-goal: Admit a reported GPT PASS for a reported Claude author and require one independent top-tier PASS on critical work.
-statement: Land.criticalCoverIsAnIndependentTopTierPassOrWordingOnly, Provenance.admittedRequiredHasEffort
-touches: gate/MitosGate/{ModelIdentity,Land,Provenance,Snapshot}.lean, gate/MitosGate/Provenance/{Fixtures,OutsideFixtures}.lean, gate/MitosGate/Shadow/Reading.lean, gate/MitosGate/Snapshot/{Fixture,NoteFixtures.lean}, gate/{land-test.sh,shadow-test.sh,snapshot-test.sh,provenance-provider-mutants.py}, AGENTS.md, docs/process.md, .claude/README.md, .{agents,claude}/skills/swarm/SKILL.md, .{agents,claude}/skills/kitimark-mode/, .{agents,claude}/skills/poteto-mode/playbooks/, .agents/scripts/agents-roster.tsv
-checks: root build and axiom audits, Land and provenance entry points, imports, lock, runlog, roster and local pre-PR review
+goal: Preserve every previous admission and allow a known GPT verifier to review a reported Claude author.
+statement: Provenance.mainAdmissionPreserved, Provenance.openAiOtherFamily_iff, Provenance.admittedRequiredHasEffort, ModelIdentity.openAiTopTier_iff
+touches: gate/MitosGate/{ModelIdentity,Land,Provenance,Snapshot}.lean, gate/MitosGate/Provenance/{Compatibility,Fixtures,OutsideFixtures}.lean, gate/MitosGate/Shadow/Reading.lean, gate/MitosGate/Snapshot/{Fixture,NoteFixtures.lean}, gate/{land-test.sh,shadow-test.sh,snapshot-test.sh,provenance-provider-mutants.py}, AGENTS.md, docs/process.md, .claude/README.md, .{agents,claude}/skills/swarm/SKILL.md, .{agents,claude}/skills/kitimark-mode/, .{agents,claude}/skills/poteto-mode/playbooks/, .agents/scripts/agents-roster.tsv
+checks: root build and axiom audits, native Land, snapshot, shadow, hook and provenance entry points, imports, lock, runlog, roster and local pre-PR review
 
-## Design
+## Admission
 
-Use the existing author resolution and standing events. For a reported author, a passing verifier must have a different provider and family. The canonical model-less outside-author exception still requires an independent Claude PASS. Evaluate actual effort on the source event before projecting eligibility into the snapshot. A critical path, unread paths or the spec-approved label require a qualifying top-tier PASS. Both witness requirements apply to that same event.
+The owner's [scope correction](https://github.com/kitimark/mitos/issues/824#issuecomment-7307308951) applies to the [blocking review of the first head](https://github.com/kitimark/mitos/pull/827#issuecomment-7307322354). The baseline is main at `fc9750a5e214c0d241548e5af3b81a2069de5d83`.
 
-library: ModelIdentity uses Lean's List.all_eq_true and List.contains with the existing key and family lemmas. Land uses the existing carry and standing relations. Provenance extracts standing witnesses with List.any_eq_true, Option.any_eq_true and the Bool equivalences in Init. Shadow reuses Land.coverIsAnotherJudgesWord to obtain a standing event. Kernel decision proofs cover the finite cases in the provenance and snapshot fixtures. No new imports are needed.
+| Requirement | Existing admission on main | Addition for an author reporting a recognized Claude model |
+| --- | --- | --- |
+| Other-family PASS | A recognized Claude verifier from another family, including Sonnet on an Opus author's work. This test does not consult effort. | A named, known OpenAI GPT verifier with reported effort. |
+| Top-tier PASS on a critical path, unread paths or the spec-approved label | Claude Opus at actual effort xhigh or max. Another giver may supply this even for an Opus author. | The exact OpenAI model `gpt-6.2-astra` at actual effort xhigh or max. |
 
-threat_model: Admission consumes the existing trusted root attribution of a review to its actual giver. The model and effort are reported by that giver. Neither the record nor a witness of its poster attests the runtime configuration. Standing adverse events, author resolution, carry, owner approval and ownership remain separate prerequisites. The status witness belongs to #817. Verifier self-posting belongs to #818.
+Each PASS must stand on the reviewed content and come from someone other than the author. The two requirements can use separate events. A qualifying Astra PASS on Claude work or an Opus PASS on GPT work can satisfy both. A GPT verifier contributes neither witness on GPT/Codex or other outside authors' work. A permitted model-less outside author still needs an independent Claude PASS. The trusted Claude root's wording-only classification for a known author retains its existing rules. Standing FAIL and HOLD still block every favorable path.
 
-## Reading proofs written under the earlier rule
+library: The compatibility theorem quantifies over observations, source facts and labels. Its premise freezes the former Land cover and source guard, including actual Opus effort. The proof carries their witnesses into the production admission. The source and projection continue to use the existing author resolution, standing and carry predicates. The kernel checks finite model membership and fixture outcomes. Snapshot audits the compatibility theorem's axioms with the policy lemmas.
 
-The earlier task records and the #510 design sketch describe the gate at their respective revisions. These are the corresponding claims on the new gate.
+threat_model: The existing trusted source attributes the review to its giver. The giver reports the model and effort. A posting identity cannot attest the runtime model. An unknown value supplies no required fact. The ordinary Claude route and the trusted-root wording classification keep their prior effort-independent meanings. Author attribution, ownership and publication remain under their existing controls. The status writer belongs to #817 and verifier self-posting belongs to #818.
 
-| Earlier claim | What the current proofs check |
-| --- | --- |
-| `CriticalCoverIsAnOpusPassOrWordingOnly`, `requiresOpus`, `opusPass` | `CriticalCoverIsAnIndependentTopTierPassOrWordingOnly` states the Land requirement. `requiresTopTier` selects critical work and `VerdictFact.qualifies` applies independence, tier and effort to one event. |
-| `trustPathWithoutAnOpusPassMergesNothing`, `labelAloneRequiresQualifyingOpus` | Sonnet alone still leaves a trust path or label uncovered. `oneAstraPassAtEitherTopEffortCoversCriticalPathAndLabel` checks the new alternative. |
-| `criticalFableAuthorAndIndependentOpus`, `fableAuthorNeedsActualOpusEffort`, `fablePassCoversOrdinaryOpusWork`, `criticalOpusWorkUsesFableAndAnotherOpus` | Claude-on-Claude combinations now hold at any effort. `gptAuthorNeedsActualOpusEffort` keeps the Opus effort test on an independent pairing. |
-| `decodedFableAuthorIsAdmittedWithOpus`, `decodedFableVerifierCoversOnlyOrdinaryOpusWork` | Both decoded inputs retain their exact identities. The shared provider now excludes their verdicts for both ordinary and critical work. |
-| `anOpusAuthorIsNotCoveredByItsOwnModel`, `anOpusNameCannotAdmitAnOpenAiVerifier` | `anAstraAuthorIsNotCoveredByItsOwnModel` checks the snapshot path. `aGptAuthorCannotUseAnIndependentActorFromOpenAi` checks both critical Astra and ordinary Sol against a GPT author. |
+## Historical names
+
+`CriticalCoverIsAnOpusPassOrWordingOnly` now admits either qualifying top-tier model under `CriticalCoverIsATopTierPassOrWordingOnly`. `requiresOpus` and `opusPass` described the old source rule. `requiresTopTier` and `topTierPass` implement the extended rule. Sonnet alone still falls short on a trust path or critical label, as the earlier `trustPathWithoutAnOpusPassMergesNothing` and `labelAloneRequiresQualifyingOpus` fixtures required.
 
 ## Done when
 
-The shared source decision accepts one qualifying independent verdict in each direction, holds on missing favorable evidence and preserves standing adverse results. The owner reviews the initial GPT top-tier entry and lands the gate change. [Owner decision](https://github.com/kitimark/mitos/issues/824#issuecomment-7305638389)
+Kernel-checked compatibility, the original Claude fixtures and the additional GPT cases pass. The earlier PR description and first run record describe the superseded head. Independent review of the corrected commit and landing remain with the owner.
