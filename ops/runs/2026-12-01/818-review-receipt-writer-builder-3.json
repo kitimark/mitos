@@ -1,0 +1,1 @@
+{"task":"818-review-receipt-writer","role":"builder","model":"unknown","attempt":3,"iterations":1,"wall_min":5,"tokens":null,"errors_by_kind":{},"lint_hits":[],"escalations":[],"outcome":"in-review","note":"Scope fold bytes to one PR while preserving complete shared status listings. Exercise two PRs sharing a commit and an incomplete target with benign offline fixtures."}

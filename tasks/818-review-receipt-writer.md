@@ -2,11 +2,14 @@
 
 goal: Collect bounded GitHub evidence for the same-repository PR, append an exact-head receipt and confirm it from status history.
 statement: Reuse the Lean publication and fold contract from #839, including `ReviewCli.boundCoordinates` and `Speech.headAtSound`.
-touches: gate/review_receipts.py, gate/test_review_receipts.py, tasks/818-review-receipt-writer.md, docs/process.md, ops/runs/2026-12-01/818-review-receipt-writer-builder-1.json, ops/runs/2026-12-01/818-review-receipt-writer-builder-2.json
+touches: gate/MitosGate/ReviewCli.lean, gate/review_receipts.py, gate/test_review_receipts.py, tasks/818-review-receipt-writer.md, docs/process.md, ops/runs/2026-12-01/818-review-receipt-writer-builder-1.json, ops/runs/2026-12-01/818-review-receipt-writer-builder-2.json, ops/runs/2026-12-01/818-review-receipt-writer-builder-3.json
 must_not_touch: #826 workflow and transport, live Land and admission, protected-path rules, #586, updater, dependency pins
 checks: lake build mitos-gate, python3 -B -m unittest discover -s gate -p test_review_receipts.py, python3 -I gate/review-publication.test.py, .github/scripts/record-write.test.sh
 
 ## Design
+
+library: Reuse Lean's Json field and array helpers, Ledger.position?, and the existing review
+receipt decoder for scope classification. No new dependency.
 
 `gate/review_receipts.py` implements the GitHub request sequence behind two injected transports.
 `ReviewReceipts.read(opening_event)` returns the versioned Lean fold.
@@ -65,10 +68,19 @@ status listing and room in the compact UTF-8 fold input for the new receipt and 
 Use the observed page count and terminal page size for the listing, including when earlier pages
 were short. The fold receives the status fields it uses, with numeric status IDs bounded to
 64 bits. The new receipt reserves the largest such ID, and additional GitHub status metadata
-takes no fold space. Exact retries and reads can still use a full listing or fold. The headroom
+takes no fold space. On shared commits, Lean validates scope candidates in listing-sized batches.
+The fold and its byte reservation omit receipts only after Lean verifies their updater identity,
+canonical receipt and same-repository target for another PR. Unresolved targets and authenticated
+other-PR rows with invalid or incomplete receipt contents stop the operation. Complete listings
+still drive the page and per-context counts, exact retries and readback. Exact retries and reads can still use a full listing or fold. The headroom
 check assumes stable pagination as the single new row is added to the observed snapshot.
 Other changes between snapshots, including external status writes and comment changes, remain
 subject to the collector's coverage and readback requirements.
+
+The adapter calls the internal `mitos-gate review other-pull-status-ids REPO PR BOT_ID FILE`
+with one `{head, statuses}` batch of projected status rows. The result is an array of GitHub
+status IDs that matched authenticated canonical receipts for a different PR. The adapter uses
+these IDs only within the corresponding commit bucket.
 
 A new write requires exact fields and writer attribution
 in GitHub's POST response and the same status ID in a fresh complete listing. The new fold must

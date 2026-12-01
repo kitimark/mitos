@@ -18,8 +18,10 @@ PUSH_TYPES = {"push", "force_push", "branch_creation", "pr_merge", "merge_queue_
 STATUS_FIELDS = {"context", "description", "state", "target_url"}
 PAGE_SIZE = 100
 STATUS_PAGE_LIMIT = 100
+STATUS_CONTEXT_LIMIT = 900
 MAX_STATUS_ID = (1 << 64) - 1
 INPUT_LIMIT = 16 * 1024 * 1024
+FOLD_INPUT_LIMIT = INPUT_LIMIT
 
 
 class EvidenceUnavailable(Exception):
@@ -158,7 +160,8 @@ def encode(data):
 
 def run_gate(data, *args):
     payload = encode(data)
-    require(len(payload) <= INPUT_LIMIT, "review input exceeds bound")
+    limit = FOLD_INPUT_LIMIT if args[0] == "fold" else INPUT_LIMIT
+    require(len(payload) <= limit, "review input exceeds bound")
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / "evidence.json"
         path.write_bytes(payload)
@@ -246,6 +249,21 @@ class ReviewReceipts:
                 "PR moved during evidence collection")
         return raw, activity, {"heads": buckets, "comments": comments}, appendable
 
+    def evidence_for_pull(self, opened, evidence):
+        current_target = f"https://github.com/{self.repository}/pull/{opened.number}#issuecomment-"
+        heads = []
+        for bucket in evidence["heads"]:
+            candidates = [row for row in bucket["statuses"] if row["context"].startswith("mitos/review/")
+                          and not (isinstance(row.get("target_url"), str) and row["target_url"].startswith(current_target))]
+            omit = set()
+            for start in range(0, len(candidates), PAGE_SIZE):
+                batch = {"head": bucket["head"], "statuses": candidates[start:start + PAGE_SIZE]}
+                omit.update(run_gate(batch, "other-pull-status-ids", self.repository,
+                                     str(opened.number), str(self.bot_id)))
+            heads.append({"head": bucket["head"], "statuses": [row for row in bucket["statuses"]
+                                                              if row["id"] not in omit]})
+        return {"heads": heads, "comments": evidence["comments"]}
+
     def fold(self, opened, evidence):
         return run_gate(evidence, "fold", self.repository, str(opened.number), str(self.bot_id))
 
@@ -260,7 +278,7 @@ class ReviewReceipts:
             opened = self.opening(opening_event)
             self.writer_account()
             _, _, evidence, _ = self.collect(opened)
-            return self.fold(opened, evidence)
+            return self.fold(opened, self.evidence_for_pull(opened, evidence))
         except (KeyError, TypeError, ValueError, OSError, subprocess.SubprocessError) as exc:
             raise EvidenceUnavailable("unread review evidence") from exc
 
@@ -275,7 +293,8 @@ class ReviewReceipts:
         comment_id = self.publication_id(opened, creation_event)
         bot = self.writer_account()
         raw, activity, evidence, appendable = self.collect(opened)
-        previous = self.fold(opened, evidence)
+        pull_evidence = self.evidence_for_pull(opened, evidence)
+        previous = self.fold(opened, pull_evidence)
         plan = run_gate({"event": creation_event, "pull": raw, "activity": activity}, "witness")
         head = plan.pop("sha")
         target = f"https://github.com/{self.repository}/pull/{opened.number}#issuecomment-{comment_id}"
@@ -300,11 +319,13 @@ class ReviewReceipts:
                     for review in previous["reviews"]), "inconsistent receipt order")
         statuses = next(bucket["statuses"] for bucket in evidence["heads"] if bucket["head"] == head)
         count = sum(row["context"].lower() == plan["context"].lower() for row in statuses)
-        require(count < 900, "receipt status context is full")
+        require(count < STATUS_CONTEXT_LIMIT, "receipt status context is full")
         require(head in appendable, "receipt would exceed the status listing bound")
         pending = fold_status(dict(plan, url=url, id=MAX_STATUS_ID, creator={"login": bot[0], "id": bot[1]}))
-        extra_bytes = len(encode(pending)) + int(bool(statuses))
-        require(len(encode(evidence)) + extra_bytes <= INPUT_LIMIT, "receipt would exceed the fold input bound")
+        pull_statuses = next(bucket["statuses"] for bucket in pull_evidence["heads"] if bucket["head"] == head)
+        extra_bytes = len(encode(pending)) + int(bool(pull_statuses))
+        require(len(encode(pull_evidence)) + extra_bytes <= FOLD_INPUT_LIMIT,
+                "receipt would exceed the fold input bound")
         response = post_status(f"/repos/{self.repository}/statuses/{head}", dict(plan))
         require(response.status == 201 and matches(response.body), "status write response mismatch")
         written_id = positive_id(response.body["id"])
@@ -313,7 +334,7 @@ class ReviewReceipts:
         require(any(row["id"] == written_id and matches(row)
                     for bucket in readback["heads"] if bucket["head"] == head
                     for row in bucket["statuses"]), "receipt absent from status readback")
-        result = self.fold(opened, readback)
+        result = self.fold(opened, self.evidence_for_pull(opened, readback))
         facts = {review["review_id"]: receipt_fact(review) for review in result["reviews"]}
         require(comment_id in facts, "written receipt absent from review fold")
         require(all(facts.get(review["review_id"]) == receipt_fact(review)

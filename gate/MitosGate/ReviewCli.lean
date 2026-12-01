@@ -154,15 +154,17 @@ private def witness (j : Json) : ExceptT String IO String := do
   unless w.description.length ≤ 140 do throw "receipt exceeds status description bound"
   return (toJson w).compress
 
-private def readReceipt (repo head : String) (pr botId : Nat) (j : Json) :
-    Except String (Option (Nat × Receipt)) := do
+private def receiptPosition (repo : String) (botId : Nat) (j : Json) :
+    Except String (Option (Nat × Nat)) := do
   let context ← str j "context"
   unless context.startsWith "mitos/review/" do return none
   let creator ← field j "creator"
   unless (← str creator "login") == Carry.updater && (← nat creator "id") == botId do return none
-  let address ← str j "target_url"
-  let some (number, id) := position? repo address | throw "invalid receipt target"
-  unless number == pr do return none
+  let some position := position? repo (← str j "target_url") | throw "invalid receipt target"
+  return some position
+
+private def decodeReceipt (repo head : String) (pr id : Nat) (j : Json) : Except String Receipt := do
+  let context ← str j "context"
   let desc ← str j "description"
   let data ← Json.parse desc
   let r : Receipt := ⟨head, (context.drop receiptPrefix.length).toString, ← str data "r", ← nat data "p",
@@ -173,7 +175,25 @@ private def readReceipt (repo head : String) (pr botId : Nat) (j : Json) :
       r.body_sha256.length == 64 && r.body_sha256.toList.all Speech.hex &&
       context == w.context && desc == w.description && desc.length ≤ 140 &&
       (resultState r.result).isSome && (← str j "state") == w.state do throw "invalid receipt"
-  return some (id, r)
+  return r
+
+private def readReceipt (repo head : String) (pr botId : Nat) (j : Json) :
+    Except String (Option (Nat × Receipt)) := do
+  let some (number, id) ← receiptPosition repo botId j | return none
+  unless number == pr do return none
+  return some (id, ← decodeReceipt repo head number id j)
+
+private def otherPullStatusIds (repo : String) (pr botId : Nat) (j : Json) : Except String Json := do
+  let head ← str j "head"
+  unless repoOk repo && pr > 0 && botId > 0 && Speech.isSha head.toList do
+    throw "invalid receipt scope coordinates"
+  let mut ids : Array Nat := #[]
+  for row in (← (← field j "statuses").getArr?) do
+    if let some (number, id) ← receiptPosition repo botId row then
+      if number != pr then
+        let _ ← decodeReceipt repo head number id row
+        ids := ids.push (← nat row "id")
+  return toJson ids
 
 private def matchingBody (repo : String) (pr id : Nat) (r : Receipt) (j : Json) :
     ExceptT String IO Publication := do
@@ -236,7 +256,11 @@ private def command (args : List String) (j : Json) : ExceptT String IO String :
     let some number := pr.toNat? | throw "invalid pull number"
     let some botId := bot.toNat? | throw "invalid witness id"
     fold repo number botId j
-  | _ => throw "expected render FILE, witness FILE, or fold REPO PR BOT_ID FILE"
+  | ["other-pull-status-ids", repo, pr, bot, _] =>
+    let some number := pr.toNat? | throw "invalid pull number"
+    let some botId := bot.toNat? | throw "invalid witness id"
+    return (← otherPullStatusIds repo number botId j).compress
+  | _ => throw "expected render, witness, fold, or other-pull-status-ids"
 
 def cli (args : List String) : IO UInt32 := do
   let job : ExceptT String IO String := do
