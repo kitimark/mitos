@@ -127,6 +127,47 @@ mkdir -p "$work/spell-composite/.github/workflows"
 printf '%s\n' "      - uses: actions/checkout@${sha} # v7.0.1" \
   >"$work/spell-composite/.github/workflows/t.yml"
 refuse_spelling composite '.github/actions/cache/action.yml' '      uses : actions/cache@v4' 'uses :'
+refuse_spelling local-dot '.github/workflows/t.yml' '      - uses: ./.github/actions/.' './.github/actions/.'
+refuse_spelling local-dotdot '.github/workflows/t.yml' '      - uses: ./.github/actions/..' './.github/actions/..'
+refuse_spelling escape '.github/actions/setup/action.yml' 'runs:
+  using: composite
+  steps:
+    - "\x75ses": actions/cache@v4' 'actions/cache@v4'
+refuse_spelling explicit-comment '.github/actions/setup/action.yml' 'runs:
+  using: composite
+  steps:
+    - ? uses # restore
+      : actions/cache@v4' 'actions/cache@v4'
+refuse_spelling uescape '.github/workflows/t.yml' '      - "\U00000075ses": actions/cache@v4' 'actions/cache@v4'
+refuse_spelling yml-escape '.github/workflows/T.YML' '      - "\x75ses": actions/cache@v4' 'actions/cache@v4'
+refuse_spelling flow-seq '.github/workflows/t.yml' 'steps: [uses: actions/cache@v4]' 'actions/cache@v4'
+refuse_spelling flow-explicit '.github/workflows/t.yml' '      - { ? uses : actions/cache@v4 }' 'actions/cache@v4'
+refuse_spelling anchor '.github/workflows/t.yml' '      - &a uses: actions/cache@v4' 'anchor, alias or tag'
+refuse_spelling yaml-tag '.github/workflows/t.yml' '      - !!str uses: actions/cache@v4' 'anchor, alias or tag'
+refuse_spelling tag-key '.github/workflows/t.yml' '      - ? !!str uses
+        : actions/cache@v4' 'anchor, alias or tag'
+refuse_spelling alias '.github/workflows/t.yml' 'k: &id uses
+steps:
+  - ? *id
+    : actions/cache@v4' 'anchor, alias or tag'
+refuse_raw() {
+  local name=$1 rel=$2 needle=$3 bytes=$4 dir
+  dir=$work/raw-$name
+  mkdir -p "$dir/$(dirname "$rel")"
+  printf '%b' "$bytes" >"$dir/$rel"
+  st=0
+  err=$("$script" --scan "$dir" 2>&1) || st=$?
+  [ "$st" -eq 1 ] || fail "$name exited $st: $err"
+  printf '%s\n' "$err" | grep -qF -- "$needle" || fail "$name was not named: $err"
+  ok "$name"
+}
+refuse_raw cr-step '.github/actions/setup/action.yml' 'byte' 'runs:\n  using: composite\n  steps:\n    - name: Build\r\n      uses: actions/cache@v4\n'
+refuse_raw nel-step '.github/actions/setup/action.yml' 'byte' 'runs:\n  using: composite\n  steps:\n    - name: Build\xc2\x85      uses: actions/cache@v4\n'
+refuse_raw ls-break '.github/workflows/t.yml' 'byte' 'steps:\n  - name: Build\xe2\x80\xa8    uses: actions/cache@v4\n'
+refuse_raw ps-break '.github/workflows/t.yml' 'byte' 'steps:\n  - name: Build\xe2\x80\xa9    uses: actions/cache@v4\n'
+refuse_raw bom '.github/workflows/t.yml' 'byte' '\xef\xbb\xbfsteps:\n  - uses: actions/cache@v4\n'
+refuse_raw tab-indent '.github/workflows/t.yml' 'byte' 'steps:\n\t- uses: actions/cache@v4\n'
+refuse_raw cr-only '.github/workflows/t.yml' 'byte' '\r'
 
 "$script" --self-test >/dev/null
 ok "self-test"
