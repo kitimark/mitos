@@ -59,6 +59,11 @@ private def created (capture : AtCreation pull) (command : Option (Authenticated
   let result := bind command capture
   row head result.toOption (result.map (fun _ => ()))
 
+private def expectError (result : Except Blocker α) (expected : Blocker) (why : String) : IO Unit :=
+  match result with
+  | .error actual => unless actual = expected do throw (IO.userError why)
+  | .ok _ => throw (IO.userError why)
+
 def cases : IO Json := do
   let pass ← status 101 "pass" "success"
   let later ← status 110 "pass" "success"
@@ -81,22 +86,23 @@ def cases : IO Json := do
   let otherPull ← folded #[] #[] ⟨pull.repo, 18⟩
   let otherHead ← folded #[] #[] pull moved
   for unavailable in [otherRepo, otherPull, otherHead] do
-    unless bind (some owner) { capture with history := some unavailable } = .error .incompleteHistory do
-      throw (IO.userError "a fold for other coordinates supplied creation history")
-    unless check frozen { current with history := some unavailable } = .error .unknownStanding do
-      throw (IO.userError "a fold for other coordinates supplied current history")
+    expectError (bind (some owner) { capture with history := some unavailable })
+      .incompleteHistory "a fold for other coordinates supplied creation history"
+    expectError (check frozen { current with history := some unavailable })
+      .unknownStanding "a fold for other coordinates supplied current history"
   let explicit := { owner with command := .explicit head ⟨101, by decide⟩ }
-  unless bind (some explicit) { capture with headAtCreation := none } = .ok frozen do
+  let .ok rebound := bind (some explicit) { capture with headAtCreation := none }
+    | throw (IO.userError "equivalent explicit binding was refused")
+  unless rebound = frozen do
     throw (IO.userError "equivalent explicit binding changed the frozen coordinates")
-  unless bind (some owner) { capture with independence := fun _ => .unknown } =
-      .error .unresolvedReview do
-    throw (IO.userError "a publisher alone established independence")
-  unless check frozen { current with history := none } = .error .unknownStanding do
-    throw (IO.userError "unread current history was treated as clear")
-  unless check frozen { current with independence := fun _ => .unknown } = .error .boundReviewUnavailable do
-    throw (IO.userError "current review independence was assumed")
-  unless check frozen { current with activeOwnerComment := none } = .error .inactiveOwnerCommand do
-    throw (IO.userError "the absent owner action was still active")
+  expectError (bind (some owner) { capture with independence := fun _ => .unknown })
+    .unresolvedReview "a publisher alone established independence"
+  expectError (check frozen { current with history := none })
+    .unknownStanding "unread current history was treated as clear"
+  expectError (check frozen { current with independence := fun _ => .unknown })
+    .boundReviewUnavailable "current review independence was assumed"
+  expectError (check frozen { current with activeOwnerComment := none })
+    .inactiveOwnerCommand "the absent owner action was still active"
   return Json.mkObj [
     ("bound-exact-head", checked frozen current),
     ("later-review-keeps-binding", checked frozen { current with history := some after }),
