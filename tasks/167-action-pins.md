@@ -11,7 +11,7 @@ escalation: hint → automation → stronger model → pair → split → revisi
 
 ## Context
 
-[#167](https://github.com/kitimark/mitos/issues/167). The issue body's round-0 sketch is superseded by the agreed design in the comments (the 2026-11-11 accept, then the five notes taken as written). The bounded producer pins for #336 already landed and are not this change. #168 has not landed, so the inlined cache steps stay and are pinned here too.
+[#167](https://github.com/kitimark/mitos/issues/167). The issue body's round-0 sketch is superseded by the agreed design in the comments (the 2026-11-11 accept, then the five notes taken as written). The bounded producer pins for #336 already landed and are not this change. #168 has landed, and this PR only pins `uses` lines.
 
 ## Design
 
