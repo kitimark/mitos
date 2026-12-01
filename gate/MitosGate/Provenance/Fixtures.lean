@@ -231,13 +231,60 @@ theorem solAndOpusCanSupplySeparateCriticalWitnesses :
     let p := { opusAuthored with verdicts := [gptPass "gpt-6.2-sol" (some .low), opus] }
     admitted context p = true ∧ admitted ordinary p ["spec-approved"] = true := by decide +kernel
 
-theorem gptAuthorsCannotUseAstraEvenForTheSecondWitness :
+theorem anAstraAuthorCannotUseAstraEvenForTheSecondWitness :
     let v := gptPass "gpt-6.2-astra" (some .max)
     let alone := { facts with verdicts := [v] }
     let withSonnet := { sonnetOnly with verdicts := sonnetOnly.verdicts ++ [v] }
     admitted ordinary alone = false ∧ admitted context alone = false ∧
       admitted ordinary withSonnet = true ∧ admitted context withSonnet = false ∧
       admitted ordinary withSonnet ["spec-approved"] = false := by decide +kernel
+
+def solAuthored : PullFact :=
+  { facts with author := { facts.author with identity :=
+    { facts.author.identity with actualModel := some "gpt-6.2-sol" } } }
+
+theorem ordinaryGptWorkAcceptsDifferentGptAtReportedEffort :
+    admitted ordinary { solAuthored with verdicts := [gptPass "gpt-6.2-astra" (some .low)] } = true ∧
+    admitted ordinary { facts with verdicts := [gptPass "gpt-6.2-sol" (some .medium)] } = true := by
+  decide +kernel
+
+theorem oneIndependentAstraPassCoversSolCriticalPathsAndLabels :
+    [Effort.xhigh, .max].all (fun e =>
+      let p := { solAuthored with verdicts := [gptPass "gpt-6.2-astra" (some e)] }
+      admitted context p && admitted { context with paths := none } p &&
+        admitted ordinary p ["spec-approved"]) = true := by decide +kernel
+
+theorem knownGptOrdinaryWitnessStillNeedsSeparateCriticalQualification :
+    let v := gptPass "gpt-6.2-astra" (some .high)
+    let q := { solAuthored with verdicts := [v] }
+    let r := { facts with verdicts := [gptPass "gpt-6.2-sol" (some .max)] }
+    admitted ordinary q = true ∧ admitted context q = false ∧
+      admitted context r = false ∧ admitted ordinary r ["spec-approved"] = false := by
+  decide +kernel
+
+theorem sameGptGiverCannotSupplyEitherWitness :
+    let v := gptPass "gpt-6.2-astra" (some .max)
+    let self := { v with identity := { v.identity with actor := "builder" } }
+    let p := { solAuthored with verdicts := [self] }
+    admitted ordinary p = false ∧ admitted context p = false ∧
+      admitted context { p with verdicts := sonnetOnly.verdicts ++ [self] } = false := by
+  decide +kernel
+
+theorem gptReviewNeedsBothActualModelsAndActualEffort :
+    let v := gptPass "gpt-6.2-astra" none
+    let actual := { v with effort := some .max }
+    admitted ordinary { solAuthored with verdicts := [v] } = false ∧
+      admitted ordinary { solAuthored with verdicts := [{ actual with identity :=
+        { actual.identity with actualModel := none, requestedModel := some "gpt-6.2-astra" } }] } = false ∧
+      admitted ordinary { solAuthored with verdicts := [gptPass "gpt-99.1" (some .max)] } = false ∧
+      admitted ordinary { solAuthored with author := { solAuthored.author with identity :=
+        { solAuthored.author.identity with actualModel := some "gpt-99.1" } }, verdicts := [actual] } = false := by
+  decide +kernel
+
+theorem standingAdverseBlocksNewGptRoute :
+    [Land.Result.fail, .hold].all (fun result => !admitted context
+      { solAuthored with verdicts := [gptPass "gpt-6.2-astra" (some .xhigh),
+        { opus "other-reviewer" with result, order := 2 }] }) = true := by decide +kernel
 
 theorem fableAuthorKeepsItsExactModel :
     ((project context fableAuthored).author.map (·.model)) = some (.reported "claude-fable-5-2") := by

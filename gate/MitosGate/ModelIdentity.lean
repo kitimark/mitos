@@ -145,11 +145,17 @@ def gptForClaude (ap : String) (am : AuthorModel) (vp vm : String) : Bool :=
   | .reported m => acceptedClaude ap m && knownGpt vp vm
   | .absent => false
 
+def gptVerifier (ap : String) (am : AuthorModel) (vp vm : String) : Bool :=
+  gptForClaude ap am vp vm ||
+    match am with
+    | .reported actual => knownGpt ap actual && knownGpt vp vm && actual != vm
+    | .absent => false
+
 def acceptedVerifier (ap : String) (am : AuthorModel) (vp vm : String) : Bool :=
-  acceptedClaude vp vm || gptForClaude ap am vp vm
+  acceptedClaude vp vm || gptVerifier ap am vp vm
 
 def criticalVerifier (ap : String) (am : AuthorModel) (vp vm : String) : Bool :=
-  opus vp vm || (gptForClaude ap am vp vm && topTierGptModels.contains vm)
+  opus vp vm || (gptVerifier ap am vp vm && topTierGptModels.contains vm)
 
 theorem reportedDifferent_eq (ap am vp vm : String) :
     different ap (.reported am) vp vm =
@@ -178,29 +184,37 @@ theorem unknownOpus (provider : String) : opus provider "unknown" = false := by
 
 theorem gptForReportedClaude {ap am vm : String} (ha : acceptedClaude ap am = true)
     (hv : knownGpt "openai" vm = true) : acceptedVerifier ap (.reported am) "openai" vm = true := by
-  simp [acceptedVerifier, gptForClaude, ha, hv]
+  simp [acceptedVerifier, gptVerifier, gptForClaude, ha, hv]
 
 theorem openAiVerifier_iff (ap : String) (am : AuthorModel) (vm : String) :
     acceptedVerifier ap am "openai" vm = true ↔
-      ∃ actual, am = .reported actual ∧ acceptedClaude ap actual = true ∧ vm ∈ knownGptModels := by
-  cases am <;> simp [acceptedVerifier, gptForClaude, acceptedClaude, knownGpt]
+      knownGpt "openai" vm = true ∧ ∃ actual, am = .reported actual ∧
+        (acceptedClaude ap actual = true ∨ (knownGpt ap actual = true ∧ actual ≠ vm)) := by
+  cases am <;> simp [acceptedVerifier, gptVerifier, gptForClaude, acceptedClaude] <;> grind
+
+theorem gptOnGptVerifier_iff (am vm : String) :
+    acceptedVerifier "openai" (.reported am) "openai" vm = true ↔
+      knownGpt "openai" am = true ∧ knownGpt "openai" vm = true ∧ am ≠ vm := by
+  rw [openAiVerifier_iff]
+  simp [acceptedClaude]
+  grind
 
 theorem acceptedForAbsent (ap vp vm : String) :
-    acceptedVerifier ap .absent vp vm = acceptedClaude vp vm := by simp [acceptedVerifier, gptForClaude]
+    acceptedVerifier ap .absent vp vm = acceptedClaude vp vm := by
+  simp [acceptedVerifier, gptVerifier, gptForClaude]
 
 theorem unknownAcceptedVerifier (ap : String) (am : AuthorModel) (vp : String) :
     acceptedVerifier ap am vp "unknown" = false := by
-  cases am <;> simp [acceptedVerifier, gptForClaude, unknownAcceptedClaude, knownGpt, knownGptModels, topTierGptModels]
+  have h : knownGpt vp "unknown" = false := by simp [knownGpt, knownGptModels, topTierGptModels]
+  cases am <;> simp [acceptedVerifier, gptVerifier, gptForClaude, unknownAcceptedClaude, h]
 
 theorem criticalForAbsent (ap vp vm : String) :
-    criticalVerifier ap .absent vp vm = opus vp vm := by simp [criticalVerifier, gptForClaude]
+    criticalVerifier ap .absent vp vm = opus vp vm := by simp [criticalVerifier, gptVerifier, gptForClaude]
 
 theorem openAiTopTier_iff (ap : String) (am : AuthorModel) (vm : String) :
     criticalVerifier ap am "openai" vm = true ↔
-      (∃ actual, am = .reported actual ∧ acceptedClaude ap actual = true) ∧ vm ∈ topTierGptModels := by
-  have included (h : vm ∈ topTierGptModels) : vm ∈ knownGptModels :=
-    List.mem_append_left _ h
-  cases am <;> simp [criticalVerifier, gptForClaude, knownGpt, opus] <;> grind
+      acceptedVerifier ap am "openai" vm = true ∧ vm ∈ topTierGptModels := by
+  simp [criticalVerifier, acceptedVerifier, opus, acceptedClaude]
 
 theorem canonicalOutsideNotClaude {p : String} (h : canonicalOutside p = true) : p ≠ "claude" := by
   intro he
@@ -303,16 +317,24 @@ theorem outsideModelDiffersFromEveryClaudeJudge {p m vm : String} (h : outsideMo
     have hne := claudeJudgeKeyIsNotReported hk p m
     simpa [bne_iff_ne] using Ne.symm hne
 
+theorem knownGptKey {m : String} (h : knownGpt "openai" m = true) :
+    key "openai" m = some (.reported "openai" m) := by
+  have hall : knownGptModels.all (outsideModel "openai") = true := by decide +kernel
+  have hm : m ∈ knownGptModels := by simpa [knownGpt] using h
+  exact outsideModel_key (List.all_eq_true.mp hall m hm)
+
+theorem knownGptFamiliesDiffer_iff {am vm : String}
+    (ha : knownGpt "openai" am = true) (hv : knownGpt "openai" vm = true) :
+    different "openai" (.reported am) "openai" vm = true ↔ am ≠ vm := by
+  simp [reportedDifferent_eq, knownGptKey ha, knownGptKey hv, bne_iff_ne]
+
 theorem knownGptIndependentOfClaude {am vm : String}
     (ha : (key "claude" am).isSome = true) (hv : knownGpt "openai" vm = true) :
     different "claude" (.reported am) "openai" vm = true := by
-  have hall : knownGptModels.all (outsideModel "openai") = true := by decide +kernel
-  have hm : vm ∈ knownGptModels := by simpa [knownGpt] using hv
-  have hk := outsideModel_key (List.all_eq_true.mp hall vm hm)
   cases he : key "claude" am with
   | none => simp [he] at ha
   | some k =>
-    simpa [reportedDifferent_eq, he, hk] using claudeJudgeKeyIsNotReported he "openai" vm
+    simpa [reportedDifferent_eq, he, knownGptKey hv] using claudeJudgeKeyIsNotReported he "openai" vm
 
 theorem reportedOutsideModels :
     [("cursor", "grok-4.7"), ("openai", "gpt-6.2-sol"), ("google", "gemini-3.5-pro"),

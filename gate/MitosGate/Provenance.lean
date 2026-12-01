@@ -59,7 +59,7 @@ def requiresTopTier (paths : Option (List String)) (labels : List String) : Bool
 def VerdictFact.otherFamily (v : VerdictFact) (a : Author) : Bool :=
   let m := v.identity.actualModel.getD "unknown"
   (ModelIdentity.acceptedClaude v.identity.provider m ||
-    (v.effort.isSome && ModelIdentity.gptForClaude a.who.provider a.model v.identity.provider m)) &&
+    (v.effort.isSome && ModelIdentity.gptVerifier a.who.provider a.model v.identity.provider m)) &&
     ModelIdentity.different a.who.provider a.model v.identity.provider m
 
 def topTierPass (x : Obs) (p : PullFact) : Bool :=
@@ -111,6 +111,31 @@ theorem openAiOtherFamily_iff (v : VerdictFact) (a : Author) (hp : v.identity.pr
         (v.identity.actualModel.getD "unknown") = true ∧
         ModelIdentity.different a.who.provider a.model "openai" (v.identity.actualModel.getD "unknown") = true := by
   simp [VerdictFact.otherFamily, ModelIdentity.acceptedVerifier, ModelIdentity.acceptedClaude, hp, and_assoc]
+
+theorem openAiGptAnotherGiver_iff (v : VerdictFact) (who : Teammate) (am : String)
+    (ha : who.provider = "openai") (hv : v.identity.provider = "openai") :
+    (v.identity.who != who && v.otherFamily ⟨who, .reported am⟩) = true ↔
+      let vm := v.identity.actualModel.getD "unknown"
+      v.identity.who ≠ who ∧ v.effort.isSome = true ∧
+        ModelIdentity.knownGpt "openai" am = true ∧ ModelIdentity.knownGpt "openai" vm = true ∧ am ≠ vm := by
+  simp only [Bool.and_eq_true, bne_iff_ne, openAiOtherFamily_iff v _ hv, ha, ModelIdentity.gptOnGptVerifier_iff]
+  constructor
+  · rintro ⟨hg, he, hm, _⟩
+    exact ⟨hg, he, hm⟩
+  · rintro ⟨hg, he, hm⟩
+    exact ⟨hg, he, hm, (ModelIdentity.knownGptFamiliesDiffer_iff hm.1 hm.2.1).2 hm.2.2⟩
+
+theorem openAiGptTopTier_iff (v : VerdictFact) (who : Teammate) (am : String)
+    (ha : who.provider = "openai") (hv : v.identity.provider = "openai") :
+    (highEnough v.effort && (v.identity.who != who &&
+      ModelIdentity.criticalVerifier who.provider (.reported am) v.identity.provider
+        (v.identity.actualModel.getD "unknown"))) = true ↔
+      let vm := v.identity.actualModel.getD "unknown"
+      (v.effort = some .xhigh ∨ v.effort = some .max) ∧ v.identity.who ≠ who ∧
+        ModelIdentity.knownGpt "openai" am = true ∧ ModelIdentity.knownGpt "openai" vm = true ∧
+        am ≠ vm ∧ vm ∈ ModelIdentity.topTierGptModels := by
+  simp only [Bool.and_eq_true, bne_iff_ne, highEnough_iff, ha, hv,
+    ModelIdentity.openAiTopTier_iff, ModelIdentity.gptOnGptVerifier_iff, and_assoc]
 
 theorem admittedRequiredHasEffort {o : Obs} {p : PullFact} {labels : List String}
     (h : admitted o p labels = true) (hc : requiresTopTier (withFacts o p).paths labels = true)
