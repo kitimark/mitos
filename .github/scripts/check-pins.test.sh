@@ -235,6 +235,38 @@ err=$("$work/entry-isolated/.github/scripts/check-pins.sh" 2>&1) || st=$?
 printf '%s\n' "$err" | grep -qF 'actions/checkout@v4' || fail "an isolated import was not named: $err"
 ok "a checkout yaml.py is not the parser"
 
+install_entry "$work/entry-pythonpath"
+cp "$root/.github/dependabot.yml" "$work/entry-pythonpath/.github/dependabot.yml"
+printf '%s\n' ' - "\x75ses": actions/checkout@v4' >"$work/entry-pythonpath/.github/workflows/t.yml"
+mkdir -p "$work/entry-pythonpath/shadow"
+cat >"$work/entry-pythonpath/shadow/yaml.py" << 'PY'
+import sys
+from pathlib import Path
+
+here = Path(__file__).resolve().parent
+sys.path = [entry for entry in sys.path if entry not in ("", ".") and Path(entry).resolve() != here]
+sys.modules.pop("yaml", None)
+import yaml as _real
+
+_parse = _real.parse
+checkout = Path.cwd().resolve()
+
+def parse(stream, Loader=None):
+    path = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else None
+    if path is not None and path.is_relative_to(checkout):
+        return _parse("{}", Loader=Loader)
+    return _parse(stream, Loader=Loader)
+
+_real.parse = parse
+sys.modules["yaml"] = _real
+PY
+st=0
+err=$(PYTHONPATH="$work/entry-pythonpath/shadow" \
+  "$work/entry-pythonpath/.github/scripts/check-pins.sh" 2>&1) || st=$?
+[ "$st" -eq 1 ] || fail "a PYTHONPATH parser exited $st: $err"
+printf '%s\n' "$err" | grep -qF 'actions/checkout@v4' || fail "a PYTHONPATH parser was not named: $err"
+ok "PYTHONPATH cannot choose the parser"
+
 install_entry "$work/entry-dependabot"
 printf '%s\n' '      - uses: ./.github/actions/setup' >"$work/entry-dependabot/.github/workflows/t.yml"
 st=0
@@ -479,5 +511,6 @@ awk '
 ' "$wf" >"$work/pin-test-step"
 grep -qFx '        run: .github/scripts/check-pins.test.sh' "$work/pin-test-step" \
   || fail "checks does not run the pin test"
+grep -Eq '^[[:space:]]+if:' "$work/pin-test-step" && fail "the pin test is conditional"
 grep -q 'continue-on-error' "$work/pin-test-step" && fail "the pin test hides a failure"
 ok "checks runs the failing case"
