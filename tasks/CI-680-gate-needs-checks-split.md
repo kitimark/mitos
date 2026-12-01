@@ -113,7 +113,7 @@ Choices and reasons:
   | 5. nothing merges on a `gate` that is not green | every case above checks the answer and the writes, and the cases of 1 to 4 check the `gate` that `mitos-gate land` is asked about; `a green gate whose run was cancelled merges` with no read of the run | `a run that is not over is green`, `a cancelled run is green`, `a gate of any state is read from its run` |
 - Pins. The three action references that `checks-eval` copies from `checks` are pinned to the
   commits their `v4` tags name today (`actions/checkout` v4.4.0, `actions/cache` v4.3.0), the
-  same pins `land.yml` uses, so the job runs the same code. The rest of `ci.yml` is pinned to the commits those `v4` tags name, with the version comment.
+  same pins `land.yml` uses, so the job runs the same code. The rest of `ci.yml` pins checkout v4.4.0, upload-artifact v4.6.2, and download-artifact v4.3.0, each with its version comment.
 - The test's bound. Round 1 gave each `ci-trust.test.sh` case a 60 s `timeout`, and a case that
   expected a nonzero exit took the bound's 124 for that exit, so a copy of `ci-trust.sh` that
   printed its failure and then hung passed. Round 3 fails any case that the bound cut, whatever
