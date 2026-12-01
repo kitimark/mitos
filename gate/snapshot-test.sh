@@ -804,24 +804,26 @@ carry_case "snapshot and native hook carry real author/verdict facts across an u
 carry_case "equal content never carries through an owner's push" owner false
 
 replay_plan_is() {
-  local name=$1 want=$2
-  if snap && decide "$me7" && jq -e --argjson want "$want" '.plan == $want' "$tmp/land.out" >/dev/null; then
+  local name=$1 gate=$2 want=$3
+  if snap && jq -e --arg gate "$gate" '[.prs[] | {pr,gate}] == [{pr:7,gate:$gate}]' "$tmp/snap.json" >/dev/null &&
+      decide "$me7" && jq -e --argjson want "$want" '.plan == $want' "$tmp/land.out" >/dev/null; then
     ok "$name"
   else
-    bad "$name" "$(cat "$tmp/snap.err" "$tmp/land.err" "$tmp/land.out")" "expected plan: $want"
+    bad "$name" "$(cat "$tmp/snap.err" "$tmp/land.err" "$tmp/land.out")" \
+      "snapshot gates: $(jq -c '[.prs[] | {pr,gate}]' "$tmp/snap.json")" "expected gate $gate and plan $want"
   fi
 }
 fresh
 edit open.json '.[0] |= map(select(.number == 7))'
-replay_plan_is "a behind PR with a green gate plans one pinned Land replay" "$front7"
+replay_plan_is "a behind PR with a green gate plans one pinned Land replay" success "$front7"
 replayed7 'mitos-pr-updater[bot]' 2026-11-14T08:01:00Z
 edit open.json '.[0] |= map(select(.number == 7)) | .[0][0].labels = [{name:"needs-rebase"}]'
-replay_plan_is "after the replay, the old green gate cannot authorize a merge" '{"kind":"idle"}'
+replay_plan_is "after the replay, the old green gate cannot authorize a merge" missing '{"kind":"idle"}'
 edit checks-7.json ".[0].total_count = 2 | .[0].check_runs += [.[0].check_runs[0] |
   .id = 11 | .head_sha = \"$replay\" | .status = \"in_progress\" | .conclusion = null]"
-replay_plan_is "a pending gate on the replayed head still produces no write" '{"kind":"idle"}'
+replay_plan_is "a pending gate on the replayed head still produces no write" pending '{"kind":"idle"}'
 edit checks-7.json '.[0].check_runs[1] |= (.status = "completed" | .conclusion = "success")'
-replay_plan_is "the fresh green gate plans a merge of that exact replayed head" \
+replay_plan_is "the fresh green gate plans a merge of that exact replayed head" success \
   "{\"kind\":\"merge\",\"pr\":7,\"head\":\"$replay\",\"onto\":\"$m2\"}"
 
 outside_case() {
