@@ -332,7 +332,9 @@ class GateTests(unittest.TestCase):
         self.assertEqual(record_jobs, ["accept"])
         self.assertEqual(accept["steps"][1:], [
             setup, {"run": "lake build"},
-            {"env": {"PLUGIN": "${{ matrix.plugin }}"},
+            {"id": "judged", "run": ".github/scripts/accept-plugins.sh --lint-only"},
+            {"if": "${{ success() && steps.judged.outcome == 'success' }}",
+             "env": {"PLUGIN": "${{ matrix.plugin }}"},
              "run": '.github/scripts/accept-plugins.sh --record "$PLUGIN"'},
         ])
         self.assertEqual(jobs["run-project"]["steps"][1:], [
