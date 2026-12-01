@@ -617,8 +617,8 @@ The owner catches up on GitHub, not in a chat session:
 - **An outside PR's author is its app's claim.** The record names no author for a PR that an
   outside agent's app opened. Once its PR is open, and after each later push, the implementor
   posts one new claim comment through its own app, and the gate reads the author from it. The
-  format and the hold reasons are in `.claude/skills/kitimark-mode/SKILL.md`, Verdicts, Outside
-  authors. No Claude agent pushes onto an outside agent's branch. Claude work on that task goes
+  format and the hold reasons are in `.claude/skills/kitimark-mode/references/verdicts.md`,
+  Outside authors. No Claude agent pushes onto an outside agent's branch. Claude work on that task goes
   in a new PR that the `claude` app opens (#510).
 - **Local review before the PR opens.** Before a PR opens, its builder runs the
   `pre-pr-review` skill on the committed head and the draft body:
