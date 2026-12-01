@@ -29,27 +29,27 @@ def at(second):
     return f"2026-12-01T10:00:{second:02d}Z"
 
 
-def pull(sha):
-    return {"number": PR, "id": 81, "created_at": at(10), "state": "open",
-            "head": {"sha": sha, "ref": "review/topic", "repo": REPOSITORY},
+def pull(sha, pr=PR, ref=REF):
+    return {"number": pr, "id": 64 + pr, "created_at": at(10), "state": "open",
+            "head": {"sha": sha, "ref": ref.removeprefix("refs/heads/"), "repo": REPOSITORY},
             "base": {"ref": "main", "repo": REPOSITORY}}
 
 
-def push(ident, second, before, after, kind="push"):
-    return {"id": ident, "timestamp": at(second), "ref": REF, "activity_type": kind,
+def push(ident, second, before, after, kind="push", ref=REF):
+    return {"id": ident, "timestamp": at(second), "ref": ref, "activity_type": kind,
             "actor": USER, "before": before, "after": after}
 
 
-def publication(ident, second, head, result, reviewer="reviewer-a", user=USER):
-    body = {"v": 1, "repo": REPO, "pr": PR, "head": head, "reviewer": reviewer, "result": result,
+def publication(ident, second, head, result, reviewer="reviewer-a", user=USER, pr=PR):
+    body = {"v": 1, "repo": REPO, "pr": pr, "head": head, "reviewer": reviewer, "result": result,
             "findings": "Fixture review with a Unicode finding Ω.", "evidence": "Saved fixture evidence."}
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / "review.json"
-        path.write_text(json.dumps({"pull": pull(head), "publication": body}))
+        path.write_text(json.dumps({"pull": pull(head, pr), "publication": body}))
         rendered = subprocess.check_output([GATE, "review", "render", path], text=True)
     comment = {"id": ident, "body": rendered, "user": user, "created_at": at(second),
-               "updated_at": at(second), "issue_url": f"{API}{PREFIX}/issues/{PR}"}
-    return {"action": "created", "issue": {"number": PR, "pull_request": {"url": f"{API}{PREFIX}/pulls/{PR}"}},
+               "updated_at": at(second), "issue_url": f"{API}{PREFIX}/issues/{pr}"}
+    return {"action": "created", "issue": {"number": pr, "pull_request": {"url": f"{API}{PREFIX}/pulls/{pr}"}},
             "repository": REPOSITORY, "sender": user, "comment": comment}
 
 
@@ -59,11 +59,13 @@ def status(sha, ident, context="tests"):
 
 
 class FixtureGitHub:
-    def __init__(self):
-        self.current = pull(HEAD)
-        self.opened = {"action": "opened", "number": PR, "repository": REPOSITORY,
-                       "pull_request": pull(OLD)}
-        self.activity = [push(6, 30, OLD, HEAD, "force_push"), push(5, 2, PRIOR, OLD)]
+    def __init__(self, pr=PR, ref=REF):
+        self.pr = pr
+        self.ref = ref
+        self.current = pull(HEAD, pr, ref)
+        self.opened = {"action": "opened", "number": pr, "repository": REPOSITORY,
+                       "pull_request": pull(OLD, pr, ref)}
+        self.activity = [push(6, 30, OLD, HEAD, "force_push", ref), push(5, 2, PRIOR, OLD, ref=ref)]
         self.comments = []
         self.statuses = {HEAD: [], OLD: []}
         self.calls = []
@@ -91,14 +93,14 @@ class FixtureGitHub:
         query = parse_qs(url.query)
         if url.path == "/users/mitos-pr-updater%5Bbot%5D":
             response = Response(200, BOT_USER)
-        elif url.path == f"{PREFIX}/pulls/{PR}":
+        elif url.path == f"{PREFIX}/pulls/{self.pr}":
             response = Response(200, self.current)
         else:
             page_size = int(query["per_page"][0])
             if url.path == f"{PREFIX}/activity":
-                assert query["ref"] == [REF] and query["direction"] == ["desc"]
+                assert query["ref"] == [self.ref] and query["direction"] == ["desc"]
                 response = self.page(url.path, query, self.activity, 1, "after")
-            elif url.path == f"{PREFIX}/issues/{PR}/comments":
+            elif url.path == f"{PREFIX}/issues/{self.pr}/comments":
                 response = self.page(url.path, query, self.comments, 1, "page")
             else:
                 assert url.path.startswith(f"{PREFIX}/commits/") and url.path.endswith("/statuses")
@@ -387,7 +389,7 @@ class ReviewReceiptFlow(unittest.TestCase):
         next(bucket["statuses"] for bucket in projected["heads"] if bucket["head"] == sha).append(new_row)
         exact_limit = len(json.dumps(projected, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
         original = copy.deepcopy(self.api.statuses)
-        with patch("review_receipts.INPUT_LIMIT", exact_limit - 1):
+        with patch("review_receipts.FOLD_INPUT_LIMIT", exact_limit - 1):
             with self.assertRaisesRegex(EvidenceUnavailable, "receipt would exceed the fold input bound"):
                 self.record(pending)
             self.assertEqual(self.api.statuses, original)
@@ -403,8 +405,96 @@ class ReviewReceiptFlow(unittest.TestCase):
 
         self.api.transform_post = add_extra_metadata
         self.api.next_status_id = MAX_STATUS_ID
-        with patch("review_receipts.INPUT_LIMIT", exact_limit):
+        with patch("review_receipts.FOLD_INPUT_LIMIT", exact_limit):
             result = self.record(pending)
             self.assertEqual([r["result"] for r in result["reviews"]], ["fail", "hold"])
             self.assertEqual(self.read(), result)
             self.assertEqual(len(self.api.writes), 2)
+
+    def test_shared_commit_has_separate_fold_budgets_and_one_complete_listing(self):
+        other_api = FixtureGitHub(PR + 1, "refs/heads/other/topic")
+        other_api.statuses = self.api.statuses
+        other_api.next_status_id = 2001
+        other_receipts = ReviewReceipts(REPO, REPO_ID, BOT_USER["id"], other_api.get)
+
+        first = publication(20, 20, OLD, "fail")
+        pending = publication(21, 21, OLD, "hold", "reviewer-b")
+        other = publication(31, 20, OLD, "hold", "reviewer-b", pr=other_api.pr)
+        self.api.comments = [first["comment"], pending["comment"]]
+        other_api.comments = [other["comment"]]
+        self.record(first)
+        opened = self.receipts.opening(self.api.opened)
+        raw, activity, only_first, _ = self.receipts.collect(opened)
+        other_receipts.record(other_api.opened, other, other_api.post)
+        self.api.comments = [pending["comment"]]
+        other_api.comments = []
+        only_first["comments"] = self.api.comments
+
+        def fold_size(data):
+            return len(json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+
+        _, _, unscoped, _ = self.receipts.collect(opened)
+        read_limit = fold_size(only_first)
+        self.assertGreater(fold_size(unscoped), read_limit)
+        with patch("review_receipts.FOLD_INPUT_LIMIT", read_limit):
+            first_read = self.read()
+            other_read = other_receipts.read(other_api.opened)
+        self.assertEqual([(r["review_id"], r["result"], r["publication"]) for r in first_read["reviews"]],
+                         [(20, "fail", None)])
+        self.assertEqual([(r["review_id"], r["result"], r["publication"]) for r in other_read["reviews"]],
+                         [(31, "hold", None)])
+
+        with patch("review_receipts.PAGE_SIZE", 1):
+            self.assertEqual(self.read(), first_read)
+            self.assertTrue(any(f"/commits/{OLD}/statuses?" in call and "page=2" in call
+                                for call in self.api.calls))
+        with patch("review_receipts.PAGE_SIZE", 2), patch("review_receipts.STATUS_PAGE_LIMIT", 1):
+            with self.assertRaisesRegex(EvidenceUnavailable, "receipt would exceed the status listing bound"):
+                self.record(pending)
+        with patch("review_receipts.STATUS_CONTEXT_LIMIT", 1):
+            with self.assertRaisesRegex(EvidenceUnavailable, "receipt status context is full"):
+                self.record(pending)
+        self.assertEqual(len(self.api.writes), 1)
+
+        def incomplete_other_receipt(route, response):
+            if f"/commits/{OLD}/statuses?" in route:
+                for row in response.body:
+                    if row["id"] == other_api.next_status_id:
+                        row.pop("description")
+            return response
+
+        ordinary_get = self.api.transform_get
+        self.api.transform_get = incomplete_other_receipt
+        with self.assertRaisesRegex(EvidenceUnavailable, "Lean review contract refused other-pull-status-ids"):
+            self.read()
+        self.api.transform_get = ordinary_get
+
+        plan = run_gate({"event": pending, "pull": raw, "activity": activity}, "witness")
+        sha = plan.pop("sha")
+        new_row = dict(plan, id=MAX_STATUS_ID, creator={"login": BOT, "id": BOT_USER["id"]},
+                       url=f"{API}{PREFIX}/statuses/{sha}")
+        next(bucket["statuses"] for bucket in only_first["heads"] if bucket["head"] == sha).append(new_row)
+        self.api.next_status_id = MAX_STATUS_ID
+        with patch("review_receipts.FOLD_INPUT_LIMIT", fold_size(only_first)):
+            result = self.record(pending)
+            self.assertEqual(self.read(), result)
+        self.assertEqual([(r["review_id"], r["result"]) for r in result["reviews"]],
+                         [(20, "fail"), (21, "hold")])
+        with patch("review_receipts.FOLD_INPUT_LIMIT", read_limit):
+            self.assertEqual(other_receipts.read(other_api.opened), other_read)
+
+    def test_missing_receipt_target_keeps_pull_scope_unresolved(self):
+        event = publication(20, 20, OLD, "fail")
+        pending = publication(21, 21, OLD, "hold")
+        self.record(event)
+
+        def omit_target(route, response):
+            if f"/commits/{OLD}/statuses?" in route:
+                response.body[0].pop("target_url")
+            return response
+
+        self.api.transform_get = omit_target
+        for action in (self.read, lambda: self.record(pending)):
+            with self.assertRaisesRegex(EvidenceUnavailable, "Lean review contract refused other-pull-status-ids"):
+                action()
+        self.assertEqual(len(self.api.writes), 1)
