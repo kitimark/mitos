@@ -343,10 +343,27 @@ class GateTests(unittest.TestCase):
             self.assertEqual(job["permissions"], {"contents": "read"})
             self.assertNotIn("continue-on-error", job)
 
-    def test_setup_cache_defaults(self):
-        inputs = yaml.safe_load((ROOT / ".github/actions/setup/action.yml").read_text())["inputs"]
-        self.assertEqual(inputs["cache"]["default"], "true")
-        self.assertEqual(inputs["save"]["default"], "true")
+    def test_setup_cache_inputs(self):
+        action = yaml.safe_load((ROOT / ".github/actions/setup/action.yml").read_text())
+        self.assertEqual(action["inputs"]["cache"]["default"], "true")
+        self.assertEqual(action["inputs"]["save"]["default"], "true")
+        step = action["runs"]["steps"][0]
+        self.assertEqual(set(step), {"name", "shell", "env", "run"})
+        self.assertEqual(step["shell"], "bash")
+        self.assertEqual(step["env"], {"CACHE": "${{ inputs.cache }}", "SAVE": "${{ inputs.save }}"})
+        for cache, save in itertools.product(("true", "false", "", "restore"), repeat=2):
+            with self.subTest(cache=cache, save=save):
+                result = subprocess.run(["bash", "-e", "-c", step["run"]],
+                    env={**os.environ, "CACHE": cache, "SAVE": save},
+                    capture_output=True, text=True, timeout=5)
+                if cache not in ("true", "false"):
+                    expected = ["::error::cache must be true or false"]
+                elif save not in ("true", "false"):
+                    expected = ["::error::save must be true or false"]
+                else:
+                    expected = []
+                self.assertEqual(result.returncode, int(bool(expected)))
+                self.assertEqual(result.stdout.splitlines(), expected)
 
     def test_workflow_shape_and_contract_mutations(self):
         jobs = yaml.safe_load(WORKFLOW)["jobs"]

@@ -10,6 +10,7 @@ budget: 6 iterations · 5h wall · no prior token number (P2-012 is the nearest 
 escalation: hint → automation → stronger model → pair → split → revisit statement
 
 ## Context
+- The December 1 rebase note at the end supersedes the original cache layout below.
 - Plan row P3-001 in `plan/phase-3.md:235`, issue #662. Class B: it touches `.github/` and
   `gate/`, so the owner merges it. Wave W2: it starts after this plan's merge (#616) and the
   Phase 2 review (#702). Its Paths row is `plan/phase-3.md:335`. The plan's reason for the row is
@@ -1812,3 +1813,17 @@ invocations and outcomes. CI is needed for independent kernels and the hosted jo
 Codex (GPT-6) performed the drift, pin, scope and no-comments reviews at `86df4e0`.
 Ten distinct findings were fixed, with zero new follow-up issues and zero comment deletions.
 The local review is an input to the independent trust-critical review at the published head.
+
+## Rebase onto d259132 on 2026-12-01
+
+#729 split the caches and moved CI setup into the shared action. Six cache blocks across setup
+and land cover two keys. Elan hashes its installer and the six toolchain files. Lake hashes all
+13 manifests and toolchain files. The runner adds a toolchain to both keys and a manifest to
+Lake's. Land pins both strings. The cached paths are `~/.elan` for Elan and the five existing
+build directories for Lake. The two new jobs use `save: "false"` to restore both caches.
+
+The acceptance suite retains #793's staged-record case. The two records on the new base include
+the model corpus lock. #792 owns the historical P2-012 document change. #809 tracks the four
+minor findings of the previous independent review. The hosted measurements and Opus xhigh PASS
+on the previous published head `1ad5f6c` belong to that head. The present round's evidence is
+recorded in the PR body and the December 1 builder log.
