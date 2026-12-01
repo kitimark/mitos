@@ -25,8 +25,8 @@ opening of `SKILL.md`). A section named without a file is in this file or in `SK
   which may be empty before any review completes. A PR that the `claude` app opened also has an
   `author` object whose `provider` is `claude`. Without one it holds as `author-unrecorded`, and
   with another provider as `record-not-claude`. A PR that an outside agent's app opened has no
-  `author` key, and the root never writes one there. Its author is the app's claim (see Outside
-  authors), and an author in its entry holds it as `record-beside-claims`. So each publish drops
+  `author` key, and the root never writes one there. Its author is the app's claim (see `references/verdicts.md`,
+  Outside authors), and an author in its entry holds it as `record-beside-claims`. So each publish drops
   an author that an earlier publish wrote for an open outside PR. A merged PR's entry keeps its
   author. `"author": null` is malformed, so leave the key out. The author fields are `head`
   (the full SHA), `provider`, `actor` (the stable real giver), `actualModel` (the reported exact

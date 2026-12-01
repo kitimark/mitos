@@ -446,7 +446,7 @@ No path needs `spec-approved`.
 | PR | Concern | Owner-kept paths | Who merges | Trust-critical |
 |---|---|---|---|---|
 | 1 | Derive an outside author from the opener app and its claim, in the gate and the hook | `gate/` (trust infrastructure), `.claude/hooks/pr-state.sh` and its test (agent rules) | owner | yes: the verifiers that Verdicts requires for trust-critical work |
-| 2 | Rules: an outside agent posts the claim after each push; the root writes no author for an outside app's pull request; Claude never pushes onto an outside branch; the Implementor row may write that claim comment | `.claude/skills/kitimark-mode/SKILL.md`, `docs/process.md` (agent rules); `.agents/skills/kitimark-mode/SKILL.md` edited to match, and its stamp in `.agents/scripts/agents-roster.tsv` refreshed with `python3 .agents/scripts/agents-skills.py stamp` | owner | yes (agent rules) |
+| 2 | Rules: an outside agent posts the claim after each push; the root writes no author for an outside app's pull request; Claude never pushes onto an outside branch; the Implementor row may write that claim comment | `.claude/skills/kitimark-mode/SKILL.md` (its Verdicts, Provenance and PR owner text is now in `references/verdicts.md`, `references/provenance.md`, `references/pr-owner.md` and `references/stacks.md`, after the split in #783), `docs/process.md` (agent rules); `.agents/skills/kitimark-mode/SKILL.md` and its `references/` files edited to match, and its stamp in `.agents/scripts/agents-roster.tsv` refreshed with `python3 .agents/scripts/agents-skills.py stamp` | owner | yes (agent rules) |
 | 3 | Proof run: the next outside agent's own task pull request lands through `/land`, with its author from a claim; the root reports it on #179 | none | `/land` | no new code |
 
 PR 2's bullets, at the line that defines the record shape
@@ -618,7 +618,7 @@ Every run ended `provenance-ready`. The native call's budget is 1 s.
 
 PR 2 starts from main at 4da6583, after PR 1 (#762) merged. The rules now say:
 
-- `.claude/skills/kitimark-mode/SKILL.md`, Verdicts: the record shape gives an `author` only to a
+- `.claude/skills/kitimark-mode/SKILL.md`, Verdicts (now `references/verdicts.md` and `references/provenance.md`, after the split in #783): the record shape gives an `author` only to a
   pull request that the `claude` app opened, with provider `claude`. The root writes none for an
   outside app's pull request, and each publish drops one that an earlier publish wrote while that
   pull request is open. A new **Outside authors** bullet holds the claim format, with the example
@@ -628,7 +628,7 @@ PR 2 starts from main at 4da6583, after PR 1 (#762) merged. The rules now say:
   the stale "exactly `openai` or `google`" line that #764 lists.
 - `docs/process.md`: the Implementor row may write its claim comment, the Builder row may not
   write an outside agent's branch, and §4 points to kitimark-mode for the format.
-- `.agents/skills/kitimark-mode/SKILL.md` carries the same text.
+- `.agents/skills/kitimark-mode/SKILL.md` and its `references/` files carry the same text.
 
 Deviations:
 

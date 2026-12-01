@@ -18,7 +18,7 @@ names in `references/`, and a brief names them for the role it spawns.
 | Role | Also reads |
 | --- | --- |
 | Root | every file in `references/` |
-| PR owner, or an Implementor (an outside PR owner) | `pr-owner.md`; `stacks.md` when its PR is in a stack; `verdicts.md` when it resolves a conflict or merges |
+| PR owner, or an Implementor (an outside PR owner) | `pr-owner.md`; `stacks.md` when its PR is in a stack; `verdicts.md` when it resolves a conflict or merges, and an Implementor reads its Outside authors bullet before it opens a PR |
 | Verifier | `verdicts.md` |
 | Watcher | the Watchers section of `root.md`, and its Needs you bullet for the owner-ping comments |
 | Architect | the Plan-time designs and Needs you bullets of `root.md` |

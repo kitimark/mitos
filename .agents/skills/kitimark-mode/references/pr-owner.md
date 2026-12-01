@@ -14,8 +14,8 @@ later round goes to a fresh PR owner with consolidated scope. Such a round is, f
 check after a later rebase, a new blocking bot finding on a reported head, or a failed verdict.
 The consolidated scope is the first brief, every later directive, the last report and the
 branch. The **poteto-mode** skill's "Fresh subagents by default" names the same exception. On an
-outside agent's PR, a later round goes to that agent instead (Verdicts, Claude never pushes onto
-an outside branch).
+outside agent's PR, a later round goes to that agent instead (`references/verdicts.md`, Verdicts, Claude
+never pushes onto an outside branch).
 Before the PR opens, an owner may also return once as `pre-PR head ready <sha>` (step 3), and
 the root resumes that same owner the same way.
 

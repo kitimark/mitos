@@ -1,8 +1,9 @@
 # kitimark mode: Verdicts
 
 A verifier and the root read this file, and so does a PR owner or an Implementor that resolves a
-conflict or merges (the table under the opening of `SKILL.md`). A section named without a file is
-in this file or in `SKILL.md`.
+conflict or merges, and an Implementor before it opens a PR, for its Outside authors bullet (the
+table under the opening of `SKILL.md`). A section named without a file is in this file or in
+`SKILL.md`.
 
 - The root spawns a verifier at the head each PR owner reports, or at the head that follows its
   `/no-comments` pass (see `references/root.md`, Needs you means assigned to the user). The exception is a wording-only
