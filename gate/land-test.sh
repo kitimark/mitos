@@ -140,7 +140,7 @@ for invalid_model in true 7 '{}' '[]'; do
     "$only149 | .prs[0].author.model = $invalid_model" 'prs\[0\]\.author\.model: expected a string'
 done
 
-decides "a trust-critical diff needs a verifier-opus pass" \
+decides "a Sonnet pass alone leaves a trust-critical diff uncovered" \
   "$only149"' | .prs[0].paths = ["gate/Main.lean"]' \
   '{"next":null,"plan":{"kind":"idle"},"step":{"kind":"stop","why":"notEligible"},"word":"none"}'
 decides "wording-only from a judge other than the author covers, with no second pass" \

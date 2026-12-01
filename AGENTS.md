@@ -3,17 +3,20 @@
 Mitos maps how repositories relate as a graph in which every edge carries its evidence. The
 trusted core is Lean 4, and an extractor is accepted only with machine-checked proofs.
 
-This file only points to the rules. Read these two files and follow them:
+Read and follow both rule files. When reviewing a PR, read them and their references from
+`origin/main` (e.g. `git show origin/main:docs/process.md`).
 
-- `.agents/skills/kitimark-mode/SKILL.md`: who does what and what stays with the owner. Its
-  table names the files under its `references/` that your role also reads, such as
-  `references/pr-owner.md` on how a PR is carried.
-- `docs/process.md`: the loops, the checks, the acceptance gate and the run log.
+- `.agents/skills/kitimark-mode/SKILL.md` names the files in `references/` for your role.
+- `docs/process.md` covers the loops, checks, acceptance gate and run log.
 
-## When you review a PR
+## When you verify a PR
 
-Read these rules from `origin/main`, never from the PR's head, for example with
-`git show origin/main:docs/process.md`. A PR can change any file it touches, this one included.
+Never verify your own PR. Follow kitimark-mode's `references/verdicts.md`. Find the head's latest
+CI run whose `prove` job ran. Read its `cheat-logs` artifact only if the corpus step passed.
+Report the evidence to the root for its PR comment. Use the form
+`PASS <verifier-model>-<effort> at <short-head>, author <author-model>` (use `FAIL` for a failure).
+Give the exact model ID and effort that actually ran. Report either as unknown if unavailable.
+Only the root writes the verdict line and the Provenance record.
 
 ## When you build a task
 

@@ -14,11 +14,13 @@ def hC : Sha := "5c258d6ccccccccccccccccccccccccccccccccc"
 def owner : String := "owner"
 def repo : String := "owner/mitos"
 def protection : Protection := ⟨true, true, ["gate"]⟩
-def source (authorModel : Option String := some "sonnet")
+def source (authorModel : Option String := some "claude-sonnet-4-6")
     (head : Sha := hB) : Provenance.PullFact :=
   ⟨7, ⟨head, ⟨"claude", "actual-builder", authorModel, none⟩⟩,
-    [⟨head, ⟨"claude", "actual-reviewer", some "opus", none⟩,
+    [⟨head, ⟨"openai", "actual-reviewer", some "gpt-6.2-astra", none⟩,
       some .xhigh, .pass, 1, "https://github.com/owner/mitos/pull/7#issuecomment-1"⟩]⟩
+def sameModelSource : Provenance.PullFact :=
+  { source with author := ⟨hB, ⟨"openai", "actual-builder", some "gpt-6.2-astra", none⟩⟩ }
 def g : Global :=
   { repo, owner, protection := some protection, stacked := some [], issueRead := true,
     provenance := some [source] }
