@@ -11,7 +11,7 @@ escalation: hint → automation → stronger model → pair → split → revisi
 
 ## Context
 
-[#167](https://github.com/kitimark/mitos/issues/167). The issue body's round-0 sketch is superseded by the agreed design in the comments (the 2026-11-11 accept, then the five notes taken as written). The bounded producer pins for #336 already landed and are not this change. #168 has landed. This PR only pins `uses` lines. After #729 the cache steps live in the setup action, and this PR moves those `actions/cache` and `actions/cache/restore` lines from v4.3.0 to v6.1.0.
+[#167](https://github.com/kitimark/mitos/issues/167). The issue body's round-0 sketch is superseded by the agreed design in the comments (the 2026-11-11 accept, then the five notes taken as written). The bounded producer pins for #336 already landed and are not this change. #168 has landed. This PR pins `uses` lines, and the nightly `resolve` step sets `pipefail` in its script where the deleted note said `shell: bash` supplied it. After #729 the cache steps live in the setup action, and this PR moves those `actions/cache` and `actions/cache/restore` lines from v4.3.0 to v6.1.0.
 
 ## Design
 
