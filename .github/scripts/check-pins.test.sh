@@ -347,6 +347,7 @@ refuse_ref '--upload-pack=x'
 refuse_ref 'main;x'
 refuse_ref '--upload-pack'
 refuse_ref 'main^'
+refuse_ref 'main~1'
 refuse_ref '-upload-pack'
 refuse_ref 'main..other'
 ok "a BASE_REF that is not a branch name is refused before git"
