@@ -363,6 +363,16 @@ else
   bad "a skipped gate stays skipped, and is not read from its run" \
     "gate $(jq -r '.prs[] | select(.pr == 9) | .gate' "$tmp/snap.json" 2>/dev/null) $(cat "$tmp/snap.err")"
 fi
+fail9
+edit checks-9.json '.[0].check_runs[-1].conclusion = "timed_out"'
+rm -f "$d"/gate-run-9.json "$d"/gate-jobs-9.json "$d"/gate-notes-9-*.json
+if snap && [ "$(jq -r '.prs[] | select(.pr == 9) | .gate' "$tmp/snap.json")" = failure ] \
+  && ! grep -q 'the failed gate is read from its run' "$tmp/snap.err"; then
+  ok "a timed-out gate is red, and is not read from its run"
+else
+  bad "a timed-out gate is red, and is not read from its run" \
+    "gate $(jq -r '.prs[] | select(.pr == 9) | .gate' "$tmp/snap.json" 2>/dev/null) $(cat "$tmp/snap.err")"
+fi
 
 held='{"kind":"stop","why":"held"}'
 holds() {
@@ -1635,6 +1645,36 @@ if [ -z "$(gate_files)" ] && [ -z "$(actions_calls)" ]; then
   ok "fetch: a skipped gate reads no run"
 else
   bad "fetch: a skipped gate reads no run" "files: $(gate_files)" "$(actions_calls)"
+fi
+gstart
+jq '.[0].check_runs[1].status = "in_progress" | .[0].check_runs[1].conclusion = "failure"' \
+  "$gd/checks.json" >"$gd/x" && mv "$gd/x" "$gd/checks.json"
+gfetch
+if [ -z "$(gate_files)" ] && [ -z "$(actions_calls)" ]; then
+  ok "fetch: a gate that is not over is not read, even when its conclusion is failure"
+else
+  bad "fetch: a gate that is not over is not read, even when its conclusion is failure" \
+    "files: $(gate_files)" "$(actions_calls)"
+fi
+gstart
+jq '.[0].check_runs[1].conclusion = "timed_out"' "$gd/checks.json" >"$gd/x" && mv "$gd/x" "$gd/checks.json"
+gfetch
+if [ -z "$(gate_files)" ] && [ -z "$(actions_calls)" ]; then
+  ok "fetch: a timed-out gate reads no run"
+else
+  bad "fetch: a timed-out gate reads no run" "files: $(gate_files)" "$(actions_calls)"
+fi
+gstart
+jq '.[0].jobs[0].conclusion = "skipped"' "$gd/jobs.json" >"$gd/x" && mv "$gd/x" "$gd/jobs.json"
+jq -n '[[{message: "The job has exceeded the maximum execution time of 20m0s"}]]' >"$gd/notes-11.json"
+gfetch
+if [ "$(actions_calls)" = "api repos/owner/mitos/actions/runs/901
+api --paginate --slurp repos/owner/mitos/actions/runs/901/attempts/2/jobs?per_page=100
+api --paginate --slurp repos/owner/mitos/check-runs/12/annotations?per_page=100" ] \
+  && ! grep -q 'check-runs/11/annotations' "$gd/gh.log"; then
+  ok "fetch: a skipped job's annotations are not read"
+else
+  bad "fetch: a skipped job's annotations are not read" "$(actions_calls)"
 fi
 gstart
 jq '.status = "in_progress" | .conclusion = null' "$gd/run.json" >"$gd/x" && mv "$gd/x" "$gd/run.json"

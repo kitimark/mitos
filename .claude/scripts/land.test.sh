@@ -580,6 +580,12 @@ is "a cancelled gate whose run id is not a number is an error" "" \
   "land: cannot re-run the failed jobs of the cancelled gate" 2
 fresh
 snap ".prs[0].gate = \"cancelled\" | $entered"
+run_id '{"id":1.5}'
+run 7
+is "a cancelled gate whose run id is not an integer is an error" "" \
+  "land: cannot re-run the failed jobs of the cancelled gate" 2
+fresh
+snap ".prs[0].gate = \"cancelled\" | $entered"
 run_id '{"id":901}'
 FAIL_ROUTE="POST repos/acme/widgets/actions/runs/901" run 7
 is "a re-run that fails is an error" "" "land: cannot re-run the failed jobs of run 901" 2 "$rerun"
