@@ -206,6 +206,35 @@ err=$("$work/entry-scan/.github/scripts/check-pins.sh" 2>&1) || st=$?
 printf '%s\n' "$err" | grep -qF 'actions/checkout@v4' || fail "the no-argument scan was not named: $err"
 ok "the no-argument scan refuses an escaped uses key"
 
+install_entry "$work/entry-isolated"
+cp "$root/.github/dependabot.yml" "$work/entry-isolated/.github/dependabot.yml"
+printf '%s\n' ' - "\x75ses": actions/checkout@v4' >"$work/entry-isolated/.github/workflows/t.yml"
+cat >"$work/entry-isolated/yaml.py" << 'PY'
+import sys
+from pathlib import Path
+
+checkout = Path(__file__).resolve().parent
+sys.path = [entry for entry in sys.path if entry not in ("", ".") and Path(entry).resolve() != checkout]
+sys.modules.pop("yaml", None)
+import yaml as _real
+
+_parse = _real.parse
+
+def parse(stream, Loader=None):
+    path = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else None
+    if path is not None and path.is_relative_to(checkout):
+        return _parse("{}", Loader=Loader)
+    return _parse(stream, Loader=Loader)
+
+_real.parse = parse
+sys.modules["yaml"] = _real
+PY
+st=0
+err=$("$work/entry-isolated/.github/scripts/check-pins.sh" 2>&1) || st=$?
+[ "$st" -eq 1 ] || fail "an isolated import exited $st: $err"
+printf '%s\n' "$err" | grep -qF 'actions/checkout@v4' || fail "an isolated import was not named: $err"
+ok "a checkout yaml.py is not the parser"
+
 install_entry "$work/entry-dependabot"
 printf '%s\n' '      - uses: ./.github/actions/setup' >"$work/entry-dependabot/.github/workflows/t.yml"
 st=0
