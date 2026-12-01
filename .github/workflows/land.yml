@@ -62,15 +62,15 @@ jobs:
     steps:
       - id: t0
         run: echo "at=$(date +%s)" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.elan
           key: elan-${{ hashFiles('.github/scripts/install-elan.sh', 'eval/diff/lean-toolchain', 'eval/mutants/lean-toolchain', 'eval/score/lean-toolchain', 'examples/acme/lean-toolchain', 'lean-toolchain') }}
-      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             .lake
@@ -95,18 +95,18 @@ jobs:
           LAND_EVENT_COMMENT: ${{ github.event.comment.id }}
         run: .github/scripts/land-decide.sh "$GITHUB_REPOSITORY" "$LAND_PROVENANCE_ISSUE" "$RUNNER_TEMP/land"
       - if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: land-record-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/land/record.json
           retention-days: 90
       - if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: land-reads-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/land/reads
           retention-days: 7
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: land-replay-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/land/replay.bundle
@@ -133,14 +133,14 @@ jobs:
     outputs:
       outcome: ${{ steps.apply.outputs.outcome }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           sparse-checkout: .github/scripts
           persist-credentials: false
       - name: Mint an app token that can push and merge
         id: app
         if: env.LAND_MERGE == 'on'
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         with:
           app-id: ${{ vars.PR_UPDATER_APP_ID }}
           private-key: ${{ secrets.PR_UPDATER_APP_KEY }}
@@ -148,7 +148,7 @@ jobs:
           permission-workflows: write
       - name: Take the replay that decide built
         if: fromJSON(env.LAND_PLAN).kind == 'push'
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: land-replay-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/land-replay
@@ -177,7 +177,7 @@ jobs:
       pull-requests: write
       issues: write
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           sparse-checkout: .github/scripts
           persist-credentials: false
