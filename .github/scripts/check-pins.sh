@@ -204,6 +204,8 @@ self_test() {
   expect_fail bare "      - uses: actions/checkout@${sha}" "@${sha}"
   expect_fail short_tag "      - uses: actions/checkout@${sha} # v7" '# v7'
   expect_fail two_part "      - uses: actions/checkout@${sha} # v7.0" '# v7.0'
+  expect_fail four_part "      - uses: actions/checkout@${sha} # v7.0.1.0" 'v7.0.1.0'
+  expect_fail capital_v "      - uses: actions/checkout@${sha} # V7.0.1" 'V7.0.1'
   expect_fail comment_tail "      - uses: actions/checkout@${sha} # v7.0.1 extra" 'extra'
   expect_fail local_suffix '      - uses: actions/checkout@v4 # ./.github/actions/setup' 'checkout@v4 #'
   expect_fail pin_suffix "      - uses: actions/checkout@v4 # actions/checkout@${sha} # v7.0.1" 'checkout@v4 #'

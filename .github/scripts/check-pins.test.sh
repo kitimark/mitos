@@ -119,6 +119,10 @@ refuse_spelling dquote '.github/workflows/t.yml' '      - "uses": actions/checko
 refuse_spelling squote '.github/workflows/t.yml' "      - 'uses': actions/checkout@v4" "'uses':"
 refuse_spelling explicit '.github/workflows/t.yml' '        ? uses' '? uses'
 refuse_spelling flow '.github/workflows/t.yml' '      - {name: cache, uses: actions/cache@v4}' '{name: cache, uses:'
+refuse_spelling four-part '.github/workflows/t.yml' \
+  "      - uses: actions/checkout@${sha} # v7.0.1.0" 'v7.0.1.0'
+refuse_spelling capital-v '.github/workflows/t.yml' \
+  "      - uses: actions/checkout@${sha} # V7.0.1" 'V7.0.1'
 refuse_spelling dot-owner '.github/workflows/t.yml' \
   "      - uses: ./.github/actions/setup@${sha} # v7.0.1" './.github/actions/setup@'
 refuse_spelling hidden '.github/workflows/.hidden.yml' '      - uses: actions/checkout@v4' '@v4'
