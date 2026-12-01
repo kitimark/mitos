@@ -12,6 +12,21 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: Validate cache inputs
+      shell: bash
+      env:
+        CACHE: ${{ inputs.cache }}
+        SAVE: ${{ inputs.save }}
+      run: |
+        case "$CACHE" in
+          true|false) ;;
+          *) echo "::error::cache must be true or false"; exit 1 ;;
+        esac
+        case "$SAVE" in
+          true|false) ;;
+          *) echo "::error::save must be true or false"; exit 1 ;;
+        esac
+
     - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
       if: inputs.cache == 'true' && inputs.save == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
       with:
