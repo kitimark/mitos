@@ -113,10 +113,11 @@ Choices and reasons:
   | 5. nothing merges on a `gate` that is not green | every case above checks the answer and the writes, and the cases of 1 to 4 check the `gate` that `mitos-gate land` is asked about; `a green gate whose run was cancelled merges` with no read of the run | `a run that is not over is green`, `a cancelled run is green`, `a gate of any state is read from its run` |
 - Pins. The three action references that `checks-eval` copies from `checks` were pinned to the
   commits their `v4` tags named (`actions/checkout` v4.4.0, `actions/cache` v4.3.0), the same
-  pins `land.yml` used. #167 moved `checks-eval`, `land.yml`, and the rest of `ci.yml` to
-  checkout v7.0.1 `3d3c42e5aac5ba805825da76410c181273ba90b1`, cache/restore v6.1.0
-  `55cc8345863c7cc4c66a329aec7e433d2d1c52a9`, and upload-artifact v7.0.2
-  `cf430e030ddbb5b0abf93d22962f4752f3646cd9`. `ci.yml` also uses download-artifact v8.0.2
+  pins `land.yml` used. #167 moved the third-party pins. `checks-eval` checks out at v7.0.1
+  `3d3c42e5aac5ba805825da76410c181273ba90b1` and calls `./.github/actions/setup`. The setup
+  action and `land.yml` use cache and cache/restore v6.1.0
+  `55cc8345863c7cc4c66a329aec7e433d2d1c52a9`. `ci.yml` uploads with upload-artifact v7.0.2
+  `cf430e030ddbb5b0abf93d22962f4752f3646cd9` and downloads with download-artifact v8.0.2
   `9000827ccba6bdab643e8b6fd33ac0654aef8333`. `land.yml` also uses create-github-app-token
   v3.3.0 `64ab729a6294000f5aa4a4bc0b73d1f32bc45510`.
 - The test's bound. Round 1 gave each `ci-trust.test.sh` case a 60 s `timeout`, and a case that

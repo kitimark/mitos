@@ -15,7 +15,8 @@ escalation: hint → automation → stronger model → pair → split → revisi
 (rounds 1–3). #378 / PR #430 already hashes every tracked `lean-toolchain` and
 `lake-manifest.json`; this task keeps that list. #167 pins every Action to a SHA and is in
 flight, so every new `uses:` here is `actions/cache` at `0057852bfaa89a56745cba8c7296529d2fc39830`
-(`# v4.3.0`), the SHA already in land, not #167's later v6 pin.
+(`# v4.3.0`), the SHA already in land, not #167's later v6 pin. #167, rebased after #729,
+moved those cache and cache/restore lines to v6.1.0 `55cc8345863c7cc4c66a329aec7e433d2d1c52a9`.
 
 ## Design
 

@@ -3,7 +3,7 @@
 phase: ci
 goal: Every third-party `uses:` is a full commit SHA with its version tag in a trailing comment, `gate` refuses any other shape, and Dependabot is the only updater of those lines.
 statement: none (tooling task)
-touches: .github/workflows/, .github/actions/setup/action.yml, .github/dependabot.yml, .github/scripts/check-pins.sh, .github/scripts/check-pins.test.sh, .github/scripts/cheat-shard.test.sh, gate/MitosGate/Workflow/{LandPins,ProtectionPins,AppTokenPins}.lean, gate/workflow-pins-check.py, gate/cache-logs-test.sh, gate/cache-logs-mutations.py, tasks/167-action-pins.md, tasks/P3-001-ci-first.md, tasks/CI-680-gate-needs-checks-split.md, tasks/GA-Q3-workflow-pins.md, tasks/P1-020-land-merge-workflow.md, tasks/P2-012-ci-wiring.md, ops/runs/
+touches: .github/workflows/, .github/actions/setup/action.yml, .github/dependabot.yml, .github/scripts/check-pins.sh, .github/scripts/check-pins.test.sh, .github/scripts/cheat-shard.test.sh, .github/scripts/cache-key.test.sh, gate/MitosGate/Workflow/{LandPins,ProtectionPins,AppTokenPins}.lean, gate/workflow-pins-check.py, gate/cache-logs-test.sh, gate/cache-logs-mutations.py, tasks/167-action-pins.md, tasks/168-lean-cache-keys.md, tasks/P3-001-ci-first.md, tasks/CI-680-gate-needs-checks-split.md, tasks/GA-Q3-workflow-pins.md, tasks/P1-020-land-merge-workflow.md, tasks/P2-012-ci-wiring.md, ops/runs/
 must_not_touch: statements.lock, models.lock, core/, eval/cheats/, plan/, .claude/, docs/process.md
 checks: check-pins.test.sh, cheat-shard.test.sh, cache-key.test.sh, shellcheck
 budget: 8 iterations · 2h wall · null tokens
@@ -11,7 +11,7 @@ escalation: hint → automation → stronger model → pair → split → revisi
 
 ## Context
 
-[#167](https://github.com/kitimark/mitos/issues/167). The issue body's round-0 sketch is superseded by the agreed design in the comments (the 2026-11-11 accept, then the five notes taken as written). The bounded producer pins for #336 already landed and are not this change. #168 has landed, and this PR only pins `uses` lines.
+[#167](https://github.com/kitimark/mitos/issues/167). The issue body's round-0 sketch is superseded by the agreed design in the comments (the 2026-11-11 accept, then the five notes taken as written). The bounded producer pins for #336 already landed and are not this change. #168 has landed. This PR only pins `uses` lines. After #729 the cache steps live in the setup action, and this PR moves those `actions/cache` and `actions/cache/restore` lines from v4.3.0 to v6.1.0.
 
 ## Design
 
