@@ -143,6 +143,14 @@ printf '%s\n' "      - uses: actions/checkout@${sha} # v7.0.1" \
 refuse_spelling composite '.github/actions/cache/action.yml' '      uses : actions/cache@v4' 'uses :'
 refuse_spelling local-dot '.github/workflows/t.yml' '      - uses: ./.github/actions/.' './.github/actions/.'
 refuse_spelling local-dotdot '.github/workflows/t.yml' '      - uses: ./.github/actions/..' './.github/actions/..'
+refuse_spelling repo-dotdot '.github/workflows/t.yml' \
+  "      - uses: actions/..@${sha} # v7.0.1" 'actions/..@'
+refuse_spelling path-dotdot '.github/workflows/t.yml' \
+  "      - uses: actions/checkout/..@${sha} # v7.0.1" 'checkout/..@'
+refuse_spelling repo-dot '.github/workflows/t.yml' \
+  "      - uses: actions/.@${sha} # v7.0.1" 'actions/.@'
+refuse_spelling path-dot '.github/workflows/t.yml' \
+  "      - uses: actions/checkout/.@${sha} # v7.0.1" 'checkout/.@'
 refuse_spelling escape '.github/actions/setup/action.yml' 'runs:
   using: composite
   steps:
@@ -415,6 +423,12 @@ err=$(GIT_WRAP_LOG="$work/git.log" PATH="$work/bin:$PATH" \
 [ "$st" -eq 0 ] || fail "a local resolve exited $st: $err"
 [ ! -s "$work/git.log" ] || fail "a local resolve ran git: $(cat "$work/git.log")"
 ok "a local action is not a tag lookup"
+
+st=0
+err=$("$script" --resolve-value "actions/checkout/..@${sha} # v7.0.1" 2>&1) || st=$?
+[ "$st" -eq 1 ] || fail "a dotdot path resolve exited $st: $err"
+printf '%s\n' "$err" | grep -qF 'not a pin' || fail "a dotdot path resolve was not named: $err"
+ok "a path segment of .. is not a pin"
 
 "$script" --resolve-value "actions/checkout@${sha} # v7.0.1"
 ok "lightweight tag v7.0.1 resolves through its own line"

@@ -3,7 +3,7 @@ set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
 local_re='^\./\.github/actions/[A-Za-z0-9_-][A-Za-z0-9_.-]*$'
-pin_re='^[A-Za-z0-9_-][A-Za-z0-9_.-]*/[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*@[0-9a-f]{40} # v[0-9]+\.[0-9]+\.[0-9]+$'
+pin_re='^[A-Za-z0-9_-][A-Za-z0-9_.-]*/([A-Za-z0-9_-]|[A-Za-z0-9_-][A-Za-z0-9_.-]|[.][A-Za-z0-9_-]|[A-Za-z0-9_.-]{3,})(/([A-Za-z0-9_-]|[A-Za-z0-9_-][A-Za-z0-9_.-]|[.][A-Za-z0-9_-]|[A-Za-z0-9_.-]{3,}))*@[0-9a-f]{40} # v[0-9]+\.[0-9]+\.[0-9]+$'
 
 die() { printf 'check-pins: %s\n' "$*" >&2; exit 1; }
 
@@ -238,6 +238,10 @@ self_test() {
   expect_fail local_comment '      - uses: ./.github/actions/setup # local' '# local'
   expect_fail local_dot '      - uses: ./.github/actions/.' './.github/actions/.'
   expect_fail local_dotdot '      - uses: ./.github/actions/..' './.github/actions/..'
+  expect_fail repo_dotdot "      - uses: actions/..@${sha} # v7.0.1" 'actions/..@'
+  expect_fail path_dotdot "      - uses: actions/checkout/..@${sha} # v7.0.1" 'checkout/..@'
+  expect_fail repo_dot "      - uses: actions/.@${sha} # v7.0.1" 'actions/.@'
+  expect_fail path_dot "      - uses: actions/checkout/.@${sha} # v7.0.1" 'checkout/.@'
   expect_fail_named escape '.github/actions/setup/action.yml' 'runs:
   using: composite
   steps:
