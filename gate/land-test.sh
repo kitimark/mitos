@@ -2,7 +2,10 @@
 set -u
 
 root=$(cd "$(dirname "$0")/.." && pwd)
-(cd "$root" && lake build mitos-gate >/dev/null) || { echo "FAIL lake build mitos-gate"; exit 1; }
+(cd "$root" && lake build mitos-gate MitosGate.Land.Fifo.Fixtures >/dev/null) || {
+  echo "FAIL lake build mitos-gate MitosGate.Land.Fifo.Fixtures"
+  exit 1
+}
 bin="$root/.lake/build/bin/mitos-gate"
 base="$root/gate/land-fixtures/queue.json"
 land="$root/gate/MitosGate/Land.lean"
