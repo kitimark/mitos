@@ -525,7 +525,8 @@ jobs:
         with:
           save: "false"
       - run: lake build
-      - id: judged
+      - name: Lint all committed records
+        id: judged
         run: .github/scripts/accept-plugins.sh --lint-only
       - if: ${{ success() && steps.judged.outcome == 'success' }}
         env:
