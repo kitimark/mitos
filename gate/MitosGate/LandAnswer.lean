@@ -467,9 +467,9 @@ theorem theApprovedGreenHeadIsLeftToApply :
       handoff (queueOf [ownerKeptPushed]) = some ⟨153, "ar", 450, false⟩ ∧
       answers [ownerKeptPushed] = [] := by decide +kernel
 theorem aRerunOrAPushHandsApplyNothing :
-    write (some "m") (queueOf [{ ownerKeptPushed with gate := .cancelled }]) = .rerun 153 "ar" ∧
+    write "m" (queueOf [{ ownerKeptPushed with gate := .cancelled }]) = .rerun 153 "ar" ∧
       handoff (queueOf [{ ownerKeptPushed with gate := .cancelled }]) = none ∧
-      write (some "m") (queueOf [ownerKeptBehind]) = .push 153 "aaa" "ar" (some "m") ∧
+      write "m" (queueOf [ownerKeptBehind]) = .push 153 "aaa" "ar" "m" ∧
       handoff (queueOf [ownerKeptBehind]) = none := by decide +kernel
 theorem anotherLandingGoesFirst :
     lineOf (queueOf [ownerKeptPushed, second]) second =

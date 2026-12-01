@@ -23,7 +23,7 @@ def gateAt (y : Option GateRun) (r : Reads := cancelledChecks) : Gate := (o (run
 def stepAt (y : Option GateRun) : Land.Step := stepOf (runRead y) (r := cancelledChecks)
 def mainRead : Sha := "e49e025aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 def writeAt (y : Option GateRun) : Land.Write :=
-  Land.write (some mainRead) (Land.queueOf [o (runRead y) (r := cancelledChecks)])
+  Land.write mainRead (Land.queueOf [o (runRead y) (r := cancelledChecks)])
 
 theorem aGateSomeoneCancelledIsRerun :
     gateAt (some cancelledRun) = .cancelled ∧ writeAt (some cancelledRun) = .rerun 7 hB := by

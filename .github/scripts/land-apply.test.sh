@@ -1,9 +1,5 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2016
-# Usage: land-apply.test.sh [--cases]
-#
-# Runs every case against land-apply.sh, then once per `mutant` line against an edited copy of it,
-# and fails when a copy passes every case. With --cases it runs the cases only.
 set -u
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -21,9 +17,8 @@ trap 'rm -rf "$tmp"' EXIT
 : >"$tmp/gitconfig"
 export GIT_CONFIG_GLOBAL=$tmp/gitconfig GIT_CONFIG_NOSYSTEM=1
 
-if [ "${1:-}" != --cases ]; then
-  "$0" --cases || exit 1
-  n=0 survived=0
+run_mutants() {
+  local n=0 survived=0 jobs i
   jobs=$(nproc 2>/dev/null) && [[ $jobs =~ ^[1-9][0-9]*$ ]] || jobs=2
   mutant() {
     local copy
@@ -58,7 +53,10 @@ if [ "${1:-}" != --cases ]; then
     "s/$lease/\"--force-with-lease=refs\/heads\/\$branch:\$(git ls-remote \"\$url\" \"refs\/heads\/\$branch\" | cut -f1)\"/"
   mutant "the push does not check main" "${in_push}s/^  main_is_onto\$/  :/"
   mutant "the merge does not check main" "${in_merge}s/^  main_is_onto\$/  :/"
-  mutant "a push or a merge with no onto goes on" 's/^\[ "\$kind" = rerun \] || \[ -n "\$onto" \] || stop onto$/:/'
+  mutant "a push with no onto goes on" \
+    's/^if shape .\.kind == "push" and keys == \["expect", "kind", "onto", "pr", "replay"\]$/if shape '"'"'.kind == "push" and (keys - ["onto"]) == ["expect", "kind", "pr", "replay"]/; s/ and (\.replay | sha) and (\.onto | sha)/ and (.replay | sha) and ((has("onto") | not) or (.onto | sha))/'
+  mutant "a merge with no onto goes on" \
+    's/^elif shape .\.kind == "merge" and keys == \["head", "kind", "onto", "pr"\] and (\.pr | id)$/elif shape '"'"'.kind == "merge" and (keys - ["onto"]) == ["head", "kind", "pr"] and (.pr | id)/; s/^    and (\.head | sha) and (\.onto | sha)/    and (.head | sha) and ((has("onto") | not) or (.onto | sha))/'
   mutant "the bundle's head is not compared with the replay" \
     's/^  \[ "\$(git -C "\$g" rev-parse -q --verify .refs\/land\/replay^{commit}.)" = "\$replay" \] || stop bundle$/  :/'
   mutant "the replay need not be built on onto" \
@@ -84,7 +82,13 @@ if [ "${1:-}" != --cases ]; then
     esac
   done
   echo "$n mutants"
-  exit "$survived"
+  return "$survived"
+}
+
+if [ "${1:-}" != --cases ]; then
+  "$0" --cases || exit 1
+  run_mutants
+  exit
 fi
 
 pass=0 fail=0
@@ -377,7 +381,7 @@ for plan in "$(jq -c 'del(.onto)' <<<"$merge_plan")" "$(jq -c 'del(.onto)' <<<"$
   prepare no-onto
   [ "$(jq -r .kind <<<"$plan")" = merge ] || cp "$tmp/bundles/good.bundle" "$dir/replay/replay.bundle"
   run LAND_PLAN="$plan" STUB_LIVE_MAIN="$m1"
-  stopped onto
+  stopped input
   no_call
 done
 finish a-push-or-merge-with-no-onto-is-refused

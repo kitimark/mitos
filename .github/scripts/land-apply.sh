@@ -2,25 +2,17 @@
 # shellcheck disable=SC2016
 # Usage: .github/scripts/land-apply.sh <owner/name> <dir> <replay-dir>
 # land.yml's apply: makes the one write that decide's plan names (LAND_PLAN, the plan of
-# `mitos-gate land`), each pinned (#744, row C; amendment #178, section 4):
-#   push   reads the pull request again, takes the replay from <replay-dir>/replay.bundle only
-#          when the bundle's one head is the planned replay and it is built on onto, reads main
-#          again, and pushes with --force-with-lease=refs/heads/<branch>:<expect> and the app token.
-#   merge  reads the pull request and its conversation again, reads main again, then makes the
-#          one rebase-merge pinned to the head with the app token.
-#   rerun  reads the pull request and the gate's run again, and re-runs the run's failed jobs only
-#          while the run is still the cancelled attempt that the snapshot read, with GH_TOKEN.
-# A push or a merge with no onto is refused, because its pins hold only on the main it was planned
-# on. Env: LAND_MERGE (the switch: no write unless on), GITHUB_RUN_ATTEMPT, GITHUB_REPOSITORY_OWNER,
+# `mitos-gate land`).
+# Env: LAND_MERGE (the switch: no write unless on), GITHUB_RUN_ATTEMPT, GITHUB_REPOSITORY_OWNER,
 # GITHUB_REPOSITORY_OWNER_ID, GH_TOKEN, LAND_APP_TOKEN, LAND_PLAN, and for a merge LAND_PR,
 # LAND_HEAD, LAND_APPROVAL, LAND_DIGEST and LAND_REQUIRES_SPEC.
 # Writes <dir>/outcome.json, one line, and `outcome=<that line>` to $GITHUB_OUTPUT:
-#   {"kind":"stopped","why":"off|attempt|input|onto|read|pr|label|digest|approval|main|bundle|run"}
+#   {"kind":"stopped","why":"off|attempt|input|read|pr|label|digest|approval|main|bundle|run"}
 #   {"kind":"merged","main":"<40 hex>"}   {"kind":"pushed","head":"<40 hex>"}
 #   {"kind":"rerun","run":"<run id>"}     {"kind":"refused","status":"405|409|lease"}
 #   {"kind":"failed","status":"<3 digits>|none|push"}
 # Exit 0: an outcome was written. Exit 1: none could be, or a push or a re-run failed (its outcome
-# is written first), so the run shows red. Exit 2: usage.
+# is written first). Exit 2: usage.
 set -u
 die() { printf 'land-apply: %s\n' "$1" >&2; exit 2; }
 [ $# = 3 ] || die "usage: land-apply.sh <owner/name> <dir> <replay-dir>"
@@ -60,11 +52,11 @@ shape() {
 }
 field() { jq -r --arg k "$1" '.[$k] | tostring' <<<"$plan"; }
 kind=
-if shape '.kind == "push" and (keys - ["onto"]) == ["expect", "kind", "pr", "replay"]
-    and (.pr | id) and (.expect | sha) and (.replay | sha) and ((has("onto") | not) or (.onto | sha))'; then
+if shape '.kind == "push" and keys == ["expect", "kind", "onto", "pr", "replay"]
+    and (.pr | id) and (.expect | sha) and (.replay | sha) and (.onto | sha)'; then
   kind=push
-elif shape '.kind == "merge" and (keys - ["onto"]) == ["head", "kind", "pr"] and (.pr | id)
-    and (.head | sha) and ((has("onto") | not) or (.onto | sha))'; then
+elif shape '.kind == "merge" and keys == ["head", "kind", "onto", "pr"] and (.pr | id)
+    and (.head | sha) and (.onto | sha)'; then
   kind=merge
 elif shape '.kind == "rerun" and keys == ["attempt", "head", "kind", "pr", "run"] and (.pr | id)
     and (.head | sha) and (.run | id) and (.attempt | id)'; then
@@ -73,7 +65,6 @@ fi
 [ -n "$kind" ] || stop input
 pr=$(field pr) onto=$(jq -r '.onto // ""' <<<"$plan")
 [[ $pr =~ ^[1-9][0-9]{0,6}$ ]] || stop input
-[ "$kind" = rerun ] || [ -n "$onto" ] || stop onto
 
 pull_is() {
   read_to pr "repos/$repo/pulls/$pr" || stop read

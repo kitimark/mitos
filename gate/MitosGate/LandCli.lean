@@ -39,11 +39,11 @@ the comments were read and hold no `/land` and no `/hold` of the owner's, and `o
 from failed, so it is not known). Only `land-answers` reads it, to word an answer.
 
 The decision is `{"next": <pr or null>, "plan": ..., "step": ..., "word": ..., "wake": ...}`.
-`plan` is `Land.write`: `{kind: push, pr, expect, replay, onto}`, `{kind: merge, pr, head, onto}`,
-`{kind: rerun, pr, head}` or `{kind: idle}`. `onto` is the snapshot's `main`, and is left out
-when the snapshot names no `main`. `step` and `word` are there when the snapshot names `me` and
-`pr`, and `wake` when it names an `event`. `word` is `Land.Obs.word` of that pull request: `none`,
-`held`, `unnamed`, `spoke`, `stale` or `stands`.
+`plan` is `Land.writeOn` of the snapshot's `main`: `{kind: push, pr, expect, replay, onto}`,
+`{kind: merge, pr, head, onto}`, `{kind: rerun, pr, head}` or `{kind: idle}`, where `onto` is that
+`main`. A snapshot that names no `main` plans no write, `{kind: idle}`. `step` and `word` are
+there when the snapshot names `me` and `pr`, and `wake` when it names an `event`. `word` is
+`Land.Obs.word` of that pull request: `none`, `held`, `unnamed`, `spoke`, `stale` or `stands`.
 
 What this module checks, and the decision does not: every object has only the keys it defines and
 every value its type; a commit is 1 to 64 letters and digits (so no printed line holds text that a
@@ -268,7 +268,7 @@ structure Decision where
 
 def Snapshot.decide (s : Snapshot) : Decision :=
   let q := queueOf s.prs
-  { next := (Land.next q).map (·.2.pr), plan := write s.main q,
+  { next := (Land.next q).map (·.2.pr), plan := writeOn s.main q,
     step := match s.me, s.pr with
       | some me, some p => (s.prs.find? (·.pr == p)).map fun o => (step me q o, o.word)
       | _, _ => none,
@@ -279,14 +279,10 @@ private def kind (k : String) (fields : List (String × Json) := []) : Json :=
 
 private def n (x : Nat) : Json := Lean.toJson x
 
-private def onto : Option Sha → List (String × Json)
-  | some m => [("onto", .str m)]
-  | none => []
-
 def planJson : Write → Json
   | .push pr expect replay m =>
-    kind "push" ([("pr", n pr), ("expect", .str expect), ("replay", .str replay)] ++ onto m)
-  | .merge pr head m => kind "merge" ([("pr", n pr), ("head", .str head)] ++ onto m)
+    kind "push" [("pr", n pr), ("expect", .str expect), ("replay", .str replay), ("onto", .str m)]
+  | .merge pr head m => kind "merge" [("pr", n pr), ("head", .str head), ("onto", .str m)]
   | .rerun pr head => kind "rerun" [("pr", n pr), ("head", .str head)]
   | .idle => kind "idle"
 
@@ -359,13 +355,13 @@ def cli (args : List String) (usage : String) : IO UInt32 := do
     return 1
 
 /-- `mitos-gate land-answers [<snapshot.json>]`: what land.yml's apply and report act on, as one
-line: `merge` is `LandAnswer.handoff` and `answers` holds one entry per `LandAnswer.named`, a pull
-request whose reply is an `Answer` that its note does not leave out. `land` is the comment of the
-owner's newest `/land` there, or null. It refuses what `land` refuses (`read`); `me`, `pr` and
-`event` change nothing. -/
+line: `merge` is `LandAnswer.handoff`, or null when the snapshot names no `main`, and `answers`
+holds one entry per `LandAnswer.named`, a pull request whose reply is an `Answer` that its note
+does not leave out. `land` is the comment of the owner's newest `/land` there, or null. It
+refuses what `land` refuses (`read`); `me`, `pr` and `event` change nothing. -/
 def answersJson (s : Snapshot) : Json :=
   Json.mkObj
-    [("merge", (LandAnswer.handoff (queueOf s.prs)).elim Json.null fun x =>
+    [("merge", (s.main.bind fun _ => LandAnswer.handoff (queueOf s.prs)).elim Json.null fun x =>
         Json.mkObj [("pr", n x.pr), ("head", .str x.head), ("approval", n x.approval), ("requiresSpec", .bool x.requiresSpec)]),
      ("answers", Json.arr ((LandAnswer.named s.notes s.prs).map fun x =>
         Json.mkObj [("pr", n x.pr), ("line", .str x.line), ("body", .str x.body),

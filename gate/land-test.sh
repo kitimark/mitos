@@ -47,14 +47,14 @@ refuses() {
 }
 
 only149='.prs = [.prs[1]] | .pr = 149'
-land149='{"next":149,"plan":{"expect":"bbb","kind":"push","pr":149,"replay":"br"}'
+land149='{"next":149,"plan":{"expect":"bbb","kind":"push","onto":"e49e025","pr":149,"replay":"br"}'
 
 decides "the owner's /land gives one push, of that pull request" '.' \
-  '{"next":153,"plan":{"expect":"aaa","kind":"push","pr":153,"replay":"ar"},"step":{"head":"aaa","kind":"awaitPush"},"word":"stands"}'
+  '{"next":153,"plan":{"expect":"aaa","kind":"push","onto":"e49e025","pr":153,"replay":"ar"},"step":{"head":"aaa","kind":"awaitPush"},"word":"stands"}'
 decides "a landing in flight goes before an agent's entry" 'del(.prs[0]) | .pr = 149' \
   '{"next":159,"plan":{"kind":"idle"},"step":{"ahead":159,"kind":"wait"},"word":"none"}'
 decides "the step is of the pull request named, not of the first one listed" '.pr = 159' \
-  '{"next":153,"plan":{"expect":"aaa","kind":"push","pr":153,"replay":"ar"},"step":{"ahead":153,"kind":"wait"},"word":"none"}'
+  '{"next":153,"plan":{"expect":"aaa","kind":"push","onto":"e49e025","pr":153,"replay":"ar"},"step":{"ahead":153,"kind":"wait"},"word":"none"}'
 decides "nothing landing: no next, no push, and the agent may enter" \
   '.prs = [.prs[1] | .words = []] | .pr = 149' \
   '{"next":null,"plan":{"kind":"idle"},"step":{"about":"bbb","kind":"enter"},"word":"none"}'
@@ -74,7 +74,7 @@ decides "a pushed head on main waits for its gate" \
   '{"next":153,"plan":{"kind":"idle"},"step":{"head":"ar","kind":"awaitGate"},"word":"stands"}'
 decides "green on main, a kept path: the workflow merges, the tool presents" \
   '.prs[0] |= (.head = "ar" | .pushes = [{"byUpdater":true,"before":"aaa","after":"ar"}] | .base = {"kind":"current"}) | del(.prs[2])' \
-  '{"next":153,"plan":{"head":"ar","kind":"merge","pr":153},"step":{"head":"ar","kind":"present"},"word":"stands"}'
+  '{"next":153,"plan":{"head":"ar","kind":"merge","onto":"e49e025","pr":153},"step":{"head":"ar","kind":"present"},"word":"stands"}'
 decides "green on main, off the kept paths: the allowed agent merges, pinned to the head" \
   "$only149"' | .prs[0] |= (.base = {"kind":"current"})' \
   '{"next":149,"plan":{"kind":"idle"},"step":{"head":"bbb","kind":"merge"},"word":"none"}'
@@ -88,7 +88,7 @@ decides "an owner comment after the approval leaves no entry, and its word is sp
   '{"next":159,"plan":{"kind":"idle"},"step":{"kind":"stop","why":"noEntry"},"word":"spoke"}'
 decides "an owner comment before the approval does not retire it" \
   '.prs[0].words = [{"kind":"ownerSpoke","said":850}] + .prs[0].words' \
-  '{"next":153,"plan":{"expect":"aaa","kind":"push","pr":153,"replay":"ar"},"step":{"head":"aaa","kind":"awaitPush"},"word":"stands"}'
+  '{"next":153,"plan":{"expect":"aaa","kind":"push","onto":"e49e025","pr":153,"replay":"ar"},"step":{"head":"aaa","kind":"awaitPush"},"word":"stands"}'
 decides "an owner push after the approval leaves it stale" \
   '.prs[0] |= (.head = "fff" | .pushes = [{"byUpdater":false,"before":"aaa","after":"fff"}] | .ids += [{"sha":"fff","id":"id-f"}] | .base = {"kind":"current"})' \
   '{"next":159,"plan":{"kind":"idle"},"step":{"kind":"stop","why":"notEligible"},"word":"stale"}'
@@ -104,7 +104,7 @@ pr716='(.prs[0] | .pr = 716 | .head = "c56dfc9" | .base = {kind: "clean", replay
     {kind: "ownerLand", said: 14509390376, about: "c56dfc9", approves: true}])'
 again714='.words += [{kind: "ownerLand", said: 14515919354, about: "74ded2a", approves: true}]'
 again716='.words += [{kind: "ownerLand", said: 14513830112, about: "c56dfc9", approves: true}]'
-first716='{"next":716,"plan":{"expect":"c56dfc9","kind":"push","pr":716,"replay":"564a4ac"},"step":{"ahead":716,"kind":"wait"},"word":"stands"}'
+first716='{"next":716,"plan":{"expect":"c56dfc9","kind":"push","onto":"e49e025","pr":716,"replay":"564a4ac"},"step":{"ahead":716,"kind":"wait"},"word":"stands"}'
 decides "repeat-land-keeps-place: before 13:56:17, #716, in line since 10:49:40, is next" \
   ".prs = [$pr714, $pr716] | .pr = 714" "$first716"
 decides "repeat-land-keeps-place: #716's repeat /land at 13:56:17 keeps it next" \
@@ -116,7 +116,7 @@ decides "repeat-land-keeps-place: the listing order does not change it" \
 decides "repeat-land-keeps-place: a /hold and a new /land send #716 behind #714" \
   ".prs = [$pr714, ($pr716 | $again716 | .words += [{kind: \"ownerHold\", said: 14516000000},
     {kind: \"ownerLand\", said: 14516000002, about: \"c56dfc9\", approves: true}])] | .pr = 714" \
-  '{"next":714,"plan":{"expect":"74ded2a","kind":"push","pr":714,"replay":"e96650d"},"step":{"head":"74ded2a","kind":"awaitPush"},"word":"stands"}'
+  '{"next":714,"plan":{"expect":"74ded2a","kind":"push","onto":"e49e025","pr":714,"replay":"e96650d"},"step":{"head":"74ded2a","kind":"awaitPush"},"word":"stands"}'
 
 decides "a standing fail from a judge on the author's model blocks" \
   "$only149"' | .prs[0].verdicts += [{"said":760,"head":"bbb","judge":{"provider":"claude","name":"reviewer"},"model":"grok","result":"fail"}]' \
@@ -152,16 +152,16 @@ decides "a standing fail beats wording-only" \
 
 decides "a green gate wakes the lander of a pull request in line on an agent's entry" \
   'del(.me, .pr) | .event = {"kind":"gateDone","pr":149,"gate":"success"}' \
-  '{"next":153,"plan":{"expect":"aaa","kind":"push","pr":153,"replay":"ar"},"wake":{"kind":"lander","pr":149}}'
+  '{"next":153,"plan":{"expect":"aaa","kind":"push","onto":"e49e025","pr":153,"replay":"ar"},"wake":{"kind":"lander","pr":149}}'
 decides "a red gate wakes the holder" \
   'del(.me, .pr) | .event = {"kind":"gateDone","pr":149,"gate":"failure"}' \
-  '{"next":153,"plan":{"expect":"aaa","kind":"push","pr":153,"replay":"ar"},"wake":{"kind":"holder","pr":149}}'
+  '{"next":153,"plan":{"expect":"aaa","kind":"push","onto":"e49e025","pr":153,"replay":"ar"},"wake":{"kind":"holder","pr":149}}'
 decides "a green gate on a pull request in line only on the owner's word wakes nobody" \
   'del(.me, .pr) | .event = {"kind":"gateDone","pr":153,"gate":"success"}' \
-  '{"next":153,"plan":{"expect":"aaa","kind":"push","pr":153,"replay":"ar"},"wake":{"kind":"nobody"}}'
+  '{"next":153,"plan":{"expect":"aaa","kind":"push","onto":"e49e025","pr":153,"replay":"ar"},"wake":{"kind":"nobody"}}'
 decides "a red gate on a pull request in line only on the owner's word wakes the holder" \
   'del(.me, .pr) | .event = {"kind":"gateDone","pr":153,"gate":"failure"}' \
-  '{"next":153,"plan":{"expect":"aaa","kind":"push","pr":153,"replay":"ar"},"wake":{"kind":"holder","pr":153}}'
+  '{"next":153,"plan":{"expect":"aaa","kind":"push","onto":"e49e025","pr":153,"replay":"ar"},"wake":{"kind":"holder","pr":153}}'
 pushed153='.prs[0] |= (.head = "ar" | .pushes = [{"byUpdater":true,"before":"aaa","after":"ar"}] | .base = {"kind":"current"})'
 decides "a cancelled gate on the owner's word alone wakes the orchestrator to re-run it" \
   "$pushed153"' | .prs[0].gate = "cancelled" | del(.prs[2]) | .event = {"kind":"gateDone","pr":153,"gate":"cancelled"}' \
@@ -171,12 +171,12 @@ decides "a skipped gate on the owner's word alone wakes the orchestrator, while 
   '{"next":153,"plan":{"kind":"idle"},"step":{"ahead":153,"kind":"wait"},"wake":{"kind":"orchestrator"},"word":"none"}'
 decides "an agent's entry beside the owner's word still wakes the lander on a green gate" \
   'del(.me, .pr) | .prs[1].words += [{"kind":"ownerLand","said":810,"about":"bbb"}] | .event = {"kind":"gateDone","pr":149,"gate":"success"}' \
-  '{"next":149,"plan":{"expect":"bbb","kind":"push","pr":149,"replay":"br"},"wake":{"kind":"lander","pr":149}}'
+  '{"next":149,"plan":{"expect":"bbb","kind":"push","onto":"e49e025","pr":149,"replay":"br"},"wake":{"kind":"lander","pr":149}}'
 decides "a move of main wakes nobody" 'del(.me, .pr) | .event = {"kind":"mainMoved"}' \
-  '{"next":153,"plan":{"expect":"aaa","kind":"push","pr":153,"replay":"ar"},"wake":{"kind":"nobody"}}'
+  '{"next":153,"plan":{"expect":"aaa","kind":"push","onto":"e49e025","pr":153,"replay":"ar"},"wake":{"kind":"nobody"}}'
 decides "the step and the wake are both answered when both are asked" \
   '.event = {"kind":"updaterPushed","pr":153}' \
-  '{"next":153,"plan":{"expect":"aaa","kind":"push","pr":153,"replay":"ar"},"step":{"head":"aaa","kind":"awaitPush"},"wake":{"kind":"nobody"},"word":"stands"}'
+  '{"next":153,"plan":{"expect":"aaa","kind":"push","onto":"e49e025","pr":153,"replay":"ar"},"step":{"head":"aaa","kind":"awaitPush"},"wake":{"kind":"nobody"},"word":"stands"}'
 
 decides "front-behind-plans-push: at 15:17 the write pushes #716's replay, pinned onto the main read" \
   ".main = \"e49e025\" | .prs = [($pr714 | $again714), ($pr716 | $again716)] | .pr = 714" \
@@ -195,6 +195,8 @@ decides "a run that reads the merged pull request closed writes nothing for it" 
   '{"next":149,"plan":{"expect":"bbb","kind":"push","onto":"c452243","pr":149,"replay":"br"},"step":{"kind":"stop","why":"notEligible"},"word":"stands"}'
 refuses "a main that is not a commit is refused" '.main = "e49e025 "' \
   'main: expected a commit, 1 to 64 letters and digits'
+decides "a snapshot that names no main writes nothing" 'del(.main, .me, .pr)' \
+  '{"next":153,"plan":{"kind":"idle"}}'
 
 echo '{"prs": [' >"$tmp/in"
 got=0

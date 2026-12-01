@@ -12,8 +12,8 @@ on:
 
 permissions: {}
 
-# One run at a time, so decide never reads while apply writes and report answers in order. A run
-# that decide would skip takes a group of its own, so it never replaces a pending run of the line.
+# A run that decide would skip takes a group of its own, so it never replaces a pending run of the
+# line.
 concurrency:
   group: >-
     ${{ (github.ref == 'refs/heads/main' && (
