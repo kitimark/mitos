@@ -364,6 +364,16 @@ ok "a pull request looks up each changed pin"
 
 : >"$work/git.log"
 st=0
+err=$(cd "$root" && GIT_WRAP_LOG="$work/git.log" PATH="$work/bin:$PATH" \
+  EVENT_NAME=push BASE_REF=main "$script" 2>&1 >/dev/null) || st=$?
+[ "$st" -eq 0 ] || fail "a push lookup exited $st: $err"
+if grep -q ls-remote "$work/git.log"; then
+  fail "a push looked up tags: $(cat "$work/git.log")"
+fi
+ok "a push does not look up tags"
+
+: >"$work/git.log"
+st=0
 err=$(cd "$root" && GIT_WRAP_LOG="$work/git.log" GIT_WRAP_LS=error PATH="$work/bin:$PATH" \
   EVENT_NAME=pull_request BASE_REF=main "$script" 2>&1 >/dev/null) || st=$?
 [ "$st" -eq 1 ] || fail "a lookup error exited $st"
