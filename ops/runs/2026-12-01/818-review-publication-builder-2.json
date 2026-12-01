@@ -1,0 +1,1 @@
+{"task":"818-review-publication","role":"builder","model":"unknown","attempt":2,"iterations":2,"wall_min":3,"tokens":null,"errors_by_kind":{},"lint_hits":[],"escalations":[],"outcome":"in-review","note":"Local follow-up for PR #839. Parse receipt coordinates from the repository-relative suffix, validate calendar timestamps, and pin the documented ASCII whitespace rule."}

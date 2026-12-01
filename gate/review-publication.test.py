@@ -19,11 +19,10 @@ T10 = "2026-12-01T10:00:10Z"
 T20 = "2026-12-01T10:00:20Z"
 T30 = "2026-12-01T10:00:30Z"
 T40 = "2026-12-01T10:00:40Z"
-ISSUE = f"https://api.github.com/repos/{REPO}/issues/{PR}"
 
 
-def pull(head=HEAD):
-    repository = {"full_name": REPO}
+def pull(head=HEAD, repo=REPO):
+    repository = {"full_name": repo}
     return {"number": PR, "base": {"repo": repository},
             "head": {"repo": repository, "sha": head, "ref": "topic"}}
 
@@ -39,9 +38,9 @@ def activity(at, before, after):
             "actor": {"login": "fixture-user"}, "before": before, "after": after}
 
 
-def status(plan, status_id):
+def status(plan, status_id, repo=REPO):
     return dict(plan, id=status_id,
-                url=f"https://api.github.com/repos/{REPO}/statuses/{plan['sha']}",
+                url=f"https://api.github.com/repos/{repo}/statuses/{plan['sha']}",
                 creator={"login": "mitos-pr-updater[bot]", "id": BOT_ID})
 
 
@@ -61,32 +60,69 @@ class ReviewContract(unittest.TestCase):
         return result.stdout
 
     def posted(self, ident, at, r, app="fixture-app"):
-        body = self.run_gate({"pull": pull(r["head"]), "publication": r}, "review", "render")
-        comment = dict(id=ident, body=body, created_at=at, updated_at=at, issue_url=ISSUE,
+        repo = r["repo"]
+        body = self.run_gate({"pull": pull(r["head"], repo), "publication": r}, "review", "render")
+        comment = dict(id=ident, body=body, created_at=at, updated_at=at,
+                       issue_url=f"https://api.github.com/repos/{repo}/issues/{PR}",
                        user={"id": 4, "login": "fixture-user"},
                        performed_via_github_app={"slug": app} if app else None)
-        return {"event": {"action": "created", "repository": {"full_name": REPO, "owner": {
-                    "login": "example", "id": 12}}, "issue": {"number": PR, "pull_request": {}},
-                "comment": comment}, "pull": pull(),
+        owner = {"login": repo.split("/")[0], "id": 12}
+        return {"event": {"action": "created", "repository": {"full_name": repo, "owner": owner},
+                "issue": {"number": PR, "pull_request": {}}, "comment": comment},
+                "pull": pull(repo=repo),
                 "activity": [activity(T30, OLDER, HEAD), activity(T10, PRIOR, OLDER)]}
 
     def witness(self, posted):
         return json.loads(self.run_gate(posted, "review", "witness"))
 
-    def fold(self, data, expected=None):
-        out = self.run_gate(data, "review", "fold", REPO, str(PR), str(BOT_ID), expected=expected)
+    def fold(self, data, expected=None, *, repo=REPO):
+        out = self.run_gate(data, "review", "fold", repo, str(PR), str(BOT_ID), expected=expected)
         return json.loads(out) if expected is None else None
 
     def test_render_binds_pull_head_and_requires_review_evidence(self):
         r = publication()
         for change in [{"repo": "elsewhere/mitos"}, {"pr": 18}, {"head": OLDER},
-                       {"head": HEAD[:8]}, {"result": "pending"}, {"findings": "  "},
-                       {"evidence": ""}, {"v": 2}, {"reviewer": ""}, {"model": "any"}]:
+                       {"head": HEAD[:8]}, {"result": "pending"}, {"findings": " \t\r\n"},
+                       {"evidence": ""}, {"evidence": " \t\r\n"}, {"v": 2}, {"reviewer": ""}, {"model": "any"}]:
             with self.subTest(change=change):
                 fixture = {"pull": pull(), "publication": dict(r, **change)}
                 why = "does not match" if change in [{"repo": "elsewhere/mitos"}, {"pr": 18},
                                                      {"head": OLDER}] else "invalid publication"
                 self.run_gate(fixture, "review", "render", expected=why)
+
+    def test_round_trip_with_pull_in_repository_coordinates(self):
+        for repo in ("pull/mitos", "example/pull", "pull/pull"):
+            with self.subTest(repo=repo):
+                review = dict(publication(), repo=repo)
+                saved = self.posted(20, T40, review)
+                plan = self.witness(saved)
+                history = {"heads": [{"head": HEAD, "statuses": [status(plan, 81, repo)]}],
+                           "comments": [saved["event"]["comment"]]}
+                [record] = self.fold(history, repo=repo)["reviews"]
+                self.assertEqual(record["url"], f"https://github.com/{repo}/pull/{PR}#issuecomment-20")
+                self.assertEqual(record["publication"], review)
+
+    def test_creation_stamp_matches_utc_calendar(self):
+        saved = self.posted(20, "2024-02-29T23:59:59Z", publication())
+        saved["activity"] = [activity("2024-02-29T12:00:00Z", OLDER, HEAD)]
+        plan = self.witness(saved)
+        description = json.loads(plan["description"])
+        history = {"heads": [{"head": HEAD, "statuses": [status(plan, 81)]}],
+                   "comments": [saved["event"]["comment"]]}
+        [record] = self.fold(history)["reviews"]
+        self.assertEqual(record["created"], 20240229235959)
+        self.assertEqual(record["publication"], publication())
+
+        for stamp in (20240229, 20230229235959, 20240001235959, 20241301235959, 20240200235959,
+                      20240229240000, 20240229236000, 20240229235960, 120240229235959):
+            with self.subTest(stamp=stamp):
+                desc = json.dumps(dict(description, t=stamp), sort_keys=True, separators=(",", ":"))
+                history["heads"][0]["statuses"] = [status(dict(plan, description=desc), 81)]
+                self.fold(history, expected="invalid receipt")
+
+        invalid_day = "2024-02-30T12:00:00Z"
+        saved["event"]["comment"].update(created_at=invalid_day, updated_at=invalid_day)
+        self.run_gate(saved, "review", "witness", expected="invalid creation evidence")
 
     def test_witness_requires_creation_event_and_matching_branch_history(self):
         original = self.posted(21, T40, publication())

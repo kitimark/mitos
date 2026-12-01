@@ -1,6 +1,7 @@
 import MitosGate.LedgerCli
 import MitosGate.Util
 import Std.Data.TreeMap
+import Std.Time.Date.Unit.Year
 
 namespace MitosGate.ReviewCli
 
@@ -117,6 +118,20 @@ structure Receipt where
 
 private def receiptPrefix := "mitos/review/v1/"
 
+private def createdOk (stamp : Speech.Stamp) : Bool :=
+  let year := stamp / 10000000000
+  let month := stamp / 100000000 % 100
+  let day := stamp / 1000000 % 100
+  let hour := stamp / 10000 % 100
+  let minute := stamp / 100 % 100
+  let second := stamp % 100
+  if validMonth : 1 ≤ month ∧ month ≤ 12 then
+    let ordinal := Std.Time.Month.Ordinal.ofNat month validMonth
+    let leap := (Std.Time.Year.Offset.ofNat year).isLeap
+    1000 ≤ year && year ≤ 9999 && 1 ≤ day && day ≤ (ordinal.days leap).val.toNat &&
+      hour < 24 && minute < 60 && second < 60
+  else false
+
 private def Receipt.description (r : Receipt) : String :=
   (Json.mkObj [("h", toJson r.body_sha256), ("p", toJson r.publisher_id),
     ("r", toJson r.result), ("t", toJson r.created)]).compress
@@ -129,7 +144,8 @@ private def witness (j : Json) : ExceptT String IO String := do
   let posted ← LedgerCli.posted (← field j "event") [] reviewComment
   let c := posted.comment
   unless posted.repo == p.repo && posted.pr == p.pr && 0 < c.id && 0 < posted.userId &&
-      !c.login.isEmpty && 0 < c.created && c.created == c.updated do throw "invalid creation evidence"
+      !c.login.isEmpty && createdOk c.created && c.created == c.updated do
+    throw "invalid creation evidence"
   let r ← readBody c.body
   unless bound p r c.created (← activity p c.created (← field j "activity")) do
     throw "unresolved reviewed head"
@@ -153,7 +169,7 @@ private def readReceipt (repo head : String) (pr botId : Nat) (j : Json) :
     ← nat data "t", ← str data "h"⟩
   let w := r.write repo pr id
   unless (← str j "url") == s!"https://api.github.com/repos/{repo}/statuses/{head}" &&
-      0 < (← nat j "id") && Ledger.actorOk r.reviewer && 0 < r.publisher_id && 0 < r.created &&
+      0 < (← nat j "id") && Ledger.actorOk r.reviewer && 0 < r.publisher_id && createdOk r.created &&
       r.body_sha256.length == 64 && r.body_sha256.toList.all Speech.hex &&
       context == w.context && desc == w.description && desc.length ≤ 140 &&
       (resultState r.result).isSome && (← str j "state") == w.state do throw "invalid receipt"
