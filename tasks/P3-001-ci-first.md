@@ -10,7 +10,7 @@ budget: 6 iterations · 5h wall · no prior token number (P2-012 is the nearest 
 escalation: hint → automation → stronger model → pair → split → revisit statement
 
 ## Context
-- The December 1 rebase note at the end supersedes the original cache layout below.
+- The December 1 rebase notes at the end describe the split caches and the lint step added on main.
 - Plan row P3-001 in `plan/phase-3.md:235`, issue #662. Class B: it touches `.github/` and
   `gate/`, so the owner merges it. Wave W2: it starts after this plan's merge (#616) and the
   Phase 2 review (#702). Its Paths row is `plan/phase-3.md:335`. The plan's reason for the row is
@@ -234,8 +234,9 @@ already imports, and it needs no new package.
   record, sorted in the C locale, such as `["GoMod","ToyRequire"]`. `--lint-only` runs gates 0 and 1
   for every record and takes no plugin argument. `--record [<P>]` and
   `--no-record [<P>]` run every record, or one. Every mode first checks the records and
-  `Plugins/` against each other, before any accept. Exit 0 is all accepted, 1 is red, 2 is a
-  usage error.
+  `Plugins/` against each other before invoking the gate. Exit 0 means the selected operation
+  succeeded. Record mode requires full acceptance. Lint mode ends after gate 1 and writes no
+  records. Exit 1 means a failed check and exit 2 means a usage error.
 - The error lines name the rule. Examples: "`Plugins/` holds [..] and `accepted/` holds records
   for [..]"; "`<record>` does not name the model Models.X.model, the one plugin X is judged
   against"; "`accepted/` holds no record …".
@@ -1832,3 +1833,11 @@ pins passed. The local cache check confirmed 6 blocks, 13 Lake inputs and 7 Elan
 Both named acceptance commands and all-record mode stopped at gate 2 because bubblewrap could
 not set up a uid map. Gates 0 and 1 passed. Core's `lake check` and `lake comparator --paranoid`
 met the same host limitation.
+
+
+## Rebase onto 17499fa on 2026-12-01
+
+ML-C8e added a lint pass before judged builds. The checks-eval job keeps that pass and its
+conditions on the example, differential and scorecard steps. Each acceptance matrix leg also
+runs the full lint pass before it accepts its named record. The scheduled nightly workflow
+matches main. The recorded results for this rebase are in the December 1 builder attempt 3.
