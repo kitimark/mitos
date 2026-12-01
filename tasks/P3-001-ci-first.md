@@ -225,13 +225,14 @@ already imports, and it needs no new package.
 - A record is `examples/acme/accepted/<P>.json`. `<P>` matches `[A-Za-z][A-Za-z0-9_]*`. Its
   `.plugin` is `<P>`, and its `.model` is `Models.<P>.model`. `examples/acme/Plugins/<P>.lean`
   exists and is a regular file. Nothing else is in `accepted/` or `Plugins/`.
-- CI then runs, in a leg named `accept (<P>)` with a 20-minute limit,
+- Each `accept (<P>)` matrix leg has a 20-minute limit. After all records pass gates 0 and 1, it runs
   `lake exe mitos-gate accept --workspace examples/acme --plugin <P> --model Models.<P>.model --paranoid --record`.
   It fails unless the committed record is byte for byte what the gate wrote, and the gate left no
   other file. `prove`, and so `gate`, is red unless every leg passed. The PR touches no
   `.github/` file.
 - `accept-plugins.sh --list` prints the record names as one compact JSON array, one name per
-  record, sorted in the C locale, such as `["GoMod","ToyRequire"]`. `--record [<P>]` and
+  record, sorted in the C locale, such as `["GoMod","ToyRequire"]`. `--lint-only` runs gates 0 and 1
+  for every record and takes no plugin argument. `--record [<P>]` and
   `--no-record [<P>]` run every record, or one. Every mode first checks the records and
   `Plugins/` against each other, before any accept. Exit 0 is all accepted, 1 is red, 2 is a
   usage error.
@@ -313,19 +314,11 @@ already imports, and it needs no new package.
   c452243 (`checks`, `checks-eval`, `gate-tests`, `cheat-shard`; its line 13 also pins nightly's
   `full`). A later step that reads those logs in a new job adds the cleanup and edits that pin.
 - `accept` and `run-project` set `LAKE_NO_CACHE: '1'` in the job env. `LAKE_STEP_RE` in
-  `gate/lake-no-cache-check.py` covers the Lake calls in `accept-plugins.sh --record`,
-  `run-boundary.sh` and `run-boundary.test.sh`. The stub's `run/test.sh` invokes the built
-  executable directly. Its CI step is pinned too so that when P3-007 uses Lake it inherits the
-  same check. The jobs' root `lake build` steps already place them in the checked set. The
-  matcher includes the scripts as separate entry points:
-  `r"|accept-plugins\.sh\s+--(?:no-)?record|run-boundary(?:\.test)?\.sh|run/test\.sh"`.
-  It names `accept-plugins.sh` only with `--record` or `--no-record`, because `--list` runs no
-  Lake. The `plugins` job runs `--list` and sets no `LAKE_NO_CACHE`, so a bare
-  `accept-plugins\.sh` would match its step and fail the check
-  (`ci.yml/plugins/steps[1]: LAKE_NO_CACHE is None, want '1'`). The line also matches nightly
-  `full`'s `accept-plugins.sh --record` step, whose job already sets `LAKE_NO_CACHE: '1'`; the
-  canary's `--no-record` step matched already. `EXPECTED_LAKE_JOBS` gains `accept` and
-  `run-project`, and not `plugins`: 10 jobs, and 33 mutations (8 and 29 at c452243).
+  `gate/lake-no-cache-check.py` matches the `--lint-only`, `--record` and `--no-record` entry
+  points of `accept-plugins.sh`. It also matches `run-boundary.sh`, `run-boundary.test.sh` and
+  `run/test.sh`. This keeps the environment check in place when P3-007 replaces the stub.
+  The discovery job runs only `--list`, which sorts the record names without invoking Lake.
+  `EXPECTED_LAKE_JOBS` includes both `accept` and `run-project`.
 
 **For exit criterion 7.** The jobs it reads are `checks` and each `accept (<P>)`.
 
@@ -345,8 +338,9 @@ cheat-shard ×3 (30 min) ──────────────────�
   `LAKE_STEP_RE` line above does not match its step.
 - `accept`: `needs: plugins`, no `if` of its own, 20 minutes, matrix
   `plugin: ${{ fromJSON(needs.plugins.outputs.names) }}`, `fail-fast: false`,
-  `LAKE_NO_CACHE: '1'`. Steps: the setup action with `cache: restore`, `lake build`, then
-  `accept-plugins.sh --record "$PLUGIN"`.
+  `LAKE_NO_CACHE: '1'`. The setup action uses `save: "false"`. After the root `lake build`,
+  the job runs `accept-plugins.sh --lint-only` across every record. The named
+  `accept-plugins.sh --record "$PLUGIN"` step requires the lint step to succeed.
 - `run-project`: `needs: plugins`, 20 minutes, the steps in the P3-007 contract above.
 - `prove`: `needs: [checks, checks-eval, gate-tests, cheat-shard, accept, run-project]`. Its
   corpus step keeps its refusal of a `checks-eval` that did not succeed. Its last step is
