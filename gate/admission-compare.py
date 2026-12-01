@@ -73,7 +73,7 @@ def main():
     for role, path in vars(args).items():
         try:
             cases[role] = read_cases(path)
-        except (ValueError, OSError) as error:
+        except (ValueError, OSError, RecursionError) as error:
             print(f"{role}: {error}", file=sys.stderr)
             return 2
 
