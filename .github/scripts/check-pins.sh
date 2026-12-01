@@ -226,6 +226,8 @@ self_test() {
   expect_fail explicit '        ? uses' '? uses'
   expect_fail flow '      - {name: cache, uses: actions/cache@v4}' '{name: cache, uses:'
   expect_fail dot_owner "      - uses: ./.github/actions/setup@${sha} # v7.0.1" './.github/actions/setup@'
+  expect_fail owner_dotdot "      - uses: ../checkout@${sha} # v7.0.1" '../checkout@'
+  expect_fail owner_dot "      - uses: .a/checkout@${sha} # v1.2.3" '.a/checkout@'
   expect_fail_named hidden '.github/workflows/.hidden.yml' '      - uses: actions/checkout@v4' '@v4'
   expect_fail_named upper_ext '.github/workflows/T.YML' '      - uses: actions/checkout@v4' '@v4'
   expect_fail_named composite '.github/actions/cache/action.yml' '      uses : actions/cache@v4' 'uses :'

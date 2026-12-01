@@ -135,6 +135,10 @@ refuse_spelling backslash '.github/workflows/t.yml' ' - run: echo \
  - uses: actions/checkout@v4' 'actions/checkout@v4'
 refuse_spelling dot-owner '.github/workflows/t.yml' \
   "      - uses: ./.github/actions/setup@${sha} # v7.0.1" './.github/actions/setup@'
+refuse_spelling owner-dotdot '.github/workflows/t.yml' \
+  "      - uses: ../checkout@${sha} # v7.0.1" '../checkout@'
+refuse_spelling owner-dot '.github/workflows/t.yml' \
+  "      - uses: .a/checkout@${sha} # v1.2.3" '.a/checkout@'
 refuse_spelling hidden '.github/workflows/.hidden.yml' '      - uses: actions/checkout@v4' '@v4'
 refuse_spelling upper-ext '.github/workflows/T.YML' '      - uses: actions/checkout@v4' '@v4'
 mkdir -p "$work/spell-composite/.github/workflows"
@@ -469,6 +473,18 @@ err=$("$script" --resolve-value "actions/checkout/..@${sha} # v7.0.1" 2>&1) || s
 [ "$st" -eq 1 ] || fail "a dotdot path resolve exited $st: $err"
 printf '%s\n' "$err" | grep -qF 'not a pin' || fail "a dotdot path resolve was not named: $err"
 ok "a path segment of .. is not a pin"
+
+st=0
+err=$("$script" --resolve-value "../checkout@${sha} # v7.0.1" 2>&1) || st=$?
+[ "$st" -eq 1 ] || fail "an owner of .. resolve exited $st: $err"
+printf '%s\n' "$err" | grep -qF 'not a pin' || fail "an owner of .. resolve was not named: $err"
+ok "an owner of .. is not a pin"
+
+st=0
+err=$("$script" --resolve-value ".a/checkout@${sha} # v1.2.3" 2>&1) || st=$?
+[ "$st" -eq 1 ] || fail "a dotted owner resolve exited $st: $err"
+printf '%s\n' "$err" | grep -qF 'not a pin' || fail "a dotted owner resolve was not named: $err"
+ok "an owner that starts with a dot is not a pin"
 
 "$script" --resolve-value "actions/checkout@${sha} # v7.0.1"
 ok "lightweight tag v7.0.1 resolves through its own line"
