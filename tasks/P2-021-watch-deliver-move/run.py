@@ -36,12 +36,12 @@ def fixture_copy(source, edit):
         raise ValueError(f"fixture {witness} is missing")
     following = DECLARATION.search(source, match.end())
     stop = following.start() if following else len(source)
-    statement, proof = source[match.end():stop].strip().rsplit(":= by", 1)
-    if proof.strip() != "decide +kernel" or not statement.startswith(":"):
+    proof = source[match.end():stop].rsplit(":= by", 1)[-1]
+    if proof.strip() != "decide +kernel":
         raise ValueError(f"fixture {witness} needs a closed decide +kernel proof")
     first = source.count("\n", 0, match.start()) + 1
     end = source.count("\n", 0, stop) + 1
-    difference = f"theorem differenceInFixture : ¬ ({statement[1:].strip()}) := by decide +kernel\n"
+    difference = f"theorem differenceInFixture : ¬ (type_of% {witness}) := by decide +kernel\n"
     source = source[:stop] + difference + "#print axioms differenceInFixture\n\n" + source[stop:]
     return source, (first, end)
 
