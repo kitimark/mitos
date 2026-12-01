@@ -43,16 +43,17 @@ private def witnessEvent (event : Json) (pushes : List Carry.Push) (sweep : Bool
     unless p.userId > 0 && !p.comment.login.isEmpty && p.comment.slug.all (!·.isEmpty) &&
         ((p.comment.login == p.owner) == (p.userId == p.ownerId)) do throw "invalid posting identity"
     unless authorizedSource p p.comment.slug do return .null
-    if (ownerLine? p).isSome then
+    if let some word := ownerLine? p then
       unless !pushes.isEmpty && (Speech.stamps pushes).isSome do throw "unread owner-word history"
+      match word with
+      | .hold | .land [] =>
+        unless (Speech.headAt pushes p.comment.created).isSome do throw "unresolved historical head"
+      | .land (_ :: _) => pure ()
   match witness p with
   | some w => return toJson w
   | none =>
     if !recordIntent p then return .null
-    if sweep then
-      if p.comment.slug.isSome then return .str "refused-record"
-      if let some (.land arg) := ownerLine? p then
-        if !arg.isEmpty && (candidate p).isNone then return .str "refused-record"
+    if sweep then return .str "refused-record"
     throw "record or owner word refused"
 
 private def render (pr : Nat) (app : String) (record : Json) : Except String String := do

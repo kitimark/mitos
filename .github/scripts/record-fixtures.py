@@ -205,6 +205,11 @@ def test(tmp):
     (tmp / "no-activity").touch()
     visit(c, "schedule", ok=False)
     (tmp / "no-activity").unlink()
+    earlier = "2026-11-28T11:00:00Z"
+    dump(comments, [c, post(None, "/hold") | {"id":100, "created_at":earlier, "updated_at":earlier}])
+    visit(c, "schedule", ok=False)
+    dump(comments, [post(None, "/land " + SHA)])
+    assert visit(c, "schedule")[0]["sha"] == SHA
     comments.unlink()
     (tmp / "current").unlink()
     visit(c, "schedule", ok=False)
