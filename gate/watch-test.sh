@@ -557,29 +557,35 @@ planted() {
 name="Watch.olean is in the build of mitos-gate"
 if [ -f "$root/.lake/build/lib/lean/MitosGate/Watch.olean" ]; then ok "$name"; else bad "$name"; fi
 
-statements=(ACatchAllHearsEveryKindButPeers AChangeIsAboutItsOwnKind AFailedLookMovesNothing
-  AFailingHeadReadIsTold AHeadLineFailsOnANewFailure ANewFactIsAfterEveryOlderMark
-  ANewFeedAsksForADay AReReadAddsNoPostOrClose AReReadMovesOnlyHealth ARecordIsSpentTwoPollsLater
-  ARecordOfAnotherGenerationIsDead ARereadFactKeepsItsPoll
-  ARunOnThePageIsFound ASuspectedHeadGetsTheSecondLook AddKeepsEachKeyOnce AddKeepsPollsBelow
-  AddKeepsTheWindow AfterIsOnlyNewer AnAppPostIsNeverWords AnUnpolledDayIsAGap
+statements=(ACatchAllHearsEveryKindButPeers AChangeIsAboutItsOwnKind AChangedTopicIsTold
+  AFailedLookMovesNothing AFailingGitHubIsTold AFailingHeadReadIsTold
+  AFreshConsumerHearsFinishedChecks AHeadLineFailsOnANewFailure
+  ANewCloseIsToldUnlessItsWriterRecordedIt ANewFactIsAfterEveryOlderMark ANewFeedAsksForADay
+  ANonQuietPostIsTold AReReadAddsNoPostOrClose AReReadMovesOnlyHealth ARecordIsSpentTwoPollsLater
+  ARecordOfAnotherGenerationIsDead ARefusedItemIsTold ARereadFactKeepsItsPoll ARunOnThePageIsFound
+  ASubscriberHearsOnlyItsTopics ASuspectedHeadGetsTheSecondLook AckNeedsTheNumber
+  AckOnlyTakesTheOffer AddKeepsEachKeyOnce AddKeepsPollsBelow AddKeepsTheWindow AfterIsOnlyNewer
+  AnAckedOfferHasNothingNew AnAppPostIsNeverWords AnUnpolledDayIsAGap AnUntakenOfferIsReplayed
   AnswersAsLandUnlessTyped CursorNeverGoesBack CursorNeverPassesGitHubNow DiffNamesEveryChange
   DiffNamesOnlyChanges DiffOnePerKey DiffSeesOnlyLookups DiffSelf EchoAddsOnlyWhatWasWritten
-  EchoDropsOnlyWhatWasWritten ExcerptIsOneLine FailedPollKeepsTheView FailuresCount
-  FinishedCheckWakes HeadsAreOpenOwnedPulls HeadsComeFromOpenPulls IsoReadsBack KindNamesReadBack
-  MissesCountFailedReads NamesOfIgnoresOrderAndRepeats NoLiveWriteNoEcho
-  NoRunFoundNeedsASuccessfulLook NoRunNeedsTheSecondLook OfIsWF OnlyAMergeExplainsAMerge
+  EchoDropsOnlyWhatWasWritten EveryFactWakes EveryNotableChangeIsTold EveryNoteIsReported
+  ExcerptIsOneLine FailedPollKeepsTheView FailuresCount FinishedCheckWakes GapIsNeverSilent
+  HeadsAreOpenOwnedPulls HeadsComeFromOpenPulls IgnoredTrailerReplaysOnce IsoReadsBack
+  KindNamesReadBack MissesCountFailedReads NamesOfIgnoresOrderAndRepeats NoLiveWriteNoEcho
+  NoNewsStaysQuiet NoRunFoundNeedsASuccessfulLook NoRunNeedsTheSecondLook NotesAreNotes OfIsWF
+  OneItemPerClose OnlyAMergeExplainsAMerge
   OnlyChecksAlarmsAndOutsideRide OnlyPendingIsQuiet OnlyRestReads OnlyTheOwnersPostsAreKept
-  OutsidePullsAreNeverRead
+  OutsidePullsAreNeverRead OwnerWordsWakeWhoeverHearsWords
   PollCallsBounded PollsCountSuccesses PrevReachesOnlyUnreadHeadsAndStarts
   PullsAreTheOpenPullsRead QueuedIsMeasuredOnGitHubsClock QuietIgnoresTheText QuietNeedsARecord
   RabbitAlarmNeedsTheOwnerAssigned
-  ReadHeadShowsItsChecks ReviewRoutesAreNeverTyped SegmentsAreSafe SetKeepsWF
+  ReadHeadShowsItsChecks ResetIsNeverSilent ReviewRoutesAreNeverTyped SegmentsAreSafe SetKeepsWF
   SpeaksAsLandUnlessTyped StaleNeedsAnUnfinishedRunOffEveryHead StartHasInv StepKeepsInv
-  StepKeepsTheGeneration TheFeedIgnoresTheLocalClock TheSameFactsTwiceAddNothing
+  StepKeepsTheGeneration TheCatchAllHearsEverything TheFeedIgnoresTheLocalClock
+  TheLensOnlyDropsOrHolds TheSameFactsTwiceAddNothing
   TheSpeakerDecidesThePostKind TheTrailerFlagsReadBack TypedIsAlwaysWords
   TypedOnlyFromAnIssueCommentWithNoApp TypedWordsAreListedUntilAnswered TypedWordsAreNeverQuiet
-  UnreadHeadKeepsItsFacts UntoldIsHeardUnlessRecorded)
+  TypedWordsAreTold UnreadHeadKeepsItsFacts UntoldIsHeardUnlessRecorded WhatIsToldPassesTheLens)
 name="the audit finds a theorem for each of the ${#statements[@]} statements, and no other statement"
 got=0
 audit '' || got=$?
