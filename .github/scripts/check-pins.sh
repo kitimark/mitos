@@ -257,6 +257,10 @@ steps:
   expect_fail_raw bom '.github/workflows/t.yml' 'byte' '\xef\xbb\xbfsteps:\n  - uses: actions/cache@v4\n'
   expect_fail_raw tab_indent '.github/workflows/t.yml' 'byte' 'steps:\n\t- uses: actions/cache@v4\n'
   expect_fail_raw cr_only '.github/workflows/t.yml' 'byte' '\r'
+  expect_fail_named second_doc '.github/workflows/t.yml' 'steps:
+ - uses: ./.github/actions/setup
+---
+- "\x75ses": actions/checkout@v4' 'expected one document'
   expect_fail run_line '      - run: echo ok
         uses: actions/checkout@v4' '@v4'
   expect_ok local '      - uses: ./.github/actions/setup'

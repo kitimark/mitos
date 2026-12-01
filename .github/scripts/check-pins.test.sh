@@ -168,6 +168,33 @@ refuse_raw ps-break '.github/workflows/t.yml' 'byte' 'steps:\n  - name: Build\xe
 refuse_raw bom '.github/workflows/t.yml' 'byte' '\xef\xbb\xbfsteps:\n  - uses: actions/cache@v4\n'
 refuse_raw tab-indent '.github/workflows/t.yml' 'byte' 'steps:\n\t- uses: actions/cache@v4\n'
 refuse_raw cr-only '.github/workflows/t.yml' 'byte' '\r'
+refuse_spelling second-doc '.github/workflows/t.yml' 'steps:
+ - uses: ./.github/actions/setup
+---
+- "\x75ses": actions/checkout@v4' 'expected one document'
+
+install_entry() {
+  local dest=$1
+  mkdir -p "$dest/.github/scripts" "$dest/.github/workflows"
+  cp "$script" "$dest/.github/scripts/check-pins.sh"
+  chmod +x "$dest/.github/scripts/check-pins.sh"
+}
+install_entry "$work/entry-scan"
+cp "$root/.github/dependabot.yml" "$work/entry-scan/.github/dependabot.yml"
+printf '%s\n' ' - "\x75ses": actions/checkout@v4' >"$work/entry-scan/.github/workflows/t.yml"
+st=0
+err=$("$work/entry-scan/.github/scripts/check-pins.sh" 2>&1) || st=$?
+[ "$st" -eq 1 ] || fail "the no-argument scan exited $st: $err"
+printf '%s\n' "$err" | grep -qF 'actions/checkout@v4' || fail "the no-argument scan was not named: $err"
+ok "the no-argument scan refuses an escaped uses key"
+
+install_entry "$work/entry-dependabot"
+printf '%s\n' '      - uses: ./.github/actions/setup' >"$work/entry-dependabot/.github/workflows/t.yml"
+st=0
+err=$("$work/entry-dependabot/.github/scripts/check-pins.sh" 2>&1) || st=$?
+[ "$st" -eq 1 ] || fail "the no-argument dependabot check exited $st: $err"
+printf '%s\n' "$err" | grep -qF 'dependabot.yml is missing' || fail "a missing dependabot.yml was not named: $err"
+ok "the no-argument run refuses a missing dependabot.yml"
 
 "$script" --self-test >/dev/null
 ok "self-test"
@@ -250,6 +277,14 @@ err=$(cd "$root" && GIT_WRAP_LOG="$work/git.log" GIT_WRAP_LS=error PATH="$work/b
 printf '%s\n' "$err" | grep -qF 'lookup of' || fail "a lookup error was not named: $err"
 printf '%s\n' "$err" | grep -qF 'failed' || fail "a lookup error did not fail closed: $err"
 ok "a lookup error fails closed"
+
+: >"$work/git.log"
+st=0
+err=$(GIT_WRAP_LOG="$work/git.log" PATH="$work/bin:$PATH" \
+  "$script" --resolve-value './.github/actions/setup' 2>&1) || st=$?
+[ "$st" -eq 0 ] || fail "a local resolve exited $st: $err"
+[ ! -s "$work/git.log" ] || fail "a local resolve ran git: $(cat "$work/git.log")"
+ok "a local action is not a tag lookup"
 
 "$script" --resolve-value "actions/checkout@${sha} # v7.0.1"
 ok "lightweight tag v7.0.1 resolves through its own line"
