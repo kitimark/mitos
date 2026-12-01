@@ -630,7 +630,7 @@ source_case "pending author identity exists before any verdict" \
   '.pulls[0].verdicts = []' '.prs[0] | .author.model == "claude-sonnet-5-5" and .verdicts == [] and (.rest | not)'
 source_case "unknown actual author is not replaced by requested Opus" \
   '.pulls[0].author |= (.actualModel = null | .requestedModel = "opus")' \
-  '.prs[0] | (.author == null) and (.rest | not) and all(.words[]; .kind != "ownerHold")'
+  '.prs[0] | (.author == null) and (.rest | not) and all(.words[]; .kind != "ownerHold")' critical false <(gpt_reviewed)
 source_case "low-effort PASS remains factual PASS while critical admission holds" \
   '.pulls[0].verdicts[0].effort = "low"' \
   '.prs[0] | .verdicts[0].result == "pass" and (.rest | not) and all(.words[]; .kind != "ownerHold")' critical false <(gpt_reviewed)
@@ -645,8 +645,9 @@ source_case "a Sol PASS falls short on critical work regardless of the reviewer'
   '.pulls[0].verdicts[0] |= (.provider = "openai" | .actor = "verifier-opus" | .actualModel = "gpt-6.2-sol")' \
   '.prs[0] | (.rest | not) and .verdicts[0].judge.provider == "openai" and .verdicts[0].model == "gpt-6.2-sol"'
 source_case "unknown actual verifier remains unknown despite its requested Opus alias" \
-  '.pulls[0].verdicts[0] |= (.actualModel = null | .requestedModel = "opus")' \
-  '.prs[0] | (.rest | not) and .verdicts[0].result == "pass" and .verdicts[0].model == "unknown"'
+  '.pulls[0].author |= (.provider = "openai" | .actualModel = "gpt-6.2-astra") |
+    .pulls[0].verdicts[0] |= (.actualModel = null | .requestedModel = "opus")' \
+  '.prs[0] | (.rest | not) and .verdicts[0].result == "pass" and .verdicts[0].model == "unknown"' critical false
 source_case "a Sonnet author recorded under another provider is no author, so it gains no model independence" \
   '.pulls[0].author.provider = "grok" | .pulls[0].verdicts[0].actualModel = "claude-sonnet-4-6"' \
   '.prs[0] | (.rest | not) and .author == null' ordinary
@@ -1029,14 +1030,15 @@ else bad "low actual effort survives raw-to-record round trip without inventing 
   "$(cat "$tmp/low-record.err")"; fi
 
 source_case "opaque URL and unknown adverse facts survive both source versions" \
-  '.pulls[0].author.requestedModel = "https://example.invalid/requested/opus" |
+  '.pulls[0].author |= (.provider = "openai" | .actualModel = "gpt-6.2-astra") |
+    .pulls[1].author.requestedModel = "https://example.invalid/requested/opus" |
     .pulls[0].verdicts[0].evidence += "-https://example.invalid/opaque-nested-url" |
     .pulls[0].verdicts += [(.pulls[0].verdicts[0] | .actor = "unknown-reviewer" | .actualModel = null |
       .requestedModel = "https://example.invalid/requested/opus" | .effort = null | .result = "fail" |
       .order = 3 | .evidence += "-fail"),
       (.pulls[0].verdicts[0] | .actor = "hold-reviewer" | .head = ("f" * 40) | .result = "hold" |
         .order = 2 | .evidence += "-hold")]' \
-  '.prs[0] | (.rest | not) and .verdicts[1].model == "unknown" and
+  '.prs[0] | .rest and .verdicts[1].model == "unknown" and
     .verdicts[1].result == "fail" and .verdicts[2].result == "hold"' critical false
 for version in legacy v2; do
   if [ "$version" = v2 ]; then

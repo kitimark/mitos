@@ -136,7 +136,8 @@ owner-merged PR. A PASS with a missing or unknown verifier model or effort suppl
 evidence. Agents self-report the actual model and effort. A record of who posted cannot attest
 which model ran on a shared account.
 
-The independent Claude root can classify a change as wording-only when the author's model is known.
+The Claude root can classify a change as wording-only when the author's model is known. The root
+must be a different giver from the author and report its own recognized Claude model and actual effort.
 An outside author permitted to omit the model still needs a known, independent Claude PASS, and
 Claude Opus at `xhigh` or `max` for critical work. A standing FAIL or HOLD blocks either route. See
 `.claude/skills/kitimark-mode/references/verdicts.md`. For every author, a later head keeps the

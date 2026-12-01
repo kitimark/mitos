@@ -60,12 +60,15 @@ scores() {
 }
 edited() { jq -c "$2" "$idle" >"$tmp/$1.json"; echo "$tmp/$1.json"; }
 
-window "$tmp/w" "$idle"
-jq --arg h "$head257" '.[0].reviews=[{id:1,user:{login:"owner"},state:"COMMENTED",
+r301="$fx/window/records/1001-1.json"
+m301=$(jq -c 'map(select(.pr == 301) | .time = "2026-11-14T13:37:18Z" | .reviews = [])' "$fx/window/merges.json")
+head301=$(jq -r '.[0].head' <<<"$m301")
+MERGES="$m301" window "$tmp/w" "$r301"
+jq --arg h "$head301" '.[0].reviews=[{id:1,user:{login:"owner"},state:"COMMENTED",
   commit_id:$h,submitted_at:"2026-11-14T13:30:00Z",body:""}]' "$tmp/w/merges.json" >"$tmp/m"
 mv "$tmp/m" "$tmp/w/merges.json"
 if "$bin" shadow "$tmp/w" >"$tmp/out" 2>"$tmp/err" &&
-  grep -q '#257 .*disagrees. stop noEntry' "$tmp/out" && ! grep -q 'one word away' "$tmp/out"; then
+  grep -q '#301 .*disagrees. stop noEntry' "$tmp/out" && ! grep -q 'one word away' "$tmp/out"; then
   ok "an emptied owner summary cannot assume approval"
 else bad "an emptied owner summary cannot assume approval" "$(cat "$tmp/out" "$tmp/err")"; fi
 jq '.[0].reviewComments=[{pull_request_review_id:1,user:{login:"owner"},
@@ -77,7 +80,7 @@ if "$bin" shadow "$tmp/w" >"$tmp/out" 2>"$tmp/err" && grep -q 'one word away' "$
 else bad "an empty footer thread reply leaves the assumed approval" "$(cat "$tmp/out" "$tmp/err")"; fi
 
 scores "a real record is scored, and this build repeats its decision" \
-  '#257 at d7616ac: waits\. one word away, then awaitGate; record of run 9001, 5 s old; 2 updater pushes' \
+  '#257 at d7616ac: disagrees\. stop notEligible, lacks covered; record of run 9001, 5 s old; 2 updater pushes' \
   "$idle"
 scores "a real record drifts nothing" \
   'shadow: 1 merges, 1 records, 0 refused, 0 skipped, 0 drifted, 0 unreadable' "$idle"
@@ -90,9 +93,9 @@ scores "a record whose main was not read pairs with no merge" \
 BEFORE='' scores "a merge whose main before it was not read pairs with no record, even one that read no main" \
   '#257 at d7616ac: blind\. unseen' "$(edited moved2 '.mainAfter = ("f" * 40)')"
 scores "the control: the same record with main unmoved is paired" \
-  '#257 at d7616ac: waits\. .*' "$(edited unmoved '.mainAfter = .main')"
+  '#257 at d7616ac: disagrees\. stop notEligible, lacks covered; .*' "$(edited unmoved '.mainAfter = .main')"
 scores "of two records, the newer one before the merge is used" \
-  '#257 at d7616ac: waits\. one word away, then awaitGate; record of run 9002, 3 s old; 2 updater pushes' \
+  '#257 at d7616ac: disagrees\. stop notEligible, lacks covered; record of run 9002, 3 s old; 2 updater pushes' \
   "$idle" "$(edited newer '.read = "2026-11-14T13:37:15Z"')"
 scores "a record whose decision this build does not repeat is listed" \
   'record 9001-1: drifted: it printed \{"next":257,"plan":\{"kind":"idle"\}\}, and this build decides \{"next":null,"plan":\{"kind":"idle"\}\}' \
@@ -102,11 +105,11 @@ scores "a snapshot this build refuses is drift" \
   'record 9001-1: drifted: its snapshot is refused: prs\[0\]\."extra": not a field here' \
   "$(edited refused-snapshot '.outcome.snapshot.prs[0].extra = 1')"
 scores "a key the scorer does not read is ignored" \
-  '#257 at d7616ac: waits\. .*' "$(edited extra-key '. + {unknown: {kind: 1}}')"
+  '#257 at d7616ac: disagrees\. stop notEligible, lacks covered; .*' "$(edited extra-key '. + {unknown: {kind: 1}}')"
 scores "an empty mainAfterSaid is read" \
-  '#257 at d7616ac: waits\. .*' "$(edited said-empty '. + {mainAfterSaid: []}')"
+  '#257 at d7616ac: disagrees\. stop notEligible, lacks covered; .*' "$(edited said-empty '. + {mainAfterSaid: []}')"
 scores "a mainAfterSaid with lines is read" \
-  '#257 at d7616ac: waits\. .*' "$(edited said-lines '. + {mainAfterSaid: ["gh: HTTP 502"]}')"
+  '#257 at d7616ac: disagrees\. stop notEligible, lacks covered; .*' "$(edited said-lines '. + {mainAfterSaid: ["gh: HTTP 502"]}')"
 m5=$(jq -r .main "$fx/record-main-after-unread.json")
 BEFORE=$m5 scores "the record whose second read of main failed is decided" \
   'shadow: 1 merges, 1 records, 0 refused, 0 skipped, 0 drifted, 0 unreadable' \
@@ -143,9 +146,12 @@ scores "the runs of each trigger are counted" \
   "$(edited t3 '.trigger = {kind: "gateDone", head: ("a" * 40), conclusion: "success"}')" \
   "$(edited t4 '.trigger = {kind: "comment", pr: 257, id: 9}')"
 
-scores "the merges line counts the word assumed for the one seat that reads one word away" \
-  'merges: agrees 0, waits 1, disagrees 0, other tree 0, blind 0; a word was assumed for 1; no author 0; updater pushes 2' \
+scores "two updater pushes keep the same-provider verdict uncovered" \
+  'merges: agrees 0, waits 0, disagrees 1, other tree 0, blind 0; a word was assumed for 0; no author 0; updater pushes 2' \
   "$idle"
+MERGES="$m301" scores "the merges line counts the word assumed for the one seat that reads one word away" \
+  'merges: agrees 1, waits 0, disagrees 0, other tree 0, blind 0; a word was assumed for 1; no author 0; updater pushes 0' \
+  "$r301"
 r302="$fx/window/records/1002-1.json"
 m302=$(jq -c 'map(select(.pr == 302))' "$fx/window/merges.json")
 scores "a push that two records plan is counted once" \
@@ -175,7 +181,7 @@ cp "$idle" "$tmp/w/records/999-1.json"
 cp "$idle" "$tmp/w/records/1000-1.json"
 got=0
 "$bin" shadow "$tmp/w" >"$tmp/out" 2>"$tmp/err" || got=$?
-if [ "$got" = 0 ] && grep -qxE '#257 at d7616ac: waits\. .*; record of run 1000, 5 s old; .*' "$tmp/out"; then
+if [ "$got" = 0 ] && grep -qxE '#257 at d7616ac: disagrees\. stop notEligible, lacks covered; record of run 1000, 5 s old; .*' "$tmp/out"; then
   ok "of two records read in one second, the later run is used, whatever the file order"
 else
   bad "of two records read in one second, the later run is used, whatever the file order" \
@@ -203,7 +209,7 @@ errs() {
   fi
 }
 review_window() {
-  window "$tmp/w" "$idle"
+  MERGES="$m301" window "$tmp/w" "$r301"
   jq --argjson reviews "$1" --argjson comments "$2" \
     '.[0].reviews=$reviews | .[0].reviewComments=$comments' "$tmp/w/merges.json" >"$tmp/m"
   mv "$tmp/m" "$tmp/w/merges.json"
@@ -243,7 +249,7 @@ errs "missing repository evidence refuses" 'repo\.json is missing'
 review_window '[]' '[]'
 echo '{"full_name":"OwNeR/Mitos","owner":{"login":"owner"}}' >"$tmp/w/repo.json"
 summary_result "repository owner agreement is case-insensitive" silent
-owner_review=$(jq -cn --arg h "$head257" '[{id:4,user:{login:"owner"},state:"COMMENTED",commit_id:$h,
+owner_review=$(jq -cn --arg h "$head301" '[{id:4,user:{login:"owner"},state:"COMMENTED",commit_id:$h,
   submitted_at:"2026-11-14T13:30:00Z",body:""}]')
 footer_comment=$(jq -cn '[{pull_request_review_id:4,user:{login:"owner"},created_at:"2026-11-14T13:30:30Z",
   updated_at:"2026-11-14T13:30:30Z",body:"Replied.\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_"}]')
@@ -304,9 +310,10 @@ got=0
 if [ "$got" = 2 ] && [ ! -s "$tmp/out" ]; then ok "no argument is a usage error"; else bad "no argument is a usage error" "exit $got"; fi
 
 day=$(date -u +%F)
+main301=$(jq -r .main "$r301")
 art="$tmp/art"
 mkdir -p "$art"
-jq -c '.trigger = {kind: "mainMoved"}' "$idle" >"$art/record.json"
+cp "$r301" "$art/record.json"
 (cd "$art" && zip -q record.zip record.json) || { echo "FAIL zip"; exit 1; }
 merge_sha=$(printf 'c%.0s' {1..40})
 fake="$tmp/fake"
@@ -320,7 +327,7 @@ case "$*" in
   "api repos/owner/mitos")
     if [ -n "${FAKE_METADATA+x}" ]; then printf '%s\n' "$FAKE_METADATA"
     else echo '{"full_name":"owner/mitos","owner":{"login":"owner"}}'; fi ;;
-  "api repos/owner/mitos/pulls/257/reviews?per_page=100&page="* | "api repos/owner/mitos/pulls/257/comments?per_page=100&page="*)
+  "api repos/owner/mitos/pulls/301/reviews?per_page=100&page="* | "api repos/owner/mitos/pulls/301/comments?per_page=100&page="*)
     page=${2##*page=}
     route=reviews; [[ $2 != *"/comments?"* ]] || route=comments
     if [ -n "${FAKE_REVIEW_PAGES:-}" ] && [ -f "$FAKE_REVIEW_PAGES/$route-$page.json" ]; then
@@ -340,7 +347,7 @@ case "$*" in
   *"artifacts?name="*) printf '{"total_count":0,"artifacts":[]}' ;;
   *"artifacts/77/zip"*) cat "$FAKE_ZIP" ;;
   *"pulls?state=closed"*"&page=1")
-    printf '[{"number":257,"merged_at":"%sT23:59:59Z","updated_at":"%sT23:59:59Z","merge_commit_sha":"%s","head":{"sha":"%s"}},{"number":6,"merged_at":null,"updated_at":"%sT23:59:58Z","merge_commit_sha":null,"head":{"sha":"%s"}},{"number":5,"merged_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z","merge_commit_sha":"%s","head":{"sha":"%s"}}]' \
+    printf '[{"number":301,"merged_at":"%sT23:59:59Z","updated_at":"%sT23:59:59Z","merge_commit_sha":"%s","head":{"sha":"%s"}},{"number":6,"merged_at":null,"updated_at":"%sT23:59:58Z","merge_commit_sha":null,"head":{"sha":"%s"}},{"number":5,"merged_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z","merge_commit_sha":"%s","head":{"sha":"%s"}}]' \
       "$FAKE_DAY" "$FAKE_DAY" "$FAKE_MERGE" "$FAKE_HEAD" "$FAKE_DAY" "$FAKE_HEAD" "$FAKE_MERGE" "$FAKE_HEAD" ;;
   "api -i repos/"*"/activity?ref=refs/heads/main&direction=desc&per_page=100")
     printf 'HTTP/1.1 200 OK\r\nLink: <https://api.github.com/repositories/1/activity?ref=refs%%2Fheads%%2Fmain&per_page=100&after=Y3Vy_c29y-1>; rel="next"\r\n\r\n'
@@ -368,7 +375,7 @@ real_timeout=$(command -v timeout)
 fetch() {
   local got=0
   PATH="$fake:$PATH" FAKE_LOG="$tmp/gh.log" FAKE_ZIP="$art/record.zip" FAKE_DAY="$day" \
-    FAKE_MERGE="$merge_sha" FAKE_HEAD="$head257" FAKE_MAIN="$main" \
+    FAKE_MERGE="$merge_sha" FAKE_HEAD="$head301" FAKE_MAIN="$main301" \
     FAKE_TIMEOUT_LOG="$tmp/timeout.log" REAL_TIMEOUT="$real_timeout" \
     "$real_timeout" 60 "$root/gate/shadow-fetch.sh" "$@" >"$tmp/fetch.out" 2>"$tmp/fetch.err" || got=$?
   return "$got"
@@ -382,7 +389,7 @@ if fetch owner/mitos "$day" "$tmp/f"; then
   else
     bad "fetch: one file per input, and one record per artifact" "have: $have" "$(cat "$tmp/fetch.err")"
   fi
-  want='[{"pr":257,"time":"'"$day"'T23:59:59Z","head":"'"$head257"'","before":"'"$main"'","tree":"dddddddddddddddddddddddddddddddddddddddd","reviews":[],"reviewComments":[]}]'
+  want='[{"pr":301,"time":"'"$day"'T23:59:59Z","head":"'"$head301"'","before":"'"$main301"'","tree":"dddddddddddddddddddddddddddddddddddddddd","reviews":[],"reviewComments":[]}]'
   if [ "$(jq -c . "$tmp/f/merges.json")" = "$want" ]; then
     ok "fetch: only the merges of the window, with main before and the tree"
   else
@@ -420,7 +427,7 @@ if fetch owner/mitos "$day" "$tmp/f"; then
   fi
   got=0
   "$bin" shadow "$tmp/f" >"$tmp/out" 2>"$tmp/err" || got=$?
-  if [ "$got" = 0 ] && grep -qxE '#257 at d7616ac: waits\. .*record of run 9001, [0-9]+ s old.*' "$tmp/out" \
+  if [ "$got" = 0 ] && grep -qxE '#301 at a301a30: agrees\. one word away, then present; record of run 9001, [0-9]+ s old.*' "$tmp/out" \
     && grep -qx 'runs: mainMoved 1, gateDone 0 (cancelled 0), comment 0, dispatch 0; 1 superseded while pending, 101 skipped by the filter' "$tmp/out" \
     && grep -qx 'pushes: the updater started 1 ci runs; the plans name 0 distinct pushes' "$tmp/out"; then
     ok "fetch: the folder it writes is one the scorer reads"
@@ -445,8 +452,8 @@ fails "the runs of land.yml on $day" "land.yml/runs?created=$day&per_page=100&pa
 fails "the artifacts named land-record-9001-1" 'artifacts?name=land-record-9001-1&'
 fails "the commit $merge_sha" 'git/commits/'
 fails "the repository" 'api repos/owner/mitos'
-fails "the reviews of #257" 'pulls/257/reviews?'
-fails "the review comments of #257" 'pulls/257/comments?'
+fails "the reviews of #301" 'pulls/301/reviews?'
+fails "the review comments of #301" 'pulls/301/comments?'
 valid_metadata='{"full_name":"owner/mitos","owner":{"login":"owner"}}'
 other_metadata='{"full_name":"elsewhere/mitos","owner":{"login":"elsewhere"}}'
 for metadata in '{"full_name":"elsewhere/mitos","owner":{"login":"elsewhere"}}' \
@@ -472,7 +479,7 @@ if FAKE_METADATA='{"full_name":"OWNER/Mitos","owner":{"login":"owner"}}' \
 else bad "fetch: one canonical repository object is usable and case-insensitive" "$(cat "$tmp/fetch.err" "$tmp/err")"; fi
 pages="$tmp/route-pages"
 mkdir -p "$pages"
-jq -n --arg h "$head257" '[range(1;101)|{id:.,user:{login:"other"},state:"COMMENTED",commit_id:$h,
+jq -n --arg h "$head301" '[range(1;101)|{id:.,user:{login:"other"},state:"COMMENTED",commit_id:$h,
   submitted_at:"2000-01-01T00:00:00Z",body:""}]' >"$tmp/neutral-reviews.json"
 jq -n '[range(1;101)|{pull_request_review_id:5,user:{login:"other"},created_at:"2000-01-01T00:00:00Z",
   updated_at:"2000-01-01T00:00:00Z",body:"old"}]' >"$tmp/neutral-comments.json"
@@ -494,7 +501,7 @@ for route in reviews comments; do
 done
 rm -f "$pages"/*.json
 cp "$tmp/neutral-reviews.json" "$pages/reviews-1.json"
-jq -n --arg h "$head257" --arg day "$day" '[{id:4,user:{login:"owner"},state:"COMMENTED",commit_id:$h,
+jq -n --arg h "$head301" --arg day "$day" '[{id:4,user:{login:"owner"},state:"COMMENTED",commit_id:$h,
   submitted_at:($day+"T13:30:00Z"),body:""}]' >"$pages/reviews-2.json"
 rm -rf "$tmp/page-blocker"
 if FAKE_REVIEW_PAGES="$pages" fetch owner/mitos "$day" "$tmp/page-blocker" &&
@@ -524,8 +531,8 @@ else bad "fetch: removing the later-page footer restores the blocker" "$(cat "$t
 for route in reviews comments; do
   rm -f "$pages"/*.json
   cp "$tmp/neutral-$route.json" "$pages/$route-1.json"
-  FAKE_REVIEW_PAGES="$pages" fails "$(if [ "$route" = reviews ]; then echo 'the reviews of #257'; else echo 'the review comments of #257'; fi)" \
-    "pulls/257/$route?per_page=100&page=2"
+  FAKE_REVIEW_PAGES="$pages" fails "$(if [ "$route" = reviews ]; then echo 'the reviews of #301'; else echo 'the review comments of #301'; fi)" \
+    "pulls/301/$route?per_page=100&page=2"
 done
 
 got=0
