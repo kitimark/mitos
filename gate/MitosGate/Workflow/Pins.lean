@@ -70,6 +70,10 @@ theorem check_apply_condition (h : check i = .ok ()) :
     i.land.scalarAt? LandPins.applyPath = some (.text LandPins.applyIf) :=
   (check_sound h).1.1
 
+theorem check_one_land_group (h : check i = .ok ()) :
+    i.land.scalarAt? LandPins.groupPath = some (.text LandPins.group) :=
+  (check_sound h).1.2.1
+
 theorem check_no_unprivileged_mint (h : check i = .ok ()) :
     AppTokenPins.mintCount i.unprivilegedWorkflows = 0 :=
   (check_sound h).2.2.1.2.2.2.2

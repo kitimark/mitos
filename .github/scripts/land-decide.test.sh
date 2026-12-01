@@ -71,6 +71,7 @@ printf '%s\n' "$@" >"$STUB_FETCH_ARGS"
 echo '{"full_name":"owner/mitos","owner":{"login":"owner"}}' >"$3/repo.json"
 [ -n "${STUB_NO_MAIN:-}" ] || jq -n --arg s "$STUB_MAIN" '{commit: {sha: $s}}' >"$3/main.json"
 [ -z "${STUB_FETCH_ERR:-}" ] || printf '%s\n' "$STUB_FETCH_ERR" >&2
+[ -z "${STUB_GATE_RUN:-}" ] || cp "$STUB_GATE_RUN" "$3/gate-run-153.json"
 if [ -n "${STUB_MERGE_READS:-}" ]; then
   [ -n "${STUB_NO_OPEN:-}" ] || jq -n --arg body "${STUB_BODY-Closes #509}" \
     '[[{number: 152, body: "Closes #485"}, {number: 153, body: $body}]]' >"$3/open.json"
@@ -96,7 +97,9 @@ case "$1" in
     fi
     cat "$STUB_SNAPSHOT_FILE"
     [ -z "${STUB_NOTES:-}" ] || printf '%s\n' "$STUB_NOTES" >&2 ;;
-  land) shift; exec "$REAL_GATE" land "$@" ;;
+  land)
+    [ -z "${STUB_DECISION:-}" ] || { cat "$STUB_DECISION"; exit; }
+    shift; exec "$REAL_GATE" land "$@" ;;
   land-answers)
     [ -z "${STUB_ANSWERS:-}" ] || { cat "$STUB_ANSWERS"; exit; }
     shift; exec "$REAL_GATE" land-answers "$@" ;;
@@ -118,11 +121,17 @@ issue 7 open
 jq '. + {pull_request: {url: "x"}}' "$tmp/issues/issue-7.json" >"$tmp/issues/pull.json"
 mv "$tmp/issues/pull.json" "$tmp/issues/issue-7.json"
 
-jq -c '{prs}' "$queue" >"$tmp/queue.json"
+jq -c '[.prs[] | .head, .ids[].sha, (.base.replay // empty)] as $short
+  | def hex: explode | map("0123456789abcdef"[(. / 16 | floor):(. / 16 | floor) + 1]
+      + "0123456789abcdef"[(. % 16):(. % 16) + 1]) | add;
+  walk(if type == "string" and IN($short[]) then (hex + "0" * 40)[0:40] else . end)' "$queue" \
+  >"$tmp/long.json" || { echo "FAIL the fixture's commits"; exit 1; }
+expect=$(jq -r '.prs[0].ids[0].sha' "$tmp/long.json")
+jq -c '{prs}' "$tmp/long.json" >"$tmp/queue.json"
 want_queue=$("$real" land "$tmp/queue.json") || { echo "FAIL mitos-gate land on the fixture"; exit 1; }
 jq -c --arg r "$r1" --arg x "$absent" '{prs}
   | .prs[0].base.replay = $r | .prs[0].ids[1].sha = $r
-  | .prs[1].base.replay = $x | .prs[1].ids[1].sha = $x' "$queue" >"$tmp/push.json"
+  | .prs[1].base.replay = $x | .prs[1].ids[1].sha = $x' "$tmp/long.json" >"$tmp/push.json"
 jq -c '{prs: [{pr: 1}]}' -n >"$tmp/bad-snapshot.json"
 
 calls=$tmp/calls.log
@@ -325,14 +334,89 @@ start
 run push-plan STUB_SNAPSHOT_FILE="$tmp/push.json"
 exits 0
 has "$decided"
-has '.outcome.decision.plan == {kind: "push", pr: 153, expect: "aaa", replay: $r}
-  and .outcome.trees == [{commit: $r, tree: $t}]' --arg r "$r1" --arg t "$r1tree"
+has '.outcome.decision.plan == {kind: "push", pr: 153, expect: $e, replay: $r}
+  and .outcome.trees == [{commit: $r, tree: $t}]' --arg r "$r1" --arg t "$r1tree" --arg e "$expect"
+grep -qx "plan=$(jq -cn --arg e "$expect" --arg r "$r1" '{expect: $e, kind: "push", pr: 153, replay: $r}')" \
+  "$dir/outputs" || note "outputs: $(cat "$dir/outputs")"
+[ ! -e "$dir/out/replay.bundle" ] || note "a plan with no onto made a bundle"
 finish a-push-plan-records-its-tree
 
 h=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 jq -c --arg h "$h" '{prs:[.prs[0]]} | .prs[0] |= (.head=$h | .base={kind:"current"} |
   .pushes=[] | .ids=[{sha:$h,id:"a"}] | .words[0].about=$h |
   .verdicts |= map(.head=$h))' "$queue" >"$tmp/merge.json"
+bundle_heads() { git -C "$clone" bundle list-heads "$dir/out/replay.bundle" 2>/dev/null; }
+start
+jq -c --arg m "$m1" '. + {main: $m}' "$tmp/push.json" >"$tmp/push-onto.json"
+run push-onto STUB_SNAPSHOT_FILE="$tmp/push-onto.json"
+exits 0
+want_plan=$(jq -cn --arg e "$expect" --arg r "$r1" --arg m "$m1" \
+  '{expect: $e, kind: "push", onto: $m, pr: 153, replay: $r}')
+grep -qx "plan=$want_plan" "$dir/outputs" || note "outputs: $(cat "$dir/outputs")"
+[ "$(bundle_heads)" = "$r1 refs/land/replay" ] || note "the bundle's heads: $(bundle_heads)"
+git -C "$clone" bundle verify -q "$dir/out/replay.bundle" >/dev/null 2>&1 || note "the bundle does not verify on onto"
+{ git init -q --bare "$dir/empty.git" && ! git -C "$dir/empty.git" bundle verify -q "$dir/out/replay.bundle" \
+  >/dev/null 2>&1; } || note "the bundle carries onto too"
+finish a-push-plan-on-onto-bundles-only-the-replay
+
+start
+g commit -q --allow-empty -m M2
+m2=$(g rev-parse HEAD)
+g checkout -q --detach "$m1"
+for case in "aside:$m2" "unknown:$absent"; do
+  jq -c --arg m "${case#*:}" '. + {main: $m}' "$tmp/push.json" >"$tmp/push-off.json"
+  run "push-${case%%:*}" STUB_SNAPSHOT_FILE="$tmp/push-off.json"
+  exits 1
+  has "$decided"
+  [ ! -s "$dir/outputs" ] || note "${case%%:*}: a push off onto wrote outputs"
+  [ ! -e "$dir/out/replay.bundle" ] || note "${case%%:*}: a push off onto made a bundle"
+done
+finish a-replay-not-built-on-onto-is-not-handed-on
+
+rerun_run() {
+  printf '%s\n' "$1" >"$tmp/gate-run.json"
+  run "$2" STUB_SNAPSHOT_FILE="$tmp/rerun.json" STUB_GATE_RUN="$tmp/gate-run.json"
+}
+start
+jq -c '.prs[0].gate = "cancelled"' "$tmp/merge.json" >"$tmp/rerun.json"
+rerun_run "$(jq -cn --arg h "$h" '{id: 901, run_attempt: 2, status: "completed", conclusion: "cancelled", head_sha: $h}')" rerun
+exits 0
+grep -qx "plan=$(jq -cn --arg h "$h" '{head: $h, kind: "rerun", pr: 153, run: 901, attempt: 2}')" "$dir/outputs" \
+  || note "outputs: $(cat "$dir/outputs")"
+grep -qx 'pr=' "$dir/outputs" || note "a re-run handed on a merge"
+finish a-rerun-plan-names-the-run-and-the-attempt-it-read
+
+start
+for bad in '.status = "in_progress"' '.conclusion = "failure"' '.head_sha = $x' '.id = "901"' \
+  '.run_attempt = 0' 'del(.id)'; do
+  rerun_run "$(jq -cn --arg h "$h" --arg x "$absent" '{id: 901, run_attempt: 1, status: "completed",
+    conclusion: "cancelled", head_sha: $h} | '"$bad")" rerun-bad
+  exits 1
+  [ ! -s "$dir/outputs" ] || note "$bad: wrote outputs"
+done
+run rerun-unread STUB_SNAPSHOT_FILE="$tmp/rerun.json"
+exits 1
+[ ! -s "$dir/outputs" ] || note "an unread run wrote outputs"
+finish a-rerun-the-run-read-does-not-allow-is-not-handed-on
+
+start
+echo '{"prs":[]}' >"$tmp/idle.json"
+run idle STUB_SNAPSHOT_FILE="$tmp/idle.json"
+exits 0
+grep -qx 'plan=' "$dir/outputs" || note "outputs: $(cat "$dir/outputs")"
+finish an-idle-plan-hands-on-no-plan
+
+start
+"$real" land "$tmp/push-onto.json" >"$tmp/push-decision.json" || note "the push decision"
+for bad in '.plan.extra = 1' '.plan.expect = "aaa"' '.plan.kind = "close"' '.plan.pr = 0' \
+  '.plan.onto = "main"' '.plan = {kind: "idle", pr: 153}' '.plan.replay = ($r + "\nx")'; do
+  jq -c --arg r "$r1" "$bad" "$tmp/push-decision.json" >"$tmp/decision.json"
+  run bad-plan STUB_SNAPSHOT_FILE="$tmp/push-onto.json" STUB_DECISION="$tmp/decision.json"
+  exits 1
+  [ ! -s "$dir/outputs" ] || note "$bad: wrote outputs"
+done
+finish a-malformed-plan-is-not-handed-on
+
 read_comments='[[{"id":450,"user":{"login":"owner"},"created_at":"2026-11-14T08:00:00Z","updated_at":"2026-11-14T08:00:00Z","body":"/land"}]]'
 start
 run merge-outputs STUB_SNAPSHOT_FILE="$tmp/merge.json" STUB_MERGE_READS="$read_comments"
@@ -340,8 +424,9 @@ exits 0
 want_answers=$("$real" land-answers "$tmp/merge.json")
 digest=$("$root/.github/scripts/land-digest.sh" "$dir/out/reads/comments-153.json" \
   "$dir/out/reads/review-comments-153.json" "$dir/out/reads/reviews-153.json")
-[ "$(cat "$dir/outputs")" = "$(printf 'pr=153\nhead=%s\napproval=450\ndigest=%s\nrequires_spec=false\nanswers=%s\ncloses=[509]' \
-  "$h" "$digest" "$(jq -c .answers <<<"$want_answers")")" ] || note "outputs: $(cat "$dir/outputs")"
+[ "$(cat "$dir/outputs")" = "$(printf 'pr=153\nhead=%s\napproval=450\ndigest=%s\nrequires_spec=false\nanswers=%s\ncloses=[509]\nplan=%s' \
+  "$h" "$digest" "$(jq -c .answers <<<"$want_answers")" "$(jq -cn --arg h "$h" '{head: $h, kind: "merge", pr: 153}')")" ] \
+  || note "outputs: $(cat "$dir/outputs")"
 finish decide-outputs-on-a-merge-plan
 closes_are() {
   [ "$(sed -n 's/^closes=//p' "$dir/outputs")" = "$1" ] || note "closes: $(sed -n 's/^closes=//p' "$dir/outputs"), expected $1"
@@ -400,7 +485,8 @@ for file in "$tmp/queue.json" "$tmp/push.json"; do
   exits 0
   if grep -qx 'pr=' "$dir/outputs" && grep -qx 'head=' "$dir/outputs" && grep -qx 'approval=' "$dir/outputs" \
     && grep -qx 'digest=' "$dir/outputs" && grep -qx 'requires_spec=' "$dir/outputs" \
-    && grep -q '^answers=\[' "$dir/outputs" && grep -qx 'closes=' "$dir/outputs"; then :
+    && grep -q '^answers=\[' "$dir/outputs" && grep -qx 'closes=' "$dir/outputs" \
+    && grep -q '^plan={"expect":' "$dir/outputs"; then :
   else note "nonmerge handoff: $(cat "$dir/outputs")"; fi
 done
 finish no-merge-hands-nothing-to-apply
@@ -476,8 +562,10 @@ while IFS= read -r l; do
     || note "a gh call with a write flag: [$l]"
 done <<<"$gh_lines"
 ! grep -nwE 'curl|wget' "$script" || note "land-decide.sh names curl or wget"
-! grep -wE 'git' <<<"$joined" | grep -vE '^for tool in |git rev-parse --verify --quiet ' \
-  || note "land-decide.sh runs git other than rev-parse"
+git_calls=$(grep -vE '^for tool in ' <<<"$joined" | grep -oE '(^|[^[:alnum:]_.-])git [a-z][a-z-]*( [a-z-]+)?' \
+  | sed 's/^[^g]*//' | sort -u | paste -sd '|')
+[ "$git_calls" = 'git bundle create|git bundle list-heads|git merge-base --is-ancestor|git rev-parse --verify|git update-ref refs' ] \
+  || note "land-decide.sh runs git beyond reading and bundling the replay: $git_calls"
 bad_calls=$(grep -vxE 'api rate_limit --jq \.resources\.core\.remaining|api repos/owner/mitos/branches/main --jq \.commit\.sha|api repos/owner/mitos/issues/[1-9][0-9]*' "$calls")
 [ -z "$bad_calls" ] || note "the stub gh saw other calls:" "$bad_calls"
 [ -s "$calls" ] || note "the stub gh saw no call"

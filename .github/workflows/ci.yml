@@ -199,7 +199,7 @@ jobs:
 
       - name: The protection reader's key reads only administration, and it pairs with land's decide
         run: .github/scripts/land-protection.test.sh
-      - name: The merge re-reads and acts once at its planned head
+      - name: Land's apply re-reads, then makes the one pinned write its plan names
         run: .github/scripts/land-apply.test.sh
       - name: The land report answers each change once
         run: .github/scripts/land-report.test.sh

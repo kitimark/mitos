@@ -1,15 +1,92 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2016
+# Usage: land-apply.test.sh [--cases]
+#
+# Runs every case against land-apply.sh, then once per `mutant` line against an edited copy of it,
+# and fails when a copy passes every case. With --cases it runs the cases only.
 set -u
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
-script=$root/.github/scripts/land-apply.sh
+script=${LAND_APPLY_SH:-$root/.github/scripts/land-apply.sh}
 digester=$root/.github/scripts/land-digest.sh
 command -v jq >/dev/null 2>&1 || { echo "FAIL jq is not installed"; exit 1; }
-(cd "$root" && lake build mitos-gate >/dev/null) || { echo "FAIL lake build mitos-gate"; exit 1; }
-real=$root/.lake/build/bin/mitos-gate
+real=${LAND_APPLY_GATE:-}
+if [ -z "$real" ]; then
+  (cd "$root" && lake build mitos-gate >/dev/null) || { echo "FAIL lake build mitos-gate"; exit 1; }
+  real=$root/.lake/build/bin/mitos-gate
+fi
+real_git=$(command -v git) || { echo "FAIL git is not installed"; exit 1; }
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
+: >"$tmp/gitconfig"
+export GIT_CONFIG_GLOBAL=$tmp/gitconfig GIT_CONFIG_NOSYSTEM=1
+
+if [ "${1:-}" != --cases ]; then
+  "$0" --cases || exit 1
+  n=0 survived=0
+  jobs=$(nproc 2>/dev/null) && [[ $jobs =~ ^[1-9][0-9]*$ ]] || jobs=2
+  mutant() {
+    local copy
+    n=$((n + 1))
+    copy=$tmp/mutant-$n
+    mkdir -p "$copy"
+    printf '%s\n' "$1" >"$copy/name"
+    cp "$script" "$copy/land-apply.sh"
+    cp "$digester" "$copy/land-digest.sh"
+    sed -i -e "$2" "$copy/land-apply.sh"
+    if cmp -s "$copy/land-apply.sh" "$script"; then
+      echo unchanged >"$copy/result"
+      return
+    fi
+    while [ "$(jobs -rp | wc -l)" -ge "$jobs" ]; do wait -n; done
+    (
+      if LAND_APPLY_SH=$copy/land-apply.sh LAND_APPLY_GATE=$real "$0" --cases >"$copy/log" 2>&1; then
+        echo survived >"$copy/result"
+      else
+        echo killed >"$copy/result"
+      fi
+    ) &
+  }
+  in_push='/^push() {$/,/^}$/'
+  in_merge='/^merge() {$/,/^}$/'
+  in_rerun='/^rerun() {$/,/^}$/'
+  lease='"--force-with-lease=refs\/heads\/\$branch:\$expect"'
+  mutant "the lease is removed" "s/$lease //"
+  mutant "the push is a plain --force" "s/$lease/--force/"
+  mutant "the lease names no commit" "s/$lease/--force-with-lease/"
+  mutant "the lease is pinned to the live head" \
+    "s/$lease/\"--force-with-lease=refs\/heads\/\$branch:\$(git ls-remote \"\$url\" \"refs\/heads\/\$branch\" | cut -f1)\"/"
+  mutant "the push does not check main" "${in_push}s/^  main_is_onto\$/  :/"
+  mutant "the merge does not check main" "${in_merge}s/^  main_is_onto\$/  :/"
+  mutant "a push or a merge with no onto goes on" 's/^\[ "\$kind" = rerun \] || \[ -n "\$onto" \] || stop onto$/:/'
+  mutant "the bundle's head is not compared with the replay" \
+    's/^  \[ "\$(git -C "\$g" rev-parse -q --verify .refs\/land\/replay^{commit}.)" = "\$replay" \] || stop bundle$/  :/'
+  mutant "the replay need not be built on onto" \
+    's/^  git -C "\$g" merge-base --is-ancestor "\$onto" "\$replay" >\/dev\/null 2>&1 || stop bundle$/  :/'
+  mutant "the push does not read the pull request again" "${in_push}s/^  pull_is \"\$expect\"\$/  :/"
+  mutant "the push may name main" 's/ \&\& \[ "\$branch" != main \]//'
+  mutant "the push takes the read token" 's/git_as "\$LAND_APP_TOKEN" -C/git_as "$GH_TOKEN" -C/'
+  mutant "a second attempt writes" 's/^\[ "\${GITHUB_RUN_ATTEMPT:-}" = 1 \] || stop attempt$/:/'
+  mutant "an unknown plan is idle" 's/^\[ -n "\$kind" \] || stop input$/[ -n "$kind" ] || exit 0/'
+  mutant "the re-run ignores the attempt the snapshot read" 's/\.id == \$id and \.run_attempt == \$a$/.id == $id/'
+  mutant "the re-run ignores the state of the run" \
+    's/^    and \.status == "completed" and \.conclusion == "cancelled" and \.head_sha == \$h. "\$out\/run.json" \\$/    and .head_sha == $h'"'"' "$out\/run.json" \\/'
+  mutant "the re-run does not read the pull request again" "${in_rerun}s/^  pull_is \"\$head\"\$/  :/"
+  mutant "a failed push is green" 's/^  failed push$/  outcome '"'"'{kind: "failed", status: "push"}'"'"'/'
+  mutant "the merge is not pinned" 's/ -f "sha=\$head"//'
+  mutant "the switch does not stop a write" 's/^\[ "\${LAND_MERGE:-}" = on \] || stop off$/:/'
+  wait
+  for i in $(seq "$n"); do
+    case $(cat "$tmp/mutant-$i/result" 2>/dev/null) in
+      killed) echo "ok   mutant $i killed: $(cat "$tmp/mutant-$i/name")" ;;
+      unchanged) echo "FAIL mutant $i did not apply: $(cat "$tmp/mutant-$i/name")"; survived=1 ;;
+      *) echo "FAIL mutant $i survived: $(cat "$tmp/mutant-$i/name")"; survived=1 ;;
+    esac
+  done
+  echo "$n mutants"
+  exit "$survived"
+fi
+
 pass=0 fail=0
 ok() { echo "ok   $1"; pass=$((pass + 1)); }
 bad() {
@@ -25,9 +102,12 @@ finish() { if [ ${#problems[@]} = 0 ]; then ok "$1"; else bad "$1" "${problems[@
 
 head=1111111111111111111111111111111111111111
 main=2222222222222222222222222222222222222222
+onto=4444444444444444444444444444444444444444
+merge_plan=$(jq -cn --arg h "$head" --arg o "$onto" '{kind: "merge", pr: 153, head: $h, onto: $o}')
+rerun_plan=$(jq -cn --arg h "$head" '{kind: "rerun", pr: 153, head: $h, run: 901, attempt: 1}')
 mkdir -p "$tmp/bin" "$tmp/seed"
 jq -n --arg h "$head" '{number:153,state:"open",draft:false,merged:false,
-  head:{sha:$h,repo:{full_name:"owner/mitos"}},base:{ref:"main",repo:{full_name:"owner/mitos"}},
+  head:{sha:$h,ref:"feature",repo:{full_name:"owner/mitos"}},base:{ref:"main",repo:{full_name:"owner/mitos"}},
   labels:[{name:"spec-approved"}]}' >"$tmp/seed/pr.json"
 jq -n --arg h "$head" '[[{id:450,user:{login:"owner",id:7,type:"User"},
   performed_via_github_app:null,created_at:"2026-11-15T08:00:00Z",updated_at:"2026-11-15T08:00:00Z",
@@ -36,8 +116,50 @@ jq -n --arg h "$head" '[[{id:450,user:{login:"owner",id:7,type:"User"},
   updated_at:"2026-11-15T07:00:00Z",body:"prior report"}]]' >"$tmp/seed/comments.json"
 echo '[[{"id":460,"pull_request_review_id":470,"user":{"login":"reviewer"},"performed_via_github_app":null,"created_at":"2026-11-15T07:00:00Z","updated_at":"2026-11-15T07:00:00Z","body":"review comment"}]]' >"$tmp/seed/review-comments.json"
 echo '[[{"id":470,"user":{"login":"reviewer"},"performed_via_github_app":null,"state":"COMMENTED","commit_id":"1111111111111111111111111111111111111111","submitted_at":"2026-11-15T07:00:00Z","body":"review"}]]' >"$tmp/seed/reviews.json"
+jq -n --arg h "$head" '{id:901,run_attempt:1,status:"completed",conclusion:"cancelled",head_sha:$h}' \
+  >"$tmp/seed/run.json"
 base_digest=$("$digester" "$tmp/seed/comments.json" "$tmp/seed/review-comments.json" "$tmp/seed/reviews.json") \
   || { echo "FAIL seed digest"; exit 1; }
+
+tg() { "$real_git" -C "$1" -c user.name=test -c user.email=test@example.invalid -c commit.gpgsign=false "${@:2}"; }
+git_fixture() {
+  local w=$tmp/git/work t r2tree
+  mkdir -p "$w" "$tmp/bundles"
+  tg "$tmp/git" init -q --bare template.git
+  tg "$tmp/git/template.git" config uploadpack.allowAnySHA1InWant true
+  tg "$w" init -q -b main
+  echo base >"$w/base" && tg "$w" add base && tg "$w" commit -qm base
+  m0=$(tg "$w" rev-parse HEAD)
+  echo m1 >"$w/m" && tg "$w" add m && tg "$w" commit -qm main
+  m1=$(tg "$w" rev-parse HEAD)
+  tg "$w" checkout -q -b feature "$m0"
+  echo p >"$w/p" && tg "$w" add p && tg "$w" commit -qm feature
+  p=$(tg "$w" rev-parse HEAD)
+  echo q >"$w/q" && tg "$w" add q && tg "$w" commit -qm other
+  q=$(tg "$w" rev-parse HEAD)
+  tg "$w" push -q "$tmp/git/template.git" "$m1:refs/heads/main" "$p:refs/heads/feature" "$q:refs/heads/other"
+  t=$(tg "$w" merge-tree --write-tree "--merge-base=$m0" "$m1" "$p")
+  r=$(GIT_AUTHOR_DATE="1700000001 +0000" GIT_COMMITTER_DATE="1700000002 +0000" tg "$w" commit-tree "$t" -p "$m1" -m feature)
+  r2=$(GIT_AUTHOR_DATE="1700000003 +0000" GIT_COMMITTER_DATE="1700000004 +0000" tg "$w" commit-tree "$t" -p "$m1" -m "feature, again")
+  x=$(GIT_AUTHOR_DATE="1700000005 +0000" GIT_COMMITTER_DATE="1700000006 +0000" tg "$w" commit-tree "$t" -p "$r" -m child)
+  r2tree=$(tg "$w" rev-parse "$p^{tree}")
+  off=$(GIT_AUTHOR_DATE="1700000007 +0000" GIT_COMMITTER_DATE="1700000008 +0000" tg "$w" commit-tree "$r2tree" -p "$m0" -m "not on onto")
+  bundle_of good "$r" "^$m1"
+  bundle_of again "$r2" "^$m1"
+  bundle_of child "$x" "^$m1"
+  bundle_of off "$off"
+  bundle_of unknown "$r" "^$q"
+  head -c 300 "$tmp/bundles/good.bundle" >"$tmp/bundles/cut.bundle"
+}
+bundle_of() {
+  local name=$1 tip=$2
+  shift 2
+  tg "$tmp/git/work" update-ref refs/land/replay "$tip"
+  tg "$tmp/git/work" bundle create -q "$tmp/bundles/$name.bundle" refs/land/replay "$@"
+}
+git_fixture
+push_plan=$(jq -cn --arg e "$p" --arg r "$r" --arg o "$m1" '{kind: "push", pr: 153, expect: $e, replay: $r, onto: $o}')
+jq --arg h "$p" '.head.sha = $h' "$tmp/seed/pr.json" >"$tmp/seed/push-pr.json"
 
 cat >"$tmp/bin/gh" <<'STUB'
 #!/usr/bin/env bash
@@ -52,13 +174,15 @@ case "$*" in
       touch "$STUB_DIR/read-back"
       route=after
     fi ;;
+  'api repos/owner/mitos/branches/main') route=main ;;
+  'api repos/owner/mitos/actions/runs/901') route=run ;;
   'api --paginate --slurp repos/owner/mitos/issues/153/comments?per_page=100') route=comments ;;
   'api --paginate --slurp repos/owner/mitos/pulls/153/comments?per_page=100') route=review-comments ;;
   'api --paginate --slurp repos/owner/mitos/pulls/153/reviews?per_page=100') route=reviews ;;
   "api -X PUT repos/owner/mitos/pulls/153/merge -f merge_method=rebase -f sha=$STUB_HEAD")
     [ ! -e "$STUB_DIR/put" ] || exit 64
     touch "$STUB_DIR/put"
-    for route in pr comments review-comments reviews; do
+    for route in pr comments review-comments reviews main; do
       [ -e "$STUB_DIR/read-$route" ] || { echo "merge before $route" >&2; exit 64; }
     done
     case ${STUB_MERGE:-merged} in
@@ -69,6 +193,17 @@ case "$*" in
       *) printf 'gh: refused (HTTP %s)\n' "$STUB_MERGE" >&2; exit 1 ;;
     esac
     exit 0 ;;
+  'api -X POST repos/owner/mitos/actions/runs/901/rerun-failed-jobs')
+    [ ! -e "$STUB_DIR/post" ] || exit 64
+    touch "$STUB_DIR/post"
+    for route in pr run; do
+      [ -e "$STUB_DIR/read-$route" ] || { echo "re-run before $route" >&2; exit 64; }
+    done
+    case ${STUB_RERUN:-201} in
+      201) exit 0 ;;
+      lost) echo 'connection closed' >&2; exit 1 ;;
+      *) printf 'gh: refused (HTTP %s)\n' "$STUB_RERUN" >&2; exit 1 ;;
+    esac ;;
   *) echo "unexpected call: $*" >&2; exit 64 ;;
 esac
 if [ "$route" != after ]; then
@@ -77,6 +212,7 @@ if [ "$route" != after ]; then
 fi
 [ "${STUB_FAIL:-}" != "$route" ] || { echo "read failed" >&2; exit 1; }
 if [ "${STUB_JUNK:-}" = "$route" ]; then echo 'not JSON'; exit 0; fi
+if [ "$route" = main ]; then jq -cn --arg m "$STUB_LIVE_MAIN" '{commit:{sha:$m}}'; exit 0; fi
 cat "$STUB_DIR/reads/$route.json"
 if [ "$route" = reviews ] && [ "${STUB_LATE_HOLD:-}" = 1 ]; then
   jq '.[0] += [.[0][0] | .id=499 | .body="/hold"
@@ -85,16 +221,29 @@ if [ "$route" = reviews ] && [ "${STUB_LATE_HOLD:-}" = 1 ]; then
   mv "$STUB_DIR/late-hold.json" "$STUB_DIR/reads/comments.json"
 fi
 STUB
-chmod +x "$tmp/bin/gh"
+cat >"$tmp/bin/git" <<'STUB'
+#!/usr/bin/env bash
+printf '%s|%s\n' "${LAND_GIT_TOKEN:-}" "$*" >>"$STUB_DIR/git-calls"
+exec "$REAL_GIT" "$@"
+STUB
+chmod +x "$tmp/bin/gh" "$tmp/bin/git"
 
 prepare() {
   dir=$tmp/runs/$1
   rm -rf "$dir"
-  mkdir -p "$dir/reads"
+  mkdir -p "$dir/reads" "$dir/replay" "$dir/remote/owner"
   cp "$tmp/seed/"*.json "$dir/reads/"
   jq --arg m "$main" '.merged=true | .merge_commit_sha=$m' "$dir/reads/pr.json" >"$dir/reads/after.json"
+  cp -R "$tmp/git/template.git" "$dir/remote/owner/mitos.git"
+  printf '[url "file://%s/"]\n\tinsteadOf = https://github.com/\n' "$dir/remote" >"$dir/gitconfig"
   : >"$dir/calls"
   : >"$dir/requests"
+  : >"$dir/git-calls"
+}
+prepare_push() {
+  prepare "$1"
+  cp "$tmp/seed/push-pr.json" "$dir/reads/pr.json"
+  cp "$tmp/bundles/${2:-good}.bundle" "$dir/replay/replay.bundle"
 }
 change() {
   local file=$1 filter=$2
@@ -105,15 +254,23 @@ digest_now() { "$digester" "$dir/reads/comments.json" "$dir/reads/review-comment
 run() {
   code=0
   env -u LAND_DIGEST_SCRIPT PATH="$tmp/bin:$PATH" STUB_DIR="$dir" STUB_HEAD="$head" STUB_MAIN="$main" \
-    STUB_FAIL= STUB_JUNK= STUB_LATE_HOLD= STUB_MERGE=merged LAND_MERGE=on GITHUB_RUN_ATTEMPT=1 \
-    GITHUB_REPOSITORY_OWNER=owner GITHUB_REPOSITORY_OWNER_ID=7 GH_TOKEN=read-token \
-    LAND_MERGE_TOKEN=merge-token-secret LAND_PR=153 LAND_HEAD="$head" LAND_APPROVAL=450 \
-    LAND_DIGEST="$base_digest" LAND_REQUIRES_SPEC=false GITHUB_OUTPUT="$dir/output" "$@" \
-    "$script" owner/mitos "$dir/out" >"$dir/stdout" 2>"$dir/stderr" || code=$?
+    STUB_LIVE_MAIN="$onto" STUB_FAIL= STUB_JUNK= STUB_LATE_HOLD= STUB_MERGE=merged STUB_RERUN=201 \
+    REAL_GIT="$real_git" GIT_CONFIG_GLOBAL="$dir/gitconfig" GIT_CONFIG_NOSYSTEM=1 LAND_MERGE=on \
+    GITHUB_RUN_ATTEMPT=1 GITHUB_REPOSITORY_OWNER=owner GITHUB_REPOSITORY_OWNER_ID=7 GH_TOKEN=read-token \
+    LAND_APP_TOKEN=app-token-secret LAND_PLAN="$merge_plan" LAND_PR=153 LAND_HEAD="$head" \
+    LAND_APPROVAL=450 LAND_DIGEST="$base_digest" LAND_REQUIRES_SPEC=false GITHUB_OUTPUT="$dir/output" \
+    "$@" "$script" owner/mitos "$dir/out" "$dir/replay" >"$dir/stdout" 2>"$dir/stderr" || code=$?
+}
+push_run() {
+  run LAND_PLAN="$push_plan" STUB_LIVE_MAIN="$m1" LAND_PR= LAND_HEAD= LAND_APPROVAL= LAND_DIGEST= \
+    LAND_REQUIRES_SPEC= "$@"
+}
+rerun_run() {
+  run LAND_PLAN="$rerun_plan" LAND_PR= LAND_HEAD= LAND_APPROVAL= LAND_DIGEST= LAND_REQUIRES_SPEC= "$@"
 }
 exits() { [ "$code" = "$1" ] || note "exit $code, expected $1" "$(cat "$dir/stderr")"; }
 outcome() {
-  exits 0
+  exits "${2:-0}"
   local expected=$1 actual
   actual=$(cat "$dir/out/outcome.json" 2>/dev/null)
   [ "$(wc -l <"$dir/out/outcome.json" 2>/dev/null)" = 1 ] || note "outcome is not one line"
@@ -121,13 +278,26 @@ outcome() {
     || note "outcome $actual, expected $expected"
   [ "$(cat "$dir/output" 2>/dev/null)" = "outcome=$actual" ] || note "output does not carry the outcome"
 }
-stopped() { outcome "{\"kind\":\"stopped\",\"why\":\"$1\"}"; no_put; }
-no_put() { [ ! -e "$dir/put" ] || note "a stopped run sent PUT"; }
-no_call() { [ ! -s "$dir/calls" ] || note "unexpected calls: $(cat "$dir/calls")"; }
+stopped() { outcome "{\"kind\":\"stopped\",\"why\":\"$1\"}"; no_write; }
+no_write() {
+  [ ! -e "$dir/put" ] || note "a stopped run sent PUT"
+  [ ! -e "$dir/post" ] || note "a stopped run sent POST"
+  ! grep -q '| *push' "$dir/git-calls" || note "a stopped run pushed"
+}
+no_call() {
+  [ ! -s "$dir/calls" ] || note "unexpected calls: $(cat "$dir/calls")"
+  [ ! -s "$dir/git-calls" ] || note "unexpected git calls: $(cat "$dir/git-calls")"
+}
 one_put() {
   [ "$(jq -s '[.[] | select(.args[1] == "-X" and .args[2] == "PUT")] | length' "$dir/requests")" = 1 ] \
     || note "PUT was not sent exactly once"
 }
+branch_is() {
+  local now
+  now=$("$real_git" -C "$dir/remote/owner/mitos.git" rev-parse --verify -q refs/heads/feature)
+  [ "$now" = "$1" ] || note "the remote branch is at $now, expected $1"
+}
+pushes() { grep -c '^[^|]*|.* push ' "$dir/git-calls"; }
 
 start
 prepare merged
@@ -139,27 +309,33 @@ want_calls=$(printf '%s\n' \
   'read-token|api --paginate --slurp repos/owner/mitos/issues/153/comments?per_page=100' \
   'read-token|api --paginate --slurp repos/owner/mitos/pulls/153/comments?per_page=100' \
   'read-token|api --paginate --slurp repos/owner/mitos/pulls/153/reviews?per_page=100' \
-  "merge-token-secret|api -X PUT repos/owner/mitos/pulls/153/merge -f merge_method=rebase -f sha=$head")
+  'read-token|api repos/owner/mitos/branches/main' \
+  "app-token-secret|api -X PUT repos/owner/mitos/pulls/153/merge -f merge_method=rebase -f sha=$head")
 [ "$(cat "$dir/calls")" = "$want_calls" ] || note "calls: $(cat "$dir/calls")"
-finish merges-once-pinned-to-the-head
+[ ! -s "$dir/git-calls" ] || note "a merge called git: $(cat "$dir/git-calls")"
+finish merges-once-pinned-to-the-head-and-onto
 
 start
 for value in off ON true 'on ' ''; do
-  prepare "off-${value// /_}"
-  run LAND_MERGE="$value"
-  stopped off
-  no_call
+  for plan in "$merge_plan" "$push_plan" "$rerun_plan"; do
+    prepare "off-${value// /_}"
+    run LAND_MERGE="$value" LAND_PLAN="$plan"
+    stopped off
+    no_call
+  done
 done
-finish the-switch-off-calls-nothing
+finish the-switch-off-writes-nothing
 
 start
 for value in 2 0 01 ''; do
-  prepare "attempt-$value"
-  run GITHUB_RUN_ATTEMPT="$value"
-  stopped attempt
-  no_call
+  for plan in "$merge_plan" "$push_plan" "$rerun_plan"; do
+    prepare "attempt-$value"
+    run GITHUB_RUN_ATTEMPT="$value" LAND_PLAN="$plan"
+    stopped attempt
+    no_call
+  done
 done
-finish a-second-attempt-calls-nothing
+finish a-second-attempt-writes-nothing
 
 start
 prepare no-plan
@@ -169,15 +345,42 @@ no_call
 finish no-merge-plan-calls-nothing
 
 start
-for value in LAND_PR=012 LAND_PR=12345678 LAND_HEAD=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA \
-  LAND_HEAD=abc LAND_APPROVAL=0 LAND_DIGEST=abc GITHUB_REPOSITORY_OWNER_ID=no \
-  GH_TOKEN= LAND_MERGE_TOKEN= LAND_REQUIRES_SPEC= LAND_REQUIRES_SPEC=True LAND_REQUIRES_SPEC=0; do
+for value in LAND_PR=012 LAND_PR=12345678 LAND_PR=154 LAND_HEAD=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA \
+  LAND_HEAD=abc LAND_HEAD=3333333333333333333333333333333333333333 LAND_APPROVAL=0 LAND_DIGEST=abc \
+  GITHUB_REPOSITORY_OWNER_ID=no GH_TOKEN= LAND_APP_TOKEN= LAND_REQUIRES_SPEC= LAND_REQUIRES_SPEC=True \
+  LAND_REQUIRES_SPEC=0; do
   prepare "input-${value%%=*}-${value#*=}"
   run "$value"
   stopped input
   no_call
 done
 finish bad-input-calls-nothing
+
+start
+for plan in '' 'null' '[]' '"merge"' 'not JSON' '{"kind":"idle"}' '{"kind":"other","pr":153}' \
+  "$(jq -c '.kind = "squash"' <<<"$merge_plan")" "$(jq -c '. + {extra: 1}' <<<"$merge_plan")" \
+  "$(jq -c '.pr = 0' <<<"$merge_plan")" "$(jq -c '.pr = "153"' <<<"$merge_plan")" \
+  "$(jq -c '.pr = 12345678' <<<"$merge_plan")" "$(jq -c '.onto = "abc"' <<<"$merge_plan")" \
+  "$(jq -c 'del(.head)' <<<"$merge_plan")" "$(jq -c '.expect = "abc"' <<<"$push_plan")" \
+  "$(jq -c 'del(.replay)' <<<"$push_plan")" "$(jq -c '. + {head: .expect}' <<<"$push_plan")" \
+  "$(jq -c '.run = 0' <<<"$rerun_plan")" "$(jq -c '.attempt = "1"' <<<"$rerun_plan")" \
+  "$(jq -c 'del(.attempt)' <<<"$rerun_plan")" "$(jq -c '. + {onto: .head}' <<<"$rerun_plan")"; do
+  prepare plan
+  run LAND_PLAN="$plan"
+  stopped input
+  no_call
+done
+finish a-plan-that-is-no-write-stops-before-any-call
+
+start
+for plan in "$(jq -c 'del(.onto)' <<<"$merge_plan")" "$(jq -c 'del(.onto)' <<<"$push_plan")"; do
+  prepare no-onto
+  [ "$(jq -r .kind <<<"$plan")" = merge ] || cp "$tmp/bundles/good.bundle" "$dir/replay/replay.bundle"
+  run LAND_PLAN="$plan" STUB_LIVE_MAIN="$m1"
+  stopped onto
+  no_call
+done
+finish a-push-or-merge-with-no-onto-is-refused
 
 while IFS='|' read -r name filter; do
   start
@@ -230,7 +433,7 @@ a-duplicate-approval-stops|.[0] += [.[0][0]]
 CASES
 
 start
-for route in pr comments review-comments reviews; do
+for route in pr comments review-comments reviews main; do
   prepare "failed-$route"
   run STUB_FAIL="$route"
   stopped read
@@ -239,6 +442,13 @@ for route in pr comments review-comments reviews; do
   if [ "$route" = pr ]; then stopped pr; else stopped read; fi
 done
 finish a-failed-read-stops
+
+start
+prepare merge-main-moved
+run STUB_LIVE_MAIN="$main"
+stopped main
+grep -qF 'api repos/owner/mitos/branches/main' "$dir/calls" || note "main was not read again"
+finish a-merge-stops-when-main-moved
 
 start
 for labels in '[]' 'null' '["spec-approved"]' '[{"name":"Spec-Approved"}]'; do
@@ -302,7 +512,7 @@ for answer in merged open moved malformed unread; do
     outcome '{"kind":"failed","status":"none"}'
   fi
   one_put
-  [ "$(wc -l <"$dir/calls")" = 6 ] || note "$answer did not read back once"
+  [ "$(wc -l <"$dir/calls")" = 7 ] || note "$answer did not read back once"
   [ -e "$dir/read-back" ] || note "$answer did not read back"
 done
 finish a-lost-answer-reads-once
@@ -316,30 +526,211 @@ jq -e 'any(.[][]; .body == "/hold")' "$dir/reads/comments.json" >/dev/null \
   || note "the later hold was not injected"
 jq -e 'all(.[][]; .body != "/hold")' "$dir/out/comments.json" >/dev/null \
   || note "a hold after the cutoff was read"
-[ "$(wc -l <"$dir/calls")" = 5 ] || note "the last conversation read was not the cutoff"
+[ "$(wc -l <"$dir/calls")" = 6 ] || note "the last conversation read was not the cutoff"
 finish a-hold-after-the-last-conversation-read-is-outside-the-cutoff
+
+start
+prepare_push pushed
+push_run
+outcome "{\"kind\":\"pushed\",\"head\":\"$r\"}"
+branch_is "$r"
+want_calls=$(printf '%s\n' 'read-token|api repos/owner/mitos/pulls/153' 'read-token|api repos/owner/mitos/branches/main')
+[ "$(cat "$dir/calls")" = "$want_calls" ] || note "calls: $(cat "$dir/calls")"
+[ "$(pushes)" = 1 ] || note "the push was not made exactly once"
+grep -qF -- "push --porcelain --no-verify --force-with-lease=refs/heads/feature:$p https://github.com/owner/mitos.git $r:refs/heads/feature" \
+  "$dir/git-calls" || note "the push is not the pinned one: $(grep ' push ' "$dir/git-calls")"
+grep -qF -- "fetch -q --no-tags --depth=1 https://github.com/owner/mitos.git $m1" "$dir/git-calls" \
+  || note "onto was not fetched: $(cat "$dir/git-calls")"
+[ "$(sed -n '/ push /=' "$dir/git-calls")" = "$(wc -l <"$dir/git-calls")" ] || note "the push is not the last git call"
+finish push-uses-pinned-lease
+
+start
+prepare_push push-main-moved
+push_run STUB_LIVE_MAIN="$q"
+stopped main
+branch_is "$p"
+prepare_push push-main-unread
+push_run STUB_FAIL=main
+stopped read
+branch_is "$p"
+finish push-stops-when-main-moved
+
+start
+prepare_push lease-first
+remote=$dir/remote
+push_run
+outcome "{\"kind\":\"pushed\",\"head\":\"$r\"}"
+prepare_push lease-same
+rm -rf "$dir/remote" && cp -R "$remote" "$dir/remote"
+push_run
+outcome "{\"kind\":\"pushed\",\"head\":\"$r\"}"
+branch_is "$r"
+prepare_push lease-second again
+rm -rf "$dir/remote" && cp -R "$remote" "$dir/remote"
+push_run LAND_PLAN="$(jq -c --arg r "$r2" '.replay = $r' <<<"$push_plan")"
+outcome '{"kind":"refused","status":"lease"}'
+branch_is "$r"
+finish second-push-from-one-read-is-refused
+
+start
+prepare_push moved-branch
+"$real_git" -C "$dir/remote/owner/mitos.git" update-ref refs/heads/feature "$q"
+push_run
+outcome '{"kind":"refused","status":"lease"}'
+branch_is "$q"
+finish a-branch-moved-after-the-read-is-refused-by-the-lease
+
+start
+for bundle in child unknown cut; do
+  prepare_push "bundle-$bundle" "$bundle"
+  push_run
+  stopped bundle
+  branch_is "$p"
+done
+prepare_push bundle-missing
+rm "$dir/replay/replay.bundle"
+push_run
+stopped bundle
+branch_is "$p"
+prepare_push bundle-off off
+push_run LAND_PLAN="$(jq -c --arg r "$off" '.replay = $r' <<<"$push_plan")"
+stopped bundle
+branch_is "$p"
+finish a-bundle-that-is-not-the-replay-on-onto-stops
+
+while IFS='|' read -r name filter; do
+  start
+  prepare_push "push-$name"
+  change pr "$filter"
+  push_run
+  stopped pr
+  branch_is "$p"
+  finish "push-$name"
+done <<'CASES'
+reads-the-pull-request-again|.head.sha="3333333333333333333333333333333333333333"
+of-a-closed-pull-request-stops|.state="closed"
+of-a-draft-stops|.draft=true
+of-a-fork-stops|.head.repo.full_name="outsider/mitos"
+to-another-base-stops|.base.ref="other"
+to-main-stops|.head.ref="main"
+to-a-bad-branch-name-stops|.head.ref="bad..name"
+to-no-branch-stops|del(.head.ref)
+CASES
+
+start
+prepare_push onto-unfetched
+push_run LAND_PLAN="$(jq -c '.onto = "5555555555555555555555555555555555555555"' <<<"$push_plan")" \
+  STUB_LIVE_MAIN=5555555555555555555555555555555555555555
+stopped read
+branch_is "$p"
+prepare_push push-pr-unread
+push_run STUB_FAIL=pr
+stopped read
+finish a-failed-read-before-a-push-stops
+
+start
+prepare_push push-rejected
+printf '#!/bin/sh\necho declined >&2\nexit 1\n' >"$dir/remote/owner/mitos.git/hooks/pre-receive"
+chmod +x "$dir/remote/owner/mitos.git/hooks/pre-receive"
+push_run
+outcome '{"kind":"failed","status":"push"}' 1
+branch_is "$p"
+finish a-failed-push-is-red
+
+start
+prepare rerun
+rerun_run
+outcome '{"kind":"rerun","run":"901"}'
+want_calls=$(printf '%s\n' 'read-token|api repos/owner/mitos/pulls/153' \
+  'read-token|api repos/owner/mitos/actions/runs/901' \
+  'read-token|api -X POST repos/owner/mitos/actions/runs/901/rerun-failed-jobs')
+[ "$(cat "$dir/calls")" = "$want_calls" ] || note "calls: $(cat "$dir/calls")"
+[ ! -s "$dir/git-calls" ] || note "a re-run called git"
+finish reruns-the-cancelled-attempt-the-snapshot-read
+
+while IFS='|' read -r name filter; do
+  start
+  prepare "rerun-$name"
+  change run "$filter"
+  rerun_run
+  stopped run
+  finish "a-rerun-$name"
+done <<'CASES'
+of-a-later-attempt-stops|.run_attempt=2
+of-a-running-run-stops|.status="in_progress" | .conclusion=null
+of-a-run-that-did-not-cancel-stops|.conclusion="failure"
+of-a-run-at-another-head-stops|.head_sha="3333333333333333333333333333333333333333"
+of-another-run-stops|.id=902
+CASES
+
+start
+prepare rerun-moved
+change pr '.head.sha="3333333333333333333333333333333333333333"'
+rerun_run
+stopped pr
+for route in pr run; do
+  prepare "rerun-unread-$route"
+  rerun_run STUB_FAIL="$route"
+  stopped read
+done
+prepare rerun-junk-run
+rerun_run STUB_JUNK=run
+stopped run
+finish a-rerun-reads-the-pull-request-and-the-run-again
+
+start
+for status in 403 409 500 lost; do
+  prepare "rerun-failed-$status"
+  rerun_run STUB_RERUN="$status"
+  if [ "$status" = lost ]; then outcome '{"kind":"failed","status":"none"}' 1
+  else outcome "{\"kind\":\"failed\",\"status\":\"$status\"}" 1; fi
+done
+finish a-failed-rerun-is-red
 
 start
 while IFS= read -r request; do
   jq -e '(if .args[1] == "-X" and .args[2] == "PUT"
-    then .token == "merge-token-secret" else .token == "read-token" end)
-    and all(.args[]; contains("merge-token-secret") | not)' <<<"$request" >/dev/null \
+    then .token == "app-token-secret" else .token == "read-token" end)
+    and all(.args[]; contains("app-token-secret") | not)' <<<"$request" >/dev/null \
     || note "token outside the merge request: $request"
 done < <(cat "$tmp/runs/"*/requests)
-if grep -rlF --exclude-dir=reads --include='*.json' --include=output --include=stdout \
-  --include=stderr 'merge-token-secret' "$tmp/runs"; then
-  note "the merge token reached an output or saved response"
+while IFS='|' read -r token args; do
+  case $token in
+    app-token-secret) [[ $args == *" push "* ]] || note "the app token reached git $args" ;;
+    read-token) [[ $args == *" fetch -q --no-tags --depth=1 "* ]] || note "the read token reached git $args" ;;
+    '') [[ $args != *" push "* && $args != *"--depth=1"* ]] || note "git went out with no token: $args" ;;
+    *) note "git saw the token $token" ;;
+  esac
+  [[ $args != *token-secret* && $args != *read-token* ]] || note "a token is in git's arguments: $args"
+done < <(cat "$tmp/runs/"*/git-calls)
+if grep -rlF --exclude-dir=reads --exclude-dir=remote --exclude=calls --exclude=requests \
+  --exclude=git-calls 'app-token-secret' "$tmp/runs"; then
+  note "the app token reached an output or saved response"
 elif [ "$?" != 1 ]; then
-  note "the merge token search failed"
+  note "the app token search failed"
 fi
-finish the-app-token-only-merges
+finish the-app-token-only-pushes-and-merges
+
+start
+helper=$(sed -n 's/^[^|]*|-c credential.helper= -c credential.helper=\(.*\) -C .* push .*$/\1/p' \
+  "$tmp/runs/pushed/git-calls")
+[ -n "$helper" ] || note "no credential helper on the push"
+given=$(printf 'protocol=https\nhost=github.com\npath=owner/mitos.git\n\n' | LAND_GIT_TOKEN=tok-1 \
+  GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 "$real_git" -c credential.helper= \
+  -c "credential.helper=$helper" credential fill 2>&1)
+{ grep -qx 'username=x-access-token' <<<"$given" && grep -qx 'password=tok-1' <<<"$given"; } \
+  || note "the helper gave: $given"
+finish the-credential-helper-hands-git-the-token
 
 start
 joined=$(sed -e ':a' -e '/\\$/N; s/\\\n//; ta' "$script")
 calls=$(grep -E '(^|[[:space:]])gh api' <<<"$joined")
 [ "$(grep -cE 'timeout -k 5 120 gh api' <<<"$calls")" = "$(wc -l <<<"$calls")" ] \
   || note "a call has no timeout"
-[ "$(wc -l <<<"$calls")" = 3 ] || note "unexpected gh call sites: $calls"
+[ "$(wc -l <<<"$calls")" = 4 ] || note "unexpected gh call sites: $calls"
+[ "$(grep -cE '(^|[[:space:]])git_as "' <<<"$joined")" = 2 ] || note "unexpected git network call sites"
+grep -qE '^  LAND_GIT_TOKEN=\$token GIT_TERMINAL_PROMPT=0 timeout -k 5 120 git ' <<<"$joined" \
+  || note "the git network call has no timeout"
 finish every-call-has-a-timeout
 
 start
@@ -390,7 +781,8 @@ finish alternate-merge-routes-and-scan-errors-are-refused
 
 start
 "$real" workflow pins "$root" || note "decoded workflow authority pins were refused"
-finish holds-the-key-only-to-merge
+finish holds-the-key-only-to-push-and-merge
+
 
 mkdir -p "$tmp/live305"
 cat >"$tmp/live305/comments.json" <<'JSON'
@@ -479,6 +871,7 @@ first=$(cat "$dir/digest")
 digest_file || note "same shell text failed a second time"
 [ "$(cat "$dir/digest")" = "$first" ] || note "the same body changed digest"
 finish digest-shell-text-and-newlines-are-data
+
 
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]
