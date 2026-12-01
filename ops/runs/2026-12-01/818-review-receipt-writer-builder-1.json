@@ -1,0 +1,1 @@
+{"task":"818-review-receipt-writer","role":"builder","model":"unknown","attempt":1,"iterations":3,"wall_min":8,"tokens":null,"errors_by_kind":{},"lint_hits":[],"escalations":[],"outcome":"in-review","note":"Implement the isolated review receipt adapter against the pinned #839 contract. Use the real Lean CLI with GitHub-shaped fixture calls only."}
