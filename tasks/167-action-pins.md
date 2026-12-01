@@ -27,7 +27,7 @@ types: a third-party value is `owner/repo[/path]@<40 lowercase hex> # vX.Y.Z`. A
 statements: none
 library: none applies: the Lean edits replace action-pin string literals, and no library declares those commits
 reuse: the run-log step's `BASE_REF` and `git merge-base` for the pull-request lookup. Dependabot's own comment form.
-fixtures: an unpinned `@v4` tree, a short SHA, a missing comment, an uppercase SHA, a Docker ref, quotes, a missing tag, a wrong SHA with a right comment, a lightweight tag, an annotated tag, a sub-path action.
+fixtures: an unpinned `@v4` tree, a short SHA, a missing comment, an uppercase SHA, a Docker ref, quotes, a missing tag, a wrong SHA with a right comment, a lightweight tag, an annotated tag, a sub-path action, a local path with one capital letter in `github` or `actions`.
 cut_line: pin the lines, enforce the grammar on every `gate` run, resolve changed lines on a pull request, and add the Dependabot config. No change to permissions, cache keys, or the updater's rebase behavior.
 deferrals: treating `dependabot[bot]` as one of ours in `watch-github.sh` stays an owner `.claude/` call. Nightly's dispatch on the branch is extra cover, not a merge condition. zizmor stays with its own issue.
 owner_decisions: monthly rather than none. The review left that call open and the task asks for Dependabot, so the schedule is the monthly group from the agreed design, not the body's weekly auto-rebase. `rebase-strategy: disabled` keeps `rebase-prs.sh` as the only rebaser. No assignees.

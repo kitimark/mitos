@@ -210,6 +210,8 @@ self_test() {
   expect_fail no_space "      - uses: actions/checkout@${sha} #v7.0.1" '#v7.0.1'
   expect_fail trail_space "      - uses: actions/checkout@${sha} # v7.0.1 " '# v7.0.1 '
   expect_fail github_case '      - uses: ./.GitHub/Actions/setup' './.GitHub/Actions/setup'
+  expect_fail github_g '      - uses: ./.Github/actions/setup' './.Github/actions/setup'
+  expect_fail github_a '      - uses: ./.github/Actions/setup' './.github/Actions/setup'
   expect_fail backslash ' - run: echo \
  - uses: actions/checkout@v4' 'actions/checkout@v4'
   expect_fail_raw no_newline '.github/workflows/t.yml' 'actions/checkout@v4' ' - uses: actions/checkout@v4'

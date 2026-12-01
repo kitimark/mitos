@@ -131,6 +131,10 @@ refuse_spelling trail-space '.github/workflows/t.yml' \
   "      - uses: actions/checkout@${sha} # v7.0.1 " '# v7.0.1 '
 refuse_spelling github-case '.github/workflows/t.yml' \
   '      - uses: ./.GitHub/Actions/setup' './.GitHub/Actions/setup'
+refuse_spelling github-g '.github/workflows/t.yml' \
+  '      - uses: ./.Github/actions/setup' './.Github/actions/setup'
+refuse_spelling github-a '.github/workflows/t.yml' \
+  '      - uses: ./.github/Actions/setup' './.github/Actions/setup'
 refuse_spelling backslash '.github/workflows/t.yml' ' - run: echo \
  - uses: actions/checkout@v4' 'actions/checkout@v4'
 refuse_spelling dot-owner '.github/workflows/t.yml' \
