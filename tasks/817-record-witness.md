@@ -2,7 +2,7 @@
 
 goal: Record a known app's author or verdict and the owner's typed land or hold word on the named commit.
 statement: OnlyTheWitnessWrites, FactIsOnItsCommit, WitnessRoundTrip, WitnessOnlyKnownApps, WitnessFits, RowCapRefuses
-touches: docs/process.md, gate/Main.lean, gate/MitosGate/Ledger.lean, gate/MitosGate/Ledger/Witness.lean, gate/MitosGate/LedgerCli.lean, gate/MitosGate/Workflow/RecordPins.lean, gate/MitosGate/Workflow/AppTokenPins.lean, gate/MitosGate/Workflow/CiPins.lean, gate/MitosGate/Workflow/Pins.lean, gate/app-token-input-contract.sh, gate/app-token-input-contract.test.cjs, .github/workflows/record.yml, .github/workflows/ci.yml, .github/scripts/record-read.py, .github/scripts/record-write.sh, .github/scripts/record-write.test.sh, .github/scripts/record-fixtures.py, .github/scripts/app-token.test.sh, this file, ops/runs/
+touches: gate/lake-no-cache-check.py, docs/process.md, gate/Main.lean, gate/MitosGate/Ledger.lean, gate/MitosGate/Ledger/Witness.lean, gate/MitosGate/LedgerCli.lean, gate/MitosGate/Workflow/RecordPins.lean, gate/MitosGate/Workflow/AppTokenPins.lean, gate/MitosGate/Workflow/CiPins.lean, gate/MitosGate/Workflow/Pins.lean, gate/app-token-input-contract.sh, gate/app-token-input-contract.test.cjs, .github/workflows/record.yml, .github/workflows/ci.yml, .github/scripts/record-read.py, .github/scripts/record-write.sh, .github/scripts/record-write.test.sh, .github/scripts/record-fixtures.py, .github/scripts/app-token.test.sh, this file, ops/runs/
 checks: lake build, imports, lock, kernel audit, workflow pins, isolated record fixture suite, app token input contract, core check, paranoid comparator, run log, pre-PR review
 
 ## Design
