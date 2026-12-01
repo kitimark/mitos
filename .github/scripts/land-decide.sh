@@ -136,19 +136,16 @@ written_plan() {
     def id: type == "number" and . >= 1 and floor == .;
     .plan | select(type == "object" and (.pr == null or (.pr | id))
       and ((.kind == "idle" and keys == ["kind"])
-        or (.kind == "push" and (keys - ["onto"]) == ["expect", "kind", "pr", "replay"]
-          and (.expect | sha) and (.replay | sha) and ((has("onto") | not) or (.onto | sha)))
-        or (.kind == "merge" and (keys - ["onto"]) == ["head", "kind", "pr"] and (.head | sha)
-          and ((has("onto") | not) or (.onto | sha)))
+        or (.kind == "push" and keys == ["expect", "kind", "onto", "pr", "replay"]
+          and (.expect | sha) and (.replay | sha) and (.onto | sha))
+        or (.kind == "merge" and keys == ["head", "kind", "onto", "pr"] and (.head | sha)
+          and (.onto | sha))
         or (.kind == "rerun" and keys == ["head", "kind", "pr"] and (.head | sha))))' \
     "$out/decision.json" 2>/dev/null) || return 1
   pr=$(jq -r '.pr // ""' <<<"$plan")
   case $(jq -r .kind <<<"$plan") in
     idle) return 0 ;;
-    push)
-      if jq -e 'has("onto")' <<<"$plan" >/dev/null; then
-        bundle "$(jq -r .replay <<<"$plan")" "$(jq -r .onto <<<"$plan")" || return 1
-      fi ;;
+    push) bundle "$(jq -r .replay <<<"$plan")" "$(jq -r .onto <<<"$plan")" || return 1 ;;
     rerun)
       plan=$(jq -ce --argjson p "$plan" 'def id: type == "number" and . >= 1 and floor == .;
         select(.status == "completed" and .conclusion == "cancelled" and .head_sha == $p.head

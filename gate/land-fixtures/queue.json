@@ -1,6 +1,7 @@
 {
   "me": { "provider": "claude", "name": "orchestrator" },
   "pr": 153,
+  "main": "e49e025",
   "prs": [
     {
       "pr": 153, "updatable": true, "enforced": true, "head": "aaa", "pushes": [],

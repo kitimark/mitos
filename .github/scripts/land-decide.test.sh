@@ -334,17 +334,16 @@ start
 run push-plan STUB_SNAPSHOT_FILE="$tmp/push.json"
 exits 0
 has "$decided"
-has '.outcome.decision.plan == {kind: "push", pr: 153, expect: $e, replay: $r}
-  and .outcome.trees == [{commit: $r, tree: $t}]' --arg r "$r1" --arg t "$r1tree" --arg e "$expect"
-grep -qx "plan=$(jq -cn --arg e "$expect" --arg r "$r1" '{expect: $e, kind: "push", pr: 153, replay: $r}')" \
-  "$dir/outputs" || note "outputs: $(cat "$dir/outputs")"
-[ ! -e "$dir/out/replay.bundle" ] || note "a plan with no onto made a bundle"
-finish a-push-plan-records-its-tree
+has '.outcome.decision.plan == {kind: "idle"}
+  and .outcome.trees == [{commit: $r, tree: $t}]' --arg r "$r1" --arg t "$r1tree"
+grep -qx 'plan=' "$dir/outputs" || note "outputs: $(cat "$dir/outputs")"
+[ ! -e "$dir/out/replay.bundle" ] || note "a snapshot with no main made a bundle"
+finish a-snapshot-without-main-writes-nothing-and-records-its-tree
 
 h=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
-jq -c --arg h "$h" '{prs:[.prs[0]]} | .prs[0] |= (.head=$h | .base={kind:"current"} |
+jq -c --arg h "$h" --arg m "$m1" '{prs:[.prs[0]]} | .prs[0] |= (.head=$h | .base={kind:"current"} |
   .pushes=[] | .ids=[{sha:$h,id:"a"}] | .words[0].about=$h |
-  .verdicts |= map(.head=$h))' "$queue" >"$tmp/merge.json"
+  .verdicts |= map(.head=$h)) | .main = $m' "$queue" >"$tmp/merge.json"
 bundle_heads() { git -C "$clone" bundle list-heads "$dir/out/replay.bundle" 2>/dev/null; }
 start
 jq -c --arg m "$m1" '. + {main: $m}' "$tmp/push.json" >"$tmp/push-onto.json"
@@ -409,7 +408,7 @@ finish an-idle-plan-hands-on-no-plan
 start
 "$real" land "$tmp/push-onto.json" >"$tmp/push-decision.json" || note "the push decision"
 for bad in '.plan.extra = 1' '.plan.expect = "aaa"' '.plan.kind = "close"' '.plan.pr = 0' \
-  '.plan.onto = "main"' '.plan = {kind: "idle", pr: 153}' '.plan.replay = ($r + "\nx")'; do
+  '.plan.onto = "main"' 'del(.plan.onto)' '.plan = {kind: "idle", pr: 153}' '.plan.replay = ($r + "\nx")'; do
   jq -c --arg r "$r1" "$bad" "$tmp/push-decision.json" >"$tmp/decision.json"
   run bad-plan STUB_SNAPSHOT_FILE="$tmp/push-onto.json" STUB_DECISION="$tmp/decision.json"
   exits 1
@@ -425,7 +424,8 @@ want_answers=$("$real" land-answers "$tmp/merge.json")
 digest=$("$root/.github/scripts/land-digest.sh" "$dir/out/reads/comments-153.json" \
   "$dir/out/reads/review-comments-153.json" "$dir/out/reads/reviews-153.json")
 [ "$(cat "$dir/outputs")" = "$(printf 'pr=153\nhead=%s\napproval=450\ndigest=%s\nrequires_spec=false\nanswers=%s\ncloses=[509]\nplan=%s' \
-  "$h" "$digest" "$(jq -c .answers <<<"$want_answers")" "$(jq -cn --arg h "$h" '{head: $h, kind: "merge", pr: 153}')")" ] \
+  "$h" "$digest" "$(jq -c .answers <<<"$want_answers")" \
+  "$(jq -cn --arg h "$h" --arg m "$m1" '{head: $h, kind: "merge", onto: $m, pr: 153}')")" ] \
   || note "outputs: $(cat "$dir/outputs")"
 finish decide-outputs-on-a-merge-plan
 closes_are() {
@@ -486,7 +486,7 @@ for file in "$tmp/queue.json" "$tmp/push.json"; do
   if grep -qx 'pr=' "$dir/outputs" && grep -qx 'head=' "$dir/outputs" && grep -qx 'approval=' "$dir/outputs" \
     && grep -qx 'digest=' "$dir/outputs" && grep -qx 'requires_spec=' "$dir/outputs" \
     && grep -q '^answers=\[' "$dir/outputs" && grep -qx 'closes=' "$dir/outputs" \
-    && grep -q '^plan={"expect":' "$dir/outputs"; then :
+    && grep -qx 'plan=' "$dir/outputs"; then :
   else note "nonmerge handoff: $(cat "$dir/outputs")"; fi
 done
 finish no-merge-hands-nothing-to-apply

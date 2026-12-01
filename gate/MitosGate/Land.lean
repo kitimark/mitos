@@ -288,13 +288,13 @@ inductive Plan
   deriving DecidableEq
 
 inductive Write
-  | push (pr : Pr) (expect replay : Sha) (onto : Option Sha)
-  | merge (pr : Pr) (head : Sha) (onto : Option Sha)
+  | push (pr : Pr) (expect replay onto : Sha)
+  | merge (pr : Pr) (head onto : Sha)
   | rerun (pr : Pr) (head : Sha)
   | idle
   deriving DecidableEq
 
-def write (main : Option Sha) (q : Queue) : Write :=
+def write (main : Sha) (q : Queue) : Write :=
   match next q with
   | some (e, o) =>
     match o.base with
@@ -318,7 +318,11 @@ def Write.pr? : Write → Option Pr
   | .push p _ _ _ | .merge p _ _ | .rerun p _ => some p
   | .idle => none
 
-def plan (q : Queue) : Plan := (write none q).plan
+def plan (q : Queue) : Plan := (write "" q).plan
+
+def writeOn : Option Sha → Queue → Write
+  | some main, q => write main q
+  | none, _ => .idle
 
 def pushed (r : Sha) (o : Obs) : Obs :=
   { o with head := r, base := .current, gate := .pending, pushes := ⟨true, o.head, r⟩ :: o.pushes }
@@ -735,7 +739,7 @@ theorem landable_gate {x : Entry × Obs} (h : landable x = true) : x.2.gate ≠ 
   intro hg
   simp [hg] at h
 
-theorem write_cases (main : Option Sha) (q : Queue) :
+theorem write_cases (main : Sha) (q : Queue) :
     write main q = .idle ∨
       ∃ e o, next q = some (e, o) ∧ landable (e, o) = true ∧
         ((∃ r, o.base = .clean r ∧ o.keeps r = true ∧ write main q = .push o.pr o.head r main) ∨
@@ -767,7 +771,7 @@ theorem write_cases (main : Option Sha) (q : Queue) :
     · simp only at hb hk
       exact .inr ⟨e, o, rfl, hl, .inl ⟨r, hb, hk, by simp [write, hn, hb]⟩⟩
 
-theorem write_names {main : Option Sha} {q : Queue} {p : Pr} (h : (write main q).pr? = some p) :
+theorem write_names {main : Sha} {q : Queue} {p : Pr} (h : (write main q).pr? = some p) :
     ∃ e o, next q = some (e, o) ∧ landable (e, o) = true ∧ o.pr = p := by
   rcases write_cases main q with hw | ⟨e, o, hn, hl, ⟨_, _, _, hw⟩ | ⟨_, _, _, hw⟩ | ⟨_, _, _, hw⟩⟩ <;>
     rw [hw] at h <;> simp only [Write.pr?, Option.some.injEq, reduceCtorEq] at h
@@ -795,7 +799,7 @@ theorem Write.plan_eq_merge {w : Write} {p : Pr} {h : Sha} (hw : w.plan = .merge
   | rerun _ _ => cases hw
   | idle => cases hw
 
-theorem write_of_next (main : Option Sha) {q : Queue} {e : Entry} {o : Obs}
+theorem write_of_next (main : Sha) {q : Queue} {e : Entry} {o : Obs}
     (hn : next q = some (e, o)) : write main q =
       match o.base with
       | .clean r => .push o.pr o.head r main
@@ -809,17 +813,17 @@ theorem write_of_next (main : Option Sha) {q : Queue} {e : Entry} {o : Obs}
       | _ => .idle := by
   simp only [write, hn]
 
-theorem write_of_none (main : Option Sha) {q : Queue} (hn : next q = none) :
+theorem write_of_none (main : Sha) {q : Queue} (hn : next q = none) :
     write main q = .idle := by
   simp only [write, hn]
 
-theorem plan_eq (main : Option Sha) (q : Queue) : plan q = (write main q).plan := by
-  show (write none q).plan = (write main q).plan
+theorem plan_eq (main : Sha) (q : Queue) : plan q = (write main q).plan := by
+  show (write "" q).plan = (write main q).plan
   cases hn : next q with
-  | none => rw [write_of_none none hn, write_of_none main hn]
+  | none => rw [write_of_none "" hn, write_of_none main hn]
   | some x =>
     obtain ⟨e, o⟩ := x
-    rw [write_of_next none hn, write_of_next main hn]
+    rw [write_of_next "" hn, write_of_next main hn]
     cases o.base <;> cases e.lander <;> cases o.gate <;> rfl
 
 theorem pushIsPinned : PushIsPinned := by
@@ -830,8 +834,8 @@ theorem pushIsPinned : PushIsPinned := by
 
 theorem pushOnlyNext : PushOnlyNext := by
   intro q p s r h
-  obtain ⟨m, hm⟩ := Write.plan_eq_push (w := write none q) h
-  exact (pushIsPinned none q p s r m hm).2
+  obtain ⟨m, hm⟩ := Write.plan_eq_push (w := write "" q) h
+  exact (pushIsPinned "" q p s r m hm).2
 
 theorem noEntryNoPush : NoEntryNoPush := by
   intro q p hq s r h
@@ -1063,8 +1067,8 @@ theorem writtenMergeIsGated : WrittenMergeIsGated := by
 
 theorem plannedMergeIsGated : PlannedMergeIsGated := by
   intro q p h hp
-  obtain ⟨m, hm⟩ := Write.plan_eq_merge (w := write none q) hp
-  exact (writtenMergeIsGated none q p h m hm).2
+  obtain ⟨m, hm⟩ := Write.plan_eq_merge (w := write "" q) hp
+  exact (writtenMergeIsGated "" q p h m hm).2
 
 theorem onlyLandOrHoldChangesTheWord : OnlyLandOrHoldChangesTheWord := by
   intro ws
@@ -2713,33 +2717,33 @@ theorem aHandRebaseJumpsTheLine :
 /-! ### The write on 29 Nov 2026 -/
 
 theorem placeRulePlansThe716Push :
-    write (some "e49e025") (queueOf [pr714again, pr716]) =
-      .push 716 "c56dfc9" "564a4ac" (some "e49e025") := by decide +kernel
+    write "e49e025" (queueOf [pr714again, pr716]) =
+      .push 716 "c56dfc9" "564a4ac" "e49e025" := by decide +kernel
 theorem aSnapshotWithoutMainPinsNoMain :
-    write none (queueOf [pr714again, pr716]) = .push 716 "c56dfc9" "564a4ac" none := by
+    writeOn none (queueOf [pr714again, pr716]) = .idle := by
   decide +kernel
 theorem cancelledGateIsRerun :
-    write (some "e49e025") (queueOf [{ pr716 with base := .current, gate := .cancelled }]) =
+    write "e49e025" (queueOf [{ pr716 with base := .current, gate := .cancelled }]) =
       .rerun 716 "c56dfc9" := by decide +kernel
 theorem aRerunNamesItsPr : (Write.rerun 7 "h").pr? = some 7 := rfl
 def pr714conflict : Obs := { pr714again with base := .conflict }
 theorem after716The714ConflictLeavesTheLine :
     next (queueOf [pr714conflict]) = none ∧
-      write (some "c452243") (queueOf [pr714conflict]) = .idle ∧
+      write "c452243" (queueOf [pr714conflict]) = .idle ∧
       step orchestrator (queueOf [pr714conflict]) pr714conflict = .stop (.stuck .conflict) := by
   decide +kernel
 def pr716green : Obs := { pr716 with base := .current, gate := .success }
 theorem the716MergeIsNotRepeated :
-    write (some "e49e025") (queueOf [pr714again, pr716green]) =
-        .merge 716 "c56dfc9" (some "e49e025") ∧
-      write (some "c452243") (queueOf [pr714again, { pr716green with updatable := false }]) =
-        .push 714 "74ded2a" "e96650d" (some "c452243") := by decide +kernel
+    write "e49e025" (queueOf [pr714again, pr716green]) =
+        .merge 716 "c56dfc9" "e49e025" ∧
+      write "c452243" (queueOf [pr714again, { pr716green with updatable := false }]) =
+        .push 714 "74ded2a" "e96650d" "c452243" := by decide +kernel
 theorem aSkippedGateAtTheFrontWritesNothing :
-    write (some "e49e025") (queueOf [{ ownerKeptPushed with gate := .skipped }]) = .idle ∧
+    write "e49e025" (queueOf [{ ownerKeptPushed with gate := .skipped }]) = .idle ∧
       owed .skipped = false := by decide +kernel
 theorem anAgentsLandingIsLeftToLandSh :
-    write (some "e49e025") (queueOf [agentOnMain]) = .idle ∧
-      write (some "e49e025") (queueOf [{ agentOnMain with gate := .cancelled }]) = .idle := by
+    write "e49e025" (queueOf [agentOnMain]) = .idle ∧
+      write "e49e025" (queueOf [{ agentOnMain with gate := .cancelled }]) = .idle := by
   decide +kernel
 
 def tieFirst : Obs :=
