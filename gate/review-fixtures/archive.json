@@ -1,0 +1,105 @@
+{
+  "manifest": {
+    "format": "mitos/fresh-review-worker/v1",
+    "repository": "fixture/ledger",
+    "pr": 7,
+    "head": "abcdef0123abcdef0123abcdef0123abcdef0123",
+    "events": [
+      {
+        "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "comment": 95,
+        "app": "chatgpt-codex-connector",
+        "reviewer": "55555555555555555555555555555555",
+        "result": "fail",
+        "evidence": "15b9c28e69e7d1eccd65bf179243311f562dc06be93ed6de5e5fe7dff9112a65",
+        "reportedModel": null,
+        "reportedEffort": null,
+        "requestedModel": null,
+        "requestedEffort": null
+      },
+      {
+        "head": "abcdef0123abcdef0123abcdef0123abcdef0123",
+        "comment": 101,
+        "app": "chatgpt-codex-connector",
+        "reviewer": "11111111111111111111111111111111",
+        "result": "fail",
+        "evidence": "b1ef526bbc8fed1d898912e05ec6d1470dc3ff5c592849892bc9bca22b4f2252",
+        "reportedModel": "gpt-6.2-astra",
+        "reportedEffort": "xhigh",
+        "requestedModel": "fixture-model",
+        "requestedEffort": "max"
+      },
+      {
+        "head": "abcdef0123abcdef0123abcdef0123abcdef0123",
+        "comment": 103,
+        "app": "claude",
+        "reviewer": "33333333333333333333333333333333",
+        "result": "hold",
+        "evidence": "7ce56e89e4658d42a4e6bdf0f68532519a33d9da37c6f81bae7734b59c5d457c",
+        "reportedModel": null,
+        "reportedEffort": null,
+        "requestedModel": "fixture-model",
+        "requestedEffort": "max"
+      },
+      {
+        "head": "abcdef0123abcdef0123abcdef0123abcdef0123",
+        "comment": 105,
+        "app": "chatgpt-codex-connector",
+        "reviewer": "22222222222222222222222222222222",
+        "result": "pass",
+        "evidence": "2c1a0c1a4e74600d8917cb38bea523d0e82ad3f733571d721acd86b8b47cfd4a",
+        "reportedModel": "gpt-6.2-astra",
+        "reportedEffort": "xhigh",
+        "requestedModel": "fixture-model",
+        "requestedEffort": "max"
+      },
+      {
+        "head": "abcdef0123abcdef0123abcdef0123abcdef0123",
+        "comment": 107,
+        "app": "chatgpt-codex-connector",
+        "reviewer": "11111111111111111111111111111111",
+        "result": "hold",
+        "evidence": "0e1eef424b51a365287286351a675ed78980286b20a44365c9a162a8184312fd",
+        "reportedModel": "gpt-6.2-sol",
+        "reportedEffort": "high",
+        "requestedModel": "fixture-model",
+        "requestedEffort": "max"
+      },
+      {
+        "head": "abcdef0123abcdef0123abcdef0123abcdef0123",
+        "comment": 109,
+        "app": "claude",
+        "reviewer": "44444444444444444444444444444444",
+        "result": "pass",
+        "evidence": "e46908a5881646b05a65ff03debf91ebd52a492171d82f6a300e5f06a7d30c6f",
+        "reportedModel": "claude-opus-5-5",
+        "reportedEffort": "high",
+        "requestedModel": "fixture-model",
+        "requestedEffort": "max"
+      },
+      {
+        "head": "abcdef0123abcdef0123abcdef0123abcdef0123",
+        "comment": 111,
+        "app": "claude",
+        "reviewer": "33333333333333333333333333333333",
+        "result": "fail",
+        "evidence": "6bf8156883f512c127fe80b2faf1a4bea1b7837fd728ee0c67c74106164cf24b",
+        "reportedModel": null,
+        "reportedEffort": null,
+        "requestedModel": "fixture-model",
+        "requestedEffort": "max"
+      }
+    ],
+    "legacyDigest": "ac72b19dd49ab62149acf34ef8256a83424e020145c2d47c9ae59cbe89b8149c"
+  },
+  "signature": "/qwmqvY+6lLAz2xjxaPFxs9kX1D6OorO9ND9C36pfDJLQYyU8h8GGVoFDLWzgpeAV5+9NPJFxCrIFnlvYV4ADA==",
+  "notes": {
+    "b1ef526bbc8fed1d898912e05ec6d1470dc3ff5c592849892bc9bca22b4f2252": "Offline review note 101.\n",
+    "7ce56e89e4658d42a4e6bdf0f68532519a33d9da37c6f81bae7734b59c5d457c": "Offline review note 103.\n",
+    "2c1a0c1a4e74600d8917cb38bea523d0e82ad3f733571d721acd86b8b47cfd4a": "Offline review note 105.\n",
+    "0e1eef424b51a365287286351a675ed78980286b20a44365c9a162a8184312fd": "Offline review note 107.\n",
+    "e46908a5881646b05a65ff03debf91ebd52a492171d82f6a300e5f06a7d30c6f": "Offline review note 109.\n",
+    "6bf8156883f512c127fe80b2faf1a4bea1b7837fd728ee0c67c74106164cf24b": "Offline review note 111.\n",
+    "15b9c28e69e7d1eccd65bf179243311f562dc06be93ed6de5e5fe7dff9112a65": "Earlier head held for offline review.\n"
+  }
+}

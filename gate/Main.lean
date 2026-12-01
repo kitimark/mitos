@@ -21,6 +21,9 @@ open MitosGate
 
 def usage : String := s!"usage:
   mitos-gate record needs-history FILE         check whether to fetch owner-word activity
+  mitos-gate record shadow-render PR APP FILE  preview a review publication fence offline
+  mitos-gate record shadow-witness FILE        preview an app publication offline
+  mitos-gate record shadow-fold PR REPO BOT_ID FILE   read saved publications and legacy history
   mitos-gate record witness [--sweep] FILE     witness a comment, reporting refused records in a sweep
   mitos-gate record check-write REPO PR ID FILE check a status write for one comment
   mitos-gate record render PR APP FILE         render a checked protocol fence

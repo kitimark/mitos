@@ -22,7 +22,7 @@ def authorizedSource (p : Posted) (app : Option String) : Bool :=
 
 def authorized (p : Posted) (c : Claim) : Bool := authorizedSource p c.app
 
-def claudeRecord (pr : Nat) (text : String) : Option (String × Claim) := do
+private def appRecord (version : Nat) (slug : String) (pr : Nat) (text : String) : Option (String × Claim) := do
   let scan := Speech.scan (Speech.unbom text.toList)
   let [(true, body)] := scan.protocol | none
   guard (!scan.top.any Speech.nested)
@@ -31,10 +31,15 @@ def claudeRecord (pr : Nat) (text : String) : Option (String × Claim) := do
   let str := fun k => match val k with
     | some (.str cs) => some (String.ofList cs)
     | _ => none
-  let some (.num 1) := val "v" | none
   let some (.num n) := val "task" | none
   guard (pr == n)
   let h ← Speech.sha? (val "head")
+  let some (.num v) := val "v" | none
+  guard (v == version)
+  if v == 2 then
+    guard ((reviewProvider slug).isSome && fields.length == 7 && (← str "kind") == "verdict")
+    return (h, .review slug (← str "reviewer") (← str "evidence") (← str "result"))
+  guard (v == 1 && slug == Apps.claude)
   let a ← str "actor"
   let m ← str "model"
   match ← str "kind" with
@@ -45,6 +50,9 @@ def claudeRecord (pr : Nat) (text : String) : Option (String × Claim) := do
     guard (fields.length == 8)
     return (h, .verdict a m (← str "effort") (← str "result"))
   | _ => none
+
+def claudeRecord (pr : Nat) (text : String) : Option (String × Claim) :=
+  appRecord 1 Apps.claude pr text
 
 def ownerLine? (p : Posted) : Option Speech.Line := do
   guard (authorized p (.word false) && p.comment.created == p.comment.updated)
@@ -62,10 +70,13 @@ def candidate (p : Posted) : Option (String × Claim) := do
   guard (0 < c.id && 0 < p.pr && 0 < p.userId && c.created == c.updated)
   match c.slug with
   | some slug =>
-    if slug == Apps.claude then claudeRecord p.pr c.body else do
-      let a ← Apps.find? slug
-      let r ← Provenance.Outside.claim? p.owner p.pr a c
-      return (r.head, .author a.slug a.slug r.model)
+    if slug == Apps.claude then
+      if let some record := claudeRecord p.pr c.body then return record
+    if (reviewProvider slug).isSome then
+      if let some record := appRecord 2 slug p.pr c.body then return record
+    let a ← Apps.find? slug
+    let r ← Provenance.Outside.claim? p.owner p.pr a c
+    return (r.head, .author a.slug a.slug r.model)
   | none =>
     let known := p.pushes.flatMap fun push => [push.before, push.after]
     match ← ownerLine? p with

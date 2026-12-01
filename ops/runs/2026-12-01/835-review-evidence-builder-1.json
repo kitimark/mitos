@@ -1,0 +1,1 @@
+{"task":"835-review-evidence","role":"builder","model":"unknown","attempt":1,"iterations":3,"wall_min":18,"tokens":null,"errors_by_kind":{"parse":1},"lint_hits":[],"escalations":[],"outcome":"in-review","note":"Local shadow candidate on an integration of main and the open witness PR. Runtime model and effort unavailable. No production authority or admission changes."}

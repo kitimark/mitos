@@ -8,36 +8,47 @@ open Lean (Json)
 inductive Claim where
   | author (app actor : String) (model : Option String)
   | verdict (actor model effort result : String)
+  | review (publisher reviewer evidence result : String)
   | word (land : Bool)
   deriving DecidableEq, Repr
 
 def Claim.app : Claim → Option String
   | .author slug .. => some slug
   | .verdict .. => some Apps.claude
+  | .review slug .. => some slug
   | .word _ => none
 
 def Claim.context : Claim → String
   | .author slug .. => "mitos/author/" ++ slug
   | .verdict actor .. => "mitos/verdict/claude/" ++ actor
+  | .review slug reviewer .. => "mitos/review/" ++ slug ++ "/" ++ reviewer
   | .word true => "mitos/word/land"
   | .word false => "mitos/word/hold"
 
 def Claim.state : Claim → String
-  | .verdict _ _ _ "fail" => "failure"
-  | .verdict _ _ _ "hold" | .word false => "error"
+  | .review _ _ _ "fail" | .verdict _ _ _ "fail" => "failure"
+  | .review _ _ _ "hold" | .verdict _ _ _ "hold" | .word false => "error"
   | _ => "success"
 
 def describe (claim : Claim) : String :=
   (Json.mkObj (match claim with
     | .author _ actor m => [("a", .str actor)] ++ m.toList.map fun s => ("m", .str s)
     | .verdict a m e r => [("a", .str a), ("m", .str m), ("e", .str e), ("r", .str r)]
+    | .review _ _ d r => [("d", .str d), ("r", .str r)]
     | .word _ => [])).compress
 
 def actorOk (s : String) : Bool :=
   !s.isEmpty && s.length ≤ 64 && s.toList.all fun c =>
     c.isLower || c.isDigit || c == '-' || c == '_' || c == '.'
 
+def reviewProvider (slug : String) : Option String :=
+  if slug == Apps.claude then some Apps.claude
+  else if slug == Apps.codex.slug then some Apps.codex.provider else none
+
 def Claim.valid : Claim → Bool
+  | .review slug reviewer evidence result =>
+    (reviewProvider slug).isSome && reviewer.length == 32 && reviewer.toList.all Speech.hex &&
+      evidence.length == 64 && evidence.toList.all Speech.hex && ["pass", "fail", "hold"].contains result
   | .word _ => true
   | .author slug actor m =>
     actorOk actor && (if slug == Apps.claude then m.any (Provenance.actualOk Apps.claude)
@@ -56,6 +67,7 @@ def parse (context description state : String) : Option Claim := do
   let claim ← match context.splitOn "/" with
     | ["mitos", "author", app] => pure (.author app (← field "a") (field "m"))
     | ["mitos", "verdict", "claude", _] => pure (.verdict (← field "a") (← field "m") (← field "e") (← field "r"))
+    | ["mitos", "review", slug, reviewer] => pure (.review slug reviewer (← field "d") (← field "r"))
     | ["mitos", "word", w] => pure (.word (w == "land"))
     | _ => none
   guard (claim.valid && claim.context == context && describe claim == description && claim.state == state)
