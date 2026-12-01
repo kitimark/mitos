@@ -123,6 +123,16 @@ refuse_spelling four-part '.github/workflows/t.yml' \
   "      - uses: actions/checkout@${sha} # v7.0.1.0" 'v7.0.1.0'
 refuse_spelling capital-v '.github/workflows/t.yml' \
   "      - uses: actions/checkout@${sha} # V7.0.1" 'V7.0.1'
+refuse_spelling no-v '.github/workflows/t.yml' \
+  "      - uses: actions/checkout@${sha} # 7.0.1" '# 7.0.1'
+refuse_spelling no-space '.github/workflows/t.yml' \
+  "      - uses: actions/checkout@${sha} #v7.0.1" '#v7.0.1'
+refuse_spelling trail-space '.github/workflows/t.yml' \
+  "      - uses: actions/checkout@${sha} # v7.0.1 " '# v7.0.1 '
+refuse_spelling github-case '.github/workflows/t.yml' \
+  '      - uses: ./.GitHub/Actions/setup' './.GitHub/Actions/setup'
+refuse_spelling backslash '.github/workflows/t.yml' ' - run: echo \
+ - uses: actions/checkout@v4' 'actions/checkout@v4'
 refuse_spelling dot-owner '.github/workflows/t.yml' \
   "      - uses: ./.github/actions/setup@${sha} # v7.0.1" './.github/actions/setup@'
 refuse_spelling hidden '.github/workflows/.hidden.yml' '      - uses: actions/checkout@v4' '@v4'
@@ -172,6 +182,7 @@ refuse_raw ps-break '.github/workflows/t.yml' 'byte' 'steps:\n  - name: Build\xe
 refuse_raw bom '.github/workflows/t.yml' 'byte' '\xef\xbb\xbfsteps:\n  - uses: actions/cache@v4\n'
 refuse_raw tab-indent '.github/workflows/t.yml' 'byte' 'steps:\n\t- uses: actions/cache@v4\n'
 refuse_raw cr-only '.github/workflows/t.yml' 'byte' '\r'
+refuse_raw no-newline '.github/workflows/t.yml' 'actions/checkout@v4' ' - uses: actions/checkout@v4'
 refuse_spelling second-doc '.github/workflows/t.yml' 'steps:
  - uses: ./.github/actions/setup
 ---
@@ -305,6 +316,9 @@ lookup_only() {
   printf '%s\n' "$body" >"$repo/$rel"
   git -C "$repo" add "$rel"
   git -C "$repo" -c user.email=pin@example.com -c user.name=pin commit -q -m pin
+  if [ "${4:-}" = color ]; then
+    git -C "$repo" config color.ui always
+  fi
   log=$work/lookup-$name.log
   : >"$log"
   st=0
@@ -319,6 +333,9 @@ lookup_only action-only '.github/actions/setup/action.yml' \
   '      uses: actions/cache@0000000000000000000000000000000000000000 # v6.1.0'
 lookup_only workflow-only '.github/workflows/ci.yml' \
   '      - uses: actions/checkout@0000000000000000000000000000000000000000 # v7.0.1'
+lookup_only color-ui '.github/workflows/ci.yml' \
+  '      - uses: actions/checkout@0000000000000000000000000000000000000000 # v7.0.1' \
+  color
 
 st=0
 err=$(timeout 110 env GIT_WRAP_LOG="$work/git.log" GIT_WRAP_LS=hang PATH="$work/bin:$PATH" \
