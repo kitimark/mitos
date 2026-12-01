@@ -1631,7 +1631,7 @@ These are the root's calls. No rule leaves them to the owner, and none is an own
 naming rule is not one of them: plan line 5 leaves it to the owner.
 - The job names and limits: `plugins` 5, `accept` 20, `run-project` 20 minutes. They fit the
   measured warm and cold times above.
-- `@v4` actions, as in `checks`, `gate-tests` and `cheat-shard`. `checks-eval` pins its checkout
+- Checkout v4.4.0, upload-artifact v4.6.2, and download-artifact v4.3.0, with the version comment, in `checks`, `gate-tests` and `cheat-shard`. `checks-eval` pins its checkout
   and cache by commit since #690; the builder follows whichever form `ci.yml` uses for most jobs
   at the rebase, and `cheat-shard.test.sh` counts both forms of checkout.
 - `accept` and `run-project` take the event rule from `plugins` through `needs`, not by a copy of
