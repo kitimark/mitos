@@ -1,0 +1,66 @@
+name: record
+
+on:
+  issue_comment:
+    types: [created]
+  workflow_dispatch:
+    inputs:
+      comment:
+        description: Issue comment ID
+        type: string
+        required: true
+  schedule:
+    - cron: '17 * * * *'
+
+permissions: {}
+
+jobs:
+  read:
+    if: github.ref == 'refs/heads/main' && github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      actions: read
+      contents: read
+      issues: read
+      pull-requests: read
+    env:
+      LAKE_NO_CACHE: '1'
+    outputs:
+      plan: ${{ steps.read.outputs.plan }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          save: 'false'
+      - run: lake build mitos-gate
+      - id: read
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I .github/scripts/record-read.py
+
+  write:
+    needs: read
+    if: github.ref == 'refs/heads/main' && github.run_attempt == '1' && needs.read.outputs.plan != '[]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: trusted
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      - id: app
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510
+        with:
+          app-id: ${{ vars.PR_UPDATER_APP_ID }}
+          private-key: ${{ secrets.PR_UPDATER_APP_KEY }}
+          permission-statuses: write
+      - env:
+          RECORD_APP_TOKEN: ${{ steps.app.outputs.token }}
+          RECORD_PLAN: ${{ needs.read.outputs.plan }}
+        run: .github/scripts/record-write.sh

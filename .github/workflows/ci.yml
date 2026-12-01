@@ -203,6 +203,8 @@ jobs:
         run: .github/scripts/land-apply.test.sh
       - name: The land report answers each change once
         run: .github/scripts/land-report.test.sh
+      - name: Witness and write commit statuses against an isolated API
+        run: .github/scripts/record-write.test.sh
       - name: Every app token is narrowed in trusted
         run: .github/scripts/app-token.test.sh
 
