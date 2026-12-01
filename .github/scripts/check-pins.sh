@@ -332,7 +332,7 @@ resolve_diff() {
   [[ $BASE_REF =~ ^[A-Za-z0-9._/-]+$ && $BASE_REF != *..* && $BASE_REF != -* ]] \
     || die "BASE_REF is not a branch name"
   base=$(git merge-base "origin/${BASE_REF}" HEAD) || die "merge-base failed"
-  diff=$(git diff -U0 --no-color "$base" HEAD -- .github/workflows .github/actions) || st=$?
+  diff=$(git diff -U0 --no-color --text "$base" HEAD -- .github/workflows .github/actions) || st=$?
   [ "$st" -le 1 ] || die "diff failed"
   while IFS= read -r line; do
     case $line in

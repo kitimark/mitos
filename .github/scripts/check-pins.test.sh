@@ -408,6 +408,34 @@ lookup_only color-ui '.github/workflows/ci.yml' \
 lookup_only backslash-diff '.github/workflows/ci.yml' ' - run: echo \
  - uses: actions/checkout@0000000000000000000000000000000000000000 # v7.0.1'
 
+lookup_text() {
+  local name=$1 attr=$2 repo st err
+  repo=$work/lookup-$name
+  mkdir -p "$repo/.github/workflows" "$repo/.github/scripts"
+  cp "$script" "$repo/.github/scripts/check-pins.sh"
+  chmod +x "$repo/.github/scripts/check-pins.sh"
+  cp "$root/.github/dependabot.yml" "$repo/.github/dependabot.yml"
+  git -C "$repo" init -q -b main
+  git -C "$repo" add .github/dependabot.yml .github/scripts/check-pins.sh
+  git -C "$repo" -c user.email=pin@example.com -c user.name=pin commit -q -m base
+  git -C "$repo" update-ref refs/remotes/origin/main HEAD
+  printf '%s\n' "$attr" >"$repo/.gitattributes"
+  printf '%s\n' "      - uses: actions/checkout@0000000000000000000000000000000000000000 # v7.0.1" \
+    >"$repo/.github/workflows/ci.yml"
+  git -C "$repo" add .gitattributes .github/workflows/ci.yml
+  git -C "$repo" -c user.email=pin@example.com -c user.name=pin commit -q -m pin
+  st=0
+  err=$(cd "$repo" && EVENT_NAME=pull_request BASE_REF=main \
+    .github/scripts/check-pins.sh 2>&1 >/dev/null) || st=$?
+  [ "$st" -eq 1 ] || fail "$name exited $st: $err"
+  printf '%s\n' "$err" | grep -qF \
+    "actions/checkout v7.0.1 is ${sha}, not 0000000000000000000000000000000000000000" \
+    || fail "$name did not name the pin: $err"
+  ok "$name"
+}
+lookup_text binary '*.yml binary'
+lookup_text nodiff '*.yml -diff'
+
 st=0
 err=$(timeout 110 env GIT_WRAP_LOG="$work/git.log" GIT_WRAP_LS=hang PATH="$work/bin:$PATH" \
   "$script" --resolve-value "actions/checkout@${sha} # v7.0.1" 2>&1) || st=$?
