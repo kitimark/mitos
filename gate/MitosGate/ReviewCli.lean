@@ -205,7 +205,31 @@ private def matchingBody (repo : String) (pr id : Nat) (r : Receipt) (j : Json) 
       p.result == r.result && (← sha256 c.body) == r.body_sha256 do throw "publication changed"
   return p
 
-private def fold (repo : String) (pr botId : Nat) (j : Json) : ExceptT String IO String := do
+structure FoldedReview where
+  id : Nat
+  receipt : Receipt
+  publication : Option Publication
+
+structure Folded where
+  private mk ::
+  repo : String
+  pr : Nat
+  heads : Array String
+  reviews : Array FoldedReview
+  unreceipted : Array Nat
+
+private def Folded.json (f : Folded) : Json :=
+  let reviews := f.reviews.map fun row =>
+    let r := row.receipt
+    Json.mkObj [
+      ("review_id", toJson row.id), ("order", toJson row.id), ("head", toJson r.head),
+      ("reviewer", toJson r.reviewer), ("result", toJson r.result), ("created", toJson r.created),
+      ("publisher_id", toJson r.publisher_id), ("body_sha256", toJson r.body_sha256),
+      ("url", toJson (target f.repo f.pr row.id)), ("publication", toJson row.publication)]
+  Json.mkObj [("v", toJson (1 : Nat)), ("repo", toJson f.repo), ("pr", toJson f.pr),
+    ("heads", toJson f.heads), ("reviews", toJson reviews), ("unreceipted", toJson f.unreceipted)]
+
+def fold (repo : String) (pr botId : Nat) (j : Json) : ExceptT String IO Folded := do
   unless repoOk repo && pr > 0 && botId > 0 do throw "invalid fold coordinates"
   let buckets ← (← field j "heads").getArr?
   unless !buckets.isEmpty do throw "missing status history"
@@ -227,26 +251,22 @@ private def fold (repo : String) (pr botId : Nat) (j : Json) : ExceptT String IO
         (← str j "issue_url") == s!"https://api.github.com/repos/{repo}/issues/{pr}" do
       throw "invalid pull comment listing"
     comments := comments.insert id j
-  let mut reviews : Array Json := #[]
+  let mut reviews : Array FoldedReview := #[]
   let mut last := 0
   for (id, r) in receipts.toList do
     unless last ≤ r.created do throw "inconsistent receipt order"
     last := r.created
-    let mut body : Json := .null
-    if let some j := comments.get? id then
-      let checked : Except String Publication ← (matchingBody repo pr id r j).run
-      if let .ok p := checked then body := toJson p
-    reviews := reviews.push (Json.mkObj [
-      ("review_id", toJson id), ("order", toJson id), ("head", toJson r.head),
-      ("reviewer", toJson r.reviewer), ("result", toJson r.result), ("created", toJson r.created),
-      ("publisher_id", toJson r.publisher_id), ("body_sha256", toJson r.body_sha256),
-      ("url", toJson (target repo pr id)), ("publication", body)])
+    let body ← match comments.get? id with
+      | none => pure none
+      | some j => do
+        let checked : Except String Publication ← (matchingBody repo pr id r j).run
+        pure checked.toOption
+    reviews := reviews.push ⟨id, r, body⟩
   let mut unreceipted : Array Nat := #[]
   for (id, j) in comments.toList do
     if !receipts.contains id && (← str j "body").startsWith start then
       unreceipted := unreceipted.push id
-  return (Json.mkObj [("v", toJson (1 : Nat)), ("repo", toJson repo), ("pr", toJson pr),
-    ("heads", toJson heads), ("reviews", toJson reviews), ("unreceipted", toJson unreceipted)]).compress
+  return ⟨repo, pr, heads, reviews, unreceipted⟩
 
 private def command (args : List String) (j : Json) : ExceptT String IO String := do
   match args with
@@ -255,7 +275,7 @@ private def command (args : List String) (j : Json) : ExceptT String IO String :
   | ["fold", repo, pr, bot, _] =>
     let some number := pr.toNat? | throw "invalid pull number"
     let some botId := bot.toNat? | throw "invalid witness id"
-    fold repo number botId j
+    return (← fold repo number botId j).json.compress
   | ["other-pull-status-ids", repo, pr, bot, _] =>
     let some number := pr.toNat? | throw "invalid pull number"
     let some botId := bot.toNat? | throw "invalid witness id"
