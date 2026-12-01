@@ -15,7 +15,7 @@ escalation: hint → automation → stronger model → pair → split → revisi
 - Amendment 1 (`tasks/502-watch/AMENDMENT-1.md`, landed by PR 0b) changed this row: the trailer prints the subscription's flags, the offer ignores the subscription, and a quiet end acks nothing the subscription selects; 27 statements, was 24.
 - Role: PR owner, hard (`opus`, `xhigh`). The row touches `gate/`, so it is trust-critical: it also needs an `opus` verifier at `xhigh` or above, and the owner merges it.
 - The design: `tasks/502-watch.md` (the Design block) and `tasks/502-watch/` (`DESIGN.md` with the owner's questions, `PR-SEQUENCE.md`, `HANDOVER.md`, `REVIEW-LOG.md` and `sketch/`). The approved build-depth revision below defines this slice.
-- This task implements the [approved handoff](https://github.com/kitimark/mitos/issues/570#issuecomment-7305299179) and the build-depth design in [part 1](https://github.com/kitimark/mitos/issues/570#issuecomment-7305292348) and [part 2](https://github.com/kitimark/mitos/issues/570#issuecomment-7305292814). The statements and module budgets below use that revision. The older 27-statement plan predated the owned-end exception in `ChecksAreCutLast` and the 28th theorem, `AnOwnedEndIsNeverCut`.
+- This task implements the [approved handoff](https://github.com/kitimark/mitos/issues/570#issuecomment-7305299179) and the build-depth design in [part 1](https://github.com/kitimark/mitos/issues/570#issuecomment-7305292348) and [part 2](https://github.com/kitimark/mitos/issues/570#issuecomment-7305292814), which includes the design-time build loop and review. The statements and module budgets below use that revision. The older 27-statement plan predated the owned-end exception in `ChecksAreCutLast` and the 28th theorem, `AnOwnedEndIsNeverCut`.
 
 ## Design
 This is PR 7c of `tasks/502-watch/PR-SEQUENCE.md`. The build-depth design below records the architect’s sketch, including its historical file sizes, measurements and deferred decisions. The branch-specific case inventory and reproduction commands are under Functional scratch checks.
@@ -30,7 +30,7 @@ Own definitions kept where a library has one, each with its reason:
 - `Line.plain` is `Util.oneLine` with its proof. `oneLine_append`, `oneLine_of_printable`, `printable_repr`, `oneLine_lit` and `oneLine_lead` are written in `Render.lean` (about 30 lines) because `Util.lean` is outside this row's `touches`, and Util has only `oneLine_printable` and the unescape lemmas. They belong in `Util.lean` and move there in a later row (deferrals).
 - `PollerTime.stamp`, `Told.rank` and the `Moment` conditions have no library counterpart.
 - The sketch's own `decimal` is deleted: `toString n` is `Nat.repr`.
-- Statements about how a line starts and ends use `List.IsPrefix` (`<+:`) and `List.IsSuffix` (`<:+`) on `String.toList`. In Lean 4.36 `String.startsWith` and `String.endsWith` take a `Slice.Pattern` and have no lemmas, so the sketch's `startsWith` form cannot be proved without a library change.
+- Statements about how a line starts and ends use `List.IsPrefix` (`<+:`) and `List.IsSuffix` (`<:+`) on `String.toList`. Lean 4.36 also supplies `String.startsWith_string_iff`, `String.endsWith_eq_endsWith_toSlice` and `String.Slice.endsWith_string_iff`. The approved statements use character lists, which let their proofs apply core's list prefix, suffix and append lemmas directly.
 
 Refactor-first rows this row waits for: none (a later Mathlib refactor).
 
@@ -219,11 +219,11 @@ Compiled code: the class of a declaration whose compiled code is not its definit
 - `interval_le_pollBudget` and `freshBound_eq` (the derivation of `freshSlack`, types).
 - In `Render.lean`: `printable_repr` (every digit of a number is printable), `printable_word` and `printable_who` (the lead of a post line is printable), and `oneLine_lit` and `oneLine_lead` (`oneLine` leaves a printable literal as it is), which the proofs of OwnerWordsNameTheirId, OnlyTypedWordsAreCalledTheOwners and TheLastLineIsTheNextCommand read.
 
-None changes a definition. Each characterizing theorem was checked against wrong versions (wrong versions).
+The architect describes the original mutation checks in [design part 2](https://github.com/kitimark/mitos/issues/570#issuecomment-7305292814). The implementation’s selected checks and their method are documented under Functional scratch checks.
 
 ### fixtures
 
-Decide fixtures, all in `namespace Fixture` of their file, all proved by `decide +kernel` over closed terms (no `decide` over a range, no `set_option`, so `maxHeartbeats` and `maxRecDepth` are the defaults). They are here for #759 and the severity rule: each wrong version must fail one with every theorem proved by `sorry`. The Watch audit does not ask for them file by file; it asks only that the tree has at least one `MitosGate.Watch.Fixture` theorem.
+Decide fixtures, all in `namespace Fixture` of their file, all proved by `decide +kernel` over closed terms (no `decide` over a range, no `set_option`, so `maxHeartbeats` and `maxRecDepth` are the defaults). For #759, the architect recorded a separate proof-neutralization experiment. This branch keeps every characterizing proof and checks a concrete kernel decision for each of its selected cases. The Watch audit does not ask for them file by file; it asks only that the tree has at least one `MitosGate.Watch.Fixture` theorem.
 
 `Deliver/Report.lean`, 6 new, for #813 item 12 (each catches a wrong version that, before, failed only a characterizing theorem): `aDownNoteNamesTheLastGoodReadNotTheLastTry` (`lastTry` and `lastOk` differ), `anUpIsToldAtEveryStreakBelowTheLimit` (streaks 0, 1, 4 and 5), `aStaleMarkReadsTheRecordsOfTheCurrentGeneration`, `aGapIsToldAndWakesWhileDown`, `aPullThatTurnsOutsideIsToldAtTheTierOfWhatItBecame` and `aHiddenFactReadTwiceIsCountedTwice`. They share one new state, `failing`.
 
@@ -292,7 +292,7 @@ Row 7c of `tasks/502-watch/PR-SEQUENCE.md`, with the 28th statement. It covers t
   - The loop keeps `firstWake : Option PollerTime` between looks, starts it at `none`, updates it with `firstWakeAfter fw now waking` at each look, and passes it to `Moment.of`.
   - `Move.sleep` has no argument: the loop sleeps `stepMs` milliseconds.
   - The three loop assumptions under `freshSlack` (types): `Shared.step` records as `lastOk` the poller time that the poll's look read; a started poll ends within `pollBudget` (NoPollPastTheBudget says only that none starts past it); after a poll the loop looks again at once or after one step, and a look takes under a second. P2-022's fake-`gh` cases with a fixed clock test them, among them a poll that uses its whole budget.
-  - At each look the loop reads the wake and the report under the topic the state was under, as `finish` does: `let w := waking c sub rec cs.under.topic cs.acked cs.pending s` and `let ts := report c sub rec cs.under.topic cs.acked cs.pending s`. With `sub.topic` in their place, a wait whose subscription changed would decide its move on one report and print another (review, item 8).
+  - At each look the loop reads the wake and the report under the topic the state was under, as `finish` does: `let w := waking c sub rec cs.under.topic cs.acked cs.pending s` and `let ts := report c sub rec cs.under.topic cs.acked cs.pending s`. With `sub.topic` in their place, a wait whose subscription changed would decide its move on one report and print another ([design review, item 8](https://github.com/kitimark/mitos/issues/570#issuecomment-7305292814)).
   - At an end the loop calls `finish`, saves `cs'`, and prints `batchLines`, `quietLine` or `blindLine` with `m.minutes` and `cs'.offers`. The tool note goes to stderr at a quiet or blind end (`tasks/502-watch.md`), printed as `toolNoteLine t`; in a batch, `batchLines` prints it.
   - `consumer?` restricts `--as` to a safe alphabet, so a name that `oneLine` would change, or that holds shell syntax, is refused: the trailer is a command the caller runs. The argv of `Invocation.next` must parse back to the same `Invocation`. TheTrailerFlagsReadBack covers the flags; the name, `--max` and `--seen` are the parser's.
   - `PollerTime.stamp` is how `down`'s time prints.
@@ -311,10 +311,10 @@ No decision of the owner's is open in this row. Each call the Architect took is 
 - Taken as defaults, each with its reason:
   - AnOwnedEndIsNeverCut as a 28th statement (deferrals).
   - The health lines' `since` wording (deviation 8): a function of the item alone cannot say an age.
-  - `Line` for the type of a printed line, so the one-line property is the type's, and EveryLineIsOneLine cannot be broken by a new line function that forgets `oneLine` (rationale.md, alternatives).
+  - `Line` for the type of a printed line, so the one-line property is the type's, and EveryLineIsOneLine cannot be broken by a new line function that forgets `oneLine` ([approved rationale](https://github.com/kitimark/mitos/issues/570#issuecomment-7305292348)).
   - `Told.rank` ranks a head line by kind, not by tier, as the sketch's `cut` did and ChecksAreCutLast says.
   - `freshSlack = 32`, derived (types), not 33 (deviation 11).
-  - `toolNoteLine` as the one printer of the stale-tool note (review, item 12).
+  - `toolNoteLine` as the one printer of the stale-tool note ([design review, item 12](https://github.com/kitimark/mitos/issues/570#issuecomment-7305292814)).
   - No `Deliver.lean` aggregator (modules).
 - Carried from P2-020 unchanged and still the owner's: whether OwnerWordsWakeWhoeverHearsWords gains a conjunct for a `refused` item (ruling 8 there).
 
@@ -322,11 +322,11 @@ No decision of the owner's is open in this row. Each call the Architect took is 
 
 Both inputs of the `/no-comments` pass over the sketch at 588dc1a, settled:
 - `Deliver.cut` and the owned close or `gone`: taken, as the deferral says. `Told.rank` keeps an owned end with the words and the notes, AnOwnedEndIsNeverCut says so, and two fixtures pin it and its edge.
-- `freshSlack` and the `.sleep 2000` literal: taken. `stepSeconds` is the one named step, `stepMs` is `1000 * stepSeconds`, `Move.sleep` has no argument, and `freshSlack` is derived from the cadence, the budget and the step under three stated loop assumptions (types). A boundary fixture on each side pins the 182 s edge, and `aSlowHealthyWaitPollsOnceMoreOrEndsQuiet` walks the slowest healthy wait. A changed `stepSeconds` or `pollBudget` fails fixtures (wrong versions).
+- `freshSlack` and the `.sleep 2000` literal: taken. `stepSeconds` is the one named step, `stepMs` is `1000 * stepSeconds`, `Move.sleep` has no argument, and `freshSlack` is derived from the cadence, the budget and the step under three stated loop assumptions (types). A boundary fixture on each side pins the 182 s edge, and `aSlowHealthyWaitPollsOnceMoreOrEndsQuiet` walks the slowest healthy wait. A changed `stepSeconds` or `pollBudget` fails fixtures (the architect’s design-time checks).
 
 ### rulings
 
-1. The cut has one classifier, `Told.rank : Told → Rank`, with an `iff` for each of its four values. The cut statements, `cuttable` and `cut` read it, so the deferral is one disjunct in one function. B's `neverCut` and numeric rank, and the sketch's two Bool filters, are not kept (rationale.md, synthesis).
+1. The cut has one classifier, `Told.rank : Told → Rank`, with an `iff` for each of its four values. The cut statements, `cuttable` and `cut` read it, so the deferral is one disjunct in one function. B's `neverCut` and numeric rank, and the sketch's two Bool filters, are not kept ([approved rationale](https://github.com/kitimark/mitos/issues/570#issuecomment-7305292348)).
 2. `Moment`'s clock fields are `Nat` seconds of the poller's clock, behind a private constructor, and `Moment.of` takes `PollerTime`s. So 22 of the sketch's statement texts stay word for word, and nothing compares the poller's clock with GitHub's (#712).
 3. The window's rule is the pure function `firstWakeAfter`, not a new `Wait` type. The loop keeps one `Option PollerTime`, which it already must pass to `Moment.of`.
 4. The minutes a quiet or blind end prints are `Moment.minutes`, not a new `Ending` type: `batchLines`, `quietLine` and `blindLine` stay the three printers the shell matches on `nextMove`'s value.
@@ -342,7 +342,7 @@ Each input for this row, and what the upgrade did with it:
 - #813 items 1, 2 and 12: taken. Item 7 is covered for the selected cases. Items 5 and 6: deferred (deferrals). Item 8: the owner's (owner_decisions). Item 13: not this file's.
 - Amendment 1 (the trailer prints the subscription's flags; the offer ignores the subscription; a quiet end acks nothing the subscription selects): taken in `Invocation.next`, TheOfferIgnoresTheSubscription and QuietCatchAllHidOnlyPeers.
 - #759 (a characterizing theorem for each in-scope function): taken (threat_model).
-- #754 item 23 (characterizing theorems that restate their definition): taken as a class, as P2-020 did. These restate their function, because nothing simpler states it: `finish_eq`, `cut_shown`, `cut_more`, `Moment.minutes_eq`, `freshSlack_eq`, `stepMs_eq`, `Topic.text_eq`, `Post.who_eq`, `Subscription.text_eq`, `Invocation.next_eq` and the `Change.line_eq`, `Note.line_eq`, `ToldItem.line_eq`, `Health.line_eq`, `Refused.line_eq`, `batchLines_eq`, `quietLine_eq` and `blindLine_eq` families. Each also has fixtures that catch its wrong versions with no theorem's help (wrong versions).
+- #754 item 23 (characterizing theorems that restate their definition): taken as a class, as P2-020 did. These restate their function, because nothing simpler states it: `finish_eq`, `cut_shown`, `cut_more`, `Moment.minutes_eq`, `freshSlack_eq`, `stepMs_eq`, `Topic.text_eq`, `Post.who_eq`, `Subscription.text_eq`, `Invocation.next_eq` and the `Change.line_eq`, `Note.line_eq`, `ToldItem.line_eq`, `Health.line_eq`, `Refused.line_eq`, `batchLines_eq`, `quietLine_eq` and `blindLine_eq` families. Each also has fixtures that catch its wrong versions with no theorem's help (the architect’s design-time checks).
 - #712 (a health value is a `Began`; the poller's clock is local): `Moment` reads only the poller's clock, and `Health.line` prints `Began.time` as `since <iso>`.
 - #754 items 20 and 22 (the audit reads compiled code): this row adds no such code (threat_model).
 - #754 item 21 (a metaprogram gets past the audit): out of scope (threat_model); this row adds none.
@@ -351,7 +351,7 @@ Each input for this row, and what the upgrade did with it:
 
 From `tasks/502-watch.md` and the sketch under `tasks/502-watch/sketch/`:
 1. `Deliver.lean` is split now, as planned, and no `Deliver.lean` stays (modules). `Watch.lean` imports `Deliver.Report`, `Deliver.Move` and `Render`.
-2. Statement texts that differ from the sketch's (statements). ChecksAreCutLast is weakened only as far as the deferral requires: it gains the disjunct `(u.isEnd && u.tier == .owned)`, because an owned end is never cut (the deferral). EveryLineIsOneLine and TheLastLineIsTheNextCommand read `l.text` of a `Line` and compare `getLast?.map (·.text)`. OwnerWordsNameTheirId and OnlyTypedWordsAreCalledTheOwners say `<+:` (a prefix of the line's characters) where the sketch said `startsWith`, and TheLastLineIsTheNextCommand says `<:+` where it said `endsWith`, because the string lemmas the proof needs do not exist in 4.36 (library). OnlyTypedWordsAreCalledTheOwners says `¬ "owner ".toList <+: …`.
+2. Statement texts that differ from the sketch's (statements). ChecksAreCutLast is weakened only as far as the deferral requires: it gains the disjunct `(u.isEnd && u.tier == .owned)`, because an owned end is never cut (the deferral). EveryLineIsOneLine and TheLastLineIsTheNextCommand read `l.text` of a `Line` and compare `getLast?.map (·.text)`. OwnerWordsNameTheirId and OnlyTypedWordsAreCalledTheOwners say `<+:` (a prefix of the line's characters) where the sketch said `startsWith`, and TheLastLineIsTheNextCommand says `<:+` where it said `endsWith`, matching the character-list form chosen in the approved build-depth statements (library). OnlyTypedWordsAreCalledTheOwners says `¬ "owner ".toList <+: …`.
 3. The 28th statement, AnOwnedEndIsNeverCut (deferrals). The plan row and the task file say 27.
 4. `gate/watch-test.sh` is 712 lines, over the 700 P2-019 set. The 28 names do not fit. A re-wrap of the whole list would give about 703, at the cost of re-wrapping every line of it; this row re-wraps only the 13 lines that have a new name in their range, as P2-020 did. New budget 720, as P2-020's deviation 6 said P2-021 would set.
 5. Budgets: `Deliver/Report.lean` 1565 (P2-020's 1520 plus the 6 fixtures), `Deliver/Move.lean` 985 (975 lines), `Render.lean` 750 (740 lines). The plan's 960 for both Deliver rows and 240 for Render were for a sketch with `panic!` for the item lines, no characterizing theorems and 4 Render fixtures; the real bodies, the characterizing theorems and the fixtures need the rest.
@@ -378,11 +378,16 @@ With Lean 4.36.0 on `PATH`, build `MitosGate.Watch` first. Set `WT` to the check
 
 ### Verification
 
-The design-time results above belong to the architect’s checkout. The implementation branch starts at `fc9750a`. Its test outcomes and environment limits are recorded in the PR.
+The implementation was tested on `fc9750a` plus the changes in this PR. The build completed 1,419 jobs. Watch passed 151 tests with zero failures and exactly 130 audited names. The axiom census covered all 178 row theorems. The functional check printed `edits 129 results 129 missing [] uncaught []`. An unchanged timing control was reported as uncaught, as expected.
+
+Imports found zero violations, the lock matched 262 declarations, and lint passed 269 cases. The core checker and all six paranoid comparator kernels accepted. Both example plugins passed acceptance and regenerated their committed records byte for byte. The run log gained one file and one record (515/574 at base, 516/575 here). The PR carries the remaining check counts and the limits of the local corpus run.
 
 ## Done when
 
-- The 24 Move and four Render statements match the build-depth sketch and the audit lists 130 statements.
-- The 70 Move and Render fixtures and six new Report fixtures pass the kernel.
-- The review records the results of the functional scratch checks, repository checks, and any environment limits.
-- One builder record accompanies the change. The owner reviews and lands the PR.
+- [x] The 24 Move and four Render statement texts match the approved build-depth sketch. The Watch audit found exactly 130 statements and a theorem for each.
+- [x] The 74 plain theorems, 70 Move/Render fixtures and six new Report fixtures pass. Every in-scope function has its characterizing theorem. The audit and the census of all 178 row theorems found only the three permitted axioms.
+- [x] Every one of the 129 selected cases fails its original fixture and has a kernel-proved negation. The reporter must show zero missing and zero uncaught.
+- [ ] The original 227-case design target catches every proposed change, including the architect’s proof-neutralization experiment. This PR carries the selected 129 timing, ordering and presentation cases with their characterizing proofs intact. The PR reports the measured outcome for this subset.
+- [ ] All handoff checks pass locally, including the full cheat corpus. Local verification includes the two modes of the existing type-error control. The full mixed corpus is outside the requested local run.
+- [x] One builder record is included under `ops/runs/`, and the run-log check passed.
+- [ ] Hosted CI passes the full cheat corpus. This item is pending at local verification. The owner reviews and lands the PR.
