@@ -10,7 +10,8 @@ private def field (j : Json) (k : String) := j.getObjVal? k
 private def string (j : Json) (k : String) := j.getObjValAs? String k
 private def nat (j : Json) (k : String) := j.getObjValAs? Nat k
 
-private def posted (event : Json) (pushes : List Carry.Push) : Except String Posted := do
+def posted (event : Json) (pushes : List Carry.Push)
+    (readComment : Json → Except String Speech.Comment := SpeechCli.comment) : Except String Posted := do
   unless (← string event "action") == "created" do throw "expected created comment"
   let repo ← field event "repository"
   let owner ← field repo "owner"
@@ -18,7 +19,7 @@ private def posted (event : Json) (pushes : List Carry.Push) : Except String Pos
   let pr ← nat issue "number"
   let _ ← (← field issue "pull_request").getObj?
   let j ← field event "comment"
-  let c ← SpeechCli.comment j
+  let c ← readComment j
   let repository ← string repo "full_name"
   unless (← string j "issue_url") == s!"https://api.github.com/repos/{repository}/issues/{pr}" do
     throw "comment does not belong to the pull"
