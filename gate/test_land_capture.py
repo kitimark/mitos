@@ -1,0 +1,254 @@
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+
+from test_review_receipts import (API, BOT_USER, HEAD, OLD, PREFIX, PR, REPO, REPO_ID, REPOSITORY,
+                                  FixtureGitHub, Response, at, publication, push)
+
+
+ENTRY = Path(__file__).with_name("land_capture.py")
+WORKFLOW = ".github/workflows/record.yml"
+REVISION = "d" * 40
+OWNER = dict(REPOSITORY["owner"], type="User")
+OWNER_APP = {"slug": "owner-channel-fixture", "id": 72}
+ARTIFACT = 91
+OPEN_RUN = 90
+READ = "fixture-read"
+WRITE = "fixture-status-write"
+
+
+def fixture_gh(directory):
+    state_path = directory / "state.json"
+    state = json.loads(state_path.read_bytes())
+    api = FixtureGitHub()
+    api.activity = state["activity"]
+    api.comments = state["comments"]
+    api.statuses = state["statuses"]
+    method = sys.argv[sys.argv.index("--method") + 1]
+    route = "/" + sys.argv[sys.argv.index("Cache-Control: no-cache") + 1]
+    assert sys.argv[sys.argv.index("--hostname") + 1] == "github.com"
+    assert os.environ["GH_TOKEN"] == {"GET": READ, "POST": WRITE}[method]
+    assert "RECORD_APP_TOKEN" not in os.environ
+    with (directory / "calls.jsonl").open("a") as stream:
+        print(json.dumps([method, route]), file=stream)
+    if method == "POST":
+        response = api.post(route, json.load(sys.stdin))
+        if not state.get("hide_receipt"):
+            state["statuses"] = api.statuses
+            state_path.write_text(json.dumps(state))
+    elif route == f"{PREFIX}/actions/artifacts/{ARTIFACT}":
+        response = Response(200, state["artifact"])
+    elif route == f"{PREFIX}/actions/runs/{OPEN_RUN}":
+        response = Response(200, state["run"])
+    elif state.get("unread_comment_page") and "page=2" in route and "/comments?" in route:
+        response = Response(503, {})
+    else:
+        response = api.get(route)
+
+    lines = [f"HTTP/2.0 {response.status} Fixture", "Content-Type: application/json"]
+    if response.link:
+        lines.append(f"Link: {response.link}")
+    sys.stdout.buffer.write(("\r\n".join(lines) + "\r\n\r\n").encode() +
+                            json.dumps(response.body).encode())
+
+
+def owner_event(body="/land", second=40):
+    comment = {"id": 23, "body": body, "user": OWNER, "created_at": at(second), "updated_at": at(second),
+               "issue_url": f"{API}{PREFIX}/issues/{PR}", "performed_via_github_app": OWNER_APP}
+    return {"action": "created", "issue": {"number": PR, "pull_request": {"url": f"{API}{PREFIX}/pulls/{PR}"}},
+            "repository": REPOSITORY, "sender": OWNER, "comment": comment}
+
+
+class WorkflowCapture(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.directory = Path(temp.name)
+        self.event = self.directory / "event.json"
+        self.opening = self.directory / "opening.json"
+        self.archive = self.directory / "opening.zip"
+        self.output = self.directory / "capture.json"
+        self.state_path = self.directory / "state.json"
+        gh = self.directory / "gh"
+        gh.write_text(f"#!{sys.executable} -B\nimport sys\nfrom pathlib import Path\n"
+                      f"sys.path.insert(0, {str(ENTRY.parent)!r})\n"
+                      "from test_land_capture import fixture_gh\nfixture_gh(Path(__file__).parent)\n")
+        gh.chmod(0o700)
+        self.env = {
+            "PATH": str(self.directory), "GITHUB_REPOSITORY": REPO, "GITHUB_REPOSITORY_ID": str(REPO_ID),
+            "GITHUB_REPOSITORY_OWNER": OWNER["login"], "GITHUB_REPOSITORY_OWNER_ID": str(OWNER["id"]),
+            "GITHUB_SHA": REVISION, "GITHUB_WORKFLOW_SHA": REVISION, "GITHUB_REF": "refs/heads/main",
+            "GITHUB_WORKFLOW_REF": f"{REPO}/{WORKFLOW}@refs/heads/main",
+            "GITHUB_RUN_ATTEMPT": "1", "GITHUB_EVENT_PATH": str(self.event),
+            "LAND_RECEIPT_BOT_ID": str(BOT_USER["id"]), "GH_TOKEN": READ, "RECORD_APP_TOKEN": WRITE,
+            "LAND_OWNER_APP_SLUG": OWNER_APP["slug"], "LAND_OWNER_APP_ID": str(OWNER_APP["id"]),
+        }
+        self.github = FixtureGitHub()
+        self.assert_success(self.invoke("opening", self.github.opened))
+        with zipfile.ZipFile(self.archive, "w") as bundle:
+            bundle.write(self.opening, self.opening.name)
+        self.state = {
+            "artifact": {"id": ARTIFACT, "name": f"land-opening-{PR}", "expired": False,
+                         "digest": "sha256:" + hashlib.sha256(self.archive.read_bytes()).hexdigest(),
+                         "workflow_run": {"id": OPEN_RUN, "repository_id": REPO_ID, "head_repository_id": REPO_ID,
+                                          "head_branch": "main", "head_sha": REVISION}},
+            "run": {"id": OPEN_RUN, "run_attempt": 1, "path": WORKFLOW, "event": "pull_request_target",
+                    "head_branch": "main", "head_sha": REVISION, "status": "completed", "conclusion": "success",
+                    "repository": REPOSITORY, "head_repository": REPOSITORY},
+            "activity": self.github.activity, "statuses": self.github.statuses, "comments": [],
+        }
+
+    def invoke(self, mode, event, **overrides):
+        self.event.write_text(json.dumps(event))
+        env = dict(self.env, GITHUB_EVENT_NAME="pull_request_target" if mode == "opening" else "issue_comment",
+                   GITHUB_RUN_ID=str(OPEN_RUN if mode == "opening" else 92))
+        env.update(overrides)
+        args = [self.opening] if mode == "opening" else [str(ARTIFACT), self.archive, self.output]
+        return subprocess.run([sys.executable, "-IB", ENTRY, mode, *args], env=env,
+                              text=True, capture_output=True, timeout=30)
+
+    def assert_success(self, result):
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def assert_refused(self, result, reason):
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn(reason, result.stderr)
+
+    def save_state(self):
+        self.state_path.write_text(json.dumps(self.state))
+
+    def calls(self):
+        path = self.directory / "calls.jsonl"
+        return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+    def capture_review(self, event):
+        self.state["comments"] = [event["comment"]]
+        self.save_state()
+        self.assert_success(self.invoke("review", event))
+        return json.loads(self.output.read_bytes())
+
+    def test_original_opening_only_and_immutable(self):
+        original = self.opening.read_bytes()
+        self.assert_success(self.invoke("opening", self.github.opened))
+        for override in ({"GITHUB_RUN_ATTEMPT": "2"}, {"GITHUB_WORKFLOW_SHA": HEAD},
+                         {"GITHUB_WORKFLOW_REF": f"{REPO}/{WORKFLOW}@refs/heads/other"}):
+            with self.subTest(override=override):
+                self.assert_refused(self.invoke("opening", self.github.opened, **override),
+                                    "unexpected workflow provenance")
+        self.assert_refused(self.invoke("opening", self.github.opened, GITHUB_REPOSITORY_ID="43"),
+                            "unexpected event repository or owner")
+        self.assert_refused(self.invoke("opening", dict(self.github.opened, action="reopened")),
+                            "wrong PR opening event")
+        self.assert_refused(self.invoke("opening", self.github.opened, GITHUB_RUN_ID="105"),
+                            "capture already exists")
+        self.assertEqual(self.opening.read_bytes(), original)
+        self.assertEqual(self.calls(), [])
+
+    def test_exact_review_receipt_is_read_back_before_output(self):
+        event = publication(20, 20, OLD, "fail")
+        result = self.capture_review(event)
+        row, = result["reviews"]
+        self.assertEqual((row["review_id"], row["head"], row["result"]), (20, OLD, "fail"))
+        calls = self.calls()
+        post = ["POST", f"{PREFIX}/statuses/{OLD}"]
+        self.assertEqual(calls.count(post), 1)
+        self.assertTrue(any(method == "GET" and f"/commits/{OLD}/statuses?" in route
+                            for method, route in calls[calls.index(post) + 1:]))
+        self.assert_success(self.invoke("review", event))
+        self.assertEqual(self.calls().count(post), 1)
+
+    def test_missing_readback_does_not_release_receipt_evidence(self):
+        event = publication(20, 20, OLD, "hold")
+        self.state.update(comments=[event["comment"]], hide_receipt=True)
+        self.save_state()
+        self.assert_refused(self.invoke("review", event), "receipt absent from status readback")
+        self.assertFalse(self.output.exists())
+
+    def test_artifact_digest_and_run_provenance_checked_before_write(self):
+        event = publication(20, 20, OLD, "hold")
+        for obj, key, invalid in ((self.state["run"], "event", "issue_comment"),
+                                  (self.state["artifact"], "expired", True),
+                                  (self.state["artifact"]["workflow_run"], "head_sha", HEAD)):
+            with self.subTest(key=key, invalid=invalid):
+                original = obj[key]
+                obj[key] = invalid
+                self.save_state()
+                self.assert_refused(self.invoke("review", event), "untrusted opening artifact source")
+                obj[key] = original
+        self.state["artifact"]["digest"] = "sha256:" + "e" * 64
+        self.save_state()
+        self.assert_refused(self.invoke("review", event), "opening artifact digest mismatch")
+        self.assertFalse(self.output.exists())
+        self.assertFalse(any(method == "POST" for method, _ in self.calls()))
+
+    def test_owner_evidence_survives_retry_without_claiming_creation_history(self):
+        prior = publication(20, 20, OLD, "hold")
+        self.capture_review(prior)
+        self.state = json.loads(self.state_path.read_bytes())
+        self.output.unlink()
+        event = owner_event(f"/land {OLD} 20", second=25)
+        self.state["comments"] += [event["comment"]]
+        self.save_state()
+        self.assert_success(self.invoke("owner", event))
+        first = self.output.read_bytes()
+        saved = json.loads(first)
+        self.assertEqual(saved["event"], event)
+        self.assertEqual((saved["opening_artifact_id"], saved["head_at_creation"], saved["observed_tip"]),
+                         (ARTIFACT, OLD, HEAD))
+        self.assertEqual(saved["observed_activity"], self.state["activity"])
+        self.assertEqual(saved["observed_receipts"]["reviews"][0]["result"], "hold")
+        self.assertIsNone(saved["review_history_at_creation"])
+        self.assert_success(self.invoke("owner", event))
+        self.state["comments"].remove(prior["comment"])
+        self.save_state()
+        self.assert_refused(self.invoke("owner", event), "capture already exists")
+        self.assertEqual(self.output.read_bytes(), first)
+        self.assertEqual(sum(method == "POST" for method, _ in self.calls()), 1)
+
+    def test_owner_channel_and_complete_observation_required(self):
+        event = owner_event()
+        self.state["comments"] = [publication(20, 20, OLD, "pass")["comment"], event["comment"]]
+        self.save_state()
+        self.assert_refused(self.invoke("owner", event, LAND_OWNER_APP_ID="199"),
+                            "unverified original owner command")
+        changed = dict(event, comment=dict(event["comment"], performed_via_github_app=None))
+        self.assert_refused(self.invoke("owner", changed), "unverified original owner command")
+        del changed["comment"]["performed_via_github_app"]
+        self.assert_refused(self.invoke("owner", changed), "unverified original owner command")
+        changed = dict(event, sender=dict(OWNER, id=OWNER["id"] + 1))
+        self.assert_refused(self.invoke("owner", changed), "wrong review creation event")
+        changed = dict(event, comment=dict(event["comment"], body=f"/land {HEAD} 11"))
+        self.assert_refused(self.invoke("owner", changed), "original owner command changed")
+        self.state["comments"][-1] = dict(event["comment"], performed_via_github_app=dict(OWNER_APP, id=73))
+        self.save_state()
+        self.assert_refused(self.invoke("owner", event), "original owner command changed")
+        self.state["comments"][-1] = event["comment"]
+        self.state["unread_comment_page"] = True
+        self.save_state()
+        self.assert_refused(self.invoke("owner", event), "unread GitHub listing page")
+        self.assertFalse(self.output.exists())
+
+    def test_activity_order_after_opening_anchor_holds_owner_capture(self):
+        event = owner_event()
+        self.state["comments"] = [event["comment"]]
+        self.state["activity"].append(push(4, 35, HEAD, OLD))
+        self.save_state()
+        self.assert_refused(self.invoke("owner", event), "inconsistent head activity order")
+        self.assertFalse(self.output.exists())
+
+    def test_same_second_head_activity_holds_owner_capture(self):
+        event = owner_event(second=30)
+        self.state["comments"] = [event["comment"]]
+        self.save_state()
+        self.assert_refused(self.invoke("owner", event), "owner command and head activity share a second")
+        self.assertFalse(self.output.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

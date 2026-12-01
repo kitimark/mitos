@@ -1,0 +1,1 @@
+{"task":"819-trusted-capture","role":"builder","model":"Codex (exact model unknown)","attempt":1,"iterations":3,"wall_min":11,"tokens":null,"errors_by_kind":{},"lint_hits":[],"escalations":[],"outcome":"in-review","note":"Prepared the inactive workflow capture entry point. Production event attribution, creation-time history and owner binding still hold activation."}
