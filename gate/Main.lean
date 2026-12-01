@@ -16,6 +16,7 @@ import MitosGate.WorkflowCli
 import MitosGate.ProvenanceCli
 import MitosGate.WatchCli
 import MitosGate.LedgerCli
+import MitosGate.ReviewCli
 
 open MitosGate
 
@@ -25,6 +26,9 @@ def usage : String := s!"usage:
   mitos-gate record check-write REPO PR ID FILE check a status write for one comment
   mitos-gate record render PR APP FILE         render a checked protocol fence
   mitos-gate record fold PR REPO BOT_ID FILE    fold offline status rows into a pull record
+  mitos-gate review render FILE                render a review from a saved pull and publication
+  mitos-gate review witness FILE               preview a receipt from saved creation evidence
+  mitos-gate review fold REPO PR BOT_ID FILE    read saved receipt history and review comments
   mitos-gate provenance render <repo> <file>     render the canonical versioned publication block
   mitos-gate provenance candidates <dir> <repo> <owner>
                                                  identify structured-source entries needing final reads
@@ -278,6 +282,7 @@ def cli (args : List String) : IO UInt32 := do
   | "shadow" :: rest => ShadowCli.cli rest usage
   | "workflow" :: rest => WorkflowCli.cli rest usage
   | "record" :: rest => LedgerCli.cli rest
+  | "review" :: rest => ReviewCli.cli rest
   | "provenance" :: rest => ProvenanceCli.cli rest usage
   | "watch" :: rest => WatchCli.cli rest usage
   | _ => IO.eprintln usage; return 2

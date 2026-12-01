@@ -87,12 +87,17 @@ def target (repo : String) (pr said : Nat) : String :=
 def Fact.write (repo : String) (f : Fact) : StatusWrite :=
   ⟨f.head, f.claim.context, describe f.claim, f.claim.state, target repo f.pr f.said⟩
 
-private def coordinates (repo : String) (w : StatusWrite) : Option (Nat × Nat × Claim) := do
-  let [url, id] := w.target_url.splitOn "#issuecomment-" | none
+def position? (repo address : String) : Option (Nat × Nat) := do
+  let [url, id] := address.splitOn "#issuecomment-" | none
   let [_, number] := url.splitOn "/pull/" | none
   let pr ← number.toNat?
   let said ← id.toNat?
-  guard (0 < pr && 0 < said && Speech.isSha w.sha.toList && target repo pr said == w.target_url)
+  guard (0 < pr && 0 < said && target repo pr said == address)
+  return (pr, said)
+
+private def coordinates (repo : String) (w : StatusWrite) : Option (Nat × Nat × Claim) := do
+  let (pr, said) ← position? repo w.target_url
+  guard (Speech.isSha w.sha.toList)
   return (pr, said, ← parse w.context w.description w.state)
 
 def decode (repo : String) (w : StatusWrite) : Option Fact :=

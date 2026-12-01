@@ -1,0 +1,1 @@
+{"task":"818-review-publication","role":"builder","model":"unknown","attempt":1,"iterations":3,"wall_min":13,"tokens":null,"errors_by_kind":{"unsolved_goals":1,"unknown_identifier":1},"lint_hits":[],"escalations":[],"outcome":"in-review","note":"Offline PR-local publication and receipt contract. The deployed collector and writer need separate implementation and verification."}
