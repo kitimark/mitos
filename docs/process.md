@@ -630,8 +630,9 @@ The owner catches up on GitHub, not in a chat session:
   agents, so it returns `pre-PR head ready <sha>` and the orchestrator spawns the reviewers. An
   outside agent spawns them with its own host's subagent tool and models. After a fix round or a
   conflict resolution, the builder runs the drift lens again on the delta and on the body before
-  it reports that head. A rebase with no conflict and no body edit needs only the body check (the
-  skill's Later rounds). The section is self-reported, and these reviews are inputs, not
+  it reports that head. A rebase with no conflict and no body edit other than the `head:` line
+  needs only the body check (the skill's Later rounds). A host with no subagent tool applies each
+  lens itself, as the skill says. The section is self-reported, and these reviews are inputs, not
   verdicts: nothing from them goes into the Provenance record issue, and a verifier still checks
   the head.
 - **`/no-comments` before a hand-over.** A PR whose diff adds comments goes to the owner only
