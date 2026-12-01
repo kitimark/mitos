@@ -107,6 +107,34 @@ def complete_comment(repo, c):
     return current
 
 
+def capture():
+    if os.environ["GITHUB_EVENT_NAME"] != "issue_comment":
+        return
+    event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes())
+    if event["action"] != "created" or not event["issue"].get("pull_request"):
+        return
+    c = event["comment"]
+    if "performed_via_github_app" not in c:
+        repo = os.environ["GITHUB_REPOSITORY"]
+        require(event["repository"]["full_name"] == repo and pr_of(repo, c) == event["issue"]["number"],
+                "wrong creation event")
+        (Path(os.environ["RUNNER_TEMP"]) / "record-created.json").write_text(json.dumps(complete_comment(repo, c)))
+
+
+def witnessed_on(repo, head, bot):
+    records = {}
+    address = f"https://api.github.com/repos/{repo}/statuses/{head}"
+    for row in pages(f"repos/{repo}/commits/{head}/statuses", 100):
+        require(row["url"] == address, "inconsistent status listing")
+        creator = row["creator"]
+        if creator["id"] == bot["id"] and creator["login"] == bot["login"]:
+            key = (row["context"], row["target_url"])
+            value = (row["description"], row["state"])
+            require(key not in records or records[key] == value, "conflicting witness statuses")
+            records[key] = value
+    return records
+
+
 def read():
     repo = os.environ["GITHUB_REPOSITORY"]
     name = os.environ["GITHUB_EVENT_NAME"]
@@ -120,14 +148,18 @@ def read():
     work = Path(os.environ["RUNNER_TEMP"])
     gate = ".lake/build/bin/mitos-gate"
     plans = []
+    observed = {}
+    bot = None
+    deferred = 0
 
     def visit(c, issue, directory, original=False):
+        nonlocal bot, deferred
         pr = pr_of(repo, c)
         require(pr == issue["number"] and positive(pr) and positive(c["id"]), "comment binding")
         if not issue.get("pull_request"):
             return
-        if original and c.get("performed_via_github_app") is None:
-            c = complete_comment(repo, c)
+        if original and "performed_via_github_app" not in c:
+            c = json.loads((work / "record-created.json").read_bytes())
             original = False
         require("performed_via_github_app" in c, "unread posting app")
         require(c["created_at"] == c["updated_at"], "edited comment")
@@ -139,16 +171,36 @@ def read():
         env = os.environ.copy()
         env.pop("RECORD_PUSHES", None)
         if c["performed_via_github_app"] is None and c["user"]["login"] == owner and "/" in c["body"]:
-            history = directory / f"activity-{pr}"
-            if not history.exists():
-                activity(repo, pr, history)
-            env["RECORD_PUSHES"] = str(history)
+            needed = subprocess.run([gate, "record", "needs-history", str(input_file)],
+                                    env=env, capture_output=True, timeout=30)
+            require(needed.returncode == 0 and needed.stdout.strip() in (b"true", b"false"),
+                    "owner word could not be classified")
+            if needed.stdout.strip() == b"true":
+                history = directory / f"activity-{pr}"
+                if not history.exists():
+                    activity(repo, pr, history)
+                env["RECORD_PUSHES"] = str(history)
         result = subprocess.run([gate, "record", "witness", str(input_file)], env=env, capture_output=True, timeout=30)
         require(result.returncode == 0, "comment refused by witness")
         plan = json.loads(result.stdout)
-        if plan is not None:
-            plans.append(plan)
-            require(len(plans) <= 128, "sweep exceeds write bound")
+        if plan is None:
+            return
+        if name == "schedule":
+            if bot is None:
+                bot = api("users/mitos-pr-updater%5Bbot%5D")
+                require(bot["login"] == "mitos-pr-updater[bot]" and bot["type"] == "Bot"
+                        and positive(bot["id"]), "unread witness account")
+            head = plan["sha"]
+            if head not in observed:
+                observed[head] = witnessed_on(repo, head, bot)
+            key = (plan["context"], plan["target_url"])
+            if key in observed[head]:
+                require(observed[head][key] == (plan["description"], plan["state"]), "conflicting replay")
+                return
+            if len(plans) == 128:
+                deferred += 1
+                return
+        plans.append(plan)
 
     with tempfile.TemporaryDirectory(dir=work) as tmp:
         directory = Path(tmp)
@@ -181,12 +233,18 @@ def read():
         if attempt == 30:
             raise Refused("earlier witness still running")
         time.sleep(10)
+    if deferred:
+        print(f"Deferred {deferred} unwitnessed rows to the next sweep")
     with open(os.environ["GITHUB_OUTPUT"], "a") as out:
         print("plan=" + json.dumps(plans, separators=(",", ":")), file=out)
 
 
 if __name__ == "__main__":
     try:
-        read()
+        if sys.argv[1:] == ["capture"]:
+            capture()
+        else:
+            require(not sys.argv[1:], "unexpected arguments")
+            read()
     except (Refused, KeyError, TypeError, ValueError, OSError, subprocess.SubprocessError) as error:
         sys.exit(str(error) if isinstance(error, Refused) else "record read failed")

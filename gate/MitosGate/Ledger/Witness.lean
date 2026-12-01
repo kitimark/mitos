@@ -44,6 +44,17 @@ def claudeRecord (pr : Nat) (text : String) : Option (String × Claim) := do
     return (h, .verdict a m (← str "effort") (← str "result"))
   | _ => none
 
+def ownerLine? (p : Posted) : Option Speech.Line := do
+  guard (authorized p (.word false) && p.comment.created == p.comment.updated)
+  let body := p.comment.body.toList
+  match Speech.ownerLines body with
+  | .ok [.hold] =>
+    guard ((Speech.lines (Speech.unbom body)).any fun l =>
+      (Speech.lead l).any fun text => Speech.trim text == "/hold".toList)
+    return .hold
+  | .ok [.land arg] => guard (Speech.doubt body).isNone; return .land arg
+  | _ => none
+
 def candidate (p : Posted) : Option (String × Claim) := do
   let c := p.comment
   guard (0 < c.id && 0 < p.pr && 0 < p.userId && c.created == c.updated)
@@ -55,16 +66,9 @@ def candidate (p : Posted) : Option (String × Claim) := do
       return (r.head, .author a.slug a.slug r.model)
   | none =>
     let known := p.pushes.flatMap fun push => [push.before, push.after]
-    let body := c.body.toList
-    match Speech.ownerLines body with
-    | .ok [.hold] =>
-      guard ((Speech.lines (Speech.unbom body)).any fun l =>
-        (Speech.lead l).any fun text => Speech.trim text == "/hold".toList)
-      return (← Speech.headAt p.pushes c.created, .word false)
-    | .ok [.land arg] =>
-      guard ((Speech.doubt body).isNone)
-      return (← Speech.target ⟨p.owner, p.pr, known, false, Speech.apps⟩ p.pushes c.created arg, .word true)
-    | _ => none
+    match ← ownerLine? p with
+    | .hold => return (← Speech.headAt p.pushes c.created, .word false)
+    | .land arg => return (← Speech.target ⟨p.owner, p.pr, known, false, Speech.apps⟩ p.pushes c.created arg, .word true)
 
 def witness (p : Posted) : Option StatusWrite :=
   match candidate p with

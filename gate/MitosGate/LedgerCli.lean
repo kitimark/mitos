@@ -29,7 +29,7 @@ private def recordIntent (p : Posted) : Bool :=
   let c := p.comment
   let scan := Speech.scan (Speech.unbom c.body.toList)
   if c.slug == none then
-    c.login == p.owner && (Speech.ownerLines c.body.toList).toOption.any (!·.isEmpty)
+    (ownerLine? p).isSome
   else
     (c.slug == some Apps.claude || c.slug.any (fun s => (Apps.find? s).isSome)) &&
       scan.protocol.any fun (_, body) =>
@@ -96,6 +96,7 @@ private def folded (pr : Nat) (repo : String) (botId : Nat) (rows : Array Json) 
 
 private def command (args : List String) (j : Json) (pushes : List Carry.Push) : Except String String := do
   match args with
+  | ["needs-history", _] => return toString (ownerLine? (← posted j [])).isSome
   | ["witness", _] => return (← witnessEvent j pushes).compress
   | ["render", pr, app, _] =>
     let some n := pr.toNat? | throw "invalid pull number"
