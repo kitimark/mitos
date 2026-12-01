@@ -2,7 +2,7 @@
 
 goal: Collect bounded GitHub evidence for the same-repository PR, append an exact-head receipt and confirm it from status history.
 statement: Reuse the Lean publication and fold contract from #839, including `ReviewCli.boundCoordinates` and `Speech.headAtSound`.
-touches: gate/review_receipts.py, gate/test_review_receipts.py, tasks/818-review-receipt-writer.md, docs/process.md, ops/runs/2026-12-01/818-review-receipt-writer-builder-1.json
+touches: gate/review_receipts.py, gate/test_review_receipts.py, tasks/818-review-receipt-writer.md, docs/process.md, ops/runs/2026-12-01/818-review-receipt-writer-builder-1.json, ops/runs/2026-12-01/818-review-receipt-writer-builder-2.json
 must_not_touch: #826 workflow and transport, live Land and admission, protected-path rules, #586, updater, dependency pins
 checks: lake build mitos-gate, python3 -B -m unittest discover -s gate -p test_review_receipts.py, python3 -I gate/review-publication.test.py, .github/scripts/record-write.test.sh
 
@@ -29,8 +29,9 @@ point. Production integration must supply these inputs:
   checks both values and the account type.
 - For writes, a callback restricted to this repository's review-receipt status POST using the
   existing updater app's scoped status permission. Supply it only from trusted code. Serialize
-  writers that can share the same commit and context, including writes for different PRs, through
-  readback. The Lean subprocess receives a minimal environment with the system executable path.
+  adapter writes across the repository through readback. The commit listing is shared across
+  reviewer contexts, and a PR's fold budget is shared across heads. The Lean subprocess receives
+  a minimal environment with the system executable path.
 
 The collector reads an open same-repository PR and checks the opening PR ID, ref and original
 creation time. It reads repository activity newest first using the REST cursor for the exact ref.
@@ -59,7 +60,17 @@ The writer asks Lean to check the complete fold and render the sole permitted st
 the creation event. It tests for a prior authentic receipt for the same comment across the
 entire PR history. An exact retry can reuse that receipt, while a conflict or contradictory
 creation order prevents a write. The context can receive a new receipt below 900 existing rows,
-counting all case-insensitive matches. A new write requires exact fields and writer attribution
+counting all case-insensitive matches. Before a new write, reserve a slot in the reviewed head's
+status listing and room in the compact UTF-8 fold input for the new receipt and its array separator.
+Use the observed page count and terminal page size for the listing, including when earlier pages
+were short. The fold receives the status fields it uses, with numeric status IDs bounded to
+64 bits. The new receipt reserves the largest such ID, and additional GitHub status metadata
+takes no fold space. Exact retries and reads can still use a full listing or fold. The headroom
+check assumes stable pagination as the single new row is added to the observed snapshot.
+Other changes between snapshots, including external status writes and comment changes, remain
+subject to the collector's coverage and readback requirements.
+
+A new write requires exact fields and writer attribution
 in GitHub's POST response and the same status ID in a fresh complete listing. The new fold must
 also retain the earlier receipt facts. Comment edits and deletions can remove the attached
 publication body. The result, original head, publisher ID, reviewer and comment-ID order survive.

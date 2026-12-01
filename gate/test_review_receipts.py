@@ -5,9 +5,11 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 from urllib.parse import parse_qs, urlencode, urlsplit
 
-from review_receipts import API, BOT, GATE, EvidenceUnavailable, Response, ReviewReceipts
+from review_receipts import (API, BOT, GATE, MAX_STATUS_ID, EvidenceUnavailable, Response, ReviewReceipts,
+                             run_gate)
 
 
 REPO = "example/mitos"
@@ -66,6 +68,7 @@ class FixtureGitHub:
         self.statuses = {HEAD: [], OLD: []}
         self.calls = []
         self.writes = []
+        self.next_status_id = None
         self.transform_get = lambda route, response: response
         self.transform_post = lambda sha, response: response
 
@@ -91,7 +94,7 @@ class FixtureGitHub:
         elif url.path == f"{PREFIX}/pulls/{PR}":
             response = Response(200, self.current)
         else:
-            assert query["per_page"] == ["100"]
+            page_size = int(query["per_page"][0])
             if url.path == f"{PREFIX}/activity":
                 assert query["ref"] == [REF] and query["direction"] == ["desc"]
                 response = self.page(url.path, query, self.activity, 1, "after")
@@ -99,7 +102,7 @@ class FixtureGitHub:
                 response = self.page(url.path, query, self.comments, 1, "page")
             else:
                 assert url.path.startswith(f"{PREFIX}/commits/") and url.path.endswith("/statuses")
-                response = self.page(url.path, query, self.statuses[url.path.split("/")[-2]], 100, "page")
+                response = self.page(url.path, query, self.statuses[url.path.split("/")[-2]], page_size, "page")
         return self.transform_get(route, copy.deepcopy(response))
 
     def post(self, route, payload):
@@ -107,7 +110,8 @@ class FixtureGitHub:
         assert route == f"{PREFIX}/statuses/{sha}"
         assert set(payload) == {"context", "description", "state", "target_url"}
         self.writes.append((sha, payload))
-        row = dict(payload, id=1001 + len(self.writes), creator=BOT_USER, url=f"{API}{route}")
+        ident = self.next_status_id or (1001 + len(self.writes))
+        row = dict(payload, id=ident, creator=BOT_USER, url=f"{API}{route}")
         self.statuses[sha].insert(0, row)
         return self.transform_post(sha, Response(201, copy.deepcopy(row)))
 
@@ -328,3 +332,79 @@ class ReviewReceiptFlow(unittest.TestCase):
         self.assertEqual([r["result"] for r in reviews], ["hold", "pass"])
         self.assertIsNone(reviews[0]["publication"])
         self.assertIsNotNone(reviews[1]["publication"])
+
+    def test_reserves_a_slot_in_the_status_listing(self):
+        prior = publication(20, 20, OLD, "fail")
+        pending = publication(21, 21, OLD, "hold", "reviewer-b")
+        self.api.comments = [prior["comment"], pending["comment"]]
+        first = self.record(prior)
+        self.api.statuses[OLD].append(status(OLD, 1))
+        with patch("review_receipts.PAGE_SIZE", 2), patch("review_receipts.STATUS_PAGE_LIMIT", 1):
+            original = copy.deepcopy(self.api.statuses)
+            with self.assertRaisesRegex(EvidenceUnavailable, "receipt would exceed the status listing bound"):
+                self.record(pending)
+            self.assertEqual(self.api.statuses, original)
+            self.assertEqual(len(self.api.writes), 1)
+            self.assertEqual(self.read(), first)
+            self.assertEqual(self.record(prior), first)
+            self.api.statuses[OLD].pop()
+            self.assertEqual([r["result"] for r in self.record(pending)["reviews"]], ["fail", "hold"])
+            self.assertEqual(len(self.api.writes), 2)
+
+    def test_counts_pages_when_an_earlier_status_page_is_short(self):
+        prior = publication(20, 20, OLD, "fail")
+        pending = publication(21, 21, OLD, "hold")
+        first = self.record(prior)
+        self.api.statuses[OLD].extend(status(OLD, ident) for ident in range(4, 0, -1))
+
+        def short_first_page(route, response):
+            if f"/commits/{OLD}/statuses?" not in route:
+                return response
+            if "page=2" in route:
+                return Response(200, self.api.statuses[OLD][2:])
+            return Response(200, response.body[:2], response.link)
+
+        self.api.transform_get = short_first_page
+        with patch("review_receipts.PAGE_SIZE", 3), patch("review_receipts.STATUS_PAGE_LIMIT", 2):
+            with self.assertRaisesRegex(EvidenceUnavailable, "receipt would exceed the status listing bound"):
+                self.record(pending)
+            self.assertEqual(len(self.api.writes), 1)
+            self.assertEqual(self.read(), first)
+
+    def test_reserves_utf8_fold_bytes_for_the_projected_status(self):
+        prior = publication(20, 20, OLD, "fail")
+        pending = publication(21, 21, OLD, "hold", "reviewer-b")
+        note = dict(pending["comment"], id=22, body="Fixture note Ω.\n" * 220)
+        self.api.comments = [prior["comment"], pending["comment"], note]
+        first = self.record(prior)
+        opened = self.receipts.opening(self.api.opened)
+        raw, activity, evidence, _ = self.receipts.collect(opened)
+        plan = run_gate({"event": pending, "pull": raw, "activity": activity}, "witness")
+        sha = plan.pop("sha")
+        new_row = dict(plan, id=MAX_STATUS_ID, creator={"login": BOT, "id": BOT_USER["id"]},
+                       url=f"{API}{PREFIX}/statuses/{sha}")
+        projected = copy.deepcopy(evidence)
+        next(bucket["statuses"] for bucket in projected["heads"] if bucket["head"] == sha).append(new_row)
+        exact_limit = len(json.dumps(projected, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+        original = copy.deepcopy(self.api.statuses)
+        with patch("review_receipts.INPUT_LIMIT", exact_limit - 1):
+            with self.assertRaisesRegex(EvidenceUnavailable, "receipt would exceed the fold input bound"):
+                self.record(pending)
+            self.assertEqual(self.api.statuses, original)
+            self.assertEqual(len(self.api.writes), 1)
+            self.assertEqual(self.read(), first)
+            self.assertEqual(self.record(prior), first)
+
+        def add_extra_metadata(sha, response):
+            row = self.api.statuses[sha][0]
+            row["creator"] = dict(row["creator"], avatar_url="https://example.test/avatar")
+            row["node_id"] = "Fixture metadata outside the fold."
+            return response
+
+        self.api.transform_post = add_extra_metadata
+        self.api.next_status_id = MAX_STATUS_ID
+        with patch("review_receipts.INPUT_LIMIT", exact_limit):
+            result = self.record(pending)
+            self.assertEqual([r["result"] for r in result["reviews"]], ["fail", "hold"])
+            self.assertEqual(self.read(), result)
+            self.assertEqual(len(self.api.writes), 2)

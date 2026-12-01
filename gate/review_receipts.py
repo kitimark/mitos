@@ -17,6 +17,8 @@ SHA = re.compile(r"[0-9a-f]{40}")
 PUSH_TYPES = {"push", "force_push", "branch_creation", "pr_merge", "merge_queue_merge"}
 STATUS_FIELDS = {"context", "description", "state", "target_url"}
 PAGE_SIZE = 100
+STATUS_PAGE_LIMIT = 100
+MAX_STATUS_ID = (1 << 64) - 1
 INPUT_LIMIT = 16 * 1024 * 1024
 
 
@@ -86,7 +88,7 @@ def pages(get, path, alias, query, cursor, limit):
             key = positive_id(row["id"])
             require(key not in ids, "duplicate GitHub listing id")
             ids.add(key)
-        yield from rows
+        yield rows
         next_query = next_page(response.link, path, alias, original, cursor)
         if next_query is None:
             return
@@ -150,8 +152,12 @@ def history(opened, current, rows):
     raise EvidenceUnavailable("missing activity before PR opening")
 
 
+def encode(data):
+    return json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode()
+
+
 def run_gate(data, *args):
-    payload = json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode()
+    payload = encode(data)
     require(len(payload) <= INPUT_LIMIT, "review input exceeds bound")
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / "evidence.json"
@@ -160,6 +166,15 @@ def run_gate(data, *args):
                                 capture_output=True, timeout=60)
     require(result.returncode == 0, "Lean review contract refused " + args[0])
     return json.loads(result.stdout)
+
+
+def fold_status(row):
+    result = {key: value for key, value in row.items() if key in STATUS_FIELDS or key in ("id", "url")}
+    if "creator" in row:
+        creator = row["creator"]
+        result["creator"] = ({key: value for key, value in creator.items() if key in ("id", "login")}
+                             if isinstance(creator, dict) else creator)
+    return result
 
 
 def account(user):
@@ -199,9 +214,12 @@ class ReviewReceipts:
         require(response.status == 200 and isinstance(response.body, dict), "unread GitHub object")
         return response.body
 
+    def listing_pages(self, suffix, query, cursor, limit):
+        return pages(self.get, f"/repos/{self.repository}/{suffix}",
+                     f"/repositories/{self.repository_id}/{suffix}", query, cursor, limit)
+
     def listing(self, suffix, query, cursor, limit):
-        return list(pages(self.get, f"/repos/{self.repository}/{suffix}",
-                          f"/repositories/{self.repository_id}/{suffix}", query, cursor, limit))
+        return [row for page in self.listing_pages(suffix, query, cursor, limit) for row in page]
 
     def collect(self, opened):
         pull_path = f"/repos/{self.repository}/pulls/{opened.number}"
@@ -212,17 +230,21 @@ class ReviewReceipts:
         activity = self.listing("activity", {"ref": current.ref, "direction": "desc"}, "after", 20)
         heads = history(opened, current, activity)
         buckets = []
+        appendable = set()
         for head in heads:
-            statuses = self.listing(f"commits/{head}/statuses", {}, "page", 100)
+            status_pages = list(self.listing_pages(f"commits/{head}/statuses", {}, "page", STATUS_PAGE_LIMIT))
+            statuses = [row for page in status_pages for row in page]
             url = f"{API}/repos/{self.repository}/statuses/{head}"
-            require(all(row["url"] == url and isinstance(row["context"], str) for row in statuses),
-                    "wrong status listing coordinates")
-            buckets.append({"head": head, "statuses": statuses})
+            require(all(row["url"] == url and isinstance(row["context"], str)
+                        and row["id"] <= MAX_STATUS_ID for row in statuses), "invalid status listing row")
+            if len(status_pages) < STATUS_PAGE_LIMIT or len(status_pages[-1]) < PAGE_SIZE:
+                appendable.add(head)
+            buckets.append({"head": head, "statuses": [fold_status(row) for row in statuses]})
         comments = self.listing(f"issues/{opened.number}/comments", {}, "page", 100)
         confirmed = self.object_at(pull_path)
         require(Pull.read(confirmed) == current and confirmed["state"] == "open",
                 "PR moved during evidence collection")
-        return raw, activity, {"heads": buckets, "comments": comments}
+        return raw, activity, {"heads": buckets, "comments": comments}, appendable
 
     def fold(self, opened, evidence):
         return run_gate(evidence, "fold", self.repository, str(opened.number), str(self.bot_id))
@@ -237,7 +259,7 @@ class ReviewReceipts:
         try:
             opened = self.opening(opening_event)
             self.writer_account()
-            _, _, evidence = self.collect(opened)
+            _, _, evidence, _ = self.collect(opened)
             return self.fold(opened, evidence)
         except (KeyError, TypeError, ValueError, OSError, subprocess.SubprocessError) as exc:
             raise EvidenceUnavailable("unread review evidence") from exc
@@ -252,7 +274,7 @@ class ReviewReceipts:
         opened = self.opening(opening_event)
         comment_id = self.publication_id(opened, creation_event)
         bot = self.writer_account()
-        raw, activity, evidence = self.collect(opened)
+        raw, activity, evidence, appendable = self.collect(opened)
         previous = self.fold(opened, evidence)
         plan = run_gate({"event": creation_event, "pull": raw, "activity": activity}, "witness")
         head = plan.pop("sha")
@@ -279,10 +301,15 @@ class ReviewReceipts:
         statuses = next(bucket["statuses"] for bucket in evidence["heads"] if bucket["head"] == head)
         count = sum(row["context"].lower() == plan["context"].lower() for row in statuses)
         require(count < 900, "receipt status context is full")
+        require(head in appendable, "receipt would exceed the status listing bound")
+        pending = fold_status(dict(plan, url=url, id=MAX_STATUS_ID, creator={"login": bot[0], "id": bot[1]}))
+        extra_bytes = len(encode(pending)) + int(bool(statuses))
+        require(len(encode(evidence)) + extra_bytes <= INPUT_LIMIT, "receipt would exceed the fold input bound")
         response = post_status(f"/repos/{self.repository}/statuses/{head}", dict(plan))
         require(response.status == 201 and matches(response.body), "status write response mismatch")
         written_id = positive_id(response.body["id"])
-        _, _, readback = self.collect(opened)
+        require(written_id <= MAX_STATUS_ID, "status write response id exceeds bound")
+        _, _, readback, _ = self.collect(opened)
         require(any(row["id"] == written_id and matches(row)
                     for bucket in readback["heads"] if bucket["head"] == head
                     for row in bucket["statuses"]), "receipt absent from status readback")

@@ -1,0 +1,1 @@
+{"task":"818-review-receipt-writer","role":"builder","model":"unknown","attempt":2,"iterations":1,"wall_min":4,"tokens":null,"errors_by_kind":{},"lint_hits":[],"escalations":[],"outcome":"in-review","note":"Reserve status listing and fold input headroom before appending a receipt. Test exact capacity and refusal with in-memory GitHub fixtures."}
