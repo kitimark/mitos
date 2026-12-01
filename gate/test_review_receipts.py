@@ -1,0 +1,284 @@
+import copy
+import hashlib
+import json
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from urllib.parse import parse_qs, urlencode, urlsplit
+
+from review_receipts import API, BOT, GATE, EvidenceUnavailable, Response, ReviewReceipts
+
+
+REPO = "example/mitos"
+REPO_ID = 41
+PR = 17
+HEAD = "b" * 40
+OLD = "a" * 40
+PRIOR = "c" * 40
+REF = "refs/heads/review/topic"
+PREFIX = f"/repos/{REPO}"
+BOT_USER = {"login": BOT, "id": 99, "type": "Bot"}
+USER = {"login": "fixture-publisher", "id": 101, "type": "User"}
+REPOSITORY = {"full_name": REPO, "id": REPO_ID, "owner": {"login": "example", "id": 71}}
+
+
+def at(second):
+    return f"2026-12-01T10:00:{second:02d}Z"
+
+
+def pull(sha):
+    return {"number": PR, "id": 81, "created_at": at(10), "state": "open",
+            "head": {"sha": sha, "ref": "review/topic", "repo": REPOSITORY},
+            "base": {"ref": "main", "repo": REPOSITORY}}
+
+
+def push(ident, second, before, after, kind="push"):
+    return {"id": ident, "timestamp": at(second), "ref": REF, "activity_type": kind,
+            "actor": USER, "before": before, "after": after}
+
+
+def publication(ident, second, head, result, reviewer="reviewer-a"):
+    body = {"v": 1, "repo": REPO, "pr": PR, "head": head, "reviewer": reviewer, "result": result,
+            "findings": "Fixture review with a Unicode finding Ω.", "evidence": "Saved fixture evidence."}
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "review.json"
+        path.write_text(json.dumps({"pull": pull(head), "publication": body}))
+        rendered = subprocess.check_output([GATE, "review", "render", path], text=True)
+    comment = {"id": ident, "body": rendered, "user": USER, "created_at": at(second),
+               "updated_at": at(second), "issue_url": f"{API}{PREFIX}/issues/{PR}"}
+    return {"action": "created", "issue": {"number": PR, "pull_request": {"url": f"{API}{PREFIX}/pulls/{PR}"}},
+            "repository": REPOSITORY, "sender": USER, "comment": comment}
+
+
+def status(sha, ident, context="tests"):
+    return {"id": ident, "context": context, "creator": USER, "url": f"{API}{PREFIX}/statuses/{sha}",
+            "target_url": None, "description": "fixture status", "state": "success"}
+
+
+class FixtureGitHub:
+    def __init__(self):
+        self.current = pull(HEAD)
+        self.opened = {"action": "opened", "number": PR, "repository": REPOSITORY,
+                       "pull_request": pull(OLD)}
+        self.activity = [push(6, 30, OLD, HEAD, "force_push"), push(5, 2, PRIOR, OLD)]
+        self.comments = []
+        self.statuses = {HEAD: [], OLD: []}
+        self.calls = []
+        self.writes = []
+        self.transform_get = lambda route, response: response
+        self.transform_post = lambda sha, response: response
+
+    def page(self, path, query, values, size, cursor):
+        token = query.pop(cursor, None)
+        index = 0
+        if token:
+            index = int(token[0]) - 1 if cursor == "page" else int(token[0].removeprefix("opaque:"))
+        start = index * size
+        link = ""
+        if start + size < len(values):
+            query[cursor] = ["opaque:" + str(index + 1) if cursor == "after" else str(index + 2)]
+            alias = path.replace(PREFIX, f"/repositories/{REPO_ID}")
+            link = f'<{API}{alias}?{urlencode(query, doseq=True)}>; rel="next"'
+        return Response(200, values[start : start + size], link)
+
+    def get(self, route):
+        self.calls.append(route)
+        url = urlsplit(route)
+        query = parse_qs(url.query)
+        if url.path == "/users/mitos-pr-updater%5Bbot%5D":
+            response = Response(200, BOT_USER)
+        elif url.path == f"{PREFIX}/pulls/{PR}":
+            response = Response(200, self.current)
+        else:
+            assert query["per_page"] == ["100"]
+            if url.path == f"{PREFIX}/activity":
+                assert query["ref"] == [REF] and query["direction"] == ["desc"]
+                response = self.page(url.path, query, self.activity, 1, "after")
+            elif url.path == f"{PREFIX}/issues/{PR}/comments":
+                response = self.page(url.path, query, self.comments, 1, "page")
+            else:
+                assert url.path.startswith(f"{PREFIX}/commits/") and url.path.endswith("/statuses")
+                response = self.page(url.path, query, self.statuses[url.path.split("/")[-2]], 100, "page")
+        return self.transform_get(route, copy.deepcopy(response))
+
+    def post(self, route, payload):
+        sha = route.rsplit("/", 1)[-1]
+        assert route == f"{PREFIX}/statuses/{sha}"
+        assert set(payload) == {"context", "description", "state", "target_url"}
+        self.writes.append((sha, payload))
+        row = dict(payload, id=1001 + len(self.writes), creator=BOT_USER, url=f"{API}{route}")
+        self.statuses[sha].insert(0, row)
+        return self.transform_post(sha, Response(201, copy.deepcopy(row)))
+
+
+class ReviewReceiptFlow(unittest.TestCase):
+    def setUp(self):
+        self.api = FixtureGitHub()
+        self.receipts = ReviewReceipts(REPO, REPO_ID, BOT_USER["id"], self.api.get)
+
+    def record(self, event):
+        return self.receipts.record(self.api.opened, event, self.api.post)
+
+    def read(self):
+        return self.receipts.read(self.api.opened)
+
+    def test_writes_reads_and_retains_adverse_reviews_in_original_order(self):
+        fail = publication(20, 20, OLD, "fail")
+        hold = publication(21, 20, OLD, "hold", "reviewer-b")
+        passed = publication(22, 40, HEAD, "pass")
+        waiting = publication(23, 41, HEAD, "pass")
+        self.api.comments = [e["comment"] for e in (fail, hold, passed, waiting)]
+        self.api.statuses[OLD] = [status(OLD, i) for i in range(101, 0, -1)]
+
+        self.record(hold)
+        self.record(fail)
+        self.record(passed)
+        live = self.read()
+        self.assertEqual(live["heads"], [HEAD, OLD])
+        self.assertEqual([r["result"] for r in live["reviews"]], ["fail", "hold", "pass"])
+        self.assertEqual(live["unreceipted"], [23])
+        self.assertTrue(all(r["publication"]["findings"].endswith("Ω.") for r in live["reviews"]))
+        self.assertEqual([(head, row["state"]) for head, row in self.api.writes],
+                         [(OLD, "error"), (OLD, "failure"), (HEAD, "success")])
+        for route in ("/activity?", f"/commits/{OLD}/statuses?", f"/issues/{PR}/comments?"):
+            self.assertTrue(any(route in c and ("after=" in c or "page=2" in c) for c in self.api.calls))
+        self.assertTrue(any(f"/issues/{PR}/comments?" in c and "page=4" in c for c in self.api.calls))
+
+        edited = dict(hold["comment"], body="Edited for the fixture.", updated_at=at(45))
+        self.api.comments = [edited, passed["comment"], waiting["comment"]]
+        latest = self.read()
+        for idx, event in enumerate((fail, hold)):
+            review = latest["reviews"][idx]
+            body = event["comment"]["body"].encode()
+            self.assertIsNone(review["publication"])
+            self.assertEqual(review["body_sha256"], hashlib.sha256(body).hexdigest())
+            self.assertEqual((review["review_id"], review["order"], review["head"], review["publisher_id"]),
+                             (20 + idx, 20 + idx, OLD, USER["id"]))
+        self.assertEqual(latest, self.record(fail))
+        self.assertEqual(len(self.api.writes), 3)
+
+    def test_requires_complete_history_and_a_stable_pull(self):
+        event = publication(20, 20, OLD, "fail")
+        self.api.transform_get = lambda route, response: Response(503, {}) if "after=" in route else response
+        with self.assertRaisesRegex(EvidenceUnavailable, "unread GitHub listing page"):
+            self.record(event)
+        self.api.transform_get = lambda route, response: response
+        anchor = self.api.activity.pop()
+        with self.assertRaisesRegex(EvidenceUnavailable, "missing activity before PR opening"):
+            self.record(event)
+        self.api.activity.append(anchor)
+        self.api.activity[0]["activity_type"] = "branch_creation"
+        with self.assertRaisesRegex(EvidenceUnavailable, "lifetime changed"):
+            self.read()
+        self.api.activity[0]["activity_type"] = "force_push"
+        self.api.transform_get = lambda route, response: (
+            Response(200, pull(OLD)) if route.endswith(f"/pulls/{PR}") else response)
+        with self.assertRaisesRegex(EvidenceUnavailable, "incomplete PR head history"):
+            self.read()
+
+        def advancing_pull(route, response):
+            if route.endswith(f"/pulls/{PR}"):
+                self.api.current = pull(OLD)
+            return response
+
+        self.api.transform_get = advancing_pull
+        with self.assertRaisesRegex(EvidenceUnavailable, "PR moved during"):
+            self.record(event)
+        self.assertEqual(self.api.writes, [])
+
+    def test_requires_github_account_and_creation_coordinates(self):
+        event = publication(20, 20, OLD, "hold")
+        self.api.transform_get = lambda route, response: (
+            Response(200, dict(BOT_USER, id=103)) if route.startswith("/users/") else response)
+        with self.assertRaisesRegex(EvidenceUnavailable, "unexpected receipt writer account"):
+            self.record(event)
+        self.api.transform_get = lambda route, response: response
+        with self.assertRaisesRegex(EvidenceUnavailable, "wrong review creation event"):
+            self.record(dict(event, sender={"login": "fixture-proxy", "id": 27}))
+        with self.assertRaisesRegex(EvidenceUnavailable, "wrong PR opening event"):
+            self.receipts.record(dict(self.api.opened, action="synchronize"), event, self.api.post)
+        ambiguous = publication(20, 30, HEAD, "hold")
+        with self.assertRaisesRegex(EvidenceUnavailable, "Lean review contract refused witness"):
+            self.record(ambiguous)
+        self.assertEqual(self.api.writes, [])
+
+    def test_retries_uncertain_write_from_readback_without_appending_again(self):
+        event = publication(20, 20, OLD, "fail")
+        self.api.comments = [event["comment"]]
+        self.api.transform_post = lambda sha, response: Response(503, {})
+        with self.assertRaisesRegex(EvidenceUnavailable, "status write response mismatch"):
+            self.record(event)
+        self.api.transform_post = lambda sha, response: response
+        self.assertEqual(self.record(event)["reviews"][0]["review_id"], 20)
+        self.assertEqual(len(self.api.writes), 1)
+
+    def test_requires_exact_post_and_readback_and_retains_previous_rows(self):
+        old = publication(19, 20, OLD, "hold")
+        new = publication(20, 40, HEAD, "fail")
+        self.record(old)
+
+        def hide_new(sha, response):
+            self.api.statuses[sha].clear()
+            return response
+
+        self.api.transform_post = hide_new
+        with self.assertRaisesRegex(EvidenceUnavailable, "receipt absent from status readback"):
+            self.record(new)
+
+        def hide_old(sha, response):
+            self.api.statuses[OLD].clear()
+            return response
+
+        self.api.transform_post = hide_old
+        with self.assertRaisesRegex(EvidenceUnavailable, "prior receipts absent"):
+            self.record(new)
+
+    def test_refuses_conflicting_receipt_or_full_context_before_write(self):
+        event = publication(20, 20, OLD, "fail")
+        self.api.statuses[OLD] = [status(OLD, n, "MITOS/REVIEW/V1/reviewer-a") for n in range(900, 0, -1)]
+        with self.assertRaisesRegex(EvidenceUnavailable, "context is full"):
+            self.record(event)
+        self.api.statuses[OLD].pop()
+        self.record(event)
+        changed = publication(20, 20, OLD, "hold")
+        with self.assertRaisesRegex(EvidenceUnavailable, "conflicting receipt"):
+            self.record(changed)
+        self.assertEqual(len(self.api.writes), 1)
+
+    def test_refuses_inconsistent_order_before_append(self):
+        self.record(publication(20, 40, HEAD, "pass"))
+        with self.assertRaisesRegex(EvidenceUnavailable, "inconsistent receipt order"):
+            self.record(publication(21, 20, OLD, "fail"))
+        self.assertEqual(len(self.api.writes), 1)
+
+    def test_refuses_unread_status_or_comment_page_before_append(self):
+        event = publication(20, 20, OLD, "hold")
+        for unreachable in (f"/commits/{OLD}/statuses", f"/issues/{PR}/comments"):
+            with self.subTest(listing=unreachable):
+                self.api.transform_get = lambda route, response: (
+                    Response(503, {}) if unreachable in route else response)
+                with self.assertRaisesRegex(EvidenceUnavailable, "unread GitHub listing page"):
+                    self.record(event)
+        self.assertEqual(self.api.writes, [])
+
+    def test_rejects_write_response_without_the_configured_bot_attribution(self):
+        event = publication(20, 20, OLD, "hold")
+
+        def response_from_another_account(sha, response):
+            return Response(201, dict(response.body, creator=USER))
+
+        self.api.transform_post = response_from_another_account
+        with self.assertRaisesRegex(EvidenceUnavailable, "status write response mismatch"):
+            self.record(event)
+
+    def test_refuses_a_continuation_for_a_different_listing(self):
+        def wrong_link(route, response):
+            if not response.link:
+                return response
+            return Response(response.status, response.body, response.link.replace("/activity?", "/issues?"))
+
+        self.api.transform_get = wrong_link
+        with self.assertRaisesRegex(EvidenceUnavailable, "wrong GitHub next page endpoint"):
+            self.read()
+        self.assertFalse(any(c.startswith(f"{PREFIX}/issues?") for c in self.api.calls))
