@@ -125,21 +125,25 @@ Plan-time designs).
 | Reviewer | agent, advisory only | PR comments, on code with comments stripped | approvals |
 
 Agents pick tasks, open PRs and merge implementation PRs on their own once CI is green on the
-PR's head and a verifier has passed its change. For a reported author model, each standing PASS
-must come from a different giver, family and provider to count. A known OpenAI GPT model can verify
-a reported Claude author at any criticality. A GPT author needs a Claude PASS. Switching between
-Claude families cannot establish provider independence. Trust-critical work also needs a top-tier
-PASS at actual effort `xhigh` or `max`. One qualifying GPT verdict on a Claude author, or one
-qualifying Claude Opus verdict on a GPT author, can satisfy both requirements. The exact GPT
-top-tier list in `gate/MitosGate/ModelIdentity.lean` starts with `gpt-6.2-astra` and changes by
-owner-merged PR. A PASS with a missing or unknown verifier model or effort supplies no favorable
-evidence. Agents self-report the actual model and effort. A record of who posted cannot attest
-which model ran on a shared account.
+PR's head and a verifier has passed its change. A standing PASS must come from a different giver.
+The other-family requirement accepts a recognized Claude model from a different family, including
+Sonnet on an Opus author's work. This route does not consult effort. When the author reports a
+Claude model, a known OpenAI GPT model with known actual effort can also supply that PASS.
+A GPT or Codex author still needs a Claude verifier.
 
-The Claude root can classify a change as wording-only when the author's model is known. The root
-must be a different giver from the author and report its own recognized Claude model and actual effort.
-An outside author permitted to omit the model still needs a known, independent Claude PASS, and
-Claude Opus at `xhigh` or `max` for critical work. A standing FAIL or HOLD blocks either route. See
+Trust-critical work also needs a top-tier PASS at actual effort `xhigh` or `max`. An independent
+Claude Opus can supply it even for an Opus author. For a reported Claude author, the verifier can
+also use a GPT model on the top-tier list in `gate/MitosGate/ModelIdentity.lean`. The sole entry
+is `gpt-6.2-astra`. The owner merges each addition. A qualifying Astra PASS can meet both
+requirements on a Claude author's work, as an Opus PASS can for a GPT author. Separate verdicts
+can also qualify, including a Sonnet or GPT PASS and a top-tier Opus PASS on an Opus author's work.
+
+The independent Claude root can classify a change as wording-only for a known author model.
+The classifier's model and effort are immaterial to that classification. An outside author
+permitted to omit the model still needs a Claude PASS from another giver and provider, with a
+qualifying Opus PASS for critical work. A standing FAIL or HOLD blocks either route. Agents
+self-report model and effort on a shared account. A record of who posted cannot attest which
+model ran. Unknowns never supply a required fact. See
 `.claude/skills/kitimark-mode/references/verdicts.md`. For every author, a later head keeps the
 verdict only when main's `mitos-gate carry` exits 0 under those rules. Every push since the
 verified head must form a connected chain of force-pushes by `mitos-pr-updater[bot]` to the

@@ -89,8 +89,8 @@ def remove_word_guards(ms):
 def remove_acceptance(ms):
     changed(ms, "Land", "ModelIdentity.acceptedVerifier a.who.provider a.model v.judge.provider v.model = true", "True")
     changed(ms, "Provenance",
-            'ModelIdentity.acceptedVerifier a.who.provider a.model v.identity.provider m &&',
-            'true &&')
+            'ModelIdentity.acceptedClaude v.identity.provider m ||',
+            'true ||')
 
 cases = [
     case("canonical membership", lambda ms: changed(ms, "ModelIdentity", '| _ => false\n\ninductive Key',

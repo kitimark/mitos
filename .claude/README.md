@@ -55,16 +55,15 @@ which works regardless of that flag.
 - Model slugs and the `pstack-models.mdc` rule → fixed aliases. In the PR #3 skills, explorers and
   investigators run on `sonnet`, and the explainer, synthesizer and `comment-sicko` on `opus`. In
   poteto-mode and its closure, code delegates and swarm workers run on `sonnet`, and judgment,
-  prose and the hardest changes run on `opus`. The reasoning level goes through the Agent
-  tool's `effort`, starting at `xhigh`. In this
-  repository the `kitimark-mode` role table sets both for each role. Cursor's fast mode has no
-  counterpart and is dropped.
+  prose and the hardest changes run on `opus`. For a PR verdict, choose the verifier under
+  `.claude/skills/kitimark-mode/references/verdicts.md`. The reasoning level goes through the
+  Agent tool's `effort`, starting at `xhigh`. The `kitimark-mode` role table sets both for each
+  role. Cursor's fast mode has no counterpart and is dropped.
 - pstack pairs a Claude model with a Grok model for a second opinion (arena runners and
   cross-judge, architect runners, interrogate adversaries, reflect reviewers, the
-  show-me-your-work reviewer, an Orchestrate verifier). Claude Code pairs `opus` with `sonnet`
-  for advisory reviews. They share a provider. For a PR verdict, choose an independent verifier
-  under `.claude/skills/kitimark-mode/references/verdicts.md`, including its top-tier rule for
-  trust-critical work.
+  show-me-your-work reviewer, an Orchestrate verifier). Claude Code offers only Claude models, so
+  the port pairs `opus` with `sonnet`. Agreement between them is weaker evidence than agreement
+  across families.
 - `.cursor/` paths and Cursor transcripts → `.claude/` paths and `~/.claude/projects/<slug>/`; in
   cloud sessions, past sessions are read with `list_sessions` / `list_events`.
 - `create-skill` (Cursor built-in) → the `skill-creator` skill, or direct authoring.

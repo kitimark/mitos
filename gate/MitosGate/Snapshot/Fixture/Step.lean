@@ -28,10 +28,16 @@ theorem anotherBaseIsNotEligible :
     stepOf (p := { pull with baseRef := "dev" }) = .stop .notEligible := by decide +kernel
 theorem noRowIsNotEligible :
     stepOf (g := { g with provenance := some [] }) = .stop .notEligible := by decide +kernel
-theorem anAstraPassOnATrustPathCoversASonnetAuthor : o0.covered = true := by decide +kernel
-theorem anAstraAuthorIsNotCoveredByItsOwnModel :
-    stepOf (g := withSource sameModelSource) = .stop .notEligible := by
+theorem anOpusPassOnATrustPathCoversASonnetAuthor : o0.covered = true := by decide +kernel
+theorem anOpusAuthorIsNotCoveredByItsOwnModel :
+    stepOf (g := withSource (source (some "claude-opus-4-6"))) = .stop .notEligible := by
   decide +kernel
+theorem anAstraPassOnATrustPathCoversASonnetAuthor :
+    stepOf (g := withSource astraSource) = .present hB := by decide +kernel
+theorem anAstraAuthorIsNotCoveredByItsOwnModel :
+    stepOf (g := withSource { astraSource with author :=
+      ⟨hB, ⟨"openai", "actual-builder", some "gpt-6.2-astra", none⟩⟩ }) =
+      .stop .notEligible := by decide +kernel
 theorem noAuthorNoteIsNotEligible :
     stepOf (g := withSource (source none)) = .stop .notEligible := by decide +kernel
 theorem aVerdictOnAnOlderHeadCarriesOverTheUpdatersPush :

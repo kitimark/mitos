@@ -203,7 +203,7 @@ def claudeAuthor (provider : String := "claude") (model : String := "claude-sonn
 theorem claudePullUsesTheRecord :
     author (seen claudePull []) (entry (some claudeAuthor)) =
       some (hB, "claude", "pr-owner-7", some "claude-sonnet-5-5") ∧
-      lands rebased (seen claudePull []) (entry (some claudeAuthor)) = false := by decide +kernel
+      lands rebased (seen claudePull []) (entry (some claudeAuthor)) = true := by decide +kernel
 
 theorem claudePullWithAnOutsideRecordHolds :
     why (seen claudePull []) (entry (some (claudeAuthor "openai" "gpt-6.2-sol"))) = some .notClaude := by

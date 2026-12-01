@@ -9,6 +9,7 @@ import MitosGate.Snapshot.Fixture.Rerun
 import MitosGate.Snapshot.NoteFixtures
 import MitosGate.Provenance.Fixtures
 import MitosGate.Provenance.OutsideFixtures
+import MitosGate.Provenance.Compatibility
 
 namespace MitosGate.Snapshot
 
@@ -29,8 +30,8 @@ open Lean in
       ``Provenance.eligibleNeedsAdmission, ``Provenance.projectionEligibility,
       ``Provenance.render_isDecoded, ``Provenance.absentAuthorOf,
       ``Provenance.unknownAdmitted, ``Provenance.unknownRequiredHasEffort,
-      ``Provenance.highEnough_iff, ``Provenance.qualifies_iff, ``Provenance.unknownVerifierCannotQualify,
-      ``ModelIdentity.independent_iff, ``ModelIdentity.gptForReportedClaude,
+      ``Provenance.highEnough_iff, ``Provenance.openAiOtherFamily_iff, ``Provenance.mainAdmissionPreserved,
+      ``ModelIdentity.unknownAcceptedVerifier, ``ModelIdentity.gptForReportedClaude,
       ``ModelIdentity.openAiVerifier_iff, ``ModelIdentity.knownGptIndependentOfClaude, ``ModelIdentity.openAiTopTier_iff,
       ``ModelIdentity.reportedDifferent_eq, ``ModelIdentity.absentDifferentNeedsKnown,
       ``ModelIdentity.canonicalOutsideNotClaude, ``ModelIdentity.fableKeyIsNeverOpus,

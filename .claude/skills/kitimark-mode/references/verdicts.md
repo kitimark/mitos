@@ -13,29 +13,37 @@ table under the opening of `SKILL.md`). A section named without a file is in thi
   script, spec, lock, workflow, skill rule or hook, and no line of a plan row or a task file that
   sets a type, a statement, a rule or a cut line. The root confirms that from the diff. A
   wording-only change from an author with a known reported model needs no verdict. A green `gate`
-  at its head takes the place of one in the merge rule below. Only the Claude root can classify
-  the change as wording-only. It must be a different giver from the author and report its own
-  recognized Claude model and actual effort. An author with an omitted model still needs a PASS.
-- Every PASS that counts must stand at the head and come from a different giver with a known
-  actual model and effort. When the author reports a model, the verifier's family and provider
-  must both differ from the author's. A reported OpenAI GPT model whose exact ID is accepted by
-  `ModelIdentity` can verify a reported Claude author at any criticality. GPT and other outside
-  authors need an independent Claude verifier. Two Claude families share a provider, so even Opus
-  and Sonnet cannot verify each other.
-- A trust-infrastructure path, a spec change or the `spec-approved` label also requires a
-  top-tier PASS. For a reported Claude author, one independent OpenAI GPT PASS supplies both
-  requirements if the exact model ID appears on the top-tier list in
-  `gate/MitosGate/ModelIdentity.lean` and its actual effort was `xhigh` or `max`. The list
-  starts with `gpt-6.2-astra`. The owner merges each addition. For a GPT or other known outside
-  author, one independent Claude Opus PASS at either effort supplies both requirements.
-- An outside app can omit its author's model only if its row in `gate/MitosGate/Apps.lean`
-  permits it. Today only Codex can. In that case the verifier must still be a different giver
-  and provider, with a known Claude model and effort. Critical work requires Claude Opus at
-  `xhigh` or `max`. The omitted model stays unknown. An unrecognized author model holds.
+  at its head takes the place of one in the merge rule below. Only the trusted Claude root, acting
+  as a different giver from the author, can supply this classification. It does not depend on the
+  root's model or effort. An author with an omitted model still needs an independent PASS.
+- Every PASS that counts must stand at the head and come from a giver other than the author.
+  A recognized Claude verifier from another model family supplies the other-family PASS, even
+  when the author also used Claude. Opus and Sonnet are the default pairing. Fable, when the owner
+  asks for it (see Roles), is also a distinct family. This Claude check does not consult effort.
+  For a reported Claude author, a known, reported OpenAI GPT model with known actual effort can
+  also supply that PASS at any criticality. A GPT or Codex author still needs the Claude PASS.
+- A trust-infrastructure change, a spec change or the `spec-approved` label also requires a
+  top-tier PASS at actual effort `xhigh` or `max`. Claude Opus qualifies even when the author is
+  Opus. For a reported Claude author a named OpenAI GPT model qualifies too. The GPT top-tier
+  list in `gate/MitosGate/ModelIdentity.lean` contains only `gpt-6.2-astra`. The owner merges
+  each addition.
+- The two requirements can use the same verdict or different verdicts. On critical work by an
+  Opus author, Sonnet can supply the other-family PASS and another giver's Opus can supply the
+  top-tier PASS. A known GPT PASS can also pair with that Opus verdict. One qualifying Astra
+  verdict supplies both for any reported Claude author. One qualifying Opus verdict supplies
+  both for a Sonnet or GPT author.
+- An author whose actual model is null may instead use provider independence. Such an author
+  comes only from an outside app's claim that leaves the model out. Only an app whose row in
+  `gate/MitosGate/Apps.lean` allows that may leave it out, and that row's provider is `openai` or
+  `google`. Today only Codex (`openai`) has such a row, so a Cursor or Antigravity claim names its
+  model (see Outside authors). The null-model author still needs a standing accepted actual
+  Claude PASS from another giver and provider. Critical work and `spec-approved` still need an
+  actual Opus PASS at `xhigh` or `max`. The model stays null. Same-provider, null-Claude and
+  noncanonical unknown authors hold. A missing or unknown value never supplies a required fact.
 - Snapshot and `pr-state.sh` apply these rules through the same main-built provenance decoder.
-  Each agent reports which model and effort actually ran. Claude and Codex share the owner's account.
-  Evidence of who posted a record cannot establish the runtime model or effort for either
-  provider. Requested settings supply no missing facts. A standing FAIL or HOLD blocks admission.
+  A standing FAIL or HOLD blocks admission. Claude and Codex share the owner's account and
+  self-report the runtime model and effort. Evidence of who posted does not establish either.
+  Requested settings supply no missing facts.
 - A verdict covers one head. A later head keeps it only when the later head only rebases, which
   means both of these hold. First, every push to the PR's branch since the verified head is a
   force-push by `mitos-pr-updater[bot]`, the first one from the verified head and each later one

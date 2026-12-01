@@ -71,7 +71,7 @@ Agent tool.
 | Pin reviewer | before a PR opens, reports each new guard whose one-line mutant leaves its tests green (**pre-pr-review**) | `pin-reviewer`, worktree | `opus` | `high` |
 | Scope reviewer | before a PR opens, checks the draft body and task file against the scope and link rules (**pre-pr-review**) | `scope-reviewer` | `sonnet` | `medium` |
 
-All `opus` spawns share one weekly limit, including independent verification of outside PRs.
+All `opus` spawns share one weekly limit, including top-tier verification of trust-critical PRs.
 Spend it first on what many agents reuse: plan-time designs and verdicts.
 No role row, default, fallback, routed skill, playbook or workflow names or picks `fable`. Opus
 (`opus`, `claude-opus-5-5`) takes those slots. An agent runs on `fable` only when the owner asked
