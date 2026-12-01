@@ -33,8 +33,8 @@ table under the opening of `SKILL.md`). A section named without a file is in thi
 - The two requirements can use the same verdict or different verdicts. On critical work by an
   Opus author, Sonnet can supply the other-family PASS and another giver's Opus can supply the
   top-tier PASS. A known GPT PASS can also pair with that Opus verdict. One qualifying Astra
-  verdict supplies both for a reported Claude author or a known GPT author such as Sol. One
-  qualifying Opus verdict supplies both for a Sonnet or GPT author.
+  verdict supplies both for a reported Claude author or an author who used a different known
+  GPT model, such as Sol. One qualifying Opus verdict supplies both for a Sonnet or GPT author.
 - An author whose actual model is null may instead use provider independence. Such an author
   comes only from an outside app's claim that leaves the model out. Only an app whose row in
   `gate/MitosGate/Apps.lean` allows that may leave it out, and that row's provider is `openai` or
