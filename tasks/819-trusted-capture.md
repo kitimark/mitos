@@ -2,14 +2,15 @@
 
 goal: Prepare the workflow step that records an exact-head review receipt and preserves the original owner action and creation evidence.
 statement: Reuse the #842 receipt adapter and #839 v1 wire format. Supply observations for #841 and #845.
-touches: gate/land_capture.py, gate/test_land_capture.py, tasks/819-trusted-capture.md, ops/runs/2026-12-01/819-trusted-capture-builder-1.json
+touches: gate/Main.lean, gate/MitosGate/ReviewCli.lean, gate/land_capture.py, gate/test_land_capture.py, tasks/819-trusted-capture.md, ops/runs/2026-12-01/819-trusted-capture-builder-1.json, ops/runs/2026-12-01/819-trusted-capture-builder-2.json
 must_not_touch: running workflows, Land reader or hook, updater, protected-path policy, #586, FIFO, dependency pins, #845
 checks: `lake build mitos-gate`, `python3 -B -m unittest discover -s gate -p test_review_receipts.py -v`, `python3 -B -m unittest discover -s gate -p test_land_capture.py -v`, `python3 -I gate/review-publication.test.py -v`
 
 ## Design
 
 library: Reuse `ReviewReceipts` for historical scope, pagination, publication witnessing, the v1
-fold and exact readback. Use the existing GitHub CLI and standard Python library for transport,
+fold and exact readback. Reuse the Lean review activity decoder and `Speech.headAt` for
+creation-head resolution. Use the existing GitHub CLI and standard Python library for transport,
 artifact digest verification and write-once files. Use the pinned upload-artifact action at
 cutover.
 
@@ -20,7 +21,8 @@ trusted job inputs. The script accepts these forms.
 
 - `opening <dir>/opening.json` captures a same-repository PR's original opening delivery.
   In the cutover, the existing record workflow would publish this file as the one member of
-  the pinned action's `land-opening-<PR>` artifact.
+  the pinned action's `land-opening-<PR>` artifact. Both sides cap the serialized JSON
+  member at 2 MiB. The archive reader reserves another 256 KiB for the ZIP container.
 - `review <opening-artifact-id> <original-zip> <output.json>` authenticates the opening archive
   against the repository's Actions API and witnesses an original v1 review creation. The read
   transport uses the runner's existing `GH_TOKEN`. The one POST uses the existing scoped
@@ -33,7 +35,9 @@ trusted job inputs. The script accepts these forms.
   checks the runner's owner account, event actor, app attribution and exact REST copy. An
   unchanged account alone supplies no owner-channel evidence. The output keeps the original
   event and source run, original opening artifact ID, observed activity, creation head, and
-  receipt fold. Publish the output under the owner comment ID using the same pinned artifact
+  receipt fold. The Lean resolver checks the ref and recognized activity kinds across the
+  listing and uses `Speech.headAt` to resolve the creation second. Publish the output under
+  the owner comment ID using the same pinned artifact
   mechanism. Archive IDs and verified digests bind later use to the source run.
 
 The output is installed atomically. Repeating an identical write succeeds. Conflicting bytes

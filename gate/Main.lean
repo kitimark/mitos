@@ -28,6 +28,7 @@ def usage : String := s!"usage:
   mitos-gate record fold PR REPO BOT_ID FILE    fold offline status rows into a pull record
   mitos-gate review render FILE                render a review from a saved pull and publication
   mitos-gate review witness FILE               preview a receipt from saved creation evidence
+  mitos-gate review creation-head FILE         resolve a saved PR head at an observed timestamp
   mitos-gate review fold REPO PR BOT_ID FILE    read saved receipt history and review comments
   mitos-gate provenance render <repo> <file>     render the canonical versioned publication block
   mitos-gate provenance candidates <dir> <repo> <owner>

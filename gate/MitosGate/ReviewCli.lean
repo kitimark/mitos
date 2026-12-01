@@ -154,6 +154,17 @@ private def witness (j : Json) : ExceptT String IO String := do
   unless w.description.length ≤ 140 do throw "receipt exceeds status description bound"
   return (toJson w).compress
 
+private def creationHead (j : Json) : Except String String := do
+  let p ← pull (← field j "pull")
+  let some created := Speech.stamp? (← str j "created_at").toList |
+    throw "invalid creation timestamp"
+  unless createdOk created do throw "invalid creation timestamp"
+  let pushes ← activity p created (← field j "activity")
+  unless pushes.all (fun p => Speech.pushLike p.kind) do throw "unrecognized creation activity"
+  let some head := Speech.headAt pushes created | throw "unresolved creation head"
+  unless head != String.ofList (List.replicate 40 '0') do throw "unresolved creation head"
+  return (toJson head).compress
+
 private def receiptPosition (repo : String) (botId : Nat) (j : Json) :
     Except String (Option (Nat × Nat)) := do
   let context ← str j "context"
@@ -280,7 +291,8 @@ private def command (args : List String) (j : Json) : ExceptT String IO String :
     let some number := pr.toNat? | throw "invalid pull number"
     let some botId := bot.toNat? | throw "invalid witness id"
     return (← otherPullStatusIds repo number botId j).compress
-  | _ => throw "expected render, witness, fold, or other-pull-status-ids"
+  | ["creation-head", _] => return ← creationHead j
+  | _ => throw "expected render, witness, fold, other-pull-status-ids, or creation-head"
 
 def cli (args : List String) : IO UInt32 := do
   let job : ExceptT String IO String := do
