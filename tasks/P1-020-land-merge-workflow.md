@@ -670,8 +670,8 @@ jobs:
           app-id: ${{ vars.PR_UPDATER_APP_ID }}
           private-key: ${{ secrets.PR_UPDATER_APP_KEY }}
           permission-contents: write        # the rebased branch's force-push
-          permission-pull-requests: write   # gh pr list, edit and comment, the needs-rebase label
-          permission-workflows: write       # a branch that edits .github/workflows/
+          permission-pull-requests: write
+          permission-workflows: write
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 ```
