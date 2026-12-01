@@ -166,6 +166,9 @@ MERGES=$(jq -c '.[0].tree = ""' <<<"$m302") scores "a merge whose tree was not r
   '#302 at f302f30: blind\. .*' "$r302"
 MERGES=$(jq -c '.[0].tree = ("e" * 40)' <<<"$m302") scores "a replay whose tree did not merge is another tree" \
   '#302 at f302f30: other tree\. awaitPush; another tree merged; .*' "$r302"
+scores "a push planned from a snapshot that names no main drifts, since this build writes nothing then" \
+  'record 9001-1: drifted: it printed \{"next":302,"plan":\{.*"kind":"push".*\}\}, and this build decides \{"next":302,"plan":\{"kind":"idle"\}\}' \
+  "$(jq -c 'del(.outcome.snapshot.main, .outcome.decision.plan.onto)' "$r302" >"$tmp/no-main.json"; echo "$tmp/no-main.json")"
 
 window "$tmp/w"
 cp "$idle" "$tmp/w/records/999-1.json"
