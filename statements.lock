@@ -249,7 +249,7 @@ theorem Mitos.Spec.extractor_retracted_repo_edge_goes params=0 type=eb2cfce5f4ae
 theorem Mitos.Spec.retract_repo params=0 type=1fd1a5147997c0a14e9b233ef9f7f34d
 theorem Mitos.WellFormed.injOn params=0 type=388e43ed657e8eb8a12d048f2684bdfa
 theorem Mitos.derivations_key_ends params=0 type=daa47d2ae7867eb75706ff7f4700e359
-theorem Mitos.derivations_key_inj params=0 type=c6d0821d43c7f12705e08d9685e57525
+theorem Mitos.derivations_key_inj params=0 type=fe4781947eeaf1fdd1638a97bcaab3a0
 theorem Mitos.derivations_single_provider params=0 type=96d1ba681376605c7c4122cbdedba063
 theorem Mitos.lines.go_anchor params=0 type=754ed9c2bc4d5061aca82fc7ec71d7ac
 theorem Mitos.mem_derivations params=0 type=532fa4adaa49a27eddae5f4ae9f9f6aa

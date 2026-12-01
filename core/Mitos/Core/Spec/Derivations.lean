@@ -54,8 +54,9 @@ theorem derivations_key_ends {fs : List Located} {c : Chain} (h : c ∈ derivati
   rcases mem_derivations.mp h with ⟨r, -, p, -, -, rfl⟩ | ⟨r, -, b, -, p, -, -, rfl⟩ <;>
     exact ⟨rfl, rfl⟩
 
-theorem derivations_key_inj {fs : List Located} (wf : WellFormed fs) {c d : Chain}
-    (hc : c ∈ derivations fs) (hd : d ∈ derivations fs) (h : c.key = d.key) : c = d := by
+theorem derivations_key_inj {fs : List Located} (wf : WellFormed fs) :
+    Set.InjOn Chain.key {c | c ∈ derivations fs} := by
+  intro c hc d hd h
   rcases mem_derivations.mp hc with ⟨r, hr, p, hp, -, rfl⟩ | ⟨r, hr, b, hb, p, hp, -, rfl⟩ <;>
     rcases mem_derivations.mp hd with ⟨r', hr', p', hp', -, rfl⟩ | ⟨r', hr', b', hb', p', hp', -, rfl⟩
   · obtain ⟨h1, h2⟩ := Derivation.direct.inj h
