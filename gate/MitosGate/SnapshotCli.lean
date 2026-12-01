@@ -474,11 +474,15 @@ def run (dir : System.FilePath) : IO UInt32 := do
   for (p, r, _) in reads do
     let k := toString p.number
     let cs := r.checks.getD []
-    if gateOf p.head cs == .cancelled then
-      let y := g.gateRun p.number
-      let why := if y.isNone then ", since its run was not read" else ""
-      IO.eprintln (ciLine
-        s!"snapshot: #{k}: the cancelled gate is read from its run as {gateName (gateRead p.head cs y)}{why}")
+    match newest (cs.filter (isGate p.head)) with
+    | some c =>
+      if c.status == "completed" && (c.conclusion == "cancelled" || c.conclusion == "failure") then
+        let y := g.gateRun p.number
+        let why := if y.isNone then ", since its run was not read" else ""
+        let kind := if c.conclusion == "cancelled" then "cancelled" else "failed"
+        IO.eprintln (ciLine
+          s!"snapshot: #{k}: the {kind} gate is read from its run as {gateName (gateRead p.head cs y)}{why}")
+    | none => pure ()
     let base ← baseOf main p.head
     let authorHeads := ((provenanceFact g p.number).map fun f => [f.author.head]).getD []
     let shas := (contentIdCommits (obs g p r ⟨[], base⟩) ++ authorHeads).eraseDups

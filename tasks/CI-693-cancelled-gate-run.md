@@ -1,0 +1,53 @@
+# CI-693: a cancelled run is the snapshot's gate
+
+phase: n/a (CI and toolchain milestone; issue #693)
+goal: `land.sh` re-runs a cancelled gate from the snapshot, and a gate check that concluded `failure` is read from its run the same way as one that concluded `cancelled`
+statement: `gateRead` of a success is that check. A cancelled reading is a completed run, cancelled by someone, below its third attempt, whose cancelled jobs did not time out, and the newest gate check at the head concluded `cancelled` or `failure`
+touches: .claude/scripts/land.sh, .claude/scripts/land.test.sh, the land.sh rows of .claude/README.md and docs/process.md, gate/MitosGate/Snapshot/Fields.lean, gate/MitosGate/Snapshot/Fixture/Rerun.lean, gate/MitosGate/SnapshotCli.lean, gate/snapshot-fetch.sh, gate/snapshot-test.sh, this task, its run log
+must_not_touch: statements.lock, models.lock, core/, eval/, gate/MitosGate/Snapshot/Types.lean
+checks: lake build, gate/snapshot-test.sh, .claude/scripts/land.test.sh and its --mutants, shellcheck
+budget: 8 iterations · 2h wall · 400k tokens
+escalation: hint → automation → stronger model → pair → split → revisit statement
+
+## Context
+
+[#693](https://github.com/kitimark/mitos/issues/693) asks to stop `land.sh` classifying a cancelled
+run itself, so `land.sh` and `land-decide` share the snapshot. #780 landed that reading for a gate
+check that concluded `cancelled`, as `gateRead`. After `if: always()`, the gate check of a cancelled
+workflow concludes `failure`, and #780 does not read that check from its run. `land.sh` on main
+still does, in bash, and then overwrites the snapshot.
+
+## Design
+
+depth: build: the script, the snapshot reading and their tests
+revisit_when: the gate check's conclusion for a cancelled workflow changes, or the re-run leaves `land.sh`
+
+modules:
+
+| File | Topic |
+| --- | --- |
+| `gate/MitosGate/Snapshot/Fields.lean` | `fromRun` is the reading #780 uses for a cancelled check. `gateRead` uses it for a check that concluded `failure` too, and leaves any other red conclusion, such as `timed_out`, as that check |
+| `gate/MitosGate/Snapshot/Fixture/Rerun.lean` | the failure-check cases #780 does not have: someone cancelled, attempts 2, 3 and 4, a timed-out cancelled job, a concurrency cancel, a failed run, a run that is not over, no run, a skipped check, and a `timed_out` check that is not read |
+| `gate/snapshot-fetch.sh` | the fetch reads the run of a completed gate check whose conclusion is `cancelled` or `failure`, and still only the annotations of jobs that concluded `cancelled` |
+| `gate/MitosGate/SnapshotCli.lean` | the same line for a failed check as for a cancelled one |
+| `gate/snapshot-test.sh` | the fetch of a failed check, a skipped check left unread, and a timeout annotation on a job that did not conclude `cancelled` |
+| `.claude/scripts/land.sh` | no bash reading. When the snapshot's gate is `cancelled` and the step's head is the snapshot's head, re-run the id in `gate-run-<pr>.json` |
+| `.claude/scripts/land.test.sh` | that re-run, the missing id, a failed gate left red, and the mutants of those lines |
+| `.claude/README.md`, `docs/process.md` | the land.sh rows say the snapshot reads the run |
+
+types: `GateRun` is main's inductive. `fromRun` returns `pending` while the run is not over, `cancelled` on the re-run rule, and `failure` otherwise.
+statements: a green or skipped check ignores the run. An unread run of a failed or cancelled check is red. A timeout annotation counts only on a job that concluded `cancelled`.
+
+library: `gateRead`, `GateRun` and `fromRun` in `gate/MitosGate/Snapshot/Fields.lean` and `gate/MitosGate/Snapshot/Types.lean`. The failure-check reading is those definitions, not a second run type.
+
+Choices and reasons:
+
+- The re-run stays a write in `land.sh`. The snapshot has no GitHub write.
+- A `timed_out` check stays red. The case #780 missed is the `failure` conclusion, which is what `if: always()` leaves.
+- The cache save, `continue-on-error`, fetch depth and `ci-trust` notes on #693 stay there.
+
+## Done when
+
+- [ ] `land.sh` does not classify a run, and re-runs only a snapshot gate of `cancelled`
+- [ ] a gate check that concluded `failure` is `cancelled` when its run was cancelled by someone, below the third attempt, with no timed-out cancelled job
+- [ ] `lake build`, `gate/snapshot-test.sh` and `.claude/scripts/land.test.sh` pass

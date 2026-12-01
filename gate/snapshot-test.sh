@@ -328,6 +328,41 @@ gate_read "a latest attempt without the cancelled check is red" failure "$front7
 cancel9
 edit gate-run-9.json ".head_sha = \"$p1\""
 gate_read "a run at another head is red" failure "$front7" ""
+fail_read() {
+  local name=$1 gate=$2 plan=$3 said=$4 got
+  if ! snap; then bad "$name" "snapshot failed: $(cat "$tmp/snap.err")"; return; fi
+  if ! decide "$me7"; then bad "$name" "land refused: $(cat "$tmp/land.err")"; return; fi
+  got="$(jq -r '.prs[] | select(.pr == 9) | .gate' "$tmp/snap.json") $(jq -c .plan "$tmp/land.out")"
+  if [ "$got" != "$gate $plan" ]; then bad "$name" "got:  $got" "want: $gate $plan"; return; fi
+  if [ "$(cat "$tmp/snap.err")" != "snapshot: #9: the failed gate is read from its run as $gate$said" ]; then
+    bad "$name" "stderr: $(cat "$tmp/snap.err")"
+    return
+  fi
+  ok "$name"
+}
+fail9() {
+  cancel9
+  edit checks-9.json '.[0].check_runs[-1].conclusion = "failure"'
+}
+fail9
+fail_read "a failed gate someone cancelled is re-run" cancelled "$rerun9" ""
+fail9
+edit gate-run-9.json '.run_attempt = 4'
+edit gate-jobs-9.json '.[0].jobs[].run_attempt = 4'
+fail_read "a failed gate at its fourth attempt is red" failure "$front7" ""
+fail9
+edit gate-jobs-9.json '.[0].jobs[0].conclusion = "failure"'
+jq -n '[[{message: "The job has exceeded the maximum execution time of 20m0s"}]]' >"$d/gate-notes-9-11.json"
+fail_read "a timeout on a job that did not cancel stays cancelled" cancelled "$rerun9" ""
+fail9
+edit checks-9.json '.[0].check_runs[-1].conclusion = "skipped"'
+if snap && [ "$(jq -r '.prs[] | select(.pr == 9) | .gate' "$tmp/snap.json")" = skipped ] \
+  && [ ! -s "$tmp/snap.err" ]; then
+  ok "a skipped gate stays skipped, and is not read from its run"
+else
+  bad "a skipped gate stays skipped, and is not read from its run" \
+    "gate $(jq -r '.prs[] | select(.pr == 9) | .gate' "$tmp/snap.json" 2>/dev/null) $(cat "$tmp/snap.err")"
+fi
 
 held='{"kind":"stop","why":"held"}'
 holds() {
@@ -1578,6 +1613,29 @@ fi
 fresh
 cp "$tmp/gf/checks-9.json" "$tmp/gf"/gate-*.json "$d/"
 gate_read "fetch: what the fetch read of a cancelled gate is re-run" cancelled "$rerun9" ""
+gstart
+jq '.[0].check_runs[1].conclusion = "failure"' "$gd/checks.json" >"$gd/x" && mv "$gd/x" "$gd/checks.json"
+jq '.[0].jobs[0].conclusion = "failure"' "$gd/jobs.json" >"$gd/x" && mv "$gd/x" "$gd/jobs.json"
+jq -n '[[{message: "The job has exceeded the maximum execution time of 20m0s"}]]' >"$gd/notes-11.json"
+gfetch
+if [ "$(gate_files)" = "gate-jobs-9.json gate-notes-9-12.json gate-run-9.json" ] \
+  && [ "$(actions_calls)" = "api repos/owner/mitos/actions/runs/901
+api --paginate --slurp repos/owner/mitos/actions/runs/901/attempts/2/jobs?per_page=100
+api --paginate --slurp repos/owner/mitos/check-runs/12/annotations?per_page=100" ] \
+  && ! grep -q 'check-runs/11/annotations' "$gd/gh.log"; then
+  ok "fetch: a failed gate reads its run, and not the annotations of a job that did not cancel"
+else
+  bad "fetch: a failed gate reads its run, and not the annotations of a job that did not cancel" \
+    "files: $(gate_files)" "$(actions_calls)"
+fi
+gstart
+jq '.[0].check_runs[1].conclusion = "skipped"' "$gd/checks.json" >"$gd/x" && mv "$gd/x" "$gd/checks.json"
+gfetch
+if [ -z "$(gate_files)" ] && [ -z "$(actions_calls)" ]; then
+  ok "fetch: a skipped gate reads no run"
+else
+  bad "fetch: a skipped gate reads no run" "files: $(gate_files)" "$(actions_calls)"
+fi
 gstart
 jq '.status = "in_progress" | .conclusion = null' "$gd/run.json" >"$gd/x" && mv "$gd/x" "$gd/run.json"
 gfetch
