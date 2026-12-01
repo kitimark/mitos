@@ -38,17 +38,17 @@ def push(ident, second, before, after, kind="push"):
             "actor": USER, "before": before, "after": after}
 
 
-def publication(ident, second, head, result, reviewer="reviewer-a"):
+def publication(ident, second, head, result, reviewer="reviewer-a", user=USER):
     body = {"v": 1, "repo": REPO, "pr": PR, "head": head, "reviewer": reviewer, "result": result,
             "findings": "Fixture review with a Unicode finding Ω.", "evidence": "Saved fixture evidence."}
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / "review.json"
         path.write_text(json.dumps({"pull": pull(head), "publication": body}))
         rendered = subprocess.check_output([GATE, "review", "render", path], text=True)
-    comment = {"id": ident, "body": rendered, "user": USER, "created_at": at(second),
+    comment = {"id": ident, "body": rendered, "user": user, "created_at": at(second),
                "updated_at": at(second), "issue_url": f"{API}{PREFIX}/issues/{PR}"}
     return {"action": "created", "issue": {"number": PR, "pull_request": {"url": f"{API}{PREFIX}/pulls/{PR}"}},
-            "repository": REPOSITORY, "sender": USER, "comment": comment}
+            "repository": REPOSITORY, "sender": user, "comment": comment}
 
 
 def status(sha, ident, context="tests"):
@@ -125,7 +125,8 @@ class ReviewReceiptFlow(unittest.TestCase):
 
     def test_writes_reads_and_retains_adverse_reviews_in_original_order(self):
         fail = publication(20, 20, OLD, "fail")
-        hold = publication(21, 20, OLD, "hold", "reviewer-b")
+        other = dict(USER, id=102, login="another-publisher")
+        hold = publication(21, 20, OLD, "hold", "reviewer-b", other)
         passed = publication(22, 40, HEAD, "pass")
         waiting = publication(23, 41, HEAD, "pass")
         self.api.comments = [e["comment"] for e in (fail, hold, passed, waiting)]
@@ -145,6 +146,7 @@ class ReviewReceiptFlow(unittest.TestCase):
             self.assertTrue(any(route in c and ("after=" in c or "page=2" in c) for c in self.api.calls))
         self.assertTrue(any(f"/issues/{PR}/comments?" in c and "page=4" in c for c in self.api.calls))
 
+        self.api.statuses[OLD][:0] = [status(OLD, ident) for ident in range(2200, 2100, -1)]
         edited = dict(hold["comment"], body="Edited for the fixture.", updated_at=at(45))
         self.api.comments = [edited, passed["comment"], waiting["comment"]]
         latest = self.read()
@@ -154,7 +156,9 @@ class ReviewReceiptFlow(unittest.TestCase):
             self.assertIsNone(review["publication"])
             self.assertEqual(review["body_sha256"], hashlib.sha256(body).hexdigest())
             self.assertEqual((review["review_id"], review["order"], review["head"], review["publisher_id"]),
-                             (20 + idx, 20 + idx, OLD, USER["id"]))
+                             (20 + idx, 20 + idx, OLD, event["sender"]["id"]))
+            self.assertEqual((review["reviewer"], review["result"]),
+                             (("reviewer-a", "fail"), ("reviewer-b", "hold"))[idx])
         self.assertEqual(latest, self.record(fail))
         self.assertEqual(len(self.api.writes), 3)
 
@@ -254,10 +258,12 @@ class ReviewReceiptFlow(unittest.TestCase):
 
     def test_refuses_unread_status_or_comment_page_before_append(self):
         event = publication(20, 20, OLD, "hold")
+        self.api.statuses[OLD] = [status(OLD, n) for n in range(101, 0, -1)]
+        self.api.comments = [event["comment"], publication(21, 40, HEAD, "pass")["comment"]]
         for unreachable in (f"/commits/{OLD}/statuses", f"/issues/{PR}/comments"):
             with self.subTest(listing=unreachable):
                 self.api.transform_get = lambda route, response: (
-                    Response(503, {}) if unreachable in route else response)
+                    Response(503, {}) if unreachable in route and "page=2" in route else response)
                 with self.assertRaisesRegex(EvidenceUnavailable, "unread GitHub listing page"):
                     self.record(event)
         self.assertEqual(self.api.writes, [])
@@ -265,12 +271,12 @@ class ReviewReceiptFlow(unittest.TestCase):
     def test_rejects_write_response_without_the_configured_bot_attribution(self):
         event = publication(20, 20, OLD, "hold")
 
-        def response_from_another_account(sha, response):
-            return Response(201, dict(response.body, creator=USER))
-
-        self.api.transform_post = response_from_another_account
-        with self.assertRaisesRegex(EvidenceUnavailable, "status write response mismatch"):
-            self.record(event)
+        for account in (dict(BOT_USER, id=USER["id"]), dict(BOT_USER, login=USER["login"])):
+            with self.subTest(writer=account):
+                self.api.statuses[OLD].clear()
+                self.api.transform_post = lambda sha, response: Response(201, dict(response.body, creator=account))
+                with self.assertRaisesRegex(EvidenceUnavailable, "status write response mismatch"):
+                    self.record(event)
 
     def test_refuses_a_continuation_for_a_different_listing(self):
         def wrong_link(route, response):
@@ -282,3 +288,43 @@ class ReviewReceiptFlow(unittest.TestCase):
         with self.assertRaisesRegex(EvidenceUnavailable, "wrong GitHub next page endpoint"):
             self.read()
         self.assertFalse(any(c.startswith(f"{PREFIX}/issues?") for c in self.api.calls))
+
+    def test_requires_reported_status_id_to_be_visible(self):
+        event = publication(20, 20, OLD, "hold")
+        self.api.transform_post = lambda sha, response: Response(201, dict(response.body, id=9000))
+        with self.assertRaisesRegex(EvidenceUnavailable, "receipt absent from status readback"):
+            self.record(event)
+
+    def test_refuses_a_changed_ref_or_ambiguous_opening_second(self):
+        self.api.current["head"]["ref"] = "review/renamed-topic"
+        with self.assertRaisesRegex(EvidenceUnavailable, "PR opening binding changed"):
+            self.read()
+        self.api.current["head"]["ref"] = "review/topic"
+        self.api.activity[1]["timestamp"] = at(10)
+        with self.assertRaisesRegex(EvidenceUnavailable, "ambiguous activity at PR opening"):
+            self.read()
+
+    def test_refuses_a_repeated_id_or_exhausted_activity_bound(self):
+        first, second = self.api.activity
+        self.api.activity[1] = dict(second, id=first["id"])
+        with self.assertRaisesRegex(EvidenceUnavailable, "duplicate GitHub listing id"):
+            self.read()
+        self.api.activity[1:] = [dict(second, id=ident) for ident in range(40, 60)]
+        with self.assertRaisesRegex(EvidenceUnavailable, "incomplete GitHub listing at page bound"):
+            self.read()
+
+    def test_readback_allows_the_prior_publication_to_change(self):
+        old = publication(20, 20, OLD, "hold")
+        new = publication(21, 40, HEAD, "pass")
+        self.api.comments = [old["comment"], new["comment"]]
+        self.record(old)
+
+        def edit_old_comment(sha, response):
+            self.api.comments[0] = dict(old["comment"], body="Updated fixture note.", updated_at=at(46))
+            return response
+
+        self.api.transform_post = edit_old_comment
+        reviews = self.record(new)["reviews"]
+        self.assertEqual([r["result"] for r in reviews], ["hold", "pass"])
+        self.assertIsNone(reviews[0]["publication"])
+        self.assertIsNotNone(reviews[1]["publication"])

@@ -21,7 +21,10 @@ point. Production integration must supply these inputs:
   numeric ID. Treat the event sender and comment author as the publisher account. The reviewer's
   identifier still comes from the publication.
 - A trusted read callback for GitHub.com that returns the HTTP status, JSON response and complete
-  `Link` header, without serving a stale cache. Supply the independently established numeric
+  `Link` header, without serving a stale cache. A transport reports a failed read or uncertain
+  write as a non-success response or `EvidenceUnavailable`. The write callback issues a single
+  request. After an uncertain response, a caller retries the full operation from a fresh listing.
+  Supply the independently established numeric
   updater bot account ID as configuration. The adapter also resolves the bot login on GitHub and
   checks both values and the account type.
 - For writes, a callback restricted to this repository's review-receipt status POST using the
@@ -61,7 +64,7 @@ in GitHub's POST response and the same status ID in a fresh complete listing. Th
 also retain the earlier receipt facts. Comment edits and deletions can remove the attached
 publication body. The result, original head, publisher ID, reviewer and comment-ID order survive.
 
-The adapter reuses #826's status shape and capacity and readback patterns. It routes this
+The adapter reuses #826's status shape, existing-history read and capacity check. It routes this
 namespace through its own callbacks and reuses the existing Lean witness and fold. The #826 event
 workflow, owner words, legacy status publication and admission inputs keep their existing paths.
 
