@@ -336,6 +336,8 @@ lookup_only workflow-only '.github/workflows/ci.yml' \
 lookup_only color-ui '.github/workflows/ci.yml' \
   '      - uses: actions/checkout@0000000000000000000000000000000000000000 # v7.0.1' \
   color
+lookup_only backslash-diff '.github/workflows/ci.yml' ' - run: echo \
+ - uses: actions/checkout@0000000000000000000000000000000000000000 # v7.0.1'
 
 st=0
 err=$(timeout 110 env GIT_WRAP_LOG="$work/git.log" GIT_WRAP_LS=hang PATH="$work/bin:$PATH" \
