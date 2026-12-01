@@ -14,9 +14,11 @@ Run the comparator on saved projections of the shared admission decision from ea
 python3 -I gate/admission-compare.py gate/admission-fixtures/expected.json workflow.json hook.json
 ```
 
-Each file is a JSON object keyed by case name. Each row carries the positive PR number `pr`,
+Each file is a JSON object keyed by case name. Use lowercase ASCII letters, digits and single
+hyphens between segments for case names. Each row carries the positive PR number `pr`,
 the current full lowercase SHA `head`, `decision`, and `binding`. Use the shared
-decision's blocker name or `admitted`. Project the frozen binding as
+decision's blocker name or `admitted`. Decision names start with a lowercase ASCII letter
+followed by ASCII letters or digits. Project the frozen binding as
 `{ownerComment, head, reviewId}` with positive numeric comment IDs and the full reviewed SHA.
 Use null when a binding was never established. Preserve an established binding even when
 rechecking it produces a blocker. A hold caused by a changed head must show the current and
