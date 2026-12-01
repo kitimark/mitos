@@ -475,7 +475,8 @@ with tempfile.TemporaryDirectory(prefix='workflow-pins-') as scratch:
          f'      LAND_PROVENANCE_ISSUE: "##[error]data $(touch {sentinel})"'))
     assert not sentinel.exists(), 'workflow scalar executed'
 
-    for name in ['land.yml', 'land-protection.yml', 'ci.yml', 'update-prs.yml', 'owner-ping.yml', 'nightly.yml']:
+    for name in ['land.yml', 'land-protection.yml', 'ci.yml', 'update-prs.yml',
+                 'record.yml', 'owner-ping.yml', 'nightly.yml']:
         folder = scratch / ('missing-' + name)
         shutil.copytree(SOURCE, folder / '.github/workflows')
         (folder / '.github/workflows' / name).unlink()

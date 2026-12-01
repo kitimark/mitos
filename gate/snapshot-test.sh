@@ -784,20 +784,45 @@ sonnet_files_case "unread files cannot hide a trust-critical change from the nat
 sonnet_files_case "a file renamed out of gate still requires critical verification" \
   '[[{"filename":"ordinary.txt","previous_filename":"gate/Old.lean"}]]' false false provenance-incomplete
 
+replayed7() {
+  local actor=$1 pushed_at=$2
+  jq --arg h "$replay" '.[0][0].head.sha = $h' "$b/open.json" >"$d/open.json"
+  jq --arg before "$p1" --arg after "$replay" --arg actor "$actor" --arg at "$pushed_at" \
+    '.[0] = [{timestamp:$at,activity_type:"force_push",actor:{login:$actor},before:$before,after:$after}] + .[0]' \
+    "$b/activity-7.json" >"$d/activity-7.json"
+}
 carry_case() {
   local name=$1 actor=$2 expected=$3
   fresh
-  jq --arg h "$replay" '.[0][0].head.sha = $h' "$b/open.json" >"$d/open.json"
+  replayed7 "$actor" 2026-11-14T07:01:00Z
   jq --arg h "$replay" '.[0].check_runs[0].head_sha = $h' "$b/checks-7.json" >"$d/checks-7.json"
-  jq --arg before "$p1" --arg after "$replay" --arg actor "$actor" \
-    '.[0] = [{timestamp:"2026-11-14T07:01:00Z",activity_type:"force_push",actor:{login:$actor},before:$before,after:$after}] + .[0]' \
-    "$b/activity-7.json" >"$d/activity-7.json"
   if snap && jq -e --argjson expected "$expected" '.prs[0].rest == $expected' "$tmp/snap.json" >/dev/null &&
       native_hook_matches "$expected"; then ok "$name"
   else bad "$name" "$(cat "$tmp/snap.err" "$tmp/admission.err")"; fi
 }
 carry_case "snapshot and native hook carry real author/verdict facts across an updater rebase" 'mitos-pr-updater[bot]' true
 carry_case "equal content never carries through an owner's push" owner false
+
+replay_plan_is() {
+  local name=$1 want=$2
+  if snap && decide "$me7" && jq -e --argjson want "$want" '.plan == $want' "$tmp/land.out" >/dev/null; then
+    ok "$name"
+  else
+    bad "$name" "$(cat "$tmp/snap.err" "$tmp/land.err" "$tmp/land.out")" "expected plan: $want"
+  fi
+}
+fresh
+edit open.json '.[0] |= map(select(.number == 7))'
+replay_plan_is "a behind PR with a green gate plans one pinned Land replay" "$front7"
+replayed7 'mitos-pr-updater[bot]' 2026-11-14T08:01:00Z
+edit open.json '.[0] |= map(select(.number == 7)) | .[0][0].labels = [{name:"needs-rebase"}]'
+replay_plan_is "after the replay, the old green gate cannot authorize a merge" '{"kind":"idle"}'
+edit checks-7.json ".[0].total_count = 2 | .[0].check_runs += [.[0].check_runs[0] |
+  .id = 11 | .head_sha = \"$replay\" | .status = \"in_progress\" | .conclusion = null]"
+replay_plan_is "a pending gate on the replayed head still produces no write" '{"kind":"idle"}'
+edit checks-7.json '.[0].check_runs[1] |= (.status = "completed" | .conclusion = "success")'
+replay_plan_is "the fresh green gate plans a merge of that exact replayed head" \
+  "{\"kind\":\"merge\",\"pr\":7,\"head\":\"$replay\",\"onto\":\"$m2\"}"
 
 outside_case() {
   local name=$1 app=$2 comment=$3 record=$4 reason=$5 pusher=${6:-owner}

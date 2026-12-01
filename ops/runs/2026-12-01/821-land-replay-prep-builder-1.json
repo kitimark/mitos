@@ -1,0 +1,1 @@
+{"task":"821-land-replay-prep","role":"builder","model":"unknown","attempt":1,"iterations":1,"wall_min":5,"tokens":null,"errors_by_kind":{},"lint_hits":[],"escalations":[],"outcome":"in-review","note":"Matched public push, gate, merge and updater receipts. Added offline replay planning and retained record workflow coverage. Exact runtime model and effort were unavailable."}
