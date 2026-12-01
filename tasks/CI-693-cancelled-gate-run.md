@@ -30,7 +30,7 @@ modules:
 | `gate/MitosGate/Snapshot/Fixture/Rerun.lean` | the failure-check cases #780 does not have: someone cancelled, attempts 2, 3 and 4, a timed-out cancelled job, a concurrency cancel, a failed run, a run that is not over, no run, a skipped check, and a `timed_out` check that is not read |
 | `gate/snapshot-fetch.sh` | the fetch reads the run of a completed gate check whose conclusion is `cancelled` or `failure`, and still only the annotations of jobs that concluded `cancelled` |
 | `gate/MitosGate/SnapshotCli.lean` | the same line for a failed check as for a cancelled one |
-| `gate/snapshot-test.sh` | the fetch of a failed check, a skipped check left unread, a timeout annotation on a job that did not conclude `cancelled`, and the reader cases main's land tests had: a queued re-run is pending, a missing attempt or status is red, for a failed check and a cancelled check, including after the fetch |
+| `gate/snapshot-test.sh` | the fetch of a failed check, a skipped check left unread, a timeout annotation on a job that did not conclude `cancelled`, and the reader cases main's land tests had: a queued re-run is pending and a missing attempt or status is red, read directly for a failed check and a cancelled check, and after the fetch for a failed check only |
 | `.claude/scripts/land.sh` | no bash reading. Only an `awaitGate` step whose head is the snapshot head, and whose snapshot gate is `cancelled`, re-runs the id in `gate-run-<pr>.json`. A missing or non-integer id is an error |
 | `.claude/scripts/land.test.sh` | that re-run, the missing id, a failed gate left red, and the mutants of those lines |
 | `.claude/README.md`, `docs/process.md` | the land.sh rows say the snapshot reads the run |
