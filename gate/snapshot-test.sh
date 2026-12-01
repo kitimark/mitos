@@ -373,6 +373,36 @@ else
   bad "a timed-out gate is red, and is not read from its run" \
     "gate $(jq -r '.prs[] | select(.pr == 9) | .gate' "$tmp/snap.json" 2>/dev/null) $(cat "$tmp/snap.err")"
 fi
+fail9
+edit gate-run-9.json '.status = "queued" | .conclusion = null | .run_attempt = 2'
+rm -f "$d/gate-jobs-9.json" "$d/gate-notes-9-12.json"
+fail_read "a failed gate whose re-run is queued is pending" pending '{"kind":"idle"}' ""
+fail9
+edit gate-run-9.json 'del(.run_attempt)'
+fail_read "a failed gate whose run has no attempt number is red" failure "$front7" ", since its run was not read"
+fail9
+edit gate-run-9.json 'del(.status)'
+fail_read "a failed gate whose run has no status is red" failure "$front7" ", since its run was not read"
+cancel9
+edit gate-run-9.json '.status = "queued" | .conclusion = null | .run_attempt = 2'
+rm -f "$d/gate-jobs-9.json" "$d/gate-notes-9-12.json"
+gate_read "a cancelled gate whose re-run is queued is pending" pending '{"kind":"idle"}' ""
+cancel9
+edit gate-run-9.json 'del(.run_attempt)'
+gate_read "a cancelled gate whose run has no attempt number is red" failure "$front7" ", since its run was not read"
+cancel9
+edit gate-run-9.json 'del(.status)'
+gate_read "a cancelled gate whose run has no status is red" failure "$front7" ", since its run was not read"
+fail9
+edit gate-run-9.json '.conclusion = "failure"'
+fail_read "a failed gate whose run failed is red" failure "$front7" ""
+cancel9
+edit gate-run-9.json '.conclusion = "failure"'
+gate_read "a cancelled gate whose run failed is red" failure "$front7" ""
+fail9
+edit gate-run-9.json '.status = "in_progress" | .conclusion = null | .head_sha = "'"$p1"'"'
+rm -f "$d/gate-jobs-9.json" "$d/gate-notes-9-12.json"
+fail_read "a failed gate whose running run is at another head is red" failure "$front7" ""
 
 held='{"kind":"stop","why":"held"}'
 holds() {
@@ -1710,6 +1740,20 @@ if [ "$(gate_files)" = "gate-jobs-9.json gate-run-9.json" ] \
 else
   bad "fetch: a failed read of annotations leaves no file and says so" "files: $(gate_files)" "$(cat "$tmp/gf.err")"
 fi
+for case_ in no-attempt no-status queued; do
+  gstart
+  jq '.[0].check_runs[1].conclusion = "failure"' "$gd/checks.json" >"$gd/x" && mv "$gd/x" "$gd/checks.json"
+  case $case_ in
+    no-attempt) f='del(.run_attempt)' want=failure said=", since its run was not read" plan="$front7" ;;
+    no-status) f='del(.status)' want=failure said=", since its run was not read" plan="$front7" ;;
+    queued) f='.status = "queued" | .conclusion = null' want=pending said="" plan='{"kind":"idle"}' ;;
+  esac
+  jq "$f" "$gd/run.json" >"$gd/x" && mv "$gd/x" "$gd/run.json"
+  gfetch
+  fresh
+  cp "$tmp/gf/checks-9.json" "$tmp/gf"/gate-*.json "$d/"
+  fail_read "fetch then snapshot: a failed gate whose run is $case_ reads $want" "$want" "$plan" "$said"
+done
 refuses() {
   local args="$*"
   if fetch "$@"; then
