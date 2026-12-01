@@ -37,11 +37,23 @@ private def recordIntent (p : Posted) : Bool :=
         | some (.str k) => ["author", "verdict"].contains (String.ofList k)
         | _ => true
 
-private def witnessEvent (event : Json) (pushes : List Carry.Push) : Except String Json := do
+private def witnessEvent (event : Json) (pushes : List Carry.Push) (sweep : Bool) : Except String Json := do
   let p ← posted event pushes
+  if sweep then
+    unless p.userId > 0 && !p.comment.login.isEmpty && p.comment.slug.all (!·.isEmpty) &&
+        ((p.comment.login == p.owner) == (p.userId == p.ownerId)) do throw "invalid posting identity"
+    unless authorizedSource p p.comment.slug do return .null
+    if (ownerLine? p).isSome then
+      unless !pushes.isEmpty && (Speech.stamps pushes).isSome do throw "unread owner-word history"
   match witness p with
   | some w => return toJson w
-  | none => if recordIntent p then throw "record or owner word refused" else return .null
+  | none =>
+    if !recordIntent p then return .null
+    if sweep then
+      if p.comment.slug.isSome then return .str "refused-record"
+      if let some (.land arg) := ownerLine? p then
+        if !arg.isEmpty && (candidate p).isNone then return .str "refused-record"
+    throw "record or owner word refused"
 
 private def render (pr : Nat) (app : String) (record : Json) : Except String String := do
   let body := "~~~mitos-protocol\n" ++ record.compress ++ "\n~~~"
@@ -97,7 +109,14 @@ private def folded (pr : Nat) (repo : String) (botId : Nat) (rows : Array Json) 
 private def command (args : List String) (j : Json) (pushes : List Carry.Push) : Except String String := do
   match args with
   | ["needs-history", _] => return toString (ownerLine? (← posted j [])).isSome
-  | ["witness", _] => return (← witnessEvent j pushes).compress
+  | ["witness", _] => return (← witnessEvent j pushes false).compress
+  | ["witness", "--sweep", _] => return (← witnessEvent j pushes true).compress
+  | ["check-write", repo, pr, said, _] =>
+    let w : StatusWrite ← Lean.fromJson? j
+    let some f := decode repo w | throw "invalid witness output"
+    unless j == toJson w && toString f.pr == pr && toString f.said == said do
+      throw "wrong witness coordinates"
+    return "true"
   | ["render", pr, app, _] =>
     let some n := pr.toNat? | throw "invalid pull number"
     render n app j
@@ -105,7 +124,7 @@ private def command (args : List String) (j : Json) (pushes : List Carry.Push) :
     let some n := pr.toNat? | throw "invalid pull number"
     let some botId := bot.toNat? | throw "invalid witness id"
     return (← folded n repo botId (← j.getArr?)).compress
-  | _ => throw "expected witness FILE, render PR APP FILE, or fold PR REPO BOT_ID FILE"
+  | _ => throw "expected witness [--sweep] FILE, render PR APP FILE, or fold PR REPO BOT_ID FILE"
 
 def cli (args : List String) : IO UInt32 := do
   let some path := args.getLast? | IO.eprintln "record needs a file"; return 2

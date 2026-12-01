@@ -21,7 +21,8 @@ open MitosGate
 
 def usage : String := s!"usage:
   mitos-gate record needs-history FILE         check whether to fetch owner-word activity
-  mitos-gate record witness FILE               witness a GitHub comment creation
+  mitos-gate record witness [--sweep] FILE     witness a comment, reporting refused records in a sweep
+  mitos-gate record check-write REPO PR ID FILE check a status write for one comment
   mitos-gate record render PR APP FILE         render a checked protocol fence
   mitos-gate record fold PR REPO BOT_ID FILE    fold offline status rows into a pull record
   mitos-gate provenance render <repo> <file>     render the canonical versioned publication block

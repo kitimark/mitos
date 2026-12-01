@@ -12,13 +12,15 @@ structure Posted where
   comment : Speech.Comment
   pushes : List Carry.Push
 
-def authorized (p : Posted) (c : Claim) : Bool :=
+def authorizedSource (p : Posted) (app : Option String) : Bool :=
   let owner := p.comment.login == p.owner && p.userId == p.ownerId && 0 < p.ownerId
-  match c.app with
+  match app with
   | none => owner && p.comment.slug.isNone
   | some slug => p.comment.slug == some slug &&
     (if slug == Apps.claude then owner else (Apps.find? slug).any fun a =>
       a.speaksAs p.owner p.comment.login && (p.comment.login != p.owner || owner))
+
+def authorized (p : Posted) (c : Claim) : Bool := authorizedSource p c.app
 
 def claudeRecord (pr : Nat) (text : String) : Option (String × Claim) := do
   let scan := Speech.scan (Speech.unbom text.toList)
@@ -105,7 +107,7 @@ theorem WitnessOnlyKnownApps (h : witness p = some w) :
         a.speaksAs p.owner p.comment.login = true)) := by
   obtain ⟨head, claim, hc, ha, _, _, rfl⟩ := witness_spec h
   refine ⟨head, claim, hc, rfl, ?_⟩
-  unfold authorized at ha
+  unfold authorized authorizedSource at ha
   cases hs : claim.app with
   | none =>
     simp_all
@@ -128,7 +130,7 @@ theorem WitnessRoundTrip (h : witness p = some w) (hb : 0 < botId) (rowId : Nat)
         .fact ⟨head, p.pr, p.comment.id, claim⟩ := by
   obtain ⟨head, claim, hc, ha, _, hd, _⟩ := witness_spec h
   refine ⟨head, claim, hc, ?_, by simp [read, hb, hd]⟩
-  unfold authorized at ha
+  unfold authorized authorizedSource at ha
   cases hs : claim.app <;> simp_all
 
 open Lean in
