@@ -13,8 +13,9 @@ table under the opening of `SKILL.md`). A section named without a file is in thi
   script, spec, lock, workflow, skill rule or hook, and no line of a plan row or a task file that
   sets a type, a statement, a rule or a cut line. The root confirms that from the diff. A
   wording-only change from an author with a known reported model needs no verdict. A green `gate`
-  at its head takes the place of one in the merge rule below. Only the independent Claude root
-  can classify a change as wording-only. An author with an omitted model still needs a PASS.
+  at its head takes the place of one in the merge rule below. Only the Claude root can classify
+  the change as wording-only. It must be a different giver from the author and report its own
+  recognized Claude model and actual effort. An author with an omitted model still needs a PASS.
 - Every PASS that counts must stand at the head and come from a different giver with a known
   actual model and effort. When the author reports a model, the verifier's family and provider
   must both differ from the author's. A reported OpenAI GPT model whose exact ID is accepted by
