@@ -60,7 +60,7 @@ theorem aNewerGreenGateIsGreenWhateverTheRun :
 def failedGate : Check := { cancelledGate with conclusion := "failure" }
 def failedChecks : Reads := { reads with checks := some [gateRun, failedGate] }
 def writeOn (y : Option GateRun) (r : Reads) : Land.Write :=
-  Land.write (some mainRead) (Land.queueOf [o (runRead y) (r := r)])
+  Land.write mainRead (Land.queueOf [o (runRead y) (r := r)])
 
 theorem aFailedGateSomeoneCancelledIsRerun :
     gateAt (some cancelledRun) failedChecks = .cancelled ∧
