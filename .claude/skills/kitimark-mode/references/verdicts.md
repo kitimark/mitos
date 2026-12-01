@@ -21,17 +21,20 @@ table under the opening of `SKILL.md`). A section named without a file is in thi
   when the author also used Claude. Opus and Sonnet are the default pairing. Fable, when the owner
   asks for it (see Roles), is also a distinct family. This Claude check does not consult effort.
   For a reported Claude author, a known, reported OpenAI GPT model with known actual effort can
-  also supply that PASS at any criticality. A GPT or Codex author still needs the Claude PASS.
+  also supply that PASS at any criticality. Each recognized exact OpenAI GPT model ID is its own
+  family. A different known GPT model can supply the other-family PASS for a known GPT author
+  when the verifier's actual effort is known.
 - A trust-infrastructure change, a spec change or the `spec-approved` label also requires a
   top-tier PASS at actual effort `xhigh` or `max`. Claude Opus qualifies even when the author is
-  Opus. For a reported Claude author a named OpenAI GPT model qualifies too. The GPT top-tier
-  list in `gate/MitosGate/ModelIdentity.lean` contains only `gpt-6.2-astra`. The owner merges
-  each addition.
+  Opus. A GPT verifier must qualify for the other-family model rule and appear on the GPT
+  top-tier list in `gate/MitosGate/ModelIdentity.lean`. The sole entry is `gpt-6.2-astra`.
+  The owner merges each addition. For critical work by an Astra author, Opus supplies the
+  critical witness.
 - The two requirements can use the same verdict or different verdicts. On critical work by an
   Opus author, Sonnet can supply the other-family PASS and another giver's Opus can supply the
   top-tier PASS. A known GPT PASS can also pair with that Opus verdict. One qualifying Astra
-  verdict supplies both for any reported Claude author. One qualifying Opus verdict supplies
-  both for a Sonnet or GPT author.
+  verdict supplies both for a reported Claude author or a known GPT author such as Sol. One
+  qualifying Opus verdict supplies both for a Sonnet or GPT author.
 - An author whose actual model is null may instead use provider independence. Such an author
   comes only from an outside app's claim that leaves the model out. Only an app whose row in
   `gate/MitosGate/Apps.lean` allows that may leave it out, and that row's provider is `openai` or

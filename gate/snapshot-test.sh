@@ -632,6 +632,19 @@ source_case "one Astra PASS covers a critical Opus author" '.pulls[0].author.act
 source_case "a known GPT author claimed through Codex is not relabelled Claude" \
   '.pulls[0].author |= (.provider = "openai" | .actualModel = "gpt-6.2-astra")' \
   '.prs[0] | .author.who == {provider:"openai",name:"chatgpt-codex-connector"} and .author.model == "gpt-6.2-astra" and .rest'
+sol_author='.pulls[0].author |= (.provider = "openai" | .actualModel = "gpt-6.2-sol")'
+source_case "one Astra PASS covers a critical Sol author" "$sol_author" \
+  '.prs[0] | .rest and .author.model == "gpt-6.2-sol" and (.verdicts | length) == 1 and .verdicts[0].model == "gpt-6.2-astra"' \
+  critical true <(source_payload openai astra-reviewer gpt-6.2-astra)
+source_case "one Astra PASS covers a Sol author with the spec-approved label" "$sol_author" \
+  '.prs[0] | .rest and .paths == ["ordinary.txt"]' label true <(source_payload openai astra-reviewer gpt-6.2-astra)
+source_case "one Sol PASS covers ordinary work by an Astra author" \
+  '.pulls[0].author |= (.provider = "openai" | .actualModel = "gpt-6.2-astra") | .pulls[0].verdicts[0].effort = "low"' \
+  '.prs[0] | .rest and .author.model == "gpt-6.2-astra" and .verdicts[0].model == "gpt-6.2-sol"' \
+  ordinary true <(source_payload openai sol-reviewer gpt-6.2-sol)
+source_case "another Sol giver cannot supply an independent model for a Sol author" "$sol_author" \
+  '.prs[0] | (.rest | not) and .author.model == "gpt-6.2-sol" and .verdicts[0].model == "gpt-6.2-sol"' \
+  ordinary false <(source_payload openai sol-reviewer gpt-6.2-sol)
 source_case "pending author identity exists before any verdict" \
   '.pulls[0].verdicts = []' '.prs[0] | .author.model == "claude-sonnet-5-5" and .verdicts == [] and (.rest | not)'
 source_case "unknown actual author is not replaced by requested Opus" \

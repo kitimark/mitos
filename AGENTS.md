@@ -11,8 +11,9 @@ Read and follow both rule files. When reviewing a PR, read them and their refere
 
 ## When you verify a PR
 
-Never verify your own PR. Follow kitimark-mode's `references/verdicts.md`. Find the head's latest
-CI run whose `prove` job ran. Read its `cheat-logs` artifact only if the corpus step passed.
+Never verify your own PR. A GPT PASS on GPT work needs a different known exact model ID,
+another giver and known actual effort. See kitimark-mode's `references/verdicts.md` for tier rules.
+Find the head's latest CI run whose `prove` job ran. Read its `cheat-logs` artifact only if the corpus step passed.
 Report the evidence to the root for its PR comment. Use the form
 `PASS <verifier-model>-<effort> at <short-head>, author <author-model>` (use `FAIL` for a failure).
 Give the exact model ID and effort that actually ran. Report either as unknown if unavailable.

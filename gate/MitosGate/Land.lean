@@ -2574,9 +2574,11 @@ def gptAuthoredCritical : Obs :=
 theorem aTruthfulGptAuthorCanUseOneIndependentOpusPass :
     gptAuthoredCritical.covered = true := by decide +kernel
 
-theorem aGptAuthorCannotUseAnIndependentActorFromOpenAi :
+theorem anAstraAuthorCanUseSolOnOrdinaryWork :
     ({ gptAuthoredCritical with verdicts := [astraPass] } : Obs).covered = false ∧
-      ({ gptAuthoredCritical with verdicts := [solPass], paths := some [] } : Obs).covered = false := by
+      ({ gptAuthoredCritical with verdicts := [astraPass], paths := some [] } : Obs).covered = false ∧
+      ({ gptAuthoredCritical with verdicts := [solPass], paths := some [] } : Obs).covered = true ∧
+      ({ gptAuthoredCritical with verdicts := [solPass] } : Obs).covered = false := by
   decide +kernel
 
 theorem anInheritedAuthorIsUnknown :

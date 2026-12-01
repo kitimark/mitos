@@ -129,14 +129,16 @@ PR's head and a verifier has passed its change. A standing PASS must come from a
 The other-family requirement accepts a recognized Claude model from a different family, including
 Sonnet on an Opus author's work. This route does not consult effort. When the author reports a
 Claude model, a known OpenAI GPT model with known actual effort can also supply that PASS.
-A GPT or Codex author still needs a Claude verifier.
+Each recognized exact OpenAI GPT model ID is its own family. A different known GPT model
+with known actual effort can supply the other-family PASS for a known GPT author.
 
 Trust-critical work also needs a top-tier PASS at actual effort `xhigh` or `max`. An independent
-Claude Opus can supply it even for an Opus author. For a reported Claude author, the verifier can
-also use a GPT model on the top-tier list in `gate/MitosGate/ModelIdentity.lean`. The sole entry
-is `gpt-6.2-astra`. The owner merges each addition. A qualifying Astra PASS can meet both
-requirements on a Claude author's work, as an Opus PASS can for a GPT author. Separate verdicts
-can also qualify, including a Sonnet or GPT PASS and a top-tier Opus PASS on an Opus author's work.
+Claude Opus can supply it even for an Opus author. A GPT verifier must qualify for the
+other-family model rule and appear on the top-tier list in `gate/MitosGate/ModelIdentity.lean`.
+The sole entry is `gpt-6.2-astra`. The owner merges each addition. A qualifying Astra PASS can
+meet both requirements for a Claude or Sol author. With Astra as the author, Opus supplies
+the critical witness. Separate verdicts can also qualify, including a Sonnet or GPT PASS
+and a top-tier Opus PASS on an Opus author's work.
 
 The independent Claude root can classify a change as wording-only for a known author model.
 The classifier's model and effort are immaterial to that classification. An outside author
