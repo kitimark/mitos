@@ -24,6 +24,10 @@ def Covered (o : Obs) : Prop :=
 
 instance (o : Obs) : Decidable (Covered o) := by unfold Covered; split <;> infer_instance
 
+def highEnough : Option Effort → Bool
+  | some .xhigh | some .max => true
+  | _ => false
+
 def requiresOpus (paths : Option (List String)) (labels : List String) : Bool :=
   (paths.map (·.any Land.criticalPath)).getD true || labels.contains "spec-approved"
 

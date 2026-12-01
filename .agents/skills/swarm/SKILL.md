@@ -19,7 +19,7 @@ Open a todolist with one entry per phase before launching anything.
 
 1. State the done predicate and the artifact or report the swarm must return.
 2. Choose the shape. Partition into slices, race N workers on identical briefs, or mix both. For a race or mixed shape, declare `first pass`, `rank all`, or `best-of` before spawning.
-3. Inherit the parent model, or the host's default. For a PR verdict, choose a verifier under the **kitimark-mode** skill's Verdicts rules (`kitimark-mode/references/verdicts.md`). For a model race, the brief names each arm and records which model the host assigned.
+3. Inherit the parent model, or the host's default. For an advisory review of someone else's work, use another model. A worker giving a PR verdict must qualify under `.agents/skills/kitimark-mode/references/verdicts.md` on the model and effort that actually ran. For a model race, the brief names each arm and records which model the host assigned.
 4. Give each worker its own writable output when it writes. When workers verify or measure commits, each brief names the exact SHAs. A measurement brief also names the method (sample count, what one sample is, order). The worker records both in its result.
 
 ## Phase B: Fan out
