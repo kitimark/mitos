@@ -1,6 +1,6 @@
 ---
 name: pre-pr-review
-description: Local review of a PR's committed head and draft body before the PR opens. Runs pre-pr-check.sh, then the drift, pin and scope reviewers and Comment Sicko, fixes what the diff created, files the rest in the PR's follow-up issue, and fills in the body's Local review section, the self-reported evidence of the review. A kitimark-mode PR owner runs it at step 3 of PR owners carry their PR.
+description: Local review of a PR's committed head and draft body before the PR opens. Runs pre-pr-check.sh, then the drift, pin and scope reviewers and Comment Sicko, fixes what the diff created, files the rest in the PR's follow-up issue, and fills in the body's Local review section, the self-reported evidence of the review. At each later round head, it runs the drift lens again on the delta and the body. A kitimark-mode PR owner runs it at step 3 of PR owners carry their PR.
 disable-model-invocation: true
 ---
 
@@ -127,3 +127,26 @@ comes from it, and the verifier at the reported head still runs. The `review` ki
 `pre-pr-check.sh` reads only its form: the section, a `head:` line that names an ancestor of
 `HEAD`, and the four lens lines, none of whose values starts with a placeholder: `<`, `not run`,
 `pending`, `tbd` or `todo`.
+
+## Later rounds
+
+Steps 1 to 6 run once, before the PR opens. At each later round head (a rebase, a fix round or a
+conflict resolution), the PR owner runs the drift lens again before it reports that head. Run it
+before the push where you can, so that its fixes share the push.
+
+- **Input.** The delta since the head that the drift lens last read (the fix commits, and each
+  file where a conflict was resolved), and the PR's current body in a file outside the worktree.
+- **Body check.** Run step 1's command on the new head and that body. Its `body` kind checks only
+  the links and the footer. Its `review` kind reports a `head:` line whose first SHA is no longer
+  an ancestor of the head, as after a rebase (name the rebased copy first, as the section says).
+  No kind checks any other SHA, a test count or a CI-state line in the body, so read those lines
+  against the new head yourself. A rebase with no conflict and no body edit changes no content,
+  so it needs only this check.
+- **Drift reviewer.** Otherwise, spawn `drift-reviewer` as in step 2, with the head it last read
+  and the delta. A PR owner that cannot spawn returns as in step 2, with exactly
+  `drift head ready <sha>`, the head the lens last read, the body file path and its worktree path.
+  The root spawns the drift reviewer and resumes the same owner with SendMessage and the report.
+- **Fixes.** The PR is open, so **Rounds** decides which findings this round fixes and which go in
+  the PR's follow-up issue. Do not run the lens again on its own fixes. Add the run to the
+  `## Local review` section: an item under `drift:` with the head it read and its model, and its
+  findings under that item, fixed or filed.

@@ -628,9 +628,11 @@ The owner catches up on GitHub, not in a chat session:
   head the reviewers read, the host, each lens with its model and its findings, fixed or filed,
   the pin mutants with red or green, and the commands run. A Claude Code PR owner cannot spawn
   agents, so it returns `pre-PR head ready <sha>` and the orchestrator spawns the reviewers. An
-  outside agent spawns them with its own host's subagent tool and models. The section is
-  self-reported, and these reviews are inputs, not verdicts: nothing from them goes into the
-  Provenance record issue, and a verifier still checks the head.
+  outside agent spawns them with its own host's subagent tool and models. At each later round
+  head, after a rebase, a fix round or a conflict resolution, the builder runs the drift lens
+  again on the delta and on the body before it reports that head (the skill's Later rounds). The
+  section is self-reported, and these reviews are inputs, not verdicts: nothing from them goes
+  into the Provenance record issue, and a verifier still checks the head.
 - **`/no-comments` before a hand-over.** A PR whose diff adds comments goes to the owner only
   after the orchestrator's `/no-comments` pass over its head and the push of what the pass
   accepts, even after the local review above. A verifier then gives a verdict at that cleaned

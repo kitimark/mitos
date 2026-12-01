@@ -24,8 +24,9 @@ assignment on any item, or any other label. The owner keeps the paths that kitim
 under "What stays with the user", this file among them.
 
 Run the `pre-pr-review` skill (`.agents/skills/pre-pr-review/SKILL.md`) on your committed head
-and draft body before you open a PR. Run the `no-comments` skill
-(`.agents/skills/no-comments/SKILL.md`) on your diff before you ask for a review.
+and draft body before you open a PR, and its Later rounds section at each later round head. Run
+the `no-comments` skill (`.agents/skills/no-comments/SKILL.md`) on your diff before you ask for a
+review.
 
 ## Commits and posts
 
