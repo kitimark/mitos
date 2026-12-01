@@ -620,6 +620,10 @@ open Lean in
       unless standardAxioms.contains a do
         throwError "YAML audit: {n} depends on axiom {a}"
   let inVendor := vendorDecl env.allImportedModuleNames env.getModuleIdxFor?
+  unless inVendor ``L4YAML.Scanner.scanDoubleQuoted && !inVendor ``Nat.add &&
+      (vendorCSimpSources inVendor (Compiler.CSimp.ext.getState env).map.toList).contains
+        ``L4YAML.Scanner.scanDoubleQuoted do
+    throwError "audit guard: real audit ownership"
   discard <| auditReach env inVendor #[``read]
   for (n, info) in env.constants.toList do
     if (`MitosGate.Yaml).isPrefixOf n && !isPrivateName n then
