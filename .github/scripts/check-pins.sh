@@ -261,6 +261,9 @@ steps:
  - uses: ./.github/actions/setup
 ---
 - "\x75ses": actions/checkout@v4' 'expected one document'
+  expect_fail_named sequence_key '.github/workflows/t.yml' 'steps:
+  - ? [uses]
+    : actions/checkout@v4' 'non-scalar key'
   expect_fail run_line '      - run: echo ok
         uses: actions/checkout@v4' '@v4'
   expect_ok local '      - uses: ./.github/actions/setup'

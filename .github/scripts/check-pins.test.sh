@@ -172,6 +172,9 @@ refuse_spelling second-doc '.github/workflows/t.yml' 'steps:
  - uses: ./.github/actions/setup
 ---
 - "\x75ses": actions/checkout@v4' 'expected one document'
+refuse_spelling sequence-key '.github/workflows/t.yml' 'steps:
+  - ? [uses]
+    : actions/checkout@v4' 'non-scalar key'
 
 install_entry() {
   local dest=$1
@@ -199,7 +202,9 @@ ok "the no-argument run refuses a missing dependabot.yml"
 "$script" --self-test >/dev/null
 ok "self-test"
 
-(cd "$root" && "$script")
+out=$(cd "$root" && "$script") || fail "the repository scan failed"
+printf '%s\n' "$out" | grep -qF 'ok   self-test' || fail "the repository scan did not run the self-test"
+printf '%s\n' "$out" | grep -qF 'ok   pinned actions' || fail "the repository scan did not scan"
 ok "the repository scan passes"
 
 st=0
@@ -221,6 +226,10 @@ printf '%s\n' "$*" >>"${GIT_WRAP_LOG:?}"
 if [ "$1" = ls-remote ]; then
   if [ "${GIT_WRAP_LS:-}" = error ]; then
     echo offline >&2
+    exit 1
+  fi
+  if [ "${GIT_WRAP_LS:-}" = hang ]; then
+    sleep 120
     exit 1
   fi
   exit 2
@@ -277,6 +286,43 @@ err=$(cd "$root" && GIT_WRAP_LOG="$work/git.log" GIT_WRAP_LS=error PATH="$work/b
 printf '%s\n' "$err" | grep -qF 'lookup of' || fail "a lookup error was not named: $err"
 printf '%s\n' "$err" | grep -qF 'failed' || fail "a lookup error did not fail closed: $err"
 ok "a lookup error fails closed"
+
+lookup_only() {
+  local name=$1 rel=$2 body=$3 repo log st err
+  repo=$work/lookup-$name
+  mkdir -p "$repo/$(dirname "$rel")" "$repo/.github/scripts"
+  cp "$script" "$repo/.github/scripts/check-pins.sh"
+  chmod +x "$repo/.github/scripts/check-pins.sh"
+  cp "$root/.github/dependabot.yml" "$repo/.github/dependabot.yml"
+  git -C "$repo" init -q -b main
+  git -C "$repo" add .github/dependabot.yml .github/scripts/check-pins.sh
+  git -C "$repo" -c user.email=pin@example.com -c user.name=pin commit -q -m base
+  git -C "$repo" update-ref refs/remotes/origin/main HEAD
+  printf '%s\n' "$body" >"$repo/$rel"
+  git -C "$repo" add "$rel"
+  git -C "$repo" -c user.email=pin@example.com -c user.name=pin commit -q -m pin
+  log=$work/lookup-$name.log
+  : >"$log"
+  st=0
+  err=$(cd "$repo" && GIT_WRAP_LOG="$log" PATH="$work/bin:$PATH" \
+    EVENT_NAME=pull_request BASE_REF=main \
+    .github/scripts/check-pins.sh 2>&1 >/dev/null) || st=$?
+  [ "$st" -eq 1 ] || fail "$name exited $st: $err"
+  printf '%s\n' "$err" | grep -qF 'has no commit' || fail "$name did not fail the lookup: $err"
+  ok "$name"
+}
+lookup_only action-only '.github/actions/setup/action.yml' \
+  '      uses: actions/cache@0000000000000000000000000000000000000000 # v6.1.0'
+lookup_only workflow-only '.github/workflows/ci.yml' \
+  '      - uses: actions/checkout@0000000000000000000000000000000000000000 # v7.0.1'
+
+st=0
+err=$(timeout 110 env GIT_WRAP_LOG="$work/git.log" GIT_WRAP_LS=hang PATH="$work/bin:$PATH" \
+  "$script" --resolve-value "actions/checkout@${sha} # v7.0.1" 2>&1) || st=$?
+[ "$st" -eq 1 ] || fail "a hung lookup exited $st: $err"
+printf '%s\n' "$err" | grep -qF 'lookup of' || fail "a hung lookup was not named: $err"
+printf '%s\n' "$err" | grep -qF 'failed' || fail "a hung lookup did not fail closed: $err"
+ok "a lookup that does not return is refused"
 
 : >"$work/git.log"
 st=0
