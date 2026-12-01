@@ -22,7 +22,9 @@ binding is retained for subsequent `ReviewAdmission.check` calls. The recheck fi
 review ID in the current checked fold and checks the active owner comment, publication availability,
 standing, protections and exact-head CI. Missing current history cannot yield clear standing.
 The caller must establish applicable adverse history and supersession, including migration rows,
-and supply unknown standing where any of it is unresolved.
+and supply unknown standing where any of it is unresolved. The live collector must pin its
+fresh ref tip to the PR head being admitted. The v1 generic fold checks the supplied buckets and
+does not attest current tip or bucket order.
 
 The offline integration test goes from synthetic status and comment lists through the actual
 receipt fold, binding and recheck, and compares the resulting decisions to the existing 12
@@ -51,5 +53,6 @@ still to be wired against authenticated inputs.
    comments and reviews, and receipt statuses can change independently.
 4. **Verify the real cutover.** Demonstrate the same decision at the actual workflow and hook entry
    points and zero #586 reads on the ordinary path, including failures and retries. Protected and
-   other remaining consumers govern #586 retirement. Activate all affected consumers together
-   under the owner's control.
+   other remaining consumers govern #586 retirement. This bounds the earlier #843 checklist's
+   zero-read condition to the ordinary path. Activate all affected consumers together under the
+   owner's control.

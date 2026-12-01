@@ -34,10 +34,11 @@ private def status (id : Nat) (result state : String) : IO Json := do
     ("target_url", toJson (Ledger.target pull.repo pull.number id)),
     ("creator", Json.mkObj [("id", toJson (99 : Nat)), ("login", toJson Carry.updater)])]
 
-private def folded (rows comments : Array Json) : IO ReviewCli.Folded := do
-  let heads := #[Json.mkObj [("head", toJson head.val), ("statuses", .arr rows)]]
+private def folded (rows comments : Array Json) (coords : Pull := pull)
+    (covered : ReviewedHead := head) : IO ReviewCli.Folded := do
+  let heads := #[Json.mkObj [("head", toJson covered.val), ("statuses", .arr rows)]]
   let input := Json.mkObj [("heads", .arr heads), ("comments", .arr comments)]
-  match ← (ReviewCli.fold pull.repo pull.number 99 input).run with
+  match ← (ReviewCli.fold coords.repo coords.number 99 input).run with
   | .ok value => return value
   | .error why => throw (IO.userError why)
 
@@ -76,11 +77,26 @@ def cases : IO Json := do
   let capture : AtCreation pull := ⟨ownerId, .allowed, some head, some before, eligible⟩
   let .ok frozen := bind (some owner) capture | throw (IO.userError "fixture binding refused")
   let current : Current pull := ⟨head, some ownerId, some before, eligible, .clear, true, true⟩
+  let otherRepo ← folded #[] #[] ⟨"fixture/other", 17⟩
+  let otherPull ← folded #[] #[] ⟨pull.repo, 18⟩
+  let otherHead ← folded #[] #[] pull moved
+  for unavailable in [otherRepo, otherPull, otherHead] do
+    unless bind (some owner) { capture with history := some unavailable } = .error .incompleteHistory do
+      throw (IO.userError "a fold for other coordinates supplied creation history")
+    unless check frozen { current with history := some unavailable } = .error .unknownStanding do
+      throw (IO.userError "a fold for other coordinates supplied current history")
+  let explicit := { owner with command := .explicit head ⟨101, by decide⟩ }
+  unless bind (some explicit) { capture with headAtCreation := none } = .ok frozen do
+    throw (IO.userError "equivalent explicit binding changed the frozen coordinates")
   unless bind (some owner) { capture with independence := fun _ => .unknown } =
       .error .unresolvedReview do
     throw (IO.userError "a publisher alone established independence")
   unless check frozen { current with history := none } = .error .unknownStanding do
     throw (IO.userError "unread current history was treated as clear")
+  unless check frozen { current with independence := fun _ => .unknown } = .error .boundReviewUnavailable do
+    throw (IO.userError "current review independence was assumed")
+  unless check frozen { current with activeOwnerComment := none } = .error .inactiveOwnerCommand do
+    throw (IO.userError "the absent owner action was still active")
   return Json.mkObj [
     ("bound-exact-head", checked frozen current),
     ("later-review-keeps-binding", checked frozen { current with history := some after }),
