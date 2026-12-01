@@ -1,4 +1,4 @@
-import MitosGate.Workflow.PinNode
+import MitosGate.Workflow.RecordPins
 
 namespace MitosGate.Workflow.AppTokenPins
 
@@ -31,7 +31,7 @@ private def permissionKey (key : String) : Bool :=
 
 private def supportedPermission (key value : String) : Bool :=
   ["permission-contents", "permission-pull-requests", "permission-workflows",
-    "permission-administration"].contains key && ["read", "write"].contains value
+    "permission-administration", "permission-statuses"].contains key && ["read", "write"].contains value
 
 private def forbiddenKey (key : String) : Bool :=
   ["owner", "repositories", "skip-token-revoke"].contains (lower key)
@@ -118,34 +118,35 @@ private def updaterRoot : Node := .map [
 
 private def updaterAuthority (d : Doc) : Bool := same d.root updaterRoot
 
-def holds (land protection updater : Doc) (unprivileged : List Doc) : Prop :=
-  let allWorkflows := [land, protection, updater] ++ unprivileged
+def holds (land protection updater record : Doc) (unprivileged : List Doc) : Prop :=
+  let allWorkflows := [land, protection, updater, record] ++ unprivileged
   mintCount allWorkflows ≠ 0 ∧ allWorkflows.all workflowShape = true ∧
     allWorkflows.all workflowAuthority = true ∧ updaterAuthority updater = true ∧
-    mintCount unprivileged = 0
+    RecordPins.holds record = true ∧ mintCount unprivileged = 0
 
-def check (land protection updater : Doc) (unprivileged : List Doc) : Except String Unit :=
-  let allWorkflows := [land, protection, updater] ++ unprivileged
+def check (land protection updater record : Doc) (unprivileged : List Doc) : Except String Unit :=
+  let allWorkflows := [land, protection, updater, record] ++ unprivileged
   if mintCount allWorkflows = 0 then .error "mint.missing"
   else if !allWorkflows.all workflowShape then .error "mint.shape"
   else if !allWorkflows.all workflowAuthority then .error "mint.authority"
   else if !updaterAuthority updater then .error "mint.updater"
+  else if !RecordPins.holds record then .error "mint.record"
   else if mintCount unprivileged ≠ 0 then .error "mint.inventory"
   else .ok ()
 
-theorem check_sound (h : check land protection updater unprivileged = .ok ()) :
-    holds land protection updater unprivileged := by
+theorem check_sound (h : check land protection updater record unprivileged = .ok ()) :
+    holds land protection updater record unprivileged := by
   unfold check at h
   dsimp only at h
   repeat' split at h <;> simp_all [holds]
 
-theorem check_has_mint (h : check land protection updater unprivileged = .ok ()) :
-    0 < mintCount ([land, protection, updater] ++ unprivileged) :=
+theorem check_has_mint (h : check land protection updater record unprivileged = .ok ()) :
+    0 < mintCount ([land, protection, updater, record] ++ unprivileged) :=
   Nat.pos_of_ne_zero (check_sound h).1
 
 theorem check_no_unprivileged_mint
-    (h : check land protection updater unprivileged = .ok ()) :
-    mintCount unprivileged = 0 := (check_sound h).2.2.2.2
+    (h : check land protection updater record unprivileged = .ok ()) :
+    mintCount unprivileged = 0 := (check_sound h).2.2.2.2.2
 
 example : immutableAction action
     "actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510" = true := by
@@ -160,18 +161,21 @@ example : permissionPath ⟨[.key "with", .key "permission-contents"], .text "wr
 private def updaterFixture : Doc :=
   ⟨updaterRoot, by decide +kernel⟩
 
+private def recordFixture : Doc :=
+  ⟨RecordPins.root, by decide +kernel⟩
+
 private def emptyFixture : Doc :=
   ⟨.map [("jobs", .map [("check", .map [("steps", .seq [])])])], by decide +kernel⟩
 
 private def fixtureRefusal? (unprivileged : List Doc) : Option String :=
-  match check emptyFixture emptyFixture updaterFixture unprivileged with
+  match check emptyFixture emptyFixture updaterFixture recordFixture unprivileged with
   | .ok () => none
   | .error reason => some reason
 
 example : fixtureRefusal? [] = none := by decide +kernel
 example : fixtureRefusal? [updaterFixture] = some "mint.inventory" := by decide +kernel
 
-example : (match check emptyFixture emptyFixture emptyFixture [] with
+example : (match check emptyFixture emptyFixture emptyFixture emptyFixture [] with
     | .error reason => some reason | .ok () => none) = some "mint.missing" := by
   decide +kernel
 
@@ -181,7 +185,7 @@ private def extraReferenceRefusal? (value : String) : Option String :=
     | n => n
   match Doc.ofNode root with
   | .error _ => some "reader"
-  | .ok d => match check emptyFixture emptyFixture d [] with
+  | .ok d => match check emptyFixture emptyFixture d recordFixture [] with
     | .ok () => none
     | .error reason => some reason
 
@@ -194,7 +198,7 @@ private def pushTriggerRefusal? : Option String :=
     | n => n
   match Doc.ofNode root with
   | .error _ => some "reader"
-  | .ok d => match check emptyFixture emptyFixture d [] with
+  | .ok d => match check emptyFixture emptyFixture d recordFixture [] with
     | .ok () => none
     | .error reason => some reason
 

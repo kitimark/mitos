@@ -15,6 +15,7 @@ structure Inputs where
   protection : Doc
   ci : Doc
   updater : Doc
+  record : Doc
   ownerPing : Doc
   nightly : Doc
   otherWorkflows : List Doc
@@ -38,12 +39,12 @@ private def ownerPingOk (d : Doc) : Bool :=
 
 def holds (i : Inputs) : Prop :=
   LandPins.holds i.land ∧ ProtectionPins.holds i.protection i.land ∧
-    AppTokenPins.holds i.land i.protection i.updater i.unprivilegedWorkflows ∧ CiPins.holds i.ci ∧ ownerPingOk i.ownerPing = true ∧
+    AppTokenPins.holds i.land i.protection i.updater i.record i.unprivilegedWorkflows ∧ CiPins.holds i.ci ∧ ownerPingOk i.ownerPing = true ∧
     ComparatorPins.holds i.ci i.nightly
 
 def check (i : Inputs) : Except String Unit :=
   match LandPins.check i.land, ProtectionPins.check i.protection i.land,
-      AppTokenPins.check i.land i.protection i.updater i.unprivilegedWorkflows, CiPins.check i.ci with
+      AppTokenPins.check i.land i.protection i.updater i.record i.unprivilegedWorkflows, CiPins.check i.ci with
   | .error rule, _, _, _ => .error rule
   | _, .error rule, _, _ => .error rule
   | _, _, .error rule, _ => .error rule
@@ -55,7 +56,7 @@ def check (i : Inputs) : Except String Unit :=
 theorem check_sound (h : check i = .ok ()) : holds i := by
   cases hl : LandPins.check i.land <;>
     cases hp : ProtectionPins.check i.protection i.land <;>
-    cases hm : AppTokenPins.check i.land i.protection i.updater i.unprivilegedWorkflows <;>
+    cases hm : AppTokenPins.check i.land i.protection i.updater i.record i.unprivilegedWorkflows <;>
     cases hc : CiPins.check i.ci <;>
     simp_all [check]
   rename_i ul up um uc
@@ -76,10 +77,10 @@ theorem check_one_land_group (h : check i = .ok ()) :
 
 theorem check_no_unprivileged_mint (h : check i = .ok ()) :
     AppTokenPins.mintCount i.unprivilegedWorkflows = 0 :=
-  (check_sound h).2.2.1.2.2.2.2
+  (check_sound h).2.2.1.2.2.2.2.2
 
 private def requiredNames : List String :=
-  ["land.yml", "land-protection.yml", "ci.yml", "update-prs.yml", "owner-ping.yml", "nightly.yml"]
+  ["land.yml", "land-protection.yml", "ci.yml", "update-prs.yml", "record.yml", "owner-ping.yml", "nightly.yml"]
 
 def run (root : System.FilePath) : IO UInt32 := do
   let directory := root / ".github" / "workflows"
@@ -104,9 +105,10 @@ def run (root : System.FilePath) : IO UInt32 := do
   let some protection := files.lookup "land-protection.yml" | return 2
   let some ci := files.lookup "ci.yml" | return 2
   let some updater := files.lookup "update-prs.yml" | return 2
+  let some record := files.lookup "record.yml" | return 2
   let some ownerPing := files.lookup "owner-ping.yml" | return 2
   let some nightly := files.lookup "nightly.yml" | return 2
-  let inputs : Inputs := ⟨land, protection, ci, updater, ownerPing, nightly,
+  let inputs : Inputs := ⟨land, protection, ci, updater, record, ownerPing, nightly,
     (files.filter fun entry => !requiredNames.contains entry.1).map Prod.snd⟩
   match check inputs with
   | .ok () => return 0

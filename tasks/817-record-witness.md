@@ -1,0 +1,27 @@
+# Witness PR comments as commit statuses
+
+goal: Record a known app's author or verdict and the owner's typed land or hold word on the named commit.
+statement: OnlyTheWitnessWrites, FactIsOnItsCommit, WitnessRoundTrip, WitnessOnlyKnownApps, WitnessFits, RowCapRefuses
+touches: gate/Main.lean, gate/MitosGate/Ledger.lean, gate/MitosGate/Ledger/Witness.lean, gate/MitosGate/LedgerCli.lean, gate/MitosGate/Workflow/RecordPins.lean, gate/MitosGate/Workflow/AppTokenPins.lean, gate/MitosGate/Workflow/CiPins.lean, gate/MitosGate/Workflow/Pins.lean, gate/app-token-input-contract.sh, gate/app-token-input-contract.test.cjs, .github/workflows/record.yml, .github/workflows/ci.yml, .github/scripts/record-read.py, .github/scripts/record-write.sh, .github/scripts/record-write.test.sh, .github/scripts/record-fixtures.py, .github/scripts/app-token.test.sh, this file, ops/runs/
+checks: lake build, imports, lock, kernel audit, workflow pins, isolated record fixture suite, app token input contract, core check, paranoid comparator, run log, pre-PR review
+
+## Design
+
+The owner granted the existing updater app commit-status write permission. The workflow uses the main-only trusted environment for its writer and checks out the triggering main commit in both jobs. The read job recovers missing creation metadata from an unchanged REST comment. For a typed owner word it checks the author account and uses repository activity to resolve the commit at comment time. Scheduled runs examine open PRs. Dispatch accepts a comment ID.
+
+The read job also waits for earlier runs of this workflow to finish before releasing a plan. GitHub numbers runs consecutively. A completed successful first-attempt automatic main run has already checked its predecessors. An unread interval or a timeout fails the new run. Only first attempts can write. This orders witness jobs without replacing a pending delivery. The writer counts case-insensitive contexts on complete bounded status pages immediately before posting and skips an identical witnessed comment on replay. GitHub controls visibility of API reads and accepts writes by other status producers independently.
+
+library: Ledger uses Lean.Data.Json for canonical serialization, Init's Option.map_eq_some_iff for the commit projection, List operations on the chain, and Nat.not_lt.mpr for the bound. Witness reuses Option.any_eq_true and Apps.find?_spec for membership, Speech's timestamp, head and Markdown readers, Outside.claim? for existing authors, and Provenance.actualOk for model validation. The audit calls Lean.Util.CollectAxioms. The CLI uses SpeechCli's existing GitHub comment and activity decoders, Lean JSON, List.find? and List.mergeSort. The workflow modules compare decoded nodes with Workflow.PinNode.same and keep the existing AppTokenPins and CiPins soundness theorems. The gate's current import table permits Init, Std, Lean and MitosGate.
+
+`record render PR APP FILE` takes a JSON protocol object and prints a checked fence. `record witness EVENT` prints one status write or JSON null. An eligible record that cannot be admitted exits nonzero. `RECORD_PUSHES` supplies activity as the existing five-column TSV for owner words. `record fold PR REPO BOT_ID FILE` consumes an offline array of REST statuses, using GitHub's status URL for the commit, and prints one pull entry with the newest witnessed author and verdicts in comment order. The caller supplies the bot's numeric ID from GitHub. Word rows have their own contexts. Land still uses its current provenance source.
+
+The read limit is 499 open PRs, 1,999 comments per PR, 1,999 branch activity rows and 128 proposed writes per run. The writer reads complete status listings of up to 9,999 rows and refuses a new row when the named context already has 900. Equal comment IDs with disagreeing fact data fail the offline fold. The ordering check reads at most ten 100-run pages per poll and waits at most 30 ten-second intervals.
+
+## Acceptance
+
+- [x] All six statements have a kernel-checked theorem in the audit.
+- [x] The implementation has a builder run log.
+- [ ] Owner validation of GitHub delivery metadata, latency, creator identity, typed words and secondary rate limits on the deployed workflow.
+- [ ] Independent Opus review at xhigh and owner merge.
+
+The writer scope and the owner decisions are recorded in [#817](https://github.com/kitimark/mitos/issues/817) and the [accepted synthesis](https://github.com/kitimark/mitos/issues/744#issuecomment-7305491188).
