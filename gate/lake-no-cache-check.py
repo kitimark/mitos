@@ -12,7 +12,7 @@ WORKFLOWS = ROOT / ".github/workflows"
 LAKE_STEP_RE = re.compile(
     r"(?:^|[^A-Za-z0-9_./-])lake(?:\s|$)"
     r"|bump-lean\.sh"
-    r"|accept-plugins\.sh\s+--(?:no-)?record|run-boundary(?:\.test)?\.sh|run/test\.sh"
+    r"|accept-plugins\.sh\s+--(?:record|no-record|lint-only)|run-boundary(?:\.test)?\.sh|run/test\.sh"
     r"|gate-tests\.py\s+run"
     r"|land-protection\.test\.sh"
     r"|(?:app-token|record-write)\.test\.sh"
@@ -290,6 +290,7 @@ with tempfile.TemporaryDirectory(prefix="lake-no-cache-") as tmp:
     for name, command in (
         ("accept-record", ".github/scripts/accept-plugins.sh --record ToyRequire"),
         ("accept-no-record", ".github/scripts/accept-plugins.sh --no-record"),
+        ("accept-lint-only", ".github/scripts/accept-plugins.sh --lint-only"),
         ("run-boundary", ".github/scripts/run-boundary.sh"),
         ("test-boundary", ".github/scripts/run-boundary.test.sh"),
         ("test-run", "run/test.sh"),

@@ -181,10 +181,13 @@ args=(--list); run env
 expect 0 "A15 a third committed record expands the matrix"
 [ "$(cat "$work/out")" = '["Docs_2","GoMod","ToyRequire"]' ] || fail "A15: wrong matrix"
 no_accept A15
-args=(--record); run env; expect 0 "A15 a new committed record adds one accept"
-[ "$(wc -l < "$work/lake.log")" -eq 3 ] || fail "A15: wanted three accepts"
-for plugin in Docs_2 GoMod ToyRequire; do
-  grep -qxF "exe mitos-gate accept --workspace examples/acme --plugin $plugin --model Models.$plugin.model --paranoid --record" "$work/lake.log" || fail "A15: missing $plugin"
+for mode in --lint-only --record; do
+  : > "$work/lake.log"
+  args=("$mode"); run env; expect 0 "A15 a new committed record adds one gate call ($mode)"
+  [ "$(wc -l < "$work/lake.log")" -eq 3 ] || fail "A15: wanted three gate calls"
+  for plugin in Docs_2 GoMod ToyRequire; do
+    grep -qxF "exe mitos-gate accept --workspace examples/acme --plugin $plugin --model Models.$plugin.model --paranoid $mode" "$work/lake.log" || fail "A15: missing $plugin ($mode)"
+  done
 done
 
 for mode in --record --no-record; do
