@@ -1,10 +1,14 @@
+import contextlib
 import copy
+import io
 import json
 from pathlib import Path
+import runpy
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 
 GATE = Path(__file__).resolve().parent
@@ -110,6 +114,23 @@ class AdmissionComparison(unittest.TestCase):
             )
         self.assertEqual(result.returncode, 2)
         self.assertTrue(result.stderr.startswith("hook: "), result.stderr)
+
+    def test_decoder_recursion_is_a_role_specific_input_error(self):
+        script = GATE / "admission-compare.py"
+        args = [str(script)] + [str(FIXTURE)] * 3
+        stderr = io.StringIO()
+        with (
+            patch.object(sys, "argv", args),
+            patch.object(
+                json, "load",
+                side_effect=[self.expected, self.expected, RecursionError("decoder recursion limit")],
+            ),
+            contextlib.redirect_stderr(stderr),
+            self.assertRaises(SystemExit) as error,
+        ):
+            runpy.run_path(str(script), run_name="__main__")
+        self.assertEqual(error.exception.code, 2)
+        self.assertEqual(stderr.getvalue(), "hook: decoder recursion limit\n")
 
 
 if __name__ == "__main__":

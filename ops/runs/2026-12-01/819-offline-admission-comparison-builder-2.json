@@ -1,0 +1,1 @@
+{"task":"819-offline-admission-comparison","role":"builder","model":"unknown","attempt":2,"iterations":2,"wall_min":2,"tokens":null,"errors_by_kind":{},"lint_hits":[],"escalations":[],"outcome":"in-review","note":"Treat decoder recursion failure as a role-specific input error. Verified with a stubbed decoder and documented the nonempty input requirement."}

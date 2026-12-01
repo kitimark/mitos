@@ -2,7 +2,7 @@
 
 goal: Give the coordinated cutover a shared set of expected decisions and a read-only comparison command.
 statement: Each consumer's PR, current head, decision and frozen binding match the expected row for every case.
-touches: gate/admission-compare.py, gate/admission-compare.test.py, gate/admission-fixtures/expected.json, tasks/819-offline-admission-comparison.md, ops/runs/2026-12-01/819-offline-admission-comparison-builder-1.json
+touches: gate/admission-compare.py, gate/admission-compare.test.py, gate/admission-fixtures/expected.json, tasks/819-offline-admission-comparison.md, ops/runs/2026-12-01/819-offline-admission-comparison-builder-1.json, ops/runs/2026-12-01/819-offline-admission-comparison-builder-2.json
 must_not_touch: workflow and hook entry points, snapshot and #586 reads, protected-path policy, #821 updater files and fixtures, receipt writer, owner-binding implementation, dependency pins
 checks: `python3 -I gate/admission-compare.test.py -v`, pre-PR check
 
@@ -14,7 +14,7 @@ Run the comparator on saved projections of the shared admission decision from ea
 python3 -I gate/admission-compare.py gate/admission-fixtures/expected.json workflow.json hook.json
 ```
 
-Each file is a JSON object keyed by case name. Use lowercase ASCII letters, digits and single
+Each file is a nonempty JSON object keyed by case name. Use lowercase ASCII letters, digits and single
 hyphens between segments for case names. Each row carries the positive PR number `pr`,
 the current full lowercase SHA `head`, `decision`, and `binding`. Use the shared
 decision's blocker name or `admitted`. Decision names start with a lowercase ASCII letter
@@ -28,7 +28,8 @@ Use the workflow's and hook's own outputs for the projections. Compare their sha
 admission decision before workflow queue or replay selection and before hook display filtering.
 Every fixture case must be present in both outputs. Exit 0 means both files match the expected
 rows, exit 1 reports missing, unexpected or different rows, and exit 2 reports unreadable or
-malformed inputs. The expected rows contain invented PR and GitHub comment coordinates.
+malformed inputs, including an empty object or an input that exceeds the JSON decoder's recursion
+limit. The expected rows contain invented PR and GitHub comment coordinates.
 
 The expected file covers a valid exact-head binding, a later review, a changed head, pending
 exact-head CI and protections, a spec path requiring explicit binding, and an unavailable
