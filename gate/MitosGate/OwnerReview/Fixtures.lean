@@ -113,6 +113,17 @@ example : coordinates (bind (some (owner (.explicit headA reviewA.reviewId)))
 example : bind (some (owner .bare)) (capture [reviewA, reviewA]) =
     .error .inconsistentHistory := by rfl
 
+example : bind (some (owner .bare)) (capture [reviewB, reviewA]) =
+    .error .inconsistentHistory := by rfl
+
+example : bind (some (owner .bare))
+    (capture [reviewA, {reviewB with created := 20261201115959}]) =
+    .error .inconsistentHistory := by rfl
+
+example : bind (some (owner .bare))
+    (capture [reviewA, {reviewB with created := reviewA.created}]) =
+    .error .ambiguousReview := by rfl
+
 example : bind (some (owner .bare)) (capture [{reviewA with created := 20261201120002}]) =
     .error .inconsistentHistory := by rfl
 

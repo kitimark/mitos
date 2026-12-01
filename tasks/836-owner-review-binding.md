@@ -46,10 +46,10 @@ unavailable leaves the entry blocked even when another review is eligible.
   or `ineligible` only on affirmative disqualification. `eligible` still requires the matching
   publication. The authenticated owner action attests to the exact PASS that binding identifies.
 - Supply complete, immutable creation evidence keyed by the original owner comment ID,
-  or use `none` for missing head or history.
-  Completeness includes authentic receipts and any unresolved relevant unreceipted publications.
-  A consumer must establish whether such publications prevent a complete history. A fresh fold
-  supplies current publication availability and cannot by itself recover that availability at
+  or use `none` for missing head or history. Supply authenticated receipt history as `some` only
+  when completeness is established. Use `none` if relevant unreceipted publications leave history
+  completeness unresolved. A fresh fold supplies current publication availability and cannot by
+  itself recover that availability at
   creation. Preserve the creation evidence and the resulting binding or refusal. Appending
   later review IDs has no effect. Later changes to the availability of earlier reviews must
   not be used to rerun selection for the old command.
