@@ -191,6 +191,7 @@ refuse_raw bom '.github/workflows/t.yml' 'byte' '\xef\xbb\xbfsteps:\n  - uses: a
 refuse_raw tab-indent '.github/workflows/t.yml' 'byte' 'steps:\n\t- uses: actions/cache@v4\n'
 refuse_raw cr-only '.github/workflows/t.yml' 'byte' '\r'
 refuse_raw us-only '.github/workflows/t.yml' 'byte' '\x1f'
+refuse_raw del-only '.github/workflows/t.yml' 'byte' '\x7f'
 refuse_raw no-newline '.github/workflows/t.yml' 'actions/checkout@v4' ' - uses: actions/checkout@v4'
 refuse_spelling second-doc '.github/workflows/t.yml' 'steps:
  - uses: ./.github/actions/setup
