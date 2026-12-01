@@ -348,6 +348,7 @@ refuse_ref 'main;x'
 refuse_ref '--upload-pack'
 refuse_ref 'main^'
 refuse_ref 'main~1'
+refuse_ref 'main@{1}'
 refuse_ref '-upload-pack'
 refuse_ref 'main..other'
 ok "a BASE_REF that is not a branch name is refused before git"
@@ -585,3 +586,32 @@ grep -qFx '        run: .github/scripts/check-pins.test.sh' "$work/pin-test-step
 grep -Eq '^[[:space:]]+if:' "$work/pin-test-step" && fail "the pin test is conditional"
 grep -q 'continue-on-error' "$work/pin-test-step" && fail "the pin test hides a failure"
 ok "checks runs the failing case"
+
+python3 -I - "$root/.github/workflows/nightly.yml" "$work/pick.sh" << 'PY'
+import pathlib, sys
+lines = pathlib.Path(sys.argv[1]).read_text().splitlines()
+start = next((i for i, line in enumerate(lines) if line == "          set -o pipefail"), None)
+if start is None:
+    raise SystemExit("set -o pipefail missing")
+body = []
+for line in lines[start:]:
+    if line.startswith("          "):
+        body.append(line[10:])
+    elif line.strip() == "":
+        body.append("")
+    else:
+        break
+pathlib.Path(sys.argv[2]).write_text("\n".join(body) + "\n")
+PY
+mkdir -p "$work/pick/bin"
+printf '%s\n' 'leanprover/lean4:v4.36.0' >"$work/pick/lean-toolchain"
+printf '%s\n' '#!/bin/sh' 'exit 1' >"$work/pick/bin/curl"
+chmod +x "$work/pick/bin/curl"
+: >"$work/pick/out"
+st=0
+(cd "$work/pick" && GH_TOKEN=x GITHUB_OUTPUT="$work/pick/out" \
+  GITHUB_STEP_SUMMARY="$work/pick/sum" PATH="$work/pick/bin:$PATH" \
+  bash -e "$work/pick.sh") || st=$?
+[ "$st" -ne 0 ] || fail "a failed releases call exited 0"
+grep -q 'versions=' "$work/pick/out" && fail "a failed releases call wrote versions"
+ok "a failed releases call fails before the canary list"
