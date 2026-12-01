@@ -105,6 +105,14 @@ class ReviewContract(unittest.TestCase):
                 fixture = copy.deepcopy(original)
                 change(fixture)
                 self.run_gate(fixture, "review", "witness", expected=why)
+        other_pr = copy.deepcopy(original)
+        other_pr["event"]["issue"]["number"] = PR + 1
+        other_pr["event"]["comment"]["issue_url"] = f"https://api.github.com/repos/{REPO}/issues/{PR + 1}"
+        self.run_gate(other_pr, "review", "witness", expected="invalid creation evidence")
+        other_repo = copy.deepcopy(original)
+        other_repo["event"]["repository"]["full_name"] = "example/other"
+        other_repo["event"]["comment"]["issue_url"] = f"https://api.github.com/repos/example/other/issues/{PR}"
+        self.run_gate(other_repo, "review", "witness", expected="invalid creation evidence")
         historical = self.posted(22, T20, publication("hold", OLDER))
         historical["activity"][0]["before"] = PRIOR
         self.run_gate(historical, "review", "witness", expected="inconsistent pull activity")
@@ -147,6 +155,9 @@ class ReviewContract(unittest.TestCase):
         self.assertEqual(reviews[2]["created"], 20261201100040)
         self.assertEqual(reviews[2]["url"], pass_plan["target_url"])
 
+        different_account = dict(pass_comment, user={"id": 5, "login": "second-account"})
+        history["comments"] = [different_account]
+        self.assertIsNone(self.fold(history)["reviews"][2]["publication"])
         history["comments"] = []
         self.assertEqual([r["publication"] for r in self.fold(history)["reviews"]], [None] * 3)
 
