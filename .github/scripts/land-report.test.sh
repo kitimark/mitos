@@ -328,7 +328,8 @@ finish not-merged-yet-for-digest-approval-label-read-off
 
 start
 for result in '{"kind":"refused","status":"405"}' '{"kind":"refused","status":"409"}' \
-  '{"kind":"stopped","why":"attempt"}' '{"kind":"stopped","why":"input"}' '{"kind":"stopped","why":"pr"}'; do
+  '{"kind":"stopped","why":"attempt"}' '{"kind":"stopped","why":"input"}' '{"kind":"stopped","why":"pr"}' \
+  '{"kind":"stopped","why":"main"}' '{"kind":"stopped","why":"onto"}'; do
   prepare "silent-${#result}"
   run LAND_PR=153 LAND_HEAD="$head" LAND_CLOSES='[]' LAND_APPLIED="$result"
   exits 0
@@ -349,12 +350,16 @@ start
 codes=$(sed -nE 's/.*\bstop ([a-z]+).*/\1/p' "$root/.github/scripts/land-apply.sh" | sort -u)
 [ "$codes" = 'approval
 attempt
+bundle
 digest
 input
 label
+main
 off
+onto
 pr
-read' ] || note "an apply stop has no pinned reporting behavior: $codes"
+read
+run' ] || note "an apply stop has no pinned reporting behavior: $codes"
 finish why-codes-are-worded
 
 start

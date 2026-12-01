@@ -12,6 +12,20 @@ on:
 
 permissions: {}
 
+# One run at a time, so decide never reads while apply writes and report answers in order. A run
+# that decide would skip takes a group of its own, so it never replaces a pending run of the line.
+concurrency:
+  group: >-
+    ${{ (github.ref == 'refs/heads/main' && (
+      github.event_name == 'push' || github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_run' &&
+        github.event.workflow_run.event == 'pull_request' &&
+        github.event.workflow_run.head_repository.full_name == github.repository) ||
+      (github.event_name == 'issue_comment' && github.event.issue.pull_request &&
+        github.event.comment.user.login == github.repository_owner))) && 'land' ||
+      format('land-ignored-{0}', github.run_id) }}
+  cancel-in-progress: false
+
 env:
   LAND_MERGE: 'on'
 
@@ -27,9 +41,6 @@ jobs:
           github.event.comment.user.login == github.repository_owner))
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    concurrency:
-      group: land-decide
-      cancel-in-progress: false
     permissions:
       contents: read
       pull-requests: read
@@ -47,6 +58,7 @@ jobs:
       requires_spec: ${{ steps.decide.outputs.requires_spec }}
       answers: ${{ steps.decide.outputs.answers }}
       closes: ${{ steps.decide.outputs.closes }}
+      plan: ${{ steps.decide.outputs.plan }}
     steps:
       - id: t0
         run: echo "at=$(date +%s)" >> "$GITHUB_OUTPUT"
@@ -94,24 +106,30 @@ jobs:
           name: land-reads-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/land/reads
           retention-days: 7
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: land-replay-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/land/replay.bundle
+          retention-days: 1
+          if-no-files-found: ignore
 
   apply:
     needs: decide
     if: >-
       github.ref == 'refs/heads/main' && github.run_attempt == '1' &&
-      needs.decide.outputs.pr != ''
+      needs.decide.outputs.plan != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     # The app's key is a secret of `trusted`, whose deployment branch rule admits only main (see
     # update-prs.yml).
     environment: trusted
-    concurrency:
-      group: land-apply
-      cancel-in-progress: false
     permissions:
       contents: read
       pull-requests: read
       issues: read
+      actions: write
+    env:
+      LAND_PLAN: ${{ needs.decide.outputs.plan }}
     outputs:
       outcome: ${{ steps.apply.outputs.outcome }}
     steps:
@@ -119,7 +137,7 @@ jobs:
         with:
           sparse-checkout: .github/scripts
           persist-credentials: false
-      - name: Mint an app token that can only merge
+      - name: Mint an app token that can push and merge
         id: app
         if: env.LAND_MERGE == 'on'
         uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510
@@ -128,17 +146,23 @@ jobs:
           private-key: ${{ secrets.PR_UPDATER_APP_KEY }}
           permission-contents: write
           permission-workflows: write
-      - name: Read the pull request and its conversation again, then merge pinned to the head
+      - name: Take the replay that decide built
+        if: fromJSON(env.LAND_PLAN).kind == 'push'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: land-replay-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/land-replay
+      - name: Read the pull request again, then make the one pinned write the plan names
         id: apply
         env:
           GH_TOKEN: ${{ github.token }}
-          LAND_MERGE_TOKEN: ${{ steps.app.outputs.token }}
+          LAND_APP_TOKEN: ${{ steps.app.outputs.token }}
           LAND_PR: ${{ needs.decide.outputs.pr }}
           LAND_HEAD: ${{ needs.decide.outputs.head }}
           LAND_APPROVAL: ${{ needs.decide.outputs.approval }}
           LAND_DIGEST: ${{ needs.decide.outputs.digest }}
           LAND_REQUIRES_SPEC: ${{ needs.decide.outputs.requires_spec }}
-        run: .github/scripts/land-apply.sh "$GITHUB_REPOSITORY" "$RUNNER_TEMP/land-apply"
+        run: .github/scripts/land-apply.sh "$GITHUB_REPOSITORY" "$RUNNER_TEMP/land-apply" "$RUNNER_TEMP/land-replay"
 
   report:
     needs: [decide, apply]

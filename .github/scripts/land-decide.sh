@@ -124,8 +124,42 @@ closes_of() {
   jq -ce '.closes | arrays | select(length <= 10)' <<<"$decided"
 }
 
+bundle() {
+  git merge-base --is-ancestor "$2" "$1" >/dev/null 2>&1 && git update-ref refs/land/replay "$1" \
+    && git bundle create -q "$out/replay.bundle" refs/land/replay "^$2" >/dev/null 2>&1 \
+    && [ "$(git bundle list-heads "$out/replay.bundle" 2>/dev/null)" = "$1 refs/land/replay" ]
+}
+
+written_plan() {
+  local plan pr
+  plan=$(jq -ce 'def sha: type == "string" and test("^[0-9a-f]{40}$");
+    def id: type == "number" and . >= 1 and floor == .;
+    .plan | select(type == "object" and (.pr == null or (.pr | id))
+      and ((.kind == "idle" and keys == ["kind"])
+        or (.kind == "push" and (keys - ["onto"]) == ["expect", "kind", "pr", "replay"]
+          and (.expect | sha) and (.replay | sha) and ((has("onto") | not) or (.onto | sha)))
+        or (.kind == "merge" and (keys - ["onto"]) == ["head", "kind", "pr"] and (.head | sha)
+          and ((has("onto") | not) or (.onto | sha)))
+        or (.kind == "rerun" and keys == ["head", "kind", "pr"] and (.head | sha))))' \
+    "$out/decision.json" 2>/dev/null) || return 1
+  pr=$(jq -r '.pr // ""' <<<"$plan")
+  case $(jq -r .kind <<<"$plan") in
+    idle) return 0 ;;
+    push)
+      if jq -e 'has("onto")' <<<"$plan" >/dev/null; then
+        bundle "$(jq -r .replay <<<"$plan")" "$(jq -r .onto <<<"$plan")" || return 1
+      fi ;;
+    rerun)
+      plan=$(jq -ce --argjson p "$plan" 'def id: type == "number" and . >= 1 and floor == .;
+        select(.status == "completed" and .conclusion == "cancelled" and .head_sha == $p.head
+          and (.id | id) and (.run_attempt | id)) | $p + {run: .id, attempt: .run_attempt}' \
+        "$out/reads/gate-run-$pr.json" 2>/dev/null) || return 1 ;;
+  esac
+  printf '%s\n' "$plan"
+}
+
 handoff() {
-  local merge pr='' head='' approval='' digest='' requires_spec='' answers closes=''
+  local merge pr='' head='' approval='' digest='' requires_spec='' answers closes='' plan
   "$gate" land-answers "$out/snapshot.json" >"$out/answers.json" 2>"$out/answers.err" || return 1
   jq -e 'type == "object" and has("merge") and has("answers")' "$out/answers.json" >/dev/null || return 1
   answers=$(jq -ce '.answers | arrays | select(length <= 100)' "$out/answers.json") && [ "${#answers}" -le 65536 ] || return 1
@@ -146,7 +180,8 @@ handoff() {
       printf 'land-decide: the issues #%s closes were not read\n' "$pr" >&2
     }
   fi
-  [ -z "${GITHUB_OUTPUT:-}" ] || printf 'pr=%s\nhead=%s\napproval=%s\ndigest=%s\nrequires_spec=%s\nanswers=%s\ncloses=%s\n' \
-    "$pr" "$head" "$approval" "$digest" "$requires_spec" "$answers" "$closes" >>"$GITHUB_OUTPUT"
+  plan=$(written_plan) || return 1
+  [ -z "${GITHUB_OUTPUT:-}" ] || printf 'pr=%s\nhead=%s\napproval=%s\ndigest=%s\nrequires_spec=%s\nanswers=%s\ncloses=%s\nplan=%s\n' \
+    "$pr" "$head" "$approval" "$digest" "$requires_spec" "$answers" "$closes" "$plan" >>"$GITHUB_OUTPUT"
 }
 handoff || { cat "$out/answers.err" >&2; printf 'land-decide: the handoff was not written\n' >&2; exit 1; }
