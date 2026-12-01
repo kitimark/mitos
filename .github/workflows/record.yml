@@ -20,6 +20,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
+      statuses: read
       actions: read
       contents: read
       issues: read
@@ -32,6 +33,9 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I .github/scripts/record-read.py capture
       - uses: ./.github/actions/setup
         with:
           save: 'false'

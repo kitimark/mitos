@@ -12,10 +12,12 @@ private def firstAttempt := "github.ref == 'refs/heads/main' && github.run_attem
 
 private def readJob : Node := .map [
   ("if", .text firstAttempt), ("runs-on", .text "ubuntu-24.04"), ("timeout-minutes", .text "20"),
-  ("permissions", .map (["actions", "contents", "issues", "pull-requests"].map (·, .text "read"))),
+  ("permissions", .map (["actions", "contents", "issues", "pull-requests", "statuses"].map (·, .text "read"))),
   ("env", .map [("LAKE_NO_CACHE", .text "1")]),
   ("outputs", .map [("plan", .text "${{ steps.read.outputs.plan }}")]),
   ("steps", .seq [checkout [],
+    .map [("env", .map [("GH_TOKEN", .text "${{ github.token }}")]),
+      ("run", .text "python3 -I .github/scripts/record-read.py capture")],
     .map [("uses", .text "./.github/actions/setup"), ("with", .map [("save", .text "false")])],
     .map [("run", .text "lake build mitos-gate")],
     .map [("id", .text "read"), ("env", .map [("GH_TOKEN", .text "${{ github.token }}")]),

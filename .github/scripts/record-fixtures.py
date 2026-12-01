@@ -36,10 +36,10 @@ def fake_gh():
     tmp = Path(os.environ["RUNNER_TEMP"])
     url = urlsplit(route)
     if url.path == "users/mitos-pr-updater%5Bbot%5D":
-        assert method == "GET" and os.environ["GH_TOKEN"] == "fixture-writer"
+        assert method == "GET" and os.environ["GH_TOKEN"] in ("fixture-read", "fixture-writer")
         response = BOT
     elif url.path.endswith("/statuses") or method == "POST":
-        assert os.environ["GH_TOKEN"] == "fixture-writer"
+        assert os.environ["GH_TOKEN"] == ("fixture-read" if os.environ.get("GITHUB_EVENT_NAME") == "schedule" else "fixture-writer")
         statuses = load(tmp / "statuses")
         if method == "GET":
             assert url.path == f"repos/{REPO}/commits/{SHA}/statuses"
@@ -62,12 +62,15 @@ def fake_gh():
         elif url.path.endswith("/issues/7"):
             response = ISSUE
         elif url.path.endswith("/issues/7/comments"):
-            response = [load(tmp / "current")]
+            comments = load(tmp / "comments") if (tmp / "comments").exists() else [load(tmp / "current")]
+            offset = (int(parse_qs(url.query)["page"][0]) - 1) * 100
+            response = comments[offset:offset + 100]
         elif url.path.endswith("/pulls"):
             response = [dict(number=7, url="fixture")]
         elif url.path.endswith("/pulls/7"):
             response = dict(number=7, base=dict(repo=REPOSITORY), head=dict(repo=REPOSITORY, sha=SHA, ref="test"))
         elif url.path.endswith("/activity"):
+            assert not (tmp / "no-activity").exists()
             response = [dict(timestamp="2026-11-29T00:00:00Z", activity_type="push", before="0"*40,
                              after=SHA, ref="refs/heads/test", actor=OWNER)]
         else:
@@ -100,11 +103,12 @@ def test(tmp):
         checks += 1
         return r.stdout.strip()
 
-    def visit(c, name="issue_comment", ok=True, **settings):
-        if name == "issue_comment" and "performed_via_github_app" in c:
-            dump(tmp / "current", c)
+    def visit(c, name="issue_comment", ok=True, after_capture=None, **settings):
         out.write_text("")
         dump(event, dict(repository=REPOSITORY, issue=ISSUE, action="created", comment=c, inputs={"comment":"99"}))
+        run([sys.executable, "-I", reader, "capture"], GITHUB_EVENT_NAME=name, **settings)
+        if after_capture:
+            after_capture()
         run([sys.executable, "-I", reader], ok=ok, GITHUB_EVENT_NAME=name, **settings)
         return json.loads(out.read_text().removeprefix("plan=")) if ok else None
 
@@ -112,18 +116,25 @@ def test(tmp):
         return dict(id=99, created_at=STAMP, updated_at=STAMP, body=body, user=OWNER,
                     performed_via_github_app={"slug": app} if app else None, issue_url=ISSUE_URL)
 
+    dump(statuses, [])
+    wire_cases = []
     verdict = dict(v=1, task=7, head=SHA, kind="verdict", actor="fixture-reviewer",
                    model="claude-opus-5-5", effort="xhigh", result="pass")
     for result, state in [("pass","success"), ("fail","failure"), ("hold","error"), ("wordingOnly","success")]:
         dump(record, dict(verdict, result=result))
         fence = run([GATE, "record", "render", "7", "claude", record])
-        assert visit(post("claude", fence))[0]["state"] == state
+        row = visit(post("claude", fence))[0]
+        assert row["state"] == state
+        wire_cases.append(row)
     dump(record, dict(v=1, task=7, head=SHA, kind="author", actor="fixture-builder", model=verdict["model"]))
-    assert visit(post("claude", run([GATE, "record", "render", "7", "claude", record])))[0]["context"] == "mitos/author/claude"
+    author = visit(post("claude", run([GATE, "record", "render", "7", "claude", record])))[0]
+    assert author["context"] == "mitos/author/claude"
+    wire_cases.append(author)
     dump(record, dict(v=1, task=7, head=SHA, kind="author"))
     codex = "chatgpt-codex-connector"
     outside = visit(post(codex, run([GATE, "record", "render", "7", codex, record])))[0]
     assert outside["context"] == "mitos/author/" + codex
+    wire_cases.append(outside)
     run([GATE, "record", "render", "8", codex, record], ok=False)
     sample = dict(v=1, task=7, head=SHA, kind="author", model="model-1")
     overhead = len(json.dumps({"a":codex, "m":""}, separators=(",",":")))
@@ -134,15 +145,22 @@ def test(tmp):
     dump(record, sample | {"model":model + "x"})
     run([GATE, "record", "render", "7", codex, record], ok=False)
     assert visit(post(None, "Thanks")) == []
+    (tmp / "no-activity").touch()
+    assert visit(post(None, "See https://example.com/notes")) == []
+    (tmp / "no-activity").unlink()
     for word in ["land","hold"]:
         row = visit(post(None, "/" + word))[0]
         assert row["sha"] == SHA and row["context"] == "mitos/word/" + word
+        wire_cases.append(row)
     dump(record, verdict)
     c = post("claude", run([GATE, "record", "render", "7", "claude", record]))
+    assert visit(post(None, c["body"])) == []
     expected = visit(c)
     w = expected[0]
     dump(tmp / "current", c)
-    assert visit({k:v for k,v in c.items() if k != "performed_via_github_app"}) == expected
+    missing_app = {k:v for k,v in c.items() if k != "performed_via_github_app"}
+    assert visit(missing_app, after_capture=(tmp / "current").unlink) == expected
+    dump(tmp / "current", c)
     assert visit(c, "workflow_dispatch") == expected
     assert visit(c, "schedule") == expected
     dump(tmp / "current", c | {"updated_at":"2026-12-01T11:00:00Z"})
@@ -163,6 +181,21 @@ def test(tmp):
     write(expected)
     write(expected)
     [saved] = load(statuses)
+    for wcase in wire_cases:
+        dump(statuses, [])
+        write([wcase])
+        [stored] = load(statuses)
+        assert stored["url"] == STATUS_URL and stored["creator"] == BOT
+        assert all(stored[k] == v for k,v in wcase.items() if k != "sha")
+    backlog = [c | {"id":i} for i in range(1, 130)]
+    dump(tmp / "comments", backlog)
+    seed = [saved | {"id":i, "target_url":w["target_url"].rsplit("-", 1)[0] + f"-{i}"} for i in range(1, 129)]
+    dump(statuses, seed)
+    [missing] = visit(c, "schedule")
+    assert missing["target_url"].endswith("issuecomment-129")
+    dump(statuses, [])
+    assert len(visit(c, "schedule")) == 128
+    (tmp / "comments").unlink()
     assert all(saved[k] == w[k] for k in ("context","state","target_url","description"))
     foreign = {"creator":{"login":"fixture-ci","id":12}, "description":None, "target_url":None}
     def fold(items, ok=True):
