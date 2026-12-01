@@ -1,0 +1,1 @@
+{"task":"819-offline-admission-comparison","role":"builder","model":"unknown","attempt":1,"iterations":3,"wall_min":7,"tokens":null,"errors_by_kind":{},"lint_hits":[],"escalations":[],"outcome":"in-review","note":"Offline comparison and synthetic expected decisions for the coordinated #819 cutover. A separate read-only migration inventory stays outside the repository."}
