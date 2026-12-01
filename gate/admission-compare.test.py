@@ -74,6 +74,8 @@ class AdmissionComparison(unittest.TestCase):
             ('{"duplicate": null, "duplicate": null}', "duplicate object key"),
             ({"Bad name": None}, "invalid case name"),
             ({"fixture": {}}, "fixture: expected pr, head, decision and binding"),
+            ({"fixture": dict(self.expected["bound-exact-head"], note="saved")},
+             "fixture: expected pr, head, decision and binding"),
         ]:
             with self.subTest(message=message):
                 result = self.compare(self.expected, self.expected, expected=bad)
@@ -81,20 +83,33 @@ class AdmissionComparison(unittest.TestCase):
                 self.assertTrue(result.stderr.startswith(f"expected: {message}"), result.stderr)
 
     def test_invalid_coordinates_and_binding_are_rejected(self):
+        binding = self.expected["bound-exact-head"]["binding"]
         for change, message in [
             ({"pr": True}, "invalid PR coordinates"),
             ({"pr": 0}, "invalid PR coordinates"),
             ({"head": "a" * 7}, "invalid PR coordinates"),
             ({"decision": ""}, "invalid decision"),
             ({"binding": {}}, "invalid binding coordinates"),
-            ({"binding": {"ownerComment": 105, "head": "a" * 40, "reviewId": False}},
-             "invalid binding coordinates"),
+            ({"binding": dict(binding, reviewId=False)}, "invalid binding coordinates"),
+            ({"binding": dict(binding, ownerComment=0)}, "invalid binding coordinates"),
+            ({"binding": dict(binding, head="a" * 7)}, "invalid binding coordinates"),
+            ({"binding": dict(binding, note="saved")}, "invalid binding coordinates"),
         ]:
             with self.subTest(change=change):
                 observed = {"bound-exact-head": dict(self.expected["bound-exact-head"], **change)}
                 result = self.compare(self.expected, observed)
                 self.assertEqual(result.returncode, 2)
                 self.assertEqual(result.stderr.strip(), f"hook: bound-exact-head: {message}")
+
+    def test_unreadable_input_fails(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            missing = Path(scratch) / "missing.json"
+            result = subprocess.run(
+                [sys.executable, "-I", GATE / "admission-compare.py", FIXTURE, FIXTURE, missing],
+                capture_output=True, text=True, timeout=10,
+            )
+        self.assertEqual(result.returncode, 2)
+        self.assertTrue(result.stderr.startswith("hook: "), result.stderr)
 
 
 if __name__ == "__main__":
