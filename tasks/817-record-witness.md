@@ -25,3 +25,11 @@ The read limit is 499 open PRs, 1,999 comments per PR, 1,999 branch activity row
 - [ ] Independent Opus review at xhigh and owner merge.
 
 The writer scope and the owner decisions are recorded in [#817](https://github.com/kitimark/mitos/issues/817) and the [accepted synthesis](https://github.com/kitimark/mitos/issues/744#issuecomment-7305491188).
+
+## Schedule repair
+
+The cron event supplies the schedule. The reader builds its repository and numeric owner identity from GitHub's runner variables. When the event also supplies repository metadata, both sources must agree. Created comments and dispatch still require the event repository. [Schedule event](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule) · [Runner variables](https://docs.github.com/en/actions/reference/workflows-and-actions/variables)
+
+`record witness --sweep EVENT` checks posting authority before interpreting a record. For an explicitly refused record it returns the JSON string `"refused-record"`. The reader logs the PR and comment numbers and continues. An unresolved explicit owner argument can be refused individually after reading its history. Missing evidence for a historical head, unread input, failed tools and conflicting status data still fail the sweep. The direct witness command keeps its nonzero refusal. The classifier reuses Ledger's authorization predicate and Speech's activity timestamps and commit resolution. Before consulting statuses, `record check-write REPO PR ID FILE` validates returned rows against the comment coordinates with the existing Ledger decoder and Lean JSON round trip.
+
+The independent review failed head `23ee4b3` on the scheduled event shape. The offline regression starts with a cron-only event and includes a refused record followed by an admitted one. A new independent Opus xhigh review and the owner’s deployed trial remain pending. [Prior review](https://github.com/kitimark/mitos/pull/826#issuecomment-7316721891) · [Follow-up findings](https://github.com/kitimark/mitos/issues/837)

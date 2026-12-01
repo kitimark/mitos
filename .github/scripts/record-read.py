@@ -135,15 +135,32 @@ def witnessed_on(repo, head, bot):
     return records
 
 
+def event_repository(event, name, repo):
+    owner = os.environ["GITHUB_REPOSITORY_OWNER"]
+    owner_id = os.environ["GITHUB_REPOSITORY_OWNER_ID"]
+    if name == "schedule":
+        repo_owner, _, repo_name = repo.partition("/")
+        require(isinstance(event, dict) and re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9_.-]+", repo)
+                and repo_owner == owner and repo_name not in (".", "..")
+                and re.fullmatch(r"[1-9][0-9]*", owner_id), "invalid runner repository")
+        if "repository" in event:
+            supplied = event["repository"]
+            require(supplied["full_name"] == repo and supplied["owner"]["login"] == owner
+                    and positive(supplied["owner"]["id"]) and supplied["owner"]["id"] == int(owner_id),
+                    "wrong repository")
+        return {"full_name": repo, "owner": {"login": owner, "id": int(owner_id)}}
+    repository = event["repository"]
+    require(repository["full_name"] == repo and repository["owner"]["login"] == owner
+            and str(repository["owner"]["id"]) == owner_id, "wrong repository")
+    return repository
+
+
 def read():
     repo = os.environ["GITHUB_REPOSITORY"]
     name = os.environ["GITHUB_EVENT_NAME"]
     source = Path(os.environ["GITHUB_EVENT_PATH"])
     event = json.loads(source.read_bytes())
-    repository = event["repository"]
-    require(repository["full_name"] == repo and repository["owner"]["login"] == os.environ["GITHUB_REPOSITORY_OWNER"]
-            and str(repository["owner"]["id"]) == os.environ["GITHUB_REPOSITORY_OWNER_ID"],
-            "wrong repository")
+    repository = event_repository(event, name, repo)
     owner = repository["owner"]["login"]
     work = Path(os.environ["RUNNER_TEMP"])
     gate = ".lake/build/bin/mitos-gate"
@@ -180,12 +197,23 @@ def read():
                 if not history.exists():
                     activity(repo, pr, history)
                 env["RECORD_PUSHES"] = str(history)
-        result = subprocess.run([gate, "record", "witness", str(input_file)], env=env, capture_output=True, timeout=30)
-        require(result.returncode == 0, "comment refused by witness")
+        args = [gate, "record", "witness"]
+        if name == "schedule":
+            args.append("--sweep")
+        result = subprocess.run([*args, str(input_file)], env=env, capture_output=True, timeout=30)
+        require(result.returncode == 0, "comment witness failed")
         plan = json.loads(result.stdout)
         if plan is None:
             return
         if name == "schedule":
+            if plan == "refused-record":
+                print(f"Skipped refused record on PR {pr}, comment {c['id']}")
+                return
+            wire = directory / "status.json"
+            wire.write_bytes(result.stdout)
+            checked = subprocess.run([gate, "record", "check-write", repo, str(pr), str(c["id"]), str(wire)],
+                                     env=env, capture_output=True, timeout=30)
+            require(checked.returncode == 0 and checked.stdout.strip() == b"true", "invalid witness output")
             if bot is None:
                 bot = api("users/mitos-pr-updater%5Bbot%5D")
                 require(bot["login"] == "mitos-pr-updater[bot]" and bot["type"] == "Bot"

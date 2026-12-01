@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import json
 import os
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -96,21 +97,33 @@ def test(tmp):
            "RECORD_APP_TOKEN": "fixture-writer"}
     checks = 0
 
-    def run(args, ok=True, **settings):
+    def run(args, ok=True, cwd=ROOT, **settings):
         nonlocal checks
-        r = subprocess.run(args, cwd=ROOT, capture_output=True, text=True, timeout=30, env=env | settings)
+        r = subprocess.run(args, cwd=cwd, capture_output=True, text=True, timeout=30, env=env | settings)
         assert (r.returncode == 0) == ok, (Path(args[0]).name, r.returncode, r.stderr)
         checks += 1
         return r.stdout.strip()
 
-    def visit(c, name="issue_comment", ok=True, after_capture=None, **settings):
+    def visit(c, name="issue_comment", ok=True, after_capture=None, event_data=None,
+              cwd=ROOT, expected_log=None, **settings):
         out.write_text("")
-        dump(event, dict(repository=REPOSITORY, issue=ISSUE, action="created", comment=c, inputs={"comment":"99"}))
+        if event_data is None:
+            if name == "schedule":
+                event_data = {"schedule":"17 * * * *"}
+            elif name == "workflow_dispatch":
+                event_data = dict(repository=REPOSITORY, inputs={"comment":"99"})
+            else:
+                event_data = dict(repository=REPOSITORY, issue=ISSUE, action="created", comment=c)
+        dump(event, event_data)
         run([sys.executable, "-I", reader, "capture"], GITHUB_EVENT_NAME=name, **settings)
         if after_capture:
             after_capture()
-        run([sys.executable, "-I", reader], ok=ok, GITHUB_EVENT_NAME=name, **settings)
-        return json.loads(out.read_text().removeprefix("plan=")) if ok else None
+        log = run([sys.executable, "-I", reader], ok=ok, cwd=cwd, GITHUB_EVENT_NAME=name, **settings)
+        if expected_log is not None:
+            assert log.splitlines() == expected_log
+        if ok:
+            return json.loads(out.read_text().removeprefix("plan="))
+        assert out.read_text() == ""
 
     def post(app, body):
         return dict(id=99, created_at=STAMP, updated_at=STAMP, body=body, user=OWNER,
@@ -157,12 +170,56 @@ def test(tmp):
     assert visit(post(None, c["body"])) == []
     expected = visit(c)
     w = expected[0]
+    dump(record, w)
+    assert run([GATE, "record", "check-write", REPO, "7", "99", record]) == "true"
+    run([GATE, "record", "check-write", REPO, "7", "98", record], ok=False)
+    run([GATE, "record", "check-write", REPO, "8", "99", record], ok=False)
+    dump(record, w | {"extra":True})
+    run([GATE, "record", "check-write", REPO, "7", "99", record], ok=False)
     dump(tmp / "current", c)
     missing_app = {k:v for k,v in c.items() if k != "performed_via_github_app"}
     assert visit(missing_app, after_capture=(tmp / "current").unlink) == expected
     dump(tmp / "current", c)
     assert visit(c, "workflow_dispatch") == expected
     assert visit(c, "schedule") == expected
+    assert visit(c, "schedule", event_data={"schedule":"17 * * * *", "repository":REPOSITORY}) == expected
+    for settings in ({"GITHUB_REPOSITORY_OWNER":""}, {"GITHUB_REPOSITORY_OWNER_ID":"0"},
+                     {"GITHUB_REPOSITORY":"ledger"}):
+        visit(c, "schedule", ok=False, **settings)
+    visit(c, "schedule", ok=False, event_data={"schedule":"17 * * * *", "repository":{}})
+    visit(c, ok=False, event_data=dict(issue=ISSUE, action="created", comment=c))
+    visit(c, "workflow_dispatch", ok=False, event_data={"inputs":{"comment":"99"}})
+    incomplete = json.dumps(dict(v=1, task=7, head=SHA, kind="author"))
+    refused = post("claude", "~~~mitos-protocol\n" + incomplete + "\n~~~")
+    visit(refused, ok=False)
+    dump(tmp / "current", refused)
+    visit(refused, "workflow_dispatch", ok=False)
+    comments = tmp / "comments"
+    dump(comments, [refused | {"id":98}, c])
+    assert visit(c, "schedule", expected_log=["Skipped refused record on PR 7, comment 98"]) == expected
+    dump(comments, [c, missing_app | {"id":100}])
+    visit(c, "schedule", ok=False)
+    dump(comments, [c, c | {"user":{"login":"fixture"}, "id":100}])
+    visit(c, "schedule", ok=False)
+    dump(comments, [c, post(None, "/hold") | {"id":100}])
+    (tmp / "no-activity").touch()
+    visit(c, "schedule", ok=False)
+    (tmp / "no-activity").unlink()
+    comments.unlink()
+    (tmp / "current").unlink()
+    visit(c, "schedule", ok=False)
+    dump(tmp / "current", c)
+    stub_dir = tmp / "gate-fixture"
+    stub = stub_dir / ".lake/build/bin/mitos-gate"
+    stub.parent.mkdir(parents=True)
+    visit(c, "schedule", cwd=stub_dir, ok=False)
+    wrong_state = shlex.quote(json.dumps(w | {"state":"pending"}))
+    for script in ["""echo '"refused-record"'; exit 1""", "echo incomplete",
+                   """echo '{"sha":"unused"}'""", "echo " + wrong_state]:
+        stub.write_text('#!/bin/bash\nif [[ "$2" != witness ]]; then exec ' + shlex.quote(str(GATE))
+                        + ' "$@"; fi\n' + script + "\n")
+        stub.chmod(0o700)
+        visit(c, "schedule", cwd=stub_dir, ok=False)
     dump(tmp / "current", c | {"updated_at":"2026-12-01T11:00:00Z"})
     visit(c, "workflow_dispatch", ok=False)
     assert visit(c, "schedule") == []
