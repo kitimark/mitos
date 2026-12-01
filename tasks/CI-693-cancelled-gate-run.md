@@ -2,7 +2,7 @@
 
 phase: n/a (CI and toolchain milestone; issue #693)
 goal: `land.sh` re-runs a cancelled gate from the snapshot, and a gate check that concluded `failure` is read from its run the same way as one that concluded `cancelled`
-statement: `gateRead` of a success is that check. A cancelled reading is a completed run, cancelled by someone, below its third attempt, whose cancelled jobs did not time out, and the newest gate check at the head concluded `cancelled` or `failure`
+statement: `gateRead` of a success is that check. A cancelled reading is the run of that check at that head, completed with conclusion `cancelled`, the check id in its jobs, an attempt below 3, a note that starts with `The run was canceled by @`, and no note that starts with the timeout sentence, and the newest gate check at the head concluded `cancelled` or `failure`
 touches: .claude/scripts/land.sh, .claude/scripts/land.test.sh, the land.sh rows of .claude/README.md and docs/process.md, gate/MitosGate/Snapshot/Fields.lean, gate/MitosGate/Snapshot/Fixture/Rerun.lean, gate/MitosGate/SnapshotCli.lean, gate/snapshot-fetch.sh, gate/snapshot-test.sh, this task, its run log
 must_not_touch: statements.lock, models.lock, core/, eval/, gate/MitosGate/Snapshot/Types.lean
 checks: lake build, gate/snapshot-test.sh, .claude/scripts/land.test.sh and its --mutants, shellcheck
@@ -31,11 +31,11 @@ modules:
 | `gate/snapshot-fetch.sh` | the fetch reads the run of a completed gate check whose conclusion is `cancelled` or `failure`, and still only the annotations of jobs that concluded `cancelled` |
 | `gate/MitosGate/SnapshotCli.lean` | the same line for a failed check as for a cancelled one |
 | `gate/snapshot-test.sh` | the fetch of a failed check, a skipped check left unread, and a timeout annotation on a job that did not conclude `cancelled` |
-| `.claude/scripts/land.sh` | no bash reading. When the snapshot's gate is `cancelled` and the step's head is the snapshot's head, re-run the id in `gate-run-<pr>.json` |
+| `.claude/scripts/land.sh` | no bash reading. Only an `awaitGate` step whose head is the snapshot head, and whose snapshot gate is `cancelled`, re-runs the id in `gate-run-<pr>.json`. A missing or non-integer id is an error |
 | `.claude/scripts/land.test.sh` | that re-run, the missing id, a failed gate left red, and the mutants of those lines |
 | `.claude/README.md`, `docs/process.md` | the land.sh rows say the snapshot reads the run |
 
-types: `GateRun` is main's inductive. `fromRun` returns `pending` while the run is not over, `cancelled` on the re-run rule, and `failure` otherwise.
+types: `GateRun` is main's inductive. `fromRun` returns `failure` when the run is not that check at that head, `pending` only when that run is not over, `cancelled` on the re-run rule, and `failure` otherwise.
 statements: a green or skipped check ignores the run. An unread run of a failed or cancelled check is red. A timeout annotation counts only on a job that concluded `cancelled`.
 
 library: `gateRead`, `GateRun` and `fromRun` in `gate/MitosGate/Snapshot/Fields.lean` and `gate/MitosGate/Snapshot/Types.lean`. The failure-check reading is those definitions, not a second run type.
@@ -49,5 +49,5 @@ Choices and reasons:
 ## Done when
 
 - [ ] `land.sh` does not classify a run, and re-runs only a snapshot gate of `cancelled`
-- [ ] a gate check that concluded `failure` is `cancelled` when its run was cancelled by someone, below the third attempt, with no timed-out cancelled job
+- [ ] a gate check that concluded `failure` is `cancelled` only when its run is that check at that head, conclusion `cancelled`, the check id is in the jobs, someone cancelled it, the attempt is below 3, and no note starts with the timeout sentence
 - [ ] `lake build`, `gate/snapshot-test.sh` and `.claude/scripts/land.test.sh` pass
