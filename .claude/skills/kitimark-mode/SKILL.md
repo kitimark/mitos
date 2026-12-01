@@ -64,15 +64,15 @@ Agent tool.
 | Architect | designs each open plan row once, at plan time, with the **architect** skill (see `references/root.md`, Plan-time designs) | `general-purpose` | runners on `opus` and `sonnet`; the judge on `sonnet` when the root runs on `opus`, and on `opus` otherwise | `xhigh`, or `max` for a trust-critical spec |
 | PR owner, hard | Lean proofs, a trust-critical PR (see `references/verdicts.md`, Verdicts), a skill or design change | `general-purpose`, worktree | `opus` | `xhigh`, or `max` for the subtlest proof |
 | PR owner, routine | a script, a fixture, a doc fix, a rebase, a conflict merge, a one-line fix | `general-purpose`, worktree | `sonnet` | `high`, or `medium` for a rebase or a one-line fix |
-| Verifier | checks one head it did not write and returns pass or fail with evidence | `general-purpose`, worktree | the model that did not write most of the diff | `xhigh`, or `high` at a rebase or small-fix head (a few lines changed since the last verified head) |
+| Verifier | checks one head it did not write and returns pass or fail with evidence | `general-purpose`, worktree | a model eligible under `references/verdicts.md` | `xhigh`, or `high` at an ordinary rebase or small-fix head (a few lines changed since the last verified head) |
 | Watcher | waits on one condition the root's GitHub monitor cannot report (see `references/root.md`, Watchers) and returns when it changes | `general-purpose` | `sonnet` | `low` |
 | Researcher | reads docs or prior art, or diagnoses a failure, and edits nothing | `general-purpose` | `sonnet`, or `opus` for a judgment call | `medium`, or `high` on `opus` |
 | Drift reviewer | before a PR opens, reports each line outside the changed code that its diff made wrong (**pre-pr-review**) | `drift-reviewer` | `sonnet` | `high` |
 | Pin reviewer | before a PR opens, reports each new guard whose one-line mutant leaves its tests green (**pre-pr-review**) | `pin-reviewer`, worktree | `opus` | `high` |
 | Scope reviewer | before a PR opens, checks the draft body and task file against the scope and link rules (**pre-pr-review**) | `scope-reviewer` | `sonnet` | `medium` |
 
-All `opus` spawns share one weekly limit, the `opus` verifiers that trust-critical PRs need (see `references/verdicts.md`,
-Verdicts) included. Spend it first on what many agents reuse: plan-time designs and verdicts.
+All `opus` spawns share one weekly limit, including independent verification of outside PRs.
+Spend it first on what many agents reuse: plan-time designs and verdicts.
 No role row, default, fallback, routed skill, playbook or workflow names or picks `fable`. Opus
 (`opus`, `claude-opus-5-5`) takes those slots. An agent runs on `fable` only when the owner asked
 for Fable on that specific task, and its brief quotes or links that ask.

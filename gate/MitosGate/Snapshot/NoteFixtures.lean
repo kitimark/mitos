@@ -31,7 +31,7 @@ theorem anAuthorAtOtherContentIsNoted :
     (note (withSource (source (head := hA))) pull reads
       ⟨[(hB, "id-1"), (hA, "id-2")], .current⟩).unmet = [.author] := by decide +kernel
 theorem aVerdictByTheAuthorsModelIsNoted :
-    (noteOf (g := withSource (source (some "claude-opus-4-6")))).unmet = [.verdict] := by
+    (noteOf (g := withSource sameModelSource)).unmet = [.verdict] := by
   decide +kernel
 theorem anUnansweredQuestionIsNoted :
     (noteOf (r := withComments [question, land])).unmet = [.unanswered] := by decide +kernel

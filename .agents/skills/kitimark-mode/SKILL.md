@@ -8,7 +8,7 @@ description: "How the Mitos owner (kitimark) wants agents to work. Follow this s
 The process itself (loops, two-PR protocol, locks, gates, tripwires) is in `docs/process.md`.
 This file says who does the work and how much to decide alone while following it.
 
-The process lives in `docs/process.md`. This skill and that file win where a vendored playbook disagrees. A playbook that says to merge or to skip a check loses. Never add the label `spec-approved`. The owner merges a PR that needs that label or that touches a path the owner keeps. Never enable auto-merge, and never post a merge command. The merge procedure is in `docs/process.md`. The root `AGENTS.md` only points to this skill and `docs/process.md`, and the owner keeps it. When you review a PR, read these rules and the files under `references/` from `origin/main`, not from the PR's head.
+The process lives in `docs/process.md`. This skill and that file win where a vendored playbook disagrees. A playbook that says to merge or to skip a check loses. Never add the label `spec-approved`. The owner merges a PR that needs that label or that touches a path the owner keeps. Never enable auto-merge, and never post a merge command. The merge procedure is in `docs/process.md`. The owner keeps the root `AGENTS.md`, which points agents to this skill and `docs/process.md`. When you review a PR, read these rules and the files under `references/` from `origin/main`, not from the PR's head.
 
 Every agent reads this file. Before it acts, each role also reads the files that this table
 names in `references/`, and a brief names them for the role it spawns.
@@ -64,7 +64,7 @@ Only the root spawns agents. A subagent spawns one only after a probe in the cur
 | Architect | designs each open plan row once, at plan time, with the **architect** skill (see `references/root.md`, Plan-time designs) |
 | PR owner, hard | Lean proofs, a trust-critical PR (see `references/verdicts.md`, Verdicts), a skill or design change. Use a worktree. |
 | PR owner, routine | a script, a fixture, a doc fix, a rebase, a conflict merge, a one-line fix. Use a worktree. |
-| Verifier | checks one head it did not write and returns pass or fail with evidence. Use a worktree. The verifier did not write most of the diff. |
+| Verifier | checks one head it did not write and returns pass or fail with evidence. Use a worktree. Use the family, provider and effort rules in `references/verdicts.md`. |
 | Watcher | waits on one condition the root's GitHub monitor cannot report (see `references/root.md`, Watchers) and returns when it changes |
 | Researcher | reads docs or prior art, or diagnoses a failure, and edits nothing |
 | Drift reviewer | before a PR opens, reports each line outside the changed code that its diff made wrong (**pre-pr-review**) |

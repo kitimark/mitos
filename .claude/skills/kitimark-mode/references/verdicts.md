@@ -13,34 +13,28 @@ table under the opening of `SKILL.md`). A section named without a file is in thi
   script, spec, lock, workflow, skill rule or hook, and no line of a plan row or a task file that
   sets a type, a statement, a rule or a cut line. The root confirms that from the diff. A
   wording-only change from an author with a known reported model needs no verdict. A green `gate`
-  at its head takes the place of one in the merge rule below. An unknown author still needs the
-  independent PASS even for a wording-only change.
-- The verifier runs on the model that did not write most of the diff. A trust-critical PR also
-  gets an `opus` verifier at `xhigh` or above at every head that needs a verifier, so an
-  `opus`-written one gets two. Trust-critical means the PR needs `spec-approved` or touches a
-  trust-infrastructure path (see What stays with the user). A verdict from the model that wrote
-  most of the diff does not count as the passing verdict of the merge rule below. An
-  `opus`-written trust-critical PR still needs its `opus` verdict, though. While no other model
-  can verify, the PR gets no merge command, and its catch-up says to hold the merge. This applies
-  to every PR. Snapshot and `pr-state.sh` use the same main-built provenance decoder. They require
-  a known author, an accepted independent Claude PASS from another model family, and, for
-  critical work, an independent Claude Opus PASS with actual effort `xhigh` or `max`. For an Opus
-  author, these are two witnesses: a `sonnet` verifier gives the PASS from another family, and an
-  `opus` verifier at `xhigh` or `max` gives the critical one. An outside GPT, Grok or Google
-  review never supplies the Claude PASS. For a Sonnet author, or a known GPT or Grok author, one
-  qualifying Opus review can supply both. The default verifier pairing is Opus and Sonnet, with
-  no Fable. On a Fable run that the owner asked for (see Roles), Fable is its own model family
-  for independence, so Fable and Opus, Sonnet or Haiku verify each other, and Fable does not
-  verify Fable. A Fable PASS never supplies the critical Opus witness.
-  An author whose actual model is null may instead use provider independence. Such an author
-  comes only from an outside app's claim that leaves the model out. Only an app whose row in
-  `gate/MitosGate/Apps.lean` allows that may leave it out, and that row's provider is `openai` or
-  `google`. Today only Codex (`openai`) has such a row, so a Cursor or Antigravity claim names its
-  model (see Outside authors). The null-model author still needs a standing accepted actual
-  Claude PASS from another giver and provider. Critical work and `spec-approved` still need an
-  actual Opus PASS at `xhigh` or `max`. The model stays null. Same-provider, null-Claude and
-  noncanonical unknown authors hold. A null verifier model or unknown effort supplies no favorable
-  fact.
+  at its head takes the place of one in the merge rule below. Only the independent Claude root
+  can classify a change as wording-only. An author with an omitted model still needs a PASS.
+- Every PASS that counts must stand at the head and come from a different giver with a known
+  actual model and effort. When the author reports a model, the verifier's family and provider
+  must both differ from the author's. A reported OpenAI GPT model whose exact ID is accepted by
+  `ModelIdentity` can verify a reported Claude author at any criticality. GPT and other outside
+  authors need an independent Claude verifier. Two Claude families share a provider, so even Opus
+  and Sonnet cannot verify each other.
+- A trust-infrastructure path, a spec change or the `spec-approved` label also requires a
+  top-tier PASS. For a reported Claude author, one independent OpenAI GPT PASS supplies both
+  requirements if the exact model ID appears on the top-tier list in
+  `gate/MitosGate/ModelIdentity.lean` and its actual effort was `xhigh` or `max`. The list
+  starts with `gpt-6.2-astra`. The owner merges each addition. For a GPT or other known outside
+  author, one independent Claude Opus PASS at either effort supplies both requirements.
+- An outside app can omit its author's model only if its row in `gate/MitosGate/Apps.lean`
+  permits it. Today only Codex can. In that case the verifier must still be a different giver
+  and provider, with a known Claude model and effort. Critical work requires Claude Opus at
+  `xhigh` or `max`. The omitted model stays unknown. An unrecognized author model holds.
+- Snapshot and `pr-state.sh` apply these rules through the same main-built provenance decoder.
+  Each agent reports which model and effort actually ran. Claude and Codex share the owner's account.
+  Evidence of who posted a record cannot establish the runtime model or effort for either
+  provider. Requested settings supply no missing facts. A standing FAIL or HOLD blocks admission.
 - A verdict covers one head. A later head keeps it only when the later head only rebases, which
   means both of these hold. First, every push to the PR's branch since the verified head is a
   force-push by `mitos-pr-updater[bot]`, the first one from the verified head and each later one
@@ -87,14 +81,13 @@ table under the opening of `SKILL.md`). A section named without a file is in thi
   verdict comment where no catch-up carries it. Once the PR has merged, the verdict goes in its
   merged line, in a comment on the PR too (see `references/root.md`, Catching the user up). The verdict line starts with
   `PASS`, `FAIL` or `wording-only`. Then it names who gave the verdict, the short head it covers
-  and the model that wrote most of the diff, such as `PASS opus-xhigh at 43fc333, author sonnet`.
-  Each verdict is a model and an effort, such as `opus-xhigh`, and a `+` joins two of them, as in
-  `PASS sonnet-xhigh +
-  opus-xhigh at 43fc333, author opus`. At a head that only rebases, the comment names the new
-  head, and the verdict line keeps the models, as in `PASS opus-xhigh carried from 43fc333, author
-  sonnet`. The root writes the new head and the verdict line in one comment. This prose is for
-  people. Neither consumer infers author identity, verdict identity or admission from it. The
-  machine facts go in the Provenance record issue, as the next bullet says.
+  and the model that wrote most of the diff. Use the form
+  `PASS <verifier-model>-<effort> at <short-head>, author <author-model>` for a passing
+  verdict. Report the exact runtime model ID and effort. If either is unavailable, say so.
+  Join multiple verdicts with `+`. At a head that only rebases, name the new head and use
+  `carried from <short-head>` in the verdict line for the verified head. The root writes the
+  new head and verdict line in one comment. Snapshot and `pr-state.sh` read verdicts from the
+  Provenance record as described below. They never take an identity or verdict from this prose.
 - How the root publishes the Provenance record is in `references/provenance.md`.
 - **Outside authors.** Codex, Cursor and Antigravity open their PRs through their own GitHub Apps:
   `chatgpt-codex-connector`, `cursor` and `antigravity-for-github`. GitHub names that app on the

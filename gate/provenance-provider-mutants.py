@@ -87,9 +87,9 @@ def remove_word_guards(ms):
 
 
 def remove_acceptance(ms):
-    changed(ms, "Land", "ModelIdentity.acceptedClaude v.judge.provider v.model = true", "True")
+    changed(ms, "Land", "ModelIdentity.acceptedVerifier a.who.provider a.model v.judge.provider v.model = true", "True")
     changed(ms, "Provenance",
-            'ModelIdentity.acceptedClaude v.identity.provider (v.identity.actualModel.getD "unknown") &&',
+            'ModelIdentity.acceptedVerifier a.who.provider a.model v.identity.provider m &&',
             'true &&')
 
 cases = [
@@ -109,8 +109,8 @@ cases = [
          lambda p: append(p, "hold", "adverse")),
     case("author carry", lambda ms: changed(ms, "Provenance", "unless o.carries p.author.head do none",
          "unless true do none"), lambda p: p["author"].update(head="f" * 40)),
-    case("critical actual effort", lambda ms: changed(ms, "Provenance", "| _ => false\n\ndef requiresOpus",
-         "| _ => true\n\ndef requiresOpus"), lambda p: p["verdicts"][0].update(effort="low"), "critical"),
+    case("critical actual effort", lambda ms: changed(ms, "Provenance", "| _ => false\n\ndef requiresTopTier",
+         "| _ => true\n\ndef requiresTopTier"), lambda p: p["verdicts"][0].update(effort="low"), "critical"),
     case("provider inequality", lambda ms: changed(ms, "ModelIdentity", "authorProvider != judgeProvider &&",
          "true &&"), mode="same-provider", scope="relation helper; accepted-Claude remains separate"),
     case("known actual judge key", lambda ms: changed(ms, "ModelIdentity", "(key judgeProvider judgeModel).isSome",

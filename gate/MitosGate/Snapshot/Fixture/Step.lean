@@ -28,9 +28,9 @@ theorem anotherBaseIsNotEligible :
     stepOf (p := { pull with baseRef := "dev" }) = .stop .notEligible := by decide +kernel
 theorem noRowIsNotEligible :
     stepOf (g := { g with provenance := some [] }) = .stop .notEligible := by decide +kernel
-theorem anOpusPassOnATrustPathCoversASonnetAuthor : o0.covered = true := by decide +kernel
-theorem anOpusAuthorIsNotCoveredByItsOwnModel :
-    stepOf (g := withSource (source (some "claude-opus-4-6"))) = .stop .notEligible := by
+theorem anAstraPassOnATrustPathCoversASonnetAuthor : o0.covered = true := by decide +kernel
+theorem anAstraAuthorIsNotCoveredByItsOwnModel :
+    stepOf (g := withSource sameModelSource) = .stop .notEligible := by
   decide +kernel
 theorem noAuthorNoteIsNotEligible :
     stepOf (g := withSource (source none)) = .stop .notEligible := by decide +kernel

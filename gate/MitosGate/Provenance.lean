@@ -53,26 +53,23 @@ def highEnough : Option Effort → Bool
   | some .xhigh | some .max => true
   | _ => false
 
-def requiresOpus (paths : Option (List String)) (labels : List String) : Bool :=
+def requiresTopTier (paths : Option (List String)) (labels : List String) : Bool :=
   (paths.map (·.any Land.criticalPath)).getD true || labels.contains "spec-approved"
 
-def opusPass (x : Obs) (p : PullFact) : Bool :=
-  p.verdicts.any fun v => decide (x.stands v.toLand) && v.result == .pass &&
-    highEnough v.effort && ModelIdentity.opus v.identity.provider
-      (v.identity.actualModel.getD "unknown") &&
-    x.author.any (fun a => v.identity.who != a.who)
+def VerdictFact.qualifies (v : VerdictFact) (a : Author) (critical : Bool) : Bool :=
+  let m := v.identity.actualModel.getD "unknown"
+  v.result == .pass && v.identity.who != a.who &&
+    ModelIdentity.acceptedVerifier a.who.provider a.model v.identity.provider m &&
+    ModelIdentity.independent a.who.provider a.model v.identity.provider m &&
+    v.effort.isSome && (!critical || (highEnough v.effort && ModelIdentity.topTier v.identity.provider m))
 
 def sourceGuard (o : Obs) (p : PullFact) (labels : List String := []) : Bool :=
   let x := withFacts o p
-  (p.verdicts.any fun v => decide (x.stands v.toLand) && v.result == .wordingOnly &&
-    v.identity.provider == "claude" && v.identity.actor == "root" &&
-    x.author.any (fun a => a.model != .absent && v.identity.who != a.who)) ||
-  ((p.verdicts.any fun v => decide (x.stands v.toLand) && v.result == .pass &&
-    ModelIdentity.acceptedClaude v.identity.provider (v.identity.actualModel.getD "unknown") &&
-    x.author.any (fun a => v.identity.who != a.who &&
-      ModelIdentity.different a.who.provider a.model v.identity.provider
-        (v.identity.actualModel.getD "unknown"))) &&
-    (!requiresOpus x.paths labels || opusPass x p))
+  p.verdicts.any fun v => decide (x.stands v.toLand) && x.author.any fun a =>
+    (v.result == .wordingOnly && v.identity.provider == "claude" && v.identity.actor == "root" &&
+      a.model != .absent && v.identity.who != a.who && v.effort.isSome &&
+      ModelIdentity.acceptedClaude v.identity.provider (v.identity.actualModel.getD "unknown")) ||
+    v.qualifies a (requiresTopTier x.paths labels)
 
 def admitted (o : Obs) (p : PullFact) (labels : List String := []) : Bool :=
   (withFacts o p).covered && sourceGuard o p labels
@@ -96,24 +93,55 @@ theorem projectionEligibility (o : Obs) (p : PullFact) (labels : List String) :
   simp only [Land.Obs.eligibleBeforeRebase, project, withFacts, Bool.and_assoc]
   rfl
 
-theorem admittedRequiredHasEffort {o : Obs} {p : PullFact} {labels : List String}
-    (h : admitted o p labels = true) (hc : requiresOpus (withFacts o p).paths labels = true)
-    (hw : ∀ v ∈ p.verdicts, v.result ≠ .wordingOnly) :
-    ∃ v ∈ p.verdicts, (withFacts o p).stands v.toLand ∧ v.result = .pass ∧
-      highEnough v.effort = true ∧ ModelIdentity.opus v.identity.provider
+theorem highEnough_iff (effort : Option Effort) :
+    highEnough effort = true ↔ effort = some .xhigh ∨ effort = some .max := by
+  cases effort with
+  | none => decide
+  | some e => cases e <;> decide
+
+theorem qualifies_iff {v : VerdictFact} {a : Author} {critical : Bool} :
+    v.qualifies a critical = true ↔
+      v.result = .pass ∧ v.identity.who ≠ a.who ∧
+      ModelIdentity.acceptedVerifier a.who.provider a.model v.identity.provider
         (v.identity.actualModel.getD "unknown") = true ∧
-      (withFacts o p).author.any (fun a => v.identity.who != a.who) = true := by
-  have hh := (Bool.and_eq_true_iff.mp h).2
-  have hopus : opusPass (withFacts o p) p = true := by
-    simp only [sourceGuard] at hh
-    rcases Bool.or_eq_true_iff.mp hh with hword | hpass
-    · obtain ⟨v, hv, hvok⟩ := List.any_eq_true.mp hword
-      simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hvok
-      exact False.elim (hw v hv hvok.1.1.1.2)
-    · simpa [hc] using (Bool.and_eq_true_iff.mp hpass).2
-  obtain ⟨v, hv, hvok⟩ := List.any_eq_true.mp hopus
-  simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hvok
-  exact ⟨v, hv, hvok.1.1.1.1, hvok.1.1.1.2, hvok.1.1.2, hvok.1.2, hvok.2⟩
+      ModelIdentity.independent a.who.provider a.model v.identity.provider
+        (v.identity.actualModel.getD "unknown") = true ∧
+      v.effort.isSome = true ∧ (critical = true → highEnough v.effort = true ∧
+        ModelIdentity.topTier v.identity.provider (v.identity.actualModel.getD "unknown") = true) := by
+  cases critical <;> simp [VerdictFact.qualifies, and_assoc]
+
+theorem unknownVerifierCannotQualify (v : VerdictFact) (a : Author) (critical : Bool)
+    (h : v.identity.actualModel = none ∨ v.identity.actualModel = some "unknown" ∨ v.effort = none) :
+    v.qualifies a critical = false := by
+  rcases h with h | h | h <;>
+    simp [VerdictFact.qualifies, h, ModelIdentity.unknownAcceptedVerifier]
+
+private theorem admittedWitness {o : Obs} {p : PullFact} {labels : List String}
+    (h : admitted o p labels = true) :
+    ∃ v ∈ p.verdicts, (withFacts o p).stands v.toLand ∧ ∃ a, (withFacts o p).author = some a ∧
+      ((v.result = .wordingOnly ∧ a.model ≠ .absent) ∨
+        v.qualifies a (requiresTopTier (withFacts o p).paths labels) = true) := by
+  obtain ⟨v, hv, hs⟩ := List.any_eq_true.mp (Bool.and_eq_true_iff.mp h).2
+  obtain ⟨hs, ha⟩ := Bool.and_eq_true_iff.mp hs
+  obtain ⟨a, ha, he⟩ := (Option.any_eq_true _ _).mp ha
+  rcases Bool.or_eq_true_iff.mp he with hw | hp
+  · simp only [Bool.and_eq_true, beq_iff_eq, bne_iff_ne, and_assoc] at hw
+    obtain ⟨hr, _, _, hm, _⟩ := hw
+    exact ⟨v, hv, of_decide_eq_true hs, a, ha, .inl ⟨hr, hm⟩⟩
+  · exact ⟨v, hv, of_decide_eq_true hs, a, ha, .inr hp⟩
+
+theorem admittedRequiredHasEffort {o : Obs} {p : PullFact} {labels : List String}
+    (h : admitted o p labels = true) (hc : requiresTopTier (withFacts o p).paths labels = true)
+    (hw : ∀ v ∈ p.verdicts, v.result ≠ .wordingOnly) :
+    ∃ v ∈ p.verdicts, (withFacts o p).stands v.toLand ∧ ∃ a, (withFacts o p).author = some a ∧
+      v.result = .pass ∧ v.identity.who ≠ a.who ∧
+      ModelIdentity.independent a.who.provider a.model v.identity.provider
+        (v.identity.actualModel.getD "unknown") = true ∧ highEnough v.effort = true ∧
+      ModelIdentity.topTier v.identity.provider (v.identity.actualModel.getD "unknown") = true := by
+  obtain ⟨v, hv, hs, a, ha, hw' | hp⟩ := admittedWitness h
+  · exact (hw v hv hw'.1).elim
+  · obtain ⟨hr, hj, _, hi, _, ht⟩ := qualifies_iff.mp hp
+    exact ⟨v, hv, hs, a, ha, hr, hj, hi, ht hc⟩
 
 theorem absentAuthorOf {o : Obs} {p : PullFact} (hm : p.author.identity.actualModel = none) :
     authorOf o p =
@@ -141,52 +169,43 @@ theorem unknownAdmitted {o : Obs} {p : PullFact} {labels : List String}
     cases ha'
     have retained : (withFacts o p).author = some ⟨p.author.identity.who, .absent⟩ := ha
     refine ⟨hp.1, hp.2, retained, ?_⟩
-    unfold Land.Obs.Covered at hc
-    rw [retained] at hc
-    rcases hc.2.2 with hw | ⟨⟨v, hv, hs, hr, hj, hac, hd⟩, _⟩
-    · exact False.elim (hw.1 rfl)
-    · obtain ⟨event, he, hv⟩ := List.mem_map.mp hv
-      subst v
-      have actual : ∃ m, event.identity.actualModel = some m := by
-        cases hemodel : event.identity.actualModel with
-        | none => simp [VerdictFact.toLand, hemodel, Identity.who, ModelIdentity.unknownAcceptedClaude] at hac
-        | some m => exact ⟨m, rfl⟩
-      obtain ⟨m, hem⟩ := actual
-      have had : ModelIdentity.acceptedClaude event.identity.provider m = true := by
-        simpa [VerdictFact.toLand, hem, Identity.who] using hac
-      have diff := ModelIdentity.absentDifferentNeedsKnown hd
-      exact ⟨event, he, hs, hr, hj, Ne.symm diff.2.1, m, hem, had⟩
+    obtain ⟨v, hv, hs, a, hva, hword | hpass⟩ := admittedWitness h
+    · rw [retained] at hva
+      cases hva
+      exact (hword.2 rfl).elim
+    · rw [retained] at hva
+      cases hva
+      obtain ⟨hr, hj, hac, hi, _⟩ := qualifies_iff.mp hpass
+      rw [ModelIdentity.acceptedForAbsent] at hac
+      cases hm' : v.identity.actualModel with
+      | none => simp [hm', ModelIdentity.unknownAcceptedClaude] at hac
+      | some m =>
+        exact ⟨v, hv, hs, hr, hj, (ModelIdentity.independent_iff.mp hi).1.symm,
+          m, hm', by simpa [hm'] using hac⟩
   · cases ha'
 
 theorem unknownRequiredHasEffort {o : Obs} {p : PullFact} {labels : List String}
     (h : admitted o p labels = true) (hm : p.author.identity.actualModel = none)
-    (hc : requiresOpus (withFacts o p).paths labels = true) :
+    (hc : requiresTopTier (withFacts o p).paths labels = true) :
     ∃ v ∈ p.verdicts, (withFacts o p).stands v.toLand ∧ v.result = .pass ∧
       v.identity.who ≠ p.author.identity.who ∧ v.identity.provider ≠ p.author.identity.provider ∧
       highEnough v.effort = true ∧ ∃ actual, v.identity.actualModel = some actual ∧
         ModelIdentity.opus v.identity.provider actual = true := by
   have retained := (unknownAdmitted h hm).2.2.1
-  have hp := (unknownAdmitted h hm).2.1
-  have hs : opusPass (withFacts o p) p = true := by
-    have hg := (Bool.and_eq_true_iff.mp h).2
-    simp only [sourceGuard] at hg
-    rcases Bool.or_eq_true_iff.mp hg with hw | hpass
-    · obtain ⟨v, _, hv⟩ := List.any_eq_true.mp hw
-      simp [retained] at hv
-    · simpa [hc] using (Bool.and_eq_true_iff.mp hpass).2
-  obtain ⟨v, hv, hs⟩ := List.any_eq_true.mp hs
-  simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hs
-  have hj : v.identity.who ≠ p.author.identity.who := by
-    simpa [retained] using hs.2
-  obtain ⟨actual, ha⟩ : ∃ actual, v.identity.actualModel = some actual := by
-    cases ha : v.identity.actualModel with
-    | none => simp [ha, ModelIdentity.unknownOpus] at hs
-    | some actual => exact ⟨actual, rfl⟩
-  have ho : ModelIdentity.opus v.identity.provider actual = true := by simpa [ha] using hs.1.2
-  have provider : v.identity.provider = "claude" := by
-    exact beq_iff_eq.mp (Bool.and_eq_true_iff.mp ho).1
-  exact ⟨v, hv, hs.1.1.1.1, hs.1.1.1.2, hj, by
-    rw [provider]; exact Ne.symm (ModelIdentity.canonicalOutsideNotClaude hp), hs.1.1.2,
-    actual, ha, ho⟩
+  obtain ⟨v, hv, hs, a, ha, hword | hpass⟩ := admittedWitness h
+  · rw [retained] at ha
+    cases ha
+    exact (hword.2 rfl).elim
+  · rw [retained] at ha
+    cases ha
+    obtain ⟨hr, hj, hac, hi, _, ht⟩ := qualifies_iff.mp hpass
+    rw [ModelIdentity.acceptedForAbsent] at hac
+    have hp := ModelIdentity.acceptedNeedsClaude hac
+    obtain ⟨he, ht⟩ := ht hc
+    cases hm' : v.identity.actualModel with
+    | none => simp [hm', ModelIdentity.unknownTopTier] at ht
+    | some m =>
+      exact ⟨v, hv, hs, hr, hj, (ModelIdentity.independent_iff.mp hi).1.symm,
+        he, m, hm', by simpa [ModelIdentity.topTier, hp, hm'] using ht⟩
 
 end MitosGate.Provenance

@@ -123,11 +123,10 @@ def Obs.Covered (o : Obs) : Prop :=
     (∀ v ∈ o.verdicts, o.stands v → v.result ≠ .fail ∧ v.result ≠ .hold) ∧
     ((a.model ≠ .absent ∧
       ∃ v ∈ o.verdicts, o.stands v ∧ v.result = .wordingOnly ∧ v.judge ≠ a.who) ∨
-      ((∃ v ∈ o.verdicts, o.stands v ∧ v.result = .pass ∧ v.judge ≠ a.who ∧
-        ModelIdentity.acceptedClaude v.judge.provider v.model = true ∧
-        ModelIdentity.different a.who.provider a.model v.judge.provider v.model = true) ∧
-        (o.critical = true → ∃ v ∈ o.verdicts, o.stands v ∧ v.result = .pass ∧
-          v.judge ≠ a.who ∧ ModelIdentity.opus v.judge.provider v.model = true)))
+      (∃ v ∈ o.verdicts, o.stands v ∧ v.result = .pass ∧ v.judge ≠ a.who ∧
+        ModelIdentity.acceptedVerifier a.who.provider a.model v.judge.provider v.model = true ∧
+        ModelIdentity.independent a.who.provider a.model v.judge.provider v.model = true ∧
+        (o.critical = true → ModelIdentity.topTier v.judge.provider v.model = true)))
 
 theorem reportedCovered_iff (o : Obs) (who : Teammate) (actual : String) :
     let x := { o with author := some ⟨who, .reported actual⟩ }
@@ -135,14 +134,14 @@ theorem reportedCovered_iff (o : Obs) (who : Teammate) (actual : String) :
       (ModelIdentity.key who.provider actual).isSome = true ∧
       (∀ v ∈ x.verdicts, x.stands v → v.result ≠ .fail ∧ v.result ≠ .hold) ∧
       ((∃ v ∈ x.verdicts, x.stands v ∧ v.result = .wordingOnly ∧ v.judge ≠ who) ∨
-        ((∃ v ∈ x.verdicts, x.stands v ∧ v.result = .pass ∧ v.judge ≠ who ∧
-          ModelIdentity.acceptedClaude v.judge.provider v.model = true ∧
+        (∃ v ∈ x.verdicts, x.stands v ∧ v.result = .pass ∧ v.judge ≠ who ∧
+          ModelIdentity.acceptedVerifier who.provider (.reported actual) v.judge.provider v.model = true ∧
+          who.provider ≠ v.judge.provider ∧
           (match ModelIdentity.key who.provider actual, ModelIdentity.key v.judge.provider v.model with
            | some a, some b => a != b
-           | _, _ => false) = true) ∧
-          (x.critical = true → ∃ v ∈ x.verdicts, x.stands v ∧ v.result = .pass ∧
-            v.judge ≠ who ∧ ModelIdentity.opus v.judge.provider v.model = true))) := by
-  dsimp only [Obs.Covered, ModelIdentity.different]
+           | _, _ => false) = true ∧
+          (x.critical = true → ModelIdentity.topTier v.judge.provider v.model = true))) := by
+  simp only [Obs.Covered, ModelIdentity.independent_iff, ModelIdentity.reportedDifferent_eq, and_assoc]
   constructor
   · rintro ⟨hk, hv, hw | hp⟩
     · exact ⟨hk, hv, Or.inl hw.2⟩
@@ -535,13 +534,17 @@ def StandingFailOrHoldCoversNothing : Prop :=
 
 def CoverIsAnotherJudgesWord : Prop :=
   ∀ o : Obs, o.Covered → ∃ a, o.author = some a ∧ ∃ v ∈ o.verdicts, o.stands v ∧
-    v.judge ≠ a.who ∧ (v.result = .wordingOnly ∨ (v.result = .pass ∧ ModelIdentity.acceptedClaude v.judge.provider v.model = true ∧
-      ModelIdentity.different a.who.provider a.model v.judge.provider v.model = true))
+    v.judge ≠ a.who ∧ (v.result = .wordingOnly ∨ (v.result = .pass ∧
+      ModelIdentity.acceptedVerifier a.who.provider a.model v.judge.provider v.model = true ∧
+      ModelIdentity.independent a.who.provider a.model v.judge.provider v.model = true))
 
-def CriticalCoverIsAnOpusPassOrWordingOnly : Prop :=
+def CriticalCoverIsAnIndependentTopTierPassOrWordingOnly : Prop :=
   ∀ o : Obs, o.Covered → o.critical = true → ∃ a, o.author = some a ∧
     ∃ v ∈ o.verdicts, o.stands v ∧ v.judge ≠ a.who ∧
-      (v.result = .wordingOnly ∨ (v.result = .pass ∧ ModelIdentity.opus v.judge.provider v.model = true))
+      (v.result = .wordingOnly ∨ (v.result = .pass ∧
+        ModelIdentity.acceptedVerifier a.who.provider a.model v.judge.provider v.model = true ∧
+        ModelIdentity.independent a.who.provider a.model v.judge.provider v.model = true ∧
+        ModelIdentity.topTier v.judge.provider v.model = true))
 
 /-! ### The write: one a run, pinned, and every landable front of the owner's lane has one unless its gate run is still owed or was skipped -/
 
@@ -903,18 +906,14 @@ theorem covered_congr {o o' : Obs} (hv : o'.verdicts = o.verdicts) (ha : o'.auth
     constructor
     · rintro ⟨hk, h1, h2⟩
       refine ⟨hk, fun v hm h => h1 v hm ((hs v hm).2 h), ?_⟩
-      rcases h2 with ⟨hreported, v, hm, h, hr⟩ | ⟨⟨v, hm, h, hr⟩, h3⟩
+      rcases h2 with ⟨hreported, v, hm, h, hr⟩ | ⟨v, hm, h, hr⟩
       · exact Or.inl ⟨hreported, v, hm, (hs v hm).1 h, hr⟩
-      · refine Or.inr ⟨⟨v, hm, (hs v hm).1 h, hr⟩, fun hcr => ?_⟩
-        obtain ⟨w, hwm, hw, hwr⟩ := h3 hcr
-        exact ⟨w, hwm, (hs w hwm).1 hw, hwr⟩
+      · exact Or.inr ⟨v, hm, (hs v hm).1 h, hr⟩
     · rintro ⟨hk, h1, h2⟩
       refine ⟨hk, fun v hm h => h1 v hm ((hs v hm).1 h), ?_⟩
-      rcases h2 with ⟨hreported, v, hm, h, hr⟩ | ⟨⟨v, hm, h, hr⟩, h3⟩
+      rcases h2 with ⟨hreported, v, hm, h, hr⟩ | ⟨v, hm, h, hr⟩
       · exact Or.inl ⟨hreported, v, hm, (hs v hm).2 h, hr⟩
-      · refine Or.inr ⟨⟨v, hm, (hs v hm).2 h, hr⟩, fun hcr => ?_⟩
-        obtain ⟨w, hwm, hw, hwr⟩ := h3 hcr
-        exact ⟨w, hwm, (hs w hwm).2 hw, hwr⟩
+      · exact Or.inr ⟨v, hm, (hs v hm).2 h, hr⟩
 
 theorem pushIsNotRepeated : PushIsNotRepeated := by
   intro e o r hl hb hfresh
@@ -1423,21 +1422,20 @@ theorem coverIsAnotherJudgesWord : CoverIsAnotherJudgesWord := by
   · exact hc.elim
   · next a ha =>
     refine ⟨a, ha, ?_⟩
-    rcases hc.2.2 with ⟨_, v, hm, hs, hr, hj⟩ | ⟨⟨v, hm, hs, hr, hj, hac, hmod⟩, _⟩
+    rcases hc.2.2 with ⟨_, v, hm, hs, hr, hj⟩ | ⟨v, hm, hs, hr, hj, hac, hmod, _⟩
     · exact ⟨v, hm, hs, hj, .inl hr⟩
     · exact ⟨v, hm, hs, hj, .inr ⟨hr, hac, hmod⟩⟩
 
-theorem criticalCoverIsAnOpusPassOrWordingOnly : CriticalCoverIsAnOpusPassOrWordingOnly := by
+theorem criticalCoverIsAnIndependentTopTierPassOrWordingOnly : CriticalCoverIsAnIndependentTopTierPassOrWordingOnly := by
   intro o hc hcr
   unfold Obs.Covered at hc
   split at hc
   · exact hc.elim
   · next a ha =>
     refine ⟨a, ha, ?_⟩
-    rcases hc.2.2 with ⟨_, v, hm, hs, hr, hj⟩ | ⟨_, h3⟩
+    rcases hc.2.2 with ⟨_, v, hm, hs, hr, hj⟩ | ⟨v, hm, hs, hr, hj, ha, hi, ht⟩
     · exact ⟨v, hm, hs, hj, .inl hr⟩
-    · obtain ⟨v, hm, hs, hr, hj, hn⟩ := h3 hcr
-      exact ⟨v, hm, hs, hj, .inr ⟨hr, hn⟩⟩
+    · exact ⟨v, hm, hs, hj, .inr ⟨hr, ha, hi, ht hcr⟩⟩
 
 theorem mem_queueOf {os : List Obs} {x : Entry × Obs} :
     x ∈ queueOf os ↔ ∃ o ∈ os, x.2 = o ∧ x.1 ∈ o.entries := by
@@ -2178,32 +2176,37 @@ theorem nonJudgeManifestsAreNotKeptOrCritical :
   decide +kernel
 theorem unreadPathsAreCritical : ({ agentBehind with paths := none } : Obs).critical = true := by
   decide +kernel
-theorem unreadPathsNeedAnOpusPass : ({ agentBehind with paths := none } : Obs).covered = false := by
+theorem unreadPathsNeedATopTierPass : ({ agentBehind with paths := none } : Obs).covered = false := by
   decide +kernel
 
 def verifierSonnet : Teammate := ⟨"claude", "verifier-sonnet"⟩
 def reviewerOpus : Teammate := ⟨"claude", "reviewer-opus"⟩
 def root : Teammate := ⟨"claude", "root"⟩
 def holderOpus : Teammate := ⟨"claude", "worker-opus"⟩
+def solPass : Verdict := ⟨10, "h", ⟨"openai", "sol-reviewer"⟩, "gpt-6.2-sol", .pass⟩
+def astraPass : Verdict := ⟨11, "h", ⟨"openai", "astra-reviewer"⟩, "gpt-6.2-astra", .pass⟩
 
 def opusWrittenReady : Obs :=
   { pr := 201, updatable := true, enforced := true, head := "h", pushes := [],
     ids := [("h", "id-h"), ("g", "id-g")], paths := some ["core/Mitos/Chain.lean"],
     base := .current, gate := .success, author := some ⟨holderOpus, .reported "opus"⟩,
-    verdicts := [⟨10, "h", verifierSonnet, "sonnet", .pass⟩],
+    verdicts := [solPass],
     delegates := [orchestrator], words := [.agentLand orchestrator ⟨30, "h", false⟩], rest := true }
 def onTrustPath (o : Obs) : Obs := { o with paths := some ["gate/Main.lean"] }
 def behindMain (o : Obs) : Obs :=
   { o with base := .clean "h2", ids := [("h", "id-h"), ("h2", "id-h")] }
 
-theorem sonnetPassCoversOpusWrittenWork : opusWrittenReady.covered = true := by decide +kernel
+theorem solPassCoversOpusWrittenWork : opusWrittenReady.covered = true := by decide +kernel
+theorem sonnetPassSharesTheOpusAuthorsProvider :
+    ({ opusWrittenReady with verdicts := [⟨10, "h", verifierSonnet, "sonnet", .pass⟩] } :
+      Obs).covered = false := by decide +kernel
 theorem coveredOnMainMerges :
     step orchestrator (queueOf [opusWrittenReady]) opusWrittenReady = .merge "h" := by
   decide +kernel
 theorem coveredBehindMainIsPushed :
     plan (queueOf [behindMain opusWrittenReady]) = .push 201 "h" "h2" := by decide +kernel
 theorem passAboutOtherContentCoversNothing :
-    ({ opusWrittenReady with verdicts := [⟨10, "g", verifierSonnet, "sonnet", .pass⟩] } :
+    ({ opusWrittenReady with verdicts := [{ solPass with head := "g" }] } :
       Obs).covered = false := by decide +kernel
 theorem passStillCoversAfterTheUpdaterPush : agentPushedGatePending.covered = true := by
   decide +kernel
@@ -2226,7 +2229,7 @@ theorem passByAnotherJudgeOnTheAuthorsModelCoversNothing :
       Obs).covered = false := by decide +kernel
 def passedThenFailed : Obs :=
   { opusWrittenReady with verdicts :=
-    [⟨10, "h", verifierSonnet, "sonnet", .pass⟩, ⟨20, "h", reviewerOpus, "opus", .fail⟩] }
+    [solPass, ⟨20, "h", reviewerOpus, "opus", .fail⟩] }
 theorem failFromTheAuthorsModelBlocks : passedThenFailed.covered = false := by decide +kernel
 theorem failStopsTheStep :
     step orchestrator (queueOf [passedThenFailed]) passedThenFailed = .stop .notEligible := by
@@ -2235,12 +2238,10 @@ theorem failedBehindMainIsNotPushed : plan (queueOf [behindMain passedThenFailed
   decide +kernel
 theorem holdFromTheAuthorsModelBlocks :
     ({ opusWrittenReady with verdicts :=
-      [⟨10, "h", verifierSonnet, "sonnet", .pass⟩,
-        ⟨20, "h", reviewerOpus, "opus", .hold⟩] } : Obs).covered = false := by decide +kernel
+      [solPass, ⟨20, "h", reviewerOpus, "opus", .hold⟩] } : Obs).covered = false := by decide +kernel
 theorem olderFailBlocksAnotherJudgesNewerPass :
     ({ opusWrittenReady with verdicts :=
-      [⟨5, "h", reviewerOpus, "opus", .fail⟩,
-        ⟨10, "h", verifierSonnet, "sonnet", .pass⟩] } : Obs).covered = false := by decide +kernel
+      [⟨5, "h", reviewerOpus, "opus", .fail⟩, solPass] } : Obs).covered = false := by decide +kernel
 theorem authorsOwnHoldBlocks :
     ({ opusWrittenReady with verdicts :=
       opusWrittenReady.verdicts ++ [⟨20, "h", holderOpus, "opus", .hold⟩] } : Obs).covered =
@@ -2251,20 +2252,22 @@ theorem judgesNewerPassLiftsItsOwnFail :
       true := by decide +kernel
 theorem anotherJudgesNewerPassKeepsTheFail :
     ({ passedThenFailed with verdicts :=
-      passedThenFailed.verdicts ++ [⟨25, "h", verifierSonnet, "sonnet", .pass⟩] } :
+      passedThenFailed.verdicts ++ [{ solPass with said := 25 }] } :
       Obs).covered = false := by decide +kernel
 theorem failAboutOtherContentIsIgnored :
     ({ opusWrittenReady with verdicts :=
       opusWrittenReady.verdicts ++ [⟨20, "g", reviewerOpus, "opus", .fail⟩] } : Obs).covered =
       true := by decide +kernel
 def criticalTwoPasses : Obs :=
-  onTrustPath { opusWrittenReady with verdicts :=
-    [⟨10, "h", verifierSonnet, "sonnet", .pass⟩, ⟨11, "h", verifierOpus, "opus", .pass⟩] }
-theorem criticalWithAnOpusPassIsCovered : criticalTwoPasses.covered = true := by decide +kernel
-theorem criticalWithoutAnOpusPassIsNotCovered :
+  onTrustPath { opusWrittenReady with verdicts := [solPass, astraPass] }
+theorem criticalWithAnIndependentAstraPassIsCovered : criticalTwoPasses.covered = true := by
+  decide +kernel
+theorem criticalWithOnlySolIsNotCovered :
     (onTrustPath opusWrittenReady).covered = false := by decide +kernel
 def criticalAuthoredByVerifierOpus : Obs :=
-  onTrustPath { criticalTwoPasses with author := some ⟨verifierOpus, .reported "opus"⟩ }
+  onTrustPath { opusWrittenReady with
+    author := some ⟨verifierOpus, .reported "opus"⟩
+    verdicts := [solPass, ⟨11, "h", verifierOpus, "opus", .pass⟩] }
 theorem criticalAuthorsOwnOpusPassIsNotTheOpusPass :
     criticalAuthoredByVerifierOpus.covered = false := by decide +kernel
 theorem criticalWithOnlyAnOpusPassOnTheAuthorsModelIsNotCovered :
@@ -2273,8 +2276,11 @@ theorem criticalWithOnlyAnOpusPassOnTheAuthorsModelIsNotCovered :
 def criticalSonnetAuthored : Obs :=
   onTrustPath { opusWrittenReady with author := some ⟨holderOpus, .reported "sonnet"⟩,
                                       verdicts := [⟨11, "h", verifierOpus, "opus", .pass⟩] }
-theorem criticalSonnetAuthoredNeedsOnlyOneOpusPass :
-    criticalSonnetAuthored.covered = true := by decide +kernel
+theorem criticalSonnetAuthoredCannotUseSameProviderOpus :
+    criticalSonnetAuthored.covered = false := by decide +kernel
+theorem criticalSonnetAuthoredNeedsOnlyOneAstraPass :
+    ({ criticalSonnetAuthored with verdicts := [astraPass] } : Obs).covered = true := by
+  decide +kernel
 theorem opusFailBlocks :
     ({ opusWrittenReady with verdicts :=
       opusWrittenReady.verdicts ++ [⟨11, "h", verifierOpus, "opus", .fail⟩] } : Obs).covered =
@@ -2532,7 +2538,7 @@ theorem verdictFromTheAuthorsModelOnlyMergesNothing :
 theorem verdictFromAnotherModelLetsTheRulePathMerge :
     plan (queueOf [{ approvedJudgedOnTheAuthorsModel with
       author := some ⟨grokBuilder, .reported "grok"⟩ }]) = .merge 153 "ar" := by decide +kernel
-theorem trustPathWithoutAnOpusPassMergesNothing :
+theorem trustPathWithOnlySonnetMergesNothing :
     plan (queueOf [{ ownerKeptPushed with
       verdicts := [⟨851, "aaa", verifier, "sonnet", .pass⟩] }]) = .idle := by decide +kernel
 theorem laterFailMergesNothing :
@@ -2561,9 +2567,9 @@ def gptAuthoredCritical : Obs :=
 theorem aTruthfulGptAuthorCanUseOneIndependentOpusPass :
     gptAuthoredCritical.covered = true := by decide +kernel
 
-theorem anOpusNameCannotAdmitAnOpenAiVerifier :
-    ({ gptAuthoredCritical with verdicts :=
-      [⟨11, "h", ⟨"openai", "verifier-opus"⟩, "gpt-6.2-sol", .pass⟩] } : Obs).covered = false := by
+theorem aGptAuthorCannotUseAnIndependentActorFromOpenAi :
+    ({ gptAuthoredCritical with verdicts := [astraPass] } : Obs).covered = false ∧
+      ({ gptAuthoredCritical with verdicts := [solPass], paths := some [] } : Obs).covered = false := by
   decide +kernel
 
 theorem anInheritedAuthorIsUnknown :
@@ -2582,29 +2588,29 @@ def fableWrittenReady : Obs :=
                           verdicts := [⟨10, "h", verifierOpus, "claude-opus-5-5", .pass⟩] }
 def criticalFableAuthored : Obs := onTrustPath fableWrittenReady
 
-theorem anOpusPassCoversFableWrittenWork : fableWrittenReady.covered = true := by decide +kernel
-theorem anOpusPassCoversCriticalFableWrittenWork : criticalFableAuthored.covered = true := by
+theorem sameProviderOpusCannotCoverFableWrittenWork : fableWrittenReady.covered = false := by decide +kernel
+theorem sameProviderOpusCannotCoverCriticalFableWrittenWork : criticalFableAuthored.covered = false := by
   decide +kernel
 theorem aFablePassCoversNoFableWrittenWork :
     ({ fableWrittenReady with verdicts := [⟨10, "h", verifierFable, "claude-fable-5-3", .pass⟩] } :
       Obs).covered = false := by decide +kernel
 theorem aFableFailBlocksFableWrittenWork :
     ({ criticalFableAuthored with verdicts :=
-      criticalFableAuthored.verdicts ++ [⟨20, "h", verifierFable, "claude-fable-5-2", .fail⟩] } :
+      [astraPass, ⟨20, "h", verifierFable, "claude-fable-5-2", .fail⟩] } :
       Obs).covered = false := by decide +kernel
-theorem aFablePassCoversOpusWrittenWork :
+theorem aFablePassSharesTheOpusAuthorsProvider :
     ({ opusWrittenReady with verdicts := [⟨10, "h", verifierFable, "claude-fable-5-2", .pass⟩] } :
-      Obs).covered = true := by decide +kernel
-theorem aFablePassIsNotTheCriticalOpusPass :
+      Obs).covered = false := by decide +kernel
+theorem aFablePassIsNotACriticalTopTierPass :
     (onTrustPath { opusWrittenReady with verdicts :=
       [⟨10, "h", verifierFable, "claude-fable-5-2", .pass⟩] }).covered = false := by decide +kernel
-theorem aFablePassIsNotTheCriticalOpusPassForASonnetAuthor :
+theorem aFablePassCannotCoverCriticalSonnetWork :
     ({ criticalSonnetAuthored with verdicts := [⟨11, "h", verifierFable, "claude-fable-5-2", .pass⟩] } :
       Obs).covered = false := by decide +kernel
-theorem criticalOpusWorkUsesAFablePassAndAnotherOpusPass :
+theorem fableAndOpusPassesStillShareTheOpusAuthorsProvider :
     (onTrustPath { opusWrittenReady with verdicts :=
       [⟨10, "h", verifierFable, "claude-fable-5-2", .pass⟩,
-        ⟨11, "h", verifierOpus, "claude-opus-5-5", .pass⟩] }).covered = true := by decide +kernel
+        ⟨11, "h", verifierOpus, "claude-opus-5-5", .pass⟩] }).covered = false := by decide +kernel
 theorem aBareFableNameIsTheFableFamily :
     ({ fableWrittenReady with verdicts := [⟨10, "h", verifierFable, "fable", .pass⟩] } :
       Obs).covered = false := by decide +kernel
@@ -2619,7 +2625,7 @@ def rulePaths : List String :=
   [".agents/scripts/agents-roster.tsv", ".agents/skills/kitimark-mode/SKILL.md",
     ".claude/skills/kitimark-mode/SKILL.md"]
 
-def pr714 : Obs :=
+def recorded714 : Obs :=
   { pr := 714, updatable := true, enforced := true, head := "74ded2a", pushes := [],
     ids := [("74ded2a", "id-714"), ("e96650d", "id-714")], paths := some rulePaths,
     base := .clean "e96650d", gate := .success,
@@ -2627,16 +2633,25 @@ def pr714 : Obs :=
     verdicts := [⟨2 * 7254635218, "74ded2a", verifierSonnet, "sonnet", .pass⟩],
     delegates := [orchestrator], words := [.ownerLand ⟨2 * 7256907970, "74ded2a", true⟩],
     rest := true }
-def pr714again : Obs :=
-  { pr714 with words := pr714.words ++ [.ownerLand ⟨2 * 7257959677, "74ded2a", true⟩] }
-def pr716before : Obs :=
-  { pr714 with
+def recorded716before : Obs :=
+  { recorded714 with
     pr := 716
     head := "c56dfc9"
     ids := [("c56dfc9", "id-716"), ("564a4ac", "id-716")]
     base := .clean "564a4ac"
     verdicts := [⟨2 * 7254608688, "c56dfc9", verifierSonnet, "sonnet", .pass⟩]
     words := [.ownerHold (2 * 7254622959), .ownerLand ⟨2 * 7254695188, "c56dfc9", true⟩] }
+
+theorem theRecordedSonnetPassesShareTheirAuthorsProvider :
+    recorded714.covered = false ∧ recorded716before.covered = false := by decide +kernel
+
+def withHypotheticalSolPass (o : Obs) : Obs :=
+  { o with verdicts := o.verdicts ++ [{ solPass with head := o.head }] }
+
+def pr714 : Obs := withHypotheticalSolPass recorded714
+def pr714again : Obs :=
+  { pr714 with words := pr714.words ++ [.ownerLand ⟨2 * 7257959677, "74ded2a", true⟩] }
+def pr716before : Obs := withHypotheticalSolPass recorded716before
 def pr716 : Obs :=
   { pr716before with
     words := pr716before.words ++ [.ownerLand ⟨2 * 7256915056, "c56dfc9", true⟩] }
@@ -2786,7 +2801,7 @@ open Lean in
       ``unenforcedLandsNothing, ``holdWins, ``agentKeepsOwnerWord, ``onlyMergersQueue,
       ``stuckDoesNotBlock, ``nextNeverWaits, ``nextIgnoresListingOrder, ``quietAfterRebase,
       ``unknownAuthorCoversNothing, ``standingFailOrHoldCoversNothing,
-      ``coverIsAnotherJudgesWord, ``criticalCoverIsAnOpusPassOrWordingOnly,
+      ``coverIsAnotherJudgesWord, ``criticalCoverIsAnIndependentTopTierPassOrWordingOnly,
       ``mem_queueOf, ``newestOwner_perm, ``toCarry_updaterForcePush,
       ``repeatLandKeepsPlace, ``repeatLandKeepsNext, ``noOvertaking,
       ``distinctIdsGiveDistinctPlaces, ``plan_eq, ``progress, ``skippedGateWakesAnAgent,

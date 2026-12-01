@@ -23,6 +23,10 @@ theorem lowEffortCannotDischargeCritical :
 theorem unknownEffortCannotDischargeCritical :
     admitted context { facts with verdicts := [opus (effort := none)] } = false := by decide +kernel
 
+theorem unknownClaudeEffortCannotCoverOrdinaryWork :
+    admitted { context with paths := some [] } { facts with verdicts := [opus (effort := none)] } =
+      false := by decide +kernel
+
 theorem lowEffortPassRemainsAPass :
     ((project context { facts with verdicts := [opus (effort := some .low)] }).verdicts.map
       (·.result)) = [.pass] := by decide +kernel
@@ -60,8 +64,14 @@ theorem anOpenAiWordingEntryCannotSupplyTheRootException :
       false := by decide +kernel
 
 theorem onlyTrustedRootWordingCanSupplyTheException :
-    admitted context { facts with verdicts := [{ opus "root" none with result := .wordingOnly }] } =
+    admitted context { facts with verdicts := [{ opus "root" with result := .wordingOnly }] } =
       true := by decide +kernel
+
+theorem rootWordingNeedsReportedModelAndEffort :
+    let w := { opus "root" with result := .wordingOnly }
+    admitted context { facts with verdicts := [{ w with effort := none }] } = false ∧
+      admitted context { facts with verdicts := [{ w with
+        identity := { w.identity with actualModel := none } }] } = false := by decide +kernel
 
 theorem lowEffortRefusalDoesNotInventOwnerSpeech :
     (project context { facts with verdicts := [opus (effort := some .low)] }).words =
@@ -75,7 +85,7 @@ def sonnetOnly : PullFact :=
 theorem ordinaryWorkCanUseIndependentSonnet :
     admitted { context with paths := some ["ordinary.txt"] } sonnetOnly = true := by decide +kernel
 
-theorem labelAloneRequiresQualifyingOpus :
+theorem labelAloneRequiresATopTierPass :
     admitted { context with paths := some ["ordinary.txt"] } sonnetOnly ["spec-approved"] = false := by
   decide +kernel
 
@@ -107,11 +117,11 @@ theorem unknownWithoutPassHolds :
 theorem unknownWithoutPassKeepsSourceGuardFalse :
     sourceGuard ordinary { absentFacts with verdicts := [] } = false := by decide +kernel
 theorem unknownRootWordingCannotBypassPass :
-    admitted ordinary { absentFacts with verdicts := [{ opus "root" none with
+    admitted ordinary { absentFacts with verdicts := [{ opus "root" with
       result := .wordingOnly }] } = false := by decide +kernel
 theorem unknownRootWordingCannotBypassEffort :
     admitted context { absentFacts with verdicts := [opus (effort := some .low),
-      { opus "root" none (order := 2) with result := .wordingOnly }] } = false := by decide +kernel
+      { opus "root" (order := 2) with result := .wordingOnly }] } = false := by decide +kernel
 theorem unknownCriticalNeedsActualEffort :
     [none, some Effort.low, some .medium, some .high].all (fun effort =>
       !admitted context { absentFacts with verdicts := [opus (effort := effort)] }) = true := by
@@ -167,16 +177,65 @@ def fableAuthored : PullFact :=
 def opusAuthored : PullFact :=
   { facts with author := ⟨"h", ⟨"claude", "builder", some "claude-opus-5-5", none⟩⟩ }
 
+def gptPass (model : String) (effort : Option Effort) : VerdictFact :=
+  { opus with identity := ⟨"openai", "independent-reviewer", some model, none⟩, effort }
+
+theorem ordinaryClaudeWorkAcceptsKnownGptAtReportedEffort :
+    admitted ordinary { opusAuthored with verdicts := [gptPass "gpt-6.2-sol" (some .low)] } = true := by
+  decide +kernel
+
+theorem oneAstraPassAtEitherTopEffortCoversCriticalPathAndLabel :
+    [Effort.xhigh, .max].all (fun e =>
+      let p := { opusAuthored with verdicts := [gptPass "gpt-6.2-astra" (some e)] }
+      admitted context p && admitted ordinary p ["spec-approved"]) = true := by decide +kernel
+
+theorem lowerAstraEffortsCoverOrdinaryWorkOnly :
+    [Effort.low, .medium, .high].all (fun e =>
+      let p := { opusAuthored with verdicts := [gptPass "gpt-6.2-astra" (some e)] }
+      admitted ordinary p && !admitted context p && !admitted ordinary p ["spec-approved"]) = true := by
+  decide +kernel
+
+theorem solAtMaxEffortCannotCoverCriticalPathOrLabel :
+    let p := { opusAuthored with verdicts := [gptPass "gpt-6.2-sol" (some .max)] }
+    admitted context p = false ∧ admitted ordinary p ["spec-approved"] = false := by decide +kernel
+
+theorem aMissingGptModelOrEffortDoesNotCoverOrdinaryWork :
+    let v := gptPass "gpt-6.2-astra" (some .max)
+    admitted ordinary { opusAuthored with verdicts := [{ v with effort := none }] } = false ∧
+      admitted ordinary { opusAuthored with verdicts := [{ v with
+        identity := { v.identity with actualModel := none } }] } = false ∧
+      admitted ordinary { opusAuthored with verdicts := [gptPass "unknown" (some .max)] } = false := by
+  decide +kernel
+
+theorem aRetiredAstraPassCannotSupplyTheTopTierEffort :
+    let v := gptPass "gpt-6.2-astra" (some .xhigh)
+    let p := { opusAuthored with verdicts := [v, { v with order := 2, effort := some .high }] }
+    admitted ordinary p = true ∧ admitted context p = false := by decide +kernel
+
+theorem aStandingAdverseVerdictBlocksAnOtherwiseQualifyingAstraPass :
+    [Land.Result.fail, .hold].all (fun result => !admitted context
+      { opusAuthored with verdicts := [gptPass "gpt-6.2-astra" (some .xhigh),
+        { opus "other-reviewer" with result, order := 2, effort := none }] }) = true := by decide +kernel
+
+theorem modelLessGoogleAuthorStillRequiresClaude :
+    admitted ordinary { withProvider "google" with verdicts := [gptPass "gpt-6.2-astra" (some .max)] } =
+      false := by decide +kernel
+
+theorem solAndSameProviderOpusCannotCombineForCriticalWork :
+    let p := { opusAuthored with verdicts := [gptPass "gpt-6.2-sol" (some .xhigh), opus] }
+    admitted ordinary p = true ∧ admitted context p = false ∧
+      admitted ordinary p ["spec-approved"] = false := by decide +kernel
+
 theorem fableAuthorKeepsItsExactModel :
     ((project context fableAuthored).author.map (·.model)) = some (.reported "claude-fable-5-2") := by
   decide +kernel
 
-theorem criticalFableAuthorAndIndependentOpus : admitted context fableAuthored = true := by
+theorem criticalFableAuthorCannotUseSameProviderOpus : admitted context fableAuthored = false := by
   decide +kernel
 
-theorem fableAuthorNeedsActualOpusEffort :
+theorem gptAuthorNeedsActualOpusEffort :
     [none, some Effort.low, some .medium, some .high].all (fun effort =>
-      !admitted context { fableAuthored with verdicts := [opus (effort := effort)] }) = true := by
+      !admitted context { facts with verdicts := [opus (effort := effort)] }) = true := by
   decide +kernel
 
 theorem fablePassCannotCoverAFableAuthor :
@@ -195,12 +254,12 @@ theorem fablePassCannotDischargeTheLabel :
     admitted ordinary { facts with verdicts := [fable] } ["spec-approved"] = false := by
   decide +kernel
 
-theorem fablePassCoversOrdinaryOpusWork :
-    admitted ordinary { opusAuthored with verdicts := [fable] } = true := by decide +kernel
+theorem fablePassSharesTheOrdinaryOpusAuthorsProvider :
+    admitted ordinary { opusAuthored with verdicts := [fable] } = false := by decide +kernel
 
-theorem criticalOpusWorkUsesFableAndAnotherOpus :
+theorem criticalOpusWorkCannotUseFableAndAnotherOpus :
     admitted context { opusAuthored with verdicts := [fable] } = false ∧
-      admitted context { opusAuthored with verdicts := [fable, opus (order := 2)] } = true := by
+      admitted context { opusAuthored with verdicts := [fable, opus (order := 2)] } = false := by
   decide +kernel
 
 theorem unknownAuthorCanUseAnOrdinaryFablePass :
@@ -245,12 +304,12 @@ theorem fableVerifierDecodesExactly :
       (·.map fun p => (p.author.map (·.identity.actualModel), p.verdicts.map (·.identity.actualModel)))) =
       some [(some (some "claude-opus-5-5"), [some "claude-fable-5-2"])] := by decide +kernel
 
-theorem decodedFableAuthorIsAdmittedWithOpus :
-    decodedAdmitted ["gate/Main.lean"] "claude-fable-5-2" "claude-opus-5-5" = true := by
+theorem decodedFableAuthorCannotUseSameProviderOpus :
+    decodedAdmitted ["gate/Main.lean"] "claude-fable-5-2" "claude-opus-5-5" = false := by
   decide +kernel
 
-theorem decodedFableVerifierCoversOnlyOrdinaryOpusWork :
-    decodedAdmitted ["ordinary.txt"] "claude-opus-5-5" "claude-fable-5-2" = true ∧
+theorem decodedFableVerifierSharesTheOpusAuthorsProvider :
+    decodedAdmitted ["ordinary.txt"] "claude-opus-5-5" "claude-fable-5-2" = false ∧
       decodedAdmitted ["gate/Main.lean"] "claude-opus-5-5" "claude-fable-5-2" = false := by
   decide +kernel
 

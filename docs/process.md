@@ -120,17 +120,29 @@ Plan-time designs).
 | Builder | agent (a few in parallel) | code and proofs inside the task's `touches` | statements, lock files, `gate/`, `eval/`, models, an outside agent's PR branch. The PRs of P2-001a and P2-001b carried statements, `statements.lock` and `eval/` files under the exception above ("Two PRs per feature") |
 | Implementor | outside agent (Codex, Cursor or another) building a task's issue | code and proofs inside the task's `touches`, its own PR's branch and body, replies on its PR's review threads, its author claim comment through its own app after each push (§4), the task file, the run log, and its PR's one `follow-up` issue with that label (`pre-pr-review`) | the Provenance record issue (#586); a milestone description; a verdict on its own PR; the owner's assignment on any item; labels |
 | Red team | agent | new cases in `eval/cheats/`, counterexamples | anything merged into trusted code |
-| Verifier | agent that did not write the PR, on another model, plus an `opus` one on a trust-critical PR | a pass or fail verdict on one PR head | the code it checks |
+| Verifier | agent that did not write the PR and qualifies under the Verdicts rules below | a pass or fail verdict on one PR head | the code it checks |
 | Evaluator | CI and nightly job | scorecards, logs | — |
 | Reviewer | agent, advisory only | PR comments, on code with comments stripped | approvals |
 
 Agents pick tasks, open PRs and merge implementation PRs on their own once CI is green on the
-PR's head and a verifier has passed its change. A wording-only change from an author with a known
-reported model needs no verifier; an unknown author still needs the independent PASS defined in the
-Verdicts rules (`.claude/skills/kitimark-mode/references/verdicts.md`). For every author, a later head keeps the verdict only when main's
-`mitos-gate carry` exits 0 under those authoritative rules: every push since the verified head
-must form a connected chain of force-pushes by `mitos-pr-updater[bot]` to the current head,
-and the content ids must match. An owner's push stops carry even with the same patch id.
+PR's head and a verifier has passed its change. For a reported author model, each standing PASS
+must come from a different giver, family and provider to count. A known OpenAI GPT model can verify
+a reported Claude author at any criticality. A GPT author needs a Claude PASS. Switching between
+Claude families cannot establish provider independence. Trust-critical work also needs a top-tier
+PASS at actual effort `xhigh` or `max`. One qualifying GPT verdict on a Claude author, or one
+qualifying Claude Opus verdict on a GPT author, can satisfy both requirements. The exact GPT
+top-tier list in `gate/MitosGate/ModelIdentity.lean` starts with `gpt-6.2-astra` and changes by
+owner-merged PR. A PASS with a missing or unknown verifier model or effort supplies no favorable
+evidence. Agents self-report the actual model and effort. A record of who posted cannot attest
+which model ran on a shared account.
+
+The independent Claude root can classify a change as wording-only when the author's model is known.
+An outside author permitted to omit the model still needs a known, independent Claude PASS, and
+Claude Opus at `xhigh` or `max` for critical work. A standing FAIL or HOLD blocks either route. See
+`.claude/skills/kitimark-mode/references/verdicts.md`. For every author, a later head keeps the
+verdict only when main's `mitos-gate carry` exits 0 under those rules. Every push since the
+verified head must form a connected chain of force-pushes by `mitos-pr-updater[bot]` to the
+current head, and the content ids must match. An owner's push stops carry even with the same patch id.
 Which agent does what, on which model and effort, and what
 stays with the owner (spec approval, trust infrastructure, plans) are listed in
 `.claude/skills/kitimark-mode/SKILL.md`, which `CLAUDE.md` loads in every session.

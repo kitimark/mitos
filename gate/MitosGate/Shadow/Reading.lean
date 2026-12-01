@@ -77,18 +77,11 @@ theorem newestOwner_append_land (m : Mark) :
     simp [this]
 
 theorem covered_head_id {o : Obs} (h : o.covered = true) : (o.id? o.head).isSome = true := by
-  have hc : o.Covered := of_decide_eq_true h
-  unfold Obs.Covered at hc
-  split at hc
-  · exact hc.elim
-  · have key : ∀ v, o.stands v → (o.id? o.head).isSome = true := by
-      intro v hv
-      have := hv.1
-      simp only [Obs.carries, Bool.and_eq_true] at this
-      obtain ⟨⟨_, h1⟩, h2⟩ := this
-      have : o.id? v.head = o.id? o.head := by simpa using h2
-      rw [← this]; exact h1
-    rcases hc.2.2 with ⟨_, v, _, hv, _⟩ | ⟨⟨v, _, hv, _⟩, _⟩ <;> exact key v hv
+  obtain ⟨_, _, v, _, hs, _⟩ := coverIsAnotherJudgesWord o (of_decide_eq_true h)
+  have carry := hs.1
+  simp only [Obs.carries, Bool.and_eq_true, beq_iff_eq] at carry
+  rw [← carry.2]
+  exact carry.1.2
 
 theorem readyIsOneWordFromLanding : ReadyIsOneWordFromLanding := by
   intro me q o said h hs

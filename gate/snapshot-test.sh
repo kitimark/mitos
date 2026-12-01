@@ -72,16 +72,17 @@ dash_body() {
     "$(row 7 "$p1"; row 8 "$c1"; row 9 "$q1"; printf "%s" "${1:-}")"
 }
 source_payload() {
-  jq -cnS --arg a "$p1" --arg b "$c1" --arg c "$q1" '
+  jq -cnS --arg a "$p1" --arg b "$c1" --arg c "$q1" --arg provider "$1" --arg actor "$2" --arg model "$3" '
     def p($n; $head): {number: $n,
       author: {head: $head, provider: "claude", actor: "builder", actualModel: "claude-sonnet-5-5"},
-      verdicts: [{head: $head, provider: "claude", actor: "reviewer", actualModel: "claude-opus-4-6",
+      verdicts: [{head: $head, provider: $provider, actor: $actor, actualModel: $model,
         effort: "xhigh", result: "pass", order: 1,
         evidence: "https://github.com/owner/mitos/pull/\($n)#issuecomment-1"}]};
     {version: 1, repository: "owner/mitos", pulls: [p(7; $a), p(8; $b), p(9; $c)]}'
 }
-source_payload >"$tmp/source.json"
-"$bin" provenance render owner/mitos "$tmp/source.json" >"$tmp/source.block" || exit 1
+source_payload claude reviewer claude-opus-4-6 >"$tmp/source.json"
+gpt_reviewed() { source_payload openai gpt-reviewer gpt-6.2-astra; }
+gpt_reviewed | "$bin" provenance render owner/mitos /dev/stdin >"$tmp/source.block" || exit 1
 publish() {
   jq -n --arg body "$(dash_body)$(printf '\n\n'; cat "$tmp/source.block")" \
     '{title: "Provenance record", user: {login: "owner"}, state: "open", body: $body}'
@@ -587,9 +588,9 @@ claimed_by_app() {
 }
 
 source_case() {
-  local name=$1 filter=$2 check=$3 mode=${4:-critical} wanted=${5:-}
+  local name=$1 filter=$2 check=$3 mode=${4:-critical} wanted=${5:-} source=${6:-$tmp/source.json}
   fresh
-  jq -cS "$filter" "$tmp/source.json" >"$tmp/mutated.json" || { bad "$name" "mutation failed"; return; }
+  jq -cS "$filter" "$source" >"$tmp/mutated.json" || { bad "$name" "mutation failed"; return; }
   claimed_by_app "$tmp/mutated.json" 7
   if ! "$bin" provenance render owner/mitos "$tmp/mutated.json" >"$tmp/mutated.block"; then
     bad "$name" "renderer refused"; return
@@ -632,15 +633,15 @@ source_case "unknown actual author is not replaced by requested Opus" \
   '.prs[0] | (.author == null) and (.rest | not) and all(.words[]; .kind != "ownerHold")'
 source_case "low-effort PASS remains factual PASS while critical admission holds" \
   '.pulls[0].verdicts[0].effort = "low"' \
-  '.prs[0] | .verdicts[0].result == "pass" and (.rest | not) and all(.words[]; .kind != "ownerHold")'
-source_case "unknown actual effort cannot discharge critical Opus" \
-  '.pulls[0].verdicts[0].effort = null' '.prs[0].rest | not'
+  '.prs[0] | .verdicts[0].result == "pass" and (.rest | not) and all(.words[]; .kind != "ownerHold")' critical false <(gpt_reviewed)
+source_case "unknown actual effort cannot qualify a critical reviewer" \
+  '.pulls[0].verdicts[0].effort = null' '.prs[0].rest | not' critical false <(gpt_reviewed)
 source_case "optional low-effort supplement does not veto qualifying evidence" \
   '.pulls[0].verdicts += [(.pulls[0].verdicts[0] | .actor = "supplemental" | .order = 2 | .effort = "low" | .evidence += "-supplemental")]' \
-  '.prs[0] | .rest and (.verdicts | length) == 2'
+  '.prs[0] | .rest and (.verdicts | length) == 2' critical true <(gpt_reviewed)
 source_case "same real giver cannot independently verify" \
   '.pulls[0].verdicts[0].actor = "builder"' '.prs[0].rest | not'
-source_case "an Opus-named OpenAI judge cannot become accepted Claude verification" \
+source_case "a Sol PASS falls short on critical work regardless of the reviewer's name" \
   '.pulls[0].verdicts[0] |= (.provider = "openai" | .actor = "verifier-opus" | .actualModel = "gpt-6.2-sol")' \
   '.prs[0] | (.rest | not) and .verdicts[0].judge.provider == "openai" and .verdicts[0].model == "gpt-6.2-sol"'
 source_case "unknown actual verifier remains unknown despite its requested Opus alias" \
@@ -656,16 +657,17 @@ else bad "a record author on a claude pull request must name the claude provider
 
 source_case "an Opus author still needs another-model PASS" \
   '.pulls[0].author.actualModel = "claude-opus-4-6"' '.prs[0].rest | not'
-source_case "critical Opus author uses distinct other-model and Opus witnesses" \
+source_case "two Claude reviewers cannot supply independent evidence for a critical Opus author" \
   '.pulls[0].author.actualModel = "claude-opus-4-6" | .pulls[0].verdicts += [(.pulls[0].verdicts[0] | .actor = "sonnet-reviewer" | .actualModel = "claude-sonnet-5-5" | .order = 2 | .evidence += "-sonnet")]' \
-  '.prs[0].rest'
+  '.prs[0] | (.rest | not) and (.verdicts | length) == 2' critical false
 source_case "a standing FAIL from a supplemental provider survives and blocks" \
-  '.pulls[0].verdicts += [(.pulls[0].verdicts[0] | .provider = "openai" | .actor = "supplemental" | .actualModel = "gpt-6.2-sol" | .result = "fail" | .order = 2 | .evidence += "-fail")]' \
-  '.prs[0] | .verdicts[1].result == "fail" and .verdicts[1].judge.provider == "openai"' critical false
+  '.pulls[0].author |= (.provider = "openai" | .actualModel = "gpt-6.2-astra") |
+    .pulls[0].verdicts += [(.pulls[0].verdicts[0] | .provider = "openai" | .actor = "supplemental" | .actualModel = "gpt-6.2-sol" | .result = "fail" | .order = 2 | .evidence += "-fail")]' \
+  '.prs[0] | .rest and .verdicts[1].result == "fail" and .verdicts[1].judge.provider == "openai"' critical false
 source_case "a non-Claude wording entry cannot gain the trusted root exception" \
   '.pulls[0].verdicts[0] |= (.provider = "openai" | .actor = "root" | .actualModel = "gpt-6.2-sol" | .result = "wordingOnly")' \
   '.prs[0] | (.rest | not) and .verdicts[0].result == "wordingOnly"'
-source_case "a non-root Claude wording entry cannot replace critical Opus verification" \
+source_case "a non-root Claude wording entry cannot replace critical verification" \
   '.pulls[0].verdicts[0].result = "wordingOnly"' \
   '.prs[0] | (.rest | not) and .verdicts[0].result == "wordingOnly"' critical false
 source_case "the independent Claude root can classify wording-only work" \
@@ -675,7 +677,7 @@ source_case "the independent Claude root can classify wording-only work" \
 source_case "ordinary known GPT work can use accepted Sonnet" \
   '.pulls[0].author |= (.provider = "openai" | .actualModel = "gpt-6.2-astra") | .pulls[0].verdicts[0].actualModel = "claude-sonnet-5-5"' \
   '.prs[0].rest' ordinary
-source_case "spec-approved label alone refuses a non-Opus critical witness" \
+source_case "spec-approved label alone refuses a Sonnet critical witness" \
   '.pulls[0].author |= (.provider = "openai" | .actualModel = "gpt-6.2-astra") | .pulls[0].verdicts[0].actualModel = "claude-sonnet-5-5"' \
   '.prs[0] | (.rest | not) and .paths == ["ordinary.txt"]' label
 source_case "spec-approved label alone accepts qualifying Opus" \
@@ -683,24 +685,24 @@ source_case "spec-approved label alone accepts qualifying Opus" \
   '.prs[0] | .rest and .paths == ["ordinary.txt"]' label
 
 fable='"claude-fable-5-2"'
-source_case "a critical Fable author is covered by one independent Opus PASS" \
+source_case "a critical Fable author cannot use a same-provider Opus PASS" \
   ".pulls[0].author.actualModel = $fable" \
-  '.prs[0] | .author.model == "claude-fable-5-2" and .rest' critical true
+  '.prs[0] | .author.model == "claude-fable-5-2" and (.rest | not)' critical false
 source_case "a Fable PASS cannot cover a Fable author" \
   ".pulls[0].author.actualModel = $fable | .pulls[0].verdicts[0].actualModel = \"claude-fable-5-3\"" \
   '.prs[0] | (.rest | not) and .verdicts[0].model == "claude-fable-5-3"' ordinary false
-source_case "a Fable PASS at max effort cannot supply the critical Opus witness" \
+source_case "a Fable PASS at max effort cannot supply the critical witness" \
   ".pulls[0].author |= (.provider = \"openai\" | .actualModel = \"gpt-6.2-astra\") | .pulls[0].verdicts[0] |= (.actualModel = $fable | .effort = \"max\")" \
   '.prs[0] | (.rest | not) and .verdicts[0].model == "claude-fable-5-2"' critical false
-source_case "a Fable PASS cannot supply the Opus witness for spec-approved" \
+source_case "a Fable PASS cannot supply the critical witness for spec-approved" \
   ".pulls[0].author |= (.provider = \"openai\" | .actualModel = \"gpt-6.2-astra\") | .pulls[0].verdicts[0].actualModel = $fable" \
   '.prs[0] | (.rest | not) and .paths == ["ordinary.txt"]' label false
-source_case "ordinary Opus-written work can use an independent Fable PASS" \
+source_case "ordinary Opus-written work cannot use a same-provider Fable PASS" \
   ".pulls[0].author.actualModel = \"claude-opus-5-5\" | .pulls[0].verdicts[0].actualModel = $fable" \
-  '.prs[0] | .rest and .verdicts[0].model == "claude-fable-5-2"' ordinary true
-source_case "critical Opus author uses a Fable PASS and another giver's Opus PASS" \
+  '.prs[0] | (.rest | not) and .verdicts[0].model == "claude-fable-5-2"' ordinary false
+source_case "a Fable PASS and another giver's Opus PASS share the critical Opus author's provider" \
   ".pulls[0].author.actualModel = \"claude-opus-5-5\" | .pulls[0].verdicts += [(.pulls[0].verdicts[0] | .actor = \"fable-reviewer\" | .actualModel = $fable | .order = 2 | .evidence += \"-fable\")]" \
-  '.prs[0] | .rest and (.verdicts | length) == 2' critical true
+  '.prs[0] | (.rest | not) and (.verdicts | length) == 2' critical false
 
 null_author='.pulls[0].author |= (.provider = "openai" | .actualModel = null)'
 source_case "canonical null author uses the actual cross-provider Opus PASS" "$null_author" \
@@ -761,7 +763,7 @@ sonnet_files_case "a full 100-file hook page cannot hide a trust-critical file" 
   "$(jq -cn '[[range(0;100) | {filename:"ordinary-\(.)"}]]')" true false input-unavailable
 sonnet_files_case "unread files cannot hide a trust-critical change from the native hook" \
   unread false false input-unavailable
-sonnet_files_case "a file renamed out of gate still requires critical Opus verification" \
+sonnet_files_case "a file renamed out of gate still requires critical verification" \
   '[[{"filename":"ordinary.txt","previous_filename":"gate/Old.lean"}]]' false false provenance-incomplete
 
 carry_case() {
@@ -1012,7 +1014,7 @@ else bad "native producer keeps record v1, null author knowledge, raw source and
   "$(cat "$tmp/null-record.err")"; fi
 
 source_case "prepare low-effort record round trip" '.pulls[0].verdicts[0].effort = "low"' \
-  '.prs[0] | .verdicts[0].result == "pass" and (.rest | not)'
+  '.prs[0] | .verdicts[0].result == "pass" and (.rest | not)' critical false <(gpt_reviewed)
 if (cd "$repo" && PATH="$tmp/record-bin:$PATH" MITOS_GATE="$bin" SNAPSHOT_FETCH="$tmp/record-fetch" \
       LAND_DIGEST_SCRIPT="$root/.github/scripts/land-digest.sh" \
       ROUNDTRIP_MAIN="$m2" ROUNDTRIP_READS="$d" bash "$root/.github/scripts/land-decide.sh" owner/mitos 43 "$tmp/low-record") \
@@ -1034,7 +1036,7 @@ source_case "opaque URL and unknown adverse facts survive both source versions" 
       .order = 3 | .evidence += "-fail"),
       (.pulls[0].verdicts[0] | .actor = "hold-reviewer" | .head = ("f" * 40) | .result = "hold" |
         .order = 2 | .evidence += "-hold")]' \
-  '.prs[0] | .rest and .verdicts[1].model == "unknown" and
+  '.prs[0] | (.rest | not) and .verdicts[1].model == "unknown" and
     .verdicts[1].result == "fail" and .verdicts[2].result == "hold"' critical false
 for version in legacy v2; do
   if [ "$version" = v2 ]; then
@@ -1056,8 +1058,8 @@ if cmp -s "$tmp/legacy-record-snapshot.json" "$tmp/v2-record-snapshot.json" &&
   ok "legacy and v2 records preserve exact facts and replay decision"
 else bad "legacy and v2 records preserve exact facts and replay decision"; fi
 
-source_case "prepare local-only native refusal control" '.' '.prs[0].rest'
-jq -cS '.pulls[0].author.head = ("f" * 40)' "$tmp/source.json" >"$tmp/unknown-head.json"
+source_case "prepare local-only native refusal control" '.' '.prs[0].rest' critical true <(gpt_reviewed)
+jq -cS '.pulls[0].author.head = ("f" * 40)' <(gpt_reviewed) >"$tmp/unknown-head.json"
 "$bin" provenance render owner/mitos "$tmp/unknown-head.json" >"$tmp/unknown-head.block"
 jq --arg body "$(dash_body)$(printf '\n\n'; cat "$tmp/unknown-head.block")" \
   '.body = $body' "$tmp/native-hook/dash.json" >"$tmp/unknown-dash.json"
@@ -1096,7 +1098,7 @@ if snap && jq -e '.prs[] | select(.pr == 9) | .rest' "$tmp/snap.json" >/dev/null
   cp "$tmp/snap.json" "$tmp/high-effort.snapshot"
   ok "complete source evidence leaves the typed approval to apply"
 else bad "complete source evidence leaves the typed approval to apply" "$(cat "$tmp/snap.err")"; fi
-jq -cS '.pulls[2].verdicts[0].effort = "low"' "$tmp/source.json" >"$tmp/low-answer-source.json"
+jq -cS '.pulls[2].verdicts[0].effort = "low"' <(gpt_reviewed) >"$tmp/low-answer-source.json"
 "$bin" provenance render owner/mitos "$tmp/low-answer-source.json" >"$tmp/low-answer-source.block"
 jq --arg block "$(cat "$tmp/low-answer-source.block")" --arg prose "$(dash_body)" \
   '.body = ($prose + "\n\n" + $block)' "$b/provenance-issue.json" >"$d/provenance-issue.json"
@@ -1166,7 +1168,7 @@ else
 fi
 fresh
 said9 "$typed9"
-jq -cS 'del(.pulls[2])' "$tmp/source.json" >"$tmp/no-entry-source.json"
+jq -cS 'del(.pulls[2])' <(gpt_reviewed) >"$tmp/no-entry-source.json"
 "$bin" provenance render owner/mitos "$tmp/no-entry-source.json" >"$tmp/no-entry-source.block"
 jq --arg block "$(cat "$tmp/no-entry-source.block")" --arg prose "$(dash_body)" \
   '.body = ($prose + "\n\n" + $block)' "$b/provenance-issue.json" >"$d/provenance-issue.json"
@@ -1410,10 +1412,19 @@ for bc_identity in claude openai; do
   echo '[[]]' >"$d/comments-7.json"
   echo '[[]]' >"$d/comments-8.json"
   said9 "$typed9"
-  source_payload | jq -cS --arg provider "$bc_identity" '
+  if [ "$bc_identity" = claude ]; then
+    bc_reviewer=openai
+    bc_actor=gpt-reviewer
+    bc_model=gpt-6.2-astra
+  else
+    bc_reviewer=claude
+    bc_actor=reviewer
+    bc_model=claude-opus-5-5
+  fi
+  source_payload "$bc_reviewer" "$bc_actor" "$bc_model" | jq -cS --arg provider "$bc_identity" '
     .pulls |= map(if .number==9 then
-      .author.provider=$provider | .author.actualModel=(if $provider=="openai" then null else "claude-sonnet-5-5" end) |
-      .verdicts[0].actualModel="claude-opus-5-5" else . end)' >"$tmp/bc-source.json"
+      .author.provider=$provider | .author.actualModel=(if $provider=="openai" then null else "claude-sonnet-5-5" end)
+      else . end)' >"$tmp/bc-source.json"
   claimed_by_app "$tmp/bc-source.json" 9
   "$bin" provenance render owner/mitos "$tmp/bc-source.json" >"$tmp/bc-source.block" || exit 1
   jq --arg body "$(dash_body)$(printf '\n\n'; cat "$tmp/bc-source.block")" \
@@ -1432,10 +1443,10 @@ for bc_identity in claude openai; do
     fi
     echo '[[]]' >"$d/comments-9.json"
     bc_claim
-    if snap && jq -e --arg provider "$bc_identity" '.prs[] | select(.pr==9) |
+    if snap && jq -e --arg provider "$bc_identity" --arg model "$bc_model" '.prs[] | select(.pr==9) |
         .rest and .words==[] and .author.who.provider==$provider and
         .author.model==(if $provider=="openai" then null else "claude-sonnet-5-5" end) and
-        .verdicts[0].model=="claude-opus-5-5"' "$tmp/snap.json" >/dev/null; then
+        .verdicts[0].model==$model' "$tmp/snap.json" >/dev/null; then
       jq -c '{prs:[.prs[]|select(.pr==9)]}' "$tmp/snap.json" >"$tmp/bc-observation.json"
       cp "$tmp/bc-observation.json" "$tmp/bc-$bc_identity-$bc_case.json"
       ok "$bc_identity $bc_case: current raw source and unsigned Snapshot are admitted"
