@@ -27,6 +27,7 @@ The command checks the submitted coordinates against the saved PR and its head. 
 complete Markdown body for one PR conversation comment. The body is a `mitos-review` fence
 containing canonical compact JSON, followed by the repository footer. The `body` field on
 `POST /repos/<repo>/issues/<pr>/comments` takes those exact bytes.
+A rendered body is limited to 16,000 UTF-8 bytes. Each CLI input file is limited to 16 MiB.
 A new review uses a new comment. The publisher account and claimed reviewer identifier are separate.
 Neither proves who performed the review or establishes independence.
 
@@ -38,10 +39,12 @@ The contract works when GitHub omits `performed_via_github_app`.
 `pull` uses the same GitHub pull shape as render. `activity` holds GitHub repository activity in
 newest-first order for the PR's same-repository head ref. The capture must cover the saved tip
 through activity strictly before publication, including any activity in the publication's second.
-Obtain those inputs from a trusted collector with complete pagination and the PR's actual head ref.
+Obtain those inputs from a trusted collector with complete pagination and evidence that the ref
+was the PR's head ref from publication through capture.
 The preview verifies the ref, tip and chain to the event and uses `Speech.headAt` to resolve the
 creation-time head. A publication may therefore receive a receipt after the PR has advanced.
-Fork heads require a compatible trusted activity source before they can use this contract.
+The current render and witness commands support same-repository heads. Fork heads require parser
+and collector support for activity in the head repository.
 
 The preview emits the existing status-write shape `{sha,context,description,state,target_url}`.
 The context is `mitos/review/v1/<reviewer>`. The compact status description has `h` for the SHA-256
@@ -65,7 +68,9 @@ The versioned result is `{v,repo,pr,heads,reviews,unreceipted}`. Each `reviews` 
 order, with nondecreasing creation times. Equal-second reviews remain distinct. `publication`
 contains the decoded publication when the current comment matches the original bytes, publisher
 ID and timestamp. It is null when that evidence is unavailable or changed. The receipt still
-preserves the result. `unreceipted` lists visible review comment IDs that have no authentic receipt.
+preserves the result. `unreceipted` lists visible comment IDs whose body starts with the
+`~~~mitos-review` fence and newline and has no authentic receipt. The list includes malformed
+publications with that opening line.
 
 The fold supplies history and evidence. #836 decides review eligibility, standing and authorizes
 owner binding. Missing required evidence holds at that layer. A deleted or edited PASS has no
