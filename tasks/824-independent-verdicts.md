@@ -5,7 +5,7 @@ statement: Provenance.mainAdmissionPreserved, Provenance.openAiOtherFamily_iff, 
 touches: gate/MitosGate/{ModelIdentity,Land,Provenance,Snapshot}.lean, gate/MitosGate/Provenance/{Compatibility,Fixtures,OutsideFixtures}.lean, gate/MitosGate/Shadow/Reading.lean, gate/MitosGate/Snapshot/{Fixture,NoteFixtures.lean}, gate/{land-test.sh,shadow-test.sh,snapshot-test.sh,provenance-provider-mutants.py}, AGENTS.md, docs/process.md, .claude/README.md, .{agents,claude}/skills/swarm/SKILL.md, .{agents,claude}/skills/kitimark-mode/, .{agents,claude}/skills/poteto-mode/playbooks/, .agents/scripts/agents-roster.tsv
 checks: root build and axiom audits, native Land, snapshot, shadow, hook and provenance entry points, imports, lock, runlog, roster and local pre-PR review
 
-## Admission
+## Design
 
 The owner's [scope correction](https://github.com/kitimark/mitos/issues/824#issuecomment-7307308951) applies to the [blocking review of the first head](https://github.com/kitimark/mitos/pull/827#issuecomment-7307322354). The baseline is main at `fc9750a5e214c0d241548e5af3b81a2069de5d83`.
 
@@ -27,3 +27,14 @@ threat_model: The existing trusted source attributes the review to its giver. Th
 ## Done when
 
 Kernel-checked compatibility, the original Claude fixtures and the additional GPT cases pass. The earlier PR description and first run record describe the superseded head. Independent review of the corrected commit and landing remain with the owner.
+
+## Local review of the correction
+
+The builder ran the repository's drift, pin, scope and no-comments reviews on `6623082` against main and the first PR head. The reviewers used the Codex host's inherited settings. Their exact runtime models and efforts were unavailable.
+
+- Drift restored the advisory-review rule in both swarm skills and the requirement to qualify for the root wording exception in both merge checklists.
+- Scope restored this task's Design heading so the plan checker reads its library declaration. The first PR description remains a record of the superseded head.
+- Pin passed four isolated baseline checks. Nine restrictive edits each caused a failure. Four removed legacy admissions: ordinary Claude with no effort, trusted-root wording with no effort, Claude on another Claude family, and the separate Opus witness for an Opus author. The other five removed critical Astra, ordinary Terra, low ordinary GPT effort, critical xhigh or critical max.
+- No-comments found zero added or deleted code comments or suppressions against either base.
+
+The root `lake build` completed all 1,416 jobs, including the Snapshot axiom audit. The positive subset of the snapshot and Shadow suites passed 21 assertions through the native CLI, including the historical #257 replay. The queue and answer entry points selected #153, the archived Shadow window matched its golden report, and the archived #488 record rendered, decoded and admitted its independent Opus at xhigh. Imports, the statement lock, run-log validation, all 87 roster checks and all 51 task checks passed. Local `lake check` and `lake comparator --paranoid` stopped at bubblewrap's read-only UID map before kernel replay.

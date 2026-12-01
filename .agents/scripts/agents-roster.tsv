@@ -20,7 +20,7 @@ maintain-verification-skill	rewrite	none	explicit	kept	-	-
 make-bot-ui	mirror	agents	explicit	vendored	-	-
 no-comments	rewrite	none	explicit	kept	e67f7df3a121bca8567149c2870778b0fd65894c901366698f642fe5abf36468	8c5ba5b4e5cacafb0ac73641afd880841e31ba181fde2fcd614cf7c31e34c05e
 poteto-help	mirror	agents	explicit	vendored	-	-
-poteto-mode	rewrite	none	explicit	kept	-	035eb09073ac4db352855aa96d37df22a00c45041e7f0de91116bbc3103319e0
+poteto-mode	rewrite	none	explicit	kept	-	f34a4aca7bd92106218e42321ba7114f2a83783feef3179bd6546be4e7a0abea
 pre-pr-review	rewrite	none	explicit	kept	a76b727da35347346bb51c6306c23dd828c1c22207d79665c89ae3df41f47c41	a65f7b20a0ddfdc09cd0e7dc34b7e856db7e772bff0e103688c1231e8a353793
 principle-attack-the-premise	mirror	claude	explicit	vendored	-	-
 principle-boundary-discipline	mirror	claude	explicit	vendored	-	-
@@ -53,7 +53,7 @@ setup-pstack	mirror	agents	open	vendored	-	-
 sharpen	mirror	agents	explicit	vendored	-	-
 show-me-your-work	rewrite	none	explicit	kept	-	5c4266b273bf08c2860382d28533ee965866e65d0f0dc7322ae00fb18acc1c62
 statechart	mirror	agents	explicit	vendored	-	-
-swarm	rewrite	none	explicit	kept	-	a5ab13320cddbe9fb8d99b9d58a14b824fb62247320636f373b4076e05b5eaf9
+swarm	rewrite	none	explicit	kept	-	0f2edf348b9af6a4c551c87b73bbf646f043c2d874b26a8b93fc57287eb389fa
 tdd	mirror	claude	explicit	vendored	-	-
 teach	rewrite	none	explicit	kept	-	-
 technical-writing	mirror	claude	explicit	vendored	-	-
