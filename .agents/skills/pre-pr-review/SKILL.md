@@ -1,6 +1,6 @@
 ---
 name: pre-pr-review
-description: "Local review of a PR's committed head and draft body before the PR opens. Runs pre-pr-check.sh, then the drift, pin and scope reviewers and Comment Sicko, fixes what the diff created, files the rest in the PR's follow-up issue, and fills in the body's Local review section, the self-reported evidence of the review. At each later round head, it runs the drift lens again on the delta and the body, except after a rebase with no conflict, which needs only the body check. A kitimark-mode builder runs it at step 3 of PR owners carry their PR."
+description: "Local review of a PR's committed head and draft body before the PR opens. Runs pre-pr-check.sh, then the drift, pin and scope reviewers and Comment Sicko, fixes what the diff created, files the rest in the PR's follow-up issue, and fills in the body's Local review section, the self-reported evidence of the review. At each later round head, it runs the drift lens again on the delta and the body, except after a rebase with no conflict and no body edit other than the `head:` line, which needs only the body check. A kitimark-mode builder runs it at step 3 of PR owners carry their PR."
 disable-model-invocation: true
 ---
 
