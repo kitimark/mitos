@@ -17,7 +17,7 @@ jobs:
     env:
       LAKE_NO_CACHE: '1'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
@@ -100,14 +100,14 @@ jobs:
           fi
 
       - if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: scorecard
           path: ${{ runner.temp }}/scorecard.md
           if-no-files-found: error
 
       - if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: scorecard-numbers
           path: ${{ runner.temp }}/numbers/numbers.tsv
@@ -118,14 +118,14 @@ jobs:
         run: .github/scripts/sample-resources.sh after
 
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: cheat-logs
           path: .lake/cheats/
           if-no-files-found: ignore
 
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: mutant-logs
           path: .lake/mutants/
@@ -137,7 +137,7 @@ jobs:
       LAKE_NO_CACHE: '1'
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
@@ -181,7 +181,7 @@ jobs:
           fi
 
       - if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: diff-report
           path: ${{ runner.temp }}/diff.md
@@ -192,7 +192,7 @@ jobs:
     outputs:
       versions: ${{ steps.pick.outputs.versions }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - id: pick
         # bash, not the default `bash -e`, adds pipefail: a failed API call must fail the job, not
         # resolve to an empty list that silently skips the canary.
@@ -235,7 +235,7 @@ jobs:
       VERSION: ${{ matrix.version }}
       LAKE_NO_CACHE: '1'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Point the toolchain at the candidate (this checkout only)
         shell: bash
