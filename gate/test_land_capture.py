@@ -19,6 +19,7 @@ OWNER = dict(REPOSITORY["owner"], type="User")
 OWNER_APP = {"slug": "owner-channel-fixture", "id": 72}
 ARTIFACT = 91
 OPEN_RUN = 90
+OPENING_LIMIT = 2 * 1024 * 1024
 READ = "fixture-read"
 WRITE = "fixture-status-write"
 
@@ -91,11 +92,8 @@ class WorkflowCapture(unittest.TestCase):
         }
         self.github = FixtureGitHub()
         self.assert_success(self.invoke("opening", self.github.opened))
-        with zipfile.ZipFile(self.archive, "w") as bundle:
-            bundle.write(self.opening, self.opening.name)
         self.state = {
             "artifact": {"id": ARTIFACT, "name": f"land-opening-{PR}", "expired": False,
-                         "digest": "sha256:" + hashlib.sha256(self.archive.read_bytes()).hexdigest(),
                          "workflow_run": {"id": OPEN_RUN, "repository_id": REPO_ID, "head_repository_id": REPO_ID,
                                           "head_branch": "main", "head_sha": REVISION}},
             "run": {"id": OPEN_RUN, "run_attempt": 1, "path": WORKFLOW, "event": "pull_request_target",
@@ -103,6 +101,13 @@ class WorkflowCapture(unittest.TestCase):
                     "repository": REPOSITORY, "head_repository": REPOSITORY},
             "activity": self.github.activity, "statuses": self.github.statuses, "comments": [],
         }
+
+        self.package_opening()
+
+    def package_opening(self):
+        with zipfile.ZipFile(self.archive, "w") as bundle:
+            bundle.write(self.opening, self.opening.name)
+        self.state["artifact"]["digest"] = "sha256:" + hashlib.sha256(self.archive.read_bytes()).hexdigest()
 
     def invoke(self, mode, event, **overrides):
         self.event.write_text(json.dumps(event))
@@ -149,6 +154,39 @@ class WorkflowCapture(unittest.TestCase):
                             "capture already exists")
         self.assertEqual(self.opening.read_bytes(), original)
         self.assertEqual(self.calls(), [])
+
+    def test_opening_archive_round_trip_at_serialized_limit(self):
+        opening = dict(self.github.opened, pull_request=dict(self.github.opened["pull_request"], body=""))
+        self.opening.unlink()
+        self.assert_success(self.invoke("opening", opening))
+        extra = OPENING_LIMIT - self.opening.stat().st_size
+        self.opening.unlink()
+        opening["pull_request"]["body"] = "x" * extra
+        self.assert_success(self.invoke("opening", opening))
+        self.assertEqual(self.opening.stat().st_size, OPENING_LIMIT)
+        self.package_opening()
+        event = owner_event()
+        self.state["comments"] = [event["comment"]]
+        self.save_state()
+        self.assert_success(self.invoke("owner", event))
+        self.assertEqual(json.loads(self.output.read_bytes())["head_at_creation"], HEAD)
+
+        self.opening.unlink()
+        opening["pull_request"]["body"] += "x"
+        self.assert_refused(self.invoke("opening", opening), "capture output exceeds size bound")
+        self.assertFalse(self.opening.exists())
+
+    def test_owner_resolves_supported_creation_and_merge_activity(self):
+        self.state["activity"] = [push(6, 30, OLD, HEAD, "pr_merge"),
+                                  push(5, 2, "0" * 40, OLD, "branch_creation")]
+        for second, head in ((25, OLD), (40, HEAD)):
+            with self.subTest(second=second):
+                event = owner_event(second=second)
+                self.state["comments"] = [event["comment"]]
+                self.save_state()
+                self.assert_success(self.invoke("owner", event))
+                self.assertEqual(json.loads(self.output.read_bytes())["head_at_creation"], head)
+                self.output.unlink()
 
     def test_exact_review_receipt_is_read_back_before_output(self):
         event = publication(20, 20, OLD, "fail")
@@ -239,14 +277,14 @@ class WorkflowCapture(unittest.TestCase):
         self.state["comments"] = [event["comment"]]
         self.state["activity"].append(push(4, 35, HEAD, OLD))
         self.save_state()
-        self.assert_refused(self.invoke("owner", event), "inconsistent head activity order")
+        self.assert_refused(self.invoke("owner", event), "Lean review contract refused creation-head")
         self.assertFalse(self.output.exists())
 
     def test_same_second_head_activity_holds_owner_capture(self):
         event = owner_event(second=30)
         self.state["comments"] = [event["comment"]]
         self.save_state()
-        self.assert_refused(self.invoke("owner", event), "owner command and head activity share a second")
+        self.assert_refused(self.invoke("owner", event), "Lean review contract refused creation-head")
         self.assertFalse(self.output.exists())
 
 

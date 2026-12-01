@@ -11,18 +11,18 @@ import zipfile
 from dataclasses import dataclass
 from email import policy
 from email.parser import BytesHeaderParser
-from itertools import pairwise
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from review_receipts import (INPUT_LIMIT, SHA, EvidenceUnavailable, Response, ReviewReceipts,
-                             account, encode, positive_id, repository_key, require, timestamp)
+                             account, encode, positive_id, repository_key, require, run_gate)
 
 
 MAIN = "refs/heads/main"
 WORKFLOW = ".github/workflows/record.yml"
 OPENING_FILE = "opening.json"
-ARCHIVE_LIMIT = 2 * 1024 * 1024
+OPENING_LIMIT = 2 * 1024 * 1024
+ARCHIVE_LIMIT = OPENING_LIMIT + 256 * 1024
 OWNER_COMMAND = re.compile(r"/land(?: [0-9a-f]{40} [1-9][0-9]*)?")
 
 
@@ -38,9 +38,9 @@ def read_bytes(path, limit):
     return data
 
 
-def save(path, value):
+def save(path, value, limit=INPUT_LIMIT):
     data = encode(value) + b"\n"
-    require(len(data) <= INPUT_LIMIT, "capture output exceeds size bound")
+    require(len(data) <= limit, "capture output exceeds size bound")
     with tempfile.TemporaryDirectory(dir=path.parent) as directory:
         candidate = Path(directory) / path.name
         with candidate.open("xb") as stream:
@@ -50,7 +50,7 @@ def save(path, value):
         try:
             os.link(candidate, path)
         except FileExistsError:
-            require(read_bytes(path, INPUT_LIMIT) == data, "capture already exists with different evidence")
+            require(read_bytes(path, limit) == data, "capture already exists with different evidence")
         fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
         try:
             os.fsync(fd)
@@ -137,7 +137,7 @@ def opening_event(receipts, runner, ident, archive_path):
     with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
         entries = bundle.infolist()
         require(len(entries) == 1 and entries[0].filename == OPENING_FILE
-                and entries[0].file_size <= ARCHIVE_LIMIT, "invalid opening artifact contents")
+                and entries[0].file_size <= OPENING_LIMIT, "invalid opening artifact contents")
         saved = json.loads(bundle.read(entries[0]))
     require(saved["source"] == {"run_id": run_id, "revision": revision}, "opening capture source mismatch")
     opening = saved["event"]
@@ -158,7 +158,6 @@ def owner_capture(receipts, runner, opening, artifact_id, event, owner_app):
     opened = receipts.opening(opening)
     comment_id = receipts.publication_id(opened, event)
     comment = event["comment"]
-    created = timestamp(comment["created_at"])
     require(comment_app(comment) == owner_app
             and account(event["sender"]) == runner.owner and event["sender"]["type"] == "User"
             and comment["user"]["type"] == "User" and comment["created_at"] == comment["updated_at"]
@@ -172,16 +171,8 @@ def owner_capture(receipts, runner, opening, artifact_id, event, owner_app):
                 and comment_app(row) == owner_app
                 for row in evidence["comments"]), "original owner command changed or is unavailable")
 
-    times = [timestamp(row["timestamp"]) for row in activity]
-    require(all(newer >= older for newer, older in pairwise(times)), "inconsistent head activity order")
-    require(created not in times, "owner command and head activity share a second")
-    prior = [row for at, row in zip(times, activity) if at < created]
-    require(prior, "missing head at owner command creation")
-    latest = [row for row in prior if row["timestamp"] == prior[0]["timestamp"]]
-    head = latest[0]["after"]
-    require(all(row["after"] == head and row["activity_type"] != "merge_queue_merge" for row in latest)
-            and head != "0" * 40, "ambiguous head at owner command creation")
-
+    head = run_gate({"pull": current, "created_at": comment["created_at"], "activity": activity},
+                    "creation-head")
     fold = receipts.fold(opened, receipts.evidence_for_pull(opened, evidence))
     return {
         "version": 1, "source": runner.source(), "opening_artifact_id": artifact_id,
@@ -204,13 +195,13 @@ def main():
     env = os.environ
     try:
         runner = Runner.read(env, "pull_request_target" if args.mode == "opening" else "issue_comment")
-        event = json.loads(read_bytes(Path(env["GITHUB_EVENT_PATH"]), ARCHIVE_LIMIT))
+        event = json.loads(read_bytes(Path(env["GITHUB_EVENT_PATH"]), OPENING_LIMIT))
         runner.check_event(event)
         if args.mode == "opening":
             receipts = ReviewReceipts(runner.repository, runner.repository_id, 0, None)
             receipts.opening(event)
             require(args.output.name == OPENING_FILE, "unexpected opening capture filename")
-            save(args.output, {"source": runner.source(), "event": event})
+            save(args.output, {"source": runner.source(), "event": event}, OPENING_LIMIT)
             return 0
 
         if args.mode == "owner":
