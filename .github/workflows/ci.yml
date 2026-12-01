@@ -116,8 +116,6 @@ jobs:
           cancel_runs_whose_head_differs
           # end-cancel-superseded-body
 
-  # Only this job saves the Lean cache, and only on a push to main,
-  # so a shard's smaller .lake cannot win the save.
   checks:
     if: >-
       github.event_name == 'push' ||
