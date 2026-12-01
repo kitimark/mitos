@@ -131,7 +131,8 @@ gate_run() {
   # shellcheck disable=SC2016
   run=$(jq -r --arg h "$sha" '[.[].check_runs[]? | select(.name == "gate"
       and .app.slug == "github-actions" and .head_sha == $h)] | max_by(.id)
-    | select(.status == "completed" and .conclusion == "cancelled") | .details_url | strings
+    | select(.status == "completed" and (.conclusion == "cancelled" or .conclusion == "failure"))
+    | .details_url | strings
     | capture("/actions/runs/(?<r>[0-9]+)/job/").r' "$out/checks-$n.json" 2>/dev/null) || return 0
   [[ $run =~ ^[1-9][0-9]{0,19}$ ]] || return 0
   read_to "gate-run-$n" "repos/$repo/actions/runs/$run"

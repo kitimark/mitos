@@ -14,8 +14,9 @@ def byGroup : String := "Canceling since a higher priority waiting request for c
 def overTime : String := "The job has exceeded the maximum execution time of 20m0s"
 def cancelledRun (attempt : Nat := 1)
     (cancelledAnnotations : List String := [byOwner, "The operation was canceled."])
-    (checkId : Nat := 12) (head : Sha := hB) (jobs : List Nat := [11, 12]) : GateRun :=
-  .completed checkId head attempt "cancelled" jobs cancelledAnnotations
+    (checkId : Nat := 12) (head : Sha := hB) (jobs : List Nat := [11, 12])
+    (conclusion : String := "cancelled") : GateRun :=
+  .completed checkId head attempt conclusion jobs cancelledAnnotations
 def cancelledChecks : Reads := { reads with checks := some [gateRun, cancelledGate] }
 def runRead (y : Option GateRun) : Global := { g with gateRuns := (y.map fun y => [(7, y)]).getD [] }
 def gateAt (y : Option GateRun) (r : Reads := cancelledChecks) : Gate := (o (runRead y) (r := r)).gate
@@ -55,6 +56,40 @@ theorem theRunOfAnotherPullRequestIsNotRead :
 theorem aNewerGreenGateIsGreenWhateverTheRun :
     gateAt (some (cancelledRun 3)) { reads with checks := some [cancelledGate, { gateRun with id := 13 }] } =
       .success := by decide +kernel
+
+def failedGate : Check := { cancelledGate with conclusion := "failure" }
+def failedChecks : Reads := { reads with checks := some [gateRun, failedGate] }
+def writeOn (y : Option GateRun) (r : Reads) : Land.Write :=
+  Land.write (some mainRead) (Land.queueOf [o (runRead y) (r := r)])
+
+theorem aFailedGateSomeoneCancelledIsRerun :
+    gateAt (some cancelledRun) failedChecks = .cancelled ∧
+      writeOn (some cancelledRun) failedChecks = .rerun 7 hB := by decide +kernel
+theorem aFailedGateAtItsSecondAttemptIsRerun :
+    writeOn (some (cancelledRun 2)) failedChecks = .rerun 7 hB := by decide +kernel
+theorem aFailedGateAtItsThirdAttemptIsRed :
+    gateAt (some (cancelledRun 3)) failedChecks = .failure ∧
+      writeOn (some (cancelledRun 3)) failedChecks = .idle := by decide +kernel
+theorem aFailedGateAtItsFourthAttemptIsRed :
+    gateAt (some (cancelledRun 4)) failedChecks = .failure := by decide +kernel
+theorem aTimedOutJobOnAFailedGateIsRed :
+    gateAt (some (cancelledRun (cancelledAnnotations := [byOwner, overTime]))) failedChecks = .failure := by
+  decide +kernel
+theorem aConcurrencyCancelOnAFailedGateIsRed :
+    gateAt (some (cancelledRun (cancelledAnnotations := [byGroup]))) failedChecks = .failure := by
+  decide +kernel
+theorem aFailedGateWhoseRunFailedIsRed :
+    gateAt (some (cancelledRun (conclusion := "failure"))) failedChecks = .failure := by
+  decide +kernel
+theorem aFailedGateRunningAgainIsPending :
+    gateAt (some (.running 12 hB 2)) failedChecks = .pending := by decide +kernel
+theorem aFailedGateWithNoRunIsRed : gateAt none failedChecks = .failure := by decide +kernel
+theorem aSkippedGateStaysSkipped :
+    gateAt (some cancelledRun) { reads with checks := some [{ gateRun with conclusion := "skipped" }] } =
+      .skipped := by decide +kernel
+theorem aTimedOutCheckIsNotReadFromItsRun :
+    gateAt (some cancelledRun) { reads with checks := some [{ cancelledGate with conclusion := "timed_out" }] } =
+      .failure := by decide +kernel
 
 end Fixture
 
