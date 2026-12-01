@@ -81,15 +81,17 @@ structure Fact where
   claim : Claim
   deriving DecidableEq, Repr
 
+private def pullPrefix (repo : String) : String := s!"https://github.com/{repo}/pull/"
+
 def target (repo : String) (pr said : Nat) : String :=
-  s!"https://github.com/{repo}/pull/{pr}#issuecomment-{said}"
+  s!"{pullPrefix repo}{pr}#issuecomment-{said}"
 
 def Fact.write (repo : String) (f : Fact) : StatusWrite :=
   ⟨f.head, f.claim.context, describe f.claim, f.claim.state, target repo f.pr f.said⟩
 
 def position? (repo address : String) : Option (Nat × Nat) := do
-  let [url, id] := address.splitOn "#issuecomment-" | none
-  let [_, number] := url.splitOn "/pull/" | none
+  let suffix ← address.dropPrefix? (pullPrefix repo)
+  let [number, id] := suffix.toString.splitOn "#issuecomment-" | none
   let pr ← number.toNat?
   let said ← id.toNat?
   guard (0 < pr && 0 < said && target repo pr said == address)

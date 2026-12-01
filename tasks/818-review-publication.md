@@ -2,13 +2,13 @@
 
 goal: Render one versioned PR-local review and retain every accepted result in receipt order.
 statement: Lean checks the repository, PR and creation-time head against the observed publication.
-touches: gate/Main.lean, gate/MitosGate/Ledger.lean, gate/MitosGate/LedgerCli.lean, gate/MitosGate/ReviewCli.lean, gate/review-publication.test.py, tasks/818-review-publication.md, ops/runs/2026-12-01/818-review-publication-builder-1.json
+touches: gate/Main.lean, gate/MitosGate/Ledger.lean, gate/MitosGate/LedgerCli.lean, gate/MitosGate/ReviewCli.lean, gate/review-publication.test.py, tasks/818-review-publication.md, ops/runs/2026-12-01/818-review-publication-builder-1.json, ops/runs/2026-12-01/818-review-publication-builder-2.json
 must_not_touch: Land, protected-path rules, active provenance and Actions workflows
 checks: lake build mitos-gate, python3 -I gate/review-publication.test.py, .github/scripts/record-write.test.sh
 
 ## Design
 
-library: Lean.Data.Json and Std.Data.TreeMap supply JSON and ordered indexes. Reuse Ledger.position? and Speech.headAt, whose existing headAtSound theorem covers the historical lookup. No new dependency.
+library: Lean.Data.Json and Std.Data.TreeMap supply JSON and ordered indexes. Std.Time.Date.Unit.Year supplies Year.Offset.isLeap and imports Month.Ordinal.days for Gregorian date bounds. Reuse Ledger.position? and Speech.headAt, whose existing headAtSound theorem covers the historical lookup. No new dependency.
 
 ## Publication
 
@@ -21,7 +21,7 @@ The publication object has these exact keys.
 | `repo`, `pr`, `head` | Base repository in GitHub's `owner/name` spelling, positive PR number and full lowercase reviewed commit SHA |
 | `reviewer` | Stable reviewer identifier asserted by the publisher, 1–64 lowercase ASCII letters, digits, dots, underscores or hyphens |
 | `result` | `pass`, `fail` or `hold` |
-| `findings`, `evidence` | Nonblank text. Record findings or state there were none. Describe verification, point to evidence, and record any limits. |
+| `findings`, `evidence` | Each string must contain at least one character other than ASCII space, tab, carriage return or line feed. The renderer preserves the original text. Record findings or state there were none. Describe verification, point to evidence, and record any limits. |
 
 The command checks the submitted coordinates against the saved PR and its head. It prints the
 complete Markdown body for one PR conversation comment. The body is a `mitos-review` fence
@@ -49,8 +49,9 @@ and collector support for activity in the head repository.
 The preview emits the existing status-write shape `{sha,context,description,state,target_url}`.
 The context is `mitos/review/v1/<reviewer>`. The compact status description has `h` for the SHA-256
 of the original comment body, `p` for the GitHub publishing account ID, `r` for the result, and `t`
-for the creation time encoded as the number `YYYYMMDDhhmmss` in UTC. The target is
-`https://github.com/<repo>/pull/<pr>#issuecomment-<id>`. The status SHA is the reviewed commit.
+for the creation time encoded as the 14-digit integer `YYYYMMDDhhmmss` in UTC. The witness and fold
+require a valid Gregorian date with year 1000–9999, hour 00–23, and minute and second 00–59.
+The target is `https://github.com/<repo>/pull/<pr>#issuecomment-<id>`. The status SHA is the reviewed commit.
 The display states for PASS, FAIL and HOLD are `success`, `failure` and `error`, respectively.
 
 ## Interface for #836
