@@ -15,7 +15,9 @@ import MitosGate.Watch.Feed
 import MitosGate.Watch.Shared
 import MitosGate.Watch.Topic
 import MitosGate.Watch.Wake
-import MitosGate.Watch.Deliver
+import MitosGate.Watch.Deliver.Report
+import MitosGate.Watch.Deliver.Move
+import MitosGate.Watch.Render
 
 namespace MitosGate.WatchAudit
 
