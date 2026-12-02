@@ -158,14 +158,14 @@ def encode(data):
     return json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode()
 
 
-def run_gate(data, *args):
+def run_gate(data, *args, command="review"):
     payload = encode(data)
     limit = FOLD_INPUT_LIMIT if args[0] == "fold" else INPUT_LIMIT
     require(len(payload) <= limit, "review input exceeds bound")
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / "evidence.json"
         path.write_bytes(payload)
-        result = subprocess.run([GATE, "review", *args, path], env={"PATH": os.defpath},
+        result = subprocess.run([GATE, command, *args, path], env={"PATH": os.defpath},
                                 capture_output=True, timeout=60)
     require(result.returncode == 0, "Lean review contract refused " + args[0])
     return json.loads(result.stdout)

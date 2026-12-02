@@ -1,16 +1,19 @@
 import argparse
 import os
 import re
+import signal
 import subprocess
 import sys
+import time
 import zipfile
 from pathlib import Path
+from urllib.parse import urlencode
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from land_capture import (LEGACY_CONTEXTS, OPENING_FILE, OPENING_LIMIT, OWNER_COMMAND, archived_capture, artifact_id,
                           comment_app, decimal, download_zip, owner_original, read_request, same_owner_copy)
 from review_receipts import (INPUT_LIMIT, SHA, EvidenceUnavailable, Pull, ReviewReceipts,
-                             account, encode, positive_id, receipt_fact, repository_key, require, timestamp)
+                             account, encode, next_page, positive_id, receipt_fact, repository_key, require, run_gate, timestamp)
 
 
 UNAVAILABLE = (EvidenceUnavailable, KeyError, TypeError, ValueError, RecursionError, OSError,
@@ -41,11 +44,7 @@ def archived_legacy(receipts, saved, heads):
     return None
 
 
-def observed_prior(receipts, opened, frozen, head, original, evidence):
-    try:
-        fresh = receipts.fold(opened, evidence)
-    except UNAVAILABLE:
-        fresh = None
+def observed_prior(receipts, opened, frozen, head, original, fresh):
     current = {row["review_id"]: receipt_fact(row) for row in fresh["reviews"]} if fresh is not None else {}
     pending = set(fresh["unreceipted"]) if fresh is not None else set()
     missing = any(key not in current and key not in pending for key in frozen["unreceipted"])
@@ -80,41 +79,190 @@ def observed_prior(receipts, opened, frozen, head, original, evidence):
     return prior if consistent_order else None, retention
 
 
-def observed_owner(receipts, opened, opening_id, evidence, owner, owner_app, read_zip):
-    if owner_app is None:
+ARCHIVE_PAGE_LIMIT = 32
+CAPTURE_LIMIT = 32
+ZIP_BUDGET = 2 * INPUT_LIMIT
+FLOORS = ("matched", "unknown", "hold", "fail")
+
+
+class ArchiveDeadline(Exception):
+    pass
+
+
+def captures(receipts, number):
+    path = f"/repos/{receipts.repository}/actions/artifacts"
+    alias = f"/repositories/{receipts.repository_id}/actions/artifacts"
+    initial = {"per_page": "100"}
+    query = initial
+    prefix = f"land-capture-{number}-"
+    total = None
+    seen = set()
+    for page in range(1, ARCHIVE_PAGE_LIMIT + 1):
+        response = receipts.get(f"{path}?{urlencode(query)}")
+        require(response.status == 200, "unread artifact listing")
+        count, rows = response.body["total_count"], response.body["artifacts"]
+        require(type(count) is int and count >= 0 and isinstance(rows, list) and len(rows) <= 100,
+                "invalid artifact page")
+        if total is None:
+            total = count
+        if count != total:
+            yield None
+        for row in rows:
+            try:
+                ident = positive_id(row["id"])
+                name = row["name"]
+                require(isinstance(name, str) and ident not in seen, "ambiguous artifact listing")
+                seen.add(ident)
+                if name.startswith(prefix):
+                    comment_id = decimal(name[len(prefix):])
+                    require(row["expired"] is False, "expired capture")
+                    yield (ident, comment_id)
+            except UNAVAILABLE:
+                yield None
+        query = next_page(response.link, path, alias, initial, "page")
+        if query is None:
+            require(len(seen) == total, "incomplete artifact listing")
+            return
+        require(rows and query["page"] == str(page + 1), "incomplete artifact page")
+    raise EvidenceUnavailable("artifact listing exceeds bound")
+
+
+def owner_archive(receipts, opened, opening_id, ident, comment_id, owner, owner_app, read_zip):
+    name, saved = archived_capture(receipts, ident, "capture.json", "issue_comment", INPUT_LIMIT, read_zip)
+    event = saved["event"]
+    require(name == f"land-capture-{opened.number}-{comment_id}" and type(saved["version"]) is int
+            and saved["version"] == 1 and positive_id(saved["opening_artifact_id"]) == opening_id
+            and receipts.publication_id(opened, event) == comment_id, "wrong capture coordinates")
+    require(isinstance(event["comment"]["body"], str), "invalid capture body")
+    if event["comment"]["body"].startswith("~~~mitos-review\n"):
         return None
+    require(owner_app is not None, "owner channel unavailable")
+    original = owner_original(receipts, opened, event, owner, owner_app)
+    require(SHA.fullmatch(saved["head_at_creation"]) and saved["head_at_creation"] != "0" * 40
+            and saved["review_history_at_creation"] is None, "unverified owner capture")
+    return original, saved
+
+
+def check_archive(receipts, opened, saved, original, fresh, retain):
+    observed = {"id": original["id"], "body": original["body"], "created_at": original["created_at"],
+                "head_at_creation": saved["head_at_creation"], "observed_prior_receipts": None,
+                "receipt_retention": "unknown", "observed_tip": None, "observed_legacy_heads": None}
     try:
-        candidates = (row for row in evidence["comments"] if OWNER_COMMAND.fullmatch(row["body"])
-                      and account(row["user"]) == owner and comment_app(row) == owner_app)
-        current = max(candidates, key=lambda row: positive_id(row["id"]), default=None)
-        if current is None:
-            return None
-        comment_id = current["id"]
-        expected = f"land-capture-{opened.number}-{comment_id}"
-        ident = artifact_id(receipts, expected)
-        name, saved = archived_capture(receipts, ident, "capture.json", "issue_comment",
-                                       INPUT_LIMIT, read_zip)
-        original = owner_original(receipts, opened, saved["event"], owner, owner_app)
-        require(name == expected and type(saved["version"]) is int and saved["version"] == 1
-                and positive_id(saved["opening_artifact_id"]) == opening_id and same_owner_copy(current, original)
-                and SHA.fullmatch(saved["head_at_creation"]) and saved["head_at_creation"] != "0" * 40
-                and saved["review_history_at_creation"] is None, "unverified owner capture")
-        prior, retention, tip, legacy = None, "unknown", None, None
-        try:
-            frozen = archived_fold(receipts, opened, saved)
-            tip = saved["observed_tip"]
-            legacy = archived_legacy(receipts, saved, frozen["heads"])
-            prior, retention = observed_prior(receipts, opened, frozen, saved["head_at_creation"], original, evidence)
-        except UNAVAILABLE:
-            pass
-        return {"id": comment_id, "body": original["body"], "created_at": original["created_at"],
-                "head_at_creation": saved["head_at_creation"], "observed_prior_receipts": prior,
-                "receipt_retention": retention, "observed_tip": tip, "observed_legacy_heads": legacy}
+        frozen = archived_fold(receipts, opened, saved)
+        require(positive_id(saved["receipt_bot_id"]) == receipts.bot_id, "archived writer unverified")
+        observed["observed_tip"] = saved["observed_tip"]
+        legacy = archived_legacy(receipts, saved, frozen["heads"])
+        observed["observed_legacy_heads"] = legacy
     except UNAVAILABLE:
-        return None
+        retain("unknown")
+        return observed
+    try:
+        prior, retention = observed_prior(receipts, opened, frozen, saved["head_at_creation"], original, fresh)
+        observed["observed_prior_receipts"], observed["receipt_retention"] = prior, retention
+        retain(retention)
+        for row in frozen["reviews"]:
+            if row["result"] in ("fail", "hold"):
+                retain(row["result"])
+    except UNAVAILABLE:
+        retain("unknown")
+    if legacy is None:
+        retain("unknown")
+    else:
+        result = run_gate({"heads": legacy, "comments": []}, receipts.repository, str(opened.number),
+                          str(receipts.bot_id), command="review-archive-floor")
+        require(result in FLOORS, "invalid archive floor")
+        retain(result)
+    return observed
 
 
-def observe(receipts, owner, number, head, base, owner_app, read_zip):
+def owner_observations(receipts, opened, opening_id, evidence, owner, owner_app, read_zip, deadline):
+    floor = "matched"
+    active = None
+    latest = None
+    stamps = {}
+    processed = 0
+    visited = set()
+    repeated = set()
+    remaining = ZIP_BUDGET
+
+    def retain(result):
+        nonlocal floor
+        floor = max(floor, result, key=FLOORS.index)
+
+    def budgeted_zip(ident, limit):
+        nonlocal remaining
+        require(limit <= remaining, "archive byte budget exhausted")
+        remaining -= limit
+        return read_zip(ident, limit)
+
+    def interrupt(signum, frame):
+        raise ArchiveDeadline()
+
+    current = None
+    fresh = None
+    try:
+        if evidence is not None:
+            fresh = receipts.fold(opened, evidence)
+    except UNAVAILABLE:
+        retain("unknown")
+    if evidence is not None and owner_app is not None:
+        try:
+            current = max((row for row in evidence["comments"] if OWNER_COMMAND.fullmatch(row["body"])
+                           and account(row["user"]) == owner and comment_app(row) == owner_app),
+                          key=lambda row: positive_id(row["id"]), default=None)
+        except UNAVAILABLE:
+            retain("unknown")
+    previous = signal.signal(signal.SIGALRM, interrupt)
+    try:
+        left = deadline - time.monotonic()
+        if left <= 0:
+            raise ArchiveDeadline()
+        signal.setitimer(signal.ITIMER_REAL, left)
+        for item in captures(receipts, opened.number):
+            if item is None:
+                retain("unknown")
+                continue
+            ident, comment_id = item
+            if processed >= CAPTURE_LIMIT:
+                retain("unknown")
+                break
+            processed += 1
+            if comment_id in visited:
+                repeated.add(comment_id)
+                retain("unknown")
+            visited.add(comment_id)
+            try:
+                entry = owner_archive(receipts, opened, opening_id, ident, comment_id, owner, owner_app, budgeted_zip)
+                if entry is None:
+                    continue
+                original, saved = entry
+                stamps[comment_id] = original["created_at"]
+                if latest is None or comment_id > latest["id"]:
+                    latest = original
+                observed = check_archive(receipts, opened, saved, original, fresh, retain)
+                if current is not None and current["id"] == comment_id and same_owner_copy(current, original):
+                    active = observed
+            except UNAVAILABLE:
+                retain("unknown")
+    except (ArchiveDeadline, *UNAVAILABLE):
+        retain("unknown")
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous)
+    times = [stamps[key] for key in sorted(stamps)]
+    if times != sorted(times):
+        active = None
+        retain("unknown")
+    if current is not None and (active is None or current["id"] in repeated):
+        active = None
+        retain("unknown")
+    if latest is not None and (active is None or active["id"] < latest["id"]):
+        active = None
+        retain("hold" if latest["body"] == "/hold" else "unknown")
+    return active, floor
+
+
+def observe(receipts, owner, number, head, base, owner_app, read_zip, deadline):
     expected = f"land-opening-{number}"
     ident = artifact_id(receipts, expected)
     name, saved = archived_capture(receipts, ident, OPENING_FILE, "pull_request_target",
@@ -124,18 +272,27 @@ def observe(receipts, owner, number, head, base, owner_app, read_zip):
     require(name == expected and opened.number == number and account(opening["repository"]["owner"]) == owner,
             "opening archive does not match requested pull")
     receipts.writer_account()
-    current, _, raw, _ = receipts.collect(opened)
-    require(current["head"]["sha"] == head and current["base"]["ref"] == "main"
-            and current["base"]["sha"] == base,
+    evidence = None
+    try:
+        current, _, raw, _ = receipts.collect(opened)
+        evidence = receipts.evidence_for_pull(opened, raw)
+    except UNAVAILABLE:
+        current = receipts.object_at(f"/repos/{receipts.repository}/pulls/{number}")
+    require(current["state"] == "open" and Pull.read(current).binding() == opened.binding()
+            and current["head"]["sha"] == head and current["base"]["ref"] == "main" and current["base"]["sha"] == base,
             "requested pull head or base moved")
-    evidence = receipts.evidence_for_pull(opened, raw)
-    owner_comment = observed_owner(receipts, opened, ident, evidence, owner, owner_app, read_zip)
-    confirmed = receipts.object_at(f"/repos/{receipts.repository}/pulls/{number}")
-    require(confirmed["state"] == "open" and Pull.read(confirmed) == Pull.read(current)
-            and confirmed["base"]["ref"] == "main" and confirmed["base"]["sha"] == base,
-            "requested pull moved during readback")
+    owner_comment, floor = owner_observations(receipts, opened, ident, evidence, owner, owner_app, read_zip, deadline)
+    try:
+        confirmed = receipts.object_at(f"/repos/{receipts.repository}/pulls/{number}")
+    except UNAVAILABLE:
+        evidence, owner_comment = None, None
+        floor = max(floor, "unknown", key=FLOORS.index)
+    else:
+        require(confirmed["state"] == "open" and Pull.read(confirmed) == Pull.read(current)
+                and confirmed["base"]["ref"] == "main" and confirmed["base"]["sha"] == base,
+                "requested pull moved during readback")
     return {"v": 1, "repo": receipts.repository, "pr": number, "head": head, "base": base,
-            "bot_id": receipts.bot_id, "evidence": evidence, "owner": owner_comment}
+            "bot_id": receipts.bot_id, "evidence": evidence, "owner": owner_comment, "archive_retention": floor}
 
 
 def main():
@@ -144,8 +301,11 @@ def main():
     parser.add_argument("pr")
     parser.add_argument("head")
     parser.add_argument("base")
+    parser.add_argument("--archive-budget-ms", type=int, default=45_000)
     args = parser.parse_args()
+    deadline = time.monotonic() + args.archive_budget_ms / 1000
     try:
+        require(0 < args.archive_budget_ms <= 45_000, "invalid archive budget")
         require(re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9_.-]+", args.repo)
                 and args.repo.split("/")[1] not in (".", "..")
                 and all(SHA.fullmatch(sha) and sha != "0" * 40 for sha in (args.head, args.base)),
@@ -168,9 +328,17 @@ def main():
         owner_app = ((slug, decimal(app_id)) if re.fullmatch(r"[a-z0-9-]+", slug)
                      and re.fullmatch(r"[1-9][0-9]*", app_id) else None)
         observed = observe(receipts, owner, number, args.head, args.base, owner_app,
-                           lambda ident, limit: download_zip(receipts, ident, limit, token))
+                           lambda ident, limit: download_zip(receipts, ident, limit, token), deadline)
         data = encode(observed)
-        require(len(data) <= INPUT_LIMIT, "review evidence exceeds input bound")
+        if len(data) > INPUT_LIMIT:
+            owner = observed["owner"]
+            fallback = "hold" if owner is not None and owner["body"] == "/hold" else "unknown"
+            observed["archive_retention"] = max(observed["archive_retention"], fallback, key=FLOORS.index)
+            observed["owner"] = None
+            data = encode(observed)
+            if len(data) > INPUT_LIMIT:
+                observed["evidence"] = None
+                data = encode(observed)
         sys.stdout.buffer.write(data + b"\n")
     except UNAVAILABLE:
         print("PR-local review evidence unavailable", file=sys.stderr)

@@ -326,6 +326,26 @@ private def archivedLegacy (repo : String) (pr botId : Nat) (owner : Json) :
     return some .unknownStanding
   return ReviewAdmission.retained saved
 
+def archiveFloorCli (args : List String) : IO UInt32 := do
+  let [repo, number, bot, path] := args | return 2
+  let (some pr, some botId) := (number.toNat?, bot.toNat?) | return 2
+  unless 0 < pr && 0 < botId do return 2
+  let raw ← IO.FS.readFile path
+  unless raw.utf8ByteSize ≤ 16777216 do return 1
+  let .ok input := Json.parse raw | return 1
+  let result ← (ReviewCli.fold repo pr botId input).run
+  let floor := match result with
+    | .ok folded =>
+      if !folded.reviews.isEmpty || field "comments" input != some (.arr #[]) then "unknown"
+      else match ReviewAdmission.retained folded with
+        | some .standingFail => "fail"
+        | some .standingHold => "hold"
+        | some _ => "unknown"
+        | none => "matched"
+    | .error _ => "unknown"
+  IO.println (Json.str floor).compress
+  return 0
+
 def reviewHold (dir : System.FilePath) (repo : String) (p : Pull) (main : Sha) : IO ReviewHold := do
   let some j ← load dir s!"review-observed-{p.number}" | return .history
   unless nat "v" j == some 1 && nat "pr" j == some p.number && str "repo" j == some repo &&
@@ -333,7 +353,7 @@ def reviewHold (dir : System.FilePath) (repo : String) (p : Pull) (main : Sha) :
   let some id := (nat "bot_id" j).filter (0 < ·) | return .history
   let ownerJ := field "owner" j
   let owner := ownerJ.bind (capturedOwner ⟨repo, p.number⟩ p.head)
-  if owner == some .ownerHold then return .ownerHold
+  let earlier := str "archive_retention" j
   let old ← match owner, ownerJ with
     | some _, some original => archivedLegacy repo p.number id original
     | _, _ => pure none
@@ -344,10 +364,14 @@ def reviewHold (dir : System.FilePath) (repo : String) (p : Pull) (main : Sha) :
       pure (result.toOption.filter (fun f => f.heads[0]? == some p.head))
     | none => pure none
   let floor := current.bind (ReviewAdmission.retained ·)
-  if floor == some .standingFail || old == some .standingFail || archived == some "fail" then return .fail
-  if floor == some .standingHold || old == some .standingHold || archived == some "hold" then return .hold
+  if floor == some .standingFail || old == some .standingFail || archived == some "fail" ||
+      earlier == some "fail" then return .fail
+  if owner == some .ownerHold then return .ownerHold
+  if floor == some .standingHold || old == some .standingHold || archived == some "hold" ||
+      earlier == some "hold" then return .hold
   let some folded := current | return .history
-  if floor.isSome || old.isSome || (owner.isSome && archived != some "matched") then return .history
+  if earlier != some "matched" || floor.isSome || old.isSome ||
+      (owner.isSome && archived != some "matched") then return .history
   unless folded.unreceipted.isEmpty do return .pendingReceipt
   return owner.getD .ownerCapture
 
