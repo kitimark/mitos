@@ -115,7 +115,7 @@ class CurrentReview(unittest.TestCase):
             with patch.dict(self.api.current["base"], sha=main):
                 observed = self.read(base=main)
                 pull = dict(self.api.current, changed_files=1, body="Review this file.", labels=[],
-                            draft=False, user={"login": "fixture-builder"})
+                            draft=False, merged=False, user={"login": "fixture-builder"})
                 save(f"review-before-{PR}", pull)
                 save(f"review-after-{PR}", pull)
             files = [{"filename": "ordinary.txt", "status": "modified"}]
