@@ -97,8 +97,7 @@ private def run (dir : System.FilePath) (repo owner : String) (main : Sha)
             let current ← SnapshotCli.git #["--no-lazy-fetch", "--no-replace-objects", "merge-base", "--is-ancestor", main, p.head]
             let replay ← if current.1 == 1 then SnapshotCli.prospectiveReplay main p.head else pure false
             let ci ← SnapshotCli.ordinaryCi dir repo p main
-            let ci ← if !ci && replay && p.head == mark.about && pin.handoff.reviewedBase != main then
-              SnapshotCli.ordinaryCi dir repo p pin.handoff.reviewedBase else pure ci
+              (SnapshotCli.ordinaryReplayBase replay p.head mark.about pin.handoff.reviewedBase)
             let why := match SnapshotCli.ordinaryControls g p r mark ci (current.1 == 0) replay with
               | some reason => reason.name
               | none => if replay then "awaiting-replay" else "ordinary-ready"

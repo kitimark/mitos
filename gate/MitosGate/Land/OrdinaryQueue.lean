@@ -49,6 +49,7 @@ private def ordinaryTurn (main : Sha) (pin : OrdinaryPin) (o : Obs) :
   unless pin.active o main do none
   let write := match o.base, o.gate with
     | .current, .success => Write.merge o.pr o.head main
+    | .current, .cancelled => .rerun o.pr o.head
     | .clean replay, .success => .push o.pr o.head replay main
     | _, _ => .idle
   let status := if write == .idle then .waiting () else .ready

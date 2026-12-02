@@ -439,11 +439,8 @@ def checksOf (j : Json) : Option (List Check) := do
     return ⟨← nat "id" c, ← str "name" c, app, ← str "head_sha" c, ← str "status" c,
       ← strNullAsEmpty "conclusion" c⟩
 
-private def ordinaryCiResult (repo : String) (p : Pull) (main : Sha)
-    (protection checks run jobs : Json) : Option Unit := do
-  let cs ← checksOf checks
-  unless (cs.map (·.id)).Nodup do none
-  let c ← newest (cs.filter (isGate p.head))
+private def ordinaryRun (repo : String) (p : Pull) (main : Sha) (replayBase : Option Sha)
+    (c : Check) (protection checks run : Json) : Option (Nat × Nat) := do
   let required ← field "required_status_checks" protection
   let requiredApps ← match field "checks" required with
     | none => some []
@@ -455,32 +452,62 @@ private def ordinaryCiResult (repo : String) (p : Pull) (main : Sha)
     ((field "app_id" row).bind (·.getInt?.toOption)).any (fun id => id == -1 || id == Int.ofNat appId)) do none
   let runId ← runOf repo checks c.id
   let attempt ← nat "run_attempt" run
-  unless 0 < runId && 0 < attempt && c.status == "completed" && c.conclusion == "success" &&
-    nat "id" run == some runId && str "path" run == some ".github/workflows/ci.yml" &&
-    str "event" run == some "pull_request" && str "status" run == some "completed" &&
-    str "conclusion" run == some "success" && str "head_sha" run == some p.head &&
-    (field "repository" run).bind (str "full_name") == some repo &&
+  unless 0 < c.id && 0 < runId && 0 < attempt && nat "id" run == some runId &&
+    str "path" run == some ".github/workflows/ci.yml" && str "event" run == some "pull_request" &&
+    str "head_sha" run == some p.head && (field "repository" run).bind (str "full_name") == some repo &&
     (field "head_repository" run).bind (str "full_name") == some repo do none
   let prs ← (field "pull_requests" run).bind arr
-  unless prs.any (fun pr => nat "number" pr == some p.number &&
-      (field "head" pr).bind (str "sha") == some p.head &&
-      (field "base" pr).bind (str "sha") == some main &&
-      (field "base" pr).bind (str "ref") == some "main") do none
-  let all ← jobsOf attempt jobs
-  unless (all.map Prod.fst).Nodup && all.contains (c.id, "success") do none
-  let rows ← (← arr jobs).mapM fun page => (field "jobs" page).bind arr
-  let [job] := rows.flatten.filter (fun j => nat "id" j == some c.id) | none
-  unless nat "run_id" job == some runId && str "head_sha" job == some p.head &&
-    str "name" job == some "gate" && str "status" job == some "completed" do none
-  return ()
+  let [pr] := prs.filter (nat "number" · == some p.number) | none
+  let base ← (field "base" pr).bind (str "sha")
+  unless (base == main || replayBase == some base) &&
+    (field "head" pr).bind (str "sha") == some p.head && (field "base" pr).bind (str "ref") == some "main" do none
+  return (runId, attempt)
 
-def ordinaryCi (dir : System.FilePath) (repo : String) (p : Pull) (main : Sha) : IO Bool := do
+private def ordinaryJobs (runId attempt : Nat) (head : Sha) (c : Check) (j : Json) :
+    Option (List (Nat × String)) := do
+  let jobs ← jobsOf attempt j
+  unless (jobs.map Prod.fst).Nodup && jobs.contains (c.id, c.conclusion) do none
+  let rows ← (← arr j).mapM fun page => (field "jobs" page).bind arr
+  unless rows.flatten.all (fun row => nat "run_id" row == some runId && str "head_sha" row == some head &&
+    str "status" row == some "completed") do none
+  let job ← rows.flatten.find? (nat "id" · == some c.id)
+  unless str "name" job == some "gate" do none
+  return jobs
+
+private def completedConclusion (s : String) : Bool :=
+  ["success", "failure", "cancelled", "skipped", "neutral", "timed_out", "stale",
+   "action_required", "startup_failure"].contains s
+
+def ordinaryCi (dir : System.FilePath) (repo : String) (p : Pull) (main : Sha)
+    (replayBase : Option Sha) : IO Gate := do
   let k := toString p.number
-  let some protection ← load dir "protection" | return false
-  let some checks ← load dir s!"ordinary-checks-{k}" | return false
-  let some run ← load dir s!"ordinary-run-{k}" | return false
-  let some jobs ← load dir s!"ordinary-jobs-{k}" | return false
-  return (ordinaryCiResult repo p main protection checks run jobs).isSome
+  let some checks ← load dir s!"ordinary-checks-{k}" | return .pending
+  let some cs := checksOf checks | return .pending
+  unless (cs.map (·.id)).Nodup do return .pending
+  let some c := newest (cs.filter (isGate p.head)) | return .missing
+  let some protection ← load dir "protection" | return .pending
+  let some run ← load dir s!"ordinary-run-{k}" | return .pending
+  let some (runId, attempt) := ordinaryRun repo p main replayBase c protection checks run | return .pending
+  unless str "status" run == some "completed" && c.status == "completed" do return .pending
+  let some result := str "conclusion" run | return .pending
+  unless completedConclusion result && completedConclusion c.conclusion do return .pending
+  let some jobs := (← load dir s!"ordinary-jobs-{k}").bind (ordinaryJobs runId attempt p.head c) | return .pending
+  unless jobs.all (completedConclusion ·.2) do return .pending
+  if c.conclusion == "success" && result != "success" then
+    if result == "failure" && jobs.any (·.2 == "failure") then return .failure
+    return .pending
+  if result == "success" && ["failure", "cancelled", "timed_out"].contains c.conclusion then return .pending
+  let mut notes := #[]
+  if result == "cancelled" && attempt < rerunLimit && ["failure", "cancelled"].contains c.conclusion then
+    for (id, jc) in jobs do
+      if jc == "cancelled" then
+        let some rows := (← load dir s!"ordinary-notes-{k}-{id}").bind pages | return .failure
+        let some ns := rows.mapM (fun row => (str "message" row).filter (!·.isEmpty)) | return .failure
+        notes := notes ++ ns.toArray
+  return gateRead p.head [c] (some (.completed c.id p.head attempt result (jobs.map Prod.fst) notes.toList))
+
+def ordinaryReplayBase (replay : Bool) (head reviewedHead reviewedBase : Sha) : Option Sha :=
+  if replay && head == reviewedHead then some reviewedBase else none
 
 def ordinaryProtection (g : Global) : Bool :=
   enforced g && g.protection.any (fun b => b.checks.all (· == "gate"))
@@ -492,9 +519,12 @@ def ordinaryRest (g : Global) (p : Pull) (r : Reads) (mark : Land.Mark) : Bool :
     !spokeInReview g r [.ownerLand mark]
 
 def ordinaryControls (g : Global) (p : Pull) (r : Reads) (mark : Land.Mark)
-    (ci current replay : Bool) : Option ReviewHold :=
+    (ci : Gate) (current replay : Bool) : Option ReviewHold :=
   if !ordinaryProtection g then some .protections
-  else if !ci then some .ci
+  else if ci == .failure then some .ciFailed
+  else if ci == .cancelled then some .ciCancelled
+  else if ci == .skipped then some .ciSkipped
+  else if ci != .success then some .ci
   else if !updatable g p || !ordinaryRest g p r mark || !(current || replay) then some .controls
   else none
 
@@ -895,15 +925,13 @@ def run (dir : System.FilePath) (authority : ReviewAdmission.Authority := Review
         if let some i ← contentId main s then ids := (s, i) :: ids
       let src := sourceObs g p r ⟨ids, base⟩
       let replay := match base with | .clean target => src.keeps target | _ => false
-      let mut ci ← ordinaryCi dir repo p main
-      if !ci && replay && p.head == mark.about && reviewedBase != main then
-        ci ← ordinaryCi dir repo p reviewedBase
+      let ci ← ordinaryCi dir repo p main (ordinaryReplayBase replay p.head mark.about reviewedBase)
       let enforced := ordinaryProtection g
       let o := {src with
         words := [.ownerLand mark]
         delegates := []
         enforced := enforced
-        gate := if ci then .success else .pending
+        gate := ci
         rest := ordinaryRest g p r mark}
       out := out.push (obsJson o)
       let failed := (ordinaryControls g p r mark ci (base == .current) replay).toList.map Unmet.review
