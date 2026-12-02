@@ -242,6 +242,14 @@ fresh
 expect_land "the owner's /land on a head already on main goes first, and its plan is that merge" "$me7" \
   "{\"next\":9,\"plan\":{\"head\":\"$q1\",\"kind\":\"merge\",\"onto\":\"$m2\",\"pr\":9},\"step\":{\"ahead\":9,\"kind\":\"wait\"},\"word\":\"stands\"}"
 fresh
+jq --arg link $'\n\nhttps://claude.ai/code/project/FAKE' \
+  '.[0][] |= if .number == 9 then .body += $link else . end' "$b/open.json" >"$d/open.json"
+if snap && jq -e 'any(.prs[]; .pr == 9 and (.rest | not))' "$tmp/snap.json" >/dev/null; then
+  ok "a body with a project link holds even with one footer"
+else
+  bad "a body with a project link holds even with one footer" "$(cat "$tmp/snap.err")"
+fi
+fresh
 echo '[[]]' >"$d/reviews-9.json"
 jq --arg h "$q1" '.[0].total_count = 2 | .[0].check_runs += [{id: 11, name: "CodeRabbit",
     app: {slug: "coderabbitai"}, head_sha: $h, status: "completed", conclusion: "skipped"}]' \
@@ -1199,6 +1207,22 @@ else
   bad "a pull request with no provenance entry: the answer names the missing entry" \
     "$(cat "$tmp/snap.err" "$tmp/no-entry.answers")"
 fi
+want_private=$(printf '<!-- land-report -->\nStopped: a PR body without exactly one footer or with a session or project link.')
+for link_path in session_FAKE project/FAKE; do
+  fresh
+  said9 "$typed9"
+  jq --arg link "https://claude.ai/code/$link_path" \
+    '.[0][] |= if .number == 9 then .body += "\n\n" + $link else . end' "$b/open.json" >"$d/open.json"
+  private_answer=
+  if snap && jq -e 'any(.notes[]; .pr == 9 and .unmet == ["footer"])' "$tmp/snap.json" >/dev/null &&
+      private_answer=$("$bin" land-answers "$tmp/snap.json") &&
+      jq -e --arg body "$want_private" '.merge == null and
+        any(.answers[]; .pr == 9 and .land == 9001 and .body == $body)' <<<"$private_answer" >/dev/null; then
+    ok "a one-footer body with $link_path gets the private-link stop answer"
+  else
+    bad "a one-footer body with $link_path gets the private-link stop answer" "$(cat "$tmp/snap.err")" "$private_answer"
+  fi
+done
 owner9() {
   printf '{id: %s, user: {login: "owner"}, performed_via_github_app: null, created_at: "2026-11-14T%sZ", updated_at: "2026-11-14T%sZ", body: "%s"}' \
     "$1" "$2" "${4:-$2}" "$3"

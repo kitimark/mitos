@@ -37,6 +37,10 @@ theorem anUnansweredQuestionIsNoted :
     (noteOf (r := withComments [question, land])).unmet = [.unanswered] := by decide +kernel
 theorem aBodyWithoutTheFooterIsNoted :
     (noteOf (p := { pull with body := "Why." })).unmet = [.footer] := by decide +kernel
+theorem aPrivateLinkBesideOneFooterIsNoted :
+    [sessionLink, projectLink].map (fun link =>
+      (noteOf (p := { pull with body := "https://" ++ String.ofList link ++ "FAKE" ++ footer })).unmet) =
+      [[.footer], [.footer]] := by decide +kernel
 theorem aSpecPathWithoutTheLabelIsNoted :
     (noteOf (r := { reads with files := some ["core/Mitos/Core/Graph.lean"] })).unmet =
       [.label] := by decide +kernel
