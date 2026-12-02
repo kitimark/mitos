@@ -66,17 +66,22 @@ trap 'rm -rf "$dir"' EXIT
 
 closed_pp=50
 files_per_page=100
-hook_timeout_s=15 fetch_rounds=2 fetch_timeout_s=3 fetch_kill_s=1
-candidates_timeout_s=1 carry_timeout_s=3 provenance_kill_s=1
-(( fetch_rounds * (fetch_timeout_s + fetch_kill_s)
-   + (candidates_timeout_s + provenance_kill_s) + (carry_timeout_s + provenance_kill_s) < hook_timeout_s )) \
-  || unavailable "fetch and provenance budget exceeds the hook timeout"
+hook_timeout_s=15
+render_and_kill_s=4
+deadline=$((SECONDS + hook_timeout_s - render_and_kill_s))
+bounded() {
+  local limit=$1 left=$((deadline - SECONDS))
+  shift
+  (( left > 0 )) || return 124
+  (( limit <= left )) || limit=$left
+  timeout -k 1 "$limit" "$@"
+}
 fetch() {
-  timeout -k "$fetch_kill_s" "$fetch_timeout_s" gh api "$2" >"$dir/$1.json" 2>/dev/null \
+  bounded 3 gh api "$2" >"$dir/$1.json" 2>/dev/null \
     || { rm -f "$dir/$1.json"; touch "$dir/$1.failed"; }
 }
 fetch_all_pages() {
-  timeout -k "$fetch_kill_s" "$fetch_timeout_s" gh api "$2" --paginate --slurp >"$dir/$1.json" 2>/dev/null \
+  bounded 3 gh api "$2" --paginate --slurp >"$dir/$1.json" 2>/dev/null \
     || { rm -f "$dir/$1.json"; touch "$dir/$1.failed"; }
 }
 fetch open "repos/$repo/pulls?state=open&per_page=11" &
@@ -85,20 +90,19 @@ fetch main "repos/$repo/branches/main" &
 fetch ci "repos/$repo/actions/workflows/ci.yml/runs?branch=main&event=push&per_page=1" &
 fetch icomments "repos/$repo/issues/comments?sort=created&direction=desc&per_page=100" &
 fetch rcomments "repos/$repo/pulls/comments?sort=created&direction=desc&per_page=100" &
-fetch dash "repos/$repo/issues/$provenance_issue" &
 wait
 
 for n in open closed main ci; do
   [ -e "$dir/$n.failed" ] && unavailable "gh api for $n failed or timed out"
 done
 
-jq -r --arg owner "$owner" '.[0:10][]
-  | select(type == "object" and (.user.login? // "") == $owner and (.number | type) == "number"
+jq -r --arg owner "$owner" --arg repo "$repo" '.[0:10][]
+  | select(type == "object" and (.user.login? == $owner or .head.repo.full_name? == $repo) and (.number | type) == "number"
            and ((.head.sha // "") | type == "string" and test("^[0-9a-f]{40}$")))
   | "\(.number) \(.head.sha)"' "$dir/open.json" >"$dir/heads" 2>/dev/null || : >"$dir/heads"
 main_sha=$(jq -r '.commit.sha // empty' "$dir/main.json" 2>/dev/null)
 provenance=null provenance_hold=main-tool-unavailable tool_bin=''
-if [[ $main_sha =~ ^[0-9a-f]{40}$ ]] && [ ! -e "$dir/dash.failed" ]; then
+if [[ $main_sha =~ ^[0-9a-f]{40}$ ]]; then
   # shellcheck source-path=SCRIPTDIR source=../scripts/lib/main-tool.sh
   if . "$hook_dir/../scripts/lib/main-tool.sh" 2>"$dir/tool.err"; then
     tool_dir=$(main_tool_dir) || tool_dir=''
@@ -110,8 +114,6 @@ if [[ $main_sha =~ ^[0-9a-f]{40}$ ]] && [ ! -e "$dir/dash.failed" ]; then
       fi
     fi
   fi
-elif [ -e "$dir/dash.failed" ]; then
-  provenance_hold='source-unavailable'
 else
   provenance_hold=main-unavailable
 fi
@@ -145,10 +147,10 @@ provenance_output_ok() {
 provenance_read() {
   local mode=$1 status=0
   if [ "$mode" = candidates ]; then
-    (cd "$proj" && timeout -k "$provenance_kill_s" "$candidates_timeout_s" "$tool_bin" \
-      provenance candidates "$dir" "$repo" "$owner") >"$dir/provenance.json" 2>"$dir/provenance.err" || status=$?
+    (cd "$proj" && bounded 1 "$tool_bin" \
+      provenance candidates "$dir" "$repo" "$owner" "$main_sha") >"$dir/provenance.json" 2>"$dir/provenance.err" || status=$?
   else
-    (cd "$proj" && timeout -k "$provenance_kill_s" "$carry_timeout_s" "$tool_bin" \
+    (cd "$proj" && bounded 3 "$tool_bin" \
       provenance hook "$dir" "$repo" "$owner" "$main_sha") >"$dir/provenance.json" 2>"$dir/provenance.err" || status=$?
   fi
   if [ "$status" != 0 ]; then
@@ -173,16 +175,52 @@ provenance_read() {
   if [ "$mode" = candidates ]; then cp "$dir/provenance.json" "$dir/provenance-candidates.json"; fi
 }
 
+reader="$dir/reader"
+copy_readers() {
+  mkdir -p "$reader/gate" "$reader/.lake/build/bin" || return 1
+  ln -s "$tool_bin" "$reader/.lake/build/bin/mitos-gate" || return 1
+  local name
+  for name in read-review-route.sh land_current_review.py land_capture.py review_receipts.py; do
+    git -C "$proj" --no-replace-objects cat-file blob "$main_sha:gate/$name" >"$reader/gate/$name" 2>/dev/null || return 1
+  done
+}
+if [ -z "$provenance_hold" ] && [ -s "$dir/heads" ]; then
+  copy_readers || provenance_hold=main-tool-unavailable
+fi
+while read -r n sha; do
+  fetch "gate-$n" "repos/$repo/commits/$sha/check-runs?check_name=gate&per_page=30" &
+  [ -z "$provenance_hold" ] || continue
+  (bounded 3 bash "$reader/gate/read-review-route.sh" "$tool_bin" "$repo" "$n" "$sha" "$main_sha" "$dir" \
+     >"$dir/route-$n" 2>/dev/null || rm -f "$dir/route-$n") &
+done <"$dir/heads"
+wait
+need_legacy=false
+while read -r n sha; do
+  if [ -f "$dir/review-files-$n.json" ]; then
+    jq -ce 'if type == "array" and all(.[]; type == "array") then [.[][]] else error("bad pages") end' \
+      "$dir/review-files-$n.json" >"$dir/files-$n.json" 2>/dev/null || touch "$dir/files-$n.failed"
+  fi
+  [ -f "$dir/route-$n" ] || continue
+  case $(<"$dir/route-$n") in
+    protected)
+      if jq -e --argjson n "$n" --arg o "$owner" 'any(.[]; .number == $n and .user.login == $o)' \
+        "$dir/open.json" >/dev/null 2>&1; then need_legacy=true; fi ;;
+    ordinary)
+      (bounded 3 python3 -IB "$reader/gate/land_current_review.py" "$repo" "$n" "$sha" "$main_sha" \
+          >"$dir/review-observed-$n.part" 2>/dev/null &&
+        mv "$dir/review-observed-$n.part" "$dir/review-observed-$n.json") & ;;
+  esac
+done <"$dir/heads"
+if [ "$need_legacy" = true ]; then fetch dash "repos/$repo/issues/$provenance_issue" & fi
+wait
 if [ -z "$provenance_hold" ]; then provenance_read candidates || :; fi
 
 : >"$dir/full_thread_prs"
 while read -r n sha; do
-  fetch "gate-$n" "repos/$repo/commits/$sha/check-runs?check_name=gate&per_page=30" &
-  fetch "files-$n" "repos/$repo/pulls/$n/files?per_page=$files_per_page" &
   candidate=$(jq -r --arg n "$n" '.[$n].candidate // false' <<<"$provenance" 2>/dev/null)
   if [ "$candidate" = true ]; then
     echo "$n" >>"$dir/full_thread_prs"
-    fetch "pull-$n" "repos/$repo/pulls/$n" &
+    ln "$dir/review-after-$n.json" "$dir/pull-$n.json" 2>/dev/null || touch "$dir/pull-$n.failed"
     fetch "opener-$n" "repos/$repo/issues/$n" &
     fetch_all_pages "thread-ic-$n" "repos/$repo/issues/$n/comments?per_page=100" &
     fetch_all_pages "thread-rc-$n" "repos/$repo/pulls/$n/comments?per_page=100" &
@@ -247,7 +285,7 @@ while read -r n sha; do
       | if type == "string" then gsub("[^a-z_]"; "_") | .[0:20] else error("bad conclusion") end' \
       "$dir/gate-$n.json" 2>/dev/null) || gate='?'
   fi
-  if [ ! -e "$dir/files-$n.failed" ]; then
+  if [ -f "$dir/files-$n.json" ] && [ ! -e "$dir/files-$n.failed" ]; then
     user_kept=$(jq -r --argjson files_per_page "$files_per_page" '
       def trust_critical: test("^(gate/|eval/cheats/|\\.github/|core/Mitos/Core/|core/Challenge/)")
         or IN("lean-toolchain", "lakefile.toml", "core/lakefile.toml", "lake-manifest.json", "core/lake-manifest.json", "core/Mitos/Core.lean", "core/comparator.json")

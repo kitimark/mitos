@@ -139,6 +139,7 @@ def unmetText : Unmet → String
   | .entry => "no provenance entry for the author (provenance admission incomplete)"
   | .author => "a recorded author that does not cover this head (provenance admission incomplete)"
   | .verdict => "verdicts short of the reviewer requirements (provenance admission incomplete)"
+  | .review why => why.name
 
 def clauseTextWith (n : Option Note) : Clause → String
   | .rest =>
@@ -564,7 +565,10 @@ theorem eachUnmetPartHasItsWords :
        "unread provenance (provenance admission incomplete)",
        "no provenance entry for the author (provenance admission incomplete)",
        "a recorded author that does not cover this head (provenance admission incomplete)",
-       "verdicts short of the reviewer requirements (provenance admission incomplete)"] := by
+       "verdicts short of the reviewer requirements (provenance admission incomplete)",
+       "review-route-unavailable", "review-history-unavailable", "adverse-fail-unresolved",
+       "adverse-hold-unresolved", "review-receipt-pending", "owner-capture-unavailable", "owner-hold",
+       "owner-command-stale-head", "creation-history-unavailable"] := by
   decide +kernel
 theorem eachReadHasTheNameSnapshotPrints :
     Unread.all.map (·.name) = ["protection", "stacks", "provenance-issue", "comments",

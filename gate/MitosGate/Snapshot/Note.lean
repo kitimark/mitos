@@ -18,15 +18,34 @@ def Unread.all : List Unread :=
   [.protection, .stacks, .provenanceIssue, .comments, .reviewComments, .reviews, .activity, .files,
    .checks]
 
+inductive ReviewHold where
+  | route | history | fail | hold | pendingReceipt | ownerCapture | ownerHold | staleHead | creationHistory
+  deriving DecidableEq
+
+def ReviewHold.all : List ReviewHold := [.route, .history, .fail, .hold, .pendingReceipt,
+  .ownerCapture, .ownerHold, .staleHead, .creationHistory]
+
+def ReviewHold.name : ReviewHold → String
+  | .route => "review-route-unavailable"
+  | .history => "review-history-unavailable"
+  | .fail => "adverse-fail-unresolved"
+  | .hold => "adverse-hold-unresolved"
+  | .pendingReceipt => "review-receipt-pending"
+  | .ownerCapture => "owner-capture-unavailable"
+  | .ownerHold => "owner-hold"
+  | .staleHead => "owner-command-stale-head"
+  | .creationHistory => "creation-history-unavailable"
+
 inductive Unmet
-  | footer | unanswered | label | provenance | entry | author | verdict
+  | footer | unanswered | label | provenance | entry | author | verdict | review (reason : ReviewHold)
   deriving DecidableEq
 
 def Unmet.name : Unmet → String
   | .footer => "footer" | .unanswered => "unanswered" | .label => "label"
-  | .provenance => "provenance" | .entry => "entry" | .author => "author" | .verdict => "verdict"
+  | .provenance => "provenance" | .entry => "entry" | .author => "author" | .verdict => "verdict" | .review why => why.name
 
-def Unmet.all : List Unmet := [.footer, .unanswered, .label, .provenance, .entry, .author, .verdict]
+def Unmet.all : List Unmet := [.footer, .unanswered, .label, .provenance, .entry, .author, .verdict] ++
+  ReviewHold.all.map .review
 
 def ownerWords : List OwnerWord := [.none, .held, .unnamed, .spoke, .stale, .stands]
 

@@ -35,6 +35,7 @@ EXPECTED_LAKE_JOBS = {
     ("ci.yml", "cheat-shard"),
     ("land.yml", "decide"),
     ("record.yml", "read"),
+    ("record.yml", "capture"),
     ("nightly.yml", "full"),
     ("nightly.yml", "diff"),
     ("nightly.yml", "canary"),

@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from email import policy
 from email.parser import BytesHeaderParser
 from pathlib import Path
+from urllib.parse import urlencode
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from review_receipts import (INPUT_LIMIT, SHA, EvidenceUnavailable, Response, ReviewReceipts,
@@ -22,8 +23,7 @@ MAIN = "refs/heads/main"
 WORKFLOW = ".github/workflows/record.yml"
 OPENING_FILE = "opening.json"
 OPENING_LIMIT = 2 * 1024 * 1024
-ARCHIVE_LIMIT = OPENING_LIMIT + 256 * 1024
-OWNER_COMMAND = re.compile(r"/land(?: [0-9a-f]{40} [1-9][0-9]*)?")
+OWNER_COMMAND = re.compile(r"/hold|/land(?: [0-9a-f]{40} [1-9][0-9]*)?")
 
 
 def decimal(text):
@@ -91,19 +91,25 @@ class Runner:
         return {"run_id": self.run_id, "revision": self.revision}
 
 
-def request(method, route, token, payload=None):
-    require(token, "missing workflow API token")
-    args = ["gh", "api", "--hostname", "github.com", "--include", "--method", method,
+def gh_bytes(method, route, token, options, payload, limit):
+    env = {"PATH": os.environ["PATH"], "GH_PROMPT_DISABLED": "1", "GH_NO_UPDATE_NOTIFIER": "1"}
+    if token:
+        env["GH_TOKEN"] = token
+    else:
+        require(method == "GET", "missing workflow API token")
+        env.update({key: os.environ[key] for key in ("HOME", "GH_CONFIG_DIR", "XDG_CONFIG_HOME") if key in os.environ})
+    args = ["gh", "api", "--hostname", "github.com", *options, "--method", method,
             "-H", "Cache-Control: no-cache", route.lstrip("/")]
     if payload is not None:
         args += ["--input", "-"]
     result = subprocess.run(args, input=encode(payload) if payload is not None else b"",
-                            capture_output=True, timeout=60, env={
-                                "PATH": os.environ["PATH"], "GH_TOKEN": token, "GH_PROMPT_DISABLED": "1",
-                                "GH_NO_UPDATE_NOTIFIER": "1",
-                            })
-    require(result.returncode == 0 and len(result.stdout) <= INPUT_LIMIT, "GitHub request failed")
-    parts = re.split(rb"\r?\n\r?\n", result.stdout, maxsplit=1)
+                            capture_output=True, timeout=60, env=env)
+    require(result.returncode == 0 and len(result.stdout) <= limit, "GitHub request failed")
+    return result.stdout
+
+
+def decode_response(data):
+    parts = re.split(rb"\r?\n\r?\n", data, maxsplit=1)
     require(len(parts) == 2, "unread GitHub response")
     headers, body = parts
     status, _, fields = headers.partition(b"\n")
@@ -113,37 +119,70 @@ def request(method, route, token, payload=None):
     return Response(int(matched[1]), json.loads(body), ", ".join(links))
 
 
-def opening_event(receipts, runner, ident, archive_path):
-    root = f"/repos/{runner.repository}/actions"
-    artifact = receipts.object_at(f"{root}/artifacts/{ident}")
+def request(method, route, token, payload=None):
+    require(token, "missing workflow API token")
+    return decode_response(gh_bytes(method, route, token, ["--include"], payload, INPUT_LIMIT))
+
+
+def read_request(route, token=None):
+    return decode_response(gh_bytes("GET", route, token, ["--include"], None, INPUT_LIMIT))
+
+
+def artifact_id(receipts, name):
+    query = urlencode({"name": name, "per_page": 2})
+    response = receipts.get(f"/repos/{receipts.repository}/actions/artifacts?{query}")
+    require(response.status == 200 and not response.link and type(response.body["total_count"]) is int
+            and response.body["total_count"] == 1
+            and isinstance(response.body["artifacts"], list) and len(response.body["artifacts"]) == 1,
+            "missing or ambiguous capture artifact")
+    item = response.body["artifacts"][0]
+    require(item["name"] == name and item["expired"] is False, "unavailable capture artifact")
+    return positive_id(item["id"])
+
+
+def download_zip(receipts, ident, limit, token=None):
+    return gh_bytes("GET", f"/repos/{receipts.repository}/actions/artifacts/{positive_id(ident)}/zip",
+                    token, [], None, limit)
+
+
+def archived_capture(receipts, ident, member, event_name, limit, read_zip):
+    root = f"/repos/{receipts.repository}/actions"
+    artifact = receipts.object_at(f"{root}/artifacts/{positive_id(ident)}")
     source = artifact["workflow_run"]
     run_id = positive_id(source["id"])
     run = receipts.object_at(f"{root}/runs/{run_id}")
     revision = source["head_sha"]
+    repository = (receipts.repository, receipts.repository_id)
     require(positive_id(artifact["id"]) == ident and artifact["expired"] is False
-            and positive_id(source["repository_id"]) == runner.repository_id
-            and positive_id(source["head_repository_id"]) == runner.repository_id
-            and source["head_branch"] == "main" and SHA.fullmatch(revision)
+            and positive_id(source["repository_id"]) == receipts.repository_id
+            and positive_id(source["head_repository_id"]) == receipts.repository_id
+            and source["head_branch"] == "main" and SHA.fullmatch(revision) and revision != "0" * 40
             and positive_id(run["id"]) == run_id and positive_id(run["run_attempt"]) == 1
-            and run["path"] == WORKFLOW and run["event"] == "pull_request_target"
+            and run["path"] == WORKFLOW and run["event"] == event_name
             and run["head_branch"] == "main" and run["head_sha"] == revision
             and run["status"] == "completed" and run["conclusion"] == "success"
-            and repository_key(run["repository"]) == (runner.repository, runner.repository_id)
-            and repository_key(run["head_repository"]) == (runner.repository, runner.repository_id),
-            "untrusted opening artifact source")
-    archive = read_bytes(archive_path, ARCHIVE_LIMIT)
-    require(artifact["digest"] == "sha256:" + hashlib.sha256(archive).hexdigest(),
-            "opening artifact digest mismatch")
+            and repository_key(run["repository"]) == repository
+            and repository_key(run["head_repository"]) == repository, "untrusted capture artifact source")
+    max_archive = limit + 256 * 1024
+    require(positive_id(artifact["size_in_bytes"]) <= max_archive, "capture archive exceeds size bound")
+    archive = read_zip(ident, max_archive)
+    require(len(archive) <= max_archive and artifact["digest"] == "sha256:" + hashlib.sha256(archive).hexdigest(),
+            "capture artifact digest mismatch")
     with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
         entries = bundle.infolist()
-        require(len(entries) == 1 and entries[0].filename == OPENING_FILE
-                and entries[0].file_size <= OPENING_LIMIT, "invalid opening artifact contents")
+        require(len(entries) == 1 and entries[0].filename == member
+                and entries[0].file_size <= limit, "invalid capture artifact contents")
         saved = json.loads(bundle.read(entries[0]))
-    require(saved["source"] == {"run_id": run_id, "revision": revision}, "opening capture source mismatch")
+    require(saved["source"] == {"run_id": run_id, "revision": revision}, "capture source mismatch")
+    return artifact["name"], saved
+
+
+def opening_event(receipts, runner, ident, read_zip):
+    name, saved = archived_capture(receipts, ident, OPENING_FILE, "pull_request_target", OPENING_LIMIT, read_zip)
     opening = saved["event"]
     runner.check_event(opening)
     opened = receipts.opening(opening)
-    require(artifact["name"] == f"land-opening-{opened.number}", "opening artifact name mismatch")
+    require(name == f"land-opening-{opened.number}", "opening artifact name mismatch")
     return opening
 
 
@@ -186,6 +225,7 @@ def main():
     parser = argparse.ArgumentParser()
     commands = parser.add_subparsers(dest="mode", required=True)
     commands.add_parser("opening").add_argument("output", type=Path)
+    commands.add_parser("created").add_argument("output", type=Path)
     for mode in ("review", "owner"):
         command = commands.add_parser(mode)
         command.add_argument("artifact_id")
@@ -204,23 +244,36 @@ def main():
             save(args.output, {"source": runner.source(), "event": event}, OPENING_LIMIT)
             return 0
 
-        if args.mode == "owner":
+        mode = args.mode
+        if mode == "created":
+            body = event["comment"]["body"]
+            mode = "review" if body.startswith("~~~mitos-review\n") else "owner"
+        if mode == "owner":
             app = (env["LAND_OWNER_APP_SLUG"], decimal(env["LAND_OWNER_APP_ID"]))
             require(re.fullmatch(r"[a-z0-9-]+", app[0]), "invalid owner channel configuration")
         receipts = ReviewReceipts(runner.repository, runner.repository_id, decimal(env["LAND_RECEIPT_BOT_ID"]),
                                   lambda route: request("GET", route, env["GH_TOKEN"]))
-        artifact_id = decimal(args.artifact_id)
-        opening = opening_event(receipts, runner, artifact_id, args.archive)
-        if args.mode == "review":
+        if args.mode == "created":
+            number = positive_id(event["issue"]["number"])
+            ident = artifact_id(receipts, f"land-opening-{number}")
+            opening = opening_event(receipts, runner, ident,
+                                    lambda key, limit: download_zip(receipts, key, limit, env["GH_TOKEN"]))
+        else:
+            ident = decimal(args.artifact_id)
+            opening = opening_event(receipts, runner, ident, lambda _, limit: read_bytes(args.archive, limit))
+        if mode == "review":
             result = receipts.record(opening, event, lambda route, payload: request(
                 "POST", route, env["RECORD_APP_TOKEN"], payload))
+            if args.mode == "created":
+                result = {"version": 1, "source": runner.source(), "opening_artifact_id": ident,
+                          "event": event, "observed_receipts": result}
         else:
-            result = owner_capture(receipts, runner, opening, artifact_id, event, app)
+            result = owner_capture(receipts, runner, opening, ident, event, app)
         save(args.output, result)
         return 0
     except EvidenceUnavailable as error:
         print(f"Land capture refused: {error}", file=sys.stderr)
-    except (KeyError, TypeError, ValueError, OSError, subprocess.SubprocessError, zipfile.BadZipFile):
+    except (KeyError, TypeError, ValueError, OSError, subprocess.SubprocessError, zipfile.BadZipFile, RecursionError):
         print("Land capture refused: unavailable input or transport", file=sys.stderr)
     return 1
 

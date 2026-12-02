@@ -28,14 +28,14 @@ does not attest current tip or bucket order.
 
 The offline integration test goes from synthetic status and comment lists through the actual
 receipt fold, binding and recheck, and compares the resulting decisions to the existing 12
-expectations. It exercises one decision projection. The workflow and hook are cutover callers
-still to be wired against authenticated inputs.
+expectations. It exercises one decision projection. See [the ordinary cutover](819-ordinary-cutover.md)
+for the workflow and hook integration and outstanding production evidence.
 
-## Release blockers
+## Conditions identified at the admission preparation stage
 
 1. **Verify the producer and capture.** The merged receipt transport has injected callbacks and
-   requires original authenticated opening and publication deliveries. The deployed legacy
-   `record` workflow does not capture opening events or use the new transport. Establish the
+   requires original authenticated opening and publication deliveries. The legacy `record`
+   workflow at this stage had no opening or receipt capture. Verify the coordinated workflow's
    trusted event source and original owner-action capture, persist the frozen binding, and verify
    the configured app's authentic receipt write and exact readback using owner-authorized evidence.
    Resolve completeness, late and missing deliveries, and independent reviewer attestation.

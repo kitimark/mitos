@@ -30,8 +30,10 @@ def usage : String := s!"usage:
   mitos-gate review witness FILE               preview a receipt from saved creation evidence
   mitos-gate review creation-head FILE         resolve a saved PR head at an observed timestamp
   mitos-gate review fold REPO PR BOT_ID FILE    read saved receipt history and review comments
+  mitos-gate review-route REPO PR HEAD MAIN BEFORE FILE_PAGES AFTER
+                                                 classify an exact-head path read
   mitos-gate provenance render <repo> <file>     render the canonical versioned publication block
-  mitos-gate provenance candidates <dir> <repo> <owner>
+  mitos-gate provenance candidates <dir> <repo> <owner> <main>
                                                  identify structured-source entries needing final reads
   mitos-gate provenance hook <dir> <repo> <owner> <main>
                                                  shared provenance admission, using only local git objects
@@ -279,6 +281,7 @@ def cli (args : List String) : IO UInt32 := do
   | "land-answers" :: rest => LandCli.answersCli rest usage
   | "land-closes" :: rest => LandClosesCli.cli rest usage
   | "speech" :: rest => SpeechCli.cli rest usage
+  | "review-route" :: rest => SnapshotCli.routeCli rest
   | "snapshot" :: rest => SnapshotCli.cli rest usage
   | "shadow" :: rest => ShadowCli.cli rest usage
   | "workflow" :: rest => WorkflowCli.cli rest usage

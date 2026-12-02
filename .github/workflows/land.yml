@@ -46,6 +46,7 @@ jobs:
       pull-requests: read
       issues: read
       checks: read
+      statuses: read
       actions: read
     env:
       LAND_PROVENANCE_ISSUE: 586
@@ -87,6 +88,9 @@ jobs:
         id: decide
         env:
           GH_TOKEN: ${{ github.token }}
+          LAND_RECEIPT_BOT_ID: ${{ vars.LAND_RECEIPT_BOT_ID }}
+          LAND_OWNER_APP_SLUG: ${{ vars.LAND_OWNER_APP_SLUG }}
+          LAND_OWNER_APP_ID: ${{ vars.LAND_OWNER_APP_ID }}
           LAND_T0: ${{ steps.t0.outputs.at }}
           LAND_EVENT: ${{ github.event_name }}
           LAND_EVENT_HEAD: ${{ github.event.workflow_run.head_sha }}

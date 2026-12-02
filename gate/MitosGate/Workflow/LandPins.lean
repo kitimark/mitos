@@ -99,7 +99,7 @@ private def decideJob (d : Doc) : Bool :=
     ["pr", "head", "approval", "digest", "requires_spec", "answers", "closes", "plan"].map fun name =>
       (name, .text ("${{ steps.decide.outputs." ++ name ++ " }}")))) &&
   nodeAt d (jp "decide" [.key "permissions"])
-    (permissions ["contents", "pull-requests", "issues", "checks", "actions"]) &&
+    (permissions ["contents", "pull-requests", "issues", "checks", "statuses", "actions"]) &&
   keyless d "decide" &&
   forbidden d "decide" ["write", "environment", "github-app-token", "app-id", "private-key", "id-token"] &&
   (match seqAt? d (jp "decide" [.key "steps"]) with
@@ -121,6 +121,9 @@ private def decideJob (d : Doc) : Bool :=
   nodeAt d (sp "decide" 7) (.map [
     ("name", .text "Decide"), ("id", .text "decide"),
     ("env", .map [("GH_TOKEN", .text "${{ github.token }}"),
+      ("LAND_RECEIPT_BOT_ID", .text "${{ vars.LAND_RECEIPT_BOT_ID }}"),
+      ("LAND_OWNER_APP_SLUG", .text "${{ vars.LAND_OWNER_APP_SLUG }}"),
+      ("LAND_OWNER_APP_ID", .text "${{ vars.LAND_OWNER_APP_ID }}"),
       ("LAND_T0", .text "${{ steps.t0.outputs.at }}"),
       ("LAND_EVENT", .text "${{ github.event_name }}"),
       ("LAND_EVENT_HEAD", .text "${{ github.event.workflow_run.head_sha }}"),

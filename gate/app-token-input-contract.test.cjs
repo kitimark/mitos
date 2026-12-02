@@ -99,5 +99,6 @@ async function checkCaller([file, job, index, expected], inherited = {}) {
     await checkCaller(caller, { INPUT_PERMISSION_ADMINISTRATION: 'write', INPUT_PERMISSION_CONTENTS: 'write' });
   }
   await checkCaller(['record.yml', 'write', 1, { statuses: 'write' }]);
-  console.log('7 bundled permission-map controls passed (offline stubs; dependency initialization excluded)');
+  await checkCaller(['record.yml', 'capture', 3, { statuses: 'write' }]);
+  console.log('8 bundled permission-map controls passed (offline stubs; dependency initialization excluded)');
 })().catch(error => { console.error(error); process.exitCode = 1; });

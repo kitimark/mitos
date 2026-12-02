@@ -14,13 +14,15 @@ creation-head resolution. Use the existing GitHub CLI and standard Python librar
 artifact digest verification and write-once files. Use the pinned upload-artifact action at
 cutover.
 
-The trusted entry point is `python3 -IB gate/land_capture.py`. It is staged without a workflow
-caller. Run it from the reviewed default-branch checkout with an original first-attempt GitHub
-runner event. The runner environment, executable path, output directory and configuration are
-trusted job inputs. The script accepts these forms.
+The trusted entry point is `python3 -IB gate/land_capture.py`. The original preparation staged
+the CLI. The coordinated reader change calls it from the pinned default-branch checkout in
+`record.yml`, with an original first-attempt GitHub runner event. The runner environment,
+executable path, output directory and configuration are trusted job inputs. The workflow uses
+`created` to locate the opening archive for the delivered conversation comment. The individual
+capture commands are also available.
 
 - `opening <dir>/opening.json` captures a same-repository PR's original opening delivery.
-  In the cutover, the existing record workflow would publish this file as the one member of
+  The record workflow publishes this file as the one member of
   the pinned action's `land-opening-<PR>` artifact. Both sides cap the serialized JSON
   member at 2 MiB. The archive reader reserves another 256 KiB for the ZIP container.
 - `review <opening-artifact-id> <original-zip> <output.json>` authenticates the opening archive

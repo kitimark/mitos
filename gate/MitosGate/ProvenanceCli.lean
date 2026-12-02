@@ -11,19 +11,11 @@ private def read (dir : System.FilePath) (name : String) : IO (Option Json) := d
   if ← (dir / (name ++ ".failed")).pathExists then return none
   load dir name
 
-private def inputs (dir : System.FilePath) (repo owner : String) :
-    IO (Except String (List Snapshot.Pull × List Provenance.PullRecord)) := do
-  let some issue ← read dir "dash" | return .error "provenance issue unavailable"
-  let some body := SnapshotCli.provenanceIssueOf owner issue | return .error "provenance issue refused"
-  let .ok facts := Provenance.decode repo body | return .error "source refused"
-  let some openJ ← read dir "open" | return .error "open pulls unavailable"
-  let some all := arr openJ | return .error "open pulls malformed"
-  unless all.length ≤ 11 do return .error "open pulls exceed bound"
-  let selected := (all.take 10).filter (fun j => SnapshotCli.login "user" j == some owner)
-  let some pulls := selected.mapM SnapshotCli.pull | return .error "open pulls malformed"
-  unless (pulls.map (·.number)).eraseDups.length == pulls.length do
-    return .error "open pulls duplicated"
-  return .ok (pulls, facts)
+private def protectedRecords (dir : System.FilePath) (repo owner : String) :
+    IO (Option (List Provenance.PullRecord)) := do
+  let some issue ← read dir "dash" | return none
+  let some body := SnapshotCli.provenanceIssueOf owner issue | return none
+  return (Provenance.decode repo body).toOption
 
 private def value (head : Sha) (candidate eligible : Bool) (reason : String) : Json :=
   Json.mkObj [("head", .str head), ("candidate", .bool candidate), ("eligible", .bool eligible),
@@ -45,13 +37,7 @@ private def localId (main head : Sha) : IO (Option String) := do
   catch _ => return none
 
 private def finalValue (dir : System.FilePath) (owner : String) (main : Sha) (p : Snapshot.Pull)
-    (e : Provenance.PullRecord) : IO Json := do
-  let some filesJ ← read dir s!"files-{p.number}"
-    | return value p.head true false "input-unavailable"
-  let some fs := arr filesJ | return value p.head true false "input-unavailable"
-  unless fs.length < 100 do return value p.head true false "input-unavailable"
-  let some paths := SnapshotCli.filesOf (.arr #[filesJ])
-    | return value p.head true false "input-unavailable"
+    (paths : List String) (e : Provenance.PullRecord) : IO Json := do
   let some activityJ ← read dir s!"activity-{p.number}"
     | return value p.head true false "input-unavailable"
   let some pushes := (SnapshotCli.activityOf activityJ).filter (Snapshot.pushesOk p.head)
@@ -75,31 +61,52 @@ private def finalValue (dir : System.FilePath) (owner : String) (main : Sha) (p 
   let eligible := Provenance.admitted (observation p paths pushes ids) f p.labels
   return value p.head true eligible (if eligible then "provenance-ready" else "provenance-incomplete")
 
-private def run (dir : System.FilePath) (repo owner : String) (main : Option Sha) : IO UInt32 := do
-  let .ok (pulls, facts) ← inputs dir repo owner | do
-    IO.eprintln "provenance: source or routes refused"
-    return 1
-  if let some sha := main then
-    unless Speech.isSha sha.toList && (← SnapshotCli.has sha) do
-      IO.eprintln "provenance: local main unavailable"
-      return 1
+private def run (dir : System.FilePath) (repo owner : String) (main : Sha)
+    (candidates : Bool) : IO UInt32 := do
+  let some all := (← read dir "open").bind arr | return 1
+  unless all.length ≤ 11 && Speech.isSha main.toList do return 1
   let mut out := []
-  for p in pulls do
-    let v ← match facts.find? (·.number == p.number) with
-      | none => pure (value p.head false false "source-pending")
-      | some f =>
-        if f.verdicts.isEmpty then pure (value p.head false false "source-pending")
-        else match main with
-          | none => pure (value p.head true false "source-pending")
-          | some sha => finalValue dir owner sha p f
-    out := (toString p.number, v) :: out
+  let mut facts : Option (Option (List Provenance.PullRecord)) := none
+  for raw in all.take 10 do
+    let headRepo := (field "head" raw).bind (field "repo") >>= str "full_name"
+    unless SnapshotCli.login "user" raw == some owner || headRepo == some repo do continue
+    let some p := SnapshotCli.pull raw | return 1
+    let key := toString p.number
+    if out.any (fun row : String × Json => row.1 == key) then return 1
+    let route ← SnapshotCli.reviewRoute dir repo p.number p.head main
+    let v ← match route with
+      | .ordinary .. => do
+        let why ← SnapshotCli.reviewHold dir repo p main
+        pure (value p.head false false why.name)
+      | .unavailable => pure (value p.head false false Snapshot.ReviewHold.route.name)
+      | .legacy paths labels count => do
+        if SnapshotCli.login "user" raw != some owner then
+          pure (value p.head false false "source-pending")
+        else
+          if facts.isNone then facts := some (← protectedRecords dir repo owner)
+          match facts.join with
+          | none => pure (value p.head false false "source-unavailable")
+          | some records =>
+            match records.find? (·.number == p.number) with
+            | none => pure (value p.head false false "source-pending")
+            | some entry =>
+              if entry.verdicts.isEmpty then pure (value p.head false false "source-pending")
+              else if candidates then pure (value p.head true false "source-pending")
+              else if 100 ≤ count then pure (value p.head true false "input-unavailable")
+              else if !(← SnapshotCli.has main) then pure (value p.head true false "local-content-unavailable")
+              else finalValue dir owner main { p with labels } paths entry
+    out := (key, v) :: out
   IO.println (Json.mkObj out.reverse).compress
   return 0
 
 def cli (args : List String) (usage : String) : IO UInt32 := do
   match args with
-  | ["candidates", dir, repo, owner] => run dir repo owner none
-  | ["hook", dir, repo, owner, main] => run dir repo owner (some main)
+  | ["candidates", dir, repo, owner, main] => run dir repo owner main true
+  | ["candidates", dir, repo, owner] =>
+    let some j ← read dir "main" | return 1
+    let some main := (field "commit" j).bind (str "sha") | return 1
+    run dir repo owner main true
+  | ["hook", dir, repo, owner, main] => run dir repo owner main false
   | ["render", repo, file] =>
     let payload := (← IO.FS.readFile file).trimAscii.toString
     let .ok j := Json.parse payload | do
