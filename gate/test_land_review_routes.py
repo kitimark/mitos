@@ -32,8 +32,9 @@ from urllib.parse import unquote
 
 args = sys.argv[1:]
 root = Path(__file__).resolve().parents[1]
-if (args[0] != "api" or set(args) & {"-X", "--input"} or
-        "--method" in args and args[args.index("--method") + 1] != "GET"):
+options = {"--hostname", "--include", "--method", "-H", "--paginate", "--slurp", "--jq"}
+if (args[0] != "api" or any(arg.startswith("-") and arg not in options for arg in args) or
+        any(args[i + 1:i + 2] != ["GET"] for i, arg in enumerate(args) if arg == "--method")):
     (root / "attempted-write").write_text("unexpected gh invocation")
     sys.exit(2)
 route = unquote(next(a for a in args if a.startswith(("repos/", "users/")) or a == "rate_limit"))
@@ -518,6 +519,14 @@ class ConsumerRoutes(unittest.TestCase):
         self.compare("adverse-fail-unresolved")
         self.preflight(decided, "late-adverse", False)
 
+    def test_offline_gh_rejects_implicit_and_explicit_writes(self):
+        for flags in (["-f", "test=value"], ["--field=test=value"], ["--method", "POST"], ["-XPUT"]):
+            with self.subTest(flags=flags):
+                run = subprocess.run(["gh", "api", PREFIX, *flags], cwd=self.repo, env=self.env)
+                self.assertNotEqual(run.returncode, 0)
+                self.assertTrue((self.root / "attempted-write").exists())
+                (self.root / "attempted-write").unlink()
+
     def test_final_merge_rechecks_inputs_after_selecting_the_front(self):
         api, receipts = self.original_approval("/land")
         self.install_ci()
@@ -538,9 +547,12 @@ class ConsumerRoutes(unittest.TestCase):
                 self.assertTrue(marker.exists())
 
         final("unchanged", expected, True)
+        calls = (self.root / "calls").read_text().splitlines()
+        pull_read = (PREFIX + "/pulls/7", calls.count(PREFIX + "/pulls/7"))
         for label, route, alter in (
             ("new-required-app", "/branches/main/protection",
              lambda row: row["required_status_checks"]["checks"][0].update(app_id=991)),
+            ("admins-off", "/branches/main/protection", lambda row: row["enforce_admins"].update(enabled=False)),
             ("check-pending", f"/commits/{self.head}/check-runs?check_name=gate&filter=all&per_page=100",
              lambda row: row["check_runs"][0].update(status="in_progress", conclusion=None)),
             ("wrong-tested-base", "/actions/runs/701",
@@ -554,7 +566,10 @@ class ConsumerRoutes(unittest.TestCase):
         ):
             rows = copy.deepcopy(expected)
             alter(rows[PREFIX + route])
-            final(label, rows, switch=policy_read if route.endswith("/protection") else late_read)
+            switch = policy_read if route.endswith("/protection") else late_read
+            if route == "/pulls/7":
+                switch = pull_read
+            final(label, rows, switch=switch)
         for label, route in (("protection-unread", "/branches/main/protection"),
                              ("jobs-unread", "/actions/runs/701/attempts/1/jobs?per_page=100"),
                              ("open-unread", "/pulls?state=open&per_page=100")):
@@ -853,7 +868,37 @@ class ConsumerRoutes(unittest.TestCase):
         final_record = self.root / "fifo-front-waiting-again/final/record.json"
         self.assertEqual(json.loads(final_record.read_text())["outcome"]["decision"]["next"], 8)
         (self.root / "final-reads").unlink()
+        baseline = json.loads((self.root / "responses").read_text())
+        open_route = PREFIX + "/pulls?state=open&per_page=100"
+        later_inventory = dict(baseline, **{open_route: [following]})
+        (self.root / "after-decision").write_text(json.dumps(later_inventory))
+        self.preflight(next_pr, "fifo-inventory-moved-between-scans", False, merge_only=True)
+        final_record = self.root / "fifo-inventory-moved-between-scans/final/record.json"
+        self.assertEqual(json.loads(final_record.read_text())["outcome"]["decision"]["next"], 7)
+        (self.root / "final-reads").unlink()
         switch.unlink()
+        for label, route, reason in (
+            ("unread-history", "/actions/artifacts?name=land-opening-8&per_page=2", "review-history-unavailable"),
+            ("stale-rest-base", "/pulls/8", "review-route-unavailable"),
+            ("unread-opener", "/issues/8", None),
+            ("invalid-reviews", "/pulls/8/reviews?per_page=100", None),
+        ):
+            with self.subTest(label=label):
+                rows = copy.deepcopy(baseline)
+                if label == "stale-rest-base":
+                    rows[PREFIX + route]["base"]["sha"] = self.head
+                elif label == "invalid-reviews":
+                    rows[PREFIX + route] = {"fixture_pages": [{"reviews": []}]}
+                else:
+                    del rows[PREFIX + route]
+                (self.root / "responses").write_text(json.dumps(rows))
+                self.preflight(next_pr, label, False, merge_only=True)
+                sample = json.loads((self.root / label / "record.json").read_text())["outcome"]
+                self.assertEqual(sample["decision"]["next"], 7)
+                if reason:
+                    note = next(row for row in sample["snapshot"]["notes"] if row["pr"] == 8)
+                    self.assertIn(reason, note["unmet"])
+        (self.root / "responses").write_text(json.dumps(baseline))
         check_turn("cancelled", "cancelled", 8, "rerun", "exact-head-ci-cancelled")
         check_turn("cancelled", "pending", 8, "idle", "exact-head-ci-pending", annotation_pages=None)
         check_turn("cancelled", "pending", 8, "idle", "exact-head-ci-pending", annotation_pages=[])
