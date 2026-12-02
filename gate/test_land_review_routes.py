@@ -713,23 +713,25 @@ class ConsumerRoutes(unittest.TestCase):
         cancelled_by_owner = {"message": "The run was canceled by @example."}
 
         def check_turn(conclusion, gate, front, action, reason, *, attempt=1, workflow="ci",
-                       run_conclusion=None, failed_ancillary=False, annotation_pages=((cancelled_by_owner,),)):
+                       run_conclusion=None, sibling=None, run_pr=None, annotation_pages=((cancelled_by_owner,),)):
             status = "in_progress" if conclusion is None else "completed"
             with self.subTest(conclusion=conclusion, attempt=attempt, workflow=workflow, run_conclusion=run_conclusion,
-                              annotation_pages=annotation_pages):
+                              sibling=sibling, run_pr=run_pr, annotation_pages=annotation_pages):
                 self.serial += 1
                 run_id, job_id = 801 + self.serial * 10, 802 + self.serial * 10
                 run = self.install_ci(run_id=run_id, job_id=job_id)
                 run.update(path=f".github/workflows/{workflow}.yml", status=status, conclusion=run_conclusion or conclusion,
                            run_attempt=attempt)
+                if run_pr is not None:
+                    run["pull_requests"][0].update(run_pr)
                 jobs_path = f"{PREFIX}/actions/runs/{run_id}/attempts"
                 jobs = self.receipt_data.pop(f"{jobs_path}/1/jobs?per_page=100")
                 self.receipt_data[f"{jobs_path}/{attempt}/jobs?per_page=100"] = jobs
                 checks = self.receipt_data[f"{PREFIX}/commits/{self.head}/check-runs?filter=all&per_page=100"]
                 for row in (jobs["jobs"][0], checks["check_runs"][0]):
                     row.update(status=status, conclusion=conclusion, run_attempt=attempt)
-                if failed_ancillary:
-                    jobs["jobs"].append(dict(jobs["jobs"][0], id=job_id + 1, name="lint", conclusion="failure"))
+                if sibling is not None:
+                    jobs["jobs"].append(dict(jobs["jobs"][0], id=job_id + 1, name="lint") | sibling)
                     jobs["total_count"] += 1
                 annotations = f"{PREFIX}/check-runs/{job_id}/annotations?per_page=100"
                 if annotation_pages is not None:
@@ -776,8 +778,17 @@ class ConsumerRoutes(unittest.TestCase):
         check_turn("timed_out", "failure", 7, "merge", "exact-head-ci-failed")
         check_turn("skipped", "skipped", 8, "idle", "exact-head-ci-skipped")
         check_turn("failure", "pending", 8, "idle", "exact-head-ci-pending", workflow="record")
-        check_turn("success", "failure", 7, "merge", "exact-head-ci-failed",
-                   run_conclusion="failure", failed_ancillary=True)
+        failed = {"conclusion": "failure"}
+        for gate in ("success", "skipped"):
+            check_turn(gate, "failure", 7, "merge", "exact-head-ci-failed", run_conclusion="failure", sibling=failed)
+        check_turn("skipped", "skipped", 8, "idle", "exact-head-ci-skipped", run_conclusion="failure")
+        for invalid in ({"id": None}, {"id": 0}, {"run_id": 701}, {"run_attempt": 2},
+                        {"head_sha": following["head"]["sha"]}, {"status": "in_progress", "conclusion": None}):
+            check_turn("skipped", "pending", 8, "idle", "exact-head-ci-pending",
+                       run_conclusion="failure", sibling=failed | invalid)
+        for wrong_pr in ({"number": 7}, {"base": {"ref": "main", "sha": self.head}}):
+            check_turn("skipped", "pending", 8, "idle", "exact-head-ci-pending",
+                       run_conclusion="failure", sibling=failed, run_pr=wrong_pr)
         check_turn("failure", "pending", 8, "idle", "exact-head-ci-pending", run_conclusion="unknown")
 
 
