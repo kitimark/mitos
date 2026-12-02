@@ -492,10 +492,10 @@ def ordinaryCi (dir : System.FilePath) (repo : String) (p : Pull) (main : Sha)
   let some result := str "conclusion" run | return .pending
   unless completedConclusion result && completedConclusion c.conclusion do return .pending
   let some jobs := (← load dir s!"ordinary-jobs-{k}").bind (ordinaryJobs runId attempt p.head c) | return .pending
-  unless jobs.all (completedConclusion ·.2) do return .pending
-  if c.conclusion == "success" && result != "success" then
-    if result == "failure" && jobs.any (·.2 == "failure") then return .failure
-    return .pending
+  unless jobs.all (fun job => 0 < job.1 && completedConclusion job.2) do return .pending
+  if result == "failure" && ["success", "skipped"].contains c.conclusion &&
+      jobs.any (fun job => job.1 != c.id && job.2 == "failure") then return .failure
+  if c.conclusion == "success" && result != "success" then return .pending
   if result == "success" && ["failure", "cancelled", "timed_out"].contains c.conclusion then return .pending
   let mut notes := #[]
   if result == "cancelled" && attempt < rerunLimit && ["failure", "cancelled"].contains c.conclusion then
