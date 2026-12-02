@@ -884,6 +884,7 @@ class ConsumerRoutes(unittest.TestCase):
         self.preflight(next_pr, "fifo-front-waiting-again", False, merge_only=True)
         final_record = self.root / "fifo-front-waiting-again/final/record.json"
         self.assertEqual(json.loads(final_record.read_text())["outcome"]["decision"]["next"], 8)
+        self.assertFalse((final_record.parent / "open-after.json").exists())
         (self.root / "final-reads").unlink()
         baseline = json.loads((self.root / "responses").read_text())
         open_route = PREFIX + "/pulls?state=open&per_page=100"
