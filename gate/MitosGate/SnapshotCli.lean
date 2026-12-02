@@ -501,8 +501,8 @@ def ordinaryCi (dir : System.FilePath) (repo : String) (p : Pull) (main : Sha)
   if result == "cancelled" && attempt < rerunLimit && ["failure", "cancelled"].contains c.conclusion then
     for (id, jc) in jobs do
       if jc == "cancelled" then
-        let some rows := (← load dir s!"ordinary-notes-{k}-{id}").bind pages | return .failure
-        let some ns := rows.mapM (fun row => (str "message" row).filter (!·.isEmpty)) | return .failure
+        let some rows := (← load dir s!"ordinary-notes-{k}-{id}").bind pages | return .pending
+        let some ns := rows.mapM (fun row => (str "message" row).filter (!·.isEmpty)) | return .pending
         notes := notes ++ ns.toArray
   return gateRead p.head [c] (some (.completed c.id p.head attempt result (jobs.map Prod.fst) notes.toList))
 

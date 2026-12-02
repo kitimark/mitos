@@ -280,7 +280,7 @@ obs='{pr: 7, updatable: true, enforced: true, head: $h, pushes: [], ids: [{sha: 
 defs='def record: {kind: "agentLand", who: {provider: "claude", name: "orchestrator"}, said: 800, about: $h};
   def owner_land(a): {kind: "ownerLand", said: 900, about: $h, approves: a};
   def kept: .prs[0].paths = [".claude/scripts/land.sh"];'
-snap() { jq -cn --arg h "$H" --arg r "$R" --arg o "$other" "$defs {prs: [$obs]} | ${1:-.}" >"$work/snapshot.json"; }
+snap() { jq -cn --arg h "$H" --arg r "$R" --arg o "$other" --arg main "$main_sha" "$defs {prs: [$obs]} | ${1:-.}" >"$work/snapshot.json"; }
 entered='.prs[0].words = [record]'
 
 fresh() {
@@ -494,6 +494,10 @@ rm -rf "$work/read"
 tree_fetch "$work/now" "$work/read" 43
 run 7
 is "what this tree's snapshot-fetch.sh writes reads the same again, so the record merges" "land #7: merged $h" "" 0 "$merge"
+check "the protected fetch reads the configured issue" "$(grep -cxF 'api repos/acme/widgets/issues/43' "$work/tree/calls")" 1
+check "the protected caller rereads the configured issue" "$(grep -cxF 'api repos/acme/widgets/issues/43' "$work/calls")" 1
+check "the configured issue replaces the default for both reads" \
+  "$(cat "$work/tree/calls" "$work/calls" | grep -Ec 'repos/acme/widgets/issues/586([/? ]|$)')" 0
 
 fresh
 now issue '.number = 586'
@@ -596,6 +600,19 @@ is "a cancelled gate re-runs the run the snapshot read" \
   "land #7: waiting: gate cancelled at $h, re-ran the failed jobs of run 901" "" 3 "$rerun"
 check "a cancelled gate: land is asked about a cancelled gate" "$(asked)" cancelled
 check "a cancelled gate: the calls are the read and the re-run" "$(calls)" 2
+fresh
+now pr '.labels = []'
+rm -rf "$work/read"
+tree_fetch "$work/now" "$work/read" 586
+snap '.main = $main | .prs[0] |= (del(.author) | .verdicts = [] | .delegates = [] |
+    .words = [owner_land(false)] | .gate = "cancelled") |
+  .ordinary = [{pr: 7, head: $h, base: $main, reviewedHead: $h, reviewedBase: $main,
+    owner: 450, review: 449, binding: ("a" * 64)}]'
+run_id '{"id":901}'
+run 7
+is "a cancelled ordinary gate waits without requesting a rerun" "land #7: waiting: gate cancelled at $h" "" 3
+check "the cancelled ordinary fetch and caller skip the provenance issue" \
+  "$(cat "$work/tree/calls" "$work/calls" | grep -Ec 'repos/acme/widgets/issues/(43|586)([/? ]|$)')" 0
 fresh
 snap ".prs[0].gate = \"cancelled\" | $entered"
 run 7

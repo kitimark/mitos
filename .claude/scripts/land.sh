@@ -213,7 +213,8 @@ case $(field kind) in
   awaitGate)
     head=$(field head) gate=$(obs gate)
     sha "$head" || die "the step names no full commit"
-    if [ "$gate" = cancelled ] && [ "$head" = "$at" ]; then
+    if [ "$gate" = cancelled ] && [ "$head" = "$at" ] &&
+      jq -e --argjson pr "$pr" 'all((.ordinary // [])[]; .pr != $pr)' "$w/input.json" >/dev/null; then
       rerun=$(cancelled_run) || die "cannot re-run the failed jobs of the cancelled gate"
       api -X POST "repos/$repo/actions/runs/$rerun/rerun-failed-jobs" >/dev/null \
         || die "cannot re-run the failed jobs of run $rerun"
