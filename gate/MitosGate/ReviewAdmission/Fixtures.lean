@@ -12,7 +12,6 @@ private def ownerId : CommentId := ⟨105, by decide⟩
 private def time : String := "2026-12-01T12:00:00Z"
 private def stamp : Nat := 20261201120000
 private def owner : AuthenticatedOwnerCommand pull := ⟨ownerId, stamp, .bare⟩
-private def eligible : Independence := fun _ => .eligible
 
 private def publication (result : String) : String :=
   let p : ReviewCli.Publication :=
@@ -32,6 +31,14 @@ private def status (id : Nat) (result state : String) : IO Json := do
     ("description", toJson description.compress), ("state", toJson state),
     ("url", toJson s!"https://api.github.com/repos/{pull.repo}/statuses/{head.val}"),
     ("target_url", toJson (Ledger.target pull.repo pull.number id)),
+    ("creator", Json.mkObj [("id", toJson (99 : Nat)), ("login", toJson Carry.updater)])]
+
+private def legacyStatus (fact : Ledger.Fact) : Json :=
+  let w := fact.write pull.repo
+  Json.mkObj [("id", toJson (fact.said + 2000)), ("context", toJson w.context),
+    ("description", toJson w.description), ("state", toJson w.state),
+    ("url", toJson s!"https://api.github.com/repos/{pull.repo}/statuses/{fact.head}"),
+    ("target_url", toJson w.target_url),
     ("creator", Json.mkObj [("id", toJson (99 : Nat)), ("login", toJson Carry.updater)])]
 
 private def folded (rows comments : Array Json) (coords : Pull := pull)
@@ -79,9 +86,53 @@ def cases : IO Json := do
   unless edited.reviews.any (fun r => r.receipt.result == "fail" && r.publication.isNone) &&
       deleted.reviews.any (fun r => r.receipt.result == "hold" && r.publication.isNone) do
     throw (IO.userError "adverse receipts disappeared")
-  let capture : AtCreation pull := ⟨ownerId, .allowed, some head, some before, eligible⟩
+  let reviewer : OwnerReview.PrincipalId := ⟨51, by decide⟩
+  let contributor : OwnerReview.PrincipalId := ⟨52, by decide⟩
+  let digest ← sha256 (publication "pass")
+  let attested : ReviewAttestation pull := ⟨⟨101, by decide⟩, head, ⟨reviewer, moved, digest⟩⟩
+  let participants : DiffParticipants pull := ⟨moved, head, [contributor], [attested]⟩
+  let original : OwnerPrefix pull := ⟨owner, some head, moved,
+    #[⟨101, ⟨head.val, "fixture-reviewer", "pass", 7, stamp, digest⟩, true⟩], some #[], some participants⟩
+  let capture : AtCreation pull := ⟨ownerId, .allowed, some head, some before, some original⟩
   let .ok frozen := bind (some owner) capture | throw (IO.userError "fixture binding refused")
-  let current : Current pull := ⟨head, some ownerId, some before, eligible, .clear, true, true⟩
+  let current : Current pull := ⟨moved, head, some ownerId, some before, some participants, some .clear, true, true⟩
+  let heldAgain ← folded #[hold, pass, later] #[posted, comment 110 (publication "pass")]
+  expectError (check frozen {current with history := some heldAgain})
+    .standingHold "later PASS from the same declared reviewer cleared an adverse receipt"
+  let originalFail := {original with receipts := edited.reviews.map fun r =>
+    (⟨r.id, r.receipt, r.publication.isSome⟩ : PrefixRow)}
+  expectError (bind (some owner) {capture with history := some edited, original := some originalFail})
+    .standingFail "an owner command bound despite an adverse receipt at creation"
+  let oldFail : Ledger.Fact := ⟨head.val, pull.number, 81,
+    .verdict "legacy-reviewer" "claude-opus-4-6" "xhigh" "fail"⟩
+  let oldHold := {oldFail with said := 82, claim := .word false}
+  let oldPass := {oldFail with said := 83, claim := .verdict "legacy-reviewer" "claude-opus-4-6" "xhigh" "pass"}
+  let old ← folded #[pass, legacyStatus oldPass, legacyStatus oldFail] #[posted]
+  unless old.legacy == #[oldFail, oldPass] do
+    throw (IO.userError "legacy receipt lost its original coordinates, giver or order")
+  expectError (check frozen {current with history := some old})
+    .standingFail "old witness FAIL released by a later legacy PASS"
+  let capturedOld := {original with legacy := some old.legacy}
+  expectError (bind (some owner) {capture with history := some old, original := some capturedOld})
+    .standingFail "legacy FAIL at owner command creation lost"
+  expectError (bind (some owner) {capture with original := some capturedOld})
+    .incompleteHistory "a subsequent read omitted the original legacy FAIL"
+  expectError (bind (some owner) {capture with original := some {original with legacy := none}})
+    .incompleteHistory "an original prefix without legacy receipts established coverage"
+  let oldWord ← folded #[pass, legacyStatus oldHold] #[posted]
+  expectError (check frozen {current with history := some oldWord})
+    .standingHold "legacy HOLD released after comment deletion"
+  let movedFact := {oldFail with head := moved.val}
+  let misplaced ← folded #[pass, legacyStatus movedFact] #[posted]
+  expectError (check frozen {current with history := some misplaced})
+    .unknownStanding "legacy status on the wrong commit supplied standing"
+  let unrelated ← folded #[pass, legacyStatus {oldFail with pr := pull.number + 1}] #[posted]
+  unless unrelated.legacy.isEmpty && !unrelated.legacyUnread do
+    throw (IO.userError "another PR's legacy status changed this PR's standing")
+  let conflicting ← folded #[pass, legacyStatus oldPass, legacyStatus {oldFail with said := oldPass.said}] #[posted]
+  unless conflicting.legacyUnread do throw (IO.userError "inconsistent original legacy order was accepted")
+  expectError (check frozen {current with history := some conflicting})
+    .standingFail "inconsistent legacy input hid an authenticated FAIL"
   let otherRepo ← folded #[] #[] ⟨"fixture/other", 17⟩
   let otherPull ← folded #[] #[] ⟨pull.repo, 18⟩
   let otherHead ← folded #[] #[] pull moved
@@ -91,15 +142,36 @@ def cases : IO Json := do
     expectError (check frozen { current with history := some unavailable })
       .unknownStanding "a fold for other coordinates supplied current history"
   let explicit := { owner with command := .explicit head ⟨101, by decide⟩ }
-  let .ok rebound := bind (some explicit) { capture with headAtCreation := none }
+  expectError (bind (some explicit) capture) .incompleteHistory "changed owner command reused a prefix"
+  expectError (bind (some owner) {capture with history := some after})
+    .incompleteHistory "a late read supplied the original prefix"
+  expectError (bind (some owner) {capture with original := some {original with receipts := #[]}})
+    .incompleteHistory "receipt missing from original owner prefix"
+  let absentAtCreation := {original with receipts := original.receipts.map ({· with publicationPresent := false})}
+  expectError (bind (some owner) {capture with original := some absentAtCreation})
+    .incompleteHistory "later publication presence replaced the original"
+  let explicitPrefix := {original with action := explicit, creationHead := none}
+  let .ok rebound := bind (some explicit) {capture with headAtCreation := none, original := some explicitPrefix}
     | throw (IO.userError "equivalent explicit binding was refused")
   unless rebound = frozen do
     throw (IO.userError "equivalent explicit binding changed the frozen coordinates")
-  expectError (bind (some owner) { capture with independence := fun _ => .unknown })
+  expectError (bind (some owner) { capture with original := some {original with participants := none} })
     .unresolvedReview "a publisher alone established independence"
+  for diff in [{participants with contributors := []}, {participants with reviews := [attested, attested]},
+      {participants with head := moved}, {participants with base := head},
+      {participants with reviews := [{attested with publication.bodyHash := "unrelated"}]}] do
+    expectError (bind (some owner) {capture with original := some {original with participants := some diff}})
+      .unresolvedReview "missing or inconsistent independent review evidence"
+  expectError (bind (some owner) {capture with original := some {original with participants := some {participants with contributors := [reviewer]}}})
+    .noEligibleReview "a contributor supplied the review"
+  expectError (check frozen {current with base := head})
+    .boundReviewUnavailable "a changed base kept the frozen reviewer"
+  let replacement := {attested with publication.reviewer := ⟨53, by decide⟩}
+  expectError (check frozen {current with participants := some {participants with reviews := [replacement]}})
+    .boundReviewUnavailable "a later reviewer replaced the original reviewer"
   expectError (check frozen { current with history := none })
     .unknownStanding "unread current history was treated as clear"
-  expectError (check frozen { current with independence := fun _ => .unknown })
+  expectError (check frozen { current with participants := none })
     .boundReviewUnavailable "current review independence was assumed"
   expectError (check frozen { current with activeOwnerComment := none })
     .inactiveOwnerCommand "the absent owner action was still active"
@@ -111,9 +183,9 @@ def cases : IO Json := do
     ("required-protection-pending", checked frozen { current with protectionsClear := false }),
     ("spec-path-needs-explicit-head", created { capture with barePolicy := .explicitHeadRequired } (some owner)),
     ("bound-publication-unavailable", checked frozen { current with history := some missing }),
-    ("standing-adverse-after-comment-edit", checked frozen { current with history := some edited, standingAdverse := .fail }),
-    ("standing-adverse-after-comment-deletion", checked frozen { current with history := some deleted, standingAdverse := .hold }),
-    ("unresolved-legacy-adverse", checked frozen { current with standingAdverse := .unknown }),
+    ("standing-adverse-after-comment-edit", checked frozen { current with history := some edited }),
+    ("standing-adverse-after-comment-deletion", checked frozen { current with history := some deleted }),
+    ("unresolved-legacy-adverse", checked frozen { current with migrationCoverage := none }),
     ("unreceipted-history", created { capture with history := some unreceipted } (some owner)),
     ("legacy-word-needs-fresh-authorization", created capture none)]
 

@@ -309,23 +309,45 @@ private def capturedOwner (pull : OwnerReview.Pull) (current : Sha) (j : Json) :
     | _ => none
   let owner : OwnerReview.AuthenticatedOwnerCommand pull := ⟨ownerId, created, command⟩
   let capture : ReviewAdmission.AtCreation pull :=
-    ⟨ownerId, .allowed, some observed, none, fun _ => .unknown⟩
+    ⟨ownerId, .allowed, some observed, none, none⟩
   match ReviewAdmission.bind (some owner) capture with
   | .error .incompleteHistory =>
     return if target.val == current then .creationHistory else .staleHead
   | _ => none
 
+private def archivedLegacy (repo : String) (pr botId : Nat) (owner : Json) :
+    IO (Option OwnerReview.Blocker) := do
+  let some heads := field "observed_legacy_heads" owner | return some .unknownStanding
+  let (some tip, some atCreation) := (str "observed_tip" owner, str "head_at_creation" owner)
+    | return some .unknownStanding
+  let raw := Json.mkObj [("heads", heads), ("comments", .arr #[])]
+  let .ok saved ← (ReviewCli.fold repo pr botId raw).run | return some .unknownStanding
+  unless saved.heads[0]? == some tip && saved.heads.contains atCreation && saved.reviews.isEmpty do
+    return some .unknownStanding
+  return ReviewAdmission.retained saved
+
 def reviewHold (dir : System.FilePath) (repo : String) (p : Pull) (main : Sha) : IO ReviewHold := do
   let some j ← load dir s!"review-observed-{p.number}" | return .history
   unless nat "v" j == some 1 && nat "pr" j == some p.number && str "repo" j == some repo &&
       str "head" j == some p.head && str "base" j == some main do return .history
-  let (some id, some evidence) := (nat "bot_id" j, field "evidence" j) | return .history
-  let .ok folded ← (ReviewCli.fold repo p.number id evidence).run | return .history
-  unless folded.heads[0]? == some p.head do return .history
-  let owner := (field "owner" j).bind (capturedOwner ⟨repo, p.number⟩ p.head)
+  let some id := (nat "bot_id" j).filter (0 < ·) | return .history
+  let ownerJ := field "owner" j
+  let owner := ownerJ.bind (capturedOwner ⟨repo, p.number⟩ p.head)
   if owner == some .ownerHold then return .ownerHold
-  if folded.reviews.any (fun row => row.receipt.result == "fail") then return .fail
-  if folded.reviews.any (fun row => row.receipt.result == "hold") then return .hold
+  let old ← match owner, ownerJ with
+    | some _, some original => archivedLegacy repo p.number id original
+    | _, _ => pure none
+  let archived := if owner.isSome then ownerJ.bind (str "receipt_retention") else none
+  let current ← match field "evidence" j with
+    | some evidence => do
+      let result ← (ReviewCli.fold repo p.number id evidence).run
+      pure (result.toOption.filter (fun f => f.heads[0]? == some p.head))
+    | none => pure none
+  let floor := current.bind (ReviewAdmission.retained ·)
+  if floor == some .standingFail || old == some .standingFail || archived == some "fail" then return .fail
+  if floor == some .standingHold || old == some .standingHold || archived == some "hold" then return .hold
+  let some folded := current | return .history
+  if floor.isSome || old.isSome || (owner.isSome && archived != some "matched") then return .history
   unless folded.unreceipted.isEmpty do return .pendingReceipt
   return owner.getD .ownerCapture
 

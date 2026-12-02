@@ -5,25 +5,59 @@ namespace MitosGate.ReviewAdmission
 
 open OwnerReview
 
-abbrev Independence := CommentId → PassEvidence
+structure ReviewAttestation (pull : Pull) where
+  reviewId : CommentId
+  head : ReviewedHead
+  publication : ReviewedPublication
+
+structure DiffParticipants (pull : Pull) where
+  base : ReviewedHead
+  head : ReviewedHead
+  contributors : List PrincipalId
+  reviews : List (ReviewAttestation pull)
+
+private def passEvidence (participants : Option (DiffParticipants pull))
+    (row : ReviewCli.FoldedReview) : PassEvidence := Id.run do
+  let some diff := participants | return .unknown
+  if diff.head.val != row.receipt.head || diff.contributors.isEmpty then return .unknown
+  let [attestation] := diff.reviews.filter (·.reviewId.val == row.id) | return .unknown
+  let reviewed := attestation.publication
+  if attestation.head != diff.head || reviewed.base != diff.base ||
+      reviewed.bodyHash != row.receipt.body_sha256 then return .unknown
+  return if diff.contributors.contains reviewed.reviewer then .ineligible else .eligible reviewed
+
+structure PrefixRow where
+  reviewId : Nat
+  receipt : ReviewCli.Receipt
+  publicationPresent : Bool
+  deriving BEq
+
+structure OwnerPrefix (pull : Pull) where
+  action : AuthenticatedOwnerCommand pull
+  creationHead : Option ReviewedHead
+  base : ReviewedHead
+  receipts : Array PrefixRow
+  legacy : Option (Array Ledger.Fact)
+  participants : Option (DiffParticipants pull)
 
 structure AtCreation (pull : Pull) where
   ownerComment : CommentId
   barePolicy : BarePolicy
   headAtCreation : Option ReviewedHead
   history : Option ReviewCli.Folded
-  independence : Independence
+  original : Option (OwnerPrefix pull)
 
 structure Current (pull : Pull) where
+  base : ReviewedHead
   head : ReviewedHead
   activeOwnerComment : Option CommentId
   history : Option ReviewCli.Folded
-  independence : Independence
-  standingAdverse : StandingAdverse
+  participants : Option (DiffParticipants pull)
+  migrationCoverage : Option StandingAdverse
   protectionsClear : Bool
   exactHeadCiGreen : Bool
 
-private def review (independence : Independence) (row : ReviewCli.FoldedReview) :
+private def review (participants : Option (DiffParticipants pull)) (row : ReviewCli.FoldedReview) :
     Option (Review pull) := do
   let id ← if positive : 0 < row.id then some ⟨row.id, positive⟩ else none
   let sha := row.receipt.head
@@ -33,29 +67,64 @@ private def review (independence : Independence) (row : ReviewCli.FoldedReview) 
     | "fail" => some Result.fail
     | "hold" => some Result.hold
     | _ => none
-  return ⟨id, head, row.receipt.created, result, row.publication.isSome, independence id⟩
+  return ⟨id, head, row.receipt.created, result, row.publication.isSome, passEvidence participants row⟩
 
-private def history (pull : Pull) (atHead : ReviewedHead) (folded : Option ReviewCli.Folded)
-    (independence : Independence) : Option (List (Review pull)) := do
+private def history (pull : Pull) (base atHead : ReviewedHead) (folded : Option ReviewCli.Folded)
+    (participants : Option (DiffParticipants pull)) : Option (List (Review pull)) := do
   let f ← folded
   unless f.repo == pull.repo && f.pr == pull.number && f.heads.contains atHead.val &&
       f.unreceipted.isEmpty do none
-  f.reviews.toList.mapM (review independence)
+  f.reviews.toList.mapM (review (participants.filter (·.base == base)))
+
+private def legacyResult (claim : Ledger.Claim) : Option String :=
+  match claim with
+  | .verdict _ _ _ result => some result
+  | .word false => some "hold"
+  | _ => none
+
+def retained (f : ReviewCli.Folded) (before : Option Nat := none) : Option Blocker := Id.run do
+  let prior := fun id => before.all (fun limit => id < limit)
+  let contains := fun result =>
+    f.reviews.any (fun row => prior row.id && row.receipt.result == result) ||
+    f.legacy.any (fun row => prior row.said && legacyResult row.claim == some result)
+  if contains "fail" then return some .standingFail
+  if contains "hold" then return some .standingHold
+  if f.legacyUnread then return some .unknownStanding
+  return none
 
 def bind (owner : Option (AuthenticatedOwnerCommand pull)) (capture : AtCreation pull) :
     Except Blocker (Binding pull) :=
   let target := match owner.map (·.command) with
     | some (.explicit head _) => some head
     | _ => capture.headAtCreation
-  let rows := target.bind fun head => history pull head capture.history capture.independence
-  OwnerReview.bind owner ⟨capture.ownerComment, capture.barePolicy, capture.headAtCreation, rows⟩
+  let rows := do
+    let command ← owner
+    let original ← capture.original
+    let f ← capture.history
+    unless original.action.commentId == command.commentId && original.action.created == command.created &&
+        original.action.command == command.command && original.creationHead == capture.headAtCreation do none
+    unless original.legacy == some f.legacy && f.legacy.all (fun r => r.said < command.commentId.val) do none
+    unless f.reviews.all (fun r => r.id < command.commentId.val && r.receipt.created ≤ command.created) &&
+        f.reviews.map (fun r => (⟨r.id, r.receipt, r.publication.isSome⟩ : PrefixRow)) == original.receipts do none
+    history pull original.base (← target) capture.history original.participants
+  do
+    let binding ← OwnerReview.bind owner ⟨capture.ownerComment, capture.barePolicy, capture.headAtCreation, rows⟩
+    if let some why := capture.history.bind (retained · (some capture.ownerComment.val)) then
+      throw why
+    return binding
 
 def check (binding : Binding pull) (current : Current pull) : Except Blocker Unit :=
-  let rows := history pull current.head current.history current.independence
+  let rows := history pull current.base current.head current.history current.participants
   let selected := rows.bind fun rs => rs.find? fun r => r.reviewId.val == binding.reviewId.val
-  let standing := match current.standingAdverse with
-    | .clear => if rows.isSome then .clear else .unknown
-    | other => other
+  let floor := current.history.bind fun f =>
+    if f.repo == pull.repo && f.pr == pull.number && f.heads[0]? == some current.head.val then
+      retained f
+    else some .unknownStanding
+  let standing := match floor, current.migrationCoverage with
+    | some .standingFail, _ | _, some .fail => .fail
+    | some .standingHold, _ | _, some .hold => .hold
+    | none, some .clear => if rows.isSome then .clear else .unknown
+    | _, _ => .unknown
   OwnerReview.check binding ⟨current.head, current.activeOwnerComment, selected, standing,
     current.protectionsClear, current.exactHeadCiGreen⟩
 

@@ -14,7 +14,7 @@ private def reviewA : Review pull where
   created := 20261201120000
   result := .pass
   publicationPresent := true
-  passEvidence := .eligible
+  passEvidence := .eligible ⟨⟨30, by decide⟩, headB, "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"⟩
 
 private def reviewB : Review pull :=
   {reviewA with reviewId := ⟨11, by decide⟩, created := 20261201120001}

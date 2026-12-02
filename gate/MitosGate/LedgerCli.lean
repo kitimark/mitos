@@ -64,7 +64,7 @@ private def render (pr : Nat) (app : String) (record : Json) : Except String Str
   unless (witness p).isSome do throw "invalid record"
   return body
 
-private def readRow (repo : String) (botId : Nat) (j : Json) : Except String Reading := do
+def readRow (repo : String) (botId : Nat) (j : Json) : Except String Reading := do
   let creator ← field j "creator"
   let login ← string creator "login"
   let id ← nat creator "id"
