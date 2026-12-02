@@ -29,8 +29,15 @@ get() { timeout -k 5 120 gh api "$@" </dev/null; }
 get "repos/$repo/branches/main/protection" >"$fresh/live-protection.json"
 "$decide" --read-only "$repo" "$issue" "$last" >&2
 same_candidate "$last"
+queue_readable() {
+  jq -e 'all(.notes[]; .unread == [] and all(.unmet[];
+    IN("footer", "unanswered", "label", "entry", "author", "verdict",
+       "owner-hold", "adverse-fail-unresolved", "adverse-hold-unresolved",
+       "exact-head-ci-pending", "exact-head-ci-skipped", "exact-head-ci-cancelled", "exact-head-ci-failed")))' "$1" >/dev/null
+}
 for sample in "$fresh" "$last"; do
-  jq -e '.unread == [] and all(.outcome.snapshot.notes[]; .unread == [])' "$sample/record.json" >/dev/null
+  jq -e '.unread == []' "$sample/record.json" >/dev/null
+  queue_readable "$sample/snapshot.json"
   jq -en --slurpfile before "$sample/reads/protection.json" --slurpfile live "$fresh/live-protection.json" '
     def required: {enforce_admins, required_status_checks};
     ($before[0] | required) == ($live[0] | required)' >/dev/null
@@ -47,6 +54,7 @@ timeout -k 5 120 python3 -IB "$gate_dir/land_current_review.py" "$repo" "$pr" "$
 cmp -s "$last/review-after.json" "$last/reads/review-observed-$pr.json"
 gate=${MITOS_GATE:-.lake/build/bin/mitos-gate}
 "$gate" snapshot "$last/reads" >"$last/snapshot-after.json"
+queue_readable "$last/snapshot-after.json"
 "$gate" land "$last/snapshot-after.json" >"$last/decision-after.json"
 same_candidate "$last" "$last/decision-after.json"
 get "repos/$repo/pulls/$pr" >"$last/pull-after.json"
