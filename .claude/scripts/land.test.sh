@@ -159,6 +159,7 @@ main_yml() {
 }
 g "$work/seed" remote add origin "$work/remotes/acme/widgets.git"
 main_yml "$(dashboards 43)"
+main_sha=$(g "$work/seed" rev-parse HEAD)
 git clone -q "$work/remotes/acme/widgets.git" "$work/clone"
 secret_url="http://x-access-token:SECRET123@127.0.0.1:1234/git/acme/widgets.git"
 g "$work/clone" config "url.$work/remotes/.insteadOf" "http://x-access-token:SECRET123@127.0.0.1:1234/git/"
@@ -180,6 +181,7 @@ method=GET route='' fields=() slurp=''
 while [ $# -gt 0 ]; do
   case $1 in
     -X) method=$2; shift 2 ;;
+    -H) [ "$2" = "X-GitHub-Api-Version: 2026-03-10" ] || unknown "header $2"; shift 2 ;;
     -f)
       if [[ $2 == body=* ]]; then
         printf '%s' "${2#body=}" >"$FAKE_DIR/posted.body"
@@ -199,6 +201,9 @@ refuse() { printf '{"message":"%s"}\n' "$2"; echo "gh: $2 (HTTP $1)" >&2; exit 1
 now=$FAKE_DIR/now
 page() { if [ -n "$slurp" ]; then jq -cs . "$1"; else cat "$1"; fi; }
 case "$method $route" in
+  "GET repos/acme/widgets") echo '{"full_name":"acme/widgets","owner":{"login":"owner"}}' ;;
+  "GET repos/acme/widgets/branches/main") jq '{commit: {sha: .base.sha}}' "$now/pr.json" ;;
+  "GET repos/acme/widgets/stacks?per_page=100") echo '[[]]' ;;
   "GET repos/acme/widgets/pulls/7")
     seen=$(($(cat "$FAKE_DIR/pr.reads" 2>/dev/null || echo 0) + 1))
     echo "$seen" >"$FAKE_DIR/pr.reads"
@@ -209,7 +214,12 @@ case "$method $route" in
   "GET repos/acme/widgets/issues/7/comments?per_page=100") cat "$now/comments.json" ;;
   "GET repos/acme/widgets/pulls/7/comments?per_page=100") cat "$now/review-comments.json" ;;
   "GET repos/acme/widgets/pulls/7/reviews?per_page=100") cat "$now/reviews.json" ;;
-  "GET repos/acme/widgets/issues/43") cat "$now/issue.json" ;;
+  "GET repos/acme/widgets/issues/43" | "GET repos/acme/widgets/issues/586") cat "$now/issue.json" ;;
+  "GET repos/acme/widgets/pulls/7/files?per_page=100") page "$now/files.json" ;;
+  "GET repos/acme/widgets/compare/"*)
+    jq -n --arg route "$route" --slurpfile pr "$now/pr.json" --slurpfile files "$now/files.json" \
+      '{url: ("https://api.github.com/" + $route), base_commit: {sha: $pr[0].base.sha},
+        commits: [{sha: $pr[0].head.sha}], files: $files[0]}' ;;
   "GET repos/acme/widgets/pulls?state=open&per_page=100") jq -c '[[.]]' "$now/pr.json" ;;
   "GET repos/acme/widgets/actions/runs/90"[0-9]) cat "$now/run-${route##*/}.json" ;;
   "GET repos/acme/widgets/actions/runs/901/attempts/"*"/jobs?per_page=100") page "$now/jobs-901.json" ;;
@@ -276,10 +286,12 @@ entered='.prs[0].words = [record]'
 fresh() {
   rm -rf "$work/read" "$work/now" "$work/merged" "$work/pr.reads" "$work/posted.body" "$posted"
   mkdir -p "$work/read" "$work/now"
-  jq -n --arg h "$H" --arg b "the change$footer" '{number: 7, state: "open", draft: false, merged_at: null,
+  jq -n --arg h "$H" --arg main "$main_sha" --arg b "the change$footer" \
+    '{number: 7, state: "open", draft: false, merged: false, merged_at: null, changed_files: 1,
     head: {sha: $h, ref: "feature", repo: {full_name: "acme/widgets"}},
-    base: {ref: "main", repo: {full_name: "acme/widgets"}}, labels: [{name: "tooling"}], body: $b}' \
+    base: {ref: "main", sha: $main, repo: {full_name: "acme/widgets"}}, labels: [{name: "spec-approved"}], body: $b}' \
     >"$work/now/pr.json"
+  echo '[{"filename":"README.md","status":"modified"}]' >"$work/now/files.json"
   jq -n --arg t "$t" '[[{id: 6001, user: {login: "owner"}, performed_via_github_app: null,
     created_at: $t, updated_at: $t, body: "looks fine"}]]' >"$work/now/comments.json"
   jq -n --arg t "$t" '[[{id: 6101, pull_request_review_id: 6201, user: {login: "owner"},
@@ -290,7 +302,7 @@ fresh() {
     >"$work/now/issue.json"
   jq -n '{status: "completed", run_attempt: 1}' >"$work/now/run-901.json"
   jq -c '[[.]]' "$work/now/pr.json" >"$work/read/open.json"
-  cp "$work/now/issue.json" "$work/read/$issue_read.json"
+  cp "$work/now/issue.json" "$work/read/provenance-issue.json"
   for f in comments review-comments reviews; do cp "$work/now/$f.json" "$work/read/$f-7.json"; done
   jq -n --arg h "$H" --arg o "$other" '
     def run(id; name; app; head; n): {id: id, name: name, app: {slug: app}, head_sha: head,
@@ -312,14 +324,8 @@ tree_fetch() {
   rm -rf "$work/tree"
   mkdir "$work/tree"
   cp -r "$1" "$work/tree/now"
-  (cd "$work" && envs FAKE_DIR="$work/tree" "$root/gate/snapshot-fetch.sh" acme/widgets 43 "$2" >/dev/null 2>&1)
+  (cd "$work" && envs FAKE_DIR="$work/tree" "$root/gate/snapshot-fetch.sh" acme/widgets "$3" "$2" >/dev/null 2>&1)
 }
-mkdir "$work/asked"
-echo '{"number": 43}' >"$work/asked/issue.json"
-tree_fetch "$work/asked" "$work/asked-read"
-issue_read=$(grep -lsx '{"number": 43}' "$work"/asked-read/*.json | sed 's|.*/||; s|\.json$||')
-[[ $issue_read =~ ^[a-z][a-z-]*$ ]] \
-  || { echo "FAIL  this tree's snapshot-fetch.sh does not write the issue it is asked for to one file"; exit 1; }
 : >"$work/unknown"
 runs=0 odd_answers='' many_writes=''
 run() {
@@ -478,16 +484,39 @@ fresh
 FAIL_ROUTE="GET repos/acme/widgets/issues/43" run 7
 is "a failed read again posts no record" "" "land: cannot read #7 again" 2
 fresh
-rm "$work/read/$issue_read.json"
+rm "$work/read/provenance-issue.json"
 snap "$entered"
 run 7
 is "with no dashboard read to compare, nothing merges" "land #7: waiting: #7 changed since the read" "" 3
 fresh
 snap "$entered"
 rm -rf "$work/read"
-tree_fetch "$work/now" "$work/read"
+tree_fetch "$work/now" "$work/read" 43
 run 7
 is "what this tree's snapshot-fetch.sh writes reads the same again, so the record merges" "land #7: merged $h" "" 0 "$merge"
+
+fresh
+now issue '.number = 586'
+rm -rf "$work/read"
+FAIL_ROUTE="GET repos/acme/widgets/issues/586" tree_fetch "$work/now" "$work/read" 586
+check "the protected pull requests the provenance issue" "$(grep -cxF 'api repos/acme/widgets/issues/586' "$work/tree/calls")" 1
+check "a failed protected issue read saves no provenance" "$([ -f "$work/read/provenance-issue.json" ] && echo saved)" ""
+snap "$entered"
+run 7
+is "the protected pull waits when its issue read failed" "land #7: waiting: #7 changed since the read" "" 3
+
+fresh
+now pr '.labels = []'
+rm -rf "$work/read"
+tree_fetch "$work/now" "$work/read" 586
+(cd "$work/clone" && "$real" snapshot "$work/read") >"$work/snapshot.json" 2>"$work/ordinary.err"
+check "the ordinary pull needs its own missing receipt history" \
+  "$(jq -r '.notes[] | select(.pr == 7) | .unmet[]' "$work/snapshot.json")" "review-history-unavailable"
+run 7
+check "the ordinary pull stops" "$code" 1
+check "the ordinary fetch and caller make no writes" "$(cat "$work/tree/writes" 2>/dev/null)$writes" ""
+check "the ordinary fetch and caller skip the provenance issue" \
+  "$(cat "$work/tree/calls" "$work/calls" | grep -Ec 'repos/acme/widgets/issues/(43|586)([/? ]|$)')" 0
 
 fresh
 snap 'kept | .prs[0].words = [owner_land(true)]'
