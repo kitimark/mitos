@@ -697,33 +697,32 @@ class ConsumerRoutes(unittest.TestCase):
         self.pull["base"]["sha"] = self.base
         self.original_approval("/land", review_id=22, second=40, opening_id=60, append=True)
         annotations = f"{PREFIX}/check-runs"
-        for index, (status, conclusion, attempt, path, gate, front, action, reason) in enumerate([
-            ("completed", "success", 1, "ci", "success", 8, "merge", "ordinary-ready"),
-            ("in_progress", None, 1, "ci", "pending", 8, "idle", "exact-head-ci-pending"),
-            ("completed", "failure", 1, "ci", "failure", 7, "merge", "exact-head-ci-failed"),
-            ("completed", "cancelled", 1, "ci", "cancelled", 8, "rerun", "exact-head-ci-cancelled"),
-            ("completed", "cancelled", 3, "ci", "failure", 7, "merge", "exact-head-ci-failed"),
-            ("completed", "timed_out", 1, "ci", "failure", 7, "merge", "exact-head-ci-failed"),
-            ("completed", "skipped", 1, "ci", "skipped", 8, "idle", "exact-head-ci-skipped"),
-            ("completed", "failure", 1, "record", "pending", 8, "idle", "exact-head-ci-pending"),
-        ]):
-            with self.subTest(status=status, conclusion=conclusion, attempt=attempt, workflow=path):
-                run_id, job_id = 801 + index * 10, 802 + index * 10
+
+        def check_turn(conclusion, gate, front, action, reason, *, attempt=1, workflow="ci",
+                       run_conclusion=None, failed_ancillary=False):
+            status = "in_progress" if conclusion is None else "completed"
+            with self.subTest(conclusion=conclusion, attempt=attempt, workflow=workflow, run_conclusion=run_conclusion):
+                self.serial += 1
+                run_id, job_id = 801 + self.serial * 10, 802 + self.serial * 10
                 run = self.install_ci(run_id=run_id, job_id=job_id)
-                run.update(path=f".github/workflows/{path}.yml", status=status, conclusion=conclusion, run_attempt=attempt)
+                run.update(path=f".github/workflows/{workflow}.yml", status=status, conclusion=run_conclusion or conclusion,
+                           run_attempt=attempt)
                 jobs_path = f"{PREFIX}/actions/runs/{run_id}/attempts"
                 jobs = self.receipt_data.pop(f"{jobs_path}/1/jobs?per_page=100")
                 self.receipt_data[f"{jobs_path}/{attempt}/jobs?per_page=100"] = jobs
                 checks = self.receipt_data[f"{PREFIX}/commits/{self.head}/check-runs?filter=all&per_page=100"]
                 for row in (jobs["jobs"][0], checks["check_runs"][0]):
                     row.update(status=status, conclusion=conclusion, run_attempt=attempt)
+                if failed_ancillary:
+                    jobs["jobs"].append(dict(jobs["jobs"][0], id=job_id + 1, name="lint", conclusion="failure"))
+                    jobs["total_count"] += 1
                 self.receipt_data[f"{annotations}/{job_id}/annotations?per_page=100"] = [
                     {"message": "The run was canceled by @example."}]
                 self.save_responses([following, self.pull])
                 log = self.root / "calls"
                 log.write_text("")
-                work = self.root / f"fifo-{index}"
-                outputs = self.root / f"fifo-outputs-{index}"
+                work = self.root / f"fifo-{self.serial}"
+                outputs = self.root / f"fifo-outputs-{self.serial}"
                 with patch.dict(self.env, {"GITHUB_OUTPUT": str(outputs)}):
                     self.cmd(ROOT / ".github/scripts/land-decide.sh", REPO, "586", work)
                 self.assert_ledger_reads(log.read_text().splitlines(), False)
@@ -746,6 +745,18 @@ class ConsumerRoutes(unittest.TestCase):
                 front_line = next(line for line in hook.splitlines() if line.startswith("open #8 "))
                 self.assertIn(("provenance=" if reason == "ordinary-ready" else "merge-hold=") + reason, front_line)
                 self.assertNotIn("merge-ready #", hook)
+
+        check_turn("success", "success", 8, "merge", "ordinary-ready")
+        check_turn(None, "pending", 8, "idle", "exact-head-ci-pending")
+        check_turn("failure", "failure", 7, "merge", "exact-head-ci-failed")
+        check_turn("cancelled", "cancelled", 8, "rerun", "exact-head-ci-cancelled")
+        check_turn("cancelled", "failure", 7, "merge", "exact-head-ci-failed", attempt=3)
+        check_turn("timed_out", "failure", 7, "merge", "exact-head-ci-failed")
+        check_turn("skipped", "skipped", 8, "idle", "exact-head-ci-skipped")
+        check_turn("failure", "pending", 8, "idle", "exact-head-ci-pending", workflow="record")
+        check_turn("success", "failure", 7, "merge", "exact-head-ci-failed",
+                   run_conclusion="failure", failed_ancillary=True)
+        check_turn("failure", "pending", 8, "idle", "exact-head-ci-pending", run_conclusion="unknown")
 
 
 if __name__ == "__main__":
