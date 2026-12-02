@@ -62,14 +62,28 @@ unauthored_raw = compact(unauthored)
 
 with tempfile.TemporaryDirectory() as directory:
     work = Path(directory)
-    (work / "open.json").write_text("[]")
+    base = "d" * 40
+    repository = {"full_name": "owner/mitos"}
+    pull = {"number": 7, "state": "open", "user": {"login": "owner"}, "draft": False,
+            "labels": [], "body": "", "changed_files": 1,
+            "head": {"ref": "source-fixture", "sha": head, "repo": repository},
+            "base": {"ref": "main", "sha": base, "repo": repository}}
+    (work / "open.json").write_text(compact([pull]))
+    for name in ("review-before-7", "review-after-7"):
+        (work / f"{name}.json").write_text(compact(pull))
+    (work / "review-files-7.json").write_text(compact([[{"filename": "gate/fixture.lean", "status": "modified"}]]))
 
     def decode(body):
         (work / "dash.json").write_text(compact({"title": "Provenance record", "state": "open",
                                                "user": {"login": "owner"}, "body": body}))
-        result = subprocess.run([binary, "provenance", "candidates", directory, "owner/mitos", "owner"],
+        result = subprocess.run([binary, "provenance", "candidates", directory, "owner/mitos", "owner", base],
                                 capture_output=True, timeout=30)
-        return result.returncode == 0 and result.stdout == b"{}\n", result
+        assert result.returncode == 0, result.stderr
+        rows = json.loads(result.stdout)
+        candidate = {"7": {"head": head, "candidate": True, "eligible": False, "reason": "source-pending"}}
+        held = {"7": {"head": head, "candidate": False, "eligible": False, "reason": "source-unavailable"}}
+        assert rows in (candidate, held), rows
+        return rows == candidate
 
     def render(text):
         (work / "payload.json").write_text(text)
@@ -81,8 +95,8 @@ with tempfile.TemporaryDirectory() as directory:
     rendered = render(raw)
     check("default writer emits exact uppercase hex64 text frame", rendered.returncode == 0 and
           rendered.stdout == (expected + "\n").encode())
-    check("v2 accepts opaque nested evidence URL and requested URL", decode(expected)[0])
-    check("external legacy full-URL source remains accepted", decode(legacy)[0])
+    check("v2 accepts opaque nested evidence URL and requested URL", decode(expected))
+    check("external legacy full-URL source remains accepted", decode(legacy))
 
     (work / "legacy.txt").write_text(legacy)
     (work / "current.txt").write_text(expected)
@@ -118,7 +132,7 @@ def main (args : List String) : IO UInt32 := do
     check("a pull with no author key renders", rendered.returncode == 0 and
           rendered.stdout == (unauthored_v2 + "\n").encode())
     check("a pull with no author key decodes in both versions",
-          decode(frame(unauthored_raw, 1))[0] and decode(unauthored_v2)[0])
+          decode(frame(unauthored_raw, 1)) and decode(unauthored_v2))
     (work / "legacy.txt").write_text(frame(unauthored_raw, 1))
     (work / "current.txt").write_text(unauthored_v2)
     parity = subprocess.run(["lake", "env", "lean", "--run", str(work / "Facts.lean"),
@@ -132,9 +146,7 @@ def main (args : List String) : IO UInt32 := do
     nulled["pulls"][1]["author"] = None
     nulled_raw = compact(nulled)
     for version, body in [(1, frame(nulled_raw, 1)), (2, frame(hex64(nulled_raw.encode())))]:
-        accepted, result = decode(body)
-        check(f"v{version} null author refuses with empty stdout",
-              not accepted and result.returncode == 1 and not result.stdout)
+        check(f"v{version} null author holds the protected pull", not decode(body))
     result = render(nulled_raw)
     check("writer refuses a null author with empty stdout", result.returncode == 1 and not result.stdout)
 
@@ -171,23 +183,21 @@ def main (args : List String) : IO UInt32 := do
                                                               '"actor":"builder","actor":"builder"').encode())),
     }
     for name, body in damaged.items():
-        accepted, result = decode(body)
-        check(name + " refuses with empty stdout", not accepted and result.returncode == 1 and not result.stdout)
+        check(name + " holds the protected pull", not decode(body))
 
     for prefix in ["<!-- mitos-provenance:v1 -->", "<!-- /mitos-provenance:v1 -->"]:
         inner = copy.deepcopy(source)
         inner["pulls"][0]["author"]["requestedModel"] = prefix
         text = compact(inner)
         check("inner legacy framing-sensitive prefix refuses in both versions",
-              not decode(frame(text, 1))[0] and not decode(frame(hex64(text.encode())))[0])
+              not decode(frame(text, 1)) and not decode(frame(hex64(text.encode()))))
         result = render(text)
         check("writer preserves inner framing-sensitive refusal", result.returncode == 1 and not result.stdout)
 
     for version, block in [(1, frame(raw, 1)), (2, expected)]:
         at_cap = "x" * (262144 - len(block.encode())) + block
-        check(f"v{version} exact dashboard cap accepts", decode(at_cap)[0])
-        accepted, result = decode("x" + at_cap)
-        check(f"v{version} dashboard cap plus one refuses", not accepted and result.returncode == 1 and not result.stdout)
+        check(f"v{version} exact dashboard cap accepts", decode(at_cap))
+        check(f"v{version} dashboard cap plus one holds the protected pull", not decode("x" + at_cap))
 
     def sized(target):
         value = copy.deepcopy(source)
@@ -215,14 +225,13 @@ def main (args : List String) : IO UInt32 := do
     exact = frame(hex64(boundary.encode()))
     check("64528-byte source renders through native shared decoder at exact physical cap",
           len(hex64(boundary.encode())) == 131072 and result.returncode == 0 and result.stdout == (exact + "\n").encode())
-    check("exact physical-cap v2 source decodes natively", decode(exact)[0])
+    check("exact physical-cap v2 source decodes natively", decode(exact))
     over = sized(64529)
     result = render(over)
     check("64529-byte source refuses publication with empty stdout",
           len(hex64(over.encode())) == 131074 and result.returncode == 1 and not result.stdout)
-    check("64529-byte source remains valid external legacy input", decode(frame(over, 1))[0])
-    accepted, result = decode(frame(hex64(over.encode())))
-    check("over-cap v2 reader refuses with empty stdout", not accepted and result.returncode == 1 and not result.stdout)
+    check("64529-byte source remains valid external legacy input", decode(frame(over, 1)))
+    check("over-cap v2 reader holds the protected pull", not decode(frame(hex64(over.encode()))))
 
 print(f"{passed} provenance transport checks passed")
 PY

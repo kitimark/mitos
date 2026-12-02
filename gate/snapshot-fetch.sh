@@ -152,7 +152,10 @@ pages_to open "repos/$repo/pulls?state=open&per_page=100"
 read_to main "repos/$repo/branches/main"
 protection
 pages_to stacks -H "X-GitHub-Api-Version: 2026-03-10" "repos/$repo/stacks?per_page=100"
-read_to provenance-issue "repos/$repo/issues/$issue"
+gate_dir=$(cd -- "$(dirname -- "$0")" && pwd)
+gate=$gate_dir/../.lake/build/bin/mitos-gate
+main=$(jq -r '.commit.sha // empty' "$out/main.json" 2>/dev/null)
+need_legacy=false
 
 [ -e "$out/open.json" ] || exit 0
 prs=$(jq -r '.[][] | [.number, .head.sha, .head.ref] | @tsv' "$out/open.json" 2>/dev/null) || exit 0
@@ -162,7 +165,20 @@ while IFS=$'\t' read -r n sha ref; do
   pages_to "comments-$n" "repos/$repo/issues/$n/comments?per_page=100"
   pages_to "review-comments-$n" "repos/$repo/pulls/$n/comments?per_page=100"
   pages_to "reviews-$n" "repos/$repo/pulls/$n/reviews?per_page=100"
-  pages_to "files-$n" "repos/$repo/pulls/$n/files?per_page=100"
+  route=$(timeout -k 5 120 "$gate_dir/read-review-route.sh" "$gate" "$repo" "$n" "$sha" "$main" "$out" 2>/dev/null) || route=unavailable
+  if [ -f "$out/review-files-$n.json" ]; then
+    ln "$out/review-files-$n.json" "$out/files-$n.json"
+  fi
+  case $route in
+    protected) need_legacy=true ;;
+    ordinary)
+      if timeout -k 5 120 python3 -IB "$gate_dir/land_current_review.py" "$repo" "$n" "$sha" "$main" \
+        >"$out/review-observed-$n.part" 2>/dev/null; then
+        mv -- "$out/review-observed-$n.part" "$out/review-observed-$n.json"
+      else
+        rm -f -- "$out/review-observed-$n.part"
+      fi ;;
+  esac
   if [[ $sha =~ ^[0-9a-f]{40}$ ]]; then
     pages_to "checks-$n" "repos/$repo/commits/$sha/check-runs?filter=all&per_page=100"
     gate_run "$n" "$sha"
@@ -171,4 +187,5 @@ while IFS=$'\t' read -r n sha ref; do
     pages_to "activity-$n" "repos/$repo/activity?ref=refs/heads/$ref&direction=desc&per_page=100"
   fi
 done <<<"$prs"
+if [ "$need_legacy" = true ]; then read_to provenance-issue "repos/$repo/issues/$issue"; fi
 exit 0

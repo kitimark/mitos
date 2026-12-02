@@ -3,6 +3,7 @@ import MitosGate.Snapshot
 import MitosGate.SpeechCli
 import MitosGate.ContentId
 import MitosGate.Provenance.Outside
+import MitosGate.ReviewAdmission
 
 /-!
 # `mitos-gate snapshot`: what GitHub said, as one `land` snapshot
@@ -167,6 +168,121 @@ def filesOf (j : Json) : Option (List String) := do
       | none => some [n]
       | some (.str o) => some [n, o]
       | some _ => none).map List.flatten
+
+inductive ReviewRoute where
+  | ordinary (paths : List String)
+  | legacy (paths labels : List String) (count : Nat)
+  | unavailable
+
+def ReviewRoute.name : ReviewRoute → String
+  | .ordinary .. => "ordinary"
+  | .legacy .. => "protected"
+  | .unavailable => "unavailable"
+
+private def routePin (repo : String) (number : Nat) (head main : Sha) (j : Json) :
+    Option (String × Nat × List String) := do
+  let tip ← field "head" j
+  let base ← field "base" j
+  let ref ← str "ref" tip
+  let labels ← (field "labels" j).bind arr >>= (·.mapM (str "name"))
+  unless 0 < number && str "state" j == some "open" && nat "number" j == some number &&
+      str "sha" tip == some head && !ref.isEmpty && isSha head.toList && isSha main.toList &&
+      !head.all (· == '0') && !main.all (· == '0') &&
+      (field "repo" tip).bind (str "full_name") == some repo &&
+      (field "repo" base).bind (str "full_name") == some repo &&
+      str "ref" base == some "main" && str "sha" base == some main do none
+  return (ref, ← nat "changed_files" j, labels.mergeSort)
+
+private def changedPaths (rows : List Json) : Option (List String) := do
+  let files ← rows.mapM fun row => do
+    let path ← str "filename" row
+    let status ← str "status" row
+    unless !path.isEmpty do none
+    match status, field "previous_filename" row with
+    | "renamed", some (.str old) | "copied", some (.str old) =>
+      if old.isEmpty then none else some (path, [old])
+    | _, none =>
+      if ["added", "modified", "removed", "changed", "unchanged"].contains status then
+        some (path, [])
+      else none
+    | _, _ => none
+  let names := files.map Prod.fst
+  unless names.eraseDups.length == names.length do none
+  return files.flatMap fun (path, old) => path :: old
+
+private def classify (repo : String) (number : Nat) (head main : Sha)
+    (before files after : Json) : Option ReviewRoute := do
+  let pin ← routePin repo number head main before
+  unless (← routePin repo number head main after) == pin do none
+  let (_, count, labels) := pin
+  let rows ← pages files
+  unless 0 < count && count < 3000 && rows.length == count do none
+  let paths ← changedPaths rows
+  return if labels.contains "spec-approved" || paths.any (fun p => Land.keptPath p || specPath p)
+    then .legacy paths labels count else .ordinary paths
+
+private def jsonFile (p : System.FilePath) : IO (Option Json) := do
+  try return (Json.parse (← IO.FS.readFile p)).toOption catch _ => return none
+
+private def routeFromFiles (repo : String) (number : Nat) (head main : Sha)
+    (before files after : System.FilePath) : IO ReviewRoute := do
+  let some b ← jsonFile before | return .unavailable
+  let some f ← jsonFile files | return .unavailable
+  let some a ← jsonFile after | return .unavailable
+  return (classify repo number head main b f a).getD .unavailable
+
+def reviewRoute (dir : System.FilePath) (repo : String) (number : Nat) (head main : Sha) :
+    IO ReviewRoute :=
+  routeFromFiles repo number head main (dir / s!"review-before-{number}.json")
+    (dir / s!"review-files-{number}.json") (dir / s!"review-after-{number}.json")
+
+def routeCli (args : List String) : IO UInt32 := do
+  let [repo, n, head, main, before, files, after] := args | return 2
+  let some number := n.toNat? | return 2
+  IO.println (← routeFromFiles repo number head main before files after).name
+  return 0
+
+private def fullHead (sha : String) : Option OwnerReview.ReviewedHead :=
+  if valid : Speech.isSha sha.toList = true then
+    if sha.all (· == '0') then none else some ⟨sha, valid⟩
+  else none
+
+private def capturedOwner (pull : OwnerReview.Pull) (current : Sha) (j : Json) : Option ReviewHold := do
+  let number ← nat "id" j
+  let ownerId ← if pos : 0 < number then some (⟨number, pos⟩ : OwnerReview.CommentId) else none
+  let created ← (str "created_at" j).bind (Speech.stamp? ·.toList)
+  let observed ← (str "head_at_creation" j).bind fullHead
+  let body ← str "body" j
+  if body == "/hold" then return .ownerHold
+  let (command, target) ← match body.splitOn " " with
+    | ["/land"] => some (OwnerReview.Command.bare, observed)
+    | ["/land", named, review] => do
+      let atHead ← fullHead named
+      let n ← review.toNat?
+      unless toString n == review do none
+      if valid : 0 < n then some (.explicit atHead ⟨n, valid⟩, atHead) else none
+    | _ => none
+  let owner : OwnerReview.AuthenticatedOwnerCommand pull := ⟨ownerId, created, command⟩
+  let capture : ReviewAdmission.AtCreation pull :=
+    ⟨ownerId, .allowed, some observed, none, fun _ => .unknown⟩
+  match ReviewAdmission.bind (some owner) capture with
+  | .error .incompleteHistory =>
+    return if target.val == current then .creationHistory else .staleHead
+  | _ => none
+
+def reviewHold (dir : System.FilePath) (repo : String) (p : Pull) (main : Sha) : IO ReviewHold := do
+  let some j ← load dir s!"review-observed-{p.number}" | return .history
+  unless nat "v" j == some 1 && nat "pr" j == some p.number && str "repo" j == some repo &&
+      str "head" j == some p.head && str "base" j == some main do return .history
+  let (some id, some evidence) := (nat "bot_id" j, field "evidence" j) | return .history
+  let .ok folded ← (ReviewCli.fold repo p.number id evidence).run | return .history
+  unless folded.heads[0]? == some p.head do return .history
+  let owner := (field "owner" j).bind (capturedOwner ⟨repo, p.number⟩ p.head)
+  if owner == some .ownerHold then return .ownerHold
+  if folded.reviews.any (fun row => row.receipt.result == "fail") then return .fail
+  if folded.reviews.any (fun row => row.receipt.result == "hold") then return .hold
+  unless folded.unreceipted.isEmpty do return .pendingReceipt
+  return owner.getD .ownerCapture
 
 def runNamed (repo : String) (check : Nat) (url : String) : Option Nat :=
   match url.splitOn "/" with
@@ -444,12 +560,15 @@ def run (dir : System.FilePath) : IO UInt32 := do
     | stop "the read of main has no commit"
   unless (← ensure main) do
     return (← stop s!"main's commit {main} is not in this clone and could not be fetched")
-  let issue := (← load dir "provenance-issue").bind (provenanceIssueOf owner)
-  let records := issue.bind fun body => (Provenance.decode repo body).toOption
+  let mut protectedReads := #[]
   let mut reads := #[]
   let mut gateRuns := #[]
   for p in pulls.mergeSort (fun a b => a.number ≤ b.number) do
     let k := toString p.number
+    let route ← reviewRoute dir repo p.number p.head main
+    let p := match route with
+      | .legacy _ labels _ => { p with labels }
+      | _ => p
     let reviews := (← load dir s!"reviews-{k}").bind reviewsOf
     let reviewComments := (← load dir s!"review-comments-{k}").bind reviewCommentsOf
     let checksJ ← load dir s!"checks-{k}"
@@ -459,19 +578,30 @@ def run (dir : System.FilePath) : IO UInt32 := do
         reviewComments := do submittedPosts (← reviews) (← reviewComments),
         reviews,
         activity := (← load dir s!"activity-{k}").bind activityOf,
-        files := (← load dir s!"files-{k}").bind filesOf,
+        files := match route with
+          | .legacy paths .. | .ordinary paths => some paths
+          | .unavailable => none,
         checks }
     if let some y ← readGateRun dir repo k p.head checksJ checks then
       gateRuns := gateRuns.push (p.number, y)
-    reads := reads.push (p, r, openerOf owner p.number (← load dir s!"opener-{k}"))
-  let resolved := records.map (provenanceOf owner · reads.toList)
+    let hold ← match route with
+      | .legacy .. => do
+        protectedReads := protectedReads.push (p, r, openerOf owner p.number (← load dir s!"opener-{k}"))
+        pure none
+      | .unavailable => pure (some ReviewHold.route)
+      | .ordinary .. => some <$> reviewHold dir repo p main
+    reads := reads.push (p, r, hold)
+  let issue ← if protectedReads.isEmpty then pure none
+    else do pure ((← load dir "provenance-issue").bind (provenanceIssueOf owner))
+  let resolved := (issue.bind fun body => (Provenance.decode repo body).toOption).map
+    (provenanceOf owner · protectedReads.toList)
   let g : Global :=
     { repo, owner, protection := (← load dir "protection").bind protectionOf,
       stacked := (← load dir "stacks").bind stacksOf,
       issueRead := issue.isSome, provenance := resolved.map (·.1), gateRuns := gateRuns.toList }
   let mut out : Array Json := #[]
   let mut notes : Array Json := #[]
-  for (p, r, _) in reads do
+  for (p, r, hold) in reads do
     let k := toString p.number
     let cs := r.checks.getD []
     match newest (cs.filter (isGate p.head)) with
@@ -483,6 +613,13 @@ def run (dir : System.FilePath) : IO UInt32 := do
         IO.eprintln (ciLine
           s!"snapshot: #{k}: the {kind} gate is read from its run as {gateName (gateRead p.head cs y)}{why}")
     | none => pure ()
+    if let some why := hold then
+      let src := sourceObs g p r ⟨[], .unread⟩
+      out := out.push (obsJson {src with rest := false, words := []})
+      let unread := (unreadOf g p r).erase .provenanceIssue
+      notes := notes.push (noteJson p.number ⟨unread, [.review why], false, none⟩)
+      IO.eprintln (ciLine s!"snapshot: #{k} holds: {why.name}")
+      continue
     let base ← baseOf main p.head
     let authorHeads := ((provenanceFact g p.number).map fun f => [f.author.head]).getD []
     let shas := (contentIdCommits (obs g p r ⟨[], base⟩) ++ authorHeads).eraseDups

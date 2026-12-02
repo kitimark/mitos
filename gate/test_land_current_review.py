@@ -1,0 +1,214 @@
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import sys
+import unittest
+import zipfile
+from contextlib import redirect_stderr, redirect_stdout
+from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
+
+import land_current_review
+from review_receipts import GATE, Response, ReviewReceipts
+from test_land_capture import OWNER_APP, REVISION, WORKFLOW, owner_event
+from test_review_receipts import (BOT_USER, HEAD, OLD, PREFIX, PR, REPO, REPO_ID, REPOSITORY,
+                                  FixtureGitHub, publication)
+
+
+def capture_archive(name, member, trigger, saved, *, ident, run, revision=REVISION):
+    stream = io.BytesIO()
+    with zipfile.ZipFile(stream, "w") as bundle:
+        bundle.writestr(member, json.dumps(dict(saved, source={"run_id": run, "revision": revision})))
+    archive = stream.getvalue()
+    artifact = {"id": ident, "name": name, "expired": False, "size_in_bytes": len(archive),
+                "digest": "sha256:" + hashlib.sha256(archive).hexdigest(), "workflow_run": {
+                    "id": run, "head_branch": "main", "head_sha": revision,
+                    "repository_id": REPO_ID, "head_repository_id": REPO_ID}}
+    source = dict(id=run, head_branch="main", head_sha=revision, path=WORKFLOW, event=trigger,
+                  status="completed", conclusion="success", run_attempt=1, repository=REPOSITORY,
+                  head_repository=REPOSITORY)
+    return archive, artifact, source
+
+
+class CurrentReview(unittest.TestCase):
+    def setUp(self):
+        self.api = FixtureGitHub()
+        self.api.current["base"]["sha"] = REVISION
+        self.receipts = ReviewReceipts(REPO, REPO_ID, BOT_USER["id"], self.api.get)
+        self.archives = {}
+        self.gets = {PREFIX: REPOSITORY}
+        self.opening = self.archive(f"land-opening-{PR}", "opening.json", "pull_request_target",
+                                    {"event": self.api.opened})
+
+    def archive(self, name, member, trigger, saved):
+        ident = len(self.archives) + 50
+        run = ident + 60
+        archive, artifact, source = capture_archive(name, member, trigger, saved, ident=ident, run=run)
+        self.archives[ident] = archive
+        self.gets[f"{PREFIX}/actions/artifacts/{ident}"] = artifact
+        self.gets[f"{PREFIX}/actions/runs/{run}"] = source
+        self.gets[name] = artifact
+        return ident
+
+    def get(self, route, token):
+        self.assertIsNone(token)
+        url = urlsplit(route)
+        if url.path == f"{PREFIX}/actions/artifacts":
+            artifact = self.gets.get(parse_qs(url.query)["name"][0])
+            rows = [artifact] if artifact is not None else []
+            return Response(200, {"total_count": len(rows), "artifacts": rows})
+        if route in self.gets:
+            return Response(200, self.gets[route])
+        return self.api.get(route)
+
+    def read(self, *, head=HEAD, base=REVISION, success=True):
+        env = {"LAND_RECEIPT_BOT_ID": str(BOT_USER["id"]), "LAND_OWNER_APP_SLUG": OWNER_APP["slug"],
+               "LAND_OWNER_APP_ID": str(OWNER_APP["id"])}
+        output = io.BytesIO()
+        with (patch.object(sys, "argv", ["land_current_review.py", REPO, str(PR), head, base]),
+              patch.dict(os.environ, env, clear=True),
+              patch.object(land_current_review, "read_request", self.get),
+              patch.object(land_current_review, "download_zip",
+                           lambda receipts, ident, limit, token: self.archives[ident]),
+              redirect_stdout(io.TextIOWrapper(output, write_through=True)) as out,
+              redirect_stderr(io.StringIO()) as err):
+            code = land_current_review.main()
+            data = out.buffer.getvalue()
+        self.assertEqual(code, 0 if success else 1, err.getvalue())
+        if success:
+            return json.loads(data)
+        self.assertEqual(data, b"")
+
+    def assert_consumers_hold(self, expected):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            env = {"PATH": os.environ["PATH"], "HOME": tmp, "GIT_CONFIG_NOSYSTEM": "1",
+                   "GIT_ALLOW_PROTOCOL": "file"}
+
+            def run(*args):
+                result = subprocess.run(args, cwd=directory, env=env, text=True,
+                                        capture_output=True, timeout=10)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                return result.stdout
+
+            def save(name, value):
+                (directory / (name + ".json")).write_text(json.dumps(value))
+
+            run("git", "init", "-q", "-b", "main")
+            run("git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                "commit", "-qm", "Main", "--allow-empty")
+            main = run("git", "rev-parse", "HEAD").strip()
+            with patch.dict(self.api.current["base"], sha=main):
+                observed = self.read(base=main)
+                pull = dict(self.api.current, changed_files=1, body="Review this file.", labels=[],
+                            draft=False, user={"login": "fixture-builder"})
+                save(f"review-before-{PR}", pull)
+                save(f"review-after-{PR}", pull)
+            save(f"review-files-{PR}", [[{"filename": "ordinary.txt", "status": "modified"}]])
+            save(f"review-observed-{PR}", observed)
+            save("main", {"commit": {"sha": main}})
+            save("repo", REPOSITORY)
+            save("open", [[pull]])
+            snapshot = json.loads(run(GATE, "snapshot", tmp))
+            self.assertIn(expected, snapshot["notes"][0]["unmet"])
+            self.assertFalse(snapshot["prs"][0]["rest"])
+            self.assertEqual(snapshot["prs"][0]["words"], [])
+            save("open", [pull])
+            hook = json.loads(run(GATE, "provenance", "hook", tmp, REPO, "example", main))[str(PR)]
+            self.assertEqual(hook["reason"], expected)
+            self.assertFalse(hook["eligible"])
+
+    def test_reader_keeps_deleted_adverse_receipt_and_missing_owner_artifact(self):
+        event = publication(22, 40, HEAD, "fail")
+        self.api.comments = [event["comment"]]
+        self.receipts.record(self.api.opened, event, self.api.post)
+        self.api.comments = [owner_event(second=45)["comment"]]
+        observed = self.read()
+        self.assertEqual((observed["pr"], observed["head"], observed["base"]), (PR, HEAD, REVISION))
+        self.assertIsNone(observed["owner"])
+        fold = self.receipts.fold(self.receipts.opening(self.api.opened), observed["evidence"])
+        row, = fold["reviews"]
+        self.assertEqual((row["result"], row["review_id"], row["publication"]), ("fail", 22, None))
+        self.assertEqual(len(self.api.writes), 1)
+        self.assert_consumers_hold("adverse-fail-unresolved")
+
+    def test_later_pass_is_insufficient_to_release_a_retained_hold(self):
+        for number, second, outcome in [(22, 40, "hold"), (23, 41, "pass")]:
+            event = publication(number, second, HEAD, outcome)
+            self.api.comments.append(event["comment"])
+            self.receipts.record(self.api.opened, event, self.api.post)
+        self.api.comments.pop(0)
+        self.assert_consumers_hold("adverse-hold-unresolved")
+
+    def test_only_the_observed_unchanged_original_owner_command_is_named(self):
+        event = owner_event()
+        self.api.comments = [event["comment"]]
+        name = f"land-capture-{PR}-{event['comment']['id']}"
+        saved = {"version": 1, "opening_artifact_id": self.opening, "event": event,
+                 "head_at_creation": HEAD, "review_history_at_creation": None}
+        ident = self.archive(name, "capture.json", "issue_comment", saved)
+        self.assertEqual(self.read()["owner"], {"id": event["comment"]["id"], "body": "/land",
+                         "created_at": event["comment"]["created_at"], "head_at_creation": HEAD})
+        self.assert_consumers_hold("creation-history-unavailable")
+        self.api.comments = [dict(event["comment"], body="/hold")]
+        self.assertIsNone(self.read()["owner"])
+        self.assert_consumers_hold("owner-capture-unavailable")
+        self.api.comments = [event["comment"]]
+        self.archives[ident] += b"changed archive"
+        self.assertIsNone(self.read()["owner"])
+        self.assertEqual(self.api.writes, [])
+
+    def test_owner_hold_and_new_explicit_command_retain_original_coordinates(self):
+        passed = publication(22, 40, HEAD, "pass")
+        self.api.comments = [passed["comment"]]
+        self.receipts.record(self.api.opened, passed, self.api.post)
+        for comment_id, second, body, expected in [
+            (23, 41, "/hold", "owner-hold"),
+            (24, 42, f"/land {HEAD} 22", "creation-history-unavailable"),
+            (25, 43, "/land", "creation-history-unavailable"),
+            (26, 44, f"/land {OLD} 22", "owner-command-stale-head"),
+        ]:
+            with self.subTest(comment_id=comment_id):
+                event = owner_event(body=body, second=second)
+                event["comment"]["id"] = comment_id
+                self.api.comments.append(event["comment"])
+                self.archive(f"land-capture-{PR}-{comment_id}", "capture.json", "issue_comment",
+                             {"version": 1, "opening_artifact_id": self.opening, "event": event,
+                              "head_at_creation": HEAD, "review_history_at_creation": None})
+                self.assertEqual(self.read()["owner"], {"id": comment_id, "body": body,
+                                 "created_at": event["comment"]["created_at"], "head_at_creation": HEAD})
+                self.assert_consumers_hold(expected)
+
+    def test_requires_available_opening_and_exact_current_head_and_base(self):
+        self.read(head=OLD, success=False)
+        self.read(base=OLD, success=False)
+        self.api.current["base"]["ref"] = "next"
+        self.read(success=False)
+        self.api.current["base"]["ref"] = "main"
+        self.gets[f"land-opening-{PR}"]["expired"] = True
+        self.read(success=False)
+        self.assertEqual(self.api.writes, [])
+
+    def test_delayed_receipt_and_base_movement_during_collection(self):
+        self.api.comments = [publication(22, 40, HEAD, "hold")["comment"]]
+        observed = self.read()
+        fold = self.receipts.fold(self.receipts.opening(self.api.opened), observed["evidence"])
+        self.assertEqual((fold["reviews"], fold["unreceipted"]), ([], [22]))
+        self.assert_consumers_hold("review-receipt-pending")
+
+        def move_base(route, response):
+            if route == f"{PREFIX}/pulls/{PR}":
+                self.api.current["base"]["sha"] = OLD
+            return response
+
+        self.api.transform_get = move_base
+        self.read(success=False)
+        self.assertEqual(self.api.writes, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -12,9 +12,14 @@ proj=$work/repo
 
 mkdir "$work/bin"
 real_git=$(command -v git)
+export TEST_GATE_DIR="$(cd "${hook%/*}/../../gate" && pwd)"
 export TEST_REAL_GIT=$real_git MITOS_MAIN_TOOL="$work/main-tool"
 cat >"$work/bin/git" <<'EOF'
 #!/usr/bin/env bash
+if [[ ${4:-} == cat-file && ${5:-} == blob && ${6:-} == 46e9998b2b66c0214b286759035fd2b501c463d1:gate/* ]]; then
+  cat "$TEST_GATE_DIR/${6##*/}"
+  exit
+fi
 for arg; do
   case $arg in fetch|worktree) echo "$*" >>"$FAKE_DIR/forbidden-git"; exit 91 ;; esac
 done
@@ -24,15 +29,20 @@ chmod +x "$work/bin/git"
 cat >"$work/native-stub" <<'EOF'
 #!/usr/bin/env bash
 set -eu
+if [ "$1" = review-route ]; then echo protected; exit 0; fi
 [ "$1" = provenance ] || exit 2
-case $2 in candidates) [ "$#" = 5 ] ;; hook) [ "$#" = 6 ]; [ "$6" = "$(jq -r .commit.sha "$FAKE_DIR/main.json")" ] ;; *) exit 2 ;; esac
+case $2 in candidates | hook) [ "$#" = 6 ]; [ "$6" = "$(jq -r .commit.sha "$FAKE_DIR/main.json")" ] ;; *) exit 2 ;; esac
 [ "$4" = acme/widgets ] && [ "$5" = kitimark ] || exit 2
 [ "$PWD" = "$(cd "$CLAUDE_PROJECT_DIR" && pwd -P)" ] || exit 2
 exec {probe}>>"$MITOS_MAIN_TOOL.lock"
 if flock -x -n "$probe"; then echo unlocked >>"$FAKE_DIR/native-locks"; exit 2; fi
 printf '%s held\n' "$2" >>"$FAKE_DIR/native-locks"
 printf '%s\n' "$2" >>"$FAKE_DIR/native-calls"
-cmp -s "$3/dash.json" "$FAKE_DIR/dash.json" || exit 2
+if [ -f "$3/dash.failed" ]; then
+  jq 'map_values(.eligible = false | .candidate = false | .reason = "source-unavailable")' "$FAKE_DIR/provenance-$2.json"
+  exit
+fi
+if [ -f "$3/dash.json" ]; then cmp -s "$3/dash.json" "$FAKE_DIR/dash.json" || exit 2; fi
 mode=$(cat "$FAKE_DIR/native-mode" 2>/dev/null || :)
 if [[ $mode == hook-* ]]; then
   if [ "$2" = hook ]; then mode=${mode#hook-}; else mode=''; fi
@@ -127,7 +137,8 @@ for f in ${FAKE_FAIL:-}; do
   if [ "$f" = partial-dash ] && [ "$name" = dash ]; then cat "$FAKE_DIR/dash.json"; exit 1; fi
   [ "$f" = "$name" ] || [ "$f" = "${name%%-*}" ] && { echo "gh: HTTP 500" >&2; exit 1; }
 done
-if [ -e "$FAKE_DIR/$name.json" ]; then cat "$FAKE_DIR/$name.json"
+if [[ $name == files-* && "$*" == *--slurp* && -e "$FAKE_DIR/$name.json" ]]; then jq -cs '.' "$FAKE_DIR/$name.json"
+elif [ -e "$FAKE_DIR/$name.json" ]; then cat "$FAKE_DIR/$name.json"
 elif [[ $name == thread-ic-* ]] && [ -e "$FAKE_DIR/icomments.json" ]; then
   n=${name#thread-ic-}; jq --arg u "https://api.github.com/repos/acme/widgets/issues/$n" '[[.[] | select(.issue_url == $u)]]' "$FAKE_DIR/icomments.json"
 elif [[ $name == thread-rc-* ]] && [ -e "$FAKE_DIR/rcomments.json" ]; then
@@ -228,15 +239,14 @@ expect "main and ci" "main 46e9998; latest ci run on main: completed/success hea
 reject "origin credentials are not printed" "SECRET123"
 reject "no session-link line when no open PR body holds one" "session or project link in the body"
 if [ "$(grep -c . <<<"$out")" -le 25 ]; then pass "at most 25 lines"; else fail "too long"; fi
-if [ "$(grep -c '^api ' "$work/calls")" -eq 7 ]; then pass "seven gh api calls"; else fail "calls: $(cat "$work/calls")"; fi
+if [ "$(grep -c '^api ' "$work/calls")" -eq 6 ]; then pass "six listing reads when no PR needs provenance"; else fail "calls: $(cat "$work/calls")"; fi
 for route in \
   'repos/acme/widgets/pulls?state=open&per_page=11' \
   'repos/acme/widgets/pulls?state=closed&sort=updated&direction=desc&per_page=50' \
   'repos/acme/widgets/branches/main' \
   'repos/acme/widgets/actions/workflows/ci.yml/runs?branch=main&event=push&per_page=1' \
   'repos/acme/widgets/issues/comments?sort=created&direction=desc&per_page=100' \
-  'repos/acme/widgets/pulls/comments?sort=created&direction=desc&per_page=100' \
-  'repos/acme/widgets/issues/586'; do
+  'repos/acme/widgets/pulls/comments?sort=created&direction=desc&per_page=100'; do
   if grep -qxF "api $route" "$work/calls"; then pass "route $route"; else fail "route $route not called"; fi
 done
 if grep -q graphql "$work/calls"; then fail "used graphql"; else pass "no graphql"; fi
@@ -572,7 +582,7 @@ for invalid in 0 043 1/../43 10000000; do
 done
 ready_reset
 FAKE_FAIL=partial-dash run ok
-expect "a failed numbered read discards a complete-looking dashboard body" "Provenance hold: source-unavailable"
+expect "a failed numbered read discards a complete-looking dashboard body" "merge-hold=source-unavailable"
 reject "a failed numbered read never prints a merge command" "merge-ready"
 ready_reset
 : >"$work/calls"
@@ -580,16 +590,13 @@ run ok
 reject "an ineligible entry: no merge command" "merge-ready #21"
 expect "another account gets no detail" "open #60 head 6666666 ready labels=- assignees=-"
 count "another account's line ends there" '^open #60 .*gate=' 0
-if [ "$(grep -c '^api ' "$work/calls")" -eq 23 ]; then pass "twenty-three bounded reads include negative candidates"; else fail "calls: $(grep -c '^api ' "$work/calls")"; fi
+if [ "$(grep -c '^api ' "$work/calls")" -eq 25 ]; then pass "protected candidates include both route observations"; else fail "calls: $(grep -c '^api ' "$work/calls")"; fi
 dash_at=$(grep -nxF "api repos/acme/widgets/issues/586" "$work/calls" | cut -d: -f1)
 for n in 45 21; do
   opener_at=$(grep -nxF "api repos/acme/widgets/issues/$n" "$work/calls" | cut -d: -f1)
   if [ -n "$opener_at" ] && [ -n "$dash_at" ] && [ "$opener_at" -gt "$dash_at" ]; then pass "candidate $n opener is read in round 2"
   else fail "candidate $n opener read: $(grep -n "issues/$n" "$work/calls")"; fi
 done
-if grep -qxF 'hook_timeout_s=15 fetch_rounds=2 fetch_timeout_s=3 fetch_kill_s=1' "$hook" &&
-    grep -qxF 'candidates_timeout_s=1 carry_timeout_s=3 provenance_kill_s=1' "$hook"; then pass "the opener read keeps two fetch rounds and the budget"
-else fail "the hook budget changed"; fi
 if grep -q -e "pulls/60/" -e "$H60" "$work/calls"; then fail "another account got calls"; else pass "another account gets no calls"; fi
 # shellcheck disable=SC2016
 reject "the command does not reread the head" '$('
@@ -617,7 +624,7 @@ expect "no source event is displayed" "provenance=source-pending"
 reject "no source event gets no command" "merge-ready #45"
 : >"$work/calls"
 run ok
-if grep -q 'pulls/45$' "$work/calls"; then fail "noncandidate got second reads"; else pass "noncandidate omits second reads"; fi
+if [ "$(grep -c 'pulls/45$' "$work/calls")" = 2 ]; then pass "noncandidate reads only the two route observations"; else fail "unexpected pull detail count"; fi
 if grep -q 'issues/45$' "$work/calls"; then fail "noncandidate got an opener read"; else pass "noncandidate omits the opener read"; fi
 native_result 45 true false provenance-incomplete
 run ok
@@ -954,7 +961,7 @@ for what in dash icomments rcomments checks files thread; do
   expect "$what fails: the state is still printed" "main 46e9998; latest ci run on main"
   reject "$what fails: summary still available" "GitHub state unavailable"
   case $what in
-    dash) expect "dash fails: source hold" "Provenance hold: source-unavailable"; reject "dash fails: no merge command" "merge-ready" ;;
+    dash) expect "dash fails: source hold" "merge-hold=source-unavailable"; reject "dash fails: no merge command" "merge-ready" ;;
     icomments | rcomments)
       expect "$what fails: complete per-PR reads survive" "provenance=provenance-incomplete owner-unanswered=- user-kept=no"
       expect "$what fails: a candidate is read in full anyway" "$(mline 45 "$H45" "$userkeeps")" ;;
@@ -1354,7 +1361,8 @@ g() { git -C "$proj" -c user.name=test -c user.email=test@example.invalid -c com
 g remote add origin https://github.com/acme/widgets.git
 mkdir "$proj/gate"
 echo old >"$proj/gate/value"
-g add gate/value
+cp "$TEST_GATE_DIR"/{read-review-route.sh,land_current_review.py,land_capture.py,review_receipts.py} "$proj/gate/"
+g add gate
 g commit -qm base
 g checkout -qb pr-45
 echo new >"$proj/gate/value"
@@ -1393,7 +1401,9 @@ jq --arg h "$head" '[.[0] | .head += {sha:$h,repo:{full_name:"acme/widgets"}} |
   . + {base:{ref:"main",repo:{full_name:"acme/widgets"}},state:"open",body:""}]' "$work/open.json" >"$work/carry-open"
 mv "$work/carry-open" "$work/open.json"
 jq -n --arg h "$base" '{commit:{sha:$h}}' >"$work/main.json"
-echo '[{"filename":"gate/value"}]' >"$work/files-45.json"
+echo '[{"status":"modified","filename":"gate/value"}]' >"$work/files-45.json"
+jq --arg b "$base" '.[0] | .base.sha=$b | . + {changed_files:1,merged:false,mergeable:true,mergeable_state:"clean",rebaseable:true}' \
+  "$work/open.json" >"$work/pull-45.json"
 cp "$work/checks-$H45.json" "$work/checks-$head.json"
 MITOS_MAIN_TOOL=$work/carry-tool
 mkdir -p "$MITOS_MAIN_TOOL/.lake/build/bin" "$work/carry-bin"

@@ -38,11 +38,18 @@ def fixture_gh(directory):
     assert "RECORD_APP_TOKEN" not in os.environ
     with (directory / "calls.jsonl").open("a") as stream:
         print(json.dumps([method, route]), file=stream)
+    if route == f"{PREFIX}/actions/artifacts/{ARTIFACT}/zip":
+        assert "--include" not in sys.argv
+        sys.stdout.buffer.write((directory / "opening.zip").read_bytes())
+        return
     if method == "POST":
         response = api.post(route, json.load(sys.stdin))
         if not state.get("hide_receipt"):
             state["statuses"] = api.statuses
             state_path.write_text(json.dumps(state))
+    elif route == f"{PREFIX}/actions/artifacts?name=land-opening-{PR}&per_page=2":
+        rows = state.get("listing", [state["artifact"]])
+        response = Response(200, {"total_count": len(rows), "artifacts": rows})
     elif route == f"{PREFIX}/actions/artifacts/{ARTIFACT}":
         response = Response(200, state["artifact"])
     elif route == f"{PREFIX}/actions/runs/{OPEN_RUN}":
@@ -107,6 +114,7 @@ class WorkflowCapture(unittest.TestCase):
     def package_opening(self):
         with zipfile.ZipFile(self.archive, "w") as bundle:
             bundle.write(self.opening, self.opening.name)
+        self.state["artifact"]["size_in_bytes"] = self.archive.stat().st_size
         self.state["artifact"]["digest"] = "sha256:" + hashlib.sha256(self.archive.read_bytes()).hexdigest()
 
     def invoke(self, mode, event, **overrides):
@@ -115,6 +123,8 @@ class WorkflowCapture(unittest.TestCase):
                    GITHUB_RUN_ID=str(OPEN_RUN if mode == "opening" else 92))
         env.update(overrides)
         args = [self.opening] if mode == "opening" else [str(ARTIFACT), self.archive, self.output]
+        if mode == "created":
+            args = [self.output]
         return subprocess.run([sys.executable, "-IB", ENTRY, mode, *args], env=env,
                               text=True, capture_output=True, timeout=30)
 
@@ -201,6 +211,49 @@ class WorkflowCapture(unittest.TestCase):
         self.assert_success(self.invoke("review", event))
         self.assertEqual(self.calls().count(post), 1)
 
+    def test_created_uses_original_archive_and_preserves_original_review(self):
+        event = publication(20, 20, OLD, "hold")
+        self.state["comments"] = [event["comment"]]
+        self.save_state()
+        self.assert_success(self.invoke("created", event))
+        saved = json.loads(self.output.read_bytes())
+        self.assertEqual(saved["event"], event)
+        self.assertEqual(saved["opening_artifact_id"], ARTIFACT)
+        self.assertEqual(saved["observed_receipts"]["reviews"][0]["result"], "hold")
+        self.assertIn(["GET", f"{PREFIX}/actions/artifacts/{ARTIFACT}/zip"], self.calls())
+        self.assertEqual(sum(method == "POST" for method, _ in self.calls()), 1)
+
+    def test_created_owner_and_ambiguous_or_late_opening(self):
+        event = owner_event()
+        self.state["comments"] = [event["comment"]]
+        for rows in ([], [self.state["artifact"]] * 2):
+            with self.subTest(count=len(rows)):
+                self.state["listing"] = rows
+                self.save_state()
+                self.assert_refused(self.invoke("created", event), "missing or ambiguous capture artifact")
+                self.assertFalse(self.output.exists())
+        del self.state["listing"]
+        self.save_state()
+        self.assert_success(self.invoke("created", event))
+        saved = json.loads(self.output.read_bytes())
+        self.assertEqual(saved["event"], event)
+        self.assertIsNone(saved["review_history_at_creation"])
+        self.assertFalse(any(method == "POST" for method, _ in self.calls()))
+
+    def test_created_rejects_repacked_opening_and_retains_exact_owner_hold(self):
+        event = owner_event("/hold")
+        self.state["comments"] = [event["comment"]]
+        self.save_state()
+        original = self.archive.read_bytes()
+        with zipfile.ZipFile(self.archive, "w", compression=zipfile.ZIP_DEFLATED) as rebuilt:
+            rebuilt.write(self.opening, self.opening.name)
+        self.assert_refused(self.invoke("created", event), "capture artifact digest mismatch")
+        self.assertFalse(self.output.exists())
+        self.archive.write_bytes(original)
+        self.assert_success(self.invoke("created", event))
+        self.assertEqual(json.loads(self.output.read_bytes())["event"], event)
+        self.assertFalse(any(method == "POST" for method, _ in self.calls()))
+
     def test_missing_readback_does_not_release_receipt_evidence(self):
         event = publication(20, 20, OLD, "hold")
         self.state.update(comments=[event["comment"]], hide_receipt=True)
@@ -217,11 +270,12 @@ class WorkflowCapture(unittest.TestCase):
                 original = obj[key]
                 obj[key] = invalid
                 self.save_state()
-                self.assert_refused(self.invoke("review", event), "untrusted opening artifact source")
+                self.assert_refused(self.invoke("review", event), "untrusted capture artifact source")
                 obj[key] = original
+        self.state["artifact"]["size_in_bytes"] = self.archive.stat().st_size
         self.state["artifact"]["digest"] = "sha256:" + "e" * 64
         self.save_state()
-        self.assert_refused(self.invoke("review", event), "opening artifact digest mismatch")
+        self.assert_refused(self.invoke("review", event), "capture artifact digest mismatch")
         self.assertFalse(self.output.exists())
         self.assertFalse(any(method == "POST" for method, _ in self.calls()))
 

@@ -283,7 +283,7 @@ field's default value.
 | `usage-sum.sh` counts each message id once per journal and sums calls, input, output, cache-read and cache-creation tokens per file, per workflow run and in total | `.claude/scripts/usage-sum.test.sh` | ✓ | | | no |
 | `mitos-gate watch unanswered` lists the owner's unanswered words per thread as land classifies posts, with a typed issue comment as words even with a footer; it refuses an owner item it cannot read; and the Watch audit finds a theorem for every statement | `bash gate/watch-test.sh` | when touching `gate/MitosGate/Watch*` or `gate/watch-*` | ✓ | | yes |
 | Witness CLI, creation snapshot and recovery, the status writer's display fields, credential, replay and 900-row bound against a local REST fixture | `.github/scripts/record-write.test.sh` | ✓ | ✓ | | yes |
-| PR-local review receipts across GitHub-shaped activity, status and comment pages, including readback and adverse retention | `python3 -B -m unittest discover -s gate -p test_review_receipts.py` | ✓ | | | no |
+| PR-local review comparison, publication, admission, capture and receipt readback across activity, status and comment pages, including adverse retention and compiled owner-binding fixtures | `gate/review-evidence-test.sh` | ✓ | ✓ | | yes |
 | Every `plan/phase-N.md` row that links an issue has a `tasks/<id>-*.md` or `tasks/<id>.md` with a Design block or `Design: n/a (<reason>)`, unless `.claude/scripts/plan-tasks.pending` lists it; a listed row with a valid file fails, and so does an id added to the list since the merge base with `origin/main` (not checked in the PR that adds the list, where the base has none), so the list only shrinks; and a top-level task file added or changed since that merge base, or every task file when there is none, whose `touches:` field names a `.lean` file has a filled `library:` line in its Design block, unless it says `Design: n/a (<reason>)` (see Libraries) | `.claude/scripts/plan-tasks.test.sh` | ✓ | ✓ | | yes |
 | `pre-pr-check.sh`, the advisory check a builder runs on its committed head before it opens a PR, reports each of its seven kinds on a replayed past finding and stays quiet on the near miss: `stale-name` (#173, #175), `untested-script` (#54), `mirror` (#717), `body` (#289), `run-log`, `touches` and `review` (the one-line local review form that the `## Local review` section replaced). CI runs this test, not the check, and the check gates no merge | `.claude/scripts/pre-pr-check.test.sh` | ✓ | ✓ | | yes |
 | Core: no `sorry`, standard axioms only | `cd core && lake check` | ✓ | ✓ | ✓ | yes |
@@ -632,7 +632,9 @@ The owner catches up on GitHub, not in a chat session:
   milestone descriptions, and assigns the owner.** An implementor (§2) reports its head and
   evidence in its PR body or a PR comment, and the orchestrator assigns the owner once the PR
   waits on them, after its verdict (#441). A check an implementor runs with its own model is an
-  input to a verdict, not a verdict. `/land` and `pr-state.sh` read the record in that issue. An
+  input to a verdict, not a verdict. For protected PRs, `/land` and `pr-state.sh` still read
+  that issue. Ordinary PRs use PR-local receipt and owner evidence. A missing authenticated
+  creation-time review history holds the PR, even with a green gate or a legacy PASS. An
   implementor's own PASS, written where `pr-state.sh` read verdicts then, printed a merge command
   before any verifier had passed that head (#327).
 - **An outside PR's author is its app's claim.** The record names no author for a PR that an

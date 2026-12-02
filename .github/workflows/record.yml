@@ -1,6 +1,9 @@
 name: record
 
 on:
+  pull_request_target:
+    types: [opened]
+    branches: [main]
   issue_comment:
     types: [created]
   workflow_dispatch:
@@ -16,7 +19,7 @@ permissions: {}
 
 jobs:
   read:
-    if: github.ref == 'refs/heads/main' && github.run_attempt == '1'
+    if: github.ref == 'refs/heads/main' && github.run_attempt == '1' && github.event_name != 'pull_request_target'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -68,3 +71,74 @@ jobs:
           RECORD_APP_TOKEN: ${{ steps.app.outputs.token }}
           RECORD_PLAN: ${{ needs.read.outputs.plan }}
         run: .github/scripts/record-write.sh
+
+  opening:
+    if: >-
+      github.ref == 'refs/heads/main' && github.run_attempt == '1' &&
+      github.event_name == 'pull_request_target' &&
+      github.event.pull_request.head.repo.id == github.event.repository.id
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - run: python3 -IB gate/land_capture.py opening "$RUNNER_TEMP/opening.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: land-opening-${{ github.event.number }}
+          path: ${{ runner.temp }}/opening.json
+          if-no-files-found: error
+
+  capture:
+    if: >-
+      github.ref == 'refs/heads/main' && github.run_attempt == '1' &&
+      github.event_name == 'issue_comment' && github.event.issue.pull_request &&
+      (startsWith(github.event.comment.body, '~~~mitos-review') ||
+      (github.event.comment.user.id == github.event.repository.owner.id &&
+      (startsWith(github.event.comment.body, '/land') || github.event.comment.body == '/hold')))
+    concurrency:
+      group: mitos-review-receipts
+      queue: max
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    environment: trusted
+    permissions:
+      contents: read
+      actions: read
+      statuses: read
+      issues: read
+      pull-requests: read
+    env:
+      LAKE_NO_CACHE: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          save: 'false'
+      - run: lake build mitos-gate
+      - id: app
+        if: startsWith(github.event.comment.body, '~~~mitos-review')
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510
+        with:
+          app-id: ${{ vars.PR_UPDATER_APP_ID }}
+          private-key: ${{ secrets.PR_UPDATER_APP_KEY }}
+          permission-statuses: write
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          RECORD_APP_TOKEN: ${{ steps.app.outputs.token }}
+          LAND_RECEIPT_BOT_ID: ${{ vars.LAND_RECEIPT_BOT_ID }}
+          LAND_OWNER_APP_SLUG: ${{ vars.LAND_OWNER_APP_SLUG }}
+          LAND_OWNER_APP_ID: ${{ vars.LAND_OWNER_APP_ID }}
+        run: python3 -IB gate/land_capture.py created "$RUNNER_TEMP/capture.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: land-capture-${{ github.event.issue.number }}-${{ github.event.comment.id }}
+          path: ${{ runner.temp }}/capture.json
+          if-no-files-found: error
