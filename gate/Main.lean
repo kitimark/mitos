@@ -115,8 +115,9 @@ def usage : String := s!"usage:
                                                  gate/snapshot-fetch.sh saved in <dir>, with content
                                                  ids and replays from git in this clone; a failed
                                                  read holds the pull requests that need it;
-                                                 --require-queue-git stops the whole snapshot if a
-                                                 queue entry lacks a Git base, replay or content id
+                                                 --require-queue-git stops on an unavailable base,
+                                                 replay or content id for any protected PR or an
+                                                 ordinary PR that passed review admission
   mitos-gate shadow <dir>                        what the decide records of a window would have done,
                                                  against what merged, from the folder that
                                                  gate/shadow-fetch.sh wrote: one line per merge, then
