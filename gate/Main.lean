@@ -97,7 +97,7 @@ def usage : String := s!"usage:
                                                  accept the shard records only when both jobs
                                                  succeeded and the records are the partition of the
                                                  case directory; publish the logs into <dir>
-  mitos-gate land-answers [<snapshot.json>]        the planned merge and one answer per owner word, as JSON
+  mitos-gate land-answers [<snapshot.json>]        the selected merge candidate and protected replies, as JSON
   mitos-gate land-closes <repo> <pull.json> [<issues-dir>]
                                                  the issues a land merge of the pull request closes:
                                                  those its body names, and with the issue reads in

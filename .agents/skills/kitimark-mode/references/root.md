@@ -240,8 +240,11 @@ an agent lists go in its report to the root, not in a post. The routes are in **
   Give the PR its merged line (see Catch-ups go on the item) and tell the user once, in one line.
 - A catch-up does not carry a merge command. The merge procedure is in `docs/process.md`.
   Never enable auto-merge, and never post a merge command. `pr-state.sh` shows a `merge-ready #N`
-  line on a confirmed protected row when the first three conditions hold. It checks same-repository
-  PRs regardless of who opened them and displays up to ten rows. Ordinary rows can show eligibility for the queue. That indication grants no manual merge authority. The paths the user keeps decide who merges, so a PR
+  line when the diff at the verified head includes a protected path and the first three conditions
+  hold. A route that depends on the `spec-approved` label requires a fresh workflow check. The hook
+  checks same-repository PRs regardless of who opened them and displays up to ten rows. Ordinary
+  rows can show queue eligibility. That indication grants no manual merge authority. The paths
+  the user keeps decide who merges, so a PR
   that touches them stops at merge-ready. Each merge moves `main`. A PR behind `main` cannot
   merge, and the updater's rebase, which an agent asks for (`references/pr-owner.md`, PR owners carry their PR, step 1),
   gives it a new head, so a head that moved needs a new catch-up, as on #61 and #62. When that
