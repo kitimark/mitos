@@ -14,7 +14,7 @@ read_into() {
 read_into "ordinary-checks-$pr" "repos/$repo/commits/$head/check-runs?check_name=gate&filter=all&per_page=100" --paginate --slurp
 run=$(jq -er --arg h "$head" --arg r "$repo" '
   [.[] | .check_runs[] | select(.name == "gate" and .app.slug == "github-actions" and .head_sha == $h)]
-  | max_by(.id) | select(.status == "completed" and .conclusion == "success")
+  | max_by(.id)
   | .details_url | strings | select(startswith("https://github.com/" + $r + "/actions/runs/"))
   | split("/") | .[-3]' "$dir/ordinary-checks-$pr.json")
 [[ $run =~ ^[1-9][0-9]{0,19}$ ]] || exit 1
@@ -22,3 +22,10 @@ read_into "ordinary-run-$pr" "repos/$repo/actions/runs/$run"
 attempt=$(jq -er '.run_attempt | numbers' "$dir/ordinary-run-$pr.json")
 [[ $attempt =~ ^[1-9][0-9]{0,4}$ ]] || exit 1
 read_into "ordinary-jobs-$pr" "repos/$repo/actions/runs/$run/attempts/$attempt/jobs?per_page=100" --paginate --slurp
+if jq -e '.status == "completed" and (.conclusion == "cancelled" or .conclusion == "failure")' "$dir/ordinary-run-$pr.json" >/dev/null; then
+  cancelled=$(jq -r '.[].jobs[] | select(.conclusion == "cancelled") | .id | numbers' "$dir/ordinary-jobs-$pr.json")
+  for id in $cancelled; do
+    [[ $id =~ ^[1-9][0-9]{0,19}$ ]] || exit 1
+    read_into "ordinary-notes-$pr-$id" "repos/$repo/check-runs/$id/annotations?per_page=100" --paginate --slurp
+  done
+fi

@@ -20,11 +20,12 @@ def Unread.all : List Unread :=
 
 inductive ReviewHold where
   | route | history | fail | hold | pendingReceipt | ownerCapture | ownerHold | staleHead | creationHistory
-  | reviewUnavailable | independence | ambiguousReview | lineage | protections | ci | controls
+  | reviewUnavailable | independence | ambiguousReview | lineage | protections | ci | ciFailed | ciCancelled | ciSkipped | controls
   deriving DecidableEq
 
 def ReviewHold.all : List ReviewHold := [.route, .history, .fail, .hold, .pendingReceipt,
-  .ownerCapture, .ownerHold, .staleHead, .creationHistory, .reviewUnavailable, .independence, .ambiguousReview, .lineage, .protections, .ci, .controls]
+  .ownerCapture, .ownerHold, .staleHead, .creationHistory, .reviewUnavailable, .independence, .ambiguousReview, .lineage,
+  .protections, .ci, .ciFailed, .ciCancelled, .ciSkipped, .controls]
 
 def ReviewHold.name : ReviewHold → String
   | .route => "review-route-unavailable"
@@ -42,6 +43,9 @@ def ReviewHold.name : ReviewHold → String
   | .lineage => "lineage-unresolved"
   | .protections => "required-protection-pending"
   | .ci => "exact-head-ci-pending"
+  | .ciFailed => "exact-head-ci-failed"
+  | .ciCancelled => "exact-head-ci-cancelled"
+  | .ciSkipped => "exact-head-ci-skipped"
   | .controls => "ordinary-controls-pending"
 
 inductive Unmet
