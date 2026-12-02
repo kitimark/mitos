@@ -167,7 +167,7 @@ def archived_capture(receipts, ident, member, event_name, limit, read_zip):
     max_archive = limit + 256 * 1024
     size = positive_id(artifact["size_in_bytes"])
     require(size <= max_archive, "capture archive exceeds size bound")
-    archive = read_zip(ident, max_archive)
+    archive = read_zip(ident, size)
     require(len(archive) == size, "capture artifact size mismatch")
     require(artifact["digest"] == "sha256:" + hashlib.sha256(archive).hexdigest(),
             "capture artifact digest mismatch")

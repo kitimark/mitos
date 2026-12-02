@@ -3,6 +3,7 @@ import io
 import json
 import os
 from pathlib import Path
+import signal
 import subprocess
 import tempfile
 import sys
@@ -42,6 +43,7 @@ class CurrentReview(unittest.TestCase):
         self.receipts = ReviewReceipts(REPO, REPO_ID, BOT_USER["id"], self.api.get)
         self.archives = {}
         self.gets = {PREFIX: REPOSITORY}
+        self.list_override = None
         self.opening = self.archive(f"land-opening-{PR}", "opening.json", "pull_request_target",
                                     {"event": self.api.opened})
 
@@ -59,18 +61,25 @@ class CurrentReview(unittest.TestCase):
         self.assertIsNone(token)
         url = urlsplit(route)
         if url.path == f"{PREFIX}/actions/artifacts":
-            artifact = self.gets.get(parse_qs(url.query)["name"][0])
-            rows = [artifact] if artifact is not None else []
+            params = parse_qs(url.query)
+            if "name" in params:
+                artifact = self.gets.get(params["name"][0])
+                rows = [artifact] if artifact is not None else []
+                return Response(200, {"total_count": len(rows), "artifacts": rows})
+            if self.list_override:
+                return self.list_override(params)
+            rows = [self.gets[f"{PREFIX}/actions/artifacts/{ident}"] for ident in self.archives]
             return Response(200, {"total_count": len(rows), "artifacts": rows})
         if route in self.gets:
             return Response(200, self.gets[route])
         return self.api.get(route)
 
-    def read(self, *, head=HEAD, base=REVISION, success=True):
+    def read(self, *, head=HEAD, base=REVISION, success=True, budget_ms=45_000):
         env = {"LAND_RECEIPT_BOT_ID": str(BOT_USER["id"]), "LAND_OWNER_APP_SLUG": OWNER_APP["slug"],
                "LAND_OWNER_APP_ID": str(OWNER_APP["id"])}
         output = io.BytesIO()
-        with (patch.object(sys, "argv", ["land_current_review.py", REPO, str(PR), head, base]),
+        with (patch.object(sys, "argv", ["land_current_review.py", REPO, str(PR), head, base,
+                                         "--archive-budget-ms", str(budget_ms)]),
               patch.dict(os.environ, env, clear=True),
               patch.object(land_current_review, "read_request", self.get),
               patch.object(land_current_review, "download_zip",
@@ -212,7 +221,7 @@ class CurrentReview(unittest.TestCase):
         self.assert_consumers_hold("creation-history-unavailable")
         self.api.comments = [dict(event["comment"], body="/hold")]
         self.assertIsNone(self.read()["owner"])
-        self.assert_consumers_hold("owner-capture-unavailable")
+        self.assert_consumers_hold("review-history-unavailable")
         self.api.comments = [event["comment"]]
         self.archives[ident] += b"changed archive"
         self.assertIsNone(self.read()["owner"])
@@ -230,15 +239,89 @@ class CurrentReview(unittest.TestCase):
         self.assertEqual(observed["receipt_retention"], "unknown")
         self.assert_consumers_hold("review-history-unavailable")
 
+    def test_archived_owner_failure_survives_a_newer_command_deletion_and_current_read_failure(self):
+        fail = publication(21, 39, HEAD, "fail")
+        first = owner_event(second=40)
+        self.api.comments = [fail["comment"], first["comment"]]
+        self.receipts.record(self.api.opened, fail, self.api.post)
+        self.archive(f"land-capture-{PR}-23", "capture.json", "issue_comment", self.owner_archive(first))
+        self.api.statuses[HEAD].clear()
+        second = owner_event(second=45)
+        second["comment"]["id"] = 26
+        self.api.comments = [second["comment"]]
+        ident = self.archive(f"land-capture-{PR}-26", "capture.json", "issue_comment", self.owner_archive(second))
+        self.assertEqual(self.read()["archive_retention"], "fail")
+        self.assertEqual(self.read()["owner"]["id"], 26)
+        encoder = land_current_review.encode
+
+        class Oversized:
+            def __len__(self):
+                return land_current_review.INPUT_LIMIT + 1
+
+        with patch.object(land_current_review, "encode", lambda data: (
+                Oversized() if data["evidence"] is not None else encoder(data))):
+            compact = self.read()
+        self.assertEqual(compact["archive_retention"], "fail")
+        self.assertIsNone(compact["evidence"])
+        self.assertIsNone(compact["owner"])
+        self.gets[f"{PREFIX}/actions/artifacts/{ident}"]["expired"] = True
+        self.api.transform_get = lambda route, response: Response(503, {}) if "/statuses?" in route else response
+        observed = self.read()
+        self.assertIsNone(observed["owner"])
+        self.assertIsNone(observed["evidence"])
+        self.assertEqual(observed["archive_retention"], "fail")
+        self.assert_consumers_hold("adverse-fail-unresolved")
+
+    def test_later_page_and_failed_page_keep_partial_adverse_evidence(self):
+        owner = owner_event(second=45)
+        fail = publication(22, 40, HEAD, "hold")
+        self.api.comments = [fail["comment"], owner["comment"]]
+        self.receipts.record(self.api.opened, fail, self.api.post)
+        ident = self.archive(f"land-capture-{PR}-23", "capture.json", "issue_comment", self.owner_archive(owner))
+        self.api.comments.clear()
+        self.api.statuses[HEAD].clear()
+        row = self.gets[f"{PREFIX}/actions/artifacts/{ident}"]
+        next_link = f'<https://api.github.com{PREFIX}/actions/artifacts?per_page=100&page=2>; rel="next"'
+        other = {"id": 300, "name": "unrelated", "expired": False}
+        for starting, following, expected in (([other], [row], "hold"), ([row], None, "hold"), ([other], None, "unknown")):
+            with self.subTest(expected=expected, name=starting[0]["name"]):
+                def listing(params):
+                    if params.get("page") == ["2"]:
+                        return Response(200, {"total_count": 2, "artifacts": following}) if following else Response(503, {})
+                    return Response(200, {"total_count": 2, "artifacts": starting}, next_link)
+                self.list_override = listing
+                self.assertEqual(self.read()["archive_retention"], expected)
+
+    def test_archive_deadline_keeps_only_the_adverse_already_read(self):
+        owner = owner_event(second=45)
+        fail = publication(22, 40, HEAD, "fail")
+        self.api.comments = [fail["comment"], owner["comment"]]
+        self.receipts.record(self.api.opened, fail, self.api.post)
+        ident = self.archive(f"land-capture-{PR}-23", "capture.json", "issue_comment", self.owner_archive(owner))
+        self.api.comments.clear()
+        self.api.statuses[HEAD].clear()
+        row = self.gets[f"{PREFIX}/actions/artifacts/{ident}"]
+        next_link = f'<https://api.github.com{PREFIX}/actions/artifacts?per_page=100&page=2>; rel="next"'
+        for prior, expected in ((False, "unknown"), (True, "fail")):
+            with self.subTest(prior=prior):
+                def listing(params):
+                    if not prior or params.get("page") == ["2"]:
+                        signal.raise_signal(signal.SIGALRM)
+                    return Response(200, {"total_count": 2, "artifacts": [row]}, next_link)
+                self.list_override = listing
+                self.assertEqual(self.read(budget_ms=2000)["archive_retention"], expected)
+
     def test_legacy_archive_needs_the_original_writer_and_exact_observed_head_scope(self):
         event = owner_event()
         self.api.comments = [event["comment"]]
         saved = self.owner_archive(event)
-        for label, changed in (("old capture", {"observed_legacy_heads": None}),
+        for index, (label, changed) in enumerate((("old capture", {"observed_legacy_heads": None}),
                                ("other writer", {"receipt_bot_id": BOT_USER["id"] + 1}),
-                               ("missing head", {"observed_legacy_heads": saved["observed_legacy_heads"][:1]})):
+                               ("missing head", {"observed_legacy_heads": saved["observed_legacy_heads"][:1]}))):
             with self.subTest(label=label):
-                self.archive(f"land-capture-{PR}-23", "capture.json", "issue_comment", dict(saved, **changed))
+                comment_id = 23 + index
+                event["comment"]["id"] = comment_id
+                self.archive(f"land-capture-{PR}-{comment_id}", "capture.json", "issue_comment", dict(saved, **changed))
                 self.assertIsNone(self.read()["owner"]["observed_legacy_heads"])
 
     def test_owner_capture_requires_its_opening_and_supported_history(self):
@@ -254,7 +337,7 @@ class CurrentReview(unittest.TestCase):
                              {"version": 1, "opening_artifact_id": opening_id, "event": event,
                               "head_at_creation": HEAD, "review_history_at_creation": history})
                 self.assertIsNone(self.read()["owner"])
-                self.assert_consumers_hold("owner-capture-unavailable")
+                self.assert_consumers_hold("review-history-unavailable")
         self.assertEqual(self.api.writes, [])
 
     def test_owner_hold_and_new_explicit_command_retain_original_coordinates(self):

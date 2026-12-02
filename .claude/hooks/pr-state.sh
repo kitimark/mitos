@@ -231,7 +231,7 @@ if [ -s "$dir/ordinary" ]; then
   if [ -n "$bot_id" ]; then
     while read -r n sha; do
       (bounded 3 env LAND_RECEIPT_BOT_ID="$bot_id" LAND_OWNER_APP_ID="$owner_id" LAND_OWNER_APP_SLUG="$owner_slug" \
-          python3 -IB "$reader/gate/land_current_review.py" "$repo" "$n" "$sha" "$main_sha" \
+          python3 -IB "$reader/gate/land_current_review.py" "$repo" "$n" "$sha" "$main_sha" --archive-budget-ms 2000 \
           >"$dir/review-observed-$n.part" 2>/dev/null &&
         mv "$dir/review-observed-$n.part" "$dir/review-observed-$n.json") &
     done <"$dir/ordinary"

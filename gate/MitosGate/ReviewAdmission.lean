@@ -50,7 +50,7 @@ structure AtCreation (pull : Pull) where
 structure Current (pull : Pull) where
   base : ReviewedHead
   head : ReviewedHead
-  activeOwnerComment : Option CommentId
+  activeOwner : Option (AuthenticatedOwnerCommand pull)
   history : Option ReviewCli.Folded
   participants : Option (DiffParticipants pull)
   migrationCoverage : Option StandingAdverse
@@ -92,8 +92,14 @@ def retained (f : ReviewCli.Folded) (before : Option Nat := none) : Option Block
   if f.legacyUnread then return some .unknownStanding
   return none
 
+structure Frozen (pull : Pull) extends Binding pull where
+  private mk ::
+  receipt : ReviewCli.Receipt
+  owner : AuthenticatedOwnerCommand pull
+  deriving DecidableEq
+
 def bind (owner : Option (AuthenticatedOwnerCommand pull)) (capture : AtCreation pull) :
-    Except Blocker (Binding pull) :=
+    Except Blocker (Frozen pull) :=
   let target := match owner.map (·.command) with
     | some (.explicit head _) => some head
     | _ => capture.headAtCreation
@@ -101,8 +107,7 @@ def bind (owner : Option (AuthenticatedOwnerCommand pull)) (capture : AtCreation
     let command ← owner
     let original ← capture.original
     let f ← capture.history
-    unless original.action.commentId == command.commentId && original.action.created == command.created &&
-        original.action.command == command.command && original.creationHead == capture.headAtCreation do none
+    unless original.action == command && original.creationHead == capture.headAtCreation do none
     unless original.legacy == some f.legacy && f.legacy.all (fun r => r.said < command.commentId.val) do none
     unless f.reviews.all (fun r => r.id < command.commentId.val && r.receipt.created ≤ command.created) &&
         f.reviews.map (fun r => (⟨r.id, r.receipt, r.publication.isSome⟩ : PrefixRow)) == original.receipts do none
@@ -111,11 +116,17 @@ def bind (owner : Option (AuthenticatedOwnerCommand pull)) (capture : AtCreation
     let binding ← OwnerReview.bind owner ⟨capture.ownerComment, capture.barePolicy, capture.headAtCreation, rows⟩
     if let some why := capture.history.bind (retained · (some capture.ownerComment.val)) then
       throw why
-    return binding
+    let some original := capture.original | throw .incompleteHistory
+    let some selected := original.receipts.find? (·.reviewId == binding.reviewId.val) | throw .boundReviewUnavailable
+    return ⟨binding, selected.receipt, original.action⟩
 
-def check (binding : Binding pull) (current : Current pull) : Except Blocker Unit :=
+def check (binding : Frozen pull) (current : Current pull) : Except Blocker Unit :=
   let rows := history pull current.base current.head current.history current.participants
-  let selected := rows.bind fun rs => rs.find? fun r => r.reviewId.val == binding.reviewId.val
+  let selected := do
+    let folded ← current.history
+    let row ← folded.reviews.find? (·.id == binding.reviewId.val)
+    unless row.receipt == binding.receipt do none
+    (← rows).find? (·.reviewId == binding.reviewId)
   let floor := current.history.bind fun f =>
     if f.repo == pull.repo && f.pr == pull.number && f.heads[0]? == some current.head.val then
       retained f
@@ -125,7 +136,8 @@ def check (binding : Binding pull) (current : Current pull) : Except Blocker Uni
     | some .standingHold, _ | _, some .hold => .hold
     | none, some .clear => if rows.isSome then .clear else .unknown
     | _, _ => .unknown
-  OwnerReview.check binding ⟨current.head, current.activeOwnerComment, selected, standing,
+  let active := (current.activeOwner.filter (· == binding.owner)).map (·.commentId)
+  OwnerReview.check binding.toBinding ⟨current.head, active, selected, standing,
     current.protectionsClear, current.exactHeadCiGreen⟩
 
 end MitosGate.ReviewAdmission

@@ -173,6 +173,7 @@ class ConsumerRoutes(unittest.TestCase):
         self.assertNotIn("merge-ready #7", hook)
 
     def review_source(self):
+        self.receipt_data.clear()
         api = FixtureGitHub(pr=7, ref="refs/heads/topic")
         api.current = self.pull
         api.opened["pull_request"] = self.pull
@@ -205,6 +206,10 @@ class ConsumerRoutes(unittest.TestCase):
                                               ident=ident, run=run_id, revision=self.base)
         filename = f"{ident}.zip"
         (self.root / filename).write_bytes(data)
+        listing = self.receipt_data.setdefault(f"{PREFIX}/actions/artifacts?per_page=100",
+                                               {"total_count": 0, "artifacts": []})
+        listing["artifacts"].insert(0, artifact)
+        listing["total_count"] = len(listing["artifacts"])
         self.receipt_data.update({
             f"{PREFIX}/actions/artifacts?name={name}&per_page=2": {"total_count": 1, "artifacts": [artifact]},
             f"{PREFIX}/actions/artifacts/{ident}": artifact,
@@ -257,18 +262,20 @@ class ConsumerRoutes(unittest.TestCase):
                 self.assertIn(f"{PREFIX}/commits/{self.head}/statuses?per_page=100",
                               (self.root / "calls").read_text().splitlines())
 
-    def capture_owner(self, api, receipts, body):
-        event = owner_event(body=body, second=45)
+    def capture_owner(self, api, receipts, body, *, comment_id=23, second=45, artifact_id=51):
+        event = owner_event(body=body, second=second)
         event["issue"] = {"number": 7, "pull_request": {"url": f"https://api.github.com/{PREFIX}/pulls/7"}}
+        event["comment"]["id"] = comment_id
         event["comment"]["issue_url"] = f"https://api.github.com/{PREFIX}/issues/7"
         api.comments.append(event["comment"])
         owner = REPOSITORY["owner"]
-        runner = Runner(REPO, REPO_ID, (owner["login"], owner["id"]), 111, self.base)
+        runner = Runner(REPO, REPO_ID, (owner["login"], owner["id"]), artifact_id + 60, self.base)
         capture = owner_capture(receipts, runner, api.opened, 50, event, (OWNER_APP["slug"], OWNER_APP["id"]))
-        self.install_capture("land-capture-7-23", "capture.json", "issue_comment", capture, 51)
+        self.install_capture(f"land-capture-7-{comment_id}", "capture.json", "issue_comment", capture, artifact_id)
         for name, value in [("LAND_OWNER_APP_ID", str(OWNER_APP["id"])), ("LAND_OWNER_APP_SLUG", OWNER_APP["slug"])]:
             self.env[name] = value
             self.receipt_data[f"{PREFIX}/actions/variables/{name}"] = {"name": name, "value": value}
+        return event["comment"]
 
     def test_owner_identity_comes_from_the_repository_variables(self):
         api = self.review_source()
@@ -335,7 +342,7 @@ class ConsumerRoutes(unittest.TestCase):
         api.statuses[self.head][:] = [other_pr, wrong_bot]
         self.compare("owner-capture-unavailable")
 
-    def test_owner_archive_retains_a_missing_legacy_fail(self):
+    def test_earlier_owner_archive_retains_a_missing_legacy_fail_after_another_command(self):
         api = self.review_source()
         receipts = ReviewReceipts(REPO, REPO_ID, BOT_USER["id"], api.get)
         failed = self.legacy_adverse_status("fail")
@@ -343,9 +350,14 @@ class ConsumerRoutes(unittest.TestCase):
         passed = publication(22, 40, self.head, "pass", pr=7)
         api.comments.append(passed["comment"])
         receipts.record(api.opened, passed, api.post)
-        self.capture_owner(api, receipts, f"/land {self.head} 22")
+        earlier_owner = self.capture_owner(api, receipts, f"/land {self.head} 22")
         api.statuses[self.head].remove(failed)
+        self.capture_owner(api, receipts, "/land", comment_id=24, second=49, artifact_id=52)
         self.compare("adverse-fail-unresolved")
+        api.comments.remove(earlier_owner)
+        self.compare("adverse-fail-unresolved")
+        self.receipt_data[f"{PREFIX}/actions/artifacts/51"]["expired"] = True
+        self.compare("review-history-unavailable")
 
     def test_ordinary_and_retry_hold_without_a_legacy_read(self):
         self.compare("review-history-unavailable")

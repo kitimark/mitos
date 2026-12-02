@@ -21,6 +21,7 @@ structure AuthenticatedOwnerCommand (_pull : Pull) where
   commentId : CommentId
   created : Speech.Stamp
   command : Command
+  deriving DecidableEq, BEq
 
 inductive Result where
   | pass | fail | hold
