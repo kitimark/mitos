@@ -576,6 +576,13 @@ class ConsumerRoutes(unittest.TestCase):
             final(label, {key: value for key, value in expected.items() if key != PREFIX + route},
                   switch=policy_read if route.endswith("/protection") else late_read)
 
+        missing_opener = dict(expected)
+        del missing_opener[PREFIX + "/issues/7"]
+        (self.root / "responses").write_text(json.dumps(missing_opener))
+        final("first-scan-unread", expected, switch=policy_read)
+        (self.root / "responses").write_text(original)
+        final("second-scan-unread", missing_opener, switch=policy_read)
+
         late = publication(24, 49, self.head, "fail", reviewer="another-reviewer", pr=7)
         api.comments.append(late["comment"])
         receipts.record(api.opened, late, api.post)
