@@ -88,6 +88,11 @@ head=$(jq -c --arg main "$main" --arg after "$after" --argjson afterSaid "$after
     cost: {setup, fetch: $fetch, snapshot: $snapshot, decide: $decide, reads: $reads},
     unread: $unread}' <<<"$(head_of "$t1")")
 
+if [ "$code" = 0 ] && [ "$main" != "$after" ] &&
+    jq -e '.ordinary != null' "$out/decision.json" >/dev/null 2>&1; then
+  code=1 stage=land
+  printf '%s\n' 'land-decide: ordinary base changed or could not be confirmed' >>"$out/land.err"
+fi
 if [ "$code" != 0 ] || [ -z "$main" ]; then
   jq -c --arg stage "$stage" --argjson said "$(lines "$out/$stage.err")" \
     '. + {outcome: {kind: "refused", stage: $stage, said: $said}}' <<<"$head" >"$out/record.json" || unwritten

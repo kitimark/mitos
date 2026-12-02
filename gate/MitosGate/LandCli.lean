@@ -371,11 +371,8 @@ def cli (args : List String) (usage : String) : IO UInt32 := do
     IO.eprintln (ciLine s!"land: stopped on an I/O error: {e}")
     return 1
 
-/-- `mitos-gate land-answers [<snapshot.json>]`: what land.yml's apply and report act on, as one
-line: `merge` is `LandAnswer.handoff`, or null when the snapshot names no `main`, and `answers`
-holds one entry per `LandAnswer.named`, a pull request whose reply is an `Answer` that its note
-does not leave out. `land` is the comment of the owner's newest `/land` there, or null. It
-refuses what `land` refuses (`read`); `me`, `pr` and `event` change nothing. -/
+/-- `land-answers` returns the selected owner's merge candidate and the protected replies.
+An ordinary candidate is read-only. The workflow withholds its privileged handoff. -/
 def answersJson (s : Snapshot) : Json :=
   let choice := chooseQueue s.main s.prs s.ordinary
   let protectedRows := s.prs.filter fun o => !s.ordinary.any (·.pr == o.pr)

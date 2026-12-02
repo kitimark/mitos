@@ -649,9 +649,10 @@ mv "$work/open.json.new" "$work/open.json"
 run ok
 expect "label-only native refusal is visible" "labels=spec-approved assignees=- gate=success provenance=provenance-incomplete"
 reject "a label-only critical refusal gets no command" "merge-ready #21"
-native_result 21 true true provenance-ready
+native_result 21 false false owner-label-recheck-required
 run ok
-expect "qualifying native label-only eligibility allows the ordinary guards" "$(mline 21 "$H21" "an agent merges")"
+expect "label-only eligibility needs a fresh owner label check" "merge-hold=owner-label-recheck-required"
+reject "a mutable label alone supplies no direct merge command" "merge-ready #21"
 
 for what in activity partial-files; do
   ready_reset

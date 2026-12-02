@@ -570,7 +570,7 @@ theorem eachUnmetPartHasItsWords :
        "adverse-hold-unresolved", "review-receipt-pending", "owner-capture-unavailable", "owner-hold",
        "owner-command-stale-head", "creation-history-unavailable", "bound-review-unavailable",
        "independent-review-unavailable", "ambiguous-prior-review", "lineage-unresolved",
-       "required-protection-pending", "exact-head-ci-pending"] := by
+       "required-protection-pending", "exact-head-ci-pending", "ordinary-controls-pending"] := by
   decide +kernel
 theorem eachReadHasTheNameSnapshotPrints :
     Unread.all.map (·.name) = ["protection", "stacks", "provenance-issue", "comments",

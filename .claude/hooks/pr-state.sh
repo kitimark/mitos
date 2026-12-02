@@ -83,8 +83,10 @@ fetch() {
     || { rm -f "$dir/$name.json"; touch "$dir/$name.failed"; }
 }
 fetch_all_pages() {
-  bounded 3 gh api "$2" --paginate --slurp >"$dir/$1.json" 2>/dev/null \
-    || { rm -f "$dir/$1.json"; touch "$dir/$1.failed"; }
+  local name=$1
+  shift
+  bounded 3 gh api "$@" --paginate --slurp >"$dir/$name.json" 2>/dev/null \
+    || { rm -f "$dir/$name.json"; touch "$dir/$name.failed"; }
 }
 fetch open "repos/$repo/pulls?state=open&per_page=11" &
 fetch closed "repos/$repo/pulls?state=closed&sort=updated&direction=desc&per_page=$closed_pp" &
@@ -214,7 +216,7 @@ done <"$dir/heads"
 if [ "$need_legacy" = true ]; then fetch dash "repos/$repo/issues/$provenance_issue" & fi
 if [ -s "$dir/ordinary" ]; then
   fetch protection "repos/$repo/branches/main/protection" &
-  fetch_all_pages stacks "repos/$repo/stacks?per_page=100" &
+  fetch_all_pages stacks -H "X-GitHub-Api-Version: 2026-03-10" "repos/$repo/stacks?per_page=100" &
   while read -r n sha; do
     branch=$(jq -er '.head.ref | strings' "$dir/review-after-$n.json" 2>/dev/null) || continue
     ref_uri=$(jq -rn --arg ref "refs/heads/$branch" '$ref | @uri')
@@ -470,7 +472,7 @@ out=$(jq -n -r --arg now "$now" --arg cutoff "$cutoff" --argjson pp "$closed_pp"
        else " gate=\($e.gate) provenance=\($r.reason) owner-unanswered=\($r.u) user-kept=\($e.user_kept)\(if $r.cf != null then " conflict=\($r.cf)" else "" end)\(if $r.hold != null then " merge-hold=\($r.hold)" else "" end)" end)",
      (if $r != null and $r.eligible == true and $r.hold == null and $e.gate == "success" and $r.u == "-" and $r.cf == null and $e.mergeable == "clean" and (.draft | not) then
         if $r.reason == "ordinary-ready" then
-          "queue-eligible #\($n), Land rechecks the queue and the owner approval before merging"
+          "queue-eligible #\($n), read-only candidate with no write handoff"
         else "merge-ready #\($n), \(if $e.user_kept == "no" then "an agent merges" elif $e.user_kept == "yes" then "the user merges (it touches a path the user keeps)" else "the user merges (its files could not be read)" end): gh api -X PUT repos/\($repo)/pulls/\($n)/merge -f merge_method=rebase -f sha=\($e.sha)" end
       else empty end)
    end),

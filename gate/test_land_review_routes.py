@@ -35,6 +35,8 @@ assert args[0] == "api" and not set(args) & {"-X", "--input"}
 if "--method" in args:
     assert args[args.index("--method") + 1] == "GET"
 route = unquote(next(a for a in args if a.startswith(("repos/", "users/")) or a == "rate_limit"))
+if route.endswith("/stacks?per_page=100"):
+    assert "X-GitHub-Api-Version: 2026-03-10" in args
 root = Path(__file__).resolve().parents[1]
 with (root / "calls").open("a") as log:
     print(route, file=log)
@@ -52,7 +54,11 @@ if "--include" in args:
     print("HTTP/2.0 200 OK\r\n\r\n", end="")
 if "--jq" in args:
     assert args[-1] == ".commit.sha"
-    print(value["commit"]["sha"])
+    replacement = root / "second-main"
+    if replacement.exists():
+        print(replacement.read_text())
+    else:
+        print(value["commit"]["sha"])
 else:
     print(json.dumps([value] if "--slurp" in args else value))
 """
@@ -126,7 +132,7 @@ class ConsumerRoutes(unittest.TestCase):
         self.serial += 1
         pulls = [self.pull]
         if mixed:
-            pulls.append(dict(self.pull, number=8, user=dict(REPOSITORY["owner"]), labels=[{"name": "spec-approved"}]))
+            pulls.append(dict(self.pull, number=8, user=dict(REPOSITORY["owner"]), labels=[]))
         data = {
             PREFIX: REPOSITORY,
             PREFIX + "/pulls?state=open&per_page=100": pulls,
@@ -146,8 +152,9 @@ class ConsumerRoutes(unittest.TestCase):
                                "files": self.immutable_files}
         for pull in pulls:
             n = pull["number"]
+            detail = dict(pull, labels=[{"name": "spec-approved"}]) if mixed and n == 8 else pull
             data.update({
-                f"{PREFIX}/pulls/{n}": pull, f"{PREFIX}/pulls/{n}/files?per_page=100": self.files,
+                f"{PREFIX}/pulls/{n}": detail, f"{PREFIX}/pulls/{n}/files?per_page=100": self.files,
                 f"{PREFIX}/issues/{n}": {"number": n, "user": pull["user"]},
                 f"{PREFIX}/issues/{n}/comments?per_page=100": [],
                 f"{PREFIX}/pulls/{n}/reviews?per_page=100": [], f"{PREFIX}/pulls/{n}/comments?per_page=100": [],
@@ -202,7 +209,7 @@ class ConsumerRoutes(unittest.TestCase):
         line = next(line for line in hook.splitlines() if line.startswith("open #7 "))
         if expected == "ordinary-ready":
             self.assertIn("provenance=ordinary-ready", line)
-            self.assertIn("queue-eligible #7, Land rechecks", hook)
+            self.assertIn("queue-eligible #7, read-only candidate with no write handoff", hook)
             self.assertNotIn("merge-ready #7", hook)
             self.assertNotIn("gh api -X PUT", hook)
         else:
@@ -443,6 +450,15 @@ class ConsumerRoutes(unittest.TestCase):
         self.install_ci()
         decided = self.compare("ordinary-ready")
         self.preflight(decided, "still-current", True)
+        body = self.pull["body"]
+        self.pull["body"] = "Fixture without a generation footer."
+        self.compare("ordinary-controls-pending")
+        self.pull["body"] = body
+        second = self.root / "second-main"
+        for label, value in (("main-moved", "a" * 40), ("main-unavailable", "")):
+            second.write_text(value)
+            self.preflight(decided, label, False)
+        second.unlink()
         self.capture_owner(api, receipts, "/hold", comment_id=24, second=49, artifact_id=53)
         self.compare("owner-hold")
         self.preflight(decided, "owner-hold", False)
@@ -468,6 +484,20 @@ class ConsumerRoutes(unittest.TestCase):
         api.comments.remove(late["comment"])
         self.compare("adverse-fail-unresolved")
         self.preflight(decided, "late-adverse", False)
+
+    def test_original_opening_and_work_lineage_gate_the_empty_queue(self):
+        self.original_approval("/land")
+        self.install_ci()
+        source = self.root / "originals.json"
+        facts = json.loads(source.read_text())
+        birth = facts["opening"]["created_at"]
+        source.write_text(json.dumps(dict(facts, epoch=birth, cutover=birth)))
+        self.compare("creation-history-unavailable")
+        source.write_text(json.dumps(dict(facts, lifecycle=[803])))
+        self.compare("creation-history-unavailable")
+        previous = dict(repo=REPO, pr=6, head=self.head)
+        source.write_text(json.dumps(dict(facts, lineage=[previous])))
+        self.compare("lineage-unresolved")
 
     def test_owner_identity_comes_from_the_repository_variables(self):
         api = self.review_source()
@@ -565,6 +595,10 @@ class ConsumerRoutes(unittest.TestCase):
 
     def test_protected_neighbor_does_not_supply_the_ordinary_decision(self):
         self.compare("review-history-unavailable", legacy=True, mixed=True)
+        hook = self.cmd(ROOT / ".claude/hooks/pr-state.sh")
+        self.assertIn("merge-hold=owner-label-recheck-required", next(
+            line for line in hook.splitlines() if line.startswith("open #8 ")))
+        self.assertNotIn("merge-ready #8", hook)
 
     def test_updater_replay_retains_original_owner_binding_and_needs_new_head_ci(self):
         api, _ = self.original_approval("/land")
