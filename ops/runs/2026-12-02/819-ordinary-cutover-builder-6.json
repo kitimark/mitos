@@ -1,0 +1,1 @@
+{"task":"819-ordinary-cutover","role":"builder","model":"unknown","attempt":6,"iterations":2,"wall_min":9,"tokens":null,"errors_by_kind":{},"lint_hits":[],"escalations":[],"outcome":"in-review","note":"Read-only final merge check and offline apply fixtures. Production evidence authority and write integration remain open under 819."}

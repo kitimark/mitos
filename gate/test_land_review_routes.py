@@ -31,19 +31,26 @@ from pathlib import Path
 from urllib.parse import unquote
 
 args = sys.argv[1:]
-assert args[0] == "api" and not set(args) & {"-X", "--input"}
-if "--method" in args:
-    assert args[args.index("--method") + 1] == "GET"
+root = Path(__file__).resolve().parents[1]
+if (args[0] != "api" or set(args) & {"-X", "--input"} or
+        "--method" in args and args[args.index("--method") + 1] != "GET"):
+    (root / "attempted-write").write_text("unexpected gh invocation")
+    sys.exit(2)
 route = unquote(next(a for a in args if a.startswith(("repos/", "users/")) or a == "rate_limit"))
 if route.endswith("/stacks?per_page=100"):
     assert "X-GitHub-Api-Version: 2026-03-10" in args
-root = Path(__file__).resolve().parents[1]
 with (root / "calls").open("a") as log:
     print(route, file=log)
 if route == "rate_limit":
     print(1000)
     sys.exit(0)
-rows = json.loads((root / "responses").read_text())
+switch = root / "switch-on"
+if switch.exists() and [route, (root / "calls").read_text().splitlines().count(route)] == json.loads(switch.read_text()):
+    (root / "final-reads").touch()
+    if (root / "withdraw-authority").exists():
+        (root / "originals.json").write_text("{}")
+source = "after-decision" if (root / "final-reads").exists() else "responses"
+rows = json.loads((root / source).read_text())
 if route not in rows:
     sys.exit(1)
 value = rows[route]
@@ -455,13 +462,18 @@ class ConsumerRoutes(unittest.TestCase):
         self.use_fixture_authority(originals)
         return api, receipts
 
-    def preflight(self, decision, fresh, expect):
+    def preflight(self, decision, fresh, expect, *, merge_only=False):
         log = self.root / "calls"
         log.write_text("")
-        result = subprocess.run([ROOT / ".github/scripts/land-apply.sh", "--check-ordinary", REPO, "586",
+        mode = "--check-ordinary-merge" if merge_only else "--check-ordinary"
+        output = self.root / "apply-output"
+        result = subprocess.run([ROOT / ".github/scripts/land-apply.sh", mode, REPO, "586",
                                  decision / "decision.json", self.root / fresh],
-                                cwd=self.repo, env=self.env, capture_output=True, text=True, timeout=30)
+                                cwd=self.repo, env=self.env | {"GITHUB_OUTPUT": str(output)}, capture_output=True,
+                                text=True, timeout=60)
         self.assertEqual(result.returncode == 0, expect, result.stderr)
+        self.assertFalse(output.exists())
+        self.assertFalse((self.root / "attempted-write").exists())
         self.assert_ledger_reads(log.read_text().splitlines(), False)
 
     def test_bare_approval_rechecks_the_pinned_queue_and_is_cancelled_by_hold(self):
@@ -486,6 +498,8 @@ class ConsumerRoutes(unittest.TestCase):
         api, receipts = self.original_approval(f"/land {self.head} 22")
         run = self.install_ci()
         decided = self.compare("ordinary-ready")
+        with patch.dict(self.env, {"MITOS_GATE": str(GATE)}):
+            self.preflight(decided, "normal-binary-holds", False, merge_only=True)
         run["path"] = ".github/workflows/record.yml"
         self.compare("exact-head-ci-pending")
         run.update(path=".github/workflows/ci.yml", conclusion="failure")
@@ -503,6 +517,68 @@ class ConsumerRoutes(unittest.TestCase):
         api.comments.remove(late["comment"])
         self.compare("adverse-fail-unresolved")
         self.preflight(decided, "late-adverse", False)
+
+    def test_final_merge_rechecks_inputs_after_selecting_the_front(self):
+        api, receipts = self.original_approval("/land")
+        self.install_ci()
+        decided = self.compare("ordinary-ready")
+        original = (self.root / "responses").read_text()
+        expected = json.loads(original)
+        marker = self.root / "final-reads"
+
+        late_read = (PREFIX + "/pulls?state=open&per_page=100", 3)
+        policy_read = (PREFIX + "/branches/main/protection", 1)
+
+        def final(label, rows, success=False, switch=late_read):
+            with self.subTest(label=label):
+                marker.unlink(missing_ok=True)
+                (self.root / "switch-on").write_text(json.dumps(switch))
+                (self.root / "after-decision").write_text(json.dumps(rows))
+                self.preflight(decided, label, success, merge_only=True)
+                self.assertTrue(marker.exists())
+
+        final("unchanged", expected, True)
+        for label, route, alter in (
+            ("new-required-app", "/branches/main/protection",
+             lambda row: row["required_status_checks"]["checks"][0].update(app_id=991)),
+            ("check-pending", f"/commits/{self.head}/check-runs?check_name=gate&filter=all&per_page=100",
+             lambda row: row["check_runs"][0].update(status="in_progress", conclusion=None)),
+            ("wrong-tested-base", "/actions/runs/701",
+             lambda row: row["pull_requests"][0]["base"].update(sha=self.head)),
+            ("wrong-job-head", "/actions/runs/701/attempts/1/jobs?per_page=100",
+             lambda row: row["jobs"][0].update(head_sha=self.base)),
+            ("candidate-moved", "/pulls/7", lambda row: row["head"].update(sha=self.base)),
+            ("protected-label", "/pulls/7", lambda row: row["labels"].append({"name": "spec-approved"})),
+            ("queue-changed", "/pulls?state=open&per_page=100", lambda rows: rows.append(dict(self.pull, number=8))),
+            ("main-moved-last", "/branches/main", lambda row: row["commit"].update(sha=self.head)),
+        ):
+            rows = copy.deepcopy(expected)
+            alter(rows[PREFIX + route])
+            final(label, rows, switch=policy_read if route.endswith("/protection") else late_read)
+        for label, route in (("protection-unread", "/branches/main/protection"),
+                             ("jobs-unread", "/actions/runs/701/attempts/1/jobs?per_page=100"),
+                             ("open-unread", "/pulls?state=open&per_page=100")):
+            final(label, {key: value for key, value in expected.items() if key != PREFIX + route},
+                  switch=policy_read if route.endswith("/protection") else late_read)
+
+        late = publication(24, 49, self.head, "fail", reviewer="another-reviewer", pr=7)
+        api.comments.append(late["comment"])
+        receipts.record(api.opened, late, api.post)
+        api.comments.remove(late["comment"])
+        self.save_responses([self.pull])
+        adverse = json.loads((self.root / "responses").read_text())
+        (self.root / "responses").write_text(original)
+        final("late-adverse", adverse)
+        self.assertEqual(adverse[PREFIX + "/issues/7/comments?per_page=100"],
+                         expected[PREFIX + "/issues/7/comments?per_page=100"])
+        api.statuses[self.head][:] = expected[f"{PREFIX}/commits/{self.head}/statuses?per_page=100"]
+        self.capture_owner(api, receipts, "/hold", comment_id=25, second=50, artifact_id=53)
+        self.save_responses([self.pull])
+        held = json.loads((self.root / "responses").read_text())
+        (self.root / "responses").write_text(original)
+        final("latest-hold", held)
+        (self.root / "withdraw-authority").touch()
+        final("authority-withdrawn", expected, switch=late_read)
 
     def test_original_opening_and_work_lineage_gate_the_empty_queue(self):
         self.original_approval("/land")
@@ -648,6 +724,7 @@ class ConsumerRoutes(unittest.TestCase):
         self.assertEqual(cancelled_decision["ordinary"]["binding"], pinned["binding"])
         self.install_ci(run_id=707, job_id=708, tested_base=reviewed_base)
         waiting = self.compare("awaiting-replay")
+        self.preflight(waiting, "merge-refuses-replay", False, merge_only=True)
         planned = json.loads((waiting / "decision.json").read_text())
         self.assertEqual(planned["ordinary"]["binding"], pinned["binding"])
         self.git("checkout", "-q", "topic")
@@ -763,10 +840,20 @@ class ConsumerRoutes(unittest.TestCase):
                 front_line = next(line for line in hook.splitlines() if line.startswith("open #8 "))
                 self.assertIn(("provenance=" if reason == "ordinary-ready" else "merge-hold=") + reason, front_line)
                 self.assertNotIn("merge-ready #", hook)
+                return work
 
         check_turn("success", "success", 8, "merge", "ordinary-ready")
         check_turn(None, "pending", 8, "idle", "exact-head-ci-pending")
-        check_turn("failure", "failure", 7, "merge", "exact-head-ci-failed")
+        pending_front = (self.root / "responses").read_text()
+        next_pr = check_turn("failure", "failure", 7, "merge", "exact-head-ci-failed")
+        (self.root / "after-decision").write_text(pending_front)
+        switch = self.root / "switch-on"
+        switch.write_text(json.dumps([PREFIX + "/branches/main/protection", 1]))
+        self.preflight(next_pr, "fifo-front-waiting-again", False, merge_only=True)
+        final_record = self.root / "fifo-front-waiting-again/final/record.json"
+        self.assertEqual(json.loads(final_record.read_text())["outcome"]["decision"]["next"], 8)
+        (self.root / "final-reads").unlink()
+        switch.unlink()
         check_turn("cancelled", "cancelled", 8, "rerun", "exact-head-ci-cancelled")
         check_turn("cancelled", "pending", 8, "idle", "exact-head-ci-pending", annotation_pages=None)
         check_turn("cancelled", "pending", 8, "idle", "exact-head-ci-pending", annotation_pages=[])
