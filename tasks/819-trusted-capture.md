@@ -51,8 +51,8 @@ be used to fill that field. Missing, expired or conflicting artifacts hold the e
 ## Release blocker
 
 Verify the original opening and issue-comment deliveries and archived bytes on one ordinary
-same-repository PR from an owner-approved, default-branch capture job before connecting any
-consumer. Check the run and artifact branch, SHA and repository fields against the original
+same-repository PR from an owner-approved, default-branch capture job before enabling favorable
+ordinary admission in either consumer. Check the run and artifact branch, SHA and repository fields against the original
 runner metadata. Use a real independent review already needed for that PR. Compare the authenticated
 writer ID, status ID, exact head and v1 payload with fresh authenticated readback. Observe one
 real owner action through an existing channel with independently verified sole owner control
@@ -65,8 +65,9 @@ be established. Fixtures establish the step's behavior and provide no production
 
 For activation, verify retention for opening archives and pending authorizations. Validate
 owner-capture artifact provenance on retrieval. PRs without an authenticated opening remain
-held. Resolve serial writes, original event coverage and delivery gaps. Inventory and preserve open adverse evidence before routing the workflow, snapshot and
-hook together in the #819 cutover. #845 owns selection and recheck. Existing protected-path
+held. The capture job serializes v1 writers. Verify capacity and fresh readback in the presence
+of other commit-status writers, original event coverage and delivery gaps. Refresh and preserve
+open adverse evidence before enabling favorable ordinary decisions in the workflow and hook. #845 owns selection and recheck. Existing protected-path
 rules remain in force.
 
 ## Threat model

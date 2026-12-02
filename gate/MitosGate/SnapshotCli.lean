@@ -193,53 +193,98 @@ private def routePin (repo : String) (number : Nat) (head main : Sha) (j : Json)
       str "ref" base == some "main" && str "sha" base == some main do none
   return (ref, ← nat "changed_files" j, labels.mergeSort)
 
-private def changedPaths (rows : List Json) : Option (List String) := do
+private structure ChangedFile where
+  path : String
+  status : String
+  old : Option String
+  deriving BEq
+
+private def changedFiles (rows : List Json) : Option (List ChangedFile) := do
   let files ← rows.mapM fun row => do
     let path ← str "filename" row
     let status ← str "status" row
     unless !path.isEmpty do none
     match status, field "previous_filename" row with
     | "renamed", some (.str old) | "copied", some (.str old) =>
-      if old.isEmpty then none else some (path, [old])
+      if old.isEmpty then none else some (⟨path, status, some old⟩ : ChangedFile)
     | _, none =>
       if ["added", "modified", "removed", "changed", "unchanged"].contains status then
-        some (path, [])
+        some ⟨path, status, none⟩
       else none
     | _, _ => none
-  let names := files.map Prod.fst
-  unless names.eraseDups.length == names.length do none
-  return files.flatMap fun (path, old) => path :: old
+  let files := files.mergeSort (fun a b => a.path ≤ b.path)
+  unless (files.zip files.tail).all (fun (a, b) => a.path != b.path) do none
+  return files
 
-private def classify (repo : String) (number : Nat) (head main : Sha)
-    (before files after : Json) : Option ReviewRoute := do
+private def listed (repo : String) (number : Nat) (head main : Sha)
+    (before pagesJ after : Json) : Option (List ChangedFile × List String) := do
   let pin ← routePin repo number head main before
   unless (← routePin repo number head main after) == pin do none
   let (_, count, labels) := pin
-  let rows ← pages files
+  let rows ← pages pagesJ
   unless 0 < count && count < 3000 && rows.length == count do none
-  let paths ← changedPaths rows
-  return if labels.contains "spec-approved" || paths.any (fun p => Land.keptPath p || specPath p)
-    then .legacy paths labels count else .ordinary paths
+  return (← changedFiles rows, labels)
+
+private inductive Comparison where
+  | complete | capped
+
+private def comparison (repo head main : String) (files : List ChangedFile) (j : Json) :
+    Option Comparison := do
+  let commits ← (field "commits" j).bind arr
+  unless str "url" j == some s!"https://api.github.com/repos/{repo}/compare/{main}...{head}" &&
+      (field "base_commit" j).bind (str "sha") == some main &&
+      commits.getLast?.bind (str "sha") == some head do none
+  let pinned ← (field "files" j).bind arr >>= changedFiles
+  if pinned.length < 300 then
+    if pinned == files then some .complete else none
+  else if pinned.length == 300 && 300 ≤ files.length && pinned.all files.contains then
+    some .capped
+  else none
+
+private def localPathsAgree (head main : Sha) (paths : List String) : IO Bool := do
+  let git := fun args => (ContentId.git (#["--no-lazy-fetch", "--no-replace-objects"] ++ args)).run
+  let .ok bases ← git #["merge-base", "--all", main, head] | return false
+  let some lines := String.fromUTF8? bases | return false
+  let [base, ""] := lines.splitOn "\n" | return false
+  unless isSha base.toList do return false
+  let .ok diff ← git #["diff", "--name-only", "-z", "--no-ext-diff", "--no-textconv",
+    "--no-renames", "--no-relative", "--ignore-submodules=none", base, head, "--"] | return false
+  let some names := String.fromUTF8? diff | return false
+  let names := names.splitOn "\x00"
+  return names.getLast? == some "" && names.dropLast.mergeSort == paths.eraseDups.mergeSort
 
 private def jsonFile (p : System.FilePath) : IO (Option Json) := do
   try return (Json.parse (← IO.FS.readFile p)).toOption catch _ => return none
 
 private def routeFromFiles (repo : String) (number : Nat) (head main : Sha)
-    (before files after : System.FilePath) : IO ReviewRoute := do
+    (before pages after compare : System.FilePath) : IO ReviewRoute := do
   let some b ← jsonFile before | return .unavailable
-  let some f ← jsonFile files | return .unavailable
+  let some f ← jsonFile pages | return .unavailable
   let some a ← jsonFile after | return .unavailable
-  return (classify repo number head main b f a).getD .unavailable
+  let some (files, labels) := listed repo number head main b f a | return .unavailable
+  let paths := files.flatMap fun row => row.path :: row.old.toList
+  let needsLocal ← if ← compare.pathExists then do
+    let some j ← jsonFile compare | return .unavailable
+    match comparison repo head main files j with
+    | some .complete => pure false
+    | some .capped => pure true
+    | none => return .unavailable
+  else pure true
+  if needsLocal then
+    unless ← localPathsAgree head main paths do return .unavailable
+  return if labels.contains "spec-approved" || paths.any (fun p => Land.keptPath p || specPath p)
+    then .legacy paths labels files.length else .ordinary paths
 
 def reviewRoute (dir : System.FilePath) (repo : String) (number : Nat) (head main : Sha) :
     IO ReviewRoute :=
   routeFromFiles repo number head main (dir / s!"review-before-{number}.json")
     (dir / s!"review-files-{number}.json") (dir / s!"review-after-{number}.json")
+    (dir / s!"review-compare-{number}.json")
 
 def routeCli (args : List String) : IO UInt32 := do
-  let [repo, n, head, main, before, files, after] := args | return 2
+  let [repo, n, head, main, before, files, after, compare] := args | return 2
   let some number := n.toNat? | return 2
-  IO.println (← routeFromFiles repo number head main before files after).name
+  IO.println (← routeFromFiles repo number head main before files after compare).name
   return 0
 
 private def fullHead (sha : String) : Option OwnerReview.ReviewedHead :=

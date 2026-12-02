@@ -590,7 +590,7 @@ run ok
 reject "an ineligible entry: no merge command" "merge-ready #21"
 expect "another account gets no detail" "open #60 head 6666666 ready labels=- assignees=-"
 count "another account's line ends there" '^open #60 .*gate=' 0
-if [ "$(grep -c '^api ' "$work/calls")" -eq 25 ]; then pass "protected candidates include both route observations"; else fail "calls: $(grep -c '^api ' "$work/calls")"; fi
+if [ "$(grep -c '^api ' "$work/calls")" -eq 27 ]; then pass "protected candidates include the immutable comparison and both route observations"; else fail "calls: $(grep -c '^api ' "$work/calls")"; fi
 dash_at=$(grep -nxF "api repos/acme/widgets/issues/586" "$work/calls" | cut -d: -f1)
 for n in 45 21; do
   opener_at=$(grep -nxF "api repos/acme/widgets/issues/$n" "$work/calls" | cut -d: -f1)

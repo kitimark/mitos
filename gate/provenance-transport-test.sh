@@ -71,7 +71,12 @@ with tempfile.TemporaryDirectory() as directory:
     (work / "open.json").write_text(compact([pull]))
     for name in ("review-before-7", "review-after-7"):
         (work / f"{name}.json").write_text(compact(pull))
-    (work / "review-files-7.json").write_text(compact([[{"filename": "gate/fixture.lean", "status": "modified"}]]))
+    files = [{"filename": "gate/fixture.lean", "status": "modified"}]
+    (work / "review-files-7.json").write_text(compact([files]))
+    (work / "review-compare-7.json").write_text(compact({
+        "url": f"https://api.github.com/repos/owner/mitos/compare/{base}...{head}",
+        "base_commit": {"sha": base}, "commits": [{"sha": head}], "files": files,
+    }))
 
     def decode(body):
         (work / "dash.json").write_text(compact({"title": "Provenance record", "state": "open",

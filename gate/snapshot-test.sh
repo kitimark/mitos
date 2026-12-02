@@ -129,7 +129,7 @@ for page in json.loads((directory / "open.json").read_bytes()):
         number = pr["number"]
         files = directory / f"files-{number}.json"
         if not files.exists():
-            for kind in ("before", "files", "after"):
+            for kind in ("before", "files", "after", "compare"):
                 (directory / f"review-{kind}-{number}.json").unlink(missing_ok=True)
             continue
         pages = json.loads(files.read_bytes())
@@ -138,7 +138,11 @@ for page in json.loads((directory / "open.json").read_bytes()):
                 row["status"] = "renamed" if "previous_filename" in row else "modified"
         pr["base"]["sha"] = sys.argv[2]
         pr["changed_files"] = sum(map(len, pages))
-        for kind, data in (("before", pr), ("files", pages), ("after", pr)):
+        base, head = pr["base"]["sha"], pr["head"]["sha"]
+        comparison = {"url": f"https://api.github.com/repos/owner/mitos/compare/{base}...{head}",
+                      "base_commit": {"sha": base}, "commits": [{"sha": head}],
+                      "files": [row for rows in pages for row in rows]}
+        for kind, data in (("before", pr), ("files", pages), ("after", pr), ("compare", comparison)):
             (directory / f"review-{kind}-{number}.json").write_text(json.dumps(data))
 ROUTES
 }
@@ -546,7 +550,7 @@ prepare_native_hook() {
   rm -rf "$tmp/native-hook"
   mkdir -p "$tmp/native-hook"
   route_reads || return 1
-  cp "$d/main.json" "$d"/review-{before,files,after}-*.json "$tmp/native-hook/"
+  cp "$d/main.json" "$d"/review-{before,files,after,compare}-*.json "$tmp/native-hook/"
   jq '.[0]' "$d/open.json" >"$tmp/native-hook/open.json"
   cp "$d/provenance-issue.json" "$tmp/native-hook/dash.json"
   for n in 7 8 9; do

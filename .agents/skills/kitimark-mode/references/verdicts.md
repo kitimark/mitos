@@ -5,6 +5,10 @@ conflict or merges, and an Implementor before it opens a PR, for its Outside aut
 table under the opening of `SKILL.md`). A section named without a file is in this file or in
 `SKILL.md`.
 
+The model, effort, author-claim and provenance admission rules below apply to the protected
+route. For an ordinary PR, Land records the shared PR-local hold reason and the hook displays
+it. A legacy verdict, outside author claim or green check cannot authorize ordinary admission.
+
 - The root spawns a verifier at the head each PR owner reports, or at the head that follows its
   `/no-comments` pass (see `references/root.md`, Needs you means assigned to the user). The exception is a wording-only
   change from an author with a known reported model. Only an agent that did not write the code
@@ -43,7 +47,7 @@ table under the opening of `SKILL.md`). A section named without a file is in thi
   Claude PASS from another giver and provider. Critical work and `spec-approved` still need an
   actual Opus PASS at `xhigh` or `max`. The model stays null. Same-provider, null-Claude and
   noncanonical unknown authors hold. A missing or unknown value never supplies a required fact.
-- Snapshot and `pr-state.sh` apply these rules through the same main-built provenance decoder.
+- For protected PRs, snapshot and `pr-state.sh` apply these rules through the same main-built provenance decoder.
   A standing FAIL or HOLD blocks admission. Claude and Codex share the owner's account and
   self-report the runtime model and effort. Evidence of who posted does not establish either.
   Requested settings supply no missing facts.
@@ -98,13 +102,13 @@ table under the opening of `SKILL.md`). A section named without a file is in thi
   verdict. Report the exact runtime model ID and effort. If either is unavailable, say so.
   Join multiple verdicts with `+`. At a head that only rebases, name the new head and use
   `carried from <short-head>` in the verdict line for the verified head. The root writes the
-  new head and verdict line in one comment. Snapshot and `pr-state.sh` read verdicts from the
+  new head and verdict line in one comment. For protected PRs, snapshot and `pr-state.sh` read verdicts from the
   Provenance record as described below. They never take an identity or verdict from this prose.
 - How the root publishes the Provenance record is in `references/provenance.md`.
 - **Outside authors.** Codex, Cursor and Antigravity open their PRs through their own GitHub Apps:
   `chatgpt-codex-connector`, `cursor` and `antigravity-for-github`. GitHub names that app on the
   PR's issue route and on each issue comment, from the token, so no other agent can set it. So
-  an outside PR's author is its app's own claim, and the gate reads it from the PR's comments
+  a protected outside PR's author is its app's own claim, and the gate reads it from the PR's comments
   (`gate/MitosGate/Provenance/Outside.lean`). Once the PR is open, and after each later push to
   it, the outside agent posts one new comment through its own app, on the PR's conversation and
   not in a review:
@@ -142,11 +146,10 @@ table under the opening of `SKILL.md`). A section named without a file is in thi
   outside agent and the updater push to an outside PR's branch. A round, a rebase or a fix on an
   outside PR goes to its outside agent, and starting that agent stays with the user (see Outside
   the repo). Claude work on that task goes in a new PR that the `claude` app opens.
-- A PR merges when four things hold at its current head. It has a passing verdict, or it is a
+- Protected PRs retain the following merge checks at their current head. It has a passing verdict, or it is a
   wording-only change from an author with a known reported model. Its `gate` is green. No review
   comment from the user is unanswered, as the comment routes in **Forge** show. It touches
-  nothing the user keeps (see What stays with the user). `pr-state.sh` shows all four on each
-  open PR's line. It shows a `merge-ready #N` line, with the merge command pinned to the head,
+  nothing the user keeps (see What stays with the user). `pr-state.sh` reports these checks on the protected PR rows it displays. It shows a `merge-ready #N` line, with the merge command pinned to the head,
   only when the first three hold and the shared structured-provenance admission passes the checks
   above. For that, it reads every comment and review of a PR with source verdict events. But it
   counts a footer post anywhere on the PR as the answer, so the comment-route read above still
