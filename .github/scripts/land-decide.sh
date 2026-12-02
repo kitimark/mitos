@@ -5,7 +5,11 @@ set -u
 
 die() { printf 'land-decide: %s\n' "$1" >&2; exit 2; }
 read_only=false
-if [ "${1:-}" = --read-only ]; then read_only=true; shift; fi
+snapshot_args=()
+case ${1:-} in
+  --read-only) read_only=true; shift ;;
+  --read-only-merge) read_only=true; snapshot_args=(--require-queue-git); shift ;;
+esac
 [ $# = 3 ] || die "usage: land-decide.sh <owner/name> <provenance-issue> <dir>"
 repo=$1 issue=$2 out=$3
 gate=${MITOS_GATE:-.lake/build/bin/mitos-gate}
@@ -70,7 +74,7 @@ t1=$(now)
 stage=fetch
 if [ "$code" = 0 ]; then
   stage=snapshot
-  "$gate" snapshot "$out/reads" >"$out/snapshot.json" 2>"$out/snapshot.err"; code=$?
+  "$gate" snapshot "${snapshot_args[@]}" "$out/reads" >"$out/snapshot.json" 2>"$out/snapshot.err"; code=$?
 fi
 t2=$(now)
 if [ "$code" = 0 ]; then

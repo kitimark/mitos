@@ -111,10 +111,12 @@ def usage : String := s!"usage:
                                                  pushes are the branch's activity as carry reads it;
                                                  --no-spec says the pull request changes no spec path,
                                                  and without it a bare /land does not approve
-  mitos-gate snapshot <dir>                      the snapshot land reads, from the REST reads that
+  mitos-gate snapshot [--require-queue-git] <dir> the snapshot land reads, from the REST reads that
                                                  gate/snapshot-fetch.sh saved in <dir>, with content
                                                  ids and replays from git in this clone; a failed
-                                                 read holds the pull requests that need it
+                                                 read holds the pull requests that need it;
+                                                 --require-queue-git stops the whole snapshot if a
+                                                 queue entry lacks a Git base, replay or content id
   mitos-gate shadow <dir>                        what the decide records of a window would have done,
                                                  against what merged, from the folder that
                                                  gate/shadow-fetch.sh wrote: one line per merge, then

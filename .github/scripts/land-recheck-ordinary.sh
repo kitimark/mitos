@@ -7,7 +7,9 @@ repo=$1 issue=$2 previous=$3 fresh=$4
 [ -f "$previous" ] && mkdir -- "$fresh" || exit 2
 unset LAND_APP_TOKEN RECORD_APP_TOKEN LAND_GIT_TOKEN GITHUB_OUTPUT
 decide=$(dirname "$0")/land-decide.sh
-"$decide" --read-only "$repo" "$issue" "$fresh" >&2
+mode=--read-only
+if [ "$merge_only" = true ]; then mode=--read-only-merge; fi
+"$decide" "$mode" "$repo" "$issue" "$fresh" >&2
 same_candidate() {
   local decision=${2:-$1/decision.json}
   jq -e --slurpfile old "$previous" --slurpfile record "$1/record.json" '
@@ -27,7 +29,7 @@ base=$(jq -er '.ordinary.base' "$fresh/decision.json")
 last=$fresh/final
 get() { timeout -k 5 120 gh api "$@" </dev/null; }
 get "repos/$repo/branches/main/protection" >"$fresh/live-protection.json"
-"$decide" --read-only "$repo" "$issue" "$last" >&2
+"$decide" --read-only-merge "$repo" "$issue" "$last" >&2
 same_candidate "$last"
 queue_readable() {
   jq -e 'all(.notes[]; .unread == [] and all(.unmet[];
@@ -53,7 +55,7 @@ done
 timeout -k 5 120 python3 -IB "$gate_dir/land_current_review.py" "$repo" "$pr" "$head" "$base" >"$last/review-after.json"
 cmp -s "$last/review-after.json" "$last/reads/review-observed-$pr.json"
 gate=${MITOS_GATE:-.lake/build/bin/mitos-gate}
-"$gate" snapshot "$last/reads" >"$last/snapshot-after.json"
+"$gate" snapshot --require-queue-git "$last/reads" >"$last/snapshot-after.json"
 queue_readable "$last/snapshot-after.json"
 "$gate" land "$last/snapshot-after.json" >"$last/decision-after.json"
 same_candidate "$last" "$last/decision-after.json"

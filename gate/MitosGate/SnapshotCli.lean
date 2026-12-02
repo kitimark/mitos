@@ -833,7 +833,8 @@ private def stop (m : String) : IO UInt32 := do
   IO.eprintln (ciLine s!"snapshot: {m}")
   return 1
 
-def run (dir : System.FilePath) (authority : ReviewAdmission.Authority := ReviewAdmission.unavailable) : IO UInt32 := do
+def run (dir : System.FilePath) (authority : ReviewAdmission.Authority := ReviewAdmission.unavailable)
+    (requireQueueGit := false) : IO UInt32 := do
   let some repoJ ← load dir "repo" | stop "the repository read is missing or not JSON"
   let some repo := str "full_name" repoJ | stop "the repository read has no full_name"
   let some owner := (field "owner" repoJ).bind (str "login") | stop "the repository read has no owner"
@@ -919,10 +920,12 @@ def run (dir : System.FilePath) (authority : ReviewAdmission.Authority := Review
       IO.eprintln (ciLine s!"snapshot: #{k} holds: {why.name}")
       continue
     let base ← baseOf main p.head
+    if requireQueueGit && base == .unread then return ← stop s!"#{k}: base or replay unavailable"
     if let some (mark, reviewedBase) := mark then
       let mut ids := []
       for s in ([p.head, mark.about] ++ (match base with | .clean replay => [replay] | _ => [])).eraseDups do
         if let some i ← contentId main s then ids := (s, i) :: ids
+        else if requireQueueGit then return ← stop s!"#{k}: no content id for {s}"
       let src := sourceObs g p r ⟨ids, base⟩
       let replay := match base with | .clean target => src.keeps target | _ => false
       let ci ← ordinaryCi dir repo p main (ordinaryReplayBase replay p.head mark.about reviewedBase)
@@ -943,7 +946,9 @@ def run (dir : System.FilePath) (authority : ReviewAdmission.Authority := Review
     for s in shas do
       match ← contentId main s with
       | some i => ids := ids.push (s, i)
-      | none => IO.eprintln (ciLine s!"snapshot: #{k}: no content id for {s}")
+      | none =>
+        if requireQueueGit then return ← stop s!"#{k}: no content id for {s}"
+        IO.eprintln (ciLine s!"snapshot: #{k}: no content id for {s}")
     let missing := unread g p r
     unless missing.isEmpty do
       IO.eprintln (ciLine s!"snapshot: #{k} holds: unread {", ".intercalate missing}")
@@ -963,12 +968,13 @@ def run (dir : System.FilePath) (authority : ReviewAdmission.Authority := Review
 
 def cli (args : List String) (usage : String)
     (authority : ReviewAdmission.Authority := ReviewAdmission.unavailable) : IO UInt32 := do
-  match args with
+  let strict := args.head? == some "--require-queue-git"
+  match (if strict then args.drop 1 else args) with
   | [dir] =>
-    try run dir authority
+    try run dir authority strict
     catch e => stop s!"stopped on an I/O error: {e}"
   | _ =>
-    IO.eprintln "snapshot takes one argument, the folder that gate/snapshot-fetch.sh wrote"
+    IO.eprintln "snapshot takes [--require-queue-git] and the folder that gate/snapshot-fetch.sh wrote"
     IO.eprintln usage
     return 2
 

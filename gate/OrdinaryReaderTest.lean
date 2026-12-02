@@ -54,7 +54,7 @@ def main (args : List String) : IO UInt32 := do
   let .ok j := Json.parse (← IO.FS.readFile path) | return 1
   unless (j.getObjValAs? String "repo").toOption == some "example/mitos" do return 2
   let fixtureRepo ← match mode, rest with
-    | "snapshot", [dir] => do
+    | "snapshot", [dir] | "snapshot", ["--require-queue-git", dir] => do
       pure ((← SnapshotCli.load dir "repo").bind (SnapshotCli.str "full_name"))
     | "provenance", [kind, _, repo, _, _] =>
       pure (if kind == "candidates" || kind == "hook" then some repo else none)

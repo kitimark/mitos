@@ -48,6 +48,9 @@ if route == "rate_limit":
 switch = root / "switch-on"
 if switch.exists() and [route, (root / "calls").read_text().splitlines().count(route)] == json.loads(switch.read_text()):
     (root / "final-reads").touch()
+    if (root / "withhold-object").exists():
+        oid = (root / "withhold-object").read_text()
+        (root / "repo/.git/objects" / oid[:2] / oid[2:]).rename(root / oid)
     if (root / "changed-authority").exists():
         (root / "originals.json").write_bytes((root / "changed-authority").read_bytes())
 source = "after-decision" if (root / "final-reads").exists() else "responses"
@@ -463,7 +466,7 @@ class ConsumerRoutes(unittest.TestCase):
         self.use_fixture_authority(originals)
         return api, receipts
 
-    def preflight(self, decision, fresh, expect, *, merge_only=False):
+    def preflight(self, decision, fresh, expect, *, merge_only=False, legacy=False):
         log = self.root / "calls"
         log.write_text("")
         mode = "--check-ordinary-merge" if merge_only else "--check-ordinary"
@@ -475,7 +478,8 @@ class ConsumerRoutes(unittest.TestCase):
         self.assertEqual(result.returncode == 0, expect, result.stderr)
         self.assertFalse(output.exists())
         self.assertFalse((self.root / "attempted-write").exists())
-        self.assert_ledger_reads(log.read_text().splitlines(), False)
+        self.assert_ledger_reads(log.read_text().splitlines(), legacy)
+        return result
 
     def test_bare_approval_rechecks_the_pinned_queue_and_is_cancelled_by_hold(self):
         api, receipts = self.original_approval("/land")
@@ -734,6 +738,97 @@ class ConsumerRoutes(unittest.TestCase):
             line for line in hook.splitlines() if line.startswith("open #8 ")))
         self.assertNotIn("merge-ready #8", hook)
 
+    def test_final_merge_needs_git_observations_for_the_protected_neighbor(self):
+        self.original_approval("/land")
+        self.install_ci()
+        self.git("checkout", "-qb", "protected", "main")
+        (self.repo / "gate/contract.txt").write_text("Protected change.\n")
+        self.git("add", "gate/contract.txt")
+        self.git("commit", "-qm", "Protected change")
+        tip = self.git("rev-parse", "HEAD")
+        blob = self.git("rev-parse", "HEAD:gate/contract.txt")
+        self.git("checkout", "-q", "main")
+        neighbor = dict(self.pull, **pull(tip, pr=8, ref="refs/heads/protected"))
+        neighbor["base"]["sha"] = self.base
+        neighbor["user"] = REPOSITORY["owner"]
+        files = [{"status": "added", "filename": "gate/contract.txt"}]
+        author = {"head": tip, "provider": "claude", "actor": "builder", "actualModel": "claude-sonnet-5-5"}
+        verdict = {"head": tip, "provider": "claude", "actor": "reviewer", "actualModel": "claude-opus-4-6",
+                   "effort": "xhigh", "result": "pass", "order": 1,
+                   "evidence": f"https://github.com/{REPO}/pull/8#issuecomment-1"}
+        source = self.root / "protected-source.json"
+        source.write_text(json.dumps({"version": 1, "repository": REPO, "pulls": [
+            {"number": 8, "author": author, "verdicts": [verdict]}]}, sort_keys=True, separators=(",", ":")))
+        self.save_responses([self.pull, neighbor])
+        rows = json.loads((self.root / "responses").read_text())
+        rows[PREFIX + "/issues/586"]["body"] = self.cmd(GATE, "provenance", "render", REPO, source)
+        rows[PREFIX + "/issues/8"]["performed_via_github_app"] = {"id": 1, "slug": "claude"}
+        rows[PREFIX + "/pulls/8/files?per_page=100"] = files
+        rows[f"{PREFIX}/compare/{self.base}...{tip}"]["files"] = files
+        rows[f"{PREFIX}/commits/{tip}/check-runs?filter=all&per_page=100"] = {"total_count": 0, "check_runs": []}
+        ref = "refs/heads/protected"
+        rows[f"{PREFIX}/activity?ref={ref}&direction=desc&per_page=100"] = [push(6, 2, "0" * 40, tip, "branch_creation", ref)]
+        rows[PREFIX + "/issues/8/comments?per_page=100"] = [
+            {"id": 30, "user": REPOSITORY["owner"], "performed_via_github_app": None,
+             "created_at": at(50), "updated_at": at(50), "body": f"/land {tip}"}]
+        (self.root / "responses").write_text(json.dumps(rows))
+        before = self.root / "mixed-before"
+        self.cmd(ROOT / ".github/scripts/land-decide.sh", "--read-only", REPO, "586", before)
+        result = json.loads((before / "record.json").read_text())["outcome"]
+        self.assertEqual((result["decision"]["next"], result["decision"]["plan"]["kind"]), (7, "merge"))
+        protected = next(row for row in result["snapshot"]["prs"] if row["pr"] == 8)
+        self.assertEqual((protected["paths"], protected["base"]["kind"]), (["gate/contract.txt"], "current"))
+        self.assertTrue(protected["rest"])
+        self.assertEqual(protected["words"][0]["kind"], "ownerLand")
+        self.preflight(before, "mixed-readable", True, merge_only=True, legacy=True)
+        later = (self.root / "responses").read_text()
+        rows[PREFIX + "/issues/8/comments?per_page=100"][0].update(id=18, created_at=at(35), updated_at=at(35))
+        (self.root / "responses").write_text(json.dumps(rows))
+        earlier = self.root / "protected-first"
+        self.cmd(ROOT / ".github/scripts/land-decide.sh", "--read-only", REPO, "586", earlier)
+        self.assertEqual(json.loads((earlier / "decision.json").read_text())["next"], 8)
+
+        for oid, missing in ((tip, "base or replay unavailable"), (blob, f"no content id for {tip}")):
+            with self.subTest(missing=missing):
+                obj = self.repo / ".git/objects" / oid[:2] / oid[2:]
+                saved = self.root / oid
+                obj.rename(saved)
+                try:
+                    folder = "mixed-missing-" + oid
+                    self.preflight(before, folder, False, merge_only=True, legacy=True)
+                    outcome = json.loads((self.root / folder / "record.json").read_text())["outcome"]
+                    self.assertEqual((outcome["kind"], outcome["stage"]), ("refused", "snapshot"))
+                    self.assertIn("snapshot: #8: " + missing, outcome["said"])
+                finally:
+                    saved.rename(obj)
+
+        (self.root / "responses").write_text(later)
+        (self.root / "after-decision").write_text(later)
+        (self.root / "withhold-object").write_text(blob)
+        obj = self.repo / ".git/objects" / blob[:2] / blob[2:]
+        saved = self.root / blob
+        for label, route, count in (("second-scan", "/branches/main/protection", 1),
+                                    ("terminal", "/pulls?state=open&per_page=100", 3)):
+            with self.subTest(stage=label):
+                (self.root / "final-reads").unlink(missing_ok=True)
+                (self.root / "switch-on").write_text(json.dumps([PREFIX + route, count]))
+                try:
+                    run = self.preflight(before, label, False, merge_only=True, legacy=True)
+                    self.assertTrue(saved.is_file())
+                    final = self.root / label / "final"
+                    outcome = json.loads((final / "record.json").read_text())["outcome"]
+                    reason = f"snapshot: #8: no content id for {tip}"
+                    if label == "second-scan":
+                        self.assertEqual((outcome["kind"], outcome["stage"]), ("refused", "snapshot"))
+                        self.assertIn(reason, outcome["said"])
+                    else:
+                        self.assertEqual(outcome["decision"]["next"], 7)
+                        self.assertIn(reason, run.stderr)
+                        self.assertFalse((final / "decision-after.json").exists())
+                finally:
+                    if saved.exists():
+                        saved.rename(obj)
+
     def test_updater_replay_retains_original_owner_binding_and_needs_new_head_ci(self):
         api, _ = self.original_approval("/land")
         self.install_ci()
@@ -885,6 +980,17 @@ class ConsumerRoutes(unittest.TestCase):
         check_turn(None, "pending", 8, "idle", "exact-head-ci-pending")
         pending_front = (self.root / "responses").read_text()
         next_pr = check_turn("failure", "failure", 7, "merge", "exact-head-ci-failed")
+        blob = self.git("rev-parse", f"{self.head}:ordinary.txt")
+        obj = self.repo / ".git/objects" / blob[:2] / blob[2:]
+        saved = self.root / blob
+        obj.rename(saved)
+        try:
+            self.preflight(next_pr, "ordinary-object-missing", False, merge_only=True)
+            outcome = json.loads((self.root / "ordinary-object-missing/record.json").read_text())["outcome"]
+            self.assertEqual((outcome["kind"], outcome["stage"]), ("refused", "snapshot"))
+            self.assertIn(f"snapshot: #8: no content id for {self.head}", outcome["said"])
+        finally:
+            saved.rename(obj)
         (self.root / "after-decision").write_text(pending_front)
         switch = self.root / "switch-on"
         switch.write_text(json.dumps([PREFIX + "/branches/main/protection", 1]))

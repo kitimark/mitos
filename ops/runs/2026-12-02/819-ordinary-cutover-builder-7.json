@@ -1,0 +1,1 @@
+{"task":"819-ordinary-cutover","role":"builder","model":"unknown","attempt":7,"iterations":2,"wall_min":10,"tokens":null,"errors_by_kind":{},"lint_hits":[],"escalations":[],"outcome":"in-review","note":"Addressed the mixed-queue Git observation hold in the read-only merge check. Recorded the hosted opening-source mismatch as a release blocker."}
