@@ -59,6 +59,8 @@ if "--jq" in args:
         print(replacement.read_text())
     else:
         print(value["commit"]["sha"])
+elif "--slurp" in args and isinstance(value, dict) and "fixture_pages" in value:
+    print(json.dumps(value["fixture_pages"]))
 else:
     print(json.dumps([value] if "--slurp" in args else value))
 """
@@ -360,12 +362,12 @@ class ConsumerRoutes(unittest.TestCase):
             self.receipt_data[f"{PREFIX}/actions/variables/{name}"] = {"name": name, "value": value}
         return event["comment"]
 
-    def install_ci(self, run_id=701, job_id=702):
+    def install_ci(self, run_id=701, job_id=702, tested_base=None):
         run = {"id": run_id, "run_attempt": 1, "path": ".github/workflows/ci.yml", "event": "pull_request",
                "status": "completed", "conclusion": "success", "head_sha": self.head,
                "head_repository": REPOSITORY, "repository": REPOSITORY,
                "pull_requests": [{"number": self.pull["number"], "head": {"sha": self.head},
-                                  "base": {"ref": "main", "sha": self.base}}]}
+                                  "base": {"ref": "main", "sha": tested_base or self.base}}]}
         job = {"name": "gate", "id": job_id, "run_id": run_id, "run_attempt": 1, "head_sha": self.head,
                "status": "completed", "conclusion": "success"}
         check = dict(job, app={"slug": "github-actions", "id": 990},
@@ -623,6 +625,13 @@ class ConsumerRoutes(unittest.TestCase):
         original = self.compare("ordinary-ready")
         pinned = json.loads((original / "decision.json").read_text())["ordinary"]
         reviewed_head, reviewed_base = self.head, self.base
+        cancelled = self.install_ci(run_id=703, job_id=704)
+        cancelled["conclusion"] = "cancelled"
+        checks = self.receipt_data[f"{PREFIX}/commits/{reviewed_head}/check-runs?filter=all&per_page=100"]
+        checks["check_runs"][0]["conclusion"] = "cancelled"
+        self.receipt_data[f"{PREFIX}/actions/runs/703/attempts/1/jobs?per_page=100"]["jobs"][0]["conclusion"] = "cancelled"
+        self.receipt_data[f"{PREFIX}/check-runs/704/annotations?per_page=100"] = [
+            {"message": "The run was canceled by @example."}]
 
         (self.repo / "unrelated.txt").write_text("Main change outside the reviewed diff.\n")
         self.git("add", "unrelated.txt")
@@ -633,6 +642,11 @@ class ConsumerRoutes(unittest.TestCase):
         self.pull["base"]["sha"] = self.base
         api.current = self.pull
         self.install_protection()
+        cancelled_work = self.compare("exact-head-ci-cancelled")
+        cancelled_decision = json.loads((cancelled_work / "decision.json").read_text())
+        self.assertEqual((cancelled_decision["next"], cancelled_decision["plan"]), (7, {"kind": "idle"}))
+        self.assertEqual(cancelled_decision["ordinary"]["binding"], pinned["binding"])
+        self.install_ci(run_id=707, job_id=708, tested_base=reviewed_base)
         waiting = self.compare("awaiting-replay")
         planned = json.loads((waiting / "decision.json").read_text())
         self.assertEqual(planned["ordinary"]["binding"], pinned["binding"])
@@ -696,12 +710,13 @@ class ConsumerRoutes(unittest.TestCase):
         self.pull = dict(following, **pull(self.head, pr=8, ref="refs/heads/earlier-owner-word"))
         self.pull["base"]["sha"] = self.base
         self.original_approval("/land", review_id=22, second=40, opening_id=60, append=True)
-        annotations = f"{PREFIX}/check-runs"
+        cancelled_by_owner = {"message": "The run was canceled by @example."}
 
         def check_turn(conclusion, gate, front, action, reason, *, attempt=1, workflow="ci",
-                       run_conclusion=None, failed_ancillary=False):
+                       run_conclusion=None, failed_ancillary=False, annotation_pages=((cancelled_by_owner,),)):
             status = "in_progress" if conclusion is None else "completed"
-            with self.subTest(conclusion=conclusion, attempt=attempt, workflow=workflow, run_conclusion=run_conclusion):
+            with self.subTest(conclusion=conclusion, attempt=attempt, workflow=workflow, run_conclusion=run_conclusion,
+                              annotation_pages=annotation_pages):
                 self.serial += 1
                 run_id, job_id = 801 + self.serial * 10, 802 + self.serial * 10
                 run = self.install_ci(run_id=run_id, job_id=job_id)
@@ -716,8 +731,9 @@ class ConsumerRoutes(unittest.TestCase):
                 if failed_ancillary:
                     jobs["jobs"].append(dict(jobs["jobs"][0], id=job_id + 1, name="lint", conclusion="failure"))
                     jobs["total_count"] += 1
-                self.receipt_data[f"{annotations}/{job_id}/annotations?per_page=100"] = [
-                    {"message": "The run was canceled by @example."}]
+                annotations = f"{PREFIX}/check-runs/{job_id}/annotations?per_page=100"
+                if annotation_pages is not None:
+                    self.receipt_data[annotations] = {"fixture_pages": annotation_pages}
                 self.save_responses([following, self.pull])
                 log = self.root / "calls"
                 log.write_text("")
@@ -750,6 +766,12 @@ class ConsumerRoutes(unittest.TestCase):
         check_turn(None, "pending", 8, "idle", "exact-head-ci-pending")
         check_turn("failure", "failure", 7, "merge", "exact-head-ci-failed")
         check_turn("cancelled", "cancelled", 8, "rerun", "exact-head-ci-cancelled")
+        check_turn("cancelled", "pending", 8, "idle", "exact-head-ci-pending", annotation_pages=None)
+        check_turn("cancelled", "pending", 8, "idle", "exact-head-ci-pending", annotation_pages=[])
+        check_turn("cancelled", "pending", 8, "idle", "exact-head-ci-pending", annotation_pages=[[{"message": None}]])
+        check_turn("cancelled", "failure", 7, "merge", "exact-head-ci-failed", annotation_pages=[[]])
+        check_turn("cancelled", "failure", 7, "merge", "exact-head-ci-failed",
+                   annotation_pages=[[cancelled_by_owner], [{"message": "The job has exceeded the maximum execution time of 20m0s"}]])
         check_turn("cancelled", "failure", 7, "merge", "exact-head-ci-failed", attempt=3)
         check_turn("timed_out", "failure", 7, "merge", "exact-head-ci-failed")
         check_turn("skipped", "skipped", 8, "idle", "exact-head-ci-skipped")
