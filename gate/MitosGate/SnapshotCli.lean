@@ -256,6 +256,9 @@ private def localPathsAgree (head main : Sha) (paths : List String) : IO Bool :=
 private def jsonFile (p : System.FilePath) : IO (Option Json) := do
   try return (Json.parse (← IO.FS.readFile p)).toOption catch _ => return none
 
+def requiresRouteLabel (paths labels : List String) : Bool :=
+  labels.contains "spec-approved" && !paths.any (fun path => Land.keptPath path || specPath path)
+
 private def routeFromFiles (repo : String) (number : Nat) (head main : Sha)
     (before pages after compare : System.FilePath) : IO ReviewRoute := do
   let some b ← jsonFile before | return .unavailable
@@ -442,13 +445,13 @@ private def ordinaryCiResult (repo : String) (p : Pull) (main : Sha)
   unless (cs.map (·.id)).Nodup do none
   let c ← newest (cs.filter (isGate p.head))
   let required ← field "required_status_checks" protection
-  let scoped ← match field "checks" required with
+  let requiredApps ← match field "checks" required with
     | none => some []
     | some rows => arr rows
   let rawChecks ← (← arr checks).mapM fun page => (field "check_runs" page).bind arr
   let rawCheck ← rawChecks.flatten.find? (fun row => nat "id" row == some c.id)
   let appId ← ((field "app" rawCheck).bind (nat "id")).filter (0 < ·)
-  unless scoped.all (fun row => str "context" row == some "gate" &&
+  unless requiredApps.all (fun row => str "context" row == some "gate" &&
     ((field "app_id" row).bind (·.getInt?.toOption)).any (fun id => id == -1 || id == Int.ofNat appId)) do none
   let runId ← runOf repo checks c.id
   let attempt ← nat "run_attempt" run
@@ -487,6 +490,13 @@ def ordinaryRest (g : Global) (p : Pull) (r : Reads) (mark : Land.Mark) : Bool :
     (activity p r).isSome && r.files.isSome && rest g p r &&
     !(r.comments.getD []).any (fun c => mark.said < 2 * c.id && Speech.typed (ctx g p r) c) &&
     !spokeInReview g r [.ownerLand mark]
+
+def ordinaryControls (g : Global) (p : Pull) (r : Reads) (mark : Land.Mark)
+    (ci current replay : Bool) : Option ReviewHold :=
+  if !ordinaryProtection g then some .protections
+  else if !ci then some .ci
+  else if !updatable g p || !ordinaryRest g p r mark || !(current || replay) then some .controls
+  else none
 
 def splitLines (s : String) : List String := (s.splitOn "\n").filter (!·.isEmpty)
 
@@ -589,7 +599,10 @@ def singleParent? (line : String) : Option (Sha × Sha) :=
 
 def baseOf (main head : Sha) (objects : Option System.FilePath := none) : IO Base := do
   unless ← (if objects.isSome then has head else ensure head) do return .unread
-  let env := ContentId.objectEnv objects
+  let env := ContentId.objectEnv objects ++ match objects with
+    | none => #[]
+    | some odb => #[("GIT_DIR", some (odb / "..").toString), ("GIT_WORK_TREE", none),
+        ("GIT_CONFIG_NOSYSTEM", some "1"), ("GIT_CONFIG_GLOBAL", some "/dev/null")]
   let git := fun args => SnapshotCli.git args env
   match (← git #["merge-base", "--is-ancestor", head, main]).1 with
   | 0 => return .mergedMain
@@ -665,32 +678,52 @@ open Lean in
     unless [``propext, ``Classical.choice, ``Quot.sound].contains a do
       throwError "reportedAuthorModelJson depends on the axiom {a}"
 
-private def carryReview (dir : System.FilePath) (pr : Nat) (oldBase oldHead base head : Sha) : IO Bool := do
-  if oldBase == base && oldHead == head then return true
-  let localGit := fun args => git (#["--no-lazy-fetch", "--no-replace-objects"] ++ args)
-  let (ordinaryClone, _) ← localGit #["config", "--get-regexp", "^remote[.].*[.]promisor$|^extensions[.]partialclone$"]
-  unless ordinaryClone == 1 do return false
-  for sha in [oldBase, oldHead, base, head].eraseDups do
-    unless (← localGit #["cat-file", "-e", sha ++ "^{commit}"]).1 == 0 do return false
-  unless (← localGit #["merge-base", "--is-ancestor", oldBase, base]).1 == 0 do return false
-  let matches := fun target objects => do
-    let .ok old ← (ContentId.compute oldBase oldHead).run | return false
-    let .ok checked ← (ContentId.compute base oldHead).run | return false
-    let .ok current ← (ContentId.compute base target objects).run | return false
-    return old.id == checked.id && checked.id == current.id
-  if oldHead != head then
-    let some pushes := (← load dir s!"activity-{pr}").bind activityOf | return false
-    unless pushesOk head pushes && Carry.walk oldHead head pushes do return false
-    return ← matches head none
-  unless (← localGit #["merge-base", "--is-ancestor", oldBase, head]).1 == 0 do return false
+private def localGit (args : Array String) : IO (UInt32 × String) :=
+  git (#["--no-lazy-fetch", "--no-replace-objects"] ++ args)
+
+private def localCommits (shas : List Sha) : IO Bool := do
+  let settings := "^remote[.].*[.]promisor$|^extensions[.]partialclone$"
+  unless (← localGit #["config", "--get-regexp", settings]).1 == 1 do return false
+  for sha in shas.eraseDups do
+    unless isSha sha.toList && (← localGit #["cat-file", "-e", sha ++ "^{commit}"]).1 == 0 do return false
+  return true
+
+private def sameReviewContent (oldBase oldHead base target : Sha) (objects : Option System.FilePath) :
+    IO Bool := do
+  let .ok checked ← (ContentId.compute base oldHead).run | return false
+  if oldBase != base then
+    let .ok original ← (ContentId.compute oldBase oldHead).run | return false
+    unless original.id == checked.id do return false
+  let .ok current ← (ContentId.compute base target objects).run | return false
+  return checked.id == current.id
+
+def prospectiveReplay (main head : Sha) (originalBase : Option Sha := none) : IO Bool := do
+  let oldBase := originalBase.getD main
+  unless ← localCommits [oldBase, main, head] do return false
+  if originalBase.isSome then
+    unless (← localGit #["merge-base", "--is-ancestor", oldBase, main]).1 == 0 &&
+        (← localGit #["merge-base", "--is-ancestor", oldBase, head]).1 == 0 do return false
   let (code, location) ← localGit #["rev-parse", "--path-format=absolute", "--git-path", "objects"]
   let [path] := (location.dropEnd 1).toString.splitOn "\n" | return false
   unless code == 0 && location.endsWith "\n" && path.startsWith "/" && !path.contains '\r' do return false
-  IO.FS.withTempDir fun objects => do
-    IO.FS.createDirAll (objects / "info")
+  IO.FS.withTempDir fun scratch => do
+    let setup ← git #["--git-dir=" ++ scratch.toString, "init", "--bare", "--template=", "--quiet"]
+      #[("GIT_CONFIG_NOSYSTEM", some "1"), ("GIT_CONFIG_GLOBAL", some "/dev/null"), ("GIT_WORK_TREE", none)]
+    unless setup.1 == 0 do return false
+    let objects := scratch / "objects"
     IO.FS.writeFile (objects / "info" / "alternates") (path ++ "\n")
-    let .clean replay ← baseOf base head (some objects) | return false
-    matches replay (some objects)
+    let .clean replay ← baseOf main head (some objects) | return false
+    sameReviewContent oldBase head main replay (some objects)
+
+private def carryReview (dir : System.FilePath) (pr : Nat) (oldBase oldHead base head : Sha) : IO Bool := do
+  if oldHead == head then
+    if oldBase == base then return true
+    return ← prospectiveReplay base head (some oldBase)
+  unless ← localCommits [oldBase, oldHead, base, head] do return false
+  unless (← localGit #["merge-base", "--is-ancestor", oldBase, base]).1 == 0 do return false
+  let some pushes := (← load dir s!"activity-{pr}").bind activityOf | return false
+  unless pushesOk head pushes && Carry.walk oldHead head pushes do return false
+  sameReviewContent oldBase oldHead base head none
 
 def ordinaryAdmission (authority : ReviewAdmission.Authority) (dir : System.FilePath) (repo : String)
     (p : Pull) (main : Sha) : IO (Except ReviewHold (ReviewAdmission.Pin ⟨repo, p.number⟩)) := do
@@ -813,7 +846,7 @@ def run (dir : System.FilePath) (authority : ReviewAdmission.Authority := Review
       gateRuns := gateRuns.push (p.number, y)
     let (hold, mark) ← match route with
       | .legacy paths labels _ => do
-        if labels.contains "spec-approved" && !paths.any (fun path => Land.keptPath path || specPath path) then
+        if requiresRouteLabel paths labels then
           protectedByLabel := protectedByLabel.push (n p.number)
         protectedReads := protectedReads.push (p, r, openerOf owner p.number (← load dir s!"opener-{k}"))
         pure (none, none)
@@ -861,10 +894,10 @@ def run (dir : System.FilePath) (authority : ReviewAdmission.Authority := Review
       for s in ([p.head, mark.about] ++ (match base with | .clean replay => [replay] | _ => [])).eraseDups do
         if let some i ← contentId main s then ids := (s, i) :: ids
       let src := sourceObs g p r ⟨ids, base⟩
+      let replay := match base with | .clean target => src.keeps target | _ => false
       let mut ci ← ordinaryCi dir repo p main
-      if !ci && p.head == mark.about && reviewedBase != main then
-        if let .clean replay := base then
-          if src.keeps replay then ci ← ordinaryCi dir repo p reviewedBase
+      if !ci && replay && p.head == mark.about && reviewedBase != main then
+        ci ← ordinaryCi dir repo p reviewedBase
       let enforced := ordinaryProtection g
       let o := {src with
         words := [.ownerLand mark]
@@ -873,7 +906,7 @@ def run (dir : System.FilePath) (authority : ReviewAdmission.Authority := Review
         gate := if ci then .success else .pending
         rest := ordinaryRest g p r mark}
       out := out.push (obsJson o)
-      let failed := if !enforced then [.review ReviewHold.protections] else if !ci then [.review ReviewHold.ci] else []
+      let failed := (ordinaryControls g p r mark ci (base == .current) replay).toList.map Unmet.review
       notes := notes.push (noteJson p.number ⟨(unreadOf g p r).erase .provenanceIssue, failed, false, some .stands⟩)
       continue
     let authorHeads := ((provenanceFact g p.number).map fun f => [f.author.head]).getD []

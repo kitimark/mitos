@@ -20,11 +20,11 @@ def Unread.all : List Unread :=
 
 inductive ReviewHold where
   | route | history | fail | hold | pendingReceipt | ownerCapture | ownerHold | staleHead | creationHistory
-  | reviewUnavailable | independence | ambiguousReview | lineage | protections | ci
+  | reviewUnavailable | independence | ambiguousReview | lineage | protections | ci | controls
   deriving DecidableEq
 
 def ReviewHold.all : List ReviewHold := [.route, .history, .fail, .hold, .pendingReceipt,
-  .ownerCapture, .ownerHold, .staleHead, .creationHistory, .reviewUnavailable, .independence, .ambiguousReview, .lineage, .protections, .ci]
+  .ownerCapture, .ownerHold, .staleHead, .creationHistory, .reviewUnavailable, .independence, .ambiguousReview, .lineage, .protections, .ci, .controls]
 
 def ReviewHold.name : ReviewHold → String
   | .route => "review-route-unavailable"
@@ -42,6 +42,7 @@ def ReviewHold.name : ReviewHold → String
   | .lineage => "lineage-unresolved"
   | .protections => "required-protection-pending"
   | .ci => "exact-head-ci-pending"
+  | .controls => "ordinary-controls-pending"
 
 inductive Unmet
   | footer | unanswered | label | provenance | entry | author | verdict | review (reason : ReviewHold)

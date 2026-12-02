@@ -95,20 +95,20 @@ private def run (dir : System.FilePath) (repo owner : String) (main : Sha)
               stacked := (← read dir "stacks").bind SnapshotCli.stacksOf}
             let mark : Land.Mark := ⟨2 * pin.frozen.ownerComment.val, pin.frozen.head.val, false⟩
             let current ← SnapshotCli.git #["--no-lazy-fetch", "--no-replace-objects", "merge-base", "--is-ancestor", main, p.head]
-            let replay := current.1 == 1 && p.head == mark.about && pin.handoff.reviewedBase != main
+            let replay ← if current.1 == 1 then SnapshotCli.prospectiveReplay main p.head else pure false
             let ci ← SnapshotCli.ordinaryCi dir repo p main
-            let why ← if !SnapshotCli.ordinaryProtection g then pure Snapshot.ReviewHold.protections.name
-              else if !(ci || (replay && (← SnapshotCli.ordinaryCi dir repo p pin.handoff.reviewedBase))) then
-                pure Snapshot.ReviewHold.ci.name
-              else if !Snapshot.updatable g p || !SnapshotCli.ordinaryRest g p r mark then
-                pure "ordinary-controls-pending"
-              else if replay then pure "awaiting-replay"
-              else if current.1 != 0 then pure "ordinary-controls-pending" else pure "ordinary-ready"
+            let ci ← if !ci && replay && p.head == mark.about && pin.handoff.reviewedBase != main then
+              SnapshotCli.ordinaryCi dir repo p pin.handoff.reviewedBase else pure ci
+            let why := match SnapshotCli.ordinaryControls g p r mark ci (current.1 == 0) replay with
+              | some reason => reason.name
+              | none => if replay then "awaiting-replay" else "ordinary-ready"
             pure (value p.head true (why == "ordinary-ready") why)
       | .unavailable => pure (value p.head false false Snapshot.ReviewHold.route.name)
       | .legacy paths labels count => do
         if SnapshotCli.login "user" raw != some owner then
           pure (value p.head false false "source-pending")
+        else if SnapshotCli.requiresRouteLabel paths labels then
+          pure (value p.head false false "owner-label-recheck-required")
         else
           if facts.isNone then facts := some (← protectedRecords dir repo owner)
           match facts.join with
