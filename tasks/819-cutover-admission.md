@@ -43,8 +43,7 @@ for the workflow and hook integration and outstanding production evidence.
 2. **Establish standing.** Refresh the open-PR inventory immediately before the switch. Transfer or
    hold every standing FAIL and HOLD with genuine source, giver, reviewed head and order. Resolve
    supersession with authenticated evidence from the same actual giver and preserve adverse
-   receipts after edits and deletions. Require fresh authorization for legacy owner words without
-   an exact frozen binding.
+   receipts after edits and deletions. Start with an empty queue. Every pre-cutover owner approval expires, including an explicit approval. Only a trustworthy new ordinary opening can enroll.
 3. **Wire the consumers together.** Route from complete changed-path evidence, including renames.
    Use existing protected-path and spec rules on their bounded legacy path. Use the shared decision
    in snapshot admission and hook output for the ordinary path. Keep actual replay eligibility

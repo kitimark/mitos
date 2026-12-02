@@ -1,5 +1,6 @@
 import Lean.Data.Json
 import MitosGate.Land
+import MitosGate.Land.OrdinaryQueue
 import MitosGate.LandAnswer
 import MitosGate.Util
 
@@ -221,13 +222,17 @@ structure Snapshot where
   pr : Option Pr
   event : Option Event
   notes : List (Pr × MitosGate.Snapshot.Note) := []
+  ordinary : List OrdinaryPin := []
+  protectedByLabel : List Pr := []
 
 private def snapshot : D Snapshot := fun j => do
-  obj ["prs", "main", "me", "pr", "event", "notes"] j
+  obj ["prs", "main", "me", "pr", "event", "notes", "ordinary", "protectedByLabel"] j
   return { prs := ← at' "prs" (list observation) j, main := ← opt "main" sha j,
            me := ← opt "me" teammate j,
            pr := ← opt "pr" nat j, event := ← opt "event" event j,
-           notes := (← opt "notes" (list note) j).getD [] }
+           notes := (← opt "notes" (list note) j).getD [],
+           ordinary := (← opt "ordinary" (list Lean.fromJson?) j).getD [],
+           protectedByLabel := (← opt "protectedByLabel" (list nat) j).getD [] }
 
 private def firstDup : List Nat → Option Nat
   | [] => none
@@ -241,6 +246,11 @@ private def eventPr : Event → Option Pr
   | .ownerSpoke p => some p
 
 def Snapshot.check (s : Snapshot) : Except String Unit := do
+  unless s.protectedByLabel.all (fun pr => s.prs.any (·.pr == pr) && !s.ordinary.any (·.pr == pr)) do
+    throw "protected route label does not match the snapshot"
+  if (firstDup (s.ordinary.map (·.pr))).isSome then throw "duplicate ordinary binding"
+  for pin in s.ordinary do
+    unless s.prs.any (pin.matches · s.main) do throw "ordinary binding does not match the snapshot"
   if let some p := firstDup (s.prs.map (·.pr)) then
     throw s!"pull request {p} is listed twice"
   for o in s.prs do
@@ -265,14 +275,20 @@ structure Decision where
   plan : Write
   step : Option (Step × OwnerWord)
   wake : Option Wake
+  ordinary : Option OrdinaryPin := none
 
 def Snapshot.decide (s : Snapshot) : Decision :=
-  let q := queueOf s.prs
-  { next := (Land.next q).map (·.2.pr), plan := writeOn s.main q,
+  let q := queueOf (s.prs.filter fun o => !s.ordinary.any (·.pr == o.pr))
+  let choice := chooseQueue s.main s.prs s.ordinary
+  { next := choice.next, plan := choice.write, ordinary := choice.ordinary,
     step := match s.me, s.pr with
-      | some me, some p => (s.prs.find? (·.pr == p)).map fun o => (step me q o, o.word)
+      | some me, some p => (s.prs.find? (·.pr == p)).map fun o => (queueStep me q o (s.ordinary.find? (·.pr == p)) s.main choice, o.word)
       | _, _ => none,
-    wake := s.event.map (wakeOf s.prs) }
+    wake := s.event.map fun event =>
+      if let some p := (eventPr event).bind fun p => s.ordinary.find? (·.pr == p) then
+        let active := s.prs.any (p.active · s.main)
+        wake (fun _ => false) (fun _ => active) (fun _ => active) event
+      else wakeOf s.prs event }
 
 private def kind (k : String) (fields : List (String × Json) := []) : Json :=
   Json.mkObj (("kind", Json.str k) :: fields)
@@ -317,6 +333,7 @@ def wakeJson : Wake → Json
 def Decision.json (d : Decision) : Json :=
   Json.mkObj <|
     [("next", d.next.elim Json.null n), ("plan", planJson d.plan)] ++
+    (d.ordinary.map fun pin => [("ordinary", Lean.toJson pin)]).getD [] ++
     (d.step.map fun (s, w) => [("step", stepJson s), ("word", .str (wordName w))]).getD [] ++
     (d.wake.map fun w => [("wake", wakeJson w)]).getD []
 
@@ -360,10 +377,16 @@ holds one entry per `LandAnswer.named`, a pull request whose reply is an `Answer
 does not leave out. `land` is the comment of the owner's newest `/land` there, or null. It
 refuses what `land` refuses (`read`); `me`, `pr` and `event` change nothing. -/
 def answersJson (s : Snapshot) : Json :=
+  let choice := chooseQueue s.main s.prs s.ordinary
+  let protectedRows := s.prs.filter fun o => !s.ordinary.any (·.pr == o.pr)
+  let merge := match choice.write, choice.ordinary with
+    | .merge pr head _, some pin => some (⟨pr, head, pin.owner, false⟩ : LandAnswer.Handoff)
+    | .merge .., none => LandAnswer.handoff (queueOf protectedRows)
+    | _, _ => none
   Json.mkObj
-    [("merge", (s.main.bind fun _ => LandAnswer.handoff (queueOf s.prs)).elim Json.null fun x =>
+    [("merge", merge.elim Json.null fun x =>
         Json.mkObj [("pr", n x.pr), ("head", .str x.head), ("approval", n x.approval), ("requiresSpec", .bool x.requiresSpec)]),
-     ("answers", Json.arr ((LandAnswer.named s.notes s.prs).map fun x =>
+     ("answers", Json.arr ((LandAnswer.named s.notes protectedRows).map fun x =>
         Json.mkObj [("pr", n x.pr), ("line", .str x.line), ("body", .str x.body),
           ("land", x.land.elim Json.null n)]).toArray)]
 

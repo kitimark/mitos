@@ -444,6 +444,15 @@ issue_reads '509 7 8 9 404 485'
 grep -qx 'pr=153' "$dir/outputs" || note "outputs: $(cat "$dir/outputs")"
 finish closes-are-the-named-open-issues-of-this-repository
 start
+jq '. + {protectedByLabel:[153]}' "$tmp/merge.json" >"$tmp/label-route.json"
+run label-route STUB_SNAPSHOT_FILE="$tmp/label-route.json" STUB_MERGE_READS="$read_comments"
+exits 0
+if ! sed -n 's/^plan=//p' "$dir/outputs" | jq -e '.kind == "merge" and .requiresLabel == true' >/dev/null; then
+  note "the mutable path classification was not pinned"
+fi
+finish protects-a-route-that-depends-on-the-spec-approved-label
+
+start
 run closes-none STUB_SNAPSHOT_FILE="$tmp/merge.json" STUB_MERGE_READS="$read_comments" STUB_BODY='Part of #509'
 exits 0
 closes_are '[]'

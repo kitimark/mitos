@@ -155,23 +155,31 @@ structure Current (pull : Pull) where
   protectionsClear : Bool
   exactHeadCiGreen : Bool
 
-def check (binding : Binding pull) (current : Current pull) : Except Blocker Unit :=
-  if current.head ≠ binding.head then .error .staleHead
-  else if current.activeOwnerComment ≠ some binding.ownerComment then .error .inactiveOwnerCommand
-  else match current.standingAdverse with
+def checkReview (binding : Binding pull) (active : Option CommentId) (selected : Option (Review pull))
+    (standing : StandingAdverse) : Except Blocker Unit :=
+  if active ≠ some binding.ownerComment then .error .inactiveOwnerCommand
+  else match standing with
     | .fail => .error .standingFail
     | .hold => .error .standingHold
     | .unknown => .error .unknownStanding
     | .clear =>
-      match current.selectedReview with
+      match selected with
       | none => .error .boundReviewUnavailable
       | some review =>
         if review.reviewId ≠ binding.reviewId ∨ review.head ≠ binding.head ∨
             review.passEvidence ≠ binding.passEvidence ∨ !review.eligible then
           .error .boundReviewUnavailable
-        else if !current.protectionsClear then .error .protectionsPending
-        else if !current.exactHeadCiGreen then .error .exactHeadCiPending
         else .ok ()
+
+def checkGates (protectionsClear exactHeadCiGreen : Bool) : Except Blocker Unit :=
+  if !protectionsClear then .error .protectionsPending
+  else if !exactHeadCiGreen then .error .exactHeadCiPending
+  else .ok ()
+
+def check (binding : Binding pull) (current : Current pull) : Except Blocker Unit := do
+  if current.head ≠ binding.head then throw .staleHead
+  checkReview binding current.activeOwnerComment current.selectedReview current.standingAdverse
+  checkGates current.protectionsClear current.exactHeadCiGreen
 
 theorem check_ok_iff (binding : Binding pull) (current : Current pull) :
     check binding current = .ok () ↔
@@ -183,10 +191,10 @@ theorem check_ok_iff (binding : Binding pull) (current : Current pull) :
   by_cases h : current.head = binding.head
   · by_cases o : current.activeOwnerComment = some binding.ownerComment
     · cases a : current.standingAdverse <;> cases r : current.selectedReview <;>
-        simp [check, h, o, a, r]
+        simp [check, checkReview, checkGates, h, o, a, r, Bind.bind, Except.bind]
       split <;> simp_all <;> grind
-    · simp [check, h, o]
-  · simp [check, h]
+    · simp [check, checkReview, h, o, Bind.bind, Except.bind]
+  · simp [check, h, Bind.bind, Except.bind]
 
 private theorem select_ok_iff {rows : List (Review pull)} {r : Review pull} :
     select rows = .ok r ↔ rows.any Review.unresolved = false ∧ rows.filter Review.eligible = [r] := by

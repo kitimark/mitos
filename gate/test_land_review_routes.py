@@ -1,11 +1,15 @@
+import copy
+import hashlib
 import json
 import os
 from pathlib import Path
 import shutil
+import shlex
 import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 from unittest.mock import patch
 
 
@@ -14,7 +18,7 @@ from land_capture import Runner, owner_capture, publication_capture
 from review_receipts import ReviewReceipts
 from test_land_capture import OWNER_APP, owner_event
 from test_land_current_review import capture_archive
-from test_review_receipts import (BOT_USER, REPO, REPO_ID, REPOSITORY, FixtureGitHub,
+from test_review_receipts import (BOT_USER, REPO, REPO_ID, REPOSITORY, FixtureGitHub, at,
                                   publication, pull, push)
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -84,7 +88,8 @@ class ConsumerRoutes(unittest.TestCase):
         self.git("config", "user.email", "test@example.invalid")
         self.git("remote", "add", "origin", f"https://github.com/{REPO}.git")
         (self.repo / "gate").mkdir()
-        for name in ("read-review-route.sh", "land_current_review.py", "land_capture.py", "review_receipts.py"):
+        for name in ("read-review-route.sh", "read-ordinary-ci.sh", "land_current_review.py",
+                     "land_capture.py", "review_receipts.py"):
             shutil.copy(ROOT / "gate" / name, self.repo / "gate" / name)
         self.git("add", "gate")
         self.git("commit", "-qm", "Base")
@@ -151,14 +156,40 @@ class ConsumerRoutes(unittest.TestCase):
         (self.root / "responses").write_text(json.dumps(data))
         log = self.root / "calls"
         log.write_text("")
+        if expected == "awaiting-replay":
+            before = self.git("cat-file", "--batch-all-objects", "--batch-check")
+            self.assertIn("merge-hold=awaiting-replay", self.cmd(ROOT / ".claude/hooks/pr-state.sh"))
+            self.assertEqual(self.git("cat-file", "--batch-all-objects", "--batch-check"), before)
+            self.assert_ledger_reads(log.read_text().splitlines(), False)
+            log.write_text("")
         work = self.root / f"land-{self.serial}"
-        self.cmd(ROOT / ".github/scripts/land-decide.sh", REPO, "586", work)
+        outputs = self.root / f"outputs-{self.serial}"
+        with patch.dict(self.env, {"GITHUB_OUTPUT": str(outputs)}):
+            self.cmd(ROOT / ".github/scripts/land-decide.sh", REPO, "586", work)
         self.assert_ledger_reads(log.read_text().splitlines(), legacy)
         result = json.loads((work / "record.json").read_text())["outcome"]
         self.assertEqual(result["kind"], "decided")
-        self.assertEqual(result["decision"]["plan"]["kind"], "idle")
-        self.assertFalse(next(p for p in result["snapshot"]["prs"] if p["pr"] == 7)["rest"])
-        self.assertTrue(any(expected in line and "#7" in line for line in result["notes"]), result["notes"])
+        pin = result["decision"].get("ordinary")
+        if pin is not None:
+            self.assertEqual(dict(line.split("=", 1) for line in outputs.read_text().splitlines()),
+                             {"answers": "[]", "plan": ""})
+        if expected == "ordinary-ready":
+            self.assertEqual(result["decision"]["plan"], {"kind": "merge", "pr": 7,
+                                                         "head": self.head, "onto": self.base})
+            self.assertEqual((pin["owner"], pin["review"]), (23, 22))
+        elif expected == "awaiting-replay":
+            plan = result["decision"]["plan"]
+            self.assertEqual((plan["kind"], plan["pr"], plan["expect"], plan["onto"]),
+                             ("push", 7, self.head, self.base))
+            self.assertRegex(plan["replay"], r"^[a-f0-9]{40}$")
+            self.assertEqual((pin["owner"], pin["review"]), (23, 22))
+        else:
+            self.assertEqual(result["decision"]["plan"]["kind"], "idle")
+            if not any(row["pr"] == 7 for row in result["snapshot"].get("ordinary", [])):
+                self.assertFalse(next(row for row in result["snapshot"]["prs"] if row["pr"] == 7)["rest"])
+            snapshot_note = next(note for note in result["snapshot"]["notes"] if note["pr"] == 7)
+            self.assertTrue(expected in snapshot_note["unmet"] or
+                            any(expected in line and "#7" in line for line in result["notes"]), result)
         log.write_text("")
         overrides = {"LAND_RECEIPT_BOT_ID": "12345", "LAND_OWNER_APP_ID": "987", "LAND_OWNER_APP_SLUG": "other"}
         with patch.dict(self.env, overrides if wrong_hook_identity else {}):
@@ -169,8 +200,30 @@ class ConsumerRoutes(unittest.TestCase):
         self.assertCountEqual(variable_reads, expected_reads)
         self.assert_ledger_reads(log.read_text().splitlines(), legacy)
         line = next(line for line in hook.splitlines() if line.startswith("open #7 "))
-        self.assertIn(f"merge-hold={expected}", line)
-        self.assertNotIn("merge-ready #7", hook)
+        if expected == "ordinary-ready":
+            self.assertIn("provenance=ordinary-ready", line)
+            self.assertIn("queue-eligible #7, Land rechecks", hook)
+            self.assertNotIn("merge-ready #7", hook)
+            self.assertNotIn("gh api -X PUT", hook)
+        else:
+            self.assertIn(f"merge-hold={expected}", line)
+            self.assertNotIn("merge-ready #7", hook)
+            self.assertNotIn("queue-eligible #7", hook)
+        return work
+
+    def use_fixture_authority(self, originals):
+        source = self.root / "originals.json"
+        source.write_text(json.dumps(originals))
+        reader = GATE.with_name("mitos-ordinary-test")
+        driver = self.root / "fixture-gate"
+        driver.write_text("#!/bin/sh\ncase \"$1\" in\nsnapshot|provenance) exec " +
+                          shlex.quote(str(reader)) + " " + shlex.quote(str(source)) + ' "$@" ;;\nesac\nexec ' +
+                          shlex.quote(str(GATE)) + ' "$@"\n')
+        driver.chmod(0o755)
+        self.env["MITOS_GATE"] = str(driver)
+        trusted = self.tool / ".lake/build/bin/mitos-gate"
+        trusted.unlink()
+        trusted.symlink_to(driver)
 
     def review_source(self):
         self.receipt_data.clear()
@@ -293,6 +346,129 @@ class ConsumerRoutes(unittest.TestCase):
             self.receipt_data[f"{PREFIX}/actions/variables/{name}"] = {"name": name, "value": value}
         return event["comment"]
 
+    def install_ci(self, run_id=701, job_id=702):
+        run = {"id": run_id, "run_attempt": 1, "path": ".github/workflows/ci.yml", "event": "pull_request",
+               "status": "completed", "conclusion": "success", "head_sha": self.head,
+               "head_repository": REPOSITORY, "repository": REPOSITORY,
+               "pull_requests": [{"number": 7, "head": {"sha": self.head},
+                                  "base": {"ref": "main", "sha": self.base}}]}
+        job = {"name": "gate", "id": job_id, "run_id": run_id, "run_attempt": 1, "head_sha": self.head,
+               "status": "completed", "conclusion": "success"}
+        check = dict(job, app={"slug": "github-actions", "id": 990},
+                     details_url=f"https://github.com/{REPO}/actions/runs/{run_id}/job/{job_id}")
+        checks = {"total_count": 1, "check_runs": [check]}
+        for query in ("filter=all&per_page=100", "check_name=gate&filter=all&per_page=100",
+                      "check_name=gate&per_page=30"):
+            self.receipt_data[f"{PREFIX}/commits/{self.head}/check-runs?{query}"] = checks
+        self.receipt_data[f"{PREFIX}/actions/runs/{run_id}"] = run
+        self.receipt_data[f"{PREFIX}/actions/runs/{run_id}/attempts/1/jobs?per_page=100"] = {
+            "total_count": 1, "jobs": [job]}
+        self.install_protection()
+        return run
+
+    def install_protection(self):
+        listing = f"{PREFIX}/actions/workflows/land-protection.yml/runs?branch=main&exclude_pull_requests=true&per_page=30"
+        runs = self.receipt_data.setdefault(listing, {"workflow_runs": []})["workflow_runs"]
+        if any(run["head_sha"] == self.base for run in runs):
+            return
+        run_id = 704 + 10 * len(runs)
+        artifact_id = run_id + 2
+        filename = f"protection-{run_id}.zip"
+        protection = {"enforce_admins": {"enabled": True}, "required_status_checks": {
+            "strict": True, "contexts": ["gate"], "checks": [{"context": "gate", "app_id": 990}]}}
+        protected_run = {"id": run_id, "run_attempt": 1, "path": ".github/workflows/land-protection.yml",
+                         "event": "workflow_run", "head_branch": "main", "head_sha": self.base, "updated_at": at(4),
+                         "head_repository": REPOSITORY, "repository": REPOSITORY,
+                         "status": "completed", "conclusion": "success"}
+        runs.insert(0, protected_run)
+        with zipfile.ZipFile(self.root / filename, "w") as bundle:
+            bundle.writestr("read.json", json.dumps({"v": 1, "repo": REPO, "ref": "refs/heads/main",
+                                                     "run": run_id, "attempt": 1, "read": at(3), "protection": protection}))
+        name = f"land-protection-{run_id}-1"
+        self.receipt_data.update({
+            f"{PREFIX}/branches/main/protection": protection,
+            f"{PREFIX}/actions/runs/{run_id + 1}": {"run_started_at": at(2)},
+            f"{PREFIX}/actions/runs/{run_id}/artifacts?name={name}&per_page=100":
+                {"artifacts": [{"id": artifact_id, "name": name, "expired": False,
+                                "size_in_bytes": (self.root / filename).stat().st_size, "workflow_run": {"id": run_id}}]},
+            f"{PREFIX}/actions/artifacts/{artifact_id}/zip": filename,
+        })
+        self.env["GITHUB_RUN_ID"] = str(run_id + 1)
+        self.env["LAND_DIGEST_SCRIPT"] = str(ROOT / ".github/scripts/land-digest.sh")
+
+    def original_approval(self, body):
+        self.pull.update(body="Small change.\n\n_Generated by fixture_", mergeable=True,
+                         mergeable_state="clean", rebaseable=True)
+        api = self.review_source()
+        receipts = ReviewReceipts(REPO, REPO_ID, BOT_USER["id"], api.get)
+        event = publication(22, 40, self.head, "pass", pr=7)
+        event["comment"]["performed_via_github_app"] = None
+        api.comments.append(event["comment"])
+        owner = REPOSITORY["owner"]
+        runner = Runner(REPO, REPO_ID, (owner["login"], owner["id"]), 112, self.base)
+        saved = publication_capture(receipts, runner, api.opened, 50, event, api.post)
+        self.install_capture("land-capture-7-22", "capture.json", "issue_comment", saved, 52)
+        prefix = {"heads": [{"head": self.head, "statuses": copy.deepcopy(api.statuses[self.head])}],
+                  "comments": copy.deepcopy(api.comments)}
+        command = self.capture_owner(api, receipts, body)
+        def archive_digest(ident):
+            return "sha256:" + hashlib.sha256((self.root / f"{ident}.zip").read_bytes()).hexdigest()
+        digest = hashlib.sha256(event["comment"]["body"].encode()).hexdigest()
+        diff = {"base": self.base, "head": self.head, "contributors": [301],
+                "reviews": [{"review_id": 22, "reviewer_id": 401, "head": self.head, "body_sha256": digest}]}
+        self.use_fixture_authority({
+            "repo": REPO, "pr": 7, "bot_id": BOT_USER["id"], "epoch": at(1), "cutover": at(1),
+            "enrolled": at(11), "lineage": [], "lifecycle": [],
+            "opening": {"repository_id": REPO_ID, "pull_id": self.pull["id"], "artifact_id": 50,
+                        "digest": archive_digest(50), "created_at": self.pull["created_at"], "head": self.head},
+            "owner": {"id": 23, "created_at": command["created_at"], "body": command["body"],
+                      "head_at_creation": self.head, "artifact_id": 51, "digest": archive_digest(51)},
+            "publications": [{"review_id": 22, "artifact_id": 52, "digest": archive_digest(52),
+                              "status_id": api.statuses[self.head][0]["id"]}],
+            "prefix": prefix, "at_creation": diff, "current": diff,
+        })
+        return api, receipts
+
+    def preflight(self, decision, fresh, expect):
+        log = self.root / "calls"
+        log.write_text("")
+        result = subprocess.run([ROOT / ".github/scripts/land-apply.sh", "--check-ordinary", REPO, "586",
+                                 decision / "decision.json", self.root / fresh],
+                                cwd=self.repo, env=self.env, capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode == 0, expect, result.stderr)
+        self.assert_ledger_reads(log.read_text().splitlines(), False)
+
+    def test_bare_approval_rechecks_the_pinned_queue_and_is_cancelled_by_hold(self):
+        api, receipts = self.original_approval("/land")
+        self.install_ci()
+        decided = self.compare("ordinary-ready")
+        self.preflight(decided, "still-current", True)
+        self.capture_owner(api, receipts, "/hold", comment_id=24, second=49, artifact_id=53)
+        self.compare("owner-hold")
+        self.preflight(decided, "owner-hold", False)
+
+    def test_explicit_approval_needs_the_required_ci_run_for_this_head(self):
+        api, receipts = self.original_approval(f"/land {self.head} 22")
+        run = self.install_ci()
+        decided = self.compare("ordinary-ready")
+        run["path"] = ".github/workflows/record.yml"
+        self.compare("exact-head-ci-pending")
+        run.update(path=".github/workflows/ci.yml", conclusion="failure")
+        self.compare("exact-head-ci-pending")
+        self.preflight(decided, "failed-gate", False)
+        run["conclusion"] = "success"
+        checks = self.receipt_data[f"{PREFIX}/commits/{self.head}/check-runs?filter=all&per_page=100"]
+        app = checks["check_runs"][0]["app"]
+        app["id"] = 991
+        self.compare("exact-head-ci-pending")
+        app["id"] = 990
+        late = publication(24, 49, self.head, "fail", reviewer="another-reviewer", pr=7)
+        api.comments.append(late["comment"])
+        receipts.record(api.opened, late, api.post)
+        api.comments.remove(late["comment"])
+        self.compare("adverse-fail-unresolved")
+        self.preflight(decided, "late-adverse", False)
+
     def test_owner_identity_comes_from_the_repository_variables(self):
         api = self.review_source()
         receipts = ReviewReceipts(REPO, REPO_ID, BOT_USER["id"], api.get)
@@ -389,6 +565,72 @@ class ConsumerRoutes(unittest.TestCase):
 
     def test_protected_neighbor_does_not_supply_the_ordinary_decision(self):
         self.compare("review-history-unavailable", legacy=True, mixed=True)
+
+    def test_updater_replay_retains_original_owner_binding_and_needs_new_head_ci(self):
+        api, _ = self.original_approval("/land")
+        self.install_ci()
+        original = self.compare("ordinary-ready")
+        pinned = json.loads((original / "decision.json").read_text())["ordinary"]
+        reviewed_head, reviewed_base = self.head, self.base
+
+        (self.repo / "unrelated.txt").write_text("Main change outside the reviewed diff.\n")
+        self.git("add", "unrelated.txt")
+        self.git("commit", "-qm", "Advance main")
+        self.base = self.git("rev-parse", "HEAD")
+        (self.tool / ".lake/main-tool.built").write_text(self.base + "\n")
+        self.pull = copy.deepcopy(self.pull)
+        self.pull["base"]["sha"] = self.base
+        api.current = self.pull
+        self.install_protection()
+        waiting = self.compare("awaiting-replay")
+        planned = json.loads((waiting / "decision.json").read_text())
+        self.assertEqual(planned["ordinary"]["binding"], pinned["binding"])
+        self.git("checkout", "-q", "topic")
+        updater = {"GIT_COMMITTER_NAME": "mitos-pr-updater",
+                   "GIT_COMMITTER_EMAIL": "mitos-pr-updater@users.noreply.github.com"}
+        with patch.dict(self.env, dict(updater, GIT_COMMITTER_DATE=self.git("show", "-s", "--format=%cI", "main"))):
+            self.git("rebase", "-q", "main")
+
+        def observe_push(second):
+            before = self.head
+            self.head = self.git("rev-parse", "topic")
+            self.assertNotEqual(before, self.head)
+            self.pull = copy.deepcopy(self.pull)
+            self.pull["head"]["sha"], self.pull["base"]["sha"] = self.head, self.base
+            api.current = self.pull
+            activity = push(8 + second, second, before, self.head, "force_push", api.ref)
+            api.activity.insert(0, dict(activity, actor=BOT_USER))
+            self.receipt_data[f"{PREFIX}/commits/{self.head}/statuses?per_page=100"] = []
+            self.git("checkout", "-q", "main")
+
+        observe_push(50)
+        self.assertEqual(planned["plan"]["replay"], self.head)
+        self.assertEqual(self.git("rev-parse", "topic^"), self.base)
+        self.assertEqual(self.git("diff", reviewed_base, reviewed_head, "--", "ordinary.txt"),
+                         self.git("diff", self.base, self.head, "--", "ordinary.txt"))
+        self.install_ci(run_id=710, job_id=711)
+        latest = f"{PREFIX}/commits/{self.head}/check-runs?check_name=gate&filter=all&per_page=100"
+        original_checks = latest.replace(self.head, reviewed_head)
+        fresh_checks = self.receipt_data[latest]
+        self.receipt_data[latest] = self.receipt_data[original_checks]
+        self.compare("exact-head-ci-pending")
+        self.receipt_data[latest] = fresh_checks
+        current = self.compare("ordinary-ready")
+        carried = json.loads((current / "decision.json").read_text())["ordinary"]
+        self.assertEqual((carried["base"], carried["head"]), (self.base, self.head))
+        self.assertEqual((carried["reviewedBase"], carried["reviewedHead"]), (reviewed_base, reviewed_head))
+        self.assertEqual((carried["owner"], carried["review"], carried["binding"]),
+                         (pinned["owner"], pinned["review"], pinned["binding"]))
+        self.preflight(waiting, "old-replay-lease", False)
+
+        self.git("checkout", "-q", "topic")
+        (self.repo / "ordinary.txt").write_text("Different content.\n")
+        self.git("add", "ordinary.txt")
+        with patch.dict(self.env, updater):
+            self.git("commit", "--amend", "--no-edit", "-q")
+        observe_push(52)
+        self.install_ci(run_id=720, job_id=721)
+        self.compare("owner-command-stale-head")
 
 
 if __name__ == "__main__":

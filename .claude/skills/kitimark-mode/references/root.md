@@ -256,7 +256,7 @@ an agent lists go in its report to the root, not in a post. The routes are in **
   Give the PR its merged line (see Catch-ups go on the item) and tell the user once, in one line.
 - A merge command in a catch-up is the one on `pr-state.sh`'s `merge-ready #N` line. The hook
   shows up to ten rows and checks same-repository PRs regardless of who opened them. An absent
-  row or an ordinary hold supplies no merge command. For a PR beyond the display limit, use
+  row supplies no merge command. Ordinary queue eligibility grants no manual merge authority. For a PR beyond the display limit, use
   the existing protected catch-up procedure only after the same exact-head route check confirms
   protected status. Verify the first three conditions over REST on that head and confirm the PR
   is not a draft before giving the owner the head-pinned command. If the route or any check is

@@ -1,4 +1,5 @@
-import MitosGate.ReviewAdmission
+import MitosGate.Land.OrdinaryQueue
+import MitosGate.ReviewAdmission.Ordinary
 
 namespace MitosGate.ReviewAdmission.Fixtures
 
@@ -122,6 +123,37 @@ def cases : IO Json := do
     throw (IO.userError "legacy receipt lost its original coordinates, giver or order")
   expectError (check frozen {current with history := some old})
     .standingFail "old witness FAIL released by a later legacy PASS"
+  let archive : Archive := ⟨50, "sha256:" ++ digest⟩
+  let birth : Opening := ⟨archive, 11, 12, "2026-12-01T10:00:00Z", head.val⟩
+  let pub : PublicationArchive := ⟨{archive with artifact_id := 51}, 101, 1101⟩
+  let action : OriginalOwner pull := ⟨{archive with artifact_id := 52}, owner, head⟩
+  let source : Originals pull := ⟨20261201090000, 20261201110000, birth, [], [], action, [pub],
+    before, participants, participants, 99⟩
+  let resolve := fun (facts : Originals pull) =>
+    bindOriginals (some source.cutover) facts birth action [pub] 99 before
+  let .ok (chosen, seen) := resolve source | throw (IO.userError "fresh ordinary work was held")
+  let pin ← makePin source chosen seen moved head
+  unless pin.frozen == frozen && pin.handoff.binding.length == 64 && pin.handoff.owner == ownerId.val &&
+      pin.handoff.review == 101 && pin.handoff.head == head.val && pin.handoff.reviewedBase == moved.val do
+    throw (IO.userError "pin lost its frozen owner, review, base or head")
+  for ineligible in [{source with cutover := 20261201100000}, {source with enrolled := stamp},
+      {source with closeOrReopenEvents := [602]}] do
+    expectError (resolve ineligible) .incompleteHistory "unestablished fresh enrollment admitted"
+  expectError (bindOriginals none source birth action [pub] 99 before)
+    .incompleteHistory "missing global cutover admitted"
+  expectError (bindOriginals (some source.cutover) source birth action [{pub with status_id := 1102}] 99 before)
+    .boundReviewUnavailable "another status replaced the original"
+  let predecessor : Pull := ⟨pull.repo, 16⟩
+  let prior ← folded #[legacyStatus {oldFail with pr := 16}] #[] predecessor
+  let gap : Predecessor := ⟨⟨pull.repo, 15⟩, moved, none⟩
+  expectError (resolve {source with predecessors := [gap]}) .unknownStanding "an unresolved lineage admitted"
+  expectError (resolve {source with predecessors := [gap, ⟨predecessor, head, some prior⟩]})
+    .standingFail "another predecessor's gap masked a standing FAIL"
+  let conflictingPrefix ← folded #[pass, ← status 102 "pass" "success"] #[posted, comment 102 (publication "pass")]
+  expectError (bindOriginals (some source.cutover) source birth action [pub] 99 conflictingPrefix)
+    .incompleteHistory "a later-delivered earlier PASS silently changed the original owner prefix"
+  expectError (resolve {source with current.contributors := [⟨65, by decide⟩]})
+    .boundReviewUnavailable "contradictory accounts of the reviewed diff admitted"
   let capturedOld := {original with legacy := some old.legacy}
   expectError (bind (some owner) {capture with history := some old, original := some capturedOld})
     .standingFail "legacy FAIL at owner command creation lost"
@@ -207,3 +239,12 @@ end MitosGate.ReviewAdmission.Fixtures
 def main : IO Unit := do
   let output ← MitosGate.ReviewAdmission.Fixtures.cases
   IO.println output.compress
+
+private def epochComments : List MitosGate.Speech.Comment :=
+  [⟨1, "owner", none, 9, 9, "/land"⟩, ⟨2, "owner", none, 10, 10, "/land"⟩,
+   ⟨3, "owner", none, 11, 11, "/land"⟩]
+
+example : MitosGate.Land.protectedWordsAfter (some 10) epochComments
+    [.ownerLand ⟨2, "a", true⟩, .agentLand ⟨"agent", "one"⟩ ⟨4, "b", false⟩,
+     .ownerHold 5, .ownerLand ⟨6, "c", true⟩, .ownerLand ⟨8, "d", true⟩] =
+    [.ownerHold 5, .ownerLand ⟨6, "c", true⟩] := by decide

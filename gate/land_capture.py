@@ -177,11 +177,11 @@ def archived_capture(receipts, ident, member, event_name, limit, read_zip):
                 and entries[0].file_size <= limit, "invalid capture artifact contents")
         saved = json.loads(bundle.read(entries[0]))
     require(saved["source"] == {"run_id": run_id, "revision": revision}, "capture source mismatch")
-    return artifact["name"], saved
+    return artifact["name"], saved, artifact["digest"]
 
 
 def opening_event(receipts, runner, ident, read_zip):
-    name, saved = archived_capture(receipts, ident, OPENING_FILE, "pull_request_target", OPENING_LIMIT, read_zip)
+    name, saved, _ = archived_capture(receipts, ident, OPENING_FILE, "pull_request_target", OPENING_LIMIT, read_zip)
     opening = saved["event"]
     runner.check_event(opening)
     opened = receipts.opening(opening)
