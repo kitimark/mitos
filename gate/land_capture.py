@@ -213,6 +213,18 @@ def same_owner_copy(current, original):
             and comment_app(current) == comment_app(original))
 
 
+def publication_capture(receipts, runner, opening, opening_id, event, post_status):
+    fold, status = receipts.record_with_readback(opening, event, post_status)
+    return {"version": 1, "source": runner.source(), "opening_artifact_id": opening_id,
+            "event": event, "receipt_status": status, "observed_receipts": fold}
+
+
+def legacy_buckets(heads):
+    return [{"head": bucket["head"],
+             "statuses": [row for row in bucket["statuses"] if row["context"].startswith(LEGACY_CONTEXTS)]}
+            for bucket in heads]
+
+
 def owner_capture(receipts, runner, opening, artifact_id, event, owner_app):
     opened = receipts.opening(opening)
     comment = owner_original(receipts, opened, event, runner.owner, owner_app)
@@ -229,10 +241,7 @@ def owner_capture(receipts, runner, opening, artifact_id, event, owner_app):
         "event": event, "head_at_creation": head,
         "observed_tip": current["head"]["sha"], "observed_activity": activity, "observed_receipts": fold,
         "receipt_bot_id": receipts.bot_id,
-        "observed_legacy_heads": [
-            {"head": bucket["head"],
-             "statuses": [row for row in bucket["statuses"] if row["context"].startswith(LEGACY_CONTEXTS)]}
-            for bucket in evidence["heads"]],
+        "observed_legacy_heads": legacy_buckets(evidence["heads"]),
         "review_history_at_creation": None,
     }
 
@@ -278,11 +287,13 @@ def main():
             ident = decimal(args.artifact_id)
             opening = opening_event(receipts, runner, ident, lambda _, limit: read_bytes(args.archive, limit))
         if mode == "review":
-            result = receipts.record(opening, event, lambda route, payload: request(
-                "POST", route, env["RECORD_APP_TOKEN"], payload))
+            def post_status(route, payload):
+                return request("POST", route, env["RECORD_APP_TOKEN"], payload)
+
             if args.mode == "created":
-                result = {"version": 1, "source": runner.source(), "opening_artifact_id": ident,
-                          "event": event, "observed_receipts": result}
+                result = publication_capture(receipts, runner, opening, ident, event, post_status)
+            else:
+                result = receipts.record(opening, event, post_status)
         else:
             result = owner_capture(receipts, runner, opening, ident, event, app)
         save(args.output, result)

@@ -14,7 +14,7 @@ from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
 import land_current_review
-from land_capture import Runner, owner_capture
+from land_capture import Runner, owner_capture, publication_capture
 from review_receipts import GATE, Response, ReviewReceipts
 from test_land_capture import OWNER_APP, REVISION, WORKFLOW, owner_event
 from test_review_receipts import (BOT_USER, HEAD, OLD, PREFIX, PR, REPO, REPO_ID, REPOSITORY,
@@ -151,6 +151,63 @@ class CurrentReview(unittest.TestCase):
         self.assertEqual(len(self.api.writes), 1)
         self.assert_consumers_hold("adverse-fail-unresolved")
 
+    def test_current_only_result_survives_final_reread_failure_and_compaction(self):
+        for source, result, expected in (("v1", "fail", "fail"), ("v1", "pass", "unknown"),
+                                         ("legacy", "hold", "hold")):
+            with self.subTest(source=source, result=result):
+                self.api.transform_get = lambda route, response: response
+                self.api.statuses[HEAD].clear()
+                event = publication(22, 40, HEAD, result)
+                self.api.comments = [event["comment"]]
+                if source == "v1":
+                    self.receipts.record(self.api.opened, event, self.api.post)
+                else:
+                    description = {"a": "fixture-reviewer", "e": "low", "m": "claude-opus-4-6", "r": result}
+                    self.api.statuses[HEAD].append({"id": 80, "creator": BOT_USER, "state": "error",
+                        "context": "mitos/verdict/claude/fixture-reviewer",
+                        "description": json.dumps(description, sort_keys=True, separators=(",", ":")),
+                        "url": f"https://api.github.com{PREFIX}/statuses/{HEAD}",
+                        "target_url": f"https://github.com/{REPO}/pull/{PR}#issuecomment-22"})
+                reads = 0
+
+                def final_read(route, response):
+                    nonlocal reads
+                    if route == f"{PREFIX}/pulls/{PR}":
+                        reads += 1
+                        if reads == 3:
+                            return Response(503, {})
+                    return response
+
+                self.api.transform_get = final_read
+                observed = self.read()
+                self.assertIsNone(observed["evidence"])
+                self.assertIsNone(observed["owner"])
+                self.assertEqual(observed["archive_retention"], expected)
+                self.api.transform_get = lambda route, response: response
+                observed = self.read_compacted()
+                self.assertEqual(observed["archive_retention"], expected)
+                self.assertIsNone(observed["evidence"])
+                self.assertIsNone(observed["owner"])
+
+    def test_publication_archive_requires_original_event_and_authenticated_raw_receipt(self):
+        event = publication(22, 40, HEAD, "fail")
+        self.api.comments = [event["comment"]]
+        acct = REPOSITORY["owner"]
+        runner = Runner(REPO, REPO_ID, (acct["login"], acct["id"]), 111, REVISION)
+        saved = publication_capture(self.receipts, runner, self.api.opened, self.opening, event, self.api.post)
+        self.api.statuses[HEAD].clear()
+        self.api.comments.clear()
+        status = saved["receipt_status"]
+        for change, expected in (({}, "fail"), ({"receipt_status": None}, "unknown"),
+                                 ({"receipt_status": dict(status, creator=dict(BOT_USER, id=1))}, "unknown"),
+                                 ({"event": publication(22, 40, HEAD, "hold")}, "unknown")):
+            with self.subTest(expected=expected, fields=list(change)):
+                ident = self.archive(f"land-capture-{PR}-22", "capture.json", "issue_comment", dict(saved, **change))
+                observed = self.read()
+                self.assertEqual(observed["archive_retention"], expected)
+                self.assertIsNone(observed["owner"])
+                del self.archives[ident]
+
     def test_later_pass_is_insufficient_to_release_a_retained_hold(self):
         for number, second, outcome in [(22, 40, "hold"), (23, 41, "pass")]:
             event = publication(number, second, HEAD, outcome)
@@ -252,15 +309,7 @@ class CurrentReview(unittest.TestCase):
         ident = self.archive(f"land-capture-{PR}-26", "capture.json", "issue_comment", self.owner_archive(second))
         self.assertEqual(self.read()["archive_retention"], "fail")
         self.assertEqual(self.read()["owner"]["id"], 26)
-        encoder = land_current_review.encode
-
-        class Oversized:
-            def __len__(self):
-                return land_current_review.INPUT_LIMIT + 1
-
-        with patch.object(land_current_review, "encode", lambda data: (
-                Oversized() if data["evidence"] is not None else encoder(data))):
-            compact = self.read()
+        compact = self.read_compacted()
         self.assertEqual(compact["archive_retention"], "fail")
         self.assertIsNone(compact["evidence"])
         self.assertIsNone(compact["owner"])
@@ -271,6 +320,17 @@ class CurrentReview(unittest.TestCase):
         self.assertIsNone(observed["evidence"])
         self.assertEqual(observed["archive_retention"], "fail")
         self.assert_consumers_hold("adverse-fail-unresolved")
+
+    def read_compacted(self):
+        encoder = land_current_review.encode
+
+        class Oversized:
+            def __len__(self):
+                return land_current_review.INPUT_LIMIT + 1
+
+        with patch.object(land_current_review, "encode", lambda data: (
+                Oversized() if data["evidence"] is not None else encoder(data))):
+            return self.read()
 
     def test_later_page_and_failed_page_keep_partial_adverse_evidence(self):
         owner = owner_event(second=45)

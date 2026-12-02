@@ -220,7 +220,12 @@ class WorkflowCapture(unittest.TestCase):
         self.assertEqual(saved["event"], event)
         self.assertEqual(saved["opening_artifact_id"], ARTIFACT)
         self.assertEqual(saved["observed_receipts"]["reviews"][0]["result"], "hold")
+        status = saved["receipt_status"]
+        self.assertEqual(status["creator"], {"login": BOT_USER["login"], "id": BOT_USER["id"]})
+        self.assertGreater(status["id"], 0)
+        self.assertEqual(status["target_url"], f"https://github.com/{REPO}/pull/{PR}#issuecomment-20")
         self.assertIn(["GET", f"{PREFIX}/actions/artifacts/{ARTIFACT}/zip"], self.calls())
+        self.assert_success(self.invoke("created", event))
         self.assertEqual(sum(method == "POST" for method, _ in self.calls()), 1)
 
     def test_created_owner_and_ambiguous_or_late_opening(self):

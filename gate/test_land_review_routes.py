@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from land_capture import Runner, owner_capture
+from land_capture import Runner, owner_capture, publication_capture
 from review_receipts import ReviewReceipts
 from test_land_capture import OWNER_APP, owner_event
 from test_land_current_review import capture_archive
@@ -261,6 +261,22 @@ class ConsumerRoutes(unittest.TestCase):
                 self.compare(why, wrong_hook_identity=True)
                 self.assertIn(f"{PREFIX}/commits/{self.head}/statuses?per_page=100",
                               (self.root / "calls").read_text().splitlines())
+
+    def test_publication_archive_retains_adverse_review_before_any_owner_command(self):
+        for result in ("fail", "hold"):
+            with self.subTest(result=result):
+                api = self.review_source()
+                receipts = ReviewReceipts(REPO, REPO_ID, BOT_USER["id"], api.get)
+                event = publication(22, 40, self.head, result, pr=7)
+                api.comments.append(event["comment"])
+                owner = REPOSITORY["owner"]
+                runner = Runner(REPO, REPO_ID, (owner["login"], owner["id"]), 111, self.base)
+                saved = publication_capture(receipts, runner, api.opened, 50, event, api.post)
+                self.assertEqual(len(api.writes), 1)
+                self.install_capture("land-capture-7-22", "capture.json", "issue_comment", saved, 51)
+                api.comments.clear()
+                api.statuses[self.head].clear()
+                self.compare(f"adverse-{result}-unresolved")
 
     def capture_owner(self, api, receipts, body, *, comment_id=23, second=45, artifact_id=51):
         event = owner_event(body=body, second=second)
