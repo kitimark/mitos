@@ -15,10 +15,10 @@
 # is written first). Exit 2: usage.
 set -u
 die() { printf 'land-apply: %s\n' "$1" >&2; exit 2; }
-if [ "${1:-}" = --check-ordinary ]; then
-  shift
-  exec "$(dirname "$0")/land-recheck-ordinary.sh" "$@"
-fi
+case ${1:-} in
+  --check-ordinary) shift; exec "$(dirname "$0")/land-recheck-ordinary.sh" "$@" ;;
+  --check-ordinary-merge) shift; exec "$(dirname "$0")/land-recheck-ordinary.sh" --merge "$@" ;;
+esac
 [ $# = 3 ] || die "usage: land-apply.sh <owner/name> <dir> <replay-dir>"
 repo=$1 out=$2 replays=$3
 [[ $repo =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ && $repo != */. && $repo != */.. ]] \
