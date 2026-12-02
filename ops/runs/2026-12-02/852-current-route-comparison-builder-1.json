@@ -1,0 +1,1 @@
+{"task":"852-current-route-comparison","role":"builder","model":"unknown","attempt":1,"iterations":1,"wall_min":7,"tokens":null,"errors_by_kind":{},"lint_hits":[],"escalations":[],"outcome":"in-review","note":"Separated the observed PR base from the main tip used for review-route comparison. Added native snapshot and hook coverage."}

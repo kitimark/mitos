@@ -180,18 +180,19 @@ def ReviewRoute.name : ReviewRoute → String
   | .unavailable => "unavailable"
 
 private def routePin (repo : String) (number : Nat) (head main : Sha) (j : Json) :
-    Option (String × Nat × List String) := do
+    Option (String × Sha × Nat × List String) := do
   let tip ← field "head" j
   let base ← field "base" j
   let ref ← str "ref" tip
+  let reportedBase ← str "sha" base
   let labels ← (field "labels" j).bind arr >>= (·.mapM (str "name"))
   unless 0 < number && str "state" j == some "open" && nat "number" j == some number &&
-      str "sha" tip == some head && !ref.isEmpty && isSha head.toList && isSha main.toList &&
-      !head.all (· == '0') && !main.all (· == '0') &&
+      str "sha" tip == some head && !ref.isEmpty &&
+      [head, main, reportedBase].all (fun sha => isSha sha.toList && !sha.all (· == '0')) &&
       (field "repo" tip).bind (str "full_name") == some repo &&
       (field "repo" base).bind (str "full_name") == some repo &&
-      str "ref" base == some "main" && str "sha" base == some main do none
-  return (ref, ← nat "changed_files" j, labels.mergeSort)
+      str "ref" base == some "main" do none
+  return (ref, reportedBase, ← nat "changed_files" j, labels.mergeSort)
 
 private structure ChangedFile where
   path : String
@@ -220,7 +221,7 @@ private def listed (repo : String) (number : Nat) (head main : Sha)
     (before pagesJ after : Json) : Option (List ChangedFile × List String) := do
   let pin ← routePin repo number head main before
   unless (← routePin repo number head main after) == pin do none
-  let (_, count, labels) := pin
+  let (_, _, count, labels) := pin
   let rows ← pages pagesJ
   unless 0 < count && count < 3000 && rows.length == count do none
   return (← changedFiles rows, labels)

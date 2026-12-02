@@ -136,9 +136,9 @@ for page in json.loads((directory / "open.json").read_bytes()):
         for rows in pages:
             for row in rows:
                 row["status"] = "renamed" if "previous_filename" in row else "modified"
-        pr["base"]["sha"] = sys.argv[2]
+        pr["base"].setdefault("sha", sys.argv[2])
         pr["changed_files"] = sum(map(len, pages))
-        base, head = pr["base"]["sha"], pr["head"]["sha"]
+        base, head = sys.argv[2], pr["head"]["sha"]
         comparison = {"url": f"https://api.github.com/repos/owner/mitos/compare/{base}...{head}",
                       "base_commit": {"sha": base}, "commits": [{"sha": head}],
                       "files": [row for rows in pages for row in rows]}
@@ -146,12 +146,10 @@ for page in json.loads((directory / "open.json").read_bytes()):
             (directory / f"review-{kind}-{number}.json").write_text(json.dumps(data))
 ROUTES
 }
-snap() {
-  local got=0
-  route_reads || return 1
-  (cd "$repo" && "$bin" snapshot "$d") >"$tmp/snap.json" 2>"$tmp/snap.err" || got=$?
-  return "$got"
+run_snapshot() {
+  (cd "$repo" && "$bin" snapshot "$d") >"$tmp/snap.json" 2>"$tmp/snap.err"
 }
+snap() { route_reads && run_snapshot; }
 me7='. + {me: {provider: "claude", name: "orchestrator"}, pr: 7}'
 decide() {
   local got=0
@@ -300,6 +298,39 @@ cancel9() {
     >"$d/gate-notes-9-12.json"
 }
 edit() { jq "$2" "$d/$1" >"$d/$1.part" && mv "$d/$1.part" "$d/$1"; }
+
+fresh
+edit open.json ".[0][] |= (.base.sha = \"$m1\" | .merged = false) | (.[0][] | select(.number == 7)).labels = []"
+if snap && jq -e '
+    (.notes[] | select(.pr == 7) | .unmet == ["review-history-unavailable"]) and
+    (.protectedByLabel | index(9) != null) and (.prs[] | select(.pr == 9) | .rest)
+  ' "$tmp/snap.json" >/dev/null; then
+  ok "current comparisons with older PR base metadata select ordinary and label-protected review"
+else
+  bad "older PR base metadata with current comparisons" "$(cat "$tmp/snap.err")"
+fi
+for problem in comparison-base comparison-head reported-base-moved reported-base-invalid reported-base-zero missing-comparisons; do
+  route_reads
+  case $problem in
+    comparison-base) edit review-compare-7.json ".base_commit.sha = \"$m1\"" ;;
+    comparison-head) edit review-compare-7.json ".commits[-1].sha = \"$q1\"" ;;
+    reported-base-moved) edit review-after-7.json ".base.sha = \"$m2\"" ;;
+    reported-base-invalid|reported-base-zero)
+      value=invalid
+      [ "$problem" != reported-base-zero ] || value=$zero
+      for side in before after; do edit "review-$side-7.json" ".base.sha = \"$value\""; done ;;
+    missing-comparisons)
+      rm "$d/review-compare-7.json"
+      edit review-files-7.json '.[0][0].filename = "elsewhere.txt"' ;;
+  esac
+  if run_snapshot && jq -e '.notes[] | select(.pr == 7) | .unmet == ["review-route-unavailable"]' \
+      "$tmp/snap.json" >/dev/null; then
+    ok "route holds for $problem"
+  else
+    bad "route holds for $problem" "$(cat "$tmp/snap.err")"
+  fi
+done
+
 rerun9="{\"head\":\"$q1\",\"kind\":\"rerun\",\"pr\":9}"
 front7="{\"expect\":\"$p1\",\"kind\":\"push\",\"onto\":\"$m2\",\"pr\":7,\"replay\":\"$replay\"}"
 gate_read() {
