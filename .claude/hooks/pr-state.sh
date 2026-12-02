@@ -77,8 +77,10 @@ bounded() {
   timeout -k 1 "$limit" "$@"
 }
 fetch() {
-  bounded 3 gh api "$2" >"$dir/$1.json" 2>/dev/null \
-    || { rm -f "$dir/$1.json"; touch "$dir/$1.failed"; }
+  local name=$1
+  shift
+  bounded 3 gh api "$@" >"$dir/$name.json" 2>/dev/null \
+    || { rm -f "$dir/$name.json"; touch "$dir/$name.failed"; }
 }
 fetch_all_pages() {
   bounded 3 gh api "$2" --paginate --slurp >"$dir/$1.json" 2>/dev/null \
@@ -190,11 +192,12 @@ fi
 while read -r n sha; do
   fetch "gate-$n" "repos/$repo/commits/$sha/check-runs?check_name=gate&per_page=30" &
   [ -z "$provenance_hold" ] || continue
-  (bounded 3 bash "$reader/gate/read-review-route.sh" "$tool_bin" "$repo" "$n" "$sha" "$main_sha" "$dir" \
+  (cd "$proj" && bounded 3 bash "$reader/gate/read-review-route.sh" "$tool_bin" "$repo" "$n" "$sha" "$main_sha" "$dir" \
      >"$dir/route-$n" 2>/dev/null || rm -f "$dir/route-$n") &
 done <"$dir/heads"
 wait
 need_legacy=false
+: >"$dir/ordinary"
 while read -r n sha; do
   if [ -f "$dir/review-files-$n.json" ]; then
     jq -ce 'if type == "array" and all(.[]; type == "array") then [.[][]] else error("bad pages") end' \
@@ -205,14 +208,35 @@ while read -r n sha; do
     protected)
       if jq -e --argjson n "$n" --arg o "$owner" 'any(.[]; .number == $n and .user.login == $o)' \
         "$dir/open.json" >/dev/null 2>&1; then need_legacy=true; fi ;;
-    ordinary)
-      (bounded 3 python3 -IB "$reader/gate/land_current_review.py" "$repo" "$n" "$sha" "$main_sha" \
-          >"$dir/review-observed-$n.part" 2>/dev/null &&
-        mv "$dir/review-observed-$n.part" "$dir/review-observed-$n.json") & ;;
+    ordinary) printf '%s %s\n' "$n" "$sha" >>"$dir/ordinary" ;;
   esac
 done <"$dir/heads"
 if [ "$need_legacy" = true ]; then fetch dash "repos/$repo/issues/$provenance_issue" & fi
+if [ -s "$dir/ordinary" ]; then
+  for variable in LAND_RECEIPT_BOT_ID LAND_OWNER_APP_SLUG LAND_OWNER_APP_ID; do
+    fetch "$variable" "repos/$repo/actions/variables/$variable" --hostname github.com &
+  done
+fi
 wait
+
+repository_value() {
+  jq -er --arg name "$1" --arg pattern "$2" 'select(.name == $name) | .value | strings
+    | select(test($pattern))' "$dir/$1.json" 2>/dev/null
+}
+if [ -s "$dir/ordinary" ]; then
+  decimal='\A[1-9][0-9]{0,19}\z'
+  bot_id=$(repository_value LAND_RECEIPT_BOT_ID "$decimal") || bot_id=''
+  owner_id=$(repository_value LAND_OWNER_APP_ID "$decimal") || owner_id=''
+  owner_slug=$(repository_value LAND_OWNER_APP_SLUG '\A[a-z0-9-]+\z') || owner_slug=''
+  if [ -n "$bot_id" ]; then
+    while read -r n sha; do
+      (bounded 3 env LAND_RECEIPT_BOT_ID="$bot_id" LAND_OWNER_APP_ID="$owner_id" LAND_OWNER_APP_SLUG="$owner_slug" \
+          python3 -IB "$reader/gate/land_current_review.py" "$repo" "$n" "$sha" "$main_sha" \
+          >"$dir/review-observed-$n.part" 2>/dev/null &&
+        mv "$dir/review-observed-$n.part" "$dir/review-observed-$n.json") &
+    done <"$dir/ordinary"
+  fi
+fi
 if [ -z "$provenance_hold" ]; then provenance_read candidates || :; fi
 
 : >"$dir/full_thread_prs"

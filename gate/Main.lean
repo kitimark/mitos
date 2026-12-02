@@ -30,7 +30,7 @@ def usage : String := s!"usage:
   mitos-gate review witness FILE               preview a receipt from saved creation evidence
   mitos-gate review creation-head FILE         resolve a saved PR head at an observed timestamp
   mitos-gate review fold REPO PR BOT_ID FILE    read saved receipt history and review comments
-  mitos-gate review-route REPO PR HEAD MAIN BEFORE FILE_PAGES AFTER
+  mitos-gate review-route REPO PR HEAD MAIN BEFORE FILE_PAGES AFTER COMPARE
                                                  classify an exact-head path read
   mitos-gate provenance render <repo> <file>     render the canonical versioned publication block
   mitos-gate provenance candidates <dir> <repo> <owner> <main>

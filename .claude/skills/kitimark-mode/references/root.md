@@ -255,10 +255,9 @@ an agent lists go in its report to the root, not in a post. The routes are in **
   and continue without waiting to be told. A merge the root did not expect is a state change.
   Give the PR its merged line (see Catch-ups go on the item) and tell the user once, in one line.
 - A merge command in a catch-up is the one on `pr-state.sh`'s `merge-ready #N` line. The hook
-  gives no state line for a PR past the ten it lists, or for one from another account. For such
-  a PR, write the same command, pinned to the head the verdict covers, once its first three
-  conditions read true over REST and it is not a draft. The fourth condition, the paths the user
-  keeps, decides who merges, so a PR that touches them gets the command in its catch-up. For a PR
+  shows up to ten rows and checks same-repository PRs regardless of who opened them. An absent
+  row or an ordinary hold supplies no merge command. On a confirmed protected row the paths
+  the user keeps decide who merges. For a PR
   in a stack, use the `merge-async` command in **Stacks** (`references/stacks.md`) with that head. Each merge moves
   `main`. A PR behind `main` cannot merge, and the updater's rebase, which an agent asks for (`references/pr-owner.md`, PR
   owners carry their PR, step 1), gives it a new head, so a command pinned to the old head fails

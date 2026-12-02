@@ -108,7 +108,12 @@ class CurrentReview(unittest.TestCase):
                             draft=False, user={"login": "fixture-builder"})
                 save(f"review-before-{PR}", pull)
                 save(f"review-after-{PR}", pull)
-            save(f"review-files-{PR}", [[{"filename": "ordinary.txt", "status": "modified"}]])
+            files = [{"filename": "ordinary.txt", "status": "modified"}]
+            save(f"review-files-{PR}", [files])
+            save(f"review-compare-{PR}", {
+                "url": f"https://api.github.com/repos/{REPO}/compare/{main}...{HEAD}",
+                "base_commit": {"sha": main}, "commits": [{"sha": HEAD}], "files": files,
+            })
             save(f"review-observed-{PR}", observed)
             save("main", {"commit": {"sha": main}})
             save("repo", REPOSITORY)
@@ -160,6 +165,22 @@ class CurrentReview(unittest.TestCase):
         self.api.comments = [event["comment"]]
         self.archives[ident] += b"changed archive"
         self.assertIsNone(self.read()["owner"])
+        self.assertEqual(self.api.writes, [])
+
+    def test_owner_capture_requires_its_opening_and_supported_history(self):
+        other = FixtureGitHub(pr=PR + 1)
+        other_opening = self.archive(f"land-opening-{PR + 1}", "opening.json", "pull_request_target",
+                                     {"event": other.opened})
+        for comment_id, opening_id, history in [(41, other_opening, None), (42, self.opening, [])]:
+            with self.subTest(opening_id=opening_id, history=history):
+                event = owner_event(second=comment_id)
+                event["comment"]["id"] = comment_id
+                self.api.comments.append(event["comment"])
+                self.archive(f"land-capture-{PR}-{comment_id}", "capture.json", "issue_comment",
+                             {"version": 1, "opening_artifact_id": opening_id, "event": event,
+                              "head_at_creation": HEAD, "review_history_at_creation": history})
+                self.assertIsNone(self.read()["owner"])
+                self.assert_consumers_hold("owner-capture-unavailable")
         self.assertEqual(self.api.writes, [])
 
     def test_owner_hold_and_new_explicit_command_retain_original_coordinates(self):

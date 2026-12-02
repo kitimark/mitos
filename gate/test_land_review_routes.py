@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from review_receipts import ReviewReceipts
+from test_land_capture import OWNER_APP, owner_event
 from test_land_current_review import capture_archive
 from test_review_receipts import (BOT_USER, REPO, REPO_ID, REPOSITORY, FixtureGitHub,
                                   publication, pull, push)
@@ -99,7 +100,8 @@ class ConsumerRoutes(unittest.TestCase):
                          labels=[], assignees=[], body="Review this change.")
         self.pull["base"]["sha"] = self.base
         self.receipt_data = {}
-        self.files = [{"status": "modified", "filename": "ordinary.txt"}]
+        self.files = [{"status": "added", "filename": "ordinary.txt"}]
+        self.immutable_files = self.files.copy()
         self.serial = 0
 
     def cmd(self, *args):
@@ -109,7 +111,7 @@ class ConsumerRoutes(unittest.TestCase):
     def git(self, *args):
         return self.cmd("git", *args).strip()
 
-    def compare(self, expected, legacy=False, mixed=False):
+    def compare(self, expected, legacy=False, mixed=False, wrong_hook_identity=False):
         self.serial += 1
         pulls = [self.pull]
         if mixed:
@@ -127,6 +129,10 @@ class ConsumerRoutes(unittest.TestCase):
             PREFIX + "/issues/586": {"user": REPOSITORY["owner"], "title": "Provenance record",
                                      "state": "open", "body": "Independent fixture."},
         }
+        compare_route = f"{PREFIX}/compare/{self.base}...{self.head}"
+        data[compare_route] = {"url": f"https://api.github.com/{compare_route}",
+                               "base_commit": {"sha": self.base}, "commits": [{"sha": self.head}],
+                               "files": self.immutable_files}
         for pull in pulls:
             n = pull["number"]
             data.update({
@@ -148,7 +154,13 @@ class ConsumerRoutes(unittest.TestCase):
         self.assertFalse(next(p for p in result["snapshot"]["prs"] if p["pr"] == 7)["rest"])
         self.assertTrue(any(expected in line and "#7" in line for line in result["notes"]), result["notes"])
         log.write_text("")
-        hook = self.cmd(ROOT / ".claude/hooks/pr-state.sh")
+        overrides = {"LAND_RECEIPT_BOT_ID": "12345", "LAND_OWNER_APP_ID": "987", "LAND_OWNER_APP_SLUG": "other"}
+        with patch.dict(self.env, overrides if wrong_hook_identity else {}):
+            hook = self.cmd(ROOT / ".claude/hooks/pr-state.sh")
+        variable_reads = [s for s in log.read_text().splitlines() if "/actions/variables/" in s]
+        names = ["LAND_RECEIPT_BOT_ID", "LAND_OWNER_APP_ID", "LAND_OWNER_APP_SLUG"]
+        expected_reads = [] if expected == "review-route-unavailable" else [f"{PREFIX}/actions/variables/{n}" for n in names]
+        self.assertCountEqual(variable_reads, expected_reads)
         self.assertEqual((PREFIX + "/issues/586") in log.read_text().splitlines(), legacy)
         line = next(line for line in hook.splitlines() if line.startswith("open #7 "))
         self.assertIn(f"merge-hold={expected}", line)
@@ -169,6 +181,7 @@ class ConsumerRoutes(unittest.TestCase):
             api.comments = []
         self.env["LAND_RECEIPT_BOT_ID"] = str(BOT_USER["id"])
         self.receipt_data.update({
+            f"{PREFIX}/actions/variables/LAND_RECEIPT_BOT_ID": {"name": "LAND_RECEIPT_BOT_ID", "value": str(BOT_USER["id"])},
             "users/mitos-pr-updater[bot]": BOT_USER,
             f"{PREFIX}/activity?ref={api.ref}&direction=desc&per_page=100": api.activity,
             f"{PREFIX}/commits/{self.head}/statuses?per_page=100": api.statuses[self.head],
@@ -176,26 +189,79 @@ class ConsumerRoutes(unittest.TestCase):
         })
         return api.opened
 
-    def install_opening(self, opening):
-        name = "land-opening-7"
-        data, artifact, run = capture_archive(name, "opening.json", "pull_request_target",
-                                              {"event": opening}, ident=50, run=110, revision=self.base)
-        (self.root / "opening.zip").write_bytes(data)
+    def install_capture(self, name, member, trigger, saved, ident):
+        run_id = ident + 60
+        data, artifact, run = capture_archive(name, member, trigger, saved,
+                                              ident=ident, run=run_id, revision=self.base)
+        filename = f"{ident}.zip"
+        (self.root / filename).write_bytes(data)
         self.receipt_data.update({
             f"{PREFIX}/actions/artifacts?name={name}&per_page=2": {"total_count": 1, "artifacts": [artifact]},
-            f"{PREFIX}/actions/artifacts/50": artifact,
-            f"{PREFIX}/actions/runs/110": run,
-            f"{PREFIX}/actions/artifacts/50/zip": "opening.zip",
+            f"{PREFIX}/actions/artifacts/{ident}": artifact,
+            f"{PREFIX}/actions/runs/{run_id}": run,
+            f"{PREFIX}/actions/artifacts/{ident}/zip": filename,
         })
+
+    def local_route(self, files, compare_files=None):
+        head = self.git("rev-parse", "HEAD")
+        detail = dict(self.pull, changed_files=len(files), head=dict(self.pull["head"], sha=head))
+        before, pages, after, compare = [self.root / name for name in ("before", "pages", "after", "comparison")]
+        for path, data in [(before, detail), (pages, [files]), (after, detail)]:
+            path.write_text(json.dumps(data))
+        if compare_files is not None:
+            compare.write_text(json.dumps({
+                "url": f"https://api.github.com/{PREFIX}/compare/{self.base}...{head}",
+                "base_commit": {"sha": self.base}, "commits": [{"sha": head}], "files": compare_files,
+            }))
+        else:
+            compare.unlink(missing_ok=True)
+        return self.cmd(GATE, "review-route", REPO, "7", head, self.base, before, pages, after, compare).strip()
+
+    def test_capped_comparison_needs_the_complete_local_diff(self):
+        self.git("checkout", "-q", "topic")
+        files = self.files.copy()
+        for name in [f"ordinary-{i:03}.txt" for i in range(299)] + ["statements.lock"]:
+            (self.repo / name).write_text("fixture\n")
+            files.append({"filename": name, "status": "added"})
+        self.git("add", ".")
+        self.git("commit", "-qm", "Large change")
+        first_page = files[:300]
+        self.assertEqual(self.local_route(files, first_page), "protected")
+        files[-1] = {"filename": "summary.txt", "status": "added"}
+        self.assertEqual(self.local_route(files, first_page), "unavailable")
+
+    def test_local_comparison_preserves_both_rename_paths_and_filename_bytes(self):
+        self.git("checkout", "-q", "topic")
+        old, new = "gate/land_capture.py", "notes\nétude.py"
+        self.git("mv", old, new)
+        self.git("commit", "-qm", "Move file")
+        move = {"filename": new, "previous_filename": old, "status": "renamed"}
+        self.assertEqual(self.local_route(self.files + [move]), "protected")
+        self.assertEqual(self.local_route(self.files + [dict(move, previous_filename="old.py")]), "unavailable")
 
     def test_deleted_fail_and_delayed_receipt_through_both_entry_points(self):
         for record, why in [(True, "adverse-fail-unresolved"), (False, "review-receipt-pending")]:
             with self.subTest(record=record):
                 opening = self.opening_and_review(record)
-                self.install_opening(opening)
-                self.compare(why)
+                self.install_capture("land-opening-7", "opening.json", "pull_request_target", {"event": opening}, 50)
+                self.compare(why, wrong_hook_identity=True)
                 self.assertIn(f"{PREFIX}/commits/{self.head}/statuses?per_page=100",
                               (self.root / "calls").read_text().splitlines())
+
+    def test_owner_identity_comes_from_the_repository_variables(self):
+        opening = self.opening_and_review(False)
+        self.install_capture("land-opening-7", "opening.json", "pull_request_target", {"event": opening}, 50)
+        event = owner_event(body=f"/land {self.head} 22")
+        event["issue"] = {"number": 7, "pull_request": {"url": f"https://api.github.com/{PREFIX}/pulls/7"}}
+        event["comment"]["issue_url"] = f"https://api.github.com/{PREFIX}/issues/7"
+        self.receipt_data[f"{PREFIX}/issues/7/comments?per_page=100"] = [event["comment"]]
+        self.install_capture("land-capture-7-23", "capture.json", "issue_comment",
+                             {"version": 1, "event": event, "head_at_creation": self.head,
+                              "opening_artifact_id": 50, "review_history_at_creation": None}, 51)
+        for name, value in [("LAND_OWNER_APP_ID", str(OWNER_APP["id"])), ("LAND_OWNER_APP_SLUG", OWNER_APP["slug"])]:
+            self.env[name] = value
+            self.receipt_data[f"{PREFIX}/actions/variables/{name}"] = {"name": name, "value": value}
+        self.compare("creation-history-unavailable", wrong_hook_identity=True)
 
     def test_ordinary_and_retry_hold_without_a_legacy_read(self):
         self.compare("review-history-unavailable")
@@ -203,6 +269,10 @@ class ConsumerRoutes(unittest.TestCase):
 
     def test_incomplete_listing_holds_without_legacy_fallback(self):
         self.pull["changed_files"] = 2
+        self.compare("review-route-unavailable")
+
+    def test_same_count_stale_paths_hold_without_legacy_fallback(self):
+        self.files = [{"status": "added", "filename": "gate/kept.txt"}]
         self.compare("review-route-unavailable")
 
     def test_protected_neighbor_does_not_supply_the_ordinary_decision(self):

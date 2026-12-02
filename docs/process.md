@@ -637,8 +637,8 @@ The owner catches up on GitHub, not in a chat session:
   creation-time review history holds the PR, even with a green gate or a legacy PASS. An
   implementor's own PASS, written where `pr-state.sh` read verdicts then, printed a merge command
   before any verifier had passed that head (#327).
-- **An outside PR's author is its app's claim.** The record names no author for a PR that an
-  outside agent's app opened. Once its PR is open, and after each later push, the implementor
+- **A protected outside PR's author is its app's claim.** On the protected route the record names
+  no author for a PR that an outside agent's app opened. Once that PR is open, and after each later push, the implementor
   posts one new claim comment through its own app, and the gate reads the author from it. The
   format and the hold reasons are in `.claude/skills/kitimark-mode/references/verdicts.md`,
   Outside authors. No Claude agent pushes onto an outside agent's branch. Claude work on that task goes
@@ -706,7 +706,7 @@ At the end of each phase the owner reviews the scorecard trend and the run logs:
 | L4 | the scorecard trend plus a short retrospective in `plan/` |
 | Owner catch-up | issues and PRs assigned to the owner, a catch-up comment on each, one milestone per topic, `.github/workflows/owner-ping.yml` |
 | Waiting on GitHub | the orchestrator's Monitor running `.claude/scripts/watch-github.sh`, which prints one line per change to an open PR, `main` or the owner's comments, and a `ci:` line when a head has no `ci` run, a run waits long in the queue or a run is left on an old head, and nothing otherwise. It leaves out a PR's merge, close, label or assignee line only when the orchestrator's own writes recorded with `.claude/scripts/watch-own.sh` since the poll before account for the whole change; PR owners wait at most two bounded calls, and watcher agents cover only what the script cannot see |
-| Merge readiness and fresh rules | `.claude/hooks/pr-state.sh` before every prompt: each owner PR's `gate`, shared structured-provenance admission result, unanswered owner comments and user-kept paths, a merge command pinned to the head only when native provenance admission passes, and the rule files that changed on `main` since the session loaded its rules. It reads every comment and review of a PR with source verdict events and only the newest 100 repository comments for the rest, and a footer post anywhere on a PR counts as the answer to an earlier owner comment, so the merge rule's own read of the owner's comments still decides |
+| Merge readiness and fresh rules | `.claude/hooks/pr-state.sh` before every prompt: up to ten listed rows, including same-repository PRs from other openers. An ordinary row shows the shared PR-local hold reason. A protected row shows its `gate`, provenance result, unanswered owner comments and user-kept paths, a merge command pinned to the head only when protected admission passes, and the rule files that changed on `main` since the session loaded its rules. It reads every comment and review of a PR with source verdict events and only the newest 100 repository comments for the rest, and a footer post anywhere on a PR counts as the answer to an earlier owner comment, so the merge rule's own read of the owner's comments still decides |
 | Public posts | `.claude/hooks/check-no-session-link.sh` refuses a session link or a `Claude-Session:` line in a commit or GitHub write; `.claude/scripts/open-pr.sh` opens each PR, refuses a session link in its title or body file, and cleans the link the session proxy adds at create. The first revision of each PR body still holds that link in the edit history, which anyone who can read the repository can open; only the owner can delete it, in the browser |
 
 This repository has no `.cursor` files. Cursor loads skills from `.agents/skills/` and also
