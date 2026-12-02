@@ -15,6 +15,7 @@ abbrev CommentId := { id : Nat // 0 < id }
 inductive Command where
   | bare
   | explicit (head : ReviewedHead) (reviewId : CommentId)
+  deriving DecidableEq, BEq
 
 structure AuthenticatedOwnerCommand (_pull : Pull) where
   commentId : CommentId
@@ -25,8 +26,17 @@ inductive Result where
   | pass | fail | hold
   deriving DecidableEq, BEq
 
+abbrev PrincipalId := { id : Nat // 0 < id }
+
+structure ReviewedPublication where
+  reviewer : PrincipalId
+  base : ReviewedHead
+  bodyHash : String
+  deriving DecidableEq, BEq
+
 inductive PassEvidence where
-  | eligible | ineligible | unknown
+  | eligible (publication : ReviewedPublication)
+  | ineligible | unknown
   deriving DecidableEq, BEq
 
 structure Review (_pull : Pull) where
@@ -38,7 +48,7 @@ structure Review (_pull : Pull) where
   passEvidence : PassEvidence
 
 def Review.eligible (r : Review pull) : Bool :=
-  r.result == .pass && r.publicationPresent && r.passEvidence == .eligible
+  r.result == .pass && r.publicationPresent && (r.passEvidence matches .eligible _)
 
 def Review.unresolved (r : Review pull) : Bool :=
   r.result == .pass && r.passEvidence != .ineligible && !r.eligible
@@ -57,6 +67,7 @@ structure Binding (_pull : Pull) where
   ownerComment : CommentId
   head : ReviewedHead
   reviewId : CommentId
+  passEvidence : PassEvidence
   deriving DecidableEq
 
 inductive Blocker where
@@ -117,7 +128,7 @@ private def bindAt (owner : AuthenticatedOwnerCommand pull) (history : List (Rev
   let rows := prior owner.commentId history
   if consistent owner.created rows then
     (select (withId id (atHead head rows))).map fun review =>
-      Binding.mk owner.commentId head review.reviewId
+      Binding.mk owner.commentId head review.reviewId review.passEvidence
   else .error .inconsistentHistory
 
 def bind (owner : Option (AuthenticatedOwnerCommand pull)) (creation : Creation pull) :
@@ -154,7 +165,8 @@ def check (binding : Binding pull) (current : Current pull) : Except Blocker Uni
       match current.selectedReview with
       | none => .error .boundReviewUnavailable
       | some review =>
-        if review.reviewId ≠ binding.reviewId ∨ review.head ≠ binding.head ∨ !review.eligible then
+        if review.reviewId ≠ binding.reviewId ∨ review.head ≠ binding.head ∨
+            review.passEvidence ≠ binding.passEvidence ∨ !review.eligible then
           .error .boundReviewUnavailable
         else if !current.protectionsClear then .error .protectionsPending
         else if !current.exactHeadCiGreen then .error .exactHeadCiPending
@@ -165,7 +177,7 @@ theorem check_ok_iff (binding : Binding pull) (current : Current pull) :
       current.head = binding.head ∧ current.activeOwnerComment = some binding.ownerComment ∧
       current.standingAdverse = .clear ∧
       (∃ r, current.selectedReview = some r ∧ r.reviewId = binding.reviewId ∧
-        r.head = binding.head ∧ r.eligible = true) ∧
+        r.head = binding.head ∧ r.passEvidence = binding.passEvidence ∧ r.eligible = true) ∧
       current.protectionsClear = true ∧ current.exactHeadCiGreen = true := by
   by_cases h : current.head = binding.head
   · by_cases o : current.activeOwnerComment = some binding.ownerComment
@@ -190,7 +202,7 @@ private theorem bindAt_ok {owner : AuthenticatedOwnerCommand pull} {history : Li
     (h : bindAt owner history head id = .ok binding) :
     binding.ownerComment = owner.commentId ∧ binding.head = head ∧
       ∃ r ∈ history, r.reviewId = binding.reviewId ∧ r.head = head ∧
-        r.reviewId.val < owner.commentId.val ∧ r.eligible = true ∧
+        r.passEvidence = binding.passEvidence ∧ r.reviewId.val < owner.commentId.val ∧ r.eligible = true ∧
         (∀ named, id = some named → r.reviewId = named) := by
   simp only [bindAt] at h
   split at h
@@ -203,7 +215,7 @@ private theorem bindAt_ok {owner : AuthenticatedOwnerCommand pull} {history : Li
         rw [(select_ok_iff.mp hs).2]
         exact List.mem_cons_self
       simp only [withId, atHead, prior, List.mem_filter, decide_eq_true_eq] at hm
-      refine ⟨rfl, rfl, r, hm.1.1.1.1, rfl, hm.1.1.2, hm.1.1.1.2, hm.2, ?_⟩
+      refine ⟨rfl, rfl, r, hm.1.1.1.1, rfl, hm.1.1.2, rfl, hm.1.1.1.2, hm.2, ?_⟩
       intro named hid
       simpa [hid] using hm.1.2
   · cases h
@@ -216,7 +228,7 @@ theorem bind_names_prior {owner : AuthenticatedOwnerCommand pull} {creation : Cr
         | .explicit head id => binding.head = head ∧ binding.reviewId = id) ∧
       ∃ history, creation.reviewHistory = some history ∧
         ∃ r ∈ history, r.head = binding.head ∧ r.reviewId = binding.reviewId ∧
-          r.reviewId.val < owner.commentId.val ∧ r.eligible = true := by
+          r.passEvidence = binding.passEvidence ∧ r.reviewId.val < owner.commentId.val ∧ r.eligible = true := by
   have sameEvent : owner.commentId = creation.ownerComment := by
     by_cases same : owner.commentId = creation.ownerComment
     · exact same
@@ -229,15 +241,15 @@ theorem bind_names_prior {owner : AuthenticatedOwnerCommand pull} {creation : Cr
     cases hc : owner.command with
     | explicit head id =>
       simp [bind, sameEvent, hh, hc, target] at h
-      obtain ⟨ho, he, r, hm, hi, hr, hp, hg, hid⟩ := bindAt_ok h
+      obtain ⟨ho, he, r, hm, hi, hr, hw, hp, hg, hid⟩ := bindAt_ok h
       exact ⟨ho, ho.trans sameEvent, ⟨he, hi.symm.trans (hid id rfl)⟩,
-        history, rfl, r, hm, hr.trans he.symm, hi, hp, hg⟩
+        history, rfl, r, hm, hr.trans he.symm, hi, hw, hp, hg⟩
     | bare =>
       cases hb : creation.barePolicy <;> cases ht : creation.headAtCreation <;>
         simp [bind, sameEvent, hh, hc, target, hb, ht] at h
-      obtain ⟨ho, he, r, hm, hi, hr, hp, hg, _⟩ := bindAt_ok h
+      obtain ⟨ho, he, r, hm, hi, hr, hw, hp, hg, _⟩ := bindAt_ok h
       exact ⟨ho, ho.trans sameEvent, ⟨rfl, congrArg some he.symm⟩,
-        history, rfl, r, hm, hr.trans he.symm, hi, hp, hg⟩
+        history, rfl, r, hm, hr.trans he.symm, hi, hw, hp, hg⟩
 
 theorem bare_explicit_equivalent
     (owner : AuthenticatedOwnerCommand pull) (creation : Creation pull)

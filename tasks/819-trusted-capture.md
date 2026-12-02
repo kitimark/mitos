@@ -50,6 +50,12 @@ be used to fill that field. Missing, expired or conflicting artifacts hold the e
 
 ## Release blocker
 
+Opening capture in `record.yml` requires the original `pull_request_target: opened` delivery.
+GitHub's December 2 default for public repositories blocks that event without an applicable
+policy. The two workflows named in [#587](https://github.com/kitimark/mitos/issues/587) do
+not include this one. The owner must confirm an authorized original source before a trial.
+[GitHub event policy](https://github.blog/changelog/2026-11-02-pull_request_target-blocked-by-default-december-2/)
+
 Verify the original opening and issue-comment deliveries and archived bytes on one ordinary
 same-repository PR from an owner-approved, default-branch capture job before enabling favorable
 ordinary admission in either consumer. Check the run and artifact branch, SHA and repository fields against the original

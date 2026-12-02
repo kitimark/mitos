@@ -16,13 +16,14 @@ completeness or event authenticity from receipt JSON alone.
 
 `ReviewAdmission.bind` consumes the immutable creation observation for one authenticated owner
 command. Its checked fold must be for that PR and cover the named head. A visible unreceipted
-publication makes the history incomplete. Caller-supplied evidence of independence is keyed by the
-review ID and established independently of the publisher and reviewer's asserted name. The original
-binding is retained for subsequent `ReviewAdmission.check` calls. The recheck finds the frozen
-review ID in the current checked fold and checks the active owner comment, publication availability,
-standing, protections and exact-head CI. Missing current history cannot yield clear standing.
-The caller must establish applicable adverse history and supersession, including migration rows,
-and supply unknown standing where any of it is unresolved. The live collector must pin its
+publication makes the history incomplete. The original owner-event prefix must match the
+ordered receipt facts and publication presence. For an eligible review, an attestation names the
+publication ID, digest, base, head and reviewer principal. The reviewer must be absent from the
+authenticated contributor set for that diff. The binding freezes this evidence. On readback
+`ReviewAdmission.check` requires the same active owner action, reviewer, publication digest and
+base, as well as current protections and exact-head CI. Retained adverse witnesses can reject
+admission even if a caller reports clear standing. Missing or unreconciled migration coverage
+holds. The live collector must pin its
 fresh ref tip to the PR head being admitted. The v1 generic fold checks the supplied buckets and
 does not attest current tip or bucket order.
 

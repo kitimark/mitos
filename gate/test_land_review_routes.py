@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from land_capture import Runner, owner_capture
 from review_receipts import ReviewReceipts
 from test_land_capture import OWNER_APP, owner_event
 from test_land_current_review import capture_archive
@@ -111,6 +112,11 @@ class ConsumerRoutes(unittest.TestCase):
     def git(self, *args):
         return self.cmd("git", *args).strip()
 
+    def assert_ledger_reads(self, calls, expected):
+        ledger = PREFIX + "/issues/586"
+        self.assertEqual(any(path == ledger or path.startswith((ledger + "/", ledger + "?"))
+                             for path in calls), expected)
+
     def compare(self, expected, legacy=False, mixed=False, wrong_hook_identity=False):
         self.serial += 1
         pulls = [self.pull]
@@ -147,7 +153,7 @@ class ConsumerRoutes(unittest.TestCase):
         log.write_text("")
         work = self.root / f"land-{self.serial}"
         self.cmd(ROOT / ".github/scripts/land-decide.sh", REPO, "586", work)
-        self.assertEqual((PREFIX + "/issues/586") in log.read_text().splitlines(), legacy)
+        self.assert_ledger_reads(log.read_text().splitlines(), legacy)
         result = json.loads((work / "record.json").read_text())["outcome"]
         self.assertEqual(result["kind"], "decided")
         self.assertEqual(result["decision"]["plan"]["kind"], "idle")
@@ -161,24 +167,18 @@ class ConsumerRoutes(unittest.TestCase):
         names = ["LAND_RECEIPT_BOT_ID", "LAND_OWNER_APP_ID", "LAND_OWNER_APP_SLUG"]
         expected_reads = [] if expected == "review-route-unavailable" else [f"{PREFIX}/actions/variables/{n}" for n in names]
         self.assertCountEqual(variable_reads, expected_reads)
-        self.assertEqual((PREFIX + "/issues/586") in log.read_text().splitlines(), legacy)
+        self.assert_ledger_reads(log.read_text().splitlines(), legacy)
         line = next(line for line in hook.splitlines() if line.startswith("open #7 "))
         self.assertIn(f"merge-hold={expected}", line)
         self.assertNotIn("merge-ready #7", hook)
 
-    def opening_and_review(self, record):
+    def review_source(self):
         api = FixtureGitHub(pr=7, ref="refs/heads/topic")
         api.current = self.pull
         api.opened["pull_request"] = self.pull
+        self.install_capture("land-opening-7", "opening.json", "pull_request_target", {"event": api.opened}, 50)
         api.statuses = {self.head: []}
         api.activity = [push(5, 2, "0" * 40, self.head, "branch_creation", api.ref)]
-        event = publication(22, 40, self.head, "fail", pr=7)
-        api.comments = [event["comment"]]
-        if record:
-            receipts = ReviewReceipts(REPO, REPO_ID, BOT_USER["id"], api.get)
-            receipts.record(api.opened, event, api.post)
-            self.assertEqual(len(api.writes), 1)
-            api.comments = []
         self.env["LAND_RECEIPT_BOT_ID"] = str(BOT_USER["id"])
         self.receipt_data.update({
             f"{PREFIX}/actions/variables/LAND_RECEIPT_BOT_ID": {"name": "LAND_RECEIPT_BOT_ID", "value": str(BOT_USER["id"])},
@@ -187,7 +187,17 @@ class ConsumerRoutes(unittest.TestCase):
             f"{PREFIX}/commits/{self.head}/statuses?per_page=100": api.statuses[self.head],
             f"{PREFIX}/issues/7/comments?per_page=100": api.comments,
         })
-        return api.opened
+        return api
+
+    def add_fail_review(self, record):
+        api = self.review_source()
+        event = publication(22, 40, self.head, "fail", pr=7)
+        api.comments.append(event["comment"])
+        if record:
+            receipts = ReviewReceipts(REPO, REPO_ID, BOT_USER["id"], api.get)
+            receipts.record(api.opened, event, api.post)
+            self.assertEqual(len(api.writes), 1)
+            api.comments.clear()
 
     def install_capture(self, name, member, trigger, saved, ident):
         run_id = ident + 60
@@ -242,26 +252,100 @@ class ConsumerRoutes(unittest.TestCase):
     def test_deleted_fail_and_delayed_receipt_through_both_entry_points(self):
         for record, why in [(True, "adverse-fail-unresolved"), (False, "review-receipt-pending")]:
             with self.subTest(record=record):
-                opening = self.opening_and_review(record)
-                self.install_capture("land-opening-7", "opening.json", "pull_request_target", {"event": opening}, 50)
+                self.add_fail_review(record)
                 self.compare(why, wrong_hook_identity=True)
                 self.assertIn(f"{PREFIX}/commits/{self.head}/statuses?per_page=100",
                               (self.root / "calls").read_text().splitlines())
 
-    def test_owner_identity_comes_from_the_repository_variables(self):
-        opening = self.opening_and_review(False)
-        self.install_capture("land-opening-7", "opening.json", "pull_request_target", {"event": opening}, 50)
-        event = owner_event(body=f"/land {self.head} 22")
+    def capture_owner(self, api, receipts, body):
+        event = owner_event(body=body, second=45)
         event["issue"] = {"number": 7, "pull_request": {"url": f"https://api.github.com/{PREFIX}/pulls/7"}}
         event["comment"]["issue_url"] = f"https://api.github.com/{PREFIX}/issues/7"
-        self.receipt_data[f"{PREFIX}/issues/7/comments?per_page=100"] = [event["comment"]]
-        self.install_capture("land-capture-7-23", "capture.json", "issue_comment",
-                             {"version": 1, "event": event, "head_at_creation": self.head,
-                              "opening_artifact_id": 50, "review_history_at_creation": None}, 51)
+        api.comments.append(event["comment"])
+        owner = REPOSITORY["owner"]
+        runner = Runner(REPO, REPO_ID, (owner["login"], owner["id"]), 111, self.base)
+        capture = owner_capture(receipts, runner, api.opened, 50, event, (OWNER_APP["slug"], OWNER_APP["id"]))
+        self.install_capture("land-capture-7-23", "capture.json", "issue_comment", capture, 51)
         for name, value in [("LAND_OWNER_APP_ID", str(OWNER_APP["id"])), ("LAND_OWNER_APP_SLUG", OWNER_APP["slug"])]:
             self.env[name] = value
             self.receipt_data[f"{PREFIX}/actions/variables/{name}"] = {"name": name, "value": value}
+
+    def test_owner_identity_comes_from_the_repository_variables(self):
+        api = self.review_source()
+        receipts = ReviewReceipts(REPO, REPO_ID, BOT_USER["id"], api.get)
+        self.capture_owner(api, receipts, f"/land {self.head} 22")
         self.compare("creation-history-unavailable", wrong_hook_identity=True)
+
+    def test_delayed_earlier_hold_survives_a_later_pass_and_owner_command(self):
+        api = self.review_source()
+        receipts = ReviewReceipts(REPO, REPO_ID, BOT_USER["id"], api.get)
+        earlier = publication(21, 30, self.head, "hold", reviewer="second-reviewer", pr=7)
+        later = publication(22, 40, self.head, "pass", pr=7)
+        api.comments.append(later["comment"])
+        receipts.record(api.opened, later, api.post)
+        self.capture_owner(api, receipts, "/land")
+        self.compare("creation-history-unavailable")
+
+        api.comments.insert(0, earlier["comment"])
+        self.compare("review-receipt-pending")
+        checked = receipts.record(api.opened, earlier, api.post)
+        self.assertEqual([(r["order"], r["head"], r["result"]) for r in checked["reviews"]],
+                         [(21, self.head, "hold"), (22, self.head, "pass")])
+        api.comments.remove(earlier["comment"])
+        self.compare("adverse-hold-unresolved")
+
+        self.receipt_data[f"{PREFIX}/actions/artifacts/50"]["expired"] = True
+        self.compare("review-history-unavailable")
+
+    def test_captured_fail_remains_when_the_current_response_loses_its_receipt(self):
+        api = self.review_source()
+        receipts = ReviewReceipts(REPO, REPO_ID, BOT_USER["id"], api.get)
+        failed = publication(21, 30, self.head, "fail", reviewer="earlier-reviewer", pr=7)
+        passed = publication(22, 40, self.head, "pass", pr=7)
+        for event in (failed, passed):
+            api.comments.append(event["comment"])
+            receipts.record(api.opened, event, api.post)
+        self.capture_owner(api, receipts, f"/land {self.head} 22")
+        api.comments.remove(failed["comment"])
+        failed_url = f"https://github.com/{REPO}/pull/7#issuecomment-21"
+        statuses = api.statuses[self.head]
+        statuses.remove(next(row for row in statuses if row["target_url"] == failed_url))
+        self.compare("adverse-fail-unresolved")
+
+    def legacy_adverse_status(self, result):
+        actor = "fixture-reviewer"
+        description = {"a": actor, "e": "low", "m": "claude-opus-4-6", "r": result}
+        row = {"context": f"mitos/verdict/claude/{actor}", "state": {"fail": "failure", "hold": "error"}[result],
+               "description": json.dumps(description, sort_keys=True, separators=(",", ":")),
+               "target_url": f"https://github.com/{REPO}/pull/7#issuecomment-21"}
+        path = self.root / "legacy-write.json"
+        path.write_text(json.dumps(dict(row, sha=self.head)))
+        self.assertEqual(self.cmd(GATE, "record", "check-write", REPO, "7", "21", path).strip(), "true")
+        return dict(row, id=101, creator=BOT_USER, url=f"https://api.github.com/{PREFIX}/statuses/{self.head}")
+
+    def test_legacy_adverse_receipt_keeps_its_pr_and_witness_identity(self):
+        api = self.review_source()
+        for result in ("fail", "hold"):
+            with self.subTest(result=result):
+                api.statuses[self.head][:] = [self.legacy_adverse_status(result)]
+                self.compare(f"adverse-{result}-unresolved")
+        row = self.legacy_adverse_status("fail")
+        wrong_bot = dict(row, creator=dict(BOT_USER, id=BOT_USER["id"] + 1))
+        other_pr = dict(row, id=102, target_url=f"https://github.com/{REPO}/pull/8#issuecomment-24")
+        api.statuses[self.head][:] = [other_pr, wrong_bot]
+        self.compare("owner-capture-unavailable")
+
+    def test_owner_archive_retains_a_missing_legacy_fail(self):
+        api = self.review_source()
+        receipts = ReviewReceipts(REPO, REPO_ID, BOT_USER["id"], api.get)
+        failed = self.legacy_adverse_status("fail")
+        api.statuses[self.head].append(failed)
+        passed = publication(22, 40, self.head, "pass", pr=7)
+        api.comments.append(passed["comment"])
+        receipts.record(api.opened, passed, api.post)
+        self.capture_owner(api, receipts, f"/land {self.head} 22")
+        api.statuses[self.head].remove(failed)
+        self.compare("adverse-fail-unresolved")
 
     def test_ordinary_and_retry_hold_without_a_legacy_read(self):
         self.compare("review-history-unavailable")

@@ -247,9 +247,14 @@ class WorkflowCapture(unittest.TestCase):
         original = self.archive.read_bytes()
         with zipfile.ZipFile(self.archive, "w", compression=zipfile.ZIP_DEFLATED) as rebuilt:
             rebuilt.write(self.opening, self.opening.name)
+        self.assert_refused(self.invoke("created", event), "capture artifact size mismatch")
+        self.state["artifact"]["size_in_bytes"] = self.archive.stat().st_size
+        self.save_state()
         self.assert_refused(self.invoke("created", event), "capture artifact digest mismatch")
         self.assertFalse(self.output.exists())
         self.archive.write_bytes(original)
+        self.state["artifact"]["size_in_bytes"] = len(original)
+        self.save_state()
         self.assert_success(self.invoke("created", event))
         self.assertEqual(json.loads(self.output.read_bytes())["event"], event)
         self.assertFalse(any(method == "POST" for method, _ in self.calls()))
@@ -281,6 +286,11 @@ class WorkflowCapture(unittest.TestCase):
 
     def test_owner_evidence_survives_retry_without_claiming_creation_history(self):
         prior = publication(20, 20, OLD, "hold")
+        legacy = {"context": "mitos/word/hold", "state": "error", "description": "{}", "id": 15,
+                  "creator": {"id": BOT_USER["id"], "login": BOT_USER["login"]},
+                  "url": f"{API}{PREFIX}/statuses/{OLD}",
+                  "target_url": f"https://github.com/{REPO}/pull/{PR}#issuecomment-18"}
+        self.state["statuses"][OLD] = [legacy, dict(legacy, context="unrelated", id=14)]
         self.capture_review(prior)
         self.state = json.loads(self.state_path.read_bytes())
         self.output.unlink()
@@ -294,7 +304,13 @@ class WorkflowCapture(unittest.TestCase):
         self.assertEqual((saved["opening_artifact_id"], saved["head_at_creation"], saved["observed_tip"]),
                          (ARTIFACT, OLD, HEAD))
         self.assertEqual(saved["observed_activity"], self.state["activity"])
-        self.assertEqual(saved["observed_receipts"]["reviews"][0]["result"], "hold")
+        self.assertEqual(saved["receipt_bot_id"], BOT_USER["id"])
+        self.assertEqual(saved["observed_legacy_heads"],
+                         [{"head": HEAD, "statuses": []}, {"head": OLD, "statuses": [legacy]}])
+        row, = saved["observed_receipts"]["reviews"]
+        self.assertEqual((row["review_id"], row["order"], row["head"], row["result"]), (20, 20, OLD, "hold"))
+        self.assertEqual(row["publisher_id"], prior["comment"]["user"]["id"])
+        self.assertEqual(row["body_sha256"], hashlib.sha256(prior["comment"]["body"].encode()).hexdigest())
         self.assertIsNone(saved["review_history_at_creation"])
         self.assert_success(self.invoke("owner", event))
         self.state["comments"].remove(prior["comment"])
@@ -318,6 +334,9 @@ class WorkflowCapture(unittest.TestCase):
         changed = dict(event, comment=dict(event["comment"], body=f"/land {HEAD} 11"))
         self.assert_refused(self.invoke("owner", changed), "original owner command changed")
         self.state["comments"][-1] = dict(event["comment"], performed_via_github_app=dict(OWNER_APP, id=73))
+        self.save_state()
+        self.assert_refused(self.invoke("owner", event), "original owner command changed")
+        self.state["comments"][-1] = dict(event["comment"], user=dict(OWNER, type="Bot"))
         self.save_state()
         self.assert_refused(self.invoke("owner", event), "original owner command changed")
         self.state["comments"][-1] = event["comment"]

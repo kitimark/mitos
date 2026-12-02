@@ -228,6 +228,8 @@ structure Folded where
   heads : Array String
   reviews : Array FoldedReview
   unreceipted : Array Nat
+  legacy : Array Ledger.Fact
+  legacyUnread : Bool
 
 private def Folded.json (f : Folded) : Json :=
   let reviews := f.reviews.map fun row =>
@@ -240,17 +242,41 @@ private def Folded.json (f : Folded) : Json :=
   Json.mkObj [("v", toJson (1 : Nat)), ("repo", toJson f.repo), ("pr", toJson f.pr),
     ("heads", toJson f.heads), ("reviews", toJson reviews), ("unreceipted", toJson f.unreceipted)]
 
+private def legacyFact (repo head : String) (pr botId : Nat) (row : Json) :
+    Except String (Option Ledger.Fact) := do
+  let context ← str row "context"
+  unless context.startsWith "mitos/verdict/" || context.startsWith "mitos/word/" do return none
+  match ← LedgerCli.readRow repo botId row with
+  | .foreign => return none
+  | .malformed => throw "malformed legacy witness"
+  | .fact f =>
+    unless f.head == head do throw "wrong legacy witness head"
+    return if f.pr == pr then some f else none
+
 def fold (repo : String) (pr botId : Nat) (j : Json) : ExceptT String IO Folded := do
   unless repoOk repo && pr > 0 && botId > 0 do throw "invalid fold coordinates"
   let buckets ← (← field j "heads").getArr?
   unless !buckets.isEmpty do throw "missing status history"
   let mut heads : Array String := #[]
   let mut receipts : Std.TreeMap Nat Receipt := ∅
+  let mut legacy : Std.TreeMap Nat Ledger.Fact := ∅
+  let mut conflicting := #[]
+  let mut legacyUnread := false
   for bucket in buckets do
     let head ← str bucket "head"
     unless Speech.isSha head.toList && !heads.contains head do throw "invalid status head"
     heads := heads.push head
     for row in (← (← field bucket "statuses").getArr?) do
+      match legacyFact repo head pr botId row with
+      | .error _ => legacyUnread := true
+      | .ok none => pure ()
+      | .ok (some f) =>
+        match legacy.get? f.said with
+        | some previous =>
+          unless previous == f do
+            legacyUnread := true
+            conflicting := conflicting.push f
+        | none => legacy := legacy.insert f.said f
       if let some (id, r) ← readReceipt repo head pr botId row then
         if let some prior := receipts.get? id then
           unless prior == r do throw "conflicting receipts for one comment"
@@ -277,7 +303,8 @@ def fold (repo : String) (pr botId : Nat) (j : Json) : ExceptT String IO Folded 
   for (id, j) in comments.toList do
     if !receipts.contains id && (← str j "body").startsWith start then
       unreceipted := unreceipted.push id
-  return ⟨repo, pr, heads, reviews, unreceipted⟩
+  let facts := legacy.valuesArray ++ conflicting
+  return ⟨repo, pr, heads, reviews, unreceipted, facts, legacyUnread || facts.any (fun f => receipts.contains f.said)⟩
 
 private def command (args : List String) (j : Json) : ExceptT String IO String := do
   match args with

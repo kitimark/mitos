@@ -23,6 +23,7 @@ MAIN = "refs/heads/main"
 WORKFLOW = ".github/workflows/record.yml"
 OPENING_FILE = "opening.json"
 OPENING_LIMIT = 2 * 1024 * 1024
+LEGACY_CONTEXTS = ("mitos/verdict/", "mitos/word/")
 OWNER_COMMAND = re.compile(r"/hold|/land(?: [0-9a-f]{40} [1-9][0-9]*)?")
 
 
@@ -164,9 +165,11 @@ def archived_capture(receipts, ident, member, event_name, limit, read_zip):
             and repository_key(run["repository"]) == repository
             and repository_key(run["head_repository"]) == repository, "untrusted capture artifact source")
     max_archive = limit + 256 * 1024
-    require(positive_id(artifact["size_in_bytes"]) <= max_archive, "capture archive exceeds size bound")
+    size = positive_id(artifact["size_in_bytes"])
+    require(size <= max_archive, "capture archive exceeds size bound")
     archive = read_zip(ident, max_archive)
-    require(len(archive) <= max_archive and artifact["digest"] == "sha256:" + hashlib.sha256(archive).hexdigest(),
+    require(len(archive) == size, "capture artifact size mismatch")
+    require(artifact["digest"] == "sha256:" + hashlib.sha256(archive).hexdigest(),
             "capture artifact digest mismatch")
     with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
         entries = bundle.infolist()
@@ -193,22 +196,30 @@ def comment_app(comment):
     return None
 
 
+def owner_original(receipts, opened, event, owner, owner_app):
+    receipts.publication_id(opened, event)
+    comment = event["comment"]
+    require(account(event["repository"]["owner"]) == owner and comment_app(comment) == owner_app
+            and account(event["sender"]) == owner and event["sender"]["type"] == "User"
+            and comment["user"]["type"] == "User" and comment["created_at"] == comment["updated_at"]
+            and comment["issue_url"] == f"https://api.github.com/repos/{receipts.repository}/issues/{opened.number}"
+            and OWNER_COMMAND.fullmatch(comment["body"]), "unverified original owner command")
+    return comment
+
+
+def same_owner_copy(current, original):
+    return (all(current[key] == original[key] for key in ("id", "body", "created_at", "updated_at", "issue_url"))
+            and account(current["user"]) == account(original["user"]) and current["user"]["type"] == "User"
+            and comment_app(current) == comment_app(original))
+
+
 def owner_capture(receipts, runner, opening, artifact_id, event, owner_app):
     opened = receipts.opening(opening)
-    comment_id = receipts.publication_id(opened, event)
-    comment = event["comment"]
-    require(comment_app(comment) == owner_app
-            and account(event["sender"]) == runner.owner and event["sender"]["type"] == "User"
-            and comment["user"]["type"] == "User" and comment["created_at"] == comment["updated_at"]
-            and comment["issue_url"] == f"https://api.github.com/repos/{runner.repository}/issues/{opened.number}"
-            and OWNER_COMMAND.fullmatch(comment["body"]), "unverified original owner command")
+    comment = owner_original(receipts, opened, event, runner.owner, owner_app)
     receipts.writer_account()
     current, activity, evidence, _ = receipts.collect(opened)
-    require(any(row["id"] == comment_id and
-                all(row[key] == comment[key] for key in ("body", "created_at", "updated_at", "issue_url"))
-                and account(row["user"]) == runner.owner
-                and comment_app(row) == owner_app
-                for row in evidence["comments"]), "original owner command changed or is unavailable")
+    require(any(row["id"] == comment["id"] and same_owner_copy(row, comment) for row in evidence["comments"]),
+            "original owner command changed or is unavailable")
 
     head = run_gate({"pull": current, "created_at": comment["created_at"], "activity": activity},
                     "creation-head")
@@ -217,6 +228,11 @@ def owner_capture(receipts, runner, opening, artifact_id, event, owner_app):
         "version": 1, "source": runner.source(), "opening_artifact_id": artifact_id,
         "event": event, "head_at_creation": head,
         "observed_tip": current["head"]["sha"], "observed_activity": activity, "observed_receipts": fold,
+        "receipt_bot_id": receipts.bot_id,
+        "observed_legacy_heads": [
+            {"head": bucket["head"],
+             "statuses": [row for row in bucket["statuses"] if row["context"].startswith(LEGACY_CONTEXTS)]}
+            for bucket in evidence["heads"]],
         "review_history_at_creation": None,
     }
 

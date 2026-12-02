@@ -13,6 +13,7 @@ from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
 import land_current_review
+from land_capture import Runner, owner_capture
 from review_receipts import GATE, Response, ReviewReceipts
 from test_land_capture import OWNER_APP, REVISION, WORKFLOW, owner_event
 from test_review_receipts import (BOT_USER, HEAD, OLD, PREFIX, PR, REPO, REPO_ID, REPOSITORY,
@@ -149,15 +150,65 @@ class CurrentReview(unittest.TestCase):
         self.api.comments.pop(0)
         self.assert_consumers_hold("adverse-hold-unresolved")
 
+    def owner_archive(self, event):
+        acct = REPOSITORY["owner"]
+        runner = Runner(REPO, REPO_ID, (acct["login"], acct["id"]), 111, REVISION)
+        return owner_capture(self.receipts, runner, self.api.opened, self.opening, event,
+                             (OWNER_APP["slug"], OWNER_APP["id"]))
+
+    def test_prior_snapshot_retains_original_order_giver_source_and_missing_adverse(self):
+        earlier = publication(21, 40, HEAD, "fail")
+        same_second = publication(22, 45, HEAD, "pass")
+        owner = owner_event(second=45)
+        later = publication(24, 45, HEAD, "pass")
+        self.api.comments = [x["comment"] for x in (earlier, same_second, owner, later)]
+        for review in (later, earlier, same_second):
+            self.receipts.record(self.api.opened, review, self.api.post)
+        saved = self.owner_archive(owner)
+        self.archive(f"land-capture-{PR}-23", "capture.json", "issue_comment", saved)
+        self.api.comments.remove(earlier["comment"])
+        observed = self.read()["owner"]
+        self.assertEqual(observed["receipt_retention"], "matched")
+        rows = observed["observed_prior_receipts"]
+        self.assertEqual([(row["order"], row["result"]) for row in rows], [(21, "fail"), (22, "pass")])
+        self.assertEqual(rows[0]["publisher_id"], earlier["comment"]["user"]["id"])
+        self.assertEqual(rows[0]["declared_reviewer"], "reviewer-a")
+        self.assertNotIn("reviewer", rows[0])
+        self.assertEqual(rows[0]["url"], f"https://github.com/{REPO}/pull/{PR}#issuecomment-21")
+        self.assertEqual(rows[0]["head"], HEAD)
+        self.assertEqual(rows[0]["body_sha256"], hashlib.sha256(earlier["comment"]["body"].encode()).hexdigest())
+
+        delayed = publication(20, 39, HEAD, "hold")
+        self.api.comments.append(delayed["comment"])
+        self.receipts.record(self.api.opened, delayed, self.api.post)
+        self.assertEqual(self.read()["owner"]["observed_prior_receipts"], rows)
+        self.api.statuses[HEAD] = [r for r in self.api.statuses[HEAD] if r["target_url"] != rows[0]["url"]]
+        observed = self.read()["owner"]
+        self.assertEqual(observed["receipt_retention"], "fail")
+        self.assertEqual(observed["observed_prior_receipts"], rows)
+        self.assert_consumers_hold("adverse-fail-unresolved")
+
+    def test_unresolved_publication_disappearing_after_owner_capture_keeps_unknown_retention(self):
+        pending = publication(21, 40, HEAD, "hold")["comment"]
+        owner = owner_event(second=45)
+        self.api.comments = [pending, owner["comment"]]
+        self.archive(f"land-capture-{PR}-23", "capture.json", "issue_comment", self.owner_archive(owner))
+        self.api.comments.remove(pending)
+        observed = self.read()["owner"]
+        self.assertEqual(observed["receipt_retention"], "unknown")
+        self.assertEqual(observed["observed_prior_receipts"], [])
+        self.assert_consumers_hold("review-history-unavailable")
+
     def test_only_the_observed_unchanged_original_owner_command_is_named(self):
         event = owner_event()
         self.api.comments = [event["comment"]]
         name = f"land-capture-{PR}-{event['comment']['id']}"
-        saved = {"version": 1, "opening_artifact_id": self.opening, "event": event,
-                 "head_at_creation": HEAD, "review_history_at_creation": None}
+        saved = self.owner_archive(event)
         ident = self.archive(name, "capture.json", "issue_comment", saved)
         self.assertEqual(self.read()["owner"], {"id": event["comment"]["id"], "body": "/land",
-                         "created_at": event["comment"]["created_at"], "head_at_creation": HEAD})
+                         "created_at": event["comment"]["created_at"], "head_at_creation": HEAD,
+                         "observed_prior_receipts": [], "receipt_retention": "matched", "observed_tip": HEAD,
+                         "observed_legacy_heads": [{"head": HEAD, "statuses": []}, {"head": OLD, "statuses": []}]})
         self.assert_consumers_hold("creation-history-unavailable")
         self.api.comments = [dict(event["comment"], body="/hold")]
         self.assertIsNone(self.read()["owner"])
@@ -166,6 +217,29 @@ class CurrentReview(unittest.TestCase):
         self.archives[ident] += b"changed archive"
         self.assertIsNone(self.read()["owner"])
         self.assertEqual(self.api.writes, [])
+
+    def test_owner_original_without_a_saved_receipt_fold_retains_only_the_owner_evidence(self):
+        event = owner_event()
+        self.api.comments = [event["comment"]]
+        saved = self.owner_archive(event)
+        del saved["observed_receipts"]
+        self.archive(f"land-capture-{PR}-23", "capture.json", "issue_comment", saved)
+        observed = self.read()["owner"]
+        self.assertEqual((observed["body"], observed["head_at_creation"]), ("/land", HEAD))
+        self.assertIsNone(observed["observed_prior_receipts"])
+        self.assertEqual(observed["receipt_retention"], "unknown")
+        self.assert_consumers_hold("review-history-unavailable")
+
+    def test_legacy_archive_needs_the_original_writer_and_exact_observed_head_scope(self):
+        event = owner_event()
+        self.api.comments = [event["comment"]]
+        saved = self.owner_archive(event)
+        for label, changed in (("old capture", {"observed_legacy_heads": None}),
+                               ("other writer", {"receipt_bot_id": BOT_USER["id"] + 1}),
+                               ("missing head", {"observed_legacy_heads": saved["observed_legacy_heads"][:1]})):
+            with self.subTest(label=label):
+                self.archive(f"land-capture-{PR}-23", "capture.json", "issue_comment", dict(saved, **changed))
+                self.assertIsNone(self.read()["owner"]["observed_legacy_heads"])
 
     def test_owner_capture_requires_its_opening_and_supported_history(self):
         other = FixtureGitHub(pr=PR + 1)
@@ -198,10 +272,12 @@ class CurrentReview(unittest.TestCase):
                 event["comment"]["id"] = comment_id
                 self.api.comments.append(event["comment"])
                 self.archive(f"land-capture-{PR}-{comment_id}", "capture.json", "issue_comment",
-                             {"version": 1, "opening_artifact_id": self.opening, "event": event,
-                              "head_at_creation": HEAD, "review_history_at_creation": None})
-                self.assertEqual(self.read()["owner"], {"id": comment_id, "body": body,
-                                 "created_at": event["comment"]["created_at"], "head_at_creation": HEAD})
+                             self.owner_archive(event))
+                observed = self.read()["owner"]
+                self.assertEqual((observed["id"], observed["body"], observed["created_at"], observed["head_at_creation"]),
+                                 (comment_id, body, event["comment"]["created_at"], HEAD))
+                self.assertEqual(observed["receipt_retention"], "matched")
+                self.assertEqual([row["review_id"] for row in observed["observed_prior_receipts"]], [22])
                 self.assert_consumers_hold(expected)
 
     def test_requires_available_opening_and_exact_current_head_and_base(self):
