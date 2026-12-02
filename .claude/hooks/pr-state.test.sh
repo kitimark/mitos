@@ -1423,6 +1423,30 @@ expect "five updater rebases preserve the exact owner-only ready line" "$(mline 
 if [[ $(cat "$work/deadlines") == $'candidates -k 1 1\nhook -k 1 3' ]]; then pass "native deadlines include both kill allowances"
 else fail "unexpected native deadlines: $(cat "$work/deadlines")"; fi
 
+older_base=$(g rev-parse "$base^")
+jq --arg old "$older_base" '.base.sha = $old' "$work/pull-45.json" >"$work/stale-pull"
+mv "$work/stale-pull" "$work/pull-45.json"
+jq -n --arg b "$base" --arg h "$head" --slurpfile files "$work/files-45.json" \
+  '{url:("https://api.github.com/repos/acme/widgets/compare/" + $b + "..." + $h),
+    base_commit:{sha:$b}, commits:[{sha:$h}], files:$files[0]}' >"$work/compare.json"
+: >"$work/calls"
+run ok
+expect "the current comparison routes a protected path with older PR base metadata" "$(mline 45 "$head" "$userkeeps")"
+if grep -qxF "api repos/acme/widgets/compare/$base...$head" "$work/calls"; then pass "route reads the observed main and head"
+else fail "the hook missed the current comparison"; fi
+jq --arg old "$older_base" '.base_commit.sha = $old' "$work/compare.json" >"$work/stale-compare"
+mv "$work/stale-compare" "$work/compare.json"
+run ok
+expect "a comparison at the old base holds the route" "merge-hold=review-route-unavailable"
+reject "a comparison at the old base yields no command" "merge-ready #45"
+rm "$work/compare.json"
+mv "$work/files-45.json" "$work/current-files"
+echo '[{"status":"modified","filename":"elsewhere.txt"}]' >"$work/files-45.json"
+run ok
+expect "a missing comparison and disagreeing local paths hold the route" "merge-hold=review-route-unavailable"
+reject "uncorroborated paths yield no command" "merge-ready #45"
+mv "$work/current-files" "$work/files-45.json"
+
 jq -cS '.pulls[0].verdicts[0] |= (.actor="other-reviewer" | .result="fail")' "$work/facts.json" >"$work/negative.json"
 publish_carry "$work/negative.json"
 run ok
