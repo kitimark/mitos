@@ -309,15 +309,21 @@ if snap && jq -e '
 else
   bad "older PR base metadata with current comparisons" "$(cat "$tmp/snap.err")"
 fi
-for problem in comparison-base comparison-head reported-base-moved reported-base-invalid reported-base-zero missing-comparisons; do
+for problem in comparison-base comparison-head reported-base-moved reported-base-missing \
+    reported-base-short reported-base-nonhex reported-base-zero missing-comparisons; do
   route_reads
   case $problem in
     comparison-base) edit review-compare-7.json ".base_commit.sha = \"$m1\"" ;;
     comparison-head) edit review-compare-7.json ".commits[-1].sha = \"$q1\"" ;;
     reported-base-moved) edit review-after-7.json ".base.sha = \"$m2\"" ;;
-    reported-base-invalid|reported-base-zero)
-      value=invalid
-      [ "$problem" != reported-base-zero ] || value=$zero
+    reported-base-missing)
+      for side in before after; do edit "review-$side-7.json" 'del(.base.sha)'; done ;;
+    reported-base-short|reported-base-nonhex|reported-base-zero)
+      case $problem in
+        reported-base-short) value=${m1:0:7} ;;
+        reported-base-nonhex) value=g${m1:1} ;;
+        reported-base-zero) value=$zero ;;
+      esac
       for side in before after; do edit "review-$side-7.json" ".base.sha = \"$value\""; done ;;
     missing-comparisons)
       rm "$d/review-compare-7.json"
