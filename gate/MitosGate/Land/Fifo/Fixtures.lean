@@ -1,4 +1,5 @@
 import MitosGate.Land.Fifo
+import MitosGate.Land.Fifo.Fixtures.Transitions
 
 namespace MitosGate.Land.Fifo.Fixtures
 
