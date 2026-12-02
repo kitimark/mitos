@@ -48,8 +48,8 @@ if route == "rate_limit":
 switch = root / "switch-on"
 if switch.exists() and [route, (root / "calls").read_text().splitlines().count(route)] == json.loads(switch.read_text()):
     (root / "final-reads").touch()
-    if (root / "withdraw-authority").exists():
-        (root / "originals.json").write_text("{}")
+    if (root / "changed-authority").exists():
+        (root / "originals.json").write_bytes((root / "changed-authority").read_bytes())
 source = "after-decision" if (root / "final-reads").exists() else "responses"
 rows = json.loads((root / source).read_text())
 if route not in rows:
@@ -592,8 +592,25 @@ class ConsumerRoutes(unittest.TestCase):
         held = json.loads((self.root / "responses").read_text())
         (self.root / "responses").write_text(original)
         final("latest-hold", held)
-        (self.root / "withdraw-authority").touch()
-        final("authority-withdrawn", expected, switch=late_read)
+        authority = self.root / "originals.json"
+        original_authority = authority.read_text()
+        changed = json.loads(original_authority)
+        for when in ("at_creation", "current"):
+            changed[when]["reviews"][0]["reviewer_id"] += 1
+        replacement = self.root / "changed-authority"
+        replacement.write_text(json.dumps(changed))
+        final("binding-replaced", expected)
+        observed = json.loads((self.root / "binding-replaced/final/decision-after.json").read_text())
+        prior = json.loads((decided / "decision.json").read_text())
+        self.assertEqual(observed["plan"], prior["plan"])
+        self.assertNotEqual(observed["ordinary"]["binding"], prior["ordinary"]["binding"])
+        authority.write_text(original_authority)
+        replacement.write_text(json.dumps({"repo": REPO, "pulls": {}}))
+        final("authority-withdrawn", expected)
+        final_dir = self.root / "authority-withdrawn/final"
+        final_snapshot = json.loads((final_dir / "snapshot-after.json").read_text())
+        self.assertFalse(final_snapshot.get("ordinary"))
+        self.assertIn("creation-history-unavailable", final_snapshot["notes"][0]["unmet"])
 
     def test_original_opening_and_work_lineage_gate_the_empty_queue(self):
         self.original_approval("/land")
