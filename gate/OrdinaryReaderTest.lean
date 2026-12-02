@@ -62,7 +62,10 @@ def main (args : List String) : IO UInt32 := do
   unless fixtureRepo == some "example/mitos" do return 2
   let epoch := (j.getObjValAs? String "epoch").toOption.bind (Speech.stamp? ·.toList)
   let source : Authority := ⟨epoch, fun p => do
-    return (← (OrdinaryReaderTest.readOriginals p j).run).toOption⟩
+    let row := match j.getObjVal? "pulls" with
+      | .ok pulls => (pulls.getObjVal? (toString p.number)).toOption.getD .null
+      | .error _ => j
+    return (← (OrdinaryReaderTest.readOriginals p row).run).toOption⟩
   match mode with
   | "snapshot" => SnapshotCli.cli rest "" source
   | "provenance" => ProvenanceCli.cli rest "" source
