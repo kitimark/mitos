@@ -283,6 +283,10 @@ class ReviewReceipts:
             raise EvidenceUnavailable("unread review evidence") from exc
 
     def record(self, opening_event, creation_event, post_status):
+        fold, _ = self.record_with_readback(opening_event, creation_event, post_status)
+        return fold
+
+    def record_with_readback(self, opening_event, creation_event, post_status):
         try:
             return self._record_created(opening_event, creation_event, post_status)
         except (KeyError, TypeError, ValueError, OSError, subprocess.SubprocessError) as exc:
@@ -311,7 +315,7 @@ class ReviewReceipts:
                 if (row.get("target_url") == target and row["context"].startswith("mitos/review/")
                         and account(row["creator"]) == bot):
                     require(matches(row), "conflicting receipt for publication")
-                    return previous
+                    return previous, row
 
         created = json.loads(plan["description"])["t"]
         require(all((review["order"] < comment_id and review["created"] <= created)
@@ -331,15 +335,15 @@ class ReviewReceipts:
         written_id = positive_id(response.body["id"])
         require(written_id <= MAX_STATUS_ID, "status write response id exceeds bound")
         _, _, readback, _ = self.collect(opened)
-        require(any(row["id"] == written_id and matches(row)
-                    for bucket in readback["heads"] if bucket["head"] == head
-                    for row in bucket["statuses"]), "receipt absent from status readback")
+        confirmed = next((row for bucket in readback["heads"] if bucket["head"] == head
+                          for row in bucket["statuses"] if row["id"] == written_id and matches(row)), None)
+        require(confirmed is not None, "receipt absent from status readback")
         result = self.fold(opened, self.evidence_for_pull(opened, readback))
         facts = {review["review_id"]: receipt_fact(review) for review in result["reviews"]}
         require(comment_id in facts, "written receipt absent from review fold")
         require(all(facts.get(review["review_id"]) == receipt_fact(review)
                     for review in previous["reviews"]), "prior receipts absent or changed on readback")
-        return result
+        return result, confirmed
 
 
 def receipt_fact(review):

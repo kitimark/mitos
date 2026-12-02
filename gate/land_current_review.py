@@ -11,7 +11,7 @@ from urllib.parse import urlencode
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from land_capture import (LEGACY_CONTEXTS, OPENING_FILE, OPENING_LIMIT, OWNER_COMMAND, archived_capture, artifact_id,
-                          comment_app, decimal, download_zip, owner_original, read_request, same_owner_copy)
+                          comment_app, decimal, download_zip, legacy_buckets, owner_original, read_request, same_owner_copy)
 from review_receipts import (INPUT_LIMIT, SHA, EvidenceUnavailable, Pull, ReviewReceipts,
                              account, encode, next_page, positive_id, receipt_fact, repository_key, require, run_gate, timestamp)
 
@@ -127,7 +127,30 @@ def captures(receipts, number):
     raise EvidenceUnavailable("artifact listing exceeds bound")
 
 
-def owner_archive(receipts, opened, opening_id, ident, comment_id, owner, owner_app, read_zip):
+def publication_floor(receipts, opened, saved, fresh):
+    original = saved["event"]["comment"]
+    status = saved["receipt_status"]
+    url = status["url"]
+    prefix = f"https://api.github.com/repos/{receipts.repository}/statuses/"
+    require(isinstance(url, str) and url.startswith(prefix)
+            and original["issue_url"] == f"https://api.github.com/repos/{receipts.repository}/issues/{opened.number}",
+            "wrong publication receipt coordinates")
+    head = url[len(prefix):]
+    checked = receipts.fold(opened, {"heads": [{"head": head, "statuses": [status]}], "comments": [original]})
+    row, = checked["reviews"]
+    fold = saved["observed_receipts"]
+    require(positive_id(fold["v"]) == 1 and fold["repo"] == receipts.repository
+            and positive_id(fold["pr"]) == opened.number and head in fold["heads"]
+            and row["review_id"] == original["id"] and row["publication"] is not None
+            and any(receipt_fact(seen) == receipt_fact(row) for seen in fold["reviews"]), "unmatched saved publication")
+    if row["result"] in ("fail", "hold"):
+        return row["result"]
+    if fresh is not None and any(receipt_fact(seen) == receipt_fact(row) for seen in fresh["reviews"]):
+        return "matched"
+    return "unknown"
+
+
+def read_capture(receipts, opened, opening_id, ident, comment_id, owner, owner_app, read_zip, fresh, retain):
     name, saved = archived_capture(receipts, ident, "capture.json", "issue_comment", INPUT_LIMIT, read_zip)
     event = saved["event"]
     require(name == f"land-capture-{opened.number}-{comment_id}" and type(saved["version"]) is int
@@ -135,6 +158,7 @@ def owner_archive(receipts, opened, opening_id, ident, comment_id, owner, owner_
             and receipts.publication_id(opened, event) == comment_id, "wrong capture coordinates")
     require(isinstance(event["comment"]["body"], str), "invalid capture body")
     if event["comment"]["body"].startswith("~~~mitos-review\n"):
+        retain(publication_floor(receipts, opened, saved, fresh))
         return None
     require(owner_app is not None, "owner channel unavailable")
     original = owner_original(receipts, opened, event, owner, owner_app)
@@ -168,11 +192,15 @@ def check_archive(receipts, opened, saved, original, fresh, retain):
     if legacy is None:
         retain("unknown")
     else:
-        result = run_gate({"heads": legacy, "comments": []}, receipts.repository, str(opened.number),
-                          str(receipts.bot_id), command="review-archive-floor")
-        require(result in FLOORS, "invalid archive floor")
-        retain(result)
+        retain(legacy_floor(receipts.repository, opened.number, receipts.bot_id, legacy))
     return observed
+
+
+def legacy_floor(repository, number, bot_id, heads):
+    result = run_gate({"heads": heads, "comments": []}, repository, str(number), str(bot_id),
+                      command="review-archive-floor")
+    require(result in FLOORS, "invalid archive floor")
+    return result
 
 
 def owner_observations(receipts, opened, opening_id, evidence, owner, owner_app, read_zip, deadline):
@@ -232,7 +260,8 @@ def owner_observations(receipts, opened, opening_id, evidence, owner, owner_app,
                 retain("unknown")
             visited.add(comment_id)
             try:
-                entry = owner_archive(receipts, opened, opening_id, ident, comment_id, owner, owner_app, budgeted_zip)
+                entry = read_capture(receipts, opened, opening_id, ident, comment_id, owner, owner_app,
+                                     budgeted_zip, fresh, retain)
                 if entry is None:
                     continue
                 original, saved = entry
@@ -259,7 +288,37 @@ def owner_observations(receipts, opened, opening_id, evidence, owner, owner_app,
     if latest is not None and (active is None or active["id"] < latest["id"]):
         active = None
         retain("hold" if latest["body"] == "/hold" else "unknown")
-    return active, floor
+    return active, floor, fresh
+
+
+def bounded_observation(observed, fresh, confirmed):
+    if confirmed:
+        data = encode(observed)
+        if len(data) <= INPUT_LIMIT:
+            return data
+    owner = observed["owner"]
+    floor = "hold" if owner is not None and owner["body"] == "/hold" else "unknown"
+    observed["archive_retention"] = max(observed["archive_retention"], floor, key=FLOORS.index)
+    observed["owner"] = None
+    if confirmed:
+        data = encode(observed)
+        if len(data) <= INPUT_LIMIT:
+            return data
+    if fresh is not None:
+        for row in fresh["reviews"]:
+            if row["result"] in ("fail", "hold"):
+                observed["archive_retention"] = max(observed["archive_retention"], row["result"], key=FLOORS.index)
+    evidence = observed["evidence"]
+    if evidence is not None:
+        legacy = legacy_buckets(evidence["heads"])
+        if any(bucket["statuses"] for bucket in legacy):
+            try:
+                result = legacy_floor(observed["repo"], observed["pr"], observed["bot_id"], legacy)
+                observed["archive_retention"] = max(observed["archive_retention"], result, key=FLOORS.index)
+            except UNAVAILABLE:
+                pass
+    observed["evidence"] = None
+    return encode(observed)
 
 
 def observe(receipts, owner, number, head, base, owner_app, read_zip, deadline):
@@ -281,18 +340,18 @@ def observe(receipts, owner, number, head, base, owner_app, read_zip, deadline):
     require(current["state"] == "open" and Pull.read(current).binding() == opened.binding()
             and current["head"]["sha"] == head and current["base"]["ref"] == "main" and current["base"]["sha"] == base,
             "requested pull head or base moved")
-    owner_comment, floor = owner_observations(receipts, opened, ident, evidence, owner, owner_app, read_zip, deadline)
+    owner_comment, floor, fresh = owner_observations(receipts, opened, ident, evidence, owner, owner_app, read_zip,
+                                                     deadline)
     try:
         confirmed = receipts.object_at(f"/repos/{receipts.repository}/pulls/{number}")
+        matches = (confirmed["state"] == "open" and Pull.read(confirmed) == Pull.read(current)
+                   and confirmed["base"]["ref"] == "main" and confirmed["base"]["sha"] == base)
     except UNAVAILABLE:
-        evidence, owner_comment = None, None
-        floor = max(floor, "unknown", key=FLOORS.index)
-    else:
-        require(confirmed["state"] == "open" and Pull.read(confirmed) == Pull.read(current)
-                and confirmed["base"]["ref"] == "main" and confirmed["base"]["sha"] == base,
-                "requested pull moved during readback")
-    return {"v": 1, "repo": receipts.repository, "pr": number, "head": head, "base": base,
-            "bot_id": receipts.bot_id, "evidence": evidence, "owner": owner_comment, "archive_retention": floor}
+        matches = None
+    require(matches is not False, "requested pull moved during readback")
+    observed = {"v": 1, "repo": receipts.repository, "pr": number, "head": head, "base": base,
+                "bot_id": receipts.bot_id, "evidence": evidence, "owner": owner_comment, "archive_retention": floor}
+    return bounded_observation(observed, fresh, matches is True)
 
 
 def main():
@@ -327,18 +386,8 @@ def main():
         app_id = os.environ.get("LAND_OWNER_APP_ID", "")
         owner_app = ((slug, decimal(app_id)) if re.fullmatch(r"[a-z0-9-]+", slug)
                      and re.fullmatch(r"[1-9][0-9]*", app_id) else None)
-        observed = observe(receipts, owner, number, args.head, args.base, owner_app,
-                           lambda ident, limit: download_zip(receipts, ident, limit, token), deadline)
-        data = encode(observed)
-        if len(data) > INPUT_LIMIT:
-            owner = observed["owner"]
-            fallback = "hold" if owner is not None and owner["body"] == "/hold" else "unknown"
-            observed["archive_retention"] = max(observed["archive_retention"], fallback, key=FLOORS.index)
-            observed["owner"] = None
-            data = encode(observed)
-            if len(data) > INPUT_LIMIT:
-                observed["evidence"] = None
-                data = encode(observed)
+        data = observe(receipts, owner, number, args.head, args.base, owner_app,
+                       lambda ident, limit: download_zip(receipts, ident, limit, token), deadline)
         sys.stdout.buffer.write(data + b"\n")
     except UNAVAILABLE:
         print("PR-local review evidence unavailable", file=sys.stderr)
