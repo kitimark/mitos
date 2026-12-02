@@ -563,9 +563,17 @@ prepare_native_hook() {
   done
 }
 
+protected_files() {
+  local n
+  for n in "$@"; do
+    printf '%s\n' '[[{"filename":"gate/Main.lean"}]]' >"$d/files-$n.json"
+  done
+}
+
 refused_dashboard() {
   local name=$1 filter=$2 status=0
   fresh
+  protected_files 7 8 9
   jq "$filter" "$b/provenance-issue.json" >"$d/provenance-issue.json"
   prepare_native_hook
   (cd "$repo" && "$bin" provenance hook "$tmp/native-hook" owner/mitos owner "$m2") \
@@ -580,7 +588,7 @@ refused_dashboard "the native hook refuses a closed dashboard" '.state = "closed
 refused_dashboard "the native hook refuses a dashboard carrying a pull_request marker" '.pull_request = {}'
 
 native_hook_matches() {
-  local wanted=${1:-} hook_wanted=${2:-} expected
+  local wanted=${1:-} hook_wanted=${2:-} reason=${3:-} expected
   prepare_native_hook
   jq -c '{prs:[.prs[0] | .updatable = true | .enforced = true | .base = {kind:"current"} |
       .gate = "success" | .words = []],
@@ -593,8 +601,9 @@ native_hook_matches() {
     >"$tmp/candidates.json" 2>"$tmp/candidates.err" &&
   (cd "$repo" && "$bin" provenance hook "$tmp/native-hook" owner/mitos owner "$m2") \
     >"$tmp/admission.json" 2>"$tmp/admission.err" &&
-  jq -e --argjson expected "$expected" --slurpfile c "$tmp/candidates.json" \
+  jq -e --argjson expected "$expected" --arg reason "$reason" --slurpfile c "$tmp/candidates.json" \
     '.["7"].eligible == $expected and .["7"].candidate == $c[0]["7"].candidate and
+      ($reason == "" or (.["7"].candidate == false and .["7"].reason == $reason and $c[0]["7"].reason == $reason)) and
       all($c[0][]; .eligible == false)' "$tmp/admission.json" >/dev/null
 }
 
@@ -624,7 +633,7 @@ claimed_by_app() {
 }
 
 source_case() {
-  local name=$1 filter=$2 check=$3 mode=${4:-critical} wanted=${5:-} source=${6:-$tmp/source.json}
+  local name=$1 filter=$2 check=$3 mode=${4:-critical} wanted=${5:-} source=${6:-$tmp/source.json} hook_wanted= reason=
   fresh
   jq -cS "$filter" "$source" >"$tmp/mutated.json" || { bad "$name" "mutation failed"; return; }
   claimed_by_app "$tmp/mutated.json" 7
@@ -635,13 +644,16 @@ source_case() {
     "$b/provenance-issue.json" >"$d/provenance-issue.json"
   case $mode in
     critical) echo '[[{"filename":"gate/Main.lean"}]]' >"$d/files-7.json" ;;
-    label) echo '[[{"filename":"ordinary.txt"}]]' >"$d/files-7.json" ;;
+    label)
+      echo '[[{"filename":"ordinary.txt"}]]' >"$d/files-7.json"
+      hook_wanted=false
+      reason=owner-label-recheck-required ;;
     rule)
       jq '.[0][0].labels = []' "$b/open.json" >"$d/open.json"
       echo '[[{"filename":"plan/rule.md"}]]' >"$d/files-7.json" ;;
   esac
   if snap && jq -e "$check" "$tmp/snap.json" >/dev/null &&
-      native_hook_matches "$wanted"; then
+      native_hook_matches "$wanted" "$hook_wanted" "$reason"; then
     ok "$name"
     cp "$tmp/snap.json" "$tmp/v2-snap.json"
     cp "$tmp/candidates.json" "$tmp/v2-candidates.json"
@@ -650,7 +662,7 @@ source_case() {
       '.body = $dash + "\n\n<!-- mitos-provenance:v1 -->\n\u0060\u0060\u0060json\n" +
         ($raw | rtrimstr("\n")) + "\n\u0060\u0060\u0060\n<!-- /mitos-provenance:v1 -->"' \
       "$b/provenance-issue.json" >"$d/provenance-issue.json"
-    if snap && cmp -s "$tmp/snap.json" "$tmp/v2-snap.json" && native_hook_matches "$wanted" &&
+    if snap && cmp -s "$tmp/snap.json" "$tmp/v2-snap.json" && native_hook_matches "$wanted" "$hook_wanted" "$reason" &&
         cmp -s "$tmp/candidates.json" "$tmp/v2-candidates.json" &&
         cmp -s "$tmp/admission.json" "$tmp/v2-admission.json"; then
       ok "$name: legacy and v2 preserve exact snapshot facts and native admission"
@@ -823,6 +835,7 @@ sonnet_files_case "a file renamed out of gate still requires critical verificati
 carry_case() {
   local name=$1 actor=$2 expected=$3
   fresh
+  protected_files 7
   jq --arg h "$replay" '.[0][0].head.sha = $h' "$b/open.json" >"$d/open.json"
   jq --arg h "$replay" '.[0].check_runs[0].head_sha = $h' "$b/checks-7.json" >"$d/checks-7.json"
   jq --arg before "$p1" --arg after "$replay" --arg actor "$actor" \
@@ -914,6 +927,7 @@ outside_case "a claude pull request with no record author holds: author-unrecord
 refused_source() {
   local name=$1 raw=$2 native=${3:-} status=0
   fresh
+  if [ "$native" = native ]; then protected_files 7 8 9; fi
   # shellcheck disable=SC2016
   jq --arg body "$(dash_body)$(printf '\n\n<!-- mitos-provenance:v1 -->\n```json\n%s\n```\n<!-- /mitos-provenance:v1 -->' "$raw")" \
     '.body = $body' "$b/provenance-issue.json" >"$d/provenance-issue.json"
