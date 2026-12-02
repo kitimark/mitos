@@ -256,11 +256,12 @@ an agent lists go in its report to the root, not in a post. The routes are in **
   Give the PR its merged line (see Catch-ups go on the item) and tell the user once, in one line.
 - A merge command in a catch-up is the one on `pr-state.sh`'s `merge-ready #N` line. The hook
   shows up to ten rows and checks same-repository PRs regardless of who opened them. An absent
-  row supplies no merge command. Ordinary queue eligibility grants no manual merge authority. For a PR beyond the display limit, use
-  the existing protected catch-up procedure only after the same exact-head route check confirms
-  protected status. Verify the first three conditions over REST on that head and confirm the PR
-  is not a draft before giving the owner the head-pinned command. If the route or any check is
-  unavailable, hold. The paths the user keeps decide who merges. For a PR
+  row supplies no merge command. Ordinary queue eligibility grants no manual merge authority.
+  For a PR beyond the display limit, use the protected catch-up procedure only when the diff
+  at the verified head includes a protected path. A route that depends on the `spec-approved`
+  label requires a fresh workflow check. Verify the first three conditions over REST on that
+  head and confirm the PR is not a draft before giving the owner the head-pinned command.
+  If the route or any check is unavailable, hold. The paths the user keeps decide who merges. For a PR
   in a stack, use the `merge-async` command in **Stacks** (`references/stacks.md`) with that head. Each merge moves
   `main`. A PR behind `main` cannot merge, and the updater's rebase, which an agent asks for (`references/pr-owner.md`, PR
   owners carry their PR, step 1), gives it a new head, so a command pinned to the old head fails
