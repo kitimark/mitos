@@ -1745,19 +1745,11 @@ theorem noOvertaking : NoOvertaking := by
     omega
 
 theorem nodup_filterMap_said : ∀ {ws : List Word} {f : Word → Option Nat},
-    (∀ w s, f w = some s → s = w.said) → (ws.map Word.said).Nodup → (ws.filterMap f).Nodup
-  | [], _, _, _ => List.nodup_nil
-  | w :: ws, f, hf, hn => by
-    simp only [List.map_cons, List.nodup_cons, List.mem_map, not_exists, not_and] at hn
-    obtain ⟨hw, hn⟩ := hn
-    have ih := nodup_filterMap_said hf hn
-    cases h : f w with
-    | none => simp only [List.filterMap_cons, h]; exact ih
-    | some s =>
-      simp only [List.filterMap_cons, h]
-      refine List.nodup_cons.2 ⟨fun hs => ?_, ih⟩
-      obtain ⟨v, hv, hfv⟩ := List.mem_filterMap.1 hs
-      exact hw v hv ((hf v s hfv).symm.trans (hf w s h))
+    (∀ w s, f w = some s → s = w.said) → (ws.map Word.said).Nodup → (ws.filterMap f).Nodup := by
+  intro ws f hf hn
+  refine (List.pairwise_map.mp hn).filterMap f ?_
+  intro w v distinct s hs t ht
+  simpa only [hf w s hs, hf v t ht] using distinct
 
 theorem place_mem (o : Obs) (m : Mark) :
     place o m = m.said ∨ ∃ w, Word.ownerLand w ∈ o.words ∧ place o m = w.said := by

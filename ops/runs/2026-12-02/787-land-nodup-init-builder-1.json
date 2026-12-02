@@ -1,0 +1,1 @@
+{"task":"787-land-nodup-init","role":"builder","model":"unknown","attempt":1,"iterations":1,"wall_min":11,"tokens":null,"errors_by_kind":{},"lint_hits":[],"escalations":[],"outcome":"in-review","note":"Replaced the Land proof's list induction with Lean Init lemmas. The theorem and its caller have the same axiom dependencies as main."}
