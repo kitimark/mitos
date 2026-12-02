@@ -213,6 +213,18 @@ while read -r n sha; do
 done <"$dir/heads"
 if [ "$need_legacy" = true ]; then fetch dash "repos/$repo/issues/$provenance_issue" & fi
 if [ -s "$dir/ordinary" ]; then
+  fetch protection "repos/$repo/branches/main/protection" &
+  fetch_all_pages stacks "repos/$repo/stacks?per_page=100" &
+  while read -r n sha; do
+    branch=$(jq -er '.head.ref | strings' "$dir/review-after-$n.json" 2>/dev/null) || continue
+    ref_uri=$(jq -rn --arg ref "refs/heads/$branch" '$ref | @uri')
+    fetch_all_pages "activity-$n" "repos/$repo/activity?ref=$ref_uri&direction=desc&per_page=100" &
+  done <"$dir/ordinary"
+  if git -C "$proj" --no-replace-objects cat-file blob "$main_sha:gate/read-ordinary-ci.sh" >"$reader/ordinary-ci.sh" 2>/dev/null; then
+    while read -r n sha; do
+      bounded 3 bash "$reader/ordinary-ci.sh" "$repo" "$n" "$sha" "$dir" >/dev/null 2>&1 &
+    done <"$dir/ordinary"
+  fi
   for variable in LAND_RECEIPT_BOT_ID LAND_OWNER_APP_SLUG LAND_OWNER_APP_ID; do
     fetch "$variable" "repos/$repo/actions/variables/$variable" --hostname github.com &
   done
@@ -235,6 +247,7 @@ if [ -s "$dir/ordinary" ]; then
           >"$dir/review-observed-$n.part" 2>/dev/null &&
         mv "$dir/review-observed-$n.part" "$dir/review-observed-$n.json") &
     done <"$dir/ordinary"
+    wait
   fi
 fi
 if [ -z "$provenance_hold" ]; then provenance_read candidates || :; fi
@@ -250,7 +263,9 @@ while read -r n sha; do
     fetch_all_pages "thread-rc-$n" "repos/$repo/pulls/$n/comments?per_page=100" &
     fetch_all_pages "thread-rv-$n" "repos/$repo/pulls/$n/reviews?per_page=100" &
     ref=$(jq -r --argjson n "$n" '.[] | select(.number == $n) | .head.ref // empty | select(type == "string")' "$dir/open.json" 2>/dev/null)
-    if [ -n "$ref" ]; then
+    if [ -s "$dir/activity-$n.json" ]; then
+      :
+    elif [ -n "$ref" ]; then
       ref_uri=$(jq -rn --arg ref "refs/heads/$ref" '$ref | @uri')
       fetch_all_pages "activity-$n" "repos/$repo/activity?ref=$ref_uri&direction=desc&per_page=100" &
     else
@@ -362,6 +377,11 @@ while read -r n sha; do
         | (map(select(.agent) | .t) | max) as $f
         | [.[] | select((.agent | not) and ($f == null or .t > $f)) | .id] | unique' 2>/dev/null) || full_thread_unanswered='"?"'
       [ -n "$full_thread_unanswered" ] || full_thread_unanswered='"?"'
+      if jq -e --arg n "$n" '.[$n].eligible and .[$n].reason == "ordinary-ready"' <<<"$provenance" >/dev/null 2>&1; then
+        full_thread_unanswered=$(jq -ce --slurpfile source "$dir/review-observed-$n.json" '
+          $source[0].owner.id as $original | if type == "array" then map(select(. != $original)) else . end' \
+          <<<"$full_thread_unanswered") || full_thread_unanswered='"?"'
+      fi
     fi
   fi
   jq -cn --argjson n "$n" --arg sha "$sha" --arg gate "$gate" --arg user_kept "$user_kept" --arg mergeable "$mergeable" --argjson full_thread_unanswered "$full_thread_unanswered" \
@@ -449,7 +469,9 @@ out=$(jq -n -r --arg now "$now" --arg cutoff "$cutoff" --argjson pp "$closed_pp"
        if $r == null then ""
        else " gate=\($e.gate) provenance=\($r.reason) owner-unanswered=\($r.u) user-kept=\($e.user_kept)\(if $r.cf != null then " conflict=\($r.cf)" else "" end)\(if $r.hold != null then " merge-hold=\($r.hold)" else "" end)" end)",
      (if $r != null and $r.eligible == true and $r.hold == null and $e.gate == "success" and $r.u == "-" and $r.cf == null and $e.mergeable == "clean" and (.draft | not) then
-        "merge-ready #\($n), \(if $e.user_kept == "no" then "an agent merges" elif $e.user_kept == "yes" then "the user merges (it touches a path the user keeps)" else "the user merges (its files could not be read)" end): gh api -X PUT repos/\($repo)/pulls/\($n)/merge -f merge_method=rebase -f sha=\($e.sha)"
+        if $r.reason == "ordinary-ready" then
+          "queue-eligible #\($n), Land rechecks the queue and the owner approval before merging"
+        else "merge-ready #\($n), \(if $e.user_kept == "no" then "an agent merges" elif $e.user_kept == "yes" then "the user merges (it touches a path the user keeps)" else "the user merges (its files could not be read)" end): gh api -X PUT repos/\($repo)/pulls/\($n)/merge -f merge_method=rebase -f sha=\($e.sha)" end
       else empty end)
    end),
   (if ($op | length) > 10 then "open PRs: more than 10, the rest are not listed" else empty end),

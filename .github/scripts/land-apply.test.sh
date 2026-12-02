@@ -473,6 +473,16 @@ one_put
 finish the-required-spec-label-is-read-again
 
 start
+for label_plan in "$merge_plan" "$rerun_plan" "$push_plan"; do
+  prepare "route-label-removed-$(jq -r .kind <<<"$label_plan")"
+  original_head=$(jq -r '.head // .expect' <<<"$label_plan")
+  change pr ".labels=[] | .head.sha=\"$original_head\""
+  run LAND_PLAN="$(jq -c '. + {requiresLabel:true}' <<<"$label_plan")"
+  stopped label
+done
+finish removal-of-the-label-that-selected-protected-policy-stops-the-write
+
+start
 for status in 405 409; do
   prepare "refused-$status"
   run STUB_MERGE="$status"

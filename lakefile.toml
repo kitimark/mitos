@@ -29,3 +29,8 @@ srcDir = "gate/vendor/l4yaml"
 roots = ["L4YAML.Parser.Composition"]
 globs = ["L4YAML.+"]
 leanOptions = { autoImplicit = false }
+
+[[lean_exe]]
+name = "mitos-ordinary-test"
+srcDir = "gate"
+root = "OrdinaryReaderTest"

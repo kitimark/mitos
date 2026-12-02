@@ -172,6 +172,7 @@ while IFS=$'\t' read -r n sha ref; do
   case $route in
     protected) need_legacy=true ;;
     ordinary)
+      timeout -k 5 120 bash "$gate_dir/read-ordinary-ci.sh" "$repo" "$n" "$sha" "$out" 2>/dev/null || :
       if timeout -k 5 120 python3 -IB "$gate_dir/land_current_review.py" "$repo" "$n" "$sha" "$main" \
         >"$out/review-observed-$n.part" 2>/dev/null; then
         mv -- "$out/review-observed-$n.part" "$out/review-observed-$n.json"

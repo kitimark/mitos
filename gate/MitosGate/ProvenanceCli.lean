@@ -62,7 +62,7 @@ private def finalValue (dir : System.FilePath) (owner : String) (main : Sha) (p 
   return value p.head true eligible (if eligible then "provenance-ready" else "provenance-incomplete")
 
 private def run (dir : System.FilePath) (repo owner : String) (main : Sha)
-    (candidates : Bool) : IO UInt32 := do
+    (candidates : Bool) (authority : ReviewAdmission.Authority) : IO UInt32 := do
   let some all := (← read dir "open").bind arr | return 1
   unless all.length ≤ 11 && Speech.isSha main.toList do return 1
   let mut out := []
@@ -75,9 +75,36 @@ private def run (dir : System.FilePath) (repo owner : String) (main : Sha)
     if out.any (fun row : String × Json => row.1 == key) then return 1
     let route ← SnapshotCli.reviewRoute dir repo p.number p.head main
     let v ← match route with
-      | .ordinary .. => do
-        let why ← SnapshotCli.reviewHold dir repo p main
-        pure (value p.head false false why.name)
+      | .ordinary paths => do
+        let some p ← SnapshotCli.reviewedPull dir p | pure (value p.head false false Snapshot.ReviewHold.route.name)
+        match ← SnapshotCli.ordinaryAdmission authority dir repo p main with
+        | .error why => pure (value p.head false false why.name)
+        | .ok pin =>
+          if candidates then pure (value p.head true false "source-pending") else do
+            let reviews := (← read dir s!"thread-rv-{p.number}").bind SnapshotCli.reviewsOf
+            let reviewComments := (← read dir s!"thread-rc-{p.number}").bind SnapshotCli.reviewCommentsOf
+            let r : Snapshot.Reads := {
+              comments := (← read dir s!"thread-ic-{p.number}").bind SnapshotCli.commentsOf
+              reviewComments := do Snapshot.submittedPosts (← reviews) (← reviewComments)
+              reviews, files := some paths
+              activity := (← read dir s!"activity-{p.number}").bind SnapshotCli.activityOf
+              checks := (← read dir s!"ordinary-checks-{p.number}").bind SnapshotCli.checksOf }
+            let g : Snapshot.Global := {
+              repo, owner, issueRead := false
+              protection := (← read dir "protection").bind SnapshotCli.protectionOf
+              stacked := (← read dir "stacks").bind SnapshotCli.stacksOf}
+            let mark : Land.Mark := ⟨2 * pin.frozen.ownerComment.val, pin.frozen.head.val, false⟩
+            let current ← SnapshotCli.git #["--no-lazy-fetch", "--no-replace-objects", "merge-base", "--is-ancestor", main, p.head]
+            let replay := current.1 == 1 && p.head == mark.about && pin.handoff.reviewedBase != main
+            let ci ← SnapshotCli.ordinaryCi dir repo p main
+            let why ← if !SnapshotCli.ordinaryProtection g then pure Snapshot.ReviewHold.protections.name
+              else if !(ci || (replay && (← SnapshotCli.ordinaryCi dir repo p pin.handoff.reviewedBase))) then
+                pure Snapshot.ReviewHold.ci.name
+              else if !Snapshot.updatable g p || !SnapshotCli.ordinaryRest g p r mark then
+                pure "ordinary-controls-pending"
+              else if replay then pure "awaiting-replay"
+              else if current.1 != 0 then pure "ordinary-controls-pending" else pure "ordinary-ready"
+            pure (value p.head true (why == "ordinary-ready") why)
       | .unavailable => pure (value p.head false false Snapshot.ReviewHold.route.name)
       | .legacy paths labels count => do
         if SnapshotCli.login "user" raw != some owner then
@@ -99,14 +126,15 @@ private def run (dir : System.FilePath) (repo owner : String) (main : Sha)
   IO.println (Json.mkObj out.reverse).compress
   return 0
 
-def cli (args : List String) (usage : String) : IO UInt32 := do
+def cli (args : List String) (usage : String)
+    (authority : ReviewAdmission.Authority := ReviewAdmission.unavailable) : IO UInt32 := do
   match args with
-  | ["candidates", dir, repo, owner, main] => run dir repo owner main true
+  | ["candidates", dir, repo, owner, main] => run dir repo owner main true authority
   | ["candidates", dir, repo, owner] =>
     let some j ← read dir "main" | return 1
     let some main := (field "commit" j).bind (str "sha") | return 1
-    run dir repo owner main true
-  | ["hook", dir, repo, owner, main] => run dir repo owner main false
+    run dir repo owner main true authority
+  | ["hook", dir, repo, owner, main] => run dir repo owner main false authority
   | ["render", repo, file] =>
     let payload := (← IO.FS.readFile file).trimAscii.toString
     let .ok j := Json.parse payload | do

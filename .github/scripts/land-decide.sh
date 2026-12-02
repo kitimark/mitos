@@ -4,6 +4,8 @@
 set -u
 
 die() { printf 'land-decide: %s\n' "$1" >&2; exit 2; }
+read_only=false
+if [ "${1:-}" = --read-only ]; then read_only=true; shift; fi
 [ $# = 3 ] || die "usage: land-decide.sh <owner/name> <provenance-issue> <dir>"
 repo=$1 issue=$2 out=$3
 gate=${MITOS_GATE:-.lake/build/bin/mitos-gate}
@@ -105,6 +107,7 @@ jq -c --argjson head "$head" --argjson trees "$trees" --slurpfile decision "$out
   '$head + {outcome: {kind: "decided", snapshot: ., decision: $decision[0], trees: $trees,
     notes: $notes}}' "$out/snapshot.json" >"$out/record.json" || unwritten
 cat "$out/decision.json" "$out/snapshot.err"
+if [ "$read_only" = true ]; then exit 0; fi
 
 closes_of() {
   local d=$out/closes n got decided
@@ -152,6 +155,9 @@ written_plan() {
           and (.id | id) and (.run_attempt | id)) | $p + {run: .id, attempt: .run_attempt}' \
         "$out/reads/gate-run-$pr.json" 2>/dev/null) || return 1 ;;
   esac
+  if jq -e --argjson p "$pr" '(.protectedByLabel // []) | index($p) != null' "$out/snapshot.json" >/dev/null; then
+    plan=$(jq -ce '. + {requiresLabel:true}' <<<"$plan") || return 1
+  fi
   printf '%s\n' "$plan"
 }
 
@@ -164,6 +170,10 @@ handoff() {
   jq -e --argjson m "$merge" 'if .plan.kind == "merge"
     then $m != null and $m.pr == .plan.pr and $m.head == .plan.head else $m == null end' \
     "$out/decision.json" >/dev/null || return 1
+  if jq -e '.ordinary != null' "$out/decision.json" >/dev/null; then
+    [ -z "${GITHUB_OUTPUT:-}" ] || printf 'answers=%s\nplan=\n' "$answers" >>"$GITHUB_OUTPUT" || return 1
+    return 0
+  fi
   if [ "$merge" != null ]; then
     pr=$(jq -r .pr <<<"$merge") head=$(jq -r .head <<<"$merge") approval=$(jq -r .approval <<<"$merge")
     [[ $pr =~ ^[1-9][0-9]{0,6}$ && $head =~ ^[0-9a-f]{40}$ && $approval =~ ^[1-9][0-9]{0,19}$ ]] || return 1

@@ -6,8 +6,7 @@ table under the opening of `SKILL.md`). A section named without a file is in thi
 `SKILL.md`.
 
 The model, effort, author-claim and provenance admission rules below apply to the protected
-route. For an ordinary PR, Land records the shared PR-local hold reason and the hook displays
-it. A legacy verdict, outside author claim or green check cannot authorize ordinary admission.
+route. For an ordinary PR, Land checks the frozen PR-local review and owner approval. The hook shows the hold reason or eligibility for the queue. Land selects the queue front from the full snapshot. A legacy verdict, outside author claim or green check cannot authorize ordinary admission.
 
 - The root spawns a verifier at the head each PR owner reports, or at the head that follows its
   `/no-comments` pass (see `references/root.md`, Needs you means assigned to the user). The exception is a wording-only

@@ -463,11 +463,16 @@ abbrev M := ExceptT Message IO
 
 private def msg (s : String) : Message := Message.ofString s
 
-def git (args : Array String) : M ByteArray := do
+def objectEnv (objects : Option System.FilePath) : Array (String × Option String) :=
+  match objects with
+  | none => #[]
+  | some directory => #[("GIT_OBJECT_DIRECTORY", some directory.toString), ("GIT_NO_LAZY_FETCH", some "1")]
+
+def git (args : Array String) (objects : Option System.FilePath := none) : M ByteArray := do
   flushParentStdoutBeforeChild
   let child ← IO.Process.spawn {
     cmd := "git", args := (gitConfig.foldl (fun a c => a ++ #["-c", c]) #["--no-pager"]) ++ args
-    env := gitEnv, stdin := .null, stdout := .piped, stderr := .piped }
+    env := gitEnv ++ objectEnv objects, stdin := .null, stdout := .piped, stderr := .piped }
   let out ← IO.asTask child.stdout.readBinToEnd .dedicated
   let err ← child.stderr.readBinToEnd
   let code ← child.wait
@@ -492,10 +497,10 @@ def sha256Hex (b : ByteArray) : IO String := do
     throw <| IO.userError s!"sha256sum failed: {err}"
   return hex
 
-def resolve (rev : String) : M String := do
+def resolve (rev : String) (objects : Option System.FilePath := none) : M String := do
   if rev.isEmpty || rev.startsWith "-" then throw (quote rev ++ msg " is not a revision")
   let r : Except Message ByteArray ←
-    (ExceptT.run (git #["rev-parse", "--verify", "--quiet", rev ++ "^{commit}"]) : IO _)
+    (ExceptT.run (git #["rev-parse", "--verify", "--quiet", rev ++ "^{commit}"] objects) : IO _)
   match r with
   | .ok out => return trim (latin1 out)
   | .error _ => throw (quote rev ++ msg " is not a commit in this repository")
@@ -529,15 +534,15 @@ where
     | [] => [cur.reverse]
     | l :: ls => if kind l == .diffGit then cur.reverse :: go [l] ls else go (l :: cur) ls
 
-def blob (oid : String) : M String :=
-  return latin1 (← git #["cat-file", "blob", oid])
+def blob (oid : String) (objects : Option System.FilePath := none) : M String :=
+  return latin1 (← git #["cat-file", "blob", oid] objects)
 
 /-- The lines of the file a block's hunks apply to: none when the block adds the file, the line
 `--submodule=short` prints for a submodule, and the merge-base blob's lines otherwise. -/
-def baseLines (e : Entry) (blk : List String) : M (List String) := do
+def baseLines (e : Entry) (blk : List String) (objects : Option System.FilePath := none) : M (List String) := do
   if blk.any (·.startsWith "new file mode ") then return []
   if e.oldMode == "160000" then return [s!"Subproject commit {e.oldOid}"]
-  return splitLines (← blob e.oldOid)
+  return splitLines (← blob e.oldOid objects)
 
 structure Result where
   mergeBase : String
@@ -546,9 +551,10 @@ structure Result where
   runs : List RunFile
   id : String
 
-def compute (base head : String) : M Result := do
-  let b ← resolve base
-  let h ← resolve head
+def compute (base head : String) (objects : Option System.FilePath := none) : M Result := do
+  let b ← resolve base objects
+  let h ← resolve head objects
+  let git := fun args => ContentId.git args objects
   -- `git merge-base` exits 1 when there is none.
   let r : Except Message ByteArray ←
     (ExceptT.run (git #["merge-base", "--all", b, h]) : IO _)
@@ -573,7 +579,7 @@ def compute (base head : String) : M Result := do
       throw (msg "the diff and the --raw listing disagree at " ++ quote e.path)
     restFiles := restFiles + 1
     for blk in mine do
-      let fileBase ← if blk.any (kind · == .hunkHeader) then baseLines e blk else pure []
+      let fileBase ← if blk.any (kind · == .hunkHeader) then baseLines e blk objects else pure []
       match normalize fileBase blk with
       | some ls => rest := rest ++ ls.toArray
       | none => throw (msg "a hunk of " ++ quote e.path ++

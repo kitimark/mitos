@@ -208,6 +208,31 @@ class CurrentReview(unittest.TestCase):
                 self.assertIsNone(observed["owner"])
                 del self.archives[ident]
 
+    def test_reader_names_original_opening_and_publication_only_with_exact_current_status(self):
+        event = publication(22, 40, HEAD, "pass")
+        self.api.comments = [event["comment"]]
+        acct = REPOSITORY["owner"]
+        runner = Runner(REPO, REPO_ID, (acct["login"], acct["id"]), 111, REVISION)
+        saved = publication_capture(self.receipts, runner, self.api.opened, self.opening, event, self.api.post)
+        ident = self.archive(f"land-capture-{PR}-22", "capture.json", "issue_comment", saved)
+        observed = self.read()
+        opened = self.api.opened["pull_request"]
+        self.assertEqual(observed["opening"], {
+            "repository_id": REPO_ID, "pull_id": opened["id"], "artifact_id": self.opening,
+            "digest": "sha256:" + hashlib.sha256(self.archives[self.opening]).hexdigest(),
+            "created_at": opened["created_at"], "head": OLD})
+        status_id = saved["receipt_status"]["id"]
+        self.assertEqual(observed["publications"], [{"review_id": 22, "artifact_id": ident,
+            "digest": "sha256:" + hashlib.sha256(self.archives[ident]).hexdigest(), "status_id": status_id}])
+        self.assertIsNone(observed["owner"])
+        self.api.statuses[HEAD][0]["id"] += 1
+        observed = self.read()
+        self.assertEqual(observed["publications"], [])
+        self.assertEqual(observed["archive_retention"], "unknown")
+        self.api.statuses[HEAD][0]["id"] = status_id
+        self.api.comments.clear()
+        self.assertEqual(self.read()["publications"], [])
+
     def test_later_pass_is_insufficient_to_release_a_retained_hold(self):
         for number, second, outcome in [(22, 40, "hold"), (23, 41, "pass")]:
             event = publication(number, second, HEAD, outcome)
@@ -273,6 +298,7 @@ class CurrentReview(unittest.TestCase):
         ident = self.archive(name, "capture.json", "issue_comment", saved)
         self.assertEqual(self.read()["owner"], {"id": event["comment"]["id"], "body": "/land",
                          "created_at": event["comment"]["created_at"], "head_at_creation": HEAD,
+                         "artifact_id": ident, "digest": "sha256:" + hashlib.sha256(self.archives[ident]).hexdigest(),
                          "observed_prior_receipts": [], "receipt_retention": "matched", "observed_tip": HEAD,
                          "observed_legacy_heads": [{"head": HEAD, "statuses": []}, {"head": OLD, "statuses": []}]})
         self.assert_consumers_hold("creation-history-unavailable")

@@ -231,7 +231,11 @@ structure Folded where
   legacy : Array Ledger.Fact
   legacyUnread : Bool
 
-private def Folded.json (f : Folded) : Json :=
+def Folded.beforeOwner (f : Folded) (id : Nat) : Folded :=
+  { f with reviews := f.reviews.filter (·.id < id), unreceipted := f.unreceipted.filter (· < id),
+           legacy := f.legacy.filter (·.said < id) }
+
+def Folded.json (f : Folded) : Json :=
   let reviews := f.reviews.map fun row =>
     let r := row.receipt
     Json.mkObj [

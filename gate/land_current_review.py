@@ -127,7 +127,7 @@ def captures(receipts, number):
     raise EvidenceUnavailable("artifact listing exceeds bound")
 
 
-def publication_floor(receipts, opened, saved, fresh):
+def publication_readback(receipts, opened, saved, fresh, evidence, retain):
     original = saved["event"]["comment"]
     status = saved["receipt_status"]
     url = status["url"]
@@ -144,27 +144,27 @@ def publication_floor(receipts, opened, saved, fresh):
             and row["review_id"] == original["id"] and row["publication"] is not None
             and any(receipt_fact(seen) == receipt_fact(row) for seen in fold["reviews"]), "unmatched saved publication")
     if row["result"] in ("fail", "hold"):
-        return row["result"]
-    if fresh is not None and any(receipt_fact(seen) == receipt_fact(row) for seen in fresh["reviews"]):
-        return "matched"
-    return "unknown"
+        retain(row["result"])
+    if fresh is None or row not in fresh["reviews"]:
+        retain("unknown")
+        return None
+    statuses = [seen for bucket in evidence["heads"] if bucket["head"] == head for seen in bucket["statuses"]
+                if seen.get("creator") == status["creator"] and seen.get("target_url") == status["target_url"]
+                and seen["context"].startswith("mitos/review/")]
+    if statuses != [status]:
+        retain("unknown")
+        return None
+    return positive_id(status["id"])
 
 
-def read_capture(receipts, opened, opening_id, ident, comment_id, owner, owner_app, read_zip, fresh, retain):
-    name, saved = archived_capture(receipts, ident, "capture.json", "issue_comment", INPUT_LIMIT, read_zip)
+def read_capture(receipts, opened, opening_id, ident, comment_id, read_zip):
+    name, saved, digest = archived_capture(receipts, ident, "capture.json", "issue_comment", INPUT_LIMIT, read_zip)
     event = saved["event"]
     require(name == f"land-capture-{opened.number}-{comment_id}" and type(saved["version"]) is int
             and saved["version"] == 1 and positive_id(saved["opening_artifact_id"]) == opening_id
             and receipts.publication_id(opened, event) == comment_id, "wrong capture coordinates")
     require(isinstance(event["comment"]["body"], str), "invalid capture body")
-    if event["comment"]["body"].startswith("~~~mitos-review\n"):
-        retain(publication_floor(receipts, opened, saved, fresh))
-        return None
-    require(owner_app is not None, "owner channel unavailable")
-    original = owner_original(receipts, opened, event, owner, owner_app)
-    require(SHA.fullmatch(saved["head_at_creation"]) and saved["head_at_creation"] != "0" * 40
-            and saved["review_history_at_creation"] is None, "unverified owner capture")
-    return original, saved
+    return saved, digest
 
 
 def check_archive(receipts, opened, saved, original, fresh, retain):
@@ -211,6 +211,7 @@ def owner_observations(receipts, opened, opening_id, evidence, owner, owner_app,
     processed = 0
     visited = set()
     repeated = set()
+    publications = []
     remaining = ZIP_BUDGET
 
     def retain(result):
@@ -260,17 +261,24 @@ def owner_observations(receipts, opened, opening_id, evidence, owner, owner_app,
                 retain("unknown")
             visited.add(comment_id)
             try:
-                entry = read_capture(receipts, opened, opening_id, ident, comment_id, owner, owner_app,
-                                     budgeted_zip, fresh, retain)
-                if entry is None:
+                saved, digest = read_capture(receipts, opened, opening_id, ident, comment_id, budgeted_zip)
+                event = saved["event"]
+                if event["comment"]["body"].startswith("~~~mitos-review\n"):
+                    status_id = publication_readback(receipts, opened, saved, fresh, evidence, retain)
+                    if status_id is not None:
+                        publications.append({"review_id": comment_id, "artifact_id": ident, "digest": digest,
+                                             "status_id": status_id})
                     continue
-                original, saved = entry
+                require(owner_app is not None, "owner channel unavailable")
+                original = owner_original(receipts, opened, event, owner, owner_app)
+                require(SHA.fullmatch(saved["head_at_creation"]) and saved["head_at_creation"] != "0" * 40
+                        and saved["review_history_at_creation"] is None, "unverified owner capture")
                 stamps[comment_id] = original["created_at"]
                 if latest is None or comment_id > latest["id"]:
                     latest = original
                 observed = check_archive(receipts, opened, saved, original, fresh, retain)
                 if current is not None and current["id"] == comment_id and same_owner_copy(current, original):
-                    active = observed
+                    active = dict(observed, artifact_id=ident, digest=digest)
             except UNAVAILABLE:
                 retain("unknown")
     except (ArchiveDeadline, *UNAVAILABLE):
@@ -288,7 +296,7 @@ def owner_observations(receipts, opened, opening_id, evidence, owner, owner_app,
     if latest is not None and (active is None or active["id"] < latest["id"]):
         active = None
         retain("hold" if latest["body"] == "/hold" else "unknown")
-    return active, floor, fresh
+    return active, floor, fresh, sorted(publications, key=lambda p: p["review_id"])
 
 
 def bounded_observation(observed, fresh, confirmed):
@@ -300,6 +308,7 @@ def bounded_observation(observed, fresh, confirmed):
     floor = "hold" if owner is not None and owner["body"] == "/hold" else "unknown"
     observed["archive_retention"] = max(observed["archive_retention"], floor, key=FLOORS.index)
     observed["owner"] = None
+    observed["publications"] = []
     if confirmed:
         data = encode(observed)
         if len(data) <= INPUT_LIMIT:
@@ -324,8 +333,7 @@ def bounded_observation(observed, fresh, confirmed):
 def observe(receipts, owner, number, head, base, owner_app, read_zip, deadline):
     expected = f"land-opening-{number}"
     ident = artifact_id(receipts, expected)
-    name, saved = archived_capture(receipts, ident, OPENING_FILE, "pull_request_target",
-                                   OPENING_LIMIT, read_zip)
+    name, saved, digest = archived_capture(receipts, ident, OPENING_FILE, "pull_request_target", OPENING_LIMIT, read_zip)
     opening = saved["event"]
     opened = receipts.opening(opening)
     require(name == expected and opened.number == number and account(opening["repository"]["owner"]) == owner,
@@ -340,8 +348,8 @@ def observe(receipts, owner, number, head, base, owner_app, read_zip, deadline):
     require(current["state"] == "open" and Pull.read(current).binding() == opened.binding()
             and current["head"]["sha"] == head and current["base"]["ref"] == "main" and current["base"]["sha"] == base,
             "requested pull head or base moved")
-    owner_comment, floor, fresh = owner_observations(receipts, opened, ident, evidence, owner, owner_app, read_zip,
-                                                     deadline)
+    owner_comment, floor, fresh, publications = owner_observations(
+        receipts, opened, ident, evidence, owner, owner_app, read_zip, deadline)
     try:
         confirmed = receipts.object_at(f"/repos/{receipts.repository}/pulls/{number}")
         matches = (confirmed["state"] == "open" and Pull.read(confirmed) == Pull.read(current)
@@ -350,7 +358,10 @@ def observe(receipts, owner, number, head, base, owner_app, read_zip, deadline):
         matches = None
     require(matches is not False, "requested pull moved during readback")
     observed = {"v": 1, "repo": receipts.repository, "pr": number, "head": head, "base": base,
-                "bot_id": receipts.bot_id, "evidence": evidence, "owner": owner_comment, "archive_retention": floor}
+                "opening": {"repository_id": receipts.repository_id, "pull_id": opened.identity, "artifact_id": ident,
+                            "digest": digest, "created_at": opening["pull_request"]["created_at"], "head": opened.head},
+                "bot_id": receipts.bot_id, "evidence": evidence, "owner": owner_comment, "archive_retention": floor,
+                "publications": publications}
     return bounded_observation(observed, fresh, matches is True)
 
 

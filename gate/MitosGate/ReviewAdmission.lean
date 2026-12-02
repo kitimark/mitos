@@ -120,24 +120,30 @@ def bind (owner : Option (AuthenticatedOwnerCommand pull)) (capture : AtCreation
     let some selected := original.receipts.find? (·.reviewId == binding.reviewId.val) | throw .boundReviewUnavailable
     return ⟨binding, selected.receipt, original.action⟩
 
-def check (binding : Frozen pull) (current : Current pull) : Except Blocker Unit :=
-  let rows := history pull current.base current.head current.history current.participants
+def recheck (binding : Frozen pull) (reviewBase currentHead : ReviewedHead)
+    (activeOwner : Option (AuthenticatedOwnerCommand pull)) (folded : Option ReviewCli.Folded)
+    (participants : Option (DiffParticipants pull)) (coverage : Option StandingAdverse) : Except Blocker Unit :=
+  let rows := history pull reviewBase binding.head folded participants
   let selected := do
-    let folded ← current.history
-    let row ← folded.reviews.find? (·.id == binding.reviewId.val)
+    let f ← folded
+    let row ← f.reviews.find? (·.id == binding.reviewId.val)
     unless row.receipt == binding.receipt do none
     (← rows).find? (·.reviewId == binding.reviewId)
-  let floor := current.history.bind fun f =>
-    if f.repo == pull.repo && f.pr == pull.number && f.heads[0]? == some current.head.val then
+  let floor := folded.bind fun f =>
+    if f.repo == pull.repo && f.pr == pull.number && f.heads[0]? == some currentHead.val then
       retained f
     else some .unknownStanding
-  let standing := match floor, current.migrationCoverage with
+  let standing := match floor, coverage with
     | some .standingFail, _ | _, some .fail => .fail
     | some .standingHold, _ | _, some .hold => .hold
     | none, some .clear => if rows.isSome then .clear else .unknown
     | _, _ => .unknown
-  let active := (current.activeOwner.filter (· == binding.owner)).map (·.commentId)
-  OwnerReview.check binding.toBinding ⟨current.head, active, selected, standing,
-    current.protectionsClear, current.exactHeadCiGreen⟩
+  let active := (activeOwner.filter (· == binding.owner)).map (·.commentId)
+  OwnerReview.checkReview binding.toBinding active selected standing
+
+def check (binding : Frozen pull) (current : Current pull) : Except Blocker Unit := do
+  if current.head != binding.head then throw .staleHead
+  recheck binding current.base current.head current.activeOwner current.history current.participants current.migrationCoverage
+  checkGates current.protectionsClear current.exactHeadCiGreen
 
 end MitosGate.ReviewAdmission

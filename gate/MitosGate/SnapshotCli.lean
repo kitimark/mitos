@@ -3,7 +3,7 @@ import MitosGate.Snapshot
 import MitosGate.SpeechCli
 import MitosGate.ContentId
 import MitosGate.Provenance.Outside
-import MitosGate.ReviewAdmission
+import MitosGate.ReviewAdmission.Ordinary
 
 /-!
 # `mitos-gate snapshot`: what GitHub said, as one `land` snapshot
@@ -281,6 +281,11 @@ def reviewRoute (dir : System.FilePath) (repo : String) (number : Nat) (head mai
     (dir / s!"review-files-{number}.json") (dir / s!"review-after-{number}.json")
     (dir / s!"review-compare-{number}.json")
 
+def reviewedPull (dir : System.FilePath) (p : Pull) : IO (Option Pull) := do
+  let some j ← load dir s!"review-after-{p.number}" | return none
+  unless bool "merged" j == some false do return none
+  return (pull j).filter (fun current => current.number == p.number && current.head == p.head)
+
 def routeCli (args : List String) : IO UInt32 := do
   let [repo, n, head, main, before, files, after, compare] := args | return 2
   let some number := n.toNat? | return 2
@@ -292,28 +297,32 @@ private def fullHead (sha : String) : Option OwnerReview.ReviewedHead :=
     if sha.all (· == '0') then none else some ⟨sha, valid⟩
   else none
 
-private def capturedOwner (pull : OwnerReview.Pull) (current : Sha) (j : Json) : Option ReviewHold := do
-  let number ← nat "id" j
-  let ownerId ← if pos : 0 < number then some (⟨number, pos⟩ : OwnerReview.CommentId) else none
-  let created ← (str "created_at" j).bind (Speech.stamp? ·.toList)
+def ownerAction (pull : OwnerReview.Pull) (j : Json) :
+    Option (OwnerReview.AuthenticatedOwnerCommand pull × OwnerReview.ReviewedHead) := do
+  let id ← nat "id" j
+  let ownerId ← if h : 0 < id then some (⟨id, h⟩ : OwnerReview.CommentId) else none
+  let created ← stamp "created_at" j
   let observed ← (str "head_at_creation" j).bind fullHead
-  let body ← str "body" j
-  if body == "/hold" then return .ownerHold
-  let (command, target) ← match body.splitOn " " with
-    | ["/land"] => some (OwnerReview.Command.bare, observed)
+  let command ← match (← str "body" j).splitOn " " with
+    | ["/land"] => some OwnerReview.Command.bare
     | ["/land", named, review] => do
-      let atHead ← fullHead named
+      let target ← fullHead named
       let n ← review.toNat?
       unless toString n == review do none
-      if valid : 0 < n then some (.explicit atHead ⟨n, valid⟩, atHead) else none
+      if h : 0 < n then some (.explicit target ⟨n, h⟩) else none
     | _ => none
-  let owner : OwnerReview.AuthenticatedOwnerCommand pull := ⟨ownerId, created, command⟩
-  let capture : ReviewAdmission.AtCreation pull :=
-    ⟨ownerId, .allowed, some observed, none, none⟩
-  match ReviewAdmission.bind (some owner) capture with
-  | .error .incompleteHistory =>
-    return if target.val == current then .creationHistory else .staleHead
-  | _ => none
+  return (⟨ownerId, created, command⟩, observed)
+
+private def ownerStop (pull : OwnerReview.Pull) (current : Sha) (j : Json) : Option ReviewHold := do
+  if str "body" j == some "/hold" then
+    unless (nat "id" j).any (0 < ·) && (stamp "created_at" j).isSome &&
+        ((str "head_at_creation" j).bind fullHead).isSome do none
+    return .ownerHold
+  let (owner, observed) ← ownerAction pull j
+  let target := match owner.command with
+    | .bare => observed
+    | .explicit head _ => head
+  return if target.val == current then .creationHistory else .staleHead
 
 private def archivedLegacy (repo : String) (pr botId : Nat) (owner : Json) :
     IO (Option OwnerReview.Blocker) := do
@@ -346,34 +355,25 @@ def archiveFloorCli (args : List String) : IO UInt32 := do
   IO.println (Json.str floor).compress
   return 0
 
-def reviewHold (dir : System.FilePath) (repo : String) (p : Pull) (main : Sha) : IO ReviewHold := do
-  let some j ← load dir s!"review-observed-{p.number}" | return .history
-  unless nat "v" j == some 1 && nat "pr" j == some p.number && str "repo" j == some repo &&
-      str "head" j == some p.head && str "base" j == some main do return .history
-  let some id := (nat "bot_id" j).filter (0 < ·) | return .history
-  let ownerJ := field "owner" j
-  let owner := ownerJ.bind (capturedOwner ⟨repo, p.number⟩ p.head)
-  let earlier := str "archive_retention" j
-  let old ← match owner, ownerJ with
-    | some _, some original => archivedLegacy repo p.number id original
-    | _, _ => pure none
-  let archived := if owner.isSome then ownerJ.bind (str "receipt_retention") else none
-  let current ← match field "evidence" j with
-    | some evidence => do
-      let result ← (ReviewCli.fold repo p.number id evidence).run
-      pure (result.toOption.filter (fun f => f.heads[0]? == some p.head))
-    | none => pure none
-  let floor := current.bind (ReviewAdmission.retained ·)
-  if floor == some .standingFail || old == some .standingFail || archived == some "fail" ||
-      earlier == some "fail" then return .fail
-  if owner == some .ownerHold then return .ownerHold
-  if floor == some .standingHold || old == some .standingHold || archived == some "hold" ||
-      earlier == some "hold" then return .hold
-  let some folded := current | return .history
-  if earlier != some "matched" || floor.isSome || old.isSome ||
-      (owner.isSome && archived != some "matched") then return .history
-  unless folded.unreceipted.isEmpty do return .pendingReceipt
-  return owner.getD .ownerCapture
+private def holdReason : OwnerReview.Blocker → ReviewHold
+  | .standingFail => .fail
+  | .standingHold => .hold
+  | .unknownStanding => .lineage
+  | .noEligibleReview | .unresolvedReview => .independence
+  | .ambiguousReview => .ambiguousReview
+  | .boundReviewUnavailable => .reviewUnavailable
+  | .staleHead => .staleHead
+  | .inactiveOwnerCommand | .missingOwnerAuthentication | .wrongCreationEvent => .ownerCapture
+  | _ => .creationHistory
+
+private def archivedPrior (f : ReviewCli.Folded) (ownerId : Nat) (atHead : Sha) (j : Json) : Bool :=
+  let expected := ((f.reviews.filter fun row => row.id < ownerId && row.receipt.head == atHead).map fun row =>
+    let r := row.receipt
+    Json.mkObj [("review_id", .num row.id), ("order", .num row.id), ("head", .str r.head),
+      ("declared_reviewer", .str r.reviewer), ("result", .str r.result),
+      ("created", .num r.created), ("publisher_id", .num r.publisher_id), ("body_sha256", .str r.body_sha256),
+      ("url", .str (Ledger.target f.repo f.pr row.id))])
+  field "observed_prior_receipts" j == some (.arr expected)
 
 def runNamed (repo : String) (check : Nat) (url : String) : Option Nat :=
   match url.splitOn "/" with
@@ -435,6 +435,58 @@ def checksOf (j : Json) : Option (List Check) := do
       | none => none
     return ⟨← nat "id" c, ← str "name" c, app, ← str "head_sha" c, ← str "status" c,
       ← strNullAsEmpty "conclusion" c⟩
+
+private def ordinaryCiResult (repo : String) (p : Pull) (main : Sha)
+    (protection checks run jobs : Json) : Option Unit := do
+  let cs ← checksOf checks
+  unless (cs.map (·.id)).Nodup do none
+  let c ← newest (cs.filter (isGate p.head))
+  let required ← field "required_status_checks" protection
+  let scoped ← match field "checks" required with
+    | none => some []
+    | some rows => arr rows
+  let rawChecks ← (← arr checks).mapM fun page => (field "check_runs" page).bind arr
+  let rawCheck ← rawChecks.flatten.find? (fun row => nat "id" row == some c.id)
+  let appId ← ((field "app" rawCheck).bind (nat "id")).filter (0 < ·)
+  unless scoped.all (fun row => str "context" row == some "gate" &&
+    ((field "app_id" row).bind (·.getInt?.toOption)).any (fun id => id == -1 || id == Int.ofNat appId)) do none
+  let runId ← runOf repo checks c.id
+  let attempt ← nat "run_attempt" run
+  unless 0 < runId && 0 < attempt && c.status == "completed" && c.conclusion == "success" &&
+    nat "id" run == some runId && str "path" run == some ".github/workflows/ci.yml" &&
+    str "event" run == some "pull_request" && str "status" run == some "completed" &&
+    str "conclusion" run == some "success" && str "head_sha" run == some p.head &&
+    (field "repository" run).bind (str "full_name") == some repo &&
+    (field "head_repository" run).bind (str "full_name") == some repo do none
+  let prs ← (field "pull_requests" run).bind arr
+  unless prs.any (fun pr => nat "number" pr == some p.number &&
+      (field "head" pr).bind (str "sha") == some p.head &&
+      (field "base" pr).bind (str "sha") == some main &&
+      (field "base" pr).bind (str "ref") == some "main") do none
+  let all ← jobsOf attempt jobs
+  unless (all.map Prod.fst).Nodup && all.contains (c.id, "success") do none
+  let rows ← (← arr jobs).mapM fun page => (field "jobs" page).bind arr
+  let [job] := rows.flatten.filter (fun j => nat "id" j == some c.id) | none
+  unless nat "run_id" job == some runId && str "head_sha" job == some p.head &&
+    str "name" job == some "gate" && str "status" job == some "completed" do none
+  return ()
+
+def ordinaryCi (dir : System.FilePath) (repo : String) (p : Pull) (main : Sha) : IO Bool := do
+  let k := toString p.number
+  let some protection ← load dir "protection" | return false
+  let some checks ← load dir s!"ordinary-checks-{k}" | return false
+  let some run ← load dir s!"ordinary-run-{k}" | return false
+  let some jobs ← load dir s!"ordinary-jobs-{k}" | return false
+  return (ordinaryCiResult repo p main protection checks run jobs).isSome
+
+def ordinaryProtection (g : Global) : Bool :=
+  enforced g && g.protection.any (fun b => b.checks.all (· == "gate"))
+
+def ordinaryRest (g : Global) (p : Pull) (r : Reads) (mark : Land.Mark) : Bool :=
+  r.comments.isSome && r.reviewComments.isSome && r.reviews.isSome &&
+    (activity p r).isSome && r.files.isSome && rest g p r &&
+    !(r.comments.getD []).any (fun c => mark.said < 2 * c.id && Speech.typed (ctx g p r) c) &&
+    !spokeInReview g r [.ownerLand mark]
 
 def splitLines (s : String) : List String := (s.splitOn "\n").filter (!·.isEmpty)
 
@@ -535,8 +587,10 @@ def singleParent? (line : String) : Option (Sha × Sha) :=
   | [commit, parent] => some (commit, parent)
   | _ => none
 
-def baseOf (main head : Sha) : IO Base := do
-  unless ← ensure head do return .unread
+def baseOf (main head : Sha) (objects : Option System.FilePath := none) : IO Base := do
+  unless ← (if objects.isSome then has head else ensure head) do return .unread
+  let env := ContentId.objectEnv objects
+  let git := fun args => SnapshotCli.git args env
   match (← git #["merge-base", "--is-ancestor", head, main]).1 with
   | 0 => return .mergedMain
   | 1 => pure ()
@@ -560,7 +614,7 @@ def baseOf (main head : Sha) : IO Base := do
     unless c == 0 do return .unread
     let some picked ← utf8CommitOf commit | return .unread
     let (c, out) ← gitIn #["commit-tree", "--no-gpg-sign", tree, "-p", cur]
-      (replayEnv picked.author onto.committer.date) picked.message
+      (env ++ replayEnv picked.author onto.committer.date) picked.message
     let r := trim out
     unless c == 0 && isSha r.toList do return .unread
     cur := r
@@ -611,6 +665,83 @@ open Lean in
     unless [``propext, ``Classical.choice, ``Quot.sound].contains a do
       throwError "reportedAuthorModelJson depends on the axiom {a}"
 
+private def carryReview (dir : System.FilePath) (pr : Nat) (oldBase oldHead base head : Sha) : IO Bool := do
+  if oldBase == base && oldHead == head then return true
+  let localGit := fun args => git (#["--no-lazy-fetch", "--no-replace-objects"] ++ args)
+  let (ordinaryClone, _) ← localGit #["config", "--get-regexp", "^remote[.].*[.]promisor$|^extensions[.]partialclone$"]
+  unless ordinaryClone == 1 do return false
+  for sha in [oldBase, oldHead, base, head].eraseDups do
+    unless (← localGit #["cat-file", "-e", sha ++ "^{commit}"]).1 == 0 do return false
+  unless (← localGit #["merge-base", "--is-ancestor", oldBase, base]).1 == 0 do return false
+  let matches := fun target objects => do
+    let .ok old ← (ContentId.compute oldBase oldHead).run | return false
+    let .ok checked ← (ContentId.compute base oldHead).run | return false
+    let .ok current ← (ContentId.compute base target objects).run | return false
+    return old.id == checked.id && checked.id == current.id
+  if oldHead != head then
+    let some pushes := (← load dir s!"activity-{pr}").bind activityOf | return false
+    unless pushesOk head pushes && Carry.walk oldHead head pushes do return false
+    return ← matches head none
+  unless (← localGit #["merge-base", "--is-ancestor", oldBase, head]).1 == 0 do return false
+  let (code, location) ← localGit #["rev-parse", "--path-format=absolute", "--git-path", "objects"]
+  let [path] := (location.dropEnd 1).toString.splitOn "\n" | return false
+  unless code == 0 && location.endsWith "\n" && path.startsWith "/" && !path.contains '\r' do return false
+  IO.FS.withTempDir fun objects => do
+    IO.FS.createDirAll (objects / "info")
+    IO.FS.writeFile (objects / "info" / "alternates") (path ++ "\n")
+    let .clean replay ← baseOf base head (some objects) | return false
+    matches replay (some objects)
+
+def ordinaryAdmission (authority : ReviewAdmission.Authority) (dir : System.FilePath) (repo : String)
+    (p : Pull) (main : Sha) : IO (Except ReviewHold (ReviewAdmission.Pin ⟨repo, p.number⟩)) := do
+  let some j ← load dir s!"review-observed-{p.number}" | return .error .history
+  unless nat "v" j == some 1 && nat "pr" j == some p.number && str "repo" j == some repo &&
+      str "head" j == some p.head && str "base" j == some main do return .error .history
+  let some id := (nat "bot_id" j).filter (0 < ·) | return .error .history
+  let ownerJ := field "owner" j
+  let owner := ownerJ.bind (ownerStop ⟨repo, p.number⟩ p.head)
+  let earlier := str "archive_retention" j
+  let old ← match owner, ownerJ with
+    | some _, some original => archivedLegacy repo p.number id original
+    | _, _ => pure none
+  let archived := if owner.isSome then ownerJ.bind (str "receipt_retention") else none
+  let current ← match field "evidence" j with
+    | some evidence => do
+      let result ← (ReviewCli.fold repo p.number id evidence).run
+      pure (result.toOption.filter (fun f => f.heads[0]? == some p.head))
+    | none => pure none
+  let floor := current.bind (ReviewAdmission.retained ·)
+  if floor == some .standingFail || old == some .standingFail || archived == some "fail" ||
+      earlier == some "fail" then return .error .fail
+  if owner == some .ownerHold then return .error .ownerHold
+  if floor == some .standingHold || old == some .standingHold || archived == some "hold" ||
+      earlier == some "hold" then return .error .hold
+  let some folded := current | return .error .history
+  if earlier != some "matched" || floor.isSome || old.isSome ||
+      (owner.isSome && archived != some "matched") then return .error .history
+  unless folded.unreceipted.isEmpty do return .error .pendingReceipt
+  let coords : OwnerReview.Pull := ⟨repo, p.number⟩
+  let some raw := ownerJ | return .error .ownerCapture
+  let some (action, observedHead) := ownerAction coords raw | return .error .ownerCapture
+  let some facts ← authority.originals coords | return .error (owner.getD .ownerCapture)
+  let some opening := (field "opening" j).bind (Lean.fromJson? (α := ReviewAdmission.Opening) · |>.toOption)
+    | return .error .history
+  let .ok archive := Lean.fromJson? (α := ReviewAdmission.Archive) raw | return .error .ownerCapture
+  let some pubs := (field "publications" j).bind (Lean.fromJson? (α := List ReviewAdmission.PublicationArchive) · |>.toOption)
+    | return .error .reviewUnavailable
+  let some base := fullHead main | return .error .history
+  let some tip := fullHead p.head | return .error .history
+  let original : ReviewAdmission.OriginalOwner coords := ⟨archive, action, observedHead⟩
+  match ReviewAdmission.bindOriginals authority.cutover facts opening original pubs id folded with
+  | .error reason => return .error (holdReason reason)
+  | .ok (binding, published) =>
+    unless archivedPrior facts.atOwner action.commentId.val observedHead.val raw do return .error .creationHistory
+    unless ← carryReview dir p.number facts.atCreation.base.val binding.head.val main p.head do return .error .staleHead
+    match ReviewAdmission.recheck binding facts.atCreation.base tip (some action) (some folded) (some facts.current)
+        (some (ReviewAdmission.lineageStanding facts.predecessors)) with
+    | .error why => return .error (holdReason why)
+    | .ok _ => return .ok (← ReviewAdmission.makePin facts binding published base tip)
+
 def obsJson (o : Obs) : Json :=
   Json.mkObj <|
     [("pr", n o.pr), ("updatable", .bool o.updatable), ("enforced", .bool o.enforced),
@@ -639,7 +770,7 @@ private def stop (m : String) : IO UInt32 := do
   IO.eprintln (ciLine s!"snapshot: {m}")
   return 1
 
-def run (dir : System.FilePath) : IO UInt32 := do
+def run (dir : System.FilePath) (authority : ReviewAdmission.Authority := ReviewAdmission.unavailable) : IO UInt32 := do
   let some repoJ ← load dir "repo" | stop "the repository read is missing or not JSON"
   let some repo := str "full_name" repoJ | stop "the repository read has no full_name"
   let some owner := (field "owner" repoJ).bind (str "login") | stop "the repository read has no owner"
@@ -652,14 +783,19 @@ def run (dir : System.FilePath) : IO UInt32 := do
   unless (← ensure main) do
     return (← stop s!"main's commit {main} is not in this clone and could not be fetched")
   let mut protectedReads := #[]
+  let mut protectedByLabel := #[]
   let mut reads := #[]
+  let mut ordinary := #[]
   let mut gateRuns := #[]
   for p in pulls.mergeSort (fun a b => a.number ≤ b.number) do
     let k := toString p.number
     let route ← reviewRoute dir repo p.number p.head main
-    let p := match route with
-      | .legacy _ labels _ => { p with labels }
-      | _ => p
+    let (p, route) ← match route with
+      | .legacy _ labels _ => pure ({ p with labels }, route)
+      | .ordinary .. => do
+        let some current ← reviewedPull dir p | pure (p, ReviewRoute.unavailable)
+        pure (current, route)
+      | _ => pure (p, route)
     let reviews := (← load dir s!"reviews-{k}").bind reviewsOf
     let reviewComments := (← load dir s!"review-comments-{k}").bind reviewCommentsOf
     let checksJ ← load dir s!"checks-{k}"
@@ -675,13 +811,21 @@ def run (dir : System.FilePath) : IO UInt32 := do
         checks }
     if let some y ← readGateRun dir repo k p.head checksJ checks then
       gateRuns := gateRuns.push (p.number, y)
-    let hold ← match route with
-      | .legacy .. => do
+    let (hold, mark) ← match route with
+      | .legacy paths labels _ => do
+        if labels.contains "spec-approved" && !paths.any (fun path => Land.keptPath path || specPath path) then
+          protectedByLabel := protectedByLabel.push (n p.number)
         protectedReads := protectedReads.push (p, r, openerOf owner p.number (← load dir s!"opener-{k}"))
-        pure none
-      | .unavailable => pure (some ReviewHold.route)
-      | .ordinary .. => some <$> reviewHold dir repo p main
-    reads := reads.push (p, r, hold)
+        pure (none, none)
+      | .unavailable => pure (some ReviewHold.route, none)
+      | .ordinary .. => do
+        match ← ordinaryAdmission authority dir repo p main with
+        | .error why => pure (some why, none)
+        | .ok pin =>
+          ordinary := ordinary.push pin.json
+          let mark : Land.Mark := ⟨2 * pin.frozen.ownerComment.val, pin.frozen.head.val, false⟩
+          pure (none, some (mark, pin.handoff.reviewedBase))
+    reads := reads.push (p, r, hold, mark)
   let issue ← if protectedReads.isEmpty then pure none
     else do pure ((← load dir "provenance-issue").bind (provenanceIssueOf owner))
   let resolved := (issue.bind fun body => (Provenance.decode repo body).toOption).map
@@ -692,7 +836,7 @@ def run (dir : System.FilePath) : IO UInt32 := do
       issueRead := issue.isSome, provenance := resolved.map (·.1), gateRuns := gateRuns.toList }
   let mut out : Array Json := #[]
   let mut notes : Array Json := #[]
-  for (p, r, hold) in reads do
+  for (p, r, hold, mark) in reads do
     let k := toString p.number
     let cs := r.checks.getD []
     match newest (cs.filter (isGate p.head)) with
@@ -712,6 +856,26 @@ def run (dir : System.FilePath) : IO UInt32 := do
       IO.eprintln (ciLine s!"snapshot: #{k} holds: {why.name}")
       continue
     let base ← baseOf main p.head
+    if let some (mark, reviewedBase) := mark then
+      let mut ids := []
+      for s in ([p.head, mark.about] ++ (match base with | .clean replay => [replay] | _ => [])).eraseDups do
+        if let some i ← contentId main s then ids := (s, i) :: ids
+      let src := sourceObs g p r ⟨ids, base⟩
+      let mut ci ← ordinaryCi dir repo p main
+      if !ci && p.head == mark.about && reviewedBase != main then
+        if let .clean replay := base then
+          if src.keeps replay then ci ← ordinaryCi dir repo p reviewedBase
+      let enforced := ordinaryProtection g
+      let o := {src with
+        words := [.ownerLand mark]
+        delegates := []
+        enforced := enforced
+        gate := if ci then .success else .pending
+        rest := ordinaryRest g p r mark}
+      out := out.push (obsJson o)
+      let failed := if !enforced then [.review ReviewHold.protections] else if !ci then [.review ReviewHold.ci] else []
+      notes := notes.push (noteJson p.number ⟨(unreadOf g p r).erase .provenanceIssue, failed, false, some .stands⟩)
+      continue
     let authorHeads := ((provenanceFact g p.number).map fun f => [f.author.head]).getD []
     let shas := (contentIdCommits (obs g p r ⟨[], base⟩) ++ authorHeads).eraseDups
     let mut ids := #[]
@@ -727,15 +891,20 @@ def run (dir : System.FilePath) : IO UInt32 := do
     | none =>
       unless (provenanceFact g p.number).any (fun f => Provenance.admitted (sourceObs g p r ⟨ids.toList, base⟩) f p.labels) do
         IO.eprintln (ciLine s!"snapshot: #{k} holds: provenance admission incomplete")
-    out := out.push (obsJson (obs g p r ⟨ids.toList, base⟩))
+    let protectedObs := obs g p r ⟨ids.toList, base⟩
+    let words := Land.protectedWordsAfter authority.cutover (r.comments.getD []) protectedObs.words
+    out := out.push (obsJson {protectedObs with words})
     notes := notes.push (noteJson p.number (note g p r ⟨ids.toList, base⟩))
-  IO.println (Json.mkObj [("prs", Json.arr out), ("main", .str main), ("notes", Json.arr notes)]).compress
+  let snapshot := [("prs", Json.arr out), ("main", .str main), ("notes", Json.arr notes)]
+  let snapshot := snapshot ++ if protectedByLabel.isEmpty then [] else [("protectedByLabel", Json.arr protectedByLabel)]
+  IO.println (Json.mkObj (snapshot ++ if ordinary.isEmpty then [] else [("ordinary", Json.arr ordinary)])).compress
   return 0
 
-def cli (args : List String) (usage : String) : IO UInt32 := do
+def cli (args : List String) (usage : String)
+    (authority : ReviewAdmission.Authority := ReviewAdmission.unavailable) : IO UInt32 := do
   match args with
   | [dir] =>
-    try run dir
+    try run dir authority
     catch e => stop s!"stopped on an I/O error: {e}"
   | _ =>
     IO.eprintln "snapshot takes one argument, the folder that gate/snapshot-fetch.sh wrote"

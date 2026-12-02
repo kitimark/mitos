@@ -51,8 +51,7 @@ these saved projections. Actual consumer projections and evidence collection are
    switch. Preserve standing FAIL and HOLD with original source, giver, reviewed head and ordering.
    Keep legacy record order and GitHub comment IDs in their original coordinate systems. Retain
    adverse receipts across edits, deletion and historical heads. Resolve supersession only with
-   authenticated later applicable evidence from the same giver. Hold any gap, and get a fresh
-   authenticated owner command when a legacy word cannot establish the binding.
+   authenticated later applicable evidence from the same giver. Hold any gap. The clean cutover expires every old approval. A new ordinary enrollment requires a genuine post-cutover opening and a fresh owner action.
 3. **Shared decision and exact-head CI.** At cutover, exercise the trusted workflow, snapshot/admission
    reader and `pr-state.sh` against the same evidence through their actual entry points. Require
    both consumer outputs to match the shared expected decisions. Check replay and identical-content
@@ -60,9 +59,8 @@ these saved projections. Actual consumer projections and evidence collection are
    require verified green required CI on the exact merge SHA, including after replay. Verify held
    cases cannot produce a merge plan and the selected review remains frozen.
 4. **One switch and zero reads.** Switch the workflow, snapshot reader and hook together. Confirm
-   from code and observed request traces that active workflow and hook paths, including failures
-   and retries, make zero #586 reads after activation. This evidence is required before #820
-   retires the manual publisher.
+   from code and observed request traces that ordinary workflow and hook paths, including failures
+   and retries, make zero #586 reads after activation. Protected and other readers still depend on the ledger. Verify their replacements before retiring the publisher in #820.
 
 The transport and binding interfaces are specified in [#839](https://github.com/kitimark/mitos/pull/839),
 [#842](https://github.com/kitimark/mitos/pull/842) and [#841](https://github.com/kitimark/mitos/pull/841).
