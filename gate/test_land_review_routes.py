@@ -128,11 +128,7 @@ class ConsumerRoutes(unittest.TestCase):
         self.assertEqual(any(path == ledger or path.startswith((ledger + "/", ledger + "?"))
                              for path in calls), expected)
 
-    def compare(self, expected, legacy=False, mixed=False, wrong_hook_identity=False):
-        self.serial += 1
-        pulls = [self.pull]
-        if mixed:
-            pulls.append(dict(self.pull, number=8, user=dict(REPOSITORY["owner"]), labels=[]))
+    def save_responses(self, pulls, mixed=False):
         data = {
             PREFIX: REPOSITORY,
             PREFIX + "/pulls?state=open&per_page=100": pulls,
@@ -146,12 +142,13 @@ class ConsumerRoutes(unittest.TestCase):
             PREFIX + "/issues/586": {"user": REPOSITORY["owner"], "title": "Provenance record",
                                      "state": "open", "body": "Independent fixture."},
         }
-        compare_route = f"{PREFIX}/compare/{self.base}...{self.head}"
-        data[compare_route] = {"url": f"https://api.github.com/{compare_route}",
-                               "base_commit": {"sha": self.base}, "commits": [{"sha": self.head}],
-                               "files": self.immutable_files}
         for pull in pulls:
             n = pull["number"]
+            head = pull["head"]["sha"]
+            compare_route = f"{PREFIX}/compare/{self.base}...{head}"
+            data[compare_route] = {"url": f"https://api.github.com/{compare_route}",
+                                   "base_commit": {"sha": self.base}, "commits": [{"sha": head}],
+                                   "files": self.immutable_files}
             detail = dict(pull, labels=[{"name": "spec-approved"}]) if mixed and n == 8 else pull
             data.update({
                 f"{PREFIX}/pulls/{n}": detail, f"{PREFIX}/pulls/{n}/files?per_page=100": self.files,
@@ -161,6 +158,13 @@ class ConsumerRoutes(unittest.TestCase):
             })
         data.update(self.receipt_data)
         (self.root / "responses").write_text(json.dumps(data))
+
+    def compare(self, expected, legacy=False, mixed=False, wrong_hook_identity=False):
+        self.serial += 1
+        pulls = [self.pull]
+        if mixed:
+            pulls.append(dict(self.pull, number=8, user=dict(REPOSITORY["owner"]), labels=[]))
+        self.save_responses(pulls, mixed)
         log = self.root / "calls"
         log.write_text("")
         if expected == "awaiting-replay":
@@ -232,12 +236,14 @@ class ConsumerRoutes(unittest.TestCase):
         trusted.unlink()
         trusted.symlink_to(driver)
 
-    def review_source(self):
-        self.receipt_data.clear()
-        api = FixtureGitHub(pr=7, ref="refs/heads/topic")
+    def review_source(self, opening_id=50, append=False):
+        if not append:
+            self.receipt_data.clear()
+        number = self.pull["number"]
+        api = FixtureGitHub(pr=number, ref="refs/heads/" + self.pull["head"]["ref"])
         api.current = self.pull
         api.opened["pull_request"] = self.pull
-        self.install_capture("land-opening-7", "opening.json", "pull_request_target", {"event": api.opened}, 50)
+        self.install_capture(f"land-opening-{number}", "opening.json", "pull_request_target", {"event": api.opened}, opening_id)
         api.statuses = {self.head: []}
         api.activity = [push(5, 2, "0" * 40, self.head, "branch_creation", api.ref)]
         self.env["LAND_RECEIPT_BOT_ID"] = str(BOT_USER["id"])
@@ -246,7 +252,7 @@ class ConsumerRoutes(unittest.TestCase):
             "users/mitos-pr-updater[bot]": BOT_USER,
             f"{PREFIX}/activity?ref={api.ref}&direction=desc&per_page=100": api.activity,
             f"{PREFIX}/commits/{self.head}/statuses?per_page=100": api.statuses[self.head],
-            f"{PREFIX}/issues/7/comments?per_page=100": api.comments,
+            f"{PREFIX}/issues/{number}/comments?per_page=100": api.comments,
         })
         return api
 
@@ -338,16 +344,17 @@ class ConsumerRoutes(unittest.TestCase):
                 api.statuses[self.head].clear()
                 self.compare(f"adverse-{result}-unresolved")
 
-    def capture_owner(self, api, receipts, body, *, comment_id=23, second=45, artifact_id=51):
+    def capture_owner(self, api, receipts, body, *, comment_id=23, second=45, artifact_id=51, opening_id=50):
         event = owner_event(body=body, second=second)
-        event["issue"] = {"number": 7, "pull_request": {"url": f"https://api.github.com/{PREFIX}/pulls/7"}}
+        number = api.pr
+        event["issue"] = {"number": number, "pull_request": {"url": f"https://api.github.com/{PREFIX}/pulls/{number}"}}
         event["comment"]["id"] = comment_id
-        event["comment"]["issue_url"] = f"https://api.github.com/{PREFIX}/issues/7"
+        event["comment"]["issue_url"] = f"https://api.github.com/{PREFIX}/issues/{number}"
         api.comments.append(event["comment"])
         owner = REPOSITORY["owner"]
         runner = Runner(REPO, REPO_ID, (owner["login"], owner["id"]), artifact_id + 60, self.base)
-        capture = owner_capture(receipts, runner, api.opened, 50, event, (OWNER_APP["slug"], OWNER_APP["id"]))
-        self.install_capture(f"land-capture-7-{comment_id}", "capture.json", "issue_comment", capture, artifact_id)
+        capture = owner_capture(receipts, runner, api.opened, opening_id, event, (OWNER_APP["slug"], OWNER_APP["id"]))
+        self.install_capture(f"land-capture-{number}-{comment_id}", "capture.json", "issue_comment", capture, artifact_id)
         for name, value in [("LAND_OWNER_APP_ID", str(OWNER_APP["id"])), ("LAND_OWNER_APP_SLUG", OWNER_APP["slug"])]:
             self.env[name] = value
             self.receipt_data[f"{PREFIX}/actions/variables/{name}"] = {"name": name, "value": value}
@@ -357,7 +364,7 @@ class ConsumerRoutes(unittest.TestCase):
         run = {"id": run_id, "run_attempt": 1, "path": ".github/workflows/ci.yml", "event": "pull_request",
                "status": "completed", "conclusion": "success", "head_sha": self.head,
                "head_repository": REPOSITORY, "repository": REPOSITORY,
-               "pull_requests": [{"number": 7, "head": {"sha": self.head},
+               "pull_requests": [{"number": self.pull["number"], "head": {"sha": self.head},
                                   "base": {"ref": "main", "sha": self.base}}]}
         job = {"name": "gate", "id": job_id, "run_id": run_id, "run_attempt": 1, "head_sha": self.head,
                "status": "completed", "conclusion": "success"}
@@ -403,37 +410,47 @@ class ConsumerRoutes(unittest.TestCase):
         self.env["GITHUB_RUN_ID"] = str(run_id + 1)
         self.env["LAND_DIGEST_SCRIPT"] = str(ROOT / ".github/scripts/land-digest.sh")
 
-    def original_approval(self, body):
+    def original_approval(self, body, *, review_id=22, second=40, opening_id=50, append=False):
+        number = self.pull["number"]
+        owner_id, owner_archive, review_archive = review_id + 1, opening_id + 1, opening_id + 2
         self.pull.update(body="Small change.\n\n_Generated by fixture_", mergeable=True,
                          mergeable_state="clean", rebaseable=True)
-        api = self.review_source()
+        api = self.review_source(opening_id, append)
         receipts = ReviewReceipts(REPO, REPO_ID, BOT_USER["id"], api.get)
-        event = publication(22, 40, self.head, "pass", pr=7)
+        event = publication(review_id, second, self.head, "pass", pr=number)
         event["comment"]["performed_via_github_app"] = None
         api.comments.append(event["comment"])
         owner = REPOSITORY["owner"]
-        runner = Runner(REPO, REPO_ID, (owner["login"], owner["id"]), 112, self.base)
-        saved = publication_capture(receipts, runner, api.opened, 50, event, api.post)
-        self.install_capture("land-capture-7-22", "capture.json", "issue_comment", saved, 52)
+        runner = Runner(REPO, REPO_ID, (owner["login"], owner["id"]), review_archive + 60, self.base)
+        if append:
+            api.next_status_id = 1000 + review_id
+        saved = publication_capture(receipts, runner, api.opened, opening_id, event, api.post)
+        api.next_status_id = None
+        self.install_capture(f"land-capture-{number}-{review_id}", "capture.json", "issue_comment", saved, review_archive)
         prefix = {"heads": [{"head": self.head, "statuses": copy.deepcopy(api.statuses[self.head])}],
                   "comments": copy.deepcopy(api.comments)}
-        command = self.capture_owner(api, receipts, body)
+        command = self.capture_owner(api, receipts, body, comment_id=owner_id, second=second + 5,
+                                     artifact_id=owner_archive, opening_id=opening_id)
         def archive_digest(ident):
             return "sha256:" + hashlib.sha256((self.root / f"{ident}.zip").read_bytes()).hexdigest()
         digest = hashlib.sha256(event["comment"]["body"].encode()).hexdigest()
         diff = {"base": self.base, "head": self.head, "contributors": [301],
-                "reviews": [{"review_id": 22, "reviewer_id": 401, "head": self.head, "body_sha256": digest}]}
-        self.use_fixture_authority({
-            "repo": REPO, "pr": 7, "bot_id": BOT_USER["id"], "epoch": at(1), "cutover": at(1),
+                "reviews": [{"review_id": review_id, "reviewer_id": 401, "head": self.head, "body_sha256": digest}]}
+        originals = {
+            "repo": REPO, "pr": number, "bot_id": BOT_USER["id"], "epoch": at(1), "cutover": at(1),
             "enrolled": at(11), "lineage": [], "lifecycle": [],
-            "opening": {"repository_id": REPO_ID, "pull_id": self.pull["id"], "artifact_id": 50,
-                        "digest": archive_digest(50), "created_at": self.pull["created_at"], "head": self.head},
-            "owner": {"id": 23, "created_at": command["created_at"], "body": command["body"],
-                      "head_at_creation": self.head, "artifact_id": 51, "digest": archive_digest(51)},
-            "publications": [{"review_id": 22, "artifact_id": 52, "digest": archive_digest(52),
+            "opening": {"repository_id": REPO_ID, "pull_id": self.pull["id"], "artifact_id": opening_id,
+                        "digest": archive_digest(opening_id), "created_at": self.pull["created_at"], "head": self.head},
+            "owner": {"id": owner_id, "created_at": command["created_at"], "body": command["body"],
+                      "head_at_creation": self.head, "artifact_id": owner_archive, "digest": archive_digest(owner_archive)},
+            "publications": [{"review_id": review_id, "artifact_id": review_archive, "digest": archive_digest(review_archive),
                               "status_id": api.statuses[self.head][0]["id"]}],
             "prefix": prefix, "at_creation": diff, "current": diff,
-        })
+        }
+        if append:
+            first = json.loads((self.root / "originals.json").read_text())
+            originals = {"repo": REPO, "epoch": at(1), "pulls": {str(first["pr"]): first, str(number): originals}}
+        self.use_fixture_authority(originals)
         return api, receipts
 
     def preflight(self, decision, fresh, expect):
@@ -665,6 +682,70 @@ class ConsumerRoutes(unittest.TestCase):
         observe_push(52)
         self.install_ci(run_id=720, job_id=721)
         self.compare("owner-command-stale-head")
+
+    def test_pending_ordinary_front_keeps_its_turn_and_terminal_ci_releases_the_next_pr(self):
+        self.original_approval("/land", review_id=32, second=50)
+        self.install_ci()
+        following = self.pull
+        self.git("checkout", "-qb", "earlier-owner-word", "main")
+        (self.repo / "ordinary.txt").write_text("A separate ordinary change.\n")
+        self.git("add", "ordinary.txt")
+        self.git("commit", "-qm", "Separate change")
+        self.head = self.git("rev-parse", "HEAD")
+        self.git("checkout", "-q", "main")
+        self.pull = dict(following, **pull(self.head, pr=8, ref="refs/heads/earlier-owner-word"))
+        self.pull["base"]["sha"] = self.base
+        self.original_approval("/land", review_id=22, second=40, opening_id=60, append=True)
+        annotations = f"{PREFIX}/check-runs"
+        for index, (status, conclusion, attempt, path, gate, front, action, reason) in enumerate([
+            ("completed", "success", 1, "ci", "success", 8, "merge", "ordinary-ready"),
+            ("in_progress", None, 1, "ci", "pending", 8, "idle", "exact-head-ci-pending"),
+            ("completed", "failure", 1, "ci", "failure", 7, "merge", "exact-head-ci-failed"),
+            ("completed", "cancelled", 1, "ci", "cancelled", 8, "rerun", "exact-head-ci-cancelled"),
+            ("completed", "cancelled", 3, "ci", "failure", 7, "merge", "exact-head-ci-failed"),
+            ("completed", "timed_out", 1, "ci", "failure", 7, "merge", "exact-head-ci-failed"),
+            ("completed", "skipped", 1, "ci", "skipped", 8, "idle", "exact-head-ci-skipped"),
+            ("completed", "failure", 1, "record", "pending", 8, "idle", "exact-head-ci-pending"),
+        ]):
+            with self.subTest(status=status, conclusion=conclusion, attempt=attempt, workflow=path):
+                run_id, job_id = 801 + index * 10, 802 + index * 10
+                run = self.install_ci(run_id=run_id, job_id=job_id)
+                run.update(path=f".github/workflows/{path}.yml", status=status, conclusion=conclusion, run_attempt=attempt)
+                jobs_path = f"{PREFIX}/actions/runs/{run_id}/attempts"
+                jobs = self.receipt_data.pop(f"{jobs_path}/1/jobs?per_page=100")
+                self.receipt_data[f"{jobs_path}/{attempt}/jobs?per_page=100"] = jobs
+                checks = self.receipt_data[f"{PREFIX}/commits/{self.head}/check-runs?filter=all&per_page=100"]
+                for row in (jobs["jobs"][0], checks["check_runs"][0]):
+                    row.update(status=status, conclusion=conclusion, run_attempt=attempt)
+                self.receipt_data[f"{annotations}/{job_id}/annotations?per_page=100"] = [
+                    {"message": "The run was canceled by @example."}]
+                self.save_responses([following, self.pull])
+                log = self.root / "calls"
+                log.write_text("")
+                work = self.root / f"fifo-{index}"
+                outputs = self.root / f"fifo-outputs-{index}"
+                with patch.dict(self.env, {"GITHUB_OUTPUT": str(outputs)}):
+                    self.cmd(ROOT / ".github/scripts/land-decide.sh", REPO, "586", work)
+                self.assert_ledger_reads(log.read_text().splitlines(), False)
+                outcome = json.loads((work / "record.json").read_text())["outcome"]
+                snapshot, decision = outcome["snapshot"], outcome["decision"]
+                self.assertEqual({(p["pr"], p["owner"], p["review"], p["head"]) for p in snapshot["ordinary"]},
+                                 {(8, 23, 22, self.head), (7, 33, 32, following["head"]["sha"])})
+                gates = {p["pr"]: p["gate"] for p in snapshot["prs"]}
+                self.assertEqual((decision["next"], decision["ordinary"]["pr"], decision["plan"]["kind"], gates),
+                                 (front, front, action, {8: gate, 7: "success"}))
+                if action != "idle":
+                    chosen_head = self.head if front == 8 else following["head"]["sha"]
+                    self.assertEqual((decision["plan"]["pr"], decision["plan"]["head"]), (front, chosen_head))
+                self.assertEqual(dict(line.split("=", 1) for line in outputs.read_text().splitlines()),
+                                 {"answers": "[]", "plan": ""})
+                log.write_text("")
+                hook = self.cmd(ROOT / ".claude/hooks/pr-state.sh")
+                self.assert_ledger_reads(log.read_text().splitlines(), False)
+                self.assertIn("queue-eligible #7, read-only candidate", hook)
+                front_line = next(line for line in hook.splitlines() if line.startswith("open #8 "))
+                self.assertIn(("provenance=" if reason == "ordinary-ready" else "merge-hold=") + reason, front_line)
+                self.assertNotIn("merge-ready #", hook)
 
 
 if __name__ == "__main__":
