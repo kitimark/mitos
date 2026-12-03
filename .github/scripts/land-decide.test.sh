@@ -428,6 +428,44 @@ digest=$("$root/.github/scripts/land-digest.sh" "$dir/out/reads/comments-153.jso
   "$(jq -cn --arg h "$h" --arg m "$m1" '{head: $h, kind: "merge", onto: $m, pr: 153}')")" ] \
   || note "outputs: $(cat "$dir/outputs")"
 finish decide-outputs-on-a-merge-plan
+
+start
+jq '.prs[0] |= (.paths = ["ordinary.txt"] | del(.author) | .verdicts = [] | .delegates = []
+      | .words[0].approves = false)
+  | .ordinary = [{pr:153, head:.prs[0].head, base:.main, owner:450, review:449,
+      reviewedHead:.prs[0].head, reviewedBase:.main, binding:("b" * 64)}]' \
+  "$tmp/merge.json" >"$tmp/ordinary.json"
+run ordinary-front STUB_SNAPSHOT_FILE="$tmp/ordinary.json" STUB_MERGE_READS="$read_comments"
+exits 0
+has '.outcome.decision | .next == 153 and .plan.kind == "merge" and .ordinary.owner == 450'
+[ "$(cat "$dir/outputs")" = $'answers=[]\nplan=' ] || note "ordinary handoff: $(cat "$dir/outputs")"
+cp "$dir/out/decision.json" "$tmp/ordinary-decision.json"
+for changed in 'del(.ordinary)' '.ordinary.binding = ("c" * 64)'; do
+  jq "$changed" "$tmp/ordinary-decision.json" >"$tmp/disagrees.json"
+  run changed-binding STUB_SNAPSHOT_FILE="$tmp/ordinary.json" STUB_MERGE_READS="$read_comments" \
+    STUB_DECISION="$tmp/disagrees.json"
+  exits 1
+  [ ! -s "$dir/outputs" ] || note "$changed: wrote outputs"
+done
+finish ordinary-handoff-requires-the-selected-snapshot-binding
+
+start
+jq --slurpfile protected "$tmp/merge.json" '.ordinary[0] |= (.pr = 154 | .owner = 451)
+  | .prs[0] |= (.pr = 154 | .words[0].said = 902) | .prs += $protected[0].prs' \
+  "$tmp/ordinary.json" >"$tmp/mixed.json"
+run protected-front STUB_SNAPSHOT_FILE="$tmp/mixed.json" STUB_MERGE_READS="$read_comments"
+exits 0
+has '.outcome.decision | .next == 153 and .plan.kind == "merge" and .ordinary == null'
+grep -qx 'approval=450' "$dir/outputs" || note "missing protected approval"
+sed -n 's/^plan=//p' "$dir/outputs" | jq -e '.kind == "merge" and .pr == 153' >/dev/null \
+  || note "missing protected plan"
+jq '.next = 155' "$dir/out/decision.json" >"$tmp/disagrees.json"
+run different-front STUB_SNAPSHOT_FILE="$tmp/mixed.json" STUB_MERGE_READS="$read_comments" \
+  STUB_DECISION="$tmp/disagrees.json"
+exits 1
+[ ! -s "$dir/outputs" ] || note "a plan for a different front wrote outputs"
+finish protected-handoff-selects-the-front-in-a-mixed-queue
+
 closes_are() {
   [ "$(sed -n 's/^closes=//p' "$dir/outputs")" = "$1" ] || note "closes: $(sed -n 's/^closes=//p' "$dir/outputs"), expected $1"
 }
