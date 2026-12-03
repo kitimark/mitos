@@ -40,9 +40,9 @@ the comments were read and hold no `/land` and no `/hold` of the owner's, and `o
 from failed, so it is not known). Only `land-answers` reads it, to word an answer.
 
 The decision is `{"next": <pr or null>, "plan": ..., "step": ..., "word": ..., "wake": ...}`.
-`plan` is `Land.writeOn` of the snapshot's `main`: `{kind: push, pr, expect, replay, onto}`,
-`{kind: merge, pr, head, onto}`, `{kind: rerun, pr, head}` or `{kind: idle}`, where `onto` is that
-`main`. A snapshot that names no `main` plans no write, `{kind: idle}`. `step` and `word` are
+`plan` for the selected front is one of `{kind: push, pr, expect, replay, onto}`,
+`{kind: merge, pr, head, onto}`, `{kind: rerun, pr, head}` or `{kind: idle}`, where `onto` names
+the snapshot's `main`. A snapshot that names no `main` plans no write, `{kind: idle}`. `step` and `word` are
 there when the snapshot names `me` and `pr`, and `wake` when it names an `event`. `word` is
 `Land.Obs.word` of that pull request: `none`, `held`, `unnamed`, `spoke`, `stale` or `stands`.
 
@@ -376,14 +376,19 @@ An ordinary candidate is read-only. The workflow withholds its privileged handof
 def answersJson (s : Snapshot) : Json :=
   let choice := chooseQueue s.main s.prs s.ordinary
   let protectedRows := s.prs.filter fun o => !s.ordinary.any (·.pr == o.pr)
+  let q := queueOf protectedRows
   let merge := match choice.write, choice.ordinary with
     | .merge pr head _, some pin => some (⟨pr, head, pin.owner, false⟩ : LandAnswer.Handoff)
-    | .merge .., none => LandAnswer.handoff (queueOf protectedRows)
+    | .merge .., none => LandAnswer.handoff (choice.protectedFront.elim q (fun x => [x]))
     | _, _ => none
+  let replies := if choice.isMixed then
+      LandAnswer.namedWith (LandAnswer.replyFor choice.write.plan
+        (fun o => choice.protectedStep (Shadow.outsider o).1 q o)) s.notes protectedRows
+    else LandAnswer.named s.notes protectedRows
   Json.mkObj
     [("merge", merge.elim Json.null fun x =>
         Json.mkObj [("pr", n x.pr), ("head", .str x.head), ("approval", n x.approval), ("requiresSpec", .bool x.requiresSpec)]),
-     ("answers", Json.arr ((LandAnswer.named s.notes protectedRows).map fun x =>
+     ("answers", Json.arr (replies.map fun x =>
         Json.mkObj [("pr", n x.pr), ("line", .str x.line), ("body", .str x.body),
           ("land", x.land.elim Json.null n)]).toArray)]
 

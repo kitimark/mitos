@@ -12,7 +12,7 @@ Every answer known before `apply` runs is decided and rendered here, from the qu
 as the workflow sees it: a teammate that is no delegate (`Shadow.outsider`). The pull request the
 plan merges is `apply`'s to answer, from the merge call's result.
 
-`named` is what `report` posts from: each answer with the snapshot's `Note` for its pull request,
+`namedWith` pairs each protected answer with the snapshot's `Note` for its pull request,
 which names the failed read, the owner's own word beside it and the unmet part of `rest`, and with
 the comment of the owner's newest `/land`, so `report` answers each new `/land` once (#509, #520).
 -/
@@ -51,7 +51,7 @@ def aboutOf (o : Obs) : Sha :=
   | some (.ownerLand m) => m.about
   | _ => o.head
 
-def reply (q : Queue) (o : Obs) : Option Reply :=
+def replyFor (selected : Plan) (readStep : Obs → Step) (o : Obs) : Option Reply :=
   match o.word with
   | .none => none
   | .held => some (.answer (.held o.head))
@@ -59,14 +59,17 @@ def reply (q : Queue) (o : Obs) : Option Reply :=
   | .spoke => some (.answer (.spoke o.head))
   | .stale => some (.answer (.stale o.head (aboutOf o)))
   | .stands =>
-    if plan q = .merge o.pr o.head then some (.landing o.head)
+    if selected = .merge o.pr o.head then some (.landing o.head)
     else
-      match step (outsider o).1 q o with
+      match readStep o with
       | .stop (.stuck why) => some (.answer (.stuck why))
       | .stop _ => some (.answer (.notEligible (lacks o)))
       | .wait n => some (.answer (.queued o.head (.behind n)))
       | .awaitPush _ => some (.answer (.queued o.head .replay))
       | _ => some (.answer (.queued o.head .gate))
+
+def reply (q : Queue) : Obs → Option Reply :=
+  replyFor (plan q) (fun o => step (outsider o).1 q o)
 
 /-- One entry per pull request whose reply is an answer, in the snapshot's order. -/
 def answers (os : List Obs) : List (Pr × Answer) :=
@@ -215,12 +218,15 @@ def Named.line (x : Named) : String := x.lines.headD ""
 
 def Named.body (x : Named) : String := "\n".intercalate (marker :: x.lines)
 
-def named (notes : List (Pr × Note)) (os : List Obs) : List Named :=
+def namedWith (respond : Obs → Option Reply) (notes : List (Pr × Note)) (os : List Obs) : List Named :=
   os.filterMap fun o =>
-    match reply (queueOf os) o with
+    match respond o with
     | some (.answer a) =>
       if unasked (notes.lookup o.pr) a then none else some ⟨o.pr, a, notes.lookup o.pr, asked o⟩
     | _ => none
+
+def named (notes : List (Pr × Note)) (os : List Obs) : List Named :=
+  namedWith (reply (queueOf os)) notes os
 
 def AnswersOnlyOwnerWords : Prop :=
   ∀ q o, (reply q o).isSome = true ↔ o.word ≠ .none
@@ -280,7 +286,7 @@ theorem commentId_eq {said c : Nat} (h : commentId said = some c) : said = 2 * c
 
 theorem namedAnswersAreAnswers : NamedAnswersAreAnswers := by
   intro notes os x hx
-  simp only [named, List.mem_filterMap] at hx
+  simp only [named, namedWith, List.mem_filterMap] at hx
   obtain ⟨o, ho, hx⟩ := hx
   split at hx
   · next a ha =>
@@ -302,7 +308,7 @@ theorem onlyAnUnaskedReadHoldIsLeftOut : OnlyAnUnaskedReadHoldIsLeftOut := by
     cases hu : unasked (notes.lookup o.pr) a with
     | false =>
       refine .inl ⟨⟨o.pr, a, notes.lookup o.pr, asked o⟩, ?_, rfl, rfl⟩
-      simp only [named, List.mem_filterMap]
+      simp only [named, namedWith, List.mem_filterMap]
       exact ⟨o, ho, by rw [hb]; simp [hu]⟩
     | true =>
       right
@@ -388,7 +394,7 @@ theorem aFailedReadChangesNoAnswerToTheOwnersHold : AFailedReadChangesNoAnswerTo
 
 theorem answersOnlyOwnerWords : AnswersOnlyOwnerWords := by
   intro q o
-  unfold reply
+  unfold reply replyFor
   cases o.word with
   | none => simp
   | held => simp
@@ -403,7 +409,7 @@ theorem answersOnlyOwnerWords : AnswersOnlyOwnerWords := by
 
 theorem landingIsThePlannedMerge : LandingIsThePlannedMerge := by
   intro q o h
-  unfold reply
+  unfold reply replyFor
   constructor
   · intro hr
     cases hw : o.word with
