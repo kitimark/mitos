@@ -902,9 +902,7 @@ class ConsumerRoutes(unittest.TestCase):
         self.git("commit", "-qm", "Advance main")
         self.base = self.git("rev-parse", "HEAD")
         (self.tool / ".lake/main-tool.built").write_text(self.base + "\n")
-        self.pull = copy.deepcopy(self.pull)
-        self.pull["base"]["sha"] = self.base
-        api.current = self.pull
+        self.assertEqual(self.pull["base"]["sha"], reviewed_base)
         self.install_protection()
         cancelled_work = self.compare("exact-head-ci-cancelled")
         cancelled_decision = json.loads((cancelled_work / "decision.json").read_text())
