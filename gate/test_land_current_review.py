@@ -323,6 +323,8 @@ class CurrentReview(unittest.TestCase):
         hold = owner_event("/hold", second=30)
         for record, floor in ((saved, "matched"), (unmarked, "unknown"),
                               (dict(saved, head_at_creation=HEAD), "unknown"),
+                              (dict(saved, head_at_creation=HEAD, supersession_only=False), "unknown"),
+                              (dict(saved, head_at_creation=HEAD, supersession_only=None), "unknown"),
                               (dict(saved, supersession_only=1), "unknown"), (dict(saved, event=hold), "unknown")):
             with self.subTest(head=record["head_at_creation"], marker=repr(record.get("supersession_only")),
                               body=record["event"]["comment"]["body"]):

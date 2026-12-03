@@ -35,7 +35,7 @@ Quick start: see `docs/process.md`, section 6.
 
 ## How to read Land readiness
 
-As of 3 Dec 2026, an ordinary PR can have independent review and a green `gate` while its automated merge remains on hold. Check the review and CI against the PR’s current head SHA. The hook reports the decision for that PR. For example, `review-history-unavailable` means the reader could not establish the required review history. The workflow checks the full queue. Its ordinary path makes a read-only decision. Manual merges follow the [repository’s merge rules](docs/process.md). [Ordinary rollout and release checks](tasks/819-ordinary-cutover.md#verify-the-release-evidence)
+As of 3 Dec 2026, an ordinary PR can have independent review and a green `gate` while its automated merge remains on hold. Check the review and CI against the PR’s current head SHA. The hook can report `review-history-unavailable` when required review history is missing or when a later `/land` supersedes an earlier approval and its creation head is unknown. The reader can see that later command in its verified archive even after the comment is deleted. The workflow checks the full queue. Its ordinary path makes a read-only decision. Manual merges follow the [repository’s merge rules](docs/process.md). [Ordinary rollout and release checks](tasks/819-ordinary-cutover.md#verify-the-release-evidence)
 
 In a native GitHub stack, review and check each PR at its own head. Merging the bottom PR moves the next layer to `main`. To compare a reviewed head with the commit that landed, run the following with both commits available locally.
 
