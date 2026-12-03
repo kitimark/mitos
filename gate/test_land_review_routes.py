@@ -1,4 +1,5 @@
 import copy
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import os
@@ -8,6 +9,7 @@ import shlex
 import subprocess
 import sys
 import tempfile
+from threading import Barrier
 import unittest
 import zipfile
 from unittest.mock import patch
@@ -19,6 +21,7 @@ from review_receipts import ReviewReceipts
 from test_land_capture import OWNER_APP, owner_event
 from test_land_current_review import capture_archive
 from test_opening_fixture import PRODUCER, WORKFLOW, producer_files
+from test_ordinary_merge_fixture import SimulatedMerge
 from test_review_receipts import (BOT_USER, REPO, REPO_ID, REPOSITORY, FixtureGitHub, at,
                                   publication, pull, push)
 
@@ -577,6 +580,96 @@ class ConsumerRoutes(unittest.TestCase):
         self.compare("owner-hold")
         self.preflight(decided, "owner-hold", False)
 
+    def simulated_preflight(self, decided, directory, authority=None):
+        if authority is None:
+            selected = json.loads((decided / "decision.json").read_bytes())
+            authority = SimulatedMerge(self.root / (directory + ".db"), selected)
+        revision = authority.state().revision
+        self.preflight(decided, directory, True, merge_only=True)
+        terminal = self.root / directory / "final/decision-after.json"
+        return authority, revision, json.loads(terminal.read_bytes())
+
+    def assert_stale_offer_refused(self, authority, revision, offer, current):
+        authority.observe(current)
+        before = authority.state()
+        self.assertFalse(authority.merge(revision, offer))
+        self.assertFalse(authority.merge(before.revision, offer))
+        self.assertEqual(authority.state(), before)
+        self.assertIsNone(before.receipt)
+
+    def test_simulated_merge_consumes_a_frozen_ordinary_candidate_once(self):
+        self.original_approval("/land")
+        self.install_ci()
+        decided = self.compare("ordinary-ready")
+        authority, revision, offer = self.simulated_preflight(decided, "preflight")
+
+        for key, value in (("owner", 25), ("review", 21), ("binding", "e" * 64),
+                           ("reviewedBase", self.head), ("reviewedHead", self.base)):
+            with self.subTest(key=key):
+                different = dict(offer, ordinary=dict(offer["ordinary"], **{key: value}))
+                before = authority.state()
+                self.assertFalse(authority.merge(revision, different))
+                self.assertEqual(authority.state(), before)
+        for different in (dict(offer, next=8), dict(offer, plan=dict(offer["plan"], pr=8)),
+                          dict(offer, plan=dict(offer["plan"], onto=self.head)), dict(offer, ordinary=None)):
+            before = authority.state()
+            self.assertFalse(authority.merge(revision, different))
+            self.assertEqual(authority.state(), before)
+
+        start = Barrier(2)
+
+        def attempt():
+            start.wait(timeout=10)
+            return authority.merge(revision, offer)
+
+        with ThreadPoolExecutor(max_workers=2) as workers:
+            attempts = [workers.submit(attempt) for _ in range(2)]
+            self.assertCountEqual([job.result() for job in attempts], [True, False])
+        committed = authority.state()
+        self.assertEqual(committed.revision, revision + 1)
+        self.assertIsNone(committed.candidate)
+        self.assertEqual(json.loads(committed.receipt), offer["ordinary"])
+        authority.observe(offer)
+        self.assertFalse(authority.merge(revision, offer))
+        self.assertFalse(authority.merge(committed.revision, offer))
+        self.assertEqual(authority.state(), committed)
+
+    def test_simulated_merge_refuses_changes_after_successful_preflight(self):
+        api, receipts = self.original_approval("/land")
+        run = self.install_ci()
+        decided = self.compare("ordinary-ready")
+        authority, revision, offer = self.simulated_preflight(decided, "before-change")
+
+        def current(reason):
+            work = self.compare(reason)
+            return json.loads((work / "decision.json").read_bytes())
+
+        def refuse(decision):
+            self.assert_stale_offer_refused(authority, revision, offer, decision)
+
+        run["conclusion"] = "failure"
+        refuse(current("exact-head-ci-pending"))
+        run["conclusion"] = "success"
+        restored = current("ordinary-ready")
+        authority.observe(restored)
+        before = authority.state()
+        self.assertEqual(restored["ordinary"], offer["ordinary"])
+        self.assertFalse(authority.merge(revision, offer))
+        self.assertEqual(authority.state(), before)
+        responses = self.root / "responses"
+        missing = json.loads(responses.read_bytes())
+        del missing[PREFIX + "/branches/main/protection"]
+        responses.write_text(json.dumps(missing))
+        self.preflight(decided, "protection-unavailable", False, merge_only=True)
+        refuse(None)
+        self.capture_owner(api, receipts, "/hold", comment_id=24, second=49, artifact_id=53)
+        refuse(current("owner-hold"))
+        late = publication(25, 50, self.head, "fail", reviewer="another-reviewer", pr=7)
+        api.comments.append(late["comment"])
+        receipts.record(api.opened, late, api.post)
+        api.comments.remove(late["comment"])
+        refuse(current("adverse-fail-unresolved"))
+
     def push_at_second_49(self, api):
         api.activity[:0] = [push(7, 49, self.base, self.head, "force_push", api.ref),
                             push(6, 48, self.head, self.base, "force_push", api.ref)]
@@ -944,7 +1037,9 @@ class ConsumerRoutes(unittest.TestCase):
         api, _ = self.original_approval("/land")
         self.install_ci()
         original = self.compare("ordinary-ready")
-        pinned = json.loads((original / "decision.json").read_text())["ordinary"]
+        selected = json.loads((original / "decision.json").read_text())
+        pinned = selected["ordinary"]
+        authority, revision, offer = self.simulated_preflight(original, "original-merge")
         reviewed_head, reviewed_base = self.head, self.base
         cancelled = self.install_ci(run_id=703, job_id=704)
         cancelled["conclusion"] = "cancelled"
@@ -970,6 +1065,8 @@ class ConsumerRoutes(unittest.TestCase):
         self.preflight(waiting, "merge-refuses-replay", False, merge_only=True)
         planned = json.loads((waiting / "decision.json").read_text())
         self.assertEqual(planned["ordinary"]["binding"], pinned["binding"])
+        self.assertEqual((planned["ordinary"]["base"], planned["ordinary"]["head"]), (self.base, reviewed_head))
+        self.assert_stale_offer_refused(authority, revision, offer, planned)
         self.git("checkout", "-q", "topic")
         updater = {"GIT_COMMITTER_NAME": "mitos-pr-updater",
                    "GIT_COMMITTER_EMAIL": "mitos-pr-updater@users.noreply.github.com"}
@@ -1001,11 +1098,14 @@ class ConsumerRoutes(unittest.TestCase):
         self.compare("exact-head-ci-pending")
         self.receipt_data[latest] = fresh_checks
         current = self.compare("ordinary-ready")
-        carried = json.loads((current / "decision.json").read_text())["ordinary"]
+        updated = json.loads((current / "decision.json").read_text())
+        carried = updated["ordinary"]
         self.assertEqual((carried["base"], carried["head"]), (self.base, self.head))
         self.assertEqual((carried["reviewedBase"], carried["reviewedHead"]), (reviewed_base, reviewed_head))
         self.assertEqual((carried["owner"], carried["review"], carried["binding"]),
                          (pinned["owner"], pinned["review"], pinned["binding"]))
+        self.assert_stale_offer_refused(authority, revision, offer, updated)
+        authority, revision, offer = self.simulated_preflight(current, "carried-merge", authority)
         self.preflight(waiting, "old-replay-lease", False)
 
         self.git("checkout", "-q", "topic")
@@ -1015,7 +1115,8 @@ class ConsumerRoutes(unittest.TestCase):
             self.git("commit", "--amend", "--no-edit", "-q")
         observe_push(52)
         self.install_ci(run_id=720, job_id=721)
-        self.compare("owner-command-stale-head")
+        changed = self.compare("owner-command-stale-head")
+        self.assert_stale_offer_refused(authority, revision, offer, json.loads((changed / "decision.json").read_bytes()))
 
     def test_pending_ordinary_front_keeps_its_turn_and_terminal_ci_releases_the_next_pr(self):
         self.original_approval("/land", review_id=32, second=50)
@@ -1085,10 +1186,15 @@ class ConsumerRoutes(unittest.TestCase):
                 self.assertNotIn("merge-ready #", hook)
                 return work
 
-        check_turn("success", "success", 8, "merge", "ordinary-ready")
-        check_turn(None, "pending", 8, "idle", "exact-head-ci-pending")
-        pending_front = (self.root / "responses").read_text()
         next_pr = check_turn("failure", "failure", 7, "merge", "exact-head-ci-failed")
+        authority, revision, offer = self.simulated_preflight(next_pr, "front-ready")
+        failure_rows = (self.root / "responses").read_text()
+        pending = check_turn(None, "pending", 8, "idle", "exact-head-ci-pending")
+        self.assert_stale_offer_refused(authority, revision, offer, json.loads((pending / "decision.json").read_bytes()))
+        pending_front = (self.root / "responses").read_text()
+        ready = check_turn("success", "success", 8, "merge", "ordinary-ready")
+        self.assert_stale_offer_refused(authority, revision, offer, json.loads((ready / "decision.json").read_bytes()))
+        (self.root / "responses").write_text(failure_rows)
         blob = self.git("rev-parse", f"{self.head}:ordinary.txt")
         obj = self.repo / ".git/objects" / blob[:2] / blob[2:]
         saved = self.root / blob

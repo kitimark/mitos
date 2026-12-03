@@ -52,6 +52,8 @@ The owner must identify a trusted non-agent channel for original owner actions, 
 
 ## Apply boundary
 
+The [#856 write contract](856-ordinary-merge-boundary.md) distinguishes GitHub's merge preconditions from the local read-only check and defines the separate cutover acceptance criteria.
+
 An ordinary decision records the selected candidate and emits an empty privileged plan. Before publishing the workflow outputs, the handoff checks the decision's ordinary binding against the saved snapshot for the selected PR. A write plan must name that same PR. A disagreement stops the handoff, including when the decision omits a binding that the snapshot has for the front. The ordinary checks run from a trusted full checkout. Both accept `OWNER/REPO PROVENANCE_ISSUE PRIOR_DECISION_JSON NEW_DIRECTORY` after the mode flag. The issue serves protected neighbors in a mixed queue.
 
 - `.github/scripts/land-apply.sh --check-ordinary` reruns FIFO selection and compares the frozen binding, action, head and base. It accepts an unchanged merge or replay plan.
