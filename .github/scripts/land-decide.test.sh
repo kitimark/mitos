@@ -345,6 +345,14 @@ jq -c --arg h "$h" --arg m "$m1" '{prs:[.prs[0]]} | .prs[0] |= (.head=$h | .base
   .pushes=[] | .ids=[{sha:$h,id:"a"}] | .words[0].about=$h |
   .verdicts |= map(.head=$h)) | .main = $m' "$queue" >"$tmp/merge.json"
 bundle_heads() { git -C "$clone" bundle list-heads "$dir/out/replay.bundle" 2>/dev/null; }
+reject_wrong_front() {
+  local label=$1
+  shift
+  jq '.next = 155' "$dir/out/decision.json" >"$tmp/different-front.json"
+  run "$label" "$@" STUB_DECISION="$tmp/different-front.json"
+  exits 1
+  [ ! -s "$dir/outputs" ] || note "$label wrote outputs"
+}
 start
 jq -c --arg m "$m1" '. + {main: $m}' "$tmp/push.json" >"$tmp/push-onto.json"
 run push-onto STUB_SNAPSHOT_FILE="$tmp/push-onto.json"
@@ -357,6 +365,11 @@ git -C "$clone" bundle verify -q "$dir/out/replay.bundle" >/dev/null 2>&1 || not
 { git init -q --bare "$dir/empty.git" && ! git -C "$dir/empty.git" bundle verify -q "$dir/out/replay.bundle" \
   >/dev/null 2>&1; } || note "the bundle carries onto too"
 finish a-push-plan-on-onto-bundles-only-the-replay
+
+start
+reject_wrong_front push-for-another-front STUB_SNAPSHOT_FILE="$tmp/push-onto.json"
+[ ! -e "$dir/out/replay.bundle" ] || note "a plan for another front made a replay bundle"
+finish a-push-must-name-the-front
 
 start
 g commit -q --allow-empty -m M2
@@ -384,6 +397,10 @@ grep -qx "plan=$(jq -cn --arg h "$h" '{head: $h, kind: "rerun", pr: 153, run: 90
   || note "outputs: $(cat "$dir/outputs")"
 grep -qx 'pr=' "$dir/outputs" || note "a re-run handed on a merge"
 finish a-rerun-plan-names-the-run-and-the-attempt-it-read
+
+start
+reject_wrong_front rerun-for-another-front STUB_SNAPSHOT_FILE="$tmp/rerun.json" STUB_GATE_RUN="$tmp/gate-run.json"
+finish a-rerun-must-name-the-front
 
 start
 for bad in '.status = "in_progress"' '.conclusion = "failure"' '.head_sha = $x' '.id = "901"' \
@@ -433,14 +450,19 @@ start
 jq '.prs[0] |= (.paths = ["ordinary.txt"] | del(.author) | .verdicts = [] | .delegates = []
       | .words[0].approves = false)
   | .ordinary = [{pr:153, head:.prs[0].head, base:.main, owner:450, review:449,
-      reviewedHead:.prs[0].head, reviewedBase:.main, binding:("b" * 64)}]' \
+      reviewedHead:.prs[0].head, reviewedBase:.main, binding:("b" * 64)}]
+  | .prs = [(.prs[0] | .pr = 154 | .words[0].said = 902), .prs[0]]
+  | .ordinary = [(.ordinary[0] | .pr = 154 | .owner = 451 | .binding = ("c" * 64)), .ordinary[0]]' \
   "$tmp/merge.json" >"$tmp/ordinary.json"
 run ordinary-front STUB_SNAPSHOT_FILE="$tmp/ordinary.json" STUB_MERGE_READS="$read_comments"
 exits 0
 has '.outcome.decision | .next == 153 and .plan.kind == "merge" and .ordinary.owner == 450'
 [ "$(cat "$dir/outputs")" = $'answers=[]\nplan=' ] || note "ordinary handoff: $(cat "$dir/outputs")"
 cp "$dir/out/decision.json" "$tmp/ordinary-decision.json"
-for changed in 'del(.ordinary)' '.ordinary.binding = ("c" * 64)'; do
+for changed in 'del(.ordinary)' '.ordinary.binding = ("c" * 64)' '.ordinary.pr += 1' \
+  '.ordinary.owner += 1' '.ordinary.review -= 1' '.ordinary.head = .ordinary.base' \
+  '.ordinary.base = .ordinary.head' '.ordinary.reviewedHead = .ordinary.base' \
+  '.ordinary.reviewedBase = .ordinary.head'; do
   jq "$changed" "$tmp/ordinary-decision.json" >"$tmp/disagrees.json"
   run changed-binding STUB_SNAPSHOT_FILE="$tmp/ordinary.json" STUB_MERGE_READS="$read_comments" \
     STUB_DECISION="$tmp/disagrees.json"
@@ -450,8 +472,7 @@ done
 finish ordinary-handoff-requires-the-selected-snapshot-binding
 
 start
-jq --slurpfile protected "$tmp/merge.json" '.ordinary[0] |= (.pr = 154 | .owner = 451)
-  | .prs[0] |= (.pr = 154 | .words[0].said = 902) | .prs += $protected[0].prs' \
+jq --slurpfile protected "$tmp/merge.json" '.ordinary = [.ordinary[0]] | .prs[1] = $protected[0].prs[0]' \
   "$tmp/ordinary.json" >"$tmp/mixed.json"
 run protected-front STUB_SNAPSHOT_FILE="$tmp/mixed.json" STUB_MERGE_READS="$read_comments"
 exits 0
@@ -459,11 +480,12 @@ has '.outcome.decision | .next == 153 and .plan.kind == "merge" and .ordinary ==
 grep -qx 'approval=450' "$dir/outputs" || note "missing protected approval"
 sed -n 's/^plan=//p' "$dir/outputs" | jq -e '.kind == "merge" and .pr == 153' >/dev/null \
   || note "missing protected plan"
-jq '.next = 155' "$dir/out/decision.json" >"$tmp/disagrees.json"
-run different-front STUB_SNAPSHOT_FILE="$tmp/mixed.json" STUB_MERGE_READS="$read_comments" \
+jq --slurpfile mixed "$tmp/mixed.json" '.ordinary = $mixed[0].ordinary[0]' "$dir/out/decision.json" >"$tmp/disagrees.json"
+reject_wrong_front merge-for-another-front STUB_SNAPSHOT_FILE="$tmp/mixed.json" STUB_MERGE_READS="$read_comments"
+run neighboring-binding STUB_SNAPSHOT_FILE="$tmp/mixed.json" STUB_MERGE_READS="$read_comments" \
   STUB_DECISION="$tmp/disagrees.json"
 exits 1
-[ ! -s "$dir/outputs" ] || note "a plan for a different front wrote outputs"
+[ ! -s "$dir/outputs" ] || note "a protected front with a neighboring binding wrote outputs"
 finish protected-handoff-selects-the-front-in-a-mixed-queue
 
 closes_are() {
