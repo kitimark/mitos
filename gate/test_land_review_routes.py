@@ -160,9 +160,10 @@ class ConsumerRoutes(unittest.TestCase):
             n = pull["number"]
             head = pull["head"]["sha"]
             compare_route = f"{PREFIX}/compare/{self.base}...{head}"
-            data[compare_route] = {"url": f"https://api.github.com/{compare_route}",
-                                   "base_commit": {"sha": self.base}, "commits": [{"sha": head}],
-                                   "files": self.immutable_files}
+            if self.immutable_files is not None:
+                data[compare_route] = {"url": f"https://api.github.com/{compare_route}",
+                                       "base_commit": {"sha": self.base}, "commits": [{"sha": head}],
+                                       "files": self.immutable_files}
             detail = dict(pull, labels=[{"name": "spec-approved"}]) if mixed and n == 8 else pull
             data.update({
                 f"{PREFIX}/pulls/{n}": detail, f"{PREFIX}/pulls/{n}/files?per_page=100": self.files,
@@ -216,6 +217,7 @@ class ConsumerRoutes(unittest.TestCase):
             self.assertTrue(expected in snapshot_note["unmet"] or
                             any(expected in line and "#7" in line for line in result["notes"]), result)
         log.write_text("")
+        (self.root / "final-reads").unlink(missing_ok=True)
         overrides = {"LAND_RECEIPT_BOT_ID": "12345", "LAND_OWNER_APP_ID": "987", "LAND_OWNER_APP_SLUG": "other"}
         with patch.dict(self.env, overrides if wrong_hook_identity else {}):
             hook = self.cmd(ROOT / ".claude/hooks/pr-state.sh")
@@ -334,7 +336,58 @@ class ConsumerRoutes(unittest.TestCase):
         self.assertEqual(self.local_route(self.files + [move]), "protected")
         self.assertEqual(self.local_route(self.files + [dict(move, previous_filename="old.py")]), "unavailable")
 
+    def test_historical_base_uses_the_current_comparison_through_both_entry_points(self):
+        reported = self.git("rev-parse", f"{self.base}^")
+        self.pull["base"]["sha"] = reported
+        self.original_approval("/land")
+        self.install_ci()
+        comparison = f"{PREFIX}/compare/{self.base}...{self.head}"
+        for source in ("REST", "local Git"):
+            with self.subTest(source=source):
+                if source == "local Git":
+                    self.immutable_files = None
+                work = self.compare("ordinary-ready")
+                observed = json.loads((work / "reads/review-observed-7.json").read_text())
+                self.assertEqual((observed["reported_base"], observed["base"], observed["head"]),
+                                 (reported, self.base, self.head))
+                self.assertEqual((work / "reads/review-compare-7.json").exists(), source == "REST")
+                self.assertIn(comparison, (self.root / "calls").read_text().splitlines())
+
+        self.files = [{"status": "added", "filename": "different.txt"}]
+        self.compare("review-route-unavailable")
+        self.files = [{"status": "added", "filename": "ordinary.txt"}]
+        self.receipt_data[comparison] = {"url": f"https://api.github.com/{comparison}",
+                                         "base_commit": {"sha": reported}, "commits": [{"sha": self.head}],
+                                         "files": self.files}
+        self.compare("review-route-unavailable")
+        self.assertFalse((self.root / "attempted-write").exists())
+
+    def test_ordinary_read_holds_when_the_routed_pull_or_main_moves(self):
+        self.pull["base"]["sha"] = self.git("rev-parse", f"{self.base}^")
+        self.original_approval("/land")
+        self.install_ci()
+        self.save_responses([self.pull])
+        baseline = (self.root / "responses").read_text()
+        for label, start, resource, key, replacement in (
+            ("routed base", "/actions/artifacts?name=land-opening-7&per_page=2", "/pulls/7", "base", self.base),
+            ("reported base", "/actions/artifacts?per_page=100", "/pulls/7", "base", self.base),
+            ("head", "/actions/artifacts?per_page=100", "/pulls/7", "head", self.base),
+            ("main", "/actions/artifacts?per_page=100", "/branches/main", "commit", self.head),
+        ):
+            with self.subTest(movement=label):
+                later = json.loads(baseline)
+                later[PREFIX + resource][key]["sha"] = replacement
+                (self.root / "after-decision").write_text(json.dumps(later))
+                (self.root / "switch-on").write_text(json.dumps([PREFIX + start, 1]))
+                (self.root / "final-reads").unlink(missing_ok=True)
+                self.compare("review-history-unavailable")
+                outputs = dict(line.split("=", 1) for line in (self.root / f"outputs-{self.serial}").read_text().splitlines())
+                self.assertEqual((outputs["plan"], outputs["answers"]), ("", "[]"))
+                self.assertTrue((self.root / "final-reads").exists())
+                self.assertFalse((self.root / "attempted-write").exists())
+
     def test_deleted_fail_and_delayed_receipt_through_both_entry_points(self):
+        self.pull["base"]["sha"] = self.git("rev-parse", f"{self.base}^")
         for record, why in [(True, "adverse-fail-unresolved"), (False, "review-receipt-pending")]:
             with self.subTest(record=record):
                 self.add_fail_review(record)
@@ -1013,7 +1066,7 @@ class ConsumerRoutes(unittest.TestCase):
         comparison = f"/compare/{self.base}...{self.head}"
         for label, route, reason in (
             ("unread-history", "/actions/artifacts?name=land-opening-8&per_page=2", "review-history-unavailable"),
-            ("stale-rest-base", "/pulls/8", "review-history-unavailable"),
+            ("stale-rest-base", "/pulls/8", "exact-head-ci-failed"),
             ("stale-comparison", comparison, "review-route-unavailable"),
             ("unread-opener", "/issues/8", None),
             ("invalid-reviews", "/pulls/8/reviews?per_page=100", None),
@@ -1029,7 +1082,7 @@ class ConsumerRoutes(unittest.TestCase):
                 else:
                     del rows[PREFIX + route]
                 (self.root / "responses").write_text(json.dumps(rows))
-                self.preflight(next_pr, label, False, merge_only=True)
+                self.preflight(next_pr, label, label == "stale-rest-base", merge_only=True)
                 sample = json.loads((self.root / label / "record.json").read_text())["outcome"]
                 self.assertEqual(sample["decision"]["next"], 7)
                 if label == "stale-rest-base":

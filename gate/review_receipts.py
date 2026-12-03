@@ -224,7 +224,7 @@ class ReviewReceipts:
     def listing(self, suffix, query, cursor, limit):
         return [row for page in self.listing_pages(suffix, query, cursor, limit) for row in page]
 
-    def collect(self, opened):
+    def collect(self, opened, *, check_base=False):
         pull_path = f"/repos/{self.repository}/pulls/{opened.number}"
         raw = self.object_at(pull_path)
         current = Pull.read(raw)
@@ -247,6 +247,9 @@ class ReviewReceipts:
         confirmed = self.object_at(pull_path)
         require(Pull.read(confirmed) == current and confirmed["state"] == "open",
                 "PR moved during evidence collection")
+        if check_base:
+            require(all(confirmed["base"][key] == raw["base"][key] for key in ("ref", "sha")),
+                    "PR base moved during evidence collection")
         return raw, activity, {"heads": buckets, "comments": comments}, appendable
 
     def evidence_for_pull(self, opened, evidence):

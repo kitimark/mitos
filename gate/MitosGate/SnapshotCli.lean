@@ -170,7 +170,7 @@ def filesOf (j : Json) : Option (List String) := do
       | some _ => none).map List.flatten
 
 inductive ReviewRoute where
-  | ordinary (paths : List String)
+  | ordinary (paths : List String) (reportedBase : Sha)
   | legacy (paths labels : List String) (count : Nat)
   | unavailable
 
@@ -218,13 +218,13 @@ private def changedFiles (rows : List Json) : Option (List ChangedFile) := do
   return files
 
 private def listed (repo : String) (number : Nat) (head main : Sha)
-    (before pagesJ after : Json) : Option (List ChangedFile × List String) := do
+    (before pagesJ after : Json) : Option (List ChangedFile × List String × Sha) := do
   let pin ← routePin repo number head main before
   unless (← routePin repo number head main after) == pin do none
-  let (_, _, count, labels) := pin
+  let (_, reportedBase, count, labels) := pin
   let rows ← pages pagesJ
   unless 0 < count && count < 3000 && rows.length == count do none
-  return (← changedFiles rows, labels)
+  return (← changedFiles rows, labels, reportedBase)
 
 private inductive Comparison where
   | complete | capped
@@ -265,7 +265,7 @@ private def routeFromFiles (repo : String) (number : Nat) (head main : Sha)
   let some b ← jsonFile before | return .unavailable
   let some f ← jsonFile pages | return .unavailable
   let some a ← jsonFile after | return .unavailable
-  let some (files, labels) := listed repo number head main b f a | return .unavailable
+  let some (files, labels, reportedBase) := listed repo number head main b f a | return .unavailable
   let paths := files.flatMap fun row => row.path :: row.old.toList
   let needsLocal ← if ← compare.pathExists then do
     let some j ← jsonFile compare | return .unavailable
@@ -277,7 +277,7 @@ private def routeFromFiles (repo : String) (number : Nat) (head main : Sha)
   if needsLocal then
     unless ← localPathsAgree head main paths do return .unavailable
   return if labels.contains "spec-approved" || paths.any (fun p => Land.keptPath p || specPath p)
-    then .legacy paths labels files.length else .ordinary paths
+    then .legacy paths labels files.length else .ordinary paths reportedBase
 
 def reviewRoute (dir : System.FilePath) (repo : String) (number : Nat) (head main : Sha) :
     IO ReviewRoute :=
@@ -757,10 +757,11 @@ private def carryReview (dir : System.FilePath) (pr : Nat) (oldBase oldHead base
   sameReviewContent oldBase oldHead base head none
 
 def ordinaryAdmission (authority : ReviewAdmission.Authority) (dir : System.FilePath) (repo : String)
-    (p : Pull) (main : Sha) : IO (Except ReviewHold (ReviewAdmission.Pin ⟨repo, p.number⟩)) := do
+    (p : Pull) (main reportedBase : Sha) : IO (Except ReviewHold (ReviewAdmission.Pin ⟨repo, p.number⟩)) := do
   let some j ← load dir s!"review-observed-{p.number}" | return .error .history
   unless nat "v" j == some 1 && nat "pr" j == some p.number && str "repo" j == some repo &&
-      str "head" j == some p.head && str "base" j == some main do return .error .history
+      str "head" j == some p.head && str "base" j == some main &&
+      str "reported_base" j == some reportedBase do return .error .history
   let some id := (nat "bot_id" j).filter (0 < ·) | return .error .history
   let ownerJ := field "owner" j
   let owner := ownerJ.bind (ownerStop ⟨repo, p.number⟩ p.head)
@@ -871,7 +872,7 @@ def run (dir : System.FilePath) (authority : ReviewAdmission.Authority := Review
         reviews,
         activity := (← load dir s!"activity-{k}").bind activityOf,
         files := match route with
-          | .legacy paths .. | .ordinary paths => some paths
+          | .legacy paths .. | .ordinary paths _ => some paths
           | .unavailable => none,
         checks }
     if let some y ← readGateRun dir repo k p.head checksJ checks then
@@ -883,8 +884,8 @@ def run (dir : System.FilePath) (authority : ReviewAdmission.Authority := Review
         protectedReads := protectedReads.push (p, r, openerOf owner p.number (← load dir s!"opener-{k}"))
         pure (none, none)
       | .unavailable => pure (some ReviewHold.route, none)
-      | .ordinary .. => do
-        match ← ordinaryAdmission authority dir repo p main with
+      | .ordinary _ reportedBase => do
+        match ← ordinaryAdmission authority dir repo p main reportedBase with
         | .error why => pure (some why, none)
         | .ok pin =>
           ordinary := ordinary.push pin.json
