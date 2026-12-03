@@ -1,7 +1,7 @@
 # Authenticate the original pull request opening
 
 goal: Verify who produced the opening bytes for a same-repository PR originally targeting main.
-touches: .github/workflows/record.yml, .claude/hooks/pr-state.sh, .claude/hooks/pr-state.test.sh, gate/MitosGate/Workflow/RecordPins.lean, gate/workflow-pins-check.py, gate/record_opening.py, gate/opening_attestation.py, gate/land_capture.py, gate/land_current_review.py, gate/review-evidence-test.sh, gate/test_land_capture.py, gate/test_land_current_review.py, gate/test_land_review_routes.py, gate/test_opening_attestation.py, gate/test_opening_fixture.py, tasks/819-trusted-capture.md, tasks/819-ordinary-cutover.md, tasks/855-unique-opening.md, tasks/855-attested-opening.md, ops/runs/2026-12-03/855-attested-opening-builder-1.json
+touches: .github/workflows/record.yml, .claude/hooks/pr-state.sh, .claude/hooks/pr-state.test.sh, gate/MitosGate/Workflow/RecordPins.lean, gate/workflow-pins-check.py, gate/record_opening.py, gate/opening_attestation.py, gate/land_capture.py, gate/land_current_review.py, gate/review-evidence-test.sh, gate/test_land_capture.py, gate/test_land_current_review.py, gate/test_land_review_routes.py, gate/test_opening_attestation.py, gate/test_opening_verifier.py, gate/test_opening_fixture.py, tasks/819-trusted-capture.md, tasks/819-ordinary-cutover.md, tasks/855-unique-opening.md, tasks/855-attested-opening.md, ops/runs/2026-12-03/855-attested-opening-builder-1.json
 checks: `gate/review-evidence-test.sh`, `gate/workflow-pins-test.sh`, `.claude/hooks/pr-state.test.sh .lake/build/bin/mitos-gate`
 
 ## Design

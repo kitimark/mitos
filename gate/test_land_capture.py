@@ -7,7 +7,9 @@ import sys
 import tempfile
 import unittest
 import zipfile
+from contextlib import nullcontext
 from pathlib import Path
+from unittest.mock import patch
 
 from test_opening_fixture import PRODUCER, SIGNATURE, issue_fixture, producer_files
 from test_review_receipts import (API, BOT_USER, HEAD, OLD, PREFIX, PR, REPO, REPO_ID, REPOSITORY,
@@ -184,6 +186,28 @@ class WorkflowCapture(unittest.TestCase):
         self.assertEqual(self.opening.read_bytes(), original)
         self.assertEqual(self.calls(), [])
 
+    def test_opening_producer_requires_the_original_runner_and_pull_coordinates(self):
+        opened = json.loads(self.opening.read_bytes())["event"]
+        self.opening.unlink()
+        for key, value in (("GITHUB_EVENT_NAME", "pull_request"), ("GITHUB_REF", "refs/heads/topic"),
+                           ("GITHUB_REPOSITORY_OWNER", "other-owner")):
+            with self.subTest(key=key):
+                self.assert_refused(self.invoke("opening", opened, producer=True, **{key: value}),
+                                    "unexpected workflow provenance")
+                self.assertFalse(self.opening.exists())
+        pull = opened["pull_request"]
+        other_repo = dict(REPOSITORY, id=REPO_ID + 1)
+        for label, fields, changes, reason in (
+                ("owner login", opened["repository"]["owner"], {"login": "other-owner"}, "event repository or owner"),
+                ("number", opened, {"number": PR + 1}, "wrong PR opening coordinates"),
+                ("base repo", pull["base"], {"repo": other_repo}, "wrong PR opening coordinates"),
+                ("head repo", pull["head"], {"repo": other_repo}, "wrong PR opening coordinates"),
+                ("zero head", pull["head"], {"sha": "0" * 40}, "wrong PR opening coordinates")):
+            with self.subTest(field=label), patch.dict(fields, changes):
+                self.assert_refused(self.invoke("opening", opened, producer=True), reason)
+                self.assertFalse(self.opening.exists())
+        self.assertEqual(self.calls(), [])
+
     def test_opening_archive_round_trip_at_serialized_limit(self):
         opening = dict(self.github.opened, pull_request=dict(self.github.opened["pull_request"], body=""))
         self.opening.unlink()
@@ -333,6 +357,57 @@ class WorkflowCapture(unittest.TestCase):
                 self.assert_refused(self.invoke("created", event), "untrusted original pull coordinates")
                 self.assertFalse(self.output.exists())
                 run[key] = artifact[key] = original
+
+    def assert_opening_holds(self, event, reason):
+        self.state["comments"] = [event["comment"]]
+        self.save_state()
+        self.assert_refused(self.invoke("created", event), reason)
+        self.assertFalse(self.output.exists())
+        self.assertFalse(any(method == "POST" for method, _ in self.calls()))
+
+    def test_artifact_run_branch_and_producer_file_metadata_are_independently_checked(self):
+        event = publication(20, 20, OLD, "hold")
+        for name, source in (("run", self.state["run"]), ("artifact", self.state["artifact"]["workflow_run"])):
+            with self.subTest(source=name), patch.dict(source, head_branch="fixture/other"):
+                self.assert_opening_holds(event, "untrusted capture artifact source")
+        file = self.state["producer_files"][f"{PREFIX}/contents/{PRODUCER}?ref={REVISION}"]
+        for key, wrong in (("path", WORKFLOW), ("type", "dir"), ("size", file["size"] + 1),
+                           ("size", float(file["size"])), ("encoding", "utf-8")):
+            with self.subTest(key=key, value=wrong), patch.dict(file, {key: wrong}):
+                self.assert_opening_holds(event, "opening producer differs from audited code")
+
+    def test_opening_zip_requires_unique_members_within_their_limits(self):
+        event = publication(20, 20, OLD, "hold")
+        with zipfile.ZipFile(self.archive) as archive:
+            members = [(name, archive.read(name)) for name in (self.opening.name, SIGNATURE)]
+        oversized = [members[0], (SIGNATURE, b"x" * (256 * 1024 + 1))]
+        for label, entries, compression in (("duplicate", members + [members[1]], zipfile.ZIP_STORED),
+                                            ("oversize", oversized, zipfile.ZIP_STORED),
+                                            ("compression", members, zipfile.ZIP_BZIP2)):
+            with self.subTest(archive=label):
+                warning = self.assertWarnsRegex(UserWarning, "Duplicate name") if label == "duplicate" else nullcontext()
+                with warning, zipfile.ZipFile(self.archive, "w", compression) as archive:
+                    for name, value in entries:
+                        archive.writestr(name, value)
+                data = self.archive.read_bytes()
+                self.state["artifact"].update(size_in_bytes=len(data), digest="sha256:" + hashlib.sha256(data).hexdigest())
+                self.assert_opening_holds(event, "invalid capture artifact contents")
+
+    def test_signed_opening_matches_the_requested_pr_owner_and_current_pull_identity(self):
+        saved = json.loads(self.opening.read_bytes())
+        opening = saved["event"]
+        pull = opening["pull_request"]
+        owner = opening["repository"]["owner"]
+        event = publication(20, 20, OLD, "hold")
+        for field, record, change, event_change, reason in (
+                ("number", pull, {"number": PR + 1}, {"number": PR + 1}, "untrusted original pull coordinates"),
+                ("owner", owner, {"id": OWNER["id"] + 1}, {}, "untrusted original pull coordinates"),
+                ("id", pull, {"id": pull["id"] + 1}, {}, "PR opening binding changed"),
+                ("created_at", pull, {"created_at": at(9)}, {}, "PR opening binding changed")):
+            with self.subTest(field=field), patch.dict(opening, event_change), patch.dict(record, change):
+                self.opening.write_text(json.dumps(saved))
+                self.package_opening()
+                self.assert_opening_holds(event, reason)
 
     def test_non_main_original_remains_ineligible_after_retarget(self):
         original = json.loads(self.opening.read_bytes())
