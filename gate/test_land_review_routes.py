@@ -577,6 +577,24 @@ class ConsumerRoutes(unittest.TestCase):
         self.compare("owner-hold")
         self.preflight(decided, "owner-hold", False)
 
+    def test_deleted_hold_during_a_push_does_not_restore_an_earlier_approval(self):
+        api, receipts = self.original_approval("/land")
+        self.install_ci()
+        decided = self.compare("ordinary-ready")
+        api.activity[:0] = [push(7, 49, self.base, self.head, "force_push", api.ref),
+                            push(6, 48, self.head, self.base, "force_push", api.ref)]
+        api.statuses[self.base] = []
+        self.receipt_data[f"{PREFIX}/commits/{self.base}/statuses?per_page=100"] = api.statuses[self.base]
+        hold = self.capture_owner(api, receipts, "/hold", comment_id=24, second=49, artifact_id=53)
+        active = self.compare("owner-hold")
+        observed = json.loads((active / "reads/review-observed-7.json").read_bytes())
+        self.assertIsNone(observed["owner"]["head_at_creation"])
+        self.assertIsNone(observed["owner"]["observed_prior_receipts"])
+        api.comments.remove(hold)
+        self.compare("adverse-hold-unresolved")
+        self.preflight(decided, "deleted-hold", False, merge_only=True)
+        self.assertFalse((self.root / "attempted-write").exists())
+
     def test_explicit_approval_needs_the_required_ci_run_for_this_head(self):
         api, receipts = self.original_approval(f"/land {self.head} 22")
         run = self.install_ci()

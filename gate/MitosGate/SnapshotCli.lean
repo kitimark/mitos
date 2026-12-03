@@ -320,7 +320,7 @@ def ownerAction (pull : OwnerReview.Pull) (j : Json) :
 private def ownerStop (pull : OwnerReview.Pull) (current : Sha) (j : Json) : Option ReviewHold := do
   if str "body" j == some "/hold" then
     unless (nat "id" j).any (0 < ·) && (stamp "created_at" j).isSome &&
-        ((str "head_at_creation" j).bind fullHead).isSome do none
+        (field "head_at_creation" j == some .null || ((str "head_at_creation" j).bind fullHead).isSome) do none
     return .ownerHold
   let (owner, observed) ← ownerAction pull j
   let target := match owner.command with

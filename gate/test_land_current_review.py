@@ -272,6 +272,18 @@ class CurrentReview(unittest.TestCase):
         return owner_capture(self.receipts, runner, self.api.opened, self.opening, event,
                              (OWNER_APP["slug"], OWNER_APP["id"]))
 
+    def test_hold_with_unknown_head_keeps_the_archived_adverse_receipt(self):
+        fail = publication(21, 20, OLD, "fail")
+        hold = owner_event("/hold", second=30)
+        self.api.comments = [fail["comment"], hold["comment"]]
+        self.receipts.record(self.api.opened, fail, self.api.post)
+        saved = self.owner_archive(hold)
+        self.assertIsNone(saved["head_at_creation"])
+        self.archive(f"land-capture-{PR}-23", "capture.json", "issue_comment", saved)
+        self.api.statuses[OLD].clear()
+        self.api.comments.clear()
+        self.assert_consumers_hold("adverse-fail-unresolved")
+
     def test_prior_snapshot_retains_original_order_giver_source_and_missing_adverse(self):
         earlier = publication(21, 40, HEAD, "fail")
         same_second = publication(22, 45, HEAD, "pass")
@@ -439,14 +451,15 @@ class CurrentReview(unittest.TestCase):
         other = FixtureGitHub(pr=PR + 1)
         other_opening = self.archive(f"land-opening-{PR + 1}", "opening.json", "pull_request_target",
                                      {"event": other.opened})
-        for comment_id, opening_id, history in [(41, other_opening, None), (42, self.opening, [])]:
-            with self.subTest(opening_id=opening_id, history=history):
+        for comment_id, opening_id, history, head in [
+                (41, other_opening, None, HEAD), (42, self.opening, [], HEAD), (43, self.opening, None, None)]:
+            with self.subTest(opening_id=opening_id, history=history, head=head):
                 event = owner_event(second=comment_id)
                 event["comment"]["id"] = comment_id
                 self.api.comments.append(event["comment"])
                 self.archive(f"land-capture-{PR}-{comment_id}", "capture.json", "issue_comment",
                              {"version": 1, "opening_artifact_id": opening_id, "event": event,
-                              "head_at_creation": HEAD, "review_history_at_creation": history})
+                              "head_at_creation": head, "review_history_at_creation": history})
                 self.assertIsNone(self.read()["owner"])
                 self.assert_consumers_hold("review-history-unavailable")
         self.assertEqual(self.api.writes, [])
