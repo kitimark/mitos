@@ -25,7 +25,8 @@ def archived_fold(receipts, opened, saved):
     heads = frozen["heads"]
     require(type(frozen["v"]) is int and frozen["v"] == 1 and frozen["repo"] == receipts.repository
             and positive_id(frozen["pr"]) == opened.number and isinstance(heads, list) and heads
-            and heads[0] == saved["observed_tip"] and saved["head_at_creation"] in heads,
+            and heads[0] == saved["observed_tip"]
+            and (saved["head_at_creation"] is None or saved["head_at_creation"] in heads),
             "wrong archived receipt fold")
     return frozen
 
@@ -76,7 +77,7 @@ def observed_prior(receipts, opened, frozen, head, original, fresh):
         retention = "unknown"
     else:
         retention = "matched"
-    return prior if consistent_order else None, retention
+    return prior if consistent_order and head is not None else None, retention
 
 
 ARCHIVE_PAGE_LIMIT = 32
@@ -268,8 +269,12 @@ def owner_observations(receipts, opened, opening_id, evidence, owner, owner_app,
                     continue
                 require(owner_app is not None, "owner channel unavailable")
                 original = owner_original(receipts, opened, event, owner, owner_app)
-                require(SHA.fullmatch(saved["head_at_creation"]) and saved["head_at_creation"] != "0" * 40
-                        and saved["review_history_at_creation"] is None, "unverified owner capture")
+                head = saved["head_at_creation"]
+                if head is None:
+                    require(original["body"] == "/hold", "missing approval head")
+                else:
+                    require(SHA.fullmatch(head) and head != "0" * 40, "invalid owner capture head")
+                require(saved["review_history_at_creation"] is None, "unverified owner capture")
                 stamps[comment_id] = original["created_at"]
                 if latest is None or comment_id > latest["id"]:
                     latest = original

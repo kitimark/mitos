@@ -554,12 +554,23 @@ class WorkflowCapture(unittest.TestCase):
         self.assert_refused(self.invoke("owner", event), "Lean review contract refused creation-head")
         self.assertFalse(self.output.exists())
 
-    def test_same_second_head_activity_holds_owner_capture(self):
-        event = owner_event(second=30)
+    def test_same_second_push_prevents_approval_but_keeps_an_authenticated_hold(self):
+        for body in ("/land", f"/land {HEAD} 22"):
+            event = owner_event(body, second=30)
+            self.state["comments"] = [event["comment"]]
+            self.save_state()
+            self.assert_refused(self.invoke("owner", event), "Lean review contract refused creation-head")
+            self.assertFalse(self.output.exists())
+        event = owner_event("/hold", second=30)
         self.state["comments"] = [event["comment"]]
         self.save_state()
-        self.assert_refused(self.invoke("owner", event), "Lean review contract refused creation-head")
-        self.assertFalse(self.output.exists())
+        self.assert_refused(self.invoke("created", event, LAND_OWNER_APP_ID="199"), "unverified original owner")
+        self.assert_success(self.invoke("created", event))
+        saved = json.loads(self.output.read_bytes())
+        self.assertEqual(saved["event"], event)
+        self.assertIsNone(saved["head_at_creation"])
+        self.assertIsNone(saved["review_history_at_creation"])
+        self.assertFalse(any(method == "POST" for method, _ in self.calls()))
 
 
 if __name__ == "__main__":
