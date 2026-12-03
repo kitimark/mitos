@@ -488,6 +488,74 @@ exits 1
 [ ! -s "$dir/outputs" ] || note "a protected front with a neighboring binding wrote outputs"
 finish protected-handoff-selects-the-front-in-a-mixed-queue
 
+start
+jq --arg r "$r1" '.me = {provider:"claude", name:"orchestrator"} | .pr = 155
+  | .prs += [(.prs[1] | .pr = 155 | .words[0].said = 904)]
+  | .prs[1] |= (.base = {kind:"clean", replay:$r} | .ids += [{sha:$r,id:.ids[0].id}]
+    | .words += [(.words[0] | .said = 906)])' "$tmp/mixed.json" >"$tmp/mixed-replay.json"
+run mixed-replay STUB_SNAPSHOT_FILE="$tmp/mixed-replay.json"
+exits 0
+has '.outcome.decision | .next == 153 and .step == {kind:"wait", ahead:153}
+  and .plan == {kind:"push", pr:153, expect:$head, replay:$replay, onto:$base}' \
+  --arg head "$h" --arg replay "$r1" --arg base "$m1"
+waits_for() {
+  jq -e --argjson pr "$1" --arg target "$2" \
+    'any(.answers[]; .pr == $pr and (.line | endswith("waiting for " + $target + ".")))' \
+    "$dir/out/answers.json" >/dev/null || note "#$1 did not report waiting for $2"
+}
+waits_for 153 'the replay'
+waits_for 155 '#153 to land first'
+[ "$(bundle_heads)" = "$r1 refs/land/replay" ] || note "missing replay for the oldest owner"
+finish mixed-owner-fifo-compares-every-protected-entry-before-planning-a-replay
+
+start
+jq --arg r "$r1" '.prs[1] |= (.pushes = [{byUpdater:true,before:.head,after:$r}]
+  | .head = $r | .base = {kind:"current"} | .gate = "pending")' \
+  "$tmp/mixed-replay.json" >"$tmp/mixed-pending.json"
+run mixed-pending STUB_SNAPSHOT_FILE="$tmp/mixed-pending.json"
+exits 0
+has '.outcome.decision | .next == 153 and .plan == {kind:"idle"} and .step.ahead == 153'
+waits_for 153 gate
+waits_for 155 '#153 to land first'
+jq '.prs[1].gate = "success"' "$tmp/mixed-pending.json" >"$tmp/mixed-checked.json"
+repeat_reads=$(jq -c --arg h "$h" '.[0][0].body = ("/land " + $h)
+  | .[0] += [(.[0][0] | .id = 453)]' <<<"$read_comments")
+run mixed-checked STUB_SNAPSHOT_FILE="$tmp/mixed-checked.json" STUB_MERGE_READS="$repeat_reads"
+exits 0
+has '.outcome.decision | .next == 153 and .plan == {kind:"merge", pr:153, head:$r, onto:$base}' \
+  --arg r "$r1" --arg base "$m1"
+grep -qx 'approval=453' "$dir/outputs" || note "merge handoff lost the newest valid approval"
+waits_for 155 '#153 to land first'
+jq -e 'all(.answers[]; .pr != 153)' "$dir/out/answers.json" >/dev/null || note "merging PR got a waiting answer"
+finish checked-replay-keeps-first-place-and-pins-the-merge-to-the-fresh-head
+
+for block in conflict contentChanged held adverse; do
+  start
+  case "$block" in
+    conflict) change='.base = {kind:"conflict"}' ;;
+    contentChanged) change='.ids[1].id = "changed"' ;;
+    held) change='.words += [{kind:"ownerHold",said:908}]' ;;
+    adverse) change='.verdicts[0].result = "fail"' ;;
+  esac
+  jq ".prs[1] |= ($change)" "$tmp/mixed-replay.json" >"$tmp/blocked-front.json"
+  run "mixed-$block" STUB_SNAPSHOT_FILE="$tmp/blocked-front.json"
+  exits 0
+  has '.outcome.decision | .next == 154 and .ordinary.pr == 154 and .step == {kind:"wait", ahead:154}'
+  waits_for 155 '#154 to land first'
+  grep -qx 'plan=' "$dir/outputs" || note "ordinary candidate released a privileged plan"
+  [ ! -e "$dir/out/replay.bundle" ] || note "blocked front produced a replay bundle"
+  finish "mixed-$block-front-yields-to-the-next-owner-and-the-report-agrees"
+done
+
+start
+jq '.prs[0].rest = false' "$tmp/mixed-replay.json" >"$tmp/inactive-ordinary.json"
+run inactive-ordinary STUB_SNAPSHOT_FILE="$tmp/inactive-ordinary.json" STUB_MERGE_READS="$read_comments" \
+  STUB_EXTRA_READ_PR=155
+exits 0
+has '.outcome.decision | .next == 155 and .plan.pr == 155 and .plan.kind == "merge"'
+waits_for 153 '#155 to land first'
+finish an-inactive-ordinary-pin-preserves-the-existing-protected-queue
+
 closes_are() {
   [ "$(sed -n 's/^closes=//p' "$dir/outputs")" = "$1" ] || note "closes: $(sed -n 's/^closes=//p' "$dir/outputs"), expected $1"
 }
