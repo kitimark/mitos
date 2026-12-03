@@ -54,6 +54,11 @@ def Review.eligible (r : Review pull) : Bool :=
 def Review.unresolved (r : Review pull) : Bool :=
   r.result == .pass && r.passEvidence != .ineligible && !r.eligible
 
+theorem Review.eligible_iff (r : Review pull) : r.eligible = true ↔
+    r.result = .pass ∧ r.publicationPresent = true ∧ ∃ p, r.passEvidence = .eligible p := by
+  cases result : r.result <;> cases evidence : r.passEvidence <;>
+    cases present : r.publicationPresent <;> simp [Review.eligible, result, evidence, present] <;> decide
+
 inductive BarePolicy where
   | allowed | explicitHeadRequired | unknown
 
@@ -92,14 +97,14 @@ inductive Blocker where
   | exactHeadCiPending
   deriving DecidableEq, Repr
 
-private def prior (commentId : CommentId) (rows : List (Review pull)) : List (Review pull) :=
+def prior (commentId : CommentId) (rows : List (Review pull)) : List (Review pull) :=
   rows.filter fun r => r.reviewId.val < commentId.val
 
-private def consistent (created : Speech.Stamp) (rows : List (Review pull)) : Bool :=
+def consistent (created : Speech.Stamp) (rows : List (Review pull)) : Bool :=
   (rows.zipWith (fun a b => a.reviewId.val < b.reviewId.val && a.created ≤ b.created)
     rows.tail).all id && rows.all (·.created ≤ created)
 
-private def atHead (head : ReviewedHead) (rows : List (Review pull)) : List (Review pull) :=
+def atHead (head : ReviewedHead) (rows : List (Review pull)) : List (Review pull) :=
   rows.filter fun r => decide (r.head = head)
 
 private def withId (id : Option CommentId) (rows : List (Review pull)) : List (Review pull) :=
@@ -259,6 +264,44 @@ theorem bind_names_prior {owner : AuthenticatedOwnerCommand pull} {creation : Cr
       obtain ⟨ho, he, r, hm, hi, hr, hw, hp, hg, _⟩ := bindAt_ok h
       exact ⟨ho, ho.trans sameEvent, ⟨rfl, congrArg some he.symm⟩,
         history, rfl, r, hm, hr.trans he.symm, hi, hw, hp, hg⟩
+
+theorem bind_bare_iff {owner : AuthenticatedOwnerCommand pull} {creation : Creation pull}
+    {binding : Binding pull} (bare : owner.command = .bare) :
+    bind (some owner) creation = .ok binding ↔
+      owner.commentId = creation.ownerComment ∧ creation.barePolicy = .allowed ∧
+      creation.headAtCreation = some binding.head ∧ binding.ownerComment = owner.commentId ∧
+      ∃ history, creation.reviewHistory = some history ∧
+        consistent owner.created (prior owner.commentId history) = true ∧
+        let candidates := atHead binding.head (prior owner.commentId history)
+        candidates.any Review.unresolved = false ∧ ∃ r, candidates.filter Review.eligible = [r] ∧
+          r.reviewId = binding.reviewId ∧ r.passEvidence = binding.passEvidence := by
+  have allIds (rs : List (Review pull)) : withId none rs = rs := by
+    simp [withId, List.filter_eq_self]
+  constructor
+  · intro success
+    obtain ⟨ho, hc, shape, history, captured, _⟩ := bind_names_prior success
+    rw [bare] at shape
+    obtain ⟨allowed, observed⟩ := shape
+    have same := ho.symm.trans hc
+    refine ⟨same, allowed, observed, ho, history, captured, ?_⟩
+    simp only [bind, same, ite_true, bare, target, allowed, observed, captured, bindAt, allIds] at success
+    rw [← same] at success
+    split at success <;> rename_i order
+    · cases picked : select (atHead binding.head (prior owner.commentId history)) with
+      | error why => simp [picked, Except.map] at success
+      | ok r =>
+        have chosen := select_ok_iff.mp picked
+        simp [picked, Except.map] at success
+        exact ⟨order, chosen.1, r, chosen.2,
+          congrArg Binding.reviewId success, congrArg Binding.passEvidence success⟩
+    · contradiction
+  · rintro ⟨same, allowed, observed, ho, history, captured, order, resolved, r, unique, hi, he⟩
+    have picked := select_ok_iff.mpr ⟨resolved, unique⟩
+    simp only [bind, same, ite_true, bare, target, allowed, observed, captured, bindAt, allIds]
+    rw [← same]
+    simp only [order, ite_true, picked]
+    cases binding
+    simp_all [Except.map]
 
 theorem bare_explicit_equivalent
     (owner : AuthenticatedOwnerCommand pull) (creation : Creation pull)
