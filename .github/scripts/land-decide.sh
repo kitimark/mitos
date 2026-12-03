@@ -176,9 +176,12 @@ handoff() {
   jq -e 'type == "object" and has("merge") and has("answers")' "$out/answers.json" >/dev/null || return 1
   answers=$(jq -ce '.answers | arrays | select(length <= 100)' "$out/answers.json") && [ "${#answers}" -le 65536 ] || return 1
   merge=$(jq -c '.merge' "$out/answers.json") || return 1
-  jq -e --argjson m "$merge" 'if .plan.kind == "merge"
-    then $m != null and $m.pr == .plan.pr and $m.head == .plan.head else $m == null end' \
-    "$out/decision.json" >/dev/null || return 1
+  jq -e --argjson m "$merge" --slurpfile snapshot "$out/snapshot.json" '
+    .next as $front
+    | [($snapshot[0].ordinary // [])[] | select(.pr == $front)] == [.ordinary | values]
+      and (.plan.kind == "idle" or .plan.pr == $front)
+      and (if .plan.kind == "merge" then $m != null and $m.pr == .plan.pr and $m.head == .plan.head
+           else $m == null end)' "$out/decision.json" >/dev/null || return 1
   if jq -e '.ordinary != null' "$out/decision.json" >/dev/null; then
     [ -z "${GITHUB_OUTPUT:-}" ] || printf 'answers=%s\nplan=\n' "$answers" >>"$GITHUB_OUTPUT" || return 1
     return 0
