@@ -9,7 +9,7 @@ are accepted only with machine-checked proofs of Mitos-owned obligations.
 
 ## Status
 
-As of 28 Nov 2026. The live view is the [milestones](https://github.com/kitimark/mitos/milestones):
+As of 28 Nov 2026, with the Land update below from 3 Dec. The live view is the [milestones](https://github.com/kitimark/mitos/milestones):
 each open plan row is an issue in its milestone.
 
 | Track | State | Plan |
@@ -17,7 +17,7 @@ each open plan row is an issue in its milestone.
 | Phase 0 and Phase 1 | Complete. | `plan/phase-0.md`, `plan/phase-1.md` |
 | Phase 2: chains and the first real extractor | Closing. Every task is merged except P2-011's toolchain bump ([#147](https://github.com/kitimark/mitos/issues/147)): the chain resolver with its proofs, the chain mutants, the go.mod model and plugin, the differential run against `go mod edit -json`, and the nightly scorecard. The nightly has been green since 21 Nov. The milestone stays open for #147, the follow-up issues and the owner's phase review. | `plan/phase-2.md` |
 | Phase 3: agent-written extractors on real repos | In planning. The draft plan and its open decisions are in [#610](https://github.com/kitimark/mitos/issues/610), and the plan PR is [#616](https://github.com/kitimark/mitos/pull/616). The scope is not approved yet. | none yet |
-| Land: merges on the owner's `/land` | In progress. The land planner, the owner-speech parser, the approval rules and the `land` workflow are merged, and PRs have landed on a typed `/land`. Open: the shadow report ([#191](https://github.com/kitimark/mitos/issues/191)), the workflow's real runs ([#297](https://github.com/kitimark/mitos/issues/297)), the Claude and Grok connectors, the process rules and the protocol draft (P1-013 to P1-017, P1-021). | `plan/land.md` |
+| Land | The workflow has landed PRs on an owner's `/land`. Automatic merging of ordinary PRs is still off. [How to read Land readiness](#how-to-read-land-readiness) | `plan/land.md` |
 | Watch: one Lean waiter for GitHub ([#502](https://github.com/kitimark/mitos/issues/502)) | Started. The design is merged (`tasks/502-watch/`), and the first module, P2-013, is in review ([#618](https://github.com/kitimark/mitos/pull/618)). P2-014 to P2-029 follow. | `plan/phase-2.md` |
 | Mathlib adoption | In progress. Mathlib v4.36.0 is pinned in `core/`, and the proofs and the resolver spec may import it. Two files do so now: a resolver proof and the spec's `Graph.lean`. Open: the first spec statement on a Mathlib definition ([#394](https://github.com/kitimark/mitos/issues/394)) and more Mathlib in the spec and proofs ([#595](https://github.com/kitimark/mitos/issues/595)). | Gate architecture milestone |
 
@@ -32,3 +32,15 @@ each open plan row is an issue in its milestone.
 | `reports/`, `research_notes/` | the research behind the design |
 
 Quick start: see `docs/process.md`, section 6.
+
+## How to read Land readiness
+
+As of 3 Dec 2026, an ordinary PR can have independent review and a green `gate` while its automated merge remains on hold. Check the review and CI against the PR’s current head SHA. The hook reports the decision for that PR. For example, `review-history-unavailable` means the reader could not establish the required review history. The workflow checks the full queue. Its ordinary path makes a read-only decision. Manual merges follow the [repository’s merge rules](docs/process.md). [Ordinary rollout and release checks](tasks/819-ordinary-cutover.md#verify-the-release-evidence)
+
+In a native GitHub stack, review and check each PR at its own head. Merging the bottom PR moves the next layer to `main`. To compare a reviewed head with the commit that landed, run the following with both commits available locally.
+
+```sh
+git rev-parse "${reviewed_head}^{tree}" "${landed_commit}^{tree}"
+```
+
+Matching tree IDs establish identical tracked contents. Commit IDs, review records and CI runs belong to their respective revisions. For example, PR #861’s head `c64cba7` and its merged commit `d2e72d0` both have tree `798496a`. Moving an upper PR to `main` after it opened also preserves its original opening. The hosted opening check needs a fresh standalone ordinary PR opened directly against `main` in the same repository. [Stack rules](.agents/skills/kitimark-mode/references/stacks.md) · [PR #861](https://github.com/kitimark/mitos/pull/861) · [Opening acceptance](https://github.com/kitimark/mitos/issues/855)

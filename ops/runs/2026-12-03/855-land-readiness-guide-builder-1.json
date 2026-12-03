@@ -1,0 +1,1 @@
+{"task":"855-land-readiness-guide","role":"builder","model":"unknown","attempt":1,"iterations":1,"wall_min":2,"tokens":null,"errors_by_kind":{},"lint_hits":[],"escalations":[],"outcome":"in-review","note":"Clarify the public README’s ordinary Land status and demonstrate a read-only tree comparison with the merged stack. Hosted opening acceptance remains separate."}
