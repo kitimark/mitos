@@ -268,6 +268,8 @@ class WorkflowCapture(unittest.TestCase):
         self.save_state()
         result = self.invoke("created", event)
         self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("Land capture refused:", result.stderr)
+        self.assertIn(["GET", f"{PREFIX}/actions/runs/{OPEN_RUN}"], self.calls())
         self.assertFalse(self.output.exists())
         self.assertFalse(any(method == "POST" for method, _ in self.calls()))
 
@@ -316,6 +318,7 @@ class WorkflowCapture(unittest.TestCase):
 
     def test_artifact_digest_and_run_provenance_checked_before_write(self):
         event = publication(20, 20, OLD, "hold")
+        self.state["listing"] = [dict(self.state["artifact"])]
         for obj, key, invalid in ((self.state["run"], "event", "issue_comment"),
                                   (self.state["run"], "path", ".github/workflows/ci.yml"),
                                   (self.state["run"], "run_attempt", 2),
