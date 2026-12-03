@@ -546,30 +546,34 @@ class WorkflowCapture(unittest.TestCase):
         self.assert_refused(self.invoke("owner", event), "unread GitHub listing page")
         self.assertFalse(self.output.exists())
 
-    def test_activity_order_after_opening_anchor_holds_owner_capture(self):
+    def test_unresolved_activity_order_only_records_supersession(self):
         event = owner_event()
         self.state["comments"] = [event["comment"]]
         self.state["activity"].append(push(4, 35, HEAD, OLD))
         self.save_state()
-        self.assert_refused(self.invoke("owner", event), "Lean review contract refused creation-head")
-        self.assertFalse(self.output.exists())
-
-    def test_same_second_push_prevents_approval_but_keeps_an_authenticated_hold(self):
-        for body in ("/land", f"/land {HEAD} 22"):
-            event = owner_event(body, second=30)
-            self.state["comments"] = [event["comment"]]
-            self.save_state()
-            self.assert_refused(self.invoke("owner", event), "Lean review contract refused creation-head")
-            self.assertFalse(self.output.exists())
-        event = owner_event("/hold", second=30)
-        self.state["comments"] = [event["comment"]]
-        self.save_state()
-        self.assert_refused(self.invoke("created", event, LAND_OWNER_APP_ID="199"), "unverified original owner")
-        self.assert_success(self.invoke("created", event))
+        self.assert_success(self.invoke("owner", event))
         saved = json.loads(self.output.read_bytes())
-        self.assertEqual(saved["event"], event)
         self.assertIsNone(saved["head_at_creation"])
-        self.assertIsNone(saved["review_history_at_creation"])
+        self.assertIs(saved["supersession_only"], True)
+
+    def test_same_second_push_keeps_the_original_command_without_a_binding_head(self):
+        for body in ("/land", f"/land {HEAD} 22", "/hold"):
+            with self.subTest(body=body):
+                event = owner_event(body, second=30)
+                self.state["comments"] = [event["comment"]]
+                self.save_state()
+                self.assert_refused(self.invoke("created", event, LAND_OWNER_APP_ID="199"), "unverified original owner")
+                self.assertFalse(self.output.exists())
+                self.assert_success(self.invoke("created", event))
+                saved = json.loads(self.output.read_bytes())
+                self.assertEqual(saved["event"], event)
+                self.assertIsNone(saved["head_at_creation"])
+                self.assertIsNone(saved["review_history_at_creation"])
+                if body == "/hold":
+                    self.assertNotIn("supersession_only", saved)
+                else:
+                    self.assertIs(saved["supersession_only"], True)
+                self.output.unlink()
         self.assertFalse(any(method == "POST" for method, _ in self.calls()))
 
 
