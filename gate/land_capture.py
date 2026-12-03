@@ -203,7 +203,7 @@ def check_opening_producer(receipts, revision):
                 "opening producer differs from audited code")
 
 
-def opening_archive(receipts, ident, number, owner, read_zip):
+def opening_event(receipts, ident, number, owner, read_zip):
     artifact, run = archive_source(receipts, ident, "pull_request_target")
     require(artifact["name"] == f"land-opening-{number}", "opening artifact name mismatch")
     bundle = "opening.sigstore.json"
@@ -320,7 +320,7 @@ def main():
 
             def read_zip(_key, limit):
                 return read_bytes(args.archive, limit)
-        opening, _, _ = opening_archive(receipts, ident, number, runner.owner, read_zip)
+        opening, _, _ = opening_event(receipts, ident, number, runner.owner, read_zip)
         if mode == "review":
             def post_status(route, payload):
                 return request("POST", route, env["RECORD_APP_TOKEN"], payload)
