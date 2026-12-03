@@ -8,8 +8,8 @@ import stat
 import subprocess
 import tarfile
 import tempfile
+from http.client import HTTPException
 from pathlib import Path
-from urllib.error import URLError
 from urllib.request import ProxyHandler, build_opener
 
 from review_receipts import SHA, EvidenceUnavailable, require
@@ -173,6 +173,6 @@ def verify_opening(subject: bytes, bundle: bytes, repository: str, repository_id
         require(SHA.fullmatch(revision) and revision != "0" * 40 and
                 all(cert.get(key) == value for key, value in expected.items()), "unexpected opening attestation producer")
         return revision
-    except (OSError, URLError, ValueError, KeyError, TypeError, subprocess.SubprocessError,
+    except (OSError, HTTPException, ValueError, KeyError, TypeError, subprocess.SubprocessError,
             tarfile.TarError, RecursionError) as error:
         raise EvidenceUnavailable("unavailable opening attestation") from error
