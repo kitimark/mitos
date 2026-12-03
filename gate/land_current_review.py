@@ -148,10 +148,7 @@ def publication_readback(receipts, opened, saved, fresh, evidence, retain):
     if fresh is None or row not in fresh["reviews"]:
         retain("unknown")
         return None
-    statuses = [seen for bucket in evidence["heads"] if bucket["head"] == head for seen in bucket["statuses"]
-                if seen.get("creator") == status["creator"] and seen.get("target_url") == status["target_url"]
-                and seen["context"].startswith("mitos/review/")]
-    if statuses != [status]:
+    if receipts.publication_status(evidence, row["url"]) != status:
         retain("unknown")
         return None
     return positive_id(status["id"])

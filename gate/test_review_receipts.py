@@ -244,6 +244,44 @@ class ReviewReceiptFlow(unittest.TestCase):
         with self.assertRaisesRegex(EvidenceUnavailable, "prior receipts absent"):
             self.record(new)
 
+    def test_two_status_ids_hold_readback_and_retry_but_retain_the_adverse_result(self):
+        event = publication(20, 20, OLD, "hold")
+        self.api.comments = [event["comment"]]
+
+        def duplicate_after_post(sha, response):
+            duplicate = dict(response.body, id=700)
+            self.api.statuses[sha].extend(status(sha, n) for n in range(1, 100))
+            self.api.statuses[sha].append(duplicate)
+            return response
+
+        self.api.transform_post = duplicate_after_post
+        with self.assertRaisesRegex(EvidenceUnavailable, "ambiguous receipt statuses"):
+            self.record(event)
+        self.api.comments.clear()
+        with self.assertRaisesRegex(EvidenceUnavailable, "ambiguous receipt statuses"):
+            self.record(event)
+        self.assertEqual(len(self.api.writes), 1)
+        row, = self.read()["reviews"]
+        self.assertEqual((row["review_id"], row["head"], row["result"], row["publication"]),
+                         (20, OLD, "hold", None))
+
+    def test_only_the_same_publication_by_the_receipt_writer_counts_toward_uniqueness(self):
+        event = publication(20, 20, OLD, "fail")
+        self.api.comments = [event["comment"]]
+        _, written = self.receipts.record_with_readback(self.api.opened, event, self.api.post)
+        self.api.statuses[OLD].extend([
+            dict(written, id=701, target_url=f"https://github.com/{REPO}/pull/{PR + 1}#issuecomment-20"),
+            dict(written, id=702, creator=USER),
+            dict(written, id=703, context="other/check"),
+        ])
+        self.api.comments = [dict(event["comment"], body="Edited fixture note.", updated_at=at(46))]
+        folded, confirmed = self.receipts.record_with_readback(self.api.opened, event, self.api.post)
+        self.assertEqual(confirmed, written)
+        row, = folded["reviews"]
+        self.assertEqual((row["review_id"], row["head"], row["result"], row["publication"]),
+                         (20, OLD, "fail", None))
+        self.assertEqual(len(self.api.writes), 1)
+
     def test_refuses_conflicting_receipt_or_full_context_before_write(self):
         event = publication(20, 20, OLD, "fail")
         self.api.statuses[OLD] = [status(OLD, n, "MITOS/REVIEW/V1/reviewer-a") for n in range(900, 0, -1)]

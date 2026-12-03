@@ -242,6 +242,20 @@ class CurrentReview(unittest.TestCase):
         self.api.comments.pop(0)
         self.assert_consumers_hold("adverse-hold-unresolved")
 
+    def test_ambiguous_publication_status_keeps_the_archived_fail(self):
+        event = publication(22, 40, HEAD, "fail")
+        self.api.comments = [event["comment"]]
+        acct = REPOSITORY["owner"]
+        runner = Runner(REPO, REPO_ID, (acct["login"], acct["id"]), 111, REVISION)
+        saved = publication_capture(self.receipts, runner, self.api.opened, self.opening, event, self.api.post)
+        self.archive(f"land-capture-{PR}-22", "capture.json", "issue_comment", saved)
+        self.api.statuses[HEAD].append(dict(self.api.statuses[HEAD][0], id=700))
+        observed = self.read()
+        self.assertEqual(observed["publications"], [])
+        self.assertEqual(observed["archive_retention"], "fail")
+        self.api.comments.clear()
+        self.assert_consumers_hold("adverse-fail-unresolved")
+
     def owner_archive(self, event):
         acct = REPOSITORY["owner"]
         runner = Runner(REPO, REPO_ID, (acct["login"], acct["id"]), 111, REVISION)

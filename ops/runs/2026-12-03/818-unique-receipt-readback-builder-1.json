@@ -1,0 +1,1 @@
+{"task":"818-unique-receipt-readback","role":"builder","model":"unknown","attempt":1,"iterations":1,"wall_min":8,"tokens":null,"errors_by_kind":{},"lint_hits":[],"escalations":[],"outcome":"in-review","note":"Align capture, retry and archived publication readback on one updater status. Check retention and the model-neutral publication path with offline fixtures."}
