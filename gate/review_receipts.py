@@ -279,6 +279,16 @@ class ReviewReceipts:
         require(account(bot) == expected and bot["type"] == "Bot", "unexpected receipt writer account")
         return expected
 
+    def publication_status(self, evidence, target):
+        found = None
+        for bucket in evidence["heads"]:
+            for row in bucket["statuses"]:
+                if (row.get("target_url") == target and row["context"].startswith("mitos/review/")
+                        and account(row["creator"]) == (BOT, self.bot_id)):
+                    require(found is None, "ambiguous receipt statuses for publication")
+                    found = row
+        return found
+
     def read(self, opening_event):
         try:
             opened = self.opening(opening_event)
@@ -316,12 +326,10 @@ class ReviewReceipts:
             return (row["url"] == url and account(row["creator"]) == bot
                     and all(row[key] == value for key, value in plan.items()))
 
-        for bucket in evidence["heads"]:
-            for row in bucket["statuses"]:
-                if (row.get("target_url") == target and row["context"].startswith("mitos/review/")
-                        and account(row["creator"]) == bot):
-                    require(matches(row), "conflicting receipt for publication")
-                    return previous, row
+        existing = self.publication_status(evidence, target)
+        if existing is not None:
+            require(matches(existing), "conflicting receipt for publication")
+            return previous, existing
 
         created = json.loads(plan["description"])["t"]
         require(all((review["order"] < comment_id and review["created"] <= created)
@@ -341,9 +349,9 @@ class ReviewReceipts:
         written_id = positive_id(response.body["id"])
         require(written_id <= MAX_STATUS_ID, "status write response id exceeds bound")
         _, _, readback, _ = self.collect(opened)
-        confirmed = next((row for bucket in readback["heads"] if bucket["head"] == head
-                          for row in bucket["statuses"] if row["id"] == written_id and matches(row)), None)
-        require(confirmed is not None, "receipt absent from status readback")
+        confirmed = self.publication_status(readback, target)
+        require(confirmed is not None and confirmed["id"] == written_id and matches(confirmed),
+                "receipt absent from status readback")
         result = self.fold(opened, self.evidence_for_pull(opened, readback))
         facts = {review["review_id"]: receipt_fact(review) for review in result["reviews"]}
         require(comment_id in facts, "written receipt absent from review fold")

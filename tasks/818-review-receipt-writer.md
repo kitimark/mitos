@@ -61,8 +61,9 @@ the current status lists are empty.
 
 The writer asks Lean to check the complete fold and render the sole permitted status from
 the creation event. It tests for a prior authentic receipt for the same comment across the
-entire PR history. An exact retry can reuse that receipt, while a conflict or contradictory
-creation order prevents a write. The context can receive a new receipt below 900 existing rows,
+entire PR history. An exact retry reuses the sole matching updater status. Two status IDs for one publication hold
+capture, even when both describe the same result. A conflict or contradictory creation order
+also prevents a write. The context can receive a new receipt below 900 existing rows,
 counting all case-insensitive matches. Before a new write, reserve a slot in the reviewed head's
 status listing and room in the compact UTF-8 fold input for the new receipt and its array separator.
 Use the observed page count and terminal page size for the listing, including when earlier pages
@@ -83,7 +84,8 @@ status IDs that matched authenticated canonical receipts for a different PR. The
 these IDs only within the corresponding commit bucket.
 
 A new write requires exact fields and writer attribution
-in GitHub's POST response and the same status ID in a fresh complete listing. The new fold must
+in GitHub's POST response and exactly one matching updater status in a fresh complete listing,
+with the ID from the response. The new fold must
 also retain the earlier receipt facts. Comment edits and deletions can remove the attached
 publication body. The result, original head, publisher ID, reviewer and comment-ID order survive.
 
