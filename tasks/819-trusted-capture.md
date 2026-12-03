@@ -14,17 +14,14 @@ creation-head resolution. Use the existing GitHub CLI and standard Python librar
 artifact digest verification and write-once files. Use the pinned upload-artifact action at
 cutover.
 
-The trusted entry point is `python3 -IB gate/land_capture.py`. The original preparation staged
-the CLI. The coordinated reader change calls it from the pinned default-branch checkout in
-`record.yml`, with an original first-attempt GitHub runner event. The runner environment,
-executable path, output directory and configuration are trusted job inputs. The workflow uses
-`created` to locate the opening archive for the delivered conversation comment. The individual
-capture commands are also available.
+The default-branch `record.yml` job calls `gate/land_capture.py created` for an original
+first-attempt issue comment. The runner environment, executable path, output directory and
+configuration are trusted job inputs. The individual capture commands are also available.
 
-- `opening <dir>/opening.json` captures a same-repository PR's original opening delivery.
-  The record workflow publishes this file as the one member of
-  the pinned action's `land-opening-<PR>` artifact. Both sides cap the serialized JSON
-  member at 2 MiB. The archive reader reserves another 256 KiB for the ZIP container.
+- `opening <dir>/opening.json` calls the same standalone producer that the opening job
+  reads at its trusted workflow revision. The job signs the exact serialized bytes and uploads
+  two members in `land-opening-<PR>`: `opening.json` (at most 2 MiB) and
+  `opening.sigstore.json` (at most 256 KiB). The reader allows another 256 KiB for the ZIP container.
 - `review <opening-artifact-id> <original-zip> <output.json>` authenticates the opening archive
   against the repository's Actions API and witnesses an original v1 review creation. The read
   transport uses the runner's existing `GH_TOKEN`. The one POST uses the existing scoped
@@ -50,16 +47,15 @@ be used to fill that field. Missing, expired or conflicting artifacts hold the e
 
 ## Release blocker
 
-Opening capture in `record.yml` requires the original `pull_request_target: opened` delivery.
-GitHub's December 2 default for public repositories blocks that event without an applicable
-policy. The two workflows named in [#587](https://github.com/kitimark/mitos/issues/587) do
-not include this one. The owner must confirm an authorized original source before a trial.
-[GitHub event policy](https://github.blog/changelog/2026-11-02-pull_request_target-blocked-by-default-december-2/)
+Opening capture requires an original `pull_request_target: opened` delivery. Repository policy
+19495 permits the record triggers. Confirm a fresh signed opening from the reviewed job before
+relying on it for ordinary admission. [Opening source and hosted acceptance](https://github.com/kitimark/mitos/issues/855)
 
 Verify the original opening and issue-comment deliveries and archived bytes on one ordinary
 same-repository PR from an owner-approved, default-branch capture job before enabling favorable
-ordinary admission in either consumer. Check the run and artifact branch, SHA and repository fields against the original
-runner metadata. Use a real independent review already needed for that PR. Compare the authenticated
+ordinary admission in either consumer. Check the run and artifact head against the signed original PR branch
+and head. Verify the certificate, run and attempt, and check the producer at the signed
+default-branch workflow revision. Use a real independent review already needed for that PR. Compare the authenticated
 writer ID, status ID, exact head and v1 payload with fresh authenticated readback. Observe one
 real owner action through an existing channel with independently verified sole owner control
 and consistent creation and REST attribution. Missing app attribution in the original
