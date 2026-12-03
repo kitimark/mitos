@@ -117,12 +117,12 @@ class WorkflowCapture(unittest.TestCase):
         self.state["artifact"]["size_in_bytes"] = self.archive.stat().st_size
         self.state["artifact"]["digest"] = "sha256:" + hashlib.sha256(self.archive.read_bytes()).hexdigest()
 
-    def invoke(self, mode, event, **overrides):
+    def invoke(self, mode, event, *, artifact_id=ARTIFACT, **overrides):
         self.event.write_text(json.dumps(event))
         env = dict(self.env, GITHUB_EVENT_NAME="pull_request_target" if mode == "opening" else "issue_comment",
                    GITHUB_RUN_ID=str(OPEN_RUN if mode == "opening" else 92))
         env.update(overrides)
-        args = [self.opening] if mode == "opening" else [str(ARTIFACT), self.archive, self.output]
+        args = [self.opening] if mode == "opening" else [str(artifact_id), self.archive, self.output]
         if mode == "created":
             args = [self.output]
         return subprocess.run([sys.executable, "-IB", ENTRY, mode, *args], env=env,
@@ -246,16 +246,19 @@ class WorkflowCapture(unittest.TestCase):
         self.assertFalse(any(method == "POST" for method, _ in self.calls()))
 
     def test_explicit_archive_must_be_the_unique_opening_for_the_pr(self):
-        other = dict(self.state["artifact"], id=ARTIFACT + 1)
+        original = self.state["artifact"]
+        other = dict(original, id=ARTIFACT + 1)
         for mode, event in (("owner", owner_event("/hold")), ("review", publication(20, 20, OLD, "hold"))):
             self.state["comments"] = [event["comment"]]
-            for rows, reason in (([], "missing or ambiguous capture artifact"),
-                                 ([self.state["artifact"], other], "missing or ambiguous capture artifact"),
-                                 ([other], "opening artifact ID differs from listing")):
-                with self.subTest(mode=mode, ids=[row["id"] for row in rows]):
+            for rows, supplied_id, reason in (
+                    ([], ARTIFACT, "missing or ambiguous capture artifact"),
+                    ([original, other], ARTIFACT, "missing or ambiguous capture artifact"),
+                    ([other], ARTIFACT, "opening artifact ID differs from listing"),
+                    ([original], other["id"], "opening artifact ID differs from listing")):
+                with self.subTest(mode=mode, listed=[row["id"] for row in rows], supplied=supplied_id):
                     self.state["listing"] = rows
                     self.save_state()
-                    self.assert_refused(self.invoke(mode, event), reason)
+                    self.assert_refused(self.invoke(mode, event, artifact_id=supplied_id), reason)
                     self.assertFalse(self.output.exists())
         self.assertFalse(any(method == "POST" for method, _ in self.calls()))
 
