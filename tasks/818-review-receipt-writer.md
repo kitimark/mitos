@@ -88,6 +88,7 @@ in GitHub's POST response and exactly one matching updater status in a fresh com
 with the ID from the response. The new fold must
 also retain the earlier receipt facts. Comment edits and deletions can remove the attached
 publication body. The result, original head, publisher ID, reviewer and comment-ID order survive.
+[Publish and check a review](818-unique-receipt-readback.md#publish-and-check-a-review).
 
 The adapter reuses #826's status shape, existing-history read and capacity check. It routes this
 namespace through its own callbacks and reuses the existing Lean witness and fold. The #826 event
