@@ -33,11 +33,12 @@ configuration are trusted job inputs. The individual capture commands are also a
   channel's slug and numeric ID in `LAND_OWNER_APP_SLUG` and `LAND_OWNER_APP_ID`. The script
   checks the runner's owner account, event actor, app attribution and exact REST copy. An
   unchanged account alone supplies no owner-channel evidence. The output keeps the original
-  event and source run, original opening artifact ID, observed activity, creation head, and
-  receipt fold. The Lean resolver checks the ref and recognized activity kinds across the
-  listing and uses `Speech.headAt` to resolve the creation second. Publish the output under
-  the owner comment ID using the same pinned artifact
-  mechanism. Archive IDs and verified digests bind later use to the source run.
+  event and source run, original opening artifact ID, observed activity, and receipt fold.
+  The Lean resolver checks the ref and recognized activity kinds across the listing and uses
+  `Speech.headAt` to resolve the creation second. Both `/land` forms require a resolved
+  `head_at_creation`. An authenticated `/hold` records a null head when resolution fails.
+  Publish the output under the owner comment ID using the same pinned artifact mechanism.
+  Archive IDs and verified digests bind later use to the source run.
 
 The output is installed atomically. Repeating an identical write succeeds. Conflicting bytes
 leave the first file in place and the workflow step fails. The receipt fold records the later
