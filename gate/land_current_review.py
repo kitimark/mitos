@@ -11,7 +11,7 @@ from urllib.parse import urlencode
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from land_capture import (LEGACY_CONTEXTS, OWNER_COMMAND, archived_capture, artifact_id,
-                          comment_app, decimal, download_zip, legacy_buckets, opening_archive, owner_original, read_request, same_owner_copy)
+                          comment_app, decimal, download_zip, legacy_buckets, opening_event, owner_original, read_request, same_owner_copy)
 from review_receipts import (INPUT_LIMIT, SHA, EvidenceUnavailable, Pull, PullBaseChanged, ReviewReceipts,
                              account, encode, next_page, positive_id, receipt_fact, repository_key, require, run_gate, timestamp)
 
@@ -329,7 +329,7 @@ def bounded_observation(observed, fresh, confirmed):
 
 def observe(receipts, owner, number, head, base, owner_app, read_zip, deadline):
     ident = artifact_id(receipts, f"land-opening-{number}")
-    opening, opened, digest = opening_archive(receipts, ident, number, owner, read_zip)
+    opening, opened, digest = opening_event(receipts, ident, number, owner, read_zip)
     receipts.writer_account()
     evidence = None
     try:
