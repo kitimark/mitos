@@ -16,7 +16,7 @@ structure DiffParticipants (pull : Pull) where
   contributors : List PrincipalId
   reviews : List (ReviewAttestation pull)
 
-private def passEvidence (participants : Option (DiffParticipants pull))
+def passEvidence (participants : Option (DiffParticipants pull))
     (row : ReviewCli.FoldedReview) : PassEvidence := Id.run do
   let some diff := participants | return .unknown
   if diff.head.val != row.receipt.head || diff.contributors.isEmpty then return .unknown
@@ -25,6 +25,31 @@ private def passEvidence (participants : Option (DiffParticipants pull))
   if attestation.head != diff.head || reviewed.base != diff.base ||
       reviewed.bodyHash != row.receipt.body_sha256 then return .unknown
   return if diff.contributors.contains reviewed.reviewer then .ineligible else .eligible reviewed
+
+theorem passEvidence_eligible_iff (participants : Option (DiffParticipants pull))
+    (row : ReviewCli.FoldedReview) (publication : ReviewedPublication) :
+    passEvidence participants row = .eligible publication ↔
+      ∃ diff, participants = some diff ∧ diff.head.val = row.receipt.head ∧ diff.contributors ≠ [] ∧
+        ∃ a, diff.reviews.filter (·.reviewId.val == row.id) = [a] ∧ a.head = diff.head ∧
+          a.publication = publication ∧ publication.base = diff.base ∧
+          publication.bodyHash = row.receipt.body_sha256 ∧ publication.reviewer ∉ diff.contributors := by
+  cases participants with
+  | none => simp [passEvidence]
+  | some diff =>
+    simp only [Option.some.injEq, exists_eq_left']
+    by_cases h : diff.head.val = row.receipt.head
+    · by_cases c : diff.contributors = []
+      · simp [passEvidence, c]
+      · cases found : diff.reviews.filter (·.reviewId.val == row.id) with
+        | nil => simp [passEvidence, h, c, found]
+        | cons a rest =>
+          cases rest with
+          | cons b tail => simp [passEvidence, h, c, found]
+          | nil =>
+            by_cases ah : a.head = diff.head <;> by_cases ab : a.publication.base = diff.base <;>
+              by_cases hash : a.publication.bodyHash = row.receipt.body_sha256 <;>
+              simp [passEvidence, h, c, found, ah, ab, hash] <;> grind
+    · simp [passEvidence, h]
 
 structure PrefixRow where
   reviewId : Nat
