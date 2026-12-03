@@ -13,16 +13,17 @@ attestations. The theorems characterize those same executable definitions. [Bind
 
 Given an authenticated original bare owner command, `bind_bare_iff` characterizes success
 for a particular binding. The command and creation record must agree. The recorded policy
-must allow bare approval, and the supplied history must have consistent prior order. On
-the recorded creation head the eligible rows must consist of exactly the selected review,
+must allow bare approval. Among rows with IDs below the owner comment ID, IDs strictly
+increase and timestamps never decrease or exceed the command time. On the recorded
+creation head the eligible prior rows must consist of exactly the selected review,
 with its frozen evidence, and every potentially eligible PASS must be resolved.
 
 `Review.eligible_iff` requires a PASS, a present publication and eligible review evidence.
 `passEvidence_eligible_iff` identifies the exact supplied participant record that can support
-that evidence. A single attestation for the review ID must match the reviewed head, base
-and body digest. Its reviewer must be outside the nonempty contributor list. The classifier
-has no model or tool input. A caller supplying the participants remains responsible for
-authenticating the actual reviewer and every author or fixer of that diff in one identity
+that evidence. Exactly one attestation must carry the review ID. That attestation must
+match the reviewed head, base and body digest. Its reviewer must be outside the nonempty
+contributor list. The classifier has no model or tool input. A caller supplying the participants
+must authenticate the actual reviewer and every author or fixer of that diff in one identity
 namespace. The prefix source must also establish completeness and publication state at the
 instant of the owner command.
 
