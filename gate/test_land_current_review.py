@@ -17,20 +17,28 @@ import land_current_review
 from land_capture import Runner, owner_capture, publication_capture
 from review_receipts import GATE, Response, ReviewReceipts
 from test_land_capture import OWNER_APP, REVISION, WORKFLOW, owner_event
+from test_opening_fixture import SIGNATURE, issue_fixture, mock_verifier, producer_files
 from test_review_receipts import (BOT_USER, HEAD, OLD, PREFIX, PR, REPO, REPO_ID, REPOSITORY,
                                   FixtureGitHub, publication)
 
 
-def capture_archive(name, member, trigger, saved, *, ident, run, revision=REVISION):
+def capture_archive(name, member, trigger, saved, *, ident, run, registry, revision=REVISION):
     stream = io.BytesIO()
+    branch, event_sha = "main", revision
+    subject = json.dumps(dict(saved, source={"run_id": run, "revision": revision})).encode()
     with zipfile.ZipFile(stream, "w") as bundle:
-        bundle.writestr(member, json.dumps(dict(saved, source={"run_id": run, "revision": revision})))
+        bundle.writestr(member, subject)
+        if member == "opening.json":
+            head = saved["event"]["pull_request"]["head"]
+            branch, event_sha = head["ref"], head["sha"]
+            bundle.writestr(SIGNATURE, issue_fixture(registry, subject, REPO, REPO_ID,
+                                                     REPOSITORY["owner"]["id"], run, revision))
     archive = stream.getvalue()
     artifact = {"id": ident, "name": name, "expired": False, "size_in_bytes": len(archive),
                 "digest": "sha256:" + hashlib.sha256(archive).hexdigest(), "workflow_run": {
-                    "id": run, "head_branch": "main", "head_sha": revision,
+                    "id": run, "head_branch": branch, "head_sha": event_sha,
                     "repository_id": REPO_ID, "head_repository_id": REPO_ID}}
-    source = dict(id=run, head_branch="main", head_sha=revision, path=WORKFLOW, event=trigger,
+    source = dict(id=run, head_branch=branch, head_sha=event_sha, path=WORKFLOW, event=trigger,
                   status="completed", conclusion="success", run_attempt=1, repository=REPOSITORY,
                   head_repository=REPOSITORY)
     return archive, artifact, source
@@ -42,7 +50,9 @@ class CurrentReview(unittest.TestCase):
         self.api.current["base"]["sha"] = REVISION
         self.receipts = ReviewReceipts(REPO, REPO_ID, BOT_USER["id"], self.api.get)
         self.archives = {}
+        self.registry = {}
         self.gets = {PREFIX: REPOSITORY, f"{PREFIX}/branches/main": {"commit": {"sha": REVISION}}}
+        self.gets.update(producer_files(REPO, REVISION))
         self.list_override = None
         self.opening = self.archive(f"land-opening-{PR}", "opening.json", "pull_request_target",
                                     {"event": self.api.opened})
@@ -50,7 +60,7 @@ class CurrentReview(unittest.TestCase):
     def archive(self, name, member, trigger, saved):
         ident = len(self.archives) + 50
         run = ident + 60
-        archive, artifact, source = capture_archive(name, member, trigger, saved, ident=ident, run=run)
+        archive, artifact, source = capture_archive(name, member, trigger, saved, ident=ident, run=run, registry=self.registry)
         self.archives[ident] = archive
         self.gets[f"{PREFIX}/actions/artifacts/{ident}"] = artifact
         self.gets[f"{PREFIX}/actions/runs/{run}"] = source
@@ -80,7 +90,7 @@ class CurrentReview(unittest.TestCase):
         output = io.BytesIO()
         with (patch.object(sys, "argv", ["land_current_review.py", REPO, str(PR), head, base,
                                          "--archive-budget-ms", str(budget_ms)]),
-              patch.dict(os.environ, env, clear=True),
+              patch.dict(os.environ, env, clear=True), mock_verifier(self.registry),
               patch.object(land_current_review, "read_request", self.get),
               patch.object(land_current_review, "download_zip",
                            lambda receipts, ident, limit, token: self.archives[ident]),

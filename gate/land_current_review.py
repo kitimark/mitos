@@ -10,8 +10,8 @@ from pathlib import Path
 from urllib.parse import urlencode
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from land_capture import (LEGACY_CONTEXTS, OPENING_FILE, OPENING_LIMIT, OWNER_COMMAND, archived_capture, artifact_id,
-                          comment_app, decimal, download_zip, legacy_buckets, owner_original, read_request, same_owner_copy)
+from land_capture import (LEGACY_CONTEXTS, OWNER_COMMAND, archived_capture, artifact_id,
+                          comment_app, decimal, download_zip, legacy_buckets, opening_archive, owner_original, read_request, same_owner_copy)
 from review_receipts import (INPUT_LIMIT, SHA, EvidenceUnavailable, Pull, PullBaseChanged, ReviewReceipts,
                              account, encode, next_page, positive_id, receipt_fact, repository_key, require, run_gate, timestamp)
 
@@ -155,7 +155,7 @@ def publication_readback(receipts, opened, saved, fresh, evidence, retain):
 
 
 def read_capture(receipts, opened, opening_id, ident, comment_id, read_zip):
-    name, saved, digest = archived_capture(receipts, ident, "capture.json", "issue_comment", INPUT_LIMIT, read_zip)
+    name, saved, digest = archived_capture(receipts, ident, read_zip)
     event = saved["event"]
     require(name == f"land-capture-{opened.number}-{comment_id}" and type(saved["version"]) is int
             and saved["version"] == 1 and positive_id(saved["opening_artifact_id"]) == opening_id
@@ -328,13 +328,8 @@ def bounded_observation(observed, fresh, confirmed):
 
 
 def observe(receipts, owner, number, head, base, owner_app, read_zip, deadline):
-    expected = f"land-opening-{number}"
-    ident = artifact_id(receipts, expected)
-    name, saved, digest = archived_capture(receipts, ident, OPENING_FILE, "pull_request_target", OPENING_LIMIT, read_zip)
-    opening = saved["event"]
-    opened = receipts.opening(opening)
-    require(name == expected and opened.number == number and account(opening["repository"]["owner"]) == owner,
-            "opening archive does not match requested pull")
+    ident = artifact_id(receipts, f"land-opening-{number}")
+    opening, opened, digest = opening_archive(receipts, ident, number, owner, read_zip)
     receipts.writer_account()
     evidence = None
     try:

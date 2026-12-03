@@ -18,6 +18,7 @@ from land_capture import Runner, owner_capture, publication_capture
 from review_receipts import ReviewReceipts
 from test_land_capture import OWNER_APP, owner_event
 from test_land_current_review import capture_archive
+from test_opening_fixture import PRODUCER, WORKFLOW, producer_files
 from test_review_receipts import (BOT_USER, REPO, REPO_ID, REPOSITORY, FixtureGitHub, at,
                                   publication, pull, push)
 
@@ -88,6 +89,16 @@ class ConsumerRoutes(unittest.TestCase):
         self.bin.mkdir()
         (self.bin / "gh").write_text(GH)
         (self.bin / "gh").chmod(0o755)
+        self.registry = {}
+        self.registry_path = self.root / "verified.json"
+        self.registry_path.write_text("{}")
+        reader_driver = ROOT / "gate/test_opening_fixture.py"
+        python = self.bin / "python3"
+        python.write_text('#!/bin/sh\ncase "$2" in */land_current_review.py)\n' +
+                          '  shift\n  exec ' + shlex.join([sys.executable, "-IB", str(reader_driver),
+                                                          str(self.registry_path)]) + ' "$@" ;;\n' +
+                          'esac\nexec ' + shlex.quote(sys.executable) + ' "$@"\n')
+        python.chmod(0o755)
         self.tool = self.root / "main-tool"
         bindir = self.tool / ".lake/build/bin"
         bindir.mkdir(parents=True)
@@ -109,9 +120,12 @@ class ConsumerRoutes(unittest.TestCase):
         self.git("commit", "--allow-empty", "-qm", "Initial main")
         (self.repo / "gate").mkdir()
         for name in ("read-review-route.sh", "read-ordinary-ci.sh", "land_current_review.py",
-                     "land_capture.py", "review_receipts.py"):
+                     "land_capture.py", "review_receipts.py", "opening_attestation.py"):
             shutil.copy(ROOT / "gate" / name, self.repo / "gate" / name)
-        self.git("add", "gate")
+        for path in (WORKFLOW, PRODUCER):
+            (self.repo / path).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(ROOT / path, self.repo / path)
+        self.git("add", "gate", WORKFLOW)
         self.git("commit", "-qm", "Base")
         self.base = self.git("rev-parse", "HEAD")
         (self.tool / ".lake/main-tool.built").write_text(self.base + "\n")
@@ -285,7 +299,10 @@ class ConsumerRoutes(unittest.TestCase):
     def install_capture(self, name, member, trigger, saved, ident):
         run_id = ident + 60
         data, artifact, run = capture_archive(name, member, trigger, saved,
-                                              ident=ident, run=run_id, revision=self.base)
+                                              ident=ident, run=run_id, revision=self.base, registry=self.registry)
+        self.registry_path.write_text(json.dumps(self.registry))
+        if member == "opening.json":
+            self.receipt_data.update({key.lstrip("/"): value for key, value in producer_files(REPO, self.base).items()})
         filename = f"{ident}.zip"
         (self.root / filename).write_bytes(data)
         listing = self.receipt_data.setdefault(f"{PREFIX}/actions/artifacts?per_page=100",
@@ -394,6 +411,13 @@ class ConsumerRoutes(unittest.TestCase):
                 self.compare(why, wrong_hook_identity=True)
                 self.assertIn(f"{PREFIX}/commits/{self.head}/statuses?per_page=100",
                               (self.root / "calls").read_text().splitlines())
+
+    def test_unverified_opening_holds_both_readers_with_an_idle_writer(self):
+        self.original_approval("/land")
+        self.install_ci()
+        self.registry_path.write_text("{}")
+        self.compare("review-history-unavailable")
+        self.assertFalse((self.root / "attempted-write").exists())
 
     def test_publication_archive_retains_adverse_review_before_any_owner_command(self):
         for result in ("fail", "hold"):

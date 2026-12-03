@@ -16,8 +16,8 @@ export TEST_GATE_DIR="$(cd "${hook%/*}/../../gate" && pwd)"
 export TEST_REAL_GIT=$real_git MITOS_MAIN_TOOL="$work/main-tool"
 cat >"$work/bin/git" <<'EOF'
 #!/usr/bin/env bash
-if [[ ${4:-} == cat-file && ${5:-} == blob && ${6:-} == 46e9998b2b66c0214b286759035fd2b501c463d1:gate/* ]]; then
-  cat "$TEST_GATE_DIR/${6##*/}"
+if [[ ${4:-} == cat-file && ${5:-} == blob && ${6:-} == 46e9998b2b66c0214b286759035fd2b501c463d1:* ]]; then
+  cat "$TEST_GATE_DIR/../${6#*:}"
   exit
 fi
 for arg; do
@@ -1360,10 +1360,11 @@ export GIT_AUTHOR_DATE=2026-11-18T07:00:00Z GIT_COMMITTER_DATE=2026-11-18T07:00:
 git init -q -b main "$proj"
 g() { git -C "$proj" -c user.name=test -c user.email=test@example.invalid -c commit.gpgsign=false "$@"; }
 g remote add origin https://github.com/acme/widgets.git
-mkdir "$proj/gate"
+mkdir -p "$proj/gate" "$proj/.github/workflows"
 echo old >"$proj/gate/value"
-cp "$TEST_GATE_DIR"/{read-review-route.sh,land_current_review.py,land_capture.py,review_receipts.py} "$proj/gate/"
-g add gate
+cp "$TEST_GATE_DIR"/{read-review-route.sh,land_current_review.py,land_capture.py,review_receipts.py,opening_attestation.py,record_opening.py} "$proj/gate/"
+cp "$TEST_GATE_DIR/../.github/workflows/record.yml" "$proj/.github/workflows/"
+g add gate .github/workflows/record.yml
 g commit -qm base
 g checkout -qb pr-45
 echo new >"$proj/gate/value"

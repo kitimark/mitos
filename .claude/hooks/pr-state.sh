@@ -181,11 +181,11 @@ provenance_read() {
 
 reader="$dir/reader"
 copy_readers() {
-  mkdir -p "$reader/gate" "$reader/.lake/build/bin" || return 1
+  mkdir -p "$reader/gate" "$reader/.github/workflows" "$reader/.lake/build/bin" || return 1
   ln -s "$tool_bin" "$reader/.lake/build/bin/mitos-gate" || return 1
   local name
-  for name in read-review-route.sh land_current_review.py land_capture.py review_receipts.py; do
-    git -C "$proj" --no-replace-objects cat-file blob "$main_sha:gate/$name" >"$reader/gate/$name" 2>/dev/null || return 1
+  for name in gate/{read-review-route.sh,land_current_review.py,land_capture.py,review_receipts.py,opening_attestation.py,record_opening.py} .github/workflows/record.yml; do
+    git -C "$proj" --no-replace-objects cat-file blob "$main_sha:$name" >"$reader/$name" 2>/dev/null || return 1
   done
 }
 if [ -z "$provenance_hold" ] && [ -s "$dir/heads" ]; then

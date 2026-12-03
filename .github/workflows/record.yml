@@ -81,16 +81,34 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
+      id-token: write
+      attestations: write
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -o pipefail
+          ulimit -f 64
+          gh api --hostname github.com "repos/$GITHUB_REPOSITORY/contents/gate/record_opening.py?ref=$GITHUB_WORKFLOW_SHA" --jq 'select(.type == "file" and .encoding == "base64") | .content' |
+            base64 --decode > "$RUNNER_TEMP/record_opening.py"
+          test -s "$RUNNER_TEMP/record_opening.py"
+      - run: python3 -ISB "$RUNNER_TEMP/record_opening.py" "$RUNNER_TEMP/opening.json"
+      - id: attest
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
         with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - run: python3 -IB gate/land_capture.py opening "$RUNNER_TEMP/opening.json"
+          subject-path: ${{ runner.temp }}/opening.json
+      - env:
+          BUNDLE_PATH: ${{ steps.attest.outputs.bundle-path }}
+        run: |
+          test -s "$BUNDLE_PATH"
+          test "$(stat -c %s -- "$BUNDLE_PATH")" -le 262144
+          cp -- "$BUNDLE_PATH" "$RUNNER_TEMP/opening.sigstore.json"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: land-opening-${{ github.event.number }}
-          path: ${{ runner.temp }}/opening.json
+          path: |
+            ${{ runner.temp }}/opening.json
+            ${{ runner.temp }}/opening.sigstore.json
           if-no-files-found: error
 
   capture:

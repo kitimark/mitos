@@ -1,4 +1,5 @@
 import argparse
+import base64
 import hashlib
 import io
 import json
@@ -15,14 +16,13 @@ from pathlib import Path
 from urllib.parse import urlencode
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from opening_attestation import verify_opening
+from record_opening import MAIN, OPENING_LIMIT, WORKFLOW, OpeningRefused, write_opening
 from review_receipts import (INPUT_LIMIT, SHA, EvidenceUnavailable, Response, ReviewReceipts,
                              account, encode, positive_id, repository_key, require, run_gate)
 
 
-MAIN = "refs/heads/main"
-WORKFLOW = ".github/workflows/record.yml"
 OPENING_FILE = "opening.json"
-OPENING_LIMIT = 2 * 1024 * 1024
 LEGACY_CONTEXTS = ("mitos/verdict/", "mitos/word/")
 OWNER_COMMAND = re.compile(r"/hold|/land(?: [0-9a-f]{40} [1-9][0-9]*)?")
 
@@ -68,7 +68,7 @@ class Runner:
     revision: str
 
     @classmethod
-    def read(cls, env, event_name):
+    def read(cls, env):
         repo = env["GITHUB_REPOSITORY"]
         revision = env["GITHUB_SHA"]
         owner = env["GITHUB_REPOSITORY_OWNER"]
@@ -77,7 +77,7 @@ class Runner:
                 and SHA.fullmatch(revision) and revision != "0" * 40
                 and env["GITHUB_WORKFLOW_SHA"] == revision and env["GITHUB_REF"] == MAIN
                 and env["GITHUB_WORKFLOW_REF"] == f"{repo}/{WORKFLOW}@{MAIN}"
-                and env["GITHUB_RUN_ATTEMPT"] == "1" and env["GITHUB_EVENT_NAME"] == event_name,
+                and env["GITHUB_RUN_ATTEMPT"] == "1" and env["GITHUB_EVENT_NAME"] == "issue_comment",
                 "unexpected workflow provenance")
         return cls(repo, decimal(env["GITHUB_REPOSITORY_ID"]),
                    (owner, decimal(env["GITHUB_REPOSITORY_OWNER_ID"])),
@@ -146,47 +146,82 @@ def download_zip(receipts, ident, limit, token=None):
                     token, [], None, limit)
 
 
-def archived_capture(receipts, ident, member, event_name, limit, read_zip):
+def archive_source(receipts, ident, event_name):
     root = f"/repos/{receipts.repository}/actions"
     artifact = receipts.object_at(f"{root}/artifacts/{positive_id(ident)}")
     source = artifact["workflow_run"]
     run_id = positive_id(source["id"])
     run = receipts.object_at(f"{root}/runs/{run_id}")
-    revision = source["head_sha"]
     repository = (receipts.repository, receipts.repository_id)
     require(positive_id(artifact["id"]) == ident and artifact["expired"] is False
             and positive_id(source["repository_id"]) == receipts.repository_id
             and positive_id(source["head_repository_id"]) == receipts.repository_id
-            and source["head_branch"] == "main" and SHA.fullmatch(revision) and revision != "0" * 40
+            and SHA.fullmatch(source["head_sha"]) and source["head_sha"] != "0" * 40
             and positive_id(run["id"]) == run_id and positive_id(run["run_attempt"]) == 1
             and run["path"] == WORKFLOW and run["event"] == event_name
-            and run["head_branch"] == "main" and run["head_sha"] == revision
+            and run["head_branch"] == source["head_branch"] and run["head_sha"] == source["head_sha"]
             and run["status"] == "completed" and run["conclusion"] == "success"
             and repository_key(run["repository"]) == repository
             and repository_key(run["head_repository"]) == repository, "untrusted capture artifact source")
-    max_archive = limit + 256 * 1024
+    return artifact, run
+
+
+def archive_members(artifact, limits, read_zip):
     size = positive_id(artifact["size_in_bytes"])
-    require(size <= max_archive, "capture archive exceeds size bound")
-    archive = read_zip(ident, size)
+    require(size <= sum(limits.values()) + 256 * 1024, "capture archive exceeds size bound")
+    archive = read_zip(artifact["id"], size)
     require(len(archive) == size, "capture artifact size mismatch")
     require(artifact["digest"] == "sha256:" + hashlib.sha256(archive).hexdigest(),
             "capture artifact digest mismatch")
     with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
         entries = bundle.infolist()
-        require(len(entries) == 1 and entries[0].filename == member
-                and entries[0].file_size <= limit, "invalid capture artifact contents")
-        saved = json.loads(bundle.read(entries[0]))
-    require(saved["source"] == {"run_id": run_id, "revision": revision}, "capture source mismatch")
+        require(len(entries) == len(limits) and {entry.filename for entry in entries} == limits.keys()
+                and all(entry.file_size <= limits[entry.filename] and not entry.flag_bits & 1
+                        and entry.compress_type in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)
+                        for entry in entries), "invalid capture artifact contents")
+        return {entry.filename: bundle.read(entry) for entry in entries}
+
+
+def archived_capture(receipts, ident, read_zip):
+    artifact, run = archive_source(receipts, ident, "issue_comment")
+    require(run["head_branch"] == "main", "untrusted capture artifact source")
+    members = archive_members(artifact, {"capture.json": INPUT_LIMIT}, read_zip)
+    saved = json.loads(members["capture.json"])
+    require(saved["source"] == {"run_id": run["id"], "revision": run["head_sha"]}, "capture source mismatch")
     return artifact["name"], saved, artifact["digest"]
 
 
-def opening_event(receipts, runner, ident, read_zip):
-    name, saved, _ = archived_capture(receipts, ident, OPENING_FILE, "pull_request_target", OPENING_LIMIT, read_zip)
-    opening = saved["event"]
-    runner.check_event(opening)
-    opened = receipts.opening(opening)
-    require(name == f"land-opening-{opened.number}", "opening artifact name mismatch")
-    return opening
+def check_opening_producer(receipts, revision):
+    require(SHA.fullmatch(revision) and revision != "0" * 40, "invalid signed producer revision")
+    root = Path(__file__).resolve().parents[1]
+    for path in (WORKFLOW, "gate/record_opening.py"):
+        trusted = read_bytes(root / path, 64 * 1024)
+        obj = receipts.object_at(f"/repos/{receipts.repository}/contents/{path}?ref={revision}")
+        require(obj["path"] == path and obj["type"] == "file" and obj["encoding"] == "base64"
+                and type(obj["size"]) is int and obj["size"] == len(trusted)
+                and base64.b64decode(obj["content"].replace("\n", ""), validate=True) == trusted,
+                "opening producer differs from audited code")
+
+
+def opening_archive(receipts, ident, number, owner, read_zip):
+    artifact, run = archive_source(receipts, ident, "pull_request_target")
+    require(artifact["name"] == f"land-opening-{number}", "opening artifact name mismatch")
+    bundle = "opening.sigstore.json"
+    members = archive_members(artifact, {OPENING_FILE: OPENING_LIMIT, bundle: 256 * 1024}, read_zip)
+    subject = members[OPENING_FILE]
+    revision = verify_opening(subject, members[bundle], receipts.repository,
+                              receipts.repository_id, owner[1], run["id"])
+    saved = json.loads(subject)
+    require(positive_id(saved["source"]["run_id"]) == run["id"]
+            and saved["source"] == {"run_id": run["id"], "revision": revision}, "capture source mismatch")
+    event = saved["event"]
+    opened = receipts.opening(event)
+    require(opened.number == number and account(event["repository"]["owner"]) == owner
+            and event["pull_request"]["base"]["ref"] == "main"
+            and run["head_sha"] == opened.head and "refs/heads/" + run["head_branch"] == opened.ref,
+            "untrusted original pull coordinates")
+    check_opening_producer(receipts, revision)
+    return event, opened, artifact["digest"]
 
 
 def comment_app(comment):
@@ -259,15 +294,12 @@ def main():
     args = parser.parse_args()
     env = os.environ
     try:
-        runner = Runner.read(env, "pull_request_target" if args.mode == "opening" else "issue_comment")
+        if args.mode == "opening":
+            write_opening(env, args.output)
+            return 0
+        runner = Runner.read(env)
         event = json.loads(read_bytes(Path(env["GITHUB_EVENT_PATH"]), OPENING_LIMIT))
         runner.check_event(event)
-        if args.mode == "opening":
-            receipts = ReviewReceipts(runner.repository, runner.repository_id, 0, None)
-            receipts.opening(event)
-            require(args.output.name == OPENING_FILE, "unexpected opening capture filename")
-            save(args.output, {"source": runner.source(), "event": event}, OPENING_LIMIT)
-            return 0
 
         mode = args.mode
         if mode == "created":
@@ -281,11 +313,14 @@ def main():
         number = positive_id(event["issue"]["number"])
         ident = artifact_id(receipts, f"land-opening-{number}")
         if args.mode == "created":
-            opening = opening_event(receipts, runner, ident,
-                                    lambda key, limit: download_zip(receipts, key, limit, env["GH_TOKEN"]))
+            def read_zip(key, limit):
+                return download_zip(receipts, key, limit, env["GH_TOKEN"])
         else:
             require(decimal(args.artifact_id) == ident, "opening artifact ID differs from listing")
-            opening = opening_event(receipts, runner, ident, lambda _, limit: read_bytes(args.archive, limit))
+
+            def read_zip(_key, limit):
+                return read_bytes(args.archive, limit)
+        opening, _, _ = opening_archive(receipts, ident, number, runner.owner, read_zip)
         if mode == "review":
             def post_status(route, payload):
                 return request("POST", route, env["RECORD_APP_TOKEN"], payload)
@@ -298,7 +333,7 @@ def main():
             result = owner_capture(receipts, runner, opening, ident, event, app)
         save(args.output, result)
         return 0
-    except EvidenceUnavailable as error:
+    except (EvidenceUnavailable, OpeningRefused) as error:
         print(f"Land capture refused: {error}", file=sys.stderr)
     except (KeyError, TypeError, ValueError, OSError, subprocess.SubprocessError, zipfile.BadZipFile, RecursionError):
         print("Land capture refused: unavailable input or transport", file=sys.stderr)
