@@ -1,7 +1,7 @@
 # Retain an owner hold during a push
 
 goal: Preserve an authenticated ordinary PR withdrawal when the original head is ambiguous.
-touches: gate/land_capture.py, gate/land_current_review.py, gate/MitosGate/SnapshotCli.lean, gate/test_land_capture.py, gate/test_land_current_review.py, gate/test_land_review_routes.py, tasks/836-owner-hold-during-push.md, ops/runs/2026-12-03/836-owner-hold-during-push-builder-1.json
+touches: gate/land_capture.py, gate/land_current_review.py, gate/MitosGate/SnapshotCli.lean, gate/test_land_capture.py, gate/test_land_current_review.py, gate/test_land_review_routes.py, tasks/819-trusted-capture.md, tasks/836-owner-hold-during-push.md, ops/runs/2026-12-03/836-owner-hold-during-push-builder-1.json
 checks: `gate/review-evidence-test.sh`
 
 ## Design
