@@ -19,6 +19,7 @@ and successful reads of the unique synthetic archive.
 
 ## Release blocker
 
-GitHub's real opening run reports the PR branch and original head. A production reader still
-needs independent evidence of the producing default-branch workflow revision. Selecting a
-signing authority and its permissions is separate work in [#855](https://github.com/kitimark/mitos/issues/855).
+GitHub's real opening run reports the PR branch and original head. The signed-opening
+reader checks that head against the original delivery and authenticates the main workflow
+revision separately. A fresh, signed opening must still confirm the hosted certificate
+and artifact shape. [Opening verification](https://github.com/kitimark/mitos/issues/855)
