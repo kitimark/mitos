@@ -75,9 +75,9 @@ private def run (dir : System.FilePath) (repo owner : String) (main : Sha)
     if out.any (fun row : String × Json => row.1 == key) then return 1
     let route ← SnapshotCli.reviewRoute dir repo p.number p.head main
     let v ← match route with
-      | .ordinary paths => do
+      | .ordinary paths reportedBase => do
         let some p ← SnapshotCli.reviewedPull dir p | pure (value p.head false false Snapshot.ReviewHold.route.name)
-        match ← SnapshotCli.ordinaryAdmission authority dir repo p main with
+        match ← SnapshotCli.ordinaryAdmission authority dir repo p main reportedBase with
         | .error why => pure (value p.head false false why.name)
         | .ok pin =>
           if candidates then pure (value p.head true false "source-pending") else do

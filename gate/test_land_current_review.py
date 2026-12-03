@@ -42,7 +42,7 @@ class CurrentReview(unittest.TestCase):
         self.api.current["base"]["sha"] = REVISION
         self.receipts = ReviewReceipts(REPO, REPO_ID, BOT_USER["id"], self.api.get)
         self.archives = {}
-        self.gets = {PREFIX: REPOSITORY}
+        self.gets = {PREFIX: REPOSITORY, f"{PREFIX}/branches/main": {"commit": {"sha": REVISION}}}
         self.list_override = None
         self.opening = self.archive(f"land-opening-{PR}", "opening.json", "pull_request_target",
                                     {"event": self.api.opened})
@@ -112,7 +112,8 @@ class CurrentReview(unittest.TestCase):
             run("git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
                 "commit", "-qm", "Main", "--allow-empty")
             main = run("git", "rev-parse", "HEAD").strip()
-            with patch.dict(self.api.current["base"], sha=main):
+            with (patch.dict(self.api.current["base"], sha=main),
+                  patch.dict(self.gets[f"{PREFIX}/branches/main"]["commit"], sha=main)):
                 observed = self.read(base=main)
                 pull = dict(self.api.current, changed_files=1, body="Review this file.", labels=[],
                             draft=False, merged=False, user={"login": "fixture-builder"})
@@ -458,6 +459,26 @@ class CurrentReview(unittest.TestCase):
         self.gets[f"land-opening-{PR}"]["expired"] = True
         self.read(success=False)
         self.assertEqual(self.api.writes, [])
+
+    def test_reported_base_must_be_a_commit_and_stable_during_receipt_reads(self):
+        for sha in (None, "", "a" * 7, "g" * 40, "0" * 40):
+            with self.subTest(sha=sha), patch.dict(self.api.current["base"], sha=sha):
+                self.read(success=False)
+        self.api.current["base"]["sha"] = OLD
+        for key, changed in (("sha", REVISION), ("ref", "next")):
+            reads = 0
+
+            def change_middle_read(route, response):
+                nonlocal reads
+                if route == f"{PREFIX}/pulls/{PR}":
+                    reads += 1
+                    if reads == 2:
+                        response.body["base"][key] = changed
+                return response
+
+            with self.subTest(key=key):
+                self.api.transform_get = change_middle_read
+                self.assertIsNone(self.read()["evidence"])
 
     def test_delayed_receipt_and_base_movement_during_collection(self):
         self.api.comments = [publication(22, 40, HEAD, "hold")["comment"]]

@@ -1,0 +1,1 @@
+{"task":"852-ordinary-review-base","role":"builder","model":"unknown","attempt":1,"iterations":1,"wall_min":8,"tokens":null,"errors_by_kind":{},"lint_hits":[],"escalations":[],"outcome":"in-review","note":"Separate the PR-reported base from the current main tip in ordinary review observation and exercise both native consumers offline."}

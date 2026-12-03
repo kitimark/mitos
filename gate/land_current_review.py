@@ -341,23 +341,27 @@ def observe(receipts, owner, number, head, base, owner_app, read_zip, deadline):
     receipts.writer_account()
     evidence = None
     try:
-        current, _, raw, _ = receipts.collect(opened)
+        current, _, raw, _ = receipts.collect(opened, check_base=True)
         evidence = receipts.evidence_for_pull(opened, raw)
     except UNAVAILABLE:
         current = receipts.object_at(f"/repos/{receipts.repository}/pulls/{number}")
+    reported_base = current["base"]["sha"]
     require(current["state"] == "open" and Pull.read(current).binding() == opened.binding()
-            and current["head"]["sha"] == head and current["base"]["ref"] == "main" and current["base"]["sha"] == base,
+            and current["head"]["sha"] == head and current["base"]["ref"] == "main"
+            and SHA.fullmatch(reported_base) and reported_base != "0" * 40,
             "requested pull head or base moved")
     owner_comment, floor, fresh, publications = owner_observations(
         receipts, opened, ident, evidence, owner, owner_app, read_zip, deadline)
     try:
         confirmed = receipts.object_at(f"/repos/{receipts.repository}/pulls/{number}")
         matches = (confirmed["state"] == "open" and Pull.read(confirmed) == Pull.read(current)
-                   and confirmed["base"]["ref"] == "main" and confirmed["base"]["sha"] == base)
+                   and confirmed["base"]["ref"] == "main" and confirmed["base"]["sha"] == reported_base
+                   and receipts.object_at(f"/repos/{receipts.repository}/branches/main")["commit"]["sha"] == base)
     except UNAVAILABLE:
         matches = None
     require(matches is not False, "requested pull moved during readback")
     observed = {"v": 1, "repo": receipts.repository, "pr": number, "head": head, "base": base,
+                "reported_base": reported_base,
                 "opening": {"repository_id": receipts.repository_id, "pull_id": opened.identity, "artifact_id": ident,
                             "digest": digest, "created_at": opening["pull_request"]["created_at"], "head": opened.head},
                 "bot_id": receipts.bot_id, "evidence": evidence, "owner": owner_comment, "archive_retention": floor,
