@@ -106,6 +106,7 @@ class ConsumerRoutes(unittest.TestCase):
         self.git("config", "user.name", "Test")
         self.git("config", "user.email", "test@example.invalid")
         self.git("remote", "add", "origin", f"https://github.com/{REPO}.git")
+        self.git("commit", "--allow-empty", "-qm", "Initial main")
         (self.repo / "gate").mkdir()
         for name in ("read-review-route.sh", "read-ordinary-ci.sh", "land_current_review.py",
                      "land_capture.py", "review_receipts.py"):
@@ -1008,16 +1009,21 @@ class ConsumerRoutes(unittest.TestCase):
         self.assertEqual(json.loads(final_record.read_text())["outcome"]["decision"]["next"], 7)
         (self.root / "final-reads").unlink()
         switch.unlink()
+        previous_base = self.git("rev-parse", f"{self.base}^")
+        comparison = f"/compare/{self.base}...{self.head}"
         for label, route, reason in (
             ("unread-history", "/actions/artifacts?name=land-opening-8&per_page=2", "review-history-unavailable"),
-            ("stale-rest-base", "/pulls/8", "review-route-unavailable"),
+            ("stale-rest-base", "/pulls/8", "review-history-unavailable"),
+            ("stale-comparison", comparison, "review-route-unavailable"),
             ("unread-opener", "/issues/8", None),
             ("invalid-reviews", "/pulls/8/reviews?per_page=100", None),
         ):
             with self.subTest(label=label):
                 rows = copy.deepcopy(baseline)
-                if label == "stale-rest-base":
-                    rows[PREFIX + route]["base"]["sha"] = self.head
+                if label in ("stale-rest-base", "stale-comparison"):
+                    rows[PREFIX + "/pulls/8"]["base"]["sha"] = previous_base
+                    if label == "stale-comparison":
+                        rows[PREFIX + route]["base_commit"]["sha"] = previous_base
                 elif label == "invalid-reviews":
                     rows[PREFIX + route] = {"fixture_pages": [{"reviews": []}]}
                 else:
@@ -1026,6 +1032,9 @@ class ConsumerRoutes(unittest.TestCase):
                 self.preflight(next_pr, label, False, merge_only=True)
                 sample = json.loads((self.root / label / "record.json").read_text())["outcome"]
                 self.assertEqual(sample["decision"]["next"], 7)
+                if label == "stale-rest-base":
+                    observed = self.root / label / "reads/review-compare-8.json"
+                    self.assertEqual(json.loads(observed.read_text()), baseline[PREFIX + comparison])
                 if reason:
                     note = next(row for row in sample["snapshot"]["notes"] if row["pr"] == 8)
                     self.assertIn(reason, note["unmet"])
