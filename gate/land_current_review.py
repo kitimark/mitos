@@ -12,7 +12,7 @@ from urllib.parse import urlencode
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from land_capture import (LEGACY_CONTEXTS, OPENING_FILE, OPENING_LIMIT, OWNER_COMMAND, archived_capture, artifact_id,
                           comment_app, decimal, download_zip, legacy_buckets, owner_original, read_request, same_owner_copy)
-from review_receipts import (INPUT_LIMIT, SHA, EvidenceUnavailable, Pull, ReviewReceipts,
+from review_receipts import (INPUT_LIMIT, SHA, EvidenceUnavailable, Pull, PullBaseChanged, ReviewReceipts,
                              account, encode, next_page, positive_id, receipt_fact, repository_key, require, run_gate, timestamp)
 
 
@@ -343,6 +343,8 @@ def observe(receipts, owner, number, head, base, owner_app, read_zip, deadline):
     try:
         current, _, raw, _ = receipts.collect(opened, check_base=True)
         evidence = receipts.evidence_for_pull(opened, raw)
+    except PullBaseChanged:
+        raise
     except UNAVAILABLE:
         current = receipts.object_at(f"/repos/{receipts.repository}/pulls/{number}")
     reported_base = current["base"]["sha"]

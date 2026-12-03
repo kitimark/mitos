@@ -28,6 +28,10 @@ class EvidenceUnavailable(Exception):
     pass
 
 
+class PullBaseChanged(EvidenceUnavailable):
+    pass
+
+
 def require(condition, reason):
     if not condition:
         raise EvidenceUnavailable(reason)
@@ -247,9 +251,8 @@ class ReviewReceipts:
         confirmed = self.object_at(pull_path)
         require(Pull.read(confirmed) == current and confirmed["state"] == "open",
                 "PR moved during evidence collection")
-        if check_base:
-            require(all(confirmed["base"][key] == raw["base"][key] for key in ("ref", "sha")),
-                    "PR base moved during evidence collection")
+        if check_base and any(confirmed["base"][key] != raw["base"][key] for key in ("ref", "sha")):
+            raise PullBaseChanged("PR base moved during evidence collection")
         return raw, activity, {"heads": buckets, "comments": comments}, appendable
 
     def evidence_for_pull(self, opened, evidence):
