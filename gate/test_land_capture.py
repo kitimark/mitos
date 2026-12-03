@@ -245,6 +245,49 @@ class WorkflowCapture(unittest.TestCase):
         self.assertIsNone(saved["review_history_at_creation"])
         self.assertFalse(any(method == "POST" for method, _ in self.calls()))
 
+    def test_explicit_archive_must_be_the_unique_opening_for_the_pr(self):
+        other = dict(self.state["artifact"], id=ARTIFACT + 1)
+        for mode, event in (("owner", owner_event("/hold")), ("review", publication(20, 20, OLD, "hold"))):
+            self.state["comments"] = [event["comment"]]
+            for rows, reason in (([], "missing or ambiguous capture artifact"),
+                                 ([self.state["artifact"], other], "missing or ambiguous capture artifact"),
+                                 ([other], "opening artifact ID differs from listing")):
+                with self.subTest(mode=mode, ids=[row["id"] for row in rows]):
+                    self.state["listing"] = rows
+                    self.save_state()
+                    self.assert_refused(self.invoke(mode, event), reason)
+                    self.assertFalse(self.output.exists())
+        self.assertFalse(any(method == "POST" for method, _ in self.calls()))
+
+    def test_pr_head_metadata_without_workflow_revision_proof_holds(self):
+        event = publication(20, 20, OLD, "hold")
+        head = self.github.opened["pull_request"]["head"]
+        for source in (self.state["run"], self.state["artifact"]["workflow_run"]):
+            source.update(head_branch=head["ref"], head_sha=head["sha"])
+        self.state["comments"] = [event["comment"]]
+        self.save_state()
+        result = self.invoke("created", event)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertFalse(self.output.exists())
+        self.assertFalse(any(method == "POST" for method, _ in self.calls()))
+
+    def test_created_rejects_wrong_archived_revision_and_reopened_event(self):
+        event = publication(20, 20, OLD, "hold")
+        self.state["comments"] = [event["comment"]]
+        original = self.opening.read_bytes()
+        for section, key, value, reason in (
+                ("source", "revision", OLD, "capture source mismatch"),
+                ("event", "action", "reopened", "wrong PR opening event")):
+            with self.subTest(section=section):
+                saved = json.loads(original)
+                saved[section][key] = value
+                self.opening.write_text(json.dumps(saved))
+                self.package_opening()
+                self.save_state()
+                self.assert_refused(self.invoke("created", event), reason)
+                self.assertFalse(self.output.exists())
+        self.assertFalse(any(method == "POST" for method, _ in self.calls()))
+
     def test_created_rejects_repacked_opening_and_retains_exact_owner_hold(self):
         event = owner_event("/hold")
         self.state["comments"] = [event["comment"]]
@@ -274,6 +317,8 @@ class WorkflowCapture(unittest.TestCase):
     def test_artifact_digest_and_run_provenance_checked_before_write(self):
         event = publication(20, 20, OLD, "hold")
         for obj, key, invalid in ((self.state["run"], "event", "issue_comment"),
+                                  (self.state["run"], "path", ".github/workflows/ci.yml"),
+                                  (self.state["run"], "run_attempt", 2),
                                   (self.state["artifact"], "expired", True),
                                   (self.state["artifact"]["workflow_run"], "head_sha", HEAD)):
             with self.subTest(key=key, invalid=invalid):
