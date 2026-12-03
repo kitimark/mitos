@@ -2,8 +2,8 @@
 
 goal: Classify a pull request whose REST detail still reports an older main commit.
 statement: none (REST reader)
-touches: gate/MitosGate/SnapshotCli.lean, gate/snapshot-test.sh, .claude/hooks/pr-state.test.sh, tasks/852-current-route-comparison.md, ops/runs/2026-12-02/852-current-route-comparison-builder-1.json
-checks: `gate/snapshot-test.sh`, `gate/provenance-hook-test.sh`
+touches: gate/MitosGate/SnapshotCli.lean, gate/snapshot-test.sh, .claude/hooks/pr-state.test.sh, gate/test_land_review_routes.py, tasks/819-ordinary-cutover.md, tasks/852-current-route-comparison.md, ops/runs/2026-12-02/852-current-route-comparison-builder-1.json, ops/runs/2026-12-03/852-current-route-comparison-builder-2.json
+checks: `gate/snapshot-test.sh`, `gate/provenance-hook-test.sh`, `gate/review-evidence-test.sh`
 budget: The issue specifies no iteration, wall-clock or token limit. Each local build has a 15-minute timeout or shorter.
 
 ## Design
