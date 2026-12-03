@@ -268,17 +268,18 @@ def owner_capture(receipts, runner, opening, artifact_id, event, owner_app):
     require(any(row["id"] == comment["id"] and same_owner_copy(row, comment) for row in evidence["comments"]),
             "original owner command changed or is unavailable")
 
+    purpose = {}
     try:
         head = run_gate({"pull": current, "created_at": comment["created_at"], "activity": activity},
                         "creation-head")
     except EvidenceUnavailable:
-        if comment["body"] != "/hold":
-            raise
         head = None
+        if comment["body"] != "/hold":
+            purpose["supersession_only"] = True
     fold = receipts.fold(opened, receipts.evidence_for_pull(opened, evidence))
     return {
         "version": 1, "source": runner.source(), "opening_artifact_id": artifact_id,
-        "event": event, "head_at_creation": head,
+        "event": event, "head_at_creation": head, **purpose,
         "observed_tip": current["head"]["sha"], "observed_activity": activity, "observed_receipts": fold,
         "receipt_bot_id": receipts.bot_id,
         "observed_legacy_heads": legacy_buckets(evidence["heads"]),

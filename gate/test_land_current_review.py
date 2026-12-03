@@ -15,7 +15,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import land_current_review
 from land_capture import Runner, owner_capture, publication_capture
-from review_receipts import GATE, Response, ReviewReceipts
+from review_receipts import GATE, EvidenceUnavailable, Response, ReviewReceipts
 from test_land_capture import OWNER_APP, REVISION, WORKFLOW, owner_event
 from test_opening_fixture import SIGNATURE, issue_fixture, mock_verifier, producer_files
 from test_review_receipts import (BOT_USER, HEAD, OLD, PREFIX, PR, REPO, REPO_ID, REPOSITORY,
@@ -283,6 +283,54 @@ class CurrentReview(unittest.TestCase):
         self.api.statuses[OLD].clear()
         self.api.comments.clear()
         self.assert_consumers_hold("adverse-fail-unresolved")
+
+    def test_capture_requires_a_working_resolver_and_an_observed_fold(self):
+        event = owner_event(second=30)
+        self.api.comments = [event["comment"]]
+        with patch("land_capture.run_gate", side_effect=OSError("resolver unavailable")):
+            with self.assertRaises(OSError):
+                self.owner_archive(event)
+        with patch.object(ReviewReceipts, "fold", side_effect=EvidenceUnavailable("fold unavailable")):
+            with self.assertRaisesRegex(EvidenceUnavailable, "fold unavailable"):
+                self.owner_archive(event)
+
+    def test_unbound_command_allows_a_later_owner_observation_and_retains_adverse_receipts(self):
+        first = owner_event("/land", second=30)
+        fail = publication(21, 20, OLD, "fail")
+        self.api.comments = [fail["comment"], first["comment"]]
+        self.receipts.record(self.api.opened, fail, self.api.post)
+        self.archive(f"land-capture-{PR}-23", "capture.json", "issue_comment", self.owner_archive(first))
+        self.api.statuses[OLD].clear()
+        later = owner_event(second=45)
+        later["comment"]["id"] = 24
+        self.api.comments = [later["comment"]]
+        self.archive(f"land-capture-{PR}-24", "capture.json", "issue_comment", self.owner_archive(later))
+        observed = self.read()
+        self.assertEqual(observed["owner"]["id"], 24)
+        self.assertEqual(observed["archive_retention"], "fail")
+        self.assert_consumers_hold("adverse-fail-unresolved")
+
+    def test_only_well_formed_supersession_records_allow_later_commands(self):
+        first = owner_event(second=30)
+        self.api.comments = [first["comment"]]
+        saved = self.owner_archive(first)
+        later = owner_event(second=45)
+        later["comment"]["id"] = 24
+        self.api.comments = [later["comment"]]
+        self.archive(f"land-capture-{PR}-24", "capture.json", "issue_comment", self.owner_archive(later))
+        unmarked = dict(saved)
+        del unmarked["supersession_only"]
+        hold = owner_event("/hold", second=30)
+        for record, floor in ((saved, "matched"), (unmarked, "unknown"),
+                              (dict(saved, head_at_creation=HEAD), "unknown"),
+                              (dict(saved, supersession_only=1), "unknown"), (dict(saved, event=hold), "unknown")):
+            with self.subTest(head=record["head_at_creation"], marker=repr(record.get("supersession_only")),
+                              body=record["event"]["comment"]["body"]):
+                ident = self.archive(f"land-capture-{PR}-23", "capture.json", "issue_comment", record)
+                observed = self.read()
+                self.assertEqual(observed["owner"]["id"], 24)
+                self.assertEqual(observed["archive_retention"], floor)
+                del self.archives[ident]
 
     def test_prior_snapshot_retains_original_order_giver_source_and_missing_adverse(self):
         earlier = publication(21, 40, HEAD, "fail")

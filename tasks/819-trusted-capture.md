@@ -35,8 +35,11 @@ configuration are trusted job inputs. The individual capture commands are also a
   unchanged account alone supplies no owner-channel evidence. The output keeps the original
   event and source run, original opening artifact ID, observed activity, and receipt fold.
   The Lean resolver checks the ref and recognized activity kinds across the listing and uses
-  `Speech.headAt` to resolve the creation second. Both `/land` forms require a resolved
-  `head_at_creation`. An authenticated `/hold` records a null head when resolution fails.
+  `Speech.headAt` to resolve the creation second. A favorable binding requires a resolved
+  `head_at_creation`. If the resolver refuses, an authenticated `/hold` records a null head.
+  Either `/land` form records a null head and `supersession_only: true` on the same refusal.
+  Such a record retires earlier commands and retains observed adverse evidence. A new
+  command with its own evidence is required to bind a review.
   Publish the output under the owner comment ID using the same pinned artifact mechanism.
   Archive IDs and verified digests bind later use to the source run.
 

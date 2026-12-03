@@ -577,14 +577,17 @@ class ConsumerRoutes(unittest.TestCase):
         self.compare("owner-hold")
         self.preflight(decided, "owner-hold", False)
 
-    def test_deleted_hold_during_a_push_does_not_restore_an_earlier_approval(self):
-        api, receipts = self.original_approval("/land")
-        self.install_ci()
-        decided = self.compare("ordinary-ready")
+    def push_at_second_49(self, api):
         api.activity[:0] = [push(7, 49, self.base, self.head, "force_push", api.ref),
                             push(6, 48, self.head, self.base, "force_push", api.ref)]
         api.statuses[self.base] = []
         self.receipt_data[f"{PREFIX}/commits/{self.base}/statuses?per_page=100"] = api.statuses[self.base]
+
+    def test_deleted_hold_during_a_push_does_not_restore_an_earlier_approval(self):
+        api, receipts = self.original_approval("/land")
+        self.install_ci()
+        decided = self.compare("ordinary-ready")
+        self.push_at_second_49(api)
         hold = self.capture_owner(api, receipts, "/hold", comment_id=24, second=49, artifact_id=53)
         active = self.compare("owner-hold")
         observed = json.loads((active / "reads/review-observed-7.json").read_bytes())
@@ -594,6 +597,18 @@ class ConsumerRoutes(unittest.TestCase):
         self.compare("adverse-hold-unresolved")
         self.preflight(decided, "deleted-hold", False, merge_only=True)
         self.assertFalse((self.root / "attempted-write").exists())
+
+    def test_unresolved_later_land_retires_the_pinned_decision(self):
+        api, receipts = self.original_approval("/land")
+        self.install_ci()
+        decided = self.compare("ordinary-ready")
+        self.push_at_second_49(api)
+        later = self.capture_owner(api, receipts, f"/land {self.head} 22", comment_id=24, second=49, artifact_id=53)
+        visible = self.compare("review-history-unavailable")
+        self.assertIsNone(json.loads((visible / "reads/review-observed-7.json").read_bytes())["owner"])
+        api.comments.remove(later)
+        self.compare("review-history-unavailable")
+        self.preflight(decided, "superseded-approval", False, merge_only=True)
 
     def test_explicit_approval_needs_the_required_ci_run_for_this_head(self):
         api, receipts = self.original_approval(f"/land {self.head} 22")

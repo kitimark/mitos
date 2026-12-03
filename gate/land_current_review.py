@@ -270,7 +270,11 @@ def owner_observations(receipts, opened, opening_id, evidence, owner, owner_app,
                 require(owner_app is not None, "owner channel unavailable")
                 original = owner_original(receipts, opened, event, owner, owner_app)
                 head = saved["head_at_creation"]
-                if head is None:
+                supersession_only = "supersession_only" in saved
+                if supersession_only:
+                    require(saved["supersession_only"] is True and head is None and original["body"] != "/hold",
+                            "invalid supersession-only approval")
+                elif head is None:
                     require(original["body"] == "/hold", "missing approval head")
                 else:
                     require(SHA.fullmatch(head) and head != "0" * 40, "invalid owner capture head")
@@ -279,7 +283,8 @@ def owner_observations(receipts, opened, opening_id, evidence, owner, owner_app,
                 if latest is None or comment_id > latest["id"]:
                     latest = original
                 observed = check_archive(receipts, opened, saved, original, fresh, retain)
-                if current is not None and current["id"] == comment_id and same_owner_copy(current, original):
+                if (not supersession_only and current is not None and current["id"] == comment_id
+                        and same_owner_copy(current, original)):
                     active = dict(observed, artifact_id=ident, digest=digest)
             except UNAVAILABLE:
                 retain("unknown")
