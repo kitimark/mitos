@@ -460,7 +460,7 @@ class CurrentReview(unittest.TestCase):
         self.read(success=False)
         self.assertEqual(self.api.writes, [])
 
-    def test_reported_base_must_be_a_commit_and_stable_during_receipt_reads(self):
+    def test_reported_base_must_be_a_well_formed_stable_sha_during_receipt_reads(self):
         for sha in (None, "", "a" * 7, "g" * 40, "0" * 40):
             with self.subTest(sha=sha), patch.dict(self.api.current["base"], sha=sha):
                 self.read(success=False)
@@ -478,7 +478,7 @@ class CurrentReview(unittest.TestCase):
 
             with self.subTest(key=key):
                 self.api.transform_get = change_middle_read
-                self.assertIsNone(self.read()["evidence"])
+                self.read(success=False)
 
     def test_delayed_receipt_and_base_movement_during_collection(self):
         self.api.comments = [publication(22, 40, HEAD, "hold")["comment"]]
