@@ -51,14 +51,33 @@ private def upload (name file : String) : Node := .map [
   ("with", .map [("name", .text name), ("path", .text ("${{ runner.temp }}/" ++ file)),
     ("if-no-files-found", .text "error")])]
 
+private def fetchOpeningProducer : Node := .map [
+  ("env", .map [("GH_TOKEN", .text "${{ github.token }}")]),
+  ("run", .text ("set -o pipefail\nulimit -f 64\n" ++
+    "gh api --hostname github.com \"repos/$GITHUB_REPOSITORY/contents/gate/record_opening.py?ref=$GITHUB_WORKFLOW_SHA\" " ++
+    "--jq 'select(.type == \"file\" and .encoding == \"base64\") | .content' |\n" ++
+    "  base64 --decode > \"$RUNNER_TEMP/record_opening.py\"\n" ++
+    "test -s \"$RUNNER_TEMP/record_opening.py\"\n"))]
+
+private def signOpening : Node := .map [
+  ("id", .text "attest"), ("uses", .text "actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6"),
+  ("with", .map [("subject-path", .text "${{ runner.temp }}/opening.json")])]
+
+private def saveBundle : Node := .map [
+  ("env", .map [("BUNDLE_PATH", .text "${{ steps.attest.outputs.bundle-path }}")]),
+  ("run", .text ("test -s \"$BUNDLE_PATH\"\n" ++
+    "test \"$(stat -c %s -- \"$BUNDLE_PATH\")\" -le 262144\n" ++
+    "cp -- \"$BUNDLE_PATH\" \"$RUNNER_TEMP/opening.sigstore.json\"\n"))]
+
 private def openingJob : Node := .map [
   ("if", .text (firstAttempt ++ " && github.event_name == 'pull_request_target' && " ++
     "github.event.pull_request.head.repo.id == github.event.repository.id")),
   ("runs-on", .text "ubuntu-24.04"), ("timeout-minutes", .text "5"),
-  ("permissions", .map [("contents", .text "read")]),
-  ("steps", .seq [checkoutMain,
-    .map [("run", .text "python3 -IB gate/land_capture.py opening \"$RUNNER_TEMP/opening.json\"")],
-    upload "land-opening-${{ github.event.number }}" "opening.json"])]
+  ("permissions", .map [("contents", .text "read"), ("id-token", .text "write"), ("attestations", .text "write")]),
+  ("steps", .seq [fetchOpeningProducer,
+    .map [("run", .text "python3 -ISB \"$RUNNER_TEMP/record_opening.py\" \"$RUNNER_TEMP/opening.json\"")],
+    signOpening, saveBundle,
+    upload "land-opening-${{ github.event.number }}" "opening.json\n${{ runner.temp }}/opening.sigstore.json\n"])]
 
 private def review := "startsWith(github.event.comment.body, '~~~mitos-review')"
 

@@ -1,3 +1,4 @@
+import base64
 import hashlib
 import json
 import os
@@ -8,6 +9,7 @@ import unittest
 import zipfile
 from pathlib import Path
 
+from test_opening_fixture import PRODUCER, SIGNATURE, issue_fixture, producer_files
 from test_review_receipts import (API, BOT_USER, HEAD, OLD, PREFIX, PR, REPO, REPO_ID, REPOSITORY,
                                   FixtureGitHub, Response, at, publication, push)
 
@@ -54,6 +56,8 @@ def fixture_gh(directory):
         response = Response(200, state["artifact"])
     elif route == f"{PREFIX}/actions/runs/{OPEN_RUN}":
         response = Response(200, state["run"])
+    elif route in state["producer_files"]:
+        response = Response(200, state["producer_files"][route])
     elif state.get("unread_comment_page") and "page=2" in route and "/comments?" in route:
         response = Response(503, {})
     else:
@@ -97,27 +101,36 @@ class WorkflowCapture(unittest.TestCase):
             "LAND_RECEIPT_BOT_ID": str(BOT_USER["id"]), "GH_TOKEN": READ, "RECORD_APP_TOKEN": WRITE,
             "LAND_OWNER_APP_SLUG": OWNER_APP["slug"], "LAND_OWNER_APP_ID": str(OWNER_APP["id"]),
         }
+        self.registry = {}
+        self.registry_path = self.directory / "verified.json"
         self.github = FixtureGitHub()
-        self.assert_success(self.invoke("opening", self.github.opened))
+        head = self.github.opened["pull_request"]["head"]
+        self.assert_success(self.invoke("opening", self.github.opened, producer=True))
         self.state = {
             "artifact": {"id": ARTIFACT, "name": f"land-opening-{PR}", "expired": False,
                          "workflow_run": {"id": OPEN_RUN, "repository_id": REPO_ID, "head_repository_id": REPO_ID,
-                                          "head_branch": "main", "head_sha": REVISION}},
+                                          "head_branch": head["ref"], "head_sha": head["sha"]}},
             "run": {"id": OPEN_RUN, "run_attempt": 1, "path": WORKFLOW, "event": "pull_request_target",
-                    "head_branch": "main", "head_sha": REVISION, "status": "completed", "conclusion": "success",
+                    "head_branch": head["ref"], "head_sha": head["sha"], "status": "completed", "conclusion": "success",
                     "repository": REPOSITORY, "head_repository": REPOSITORY},
+            "producer_files": producer_files(REPO, REVISION),
             "activity": self.github.activity, "statuses": self.github.statuses, "comments": [],
         }
 
         self.package_opening()
 
-    def package_opening(self):
+    def package_opening(self, *, unsigned=False, signed_bytes=None):
         with zipfile.ZipFile(self.archive, "w") as bundle:
             bundle.write(self.opening, self.opening.name)
+            if not unsigned:
+                subject = self.opening.read_bytes() if signed_bytes is None else signed_bytes
+                signature = issue_fixture(self.registry, subject, REPO, REPO_ID, OWNER["id"], OPEN_RUN, REVISION)
+                bundle.writestr(SIGNATURE, signature)
+        self.registry_path.write_text(json.dumps(self.registry))
         self.state["artifact"]["size_in_bytes"] = self.archive.stat().st_size
         self.state["artifact"]["digest"] = "sha256:" + hashlib.sha256(self.archive.read_bytes()).hexdigest()
 
-    def invoke(self, mode, event, *, artifact_id=ARTIFACT, **overrides):
+    def invoke(self, mode, event, *, artifact_id=ARTIFACT, producer=False, **overrides):
         self.event.write_text(json.dumps(event))
         env = dict(self.env, GITHUB_EVENT_NAME="pull_request_target" if mode == "opening" else "issue_comment",
                    GITHUB_RUN_ID=str(OPEN_RUN if mode == "opening" else 92))
@@ -125,7 +138,13 @@ class WorkflowCapture(unittest.TestCase):
         args = [self.opening] if mode == "opening" else [str(artifact_id), self.archive, self.output]
         if mode == "created":
             args = [self.output]
-        return subprocess.run([sys.executable, "-IB", ENTRY, mode, *args], env=env,
+        if producer:
+            command = [ENTRY.with_name("record_opening.py"), *args]
+        elif mode == "opening":
+            command = [ENTRY, mode, *args]
+        else:
+            command = [ENTRY.with_name("test_opening_fixture.py"), self.registry_path, ENTRY, mode, *args]
+        return subprocess.run([sys.executable, "-IB", *command], env=env,
                               text=True, capture_output=True, timeout=30)
 
     def assert_success(self, result):
@@ -264,9 +283,7 @@ class WorkflowCapture(unittest.TestCase):
 
     def test_pr_head_metadata_without_workflow_revision_proof_holds(self):
         event = publication(20, 20, OLD, "hold")
-        head = self.github.opened["pull_request"]["head"]
-        for source in (self.state["run"], self.state["artifact"]["workflow_run"]):
-            source.update(head_branch=head["ref"], head_sha=head["sha"])
+        self.package_opening(unsigned=True)
         self.state["comments"] = [event["comment"]]
         self.save_state()
         result = self.invoke("created", event)
@@ -275,6 +292,59 @@ class WorkflowCapture(unittest.TestCase):
         self.assertIn(["GET", f"{PREFIX}/actions/runs/{OPEN_RUN}"], self.calls())
         self.assertFalse(self.output.exists())
         self.assertFalse(any(method == "POST" for method, _ in self.calls()))
+
+    def test_signed_bytes_must_match_even_when_zip_and_opening_metadata_agree(self):
+        event = owner_event("/hold")
+        self.state["comments"] = [event["comment"]]
+        original = self.opening.read_bytes()
+        self.opening.write_bytes(original + b" ")
+        self.package_opening(signed_bytes=original)
+        self.save_state()
+        self.assert_refused(self.invoke("created", event), "unverified fixture opening")
+        self.assertFalse(self.output.exists())
+
+    def test_producer_files_at_the_signed_revision_must_match_the_reviewed_bytes(self):
+        event = publication(20, 20, OLD, "hold")
+        self.state["comments"] = [event["comment"]]
+        for path in (WORKFLOW, PRODUCER):
+            with self.subTest(path=path):
+                route = f"{PREFIX}/contents/{path}?ref={REVISION}"
+                file = self.state["producer_files"][route]
+                data = base64.b64decode(file["content"])
+                changed = base64.b64encode(b" " + data[1:]).decode()
+                original = file["content"]
+                file["content"] = changed
+                self.save_state()
+                self.assert_refused(self.invoke("created", event), "opening producer differs")
+                self.assertIn(["GET", route], self.calls())
+                self.assertFalse(self.output.exists())
+                file["content"] = original
+        self.assertFalse(any(method == "POST" for method, _ in self.calls()))
+
+    def test_signed_opening_and_rest_run_must_name_the_same_pr_head_and_branch(self):
+        event = owner_event("/hold")
+        self.state["comments"] = [event["comment"]]
+        run, artifact = self.state["run"], self.state["artifact"]["workflow_run"]
+        for key, other in (("head_branch", "fixture/other"), ("head_sha", HEAD)):
+            with self.subTest(key=key):
+                original = run[key]
+                run[key] = artifact[key] = other
+                self.save_state()
+                self.assert_refused(self.invoke("created", event), "untrusted original pull coordinates")
+                self.assertFalse(self.output.exists())
+                run[key] = artifact[key] = original
+
+    def test_non_main_original_remains_ineligible_after_retarget(self):
+        original = json.loads(self.opening.read_bytes())
+        original["event"]["pull_request"]["base"]["ref"] = "release"
+        self.assert_refused(self.invoke("opening", original["event"]), "wrong PR opening coordinates")
+        self.opening.write_text(json.dumps(original))
+        self.package_opening()
+        event = owner_event("/hold")
+        self.state["comments"] = [event["comment"]]
+        self.save_state()
+        self.assert_refused(self.invoke("created", event), "untrusted original pull coordinates")
+        self.assertFalse(self.output.exists())
 
     def test_created_rejects_wrong_archived_revision_and_reopened_event(self):
         event = publication(20, 20, OLD, "hold")
