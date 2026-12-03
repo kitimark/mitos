@@ -278,13 +278,13 @@ def main():
             require(re.fullmatch(r"[a-z0-9-]+", app[0]), "invalid owner channel configuration")
         receipts = ReviewReceipts(runner.repository, runner.repository_id, decimal(env["LAND_RECEIPT_BOT_ID"]),
                                   lambda route: request("GET", route, env["GH_TOKEN"]))
+        number = positive_id(event["issue"]["number"])
+        ident = artifact_id(receipts, f"land-opening-{number}")
         if args.mode == "created":
-            number = positive_id(event["issue"]["number"])
-            ident = artifact_id(receipts, f"land-opening-{number}")
             opening = opening_event(receipts, runner, ident,
                                     lambda key, limit: download_zip(receipts, key, limit, env["GH_TOKEN"]))
         else:
-            ident = decimal(args.artifact_id)
+            require(decimal(args.artifact_id) == ident, "opening artifact ID differs from listing")
             opening = opening_event(receipts, runner, ident, lambda _, limit: read_bytes(args.archive, limit))
         if mode == "review":
             def post_status(route, payload):
