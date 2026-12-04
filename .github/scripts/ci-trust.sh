@@ -53,7 +53,7 @@ list_runs() {
 
 match_spec_paths() {
   local st=0
-  LC_ALL=C grep -zaE "$SPEC_RE" >"$work/matches" || st=$?
+  { LC_ALL=C grep -zaE "$SPEC_RE" "$@" || st=$?; } >"$work/matches" || die "could not write path matches"
   if [ "$st" -gt 1 ]; then
     die "grep failed: $st"
   fi
@@ -75,7 +75,7 @@ check() {
   gst=$?
   set -e
   [ "$gst" -eq 0 ] || die "git diff failed: $gst"
-  match_spec_paths <"$work/diff" || return 0
+  match_spec_paths "$work/diff" || return 0
   if ! labels=$(gh api --paginate --jq '.[].name' "repos/$REPO/issues/$PR/labels"); then
     die "labels request failed"
   fi

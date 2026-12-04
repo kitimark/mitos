@@ -14,13 +14,18 @@ structure Account where
   login : String
   id : Nat
 
+structure Repository where
+  id : Nat
+  owner : Account
+
 private def positiveId (j : Json) := (nat "id" j).filter (fun i => 0 < i && i < 2^64)
 
-def repositoryOwner (repo login : String) (j : Json) : Option Account := do
-  guard (str "full_name" j == some repo && (positiveId j).isSome)
+def repositoryIdentity (repo login : String) (j : Json) : Option Repository := do
+  guard (str "full_name" j == some repo)
+  let id ← positiveId j
   let owner ← field "owner" j
   guard (str "type" owner == some "User" && (str "login" owner).map String.toLower == some login.toLower)
-  return ⟨login, ← positiveId owner⟩
+  return ⟨id, ⟨login, ← positiveId owner⟩⟩
 
 private def isOwner (owner : Account) (account : Json) : Except String Bool := do
   let some id := positiveId account | throw "owner identity unavailable"
