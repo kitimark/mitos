@@ -84,6 +84,9 @@ cat >"$bin/git" <<'EOF'
 printf '%s\n' "$*" >> "${STUB_GIT_LOG:?}"
 if [[ "$*" == *diff* ]]; then
   [ -z "${STUB_GIT_FILE:-}" ] || cat "$STUB_GIT_FILE"
+  if [ "${STUB_REMOVE_DIFF:-}" = 1 ]; then
+    rm -- "$(readlink "/proc/$$/fd/1")" || exit 1
+  fi
   exit "${STUB_GIT_STATUS:-0}"
 fi
 echo "unexpected git: $*" >&2
@@ -161,7 +164,7 @@ reset() {
   : >"$work/git.log"
   rm -rf "$work/stub"
   mkdir -p "$work/stub"
-  unset STUB_GIT_STATUS STUB_GIT_FILE STUB_GREP_STATUS STUB_GREP_EMPTY
+  unset STUB_GIT_STATUS STUB_GIT_FILE STUB_REMOVE_DIFF STUB_GREP_STATUS STUB_GREP_EMPTY
   unset STUB_LABELS STUB_LABELS_2 STUB_LABELS_STATUS PROVE
 }
 
@@ -209,6 +212,14 @@ cmd=check
 run_cmd 1 "git diff 128" EVENT_NAME=pull_request
 grep -q 'git diff failed: 128' "$work/err" || fail "git's status was swallowed"
 ok "git diff exiting 128 is red"
+
+reset
+spec_diff
+STUB_REMOVE_DIFF=1
+cmd=check
+run_cmd 1 "diff missing after git exits" EVENT_NAME=pull_request
+grep -q 'grep failed' "$work/err" || fail "unavailable diff was accepted as an ordinary path"
+ok "an unreadable diff fails the required gate"
 
 reset
 spec_diff

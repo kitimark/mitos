@@ -35,20 +35,20 @@ Quick start: see `docs/process.md`, section 6.
 
 ## Inspect the open Land queue
 
-From a trusted checkout of Mitos, with the pinned Lean toolchain, Python 3, jq, GNU timeout and a GitHub CLI that supports `gh api --paginate --slurp`, run the following commands.
+From a trusted checkout of Mitos, with the pinned Lean toolchain, Python 3, jq, GNU timeout, grep with NUL-delimited input support (`grep -z`), and a GitHub CLI that supports `gh api --paginate --slurp`, run the following commands.
 
 ```sh
 lake build mitos-gate
 .claude/scripts/land.sh queue --limit 5
 ```
 
-Omit `--limit 5` for the full queue. This read-only preview orders open PRs by the GitHub ID of their first qualifying owner comment whose entire body is `/land`. A second `/land` on the same head keeps the place. A later `/hold` withdraws it, and a fresh `/land` re-enters behind peers. Other conversation has no command meaning. The limit applies after the scan.
+Omit `--limit 5` for the full queue. This read-only preview orders open PRs by the GitHub ID of their first qualifying owner comment whose entire body is `/land`. A second `/land` on the same head keeps the place. A later `/hold` withdraws it, and a fresh `/land` re-enters behind peers. Other conversation has no command meaning. The limit applies after the scan. PRs with no visible request are omitted. Merged and closed PRs disappear on the next scan, with their comments and checks retained on GitHub. A failed inventory or a change during collection suppresses all ranks.
 
 Only comments created strictly after **2026-12-04 14:00:00 UTC** are eligible. This fixed boundary starts the preview and excludes older requests even on its first run. The view reads the repository owner's account identity, native issue comments, source-branch activity and relevant PR events. The last observed source-branch update must identify the listed head. A fresh command must follow that update and any later retarget, close/reopen or draft-state transition. Incomplete or ambiguous evidence is surfaced as a wait or manual row.
 
-Ordinary, protected and spec requests share one FIFO. Where the required CI gate's changed-path rule calls for spec approval, the current `spec-approved` label must also have an owner application after the same source or PR lifecycle change. The command and label are separate decisions. A later push requires fresh evidence for both. The view shows the observed PR head and gate status. Pending CI can retain a position. A confirmed conflict or current CI failure leaves the line. Label-triggered CI can pass its gate using an earlier proof while its own proof job is skipped. In that case the preview reports the observed gate and leaves verification of the earlier proof pending.
+Ordinary, protected and spec requests share one FIFO. Where the required CI gate's changed-path rule calls for spec approval, the current `spec-approved` label must also have an owner application after the same source or PR lifecycle change. The command and label are separate decisions. GitHub identifies the owner account and any app attribution. A shared personal credential leaves the same account evidence for either action. A later push requires fresh evidence for both. The view shows the observed PR head and gate status. Pending CI can retain a position. A confirmed conflict or current CI failure leaves the line. Label-triggered CI can pass its gate using an earlier proof while its own proof job is skipped. In that case the preview reports the observed gate and leaves verification of the earlier proof pending.
 
-The preview fetches GitHub data with GETs. It stores no accepted head, and a rank confers no merge authority. Repeated reads cannot recover deleted events or prove which head the owner saw when typing. Equal REST creation and edit times have only second precision. The owner still merges manually. A future worker needs its own fresh activation boundary, durable head binding and verified GitHub write controls. [Design and acceptance cases](tasks/land-owner-command.md)
+The preview fetches GitHub data with GETs. It stores no accepted head, and a rank confers no merge authority. Repeated reads cannot recover deleted events or prove which head the owner saw when typing. Equal REST creation and edit times have only second precision. If a hold is deleted or edited into ordinary prose, a still-visible earlier request can reappear. The owner still merges manually. A future worker needs its own fresh activation boundary, durable head binding and verified GitHub write controls. [Design and acceptance cases](tasks/land-owner-command.md) · [Retired numeric and hosted writers](tasks/land-writer-retirement.md)
 
 ## Read the PR-state hook
 

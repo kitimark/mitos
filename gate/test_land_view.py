@@ -122,7 +122,7 @@ class QueueView(unittest.TestCase):
     def add_pull(self, number, comments, *, files=None, events=(), ci="success", pushed=BEFORE_PREVIEW,
                  head=None, ref=None, **changes):
         head, ref = head or sha(number), ref or f"pr-{number}"
-        paths = files if files is not None else [{"filename": "notes.md", "status": "modified"}]
+        paths = files if files is not None else [{"filename": "a.md", "status": "modified"}]
         p = {"number": number, "id": 64 + number, "state": "open", "created_at": "2026-12-01T00:06:09Z",
              "body": "Change", "draft": False, "merged": False, "merged_at": None, "user": BUILDER,
              "labels": [], "changed_files": len(paths), "mergeable": True, "rebaseable": True,
@@ -251,7 +251,7 @@ class QueueView(unittest.TestCase):
             self.assertIn(f"{API}/issues/16/comments?per_page=100", (self.root / "calls").read_text())
 
     def test_only_exact_native_owner_commands_change_state(self):
-        self.add_pull(8, [dict(issue_comment(8, 8, 8, "/land"), user=BUILDER)])
+        self.add_pull(8, [dict(issue_comment(8, 8, 8, "/land"), user=BUILDER, author_association="OWNER")])
         for n, body in ((9, "/land "), (10, "please /land"), (11, "/LAND"), (12, "/land\n/hold")):
             self.add_pull(n, [issue_comment(n, n, n, body)])
         self.add_pull(13, [issue_comment(13, 13, 13, "/land", updated=15)])
@@ -309,14 +309,36 @@ class QueueView(unittest.TestCase):
         self.response(activity_path("pr-16"), None)
         self.requested(17)
         self.responses[activity_path("pr-17")]["reads"][0][0]["ref"] = "refs/heads/unrelated"
+        resets = ["base_ref_changed", "automatic_base_change_succeeded", "closed", "reopened",
+                  "convert_to_draft", "ready_for_review"]
+        for n, kind in enumerate(resets, 18):
+            self.add_pull(n, [issue_comment(n, 100 + n, 6, "/land")], events=[issue_event(n, 7, kind)])
         out = self.collect()
         self.assert_requests(out, 10, 14)
+        for n in range(18, 18 + len(resets)):
+            self.assert_manual(out, n, "fresh /land")
         for n, ident in ((10, 20), (14, 22)):
             self.assertIn(f"#issuecomment-{ident}", self.row(out, n))
         for n, reason in ((8, "fresh /land"), (9, "fresh /land"), (11, "source activity"),
                           (12, "source activity"), (13, "fresh /land"), (15, "event"),
                           (16, "source activity"), (17, "source activity")):
             self.assert_manual(out, n, reason)
+
+    def test_latest_source_activity_identifies_a_real_branch_update(self):
+        zero = "0" * 40
+        cases = [
+            ("branch_creation", zero), ("force_push", sha(999)), ("push", sha(999)),
+            ("pr_merge", sha(999)), ("branch_deletion", sha(999)), ("branch_creation", sha(999)),
+            ("push", zero), ("force_push", zero), ("push", sha(16)), ("push", "unknown"),
+        ]
+        for n, (kind, before) in enumerate(cases, 8):
+            self.requested(n)
+            observed = self.responses[activity_path(f"pr-{n}")]["reads"][0][0]
+            observed.update(activity_type=kind, before=before)
+        out = self.collect()
+        self.assert_requests(out, 8, 9, 10)
+        for n in range(11, 8 + len(cases)):
+            self.assert_manual(out, n, "source activity")
 
     def test_ordinary_protected_and_owner_approved_spec_share_one_fifo(self):
         self.requested(9)
@@ -329,6 +351,8 @@ class QueueView(unittest.TestCase):
         self.requested(11, labels=LABEL)
         self.add_pull(12, [], files=SPEC, labels=LABEL, events=[issue_event(11, 9, "labeled")])
         self.requested(13, files=SPEC, labels=LABEL, events=[issue_event(12, 10, "labeled")])
+        self.add_pull(17, [issue_comment(17, 6, 6, "/land")],
+                      files=[{"filename": "notes.md", "status": "renamed", "previous_filename": "models.lock"}])
         self.fail_gate(13)
         self.requested(14, files=[{"filename": "AGENTS.md", "status": "modified"}], ci=None)
         self.add_pull(15, [issue_comment(15, 15, 15, "/land")], state="closed")
@@ -339,6 +363,7 @@ class QueueView(unittest.TestCase):
             self.assertIn(f"observed gate and prove success https://github.com/{REPO}/actions/runs/{4000+n}/attempts/1",
                           self.row(out, n))
         self.assert_absent(out, 12, 15, 16)
+        self.assert_manual(out, 17, "spec-approved")
         self.assert_manual(out, 13, "failed exact-head gate")
         self.assertIn("missing exact-head gate", self.row(out, 14))
         calls = (self.root / "calls").read_text()
@@ -421,11 +446,14 @@ class QueueView(unittest.TestCase):
         self.add_pull(8, [issue_comment(8, 8, 8, "/land")], mergeable=False, mergeable_state="dirty")
         self.add_pull(9, [issue_comment(9, 9, 9, "/land")])
         self.fail_gate(9)
+        self.requested(12, mergeable=False, mergeable_state="unknown")
+        self.requested(13, mergeable=None, mergeable_state="dirty")
         self.add_pull(10, [issue_comment(10, 10, 10, "/land")], ci=None)
         self.add_pull(11, [issue_comment(11, 11, 11, "/land")])
         out = self.collect()
         self.assertEqual(re.findall(r"^request #(\d+)\b", out, re.MULTILINE), ["10", "11"], out)
-        self.assertIn("merge conflict", self.row(out, 8))
+        for n in (8, 12, 13):
+            self.assert_manual(out, n, "merge conflict")
         self.assertIn("failed exact-head gate", self.row(out, 9))
         self.assertIn("/runs/4009/attempts/1", self.row(out, 9))
         self.assertIn("missing exact-head gate", self.row(out, 10))
@@ -445,6 +473,28 @@ class QueueView(unittest.TestCase):
             self.assertIn("latest PR workflow", self.row(out, n))
             self.assertNotIn("failed", self.row(out, n))
 
+    def test_latest_ci_fields_must_agree_before_reporting_success_or_failure(self):
+        for n, field, replacement in ((8, "head_sha", sha(99)), (9, "total_count", 0),
+                                      (10, "conclusion", "failure"), (11, "conclusion", "success")):
+            self.requested(n)
+            if n == 11:
+                self.fail_gate(n)
+            run = self.responses[f"{API}/actions/runs/{4000+n}"]["reads"][0]
+            latest = {"total_count": 1, "workflow_runs": [dict(run)]}
+            if field == "total_count":
+                latest[field] = replacement
+            else:
+                latest["workflow_runs"][0][field] = replacement
+            self.response(f"{API}/actions/workflows/ci.yml/runs?event=pull_request&head_sha={sha(n)}&per_page=1",
+                          latest)
+        out = self.collect()
+        self.assert_requests(out, 8, 9, 10, 11)
+        for n in range(8, 12):
+            row = self.row(out, n)
+            self.assertIn("wait: latest PR workflow", row)
+            self.assertNotIn("gate and prove success", row)
+            self.assertNotIn("failed exact-head", row)
+
     def test_unbound_required_gate_is_unknown(self):
         self.requested(8)
         for app_id in (-1, 990):
@@ -462,6 +512,16 @@ class QueueView(unittest.TestCase):
                 output = self.collect(success=False)
                 self.assertIn("owner identity", output.lower())
                 self.assertNotRegex(output, r"(?m)^request #")
+
+    def test_list_and_detail_source_and_target_must_identify_the_fetched_repository(self):
+        for n, side, ident in ((8, "head", None), (9, "base", 42), (10, "head", 0), (11, "base", None)):
+            p = self.requested(n)
+            p[side] = dict(p[side], repo=dict(REPOSITORY, id=ident))
+        self.requested(12)
+        out = self.collect()
+        self.assert_requests(out, 12)
+        for n in range(8, 12):
+            self.assert_manual(out, n, "moved or unavailable")
 
     def test_empty_or_incomplete_collection(self):
         self.response(OPEN, [[]], paged=True)
