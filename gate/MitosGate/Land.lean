@@ -281,9 +281,6 @@ inductive Plan
   /-- Push the replay with `--force-with-lease=<ref>:<expect>`, if it has the tree of `replay`. -/
   | push (pr : Pr) (expect replay : Sha)
   | idle
-  /-- Rebase-merge `pr` pinned to `head` (`PUT …/pulls/<pr>/merge` with `sha=<head>`): `land.yml`'s
-  `apply` job makes this one call with the updater app's token, after it reads the pull request and
-  its conversation again. -/
   | merge (pr : Pr) (head : Sha)
   deriving DecidableEq
 

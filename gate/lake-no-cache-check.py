@@ -13,7 +13,7 @@ LAKE_STEP_RE = re.compile(
     r"(?:^|[^A-Za-z0-9_./-])lake(?:\s|$)"
     r"|bump-lean\.sh"
     r"|gate-tests\.py\s+run"
-    r"|land-(?:protection|decide|apply|report)\.test\.sh"
+    r"|land-protection\.test\.sh"
     r"|(?:app-token|record-write)\.test\.sh"
     r"|lock-header-test\.sh"
     r"|mitos-gate\s+cheats(?!\s+aggregate\b)"
@@ -33,7 +33,6 @@ EXPECTED_LAKE_JOBS = {
     ("ci.yml", "checks-eval"),
     ("ci.yml", "gate-tests"),
     ("ci.yml", "cheat-shard"),
-    ("land.yml", "decide"),
     ("record.yml", "read"),
     ("record.yml", "capture"),
     ("nightly.yml", "full"),

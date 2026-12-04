@@ -10,6 +10,7 @@ import sys
 import tempfile
 import unittest
 import zipfile
+from typing import NamedTuple
 from unittest.mock import patch
 
 
@@ -38,22 +39,14 @@ if (args[0] != "api" or any(arg.startswith("-") and arg not in options for arg i
         any(args[i + 1:i + 2] != ["GET"] for i, arg in enumerate(args) if arg == "--method")):
     (root / "attempted-write").write_text("unexpected gh invocation")
     sys.exit(2)
-route = unquote(next(a for a in args if a.startswith(("repos/", "users/")) or a == "rate_limit"))
+route = unquote(next(a for a in args if a.startswith(("repos/", "users/"))))
 if route.endswith("/stacks?per_page=100"):
     assert "X-GitHub-Api-Version: 2026-03-10" in args
 with (root / "calls").open("a") as log:
     print(route, file=log)
-if route == "rate_limit":
-    print(1000)
-    sys.exit(0)
 switch = root / "switch-on"
 if switch.exists() and [route, (root / "calls").read_text().splitlines().count(route)] == json.loads(switch.read_text()):
     (root / "final-reads").touch()
-    if (root / "withhold-object").exists():
-        oid = (root / "withhold-object").read_text()
-        (root / "repo/.git/objects" / oid[:2] / oid[2:]).rename(root / oid)
-    if (root / "changed-authority").exists():
-        (root / "originals.json").write_bytes((root / "changed-authority").read_bytes())
 source = "after-decision" if (root / "final-reads").exists() else "responses"
 rows = json.loads((root / source).read_text())
 if route not in rows:
@@ -66,16 +59,19 @@ if "--include" in args:
     print("HTTP/2.0 200 OK\r\n\r\n", end="")
 if "--jq" in args:
     assert args[-1] == ".commit.sha"
-    replacement = root / "second-main"
-    if replacement.exists():
-        print(replacement.read_text())
-    else:
-        print(value["commit"]["sha"])
+    print(value["commit"]["sha"])
 elif "--slurp" in args and isinstance(value, dict) and "fixture_pages" in value:
     print(json.dumps(value["fixture_pages"]))
 else:
     print(json.dumps([value] if "--slurp" in args else value))
 """
+
+
+class SnapshotRun(NamedTuple):
+    reads: Path
+    snapshot: dict
+    decision: dict
+    diagnostics: str
 
 
 class ConsumerRoutes(unittest.TestCase):
@@ -107,7 +103,7 @@ class ConsumerRoutes(unittest.TestCase):
             "PATH": f"{self.bin}:/usr/bin:/bin", "HOME": str(self.root),
             "MITOS_OWNER": REPOSITORY["owner"]["login"],
             "CLAUDE_PROJECT_DIR": str(self.repo), "MITOS_MAIN_TOOL": str(self.tool),
-            "MITOS_GATE": str(GATE), "SNAPSHOT_FETCH": str(ROOT / "gate/snapshot-fetch.sh"),
+            "MITOS_GATE": str(GATE),
             "GIT_CONFIG_NOSYSTEM": "1", "GIT_TERMINAL_PROMPT": "0", "GIT_ALLOW_PROTOCOL": "file",
         }
         isolated = patch.dict(os.environ, self.env, clear=True)
@@ -144,8 +140,8 @@ class ConsumerRoutes(unittest.TestCase):
         self.immutable_files = self.files.copy()
         self.serial = 0
 
-    def cmd(self, *args):
-        return subprocess.run(args, input="", capture_output=True, text=True, check=True,
+    def cmd(self, *args, stdin=""):
+        return subprocess.run(args, input=stdin, capture_output=True, text=True, check=True,
                               cwd=self.repo, env=self.env, timeout=30).stdout
 
     def git(self, *args):
@@ -188,6 +184,14 @@ class ConsumerRoutes(unittest.TestCase):
         data.update(self.receipt_data)
         (self.root / "responses").write_text(json.dumps(data))
 
+    def read_snapshot(self):
+        reads = Path(tempfile.mkdtemp(dir=self.root))
+        self.cmd(ROOT / "gate/snapshot-fetch.sh", REPO, "586", reads)
+        result = subprocess.run([self.env["MITOS_GATE"], "snapshot", reads], cwd=self.repo, env=self.env,
+                                input="", capture_output=True, text=True, check=True, timeout=30)
+        decision = self.cmd(GATE, "land", stdin=result.stdout)
+        return SnapshotRun(reads, json.loads(result.stdout), json.loads(decision), result.stderr)
+
     def compare(self, expected, legacy=False, mixed=False, wrong_hook_identity=False):
         self.serial += 1
         pulls = [self.pull]
@@ -202,34 +206,26 @@ class ConsumerRoutes(unittest.TestCase):
             self.assertEqual(self.git("cat-file", "--batch-all-objects", "--batch-check"), before)
             self.assert_ledger_reads(log.read_text().splitlines(), False)
             log.write_text("")
-        work = self.root / f"land-{self.serial}"
-        outputs = self.root / f"outputs-{self.serial}"
-        with patch.dict(self.env, {"GITHUB_OUTPUT": str(outputs)}):
-            self.cmd(ROOT / ".github/scripts/land-decide.sh", REPO, "586", work)
+        result = self.read_snapshot()
         self.assert_ledger_reads(log.read_text().splitlines(), legacy)
-        result = json.loads((work / "record.json").read_text())["outcome"]
-        self.assertEqual(result["kind"], "decided")
-        pin = result["decision"].get("ordinary")
-        if pin is not None:
-            self.assertEqual(dict(line.split("=", 1) for line in outputs.read_text().splitlines()),
-                             {"answers": "[]", "plan": ""})
+        pin = result.decision.get("ordinary")
         if expected == "ordinary-ready":
-            self.assertEqual(result["decision"]["plan"], {"kind": "merge", "pr": 7,
-                                                         "head": self.head, "onto": self.base})
+            self.assertEqual(result.decision["plan"],
+                             {"kind": "merge", "pr": 7, "head": self.head, "onto": self.base})
             self.assertEqual((pin["owner"], pin["review"]), (23, 22))
         elif expected == "awaiting-replay":
-            plan = result["decision"]["plan"]
+            plan = result.decision["plan"]
             self.assertEqual((plan["kind"], plan["pr"], plan["expect"], plan["onto"]),
                              ("push", 7, self.head, self.base))
             self.assertRegex(plan["replay"], r"^[a-f0-9]{40}$")
             self.assertEqual((pin["owner"], pin["review"]), (23, 22))
         else:
-            self.assertEqual(result["decision"]["plan"]["kind"], "idle")
-            if not any(row["pr"] == 7 for row in result["snapshot"].get("ordinary", [])):
-                self.assertFalse(next(row for row in result["snapshot"]["prs"] if row["pr"] == 7)["rest"])
-            snapshot_note = next(note for note in result["snapshot"]["notes"] if note["pr"] == 7)
+            self.assertEqual(result.decision["plan"]["kind"], "idle")
+            if not any(row["pr"] == 7 for row in result.snapshot.get("ordinary", [])):
+                self.assertFalse(next(row for row in result.snapshot["prs"] if row["pr"] == 7)["rest"])
+            snapshot_note = next(note for note in result.snapshot["notes"] if note["pr"] == 7)
             self.assertTrue(expected in snapshot_note["unmet"] or
-                            any(expected in line and "#7" in line for line in result["notes"]), result)
+                            any(expected in line and "#7" in line for line in result.diagnostics.splitlines()), result)
         log.write_text("")
         (self.root / "final-reads").unlink(missing_ok=True)
         overrides = {"LAND_RECEIPT_BOT_ID": "12345", "LAND_OWNER_APP_ID": "987", "LAND_OWNER_APP_SLUG": "other"}
@@ -243,14 +239,14 @@ class ConsumerRoutes(unittest.TestCase):
         line = next(line for line in hook.splitlines() if line.startswith("open #7 "))
         if expected == "ordinary-ready":
             self.assertIn("provenance=ordinary-ready", line)
-            self.assertIn("queue-eligible #7, read-only candidate with no write handoff", hook)
+            self.assertIn(f"owner-review #7 head {self.head}", hook)
             self.assertNotIn("merge-ready #7", hook)
             self.assertNotIn("gh api -X PUT", hook)
         else:
             self.assertIn(f"merge-hold={expected}", line)
             self.assertNotIn("merge-ready #7", hook)
-            self.assertNotIn("queue-eligible #7", hook)
-        return work
+            self.assertNotIn("owner-review #7 ", hook)
+        return result
 
     def use_fixture_authority(self, originals):
         source = self.root / "originals.json"
@@ -364,10 +360,10 @@ class ConsumerRoutes(unittest.TestCase):
                 if source == "local Git":
                     self.immutable_files = None
                 work = self.compare("ordinary-ready")
-                observed = json.loads((work / "reads/review-observed-7.json").read_text())
+                observed = json.loads((work.reads / "review-observed-7.json").read_text())
                 self.assertEqual((observed["reported_base"], observed["base"], observed["head"]),
                                  (reported, self.base, self.head))
-                self.assertEqual((work / "reads/review-compare-7.json").exists(), source == "REST")
+                self.assertEqual((work.reads / "review-compare-7.json").exists(), source == "REST")
                 self.assertIn(comparison, (self.root / "calls").read_text().splitlines())
 
         self.files = [{"status": "added", "filename": "different.txt"}]
@@ -398,8 +394,6 @@ class ConsumerRoutes(unittest.TestCase):
                 (self.root / "switch-on").write_text(json.dumps([PREFIX + start, 1]))
                 (self.root / "final-reads").unlink(missing_ok=True)
                 self.compare("review-history-unavailable")
-                outputs = dict(line.split("=", 1) for line in (self.root / f"outputs-{self.serial}").read_text().splitlines())
-                self.assertEqual((outputs["plan"], outputs["answers"]), ("", "[]"))
                 self.assertTrue((self.root / "final-reads").exists())
                 self.assertFalse((self.root / "attempted-write").exists())
 
@@ -412,7 +406,7 @@ class ConsumerRoutes(unittest.TestCase):
                 self.assertIn(f"{PREFIX}/commits/{self.head}/statuses?per_page=100",
                               (self.root / "calls").read_text().splitlines())
 
-    def test_unverified_opening_holds_both_readers_with_an_idle_writer(self):
+    def test_unverified_opening_holds_both_readers(self):
         self.original_approval("/land")
         self.install_ci()
         self.registry_path.write_text("{}")
@@ -499,7 +493,6 @@ class ConsumerRoutes(unittest.TestCase):
             f"{PREFIX}/actions/artifacts/{artifact_id}/zip": filename,
         })
         self.env["GITHUB_RUN_ID"] = str(run_id + 1)
-        self.env["LAND_DIGEST_SCRIPT"] = str(ROOT / ".github/scripts/land-digest.sh")
 
     def original_approval(self, body, *, review_id=22, second=40, opening_id=50, append=False):
         number = self.pull["number"]
@@ -544,38 +537,16 @@ class ConsumerRoutes(unittest.TestCase):
         self.use_fixture_authority(originals)
         return api, receipts
 
-    def preflight(self, decision, fresh, expect, *, merge_only=False, legacy=False):
-        log = self.root / "calls"
-        log.write_text("")
-        mode = "--check-ordinary-merge" if merge_only else "--check-ordinary"
-        output = self.root / "apply-output"
-        result = subprocess.run([ROOT / ".github/scripts/land-apply.sh", mode, REPO, "586",
-                                 decision / "decision.json", self.root / fresh],
-                                cwd=self.repo, env=self.env | {"GITHUB_OUTPUT": str(output)}, capture_output=True,
-                                text=True, timeout=60)
-        self.assertEqual(result.returncode == 0, expect, result.stderr)
-        self.assertFalse(output.exists())
-        self.assertFalse((self.root / "attempted-write").exists())
-        self.assert_ledger_reads(log.read_text().splitlines(), legacy)
-        return result
-
-    def test_bare_approval_rechecks_the_pinned_queue_and_is_cancelled_by_hold(self):
+    def test_bare_approval_requires_the_footer_and_is_cancelled_by_hold(self):
         api, receipts = self.original_approval("/land")
         self.install_ci()
-        decided = self.compare("ordinary-ready")
-        self.preflight(decided, "still-current", True)
+        self.compare("ordinary-ready")
         body = self.pull["body"]
         self.pull["body"] = "Fixture without a generation footer."
         self.compare("ordinary-controls-pending")
         self.pull["body"] = body
-        second = self.root / "second-main"
-        for label, value in (("main-moved", "a" * 40), ("main-unavailable", "")):
-            second.write_text(value)
-            self.preflight(decided, label, False)
-        second.unlink()
         self.capture_owner(api, receipts, "/hold", comment_id=24, second=49, artifact_id=53)
         self.compare("owner-hold")
-        self.preflight(decided, "owner-hold", False)
 
     def push_at_second_49(self, api):
         api.activity[:0] = [push(7, 49, self.base, self.head, "force_push", api.ref),
@@ -586,41 +557,39 @@ class ConsumerRoutes(unittest.TestCase):
     def test_deleted_hold_during_a_push_does_not_restore_an_earlier_approval(self):
         api, receipts = self.original_approval("/land")
         self.install_ci()
-        decided = self.compare("ordinary-ready")
+        self.compare("ordinary-ready")
         self.push_at_second_49(api)
         hold = self.capture_owner(api, receipts, "/hold", comment_id=24, second=49, artifact_id=53)
         active = self.compare("owner-hold")
-        observed = json.loads((active / "reads/review-observed-7.json").read_bytes())
+        observed = json.loads((active.reads / "review-observed-7.json").read_bytes())
         self.assertIsNone(observed["owner"]["head_at_creation"])
         self.assertIsNone(observed["owner"]["observed_prior_receipts"])
         api.comments.remove(hold)
         self.compare("adverse-hold-unresolved")
-        self.preflight(decided, "deleted-hold", False, merge_only=True)
         self.assertFalse((self.root / "attempted-write").exists())
 
     def test_unresolved_later_land_retires_the_pinned_decision(self):
         api, receipts = self.original_approval("/land")
         self.install_ci()
-        decided = self.compare("ordinary-ready")
+        self.compare("ordinary-ready")
         self.push_at_second_49(api)
         later = self.capture_owner(api, receipts, f"/land {self.head} 22", comment_id=24, second=49, artifact_id=53)
         visible = self.compare("review-history-unavailable")
-        self.assertIsNone(json.loads((visible / "reads/review-observed-7.json").read_bytes())["owner"])
+        self.assertIsNone(json.loads((visible.reads / "review-observed-7.json").read_bytes())["owner"])
         api.comments.remove(later)
         self.compare("review-history-unavailable")
-        self.preflight(decided, "superseded-approval", False, merge_only=True)
 
     def test_explicit_approval_needs_the_required_ci_run_for_this_head(self):
         api, receipts = self.original_approval(f"/land {self.head} 22")
         run = self.install_ci()
-        decided = self.compare("ordinary-ready")
-        with patch.dict(self.env, {"MITOS_GATE": str(GATE)}):
-            self.preflight(decided, "normal-binary-holds", False, merge_only=True)
+        observed = self.compare("ordinary-ready")
+        production = json.loads(self.cmd(GATE, "snapshot", observed.reads))
+        self.assertFalse(production.get("ordinary"))
+        self.assertEqual(json.loads(self.cmd(GATE, "land", stdin=json.dumps(production)))["plan"]["kind"], "idle")
         run["path"] = ".github/workflows/record.yml"
         self.compare("exact-head-ci-pending")
         run.update(path=".github/workflows/ci.yml", conclusion="failure")
         self.compare("exact-head-ci-pending")
-        self.preflight(decided, "failed-gate", False)
         run["conclusion"] = "success"
         checks = self.receipt_data[f"{PREFIX}/commits/{self.head}/check-runs?filter=all&per_page=100"]
         app = checks["check_runs"][0]["app"]
@@ -632,7 +601,6 @@ class ConsumerRoutes(unittest.TestCase):
         receipts.record(api.opened, late, api.post)
         api.comments.remove(late["comment"])
         self.compare("adverse-fail-unresolved")
-        self.preflight(decided, "late-adverse", False)
 
     def test_offline_gh_rejects_implicit_and_explicit_writes(self):
         for flags in (["-f", "test=value"], ["--field=test=value"], ["--method", "POST"], ["-XPUT"]):
@@ -641,98 +609,6 @@ class ConsumerRoutes(unittest.TestCase):
                 self.assertNotEqual(run.returncode, 0)
                 self.assertTrue((self.root / "attempted-write").exists())
                 (self.root / "attempted-write").unlink()
-
-    def test_final_merge_rechecks_inputs_after_selecting_the_front(self):
-        api, receipts = self.original_approval("/land")
-        self.install_ci()
-        decided = self.compare("ordinary-ready")
-        original = (self.root / "responses").read_text()
-        expected = json.loads(original)
-        marker = self.root / "final-reads"
-
-        late_read = (PREFIX + "/pulls?state=open&per_page=100", 3)
-        policy_read = (PREFIX + "/branches/main/protection", 1)
-
-        def final(label, rows, success=False, switch=late_read):
-            with self.subTest(label=label):
-                marker.unlink(missing_ok=True)
-                (self.root / "switch-on").write_text(json.dumps(switch))
-                (self.root / "after-decision").write_text(json.dumps(rows))
-                self.preflight(decided, label, success, merge_only=True)
-                self.assertTrue(marker.exists())
-
-        final("unchanged", expected, True)
-        calls = (self.root / "calls").read_text().splitlines()
-        pull_read = (PREFIX + "/pulls/7", calls.count(PREFIX + "/pulls/7"))
-        for label, route, alter in (
-            ("new-required-app", "/branches/main/protection",
-             lambda row: row["required_status_checks"]["checks"][0].update(app_id=991)),
-            ("admins-off", "/branches/main/protection", lambda row: row["enforce_admins"].update(enabled=False)),
-            ("check-pending", f"/commits/{self.head}/check-runs?check_name=gate&filter=all&per_page=100",
-             lambda row: row["check_runs"][0].update(status="in_progress", conclusion=None)),
-            ("wrong-tested-base", "/actions/runs/701",
-             lambda row: row["pull_requests"][0]["base"].update(sha=self.head)),
-            ("wrong-job-head", "/actions/runs/701/attempts/1/jobs?per_page=100",
-             lambda row: row["jobs"][0].update(head_sha=self.base)),
-            ("candidate-moved", "/pulls/7", lambda row: row["head"].update(sha=self.base)),
-            ("protected-label", "/pulls/7", lambda row: row["labels"].append({"name": "spec-approved"})),
-            ("queue-changed", "/pulls?state=open&per_page=100", lambda rows: rows.append(dict(self.pull, number=8))),
-            ("main-moved-last", "/branches/main", lambda row: row["commit"].update(sha=self.head)),
-        ):
-            rows = copy.deepcopy(expected)
-            alter(rows[PREFIX + route])
-            switch = policy_read if route.endswith("/protection") else late_read
-            if route == "/pulls/7":
-                switch = pull_read
-            final(label, rows, switch=switch)
-        for label, route in (("protection-unread", "/branches/main/protection"),
-                             ("jobs-unread", "/actions/runs/701/attempts/1/jobs?per_page=100"),
-                             ("open-unread", "/pulls?state=open&per_page=100")):
-            final(label, {key: value for key, value in expected.items() if key != PREFIX + route},
-                  switch=policy_read if route.endswith("/protection") else late_read)
-
-        missing_opener = dict(expected)
-        del missing_opener[PREFIX + "/issues/7"]
-        (self.root / "responses").write_text(json.dumps(missing_opener))
-        final("first-scan-unread", expected, switch=policy_read)
-        (self.root / "responses").write_text(original)
-        final("second-scan-unread", missing_opener, switch=policy_read)
-
-        late = publication(24, 49, self.head, "fail", reviewer="another-reviewer", pr=7)
-        api.comments.append(late["comment"])
-        receipts.record(api.opened, late, api.post)
-        api.comments.remove(late["comment"])
-        self.save_responses([self.pull])
-        adverse = json.loads((self.root / "responses").read_text())
-        (self.root / "responses").write_text(original)
-        final("late-adverse", adverse)
-        self.assertEqual(adverse[PREFIX + "/issues/7/comments?per_page=100"],
-                         expected[PREFIX + "/issues/7/comments?per_page=100"])
-        api.statuses[self.head][:] = expected[f"{PREFIX}/commits/{self.head}/statuses?per_page=100"]
-        self.capture_owner(api, receipts, "/hold", comment_id=25, second=50, artifact_id=53)
-        self.save_responses([self.pull])
-        held = json.loads((self.root / "responses").read_text())
-        (self.root / "responses").write_text(original)
-        final("latest-hold", held)
-        authority = self.root / "originals.json"
-        original_authority = authority.read_text()
-        changed = json.loads(original_authority)
-        for when in ("at_creation", "current"):
-            changed[when]["reviews"][0]["reviewer_id"] += 1
-        replacement = self.root / "changed-authority"
-        replacement.write_text(json.dumps(changed))
-        final("binding-replaced", expected)
-        observed = json.loads((self.root / "binding-replaced/final/decision-after.json").read_text())
-        prior = json.loads((decided / "decision.json").read_text())
-        self.assertEqual(observed["plan"], prior["plan"])
-        self.assertNotEqual(observed["ordinary"]["binding"], prior["ordinary"]["binding"])
-        authority.write_text(original_authority)
-        replacement.write_text(json.dumps({"repo": REPO, "pulls": {}}))
-        final("authority-withdrawn", expected)
-        final_dir = self.root / "authority-withdrawn/final"
-        final_snapshot = json.loads((final_dir / "snapshot-after.json").read_text())
-        self.assertFalse(final_snapshot.get("ordinary"))
-        self.assertIn("creation-history-unavailable", final_snapshot["notes"][0]["unmet"])
 
     def test_original_opening_and_work_lineage_gate_the_empty_queue(self):
         self.original_approval("/land")
@@ -849,7 +725,7 @@ class ConsumerRoutes(unittest.TestCase):
             line for line in hook.splitlines() if line.startswith("open #8 ")))
         self.assertNotIn("merge-ready #8", hook)
 
-    def test_final_merge_needs_git_observations_for_the_protected_neighbor(self):
+    def test_protected_neighbor_preserves_its_owner_word_and_git_requirements(self):
         self.original_approval("/land")
         self.install_ci()
         self.git("checkout", "-qb", "protected", "main")
@@ -883,21 +759,15 @@ class ConsumerRoutes(unittest.TestCase):
             {"id": 30, "user": REPOSITORY["owner"], "performed_via_github_app": None,
              "created_at": at(50), "updated_at": at(50), "body": f"/land {tip}"}]
         (self.root / "responses").write_text(json.dumps(rows))
-        before = self.root / "mixed-before"
-        self.cmd(ROOT / ".github/scripts/land-decide.sh", "--read-only", REPO, "586", before)
-        result = json.loads((before / "record.json").read_text())["outcome"]
-        self.assertEqual((result["decision"]["next"], result["decision"]["plan"]["kind"]), (7, "merge"))
-        protected = next(row for row in result["snapshot"]["prs"] if row["pr"] == 8)
+        result = self.read_snapshot()
+        self.assertEqual((result.decision["next"], result.decision["plan"]["kind"]), (7, "merge"))
+        protected = next(row for row in result.snapshot["prs"] if row["pr"] == 8)
         self.assertEqual((protected["paths"], protected["base"]["kind"]), (["gate/contract.txt"], "current"))
         self.assertTrue(protected["rest"])
         self.assertEqual(protected["words"][0]["kind"], "ownerLand")
-        self.preflight(before, "mixed-readable", True, merge_only=True, legacy=True)
-        later = (self.root / "responses").read_text()
         rows[PREFIX + "/issues/8/comments?per_page=100"][0].update(id=18, created_at=at(35), updated_at=at(35))
         (self.root / "responses").write_text(json.dumps(rows))
-        earlier = self.root / "protected-first"
-        self.cmd(ROOT / ".github/scripts/land-decide.sh", "--read-only", REPO, "586", earlier)
-        self.assertEqual(json.loads((earlier / "decision.json").read_text())["next"], 8)
+        self.assertEqual(self.read_snapshot().decision["next"], 8)
 
         for oid, missing in ((tip, "base or replay unavailable"), (blob, f"no content id for {tip}")):
             with self.subTest(missing=missing):
@@ -905,46 +775,17 @@ class ConsumerRoutes(unittest.TestCase):
                 saved = self.root / oid
                 obj.rename(saved)
                 try:
-                    folder = "mixed-missing-" + oid
-                    self.preflight(before, folder, False, merge_only=True, legacy=True)
-                    outcome = json.loads((self.root / folder / "record.json").read_text())["outcome"]
-                    self.assertEqual((outcome["kind"], outcome["stage"]), ("refused", "snapshot"))
-                    self.assertIn("snapshot: #8: " + missing, outcome["said"])
+                    with self.assertRaises(subprocess.CalledProcessError) as refused:
+                        self.cmd(self.env["MITOS_GATE"], "snapshot", "--require-queue-git", result.reads)
+                    self.assertIn("snapshot: #8: " + missing, refused.exception.stderr)
                 finally:
                     saved.rename(obj)
-
-        (self.root / "responses").write_text(later)
-        (self.root / "after-decision").write_text(later)
-        (self.root / "withhold-object").write_text(blob)
-        obj = self.repo / ".git/objects" / blob[:2] / blob[2:]
-        saved = self.root / blob
-        for label, route, count in (("second-scan", "/branches/main/protection", 1),
-                                    ("terminal", "/pulls?state=open&per_page=100", 3)):
-            with self.subTest(stage=label):
-                (self.root / "final-reads").unlink(missing_ok=True)
-                (self.root / "switch-on").write_text(json.dumps([PREFIX + route, count]))
-                try:
-                    run = self.preflight(before, label, False, merge_only=True, legacy=True)
-                    self.assertTrue(saved.is_file())
-                    final = self.root / label / "final"
-                    outcome = json.loads((final / "record.json").read_text())["outcome"]
-                    reason = f"snapshot: #8: no content id for {tip}"
-                    if label == "second-scan":
-                        self.assertEqual((outcome["kind"], outcome["stage"]), ("refused", "snapshot"))
-                        self.assertIn(reason, outcome["said"])
-                    else:
-                        self.assertEqual(outcome["decision"]["next"], 7)
-                        self.assertIn(reason, run.stderr)
-                        self.assertFalse((final / "decision-after.json").exists())
-                finally:
-                    if saved.exists():
-                        saved.rename(obj)
 
     def test_updater_replay_retains_original_owner_binding_and_needs_new_head_ci(self):
         api, _ = self.original_approval("/land")
         self.install_ci()
         original = self.compare("ordinary-ready")
-        pinned = json.loads((original / "decision.json").read_text())["ordinary"]
+        pinned = original.decision["ordinary"]
         reviewed_head, reviewed_base = self.head, self.base
         cancelled = self.install_ci(run_id=703, job_id=704)
         cancelled["conclusion"] = "cancelled"
@@ -962,13 +803,12 @@ class ConsumerRoutes(unittest.TestCase):
         self.assertEqual(self.pull["base"]["sha"], reviewed_base)
         self.install_protection()
         cancelled_work = self.compare("exact-head-ci-cancelled")
-        cancelled_decision = json.loads((cancelled_work / "decision.json").read_text())
+        cancelled_decision = cancelled_work.decision
         self.assertEqual((cancelled_decision["next"], cancelled_decision["plan"]), (7, {"kind": "idle"}))
         self.assertEqual(cancelled_decision["ordinary"]["binding"], pinned["binding"])
         self.install_ci(run_id=707, job_id=708, tested_base=reviewed_base)
         waiting = self.compare("awaiting-replay")
-        self.preflight(waiting, "merge-refuses-replay", False, merge_only=True)
-        planned = json.loads((waiting / "decision.json").read_text())
+        planned = waiting.decision
         self.assertEqual(planned["ordinary"]["binding"], pinned["binding"])
         self.git("checkout", "-q", "topic")
         updater = {"GIT_COMMITTER_NAME": "mitos-pr-updater",
@@ -1001,12 +841,11 @@ class ConsumerRoutes(unittest.TestCase):
         self.compare("exact-head-ci-pending")
         self.receipt_data[latest] = fresh_checks
         current = self.compare("ordinary-ready")
-        carried = json.loads((current / "decision.json").read_text())["ordinary"]
+        carried = current.decision["ordinary"]
         self.assertEqual((carried["base"], carried["head"]), (self.base, self.head))
         self.assertEqual((carried["reviewedBase"], carried["reviewedHead"]), (reviewed_base, reviewed_head))
         self.assertEqual((carried["owner"], carried["review"], carried["binding"]),
                          (pinned["owner"], pinned["review"], pinned["binding"]))
-        self.preflight(waiting, "old-replay-lease", False)
 
         self.git("checkout", "-q", "topic")
         (self.repo / "ordinary.txt").write_text("Different content.\n")
@@ -1059,13 +898,9 @@ class ConsumerRoutes(unittest.TestCase):
                 self.save_responses([following, self.pull])
                 log = self.root / "calls"
                 log.write_text("")
-                work = self.root / f"fifo-{self.serial}"
-                outputs = self.root / f"fifo-outputs-{self.serial}"
-                with patch.dict(self.env, {"GITHUB_OUTPUT": str(outputs)}):
-                    self.cmd(ROOT / ".github/scripts/land-decide.sh", REPO, "586", work)
+                observed = self.read_snapshot()
                 self.assert_ledger_reads(log.read_text().splitlines(), False)
-                outcome = json.loads((work / "record.json").read_text())["outcome"]
-                snapshot, decision = outcome["snapshot"], outcome["decision"]
+                snapshot, decision = observed.snapshot, observed.decision
                 self.assertEqual({(p["pr"], p["owner"], p["review"], p["head"]) for p in snapshot["ordinary"]},
                                  {(8, 23, 22, self.head), (7, 33, 32, following["head"]["sha"])})
                 gates = {p["pr"]: p["gate"] for p in snapshot["prs"]}
@@ -1074,79 +909,17 @@ class ConsumerRoutes(unittest.TestCase):
                 if action != "idle":
                     chosen_head = self.head if front == 8 else following["head"]["sha"]
                     self.assertEqual((decision["plan"]["pr"], decision["plan"]["head"]), (front, chosen_head))
-                self.assertEqual(dict(line.split("=", 1) for line in outputs.read_text().splitlines()),
-                                 {"answers": "[]", "plan": ""})
                 log.write_text("")
                 hook = self.cmd(ROOT / ".claude/hooks/pr-state.sh")
                 self.assert_ledger_reads(log.read_text().splitlines(), False)
-                self.assertIn("queue-eligible #7, read-only candidate", hook)
+                self.assertIn(f"owner-review #7 head {following['head']['sha']}", hook)
                 front_line = next(line for line in hook.splitlines() if line.startswith("open #8 "))
                 self.assertIn(("provenance=" if reason == "ordinary-ready" else "merge-hold=") + reason, front_line)
                 self.assertNotIn("merge-ready #", hook)
-                return work
 
         check_turn("success", "success", 8, "merge", "ordinary-ready")
         check_turn(None, "pending", 8, "idle", "exact-head-ci-pending")
-        pending_front = (self.root / "responses").read_text()
-        next_pr = check_turn("failure", "failure", 7, "merge", "exact-head-ci-failed")
-        blob = self.git("rev-parse", f"{self.head}:ordinary.txt")
-        obj = self.repo / ".git/objects" / blob[:2] / blob[2:]
-        saved = self.root / blob
-        obj.rename(saved)
-        try:
-            self.preflight(next_pr, "ordinary-object-missing", False, merge_only=True)
-            outcome = json.loads((self.root / "ordinary-object-missing/record.json").read_text())["outcome"]
-            self.assertEqual((outcome["kind"], outcome["stage"]), ("refused", "snapshot"))
-            self.assertIn(f"snapshot: #8: no content id for {self.head}", outcome["said"])
-        finally:
-            saved.rename(obj)
-        (self.root / "after-decision").write_text(pending_front)
-        switch = self.root / "switch-on"
-        switch.write_text(json.dumps([PREFIX + "/branches/main/protection", 1]))
-        self.preflight(next_pr, "fifo-front-waiting-again", False, merge_only=True)
-        final_record = self.root / "fifo-front-waiting-again/final/record.json"
-        self.assertEqual(json.loads(final_record.read_text())["outcome"]["decision"]["next"], 8)
-        self.assertFalse((final_record.parent / "open-after.json").exists())
-        (self.root / "final-reads").unlink()
-        baseline = json.loads((self.root / "responses").read_text())
-        open_route = PREFIX + "/pulls?state=open&per_page=100"
-        later_inventory = dict(baseline, **{open_route: [following]})
-        (self.root / "after-decision").write_text(json.dumps(later_inventory))
-        self.preflight(next_pr, "fifo-inventory-moved-between-scans", False, merge_only=True)
-        final_record = self.root / "fifo-inventory-moved-between-scans/final/record.json"
-        self.assertEqual(json.loads(final_record.read_text())["outcome"]["decision"]["next"], 7)
-        (self.root / "final-reads").unlink()
-        switch.unlink()
-        previous_base = self.git("rev-parse", f"{self.base}^")
-        comparison = f"/compare/{self.base}...{self.head}"
-        for label, route, reason in (
-            ("unread-history", "/actions/artifacts?name=land-opening-8&per_page=2", "review-history-unavailable"),
-            ("stale-rest-base", "/pulls/8", "exact-head-ci-failed"),
-            ("stale-comparison", comparison, "review-route-unavailable"),
-            ("unread-opener", "/issues/8", None),
-            ("invalid-reviews", "/pulls/8/reviews?per_page=100", None),
-        ):
-            with self.subTest(label=label):
-                rows = copy.deepcopy(baseline)
-                if label in ("stale-rest-base", "stale-comparison"):
-                    rows[PREFIX + "/pulls/8"]["base"]["sha"] = previous_base
-                    if label == "stale-comparison":
-                        rows[PREFIX + route]["base_commit"]["sha"] = previous_base
-                elif label == "invalid-reviews":
-                    rows[PREFIX + route] = {"fixture_pages": [{"reviews": []}]}
-                else:
-                    del rows[PREFIX + route]
-                (self.root / "responses").write_text(json.dumps(rows))
-                self.preflight(next_pr, label, label == "stale-rest-base", merge_only=True)
-                sample = json.loads((self.root / label / "record.json").read_text())["outcome"]
-                self.assertEqual(sample["decision"]["next"], 7)
-                if label == "stale-rest-base":
-                    observed = self.root / label / "reads/review-compare-8.json"
-                    self.assertEqual(json.loads(observed.read_text()), baseline[PREFIX + comparison])
-                if reason:
-                    note = next(row for row in sample["snapshot"]["notes"] if row["pr"] == 8)
-                    self.assertIn(reason, note["unmet"])
-        (self.root / "responses").write_text(json.dumps(baseline))
+        check_turn("failure", "failure", 7, "merge", "exact-head-ci-failed")
         check_turn("cancelled", "cancelled", 8, "rerun", "exact-head-ci-cancelled")
         check_turn("cancelled", "pending", 8, "idle", "exact-head-ci-pending", annotation_pages=None)
         check_turn("cancelled", "pending", 8, "idle", "exact-head-ci-pending", annotation_pages=[])

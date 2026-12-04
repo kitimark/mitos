@@ -109,7 +109,7 @@ joined=$(sed -e ':a' -e '/\\$/N; s/\\\n//; ta' "$script")
 
 start
 "$real" workflow pins "$root" || note "decoded workflow authority pins were refused"
-finish the-key-sits-in-the-reader-and-not-in-decide
+finish the-reader-passes-the-workflow-authority-check
 
 start
 gh_lines=$(grep -wE 'gh' <<<"$joined" | grep -vE '^for tool in |^# ')
@@ -127,7 +127,7 @@ for pin in 'land-protection-$id-$attempt' 'unzip -p "$s/artifact.zip" read.json'
   'actions/workflows/land-protection.yml/runs?branch=main' '.path == ".github/workflows/land-protection.yml"'; do
   grep -qF -- "$pin" "$fetch" || note "snapshot-fetch.sh does not read this workflow's artifact: no [$pin]"
 done
-finish the-reader-pairs-with-decide
+finish the-snapshot-reader-uses-the-protection-artifact
 
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]

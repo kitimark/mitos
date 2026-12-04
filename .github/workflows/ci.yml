@@ -197,12 +197,10 @@ jobs:
       - name: Build core and gate
         run: lake build
 
-      - name: The protection reader's key reads only administration, and it pairs with land's decide
+      - name: Read main protection with the administration reader
         run: .github/scripts/land-protection.test.sh
-      - name: Land's apply re-reads, then makes the one pinned write its plan names
-        run: .github/scripts/land-apply.test.sh
-      - name: The land report answers each change once
-        run: .github/scripts/land-report.test.sh
+      - name: Retired Land writers have no executable path
+        run: .github/scripts/land-retirement.test.sh
       - name: Witness and write commit statuses against an isolated API
         run: .github/scripts/record-write.test.sh
       - name: Every app token is narrowed in trusted
@@ -246,9 +244,6 @@ jobs:
           if-no-files-found: error
           retention-days: 1
           overwrite: true
-
-      - name: land-decide.sh records each outcome and holds no key
-        run: .github/scripts/land-decide.test.sh
 
       - name: Run-log day files match the base, one record per (task, role, attempt)
         env:

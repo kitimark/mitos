@@ -9,7 +9,7 @@ NAMED=(.claude/hooks/pr-state.sh .claude/hooks/hook-state.sh .claude/scripts/wat
 files() { (cd "$1" && shopt -s nullglob && printf '%s\n' "${NAMED[@]}" .claude/scripts/lib/*.sh); }
 
 EXPECTED='.claude/hooks/pr-state.sh 2 gh
-.claude/hooks/pr-state.sh 5 gh api
+.claude/hooks/pr-state.sh 4 gh api
 .claude/hooks/pr-state.sh 1 gh is
 .claude/scripts/watch-github.sh 1 gh api
 .claude/scripts/watch-github.sh 1 gh jq'

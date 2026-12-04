@@ -254,21 +254,13 @@ an agent lists go in its report to the root, not in a post. The routes are in **
   event arrives, check the condition yourself over REST, unassign the user if their part is done,
   and continue without waiting to be told. A merge the root did not expect is a state change.
   Give the PR its merged line (see Catch-ups go on the item) and tell the user once, in one line.
-- A merge command in a catch-up is the one on `pr-state.sh`'s `merge-ready #N` line. The hook
-  shows up to ten rows and checks same-repository PRs regardless of who opened them. An absent
-  row supplies no merge command. Ordinary queue eligibility grants no manual merge authority.
-  For a PR beyond the display limit, use the protected catch-up procedure only when the diff
-  at the verified head includes a protected path. A route that depends on the `spec-approved`
-  label requires a fresh workflow check. Verify the first three conditions over REST on that
-  head and confirm the PR is not a draft before giving the owner the head-pinned command.
-  If the route or any check is unavailable, hold. The paths the user keeps decide who merges. For a PR
-  in a stack, use the `merge-async` command in **Stacks** (`references/stacks.md`) with that head. Each merge moves
-  `main`. A PR behind `main` cannot merge, and the updater's rebase, which an agent asks for (`references/pr-owner.md`, PR
-  owners carry their PR, step 1), gives it a new head, so a command pinned to the old head fails
-  with 409, as on #61 and #62. When that line changes or goes away for a PR that waits on the user's
-  merge, post a new catch-up. It gives the new command, or it names the condition now unmet (a
-  verdict that covers the new head, a green `gate`, an answered comment) and says to hold the
-  merge until that condition is met.
+- The root reports the exact head and outstanding checks when a PR waits on the owner's merge.
+  `pr-state.sh` displays up to ten rows. A positive row says `owner-review #N head SHA`.
+  Its protected route retains the owner and spec checks. A route that depends on the
+  `spec-approved` label needs a fresh label check. Use `.claude/scripts/land.sh queue` to inspect
+  the visible order. The owner merges manually through GitHub. Never enable auto-merge or post
+  a merge command. When the head moves or a check changes, update the catch-up with the new
+  head and the condition the owner needs to inspect.
 - The user may merge before a verdict. The verifier then still runs, on the merged head. Its
   verdict goes in the PR's merged line, in a comment on the PR, such as `#44 merged 09:30 UTC,
   then PASS opus-xhigh at 04fcb83; follow-ups #47`. A FAIL also becomes a `follow-up` issue and a

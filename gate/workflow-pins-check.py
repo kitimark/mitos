@@ -50,146 +50,19 @@ with tempfile.TemporaryDirectory(prefix='workflow-pins-') as scratch:
         path.write_text(mutate(path.read_text()))
         check(folder, f'refused {reason}' if reason else None, status)
 
-    case('finalLandAccepts', 'land.yml', lambda s: s)
-    old_if = "    if: >-\n      github.ref == 'refs/heads/main' && github.run_attempt == '1' &&\n      needs.decide.outputs.plan != ''"
-    case('apply-or', 'land.yml', lambda s: change(s, old_if, old_if.replace(' && ', ' || ', 1)), 'land.apply-condition')
-    case('apply-comment', 'land.yml', lambda s: change(s, old_if,
-         "    # github.run_attempt == '1'\n    if: >-\n      github.ref == 'refs/heads/main' && needs.decide.outputs.plan != ''"), 'land.apply-condition')
-    case('apply-on-merge-only', 'land.yml', lambda s: change(s, old_if, old_if.replace('outputs.plan', 'outputs.pr')), 'land.apply-condition')
-    case('apply-map', 'land.yml', lambda s: change(s, old_if,
-         "    if:\n      nested: github.ref == 'refs/heads/main' && github.run_attempt == '1' && needs.decide.outputs.plan != ''"), 'land.apply-condition')
-    case('apply-literal-space', 'land.yml', lambda s: change(s, old_if, old_if.replace('heads/main', 'heads/ main')), 'land.apply-condition')
-    case('permissions-text', 'land.yml', lambda s: change(s, 'permissions: {}', "permissions: '{}'"), 'land.shape')
-    case('permissions-seq', 'land.yml', lambda s: change(s, 'permissions: {}', 'permissions: []'), 'land.shape')
-    case('extra-job', 'land.yml', lambda s: s + '\n  other: {}\n', 'land.shape')
-    case('permission-write', 'land.yml', lambda s: change(s, '      actions: read', '      actions: write'), 'land.decide')
-    case('permission-extra', 'land.yml', lambda s: change(s, '      actions: read', '      actions: read\n      deployments: read'), 'land.decide')
-    case('permission-missing', 'land.yml', lambda s: change(s, '      actions: read\n', ''), 'land.decide')
-    case('root-cancel', 'land.yml', lambda s: change(s, '  cancel-in-progress: false', '  cancel-in-progress: true'), 'land.shape')
-    case('root-cancel-missing', 'land.yml', lambda s: change(s, '  cancel-in-progress: false\n', ''), 'land.shape')
-    group_start = "  group: >-\n    ${{ (github.ref == 'refs/heads/main' && ("
-    group_end = "      format('land-ignored-{0}', github.run_id) }}\n"
-    def group(s, new):
-        a = s.index(group_start)
-        return s[:a] + new + s[s.index(group_end, a) + len(group_end):]
-    case('group-literal', 'land.yml', lambda s: group(s, '  group: land\n'), 'land.group')
-    case('group-per-run', 'land.yml', lambda s: group(s, "  group: ${{ format('land-{0}', github.run_id) }}\n"), 'land.group')
-    case('group-missing', 'land.yml', lambda s: group(s, ''), 'land.group')
-    case('group-every-comment', 'land.yml', lambda s: change(s,
-         "        github.event.comment.user.login == github.repository_owner))) && 'land' ||",
-         "        true))) && 'land' ||"), 'land.group')
-    case('group-ignored-shared', 'land.yml', lambda s: change(s,
-         "format('land-ignored-{0}', github.run_id)", "'land-ignored'"), 'land.group')
-    case('group-ignored-is-land', 'land.yml', lambda s: change(s,
-         "format('land-ignored-{0}', github.run_id)", "'land'"), 'land.group')
-    case('group-on-decide-only', 'land.yml', lambda s: change(s, '    runs-on: ubuntu-24.04',
-         '    concurrency:\n      group: land\n      cancel-in-progress: false\n    runs-on: ubuntu-24.04'), 'land.shape')
-    case('concurrency-missing', 'land.yml', lambda s: group(s.replace('\n  cancel-in-progress: false', '', 1).replace('concurrency:\n', '', 1), ''), 'land.group')
-    for name, expression in [
-            ('bracket', "secrets['OTHER']"), ('aggregate', 'toJSON(secrets)'),
-            ('mixed-case', 'SeCrEtS.OTHER'), ('spaced-bracket', "sEcReTs [ 'OTHER' ]")]:
-        case('decide-secret-' + name, 'land.yml', lambda s, e=expression: change(s,
-             '    env:\n      LAND_PROVENANCE_ISSUE:', '    env:\n      EXTRA: ${{ ' + e + ' }}\n      LAND_PROVENANCE_ISSUE:'), 'land.decide')
-        case('global-secret-' + name, 'land.yml', lambda s, e=expression: change(s,
-             'env:\n', 'env:\n  EXTRA: ${{ ' + e + ' }}\n'), 'land.scope')
-    case('secret-key', 'land.yml', lambda s: change(s, 'env:\n', 'env:\n  SeCrEtS: data\n'), 'land.scope')
-    case('extra-step', 'land.yml', lambda s: change(s, '      - id: t0', '      - run: other\n      - id: t0'), 'land.decide')
-    checkout = 'actions/checkout@11d5960a326750d5838078e36cf38b85af677262'
-    cache = 'actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830'
-    upload = 'actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02'
-    for name, old, new, number in [
-            ('checkout', checkout, 'actions/checkout@v4', 0),
-            ('cache', cache, 'actions/cache/restore@v4', 0),
-            ('record-upload', upload, 'actions/upload-artifact@v4', 0),
-            ('reads-upload', upload, 'actions/upload-artifact@v4', 1)]:
-        case('floating-' + name, 'land.yml', lambda s, o=old, n=new, i=number: change(s, o, n, i), 'land.decide')
-    case('floating-cache-second', 'land.yml', lambda s: change(s, cache, 'actions/cache/restore@v4', 1), 'land.decide')
-    case('wrong-sha', 'land.yml', lambda s: change(s, cache, 'actions/cache/restore@' + '0' * 40), 'land.decide')
-    case('wrong-sha-second', 'land.yml', lambda s: change(s, cache, 'actions/cache/restore@' + '0' * 40, 1), 'land.decide')
-    case('checkout-credentials', 'land.yml', lambda s: change(s, '          persist-credentials: false', '          persist-credentials: true'), 'land.decide')
-    case('decide-condition', 'land.yml', lambda s: change(s, "github.event.comment.user.login == github.repository_owner", 'true', 1), 'land.decide')
-    for name, expression in [('token', "github['token']"), ('context', 'toJSON(github)'),
-                              ('event', "github['event']"), ('mixed-case', "GiThUb['ToKeN']")]:
-        case('dashboard-context-' + name, 'land.yml', lambda s, e=expression: change(s,
-             '      LAND_PROVENANCE_ISSUE: 586', '      LAND_PROVENANCE_ISSUE: ${{ ' + e + ' }}'), 'land.decide')
-        case('output-context-' + name, 'land.yml', lambda s, e=expression: change(s,
-             '      pr: ${{ steps.decide.outputs.pr }}', '      pr: ${{ ' + e + ' }}'), 'land.decide')
-        case('root-env-context-' + name, 'land.yml', lambda s, e=expression: change(s,
-             'env:\n', 'env:\n  EXTRA: ${{ ' + e + ' }}\n'), 'land.scope')
-    case('retired-dashboard-key', 'land.yml', lambda s: s.replace('LAND_PROVENANCE_ISSUE', 'LAND_DASHBOARD'), 'land.decide')
-    case('root-name-context', 'land.yml', lambda s: change(s, 'name: land', 'name: ${{ toJSON(github) }}'), 'land.shape')
-    case('root-run-name-context', 'land.yml', lambda s: change(s, 'name: land', "name: land\nrun-name: ${{ github['token'] }}"), 'land.shape')
-    for job, occurrence in [('decide', 0), ('apply', 1), ('report', 2)]:
-        case(job + '-runner-context', 'land.yml', lambda s, i=occurrence: change(s,
-             '    runs-on: ubuntu-24.04', "    runs-on: ${{ github['token'] }}", i), 'land.' + job)
-    for job, value, occurrence in [('decide', '15', 0), ('apply', '5', 0), ('report', '5', 1)]:
-        case(job + '-timeout-context', 'land.yml', lambda s, v=value, i=occurrence: change(s,
-             '    timeout-minutes: ' + v, '    timeout-minutes: ${{ toJSON(github) }}', i), 'land.' + job)
-    def poison(anchor):
-        return (anchor
-                .replace('~/.elan', "${{ github['token'] }}")
-                .replace('elan-', "${{ github['token'] }}elan-")
-                .replace('lake-', "${{ github['token'] }}lake-"))
+    for name in ['land.yml', 'land.yaml', 'Land.YML']:
+        folder = scratch / ('retired-' + name)
+        shutil.copytree(SOURCE, folder / '.github/workflows')
+        (folder / '.github/workflows' / name).write_text('jobs: {}\n')
+        check(folder, 'refused retired land workflow')
 
-    for name, anchor in [('path', '          path: ~/.elan'), ('elan-key', '          key: elan-'),
-                          ('lake-key', '          key: lake-'),
-                          ('restore-key', '          restore-keys: lake-')]:
-        case('cache-' + name + '-context', 'land.yml', lambda s, a=anchor: change(s, a, poison(a)), 'land.decide')
-    case('apply-output-context', 'land.yml', lambda s: change(s,
-         '      outcome: ${{ steps.apply.outputs.outcome }}', '      outcome: ${{ toJSON(github) }}'), 'land.apply')
-    case('report-condition-context', 'land.yml', lambda s: change(s,
-         "      always() && github.ref", "      ${{ github['event'] }} && github.ref"), 'land.report')
-    case('report-needs-context', 'land.yml', lambda s: change(s,
-         '    needs: [decide, apply]', "    needs: ${{ github['token'] }}"), 'land.report')
-    case('event-other-job', 'land.yml', lambda s: change(s, '          LAND_ANSWERS:', '          EXTRA: ${{ github.event.comment.body }}\n          LAND_ANSWERS:'), 'land.report')
-    case('event-other-output', 'land.yml', lambda s: change(s, '      pr: ${{ steps.decide.outputs.pr }}', '      other: ${{ github.event.comment.body }}\n      pr: ${{ steps.decide.outputs.pr }}'), 'land.decide')
-    case('multiline-run', 'land.yml', lambda s: change(s, '      - run: .github/scripts/install-elan.sh', '      - run: |\n          .github/scripts/install-elan.sh\n          other'), 'land.decide')
-    case('token-other-site', 'land.yml', lambda s: change(s, '    env:\n      LAND_PROVENANCE_ISSUE:', '    env:\n      OTHER: ${{ github.token }}\n      LAND_PROVENANCE_ISSUE:'), 'land.decide')
-    case('top-concurrency-extra', 'land.yml', lambda s: change(s, '  cancel-in-progress: false', '  cancel-in-progress: false\n  other: true'), 'land.shape')
-    case('apply-concurrency', 'land.yml', lambda s: change(s, '    environment: trusted',
-         '    concurrency:\n      group: land-apply\n    environment: trusted'), 'land.shape')
-    case('apply-token-binding', 'land.yml', lambda s: change(s, '          LAND_APP_TOKEN: ${{ steps.app.outputs.token }}', '          LAND_APP_TOKEN: ${{ github.token }}'), 'land.apply')
-    case('apply-plan-binding', 'land.yml', lambda s: change(s, '      LAND_PLAN: ${{ needs.decide.outputs.plan }}', '      LAND_PLAN: ${{ needs.decide.outputs.answers }}'), 'land.apply')
-    case('apply-plan-missing', 'land.yml', lambda s: change(s, '    env:\n      LAND_PLAN: ${{ needs.decide.outputs.plan }}\n', ''), 'land.shape')
-    case('apply-plan-extra', 'land.yml', lambda s: change(s, '      LAND_PLAN: ${{ needs.decide.outputs.plan }}',
-         '      LAND_PLAN: ${{ needs.decide.outputs.plan }}\n      LAND_EXTRA: x'), 'land.apply')
-    case('decide-plan-output', 'land.yml', lambda s: change(s, '      plan: ${{ steps.decide.outputs.plan }}', '      plan: ${{ steps.decide.outputs.answers }}'), 'land.decide')
-    case('decide-plan-output-missing', 'land.yml', lambda s: change(s, '      plan: ${{ steps.decide.outputs.plan }}\n', ''), 'land.decide')
-    case('apply-actions-read', 'land.yml', lambda s: change(s, '      actions: write', '      actions: read'), 'land.apply')
-    case('apply-actions-missing', 'land.yml', lambda s: change(s, '      actions: write\n', ''), 'land.apply')
-    case('apply-contents-write', 'land.yml', lambda s: change(s, '      contents: read', '      contents: write', 1), 'land.apply')
-    case('apply-replay-dir', 'land.yml', lambda s: change(s, ' "$RUNNER_TEMP/land-apply" "$RUNNER_TEMP/land-replay"', ' "$RUNNER_TEMP/land-apply" "$RUNNER_TEMP/other"'), 'land.apply')
-    def swap_land(s, first, second, end):
-        a = s.index(first)
-        b = s.index(second, a)
-        c = s.index(end, b)
-        return s[:a] + s[b:c] + '\n' + s[a:b].rstrip('\n') + s[c:]
-    download = 'actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093'
-    case('download-floating', 'land.yml', lambda s: change(s, download, 'actions/download-artifact@v4'), 'land.apply')
-    case('download-always', 'land.yml', lambda s: change(s, "        if: fromJSON(env.LAND_PLAN).kind == 'push'\n", ''), 'land.apply')
-    case('download-other-artifact', 'land.yml', lambda s: change(s,
-         '          name: land-replay-${{ github.run_id }}-${{ github.run_attempt }}\n          path: ${{ runner.temp }}/land-replay',
-         '          name: land-record-${{ github.run_id }}-${{ github.run_attempt }}\n          path: ${{ runner.temp }}/land-replay'), 'land.apply')
-    case('download-other-run', 'land.yml', lambda s: change(s,
-         '          path: ${{ runner.temp }}/land-replay',
-         '          path: ${{ runner.temp }}/land-replay\n          run-id: ${{ github.event.workflow_run.id }}'), 'land.apply')
-    case('download-after-apply', 'land.yml', lambda s: swap_land(s,
-         '      - name: Take the replay', '      - name: Read the pull request again', '\n  report:'), 'land.apply')
-    case('replay-upload-always', 'land.yml', lambda s: change(s,
-         '          if-no-files-found: ignore', '          if-no-files-found: ignore\n          overwrite: true'), 'land.decide')
-    case('replay-upload-kept', 'land.yml', lambda s: change(s, '          retention-days: 1\n', '          retention-days: 90\n'), 'land.decide')
-    case('replay-upload-other-path', 'land.yml', lambda s: change(s, '${{ runner.temp }}/land/replay.bundle', '${{ runner.temp }}/land'), 'land.decide')
-    case('apply-requires-spec', 'land.yml', lambda s: change(s, '          LAND_REQUIRES_SPEC: ${{ needs.decide.outputs.requires_spec }}', '          LAND_REQUIRES_SPEC: false'), 'land.apply')
-    case('switch-override', 'land.yml', lambda s: change(s, '    env:\n      LAND_PROVENANCE_ISSUE:', "    env:\n      LAND_MERGE: 'on'\n      LAND_PROVENANCE_ISSUE:"), 'land.decide')
-    case('report-write', 'land.yml', lambda s: change(s, '      pull-requests: write', '      pull-requests: read'), 'land.report')
-    case('report-issues-read', 'land.yml', lambda s: change(s, '      issues: write', '      issues: read'), 'land.report')
-    case('report-issues-missing', 'land.yml', lambda s: change(s, '      issues: write\n', ''), 'land.report')
-    case('apply-issues-write', 'land.yml', lambda s: change(s, '      issues: read', '      issues: write', 1), 'land.apply')
-    case('decide-issues-write', 'land.yml', lambda s: change(s, '      issues: read', '      issues: write'), 'land.decide')
-    case('report-closes-binding', 'land.yml', lambda s: change(s, '          LAND_CLOSES: ${{ needs.decide.outputs.closes }}', '          LAND_CLOSES: [1]'), 'land.report')
-    case('report-closes-missing', 'land.yml', lambda s: change(s, '          LAND_CLOSES: ${{ needs.decide.outputs.closes }}\n', ''), 'land.report')
-    case('decide-closes-output', 'land.yml', lambda s: change(s, '      closes: ${{ steps.decide.outputs.closes }}', '      closes: ${{ steps.decide.outputs.answers }}'), 'land.decide')
-    case('apply-closes', 'land.yml', lambda s: change(s, '          LAND_REQUIRES_SPEC: ${{ needs.decide.outputs.requires_spec }}', '          LAND_REQUIRES_SPEC: ${{ needs.decide.outputs.requires_spec }}\n          LAND_CLOSES: ${{ needs.decide.outputs.closes }}'), 'land.apply')
+    folder = scratch / 'retired-display-name'
+    shutil.copytree(SOURCE, folder / '.github/workflows')
+    (folder / '.github/workflows/report.yaml').write_text(
+        'name: "land"\npermissions:\n  issues: write\njobs:\n  report:\n    steps:\n      - run: true\n')
+    check(folder, 'refused retired land workflow')
+
+    checkout = 'actions/checkout@11d5960a326750d5838078e36cf38b85af677262'
     case('protection-permission-type', 'land-protection.yml', lambda s: change(s, 'permissions: {}', "permissions: '{}'"), 'protection.permissions')
     case('protection-extra-job', 'land-protection.yml', lambda s: s + '\n  other: {}\n', 'protection.jobs')
     case('protection-condition', 'land-protection.yml', lambda s: change(s, "github.event_name == 'push'", "github.event_name == 'other'"), 'protection.condition')
@@ -255,14 +128,10 @@ with tempfile.TemporaryDirectory(prefix='workflow-pins-') as scratch:
     check(folder)
 
     for file, job, step_reason, root_reason, job_reason, earlier_name in [
-            ('land.yml', 'apply', 'land.apply', 'land.scope', 'land.apply', 'landEarlierEnvWriterRefuses'),
             ('land-protection.yml', 'read', 'protection.steps', 'protection.jobs', 'protection.jobs', 'protectionEarlierEnvWriterRefuses'),
             ('update-prs.yml', 'rebase', 'mint.updater', 'mint.updater', 'mint.updater', 'updaterEarlierEnvWriterRefuses')]:
-        case('owned-mint-root-env-' + job, file, lambda s: 'env:\n  INPUT_PERMISSION_ADMINISTRATION: write\n' + s
-             if not s.startswith('name: land\n') else change(s, "  LAND_MERGE: 'on'", "  LAND_MERGE: 'on'\n  INPUT_PERMISSION_ADMINISTRATION: write"), root_reason)
+        case('owned-mint-root-env-' + job, file, lambda s: 'env:\n  INPUT_PERMISSION_ADMINISTRATION: write\n' + s, root_reason)
         case('owned-mint-job-env-' + job, file, lambda s, j=job: change(s,
-             '      LAND_PLAN: ', '      INPUT_PERMISSION_ADMINISTRATION: write\n      LAND_PLAN: ')
-             if j == 'apply' else change(s,
              '  ' + j + ':\n', '  ' + j + ':\n    env:\n      INPUT_PERMISSION_ADMINISTRATION: write\n'), job_reason)
         case('owned-mint-step-env-' + job, file, lambda s: change(s,
              '        uses: actions/create-github-app-token@',
@@ -391,8 +260,6 @@ with tempfile.TemporaryDirectory(prefix='workflow-pins-') as scratch:
         case('ci-job-env-' + name, 'ci.yml', mut, 'ci.schedule')
     case('ci-job-env-missing', 'ci.yml', lambda s: change(s, checks_env, ''), 'ci.schedule')
     case('ci-job-env-zero', 'ci.yml', lambda s: change(s, checks_env, "    env:\n      LAKE_NO_CACHE: '0'\n"), 'ci.schedule')
-    case('land-decide-no-cache-missing', 'land.yml', lambda s: change(s, "      LAKE_NO_CACHE: '1'\n", ''), 'land.decide')
-    case('land-decide-no-cache-zero', 'land.yml', lambda s: change(s, "      LAKE_NO_CACHE: '1'\n", "      LAKE_NO_CACHE: '0'\n"), 'land.decide')
     for step_name, step in [('build', build_step), ('test', ci_step)]:
         for name, key, value in [
                 ('bash-hook', 'env', "\n          BASH_ENV: $(printf 'exit 0\\n' > /tmp/workflow-pin-hook)/tmp/workflow-pin-hook"),
@@ -401,7 +268,7 @@ with tempfile.TemporaryDirectory(prefix='workflow-pins-') as scratch:
                 ('case', 'EnV', '\n          DATA: harmless')]:
             case('ci-' + step_name + '-env-' + name, 'ci.yml', lambda s, st=step, k=key, v=value: change(s,
                  st, st.replace('        run:', '        ' + k + ': ' + v + '\n        run:')), 'ci.schedule')
-    for suite in ['land-protection', 'land-decide', 'land-apply', 'land-report']:
+    for suite in ['land-protection', 'land-retirement']:
         case('ci-' + suite + '-env-hook', 'ci.yml', lambda s, name=suite: change(s,
              '        run: .github/scripts/' + name + '.test.sh\n',
              '        run: .github/scripts/' + name + '.test.sh\n        env:\n          BASH_ENV: /tmp/hook\n'), 'ci.schedule')
@@ -473,17 +340,14 @@ with tempfile.TemporaryDirectory(prefix='workflow-pins-') as scratch:
     path = folder / '.github/workflows/owner-ping.yml'
     path.write_text(change(path.read_text(), '      - name: Comment', '      - &ping\n        name: Comment'))
     check(folder, 'reader-refusal')
-    case('safe-comment', 'land.yml', lambda s: '# harmless comment\n' + s)
-    case('safe-map-order', 'land.yml', lambda s: change(s, '      contents: read\n      pull-requests: read', '      pull-requests: read\n      contents: read'))
+    case('safe-comment', 'land-protection.yml', lambda s: '# harmless comment\n' + s)
     case('safe-quoted-value', 'land-protection.yml', lambda s: change(s, '    timeout-minutes: 5', "    timeout-minutes: '5'"))
-    case('safe-identifier-prefix', 'land.yml', lambda s: change(s,
-         '      LAND_PROVENANCE_ISSUE: 586', '      LAND_PROVENANCE_ISSUE: secretsauce other_secrets'))
     sentinel = scratch / 'must-not-execute'
-    case('safe-log-data', 'land.yml', lambda s: change(s, '      LAND_PROVENANCE_ISSUE: 586',
-         f'      LAND_PROVENANCE_ISSUE: "##[error]data $(touch {sentinel})"'))
+    case('safe-log-data', 'ci.yml', lambda s: change(s, 'name: Build core and gate',
+         f'name: "##[error]data $(touch {sentinel})"'))
     assert not sentinel.exists(), 'workflow scalar executed'
 
-    for name in ['land.yml', 'land-protection.yml', 'ci.yml', 'update-prs.yml', 'owner-ping.yml', 'nightly.yml']:
+    for name in ['land-protection.yml', 'ci.yml', 'update-prs.yml', 'record.yml', 'owner-ping.yml', 'nightly.yml']:
         folder = scratch / ('missing-' + name)
         shutil.copytree(SOURCE, folder / '.github/workflows')
         (folder / '.github/workflows' / name).unlink()

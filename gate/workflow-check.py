@@ -190,7 +190,7 @@ with tempfile.TemporaryDirectory(prefix="workflow-test-") as tmp:
         file = tmp / (name + ".yml")
         file.write_text(source)
         check({"name": name, **expected}, file)
-for name in ["ci", "nightly", "clear-needs-rebase", "land-protection", "land", "update-prs", "owner-ping"]:
+for name in ["ci", "nightly", "clear-needs-rebase", "land-protection", "record", "update-prs", "owner-ping"]:
     file = ROOT / f".github/workflows/{name}.yml"
     assert invoke("parse", file).returncode == 0, name
     pending = [(yaml.compose(file.read_text(), Loader=yaml.SafeLoader), [])]
