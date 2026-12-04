@@ -664,6 +664,12 @@ class LandWorker(unittest.TestCase):
                          [(enrollment, prepared.candidate)])
 
     def test_legacy_journal_keeps_cutoff_and_recovers_original_pending_replay(self):
+        self.recover_legacy_replay(slot=None)
+
+    def test_legacy_pending_replay_removes_its_original_slot_on_confirmation(self):
+        self.recover_legacy_replay(slot="d" * 32)
+
+    def recover_legacy_replay(self, slot):
         source = self.source
         cutoff = source.comment(1)
         source.check(1)
@@ -682,9 +688,14 @@ class LandWorker(unittest.TestCase):
                        "before": p.head, "generation": p.generation, "base": source.main,
                        "candidate": candidate},
         }
+        if slot:
+            self.local.pin(slot, candidate)
+            facts["activation"]["slot"] = slot
+            facts["accepted:804"] = facts.pop("accepted")
         self.seed_journal(facts)
         self.wake()
         self.wake()
+        self.assertEqual(self.replay_pins(), {})
         self.assertEqual(source.publish_calls, [])
         self.assertEqual([(o.pr, o.command, o.candidate) for o in source.applied],
                          [(804, command, candidate)])
@@ -711,6 +722,47 @@ class LandWorker(unittest.TestCase):
         self.assertEqual(self.replay_pins(), {})
         self.assertEqual(source.publish_calls, [])
         self.assertEqual([(o.command, o.candidate) for o in source.applied], [(command, candidate)])
+
+    def test_legacy_idle_slot_with_unknown_pin_is_preserved_during_fresh_replay(self):
+        source = self.source
+        slot = "e" * 32
+        old_ref = f"refs/land/replay/{slot}"
+        unknown = source.pulls[2].head
+        self.local.pin(slot, unknown)
+        self.seed_journal({"activation": {"repo": REPO, "owner": OWNER, "through": 0, "slot": slot}})
+        command = source.comment(804)
+        self.wake()
+        replay, = source.publish_calls
+        pins = self.replay_pins()
+        self.assertEqual(pins.pop(old_ref), unknown)
+        self.assertEqual(list(pins.values()), [replay.candidate])
+        source.check(804)
+        self.wake()
+        self.assertEqual(self.replay_pins(), {old_ref: unknown})
+        self.assertEqual([o.command for o in source.applied], [command])
+
+    def test_hold_after_first_pin_crash_cleans_up_without_fencing(self):
+        source = self.source
+        self.activate()
+        source.comment(804)
+        pin = self.local.pin
+
+        def crash_after_pin(slot, candidate):
+            pin(slot, candidate)
+            raise SystemExit
+
+        with patch.object(self.local, "pin", side_effect=crash_after_pin):
+            with self.assertRaises(SystemExit):
+                self.wake()
+        self.assertEqual(len(self.replay_pins()), 1)
+        source.comment(804, "/hold")
+        self.local = source.git = LocalGit(self.local.path)
+        with patch.object(source, "fence_replay", return_value=None) as fence:
+            self.wake()
+        fence.assert_not_called()
+        self.assertEqual(self.replay_pins(), {})
+        self.assertEqual(source.publish_calls, [])
+        self.assertEqual(source.submit_calls, [])
 
     def test_crash_on_either_side_of_first_pin_requires_no_publication_fence(self):
         source = self.source
