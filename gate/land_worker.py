@@ -20,6 +20,14 @@ class Comment:
     generation: int
     lifecycle: int
 
+    def readable(self, owner):
+        if isinstance(self.body, str) and self.body not in ("/land", "/hold"):
+            return True
+        if self.native is False or (positive_id(self.actor) and self.actor != owner):
+            return True
+        return (isinstance(self.body, str) and self.native is True and positive_id(self.actor)
+                and self.actor == owner and positive_id(self.pr))
+
 
 @dataclass(frozen=True)
 class Checks:
@@ -65,7 +73,7 @@ class Snapshot:
     pulls: tuple[Pull, ...]
     complete: bool
 
-    def usable(self):
+    def usable(self, after):
         return (self.complete is True and positive_id(self.repo) and positive_id(self.owner)
                 and counter(self.through) and counter(self.revision) and valid_commit_id(self.main)
                 and all(positive_id(p.pr) and positive_id(p.source_repo) and isinstance(p.ref, str) and p.ref
@@ -76,9 +84,7 @@ class Snapshot:
                 and all(positive_id(c.id) and c.id <= self.through for c in self.comments)
                 and len({p.pr for p in self.pulls}) == len(self.pulls)
                 and len({c.id for c in self.comments}) == len(self.comments)
-                and all(type(c.native) is bool and positive_id(c.actor)
-                        and (not c.native or c.actor != self.owner or positive_id(c.pr))
-                        for c in self.comments if c.body in ("/land", "/hold")))
+                and all(c.readable(self.owner) for c in self.comments if c.id > after))
 
 
 @dataclass(frozen=True)
@@ -87,6 +93,7 @@ class Activation:
     owner: int
     through: int
     slot: str = ""
+    pin_version: int = 0
 
 
 @dataclass(frozen=True)
@@ -108,6 +115,15 @@ class Replay:
     before: str
     generation: int
     base: str
+    candidate: str
+
+    def matches(self, entry, pull, main):
+        return (self.command == entry.command and self.pr == pull.pr and self.ref == pull.ref
+                and self.before == pull.head and self.generation == pull.generation and self.base == main)
+
+
+@dataclass(frozen=True)
+class Pin:
     candidate: str
 
 
@@ -155,9 +171,9 @@ def activate(path, source):
         if fact(db, "activation", Activation):
             raise ValueError("Land is already activated")
         snapshot = source.snapshot()
-        if not snapshot.usable():
+        if not snapshot.usable(snapshot.through):
             raise ValueError("activation requires a complete authority snapshot")
-        save(db, activation=Activation(snapshot.repo, snapshot.owner, snapshot.through, uuid4().hex))
+        save(db, activation=Activation(snapshot.repo, snapshot.owner, snapshot.through, uuid4().hex, 1))
 
 
 def queue(snapshot, through, accepted):
@@ -166,7 +182,7 @@ def queue(snapshot, through, accepted):
              and p.source_repo == snapshot.repo and p.ref and p.ref.casefold() != "main"}
     requests = {}
     for c in sorted(snapshot.comments, key=lambda c: c.id):
-        if c.id <= through or not c.native or c.actor != snapshot.owner or c.body not in ("/land", "/hold"):
+        if c.id <= through or c.native is not True or c.actor != snapshot.owner or c.body not in ("/land", "/hold"):
             continue
         p = pulls.get(c.pr)
         if p is None:
@@ -189,11 +205,107 @@ def settle(db, offer, receipt, success):
     return success if receipt.merged else "changed"
 
 
-def discard_replay(db, source, snapshot, replay):
+def release_pin(db, git, slot, pin):
+    git.release(slot, pin.candidate)
+    save(db, cleanup=None)
+
+
+def finish_replay(db, git, slot, replay, **facts):
+    pin = Pin(replay.candidate)
+    save(db, replay=None, retiring=None, cleanup=pin, **facts)
+    release_pin(db, git, slot, pin)
+
+
+def retire_replay(db, source, snapshot, git, slot, replay):
+    save(db, replay=None, retiring=replay)
     if source.fence_replay(snapshot, replay) is not True:
         return False
-    save(db, replay=None)
+    finish_replay(db, git, slot, replay)
     return True
+
+
+def advance(db, source, git, activation, snapshot):
+    legacy = fact(db, "accepted", Accepted)
+    if legacy:
+        save(db, accepted=None, **{f"accepted:{legacy.pr}": legacy})
+    rows = db.execute("SELECT value FROM facts WHERE name LIKE 'accepted:%'")
+    bindings = [Accepted(**json.loads(value)) for value, in rows]
+    accepted = {item.pr: item for item in bindings}
+    retiring = fact(db, "retiring", Replay)
+    replay = retiring or fact(db, "replay", Replay)
+    if activation.pin_version == 0:
+        if activation.slot and not replay:
+            for binding in bindings:
+                git.release(activation.slot, binding.head)
+        slot = activation.slot if replay and activation.slot else uuid4().hex
+        activation = replace(activation, slot=slot, pin_version=1)
+        save(db, activation=activation)
+    slot = activation.slot
+    cleanup = fact(db, "cleanup", Pin)
+    if cleanup:
+        release_pin(db, git, slot, cleanup)
+
+    if replay:
+        p = next((p for p in snapshot.pulls if p.pr == replay.pr), None)
+        if (p and p.replay_id == replay.id and p.ref == replay.ref and p.head == replay.candidate
+                and p.generation == replay.generation + 1):
+            confirmed = replace(accepted[p.pr], head=p.head, generation=p.generation)
+            accepted[p.pr] = confirmed
+            finish_replay(db, git, slot, replay, **{f"accepted:{p.pr}": confirmed})
+            replay = None
+
+    entries = queue(snapshot, activation.through, accepted)
+    if replay and (retiring or not any(replay.matches(entry, pull, snapshot.main) for entry, pull in entries)):
+        if not retire_replay(db, source, snapshot, git, slot, replay):
+            return "uncertain"
+        replay = None
+    active = {entry for entry, _ in entries}
+    expired = {f"accepted:{item.pr}": None for item in accepted.values()
+               if item not in active and (replay is None or item.pr != replay.pr)}
+    if expired:
+        save(db, **expired)
+
+    for current, pull in entries:
+        if git.tip("main") != snapshot.main or git.tip(pull.ref) != pull.head:
+            return "changed"
+        if replay and replay.matches(current, pull, snapshot.main):
+            try:
+                git.pin(slot, replay.candidate)
+            except MissingCandidate:
+                if not retire_replay(db, source, snapshot, git, slot, replay):
+                    return "uncertain"
+                replay = None
+            else:
+                return "replayed" if source.publish(snapshot, replay, git) else "changed"
+        try:
+            candidate = git.rebase(pull.head, snapshot.main)
+        except ReplayConflict:
+            continue
+        if candidate == pull.head:
+            checks = pull.checks
+            if (not isinstance(checks, Checks) or not positive_id(checks.pr)
+                    or (checks.pr, checks.base, checks.head, checks.checkout) !=
+                    (pull.pr, snapshot.main, candidate, candidate)):
+                return "wait"
+            if checks.result == "failure":
+                continue
+            if checks.result != "success":
+                return "wait"
+        if replay:
+            if not retire_replay(db, source, snapshot, git, slot, replay):
+                return "uncertain"
+            replay = None
+        if candidate != pull.head:
+            replay = Replay(uuid4().hex, pull.pr, current.command, pull.ref, pull.head,
+                            pull.generation, snapshot.main, candidate)
+            save(db, cleanup=Pin(candidate))
+            git.pin(slot, candidate)
+            save(db, cleanup=None, replay=replay, **{f"accepted:{pull.pr}": current})
+            return "replayed" if source.publish(snapshot, replay, git) else "changed"
+        offer = Offer(uuid4().hex, pull.pr, current.command, pull.ref, snapshot.main, candidate)
+        save(db, submitted=offer)
+        return settle(db, offer, source.rebase_merge(snapshot, offer), "submitted")
+    return "idle"
 
 
 def reconcile(path, source, git):
@@ -202,87 +314,15 @@ def reconcile(path, source, git):
         if activation is None:
             raise ValueError("Land requires fresh activation")
         snapshot = source.snapshot()
-        if (not snapshot.usable() or (snapshot.repo, snapshot.owner) != (activation.repo, activation.owner)
+        if (not snapshot.usable(activation.through)
+                or (snapshot.repo, snapshot.owner) != (activation.repo, activation.owner)
                 or snapshot.through < activation.through):
             return "wait"
-
-        submitted = fact(db, "submitted", Offer)
-        if submitted:
-            try:
-                receipt = source.receipt(submitted)
-            except TimeoutError:
-                return "uncertain"
-            return settle(db, submitted, receipt, "recovered")
-
-        if not activation.slot:
-            activation = replace(activation, slot=uuid4().hex)
-            save(db, activation=activation)
-        legacy = fact(db, "accepted", Accepted)
-        if legacy:
-            save(db, accepted=None, **{f"accepted:{legacy.pr}": legacy})
-        rows = db.execute("SELECT value FROM facts WHERE name LIKE 'accepted:%'")
-        bindings = [Accepted(**json.loads(value)) for value, in rows]
-        accepted = {item.pr: item for item in bindings}
-        replay = fact(db, "replay", Replay)
-        if replay:
-            p = next((p for p in snapshot.pulls if p.pr == replay.pr), None)
-            if (p and p.replay_id == replay.id and p.ref == replay.ref and p.head == replay.candidate
-                    and p.generation == replay.generation + 1):
-                confirmed = replace(accepted[p.pr], head=p.head, generation=p.generation)
-                accepted[p.pr] = confirmed
-                save(db, replay=None, **{f"accepted:{p.pr}": confirmed})
-                replay = None
-
-        entries = queue(snapshot, activation.through, accepted)
-        active = {entry for entry, _ in entries}
-        expired = {f"accepted:{item.pr}": None for item in accepted.values()
-                   if item not in active and (replay is None or item.pr != replay.pr)}
-        if expired:
-            save(db, **expired)
-
         try:
-            for current, pull in entries:
-                if git.tip("main") != snapshot.main or git.tip(pull.ref) != pull.head:
-                    return "changed"
-                candidate = None
-                if (replay and replay.command == current.command and replay.pr == pull.pr
-                        and replay.ref == pull.ref and replay.before == pull.head
-                        and replay.generation == pull.generation and replay.base == snapshot.main):
-                    try:
-                        git.pin(activation.slot, replay.candidate)
-                        candidate = replay.candidate
-                    except MissingCandidate:
-                        pass
-                if candidate is None:
-                    if replay:
-                        if not discard_replay(db, source, snapshot, replay):
-                            return "uncertain"
-                        replay = None
-                    try:
-                        candidate = git.rebase(pull.head, snapshot.main, activation.slot)
-                    except ReplayConflict:
-                        continue
-                if candidate != pull.head:
-                    if replay is None:
-                        replay = Replay(uuid4().hex, pull.pr, current.command, pull.ref, pull.head,
-                                        pull.generation, snapshot.main, candidate)
-                        save(db, replay=replay, **{f"accepted:{pull.pr}": current})
-                    return "replayed" if source.publish(snapshot, replay, git) else "changed"
-                checks = pull.checks
-                if (not isinstance(checks, Checks) or not positive_id(checks.pr)
-                        or (checks.pr, checks.base, checks.head, checks.checkout) !=
-                        (pull.pr, snapshot.main, candidate, candidate)):
-                    return "wait"
-                if checks.result == "failure":
-                    continue
-                if checks.result != "success":
-                    return "wait"
-                offer = Offer(uuid4().hex, pull.pr, current.command, pull.ref, snapshot.main, candidate)
-                save(db, submitted=offer)
-                return settle(db, offer, source.rebase_merge(snapshot, offer), "submitted")
-            if replay and not discard_replay(db, source, snapshot, replay):
-                return "uncertain"
-            return "idle"
+            submitted = fact(db, "submitted", Offer)
+            if submitted:
+                return settle(db, submitted, source.receipt(submitted), "recovered")
+            return advance(db, source, git, activation, snapshot)
         except GitError:
             return "wait"
         except TimeoutError:

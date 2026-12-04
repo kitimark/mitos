@@ -95,14 +95,13 @@ private def row (dir : System.FilePath) (repo main : String) (repository : Owner
         revision "head" detail == some head && revision "base" detail == some base &&
         head.id == repository.id && base.id == repository.id do
       return blocked "head, base or state moved or unavailable"
-    let some changed := (← load dir s!"activity-{n}").bind (OwnerCommand.sourceUpdate head.ref head.sha)
+    let some source := (← load dir s!"activity-{n}").bind (OwnerCommand.sourceUpdate head.ref head.sha)
       | return blocked "missing or mismatched current source activity"
-    let events ← load dir s!"lifecycle-{n}"
-    let (some reset, some movement) :=
-        (events.bind (OwnerCommand.latestEvent "reset"), events.bind (OwnerCommand.latestEvent "movement"))
-      | return blocked "incomplete PR lifecycle event history"
-    if changed ≤ movement then return blocked "source activity does not postdate visible head movement"
-    let some (run, created) := OwnerCommand.currentRun words (max changed reset)
+    let some history ← load dir s!"lifecycle-{n}" | return blocked "incomplete PR lifecycle event history"
+    let boundary ← match OwnerCommand.commandBoundary source history with
+      | .ok boundary => pure boundary
+      | .error reason => return blocked reason
+    let some (run, created) := OwnerCommand.currentRun words boundary
       | return blocked "fresh /land needed after latest source update or PR lifecycle change"
     let evidence := s!"head {head.sha} /land {url}#issuecomment-{run.firstValid}"
     if bool "mergeable" detail == some false || str "mergeable_state" detail == some "dirty" then

@@ -29,6 +29,11 @@ def git(directory, *args):
     ).stdout.strip()
 
 
+def prune_unreachable(repo):
+    git(repo, "reflog", "expire", "--expire=now", "--expire-unreachable=now", "--all")
+    git(repo, "gc", "--prune=now")
+
+
 def make_repository(root):
     work = root / "checkout"
     work.mkdir()
@@ -180,6 +185,34 @@ class LandWorker(unittest.TestCase):
     def wake(self):
         return reconcile(self.journal, self.source, self.local)
 
+    def seed_journal(self, facts):
+        with closing(sqlite3.connect(self.journal)) as db, db:
+            db.execute("CREATE TABLE facts (name TEXT PRIMARY KEY, value TEXT NOT NULL)")
+            db.executemany("INSERT INTO facts VALUES (?, ?)",
+                           [(name, json.dumps(value)) for name, value in facts.items()])
+
+    def prepare_with_lost_response(self):
+        with patch.object(self.source, "publish", side_effect=TimeoutError) as interrupted:
+            self.wake()
+        return interrupted.call_args.args[1]
+
+    def restart_prepared_follower(self):
+        source = self.source
+        with patch.object(source, "publish", side_effect=SystemExit) as crashed:
+            with self.assertRaises(SystemExit):
+                self.wake()
+        prepared = crashed.call_args.args[1]
+        self.local = source.git = LocalGit(self.local.path)
+        with patch.object(source, "fence_replay", return_value=None) as fence:
+            self.wake()
+        fence.assert_not_called()
+        self.assertEqual(source.publish_calls, [prepared])
+        return prepared
+
+    def replay_pins(self):
+        rows = git(self.local.path, "for-each-ref", "--format=%(refname) %(objectname)", "refs/land/replay/")
+        return dict(row.split() for row in rows.splitlines())
+
     def test_cutover_excludes_both_804_commands_until_a_fresh_one(self):
         source = self.source
         for comment_id in OLD_COMMANDS_804:
@@ -254,6 +287,31 @@ class LandWorker(unittest.TestCase):
                 self.assertEqual(self.wake(), "wait")
                 self.assertEqual(source.publish_calls, [])
                 self.assertEqual(source.submit_calls, [])
+
+    def test_unreadable_comments_wait_only_if_they_can_be_fresh_native_owner_commands(self):
+        source = self.source
+        source.comment(2, None, actor=None, native=None)
+        source.comment(1, "/hold", actor=None, native=None)
+        self.activate()
+        enrollment = source.comment(1)
+        source.check(1)
+        source.comment(1, None, actor=OWNER + 1, native=None)
+        source.comment(1, None, actor=None, native=False)
+        source.comment(1, "/hold", actor=OWNER + 1, native=None)
+        source.comment(1, "/hold", actor=None, native=False)
+        source.comment(1, "ordinary conversation", actor=None, native=None)
+        view = source.snapshot()
+        last, *earlier = view.comments
+        for body, actor, native in ((None, OWNER, True), (None, None, True),
+                                    (None, OWNER, None), (7, None, None), ("/hold", None, True)):
+            possible = replace(last, body=body, actor=actor, native=native)
+            unread = replace(view, comments=(possible, *earlier))
+            with self.subTest(body=body, actor=actor, native=native), patch.object(source, "snapshot", return_value=unread):
+                self.assertEqual(self.wake(), "wait")
+                self.assertEqual(source.publish_calls, [])
+                self.assertEqual(source.submit_calls, [])
+        self.wake()
+        self.assertEqual([o.command for o in source.applied], [enrollment])
 
     def test_malformed_earlier_pull_waits_even_with_a_ready_follower(self):
         source = self.source
@@ -367,8 +425,8 @@ class LandWorker(unittest.TestCase):
         source.change(1, head=self.local.tip("one"), generation=2)
         self.activate()
         source.comment(1)
-        follower = source.comment(2)
-        source.check(2)
+        follower = source.comment(804)
+        source.check(804)
         rebase = self.local.rebase
 
         def unreadable_front(head, *args):
@@ -380,9 +438,10 @@ class LandWorker(unittest.TestCase):
             self.wake()
             self.assertEqual(source.publish_calls, [])
             self.assertEqual(source.submit_calls, [])
+        replay = self.restart_prepared_follower()
+        source.check(804)
         self.wake()
-        self.assertEqual(source.publish_calls, [])
-        self.assertEqual([(o.pr, o.command) for o in source.applied], [(2, follower)])
+        self.assertEqual([(o.command, o.candidate) for o in source.applied], [(follower, replay.candidate)])
 
     def test_recovered_earlier_request_preserves_followers_own_replay(self):
         source = self.source
@@ -390,8 +449,7 @@ class LandWorker(unittest.TestCase):
         earlier = source.comment(1)
         follower = source.comment(804)
         source.check(1, result="failure")
-        self.wake()
-        replay, = source.publish_calls
+        replay = self.restart_prepared_follower()
         self.assertEqual(replay.command, follower)
         source.check(1)
         source.check(804)
@@ -574,9 +632,7 @@ class LandWorker(unittest.TestCase):
         source = self.source
         self.activate()
         source.comment(804)
-        with patch.object(source, "publish", side_effect=TimeoutError) as interrupted:
-            self.wake()
-        old_replay = interrupted.call_args.args[1]
+        old_replay = self.prepare_with_lost_response()
         new_main = source.pulls[2].head
         git(self.local.path, "update-ref", "refs/heads/main", new_main, source.main)
         source.main = new_main
@@ -596,8 +652,7 @@ class LandWorker(unittest.TestCase):
                 self.wake()
         prepared = interrupted.call_args.args[1]
         bare = self.local.path
-        git(bare, "reflog", "expire", "--expire=now", "--expire-unreachable=now", "--all")
-        git(bare, "gc", "--prune=now")
+        prune_unreachable(bare)
         git(bare, "cat-file", "-e", f"{prepared.candidate}^{{commit}}")
         self.local = source.git = LocalGit(bare)
         self.wake()
@@ -614,7 +669,7 @@ class LandWorker(unittest.TestCase):
         source.check(1)
         command = source.comment(804)
         p = source.pulls[804]
-        candidate = self.local.rebase(p.head, source.main, "a" * 32)
+        candidate = self.local.rebase(p.head, source.main)
         self.local.publish(p.ref, p.head, candidate, source.main)
         operation = "b" * 32
         source.change(p.pr, head=candidate, generation=p.generation + 1, replay_id=operation)
@@ -627,28 +682,194 @@ class LandWorker(unittest.TestCase):
                        "before": p.head, "generation": p.generation, "base": source.main,
                        "candidate": candidate},
         }
-        with closing(sqlite3.connect(self.journal)) as db, db:
-            db.execute("CREATE TABLE facts (name TEXT PRIMARY KEY, value TEXT NOT NULL)")
-            db.executemany("INSERT INTO facts VALUES (?, ?)",
-                           [(name, json.dumps(value)) for name, value in facts.items()])
+        self.seed_journal(facts)
         self.wake()
         self.wake()
         self.assertEqual(source.publish_calls, [])
         self.assertEqual([(o.pr, o.command, o.candidate) for o in source.applied],
                          [(804, command, candidate)])
 
+    def test_accepted_only_legacy_journal_releases_exact_old_pin_and_keeps_enrollment(self):
+        source = self.source
+        cutoff = source.comment(1)
+        source.check(1)
+        command = source.comment(804)
+        p = source.pulls[804]
+        slot = "c" * 32
+        candidate = self.local.rebase(p.head, source.main)
+        self.local.pin(slot, candidate)
+        self.local.publish(p.ref, p.head, candidate, source.main)
+        source.change(p.pr, head=candidate, generation=p.generation + 1, replay_id="b" * 32)
+        source.check(p.pr)
+        self.seed_journal({
+            "activation": {"repo": REPO, "owner": OWNER, "through": cutoff, "slot": slot},
+            "accepted:804": {"command": command, "pr": p.pr, "ref": p.ref, "head": candidate,
+                             "generation": p.generation + 1, "lifecycle": p.lifecycle},
+        })
+        self.wake()
+        self.wake()
+        self.assertEqual(self.replay_pins(), {})
+        self.assertEqual(source.publish_calls, [])
+        self.assertEqual([(o.command, o.candidate) for o in source.applied], [(command, candidate)])
+
+    def test_crash_on_either_side_of_first_pin_requires_no_publication_fence(self):
+        source = self.source
+        self.activate()
+        command = source.comment(804)
+        with patch.object(source, "fence_replay", return_value=None) as fence:
+            for write_pin in (False, True):
+                with self.subTest(write_pin=write_pin):
+                    pin = self.local.pin
+
+                    def crash(slot, candidate):
+                        if write_pin:
+                            pin(slot, candidate)
+                        raise SystemExit
+
+                    with patch.object(self.local, "pin", side_effect=crash):
+                        with self.assertRaises(SystemExit):
+                            self.wake()
+                    self.assertEqual(source.publish_calls, [])
+                    bare = self.local.path
+                    prune_unreachable(bare)
+                    self.local = source.git = LocalGit(bare)
+            self.wake()
+        fence.assert_not_called()
+        replay, = source.publish_calls
+        self.assertEqual(replay.command, command)
+        source.check(804)
+        self.wake()
+        self.assertEqual([o.candidate for o in source.applied], [replay.candidate])
+        self.assertEqual(self.replay_pins(), {})
+
+    def test_crash_after_fence_cannot_revive_the_old_publication_id(self):
+        source = self.source
+        self.activate()
+        source.comment(1)
+        source.check(1, result="failure")
+        follower = source.comment(804)
+        old = self.prepare_with_lost_response()
+        source.check(1)
+        fence = source.fence_replay
+
+        def crash_after_fence(snapshot, replay):
+            self.assertTrue(fence(snapshot, replay))
+            raise SystemExit
+
+        with patch.object(source, "fence_replay", side_effect=crash_after_fence):
+            with self.assertRaises(SystemExit):
+                self.wake()
+        self.assertIn(old.id, source.fenced_replays)
+        self.local = source.git = LocalGit(self.local.path)
+        source.check(1, result="failure")
+        with patch.object(source, "fence_replay", return_value=None):
+            self.wake()
+            self.assertEqual(source.publish_calls, [])
+            self.assertIn(old.candidate, self.replay_pins().values())
+        self.wake()
+        self.wake()
+        new, = source.publish_calls
+        self.assertNotEqual(new.id, old.id)
+        self.assertEqual(new.command, follower)
+        source.check(804)
+        self.wake()
+        self.assertEqual([o.candidate for o in source.applied], [new.candidate])
+
+    def test_withdrawn_follower_releases_its_pin_while_earlier_ci_is_pending(self):
+        source = self.source
+        self.activate()
+        source.comment(1)
+        source.check(1, result="failure")
+        source.comment(804)
+        replay = self.prepare_with_lost_response()
+        self.assertIn(replay.candidate, self.replay_pins().values())
+        source.comment(804, "/hold")
+        source.check(1, result="pending")
+        self.wake()
+        self.assertIn(replay.id, source.fenced_replays)
+        self.assertEqual(self.replay_pins(), {})
+        self.assertEqual(self.local.tip(replay.ref), replay.before)
+        self.assertEqual(source.publish_calls, [])
+        self.assertEqual(source.submit_calls, [])
+
+    def test_withdrawn_replay_retries_pin_cleanup_after_a_crash(self):
+        source = self.source
+        self.activate()
+        source.comment(804)
+        prepared = self.prepare_with_lost_response()
+        pin, = self.replay_pins()
+        source.comment(804, "/hold")
+        with patch.object(source, "fence_replay", return_value=None):
+            self.wake()
+        self.assertEqual(self.replay_pins(), {pin: prepared.candidate})
+        with patch.object(self.local, "release", side_effect=SystemExit):
+            with self.assertRaises(SystemExit):
+                self.wake()
+        self.assertIn(prepared.id, source.fenced_replays)
+        self.assertEqual(self.replay_pins(), {pin: prepared.candidate})
+        self.local = source.git = LocalGit(self.local.path)
+        self.wake()
+        self.assertEqual(self.replay_pins(), {})
+        self.assertEqual(self.local.tip(prepared.ref), prepared.before)
+        self.assertEqual(self.local.tip("main"), prepared.base)
+        self.assertEqual(source.publish_calls, [])
+        self.assertEqual(source.applied, [])
+
+    def test_confirmed_replay_retries_after_its_pin_is_gone(self):
+        source = self.source
+        self.activate()
+        command = source.comment(804)
+        source.drop_publish_response = True
+        self.wake()
+        replay, = source.publish_calls
+        self.assertIn(replay.candidate, self.replay_pins().values())
+        release = self.local.release
+
+        def crash_after_release(*args):
+            release(*args)
+            raise SystemExit
+
+        source.check(804)
+        with patch.object(self.local, "release", side_effect=crash_after_release):
+            with self.assertRaises(SystemExit):
+                self.wake()
+        self.assertEqual(self.replay_pins(), {})
+        self.local = source.git = LocalGit(self.local.path)
+        self.wake()
+        self.wake()
+        self.assertEqual(source.publish_calls, [replay])
+        self.assertEqual([(o.command, o.candidate) for o in source.applied], [(command, replay.candidate)])
+        self.assertEqual(self.local.tip(replay.ref), replay.candidate)
+        self.assertEqual(self.local.tip("main"), replay.base)
+        self.assertEqual(self.replay_pins(), {})
+
+    def test_withdrawal_preserves_a_replaced_pin_and_all_branch_tips(self):
+        source = self.source
+        self.activate()
+        source.comment(804)
+        replay = self.prepare_with_lost_response()
+        pin, = self.replay_pins()
+        replacement = source.pulls[2].head
+        git(self.local.path, "update-ref", pin, replacement, replay.candidate)
+        source.comment(804, "/hold")
+        self.wake()
+        self.wake()
+        self.assertIn(replay.id, source.fenced_replays)
+        self.assertEqual(self.replay_pins(), {pin: replacement})
+        self.assertEqual(self.local.tip(replay.ref), replay.before)
+        self.assertEqual(self.local.tip("main"), replay.base)
+        self.assertEqual(source.publish_calls, [])
+        self.assertEqual(source.applied, [])
+
     def test_missing_prepared_candidate_needs_a_fence_before_replacement(self):
         source = self.source
         self.activate()
         source.comment(804)
-        with patch.object(source, "publish", side_effect=TimeoutError) as interrupted:
-            self.wake()
-        old = interrupted.call_args.args[1]
+        old = self.prepare_with_lost_response()
         bare = self.local.path
         ref, = git(bare, "for-each-ref", "--format=%(refname)", "refs/land/replay/").splitlines()
         git(bare, "update-ref", "-d", ref, old.candidate)
-        git(bare, "reflog", "expire", "--expire=now", "--expire-unreachable=now", "--all")
-        git(bare, "gc", "--prune=now")
+        prune_unreachable(bare)
         with self.assertRaises(subprocess.CalledProcessError):
             git(bare, "cat-file", "-e", old.candidate)
         with patch.object(source, "fence_replay", return_value=False):

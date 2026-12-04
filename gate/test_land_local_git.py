@@ -51,8 +51,8 @@ class LocalGitTest(unittest.TestCase):
         self.run_git("push", self.bare, "main", "topic")
 
     def test_replays_each_commit_onto_main_then_leases_the_source(self):
-        self.assertEqual(self.local.rebase(self.head, self.base, SLOT), self.head)
-        candidate = self.local.rebase(self.head, self.target, SLOT)
+        self.assertEqual(self.local.rebase(self.head, self.base), self.head)
+        candidate = self.local.rebase(self.head, self.target)
         self.assertEqual(self.local.tip("topic"), self.head)
         self.assertEqual(self.run_git("--git-dir", self.bare, "rev-parse", f"{candidate}~2"), self.target)
         self.assertEqual(self.run_git("--git-dir", self.bare, "log", "--reverse", "--format=%an %s",
@@ -64,7 +64,7 @@ class LocalGitTest(unittest.TestCase):
         self.assertEqual(self.local.tip("main"), self.target)
 
     def test_racing_foreign_push_wins_the_lease(self):
-        candidate = self.local.rebase(self.head, self.target, SLOT)
+        candidate = self.local.rebase(self.head, self.target)
         foreign = self.commit("new", "outside push")
         self.push()
         with self.assertRaises(GitError):
@@ -119,7 +119,7 @@ class LocalGitTest(unittest.TestCase):
         self.assertEqual(self.local.tip("topic"), self.first)
 
     def test_changed_main_refuses_source_update(self):
-        candidate = self.local.rebase(self.head, self.target, SLOT)
+        candidate = self.local.rebase(self.head, self.target)
         self.run_git("--git-dir", self.bare, "update-ref", "refs/heads/main", self.first)
         with self.assertRaises(GitError):
             self.local.publish("topic", self.head, candidate, self.target)
@@ -169,52 +169,95 @@ class LocalGitTest(unittest.TestCase):
         self.assertEqual(self.local.tip("topic"), self.head)
         self.assertEqual(self.local.tip("main"), self.target)
 
-    def test_private_pin_survives_pruning_and_moves_only_within_the_journal_slot(self):
+    def test_private_pin_survives_pruning_until_release(self):
         repo = ("--git-dir", self.bare)
         pin = f"refs/land/replay/{SLOT}"
-        candidate = self.local.rebase(self.head, self.target, SLOT)
+        candidate = self.local.rebase(self.head, self.target)
+        self.assertEqual(self.run_git(*repo, "for-each-ref", "refs/land"), "")
+        self.local.pin(SLOT, candidate)
+        self.local.pin(SLOT, candidate)
         self.run_git(*repo, "gc", "--prune=now")
         self.assertEqual(self.run_git(*repo, "rev-parse", pin), candidate)
         self.assertEqual(self.run_git(*repo, "cat-file", "-t", candidate), "commit")
         self.assertEqual(self.local.tip("topic"), self.head)
         with self.assertRaises(GitError):
+            self.local.pin(SLOT, self.first)
+        with self.assertRaises(GitError):
             self.local.pin("../../heads/main", candidate)
-        self.local.pin(SLOT, self.first)
-        self.assertEqual(self.run_git(*repo, "for-each-ref", "--format=%(refname) %(objectname)", "refs/land"),
-                         f"{pin} {self.first}")
+        with self.assertRaises(GitError):
+            self.local.release("../../heads/main", self.target)
+        self.assertEqual(self.run_git(*repo, "rev-parse", pin), candidate)
+        self.local.release(SLOT, candidate)
+        self.local.release(SLOT, candidate)
+        self.assertEqual(self.run_git(*repo, "for-each-ref", "refs/land"), "")
         self.run_git(*repo, "gc", "--prune=now")
         with self.assertRaises(MissingCandidate):
             self.local.pin(SLOT, candidate)
         with self.assertRaises(GitError) as wrong_kind:
             self.local.pin(SLOT, self.run_git(*repo, "rev-parse", f"{self.head}^{{tree}}"))
         self.assertNotIsInstance(wrong_kind.exception, MissingCandidate)
+        self.assertEqual(self.run_git(*repo, "for-each-ref", "refs/land"), "")
+
+    def test_release_preserves_replaced_symbolic_and_other_journal_pins(self):
+        repo = ("--git-dir", self.bare)
+        pin = f"refs/land/replay/{SLOT}"
+        other = "b" * 32
+        self.local.pin(other, self.target)
+        self.local.pin(SLOT, self.first)
+        self.local.release(SLOT, self.target)
         self.assertEqual(self.run_git(*repo, "rev-parse", pin), self.first)
+        for branch in ("main", "missing"):
+            target = f"refs/heads/{branch}"
+            self.run_git(*repo, "symbolic-ref", pin, target)
+            self.local.release(SLOT, self.target)
+            with self.assertRaises(GitError):
+                self.local.pin(SLOT, self.target)
+            self.assertEqual(self.run_git(*repo, "symbolic-ref", pin), target)
+        self.assertEqual(self.run_git(*repo, "rev-parse", f"refs/land/replay/{other}"), self.target)
+        self.assertEqual(self.local.tip("main"), self.target)
+
+    def test_symbolic_swap_to_same_oid_between_read_and_delete_is_refused(self):
+        repo = ("--git-dir", self.bare)
+        pin = f"refs/land/replay/{SLOT}"
+        self.local.pin(SLOT, self.target)
+        read = self.local._direct_oid
+
+        def swap(name):
+            oid = read(name)
+            if oid == self.target:
+                self.run_git(*repo, "symbolic-ref", pin, "refs/heads/main")
+            return oid
+
+        with patch.object(self.local, "_direct_oid", side_effect=swap), self.assertRaises(GitError):
+            self.local.release(SLOT, self.target)
+        self.assertEqual(self.run_git(*repo, "symbolic-ref", pin), "refs/heads/main")
+        self.assertEqual(self.local.tip("main"), self.target)
 
     def test_conflict_and_already_applied_change_leave_refs_untouched(self):
         self.run_git("switch", "main")
         conflicting = self.commit("feature", "another change")
         self.push()
         with self.assertRaises(ReplayConflict):
-            self.local.rebase(self.head, conflicting, SLOT)
+            self.local.rebase(self.head, conflicting)
         duplicate = self.commit("feature", "first")
         self.push()
         with self.assertRaises(GitError) as empty:
-            self.local.rebase(self.head, duplicate, SLOT)
+            self.local.rebase(self.head, duplicate)
         self.assertNotIsInstance(empty.exception, ReplayConflict)
         self.assertEqual(self.local.tip("main"), duplicate)
         self.assertEqual(self.local.tip("topic"), self.head)
 
     def test_refuses_empty_or_merged_history_even_on_current_base(self):
         with self.assertRaises(GitError):
-            self.local.rebase(self.target, self.target, SLOT)
+            self.local.rebase(self.target, self.target)
         self.run_git("commit", "--allow-empty", "-m", "empty")
         self.push()
         with self.assertRaises(GitError):
-            self.local.rebase(self.local.tip("topic"), self.base, SLOT)
+            self.local.rebase(self.local.tip("topic"), self.base)
         self.run_git("merge", "--no-ff", "main", "-m", "upstream merge")
         self.push()
         with self.assertRaises(GitError):
-            self.local.rebase(self.local.tip("topic"), self.target, SLOT)
+            self.local.rebase(self.local.tip("topic"), self.target)
 
     def test_ignores_configured_replay_drivers_and_reference_hooks(self):
         marker = self.root / "executed"
@@ -226,7 +269,7 @@ class LocalGitTest(unittest.TestCase):
         hook.write_text(f"#!/bin/sh\ntouch {marker}\n")
         hook.chmod(0o755)
         head = self.local.tip("topic")
-        candidate = self.local.rebase(head, self.target, SLOT)
+        candidate = self.local.rebase(head, self.target)
         self.local.publish("topic", head, candidate, self.target)
         self.assertFalse(marker.exists())
 
