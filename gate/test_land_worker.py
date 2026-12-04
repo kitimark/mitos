@@ -214,6 +214,8 @@ class LandWorker(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.activate()
         source.complete = True
+        with patch.object(source, "main", "0" * 40), self.assertRaises(ValueError):
+            self.activate()
         self.activate()
         with self.assertRaises(ValueError):
             self.activate()
@@ -262,7 +264,7 @@ class LandWorker(unittest.TestCase):
         view = source.snapshot()
         for field, values in (("pr", (True, None)), ("source_repo", (None,)),
                               ("ref", (None, "", 1)), ("target", (None, "", 1)),
-                              ("head", (None, "", 1)), ("open", (None,)), ("draft", (None,)),
+                              ("head", (None, "", 1, "bad", "0" * 40)), ("open", (None,)), ("draft", (None,)),
                               ("stacked", (None,)), ("generation", (None,)), ("lifecycle", (None,))):
             for value in values:
                 bad = replace(source.pulls[1], **{field: value})

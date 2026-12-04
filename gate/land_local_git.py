@@ -44,8 +44,12 @@ def git(*args, objects=None, input_text=None):
         return finish(process, input_text)
 
 
+def valid_commit_id(value):
+    return isinstance(value, str) and re.fullmatch("[0-9a-f]{40}", value) is not None and value != "0" * 40
+
+
 def commit_id(value):
-    if not re.fullmatch("[0-9a-f]{40}", value) or value == "0" * 40:
+    if not valid_commit_id(value):
         raise GitError("expected a full nonzero commit SHA")
     return value
 

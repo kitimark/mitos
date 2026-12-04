@@ -5,7 +5,7 @@ from contextlib import closing, contextmanager
 from dataclasses import asdict, dataclass, replace
 from uuid import uuid4
 
-from land_local_git import GitError, MissingCandidate, ReplayConflict
+from land_local_git import GitError, MissingCandidate, ReplayConflict, valid_commit_id
 
 
 @dataclass(frozen=True)
@@ -67,9 +67,9 @@ class Snapshot:
 
     def usable(self):
         return (self.complete is True and positive_id(self.repo) and positive_id(self.owner)
-                and counter(self.through) and counter(self.revision)
+                and counter(self.through) and counter(self.revision) and valid_commit_id(self.main)
                 and all(positive_id(p.pr) and positive_id(p.source_repo) and isinstance(p.ref, str) and p.ref
-                        and isinstance(p.target, str) and p.target and isinstance(p.head, str) and p.head
+                        and isinstance(p.target, str) and p.target and valid_commit_id(p.head)
                         and counter(p.generation)
                         and counter(p.lifecycle) and all(type(flag) is bool for flag in (p.open, p.draft, p.stacked))
                         for p in self.pulls)
@@ -79,7 +79,6 @@ class Snapshot:
                 and all(type(c.native) is bool and positive_id(c.actor)
                         and (not c.native or c.actor != self.owner or positive_id(c.pr))
                         for c in self.comments if c.body in ("/land", "/hold")))
-
 
 
 @dataclass(frozen=True)
