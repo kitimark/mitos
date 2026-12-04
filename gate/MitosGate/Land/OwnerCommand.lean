@@ -106,33 +106,11 @@ def sourceUpdate (ref head : String) (activity : Json) : Option Stamp := do
          else ["push", "force_push"].contains kind && !before.all (· == '0'))
   time "timestamp" a
 
-structure Context where
-  latestReset : Stamp := 0
-  specLabel : Option (Stamp × Bool) := none
-
-def context (owner : Account) (events : List Json) (needsLabel : Bool) : Except String Context := do
-  let some ids := events.mapM positiveId | throw "incomplete PR event history"
-  unless ids.Nodup do throw "duplicate PR event"
-  let mut result : Context := {}
-  let mut labels := []
-  for event in events do
-    let some kind := str "event" event | throw "unread PR event"
-    if ["base_ref_changed", "automatic_base_change_succeeded", "closed", "reopened",
-        "convert_to_draft", "ready_for_review"].contains kind then
-      let some t := time "created_at" event | throw "unknown PR lifecycle event time"
-      result := { result with latestReset := max result.latestReset t }
-    if needsLabel && ["labeled", "unlabeled"].contains kind then
-      let some label := (field "label" event).bind (str "name") | throw "unknown label event"
-      if label == "spec-approved" then
-        let some t := time "created_at" event | throw "unknown spec-approved event time"
-        labels := (t, kind, event) :: labels
-  if let some latest := (labels.map Prod.fst).max? then
-    let [(_, kind, event)] := labels.filter (fun e => e.1 == latest)
-      | throw "ambiguous spec-approved event order"
-    let ownerApplied := kind == "labeled" && personal event &&
-      ((field "actor" event).any (fun a => (isOwner owner a).toOption == some true))
-    result := { result with specLabel := some (latest, ownerApplied) }
-  return result
+def latestLifecycle (values : Json) : Option Stamp := do
+  let times ← (← arr values).mapM fun j => do
+    let t ← j.getStr?.toOption
+    (Speech.stamp? t.toList).filter Speech.validStamp
+  return times.foldl max 0
 
 def currentRun (words : List Word) (after : Stamp) : Option (Fifo.CheckedAuthorizationRun × Stamp) := do
   let first :: rest := (words.filter (fun w => after < w.said)).reverse | none

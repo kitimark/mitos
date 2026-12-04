@@ -17,7 +17,6 @@ MAIN = f"{API}/branches/main"
 BASE = "a" * 40
 BUILDER = {"id": 230, "login": "builder", "type": "User"}
 BEFORE_PREVIEW = "2026-12-04T11:00:00Z"
-SPEC = [{"filename": "statements.lock", "status": "modified"}]
 LABEL = [{"name": "spec-approved"}]
 
 GH = r'''#!/usr/bin/env python3
@@ -82,9 +81,8 @@ def activity_path(ref):
     return f"{API}/activity?ref={quote('refs/heads/' + ref, safe='')}&direction=desc&per_page=1"
 
 
-def issue_event(ident, second, kind, actor=OWNER):
-    return {"id": ident, "event": kind, "created_at": at(second), "actor": actor,
-            "label": {"name": "spec-approved"}, "performed_via_github_app": None}
+def issue_event(ident, second, kind):
+    return {"id": ident, "event": kind, "created_at": at(second)}
 
 
 class QueueView(unittest.TestCase):
@@ -119,13 +117,12 @@ class QueueView(unittest.TestCase):
         return subprocess.run(args, env=self.env, cwd=self.repo, text=True, input="",
                               capture_output=True, timeout=90, check=False)
 
-    def add_pull(self, number, comments, *, files=None, events=(), ci="success", pushed=BEFORE_PREVIEW,
+    def add_pull(self, number, comments, *, events=(), ci="success", pushed=BEFORE_PREVIEW,
                  head=None, ref=None, **changes):
         head, ref = head or sha(number), ref or f"pr-{number}"
-        paths = files if files is not None else [{"filename": "a.md", "status": "modified"}]
         p = {"number": number, "id": 64 + number, "state": "open", "created_at": "2026-12-01T00:06:09Z",
-             "body": "Change", "draft": False, "merged": False, "merged_at": None, "user": BUILDER,
-             "labels": [], "changed_files": len(paths), "mergeable": True, "rebaseable": True,
+             "draft": False, "merged": False, "merged_at": None,
+             "mergeable": True,
              "mergeable_state": "clean", "head": {"sha": head, "ref": ref, "repo": REPOSITORY},
              "base": {"ref": "main", "sha": BASE, "repo": REPOSITORY}}
         p.update(changes)
@@ -135,10 +132,6 @@ class QueueView(unittest.TestCase):
                       "after": head, "actor": BUILDER}])
         self.pulls.append(p)
         self.response(f"{API}/pulls/{number}", p)
-        self.response(f"{API}/pulls/{number}/files?per_page=100", [paths], paged=True)
-        compare = f"{API}/compare/{BASE}...{head}"
-        self.response(compare, {"url": f"https://api.github.com/{compare}", "files": paths,
-                                "base_commit": {"sha": BASE}, "commits": [{"sha": head}]})
         self.response(f"{API}/issues/{number}/comments?per_page=100", [comments], paged=True)
         self.add_ci(number, head, ref, ci)
         return p
@@ -201,7 +194,7 @@ class QueueView(unittest.TestCase):
     def test_preview_fence_excludes_real_804_and_otherwise_ready_historical_commands(self):
         original = issue_comment(804, 7411792440, "2026-12-04T12:41:34Z", "/land")
         self.add_pull(804, [original], ref="spec/653-derivations-key-injon",
-                      head="664e86d1d292e718231ae93e3fa72856e521c585", files=SPEC, labels=LABEL,
+                      head="664e86d1d292e718231ae93e3fa72856e521c585", labels=LABEL,
                       events=[issue_event(1, "2026-12-04T12:00:00Z", "labeled")])
         self.add_pull(8, [issue_comment(8, 7, original["created_at"], "/land")])
         self.add_pull(9, [issue_comment(9, 8, 0, "/land")])
@@ -212,13 +205,13 @@ class QueueView(unittest.TestCase):
         self.assert_requests(output, 11)
         self.assert_absent(output, 804, 8, 9, 10)
         self.assert_manual(output, 12, "/hold")
-        self.assertIn("observed gate and prove success", self.row(output, 11))
+        self.assertIn("observed required gate success", self.row(output, 11))
         replies = self.responses[f"{API}/issues/804/comments?per_page=100"]
         replies["reads"] = [[[original, issue_comment(804, 7411792441, 2, "/land")]]]
         fresh = self.collect()
         self.assert_requests(fresh, 11, 804)
         self.assertIn("#issuecomment-7411792441", self.row(fresh, 804))
-        self.assertIn("observed gate and prove success", self.row(fresh, 804))
+        self.assertIn("observed required gate success", self.row(fresh, 804))
 
     def test_first_current_request_wins_across_pages_holds_repeats_wakes_and_limit(self):
         late = self.add_pull(11, [issue_comment(11, 30, 30, "/land")])
@@ -242,7 +235,7 @@ class QueueView(unittest.TestCase):
             self.assertIn(f"#issuecomment-{ident}", self.row(output, n))
         self.assert_manual(output, 14, "#issuecomment-15")
         self.assertIn("missing exact-head gate", self.row(output, 12))
-        self.assertIn("observed gate and prove success", self.row(output, 11))
+        self.assertIn("observed required gate success", self.row(output, 11))
         for limit in (0, 1):
             result = self.collect("--limit", str(limit))
             self.assert_requests(result, *([15] if limit else []))
@@ -340,71 +333,39 @@ class QueueView(unittest.TestCase):
         for n in range(11, 8 + len(cases)):
             self.assert_manual(out, n, "source activity")
 
-    def test_ordinary_protected_and_owner_approved_spec_share_one_fifo(self):
-        self.requested(9)
-        self.requested(8, files=[{"filename": "notes.md", "status": "renamed", "previous_filename": "AGENTS.md"}])
-        self.requested(7, files=[{"filename": "notes.md", "status": "renamed", "previous_filename": "models.lock"}],
-                       pushed=5, labels=LABEL, events=[issue_event(7, 6, "labeled")])
-        self.requested(10, files=SPEC, labels=LABEL,
-                       events=[issue_event(8, 11, "labeled"), issue_event(9, 12, "unlabeled"),
-                               issue_event(10, 13, "labeled")])
-        self.requested(11, labels=LABEL)
-        self.add_pull(12, [], files=SPEC, labels=LABEL, events=[issue_event(11, 9, "labeled")])
-        self.requested(13, files=SPEC, labels=LABEL, events=[issue_event(12, 10, "labeled")])
-        self.add_pull(17, [issue_comment(17, 6, 6, "/land")],
-                      files=[{"filename": "notes.md", "status": "renamed", "previous_filename": "models.lock"}])
-        self.fail_gate(13)
-        self.requested(14, files=[{"filename": "AGENTS.md", "status": "modified"}], ci=None)
+    def test_owner_requests_need_only_the_external_required_gate(self):
+        first = self.requested(7, labels=LABEL)
+        second = self.requested(8)
+        self.response(f"{API}/pulls/7", dict(first, labels=[], updated_at=at(9)))
+        self.response(OPEN, [[first, second]], [[dict(first, labels=None, updated_at=at(10)), second]], paged=True)
+        self.response(f"{API}/issues/7/events?per_page=100", [[{"id": 1, "event": "labeled"}]],
+                      [[{"id": 2, "event": "unlabeled"}]], paged=True)
+        self.response(f"{API}/issues/7/comments?per_page=100",
+                      [[issue_comment(7, 7, 7, "/land")]],
+                      [[issue_comment(7, 7, 7, "/land"), issue_comment(7, 17, 17, "review")]], paged=True)
+        self.assert_requests(self.collect(), 7, 8)
+        self.fail_gate(7)
+        result = self.collect()
+        self.assert_requests(result, 8)
+        self.assert_manual(result, 7, "failed exact-head gate")
+
+    def test_closed_merged_and_unrequested_prs_are_absent(self):
+        self.add_pull(12, [], labels=LABEL)
         self.add_pull(15, [issue_comment(15, 15, 15, "/land")], state="closed")
         self.add_pull(16, [issue_comment(16, 16, 16, "/land")], state="closed", merged=True, merged_at=at(17))
         out = self.collect()
-        self.assert_requests(out, 7, 8, 9, 10, 11, 14)
-        for n in (7, 8, 9, 10, 11):
-            self.assertIn(f"observed gate and prove success https://github.com/{REPO}/actions/runs/{4000+n}/attempts/1",
-                          self.row(out, n))
         self.assert_absent(out, 12, 15, 16)
-        self.assert_manual(out, 17, "spec-approved")
-        self.assert_manual(out, 13, "failed exact-head gate")
-        self.assertIn("missing exact-head gate", self.row(out, 14))
         calls = (self.root / "calls").read_text()
         for n in (15, 16):
             self.assertNotIn(f"{API}/issues/{n}/comments?", calls)
 
-    def test_spec_approval_must_be_current_and_owner_applied(self):
-        def spec(n, *events, approved=True):
-            return self.requested(n, files=SPEC, pushed=5, labels=LABEL if approved else [], events=events)
-
-        spec(8)
-        spec(9, issue_event(1, 7, "labeled"), approved=False)
-        spec(10, issue_event(1, 7, "labeled"), issue_event(2, 8, "unlabeled"))
-        spec(11, issue_event(1, 7, "labeled", BUILDER))
-        spec(12, issue_event(1, 4, "labeled"))
-        spec(13, issue_event(1, 5, "labeled"))
-        spec(14, issue_event(1, 7, "labeled"), issue_event(2, 7, "unlabeled"))
-        spec(15, dict(issue_event(1, 7, "labeled"), performed_via_github_app={"id": 9, "slug": "connector"}))
-        missing_app = issue_event(1, 7, "labeled")
-        del missing_app["performed_via_github_app"]
-        spec(16, missing_app)
-        detail = spec(17, issue_event(1, 7, "labeled"))
-        self.response(f"{API}/pulls/17", dict(detail, labels=[]))
-        spec(18, issue_event(1, 7, "labeled", dict(OWNER, id=42)))
-        spec(19, issue_event(1, 7, "labeled"))
-        self.response(f"{API}/issues/19/events?per_page=100", [[issue_event(1, 7, "labeled")],
-                      [issue_event(2, 8, "unlabeled")]], paged=True)
-        spec(20, issue_event(1, 7, "labeled"), issue_event(2, 10, "base_ref_changed"))
-        spec(21, issue_event(1, 10, "base_ref_changed"), issue_event(2, 11, "labeled"))
-        spec(22, issue_event(1, 10, "base_ref_changed"), issue_event(2, 10, "labeled"))
-        out = self.collect()
-        self.assert_requests(out, 21)
-        self.assertIn("observed gate and prove success", self.row(out, 21))
-        for n in [*range(8, 17), *range(18, 21), 22]:
-            self.assert_manual(out, n, "spec-approved")
-        self.assert_manual(out, 17, "moved or unavailable")
-
-    def test_route_ci_and_mergeability_reads_are_exact(self):
-        self.requested(8, ci="skipped", files=SPEC, labels=LABEL, events=[issue_event(1, 7, "labeled")])
+    def test_ci_and_mergeability_reads_are_exact(self):
+        self.requested(8, ci="skipped", labels=LABEL, events=[issue_event(1, 7, "labeled")])
         self.requested(9, mergeable=None)
-        self.requested(10, changed_files=2)
+        self.requested(10)
+        jobs = self.responses[f"{API}/actions/runs/4010/attempts/1/jobs?per_page=100"]["reads"][0][0]
+        jobs["jobs"] = jobs["jobs"][:1]
+        jobs["total_count"] = 1
         self.requested(11)
         run = self.responses[f"{API}/actions/runs/4011"]["reads"][0]
         run["pull_requests"][0]["base"]["sha"] = sha(99)
@@ -419,15 +380,14 @@ class QueueView(unittest.TestCase):
         p = self.requested(15)
         self.response(f"{API}/pulls/15", dict(p, base=dict(p["base"], sha=sha(90))))
         out = self.collect()
-        self.assert_requests(out, 8, 9, 11, 12, 13)
+        self.assert_requests(out, 8, 9, 10, 11, 12, 13)
         skipped = self.row(out, 8)
         self.assertIn(f"observed required gate success https://github.com/{REPO}/actions/runs/4008/attempts/1", skipped)
-        self.assertIn("wait: prove skipped in this attempt, earlier prove result unverified", skipped)
-        self.assertNotIn("gate and prove success", skipped)
+        self.assertNotIn("wait:", skipped)
         for n, reason in ((9, "mergeability unresolved"), (11, "pending exact-head CI"),
                           (12, "latest PR workflow"), (13, "latest PR workflow")):
             self.assertIn(reason, self.row(out, n))
-        self.assert_manual(out, 10, "unknown path route")
+        self.assertIn("observed required gate success", self.row(out, 10))
         self.assert_manual(out, 14, "stack member")
         self.assert_manual(out, 15, "moved or unavailable")
 
@@ -492,7 +452,7 @@ class QueueView(unittest.TestCase):
         for n in range(8, 12):
             row = self.row(out, n)
             self.assertIn("wait: latest PR workflow", row)
-            self.assertNotIn("gate and prove success", row)
+            self.assertNotIn("observed required gate success", row)
             self.assertNotIn("failed exact-head", row)
 
     def test_unbound_required_gate_is_unknown(self):
@@ -502,7 +462,7 @@ class QueueView(unittest.TestCase):
                 self.branch["protection"]["required_status_checks"]["checks"][0]["app_id"] = app_id
                 row = self.row(self.collect(), 8)
                 self.assertIn("required app-bound gate unavailable", row)
-                self.assertNotIn("observed gate and prove success", row)
+                self.assertNotIn("observed required gate success", row)
 
     def test_personal_repository_identity_is_required(self):
         self.requested(8)
@@ -512,6 +472,39 @@ class QueueView(unittest.TestCase):
                 output = self.collect(success=False)
                 self.assertIn("owner identity", output.lower())
                 self.assertNotRegex(output, r"(?m)^request #")
+
+    def test_incomplete_lifecycle_reads_cannot_leave_an_old_request_current(self):
+        for n, event in enumerate((
+            {"id": 1}, {"id": 1, "event": "reopened"},
+            {"id": 1, "event": "reopened", "created_at": "yesterday"},
+        ), 8):
+            self.requested(n, events=[event])
+        out = self.collect()
+        self.assert_requests(out)
+        for n in (8, 9, 10):
+            self.assert_manual(out, n, "lifecycle event history")
+
+    def test_draft_fork_retarget_and_changed_detail_are_blocked(self):
+        self.requested(7, draft=True)
+        fork = self.requested(8)
+        fork["head"] = dict(fork["head"], repo=dict(REPOSITORY, full_name="other/mitos"))
+        retarget = self.requested(9)
+        retarget["base"] = dict(retarget["base"], ref="other")
+        for n, patch in enumerate((
+            {"draft": True}, {"merged": True}, {"number": 998}, {"state": "closed"},
+        ), 10):
+            detail = self.requested(n)
+            self.response(f"{API}/pulls/{n}", dict(detail, **patch))
+        for n, side, field, value in ((14, "head", "ref", "other"), (15, "head", "sha", sha(999)),
+                                      (16, "base", "ref", "other"), (17, "base", "sha", "bad")):
+            detail = self.requested(n)
+            self.response(f"{API}/pulls/{n}", dict(detail, **{side: dict(detail[side], **{field: value})}))
+        out = self.collect()
+        self.assert_requests(out)
+        for n, reason in ((7, "draft"), (8, "fork"), (9, "non-main")):
+            self.assert_manual(out, n, reason)
+        for n in range(10, 18):
+            self.assert_manual(out, n, "moved or unavailable")
 
     def test_list_and_detail_source_and_target_must_identify_the_fetched_repository(self):
         for n, side, ident in ((8, "head", None), (9, "base", 42), (10, "head", 0), (11, "base", None)):

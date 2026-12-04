@@ -1,0 +1,1 @@
+{"task":"land-owner-command","role":"builder","model":"unknown","attempt":2,"iterations":1,"wall_min":10,"tokens":null,"errors_by_kind":{},"lint_hits":[],"escalations":[],"outcome":"in-review","note":"Owner-command worker staged with local Git replay and simulated rebase merge. External gate policy remains independent. No hosted writer."}

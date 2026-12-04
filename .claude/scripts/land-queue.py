@@ -19,11 +19,10 @@ SHA = re.compile(r"[0-9a-f]{40}")
 OPEN = "pulls?state=open&sort=created&direction=asc&per_page=100"
 
 
-def run(*args, check=True, input_bytes=None):
+def run(*args, check=True):
     return subprocess.run(
         ["timeout", "-k", "5", "120", *args],
-        check=check, stdin=subprocess.DEVNULL if input_bytes is None else None,
-        input=input_bytes, capture_output=True,
+        check=check, stdin=subprocess.DEVNULL, capture_output=True,
     )
 
 
@@ -106,7 +105,7 @@ def inventory(repo):
         if pr.get("state") not in {"open", "closed"} or type(pr.get("draft")) is not bool:
             raise Incomplete(f"missing PR state for #{pr['number']}")
         identity[pr["number"]] = [
-            pr.get(k) for k in ("state", "merged", "merged_at", "draft", "user", "labels", "updated_at")
+            pr.get(k) for k in ("state", "merged", "merged_at", "draft")
         ]
         for ref in ("base", "head"):
             data = pr.get(ref)
@@ -129,35 +128,27 @@ def activity(repo, pr):
     return optional_read(repo, f"activity?ref={query_ref}&direction=desc&per_page=1", flat=True)
 
 
-def changed_paths(pages):
-    if not isinstance(pages, list) or not all(isinstance(page, list) for page in pages):
-        raise ValueError("invalid file pages")
-    for page in pages:
-        for row in page:
-            if not isinstance(row, dict) or "filename" not in row:
-                raise ValueError("invalid file row")
-            names = [row["filename"]]
-            if "previous_filename" in row:
-                names.append(row["previous_filename"])
-            for name in names:
-                if not isinstance(name, str) or not name or "\0" in name:
-                    raise ValueError("invalid file name")
-                yield name.encode() + b"\0"
+def commands(repo, number):
+    rows = pages(read(repo, f"issues/{number}/comments?per_page=100", key="id"), "id")
+    return [c for c in rows if c.get("body") in ("/land", "/hold") or not isinstance(c.get("body"), str)]
 
 
-def spec_route(folder, number):
-    try:
-        files = json.loads((folder / f"review-files-{number}.json").read_bytes())
-        paths = b"".join(changed_paths(files))
-        if not paths:
-            return b"unavailable"
-        result = run("bash", GATE_DIR.parent / ".github/scripts/ci-trust.sh", "spec-paths",
-                     input_bytes=paths, check=False)
-    except (OSError, ValueError):
-        return b"unavailable"
-    if result.returncode == 0 and result.stdout in (b"ordinary\n", b"required\n"):
-        return result.stdout.rstrip(b"\n")
-    return b"unavailable"
+def lifecycle(repo, number):
+    events = optional_read(repo, f"issues/{number}/events?per_page=100", key="id")
+    if events is None:
+        return None
+    resets = {"base_ref_changed", "automatic_base_change_succeeded", "closed", "reopened",
+              "convert_to_draft", "ready_for_review"}
+    times = []
+    for event in pages(events, "id"):
+        kind = event.get("event")
+        if not isinstance(kind, str):
+            return None
+        if kind in resets:
+            if not isinstance(event.get("created_at"), str):
+                return None
+            times.append(event["created_at"])
+    return sorted(times)
 
 
 def stacks(repo):
@@ -185,16 +176,15 @@ def collect(repo, folder):
         number = pr["number"]
         if pr["state"] == "closed" or pr.get("merged") is True or pr.get("merged_at") is not None:
             continue
-        comments = read(repo, f"issues/{number}/comments?per_page=100", key="id")
+        comments = commands(repo, number)
         comments_by_pr[number] = comments
         save(folder, f"comments-{number}", comments)
-        bodies = [row.get("body") for row in pages(comments, "id")]
-        if not any(body in ("/land", "/hold") for body in bodies):
+        if not comments:
             continue
-        events = optional_read(repo, f"issues/{number}/events?per_page=100", key="id")
+        events = lifecycle(repo, number)
         events_by_pr[number] = events
         if events is not None:
-            save(folder, f"events-{number}", events)
+            save(folder, f"lifecycle-{number}", events)
         recent = activity(repo, pr)
         activities[number] = (pr, recent)
         if recent is not None:
@@ -202,11 +192,9 @@ def collect(repo, folder):
         head = pr["head"].get("sha")
         if not isinstance(head, str) or not SHA.fullmatch(head):
             continue
-        route = run("bash", GATE_DIR / "read-review-route.sh", GATE, repo, str(number), head, main, folder,
-                    check=False)
-        if route.returncode or route.stdout not in (b"ordinary\n", b"protected\n"):
-            continue
-        (folder / f"view-spec-{number}").write_bytes(spec_route(folder, number) + b"\n")
+        detail = optional_read(repo, f"pulls/{number}")
+        if detail is not None:
+            save(folder, f"pull-{number}", detail)
         ci = run("bash", GATE_DIR / "read-ordinary-ci.sh", repo, str(number), head, folder, check=False)
         if ci.returncode:
             (folder / f"ordinary-run-{number}.json").unlink(missing_ok=True)
@@ -215,10 +203,10 @@ def collect(repo, folder):
             save(folder, f"latest-ci-{number}", latest[number][1])
 
     for number, before in comments_by_pr.items():
-        if before != read(repo, f"issues/{number}/comments?per_page=100", key="id"):
+        if before != commands(repo, number):
             raise Incomplete(f"issues/comments changed on #{number}")
     for number, before in events_by_pr.items():
-        if before != optional_read(repo, f"issues/{number}/events?per_page=100", key="id"):
+        if before != lifecycle(repo, number):
             raise Incomplete(f"issue events changed on #{number}")
     for number, (pr, before) in activities.items():
         if before != activity(repo, pr):
