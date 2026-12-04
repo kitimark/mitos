@@ -81,8 +81,8 @@ def activity_path(ref):
     return f"{API}/activity?ref={quote('refs/heads/' + ref, safe='')}&direction=desc&per_page=1"
 
 
-def issue_event(ident, second, kind):
-    return {"id": ident, "event": kind, "created_at": at(second)}
+def issue_event(ident, second, kind, **fields):
+    return {"id": ident, "event": kind, "created_at": at(second), **fields}
 
 
 class QueueView(unittest.TestCase):
@@ -193,9 +193,13 @@ class QueueView(unittest.TestCase):
 
     def test_preview_fence_excludes_real_804_and_otherwise_ready_historical_commands(self):
         original = issue_comment(804, 7411792440, "2026-12-04T12:41:34Z", "/land")
-        self.add_pull(804, [original], ref="spec/653-derivations-key-injon",
-                      head="664e86d1d292e718231ae93e3fa72856e521c585", labels=LABEL,
-                      events=[issue_event(1, "2026-12-04T12:00:00Z", "labeled")])
+        ref = "spec/653-derivations-key-injon"
+        head = "664e86d1d292e718231ae93e3fa72856e521c585"
+        event = issue_event(38212299484, "2026-12-04T12:11:19Z", "head_ref_force_pushed", commit_id=head)
+        self.add_pull(804, [original], ref=ref, head=head, pushed="2026-12-04T12:11:18Z", events=[event])
+        activity = self.responses[activity_path(ref)]["reads"][0][0]
+        activity.update(id=53138655395, before="993b7c79e24635ca4bf25126775e3220a47e5eae",
+                        activity_type="force_push", actor=OWNER)
         self.add_pull(8, [issue_comment(8, 7, original["created_at"], "/land")])
         self.add_pull(9, [issue_comment(9, 8, 0, "/land")])
         self.add_pull(10, [issue_comment(10, 9, 0, "/hold")])
@@ -207,11 +211,16 @@ class QueueView(unittest.TestCase):
         self.assert_manual(output, 12, "/hold")
         self.assertIn("observed required gate success", self.row(output, 11))
         replies = self.responses[f"{API}/issues/804/comments?per_page=100"]
-        replies["reads"] = [[[original, issue_comment(804, 7411792441, 2, "/land")]]]
+        replies["reads"] = [[[original, issue_comment(804, 7416833021, "2026-12-04T16:03:46Z", "/land")]]]
         fresh = self.collect()
         self.assert_requests(fresh, 11, 804)
-        self.assertIn("#issuecomment-7411792441", self.row(fresh, 804))
+        self.assertIn("#issuecomment-7416833021", self.row(fresh, 804))
         self.assertIn("observed required gate success", self.row(fresh, 804))
+        self.response(f"{API}/issues/804/events?per_page=100", [[dict(event, commit_id=activity["before"])]],
+                      paged=True)
+        contradicted = self.collect()
+        self.assert_requests(contradicted, 11)
+        self.assert_manual(contradicted, 804, "source activity")
 
     def test_first_current_request_wins_across_pages_holds_repeats_wakes_and_limit(self):
         late = self.add_pull(11, [issue_comment(11, 30, 30, "/land")])
@@ -321,15 +330,15 @@ class QueueView(unittest.TestCase):
         movements = ("head_ref_force_pushed", "head_ref_restored", "head_ref_deleted")
         for n, kind in enumerate(movements, 10):
             self.add_pull(n, [issue_comment(n, n, 8, "/land"), issue_comment(n, n + 20, 20, "/land")],
-                          pushed=7, events=[issue_event(n, 9, kind)])
-        self.requested(13, pushed=9, events=[issue_event(1, 9, "head_ref_force_pushed")])
+                          pushed=7, events=[issue_event(n, 9, kind, commit_id=sha(n))])
+        self.requested(13, pushed=9, events=[issue_event(1, 9, "head_ref_force_pushed", commit_id=sha(99))])
         self.requested(14, pushed=12, events=[issue_event(1, 8, "head_ref_deleted"),
                                               issue_event(2, 9, "head_ref_restored")])
-        self.requested(15, pushed=16, events=[issue_event(1, 9, "head_ref_force_pushed")])
+        self.requested(15, pushed=16, events=[issue_event(1, 9, "head_ref_force_pushed", commit_id=sha(99))])
         self.requested(16, events=[{"id": 1, "event": "head_ref_restored"}])
         self.requested(17, events=[issue_event(1, "invalid", "head_ref_force_pushed")])
         self.requested(18, pushed=10, events=[issue_event(1, 9, "head_ref_restored"),
-                                               issue_event(2, 11, "head_ref_force_pushed")])
+                                               issue_event(2, 11, "head_ref_force_pushed", commit_id=sha(18))])
         out = self.collect()
         self.assert_requests(out, 14)
         for n in (10, 11, 12, 13, 18):
@@ -337,6 +346,44 @@ class QueueView(unittest.TestCase):
         self.assert_manual(out, 15, "fresh /land")
         for n in (16, 17):
             self.assert_manual(out, n, "event history")
+
+    def test_only_one_matching_force_push_can_corroborate_source_activity(self):
+        kind = "head_ref_force_pushed"
+        for n, command, events in (
+            (7, 8, [issue_event(1, 7, kind, commit_id=sha(7))]),
+            (8, 8, [issue_event(1, 8, kind, commit_id=sha(8))]),
+            (9, 6, [issue_event(1, 7, kind, commit_id=sha(9))]),
+            (10, 9, [issue_event(1, 7, kind, commit_id=sha(99))]),
+            (11, 9, [issue_event(1, 6, kind, commit_id=sha(99)), issue_event(2, 7, kind, commit_id=sha(11))]),
+            (12, 9, [issue_event(1, 6, kind, commit_id=sha(12)), issue_event(2, 7, kind, commit_id=sha(12))]),
+            (13, 9, [issue_event(1, 6, "head_ref_deleted"), issue_event(2, 7, "head_ref_restored", commit_id=sha(13))]),
+            (14, 9, [issue_event(1, 7, kind)]),
+            (15, 9, [issue_event(1, 7, kind, commit_id="invalid")]),
+            (16, 9, [issue_event(1, 7, kind, commit_id=sha(16))]),
+            (17, 9, [issue_event(1, 7, kind, commit_id=sha(17))]),
+        ):
+            self.add_pull(n, [issue_comment(n, n, command, "/land")], pushed=5, events=events)
+            activity = self.responses[activity_path(f"pr-{n}")]["reads"][0][0]
+            if n != 16:
+                activity["activity_type"] = "force_push"
+            if n == 17:
+                activity["after"] = sha(99)
+        result = self.collect()
+        self.assert_requests(result, 7)
+        for n in (8, 9):
+            self.assert_manual(result, n, "fresh /land")
+        for n in (10, 11, 12, 13, 16, 17):
+            self.assert_manual(result, n, "source activity")
+        for n in (14, 15):
+            self.assert_manual(result, n, "event history")
+
+    def test_changed_force_push_identity_or_commit_suppresses_the_scan(self):
+        event = issue_event(11, 7, "head_ref_force_pushed", commit_id=sha(8))
+        self.requested(8, pushed=6, events=[event])
+        self.responses[activity_path("pr-8")]["reads"][0][0]["activity_type"] = "force_push"
+        for change in ({"id": 12}, {"commit_id": sha(99)}):
+            self.response(f"{API}/issues/8/events?per_page=100", [[event]], [[dict(event, **change)]], paged=True)
+            self.assertIn("issue events changed on #8", self.collect(success=False))
 
     def test_latest_source_activity_identifies_a_real_branch_update(self):
         zero = "0" * 40

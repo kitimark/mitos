@@ -141,7 +141,7 @@ def lifecycle(repo, number):
               "convert_to_draft", "ready_for_review"}
     movements = {"head_ref_force_pushed", "head_ref_deleted", "head_ref_restored"}
     history = {"reset": [], "movement": []}
-    for event in pages(events, "id"):
+    for event in sorted(pages(events, "id"), key=lambda row: row["id"]):
         kind = event.get("event")
         if not isinstance(kind, str):
             return None
@@ -149,8 +149,17 @@ def lifecycle(repo, number):
             when = event.get("created_at")
             if not isinstance(when, str):
                 return None
-            history["reset" if kind in resets else "movement"].append(when)
-    return {key: sorted(times) for key, times in history.items()}
+            if kind in resets:
+                history["reset"].append(when)
+                continue
+            movement = {"id": event["id"], "created_at": when}
+            if kind == "head_ref_force_pushed":
+                head = event.get("commit_id")
+                if not isinstance(head, str) or not SHA.fullmatch(head) or head == "0" * 40:
+                    return None
+                movement["commit_id"] = head
+            history["movement"].append(movement)
+    return history
 
 
 def stacks(repo):

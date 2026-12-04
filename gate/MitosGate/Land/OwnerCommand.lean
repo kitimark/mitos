@@ -96,7 +96,11 @@ def request (owner : Account) (url : String) (comments : List Json) : Except Str
       | _ => .lands [word]
   return state
 
-def sourceUpdate (ref head : String) (activity : Json) : Option Stamp := do
+structure SourceUpdate where
+  atTime : Stamp
+  forcedHead : Option String
+
+def sourceUpdate (ref head : String) (activity : Json) : Option SourceUpdate := do
   let [a] ← arr activity | none
   guard ((positiveId a).isSome && str "ref" a == some ("refs/heads/" ++ ref) && !ref.isEmpty)
   let kind ← str "activity_type" a
@@ -104,13 +108,26 @@ def sourceUpdate (ref head : String) (activity : Json) : Option Stamp := do
   guard (Speech.isSha before.toList && str "after" a == some head && !head.all (· == '0') && before != head)
   guard (if kind == "branch_creation" then before.all (· == '0')
          else ["push", "force_push"].contains kind && !before.all (· == '0'))
-  time "timestamp" a
+  return ⟨← time "timestamp" a, if kind == "force_push" then some head else none⟩
 
-def latestEvent (kind : String) (history : Json) : Option Stamp := do
-  let times ← (← (field kind history).bind arr).mapM fun j => do
-    let t ← j.getStr?.toOption
-    (Speech.stamp? t.toList).filter Speech.validStamp
-  return times.foldl max 0
+def commandBoundary (source : SourceUpdate) (history : Json) : Except String Stamp := do
+  let incomplete := "incomplete PR lifecycle event history"
+  let some reset := (field "reset" history).bind arr | throw incomplete
+  let some movement := (field "movement" history).bind arr | throw incomplete
+  let mut boundary := source.atTime
+  for value in reset do
+    let some s := value.getStr?.toOption | throw incomplete
+    let some t := (Speech.stamp? s.toList).filter Speech.validStamp | throw incomplete
+    boundary := max boundary t
+  let mut matched := false
+  for event in movement do
+    let some t := time "created_at" event | throw incomplete
+    if source.atTime ≤ t then
+      unless !matched && source.forcedHead.isSome && str "commit_id" event == source.forcedHead do
+        throw "source activity does not account for visible head movement"
+      matched := true
+      boundary := max boundary t
+  return boundary
 
 def currentRun (words : List Word) (after : Stamp) : Option (Fifo.CheckedAuthorizationRun × Stamp) := do
   let first :: rest := (words.filter (fun w => after < w.said)).reverse | none

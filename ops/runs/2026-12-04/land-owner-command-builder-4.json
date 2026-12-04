@@ -1,0 +1,1 @@
+{"task":"land-owner-command","role":"builder","model":"unknown","attempt":4,"iterations":2,"wall_min":6,"tokens":null,"errors_by_kind":{},"lint_hits":[],"escalations":[],"outcome":"in-review","note":"Address re-review of aec2a45. Unknown owner comment bodies, restart of a queued replay, leased pin cleanup and GET-only correlation of the observed force push on PR 804."}
