@@ -588,7 +588,7 @@ python3 -I - "$root/.github/actions/setup/action.yml" "$work/lake-prefix-elan.ym
 import pathlib, sys
 text = pathlib.Path(sys.argv[1]).read_text()
 marker = "    - name: Drop restored cheat and mutant logs\n"
-extra = """    - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+extra = """    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       if: inputs.cache == 'true'
       with:
         path: ~/.elan
@@ -618,7 +618,7 @@ expect_action "$work/lake-prefix-elan-folded.yml" "lake-count"
 python3 -I - "$root/.github/actions/setup/action.yml" "$work/uses-case-order.yml" <<'PY'
 import pathlib, sys
 text = pathlib.Path(sys.argv[1]).read_text()
-old = "    - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0\n      if: inputs.cache == 'true' && (inputs.save != 'true' || github.event_name != 'push' || github.ref != 'refs/heads/main')\n      with:\n        path: |\n          .lake\n"
+old = "    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0\n      if: inputs.cache == 'true' && (inputs.save != 'true' || github.event_name != 'push' || github.ref != 'refs/heads/main')\n      with:\n        path: |\n          .lake\n"
 new = old.replace("actions/cache/restore@", "actions/Cache/restore@", 1)
 if old not in text:
     raise SystemExit("lake restore block missing")
@@ -637,7 +637,7 @@ expect_action "$work/uses-case-order.yml" "cleanup-place"
 python3 -I - "$root/.github/actions/setup/action.yml" "$work/uses-case-elan.yml" <<'PY'
 import pathlib, sys
 text = pathlib.Path(sys.argv[1]).read_text()
-old = "    - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0\n      if: inputs.cache == 'true' && inputs.save == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'\n      with:\n        path: ~/.elan\n"
+old = "    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0\n      if: inputs.cache == 'true' && inputs.save == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'\n      with:\n        path: ~/.elan\n"
 new = old.replace("actions/cache@", "Actions/Cache@", 1) + "        Restore-Keys: elan-\n"
 if old not in text:
     raise SystemExit("elan save block missing")

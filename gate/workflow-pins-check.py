@@ -94,9 +94,9 @@ with tempfile.TemporaryDirectory(prefix='workflow-pins-') as scratch:
              'env:\n', 'env:\n  EXTRA: ${{ ' + e + ' }}\n'), 'land.scope')
     case('secret-key', 'land.yml', lambda s: change(s, 'env:\n', 'env:\n  SeCrEtS: data\n'), 'land.scope')
     case('extra-step', 'land.yml', lambda s: change(s, '      - id: t0', '      - run: other\n      - id: t0'), 'land.decide')
-    checkout = 'actions/checkout@11d5960a326750d5838078e36cf38b85af677262'
-    cache = 'actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830'
-    upload = 'actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02'
+    checkout = 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
+    cache = 'actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9'
+    upload = 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9'
     for name, old, new, number in [
             ('checkout', checkout, 'actions/checkout@v4', 0),
             ('cache', cache, 'actions/cache/restore@v4', 0),

@@ -30,6 +30,9 @@ escalation: hint → automation → stronger model → pair → split → revisi
   "Decisions on what the amendment did not check".
 
 ## Design
+
+library: none applies: this edit records the checkout pin #167 replaced and the app token 64ab729a6294000f5aa4a4bc0b73d1f32bc45510, and adds no definition
+
 Written once at plan time and amended in place. `touches` and `must_not_touch` above are its file
 lists. The sketches below were checked on 15 Nov against `main` at 2277138 (#312's shadow change
 included): every Lean sketch builds with `lake build` or
@@ -113,8 +116,9 @@ reuse:
   `Shadow.lacks` and `Shadow.Clause` for the "Stopped:" clauses.
 - `Snapshot.reviewsSpeak`, including its shared `speaks`/`counts`/matching-post rules, and both
   SnapshotCli review-route decoders in the shadow. There is one review predicate and two users.
-- `land-protection.yml`'s pins: `actions/checkout@11d5960…` (v4.4.0) and
-  `actions/create-github-app-token@d72941d…` (v1.12.0).
+- `land-protection.yml`'s pins: `actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1`
+  (v7.0.1; #167 replaced `11d5960…` v4.4.0) and
+  `actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510` (v3.3.0).
 - `update-prs.yml`'s environment `trusted`, `vars.PR_UPDATER_APP_ID`, `secrets.PR_UPDATER_APP_KEY`.
 - `land-decide.test.sh`'s stub `gh`, which each new test copies, and its block extractors, which
   become `land-workflow.lib.sh`'s `job_block` (the lib holds nothing else).
@@ -604,14 +608,14 @@ jobs:
     outputs:
       outcome: ${{ steps.apply.outputs.outcome }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: .github/scripts
           persist-credentials: false
       - name: Mint an app token that can only merge
         id: app
         if: env.LAND_MERGE == 'on'
-        uses: actions/create-github-app-token@d72941d797fd3113feb6b93fd0dec494b13a2547 # v1.12.0
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         with:
           app-id: ${{ vars.PR_UPDATER_APP_ID }}
           private-key: ${{ secrets.PR_UPDATER_APP_KEY }}
@@ -640,7 +644,7 @@ jobs:
       contents: read
       pull-requests: write
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: .github/scripts
           persist-credentials: false
@@ -661,15 +665,15 @@ jobs:
       - name: Mint a short-lived app token
         id: app
         if: steps.cfg.outputs.ok == 'true'
-        uses: actions/create-github-app-token@d72941d797fd3113feb6b93fd0dec494b13a2547 # v1.12.0
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         with:
           app-id: ${{ vars.PR_UPDATER_APP_ID }}
           private-key: ${{ secrets.PR_UPDATER_APP_KEY }}
           permission-contents: write        # the rebased branch's force-push
-          permission-pull-requests: write   # gh pr list, edit and comment, the needs-rebase label
-          permission-workflows: write       # a branch that edits .github/workflows/
+          permission-pull-requests: write
+          permission-workflows: write
 
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 ```
 
 No `permission-issues`: the app has none (Contents, Pull requests and Workflows write from PR #13,
@@ -1746,10 +1750,11 @@ The implementation follows the build-depth design merged in #329 at eac85d2, inc
   `tasks/GA-Q3-workflow-pins.md`. All five callers have migrated, and the indentation-based
   `land-workflow.lib.sh` reader is deleted. Permission, condition, step-order, token and event
   pins now inspect exact typed nodes; the apply condition is the complete conjunction.
-- The four decision-producer actions are pinned to audited same-major commits: checkout
-  v4.4.0, cache/restore v4.3.0 and both upload-artifact v4.6.2 steps. This resolves the bounded
-  producer-integrity blocker recorded on #167, without changing runtime approval/merge logic
-  or undertaking #167's wider dependency-update rollout.
+- The four decision-producer actions are pinned to checkout v7.0.1
+  `3d3c42e5aac5ba805825da76410c181273ba90b1`, cache/restore v6.1.0
+  `55cc8345863c7cc4c66a329aec7e433d2d1c52a9`, and upload-artifact v7.0.2
+  `cf430e030ddbb5b0abf93d22962f4752f3646cd9` (#167). This resolves the bounded
+  producer-integrity blocker recorded on #167, without changing runtime approval/merge logic.
 - Placement uses #359's proved decoded rules N and X, integrated by #455. Every original
   unsafe control remains, including aliases, whole-needs serialization and computed members;
   these are no longer open scanner gaps. Safe multiline quoted environment data and the valid

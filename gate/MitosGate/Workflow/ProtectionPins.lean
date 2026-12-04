@@ -16,7 +16,7 @@ private def triggers : Node := .map [
 
 private def steps : Node := .seq [
   .map [
-    ("uses", .text "actions/checkout@11d5960a326750d5838078e36cf38b85af677262"),
+    ("uses", .text "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"),
     ("with", .map [("persist-credentials", .text "false")])],
   .map [
     ("name", .text "Mint an app token that can only read administration"),
@@ -31,7 +31,7 @@ private def steps : Node := .seq [
     ("env", .map [("GH_TOKEN", .text "${{ steps.app.outputs.token }}")]),
     ("run", .text ".github/scripts/land-protection.sh \"$GITHUB_REPOSITORY\" \"$RUNNER_TEMP/land-protection\"")],
   .map [
-    ("uses", .text "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02"),
+    ("uses", .text "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"),
     ("with", .map [
       ("name", .text "land-protection-${{ github.run_id }}-${{ github.run_attempt }}"),
       ("path", .text "${{ runner.temp }}/land-protection/read.json"),

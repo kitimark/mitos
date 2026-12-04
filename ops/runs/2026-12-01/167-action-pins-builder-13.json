@@ -1,0 +1,1 @@
+{"task":"167-action-pins","role":"builder","attempt":13,"model":"grok-4.7","iterations":1,"wall_min":20,"tokens":null,"errors_by_kind":{},"lint_hits":[],"escalations":[],"outcome":"in-review","note":"Pin review of 37223ee. A yaml.py in the checkout is not the parser, because the checker starts Python with -I. Not pushed yet."}

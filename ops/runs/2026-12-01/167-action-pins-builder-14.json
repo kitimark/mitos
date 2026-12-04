@@ -1,0 +1,1 @@
+{"task":"167-action-pins","role":"builder","attempt":14,"model":"grok-4.7","iterations":1,"wall_min":10,"tokens":null,"errors_by_kind":{},"lint_hits":[],"escalations":[],"outcome":"in-review","note":"Scope review of eeda782. #168 closed on main at 3c97ee2. The task and the draft no longer say it is still open. This branch is not rebased onto that main. Not pushed yet."}

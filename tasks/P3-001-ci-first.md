@@ -65,8 +65,7 @@ types: none in Lean. The shell contract is in "The contract later rows rely on".
 
 statements: none (tooling task). The fixtures below pin each rule.
 
-reuse: `actions/cache/restore@v4` (as `checks`, `gate-tests` and `cheat-shard` use it), the setup
-action (as nightly uses it), the stray-file checks that `accept-plugins.sh` already has, and jq
+reuse: `./.github/actions/setup` (as `checks`, `gate-tests`, `cheat-shard`, and nightly use it). The setup action's cache pins are `actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0` and `actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0` (#167 replaced `@v4`). The stray-file checks that `accept-plugins.sh` already has, and jq
 (already in every workflow image).
 
 library: none applies; the row writes no Lean that a library could replace. Read, not built:
@@ -187,7 +186,7 @@ deferrals:
   setup action with `cache: restore`, as #168 planned. It frees about 2.5 million of the YAML
   reader's line-work budget (measured on the sketch: 13721017 to 11264146). It edits
   `gate/cache-logs-test.sh` and `gate/cache-logs-mutations.py`, whose predecessor pins name
-  `actions/cache/restore@v4`.
+  `./.github/actions/setup`.
 - From this row to a follow-up issue: a second `restore-keys` fallback (`lean-`), so that a key
   change restores the last cache instead of starting cold. It edits `cache-key.test.sh` and
   LandPins.
@@ -1643,9 +1642,11 @@ These are the root's calls. No rule leaves them to the owner, and none is an own
 naming rule is not one of them: plan line 5 leaves it to the owner.
 - The job names and limits: `plugins` 5, `accept` 20, `run-project` 20 minutes. They fit the
   measured warm and cold times above.
-- `@v4` actions, as in `checks`, `gate-tests` and `cheat-shard`. `checks-eval` pins its checkout
-  and cache by commit since #690; the builder follows whichever form `ci.yml` uses for most jobs
-  at the rebase, and `cheat-shard.test.sh` counts both forms of checkout.
+- `checks`, `gate-tests` and `cheat-shard` check out at v7.0.1
+  `actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1` and call
+  `./.github/actions/setup`, whose cache pins are v6.1.0
+  `55cc8345863c7cc4c66a329aec7e433d2d1c52a9` (#167). `cheat-shard.test.sh` counts
+  `actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1`.
 - `accept` and `run-project` take the event rule from `plugins` through `needs`, not by a copy of
   the `if`. It is one rule in one place, and it saves 340 bytes of the line-work budget.
 - `run-project` runs the root build, so P3-007's test can call `mitos-gate extract` without a

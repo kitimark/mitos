@@ -111,9 +111,15 @@ Choices and reasons:
   | 3. a timeout, a failed run and an unread run stay red | `... whose run timed out (44314571686 ...)`, `(44175226225 ...)`, `... has a timed-out job is red, though github-actions[bot] cancelled another` (the jobs of 44314571686 with the cancelled `gate` job of 44302006132), `... a concurrency group cancelled ... (42628265474)`, `... whose run failed (46200092429)`, `... failed is red, whatever its jobs say`, no status, no attempt, and the reads of the run, its jobs and an annotation that fail | `a cancelled run is read as cancelled whatever its jobs say` (round 1's fault), `a timed-out job does not make the run red`, `a cancel by no actor is read as cancelled`, `a failed gate is read as cancelled whatever its run`, `a job whose annotations cannot be read is skipped`, `a run with no status waits`, `a run with no attempt number is re-run`, `a gate its run does not show cancelled waits` and `... is re-run` |
   | 4. the attempt limit stops | `... whose run was cancelled at its third attempt is red, and does not wait` (43724947711 at `run_attempt: 3`) | `a third attempt is re-run`, `a gate its run does not show cancelled waits` (main waited here) |
   | 5. nothing merges on a `gate` that is not green | every case above checks the answer and the writes, and the cases of 1 to 4 check the `gate` that `mitos-gate land` is asked about; `a green gate whose run was cancelled merges` with no read of the run | `a run that is not over is green`, `a cancelled run is green`, `a gate of any state is read from its run` |
-- Pins. The three action references that `checks-eval` copies from `checks` are pinned to the
-  commits their `v4` tags name today (`actions/checkout` v4.4.0, `actions/cache` v4.3.0), the
-  same pins `land.yml` uses, so the job runs the same code. The rest of `ci.yml` stays for #167.
+- Pins. The three action references that `checks-eval` copies from `checks` were pinned to the
+  commits their `v4` tags named (`actions/checkout` v4.4.0, `actions/cache` v4.3.0), the same
+  pins `land.yml` used. #167 moved the third-party pins. `checks-eval` checks out at v7.0.1
+  `3d3c42e5aac5ba805825da76410c181273ba90b1` and calls `./.github/actions/setup`. The setup
+  action and `land.yml` use cache and cache/restore v6.1.0
+  `55cc8345863c7cc4c66a329aec7e433d2d1c52a9`. `ci.yml` uploads with upload-artifact v7.0.2
+  `cf430e030ddbb5b0abf93d22962f4752f3646cd9` and downloads with download-artifact v8.0.2
+  `9000827ccba6bdab643e8b6fd33ac0654aef8333`. `land.yml` also uses create-github-app-token
+  v3.3.0 `64ab729a6294000f5aa4a4bc0b73d1f32bc45510`.
 - The test's bound. Round 1 gave each `ci-trust.test.sh` case a 60 s `timeout`, and a case that
   expected a nonzero exit took the bound's 124 for that exit, so a copy of `ci-trust.sh` that
   printed its failure and then hung passed. Round 3 fails any case that the bound cut, whatever

@@ -13,9 +13,10 @@ escalation: hint → automation → stronger model → pair → split → revisi
 
 [#168](https://github.com/kitimark/mitos/issues/168). The agreed design is the issue thread
 (rounds 1–3). #378 / PR #430 already hashes every tracked `lean-toolchain` and
-`lake-manifest.json`; this task keeps that list. #167 pins every Action to a SHA and is in
-flight, so every new `uses:` here is `actions/cache` at `0057852bfaa89a56745cba8c7296529d2fc39830`
-(`# v4.3.0`), the SHA already in land, not #167's later v6 pin.
+`lake-manifest.json`; this task keeps that list. #168 first landed every new cache and
+cache/restore `uses:` at `0057852bfaa89a56745cba8c7296529d2fc39830` (`# v4.3.0`). #167,
+rebased after #729, moved those lines to v6.1.0
+`55cc8345863c7cc4c66a329aec7e433d2d1c52a9` (`# v6.1.0`).
 
 ## Design
 
@@ -36,7 +37,7 @@ Choices, and where they leave the Nov 11 note:
 - The hash lists are #378's, not the narrower lists in the Nov 11 note. Elan hashes every tracked `lean-toolchain` outside `.lake`, plus `.github/scripts/install-elan.sh`, and has no commit suffix and no restore-keys. Lake hashes every tracked toolchain and manifest, then `-${{ github.sha }}`, and restores on the prefix that ends in `-`. A canary that rewrites a tracked toolchain misses main's lake entry.
 - Save is `inputs.cache == 'true' && inputs.save == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'`. Restore is the complement while `cache` is true. The save is `actions/cache`'s post step, so it runs after `lake build`. The same path text is on each pair.
 - `save` defaults to true. Only `checks` leaves it there. `checks-eval`, `gate-tests`, and `cheat-shard` pass `save: "false"`. The issue deferred this input to #165/#166; those jobs already run on a push to main (CI-680, CI-493), so a shard's smaller `.lake` could otherwise reserve the key. Deviation, required now.
-- Land does not call the setup action. The action also installs bubblewrap and can save. Land keeps two `actions/cache/restore` steps, the bare SHA with no version comment (LandPins matches the `uses` string), then the existing install scripts. `placementOk` still sees no step `if` in land.yml.
+- Land does not call the setup action. The action also installs bubblewrap and can save. Land keeps two `actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0` steps. LandPins matches the `uses` value with the comment stripped, then the existing install scripts. `placementOk` still sees no step `if` in land.yml.
 - The workflow `rm -rf .lake/cheats .lake/mutants` with `if: always()` stays immediately after the action in the four CI jobs and in nightly `full`. The action does the same `rm` with `if: always()`, so canary (no workflow `rm`) is covered and a failed cache step still deletes the logs. Duplicate `rm` is intentional.
 - Nightly is not edited. `full` and canary call the action with `save` at its default; their event is `schedule` or `workflow_dispatch`, so the action restores and does not save. `diff` already passes `cache: "false"`. Setting nightly `full` to `cache: "false"` is left to that workflow's owner.
 - The bubblewrap `.deb` step stays `actions/cache` (save on a miss). Its key is the pin, not a per-commit Lean key. It is now on the same SHA. The block scanner ignores that key. The action parser still refuses a `restore-keys` input on it, in any letter case, because it is not a lake step.
