@@ -233,6 +233,39 @@ class LocalGitTest(unittest.TestCase):
         self.assertEqual(self.run_git(*repo, "symbolic-ref", pin), "refs/heads/main")
         self.assertEqual(self.local.tip("main"), self.target)
 
+    def test_pin_creation_locks_the_slot_during_the_vacancy_check(self):
+        pin = f"refs/land/replay/{SLOT}"
+        attempted = []
+
+        def contend(args, *positional, **options):
+            if args[1:] == ("show-ref", "--exists", pin):
+                with self.assertRaises(subprocess.CalledProcessError) as refused:
+                    self.run_git("--git-dir", self.bare, "symbolic-ref", pin, "refs/heads/missing")
+                self.assertIn("cannot lock ref", refused.exception.stderr)
+                attempted.append(pin)
+            return git_process(args, *positional, **options)
+
+        with patch("land_local_git.git_process", side_effect=contend):
+            self.local.pin(SLOT, self.first)
+        self.assertEqual(attempted, [pin])
+        self.assertEqual(self.run_git("--git-dir", self.bare, "rev-parse", pin), self.first)
+
+    def test_an_inconclusive_vacancy_check_aborts_pin_creation(self):
+        pin = f"refs/land/replay/{SLOT}"
+
+        def unreadable(args, *positional, **options):
+            if args[1:] == ("show-ref", "--exists", pin):
+                args = (self.local.git_dir, "invalid-git-command")
+            return git_process(args, *positional, **options)
+
+        with patch("land_local_git.git_process", side_effect=unreadable), self.assertRaises(GitError):
+            self.local.pin(SLOT, self.first)
+        with self.assertRaises(subprocess.CalledProcessError) as missing:
+            self.run_git("--git-dir", self.bare, "show-ref", "--exists", pin)
+        self.assertEqual(missing.exception.returncode, 2)
+        self.local.pin(SLOT, self.first)
+        self.assertEqual(self.run_git("--git-dir", self.bare, "rev-parse", pin), self.first)
+
     def test_conflict_and_already_applied_change_leave_refs_untouched(self):
         self.run_git("switch", "main")
         conflicting = self.commit("feature", "another change")

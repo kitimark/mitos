@@ -913,6 +913,30 @@ class LandWorker(unittest.TestCase):
         self.assertEqual(source.publish_calls, [])
         self.assertEqual(source.applied, [])
 
+    def test_recovery_and_withdrawal_preserve_a_dangling_replacement_pin(self):
+        source = self.source
+        self.activate()
+        source.comment(804)
+        replay = self.prepare_with_lost_response()
+        pin, = self.replay_pins()
+        bare = self.local.path
+        missing = "refs/heads/missing"
+        git(bare, "symbolic-ref", pin, missing)
+        self.local = source.git = LocalGit(bare)
+        self.assertEqual(self.wake(), "wait")
+        self.assertEqual(git(bare, "symbolic-ref", "--no-recurse", pin), missing)
+        source.comment(804, "/hold")
+        self.assertEqual(self.wake(), "idle")
+        self.assertIn(replay.id, source.fenced_replays)
+        self.assertEqual(git(bare, "symbolic-ref", "--no-recurse", pin), missing)
+        with self.assertRaises(subprocess.CalledProcessError) as absent:
+            git(bare, "show-ref", "--exists", missing)
+        self.assertEqual(absent.exception.returncode, 2)
+        self.assertEqual(self.local.tip(replay.ref), replay.before)
+        self.assertEqual(self.local.tip("main"), replay.base)
+        self.assertEqual(source.publish_calls, [])
+        self.assertEqual(source.submit_calls, [])
+
     def test_missing_prepared_candidate_needs_a_fence_before_replacement(self):
         source = self.source
         self.activate()
