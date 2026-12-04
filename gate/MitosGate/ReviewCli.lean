@@ -55,7 +55,7 @@ private def publication (j : Json) : Except String Publication := do
     throw "invalid publication"
   return p
 
-private def readBody (body : String) : Except String Publication := do
+def readBody (body : String) : Except String Publication := do
   let [fence, data, "~~~", "", "---", _] := body.splitOn "\n" | throw "invalid review fence"
   let p ← publication (← Json.parse data)
   unless fence == "~~~mitos-review" && body == p.body do throw "noncanonical publication"
@@ -118,7 +118,7 @@ structure Receipt where
 
 private def receiptPrefix := "mitos/review/v1/"
 
-private def createdOk (stamp : Speech.Stamp) : Bool :=
+def createdOk (stamp : Speech.Stamp) : Bool :=
   let year := stamp / 10000000000
   let month := stamp / 100000000 % 100
   let day := stamp / 1000000 % 100

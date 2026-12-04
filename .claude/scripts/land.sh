@@ -12,6 +12,11 @@
 # An error prints one `land:` line on standard error and exits 2.
 set -u
 
+if [ "${1:-}" = queue ]; then
+  shift
+  exec python3 -I "$(dirname -- "${BASH_SOURCE[0]}")/land-queue.py" "$@"
+fi
+
 say() { printf 'land: %s\n' "$1" >&2; }
 die() { say "$1"; exit 2; }
 pr=${1:-}
