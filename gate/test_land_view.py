@@ -128,6 +128,7 @@ class QueueView(unittest.TestCase):
         self.response(f"{API}/issues/{number}/comments?per_page=100", [comments], paged=True)
         self.response(f"{API}/pulls/{number}/reviews?per_page=100",
                       [reviews if reviews is not None else [review(number)]], paged=True)
+        self.response(f"{API}/pulls/{number}/comments?per_page=100", [[]], paged=True)
         self.add_ci(number, ci)
         return p
 
@@ -286,7 +287,7 @@ class QueueView(unittest.TestCase):
         self.add_pull(47, [issue_comment(47, 47, 47, "/land")],
                       reviews=[dict(review(47), performed_via_github_app={"id": 5, "slug": "reviewer-app"})])
         sources[47] = ("pullrequestreview-1047", "app-attributed")
-        self.add_pull(48, [issue_comment(48, 48, 48, "/land"), issue_comment(48, 49, 49, "/land")],
+        self.add_pull(48, [issue_comment(48, 48, 48, "/land")],
                       reviews=[dict(review(48), submitted_at=at(48))])
         mismatched = publication(4, 2, sha(49), "pass", reviewer="declared-reviewer",
                                  user=REVIEWER, pr=49)["comment"]
@@ -311,6 +312,128 @@ class QueueView(unittest.TestCase):
         self.assertIn("cannot establish the actual reviewer", self.row(out, 49))
         self.assertIn("app-attributed owner command", self.row(out, 50))
         self.assertIn("ambiguous owner command order or identity", self.row(out, 51))
+
+    def test_owner_speech_retires_the_place_and_a_fresh_request_rejoins_after_its_peer(self):
+        def request(n, ident, second):
+            return issue_comment(n, ident, second, "/land")
+
+        def inline(n, review_id, authored, updated):
+            return {"id": 8000 + n, "pull_request_review_id": review_id, "user": OWNER,
+                    "body": "Please fix this before merging.", "created_at": at(authored),
+                    "updated_at": at(updated), "pull_request_url": f"https://api.github.com/{API}/pulls/{n}"}
+
+        self.add_pull(8, [request(8, 10, 10), issue_comment(8, 15, 15, "Do not merge this yet"),
+                          request(8, 35, 35)])
+        self.add_pull(9, [request(9, 20, 20)])
+        self.add_pull(10, [request(10, 11, 11), issue_comment(10, 16, 16, "Do not merge this yet")])
+        for n, fresh in [(11, False), (12, True)]:
+            parent = dict(review(n, "COMMENTED"), user=OWNER, submitted_at=at(21), id=7000 + n)
+            commands = [request(n, n + 1, n + 1)]
+            if fresh:
+                commands.append(request(n, 40, 40))
+            self.add_pull(n, commands, reviews=[review(n), parent])
+            self.response(f"{API}/pulls/{n}/comments?per_page=100", [[], [inline(n, parent["id"], 5, 7)]],
+                          paged=True)
+        summary = dict(review(13, "COMMENTED"), id=7013, user=OWNER, submitted_at=at(22),
+                       body="Do not merge this yet")
+        self.add_pull(13, [request(13, 14, 14)], reviews=[review(13), summary])
+        self.add_pull(14, [request(14, 17, 17), request(14, 43, 43)],
+                      reviews=[review(14), dict(summary, id=7014, updated_at=at(23),
+                                                pull_request_url=review(14)["pull_request_url"])])
+        self.add_pull(15, [request(15, 18, 18)], reviews=[review(15)])
+        self.response(f"{API}/pulls/15/comments?per_page=100", [[inline(15, 9900, 5, 7)]], paged=True)
+        self.add_pull(16, [request(16, 19, 19), request(16, 41, 41)],
+                      reviews=[review(16), dict(review(16, "COMMENTED"), id=7016, user=OWNER,
+                                                submitted_at=at(22), body="Wait")])
+        out = self.collect()
+        self.assertEqual(re.findall(r"^request #(\d+)\b", out, re.MULTILINE), ["9", "8", "12", "14"], out)
+        for n, ident in [(8, 35), (12, 40), (14, 43)]:
+            self.assertIn(f"issuecomment-{ident}", self.row(out, n))
+        for n, reason in [(10, "later owner comment"), (11, "discussion_r8011"),
+                          (13, "pullrequestreview-7013"), (15, "no visible parent review"),
+                          (16, "unknown edit time")]:
+            self.assertIn(reason, self.row(out, n))
+        self.assertEqual((self.root / "calls").read_text().splitlines().count(
+            f"{API}/pulls/11/comments?per_page=100"), 2)
+
+    def test_positive_reviews_bind_at_the_request_and_later_objections_still_apply(self):
+        external = dict(REVIEWER, login="second-reviewer", id=232)
+        for n, second, state in [(8, 25, "APPROVED"), (9, 15, "APPROVED"), (10, 25, "CHANGES_REQUESTED")]:
+            second_review = dict(review(n, state), user=external, id=2000 + n, submitted_at=at(second))
+            self.add_pull(n, [issue_comment(n, 20 + n, 20, "/land")], reviews=[review(n), second_review])
+        self.add_pull(11, [issue_comment(11, 9, 9, "/land")], reviews=[dict(review(11), user=OWNER)], user=OWNER)
+        self.add_pull(12, [issue_comment(12, 10, 10, "/land")],
+                      reviews=[dict(review(12, "COMMENTED"), user=OWNER, body="Reviewed")], user=OWNER)
+        self.add_pull(13, [issue_comment(13, 11, 11, "/land")],
+                      reviews=[dict(review(13), user=dict(REVIEWER, type="Bot"))], user=OWNER)
+        later_shared = dict(review(14), id=2014, user=BUILDER, submitted_at=at(25))
+        self.add_pull(14, [issue_comment(14, 12, 12, "/land")], reviews=[review(14), later_shared])
+        self.add_pull(15, [issue_comment(15, 13, 13, "/land"), issue_comment(15, 45, 45, "/land")],
+                      reviews=[review(15), dict(review(15), id=2015, user=external, submitted_at=at(25))])
+        self.add_pull(16, [issue_comment(16, 14, 14, "/land"), issue_comment(16, 17, 17, "/land")],
+                      reviews=[dict(review(16), submitted_at=at(14))])
+        out = self.collect()
+        self.assertEqual(re.findall(r"^request #(\d+)\b", out, re.MULTILINE), ["14", "16", "8"], out)
+        self.assertIn("issuecomment-17", self.row(out, 16))
+        self.assertIn("pullrequestreview-1008", self.row(out, 8))
+        for n, reason in [(9, "multiple exact-head"), (10, "CHANGES_REQUESTED"), (11, "shared account"),
+                          (12, "COMMENTED"), (13, "unknown or app reviewer"), (15, "multiple exact-head")]:
+            self.assertIn(reason, self.row(out, n))
+        self.assertIn("pullrequestreview-1009", self.row(out, 9))
+        self.assertIn("pullrequestreview-2009", self.row(out, 9))
+        self.assertIn("under the opener's login", self.row(out, 12))
+        for n in (11, 12, 13):
+            self.assertIn(f"https://github.com/{REPO}/pull/{n}#pullrequestreview-{1000 + n}", self.row(out, n))
+
+    def fail_gate(self, n):
+        run_id = 4000 + n
+        run = self.responses[f"{API}/actions/runs/{run_id}"]["reads"][0]
+        run["conclusion"] = "failure"
+        checks = self.responses[f"{API}/commits/{sha(n)}/check-runs?check_name=gate&filter=all&per_page=100"]
+        checks["reads"][0][0]["check_runs"][0]["conclusion"] = "failure"
+        jobs = self.responses[f"{API}/actions/runs/{run_id}/attempts/1/jobs?per_page=100"]["reads"][0][0]["jobs"]
+        for job in jobs:
+            job["conclusion"] = "failure"
+        return run
+
+    def test_conflicts_and_current_failures_leave_the_line_but_pending_ci_stays(self):
+        self.add_pull(8, [issue_comment(8, 8, 8, "/land")], mergeable=False, mergeable_state="dirty")
+        self.add_pull(9, [issue_comment(9, 9, 9, "/land")])
+        self.fail_gate(9)
+        self.add_pull(10, [issue_comment(10, 10, 10, "/land")], ci=None)
+        self.add_pull(11, [issue_comment(11, 11, 11, "/land")])
+        out = self.collect()
+        self.assertEqual(re.findall(r"^request #(\d+)\b", out, re.MULTILINE), ["10", "11"], out)
+        self.assertIn("merge conflict", self.row(out, 8))
+        self.assertIn("failed exact-head gate", self.row(out, 9))
+        self.assertIn("/runs/4009/attempts/1", self.row(out, 9))
+        self.assertIn("missing exact-head gate", self.row(out, 10))
+        self.assertIn("request #10", self.collect("--limit", "1"))
+
+    def test_a_pending_latest_run_or_attempt_suppresses_the_old_failure(self):
+        for n in (8, 9, 10):
+            self.add_pull(n, [issue_comment(n, n, n, "/land")])
+            run = self.fail_gate(n)
+            newer = dict(run, status="in_progress", conclusion=None,
+                         id=run["id"] + int(n == 9), run_attempt=1 + int(n == 8))
+            self.response(f"{API}/actions/workflows/ci.yml/runs?event=pull_request&head_sha={sha(n)}&per_page=1",
+                          {"total_count": 1, "workflow_runs": [newer]})
+        out = self.collect()
+        self.assertEqual(re.findall(r"^request #(\d+)\b", out, re.MULTILINE), ["8", "9", "10"], out)
+        for n in (8, 9, 10):
+            self.assertIn("latest PR workflow", self.row(out, n))
+            self.assertNotIn("failed", self.row(out, n))
+
+    def test_spec_route_label_must_agree_across_open_list_and_detail(self):
+        for n, listed, detail in [(8, True, False), (9, False, True), (10, True, True)]:
+            label = [{"name": "spec-approved"}]
+            p = self.add_pull(n, [issue_comment(n, n, n, "/land")], labels=label if listed else [])
+            self.response(f"{API}/pulls/{n}", dict(p, labels=label if detail else []))
+        out = self.collect()
+        self.assertNotRegex(out, r"(?m)^request #")
+        self.assertIn("spec-approved differs", self.row(out, 8))
+        self.assertIn("spec-approved differs", self.row(out, 9))
+        self.assertIn("protected or spec", self.row(out, 10))
 
     def test_unbound_required_gate_is_unknown(self):
         self.branch["protection"]["required_status_checks"]["checks"][0]["app_id"] = -1
@@ -345,6 +468,7 @@ class QueueView(unittest.TestCase):
         for endpoint, replacement in [
             (f"{API}/issues/8/comments?per_page=100", [[issue_comment(8, 9, 9, "/hold")]]),
             (f"{API}/pulls/8/reviews?per_page=100", [[review(8, "CHANGES_REQUESTED")]]),
+            (f"{API}/pulls/8/comments?per_page=100", [[], [{"id": 201, "body": "Wait"}]]),
             (f"{API}/actions/workflows/ci.yml/runs?event=pull_request&head_sha={sha(8)}&per_page=1",
              {"total_count": 0, "workflow_runs": []}),
             (f"{API}/stacks?per_page=100", [[{"number": 5, "pull_requests": [{"number": p["number"]}]}]]),

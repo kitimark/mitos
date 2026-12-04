@@ -105,8 +105,7 @@ def inventory(repo):
     return result, identity
 
 
-def talk(repo, number, kind):
-    group = "issues" if kind == "comments" else "pulls"
+def talk(repo, number, group, kind):
     return read(repo, f"{group}/{number}/{kind}?per_page=100", key="id")
 
 
@@ -127,18 +126,21 @@ def collect(repo, folder):
         save(folder, "stacks", stack_rows)
     listed, initial = inventory(repo)
     save(folder, "open", listed)
-    comments, reviews, latest = {}, {}, {}
+    conversations, latest = {}, {}
     for pr in pages(listed, "number"):
         number = pr["number"]
         if pr["state"] == "closed" or pr.get("merged") is True or pr.get("merged_at") is not None:
             continue
-        comments[number] = talk(repo, number, "comments")
-        save(folder, f"comments-{number}", comments[number])
-        bodies = [row.get("body") for row in pages(comments[number], "id")]
+        comments = talk(repo, number, "issues", "comments")
+        conversations[number, "issues", "comments"] = comments
+        save(folder, f"comments-{number}", comments)
+        bodies = [row.get("body") for row in pages(comments, "id")]
         if not any(isinstance(body, str) and ("/land" in body or "/hold" in body) for body in bodies):
             continue
-        reviews[number] = talk(repo, number, "reviews")
-        save(folder, f"reviews-{number}", reviews[number])
+        for kind, name in (("reviews", "reviews"), ("comments", "inline")):
+            records = talk(repo, number, "pulls", kind)
+            conversations[number, "pulls", kind] = records
+            save(folder, f"{name}-{number}", records)
         head = pr["head"].get("sha")
         if not isinstance(head, str) or not SHA.fullmatch(head):
             continue
@@ -157,12 +159,9 @@ def collect(repo, folder):
         if latest[number][1] is not None:
             save(folder, f"latest-ci-{number}", latest[number][1])
 
-    for number, before in comments.items():
-        if before != talk(repo, number, "comments"):
-            raise Incomplete(f"comments changed on #{number}")
-    for number, before in reviews.items():
-        if before != talk(repo, number, "reviews"):
-            raise Incomplete(f"reviews changed on #{number}")
+    for (number, group, kind), before in conversations.items():
+        if before != talk(repo, number, group, kind):
+            raise Incomplete(f"{group}/{kind} changed on #{number}")
     for number, (head, before) in latest.items():
         if before != latest_ci(repo, head):
             raise Incomplete(f"latest CI run changed on #{number}")
