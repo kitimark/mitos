@@ -2,7 +2,7 @@ name: Land lab candidate
 on:
   pull_request:
     branches: [main]
-    paths-ignore: ['lab-no-check/**']
+    paths-ignore: ['lab-no-check/probe.txt']
     types: [opened, synchronize, reopened]
 permissions:
   contents: read
@@ -25,6 +25,8 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
+          sparse-checkout: /sample.txt
+          sparse-checkout-cone-mode: false
       - name: Bind ${{ github.event.number }} ${{ github.event.pull_request.base.sha }} ${{ github.event.pull_request.head.sha }} ${{ github.workflow_sha }}
         run: test "$(git rev-parse HEAD)" = "$CANDIDATE"
       - name: Test sample.txt

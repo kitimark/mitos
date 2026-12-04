@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from land_github_api import CANARY, LAB_REPO, OWNER_ID, Lab, Refused, request
 from land_github_checks import GATE, read_checks
 from land_github_events import receive
-from land_github_replay import prepare_replay, publish_replay
+from land_github_replay import check_remote_fixture, prepare_replay, publish_replay
 from land_github_rules import verify_rules
 from land_github_veto import Held, check_command
 from land_local_git import GitError, valid_commit_id
@@ -89,6 +89,7 @@ def arm(lab, case, pr, comment, activated_at):
         raise Refused("unknown exercise")
     pull = lab.pull(pr)
     check_command(lab, pr, comment, activated_at)
+    check_remote_fixture(lab, pull, case, on_base=case != "replay")
     if case != "replay":
         ready(lab, pull, case)
     trial = Trial(lab.id, run, case, pr, comment, activated_at, pull.ref, pull.head, pull.base)
@@ -237,6 +238,7 @@ def submit(lab, trial, published=None):
         return transition(lab, trial)
     check_command(lab, trial.pr, trial.comment, trial.activated_at)
     before = target_for_submission(lab, trial)
+    check_remote_fixture(lab, before, trial.case, on_base=trial.case != "moved-base")
     marker = consume(lab, trial)
     if target_for_submission(lab, trial) != before:
         raise Refused("lab PR changed after marking this attempt")

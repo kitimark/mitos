@@ -25,7 +25,7 @@ class RulesLab:
             INVENTORY: [],
         }
         self.add(10, "branch", ["refs/heads/main"], [], [], [
-            {"type": "pull_request", "parameters": {"allowed_merge_methods": ["rebase"]}},
+            {"type": "pull_request", "parameters": {"allowed_merge_methods": ["rebase"], "required_approving_review_count": 0}},
             {"type": "required_status_checks", "parameters": {
                 "strict_required_status_checks_policy": True,
                 "required_status_checks": [{"context": "land-lab-gate", "integration_id": 15368}],
@@ -149,6 +149,16 @@ class RulesTest(unittest.TestCase):
             with self.subTest(ident=ident, rules=rules), self.assertRaises(Refused):
                 self.lab = RulesLab()
                 self.lab.data[f"rulesets/{ident}"]["rules"] = rules
+                self.verify()
+
+    def test_approval_count_is_present_and_integer_zero(self):
+        params = self.lab.data["rulesets/10"]["rules"][0]["parameters"]
+        del params["required_approving_review_count"]
+        with self.assertRaises(Refused):
+            self.verify()
+        for value in (1, -1, False, True, 0.0, None, "0", []):
+            with self.subTest(value=value), self.assertRaises(Refused):
+                params["required_approving_review_count"] = value
                 self.verify()
 
 

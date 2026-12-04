@@ -1,12 +1,85 @@
+import argparse
+import hashlib
 import os
 import re
 import subprocess
+import sys
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from land_github_api import LAB_REPO
 from land_local_git import GitError, LocalGit, branch_ref, commit_id, git
+
+
+def literal_blobs(*values):
+    return {hashlib.sha1(f"blob {len(value)}\0".encode() + value).hexdigest() for value in values}
+
+
+PROBE = "lab-no-check/probe.txt"
+TEXT = literal_blobs(b"ONE\n", b"TWO\n")
+DATA = {"sample.txt": literal_blobs(b"PASS\n", b"FAIL\n"), "fixture.txt": TEXT, "advance.txt": TEXT, PROBE: TEXT}
+
+
+def fixture_tree(git_dir, revision):
+    listing = git(git_dir, "ls-tree", "-rtz", "--full-tree", revision)
+    if not listing.endswith("\0"):
+        raise GitError("incomplete fixture tree")
+    fixed, data = {}, {}
+    probe_dir = False
+    for entry in listing[:-1].split("\0"):
+        meta, path = entry.split("\t", 1)
+        mode, kind, oid = meta.split()
+        commit_id(oid)
+        if not path.isascii() or not path.isprintable() or path in fixed or path in data:
+            raise GitError("invalid fixture path")
+        if path == "lab-no-check":
+            if (mode, kind) != ("040000", "tree") or probe_dir:
+                raise GitError("invalid missing-check directory")
+            probe_dir = True
+        elif path in DATA:
+            if (mode, kind) != ("100644", "blob") or oid not in DATA[path]:
+                raise GitError("expected a regular file containing the documented fixture data")
+            data[path] = oid
+        else:
+            if (mode, kind) not in (("100644", "blob"), ("040000", "tree")) or path.startswith("lab-no-check/"):
+                raise GitError("unexpected entry in the synthetic lab tree")
+            fixed[path] = meta
+    if "sample.txt" not in data or probe_dir != (PROBE in data):
+        raise GitError("incomplete fixture data")
+    return fixed, data
+
+
+def verify_fixture(git_dir, base, head, *, missing=False, on_base=False):
+    for revision in (base, head):
+        if git(git_dir, "cat-file", "-t", commit_id(revision)) != "commit":
+            raise GitError("fixture endpoints must be exact commit objects")
+    if git(git_dir, "rev-parse", "--is-shallow-repository") != "false":
+        raise GitError("fixture history is shallow")
+    git(git_dir, "fsck", "--strict", "--no-reflogs", "--no-dangling", base, head)
+    fork = commit_id(git(git_dir, "merge-base", "--all", base, head))
+    if on_base and fork != base:
+        raise GitError("fixture does not descend from the exact base")
+    fixed, _ = fixture_tree(git_dir, base)
+    original, initial = fixture_tree(git_dir, fork)
+    prior = initial
+    if original != fixed:
+        raise GitError("fixture fork predates trusted code changes")
+    chain = git(git_dir, "rev-list", "--reverse", "--parents", f"{fork}..{head}").splitlines()
+    parent = fork
+    for row in chain:
+        commit, *parents = row.split()
+        if parents != [parent]:
+            raise GitError("expected a linear fixture history")
+        files, data = fixture_tree(git_dir, commit_id(commit))
+        changed = {path for path in data if data[path] != prior.get(path)}
+        allowed = {PROBE} if missing else DATA.keys()
+        if files != fixed or not prior.keys() <= data.keys() or not changed or not changed <= allowed:
+            raise GitError("fixture commit changes more than approved synthetic data")
+        prior, parent = data, commit
+    if not chain or parent != head or (missing and prior.get(PROBE) == initial.get(PROBE)):
+        raise GitError("incomplete fixture commit range")
 
 
 @dataclass(frozen=True)
@@ -44,7 +117,7 @@ def _https_git(directory, operation, options, *refspecs):
         }
         command = [
             "git", "--no-replace-objects", "-C", str(directory),
-            "-c", f"core.hooksPath={os.devnull}", "-c", "http.followRedirects=false",
+            "-c", f"core.hooksPath={os.devnull}", "-c", "http.followRedirects=false", "-c", "fetch.fsckObjects=true",
             "-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential",
             operation, *options, f"https://github.com/{LAB_REPO}.git", *refspecs,
         ]
@@ -58,18 +131,32 @@ def _https_git(directory, operation, options, *refspecs):
     return result.stdout
 
 
-def prepare_replay(lab, pr, directory):
-    target, ref = _target(lab, pr)
+def fetch_objects(directory, *refspecs):
     mirror = Path(tempfile.mkdtemp(prefix="land-lab-", dir=directory)).resolve()
     git("init", "--bare", "--quiet", "--template=", mirror)
-    local = LocalGit(mirror)
     _https_git(mirror, "fetch", ["--atomic", "--no-tags", "--no-recurse-submodules", "--no-auto-maintenance"],
-               "refs/heads/main:refs/heads/main", f"{ref}:{ref}")
+               *refspecs)
+    return LocalGit(mirror)
+
+
+def check_remote_fixture(lab, pull, case, *, on_base):
+    if lab.repo != LAB_REPO:
+        raise GitError("expected the private Land lab")
+    with tempfile.TemporaryDirectory() as directory:
+        local = fetch_objects(directory, commit_id(pull.base), commit_id(pull.head))
+        verify_fixture(local.git_dir, pull.base, pull.head, missing=case == "missing", on_base=on_base)
+
+
+def prepare_replay(lab, pr, directory):
+    target, ref = _target(lab, pr)
+    local = fetch_objects(directory, "refs/heads/main:refs/heads/main", f"{ref}:{ref}")
     if local.tip("main") != target.base or local.tip(target.ref) != target.head:
         raise GitError("fetched lab head or main differs from the pull request observation")
+    verify_fixture(local.git_dir, target.base, target.head)
     candidate = local.rebase(target.head, target.base)
+    verify_fixture(local.git_dir, target.base, candidate, on_base=True)
     git(local.git_dir, "update-ref", "--no-deref", "refs/land-lab/candidate", candidate, "0" * 40)
-    return PreparedReplay(lab.id, pr, target.ref, target.head, target.base, candidate, mirror)
+    return PreparedReplay(lab.id, pr, target.ref, target.head, target.base, candidate, local.path)
 
 
 def publish_replay(lab, prepared):
@@ -93,3 +180,17 @@ def publish_replay(lab, prepared):
             or updates[0][1] != f"{candidate}:{ref}"):
         raise GitError("Git did not confirm this run updated the exact lab source")
     return True
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Check an unpublished synthetic fixture in local Git before pushing it.")
+    parser.add_argument("git_directory", type=Path)
+    parser.add_argument("base")
+    parser.add_argument("head")
+    parser.add_argument("--missing", action="store_true")
+    args = parser.parse_args()
+    try:
+        verify_fixture(f"--git-dir={args.git_directory.resolve()}", args.base, args.head, missing=args.missing)
+    except (GitError, ValueError, OSError) as error:
+        parser.exit(1, f"Fixture refused: {error}\n")
+    print(f"Verified fixture {args.head} against {args.base}")

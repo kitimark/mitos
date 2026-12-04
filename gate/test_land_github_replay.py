@@ -10,8 +10,8 @@ from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from land_github_api import LAB_REPO
-from land_github_replay import prepare_replay, publish_replay
-from land_local_git import GitError
+from land_github_replay import check_remote_fixture, prepare_replay, publish_replay, verify_fixture
+from land_local_git import GitError, LocalGit
 
 
 RUN = subprocess.run
@@ -28,11 +28,11 @@ class GitHubLabReplayTest(unittest.TestCase):
         self.work.mkdir()
         self.git("init", "--bare", "--template=", self.bare)
         self.git("init", "--template=", "-b", "main")
-        self.commit("initial")
+        self.commit("sample.txt", "PASS\n")
         self.git("branch", TOPIC)
-        self.base = self.commit("upstream")
+        self.base = self.commit("advance.txt", "ONE\n")
         self.git("switch", TOPIC)
-        self.head = self.commit("feature")
+        self.head = self.commit("fixture.txt", "ONE\n")
         self.git("push", self.bare, "main", TOPIC)
         self.lab = Mock(repo=LAB_REPO, id=42)
         self.target = SimpleNamespace(pr=6, ref=TOPIC, head=self.head, base=self.base)
@@ -48,8 +48,9 @@ class GitHubLabReplayTest(unittest.TestCase):
         return RUN(cmd, env={"PATH": os.environ["PATH"], "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull},
                    check=True, capture_output=True, text=True).stdout.strip()
 
-    def commit(self, name):
-        (self.work / name).write_text(name)
+    def commit(self, name, content=None):
+        (self.work / name).parent.mkdir(parents=True, exist_ok=True)
+        (self.work / name).write_text(name if content is None else content)
         self.git("add", "--", name)
         self.git("commit", "-m", name)
         return self.git("rev-parse", "HEAD")
@@ -87,7 +88,7 @@ class GitHubLabReplayTest(unittest.TestCase):
         self.assertEqual(self.source_head(), result.candidate)
         self.assertEqual(self.git("--git-dir", self.bare, "rev-parse", f"{source}^"), self.base)
         self.assertEqual(self.git("--git-dir", self.bare, "rev-parse", "refs/heads/main"), self.base)
-        self.assertEqual(self.git("--git-dir", self.bare, "show", f"{source}:feature"), "feature")
+        self.assertEqual(self.git("--git-dir", self.bare, "show", f"{source}:fixture.txt"), "ONE")
 
     def test_up_to_date_source_runs_no_push_and_empty_source_is_refused(self):
         self.git("rebase", "main")
@@ -172,6 +173,103 @@ class GitHubLabReplayTest(unittest.TestCase):
             publish_replay(self.lab, result)
         self.assertEqual(len(self.calls), 1)
         self.assertEqual(self.source_head(), self.head)
+
+    def test_local_preflight_refuses_paths_modes_renames_and_unsafe_intermediate_commits(self):
+        directory = f"--git-dir={self.work / '.git'}"
+        for name in ("gate/land_github_lab.py", ".github/workflows/extra.yml", "labs/land/candidate.yml",
+                     ".gitattributes", "example.sh", "lab-no-check/tool.py", "fixture.txt.bak", "FIXTURE.TXT"):
+            with self.subTest(path=name):
+                self.git("reset", "--hard", self.head)
+                bad = self.commit(name, "ONE\n")
+                with self.assertRaises(GitError):
+                    verify_fixture(directory, self.base, bad)
+                self.git("rm", "--", name)
+                self.git("commit", "-m", "remove extra file")
+                changed_back = self.commit("fixture.txt", "TWO\n")
+                with self.assertRaises(GitError):
+                    verify_fixture(directory, self.base, changed_back)
+        for change in ("executable", "symlink", "gitlink", "rename", "delete", "other content"):
+            with self.subTest(change=change):
+                self.git("reset", "--hard", self.head)
+                if change == "executable":
+                    self.git("update-index", "--chmod=+x", "fixture.txt")
+                elif change == "symlink":
+                    (self.work / "fixture.txt").unlink()
+                    (self.work / "fixture.txt").symlink_to("sample.txt")
+                    self.git("add", "fixture.txt")
+                elif change == "gitlink":
+                    self.git("update-index", "--cacheinfo", f"160000,{self.head},fixture.txt")
+                elif change == "rename":
+                    self.git("mv", "fixture.txt", "advance.txt")
+                elif change == "delete":
+                    self.git("rm", "fixture.txt")
+                else:
+                    (self.work / "fixture.txt").write_text("UNAPPROVED\n")
+                    self.git("add", "fixture.txt")
+                self.git("commit", "-m", change)
+                with self.assertRaises(GitError):
+                    verify_fixture(directory, self.base, self.git("rev-parse", "HEAD"))
+
+    def test_missing_requires_only_the_exact_probe_and_uses_pinned_objects(self):
+        self.git("switch", "main")
+        probe = self.commit("lab-no-check/probe.txt", "ONE\n")
+        self.git("push", self.bare, f"{probe}:refs/heads/land-lab/missing")
+        pull = SimpleNamespace(base=self.base, head=probe)
+        check_remote_fixture(self.lab, pull, "missing", on_base=True)
+        self.assertEqual(self.calls[-1][-2:], [self.base, probe])
+        script = Path(__file__).with_name("land_github_replay.py")
+        command = [sys.executable, "-IB", str(script), str(self.work / ".git"), self.base, probe, "--missing"]
+        self.assertIn(probe, RUN(command, check=True, capture_output=True, text=True).stdout)
+        wrong = self.commit("fixture.txt", "TWO\n")
+        self.git("push", self.bare, f"{wrong}:refs/heads/land-lab/mixed")
+        with self.assertRaises(GitError):
+            check_remote_fixture(self.lab, SimpleNamespace(base=self.base, head=wrong), "missing", on_base=True)
+        with self.assertRaises(GitError):
+            verify_fixture(f"--git-dir={self.work / '.git'}", self.base, self.head, on_base=True)
+        with self.assertRaises(GitError):
+            check_remote_fixture(self.lab, SimpleNamespace(base=self.base, head="a" * 40), "green", on_base=True)
+
+    def test_local_git_never_receives_provider_credentials(self):
+        with patch("subprocess.Popen", wraps=subprocess.Popen) as processes:
+            prepared = prepare_replay(self.lab, 6, self.root)
+            self.assertTrue(publish_replay(self.lab, prepared))
+        credentialed = [c.args[0] for c in processes.call_args_list if "GH_TOKEN" in c.kwargs.get("env", {})]
+        self.assertEqual(len(credentialed), 2)
+        for command, operation in zip(credentialed, ("fetch", "push")):
+            self.assertIn(operation, command)
+            self.assertIn("core.hooksPath=" + os.devnull, command)
+            self.assertIn("--no-recurse-submodules" if operation == "fetch" else "--recurse-submodules=no", command)
+            self.assertIn(str(prepared.directory), command)
+
+    def test_unsafe_original_never_reaches_rebase(self):
+        unsafe = self.commit("gate/unexpected.py", "ONE\n")
+        self.git("push", self.bare, TOPIC)
+        self.target.head = unsafe
+        with patch.object(LocalGit, "rebase") as rebase, self.assertRaises(GitError):
+            prepare_replay(self.lab, 6, self.root)
+        rebase.assert_not_called()
+        self.assertFalse(any("push" in cmd for cmd in self.calls))
+
+    def test_candidate_is_checked_after_rebase_before_publication(self):
+        self.git("switch", "main")
+        unexpected = self.commit("gate/unexpected.py", "ONE\n")
+        def candidate(local, head, base):
+            self.git("--git-dir", local.path, "fetch", self.work.as_uri(), unexpected)
+            return unexpected
+        with patch.object(LocalGit, "rebase", candidate), self.assertRaises(GitError):
+            prepare_replay(self.lab, 6, self.root)
+        self.assertFalse(any("push" in cmd for cmd in self.calls))
+
+    def test_incomplete_blob_and_shallow_local_history_fail_closed(self):
+        shallow = self.root / "shallow"
+        self.git("clone", "--depth=1", "-b", TOPIC, self.bare.as_uri(), shallow)
+        directory = f"--git-dir={shallow / '.git'}"
+        with self.assertRaises(GitError):
+            verify_fixture(directory, self.head, self.head)
+        oid = self.git("rev-parse", self.head + ":fixture.txt")
+        (self.work / ".git/objects" / oid[:2] / oid[2:]).unlink()
+        with self.assertRaises(GitError):
+            verify_fixture(f"--git-dir={self.work / '.git'}", self.base, self.head)
 
     def test_missing_credential_cannot_fall_back_to_a_saved_login(self):
         with patch.dict(os.environ, {"GH_TOKEN": ""}), self.assertRaises(GitError):

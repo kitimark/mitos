@@ -41,6 +41,8 @@ def classify(ruleset, source_app_id):
         methods = pr.get("allowed_merge_methods") if isinstance(pr, dict) else None
         check(isinstance(methods, list) and "rebase" in methods and
               all(m in ("merge", "squash", "rebase") for m in methods), "main must permit rebase merges")
+        reviews = pr.get("required_approving_review_count")
+        check(type(reviews) is int and reviews == 0, "lab main must require exactly zero approving reviews")
         params = rules["required_status_checks"].get("parameters")
         checks = params.get("required_status_checks") if isinstance(params, dict) else None
         check(checks == [GATE] and positive_id(checks[0]["integration_id"])

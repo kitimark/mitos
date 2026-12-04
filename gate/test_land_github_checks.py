@@ -69,7 +69,7 @@ class CandidateChecks(unittest.TestCase):
         self.assertEqual(self.read(responses).result, "pending")
 
     def test_filtered_workflow_and_checks_from_an_older_main_tip_wait(self):
-        self.assertIn("    paths-ignore: ['lab-no-check/**']", TEMPLATE.read_text().split("permissions:", 1)[0])
+        self.assertIn("    paths-ignore: ['lab-no-check/probe.txt']", TEMPLATE.read_text().split("permissions:", 1)[0])
         responses = evidence()
         responses[RUNS] = {"total_count": 0, "workflow_runs": []}
         missing = self.read(responses)

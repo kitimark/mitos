@@ -21,6 +21,8 @@ This exercise gives the owner a way to observe GitHub accept or refuse a specifi
    | Merge | Contents write, Pull requests read, Issues read, Actions read, Checks read | `LAND_MERGE_APP_KEY` in `land-lab-submit` |
    | Auditor | Administration read by default, or the separate full-visibility setup below | `LAND_AUDIT_APP_KEY` in each of those environments |
 
+   Before adding any keys, the owner must verify each of the Source, Merge and Auditor installations independently. In personal **Settings → Applications → Installed GitHub Apps → Configure**, confirm the installed App ID, **Only select repositories**, and the private lab as the sole selected repository. Use dedicated private Apps with no other installations. Record the three installation IDs with the lab ID. The workflow deliberately requests tokens narrowed to one repository. Reading a narrowed token’s repository list proves only that token’s scope and cannot prove the installation’s full access. [Review installed Apps](https://docs.github.com/en/apps/using-github-apps/reviewing-and-modifying-installed-github-apps) · [Installation token scope](https://docs.github.com/en/rest/apps/apps#create-an-installation-access-token-for-an-app)
+
 5. In **Settings → Environments**, create `land-lab-source` and `land-lab-submit`. For **each**, choose **Selected branches and tags** and add exactly one **Branch** entry, the literal `main`. Configure these restrictions before adding the environment secrets above. Use GitHub-hosted runners. A deployment reviewer is optional. If the plan supports reviewers and you choose `kitimark`, allow self-review so the owner can approve the owner's dispatch. Private environment reviewers have separate plan requirements. [Deployment protection rules](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments)
 6. Set repository Actions variables `LAND_REPOSITORY_ID` to the verified lab ID, `LAND_OWNER_ID` to `31288625`, and `LAND_SOURCE_APP_ID`, `LAND_MERGE_APP_ID`, `LAND_AUDIT_APP_ID` to the corresponding App IDs. Set `LAND_ACTIVATED_AT` to a fresh UTC timestamp, for example the output of `date -u +%Y-%m-%dT%H:%M:%SZ`. Keep its value fixed for the exercise. Only original commands created **strictly after** that instant qualify.
 7. Configure the following three rulesets under **Settings → Rules → Rulesets** in the lab. All three must be **Active** and owned by this repository. The auditor expects exactly these three. Names are free.
@@ -31,13 +33,30 @@ This exercise gives the owner a way to observe GitHub accept or refuse a specifi
    | Branch | Include **All branches** (`~ALL`), exclude only literal `refs/heads/main` | Restrict updates. Disable fetch-and-merge exceptions. | Only the Source App, **Always allow** |
    | Tag | Include pattern `refs/tags/land-lab-attempt/*`, exclude none | Restrict updates and restrict deletions. Permit tag creation. | Empty |
 
-   The table uses REST ref names. In the UI enter branch name `main` and tag pattern `land-lab-attempt/*` where GitHub supplies the prefix. If the status-check picker needs a recent run, first open a synthetic passing PR against lab main and let the candidate workflow run. Finish all three rulesets before dispatching an exercise.
+   The table uses REST ref names. In the UI enter branch name `main` and tag pattern `land-lab-attempt/*` where GitHub supplies the prefix. If the status-check picker needs a recent run, first follow the local fixture check below and open a synthetic passing PR against lab main and let the candidate workflow run. Finish all three rulesets before dispatching an exercise.
 
    Leave `LAND_AUDIT_FULL_VISIBILITY` unset for an Administration-read audit. GitHub documents that the ruleset detail conceals `bypass_actors` unless the caller can write the ruleset. A missing actor list stops the run before it mints a writer token. If the owner elects to grant full visibility, grant **only the separate Auditor App** Administration write on this single lab installation, approve the changed installation permissions and set the lab variable `LAND_AUDIT_FULL_VISIBILITY=true`. That token can administer the lab. The audit uses only GET and the auditor has no Contents write or ruleset bypass. A hidden list still blocks the exercise. Save the three IDs reported as `main`, `non_main` and `marker_tags`. [GitHub ruleset detail and visibility](https://docs.github.com/en/rest/repos/rules#get-a-repository-ruleset)
 
 ## Run the owner's native command
 
-Create an open, ready-for-review, unstacked lab PR against `main` from a branch in the same repository named `land-lab/<case-name>`. Use lowercase ASCII letters, digits and hyphens, starting with a letter or digit. For most cases keep `sample.txt` equal to `PASS` plus a newline and add a uniquely named plain-text file. Create the source at its final fixture commit in a single initial push. The active non-main rule restricts later updates to the Source App.
+Create an open, ready-for-review, unstacked lab PR against `main` from a branch in the same repository named `land-lab/<case-name>`. Use lowercase ASCII letters, digits and hyphens, starting with a letter or digit. Start from the reviewed lab seed and keep source creation under the owner’s control. Each fixture commit may add or update only regular, non-executable files at these literal paths. Each value below ends in a single newline.
+
+| Destination | Permitted contents | Use |
+| --- | --- | --- |
+| `sample.txt` | `PASS` or `FAIL` | The gate reads the Git blob as data |
+| `fixture.txt` | `ONE` or `TWO` | Ordinary subject PR |
+| `advance.txt` | `ONE` or `TWO` | Independent PR to advance main |
+| `lab-no-check/probe.txt` | `ONE` or `TWO` | Sole changed path for the missing-check trial |
+
+Choose the other permitted value when a file is already present. Before publishing **any** fixture branch, including an independent main-advance PR, run this from the local lab clone using the validator in the reviewed Mitos checkout. Set `MITOS_CHECKOUT` to the absolute path of that reviewed checkout and fetch lab main first. Give the validator the exact two commit IDs and publish only the verified source SHA. Append `--missing` for the missing-check trial.
+
+```sh
+base=$(git rev-parse refs/remotes/origin/main)
+head=$(git rev-parse HEAD)
+python3 -IB "$MITOS_CHECKOUT/gate/land_github_replay.py" "$(git rev-parse --absolute-git-dir)" "$base" "$head"
+```
+
+This local check matters at the first push because GitHub can start a PR workflow before Land sees the PR. Only validated synthetic fixtures belong in this private lab. Land repeats the full-object check at arming, before local replay, on the locally rebased tree, and on the exact SHA it will submit. An unreadable object, unexpected mode or path, rename, deletion, or intermediate commit changing trusted code stops the exercise. The missing-check trial also requires a net change to its one filtered file. Credentialed jobs load scripts from the main workflow SHA. The candidate test reads `sample.txt` with Git and compares its bytes. Create the source at its final verified commit in a single initial push. The active non-main rule restricts later updates to the Source App.
 
 For the primary `replay` test, first make the fixture stale as described below. In the lab's repository Actions variables set `LAND_NATIVE_PR` to **one** fixture PR number, `LAND_NATIVE_HEAD` to its expected original 40-character source SHA, and `LAND_NATIVE_BASE` to the current lab-main SHA. Get the values independently from the PR and main ref. Record them before posting the command.
 

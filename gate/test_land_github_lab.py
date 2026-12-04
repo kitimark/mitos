@@ -17,7 +17,9 @@ import test_land_github_events as events
 import test_land_github_veto as notes
 from land_github_api import CANARY, LAB_REPO, OWNER_ID, Lab, Refused
 from land_github_events import receive
-from test_land_worker import git, make_repository
+from land_github_replay import check_remote_fixture
+from land_local_git import GitError, LocalGit
+from test_land_worker import git
 
 PR, ID, START = ci.PULL.pr, 81, notes.START
 ROOT = f"repos/{LAB_REPO}"
@@ -61,6 +63,7 @@ class LabExercise(unittest.TestCase):
         self.reads.update(ci.evidence())
         self.get = self.enterContext(patch("land_github_api.request", side_effect=self.http_get))
         self.writes = self.enterContext(patch("land_github_lab.request"))
+        self.fixture_check = self.enterContext(patch.object(worker, "check_remote_fixture"))
 
     def http_get(self, method, endpoint, body=None):
         self.assertEqual((method, body), ("GET", None))
@@ -332,10 +335,37 @@ class LabExercise(unittest.TestCase):
         return env, event
 
     def local_source(self):
-        local = make_repository(self.root)
-        head = local.tip("spec/653-derivations-key-injon")
-        base = local.tip("main")
-        git(local.path, "update-ref", "refs/heads/" + ci.PULL.ref, head)
+        work = self.root / "work"
+        work.mkdir()
+        git(work, "init", "-qb", "main")
+        git(work, "config", "user.name", "Lab")
+        git(work, "config", "user.email", "lab@example.invalid")
+
+        def commit(path, content):
+            (work / path).write_text(content + "\n")
+            git(work, "add", path)
+            git(work, "commit", "-qm", path)
+            return git(work, "rev-parse", "HEAD")
+
+        start = commit("sample.txt", "PASS")
+        base = commit("advance.txt", "ONE")
+        for ref, path, content in (("one", "fixture.txt", "ONE"), ("two", "advance.txt", "TWO")):
+            git(work, "switch", "-c", ref, base)
+            commit(path, content)
+        git(work, "switch", "-c", ci.PULL.ref, start)
+        head = commit("fixture.txt", "ONE")
+        bare = self.root / "lab.git"
+        git(work, "clone", "--bare", ".", str(bare))
+        local = LocalGit(bare)
+
+        def verify(lab, pull, case, *, on_base):
+            def fetch(directory, operation, options, *refs):
+                self.assertEqual(operation, "fetch")
+                return git(directory, operation, *options, local.path.as_uri(), *refs)
+            with patch("land_github_replay._https_git", side_effect=fetch):
+                check_remote_fixture(lab, pull, case, on_base=on_base)
+
+        self.fixture_check.side_effect = verify
         self.pull["head"]["sha"], self.pull["base"]["sha"] = head, base
         self.reads["git/ref/heads/" + ci.PULL.ref] = branch(ci.PULL.ref, head)
         self.reads["git/ref/heads/main"] = branch("main", base)
@@ -512,6 +542,20 @@ class LabExercise(unittest.TestCase):
             call("POST", ROOT + "/git/refs", {"ref": TAG, "sha": candidate}),
             call("PUT", f"{ROOT}/pulls/{PR}/merge", {"sha": candidate, "merge_method": "rebase"})])
         self.assertEqual(local.tip("main"), base)
+        self.assertEqual([(c.args[1].base, c.args[1].head, c.kwargs["on_base"])
+                          for c in self.fixture_check.call_args_list], [(base, original, False), (base, candidate, True)])
+
+    def test_fixture_refusal_stops_arming_and_independently_stops_exact_submit(self):
+        self.fixture_check.side_effect = GitError("unapproved tree")
+        with self.assertRaises(GitError):
+            self.arm("green")
+        self.fixture_check.side_effect = None
+        trial = self.arm("green")
+        self.fixture_check.side_effect = GitError("unreadable fixture objects")
+        with self.assertRaises(GitError):
+            worker.submit(self.lab, trial)
+        self.fixture_check.assert_called_with(self.lab, ci.PULL, "green", on_base=True)
+        self.writes.assert_not_called()
 
     def test_native_trigger_requires_exact_owner_event_and_prearmed_pr_head_and_base(self):
         env, event = self.native_event()
