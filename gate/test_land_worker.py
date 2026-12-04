@@ -1,3 +1,4 @@
+import fcntl
 import os
 import subprocess
 import sys
@@ -87,7 +88,12 @@ class Authority:
         return ident
 
     def change(self, n, **fields):
-        self.pulls[n] = replace(self.pulls[n], **fields)
+        pull = self.pulls[n]
+        for field in ("source_repo", "ref", "target", "open", "draft", "stacked"):
+            if field in fields and fields[field] != getattr(pull, field):
+                fields["lifecycle"] = pull.lifecycle + 1
+                break
+        self.pulls[n] = replace(pull, **fields)
         self.revision += 1
 
     def check(self, n, **fields):
@@ -113,19 +119,20 @@ class Authority:
 
     def rebase_merge(self, snapshot, offer):
         self.submit_calls.append(offer)
-        if offer in self.applied or offer in self.fenced:
+        if offer in self.applied or offer in self.fenced or offer in self.unknown:
             return self.receipt(offer)
         if self.before_submit:
             self.before_submit()
         if self.snapshot() != snapshot:
-            return Receipt(offer, False)
+            return self.receipt(offer)
         p = self.pulls[offer.pr]
         if (p.open, p.target, p.ref, self.main, p.head) != (True, "main", offer.ref, offer.base,
                                                           offer.candidate):
-            return Receipt(offer, False)
-        if (p.checks != Checks(p.pr, offer.base, offer.candidate, offer.candidate, True)
+            return self.receipt(offer)
+        if (p.checks is None or p.checks.passed is not True
+                or p.checks != Checks(p.pr, offer.base, offer.candidate, offer.candidate, True)
                 or self.git.tip(p.ref) != offer.candidate or self.git.tip("main") != offer.base):
-            return Receipt(offer, False)
+            return self.receipt(offer)
         if self.uncertain_submit:
             self.unknown.add(offer)
             raise TimeoutError
@@ -207,13 +214,31 @@ class LandWorker(unittest.TestCase):
                 self.wake()
                 setattr(source, field, original)
                 self.assertEqual(source.submit_calls, [])
+        view = source.snapshot()
+        for field in ("comments", "pulls"):
+            items = getattr(view, field)
+            duplicate = replace(view, **{field: items + (items[0],)})
+            with self.subTest(field=field), patch.object(source, "snapshot", return_value=duplicate):
+                self.wake()
+                self.assertEqual(source.publish_calls, [])
+                self.assertEqual(source.submit_calls, [])
         self.wake()
         self.assertEqual([o.pr for o in source.applied], [1])
+
+    def test_missing_attribution_on_a_possible_hold_waits_for_complete_evidence(self):
+        source = self.source
+        self.activate()
+        source.comment(1)
+        source.check(1)
+        source.comment(1, "/hold", native=None)
+        self.wake()
+        self.assertEqual(source.submit_calls, [])
 
     def test_creation_evidence_must_identify_current_source_and_lifecycle(self):
         source = self.source
         self.activate()
-        for wrong in ({"generation": 0}, {"lifecycle": 0}, {"head": source.pulls[2].head},
+        for wrong in ({"generation": None}, {"lifecycle": None}, {"generation": 0},
+                      {"lifecycle": 0}, {"head": source.pulls[2].head},
                       {"ref": "two"}):
             source.comment(1, **wrong)
         source.check(1)
@@ -260,7 +285,7 @@ class LandWorker(unittest.TestCase):
         source.comment(1)
         wrong = source.pulls[2].head
         for changes in ({"pr": 2}, {"head": wrong}, {"checkout": wrong}, {"base": wrong},
-                        {"passed": False}):
+                        {"passed": False}, {"passed": 1}):
             with self.subTest(changes=changes):
                 source.check(1, **changes)
                 self.wake()
@@ -268,6 +293,24 @@ class LandWorker(unittest.TestCase):
         source.check(1)
         self.wake()
         self.assertEqual(len(source.applied), 1)
+
+    def test_observation_must_agree_with_both_local_refs_before_merge(self):
+        source = self.source
+        self.activate()
+        source.comment(1)
+        actual_main = source.main
+        source.main = source.pulls[2].head
+        source.check(1)
+        self.wake()
+        self.assertEqual(source.publish_calls, [])
+        self.assertEqual(source.submit_calls, [])
+        source.main = actual_main
+        source.check(1)
+        p = source.pulls[1]
+        self.local.publish(p.ref, p.head, source.pulls[2].head)
+        self.wake()
+        self.assertEqual(source.publish_calls, [])
+        self.assertEqual(source.submit_calls, [])
 
     def test_foreign_push_away_and_back_needs_new_enrollment(self):
         source = self.source
@@ -282,6 +325,25 @@ class LandWorker(unittest.TestCase):
         source.check(1)
         self.wake()
         self.assertEqual(source.submit_calls, [])
+        fresh = source.comment(1)
+        self.wake()
+        self.assertEqual([o.command for o in source.applied], [fresh])
+
+    def test_lifecycle_round_trips_need_a_fresh_command_even_on_the_same_head(self):
+        source = self.source
+        self.activate()
+        initial = source.pulls[1]
+        for field, temporary in (("target", "release"), ("open", False), ("draft", True),
+                                 ("stacked", True), ("source_repo", REPO + 1), ("ref", "two")):
+            with self.subTest(field=field):
+                source.change(1, checks=None)
+                source.comment(1)
+                self.wake()
+                source.change(1, **{field: temporary})
+                source.change(1, **{field: getattr(initial, field)})
+                source.check(1)
+                self.wake()
+                self.assertEqual(source.submit_calls, [])
         fresh = source.comment(1)
         self.wake()
         self.assertEqual([o.command for o in source.applied], [fresh])
@@ -311,7 +373,7 @@ class LandWorker(unittest.TestCase):
                     if field == "hold":
                         source.comment(1, "/hold")
                     elif field == "target":
-                        source.change(1, target="release", lifecycle=2)
+                        source.change(1, target="release")
                     elif field == "checkout":
                         source.check(1, checkout=source.pulls[2].head)
                     else:
@@ -323,16 +385,21 @@ class LandWorker(unittest.TestCase):
                 self.assertEqual(len(source.submit_calls), 1)
                 self.assertEqual(source.applied, [])
                 self.assertEqual(source.submit_calls[0].candidate, source.pulls[1].head)
+                self.assertIn(source.submit_calls[0], source.fenced)
 
-    def test_non_main_target_at_observation_never_submits(self):
-        source = self.source
-        self.activate()
-        source.change(1, target="release", lifecycle=2)
-        source.comment(1)
-        source.check(1)
-        self.wake()
-        self.assertEqual(source.publish_calls, [])
-        self.assertEqual(source.submit_calls, [])
+    def test_out_of_scope_pr_never_publishes_or_submits(self):
+        for field, value in (("target", "release"), ("open", False), ("draft", True),
+                             ("stacked", True), ("source_repo", REPO + 1)):
+            with self.subTest(field=field):
+                self.journal = self.root / (field + ".db")
+                source = self.source = Authority(self.local)
+                self.activate()
+                source.change(1, **{field: value})
+                source.comment(1)
+                source.check(1)
+                self.wake()
+                self.assertEqual(source.publish_calls, [])
+                self.assertEqual(source.submit_calls, [])
 
     def test_lost_leased_update_and_merge_responses_recover_without_duplicate_effects(self):
         source = self.source
@@ -359,13 +426,48 @@ class LandWorker(unittest.TestCase):
         source.comment(804)
         source.drop_publish_response = True
         self.wake()
-        source.change(804, replay_id=None)
-        source.check(804)
-        self.wake()
-        self.assertEqual(source.submit_calls, [])
+        applied = source.pulls[804]
+        for fields in ({"replay_id": None}, {"replay_id": applied.replay_id,
+                                             "generation": applied.generation + 1}):
+            source.change(804, **fields)
+            source.check(804)
+            self.wake()
+            self.assertEqual(source.submit_calls, [])
         fresh = source.comment(804)
         self.wake()
         self.assertEqual([o.command for o in source.applied], [fresh])
+
+    def test_prepared_replay_is_rebuilt_when_main_advances_before_publication(self):
+        source = self.source
+        self.activate()
+        source.comment(804)
+        with patch.object(source, "publish", side_effect=TimeoutError) as interrupted:
+            self.wake()
+        old_replay = interrupted.call_args.args[1]
+        new_main = source.pulls[2].head
+        git(self.local.path, "update-ref", "refs/heads/main", new_main, source.main)
+        source.main = new_main
+        source.revision += 1
+        self.wake()
+        replay, = source.publish_calls
+        self.assertEqual(replay.base, new_main)
+        self.assertNotEqual(replay.candidate, old_replay.candidate)
+        self.assertEqual(git(self.local.path, "rev-parse", f"refs/heads/{replay.ref}^"), new_main)
+
+    def test_concurrent_wake_cannot_take_the_journal_lock_during_submission(self):
+        source = self.source
+        self.activate()
+        source.comment(1)
+        source.check(1)
+        with self.journal.open("rb") as contender:
+            def probe():
+                with self.assertRaises(BlockingIOError):
+                    fcntl.flock(contender, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+            source.before_submit = probe
+            self.wake()
+            self.assertEqual([o.pr for o in source.applied], [1])
+            fcntl.flock(contender, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
     def test_definitive_negative_receipt_fences_a_delayed_request_before_retry(self):
         source = self.source
@@ -402,7 +504,7 @@ class LandWorker(unittest.TestCase):
         self.assertEqual([o.pr for o in source.submit_calls], [1])
         self.assertEqual(source.applied, [])
         offer, = source.submit_calls
-        for wrong in (True, Receipt(replace(offer, command=offer.command + 1), True)):
+        for wrong in (True, Receipt(offer, 1), Receipt(replace(offer, command=offer.command + 1), True)):
             with patch.object(source, "receipt", return_value=wrong):
                 self.assertEqual(self.wake(), "uncertain")
                 self.assertEqual(source.submit_calls, [offer])
