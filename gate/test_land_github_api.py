@@ -79,5 +79,27 @@ class PrivateLabTest(unittest.TestCase):
             gh.assert_called_once()
 
 
+class LabWorkflowTest(unittest.TestCase):
+    def test_published_candidate_and_audit_reach_the_merge_job(self):
+        text = (Path(__file__).resolve().parents[1] / "labs/land/exercise.yml").read_text()
+        arm, rest = text.split("\n  source:\n")
+        source, submit = rest.split("\n  submit:\n")
+        self.assertIn("LAND_OWNER_ID: ${{ vars.LAND_OWNER_ID }}", arm)
+        self.assertIn("trial: ${{ steps.arm.outputs.trial }}", arm)
+        self.assertIn("gate/land_github_lab.py arm-native", arm)
+        self.assertIn("environment: land-lab-source", source)
+        self.assertIn("published: ${{ steps.publish.outputs.published }}", source)
+        self.assertIn("needs: [arm, source]", submit)
+        self.assertIn("environment: land-lab-submit", submit)
+        self.assertIn("LAND_ARMED_TRIAL: ${{ needs.arm.outputs.trial }}", submit)
+        self.assertIn("LAND_PUBLISHED_REPLAY: ${{ needs.source.outputs.published }}", submit)
+        for block, effects in ((source, ["&mint_auditor", "&audit_rules", "gate/land_github_lab.py audit",
+                                         "id: source", "gate/land_github_lab.py publish"]),
+                               (submit, ["gate/land_github_lab.py await-replay", "*mint_auditor", "*audit_rules",
+                                         "id: merge", "gate/land_github_lab.py submit"])):
+            order = [block.index(effect) for effect in effects]
+            self.assertEqual(order, sorted(order))
+
+
 if __name__ == "__main__":
     unittest.main()

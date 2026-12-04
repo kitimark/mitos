@@ -341,6 +341,94 @@ class LabExercise(unittest.TestCase):
         self.reads["git/ref/heads/main"] = branch("main", base)
         return local, head, base
 
+    def test_changed_ref_head_or_base_during_preparation_refuses_publication(self):
+        local, head, base = self.local_source()
+        trial = self.arm("replay")
+        other_ref = "land-lab/other"
+        git(local.path, "update-ref", "refs/heads/" + other_ref, head)
+        for ref, source, target in ((other_ref, head, base), (ci.PULL.ref, local.tip("one"), base),
+                                    (ci.PULL.ref, head, local.tip("two"))):
+            with self.subTest(ref=ref, head=source, base=target):
+                git(local.path, "update-ref", "refs/heads/" + ref, source)
+                git(local.path, "update-ref", "refs/heads/main", target)
+                self.pull["head"].update(ref=ref, sha=source)
+                self.pull["base"]["sha"] = target
+                self.reads["git/ref/heads/" + ref] = branch(ref, source)
+                self.reads["git/ref/heads/main"] = branch("main", target)
+
+                def fetch(directory, operation, options, *refspecs):
+                    self.assertEqual(operation, "fetch")
+                    return git(directory, "fetch", *options, local.path.as_uri(), *refspecs)
+
+                with patch("land_github_replay._https_git", side_effect=fetch) as transport, patch.object(
+                        worker, "publish_replay") as publish:
+                    with self.assertRaises(Refused):
+                        worker.replay_source(self.lab, trial)
+                    self.assertEqual(transport.call_count, 1)
+                    publish.assert_not_called()
+                self.assertEqual((local.tip(ref), local.tip("main")), (source, target))
+        self.writes.assert_not_called()
+
+    def test_native_hold_while_fetching_replay_stops_source_publication(self):
+        local, head, base = self.local_source()
+        trial = self.arm("replay")
+
+        def fetch(directory, operation, options, *refspecs):
+            self.assertEqual(operation, "fetch")
+            output = git(directory, "fetch", *options, local.path.as_uri(), *refspecs)
+            self.notes.add(ID + 1, "/hold", notes.T2)
+            return output
+
+        with patch("land_github_replay._https_git", side_effect=fetch), patch.object(worker, "publish_replay") as publish:
+            with self.assertRaises(worker.Held):
+                worker.replay_source(self.lab, trial)
+            publish.assert_not_called()
+        self.assertEqual((local.tip(ci.PULL.ref), local.tip("main")), (head, base))
+        self.writes.assert_not_called()
+
+    def test_success_for_a_different_candidate_checkout_pr_base_or_head_cannot_advance(self):
+        trial, published = self.published_replay()
+        success = worker.Checks(PR, ci.BASE, ci.HEAD, ci.HEAD, "success")
+        for changes in ({"checkout": trial.head}, {"pr": PR + 1}, {"base": trial.head}, {"head": trial.head}):
+            with self.subTest(changes=changes), patch.object(worker, "read_checks", return_value=replace(success, **changes)):
+                with self.assertRaises(Refused) as refusal:
+                    worker.await_replay(self.lab, trial, published)
+                self.assertNotIsInstance(refusal.exception, worker.Pending)
+        self.writes.assert_not_called()
+
+    def test_marker_response_must_confirm_creation_exact_ref_type_and_candidate(self):
+        trial = self.arm("green")
+        marker = MARKED[1]
+        responses = [(200, marker), (201, {**marker, "ref": TAG + "-other"}),
+                     (201, {**marker, "object": {"type": "tag", "sha": ci.HEAD}}),
+                     (201, {**marker, "object": {"type": "commit", "sha": ci.BASE}})]
+        for status, response in responses:
+            with self.subTest(status=status, response=response):
+                self.writes.reset_mock()
+                self.writes.return_value = status, response
+                with self.assertRaises(worker.Uncertain):
+                    worker.submit(self.lab, trial)
+                self.assertEqual(self.writes.call_args_list, [MARK])
+
+    def test_source_or_exact_ci_changed_after_marker_never_submits(self):
+        trial = self.arm("green")
+        for change in ("source", "ci"):
+            with self.subTest(change=change), patch.dict(self.pull["head"]), patch.dict(self.reads):
+                def mark(*args):
+                    if change == "source":
+                        moved = "a" * 40
+                        self.pull["head"]["sha"] = moved
+                        self.reads["git/ref/heads/" + ci.PULL.ref] = branch(ci.PULL.ref, moved)
+                    else:
+                        self.reads.update(ci.evidence("failure"))
+                    return MARKED
+
+                self.writes.reset_mock()
+                self.writes.side_effect = mark
+                with self.assertRaises(Refused):
+                    worker.submit(self.lab, trial)
+                self.assertEqual(self.writes.call_args_list, [MARK])
+
     def test_native_receipt_observes_real_local_replay_and_hold_skips_git(self):
         local, head, base = self.local_source()
         env, event = self.native_event()
