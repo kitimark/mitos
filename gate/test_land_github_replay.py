@@ -180,18 +180,21 @@ class GitHubLabReplayTest(unittest.TestCase):
                      ".gitattributes", "example.sh", "lab-no-check/tool.py", "fixture.txt.bak", "FIXTURE.TXT"):
             with self.subTest(path=name):
                 self.git("reset", "--hard", self.head)
+                (self.work / "fixture.txt").write_text("TWO\n")
+                self.git("add", "fixture.txt")
                 bad = self.commit(name, "ONE\n")
                 with self.assertRaises(GitError):
                     verify_fixture(directory, self.base, bad)
                 self.git("rm", "--", name)
-                self.git("commit", "-m", "remove extra file")
-                changed_back = self.commit("fixture.txt", "TWO\n")
+                changed_back = self.commit("fixture.txt", "ONE\n")
                 with self.assertRaises(GitError):
                     verify_fixture(directory, self.base, changed_back)
         for change in ("executable", "symlink", "gitlink", "rename", "delete", "other content"):
             with self.subTest(change=change):
                 self.git("reset", "--hard", self.head)
                 if change == "executable":
+                    (self.work / "fixture.txt").write_text("TWO\n")
+                    self.git("add", "fixture.txt")
                     self.git("update-index", "--chmod=+x", "fixture.txt")
                 elif change == "symlink":
                     (self.work / "fixture.txt").unlink()
