@@ -1,0 +1,1 @@
+{"task":"land-owner-command","role":"builder","model":"unknown","attempt":1,"iterations":3,"wall_min":13,"tokens":null,"errors_by_kind":{},"lint_hits":[],"escalations":[],"outcome":"in-review","note":"Replaced review-based Land admission with a GET-only owner-command projection. Protected and spec changes share FIFO. There is no accepted-head store or writer."}

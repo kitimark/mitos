@@ -1,5 +1,7 @@
 # Show visible Land requests for manual owner merges
 
+This task describes the review-based projection delivered in #872. The [owner-command projection](land-owner-command.md) replaces its admission rules and operator output.
+
 goal: From a trusted checkout the owner can inspect open PRs, find their visible requests in order and inspect waits and manual cases.
 touches: README.md, docs/process.md, .claude/README.md, .claude/scripts/land.sh, .claude/scripts/land-queue.py, gate/Main.lean, gate/MitosGate/ReviewCli.lean, gate/MitosGate/Land/VisibleConversation.lean, gate/MitosGate/LandViewCli.lean, gate/land-view-test.sh, gate/test_land_view.py, tasks/land-open-pr-queue.md, ops/runs/2026-12-04/land-open-pr-queue-builder-1.json, ops/runs/2026-12-04/land-open-pr-queue-builder-2.json
 checks: lake build mitos-gate, imports, lock, core checks and comparator, gate/land-view-test.sh, runlog, shellcheck and pre-pr-check.

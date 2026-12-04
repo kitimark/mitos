@@ -12,6 +12,14 @@ ok() { printf 'ok   %s\n' "$*"; }
 
 [ -x "$script" ] || fail "ci-trust.sh is not executable"
 
+if [ "$#" = 0 ]; then
+  [ "$(printf '%s\0' README.md gate/Main.lean | "$script" spec-paths)" = ordinary ] ||
+    fail "ordinary and owner-kept non-spec paths"
+  [ "$(printf '%s\0' README.md core/lake-manifest.json | "$script" spec-paths)" = required ] ||
+    fail "spec approval for dependency pins"
+  ok "spec-paths shares the aggregate gate's path rule"
+fi
+
 if [ "${1:-}" = --live ]; then
   # A pull request, not a plain issue: gate's token has pull-requests: read,
   # which covers this route only when the number is a pull request. Locally,
