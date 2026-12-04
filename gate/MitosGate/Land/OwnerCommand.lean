@@ -106,8 +106,8 @@ def sourceUpdate (ref head : String) (activity : Json) : Option Stamp := do
          else ["push", "force_push"].contains kind && !before.all (· == '0'))
   time "timestamp" a
 
-def latestLifecycle (values : Json) : Option Stamp := do
-  let times ← (← arr values).mapM fun j => do
+def latestEvent (kind : String) (history : Json) : Option Stamp := do
+  let times ← (← (field kind history).bind arr).mapM fun j => do
     let t ← j.getStr?.toOption
     (Speech.stamp? t.toList).filter Speech.validStamp
   return times.foldl max 0

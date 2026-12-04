@@ -1,0 +1,1 @@
+{"task":"land-owner-command","role":"builder","model":"unknown","attempt":3,"iterations":1,"wall_min":6,"tokens":null,"errors_by_kind":{},"lint_hits":[],"escalations":[],"outcome":"in-review","note":"Review fixes for owner command identity, replay reachability, atomic source and main lease, preview head events and FIFO failure handling. Offline fixtures only."}

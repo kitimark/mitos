@@ -317,6 +317,27 @@ class QueueView(unittest.TestCase):
                           (16, "source activity"), (17, "source activity")):
             self.assert_manual(out, n, reason)
 
+    def test_visible_head_movements_require_newer_branch_activity_and_then_a_command(self):
+        movements = ("head_ref_force_pushed", "head_ref_restored", "head_ref_deleted")
+        for n, kind in enumerate(movements, 10):
+            self.add_pull(n, [issue_comment(n, n, 8, "/land"), issue_comment(n, n + 20, 20, "/land")],
+                          pushed=7, events=[issue_event(n, 9, kind)])
+        self.requested(13, pushed=9, events=[issue_event(1, 9, "head_ref_force_pushed")])
+        self.requested(14, pushed=12, events=[issue_event(1, 8, "head_ref_deleted"),
+                                              issue_event(2, 9, "head_ref_restored")])
+        self.requested(15, pushed=16, events=[issue_event(1, 9, "head_ref_force_pushed")])
+        self.requested(16, events=[{"id": 1, "event": "head_ref_restored"}])
+        self.requested(17, events=[issue_event(1, "invalid", "head_ref_force_pushed")])
+        self.requested(18, pushed=10, events=[issue_event(1, 9, "head_ref_restored"),
+                                               issue_event(2, 11, "head_ref_force_pushed")])
+        out = self.collect()
+        self.assert_requests(out, 14)
+        for n in (10, 11, 12, 13, 18):
+            self.assert_manual(out, n, "source activity")
+        self.assert_manual(out, 15, "fresh /land")
+        for n in (16, 17):
+            self.assert_manual(out, n, "event history")
+
     def test_latest_source_activity_identifies_a_real_branch_update(self):
         zero = "0" * 40
         cases = [

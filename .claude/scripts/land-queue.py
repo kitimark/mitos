@@ -139,16 +139,18 @@ def lifecycle(repo, number):
         return None
     resets = {"base_ref_changed", "automatic_base_change_succeeded", "closed", "reopened",
               "convert_to_draft", "ready_for_review"}
-    times = []
+    movements = {"head_ref_force_pushed", "head_ref_deleted", "head_ref_restored"}
+    history = {"reset": [], "movement": []}
     for event in pages(events, "id"):
         kind = event.get("event")
         if not isinstance(kind, str):
             return None
-        if kind in resets:
-            if not isinstance(event.get("created_at"), str):
+        if kind in resets or kind in movements:
+            when = event.get("created_at")
+            if not isinstance(when, str):
                 return None
-            times.append(event["created_at"])
-    return sorted(times)
+            history["reset" if kind in resets else "movement"].append(when)
+    return {key: sorted(times) for key, times in history.items()}
 
 
 def stacks(repo):

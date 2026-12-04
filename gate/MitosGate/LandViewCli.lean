@@ -97,8 +97,11 @@ private def row (dir : System.FilePath) (repo main : String) (repository : Owner
       return blocked "head, base or state moved or unavailable"
     let some changed := (← load dir s!"activity-{n}").bind (OwnerCommand.sourceUpdate head.ref head.sha)
       | return blocked "missing or mismatched current source activity"
-    let some reset := (← load dir s!"lifecycle-{n}").bind OwnerCommand.latestLifecycle
+    let events ← load dir s!"lifecycle-{n}"
+    let (some reset, some movement) :=
+        (events.bind (OwnerCommand.latestEvent "reset"), events.bind (OwnerCommand.latestEvent "movement"))
       | return blocked "incomplete PR lifecycle event history"
+    if changed ≤ movement then return blocked "source activity does not postdate visible head movement"
     let some (run, created) := OwnerCommand.currentRun words (max changed reset)
       | return blocked "fresh /land needed after latest source update or PR lifecycle change"
     let evidence := s!"head {head.sha} /land {url}#issuecomment-{run.firstValid}"
