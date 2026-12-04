@@ -253,6 +253,27 @@ class LandWorker(unittest.TestCase):
                 self.assertEqual(source.publish_calls, [])
                 self.assertEqual(source.submit_calls, [])
 
+    def test_malformed_earlier_pull_waits_even_with_a_ready_follower(self):
+        source = self.source
+        self.activate()
+        for n in (1, 2):
+            source.comment(n)
+            source.check(n)
+        view = source.snapshot()
+        for field, values in (("pr", (True, None)), ("source_repo", (None,)),
+                              ("ref", (None, "", 1)), ("target", (None, "", 1)),
+                              ("head", (None, "", 1)), ("open", (None,)), ("draft", (None,)),
+                              ("stacked", (None,)), ("generation", (None,)), ("lifecycle", (None,))):
+            for value in values:
+                bad = replace(source.pulls[1], **{field: value})
+                incomplete = replace(view, pulls=(bad, source.pulls[2]))
+                with self.subTest(field=field, value=value), patch.object(source, "snapshot", return_value=incomplete):
+                    self.assertEqual(self.wake(), "wait")
+                    self.assertEqual(source.publish_calls, [])
+                    self.assertEqual(source.submit_calls, [])
+        self.wake()
+        self.assertEqual([o.pr for o in source.applied], [1])
+
     def test_creation_evidence_must_identify_current_source_and_lifecycle(self):
         source = self.source
         self.activate()
@@ -303,7 +324,7 @@ class LandWorker(unittest.TestCase):
         self.activate()
         source.comment(1)
         wrong = source.pulls[2].head
-        for changes in ({"pr": 2}, {"head": wrong}, {"checkout": wrong}, {"base": wrong},
+        for changes in ({"pr": 2}, {"pr": True}, {"head": wrong}, {"checkout": wrong}, {"base": wrong},
                         {"result": "failure"}, {"result": 1}):
             with self.subTest(changes=changes):
                 source.check(1, **changes)
@@ -709,15 +730,18 @@ class LandWorker(unittest.TestCase):
         self.assertEqual([o.pr for o in source.submit_calls], [1])
         self.assertEqual(source.applied, [])
         offer, = source.submit_calls
-        for wrong in (True, Receipt(offer, 1), Receipt(replace(offer, command=offer.command + 1), True)):
+        self.assertEqual((offer.pr, offer.command), (1, 1))
+        for wrong in (True, Receipt(offer, 1), Receipt(replace(offer, pr=True), True),
+                      Receipt(replace(offer, command=True), True), Receipt(replace(offer, command=2), True)):
             with patch.object(source, "receipt", return_value=wrong):
                 self.assertEqual(self.wake(), "uncertain")
                 self.assertEqual(source.submit_calls, [offer])
         source.unknown.clear()
+        source.applied.append(offer)
         source.uncertain_submit = False
+        self.assertEqual(self.wake(), "recovered")
         self.wake()
-        self.wake()
-        self.assertEqual([o.pr for o in source.applied], [2])
+        self.assertEqual([o.pr for o in source.applied], [1, 2])
 
 
 if __name__ == "__main__":
