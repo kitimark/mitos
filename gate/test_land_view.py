@@ -361,6 +361,8 @@ class QueueView(unittest.TestCase):
             (15, 9, [issue_event(1, 7, kind, commit_id="invalid")]),
             (16, 9, [issue_event(1, 7, kind, commit_id=sha(16))]),
             (17, 9, [issue_event(1, 7, kind, commit_id=sha(17))]),
+            (18, 9, [issue_event(1, 7, kind, commit_id=sha(0))]),
+            (19, 9, [issue_event(1, 4, kind, commit_id=sha(0))]),
         ):
             self.add_pull(n, [issue_comment(n, n, command, "/land")], pushed=5, events=events)
             activity = self.responses[activity_path(f"pr-{n}")]["reads"][0][0]
@@ -374,7 +376,7 @@ class QueueView(unittest.TestCase):
             self.assert_manual(result, n, "fresh /land")
         for n in (10, 11, 12, 13, 16, 17):
             self.assert_manual(result, n, "source activity")
-        for n in (14, 15):
+        for n in (14, 15, 18, 19):
             self.assert_manual(result, n, "event history")
 
     def test_changed_force_push_identity_or_commit_suppresses_the_scan(self):
