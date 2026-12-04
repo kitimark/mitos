@@ -8,9 +8,8 @@ import MitosGate.Snapshot.Note
 # What the land workflow answers to an owner word
 
 `land.yml`'s `report` job posts one comment per change of answer (amendment #178, section 4).
-Every answer known before `apply` runs is decided and rendered here, from the queue `plan` reads,
-as the workflow sees it: a teammate that is no delegate (`Shadow.outsider`). The pull request the
-plan merges is `apply`'s to answer, from the merge call's result.
+`replyFor` selects the protected owner's reply from the chosen plan and `Shadow.outsider`'s step.
+For a planned protected merge, `report` answers from the outcome of `apply`.
 
 `namedWith` pairs each protected answer with the snapshot's `Note` for its pull request,
 which names the failed read, the owner's own word beside it and the unmet part of `rest`, and with

@@ -508,6 +508,22 @@ waits_for 155 '#153 to land first'
 [ "$(bundle_heads)" = "$r1 refs/land/replay" ] || note "missing replay for the oldest owner"
 finish mixed-owner-fifo-compares-every-protected-entry-before-planning-a-replay
 
+for waiting in gate replay; do
+  start
+  case "$waiting" in
+    gate) change='.gate = "pending"' ;;
+    replay) change='.base = {kind:"clean", replay:$r} | .ids += [{sha:$r,id:.ids[0].id}]' ;;
+  esac
+  jq --arg r "$r1" ".prs[2] |= ($change)" "$tmp/mixed-replay.json" >"$tmp/mixed-follower.json"
+  run "mixed-follower-$waiting" STUB_SNAPSHOT_FILE="$tmp/mixed-follower.json"
+  exits 0
+  has '.outcome.decision | .next == 153 and .step == {kind:"wait", ahead:153}
+    and .plan == {kind:"push", pr:153, expect:$head, replay:$replay, onto:$base}' \
+    --arg head "$h" --arg replay "$r1" --arg base "$m1"
+  waits_for 155 '#153 to land first'
+  finish "protected-follower-awaiting-its-own-$waiting-waits-for-the-fifo-front"
+done
+
 start
 jq --arg r "$r1" '.prs[1] |= (.pushes = [{byUpdater:true,before:.head,after:$r}]
   | .head = $r | .base = {kind:"current"} | .gate = "pending")' \
