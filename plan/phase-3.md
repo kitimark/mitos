@@ -11,6 +11,12 @@ The draft and its decisions are in [#610](https://github.com/kitimark/mitos/issu
 marked *(new)* do not exist on `main` yet. Facts about the repository were read at `main` 9565fa8,
 and issue and PR states over REST on 28 Nov at 19:10 UTC.
 
+**P3-001 cache scope after the Land writer retirement.** The inventory below records the
+planning revision. Exclude the retired `land.yml` cache step and `LandPins.lean` from every
+P3-001 path list and dependency. The shared setup action owns the remaining cache blocks,
+and `.github/scripts/cache-key.test.sh` checks their manifest inputs and cached paths.
+P3-001 still owns its `gate/lake-no-cache-check.py` change and retains its gate-lane dependency.
+
 **Exit criteria**
 
 1. **Gates 0 to 7.** `.github/scripts/accept-plugins.sh --record` accepts every record in

@@ -26,7 +26,7 @@ the root resumes that same owner the same way.
    `.github/workflows/update-prs.yml` rebases one PR per run, when an agent asks for it with
    `gh api -X POST repos/{owner}/{repo}/actions/workflows/update-prs.yml/dispatches -f ref=main
    -f 'inputs[pr]=<n>'`. Ask only for the PR that lands next, in this order: the dispatch, a green
-   `gate` at the new head, then the merge (for a PR the user keeps, their `/land`). A verdict
+   `gate` at the new head, then the merge. For a PR the user keeps, the user merges manually in GitHub. A verdict
    carries over the updater's push (see `references/verdicts.md`, Verdicts), and not over an agent's own rebase. Ask for one
    PR at a time, because the workflow keeps one waiting run and a later request cancels it. The run
    fails and says why when it does not leave the PR current. It refuses a draft, a fork, a PR in a

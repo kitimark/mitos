@@ -6,7 +6,9 @@ table under the opening of `SKILL.md`). A section named without a file is in thi
 `SKILL.md`.
 
 The model, effort, author-claim and provenance admission rules below apply to the protected
-route. For an ordinary PR, Land checks the frozen PR-local review and owner approval. The hook shows the hold reason or eligibility for the queue. Land selects the queue front from the full snapshot. A legacy verdict, outside author claim or green check cannot authorize ordinary admission.
+route. For an ordinary PR, the hook checks the frozen PR-local review and owner approval and
+shows the hold reason or an exact-head owner-review notice. To inspect the visible order of
+requests across open PRs, the owner runs `.claude/scripts/land.sh queue`.
 
 - The root spawns a verifier at the head each PR owner reports, or at the head that follows its
   `/no-comments` pass (see `references/root.md`, Needs you means assigned to the user). The exception is a wording-only
@@ -145,16 +147,16 @@ route. For an ordinary PR, Land checks the frozen PR-local review and owner appr
   outside agent and the updater push to an outside PR's branch. A round, a rebase or a fix on an
   outside PR goes to its outside agent, and starting that agent stays with the user (see Outside
   the repo). Claude work on that task goes in a new PR that the `claude` app opens.
-- Protected PRs retain the following merge checks at their current head. It has a passing verdict, or it is a
-  wording-only change from an author with a known reported model. Its `gate` is green. No review
-  comment from the user is unanswered, as the comment routes in **Forge** show. It touches
-  nothing the user keeps (see What stays with the user). `pr-state.sh` reports these checks on the protected PR rows it displays. It shows an `owner-review #N head SHA` notice
-  when the first three hold and the shared structured-provenance admission passes. It reads
-  every comment and review of a PR with source verdict events. A footer anywhere on the PR can
-  clear its unanswered display, so the owner still checks the comment routes above.
+- For a protected PR, the hook checks its exact-head verdict (or a wording-only change with a
+  known author model), green gate, unanswered owner comments and structured provenance. It
+  can show an `owner-review #N head SHA` notice for a path the user keeps. It reads every
+  comment and review of a PR with source verdict events. A footer anywhere on the PR can
+  clear its unanswered display, so the owner still checks the comment routes in **Forge**.
 - The owner checks the exact head, green gate and applicable protected/spec controls and merges
-  Land requests manually on GitHub. Never enable auto-merge or post a merge command. Other
-  PRs follow the repository merge procedure in `docs/process.md` and **Stacks**
-  (`references/stacks.md`) for stacked PRs.
+  Land requests manually on GitHub. Never enable auto-merge or post a merge command. For
+  other PRs that `docs/process.md` allows a running PR owner to merge, that PR owner uses
+  rebase and merge pinned to the verified head, as in Autopilot-full step 5. Otherwise the
+  root stops at merge-ready. A PR needing `spec-approved` or touching a path the user keeps
+  waits for the user. Stacked PRs also follow **Stacks** (`references/stacks.md`).
 - A failed verdict goes to a fresh PR owner with the findings. On an outside agent's PR, it goes
   to that agent.
