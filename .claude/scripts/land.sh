@@ -1,15 +1,4 @@
 #!/usr/bin/env bash
-# Usage: land.sh <pr>
-#
-# One step of `land` for pull request <pr>, as claude/orchestrator. It prints one line,
-# `land #<pr>: <answer>`:
-#   merged <head>                exit 0
-#   stopped: <why>               exit 1: held, unenforced, notEligible, stuck <how>, noEntry, closed,
-#                                present <head> (the merge is not this caller's), or a land record
-#                                that is no word
-#   entered <head>, record <id>  exit 3: the land record is posted; call again now
-#   waiting: <for what>          exit 3: call again when the monitor shows this pull request
-# An error prints one `land:` line on standard error and exits 2.
 set -u
 
 if [ "${1:-}" = queue ]; then

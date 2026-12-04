@@ -66,9 +66,9 @@ private def row (dir : System.FilePath) (repo owner main : String) (stacks : Opt
     return blocked "comment identity unavailable or mismatched"
   match Land.Visible.request owner comments with
   | .absent => return none
-  | .held id => return blocked s!"owner /hold {url}#issuecomment-{id}"
+  | .held id => return blocked s!"owner-account /hold {url}#issuecomment-{id}"
   | .unclear why => return blocked why
-  | .lands command _ =>
+  | .lands command =>
     let some pr := SnapshotCli.pull j | return blocked "incomplete PR data"
     unless pr.state == "open" do return blocked "unknown PR state"
     if pr.draft then return blocked "draft"
@@ -83,14 +83,20 @@ private def row (dir : System.FilePath) (repo owner main : String) (stacks : Opt
     | _ => return blocked "unknown path route"
     let some detail ← load dir s!"review-after-{n}" | return blocked "missing current PR detail"
     let base := fun x => (field "base" x).bind (str "sha")
-    unless nat "number" detail == some n && str "state" detail == some "open" &&
-        bool "merged" detail == some false && bool "draft" detail == some false &&
-        (field "head" detail).bind (str "sha") == some pr.head &&
-        base j == some main && base detail == some main do
+    let some reportedBase := base j | return blocked "missing reported PR base"
+    let some current := SnapshotCli.pull detail | return blocked "incomplete current PR detail"
+    unless current.number == n && current.state == "open" && bool "merged" detail == some false &&
+        !current.draft && current.head == pr.head && current.headRepo == pr.headRepo &&
+        current.baseRef == pr.baseRef && current.baseRepo == pr.baseRepo &&
+        Speech.isSha reportedBase.toList && !reportedBase.all (· == '0') && base detail == some reportedBase do
       return blocked "head, base or state moved or unavailable"
     let some reviews ← loadPages dir s!"reviews-{n}" | return blocked "wait: incomplete review read"
-    let some opener := SnapshotCli.login "user" j | return blocked "wait: unknown opener"
-    match Land.Visible.reviewedRequest repo n pr.head opener command comments reviews with
+    let openerOf := fun x => do
+      let user ← field "user" x
+      return (← (str "login" user).filter (!·.isEmpty), ← (nat "id" user).filter (0 < ·))
+    let some (opener, openerId) := openerOf j | return blocked "wait: unknown opener"
+    unless openerOf detail == some (opener, openerId) do return blocked "wait: opener identity changed or unavailable"
+    match Land.Visible.reviewedRequest repo n pr.head opener openerId command comments reviews with
     | .waiting why => return blocked why
     | .observed reviewed evidence =>
       let id := reviewed.firstValid

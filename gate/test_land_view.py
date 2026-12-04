@@ -171,7 +171,8 @@ class QueueView(unittest.TestCase):
         return found[0]
 
     def test_order_and_limit_across_pages(self):
-        self.add_pull(11, [issue_comment(11, 30, 30, "/land")])
+        earlier_base = self.add_pull(11, [issue_comment(11, 30, 30, "/land")])
+        earlier_base["base"]["sha"] = sha(90)
         self.add_pull(12, [issue_comment(12, 10, 10, "/land"), issue_comment(12, 40, 40, "/land")], ci=None)
         self.add_pull(13, [issue_comment(13, 5, 5, "/land"), issue_comment(13, 6, 6, "/hold"),
                            issue_comment(13, 33, 33, "/land")])
@@ -195,6 +196,11 @@ class QueueView(unittest.TestCase):
         limited = self.collect("--limit", "1")
         self.assertEqual(re.findall(r"^(?:request|manual) #(\d+)\b", limited, re.MULTILINE), ["12"], limited)
         self.assertIn("4 omitted", limited)
+        self.assertIn(f"{API}/issues/16/comments?per_page=100", (self.root / "calls").read_text())
+        none_shown = self.collect("--limit", "0")
+        self.assertIn("scanned 6 open PRs", none_shown)
+        self.assertIn("shown 0 of 5 rows (5 omitted)", none_shown)
+        self.assertNotRegex(none_shown, r"(?m)^(?:request|manual) #")
         self.assertIn(f"{API}/issues/16/comments?per_page=100", (self.root / "calls").read_text())
 
     def test_review_ci_owner_and_routing_reasons(self):
@@ -222,21 +228,28 @@ class QueueView(unittest.TestCase):
         run = self.responses[f"{API}/actions/runs/4036"]["reads"][0]
         run["pull_requests"][0]["base"]["sha"] = sha(99)
         self.add_pull(37, [issue_comment(37, 38, 38, "/land")])
+        newest = dict(self.responses[f"{API}/actions/runs/4037"]["reads"][0], id=9037)
         self.response(f"{API}/actions/workflows/ci.yml/runs?event=pull_request&head_sha={sha(37)}&per_page=1",
-                      {"total_count": 2, "workflow_runs": [{"id": 9037, "run_attempt": 1,
-                       "head_sha": sha(37), "status": "in_progress", "conclusion": None}]})
+                      {"total_count": 2, "workflow_runs": [newest]})
         self.add_pull(38, [issue_comment(38, 39, 39, "/land")])
+        changed_base = self.add_pull(39, [issue_comment(39, 40, 40, "/land")])
+        self.response(f"{API}/pulls/39", dict(changed_base, base=dict(changed_base["base"], sha=sha(90))))
+        self.add_pull(40, [issue_comment(40, 41, 41, "/land")])
+        latest_attempt = dict(self.responses[f"{API}/actions/runs/4040"]["reads"][0], run_attempt=2)
+        self.response(f"{API}/actions/workflows/ci.yml/runs?event=pull_request&head_sha={sha(40)}&per_page=1",
+                      {"total_count": 1, "workflow_runs": [latest_attempt]})
         self.response(f"{API}/stacks?per_page=100", [[{"number": 4, "pull_requests": [{"number": 38}]}]],
                       paged=True)
         out = self.collect()
-        self.assertIn("#issuecomment-1 by @reviewer", self.row(out, 35))
-        self.assertEqual(re.findall(r"^request #(\d+)\b", out, re.MULTILINE), ["23", "24", "29", "35", "36", "37"], out)
+        self.assertIn(f"https://github.com/{REPO}/pull/35#issuecomment-1", self.row(out, 35))
+        self.assertIn("published by @reviewer with declared reviewer reviewer", self.row(out, 35))
+        self.assertEqual(re.findall(r"^request #(\d+)\b", out, re.MULTILINE), ["23", "24", "29", "35", "36", "37", "40"], out)
         reasons = {
             21: "CHANGES_REQUESTED", 22: "different head", 23: "prove job did not succeed",
             24: "mergeability unresolved", 25: "protected or spec", 26: "protected or spec",
             27: "unknown path route", 28: "no visible exact-head review", 29: "missing exact-head gate",
             30: "edited owner comment", 33: "opener", 34: "ambiguous", 36: "pending exact-head CI",
-            37: "latest PR workflow", 38: "stack member",
+            37: "latest PR workflow", 38: "stack member", 39: "moved or unavailable", 40: "latest PR workflow",
         }
         for number, reason in reasons.items():
             with self.subTest(number=number):
@@ -245,6 +258,66 @@ class QueueView(unittest.TestCase):
         calls = (self.root / "calls").read_text()
         for n in (31, 32):
             self.assertNotIn(f"{API}/issues/{n}/comments?", calls)
+
+    def test_standing_objections_and_unverified_identities(self):
+        sources = {}
+        for n, state in ((40, "CHANGES_REQUESTED"), (41, "DISMISSED")):
+            old = review(n, state, head=sha(99))
+            current = dict(review(n), id=2000 + n, user=dict(REVIEWER, id=901, login="second-reviewer"),
+                           submitted_at=at(3))
+            self.add_pull(n, [issue_comment(n, n, n, "/land")], reviews=[old, current])
+            sources[n] = (f"pullrequestreview-{old['id']}", state)
+
+        for n, result in ((42, "hold"), (43, "fail")):
+            ident = n - 40
+            note = publication(ident, 2, sha(99), result, reviewer="prior-reviewer",
+                               user=dict(REVIEWER, id=902, login="prior-reviewer"), pr=n)["comment"]
+            note["performed_via_github_app"] = None
+            self.add_pull(n, [note, issue_comment(n, n, n, "/land")],
+                          reviews=[dict(review(n), submitted_at=at(3))])
+            sources[n] = (f"issuecomment-{ident}", result)
+
+        same_account = dict(REVIEWER, id=BUILDER["id"])
+        self.add_pull(44, [issue_comment(44, 44, 44, "/land")],
+                      reviews=[dict(review(44), user=same_account)])
+        sources[44] = ("pullrequestreview-1044", "opener")
+        self.add_pull(45, [issue_comment(45, 45, 45, "/land")], user={"login": "builder", "type": "User"})
+        self.add_pull(46, [dict(issue_comment(46, 46, 46, "/land"), user=BUILDER)])
+        self.add_pull(47, [issue_comment(47, 47, 47, "/land")],
+                      reviews=[dict(review(47), performed_via_github_app={"id": 5, "slug": "reviewer-app"})])
+        sources[47] = ("pullrequestreview-1047", "app-attributed")
+        self.add_pull(48, [issue_comment(48, 48, 48, "/land"), issue_comment(48, 49, 49, "/land")],
+                      reviews=[dict(review(48), submitted_at=at(48))])
+        mismatched = publication(4, 2, sha(49), "pass", reviewer="declared-reviewer",
+                                 user=REVIEWER, pr=49)["comment"]
+        mismatched["performed_via_github_app"] = None
+        self.add_pull(49, [mismatched, issue_comment(49, 50, 50, "/land")], reviews=[])
+        sources[49] = ("issuecomment-4", "published by @reviewer with declared reviewer declared-reviewer")
+        app_hold = dict(issue_comment(50, 52, 52, "/hold"), performed_via_github_app={"id": 5, "slug": "owner-app"})
+        self.add_pull(50, [issue_comment(50, 51, 51, "/land"), app_hold])
+        changed_owner = dict(issue_comment(51, 54, 54, "/land"), user=dict(OWNER, id=777))
+        self.add_pull(51, [issue_comment(51, 53, 53, "/land"), changed_owner])
+
+        out = self.collect()
+        self.assertNotRegex(out, r"(?m)^request #")
+        self.assertNotRegex(out, r"(?m)^manual #46\b")
+        for number, (anchor, reason) in sources.items():
+            with self.subTest(number=number):
+                row = self.row(out, number)
+                self.assertIn(f"https://github.com/{REPO}/pull/{number}#{anchor}", row)
+                self.assertIn(reason.lower(), row.lower())
+        self.assertIn("opener", self.row(out, 45))
+        self.assertIn("ambiguous", self.row(out, 48))
+        self.assertIn("cannot establish the actual reviewer", self.row(out, 49))
+        self.assertIn("app-attributed owner command", self.row(out, 50))
+        self.assertIn("ambiguous owner command order or identity", self.row(out, 51))
+
+    def test_unbound_required_gate_is_unknown(self):
+        self.branch["protection"]["required_status_checks"]["checks"][0]["app_id"] = -1
+        self.add_pull(8, [issue_comment(8, 8, 8, "/land")])
+        row = self.row(self.collect(), 8)
+        self.assertIn("required app-bound gate unavailable", row)
+        self.assertNotIn("observed gate and prove success", row)
 
     def test_empty_or_incomplete_collection(self):
         self.response(OPEN, [[]], paged=True)
@@ -266,6 +339,26 @@ class QueueView(unittest.TestCase):
         result = self.collect(success=False)
         self.assertIn("timestamp", result.lower())
         self.assertNotRegex(result, r"(?m)^request #")
+
+    def test_changed_evidence_suppresses_order(self):
+        p = self.add_pull(8, [issue_comment(8, 8, 8, "/land")])
+        for endpoint, replacement in [
+            (f"{API}/issues/8/comments?per_page=100", [[issue_comment(8, 9, 9, "/hold")]]),
+            (f"{API}/pulls/8/reviews?per_page=100", [[review(8, "CHANGES_REQUESTED")]]),
+            (f"{API}/actions/workflows/ci.yml/runs?event=pull_request&head_sha={sha(8)}&per_page=1",
+             {"total_count": 0, "workflow_runs": []}),
+            (f"{API}/stacks?per_page=100", [[{"number": 5, "pull_requests": [{"number": p["number"]}]}]]),
+        ]:
+            with self.subTest(endpoint=endpoint):
+                reply = self.responses[endpoint]
+                before = reply["reads"]
+                reply["reads"] = [before[0], replacement]
+                try:
+                    output = self.collect(success=False)
+                    self.assertNotRegex(output, r"(?m)^request #")
+                    self.assertIn("changed", output.lower())
+                finally:
+                    reply["reads"] = before
 
     def test_unstable_head_or_main_suppresses_order(self):
         p = self.add_pull(8, [issue_comment(8, 10, 10, "/land")])

@@ -8,7 +8,7 @@ open Lean (Json)
 inductive Request where
   | absent
   | held (id : Nat)
-  | lands (run : Fifo.CheckedAuthorizationRun) (firstAt : String)
+  | lands (run : Fifo.CheckedAuthorizationRun)
   | unclear (why : String)
 
 private def field (j : Json) (key : String) : Except String Json :=
@@ -27,13 +27,17 @@ private def time (j : Json) (key : String) : Except String String := do
   unless (Speech.stamp? s.toList).any ReviewCli.createdOk do throw s!"invalid {key}"
   return s
 
-private def publisher (j : Json) : Except String String := do
+private structure Account where
+  login : String
+  id : Nat
+
+private def publisher (j : Json) : Except String Account := do
   let user ← field j "user"
-  let _ ← idOf user
+  let id ← idOf user
   let login ← string user "login"
   unless (← string user "type") == "User" && !login.isEmpty && login.length ≤ 39 &&
       login.toList.all (fun c => c.isAlphanum || c == '-') do throw "unknown or app reviewer"
-  return login
+  return ⟨login, id⟩
 
 private structure Word where
   id : Nat
@@ -52,7 +56,7 @@ private def word (owner : String) (j : Json) : Except String (Option Word) := do
     let _ ← string app "slug"
     if command then throw "app-attributed owner command"
     return none
-  let _ ← publisher j
+  let account ← publisher j
   let created ← time j "created_at"
   unless created == (← time j "updated_at") do throw "edited owner comment"
   unless command do
@@ -61,7 +65,7 @@ private def word (owner : String) (j : Json) : Except String (Option Word) := do
         l == "/land" || l == "/hold" || l.startsWith "/land " || l.startsWith "/hold ") then
       throw "owner command needs interpretation"
     return none
-  return some ⟨← idOf j, created, body == "/hold", ← idOf user⟩
+  return some ⟨← idOf j, created, body == "/hold", account.id⟩
 
 private def collect (owner : String) (comments : List Json) : Except String Request := do
   let ids ← comments.mapM idOf
@@ -75,8 +79,8 @@ private def collect (owner : String) (comments : List Json) : Except String Requ
         throw "ambiguous owner command order or identity"
     previous := some w
     state := if w.hold then .held w.id else match state with
-      | .lands run firstAt => .lands {run with otherValidCommentIds := w.id :: run.otherValidCommentIds} firstAt
-      | _ => .lands ⟨w.id, []⟩ w.atTime
+      | .lands run => .lands {run with otherValidCommentIds := w.id :: run.otherValidCommentIds}
+      | _ => .lands ⟨w.id, []⟩
   return state
 
 def request (owner : String) (comments : List Json) : Request :=
@@ -94,11 +98,15 @@ private inductive Evidence where
   | candidate (atTime source : String)
   deriving BEq
 
-private def candidate (opener atTime actor source : String) : Except String Evidence := do
-  if actor.toLower == opener.toLower then throw s!"{source} uses the opener's login"
-  return .candidate atTime s!"{source} by @{actor}"
+private def candidate (opener actor : Account) (atTime source : String) : Except String Evidence := do
+  if actor.login.toLower == opener.login.toLower || actor.id == opener.id then
+    throw s!"{source} uses the opener's login or account ID. The actual reviewer is unclear."
+  return .candidate atTime source
 
-private def submitted (repo : String) (pr : Nat) (head opener : String) (j : Json) :
+private def earlierHead (reviewed current : String) : String :=
+  if reviewed == current then "" else s!" on earlier head {reviewed}"
+
+private def submitted (repo : String) (pr : Nat) (head : String) (opener : Account) (j : Json) :
     Except String Evidence := do
   unless (← string j "pull_request_url") == s!"https://api.github.com/repos/{repo}/pulls/{pr}" do
     throw "review from another PR"
@@ -108,17 +116,17 @@ private def submitted (repo : String) (pr : Nat) (head opener : String) (j : Jso
   unless ["APPROVED", "DISMISSED", "CHANGES_REQUESTED"].contains state do throw "unknown review state"
   let commit ← string j "commit_id"
   unless Speech.isSha commit.toList do throw "unread reviewed head"
+  if state != "APPROVED" then throw s!"{source} is {state}{earlierHead commit head}"
   if commit != head then return .stale
-  if state != "APPROVED" then throw s!"{source} is {state}"
   let actor ← publisher j
   if (j.getObjVal? "performed_via_github_app").toOption.any (· != .null) then
     throw s!"{source} is app-attributed"
   let submittedAt ← time j "submitted_at"
   if let .ok edited := j.getObjVal? "updated_at" then
     unless edited == .str submittedAt do throw s!"{source} has an edit or unknown edit time"
-  candidate opener submittedAt actor source
+  candidate opener actor submittedAt s!"{source} by @{actor.login}"
 
-private def published (repo : String) (pr : Nat) (head opener : String) (j : Json) :
+private def published (repo : String) (pr : Nat) (head : String) (opener : Account) (j : Json) :
     Except String Evidence := do
   unless (← string j "issue_url") == s!"https://api.github.com/repos/{repo}/issues/{pr}" do
     throw "comment from another PR"
@@ -133,12 +141,14 @@ private def published (repo : String) (pr : Nat) (head opener : String) (j : Jso
   unless created == updated do throw s!"edited issue comment {source}"
   let p ← (ReviewCli.readBody body).mapError fun _ => s!"malformed verdict at {source}"
   unless p.repo == repo && p.pr == pr do throw s!"{source} names another PR"
+  if p.result != "pass" then throw s!"{source} declares {p.result}{earlierHead p.head head}"
   if p.head != head then return .stale
-  if p.result != "pass" then throw s!"{source} declares {p.result}"
   let actor ← publisher j
-  unless (← field j "performed_via_github_app") == .null do throw s!"{source} is app-attributed"
-  unless p.reviewer.toLower == actor.toLower do throw s!"{source} declares a different reviewer than its publisher"
-  candidate opener created actor source
+  let publication := s!"{source} published by @{actor.login} with declared reviewer {p.reviewer}"
+  unless (← field j "performed_via_github_app") == .null do throw s!"{publication} is app-attributed"
+  unless p.reviewer.toLower == actor.login.toLower do
+    throw s!"{publication}. These identifiers cannot establish the actual reviewer."
+  candidate opener actor created publication
 
 def placesAfter (reviewedAt : String) (run : Fifo.CheckedAuthorizationRun)
     (words : List (Nat × String)) : List Nat :=
@@ -156,10 +166,10 @@ theorem mem_placesAfter {id : Nat} {reviewedAt : String} {run : Fifo.CheckedAuth
   · rintro ⟨hi, said, hw, ht⟩
     exact List.mem_map.mpr ⟨(id, said), List.mem_filter.mpr ⟨hw, decide_eq_true ⟨hi, ht⟩⟩, rfl⟩
 
-private def selectRequest (repo : String) (pr : Nat) (head opener : String)
+private def selectRequest (repo : String) (pr : Nat) (head : String) (opener : Account)
     (command : Fifo.CheckedAuthorizationRun) (comments reviews : List Json) :
     Except String ReviewedRequest := do
-  unless !opener.isEmpty && Speech.isSha head.toList do throw "unknown opener or head"
+  unless !opener.login.isEmpty && 0 < opener.id && opener.id < 2^64 && Speech.isSha head.toList do throw "unknown opener or head"
   let reviewIds ← reviews.mapM idOf
   let commentIds ← comments.mapM idOf
   unless reviewIds.Nodup && commentIds.Nodup do throw "duplicate review or comment ID"
@@ -177,9 +187,9 @@ private def selectRequest (repo : String) (pr : Nat) (head opener : String)
     | throw "exact-head review follows the visible /land requests"
   return .observed ⟨first, rest⟩ s!"manual review: {source}. Confirm actual reviewer independence and exact change."
 
-def reviewedRequest (repo : String) (pr : Nat) (head opener : String)
+def reviewedRequest (repo : String) (pr : Nat) (head opener : String) (openerId : Nat)
     (command : Fifo.CheckedAuthorizationRun) (comments reviews : List Json) : ReviewedRequest :=
-  match selectRequest repo pr head opener command comments reviews with
+  match selectRequest repo pr head ⟨opener, openerId⟩ command comments reviews with
   | .ok result => result
   | .error why => .waiting s!"wait: {why}"
 
