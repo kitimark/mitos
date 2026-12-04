@@ -17,7 +17,7 @@ each open plan row is an issue in its milestone.
 | Phase 0 and Phase 1 | Complete. | `plan/phase-0.md`, `plan/phase-1.md` |
 | Phase 2: chains and the first real extractor | Closing. Every task is merged except P2-011's toolchain bump ([#147](https://github.com/kitimark/mitos/issues/147)): the chain resolver with its proofs, the chain mutants, the go.mod model and plugin, the differential run against `go mod edit -json`, and the nightly scorecard. The nightly has been green since 21 Nov. The milestone stays open for #147, the follow-up issues and the owner's phase review. | `plan/phase-2.md` |
 | Phase 3: agent-written extractors on real repos | In planning. The draft plan and its open decisions are in [#610](https://github.com/kitimark/mitos/issues/610), and the plan PR is [#616](https://github.com/kitimark/mitos/pull/616). The scope is not approved yet. | none yet |
-| Land | The workflow has landed PRs on an owner's `/land`. Automatic merging of ordinary PRs is still off. The plan tracks [workflow runs](https://github.com/kitimark/mitos/issues/297), connectors, process rules and the protocol draft. [How to read Land readiness](#how-to-read-land-readiness) | `plan/land.md` |
+| Land | The workflow has landed PRs on an owner's `/land`. Automatic merging of ordinary PRs is still off. The plan tracks [workflow runs](https://github.com/kitimark/mitos/issues/297), connectors, process rules and the protocol draft. [Inspect the open Land queue](#inspect-the-open-land-queue) | `plan/land.md` |
 | Watch: one Lean waiter for GitHub ([#502](https://github.com/kitimark/mitos/issues/502)) | Started. The design is merged (`tasks/502-watch/`), and the first module, P2-013, is in review ([#618](https://github.com/kitimark/mitos/pull/618)). P2-014 to P2-029 follow. | `plan/phase-2.md` |
 | Mathlib adoption | In progress. Mathlib v4.36.0 is pinned in `core/`, and the proofs and the resolver spec may import it. Two files do so now: a resolver proof and the spec's `Graph.lean`. Open: the first spec statement on a Mathlib definition ([#394](https://github.com/kitimark/mitos/issues/394)) and more Mathlib in the spec and proofs ([#595](https://github.com/kitimark/mitos/issues/595)). | Gate architecture milestone |
 
@@ -35,14 +35,14 @@ Quick start: see `docs/process.md`, section 6.
 
 ## Inspect the open Land queue
 
-From a trusted checkout of Mitos, with the pinned Lean toolchain, Python 3, jq and a GitHub CLI that supports `gh api --paginate --slurp`, run the following commands.
+From a trusted checkout of Mitos, with the pinned Lean toolchain, Python 3, jq, GNU timeout and a GitHub CLI that supports `gh api --paginate --slurp`, run the following commands.
 
 ```sh
 lake build mitos-gate
 .claude/scripts/land.sh queue --limit 5
 ```
 
-Omit `--limit 5` for the full view. Land reads open PRs directly. It orders visible ordinary requests by the first surviving owner-account `/land` comment ID after both the last visible `/hold` and a matching exact-head review. An earlier request cannot reserve a place for a later review. Repeating a qualifying request keeps its place. A request waiting for CI can appear before one with successful CI. The display limit applies after the scan. A merged or closed PR disappears on the next read. GitHub keeps its conversation, reviews and checks.
+Omit `--limit 5` for the full view. Land reads all open PRs and omits those with no visible request or uncertainty. It orders visible ordinary requests by the first surviving owner-account `/land` comment ID after both the last visible `/hold` and a matching exact-head review. An earlier request cannot reserve a place for a later review. Repeating a qualifying request keeps its place. A request waiting for CI can appear before one with successful CI. The display limit applies after the scan. A merged or closed PR disappears on the next read. GitHub keeps its conversation, reviews and checks.
 
 Before merging manually, confirm who requested and independently reviewed the exact change, the intended head and base, and the current GitHub checks. A plain comment has no creation-head field. A submitted review names a commit, and accounts can be shared. Deleted comments and approvals cannot be reconstructed from this view. Land reports visible edits, conflicting evidence, protected routes and read failures for manual attention. It needs no queue label, author claim, model name, CodeRabbit result, capture archive or ledger.
 
