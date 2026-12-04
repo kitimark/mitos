@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
+import itertools
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -285,6 +287,87 @@ class GateTests(unittest.TestCase):
         self.assertFalse(marker.exists())
         self.assertFalse((f.root / "merged").exists())
 
+    def test_prove_fails_unless_accept_and_run_project_succeeded(self):
+        step = yaml.safe_load(WORKFLOW)["jobs"]["prove"]["steps"][-1]
+        self.assertEqual(set(step), {"name", "env", "run"})
+        self.assertEqual(step["env"], {
+            "ACCEPT": "${{ needs.accept.result }}",
+            "RUN_PROJECT": "${{ needs.run-project.result }}",
+        })
+        statuses = ("success", "failure", "cancelled", "skipped", "timed_out", "", "bogus")
+        for accept, run in itertools.product(statuses, repeat=2):
+            with self.subTest(accept=accept, run=run):
+                result = subprocess.run(["bash", "-e", "-c", step["run"]],
+                    env={**os.environ, "ACCEPT": accept, "RUN_PROJECT": run},
+                    capture_output=True, text=True, timeout=5)
+                if accept != "success":
+                    expected = [f"::error::accept ended {accept}"]
+                elif run != "success":
+                    expected = [f"::error::run-project ended {run}"]
+                else:
+                    expected = []
+                self.assertEqual(result.returncode, int(bool(expected)))
+                self.assertEqual(result.stdout.splitlines(), expected)
+
+    def test_record_jobs_execute_their_checks(self):
+        jobs = yaml.safe_load(WORKFLOW)["jobs"]
+        plugins = jobs["plugins"]
+        self.assertEqual(plugins["outputs"], {"names": "${{ steps.records.outputs.names }}"})
+        discover = plugins["steps"][-1]
+        self.assertEqual(set(discover), {"id", "run"})
+        self.assertEqual(discover["id"], "records")
+        self.assertEqual(discover["run"].splitlines(), [
+            "names=$(.github/scripts/accept-plugins.sh --list)",
+            'echo "names=$names" >> "$GITHUB_OUTPUT"',
+        ])
+        setup = {"uses": "./.github/actions/setup", "with": {"save": "false"}}
+        accept = jobs["accept"]
+        self.assertEqual(accept["strategy"], {
+            "fail-fast": False, "matrix": {"plugin": "${{ fromJSON(needs.plugins.outputs.names) }}"},
+        })
+        record_jobs = [
+            job_name for job_name, job in jobs.items() for step in job["steps"]
+            if re.search(r"\baccept-plugins\.sh\s+--record\b", step.get("run", ""))
+        ]
+        self.assertEqual(record_jobs, ["accept"])
+        self.assertEqual(accept["steps"][1:], [
+            setup, {"run": "lake build"},
+            {"name": "Lint all committed records", "id": "judged",
+             "run": ".github/scripts/accept-plugins.sh --lint-only"},
+            {"if": "${{ success() && steps.judged.outcome == 'success' }}",
+             "env": {"PLUGIN": "${{ matrix.plugin }}"},
+             "run": '.github/scripts/accept-plugins.sh --record "$PLUGIN"'},
+        ])
+        self.assertEqual(jobs["run-project"]["steps"][1:], [
+            setup, {"run": "lake build"}, {"run": ".github/scripts/run-boundary.test.sh"},
+            {"run": ".github/scripts/run-boundary.sh"}, {"run": "run/test.sh"},
+        ])
+        for job in (plugins, accept, jobs["run-project"]):
+            self.assertEqual(job["permissions"], {"contents": "read"})
+            self.assertNotIn("continue-on-error", job)
+
+    def test_setup_cache_inputs(self):
+        action = yaml.safe_load((ROOT / ".github/actions/setup/action.yml").read_text())
+        self.assertEqual(action["inputs"]["cache"]["default"], "true")
+        self.assertEqual(action["inputs"]["save"]["default"], "true")
+        step = action["runs"]["steps"][0]
+        self.assertEqual(set(step), {"name", "shell", "env", "run"})
+        self.assertEqual(step["shell"], "bash")
+        self.assertEqual(step["env"], {"CACHE": "${{ inputs.cache }}", "SAVE": "${{ inputs.save }}"})
+        for cache, save in itertools.product(("true", "false", "", "restore"), repeat=2):
+            with self.subTest(cache=cache, save=save):
+                result = subprocess.run(["bash", "-e", "-c", step["run"]],
+                    env={**os.environ, "CACHE": cache, "SAVE": save},
+                    capture_output=True, text=True, timeout=5)
+                if cache not in ("true", "false"):
+                    expected = ["::error::cache must be true or false"]
+                elif save not in ("true", "false"):
+                    expected = ["::error::save must be true or false"]
+                else:
+                    expected = []
+                self.assertEqual(result.returncode, int(bool(expected)))
+                self.assertEqual(result.stdout.splitlines(), expected)
+
     def test_workflow_shape_and_contract_mutations(self):
         jobs = yaml.safe_load(WORKFLOW)["jobs"]
         worker = jobs["gate-tests"]
@@ -296,7 +379,7 @@ class GateTests(unittest.TestCase):
         self.assertEqual(jobs["checks-eval"]["if"], jobs["checks"]["if"])
         execute = next(s for s in worker["steps"] if "gate-tests.py run" in s.get("run", ""))
         self.assertEqual(set(execute), {"name", "run"})
-        self.assertEqual(jobs["prove"]["needs"], ["checks", "checks-eval", "gate-tests", "cheat-shard"])
+        self.assertEqual(jobs["prove"]["needs"], ["checks", "checks-eval", "gate-tests", "cheat-shard", "accept", "run-project"])
         self.assertEqual(jobs["gate"]["needs"], ["prove"])
         self.assertEqual(jobs["gate"]["if"], "always()")
         for step in jobs["gate"]["steps"]:
@@ -329,9 +412,13 @@ class GateTests(unittest.TestCase):
         }
         mutations = {name: WORKFLOW[:start] + source + WORKFLOW[end:] for name, source in changes.items()}
         mutations.update({
-            "needs": WORKFLOW.replace("needs: [checks, checks-eval, gate-tests, cheat-shard]", "needs: [checks, cheat-shard]"),
-            "needs no eval half": WORKFLOW.replace("needs: [checks, checks-eval, gate-tests, cheat-shard]",
+            "needs": WORKFLOW.replace("needs: [checks, checks-eval, gate-tests, cheat-shard, accept, run-project]", "needs: [checks, cheat-shard]"),
+            "needs no eval half": WORKFLOW.replace("needs: [checks, checks-eval, gate-tests, cheat-shard, accept, run-project]",
                                                    "needs: [checks, gate-tests, cheat-shard]"),
+            "needs no accept": WORKFLOW.replace("cheat-shard, accept, run-project]", "cheat-shard, run-project]"),
+            "needs no run-project": WORKFLOW.replace("accept, run-project]", "accept]"),
+            "constant accept result": WORKFLOW.replace("ACCEPT: ${{ needs.accept.result }}", "ACCEPT: success"),
+            "constant run-project result": WORKFLOW.replace("RUN_PROJECT: ${{ needs.run-project.result }}", "RUN_PROJECT: success"),
             "constant status": WORKFLOW.replace("GATE_TESTS: ${{ needs.gate-tests.result }}", "GATE_TESTS: success"),
             "constant eval status": WORKFLOW.replace("CHECKS_EVAL: ${{ needs.checks-eval.result }}", "CHECKS_EVAL: success"),
             "unchecked eval status": WORKFLOW.replace('if [ "$CHECKS_EVAL" != success ]; then', 'if false; then'),

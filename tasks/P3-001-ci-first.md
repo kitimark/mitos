@@ -3,13 +3,14 @@
 phase: 3
 goal: CI accepts each record of examples/acme/accepted in its own job outside checks, with no workflow line per plugin, and builds and tests the new run/ project, which is red when run/ requires examples/acme or reads it while it builds.
 statement: none (tooling task)
-touches: .github/workflows/ci.yml (jobs plugins, accept and run-project; prove's needs and last step; the accept step leaves checks-eval; the hash list of its 5 Lean cache blocks; one step name), .github/workflows/land.yml (the hash list of its cache block), .github/actions/setup/action.yml (cache: restore, the input check, the hash list), .github/scripts/accept-plugins.sh and accept-plugins.test.sh, .github/scripts/bump-lean.sh and bump-lean.test.sh, .github/scripts/run-boundary.sh and run-boundary.test.sh (new), .github/scripts/cache-key.test.sh (7 blocks to 8), .github/scripts/cheat-shard.test.sh (the job pins), .github/scripts/gate-tests.test.py (prove's needs and last step), gate/MitosGate/Workflow/LandPins.lean (the hash list of cachePrefix), gate/lake-no-cache-check.py (EXPECTED_LAKE_JOBS, and one LAKE_STEP_RE line), run/lakefile.toml, run/lean-toolchain, run/lake-manifest.json, run/Main.lean, run/test.sh, tasks/P3-001-ci-first.md, ops/runs/<UTC date>/P3-001-builder-<attempt>.json
+touches: .github/workflows/ci.yml (jobs plugins, accept and run-project; the accept step leaves checks-eval, prove requires both new results), .github/workflows/land.yml (two split-cache hash lists), .github/actions/setup/action.yml (four split-cache hash lists and boolean cache and save input validation), .github/scripts/accept-plugins.sh and accept-plugins.test.sh, .github/scripts/bump-lean.sh and bump-lean.test.sh, .github/scripts/run-boundary.sh and run-boundary.test.sh (new), .github/scripts/cache-key.test.sh (Elan key fixture for the six split-cache blocks), .github/scripts/cheat-shard.test.sh (the job pins), .github/scripts/gate-tests.test.py (prove's needs and last step), gate/MitosGate/Workflow/LandPins.lean (elanKey and lakePrefix), gate/lake-no-cache-check.py (EXPECTED_LAKE_JOBS, and one LAKE_STEP_RE line), run/lakefile.toml, run/lean-toolchain, run/lake-manifest.json, run/Main.lean, run/test.sh, tasks/P3-001-ci-first.md, ops/runs/<UTC date>/P3-001-builder-<attempt>.json
 must_not_touch: statements.lock, models.lock, eval/cheats/, examples/, eval/, core/, .github/workflows/nightly.yml, docs/process.md, plan/, the rest of gate/ (gate/cache-logs-mutations.py and gate/cache-logs-test.sh included)
 checks: build, imports, lock, accept-toy (.github/scripts/accept-plugins.sh --record), cheats (no case changes); the script tests accept-plugins, bump-lean, cache-key, cheat-shard, gate-tests.test.py, run-boundary; gate/workflow-pins-test.sh, gate/workflow-diff.sh, gate/lake-no-cache-test.sh, gate/cache-logs-test.sh; .github/scripts/run-boundary.sh; lake --dir run build && run/test.sh; shellcheck on each new or changed shell script; run-log check; the PR's own CI run
 budget: 6 iterations · 5h wall · no prior token number (P2-012 is the nearest row)
 escalation: hint → automation → stronger model → pair → split → revisit statement
 
 ## Context
+- The December 1 rebase notes at the end describe the split caches and the lint step added on main.
 - Plan row P3-001 in `plan/phase-3.md:235`, issue #662. Class B: it touches `.github/` and
   `gate/`, so the owner merges it. Wave W2: it starts after this plan's merge (#616) and the
   Phase 2 review (#702). Its Paths row is `plan/phase-3.md:335`. The plan's reason for the row is
@@ -69,14 +70,15 @@ reuse: `actions/cache/restore@v4` (as `checks`, `gate-tests` and `cheat-shard` u
 action (as nightly uses it), the stray-file checks that `accept-plugins.sh` already has, and jq
 (already in every workflow image).
 
-library: none applies; the row writes no Lean that a library could replace. Read, not built:
-- `gate/MitosGate/Workflow/LandPins.lean` changes one `String` literal, the `hashFiles` list of
-  `private def cachePrefix` (`:65-66`), which gains two file names. It keeps its imports
+library: the gate changes two repository-specific string literals. The runner uses Init's IO
+operations and existing Mitos imports. Neither change needs a generic library definition.
+- In `gate/MitosGate/Workflow/LandPins.lean`, `elanKey` gains the runner toolchain and
+  `lakePrefix` gains its toolchain and manifest. The file keeps its imports
   (`MitosGate.Workflow.PinNode`, `MitosGate.Workflow.Placement`) and uses no new name. Its layer
   is the `gate` scope of `gate/MitosGate/Imports.lean` (`:41`, `gateImports` at `:17`: Init, Std,
   Lean and MitosGate), which has no Mathlib or Batteries. A string literal has no library
   counterpart either way.
-- `run/Main.lean` is the new 7-line stub. It imports `Mitos.Core.Spec` and `Mitos.Impl.Resolve`
+- `run/Main.lean` is the executable stub. It imports `Mitos.Core.Spec` and `Mitos.Impl.Resolve`
   for P3-007 and uses only `IO`, `UInt32` and `IO.eprintln` from Init, so it names nothing that
   Mathlib or Batteries declares. `run/` has no scope in `gate/MitosGate/Imports.lean`
   (`:33-41`), and `run/` reaches Mathlib through core's require (see `mathlib:`).
@@ -206,15 +208,16 @@ owner_decisions:
   defaults" below. An owner answer replaces a default.
 
 mathlib: none applies to new statements. The row adds no Lean statement. `run/Main.lean` is a
-stub with no proof. `gate/MitosGate/Workflow/LandPins.lean` changes one string, under the import
+stub with no proof. `gate/MitosGate/Workflow/LandPins.lean` changes the two cache-key strings
+`elanKey` and `lakePrefix`, under the import
 rule of `gate/` (Init, Std, Lean and MitosGate only, `plan/phase-3.md:206`). `run/` gets Mathlib
 through core's require, at the same tag. So P3-007 may import the Mathlib modules that core
 already imports, and it needs no new package.
 
 ## Done when
-- [ ] all `checks` pass locally
-- [ ] no `sorry`, no new axioms
-- [ ] run-log record written (ops/runs/)
+- [ ] all `checks` pass locally (namespace-dependent checks are recorded below)
+- [x] no `sorry`, no new axioms
+- [x] run-log record written (ops/runs/)
 
 ## The contract later rows rely on
 
@@ -222,16 +225,18 @@ already imports, and it needs no new package.
 - A record is `examples/acme/accepted/<P>.json`. `<P>` matches `[A-Za-z][A-Za-z0-9_]*`. Its
   `.plugin` is `<P>`, and its `.model` is `Models.<P>.model`. `examples/acme/Plugins/<P>.lean`
   exists and is a regular file. Nothing else is in `accepted/` or `Plugins/`.
-- CI then runs, in a leg named `accept (<P>)` with a 20-minute limit,
+- Each `accept (<P>)` matrix leg has a 20-minute limit. After all records pass gates 0 and 1, it runs
   `lake exe mitos-gate accept --workspace examples/acme --plugin <P> --model Models.<P>.model --paranoid --record`.
   It fails unless the committed record is byte for byte what the gate wrote, and the gate left no
   other file. `prove`, and so `gate`, is red unless every leg passed. The PR touches no
   `.github/` file.
 - `accept-plugins.sh --list` prints the record names as one compact JSON array, one name per
-  record, sorted in the C locale, such as `["GoMod","ToyRequire"]`. `--record [<P>]` and
+  record, sorted in the C locale, such as `["GoMod","ToyRequire"]`. `--lint-only` runs gates 0 and 1
+  for every record and takes no plugin argument. `--record [<P>]` and
   `--no-record [<P>]` run every record, or one. Every mode first checks the records and
-  `Plugins/` against each other, before any accept. Exit 0 is all accepted, 1 is red, 2 is a
-  usage error.
+  `Plugins/` against each other before invoking the gate. Exit 0 means the selected operation
+  succeeded. Record mode requires full acceptance. Lint mode ends after gate 1 and writes no
+  records. Exit 1 means a failed check and exit 2 means a usage error.
 - The error lines name the rule. Examples: "`Plugins/` holds [..] and `accepted/` holds records
   for [..]"; "`<record>` does not name the model Models.X.model, the one plugin X is judged
   against"; "`accepted/` holds no record …".
@@ -310,18 +315,11 @@ already imports, and it needs no new package.
   c452243 (`checks`, `checks-eval`, `gate-tests`, `cheat-shard`; its line 13 also pins nightly's
   `full`). A later step that reads those logs in a new job adds the cleanup and edits that pin.
 - `accept` and `run-project` set `LAKE_NO_CACHE: '1'` in the job env. `LAKE_STEP_RE` in
-  `gate/lake-no-cache-check.py` does not see that `accept-plugins.sh --record`,
-  `run-boundary.sh`, `run-boundary.test.sh` and `run/test.sh` run Lake. The jobs' own `lake build`
-  steps put them in the checked set anyway. The builder adds the scripts to the pattern in one
-  line, so a step that runs only a script is checked too:
-  `r"|accept-plugins\.sh\s+--(?:no-)?record|run-boundary(?:\.test)?\.sh|run/test\.sh"`.
-  It names `accept-plugins.sh` only with `--record` or `--no-record`, because `--list` runs no
-  Lake. The `plugins` job runs `--list` and sets no `LAKE_NO_CACHE`, so a bare
-  `accept-plugins\.sh` would match its step and fail the check
-  (`ci.yml/plugins/steps[1]: LAKE_NO_CACHE is None, want '1'`). The line also matches nightly
-  `full`'s `accept-plugins.sh --record` step, whose job already sets `LAKE_NO_CACHE: '1'`; the
-  canary's `--no-record` step matched already. `EXPECTED_LAKE_JOBS` gains `accept` and
-  `run-project`, and not `plugins`: 10 jobs, and 33 mutations (8 and 29 at c452243).
+  `gate/lake-no-cache-check.py` matches the `--lint-only`, `--record` and `--no-record` entry
+  points of `accept-plugins.sh`. It also matches `run-boundary.sh`, `run-boundary.test.sh` and
+  `run/test.sh`. This keeps the environment check in place when P3-007 replaces the stub.
+  The discovery job runs only `--list`, which sorts the record names without invoking Lake.
+  `EXPECTED_LAKE_JOBS` includes both `accept` and `run-project`.
 
 **For exit criterion 7.** The jobs it reads are `checks` and each `accept (<P>)`.
 
@@ -341,8 +339,9 @@ cheat-shard ×3 (30 min) ──────────────────�
   `LAKE_STEP_RE` line above does not match its step.
 - `accept`: `needs: plugins`, no `if` of its own, 20 minutes, matrix
   `plugin: ${{ fromJSON(needs.plugins.outputs.names) }}`, `fail-fast: false`,
-  `LAKE_NO_CACHE: '1'`. Steps: the setup action with `cache: restore`, `lake build`, then
-  `accept-plugins.sh --record "$PLUGIN"`.
+  `LAKE_NO_CACHE: '1'`. The setup action uses `save: "false"`. After the root `lake build`,
+  the job runs `accept-plugins.sh --lint-only` across every record. The named
+  `accept-plugins.sh --record "$PLUGIN"` step requires the lint step to succeed.
 - `run-project`: `needs: plugins`, 20 minutes, the steps in the P3-007 contract above.
 - `prove`: `needs: [checks, checks-eval, gate-tests, cheat-shard, accept, run-project]`. Its
   corpus step keeps its refusal of a `checks-eval` that did not succeed. Its last step is
@@ -1749,3 +1748,96 @@ The sketch is not in the repository; the builder's brief names where it is.
     are during the build.
   - The review's X4 and X5 stay review trees, not cases. The schema refuses them as it refuses
     B31 and B32.
+
+## Implementation on main at bf4ccf8
+
+- #690 and #696 had merged. Acceptance moved out of `checks-eval`; `checks` has a 30-minute
+  timeout, and the two new Lean jobs each have 20 minutes. The seven existing Lean cache blocks
+  gain the two `run/` hash inputs. The setup action adds an eighth, restore-only block. The six
+  cached paths exclude `run/.lake`. Nightly `full` and `canary` use the setup default
+  `true`; nightly `diff` explicitly passes `false`.
+- #721, #729 and #730 were still open at the start of implementation. They own lint ordering,
+  split cache policy and repository-wide action pins, respectively. The new checkout and restore
+  steps use the revisions already present on the base. The base also includes the CI check for
+  tracked files under any `.lake` directory. The runner boundary checks its own package when
+  called directly.
+- The runner toolchain matches the root at `leanprover/lean4:v4.36.0`; its manifest takes the
+  current package pins from core. The design evidence above used v4.35.0. The stub's two imports
+  and Init operations need no library lemma.
+- At the base, the normal accept suite had cases A1 through A13. #553 remains the owner of
+  the staged-record regression. #557 owns the corrections to the older P2-012 task file.
+- CI directly invokes `.github/scripts/run-boundary.test.sh` and `run/test.sh`. The former
+  belongs to the `.github/scripts/*.test.sh` suites covered by the check matrix. The two proposed
+  runner-specific check-matrix rows belong to the rules change in this design's deferrals.
+- The normal accept suite adds A27–A29 to the designed cases. These exercise absent record
+  directories (Git omits empty directories), a symlinked record directory, and a regular file
+  outside the plugin filename rule. The full set is validated before selection, including when
+  the caller names just one plugin. Pin review added A30 and A31 for each side's filename
+  grammar, A32 for the two record fields' types and presence, and an exact three-call check
+  with a new `Docs_2` record in A15.
+- The runner boundary takes a nonblocking lock while a tree is being checked. Its cleanup
+  handles interruption while the example tree is held. The normal boundary suite adds the seven
+  schema cases requested on #662 (B43–B49), malformed options and TOML, a linked examples root,
+  overlapping runs, and interruption. It uses small local packages and checks individual policy
+  refusals directly. B2b and B16 check Lake's refusal of an unlisted dependency. B8 builds
+  once with a required example input present. B15 builds with the extra toolchain newline.
+  B17 and B18 also build with the target listed. B27 uses a real local git package. B4, B5,
+  B7, B10, B19, B20, B22–B24 and B29–B36 use the valid core-only baseline and assert the
+  individual refusal. The extra positive builds or directory-link controls in those design
+  sketches are outside the fixture suite. B43–B55 extend its coverage. Pin review added B56 for empty and scalar library roots.
+- Five isolated script-command fixtures exercise the addition to the Lake command matcher.
+  `gate/lake-no-cache-test.sh` pinned 10 jobs and rejected 38 mutations on this implementation.
+  The workflow test also requires exactly the plugin axis and excludes the old serial call
+  in `checks-eval`.
+
+### Implementation verification
+
+Built on Lean v4.36.0. The checkout was rebased onto `fb07512` (#768). The root build completed
+1,407 jobs and core completed 1,063 jobs. The runner built 1,565 jobs with the checkout's
+`examples/` held aside, restored the original directory, and passed `run/test.sh`. The two
+normal suites printed 48 `ok` lines for acceptance fixtures and 61 for the boundary fixtures.
+The discovery step returned `names=["GoMod","ToyRequire"]`. The check of the statement lock
+covered 262 declarations and 12 spec modules with an empty lock diff. Imports reported zero
+violations. The workflow pin tests passed 333 checks.
+
+In this checkout, bubblewrap reported `setting up uid map: Read-only file system`.
+Core's `lake check` and `lake comparator --paranoid` exited 1. The named acceptance commands
+for GoMod and ToyRequire each passed gates 0 and 1 and stopped at gate 2 with no judgment.
+The all-record command also exited 1. The lint-test executable passed 263 of 269 cases, and all
+57 cheat rows reported NO-VERDICT with the namespace unavailable. The PR body carries the
+invocations and outcomes. CI is needed for independent kernels and the hosted job times.
+
+Codex (GPT-6) performed the drift, pin, scope and no-comments reviews at `86df4e0`.
+Ten distinct findings were fixed, with zero new follow-up issues and zero comment deletions.
+The local review is an input to the independent trust-critical review at the published head.
+
+## Rebase onto d259132 on 2026-12-01
+
+#729 split the caches and moved CI setup into the shared action. Six cache blocks across setup
+and land cover two keys. Elan hashes its installer and the six toolchain files. Lake hashes all
+13 manifests and toolchain files. The runner adds a toolchain to both keys and a manifest to
+Lake's. Land pins both strings. The cached paths are `~/.elan` for Elan and the five existing
+build directories for Lake. Both setup inputs accept the literal values `true` and `false`.
+The two new jobs use `save: "false"` to restore both caches.
+
+The acceptance suite retains #793's staged-record case. The two records on the new base include
+the model corpus lock. #792 owns the historical P2-012 document change. #809 tracks the four
+minor findings of the previous independent review. The hosted measurements and Opus xhigh PASS
+on the previous published head `1ad5f6c` belong to that head. The present round's evidence is
+recorded in the PR body and the December 1 builder log.
+
+Local verification on Lean 4.36.0 built the root (1,413 jobs), core (1,063 jobs) and the runner
+(1,565 jobs). The normal suites passed 49 acceptance checks, including A2-staged, and 61 boundary
+checks. The runner smoke test passed after restoring the examples directory. All 336 workflow
+pins passed. The local cache check confirmed 6 blocks, 13 Lake inputs and 7 Elan inputs.
+Both named acceptance commands and all-record mode stopped at gate 2 because bubblewrap could
+not set up a uid map. Gates 0 and 1 passed. Core's `lake check` and `lake comparator --paranoid`
+met the same host limitation.
+
+
+## Rebase onto 17499fa on 2026-12-01
+
+ML-C8e added a lint pass before judged builds. The checks-eval job keeps that pass and its
+conditions on the example, differential and scorecard steps. Each acceptance matrix leg also
+runs the full lint pass before it accepts its named record. The scheduled nightly workflow
+matches main. The recorded results for this rebase are in the December 1 builder attempt 3.
