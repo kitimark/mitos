@@ -454,6 +454,7 @@ out=$(jq -n -r --arg now "$now" --arg cutoff "$cutoff" --argjson pp "$closed_pp"
 
   "GitHub state (read \($now)Z; trust this over memory):",
   (if $fresh != "" then $fresh else empty end),
+  (if ($op | length) > 0 then "Land queue: .claude/scripts/land.sh queue (read-only). The owner merges manually on GitHub." else empty end),
   (if $provenance_hold != "" then "Provenance hold: \($provenance_hold)" else empty end),
   (if ($op | length) == 0 then "open PRs: none"
    else $op[0:10][] | .n as $n | $ex[$n] as $e |
@@ -471,9 +472,7 @@ out=$(jq -n -r --arg now "$now" --arg cutoff "$cutoff" --argjson pp "$closed_pp"
        if $r == null then ""
        else " gate=\($e.gate) provenance=\($r.reason) owner-unanswered=\($r.u) user-kept=\($e.user_kept)\(if $r.cf != null then " conflict=\($r.cf)" else "" end)\(if $r.hold != null then " merge-hold=\($r.hold)" else "" end)" end)",
      (if $r != null and $r.eligible == true and $r.hold == null and $e.gate == "success" and $r.u == "-" and $r.cf == null and $e.mergeable == "clean" and (.draft | not) then
-        if $r.reason == "ordinary-ready" then
-          "queue-eligible #\($n), read-only candidate with no write handoff"
-        else "merge-ready #\($n), \(if $e.user_kept == "no" then "an agent merges" elif $e.user_kept == "yes" then "the user merges (it touches a path the user keeps)" else "the user merges (its files could not be read)" end): gh api -X PUT repos/\($repo)/pulls/\($n)/merge -f merge_method=rebase -f sha=\($e.sha)" end
+        "owner-review #\($n) head \($e.sha)"
       else empty end)
    end),
   (if ($op | length) > 10 then "open PRs: more than 10, the rest are not listed" else empty end),

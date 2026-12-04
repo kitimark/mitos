@@ -1,5 +1,7 @@
 # Check the selected ordinary binding at the workflow handoff
 
+The hosted decision and apply commands described here are historical. Current Land operation is the [read-only PR queue and manual owner merge](../README.md#inspect-the-open-land-queue). The [retirement inventory](land-writer-retirement.md) lists the shared readers that still run.
+
 goal: Keep the privileged workflow handoff empty for an ordinary front, including when the decision and snapshot disagree.
 touches: .github/scripts/land-decide.sh, .github/scripts/land-decide.test.sh, tasks/819-ordinary-cutover.md, tasks/819-ordinary-handoff.md, ops/runs/2026-12-03/819-ordinary-handoff-builder-1.json
 checks: `.github/scripts/land-decide.test.sh`, `gate/review-evidence-test.sh`

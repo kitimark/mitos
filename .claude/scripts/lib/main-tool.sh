@@ -4,7 +4,7 @@
 readonly MAIN_TOOL_BUILD_WAIT=1800
 readonly MAIN_TOOL_READY_WAIT_DEFAULT=30
 
-main_tool_inputs=(gate core lakefile.toml lake-manifest.json lean-toolchain .github/workflows/land.yml)
+main_tool_inputs=(gate core lakefile.toml lake-manifest.json lean-toolchain)
 
 main_tool_dir() {
   local common

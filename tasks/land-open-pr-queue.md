@@ -8,7 +8,7 @@ checks: lake build mitos-gate, imports, lock, core checks and comparator, gate/l
 
 Usage is `.claude/scripts/land.sh queue` or `.claude/scripts/land.sh queue --limit 5`. GitHub's open PRs supply the inventory. Repeated reads cost API calls and leave the PR data on GitHub. The owner makes the merge decision.
 
-modules: The collector owns GETs, pagination, repeat reads and its temporary directory. VisibleConversation interprets issue comments, submitted reviews, paginated inline comments and existing review-publication text. LandViewCli joins that evidence to the existing route and CI readers and formats the complete selection. The shell dispatches to the reader before entering the numeric writer.
+modules: The collector owns GETs, pagination, repeat reads and its temporary directory. VisibleConversation interprets issue comments, submitted reviews, paginated inline comments and existing review-publication text. LandViewCli joins that evidence to the existing route and CI readers and formats the complete selection. The shell accepts the queue form and dispatches to the reader.
 reuse: ReviewCli validates publication bytes and timestamps. SnapshotCli binds the changed paths, trusted CI workflow and exact run attempt. Fifo.select orders the observed comment IDs, including a request waiting for CI. The operator suite exercises the existing readers through the command.
 library: Lean.Data.Json is already provided by the existing readers. Fifo uses the toolchain's Init.Data.List.MinMax and Init.Data.List.Sort.Lemmas. This change needs no additional lemma, library or pin.
 fixtures: Open PRs across pages with a display limit, repeated requests, hold and new request, command before review, exact-head and stale reviews, missing or skipped CI, opaque and protected/spec paths, moved revisions and closed PRs.
@@ -19,10 +19,12 @@ The FIFO claim starts with the observed qualifying issue-comment IDs. `Visible.m
 
 ## Existing consumers and retirement boundary
 
-| Component | Current consumer and retirement condition |
+| Component | Current consumer |
 |---|---|
-| Numeric `land.sh <pr>`, its lock, remembered comment ID and private `lib/land-snapshot.sh` | The documented local action command and its mutation suite still use these. A separate change can replace the numeric contract with a read-only lookup, then remove its private code and write-specific tests together. |
-| `land.yml`, decide/apply/report, protection and updater workflows | The deployed workflow declares `LAND_MERGE: 'on'`. The decide job builds the full Land snapshot. The PR-state hook reads its own limited list and shares the route, CI and evidence readers. Both still use existing protected provenance and ordinary admission. CI calls the protection, decide, apply and report suites directly. `cache-key.test.sh` and `Workflow.AppTokenPins` check the workflows. Retirement requires migrating those callers and pins while retaining the owner's controls. |
-| Record/capture, receipt histories and the shared route/CI readers | The record workflow, existing hook and snapshot still consume these. The new view reuses the path and CI readers. Retiring the old capture machinery requires accounting for its non-queue consumers and testing the protected path separately. |
+| Local Land | `land.sh queue` reads open PRs. The numeric writer, lock/record logic and private snapshot helper were removed in the [writer retirement](land-writer-retirement.md). |
+| Hosted Land | The old decide, apply and report workflow and its private scripts were removed. Earlier workflow revisions and existing artifacts remain in GitHub history. |
+| Hook and protection | The PR-state hook reports owner review and outstanding checks. The protection workflow still reads branch protection. The standalone snapshot reader consumes its artifacts. |
+| Record and evidence | The record workflow, hook and snapshot still use PR-local evidence. The hook and standalone snapshot can read #586 on protected routes. The visible queue keeps using the shared route and CI readers. |
+| Updater and history | The separately dispatched updater and its label cleanup retain their existing behavior. The historical shadow tool can inspect saved Land records. |
 
 The historical writer design calls for creation-time evidence, exclusive replay and a decision at the write boundary. The manual view supplies none of those guarantees. Any later automation needs a separate design and verification. [Review and routing](https://github.com/kitimark/mitos/issues/744) · [Existing admission](https://github.com/kitimark/mitos/issues/819) · [Updater](https://github.com/kitimark/mitos/issues/821) · [FIFO](https://github.com/kitimark/mitos/issues/822) · [Identity](https://github.com/kitimark/mitos/issues/836) · [Write boundary](https://github.com/kitimark/mitos/issues/856) · [Artifact scan](https://github.com/kitimark/mitos/issues/867)

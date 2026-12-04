@@ -5,7 +5,6 @@ namespace MitosGate.Workflow.ProtectionPins
 open Yaml PinNode
 
 private def readPath : List Seg := [.key "jobs", .key "read"]
-private def decidePath : List Seg := [.key "jobs", .key "decide"]
 
 private def triggers : Node := .map [
   ("push", .map [("branches", .seq [.text "main"])]),
@@ -60,17 +59,6 @@ private def readerReferencesOk (leaf : Leaf) : Bool :=
       !(contains "${{" value && contains "github.event" value)
     | _ => true
 
-private def decideIsKeyless (land : Doc) : Bool :=
-  match land.root.get? decidePath with
-  | some (.map entries) =>
-    let forbidden := ["github-app-token", "app-id", "private-key", "id-token", "write"]
-    (.map entries : Node).leaves.all fun leaf =>
-      !keyMatches leaf.path (fun k => k == "environment" || hasIdentifierCI "secrets" k || forbidden.any (contains · k)) &&
-      match leaf.value with
-      | .text value => !hasIdentifierCI "secrets" value && !forbidden.any (contains · value)
-      | _ => true
-  | _ => false
-
 private def environment (protection : Doc) : Bool :=
   decide (protection.scalarAt? (readPath ++ [.key "environment"]) = some (.text "trusted"))
 
@@ -89,59 +77,45 @@ private def execution (protection : Doc) : Bool :=
     nodeAt protection (readPath ++ [.key "timeout-minutes"]) (.text "5") &&
     nodeAt protection (readPath ++ [.key "steps"]) steps
 
-private def decideBoundary (land : Doc) : Bool :=
-  decideIsKeyless land &&
-    nodeAt land (decidePath ++ [.key "permissions", .key "actions"]) (.text "read")
+private def readIf : String :=
+  "github.ref == 'refs/heads/main' && (\n  github.event_name == 'push' || github.event_name == 'workflow_dispatch' ||\n  (github.event_name == 'workflow_run' &&\n    github.event.workflow_run.event == 'pull_request' &&\n    github.event.workflow_run.head_repository.full_name == github.repository) ||\n  (github.event_name == 'issue_comment' && github.event.issue.pull_request &&\n    github.event.comment.user.login == github.repository_owner))"
 
-private def triggerPair (protection land : Doc) : Bool :=
-  nodeAt protection [.key "on"] triggers && nodeAt land [.key "on"] triggers
-
-private def conditionPair (protection land : Doc) : Bool :=
-  match textAt? protection (readPath ++ [.key "if"]) with
-  | none => false
-  | some readIf => !readIf.isEmpty && textAt? land (decidePath ++ [.key "if"]) == some readIf
-
-def holds (protection land : Doc) : Prop :=
+def holds (protection : Doc) : Prop :=
   protection.scalarAt? (readPath ++ [.key "environment"]) = some (.text "trusted") ∧
     topology protection = true ∧ permissions protection = true ∧ execution protection = true ∧
-    protection.leaves.all readerReferencesOk = true ∧ decideBoundary land = true ∧
-    triggerPair protection land = true ∧ conditionPair protection land = true
+    protection.leaves.all readerReferencesOk = true ∧ nodeAt protection [.key "on"] triggers = true ∧
+    textAt? protection (readPath ++ [.key "if"]) = some readIf
 
-def check (protection land : Doc) : Except String Unit :=
+def check (protection : Doc) : Except String Unit :=
   if !environment protection then .error "protection.environment"
   else if !topology protection then .error "protection.jobs"
   else if !permissions protection then .error "protection.permissions"
   else if !execution protection then .error "protection.steps"
   else if !protection.leaves.all readerReferencesOk then .error "protection.references"
-  else if !decideBoundary land then .error "protection.decide"
-  else if !triggerPair protection land then .error "protection.triggers"
-  else if !conditionPair protection land then .error "protection.condition"
+  else if !nodeAt protection [.key "on"] triggers then .error "protection.triggers"
+  else if textAt? protection (readPath ++ [.key "if"]) != some readIf then .error "protection.condition"
   else .ok ()
 
-theorem check_sound (h : check protection land = .ok ()) : holds protection land := by
+theorem check_sound (h : check protection = .ok ()) : holds protection := by
   unfold check at h
   repeat' split at h <;> simp_all [holds, environment]
 
-theorem environment_of_check (h : check protection land = .ok ()) :
+theorem environment_of_check (h : check protection = .ok ()) :
     protection.scalarAt? [.key "jobs", .key "read", .key "environment"] =
       some (.text "trusted") := (check_sound h).1
 
 private def fixtureRoot (environment : Node := .text "trusted") (stepNodes : Node := steps)
-    (readIf : String := "main") : Node :=
+    (condition : String := readIf) : Node :=
   .map [("name", .text "land-protection"), ("on", triggers), ("permissions", .map []),
     ("jobs", .map [("read", .map [
-      ("if", .text readIf), ("runs-on", .text "ubuntu-24.04"), ("timeout-minutes", .text "5"),
+      ("if", .text condition), ("runs-on", .text "ubuntu-24.04"), ("timeout-minutes", .text "5"),
       ("environment", environment), ("permissions", .map [("contents", .text "read")]),
       ("steps", stepNodes)])])]
 
-private def landFixture (readIf : String := "main") (actions : String := "read") : Node :=
-  .map [("on", triggers), ("jobs", .map [("decide", .map [
-    ("if", .text readIf), ("permissions", .map [("actions", .text actions)])])])]
-
-private def refusal? (n : Node) (land : Node := landFixture) : Option String :=
-  match Doc.ofNode n, Doc.ofNode land with
-  | .error _, _ | _, .error _ => some "reader"
-  | .ok d, .ok land => match check d land with
+private def refusal? (n : Node) : Option String :=
+  match Doc.ofNode n with
+  | .error _ => some "reader"
+  | .ok d => match check d with
     | .ok () => none
     | .error reason => some reason
 
@@ -150,24 +124,11 @@ example : refusal? (fixtureRoot (.map [("name", .text "trusted")])) =
     some "protection.environment" := by decide +kernel
 example : refusal? (fixtureRoot (.text "trusted") (.seq [])) =
     some "protection.steps" := by decide +kernel
-example : refusal? (fixtureRoot (readIf := "github.token")) (landFixture "github.token") =
+example : refusal? (fixtureRoot (condition := "github.token")) =
     some "protection.references" := by decide +kernel
-example : refusal? fixtureRoot (landFixture (actions := "write")) =
-    some "protection.decide" := by decide +kernel
-example : refusal? (fixtureRoot (readIf := "${{ SeCrEtS['KEY'] }}"))
-    (landFixture "${{ SeCrEtS['KEY'] }}") = some "protection.references" := by decide +kernel
-example : refusal? (fixtureRoot (readIf := "${{ toJSON(secrets) }}"))
-    (landFixture "${{ toJSON(secrets) }}") = some "protection.references" := by decide +kernel
-
-private def keylessFixture (value : String) : Node :=
-  .map [("on", triggers), ("jobs", .map [("decide", .map [
-    ("if", .text "main"), ("permissions", .map [("actions", .text "read")]),
-    ("env", .map [("EXTRA", .text value)])])])]
-
-example : refusal? fixtureRoot (keylessFixture "${{ SeCrEtS['KEY'] }}") =
-    some "protection.decide" := by decide +kernel
-example : refusal? fixtureRoot (keylessFixture "${{ toJSON(secrets) }}") =
-    some "protection.decide" := by decide +kernel
-example : refusal? fixtureRoot (keylessFixture "secretsauce other_secrets") = none := by decide +kernel
+example : refusal? (fixtureRoot (condition := "${{ SeCrEtS['KEY'] }}")) =
+    some "protection.references" := by decide +kernel
+example : refusal? (fixtureRoot (condition := "${{ toJSON(secrets) }}")) =
+    some "protection.references" := by decide +kernel
 
 end MitosGate.Workflow.ProtectionPins

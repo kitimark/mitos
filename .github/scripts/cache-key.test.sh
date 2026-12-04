@@ -182,12 +182,8 @@ check_block() {
       [ "$if_text" = "$save_if" ] || fail "$label save condition is not a push to main: $if_text"
       ;;
     restore)
-      if [ "$file" = .github/actions/setup/action.yml ]; then
-        [ "$if_text" = "$restore_if" ] || fail "$label restore condition is not the complement of a main push: $if_text"
-      else
-        [ "$file" = .github/workflows/land.yml ] || fail "$label restores outside the setup action and land"
-        [ -z "$if_text" ] || fail "$label land restore is conditional"
-      fi
+      [ "$file" = .github/actions/setup/action.yml ] || fail "$label restores outside the setup action"
+      [ "$if_text" = "$restore_if" ] || fail "$label restore condition is not the complement of a main push: $if_text"
       ;;
     *)
       fail "$label has an unknown cache kind"
@@ -206,8 +202,6 @@ elan_save=0
 elan_restore=0
 lake_save=0
 lake_restore=0
-land_elan=0
-land_lake=0
 label=""
 section=""
 if_text=""
@@ -240,8 +234,6 @@ while IFS= read -r line || [ -n "$line" ]; do
         .github/actions/setup/action.yml\ *\ restore\ elan) elan_restore=$((elan_restore + 1)) ;;
         .github/actions/setup/action.yml\ *\ save\ lake) lake_save=$((lake_save + 1)) ;;
         .github/actions/setup/action.yml\ *\ restore\ lake) lake_restore=$((lake_restore + 1)) ;;
-        .github/workflows/land.yml\ *\ restore\ elan) land_elan=$((land_elan + 1)) ;;
-        .github/workflows/land.yml\ *\ restore\ lake) land_lake=$((land_lake + 1)) ;;
         *) fail "unexpected lean cache block $label" ;;
       esac
       label=""
@@ -262,9 +254,7 @@ done <"$work/blocks"
 
 [ "$elan_save" -eq 1 ] && [ "$elan_restore" -eq 1 ] && [ "$lake_save" -eq 1 ] && [ "$lake_restore" -eq 1 ] \
   || fail "setup action cache blocks are $elan_save/$elan_restore/$lake_save/$lake_restore, want 1/1/1/1"
-[ "$land_elan" -eq 1 ] && [ "$land_lake" -eq 1 ] \
-  || fail "land restores are elan=$land_elan lake=$land_lake, want 1 and 1"
-[ "$block_n" -eq 6 ] || fail "found $block_n lean cache blocks, want 6: $(paste -sd ' ' "$work/names")"
+[ "$block_n" -eq 4 ] || fail "found $block_n lean cache blocks, want 4: $(paste -sd ' ' "$work/names")"
 
 awk '
   function finish(    uses, rest) {

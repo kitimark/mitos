@@ -148,16 +148,13 @@ route. For an ordinary PR, Land checks the frozen PR-local review and owner appr
 - Protected PRs retain the following merge checks at their current head. It has a passing verdict, or it is a
   wording-only change from an author with a known reported model. Its `gate` is green. No review
   comment from the user is unanswered, as the comment routes in **Forge** show. It touches
-  nothing the user keeps (see What stays with the user). `pr-state.sh` reports these checks on the protected PR rows it displays. It shows a `merge-ready #N` line, with the merge command pinned to the head,
-  only when the first three hold and the shared structured-provenance admission passes the checks
-  above. For that, it reads every comment and review of a PR with source verdict events. But it
-  counts a footer post anywhere on the PR as the answer, so the comment-route read above still
-  decides.
-- The PR merges with rebase and merge, pinned to that head, through
-  `gh api -X PUT repos/{owner}/{repo}/pulls/<pr>/merge -f merge_method=rebase -f sha=<head>` or the GitHub
-  MCP merge tool with `expectedHeadSha`. `gh pr merge` fails in these sessions (see **Forge** in
-  `.claude/skills/poteto-mode/playbooks/opening-a-pr.md`). A PR owner that is still running
-  merges it, as in Autopilot-full step 5. Otherwise, the root makes that one call. A PR that is
-  part of a GitHub stack merges through the asynchronous endpoint instead (see `references/stacks.md`, **Stacks**).
+  nothing the user keeps (see What stays with the user). `pr-state.sh` reports these checks on the protected PR rows it displays. It shows an `owner-review #N head SHA` notice
+  when the first three hold and the shared structured-provenance admission passes. It reads
+  every comment and review of a PR with source verdict events. A footer anywhere on the PR can
+  clear its unanswered display, so the owner still checks the comment routes above.
+- The owner checks the exact head, green gate and applicable protected/spec controls and merges
+  Land requests manually on GitHub. Never enable auto-merge or post a merge command. Other
+  PRs follow the repository merge procedure in `docs/process.md` and **Stacks**
+  (`references/stacks.md`) for stacked PRs.
 - A failed verdict goes to a fresh PR owner with the findings. On an outside agent's PR, it goes
   to that agent.

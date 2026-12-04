@@ -1071,68 +1071,9 @@ if [ "$render_status" = 1 ] && [ ! -s "$tmp/render-duplicate.block" ]; then
   ok "renderer still refuses canonical-input duplicate-key overwrite"
 else bad "renderer still refuses canonical-input duplicate-key overwrite"; fi
 
-source_case "prepare native record round trip with truthful author" \
-  '.pulls[0].author |= (.provider = "openai" | .actualModel = "gpt-6.2-astra")' '.prs[0].rest'
-mkdir -p "$tmp/record-bin"
-cat >"$tmp/record-bin/gh" <<'SH'
-#!/usr/bin/env bash
-if [ "$2" = rate_limit ]; then echo 5000; else echo "$ROUNDTRIP_MAIN"; fi
-SH
-cat >"$tmp/record-fetch" <<'SH'
-#!/usr/bin/env bash
-mkdir -p "$3"
-cp "$ROUNDTRIP_READS/"*.json "$3/"
-SH
-chmod +x "$tmp/record-bin/gh" "$tmp/record-fetch"
-if (cd "$repo" && PATH="$tmp/record-bin:$PATH" MITOS_GATE="$bin" SNAPSHOT_FETCH="$tmp/record-fetch" \
-      LAND_DIGEST_SCRIPT="$root/.github/scripts/land-digest.sh" \
-      ROUNDTRIP_MAIN="$m2" ROUNDTRIP_READS="$d" bash "$root/.github/scripts/land-decide.sh" owner/mitos 43 "$tmp/record") \
-      >"$tmp/record.out" 2>"$tmp/record.err" &&
-    jq -c '.outcome.snapshot' "$tmp/record/record.json" | "$bin" land >"$tmp/replayed" &&
-    cmp -s "$tmp/replayed" "$tmp/record/decision.json" &&
-    jq -e '.v == 1 and .outcome.kind == "decided" and
-      .outcome.snapshot.prs[0].author.who.provider == "openai" and
-      .outcome.snapshot.prs[0].author.model == "gpt-6.2-astra"' "$tmp/record/record.json" >/dev/null &&
-    cmp -s "$d/provenance-issue.json" "$tmp/record/reads/provenance-issue.json"; then
-  ok "actual raw snapshot and canonical v1 record round trip preserves identities and source bytes"
-else bad "actual raw snapshot and canonical v1 record round trip preserves identities and source bytes" \
-  "$(cat "$tmp/record.err")"; fi
-
-source_case "prepare native record with canonical null author" "$null_author" \
-  '.prs[0] | .author.model == null and .rest' critical true
-if (cd "$repo" && PATH="$tmp/record-bin:$PATH" MITOS_GATE="$bin" SNAPSHOT_FETCH="$tmp/record-fetch" \
-      LAND_DIGEST_SCRIPT="$root/.github/scripts/land-digest.sh" \
-      ROUNDTRIP_MAIN="$m2" ROUNDTRIP_READS="$d" bash "$root/.github/scripts/land-decide.sh" owner/mitos 43 "$tmp/null-record") \
-      >"$tmp/null-record.out" 2>"$tmp/null-record.err" &&
-    jq -c '.outcome.snapshot' "$tmp/null-record/record.json" | "$bin" land >"$tmp/null-replayed" &&
-    jq -c '.outcome.decision' "$tmp/null-record/record.json" >"$tmp/null-stored-decision" &&
-    cmp -s "$tmp/null-replayed" "$tmp/null-stored-decision" &&
-    cmp -s "$tmp/null-replayed" "$tmp/null-record/decision.json" &&
-    jq -e '.v == 1 and .outcome.kind == "decided" and
-      (.outcome.snapshot.prs[0].author | .who == {provider:"openai",name:"chatgpt-codex-connector"} and
-        has("model") and .model == null)' "$tmp/null-record/record.json" >/dev/null &&
-    cmp -s "$d/provenance-issue.json" "$tmp/null-record/reads/provenance-issue.json" &&
-    jq -c '.outcome.snapshot.prs[0].verdicts' "$tmp/null-record/record.json" >"$tmp/null-record-events" &&
-    jq -c '.prs[0].verdicts' "$tmp/snap.json" >"$tmp/null-snapshot-events" &&
-    cmp -s "$tmp/null-record-events" "$tmp/null-snapshot-events"; then
-  ok "native producer keeps record v1, null author knowledge, raw source and every mapped event"
-else bad "native producer keeps record v1, null author knowledge, raw source and every mapped event" \
-  "$(cat "$tmp/null-record.err")"; fi
-
-source_case "prepare low-effort record round trip" '.pulls[0].verdicts[0].effort = "low"' \
-  '.prs[0] | .verdicts[0].result == "pass" and (.rest | not)'
-if (cd "$repo" && PATH="$tmp/record-bin:$PATH" MITOS_GATE="$bin" SNAPSHOT_FETCH="$tmp/record-fetch" \
-      LAND_DIGEST_SCRIPT="$root/.github/scripts/land-digest.sh" \
-      ROUNDTRIP_MAIN="$m2" ROUNDTRIP_READS="$d" bash "$root/.github/scripts/land-decide.sh" owner/mitos 43 "$tmp/low-record") \
-      >"$tmp/low-record.out" 2>"$tmp/low-record.err" &&
-    jq -c '.outcome.snapshot' "$tmp/low-record/record.json" | "$bin" land >"$tmp/low-replayed" &&
-    cmp -s "$tmp/low-replayed" "$tmp/low-record/decision.json" &&
-    jq -e '.outcome.snapshot.prs[0] | .verdicts[0].result == "pass" and (.rest | not) and
-      all(.words[]; .kind != "ownerHold")' "$tmp/low-record/record.json" >/dev/null &&
-    cmp -s "$d/provenance-issue.json" "$tmp/low-record/reads/provenance-issue.json"; then
-  ok "low actual effort survives raw-to-record round trip without inventing HOLD or owner speech"
-else bad "low actual effort survives raw-to-record round trip without inventing HOLD or owner speech" \
-  "$(cat "$tmp/low-record.err")"; fi
+source_case "low actual effort keeps the verifier's result without inventing owner speech" \
+  '.pulls[0].verdicts[0].effort = "low"' \
+  '.prs[0] | .verdicts[0].result == "pass" and (.rest | not) and all(.words[]; .kind != "ownerHold")'
 
 source_case "opaque URL and unknown adverse facts survive both source versions" \
   '.pulls[0].author.requestedModel = "https://example.invalid/requested/opus" |
@@ -1144,26 +1085,6 @@ source_case "opaque URL and unknown adverse facts survive both source versions" 
         .order = 2 | .evidence += "-hold")]' \
   '.prs[0] | .rest and .verdicts[1].model == "unknown" and
     .verdicts[1].result == "fail" and .verdicts[2].result == "hold"' critical false
-for version in legacy v2; do
-  if [ "$version" = v2 ]; then
-    jq --arg body "$(dash_body)$(printf '\n\n'; cat "$tmp/mutated.block")" '.body = $body' \
-      "$b/provenance-issue.json" >"$d/provenance-issue.json"
-  fi
-  if (cd "$repo" && PATH="$tmp/record-bin:$PATH" MITOS_GATE="$bin" SNAPSHOT_FETCH="$tmp/record-fetch" \
-        LAND_DIGEST_SCRIPT="$root/.github/scripts/land-digest.sh" \
-        ROUNDTRIP_MAIN="$m2" ROUNDTRIP_READS="$d" bash "$root/.github/scripts/land-decide.sh" owner/mitos 43 "$tmp/$version-record") \
-        >"$tmp/$version-record.out" 2>"$tmp/$version-record.err" &&
-      cmp -s "$d/provenance-issue.json" "$tmp/$version-record/reads/provenance-issue.json" &&
-      jq -e '.v == 1 and .outcome.kind == "decided"' "$tmp/$version-record/record.json" >/dev/null; then
-    jq -c '.outcome.snapshot' "$tmp/$version-record/record.json" >"$tmp/$version-record-snapshot.json"
-    ok "$version source preserves raw dashboard and canonical record v1"
-  else bad "$version source preserves raw dashboard and canonical record v1" "$(cat "$tmp/$version-record.err")"; fi
-done
-if cmp -s "$tmp/legacy-record-snapshot.json" "$tmp/v2-record-snapshot.json" &&
-    cmp -s "$tmp/legacy-record/decision.json" "$tmp/v2-record/decision.json"; then
-  ok "legacy and v2 records preserve exact facts and replay decision"
-else bad "legacy and v2 records preserve exact facts and replay decision"; fi
-
 source_case "prepare local-only native refusal control" '.' '.prs[0].rest'
 jq -cS '.pulls[0].author.head = ("f" * 40)' "$tmp/source.json" >"$tmp/unknown-head.json"
 "$bin" provenance render owner/mitos "$tmp/unknown-head.json" >"$tmp/unknown-head.block"

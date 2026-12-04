@@ -118,14 +118,14 @@ private def updaterRoot : Node := .map [
 
 private def updaterAuthority (d : Doc) : Bool := same d.root updaterRoot
 
-def holds (land protection updater record : Doc) (unprivileged : List Doc) : Prop :=
-  let allWorkflows := [land, protection, updater, record] ++ unprivileged
+def holds (protection updater record : Doc) (unprivileged : List Doc) : Prop :=
+  let allWorkflows := [protection, updater, record] ++ unprivileged
   mintCount allWorkflows ≠ 0 ∧ allWorkflows.all workflowShape = true ∧
     allWorkflows.all workflowAuthority = true ∧ updaterAuthority updater = true ∧
     RecordPins.holds record = true ∧ mintCount unprivileged = 0
 
-def check (land protection updater record : Doc) (unprivileged : List Doc) : Except String Unit :=
-  let allWorkflows := [land, protection, updater, record] ++ unprivileged
+def check (protection updater record : Doc) (unprivileged : List Doc) : Except String Unit :=
+  let allWorkflows := [protection, updater, record] ++ unprivileged
   if mintCount allWorkflows = 0 then .error "mint.missing"
   else if !allWorkflows.all workflowShape then .error "mint.shape"
   else if !allWorkflows.all workflowAuthority then .error "mint.authority"
@@ -134,18 +134,18 @@ def check (land protection updater record : Doc) (unprivileged : List Doc) : Exc
   else if mintCount unprivileged ≠ 0 then .error "mint.inventory"
   else .ok ()
 
-theorem check_sound (h : check land protection updater record unprivileged = .ok ()) :
-    holds land protection updater record unprivileged := by
+theorem check_sound (h : check protection updater record unprivileged = .ok ()) :
+    holds protection updater record unprivileged := by
   unfold check at h
   dsimp only at h
   repeat' split at h <;> simp_all [holds]
 
-theorem check_has_mint (h : check land protection updater record unprivileged = .ok ()) :
-    0 < mintCount ([land, protection, updater, record] ++ unprivileged) :=
+theorem check_has_mint (h : check protection updater record unprivileged = .ok ()) :
+    0 < mintCount ([protection, updater, record] ++ unprivileged) :=
   Nat.pos_of_ne_zero (check_sound h).1
 
 theorem check_no_unprivileged_mint
-    (h : check land protection updater record unprivileged = .ok ()) :
+    (h : check protection updater record unprivileged = .ok ()) :
     mintCount unprivileged = 0 := (check_sound h).2.2.2.2.2
 
 example : immutableAction action
@@ -168,14 +168,14 @@ private def emptyFixture : Doc :=
   ⟨.map [("jobs", .map [("check", .map [("steps", .seq [])])])], by decide +kernel⟩
 
 private def fixtureRefusal? (unprivileged : List Doc) : Option String :=
-  match check emptyFixture emptyFixture updaterFixture recordFixture unprivileged with
+  match check emptyFixture updaterFixture recordFixture unprivileged with
   | .ok () => none
   | .error reason => some reason
 
 example : fixtureRefusal? [] = none := by decide +kernel
 example : fixtureRefusal? [updaterFixture] = some "mint.inventory" := by decide +kernel
 
-example : (match check emptyFixture emptyFixture emptyFixture emptyFixture [] with
+example : (match check emptyFixture emptyFixture emptyFixture [] with
     | .error reason => some reason | .ok () => none) = some "mint.missing" := by
   decide +kernel
 
@@ -185,7 +185,7 @@ private def extraReferenceRefusal? (value : String) : Option String :=
     | n => n
   match Doc.ofNode root with
   | .error _ => some "reader"
-  | .ok d => match check emptyFixture emptyFixture d recordFixture [] with
+  | .ok d => match check emptyFixture d recordFixture [] with
     | .ok () => none
     | .error reason => some reason
 
@@ -198,7 +198,7 @@ private def pushTriggerRefusal? : Option String :=
     | n => n
   match Doc.ofNode root with
   | .error _ => some "reader"
-  | .ok d => match check emptyFixture emptyFixture d recordFixture [] with
+  | .ok d => match check emptyFixture d recordFixture [] with
     | .ok () => none
     | .error reason => some reason
 

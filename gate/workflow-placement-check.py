@@ -28,7 +28,7 @@ def check(file, reason=None, line=None):
         assert not out.stderr, (file, out.stderr)
 
 
-bases = [ROOT / ".github/workflows/land.yml",
+bases = [ROOT / ".github/workflows/land-protection.yml",
          ROOT / "gate/workflow-fixtures/placement-land-336.yml"]
 needs = "${{ needs.d.outputs.p }}"
 prefix = "jobs:\n  a:\n    steps:\n"
@@ -113,4 +113,4 @@ with tempfile.TemporaryDirectory(prefix="workflow-placement-") as tmp:
         out = subprocess.run([str(BIN), "workflow", *args], capture_output=True, text=True, timeout=20)
         assert out.returncode == 2 and not out.stdout and "usage:" in out.stderr, out
 
-print(f"workflow placement passed ({len(bases)} land workflows, {len(cases) * len(bases)} mutations, {len(accepted)} accepted controls, IO and usage)")
+print(f"workflow placement passed ({len(bases)} workflow inputs, {len(cases) * len(bases)} mutations, {len(accepted)} accepted controls, IO and usage)")
