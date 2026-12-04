@@ -25,37 +25,45 @@ private def boundGate (protection : Json) : Bool := (do
     (nat "app_id" check).any (0 < ·))
   return () : Option Unit).isSome
 
-private def ci (dir : System.FilePath) (repo main : String) (pr : Snapshot.Pull) : IO String := do
+private def latestAttempt (run latest : Json) (head : String) : Option (Nat × Nat) := do
+  let id ← nat "id" run
+  let attempt ← nat "run_attempt" run
+  let [lastRun] ← (field "workflow_runs" latest).bind arr | none
+  guard ((nat "total_count" latest).any (0 < ·) && nat "id" lastRun == some id &&
+    nat "run_attempt" lastRun == some attempt && str "head_sha" lastRun == some head &&
+    str "status" lastRun == some "completed" && str "conclusion" lastRun == str "conclusion" run)
+  return (id, attempt)
+
+private def ci (dir : System.FilePath) (repo main : String) (pr : Snapshot.Pull) : IO (Except String String) := do
   unless (← load dir "protection").any boundGate do
-    return "wait: required app-bound gate unavailable"
-  match ← SnapshotCli.ordinaryCi dir repo pr main none with
-  | .missing => return "wait: missing exact-head gate"
-  | .skipped => return "wait: skipped gate"
-  | .failure => return "wait: failed gate"
-  | .cancelled => return "wait: cancelled gate"
-  | .pending => return "wait: incomplete or pending exact-head CI"
+    return .ok "wait: required app-bound gate unavailable"
+  let result ← SnapshotCli.ordinaryCi dir repo pr main none
+  match result with
+  | .missing => return .ok "wait: missing exact-head gate"
+  | .pending => return .ok "wait: incomplete or pending exact-head CI"
+  | _ => pure ()
+  let run ← load dir s!"ordinary-run-{pr.number}"
+  let latest ← load dir s!"latest-ci-{pr.number}"
+  let some (id, attempt) := run.bind (fun r => latest.bind (latestAttempt r · pr.head))
+    | return .ok "wait: latest PR workflow run or attempt unavailable, pending or changed"
+  let source := s!"https://github.com/{repo}/actions/runs/{id}/attempts/{attempt}"
+  match result with
+  | .failure => return .error s!"failed exact-head gate or workflow {source}"
+  | .cancelled => return .ok s!"wait: cancelled gate {source}"
+  | .skipped => return .ok s!"wait: skipped gate {source}"
   | .success =>
-    let run ← load dir s!"ordinary-run-{pr.number}"
     let jobs ← load dir s!"ordinary-jobs-{pr.number}"
     let rows : Option (List Json) := do
       let ps ← jobs.bind arr
       return (← ps.mapM fun page => (field "jobs" page).bind arr).flatten
-    let some rows := rows | return "wait: incomplete CI jobs"
+    let some rows := rows | return .ok "wait: incomplete CI jobs"
     for name in ["gate", "prove"] do
       let [job] := rows.filter (fun j => str "name" j == some name)
-        | return s!"wait: missing or ambiguous {name} job"
+        | return .ok s!"wait: missing or ambiguous {name} job"
       unless str "conclusion" job == some "success" do
-        return s!"wait: {name} job did not succeed"
-    let some id := run.bind (nat "id") | return "wait: unidentified CI run"
-    let some attempt := run.bind (nat "run_attempt") | return "wait: unidentified CI attempt"
-    let latest ← load dir s!"latest-ci-{pr.number}"
-    let some [lastRun] := (latest.bind (field "workflow_runs")).bind arr
-      | return "wait: latest PR workflow run unavailable"
-    unless (latest.bind (nat "total_count")).any (0 < ·) && nat "id" lastRun == some id && nat "run_attempt" lastRun == some attempt &&
-        str "head_sha" lastRun == some pr.head && str "status" lastRun == some "completed" &&
-        str "conclusion" lastRun == some "success" do
-      return "wait: latest PR workflow run or attempt changed"
-    return s!"observed gate and prove success https://github.com/{repo}/actions/runs/{id}/attempts/{attempt}"
+        return .ok s!"wait: {name} job did not succeed"
+    return .ok s!"observed gate and prove success {source}"
+  | .missing | .pending => return .ok "wait: incomplete or pending exact-head CI"
 
 private def row (dir : System.FilePath) (repo owner main : String) (stacks : Option (List Nat))
     (n : Nat) (j : Json) : IO (Option Row) := do
@@ -67,6 +75,7 @@ private def row (dir : System.FilePath) (repo owner main : String) (stacks : Opt
   match Land.Visible.request owner comments with
   | .absent => return none
   | .held id => return blocked s!"owner-account /hold {url}#issuecomment-{id}"
+  | .retired id => return blocked s!"later owner comment {url}#issuecomment-{id} retires /land"
   | .unclear why => return blocked why
   | .lands command =>
     let some pr := SnapshotCli.pull j | return blocked "incomplete PR data"
@@ -77,10 +86,6 @@ private def row (dir : System.FilePath) (repo owner main : String) (stacks : Opt
     let some stacked := stacks | return blocked "unknown stack membership"
     if stacked.contains n then return blocked "stack member"
     let route ← try IO.FS.readFile (dir / s!"view-route-{n}") catch _ => pure ""
-    match route.trimAscii.toString with
-    | "protected" => return blocked "protected or spec route requires the owner"
-    | "ordinary" => pure ()
-    | _ => return blocked "unknown path route"
     let some detail ← load dir s!"review-after-{n}" | return blocked "missing current PR detail"
     let base := fun x => (field "base" x).bind (str "sha")
     let some reportedBase := base j | return blocked "missing reported PR base"
@@ -90,24 +95,37 @@ private def row (dir : System.FilePath) (repo owner main : String) (stacks : Opt
         current.baseRef == pr.baseRef && current.baseRepo == pr.baseRepo &&
         Speech.isSha reportedBase.toList && !reportedBase.all (· == '0') && base detail == some reportedBase do
       return blocked "head, base or state moved or unavailable"
+    unless pr.labels.contains "spec-approved" == current.labels.contains "spec-approved" do
+      return blocked "route label spec-approved differs between the open list and PR detail"
+    match route.trimAscii.toString with
+    | "protected" => return blocked "protected or spec route requires the owner"
+    | "ordinary" => pure ()
+    | _ => return blocked "unknown path route"
     let some reviews ← loadPages dir s!"reviews-{n}" | return blocked "wait: incomplete review read"
-    let openerOf := fun x => do
+    let some inlinePosts ← loadPages dir s!"inline-{n}" | return blocked "wait: incomplete inline review comment read"
+    let openerOf : Json → Option (String × Nat) := fun x => do
       let user ← field "user" x
       return (← (str "login" user).filter (!·.isEmpty), ← (nat "id" user).filter (0 < ·))
     let some (opener, openerId) := openerOf j | return blocked "wait: unknown opener"
     unless openerOf detail == some (opener, openerId) do return blocked "wait: opener identity changed or unavailable"
-    match Land.Visible.reviewedRequest repo n pr.head opener openerId command comments reviews with
+    match Land.Visible.reviewedRequest repo n pr.head owner opener openerId command comments reviews inlinePosts with
     | .waiting why => return blocked why
     | .observed reviewed evidence =>
       let id := reviewed.firstValid
       let some created := (comments.find? (fun c => nat "id" c == some id)).bind (str "created_at")
         | return blocked "wait: request time unavailable"
-      let mergeability :=
-        if bool "mergeable" detail == some true && str "mergeable_state" detail == some "clean"
-        then "manual owner check"
-        else "wait: mergeability unresolved or blocked"
-      let line := s!"request #{n} {url} head {pr.head} /land {url}#issuecomment-{id} | {evidence} | {← ci dir repo main pr} | {mergeability}"
-      return some (.active n reviewed (.waiting ⟨created, line⟩))
+      let request := s!"head {pr.head} /land {url}#issuecomment-{id} | {evidence}"
+      if bool "mergeable" detail == some false || str "mergeable_state" detail == some "dirty" then
+        return blocked s!"{request} | merge conflict"
+      match ← ci dir repo main pr with
+      | .error reason => return blocked s!"{request} | {reason}"
+      | .ok checks =>
+        let mergeability :=
+          if bool "mergeable" detail == some true && str "mergeable_state" detail == some "clean"
+          then "manual owner check"
+          else "wait: mergeability unresolved or blocked"
+        let line := s!"request #{n} {url} {request} | {checks} | {mergeability}"
+        return some (.active n reviewed (.waiting ⟨created, line⟩))
 
 private def run (dir : System.FilePath) (repo main : String) (limit : Option Nat) : IO UInt32 := do
   let some repository := Watch.Repo.parse? repo | IO.eprintln "invalid repository"; return 2
