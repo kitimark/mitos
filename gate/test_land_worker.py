@@ -1,15 +1,18 @@
 import fcntl
+import json
 import os
+import sqlite3
 import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import closing
 from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from land_local_git import LocalGit
+from land_local_git import GitError, LocalGit
 from land_worker import Checks, Comment, Pull, Receipt, Snapshot, activate, reconcile
 
 
@@ -68,6 +71,7 @@ class Authority:
         self.applied = []
         self.unknown = set()
         self.fenced = set()
+        self.fenced_replays = set()
         self.before_publish = None
         self.before_submit = None
         self.drop_publish_response = False
@@ -98,19 +102,29 @@ class Authority:
 
     def check(self, n, **fields):
         head = self.pulls[n].head
-        self.change(n, checks=replace(Checks(n, self.main, head, head, True), **fields))
+        self.change(n, checks=replace(Checks(n, self.main, head, head, "success"), **fields))
+
+    def fence_replay(self, snapshot, replay):
+        p = self.pulls.get(replay.pr)
+        if self.snapshot() != snapshot:
+            return False
+        if p and (p.replay_id, p.ref, p.head, p.generation) == (
+                replay.id, replay.ref, replay.candidate, replay.generation + 1):
+            return False
+        self.fenced_replays.add(replay.id)
+        return True
 
     def publish(self, snapshot, replay, local):
         self.publish_calls.append(replay)
         if self.before_publish:
             self.before_publish()
-        if self.snapshot() != snapshot:
+        if replay.id in self.fenced_replays or self.snapshot() != snapshot:
             return False
         p = self.pulls[replay.pr]
         if (p.ref, p.head, p.generation, self.main) != (replay.ref, replay.before,
                                                        replay.generation, replay.base):
             return False
-        local.publish(replay.ref, replay.before, replay.candidate)
+        local.publish(replay.ref, replay.before, replay.candidate, replay.base)
         self.change(p.pr, head=replay.candidate, generation=p.generation + 1, replay_id=replay.id)
         if self.drop_publish_response:
             self.drop_publish_response = False
@@ -129,8 +143,7 @@ class Authority:
         if (p.open, p.target, p.ref, self.main, p.head) != (True, "main", offer.ref, offer.base,
                                                           offer.candidate):
             return self.receipt(offer)
-        if (p.checks is None or p.checks.passed is not True
-                or p.checks != Checks(p.pr, offer.base, offer.candidate, offer.candidate, True)
+        if (p.checks != Checks(p.pr, offer.base, offer.candidate, offer.candidate, "success")
                 or self.git.tip(p.ref) != offer.candidate or self.git.tip("main") != offer.base):
             return self.receipt(offer)
         if self.uncertain_submit:
@@ -225,14 +238,20 @@ class LandWorker(unittest.TestCase):
         self.wake()
         self.assertEqual([o.pr for o in source.applied], [1])
 
-    def test_missing_attribution_on_a_possible_hold_waits_for_complete_evidence(self):
+    def test_missing_identity_on_a_possible_hold_waits_for_complete_evidence(self):
         source = self.source
         self.activate()
         source.comment(1)
         source.check(1)
-        source.comment(1, "/hold", native=None)
-        self.wake()
-        self.assertEqual(source.submit_calls, [])
+        source.comment(1, "/hold")
+        view = source.snapshot()
+        hold, land = view.comments
+        for missing in ({"native": None}, {"pr": None}, {"pr": True}, {"pr": "1"}, {"pr": 0}):
+            incomplete = replace(view, comments=(replace(hold, **missing), land))
+            with self.subTest(missing=missing), patch.object(source, "snapshot", return_value=incomplete):
+                self.assertEqual(self.wake(), "wait")
+                self.assertEqual(source.publish_calls, [])
+                self.assertEqual(source.submit_calls, [])
 
     def test_creation_evidence_must_identify_current_source_and_lifecycle(self):
         source = self.source
@@ -285,7 +304,7 @@ class LandWorker(unittest.TestCase):
         source.comment(1)
         wrong = source.pulls[2].head
         for changes in ({"pr": 2}, {"head": wrong}, {"checkout": wrong}, {"base": wrong},
-                        {"passed": False}, {"passed": 1}):
+                        {"result": "failure"}, {"result": 1}):
             with self.subTest(changes=changes):
                 source.check(1, **changes)
                 self.wake()
@@ -293,6 +312,97 @@ class LandWorker(unittest.TestCase):
         source.check(1)
         self.wake()
         self.assertEqual(len(source.applied), 1)
+
+    def test_only_an_exact_terminal_failure_releases_a_ready_follower(self):
+        source = self.source
+        self.activate()
+        source.comment(1)
+        follower = source.comment(2)
+        source.check(2)
+        wrong = source.pulls[2].head
+        for fields in ({"result": "pending"}, {"result": None}, {"result": "error"},
+                       {"result": False}, {"result": "failure", "checkout": wrong},
+                       {"result": "failure", "head": wrong}, {"result": "failure", "pr": 2},
+                       {"result": "failure", "base": wrong}):
+            with self.subTest(fields=fields):
+                source.check(1, **fields)
+                self.wake()
+                self.assertEqual(source.publish_calls, [])
+                self.assertEqual(source.submit_calls, [])
+        source.check(1, result="failure")
+        self.wake()
+        self.assertEqual([(o.pr, o.command) for o in source.applied], [(2, follower)])
+
+    def test_only_a_confirmed_git_conflict_releases_a_ready_follower(self):
+        source = self.source
+        work = self.root / "checkout"
+        git(work, "checkout", "-qB", "one", "main^")
+        (work / "upstream").write_text("conflicting addition")
+        git(work, "add", "upstream")
+        git(work, "commit", "-qm", "conflicting addition")
+        git(self.local.path, "fetch", str(work), "+refs/heads/one:refs/heads/one")
+        source.change(1, head=self.local.tip("one"), generation=2)
+        self.activate()
+        source.comment(1)
+        follower = source.comment(2)
+        source.check(2)
+        rebase = self.local.rebase
+
+        def unreadable_front(head, *args):
+            if head == source.pulls[1].head:
+                raise GitError("could not read object")
+            return rebase(head, *args)
+
+        with patch.object(self.local, "rebase", side_effect=unreadable_front):
+            self.wake()
+            self.assertEqual(source.publish_calls, [])
+            self.assertEqual(source.submit_calls, [])
+        self.wake()
+        self.assertEqual(source.publish_calls, [])
+        self.assertEqual([(o.pr, o.command) for o in source.applied], [(2, follower)])
+
+    def test_recovered_earlier_request_preserves_followers_own_replay(self):
+        source = self.source
+        self.activate()
+        earlier = source.comment(1)
+        follower = source.comment(804)
+        source.check(1, result="failure")
+        self.wake()
+        replay, = source.publish_calls
+        self.assertEqual(replay.command, follower)
+        source.check(1)
+        source.check(804)
+        self.wake()
+        self.wake()
+        self.assertEqual([(o.command, o.candidate) for o in source.applied],
+                         [(earlier, source.pulls[1].head), (follower, replay.candidate)])
+        self.assertEqual(source.publish_calls, [replay])
+
+    def test_earlier_recovery_or_follower_change_invalidates_inflight_submission(self):
+        for change in ("earlier recovers", "follower moves"):
+            with self.subTest(change=change):
+                self.journal = self.root / (change + ".db")
+                source = self.source = Authority(self.local)
+                self.activate()
+                source.comment(1)
+                follower = source.comment(2)
+                source.check(1, result="failure")
+                source.check(2)
+                if change == "earlier recovers":
+                    source.before_submit = lambda: source.check(1, result="pending")
+                else:
+                    def push():
+                        p = source.pulls[2]
+                        head = source.pulls[1].head
+                        self.local.publish(p.ref, p.head, head, source.main)
+                        source.change(2, head=head, generation=p.generation + 1)
+
+                    source.before_submit = push
+                self.wake()
+                source.before_submit = None
+                self.wake()
+                self.assertEqual([o.command for o in source.submit_calls], [follower])
+                self.assertEqual(source.applied, [])
 
     def test_observation_must_agree_with_both_local_refs_before_merge(self):
         source = self.source
@@ -307,7 +417,7 @@ class LandWorker(unittest.TestCase):
         source.main = actual_main
         source.check(1)
         p = source.pulls[1]
-        self.local.publish(p.ref, p.head, source.pulls[2].head)
+        self.local.publish(p.ref, p.head, source.pulls[2].head, source.main)
         self.wake()
         self.assertEqual(source.publish_calls, [])
         self.assertEqual(source.submit_calls, [])
@@ -320,7 +430,7 @@ class LandWorker(unittest.TestCase):
         initial = source.pulls[1]
         for sha in (source.pulls[2].head, initial.head):
             p = source.pulls[1]
-            self.local.publish(p.ref, p.head, sha)
+            self.local.publish(p.ref, p.head, sha, source.main)
             source.change(1, head=sha, generation=p.generation + 1, replay_id=None)
         source.check(1)
         self.wake()
@@ -453,6 +563,101 @@ class LandWorker(unittest.TestCase):
         self.assertEqual(replay.base, new_main)
         self.assertNotEqual(replay.candidate, old_replay.candidate)
         self.assertEqual(git(self.local.path, "rev-parse", f"refs/heads/{replay.ref}^"), new_main)
+
+    def test_replay_intent_survives_a_crash_and_real_git_pruning(self):
+        source = self.source
+        self.activate()
+        enrollment = source.comment(804)
+        with patch.object(source, "publish", side_effect=SystemExit) as interrupted:
+            with self.assertRaises(SystemExit):
+                self.wake()
+        prepared = interrupted.call_args.args[1]
+        bare = self.local.path
+        git(bare, "reflog", "expire", "--expire=now", "--expire-unreachable=now", "--all")
+        git(bare, "gc", "--prune=now")
+        git(bare, "cat-file", "-e", f"{prepared.candidate}^{{commit}}")
+        self.local = source.git = LocalGit(bare)
+        self.wake()
+        self.assertEqual(source.publish_calls, [prepared])
+        self.assertEqual(self.local.tip(prepared.ref), prepared.candidate)
+        source.check(804)
+        self.wake()
+        self.assertEqual([(o.command, o.candidate) for o in source.applied],
+                         [(enrollment, prepared.candidate)])
+
+    def test_legacy_journal_keeps_cutoff_and_recovers_original_pending_replay(self):
+        source = self.source
+        cutoff = source.comment(1)
+        source.check(1)
+        command = source.comment(804)
+        p = source.pulls[804]
+        candidate = self.local.rebase(p.head, source.main, "a" * 32)
+        self.local.publish(p.ref, p.head, candidate, source.main)
+        operation = "b" * 32
+        source.change(p.pr, head=candidate, generation=p.generation + 1, replay_id=operation)
+        source.check(p.pr)
+        facts = {
+            "activation": {"repo": REPO, "owner": OWNER, "through": cutoff},
+            "accepted": {"command": command, "pr": p.pr, "ref": p.ref, "head": p.head,
+                         "generation": p.generation, "lifecycle": p.lifecycle},
+            "replay": {"id": operation, "pr": p.pr, "command": command, "ref": p.ref,
+                       "before": p.head, "generation": p.generation, "base": source.main,
+                       "candidate": candidate},
+        }
+        with closing(sqlite3.connect(self.journal)) as db, db:
+            db.execute("CREATE TABLE facts (name TEXT PRIMARY KEY, value TEXT NOT NULL)")
+            db.executemany("INSERT INTO facts VALUES (?, ?)",
+                           [(name, json.dumps(value)) for name, value in facts.items()])
+        self.wake()
+        self.wake()
+        self.assertEqual(source.publish_calls, [])
+        self.assertEqual([(o.pr, o.command, o.candidate) for o in source.applied],
+                         [(804, command, candidate)])
+
+    def test_missing_prepared_candidate_needs_a_fence_before_replacement(self):
+        source = self.source
+        self.activate()
+        source.comment(804)
+        with patch.object(source, "publish", side_effect=TimeoutError) as interrupted:
+            self.wake()
+        old = interrupted.call_args.args[1]
+        bare = self.local.path
+        ref, = git(bare, "for-each-ref", "--format=%(refname)", "refs/land/replay/").splitlines()
+        git(bare, "update-ref", "-d", ref, old.candidate)
+        git(bare, "reflog", "expire", "--expire=now", "--expire-unreachable=now", "--all")
+        git(bare, "gc", "--prune=now")
+        with self.assertRaises(subprocess.CalledProcessError):
+            git(bare, "cat-file", "-e", old.candidate)
+        with patch.object(source, "fence_replay", return_value=False):
+            self.wake()
+            self.assertEqual(source.publish_calls, [])
+        self.wake()
+        self.wake()
+        replacement, = source.publish_calls
+        self.assertIn(old.id, source.fenced_replays)
+        self.assertNotEqual(replacement.id, old.id)
+        self.assertEqual(replacement.command, old.command)
+        self.assertEqual(self.local.tip(replacement.ref), replacement.candidate)
+
+    def test_local_main_advancing_at_publication_keeps_source_unchanged(self):
+        source = self.source
+        self.activate()
+        source.comment(804)
+        p = source.pulls[804]
+        publish = self.local.publish
+        new_main = source.pulls[2].head
+
+        def advance_then_publish(*args):
+            git(self.local.path, "update-ref", "refs/heads/main", new_main, source.main)
+            return publish(*args)
+
+        with patch.object(self.local, "publish", side_effect=advance_then_publish):
+            self.wake()
+        self.assertEqual(len(source.publish_calls), 1)
+        self.assertEqual(self.local.tip("main"), new_main)
+        self.assertEqual(self.local.tip(p.ref), p.head)
+        self.assertEqual(source.pulls[804], p)
+        self.assertEqual(source.submit_calls, [])
 
     def test_concurrent_wake_cannot_take_the_journal_lock_during_submission(self):
         source = self.source
