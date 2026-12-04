@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from urllib.parse import quote
 
 
 class Incomplete(Exception):
@@ -18,10 +19,11 @@ SHA = re.compile(r"[0-9a-f]{40}")
 OPEN = "pulls?state=open&sort=created&direction=asc&per_page=100"
 
 
-def run(*args, check=True):
+def run(*args, check=True, input_bytes=None):
     return subprocess.run(
         ["timeout", "-k", "5", "120", *args],
-        check=check, stdin=subprocess.DEVNULL, capture_output=True,
+        check=check, stdin=subprocess.DEVNULL if input_bytes is None else None,
+        input=input_bytes, capture_output=True,
     )
 
 
@@ -47,23 +49,27 @@ def pages(value, key):
     return rows
 
 
-def read(repo, endpoint, *flags, key=None):
+def read(repo, endpoint, *flags, key=None, flat=False):
     if key:
         flags = (*flags, "--paginate", "--slurp")
+    path = f"repos/{repo}" + (f"/{endpoint}" if endpoint else "")
     try:
-        response = run("gh", "api", "--hostname", "github.com", *flags, f"repos/{repo}/{endpoint}")
+        response = run("gh", "api", "--hostname", "github.com", *flags, path)
         value = json.loads(response.stdout)
         if key:
             pages(value, key)
+        elif flat:
+            if not isinstance(value, list):
+                raise Incomplete("expected an array")
         elif not isinstance(value, dict):
             raise Incomplete("expected an object")
         return value
     except subprocess.CalledProcessError as error:
         if b"unknown flag: --slurp" in error.stderr:
             raise Incomplete("GitHub CLI must support 'gh api --paginate --slurp'") from error
-        raise Incomplete(f"incomplete read of {endpoint}") from error
+        raise Incomplete(f"incomplete read of {path}") from error
     except (ValueError, Incomplete) as error:
-        raise Incomplete(f"incomplete read of {endpoint}") from error
+        raise Incomplete(f"incomplete read of {path}") from error
 
 
 def save(folder, name, value):
@@ -75,6 +81,13 @@ def optional_read(*args, **kwargs):
         return read(*args, **kwargs)
     except Incomplete:
         return None
+
+
+def repository_identity(metadata):
+    owner = metadata.get("owner")
+    if not isinstance(owner, dict):
+        raise Incomplete("missing repository owner")
+    return (metadata.get("id"), metadata.get("full_name"), owner.get("id"), owner.get("login"), owner.get("type"))
 
 
 def branch(repo):
@@ -101,12 +114,50 @@ def inventory(repo):
                 raise Incomplete(f"missing {ref} on #{pr['number']}")
             repository = data.get("repo")
             name = repository.get("full_name") if isinstance(repository, dict) else None
-            identity[pr["number"]].append((data.get("sha"), data.get("ref"), name))
+            repo_id = repository.get("id") if isinstance(repository, dict) else None
+            identity[pr["number"]].append((data.get("sha"), data.get("ref"), name, repo_id))
     return result, identity
 
 
-def talk(repo, number, group, kind):
-    return read(repo, f"{group}/{number}/{kind}?per_page=100", key="id")
+def activity(repo, pr):
+    head = pr["head"]
+    source = head.get("repo")
+    ref = head.get("ref")
+    if not isinstance(source, dict) or source.get("full_name") != repo or not isinstance(ref, str) or not ref:
+        return None
+    query_ref = quote(f"refs/heads/{ref}", safe="")
+    return optional_read(repo, f"activity?ref={query_ref}&direction=desc&per_page=1", flat=True)
+
+
+def changed_paths(pages):
+    if not isinstance(pages, list) or not all(isinstance(page, list) for page in pages):
+        raise ValueError("invalid file pages")
+    for page in pages:
+        for row in page:
+            if not isinstance(row, dict) or "filename" not in row:
+                raise ValueError("invalid file row")
+            names = [row["filename"]]
+            if "previous_filename" in row:
+                names.append(row["previous_filename"])
+            for name in names:
+                if not isinstance(name, str) or not name or "\0" in name:
+                    raise ValueError("invalid file name")
+                yield name.encode() + b"\0"
+
+
+def spec_route(folder, number):
+    try:
+        files = json.loads((folder / f"review-files-{number}.json").read_bytes())
+        paths = b"".join(changed_paths(files))
+        if not paths:
+            return b"unavailable"
+        result = run("bash", GATE_DIR.parent / ".github/scripts/ci-trust.sh", "spec-paths",
+                     input_bytes=paths, check=False)
+    except (OSError, ValueError):
+        return b"unavailable"
+    if result.returncode == 0 and result.stdout in (b"ordinary\n", b"required\n"):
+        return result.stdout.rstrip(b"\n")
+    return b"unavailable"
 
 
 def stacks(repo):
@@ -118,6 +169,9 @@ def latest_ci(repo, head):
 
 
 def collect(repo, folder):
+    metadata = read(repo, "")
+    owner = repository_identity(metadata)
+    save(folder, "repo", metadata)
     main, protected, protection = branch(repo)
     if protected is True and isinstance(protection, dict):
         save(folder, "protection", protection)
@@ -126,32 +180,33 @@ def collect(repo, folder):
         save(folder, "stacks", stack_rows)
     listed, initial = inventory(repo)
     save(folder, "open", listed)
-    conversations, latest = {}, {}
+    comments_by_pr, events_by_pr, activities, latest = {}, {}, {}, {}
     for pr in pages(listed, "number"):
         number = pr["number"]
         if pr["state"] == "closed" or pr.get("merged") is True or pr.get("merged_at") is not None:
             continue
-        comments = talk(repo, number, "issues", "comments")
-        conversations[number, "issues", "comments"] = comments
+        comments = read(repo, f"issues/{number}/comments?per_page=100", key="id")
+        comments_by_pr[number] = comments
         save(folder, f"comments-{number}", comments)
         bodies = [row.get("body") for row in pages(comments, "id")]
-        if not any(isinstance(body, str) and ("/land" in body or "/hold" in body) for body in bodies):
+        if not any(body in ("/land", "/hold") for body in bodies):
             continue
-        for kind, name in (("reviews", "reviews"), ("comments", "inline")):
-            records = talk(repo, number, "pulls", kind)
-            conversations[number, "pulls", kind] = records
-            save(folder, f"{name}-{number}", records)
+        events = optional_read(repo, f"issues/{number}/events?per_page=100", key="id")
+        events_by_pr[number] = events
+        if events is not None:
+            save(folder, f"events-{number}", events)
+        recent = activity(repo, pr)
+        activities[number] = (pr, recent)
+        if recent is not None:
+            save(folder, f"activity-{number}", recent)
         head = pr["head"].get("sha")
         if not isinstance(head, str) or not SHA.fullmatch(head):
             continue
         route = run("bash", GATE_DIR / "read-review-route.sh", GATE, repo, str(number), head, main, folder,
                     check=False)
-        classification = route.stdout.strip() if route.returncode == 0 else b"unavailable"
-        if classification not in {b"ordinary", b"protected", b"unavailable"}:
-            classification = b"unavailable"
-        (folder / f"view-route-{number}").write_bytes(classification + b"\n")
-        if classification != b"ordinary":
+        if route.returncode or route.stdout not in (b"ordinary\n", b"protected\n"):
             continue
+        (folder / f"view-spec-{number}").write_bytes(spec_route(folder, number) + b"\n")
         ci = run("bash", GATE_DIR / "read-ordinary-ci.sh", repo, str(number), head, folder, check=False)
         if ci.returncode:
             (folder / f"ordinary-run-{number}.json").unlink(missing_ok=True)
@@ -159,9 +214,15 @@ def collect(repo, folder):
         if latest[number][1] is not None:
             save(folder, f"latest-ci-{number}", latest[number][1])
 
-    for (number, group, kind), before in conversations.items():
-        if before != talk(repo, number, group, kind):
-            raise Incomplete(f"{group}/{kind} changed on #{number}")
+    for number, before in comments_by_pr.items():
+        if before != read(repo, f"issues/{number}/comments?per_page=100", key="id"):
+            raise Incomplete(f"issues/comments changed on #{number}")
+    for number, before in events_by_pr.items():
+        if before != optional_read(repo, f"issues/{number}/events?per_page=100", key="id"):
+            raise Incomplete(f"issue events changed on #{number}")
+    for number, (pr, before) in activities.items():
+        if before != activity(repo, pr):
+            raise Incomplete(f"source branch activity changed on #{number}")
     for number, (head, before) in latest.items():
         if before != latest_ci(repo, head):
             raise Incomplete(f"latest CI run changed on #{number}")
@@ -171,6 +232,8 @@ def collect(repo, folder):
         raise Incomplete("open PRs or their revisions changed")
     if branch(repo) != (main, protected, protection):
         raise Incomplete("main or its protection changed")
+    if repository_identity(read(repo, "")) != owner:
+        raise Incomplete("repository or its owner changed")
     return main
 
 

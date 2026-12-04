@@ -51,8 +51,20 @@ list_runs() {
     "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=${HEAD_SHA}&per_page=100"
 }
 
+match_spec_paths() {
+  local st=0
+  LC_ALL=C grep -zaE "$SPEC_RE" >"$work/matches" || st=$?
+  if [ "$st" -gt 1 ]; then
+    die "grep failed: $st"
+  fi
+  if [ "$st" -eq 0 ] && [ ! -s "$work/matches" ]; then
+    die "grep reported a match and printed nothing"
+  fi
+  return "$st"
+}
+
 check() {
-  local gst st labels name approved
+  local gst labels name approved
   [ "${EVENT_NAME:-}" = push ] && return 0
   [ "${EVENT_NAME:-}" = pull_request ] || die "unknown event ${EVENT_NAME:-}"
   require_repo "${REPO:-}"
@@ -63,17 +75,7 @@ check() {
   gst=$?
   set -e
   [ "$gst" -eq 0 ] || die "git diff failed: $gst"
-  set +e
-  LC_ALL=C grep -zaE "$SPEC_RE" "$work/diff" >"$work/matches"
-  st=$?
-  set -e
-  if [ "$st" -gt 1 ]; then
-    die "grep failed: $st"
-  fi
-  if [ "$st" -eq 0 ] && [ ! -s "$work/matches" ]; then
-    die "grep reported a match and printed nothing"
-  fi
-  [ "$st" -eq 0 ] || return 0
+  match_spec_paths <"$work/diff" || return 0
   if ! labels=$(gh api --paginate --jq '.[].name' "repos/$REPO/issues/$PR/labels"); then
     die "labels request failed"
   fi
@@ -184,5 +186,8 @@ cmd=${1:-}
 case "$cmd" in
   check) check ;;
   aggregate) aggregate ;;
-  *) die "usage: ci-trust.sh check|aggregate" ;;
+  spec-paths)
+    if match_spec_paths; then echo required; else echo ordinary; fi
+    ;;
+  *) die "usage: ci-trust.sh check|aggregate|spec-paths" ;;
 esac
