@@ -10,7 +10,7 @@ An original native owner comment whose entire body is `/land` enrolls an ordinar
 
 The read-only preview uses visible comments strictly after 2026-12-04 14:00:00 UTC, the latest source-branch activity and relevant PR lifecycle changes. A fresh command must follow any visible source change, retarget, close/reopen or draft transition. GitHub's current comment list has no creation-time head, and edits and deletes can hide a hold. Account and app attribution identify the native account but cannot distinguish people sharing a credential. The preview ranks current observations for the owner. Worker activation starts from a fresh, empty journal.
 
-## Offline worker
+## Design
 
 Run `bash gate/land-worker-test.sh` from the repository root. The tests use disposable local Git repositories and an authority fixture. Each new worker journal takes its own activation boundary from a complete snapshot. The two existing requests on #804 precede the fixture cutover, including the one that followed the preview fence. [First command](https://github.com/kitimark/mitos/pull/804#issuecomment-7411792440) · [Second command](https://github.com/kitimark/mitos/pull/804#issuecomment-7416833021)
 
