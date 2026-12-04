@@ -1,0 +1,231 @@
+name: Land lab exercise
+
+on:
+  issue_comment:
+    types: [created]
+  workflow_dispatch:
+    inputs:
+      case:
+        description: Lab probe
+        type: choice
+        required: true
+        options: [replay, green, missing, failed, retarget, moved-base, held, lost-response]
+      pr:
+        description: Synthetic pull request number
+        type: string
+        required: true
+      comment:
+        description: Native owner command comment ID
+        type: string
+        required: true
+
+permissions: {}
+
+env:
+  LAND_OWNER_ID: ${{ vars.LAND_OWNER_ID }}
+  LAND_REPOSITORY_ID: ${{ vars.LAND_REPOSITORY_ID }}
+  LAND_ACTIVATED_AT: ${{ vars.LAND_ACTIVATED_AT }}
+  LAND_SOURCE_APP_ID: ${{ vars.LAND_SOURCE_APP_ID }}
+  LAND_MERGE_APP_ID: ${{ vars.LAND_MERGE_APP_ID }}
+  LAND_AUDIT_APP_ID: ${{ vars.LAND_AUDIT_APP_ID }}
+  LAND_NATIVE_PR: ${{ vars.LAND_NATIVE_PR }}
+  LAND_NATIVE_HEAD: ${{ vars.LAND_NATIVE_HEAD }}
+  LAND_NATIVE_BASE: ${{ vars.LAND_NATIVE_BASE }}
+
+jobs:
+  arm:
+    if: >-
+      (github.event_name == 'workflow_dispatch' ||
+        (github.event_name == 'issue_comment' && github.event.action == 'created' &&
+         github.event.issue.pull_request && github.event.comment.body == '/land' &&
+         github.event.comment.user.id == github.event.repository.owner.id &&
+         vars.LAND_NATIVE_PR != '' && vars.LAND_NATIVE_HEAD != '' && vars.LAND_NATIVE_BASE != '' &&
+         format('{0}', github.event.issue.number) == vars.LAND_NATIVE_PR)) &&
+      github.run_attempt == '1' &&
+      github.actor_id == '31288625' && github.repository_owner_id == '31288625' &&
+      github.repository_owner_id == vars.LAND_OWNER_ID && github.event.repository.private &&
+      github.repository == 'kitimark/mitos-land-lab-20261204-01' &&
+      github.repository_id != '1448527965' && github.repository_id == vars.LAND_REPOSITORY_ID &&
+      github.ref == 'refs/heads/main' && github.workflow_sha == github.sha &&
+      github.workflow_ref == 'kitimark/mitos-land-lab-20261204-01/.github/workflows/land-exercise.yml@refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+      actions: read
+      checks: read
+    outputs:
+      trial: ${{ steps.arm.outputs.trial }}
+    steps:
+      - &checkout_main
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            gate
+            labs/land
+      - name: Verify the lab environments and App IDs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -IB - <<'PY'
+          import os
+          ids = [int(os.environ[k]) for k in ("LAND_SOURCE_APP_ID", "LAND_MERGE_APP_ID", "LAND_AUDIT_APP_ID")]
+          if min(ids) <= 0 or len(set([*ids, 15368])) != 4:
+              raise SystemExit("expected three distinct configured lab Apps")
+          PY
+          for environment in land-lab-source land-lab-submit; do
+            route="repos/$GITHUB_REPOSITORY/environments/$environment"
+            gh api -H "X-GitHub-Api-Version: 2026-03-10" "$route" | jq -e --arg name "$environment" '
+              .name == $name and .deployment_branch_policy ==
+                {"protected_branches":false,"custom_branch_policies":true}' >/dev/null
+            gh api -H "X-GitHub-Api-Version: 2026-03-10" "$route/deployment-branch-policies?per_page=2" | jq -e '
+              .total_count == 1 and (.branch_policies | length) == 1 and
+              .branch_policies[0].type == "branch" and .branch_policies[0].name == "main"' >/dev/null
+          done
+      - name: Freeze the selected command, source and base
+        id: arm
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROBE: ${{ inputs.case }}
+          PR: ${{ inputs.pr }}
+          COMMENT: ${{ inputs.comment }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == issue_comment ]]; then
+            trial=$(python3 -IB gate/land_github_lab.py arm-native)
+            heading='Armed native owner /land in the private lab'
+          else
+            trial=$(python3 -IB gate/land_github_lab.py arm "$PROBE" "$PR" "$COMMENT")
+            heading='Armed manual Land lab trial'
+          fi
+          printf 'trial=%s\n' "$trial" >> "$GITHUB_OUTPUT"
+          printf '### %s\n\n```json\n%s\n```\n' "$heading" "$trial" >> "$GITHUB_STEP_SUMMARY"
+
+  source:
+    needs: arm
+    if: fromJSON(needs.arm.outputs.trial).case == 'replay'
+    environment: land-lab-source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: read
+    env:
+      LAND_ARMED_TRIAL: ${{ needs.arm.outputs.trial }}
+    outputs:
+      published: ${{ steps.publish.outputs.published }}
+    steps:
+      - *checkout_main
+      - &mint_auditor
+        name: Mint the rules auditor token
+        id: auditor
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510
+        with:
+          app-id: ${{ env.LAND_AUDIT_APP_ID }}
+          private-key: ${{ secrets.LAND_AUDIT_APP_KEY }}
+          owner: kitimark
+          repositories: mitos-land-lab-20261204-01
+          permission-administration: ${{ vars.LAND_AUDIT_FULL_VISIBILITY == 'true' && 'write' || 'read' }}
+      - &audit_rules
+        name: Audit active rules and bypass actors
+        env:
+          GH_TOKEN: ${{ steps.auditor.outputs.token }}
+        run: python3 -IB gate/land_github_lab.py audit
+      - name: Mint the source App token
+        id: source
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510
+        with:
+          app-id: ${{ env.LAND_SOURCE_APP_ID }}
+          private-key: ${{ secrets.LAND_SOURCE_APP_KEY }}
+          owner: kitimark
+          repositories: mitos-land-lab-20261204-01
+          permission-contents: write
+          permission-pull-requests: read
+          permission-issues: read
+      - name: Publish the leased lab replay
+        id: publish
+        env:
+          GH_TOKEN: ${{ steps.source.outputs.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          published=$(python3 -IB gate/land_github_lab.py publish)
+          printf 'published=%s\n' "$published" >> "$GITHUB_OUTPUT"
+          printf '### Published lab candidate\n\n```json\n%s\n```\n' "$published" >> "$GITHUB_STEP_SUMMARY"
+
+  submit:
+    needs: [arm, source]
+    if: >-
+      needs.arm.result == 'success' && !cancelled() &&
+      ((fromJSON(needs.arm.outputs.trial).case == 'replay' && needs.source.result == 'success' && needs.source.outputs.published != '') ||
+       (fromJSON(needs.arm.outputs.trial).case != 'replay' && needs.source.result == 'skipped'))
+    environment: land-lab-submit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 17
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+      actions: read
+      checks: read
+    env:
+      LAND_ARMED_TRIAL: ${{ needs.arm.outputs.trial }}
+      LAND_PUBLISHED_REPLAY: ${{ needs.source.outputs.published }}
+    steps:
+      - *checkout_main
+      - name: Wait for required CI on the published candidate
+        if: fromJSON(needs.arm.outputs.trial).case == 'replay'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          jq -er '"Waiting for exact candidate " + .candidate' <<< "$LAND_PUBLISHED_REPLAY"
+          timeout 10m bash -c '
+            while true; do
+              python3 -IB gate/land_github_lab.py await-replay && exit 0
+              status=$?
+              test "$status" -eq 75 || exit "$status"
+              sleep 20
+            done'
+      - name: Wait for the selected lab transition
+        if: contains(fromJSON('["retarget","moved-base","held"]'), fromJSON(needs.arm.outputs.trial).case)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 10m bash -c '
+            until python3 -IB gate/land_github_lab.py transition; do
+              sleep 20
+            done'
+      - *mint_auditor
+      - *audit_rules
+      - name: Mint the merge App token
+        id: merge
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510
+        with:
+          app-id: ${{ env.LAND_MERGE_APP_ID }}
+          private-key: ${{ secrets.LAND_MERGE_APP_KEY }}
+          owner: kitimark
+          repositories: mitos-land-lab-20261204-01
+          permission-contents: ${{ fromJSON(needs.arm.outputs.trial).case == 'held' && 'read' || 'write' }}
+          permission-pull-requests: read
+          permission-issues: read
+          permission-actions: read
+          permission-checks: read
+      - name: Submit the lab trial
+        env:
+          GH_TOKEN: ${{ steps.merge.outputs.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          result=$(python3 -IB gate/land_github_lab.py submit)
+          printf '%s\n' "$result"
+          printf '### GitHub lab result\n\n```json\n%s\n```\n' "$result" >> "$GITHUB_STEP_SUMMARY"

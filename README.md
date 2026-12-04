@@ -50,6 +50,8 @@ Ordinary, protected and spec PRs enter the same FIFO with the same native owner 
 
 The preview fetches GitHub data with GETs. It stores no accepted head, and a rank confers no merge authority. Repeated reads cannot recover deleted events or prove which head the owner saw when typing. Equal REST creation and edit times have only second precision. If a hold is deleted or edited into ordinary prose, a still-visible earlier request can reappear. The owner still merges manually. The offline replacement worker exercises a separate activation boundary, durable head binding, local Git replay and simulated merge receipts. [Design, test command and production prerequisites](tasks/land-owner-command.md) · [Retired numeric and hosted writers](tasks/land-writer-retirement.md)
 
+The private GitHub exercise provides workflows for testing a source rebase and a rebase-merge on synthetic PRs. The templates are staged outside this repository’s active workflows. [Lab setup, cases and provider limits](labs/land/README.md)
+
 ## Read the PR-state hook
 
 The hook reports up to ten PRs. It can show `owner-review #N head SHA` or a reason that needs attention. The owner checks the full queue separately. On protected rows the hook still reads the Provenance record and applies the owner and spec controls. Its ordinary evidence reader can report `review-history-unavailable` while the separate queue displays a current owner command. The record workflow continues to capture PR-local evidence. [Consumer inventory](tasks/land-open-pr-queue.md#existing-consumers-and-retirement-boundary)

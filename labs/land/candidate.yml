@@ -1,0 +1,34 @@
+name: Land lab candidate
+on:
+  pull_request:
+    branches: [main]
+    paths-ignore: ['lab-no-check/**']
+    types: [opened, synchronize, reopened]
+permissions:
+  contents: read
+jobs:
+  land-lab-gate:
+    if: >-
+      github.repository == 'kitimark/mitos-land-lab-20261204-01' &&
+      github.event.repository.private &&
+      github.repository_id == vars.LAND_REPOSITORY_ID &&
+      github.repository_owner_id == vars.LAND_OWNER_ID &&
+      github.event.pull_request.head.repo.id == github.event.repository.id &&
+      startsWith(github.head_ref, 'land-lab/')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      CANDIDATE: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - name: Check out the candidate
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Bind ${{ github.event.number }} ${{ github.event.pull_request.base.sha }} ${{ github.event.pull_request.head.sha }} ${{ github.workflow_sha }}
+        run: test "$(git rev-parse HEAD)" = "$CANDIDATE"
+      - name: Test sample.txt
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          printf 'PASS\n' | cmp -s - <(git cat-file blob HEAD:sample.txt)

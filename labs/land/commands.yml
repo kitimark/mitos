@@ -1,0 +1,52 @@
+name: Land lab commands
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+
+jobs:
+  receive:
+    if: >-
+      github.event.issue.pull_request && github.event.repository.private &&
+      github.repository == 'kitimark/mitos-land-lab-20261204-01' &&
+      github.repository_id == vars.LAND_REPOSITORY_ID &&
+      github.repository_owner_id == vars.LAND_OWNER_ID
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            gate
+            labs/land
+      - id: command
+        env:
+          LAND_REPOSITORY_ID: ${{ vars.LAND_REPOSITORY_ID }}
+          LAND_OWNER_ID: ${{ vars.LAND_OWNER_ID }}
+          LAND_ACTIVATED_AT: ${{ vars.LAND_ACTIVATED_AT }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 -IB gate/land_github_events.py > "$RUNNER_TEMP/land-command.json"
+          if test -s "$RUNNER_TEMP/land-command.json"; then
+            echo 'received=true' >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.command.outputs.received == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: land-command-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/land-command.json
+          if-no-files-found: error
+      - if: steps.command.outputs.received == 'true'
+        env:
+          LAND_REPOSITORY_ID: ${{ vars.LAND_REPOSITORY_ID }}
+          LAND_OWNER_ID: ${{ vars.LAND_OWNER_ID }}
+          LAND_ACTIVATED_AT: ${{ vars.LAND_ACTIVATED_AT }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -IB gate/land_github_lab.py observe --receipt "$RUNNER_TEMP/land-command.json"
