@@ -35,7 +35,7 @@ Quick start: see `docs/process.md`, section 6.
 
 ## Inspect the open Land queue
 
-From a trusted checkout of Mitos, with the pinned Lean toolchain, Python 3, jq, GNU timeout, grep with NUL-delimited input support (`grep -z`), and a GitHub CLI that supports `gh api --paginate --slurp`, run the following commands.
+From a trusted checkout of Mitos, with the pinned Lean toolchain, Python 3, jq, GNU timeout, and a GitHub CLI that supports `gh api --paginate --slurp`, run the following commands.
 
 ```sh
 lake build mitos-gate
