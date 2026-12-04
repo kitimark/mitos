@@ -1,0 +1,1 @@
+{"task":"land-open-pr-queue","role":"builder","model":"unknown","attempt":1,"iterations":2,"wall_min":15,"tokens":null,"errors_by_kind":{},"lint_hits":[],"escalations":[],"outcome":"in-review","note":"Implement the manual Land queue, with live reads and offline fixtures through the operator command. Hosted review is separate."}

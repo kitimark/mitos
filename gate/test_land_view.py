@@ -1,0 +1,284 @@
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from test_review_receipts import REPO, REPOSITORY, at, publication, pull
+
+ROOT = Path(__file__).resolve().parents[1]
+API = f"repos/{REPO}"
+OPEN = f"{API}/pulls?state=open&sort=created&direction=asc&per_page=100"
+MAIN = f"{API}/branches/main"
+BASE = "a" * 40
+OWNER = dict(REPOSITORY["owner"], type="User")
+BUILDER = {"id": 230, "login": "builder", "type": "User"}
+REVIEWER = {"id": 231, "login": "reviewer", "type": "User"}
+
+GH = r'''#!/usr/bin/env python3
+import json, os, sys
+from pathlib import Path
+
+root = Path(os.environ["FIXTURE_DIR"])
+args = sys.argv[1:]
+try:
+    assert args.pop(0) == "api"
+    endpoints = []
+    flags = set()
+    while args:
+        arg = args.pop(0)
+        if arg in ("--hostname", "-H", "-X", "--method"):
+            value = args.pop(0)
+            allowed = {"--hostname": "github.com", "-H": "X-GitHub-Api-Version: 2026-03-10",
+                       "-X": "GET", "--method": "GET"}
+            assert value == allowed[arg]
+            flags.add(arg)
+        elif arg in ("--paginate", "--slurp"):
+            flags.add(arg)
+        else:
+            endpoints.append(arg)
+    assert len(endpoints) == 1
+    route = endpoints[0]
+    data = json.loads((root / "responses").read_text())[route]
+    assert ("--paginate" in flags) == ("--slurp" in flags) == data["paged"]
+    if "/stacks?" in route:
+        assert "-H" in flags
+    with (root / "calls").open("a") as calls:
+        print(route, file=calls)
+    reads = data["reads"]
+    count = (root / "calls").read_text().splitlines().count(route)
+    value = reads[min(count, len(reads)) - 1]
+    if value is None:
+        sys.exit(1)
+    print(json.dumps(value))
+except (IndexError, KeyError, AssertionError):
+    with (root / "unexpected").open("a") as errors:
+        print(sys.argv[1:], file=errors)
+    sys.exit(64)
+'''
+
+
+def issue_comment(number, ident, second, body, *, updated=None):
+    return {"id": ident, "body": body, "user": OWNER, "created_at": at(second),
+            "updated_at": at(updated or second), "performed_via_github_app": None,
+            "html_url": f"https://github.com/{REPO}/pull/{number}#issuecomment-{ident}",
+            "issue_url": f"https://api.github.com/{API}/issues/{number}"}
+
+
+def sha(number):
+    return f"{number:040x}"
+
+
+def review(number, state="APPROVED", head=None):
+    ident = 1000 + number
+    return {"id": ident, "user": REVIEWER, "state": state, "commit_id": head or sha(number),
+            "submitted_at": at(2), "body": "", "author_association": "MEMBER",
+            "html_url": f"https://github.com/{REPO}/pull/{number}#pullrequestreview-{ident}",
+            "pull_request_url": f"https://api.github.com/{API}/pulls/{number}"}
+
+
+class QueueView(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        fake = self.root / "bin"
+        fake.mkdir()
+        (fake / "gh").write_text(GH)
+        (fake / "gh").chmod(0o755)
+        self.repo = self.root / "repo"
+        self.repo.mkdir()
+        self.env = {"PATH": f"{fake}:/usr/bin:/bin", "HOME": temp.name, "FIXTURE_DIR": temp.name,
+                    "CLAUDE_PROJECT_DIR": str(self.repo), "GIT_CONFIG_NOSYSTEM": "1",
+                    "GIT_ALLOW_PROTOCOL": "file", "GIT_TERMINAL_PROMPT": "0"}
+        self.run_process(["git", "init", "-q"]).check_returncode()
+        self.run_process(["git", "remote", "add", "origin", f"https://github.com/{REPO}.git"]).check_returncode()
+        self.responses = {}
+        self.pulls = []
+        self.branch = {"name": "main", "commit": {"sha": BASE}, "protected": True, "protection": {
+            "enabled": True, "required_status_checks": {"enforcement_level": "everyone",
+                "contexts": ["gate"], "checks": [{"context": "gate", "app_id": 990}]}}}
+        self.response(MAIN, self.branch)
+        self.response(f"{API}/stacks?per_page=100", [[]], paged=True)
+
+    def response(self, path, *reads, paged=False):
+        self.responses[path] = {"reads": reads, "paged": paged}
+
+    def run_process(self, args):
+        return subprocess.run(args, env=self.env, cwd=self.repo, text=True, input="",
+                              capture_output=True, timeout=90, check=False)
+
+    def add_pull(self, number, comments, *, files=None, reviews=None, ci="success", **changes):
+        head = sha(number)
+        p = pull(head, pr=number, ref=f"refs/heads/pr-{number}")
+        p["base"]["sha"] = BASE
+        paths = files if files is not None else [{"filename": "notes.md", "status": "modified"}]
+        p.update(created_at=at(1), body="Change", draft=False, merged=False, merged_at=None, user=BUILDER, labels=[],
+                 changed_files=len(paths), mergeable=True, rebaseable=True, mergeable_state="clean")
+        p.update(changes)
+        self.pulls.append(p)
+        self.response(f"{API}/pulls/{number}", p)
+        self.response(f"{API}/pulls/{number}/files?per_page=100", [paths], paged=True)
+        compare = f"{API}/compare/{BASE}...{head}"
+        self.response(compare, {"url": f"https://api.github.com/{compare}", "files": paths,
+                                "base_commit": {"sha": BASE}, "commits": [{"sha": head}]})
+        self.response(f"{API}/issues/{number}/comments?per_page=100", [comments], paged=True)
+        self.response(f"{API}/pulls/{number}/reviews?per_page=100",
+                      [reviews if reviews is not None else [review(number)]], paged=True)
+        self.add_ci(number, ci)
+        return p
+
+    def add_ci(self, number, prove):
+        head, run_id, job_id = sha(number), 4000 + number, 5000 + number
+        run = {"id": run_id, "run_attempt": 1, "path": ".github/workflows/ci.yml",
+               "event": "pull_request", "status": "completed", "conclusion": "success",
+               "head_sha": head, "repository": REPOSITORY, "head_repository": REPOSITORY,
+               "head_branch": f"pr-{number}", "pull_requests": [{"number": number, "head": {"sha": head},
+                                                            "base": {"sha": BASE, "ref": "main"}}]}
+        gate = {"id": job_id, "name": "gate", "run_attempt": 1, "run_id": run_id,
+                "head_sha": head, "status": "completed", "conclusion": "success"}
+        check = dict(gate, app={"id": 990, "slug": "github-actions"},
+                     details_url=f"https://github.com/{REPO}/actions/runs/{run_id}/job/{job_id}")
+        checks = {"total_count": 1, "check_runs": [check]} if prove else {"total_count": 0, "check_runs": []}
+        self.response(f"{API}/commits/{head}/check-runs?check_name=gate&filter=all&per_page=100", [checks], paged=True)
+        self.response(f"{API}/actions/runs/{run_id}", run)
+        self.response(f"{API}/actions/workflows/ci.yml/runs?event=pull_request&head_sha={head}&per_page=1",
+                      {"total_count": int(bool(prove)), "workflow_runs": [run] if prove else []})
+        jobs = [gate, dict(gate, id=6000 + number, name="prove", conclusion=prove)]
+        self.response(f"{API}/actions/runs/{run_id}/attempts/1/jobs?per_page=100",
+                      [{"total_count": 2, "jobs": jobs}], paged=True)
+
+    def collect(self, *args, success=True):
+        if OPEN not in self.responses:
+            self.response(OPEN, [self.pulls[:1], self.pulls[1:]], paged=True)
+        (self.root / "responses").write_text(json.dumps(self.responses))
+        (self.root / "calls").write_text("")
+        completed = self.run_process([ROOT / ".claude/scripts/land.sh", "queue", *args])
+        unexpected = self.root / "unexpected"
+        self.assertFalse(unexpected.exists(), unexpected.read_text() if unexpected.exists() else "")
+        if success:
+            self.assertEqual(completed.returncode, 0, completed.stderr)
+        else:
+            self.assertNotEqual(completed.returncode, 0, completed.stdout)
+        return completed.stdout + completed.stderr
+
+    def row(self, output, number):
+        found = re.findall(rf"^(?:request|manual) #{number}\b.*$", output, flags=re.MULTILINE)
+        self.assertEqual(len(found), 1, output)
+        return found[0]
+
+    def test_order_and_limit_across_pages(self):
+        self.add_pull(11, [issue_comment(11, 30, 30, "/land")])
+        self.add_pull(12, [issue_comment(12, 10, 10, "/land"), issue_comment(12, 40, 40, "/land")], ci=None)
+        self.add_pull(13, [issue_comment(13, 5, 5, "/land"), issue_comment(13, 6, 6, "/hold"),
+                           issue_comment(13, 33, 33, "/land")])
+        self.add_pull(14, [issue_comment(14, 14, 14, "/land"), issue_comment(14, 15, 15, "/hold")],
+                      labels=[{"name": "land-ready"}])
+        self.add_pull(15, [issue_comment(15, 9, 9, "/land"), issue_comment(15, 32, 32, "/land")],
+                      reviews=[dict(review(15), submitted_at=at(31))])
+        self.add_pull(16, [], labels=[{"name": "land-ready"}], draft=True)
+        out = self.collect()
+        self.assertNotRegex(out, r"(?m)^(?:request|manual) #16\b")
+        self.assertEqual(re.findall(r"^request #(\d+)\b", out, re.MULTILINE), ["12", "11", "15", "13"], out)
+        self.assertIn("issuecomment-10", self.row(out, 12))
+        self.assertIn("issuecomment-33", self.row(out, 13))
+        self.assertIn("issuecomment-32", self.row(out, 15))
+        self.assertIn("hold", self.row(out, 14).lower())
+        self.assertIn("pullrequestreview-1011", self.row(out, 11))
+        self.assertIn("independen", self.row(out, 11).lower())
+        self.assertIn(f"observed gate and prove success https://github.com/{REPO}/actions/runs/4011/attempts/1",
+                      self.row(out, 11))
+        self.assertIn("missing exact-head gate", self.row(out, 12))
+        limited = self.collect("--limit", "1")
+        self.assertEqual(re.findall(r"^(?:request|manual) #(\d+)\b", limited, re.MULTILINE), ["12"], limited)
+        self.assertIn("4 omitted", limited)
+        self.assertIn(f"{API}/issues/16/comments?per_page=100", (self.root / "calls").read_text())
+
+    def test_review_ci_owner_and_routing_reasons(self):
+        def requested(number, **changes):
+            return self.add_pull(number, [issue_comment(number, number, number, "/land")], **changes)
+
+        requested(21, reviews=[review(21, "CHANGES_REQUESTED"), dict(review(21), id=2021, submitted_at=at(3))])
+        requested(22, reviews=[review(22, head=sha(99))])
+        requested(23, ci="skipped")
+        requested(24, mergeable=None)
+        requested(25, files=[{"filename": "a.md", "status": "renamed", "previous_filename": "AGENTS.md"}])
+        requested(26, files=[{"filename": "statements.lock", "status": "modified"}])
+        requested(27, changed_files=2)
+        requested(28, reviews=[])
+        requested(29, ci=None)
+        self.add_pull(30, [issue_comment(30, 30, 30, "updated", updated=31)])
+        self.add_pull(31, [], state="closed")
+        self.add_pull(32, [], state="closed", merged=True, merged_at=at(32))
+        requested(33, reviews=[dict(review(33), user=BUILDER)])
+        self.add_pull(34, [issue_comment(34, 34, 34, "/land"), issue_comment(34, 35, 34, "/hold")])
+        published = publication(1, 2, sha(35), "pass", reviewer="reviewer", user=REVIEWER, pr=35)["comment"]
+        published["performed_via_github_app"] = None
+        self.add_pull(35, [published, issue_comment(35, 36, 36, "/land")], reviews=[])
+        self.add_pull(36, [issue_comment(36, 37, 37, "/land")])
+        run = self.responses[f"{API}/actions/runs/4036"]["reads"][0]
+        run["pull_requests"][0]["base"]["sha"] = sha(99)
+        self.add_pull(37, [issue_comment(37, 38, 38, "/land")])
+        self.response(f"{API}/actions/workflows/ci.yml/runs?event=pull_request&head_sha={sha(37)}&per_page=1",
+                      {"total_count": 2, "workflow_runs": [{"id": 9037, "run_attempt": 1,
+                       "head_sha": sha(37), "status": "in_progress", "conclusion": None}]})
+        self.add_pull(38, [issue_comment(38, 39, 39, "/land")])
+        self.response(f"{API}/stacks?per_page=100", [[{"number": 4, "pull_requests": [{"number": 38}]}]],
+                      paged=True)
+        out = self.collect()
+        self.assertIn("#issuecomment-1 by @reviewer", self.row(out, 35))
+        self.assertEqual(re.findall(r"^request #(\d+)\b", out, re.MULTILINE), ["23", "24", "29", "35", "36", "37"], out)
+        reasons = {
+            21: "CHANGES_REQUESTED", 22: "different head", 23: "prove job did not succeed",
+            24: "mergeability unresolved", 25: "protected or spec", 26: "protected or spec",
+            27: "unknown path route", 28: "no visible exact-head review", 29: "missing exact-head gate",
+            30: "edited owner comment", 33: "opener", 34: "ambiguous", 36: "pending exact-head CI",
+            37: "latest PR workflow", 38: "stack member",
+        }
+        for number, reason in reasons.items():
+            with self.subTest(number=number):
+                self.assertIn(reason, self.row(out, number))
+        self.assertNotRegex(out, r"(?m)^(?:request|manual) #(?:31|32)\b")
+        calls = (self.root / "calls").read_text()
+        for n in (31, 32):
+            self.assertNotIn(f"{API}/issues/{n}/comments?", calls)
+
+    def test_empty_or_incomplete_collection(self):
+        self.response(OPEN, [[]], paged=True)
+        self.assertIn("shown 0 of 0 rows", self.collect())
+        p = self.add_pull(8, [])
+        self.response(OPEN, [[p]], paged=True)
+        no_requests = self.collect()
+        self.assertIn("shown 0 of 0 rows", no_requests)
+        self.assertNotRegex(no_requests, r"(?m)^(?:request|manual) #")
+        self.assertIn(f"{API}/issues/8/comments?per_page=100", (self.root / "calls").read_text())
+        self.response(f"{API}/issues/8/comments?per_page=100", None, paged=True)
+        result = self.collect(success=False)
+        self.assertIn("incomplete", result)
+        self.assertNotRegex(result, r"(?m)^request #")
+
+    def test_two_prs_with_tied_request_times_have_no_visible_front(self):
+        for n in (8, 9):
+            self.add_pull(n, [issue_comment(n, n, 10, "/land")])
+        result = self.collect(success=False)
+        self.assertIn("timestamp", result.lower())
+        self.assertNotRegex(result, r"(?m)^request #")
+
+    def test_unstable_head_or_main_suppresses_order(self):
+        p = self.add_pull(8, [issue_comment(8, 10, 10, "/land")])
+        for change in ("head", "main"):
+            with self.subTest(change=change):
+                after = dict(p, head=dict(p["head"], sha=sha(99))) if change == "head" else p
+                after_main = dict(self.branch, commit={"sha": sha(98)}) if change == "main" else self.branch
+                self.response(OPEN, [[p]], [[after]], paged=True)
+                self.response(MAIN, self.branch, after_main)
+                result = self.collect(success=False)
+                self.assertNotRegex(result, r"(?m)^request #")
+                self.assertRegex(result, "(?i)changed|moved|incomplete|unstable")
+
+
+if __name__ == "__main__":
+    unittest.main()

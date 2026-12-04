@@ -8,6 +8,7 @@ import MitosGate.Carry
 import MitosGate.CheatsRun
 import MitosGate.Sandbox
 import MitosGate.LandCli
+import MitosGate.LandViewCli
 import MitosGate.LandClosesCli
 import MitosGate.SpeechCli
 import MitosGate.SnapshotCli
@@ -97,6 +98,7 @@ def usage : String := s!"usage:
                                                  accept the shard records only when both jobs
                                                  succeeded and the records are the partition of the
                                                  case directory; publish the logs into <dir>
+  mitos-gate land-view DIR REPO MAIN [LIMIT]     display visible open PR requests for manual review
   mitos-gate land-answers [<snapshot.json>]        the selected merge candidate and protected replies, as JSON
   mitos-gate land-closes <repo> <pull.json> [<issues-dir>]
                                                  the issues a land merge of the pull request closes:
@@ -282,6 +284,7 @@ def cli (args : List String) : IO UInt32 := do
   | "sandbox" :: rest => Sandbox.cli rest usage
   | "cheats" :: rest => CheatsRun.cli rest usage
   | "land" :: rest => LandCli.cli rest usage
+  | "land-view" :: rest => LandViewCli.cli rest
   | "land-answers" :: rest => LandCli.answersCli rest usage
   | "land-closes" :: rest => LandClosesCli.cli rest usage
   | "speech" :: rest => SpeechCli.cli rest usage

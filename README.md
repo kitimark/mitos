@@ -33,7 +33,22 @@ each open plan row is an issue in its milestone.
 
 Quick start: see `docs/process.md`, section 6.
 
-## How to read Land readiness
+## Inspect the open Land queue
+
+From a trusted checkout of Mitos, with the pinned Lean toolchain, Python 3, jq and a GitHub CLI that supports `gh api --paginate --slurp`, run the following commands.
+
+```sh
+lake build mitos-gate
+.claude/scripts/land.sh queue --limit 5
+```
+
+Omit `--limit 5` for the full view. Land reads open PRs directly. It orders visible ordinary requests by the first surviving owner-account `/land` comment ID after both the last visible `/hold` and a matching exact-head review. An earlier request cannot reserve a place for a later review. Repeating a qualifying request keeps its place. A request waiting for CI can appear before one with successful CI. The display limit applies after the scan. A merged or closed PR disappears on the next read. GitHub keeps its conversation, reviews and checks.
+
+Before merging manually, confirm who requested and independently reviewed the exact change, the intended head and base, and the current GitHub checks. A plain comment has no creation-head field. A submitted review names a commit, and accounts can be shared. Deleted comments and approvals cannot be reconstructed from this view. Land reports visible edits, conflicting evidence, protected routes and read failures for manual attention. It needs no queue label, author claim, model name, CodeRabbit result, capture archive or ledger.
+
+Only the `queue` form is read-only. The older numeric `land.sh <pr>` command and the existing Actions workflows have their own behavior. Posting `/land`, editing a command, or changing a label can wake existing automation. Running the view requires none of those actions. [Current workflow](.github/workflows/land.yml) · [Repository merge rules](docs/process.md)
+
+## Read the existing hook and workflow
 
 As of 3 Dec 2026, an ordinary PR can have independent review and a green `gate` while its automated merge remains on hold. Check the review and CI against the PR’s current head SHA. The hook can report `review-history-unavailable` when required review history is missing or when a later `/land` supersedes an earlier approval and its creation head is unknown. The reader can see that later command in its verified archive even after the comment is deleted. The workflow checks the full queue. Its ordinary path makes a read-only decision. Manual merges follow the [repository’s merge rules](docs/process.md). [Ordinary rollout and release checks](tasks/819-ordinary-cutover.md#verify-the-release-evidence)
 
