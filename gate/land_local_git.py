@@ -95,8 +95,13 @@ class LocalGit:
             raise MissingCandidate("recorded replay object is missing")
         if kind != "commit":
             raise GitError("expected a replay commit")
-        if self._direct_oid(name) != candidate:
-            git(self.git_dir, "update-ref", "--no-deref", "--stdin", input_text=f"create {name} {candidate}\n")
+        if self._direct_oid(name) == candidate:
+            return
+        with self._prepared(f"create {name} {candidate}\n"):
+            with git_process((self.git_dir, "show-ref", "--exists", name)) as probe:
+                _, errors = probe.communicate()
+                if probe.returncode != 2:
+                    raise GitError(errors.strip() or "replay pin slot is occupied")
 
     def release(self, slot, candidate):
         name = replay_ref(slot)

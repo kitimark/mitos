@@ -1,0 +1,1 @@
+{"task":"land-owner-command","role":"builder","model":"unknown","attempt":5,"iterations":1,"wall_min":2,"tokens":null,"errors_by_kind":{},"lint_hits":[],"escalations":[],"outcome":"in-review","note":"Guard pin creation under the prepared ref lock after reproducing a dangling-slot overwrite on Git 2.47.3. Exercise ownership, lock contention and restart on Git 2.47.3 and 2.52.0."}
