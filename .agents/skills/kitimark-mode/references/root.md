@@ -242,7 +242,7 @@ an agent lists go in its report to the root, not in a post. The routes are in **
   `pr-state.sh` displays up to ten rows. A positive row says `owner-review #N head SHA`.
   Its protected route retains the owner and spec checks. A route that depends on the
   `spec-approved` label needs a fresh label check. Use `.claude/scripts/land.sh queue` to inspect
-  the visible order. The owner merges manually through GitHub. Never enable auto-merge or post
+  the visible order of Land requests. The owner merges those requests manually through GitHub. Never enable auto-merge or post
   a merge command. When the head moves or a check changes, update the catch-up with the new
   head and the condition the owner needs to inspect.
 - The user may merge before a verdict. The verifier then still runs, on the merged head. Its
