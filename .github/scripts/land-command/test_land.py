@@ -60,7 +60,7 @@ class OwnerCommand(unittest.TestCase):
         self.enterContext(patch.dict(os.environ, self.env, clear=True))
         self.enterContext(patch.object(land, "get", self.get))
         self.enterContext(patch.object(land, "network_git", self.local_transport))
-        self.wait = self.enterContext(patch.object(land.time, "sleep", side_effect=AssertionError("unexpected wait")))
+        self.wait = self.enterContext(patch.object(land, "sleep", side_effect=AssertionError("unexpected wait")))
         self.conn = Mock()
         self.conn.request.side_effect = lambda method, path, **kw: self.requests.append((method, path, json.loads(kw["body"])))
         self.conn.getresponse.return_value.status = 200

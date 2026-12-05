@@ -5,7 +5,7 @@ import re
 import subprocess
 import sys
 import tempfile
-import time
+from time import monotonic, sleep
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -231,15 +231,15 @@ def execute(req, local):
         current(req, req.head)
         command(req)
         publish(local, req, head)
-    deadline = time.monotonic() + 35 * 60
-    while time.monotonic() < deadline:
+    deadline = monotonic() + 35 * 60
+    while monotonic() < deadline:
         command(req)
         if current(req, head, previous=req.head) and green(req):
             current(req, head)
             command(req)
             submit(req, head)
             return
-        time.sleep(20)
+        sleep(20)
     raise Stop("timed out waiting for exact PR CI")
 
 
