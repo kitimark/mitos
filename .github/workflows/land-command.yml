@@ -52,3 +52,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 -IB .github/scripts/land-command/land.py merge
+      - name: Report a terminal Land failure
+        if: failure() && !cancelled()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MINT_OUTCOME: ${{ steps.app.outcome }}
+        run: python3 -IB .github/scripts/land-command/report.py

@@ -1,0 +1,74 @@
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import land
+
+
+ADVICE = {
+    "prepare": "Candidate preparation failed. Check the source branch and PR target before trying again.",
+    "rebase": "The source could not be rebased. Resolve any conflicts with main and try again.",
+    "mint": "GitHub could not mint the source-push token. Check the trusted updater configuration.",
+    "publish": "Land could not confirm the source push. Inspect the branch and run before trying again.",
+    "checks": "Required checks failed or did not finish. Inspect the checks on the current PR head.",
+    "merge": "Land could not verify the merge conditions. Check the PR state, branch tips and required checks.",
+    "refused": "GitHub refused the merge. Check the PR state and resolve any conflicts or required checks.",
+    "exhausted": "GitHub returned a transient error on all three merge attempts. Check the PR state before issuing a fresh owner command.",
+    "unknown": "The merge outcome could not be confirmed. Check the PR and main before taking further action.",
+}
+
+
+def post(pr, body):
+    subprocess.run(["gh", "api", "--hostname", "github.com", "--method", "POST", "--silent",
+                    f"repos/{land.REPO}/issues/{pr}/comments", "--input", "-"],
+                   input=json.dumps({"body": body}), capture_output=True, text=True, check=True, timeout=30)
+
+
+def report():
+    event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
+    try:
+        pr = land.owner_event(os.environ, event)
+    except (land.Stop, KeyError, TypeError, ValueError):
+        return
+    run = os.environ["GITHUB_RUN_ID"]
+    land.require(re.fullmatch(r"[1-9][0-9]{0,19}", run), "invalid run ID")
+    root = Path(os.environ["RUNNER_TEMP"])
+    attempted = (root / "land-command" / "submitted").is_file()
+    failure = root / "land-command-failure"
+    reason = "mint" if os.getenv("MINT_OUTCOME") == "failure" else "prepare"
+    if failure.is_file():
+        reason = failure.read_text()
+    if reason == "withdrawn" and not attempted:
+        return
+    if attempted and reason in ("merge", "withdrawn"):
+        reason = "unknown"
+    advice = ADVICE[reason]
+    url = f"{land.WEB}/actions/runs/{run}"
+    land.summary(f"Land stopped. {advice} [Actions run]({url})")
+    marker = f"<!-- mitos-land-failure-{run} -->"
+    comment = event["comment"]
+    try:
+        rows = land.comments(pr, comment["created_at"])
+        try:
+            land.visible(pr, comment["id"], comment["created_at"], rows)
+        except land.Stop as error:
+            if error.notice != "withdrawn" or not attempted:
+                return
+        if any(row["user"]["id"] == 41898282 and row["user"]["type"] == "Bot"
+               and row["user"]["login"] == "github-actions[bot]" and row["body"].endswith(marker) for row in rows):
+            return
+        try:
+            (root / "land-command-notice-attempted").touch(exist_ok=False)
+        except FileExistsError:
+            return
+        post(pr, f"Land stopped. {advice} [Actions run]({url})\n\n{marker}")
+    except Exception:
+        land.summary("PR notification could not be confirmed. See the original failure and next action above.")
+
+
+if __name__ == "__main__":
+    report()

@@ -20,7 +20,10 @@ private def steps : Node := .seq [
       ("private-key", .text "${{ secrets.PR_UPDATER_APP_KEY }}"), ("permission-contents", .text "write")])],
   runStep "Publish the leased source" "publish" [("if", .text needsPush)]
     [("LAND_PUSH_TOKEN", .text "${{ steps.app.outputs.token }}")],
-  runStep "Wait for required checks and land" "merge" [] []]
+  runStep "Wait for required checks and land" "merge" [] [],
+  .map [("name", .text "Report a terminal Land failure"), ("if", .text "failure() && !cancelled()"),
+    ("env", .map [("GH_TOKEN", .text "${{ github.token }}"), ("MINT_OUTCOME", .text "${{ steps.app.outcome }}")]),
+    ("run", .text "python3 -IB .github/scripts/land-command/report.py")]]
 
 private def root : Node := .map [
   ("name", .text "Land"), ("run-name", .text "Land PR ${{ github.event.issue.number }}"),

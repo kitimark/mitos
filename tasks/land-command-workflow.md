@@ -11,3 +11,7 @@ Post `/land` as the personal repository owner. GitHub queues eligible jobs in th
 Land rebases a behind Mitos branch locally. It uses the existing updater App with contents write on Mitos for the push leased to the original source SHA. This push triggers ordinary PR CI. A missing App credential or refused push stops the job. A contributor must rebase a behind fork in its own repository. An up-to-date source needs no App token. A conflict, branch movement, failed check or expired wait stops that job.
 
 GitHub enforces protections at submission. The merge API compares the candidate SHA. A retarget, main update or hold after the final reads can race the merge. After an ambiguous write, inspect the PR and the Actions log before issuing another command.
+
+On a merge error, Land records the attempt, HTTP status, GitHub request ID and a recognized API message when available. It checks the PR for a confirmed merge before deciding whether to stop. Only an explicit HTTP 500, 502, 503 or 504 permits another submission. After a two- or four-second wait it rechecks the open PR, live refs, required checks and owner command. Three submissions is the limit. A lost response or an invalid success receipt stops automatic submission even if the PR still looks open.
+
+For an actionable failure, look for a Land comment on the PR with the Actions run link and next step. The same guidance goes in the job summary before the comment attempt. A stopped runner, unavailable GitHub or unreadable command history can prevent delivery.

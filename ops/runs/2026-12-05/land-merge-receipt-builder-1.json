@@ -1,0 +1,1 @@
+{"task":"land-merge-receipt","role":"builder","model":"gpt-6.2-astra","attempt":1,"iterations":1,"wall_min":7,"tokens":null,"errors_by_kind":{},"lint_hits":[],"escalations":[],"outcome":"in-review","note":"Exercised the merge response and failure-notice paths using the owner command, local Git, and offline GitHub replies."}
