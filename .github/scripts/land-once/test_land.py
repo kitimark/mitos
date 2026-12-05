@@ -15,6 +15,9 @@ import yaml
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import land
 
+LIVE_GET = land.get
+NETWORK_GIT = land.network_git
+
 
 class OneShot(unittest.TestCase):
     def setUp(self):
@@ -43,7 +46,7 @@ class OneShot(unittest.TestCase):
                       "repository": {"id": land.REPO_ID, "owner": self.user, "full_name": land.REPO},
                       "sender": self.user, "comment": self.comment.copy()}
         self.rows = [self.comment]
-        self.claims = [{"id": 121, "display_title": "Land one-shot PR 29", "run_attempt": 1}]
+        self.claims = [{"id": 121, "display_title": "Land one-shot PR 29 /land", "run_attempt": 1}]
         self.env = {"PATH": os.environ["PATH"], "GH_TOKEN": "offline-placeholder", "GITHUB_REPOSITORY": land.REPO,
                     "GITHUB_EVENT_NAME": "issue_comment", "GITHUB_REF": "refs/heads/main", "GITHUB_SHA": self.base,
                     "GITHUB_RUN_ID": "121", "GITHUB_RUN_ATTEMPT": "1", "GITHUB_ACTOR": "kitimark",
@@ -60,7 +63,7 @@ class OneShot(unittest.TestCase):
         self.conn.request.side_effect = lambda method, path, **kw: self.requests.append((method, path, json.loads(kw["body"])))
         self.conn.getresponse.return_value.status = 200
         self.conn.getresponse.return_value.read.return_value = json.dumps({"merged": True, "sha": "b"*40}).encode()
-        self.enterContext(patch.object(http.client, "HTTPSConnection", return_value=self.conn))
+        self.https = self.enterContext(patch.object(http.client, "HTTPSConnection", return_value=self.conn))
         self.arm()
 
     def git(self, *args):
@@ -135,9 +138,11 @@ class OneShot(unittest.TestCase):
         return self.transform(path, copy.deepcopy(response))
 
     def test_created_owner_comment_submits_one_exact_rebase_merge(self):
+        self.claims.append(dict(self.claims[0], id=120, display_title="Land one-shot PR 29 /LAND"))
         self.invoke()
         self.assertEqual(self.requests, [("PUT", f"/repos/{land.REPO}/pulls/29/merge", {"sha": self.head, "merge_method": "rebase"})])
         self.assertEqual(self.pushes, [])
+        self.https.assert_called_once_with("api.github.com", timeout=30)
         self.assertIn("check-runs/55", self.calls)
         self.assertEqual(self.tip("main"), self.base)
 
@@ -145,7 +150,7 @@ class OneShot(unittest.TestCase):
         self.advance_main()
         def pending(path, data):
             if "ci.yml/runs?" in path and not self.wait.called:
-                data["workflow_runs"][1]["status"] = "queued"
+                data["workflow_runs"][1]["conclusion"] = "action_required"
             return data
         self.transform = pending
         self.wait.side_effect = lambda _: None
@@ -275,8 +280,175 @@ class OneShot(unittest.TestCase):
             self.invoke()
         self.assertEqual(len(self.requests), 2)
 
+    def test_valid_arm_expiry_and_event_fence(self):
+        for changes in ({"pr": True}, {"head": "short"}, {"head": self.base}):
+            pins = dict(json.loads(os.environ["LAND_ONE_SHOT"]), **changes)
+            with patch.dict(os.environ, LAND_ONE_SHOT=json.dumps(pins)), self.assertRaisesRegex(land.Stop, "arm pins"):
+                self.invoke()
+        with patch.dict(os.environ, GITHUB_RUN_ID="0"), self.assertRaisesRegex(land.Stop, "run ID"):
+            self.invoke()
+        with patch.dict(self.event["comment"], created_at=self.after, updated_at=self.after), self.assertRaises(land.Stop):
+            self.invoke()
+        pins = dict(json.loads(os.environ["LAND_ONE_SHOT"]), after="2020-01-01T00:00:00Z")
+        with patch.dict(os.environ, LAND_ONE_SHOT=json.dumps(pins)), self.assertRaisesRegex(land.Stop, "expired"):
+            self.invoke()
+
+    def test_visible_original_command_identity(self):
+        arm = land.authorization(os.environ, self.event)
+        ordinary = dict(self.comment, body="hello", id=96)
+        for changes in ({"user": {"id": None}}, {"user": dict(self.user, login="other")},
+                        {"issue_url": land.API + "/issues/804"}, {"performed_via_github_app": {"id": False}},
+                        {"updated_at": self.after}, {"body": None}):
+            with patch.object(self, "rows", [self.comment, dict(ordinary, **changes)]), self.assertRaises(land.Stop):
+                land.command(arm)
+        for rows in ({}, [ordinary] * 101):
+            with patch.object(self, "rows", rows), self.assertRaises(land.Stop):
+                land.command(arm)
+        self.rows.extend([dict(ordinary, body="/hold", user={"id": 13}),
+                          dict(ordinary, body="/hold", created_at=self.after),
+                          dict(ordinary, body=" /land")])
+        land.command(arm)
+
+    def test_wrong_pr_or_source_and_conflicting_inventory(self):
+        arm = land.authorization(os.environ, self.event)
+        for changes in ({"number": 804}, {"draft": True}, {"head": {"ref": "unrelated", "repo": self.event["repository"], "sha": self.head}},
+                        {"head": {"ref": land.SOURCE, "repo": self.event["repository"], "sha": self.base}}):
+            self.transform = lambda path, data: dict(data, **changes) if path == "pulls/29" else data
+            with self.assertRaises(land.Stop):
+                land.current(arm, self.head)
+        for rows in ([{"id": 8}, {"id": 8}], [{"id": True}]):
+            with self.assertRaises(land.Stop):
+                land.inventory({"jobs": rows, "total_count": len(rows)}, "jobs")
+
+    def test_before_push_hold_or_ref_movement_prevents_publication(self):
+        self.advance_main()
+        for move in ("hold", "source"):
+            def during_replay(local, head, base):
+                candidate = rebase(local, head, base)
+                if move == "hold":
+                    self.rows.append(dict(self.comment, body="/hold", id=20))
+                else:
+                    self.git("update-ref", f"refs/heads/{land.SOURCE}", self.base, self.head)
+                return candidate
+            rebase = land.LocalGit.rebase
+            with patch.object(land.LocalGit, "rebase", during_replay), self.assertRaises(land.Stop):
+                self.invoke()
+            self.rows[:] = [self.comment]
+        self.assertEqual((self.requests, self.pushes), ([], []))
+
+    def test_fetched_tips_ancestry_and_replayed_fixture_must_match(self):
+        with patch.object(land.LocalGit, "tip", return_value=self.base), self.assertRaisesRegex(land.Stop, "fetched tips"):
+            self.invoke()
+        original = land.git
+        def ambiguous(*args, **kw):
+            return self.head + "\n" + self.base if "merge-base" in args else original(*args, **kw)
+        with patch.object(land, "git", ambiguous), self.assertRaisesRegex(land.Stop, "ambiguous fixture ancestry"):
+            self.invoke()
+        self.advance_main()
+        with patch.object(land.LocalGit, "rebase", return_value=self.head), self.assertRaises(land.Stop):
+            self.invoke()
+        self.assertEqual((self.requests, self.pushes), ([], []))
+
+    def test_source_commit_count_and_message_checked_before_replay(self):
+        self.git("checkout", "-q", land.SOURCE)
+        for kind in ("commit message", "one linear"):
+            if kind == "commit message":
+                self.git("commit", "--amend", "-qm", "Closes an unrelated issue")
+            else:
+                self.git("commit", "--allow-empty", "-qm", "Land native smoke")
+            self.head = self.tip(land.SOURCE)
+            self.arm()
+            with patch.object(land.LocalGit, "rebase", side_effect=AssertionError("bad input replayed")), self.assertRaisesRegex(land.Stop, kind):
+                self.invoke()
+
+    def test_final_gate_and_protection_refresh(self):
+        for kind in ("rules", "CI"):
+            reads = 0
+            def change(path, data):
+                nonlocal reads
+                if path == "rules/branches/main" and kind == "rules":
+                    reads += 1
+                    if reads == 2:
+                        data[0]["parameters"]["strict_required_status_checks_policy"] = False
+                if "ci.yml/runs?" in path and kind == "CI":
+                    reads += 1
+                    if reads == 2:
+                        data["workflow_runs"][1]["conclusion"] = "action_required"
+                return data
+            self.transform = change
+            with self.assertRaises(land.Stop):
+                self.invoke()
+        self.assertEqual(self.requests, [])
+
+    def test_test_merge_parents_tree_and_mergeability(self):
+        arm = land.authorization(os.environ, self.event)
+        pr = self.get("pulls/29")
+        tree = self.tip(self.head + "^{tree}")
+        self.assertTrue(land.tested_tree(pr, arm, self.head, tree))
+        with self.assertRaises(land.Stop):
+            land.tested_tree(dict(pr, mergeable=False), arm, self.head, tree)
+        for field, change in (("parents", [{"sha": self.head}, {"sha": self.base}]), ("tree", {"sha":"d"*40})):
+            self.transform = lambda path, data: dict(data, **{field: change}) if path.startswith("git/commits/") else data
+            self.assertFalse(land.tested_tree(pr, arm, self.head, tree))
+            self.wait.side_effect = TimeoutError("await matching proposed tree")
+            with self.assertRaises(TimeoutError):
+                self.invoke()
+        self.assertEqual(self.requests, [])
+
+    def test_a_replaced_proposed_tree_blocks_final_submission(self):
+        reads = 0
+        def change(path, data):
+            nonlocal reads
+            if path.startswith("git/commits/"):
+                reads += 1
+                if reads == 2:
+                    data["tree"]["sha"] = "e"*40
+            return data
+        self.transform = change
+        with self.assertRaisesRegex(land.Stop, "merge candidate changed"):
+            self.invoke()
+        self.assertEqual(self.requests, [])
+
+    def test_ci_response_must_be_the_expected_workflow_and_attempt(self):
+        arm = land.authorization(os.environ, self.event)
+        for kind in ("order", "workflow", "check URL"):
+            def change(path, data):
+                if "ci.yml/runs?" in path:
+                    if kind == "order":
+                        data["workflow_runs"][0]["run_number"] = 20
+                    if kind == "workflow":
+                        data["workflow_runs"][1]["path"] = "other.yml"
+                if "/jobs?" in path and kind == "check URL":
+                    data["jobs"][0]["check_run_url"] = "https://example.invalid/check-runs/55"
+                return data
+            self.transform = change
+            with self.assertRaises(land.Stop):
+                land.green(arm, self.head)
+
+    def test_receipt_and_read_and_git_transports(self):
+        arm = land.authorization(os.environ, self.event)
+        for response in ({"merged": False, "sha":"a"*40}, {"merged": True, "sha":"?"}):
+            self.conn.getresponse.return_value.read.return_value = json.dumps(response).encode()
+            with self.assertRaisesRegex(land.Stop, "receipt"):
+                land.submit(arm, self.head)
+        for code, status, header in ((1, 200, ""), (0, 403, ""), (0, 200, 'Link: <more>; rel="next"\n')):
+            reply = subprocess.CompletedProcess([], code, stdout=f"HTTP/2 {status} example\n{header}\n[]")
+            with patch.object(subprocess, "run", return_value=reply) as call, self.assertRaises(land.Stop):
+                LIVE_GET("issues/29/comments")
+            self.assertIn("GET", call.call_args.args[0])
+        with patch.object(subprocess, "run") as call:
+            NETWORK_GIT(Mock(git_dir="--git-dir=/tmp/test.git"), "fetch", "--no-tags", land.WEB + ".git")
+        env = call.call_args.kwargs["env"]
+        self.assertEqual(env["GIT_ALLOW_PROTOCOL"], "https")
+        self.assertEqual(env["GIT_CONFIG_GLOBAL"], os.devnull)
+        self.assertIn("http.followRedirects=false", call.call_args.args[0])
+        self.assertNotIn(env["GH_TOKEN"], call.call_args.args[0])
+
     def test_workflow_only_wakes_armed_created_comments_on_main(self):
         workflow = yaml.load((land.ROOT / ".github/workflows" / land.WORKFLOW).read_text(), Loader=yaml.BaseLoader)
+        self.assertIn("github.event.comment.body)", workflow["run-name"])
+        self.assertIn("!github.event.comment.performed_via_github_app", workflow["run-name"])
+        self.assertEqual(workflow["permissions"], {})
         self.assertEqual(workflow["on"], {"issue_comment": {"types": ["created"]}})
         job = workflow["jobs"]["land"]
         for condition in ("github.repository_id == '1448527965'", "github.ref == 'refs/heads/main'", "github.run_attempt == 1",

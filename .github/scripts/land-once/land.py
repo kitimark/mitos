@@ -78,7 +78,7 @@ def authorization(env, event):
 
 def get(path):
     result = subprocess.run(["gh", "api", "--hostname", "github.com", "--method", "GET", "--include",
-                             "-H", "Cache-Control: no-cache", f"repos/{REPO}/{path}"],
+                             "-H", "Cache-Control: no-cache", "-H", "X-GitHub-Api-Version: 2026-03-10", f"repos/{REPO}/{path}"],
                             env={"PATH": os.environ["PATH"], "GH_TOKEN": os.environ["GH_TOKEN"]},
                             capture_output=True, text=True, timeout=30)
     headers, separator, body = result.stdout.partition("\n\n")
@@ -100,11 +100,11 @@ def command(arm):
     require(datetime.now(timezone.utc) < timestamp(arm.after) + timedelta(hours=1), "arm expired")
     runs = inventory(get(f"actions/workflows/{WORKFLOW}/runs?event=issue_comment&head_sha={arm.base}"
                          f"&created=%3E%3D{arm.after}&per_page=100"), "workflow_runs")
-    claims = [r for r in runs if r["display_title"] == f"Land one-shot PR {arm.pr}"]
+    claims = [r for r in runs if r["display_title"] == f"Land one-shot PR {arm.pr} /land"]
     require(len(claims) == 1 and claims[0]["id"] == arm.run and claims[0]["run_attempt"] == 1,
             "this must be the sole original Land run for this arm")
     rows = get(f"issues/{arm.pr}/comments?since={arm.after}&per_page=100")
-    require(isinstance(rows, list), "incomplete comment read")
+    require(isinstance(rows, list) and len(rows) <= 100, "incomplete comment read")
     lands = []
     for row in rows:
         if timestamp(row["created_at"]) <= timestamp(arm.after):
@@ -186,7 +186,7 @@ def green(arm, head):
     require(positive(run["run_attempt"]) and positive(run["check_suite_id"]) and run["path"] == ".github/workflows/ci.yml"
             and run["event"] == "pull_request" and run["repository"]["id"] == run["head_repository"]["id"] == REPO_ID
             and run["head_sha"] == head and run["head_branch"] == SOURCE, "wrong CI workflow or head")
-    if run["status"] != "completed":
+    if run["status"] != "completed" or run["conclusion"] == "action_required":
         return False
     require(run["conclusion"] == "success", "latest CI failed")
     pr, = run["pull_requests"]
@@ -226,14 +226,15 @@ def submit(arm, head):
         conn.request("PUT", f"/repos/{REPO}/pulls/{arm.pr}/merge",
                      body=json.dumps({"sha": head, "merge_method": "rebase"}),
                      headers={"Authorization": "Bearer " + os.environ["GH_TOKEN"], "User-Agent": "mitos-land-one-shot",
-                              "Content-Type": "application/json", "Accept": "application/vnd.github+json"})
+                              "Content-Type": "application/json", "Accept": "application/vnd.github+json",
+                              "X-GitHub-Api-Version": "2026-03-10"})
         reply = conn.getresponse()
-        require(reply.status == 200, f"merge returned HTTP {reply.status}; inspect the PR before any further action")
+        require(reply.status == 200, f"merge returned HTTP {reply.status}. Inspect the PR before any further action")
         receipt = json.loads(reply.read())
         require(receipt["merged"] is True and valid_commit_id(receipt["sha"]), "unconfirmed GitHub merge receipt")
         print(f"Merged PR {arm.pr}: {receipt['sha']}", flush=True)
     except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError) as error:
-        raise Stop("merge outcome unknown; inspect the PR and this run before any further action") from error
+        raise Stop("merge outcome unknown. Inspect the PR and this run before any further action") from error
     finally:
         conn.close()
 
@@ -261,6 +262,7 @@ def execute(arm, local):
             protection()
             pr = current(arm, head)
             require(tested_tree(pr, arm, head, tree), "merge candidate changed")
+            require(green(arm, head), "required CI changed before submission")
             command(arm)
             print(f"Submitting one rebase merge for PR {arm.pr}, main {arm.base}, head {head}", flush=True)
             submit(arm, head)
