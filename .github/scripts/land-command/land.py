@@ -243,6 +243,15 @@ def summary(line):
             print(line + "\n", file=out)
 
 
+def fixed_length_body(reply):
+    length = reply.length
+    if (length is None or length > MERGE_BODY_LIMIT or reply.headers.defects
+            or "Transfer-Encoding" in reply.headers or reply.headers.get_all("Content-Length") != [str(length)]):
+        return None
+    raw = reply.read(length)
+    return raw if len(raw) == length else None
+
+
 def submit(req, head, attempt):
     conn = http.client.HTTPSConnection("api.github.com", timeout=30)
     status = None
@@ -260,10 +269,8 @@ def submit(req, head, attempt):
         header = reply.getheader("X-GitHub-Request-Id")
         if isinstance(header, str) and re.fullmatch(r"[0-9A-Fa-f]{1,16}(?::[0-9A-Fa-f]{1,16}){4}", header):
             request_id = header
-        expected = reply.length
-        raw = reply.read(MERGE_BODY_LIMIT + 1)
-        if len(raw) <= MERGE_BODY_LIMIT:
-            complete_response = reply.read(1) == b"" if expected is None else len(raw) == expected
+        raw = fixed_length_body(reply)
+        complete_response = raw is not None
         if complete_response:
             body = json.loads(raw)
             if isinstance(body, dict):
@@ -276,6 +283,8 @@ def submit(req, head, attempt):
         pass
     finally:
         conn.close()
+    if not complete_response:
+        message = "response framing unconfirmed"
     summary(f"Merge attempt {attempt}/3: HTTP {status or 'unknown'}, request ID {request_id}, {message}.")
     return False, status if complete_response else None
 
