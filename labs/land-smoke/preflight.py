@@ -1,5 +1,6 @@
 import argparse
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -174,13 +175,6 @@ def utc(value):
 def gate(pins, candidate):
     if candidate != pins.head:
         return {"state": "local candidate has no hosted result", "candidate": candidate}
-    results = get(f"commits/{candidate}/check-runs?check_name=gate&filter=latest&per_page=2")
-    if results["total_count"] == 0 and results["check_runs"] == []:
-        return {"state": "gate missing", "candidate": candidate}
-    require(results["total_count"] == len(results["check_runs"]) == 1, "ambiguous required check")
-    check = results["check_runs"][0]
-    require(check["name"] == "gate" and check["head_sha"] == candidate and check["app"]["id"] == 15368,
-            "check does not identify the required GitHub Actions gate on the candidate")
     page = get(f"actions/workflows/ci.yml/runs?event=pull_request&head_sha={candidate}&per_page=100")
     runs = page["workflow_runs"]
     require(isinstance(runs, list) and positive(page["total_count"]) and page["total_count"] == len(runs) <= 100,
@@ -193,19 +187,33 @@ def gate(pins, candidate):
     require(positive(run["run_attempt"]) and run["path"] == ".github/workflows/ci.yml"
             and run["event"] == "pull_request" and run["repository"]["id"] == REPO_ID
             and run["head_repository"]["id"] == REPO_ID and run["head_sha"] == candidate and run["head_branch"] == TOPIC
-            and positive(run["check_suite_id"]) and check["check_suite"]["id"] == run["check_suite_id"] and positive(check["id"])
+            and positive(run["check_suite_id"])
             and len(refs) == 1 and refs[0]["number"] == pins.pr
             and all(refs[0][side]["repo"]["id"] == REPO_ID for side in ("base", "head"))
             and (refs[0]["base"]["ref"], refs[0]["base"]["sha"], refs[0]["head"]["ref"], refs[0]["head"]["sha"])
             == ("main", pins.base, TOPIC, candidate), "CI run does not match the armed PR, base and head")
     jobs = get(f"actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs?per_page=100")
-    matches = [j for j in jobs["jobs"] if j["name"] == "gate"]
-    job, = matches
-    require(jobs["total_count"] == len(jobs["jobs"]) and job["id"] == check["id"] and job["run_id"] == run["id"]
-            and job["run_attempt"] == run["run_attempt"] and job["head_sha"] == candidate
-            and job["status"] == check["status"] and job["conclusion"] == check["conclusion"]
-            and check["details_url"] == f"https://github.com/{REPO}/actions/runs/{run['id']}/job/{job['id']}",
-            "check does not match the current attempt and job")
+    rows = jobs["jobs"]
+    require(isinstance(rows, list) and type(jobs["total_count"]) is int and jobs["total_count"] == len(rows) <= 100,
+            "incomplete attempt job inventory")
+    matches = [j for j in rows if j["name"] == "gate"]
+    if not matches:
+        return {"state": "gate missing", "candidate": candidate}
+    require(len(matches) == 1, "ambiguous gate job in the current attempt")
+    job = matches[0]
+    require(positive(job["id"]) and job["run_id"] == run["id"] and job["run_attempt"] == run["run_attempt"]
+            and job["head_sha"] == candidate
+            and job["html_url"] == f"https://github.com/{REPO}/actions/runs/{run['id']}/job/{job['id']}",
+            "gate job does not match the current attempt and candidate")
+    check_url = job["check_run_url"]
+    match = re.fullmatch(re.escape(f"https://api.github.com/repos/{REPO}/check-runs/") + r"([1-9][0-9]*)", check_url)
+    require(match, "gate job lacks a repository check URL")
+    check = get(f"check-runs/{match[1]}")
+    require(positive(check["id"]) and str(check["id"]) == match[1] and check["url"] == check_url
+            and check["check_suite"]["id"] == run["check_suite_id"] and check["app"]["id"] == GATE["integration_id"]
+            and check["name"] == "gate" and check["head_sha"] == candidate and check["details_url"] == job["html_url"]
+            and check["status"] == job["status"] and check["conclusion"] == job["conclusion"],
+            "required check does not match the gate job and suite")
     status = "pending"
     if check["status"] == run["status"] == "completed":
         status = "success" if check["conclusion"] == run["conclusion"] == "success" else "unsuccessful"

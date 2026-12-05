@@ -40,9 +40,10 @@ class Github:
                  "base": {"repo": self.repo, "ref": "main", "sha": pins.base}}
         self.pr = {"number": pins.pr, "state": "open", "draft": False, **sides}
         self.job_url = f"https://github.com/{smoke.REPO}/actions/runs/51/job/52"
-        self.check = {"name": "gate", "id": 52, "app": {"id": 15368}, "head_sha": pins.head, "check_suite": {"id": 53},
+        check_url = f"https://api.github.com/repos/{smoke.REPO}/check-runs/52"
+        self.check = {"url": check_url, "name": "gate", "id": 52, "app": {"id": 15368}, "head_sha": pins.head, "check_suite": {"id": 53},
                       "status": "completed", "conclusion": "success", "details_url": self.job_url}
-        self.checks = [self.check]
+        self.checks = {"check-runs/52": self.check}
         self.prs = [self.pr]
         self.rules = [self.rule]
         self.run = {"id": 51, "run_number": 9, "run_attempt": 2, "event": "pull_request", "path": ".github/workflows/ci.yml",
@@ -51,10 +52,23 @@ class Github:
                     "status": "completed", "conclusion": "success"}
         self.runs = [self.run]
         self.job = {"name": "gate", "id": 52, "run_id": 51, "run_attempt": 2, "status": "completed",
-                    "conclusion": "success", "head_sha": pins.head}
+                    "conclusion": "success", "head_sha": pins.head, "html_url": self.job_url, "check_run_url": check_url}
+        self.jobs = [self.job]
+        self.job_pages = {"actions/runs/51/attempts/2/jobs?per_page=100": self.jobs}
         self.main = pins.base
         self.topic = pins.head
         self.rows = lambda fresh: [self.comment(fresh, "/land")]
+
+    def add_older_suite(self, conclusion):
+        run = dict(self.run, id=48, run_number=8, run_attempt=5, check_suite_id=49, conclusion=conclusion)
+        job_url = f"https://github.com/{smoke.REPO}/actions/runs/48/job/47"
+        check_url = f"https://api.github.com/repos/{smoke.REPO}/check-runs/47"
+        job = dict(self.job, id=47, run_id=48, run_attempt=5, html_url=job_url, check_run_url=check_url, conclusion=conclusion)
+        self.runs.append(run)
+        self.job_pages["actions/runs/48/attempts/5/jobs?per_page=100"] = [job]
+        self.checks["check-runs/47"] = dict(self.check, id=47, url=check_url, check_suite={"id": 49},
+                                            details_url=job_url, conclusion=conclusion)
+        return run
 
     def comment(self, created, body, ident=77):
         return {"id": ident, "issue_url": f"https://api.github.com/repos/{smoke.REPO}/issues/{self.pins.pr}",
@@ -86,11 +100,14 @@ class Github:
             now = fence + timedelta(seconds=2)
             result = self.rows(fence + timedelta(seconds=1))
         elif route == f"commits/{self.pins.head}/check-runs?check_name=gate&filter=latest&per_page=2":
-            result = {"total_count": len(self.checks), "check_runs": self.checks}
+            result = {"total_count": len(self.checks), "check_runs": list(self.checks.values())}
         elif route == f"actions/workflows/ci.yml/runs?event=pull_request&head_sha={self.pins.head}&per_page=100":
             result = {"total_count": len(self.runs), "workflow_runs": self.runs}
-        elif route == "actions/runs/51/attempts/2/jobs?per_page=100":
-            result = {"total_count": 1, "jobs": [self.job]}
+        elif route in self.job_pages:
+            jobs = self.job_pages[route]
+            result = {"total_count": len(jobs), "jobs": jobs}
+        elif route.startswith("check-runs/"):
+            result = self.checks[route]
         else:
             raise AssertionError(f"unexpected GitHub route {route}")
         return result, now
@@ -198,7 +215,7 @@ class ArmTests(unittest.TestCase):
         self.assertEqual(self.api.command_reads, 0)
 
     def test_arm_uses_newest_of_two_exact_head_runs_in_either_order(self):
-        older = dict(self.api.run, id=48, run_number=8, run_attempt=5, check_suite_id=49)
+        older = self.api.add_older_suite("failure")
         for runs in ([older, self.api.run], [self.api.run, older]):
             with self.subTest(order=[r["run_number"] for r in runs]), patch.object(self.api, "runs", runs):
                 evidence = self.arm()["required_check_observation"]
@@ -211,12 +228,43 @@ class ArmTests(unittest.TestCase):
                     self.arm()
 
     def test_newer_non_green_run_blocks_an_otherwise_matching_older_green_job(self):
+        self.api.add_older_suite("success")
         for status, conclusion in (("queued", None), ("completed", "failure")):
-            newer = dict(self.api.run, id=54, run_number=10, run_attempt=1, check_suite_id=55,
-                         status=status, conclusion=conclusion)
-            with patch.object(self.api, "runs", [self.api.run, newer]), self.assertRaises(SystemExit):
+            with (patch.dict(self.api.run, status=status, conclusion=conclusion),
+                  patch.dict(self.api.job, status=status, conclusion=conclusion),
+                  patch.dict(self.api.check, status=status, conclusion=conclusion), self.assertRaises(SystemExit)):
                 self.arm()
-        self.assertFalse(any("/jobs?" in call for call in self.api.calls))
+        self.api.jobs.clear()
+        with self.assertRaises(SystemExit):
+            self.arm()
+        self.assertNotIn("check-runs/47", self.api.calls)
+        self.assertNotIn("actions/runs/48/attempts/5/jobs?per_page=100", self.api.calls)
+
+    def test_gate_job_can_only_reference_a_check_in_this_repository(self):
+        for url in ("https://api.github.com/repos/elsewhere/repo/check-runs/52",
+                    self.api.job["check_run_url"] + "?other", self.api.job["check_run_url"] + "/next"):
+            self.api.calls.clear()
+            with patch.dict(self.api.job, check_run_url=url), self.assertRaises(smoke.Stop):
+                smoke.gate(self.pins, self.head)
+            self.assertFalse(any(route.startswith("check-runs/") for route in self.api.calls))
+
+    def test_wrong_check_from_same_head_is_refused(self):
+        self.api.add_older_suite("success")
+        old_url = self.api.checks["check-runs/47"]["url"]
+        with patch.dict(self.api.job, check_run_url=old_url), self.assertRaises(smoke.Stop):
+            smoke.gate(self.pins, self.head)
+        self.assertIn("check-runs/47", self.api.calls)
+        self.assertNotIn("check-runs/52", self.api.calls)
+
+    def test_gate_job_inventory_must_be_complete_and_bounded(self):
+        for total, rows in ((2, [self.api.job]), (True, [self.api.job]),
+                            (101, [self.api.job] + [{"name": "other"}] * 100)):
+            def read(route):
+                data, observed = self.api.read(route)
+                return ({"total_count": total, "jobs": rows} if "/jobs?" in route else data), observed
+            with patch.object(smoke, "read", read), self.assertRaises(smoke.Stop):
+                smoke.gate(self.pins, self.head)
+        self.assertNotIn("check-runs/52", self.api.calls)
 
     def test_run_selection_requires_complete_unambiguous_numbering(self):
         for inventory in ({"total_count": 2, "workflow_runs": [self.api.run]},
@@ -232,7 +280,9 @@ class ArmTests(unittest.TestCase):
                 smoke.gate(self.pins, self.head)
 
     def test_check_must_match_run_attempt_pr_base_and_candidate(self):
-        for evidence, field, value in ((self.api.check, "head_sha", self.base), (self.api.check, "app", {"id": 1}),
+        for evidence, field, value in ((self.api.check, "id", 47), (self.api.check, "url", "other"),
+                    (self.api.check, "name", "other"), (self.api.check, "status", "queued"),
+                    (self.api.job, "html_url", "other"), (self.api.check, "head_sha", self.base), (self.api.check, "app", {"id": 1}),
                     (self.api.check, "check_suite", {"id": 900}), (self.api.run, "head_branch", "other"),
                     (self.api.run, "path", ".github/workflows/other.yml"), (self.api.run, "event", "push"),
                     (self.api.run["pull_requests"][0], "number", 41), (self.api.job, "run_id", 11),
@@ -270,7 +320,7 @@ class ArmTests(unittest.TestCase):
 
     def test_incomplete_read_and_nonunique_evidence(self):
         for collection, invoke in ((self.api.prs, lambda: smoke.current(self.pins)),
-                                   (self.api.rules, smoke.policy), (self.api.checks, lambda: smoke.gate(self.pins, self.head))):
+                                   (self.api.rules, smoke.policy), (self.api.jobs, lambda: smoke.gate(self.pins, self.head))):
             collection.append(collection[0])
             with self.assertRaises(smoke.Stop):
                 invoke()
@@ -292,7 +342,7 @@ class ArmTests(unittest.TestCase):
         self.api.rows = lambda fresh: [self.api.comment(fresh, "/hold", 75), self.api.comment(fresh, "/land")]
         with self.assertRaises(SystemExit):
             self.arm()
-        self.assertFalse(any("/check-runs?" in path for path in self.api.calls))
+        self.assertFalse(any("ci.yml/runs?" in path or "check-runs/" in path for path in self.api.calls))
 
     def test_real_rebase_on_updated_main_stays_local(self):
         self.git("checkout", "-q", "main")
