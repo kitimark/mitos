@@ -28,7 +28,7 @@ inductive Layer where
 def Layer.allowed : Layer → List String
   | .spec => libraryRoots ++ ["Mitos.Core"]
   | .surface => toolchainRoots ++ ["Mitos.Core"]
-  | .impl => toolchainRoots ++ ["Mitos.Core", "Mitos.Impl"]
+  | .impl => libraryRoots ++ ["Mitos.Core", "Mitos.Impl"]
   | .proofs => libraryRoots ++ ["Mitos.Core", "Mitos.Impl", "Mitos.Proofs"]
   | .challenge => toolchainRoots ++ ["Mitos.Core"]
   | .base => toolchainRoots ++ ["Lean.Data.Json", "MitosGate.Base"]
@@ -150,7 +150,7 @@ def sayRoots : List String → String
 #guard sayRoots Layer.plugin.allowed == "Init, Std, Mitos.Core and Models"
 
 #guard allowedFor "core/Mitos/Impl/Resolve.lean" "Mitos/Impl/Resolve.lean" .unreadable ==
-  ["Init", "Std", "Mitos.Core", "Mitos.Impl"]
+  ["Init", "Std", "Batteries", "Mathlib", "Mitos.Core", "Mitos.Impl"]
 #guard allowedFor "core/Mitos/Core/Graph.lean" "Mitos/Core/Graph.lean"
   (.reached ["Mitos/Core.lean"]) == Layer.spec.allowed
 #guard allowedFor "core/Mitos/Core/Fact.lean" "Mitos/Core/Fact.lean"

@@ -185,13 +185,25 @@ for scope in Mitos/Proofs Mitos/Impl Mitos/Core Challenge Mitos Mitos/ProofsX; d
   mkdir -p "$tmp/mathlib/core/$scope"
   printf 'import Mathlib.Data.List.Nodup\n' >"$tmp/mathlib/core/$scope/A.lean"
   code=1
-  [ "$scope" = Mitos/Proofs ] && code=0
+  case "$scope" in
+    Mitos/Proofs | Mitos/Impl | Mitos | Mitos/ProofsX) code=0 ;;
+  esac
   if [ "$code" = 0 ]; then
     check "Mathlib import policy in core/$scope" 0 "$tmp/mathlib" "0 $summary" 0
   else
     check "Mathlib import policy in core/$scope" 1 "$tmp/mathlib" "core/$scope/A.lean:1:" 1
   fi
   rm "$tmp/mathlib/core/$scope/A.lean"
+done
+
+mkdir -p "$tmp/impl/core/Mitos/Impl"
+for module in Mathlib.Data.List.Defs Batteries.Data.List.Perm; do
+  printf 'import %s\n' "$module" >"$tmp/impl/core/Mitos/Impl/Resolve.lean"
+  check "Impl may import $module" 0 "$tmp/impl" "0 $summary" 0
+done
+for module in MathlibX.Foo BatteriesX.Foo; do
+  printf 'import %s\n' "$module" >"$tmp/impl/core/Mitos/Impl/Resolve.lean"
+  check "Impl cannot import $module" 1 "$tmp/impl" "core/Mitos/Impl/Resolve.lean:1:" 1
 done
 
 mkdir -p "$tmp/proofs/core/Mitos/Proofs"
@@ -307,7 +319,7 @@ rm "$tmp/c0b/gate/MitosGate/Source.lean"
 cat >"$tmp/expected-policy" <<'EOF'
 core/Mitos/Core outside the closure (resolver spec): Init, Std, Batteries, Mathlib, Mitos.Core
 closure of core/Mitos/Core.lean (plugin surface): Init, Std, Mitos.Core
-core/Mitos/Impl and other core/: Init, Std, Mitos.Core, Mitos.Impl
+core/Mitos/Impl and other core/: Init, Std, Batteries, Mathlib, Mitos.Core, Mitos.Impl
 core/Mitos/Proofs: Init, Std, Batteries, Mathlib, Mitos.Core, Mitos.Impl, Mitos.Proofs
 core/Challenge: Init, Std, Mitos.Core
 gate/MitosGate/Base.lean and gate/MitosGate/Base/: Init, Std, Lean.Data.Json, MitosGate.Base
