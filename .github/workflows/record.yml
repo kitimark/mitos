@@ -33,7 +33,7 @@ jobs:
     outputs:
       plan: ${{ steps.read.outputs.plan }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
       - env:
@@ -57,12 +57,12 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           sparse-checkout: .github/scripts
           persist-credentials: false
       - id: app
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         with:
           app-id: ${{ vars.PR_UPDATER_APP_ID }}
           private-key: ${{ secrets.PR_UPDATER_APP_KEY }}
@@ -94,7 +94,7 @@ jobs:
           test -s "$RUNNER_TEMP/record_opening.py"
       - run: python3 -ISB "$RUNNER_TEMP/record_opening.py" "$RUNNER_TEMP/opening.json"
       - id: attest
-        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: ${{ runner.temp }}/opening.json
       - env:
@@ -103,7 +103,7 @@ jobs:
           test -s "$BUNDLE_PATH"
           test "$(stat -c %s -- "$BUNDLE_PATH")" -le 262144
           cp -- "$BUNDLE_PATH" "$RUNNER_TEMP/opening.sigstore.json"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: land-opening-${{ github.event.number }}
           path: |
@@ -133,7 +133,7 @@ jobs:
     env:
       LAKE_NO_CACHE: '1'
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
@@ -143,7 +143,7 @@ jobs:
       - run: lake build mitos-gate
       - id: app
         if: startsWith(github.event.comment.body, '~~~mitos-review')
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         with:
           app-id: ${{ vars.PR_UPDATER_APP_ID }}
           private-key: ${{ secrets.PR_UPDATER_APP_KEY }}
@@ -155,7 +155,7 @@ jobs:
           LAND_OWNER_APP_SLUG: ${{ vars.LAND_OWNER_APP_SLUG }}
           LAND_OWNER_APP_ID: ${{ vars.LAND_OWNER_APP_ID }}
         run: python3 -IB gate/land_capture.py created "$RUNNER_TEMP/capture.json"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: land-capture-${{ github.event.issue.number }}-${{ github.event.comment.id }}
           path: ${{ runner.temp }}/capture.json

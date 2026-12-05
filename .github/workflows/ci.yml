@@ -129,7 +129,7 @@ jobs:
     env:
       LAKE_NO_CACHE: '1'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -237,7 +237,7 @@ jobs:
           strip -o "$RUNNER_TEMP/mitos-gate" "$bin"
 
       - name: Upload the gate binary for prove
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: mitos-gate-bin
           path: ${{ runner.temp }}/mitos-gate
@@ -294,7 +294,7 @@ jobs:
     env:
       LAKE_NO_CACHE: '1'
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -362,7 +362,7 @@ jobs:
           cat "$RUNNER_TEMP/scorecard.md"
           cat "$RUNNER_TEMP/scorecard.md" >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: scorecard
           path: ${{ runner.temp }}/scorecard.md
@@ -388,7 +388,7 @@ jobs:
     env:
       LAKE_NO_CACHE: '1'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -416,7 +416,7 @@ jobs:
 
       - name: Upload gate suite execution records
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: gate-tests-${{ matrix.shard }}
           path: ${{ runner.temp }}/gate-tests-${{ matrix.shard }}
@@ -444,7 +444,7 @@ jobs:
     env:
       LAKE_NO_CACHE: '1'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
 
@@ -478,7 +478,7 @@ jobs:
 
       - name: Upload shard logs
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: cheat-shard-logs-${{ matrix.shard }}
           path: .lake/cheats/
@@ -500,21 +500,21 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: cheat-shard-logs-*
           path: shards
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: mitos-gate-bin
           path: gate-bin
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: gate-tests-*
           path: gate-test-logs
@@ -539,7 +539,7 @@ jobs:
             shards/cheat-shard-logs-0 shards/cheat-shard-logs-1 shards/cheat-shard-logs-2
 
       - name: Upload the merged cheat logs
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: cheat-logs
           path: merged/
@@ -557,7 +557,7 @@ jobs:
       pull-requests: read
       actions: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -599,7 +599,7 @@ jobs:
     concurrency:
       group: scorecard-comment-${{ github.event.pull_request.number }}
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: scorecard
 
