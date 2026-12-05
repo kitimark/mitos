@@ -230,6 +230,7 @@ def green(req):
     return bool(checks) and all(check["state"] != "ACTION_REQUIRED" and check["bucket"] != "pending" for check in checks)
 
 
+MERGE_BODY_LIMIT = 4096
 SAFE_MESSAGES = {"Internal Server Error", "Server Error", "Service Unavailable", "Bad Gateway", "Gateway Timeout",
                  "Pull Request is not mergeable", "Head branch was modified. Review and try the merge again.",
                  "Resource not accessible by integration", "Merge conflict", "Validation Failed"}
@@ -260,9 +261,10 @@ def submit(req, head, attempt):
         if isinstance(header, str) and re.fullmatch(r"[0-9A-Fa-f]{1,16}(?::[0-9A-Fa-f]{1,16}){4}", header):
             request_id = header
         expected = reply.length
-        raw = reply.read(4097)
-        complete_response = expected is None or len(raw) == min(expected, 4097)
-        if complete_response and len(raw) <= 4096:
+        raw = reply.read(MERGE_BODY_LIMIT + 1)
+        if len(raw) <= MERGE_BODY_LIMIT:
+            complete_response = reply.read(1) == b"" if expected is None else len(raw) == expected
+        if complete_response:
             body = json.loads(raw)
             if isinstance(body, dict):
                 if status == 200 and body.get("merged") is True and valid_commit_id(body.get("sha")):

@@ -66,7 +66,7 @@ class OwnerCommand(unittest.TestCase):
         self.wait = self.enterContext(patch.object(land, "sleep", side_effect=AssertionError("unexpected wait")))
         self.conn = Mock()
         self.conn.request.side_effect = lambda method, path, **kw: self.requests.append((method, path, json.loads(kw["body"])))
-        self.conn.getresponse.return_value.length = None
+        self.conn.getresponse.return_value.length = len(json.dumps({"merged": True, "sha": "b"*40}).encode())
         self.conn.getresponse.return_value.status = 200
         self.conn.getresponse.return_value.read.return_value = json.dumps({"merged": True, "sha": "b"*40}).encode()
         os.environ["PATH"] = str(self.root) + ":" + os.environ["PATH"]
@@ -407,7 +407,8 @@ class OwnerCommand(unittest.TestCase):
         notify.assert_not_called()
 
     def test_unknown_or_transient_after_merge_has_no_second_put_or_notice(self):
-        for result in (http.client.RemoteDisconnected(), self.reply(500, b"{}")):
+        for result in (http.client.RemoteDisconnected(), self.reply(500, b"{}"),
+                       self.wire_reply(b"Content-Length: 5000\r\n", b"x" * 4097)):
             self.requests.clear()
             self.conn.getresponse.side_effect = [result]
             def merged(path, data):
@@ -477,16 +478,40 @@ class OwnerCommand(unittest.TestCase):
         self.assertEqual(len(self.requests), 1)
         self.wait.assert_not_called()
 
-    def test_real_short_http_body_is_not_a_retryable_response(self):
+    def wire_reply(self, headers, body):
         sock = Mock()
-        sock.makefile.return_value = io.BytesIO(b"HTTP/1.1 503 Unavailable\r\nContent-Length: 50\r\n\r\n{}")
+        sock.makefile.return_value = io.BytesIO(b"HTTP/1.1 503 Unavailable\r\n" + headers + b"\r\n" + body)
         reply = http.client.HTTPResponse(sock)
         reply.begin()
-        self.conn.getresponse.return_value = reply
-        with self.assertRaisesRegex(land.Stop, "outcome unknown"):
-            self.invoke()
-        self.assertEqual(len(self.requests), 1)
-        self.wait.assert_not_called()
+        return reply
+
+    def test_incomplete_or_oversized_wire_response_only_reconciles(self):
+        cap = b"x" * 4097
+        for headers, body in [(b"Content-Length: 50\r\n", b"{}"),
+                              (b"Content-Length: 5000\r\n", cap),
+                              (b"Content-Length: 5000\r\n", cap + b"y" * 903),
+                              (b"", cap + b"y"), (b"Transfer-Encoding: chunked\r\n", b"1001\r\n" + cap + b"\r\n")]:
+            with self.subTest(headers=headers, length=len(body)):
+                self.requests.clear()
+                self.conn.getresponse.return_value = self.wire_reply(headers, body)
+                with patch.object(land, "merged_or_open", wraps=land.merged_or_open) as reconcile:
+                    with self.assertRaisesRegex(land.Stop, "outcome unknown"):
+                        self.invoke()
+                    reconcile.assert_called_once()
+                self.assertEqual(len(self.requests), 1)
+                self.wait.assert_not_called()
+
+    def test_complete_wire_response_at_limit_permits_retry(self):
+        body = b"{}" + b" " * 4094
+        for headers, wire in [(b"Content-Length: 4096\r\n", body), (b"", body),
+                              (b"Transfer-Encoding: chunked\r\n", b"1000\r\n" + body + b"\r\n0\r\n\r\n")]:
+            with self.subTest(headers=headers):
+                self.requests.clear()
+                self.wait.side_effect = None
+                self.conn.getresponse.side_effect = [self.wire_reply(headers, wire),
+                    self.reply(200, json.dumps({"merged": True, "sha": self.head}).encode())]
+                self.invoke()
+                self.assertEqual(len(self.requests), 2)
 
     def test_recovered_merge_identity_and_ancestry(self):
         req = land.Request(29, land.REPO, SOURCE, self.head, self.base, self.comment["created_at"], 16)
@@ -537,7 +562,7 @@ class OwnerCommand(unittest.TestCase):
         self.wait.side_effect = None
         self.conn.getresponse.side_effect = [
             self.reply(503, b"{invalid", "BAD\n::error::"),
-            self.reply(504, b'{"message":"Internal Server Error"}' + b' ' * 4100),
+            self.reply(504, b'{"message":"arbitrary text"}'),
             self.reply(500, b'{"message":"ghs_password https://example.test ::error::"}')]
         log = self.root / "summary"
         with patch.dict(os.environ, GITHUB_STEP_SUMMARY=str(log)), patch.object(report, "post") as notify, self.assertRaises(SystemExit):
