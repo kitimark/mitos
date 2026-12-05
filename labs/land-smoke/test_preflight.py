@@ -161,7 +161,8 @@ class ArmTests(unittest.TestCase):
 
     def test_restart_does_not_consume_prior_command(self):
         self.api.rows = lambda fresh: [self.api.comment(fresh - timedelta(seconds=3), "/land")]
-        with patch.object(smoke.time, "monotonic", side_effect=[0, 0, 601]), patch.object(smoke.time, "sleep"):
+        with (patch.object(smoke.time, "monotonic", side_effect=[0, 0, 601]),
+              patch.object(smoke.time, "sleep", side_effect=[None, AssertionError("poll after expiry")])):
             with self.assertRaises(SystemExit):
                 self.arm()
         self.assertEqual(self.api.command_reads, 1)
