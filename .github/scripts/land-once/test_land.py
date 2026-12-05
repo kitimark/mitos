@@ -301,7 +301,7 @@ class OneShot(unittest.TestCase):
                         {"updated_at": self.after}, {"body": None}):
             with patch.object(self, "rows", [self.comment, dict(ordinary, **changes)]), self.assertRaises(land.Stop):
                 land.command(arm)
-        for rows in ({}, [ordinary] * 101):
+        for rows in ({}, [self.comment] + [ordinary] * 100):
             with patch.object(self, "rows", rows), self.assertRaises(land.Stop):
                 land.command(arm)
         self.rows.extend([dict(ordinary, body="/hold", user={"id": 13}),
@@ -416,6 +416,7 @@ class OneShot(unittest.TestCase):
                 if "ci.yml/runs?" in path:
                     if kind == "order":
                         data["workflow_runs"][0]["run_number"] = 20
+                        data["workflow_runs"].reverse()
                     if kind == "workflow":
                         data["workflow_runs"][1]["path"] = "other.yml"
                 if "/jobs?" in path and kind == "check URL":
