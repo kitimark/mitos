@@ -159,6 +159,7 @@ def Mitos.retract params=0 type=cd0534d0705286145cf3d07aaee9c1cb value=c20559b8d
 def Mitos.splitBytes params=0 type=21f360a27bc0d2ec178fe568c0b053a5 value=111c1eced04ed4093ada33009f7bcab0
 def Mitos.utf8Len params=0 type=0e390aa785aa414fa1bd80c24e4f2365 value=f23bedf0a98e4f9ff2880aa813e408e3
 ext ctor Set.ofPred params=1 type=c31c213eccc2e243dedd234d3560e3a9 cidx=0
+ext def ExistsUnique params=1 type=f4f9fa35d82aee627e7340eb3bd6ff81 value=83bdbb8a951679debf86006704e6cf20
 ext def Set.InjOn params=2 type=4a1c5b3e72222784bc47cf7fc32d61d1 value=1988fc328804affc818deef88eeacef9
 ext def Set.Mem params=1 type=9add29d01662f7456ff94478402c69eb value=8dc8310101e4f71b7442c1c196ed1715
 ext def Set.instMembership params=1 type=b94ba48adf4004205d5f3af72e837267 value=d3d7977ffcd3c6e980b54fa590250b90
@@ -250,7 +251,7 @@ theorem Mitos.Spec.retract_repo params=0 type=1fd1a5147997c0a14e9b233ef9f7f34d
 theorem Mitos.WellFormed.injOn params=0 type=388e43ed657e8eb8a12d048f2684bdfa
 theorem Mitos.derivations_key_ends params=0 type=daa47d2ae7867eb75706ff7f4700e359
 theorem Mitos.derivations_key_inj params=0 type=fe4781947eeaf1fdd1638a97bcaab3a0
-theorem Mitos.derivations_single_provider params=0 type=96d1ba681376605c7c4122cbdedba063
+theorem Mitos.derivations_single_provider params=0 type=92bee5e05cdee69cb69a89e5bc848fbc
 theorem Mitos.lines.go_anchor params=0 type=754ed9c2bc4d5061aca82fc7ec71d7ac
 theorem Mitos.mem_derivations params=0 type=532fa4adaa49a27eddae5f4ae9f9f6aa
 theorem Mitos.mem_derivations_of_noBinds params=0 type=70765b1beb4fb132f5f60f659dcc8fec
