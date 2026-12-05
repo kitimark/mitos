@@ -195,11 +195,13 @@ for scope in Mitos/Proofs Mitos/Impl Mitos/Core Challenge Mitos Mitos/ProofsX; d
 done
 
 mkdir -p "$tmp/proofs/core/Mitos/Proofs"
-for module in Lean Batteries.Data.List.Perm MathlibX.Foo; do
+for module in Lean BatteriesX.Foo MathlibX.Foo; do
   printf 'import %s\n' "$module" >"$tmp/proofs/core/Mitos/Proofs/A.lean"
   check "$module is forbidden in Proofs" \
     1 "$tmp/proofs" "core/Mitos/Proofs/A.lean:1:" 1
 done
+printf 'import Batteries.Data.List.Perm\n' >"$tmp/proofs/core/Mitos/Proofs/A.lean"
+check "Proofs files may import Batteries" 0 "$tmp/proofs" "0 $summary" 0
 printf 'import Mitos.Proofs.Foo\n' >"$tmp/proofs/core/Mitos/Proofs/A.lean"
 check "Proofs files may import other proofs" 0 "$tmp/proofs" "0 $summary" 0
 
@@ -233,7 +235,11 @@ printf 'import Mathlib.Data.List.Nodup\n' >"$tmp/reach/core/Mitos/Core/Graph.lea
 check "the surface closure cannot reach Mathlib through a spec file" \
   1 "$tmp/reach" "core/Mitos/Core/Graph.lean:1:" 1
 
-for module in Batteries.Data.List.Perm Lean; do
+printf 'import Batteries.Data.List.Perm\n' >"$tmp/graph/core/Mitos/Core/Graph.lean"
+check "Graph may import Batteries when the surface closure does not reach it" \
+  0 "$tmp/graph" "0 $summary" 0
+
+for module in BatteriesX.Foo Lean; do
   printf 'import %s\n' "$module" >"$tmp/graph/core/Mitos/Core/Graph.lean"
   check "Graph may not import $module" \
     1 "$tmp/graph" "core/Mitos/Core/Graph.lean:1:" 1
@@ -255,6 +261,79 @@ mkdir -p "$tmp/lake-prefix/core/.lakex"
 printf 'import Lean\n' >"$tmp/lake-prefix/core/.lakex/Bad.lean"
 check "a core/.lake prefix lookalike is still checked" \
   1 "$tmp/lake-prefix" "core/.lakex/Bad.lean:1:" 1
+
+mkdir -p "$tmp/c0b/core/Challenge" "$tmp/c0b/core/Mitos/Core" \
+  "$tmp/c0b/gate/MitosGate/Base" "$tmp/c0b/gate/vendor/l4yaml"
+for module in Mathlib.Data.List.Nodup Batteries.Data.List.Perm Batteries.Data.List.Basic; do
+  printf 'import %s\n' "$module" >"$tmp/c0b/gate/MitosGate/Base/Source.lean"
+  check "Base cannot import $module" \
+    1 "$tmp/c0b" "gate/MitosGate/Base/Source.lean:1:" 1
+done
+rm "$tmp/c0b/gate/MitosGate/Base/Source.lean"
+for module in Mathlib.Data.List.Nodup Batteries.Data.List.Perm; do
+  printf 'import %s\n' "$module" >"$tmp/c0b/gate/vendor/l4yaml/Source.lean"
+  check "the vendor layer cannot import $module" \
+    1 "$tmp/c0b" "gate/vendor/l4yaml/Source.lean:1:" 1
+done
+rm "$tmp/c0b/gate/vendor/l4yaml/Source.lean"
+for module in Mathlib.Data.List.Nodup Batteries.Data.List.Perm Mitos.Impl.Resolve; do
+  printf 'import %s\n' "$module" >"$tmp/c0b/core/Challenge/Source.lean"
+  check "Challenge cannot import $module" \
+    1 "$tmp/c0b" "core/Challenge/Source.lean:1:" 1
+done
+printf 'import Mitos.Core.Spec\n' >"$tmp/c0b/core/Challenge/Source.lean"
+check "Challenge may import the resolver spec" 0 "$tmp/c0b" "0 $summary" 0
+printf 'import Mitos.Core.Fact\n' >"$tmp/c0b/core/Mitos/Core.lean"
+printf 'import Batteries.Data.List.Basic\n' >"$tmp/c0b/core/Mitos/Core/Fact.lean"
+check "a surface file may not import Batteries" \
+  1 "$tmp/c0b" "core/Mitos/Core/Fact.lean:1:" 1
+printf 'import Mathlib.Data.List.Nodup\n' >"$tmp/c0b/core/Mitos/Core/Graph.lean"
+check "when the surface fails closed so does the resolver spec" \
+  1 "$tmp/c0b" "core/Mitos/Core/Graph.lean:1:" 2
+rm "$tmp/c0b/core/Mitos/Core/"{Fact,Graph}.lean
+for module in Mathlib.Data.List.Nodup Mitos.Impl.Resolve; do
+  printf 'import %s\n' "$module" >"$tmp/c0b/core/Mitos/Core.lean"
+  check "the plugin surface root may not import $module" \
+    1 "$tmp/c0b" "core/Mitos/Core.lean:1:" 1
+done
+rm "$tmp/c0b/core/Mitos/Core.lean"
+for module in MathlibX.Foo Mitos.Core Mitos.Impl.Resolve Mitos.Proofs.Resolver; do
+  printf 'import %s\n' "$module" >"$tmp/c0b/gate/MitosGate/Source.lean"
+  check "the gate may not import $module" \
+    1 "$tmp/c0b" "gate/MitosGate/Source.lean:1:" 1
+done
+rm "$tmp/c0b/gate/MitosGate/Source.lean"
+
+cat >"$tmp/expected-policy" <<'EOF'
+core/Mitos/Core outside the closure (resolver spec): Init, Std, Batteries, Mathlib, Mitos.Core
+closure of core/Mitos/Core.lean (plugin surface): Init, Std, Mitos.Core
+core/Mitos/Impl and other core/: Init, Std, Mitos.Core, Mitos.Impl
+core/Mitos/Proofs: Init, Std, Batteries, Mathlib, Mitos.Core, Mitos.Impl, Mitos.Proofs
+core/Challenge: Init, Std, Mitos.Core
+gate/MitosGate/Base.lean and gate/MitosGate/Base/: Init, Std, Lean.Data.Json, MitosGate.Base
+gate/MitosGate/Yaml.lean: Init, Std, Lean, MitosGate, L4YAML
+gate/vendor/l4yaml: Init, Std, Lean, L4YAML
+other gate/: Init, Std, Lean, MitosGate
+a judged plugin or model module: Init, Std, Mitos.Core, Models
+a model's examples module: Init, Mitos.Core
+EOF
+printf 'any other path: \n' >>"$tmp/expected-policy"
+if "$bin" imports --policy >"$tmp/policy" && diff -u "$tmp/expected-policy" "$tmp/policy"; then
+  echo "ok   imports --policy prints all 12 staged rows"
+  pass=$((pass + 1))
+else
+  echo "FAIL imports --policy changed"
+  fail=$((fail + 1))
+fi
+code=0
+"$bin" imports --unknown >"$tmp/out" 2>&1 || code=$?
+if [ "$code" -eq 2 ] && grep -F -q 'mitos-gate imports [--policy]' "$tmp/out"; then
+  echo "ok   imports rejects an unknown option with usage"
+  pass=$((pass + 1))
+else
+  echo "FAIL imports unknown option: exit $code"
+  fail=$((fail + 1))
+fi
 
 check "the repository reports no import violation" \
   0 "$root" "0 $summary"

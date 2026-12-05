@@ -111,7 +111,8 @@ library: At bf4ccf8 the pins are Lean v4.36.0, Mathlib fc4f59e and Batteries b4b
 - Both model modules remain package-free. The existing scorer predicates use toolchain
   `List.isSuffixOf` and Boolean equality. Their ten concrete path theorems move with their
   `decide` proofs. Scorer dispatch and its branch proofs use the model names and `simp`.
-- Gate and model import policies remain `Imports.gateImports` and `Accept.pluginImports`.
+- Gate and model import policies are `Imports.Layer.gate.allowed` and
+  `Imports.Layer.plugin.allowed`, respectively.
   The gate reuses its regular-file walk, `System.FilePath.symlinkMetadata`, `Array.partition`,
   `List.lookup` and `List.filterMap`. The new definitions classify file paths and build
   gate-specific diagnostics. The writer and reader share the existing lock rendering and parsing.

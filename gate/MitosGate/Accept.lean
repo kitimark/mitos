@@ -1,6 +1,7 @@
 import MitosGate.Cheats
 import MitosGate.Excerpt
 import MitosGate.GateId
+import MitosGate.Imports
 import MitosGate.Lint
 import MitosGate.Outcome
 import MitosGate.Surface
@@ -21,8 +22,6 @@ structure Config where
   keep       : Bool := false
 
 def permittedAxioms : List String := ["propext", "Quot.sound", "Classical.choice"]
-
-def pluginImports : List String := ["Init", "Std", "Mitos.Core", "Models"]
 
 def obligationNames (p : String) : List String :=
   [s!"{p}.anchored", s!"{p}.sound", s!"{p}.complete"]
@@ -151,14 +150,14 @@ def examplesLayout (m : LockedModels) : IO (Except String Unit) := do
   let some adqImports := importsOf adq
     | return .error s!"the adequacy proof must be in its own module {adq} ({moduleFile adq})"
   for n in exImports do
-    unless underAny [`Init, `Mitos.Core] n do
-      return .error s!"{ex} imports {n}; the examples module may import only Mitos.Core"
+    unless underAny (Imports.Layer.examples.allowed.map String.toName) n do
+      return .error s!"{ex} imports {n}; the examples module may import only {Imports.sayRoots Imports.Layer.examples.allowed}"
   unless adqImports.contains model.toName && adqImports.contains ex.toName do
     return .error s!"{adq} must import {model} and {ex}"
   for (rel, imports) in headers do
     for n in imports do
-      unless underAny [`Init, `Std, `Mitos.Core, `Models] n do
-        return .error s!"{rel} imports {n}; model modules may import only Init, Std, Mitos.Core and Models"
+      unless underAny (Imports.Layer.plugin.allowed.map String.toName) n do
+        return .error s!"{rel} imports {n}; model modules may import only {Imports.sayRoots Imports.Layer.plugin.allowed}"
       if n == ex.toName && rel != moduleFile adq then
         return .error s!"{rel} imports {ex}; only {adq} may, so the model cannot reach the examples"
       if n == adq.toName then
@@ -382,9 +381,9 @@ def lint (c : Config) (pluginFile : System.FilePath) (i : Inputs) : GateM Unit :
     return
   let env ← Lint.syntaxEnv
   let mut shown := #[]
-  for v in ← Lint.check env pluginImports i.pluginSrc do shown := shown.push (v.render pluginFile.toString)
+  for v in ← Lint.check env Imports.Layer.plugin.allowed i.pluginSrc do shown := shown.push (v.render pluginFile.toString)
   for (rel, txt) in i.models.files do
-    for v in ← Lint.checkModel env pluginImports txt do
+    for v in ← Lint.checkModel env Imports.Layer.plugin.allowed txt do
       shown := shown.push (v.render (c.workspace / rel).toString)
   report .lint shown.isEmpty s!"{shown.size} violation(s)"
   for v in shown do IO.println (ciLine s!"  {v}")

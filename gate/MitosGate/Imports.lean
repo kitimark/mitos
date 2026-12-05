@@ -1,118 +1,173 @@
-import MitosGate.Lint
-import MitosGate.Surface
-import MitosGate.Util
-
 namespace MitosGate.Imports
 
-def trustedCoreImports : List String := ["Init", "Std", "Mitos.Core", "Mitos.Impl", "Mitos.Proofs"]
+def toolchainRoots : List String := ["Init", "Std"]
 
-def proofsImports : List String := trustedCoreImports ++ ["Mathlib"]
+def packageRoots : List String := ["Batteries", "Mathlib"]
 
-def nonProofsImports : List String := ["Init", "Std", "Mitos.Core", "Mitos.Impl"]
-
-def lockedSpecImports : List String := ["Init", "Std", "Mitos.Core"]
-
-def resolverSpecImports : List String := lockedSpecImports ++ ["Mathlib"]
-
-def gateImports : List String := ["Init", "Std", "Lean", "MitosGate"]
-
-def baseImports : List String := ["Init", "Std", "Lean.Data.Json", "MitosGate.Base"]
+def libraryRoots : List String := toolchainRoots ++ packageRoots
 
 def vendorName : String := "L4" ++ "YAML"
 
-def vendorImports : List String := ["Init", "Std", "Lean", vendorName]
-
 def seamFile : System.FilePath := "gate/MitosGate/Yaml.lean"
 
-structure Scope where
-  path : System.FilePath
-  allowed : List String
-  exact : Bool := false
-  outsideSurface : Option (List String) := none
+inductive Layer where
+  | spec
+  | surface
+  | impl
+  | proofs
+  | challenge
+  | base
+  | seam
+  | vendor
+  | gate
+  | plugin
+  | examples
+  | outside
+  deriving DecidableEq, Repr
 
-def scopes : List Scope := [
-  ⟨"core/Mitos/Core", lockedSpecImports, false, some resolverSpecImports⟩,
-  ⟨"core/Mitos/Proofs", proofsImports, false, none⟩,
-  ⟨"core", nonProofsImports, false, none⟩,
-  ⟨"gate/MitosGate/Base.lean", baseImports, true, none⟩,
-  ⟨"gate/MitosGate/Base", baseImports, false, none⟩,
-  ⟨"gate/vendor/l4yaml", vendorImports, false, none⟩,
-  ⟨seamFile, gateImports ++ [vendorName], true, none⟩,
-  ⟨"gate", gateImports, false, none⟩]
+def Layer.allowed : Layer → List String
+  | .spec => libraryRoots ++ ["Mitos.Core"]
+  | .surface => toolchainRoots ++ ["Mitos.Core"]
+  | .impl => toolchainRoots ++ ["Mitos.Core", "Mitos.Impl"]
+  | .proofs => libraryRoots ++ ["Mitos.Core", "Mitos.Impl", "Mitos.Proofs"]
+  | .challenge => toolchainRoots ++ ["Mitos.Core"]
+  | .base => toolchainRoots ++ ["Lean.Data.Json", "MitosGate.Base"]
+  | .seam => toolchainRoots ++ ["Lean", "MitosGate", vendorName]
+  | .vendor => toolchainRoots ++ ["Lean", vendorName]
+  | .gate => toolchainRoots ++ ["Lean", "MitosGate"]
+  | .plugin => toolchainRoots ++ ["Mitos.Core", "Models"]
+  | .examples => ["Init", "Mitos.Core"]
+  | .outside => []
 
-def grantsMathlib (surface : Option (List String)) (rel : String) : Bool :=
-  match surface with
-  | some reached => !reached.contains rel
-  | none => false
+def Layer.all : List Layer :=
+  [.spec, .surface, .impl, .proofs, .challenge, .base, .seam, .vendor, .gate, .plugin, .examples,
+    .outside]
 
-theorem grantsMathlib_iff (surface : Option (List String)) (rel : String) :
-    grantsMathlib surface rel = true ↔
-      ∃ reached, surface = some reached ∧ reached.contains rel = false := by
-  cases surface <;> simp [grantsMathlib]
+theorem Layer.mem_all (l : Layer) : l ∈ Layer.all := by
+  cases l <;> decide
 
-#guard !grantsMathlib none "Mitos/Core/Graph.lean"
-#guard grantsMathlib (some ["Mitos/Core.lean"]) "Mitos/Core/Graph.lean"
-#guard !grantsMathlib (some ["Mitos/Core.lean", "Mitos/Core/Fact.lean"]) "Mitos/Core/Fact.lean"
+def Layer.closed : List Layer :=
+  [.surface, .challenge, .base, .vendor, .plugin, .examples, .outside]
 
-def allowedFor (file : System.FilePath) (rel : String)
-    (surface : Option (List String)) : List String :=
-  match scopes.find? fun scope =>
-      if scope.exact then scope.path.components == file.components
-      else scope.path.components.isPrefixOf file.components with
-  | some scope =>
-    match scope.outsideSurface with
-    | some wider => if grantsMathlib surface rel then wider else scope.allowed
-    | none => scope.allowed
-  | none => []
+theorem closed_never_package (l : Layer) (hl : l ∈ Layer.closed) (r : String)
+    (hr : r ∈ packageRoots) : r ∉ l.allowed := by
+  simp only [Layer.closed, List.mem_cons, List.not_mem_nil, or_false] at hl
+  simp only [packageRoots, List.mem_cons, List.not_mem_nil, or_false] at hr
+  rcases hl with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> rcases hr with rfl | rfl <;> decide
 
-def checkSource (allowed : List String) (src : String) : IO (Array Lint.Violation) := do
-  match ← Lint.headerSyntax src with
-  | .error v => return #[v]
-  | .ok (fm, header) => return Lint.importRules fm header allowed (strict := false)
+inductive Reach where
+  | file
+  | tree
 
-def checkFile (file : System.FilePath) (allowed : List String) : IO (Array String) := do
-  return (← checkSource allowed (← IO.FS.readFile file)).map (·.render file.toString)
+structure Row where
+  path  : System.FilePath
+  reach : Reach
+  layer : Layer
 
-def headerModules (src : String) : IO (Except String (Array Lean.Name)) := do
-  match ← Lint.headerSyntax src with
-  | .error _ => return .error "its header does not parse"
-  | .ok (_, header) =>
-    let mut ns : Array Lean.Name := #[]
-    for imp in header[2].getArgs do
-      if let .ident _ _ n _ := imp[4] then
-        ns := ns.push n
-    return .ok ns
+def rows : List Row := [
+  ⟨"core/Mitos/Core", .tree, .spec⟩,
+  ⟨"core/Mitos/Proofs", .tree, .proofs⟩,
+  ⟨"core/Challenge", .tree, .challenge⟩,
+  ⟨"core", .tree, .impl⟩,
+  ⟨"gate/MitosGate/Base", .tree, .base⟩,
+  ⟨"gate/vendor/l4yaml", .tree, .vendor⟩,
+  ⟨seamFile, .file, .seam⟩,
+  ⟨"gate", .tree, .gate⟩]
 
-def surfaceReached (dir : System.FilePath) (files : Array System.FilePath) :
-    IO (Option (List String)) := do
-  let mut core : Array (String × String) := #[]
-  for f in files do
-    let rel := relativeTo dir f
-    if (System.FilePath.mk rel).components.head? == some "Mitos" then
-      core := core.push (rel, ← IO.FS.readFile f)
-  if core.isEmpty then return none
-  match ← Surface.surfaceClosure core headerModules with
-  | .ok paths => return some paths.toList
-  | .error _ => return none
+def Row.matches (r : Row) (file : System.FilePath) : Bool :=
+  match r.reach with
+  | .file => r.path.components == file.components
+  | .tree => r.path.components.isPrefixOf file.components ||
+      (r.path.withExtension "lean").components == file.components
 
-def check (dir : System.FilePath)
-    (skipDirs : List System.FilePath := []) : IO (Array String) := do
-  if !(← dir.isDir) then return #[]
-  let files ← dir.walkDir fun path => pure (!skipDirs.contains path)
-  let files := (files.filter (·.extension == some "lean")).qsort (·.toString < ·.toString)
-  let surface ← surfaceReached dir files
-  let mut out := #[]
-  for f in files do
-    out := out ++ (← checkFile f (allowedFor f (relativeTo dir f) surface))
-  return out
+inductive Closure where
+  | reached (paths : List String)
+  | unreadable
 
-def checkSeam (gateDir : System.FilePath) : IO (Array String) := do
-  let mut out := #[]
-  for f in ← leanFiles gateDir do
-    let rel := f.components.drop gateDir.components.length
-    unless rel.head? == some "vendor" || rel == seamFile.components.drop 1 do
-      if (← IO.FS.readFile f).contains vendorName then
-        out := out.push s!"{f}: {vendorName} may appear only under gate/vendor/ or in {seamFile}"
-  return out
+def layerOf (file : System.FilePath) (rel : String) (surface : Closure) : Layer :=
+  match rows.find? (·.matches file) with
+  | some { layer := .spec, .. } =>
+    match surface with
+    | .reached paths => if paths.contains rel then .surface else .spec
+    | .unreadable => .surface
+  | some r => r.layer
+  | none => .outside
+
+def allowedFor (file : System.FilePath) (rel : String) (surface : Closure) : List String :=
+  (layerOf file rel surface).allowed
+
+theorem layerOf_surface_of_mem {file : System.FilePath} {rel : String} {reached : List String}
+    (hspec : (rows.find? (·.matches file)).map Row.layer = some .spec)
+    (hmem : reached.contains rel = true) :
+    layerOf file rel (.reached reached) = .surface := by
+  unfold layerOf
+  cases h : rows.find? (·.matches file) with
+  | none => simp [h] at hspec
+  | some r =>
+    obtain ⟨p, e, l⟩ := r
+    simp only [h, Option.map_some, Option.some.injEq] at hspec
+    subst hspec
+    simpa using hmem
+
+theorem layerOf_unreadable_of_spec {file : System.FilePath} {rel : String}
+    (hspec : (rows.find? (·.matches file)).map Row.layer = some .spec) :
+    layerOf file rel .unreadable = .surface := by
+  unfold layerOf
+  cases h : rows.find? (·.matches file) with
+  | none => simp [h] at hspec
+  | some r =>
+    obtain ⟨p, e, l⟩ := r
+    simp only [h, Option.map_some, Option.some.injEq] at hspec
+    subst hspec
+    rfl
+#guard rows.all fun r => r.path.components.head? != some "gate" ||
+  r.layer.allowed.all fun root => (root.splitOn ".").head? != some "Mitos"
+
+def Layer.place : Layer → String
+  | .spec => "core/Mitos/Core outside the closure (resolver spec)"
+  | .surface => "closure of core/Mitos/Core.lean (plugin surface)"
+  | .impl => "core/Mitos/Impl and other core/"
+  | .proofs => "core/Mitos/Proofs"
+  | .challenge => "core/Challenge"
+  | .base => "gate/MitosGate/Base.lean and gate/MitosGate/Base/"
+  | .seam => seamFile.toString
+  | .vendor => "gate/vendor/l4yaml"
+  | .gate => "other gate/"
+  | .plugin => "a judged plugin or model module"
+  | .examples => "a model's examples module"
+  | .outside => "any other path"
+
+def describe : List String :=
+  Layer.all.map fun l => s!"{l.place}: {", ".intercalate l.allowed}"
+
+def sayRoots : List String → String
+  | [] => ""
+  | [a] => a
+  | [a, b] => a ++ " and " ++ b
+  | a :: rest => a ++ ", " ++ sayRoots rest
+
+#guard sayRoots Layer.surface.allowed == "Init, Std and Mitos.Core"
+#guard sayRoots Layer.plugin.allowed == "Init, Std, Mitos.Core and Models"
+
+#guard allowedFor "core/Mitos/Impl/Resolve.lean" "Mitos/Impl/Resolve.lean" .unreadable ==
+  ["Init", "Std", "Mitos.Core", "Mitos.Impl"]
+#guard allowedFor "core/Mitos/Core/Graph.lean" "Mitos/Core/Graph.lean"
+  (.reached ["Mitos/Core.lean"]) == Layer.spec.allowed
+#guard allowedFor "core/Mitos/Core/Fact.lean" "Mitos/Core/Fact.lean"
+  (.reached ["Mitos/Core.lean", "Mitos/Core/Fact.lean"]) == Layer.surface.allowed
+#guard allowedFor "core/Mitos/Core/Graph.lean" "Mitos/Core/Graph.lean" .unreadable ==
+  Layer.surface.allowed
+#guard allowedFor "core/Challenge/Resolver.lean" "Challenge/Resolver.lean" .unreadable ==
+  Layer.challenge.allowed
+#guard allowedFor "gate/MitosGate/RunLog.lean" "" .unreadable == Layer.gate.allowed
+#guard allowedFor "gate/MitosGate/Base/Text.lean" "" .unreadable == Layer.base.allowed
+#guard allowedFor "gate/vendor/l4yaml/Parser.lean" "" .unreadable == Layer.vendor.allowed
+#guard allowedFor "gate/MitosGate/Yaml.lean" "" .unreadable == Layer.seam.allowed
+#guard allowedFor "eval/score/Score.lean" "" .unreadable == []
+#guard allowedFor "core/Mitos/Core.lean" "Mitos/Core.lean" (.reached ["Mitos/Core.lean"]) ==
+  Layer.surface.allowed
+#guard allowedFor "core/Mitos/Core.lean" "Mitos/Core.lean" .unreadable == Layer.surface.allowed
+#guard allowedFor "gate/MitosGate/Base.lean" "" .unreadable == Layer.base.allowed
+#guard allowedFor "core/Mitos/CoreX.lean" "Mitos/CoreX.lean" .unreadable == Layer.impl.allowed
 
 end MitosGate.Imports
