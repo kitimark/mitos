@@ -73,8 +73,9 @@ def authorization(env, event):
     source = pull["head"]["ref"]
     ref = branch_ref(source)
     require((repository.casefold(), source) != (REPO, "main"), "Mitos main cannot be a source")
-    head, base = pull["head"]["sha"], pull["base"]["sha"]
-    require(valid_commit_id(head) and valid_commit_id(base), "invalid PR commits")
+    head = pull["head"]["sha"]
+    base = read_ref("main")
+    require(valid_commit_id(head), "invalid PR head")
     activity_rows = get(f"activity?ref={quote(ref, safe='')}&direction=desc&per_page=1", repository)
     require(len(activity_rows) == 1, "GitHub did not identify the last update of the source branch")
     activity = activity_rows[0]
@@ -126,10 +127,15 @@ def command(req):
     require(found, "original owner command missing or edited")
 
 
-def expect_ref(ref, oid, repository=REPO):
+def read_ref(ref, repository=REPO):
     actual = get(f"git/ref/heads/{quote(ref, safe='/')}", repository)
     require(actual["ref"] == f"refs/heads/{ref}" and actual["object"]["type"] == "commit"
-            and actual["object"]["sha"] == oid, "branch moved")
+            and valid_commit_id(actual["object"]["sha"]), "invalid branch ref")
+    return actual["object"]["sha"]
+
+
+def expect_ref(ref, oid, repository=REPO):
+    require(read_ref(ref, repository) == oid, "branch moved")
 
 
 def read_pr(number):
@@ -144,8 +150,7 @@ def read_pr(number):
 
 def current(req, head, previous=None):
     pr = read_pr(req.pr)
-    require(pr["head"]["repo"]["full_name"] == req.repository and pr["head"]["ref"] == req.source
-            and pr["base"]["sha"] == req.base, "PR source or base changed")
+    require(pr["head"]["repo"]["full_name"] == req.repository and pr["head"]["ref"] == req.source, "PR source changed")
     expect_ref("main", req.base)
     expect_ref(req.source, head, req.repository)
     if previous and pr["head"]["sha"] == previous != head:

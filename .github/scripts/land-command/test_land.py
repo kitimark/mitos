@@ -145,6 +145,22 @@ class OwnerCommand(unittest.TestCase):
         self.wait.assert_called_once()
         self.assertEqual(self.tip("main"), self.base)
 
+    def test_behind_pr_reports_old_base_through_push_ci_and_submission(self):
+        old_base = self.base
+        self.advance_main()
+        def stale_base(path, data):
+            if path == "pulls/29":
+                data["base"]["sha"] = old_base
+            return data
+        self.transform = stale_base
+        self.invoke()
+        candidate = self.tip(SOURCE)
+        self.assertEqual(len(self.pushes), 1)
+        self.assertNotEqual(candidate, self.head)
+        self.assertEqual(self.tip(candidate + "^"), self.base)
+        self.assertEqual(self.requests, [("PUT", "/repos/kitimark/mitos/pulls/29/merge",
+                                         {"sha": candidate, "merge_method": "rebase"})])
+
     def test_foreign_push_wins_the_real_git_lease(self):
         self.advance_main()
         self.before_push = lambda *_: self.git("update-ref", f"refs/heads/{SOURCE}", self.base, self.head)
