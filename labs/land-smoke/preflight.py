@@ -181,8 +181,13 @@ def gate(pins, candidate):
     check = results["check_runs"][0]
     require(check["name"] == "gate" and check["head_sha"] == candidate and check["app"]["id"] == 15368,
             "check does not identify the required GitHub Actions gate on the candidate")
-    runs = get(f"actions/workflows/ci.yml/runs?event=pull_request&head_sha={candidate}&per_page=1")
-    run, = runs["workflow_runs"]
+    page = get(f"actions/workflows/ci.yml/runs?event=pull_request&head_sha={candidate}&per_page=100")
+    runs = page["workflow_runs"]
+    require(isinstance(runs, list) and positive(page["total_count"]) and page["total_count"] == len(runs) <= 100,
+            "incomplete exact-head workflow run inventory")
+    numbers = [r["run_number"] for r in runs]
+    require(all(positive(n) for n in numbers) and len(set(numbers)) == len(runs), "ambiguous workflow run numbers")
+    run = max(runs, key=lambda r: r["run_number"])
     refs = run["pull_requests"]
     require(positive(run["id"]) and positive(run["run_attempt"]) and run["path"] == ".github/workflows/ci.yml"
             and run["event"] == "pull_request" and run["repository"]["id"] == REPO_ID

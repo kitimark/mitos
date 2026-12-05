@@ -45,10 +45,11 @@ class Github:
         self.checks = [self.check]
         self.prs = [self.pr]
         self.rules = [self.rule]
-        self.run = {"id": 51, "run_attempt": 2, "event": "pull_request", "path": ".github/workflows/ci.yml",
+        self.run = {"id": 51, "run_number": 9, "run_attempt": 2, "event": "pull_request", "path": ".github/workflows/ci.yml",
                     "repository": self.repo, "head_repository": self.repo, "head_sha": pins.head, "head_branch": smoke.TOPIC,
                     "check_suite_id": 53, "pull_requests": [dict(number=pins.pr, **sides)],
                     "status": "completed", "conclusion": "success"}
+        self.runs = [self.run]
         self.job = {"name": "gate", "id": 52, "run_id": 51, "run_attempt": 2, "status": "completed",
                     "conclusion": "success", "head_sha": pins.head}
         self.main = pins.base
@@ -86,8 +87,8 @@ class Github:
             result = self.rows(fence + timedelta(seconds=1))
         elif route == f"commits/{self.pins.head}/check-runs?check_name=gate&filter=latest&per_page=2":
             result = {"total_count": len(self.checks), "check_runs": self.checks}
-        elif route == f"actions/workflows/ci.yml/runs?event=pull_request&head_sha={self.pins.head}&per_page=1":
-            result = {"workflow_runs": [self.run]}
+        elif route == f"actions/workflows/ci.yml/runs?event=pull_request&head_sha={self.pins.head}&per_page=100":
+            result = {"total_count": len(self.runs), "workflow_runs": self.runs}
         elif route == "actions/runs/51/attempts/2/jobs?per_page=100":
             result = {"total_count": 1, "jobs": [self.job]}
         else:
@@ -195,6 +196,38 @@ class ArmTests(unittest.TestCase):
         with self.assertRaises(smoke.GitError):
             smoke.replay(smoke.Pins(17, "c" * 40, self.base))
         self.assertEqual(self.api.command_reads, 0)
+
+    def test_arm_uses_newest_of_two_exact_head_runs_in_either_order(self):
+        older = dict(self.api.run, id=48, run_number=8, run_attempt=5, check_suite_id=49)
+        for runs in ([older, self.api.run], [self.api.run, older]):
+            with self.subTest(order=[r["run_number"] for r in runs]), patch.object(self.api, "runs", runs):
+                evidence = self.arm()["required_check_observation"]
+                self.assertEqual((evidence["state"], evidence["job"], evidence["run_attempt"]),
+                                 ("success", self.api.job_url, 2))
+                for status, conclusion in (("in_progress", None), ("completed", "failure")):
+                    with patch.dict(self.api.run, status=status, conclusion=conclusion), self.assertRaises(SystemExit):
+                        self.arm()
+                with patch.dict(self.api.check, check_suite={"id": older["check_suite_id"]}), self.assertRaises(SystemExit):
+                    self.arm()
+
+    def test_newer_non_green_run_blocks_an_otherwise_matching_older_green_job(self):
+        for status, conclusion in (("queued", None), ("completed", "failure")):
+            newer = dict(self.api.run, id=54, run_number=10, run_attempt=1, check_suite_id=55,
+                         status=status, conclusion=conclusion)
+            with patch.object(self.api, "runs", [self.api.run, newer]), self.assertRaises(SystemExit):
+                self.arm()
+        self.assertFalse(any("/jobs?" in call for call in self.api.calls))
+
+    def test_run_selection_requires_complete_unambiguous_numbering(self):
+        for inventory in ({"total_count": 2, "workflow_runs": [self.api.run]},
+                          {"total_count": 0, "workflow_runs": []},
+                          {"total_count": 1, "workflow_runs": [dict(self.api.run, run_number=True)]},
+                          {"total_count": 2, "workflow_runs": [self.api.run, dict(self.api.run, id=55)]}):
+            def read(route):
+                result, observed = self.api.read(route)
+                return (inventory if "/ci.yml/runs?" in route else result), observed
+            with self.subTest(inventory=inventory), patch.object(smoke, "read", read), self.assertRaises(smoke.Stop):
+                smoke.gate(self.pins, self.head)
 
     def test_check_must_match_run_attempt_pr_base_and_candidate(self):
         for evidence, field, value in ((self.api.check, "head_sha", self.base), (self.api.check, "app", {"id": 1}),
