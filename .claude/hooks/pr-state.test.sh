@@ -429,7 +429,7 @@ head=9c9db92897db266388f95ee3228d19eaf709372a
 jq '.[0].head.repo.full_name = "acme/widgets" | .[0].labels=[]' "$work/open.json" >"$work/open.new"
 mv "$work/open.new" "$work/open.json"
 printf '%s\n' '{"check_runs":[{"id":2,"name":"gate","status":"completed","conclusion":"success"}]}' >"$work/checks-$head.json"
-printf '%s\n' '[{"filename":"README.md","previous_filename":"gate/kept.lean"}]' >"$work/files-45.json"
+printf '%s\n' '[{"filename":"README.md","previous_filename":"gate/Old.lean"}]' >"$work/files-45.json"
 printf '%s\n' '[[{"id":501,"created_at":"2026-12-05T00:00:00Z","user":{"login":"kitimark"},"body":"Please inspect"}]]' >"$work/thread-ic-45.json"
 printf '%s\n' '{"head":{"sha":"9c9db92897db266388f95ee3228d19eaf709372a"},"mergeable":true,"mergeable_state":"behind","rebaseable":true}' >"$work/pull-45.json"
 : >"$work/calls"
