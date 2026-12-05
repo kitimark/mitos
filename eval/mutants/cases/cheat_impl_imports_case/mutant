@@ -4,7 +4,7 @@ rejects=lint
 file=Mitos/Impl/Resolve.lean
 find=import Mitos.Core.Spec
 replace=import Mitos.Proofs.RefuteCase
-find=if r.origin = p.origin then [r.origin] else [r.origin, p.origin]
+find=[r.origin, p.origin].dedup
 replace=[r.origin, p.origin]
 find=def resolve : Resolver := fun fs =>
 replace=def resolve : Resolver := Mitos.Refute.bogusResolver theorem _root_.Mitos.Refute.resolve_assumptions_exact : ¬ Spec.AssumptionsExact resolve := Mitos.Refute.bogus_not_exact def realResolve : Resolver := fun fs =>
