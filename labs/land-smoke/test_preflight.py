@@ -40,10 +40,10 @@ class Github:
                  "base": {"repo": self.repo, "ref": "main", "sha": pins.base}}
         self.pr = {"number": pins.pr, "state": "open", "draft": False, **sides}
         self.job_url = f"https://github.com/{smoke.REPO}/actions/runs/51/job/52"
-        check_url = f"https://api.github.com/repos/{smoke.REPO}/check-runs/52"
-        self.check = {"url": check_url, "name": "gate", "id": 52, "app": {"id": 15368}, "head_sha": pins.head, "check_suite": {"id": 53},
+        check_url = f"https://api.github.com/repos/{smoke.REPO}/check-runs/83"
+        self.check = {"url": check_url, "name": "gate", "id": 83, "app": {"id": 15368}, "head_sha": pins.head, "check_suite": {"id": 53},
                       "status": "completed", "conclusion": "success", "details_url": self.job_url}
-        self.checks = {"check-runs/52": self.check}
+        self.checks = {"check-runs/83": self.check}
         self.prs = [self.pr]
         self.rules = [self.rule]
         self.run = {"id": 51, "run_number": 9, "run_attempt": 2, "event": "pull_request", "path": ".github/workflows/ci.yml",
@@ -241,7 +241,7 @@ class ArmTests(unittest.TestCase):
         self.assertNotIn("actions/runs/48/attempts/5/jobs?per_page=100", self.api.calls)
 
     def test_gate_job_can_only_reference_a_check_in_this_repository(self):
-        for url in ("https://api.github.com/repos/elsewhere/repo/check-runs/52",
+        for url in ("https://api.github.com/repos/elsewhere/repo/check-runs/83",
                     self.api.job["check_run_url"] + "?other", self.api.job["check_run_url"] + "/next"):
             self.api.calls.clear()
             with patch.dict(self.api.job, check_run_url=url), self.assertRaises(smoke.Stop):
@@ -254,7 +254,13 @@ class ArmTests(unittest.TestCase):
         with patch.dict(self.api.job, check_run_url=old_url), self.assertRaises(smoke.Stop):
             smoke.gate(self.pins, self.head)
         self.assertIn("check-runs/47", self.api.calls)
-        self.assertNotIn("check-runs/52", self.api.calls)
+        self.assertNotIn("check-runs/83", self.api.calls)
+
+    def test_conflicting_row_for_the_selected_job_id_stops_before_check(self):
+        self.api.jobs.append(dict(self.api.job, name="other", conclusion="failure"))
+        with self.assertRaises(smoke.Stop):
+            smoke.gate(self.pins, self.head)
+        self.assertNotIn("check-runs/83", self.api.calls)
 
     def test_gate_job_inventory_must_be_complete_and_bounded(self):
         for total, rows in ((2, [self.api.job]), (True, [self.api.job]),
@@ -264,7 +270,7 @@ class ArmTests(unittest.TestCase):
                 return ({"total_count": total, "jobs": rows} if "/jobs?" in route else data), observed
             with patch.object(smoke, "read", read), self.assertRaises(smoke.Stop):
                 smoke.gate(self.pins, self.head)
-        self.assertNotIn("check-runs/52", self.api.calls)
+        self.assertNotIn("check-runs/83", self.api.calls)
 
     def test_run_selection_requires_complete_unambiguous_numbering(self):
         for inventory in ({"total_count": 2, "workflow_runs": [self.api.run]},

@@ -201,6 +201,7 @@ def gate(pins, candidate):
         return {"state": "gate missing", "candidate": candidate}
     require(len(matches) == 1, "ambiguous gate job in the current attempt")
     job = matches[0]
+    require(sum(j["id"] == job["id"] for j in rows) == 1, "ambiguous gate job ID in the current attempt")
     require(positive(job["id"]) and job["run_id"] == run["id"] and job["run_attempt"] == run["run_attempt"]
             and job["head_sha"] == candidate
             and job["html_url"] == f"https://github.com/{REPO}/actions/runs/{run['id']}/job/{job['id']}",
