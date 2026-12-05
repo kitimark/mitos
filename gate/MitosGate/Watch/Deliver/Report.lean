@@ -1506,6 +1506,54 @@ theorem aReplayMarksTheStateItIsMadeAt :
       report root narrow noRecords narrow.topic (c3.ack (some 2)).acked .nothing s3 = [] := by
   decide +kernel
 
+def failing : Shared :=
+  { sAt 2 {} [] with failStreak := 5, lastTry := ⟨900⟩, lastOk := ⟨100⟩, lastError := Excerpt.of "no" }
+
+theorem aDownNoteNamesTheLastGoodReadNotTheLastTry :
+    shown (report root {} noRecords {} (sAt 1 {} []).mark .nothing failing) =
+      [(.note (.down 5 ⟨100⟩ (Excerpt.of "no")), true)] ∧
+    failing.lastTry ≠ failing.lastOk := by
+  decide +kernel
+
+theorem anUpIsToldAtEveryStreakBelowTheLimit :
+    let was : Mark := { (sAt 1 {} []).mark with toldDown := true }
+    let at' (streak : Nat) : List (ToldItem × Bool) :=
+      shown (report root {} noRecords {} was .nothing { sAt 2 {} [] with failStreak := streak })
+    at' 0 = [(.note .up, true)] ∧ at' 1 = [(.note .up, true)] ∧ at' 4 = [(.note .up, true)] ∧
+      at' 5 = [] := by
+  decide +kernel
+
+theorem aStaleMarkReadsTheRecordsOfTheCurrentGeneration :
+    let s := sAt 2 {} [⟨.closed merged7, 2⟩]
+    let stale : Mark := { (sAt 1 (view7 pendingGate) []).mark with gen := "g0" }
+    shown (report root {} ⟨[], [rootWrote 0 0 (.merge 7)]⟩ {} stale .nothing s) =
+        [(.note .reset, true)] ∧
+      shown (report root {} ⟨[], [⟨"g0", 0, 0, .merge 7⟩]⟩ {} stale .nothing s) =
+        [(.note .reset, true), (.closed merged7, true)] := by
+  decide +kernel
+
+theorem aGapIsToldAndWakesWhileDown :
+    let s : Shared := { failing with polls := 5, feed := { cursor := some ⟨tNow⟩, prunedPoll := 3 } }
+    let behind : Mark := { (sAt 5 {} []).mark with feed := .after 2 }
+    shown (report root {} noRecords {} behind .nothing s) =
+        [(.note .gap, true), (.note (.down 5 ⟨100⟩ (Excerpt.of "no")), true)] ∧
+      waking root {} noRecords {} behind .nothing s = true := by
+  decide +kernel
+
+theorem aPullThatTurnsOutsideIsToldAtTheTierOfWhatItBecame :
+    let s1 := sAt 1 { view7 pendingGate with pulls := [(7, ownPull ["x"] [])] } []
+    let s2 := sAt 2 { view7 pendingGate with pulls := [(7, outsidePullFacts [])] } []
+    let turned : Change := .pull ⟨7, some (ownPull ["x"] []), some (outsidePullFacts [])⟩
+    turned.tier = .outside ∧
+      (Change.pull ⟨7, some (outsidePullFacts []), some (ownPull ["x"] [])⟩).tier = .owned ∧
+      facts noRecords s1.mark s2 = [⟨.change turned, .outside, true⟩] := by
+  decide +kernel
+
+theorem aHiddenFactReadTwiceIsCountedTwice :
+    hiddenBy "claude" {} wordsOnly [aRedCheck, aRedCheck] = 2 ∧
+      hiddenBy "claude" {} wordsOnly [aRedCheck, anOwnerComment, aRedCheck] = 2 := by
+  decide +kernel
+
 end Fixture
 
 end MitosGate.Watch
