@@ -400,6 +400,9 @@ def read (env : Environment) (src : String) : IO Source := do
 def check (env : Environment) (k : Kind) (file src : String) : IO (List String) := do
   return (problems k (← read env src)).map fun ((l, c), msg) => s!"{file}:{l}:{c}: {msg}"
 
+#guard Kind.impl.imports == MitosGate.Imports.Layer.impl.allowed
+#guard Kind.proofs.imports == MitosGate.Imports.Layer.proofs.allowed
+#guard (Kind.refute []).imports == ["Mitos.Core", "Mitos.Impl"]
 #guard Kind.ofPath? "Mitos/Impl/Resolve.lean" == some .impl
 #guard Kind.ofPath? "Mitos/Proofs/Resolve/Basic.lean" == some .proofs
 #guard (Kind.ofPath? "Challenge/Resolver.lean").isNone
