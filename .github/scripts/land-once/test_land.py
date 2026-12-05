@@ -94,8 +94,9 @@ class OneShot(unittest.TestCase):
         if args[0] == "push":
             self.pushes.append(tuple(args))
             if self.before_push:
-                self.before_push()
-        subprocess.run(["git", local.git_dir, "-c", "protocol.file.allow=always", *args], check=True, capture_output=True)
+                self.before_push(local, args[-1])
+        return subprocess.run(["git", local.git_dir, "-c", "protocol.file.allow=always", *args],
+                              check=True, capture_output=True, text=True).stdout
 
     def get(self, path):
         self.calls.append(path)
@@ -126,9 +127,11 @@ class OneShot(unittest.TestCase):
                    "head_sha": head, "head_branch": land.SOURCE, "pull_requests": [pr], "status": "completed", "conclusion": "success"}
             response = {"total_count": 2, "workflow_runs": [dict(run, id=20, run_number=19, check_suite_id=21, conclusion="failure"), run]}
         elif path == "actions/runs/33/attempts/2/jobs?per_page=100":
-            response = {"total_count": 1, "jobs": [{"id": 47, "name": "gate", "run_id": 33, "run_attempt": 2, "head_sha": head,
+            response = {"total_count": 2, "jobs": [{"id": 47, "name": "gate", "run_id": 33, "run_attempt": 2, "head_sha": head,
                         "html_url": land.WEB + "/actions/runs/33/job/47", "check_run_url": land.API + "/check-runs/55",
                         "status": "completed", "conclusion": "success"}]}
+            response["jobs"].append(dict(response["jobs"][0], id=48, name="prove",
+                                         html_url=land.WEB + "/actions/runs/33/job/48", check_run_url=land.API + "/check-runs/56"))
         elif path == "check-runs/55":
             response = {"id": 55, "url": land.API + "/check-runs/55", "name": "gate", "app": {"id": 15368},
                         "check_suite": {"id": 44}, "head_sha": head, "details_url": land.WEB + "/actions/runs/33/job/47",
@@ -168,11 +171,48 @@ class OneShot(unittest.TestCase):
 
     def test_foreign_push_wins_the_real_git_lease(self):
         self.advance_main()
-        self.before_push = lambda: self.git("update-ref", f"refs/heads/{land.SOURCE}", self.base, self.head)
+        self.before_push = lambda *_: self.git("update-ref", f"refs/heads/{land.SOURCE}", self.base, self.head)
         with self.assertRaises(subprocess.CalledProcessError):
             self.invoke()
         self.assertEqual(self.requests, [])
         self.assertEqual(self.tip(land.SOURCE), self.base)
+
+    def test_concurrent_identical_publication_is_not_our_update(self):
+        self.advance_main()
+        def publish_first(local, refspec):
+            subprocess.run(["git", local.git_dir, "push", "--force", str(self.repo), refspec], check=True, capture_output=True)
+        self.before_push = publish_first
+        with self.assertRaisesRegex(land.Stop, "forced update"):
+            self.invoke()
+        self.assertEqual(self.tip(land.SOURCE), self.pushes[0][-1].split(":")[0])
+        self.assertEqual(self.requests, [])
+
+    def test_source_receipt_and_readback(self):
+        arm = land.authorization(os.environ, self.event)
+        refspec = f"{self.head}:refs/heads/{land.SOURCE}"
+        row = f"+\t{refspec}\told...new (forced update)"
+        for receipt in ("", row + "\n" + row, row.replace("+", "="), row.replace(land.SOURCE, "other"),
+                        row.replace(self.head, self.base)):
+            with patch.object(land, "network_git", return_value=receipt), self.assertRaisesRegex(land.Stop, "forced update"):
+                land.publish(None, arm, self.head)
+        with patch.object(land, "network_git", return_value=row.replace(self.head, self.base)), self.assertRaisesRegex(land.Stop, "branch moved"):
+            land.publish(None, arm, self.base)
+
+    def test_successful_gate_with_skipped_missing_or_unrelated_prove_stops(self):
+        for change in (None, {"conclusion": "skipped"}, {"run_id": 20}, {"run_attempt": 1}, {"head_sha": self.base},
+                       {"status": "in_progress"}, {"html_url": "https://example.invalid"}):
+            def change_prove(path, data):
+                if "/jobs?" in path:
+                    if change is None:
+                        data["jobs"].pop()
+                        data["total_count"] -= 1
+                    else:
+                        data["jobs"][1].update(change)
+                return data
+            self.transform = change_prove
+            with self.subTest(change=change), self.assertRaisesRegex(land.Stop, "prove"):
+                self.invoke()
+        self.assertEqual(self.requests, [])
 
     def test_scope_changes_before_submission(self):
         for kind in ("retarget", "base", "head", "hold", "check", "body"):
@@ -236,7 +276,7 @@ class OneShot(unittest.TestCase):
                 if "/jobs?" in path and scenario == "attempt":
                     data["jobs"][0]["run_attempt"] = 1
                 if "/jobs?" in path and scenario == "incomplete":
-                    data["total_count"] = 2
+                    data["total_count"] += 1
                 if path == "check-runs/55":
                     if scenario == "app":
                         data["app"]["id"] = 1
