@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -84,7 +85,12 @@ class OwnerCommand(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=self.root) as tmp:
             output = Path(tmp) / "step-output"
             with patch.dict(os.environ, RUNNER_TEMP=tmp, GITHUB_OUTPUT=str(output)):
-                land.main("prepare")
+                mask = os.umask(0o022)
+                try:
+                    land.main("prepare")
+                finally:
+                    os.umask(mask)
+                self.assertEqual((Path(tmp) / "land-command").stat().st_mode & 0o777, 0o700)
                 if output.read_text() == "push=true\n":
                     with patch.dict(os.environ, LAND_PUSH_TOKEN=app_token):
                         land.main("publish")
@@ -256,6 +262,41 @@ class OwnerCommand(unittest.TestCase):
             self.invoke()
         self.assertFalse(self.pushes)
         self.assertEqual(len(self.requests), 1)
+
+    def test_publish_rechecks_the_prepared_request(self):
+        req = land.Request(29, land.REPO, SOURCE, self.head, self.base, self.comment["created_at"], 16)
+        for request, candidate in [(replace(req, repository="contributor/mitos"), self.base),
+                                   (replace(req, source="main"), self.base), (req, self.head)]:
+            with self.subTest(request=request, candidate=candidate), self.assertRaisesRegex(land.Stop, "rebased source"):
+                land.publish(None, request, candidate, "offline-app-push")
+        self.assertEqual((self.calls, self.pushes), ([], []))
+
+        self.advance_main()
+        prepare = land.prepare
+        def retarget_after_prepare(*args):
+            candidate = prepare(*args)
+            def retarget(path, data):
+                if path == "pulls/29":
+                    data["base"]["ref"] = "release"
+                return data
+            self.transform = retarget
+            return candidate
+        with patch.object(land, "prepare", retarget_after_prepare), self.assertRaisesRegex(land.Stop, "targeting"):
+            self.invoke()
+        self.assertEqual((self.pushes, self.requests), ([], []))
+
+    def test_publish_verifies_the_source_immediately_after_the_push(self):
+        self.advance_main()
+        def stale_readback(path, data):
+            if self.pushes:
+                self.assertEqual(path, "git/ref/heads/spec/topic%2315")
+                data["object"]["sha"] = self.head
+            return data
+        self.transform = stale_readback
+        with self.assertRaisesRegex(land.Stop, "branch moved"):
+            self.invoke()
+        self.assertEqual(len(self.pushes), 1)
+        self.assertEqual(self.requests, [])
 
     def test_token_required_only_for_behind_source(self):
         self.invoke(app_token="")
