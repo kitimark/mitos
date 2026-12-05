@@ -454,7 +454,7 @@ out=$(jq -n -r --arg now "$now" --arg cutoff "$cutoff" --argjson pp "$closed_pp"
 
   "GitHub state (read \($now)Z; trust this over memory):",
   (if $fresh != "" then $fresh else empty end),
-  (if ($op | length) > 0 then "Land queue: .claude/scripts/land.sh queue (read-only). The owner merges manually on GitHub." else empty end),
+  (if ($op | length) > 0 then "Land queue: .claude/scripts/land.sh queue (read-only)." else empty end),
   (if $provenance_hold != "" then "Provenance hold: \($provenance_hold)" else empty end),
   (if ($op | length) == 0 then "open PRs: none"
    else $op[0:10][] | .n as $n | $ex[$n] as $e |

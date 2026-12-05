@@ -62,40 +62,57 @@ def authorization(env, event):
             and env["GITHUB_REF"] == "refs/heads/main"
             and env["GITHUB_RUN_ATTEMPT"] == "1" and env["GITHUB_ACTOR_ID"] == str(OWNER_ID)
             and env["GITHUB_ACTOR"] == "kitimark" and owner(event["sender"]), "unexpected workflow invocation")
-    require(positive(pr) and issue["pull_request"]["url"] == f"{API}/pulls/{pr}"
+    require(positive(pr) and issue["state"] == "open" and issue["pull_request"]["url"] == f"{API}/pulls/{pr}"
             and positive(comment["id"]) and owner(comment["user"]) and comment["body"] == "/land"
             and comment.get("performed_via_github_app") is None and comment["created_at"] == comment["updated_at"]
             and timestamp(comment["created_at"]) <= datetime.now(timezone.utc),
             "expected a fresh original owner /land on this PR")
     pull = read_pr(pr)
     repository = pull["head"]["repo"]["full_name"]
-    require(re.fullmatch(r"[a-zA-Z0-9-]+/[a-zA-Z0-9_.-]+", repository) and repository.split("/")[1] not in (".", ".."), "invalid GitHub source repository")
+    require(re.fullmatch(r"[a-zA-Z0-9_-]+/[a-zA-Z0-9_.-]+", repository) and repository.split("/")[1] not in (".", ".."), "invalid GitHub source repository")
     source = pull["head"]["ref"]
     ref = branch_ref(source)
-    require((repository.casefold(), source.casefold()) != (REPO, "main"), "Mitos main cannot be a source")
+    require((repository.casefold(), source) != (REPO, "main"), "Mitos main cannot be a source")
     head, base = pull["head"]["sha"], pull["base"]["sha"]
     require(valid_commit_id(head) and valid_commit_id(base), "invalid PR commits")
-    activity, = get(f"activity?ref={quote(ref, safe='')}&direction=desc&per_page=1", repository, latest=True)
+    activity_rows = get(f"activity?ref={quote(ref, safe='')}&direction=desc&per_page=1", repository)
+    require(len(activity_rows) == 1, "GitHub did not identify the last update of the source branch")
+    activity = activity_rows[0]
     require(activity["ref"] == ref and activity["after"] == head
             and timestamp(activity["timestamp"]) < timestamp(comment["created_at"]), "source changed at or after /land")
     return Request(pr, repository, source, head, base, comment["created_at"], comment["id"])
 
 
-def get(path, repository=REPO, *, latest=False):
-    result = subprocess.run(["gh", "api", "--hostname", "github.com", "--method", "GET", "--include",
-                             "-H", "Cache-Control: no-cache", "-H", "X-GitHub-Api-Version: 2026-03-10", f"repos/{repository}/{path}"],
-                            env={"PATH": os.environ["PATH"], "GH_TOKEN": os.environ["GH_TOKEN"]},
-                            capture_output=True, text=True, timeout=30)
+def get(path, repository=REPO, *, pages=False):
+    args = ["gh", "api", "--hostname", "github.com", "--method", "GET", "-H", "Cache-Control: no-cache"]
+    if pages:
+        args.extend(["--paginate", "--slurp"])
+    result = subprocess.run([*args, f"repos/{repository}/{path}"], capture_output=True, text=True, timeout=60)
     require(result.returncode == 0, f"GitHub GET {repository}/{path.split('?')[0]} failed: {result.stderr.strip()}")
-    headers, separator, body = result.stdout.partition("\n\n")
-    require(separator and headers.splitlines()[0].split()[1] == "200"
-            and (latest or 'rel="next"' not in headers.lower()), f"failed or incomplete GitHub GET: {path.split('?')[0]}")
-    return json.loads(body)
+    data = json.loads(result.stdout)
+    return [row for page in data for row in page] if pages else data
+
+
+def check_transitions(req):
+    query = """query($pr: Int!, $since: DateTime!) {
+      repository(owner:"kitimark", name:"mitos") {
+        pullRequest(number:$pr) {
+          timelineItems(first:1, since:$since, itemTypes:[
+            BASE_REF_CHANGED_EVENT, AUTOMATIC_BASE_CHANGE_SUCCEEDED_EVENT, CLOSED_EVENT, REOPENED_EVENT
+          ]) { nodes { __typename } }
+        }
+      }
+    }"""
+    result = subprocess.run(["gh", "api", "graphql", "-f", f"query={query}", "-F", f"pr={req.pr}", "-f", f"since={req.created}"],
+                            stdout=subprocess.PIPE, text=True, check=True, timeout=30)
+    rows = json.loads(result.stdout)["data"]["repository"]["pullRequest"]["timelineItems"]["nodes"]
+    require(rows == [], "PR target or open state changed since /land")
 
 
 def command(req):
     since = (timestamp(req.created) - timedelta(seconds=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    rows = get(f"issues/{req.pr}/comments?since={since}&per_page=100")
+    rows = get(f"issues/{req.pr}/comments?since={since}&per_page=100", pages=True)
+    check_transitions(req)
     found = False
     for row in rows:
         if row["id"] < req.comment or row["user"]["id"] != OWNER_ID or row.get("performed_via_github_app"):
@@ -120,16 +137,21 @@ def read_pr(number):
     require(pr["number"] == number and pr["state"] == "open" and pr["base"]["ref"] == "main"
             and pr["base"]["repo"]["id"] == REPO_ID and pr["base"]["repo"]["full_name"] == REPO,
             "expected an open PR targeting kitimark/mitos main")
+    require(pr["draft"] is False, "GitHub cannot merge a draft PR")
     require(pr["head"]["repo"], "GitHub reports the PR source repository is unavailable")
     return pr
 
 
-def current(req, head):
+def current(req, head, previous=None):
     pr = read_pr(req.pr)
-    require(pr["head"]["repo"]["full_name"] == req.repository and pr["head"]["ref"] == req.source and pr["head"]["sha"] == head
+    require(pr["head"]["repo"]["full_name"] == req.repository and pr["head"]["ref"] == req.source
             and pr["base"]["sha"] == req.base, "PR source or base changed")
     expect_ref("main", req.base)
     expect_ref(req.source, head, req.repository)
+    if previous and pr["head"]["sha"] == previous != head:
+        return False
+    require(pr["head"]["sha"] == head, "PR head changed")
+    return True
 
 
 def network_git(local, *args):
@@ -158,7 +180,7 @@ def publish(local, req, candidate):
 
 
 def green(req):
-    result = subprocess.run(["gh", "pr", "checks", str(req.pr), "--repo", REPO, "--required", "--json", "name,bucket"],
+    result = subprocess.run(["gh", "pr", "checks", str(req.pr), "--repo", REPO, "--required", "--json", "name,bucket,state"],
                             capture_output=True, text=True, timeout=30)
     if result.returncode and result.stderr.strip() in (
             f"no checks reported on the '{req.source}' branch", f"no required checks reported on the '{req.source}' branch"):
@@ -166,8 +188,10 @@ def green(req):
     result.check_returncode()
     checks = json.loads(result.stdout)
     for check in checks:
+        if check["state"] == "ACTION_REQUIRED":
+            continue
         require(check["bucket"] in ("pending", "pass", "skipping"), f"required check {check['name']} is {check['bucket']}")
-    return bool(checks) and all(check["bucket"] != "pending" for check in checks)
+    return bool(checks) and all(check["state"] != "ACTION_REQUIRED" and check["bucket"] != "pending" for check in checks)
 
 
 def submit(req, head):
@@ -195,12 +219,14 @@ def execute(req, local):
     fetch(local, req.pr)
     require((local.tip("main"), local.tip("source")) == (req.base, req.head), "fetched tips changed")
     fork = git(local.git_dir, "merge-base", "--all", req.base, req.head)
+    require(fork != req.head, "PR has no commits to land")
     head = req.head
     if fork != req.base:
         with tempfile.TemporaryDirectory() as work:
             git(local.git_dir, "worktree", "add", "--detach", work, req.head)
             git("-C", work, "rebase", "--rebase-merges", "--reapply-cherry-picks", "--empty=keep", req.base)
             head = git("-C", work, "rev-parse", "HEAD")
+    require(head != req.base, "rebase produced no commits to land")
     if head != req.head:
         current(req, req.head)
         command(req)
@@ -208,9 +234,7 @@ def execute(req, local):
     deadline = time.monotonic() + 35 * 60
     while time.monotonic() < deadline:
         command(req)
-        expect_ref(req.source, head, req.repository)
-        expect_ref("main", req.base)
-        if read_pr(req.pr)["head"]["sha"] == head and green(req):
+        if current(req, head, previous=req.head) and green(req):
             current(req, head)
             command(req)
             submit(req, head)
