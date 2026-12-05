@@ -1,0 +1,1 @@
+{"task":"ML-C4","role":"builder","model":"GPT-6 (exact variant unavailable)","attempt":1,"iterations":1,"wall_min":22,"tokens":null,"errors_by_kind":{},"lint_hits":[],"escalations":[],"outcome":"in-review","note":"Replaced the bespoke closure, compiled the axiom-free equivalence, and checked each rewritten refutation against its mutant and the clean implementation."}

@@ -18,7 +18,7 @@ def longEdge : Edge :=
 theorem impact_correct : ¬ Spec.ImpactCorrect Impl.impact := by
   intro h
   have hc := (h [longEdge] (s ['m']) (s ['w'])).mpr
-    (.through (e := longEdge) (by decide) (by decide))
+    (.single (.through (e := longEdge) (by decide) (by decide)))
   exact absurd hc (by decide +kernel)
 
 end Mitos.Refute

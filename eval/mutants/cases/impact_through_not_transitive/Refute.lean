@@ -18,7 +18,7 @@ def es : List Edge := [edge "deploy" "a", chainEdge]
 theorem impact_correct : ¬ Spec.ImpactCorrect Impl.impact := by
   intro h
   have hc := (h es "a" "web").mpr
-    (.trans (y := "deploy") (.step (e := edge "deploy" "a") (by decide))
+    (Relation.TransGen.tail (b := "deploy") (.single (.provides (e := edge "deploy" "a") (by decide)))
       (.through (e := chainEdge) (by decide) (by decide)))
   exact absurd hc (by decide +kernel)
 

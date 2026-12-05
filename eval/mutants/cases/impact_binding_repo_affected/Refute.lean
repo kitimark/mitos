@@ -10,16 +10,20 @@ example : Impl.impact [Spec.Adequacy.goodEdge] "sdk" = ["web"] := by decide +ker
 
 theorem affects_chainEdge {x y : String} (h : Affects [chainEdge] x y) :
     y = "web" ∧ (x = "orders" ∨ x = "deploy") := by
+  have step {a b : String} (hs : Step [chainEdge] a b) :
+      b = "web" ∧ (a = "orders" ∨ a = "deploy") := by
+    cases hs with
+    | provides he =>
+      obtain rfl := List.mem_singleton.mp he
+      simp [chainEdge]
+    | through he hb =>
+      obtain rfl := List.mem_singleton.mp he
+      simp [chainEdge] at hb ⊢
+      exact Or.inr hb
   induction h with
-  | step he =>
-    obtain rfl := List.mem_singleton.mp he
-    simp [chainEdge]
-  | through he hb =>
-    obtain rfl := List.mem_singleton.mp he
-    simp [chainEdge] at hb ⊢
-    exact Or.inr hb
-  | trans _ _ ih1 ih2 =>
-    rcases ih2.2 with h | h <;> simp [ih1.1] at h
+  | single hs => exact step hs
+  | tail _ hs ih =>
+    rcases (step hs).2 with h | h <;> simp [ih.1] at h
 
 theorem impact_correct : ¬ Spec.ImpactCorrect Impl.impact := by
   intro h

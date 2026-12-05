@@ -200,6 +200,6 @@ theorem status_honest_self_binding_confirmed {R : Resolver} (hs : Sound R)
 
 theorem binding_change_affects_requirer {I : List Edge → String → List String}
     (hi : ImpactCorrect I) : "web" ∈ I [chainEdge] "deploy" :=
-  (hi [chainEdge] "deploy" "web").mpr (Affects.through (e := chainEdge) (by simp) (by decide))
+  (hi [chainEdge] "deploy" "web").mpr (.single (Step.through (e := chainEdge) (by simp) (by decide)))
 
 end Mitos.Spec.Chains
