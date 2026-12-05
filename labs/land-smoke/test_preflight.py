@@ -222,7 +222,9 @@ class ArmTests(unittest.TestCase):
         for inventory in ({"total_count": 2, "workflow_runs": [self.api.run]},
                           {"total_count": 0, "workflow_runs": []},
                           {"total_count": 1, "workflow_runs": [dict(self.api.run, run_number=True)]},
-                          {"total_count": 2, "workflow_runs": [self.api.run, dict(self.api.run, id=55)]}):
+                          {"total_count": 2, "workflow_runs": [self.api.run, dict(self.api.run, id=55)]},
+                          {"total_count": 2, "workflow_runs": [self.api.run, dict(self.api.run, run_number=8,
+                           run_attempt=3, status="in_progress", conclusion=None)]}):
             def read(route):
                 result, observed = self.api.read(route)
                 return (inventory if "/ci.yml/runs?" in route else result), observed

@@ -185,11 +185,12 @@ def gate(pins, candidate):
     runs = page["workflow_runs"]
     require(isinstance(runs, list) and positive(page["total_count"]) and page["total_count"] == len(runs) <= 100,
             "incomplete exact-head workflow run inventory")
-    numbers = [r["run_number"] for r in runs]
-    require(all(positive(n) for n in numbers) and len(set(numbers)) == len(runs), "ambiguous workflow run numbers")
+    for field in ("id", "run_number"):
+        values = [r[field] for r in runs]
+        require(all(positive(v) for v in values) and len(set(values)) == len(runs), f"ambiguous workflow run {field}")
     run = max(runs, key=lambda r: r["run_number"])
     refs = run["pull_requests"]
-    require(positive(run["id"]) and positive(run["run_attempt"]) and run["path"] == ".github/workflows/ci.yml"
+    require(positive(run["run_attempt"]) and run["path"] == ".github/workflows/ci.yml"
             and run["event"] == "pull_request" and run["repository"]["id"] == REPO_ID
             and run["head_repository"]["id"] == REPO_ID and run["head_sha"] == candidate and run["head_branch"] == TOPIC
             and positive(run["check_suite_id"]) and check["check_suite"]["id"] == run["check_suite_id"] and positive(check["id"])
