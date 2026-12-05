@@ -6,7 +6,7 @@ import subprocess
 import sys
 import tempfile
 from time import monotonic, sleep
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import quote
@@ -159,8 +159,8 @@ def current(req, head, previous=None):
     return True
 
 
-def network_git(local, *args):
-    env = {"PATH": os.environ["PATH"], "GH_TOKEN": os.environ["GH_TOKEN"], "GIT_CONFIG_NOSYSTEM": "1",
+def network_git(local, token, *args):
+    env = {"PATH": os.environ["PATH"], "GH_TOKEN": token, "GIT_CONFIG_NOSYSTEM": "1",
            "GIT_CONFIG_GLOBAL": os.devnull, "GIT_TERMINAL_PROMPT": "0", "GIT_ALLOW_PROTOCOL": "https"}
     return subprocess.run(["git", local.git_dir, "-c", "core.hooksPath=/dev/null", "-c", "http.followRedirects=false",
                            "-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential", *args],
@@ -168,15 +168,23 @@ def network_git(local, *args):
 
 
 def fetch(local, number):
-    network_git(local, "fetch", "--no-tags", "--no-recurse-submodules", WEB + ".git",
+    network_git(local, os.environ["GH_TOKEN"], "fetch", "--no-tags", "--no-recurse-submodules", WEB + ".git",
                 "refs/heads/main:refs/heads/main", f"refs/pull/{number}/head:refs/heads/source")
 
 
-def publish(local, req, candidate):
+def publish(local, req, candidate, token):
+    require(token, "Mitos App push token is missing")
+    require(req.repository == REPO and req.source != "main" and candidate != req.head,
+            "expected a rebased source in the Mitos App token's repository")
+    current(req, req.head)
+    command(req)
     ref = branch_ref(req.source)
     refspec = f"{candidate}:{ref}"
-    output = network_git(local, "push", "--porcelain", "--no-follow-tags", f"--force-with-lease={ref}:{req.head}",
-                         f"https://github.com/{req.repository}.git", refspec)
+    try:
+        output = network_git(local, token, "push", "--porcelain", "--no-follow-tags", f"--force-with-lease={ref}:{req.head}",
+                             WEB + ".git", refspec)
+    except subprocess.CalledProcessError as error:
+        raise Stop(f"Mitos App push failed (Git exit {error.returncode}). Inspect the source before another command") from error
     rows = [line.split("\t") for line in output.splitlines() if "\t" in line]
     require(len(rows) == 1 and len(rows[0]) == 3 and rows[0][:2] == ["+", refspec],
             "Git did not report a forced update to the PR source")
@@ -218,7 +226,7 @@ def submit(req, head):
         conn.close()
 
 
-def execute(req, local):
+def prepare(req, local):
     command(req)
     current(req, req.head)
     fetch(local, req.pr)
@@ -227,15 +235,16 @@ def execute(req, local):
     require(fork != req.head, "PR has no commits to land")
     head = req.head
     if fork != req.base:
+        require(req.repository == REPO, "the Mitos installation token cannot publish a rebase to a fork")
         with tempfile.TemporaryDirectory() as work:
             git(local.git_dir, "worktree", "add", "--detach", work, req.head)
             git("-C", work, "rebase", "--rebase-merges", "--reapply-cherry-picks", "--empty=keep", req.base)
             head = git("-C", work, "rev-parse", "HEAD")
     require(head != req.base, "rebase produced no commits to land")
-    if head != req.head:
-        current(req, req.head)
-        command(req)
-        publish(local, req, head)
+    return head
+
+
+def merge(req, head):
     deadline = monotonic() + 35 * 60
     while monotonic() < deadline:
         command(req)
@@ -248,13 +257,33 @@ def execute(req, local):
     raise Stop("timed out waiting for exact PR CI")
 
 
-def main():
-    event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
-    req = authorization(os.environ, event)
-    with tempfile.TemporaryDirectory() as tmp:
-        git("init", "--bare", "--quiet", "--template=", tmp)
-        execute(req, LocalGit(tmp))
+def main(phase):
+    token = os.environ.pop("LAND_PUSH_TOKEN", None)
+    state = Path(os.environ["RUNNER_TEMP"]) / "land-command"
+    repo = state / "git"
+    request = state / "request.json"
+    if phase == "prepare":
+        event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
+        req = authorization(os.environ, event)
+        state.mkdir(mode=0o700)
+        git("init", "--bare", "--quiet", "--template=", repo)
+        local = LocalGit(repo)
+        head = prepare(req, local)
+        git(local.git_dir, "update-ref", "refs/heads/candidate", head)
+        request.write_text(json.dumps(asdict(req)))
+        with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+            print("push=" + ("true" if head != req.head else "false"), file=out)
+        return
+    req = Request(**json.loads(request.read_text()))
+    local = LocalGit(repo)
+    head = local.tip("candidate")
+    if phase == "publish":
+        publish(local, req, head, token)
+    elif phase == "merge":
+        merge(req, head)
+    else:
+        raise Stop("unknown Land phase")
 
 
 if __name__ == "__main__":
-    main()
+    main(sys.argv[1])

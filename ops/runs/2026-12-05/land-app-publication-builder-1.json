@@ -1,0 +1,1 @@
+{"task":"land-app-publication","role":"builder","model":"gpt-6.2-astra","attempt":1,"iterations":1,"wall_min":5,"tokens":null,"errors_by_kind":{},"lint_hits":[],"escalations":[],"outcome":"in-review","note":"Scoped the updater installation token to a leased Land source push and verified the workflow, permission map and real Git boundaries."}

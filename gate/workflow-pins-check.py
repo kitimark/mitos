@@ -149,6 +149,19 @@ with tempfile.TemporaryDirectory(prefix='workflow-pins-') as scratch:
             ('permission', '      attestations: write', '      attestations: read'),
             ('permission-scope', 'permissions: {}', 'permissions:\n  id-token: write')]:
         case('opening-' + name, 'record.yml', lambda s, a=original, b=changed: change(s, a, b), 'mint.record')
+    for name, before, after in [
+        ('scope', 'permission-contents: write', 'permission-contents: write\n          permission-workflows: write'),
+        ('repository', 'permission-contents: write', 'permission-contents: write\n          owner: kitimark'),
+        ('unguarded-mint', "if: steps.prepare.outputs.push == 'true'", 'if: always()'),
+        ('trust', 'environment: trusted', 'environment: untrusted'),
+        ('key', 'secrets.PR_UPDATER_APP_KEY', 'secrets.OTHER_APP_KEY'),
+        ('consumer', 'LAND_PUSH_TOKEN:', 'GH_APP_TOKEN:'),
+        ('checkout', 'persist-credentials: false', 'persist-credentials: true'),
+        ('root-env', 'permissions: {}', 'env:\n  INPUT_PERMISSION_ADMINISTRATION: write\npermissions: {}'),
+        ('merge-identity', 'GH_TOKEN: ${{ github.token }}\n        run: python3 -IB .github/scripts/land-command/land.py merge',
+         'GH_TOKEN: ${{ steps.app.outputs.token }}\n        run: python3 -IB .github/scripts/land-command/land.py merge'),
+    ]:
+        case('land-publish-' + name, 'land-command.yml', lambda s: change(s, before, after), 'mint.land')
     case('updater-token', 'update-prs.yml', lambda s: change(s, '          token: ${{ steps.app.outputs.token }}', '          token: ${{ github.token }}'), 'mint.updater')
     case('updater-extra-mint', 'update-prs.yml', lambda s: s + '\n      - uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510\n        with:\n          permission-contents: read\n', 'mint.updater')
     for name, expression in [
@@ -347,7 +360,7 @@ with tempfile.TemporaryDirectory(prefix='workflow-pins-') as scratch:
          f'name: "##[error]data $(touch {sentinel})"'))
     assert not sentinel.exists(), 'workflow scalar executed'
 
-    for name in ['land-protection.yml', 'ci.yml', 'update-prs.yml', 'record.yml', 'owner-ping.yml', 'nightly.yml']:
+    for name in ['land-command.yml', 'land-protection.yml', 'ci.yml', 'update-prs.yml', 'record.yml', 'owner-ping.yml', 'nightly.yml']:
         folder = scratch / ('missing-' + name)
         shutil.copytree(SOURCE, folder / '.github/workflows')
         (folder / '.github/workflows' / name).unlink()

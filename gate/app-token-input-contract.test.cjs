@@ -32,6 +32,7 @@ assert(entry.includes('main('), 'entrypoint bypasses main');
 
 const callers = [
   ['land-protection.yml', 'read', 1, { administration: 'read' }],
+  ['land-command.yml', 'land', 2, { contents: 'write' }],
   ['update-prs.yml', 'rebase', 1, { contents: 'write', pull_requests: 'write', workflows: 'write' }],
 ];
 async function checkCaller([file, job, index, expected], inherited = {}) {
@@ -99,5 +100,5 @@ async function checkCaller([file, job, index, expected], inherited = {}) {
   }
   await checkCaller(['record.yml', 'write', 1, { statuses: 'write' }]);
   await checkCaller(['record.yml', 'capture', 3, { statuses: 'write' }]);
-  console.log('6 bundled permission-map controls passed (offline stubs; dependency initialization excluded)');
+  console.log('8 bundled permission-map controls passed (offline stubs; dependency initialization excluded)');
 })().catch(error => { console.error(error); process.exitCode = 1; });

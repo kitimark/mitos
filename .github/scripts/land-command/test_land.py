@@ -48,7 +48,7 @@ class OwnerCommand(unittest.TestCase):
         self.rows = [self.comment]
         self.buckets = ["pass"]
         self.cli = self.root / "gh"
-        self.cli.write_text("#!/bin/sh\nif [ \"$1 $2\" = 'api graphql' ]; then cat \"$TRANSITIONS\"; exit; fi\ntest \"$*\" = 'pr checks 29 --repo kitimark/mitos --required --json name,bucket,state' || exit 90\ncat \"$CHECKS\"\n")
+        self.cli.write_text("#!/bin/sh\ntest -z \"${LAND_PUSH_TOKEN+x}\" && test \"$GH_TOKEN\" = offline-placeholder || exit 91\nif [ \"$1 $2\" = 'api graphql' ]; then cat \"$TRANSITIONS\"; exit; fi\ntest \"$*\" = 'pr checks 29 --repo kitimark/mitos --required --json name,bucket,state' || exit 90\ncat \"$CHECKS\"\n")
         self.cli.chmod(0o755)
         self.env = {"PATH": os.environ["PATH"], "GH_TOKEN": "offline-placeholder", "GITHUB_REPOSITORY": land.REPO,
                     "GITHUB_EVENT_NAME": "issue_comment", "GITHUB_REF": "refs/heads/main", "GITHUB_SHA": self.base,
@@ -77,11 +77,20 @@ class OwnerCommand(unittest.TestCase):
     def tip(self, name):
         return self.git("rev-parse", name)
 
-    def invoke(self):
+    def invoke(self, app_token="offline-app-push"):
         (self.root / "event.json").write_text(json.dumps(self.event))
         Path(os.environ["CHECKS"]).write_text(json.dumps([{"name":"gate", "bucket":"fail" if b == "approval" else b, "state":"ACTION_REQUIRED" if b == "approval" else "COMPLETED"} for b in self.buckets]))
         Path(os.environ["TRANSITIONS"]).write_text(json.dumps({"data":{"repository":{"pullRequest":{"timelineItems":self.transitions}}}}))
-        return land.main()
+        with tempfile.TemporaryDirectory(dir=self.root) as tmp:
+            output = Path(tmp) / "step-output"
+            with patch.dict(os.environ, RUNNER_TEMP=tmp, GITHUB_OUTPUT=str(output)):
+                land.main("prepare")
+                if output.read_text() == "push=true\n":
+                    with patch.dict(os.environ, LAND_PUSH_TOKEN=app_token):
+                        land.main("publish")
+                else:
+                    self.assertEqual(output.read_text(), "push=false\n")
+                land.main("merge")
 
     def advance_main(self):
         (self.repo / "independent.txt").write_text("base advanced\n")
@@ -89,7 +98,9 @@ class OwnerCommand(unittest.TestCase):
         self.git("commit", "-qm", "base advance")
         self.base = self.tip("main")
 
-    def local_transport(self, local, *args):
+    def local_transport(self, local, token, *args):
+        self.assertNotIn("LAND_PUSH_TOKEN", os.environ)
+        self.assertEqual(token, "offline-app-push" if args[0] == "push" else os.environ["GH_TOKEN"])
         args = list(args)
         if args[0] == "fetch":
             self.git("update-ref", "refs/pull/29/head", self.tip(SOURCE))
@@ -103,6 +114,7 @@ class OwnerCommand(unittest.TestCase):
                               check=True, capture_output=True, text=True).stdout
 
     def get(self, path, repository=land.REPO, *, pages=False):
+        self.assertNotIn("LAND_PUSH_TOKEN", os.environ)
         self.calls.append((repository,path))
         head = self.tip(SOURCE)
         if path == "activity?ref=refs%2Fheads%2Fspec%2Ftopic%2315&direction=desc&per_page=1":
@@ -142,6 +154,7 @@ class OwnerCommand(unittest.TestCase):
         self.assertIn(f"--force-with-lease=refs/heads/{SOURCE}:{self.head}", self.pushes[0])
         self.assertEqual(self.pushes[0][-1], f"{candidate}:refs/heads/{SOURCE}")
         self.assertEqual(self.requests[0][2], {"sha": candidate, "merge_method": "rebase"})
+        self.assertEqual(self.conn.request.call_args.kwargs["headers"]["Authorization"], "Bearer offline-placeholder")
         self.wait.assert_called_once()
         self.assertEqual(self.tip("main"), self.base)
 
@@ -164,7 +177,7 @@ class OwnerCommand(unittest.TestCase):
     def test_foreign_push_wins_the_real_git_lease(self):
         self.advance_main()
         self.before_push = lambda *_: self.git("update-ref", f"refs/heads/{SOURCE}", self.base, self.head)
-        with self.assertRaises(subprocess.CalledProcessError):
+        with self.assertRaisesRegex(land.Stop, "Mitos App push failed"):
             self.invoke()
         self.assertEqual(self.requests, [])
         self.assertEqual(self.tip(SOURCE), self.base)
@@ -227,7 +240,7 @@ class OwnerCommand(unittest.TestCase):
             self.invoke()
         self.assertEqual(len(self.requests), 2)
 
-    def test_current_fork_merges_and_behind_fork_push_targets_its_own_repo(self):
+    def test_current_fork_merges_and_behind_fork_never_receives_the_app_token(self):
         def fork(path, data):
             if path == "pulls/29":
                 data["head"]["repo"] = {"id": 94, "full_name": "contributor/mitos"}
@@ -239,14 +252,18 @@ class OwnerCommand(unittest.TestCase):
         self.assertEqual(len(self.requests), 1)
         self.assertFalse(self.pushes)
         self.advance_main()
-        def transport(local, *args):
-            if args[0] == "push":
-                self.assertIn("https://github.com/contributor/mitos.git", args)
-                raise subprocess.CalledProcessError(128, "git push")
-            return self.local_transport(local, *args)
-        with patch.object(land, "network_git", transport), self.assertRaises(subprocess.CalledProcessError):
+        with self.assertRaisesRegex(land.Stop, "cannot publish a rebase to a fork"):
             self.invoke()
+        self.assertFalse(self.pushes)
         self.assertEqual(len(self.requests), 1)
+
+    def test_token_required_only_for_behind_source(self):
+        self.invoke(app_token="")
+        self.advance_main()
+        with self.assertRaisesRegex(land.Stop, "push token is missing"):
+            self.invoke(app_token="")
+        self.assertEqual(len(self.requests), 1)
+        self.assertEqual(self.pushes, [])
 
     def test_event_and_visible_command(self):
         for env in ({"GITHUB_ACTOR_ID":"99"}, {"GITHUB_REPOSITORY":"elsewhere/mitos"}):
@@ -312,7 +329,9 @@ class OwnerCommand(unittest.TestCase):
 
     def test_push_credentials_confined_to_https(self):
         with patch.object(subprocess, "run") as call:
-            NETWORK_GIT(Mock(git_dir="--git-dir=/tmp/example.git"), "fetch")
+            NETWORK_GIT(Mock(git_dir="--git-dir=/tmp/example.git"), "offline-app-push", "push")
+        self.assertEqual(call.call_args.kwargs["env"]["GH_TOKEN"], "offline-app-push")
+        self.assertNotIn("offline-app-push", call.call_args.args[0])
         self.assertIn("http.followRedirects=false", call.call_args.args[0])
         self.assertEqual(call.call_args.kwargs["env"]["GIT_ALLOW_PROTOCOL"], "https")
 
@@ -326,7 +345,7 @@ class OwnerCommand(unittest.TestCase):
         self.assertEqual(job["permissions"], {"contents":"write","pull-requests":"read","issues":"read","actions":"read","checks":"read"})
         self.assertEqual(job["environment"], "trusted")
         self.assertEqual(job["steps"][0]["with"], {"ref":"${{ github.sha }}", "persist-credentials":"false"})
-        self.assertEqual(job["steps"][1]["run"], "python3 -IB .github/scripts/land-command/land.py")
+        self.assertEqual(job["steps"][1]["run"], "python3 -IB .github/scripts/land-command/land.py prepare")
 
 
 if __name__ == "__main__":
