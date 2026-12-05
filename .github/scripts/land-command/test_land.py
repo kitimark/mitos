@@ -1,5 +1,6 @@
 import copy
 import http.client
+import io
 import json
 import os
 import subprocess
@@ -65,6 +66,7 @@ class OwnerCommand(unittest.TestCase):
         self.wait = self.enterContext(patch.object(land, "sleep", side_effect=AssertionError("unexpected wait")))
         self.conn = Mock()
         self.conn.request.side_effect = lambda method, path, **kw: self.requests.append((method, path, json.loads(kw["body"])))
+        self.conn.getresponse.return_value.length = None
         self.conn.getresponse.return_value.status = 200
         self.conn.getresponse.return_value.read.return_value = json.dumps({"merged": True, "sha": "b"*40}).encode()
         os.environ["PATH"] = str(self.root) + ":" + os.environ["PATH"]
@@ -383,9 +385,12 @@ class OwnerCommand(unittest.TestCase):
         self.assertEqual(call.call_args.kwargs["env"]["GIT_ALLOW_PROTOCOL"], "https")
 
     def reply(self, status, body, request_id="ABCD:123:4:56:78"):
-        reply = Mock(status=status)
+        reply = Mock(status=status, length=len(body))
         reply.getheader.return_value = request_id
-        reply.read.side_effect = lambda bound: body[:bound]
+        def read(bound):
+            self.assertLessEqual(bound, 4097)
+            return body[:bound]
+        reply.read.side_effect = read
         return reply
 
     def test_transient_response_rechecks_then_submits_identical_put(self):
@@ -454,6 +459,80 @@ class OwnerCommand(unittest.TestCase):
             self.assertEqual(len(self.requests), 1, change)
             notify.assert_called_once()
 
+    def test_incomplete_transient_response_stops_after_readback(self):
+        reply = self.reply(503, b"")
+        reply.read.side_effect = TimeoutError()
+        self.conn.getresponse.return_value = reply
+        log = self.root / "summary"
+        with patch.dict(os.environ, GITHUB_STEP_SUMMARY=str(log)), self.assertRaisesRegex(land.Stop, "outcome unknown"):
+            self.invoke()
+        self.assertIn("HTTP 503, request ID ABCD:123:4:56:78", log.read_text())
+        self.assertEqual(len(self.requests), 1)
+        self.wait.assert_not_called()
+
+    def test_false_success_receipt_cannot_confirm_an_open_pr(self):
+        self.conn.getresponse.return_value = self.reply(200, json.dumps({"merged":False, "sha":self.head}).encode())
+        with self.assertRaisesRegex(land.Stop, "invalid receipt"):
+            self.invoke()
+        self.assertEqual(len(self.requests), 1)
+        self.wait.assert_not_called()
+
+    def test_real_short_http_body_is_not_a_retryable_response(self):
+        sock = Mock()
+        sock.makefile.return_value = io.BytesIO(b"HTTP/1.1 503 Unavailable\r\nContent-Length: 50\r\n\r\n{}")
+        reply = http.client.HTTPResponse(sock)
+        reply.begin()
+        self.conn.getresponse.return_value = reply
+        with self.assertRaisesRegex(land.Stop, "outcome unknown"):
+            self.invoke()
+        self.assertEqual(len(self.requests), 1)
+        self.wait.assert_not_called()
+
+    def test_recovered_merge_identity_and_ancestry(self):
+        req = land.Request(29, land.REPO, SOURCE, self.head, self.base, self.comment["created_at"], 16)
+        pr = dict(self.get("pulls/29"), state="closed", merged=True, merged_at=req.created, merge_commit_sha="c"*40)
+        main = {"ref":"refs/heads/main", "object":{"type":"commit","sha":"d"*40}}
+        comparison = {"status":"ahead", "merge_base_commit":{"sha":"c"*40}}
+        for field, value in (("state","open"), ("merged",False), ("merged_at",self.after), ("merge_commit_sha",self.base),
+                             ("merge_commit_sha","invalid"), ("base",dict(pr["base"], sha=self.head)),
+                             ("base",dict(pr["base"], ref="release")), ("head",dict(pr["head"], sha=self.base)),
+                             ("head",dict(pr["head"], ref="other")), ("head",dict(pr["head"], repo={"full_name":"fork/mitos"}))):
+            with self.subTest(field=field), patch.object(land, "get", return_value=dict(pr, **{field:value})), self.assertRaises(land.Stop):
+                land.merged_or_open(req, self.head)
+        for outcome in (dict(comparison, status="diverged"), dict(comparison, merge_base_commit={"sha":self.base})):
+            with patch.object(land, "get", side_effect=[pr, main, outcome]), self.assertRaises(land.Stop):
+                land.merged_or_open(req, self.head)
+        with patch.object(land, "get", side_effect=[pr, main, comparison]) as api:
+            self.assertTrue(land.merged_or_open(req, self.head))
+            self.assertEqual(api.call_args.args, ("compare/" + "c"*40 + "..." + "d"*40 + "?per_page=1",))
+
+    def test_response_reconciled_again_after_backoff(self):
+        self.conn.getresponse.return_value = self.reply(503, b"{}")
+        def finish_merge(_):
+            def landed(path, data):
+                if path == "pulls/29":
+                    data.update(state="closed", merged=True, merged_at=self.comment["created_at"], merge_commit_sha=self.head)
+                elif path == "git/ref/heads/main":
+                    data["object"]["sha"] = self.head
+                return data
+            self.transform = landed
+        self.wait.side_effect = finish_merge
+        with patch.object(report, "post") as notify:
+            self.invoke(workflow=True)
+        self.assertEqual(len(self.requests), 1)
+        notify.assert_not_called()
+
+    def test_retry_checks_current_refs_again_after_green(self):
+        self.conn.getresponse.return_value = self.reply(503, b"{}")
+        self.wait.side_effect = None
+        def green(req):
+            if self.requests:
+                self.advance_main()
+            return True
+        with patch.object(land, "green", green), self.assertRaisesRegex(land.Stop, "branch moved"):
+            self.invoke()
+        self.assertEqual(len(self.requests), 1)
+
     def test_terminal_error_is_bounded_and_reported_only_once(self):
         self.wait.side_effect = None
         self.conn.getresponse.side_effect = [
@@ -510,6 +589,26 @@ class OwnerCommand(unittest.TestCase):
             report.report()
             notify.assert_called_once()
             self.assertIn("mint", notify.call_args.args[1])
+
+    def test_notice_requires_original_owner_event_and_trusted_marker(self):
+        Path(self.env["GITHUB_EVENT_PATH"]).write_text(json.dumps(self.event))
+        with patch.dict(os.environ, RUNNER_TEMP=str(self.root)), patch.object(report, "post") as notify:
+            with patch.dict(os.environ, GITHUB_RUN_ID="123/elsewhere"), self.assertRaisesRegex(land.Stop, "invalid run ID"):
+                report.report()
+            failure = self.root / "land-command-failure"
+            failure.write_text("withdrawn")
+            with patch.object(land, "summary") as summary:
+                report.report()
+                summary.assert_not_called()
+            (self.root / "land-command").mkdir()
+            (self.root / "land-command" / "submitted").touch()
+            self.rows = []
+            report.report()
+            notify.assert_not_called()
+            impostor = {"id":42, "type":"Bot", "login":"github-actions[bot]"}
+            self.rows = [self.comment, dict(self.comment, id=17, user=impostor, body="<!-- mitos-land-failure-121 -->")]
+            report.report()
+            notify.assert_called_once()
 
     def test_public_notice_transport_is_fixed_to_the_issue(self):
         with patch.object(subprocess, "run") as call:

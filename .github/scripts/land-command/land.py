@@ -245,6 +245,7 @@ def summary(line):
 def submit(req, head, attempt):
     conn = http.client.HTTPSConnection("api.github.com", timeout=30)
     status = None
+    complete_response = False
     request_id = "unavailable"
     message = "no safe API message"
     try:
@@ -258,8 +259,10 @@ def submit(req, head, attempt):
         header = reply.getheader("X-GitHub-Request-Id")
         if isinstance(header, str) and re.fullmatch(r"[0-9A-Fa-f]{1,16}(?::[0-9A-Fa-f]{1,16}){4}", header):
             request_id = header
+        expected = reply.length
         raw = reply.read(4097)
-        if len(raw) <= 4096:
+        complete_response = expected is None or len(raw) == min(expected, 4097)
+        if complete_response and len(raw) <= 4096:
             body = json.loads(raw)
             if isinstance(body, dict):
                 if status == 200 and body.get("merged") is True and valid_commit_id(body.get("sha")):
@@ -272,7 +275,7 @@ def submit(req, head, attempt):
     finally:
         conn.close()
     summary(f"Merge attempt {attempt}/3: HTTP {status or 'unknown'}, request ID {request_id}, {message}.")
-    return False, status
+    return False, status if complete_response else None
 
 
 def merged_or_open(req, head):
@@ -301,9 +304,9 @@ def submit_checked(req, head):
         if ok or merged_or_open(req, head):
             return
         if status not in (500, 502, 503, 504):
-            if status is None or status == 200:
-                raise Stop("merge outcome unknown after missing or invalid receipt", "unknown")
-            raise Stop(f"merge returned HTTP {status}", "refused")
+            if status in (401, 403, 404, 405, 409, 422):
+                raise Stop(f"merge returned HTTP {status}", "refused")
+            raise Stop("merge outcome unknown after missing or invalid receipt", "unknown")
         if attempt == 3:
             raise Stop("GitHub returned a transient merge error three times", "exhausted")
         sleep(2 * attempt)

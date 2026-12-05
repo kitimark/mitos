@@ -47,7 +47,7 @@ def report():
     if attempted and reason in ("merge", "withdrawn"):
         reason = "unknown"
     advice = ADVICE[reason]
-    url = f"{land.WEB}/actions/runs/{run}"
+    url = f"{land.WEB}/actions/runs/{run}/attempts/1"
     land.summary(f"Land stopped. {advice} [Actions run]({url})")
     marker = f"<!-- mitos-land-failure-{run} -->"
     comment = event["comment"]
