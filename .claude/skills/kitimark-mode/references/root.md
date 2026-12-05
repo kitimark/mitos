@@ -255,11 +255,10 @@ an agent lists go in its report to the root, not in a post. The routes are in **
   and continue without waiting to be told. A merge the root did not expect is a state change.
   Give the PR its merged line (see Catch-ups go on the item) and tell the user once, in one line.
 - The root reports the exact head and outstanding checks when a PR waits on the owner's merge.
-  `pr-state.sh` displays up to ten rows. A positive row says `owner-review #N head SHA`.
-  Its protected route retains the owner and spec checks. A route that depends on the
-  `spec-approved` label needs a fresh label check. Use `.claude/scripts/land.sh queue` to inspect
-  the visible order of Land requests. The owner merges those requests manually through GitHub. Never enable auto-merge or post
-  a merge command. When the head moves or a check changes, update the catch-up with the new
+  `pr-state.sh` displays GitHub status for up to ten rows but does not decide eligibility.
+  Use `.claude/scripts/land.sh queue` to inspect the visible order of Land requests. The owner
+  can request landing on GitHub with plain `/land`. Never post that command on the owner's
+  behalf. When the head moves or a check changes, update the catch-up with the new
   head and the condition the owner needs to inspect.
 - The user may merge before a verdict. The verifier then still runs, on the merged head. Its
   verdict goes in the PR's merged line, in a comment on the PR, such as `#44 merged 09:30 UTC,
