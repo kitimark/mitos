@@ -15,6 +15,7 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import land
+import report
 
 NETWORK_GIT = land.network_git
 SOURCE = "spec/topic#15"
@@ -78,25 +79,30 @@ class OwnerCommand(unittest.TestCase):
     def tip(self, name):
         return self.git("rev-parse", name)
 
-    def invoke(self, app_token="offline-app-push"):
+    def invoke(self, app_token="offline-app-push", workflow=False):
+        run = land.run if workflow else land.main
         (self.root / "event.json").write_text(json.dumps(self.event))
         Path(os.environ["CHECKS"]).write_text(json.dumps([{"name":"gate", "bucket":"fail" if b == "approval" else b, "state":"ACTION_REQUIRED" if b == "approval" else "COMPLETED"} for b in self.buckets]))
         Path(os.environ["TRANSITIONS"]).write_text(json.dumps({"data":{"repository":{"pullRequest":{"timelineItems":self.transitions}}}}))
         with tempfile.TemporaryDirectory(dir=self.root) as tmp:
             output = Path(tmp) / "step-output"
             with patch.dict(os.environ, RUNNER_TEMP=tmp, GITHUB_OUTPUT=str(output)):
-                mask = os.umask(0o022)
                 try:
-                    land.main("prepare")
-                finally:
-                    os.umask(mask)
-                self.assertEqual((Path(tmp) / "land-command").stat().st_mode & 0o777, 0o700)
-                if output.read_text() == "push=true\n":
-                    with patch.dict(os.environ, LAND_PUSH_TOKEN=app_token):
-                        land.main("publish")
-                else:
-                    self.assertEqual(output.read_text(), "push=false\n")
-                land.main("merge")
+                    mask = os.umask(0o022)
+                    try:
+                        run("prepare")
+                    finally:
+                        os.umask(mask)
+                    self.assertEqual((Path(tmp) / "land-command").stat().st_mode & 0o777, 0o700)
+                    if output.read_text() == "push=true\n":
+                        with patch.dict(os.environ, LAND_PUSH_TOKEN=app_token):
+                            run("publish")
+                    else:
+                        self.assertEqual(output.read_text(), "push=false\n")
+                    run("merge")
+                except SystemExit:
+                    report.report()
+                    raise
 
     def advance_main(self):
         (self.repo / "independent.txt").write_text("base advanced\n")
@@ -131,7 +137,7 @@ class OwnerCommand(unittest.TestCase):
             ref = "main" if path.endswith("/main") else SOURCE
             response = {"ref": "refs/heads/" + ref, "object": {"type":"commit", "sha":self.tip(ref)}}
         elif path == "pulls/29":
-            response = {"number":29, "state":"open", "draft":False, "base":{"ref":"main","repo":self.event["repository"],"sha":self.base},
+            response = {"number":29, "state":"open", "merged":False, "merged_at":None, "merge_commit_sha":None, "draft":False, "base":{"ref":"main","repo":self.event["repository"],"sha":self.base},
                         "head":{"ref":SOURCE,"repo":self.event["repository"],"sha":head},
                         "labels":[{"name":"spec-approved"}], "title":"Implement feature", "body":"Closes #25"}
         else:
@@ -375,6 +381,143 @@ class OwnerCommand(unittest.TestCase):
         self.assertNotIn("offline-app-push", call.call_args.args[0])
         self.assertIn("http.followRedirects=false", call.call_args.args[0])
         self.assertEqual(call.call_args.kwargs["env"]["GIT_ALLOW_PROTOCOL"], "https")
+
+    def reply(self, status, body, request_id="ABCD:123:4:56:78"):
+        reply = Mock(status=status)
+        reply.getheader.return_value = request_id
+        reply.read.side_effect = lambda bound: body[:bound]
+        return reply
+
+    def test_transient_response_rechecks_then_submits_identical_put(self):
+        self.conn.getresponse.side_effect = [
+            self.reply(500, b'{"message":"Internal Server Error"}'),
+            self.reply(200, json.dumps({"merged": True, "sha": self.head}).encode())]
+        self.wait.side_effect = None
+        log = self.root / "summary"
+        with patch.dict(os.environ, GITHUB_STEP_SUMMARY=str(log)), patch.object(report, "post") as notify:
+            self.invoke(workflow=True)
+        self.assertEqual(self.requests, [self.requests[0]] * 2)
+        self.wait.assert_called_once_with(2)
+        self.assertIn("attempt 1/3: HTTP 500, request ID ABCD:123:4:56:78, Internal Server Error", log.read_text())
+        notify.assert_not_called()
+
+    def test_unknown_or_transient_after_merge_has_no_second_put_or_notice(self):
+        for result in (http.client.RemoteDisconnected(), self.reply(500, b"{}")):
+            self.requests.clear()
+            self.conn.getresponse.side_effect = [result]
+            def merged(path, data):
+                if self.requests and path == "pulls/29":
+                    data.update(state="closed", merged=True, merged_at=self.comment["created_at"], merge_commit_sha=self.head)
+                if self.requests and path == "git/ref/heads/main":
+                    data["object"]["sha"] = self.head
+                return data
+            self.transform = merged
+            with patch.object(report, "post") as notify:
+                self.invoke(workflow=True)
+            notify.assert_not_called()
+            self.assertEqual(len(self.requests), 1)
+        self.wait.assert_not_called()
+
+    def test_unreadable_or_contradictory_readback_stops(self):
+        self.conn.getresponse.return_value = self.reply(503, b"{}")
+        for field, value in (("merged", None), ("merged_at", self.after), ("number", 99), ("state", "closed")):
+            self.requests.clear()
+            self.transform = lambda path, data: dict(data, **{field:value}) if self.requests and path == "pulls/29" else data
+            with patch.object(report, "post") as notify, self.assertRaises(SystemExit):
+                self.invoke(workflow=True)
+            self.assertEqual(len(self.requests), 1)
+            self.assertIn("outcome could not be confirmed", notify.call_args.args[1])
+        self.wait.assert_not_called()
+
+    def test_owner_refs_and_checks_are_fresh_after_backoff(self):
+        for change in ("hold", "head", "main", "ci", "target"):
+            self.requests.clear()
+            self.rows = [self.comment]
+            self.transform = lambda path, data: data
+            def changed(_):
+                if change == "hold":
+                    self.rows.append(dict(self.comment, id=17, body="/hold"))
+                elif change == "ci":
+                    Path(os.environ["CHECKS"]).write_text('[{"name":"gate","bucket":"pending","state":"PENDING"}]')
+                else:
+                    def moved(path, data):
+                        if path == "pulls/29" and change == "target":
+                            data["base"]["ref"] = "elsewhere"
+                        if path == "git/ref/heads/" + ("main" if change == "main" else "spec/topic%2315"):
+                            data["object"]["sha"] = "1" * 40
+                        return data
+                    self.transform = moved
+            self.wait.side_effect = changed
+            self.conn.getresponse.return_value = self.reply(502, b"{}")
+            with patch.object(report, "post") as notify, self.assertRaises(SystemExit):
+                self.invoke(workflow=True)
+            self.assertEqual(len(self.requests), 1, change)
+            notify.assert_called_once()
+
+    def test_terminal_error_is_bounded_and_reported_only_once(self):
+        self.wait.side_effect = None
+        self.conn.getresponse.side_effect = [
+            self.reply(503, b"{invalid", "BAD\n::error::"),
+            self.reply(504, b'{"message":"Internal Server Error"}' + b' ' * 4100),
+            self.reply(500, b'{"message":"ghs_password https://example.test ::error::"}')]
+        log = self.root / "summary"
+        with patch.dict(os.environ, GITHUB_STEP_SUMMARY=str(log)), patch.object(report, "post") as notify, self.assertRaises(SystemExit):
+            self.invoke(workflow=True)
+        self.assertEqual([c.args[0] for c in self.wait.call_args_list], [2, 4])
+        self.assertEqual(len(self.requests), 3)
+        notify.assert_called_once()
+        pr, body = notify.call_args.args
+        self.assertEqual(pr, 29)
+        self.assertIn("all three", body)
+        self.assertIn("https://github.com/kitimark/mitos/actions/runs/121", body)
+        self.assertEqual(log.read_text().count("no safe API message"), 3)
+        for fragment in ("ghs_", "example.test", "::error", "Internal Server Error", "{invalid"):
+            self.assertNotIn(fragment, log.read_text() + body)
+
+    def test_early_actionable_failure_and_failed_notification_preserve_summary(self):
+        (self.repo / "src.py").write_text("conflict\n")
+        self.advance_main()
+        log = self.root / "summary"
+        with patch.dict(os.environ, GITHUB_STEP_SUMMARY=str(log)), patch.object(report, "post", side_effect=TimeoutError) as notify:
+            with self.assertRaises(SystemExit):
+                self.invoke(workflow=True)
+        notify.assert_called_once()
+        self.assertIn("local Git rebase failed", log.read_text())
+        self.assertIn("Resolve any conflicts", log.read_text())
+        self.assertIn("notification could not be confirmed", log.read_text())
+        self.assertEqual(self.requests, [])
+
+    def test_reporter_suppresses_hold_untrusted_event_and_duplicate(self):
+        event_file = Path(self.env["GITHUB_EVENT_PATH"])
+        with patch.dict(os.environ, RUNNER_TEMP=str(self.root), MINT_OUTCOME="failure"), patch.object(report, "post") as notify:
+            event_file.write_text(json.dumps(self.event))
+            self.rows.append(dict(self.comment, id=17, body="/hold"))
+            report.report()
+            self.rows.pop()
+            bot = {"id":41898282, "type":"Bot", "login":"github-actions[bot]"}
+            marker = "<!-- mitos-land-failure-121 -->"
+            self.rows.append(dict(self.comment, id=17, body=marker, user=bot))
+            report.report()
+            self.rows.pop()
+            self.event["sender"] = bot
+            event_file.write_text(json.dumps(self.event))
+            report.report()
+            notify.assert_not_called()
+            self.event["sender"] = self.user
+            event_file.write_text(json.dumps(self.event))
+            self.rows.append(dict(self.comment, id=17, body=marker))
+            report.report()
+            report.report()
+            notify.assert_called_once()
+            self.assertIn("mint", notify.call_args.args[1])
+
+    def test_public_notice_transport_is_fixed_to_the_issue(self):
+        with patch.object(subprocess, "run") as call:
+            report.post(29, "Land stopped.")
+        self.assertEqual(call.call_args.args[0], ["gh", "api", "--hostname", "github.com", "--method", "POST",
+                         "--silent", "repos/kitimark/mitos/issues/29/comments", "--input", "-"])
+        self.assertEqual(json.loads(call.call_args.kwargs["input"]), {"body":"Land stopped."})
+        self.assertTrue(call.call_args.kwargs["check"])
 
     def test_workflow(self):
         wf = yaml.load((land.ROOT / ".github/workflows/land-command.yml").read_text(), Loader=yaml.BaseLoader)

@@ -13,7 +13,7 @@ from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "gate"))
-from land_local_git import LocalGit, branch_ref, git, valid_commit_id
+from land_local_git import GitError, LocalGit, branch_ref, git, valid_commit_id
 
 REPO = "kitimark/mitos"
 REPO_ID = 1448527965
@@ -23,7 +23,9 @@ WEB = f"https://github.com/{REPO}"
 
 
 class Stop(RuntimeError):
-    pass
+    def __init__(self, message, notice=None):
+        super().__init__(message)
+        self.notice = notice
 
 
 def require(ok, message):
@@ -54,7 +56,7 @@ class Request:
     comment: int
 
 
-def authorization(env, event):
+def owner_event(env, event):
     repo, issue, comment = event["repository"], event["issue"], event["comment"]
     pr = issue["number"]
     require(env["GITHUB_REPOSITORY"] == repo["full_name"] == REPO and repo["id"] == REPO_ID
@@ -67,6 +69,12 @@ def authorization(env, event):
             and comment.get("performed_via_github_app") is None and comment["created_at"] == comment["updated_at"]
             and timestamp(comment["created_at"]) <= datetime.now(timezone.utc),
             "expected a fresh original owner /land on this PR")
+    return pr
+
+
+def authorization(env, event):
+    pr = owner_event(env, event)
+    comment = event["comment"]
     pull = read_pr(pr)
     repository = pull["head"]["repo"]["full_name"]
     require(re.fullmatch(r"[a-zA-Z0-9_-]+/[a-zA-Z0-9_.-]+", repository) and repository.split("/")[1] not in (".", ".."), "invalid GitHub source repository")
@@ -89,7 +97,7 @@ def get(path, repository=REPO, *, pages=False):
     if pages:
         args.extend(["--paginate", "--slurp"])
     result = subprocess.run([*args, f"repos/{repository}/{path}"], capture_output=True, text=True, timeout=60)
-    require(result.returncode == 0, f"GitHub GET {repository}/{path.split('?')[0]} failed: {result.stderr.strip()}")
+    require(result.returncode == 0, "GitHub state could not be read")
     data = json.loads(result.stdout)
     return [row for page in data for row in page] if pages else data
 
@@ -105,26 +113,36 @@ def check_transitions(req):
       }
     }"""
     result = subprocess.run(["gh", "api", "graphql", "-f", f"query={query}", "-F", f"pr={req.pr}", "-f", f"since={req.created}"],
-                            stdout=subprocess.PIPE, text=True, check=True, timeout=30)
+                            capture_output=True, text=True, check=True, timeout=30)
     rows = json.loads(result.stdout)["data"]["repository"]["pullRequest"]["timelineItems"]["nodes"]
     require(rows == [], "PR target or open state changed since /land")
 
 
-def command(req):
-    since = (timestamp(req.created) - timedelta(seconds=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    rows = get(f"issues/{req.pr}/comments?since={since}&per_page=100", pages=True)
-    check_transitions(req)
+def comments(pr, created):
+    since = (timestamp(created) - timedelta(seconds=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return get(f"issues/{pr}/comments?since={since}&per_page=100", pages=True)
+
+
+def visible(pr, comment, created, rows):
     found = False
+    withdrawn = False
     for row in rows:
-        if row["id"] < req.comment or row["user"]["id"] != OWNER_ID or row.get("performed_via_github_app"):
+        if row["id"] < comment or row["user"]["id"] != OWNER_ID or row.get("performed_via_github_app"):
             continue
-        require(owner(row["user"]) and row["issue_url"] == f"{API}/issues/{req.pr}"
+        require(owner(row["user"]) and row["issue_url"] == f"{API}/issues/{pr}"
                 and isinstance(row["body"], str), "unreadable owner comment")
-        if row["id"] == req.comment:
-            found = row["body"] == "/land" and row["created_at"] == row["updated_at"] == req.created
-        else:
-            require(row["body"] not in ("/hold", "/land"), "owner withdrew or replaced this command")
+        if row["id"] == comment:
+            found = row["body"] == "/land" and row["created_at"] == row["updated_at"] == created
+        elif row["body"] in ("/hold", "/land"):
+            withdrawn = True
     require(found, "original owner command missing or edited")
+    if withdrawn:
+        raise Stop("owner withdrew or replaced this command", "withdrawn")
+
+
+def command(req):
+    visible(req.pr, req.comment, req.created, comments(req.pr, req.created))
+    check_transitions(req)
 
 
 def read_ref(ref, repository=REPO):
@@ -138,10 +156,14 @@ def expect_ref(ref, oid, repository=REPO):
     require(read_ref(ref, repository) == oid, "branch moved")
 
 
+def target(pr, number):
+    return (pr["number"] == number and pr["base"]["ref"] == "main"
+            and pr["base"]["repo"]["id"] == REPO_ID and pr["base"]["repo"]["full_name"] == REPO)
+
+
 def read_pr(number):
     pr = get(f"pulls/{number}")
-    require(pr["number"] == number and pr["state"] == "open" and pr["base"]["ref"] == "main"
-            and pr["base"]["repo"]["id"] == REPO_ID and pr["base"]["repo"]["full_name"] == REPO,
+    require(target(pr, number) and pr["state"] == "open",
             "expected an open PR targeting kitimark/mitos main")
     require(pr["draft"] is False, "GitHub cannot merge a draft PR")
     require(pr["head"]["repo"], "GitHub reports the PR source repository is unavailable")
@@ -164,7 +186,7 @@ def network_git(local, token, *args):
            "GIT_CONFIG_GLOBAL": os.devnull, "GIT_TERMINAL_PROMPT": "0", "GIT_ALLOW_PROTOCOL": "https"}
     return subprocess.run(["git", local.git_dir, "-c", "core.hooksPath=/dev/null", "-c", "http.followRedirects=false",
                            "-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential", *args],
-                          env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True, check=True, timeout=120).stdout
+                          env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, check=True, timeout=120).stdout
 
 
 def fetch(local, number):
@@ -189,7 +211,7 @@ def publish(local, req, candidate, token):
     require(len(rows) == 1 and len(rows[0]) == 3 and rows[0][:2] == ["+", refspec],
             "Git did not report a forced update to the PR source")
     expect_ref(req.source, candidate, req.repository)
-    print(f"Published {ref} from {req.head} to {candidate} on base {req.base}", flush=True)
+    print(f"Published PR {req.pr} from {req.head} to {candidate} on base {req.base}", flush=True)
 
 
 def green(req):
@@ -203,12 +225,28 @@ def green(req):
     for check in checks:
         if check["state"] == "ACTION_REQUIRED":
             continue
-        require(check["bucket"] in ("pending", "pass", "skipping"), f"required check {check['name']} is {check['bucket']}")
+        if check["bucket"] not in ("pending", "pass", "skipping"):
+            raise Stop("required check did not pass", "checks")
     return bool(checks) and all(check["state"] != "ACTION_REQUIRED" and check["bucket"] != "pending" for check in checks)
 
 
-def submit(req, head):
+SAFE_MESSAGES = {"Internal Server Error", "Server Error", "Service Unavailable", "Bad Gateway", "Gateway Timeout",
+                 "Pull Request is not mergeable", "Head branch was modified. Review and try the merge again.",
+                 "Resource not accessible by integration", "Merge conflict", "Validation Failed"}
+
+
+def summary(line):
+    print(line, flush=True)
+    if "GITHUB_STEP_SUMMARY" in os.environ:
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
+            print(line + "\n", file=out)
+
+
+def submit(req, head, attempt):
     conn = http.client.HTTPSConnection("api.github.com", timeout=30)
+    status = None
+    request_id = "unavailable"
+    message = "no safe API message"
     try:
         conn.request("PUT", f"/repos/{REPO}/pulls/{req.pr}/merge",
                      body=json.dumps({"sha": head, "merge_method": "rebase"}),
@@ -216,14 +254,66 @@ def submit(req, head):
                               "Content-Type": "application/json", "Accept": "application/vnd.github+json",
                               "X-GitHub-Api-Version": "2026-03-10"})
         reply = conn.getresponse()
-        require(reply.status == 200, f"merge returned HTTP {reply.status}. Inspect the PR before any further action")
-        receipt = json.loads(reply.read())
-        require(receipt["merged"] is True and valid_commit_id(receipt["sha"]), "unconfirmed GitHub merge receipt")
-        print(f"Merged PR {req.pr}: {receipt['sha']}", flush=True)
-    except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError) as error:
-        raise Stop("merge outcome unknown. Inspect the PR and this run before any further action") from error
+        status = reply.status
+        header = reply.getheader("X-GitHub-Request-Id")
+        if isinstance(header, str) and re.fullmatch(r"[0-9A-Fa-f]{1,16}(?::[0-9A-Fa-f]{1,16}){4}", header):
+            request_id = header
+        raw = reply.read(4097)
+        if len(raw) <= 4096:
+            body = json.loads(raw)
+            if isinstance(body, dict):
+                if status == 200 and body.get("merged") is True and valid_commit_id(body.get("sha")):
+                    print(f"Merged PR {req.pr}: {body['sha']}", flush=True)
+                    return True, status
+                if isinstance(body.get("message"), str) and body["message"] in SAFE_MESSAGES:
+                    message = body["message"]
+    except (OSError, http.client.HTTPException, ValueError, RecursionError):
+        pass
     finally:
         conn.close()
+    summary(f"Merge attempt {attempt}/3: HTTP {status or 'unknown'}, request ID {request_id}, {message}.")
+    return False, status
+
+
+def merged_or_open(req, head):
+    pr = get(f"pulls/{req.pr}")
+    require(target(pr, req.pr) and pr["head"]["repo"]["full_name"] == req.repository
+            and pr["head"]["ref"] == req.source and pr["head"]["sha"] == head, "merge readback identity changed")
+    if pr["state"] == "open" and pr["merged"] is False and pr["merged_at"] is None:
+        return False
+    sha = pr["merge_commit_sha"]
+    require(pr["state"] == "closed" and pr["merged"] is True and timestamp(pr["merged_at"]) >= timestamp(req.created)
+            and pr["base"]["sha"] == req.base and valid_commit_id(sha) and sha != req.base, "unconfirmed merged PR")
+    main = read_ref("main")
+    if sha != main:
+        comparison = get(f"compare/{sha}...{main}?per_page=1")
+        require(comparison["status"] == "ahead" and comparison["merge_base_commit"]["sha"] == sha,
+                "merged commit not confirmed on main")
+    print(f"GitHub confirms PR {req.pr} merged at {sha}", flush=True)
+    return True
+
+
+def submit_checked(req, head):
+    for attempt in range(1, 4):
+        (Path(os.environ["RUNNER_TEMP"]) / "land-command" / "submitted").touch()
+        print(f"Submitting merge attempt {attempt}/3 for PR {req.pr} at {head}", flush=True)
+        ok, status = submit(req, head, attempt)
+        if ok or merged_or_open(req, head):
+            return
+        if status not in (500, 502, 503, 504):
+            if status is None or status == 200:
+                raise Stop("merge outcome unknown after missing or invalid receipt", "unknown")
+            raise Stop(f"merge returned HTTP {status}", "refused")
+        if attempt == 3:
+            raise Stop("GitHub returned a transient merge error three times", "exhausted")
+        sleep(2 * attempt)
+        if merged_or_open(req, head):
+            return
+        current(req, head)
+        if not green(req):
+            raise Stop("required checks are no longer green", "checks")
+        current(req, head)
+        command(req)
 
 
 def prepare(req, local):
@@ -238,7 +328,10 @@ def prepare(req, local):
         require(req.repository == REPO, "the Mitos installation token cannot publish a rebase to a fork")
         with tempfile.TemporaryDirectory() as work:
             git(local.git_dir, "worktree", "add", "--detach", work, req.head)
-            git("-C", work, "rebase", "--rebase-merges", "--reapply-cherry-picks", "--empty=keep", req.base)
+            try:
+                git("-C", work, "rebase", "--rebase-merges", "--reapply-cherry-picks", "--empty=keep", req.base)
+            except GitError:
+                raise Stop("local Git rebase failed", "rebase") from None
             head = git("-C", work, "rev-parse", "HEAD")
     require(head != req.base, "rebase produced no commits to land")
     return head
@@ -251,10 +344,10 @@ def merge(req, head):
         if current(req, head, previous=req.head) and green(req):
             current(req, head)
             command(req)
-            submit(req, head)
+            submit_checked(req, head)
             return
         sleep(20)
-    raise Stop("timed out waiting for exact PR CI")
+    raise Stop("timed out waiting for exact PR CI", "checks")
 
 
 def main(phase):
@@ -285,5 +378,16 @@ def main(phase):
         raise Stop("unknown Land phase")
 
 
+def run(phase):
+    try:
+        main(phase)
+    except Exception as error:
+        reason = str(error) if isinstance(error, Stop) else "Land could not complete this step"
+        summary(f"Land {phase} stopped: {reason}. Inspect this run and the PR state.")
+        notice = error.notice if isinstance(error, Stop) and error.notice else phase
+        (Path(os.environ["RUNNER_TEMP"]) / "land-command-failure").write_text(notice)
+        raise SystemExit(1) from None
+
+
 if __name__ == "__main__":
-    main(sys.argv[1])
+    run(sys.argv[1])
