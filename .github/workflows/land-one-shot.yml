@@ -1,7 +1,8 @@
 name: Land one synthetic PR
 run-name: >-
-  ${{ github.actor_id == '31288625' && github.event.comment.body == '/land' &&
-      format('Land one-shot PR {0}', github.event.issue.number) || 'Idle Land one-shot' }}
+  ${{ github.actor_id == '31288625' && github.event.issue.pull_request &&
+      !github.event.comment.performed_via_github_app && github.event.comment.body == '/land' &&
+      format('Land one-shot PR {0} {1}', github.event.issue.number, github.event.comment.body) || 'Idle Land one-shot' }}
 on:
   issue_comment:
     types: [created]
