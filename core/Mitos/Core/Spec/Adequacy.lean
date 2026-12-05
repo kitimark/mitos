@@ -78,7 +78,7 @@ theorem sticky_not_retract_exact : ¬ RetractExact (fun _ => ⟨[goodEdge], []�
 
 theorem silent_impact_not_correct : ¬ ImpactCorrect (fun _ _ => []) := by
   intro h
-  have := (h [goodEdge] "sdk" "web").2 (Affects.step (e := goodEdge) (by simp))
+  have := (h [goodEdge] "sdk" "web").2 (.single (Step.provides (e := goodEdge) (by simp)))
   simp at this
 
 theorem same_key_edges_not_nodup :

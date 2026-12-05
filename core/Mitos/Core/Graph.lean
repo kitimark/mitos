@@ -79,10 +79,12 @@ theorem wellFormed_retract {fs : List Located} (a : Assumption) (wf : WellFormed
     WellFormed (retract a fs) :=
   List.Nodup.sublist (List.Sublist.map _ List.filter_sublist) wf
 
-inductive Affects (es : List Edge) : (changed : String) → (dependent : String) → Prop where
-  | step {e : Edge} : e ∈ es → Affects es (changed := e.providingRepo) (dependent := e.requiringRepo)
+inductive Step (es : List Edge) : (changed : String) → (dependent : String) → Prop where
+  | provides {e : Edge} : e ∈ es → Step es (changed := e.providingRepo) (dependent := e.requiringRepo)
   | through {e : Edge} {b : String} : e ∈ es → b ∈ e.through →
-      Affects es (changed := b) (dependent := e.requiringRepo)
-  | trans {x y z : String} : Affects es x y → Affects es y z → Affects es x z
+      Step es (changed := b) (dependent := e.requiringRepo)
+
+def Affects (es : List Edge) : (changed : String) → (dependent : String) → Prop :=
+  Relation.TransGen (Step es)
 
 end Mitos

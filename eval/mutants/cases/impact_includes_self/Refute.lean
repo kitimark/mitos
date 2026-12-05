@@ -7,9 +7,8 @@ open Mitos
 theorem not_affects_nil {x y : String} : ¬ Affects [] x y := by
   intro hxy
   induction hxy with
-  | step he => simp at he
-  | through he => simp at he
-  | trans _ _ ih _ => exact ih
+  | single h => cases h <;> simp_all
+  | tail _ _ ih => exact ih
 
 theorem impact_correct : ¬ Spec.ImpactCorrect Impl.impact := by
   intro h

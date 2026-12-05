@@ -24,10 +24,10 @@ theorem impactGo_sound (es : List Edge) (x : String) :
       rcases hy with rfl | hy
       · have he := hrest e (List.mem_of_find?_eq_some h)
         rcases (fires_iff.mp (List.find?_some h)).1 with hd | hd | ⟨b, hb, hd | hd⟩
-        · exact hd ▸ Affects.step he
-        · exact .trans (hseen _ hd) (.step he)
-        · exact hd ▸ Affects.through he hb
-        · exact .trans (hseen _ hd) (.through he hb)
+        · exact hd ▸ .single (.provides he)
+        · exact .tail (hseen _ hd) (.provides he)
+        · exact hd ▸ .single (.through he hb)
+        · exact .tail (hseen _ hd) (.through he hb)
       · exact hseen y hy
 
 def Closed (es : List Edge) (x : String) (out : List String) : Prop :=
@@ -59,11 +59,15 @@ theorem impactGo_closed (es : List Edge) (x : String) :
 
 theorem affects_closed {es : List Edge} {x : String} {out : List String}
     (hc : Closed es x out) : ∀ {a b}, Affects es a b → (a = x ∨ a ∈ out) → b ∈ out := by
+  have step : ∀ {a b}, Step es a b → (a = x ∨ a ∈ out) → b ∈ out := by
+    intro a b h ha
+    cases h with
+    | provides he => exact hc _ he (ha.elim .inl (.inr ∘ .inl))
+    | through he hb => exact hc _ he (.inr (.inr ⟨_, hb, ha⟩))
   intro a b hab
   induction hab with
-  | step he => intro ha; exact hc _ he (ha.elim .inl (.inr ∘ .inl))
-  | through he hb => intro ha; exact hc _ he (.inr (.inr ⟨_, hb, ha⟩))
-  | trans _ _ ih1 ih2 => intro ha; exact ih2 (.inr (ih1 ha))
+  | single h => exact step h
+  | tail _ h ih => exact fun ha => step h (.inr (ih ha))
 
 theorem impact_correct : Spec.ImpactCorrect impact := by
   intro es x y
