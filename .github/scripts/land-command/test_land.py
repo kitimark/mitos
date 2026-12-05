@@ -479,16 +479,16 @@ class OwnerCommand(unittest.TestCase):
         self.assertEqual(len(self.requests), 1)
         self.wait.assert_not_called()
 
-    def wire_reply(self, headers, body):
+    def wire_reply(self, headers, body, *, end_headers=b"\r\n"):
         sock = Mock()
-        sock.makefile.return_value = io.BytesIO(b"HTTP/1.1 503 Unavailable\r\n" + headers + b"\r\n" + body)
+        sock.makefile.return_value = io.BytesIO(b"HTTP/1.1 503 Unavailable\r\n" + headers + end_headers + body)
         reply = http.client.HTTPResponse(sock)
         reply.begin()
         return reply
 
-    def assert_wire_readback_only(self, headers, body):
+    def assert_wire_readback_only(self, headers, body, *, end_headers=b"\r\n"):
         self.requests.clear()
-        self.conn.getresponse.return_value = self.wire_reply(headers, body)
+        self.conn.getresponse.return_value = self.wire_reply(headers, body, end_headers=end_headers)
         with patch.object(land, "merged_or_open", wraps=land.merged_or_open) as reconcile:
             with self.assertRaisesRegex(land.Stop, "outcome unknown"):
                 self.invoke()
@@ -517,6 +517,11 @@ class OwnerCommand(unittest.TestCase):
                               (b"Content-Length: 2\r\nMalformed Header\r\nTransfer-Encoding: chunked\r\n", b"{}")]:
             with self.subTest(headers=headers):
                 self.assert_wire_readback_only(headers, body)
+
+    def test_empty_body_or_eof_inside_headers_only_reconciles(self):
+        for terminator in (b"\r\n", b""):
+            with self.subTest(terminator=terminator):
+                self.assert_wire_readback_only(b"Content-Length: 0\r\n", b"", end_headers=terminator)
 
     def test_complete_fixed_length_wire_response_at_limit_permits_retry(self):
         body = b"{}" + b" " * 4094

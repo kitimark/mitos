@@ -245,7 +245,7 @@ def summary(line):
 
 def fixed_length_body(reply):
     length = reply.length
-    if (length is None or length > MERGE_BODY_LIMIT or reply.headers.defects
+    if (length is None or not 0 < length <= MERGE_BODY_LIMIT or reply.headers.defects
             or "Transfer-Encoding" in reply.headers or reply.headers.get_all("Content-Length") != [str(length)]):
         return None
     raw = reply.read(length)
