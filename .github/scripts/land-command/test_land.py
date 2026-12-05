@@ -379,14 +379,19 @@ class OwnerCommand(unittest.TestCase):
     def test_workflow(self):
         wf = yaml.load((land.ROOT / ".github/workflows/land-command.yml").read_text(), Loader=yaml.BaseLoader)
         self.assertEqual(wf["on"], {"issue_comment":{"types":["created"]}})
+        self.assertEqual(wf["permissions"], {})
+        self.assertEqual(set(wf["jobs"]), {"land"})
         job = wf["jobs"]["land"]
         self.assertEqual(job["concurrency"], {"group":"land-owner-commands", "queue":"max"})
         for guard in ("github.actor_id == '31288625'", "github.run_attempt == 1", "github.ref == 'refs/heads/main'"):
             self.assertIn(guard, job["if"])
-        self.assertEqual(job["permissions"], {"contents":"write","pull-requests":"read","issues":"read","actions":"read","checks":"read"})
+        self.assertEqual(job["permissions"], {"contents":"write","pull-requests":"read","issues":"write","actions":"read","checks":"read"})
         self.assertEqual(job["environment"], "trusted")
         self.assertEqual(job["steps"][0]["with"], {"ref":"${{ github.sha }}", "persist-credentials":"false"})
         self.assertEqual(job["steps"][1]["run"], "python3 -IB .github/scripts/land-command/land.py prepare")
+        app = next(step["with"] for step in job["steps"] if step.get("id") == "app")
+        self.assertEqual({key: value for key, value in app.items() if key.startswith("permission-")},
+                         {"permission-contents": "write"})
 
 
 if __name__ == "__main__":
