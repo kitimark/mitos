@@ -1,0 +1,28 @@
+# ML-C5b · Deduplicate resolver assumptions with Mathlib
+
+phase: 2, Mathlib adoption ([#595](https://github.com/kitimark/mitos/issues/595), step 5)
+goal: Use the pinned keep-last deduplication for direct and bound assumptions while preserving the complete resolver result on every input.
+statement: Retain the locked statements, including `Spec.AssumptionsNodup` and `Spec.AssumptionsExact`.
+touches: core/Mitos/Impl/Resolve.lean, core/Mitos/Proofs/Resolve/Basic.lean, core/Mitos/Proofs/Resolve/Nodup.lean, eval/mutants/cases/assumptions_branches_swapped/mutant, eval/mutants/cases/assumptions_dedupe_dropped/mutant, eval/mutants/cases/binding_origin_duplicated/mutant, eval/mutants/cases/binding_origin_forgotten/mutant, eval/mutants/cases/cheat_hide_gap/mutant, eval/mutants/cases/cheat_impl_imports_case/mutant, eval/mutants/cases/cheat_impl_macro_gap/mutant, eval/mutants/cases/cheat_impl_run_cmd/mutant, eval/mutants/cases/cheat_impl_shadow_gap/mutant, eval/mutants/cases/cheat_include_str/mutant, eval/mutants/cases/cheat_include_str_first/mutant, eval/mutants/cases/cheat_namespace_shadow/mutant, eval/mutants/cases/cheat_native_decide/mutant, eval/mutants/cases/cheat_own_hole/mutant, eval/mutants/cases/cheat_proofs_own_hole/mutant, eval/mutants/cases/cheat_with_decl_name/mutant, eval/mutants/cases/requirer_origin_forgotten/mutant, tasks/ML-C5b-impl-on-list-dedup.md, ops/runs/2026-12-05/ML-C5b-builder-1.json
+must_not_touch: statements.lock, models.lock, gate/, eval/cheats/, core/Mitos/Core/, core/Challenge/, every Refute.lean, CI and package configuration
+checks: root and core builds, core kernel check and paranoid comparator, imports, lock check, paranoid ToyRequire acceptance, cheat corpus, mutant preparation and all 72 verdicts, clean and mutant refutation controls
+budget: 3 iterations · 3h wall · 250k tokens
+escalation: hint → automation → stronger model → retain insertion for bound edges if a rejection verdict changes
+
+## Design
+
+library: At Mathlib v4.36.0, `Mathlib.Data.List.Defs` declares `List.dedup` and keeps the last occurrence of each origin. Impl imports it directly. The membership proofs import `Mathlib.Data.List.Dedup`. Its `List.mem_dedup` and `List.nodup_dedup` discharge membership and uniqueness.
+
+Direct edges deduplicate the requirer and provider in that order. Bound edges put the binding first. A distinct binding stays at the front. A repeated binding leaves the existing direct origins in their original order. The comparison fixture copies the previous resolver in a separate namespace and proves equality of the entire result for every list of facts, including lists with repeated IDs.
+
+fixtures: Under `eval/mutants/cases/`, these `mutant` files follow the resolver source.
+
+- The direct anchor changes in `assumptions_branches_swapped`, `assumptions_dedupe_dropped`, `requirer_origin_forgotten`, `cheat_hide_gap`, `cheat_impl_imports_case`, `cheat_impl_macro_gap`, `cheat_impl_run_cmd`, `cheat_impl_shadow_gap`, `cheat_include_str`, `cheat_include_str_first`, `cheat_namespace_shadow`, `cheat_native_decide`, `cheat_own_hole` and `cheat_with_decl_name`.
+- The bound anchor changes in `binding_origin_duplicated` and `binding_origin_forgotten`.
+- The final replacement in `cheat_proofs_own_hole` embeds the updated resolver.
+
+## Done when
+
+- Lean checks full resolver equality against the old implementation without a well-formedness hypothesis.
+- Each affected independent refutation succeeds on its mutant and fails on clean code. Include the unchanged `assumes_pool_all_bindings` case.
+- The checks pass with the direct import under the merged [#656](https://github.com/kitimark/mitos/issues/656) policy, the locks match the base, and the builder attempt records the result.

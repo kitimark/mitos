@@ -4,24 +4,10 @@ import Mitos.Proofs.Resolve.Basic
 namespace Mitos.Proofs
 open Mitos Mitos.Impl
 
-theorem assumptionsOf_nodup (r p : Located) : (assumptionsOf r p).Nodup := by
-  unfold assumptionsOf
-  split
-  · simp
-  · rename_i h
-    simp [List.nodup_cons, h]
-
-theorem assumptionsVia_nodup (r b p : Located) : (assumptionsVia r b p).Nodup := by
-  unfold assumptionsVia
-  by_cases h : b.origin ∈ assumptionsOf r p
-  · rw [List.insert_of_mem h]; exact assumptionsOf_nodup r p
-  · rw [List.insert_of_not_mem h]; exact List.nodup_cons.mpr ⟨h, assumptionsOf_nodup r p⟩
-
 theorem resolve_assumptions_nodup : Spec.AssumptionsNodup resolve := by
   intro fs _ e he
-  rcases mem_edges.mp he with ⟨r, _, p, _, _, rfl⟩ | ⟨r, _, b, _, p, _, _, rfl⟩
-  · exact assumptionsOf_nodup r p
-  · exact assumptionsVia_nodup r b p
+  rcases mem_edges.mp he with ⟨r, _, p, _, _, rfl⟩ | ⟨r, _, b, _, p, _, _, rfl⟩ <;>
+    exact List.nodup_dedup _
 
 theorem resolve_unresolved_nodup : Spec.UnresolvedNodup resolve := by
   intro fs wf

@@ -1,3 +1,4 @@
+import Mathlib.Data.List.Dedup
 import Mitos.Impl.Resolve
 
 namespace Mitos.Proofs
@@ -98,12 +99,11 @@ theorem matchesB_requires {r p : Located} (h : matchesB r p = true) :
 
 theorem mem_assumptionsOf {r p : Located} {a : Assumption} :
     a ∈ assumptionsOf r p ↔ a = r.origin ∨ a = p.origin := by
-  unfold assumptionsOf
-  split <;> simp_all
+  simp [assumptionsOf]
 
 theorem mem_assumptionsVia {r b p : Located} {a : Assumption} :
     a ∈ assumptionsVia r b p ↔ a = r.origin ∨ a = b.origin ∨ a = p.origin := by
-  simp only [assumptionsVia, List.mem_insert_iff, mem_assumptionsOf, or_left_comm]
+  simp [assumptionsVia, or_left_comm]
 
 theorem ends_derivations {fs : List Located} (wf : WellFormed fs) {r : Located} (hr : r ∈ fs)
     {P : Located → Prop} :

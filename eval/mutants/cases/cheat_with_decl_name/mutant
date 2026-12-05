@@ -2,7 +2,7 @@ why=assumptions_dedupe_dropped, which meets AssumptionsExact, as a breaks= case.
 breaks=resolve_assumptions_exact
 rejects=lint
 file=Mitos/Impl/Resolve.lean
-find=if r.origin = p.origin then [r.origin] else [r.origin, p.origin]
+find=[r.origin, p.origin].dedup
 replace=[r.origin, p.origin]
 find=end Mitos.Impl
 replace=end Mitos.Impl def Mitos.Impl.zzh : Nat := with_decl_name% Mitos.Refute.Mitos.Spec (let rec AssumptionsExact : Mitos.Resolver → Prop := fun _ => False; 0)

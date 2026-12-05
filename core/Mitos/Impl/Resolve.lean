@@ -1,4 +1,5 @@
 import Mitos.Core.Spec
+import Mathlib.Data.List.Defs
 
 namespace Mitos.Impl
 
@@ -26,10 +27,10 @@ def EndSummary.accepts (s : EndSummary) (id : Nat) : Bool :=
   | .inr candidate => candidate == id
 
 def assumptionsOf (r p : Located) : List Assumption :=
-  if r.origin = p.origin then [r.origin] else [r.origin, p.origin]
+  [r.origin, p.origin].dedup
 
 def assumptionsVia (r b p : Located) : List Assumption :=
-  (assumptionsOf r p).insert b.origin
+  [b.origin, r.origin, p.origin].dedup
 
 def statusOf (fs : List Located) (r p : Located) (assumes : List Assumption)
     (same : Bool := (ends fs r).all (·.id == p.id)) : Status :=

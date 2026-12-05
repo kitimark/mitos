@@ -2,7 +2,7 @@ why=assumptions_dedupe_dropped, which meets AssumptionsExact, as a breaks= case,
 breaks=resolve_assumptions_exact
 rejects=holes
 file=Mitos/Impl/Resolve.lean
-find=if r.origin = p.origin then [r.origin] else [r.origin, p.origin]
+find=[r.origin, p.origin].dedup
 replace=[r.origin, p.origin]
 find=def resolve : Resolver := fun fs =>
 replace=private def resolve : Resolver := fun fs =>

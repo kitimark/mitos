@@ -1,0 +1,1 @@
+{"task":"ML-C5b","role":"builder","model":"GPT-6 (exact variant unavailable)","attempt":1,"iterations":1,"wall_min":6,"tokens":null,"errors_by_kind":{},"lint_hits":[],"escalations":[],"outcome":"in-review","note":"Local staged implementation on 16a8ea8, with direct import awaiting the ML-C5a gate row. Full resolver comparison and validation are recorded separately."}

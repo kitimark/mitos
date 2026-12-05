@@ -1,5 +1,5 @@
 why=Lists both origins even when they are the same, so an edge between two facts of one extractor names that extractor twice.
 breaks=resolve_assumptions_nodup
 file=Mitos/Impl/Resolve.lean
-find=if r.origin = p.origin then [r.origin] else [r.origin, p.origin]
+find=[r.origin, p.origin].dedup
 replace=[r.origin, p.origin]
