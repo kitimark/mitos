@@ -18,8 +18,6 @@ source=$(jq -r '.source // empty' <<<"$input" 2>/dev/null)
 session_id_ok "$sid" || sid=''
 owner=${MITOS_OWNER:-kitimark}
 [[ $owner =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,38})$ ]] || unavailable "MITOS_OWNER is not a GitHub login"
-provenance_issue=${MITOS_PROVENANCE_ISSUE:-586}
-[[ $provenance_issue =~ ^[1-9][0-9]{0,6}$ ]] || unavailable "MITOS_PROVENANCE_ISSUE is not an issue number"
 proj=${CLAUDE_PROJECT_DIR:-.}
 
 rules_loaded_at='' state_ready='' state_refused=''
@@ -105,175 +103,13 @@ jq -r --arg owner "$owner" --arg repo "$repo" '.[0:10][]
            and ((.head.sha // "") | type == "string" and test("^[0-9a-f]{40}$")))
   | "\(.number) \(.head.sha)"' "$dir/open.json" >"$dir/heads" 2>/dev/null || : >"$dir/heads"
 main_sha=$(jq -r '.commit.sha // empty' "$dir/main.json" 2>/dev/null)
-provenance=null provenance_hold=main-tool-unavailable tool_bin=''
-if [[ $main_sha =~ ^[0-9a-f]{40}$ ]]; then
-  # shellcheck source-path=SCRIPTDIR source=../scripts/lib/main-tool.sh
-  if . "$hook_dir/../scripts/lib/main-tool.sh" 2>"$dir/tool.err"; then
-    tool_dir=$(main_tool_dir) || tool_dir=''
-    if [ -n "$tool_dir" ]; then
-      [[ $tool_dir == /* ]] || tool_dir=$PWD/$tool_dir
-      if MAIN_TOOL_READY_WAIT=0 main_tool ready "$tool_dir" "$main_sha" 2>"$dir/tool.err"; then
-        tool_bin=$(main_tool_bin "$tool_dir")
-        provenance_hold=''
-      fi
-    fi
-  fi
-else
-  provenance_hold=main-unavailable
-fi
-
-provenance_output_ok() {
-  local file=$1 mode=$2 bytes
-  bytes=$(wc -c <"$file") || return 1
-  [ "$bytes" -le 16384 ] || return 1
-  jq -e --stream -s '
-    [.[] | select(length == 2)] as $values
-    | all($values[]; ((.[0] | length) == 2) or (.[0] == [] and .[1] == {}))
-      and (($values | map(.[0]) | unique | length) == ($values | length))
-  ' "$file" >/dev/null 2>&1 || return 1
-  jq -e -s --arg mode "$mode" --rawfile heads "$dir/heads" '
-    ($heads | split("\n") | map(select(. != "") | split(" ") | {key: .[0], value: .[1]}) | from_entries) as $expected
-    | length == 1 and (.[0] | type == "object"
-      and (keys == ($expected | keys))
-      and all(to_entries[];
-        (.key | test("^[1-9][0-9]*$"))
-        and (.value | type == "object" and keys == ["candidate", "eligible", "head", "reason"])
-        and (.value.head | type == "string" and test("^[0-9a-f]{40}$"))
-        and (.value.head == $expected[.key])
-        and (.value.candidate | type == "boolean")
-        and (.value.eligible | type == "boolean")
-        and (.value.reason | type == "string" and test("^[a-z][a-z0-9-]{0,39}$"))
-        and (.value.eligible == false or .value.candidate == true)
-        and ($mode != "candidates" or .value.eligible == false)))
-  ' "$file" >/dev/null 2>&1
-}
-
-provenance_read() {
-  local mode=$1 status=0
-  if [ "$mode" = candidates ]; then
-    (cd "$proj" && bounded 1 "$tool_bin" \
-      provenance candidates "$dir" "$repo" "$owner" "$main_sha") >"$dir/provenance.json" 2>"$dir/provenance.err" || status=$?
-  else
-    (cd "$proj" && bounded 3 "$tool_bin" \
-      provenance hook "$dir" "$repo" "$owner" "$main_sha") >"$dir/provenance.json" 2>"$dir/provenance.err" || status=$?
-  fi
-  if [ "$status" != 0 ]; then
-    provenance_hold=native-unavailable
-    [ "$status" != 124 ] && [ "$status" != 137 ] || provenance_hold=native-timeout
-    provenance=null
-    return 1
-  fi
-  if ! provenance_output_ok "$dir/provenance.json" "$mode"; then
-    provenance_hold=native-output-invalid
-    provenance=null
-    return 1
-  fi
-  if [ "$mode" = hook ] && ! jq -e --slurpfile initial "$dir/provenance-candidates.json" '
-    all(to_entries[]; .value.candidate == $initial[0][.key].candidate)
-  ' "$dir/provenance.json" >/dev/null 2>&1; then
-    provenance_hold=native-output-invalid
-    provenance=null
-    return 1
-  fi
-  provenance=$(jq -c . "$dir/provenance.json") || { provenance_hold=native-output-invalid; provenance=null; return 1; }
-  if [ "$mode" = candidates ]; then cp "$dir/provenance.json" "$dir/provenance-candidates.json"; fi
-}
-
-reader="$dir/reader"
-copy_readers() {
-  mkdir -p "$reader/gate" "$reader/.github/workflows" "$reader/.lake/build/bin" || return 1
-  ln -s "$tool_bin" "$reader/.lake/build/bin/mitos-gate" || return 1
-  local name
-  for name in gate/{read-review-route.sh,land_current_review.py,land_capture.py,review_receipts.py,opening_attestation.py,record_opening.py} .github/workflows/record.yml; do
-    git -C "$proj" --no-replace-objects cat-file blob "$main_sha:$name" >"$reader/$name" 2>/dev/null || return 1
-  done
-}
-if [ -z "$provenance_hold" ] && [ -s "$dir/heads" ]; then
-  copy_readers || provenance_hold=main-tool-unavailable
-fi
 while read -r n sha; do
   fetch "gate-$n" "repos/$repo/commits/$sha/check-runs?check_name=gate&per_page=30" &
-  [ -z "$provenance_hold" ] || continue
-  (cd "$proj" && bounded 3 bash "$reader/gate/read-review-route.sh" "$tool_bin" "$repo" "$n" "$sha" "$main_sha" "$dir" \
-     >"$dir/route-$n" 2>/dev/null || rm -f "$dir/route-$n") &
-done <"$dir/heads"
-wait
-need_legacy=false
-: >"$dir/ordinary"
-while read -r n sha; do
-  if [ -f "$dir/review-files-$n.json" ]; then
-    jq -ce 'if type == "array" and all(.[]; type == "array") then [.[][]] else error("bad pages") end' \
-      "$dir/review-files-$n.json" >"$dir/files-$n.json" 2>/dev/null || touch "$dir/files-$n.failed"
-  fi
-  [ -f "$dir/route-$n" ] || continue
-  case $(<"$dir/route-$n") in
-    protected)
-      if jq -e --argjson n "$n" --arg o "$owner" 'any(.[]; .number == $n and .user.login == $o)' \
-        "$dir/open.json" >/dev/null 2>&1; then need_legacy=true; fi ;;
-    ordinary) printf '%s %s\n' "$n" "$sha" >>"$dir/ordinary" ;;
-  esac
-done <"$dir/heads"
-if [ "$need_legacy" = true ]; then fetch dash "repos/$repo/issues/$provenance_issue" & fi
-if [ -s "$dir/ordinary" ]; then
-  fetch protection "repos/$repo/branches/main/protection" &
-  fetch_all_pages stacks -H "X-GitHub-Api-Version: 2026-03-10" "repos/$repo/stacks?per_page=100" &
-  while read -r n sha; do
-    branch=$(jq -er '.head.ref | strings' "$dir/review-after-$n.json" 2>/dev/null) || continue
-    ref_uri=$(jq -rn --arg ref "refs/heads/$branch" '$ref | @uri')
-    fetch_all_pages "activity-$n" "repos/$repo/activity?ref=$ref_uri&direction=desc&per_page=100" &
-  done <"$dir/ordinary"
-  if git -C "$proj" --no-replace-objects cat-file blob "$main_sha:gate/read-ordinary-ci.sh" >"$reader/ordinary-ci.sh" 2>/dev/null; then
-    while read -r n sha; do
-      bounded 3 bash "$reader/ordinary-ci.sh" "$repo" "$n" "$sha" "$dir" >/dev/null 2>&1 &
-    done <"$dir/ordinary"
-  fi
-  for variable in LAND_RECEIPT_BOT_ID LAND_OWNER_APP_SLUG LAND_OWNER_APP_ID; do
-    fetch "$variable" "repos/$repo/actions/variables/$variable" --hostname github.com &
-  done
-fi
-wait
-
-repository_value() {
-  jq -er --arg name "$1" --arg pattern "$2" 'select(.name == $name) | .value | strings
-    | select(test($pattern))' "$dir/$1.json" 2>/dev/null
-}
-if [ -s "$dir/ordinary" ]; then
-  decimal='\A[1-9][0-9]{0,19}\z'
-  bot_id=$(repository_value LAND_RECEIPT_BOT_ID "$decimal") || bot_id=''
-  owner_id=$(repository_value LAND_OWNER_APP_ID "$decimal") || owner_id=''
-  owner_slug=$(repository_value LAND_OWNER_APP_SLUG '\A[a-z0-9-]+\z') || owner_slug=''
-  if [ -n "$bot_id" ]; then
-    while read -r n sha; do
-      (bounded 3 env LAND_RECEIPT_BOT_ID="$bot_id" LAND_OWNER_APP_ID="$owner_id" LAND_OWNER_APP_SLUG="$owner_slug" \
-          python3 -IB "$reader/gate/land_current_review.py" "$repo" "$n" "$sha" "$main_sha" --archive-budget-ms 2000 \
-          >"$dir/review-observed-$n.part" 2>/dev/null &&
-        mv "$dir/review-observed-$n.part" "$dir/review-observed-$n.json") &
-    done <"$dir/ordinary"
-    wait
-  fi
-fi
-if [ -z "$provenance_hold" ]; then provenance_read candidates || :; fi
-
-: >"$dir/full_thread_prs"
-while read -r n sha; do
-  candidate=$(jq -r --arg n "$n" '.[$n].candidate // false' <<<"$provenance" 2>/dev/null)
-  if [ "$candidate" = true ]; then
-    echo "$n" >>"$dir/full_thread_prs"
-    ln "$dir/review-after-$n.json" "$dir/pull-$n.json" 2>/dev/null || touch "$dir/pull-$n.failed"
-    fetch "opener-$n" "repos/$repo/issues/$n" &
-    fetch_all_pages "thread-ic-$n" "repos/$repo/issues/$n/comments?per_page=100" &
-    fetch_all_pages "thread-rc-$n" "repos/$repo/pulls/$n/comments?per_page=100" &
-    fetch_all_pages "thread-rv-$n" "repos/$repo/pulls/$n/reviews?per_page=100" &
-    ref=$(jq -r --argjson n "$n" '.[] | select(.number == $n) | .head.ref // empty | select(type == "string")' "$dir/open.json" 2>/dev/null)
-    if [ -s "$dir/activity-$n.json" ]; then
-      :
-    elif [ -n "$ref" ]; then
-      ref_uri=$(jq -rn --arg ref "refs/heads/$ref" '$ref | @uri')
-      fetch_all_pages "activity-$n" "repos/$repo/activity?ref=$ref_uri&direction=desc&per_page=100" &
-    else
-      touch "$dir/activity-$n.failed"
-    fi
-  fi
+  fetch "files-$n" "repos/$repo/pulls/$n/files?per_page=$files_per_page" &
+  fetch "pull-$n" "repos/$repo/pulls/$n" &
+  fetch_all_pages "thread-ic-$n" "repos/$repo/issues/$n/comments?per_page=100" &
+  fetch_all_pages "thread-rc-$n" "repos/$repo/pulls/$n/comments?per_page=100" &
+  fetch_all_pages "thread-rv-$n" "repos/$repo/pulls/$n/reviews?per_page=100" &
 done <"$dir/heads"
 
 compare=''
@@ -289,8 +125,6 @@ if [ -n "$rules_loaded_at" ] && [[ $main_sha =~ ^[0-9a-f]{40}$ ]] && [ "$rules_l
   fi
 fi
 wait
-
-if [ -z "$provenance_hold" ]; then provenance_read hook || :; fi
 
 fresh=''
 [ -n "$state_refused" ] && fresh="Rule freshness unknown: the hook state folder is not a private folder of this user, so this session's rules commit is not recorded. Read .claude/skills/kitimark-mode/SKILL.md and the files under its references/ that your role reads, CLAUDE.md and docs/process.md on origin/main before acting."
@@ -339,52 +173,40 @@ while read -r n sha; do
         | yn(user_kept) end' "$dir/files-$n.json" 2>/dev/null) || user_kept='?'
   fi
   [ -n "$gate" ] || gate='?'
-  mergeable=unread
-  if grep -qx "$n" "$dir/full_thread_prs"; then
-    mergeable='?'
-    if [ ! -e "$dir/pull-$n.failed" ]; then
-      mergeable=$(jq -r --arg sha "$sha" 'if (.mergeable | type) != "boolean" and (.mergeable | type) != "null" then error("bad mergeable")
-        elif (.mergeable_state | type) != "string" and (.mergeable_state | type) != "null" then error("bad state")
-        elif (.rebaseable | type) != "boolean" and (.rebaseable | type) != "null" then error("bad rebaseable")
-        elif (.head.sha | type) != "string" and (.head.sha | type) != "null" then error("bad head")
-        elif (.head.sha | type) == "string" and .head.sha != $sha then "head-moved"
-        elif .mergeable == false or .mergeable_state == "dirty" then "dirty"
-        elif .mergeable == null then "unknown"
-        elif (.head.sha | type) != "string" then error("no head")
-        elif .rebaseable == false then "not-rebaseable"
-        elif .mergeable_state == "behind" then "behind"
-        elif .mergeable_state == "blocked" then "blocked"
-        elif (.mergeable_state | IN("clean", "unstable", "has_hooks")) then "clean"
-        else "unknown" end' "$dir/pull-$n.json" 2>/dev/null) || mergeable='?'
-      [ -n "$mergeable" ] || mergeable='?'
-    fi
+  mergeable='?'
+  if [ ! -e "$dir/pull-$n.failed" ]; then
+    mergeable=$(jq -r --arg sha "$sha" 'if (.mergeable | type) != "boolean" and (.mergeable | type) != "null" then error("bad mergeable")
+      elif (.mergeable_state | type) != "string" and (.mergeable_state | type) != "null" then error("bad state")
+      elif (.rebaseable | type) != "boolean" and (.rebaseable | type) != "null" then error("bad rebaseable")
+      elif (.head.sha | type) != "string" and (.head.sha | type) != "null" then error("bad head")
+      elif (.head.sha | type) == "string" and .head.sha != $sha then "head-moved"
+      elif .mergeable == false or .mergeable_state == "dirty" then "dirty"
+      elif .mergeable == null then "unknown"
+      elif (.head.sha | type) != "string" then error("no head")
+      elif .rebaseable == false then "not-rebaseable"
+      elif .mergeable_state == "behind" then "behind"
+      elif .mergeable_state == "blocked" then "blocked"
+      elif (.mergeable_state | IN("clean", "unstable", "has_hooks")) then "clean"
+      else "unknown" end' "$dir/pull-$n.json" 2>/dev/null) || mergeable='?'
+    [ -n "$mergeable" ] || mergeable='?'
   fi
-  [ -n "$user_kept" ] || user_kept='?'
-  full_thread_unanswered=null
-  if grep -qx "$n" "$dir/full_thread_prs"; then
-    full_thread_unanswered='"?"'
-    if [ ! -e "$dir/thread-ic-$n.failed" ] && [ ! -e "$dir/thread-rc-$n.failed" ] && [ ! -e "$dir/thread-rv-$n.failed" ]; then
-      full_thread_unanswered=$(jq -n -c --arg owner "$owner" --slurpfile ic "$dir/thread-ic-$n.json" \
-        --slurpfile rc "$dir/thread-rc-$n.json" --slurpfile rv "$dir/thread-rv-$n.json" '
-        def footer: test("_Generated by \\[Claude Code\\]\\(https://claude\\.ai/code\\)_\\s*$");
-        def ts: select(type == "string" and test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"));
-        def num: if type == "number" and . >= 0 and . == floor then . else error("bad number") end;
-        def items: if type == "array" then .[] | if type == "array" then .[] else error("not a page") end
-                   else error("not an array") end;
-        def post($t): select(type == "object" and .user.login == $owner)
-          | {id: (.id | num), t: ($t | ts), agent: (.body // "" | if type == "string" then footer else error("bad body") end)};
-        [($ic[0] | items | post(.created_at)), ($rc[0] | items | post(.created_at)),
-         ($rv[0] | items | select(.state == "APPROVED" or .state == "CHANGES_REQUESTED" or (.body // "") != "")
-                 | post(.submitted_at))]
-        | (map(select(.agent) | .t) | max) as $f
-        | [.[] | select((.agent | not) and ($f == null or .t > $f)) | .id] | unique' 2>/dev/null) || full_thread_unanswered='"?"'
-      [ -n "$full_thread_unanswered" ] || full_thread_unanswered='"?"'
-      if jq -e --arg n "$n" '.[$n].eligible and .[$n].reason == "ordinary-ready"' <<<"$provenance" >/dev/null 2>&1; then
-        full_thread_unanswered=$(jq -ce --slurpfile source "$dir/review-observed-$n.json" '
-          $source[0].owner.id as $original | if type == "array" then map(select(. != $original)) else . end' \
-          <<<"$full_thread_unanswered") || full_thread_unanswered='"?"'
-      fi
-    fi
+  if [ -z "$user_kept" ] || [ "$mergeable" = head-moved ] || [ "$mergeable" = "?" ]; then user_kept='?'; fi
+  full_thread_unanswered='"?"'
+  if [ ! -e "$dir/thread-ic-$n.failed" ] && [ ! -e "$dir/thread-rc-$n.failed" ] && [ ! -e "$dir/thread-rv-$n.failed" ]; then
+    full_thread_unanswered=$(jq -n -c --arg owner "$owner" --slurpfile ic "$dir/thread-ic-$n.json" \
+      --slurpfile rc "$dir/thread-rc-$n.json" --slurpfile rv "$dir/thread-rv-$n.json" '
+      def footer: test("_Generated by \\[Claude Code\\]\\(https://claude\\.ai/code\\)_\\s*$");
+      def ts: select(type == "string" and test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"));
+      def num: if type == "number" and . >= 0 and . == floor then . else error("bad number") end;
+      def items: if type == "array" then .[] | if type == "array" then .[] else error("not a page") end
+                 else error("not an array") end;
+      def post($t): select(type == "object" and .user.login == $owner)
+        | {id: (.id | num), t: ($t | ts), agent: (.body // "" | if type == "string" then footer else error("bad body") end)};
+      [($ic[0] | items | post(.created_at)), ($rc[0] | items | post(.created_at)),
+       ($rv[0] | items | select(.state == "APPROVED" or .state == "CHANGES_REQUESTED" or (.body // "") != "")
+               | post(.submitted_at))]
+      | (map(select(.agent) | .t) | max) as $f
+      | [.[] | select((.agent | not) and ($f == null or .t > $f)) | .id] | unique' 2>/dev/null) || full_thread_unanswered='"?"'
   fi
   jq -cn --argjson n "$n" --arg sha "$sha" --arg gate "$gate" --arg user_kept "$user_kept" --arg mergeable "$mergeable" --argjson full_thread_unanswered "$full_thread_unanswered" \
     '{n: $n, sha: $sha, mergeable: $mergeable, gate: $gate, user_kept: $user_kept, full_thread_unanswered: $full_thread_unanswered}' >>"$dir/extra.ndjson"
@@ -416,7 +238,7 @@ cutoff=$(date -u -d '24 hours ago' +%Y-%m-%dT%H:%M:%SZ 2>/dev/null) \
   || unavailable "cannot compute the 24 hour cutoff"
 
 out=$(jq -n -r --arg now "$now" --arg cutoff "$cutoff" --argjson pp "$closed_pp" --arg repo "$repo" \
-  --arg fresh "$fresh" --argjson provenance "$provenance" --arg provenance_hold "$provenance_hold" --argjson owner_unanswered_by_thread "$owner_unanswered_by_thread" \
+  --arg fresh "$fresh" --argjson owner_unanswered_by_thread "$owner_unanswered_by_thread" \
   --slurpfile open "$dir/open.json" --slurpfile closed "$dir/closed.json" \
   --slurpfile main "$dir/main.json" --slurpfile ci "$dir/ci.json" --slurpfile extra "$dir/extra.ndjson" '
   def arr: if type == "array" then . else error("not an array") end;
@@ -455,25 +277,18 @@ out=$(jq -n -r --arg now "$now" --arg cutoff "$cutoff" --argjson pp "$closed_pp"
   "GitHub state (read \($now)Z; trust this over memory):",
   (if $fresh != "" then $fresh else empty end),
   (if ($op | length) > 0 then "Land queue: .claude/scripts/land.sh queue (read-only)." else empty end),
-  (if $provenance_hold != "" then "Provenance hold: \($provenance_hold)" else empty end),
   (if ($op | length) == 0 then "open PRs: none"
    else $op[0:10][] | .n as $n | $ex[$n] as $e |
      (if $e == null then null else
-        ($provenance | if . == null then null else .[$n] end) as $vi |
-        (if $vi == null then "unavailable" else $vi.reason end) as $reason |
         (if $e.full_thread_unanswered != null
          then ($e.full_thread_unanswered | if . == "?" then "?" elif length == 0 then "-" else map(tostring) | lst end)
          else ($owner_unanswered_by_thread | if . == null then "?"
                         else ((.[$n] // []) | if length == 0 then "-" else map(tostring) | lst end) end) end) as $u |
-        ($vi != null and $vi.head == $e.sha and $vi.candidate == true and $vi.eligible == true) as $eligible |
         (if (.labels | any(. == "needs-rebase")) then "needs-rebase" elif ($e.mergeable | IN("dirty", "behind", "blocked", "not-rebaseable", "head-moved")) then $e.mergeable elif $e.mergeable == "unknown" then "not-computed" elif $e.mergeable == "?" then "unreadable" else null end) as $cf |
-        {u: $u, eligible: $eligible, reason: $reason, cf: $cf, hold: (if $eligible then null else (if $provenance_hold != "" then $provenance_hold else $reason end) end)} end) as $r |
+        {u: $u, cf: $cf} end) as $r |
      "open #\($n) head \(.sha) \(if .draft then "draft" else "ready" end) labels=\(.labels | lst) assignees=\(.who | lst)\(
        if $r == null then ""
-       else " gate=\($e.gate) provenance=\($r.reason) owner-unanswered=\($r.u) user-kept=\($e.user_kept)\(if $r.cf != null then " conflict=\($r.cf)" else "" end)\(if $r.hold != null then " merge-hold=\($r.hold)" else "" end)" end)",
-     (if $r != null and $r.eligible == true and $r.hold == null and $e.gate == "success" and $r.u == "-" and $r.cf == null and $e.mergeable == "clean" and (.draft | not) then
-        "owner-review #\($n) head \($e.sha)"
-      else empty end)
+       else " gate=\($e.gate) owner-unanswered=\($r.u) user-kept=\($e.user_kept)\(if $r.cf != null then " conflict=\($r.cf)" else "" end)" end)"
    end),
   (if ($op | length) > 10 then "open PRs: more than 10, the rest are not listed" else empty end),
   ([$op[0:10][] | select(.link) | "#\(.n)"]

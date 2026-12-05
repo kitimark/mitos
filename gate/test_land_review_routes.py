@@ -192,7 +192,7 @@ class ConsumerRoutes(unittest.TestCase):
         decision = self.cmd(GATE, "land", stdin=result.stdout)
         return SnapshotRun(reads, json.loads(result.stdout), json.loads(decision), result.stderr)
 
-    def compare(self, expected, legacy=False, mixed=False, wrong_hook_identity=False):
+    def compare(self, expected, legacy=False, mixed=False):
         self.serial += 1
         pulls = [self.pull]
         if mixed:
@@ -200,12 +200,6 @@ class ConsumerRoutes(unittest.TestCase):
         self.save_responses(pulls, mixed)
         log = self.root / "calls"
         log.write_text("")
-        if expected == "awaiting-replay":
-            before = self.git("cat-file", "--batch-all-objects", "--batch-check")
-            self.assertIn("merge-hold=awaiting-replay", self.cmd(ROOT / ".claude/hooks/pr-state.sh"))
-            self.assertEqual(self.git("cat-file", "--batch-all-objects", "--batch-check"), before)
-            self.assert_ledger_reads(log.read_text().splitlines(), False)
-            log.write_text("")
         result = self.read_snapshot()
         self.assert_ledger_reads(log.read_text().splitlines(), legacy)
         pin = result.decision.get("ordinary")
@@ -226,26 +220,6 @@ class ConsumerRoutes(unittest.TestCase):
             snapshot_note = next(note for note in result.snapshot["notes"] if note["pr"] == 7)
             self.assertTrue(expected in snapshot_note["unmet"] or
                             any(expected in line and "#7" in line for line in result.diagnostics.splitlines()), result)
-        log.write_text("")
-        (self.root / "final-reads").unlink(missing_ok=True)
-        overrides = {"LAND_RECEIPT_BOT_ID": "12345", "LAND_OWNER_APP_ID": "987", "LAND_OWNER_APP_SLUG": "other"}
-        with patch.dict(self.env, overrides if wrong_hook_identity else {}):
-            hook = self.cmd(ROOT / ".claude/hooks/pr-state.sh")
-        variable_reads = [s for s in log.read_text().splitlines() if "/actions/variables/" in s]
-        names = ["LAND_RECEIPT_BOT_ID", "LAND_OWNER_APP_ID", "LAND_OWNER_APP_SLUG"]
-        expected_reads = [] if expected == "review-route-unavailable" else [f"{PREFIX}/actions/variables/{n}" for n in names]
-        self.assertCountEqual(variable_reads, expected_reads)
-        self.assert_ledger_reads(log.read_text().splitlines(), legacy)
-        line = next(line for line in hook.splitlines() if line.startswith("open #7 "))
-        if expected == "ordinary-ready":
-            self.assertIn("provenance=ordinary-ready", line)
-            self.assertIn(f"owner-review #7 head {self.head}", hook)
-            self.assertNotIn("merge-ready #7", hook)
-            self.assertNotIn("gh api -X PUT", hook)
-        else:
-            self.assertIn(f"merge-hold={expected}", line)
-            self.assertNotIn("merge-ready #7", hook)
-            self.assertNotIn("owner-review #7 ", hook)
         return result
 
     def use_fixture_authority(self, originals):
@@ -402,7 +376,7 @@ class ConsumerRoutes(unittest.TestCase):
         for record, why in [(True, "adverse-fail-unresolved"), (False, "review-receipt-pending")]:
             with self.subTest(record=record):
                 self.add_fail_review(record)
-                self.compare(why, wrong_hook_identity=True)
+                self.compare(why)
                 self.assertIn(f"{PREFIX}/commits/{self.head}/statuses?per_page=100",
                               (self.root / "calls").read_text().splitlines())
 
@@ -628,7 +602,7 @@ class ConsumerRoutes(unittest.TestCase):
         api = self.review_source()
         receipts = ReviewReceipts(REPO, REPO_ID, BOT_USER["id"], api.get)
         self.capture_owner(api, receipts, f"/land {self.head} 22")
-        self.compare("creation-history-unavailable", wrong_hook_identity=True)
+        self.compare("creation-history-unavailable")
 
     def test_delayed_earlier_hold_survives_a_later_pass_and_owner_command(self):
         api = self.review_source()
@@ -720,10 +694,12 @@ class ConsumerRoutes(unittest.TestCase):
 
     def test_protected_neighbor_does_not_supply_the_ordinary_decision(self):
         self.compare("review-history-unavailable", legacy=True, mixed=True)
+        self.root.joinpath("calls").write_text("")
         hook = self.cmd(ROOT / ".claude/hooks/pr-state.sh")
-        self.assertIn("merge-hold=owner-label-recheck-required", next(
-            line for line in hook.splitlines() if line.startswith("open #8 ")))
-        self.assertNotIn("merge-ready #8", hook)
+        self.assert_ledger_reads(self.root.joinpath("calls").read_text().splitlines(), False)
+        self.assertIn("open #8 ", hook)
+        self.assertNotIn("owner-review #", hook)
+        self.assertNotIn("merge-hold=", hook)
 
     def test_protected_neighbor_preserves_its_owner_word_and_git_requirements(self):
         self.original_approval("/land")
@@ -871,7 +847,7 @@ class ConsumerRoutes(unittest.TestCase):
         self.original_approval("/land", review_id=22, second=40, opening_id=60, append=True)
         cancelled_by_owner = {"message": "The run was canceled by @example."}
 
-        def check_turn(conclusion, gate, front, action, reason, *, attempt=1, workflow="ci",
+        def check_turn(conclusion, gate, front, action, *, attempt=1, workflow="ci",
                        run_conclusion=None, sibling=None, run_pr=None, annotation_pages=((cancelled_by_owner,),)):
             status = "in_progress" if conclusion is None else "completed"
             with self.subTest(conclusion=conclusion, attempt=attempt, workflow=workflow, run_conclusion=run_conclusion,
@@ -909,40 +885,32 @@ class ConsumerRoutes(unittest.TestCase):
                 if action != "idle":
                     chosen_head = self.head if front == 8 else following["head"]["sha"]
                     self.assertEqual((decision["plan"]["pr"], decision["plan"]["head"]), (front, chosen_head))
-                log.write_text("")
-                hook = self.cmd(ROOT / ".claude/hooks/pr-state.sh")
-                self.assert_ledger_reads(log.read_text().splitlines(), False)
-                self.assertIn(f"owner-review #7 head {following['head']['sha']}", hook)
-                front_line = next(line for line in hook.splitlines() if line.startswith("open #8 "))
-                self.assertIn(("provenance=" if reason == "ordinary-ready" else "merge-hold=") + reason, front_line)
-                self.assertNotIn("merge-ready #", hook)
-
-        check_turn("success", "success", 8, "merge", "ordinary-ready")
-        check_turn(None, "pending", 8, "idle", "exact-head-ci-pending")
-        check_turn("failure", "failure", 7, "merge", "exact-head-ci-failed")
-        check_turn("cancelled", "cancelled", 8, "rerun", "exact-head-ci-cancelled")
-        check_turn("cancelled", "pending", 8, "idle", "exact-head-ci-pending", annotation_pages=None)
-        check_turn("cancelled", "pending", 8, "idle", "exact-head-ci-pending", annotation_pages=[])
-        check_turn("cancelled", "pending", 8, "idle", "exact-head-ci-pending", annotation_pages=[[{"message": None}]])
-        check_turn("cancelled", "failure", 7, "merge", "exact-head-ci-failed", annotation_pages=[[]])
-        check_turn("cancelled", "failure", 7, "merge", "exact-head-ci-failed",
+        check_turn("success", "success", 8, "merge")
+        check_turn(None, "pending", 8, "idle")
+        check_turn("failure", "failure", 7, "merge")
+        check_turn("cancelled", "cancelled", 8, "rerun")
+        check_turn("cancelled", "pending", 8, "idle", annotation_pages=None)
+        check_turn("cancelled", "pending", 8, "idle", annotation_pages=[])
+        check_turn("cancelled", "pending", 8, "idle", annotation_pages=[[{"message": None}]])
+        check_turn("cancelled", "failure", 7, "merge", annotation_pages=[[]])
+        check_turn("cancelled", "failure", 7, "merge",
                    annotation_pages=[[cancelled_by_owner], [{"message": "The job has exceeded the maximum execution time of 20m0s"}]])
-        check_turn("cancelled", "failure", 7, "merge", "exact-head-ci-failed", attempt=3)
-        check_turn("timed_out", "failure", 7, "merge", "exact-head-ci-failed")
-        check_turn("skipped", "skipped", 8, "idle", "exact-head-ci-skipped")
-        check_turn("failure", "pending", 8, "idle", "exact-head-ci-pending", workflow="record")
+        check_turn("cancelled", "failure", 7, "merge", attempt=3)
+        check_turn("timed_out", "failure", 7, "merge")
+        check_turn("skipped", "skipped", 8, "idle")
+        check_turn("failure", "pending", 8, "idle", workflow="record")
         failed = {"conclusion": "failure"}
         for gate in ("success", "skipped"):
-            check_turn(gate, "failure", 7, "merge", "exact-head-ci-failed", run_conclusion="failure", sibling=failed)
-        check_turn("skipped", "skipped", 8, "idle", "exact-head-ci-skipped", run_conclusion="failure")
+            check_turn(gate, "failure", 7, "merge", run_conclusion="failure", sibling=failed)
+        check_turn("skipped", "skipped", 8, "idle", run_conclusion="failure")
         for invalid in ({"id": None}, {"id": 0}, {"run_id": 701}, {"run_attempt": 2},
                         {"head_sha": following["head"]["sha"]}, {"status": "in_progress", "conclusion": None}):
-            check_turn("skipped", "pending", 8, "idle", "exact-head-ci-pending",
+            check_turn("skipped", "pending", 8, "idle",
                        run_conclusion="failure", sibling=failed | invalid)
         for wrong_pr in ({"number": 7}, {"base": {"ref": "main", "sha": self.head}}):
-            check_turn("skipped", "pending", 8, "idle", "exact-head-ci-pending",
+            check_turn("skipped", "pending", 8, "idle",
                        run_conclusion="failure", sibling=failed, run_pr=wrong_pr)
-        check_turn("failure", "pending", 8, "idle", "exact-head-ci-pending", run_conclusion="unknown")
+        check_turn("failure", "pending", 8, "idle", run_conclusion="unknown")
 
 
 if __name__ == "__main__":

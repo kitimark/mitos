@@ -147,11 +147,8 @@ requests across open PRs, the owner runs `.claude/scripts/land.sh queue`.
   outside agent and the updater push to an outside PR's branch. A round, a rebase or a fix on an
   outside PR goes to its outside agent, and starting that agent stays with the user (see Outside
   the repo). Claude work on that task goes in a new PR that the `claude` app opens.
-- For a protected PR, the hook checks its exact-head verdict (or a wording-only change with a
-  known author model), green gate, unanswered owner comments and structured provenance. It
-  can show an `owner-review #N head SHA` notice for a path the user keeps. It reads every
-  comment and review of a PR with source verdict events. A footer anywhere on the PR can
-  clear its unanswered display, so the owner still checks the comment routes in **Forge**.
+- The status hook displays exact-head gate results and owner comments. It does not check
+  provenance, choose a reviewer, or authorize landing. Review findings belong on the PR.
 - The owner checks the exact head, green gate and applicable protected/spec controls and merges
   Land requests manually on GitHub. Never enable auto-merge or post a merge command. For
   other PRs that `docs/process.md` allows a running PR owner to merge, that PR owner uses

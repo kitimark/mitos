@@ -52,7 +52,7 @@ The preview fetches GitHub data with GETs. It stores no accepted head, and a ran
 
 ## Read the PR-state hook
 
-The hook reports up to ten PRs. It can show `owner-review #N head SHA` or a reason that needs attention. The owner checks the full queue separately. On protected rows the hook still reads the Provenance record and applies the owner and spec controls. Its ordinary evidence reader can report `review-history-unavailable` while the separate queue displays a current owner command. The record workflow continues to capture PR-local evidence. [Consumer inventory](tasks/land-open-pr-queue.md#existing-consumers-and-retirement-boundary)
+The status hook lists up to ten PRs with GitHub check state, conflicts and owner comments. It does not decide which PRs can land. The standalone legacy snapshot and record capture remain separate from live `/land`.
 
 In a native GitHub stack, review and check each PR at its own head. Merging the bottom PR moves the next layer to `main`. To compare a reviewed head with the commit that landed, run the following with both commits available locally.
 
