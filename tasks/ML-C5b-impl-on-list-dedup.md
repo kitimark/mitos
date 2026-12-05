@@ -29,8 +29,10 @@ A follow-up can derive the embedded resolver copy from the source and check it f
 - Each affected independent refutation succeeds on its mutant and fails on clean code. Include the unchanged `assumes_pool_all_bindings` case.
 - The checks pass with the direct import under the merged [#656](https://github.com/kitimark/mitos/issues/656) policy, the locks match the base, and the builder attempt records the result.
 
-## Local evidence on 16a8ea8
+## Local evidence
 
 Lean checked equality for all input lists and reported only the three standard axioms. The temporary six-theorem comparison uses 15 proof-body lines (25 nonblank lines including theorem statements). In production, the change removes 15 proof-body lines and adds four, for a net reduction of 11. Two helper declarations also disappear. Across all three production Lean files the physical source diff is +8/−21.
 
-The unmodified import gate reports one violation for the explicit Impl import. The proposed ML-C5a row admits it in a disposable validation tree. The mutation runner has an independent full-file import policy in `Mutants.Lint.Kind.imports`. With the proposed row, 47 of 72 cases fail preparation on the explicit imports, 10 prepare and 15 receive an expected lint refusal. The six paired clean/mutant controls check ten refutation theorems directly with Lean.
+The pre-merge import gate at 16a8ea8 reported one violation for the explicit Impl import. The full pre-merge validation used a disposable tree with the proposed ML-C5a row. The mutation runner's independent full-file policy in `Mutants.Lint.Kind.imports` refused 47 of 72 cases at the wrong stage. All 10 impact mutants were refuted, and 15 cases received an expected lint refusal. The six paired clean/mutant controls checked ten refutation theorems directly with Lean. The kernel replay, six-kernel comparator, paranoid ToyRequire acceptance and 118 cheat runs passed.
+
+The review branch includes the merged [#884](https://github.com/kitimark/mitos/pull/884) at `1c6b677`. Its original resolver is byte-identical to the one used for the initial comparison. The remaining integration blocker is the mutation runner's independent import policy for edited Impl and Proofs modules.
