@@ -555,7 +555,7 @@ expect "an owner PR gets gate, provenance, comments and user-kept" \
   "open #45 head 9c9db92 ready labels=- assignees=- gate=success provenance=provenance-ready owner-unanswered=- user-kept=yes"
 expect "native eligibility with green gate names the head for owner review" "$(owner_review 45 "$H45")"
 expect "the hook points the owner to the read-only queue and manual merge" \
-  "Land queue: .claude/scripts/land.sh queue (read-only). The owner merges manually on GitHub."
+  "Land queue: .claude/scripts/land.sh queue (read-only)."
 expect "an old or negative verdict stays ineligible" "open #21 head 2222222 ready labels=- assignees=- gate=success provenance=provenance-incomplete"
 
 ready_reset

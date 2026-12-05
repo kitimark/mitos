@@ -15,6 +15,7 @@ import yaml
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import land
 
+NETWORK_GIT = land.network_git
 SOURCE = "spec/topic#15"
 
 
@@ -41,13 +42,13 @@ class OwnerCommand(unittest.TestCase):
         self.user = {"id": land.OWNER_ID, "login": "kitimark", "type": "User"}
         self.comment = {"body": "/land", "id": 16, "user": self.user, "performed_via_github_app": None,
                         "issue_url": land.API + "/issues/29", "created_at": created, "updated_at": created}
-        self.event = {"action": "created", "issue": {"number": 29, "pull_request": {"url": land.API + "/pulls/29"}},
+        self.event = {"action": "created", "issue": {"state":"open", "number": 29, "pull_request": {"url": land.API + "/pulls/29"}},
                       "repository": {"id": land.REPO_ID, "owner": self.user, "full_name": land.REPO},
                       "sender": self.user, "comment": self.comment.copy()}
         self.rows = [self.comment]
         self.buckets = ["pass"]
         self.cli = self.root / "gh"
-        self.cli.write_text("#!/bin/sh\ntest \"$*\" = 'pr checks 29 --repo kitimark/mitos --required --json name,bucket' || exit 90\ncat \"$CHECKS\"\n")
+        self.cli.write_text("#!/bin/sh\nif [ \"$1 $2\" = 'api graphql' ]; then cat \"$TRANSITIONS\"; exit; fi\ntest \"$*\" = 'pr checks 29 --repo kitimark/mitos --required --json name,bucket,state' || exit 90\ncat \"$CHECKS\"\n")
         self.cli.chmod(0o755)
         self.env = {"PATH": os.environ["PATH"], "GH_TOKEN": "offline-placeholder", "GITHUB_REPOSITORY": land.REPO,
                     "GITHUB_EVENT_NAME": "issue_comment", "GITHUB_REF": "refs/heads/main", "GITHUB_SHA": self.base,
@@ -66,6 +67,8 @@ class OwnerCommand(unittest.TestCase):
         self.conn.getresponse.return_value.read.return_value = json.dumps({"merged": True, "sha": "b"*40}).encode()
         os.environ["PATH"] = str(self.root) + ":" + os.environ["PATH"]
         os.environ["CHECKS"] = str(self.root / "checks")
+        os.environ["TRANSITIONS"] = str(self.root / "transitions")
+        self.transitions = {"nodes":[]}
         self.https = self.enterContext(patch.object(http.client, "HTTPSConnection", return_value=self.conn))
 
     def git(self, *args):
@@ -76,7 +79,8 @@ class OwnerCommand(unittest.TestCase):
 
     def invoke(self):
         (self.root / "event.json").write_text(json.dumps(self.event))
-        Path(os.environ["CHECKS"]).write_text(json.dumps([{"name":"gate", "bucket":b} for b in self.buckets]))
+        Path(os.environ["CHECKS"]).write_text(json.dumps([{"name":"gate", "bucket":"fail" if b == "approval" else b, "state":"ACTION_REQUIRED" if b == "approval" else "COMPLETED"} for b in self.buckets]))
+        Path(os.environ["TRANSITIONS"]).write_text(json.dumps({"data":{"repository":{"pullRequest":{"timelineItems":self.transitions}}}}))
         return land.main()
 
     def advance_main(self):
@@ -98,18 +102,18 @@ class OwnerCommand(unittest.TestCase):
         return subprocess.run(["git", local.git_dir, "-c", "protocol.file.allow=always", *args],
                               check=True, capture_output=True, text=True).stdout
 
-    def get(self, path, repository=land.REPO, *, latest=False):
-        self.calls.append(path)
+    def get(self, path, repository=land.REPO, *, pages=False):
+        self.calls.append((repository,path))
         head = self.tip(SOURCE)
-        if path == "activity?ref=refs%2Fheads%2Fspec%2Ftopic%2315&direction=desc&per_page=1" and latest:
+        if path == "activity?ref=refs%2Fheads%2Fspec%2Ftopic%2315&direction=desc&per_page=1":
             response = [{"ref": "refs/heads/" + SOURCE, "after": head, "timestamp": self.after}]
-        elif path.startswith("issues/29/comments?since="):
+        elif path.startswith("issues/29/comments?since=") and pages:
             response = self.rows
         elif path in ("git/ref/heads/main", "git/ref/heads/spec/topic%2315"):
             ref = "main" if path.endswith("/main") else SOURCE
             response = {"ref": "refs/heads/" + ref, "object": {"type":"commit", "sha":self.tip(ref)}}
         elif path == "pulls/29":
-            response = {"number":29, "state":"open", "base":{"ref":"main","repo":self.event["repository"],"sha":self.base},
+            response = {"number":29, "state":"open", "draft":False, "base":{"ref":"main","repo":self.event["repository"],"sha":self.base},
                         "head":{"ref":SOURCE,"repo":self.event["repository"],"sha":head},
                         "labels":[{"name":"spec-approved"}], "title":"Implement feature", "body":"Closes #25"}
         else:
@@ -127,8 +131,8 @@ class OwnerCommand(unittest.TestCase):
 
     def test_stale_source_replays_with_exact_lease_waits_for_new_ci_and_submits(self):
         self.advance_main()
-        self.buckets = ["pending"]
-        self.wait.side_effect = lambda _: Path(os.environ["CHECKS"]).write_text('[{"name":"gate","bucket":"pass"}]')
+        self.buckets = ["approval"]
+        self.wait.side_effect = lambda _: Path(os.environ["CHECKS"]).write_text('[{"name":"gate","bucket":"pass","state":"SUCCESS"}]')
         self.invoke()
         candidate = self.tip(SOURCE)
         self.assertNotEqual(candidate, self.head)
@@ -214,6 +218,8 @@ class OwnerCommand(unittest.TestCase):
             return data
         self.transform = fork
         self.invoke()
+        self.assertIn(("contributor/mitos", "git/ref/heads/spec/topic%2315"), self.calls)
+        self.assertTrue(any(repo == "contributor/mitos" and p.startswith("activity?") for repo,p in self.calls))
         self.assertEqual(len(self.requests), 1)
         self.assertFalse(self.pushes)
         self.advance_main()
@@ -226,11 +232,82 @@ class OwnerCommand(unittest.TestCase):
             self.invoke()
         self.assertEqual(len(self.requests), 1)
 
+    def test_event_and_visible_command(self):
+        for env in ({"GITHUB_ACTOR_ID":"99"}, {"GITHUB_REPOSITORY":"elsewhere/mitos"}):
+            with patch.dict(os.environ, env), self.assertRaises(land.Stop):
+                self.invoke()
+        with patch.dict(self.event["repository"], id=45), self.assertRaises(land.Stop):
+            self.invoke()
+        with patch.dict(self.event["issue"], state="closed"), self.assertRaises(land.Stop):
+            self.invoke()
+        with patch.object(self, "rows", []), self.assertRaises(land.Stop):
+            self.invoke()
+        self.transitions["nodes"] = [{"__typename":"BaseRefChangedEvent"}]
+        with self.assertRaisesRegex(land.Stop, "target or open state"):
+            self.invoke()
+        self.assertEqual((self.pushes,self.requests), ([],[]))
+
+    def test_source_identity_and_readback_at_submission(self):
+        for change in ("repo", "ref"):
+            def switched(_):
+                def alter(path, data):
+                    if change == "repo" and path == "pulls/29":
+                        data["head"]["repo"]["full_name"] = "different/mitos"
+                    if change == "ref" and path.startswith("git/ref/heads/spec/"):
+                        data["object"]["sha"] = self.base
+                    return data
+                self.transform = alter
+                return True
+            self.transform = lambda path, data: data
+            with patch.object(land, "green", switched), self.assertRaises(land.Stop):
+                self.invoke()
+        self.assertFalse(self.requests)
+
+    def test_absent_checks_keep_waiting_and_bad_receipt_stops(self):
+        self.buckets = []
+        with self.assertRaisesRegex(AssertionError, "unexpected wait"):
+            self.invoke()
+        self.assertFalse(self.requests)
+        self.buckets = ["pass"]
+        self.conn.getresponse.return_value.read.return_value = b'{"merged":true,"sha":"?"}'
+        with self.assertRaisesRegex(land.Stop, "receipt"):
+            self.invoke()
+        self.assertEqual(len(self.requests), 1)
+
+    def test_hold_after_replay_prevents_push(self):
+        self.advance_main()
+        original = land.git
+        def git(*args, **kwargs):
+            out = original(*args, **kwargs)
+            if "rebase" in args:
+                self.rows.append(dict(self.comment, id=30, body="/hold"))
+            return out
+        with patch.object(land, "git", git), self.assertRaisesRegex(land.Stop, "withdrew"):
+            self.invoke()
+        self.assertEqual((self.pushes,self.requests), ([],[]))
+
+    def test_conflict_keeps_source_unchanged(self):
+        (self.repo / "src.py").write_text("another change\n")
+        self.advance_main()
+        with self.assertRaises(RuntimeError):
+            self.invoke()
+        self.assertEqual(self.tip(SOURCE), self.head)
+        self.assertEqual((self.pushes,self.requests), ([],[]))
+
+    def test_push_credentials_confined_to_https(self):
+        with patch.object(subprocess, "run") as call:
+            NETWORK_GIT(Mock(git_dir="--git-dir=/tmp/example.git"), "fetch")
+        self.assertIn("http.followRedirects=false", call.call_args.args[0])
+        self.assertEqual(call.call_args.kwargs["env"]["GIT_ALLOW_PROTOCOL"], "https")
+
     def test_workflow(self):
         wf = yaml.load((land.ROOT / ".github/workflows/land-command.yml").read_text(), Loader=yaml.BaseLoader)
         self.assertEqual(wf["on"], {"issue_comment":{"types":["created"]}})
         job = wf["jobs"]["land"]
         self.assertEqual(job["concurrency"], {"group":"land-owner-commands", "queue":"max"})
+        for guard in ("github.actor_id == '31288625'", "github.run_attempt == 1", "github.ref == 'refs/heads/main'"):
+            self.assertIn(guard, job["if"])
+        self.assertEqual(job["permissions"], {"contents":"write","pull-requests":"read","issues":"read","actions":"read","checks":"read"})
         self.assertEqual(job["environment"], "trusted")
         self.assertEqual(job["steps"][0]["with"], {"ref":"${{ github.sha }}", "persist-credentials":"false"})
         self.assertEqual(job["steps"][1]["run"], "python3 -IB .github/scripts/land-command/land.py")
