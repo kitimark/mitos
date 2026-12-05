@@ -4,11 +4,13 @@ After independent review and the owner's manual merge of the workflow PR, Wasuta
 
 ## Run once
 
-1. In a clean clone of `kitimark/mitos`, create the fixture from current main. The file must be absent on main. Use the literal commit message, PR title, empty description and branch below. Leave the PR’s Development links empty. Wait for ordinary PR CI. The current-main fixture exercises a real rebase merge without a source push. To exercise a leased replay as well, start the fixture from a recent trusted ancestor of current main with identical `.github/workflows` contents. Use that commit in the `git switch` below and create the marker directory if needed. Keep the current main SHA as the arm’s base. After the replay, verify the published source SHA changed and its parent is that pinned main SHA.
+1. To exercise both a source update and fresh CI, create the one-file fixture from the previous trusted main commit. Its workflow tree must match current main. If the comparison below fails, wait for an ordinary main advance with unchanged workflows. Use a clean clone, leave the PR’s Development links empty and wait for ordinary PR CI.
 
    ```sh
+   set -e
    git fetch origin main
-   git switch -c land-smoke/native-once origin/main
+   git diff --exit-code origin/main^ origin/main -- .github/workflows
+   git switch -c land-smoke/native-once origin/main^
    mkdir -p labs/land-native
    printf 'Land native one-shot\n' > labs/land-native/positive.txt
    git add -- labs/land-native/positive.txt
@@ -30,7 +32,7 @@ After independent review and the owner's manual merge of the workflow PR, Wasuta
 
 3. Once the variable is set and the UTC second has passed, Wasutan posts one new comment containing exactly `/land` on that PR from the personal `kitimark` account. No terminal process is needed. Follow **Land one synthetic PR** in Actions. A run accepts one original owner command and one original workflow run for that PR, base and interval. A visible fresh `/hold` cancels before the final command read. GitHub lists can omit a deleted hold or a same-second edit. Account attribution cannot identify which person used a shared credential.
 
-4. If the source was behind the pinned main, Land replays the one allowed commit and pushes only to `land-smoke/native-once` with a lease on the armed head. A source push using `GITHUB_TOKEN` can produce an approval-required PR CI run. If GitHub offers **Approve workflows to run**, approve ordinary CI on the published head. Land waits up to 35 minutes for the latest exact-head CI run, its current gate job and its linked GitHub Actions check. [GitHub workflow trigger rules](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow#triggering-a-workflow-from-a-workflow)
+4. If the source was behind the pinned main, Land replays the one allowed commit and pushes only to `land-smoke/native-once` with a lease on the armed head. A source push using `GITHUB_TOKEN` can produce an approval-required PR CI run. If GitHub offers **Approve workflows to run**, approve ordinary CI on the published head. Land logs the old and published SHAs after Git reports a forced update and GitHub returns the exact new ref. Verify the published commit’s parent is the armed main SHA. On that published SHA, the latest CI run must show both `prove` and `gate` completed successfully in the same attempt. Land waits up to 35 minutes. [GitHub workflow trigger rules](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow#triggering-a-workflow-from-a-workflow)
 
 5. After success, verify the merge receipt in the run and delete the activation variable with `gh variable delete LAND_ONE_SHOT --repo kitimark/mitos`. The marker on main prevents a second use. Removing the variable prevents new eligible jobs. An already-started job uses its original values.
 

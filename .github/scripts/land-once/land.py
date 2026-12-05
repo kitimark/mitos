@@ -123,11 +123,15 @@ def command(arm):
     require(lands == [arm.comment], "original native command missing, superseded or duplicated")
 
 
+def expect_ref(ref, oid):
+    actual = get(f"git/ref/heads/{ref}")
+    require(actual["ref"] == f"refs/heads/{ref}" and actual["object"]["type"] == "commit"
+            and actual["object"]["sha"] == oid, "armed branch moved")
+
+
 def current(arm, head, previous=None):
-    for ref, oid in (("main", arm.base), (SOURCE, head)):
-        actual = get(f"git/ref/heads/{ref}")
-        require(actual["ref"] == f"refs/heads/{ref}" and actual["object"]["type"] == "commit"
-                and actual["object"]["sha"] == oid, "armed branch moved")
+    expect_ref("main", arm.base)
+    expect_ref(SOURCE, head)
     pr = get(f"pulls/{arm.pr}")
     require(pr["number"] == arm.pr and pr["state"] == "open" and pr["draft"] is False
             and pr["title"] == "Land native smoke" and pr["body"] in (None, "")
@@ -160,9 +164,9 @@ def fixture(local, parent, tip):
 def network_git(local, *args):
     env = {"PATH": os.environ["PATH"], "GH_TOKEN": os.environ["GH_TOKEN"], "GIT_CONFIG_NOSYSTEM": "1",
            "GIT_CONFIG_GLOBAL": os.devnull, "GIT_TERMINAL_PROMPT": "0", "GIT_ALLOW_PROTOCOL": "https"}
-    subprocess.run(["git", local.git_dir, "-c", "core.hooksPath=/dev/null", "-c", "http.followRedirects=false",
-                    "-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential", *args],
-                   env=env, stdin=subprocess.DEVNULL, check=True, timeout=120)
+    return subprocess.run(["git", local.git_dir, "-c", "core.hooksPath=/dev/null", "-c", "http.followRedirects=false",
+                           "-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential", *args],
+                          env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True, check=True, timeout=120).stdout
 
 
 def fetch(local):
@@ -172,8 +176,14 @@ def fetch(local):
 
 def publish(local, arm, candidate):
     ref = f"refs/heads/{SOURCE}"
-    network_git(local, "push", "--no-follow-tags", f"--force-with-lease={ref}:{arm.head}",
-                WEB + ".git", f"{candidate}:{ref}")
+    refspec = f"{candidate}:{ref}"
+    output = network_git(local, "push", "--porcelain", "--no-follow-tags", f"--force-with-lease={ref}:{arm.head}",
+                         WEB + ".git", refspec)
+    rows = [line.split("\t") for line in output.splitlines() if "\t" in line]
+    require(len(rows) == 1 and len(rows[0]) == 3 and rows[0][:2] == ["+", refspec],
+            "Git did not report a forced update to the armed source")
+    expect_ref(SOURCE, candidate)
+    print(f"Published {ref} from {arm.head} to {candidate} on base {arm.base}", flush=True)
 
 
 def green(arm, head):
@@ -194,17 +204,25 @@ def green(arm, head):
             and pr["head"]["ref"] == SOURCE and pr["base"]["ref"] == "main"
             and all(pr[s]["repo"]["id"] == REPO_ID for s in ("base", "head")), "wrong CI pull request")
     jobs = inventory(get(f"actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs?per_page=100"), "jobs")
-    job, = [j for j in jobs if j["name"] == "gate"]
-    url = f"{WEB}/actions/runs/{run['id']}/job/{job['id']}"
-    require(job["run_id"] == run["id"] and job["run_attempt"] == run["run_attempt"] and job["head_sha"] == head
-            and job["html_url"] == url and job["status"] == "completed" and job["conclusion"] == "success",
-            "required gate job is not green on this attempt")
+
+    def successful_job(name):
+        matches = [j for j in jobs if j["name"] == name]
+        require(len(matches) == 1, f"expected one {name} job")
+        job = matches[0]
+        url = f"{WEB}/actions/runs/{run['id']}/job/{job['id']}"
+        require(job["run_id"] == run["id"] and job["run_attempt"] == run["run_attempt"] and job["head_sha"] == head
+                and job["html_url"] == url and job["status"] == "completed" and job["conclusion"] == "success",
+                f"{name} did not succeed on this head and attempt")
+        return job
+
+    successful_job("prove")
+    job = successful_job("gate")
     match = re.fullmatch(re.escape(API + "/check-runs/") + r"([1-9][0-9]*)", job["check_run_url"])
     require(match, "invalid gate check URL")
     check = get(f"check-runs/{match[1]}")
     require(positive(check["id"]) and str(check["id"]) == match[1] and check["url"] == job["check_run_url"]
             and check["app"]["id"] == 15368 and check["check_suite"]["id"] == run["check_suite_id"]
-            and check["name"] == "gate" and check["head_sha"] == head and check["details_url"] == url
+            and check["name"] == "gate" and check["head_sha"] == head and check["details_url"] == job["html_url"]
             and check["status"] == "completed" and check["conclusion"] == "success", "wrong required check")
     return True
 
