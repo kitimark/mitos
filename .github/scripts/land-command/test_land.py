@@ -1,0 +1,240 @@
+import copy
+import http.client
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+import yaml
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import land
+
+SOURCE = "spec/topic#15"
+
+
+class OwnerCommand(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.repo = self.root / "origin"
+        land.git("init", "-q", "--template=", "-b", "main", self.repo)
+        self.git("commit", "-qm", "initial", "--allow-empty")
+        self.base = self.tip("main")
+        self.git("checkout", "-qb", SOURCE)
+        marker = self.repo / "src.py"
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.write_text("raise RuntimeError()\n")
+        self.git("add", ".")
+        self.git("commit", "-qm", "Implement feature")
+        self.head = self.tip(SOURCE)
+        self.git("checkout", "-q", "main")
+        now = datetime.now(timezone.utc)
+        self.after = (now - timedelta(minutes=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        created = (now - timedelta(minutes=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        self.user = {"id": land.OWNER_ID, "login": "kitimark", "type": "User"}
+        self.comment = {"body": "/land", "id": 16, "user": self.user, "performed_via_github_app": None,
+                        "issue_url": land.API + "/issues/29", "created_at": created, "updated_at": created}
+        self.event = {"action": "created", "issue": {"number": 29, "pull_request": {"url": land.API + "/pulls/29"}},
+                      "repository": {"id": land.REPO_ID, "owner": self.user, "full_name": land.REPO},
+                      "sender": self.user, "comment": self.comment.copy()}
+        self.rows = [self.comment]
+        self.buckets = ["pass"]
+        self.cli = self.root / "gh"
+        self.cli.write_text("#!/bin/sh\ntest \"$*\" = 'pr checks 29 --repo kitimark/mitos --required --json name,bucket' || exit 90\ncat \"$CHECKS\"\n")
+        self.cli.chmod(0o755)
+        self.env = {"PATH": os.environ["PATH"], "GH_TOKEN": "offline-placeholder", "GITHUB_REPOSITORY": land.REPO,
+                    "GITHUB_EVENT_NAME": "issue_comment", "GITHUB_REF": "refs/heads/main", "GITHUB_SHA": self.base,
+                    "GITHUB_RUN_ID": "121", "GITHUB_RUN_ATTEMPT": "1", "GITHUB_ACTOR": "kitimark",
+                    "GITHUB_ACTOR_ID": str(land.OWNER_ID), "GITHUB_EVENT_PATH": str(self.root / "event.json")}
+        self.calls, self.pushes, self.requests = [], [], []
+        self.before_push = None
+        self.transform = lambda route, response: response
+        self.enterContext(patch.dict(os.environ, self.env, clear=True))
+        self.enterContext(patch.object(land, "get", self.get))
+        self.enterContext(patch.object(land, "network_git", self.local_transport))
+        self.wait = self.enterContext(patch.object(land.time, "sleep", side_effect=AssertionError("unexpected wait")))
+        self.conn = Mock()
+        self.conn.request.side_effect = lambda method, path, **kw: self.requests.append((method, path, json.loads(kw["body"])))
+        self.conn.getresponse.return_value.status = 200
+        self.conn.getresponse.return_value.read.return_value = json.dumps({"merged": True, "sha": "b"*40}).encode()
+        os.environ["PATH"] = str(self.root) + ":" + os.environ["PATH"]
+        os.environ["CHECKS"] = str(self.root / "checks")
+        self.https = self.enterContext(patch.object(http.client, "HTTPSConnection", return_value=self.conn))
+
+    def git(self, *args):
+        return land.git("-C", self.repo, *args)
+
+    def tip(self, name):
+        return self.git("rev-parse", name)
+
+    def invoke(self):
+        (self.root / "event.json").write_text(json.dumps(self.event))
+        Path(os.environ["CHECKS"]).write_text(json.dumps([{"name":"gate", "bucket":b} for b in self.buckets]))
+        return land.main()
+
+    def advance_main(self):
+        (self.repo / "independent.txt").write_text("base advanced\n")
+        self.git("add", ".")
+        self.git("commit", "-qm", "base advance")
+        self.base = self.tip("main")
+
+    def local_transport(self, local, *args):
+        args = list(args)
+        if args[0] == "fetch":
+            self.git("update-ref", "refs/pull/29/head", self.tip(SOURCE))
+        pos = args.index(land.WEB + ".git")
+        args[pos] = str(self.repo)
+        if args[0] == "push":
+            self.pushes.append(tuple(args))
+            if self.before_push:
+                self.before_push(local, args[-1])
+        return subprocess.run(["git", local.git_dir, "-c", "protocol.file.allow=always", *args],
+                              check=True, capture_output=True, text=True).stdout
+
+    def get(self, path, repository=land.REPO, *, latest=False):
+        self.calls.append(path)
+        head = self.tip(SOURCE)
+        if path == "activity?ref=refs%2Fheads%2Fspec%2Ftopic%2315&direction=desc&per_page=1" and latest:
+            response = [{"ref": "refs/heads/" + SOURCE, "after": head, "timestamp": self.after}]
+        elif path.startswith("issues/29/comments?since="):
+            response = self.rows
+        elif path in ("git/ref/heads/main", "git/ref/heads/spec/topic%2315"):
+            ref = "main" if path.endswith("/main") else SOURCE
+            response = {"ref": "refs/heads/" + ref, "object": {"type":"commit", "sha":self.tip(ref)}}
+        elif path == "pulls/29":
+            response = {"number":29, "state":"open", "base":{"ref":"main","repo":self.event["repository"],"sha":self.base},
+                        "head":{"ref":SOURCE,"repo":self.event["repository"],"sha":head},
+                        "labels":[{"name":"spec-approved"}], "title":"Implement feature", "body":"Closes #25"}
+        else:
+            raise AssertionError("unexpected GET " + path)
+        return self.transform(path, copy.deepcopy(response))
+
+    def test_created_owner_comment_submits_one_exact_rebase_merge(self):
+        self.rows.insert(0, dict(self.comment, id=3, body="/hold"))
+        self.invoke()
+        self.assertEqual(self.requests, [("PUT", f"/repos/{land.REPO}/pulls/29/merge", {"sha": self.head, "merge_method": "rebase"})])
+        self.assertEqual(self.pushes, [])
+        self.https.assert_called_once_with("api.github.com", timeout=30)
+
+        self.assertEqual(self.tip("main"), self.base)
+
+    def test_stale_source_replays_with_exact_lease_waits_for_new_ci_and_submits(self):
+        self.advance_main()
+        self.buckets = ["pending"]
+        self.wait.side_effect = lambda _: Path(os.environ["CHECKS"]).write_text('[{"name":"gate","bucket":"pass"}]')
+        self.invoke()
+        candidate = self.tip(SOURCE)
+        self.assertNotEqual(candidate, self.head)
+        self.assertEqual(self.tip(candidate + "^"), self.base)
+        self.assertEqual(self.git("diff", "--name-only", self.base, candidate), "src.py")
+        self.assertEqual(len(self.pushes), 1)
+        self.assertIn(f"--force-with-lease=refs/heads/{SOURCE}:{self.head}", self.pushes[0])
+        self.assertEqual(self.pushes[0][-1], f"{candidate}:refs/heads/{SOURCE}")
+        self.assertEqual(self.requests[0][2], {"sha": candidate, "merge_method": "rebase"})
+        self.wait.assert_called_once()
+        self.assertEqual(self.tip("main"), self.base)
+
+    def test_foreign_push_wins_the_real_git_lease(self):
+        self.advance_main()
+        self.before_push = lambda *_: self.git("update-ref", f"refs/heads/{SOURCE}", self.base, self.head)
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.invoke()
+        self.assertEqual(self.requests, [])
+        self.assertEqual(self.tip(SOURCE), self.base)
+
+    def test_concurrent_identical_publication_is_not_our_update(self):
+        self.advance_main()
+        def publish_first(local, refspec):
+            subprocess.run(["git", local.git_dir, "push", "--force", str(self.repo), refspec], check=True, capture_output=True)
+        self.before_push = publish_first
+        with self.assertRaisesRegex(land.Stop, "forced update"):
+            self.invoke()
+        self.assertEqual(self.tip(SOURCE), self.pushes[0][-1].split(":")[0])
+        self.assertEqual(self.requests, [])
+
+    def test_owner_command_ref_and_candidate_boundaries(self):
+        for field, value in (("body", "/LAND"), ("user", dict(self.user, id=10)), ("updated_at",self.after),
+                             ("performed_via_github_app", {"id":7})):
+            with patch.dict(self.event["comment"], {field:value}), self.assertRaises(land.Stop):
+                self.invoke()
+        with patch.dict(os.environ, GITHUB_RUN_ATTEMPT="2"), self.assertRaises(land.Stop):
+            self.invoke()
+        for field, value in (("ref","other"), ("after",self.base), ("timestamp",self.comment["created_at"])):
+            self.transform = lambda path, data: [dict(data[0], **{field:value})] if path.startswith("activity?") else data
+            with self.assertRaises(land.Stop):
+                self.invoke()
+        for side, field, value in (("head","ref","main"), ("base","ref","other"), ("base","repo",{"id":1})):
+            def change(path, data):
+                if path == "pulls/29":
+                    data[side][field] = value
+                return data
+            self.transform = change
+            with self.assertRaises(land.Stop):
+                self.invoke()
+        self.assertEqual((self.requests,self.pushes), ([],[]))
+
+    def test_later_hold_or_command_stops_final_submission(self):
+        for body in ("/hold","/land"):
+            with patch.object(land, "green", side_effect=lambda _: self.rows.append(dict(self.comment,id=17,body=body)) or True):
+                with self.assertRaises(land.Stop):
+                    self.invoke()
+            self.rows.pop()
+        self.assertEqual(self.requests, [])
+
+    def test_failed_checks_and_base_movement_stop(self):
+        self.buckets = ["fail"]
+        with self.assertRaises(land.Stop):
+            self.invoke()
+        with patch.object(land, "green", side_effect=lambda _: self.advance_main() or True), self.assertRaises(land.Stop):
+            self.invoke()
+        self.assertEqual(self.requests, [])
+
+    def test_ambiguous_or_refused_submission_is_never_retried(self):
+        self.conn.getresponse.side_effect = http.client.RemoteDisconnected()
+        with self.assertRaisesRegex(land.Stop, "outcome unknown"):
+            self.invoke()
+        self.assertEqual(len(self.requests), 1)
+        self.conn.getresponse.side_effect = None
+        self.conn.getresponse.return_value.status = 403
+        with self.assertRaisesRegex(land.Stop, "HTTP 403"):
+            self.invoke()
+        self.assertEqual(len(self.requests), 2)
+
+    def test_current_fork_merges_and_behind_fork_push_targets_its_own_repo(self):
+        def fork(path, data):
+            if path == "pulls/29":
+                data["head"]["repo"] = {"id": 94, "full_name": "contributor/mitos"}
+            return data
+        self.transform = fork
+        self.invoke()
+        self.assertEqual(len(self.requests), 1)
+        self.assertFalse(self.pushes)
+        self.advance_main()
+        def transport(local, *args):
+            if args[0] == "push":
+                self.assertIn("https://github.com/contributor/mitos.git", args)
+                raise subprocess.CalledProcessError(128, "git push")
+            return self.local_transport(local, *args)
+        with patch.object(land, "network_git", transport), self.assertRaises(subprocess.CalledProcessError):
+            self.invoke()
+        self.assertEqual(len(self.requests), 1)
+
+    def test_workflow(self):
+        wf = yaml.load((land.ROOT / ".github/workflows/land-command.yml").read_text(), Loader=yaml.BaseLoader)
+        self.assertEqual(wf["on"], {"issue_comment":{"types":["created"]}})
+        job = wf["jobs"]["land"]
+        self.assertEqual(job["concurrency"], {"group":"land-owner-commands", "queue":"max"})
+        self.assertEqual(job["environment"], "trusted")
+        self.assertEqual(job["steps"][0]["with"], {"ref":"${{ github.sha }}", "persist-credentials":"false"})
+        self.assertEqual(job["steps"][1]["run"], "python3 -IB .github/scripts/land-command/land.py")
+
+
+if __name__ == "__main__":
+    unittest.main()

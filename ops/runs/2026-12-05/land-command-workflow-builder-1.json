@@ -1,0 +1,1 @@
+{"task":"land-command-workflow","role":"builder","model":"gpt-6.2-astra","attempt":1,"iterations":1,"wall_min":8,"tokens":null,"errors_by_kind":{},"lint_hits":[],"escalations":[],"outcome":"in-review","note":"Replaced the armed fixture path with fresh owner commands and the ordinary protected GitHub merge."}
