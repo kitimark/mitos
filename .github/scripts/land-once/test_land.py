@@ -452,7 +452,8 @@ class OneShot(unittest.TestCase):
         self.assertEqual(workflow["on"], {"issue_comment": {"types": ["created"]}})
         job = workflow["jobs"]["land"]
         for condition in ("github.repository_id == '1448527965'", "github.ref == 'refs/heads/main'", "github.run_attempt == 1",
-                          "github.actor_id == '31288625'", "fromJSON(vars.LAND_ONE_SHOT).pr == github.event.issue.number",
+                          "github.actor_id == '31288625'", "github.event.comment.body == '/land'",
+                          "vars.LAND_ONE_SHOT != ''", "fromJSON(vars.LAND_ONE_SHOT).pr == github.event.issue.number",
                           "fromJSON(vars.LAND_ONE_SHOT).base == github.sha"):
             self.assertIn(condition, job["if"])
         self.assertEqual(job["environment"], "trusted")
@@ -460,6 +461,7 @@ class OneShot(unittest.TestCase):
         self.assertEqual(job["permissions"], {"contents":"write", "pull-requests":"read","issues":"read","actions":"read","checks":"read"})
         checkout, run = job["steps"]
         self.assertEqual(checkout["with"], {"ref":"${{ github.sha }}", "persist-credentials":"false"})
+        self.assertEqual(run["env"], {"LAND_ONE_SHOT": "${{ vars.LAND_ONE_SHOT }}", "GH_TOKEN": "${{ github.token }}"})
         self.assertEqual(run["run"], "python3 -IB .github/scripts/land-once/land.py")
 
 
