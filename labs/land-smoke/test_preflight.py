@@ -1,7 +1,6 @@
 import contextlib
 import io
 import json
-import os
 import shutil
 import subprocess
 import sys
@@ -44,6 +43,8 @@ class Github:
         self.check = {"name": "gate", "id": 52, "app": {"id": 15368}, "head_sha": pins.head, "check_suite": {"id": 53},
                       "status": "completed", "conclusion": "success", "details_url": self.job_url}
         self.checks = [self.check]
+        self.prs = [self.pr]
+        self.rules = [self.rule]
         self.run = {"id": 51, "run_attempt": 2, "event": "pull_request", "path": ".github/workflows/ci.yml",
                     "repository": self.repo, "head_repository": self.repo, "head_sha": pins.head, "head_branch": smoke.TOPIC,
                     "check_suite_id": 53, "pull_requests": [dict(number=pins.pr, **sides)],
@@ -66,13 +67,13 @@ class Github:
         if route == "":
             result = self.repo
         elif route == "rules/branches/main":
-            result = [self.rule]
+            result = self.rules
         elif route == "rulesets/42":
             result = self.detail
         elif route == "rules/branches/land-smoke%2Fpositive-once":
             result = []
         elif route == "pulls?state=open&base=main&head=kitimark:land-smoke%2Fpositive-once&per_page=2":
-            result = [self.pr]
+            result = self.prs
         elif route in ("git/ref/heads/main", f"git/ref/heads/{smoke.TOPIC}"):
             ref = route.removeprefix("git/ref/")
             sha = self.main if ref == "heads/main" else self.topic
@@ -112,7 +113,7 @@ class ArmTests(unittest.TestCase):
         self.pins = smoke.Pins(17, self.head, self.base)
         self.api = Github(self.pins)
         self.enterContext(patch.object(smoke, "read", self.api.read))
-        self.enterContext(patch.object(smoke, "fetch", self.fetch_local_refs))
+        self.enterContext(patch.object(smoke, "ROOT", self.repo))
         self.enterContext(contextlib.redirect_stderr(io.StringIO()))
 
     def git(self, *args):
@@ -122,11 +123,6 @@ class ArmTests(unittest.TestCase):
         self.git("add", ".")
         self.git("commit", "-qm", title, *options)
         return self.git("rev-parse", "HEAD")
-
-    def fetch_local_refs(self, directory):
-        subprocess.run(["git", "--git-dir", directory, "fetch", "--quiet", "--no-tags", self.repo,
-                        "refs/heads/main:refs/heads/main", f"refs/heads/{smoke.TOPIC}:refs/heads/{smoke.TOPIC}"],
-                       check=True)
 
     def arm(self):
         return run_cli("arm", str(self.pins.pr), self.pins.head, self.pins.base)
@@ -174,6 +170,8 @@ class ArmTests(unittest.TestCase):
         for field, value in (("number", 804), ("draft", True), ("state", "closed"),
                              ("base", dict(self.api.pr["base"], ref="other")),
                              ("base", dict(self.api.pr["base"], sha=self.head)),
+                             ("head", dict(self.api.pr["head"], ref="other")),
+                             ("head", dict(self.api.pr["head"], sha=self.base)),
                              ("head", dict(self.api.pr["head"], repo={"id": 1, "full_name": "other/repo"}))):
             with self.subTest(field=field), patch.dict(self.api.pr, {field: value}), self.assertRaises(SystemExit):
                 self.arm()
@@ -192,10 +190,18 @@ class ArmTests(unittest.TestCase):
             self.arm()
         self.assertEqual(self.api.command_reads, 1)
 
+    def test_missing_local_object_stops_before_command(self):
+        with self.assertRaises(smoke.GitError):
+            smoke.replay(smoke.Pins(17, "c" * 40, self.base))
+        self.assertEqual(self.api.command_reads, 0)
+
     def test_check_must_match_run_attempt_pr_base_and_candidate(self):
         for evidence, field, value in ((self.api.check, "head_sha", self.base), (self.api.check, "app", {"id": 1}),
                     (self.api.check, "check_suite", {"id": 900}), (self.api.run, "head_branch", "other"),
-                    (self.api.run, "pull_requests", []), (self.api.job, "run_attempt", 1),
+                    (self.api.run, "path", ".github/workflows/other.yml"), (self.api.run, "event", "push"),
+                    (self.api.run["pull_requests"][0], "number", 41), (self.api.job, "run_id", 11),
+                    (self.api.job, "head_sha", self.base), (self.api.job, "conclusion", "failure"),
+                    (self.api.check, "details_url", "other"), (self.api.run, "pull_requests", []), (self.api.job, "run_attempt", 1),
                     (self.api.job, "id", 91), (self.api.run["pull_requests"][0]["base"], "sha", self.head)):
             with self.subTest(field=field), patch.dict(evidence, {field: value}), self.assertRaises(smoke.Stop):
                 smoke.gate(self.pins, self.head)
@@ -206,13 +212,17 @@ class ArmTests(unittest.TestCase):
             status = "queued" if state is None else "completed"
             with patch.dict(self.api.check, conclusion=state, status=status), patch.dict(self.api.job, conclusion=state, status=status):
                 self.assertNotEqual(smoke.gate(self.pins, self.head)["state"], "success")
+        with patch.dict(self.api.run, status="in_progress"):
+            self.assertEqual(smoke.gate(self.pins, self.head)["state"], "pending")
         self.api.checks.clear()
         with self.assertRaises(SystemExit):
             self.arm()
 
     def test_unreadable_edited_duplicate_future_or_misrouted_command(self):
         fence = datetime.now(timezone.utc)
-        for changes in ({"id": False}, {"user": {}}, {"user": {"id": True}}, {"performed_via_github_app": {}},
+        for changes in ({"id": False}, {"user": {}}, {"user": {"id": True}},
+                        {"user": {"id": smoke.OWNER_ID, "login": "other", "type": "User"}},
+                        {"user": {"id": smoke.OWNER_ID, "login": "kitimark", "type": "Bot"}}, {"performed_via_github_app": {}},
                         {"created_at": date(fence + timedelta(minutes=4))}, {"issue_url": "another PR"},
                         {"body": None}, {"updated_at": date(fence - timedelta(hours=1))}):
             self.api.rows = lambda fresh: [dict(self.api.comment(fresh, "/land"), **changes)]
@@ -221,6 +231,32 @@ class ArmTests(unittest.TestCase):
         self.api.rows = lambda fresh: [self.api.comment(fresh, "/land", n) for n in (20, 21)]
         with self.assertRaises(smoke.Stop):
             smoke.commands(self.pins, fence)
+
+    def test_incomplete_read_and_nonunique_evidence(self):
+        for collection, invoke in ((self.api.prs, lambda: smoke.current(self.pins)),
+                                   (self.api.rules, smoke.policy), (self.api.checks, lambda: smoke.gate(self.pins, self.head))):
+            collection.append(collection[0])
+            with self.assertRaises(smoke.Stop):
+                invoke()
+            collection.pop()
+        del self.api.detail["bypass_actors"]
+        with self.assertRaisesRegex(smoke.Stop, "hidden"):
+            smoke.policy()
+
+    def test_future_and_duplicate_comment_ids(self):
+        fence = datetime.now(timezone.utc)
+        cases = [lambda fresh: [self.api.comment(fresh + timedelta(seconds=90), "/land")],
+                 lambda fresh: [self.api.comment(fresh, "/land"), self.api.comment(fresh, "text")],
+                 lambda fresh: [self.api.comment(fresh, "/land", 0)]]
+        for rows in cases:
+            with patch.object(self.api, "rows", rows), self.assertRaises(smoke.Stop):
+                smoke.commands(self.pins, fence)
+
+    def test_withdrawal_stops_even_if_land_visible(self):
+        self.api.rows = lambda fresh: [self.api.comment(fresh, "/hold", 75), self.api.comment(fresh, "/land")]
+        with self.assertRaises(SystemExit):
+            self.arm()
+        self.assertFalse(any("/check-runs?" in path for path in self.api.calls))
 
     def test_real_rebase_on_updated_main_stays_local(self):
         self.git("checkout", "-q", "main")
@@ -253,6 +289,102 @@ class ArmTests(unittest.TestCase):
                     smoke.replay(smoke.Pins(17, altered, self.base))
         self.assertEqual(self.api.command_reads, 0)
 
+    def test_two_commits_with_valid_final_tree(self):
+        self.git("reset", "--hard", self.base)
+        self.marker.write_text("intermediate\n")
+        self.commit("first change")
+        self.marker.write_text(smoke.PAYLOAD)
+        head = self.commit("final allowed contents")
+        with self.assertRaisesRegex(smoke.Stop, "one linear"), patch.object(smoke.LocalGit, "rebase", side_effect=AssertionError):
+            smoke.replay(smoke.Pins(17, head, self.base))
+
+    def test_marker_already_present_or_tool_drift(self):
+        self.marker.write_text("existing\n")
+        base = self.commit("existing marker")
+        self.marker.write_text(smoke.PAYLOAD)
+        head = self.commit("overwrite existing marker")
+        with self.assertRaisesRegex(smoke.Stop, "already exists"):
+            smoke.replay(smoke.Pins(17, head, base))
+        (self.repo / "gate/land_local_git.py").write_text("different tool version\n")
+        with self.assertRaisesRegex(smoke.Stop, "reviewed preflight"):
+            smoke.replay(self.pins)
+
+    def test_replayed_tree_is_revalidated_even_with_right_parent(self):
+        (self.repo / "extra.txt").write_text("unapproved\n")
+        wrong = self.commit("extra data", "--amend")
+        with patch.object(smoke.LocalGit, "rebase", return_value=wrong), self.assertRaisesRegex(smoke.Stop, "unapproved"):
+            smoke.replay(self.pins)
+
+    def test_invalid_pins_and_unreadable_collections(self):
+        for pins in (smoke.Pins(0, self.head, self.base), smoke.Pins(17, self.head, "short"),
+                     smoke.Pins(17, "0" * 40, self.base)):
+            with self.assertRaisesRegex(smoke.Stop, "invalid pins"):
+                smoke.current(pins)
+        self.assertEqual(self.api.calls, [])
+        def malformed_source(path):
+            return {} if path.startswith("rules/branches/land-smoke") else self.api.read(path)[0]
+        with patch.object(smoke, "get", malformed_source), self.assertRaisesRegex(smoke.Stop, "source rules"):
+            smoke.policy()
+        with patch.object(self.api, "rows", return_value={}), self.assertRaisesRegex(smoke.Stop, "comment observation"):
+            smoke.commands(self.pins, datetime.now(timezone.utc))
+
+    def test_ambiguous_merge_base_stops_before_replay(self):
+        real_git = smoke.git
+        def ambiguous(*args, **kwargs):
+            if "merge-base" in args:
+                return self.base + "\n" + self.head
+            return real_git(*args, **kwargs)
+        with patch.object(smoke, "git", ambiguous), self.assertRaisesRegex(smoke.Stop, "ambiguous merge base"):
+            smoke.replay(self.pins)
+
+    def test_regressed_final_server_time_and_expiry_after_ci(self):
+        def regressed(route):
+            data, observed = self.api.read(route)
+            if "/comments?" in route and self.api.command_reads == 2:
+                observed -= timedelta(seconds=1)
+            return data, observed
+        with patch.object(smoke, "read", regressed), self.assertRaisesRegex(smoke.Stop, "regressed"):
+            smoke.preflight(self.pins)
+        with patch.object(smoke.time, "monotonic", side_effect=[0, 0, 601]), self.assertRaisesRegex(smoke.Stop, "expired"):
+            smoke.preflight(self.pins)
+
+    def test_skewed_clock_and_future_activation(self):
+        def skew(route):
+            data, observed = self.api.read(route)
+            return data, observed - timedelta(seconds=60)
+        with patch.object(smoke, "read", skew), self.assertRaisesRegex(smoke.Stop, "clocks"):
+            smoke.preflight(self.pins)
+        started = datetime.now(timezone.utc)
+        report = self.arm()
+        self.assertGreater(datetime.fromisoformat(report["after"]), started + timedelta(seconds=5))
+
+    def test_rule_change_during_ci_stops_report(self):
+        def change_rule(route):
+            response = self.api.read(route)
+            if "/jobs?" in route:
+                self.api.rule["parameters"]["strict_required_status_checks_policy"] = False
+            return response
+        with patch.object(smoke, "read", change_rule), self.assertRaisesRegex(smoke.Stop, "strict"):
+            smoke.preflight(self.pins)
+
+    def test_rule_evidence_must_agree_with_arm(self):
+        def source_rules(route):
+            data, observed = self.api.read(route)
+            if route.startswith("rules/branches/land-smoke") and self.api.command_reads:
+                data = [{"type": "update"}]
+            return data, observed
+        with patch.object(smoke, "read", source_rules), self.assertRaisesRegex(smoke.Stop, "rules changed"):
+            smoke.preflight(self.pins)
+
+    def test_local_object_directory_must_be_one_absolute_path(self):
+        real_git = smoke.git
+        def ambiguous(*args, **kwargs):
+            if "--git-path" in args:
+                return str(self.repo) + "\n" + str(self.repo / ".git" / "objects")
+            return real_git(*args, **kwargs)
+        with patch.object(smoke, "git", ambiguous), self.assertRaisesRegex(smoke.Stop, "object path"):
+            smoke.replay(self.pins)
+
     def test_rules_refuse_changed_required_gate_and_bypass(self):
         for obj, change in ((self.api.repo, {"allow_merge_commit": True}), (self.api.repo, {"id": 2}),
                             (self.api.detail, {"bypass_actors": [{}]}), (self.api.detail, {"enforcement": "evaluate"}),
@@ -264,10 +396,10 @@ class ArmTests(unittest.TestCase):
 
 class TransportTests(unittest.TestCase):
     def test_get_requires_a_complete_successful_read(self):
-        for code, status, link in ((0, 200, ""), (0, 200, 'Link: <next>; rel="next"\n'), (1, 403, "")):
+        for code, status, link in ((0, 200, ""), (0, 200, 'Link: <next>; rel="next"\n'), (1, 200, ""), (0, 403, "")):
             reply = subprocess.CompletedProcess([], code, stdout=f"HTTP/2.0 {status} OK\nDate: Sat, 05 Dec 2026 08:00:00 GMT\n{link}\n[]")
             with patch.object(subprocess, "run", return_value=reply) as call:
-                if not code and not link:
+                if not code and status == 200 and not link:
                     self.assertEqual(smoke.read("rules/branches/main")[0], [])
                 else:
                     with self.assertRaises(smoke.Stop):
@@ -275,16 +407,6 @@ class TransportTests(unittest.TestCase):
                 args = call.call_args.args[0]
                 self.assertEqual(args[:7], ["gh", "api", "--hostname", "github.com", "--method", "GET", "--include"])
                 self.assertEqual(args[-1], "repos/kitimark/mitos/rules/branches/main")
-
-    def test_fetch_has_only_two_fixed_public_refs_and_no_inherited_credentials(self):
-        with patch.dict(os.environ, {"GH_TOKEN": "test-only"}), patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0)) as call:
-            smoke.fetch(Path("temp.git"))
-        args = call.call_args.args[0]
-        self.assertEqual(args[-3:], ["https://github.com/kitimark/mitos.git", "refs/heads/main:refs/heads/main",
-                                    f"refs/heads/{smoke.TOPIC}:refs/heads/{smoke.TOPIC}"])
-        self.assertIn("fetch", args)
-        self.assertNotIn("GH_TOKEN", call.call_args.kwargs["env"])
-
 
 if __name__ == "__main__":
     unittest.main()

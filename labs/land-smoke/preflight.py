@@ -1,6 +1,5 @@
 import argparse
 import json
-import os
 import subprocess
 import sys
 import tempfile
@@ -71,8 +70,8 @@ def policy():
             "main must require the strict GitHub Actions gate")
     detail = get(f"rulesets/{rule['ruleset_id']}")
     require(detail["id"] == rule["ruleset_id"] and detail["enforcement"] == "active" and detail["source"] == REPO
-            and detail["source_type"] == "Repository" and detail["bypass_actors"] == [],
-            "could not confirm the active repository ruleset and its empty bypass list")
+            and detail["source_type"] == "Repository" and detail.get("bypass_actors") == [],
+            "active ruleset or empty bypass list unconfirmed (bypass actors can be hidden for this reader)")
     others = get("rules/branches/" + quote(TOPIC, safe=""))
     require(isinstance(others, list), "unreadable source rules")
     return {"repository": REPO, "main_ruleset": detail["id"], "required_check": GATE,
@@ -103,17 +102,6 @@ def current(pins):
             "a pinned ref moved")
 
 
-def fetch(directory):
-    args = ["git", "--git-dir", str(directory), "-c", "core.hooksPath=/dev/null",
-            "-c", "http.followRedirects=false", "-c", "credential.helper=", "-c", "fetch.fsckObjects=true",
-            "fetch", "--no-tags", "--no-recurse-submodules", "https://github.com/kitimark/mitos.git",
-            "refs/heads/main:refs/heads/main", f"refs/heads/{TOPIC}:refs/heads/{TOPIC}"]
-    env = {"PATH": os.environ["PATH"], "LC_ALL": "C", "GIT_ALLOW_PROTOCOL": "https", "GIT_TERMINAL_PROMPT": "0",
-           "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull}
-    result = subprocess.run(args, env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=120)
-    require(result.returncode == 0, "could not fetch the two public refs into temporary storage")
-
-
 def fixture(local, parent, head):
     d = local.git_dir
     require(git(d, "rev-list", "--parents", "-1", head) == f"{head} {parent}", "expected one linear fixture commit")
@@ -132,9 +120,10 @@ def replay(pins):
     with tempfile.TemporaryDirectory(prefix="mitos-land-smoke-") as tmp:
         directory = Path(tmp) / "objects.git"
         git("init", "--bare", "--quiet", "--template=", directory)
-        fetch(directory)
+        objects = git("-C", ROOT, "rev-parse", "--path-format=absolute", "--git-path", "objects")
+        require("\n" not in objects and Path(objects).is_absolute(), "unusable local Git object path")
+        (directory / "objects/info/alternates").write_text(objects + "\n")
         local = LocalGit(directory)
-        require((local.tip("main"), local.tip(TOPIC)) == (pins.base, pins.head), "fetched refs differ from pins")
         fork = git(local.git_dir, "merge-base", "--all", pins.base, pins.head)
         require(valid_commit_id(fork), "ambiguous merge base")
         fixture(local, fork, pins.head)
@@ -236,6 +225,7 @@ def preflight(pins):
         if found:
             current(pins)
             evidence = gate(pins, candidate)
+            require(policy() == protection, "rules changed during this observation")
             current(pins)
             final, observed = commands(pins, fence)
             require(final == found and observed >= first_read, "final command observation changed or regressed")
