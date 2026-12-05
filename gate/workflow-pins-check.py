@@ -158,6 +158,9 @@ with tempfile.TemporaryDirectory(prefix='workflow-pins-') as scratch:
         ('consumer', 'LAND_PUSH_TOKEN:', 'GH_APP_TOKEN:'),
         ('checkout', 'persist-credentials: false', 'persist-credentials: true'),
         ('root-env', 'permissions: {}', 'env:\n  INPUT_PERMISSION_ADMINISTRATION: write\npermissions: {}'),
+        ('issue-read-only', '      issues: write', '      issues: read'),
+        ('issue-write-outside-job', 'permissions: {}', 'permissions:\n  issues: write'),
+        ('issue-write-on-app', 'permission-contents: write', 'permission-contents: write\n          permission-issues: write'),
         ('merge-identity', 'GH_TOKEN: ${{ github.token }}\n        run: python3 -IB .github/scripts/land-command/land.py merge',
          'GH_TOKEN: ${{ steps.app.outputs.token }}\n        run: python3 -IB .github/scripts/land-command/land.py merge'),
     ]:
