@@ -29,7 +29,26 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Land the requested PR
+      - name: Prepare the candidate
+        id: prepare
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 -IB .github/scripts/land-command/land.py
+        run: python3 -IB .github/scripts/land-command/land.py prepare
+      - name: Mint the Mitos source-push token
+        id: app
+        if: steps.prepare.outputs.push == 'true'
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510
+        with:
+          app-id: ${{ vars.PR_UPDATER_APP_ID }}
+          private-key: ${{ secrets.PR_UPDATER_APP_KEY }}
+          permission-contents: write
+      - name: Publish the leased source
+        if: steps.prepare.outputs.push == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LAND_PUSH_TOKEN: ${{ steps.app.outputs.token }}
+        run: python3 -IB .github/scripts/land-command/land.py publish
+      - name: Wait for required checks and land
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -IB .github/scripts/land-command/land.py merge
