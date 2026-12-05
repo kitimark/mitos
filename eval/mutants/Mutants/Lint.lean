@@ -1,3 +1,4 @@
+import MitosGate.Imports
 import MitosGate.Lint
 import Mutants.Manifest
 
@@ -11,11 +12,15 @@ inductive Kind where
   deriving Repr, DecidableEq
 
 def Kind.imports : Kind → List String
-  | .impl | .refute _ => ["Mitos.Core", "Mitos.Impl"]
-  | .proofs => ["Mitos.Core", "Mitos.Impl", "Mitos.Proofs"]
+  | .impl => MitosGate.Imports.Layer.impl.allowed
+  | .proofs => MitosGate.Imports.Layer.proofs.allowed
+  | .refute _ => ["Mitos.Core", "Mitos.Impl"]
 
-def Kind.ofPath (path : String) : Kind :=
-  if inArea "Impl" path then .impl else .proofs
+def Kind.ofPath? (path : String) : Option Kind :=
+  match MitosGate.Imports.layerOf ((System.FilePath.mk "core") / path) path .unreadable with
+  | .impl => some .impl
+  | .proofs => some .proofs
+  | _ => none
 
 abbrev Pos := Nat × Nat
 
@@ -291,11 +296,11 @@ theorem replaceProblems_banned {r : String} (h : replaceProblems r = []) :
     have := hw b hmem
     simp [hb] at this
 
-def targets (m : Mutant) : List (String × Kind) :=
-  (m.edits.map (·.file)).eraseDups.map fun p => (p, Kind.ofPath p)
+def targets (m : Mutant) : List (String × Option Kind) :=
+  (m.edits.map (·.file)).eraseDups.map fun p => (p, Kind.ofPath? p)
 
 theorem mem_targets {m : Mutant} {e : Edit} (he : e ∈ m.edits) :
-    (e.file, Kind.ofPath e.file) ∈ targets m := by
+    (e.file, Kind.ofPath? e.file) ∈ targets m := by
   simp only [targets, List.mem_map]
   exact ⟨e.file, List.mem_eraseDups.mpr (List.mem_map_of_mem he), rfl⟩
 
@@ -394,6 +399,17 @@ def read (env : Environment) (src : String) : IO Source := do
 
 def check (env : Environment) (k : Kind) (file src : String) : IO (List String) := do
   return (problems k (← read env src)).map fun ((l, c), msg) => s!"{file}:{l}:{c}: {msg}"
+
+#guard Kind.ofPath? "Mitos/Impl/Resolve.lean" == some .impl
+#guard Kind.ofPath? "Mitos/Proofs/Resolve/Basic.lean" == some .proofs
+#guard (Kind.ofPath? "Challenge/Resolver.lean").isNone
+#guard importOk .impl (some ["Mathlib", "Data", "List", "Defs"]) &&
+  importOk .proofs (some ["Mathlib", "Data", "List", "Dedup"])
+#guard !importOk .impl (some ["Mitos", "Proofs", "Resolve"]) &&
+  importOk .proofs (some ["Mitos", "Proofs", "Resolve"])
+#guard !importOk .proofs (some ["MitosGate", "Lint"]) && !importOk .impl (some ["MathlibX"])
+#guard !importOk (.refute []) (some ["Mathlib", "Data", "List", "Defs"]) &&
+  !importOk (.refute []) (some ["Mitos", "Proofs"])
 
 #guard (walk [] [((1, 1), "namespace", .ns (some ["Mitos", "Impl"])), ((2, 1), "def", .decl (some ["f"])),
     ((3, 1), "section", .sec (some [])), ((4, 1), "def", .decl (some ["Refute", "g"])),

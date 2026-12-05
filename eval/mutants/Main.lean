@@ -363,7 +363,8 @@ def lintCase (env : Environment) (m : Mutant) (files : List (String × String))
   for e in m.edits do
     for w in Lint.replaceProblems e.replace do
       found := found.push s!"mutant: replace= in {e.file}: {w}"
-  for (p, k) in Lint.targets m do
+  for (p, kind?) in Lint.targets m do
+    let some k := kind? | throw s!"{p}: edited file is outside the Impl and Proofs import layers"
     let some txt := files.lookup p | throw s!"{p}: no such file in core/"
     found := found ++ (← Lint.check env k s!"core/{p} (edited)" txt)
   if let some src := refute then
