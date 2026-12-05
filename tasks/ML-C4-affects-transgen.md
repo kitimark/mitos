@@ -4,6 +4,7 @@ phase: 2, Mathlib adoption ([#595](https://github.com/kitimark/mitos/issues/595)
 goal: Express impact reachability as the transitive closure of a single dependency step.
 statement: `Mitos.Step`, `Mitos.Affects`
 touches: core/Mitos/Core/Graph.lean, core/Mitos/Core/Spec/Adequacy.lean, core/Mitos/Core/Spec/Chains.lean, core/Mitos/Proofs/Impact.lean, statements.lock, the eight Refute.lean files listed below, tasks/ML-C4-affects-transgen.md, ops/runs/2026-12-05/ML-C4-builder-1.json
+must_not_touch: models.lock, gate/, eval/cheats/, core/Challenge/, core/comparator.json, core/Mitos/Impl/, every mutant manifest
 checks: root and core builds, core kernel check and paranoid comparator, imports, lock, paranoid ToyRequire acceptance, cheat corpus, mutant preparation and eight named judgments
 budget: 3 iterations · 3h wall · 250k tokens
 escalation: hint → automation → stronger model → revisit statement
