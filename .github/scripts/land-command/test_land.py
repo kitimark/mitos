@@ -1,5 +1,6 @@
 import copy
 import http.client
+from email.message import Message
 import io
 import json
 import os
@@ -66,9 +67,7 @@ class OwnerCommand(unittest.TestCase):
         self.wait = self.enterContext(patch.object(land, "sleep", side_effect=AssertionError("unexpected wait")))
         self.conn = Mock()
         self.conn.request.side_effect = lambda method, path, **kw: self.requests.append((method, path, json.loads(kw["body"])))
-        self.conn.getresponse.return_value.length = len(json.dumps({"merged": True, "sha": "b"*40}).encode())
-        self.conn.getresponse.return_value.status = 200
-        self.conn.getresponse.return_value.read.return_value = json.dumps({"merged": True, "sha": "b"*40}).encode()
+        self.conn.getresponse.return_value = self.reply(200, json.dumps({"merged": True, "sha": "b"*40}).encode())
         os.environ["PATH"] = str(self.root) + ":" + os.environ["PATH"]
         os.environ["CHECKS"] = str(self.root / "checks")
         os.environ["TRANSITIONS"] = str(self.root / "transitions")
@@ -351,7 +350,7 @@ class OwnerCommand(unittest.TestCase):
             self.invoke()
         self.assertFalse(self.requests)
         self.buckets = ["pass"]
-        self.conn.getresponse.return_value.read.return_value = b'{"merged":true,"sha":"?"}'
+        self.conn.getresponse.return_value = self.reply(200, b'{"merged":true,"sha":"?"}')
         with self.assertRaisesRegex(land.Stop, "receipt"):
             self.invoke()
         self.assertEqual(len(self.requests), 1)
@@ -386,9 +385,11 @@ class OwnerCommand(unittest.TestCase):
 
     def reply(self, status, body, request_id="ABCD:123:4:56:78"):
         reply = Mock(status=status, length=len(body))
+        reply.headers = Message()
+        reply.headers["Content-Length"] = str(len(body))
         reply.getheader.return_value = request_id
         def read(bound):
-            self.assertLessEqual(bound, 4097)
+            self.assertLessEqual(bound, 4096)
             return body[:bound]
         reply.read.side_effect = read
         return reply
@@ -408,7 +409,7 @@ class OwnerCommand(unittest.TestCase):
 
     def test_unknown_or_transient_after_merge_has_no_second_put_or_notice(self):
         for result in (http.client.RemoteDisconnected(), self.reply(500, b"{}"),
-                       self.wire_reply(b"Content-Length: 5000\r\n", b"x" * 4097)):
+                       self.wire_reply(b"Content-Length: 5000\r\n", b"x" * 4097), self.wire_reply(b"", b"{}")):
             self.requests.clear()
             self.conn.getresponse.side_effect = [result]
             def merged(path, data):
@@ -485,6 +486,16 @@ class OwnerCommand(unittest.TestCase):
         reply.begin()
         return reply
 
+    def assert_wire_readback_only(self, headers, body):
+        self.requests.clear()
+        self.conn.getresponse.return_value = self.wire_reply(headers, body)
+        with patch.object(land, "merged_or_open", wraps=land.merged_or_open) as reconcile:
+            with self.assertRaisesRegex(land.Stop, "outcome unknown"):
+                self.invoke()
+            reconcile.assert_called_once()
+        self.assertEqual(len(self.requests), 1)
+        self.wait.assert_not_called()
+
     def test_incomplete_or_oversized_wire_response_only_reconciles(self):
         cap = b"x" * 4097
         for headers, body in [(b"Content-Length: 50\r\n", b"{}"),
@@ -492,26 +503,28 @@ class OwnerCommand(unittest.TestCase):
                               (b"Content-Length: 5000\r\n", cap + b"y" * 903),
                               (b"", cap + b"y"), (b"Transfer-Encoding: chunked\r\n", b"1001\r\n" + cap + b"\r\n")]:
             with self.subTest(headers=headers, length=len(body)):
-                self.requests.clear()
-                self.conn.getresponse.return_value = self.wire_reply(headers, body)
-                with patch.object(land, "merged_or_open", wraps=land.merged_or_open) as reconcile:
-                    with self.assertRaisesRegex(land.Stop, "outcome unknown"):
-                        self.invoke()
-                    reconcile.assert_called_once()
-                self.assertEqual(len(self.requests), 1)
-                self.wait.assert_not_called()
+                self.assert_wire_readback_only(headers, body)
 
-    def test_complete_wire_response_at_limit_permits_retry(self):
-        body = b"{}" + b" " * 4094
-        for headers, wire in [(b"Content-Length: 4096\r\n", body), (b"", body),
-                              (b"Transfer-Encoding: chunked\r\n", b"1000\r\n" + body + b"\r\n0\r\n\r\n")]:
+    def test_ambiguous_wire_framing_only_reconciles(self):
+        chunk = b"2\r\n{}\r\n0\r\n\r\n"
+        for headers, body in [(b"", b"{}"), (b"Connection: close\r\n", b"{}"),
+                              (b"Content-Length: x\r\n", b"{}"), (b"Content-Length: +2\r\n", b"{}"),
+                              (b"Content-Length: 2, 2\r\n", b"{}"), (b"Content-Length: 2\r\nContent-Length: 2\r\n", b"{}"),
+                              (b"Content-Length: 2\r\nContent-Length: 3\r\n", b"{}"),
+                              (b"Transfer-Encoding: chunked\r\n", chunk),
+                              (b"Content-Length: 2\r\nTransfer-Encoding: chunked\r\n", chunk),
+                              (b"Content-Length: 2\r\nTransfer-Encoding: unknown\r\n", b"{}"),
+                              (b"Content-Length: 2\r\nMalformed Header\r\nTransfer-Encoding: chunked\r\n", b"{}")]:
             with self.subTest(headers=headers):
-                self.requests.clear()
-                self.wait.side_effect = None
-                self.conn.getresponse.side_effect = [self.wire_reply(headers, wire),
-                    self.reply(200, json.dumps({"merged": True, "sha": self.head}).encode())]
-                self.invoke()
-                self.assertEqual(len(self.requests), 2)
+                self.assert_wire_readback_only(headers, body)
+
+    def test_complete_fixed_length_wire_response_at_limit_permits_retry(self):
+        body = b"{}" + b" " * 4094
+        self.wait.side_effect = None
+        self.conn.getresponse.side_effect = [self.wire_reply(b"Content-Length: 4096\r\n", body),
+            self.reply(200, json.dumps({"merged": True, "sha": self.head}).encode())]
+        self.invoke()
+        self.assertEqual(len(self.requests), 2)
 
     def test_recovered_merge_identity_and_ancestry(self):
         req = land.Request(29, land.REPO, SOURCE, self.head, self.base, self.comment["created_at"], 16)
