@@ -33,7 +33,7 @@ private def root : Node := .map [
     ("environment", .text "trusted"), ("concurrency", .map [("group", .text "land-owner-commands"), ("queue", .text "max")]),
     ("runs-on", .text "ubuntu-24.04"), ("timeout-minutes", .text "45"),
     ("permissions", .map [("contents", .text "write"), ("pull-requests", .text "read"),
-      ("issues", .text "read"), ("actions", .text "read"), ("checks", .text "read")]), ("steps", steps)])])]
+      ("issues", .text "write"), ("actions", .text "read"), ("checks", .text "read")]), ("steps", steps)])])]
 
 def holds (d : Doc) : Bool := same d.root root
 
