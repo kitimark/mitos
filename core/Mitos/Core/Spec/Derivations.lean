@@ -1,4 +1,5 @@
 import Mitos.Core.Graph
+import Mathlib.Basic.ExistsUnique
 
 namespace Mitos
 
@@ -102,35 +103,18 @@ theorem derivations_single_provider {fs : List Located} (wf : WellFormed fs) (hn
     {c : Chain} (hc : c ∈ derivations fs) :
     (∀ d ∈ derivations fs, d.requirement.id = c.requirement.id →
         d.provision.id = c.provision.id) ↔
-      (fs.filter (matchesB c.requirement)).length = 1 := by
+      ∃! p, p ∈ fs ∧ matchesB c.requirement p = true := by
   have hdirect : ∀ {d : Chain}, d ∈ derivations fs ↔
       ∃ r ∈ fs, ∃ p ∈ fs, matchesB r p = true ∧ d = Chain.direct r p :=
     mem_derivations_of_noBinds hnb
   obtain ⟨r, hr, p, hp, hm, rfl⟩ := hdirect.mp hc
-  show (∀ d ∈ derivations fs, d.requirement.id = r.id → d.provision.id = p.id) ↔
-    (fs.filter (matchesB r)).length = 1
-  have hpL : p ∈ fs.filter (matchesB r) := List.mem_filter.mpr ⟨hp, hm⟩
   constructor
   · intro H
-    have hall : ∀ q ∈ fs.filter (matchesB r), q = p := by
-      intro q hq
-      obtain ⟨hq, hqm⟩ := List.mem_filter.mp hq
-      exact wf.injOn hq hp
-        (H (Chain.direct r q) (hdirect.mpr ⟨r, hr, q, hq, hqm, rfl⟩) rfl)
-    have hnd : (fs.filter (matchesB r)).Nodup := by
-      unfold WellFormed List.Nodup at wf
-      exact (List.Pairwise.of_map (·.id) (fun _ _ h heq => h (congrArg (·.id) heq)) wf).sublist
-        List.filter_sublist
-    rw [List.eq_replicate_iff.mpr ⟨rfl, hall⟩, List.nodup_replicate] at hnd
-    have := List.length_pos_of_mem hpL
-    omega
-  · intro hlen d hd hid
-    obtain ⟨q, hq⟩ := List.length_eq_one_iff.mp hlen
+    refine ⟨p, ⟨hp, hm⟩, fun q ⟨hq, hqm⟩ => wf.injOn hq hp ?_⟩
+    exact H (Chain.direct r q) (hdirect.mpr ⟨r, hr, q, hq, hqm, rfl⟩) rfl
+  · intro huniq d hd hid
     obtain ⟨r', hr', p', hp', hm', rfl⟩ := hdirect.mp hd
-    have hrr : r' = r := wf.injOn hr' hr hid
-    subst hrr
-    have hp'L : p' ∈ fs.filter (matchesB r') := List.mem_filter.mpr ⟨hp', hm'⟩
-    rw [hq, List.mem_singleton] at hp'L hpL
-    simp only [Chain.direct, hp'L, hpL]
+    obtain rfl : r' = r := wf.injOn hr' hr hid
+    exact congrArg Located.id (huniq.unique ⟨hp', hm'⟩ ⟨hp, hm⟩)
 
 end Mitos

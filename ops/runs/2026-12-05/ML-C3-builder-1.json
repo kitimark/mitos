@@ -1,0 +1,1 @@
+{"task":"ML-C3","role":"builder","model":"gpt-6.2-astra","attempt":1,"iterations":1,"wall_min":2,"tokens":null,"errors_by_kind":{},"lint_hits":[],"escalations":[],"outcome":"in-review","note":"Restated the single-provider equivalence using the pinned Mathlib definition and its uniqueness eliminator."}
