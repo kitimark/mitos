@@ -1,8 +1,5 @@
-name: Land one synthetic PR
-run-name: >-
-  ${{ github.actor_id == '31288625' && github.event.issue.pull_request &&
-      !github.event.comment.performed_via_github_app && github.event.comment.body == '/land' &&
-      format('Land one-shot PR {0} {1}', github.event.issue.number, github.event.comment.body) || 'Idle Land one-shot' }}
+name: Land
+run-name: Land PR ${{ github.event.issue.number }}
 on:
   issue_comment:
     types: [created]
@@ -14,13 +11,11 @@ jobs:
       github.repository == 'kitimark/mitos' && github.repository_id == '1448527965' &&
       github.ref == 'refs/heads/main' && github.run_attempt == 1 &&
       github.actor_id == '31288625' && github.event.issue.pull_request &&
-      github.event.comment.body == '/land' && vars.LAND_ONE_SHOT != '' &&
-      fromJSON(vars.LAND_ONE_SHOT).pr == github.event.issue.number &&
-      fromJSON(vars.LAND_ONE_SHOT).base == github.sha
+      !github.event.comment.performed_via_github_app && github.event.comment.body == '/land'
     environment: trusted
     concurrency:
-      group: land-native-one-shot
-      cancel-in-progress: false
+      group: land-owner-commands
+      queue: max
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
@@ -34,8 +29,7 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Land the armed fixture
+      - name: Land the requested PR
         env:
-          LAND_ONE_SHOT: ${{ vars.LAND_ONE_SHOT }}
           GH_TOKEN: ${{ github.token }}
-        run: python3 -IB .github/scripts/land-once/land.py
+        run: python3 -IB .github/scripts/land-command/land.py
