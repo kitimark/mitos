@@ -335,25 +335,72 @@ run_cmd 0 "content event, no wait" EVENT_NAME=pull_request EVENT_ACTION=synchron
 grep -q "prove succeeded on run 100" "$work/out" || fail "the pull request did not name the run"
 ok "a pull-request event passes on prove's success with no poll and no bound"
 
-for event in push opened synchronize reopened; do
-  if [ "$event" = push ]; then name=push action=; else name=pull_request action=$event; fi
+reset
+spec_diff
+cmd=check
+run_cmd 0 "manual run on main, check" EVENT_NAME=workflow_dispatch EVENT_REF=refs/heads/main
+[ ! -s "$log" ] || fail "a manual run on main called gh during check: $(cat "$log")"
+[ ! -s "$work/git.log" ] || fail "a manual run on main ran git during check"
+ok "a manual run on main does not read labels, as a push"
+
+reset
+spec_diff
+cmd=aggregate
+run_cmd 0 "manual run on main, aggregate" EVENT_NAME=workflow_dispatch EVENT_REF=refs/heads/main PROVE=success
+[ ! -s "$log" ] || fail "a manual run on main called gh: $(cat "$log")"
+grep -q "prove succeeded on run 100" "$work/out" || fail "the manual run did not name the run"
+ok "a manual run on main reads prove's result, does not poll and does not read labels"
+
+for ref in refs/heads/claude/branch refs/heads/mainline refs/heads/main/x refs/heads/Main \
+  refs/tags/main refs/pull/165/merge refs/remotes/origin/main 'refs/heads/main ' ' refs/heads/main' \
+  main '' unset; do
+  for cmd in check aggregate; do
+    for result in success skipped; do
+      reset
+      spec_diff
+      STUB_LABELS=spec-approved
+      if [ "$ref" = unset ]; then
+        run_cmd 1 "manual run, ref $ref, $cmd, prove $result" -u EVENT_REF \
+          EVENT_NAME=workflow_dispatch PROVE=$result
+      else
+        run_cmd 1 "manual run, ref [$ref], $cmd, prove $result" \
+          EVENT_NAME=workflow_dispatch EVENT_REF="$ref" PROVE=$result
+      fi
+      grep -qF 'refusing a manual run on' "$work/err" \
+        || fail "manual run [$ref] $cmd prove $result: wrong refusal: $(cat "$work/err")"
+      grep -qF 'only refs/heads/main' "$work/err" \
+        || fail "manual run [$ref] $cmd prove $result: refusal does not name main"
+      [ ! -s "$log" ] || fail "manual run [$ref] $cmd prove $result called gh: $(cat "$log")"
+      [ ! -s "$work/git.log" ] || fail "manual run [$ref] $cmd prove $result ran git"
+    done
+  done
+done
+ok "a manual run on any ref but refs/heads/main fails check and gate, whatever prove did"
+
+for event in push dispatch opened synchronize reopened; do
+  ref=
+  case $event in
+    push) name=push action= ;;
+    dispatch) name=workflow_dispatch action= ref=refs/heads/main ;;
+    *) name=pull_request action=$event ;;
+  esac
   for result in failure cancelled skipped timed_out neutral Success 'success ' '' unset; do
     reset
     spec_diff
     STUB_LABELS=spec-approved
     cmd=aggregate
     if [ "$result" = unset ]; then
-      run_cmd 1 "$event prove $result" -u PROVE EVENT_NAME=$name EVENT_ACTION=$action
+      run_cmd 1 "$event prove $result" -u PROVE EVENT_NAME=$name EVENT_REF=$ref EVENT_ACTION=$action
       want='concluded unknown'
     else
-      run_cmd 1 "$event prove [$result]" EVENT_NAME=$name EVENT_ACTION=$action PROVE="$result"
+      run_cmd 1 "$event prove [$result]" EVENT_NAME=$name EVENT_REF=$ref EVENT_ACTION=$action PROVE="$result"
       want="prove on run 100 concluded ${result:-unknown}"
     fi
     grep -qF "$want" "$work/err" || fail "$event prove [$result] was not named: $(cat "$work/err")"
     [ ! -s "$log" ] || fail "$event prove [$result] called gh: $(cat "$log")"
   done
 done
-ok "a failed, cancelled, skipped, empty, unset or unknown prove fails gate on every content event"
+ok "a failed, cancelled, skipped, empty, unset or unknown prove fails gate on every content event and a manual run on main"
 
 reset
 spec_diff
@@ -522,6 +569,15 @@ grep -qFx '          PROVE: ${{ needs.prove.result }}' "$work/gate" \
 grep -qFx '        run: .github/scripts/ci-trust.sh aggregate' "$work/gate" \
   || fail "gate does not run the aggregate"
 ok "gate passes prove's result to the aggregate"
+[ "$(grep -c 'EVENT_NAME:' "$work/gate")" = 1 ] || fail "gate does not set EVENT_NAME exactly once"
+[ "$(grep -c 'EVENT_REF:' "$work/gate")" = 1 ] || fail "gate does not set EVENT_REF exactly once"
+# shellcheck disable=SC2016 # the workflow expressions are literal text
+grep -qFx '          EVENT_NAME: ${{ github.event_name }}' "$work/gate" \
+  || fail "gate does not pass github.event_name as EVENT_NAME"
+# shellcheck disable=SC2016 # the workflow expressions are literal text
+grep -qFx '          EVENT_REF: ${{ github.ref }}' "$work/gate" \
+  || fail "gate does not pass github.ref as EVENT_REF"
+ok "gate passes the run's event and ref to the aggregate"
 
 awk '
   /^  gate:$/ { g = 1; next }

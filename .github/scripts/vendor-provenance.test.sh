@@ -191,6 +191,10 @@ head=$(git -C "$work/case" rev-parse HEAD)
 EVENT_NAME=pull_request BASE_SHA=$base HEAD_SHA=$head GIT_ALLOW_PROTOCOL=none expect "$online" 0 'vendor unchanged' --if-changed
 EVENT_NAME=push BEFORE_SHA=$base HEAD_SHA=$head GIT_ALLOW_PROTOCOL=none expect "$online" 0 'vendor unchanged' --if-changed
 EVENT_NAME=push BEFORE_SHA=0000000000000000000000000000000000000000 HEAD_SHA=$head expect "$online" 0 'equal upstream' --if-changed
+EVENT_NAME=workflow_dispatch BEFORE_SHA=$base HEAD_SHA=$head expect "$online" 0 'equal upstream' --if-changed
+EVENT_NAME=workflow_dispatch HEAD_SHA=$head GIT_ALLOW_PROTOCOL=none expect "$online" 2 'cannot fetch' --if-changed
+EVENT_NAME=workflow_dispatch HEAD_SHA=nothex expect "$online" 2 'invalid head' --if-changed
+EVENT_NAME=schedule HEAD_SHA=$head expect "$online" 2 'invalid event' --if-changed
 EVENT_NAME=pull_request BASE_SHA=$base HEAD_SHA=ffffffffffffffffffffffffffffffffffffffff expect "$online" 2 'Not a valid' --if-changed
 printf 'x' >> "$vendor/LICENSE"
 git -C "$work/case" add gate/vendor
@@ -198,5 +202,6 @@ git -C "$work/case" -c user.name=vendor-test -c user.email=vendor-test@invalid c
 changed=$(git -C "$work/case" rev-parse HEAD)
 EVENT_NAME=pull_request BASE_SHA=$base HEAD_SHA=$changed expect "$online" 1 LICENSE --if-changed
 EVENT_NAME=push BEFORE_SHA=$head HEAD_SHA=$changed expect "$online" 1 LICENSE --if-changed
+EVENT_NAME=workflow_dispatch BEFORE_SHA=$changed HEAD_SHA=$changed expect "$online" 1 LICENSE --if-changed
 EVENT_NAME=pull_request BASE_SHA=$base HEAD_SHA=$head GIT_ALLOW_PROTOCOL=none expect "$online" 0 'vendor unchanged' --if-changed
 printf 'vendor-provenance: offline attacks, upstream comparison and CI selection passed\n'

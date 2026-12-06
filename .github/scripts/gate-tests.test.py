@@ -377,6 +377,8 @@ class GateTests(unittest.TestCase):
         self.assertEqual(worker["strategy"], {"fail-fast": False, "matrix": {"shard": [0, 1, 2]}})
         self.assertEqual(worker["if"], jobs["checks"]["if"])
         self.assertEqual(jobs["checks-eval"]["if"], jobs["checks"]["if"])
+        self.assertEqual(" ".join(jobs["prove"]["if"].split()),
+                         "always() && (" + " ".join(jobs["checks"]["if"].split()) + ")")
         execute = next(s for s in worker["steps"] if "gate-tests.py run" in s.get("run", ""))
         self.assertEqual(set(execute), {"name", "run"})
         self.assertEqual(jobs["prove"]["needs"], ["checks", "checks-eval", "gate-tests", "cheat-shard", "accept", "run-project"])
