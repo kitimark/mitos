@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 import itertools
-import json
 import os
 from pathlib import Path
 import re
@@ -15,7 +14,24 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 HELPER = ROOT / ".github/scripts/gate-tests.py"
+GATE_BIN = ROOT / ".lake/build/bin/mitos-gate"
 WORKFLOW = (ROOT / ".github/workflows/ci.yml").read_text()
+
+
+def parse_record_tsv(text):
+    assert text.endswith("\n"), "record.tsv must end with LF"
+    lines = text.splitlines()
+    assert len(lines) >= 5
+    headers = {}
+    for line in lines[:5]:
+        key, sep, value = line.partition("=")
+        assert sep == "="
+        headers[key] = value
+    rows = []
+    for line in lines[5:]:
+        path, digest, exit_code, log = line.split("\t")
+        rows.append({"path": path, "digest": digest, "exit": int(exit_code), "log": log})
+    return headers, rows
 
 
 class Fixture:
@@ -50,18 +66,37 @@ class Fixture:
         return subprocess.run([sys.executable, "-I", str(self.helper), *map(str, args)],
                               cwd=self.root, env=env or self.env, capture_output=True, text=True, timeout=20)
 
-    def execute(self, index):
-        return self.cli("run", "--shard", f"{index}/3", "--out", self.output / f"gate-tests-{index}")
+    def execute(self, index, shards=3):
+        return self.cli("run", "--shard", f"{index}/{shards}", "--out", self.output / f"gate-tests-{index}")
 
-    def all(self):
-        for index in range(3):
-            result = self.execute(index)
+    def all(self, shards=3):
+        for index in range(shards):
+            result = self.execute(index, shards=shards)
             if result.returncode:
                 raise AssertionError(result.stderr + result.stdout)
 
-    def verify(self, status="success", parent=None, env=None):
-        return self.cli("verify", "--job", status, "--shards", "3",
-                        *[(parent or self.output) / f"gate-tests-{i}" for i in range(3)], env=env)
+    def verify(self, status="success", checks_eval="success", shards=3, parent=None, env=None):
+        return subprocess.run(
+            [
+                str(GATE_BIN),
+                "suites",
+                "verify",
+                "--root",
+                str(self.root),
+                "--job",
+                f"checks-eval={checks_eval}",
+                "--job",
+                f"gate-tests={status}",
+                "--shards",
+                str(shards),
+                *[str((parent or self.output) / f"gate-tests-{i}") for i in range(shards)],
+            ],
+            cwd=self.root,
+            env=env or self.env,
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
 
     def close(self):
         self.temp.cleanup()
@@ -83,16 +118,25 @@ class GateTests(unittest.TestCase):
             self.assertIn(reason, result.stderr)
 
     def test_complete_current_and_changed_inventories(self):
-        for count in (1, 2, 4, 7, 27, 28):
-            with self.subTest(count=count):
+        for count in (3, 4, 7, 27, 28):
+            with self.subTest(count=count, shards=3):
                 f = self.fixture(count)
-                f.all()
-                self.good(f.verify())
+                f.all(shards=3)
+                self.good(f.verify(shards=3))
                 actual = (f.base / "markers").read_text().splitlines()
                 self.assertCountEqual(actual, f.names)
                 for index in range(3):
-                    record = json.loads((f.output / f"gate-tests-{index}/record.json").read_text())
-                    self.assertEqual([r["path"] for r in record["results"]], f.names[index::3])
+                    _, rows = parse_record_tsv((f.output / f"gate-tests-{index}/record.tsv").read_text())
+                    self.assertEqual([r["path"] for r in rows], f.names[index::3])
+        for count in (1, 2):
+            with self.subTest(count=count, shards=count):
+                f = self.fixture(count)
+                f.all(shards=count)
+                self.good(f.verify(shards=count))
+                self.assertCountEqual((f.base / "markers").read_text().splitlines(), f.names)
+            with self.subTest(count=count, shards=3, expect="empty-shard-refusal"):
+                f = self.fixture(count)
+                self.bad(f.execute(0, shards=3), "would be empty")
         f = self.fixture(4)
         (f.root / f.names[0]).unlink()
         (f.root / "gate/00-added-test.sh").write_text('#!/bin/sh\nprintf "%s\\n" gate/00-added-test.sh >> "$MARKER"\n')
@@ -151,8 +195,8 @@ class GateTests(unittest.TestCase):
             with self.subTest(status=status):
                 f = self.fixture(first=first)
                 self.bad(f.execute(0))
-                record = json.loads((f.output / "gate-tests-0/record.json").read_text())
-                self.assertEqual([r["exit"] for r in record["results"]], [status, 0, 0])
+                _, rows = parse_record_tsv((f.output / "gate-tests-0/record.tsv").read_text())
+                self.assertEqual([r["exit"] for r in rows], [status, 0, 0])
                 self.assertEqual((f.base / "markers").read_text().splitlines(), [f.names[3], f.names[6]])
 
     def test_output_and_source_changes_refuse_completion(self):
@@ -160,51 +204,65 @@ class GateTests(unittest.TestCase):
         self.good(f.execute(0))
         self.bad(f.execute(0))
         self.bad(f.cli("run", "--shard", "0/3", "--out", f.root.parent.parent / "outside"))
+        self.bad(f.cli("verify", "--job", "success", "--shards", "3", f.output / "gate-tests-0"))
         for division in ("3/3", "0/0", "-1/3", "a/3"):
             self.bad(f.cli("run", "--shard", division, "--out", f.base / "unused"))
         f = self.fixture(first='#!/bin/sh\nprintf "changed\\n" >> gate/03-test.sh\n')
         self.bad(f.execute(0), "changed during execution")
-        self.assertFalse((f.output / "gate-tests-0/record.json").exists())
+        self.assertFalse((f.output / "gate-tests-0/record.tsv").exists())
 
     def test_status_and_schema_mutations(self):
         f = self.fixture()
         f.all()
         for status in ("failure", "cancelled", "skipped", "timed_out", "", "unknown"):
-            self.bad(f.verify(status), "not success")
-        original = f.output / "gate-tests-0/record.json"
+            self.bad(f.verify(status=status), "not success")
+            self.bad(f.verify(checks_eval=status), "not success")
+        original = f.output / "gate-tests-0/record.tsv"
         content = original.read_text()
+        lines = content.splitlines()
+
+        def edit_row(index, fn):
+            out = list(lines)
+            cols = out[5 + index].split("\t")
+            out[5 + index] = "\t".join(fn(cols))
+            return "\n".join(out) + "\n"
+
         changes = {
-            "version": lambda r: r.update(version=2),
-            "boolean-version": lambda r: r.update(version=True),
-            "run": lambda r: r.update(run="6789"),
-            "commit": lambda r: r.update(commit="0" * 40),
-            "tree": lambda r: r.update(tree="0" * 40),
-            "index": lambda r: r.update(index=1),
-            "count": lambda r: r.update(count=4),
-            "boolean-index": lambda r: r.update(index=False),
-            "unknown": lambda r: r.update(extra="unknown"),
-            "missing": lambda r: r.pop("tree"),
-            "omitted-suite": lambda r: r["results"].pop(),
-            "duplicated-suite": lambda r: r["results"].append(r["results"][0]),
-            "wrong-suite": lambda r: r["results"][0].update(path=f.names[1]),
-            "digest": lambda r: r["results"][0].update(digest="0" * 64),
-            "nonzero": lambda r: r["results"][0].update(exit=1),
-            "boolean-exit": lambda r: r["results"][0].update(exit=False),
-            "float-exit": lambda r: r["results"][0].update(exit=0.0),
-            "log-traversal": lambda r: r["results"][0].update(log="../outside"),
-            "row-extra": lambda r: r["results"][0].update(extra=True),
-            "reordered": lambda r: r["results"].reverse(),
+            "version": content.replace("version=1\n", "version=2\n", 1),
+            "boolean-version": content.replace("version=1\n", "version=true\n", 1),
+            "run": content.replace("run=12345\n", "run=6789\n", 1),
+            "commit": "\n".join([lines[0], lines[1], f"commit={'0' * 40}", *lines[3:]]) + "\n",
+            "tree": "\n".join([*lines[:3], f"tree={'0' * 40}", *lines[4:]]) + "\n",
+            "index": content.replace("shard=0/3\n", "shard=1/3\n", 1),
+            "count": content.replace("shard=0/3\n", "shard=0/4\n", 1),
+            "leading-zero-shard": content.replace("shard=0/3\n", "shard=00/3\n", 1),
+            "boolean-index": content.replace("shard=0/3\n", "shard=false/3\n", 1),
+            "extra-header": "\n".join([*lines[:5], "extra=unknown", *lines[5:]]) + "\n",
+            "duplicate-header": "version=1\n" + content,
+            "missing-header": "\n".join([*lines[:3], *lines[4:]]) + "\n",
+            "omitted-suite": "\n".join(lines[:-1]) + "\n",
+            "duplicated-suite": "\n".join([*lines, lines[5]]) + "\n",
+            "wrong-suite": edit_row(0, lambda c: [f.names[1], c[1], c[2], c[3]]),
+            "digest": edit_row(0, lambda c: [c[0], "0" * 64, c[2], c[3]]),
+            "uppercase-digest": edit_row(0, lambda c: [c[0], c[1].upper(), c[2], c[3]]),
+            "nonzero": edit_row(0, lambda c: [c[0], c[1], "1", c[3]]),
+            "leading-zero-exit": edit_row(0, lambda c: [c[0], c[1], "00", c[3]]),
+            "boolean-exit": edit_row(0, lambda c: [c[0], c[1], "false", c[3]]),
+            "float-exit": edit_row(0, lambda c: [c[0], c[1], "0.0", c[3]]),
+            "log-traversal": edit_row(0, lambda c: [c[0], c[1], c[2], "../outside"]),
+            "row-extra-column": edit_row(0, lambda c: [*c, "extra"]),
+            "row-missing-column": edit_row(0, lambda c: c[:3]),
+            "reordered": "\n".join([*lines[:5], *reversed(lines[5:])]) + "\n",
+            "crlf": content.replace("\n", "\r\n"),
+            "no-trailing-newline": content[:-1],
+            "trailing-blank-line": content + "\n",
+            "empty-file": "",
         }
-        for label, change in changes.items():
+        for label, mutated in changes.items():
             with self.subTest(mutation=label):
-                record = json.loads(content)
-                change(record)
-                original.write_text(json.dumps(record))
+                original.write_bytes(mutated.encode("utf-8"))
                 self.bad(f.verify())
-        for malformed in ("{", content.replace('"version":1', '"version":1,"version":1'), "[]"):
-            original.write_text(malformed)
-            self.bad(f.verify())
-        original.write_text(content)
+        original.write_text(content, encoding="utf-8", newline="\n")
         self.good(f.verify(env={**f.env, "GITHUB_RUN_ATTEMPT": "2"}))
 
     def test_missing_extra_partial_and_symlink_evidence(self):
@@ -219,9 +277,9 @@ class GateTests(unittest.TestCase):
                     if mutation == "symlink-log":
                         (shard / "000.log").symlink_to(f.output / "gate-tests-1/000.log")
                 elif mutation == "missing-record":
-                    (shard / "record.json").unlink()
+                    (shard / "record.tsv").unlink()
                 elif mutation == "partial":
-                    (shard / "record.json").rename(shard / "record.tmp")
+                    (shard / "record.tsv").rename(shard / "record.tmp")
                 elif mutation == "extra-file":
                     (shard / "extra").touch()
                 elif mutation == "extra-shard":
@@ -241,30 +299,43 @@ class GateTests(unittest.TestCase):
         self.assertNotEqual(source, f.helper.read_text())
         f.helper.write_text(source)
         f.all()
-        self.bad(f.verify(), "union is incomplete")
+        self.bad(f.verify())
 
     def test_real_workflow_composition(self):
         workflow = yaml.safe_load(WORKFLOW)
         prove = workflow["jobs"]["prove"]
-        step = next(s for s in prove["steps"] if s.get("name", "").startswith("Cheat corpus is rejected"))
-        self.assertEqual(step["env"], {"CHECKS": "${{ needs.checks.result }}",
-                         "CHECKS_EVAL": "${{ needs.checks-eval.result }}",
-                         "SHARDS": "${{ needs.cheat-shard.result }}",
-                         "GATE_TESTS": "${{ needs.gate-tests.result }}"})
+        verify_step = next(s for s in prove["steps"] if s.get("name", "").startswith("Verify gate test shards"))
+        cheat_step = next(s for s in prove["steps"] if s.get("name", "").startswith("Cheat corpus is rejected"))
+        self.assertEqual(verify_step["env"], {
+            "CHECKS_EVAL": "${{ needs.checks-eval.result }}",
+            "GATE_TESTS": "${{ needs.gate-tests.result }}",
+        })
+        self.assertEqual(cheat_step["env"], {
+            "CHECKS": "${{ needs.checks.result }}",
+            "SHARDS": "${{ needs.cheat-shard.result }}",
+        })
         f = self.fixture()
         f.all()
         shutil.copytree(f.output, f.root / "gate-test-logs")
         (f.root / "gate-bin").mkdir()
         (f.root / "gate-bin/mitos-gate").write_text(
-            '#!/bin/sh\nprintf "%s\\n" "$*" > "$NATIVE_MARKER"\nmkdir merged\n')
+            f'#!/bin/sh\nif [ "$1" = "suites" ]; then\n  exec "{GATE_BIN}" "$@"\nfi\n'
+            'printf "%s\\n" "$*" > "$NATIVE_MARKER"\nmkdir merged\n')
         marker = f.base / "native-called"
         ok = {"CHECKS": "success", "CHECKS_EVAL": "success", "SHARDS": "success", "GATE_TESTS": "success"}
+
+        def run_prove_steps(env):
+            r1 = subprocess.run(["bash", "-c", verify_step["run"]], cwd=f.root, env=env,
+                                capture_output=True, text=True, timeout=20)
+            if r1.returncode != 0:
+                return r1
+            return subprocess.run(["bash", "-c", cheat_step["run"]], cwd=f.root, env=env,
+                                  capture_output=True, text=True, timeout=20)
+
         for job in ("GATE_TESTS", "CHECKS_EVAL"):
             for status in ("failure", "cancelled", "skipped", "timed_out", "", "unknown", "Success", "success"):
                 with self.subTest(job=job, status=status):
-                    result = subprocess.run(["bash", "-c", step["run"]], cwd=f.root,
-                        env={**f.env, **ok, job: status, "NATIVE_MARKER": str(marker)},
-                        capture_output=True, text=True, timeout=20)
+                    result = run_prove_steps({**f.env, **ok, job: status, "NATIVE_MARKER": str(marker)})
                     if status == "success":
                         self.good(result)
                         self.assertTrue(marker.exists())
@@ -276,13 +347,11 @@ class GateTests(unittest.TestCase):
                         self.assertFalse(marker.exists())
                         self.assertFalse((f.root / "merged").exists())
         env = {key: value for key, value in {**f.env, **ok}.items() if key != "CHECKS_EVAL"}
-        result = subprocess.run(["bash", "-c", step["run"]], cwd=f.root,
-            env={**env, "NATIVE_MARKER": str(marker)}, capture_output=True, text=True, timeout=20)
+        result = run_prove_steps({**env, "NATIVE_MARKER": str(marker)})
         self.bad(result)
         self.assertFalse(marker.exists())
-        (f.root / "gate-test-logs/gate-tests-0/record.json").unlink()
-        result = subprocess.run(["bash", "-c", step["run"]], cwd=f.root,
-            env={**f.env, **ok, "NATIVE_MARKER": str(marker)}, capture_output=True, text=True, timeout=20)
+        (f.root / "gate-test-logs/gate-tests-0/record.tsv").unlink()
+        result = run_prove_steps({**f.env, **ok, "NATIVE_MARKER": str(marker)})
         self.bad(result)
         self.assertFalse(marker.exists())
         self.assertFalse((f.root / "merged").exists())
@@ -381,6 +450,9 @@ class GateTests(unittest.TestCase):
                          "always() && (" + " ".join(jobs["checks"]["if"].split()) + ")")
         execute = next(s for s in worker["steps"] if "gate-tests.py run" in s.get("run", ""))
         self.assertEqual(set(execute), {"name", "run"})
+        upload = next(s for s in worker["steps"] if s.get("uses", "").startswith("actions/upload-artifact"))
+        self.assertEqual(upload["if"], "always()")
+        self.assertEqual(upload["with"]["retention-days"], 7)
         self.assertEqual(jobs["prove"]["needs"], ["checks", "checks-eval", "gate-tests", "cheat-shard", "accept", "run-project"])
         self.assertEqual(jobs["gate"]["needs"], ["prove"])
         self.assertEqual(jobs["gate"]["if"], "always()")
@@ -411,6 +483,7 @@ class GateTests(unittest.TestCase):
                 '        if: success()\n        run: python3 -I .github/scripts/gate-tests.py run'),
             "deadline": worker_source.replace("timeout-minutes: 20", "timeout-minutes: 30"),
             "privilege": worker_source.replace("contents: read", "contents: write"),
+            "retention": worker_source.replace("          retention-days: 7\n", ""),
         }
         mutations = {name: WORKFLOW[:start] + source + WORKFLOW[end:] for name, source in changes.items()}
         mutations.update({
@@ -423,7 +496,7 @@ class GateTests(unittest.TestCase):
             "constant run-project result": WORKFLOW.replace("RUN_PROJECT: ${{ needs.run-project.result }}", "RUN_PROJECT: success"),
             "constant status": WORKFLOW.replace("GATE_TESTS: ${{ needs.gate-tests.result }}", "GATE_TESTS: success"),
             "constant eval status": WORKFLOW.replace("CHECKS_EVAL: ${{ needs.checks-eval.result }}", "CHECKS_EVAL: success"),
-            "unchecked eval status": WORKFLOW.replace('if [ "$CHECKS_EVAL" != success ]; then', 'if false; then'),
+            "unchecked eval status": WORKFLOW.replace('            --job "checks-eval=${CHECKS_EVAL:-}" \\\n', ''),
             "gate no needs": WORKFLOW.replace("  gate:\n    needs: [prove]\n", "  gate:\n"),
             "gate needs more": WORKFLOW.replace("  gate:\n    needs: [prove]\n", "  gate:\n    needs: [prove, checks]\n"),
             "gate skip": WORKFLOW.replace("  gate:\n    needs: [prove]\n    if: always()\n",
@@ -437,15 +510,16 @@ class GateTests(unittest.TestCase):
                                                  "        continue-on-error: true\n        run: .github/scripts/ci-trust.sh aggregate\n"),
             "eval half rule": WORKFLOW.replace("  checks-eval:\n    if: >-\n      github.event_name == 'push' ||\n",
                                                "  checks-eval:\n    if: >-\n      github.event_name == 'pull_request' ||\n"),
-            "removed verification": WORKFLOW.replace("gate-tests.py verify", "gate-tests.py omitted"),
+            "removed verification": WORKFLOW.replace("gate-bin/mitos-gate suites verify", "gate-bin/mitos-gate suites omitted"),
             "missing protocol test": WORKFLOW.replace("gate-tests.test.py", "omitted.test.py"),
         })
         lines = WORKFLOW.splitlines(keepends=True)
-        verify_at = next(i for i, line in enumerate(lines) if "gate-tests.py verify" in line)
-        verify_lines = lines[verify_at:verify_at + 2]
-        del lines[verify_at:verify_at + 2]
-        aggregate_end = next(i for i, line in enumerate(lines) if "shards/cheat-shard-logs-0 shards/" in line)
-        lines[aggregate_end + 1:aggregate_end + 1] = verify_lines
+        verify_at = next(i for i, line in enumerate(lines) if "Verify gate test shards" in line)
+        cheat_at = next(i for i, line in enumerate(lines) if "Cheat corpus is rejected" in line)
+        verify_block = lines[verify_at:cheat_at]
+        del lines[verify_at:cheat_at]
+        upload_at = next(i for i, line in enumerate(lines) if "Upload the merged cheat logs" in line)
+        lines[upload_at:upload_at] = verify_block
         mutations["late verification"] = "".join(lines)
         for name, source in mutations.items():
             with self.subTest(mutation=name):

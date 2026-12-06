@@ -330,7 +330,7 @@ def runShard (o : Options) (usage : String) : IO UInt32 := do
   let dir := resolveDir root o.casesDir
   try
     let names ← listCases dir
-    match CheatsShard.Shard.parse spec with
+    match IndexMod.Shard.parse spec with
     | none =>
       IO.eprintln (ciLine s!"--shard {spec} is not k/n with k < n and n > 0")
       return 2

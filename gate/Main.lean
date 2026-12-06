@@ -18,6 +18,7 @@ import MitosGate.ProvenanceCli
 import MitosGate.WatchCli
 import MitosGate.LedgerCli
 import MitosGate.ReviewCli
+import MitosGate.SuitesCli
 
 open MitosGate
 
@@ -113,6 +114,9 @@ def usage : String := s!"usage:
                                                  against what merged, from the folder that
                                                  gate/shadow-fetch.sh wrote: one line per merge, then
                                                  the counts, the cost and the runs
+  mitos-gate suites verify [--prefix <name>] [--root <dir>] --job <name>=<status>... --shards <n> <dir>...
+                                                 verify gate suite shard records against Git HEAD and
+                                                 job conclusions, failing closed on any gap or mismatch
   mitos-gate watch unanswered --owner <login> [--issue-comments <file>] [--review-comments <file>]
                     [--reviews <file>]           the words of <login> that no later answer follows, per
                                                  thread, as one line of JSON; each file is one route's
@@ -279,6 +283,7 @@ def cli (args : List String) : IO UInt32 := do
   | "record" :: rest => LedgerCli.cli rest
   | "review" :: rest => ReviewCli.cli rest
   | "provenance" :: rest => ProvenanceCli.cli rest usage
+  | "suites" :: rest => SuitesCli.cli rest usage
   | "watch" :: rest => WatchCli.cli rest usage
   | _ => IO.eprintln usage; return 2
 

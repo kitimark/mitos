@@ -223,4 +223,81 @@ theorem slotProblem_none_iff (directory : List String) (count : Nat) (slot : Sha
   | present f =>
     simp [slotProblem, slotFault_none_iff]
 
+def checkSlot (expected : List String) (k _count : Nat) (slot : ShardSlot) :
+    Except CorpusReject (List String) :=
+  match slot with
+  | .absent => .error (.missingShard k)
+  | .present f =>
+    match f.exitText with
+    | none => .error (.noExit k)
+    | some t =>
+      if !exitOk t then
+        .error (.badExit k (normalizeExit t))
+      else
+        match f.casesText with
+        | none => .error (.noCaseList k)
+        | some ct =>
+          if parseCaseList ct == expected then
+            match f.timingText with
+            | none => .error (.noTiming k)
+            | some timing =>
+              match f.tableText with
+              | none => .error (.noTable k)
+              | some table =>
+                match witnessProblem k f.regularFiles timing table (parseCaseList ct) with
+                | some r => .error r
+                | none => .ok (parseCaseList ct)
+          else
+            .error (.caseList k)
+
+theorem checkSlot_ok_iff (directory : List String) (count : Nat) (k : Nat) (slot : ShardSlot)
+    (ids : List String) :
+    checkSlot (byMod directory count k) k count slot = .ok ids ↔
+      slotProblem directory count slot k = none ∧ ids = byMod directory count k := by
+  cases slot with
+  | absent => simp [checkSlot, slotProblem]
+  | present f =>
+    constructor
+    · intro h
+      unfold checkSlot at h
+      cases he : f.exitText with
+      | none => simp [he] at h
+      | some t =>
+        simp only [he] at h
+        cases hok : exitOk t with
+        | false => simp [hok] at h
+        | true =>
+          simp only [hok, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at h
+          cases hc : f.casesText with
+          | none => simp [hc] at h
+          | some ct =>
+            simp only [hc] at h
+            cases hbeq : (parseCaseList ct == byMod directory count k) with
+            | false => simp [hbeq] at h
+            | true =>
+              simp only [hbeq, ↓reduceIte] at h
+              have hlist : parseCaseList ct = byMod directory count k := beq_iff_eq.1 hbeq
+              cases hti : f.timingText with
+              | none => simp [hti] at h
+              | some timing =>
+                simp only [hti] at h
+                cases hta : f.tableText with
+                | none => simp [hta] at h
+                | some table =>
+                  simp only [hta] at h
+                  cases hw : witnessProblem k f.regularFiles timing table (parseCaseList ct) with
+                  | some r => simp [hw] at h
+                  | none =>
+                    simp only [hw] at h
+                    injection h with hids
+                    refine ⟨(slotProblem_none_iff directory count (.present f) k).2 ?_, hids.symm.trans hlist⟩
+                    exact ⟨f, t, ct, timing, table, rfl, he, hok, hc, hlist, hti, hta, hw⟩
+    · rintro ⟨hprob, rfl⟩
+      rcases (slotFault_none_iff directory count f k).1 hprob with
+        ⟨t, ct, timing, table, he, hok, hc, hlist, hti, hta, hw⟩
+      have hbeq : (parseCaseList ct == byMod directory count k) = true := beq_iff_eq.2 hlist
+      simp only [checkSlot, he, hok, Bool.not_true, Bool.false_eq_true, ↓reduceIte, hc, hbeq, hti,
+        hta, hw]
+      rw [hlist]
+
 end MitosGate.CheatsAggregate

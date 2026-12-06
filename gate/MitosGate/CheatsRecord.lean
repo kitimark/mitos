@@ -1,12 +1,14 @@
 import MitosGate.CheatsShard
 import MitosGate.DecideList
 import MitosGate.Base.Text
+import MitosGate.IndexMod
 
 namespace MitosGate.CheatsAggregate
 
 open MitosGate.CheatsShard
 open MitosGate.DecideList
 open MitosGate.Base.Text
+open MitosGate.IndexMod
 
 def normalizeExit (t : String) : String :=
   dropTrailNL (String.ofList (dropChar '\r' t.toList))
@@ -34,20 +36,6 @@ def tableOk (text name : String) : Bool :=
   !rows.isEmpty && rows.all fun line => !lineHasNeedle line
 
 def logName (name mode : String) : String := s!"{name}.{mode}.log"
-
-inductive Conclusion
-  | success
-  | other (text : String)
-  deriving DecidableEq, Repr
-
-def Conclusion.parse : String → Conclusion
-  | "success" => .success
-  | "" => .other "unset"
-  | s => .other s
-
-def Conclusion.render : Conclusion → String
-  | .success => "success"
-  | .other s => s
 
 structure ShardFiles where
   exitText : Option String

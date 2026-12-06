@@ -3,46 +3,37 @@ import MitosGate.CheatsShard
 import MitosGate.CheatsSlot
 import MitosGate.DecideList
 import MitosGate.IndexMod
+import MitosGate.ShardAggregate
 
 namespace MitosGate.CheatsAggregate
 
 open MitosGate.CheatsShard
 open MitosGate.DecideList
 open MitosGate.IndexMod
-
-def stepSlot (i : AggregateInput) (acc : Option CorpusReject) (k : Nat) : Option CorpusReject :=
-  match acc with
-  | some r => some r
-  | none =>
-    match i.shards[k]? with
-    | none => some (.missingShard k)
-    | some s => slotProblem i.directory i.count s k
-
-def firstSlot (i : AggregateInput) : Option CorpusReject :=
-  (List.range i.count).foldl (stepSlot i) none
+open MitosGate.ShardAggregate
 
 def recordedUnion (i : AggregateInput) : List String :=
   (List.range i.count).flatMap (recorded i)
 
-def coverProblem (i : AggregateInput) : Option CorpusReject :=
-  let u := recordedUnion i
-  match firstDup u with
-  | some name => some (.duplicate name)
-  | none =>
-    if sameNames u i.directory then none else some .notTheDirectory
+def cheatsPolicy : ShardPolicy String ShardSlot CorpusReject where
+  itemId := id
+  checkSlot := checkSlot
 
-def diagnose (i : AggregateInput) : Option CorpusReject :=
-  match jobOk i, countOk i, dirOk i with
-  | false, _, _ => some (jobReject i)
-  | true, false, _ => some .badCount
-  | true, true, false => some .noCases
-  | true, true, true =>
-    match firstEmpty i.directory i.count with
-    | some k => some (.emptyShard k)
-    | none =>
-      match firstSlot i with
-      | some r => some r
-      | none => coverProblem i
+def toAggregateInput (i : AggregateInput) : ShardAggregate.AggregateInput String ShardSlot where
+  jobs := [⟨"checks", Conclusion.parse i.checks⟩, ⟨"shards", Conclusion.parse i.shardsJob⟩]
+  count := i.count
+  inventory := i.directory
+  shards := i.shards
+
+def mapReject (i : AggregateInput) : AggregateReject CorpusReject → CorpusReject
+  | .failedJob _ _ => jobReject i
+  | .badCount => .badCount
+  | .emptyInventory => .noCases
+  | .duplicateInventoryId name => .duplicate name
+  | .emptyShard k => .emptyShard k
+  | .slotFault _ fault => fault
+  | .duplicateRecorded name => .duplicate name
+  | .incompleteCoverage => .notTheDirectory
 
 inductive CorpusVerdict
   | accept (plan : MergePlan)
@@ -50,51 +41,35 @@ inductive CorpusVerdict
   deriving DecidableEq, Repr
 
 def verdict (i : AggregateInput) : CorpusVerdict :=
-  match diagnose i with
-  | some why => .reject why
-  | none => .accept (plan i)
+  match ShardAggregate.verify cheatsPolicy (toAggregateInput i) with
+  | .accept _ => .accept (plan i)
+  | .reject why => .reject (mapReject i why)
 
-theorem diagnose_none_iff (i : AggregateInput) :
-    diagnose i = none ↔
-      jobOk i = true ∧ countOk i = true ∧ dirOk i = true ∧
-        firstEmpty i.directory i.count = none ∧ firstSlot i = none ∧ coverProblem i = none := by
-  cases h1 : jobOk i <;> cases h2 : countOk i <;> cases h3 : dirOk i <;>
-    simp [diagnose, h1, h2, h3]
-  · cases h4 : firstEmpty i.directory i.count <;> simp
-    cases h5 : firstSlot i <;> simp
+private theorem conclusion_parse_eq_success_iff (s : String) :
+    Conclusion.parse s = .success ↔ s = "success" := by
+  unfold Conclusion.parse
+  split
+  · simp
+  · simp
+  · rename_i h1 _
+    simp only [reduceCtorEq, false_iff]
+    exact h1
 
-theorem foldl_step_some (i : AggregateInput) (ks : List Nat) (r : CorpusReject) :
-    ks.foldl (stepSlot i) (some r) = some r := by
-  induction ks with
+private theorem flatten_eq_flatMap_of_get {α : Type} (xs : List (List α)) (n : Nat)
+    (hlen : xs.length = n) (f : Nat → List α)
+    (hget : ∀ k, (hk : k < n) → xs[k]'(hlen ▸ hk) = f k) :
+    xs.flatten = (List.range n).flatMap f := by
+  have hmap : xs = (List.range n).map f := by
+    apply List.ext_getElem
+    · simp [hlen]
+    · intro k hk1 hk2
+      have hkn : k < n := by simpa [List.length_range] using hk2
+      simpa [List.getElem_range] using hget k hkn
+  rw [hmap]
+  clear hmap hlen hget xs
+  induction List.range n with
   | nil => rfl
-  | cons k ks ih => simp [List.foldl_cons, stepSlot, ih]
-
-theorem firstSlot_none_iff (i : AggregateInput) :
-    firstSlot i = none ↔
-      ∀ k, k < i.count →
-        ∃ s, i.shards[k]? = some s ∧ slotProblem i.directory i.count s k = none := by
-  unfold firstSlot
-  suffices ∀ ks, List.foldl (stepSlot i) none ks = none ↔
-      ∀ k ∈ ks, ∃ s, i.shards[k]? = some s ∧ slotProblem i.directory i.count s k = none by
-    simpa [List.mem_range] using this (List.range i.count)
-  intro ks
-  induction ks with
-  | nil => simp
-  | cons k ks ih =>
-    simp only [List.foldl_cons, List.mem_cons, forall_eq_or_imp]
-    cases hs : i.shards[k]? with
-    | none =>
-      simp [stepSlot, hs, foldl_step_some]
-    | some s =>
-      cases hp : slotProblem i.directory i.count s k with
-      | none => simp [stepSlot, hs, hp, ih]
-      | some r => simp [stepSlot, hs, hp, foldl_step_some]
-
-theorem cover_none_iff (i : AggregateInput) :
-    coverProblem i = none ↔
-      firstDup (recordedUnion i) = none ∧ sameNames (recordedUnion i) i.directory = true := by
-  unfold coverProblem
-  cases h : firstDup (recordedUnion i) <;> simp [h]
+  | cons a as ih => simp [ih]
 
 def AggregateAccepts : Prop :=
   ∀ i, (∃ plan, verdict i = .accept plan) ↔
@@ -118,36 +93,68 @@ def AggregateAccepts : Prop :=
 
 theorem aggregateAccepts : AggregateAccepts := by
   intro i
-  have hverdict : (∃ plan, verdict i = .accept plan) ↔ diagnose i = none := by
-    cases h : diagnose i <;> simp [verdict, h]
-  have hjob : jobOk i = true ↔ i.checks = "success" ∧ i.shardsJob = "success" := by
-    simp [jobOk, Bool.and_eq_true, beq_iff_eq]
-  have hcount : countOk i = true ↔ 0 < i.count ∧ i.shards.length = i.count := by
-    simp [countOk, Bool.and_eq_true, bne_iff_ne, beq_iff_eq, Nat.pos_iff_ne_zero]
-  have hdir : dirOk i = true ↔ i.directory ≠ [] := by
-    cases h : i.directory <;> simp [dirOk, h]
-  rw [hverdict, diagnose_none_iff, hjob, hcount, hdir]
+  have hverdict :
+      (∃ plan, verdict i = .accept plan) ↔
+        ∃ covered, ShardAggregate.verify cheatsPolicy (toAggregateInput i) = .accept covered := by
+    cases h : ShardAggregate.verify cheatsPolicy (toAggregateInput i) <;> simp [verdict, h]
+  rw [hverdict, ShardAggregate.verify_accept_iff]
+  simp only [cheatsPolicy, toAggregateInput, List.map_id]
   constructor
-  · rintro ⟨hj, hc, hd, hempty, hslot, hcover⟩
-    have hpos : 0 < i.count := hc.1
-    refine ⟨hj.1, hj.2, hpos, hc.2, hd, ?_, ?_, ?_, ?_⟩
-    · exact (firstEmpty_none_iff hpos).1 hempty
+  · rintro ⟨hjobs, hpos, hslen, hdir, _, hemp, rec, hlen, hslots, hdup, hsame⟩
+    have hchecks : i.checks = "success" :=
+      (conclusion_parse_eq_success_iff i.checks).1
+        (hjobs ⟨"checks", Conclusion.parse i.checks⟩ (by simp))
+    have hshards : i.shardsJob = "success" :=
+      (conclusion_parse_eq_success_iff i.shardsJob).1
+        (hjobs ⟨"shards", Conclusion.parse i.shardsJob⟩ (by simp))
+    have hflat : rec.flatten = recordedUnion i := by
+      unfold recordedUnion
+      apply flatten_eq_flatMap_of_get rec i.count hlen (recorded i)
+      intro k hk
+      rcases hslots k hk with ⟨slot, hs, hchk⟩
+      rcases (checkSlot_ok_iff i.directory i.count k slot _).1 hchk with ⟨hprob, heq⟩
+      rcases (slotProblem_none_iff i.directory i.count slot k).1 hprob with
+        ⟨f, _, ct, _, _, rfl, _, _, hct, hlist, _, _, _⟩
+      simp [recorded, hs, hct, heq, hlist]
+    refine ⟨hchecks, hshards, hpos, hslen, hdir, hemp, ?_, ?_, ?_⟩
     · intro k hk
-      rcases (firstSlot_none_iff i).1 hslot k hk with ⟨s, hs, hp⟩
-      rcases (slotProblem_none_iff i.directory i.count s k).1 hp with
+      rcases hslots k hk with ⟨slot, hs, hchk⟩
+      rcases (checkSlot_ok_iff i.directory i.count k slot _).1 hchk with ⟨hprob, _⟩
+      rcases (slotProblem_none_iff i.directory i.count slot k).1 hprob with
         ⟨f, t, ct, timing, table, rfl, ht, hok, hct, hlist, htiming, htable, hw⟩
       refine ⟨f, t, ct, timing, table, hs, ht, hok, hct, hlist, htiming, htable, ?_⟩
       exact (witness_none_iff k f.regularFiles timing table (parseCaseList ct)).1 hw
-    · exact (cover_none_iff i).1 hcover |>.1
-    · exact (cover_none_iff i).1 hcover |>.2
-  · rintro ⟨hchecks, hshards, hpos, hlen, hdir, hempty, hslots, hdup, hsame⟩
-    refine ⟨⟨hchecks, hshards⟩, ⟨hpos, hlen⟩, hdir, (firstEmpty_none_iff hpos).2 hempty, ?_, ?_⟩
-    · apply (firstSlot_none_iff i).2
+    · simpa [hflat] using hdup
+    · simpa [hflat] using hsame
+  · rintro ⟨hchecks, hshards, hpos, hslen, hdir, hemp, hslots, hdup, hsame⟩
+    have hjobs : ∀ j ∈ ([JobStatus.mk "checks" (Conclusion.parse i.checks),
+        JobStatus.mk "shards" (Conclusion.parse i.shardsJob)] : List JobStatus),
+        j.conclusion = .success := by
+      intro j hj
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hj
+      rcases hj with rfl | rfl
+      · exact (conclusion_parse_eq_success_iff i.checks).2 hchecks
+      · exact (conclusion_parse_eq_success_iff i.shardsJob).2 hshards
+    have hnd : i.directory.Nodup := ((sameNames_iff (recordedUnion i) i.directory).1 hsame).2.1
+    let recordedByShard : List (List String) := (List.range i.count).map (recorded i)
+    have hlen : recordedByShard.length = i.count := by simp [recordedByShard]
+    have hflat : recordedByShard.flatten = recordedUnion i := by
+      unfold recordedUnion
+      apply flatten_eq_flatMap_of_get recordedByShard i.count hlen (recorded i)
       intro k hk
+      simp [recordedByShard]
+    refine ⟨hjobs, hpos, hslen, hdir, hnd, hemp, recordedByShard, hlen, ?_, ?_, ?_⟩
+    · intro k hk
       rcases hslots k hk with ⟨f, t, ct, timing, table, hs, ht, hok, hct, hlist, htiming, htable, hw⟩
-      refine ⟨.present f, hs, (slotProblem_none_iff i.directory i.count (.present f) k).2 ?_⟩
+      refine ⟨.present f, hs, ?_⟩
+      have hget : recordedByShard[k]'(hlen ▸ hk) = byMod i.directory i.count k := by
+        simp [recordedByShard, recorded, hs, hct, hlist]
+      rw [hget]
+      apply (checkSlot_ok_iff i.directory i.count k (.present f) _).2
+      refine ⟨(slotProblem_none_iff i.directory i.count (.present f) k).2 ?_, rfl⟩
       exact ⟨f, t, ct, timing, table, rfl, ht, hok, hct, hlist, htiming, htable,
         (witness_none_iff k f.regularFiles timing table (parseCaseList ct)).2 hw⟩
-    · exact (cover_none_iff i).2 ⟨hdup, hsame⟩
+    · simpa [hflat] using hdup
+    · simpa [hflat] using hsame
 
 end MitosGate.CheatsAggregate
