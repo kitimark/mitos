@@ -55,8 +55,10 @@ check "the plain footer is not a project link" \
   "$(bash_in "gh issue comment 5 -F $work/clean.md")" allow
 check "a code/projects path is not the project link" \
   "$(bash_in "gh api repos/o/r/issues/5/comments -f body='done https://claude.ai/code/projects/abc'")" allow
-check "the block message gives the sed fix" \
-  "$(bash_in "gh api -X PATCH repos/o/r/pulls/5 -F body=@$work/link.md")" block "sed -i -E 's#https://claude\\.ai/code/session_"
+check "the session block message names both private link forms" \
+  "$(bash_in "gh api -X PATCH repos/o/r/pulls/5 -F body=@$work/link.md")" block "claude\\.ai/code/(session_|project/)"
+check "the project block message names both private link forms" \
+  "$(bash_in "gh issue comment 5 -F $work/project.md")" block "claude\\.ai/code/(session_|project/)"
 check "a relative body file is read from cwd" \
   "$(bash_in "gh api -X PATCH repos/o/r/pulls/5 -F body=@link.md")" block "link.md"
 check "a relative body file after a leading cd" \
@@ -423,7 +425,7 @@ check "a grep for gh pr create" \
 check "a commit message file that names gh pr create passes" \
   "$(bash_in "git commit -F $work/scratch/createmsg.txt")" allow
 check "a grep for the link pattern after a gh api read" \
-  "$(bash_in "gh api repos/o/r/pulls/98 --jq .body | grep -c 'claude.ai/code/session_'")" block "escape its dots"
+  "$(bash_in "gh api repos/o/r/pulls/98 --jq .body | grep -c 'claude.ai/code/session_'")" block "extended regular expression"
 check "the same grep with the dots escaped" \
   "$(bash_in "gh api repos/o/r/pulls/98 --jq .body | grep -c 'claude\\.ai/code/session_'")" allow
 check "an rg for the link pattern, then gh api" \

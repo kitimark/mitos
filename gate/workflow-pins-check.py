@@ -205,12 +205,19 @@ with tempfile.TemporaryDirectory(prefix='workflow-pins-') as scratch:
     ci_types = '[opened, synchronize, reopened, labeled, unlabeled]'
     ci_push = '  push:\n    branches: [main]\n'
     ci_pr = '  pull_request:\n    types: ' + ci_types + '\n'
-    ci_on = 'on:\n' + ci_push + ci_pr
+    ci_dispatch = '  workflow_dispatch:\n'
+    ci_on = 'on:\n' + ci_push + ci_pr + ci_dispatch
     trigger_mutations = [
         ('label-only', ci_on.replace(ci_types, '[labeled, unlabeled]')),
         ('on-absent', ''), ('on-empty', 'on: {}\n'),
         ('on-scalar', 'on: push\n'), ('on-sequence', 'on: [push, pull_request]\n'),
-        ('push-absent', 'on:\n' + ci_pr), ('pr-absent', 'on:\n' + ci_push),
+        ('on-sequence-dispatch', 'on: [push, pull_request, workflow_dispatch]\n'),
+        ('push-absent', 'on:\n' + ci_pr + ci_dispatch), ('pr-absent', 'on:\n' + ci_push + ci_dispatch),
+        ('dispatch-absent', 'on:\n' + ci_push + ci_pr),
+        ('dispatch-empty-map', ci_on.replace('  workflow_dispatch:\n', '  workflow_dispatch: {}\n')),
+        ('dispatch-scalar', ci_on.replace('  workflow_dispatch:\n', '  workflow_dispatch: main\n')),
+        ('dispatch-inputs', ci_on + '    inputs:\n      ref:\n        type: string\n'),
+        ('dispatch-branches', ci_on + '    branches: [main]\n'),
         ('wrong-main', ci_on.replace('[main]', '[other]')),
         ('main-absent', ci_on.replace('[main]', '[]')),
         ('extra-branch', ci_on.replace('[main]', '[main, other]')),
@@ -220,7 +227,8 @@ with tempfile.TemporaryDirectory(prefix='workflow-pins-') as scratch:
         ('pr-empty', ci_on.replace(ci_pr, '  pull_request: {}\n')),
         ('pr-scalar', ci_on.replace(ci_pr, '  pull_request: opened\n')),
         ('pr-sequence', ci_on.replace(ci_pr, '  pull_request: [opened]\n')),
-        ('extra-event', ci_on + '  workflow_dispatch: {}\n')]
+        ('extra-event', ci_on + '  merge_group:\n'),
+        ('extra-schedule', ci_on + "  schedule:\n    - cron: '0 0 * * *'\n")]
     for activity in ['opened', 'synchronize', 'reopened', 'labeled', 'unlabeled']:
         remaining = [value for value in ['opened', 'synchronize', 'reopened', 'labeled', 'unlabeled']
                      if value != activity]
@@ -241,7 +249,7 @@ with tempfile.TemporaryDirectory(prefix='workflow-pins-') as scratch:
         case('ci-trigger-' + name, 'ci.yml', lambda s, value=trigger: change(s, ci_on, value), 'ci.trigger')
     case('safe-ci-trigger-activity-order', 'ci.yml', lambda s: change(s, ci_types,
          '[unlabeled, labeled, reopened, synchronize, opened]'))
-    case('safe-ci-trigger-map-order', 'ci.yml', lambda s: change(s, ci_on, 'on:\n' + ci_pr + ci_push))
+    case('safe-ci-trigger-map-order', 'ci.yml', lambda s: change(s, ci_on, 'on:\n' + ci_dispatch + ci_pr + ci_push))
 
     ci_step = '      - name: Every app token is narrowed in trusted\n        run: .github/scripts/app-token.test.sh\n'
     build_step = '      - name: Build core and gate\n        run: lake build\n'
@@ -249,10 +257,17 @@ with tempfile.TemporaryDirectory(prefix='workflow-pins-') as scratch:
     case('ci-duplicate', 'ci.yml', lambda s: change(s, ci_step, ci_step + ci_step), 'ci.schedule')
     case('ci-missing', 'ci.yml', lambda s: change(s, ci_step, ''), 'ci.schedule')
     case('ci-skipped', 'ci.yml', lambda s: change(s, ci_step, ci_step.replace('        run:', '        if: false\n        run:')), 'ci.schedule')
-    ci_if = "    if: >-\n      github.event_name == 'push' ||\n      (github.event_name == 'pull_request' &&\n       github.event.action != 'labeled' &&\n       github.event.action != 'unlabeled')\n"
+    main_dispatch = "(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')"
+    ci_if = ("    if: >-\n      github.event_name == 'push' ||\n      " + main_dispatch + " ||\n"
+             "      (github.event_name == 'pull_request' &&\n       github.event.action != 'labeled' &&\n"
+             "       github.event.action != 'unlabeled')\n")
     for name, replacement in [('false', '    if: false\n'), ('absent', ''),
                               ('map', '    if:\n      nested: false\n'),
-                              ('or', ci_if.replace("github.event.action != 'labeled' &&", "github.event.action != 'labeled' ||"))]:
+                              ('or', ci_if.replace("github.event.action != 'labeled' &&", "github.event.action != 'labeled' ||")),
+                              ('dispatch-any-ref', ci_if.replace(main_dispatch, "github.event_name == 'workflow_dispatch'")),
+                              ('dispatch-other-ref', ci_if.replace("'refs/heads/main'", "'refs/heads/other'")),
+                              ('dispatch-ref-or', ci_if.replace("'workflow_dispatch' &&", "'workflow_dispatch' ||")),
+                              ('dispatch-dropped', ci_if.replace("      " + main_dispatch + " ||\n", ''))]:
         case('ci-job-if-' + name, 'ci.yml', lambda s, r=replacement: change(s, ci_if, r), 'ci.schedule')
     for key, value in [('continue-on-error', 'true'), ('defaults', '\n      run:\n        shell: true {0}'),
                        ('strategy', '\n      matrix:\n        skip: [true]'), ('DEFAULTS', '{}')]:

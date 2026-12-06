@@ -5,6 +5,7 @@ on:
     branches: [main]
   pull_request:
     types: [opened, synchronize, reopened, labeled, unlabeled]
+  workflow_dispatch:
 
 permissions: {}
 
@@ -119,6 +120,7 @@ jobs:
   checks:
     if: >-
       github.event_name == 'push' ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
       (github.event_name == 'pull_request' &&
        github.event.action != 'labeled' &&
        github.event.action != 'unlabeled')
@@ -284,6 +286,7 @@ jobs:
   checks-eval:
     if: >-
       github.event_name == 'push' ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
       (github.event_name == 'pull_request' &&
        github.event.action != 'labeled' &&
        github.event.action != 'unlabeled')
@@ -370,6 +373,7 @@ jobs:
   gate-tests:
     if: >-
       github.event_name == 'push' ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
       (github.event_name == 'pull_request' &&
        github.event.action != 'labeled' &&
        github.event.action != 'unlabeled')
@@ -426,6 +430,7 @@ jobs:
   cheat-shard:
     if: >-
       github.event_name == 'push' ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
       (github.event_name == 'pull_request' &&
        github.event.action != 'labeled' &&
        github.event.action != 'unlabeled')
@@ -484,6 +489,7 @@ jobs:
   plugins:
     if: >-
       github.event_name == 'push' ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
       (github.event_name == 'pull_request' &&
        github.event.action != 'labeled' &&
        github.event.action != 'unlabeled')
@@ -557,6 +563,7 @@ jobs:
     if: >-
       always() &&
       (github.event_name == 'push' ||
+       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
        (github.event_name == 'pull_request' &&
         github.event.action != 'labeled' &&
         github.event.action != 'unlabeled'))
@@ -639,7 +646,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           # pull-requests: read covers this route for a pull request. On a push
-          # there is no event PR, so the call uses an existing one.
+          # or a manual run there is no event PR, so the call uses an existing one.
           LIVE_PR: ${{ github.event.pull_request.number || 125 }}
         run: .github/scripts/ci-trust.test.sh --live
 
@@ -651,6 +658,7 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           EVENT_NAME: ${{ github.event_name }}
+          EVENT_REF: ${{ github.ref }}
           EVENT_ACTION: ${{ github.event.action }}
           RUN_ID: ${{ github.run_id }}
           PROVE: ${{ needs.prove.result }}
