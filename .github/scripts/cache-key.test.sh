@@ -287,8 +287,6 @@ awk '
 if ! python3 -I -c 'import yaml' 2>/dev/null; then
   sudo apt-get update -q && sudo apt-get install -y -q python3-yaml
 fi
-# The setup action saves on a manual run on main, and nightly.yml and record.yml
-# can be run by hand, so every workflow but ci.yml must keep the action from saving.
 cat >"$work/other-saves.py" <<'PY'
 import pathlib
 import sys
