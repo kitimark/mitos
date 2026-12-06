@@ -1,4 +1,8 @@
+import MitosGate.Base.Text
+
 namespace MitosGate.IndexMod
+
+open MitosGate.Base.Text
 
 def byMod {α : Type} (xs : List α) (n k : Nat) : List α :=
   (xs.zipIdx.filter fun p => p.2 % n == k).map (·.1)
@@ -202,6 +206,183 @@ theorem byMod_join_perm {α : Type} (xs : List α) {n : Nat} (hn : 0 < n) :
       exact (List.Perm.of_eq hjoin).trans
         ((List.Perm.cons x hrot).trans (List.Perm.cons x (ih (Nat.succ_pos m))))
 
+theorem byMod_map {α β : Type} (f : α → β) (xs : List α) (n k : Nat) :
+    byMod (xs.map f) n k = (byMod xs n k).map f := by
+  unfold byMod
+  rw [List.zipIdx_map, List.filter_map, List.map_map, List.map_map]
+  rfl
+
+theorem split_go_append (sep : Char) (p cs acc : List Char) (hp : sep ∉ p) :
+    split.go sep (p ++ sep :: cs) acc = (acc.reverse ++ p) :: split.go sep cs [] := by
+  induction p generalizing acc with
+  | nil => simp [split.go]
+  | cons c p ih =>
+    have hne : c ≠ sep := fun h => hp (h ▸ List.mem_cons_self)
+    have hp' : sep ∉ p := fun h => hp (List.mem_cons_of_mem c h)
+    simp only [List.cons_append, split.go, hne, ↓reduceIte]
+    rw [ih (c :: acc) hp']
+    simp
+
+theorem split_go_no_sep (sep : Char) (p acc : List Char) (hp : sep ∉ p) :
+    split.go sep p acc = [acc.reverse ++ p] := by
+  induction p generalizing acc with
+  | nil => simp [split.go]
+  | cons c p ih =>
+    have hne : c ≠ sep := fun h => hp (h ▸ List.mem_cons_self)
+    have hp' : sep ∉ p := fun h => hp (List.mem_cons_of_mem c h)
+    simp only [split.go, hne, ↓reduceIte]
+    rw [ih (c :: acc) hp']
+    simp
+
+theorem split_append_sep (sep : Char) (p cs : List Char) (hp : sep ∉ p) :
+    split sep (p ++ sep :: cs) = p :: split sep cs := by
+  simpa [split] using split_go_append sep p cs [] hp
+
+theorem split_no_sep (sep : Char) (p : List Char) (hp : sep ∉ p) :
+    split sep p = [p] := by
+  simpa [split] using split_go_no_sep sep p [] hp
+
+theorem split_join (sep : Char) (ps : List (List Char)) (hne : ps ≠ [])
+    (hsep : ∀ p ∈ ps, sep ∉ p) :
+    split sep (join sep ps) = ps := by
+  induction ps with
+  | nil => contradiction
+  | cons p ps ih =>
+    cases ps with
+    | nil =>
+      exact split_no_sep sep p (hsep p List.mem_cons_self)
+    | cons q qs =>
+      have hp : sep ∉ p := hsep p List.mem_cons_self
+      have hrest : ∀ r ∈ q :: qs, sep ∉ r := fun r hr => hsep r (List.mem_cons_of_mem p hr)
+      show split sep (p ++ sep :: join sep (q :: qs)) = p :: q :: qs
+      rw [split_append_sep sep p _ hp, ih (by simp) hrest]
+
+theorem parseNatStr_repr (n : Nat) : parseNatStr (Nat.repr n) = some n :=
+  parseNat_repr n
+
+def parseCanonNat (s : String) : Option Nat :=
+  match parseNatStr s with
+  | some n => if Nat.repr n == s then some n else none
+  | none => none
+
+theorem parseCanonNat_repr (n : Nat) : parseCanonNat (Nat.repr n) = some n := by
+  simp [parseCanonNat, parseNatStr_repr]
+
+theorem parseCanonNat_eq_some_iff (s : String) (n : Nat) :
+    parseCanonNat s = some n ↔ s = Nat.repr n := by
+  constructor
+  · intro h
+    unfold parseCanonNat at h
+    cases hp : parseNatStr s with
+    | none => simp [hp] at h
+    | some m =>
+      simp only [hp] at h
+      split at h
+      · rename_i heq
+        have hmn : m = n := Option.some.inj h
+        subst hmn
+        exact (beq_iff_eq.mp heq).symm
+      · simp at h
+  · rintro rfl
+    exact parseCanonNat_repr n
+
+theorem char_not_mem_repr {n : Nat} {c : Char} (hc : c.isDigit = false) :
+    c ∉ (Nat.repr n).toList := by
+  rw [Nat.toList_repr]
+  intro hmem
+  have hd : c.isDigit = true := Nat.isDigit_of_mem_toDigits (by decide) (by decide) hmem
+  rw [hc] at hd
+  cases hd
+
+structure Shard where
+  modulus : Nat
+  residue : Nat
+  modulus_pos : 0 < modulus
+  residue_lt : residue < modulus
+  deriving DecidableEq, Repr
+
+def Shard.mk? (n k : Nat) : Option Shard :=
+  if hn : 0 < n then
+    if hk : k < n then some ⟨n, k, hn, hk⟩ else none
+  else
+    none
+
+def Shard.render (s : Shard) : String :=
+  Nat.repr s.residue ++ "/" ++ Nat.repr s.modulus
+
+def Shard.parse (s : String) : Option Shard :=
+  match splitStr '/' s with
+  | [a, b] =>
+    match parseCanonNat a, parseCanonNat b with
+    | some k, some n => Shard.mk? n k
+    | _, _ => none
+  | _ => none
+
+theorem Shard.mk?_eq_some_iff (n k : Nat) (s : Shard) :
+    Shard.mk? n k = some s ↔ s.modulus = n ∧ s.residue = k := by
+  cases s with
+  | mk m r hm hr =>
+    unfold Shard.mk?
+    constructor
+    · intro h
+      split at h
+      · split at h
+        · injection h with hmk
+          cases hmk
+          exact ⟨rfl, rfl⟩
+        · simp at h
+      · simp at h
+    · rintro ⟨rfl, rfl⟩
+      simp [hm, hr]
+
+theorem Shard.parse_render (s : Shard) :
+    Shard.parse s.render = some s := by
+  have hr : '/' ∉ (Nat.repr s.residue).toList := char_not_mem_repr (by decide)
+  have hm : '/' ∉ (Nat.repr s.modulus).toList := char_not_mem_repr (by decide)
+  have hlist : s.render.toList = (Nat.repr s.residue).toList ++ '/' :: (Nat.repr s.modulus).toList := by
+    simp [Shard.render, String.toList_append]
+  have hsplit : splitStr '/' s.render = [Nat.repr s.residue, Nat.repr s.modulus] := by
+    unfold splitStr
+    rw [hlist, split_append_sep '/' _ _ hr, split_no_sep '/' _ hm]
+    simp only [List.map_cons, List.map_nil, String.ofList_toList]
+  simp only [Shard.parse, hsplit, parseCanonNat_repr]
+  exact (Shard.mk?_eq_some_iff s.modulus s.residue s).2 ⟨rfl, rfl⟩
+
+inductive Conclusion
+  | success
+  | other (raw : String)
+  deriving DecidableEq, Repr
+
+def Conclusion.parse : String → Conclusion
+  | "success" => .success
+  | "" => .other "unset"
+  | s => .other s
+
+def Conclusion.render : Conclusion → String
+  | .success => "success"
+  | .other raw => raw
+
+def firstEmpty {α : Type} (xs : List α) (n : Nat) : Option Nat :=
+  if xs.length < n then some xs.length else none
+
+theorem firstEmpty_none_iff {α : Type} {xs : List α} {n : Nat} (hn : 0 < n) :
+    firstEmpty xs n = none ↔ ∀ k, k < n → byMod xs n k ≠ [] := by
+  constructor
+  · intro h
+    cases Nat.lt_or_ge xs.length n with
+    | inl hlt =>
+      simp [firstEmpty, hlt] at h
+    | inr hge =>
+      exact byMod_nonempty_of_length xs n hn hge
+  · intro hall
+    cases Nat.lt_or_ge xs.length n with
+    | inl hlt =>
+      rcases exists_empty_byMod_of_short hlt with ⟨k, hk, hempty⟩
+      exact absurd hempty (hall k hk)
+    | inr hge =>
+      have hnot : ¬ xs.length < n := Nat.not_lt_of_le hge
+      simp [firstEmpty, hnot]
+
 namespace Fixture
 
 theorem threeNamesOnePerResidue :
@@ -226,6 +407,27 @@ theorem shortListLeavesLastResidueEmpty :
 
 theorem duplicateSitsInTwoResidues :
     "a" ∈ byMod ["a", "a"] 2 0 ∧ "a" ∈ byMod ["a", "a"] 2 1 := by
+  decide
+
+theorem shardParseCanonical :
+    (Shard.parse "0/3").map Shard.render = some "0/3" ∧
+      (Shard.parse "2/3").map Shard.render = some "2/3" ∧
+      Shard.parse "00/3" = none ∧ Shard.parse "0/03" = none ∧
+      Shard.parse "3/3" = none ∧ Shard.parse "0/0" = none ∧
+      Shard.parse "0/3/1" = none := by
+  decide
+
+theorem conclusionRoundtrip :
+    Conclusion.parse "success" = .success ∧
+      Conclusion.render .success = "success" ∧
+      Conclusion.parse "" = .other "unset" ∧
+      Conclusion.parse "failure" = .other "failure" ∧
+      Conclusion.render (.other "cancelled") = "cancelled" := by
+  decide
+
+theorem firstEmptyChecksShort :
+    firstEmpty ["a", "b"] 3 = some 2 ∧
+      firstEmpty ["a", "b", "c"] 3 = none := by
   decide
 
 end Fixture

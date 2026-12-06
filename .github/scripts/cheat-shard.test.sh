@@ -76,11 +76,6 @@ grep -qFx '          CHECKS: ${{ needs.checks.result }}' "$work/prove" \
   || fail "prove does not pass the checks result"
 grep -qFx '          CHECKS_EVAL: ${{ needs.checks-eval.result }}' "$work/prove" \
   || fail "prove does not pass the checks-eval result"
-grep -qFx '          if [ "$CHECKS_EVAL" != success ]; then' "$work/prove" \
-  || fail "prove does not refuse a checks-eval that did not succeed"
-[ "$(grep -n 'if \[ "$CHECKS_EVAL" != success \]' "$work/prove" | cut -d: -f1)" -lt \
-  "$(grep -n 'gate-bin/mitos-gate cheats aggregate' "$work/prove" | cut -d: -f1)" ] \
-  || fail "prove checks checks-eval after aggregation"
 while IFS= read -r line; do
   grep -qFx "$line" "$work/prove" || fail "prove is missing: $line"
 done <<'EOF'
@@ -95,15 +90,30 @@ grep -qF -- '--checks "$CHECKS" --shards "$SHARDS" --merged merged' "$work/prove
   || fail "prove does not give both job results to the aggregate"
 grep -qFx '          GATE_TESTS: ${{ needs.gate-tests.result }}' "$work/prove" \
   || fail "prove does not pass the gate-tests result"
-grep -qFx '          python3 -I .github/scripts/gate-tests.py verify --job "$GATE_TESTS" --shards 3 '"\\" "$work/prove" \
-  || fail "prove does not validate the gate-tests records"
+grep -qFx '      - name: Verify gate test shards (mitos-gate suites verify)' "$work/prove" \
+  || fail "prove does not have the named suites verify step"
+grep -qFx '          chmod +x gate-bin/mitos-gate' "$work/prove" \
+  || fail "prove does not mark gate-bin/mitos-gate executable"
+grep -qFx '          gate-bin/mitos-gate suites verify '"\\" "$work/prove" \
+  || fail "prove does not validate the gate-tests records with mitos-gate suites verify"
+grep -qFx '            --job "checks-eval=${CHECKS_EVAL:-}" '"\\" "$work/prove" \
+  || fail "prove does not pass checks-eval status to mitos-gate suites verify"
+grep -qFx '            --job "gate-tests=${GATE_TESTS:-}" '"\\" "$work/prove" \
+  || fail "prove does not pass gate-tests status to mitos-gate suites verify"
+grep -qFx '            --shards 3 '"\\" "$work/prove" \
+  || fail "prove does not pass --shards 3 to mitos-gate suites verify"
 grep -qFx '            gate-test-logs/gate-tests-0 gate-test-logs/gate-tests-1 gate-test-logs/gate-tests-2' "$work/prove" \
   || fail "prove does not validate all three gate-tests artifacts"
 grep -qFx '          pattern: gate-tests-*' "$work/prove" \
   || fail "prove does not download the gate-tests artifacts"
-[ "$(grep -c 'gate-tests.py verify' "$work/prove")" = 1 ] \
+grep -q 'gate-tests.py verify' "$wf" \
+  && fail "ci.yml still calls gate-tests.py verify"
+[ "$(grep -c 'gate-bin/mitos-gate suites verify' "$work/prove")" = 1 ] \
   || fail "prove must verify gate-tests exactly once"
-[ "$(grep -n 'gate-tests.py verify' "$work/prove" | cut -d: -f1)" -lt \
+[ "$(grep -n 'chmod +x gate-bin/mitos-gate' "$work/prove" | cut -d: -f1)" -lt \
+  "$(grep -n 'gate-bin/mitos-gate suites verify' "$work/prove" | cut -d: -f1)" ] \
+  || fail "prove marks mitos-gate executable after suites verify"
+[ "$(grep -n 'gate-bin/mitos-gate suites verify' "$work/prove" | cut -d: -f1)" -lt \
   "$(grep -n 'gate-bin/mitos-gate cheats aggregate' "$work/prove" | cut -d: -f1)" ] \
   || fail "prove validates gate-tests after aggregation"
 ok "prove needs all jobs and validates shell evidence before native aggregation"
@@ -143,6 +153,7 @@ grep -qFx '          path: ${{ runner.temp }}/gate-tests-${{ matrix.shard }}' "$
   || fail "gate-tests output can enter the cache"
 grep -qFx '        if: always()' "$work/gate-tests" || fail "gate-tests drops failed logs"
 grep -qFx '          if-no-files-found: error' "$work/gate-tests" || fail "gate-tests accepts missing logs"
+grep -qFx '          retention-days: 7' "$work/gate-tests" || fail "gate-tests lost short retention-days"
 [ "$(grep -c 'gate-tests.test.py' "$work/checks")" = 1 ] \
   || fail "checks does not test the gate-tests protocol exactly once"
 grep -q 'for t in gate/\*-test.sh' "$work/checks" && fail "checks still runs the serial suite loop"

@@ -421,6 +421,7 @@ jobs:
           name: gate-tests-${{ matrix.shard }}
           path: ${{ runner.temp }}/gate-tests-${{ matrix.shard }}
           if-no-files-found: error
+          retention-days: 7
           overwrite: true
 
   # Same skip rule as checks. Each shard pays its own Lean setup and runs the
@@ -591,21 +592,25 @@ jobs:
           pattern: gate-tests-*
           path: gate-test-logs
 
-      - name: Cheat corpus is rejected (mitos-gate cheats, runs in parallel)
+      - name: Verify gate test shards (mitos-gate suites verify)
         env:
-          CHECKS: ${{ needs.checks.result }}
           CHECKS_EVAL: ${{ needs.checks-eval.result }}
-          SHARDS: ${{ needs.cheat-shard.result }}
           GATE_TESTS: ${{ needs.gate-tests.result }}
         run: |
           set -euo pipefail
-          if [ "$CHECKS_EVAL" != success ]; then
-            echo "::error::refusing corpus: checks-eval=${CHECKS_EVAL:-unknown}"
-            exit 1
-          fi
-          python3 -I .github/scripts/gate-tests.py verify --job "$GATE_TESTS" --shards 3 \
-            gate-test-logs/gate-tests-0 gate-test-logs/gate-tests-1 gate-test-logs/gate-tests-2
           chmod +x gate-bin/mitos-gate
+          gate-bin/mitos-gate suites verify \
+            --job "checks-eval=${CHECKS_EVAL:-}" \
+            --job "gate-tests=${GATE_TESTS:-}" \
+            --shards 3 \
+            gate-test-logs/gate-tests-0 gate-test-logs/gate-tests-1 gate-test-logs/gate-tests-2
+
+      - name: Cheat corpus is rejected (mitos-gate cheats, runs in parallel)
+        env:
+          CHECKS: ${{ needs.checks.result }}
+          SHARDS: ${{ needs.cheat-shard.result }}
+        run: |
+          set -euo pipefail
           gate-bin/mitos-gate cheats aggregate \
             --checks "$CHECKS" --shards "$SHARDS" --merged merged \
             shards/cheat-shard-logs-0 shards/cheat-shard-logs-1 shards/cheat-shard-logs-2
