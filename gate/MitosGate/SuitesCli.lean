@@ -158,6 +158,12 @@ private def isExecutable (p : System.FilePath) : IO Bool := do
 
 private def discoverInventory (root : System.FilePath) : IO (List SuiteEntry) := do
   let gateDir := root / "gate"
+  match ← gateDir.symlinkMetadata.toBaseIO with
+  | .ok md =>
+    unless md.type == .dir do
+      throw <| IO.userError "gate directory is not a regular directory"
+  | .error _ =>
+    throw <| IO.userError "gate directory is not a regular directory"
   let entries ← gateDir.readDir
   let rawNames := entries.toList.filterMap fun e =>
     let name := e.fileName
@@ -238,11 +244,20 @@ private def readSlot (dir : System.FilePath) : IO ShardSlot := do
         let dirName := dir.fileName.getD ""
         return .present dirName rec regularFiles
 
+private def hasDotComponent (p : System.FilePath) : Bool :=
+  p.components.any fun c => c == "." || c == ".."
+
 private def readParentAndSlots (rawDirs : List String) : IO (List String × List ShardSlot) := do
   let cwd ← IO.currentDir
-  let absDirs := rawDirs.map fun d =>
-    let p := System.FilePath.mk d
-    CheatsRun.withoutTrailingSep (if p.isAbsolute then p else cwd / p)
+  let mut absDirs : List System.FilePath := []
+  for d in rawDirs do
+    let stripped := CheatsRun.withoutTrailingSep (System.FilePath.mk d)
+    if hasDotComponent stripped then
+      throw <| IO.userError s!"shard directory path must not contain '.' or '..': {d}"
+    let abs := CheatsRun.withoutTrailingSep (if stripped.isAbsolute then stripped else cwd / stripped)
+    if hasDotComponent abs then
+      throw <| IO.userError s!"shard directory path must not contain '.' or '..': {d}"
+    absDirs := absDirs ++ [abs]
   unless DecideList.nodupList (absDirs.map (·.toString)) do
     throw <| IO.userError "expected unique shard directories"
   let some firstDir := absDirs.head?

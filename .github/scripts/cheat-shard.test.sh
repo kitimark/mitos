@@ -116,6 +116,15 @@ grep -q 'gate-tests.py verify' "$wf" \
 [ "$(grep -n 'gate-bin/mitos-gate suites verify' "$work/prove" | cut -d: -f1)" -lt \
   "$(grep -n 'gate-bin/mitos-gate cheats aggregate' "$work/prove" | cut -d: -f1)" ] \
   || fail "prove validates gate-tests after aggregation"
+grep -Eq '^      (- |  )(if|continue-on-error):' "$work/prove" \
+  && fail "a prove step is conditional or hides a failure"
+awk '
+  /^      - name: Verify gate test shards \(mitos-gate suites verify\)$/ { inside = 1; next }
+  inside && /^      - / { exit }
+  inside { print }
+' "$work/prove" >"$work/prove-verify"
+grep -qFx '          set -euo pipefail' "$work/prove-verify" \
+  || fail "prove suites verify step does not set -euo pipefail"
 ok "prove needs all jobs and validates shell evidence before native aggregation"
 grep -q 'name: cheat-logs' "$work/prove" || fail "prove does not upload cheat-logs"
 grep -q 'if: always()' "$work/prove" && fail "prove uploads cheat-logs on a failed corpus"

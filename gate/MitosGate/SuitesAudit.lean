@@ -107,6 +107,13 @@ def audit : CoreM Unit := do
       unless standardAxioms.contains a do
         throwError "SuitesAudit: {n} can swap compiled code and depends on axiom {a}"
   let mut pending := everything.map (·.1) ++ swaps.map (·.2)
+  for (src, e) in (Compiler.CSimp.ext.getState env).map.toList do
+    unless trusted e.thmName do
+      let (csReasons, csRepl) ← csimpReasons env src
+      unless csReasons.isEmpty do
+        throwError "SuitesAudit: {src} has invalid csimp override: {csReasons}"
+      if let some repl := csRepl then
+        pending := pending.push repl
   let mut seen : NameSet := {}
   let mut cursor := 0
   while cursor < pending.size do
