@@ -2,8 +2,13 @@
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
-(cd "$root" && lake build mitos-gate >/dev/null)
+(cd "$root" && lake build mitos-gate +MitosGate.RunLog:olean >/dev/null)
 bin="$root/.lake/build/bin/mitos-gate"
+if ! grep -Fq '/MitosGate/RunLog/Runtime.c.o' "$bin.rsp" ||
+    grep -Fq '/MitosGate/RunLog.c.o' "$bin.rsp"; then
+  echo "FAIL mitos-gate must link the RunLog runtime and exclude its proof module" >&2
+  exit 1
+fi
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
