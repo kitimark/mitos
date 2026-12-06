@@ -20,6 +20,8 @@ def inventory(root):
     for file in sorted((root / "gate").glob("*-test.sh"), key=lambda p: os.fsencode(p.name)):
         if file.name.startswith("."):
             continue
+        if any(ch in file.name for ch in ("\t", "\n", "\r", "\x00")):
+            raise ValueError(f"unsafe suite path: {file.name!r}")
         if file.is_symlink() or not file.is_file() or not os.access(file, os.X_OK):
             raise ValueError(f"not an executable regular suite: {file.name}")
         suites.append(Suite(file.relative_to(root).as_posix(), hashlib.sha256(file.read_bytes()).hexdigest()))
@@ -58,7 +60,7 @@ def pristine(root, suites):
 
 
 def shard(value):
-    if not re.fullmatch(r"[0-9]+/[1-9][0-9]*", value):
+    if not re.fullmatch(r"(?:0|[1-9][0-9]*)/[1-9][0-9]*", value):
         raise argparse.ArgumentTypeError("expected k/n, with 0 <= k < n")
     index, count = map(int, value.split("/"))
     if index >= count:
