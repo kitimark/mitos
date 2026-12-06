@@ -21,6 +21,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
+        with:
+          save: "false"
 
       - name: Drop restored cheat and mutant logs
         if: always()
@@ -255,6 +257,8 @@ jobs:
           fi
 
       - uses: ./.github/actions/setup
+        with:
+          save: "false"
 
       - name: Update manifests for the candidate toolchain
         shell: bash

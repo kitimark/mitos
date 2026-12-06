@@ -2,7 +2,8 @@
 # The spec-label rule and the `prove` result for `gate`. This script sets its
 # own flags: the step that calls it may be bash -e without pipefail.
 #
-# `check` is the label rule. On a push it returns 0 and does not read labels.
+# `check` is the label rule. On a push, or a manual run on refs/heads/main, it
+# returns 0 and does not read labels. A manual run on any other ref fails.
 # On a pull request it writes `git diff --no-renames --name-only -z` to a file
 # and fails if git does. Grep status 0 or 1 is a result; any other status
 # fails, and status 0 with empty stdout fails. A spec path needs an exact
@@ -63,9 +64,20 @@ match_spec_paths() {
   return "$st"
 }
 
+main_run() {
+  case "${EVENT_NAME:-}" in
+    push) return 0 ;;
+    workflow_dispatch)
+      [ "${EVENT_REF:-}" = refs/heads/main ] \
+        || die "refusing a manual run on ${EVENT_REF:-no ref}: only refs/heads/main"
+      ;;
+    *) return 1 ;;
+  esac
+}
+
 check() {
   local gst labels name approved
-  [ "${EVENT_NAME:-}" = push ] && return 0
+  main_run && return 0
   [ "${EVENT_NAME:-}" = pull_request ] || die "unknown event ${EVENT_NAME:-}"
   require_repo "${REPO:-}"
   require_num "${PR:-}" "pull request number"
@@ -149,7 +161,7 @@ poll_label_run() {
 }
 
 this_run() {
-  [ "${EVENT_NAME:-}" = push ] && return 0
+  main_run && return 0
   [ "${EVENT_NAME:-}" = pull_request ] || return 1
   [ "${EVENT_ACTION:-}" != labeled ] && [ "${EVENT_ACTION:-}" != unlabeled ]
 }

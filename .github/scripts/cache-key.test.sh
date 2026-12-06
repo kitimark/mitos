@@ -38,8 +38,8 @@ eval/score/.lake
 eval/mutants/.lake
 EOF
 
-save_if="inputs.cache == 'true' && inputs.save == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'"
-restore_if="inputs.cache == 'true' && (inputs.save != 'true' || github.event_name != 'push' || github.ref != 'refs/heads/main')"
+save_if="inputs.cache == 'true' && inputs.save == 'true' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'"
+restore_if="inputs.cache == 'true' && (inputs.save != 'true' || (github.event_name != 'push' && github.event_name != 'workflow_dispatch') || github.ref != 'refs/heads/main')"
 
 read_blocks() {
   awk -v file="$2" '
@@ -179,11 +179,11 @@ check_block() {
   case $kind in
     save)
       [ "$file" = .github/actions/setup/action.yml ] || fail "$label saves outside the setup action"
-      [ "$if_text" = "$save_if" ] || fail "$label save condition is not a push to main: $if_text"
+      [ "$if_text" = "$save_if" ] || fail "$label save condition is not a push or a manual run on main: $if_text"
       ;;
     restore)
       [ "$file" = .github/actions/setup/action.yml ] || fail "$label restores outside the setup action"
-      [ "$if_text" = "$restore_if" ] || fail "$label restore condition is not the complement of a main push: $if_text"
+      [ "$if_text" = "$restore_if" ] || fail "$label restore condition is not the complement of a push or a manual run on main: $if_text"
       ;;
     *)
       fail "$label has an unknown cache kind"
@@ -284,6 +284,77 @@ awk '
   }
 ' "$root/.github/workflows/ci.yml" >"$work/ci-saves" || fail "ci.yml lets a job other than checks save: $(cat "$work/ci-saves" 2>/dev/null)"
 
+if ! python3 -I -c 'import yaml' 2>/dev/null; then
+  sudo apt-get update -q && sudo apt-get install -y -q python3-yaml
+fi
+# The setup action saves on a manual run on main, and nightly.yml and record.yml
+# can be run by hand, so every workflow but ci.yml must keep the action from saving.
+cat >"$work/other-saves.py" <<'PY'
+import pathlib
+import sys
+import yaml
+
+bad = []
+for path in sorted(pathlib.Path(sys.argv[1]).iterdir()):
+    if path.suffix not in (".yml", ".yaml") or path.name == "ci.yml":
+        continue
+    doc = yaml.safe_load(path.read_text())
+    jobs = doc.get("jobs") if isinstance(doc, dict) else None
+    for job, body in (jobs or {}).items():
+        steps = body.get("steps") if isinstance(body, dict) else None
+        for step in steps or []:
+            uses = step.get("uses") if isinstance(step, dict) else None
+            if not isinstance(uses, str) or ".github/actions/setup" not in uses.lower():
+                continue
+            given = step.get("with")
+            given = {str(k).lower(): v for k, v in given.items()} if isinstance(given, dict) else {}
+            if given.get("save") != "false" and given.get("cache") != "false":
+                bad.append(f"{path.name}:{job}")
+if bad:
+    sys.exit("saves: " + " ".join(bad))
+PY
+other_saves() { python3 -I "$work/other-saves.py" "$1" 2>&1; }
+other_saves "$root/.github/workflows" >/dev/null \
+  || fail "a workflow other than ci.yml lets the setup action save: $(other_saves "$root/.github/workflows")"
+for job in full canary; do
+  mkdir -p "$work/nightly-$job"
+  cp "$root/.github/workflows/"*.yml "$work/nightly-$job/"
+  python3 -I - "$work/nightly-$job/nightly.yml" "$job" <<'PY'
+import pathlib
+import sys
+path = pathlib.Path(sys.argv[1])
+text = path.read_text()
+start = text.index("\n  " + sys.argv[2] + ":\n")
+old = '      - uses: ./.github/actions/setup\n        with:\n          save: "false"\n'
+at = text.index(old, start)
+path.write_text(text[:at] + "      - uses: ./.github/actions/setup\n" + text[at + len(old):])
+PY
+  if out=$(other_saves "$work/nightly-$job"); then
+    fail "nightly $job with save at its default was accepted"
+  fi
+  [ "$out" = "saves: nightly.yml:$job" ] || fail "nightly $job failed for another reason: $out"
+done
+for spelling in 'save: "true"' 'Save: "true"' 'cache: "true"'; do
+  rm -rf "$work/record-save"
+  mkdir -p "$work/record-save"
+  cp "$root/.github/workflows/"*.yml "$work/record-save/"
+  python3 -I - "$work/record-save/record.yml" "$spelling" <<'PY'
+import pathlib
+import sys
+path = pathlib.Path(sys.argv[1])
+text = path.read_text()
+old = "          save: 'false'\n"
+if text.count(old) != 2:
+    raise SystemExit("record.yml no longer has two restore-only setups")
+path.write_text(text.replace(old, "          " + sys.argv[2] + "\n", 1))
+PY
+  if out=$(other_saves "$work/record-save"); then
+    fail "record.yml with [$spelling] was accepted"
+  fi
+  [ "$out" = "saves: record.yml:read" ] || fail "record.yml with [$spelling] failed for another reason: $out"
+done
+printf 'ok   only ci.yml may leave the setup action free to save; nightly and record restore only\n'
+
 cat >"$work/comment-only.yml" <<'EOF'
     - uses: actions/cache@v4
       with:
@@ -368,8 +439,8 @@ elan_head() {
 EOF
 }
 
-save_if_line="inputs.cache == 'true' && inputs.save == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'"
-restore_if_line="inputs.cache == 'true' && (inputs.save != 'true' || github.event_name != 'push' || github.ref != 'refs/heads/main')"
+save_if_line="inputs.cache == 'true' && inputs.save == 'true' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'"
+restore_if_line="inputs.cache == 'true' && (inputs.save != 'true' || (github.event_name != 'push' && github.event_name != 'workflow_dispatch') || github.ref != 'refs/heads/main')"
 {
   elan_head 'actions/cache/restore@v4' "$restore_if_line"
   printf '        restore-keys: elan-\n'
@@ -608,7 +679,7 @@ expect_action "$work/lake-prefix-elan-folded.yml" "lake-count"
 python3 -I - "$root/.github/actions/setup/action.yml" "$work/uses-case-order.yml" <<'PY'
 import pathlib, sys
 text = pathlib.Path(sys.argv[1]).read_text()
-old = "    - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0\n      if: inputs.cache == 'true' && (inputs.save != 'true' || github.event_name != 'push' || github.ref != 'refs/heads/main')\n      with:\n        path: |\n          .lake\n"
+old = "    - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0\n      if: inputs.cache == 'true' && (inputs.save != 'true' || (github.event_name != 'push' && github.event_name != 'workflow_dispatch') || github.ref != 'refs/heads/main')\n      with:\n        path: |\n          .lake\n"
 new = old.replace("actions/cache/restore@", "actions/Cache/restore@", 1)
 if old not in text:
     raise SystemExit("lake restore block missing")
@@ -627,7 +698,7 @@ expect_action "$work/uses-case-order.yml" "cleanup-place"
 python3 -I - "$root/.github/actions/setup/action.yml" "$work/uses-case-elan.yml" <<'PY'
 import pathlib, sys
 text = pathlib.Path(sys.argv[1]).read_text()
-old = "    - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0\n      if: inputs.cache == 'true' && inputs.save == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'\n      with:\n        path: ~/.elan\n"
+old = "    - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0\n      if: inputs.cache == 'true' && inputs.save == 'true' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'\n      with:\n        path: ~/.elan\n"
 new = old.replace("actions/cache@", "Actions/Cache@", 1) + "        Restore-Keys: elan-\n"
 if old not in text:
     raise SystemExit("elan save block missing")
@@ -660,4 +731,4 @@ expect_action "$work/bwrap-restore-keys.yml" "restore-keys"
 file_n=$(wc -l <"$work/expected" | tr -d ' ')
 elan_n=$(wc -l <"$work/expected-elan-files" | tr -d ' ')
 printf 'ok   cache key: %s blocks, lake hashes %s files, elan hashes %s files\n' "$block_n" "$file_n" "$elan_n"
-printf 'ok   cache saves: setup action only, and only on a push to main\n'
+printf 'ok   cache saves: setup action only, and only on a push or a manual run on main\n'

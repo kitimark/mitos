@@ -40,7 +40,7 @@ private def afterBuild (steps : List Node) (command : String) : Bool :=
 def conditionPath : List Seg := [.key "jobs", .key "checks", .key "if"]
 
 def condition : String :=
-  "github.event_name == 'push' || (github.event_name == 'pull_request' &&\n github.event.action != 'labeled' &&\n github.event.action != 'unlabeled')"
+  "github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' &&\n github.event.action != 'labeled' &&\n github.event.action != 'unlabeled')"
 
 private def approvedCondition (ci : Doc) : Bool :=
   decide (ci.scalarAt? conditionPath = some (.text condition))
@@ -64,20 +64,24 @@ private def textSequence? : List Node → Option (List String)
 private def exactTextSet (actual expected : List String) : Bool :=
   actual.length == expected.length && expected.all actual.contains
 
+def dispatchPath : List Seg := [.key "on", .key "workflow_dispatch"]
+
 private def approvedTriggers (ci : Doc) : Bool :=
-  keysAt ci [.key "on"] ["push", "pull_request"] &&
+  keysAt ci [.key "on"] ["push", "pull_request", "workflow_dispatch"] &&
   keysAt ci [.key "on", .key "push"] ["branches"] &&
   nodeAt ci [.key "on", .key "push", .key "branches"] (.seq [.text "main"]) &&
   keysAt ci [.key "on", .key "pull_request"] ["types"] &&
+  decide (textAt? ci dispatchPath = some "") &&
   match seqAt? ci [.key "on", .key "pull_request", .key "types"] >>= textSequence? with
   | some types => exactTextSet types prTypes
   | none => false
 
 def TriggerCoverage (ci : Doc) : Prop :=
-  keysAt ci [.key "on"] ["push", "pull_request"] = true ∧
+  keysAt ci [.key "on"] ["push", "pull_request", "workflow_dispatch"] = true ∧
   keysAt ci [.key "on", .key "push"] ["branches"] = true ∧
   nodeAt ci [.key "on", .key "push", .key "branches"] (.seq [.text "main"]) = true ∧
   keysAt ci [.key "on", .key "pull_request"] ["types"] = true ∧
+  textAt? ci dispatchPath = some "" ∧
   ∃ types : List String,
     seqAt? ci [.key "on", .key "pull_request", .key "types"] =
       some (types.map Node.text) ∧ types.length = 5 ∧
@@ -102,15 +106,15 @@ private theorem textSequence?_sound (h : textSequence? nodes = some types) :
 
 private theorem approvedTriggers_sound (h : approvedTriggers ci = true) :
     TriggerCoverage ci := by
-  simp only [approvedTriggers, Bool.and_eq_true] at h
-  obtain ⟨⟨⟨⟨ho, hp⟩, hb⟩, hr⟩, ht⟩ := h
+  simp only [approvedTriggers, Bool.and_eq_true, decide_eq_true_eq] at h
+  obtain ⟨⟨⟨⟨⟨ho, hp⟩, hb⟩, hr⟩, hw⟩, ht⟩ := h
   cases hs : seqAt? ci [.key "on", .key "pull_request", .key "types"] with
   | none => simp [hs] at ht
   | some nodes =>
     cases hd : textSequence? nodes with
     | none => simp [hs, hd] at ht
     | some types =>
-      refine ⟨ho, hp, hb, hr, types, ?_, ?_⟩
+      refine ⟨ho, hp, hb, hr, hw, types, ?_, ?_⟩
       · simpa [textSequence?_sound hd] using hs
       · simpa [hs, hd, exactTextSet, prTypes] using ht
 

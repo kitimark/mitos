@@ -13,6 +13,7 @@ if [ "${1:-}" = --if-changed ]; then
     push)
       base=${BEFORE_SHA:-}
       if [[ ! $base =~ ^[0-9a-f]{40}$ || $base == 0000000000000000000000000000000000000000 ]]; then base=; fi ;;
+    workflow_dispatch) base= ;;
     *) echo 'vendor-provenance: invalid event' >&2; exit 2 ;;
   esac
   if [ -n "$base" ]; then
