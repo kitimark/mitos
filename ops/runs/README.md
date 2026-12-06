@@ -77,14 +77,15 @@ annotation, when:
   file differs from the merge base (an appended, edited, deleted or reordered line, or a deleted
   file); or the PR adds a day file.
 
-The rules are proved in `gate/MitosGate/RunLog.lean`. When the check finds no problem, every
-record of the merge base is a record of the head, no two records of the head share a key, and
-every record file is one line holding one record, named by its key (`problems_eq_nil`,
+`gate/MitosGate/RunLog/Runtime.lean` proves the rules used by the check. When the check finds
+no problem, every record of the merge base is a record of the head, no two records of the head
+share a key, and every record file is one line holding one record, named by its key (`problems_eq_nil`,
 `records_kept`, `recordFile_ok`, `singleLine?_spec`). A day folder then holds each key once
 (`day_keys_nodup`), and a name built from a safe task and role is one plain path entry
 (`fileName_safe`). A day file passes exactly when its lines equal the merge base
-(`keptProblems_eq_nil`). The theorems `union_appendOnly`, `union_noDupKeys_iff` and
-`edit_then_union` record why those files were safe to freeze: under the old union merge, two
+(`keptProblems_eq_nil`). The public module `MitosGate.RunLog` also exposes the theorems
+`union_appendOnly`, `union_noDupKeys_iff` and
+`edit_then_union`, which record why those files were safe to freeze: under the old union merge, two
 sides that only appended kept every base line, and an edited line kept beside the original failed
 the duplicate check. The check does not use them. What git does with two record files at one path
 is replayed on real git by `gate/runlog-test.sh`. The JSON parsing and file reading around the
