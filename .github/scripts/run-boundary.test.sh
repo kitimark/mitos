@@ -125,6 +125,19 @@ echo 'ok   B11 an earlier hold folder stays in place'
 fresh
 rm "$manifest"
 reject 'B12 missing manifest' 'run/lake-manifest.json is missing'
+for file in run/lakefile.toml run/lake-manifest.json core/lake-manifest.json; do
+  for kind in symlink directory; do
+    fresh
+    mv "$tree/$file" "$tree/$file.regular"
+    case $kind in
+      symlink) ln -s "${file##*/}.regular" "$tree/$file" ;;
+      directory) mkdir "$tree/$file" ;;
+    esac
+    message="$file is missing or is not a regular file"
+    reject "B12 $file is a $kind" "$message"
+    grep -Fxq -- "::error::run-boundary.sh: $message" "$work/out" || fail "B12: wrong refusal for $file ($kind)"
+  done
+done
 fresh
 mv "$tree/run" "$tree/runner"
 ln -s runner "$tree/run"

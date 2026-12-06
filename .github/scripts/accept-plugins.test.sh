@@ -62,6 +62,9 @@ fresh; run env CORE=c2; expect 1 "A2 a record that differs from the gate's is re
 git -C "$work/repo" add -- examples/acme/accepted/
 run env CORE=c2
 expect 1 "A2-staged a staged record that matches the gate's is red" "the gate left files that are not committed: M  examples/acme/accepted/GoMod.json"
+fresh; record Notes; : > "$work/repo/examples/acme/Plugins/Notes.lean"
+run env
+expect 1 "A2-untracked an untracked record that matches the gate's is red" "the gate left files that are not committed: ?? examples/acme/accepted/Notes.json"
 fresh; git -C "$work/repo" rm -q examples/acme/accepted/GoMod.json; run env; expect 1 "A3 a deleted record is red" "accepted/ holds records for [ToyRequire ]"
 fresh; : > "$work/repo/examples/acme/Plugins/Evil.lean"; run env; expect 1 "A4 an extra plugin is red before any accept" "Plugins/ holds [Evil GoMod ToyRequire ]"
 no_accept A4

@@ -301,14 +301,15 @@ case_no_mathlib() {
 }
 
 case_manifest_disagrees() {
-  local out code
-  prepare yes "$rev_bad" leave 1
+  local manifest=$1/lake-manifest.json out code
+  prepare yes "$rev_old" leave 1
+  sed -i "s/$rev_old/$rev_bad/g" "$fx/$manifest"
   set +e
   out=$( { run_bump "$fx" "$stubs" "$version" && run_bump "$fx" "$stubs" --lock; } 2>&1 )
   code=$?
   set -e
   [ "$code" -eq 1 ] || { printf 'exit %s\n%s\n' "$code" "$out" >&2; return 1; }
-  printf '%s\n' "$out" | grep -qx 'examples/acme/lake-manifest.json git entries differ from core/lake-manifest.json'
+  printf '%s\n' "$out" | grep -Fxq "$manifest git entries differ from core/lake-manifest.json"
   ! grep $'\t'"exe " "$LAKE_LOG" >/dev/null
 }
 
@@ -435,7 +436,8 @@ run_case "every tracked workspace is updated" case_all_workspaces
 run_case "tag exists" case_tag_exists
 run_case "tag missing" case_tag_missing
 run_case "no mathlib require" case_no_mathlib
-run_case "manifest disagrees" case_manifest_disagrees
+run_case "example manifest disagrees" case_manifest_disagrees examples/acme
+run_case "runner manifest disagrees" case_manifest_disagrees run
 run_case "phase 1 never calls lake" case_phase1_never_calls_lake
 run_case "predicate selects yaml-oracle" case_predicate_selects_yaml_oracle
 run_case "package toolchain mismatch" case_package_mismatch
