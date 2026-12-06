@@ -20,6 +20,7 @@ REPO_ID = 1448527965
 OWNER_ID = 31288625
 API = f"https://api.github.com/repos/{REPO}"
 WEB = f"https://github.com/{REPO}"
+API_VERSION = "2026-03-10"
 
 
 class Stop(RuntimeError):
@@ -236,8 +237,8 @@ SAFE_MESSAGES = {"Internal Server Error", "Server Error", "Service Unavailable",
                  "Resource not accessible by integration", "Merge conflict", "Validation Failed"}
 
 
-def summary(line):
-    print(line, flush=True)
+def summary(line, prefix=""):
+    print(prefix + line, flush=True)
     if "GITHUB_STEP_SUMMARY" in os.environ:
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
             print(line + "\n", file=out)
@@ -263,7 +264,7 @@ def submit(req, head, attempt):
                      body=json.dumps({"sha": head, "merge_method": "rebase"}),
                      headers={"Authorization": "Bearer " + os.environ["GH_TOKEN"], "User-Agent": "mitos-land",
                               "Content-Type": "application/json", "Accept": "application/vnd.github+json",
-                              "X-GitHub-Api-Version": "2026-03-10"})
+                              "X-GitHub-Api-Version": API_VERSION})
         reply = conn.getresponse()
         status = reply.status
         header = reply.getheader("X-GitHub-Request-Id")
@@ -305,6 +306,66 @@ def merged_or_open(req, head):
                 "merged commit not confirmed on main")
     print(f"GitHub confirms PR {req.pr} merged at {sha}", flush=True)
     return True
+
+
+def closing_issues(pr):
+    query = """query($pr: Int!) {
+      repository(owner:"kitimark", name:"mitos") {
+        pullRequest(number:$pr) {
+          closingIssuesReferences(first:100) {
+            pageInfo { hasNextPage }
+            nodes { number state repository { databaseId nameWithOwner } }
+          }
+        }
+      }
+    }"""
+    try:
+        result = subprocess.run(["gh", "api", "graphql", "-f", f"query={query}", "-F", f"pr={pr}"],
+                                capture_output=True, text=True, check=True, timeout=30)
+        refs = json.loads(result.stdout)["data"]["repository"]["pullRequest"]["closingIssuesReferences"]
+        require(refs["pageInfo"]["hasNextPage"] is False, "more linked issues than one page")
+        numbers = []
+        for issue in refs["nodes"]:
+            if (issue["repository"]["databaseId"], issue["repository"]["nameWithOwner"]) != (REPO_ID, REPO):
+                continue
+            require(positive(issue["number"]) and issue["state"] in ("OPEN", "CLOSED"), "unreadable linked issue")
+            if issue["state"] == "OPEN":
+                numbers.append(issue["number"])
+        return numbers
+    except Exception:
+        return None
+
+
+def issue_here(issue, number):
+    return issue["number"] == number and issue["repository_url"] == API and issue.get("pull_request") is None
+
+
+def close_issue(number):
+    issue = get(f"issues/{number}")
+    require(issue_here(issue, number), "unexpected issue")
+    if issue["state"] != "open":
+        print(f"Issue #{number} is already closed", flush=True)
+        return
+    result = subprocess.run(["gh", "api", "--hostname", "github.com", "--method", "PATCH",
+                             "-H", f"X-GitHub-Api-Version: {API_VERSION}", f"repos/{REPO}/issues/{number}", "--input", "-"],
+                            input=json.dumps({"state": "closed", "state_reason": "completed"}),
+                            capture_output=True, text=True, timeout=30)
+    require(result.returncode == 0, "issue close failed")
+    issue = json.loads(result.stdout)
+    require(issue_here(issue, number) and (issue["state"], issue["state_reason"]) == ("closed", "completed"),
+            "issue close not confirmed")
+    print(f"Closed issue #{number}", flush=True)
+
+
+def close_linked(pr, numbers):
+    if numbers is None:
+        summary(f"Land merged PR {pr} but could not read the issues it closes. Close them by hand.", "::warning::")
+        return
+    for number in numbers:
+        try:
+            close_issue(number)
+        except Exception:
+            summary(f"Land merged PR {pr} but could not close issue #{number}. Close it by hand.", "::warning::")
 
 
 def submit_checked(req, head):
@@ -356,9 +417,11 @@ def merge(req, head):
     while monotonic() < deadline:
         command(req)
         if current(req, head, previous=req.head) and green(req):
+            issues = closing_issues(req.pr)
             current(req, head)
             command(req)
             submit_checked(req, head)
+            close_linked(req.pr, issues)
             return
         sleep(20)
     raise Stop("timed out waiting for exact PR CI", "checks")

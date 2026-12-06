@@ -1,9 +1,11 @@
 import copy
 import http.client
+from contextlib import redirect_stdout
 from email.message import Message
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -52,7 +54,11 @@ class OwnerCommand(unittest.TestCase):
         self.rows = [self.comment]
         self.buckets = ["pass"]
         self.cli = self.root / "gh"
-        self.cli.write_text("#!/bin/sh\ntest -z \"${LAND_PUSH_TOKEN+x}\" && test \"$GH_TOKEN\" = offline-placeholder || exit 91\nif [ \"$1 $2\" = 'api graphql' ]; then cat \"$TRANSITIONS\"; exit; fi\ntest \"$*\" = 'pr checks 29 --repo kitimark/mitos --required --json name,bucket,state' || exit 90\ncat \"$CHECKS\"\n")
+        self.cli.write_text("#!/bin/sh\ntest -z \"${LAND_PUSH_TOKEN+x}\" && test \"$GH_TOKEN\" = offline-placeholder || exit 91\n"
+                            "if [ \"$1 $2\" = 'api graphql' ]; then case \"$*\" in *closingIssuesReferences*' -F pr=29') echo read >> \"$ISSUE_LOG\"; cat \"$LINKED\";; *) cat \"$TRANSITIONS\";; esac; exit; fi\n"
+                            "n=${8##*/}\nif [ \"$*\" = \"api --hostname github.com --method PATCH -H X-GitHub-Api-Version: 2026-03-10 repos/kitimark/mitos/issues/$n --input -\" ]; then "
+                            "printf 'close %s %s\\n' \"$n\" \"$(cat)\" >> \"$ISSUE_LOG\"; cat \"$CLOSES/$n\" && test ! -e \"$CLOSES/$n.fail\"; exit; fi\n"
+                            "test \"$*\" = 'pr checks 29 --repo kitimark/mitos --required --json name,bucket,state' || exit 90\ncat \"$CHECKS\"\n")
         self.cli.chmod(0o755)
         self.env = {"PATH": os.environ["PATH"], "GH_TOKEN": "offline-placeholder", "GITHUB_REPOSITORY": land.REPO,
                     "GITHUB_EVENT_NAME": "issue_comment", "GITHUB_REF": "refs/heads/main", "GITHUB_SHA": self.base,
@@ -66,12 +72,21 @@ class OwnerCommand(unittest.TestCase):
         self.enterContext(patch.object(land, "network_git", self.local_transport))
         self.wait = self.enterContext(patch.object(land, "sleep", side_effect=AssertionError("unexpected wait")))
         self.conn = Mock()
-        self.conn.request.side_effect = lambda method, path, **kw: self.requests.append((method, path, json.loads(kw["body"])))
+        def request(method, path, **kw):
+            self.requests.append((method, path, json.loads(kw["body"])))
+            with open(os.environ["ISSUE_LOG"], "a") as log:
+                print("merge", file=log)
+        self.conn.request.side_effect = request
         self.conn.getresponse.return_value = self.reply(200, json.dumps({"merged": True, "sha": "b"*40}).encode())
         os.environ["PATH"] = str(self.root) + ":" + os.environ["PATH"]
         os.environ["CHECKS"] = str(self.root / "checks")
         os.environ["TRANSITIONS"] = str(self.root / "transitions")
         self.transitions = {"nodes":[]}
+        os.environ["LINKED"] = str(self.root / "linked")
+        os.environ["ISSUE_LOG"] = str(self.root / "issue-log")
+        os.environ["CLOSES"] = str(self.root / "closes")
+        self.linked = {"pageInfo": {"hasNextPage": False}, "nodes": []}
+        self.issues, self.closes = {}, {}
         self.https = self.enterContext(patch.object(http.client, "HTTPSConnection", return_value=self.conn))
 
     def git(self, *args):
@@ -85,6 +100,19 @@ class OwnerCommand(unittest.TestCase):
         (self.root / "event.json").write_text(json.dumps(self.event))
         Path(os.environ["CHECKS"]).write_text(json.dumps([{"name":"gate", "bucket":"fail" if b == "approval" else b, "state":"ACTION_REQUIRED" if b == "approval" else "COMPLETED"} for b in self.buckets]))
         Path(os.environ["TRANSITIONS"]).write_text(json.dumps({"data":{"repository":{"pullRequest":{"timelineItems":self.transitions}}}}))
+        linked = Path(os.environ["LINKED"])
+        linked.unlink(missing_ok=True)
+        if self.linked is not None:
+            text = self.linked if isinstance(self.linked, str) else json.dumps(
+                {"data":{"repository":{"pullRequest":{"closingIssuesReferences":self.linked}}}})
+            linked.write_text(text)
+        Path(os.environ["ISSUE_LOG"]).write_text("")
+        closes = Path(os.environ["CLOSES"])
+        closes.mkdir(exist_ok=True)
+        for old in closes.iterdir():
+            old.unlink()
+        for number, reply in self.closes.items():
+            (closes / str(number)).write_text(reply if isinstance(reply, str) else json.dumps(reply))
         with tempfile.TemporaryDirectory(dir=self.root) as tmp:
             output = Path(tmp) / "step-output"
             with patch.dict(os.environ, RUNNER_TEMP=tmp, GITHUB_OUTPUT=str(output)):
@@ -137,6 +165,8 @@ class OwnerCommand(unittest.TestCase):
         elif path in ("git/ref/heads/main", "git/ref/heads/spec/topic%2315"):
             ref = "main" if path.endswith("/main") else SOURCE
             response = {"ref": "refs/heads/" + ref, "object": {"type":"commit", "sha":self.tip(ref)}}
+        elif re.fullmatch(r"issues/[0-9]+", path):
+            response = self.issues[int(path[7:])]
         elif path == "pulls/29":
             response = {"number":29, "state":"open", "merged":False, "merged_at":None, "merge_commit_sha":None, "draft":False, "base":{"ref":"main","repo":self.event["repository"],"sha":self.base},
                         "head":{"ref":SOURCE,"repo":self.event["repository"],"sha":head},
@@ -660,6 +690,119 @@ class OwnerCommand(unittest.TestCase):
                          "--silent", "repos/kitimark/mitos/issues/29/comments", "--input", "-"])
         self.assertEqual(json.loads(call.call_args.kwargs["input"]), {"body":"Land stopped."})
         self.assertTrue(call.call_args.kwargs["check"])
+
+    CLOSE = '{"state": "closed", "state_reason": "completed"}'
+
+    def node(self, number, state="OPEN", repository=(land.REPO_ID, land.REPO)):
+        return {"number": number, "state": state, "repository": {"databaseId": repository[0], "nameWithOwner": repository[1]}}
+
+    def issue(self, number, state="open", **fields):
+        return {"number": number, "state": state, "state_reason": "completed" if state == "closed" else None,
+                "repository_url": land.API, **fields}
+
+    def issue_log(self):
+        return Path(os.environ["ISSUE_LOG"]).read_text().splitlines()
+
+    def test_confirmed_merge_closes_each_open_linked_issue_of_this_repository(self):
+        self.linked["nodes"] = [self.node(25), self.node(26, "CLOSED"), self.node(27, repository=(94, "contributor/mitos")),
+                                self.node(28, repository=(94, land.REPO)), self.node(30, repository=(land.REPO_ID, "kitimark/other")),
+                                self.node(31)]
+        self.issues = {25: self.issue(25), 31: self.issue(31, "closed", state_reason="not_planned")}
+        self.closes = {25: self.issue(25, "closed"), 31: self.issue(31, "closed")}
+        def merged(path, data):
+            if self.requests and path == "pulls/29":
+                data.update(state="closed", merged=True, merged_at=self.comment["created_at"], merge_commit_sha=self.head)
+            if self.requests and path == "git/ref/heads/main":
+                data["object"]["sha"] = self.head
+            return data
+        self.transform = merged
+        for receipt in (self.reply(200, json.dumps({"merged": True, "sha": self.head}).encode()), http.client.RemoteDisconnected()):
+            with self.subTest(receipt=receipt):
+                self.requests.clear()
+                self.calls.clear()
+                self.conn.getresponse.side_effect = [receipt]
+                self.invoke()
+                self.assertEqual(self.issue_log(), ["read", "merge", "close 25 " + self.CLOSE])
+                self.assertEqual([path for _, path in self.calls if re.fullmatch(r"issues/[0-9]+", path)], ["issues/25", "issues/31"])
+
+    def test_no_linked_issue_closes_without_a_confirmed_merge(self):
+        self.linked["nodes"] = [self.node(25)]
+        self.issues, self.closes = {25: self.issue(25)}, {25: self.issue(25, "closed")}
+        self.wait.side_effect = None
+        def unconfirmed(path, data):
+            if self.requests and path == "pulls/29":
+                data.update(state="closed", merged=False)
+            return data
+        for name, replies, buckets in (
+                ("refused", [self.reply(403, b'{"message":"Resource not accessible by integration"}')], ["pass"]),
+                ("unknown", [http.client.RemoteDisconnected()], ["pass"]),
+                ("invalid receipt", [self.reply(200, json.dumps({"merged": False, "sha": self.head}).encode())], ["pass"]),
+                ("exhausted", [self.reply(503, b"{}") for _ in range(3)], ["pass"]),
+                ("unconfirmed", [self.reply(503, b"{}")], ["pass"]),
+                ("checks", [], ["fail"])):
+            with self.subTest(outcome=name):
+                self.requests.clear()
+                self.calls.clear()
+                self.conn.getresponse.side_effect = replies
+                self.buckets = buckets
+                self.transform = unconfirmed if name == "unconfirmed" else lambda path, data: data
+                with self.assertRaises(land.Stop):
+                    self.invoke()
+                self.assertEqual(len(self.requests), len(replies))
+                self.assertEqual([line for line in self.issue_log() if line.startswith("close")], [])
+                self.assertFalse([path for _, path in self.calls if re.fullmatch(r"issues/[0-9]+", path)])
+
+    def test_a_failed_close_leaves_a_warning_and_the_land_succeeds(self):
+        other = "https://api.github.com/repos/kitimark/other"
+        cases = {
+            40: (None, self.issue(40, "closed")),
+            41: (dict(self.issue(41), number=99), self.issue(41, "closed")),
+            42: (self.issue(42, repository_url=other), self.issue(42, "closed")),
+            43: (self.issue(43, pull_request={"url": land.API + "/pulls/43"}), self.issue(43, "closed")),
+            44: (self.issue(44), None),
+            45: (self.issue(45), "not json"),
+            46: (self.issue(46), dict(self.issue(46, "closed"), number=99)),
+            47: (self.issue(47), self.issue(47, "closed", repository_url=other)),
+            48: (self.issue(48), self.issue(48, "closed", pull_request={"url": land.API + "/pulls/48"})),
+            49: (self.issue(49), self.issue(49)),
+            50: (self.issue(50), self.issue(50, "closed", state_reason="not_planned")),
+            51: (self.issue(51), self.issue(51, state_reason="completed")),
+            52: (self.issue(52), self.issue(52, "closed")),
+            53: (self.issue(53), self.issue(53, "closed")),
+        }
+        self.linked["nodes"] = [self.node(number) for number in cases]
+        self.issues = {number: issue for number, (issue, _) in cases.items() if issue}
+        self.closes = {number: reply for number, (_, reply) in cases.items() if reply}
+        self.closes["52.fail"] = ""
+        log = self.root / "summary"
+        out = io.StringIO()
+        with patch.dict(os.environ, GITHUB_STEP_SUMMARY=str(log)), patch.object(report, "post") as notify, redirect_stdout(out):
+            self.invoke(workflow=True)
+        notify.assert_not_called()
+        self.assertEqual(len(self.requests), 1)
+        self.assertEqual(self.issue_log(), ["read", "merge", *(f"close {n} {self.CLOSE}" for n in range(44, 54))])
+        warnings = [f"Land merged PR 29 but could not close issue #{n}. Close it by hand." for n in range(40, 53)]
+        self.assertEqual(log.read_text(), "".join(line + "\n\n" for line in warnings))
+        self.assertEqual([line for line in out.getvalue().splitlines() if line.startswith("::")],
+                         ["::warning::" + line for line in warnings])
+
+    def test_an_unreadable_link_list_leaves_a_warning_and_the_land_succeeds(self):
+        self.issues, self.closes = {25: self.issue(25)}, {25: self.issue(25, "closed")}
+        page = {"pageInfo": {"hasNextPage": False}, "nodes": [self.node(25)]}
+        log = self.root / "summary"
+        for linked in (None, "not json", '{"data": null}', dict(page, pageInfo={"hasNextPage": True}),
+                       dict(page, nodes=[dict(self.node(25), number="25")]), dict(page, nodes=[dict(self.node(25), number=0)]),
+                       dict(page, nodes=[dict(self.node(25), state="MERGED")]), dict(page, nodes=[None])):
+            with self.subTest(linked=linked):
+                self.requests.clear()
+                self.linked = linked
+                log.write_text("")
+                with patch.dict(os.environ, GITHUB_STEP_SUMMARY=str(log)), patch.object(report, "post") as notify:
+                    self.invoke(workflow=True)
+                notify.assert_not_called()
+                self.assertEqual(len(self.requests), 1)
+                self.assertEqual(self.issue_log(), ["read", "merge"])
+                self.assertEqual(log.read_text(), "Land merged PR 29 but could not read the issues it closes. Close them by hand.\n\n")
 
     def test_workflow(self):
         wf = yaml.load((land.ROOT / ".github/workflows/land-command.yml").read_text(), Loader=yaml.BaseLoader)
