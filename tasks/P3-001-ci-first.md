@@ -3,21 +3,22 @@
 phase: 3
 goal: CI accepts each record of examples/acme/accepted in its own job outside checks, with no workflow line per plugin, and builds and tests the new run/ project, which is red when run/ requires examples/acme or reads it while it builds.
 statement: none (tooling task)
-touches: .github/workflows/ci.yml (jobs plugins, accept and run-project; the accept step leaves checks-eval, prove requires both new results), .github/workflows/land.yml (two split-cache hash lists), .github/actions/setup/action.yml (four split-cache hash lists and boolean cache and save input validation), .github/scripts/accept-plugins.sh and accept-plugins.test.sh, .github/scripts/bump-lean.sh and bump-lean.test.sh, .github/scripts/run-boundary.sh and run-boundary.test.sh (new), .github/scripts/cache-key.test.sh (Elan key fixture for the six split-cache blocks), .github/scripts/cheat-shard.test.sh (the job pins), .github/scripts/gate-tests.test.py (prove's needs and last step), gate/MitosGate/Workflow/LandPins.lean (elanKey and lakePrefix), gate/lake-no-cache-check.py (EXPECTED_LAKE_JOBS, and one LAKE_STEP_RE line), run/lakefile.toml, run/lean-toolchain, run/lake-manifest.json, run/Main.lean, run/test.sh, tasks/P3-001-ci-first.md, ops/runs/<UTC date>/P3-001-builder-<attempt>.json
+touches: .github/workflows/ci.yml (jobs plugins, accept and run-project; the accept step leaves checks-eval, prove requires both new results), .github/actions/setup/action.yml (four split-cache hash lists and boolean cache and save input validation), .github/scripts/accept-plugins.sh and accept-plugins.test.sh, .github/scripts/bump-lean.sh and bump-lean.test.sh, .github/scripts/run-boundary.sh and run-boundary.test.sh (new), .github/scripts/cache-key.test.sh (Elan key fixture for the four central cache blocks), .github/scripts/cheat-shard.test.sh (the job pins), .github/scripts/gate-tests.test.py (prove's needs and last step), gate/lake-no-cache-check.py (EXPECTED_LAKE_JOBS, and one LAKE_STEP_RE line), run/lakefile.toml, run/lean-toolchain, run/lake-manifest.json, run/Main.lean, run/test.sh, tasks/P3-001-ci-first.md, ops/runs/<UTC date>/P3-001-builder-<attempt>.json
 must_not_touch: statements.lock, models.lock, eval/cheats/, examples/, eval/, core/, .github/workflows/nightly.yml, docs/process.md, plan/, the rest of gate/ (gate/cache-logs-mutations.py and gate/cache-logs-test.sh included)
-checks: build, imports, lock, accept-toy (.github/scripts/accept-plugins.sh --record), cheats (no case changes); the script tests accept-plugins, bump-lean, cache-key, cheat-shard, gate-tests.test.py, run-boundary; gate/workflow-pins-test.sh, gate/workflow-diff.sh, gate/lake-no-cache-test.sh, gate/cache-logs-test.sh; .github/scripts/run-boundary.sh; lake --dir run build && run/test.sh; shellcheck on each new or changed shell script; run-log check; the PR's own CI run
+checks: build, imports, lock, accept-toy (.github/scripts/accept-plugins.sh --record), cheats (no case changes); the script tests accept-plugins, bump-lean, cache-key, cheat-shard, gate-tests.test.py, run-boundary; gate/workflow-pins-test.sh, gate/workflow-diff.sh, gate/lake-no-cache-test.sh, gate/cache-logs-test.sh, .github/scripts/land-retirement.test.sh; .github/scripts/run-boundary.sh; lake --dir run build && run/test.sh; shellcheck on each new or changed shell script; run-log check; the PR's own CI run
 budget: 6 iterations · 5h wall · no prior token number (P2-012 is the nearest row)
 escalation: hint → automation → stronger model → pair → split → revisit statement
 
 ## Context
-- The December 1 rebase notes at the end describe the split caches and the lint step added on main.
+- The December 6 rebase note records the current four-block cache layout and the disposition
+  of #809. Counts and paths in the design sketch and earlier run receipts refer to their named bases.
 - Plan row P3-001 in `plan/phase-3.md:235`, issue #662. Class B: it touches `.github/` and
   `gate/`, so the owner merges it. Wave W2: it starts after this plan's merge (#616) and the
   Phase 2 review (#702). Its Paths row is `plan/phase-3.md:335`. The plan's reason for the row is
   "CI first" (`:103-114`). Exit criterion 7 (`:50`) reads the jobs this row makes.
 - Later rows rely on it. P3-007 fills `run/` (`:341`, `:377`). The plugin rows P3-013 to P3-015
   add a record and touch no `.github/` file (`:114`). P3-016 changes the nightly jobs.
-- The design came from two independent candidates and a blind judge. The base is candidate 1.
+- The original design came from two independent candidates and a blind judge. The base is candidate 1.
   The root's synthesis added grafts from candidate 2 and changes that neither candidate had. This
   file is the merged design. Where the synthesis and the base differ, the synthesis wins.
 - When the build may start: #702 is closed, and #696 and #690 merged on 2026-11-29, so the build
@@ -70,20 +71,9 @@ reuse: `actions/cache/restore@v4` (as `checks`, `gate-tests` and `cheat-shard` u
 action (as nightly uses it), the stray-file checks that `accept-plugins.sh` already has, and jq
 (already in every workflow image).
 
-library: the gate changes two repository-specific string literals. The runner uses Init's IO
-operations and existing Mitos imports. Neither change needs a generic library definition.
-- In `gate/MitosGate/Workflow/LandPins.lean`, `elanKey` gains the runner toolchain and
-  `lakePrefix` gains its toolchain and manifest. The file keeps its imports
-  (`MitosGate.Workflow.PinNode`, `MitosGate.Workflow.Placement`) and uses no new name. Its layer
-  is the `gate` scope of `gate/MitosGate/Imports.lean` (`:41`, `gateImports` at `:17`: Init, Std,
-  Lean and MitosGate), which has no Mathlib or Batteries. A string literal has no library
-  counterpart either way.
-- `run/Main.lean` is the executable stub. It imports `Mitos.Core.Spec` and `Mitos.Impl.Resolve`
-  for P3-007 and uses only `IO`, `UInt32` and `IO.eprintln` from Init, so it names nothing that
-  Mathlib or Batteries declares. `run/` has no scope in `gate/MitosGate/Imports.lean`
-  (`:33-41`), and `run/` reaches Mathlib through core's require (see `mathlib:`).
-- No own definition or lemma is kept where a library has one, so there is no bridge theorem. The
-  row waits for no refactor-first row.
+library: `run/Main.lean` defines only the scaffold entry point. It imports `Mitos.Core.Spec`
+and `Mitos.Impl.Resolve` and uses `IO`, `UInt32` and `IO.eprintln` from Init. There is no
+generic lemma, bridge theorem or new library dependency. This rebase changes no Lean gate file.
 
 fixtures:
 - `accept-plugins.test.sh` A1 to A22, as in the sketch, with stub lake. A10 also fails when a
@@ -177,11 +167,12 @@ fixtures:
   simulated `ci.yml` pins 10 jobs and rejects 33 mutations; at c452243 it pins 8 and rejects 29.
 
 cut_line: ships the record-driven accept matrix, the prove funnel, the `run/` stub with its
-boundary check and test, the 13-file cache key, the setup action's restore mode and one workspace
-list in `bump-lean.sh`. It leaves the runner itself to P3-007, the check-matrix rows to a rules
-PR, and the inline cache steps of `gate-tests` and `cheat-shard` to a follow-up.
+boundary check and test, the split-cache keys, restore-only setup and one workspace list in
+`bump-lean.sh`. P3-007 implements the runner. A rules PR owns the runner-specific check-matrix rows.
 
-deferrals:
+deferrals: the following were the design-time dispositions. #729 delivered the shared
+restore-only setup before the December 1 rebase. The December 6 contract above the CI graph
+describes the current cache behavior.
 - From this row to a rules PR (`docs/process.md`, owner-kept): two "What runs where" rows.
   "`run/` requires only core and builds without `examples/`" (`.github/scripts/run-boundary.sh`),
   and "`run/` builds and passes its test" (`lake --dir run build && run/test.sh`).
@@ -207,12 +198,8 @@ owner_decisions:
 - The root's defaults, not owner rulings, are in "Plan lines this design changes" and "Root
   defaults" below. An owner answer replaces a default.
 
-mathlib: none applies to new statements. The row adds no Lean statement. `run/Main.lean` is a
-stub with no proof. `gate/MitosGate/Workflow/LandPins.lean` changes the two cache-key strings
-`elanKey` and `lakePrefix`, under the import
-rule of `gate/` (Init, Std, Lean and MitosGate only, `plan/phase-3.md:206`). `run/` gets Mathlib
-through core's require, at the same tag. So P3-007 may import the Mathlib modules that core
-already imports, and it needs no new package.
+mathlib: the runner inherits core's pinned Mathlib through its sole dependency at `../core`.
+The stub introduces no theorem and its executable entry point needs only Init operations.
 
 ## Done when
 - [ ] all `checks` pass locally (namespace-dependent checks are recorded below)
@@ -268,7 +255,7 @@ already imports, and it needs no new package.
   boundary's bare build reaches every target. This rule is part of the schema.
 - `run/lean-toolchain` is byte-equal to the root `lean-toolchain`. P3-007 owns the rest of `run/`.
 - The `run-project` job runs with `LAKE_NO_CACHE=1` and a 20-minute limit, in this order:
-  1. the setup action with `cache: restore` (cache restored, elan, the toolchain, bubblewrap and
+  1. the setup action with `save: "false"` (cache restored, elan, the toolchain, bubblewrap and
      the user-namespace sysctl);
   2. `lake build` at the root, so `.lake/build/bin/mitos-gate` exists for `mitos-gate extract`;
   3. `run-boundary.test.sh`;
@@ -301,25 +288,27 @@ already imports, and it needs no new package.
   or `bump-lean.test.sh` ("every tracked workspace is updated") fails.
 
 **For the cache.**
-- The key hashes the 13 tracked toolchains and manifests (11 at c452243, plus the two of `run/`),
-  in `git ls-files` order. The cached paths stay the 6 of today.
-- A job that restores without saving uses `./.github/actions/setup` with `cache: restore`.
-- Inside `ci.yml`, only `checks` saves the Lean cache, on a push to `main`. Nightly's `full` and
-  `canary` jobs use the setup action with the default `cache: true`, so they may save too.
-- A new key shows a cache hit only after the merge. Every run of the PR is cold, and so is the
-  first push to `main`. The builder reads the hit and the warm times on the second `main` run.
+- All four Lean cache blocks are in `.github/actions/setup/action.yml`: a save and restore
+  block for Elan, and a save and restore block for Lake. Elan hashes the installer and six
+  toolchains (7 inputs). Lake hashes all 13 tracked toolchains and manifests. The runner
+  toolchain contributes to both keys and its manifest contributes to the Lake key.
+- Elan caches `~/.elan`. Lake caches `.lake`, `core/.lake`, `examples/acme/.lake`,
+  `eval/score/.lake` and `eval/mutants/.lake`. Each runner boundary build starts from a clean
+  `run/.lake`.
+- Both new jobs set `save: "false"` on the setup action. Only CI's `checks` job can save these
+  caches, on a push to `main`. The `read` and `capture` jobs in `record.yml` restore only.
+  Cache hits and timings require observation on the head being measured.
 
 **For later steps in the new jobs.**
-- `accept` and `run-project` read no cheat or mutant logs. So they have no "Drop restored cheat
-  and mutant logs" step, and `gate/cache-logs-mutations.py` pins exactly four jobs in `ci.yml` at
-  c452243 (`checks`, `checks-eval`, `gate-tests`, `cheat-shard`; its line 13 also pins nightly's
-  `full`). A later step that reads those logs in a new job adds the cleanup and edits that pin.
+- The setup action clears restored cheat and mutant logs. The jobs set no additional cleanup
+  policy.
 - `accept` and `run-project` set `LAKE_NO_CACHE: '1'` in the job env. `LAKE_STEP_RE` in
   `gate/lake-no-cache-check.py` matches the `--lint-only`, `--record` and `--no-record` entry
   points of `accept-plugins.sh`. It also matches `run-boundary.sh`, `run-boundary.test.sh` and
   `run/test.sh`. This keeps the environment check in place when P3-007 replaces the stub.
   The discovery job runs only `--list`, which sorts the record names without invoking Lake.
-  `EXPECTED_LAKE_JOBS` includes both `accept` and `run-project`.
+  `EXPECTED_LAKE_JOBS` includes both `accept` and `run-project`, as well as the existing
+  `record.yml/read` and `record.yml/capture` jobs.
 
 **For exit criterion 7.** The jobs it reads are `checks` and each `accept (<P>)`.
 
@@ -1346,9 +1335,9 @@ Out of scope:
 | The boundary refuses each way out, and each control holds | `run-boundary.test.sh` | `run-project` |
 | `run/` builds and its test passes | `run/test.sh` | `run-project` |
 | `prove` fails unless `accept` and `run-project` succeeded | prove's last step | `prove` |
-| The three jobs keep their shape: the 18 pins of fixtures (counts and lists, prove's `ACCEPT` and `RUN_PROJECT` lines, the event rule, `needs: plugins` with no `if`, `cache: restore`, the `fromJSON` matrix, `fail-fast: false`, the `--list` line) | `cheat-shard.test.sh` | `checks` |
+| The three jobs keep their shape: the 18 pins of fixtures (counts and lists, prove's `ACCEPT` and `RUN_PROJECT` lines, the event rule, `needs: plugins` with no `if`, `save: "false"`, the `fromJSON` matrix, `fail-fast: false`, the `--list` line) | `cheat-shard.test.sh` | `checks` |
 
-## Commit order
+## Commit order in the original design
 
 Each commit is green on its own.
 
@@ -1841,3 +1830,20 @@ ML-C8e added a lint pass before judged builds. The checks-eval job keeps that pa
 conditions on the example, differential and scorecard steps. Each acceptance matrix leg also
 runs the full lint pass before it accepts its named record. The scheduled nightly workflow
 matches main. The recorded results for this rebase are in the December 1 builder attempt 3.
+
+## Rebase onto 53899b6 on 2026-12-06
+
+Main retired the hosted `land.yml` writer and `LandPins.lean`. Their previous cache strings
+and tests are historical. The active cache contract is the four blocks in the shared setup
+action. The two new jobs use that action; the record workflow retains its `read` and `capture`
+jobs. Nightly and the record workflow have no diff. The landed lint-before-judgment behavior
+and #793's staged-record regression remain in the normal paths. #557 owns the historical
+P2-012 documentation.
+
+| #809 finding | December 6 disposition |
+| --- | --- |
+| 1. Required configuration files | The boundary suite checks a symlink and a directory separately at each of `run/lakefile.toml`, `run/lake-manifest.json` and `core/lake-manifest.json`. Each must stop at the required-file check. |
+| 2. Runner manifest in the bump check | The bump suite exercises a stale runner dependency during `--lock` and checks that the diagnostic names the runner manifest. |
+| 3. Extra positive-build and directory-link controls | B4, B5, B7, B10, B19, B20, B22–B24 and B29–B36 continue to assert their specific refusal. The additional controls from the #752 design remain tracked in #809. |
+| 4. Condensed threat-model wording | The published PR body condensed the #752 lists. This local rebase leaves that editorial item in #809. |
+| Notes on untracked records and TERM | The acceptance suite checks an untracked record that matches the gate's output, alongside the staged-record case. The explicit TERM trap gives the caller exit status 143 and the EXIT handler restores the examples directory. B55 checks both results. |
