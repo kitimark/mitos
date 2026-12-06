@@ -55,7 +55,8 @@ class OwnerCommand(unittest.TestCase):
         self.buckets = ["pass"]
         self.cli = self.root / "gh"
         self.cli.write_text("#!/bin/sh\ntest -z \"${LAND_PUSH_TOKEN+x}\" && test \"$GH_TOKEN\" = offline-placeholder || exit 91\n"
-                            "if [ \"$1 $2\" = 'api graphql' ]; then case \"$*\" in *closingIssuesReferences*' -F pr=29') echo read >> \"$ISSUE_LOG\"; cat \"$LINKED\";; *) cat \"$TRANSITIONS\";; esac; exit; fi\n"
+                            "if [ \"$1 $2\" = 'api graphql' ]; then case \"$*\" in *'closingIssuesReferences(first:100) {'*'pageInfo { hasNextPage }'*'nodes { number state repository { databaseId nameWithOwner } }'*' -F pr=29') "
+                            "echo read >> \"$ISSUE_LOG\"; cat \"$LINKED\" && test ! -e \"$LINKED.fail\";; *) cat \"$TRANSITIONS\";; esac; exit; fi\n"
                             "n=${8##*/}\nif [ \"$*\" = \"api --hostname github.com --method PATCH -H X-GitHub-Api-Version: 2026-03-10 repos/kitimark/mitos/issues/$n --input -\" ]; then "
                             "printf 'close %s %s\\n' \"$n\" \"$(cat)\" >> \"$ISSUE_LOG\"; cat \"$CLOSES/$n\" && test ! -e \"$CLOSES/$n.fail\"; exit; fi\n"
                             "test \"$*\" = 'pr checks 29 --repo kitimark/mitos --required --json name,bucket,state' || exit 90\ncat \"$CHECKS\"\n")
@@ -790,12 +791,19 @@ class OwnerCommand(unittest.TestCase):
         self.issues, self.closes = {25: self.issue(25)}, {25: self.issue(25, "closed")}
         page = {"pageInfo": {"hasNextPage": False}, "nodes": [self.node(25)]}
         log = self.root / "summary"
-        for linked in (None, "not json", '{"data": null}', dict(page, pageInfo={"hasNextPage": True}),
-                       dict(page, nodes=[dict(self.node(25), number="25")]), dict(page, nodes=[dict(self.node(25), number=0)]),
-                       dict(page, nodes=[dict(self.node(25), state="MERGED")]), dict(page, nodes=[None])):
-            with self.subTest(linked=linked):
+        failed = Path(os.environ["LINKED"] + ".fail")
+        for linked, fails in ((None, False), ("not json", False), ('{"data": null}', False), (page, True),
+                              (dict(page, pageInfo={"hasNextPage": True}), False),
+                              (dict(page, nodes=[dict(self.node(25), number="25")]), False),
+                              (dict(page, nodes=[dict(self.node(25), number=0)]), False),
+                              (dict(page, nodes=[dict(self.node(25), state="MERGED")]), False), (dict(page, nodes=[None]), False)):
+            with self.subTest(linked=linked, fails=fails):
                 self.requests.clear()
                 self.linked = linked
+                if fails:
+                    failed.touch()
+                else:
+                    failed.unlink(missing_ok=True)
                 log.write_text("")
                 with patch.dict(os.environ, GITHUB_STEP_SUMMARY=str(log)), patch.object(report, "post") as notify:
                     self.invoke(workflow=True)
