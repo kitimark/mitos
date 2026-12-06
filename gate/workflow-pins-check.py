@@ -205,8 +205,7 @@ with tempfile.TemporaryDirectory(prefix='workflow-pins-') as scratch:
     ci_types = '[opened, synchronize, reopened, labeled, unlabeled]'
     ci_push = '  push:\n    branches: [main]\n'
     ci_pr = '  pull_request:\n    types: ' + ci_types + '\n'
-    ci_dispatch = ("  # A manual run on main stands in for a push. Land's merges start no workflow.\n"
-                   '  workflow_dispatch:\n')
+    ci_dispatch = '  workflow_dispatch:\n'
     ci_on = 'on:\n' + ci_push + ci_pr + ci_dispatch
     trigger_mutations = [
         ('label-only', ci_on.replace(ci_types, '[labeled, unlabeled]')),
