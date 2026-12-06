@@ -10,6 +10,13 @@ def vendorName : String := "L4" ++ "YAML"
 
 def seamFile : System.FilePath := "gate/MitosGate/Yaml.lean"
 
+def runLogProofFile : System.FilePath := "gate/MitosGate/RunLog.lean"
+
+def runLogProofImports := ["Mathlib.Data.List.Nodup", "Mathlib.Data.List.Perm.Subperm"]
+
+def exactImportsFor (file : System.FilePath) : List String :=
+  if file.components == runLogProofFile.components then runLogProofImports else []
+
 inductive Layer where
   | spec
   | surface
@@ -138,7 +145,8 @@ def Layer.place : Layer → String
   | .outside => "any other path"
 
 def describe : List String :=
-  Layer.all.map fun l => s!"{l.place}: {", ".intercalate l.allowed}"
+  (Layer.all.map fun l => s!"{l.place}: {", ".intercalate l.allowed}") ++
+    [s!"{runLogProofFile} (additional exact imports): {", ".intercalate runLogProofImports}"]
 
 def sayRoots : List String → String
   | [] => ""

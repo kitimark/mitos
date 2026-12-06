@@ -120,7 +120,7 @@ def moduleAllowed (allowed : List String) (mod : List String) : Bool :=
   allowed.any fun p => (p.splitOn ".").isPrefixOf mod
 
 def importRules (fm : FileMap) (header : Syntax) (allowedImports : List String)
-    (strict := true) : Array Violation := Id.run do
+    (strict := true) (exactImports : List String := []) : Array Violation := Id.run do
   let at_ (stx : Syntax) (rule : Rule) (msg : String) : Violation :=
     let pos := fm.toPosition (stx.getPos?.getD 0)
     { line := pos.line, col := pos.column + 1, rule, msg }
@@ -140,9 +140,10 @@ def importRules (fm : FileMap) (header : Syntax) (allowedImports : List String)
         vs := vs.push <| at_ imp[4] .importComponent
           s!"import `{n}` is not allowed: each component of a module name must be a plain identifier"
       | some mod =>
-        unless moduleAllowed allowedImports mod do
+        unless moduleAllowed allowedImports mod || exactImports.any (fun name => name.splitOn "." == mod) do
+          let extra := if exactImports.isEmpty then "" else s!", or match {", ".intercalate exactImports} exactly"
           vs := vs.push <| at_ imp[4] .importRoot
-            s!"import `{n}` is not allowed; imports must lie under {", ".intercalate allowedImports}"
+            s!"import `{n}` is not allowed; imports must lie under {", ".intercalate allowedImports}{extra}"
     | stx => vs := vs.push <| at_ imp .importSyntax s!"import of `{stx}` is not allowed"
   return vs
 

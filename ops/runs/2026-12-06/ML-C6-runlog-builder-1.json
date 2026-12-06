@@ -1,0 +1,1 @@
+{"task":"ML-C6-runlog","role":"builder","model":"Codex (GPT-6)","attempt":1,"iterations":2,"wall_min":34,"tokens":null,"errors_by_kind":{},"lint_hits":[],"escalations":[],"outcome":"in-review","note":"RunLog proof split and exact-file import policy. Wall time is approximate through preparation of the local review head across the two sessions."}
