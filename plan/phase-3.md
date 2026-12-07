@@ -227,9 +227,10 @@ words:
   package-free?", he chose "Link Mathlib into mitos-gate". That answers owner call 3 of #658
   (ML-C6) as link.
 - **D.** At 13:25 UTC on 7 Dec: "I'd like to make this mitos project trust the mathlib prove more
-  than we writing the all handwritten prove." So where Mathlib or Batteries has the lemma, a row
-  uses it and writes no proof of its own. A hand proof is written only where no library has the
-  fact, and its reason goes in the task file's `library:` line (`docs/process.md`, Libraries).
+  than we writing the all handwritten prove." The plan reads this, not the owner's words, as: where
+  Mathlib or Batteries has the lemma, a row uses it and writes no proof of its own. A hand proof is
+  written only where no library has the fact, and its reason goes in the task file's `library:`
+  line (`docs/process.md`, Libraries).
 
 | Where Lean is written | May import today | The owner's rules | Phase 3 |
 |---|---|---|---|
@@ -259,8 +260,9 @@ words:
    hand-written key compare in `eval/diff/` once gate 7 compares keys.
 4. Rule 1 and rulings B to D in the gate and in plugins: the gate links Mathlib through #658
    (ML-C6), and a gate theorem that Mathlib proves uses it there and gets no hand proof. P3-M1
-   waits for what the Needs first list of #704 names: #658 merged, which needs #651 merged or
-   declined; the bump to v4.36.0, #703, #650 and #656 are merged already; #659 (ML-C7) is open,
+   waits for what the Needs first list of #704 names: #658 merged, which needs #651 done or
+   declined (its guard merged in #769 on 30 Nov, and it waits only for evidence from a real
+   pin-only PR); the bump to v4.36.0, #703, #650 and #656 are merged already; #659 (ML-C7) is open,
    and ML-C8a ships its prelude with three lines without it. P3-M2 waits for P3-M1. Both merge
    before P3-013. ML-C8d, which opens the door for models, comes after P3-M2 and blocks no row.
    If #704's list and this note differ, #704's list governs.
@@ -289,7 +291,7 @@ words:
 | P3-015 | Pilot author: `Plugins/GoEnv.lean` and its record, under the author brief | impl | none yet |
 | P3-016 | One late `.github` PR. The differential run moves onto gate 7: `eval/diff/` keeps its Go adapter, `--refresh` and `check-pins.sh`, which now use the GoMod corpus, and its compare, triage reader and `cases/` go. `check-pins.sh` reads the corpus's licences (`licences/<case>/`). `pins.tsv` and `licences.tsv` stay, because `check-pins.sh` and exit criterion 3 read them. Nightly: refresh each corpus with its oracle and fail on any change, run the graph on the pinned repositories, run `check-evidence.sh` (owner-gated: `.github/`) | ci | none yet |
 | P3-017 | `reports/phase-3-pilot.md`: the numbers of exit criterion 8 and the requirement list for the rule DSL | doc | none yet |
-| P3-M1 | ML-C8a (#704) and ML-C8b (#705) of the ML-C8 design (#661): the library environment with the door closed, then gate 3's check of compiled code. #704's Needs first applies: #658 and, through it, #651. Their issues must also carry these gaps: gate 0 cases `judge_package_swap` and a stale-pin case, and an author sandbox that sees the built packages read-only (all in ML-C8a) (owner-gated: `gate/`, `eval/cheats/`, `.github/`) | gate | none: ML-C8 (#661) covers it |
+| P3-M1 | ML-C8a (#704) and ML-C8b (#705) of the ML-C8 design (#661): the library environment with the door closed, then gate 3's check of compiled code. #704's Needs first applies: #658 and, through it, #651 done or declined. The old `mathlib_rev` record field is dropped, and #704's body does not replace it: its pin (`gate/library-pin.txt`) is checked at gate 0 against `core/lake-manifest.json`, but the accepted record hashes the toolchain and `core/` files, not the manifest or the pin, so a library bump on the same toolchain changes no record. Their issues must also carry these gaps: the record carries the pin's `manifest` line, gate 0 cases `judge_package_swap` and a stale-pin case, and an author sandbox that sees the built packages read-only (all in ML-C8a) (owner-gated: `gate/`, `eval/cheats/`, `.github/`) | gate | none: ML-C8 (#661) covers it |
 | P3-M2 | ML-C8c (#706): gate 1's library mode, and the door opens for plugins. Models follow in ML-C8d (#707), whose issue must carry the case `model_imports_mathlib` (owner-gated: `gate/`, `eval/cheats/`) | gate | none: ML-C8 (#661) covers it |
 
 Each open row gets an issue in the Phase 3 milestone once this plan merges, and its status lives in
@@ -321,21 +323,28 @@ colours are the classes under "Who decides".
 
 ```mermaid
 flowchart TD
-  own["W0: plan merge, owner questions"] --> p1[P3-001] & p2[P3-002] & p3[P3-003] & p8[P3-008]
-  k394["#394, PR #638 (core)"] ==> ks1["#595 step 1 (core)"]
-  k282["#282's spec PR, #641 (core)"] --> ks1
-  ks1 ==> ks2["#595 step 2 (core)"] ==> p4[P3-004] ==> p7[P3-007]
+  own["W0: plan merge, owner questions"] --> p1[P3-001] & p3[P3-003] & p8[P3-008]
+  own ==> p2[P3-002]
+  k394["#394, PR #638 (core, merged)"] --> ks1["#595 step 1 (core)"]
+  k282["#282's spec PR, #641 (core, merged)"] --> ks1
+  ks1 --> ks2["#595 step 2 (core)"] --> p4[P3-004] --> p7[P3-007]
   rev["W0: Phase 2 review"] --> p1 & p2 & p3 & p4
-  p2 & p3 --> p5[P3-005]
+  p2 ==> p5[P3-005]
+  p3 --> p5
   p1 & p5 --> p7
-  p5 --> p6[P3-006] --> p9[P3-009]
+  p5 ==> p6[P3-006]
+  p6 --> p9[P3-009]
   p2 & p8 --> p10[P3-010] --> p12[P3-012]
   p2 & p8 --> p11[P3-011]
-  p6 & p10 & p11 & p12 --> a["P3-013, P3-014, P3-015 authors"]
-  p7 ==> a ==> p17[P3-017]
+  p10 & p11 & p12 --> a["P3-013, P3-014, P3-015 authors"]
+  p6 --> a
+  p7 --> a
+  a ==> p17[P3-017]
   p6 & p7 & p8 --> p16[P3-016]
-  k651["#651, ML-C0c (merged or declined)"] --> ml6["#658, ML-C6 (gate)"]
-  p6 & ml6 --> m1[P3-M1] --> m2[P3-M2] --> a
+  k651["#651, ML-C0c (evidence or decline)"] --> ml6["#658, ML-C6 (gate)"]
+  p6 ==> m1[P3-M1]
+  ml6 & p4 --> m1
+  m1 ==> m2[P3-M2] ==> a
   m2 --> m3["ML-C8d (#707)"]
   classDef A fill:#d1fae5,stroke:#047857,color:#111
   classDef B fill:#fee2e2,stroke:#b91c1c,color:#111
@@ -349,12 +358,12 @@ flowchart TD
 
 | Wave | Runs at once | Waits for |
 |---|---|---|
-| W0 | The owner's calls: this plan's merge, the questions above, the Phase 2 review and #651 (merge or decline). The core lane: #394 (core), open as PR #638, and #282's spec PR (core), open as PR #641 | nothing |
+| W0 | The owner's calls: this plan's merge, the questions above, the Phase 2 review and #651 (evidence from a real pin-only PR, or decline). The core lane: #394 (core, PR #638) and #282's spec PR (core, PR #641), both merged on 28 and 29 Nov | nothing |
 | W1 | #595 step 1 (core). P3-002. P3-008 | #394 and #282's PR; the Phase 2 review and this plan's merge; this plan's merge |
 | W2 | #595 step 2 (core). P3-001. P3-003 | step 1; this plan's merge and the Phase 2 review; this plan's merge and the Phase 2 review |
 | W3 | P3-004 (core). P3-005. P3-010 | step 2 and the Phase 2 review; P3-002 and P3-003; P3-002 and P3-008 |
-| W4 | P3-006. P3-007. #658 (ML-C6) | P3-005; P3-001, P3-004 and P3-005; #651 merged or declined |
-| W5 | P3-011. P3-012. P3-M1 (ML-C8a, then ML-C8b) | P3-002 and P3-008; P3-010; P3-006 and #658 |
+| W4 | P3-006. P3-007. #658 (ML-C6) | P3-005; P3-001, P3-004 and P3-005; #651 done or declined |
+| W5 | P3-011. P3-012. P3-M1 (ML-C8a, then ML-C8b) | P3-002 and P3-008; P3-010; P3-004, P3-006 and #658 |
 | W6 | P3-009. P3-016. P3-M2 (ML-C8c) | P3-006; P3-006, P3-007 and P3-008; P3-M1 |
 | W7 | P3-013. P3-014. P3-015 | each its model, P3-006, P3-007 and P3-M2 |
 | W8 | P3-017. ML-C8d (#707) | the three authors; P3-M2 |
@@ -362,15 +371,19 @@ flowchart TD
 Without the library rows, P3-009 would run in W5, the authors in W6, and P3-016 and P3-017 in W7.
 P3-M1 takes P3-009's slot in W5, P3-M2 runs in W6 with P3-009 and P3-016, the authors move to W7
 and P3-017 to W8. ML-C8d blocks no row, so it may run in any free slot after P3-M2. #658 takes W4's
-free slot. If #651 is late, #658 and so P3-M1 wait, and the owner may order #651 first.
+free slot. If #651's evidence is late, #658 and so P3-M1 wait, and the owner may decline #651.
 
-The longest chain of dependencies is #394 and #282's PR, #595 steps 1 and 2, P3-004, P3-007, the
-authors and P3-017: eight rows on seven waves (W0 to W4, W7 and W8). Four of its merges are the
-owner's: #394, #282's PR, #595 step 2 and P3-004. W5 and W6 are not on it. The authors start in W7
-because they wait for P3-M2 in W6, which waits for P3-M1 in W5, behind P3-006 and #658. The chain
-P3-002, P3-010, P3-012, the authors and P3-017 also ends in W8, with three owner merges (P3-002,
-P3-010 and P3-012). W4 had one free slot, since #282's PR left it, and #658 takes it. So no model
-row moves into W4, and the authors still wait for P3-M2.
+The longest chain of dependencies, read over the Waits-for column, is W0's owner calls (this plan's
+merge or the Phase 2 review), P3-002, P3-005, P3-006, P3-M1 as ML-C8a then ML-C8b, P3-M2 as ML-C8c,
+the authors and P3-017: eight rows on waves W1, W3 to W8, after W0. Six of its merges are the
+owner's, all trust-critical gate PRs: P3-002, P3-005, P3-006, ML-C8a, ML-C8b and ML-C8c. P3-005 also
+waits for P3-003 in W2, and ML-C8a also for #658 in W4. The core chain, #394 and #282's PR (merged),
+#595 steps 1 and 2, P3-004 and P3-007, has two waves of slack: P3-007 ends in W4, and the authors
+start in W7. Its P3-004 also feeds ML-C8a, and by a bare count of rows it ties with P3-002, P3-005
+and P3-006 at three rows before ML-C8a. In the table it has one wave of slack, P3-004 in W3 against
+P3-006 in W4. The chain P3-002, P3-010 and P3-012 ends in W5, so it has one wave. W4 had one free
+slot, since #282's PR left it, and #658 takes it. So no model row moves into W4, and the authors
+still wait for P3-M2.
 
 **Paths.** A row writes only its Owns cell, its task file `tasks/<row>-<slug>.md` and its own
 run-log file. It writes a path the owner keeps (`CLAUDE.md`, "What stays with the user") only where
@@ -440,8 +453,9 @@ its cell names it, and then the owner merges. "Shared files" orders a path that 
   `spec-approved`); P3-009 to P3-012 (`models.lock`, `spec-approved`); P3-003 and P3-005
   (`gate/`); P3-006 (`gate/`, `eval/cheats/`, `docs/process.md`); P3-M1, P3-M2 and ML-C8d (`gate/`,
   `eval/cheats/`, and `.github/` in ML-C8a and ML-C8d); P3-001 (`.github/`, `gate/`) and P3-016
-  (`.github/`). P3-M1 is two PRs, ML-C8a and ML-C8b, so that is 15 owner merges, plus #282's PR
-  (#641), #394 (#638), #595 step 2, #658 and #651 (unless the owner declines it). Each needs an
+  (`.github/`). P3-M1 is two PRs, ML-C8a and ML-C8b, so that is 15 owner merges, plus #595 step 2 and #658
+  (#282's PR, #641, and #394, #638, merged already; #651's guard merged in #769, so it is no merge
+  to come). Each needs an
   `opus` verifier at `xhigh` or above.
 - **C, an owner decision comes first:** this plan's merge; the Phase 2 review; the questions above;
   every triage line; each model fix after a counterexample; the scale trigger, if P3-007's numbers
