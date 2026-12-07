@@ -15,11 +15,11 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-import yaml
-
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import land
 import report
+sys.path.append(str(land.ROOT / "gate"))
+import workflow_tree
 
 NETWORK_GIT = land.network_git
 SOURCE = "spec/topic#15"
@@ -813,7 +813,7 @@ class OwnerCommand(unittest.TestCase):
                 self.assertEqual(log.read_text(), "Land merged PR 29 but could not read the issues it closes. Close them by hand.\n\n")
 
     def test_workflow(self):
-        wf = yaml.load((land.ROOT / ".github/workflows/land-command.yml").read_text(), Loader=yaml.BaseLoader)
+        wf = workflow_tree.load(land.ROOT / ".github/workflows/land-command.yml")
         self.assertEqual(wf["on"], {"issue_comment":{"types":["created"]}})
         self.assertEqual(wf["permissions"], {})
         self.assertEqual(set(wf["jobs"]), {"land"})

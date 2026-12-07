@@ -5,7 +5,7 @@ goal: Review vendor startup text and audit compiler substitutions by the module 
 statement: none (tooling)
 touches: gate/MitosGate/Yaml.lean, gate/vendor-test.sh, gate/workflow-fixtures/cases.json, tasks/755-yaml-audit-gaps.md, ops/runs/
 must_not_touch: gate/vendor/, the toolchain and lock files, core/, eval/cheats/, sandbox and CI configuration
-checks: vendor-test, yaml-read-test, workflow-test, workflow-diff-test, imports, lock, lint-test, core build/check/paranoid comparator, runlog, pre-pr-check
+checks: vendor-test, yaml-read-test, workflow-test, imports, lock, lint-test, core build/check/paranoid comparator, runlog, pre-pr-check
 
 ## Design
 

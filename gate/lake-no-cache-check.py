@@ -4,10 +4,13 @@ import shutil
 import sys
 import tempfile
 
-import yaml
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import workflow_tree
 
 ROOT = pathlib.Path(sys.argv[1]).resolve()
 WORKFLOWS = ROOT / ".github/workflows"
+GATE = ROOT / ".lake/build/bin/mitos-gate"
 
 LAKE_STEP_RE = re.compile(
     r"(?:^|[^A-Za-z0-9_./-])lake(?:\s|$)"
@@ -61,9 +64,10 @@ def check_workflows(workflow_dir):
         if p.is_file() and p.suffix in {".yml", ".yaml"}
     )
     for path in files:
-        doc = yaml.safe_load(path.read_text())
-        if not isinstance(doc, dict):
-            problems.append(f"{path.name}: workflow root is not a mapping")
+        try:
+            doc = workflow_tree.load(path, GATE)
+        except workflow_tree.Refused as err:
+            problems.append(str(err))
             continue
         try:
             root_env = env_map(doc)
@@ -301,6 +305,11 @@ with tempfile.TemporaryDirectory(prefix="lake-no-cache-") as tmp:
         "new-lake-build-job",
         "extra.yml",
         lambda _: "jobs:\n  b:\n    steps:\n      - run: lake build\n",
+    )
+    mutate(
+        "reader-refusal",
+        "extra.yml",
+        lambda _: "jobs:\n  b: &job\n    steps:\n      - run: echo ok\n",
     )
     mutate(
         "new-lake-exe-job",

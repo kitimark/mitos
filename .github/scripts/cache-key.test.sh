@@ -7,6 +7,9 @@ trap 'rm -rf "$work"' EXIT
 
 fail() { printf 'FAIL %s\n' "$*" >&2; exit 1; }
 
+[ -x "$root/.lake/build/bin/mitos-gate" ] || fail "no mitos-gate at .lake/build/bin: run lake build first"
+export MITOS_GATE_DIR="$root/gate"
+
 git -C "$root" ls-files '*lean-toolchain' '*lake-manifest.json' >"$work/expected"
 [ -s "$work/expected" ] || fail "git ls-files listed no lean-toolchain or lake-manifest.json"
 
@@ -284,20 +287,20 @@ awk '
   }
 ' "$root/.github/workflows/ci.yml" >"$work/ci-saves" || fail "ci.yml lets a job other than checks save: $(cat "$work/ci-saves" 2>/dev/null)"
 
-if ! python3 -I -c 'import yaml' 2>/dev/null; then
-  sudo apt-get update -q && sudo apt-get install -y -q python3-yaml
-fi
 cat >"$work/other-saves.py" <<'PY'
+import os
 import pathlib
 import sys
-import yaml
+sys.dont_write_bytecode = True
+sys.path.append(os.environ["MITOS_GATE_DIR"])
+import workflow_tree
 
 bad = []
 for path in sorted(pathlib.Path(sys.argv[1]).iterdir()):
     if path.suffix not in (".yml", ".yaml") or path.name == "ci.yml":
         continue
-    doc = yaml.safe_load(path.read_text())
-    jobs = doc.get("jobs") if isinstance(doc, dict) else None
+    doc = workflow_tree.load(path)
+    jobs = doc.get("jobs")
     for job, body in (jobs or {}).items():
         steps = body.get("steps") if isinstance(body, dict) else None
         for step in steps or []:
@@ -465,18 +468,17 @@ reject_elan_restore_keys elan-quoted-restore
 reject_elan_restore_keys elan-block-save
 reject_elan_restore_keys elan-block-restore
 
-if ! python3 -I -c 'import yaml' 2>/dev/null; then
-  sudo apt-get update -q && sudo apt-get install -y -q python3-yaml
-fi
 cat >"$work/check-action.py" <<'PY'
+import os
 import sys
-import yaml
+sys.dont_write_bytecode = True
+sys.path.append(os.environ["MITOS_GATE_DIR"])
+import workflow_tree
 
 try:
-    with open(sys.argv[1]) as handle:
-        doc = yaml.safe_load(handle)
-except yaml.YAMLError:
-    sys.exit("yaml-error")
+    doc = workflow_tree.load(sys.argv[1])
+except workflow_tree.Refused as error:
+    sys.exit(f"reader-refusal: {error}")
 steps = doc["runs"]["steps"]
 name = "Drop restored cheat and mutant logs"
 expected = {
@@ -590,19 +592,19 @@ insert_after_elan_key() {
 
 for n in 1 2; do
   insert_after_elan_key "$n" '        "restore-keys": elan-' "$work/elan-qkey-$n.yml"
-  expect_action "$work/elan-qkey-$n.yml" "restore-keys"
+  expect_action "$work/elan-qkey-$n.yml" "non-plain key"
   insert_after_elan_key "$n" "        'restore-keys': elan-" "$work/elan-skey-$n.yml"
-  expect_action "$work/elan-skey-$n.yml" "restore-keys"
+  expect_action "$work/elan-skey-$n.yml" "non-plain key"
   insert_after_elan_key "$n" '        restore-keys : elan-' "$work/elan-space-$n.yml"
   expect_action "$work/elan-space-$n.yml" "restore-keys"
   insert_after_elan_key "$n" $'        ? restore-keys\n        : elan-' "$work/elan-explicit-$n.yml"
-  expect_action "$work/elan-explicit-$n.yml" "restore-keys"
+  expect_action "$work/elan-explicit-$n.yml" "complex or explicit key"
   insert_after_elan_key "$n" '        Restore-Keys: elan-' "$work/elan-title-$n.yml"
   expect_action "$work/elan-title-$n.yml" "restore-keys"
   insert_after_elan_key "$n" '        RESTORE-KEYS: elan-' "$work/elan-upper-$n.yml"
   expect_action "$work/elan-upper-$n.yml" "restore-keys"
   insert_after_elan_key "$n" '        "Restore-Keys": elan-' "$work/elan-qtitle-$n.yml"
-  expect_action "$work/elan-qtitle-$n.yml" "restore-keys"
+  expect_action "$work/elan-qtitle-$n.yml" "non-plain key"
 done
 
 awk '
@@ -671,7 +673,7 @@ for name, new in (
 ):
     pathlib.Path(sys.argv[2], name + ".yml").write_text(text.replace(old, new))
 PY
-expect_action "$work/lake-prefix-elan-qname.yml" "lake-count"
+expect_action "$work/lake-prefix-elan-qname.yml" "non-plain key"
 expect_action "$work/lake-prefix-elan-folded.yml" "lake-count"
 
 python3 -I - "$root/.github/actions/setup/action.yml" "$work/uses-case-order.yml" <<'PY'

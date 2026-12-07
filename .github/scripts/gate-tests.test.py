@@ -11,13 +11,15 @@ import tempfile
 import time
 import unittest
 
-import yaml
-
 
 ROOT = Path(__file__).resolve().parents[2]
 HELPER = ROOT / ".github/scripts/gate-tests.py"
 GATE_BIN = ROOT / ".lake/build/bin/mitos-gate"
-WORKFLOW = (ROOT / ".github/workflows/ci.yml").read_text()
+CI = ROOT / ".github/workflows/ci.yml"
+WORKFLOW = CI.read_text()
+sys.dont_write_bytecode = True
+sys.path.append(str(ROOT / "gate"))
+import workflow_tree
 
 
 def parse_record_tsv(text):
@@ -429,7 +431,7 @@ class GateTests(unittest.TestCase):
         self.bad(f.verify())
 
     def test_real_workflow_composition(self):
-        workflow = yaml.safe_load(WORKFLOW)
+        workflow = workflow_tree.load(CI)
         prove = workflow["jobs"]["prove"]
         verify_step = next(s for s in prove["steps"] if s.get("name", "").startswith("Verify gate test shards"))
         cheat_step = next(s for s in prove["steps"] if s.get("name", "").startswith("Cheat corpus is rejected"))
@@ -487,7 +489,7 @@ class GateTests(unittest.TestCase):
         self.assertFalse((f.root / "merged").exists())
 
     def test_prove_fails_unless_accept_and_run_project_succeeded(self):
-        step = yaml.safe_load(WORKFLOW)["jobs"]["prove"]["steps"][-1]
+        step = workflow_tree.load(CI)["jobs"]["prove"]["steps"][-1]
         self.assertEqual(set(step), {"name", "env", "run"})
         self.assertEqual(step["env"], {
             "ACCEPT": "${{ needs.accept.result }}",
@@ -509,7 +511,7 @@ class GateTests(unittest.TestCase):
                 self.assertEqual(result.stdout.splitlines(), expected)
 
     def test_record_jobs_execute_their_checks(self):
-        jobs = yaml.safe_load(WORKFLOW)["jobs"]
+        jobs = workflow_tree.load(CI)["jobs"]
         plugins = jobs["plugins"]
         self.assertEqual(plugins["outputs"], {"names": "${{ steps.records.outputs.names }}"})
         discover = plugins["steps"][-1]
@@ -522,7 +524,7 @@ class GateTests(unittest.TestCase):
         setup = {"uses": "./.github/actions/setup", "with": {"save": "false"}}
         accept = jobs["accept"]
         self.assertEqual(accept["strategy"], {
-            "fail-fast": False, "matrix": {"plugin": "${{ fromJSON(needs.plugins.outputs.names) }}"},
+            "fail-fast": "false", "matrix": {"plugin": "${{ fromJSON(needs.plugins.outputs.names) }}"},
         })
         record_jobs = [
             job_name for job_name, job in jobs.items() for step in job["steps"]
@@ -546,7 +548,7 @@ class GateTests(unittest.TestCase):
             self.assertNotIn("continue-on-error", job)
 
     def test_setup_cache_inputs(self):
-        action = yaml.safe_load((ROOT / ".github/actions/setup/action.yml").read_text())
+        action = workflow_tree.load(ROOT / ".github/actions/setup/action.yml")
         self.assertEqual(action["inputs"]["cache"]["default"], "true")
         self.assertEqual(action["inputs"]["save"]["default"], "true")
         step = action["runs"]["steps"][0]
@@ -568,12 +570,12 @@ class GateTests(unittest.TestCase):
                 self.assertEqual(result.stdout.splitlines(), expected)
 
     def test_workflow_shape_and_contract_mutations(self):
-        jobs = yaml.safe_load(WORKFLOW)["jobs"]
+        jobs = workflow_tree.load(CI)["jobs"]
         worker = jobs["gate-tests"]
         self.assertEqual(set(worker), {"if", "runs-on", "timeout-minutes", "permissions", "strategy", "env", "steps"})
         self.assertEqual(worker["env"], {"LAKE_NO_CACHE": "1"})
         self.assertEqual(worker["permissions"], {"contents": "read"})
-        self.assertEqual(worker["strategy"], {"fail-fast": False, "matrix": {"shard": [0, 1, 2]}})
+        self.assertEqual(worker["strategy"], {"fail-fast": "false", "matrix": {"shard": ["0", "1", "2"]}})
         self.assertEqual(worker["if"], jobs["checks"]["if"])
         self.assertEqual(jobs["checks-eval"]["if"], jobs["checks"]["if"])
         self.assertEqual(" ".join(jobs["prove"]["if"].split()),
