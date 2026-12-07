@@ -584,7 +584,7 @@ class GateTests(unittest.TestCase):
         self.assertEqual(set(execute), {"name", "run"})
         upload = next(s for s in worker["steps"] if s.get("uses", "").startswith("actions/upload-artifact"))
         self.assertEqual(upload["if"], "always()")
-        self.assertEqual(upload["with"]["retention-days"], 7)
+        self.assertEqual(upload["with"]["retention-days"], "7")
         self.assertEqual(jobs["prove"]["needs"], ["checks", "checks-eval", "gate-tests", "cheat-shard", "accept", "run-project"])
         self.assertEqual(jobs["gate"]["needs"], ["prove"])
         self.assertEqual(jobs["gate"]["if"], "always()")
