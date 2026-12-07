@@ -19,7 +19,7 @@ each open plan row is an issue in its milestone.
 | Phase 3: agent-written extractors on real repos | In planning. The draft plan and its open decisions are in [#610](https://github.com/kitimark/mitos/issues/610), and the plan PR is [#616](https://github.com/kitimark/mitos/pull/616). The scope is not approved yet. | none yet |
 | Land | A fresh native owner `/land` requests a normal rebase merge after required checks. [Use the Land workflow](tasks/land-command-workflow.md) [Inspect the open Land queue](#inspect-the-open-land-queue) | `plan/land.md` (historical track) |
 | Watch: one Lean waiter for GitHub ([#502](https://github.com/kitimark/mitos/issues/502)) | Started. The design is merged (`tasks/502-watch/`), and the first module, P2-013, is in review ([#618](https://github.com/kitimark/mitos/pull/618)). P2-014 to P2-029 follow. | `plan/phase-2.md` |
-| Mathlib adoption | In progress. Mathlib v4.36.0 is pinned in `core/`, and the proofs and the resolver spec may import it. Two files do so now: a resolver proof and the spec's `Graph.lean`. Open: the first spec statement on a Mathlib definition ([#394](https://github.com/kitimark/mitos/issues/394)) and more Mathlib in the spec and proofs ([#595](https://github.com/kitimark/mitos/issues/595)). | Gate architecture milestone |
+| Mathlib adoption | In progress. Mathlib v4.36.0 and Batteries are pinned in `core/`. `core/` and `gate/` may import them where `lake exe mitos-gate imports --policy` allows, and `mitos-gate` links them. Open: the first spec statement on a Mathlib definition ([#394](https://github.com/kitimark/mitos/issues/394)) and more Mathlib in the spec and proofs ([#595](https://github.com/kitimark/mitos/issues/595)). | Gate architecture milestone |
 
 | Path | What it is |
 |---|---|

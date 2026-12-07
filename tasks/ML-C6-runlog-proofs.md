@@ -1,3 +1,5 @@
+Superseded by `tasks/ML-C6-gate-on-libraries.md`. The package-free split was removed under the owner's 7 Dec link ruling (ruling C in `plan/phase-3.md`).
+
 # ML-C6 RunLog proofs
 
 phase: 2
