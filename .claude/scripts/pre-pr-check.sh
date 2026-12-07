@@ -304,7 +304,8 @@ def check_untested_script():
     tests = [p for p in added_files if re.search(r"[.-]test\.sh\Z", basename(p))]
     if not tests:
         return
-    workflows = "\n".join(head_text(p) for p in head_files if p.startswith(".github/workflows/"))
+    workflows = "\n".join(head_text(p) for p in head_files
+                          if p.startswith(".github/workflows/") or p == ".github/scripts/ci-lane.sh")
     docs = head_text("docs/process.md")
     gate_glob = 'glob("*-test.sh")' in head_text(".github/scripts/gate-tests.py")
     github_tests = "script tests under `.github/scripts/`" in " ".join(docs.split())

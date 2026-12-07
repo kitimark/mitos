@@ -274,6 +274,27 @@ check
 want "a test script with a CI step and a docs row" 0
 
 fresh
+put .claude/scripts/new.test.sh '#!/usr/bin/env bash'
+put .github/scripts/ci-lane.sh 'rules() {
+  step "The new script works" .claude/scripts/new.test.sh
+}'
+printf '| The new script works | `.claude/scripts/new.test.sh` |\n' >>"$r/docs/process.md"
+commit "add a test that a CI lane runs"
+check
+want "a test script that ci-lane.sh runs, with a docs row" 0
+
+fresh
+put .claude/scripts/new.test.sh '#!/usr/bin/env bash'
+put .github/scripts/other.sh 'rules() {
+  step "The new script works" .claude/scripts/new.test.sh
+}'
+printf '| The new script works | `.claude/scripts/new.test.sh` |\n' >>"$r/docs/process.md"
+commit "add a test that only a non-lane script names"
+check
+want "a test script that only a script other than ci-lane.sh names" 1
+has "it says no workflow runs it" "new.test.sh: no workflow under .github/workflows/ runs it"
+
+fresh
 put gate/runlog-test.sh '#!/usr/bin/env bash'
 put .github/scripts/gate-tests.py 'for f in sorted((root / "gate").glob("*-test.sh")): run(f)'
 printf 'CI runs every `gate/*-test.sh` suite.\n' >>"$r/docs/process.md"

@@ -173,7 +173,7 @@ readme_diff() { printf 'README.md\0' >"$work/diff"; export STUB_GIT_FILE=$work/d
 
 checks_and_prove() {
   local id=$1 conclusion=$2
-  printf 'checks\tcompleted\tsuccess\nprove\tcompleted\t%s\n' "$conclusion" >"$work/stub/jobs-$id"
+  printf 'build\tcompleted\tsuccess\nprove\tcompleted\t%s\n' "$conclusion" >"$work/stub/jobs-$id"
 }
 
 run_cmd() {
@@ -449,9 +449,9 @@ ok "a label event whose own prove is not skipped is red"
 reset
 readme_diff
 printf '200\tin_progress\t\n' >"$work/stub/runs"
-printf 'checks\tin_progress\t\nprove\tin_progress\t\n' >"$work/stub/jobs-200-1"
-printf 'checks\tin_progress\t\nprove\tin_progress\t\n' >"$work/stub/jobs-200-2"
-printf 'checks\tcompleted\tsuccess\nprove\tcompleted\tsuccess\n' >"$work/stub/jobs-200-3"
+printf 'build\tin_progress\t\nprove\tin_progress\t\n' >"$work/stub/jobs-200-1"
+printf 'build\tin_progress\t\nprove\tin_progress\t\n' >"$work/stub/jobs-200-2"
+printf 'build\tcompleted\tsuccess\nprove\tcompleted\tsuccess\n' >"$work/stub/jobs-200-3"
 cmd=aggregate
 run_cmd 0 "label run third poll" EVENT_NAME=pull_request EVENT_ACTION=labeled PROVE=skipped
 grep -q 'prove succeeded on run 200' "$work/out" || fail "the label run did not name run 200"
@@ -474,8 +474,8 @@ spec_diff
 STUB_LABELS=spec-approved
 STUB_LABELS_2=needs-rebase
 printf '200\tin_progress\t\n' >"$work/stub/runs"
-printf 'checks\tin_progress\t\nprove\tin_progress\t\n' >"$work/stub/jobs-200-1"
-printf 'checks\tcompleted\tsuccess\nprove\tcompleted\tsuccess\n' >"$work/stub/jobs-200-2"
+printf 'build\tin_progress\t\nprove\tin_progress\t\n' >"$work/stub/jobs-200-1"
+printf 'build\tcompleted\tsuccess\nprove\tcompleted\tsuccess\n' >"$work/stub/jobs-200-2"
 cmd=aggregate
 run_cmd 1 "label removed on the second check" EVENT_NAME=pull_request EVENT_ACTION=labeled PROVE=skipped
 grep -q 'without the spec-approved label' "$work/err" || fail "the second check did not see the removal"
@@ -483,7 +483,7 @@ ok "a label removed while the earlier prove runs turns this gate red"
 
 reset
 readme_diff
-printf 'checks\tcompleted\tskipped\nprove\tcompleted\tskipped\n' >"$work/stub/jobs-300"
+printf 'build\tcompleted\tskipped\nprove\tcompleted\tskipped\n' >"$work/stub/jobs-300"
 printf '300\tcompleted\tsuccess\n' >"$work/stub/runs"
 cmd=aggregate
 run_cmd 1 "only skipped prove" EVENT_NAME=pull_request EVENT_ACTION=labeled PROVE=skipped
@@ -492,7 +492,7 @@ ok "only skipped prove runs are red"
 
 reset
 readme_diff
-printf 'checks\tcompleted\tskipped\nprove\tcompleted\tskipped\n' >"$work/stub/jobs-400"
+printf 'build\tcompleted\tskipped\nprove\tcompleted\tskipped\n' >"$work/stub/jobs-400"
 checks_and_prove 300 success
 printf '400\tcompleted\tsuccess\n300\tcompleted\tsuccess\n' >"$work/stub/runs"
 cmd=aggregate
@@ -523,7 +523,7 @@ ok "a cancelled earlier prove is red"
 reset
 readme_diff
 printf '200\tin_progress\t\n' >"$work/stub/runs"
-printf 'checks\tcompleted\tsuccess\nprove\tin_progress\t\n' >"$work/stub/jobs-200"
+printf 'build\tcompleted\tsuccess\nprove\tin_progress\t\n' >"$work/stub/jobs-200"
 cmd=aggregate
 run_cmd 1 "earlier prove never finishes" EVENT_NAME=pull_request EVENT_ACTION=labeled PROVE=skipped WAIT_SECONDS=0
 grep -q 'still pending at the bound on run 200' "$work/err" || fail "the wait bound was not hit"
@@ -532,7 +532,7 @@ ok "an earlier prove that never finishes hits the wait bound"
 reset
 readme_diff
 printf '200\tcompleted\tsuccess\n' >"$work/stub/runs"
-printf 'checks\tcompleted\tsuccess\n' >"$work/stub/jobs-200"
+printf 'build\tcompleted\tsuccess\n' >"$work/stub/jobs-200"
 cmd=aggregate
 run_cmd 1 "run completed with no prove" EVENT_NAME=pull_request EVENT_ACTION=labeled PROVE=skipped
 grep -q 'completed with no prove' "$work/err" || fail "a missing prove was accepted"

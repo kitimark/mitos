@@ -8,25 +8,21 @@ ELAN_URL="https://github.com/leanprover/elan/releases/download/${ELAN_VERSION}/$
 attempts=5
 delay="${INSTALL_RETRY_DELAY:-10}"
 
-if [ -x "$HOME/.elan/bin/elan" ] && "$HOME/.elan/bin/elan" --version >/dev/null 2>&1; then
-  echo "elan found in $HOME/.elan (cache hit): no download."
-else
-  tmp=$(mktemp -d)
-  trap 'rm -rf "$tmp"' EXIT
-  echo "elan missing or not working: downloading ${ELAN_VERSION}."
-  n=1
-  until curl -sSfL --connect-timeout 30 --max-time 180 -o "$tmp/$ELAN_ARCHIVE" "$ELAN_URL"; do
-    if [ "$n" -ge "$attempts" ]; then
-      echo "::error::download of $ELAN_URL failed after $attempts attempts"
-      exit 1
-    fi
-    echo "download failed (attempt $n of $attempts); retrying in $((delay * n))s."
-    sleep $((delay * n))
-    n=$((n + 1))
-  done
-  echo "$ELAN_SHA256  $tmp/$ELAN_ARCHIVE" | sha256sum -c -
-  tar -xzf "$tmp/$ELAN_ARCHIVE" -C "$tmp" elan-init
-  "$tmp/elan-init" -y --default-toolchain none
-fi
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+echo "Downloading elan ${ELAN_VERSION}."
+n=1
+until curl -sSfL --connect-timeout 30 --max-time 180 -o "$tmp/$ELAN_ARCHIVE" "$ELAN_URL"; do
+  if [ "$n" -ge "$attempts" ]; then
+    echo "::error::download of $ELAN_URL failed after $attempts attempts"
+    exit 1
+  fi
+  echo "download failed (attempt $n of $attempts); retrying in $((delay * n))s."
+  sleep $((delay * n))
+  n=$((n + 1))
+done
+echo "$ELAN_SHA256  $tmp/$ELAN_ARCHIVE" | sha256sum -c -
+tar -xzf "$tmp/$ELAN_ARCHIVE" -C "$tmp" elan-init
+"$tmp/elan-init" -y --default-toolchain none
 
 echo "$HOME/.elan/bin" >> "${GITHUB_PATH:-/dev/null}"

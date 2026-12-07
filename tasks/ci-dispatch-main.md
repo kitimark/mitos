@@ -19,6 +19,10 @@ merges of #794 (20fc00c) and #733 (5442fe9). The Lean caches are saved only from
 of #894 built Lean cold and hit their 20-minute limits (run 47707369459). Whether Land should
 start CI is a separate decision and stays out of this task.
 
+Superseded for the cache: since the CI v2 PR, `ci.yml` saves nothing, and `main-cache.yml` saves
+main's Lean tree after a push, a successful Land or a manual run. The manual refill is
+`gh workflow run main-cache.yml --ref main`. A manual `ci.yml` run on `main` still runs every check.
+
 ## Design
 
 depth: build: the workflow, the action, the two scripts, the Lean pins and their tests

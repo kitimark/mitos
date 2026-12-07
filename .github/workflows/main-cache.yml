@@ -1,0 +1,45 @@
+name: main-cache
+
+# A Land merges with GITHUB_TOKEN, which starts no push run, so workflow_run follows it. Only a Land
+# run started by an issue comment counts, because a pull request can add a workflow named Land.
+on:
+  push:
+    branches: [main]
+  workflow_run:
+    workflows: [Land]
+    types: [completed]
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  build:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name != 'workflow_run' ||
+       (github.event.workflow_run.event == 'issue_comment' &&
+        github.event.workflow_run.conclusion == 'success'))
+    concurrency:
+      group: main-cache
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      LAKE_NO_CACHE: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - id: setup
+        uses: ./.github/actions/setup
+        with:
+          tree: cache
+      - name: Build the gate once, and pack the tree
+        run: .github/scripts/ci-lane.sh build
+      - name: Save the tree as main's cache
+        if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/lake-tree.tar.zst
+          key: ${{ steps.setup.outputs.key }}

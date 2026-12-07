@@ -117,7 +117,28 @@ jobs:
           cancel_runs_whose_head_differs
           # end-cancel-superseded-body
 
-  checks:
+  rules:
+    needs: [build]
+    if: ${{ !cancelled() && needs.build.result != 'skipped' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      LAKE_NO_CACHE: '1'
+      EVENT_NAME: ${{ github.event_name }}
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      BEFORE_SHA: ${{ github.event.before }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Lean-free rule and script tests
+        run: .github/scripts/ci-lane.sh rules
+
+  build:
     if: >-
       github.event_name == 'push' ||
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
@@ -133,432 +154,62 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          fetch-depth: 0
           persist-credentials: false
-
-      - name: Neutral skill tree matches the roster
-        run: python3 .agents/scripts/agents-skills.py check
-
-      - name: pr-state.sh, watch-github.sh and the files they source run gh only as gh api in their wrappers, and never name GraphQL
-        run: .claude/scripts/gh-api-rest.test.sh
-
-      - name: hook-state.sh and origin-repo.sh name bash with a shebang
-        run: |
-          if ! command -v shellcheck >/dev/null 2>&1; then
-            sudo apt-get update -q && sudo apt-get install -y -q shellcheck
-          fi
-          .claude/scripts/sourced-bash.test.sh
-
-      - name: Every plan row that links an issue has a task file with a design, or is listed as pending
-        run: .claude/scripts/plan-tasks.test.sh
-
-      - name: The pre-PR check reports each kind on its replayed past finding and stays quiet on the near miss
-        run: .claude/scripts/pre-pr-check.test.sh
-
-      - name: Vendor checks reject changed bytes, imports and unsafe metadata
-        run: .github/scripts/vendor-provenance.test.sh
-
-      - name: Changed vendor bytes match their pinned upstream revision
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-          BEFORE_SHA: ${{ github.event.before }}
-        run: .github/scripts/vendor-provenance.sh --if-changed
-
-      - name: A never-started jobless run does not fail cancel-superseded
-        run: .github/scripts/cancel-superseded.test.sh
-
-      - name: Cached logs cannot reach this run
-        run: .github/scripts/cache-logs.test.sh
-
-      - name: The Lean bump script keeps Mathlib on the candidate toolchain
-        run: .github/scripts/bump-lean.test.sh
-
-      - name: The cheat corpus is partitioned across the shard matrix
-        run: .github/scripts/cheat-shard.test.sh
-
-      - name: The spec-label check fails closed
-        run: .github/scripts/ci-trust.test.sh
-
-      - name: No tracked file lies under a .lake directory
-        run: .github/scripts/no-tracked-lake.sh
-
-      - name: A force-added file under .lake fails that check
-        run: .github/scripts/no-tracked-lake.test.sh
-
       - uses: ./.github/actions/setup
-
-      - name: Drop restored cheat and mutant logs
-        if: always()
-        run: rm -rf .lake/cheats .lake/mutants
-
-      - name: Build core and gate
-        run: lake build
-
-      - name: Read main protection with the administration reader
-        run: .github/scripts/land-protection.test.sh
-      - name: Retired Land writers have no executable path
-        run: .github/scripts/land-retirement.test.sh
-      - name: Witness and write commit statuses against an isolated API
-        run: .github/scripts/record-write.test.sh
-      - name: Every app token is narrowed in trusted
-        run: .github/scripts/app-token.test.sh
-
-      - name: Acceptance discovers the committed records and checks each plugin against its model
-        run: .github/scripts/accept-plugins.test.sh
-
-      - name: Nightly baselines select only this repository's main nightly and fail on API errors
-        run: .github/scripts/nightly-baseline.test.sh
-
-      - name: The Lean cache key covers every manifest and toolchain
-        run: .github/scripts/cache-key.test.sh
-
-      - name: Gate suite execution records require complete current-tree coverage
-        run: python3 -I .github/scripts/gate-tests.test.py
-
-      - name: The gate binary does not need the toolchain at runtime
-        run: |
-          set -euo pipefail
-          bin=.lake/build/bin/mitos-gate
-          ldd "$bin" | tee /tmp/mitos-gate.ldd
-          if grep -E 'not found|/\.elan/' /tmp/mitos-gate.ldd; then
-            echo "::error::mitos-gate needs a Lean shared library; prove would have to build or pack one"
-            exit 1
-          fi
-          # Strip a copy. The build output stays as Lake linked it, so a later
-          # build in this job, and the cache saved on main, keep those bytes.
-          strip -o "$RUNNER_TEMP/mitos-gate" "$bin"
-
-      - name: Upload the gate binary for prove
+        with:
+          tree: cache
+      - name: Build the gate once, and pack the tree
+        run: .github/scripts/ci-lane.sh build
+      - name: Hand the tree to this run's lanes and to prove
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: mitos-gate-bin
-          path: ${{ runner.temp }}/mitos-gate
+          name: lake-tree
+          path: ${{ runner.temp }}/lake-tree.tar.zst
           if-no-files-found: error
           retention-days: 1
+          compression-level: 0
           overwrite: true
 
-      - name: Run-log day files match the base, one record per (task, role, attempt)
-        env:
-          EVENT: ${{ github.event_name }}
-          BASE_REF: ${{ github.base_ref }}
-        run: |
-          set -euo pipefail
-          if [ "$EVENT" = pull_request ]; then
-            base=$(git merge-base "origin/$BASE_REF" HEAD)
-            dir="$RUNNER_TEMP/runlog-base"
-            rm -rf "$dir" && mkdir -p "$dir/ops/runs"
-            if git cat-file -e "$base:ops/runs" 2>/dev/null; then
-              git archive "$base" ops/runs | tar -x -C "$dir"
-            fi
-            lake exe mitos-gate runlog --base "$dir/ops/runs" --head ops/runs
-          else
-            lake exe mitos-gate runlog --head ops/runs
-          fi
-
-      - name: Import rule (core imports Init, Std, Mitos.*; the spec never imports implementations)
-        run: lake exe mitos-gate imports
-
-      - name: statements.lock header matches MitosGate.Lock.header
-        run: gate/lock-header-test.sh
-
-      - name: statements.lock matches the compiled core
-        run: lake exe mitos-gate lock --check
-
-      - name: Core has no sorry and only standard axioms (sandboxed kernel replay)
-        run: cd core && lake check
-
-      - name: Core implementation proves the approved Challenge
-        run: cd core && lake comparator --paranoid
-
-      - name: Model lint allowlist accepts and rejects each command kind
-        run: lake exe mitos-lint-test
-
-  checks-eval:
-    if: >-
-      github.event_name == 'push' ||
-      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
-      (github.event_name == 'pull_request' &&
-       github.event.action != 'labeled' &&
-       github.event.action != 'unlabeled')
+  lane:
+    needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    permissions:
-      contents: read
-    env:
-      LAKE_NO_CACHE: '1'
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-
-      - uses: ./.github/actions/setup
-        with:
-          save: "false"
-
-      - name: Drop restored cheat and mutant logs
-        if: always()
-        run: rm -rf .lake/cheats .lake/mutants
-
-      - name: Build core and gate
-        run: lake build
-
-      - name: Judged files pass gate 1 before any build
-        id: judged
-        run: .github/scripts/accept-plugins.sh --lint-only
-
-      - name: Example workspace builds
-        if: ${{ success() && steps.judged.outcome == 'success' }}
-        run: cd examples/acme && lake build
-
-      - name: The go.mod differential runner builds, its pins and selftest pass, and its report is in the summary (no Go; a mismatch warns)
-        if: ${{ success() && steps.judged.outcome == 'success' }}
-        shell: bash
-        run: |
-          lake --dir eval/diff build
-          eval/diff/check-pins.sh
-          eval/diff/selftest.sh
-          status=0
-          lake --dir eval/diff exe mitos-diff eval/diff > "$RUNNER_TEMP/diff.md" || status=$?
-          { echo '### Differential run (go.mod, vendored outputs)'; cat "$RUNNER_TEMP/diff.md"; } >> "$GITHUB_STEP_SUMMARY"
-          case $status in
-            0) ;;
-            1) echo "::warning::untriaged mismatch or stale line in eval/diff/triage.tsv; the nightly diff job fails on it" ;;
-            *) cat "$RUNNER_TEMP/diff.md"; echo "::error::mitos-diff could not read eval/diff (exit $status)"; exit "$status" ;;
-          esac
-
-      - name: Every mutant case prepares as its manifest says, and a case claims every Challenge theorem (mitos-mutants --prepare)
-        run: |
-          lake --dir eval/mutants build
-          python3 -I - "$RUNNER_TEMP/mutants" <<'PYMEM'
-          import resource
-          import subprocess
-          import sys
-          import time
-
-          start = time.monotonic()
-          status = subprocess.call(["lake", "--dir", "eval/mutants", "exe", "mitos-mutants", "--prepare", sys.argv[1]])
-          print(f"prepare resources: {time.monotonic() - start:.2f}s, peak RSS of the largest single process {resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss} KiB (not the tree total)", flush=True)
-          sys.exit(status if status >= 0 else 128 - status)
-          PYMEM
-
-      - name: Scorecard on every fixture (precision and recall per edge type against hand labels)
-        if: ${{ success() && steps.judged.outcome == 'success' }}
-        shell: bash
-        run: |
-          lake --dir eval/score build
-          : > "$RUNNER_TEMP/scorecard.md"
-          for f in eval/fixtures/*/; do
-            lake --dir eval/score exe mitos-score "${f%/}" >> "$RUNNER_TEMP/scorecard.md"
-            echo >> "$RUNNER_TEMP/scorecard.md"
-          done
-          cat "$RUNNER_TEMP/scorecard.md"
-          cat "$RUNNER_TEMP/scorecard.md" >> "$GITHUB_STEP_SUMMARY"
-
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: scorecard
-          path: ${{ runner.temp }}/scorecard.md
-
-  gate-tests:
-    if: >-
-      github.event_name == 'push' ||
-      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
-      (github.event_name == 'pull_request' &&
-       github.event.action != 'labeled' &&
-       github.event.action != 'unlabeled')
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
     permissions:
       contents: read
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2]
+        lane: [core, eval, gate-tests-0, gate-tests-1, gate-tests-2, cheat-shard-0, cheat-shard-1, cheat-shard-2, accept]
     env:
       LAKE_NO_CACHE: '1'
+      LANE: ${{ matrix.lane }}
+      EVENT_NAME: ${{ github.event_name }}
+      BASE_REF: ${{ github.base_ref }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
           persist-credentials: false
-
       - uses: ./.github/actions/setup
         with:
-          save: "false"
-
-      - name: Drop restored cheat and mutant logs
-        if: always()
-        run: rm -rf .lake/cheats .lake/mutants
-
-      - name: Build core and gate
-        run: lake build
-
-      - name: Make ShellCheck available for the gate suites
-        run: |
-          if ! command -v shellcheck >/dev/null 2>&1; then
-            sudo apt-get update -q && sudo apt-get install -y -q shellcheck
-          fi
-
-      - name: Gate suite shard ${{ matrix.shard }} of 3
-        run: python3 -I .github/scripts/gate-tests.py run --shard "${{ matrix.shard }}/3" --out "$RUNNER_TEMP/gate-tests-${{ matrix.shard }}"
-
-      - name: Upload gate suite execution records
+          tree: artifact
+      - name: Lane ${{ matrix.lane }}
+        run: .github/scripts/ci-lane.sh "$LANE"
+      - name: Hand the lane's evidence to prove
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: gate-tests-${{ matrix.shard }}
-          path: ${{ runner.temp }}/gate-tests-${{ matrix.shard }}
-          if-no-files-found: error
+          name: ${{ matrix.lane }}
+          path: ${{ runner.temp }}/out
+          if-no-files-found: ignore
           retention-days: 7
           overwrite: true
 
-  # Same skip rule as checks. Each shard pays its own Lean setup and runs the
-  # residue `mitos-gate cheats --shard k/3` assigns. N is 3: on the cache-hit
-  # corpus of run 43679668897 the slowest third was 264s, and a fourth runner
-  # saved about 30s after setup.
-  cheat-shard:
-    if: >-
-      github.event_name == 'push' ||
-      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
-      (github.event_name == 'pull_request' &&
-       github.event.action != 'labeled' &&
-       github.event.action != 'unlabeled')
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    permissions:
-      contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [0, 1, 2]
-    env:
-      LAKE_NO_CACHE: '1'
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          persist-credentials: false
-
-      - uses: ./.github/actions/setup
-        with:
-          save: "false"
-
-      - name: Drop restored cheat and mutant logs
-        if: always()
-        run: rm -rf .lake/cheats .lake/mutants
-
-      - name: Build core and gate
-        run: lake build
-
-      - name: Cheat shard ${{ matrix.shard }} of 3
-        run: |
-          set -euo pipefail
-          rm -rf .lake/cheats
-          mkdir -p .lake/cheats
-          # Keep the status and still print the table. A pipe would swallow it.
-          status=0
-          .lake/build/bin/mitos-gate cheats --jobs 4 --timeout 600 --shard "${{ matrix.shard }}/3" \
-            > .lake/cheats/table.txt || status=$?
-          printf '%s\n' "$status" > .lake/cheats/shard-exit
-          if [ "$status" -eq 0 ] && [ ! -s .lake/cheats/shard-cases ]; then
-            echo "shard-cases is empty, so the shard did not record the names it ran" >&2
-            status=1
-          fi
-          cat .lake/cheats/table.txt
-          exit "$status"
-
-      - name: Upload shard logs
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: cheat-shard-logs-${{ matrix.shard }}
-          path: .lake/cheats/
-          if-no-files-found: error
-          overwrite: true
-
-  plugins:
-    if: >-
-      github.event_name == 'push' ||
-      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
-      (github.event_name == 'pull_request' &&
-       github.event.action != 'labeled' &&
-       github.event.action != 'unlabeled')
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    outputs:
-      names: ${{ steps.records.outputs.names }}
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          persist-credentials: false
-      - id: records
-        run: |
-          names=$(.github/scripts/accept-plugins.sh --list)
-          echo "names=$names" >> "$GITHUB_OUTPUT"
-
-  accept:
-    needs: plugins
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    permissions:
-      contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        plugin: ${{ fromJSON(needs.plugins.outputs.names) }}
-    env:
-      LAKE_NO_CACHE: '1'
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup
-        with:
-          save: "false"
-      - run: lake build
-      - name: Lint all committed records
-        id: judged
-        run: .github/scripts/accept-plugins.sh --lint-only
-      - if: ${{ success() && steps.judged.outcome == 'success' }}
-        env:
-          PLUGIN: ${{ matrix.plugin }}
-        run: .github/scripts/accept-plugins.sh --record "$PLUGIN"
-
-  run-project:
-    needs: plugins
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    permissions:
-      contents: read
-    env:
-      LAKE_NO_CACHE: '1'
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup
-        with:
-          save: "false"
-      - run: lake build
-      - run: .github/scripts/run-boundary.test.sh
-      - run: .github/scripts/run-boundary.sh
-      - run: run/test.sh
-
-  # Runs when checks or a shard failed, so a failed or cancelled shard becomes
-  # a failed prove. Skipped on a label event, where gate reads an earlier run.
+  # Runs when a job before it failed, so a failed or cancelled job becomes a failed prove.
+  # Skipped with build on a label event, where gate reads an earlier run.
   prove:
-    needs: [checks, checks-eval, gate-tests, cheat-shard, accept, run-project]
-    if: >-
-      always() &&
-      (github.event_name == 'push' ||
-       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
-       (github.event_name == 'pull_request' &&
-        github.event.action != 'labeled' &&
-        github.event.action != 'unlabeled'))
+    needs: [rules, build, lane]
+    if: always() && needs.build.result != 'skipped'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -568,43 +219,56 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          pattern: cheat-shard-logs-*
-          path: shards
+      - name: Every job before prove succeeded
+        env:
+          RULES: ${{ needs.rules.result }}
+          BUILD: ${{ needs.build.result }}
+          LANES: ${{ needs.lane.result }}
+        run: |
+          [ "$RULES" = success ] || { echo "::error::rules ended $RULES"; exit 1; }
+          [ "$BUILD" = success ] || { echo "::error::build ended $BUILD"; exit 1; }
+          [ "$LANES" = success ] || { echo "::error::a lane ended $LANES"; exit 1; }
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: mitos-gate-bin
-          path: gate-bin
+          pattern: cheat-shard-*
+          path: shards
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: gate-tests-*
           path: gate-test-logs
 
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: lake-tree
+          path: ${{ runner.temp }}
+
+      - name: The gate binary that the build job linked and checked
+        run: |
+          mkdir gate-bin
+          tar -I zstd -xf "$RUNNER_TEMP/lake-tree.tar.zst" -C gate-bin --strip-components=3 .lake/build/bin/mitos-gate
+
       - name: Verify gate test shards (mitos-gate suites verify)
         env:
-          CHECKS_EVAL: ${{ needs.checks-eval.result }}
-          GATE_TESTS: ${{ needs.gate-tests.result }}
+          LANES: ${{ needs.lane.result }}
         run: |
           set -euo pipefail
           chmod +x gate-bin/mitos-gate
           gate-bin/mitos-gate suites verify \
-            --job "checks-eval=${CHECKS_EVAL:-}" \
-            --job "gate-tests=${GATE_TESTS:-}" \
+            --job "lane=${LANES:-}" \
             --shards 3 \
             gate-test-logs/gate-tests-0 gate-test-logs/gate-tests-1 gate-test-logs/gate-tests-2
 
       - name: Cheat corpus is rejected (mitos-gate cheats, runs in parallel)
         env:
-          CHECKS: ${{ needs.checks.result }}
-          SHARDS: ${{ needs.cheat-shard.result }}
+          BUILD: ${{ needs.build.result }}
+          LANES: ${{ needs.lane.result }}
         run: |
           set -euo pipefail
           gate-bin/mitos-gate cheats aggregate \
-            --checks "$CHECKS" --shards "$SHARDS" --merged merged \
-            shards/cheat-shard-logs-0 shards/cheat-shard-logs-1 shards/cheat-shard-logs-2
+            --checks "$BUILD" --shards "$LANES" --merged merged \
+            shards/cheat-shard-0 shards/cheat-shard-1 shards/cheat-shard-2
 
       - name: Upload the merged cheat logs
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -613,14 +277,6 @@ jobs:
           path: merged/
           if-no-files-found: error
           overwrite: true
-
-      - name: Every record is accepted, and run/ builds and passes its test
-        env:
-          ACCEPT: ${{ needs.accept.result }}
-          RUN_PROJECT: ${{ needs.run-project.result }}
-        run: |
-          [ "$ACCEPT" = success ] || { echo "::error::accept ended $ACCEPT"; exit 1; }
-          [ "$RUN_PROJECT" = success ] || { echo "::error::run-project ended $RUN_PROJECT"; exit 1; }
 
   # The only required check. A skipped required check counts as passed.
   gate:
@@ -660,7 +316,7 @@ jobs:
           PROVE: ${{ needs.prove.result }}
         run: .github/scripts/ci-trust.sh aggregate
 
-  # A fork's token cannot comment; its scorecard stays in the checks-eval job's summary.
+  # A fork's token cannot comment; its scorecard stays in the eval lane's summary.
   # The comment follows prove, not the label: a spec PR labelled after its push
   # still gets one.
   scorecard-comment:
@@ -678,7 +334,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: scorecard
+          name: eval
 
       - name: Post the scorecard, or update the one posted earlier
         shell: bash
@@ -689,7 +345,7 @@ jobs:
           SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           marker='<!-- mitos-scorecard -->'
-          { echo "$marker"; cat scorecard.md; echo; echo "_Head ${SHA}, from the \`checks-eval\` job._"; } > body.md
+          { echo "$marker"; cat scorecard.md; echo; echo "_Head ${SHA}, from the \`eval\` lane._"; } > body.md
           ids=$(gh api --paginate "repos/$REPO/issues/$PR/comments" \
             --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id")
           id=${ids%%$'\n'*}

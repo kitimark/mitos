@@ -251,12 +251,20 @@ with tempfile.TemporaryDirectory(prefix='workflow-pins-') as scratch:
          '[unlabeled, labeled, reopened, synchronize, opened]'))
     case('safe-ci-trigger-map-order', 'ci.yml', lambda s: change(s, ci_on, 'on:\n' + ci_dispatch + ci_pr + ci_push))
 
-    ci_step = '      - name: Every app token is narrowed in trusted\n        run: .github/scripts/app-token.test.sh\n'
-    build_step = '      - name: Build core and gate\n        run: lake build\n'
-    case('ci-before-build', 'ci.yml', lambda s: change(s.replace(ci_step, '', 1), build_step, ci_step + build_step), 'ci.schedule')
-    case('ci-duplicate', 'ci.yml', lambda s: change(s, ci_step, ci_step + ci_step), 'ci.schedule')
-    case('ci-missing', 'ci.yml', lambda s: change(s, ci_step, ''), 'ci.schedule')
-    case('ci-skipped', 'ci.yml', lambda s: change(s, ci_step, ci_step.replace('        run:', '        if: false\n        run:')), 'ci.schedule')
+    lane_step = '      - name: Lane ${{ matrix.lane }}\n        run: .github/scripts/ci-lane.sh "$LANE"\n'
+    build_step = ('      - name: Build the gate once, and pack the tree\n'
+                  '        run: .github/scripts/ci-lane.sh build\n')
+    for step_name, step in [('build', build_step), ('lane', lane_step)]:
+        case('ci-' + step_name + '-duplicate', 'ci.yml', lambda s, st=step: change(s, st, st + st), 'ci.schedule')
+        case('ci-' + step_name + '-missing', 'ci.yml', lambda s, st=step: change(s, st, ''), 'ci.schedule')
+        case('ci-' + step_name + '-skipped', 'ci.yml', lambda s, st=step: change(s, st,
+             st.replace('        run:', '        if: false\n        run:')), 'ci.schedule')
+        case('ci-' + step_name + '-masked', 'ci.yml', lambda s, st=step: change(s, st, st[:-1] + ' || true\n'),
+             'ci.schedule')
+        case('ci-' + step_name + '-continue', 'ci.yml', lambda s, st=step: change(s, st,
+             st + '        continue-on-error: true\n'), 'ci.schedule')
+    case('ci-lane-other-lane', 'ci.yml', lambda s: change(s, lane_step, lane_step.replace('"$LANE"', 'core')),
+         'ci.schedule')
     main_dispatch = "(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')"
     ci_if = ("    if: >-\n      github.event_name == 'push' ||\n      " + main_dispatch + " ||\n"
              "      (github.event_name == 'pull_request' &&\n       github.event.action != 'labeled' &&\n"
@@ -269,14 +277,29 @@ with tempfile.TemporaryDirectory(prefix='workflow-pins-') as scratch:
                               ('dispatch-ref-or', ci_if.replace("'workflow_dispatch' &&", "'workflow_dispatch' ||")),
                               ('dispatch-dropped', ci_if.replace("      " + main_dispatch + " ||\n", ''))]:
         case('ci-job-if-' + name, 'ci.yml', lambda s, r=replacement: change(s, ci_if, r), 'ci.schedule')
-    for key, value in [('continue-on-error', 'true'), ('defaults', '\n      run:\n        shell: true {0}'),
-                       ('strategy', '\n      matrix:\n        skip: [true]'), ('DEFAULTS', '{}')]:
-        case('ci-job-' + key, 'ci.yml', lambda s, k=key, v=value: change(s,
-             '  checks:\n', '  checks:\n    ' + k + ': ' + v + '\n'), 'ci.schedule')
+    for job in ['build', 'lane']:
+        for key, value in [('continue-on-error', 'true'), ('defaults', '\n      run:\n        shell: true {0}'),
+                           ('container', 'alpine'), ('DEFAULTS', '{}')]:
+            case('ci-' + job + '-' + key, 'ci.yml', lambda s, j=job, k=key, v=value: change(s,
+                 '  ' + j + ':\n', '  ' + j + ':\n    ' + k + ': ' + v + '\n'), 'ci.schedule')
+    case('ci-build-strategy', 'ci.yml', lambda s: change(s,
+         '  build:\n', '  build:\n    strategy:\n      matrix:\n        skip: [true]\n'), 'ci.schedule')
+    case('ci-lane-if', 'ci.yml', lambda s: change(s, '    needs: build\n', '    needs: build\n    if: false\n'),
+         'ci.schedule')
+    for name, needs in [('other', '    needs: [build, rules]\n'), ('absent', ''), ('list', '    needs: [rules]\n')]:
+        case('ci-lane-needs-' + name, 'ci.yml', lambda s, n=needs: change(s, '    needs: build\n', n), 'ci.schedule')
+    lanes = '        lane: [core, eval,'
+    case('ci-lane-matrix-no-core', 'ci.yml', lambda s: change(s, lanes, '        lane: [eval,'), 'ci.schedule')
+    case('ci-lane-matrix-core-renamed', 'ci.yml', lambda s: change(s, lanes, '        lane: [Core, eval,'), 'ci.schedule')
+    case('ci-lane-matrix-exclude', 'ci.yml', lambda s: change(s, '      matrix:\n        lane:',
+         '      matrix:\n        exclude:\n          - lane: core\n        lane:'), 'ci.schedule')
+    case('safe-ci-lane-matrix-order', 'ci.yml', lambda s: change(s, lanes, '        lane: [eval, core,'))
     for key in ['defaults', 'DeFaUlTs']:
         case('ci-global-' + key, 'ci.yml', lambda s, k=key: change(s, 'permissions: {}',
              k + ':\n  run:\n    shell: true {0}\npermissions: {}'), 'ci.schedule')
-    checks_env = "    env:\n      LAKE_NO_CACHE: '1'\n"
+    build_env = "    env:\n      LAKE_NO_CACHE: '1'\n    steps:\n"
+    lane_env = ("    env:\n      LAKE_NO_CACHE: '1'\n      LANE: ${{ matrix.lane }}\n"
+                "      EVENT_NAME: ${{ github.event_name }}\n      BASE_REF: ${{ github.base_ref }}\n")
     for name, key, value in [
             ('bash-hook', 'env', "\n  BASH_ENV: $(printf 'exit 0\\n' > /tmp/workflow-pin-hook)/tmp/workflow-pin-hook"),
             ('node-options', 'env', '\n  NODE_OPTIONS: --require=/tmp/hook'),
@@ -284,39 +307,42 @@ with tempfile.TemporaryDirectory(prefix='workflow-pins-') as scratch:
             ('case', 'EnV', '\n  DATA: harmless')]:
         case('ci-inherited-env-' + name, 'ci.yml', lambda s, k=key, v=value: change(s,
              'permissions: {}', k + ': ' + v + '\npermissions: {}'), 'ci.schedule')
-        if name == 'empty':
-            mut = lambda s: change(s, checks_env, '    env: {}\n')
-        elif name == 'case':
-            mut = lambda s: change(s, checks_env, "    EnV:\n      LAKE_NO_CACHE: '1'\n")
-        else:
-            mut = lambda s, v=value: change(s, checks_env, checks_env.rstrip('\n') + v.replace('\n  ', '\n      ') + '\n')
-        case('ci-job-env-' + name, 'ci.yml', mut, 'ci.schedule')
-    case('ci-job-env-missing', 'ci.yml', lambda s: change(s, checks_env, ''), 'ci.schedule')
-    case('ci-job-env-zero', 'ci.yml', lambda s: change(s, checks_env, "    env:\n      LAKE_NO_CACHE: '0'\n"), 'ci.schedule')
-    for step_name, step in [('build', build_step), ('test', ci_step)]:
+        for job, env in [('build', build_env), ('lane', lane_env)]:
+            if name == 'empty':
+                mut = lambda s, e=env: change(s, e, '    env: {}\n' + e[len(e.rstrip('\n').rsplit('\n', 1)[0]) + 1:]
+                                              if e == build_env else '    env: {}\n')
+            elif name == 'case':
+                mut = lambda s, e=env: change(s, e, e.replace('    env:\n', '    EnV:\n'))
+            else:
+                mut = lambda s, e=env, v=value: change(s, e, e.replace(
+                    "      LAKE_NO_CACHE: '1'\n", "      LAKE_NO_CACHE: '1'" + v.replace('\n  ', '\n      ') + '\n'))
+            case('ci-' + job + '-env-' + name, 'ci.yml', mut, 'ci.schedule')
+    for job, env in [('build', build_env), ('lane', lane_env)]:
+        case('ci-' + job + '-env-missing', 'ci.yml', lambda s, e=env: change(s, e,
+             e.replace("    env:\n      LAKE_NO_CACHE: '1'\n", '' if e == build_env else '    env:\n')), 'ci.schedule')
+        case('ci-' + job + '-env-zero', 'ci.yml', lambda s, e=env: change(s, e,
+             e.replace("LAKE_NO_CACHE: '1'", "LAKE_NO_CACHE: '0'")), 'ci.schedule')
+    for step_name, step in [('build', build_step), ('lane', lane_step)]:
         for name, key, value in [
                 ('bash-hook', 'env', "\n          BASH_ENV: $(printf 'exit 0\\n' > /tmp/workflow-pin-hook)/tmp/workflow-pin-hook"),
                 ('node-options', 'env', '\n          NODE_OPTIONS: --require=/tmp/hook'),
                 ('harmless', 'env', '\n          DATA: harmless'), ('empty', 'env', '{}'),
                 ('case', 'EnV', '\n          DATA: harmless')]:
-            case('ci-' + step_name + '-env-' + name, 'ci.yml', lambda s, st=step, k=key, v=value: change(s,
+            case('ci-' + step_name + '-step-env-' + name, 'ci.yml', lambda s, st=step, k=key, v=value: change(s,
                  st, st.replace('        run:', '        ' + k + ': ' + v + '\n        run:')), 'ci.schedule')
-    for suite in ['land-protection', 'land-retirement']:
-        case('ci-' + suite + '-env-hook', 'ci.yml', lambda s, name=suite: change(s,
-             '        run: .github/scripts/' + name + '.test.sh\n',
-             '        run: .github/scripts/' + name + '.test.sh\n        env:\n          BASH_ENV: /tmp/hook\n'), 'ci.schedule')
     case('ci-step-unknown-control', 'ci.yml', lambda s: change(s, build_step,
          build_step.replace('        run:', '        unknown-control: true\n        run:')), 'ci.schedule')
     case('ci-step-name-shape', 'ci.yml', lambda s: change(s, build_step,
-         build_step.replace('name: Build core and gate', 'name:\n          nested: Build core and gate')), 'ci.schedule')
-    case('safe-ci-step-name', 'ci.yml', lambda s: change(s, ci_step,
-         ci_step.replace('Every app token is narrowed in trusted', 'A harmless test name')))
+         build_step.replace('name: Build the gate once, and pack the tree',
+                            'name:\n          nested: Build the gate once, and pack the tree')), 'ci.schedule')
+    case('safe-ci-step-name', 'ci.yml', lambda s: change(s, lane_step,
+         lane_step.replace('Lane ${{ matrix.lane }}', 'A harmless lane name')))
     case('safe-ci-step-order', 'ci.yml', lambda s: change(s, build_step,
-         '      - run: lake build\n        name: Build core and gate\n'))
+         '      - run: .github/scripts/ci-lane.sh build\n        name: Build the gate once, and pack the tree\n'))
 
-    def remove_ci_steps(s):
-        first = s.index('    steps:\n', s.index('  checks:\n'))
-        boundary = re.search(r'^  [A-Za-z0-9_-]+:[ \t]*$', s[first:], re.MULTILINE)
+    def remove_ci_steps(s, job):
+        first = s.index('    steps:\n', s.index('  ' + job + ':\n'))
+        boundary = re.search(r'^  [A-Za-z0-9_-]+:[ \t]*$|^  # ', s[first:], re.MULTILINE)
         assert boundary is not None, 'next CI job missing'
         end = first + boundary.start()
         mutated = s[:first] + s[end:]
@@ -324,16 +350,16 @@ with tempfile.TemporaryDirectory(prefix='workflow-pins-') as scratch:
         assert re.findall(jobs, mutated, re.MULTILINE) == re.findall(jobs, s, re.MULTILINE)
         return mutated
 
-    case('ci-steps-absent', 'ci.yml', remove_ci_steps, 'ci.steps')
-    case('ci-steps-and-trigger-absent', 'ci.yml', lambda s:
-         change(remove_ci_steps(s), ci_on, ''), 'ci.steps')
+    for job in ['build', 'lane']:
+        case('ci-' + job + '-steps-absent', 'ci.yml', lambda s, j=job: remove_ci_steps(s, j), 'ci.steps')
+        case('ci-' + job + '-steps-and-trigger-absent', 'ci.yml', lambda s, j=job:
+             change(remove_ci_steps(s, j), ci_on, ''), 'ci.steps')
     guard = 'if [ -f core/Mitos/Proofs/Resolver.lean ]; then'
     judged = '        run: cd core && lake comparator --paranoid\n'
     skipped = ('        run: |\n          ' + guard + '\n            cd core && lake comparator --paranoid\n'
                '          else\n            echo "No implementation yet (core/Mitos/Proofs/Resolver.lean); Challenge not judged."\n'
                '          fi\n')
-    for file, name, rule in [('ci.yml', 'Core implementation proves the approved Challenge', 'ci.comparator'),
-                             ('nightly.yml', 'Core implementation proves the approved Challenge (paranoid)', 'nightly.comparator')]:
+    for file, name, rule in [('nightly.yml', 'Core implementation proves the approved Challenge (paranoid)', 'nightly.comparator')]:
         judge = '      - name: ' + name + '\n' + judged
         for mutation, replacement in [
                 ('file-guard', judge.replace(judged, skipped)),
@@ -376,7 +402,7 @@ with tempfile.TemporaryDirectory(prefix='workflow-pins-') as scratch:
     case('safe-comment', 'land-protection.yml', lambda s: '# harmless comment\n' + s)
     case('safe-quoted-value', 'land-protection.yml', lambda s: change(s, '    timeout-minutes: 5', "    timeout-minutes: '5'"))
     sentinel = scratch / 'must-not-execute'
-    case('safe-log-data', 'ci.yml', lambda s: change(s, 'name: Build core and gate',
+    case('safe-log-data', 'ci.yml', lambda s: change(s, 'name: Build the gate once, and pack the tree',
          f'name: "##[error]data $(touch {sentinel})"'))
     assert not sentinel.exists(), 'workflow scalar executed'
 

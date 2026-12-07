@@ -17,6 +17,7 @@ HELPER = ROOT / ".github/scripts/gate-tests.py"
 GATE_BIN = ROOT / ".lake/build/bin/mitos-gate"
 CI = ROOT / ".github/workflows/ci.yml"
 WORKFLOW = CI.read_text()
+LANES = ROOT / ".github/scripts/ci-lane.sh"
 sys.dont_write_bytecode = True
 sys.path.append(str(ROOT / "gate"))
 import workflow_tree
@@ -433,19 +434,17 @@ class GateTests(unittest.TestCase):
     def test_real_workflow_composition(self):
         workflow = workflow_tree.load(CI)
         prove = workflow["jobs"]["prove"]
+        results = next(s for s in prove["steps"] if s.get("name") == "Every job before prove succeeded")
         verify_step = next(s for s in prove["steps"] if s.get("name", "").startswith("Verify gate test shards"))
         cheat_step = next(s for s in prove["steps"] if s.get("name", "").startswith("Cheat corpus is rejected"))
         self.assertEqual(set(verify_step), {"name", "env", "run"})
         self.assertEqual(set(cheat_step), {"name", "env", "run"})
         self.assertTrue(verify_step["run"].startswith("set -euo pipefail\n"))
-        self.assertEqual(verify_step["env"], {
-            "CHECKS_EVAL": "${{ needs.checks-eval.result }}",
-            "GATE_TESTS": "${{ needs.gate-tests.result }}",
-        })
-        self.assertEqual(cheat_step["env"], {
-            "CHECKS": "${{ needs.checks.result }}",
-            "SHARDS": "${{ needs.cheat-shard.result }}",
-        })
+        self.assertEqual(verify_step["env"], {"LANES": "${{ needs.lane.result }}"})
+        self.assertEqual(cheat_step["env"], {"BUILD": "${{ needs.build.result }}",
+                                             "LANES": "${{ needs.lane.result }}"})
+        order = [prove["steps"].index(s) for s in (results, verify_step, cheat_step)]
+        self.assertEqual(order, sorted(order))
         f = self.fixture()
         f.all()
         shutil.copytree(f.output, f.root / "gate-test-logs")
@@ -454,138 +453,129 @@ class GateTests(unittest.TestCase):
             f'#!/bin/sh\nif [ "$1" = "suites" ]; then\n  exec "{GATE_BIN}" "$@"\nfi\n'
             'printf "%s\\n" "$*" > "$NATIVE_MARKER"\nmkdir merged\n')
         marker = f.base / "native-called"
-        ok = {"CHECKS": "success", "CHECKS_EVAL": "success", "SHARDS": "success", "GATE_TESTS": "success"}
+        ok = {"RULES": "success", "BUILD": "success", "LANES": "success"}
 
-        def run_prove_steps(env):
-            r1 = subprocess.run(["bash", "-c", verify_step["run"]], cwd=f.root, env=env,
-                                capture_output=True, text=True, timeout=20)
-            if r1.returncode != 0:
-                return r1
-            return subprocess.run(["bash", "-c", cheat_step["run"]], cwd=f.root, env=env,
+        def run(script, env):
+            return subprocess.run(["bash", "-c", script], cwd=f.root,
+                                  env={**env, "NATIVE_MARKER": str(marker)},
                                   capture_output=True, text=True, timeout=20)
 
-        for job in ("GATE_TESTS", "CHECKS_EVAL"):
+        def run_prove_steps(env):
+            for step in (verify_step, cheat_step):
+                result = run(step["run"], env)
+                if result.returncode != 0:
+                    return result
+            return result
+
+        for job in ("RULES", "BUILD", "LANES"):
             for status in ("failure", "cancelled", "skipped", "timed_out", "", "unknown", "Success", "success"):
                 with self.subTest(job=job, status=status):
-                    result = run_prove_steps({**f.env, **ok, job: status, "NATIVE_MARKER": str(marker)})
-                    if status == "success":
-                        self.good(result)
-                        self.assertTrue(marker.exists())
-                        self.assertIn('--checks success --shards success --merged merged', marker.read_text())
-                        marker.unlink()
-                        shutil.rmtree(f.root / "merged")
-                    else:
-                        self.bad(result)
-                        self.assertFalse(marker.exists())
-                        self.assertFalse((f.root / "merged").exists())
-        env = {key: value for key, value in {**f.env, **ok}.items() if key != "CHECKS_EVAL"}
-        result = run_prove_steps({**env, "NATIVE_MARKER": str(marker)})
-        self.bad(result)
+                    env = {**f.env, **ok, job: status}
+                    first = run(results["run"], env)
+                    if status != "success":
+                        self.bad(first)
+                        continue
+                    self.good(first)
+                    self.good(run_prove_steps(env))
+                    self.assertTrue(marker.exists())
+                    self.assertIn('--checks success --shards success --merged merged', marker.read_text())
+                    marker.unlink()
+                    shutil.rmtree(f.root / "merged")
+        for status in ("failure", "cancelled", "skipped", "timed_out", "", "unknown", "Success"):
+            with self.subTest(verify_without_results_step=status):
+                self.bad(run_prove_steps({**f.env, **ok, "LANES": status}))
+                self.assertFalse(marker.exists())
+                self.assertFalse((f.root / "merged").exists())
+        env = {key: value for key, value in {**f.env, **ok}.items() if key != "LANES"}
+        self.bad(run_prove_steps(env))
         self.assertFalse(marker.exists())
         (f.root / "gate-test-logs/gate-tests-0/record.tsv").unlink()
-        result = run_prove_steps({**f.env, **ok, "NATIVE_MARKER": str(marker)})
-        self.bad(result)
+        self.bad(run_prove_steps({**f.env, **ok}))
         self.assertFalse(marker.exists())
         self.assertFalse((f.root / "merged").exists())
 
-    def test_prove_fails_unless_accept_and_run_project_succeeded(self):
-        step = workflow_tree.load(CI)["jobs"]["prove"]["steps"][-1]
+    def test_prove_fails_unless_every_job_succeeded(self):
+        step = next(s for s in workflow_tree.load(CI)["jobs"]["prove"]["steps"]
+                    if s.get("name") == "Every job before prove succeeded")
         self.assertEqual(set(step), {"name", "env", "run"})
         self.assertEqual(step["env"], {
-            "ACCEPT": "${{ needs.accept.result }}",
-            "RUN_PROJECT": "${{ needs.run-project.result }}",
+            "RULES": "${{ needs.rules.result }}",
+            "BUILD": "${{ needs.build.result }}",
+            "LANES": "${{ needs.lane.result }}",
         })
         statuses = ("success", "failure", "cancelled", "skipped", "timed_out", "", "bogus")
-        for accept, run in itertools.product(statuses, repeat=2):
-            with self.subTest(accept=accept, run=run):
+        for rules, build, lanes in itertools.product(statuses, repeat=3):
+            with self.subTest(rules=rules, build=build, lanes=lanes):
                 result = subprocess.run(["bash", "-e", "-c", step["run"]],
-                    env={**os.environ, "ACCEPT": accept, "RUN_PROJECT": run},
+                    env={**os.environ, "RULES": rules, "BUILD": build, "LANES": lanes},
                     capture_output=True, text=True, timeout=5)
-                if accept != "success":
-                    expected = [f"::error::accept ended {accept}"]
-                elif run != "success":
-                    expected = [f"::error::run-project ended {run}"]
+                if rules != "success":
+                    expected = [f"::error::rules ended {rules}"]
+                elif build != "success":
+                    expected = [f"::error::build ended {build}"]
+                elif lanes != "success":
+                    expected = [f"::error::a lane ended {lanes}"]
                 else:
                     expected = []
                 self.assertEqual(result.returncode, int(bool(expected)))
                 self.assertEqual(result.stdout.splitlines(), expected)
 
-    def test_record_jobs_execute_their_checks(self):
+    def test_record_lane_executes_its_checks(self):
         jobs = workflow_tree.load(CI)["jobs"]
-        plugins = jobs["plugins"]
-        self.assertEqual(plugins["outputs"], {"names": "${{ steps.records.outputs.names }}"})
-        discover = plugins["steps"][-1]
-        self.assertEqual(set(discover), {"id", "run"})
-        self.assertEqual(discover["id"], "records")
-        self.assertEqual(discover["run"].splitlines(), [
-            "names=$(.github/scripts/accept-plugins.sh --list)",
-            'echo "names=$names" >> "$GITHUB_OUTPUT"',
-        ])
-        setup = {"uses": "./.github/actions/setup", "with": {"save": "false"}}
-        accept = jobs["accept"]
-        self.assertEqual(accept["strategy"], {
-            "fail-fast": "false", "matrix": {"plugin": "${{ fromJSON(needs.plugins.outputs.names) }}"},
-        })
         record_jobs = [
-            job_name for job_name, job in jobs.items() for step in job["steps"]
-            if re.search(r"\baccept-plugins\.sh\s+--record\b", step.get("run", ""))
+            job_name for job_name, job in jobs.items() for step in job.get("steps", [])
+            if re.search(r"\baccept-plugins\.sh\b", step.get("run", ""))
         ]
-        self.assertEqual(record_jobs, ["accept"])
-        self.assertEqual(accept["steps"][1:], [
-            setup, {"run": "lake build"},
-            {"name": "Lint all committed records", "id": "judged",
-             "run": ".github/scripts/accept-plugins.sh --lint-only"},
-            {"if": "${{ success() && steps.judged.outcome == 'success' }}",
-             "env": {"PLUGIN": "${{ matrix.plugin }}"},
-             "run": '.github/scripts/accept-plugins.sh --record "$PLUGIN"'},
+        self.assertEqual(record_jobs, [])
+        source = LANES.read_text()
+        body = source[source.index("\naccept() {\n") + len("\naccept() {\n"):]
+        body = body[:body.index("\n}\n")].splitlines()
+        self.assertEqual(body, [
+            '  step "Lint all committed records" .github/scripts/accept-plugins.sh --lint-only',
+            '  step "Every record is accepted, and the gate writes the committed record" .github/scripts/accept-plugins.sh --record',
         ])
-        self.assertEqual(jobs["run-project"]["steps"][1:], [
-            setup, {"run": "lake build"}, {"run": ".github/scripts/run-boundary.test.sh"},
-            {"run": ".github/scripts/run-boundary.sh"}, {"run": "run/test.sh"},
-        ])
-        for job in (plugins, accept, jobs["run-project"]):
-            self.assertEqual(job["permissions"], {"contents": "read"})
-            self.assertNotIn("continue-on-error", job)
+        lane = jobs["lane"]
+        self.assertIn("accept", lane["strategy"]["matrix"]["lane"])
+        self.assertEqual(lane["permissions"], {"contents": "read"})
+        self.assertNotIn("continue-on-error", lane)
 
-    def test_setup_cache_inputs(self):
+    def test_setup_tree_input(self):
         action = workflow_tree.load(ROOT / ".github/actions/setup/action.yml")
-        self.assertEqual(action["inputs"]["cache"]["default"], "true")
-        self.assertEqual(action["inputs"]["save"]["default"], "true")
+        self.assertEqual(set(action["inputs"]), {"tree"})
+        self.assertEqual(action["inputs"]["tree"]["default"], "cache")
         step = action["runs"]["steps"][0]
         self.assertEqual(set(step), {"name", "shell", "env", "run"})
         self.assertEqual(step["shell"], "bash")
-        self.assertEqual(step["env"], {"CACHE": "${{ inputs.cache }}", "SAVE": "${{ inputs.save }}"})
-        for cache, save in itertools.product(("true", "false", "", "restore"), repeat=2):
-            with self.subTest(cache=cache, save=save):
+        self.assertEqual(step["env"], {"TREE": "${{ inputs.tree }}"})
+        for tree in ("cache", "artifact", "none", "", "true", "false", "Cache", "cache none"):
+            with self.subTest(tree=tree):
                 result = subprocess.run(["bash", "-e", "-c", step["run"]],
-                    env={**os.environ, "CACHE": cache, "SAVE": save},
-                    capture_output=True, text=True, timeout=5)
-                if cache not in ("true", "false"):
-                    expected = ["::error::cache must be true or false"]
-                elif save not in ("true", "false"):
-                    expected = ["::error::save must be true or false"]
-                else:
-                    expected = []
+                    env={**os.environ, "TREE": tree}, capture_output=True, text=True, timeout=5)
+                expected = [] if tree in ("cache", "artifact", "none") else ["::error::tree must be cache, artifact or none"]
                 self.assertEqual(result.returncode, int(bool(expected)))
                 self.assertEqual(result.stdout.splitlines(), expected)
 
     def test_workflow_shape_and_contract_mutations(self):
         jobs = workflow_tree.load(CI)["jobs"]
-        worker = jobs["gate-tests"]
-        self.assertEqual(set(worker), {"if", "runs-on", "timeout-minutes", "permissions", "strategy", "env", "steps"})
-        self.assertEqual(worker["env"], {"LAKE_NO_CACHE": "1"})
+        worker = jobs["lane"]
+        self.assertEqual(set(worker), {"needs", "runs-on", "timeout-minutes", "permissions", "strategy", "env", "steps"})
+        self.assertEqual(worker["needs"], "build")
+        self.assertEqual(worker["env"], {"LAKE_NO_CACHE": "1", "LANE": "${{ matrix.lane }}",
+                                         "EVENT_NAME": "${{ github.event_name }}", "BASE_REF": "${{ github.base_ref }}"})
         self.assertEqual(worker["permissions"], {"contents": "read"})
-        self.assertEqual(worker["strategy"], {"fail-fast": "false", "matrix": {"shard": ["0", "1", "2"]}})
-        self.assertEqual(worker["if"], jobs["checks"]["if"])
-        self.assertEqual(jobs["checks-eval"]["if"], jobs["checks"]["if"])
-        self.assertEqual(" ".join(jobs["prove"]["if"].split()),
-                         "always() && (" + " ".join(jobs["checks"]["if"].split()) + ")")
-        execute = next(s for s in worker["steps"] if "gate-tests.py run" in s.get("run", ""))
+        lanes = subprocess.run(["bash", str(LANES), "--lanes"], capture_output=True, text=True, check=True).stdout.split()
+        self.assertEqual(worker["strategy"], {"fail-fast": "false", "matrix": {"lane": lanes}})
+        self.assertNotIn("if", worker)
+        self.assertEqual(jobs["rules"]["needs"], ["build"])
+        self.assertEqual(jobs["rules"]["if"], "${{ !cancelled() && needs.build.result != 'skipped' }}")
+        self.assertIn("if", jobs["build"])
+        self.assertEqual(jobs["prove"]["if"], "always() && needs.build.result != 'skipped'")
+        execute = next(s for s in worker["steps"] if "ci-lane.sh" in s.get("run", ""))
         self.assertEqual(set(execute), {"name", "run"})
         upload = next(s for s in worker["steps"] if s.get("uses", "").startswith("actions/upload-artifact"))
         self.assertEqual(upload["if"], "always()")
         self.assertEqual(upload["with"]["retention-days"], "7")
-        self.assertEqual(jobs["prove"]["needs"], ["checks", "checks-eval", "gate-tests", "cheat-shard", "accept", "run-project"])
+        self.assertEqual(jobs["prove"]["needs"], ["rules", "build", "lane"])
         self.assertEqual(jobs["gate"]["needs"], ["prove"])
         self.assertEqual(jobs["gate"]["if"], "always()")
         for step in jobs["gate"]["steps"]:
@@ -593,56 +583,57 @@ class GateTests(unittest.TestCase):
         f = self.fixture(1)
         checker = f.root / ".github/scripts/cheat-shard.test.sh"
         shutil.copyfile(ROOT / ".github/scripts/cheat-shard.test.sh", checker)
+        lane_script = f.root / ".github/scripts/ci-lane.sh"
         sentence = f.root / "gate/MitosGate/CheatsShard.lean"
         sentence.parent.mkdir()
         shutil.copyfile(ROOT / "gate/MitosGate/CheatsShard.lean", sentence)
         workflow = f.root / ".github/workflows/ci.yml"
         workflow.parent.mkdir()
+        lane_source = LANES.read_text()
 
-        def check(source):
+        def check(source, lanes_source=lane_source):
             workflow.write_text(source)
+            lane_script.write_text(lanes_source)
             return subprocess.run(["bash", str(checker)], capture_output=True, text=True, timeout=20)
 
         self.good(check(WORKFLOW))
-        start, end = WORKFLOW.index("  gate-tests:\n"), WORKFLOW.index("  cheat-shard:\n")
+        start, end = WORKFLOW.index("  lane:\n"), WORKFLOW.index("  # Runs when a job before it failed")
         worker_source = WORKFLOW[start:end]
+        lane_step = '        run: .github/scripts/ci-lane.sh "$LANE"\n'
+        verify_name = "      - name: Verify gate test shards (mitos-gate suites verify)\n"
+        verify_env = "        env:\n          LANES: ${{ needs.lane.result }}\n        run: |\n          set -euo pipefail\n"
         changes = {
-            "matrix": worker_source.replace("shard: [0, 1, 2]", "shard: [0, 1]"),
-            "count": worker_source.replace('matrix.shard }}/3', 'matrix.shard }}/2'),
-            "swallowed failure": worker_source.replace('        run: python3 -I .github/scripts/gate-tests.py run',
-                '        continue-on-error: true\n        run: python3 -I .github/scripts/gate-tests.py run'),
-            "skipped executor": worker_source.replace('        run: python3 -I .github/scripts/gate-tests.py run',
-                '        if: success()\n        run: python3 -I .github/scripts/gate-tests.py run'),
-            "deadline": worker_source.replace("timeout-minutes: 20", "timeout-minutes: 30"),
+            "matrix": worker_source.replace("gate-tests-1, gate-tests-2, ", "gate-tests-1, "),
+            "cheat matrix": worker_source.replace("cheat-shard-1, cheat-shard-2, ", "cheat-shard-1, "),
+            "swallowed failure": worker_source.replace(lane_step, "        continue-on-error: true\n" + lane_step),
+            "skipped executor": worker_source.replace(lane_step, "        if: false\n" + lane_step),
+            "deadline": worker_source.replace("timeout-minutes: 30", "timeout-minutes: 40"),
             "privilege": worker_source.replace("contents: read", "contents: write"),
+            "own rule": worker_source.replace("    needs: build\n", "    needs: build\n    if: github.event.action != 'labeled' && true\n"),
+            "evidence from tree": worker_source.replace("path: ${{ runner.temp }}/out", "path: .lake/cheats/"),
             "retention": worker_source.replace("          retention-days: 7\n", ""),
         }
-        mutations = {name: WORKFLOW[:start] + source + WORKFLOW[end:] for name, source in changes.items()}
-        mutations.update({
-            "needs": WORKFLOW.replace("needs: [checks, checks-eval, gate-tests, cheat-shard, accept, run-project]", "needs: [checks, cheat-shard]"),
-            "needs no eval half": WORKFLOW.replace("needs: [checks, checks-eval, gate-tests, cheat-shard, accept, run-project]",
-                                                   "needs: [checks, gate-tests, cheat-shard]"),
-            "needs no accept": WORKFLOW.replace("cheat-shard, accept, run-project]", "cheat-shard, run-project]"),
-            "needs no run-project": WORKFLOW.replace("accept, run-project]", "accept]"),
-            "constant accept result": WORKFLOW.replace("ACCEPT: ${{ needs.accept.result }}", "ACCEPT: success"),
-            "constant run-project result": WORKFLOW.replace("RUN_PROJECT: ${{ needs.run-project.result }}", "RUN_PROJECT: success"),
-            "constant status": WORKFLOW.replace("GATE_TESTS: ${{ needs.gate-tests.result }}", "GATE_TESTS: success"),
-            "constant eval status": WORKFLOW.replace("CHECKS_EVAL: ${{ needs.checks-eval.result }}", "CHECKS_EVAL: success"),
-            "unchecked eval status": WORKFLOW.replace('            --job "checks-eval=${CHECKS_EVAL:-}" \\\n', ''),
-            "verify step hidden": WORKFLOW.replace(
-                "      - name: Verify gate test shards (mitos-gate suites verify)\n",
-                "      - name: Verify gate test shards (mitos-gate suites verify)\n        continue-on-error: true\n",
-            ),
-            "verify step skip": WORKFLOW.replace(
-                "      - name: Verify gate test shards (mitos-gate suites verify)\n",
-                "      - name: Verify gate test shards (mitos-gate suites verify)\n        if: false\n",
-            ),
+        mutations = {name: (WORKFLOW[:start] + source + WORKFLOW[end:], lane_source) for name, source in changes.items()}
+        for name, source in {
+            "count": WORKFLOW.replace("--shards 3 \\", "--shards 2 \\"),
+            "needs": WORKFLOW.replace("needs: [rules, build, lane]", "needs: [build, lane]"),
+            "needs no lanes": WORKFLOW.replace("needs: [rules, build, lane]", "needs: [rules, build]"),
+            "prove skips with failure": WORKFLOW.replace("if: always() && needs.build.result != 'skipped'", "if: success()"),
+            "constant lane result": WORKFLOW.replace("LANES: ${{ needs.lane.result }}", "LANES: success", 1),
+            "constant build result": WORKFLOW.replace("BUILD: ${{ needs.build.result }}", "BUILD: success", 1),
+            "unchecked lane result": WORKFLOW.replace('[ "$LANES" = success ] ||', 'true ||'),
+            "constant verify status": WORKFLOW.replace(verify_env, verify_env.replace("${{ needs.lane.result }}", "success")),
+            "unchecked verify status": WORKFLOW.replace('            --job "lane=${LANES:-}" \\\n', ''),
+            "verify step hidden": WORKFLOW.replace(verify_name, verify_name + "        continue-on-error: true\n"),
+            "verify step skip": WORKFLOW.replace(verify_name, verify_name + "        if: false\n"),
             "verify step strict shell": WORKFLOW.replace(
                 "          set -euo pipefail\n          chmod +x gate-bin/mitos-gate\n",
                 "          chmod +x gate-bin/mitos-gate\n",
             ),
+            "rules on label events": WORKFLOW.replace(
+                "  rules:\n    needs: [build]\n    if: ${{ !cancelled() && needs.build.result != 'skipped' }}\n", "  rules:\n"),
             "gate no needs": WORKFLOW.replace("  gate:\n    needs: [prove]\n", "  gate:\n"),
-            "gate needs more": WORKFLOW.replace("  gate:\n    needs: [prove]\n", "  gate:\n    needs: [prove, checks]\n"),
+            "gate needs more": WORKFLOW.replace("  gate:\n    needs: [prove]\n", "  gate:\n    needs: [prove, build]\n"),
             "gate skip": WORKFLOW.replace("  gate:\n    needs: [prove]\n    if: always()\n",
                                           "  gate:\n    needs: [prove]\n    if: success()\n"),
             "gate not on cancel": WORKFLOW.replace("  gate:\n    needs: [prove]\n    if: always()\n",
@@ -652,11 +643,13 @@ class GateTests(unittest.TestCase):
                                                "        if: success()\n        run: .github/scripts/ci-trust.sh aggregate\n"),
             "gate step hidden": WORKFLOW.replace("        run: .github/scripts/ci-trust.sh aggregate\n",
                                                  "        continue-on-error: true\n        run: .github/scripts/ci-trust.sh aggregate\n"),
-            "eval half rule": WORKFLOW.replace("  checks-eval:\n    if: >-\n      github.event_name == 'push' ||\n",
-                                               "  checks-eval:\n    if: >-\n      github.event_name == 'pull_request' ||\n"),
             "removed verification": WORKFLOW.replace("gate-bin/mitos-gate suites verify", "gate-bin/mitos-gate suites omitted"),
-            "missing protocol test": WORKFLOW.replace("gate-tests.test.py", "omitted.test.py"),
-        })
+        }.items():
+            mutations[name] = (source, lane_source)
+        mutations["missing protocol test"] = (WORKFLOW, lane_source.replace("gate-tests.test.py", "omitted.test.py"))
+        mutations["gate suites skip"] = (WORKFLOW, lane_source.replace(
+            '--out "$out"\n', '--out "$out" || true\n', 1))
+        mutations["shard status dropped"] = (WORKFLOW, lane_source.replace('  return "$status"\n', '  return 0\n', 1))
         lines = WORKFLOW.splitlines(keepends=True)
         verify_at = next(i for i, line in enumerate(lines) if "Verify gate test shards" in line)
         cheat_at = next(i for i, line in enumerate(lines) if "Cheat corpus is rejected" in line)
@@ -664,11 +657,11 @@ class GateTests(unittest.TestCase):
         del lines[verify_at:cheat_at]
         upload_at = next(i for i, line in enumerate(lines) if "Upload the merged cheat logs" in line)
         lines[upload_at:upload_at] = verify_block
-        mutations["late verification"] = "".join(lines)
-        for name, source in mutations.items():
+        mutations["late verification"] = ("".join(lines), lane_source)
+        for name, (source, lanes_source) in mutations.items():
             with self.subTest(mutation=name):
-                self.assertNotEqual(source, WORKFLOW)
-                result = check(source)
+                self.assertNotEqual((source, lanes_source), (WORKFLOW, lane_source))
+                result = check(source, lanes_source)
                 self.assertNotEqual(result.returncode, 0, result.stdout)
                 self.assertIn("FAIL", result.stderr)
 

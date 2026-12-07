@@ -1,74 +1,79 @@
 name: setup
-description: Restore the Lean caches (optional), then install elan (only if the cache has none), the Lean toolchains, and bubblewrap (the sandbox for lake comparator).
+description: >-
+  Give a Lake job the Lean toolchain, bubblewrap and a Lean build tree. tree "cache" restores
+  main's newest tree (ci's build job, main-cache, nightly, record). tree "artifact" unpacks the
+  tree this run's build job packed (ci's lanes). tree "none" gives no tree. This action never
+  saves a tree: only main-cache.yml does, on main.
 
 inputs:
-  cache:
-    description: Restore the elan and lake caches. Save them on a push to main or a manual run on main when save is true.
-    default: "true"
-  save:
-    description: Save the Lean caches on a push to main or a manual run on main. false restores only, including on those runs.
-    default: "true"
+  tree:
+    description: cache, artifact or none.
+    default: cache
+
+outputs:
+  key:
+    description: The cache key of this commit's tree, computed before any tree is unpacked.
+    value: ${{ steps.key.outputs.key }}
 
 runs:
   using: composite
   steps:
-    - name: Validate cache inputs
+    - name: Validate the tree input
       shell: bash
       env:
-        CACHE: ${{ inputs.cache }}
-        SAVE: ${{ inputs.save }}
+        TREE: ${{ inputs.tree }}
       run: |
-        case "$CACHE" in
-          true|false) ;;
-          *) echo "::error::cache must be true or false"; exit 1 ;;
-        esac
-        case "$SAVE" in
-          true|false) ;;
-          *) echo "::error::save must be true or false"; exit 1 ;;
+        case "$TREE" in
+          cache|artifact|none) ;;
+          *) echo "::error::tree must be cache, artifact or none"; exit 1 ;;
         esac
 
-    - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-      if: inputs.cache == 'true' && inputs.save == 'true' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
-      with:
-        path: ~/.elan
-        key: elan-${{ hashFiles('.github/scripts/install-elan.sh', 'eval/diff/lean-toolchain', 'eval/mutants/lean-toolchain', 'eval/score/lean-toolchain', 'examples/acme/lean-toolchain', 'lean-toolchain', 'run/lean-toolchain') }}
+    - name: Key of this commit's tree
+      id: key
+      shell: bash
+      env:
+        PREFIX: lake-tree-${{ hashFiles('**/lean-toolchain', '**/lake-manifest.json') }}-
+        SHA: ${{ github.sha }}
+      run: printf 'prefix=%s\nkey=%s%s\n' "$PREFIX" "$PREFIX" "$SHA" >> "$GITHUB_OUTPUT"
 
-    - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-      if: inputs.cache == 'true' && (inputs.save != 'true' || (github.event_name != 'push' && github.event_name != 'workflow_dispatch') || github.ref != 'refs/heads/main')
+    - name: Restore main's newest tree
+      if: inputs.tree == 'cache'
+      uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
       with:
-        path: ~/.elan
-        key: elan-${{ hashFiles('.github/scripts/install-elan.sh', 'eval/diff/lean-toolchain', 'eval/mutants/lean-toolchain', 'eval/score/lean-toolchain', 'examples/acme/lean-toolchain', 'lean-toolchain', 'run/lean-toolchain') }}
+        path: ${{ runner.temp }}/lake-tree.tar.zst
+        key: ${{ steps.key.outputs.key }}
+        restore-keys: ${{ steps.key.outputs.prefix }}
 
-    - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-      if: inputs.cache == 'true' && inputs.save == 'true' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
+    - name: Download the tree this run's build job packed
+      if: inputs.tree == 'artifact'
+      uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
       with:
-        path: |
-          .lake
-          core/.lake
-          examples/acme/.lake
-          eval/score/.lake
-          eval/mutants/.lake
-        key: lake-${{ hashFiles('core/lake-manifest.json', 'eval/diff/lake-manifest.json', 'eval/diff/lean-toolchain', 'eval/mutants/lake-manifest.json', 'eval/mutants/lean-toolchain', 'eval/score/lake-manifest.json', 'eval/score/lean-toolchain', 'examples/acme/lake-manifest.json', 'examples/acme/lean-toolchain', 'lake-manifest.json', 'lean-toolchain', 'run/lake-manifest.json', 'run/lean-toolchain') }}-${{ github.sha }}
-        restore-keys: lake-${{ hashFiles('core/lake-manifest.json', 'eval/diff/lake-manifest.json', 'eval/diff/lean-toolchain', 'eval/mutants/lake-manifest.json', 'eval/mutants/lean-toolchain', 'eval/score/lake-manifest.json', 'eval/score/lean-toolchain', 'examples/acme/lake-manifest.json', 'examples/acme/lean-toolchain', 'lake-manifest.json', 'lean-toolchain', 'run/lake-manifest.json', 'run/lean-toolchain') }}-
+        name: lake-tree
+        path: ${{ runner.temp }}
 
-    - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-      if: inputs.cache == 'true' && (inputs.save != 'true' || (github.event_name != 'push' && github.event_name != 'workflow_dispatch') || github.ref != 'refs/heads/main')
-      with:
-        path: |
-          .lake
-          core/.lake
-          examples/acme/.lake
-          eval/score/.lake
-          eval/mutants/.lake
-        key: lake-${{ hashFiles('core/lake-manifest.json', 'eval/diff/lake-manifest.json', 'eval/diff/lean-toolchain', 'eval/mutants/lake-manifest.json', 'eval/mutants/lean-toolchain', 'eval/score/lake-manifest.json', 'eval/score/lean-toolchain', 'examples/acme/lake-manifest.json', 'examples/acme/lean-toolchain', 'lake-manifest.json', 'lean-toolchain', 'run/lake-manifest.json', 'run/lean-toolchain') }}-${{ github.sha }}
-        restore-keys: lake-${{ hashFiles('core/lake-manifest.json', 'eval/diff/lake-manifest.json', 'eval/diff/lean-toolchain', 'eval/mutants/lake-manifest.json', 'eval/mutants/lean-toolchain', 'eval/score/lake-manifest.json', 'eval/score/lean-toolchain', 'examples/acme/lake-manifest.json', 'examples/acme/lean-toolchain', 'lake-manifest.json', 'lean-toolchain', 'run/lake-manifest.json', 'run/lean-toolchain') }}-
+    - name: Unpack the tree
+      if: inputs.tree != 'none'
+      shell: bash
+      env:
+        TREE: ${{ inputs.tree }}
+      run: |
+        set -euo pipefail
+        file="$RUNNER_TEMP/lake-tree.tar.zst"
+        if [ -f "$file" ]; then
+          tar -I zstd -xf "$file" -C "$GITHUB_WORKSPACE"
+          rm -f "$file"
+        elif [ "$TREE" = artifact ]; then
+          echo "::error::this run's build job handed over no tree"; exit 1
+        else
+          echo "No tree of main for these toolchains and manifests: this build starts cold."
+        fi
 
     - name: Drop restored cheat and mutant logs
       if: always()
       shell: bash
       run: rm -rf .lake/cheats .lake/mutants
 
-    - name: Install elan if the cache has none (pinned, checked, retried)
+    - name: Install elan (pinned, checked, retried)
       shell: bash
       run: ${{ github.action_path }}/../../scripts/install-elan.sh
 
@@ -90,6 +95,6 @@ runs:
         # Ubuntu 24.04 restricts unprivileged user namespaces through AppArmor; bwrap needs them.
         sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
-    - name: Install the Lean toolchains from lean-toolchain (retried; no download on a cache hit)
+    - name: Install the Lean toolchains from lean-toolchain (retried)
       shell: bash
       run: ${{ github.action_path }}/../../scripts/install-toolchains.sh

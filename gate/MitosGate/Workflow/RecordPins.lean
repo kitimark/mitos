@@ -12,7 +12,7 @@ private def firstAttempt := "github.ref == 'refs/heads/main' && github.run_attem
 
 private def readOnly : Node := .map (["actions", "contents", "issues", "pull-requests", "statuses"].map (·, .text "read"))
 private def buildEnv : Node := .map [("LAKE_NO_CACHE", .text "1")]
-private def setup : Node := .map [("uses", .text "./.github/actions/setup"), ("with", .map [("save", .text "false")])]
+private def setup : Node := .map [("uses", .text "./.github/actions/setup"), ("with", .map [("tree", .text "cache")])]
 private def build : Node := .map [("run", .text "lake build mitos-gate")]
 private def appInputs : Node := .map [("app-id", .text "${{ vars.PR_UPDATER_APP_ID }}"),
   ("private-key", .text "${{ secrets.PR_UPDATER_APP_KEY }}"), ("permission-statuses", .text "write")]

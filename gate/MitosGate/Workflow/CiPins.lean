@@ -4,9 +4,9 @@ namespace MitosGate.Workflow.CiPins
 
 open Yaml PinNode
 
-def suiteCommands : List String := [
-  ".github/scripts/land-protection.test.sh", ".github/scripts/land-retirement.test.sh",
-  ".github/scripts/app-token.test.sh", ".github/scripts/record-write.test.sh"]
+def buildCommand : String := ".github/scripts/ci-lane.sh build"
+
+def laneCommand : String := ".github/scripts/ci-lane.sh \"$LANE\""
 
 private def lower (s : String) : String :=
   String.ofList (s.toList.map fun c =>
@@ -29,15 +29,16 @@ private def unconditional (step : Node) : Bool :=
       ["name", "run"].contains key && match value with | .text _ => true | _ => false)
   | _ => false
 
-private def afterBuild (steps : List Node) (command : String) : Bool :=
-  match commandIndices steps "lake build", commandIndices steps command with
-  | [build], [test] =>
-    decide (build < test) &&
-      ((steps[build]?).map unconditional |>.getD false) &&
-      ((steps[test]?).map unconditional |>.getD false)
-  | _, _ => false
+private def runsOnce (steps : List Node) (command : String) : Bool :=
+  match commandIndices steps command with
+  | [i] => (steps[i]?).map unconditional |>.getD false
+  | _ => false
 
-def conditionPath : List Seg := [.key "jobs", .key "checks", .key "if"]
+def buildPath : List Seg := [.key "jobs", .key "build"]
+
+def lanePath : List Seg := [.key "jobs", .key "lane"]
+
+def conditionPath : List Seg := buildPath ++ [.key "if"]
 
 def condition : String :=
   "github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' &&\n github.event.action != 'labeled' &&\n github.event.action != 'unlabeled')"
@@ -45,12 +46,30 @@ def condition : String :=
 private def approvedCondition (ci : Doc) : Bool :=
   decide (ci.scalarAt? conditionPath = some (.text condition))
 
+def laneEnv : Node := .map [("LAKE_NO_CACHE", .text "1"), ("LANE", .text "${{ matrix.lane }}"),
+  ("EVENT_NAME", .text "${{ github.event_name }}"), ("BASE_REF", .text "${{ github.base_ref }}")]
+
 private def jobControls (ci : Doc) : Bool :=
-  keysAt ci [.key "jobs", .key "checks"]
-    ["if", "runs-on", "timeout-minutes", "permissions", "env", "steps"] &&
-  nodeAt ci [.key "jobs", .key "checks", .key "env"] (.map [("LAKE_NO_CACHE", .text "1")]) &&
+  keysAt ci buildPath ["if", "runs-on", "timeout-minutes", "permissions", "env", "steps"] &&
+  nodeAt ci (buildPath ++ [.key "env"]) (.map [("LAKE_NO_CACHE", .text "1")]) &&
+  keysAt ci lanePath
+    ["needs", "runs-on", "timeout-minutes", "permissions", "strategy", "env", "steps"] &&
+  nodeAt ci (lanePath ++ [.key "needs"]) (.text "build") &&
+  nodeAt ci (lanePath ++ [.key "env"]) laneEnv &&
   match mapAt? ci [] with
   | some entries => entries.all fun (key, _) => !["defaults", "env"].contains (lower key)
+  | none => false
+
+def matrixPath : List Seg := lanePath ++ [.key "strategy", .key "matrix"]
+
+private def isCore : Node → Bool
+  | .text "core" => true
+  | _ => false
+
+private def coreLane (ci : Doc) : Bool :=
+  keysAt ci matrixPath ["lane"] &&
+  match seqAt? ci (matrixPath ++ [.key "lane"]) with
+  | some lanes => lanes.any isCore
   | none => false
 
 private def prTypes : List String :=
@@ -119,50 +138,67 @@ private theorem approvedTriggers_sound (h : approvedTriggers ci = true) :
       · simpa [hs, hd, exactTextSet, prTypes] using ht
 
 def check (ci : Doc) : Except String Unit :=
-  match seqAt? ci [.key "jobs", .key "checks", .key "steps"] with
-  | none => .error "ci.steps"
-  | some steps =>
+  match seqAt? ci (buildPath ++ [.key "steps"]), seqAt? ci (lanePath ++ [.key "steps"]) with
+  | some buildSteps, some laneSteps =>
     if !approvedTriggers ci then .error "ci.trigger"
-    else if approvedCondition ci && jobControls ci && suiteCommands.all (afterBuild steps) then .ok ()
+    else if approvedCondition ci && jobControls ci && coreLane ci &&
+        runsOnce buildSteps buildCommand && runsOnce laneSteps laneCommand then .ok ()
     else .error "ci.schedule"
+  | _, _ => .error "ci.steps"
 
 def holds (ci : Doc) : Prop :=
   TriggerCoverage ci ∧
   ci.scalarAt? conditionPath = some (.text condition) ∧ jobControls ci = true ∧
-  ∃ steps, seqAt? ci [.key "jobs", .key "checks", .key "steps"] = some steps ∧
-    suiteCommands.all (afterBuild steps) = true
+  coreLane ci = true ∧
+  (∃ steps, seqAt? ci (buildPath ++ [.key "steps"]) = some steps ∧
+    runsOnce steps buildCommand = true) ∧
+  ∃ steps, seqAt? ci (lanePath ++ [.key "steps"]) = some steps ∧
+    runsOnce steps laneCommand = true
 
 theorem check_sound (h : check ci = .ok ()) : holds ci := by
   unfold check at h
-  cases hs : seqAt? ci [.key "jobs", .key "checks", .key "steps"] with
-  | none => simp [hs] at h
-  | some steps =>
-    refine ⟨approvedTriggers_sound ?_, ?_, ?_, steps, hs, ?_⟩
-    all_goals
-      simp only [hs] at h
-      split at h <;> simp_all [approvedCondition]
+  cases hb : seqAt? ci (buildPath ++ [.key "steps"]) with
+  | none => simp [hb] at h
+  | some buildSteps =>
+    cases hl : seqAt? ci (lanePath ++ [.key "steps"]) with
+    | none => simp [hb, hl] at h
+    | some laneSteps =>
+      simp only [hb, hl] at h
+      split at h
+      · contradiction
+      · next ht =>
+        split at h
+        · next hc =>
+          simp only [Bool.and_eq_true] at hc
+          obtain ⟨⟨⟨⟨hcond, hjob⟩, hcore⟩, hbuild⟩, hlane⟩ := hc
+          exact ⟨approvedTriggers_sound (by simpa using ht),
+            by simpa [approvedCondition] using hcond, hjob, hcore,
+            ⟨buildSteps, hb, hbuild⟩, laneSteps, hl, hlane⟩
+        · contradiction
 
 theorem check_triggers (h : check ci = .ok ()) : TriggerCoverage ci := (check_sound h).1
-
-theorem check_has_steps (h : check ci = .ok ()) :
-    ∃ steps, seqAt? ci [.key "jobs", .key "checks", .key "steps"] = some steps := by
-  obtain ⟨_, _, _, steps, hs, _⟩ := check_sound h
-  exact ⟨steps, hs⟩
 
 theorem check_condition (h : check ci = .ok ()) :
     ci.scalarAt? conditionPath = some (.text condition) := (check_sound h).2.1
 
 private def runStep (command : String) : Node := .map [("run", .text command)]
 
-example : afterBuild [runStep "lake build", runStep ".github/scripts/app-token.test.sh"]
-    ".github/scripts/app-token.test.sh" = true := by decide +kernel
-example : afterBuild [runStep ".github/scripts/app-token.test.sh", runStep "lake build"]
-    ".github/scripts/app-token.test.sh" = false := by decide +kernel
-example : afterBuild [runStep "lake build", runStep ".github/scripts/app-token.test.sh",
-    runStep ".github/scripts/app-token.test.sh"] ".github/scripts/app-token.test.sh" = false := by
+example : runsOnce [runStep laneCommand] laneCommand = true := by decide +kernel
+example : runsOnce [.map [("name", .text "Lane ${{ matrix.lane }}"), ("run", .text laneCommand)]]
+    laneCommand = true := by decide +kernel
+example : runsOnce [runStep laneCommand, runStep laneCommand] laneCommand = false := by
   decide +kernel
-example : unconditional (.map [("run", .text "lake build"), ("if", .text "false")]) = false := by
+example : runsOnce [] laneCommand = false := by decide +kernel
+example : runsOnce [.map [("run", .text laneCommand), ("if", .text "false")]] laneCommand =
+    false := by decide +kernel
+example : runsOnce [.map [("run", .text laneCommand), ("continue-on-error", .text "true")]]
+    laneCommand = false := by decide +kernel
+example : runsOnce [.map [("run", .text laneCommand), ("env", .map [("BASH_ENV", .text "x")])]]
+    laneCommand = false := by decide +kernel
+example : runsOnce [runStep (laneCommand ++ " || true")] laneCommand = false := by
   decide +kernel
+example : isCore (.text "core") = true := by decide +kernel
+example : isCore (.text "eval") = false := by decide +kernel
 example : exactTextSet prTypes prTypes = true := by decide +kernel
 example : exactTextSet ["unlabeled", "labeled", "reopened", "synchronize", "opened"]
     prTypes = true := by decide +kernel
