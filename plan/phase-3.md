@@ -61,7 +61,7 @@ P3-001 still owns its `gate/lake-no-cache-check.py` change and retains its gate-
    consecutive runs of `main` (`gh run list --workflow ci.yml --branch main --limit 5`).
 8. **Libraries on record.** `grep -L '^library:' tasks/P3-*.md` prints nothing.
    `reports/phase-3-pilot.md` *(new)* gives per convention the iterations, wall time, tokens, the
-   gate of each failed `accept` run and each proof site where Mathlib was used or would have been,
+   gate of each failed `accept` run and each proof site where a library was used or would have been,
    and ends with the requirement list for the rule DSL.
 
 ## Before Phase 3 starts
@@ -196,7 +196,7 @@ No other PR is a prerequisite. An open PR that touches no core file can merge du
 11. Is the rule DSL's design, and not only its requirement list, a Phase 3 row (D2 of #610)?
     Default: no, the list only, and the design is Phase 4.
 
-## Mathlib rules and import rules
+## Library rules and import rules
 
 The owner gave two rules on 28 Nov, in the project chat. In his words:
 
@@ -229,15 +229,16 @@ words:
 - **D.** At 13:25 UTC on 7 Dec: "I'd like to make this mitos project trust the mathlib prove more
   than we writing the all handwritten prove." The plan reads this, not the owner's words, as: where
   Mathlib or Batteries has the lemma, a row uses it and writes no proof of its own. A hand proof is
-  written only where no library has the fact, and its reason goes in the task file's `library:`
-  line (`docs/process.md`, Libraries).
+  written only where no library has the fact, or when the file's layer may not import the library
+  that does, and its reason goes in the task file's `library:` line (`docs/process.md`,
+  Libraries).
 - **E.** Later on 7 Dec, widening D: "And i'd like to consider to use lib that they already prove
   for re-using them for prove in this project likes mathlib, batteries, cslib, l4yaml and another
   related prove." The plan reads this, not the owner's words, as: ruling D covers every proved Lean
   library, not only Mathlib. Where a pinned library (`Init`, `Std`, Mathlib, Batteries, or the
   vendored L4YAML in the seam) has the lemma, a row uses it and writes no proof of its own. A hand
-  proof is written only where no pinned library has the fact, with its reason on the task file's
-  `library:` line. Adding a library to a pin, CSLib included, is a trust change that the owner
+  proof is written only where no pinned library has the fact, or when the file's layer may not
+  import the library that does, with its reason on the task file's `library:` line. Adding a library to a pin, CSLib included, is a trust change that the owner
   merges with `spec-approved` (#651, `docs/process.md`, Libraries). The gate hand proofs that a
   pinned library already states are listed in #912 (ML-C10), which continues #660 (ML-C9), and that
   list is the refactor-first work for the gate.
@@ -483,7 +484,8 @@ Reads: <Reads cell>. Writes nothing else. Never adds spec-approved.
 Libraries: the owner's rules 1 and 2 and rulings A to E (plan/phase-3.md). Search Init, Std,
   Mathlib and Batteries (and the vendored L4YAML, in the seam) at the pinned tag before a hand
   proof. Where a library has the lemma, use it and write no proof of your own (rulings D and E); a
-  hand proof needs its reason in the task file's library: line. Fill that line, and refactor Lean
+  hand proof is for where no pinned library has the fact, or the file's layer may not import the
+  library that does, and needs its reason in the task file's library: line. Fill that line, and refactor Lean
   you touch to the libraries first (#912 lists the gate sites). Never add an import that its
   file's rule forbids, and never add a library to a pin (a trust change, docs/process.md,
   Libraries).
@@ -504,7 +506,7 @@ Author rows also: you did not write <M>; do not read eval/cheats/ or other plugi
   gate/author-sandbox.sh accept --workspace examples/acme --plugin <P> --model <M> --keep;
   --paranoid at the end, --record last. A key mismatch at gate 7 is a model gap: open
   a model issue with the case, the key and a golden file, and stop (counterexample). Budget 40
-  accept runs and 6 h (no prior number). Report failures by gate, Mathlib sites and tokens.
+  accept runs and 6 h (no prior number). Report failures by gate, library sites and tokens.
 ```
 
 ## Deferred

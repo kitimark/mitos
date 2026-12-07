@@ -180,9 +180,10 @@ make this mitos project trust the mathlib prove more than we writing the all han
 and "And i'd like to consider to use lib that they already prove for re-using them for prove in
 this project likes mathlib, batteries, cslib, l4yaml and another related prove." Every agent that
 writes Lean uses the definition or the lemma of a pinned proved library, `Init`, `Std`, Mathlib,
-Batteries, or the vendored L4YAML in the seam, wherever the file's layer may import it, and does
-not prove that fact again. A library makes a proof shorter, not more trusted. Its tactics run
-while a file elaborates, and the kernel still checks every proof term they produce. For the core,
+Batteries, or the vendored L4YAML in the seam, wherever the file's layer may import it. It does
+not write that definition or prove that fact again. A library makes a proof shorter, not more
+trusted. Its tactics run while a file elaborates, and the kernel still checks every proof term
+they produce. For the core,
 `cd core && lake check` and `lake comparator --paranoid` replay those proofs as before. A library
 lemma used in the core must rest only on the axioms that `core/comparator.json` permits
 (`propext`, `Quot.sound`, `Classical.choice`), so a lemma that needs `native_decide` is not used
