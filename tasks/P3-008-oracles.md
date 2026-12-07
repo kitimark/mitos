@@ -170,10 +170,10 @@ call.
 deferrals:
 - To P3-016: the nightly runs `eval/oracle/refresh.sh --check` with no corpus named, after
   `.github/scripts/install-go.sh` and, for PyYAML 6.0.1, `python3 -I -c 'import yaml'` with an apt
-  install of `python3-yaml` as `ci.yml` does today (today's `diff` job installs Go only). It also
-  runs `eval/oracle/test.sh` (no CI job does until then). An exit of 1 is drift, 2 is a refusal or
-  a missing tool. The nightly's installed Go and PyYAML are the pins; a drift shows in the
-  summary line of the night it first changes something.
+  install of `python3-yaml`, as `ci.yml` did until #899 removed that step (today's `diff` job
+  installs Go only). It also runs `eval/oracle/test.sh` (no CI job does until then). An exit of 1
+  is drift, 2 is a refusal or a missing tool. The nightly's installed Go and PyYAML are the pins;
+  a drift shows in the summary line of the night it first changes something.
 - To P3-002: write the GoMod and ToyRequire `expected.tsv` in the byte form of the output
   contract, and keep GoMod's with `eval/diff --refresh` (GoMod is in `notRefreshed`). The case-name
   rule of gate 0 should accept what S4 accepts, or be narrower.

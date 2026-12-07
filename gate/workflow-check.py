@@ -27,6 +27,11 @@ def flatten(node):
     return result
 
 
+def workflows(root):
+    folder = root / ".github/workflows"
+    return sorted(folder.glob("*.yml")) + sorted(folder.glob("*.yaml"))
+
+
 def refused(file):
     try:
         workflow_tree.load(file, BIN)
@@ -232,6 +237,8 @@ for leaves in [
     [{"path": ["a"], "value": {"b": "c"}}],
     [{"path": ["a"], "value": {}}, {"path": ["a", "b"], "value": "y"}],
     [{"path": [], "value": {}}, {"path": [], "value": {}}],
+    [{"path": ["a"], "value": 0}],
+    [{"path": ["a"], "value": None}],
 ]:
     try:
         workflow_tree.tree(leaves)
@@ -243,6 +250,7 @@ with tempfile.TemporaryDirectory(prefix="workflow-tree-") as tmp:
     tmp = pathlib.Path(tmp)
     source = tmp / "source.yml"
     source.write_text("a: x\n")
+    assert workflow_tree.load(source, BIN) == {"a": "x"}
     for name, body in [("warns", 'echo \'{"path":["a"],"value":"x"}\'; echo warning >&2'),
                        ("fails", 'echo \'{"path":["a"],"value":"x"}\'; exit 3')]:
         stub = tmp / name
@@ -253,7 +261,22 @@ with tempfile.TemporaryDirectory(prefix="workflow-tree-") as tmp:
         except workflow_tree.Refused:
             continue
         raise AssertionError((name, "stub reader output was accepted"))
-live = sorted((ROOT / ".github/workflows").glob("*.yml")) + sorted((ROOT / ".github/workflows").glob("*.yaml"))
+    rootless = tmp / "rootless"
+    rootless.write_text("#!/bin/sh\necho '{\"path\":[],\"value\":\"x\"}'\n")
+    rootless.chmod(0o755)
+    for script, extra in [("workflow-differential.py", []),
+                          ("workflow-resource-benchmark.py",
+                           ["--output", str(tmp / "benchmark"), "--family", "plain-scalar"])]:
+        out = subprocess.run([sys.executable, "-I", str(ROOT / "gate" / script), "--bin", str(rootless), *extra],
+                             capture_output=True, text=True, timeout=60)
+        assert out.returncode != 0 and "root is not a mapping" in out.stderr, (script, out)
+    sandbox = tmp / "discovery"
+    (sandbox / ".github/workflows").mkdir(parents=True)
+    (sandbox / ".github/workflows/two.yaml").write_text("a: x\n")
+    assert [file.name for file in workflows(sandbox)] == ["two.yaml"]
+    (sandbox / ".github/workflows/one.yml").write_text("a: x\n")
+    assert [file.name for file in workflows(sandbox)] == ["one.yml", "two.yaml"]
+live = workflows(ROOT)
 assert {"ci.yml", "nightly.yml", "clear-needs-rebase.yml", "land-protection.yml", "record.yml",
         "update-prs.yml", "owner-ping.yml", "land-command.yml"} <= {file.name for file in live}
 for file in live + [ROOT / ".github/actions/setup/action.yml"]:

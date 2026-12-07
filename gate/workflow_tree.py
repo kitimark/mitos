@@ -39,8 +39,6 @@ def tree(leaves):
                 node = node[seg]
             else:
                 raise ValueError(f"leaf path {path} does not extend the tree")
-            if not last and type(node) is not type(child):
-                raise ValueError(f"leaf path {path} crosses another node")
     return root
 
 
