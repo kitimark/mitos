@@ -216,7 +216,7 @@ owner_decisions:
     existing pinned corpus cannot move without `spec-approved`. Default: it stays agent-merged, and
     each model PR names the `eval/oracle` commit it refreshed with.
 
-mathlib: none. This row writes no Lean: `eval/oracle/` is Go, Python and shell, and it proves
+library: none. This row writes no Lean: `eval/oracle/` is Go, Python and shell, and it proves
 nothing. The Mathlib sites of the pilot belong to the model and author rows.
 
 ## The output contract

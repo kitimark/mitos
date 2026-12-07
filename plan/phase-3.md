@@ -59,7 +59,7 @@ P3-001 still owns its `gate/lake-no-cache-check.py` change and retains its gate-
    plus cache-read total of `.claude/scripts/usage-sum.sh` over its journals.
 7. **CI time.** `checks` and each accept job finish within their `timeout-minutes` on 5
    consecutive runs of `main` (`gh run list --workflow ci.yml --branch main --limit 5`).
-8. **Mathlib on record.** `grep -L '^mathlib:' tasks/P3-*.md` prints nothing.
+8. **Libraries on record.** `grep -L '^library:' tasks/P3-*.md` prints nothing.
    `reports/phase-3-pilot.md` *(new)* gives per convention the iterations, wall time, tokens, the
    gate of each failed `accept` run and each proof site where Mathlib was used or would have been,
    and ends with the requirement list for the rule DSL.
@@ -210,7 +210,7 @@ They are the owner's decisions. #369 records rule 1 with his pick "everywhere, g
 ([comment](https://github.com/kitimark/mitos/issues/369#issuecomment-7241361346)). #595 records the
 steps they widen ([comment](https://github.com/kitimark/mitos/issues/595#issuecomment-7241346447)).
 The rule text for `docs/process.md` belongs to #369, so until it lands each brief carries both
-rules, and the rulings A to D below. A change to an import rule is the owner's call.
+rules, and the rulings A to E below. A change to an import rule is the owner's call.
 
 He ruled on the import rules on 7 Dec, in the project chat and on a decision card, and this plan
 assumes the rulings. They are lettered, so that rules 1 and 2 above keep their numbers. In his
@@ -231,6 +231,16 @@ words:
   Mathlib or Batteries has the lemma, a row uses it and writes no proof of its own. A hand proof is
   written only where no library has the fact, and its reason goes in the task file's `library:`
   line (`docs/process.md`, Libraries).
+- **E.** Later on 7 Dec, widening D: "And i'd like to consider to use lib that they already prove
+  for re-using them for prove in this project likes mathlib, batteries, cslib, l4yaml and another
+  related prove." The plan reads this, not the owner's words, as: ruling D covers every proved Lean
+  library, not only Mathlib. Where a pinned library (`Init`, `Std`, Mathlib, Batteries, or the
+  vendored L4YAML in the seam) has the lemma, a row uses it and writes no proof of its own. A hand
+  proof is written only where no pinned library has the fact, with its reason on the task file's
+  `library:` line. Adding a library to a pin, CSLib included, is a trust change that the owner
+  merges with `spec-approved` (#651, `docs/process.md`, Libraries). The gate hand proofs that a
+  pinned library already states are listed in #912 (ML-C10), which continues #660 (ML-C9), and that
+  list is the refactor-first work for the gate.
 
 | Where Lean is written | May import today | The owner's rules | Phase 3 |
 |---|---|---|---|
@@ -258,8 +268,9 @@ words:
    before any new `reads` exists. P3-007 moves `Score.ingest` (`eval/score/Score.lean:73`, an
    unproved check that throws) onto `Run.admit` before `run/` adds code. P3-016 deletes the
    hand-written key compare in `eval/diff/` once gate 7 compares keys.
-4. Rule 1 and rulings B to D in the gate and in plugins: the gate links Mathlib through #658
-   (ML-C6), and a gate theorem that Mathlib proves uses it there and gets no hand proof. P3-M1
+4. Rule 1 and rulings B to E in the gate and in plugins: the gate links Mathlib through #658
+   (ML-C6), and a gate theorem that a pinned library proves uses it there and gets no hand proof.
+   The refactors of existing gate hand proofs are #912 (ML-C10), not a Phase 3 row. P3-M1
    waits for what the Needs first list of #704 names: #658 merged, which needs #651 done or
    declined (its guard merged in #769 on 30 Nov, and it waits only for evidence from a real
    pin-only PR); the bump to v4.36.0, #703, #650 and #656 are merged already; #659 (ML-C7) is open,
@@ -268,7 +279,7 @@ words:
    If #704's list and this note differ, #704's list governs.
 5. #595 step 7 lands after P3-015 (question 7). If the owner wants it first, the order is #651,
    #658, P3-M1, step 7, then the model rows.
-6. Every task file has a `mathlib:` line, and its verifier checks it.
+6. Every task file has a `library:` line, and its verifier checks it.
 
 ## Tasks
 
@@ -296,8 +307,8 @@ words:
 
 Each open row gets an issue in the Phase 3 milestone once this plan merges, and its status lives in
 that issue and its PRs. Before a row starts, the Architect writes its task file. P3-007 gets a
-contract at plan time, completed after P3-005 merges. The design pass adds a `mathlib:` line to
-the Design block of `tasks/TEMPLATE.md`: the Mathlib definitions and lemmas the row uses, read at
+contract at plan time, completed after P3-005 merges. The design pass fills the `library:` line of
+the Design block of `tasks/TEMPLATE.md`: the library definitions and lemmas the row uses, read at
 the pinned tag, or why none applies.
 
 **The corpus format.** This plan fixes it, so P3-002, P3-006 and the model rows build in parallel.
@@ -469,11 +480,13 @@ Role: PR owner; opus, xhigh for Lean proofs, a spec or a trust path, else sonnet
 Start: worktree at main <sha>, after <the rows it waits for> merged.
 Owns: <Owns cell>, tasks/<row>-<slug>.md, ops/runs/<UTC date>/<row>-builder-<attempt>.json.
 Reads: <Reads cell>. Writes nothing else. Never adds spec-approved.
-Mathlib: the owner's rules 1 and 2 and rulings A to D (plan/phase-3.md). Search Mathlib and
-  Batteries at the pinned tag before a hand proof. Where a library has the lemma, use it and write
-  no proof of your own (ruling D); a hand proof needs its reason in the task file's library: line.
-  Fill the task file's mathlib: line, and refactor Lean you touch to Mathlib first. Never add an
-  import that its file's rule forbids.
+Libraries: the owner's rules 1 and 2 and rulings A to E (plan/phase-3.md). Search Init, Std,
+  Mathlib and Batteries (and the vendored L4YAML, in the seam) at the pinned tag before a hand
+  proof. Where a library has the lemma, use it and write no proof of your own (rulings D and E); a
+  hand proof needs its reason in the task file's library: line. Fill that line, and refactor Lean
+  you touch to the libraries first (#912 lists the gate sites). Never add an import that its
+  file's rule forbids, and never add a library to a pin (a trust change, docs/process.md,
+  Libraries).
 Gate before each push, the lines the change can affect (docs/process.md, "What runs where"):
   lake build && lake exe mitos-gate imports && lake exe mitos-gate lock --check
   cd core && lake check && lake comparator --paranoid
