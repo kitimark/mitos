@@ -14,7 +14,7 @@ check() {
 
   count() { grep -rhoE "$1" "$gh/workflows" "$gh/actions" | wc -l; }
   [ "$(count 'actions/cache/save@')" = 1 ] || fail "not exactly one tree save"
-  [ "$(count 'actions/cache/restore@')" = 1 ] || fail "not exactly one tree restore"
+  [ "$(count 'actions/cache/restore@')" = 2 ] || fail "not exactly one tree restore besides main-cache's lookup"
   [ "$(count 'actions/cache@')" = 1 ] || fail "a cache other than the bubblewrap .deb"
   grep -qF 'key: ${{ steps.bwrap.outputs.key }}' "$act" || fail "the one plain cache is not the bubblewrap .deb"
   grep -qE 'actions/cache' "$wf" && fail "ci.yml names a cache action"
@@ -33,12 +33,22 @@ on:
 permissions: {}
 
 jobs:
-  build:
+  dispatch:
     if: >-
-      github.ref == 'refs/heads/main' &&
-      (github.event_name != 'workflow_run' ||
-       (github.event.workflow_run.event == 'issue_comment' &&
-        github.event.workflow_run.conclusion == 'success'))
+      github.event.workflow_run.event == 'issue_comment' &&
+      github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh workflow run main-cache.yml --ref main
+
+  build:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'workflow_run'
     concurrency:
       group: main-cache
     runs-on: ubuntu-24.04
@@ -63,6 +73,13 @@ jobs:
         with:
           path: ${{ runner.temp }}/lake-tree.tar.zst
           key: ${{ steps.setup.outputs.key }}
+      - name: Fail unless main's cache now holds this key
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/lake-tree.tar.zst
+          key: ${{ steps.setup.outputs.key }}
+          lookup-only: true
+          fail-on-cache-miss: true
 WRITER
 ) || fail "main-cache.yml is not exactly the main-only writer"
   [ "$(grep -rlF 'workflows: [Land]' "$gh/workflows")" = "$mc" ] || fail "a workflow other than main-cache follows Land"
@@ -107,9 +124,18 @@ mutate() {  # name file old new
 }
 wf=.github/workflows/ci.yml mc=.github/workflows/main-cache.yml act=.github/actions/setup/action.yml
 mutate save-any-ref "$mc" "        if: github.ref == 'refs/heads/main'" '        if: always()'
-mutate writer-any-ref "$mc" "      github.ref == 'refs/heads/main' &&"$'\n' ''
-mutate writer-after-failed-land "$mc" "        github.event.workflow_run.conclusion == 'success'))" '        true))'
-mutate writer-follows-any-land "$mc" "       (github.event.workflow_run.event == 'issue_comment' &&"$'\n' '       ('
+mutate writer-any-ref "$mc" "    if: github.ref == 'refs/heads/main' && " '    if: '
+mutate writer-on-workflow-run "$mc" " && github.event_name != 'workflow_run'" ''
+mutate dispatch-after-failed-land "$mc" "      github.event.workflow_run.conclusion == 'success'" '      true'
+mutate dispatch-follows-any-land "$mc" "      github.event.workflow_run.event == 'issue_comment' &&"$'\n' ''
+mutate dispatch-other-ref "$mc" 'run: gh workflow run main-cache.yml --ref main' 'run: gh workflow run main-cache.yml --ref "${{ github.event.workflow_run.head_branch }}"'
+mutate dispatch-more-commands "$mc" 'run: gh workflow run main-cache.yml --ref main' 'run: gh workflow run main-cache.yml --ref main && gh workflow run ci.yml --ref main'
+mutate dispatch-checks-out "$mc" $'    steps:\n      - env:' $'    steps:\n      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262\n      - env:'
+mutate dispatch-wider-token "$mc" $'      actions: write\n' $'      actions: write\n      contents: write\n'
+mutate save-unverified "$mc" $'      - name: Fail unless main\'s cache now holds this key\n        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0\n        with:\n          path: ${{ runner.temp }}/lake-tree.tar.zst\n          key: ${{ steps.setup.outputs.key }}\n          lookup-only: true\n          fail-on-cache-miss: true\n' ''
+mutate verify-may-fail "$mc" $'      - name: Fail unless main\'s cache now holds this key\n' $'      - name: Fail unless main\'s cache now holds this key\n        continue-on-error: true\n'
+mutate verify-never-fails "$mc" $'          fail-on-cache-miss: true\n' ''
+mutate verify-prefix "$mc" $'          lookup-only: true\n' $'          lookup-only: true\n          restore-keys: lake-tree-\n'
 mutate writer-unqueued "$mc" $'    concurrency:\n      group: main-cache\n' ''
 mutate save-other-key "$mc" 'key: ${{ steps.setup.outputs.key }}' 'key: lake-tree-${{ github.sha }}'
 mutate writer-other-build "$mc" '        run: .github/scripts/ci-lane.sh build' '        run: lake build && .github/scripts/ci-lane.sh build'
@@ -117,6 +143,8 @@ mutate writer-write-token "$mc" '      contents: read' '      contents: write'
 mutate save-in-ci "$wf" '          compression-level: 0' $'          compression-level: 0\n      - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830\n        with:\n          path: x\n          key: y'
 mutate second-save .github/workflows/nightly.yml '      - uses: ./.github/actions/setup' \
   $'      - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830\n      - uses: ./.github/actions/setup'
+mutate second-restore .github/workflows/nightly.yml '      - uses: ./.github/actions/setup' \
+  $'      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830\n      - uses: ./.github/actions/setup'
 mutate record-reads-tree .github/workflows/record.yml '      - uses: ./.github/actions/setup' \
   $'      - uses: actions/download-artifact@v4\n        with:\n          name: lake-tree\n      - uses: ./.github/actions/setup'
 mutate key-one-file "$act" "hashFiles('**/lean-toolchain', '**/lake-manifest.json')" "hashFiles('lean-toolchain')"

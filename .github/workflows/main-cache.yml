@@ -1,7 +1,8 @@
 name: main-cache
 
-# A Land merges with GITHUB_TOKEN, which starts no push run, so workflow_run follows it. Only a Land
-# run started by an issue comment counts, because a pull request can add a workflow named Land.
+# A Land merges with GITHUB_TOKEN, which starts no push run, and a workflow_run token cannot write
+# the cache, so a Land only dispatches this workflow on main. Only a Land run started by an issue
+# comment counts, because a pull request can add a workflow named Land.
 on:
   push:
     branches: [main]
@@ -13,12 +14,22 @@ on:
 permissions: {}
 
 jobs:
-  build:
+  dispatch:
     if: >-
-      github.ref == 'refs/heads/main' &&
-      (github.event_name != 'workflow_run' ||
-       (github.event.workflow_run.event == 'issue_comment' &&
-        github.event.workflow_run.conclusion == 'success'))
+      github.event.workflow_run.event == 'issue_comment' &&
+      github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh workflow run main-cache.yml --ref main
+
+  build:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'workflow_run'
     concurrency:
       group: main-cache
     runs-on: ubuntu-24.04
@@ -43,3 +54,10 @@ jobs:
         with:
           path: ${{ runner.temp }}/lake-tree.tar.zst
           key: ${{ steps.setup.outputs.key }}
+      - name: Fail unless main's cache now holds this key
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/lake-tree.tar.zst
+          key: ${{ steps.setup.outputs.key }}
+          lookup-only: true
+          fail-on-cache-miss: true
