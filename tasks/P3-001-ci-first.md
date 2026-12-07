@@ -77,6 +77,8 @@ action (as nightly uses it), the stray-file checks that `accept-plugins.sh` alre
 library: `run/Main.lean` defines only the scaffold entry point. It imports `Mitos.Core.Spec`
 and `Mitos.Impl.Resolve` and uses `IO`, `UInt32` and `IO.eprintln` from Init. There is no
 generic lemma, bridge theorem or new library dependency. This rebase changes no Lean gate file.
+The runner inherits core's pinned Mathlib through its sole dependency at `../core`. The stub
+introduces no theorem and its executable entry point needs only Init operations.
 
 fixtures:
 - `accept-plugins.test.sh` A1 to A22, as in the sketch, with stub lake. A10 also fails when a
@@ -201,9 +203,6 @@ owner_decisions:
 - The root's defaults, not owner rulings, are in "Plan lines this design changes" and "Root
   defaults" below. An owner answer replaces a default.
 
-mathlib: the runner inherits core's pinned Mathlib through its sole dependency at `../core`.
-The stub introduces no theorem and its executable entry point needs only Init operations.
-
 ## Done when
 - [ ] all `checks` pass locally (namespace-dependent checks are recorded below)
 - [x] no `sorry`, no new axioms
@@ -283,7 +282,7 @@ The stub introduces no theorem and its executable entry point needs only Init op
   designed".
 - `run/.lake` is not cached, so each run builds the modules of `run/`. Core's builds come from
   the cache.
-- `run/` gets Mathlib through core's require (see `mathlib:`).
+- `run/` gets Mathlib through core's require (see `library:`).
 
 **For a toolchain bump and the canary.**
 - `bump-lean.sh` has one list, `workspaces=(. examples/acme eval/score eval/mutants eval/diff run)`,
