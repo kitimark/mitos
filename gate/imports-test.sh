@@ -269,6 +269,24 @@ for file in MitosGate/Foo.lean Foo.lean; do
   rm "$tmp/gate-imports/gate/$file"
 done
 
+proofs="$tmp/runlog-proofs"
+mkdir -p "$proofs/gate/MitosGate/RunLog" "$proofs/gate/Other"
+proof=gate/MitosGate/RunLog.lean
+printf 'import Mathlib.Data.List.Nodup\nimport Mathlib.Data.List.Perm.Subperm\n' >"$proofs/$proof"
+check "RunLog proofs may import both exact Mathlib modules" 0 "$proofs" "0 $summary" 0
+
+for module in Mathlib.Data.List Mathlib.Data.List.Nodup.Extra Mathlib.Data.List.Perm.SubpermX \
+    Batteries.Data.List.Basic '«Mathlib.Data.List.Nodup»'; do
+  printf 'import %s\n' "$module" >"$proofs/$proof"
+  check "RunLog proofs refuse $module" 1 "$proofs" "$proof:1:" 1
+done
+rm "$proofs/$proof"
+for file in gate/MitosGate/RunLog/Runtime.lean gate/MitosGate/RunLogX.lean gate/Other/RunLog.lean; do
+  printf 'import Mathlib.Data.List.Nodup\nimport Mathlib.Data.List.Perm.Subperm\n' >"$proofs/$file"
+  check "$file has neither proof import" 1 "$proofs" "$file:2:" 2
+  rm "$proofs/$file"
+done
+
 mkdir -p "$tmp/lake-prefix/core/.lakex"
 printf 'import Lean\n' >"$tmp/lake-prefix/core/.lakex/Bad.lean"
 check "a core/.lake prefix lookalike is still checked" \
@@ -330,8 +348,9 @@ a judged plugin or model module: Init, Std, Mitos.Core, Models
 a model's examples module: Init, Mitos.Core
 EOF
 printf 'any other path: \n' >>"$tmp/expected-policy"
+printf '%s\n' 'gate/MitosGate/RunLog.lean (additional exact imports): Mathlib.Data.List.Nodup, Mathlib.Data.List.Perm.Subperm' >>"$tmp/expected-policy"
 if "$bin" imports --policy >"$tmp/policy" && diff -u "$tmp/expected-policy" "$tmp/policy"; then
-  echo "ok   imports --policy prints all 12 staged rows"
+  echo "ok   imports --policy prints all staged rows and the exact RunLog proof imports"
   pass=$((pass + 1))
 else
   echo "FAIL imports --policy changed"

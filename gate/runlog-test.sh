@@ -2,8 +2,20 @@
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
-(cd "$root" && lake build mitos-gate >/dev/null)
+(cd "$root" && lake build mitos-gate +MitosGate.RunLog:olean >/dev/null)
 bin="$root/.lake/build/bin/mitos-gate"
+if ! (cd "$root" && lake query --json +Main:transImports) | jq -e '
+  index("MitosGate.RunLog.Runtime") != null and index("MitosGate.RunLog") == null
+    and all(.[] | split(".")[0]; . == "MitosGate" or . == "L4YAML")
+' >/dev/null; then
+  echo "FAIL mitos-gate imports must stay in the runtime and vendored parser" >&2
+  exit 1
+fi
+if ! grep -Fq '/MitosGate/RunLog/Runtime.c.o' "$bin.rsp" ||
+    grep -Eq '/MitosGate/RunLog\.c\.o|/\.lake/packages/' "$bin.rsp"; then
+  echo "FAIL mitos-gate must link the RunLog runtime without its proof module or external packages" >&2
+  exit 1
+fi
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
