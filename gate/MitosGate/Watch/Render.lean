@@ -174,11 +174,11 @@ def Note.line : Note → Line
   | .up => Line.plain "watch: GitHub answers again"
   | .redelivering n _ =>
     Line.plain s!"watch: redelivering offer {n}; pass the last line's --seen to take it"
-  | .newTopic was now hidden =>
+  | .newTopic was now passed =>
     Line.plain s!"watch: topic changed: now {now.text}, was {was.text}; newly heard: " ++
       Line.plain s!"{kindsText (newlyHeard was now)}; newly hidden: {kindsText (newlyHidden was now)}" ++
-      (if hidden = 0 then Line.plain "" else
-        Line.plain s!"; taking this batch passes {hidden} facts since your last taken batch " ++
+      (if passed = 0 then Line.plain "" else
+        Line.plain s!"; taking this batch passes {passed} facts since your last taken batch " ++
           Line.plain "that the new topic hides, and the old flags do not bring them back: " ++
           Line.plain "read REST, or use a new name with --since")
 

@@ -40,18 +40,18 @@ def claimBody (head : Sha) (model : Option String) (task : Nat := 7) (kind : Str
 def via (slug : Option String) (login : String) (id s : Nat) (body : String) : Speech.Comment :=
   ⟨id, login, slug, at' s, at' s, body⟩
 
-def says (slug login : String) (head : Sha) (model : Option String) (id : Nat := 900) :
+def appSays (slug login : String) (head : Sha) (model : Option String) (id : Nat := 900) :
     Speech.Comment :=
   via (some slug) login id (id - 890) (claimBody head model)
 
 def codexSays (head : Sha) (model : Option String := some "gpt-6.2-sol") (id : Nat := 900) :
-    Speech.Comment := says "chatgpt-codex-connector" "owner" head model id
+    Speech.Comment := appSays "chatgpt-codex-connector" "owner" head model id
 
 def cursorSays (head : Sha) (model : Option String := some "grok-4.7") (id : Nat := 900) :
-    Speech.Comment := says "cursor" "cursor[bot]" head model id
+    Speech.Comment := appSays "cursor" "cursor[bot]" head model id
 
 def antigravitySays (head : Sha) (model : Option String := some "gemini-3.5-pro") (id : Nat := 900) :
-    Speech.Comment := says "antigravity-for-github" "owner" head model id
+    Speech.Comment := appSays "antigravity-for-github" "owner" head model id
 
 def opusAt (h : Sha) : VerdictFact :=
   ⟨h, ⟨"claude", "verifier-7", some "claude-opus-5-5", none⟩, some .xhigh, .pass, 1,
@@ -89,8 +89,8 @@ theorem speechAppsAreKnown :
 def landCtx : Speech.Ctx := { owner := "owner", pr := 7, known := [hA], requiresSpec := false }
 
 theorem authorClaimIsNotLand :
-    Speech.read landCtx [] (says "cursor" "owner" hA (some "grok-4.7")) = .ignored .notLand ∧
-      Speech.read landCtx [] (says "claude" "owner" hA (some "grok-4.7")) = .ignored .notLand := by
+    Speech.read landCtx [] (appSays "cursor" "owner" hA (some "grok-4.7")) = .ignored .notLand ∧
+      Speech.read landCtx [] (appSays "claude" "owner" hA (some "grok-4.7")) = .ignored .notLand := by
   decide +kernel
 
 theorem codexClaimCarriesAcrossTheUpdaterRebase :
@@ -120,7 +120,7 @@ theorem cursorBotClaimAtItsOwnPushLands :
     lands rebased (seen cursorPull [cursorSays hA] "cursor[bot]") = true := by decide +kernel
 
 theorem cursorClaimThroughTheOwnersLoginCounts :
-    lands rebased (seen cursorPull [says "cursor" "owner" hA (some "grok-4.7")] "cursor[bot]") = true := by
+    lands rebased (seen cursorPull [appSays "cursor" "owner" hA (some "grok-4.7")] "cursor[bot]") = true := by
   decide +kernel
 
 theorem cursorClaimAtAPushByTheOwnerAccountHolds :
@@ -147,7 +147,7 @@ theorem anotherAppsClaimIsIgnored :
     why (seen codexPull [cursorSays hA]) = some .unclaimed := by decide +kernel
 
 theorem anotherLoginThroughTheAppIsIgnored :
-    why (seen codexPull [says "chatgpt-codex-connector" "someone" hA (some "gpt-6.2-sol")]) =
+    why (seen codexPull [appSays "chatgpt-codex-connector" "someone" hA (some "gpt-6.2-sol")]) =
       some .unclaimed := by decide +kernel
 
 theorem editedClaimIsIgnored :

@@ -7,13 +7,13 @@ namespace MitosGate.ImportsCli
 
 open Imports (Closure allowedFor)
 
-def checkSource (allowed : List String) (src : String) (exactImports : List String := []) : IO (Array Lint.Violation) := do
+def checkSource (allowed : List String) (src : String) : IO (Array Lint.Violation) := do
   match ← Lint.headerSyntax src with
   | .error v => return #[v]
-  | .ok (fm, header) => return Lint.importRules fm header allowed (strict := false) (exactImports := exactImports)
+  | .ok (fm, header) => return Lint.importRules fm header allowed (strict := false)
 
 def checkFile (file : System.FilePath) (allowed : List String) : IO (Array String) := do
-  return (← checkSource allowed (← IO.FS.readFile file) (Imports.exactImportsFor file)).map (·.render file.toString)
+  return (← checkSource allowed (← IO.FS.readFile file)).map (·.render file.toString)
 
 def headerModules (src : String) : IO (Except String (Array Lean.Name)) := do
   match ← Lint.headerSyntax src with

@@ -347,7 +347,7 @@ theorem applyWrites_labels_added {p : Pr} {x : String} :
     rcases applyWrites_labels_added h with h | h
     · cases w <;> simp only [PullFacts.apply] at h <;> (try split at h) <;>
         simp_all [Names.mem_add, Names.mem_drop]
-      all_goals (rcases h with rfl | h <;> simp_all)
+      rcases h with rfl | h <;> simp_all
     · exact .inr (List.mem_cons_of_mem _ h)
 
 theorem applyWrites_assignees_added {p : Pr} {x : String} :
@@ -359,7 +359,7 @@ theorem applyWrites_assignees_added {p : Pr} {x : String} :
     rcases applyWrites_assignees_added h with h | h
     · cases w <;> simp only [PullFacts.apply] at h <;> (try split at h) <;>
         simp_all [Names.mem_add, Names.mem_drop]
-      all_goals (rcases h with rfl | h <;> simp_all)
+      rcases h with rfl | h <;> simp_all
     · exact .inr (List.mem_cons_of_mem _ h)
 
 theorem applyWrites_labels_dropped {p : Pr} {x : String} :
@@ -466,7 +466,8 @@ theorem Write.about_eq (p : Pr) (x : String) :
 theorem explains_iff (ws : List Write) (ch : Change) : explains ws ch = true ↔
     ∃ p b a, ch = .pull ⟨p, some b, some a⟩ ∧ (∃ w ∈ ws, w.about = p) ∧ applyWrites p ws b = a := by
   rcases ch with ⟨p, _ | b, _ | a⟩ | _ | _ <;> simp [explains, List.any_eq_true]
-  exact ⟨fun ⟨h, e⟩ => ⟨p, ⟨rfl, e.symm⟩, h⟩, fun ⟨_, ⟨e, e'⟩, h⟩ => e ▸ ⟨h, e'.symm⟩⟩
+  exact ⟨fun ⟨⟨w, hw, e⟩, h⟩ => ⟨w, ⟨e.symm, e ▸ h.symm⟩, hw⟩,
+    fun ⟨w, ⟨e, h⟩, hw⟩ => ⟨⟨w, hw, e.symm⟩, e ▸ h.symm⟩⟩
 
 theorem explainsClose_iff (ws : List Write) (c : ClosedPull) : explainsClose ws c = true ↔
     (if c.merged then Write.merge c.number else .close c.number) ∈ ws := by
@@ -596,7 +597,7 @@ theorem aChangeIsAboutItsOwnKind : AChangeIsAboutItsOwnKind := by
   · rintro ⟨p, b, _ | a⟩ k hk
     · simp [Change.kinds, Change.lineKinds?] at hk
     · rw [Change.kinds_head] at hk
-      split at hk <;> (try split at hk) <;> simp_all
+      split at hk <;> split at hk <;> simp_all
   · intro p b a n c hc hp hb
     have h : passedNew b a = true := (finishedWhere_iff _ b a).mpr ⟨n, c, hc, hp, hb⟩
     rw [Change.kinds_head]

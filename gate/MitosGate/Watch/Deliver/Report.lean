@@ -669,7 +669,7 @@ theorem Change.peers_not_mem_kinds (ch : Change) : .peers ∉ ch.kinds := by
         LineKinds.items]
   · simp [Change.kinds, Change.lineKinds?]
   · rw [Change.kinds_head]
-    split <;> (try split) <;> simp
+    split <;> split <;> simp
   · simp [Change.kinds, Change.lineKinds?, LineKinds.items]
 
 theorem Change.kinds_ne_nil_of_wakes {ch : Change} (h : ch.wakes = true) : ch.kinds ≠ [] := by
@@ -867,7 +867,8 @@ theorem hiddenBy_eq (app : String) (was now : Topic) (t : Told) (fs : List Told)
         hiddenBy app was now fs := by
   refine ⟨rfl, ?_⟩
   simp only [hiddenBy, List.filter_cons]
-  split <;> simp_all <;> omega
+  split <;> simp_all
+  omega
 
 theorem Author.tier_eq : Author.own.tier = .owned ∧ Author.outside.tier = .outside := ⟨rfl, rfl⟩
 

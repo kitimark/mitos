@@ -208,7 +208,7 @@ proofs as before.
   reduce under `decide +kernel` where a fixture needs it, or when the file's layer may not import
   the library. State its meaning against the library's with a bridge theorem in a file that may
   import the library. `MitosGate.RunLog.appendOnly_iff_subperm` relates the executable
-  check to the pinned list relation in the proof module.
+  check to the pinned list relation.
   `MitosGate.Base.Text.isPrefix_iff` shows the same pattern against Lean core instead: it states
   `isPrefix` as `List.IsPrefix`, which is in `Init`, in the Base layer that the table closes to
   the libraries.

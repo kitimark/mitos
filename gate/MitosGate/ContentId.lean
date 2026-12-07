@@ -1,4 +1,4 @@
-import MitosGate.RunLog.Runtime
+import MitosGate.RunLog
 import Std.Data.String.ToNat
 
 namespace MitosGate.ContentId

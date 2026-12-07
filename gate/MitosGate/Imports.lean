@@ -10,13 +10,6 @@ def vendorName : String := "L4" ++ "YAML"
 
 def seamFile : System.FilePath := "gate/MitosGate/Yaml.lean"
 
-def runLogProofFile : System.FilePath := "gate/MitosGate/RunLog.lean"
-
-def runLogProofImports := ["Mathlib.Data.List.Nodup", "Mathlib.Data.List.Perm.Subperm"]
-
-def exactImportsFor (file : System.FilePath) : List String :=
-  if file.components == runLogProofFile.components then runLogProofImports else []
-
 inductive Layer where
   | spec
   | surface
@@ -39,9 +32,9 @@ def Layer.allowed : Layer → List String
   | .proofs => libraryRoots ++ ["Mitos.Core", "Mitos.Impl", "Mitos.Proofs"]
   | .challenge => toolchainRoots ++ ["Mitos.Core"]
   | .base => toolchainRoots ++ ["Lean.Data.Json", "MitosGate.Base"]
-  | .seam => toolchainRoots ++ ["Lean", "MitosGate", vendorName]
+  | .seam => libraryRoots ++ ["Lean", "MitosGate", vendorName]
   | .vendor => toolchainRoots ++ ["Lean", vendorName]
-  | .gate => toolchainRoots ++ ["Lean", "MitosGate"]
+  | .gate => libraryRoots ++ ["Lean", "MitosGate"]
   | .plugin => toolchainRoots ++ ["Mitos.Core", "Models"]
   | .examples => ["Init", "Mitos.Core"]
   | .outside => []
@@ -61,6 +54,14 @@ theorem closed_never_package (l : Layer) (hl : l ∈ Layer.closed) (r : String)
   simp only [Layer.closed, List.mem_cons, List.not_mem_nil, or_false] at hl
   simp only [packageRoots, List.mem_cons, List.not_mem_nil, or_false] at hr
   rcases hl with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> rcases hr with rfl | rfl <;> decide
+
+theorem open_on_libraries (l : Layer) (hl : l ∉ Layer.closed) (r : String)
+    (hr : r ∈ libraryRoots) : r ∈ l.allowed := by
+  simp only [libraryRoots, toolchainRoots, packageRoots, List.cons_append, List.nil_append,
+    List.mem_cons, List.not_mem_nil, or_false] at hr
+  cases l <;> first
+    | exact absurd (by decide) hl
+    | (rcases hr with rfl | rfl | rfl | rfl <;> decide)
 
 inductive Reach where
   | file
@@ -145,8 +146,7 @@ def Layer.place : Layer → String
   | .outside => "any other path"
 
 def describe : List String :=
-  (Layer.all.map fun l => s!"{l.place}: {", ".intercalate l.allowed}") ++
-    [s!"{runLogProofFile} (additional exact imports): {", ".intercalate runLogProofImports}"]
+  Layer.all.map fun l => s!"{l.place}: {", ".intercalate l.allowed}"
 
 def sayRoots : List String → String
   | [] => ""
@@ -167,10 +167,12 @@ def sayRoots : List String → String
   Layer.surface.allowed
 #guard allowedFor "core/Challenge/Resolver.lean" "Challenge/Resolver.lean" .unreadable ==
   Layer.challenge.allowed
-#guard allowedFor "gate/MitosGate/RunLog.lean" "" .unreadable == Layer.gate.allowed
+#guard allowedFor "gate/MitosGate/RunLog.lean" "" .unreadable ==
+  ["Init", "Std", "Batteries", "Mathlib", "Lean", "MitosGate"]
 #guard allowedFor "gate/MitosGate/Base/Text.lean" "" .unreadable == Layer.base.allowed
 #guard allowedFor "gate/vendor/l4yaml/Parser.lean" "" .unreadable == Layer.vendor.allowed
-#guard allowedFor "gate/MitosGate/Yaml.lean" "" .unreadable == Layer.seam.allowed
+#guard allowedFor "gate/MitosGate/Yaml.lean" "" .unreadable ==
+  ["Init", "Std", "Batteries", "Mathlib", "Lean", "MitosGate", vendorName]
 #guard allowedFor "eval/score/Score.lean" "" .unreadable == []
 #guard allowedFor "core/Mitos/Core.lean" "Mitos/Core.lean" (.reached ["Mitos/Core.lean"]) ==
   Layer.surface.allowed
