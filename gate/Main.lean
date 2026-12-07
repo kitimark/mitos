@@ -4,42 +4,17 @@ import MitosGate.Lock
 import MitosGate.Accept
 import MitosGate.RunLog
 import MitosGate.ContentId
-import MitosGate.Carry
 import MitosGate.CheatsRun
 import MitosGate.Sandbox
-import MitosGate.LandCli
 import MitosGate.LandViewCli
 import MitosGate.LandClosesCli
-import MitosGate.SpeechCli
-import MitosGate.SnapshotCli
-import MitosGate.ShadowCli
 import MitosGate.WorkflowCli
-import MitosGate.ProvenanceCli
 import MitosGate.WatchCli
-import MitosGate.LedgerCli
-import MitosGate.ReviewCli
 import MitosGate.SuitesCli
 
 open MitosGate
 
 def usage : String := s!"usage:
-  mitos-gate record needs-history FILE         check whether to fetch owner-word activity
-  mitos-gate record witness [--sweep] FILE     witness a comment, reporting refused records in a sweep
-  mitos-gate record check-write REPO PR ID FILE check a status write for one comment
-  mitos-gate record render PR APP FILE         render a checked protocol fence
-  mitos-gate record fold PR REPO BOT_ID FILE    fold offline status rows into a pull record
-  mitos-gate review render FILE                render a review from a saved pull and publication
-  mitos-gate review witness FILE               preview a receipt from saved creation evidence
-  mitos-gate review creation-head FILE         resolve a saved PR head at an observed timestamp
-  mitos-gate review fold REPO PR BOT_ID FILE    read saved receipt history and review comments
-  mitos-gate review-archive-floor REPO PR BOT_ID FILE   check a saved legacy status observation
-  mitos-gate review-route REPO PR HEAD MAIN BEFORE FILE_PAGES AFTER COMPARE
-                                                 classify an exact-head path read
-  mitos-gate provenance render <repo> <file>     render the canonical versioned publication block
-  mitos-gate provenance candidates <dir> <repo> <owner> <main>
-                                                 identify structured-source entries needing final reads
-  mitos-gate provenance hook <dir> <repo> <owner> <main>
-                                                 shared provenance admission, using only local git objects
   mitos-gate workflow pins <repo-root>          check the decoded landing workflow authority pins
   mitos-gate workflow parse <file>              refuse YAML outside the workflow subset
   mitos-gate workflow leaves <file>             print decoded workflow leaves as JSON lines
@@ -66,12 +41,8 @@ def usage : String := s!"usage:
                                                  day file equals the base and every base record file
                                                  is kept
   mitos-gate content-id <base> <head> [--verbose]
-                                                 the id a verdict covers: the diff from the merge-base,
-                                                 whitespace and where each hunk applies included
-  mitos-gate carry <base> <verified-head> <head>  whether a verdict carries: the branch's pushes on
-                                                 standard input (the REST activity route as TSV),
-                                                 all updater rebases from the verified head to the
-                                                 head, and the same content id
+                                                 the id of the diff from the merge-base, whitespace
+                                                 and where each hunk applies included
   mitos-gate sandbox argv author --repo <dir> --toolchain <dir> --workspace <dir> --scratch <dir>
                                 [--seconds N] -- <command> [arg]...
   mitos-gate sandbox argv worker [--seconds N] -- <program> [arg]...
@@ -89,31 +60,10 @@ def usage : String := s!"usage:
                                                  succeeded and the records are the partition of the
                                                  case directory; publish the logs into <dir>
   mitos-gate land-view DIR REPO MAIN [LIMIT]     display visible open PR requests for manual review
-  mitos-gate land-answers [<snapshot.json>]        the selected merge candidate and protected replies, as JSON
   mitos-gate land-closes <repo> <pull.json> [<issues-dir>]
                                                  the issues a land merge of the pull request closes:
                                                  those its body names, and with the issue reads in
                                                  <issues-dir>, those that are open issues of <repo>
-  mitos-gate land [<snapshot.json>]              the landing decision for one snapshot (file, or standard
-                                                 input): who is next, what is pushed, the caller's step,
-                                                 who wakes; one line of JSON. Exit 1: snapshot refused
-  mitos-gate speech --owner <login> --pr <n> [--pushes <tsv>] [--no-spec] <comments.json>
-                                                 what each of <login>'s issue comments on the pull
-                                                 request says: one line each (id, reading, why); the
-                                                 pushes are the branch's activity as carry reads it;
-                                                 --no-spec says the pull request changes no spec path,
-                                                 and without it a bare /land does not approve
-  mitos-gate snapshot [--require-queue-git] <dir> the snapshot land reads, from the REST reads that
-                                                 gate/snapshot-fetch.sh saved in <dir>, with content
-                                                 ids and replays from git in this clone; a failed
-                                                 read holds the pull requests that need it;
-                                                 --require-queue-git stops on an unavailable base,
-                                                 replay or content id for any protected PR or an
-                                                 ordinary PR that passed review admission
-  mitos-gate shadow <dir>                        what the decide records of a window would have done,
-                                                 against what merged, from the folder that
-                                                 gate/shadow-fetch.sh wrote: one line per merge, then
-                                                 the counts, the cost and the runs
   mitos-gate suites verify [--prefix <name>] [--root <dir>] --job <name>=<status>... --shards <n> <dir>...
                                                  verify gate suite shard records against Git HEAD and
                                                  job conclusions, failing closed on any gap or mismatch
@@ -267,22 +217,11 @@ def cli (args : List String) : IO UInt32 := do
       Accept.runAccept c
   | "runlog" :: rest => RunLog.cli rest usage
   | "content-id" :: rest => ContentId.cli rest usage
-  | "carry" :: rest => Carry.cli rest usage
   | "sandbox" :: rest => Sandbox.cli rest usage
   | "cheats" :: rest => CheatsRun.cli rest usage
-  | "land" :: rest => LandCli.cli rest usage
   | "land-view" :: rest => LandViewCli.cli rest
-  | "land-answers" :: rest => LandCli.answersCli rest usage
   | "land-closes" :: rest => LandClosesCli.cli rest usage
-  | "speech" :: rest => SpeechCli.cli rest usage
-  | "review-route" :: rest => SnapshotCli.routeCli rest
-  | "review-archive-floor" :: rest => SnapshotCli.archiveFloorCli rest
-  | "snapshot" :: rest => SnapshotCli.cli rest usage
-  | "shadow" :: rest => ShadowCli.cli rest usage
   | "workflow" :: rest => WorkflowCli.cli rest usage
-  | "record" :: rest => LedgerCli.cli rest
-  | "review" :: rest => ReviewCli.cli rest
-  | "provenance" :: rest => ProvenanceCli.cli rest usage
   | "suites" :: rest => SuitesCli.cli rest usage
   | "watch" :: rest => WatchCli.cli rest usage
   | _ => IO.eprintln usage; return 2

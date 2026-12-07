@@ -62,7 +62,7 @@ Tests alone are not sufficient verification. A PR is verified only when its unit
 
 ### Verdict and merge, for every PR
 
-- [ ] A full swarm runs once, at the code-ready head. Another full swarm runs only for new behavior, a redesign, or a large new diff. A rebase, a merge-conflict resolution, or a minor fix gets a single verifier at the new head, and a wording-only change with a known author model gets none. In this repository a head that only rebases keeps the verdict only when `mitos-gate carry` exits 0, and no PR in a stack keeps one, per the **kitimark-mode** skill's Verdicts (`kitimark-mode/references/verdicts.md`). A trust-critical PR also gets a top-tier PASS under the **kitimark-mode** skill's Verdicts (`kitimark-mode/references/verdicts.md`) at every head that needs a verifier, the first full swarm included. Run each full swarm per `.agents/skills/swarm/SKILL.md`. One gates lane. The ten live lanes from the PR's **Verify, live** block. The perf lane from its **Verify, perf** block. Two or more audit lanes, each with its own focus, that read the diff and the receipts and distrust the PR body. The root audits the receipts in the merge-ready report before the verdict.
+- [ ] A full swarm runs once, at the code-ready head. Another full swarm runs only for new behavior, a redesign, or a large new diff. A rebase, a merge-conflict resolution, or a minor fix gets a single verifier at the new head, and a wording-only change with a known author model gets none. In this repository no verdict gates a merge: a PR is ready when CI is green at its head, per the **kitimark-mode** skill's Ready to merge, so a swarm or a verifier runs only where the root judges one useful. Run each full swarm per `.agents/skills/swarm/SKILL.md`. One gates lane. The ten live lanes from the PR's **Verify, live** block. The perf lane from its **Verify, perf** block. Two or more audit lanes, each with its own focus, that read the diff and the receipts and distrust the PR body. The root audits the receipts in the merge-ready report before the verdict.
 - [ ] Judge every finding by the execution playbook's blocking rule. The verdict is clean when none blocks. A failure on trunk behavior in a lane marked `Regression lane against trunk.` is recorded against trunk and does not block the PR. A new head gets a fresh verdict, except for results that stay valid under the `git patch-id --verbatim` rule in `playbooks/shipping.md`.
 - [ ] <The merge or handoff rule from the execution playbook, with the `git patch-id --verbatim` rule from `playbooks/shipping.md`.>
 
@@ -127,7 +127,7 @@ Each live lane runs in its own worktree at the PR head. Drive the surface throug
 
 - [ ] Root's clean verdict at the exact head SHA.
 - [ ] Automated review triage done.
-- [ ] Rebased onto current trunk after the verdict. The verdict holds at the rebased head only when `mitos-gate carry` exits 0 (the **kitimark-mode** skill's Verdicts (`kitimark-mode/references/verdicts.md`)). Otherwise a verifier passes that head before merge, or the head qualifies for the wording-only exception under those rules and its `gate` is green.
+- [ ] Rebased onto current trunk after the verdict, with `gate` green at the rebased head. In this repository green CI at the head is the merge condition (the **kitimark-mode** skill's Ready to merge).
 - [ ] <The owner rebase-merges its own PR, or the root appends it to the base-branch stack and the operator lands it bottom-up.>
 
 ## Close the program

@@ -1,7 +1,6 @@
 import MitosGate.Land
 import MitosGate.Util
-import MitosGate.Speech
-import MitosGate.Snapshot.Fields
+import MitosGate.Speech.Syntax
 import MitosGate.Watch.Time
 
 namespace MitosGate.Watch
@@ -86,7 +85,7 @@ def Post.of (p : Said) : Post :=
 
 def Post.edited (p : Post) : Bool := p.created != p.updated
 
-def answerApps : List String := Speech.apps.map (·.1)
+def answerApps : List String := ["claude", "cursor"]
 
 def footer (p : Said) : Bool := Speech.footer p.body.toList
 
@@ -132,15 +131,6 @@ def AnAppPostIsNeverWords : Prop :=
   ∀ (apps : List String) (p : Said) s, p.speaker = .app s →
     words p = false ∧ (s ∉ apps → answer apps p = footer p)
 
-def SpeaksAsLandUnlessTyped : Prop :=
-  ∀ (g : Snapshot.Global) (p : Said) (l : Snapshot.Post), p.speaker ≠ .typed →
-    l.login = g.owner → l.slug = p.slug → l.body = p.body → words p = Snapshot.speaks g l
-
-def AnswersAsLandUnlessTyped : Prop :=
-  ∀ (g : Snapshot.Global) (p : Said) (l : Snapshot.Post), p.speaker ≠ .typed →
-    l.login = g.owner → l.slug = p.slug → l.body = p.body →
-    answer answerApps p = Snapshot.answers g l
-
 def TypedWordsAreListedUntilAnswered : Prop :=
   ∀ (owner : String) (apps : List String) (posts : List Said) (p : Said), p ∈ posts →
     p.login = owner → p.speaker = .typed →
@@ -173,29 +163,6 @@ theorem anAppPostIsNeverWords : AnAppPostIsNeverWords := by
   have hs := slug_of_app h
   refine ⟨by simp [words, h, hs], fun hn => ?_⟩
   simp [answer, h, hs, hn]
-
-theorem speaksAsLandUnlessTyped : SpeaksAsLandUnlessTyped := by
-  intro g p l h hl hs hb
-  unfold words Snapshot.speaks footer
-  split
-  · exact absurd ‹_› h
-  · simp [hl, hs, hb]
-
-theorem lookup_isSome_eq_contains (x : String) (l : List (String × String)) :
-    (l.lookup x).isSome = (l.map (·.1)).contains x := by
-  induction l with
-  | nil => rfl
-  | cons e es ih =>
-    obtain ⟨k, v⟩ := e
-    simp only [List.lookup, List.map_cons, List.contains_cons]
-    cases hk : x == k <;> simp [ih]
-
-theorem answersAsLandUnlessTyped : AnswersAsLandUnlessTyped := by
-  intro g p l h hl hs hb
-  unfold answer Snapshot.answers footer answerApps
-  split
-  · exact absurd ‹_› h
-  · simp [hl, hs, hb, lookup_isSome_eq_contains]
 
 theorem typedWordsAreListedUntilAnswered : TypedWordsAreListedUntilAnswered := by
   intro owner apps posts p hp ho ht hq

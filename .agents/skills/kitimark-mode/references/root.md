@@ -117,13 +117,11 @@ Issue and PR numbers, commit SHAs and links to public GitHub comments are fine. 
 an agent lists go in its report to the root, not in a post. The routes are in **Forge**.
 
 - **Catch-ups go on the item.** No single issue collects the state. When something changes for
-  the user (a PR becomes merge-ready, merges or starts waiting on them, a verdict fails, a call
-  needs them), the root writes it in a comment on that issue or PR. Read each state over REST
+  the user (a PR becomes merge-ready, merges or starts waiting on them, a call needs them), the root writes it in a comment on that issue or PR. Read each state over REST
   before writing it. Each kind of state has one place:
   - What needs the user is assigned to them and has a `## Catch-up:` comment (see Needs you).
-  - A PR's head, its `gate` result and its verdict are in the PR's catch-up or verdict comment
-    (see `references/verdicts.md`, Verdicts). A PR that merged gets a merged line in a comment on it, with its merge time
-    and verdict. A PR that merged without a verdict gets that line once it has one.
+  - A PR's head and its `gate` result are in the PR's catch-up. A PR that merged gets a merged
+    line in a comment on it, with its merge time.
   - What comes next and the open follow-ups are in the milestones (see Milestones and issues).
 - **Needs you means assigned to the user.** Assign `kitimark` to each issue or PR that waits on
   the user, and unassign them when their part is done. Before each assignment, re-assignment or
@@ -138,8 +136,8 @@ an agent lists go in its report to the root, not in a post. The routes are in **
   `@kitimark this needs you:` and a line. The line is the first line of the item's latest
   catch-up, in a code span, with every `@` and every invisible character removed. So it mentions
   nobody, links nothing and hides no text. A hand-over runs in this order: the PR owner reports
-  its head, the root runs the `/no-comments` pass, a PR owner pushes what the pass accepts, the
-  verifier checks the resulting head, and then `bot-review.sh` and the catch-up follow. The pass
+  its head, the root runs the `/no-comments` pass, a PR owner pushes what the pass accepts, and
+  then `bot-review.sh` and the catch-up follow. The pass
   applies `.agents/skills/no-comments/SKILL.md` to the head's diff against `main`. The root runs
   the pass, because the pass spawns Comment Sicko and a PR owner may have no Agent tool. A PR
   owner never runs the pass itself, no brief asks it to, and there is no fallback. The PR owner
@@ -148,8 +146,8 @@ an agent lists go in its report to the root, not in a post. The routes are in **
   and it still runs. A PR whose diff adds
   no comments, such as a pure deletion, plan-row links or a run-log-only change, needs no pass.
   Its catch-up says "no-comments: no new comments". A head that only rebases a passed head keeps
-  the pass when `mitos-gate carry` exits 0, as a verdict does. Its catch-up names the pass and the
-  head it ran at. A PR from an outside agent that the root only observes needs no pass unless the
+  the pass when both heads have one content id (`SKILL.md`, Round budget). Its catch-up names the
+  pass and the head it ran at. A PR from an outside agent that the root only observes needs no pass unless the
   user asks. The catch-up's Status names the pass, its result (deletions, flags fixed, and any
   flag left open, including a failed pass) and the head it ran at. Before a catch-up that hands
   the user a PR, run `.claude/scripts/bot-review.sh <pr>`, and hand the PR over only on
@@ -164,9 +162,8 @@ an agent lists go in its report to the root, not in a post. The routes are in **
   shows the new catch-up. Assignment starts no CI. Never label a PR to show the user its state. A
   label is not a status flag. Any label change still starts `gate`, which reads the labels live
   and does not rerun the corpus.
-- **State comes from REST.** Before any message, catch-up, verdict comment, assignment,
-  unassignment, milestone description edit or publish to the Provenance record issue that says
-  anything about an issue's or PR's state, the root reads that item over REST in the same turn
+- **State comes from REST.** Before any message, catch-up, assignment, unassignment or
+  milestone description edit that says anything about an issue's or PR's state, the root reads that item over REST in the same turn
   (the PR and issue routes in **Forge**). Examples of such a state are waiting,
   open, merged, closed, done or assigned. An agent's report is never the source for its state.
   The user merged #29 and #44 while the root still called them waiting.
@@ -216,11 +213,9 @@ an agent lists go in its report to the root, not in a post. The routes are in **
 - While a PR waits on the user (a label, a merge, a setting only they can change), post one
   catch-up comment on the PR, then assign the user. Then continue with an independent task. The
   comment starts with the `## Catch-up:` line (see Needs you), then has:
-  - **Status:** each check and verdict at the current head, with its evidence. A verdict names
-    the head it covers. It says whether later heads only rebase (`mitos-gate carry` exits 0, see `references/verdicts.md`,
-    Verdicts) or change content. It names who gave it: a verifier agent and its model, a bot, or
-    the root itself.
-    Never call a bot's verdict or your own independent.
+  - **Status:** each check at the current head, with its evidence, and any review that ran: the
+    head it covers and who gave it (a verifier agent and its model, a bot, or the root itself).
+    Never call a bot's review or your own independent.
   - **Next steps:** numbered, with a `gh` command (one per code block) wherever one exists. Say
     "browser only" where none does. Each step names the rule that leaves it to the user: a bullet
     of What stays with the user, or another rule (see Needs you).
@@ -244,10 +239,7 @@ an agent lists go in its report to the root, not in a post. The routes are in **
   can request landing on GitHub with plain `/land`. Never post that command on the owner's
   behalf. When the head moves or a check changes, update the catch-up with the new
   head and the condition the owner needs to inspect.
-- The user may merge before a verdict. The verifier then still runs, on the merged head. Its
-  verdict goes in the PR's merged line, in a comment on the PR, such as #44 merged 09:30 UTC,
-  then PASS opus-xhigh at 04fcb83; follow-ups #47. A FAIL also becomes a `follow-up` issue and a
-  fix PR, as #28 fixed #27. A PR that merged without its `/no-comments` pass gets the pass over
+- A PR that merged without its `/no-comments` pass gets the pass over
   what it merged. That is the diff from the `main` commit it landed on to its last merged commit.
   A follow-up PR carries the edits that the pass accepts. The root finds such PRs by reading their
   catch-ups over REST.

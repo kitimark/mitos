@@ -7,8 +7,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-targets=(mitos-gate mitos-lint-test mitos-ordinary-test
-  +MitosGate.OwnerReview.Fixtures +MitosGate.ReviewAdmission.Fixtures +MitosGate.Land.Fifo.Fixtures)
+targets=(mitos-gate mitos-lint-test +MitosGate.Land.Fifo.Fixtures)
 gate_test_shards=3
 cheat_shards=3
 
@@ -137,7 +136,6 @@ build() {
 core() {
   step "Read main protection with the administration reader" .github/scripts/land-protection.test.sh
   step "Retired Land writers have no executable path" .github/scripts/land-retirement.test.sh
-  step "Witness and write commit statuses against an isolated API" .github/scripts/record-write.test.sh
   step "Every app token is narrowed in trusted" .github/scripts/app-token.test.sh
   step "Acceptance discovers the committed records and checks each plugin against its model" .github/scripts/accept-plugins.test.sh
   step "Nightly baselines select only this repository's main nightly and fail on API errors" .github/scripts/nightly-baseline.test.sh

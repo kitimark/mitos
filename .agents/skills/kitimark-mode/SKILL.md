@@ -16,13 +16,11 @@ names in `references/`, and a brief names them for the role it spawns.
 | Role | Also reads |
 | --- | --- |
 | Root | every file in `references/` |
-| PR owner, or an Implementor (an outside PR owner) | `pr-owner.md`; `stacks.md` when its PR is in a stack; `verdicts.md` when it resolves a conflict or merges, and an Implementor reads its Outside authors bullet before it opens a PR |
-| Verifier | `verdicts.md` |
+| PR owner, or an Implementor (an outside PR owner) | `pr-owner.md`; `stacks.md` when its PR is in a stack |
 | Watcher | the Watchers section of `root.md`, and its Needs you bullet for the owner-ping comments |
 | Architect | the Plan-time designs and Needs you bullets of `root.md` |
 | Scope reviewer | `pr-owner.md` |
-| Researcher, drift reviewer, pin reviewer | nothing more |
-| An agent that publishes the Provenance record | `provenance.md` |
+| Verifier, researcher, drift reviewer, pin reviewer | nothing more |
 
 ## The root orchestrates
 
@@ -43,9 +41,8 @@ root. It does its brief's work itself and follows the parts of this file for its
   `Monitor` on the GitHub watcher script (see `references/root.md`, Watchers) is not such a wait. The monitor runs
   beside the root, and the root stays free to answer the user, so the root arms the monitor
   itself. Repairs to shared GitHub state, such as body rewrites, bulk fixes or reply sweeps, go to
-  an agent too. The root itself writes to GitHub only for catch-ups, verdict comments, the
-  Provenance record issue, milestone descriptions, assignments, and filing one issue. The merge
-  procedure is in `docs/process.md`.
+  an agent too. The root itself writes to GitHub only for catch-ups, milestone descriptions,
+  assignments, and filing one issue. The merge procedure is in `docs/process.md`.
 - A program of many PRs also follows the Orchestrate playbook
   (`.agents/skills/poteto-mode/playbooks/orchestrate.md`) for sub-coordinators and supervision.
 
@@ -62,21 +59,21 @@ Only the root spawns agents. A subagent spawns one only after a probe in the cur
 | Role | Job |
 |---|---|
 | Architect | designs each open plan row once, at plan time, with the **architect** skill (see `references/root.md`, Plan-time designs) |
-| PR owner, hard | Lean proofs, a trust-critical PR (see `references/verdicts.md`, Verdicts), a skill or design change. Use a worktree. |
+| PR owner, hard | Lean proofs, a spec or trust-infrastructure PR, a skill or design change. Use a worktree. |
 | PR owner, routine | a script, a fixture, a doc fix, a rebase, a conflict merge, a one-line fix. Use a worktree. |
-| Verifier | checks one head it did not write and returns pass or fail with evidence. Use a worktree. Use the family, provider and effort rules in `references/verdicts.md`. |
+| Verifier, optional | checks one head it did not write, only when the root judges a second look useful, and reports findings (see Ready to merge). Use a worktree. |
 | Watcher | waits on one condition the root's GitHub monitor cannot report (see `references/root.md`, Watchers) and returns when it changes |
 | Researcher | reads docs or prior art, or diagnoses a failure, and edits nothing |
 | Drift reviewer | before a PR opens, reports each line outside the changed code that its diff made wrong (**pre-pr-review**) |
 | Pin reviewer | before a PR opens, reports each new guard whose one-line mutant leaves its tests green (**pre-pr-review**). Use a scratch copy of the head. |
 | Scope reviewer | before a PR opens, checks the draft body and task file against the scope and link rules (**pre-pr-review**) |
 
-A host usage limit is spent first on what many agents reuse: plan-time designs and verdicts. No role row, default, fallback, routed skill, playbook or workflow names or picks Fable. Opus takes those slots. An agent runs on Fable only when the owner asked for Fable on that specific task, and its brief quotes or links that ask.
+A host usage limit is spent first on what many agents reuse: plan-time designs. No role row, default, fallback, routed skill, playbook or workflow names or picks Fable. Opus takes those slots. An agent runs on Fable only when the owner asked for Fable on that specific task, and its brief quotes or links that ask.
 
 - **Briefs.** Each brief states the user's goal, the task, the `references/` files its role reads, the paths the agent may write, the evidence that proves the job done, and where the agent stops. A brief for a plan row names the row and where its design is (see `references/root.md`, Plan-time designs), and states only what differs from that design. A worktree spawn names the commit to start from, because an isolated worktree starts from the default branch.
 - **Other spawns.** When a routed skill (`how`, `swarm`, `reflect` and the like) names a spawn, follow that skill. Inherit the parent model, or the host's default. Under the **poteto-mode** skill, a PR owner's subagent reads `.agents/skills/poteto-mode/SKILL.md` first. If the host rejects a spawn field, omit that field and say so.
 - **Workflow scripts**, **Workflow resumes** and **Usage limits** are in `references/root.md`.
-- **Forks.** A fork runs on the root's settings and context. Fork only when the job needs the state the root has built up, and never for a PR round, a review, or a verdict.
+- **Forks.** A fork runs on the root's settings and context. Fork only when the job needs the state the root has built up, and never for a PR round or a review.
 
 - **Watchers** are in `references/root.md`, except a PR owner's own wait, which is in `references/pr-owner.md`.
 
@@ -115,9 +112,8 @@ This section is in `references/pr-owner.md`, except the footer rule below, which
 
 Every agent that posts to GitHub ends each post with the footer, a `---` line and then
 `_Generated by [Claude Code](https://claude.ai/code)_`. This rule covers PR owners and any other
-poster, and it covers issues too, the body of the Provenance record issue included. Each such
-agent's report lists the ids of its posts. The watcher's echo filter and the merge rule in `references/verdicts.md`
-rely on both.
+poster, and it covers issues too. Each such agent's report lists the ids of its posts. The
+watcher's echo filter relies on both.
 
 ## Rounds
 
@@ -147,19 +143,17 @@ rely on both.
   other finding on a design is minor. A threat model written or changed after a finding turns up
   does not count for that finding.
 - Minor findings go into one `follow-up` issue per PR, which the PR body links. The PR owner files
-  the minor findings it holds in its round, and the root files those of a passing verdict. A minor
+  the minor findings it holds in its round, and the root files those of a verifier's report. A minor
   fix joins a round only when it is one line in a file that round already touches. A finding
   deferred to a later plan row goes into that row's task file or issue when it is deferred. A
   finding with no row stays in the follow-up issue, never deferred to "any time".
-- A verifier marks each finding blocking or minor. Only a blocking one fails the verdict, so a
-  pass with minor findings starts no round.
+- A verifier marks each finding blocking or minor. Only a blocking finding starts a round.
 - Size a re-review of a design or an issue to its delta, about one lens per named change.
 - **Round budget.** A PR gets two rounds. A round in which its owner only rebases, a stack's
-  restack included, does not count when the new head keeps the content id (see `references/verdicts.md`, Verdicts) of the
-  head the round started from. Both content ids come from one build of `main`'s tool. For a PR in
-  a stack, the parent PR's branch takes the place of `origin/main`. That head still needs a
-  verifier, as Verdicts (`references/verdicts.md`) says. A `/no-comments` pass that only deletes or rewords comments does not
-  count either. A reshape fix that the pass accepts counts as the PR's next round. Before a third
+  restack included, does not count when the new head keeps the content id of the head the round
+  started from (`lake exe mitos-gate content-id origin/main <head>`, both ids from one build of
+  `main`'s tool). For a PR in a stack, the parent PR's branch takes the place of `origin/main`. A
+  `/no-comments` pass that only deletes or rewords comments does not count either. A reshape fix that the pass accepts counts as the PR's next round. Before a third
   round starts, the root narrows or splits the PR. The PR keeps its task's change and the blocking
   fixes, and the rest moves to separate PRs or the follow-up issue. Splitting may also mean
   closing the PR and opening smaller replacements, each with a closed scope. The user prefers that
@@ -170,9 +164,24 @@ rely on both.
   round stops there. The root starts no fourth round and posts a catch-up that names what still
   fails.
 
-## Verdicts
+## Ready to merge
 
-This section is in `references/verdicts.md`, except its Provenance record bullet, which is in `references/provenance.md`.
+- A PR is ready when CI is green at its head: `gate` and every other required check, with every
+  review thread answered. No rule or tool asks for a verdict, a PASS, a reviewer of a given model
+  or effort, or a claim of which model wrote the code. The machine checks stay in CI: the kernel,
+  no `sorry`, the standard axioms, the comparator, the lint and the sandbox, the imports table,
+  the locks, `spec-approved` and the cheat corpus (`docs/process.md`, What runs where). Who
+  merges is in What stays with the user.
+- The root may spawn a verifier (see Roles) when it judges a second look useful, such as on a
+  subtle proof or a security fix. Nothing waits on it. The verifier reads the diff and the CI
+  evidence at the head and reports each finding to the root, marked blocking or minor (see
+  Rounds). It does not rerun the whole cheat corpus: it reads the `cheat-logs` artifact of the
+  latest `ci` run at the head whose `prove` job ran, and runs only the cases the change adds or
+  edits (`lake exe mitos-gate cheats <case>...`). A blocking finding goes to a fresh PR owner.
+- The owner merges the PRs that What stays with the user keeps for them, on GitHub, by hand or
+  with a plain `/land` comment. Never enable auto-merge, and never post a merge command. The merge
+  procedure for any other PR is in `docs/process.md`. Otherwise the root stops at merge-ready.
+  Stacked PRs also follow **Stacks** (`references/stacks.md`).
 
 ## Stacks
 
@@ -228,8 +237,7 @@ repo keeps.
 - **Trust infrastructure.** `gate/`, `eval/cheats/`, `.github/`, the root `lean-toolchain` and
   `lakefile.toml`, `core/lakefile.toml`, the root `lake-manifest.json`, and
   `core/lake-manifest.json`, which pin what the root build and `lake check` resolve. They decide
-  what CI checks and what the gate trusts, so a PR that touches them is trust-critical (see `references/verdicts.md`,
-  Verdicts).
+  what CI checks and what the gate trusts.
 - **Agent rules and plans.** `docs/process.md`, `CLAUDE.md`, `AGENTS.md`, `.claude/`, `.cursor/`
   and `plan/`.
 - The user merges every PR that needs `spec-approved` or touches a path in the first three
@@ -237,7 +245,7 @@ repo keeps.
   Issue column of a `plan/phase-N.md`, such as `[#31](https://github.com/kitimark/mitos/issues/31)`.
   Status updates to a task's own row were the exception in the same way before that column
   replaced Status. Any other text in a cell, or any other column, is outside the exception. The
-  PRs the user merges stop at verified and green, assigned to the user, with a catch-up. Agents
+  PRs the user merges stop at green, assigned to the user, with a catch-up. Agents
   merge the exception PRs. This is the one list of paths the user keeps. Other files point here.
 - `.github/CODEOWNERS` is wider on purpose. It also names all of `core/` and
   `examples/acme/Models/`, so GitHub shows the user those PRs. The spec inside them needs

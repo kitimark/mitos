@@ -11,11 +11,11 @@ takes over a round. A round ends when the owner reports its head as merge-ready 
 the user. An owner that returned as "pushed, waiting on CI" has not ended its round, so the root
 resumes it. The resumed owner handles the red CI and the bot findings on that push itself. A
 later round goes to a fresh PR owner with consolidated scope. Such a round is, for example, a red
-check after a later rebase, a new blocking bot finding on a reported head, or a failed verdict.
+check after a later rebase, a new blocking bot finding on a reported head, or a blocking finding
+from a verifier.
 The consolidated scope is the first brief, every later directive, the last report and the
 branch. The **poteto-mode** skill's "Fresh subagents by default" names the same exception. On an
-outside agent's PR, a later round goes to that agent instead (`references/verdicts.md`, Verdicts, Claude
-never pushes onto an outside branch).
+outside agent's PR, a later round goes to that agent instead (see Outside branches).
 Before the PR opens, an owner may also return once as `pre-PR head ready <sha>` (step 3), and
 the root resumes that same owner the same way.
 
@@ -26,14 +26,13 @@ the root resumes that same owner the same way.
    `.github/workflows/update-prs.yml` rebases one PR per run, when an agent asks for it with
    `gh api -X POST repos/{owner}/{repo}/actions/workflows/update-prs.yml/dispatches -f ref=main
    -f 'inputs[pr]=<n>'`. Ask only for the PR that lands next, in this order: the dispatch, a green
-   `gate` at the new head, then the merge. For a PR the user keeps, the user merges manually in GitHub. A verdict
-   carries over the updater's push (see `references/verdicts.md`, Verdicts), and not over an agent's own rebase. Ask for one
+   `gate` at the new head, then the merge. For a PR the user keeps, the user merges manually in GitHub. Ask for one
    PR at a time, because the workflow keeps one waiting run and a later request cancels it. The run
    fails and says why when it does not leave the PR current. It refuses a draft, a fork, a PR in a
    stack or on another base, and the `no-auto-rebase` label. It sets a `needs-rebase` label when
    the rebase conflicts. A PR with that label gets a PR owner, who rebases, resolves, reruns the
    checks and force-pushes with a lease. An outside agent's PR goes back to that agent instead
-   (`references/verdicts.md`, Verdicts, Claude never pushes onto an outside branch). A PR in a GitHub stack never gets that
+   (see Outside branches). A PR in a GitHub stack never gets that
    label, and it is rebased only with its whole stack (see `references/stacks.md`, **Stacks**).
 2. Before pushing, run locally every check in the `docs/process.md` check matrix that the change
    can affect. For Lean work, that includes `cd core && lake check` and
@@ -45,8 +44,7 @@ the root resumes that same owner the same way.
    This is the one return before the PR opens. The root spawns the three reviewers from the role
    table on that head and runs the **no-comments** skill's steps 1 and 2 there, plus its architect
    sketch when step 3 needs one. Then it resumes the same owner with SendMessage and the reports. The owner fixes what its diff created, files
-   the rest and opens the PR (step 4). The reports are inputs, not verdicts, so no verdict line
-   and no Provenance record event comes from them. The root's `/no-comments` pass on the head the
+   the rest and opens the PR (step 4). The root's `/no-comments` pass on the head the
    owner reports still runs (see `references/root.md`, Needs you means assigned to the user).
 4. Open the PR without asking, with `.claude/scripts/open-pr.sh --head <branch> --title <title>
    --body-file <file>`. The session proxy adds a session link to the body of every PR create. The
@@ -91,3 +89,13 @@ the root resumes that same owner the same way.
   owner finishes its own round. It reads the checks and the bot's threads, fixes red CI and real
   findings, answers every thread, and pushes and waits again the same way (see PR owners carry
   their PR).
+
+## Conflicts and outside branches
+
+- A conflict resolution is new content, not a rebase. A PR owner that resolved a conflict lists
+  each resolved file in its report and confirms that every check either side added survives the
+  resolution. A check that a resolution drops is a blocking finding (see Rounds).
+- **Outside branches.** Claude never pushes onto an outside agent's branch. Only the outside
+  agent and the updater push there. A round, a rebase or a fix on an outside PR goes to its
+  outside agent, and starting that agent stays with the user (see Outside the repo). Claude work
+  on that task goes in a new PR that the `claude` app opens.

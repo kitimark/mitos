@@ -10,9 +10,6 @@ Review the draft before the PR opens, while a fix still costs no CI run, no paid
 round. Most minor findings on this repository's PRs could be seen in the PR's own diff before it
 opened: doc drift, a new guard that no test pins, a leftover name, a scope list left open.
 
-These reviews are inputs, not verdicts. No verdict line and no Provenance record event comes from
-them, and the verifier at the reported head still runs (the **kitimark-mode** skill, `kitimark-mode/references/verdicts.md`, Verdicts).
-
 To use the **name** skill, read its `SKILL.md` (`.agents/skills/<name>/SKILL.md`) and follow it.
 
 ## Inputs
@@ -91,7 +88,7 @@ Code, Codex, Cursor or another, fills it in this form:
 ```markdown
 ## Local review
 
-Self-reported by the builder. It is an input to a verdict, not a verdict.
+Self-reported by the builder.
 
 - head: <short SHA of the commit the reviewers read>
 - host: <host>, <the builder's model>
@@ -122,8 +119,7 @@ Self-reported by the builder. It is an input to a verdict, not a verdict.
   `79 ok, 0 failed`. A `pre-pr-check.sh` finding that step 1 fixed goes here, with its commit.
 
 The section is self-reported: it says what the builder ran and saw, and nothing checks it against
-the runs. It does not replace a verifier's verdict. No verdict line and no Provenance record event
-comes from it, and the verifier at the reported head still runs. The `review` kind of
+the runs. The `review` kind of
 `pre-pr-check.sh` reads only its form: the section, a `head:` line that names an ancestor of
 `HEAD`, and the four lens lines, none of whose values starts with a placeholder: `<`, `not run`,
 `pending`, `tbd` or `todo`.

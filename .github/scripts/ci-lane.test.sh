@@ -29,7 +29,6 @@ build|standalone_gate
 build|pack_tree
 core|.github/scripts/land-protection.test.sh
 core|.github/scripts/land-retirement.test.sh
-core|.github/scripts/record-write.test.sh
 core|.github/scripts/app-token.test.sh
 core|.github/scripts/accept-plugins.test.sh
 core|.github/scripts/nightly-baseline.test.sh
@@ -59,8 +58,7 @@ glue_pinned=$(cat <<'GLUE'
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-targets=(mitos-gate mitos-lint-test mitos-ordinary-test
-  +MitosGate.OwnerReview.Fixtures +MitosGate.ReviewAdmission.Fixtures +MitosGate.Land.Fifo.Fixtures)
+targets=(mitos-gate mitos-lint-test +MitosGate.Land.Fifo.Fixtures)
 gate_test_shards=3
 cheat_shards=3
 lanes() { printf '%s\n' core eval gate-tests-{0..2} cheat-shard-{0..2} accept; }
