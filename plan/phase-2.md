@@ -306,7 +306,6 @@ each row waits for.
 |---|---|---|---|
 | P2-013 | PR 2. First Lean module: `Watch/Voice.lean` (who spoke in a post; pr-state's unanswered rule, land's classes plus #501), the three post readers in `Watch/Observe.lean`, `Epoch` and `ofIso?` in `Watch/Time.lean`, and `mitos-gate watch unanswered`; the 8 Voice statements and the `posts-336` fixtures. Starts with the Architect's upgrade of its slice to build depth (owner-gated: `gate/`, `docs/process.md`) | gate | [#562](https://github.com/kitimark/mitos/issues/562) |
 | P2-014 | PR 3. `pr-state.sh` asks `mitos-gate watch unanswered` for its unanswered column and fails closed with `?`; its fixtures re-authored with the app key as the live API gives it. Waits for P2-013, P2-025 and PR 3a (owner-gated: `.claude/`) | tooling | [#563](https://github.com/kitimark/mitos/issues/563) |
-| P2-015 | PR 3c, required (owner question 8b: yes). Land's merge admission takes Voice's typed rule: a place field on `Snapshot.Post`, set by `posts` and by every constructor, so `SpeaksAsLandUnlessTyped` and `AnswersAsLandUnlessTyped` become equalities. Waits for P2-013 (owner-gated: `gate/`) | gate | [#564](https://github.com/kitimark/mitos/issues/564) |
 | P2-016 | PR 4. `Watch/Time.lean` (`isoChars`, `ofHttpDate?`, IsoReadsBack), `Watch/Route.lean`, the rest of the readers and `Plan.heads` in `Watch/Observe.lean`, the pure `Date` header framing in `Watch/Gh.lean`; the test-only `watch read`; one live read of each route with `gate/watch-fetch.sh`. Waits for P2-013 (owner-gated: `gate/`) | gate | [#565](https://github.com/kitimark/mitos/issues/565) |
 | P2-017 | PR 5. `Watch/KeyMap.lean` and `Watch/View.lean`: the level view, the checks, `ci` health and its alarms; 19 statements. Waits for P2-016 (owner-gated: `gate/`) | gate | [#566](https://github.com/kitimark/mitos/issues/566) |
 | P2-018 | PR 6. `Watch/Feed.lean` and `Watch/Shared.lean`: posts and closes keyed by GitHub's time, the cursor, one poll's step and head ages; the test-only `watch replay` and the `history-84` fixture; 24 statements. Waits for P2-017 (owner-gated: `gate/`) | gate | [#567](https://github.com/kitimark/mitos/issues/567) |
@@ -330,10 +329,10 @@ PR 3b, after PR 3a, the `pr-state.sh` hang on a stdin pipe that never closes
 P2-013 starts once this plan merges. The owner answered questions 1 and 8a of
 `tasks/502-watch/DESIGN.md` (part A) on 27 November, so it merges as it is, and that merge accepts
 the root's defaults in part B. The
-Lean rows (P2-013 and P2-015 to P2-022) are at contract depth: the sketch was never type-checked.
+Lean rows (P2-013 and P2-016 to P2-022) are at contract depth: the sketch was never type-checked.
 Before each one's PR owner starts, the Architect type-checks its slice, writes the stub bodies its
 statements are stated over and upgrades its task file to build depth. P2-016 to P2-023 run in
 series after P2-013. P2-024 and P2-025 follow P2-023. P2-014 follows P2-013, P2-025 and PR 3a.
-P2-015 follows P2-013. P2-026 follows P2-025, and P2-027 follows P2-026's A/B
+P2-026 follows P2-025, and P2-027 follows P2-026's A/B
 pass. P2-028 and P2-029 come last. A row that touches `gate/` or `.github/` is trust-critical: it
 needs an `opus` verifier at `xhigh` or above, and the owner merges it.

@@ -427,8 +427,8 @@ its cell names it, and then the owner merges. "Shared files" orders a path that 
    `gate/MitosGate/Workflow/LandPins.lean`, which no other row owns. P3-003 and P3-005 add cases
    to `gate/Main.lean`, beside the `watch` arm that P2-013 added, and ML-C8a (the `libraries`
    verbs), ML-C8b and ML-C8d edit `gate/Main.lean` after them. The
-   open Watch rows that edit `gate/` (P2-015 to P2-022) write `gate/MitosGate/Watch/`,
-   `gate/MitosGate/Snapshot/` and `WatchCli.lean` and no `Main.lean` case, and #595 step 6 also
+   open Watch rows that edit `gate/` (P2-016 to P2-022) write `gate/MitosGate/Watch/`
+   and `WatchCli.lean` and no `Main.lean` case, and #595 step 6 also
    edits `gate/`. A row that resolves a conflict there lists the
    file, and its verifier reads the resolution against both sides.
 5. **`eval/score/Score.lean` and `docs/process.md`.** P3-002 edits the `reads` calls, the lock
