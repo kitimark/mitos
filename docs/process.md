@@ -118,39 +118,17 @@ Plan-time designs).
 | Orchestrator | agent, the session the owner talks to | task choice, agent briefs, merges of verified PRs, catch-ups on GitHub (§4) | any repository file, which it hands to other agents |
 | Planner | agent | task files; draft statements, submitted as a spec PR | proofs, gate, eval |
 | Builder | agent (a few in parallel) | code and proofs inside the task's `touches` | statements, lock files, `gate/`, `eval/`, models, an outside agent's PR branch. The PRs of P2-001a and P2-001b carried statements, `statements.lock` and `eval/` files under the exception above ("Two PRs per feature") |
-| Implementor | outside agent (Codex, Cursor or another) building a task's issue | code and proofs inside the task's `touches`, its own PR's branch and body, replies on its PR's review threads, its author claim comment through its own app after each push (§4), the task file, the run log, and its PR's one `follow-up` issue with that label (`pre-pr-review`) | the Provenance record issue (#586); a milestone description; a verdict on its own PR; the owner's assignment on any item; labels |
+| Implementor | outside agent (Codex, Cursor or another) building a task's issue | code and proofs inside the task's `touches`, its own PR's branch and body, replies on its PR's review threads, the task file, the run log, and its PR's one `follow-up` issue with that label (`pre-pr-review`) | a milestone description; the owner's assignment on any item; labels |
 | Red team | agent | new cases in `eval/cheats/`, counterexamples | anything merged into trusted code |
-| Verifier | agent that did not write the PR and qualifies under the Verdicts rules below | a pass or fail verdict on one PR head | the code it checks |
+| Verifier | agent that did not write the PR, spawned only when the orchestrator judges a second look useful | findings on one PR head, each blocking or minor | the code it checks |
 | Evaluator | CI and nightly job | scorecards, logs | — |
 | Reviewer | agent, advisory only | PR comments, on code with comments stripped | approvals |
 
 Agents pick tasks, open PRs and merge implementation PRs on their own once CI is green on the
-PR's head and a verifier has passed its change. A standing PASS must come from a different giver.
-The other-family requirement accepts a recognized Claude model from a different family, including
-Sonnet on an Opus author's work. This route does not consult effort. When the author reports a
-Claude model, a known OpenAI GPT model with known actual effort can also supply that PASS.
-Each recognized exact OpenAI GPT model ID is its own family. A different known GPT model
-with known actual effort can supply the other-family PASS for a known GPT author.
-
-Trust-critical work also needs a top-tier PASS at actual effort `xhigh` or `max`. An independent
-Claude Opus can supply it even for an Opus author. A GPT verifier must qualify for the
-other-family model rule and appear on the top-tier list in `gate/MitosGate/ModelIdentity.lean`.
-The sole entry is `gpt-6.2-astra`. The owner merges each addition. A qualifying Astra PASS can
-meet both requirements for a Claude or Sol author. With Astra as the author, Opus supplies
-the critical witness. Separate verdicts can also qualify, including a Sonnet or GPT PASS
-and a top-tier Opus PASS on an Opus author's work.
-
-The independent Claude root can classify a change as wording-only for a known author model.
-The classifier's model and effort are immaterial to that classification. An outside author
-permitted to omit the model still needs a Claude PASS from another giver and provider, with a
-qualifying Opus PASS for critical work. A standing FAIL or HOLD blocks either route. Agents
-self-report model and effort on a shared account. A record of who posted cannot attest which
-model ran. Unknowns never supply a required fact. See
-`.claude/skills/kitimark-mode/references/verdicts.md`. For every author, a later head keeps the
-verdict only when main's `mitos-gate carry` exits 0 under those rules. Every push since the
-verified head must form a connected chain of force-pushes by `mitos-pr-updater[bot]` to the
-current head, and the content ids must match. An owner's push stops carry even with the same patch id.
-Which agent does what, on which model and effort, and what
+PR's head: `gate` and every other required check. No verdict, PASS, reviewer of a given model or
+effort, or claim of which model wrote the code is required. The orchestrator may spawn a verifier
+when it judges a second look useful, and nothing waits on it. The machine checks in What runs
+where stay as they are. Which agent does what, on which model and effort, and what
 stays with the owner (spec approval, trust infrastructure, plans) are listed in
 `.claude/skills/kitimark-mode/SKILL.md`, which `CLAUDE.md` loads in every session.
 
@@ -219,7 +197,7 @@ there.
   writes `none` and the reason. `.claude/scripts/plan-tasks.test.sh` fails a top-level task file,
   new or edited since the merge base with `origin/main` (any one when there is no merge base),
   whose `touches:` field names a `.lean` path and whose Design block has no filled `library:`
-  line, unless it says `Design: n/a (<reason>)`. The verifier checks the field against the diff
+  line, unless it says `Design: n/a (<reason>)`. Reviewers check the field against the diff
   (`.claude/skills/kitimark-mode/SKILL.md`, Rounds). No check decides "the library has this".
 - **Narrowest module.** Import the module that declares the name, or the narrowest one the file's
   layer may import that reaches it, not a parent such as `Mathlib`. An import brings its whole
@@ -300,17 +278,13 @@ field's default value.
 | `pr-state.sh`, `watch-github.sh` and the files they source run `gh` only as `gh api` in their wrappers, and never name GraphQL | `.claude/scripts/gh-api-rest.test.sh` | ✓ | ✓ | | yes |
 | Neutral skill tree matches the roster, and the root `AGENTS.md` stays a short pointer (§5) | `python3 .agents/scripts/agents-skills.py check` | ✓ | ✓ | | yes |
 | `hook-state.sh` and every `.claude/scripts/lib/*.sh` name bash with a shebang, and `shellcheck -x` follows the scripts that source them | `.claude/scripts/sourced-bash.test.sh` | ✓ | ✓ | | yes |
-| `main-tool.sh` finds and builds main's tool in a checkout inside the git directory, builds only when a tool input changed, and `ensure` waits out another caller's build | `.claude/scripts/main-tool.test.sh` | ✓ | | | no |
-| `carry.sh` asks `mitos-gate carry` of main's tool whether a commit covers a PR's head, and `bot-review.sh` reads `reviewed … (carried from <sha>)` only when it does | `.claude/scripts/carry.test.sh`, `.claude/scripts/bot-review.test.sh` | ✓ | | | no |
+| `bot-review.sh` reads CodeRabbit's state at a PR's head (reviewed, paused, behind, refused or pending) and posts at most one review request | `.claude/scripts/bot-review.test.sh` | ✓ | | | no |
 | The owner-command queue reads ordinary, protected and spec PRs. It orders visible fresh `/land` requests before limiting output, handles `/hold` and checks the current source head and the required CI result. It runs read-only. [Operator guide](../README.md#inspect-the-open-land-queue) | `bash gate/land-view-test.sh` | ✓ | ✓ | | yes |
 | Hosted owner command rebases the source and submits a normal protected merge | `bash gate/land-command-test.sh` | ✓ | ✓ | | yes |
 | Offline Land worker replays the FIFO front under an exact source lease against the observed main and checks the tested candidate at simulated submission | `bash gate/land-worker-test.sh` | ✓ | ✓ | | yes |
-| The standalone protected snapshot checks the matching run, job, head and attempt. It distinguishes an unfinished run, a confirmed user cancellation before attempt three, a timeout, and a failed or unreadable run. The historical model consumes these classifications offline. | `bash gate/snapshot-test.sh` | ✓ | ✓ | | yes |
 | The numeric Land command rejects the former write inputs. The legacy hosted writer and reporting entry points are retired. | `.github/scripts/land-retirement.test.sh` | ✓ | ✓ | | yes |
 | `usage-sum.sh` counts each message id once per journal and sums calls, input, output, cache-read and cache-creation tokens per file, per workflow run and in total | `.claude/scripts/usage-sum.test.sh` | ✓ | | | no |
 | `mitos-gate watch unanswered` lists the owner's unanswered words per thread as land classifies posts, with a typed issue comment as words even with a footer; it refuses an owner item it cannot read; and the Watch audit finds a theorem for every statement | `bash gate/watch-test.sh` | when touching `gate/MitosGate/Watch*` or `gate/watch-*` | ✓ | | yes |
-| Witness CLI, creation snapshot and recovery, the status writer's display fields, credential, replay and 900-row bound against a local REST fixture | `.github/scripts/record-write.test.sh` | ✓ | ✓ | | yes |
-| PR-local review comparison, publication, admission, capture and receipt readback across activity, status and comment pages, including adverse retention and compiled owner-binding fixtures | `gate/review-evidence-test.sh` | ✓ | ✓ | | yes |
 | Every `plan/phase-N.md` row that links an issue has a `tasks/<id>-*.md` or `tasks/<id>.md` with a Design block or `Design: n/a (<reason>)`, unless `.claude/scripts/plan-tasks.pending` lists it; a listed row with a valid file fails, and so does an id added to the list since the merge base with `origin/main` (not checked in the PR that adds the list, where the base has none), so the list only shrinks; and a top-level task file added or changed since that merge base, or every task file when there is none, whose `touches:` field names a `.lean` file has a filled `library:` line in its Design block, unless it says `Design: n/a (<reason>)` (see Libraries) | `.claude/scripts/plan-tasks.test.sh` | ✓ | ✓ | | yes |
 | `pre-pr-check.sh`, the advisory check a builder runs on its committed head before it opens a PR, reports each of its seven kinds on a replayed past finding and stays quiet on the near miss: `stale-name` (#173, #175), `untested-script` (#54), `mirror` (#717), `body` (#289), `run-log`, `touches` and `review` (the one-line local review form that the `## Local review` section replaced). CI runs this test, not the check, and the check gates no merge | `.claude/scripts/pre-pr-check.test.sh` | ✓ | ✓ | | yes |
 | Core: no `sorry`, standard axioms only | `cd core && lake check` | ✓ | ✓ | ✓ | yes |
@@ -656,8 +630,8 @@ which `nightly.yml` writes to the run summary and uploads as the `scorecard` art
 The owner catches up on GitHub, not in a chat session:
 
 - **A catch-up comment on the item.** When something changes for the owner on an issue or a PR,
-  the orchestrator writes it in a comment there: what needs the owner, and a PR's head, `gate`
-  result and verdict. A PR that merged gets a merged line with its verdict, in a comment on it.
+  the orchestrator writes it in a comment there: what needs the owner, and a PR's head and `gate`
+  result. A PR that merged gets a merged line in a comment on it.
   What comes next and the open follow-ups are in the milestones.
 - **Assigned to the owner** means it needs the owner (`is:open assignee:kitimark`). Agents act
   through the owner's account, and GitHub does not notify a user of their own actions, so
@@ -666,20 +640,11 @@ The owner catches up on GitHub, not in a chat session:
   or a bot makes gets no ping. Never label a PR to show the owner its state. A label is not a
   status flag: any label change still starts `gate`, which reads the labels live and does not
   rerun the corpus.
-- **Only the orchestrator writes verdict lines, the Provenance record issue (#586) and the
-  milestone descriptions, and assigns the owner.** An implementor (§2) reports its head and
-  evidence in its PR body or a PR comment, and the orchestrator assigns the owner once the PR
-  waits on them, after its verdict (#441). A check an implementor runs with its own model is an
-  input to a verdict, not a verdict. The PR-state hook reads that issue for protected PRs. Ordinary PRs use PR-local receipt and owner evidence. A missing authenticated
-  creation-time review history holds the PR, even with a green gate or a legacy PASS. An
-  implementor's own PASS, written where `pr-state.sh` read verdicts then, printed a merge command
-  before any verifier had passed that head (#327).
-- **A protected outside PR's author is its app's claim.** On the protected route the record names
-  no author for a PR that an outside agent's app opened. Once that PR is open, and after each later push, the implementor
-  posts one new claim comment through its own app, and the gate reads the author from it. The
-  format and the hold reasons are in `.claude/skills/kitimark-mode/references/verdicts.md`,
-  Outside authors. No Claude agent pushes onto an outside agent's branch. Claude work on that task goes
-  in a new PR that the `claude` app opens (#510).
+- **Only the orchestrator writes the milestone descriptions and assigns the owner.** An
+  implementor (§2) reports its head and evidence in its PR body or a PR comment, and the
+  orchestrator assigns the owner once the PR waits on them (#441).
+- **No Claude agent pushes onto an outside agent's branch.** Claude work on that task goes in a
+  new PR that the `claude` app opens (#510).
 - **Local review before the PR opens.** Before a PR opens, its builder runs the
   `pre-pr-review` skill on the committed head and the draft body:
   `.claude/scripts/pre-pr-check.sh`, then the drift, pin and scope reviewers and Comment Sicko.
@@ -692,14 +657,11 @@ The owner catches up on GitHub, not in a chat session:
   conflict resolution, the builder runs the drift lens again on the delta and on the body before
   it reports that head. A rebase with no conflict and no body edit other than the `head:` line
   needs only the body check (the skill's Later rounds). A host with no subagent tool applies each
-  lens itself, as the skill says. The section is self-reported, and these reviews are inputs, not
-  verdicts: nothing from them goes into the Provenance record issue, and a verifier still checks
-  the head.
+  lens itself, as the skill says. The section is self-reported.
 - **`/no-comments` before a hand-over.** A PR whose diff adds comments goes to the owner only
   after the orchestrator's `/no-comments` pass over its head and the push of what the pass
-  accepts, even after the local review above. A verifier then gives a verdict at that cleaned
-  head. A wording-only change still gets the pass; only an author with a known reported model may
-  skip the verifier. The catch-up names the pass and its result, or says "no-comments: no new
+  accepts, even after the local review above. A wording-only change still gets the pass. The
+  catch-up names the pass and its result, or says "no-comments: no new
   comments".
 - **CodeRabbit before a hand-over.** A PR goes to the owner only once
   `.claude/scripts/bot-review.sh` reads `reviewed` at its head and its PR owner has answered that

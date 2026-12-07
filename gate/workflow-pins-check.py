@@ -141,14 +141,6 @@ with tempfile.TemporaryDirectory(prefix='workflow-pins-') as scratch:
         case(earlier_name, file, lambda s: change(s,
              '      - name: Mint',
              '      - run: echo "INPUT_PERMISSION_ADMINISTRATION=write" >> "$GITHUB_ENV"\n      - name: Mint'), step_reason)
-    for name, original, changed in [
-            ('producer-ref', '?ref=$GITHUB_WORKFLOW_SHA', '?ref=main'),
-            ('signer-pin', 'actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6', 'actions/attest@v4'),
-            ('subject', 'subject-path: ${{ runner.temp }}/opening.json', 'subject-path: other.json'),
-            ('bundle', 'test -s "$BUNDLE_PATH"', 'true'),
-            ('permission', '      attestations: write', '      attestations: read'),
-            ('permission-scope', 'permissions: {}', 'permissions:\n  id-token: write')]:
-        case('opening-' + name, 'record.yml', lambda s, a=original, b=changed: change(s, a, b), 'mint.record')
     for name, before, after in [
         ('scope', 'permission-contents: write', 'permission-contents: write\n          permission-workflows: write'),
         ('repository', 'permission-contents: write', 'permission-contents: write\n          owner: kitimark'),
@@ -406,7 +398,7 @@ with tempfile.TemporaryDirectory(prefix='workflow-pins-') as scratch:
          f'name: "##[error]data $(touch {sentinel})"'))
     assert not sentinel.exists(), 'workflow scalar executed'
 
-    for name in ['land-command.yml', 'land-protection.yml', 'ci.yml', 'update-prs.yml', 'record.yml', 'owner-ping.yml', 'nightly.yml']:
+    for name in ['land-command.yml', 'land-protection.yml', 'ci.yml', 'update-prs.yml', 'owner-ping.yml', 'nightly.yml']:
         folder = scratch / ('missing-' + name)
         shutil.copytree(SOURCE, folder / '.github/workflows')
         (folder / '.github/workflows' / name).unlink()

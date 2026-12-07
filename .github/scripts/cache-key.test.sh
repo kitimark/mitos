@@ -145,7 +145,7 @@ mutate second-save .github/workflows/nightly.yml '      - uses: ./.github/action
   $'      - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830\n      - uses: ./.github/actions/setup'
 mutate second-restore .github/workflows/nightly.yml '      - uses: ./.github/actions/setup' \
   $'      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830\n      - uses: ./.github/actions/setup'
-mutate record-reads-tree .github/workflows/record.yml '      - uses: ./.github/actions/setup' \
+mutate nightly-reads-tree .github/workflows/nightly.yml '      - uses: ./.github/actions/setup' \
   $'      - uses: actions/download-artifact@v4\n        with:\n          name: lake-tree\n      - uses: ./.github/actions/setup'
 mutate key-one-file "$act" "hashFiles('**/lean-toolchain', '**/lake-manifest.json')" "hashFiles('lean-toolchain')"
 mutate key-after-unpack "$act" $'    - name: Drop restored cheat and mutant logs\n' \

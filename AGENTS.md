@@ -9,23 +9,19 @@ Read and follow both rule files. When reviewing a PR, read them and their refere
 - `.agents/skills/kitimark-mode/SKILL.md` names the files in `references/` for your role.
 - `docs/process.md` covers the loops, checks, acceptance gate and run log.
 
-## When you verify a PR
+## When you review a PR
 
-Never verify your own PR. A GPT PASS on GPT work needs a different known exact model ID,
-another giver and known actual effort. See kitimark-mode's `references/verdicts.md` for tier rules.
-Find the head's latest CI run whose `prove` job ran. Read its `cheat-logs` artifact only if the corpus step passed.
-Report the evidence to the root for its PR comment. Use the form
-`PASS <verifier-model>-<effort> at <short-head>, author <author-model>` (use `FAIL` for a failure).
-Give the exact model ID and effort that actually ran. Report either as unknown if unavailable.
-Only the root writes the verdict line and the Provenance record.
+A PR is ready when CI is green at its head. No verdict or PASS is required. Never review your own
+PR. Find the head's latest CI run whose `prove` job ran. Read its `cheat-logs` artifact only if the
+corpus step passed. Report each finding to the root, marked blocking or minor (kitimark-mode's
+Rounds and Ready to merge).
 
 ## When you build a task
 
 You are an Implementor (`docs/process.md`, section 2, Roles). You write code and proofs inside
 the task's `touches`, your own PR's branch and body, replies on its review threads, the task
-file, the run log, and your PR's one `follow-up` issue with that label. You never write the
-Provenance record issue (#586), a milestone description, a verdict on your own PR, the owner's
-assignment on any item, or any other label. The owner keeps the paths that kitimark-mode lists
+file, the run log, and your PR's one `follow-up` issue with that label. You never write a
+milestone description, the owner's assignment on any item, or any other label. The owner keeps the paths that kitimark-mode lists
 under "What stays with the user", this file among them.
 
 Run the `pre-pr-review` skill (`.agents/skills/pre-pr-review/SKILL.md`) on your committed head

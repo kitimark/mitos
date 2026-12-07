@@ -1,9 +1,6 @@
-import MitosGate.Land
 import MitosGate.Speech.Syntax
 
 namespace MitosGate.Shadow
-
-open Land
 
 structure Stamp where
   digits : Speech.Stamp
@@ -27,47 +24,6 @@ def Stamp.seconds (t : Stamp) : Nat :=
   let part (k : Nat) := t.digits / 10 ^ k % 100
   days (t.digits / 10 ^ 10) (part 8) (part 6) * 86400 + part 4 * 3600 + part 2 * 60 +
     t.digits % 100
-
-inductive Trigger
-  | mainMoved
-  | gateDone (head : Sha) (conclusion : String)
-  | comment (pr : Pr) (id : Nat)
-  | dispatch
-  deriving DecidableEq
-
-structure Cost where
-  setup : Nat
-  fetch : Nat
-  snapshot : Nat
-  decide : Nat
-  reads : Nat
-
-structure TreeOf where
-  commit : Sha
-  tree : Sha
-
-structure Record where
-  run : Nat
-  trigger : Trigger
-  read : Stamp
-  main : Option Sha
-  tool : Sha
-  cost : Cost
-  prs : List Obs
-  trees : List TreeOf
-
-inductive Summary
-  | silent
-  | spoke
-  deriving DecidableEq
-
-structure Merge where
-  pr : Pr
-  time : Stamp
-  before : Option Sha
-  head : Sha
-  tree : Option Sha
-  summary : Summary
 
 namespace Fixture
 

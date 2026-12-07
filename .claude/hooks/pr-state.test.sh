@@ -502,10 +502,10 @@ reject "no hook input: no freshness" "Rule"
 ups=${ups/s1/s2}
 C=cccccccccccccccccccccccccccccccccccccccc
 echo "{\"commit\":{\"sha\":\"$C\"}}" >"$work/main.json"
-echo '{"files":[{"filename":"src/a.lean"},{"filename":".claude/hooks/pr-state.sh"},{"filename":".claude/skills/kitimark-mode/references/verdicts.md"},{"filename":"CLAUDE.md"}]}' >"$work/compare.json"
+echo '{"files":[{"filename":"src/a.lean"},{"filename":".claude/hooks/pr-state.sh"},{"filename":".claude/skills/kitimark-mode/references/pr-owner.md"},{"filename":"CLAUDE.md"}]}' >"$work/compare.json"
 : >"$work/calls"
 proj=$fr HOOK_INPUT=$ups run ok
-expect "freshness from the compare route" "Rule files changed on main since this session loaded its rules at ${A:0:7}: .claude/hooks/pr-state.sh, .claude/skills/kitimark-mode/references/verdicts.md, CLAUDE.md. Read these"
+expect "freshness from the compare route" "Rule files changed on main since this session loaded its rules at ${A:0:7}: .claude/hooks/pr-state.sh, .claude/skills/kitimark-mode/references/pr-owner.md, CLAUDE.md. Read these"
 if grep -qxF "api repos/acme/widgets/compare/$A...$C" "$work/calls"; then pass "the compare route names both commits"; else fail "compare route: $(grep compare "$work/calls")"; fi
 rm -f "$work/compare.json"
 proj=$fr HOOK_INPUT=$ups run ok

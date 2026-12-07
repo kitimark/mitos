@@ -6,8 +6,8 @@ the opening of `SKILL.md`). A section named without a file is in this file or in
 - PRs that build on each other form a GitHub stack, not a base-branch chain retargeted by hand.
   A chain that exists anyway, such as #73 on #62's branch, gets no rebase and no `needs-rebase`
   label, because the updater handles only PRs based on `main`. When its base merges, the root
-  gives it to a PR owner, except an outside agent's PR, which goes back to that agent (`references/verdicts.md`, Verdicts,
-  Claude never pushes onto an outside branch). The owner retargets it to `main`. Then the owner
+  gives it to a PR owner, except an outside agent's PR, which goes back to that agent (`references/pr-owner.md`,
+  Outside branches). The owner retargets it to `main`. Then the owner
   rebases and pushes it the way the next bullet does for a stack's bottom branch. So the push
   starts `gate` against `main`, and the pinned lease refuses the push if the updater pushed in
   between. Its old base is
@@ -45,8 +45,8 @@ the opening of `SKILL.md`). A section named without a file is in this file or in
   so its leases are not the noted tips. Also, gh-stack v0.0.8 does not push atomically. The
   **Rebase stack** button does this on the server, but only in the browser. The REST API has no
   route that rebases a stack.
-- Merge a stack bottom-up, one PR at a time. Each PR needs its own verdict and green `gate` at its
-  head before its turn, as for any PR.
+- Merge a stack bottom-up, one PR at a time. Each PR needs its own green `gate` at its head before
+  its turn, as for any PR.
 - An agent merges a stacked PR with the asynchronous endpoint, because the legacy `/merge` route
   cannot merge a stack. The command is `gh api -X PUT repos/{owner}/{repo}/pulls/<pr>/merge-async
   -H "X-GitHub-Api-Version: 2026-03-10" -f merge_method=rebase -f merge_action=direct_merge
@@ -62,5 +62,5 @@ the opening of `SKILL.md`). A section named without a file is in this file or in
   means only that a merge queue took the PR. Read the PR back and check for `merged` before you
   call it landed.
 - Never merge a mid-stack PR to land the ones below it. Merging a stacked PR merges every open PR
-  below it too, whether or not they have a verdict. So a PR above one that waits for the user (a
+  below it too, whether or not they are ready. So a PR above one that waits for the user (a
   label or a merge) waits as well.

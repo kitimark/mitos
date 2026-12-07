@@ -4,7 +4,6 @@ set -u
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
 script=$root/.github/scripts/land-protection.sh
-fetch=$root/gate/snapshot-fetch.sh
 command -v jq >/dev/null 2>&1 || { echo "FAIL jq is not installed"; exit 1; }
 (cd "$root" && lake build mitos-gate >/dev/null) || { echo "FAIL lake build mitos-gate"; exit 1; }
 real=$root/.lake/build/bin/mitos-gate
@@ -121,13 +120,6 @@ fi
   || note "the gh call has a write flag"
 ! grep -nwE 'curl|wget|git' "$script" | grep -v '^[0-9]*:#' || note "land-protection.sh names curl, wget or git"
 finish the-reader-reads-only-the-one-route
-
-start
-for pin in 'land-protection-$id-$attempt' 'unzip -p "$s/artifact.zip" read.json' \
-  'actions/workflows/land-protection.yml/runs?branch=main' '.path == ".github/workflows/land-protection.yml"'; do
-  grep -qF -- "$pin" "$fetch" || note "snapshot-fetch.sh does not read this workflow's artifact: no [$pin]"
-done
-finish the-snapshot-reader-uses-the-protection-artifact
 
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]
