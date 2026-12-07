@@ -110,13 +110,13 @@ flags of `namespaced` (`gate/MitosGate/CheatsRun.lean:93-95`) for the outer step
 runner; `examples/acme` and ToyRequire for the end-to-end probe; the axiom scan of
 `gate/MitosGate/CheatsRun.lean`.
 
-mathlib: neither Mathlib nor Batteries is in the gate import allowlist. The two proofs use Init from Lean v4.36.0.
-
-library: `gate/` may import Init, Std, Lean and MitosGate only (`gateImports`,
-  `gate/MitosGate/Imports.lean:17`; the reason is the `gate/` row at `plan/phase-3.md:206`: new
-  gate code is mostly IO, and a theorem Mathlib would prove waits for #595 step 6, with `#guard`
-  cases until then and no hand proof). So neither touched Lean file imports Mathlib or Batteries,
-  and no name of theirs is cited. The design used Lean v4.35.0. The implementation uses the current v4.36.0 pin.
+library: `gate/` allows Init, Std, Batteries, Mathlib, Lean and MitosGate since #909
+  (`Imports.Layer.gate.allowed` in `gate/MitosGate/Imports.lean`; the gate links Mathlib, ruling C,
+  and the `gate/` row of the plan's import table gives the reason). The delivered files use Init
+  only, because no Batteries or Mathlib name has what they need. A new gate theorem that a library
+  proves uses the library and gets no hand proof (ruling D). So neither touched Lean file imports
+  Mathlib or Batteries, and no name of theirs is cited. The design used Lean v4.35.0. The
+  implementation uses the current v4.36.0 pin.
   - `gate/MitosGate/Sandbox.lean` (new) imports `Lean.CoreM` (`CoreM`, `Lean/CoreM.lean:270`)
     and `Lean.Util.CollectAxioms` (`collectAxioms`, `Lean/Util/CollectAxioms.lean:149`) for the
     axiom scan, as `CheatsRun.lean` does, and `MitosGate.Util` for `ciLine` (`:286`). From the

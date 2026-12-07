@@ -175,22 +175,38 @@ enforces it. `main` is protected: changes arrive by pull request with the `gate`
 
 ### Libraries
 
-Mathlib by default, in every layer, the gate included. Every agent that writes Lean uses the
-pinned Mathlib and Batteries wherever they have the definition or the theorem and the file's layer
-may import them, and does not hand-write one they have. A library makes a proof shorter, not more
-trusted. Its tactics run while a file elaborates, and the kernel still checks every proof term
-they produce. For the core, `cd core && lake check` and `lake comparator --paranoid` replay those
-proofs as before.
+Proved libraries by default, in every layer, the gate included. The owner, 7 Dec 2026: "I'd like to
+make this mitos project trust the mathlib prove more than we writing the all handwritten prove."
+and "And i'd like to consider to use lib that they already prove for re-using them for prove in
+this project likes mathlib, batteries, cslib, l4yaml and another related prove." Every agent that
+writes Lean uses the definition or the lemma of a pinned proved library, `Init`, `Std`, Mathlib,
+Batteries, or the vendored L4YAML in the seam, wherever the file's layer may import it, and does
+not prove that fact again. A library makes a proof shorter, not more trusted. Its tactics run
+while a file elaborates, and the kernel still checks every proof term they produce. For the core,
+`cd core && lake check` and `lake comparator --paranoid` replay those proofs as before. A library
+lemma used in the core must rest only on the axioms that `core/comparator.json` permits
+(`propext`, `Quot.sound`, `Classical.choice`), so a lemma that needs `native_decide` is not used
+there.
 
+- **Hand proofs need a reason.** Prove a fact by hand only when no pinned library states it, or
+  when the file's layer may not import the library that does. The task file's `library:` line
+  gives the reason (see Refactor first for the line and its check).
 - **What a file may import** under `core/` and `gate/` is the table in
   `gate/MitosGate/Imports.lean`, and `lake exe mitos-gate imports` checks every Lean file there
   against it. Run `lake exe mitos-gate imports --policy` to see the table. Prose names the table without restating it. The default is open: a layer takes
   the libraries unless the table closes it, with the reason beside it. The rows of #595 open each
   layer that is closed today with no written reason, or write its reason.
-- **A pin move changes the judge.** The gate links the libraries it imports.
+- **A pin move changes the judge.** The gate links the libraries it imports, Mathlib since #909.
   A PR that moves `lean-toolchain`, `core/lakefile.toml`, or the root or core
   `lake-manifest.json` needs `spec-approved`. As on any PR, the cheat corpus
   must reject every case at the gate its `expect` names.
+- **A new library is a trust change.** Adding a library, such as CSLib, or more of upstream
+  L4YAML, is an owner-merged PR. A new `[[require]]` goes in `core/lakefile.toml` and changes
+  both `lake-manifest.json` files, so it needs `spec-approved`, as the pin-move bullet says. It
+  also adds a root to `packageRoots` in `gate/MitosGate/Imports.lean`. By the table's rule that
+  opens every open layer to it, and the gate links it. A vendored addition changes `gate/vendor/`
+  and its `MANIFEST`, which `.github/scripts/vendor-provenance.sh` checks. Until such a PR merges,
+  a brief uses no lemma from that library.
 - **Refactor first.** When a task touches Lean source where a library has the definition or the
   theorem, the refactor to the library is its own PR, and it lands before the task's new code and
   proofs. The Architect lists those sites in the task file's `library:` field at plan time, with
@@ -211,7 +227,8 @@ proofs as before.
   check to the pinned list relation.
   `MitosGate.Base.Text.isPrefix_iff` shows the same pattern against Lean core instead: it states
   `isPrefix` as `List.IsPrefix`, which is in `Init`, in the Base layer that the table closes to
-  the libraries.
+  the libraries. The refactor list #912 may replace either example, and the PR that does updates
+  this bullet.
 - **One pin.** Mathlib's rev is set once, in `core/lakefile.toml`. Every other workspace reaches
   Mathlib and Batteries through a path requirement on `mitos-core`, directly or through
   `examples/acme`, and all of them share `core/.lake/packages`.
