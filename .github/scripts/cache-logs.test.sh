@@ -1,10 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [ $# -eq 0 ]; then
-  printf 'Cache-log workflow checks run after the build in gate/cache-logs-test.sh\n'
-  exit 0
-fi
 [ $# -eq 3 ] || { printf 'usage: %s <workflow> <job> <cleanup-script>\n' "$0" >&2; exit 2; }
 workflow=$1 job=$2 cleanup=$3
 work=$(mktemp -d)

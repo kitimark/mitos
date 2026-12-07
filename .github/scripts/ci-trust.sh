@@ -122,8 +122,9 @@ poll_label_run() {
         found=pending
         break
       fi
-      cst=$(tsv_field "$jobs" checks 2)
-      cco=$(tsv_field "$jobs" checks 3)
+      # build carries the event rule: skipped means a label run, which proves nothing.
+      cst=$(tsv_field "$jobs" build 2)
+      cco=$(tsv_field "$jobs" build 3)
       if [ "$cst" = completed ] && [ "$cco" = skipped ]; then
         continue
       fi

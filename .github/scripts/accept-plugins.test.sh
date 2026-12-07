@@ -81,9 +81,10 @@ fresh; run env; expect 2 "A9 an unknown mode is a usage error" "usage:"
 if grep -qE '^[[:space:]]*(declare[[:space:]]+-a[[:space:]]+)?PLUGINS=' "$root/.github/scripts/accept-plugins.sh"; then
   fail "A10 a hardcoded PLUGINS array holds the record list"
 fi
-direct=$(grep -n 'mitos-gate accept' "$root"/.github/workflows/*.yml || true)
-[ -z "$direct" ] || fail "A10 a workflow runs mitos-gate accept itself: $direct"
-grep -qF "accept-plugins.sh --record \"\$PLUGIN\"" "$root/.github/workflows/ci.yml" || fail "A10 CI does not accept a single record"
+direct=$(grep -n 'mitos-gate accept' "$root"/.github/workflows/*.yml "$root/.github/scripts/ci-lane.sh" || true)
+[ -z "$direct" ] || fail "A10 a workflow or CI lane runs mitos-gate accept itself: $direct"
+grep -qFx '  step "Every record is accepted, and the gate writes the committed record" .github/scripts/accept-plugins.sh --record' \
+  "$root/.github/scripts/ci-lane.sh" || fail "A10 the CI accept lane does not accept every record through accept-plugins.sh"
 grep -qF 'accept-plugins.sh --record' "$root/.github/workflows/nightly.yml" || fail "A10 nightly does not run accept-plugins.sh --record"
 grep -q 'accept-plugins.sh --no-record' "$root/.github/workflows/nightly.yml" || fail "A10 the canary does not run accept-plugins.sh --no-record"
 ok "A10 every workflow accepts through accept-plugins.sh"
@@ -105,11 +106,36 @@ grep -q -- '--record' "$work/lake.log" && fail "A14-lint: --record was passed"
 grep -q ' build' "$work/lake.log" && fail "A14-lint: a build ran"
 fresh; run env REJECT=GoMod; expect 1 "A15-lint a lint rejection stops the step" "VERDICT: REJECTED"
 [ "$(wc -l < "$work/lake.log")" = 1 ] || fail "A15-lint: the rejection did not stop at the first plugin"
-python3 - "$root/.github/workflows/ci.yml" "$root/.github/workflows/nightly.yml" <<'PY' || fail "A16-lint a judged build is not gated on the lint step"
+python3 - "$root/.github/scripts/ci-lane.sh" "$root/.github/workflows/ci.yml" "$root/.github/workflows/nightly.yml" <<'PY' || fail "A16-lint a judged build is not gated on the lint step"
 import re, sys
 build = re.compile(
     r"cd examples/acme && lake build|lake --dir eval/(?:score|diff) (?:build|exe)"
 )
+
+lanes_path = sys.argv.pop(1)
+src = open(lanes_path).read()
+if not re.search(r"(?m)^set -euo pipefail$", src):
+    sys.exit(f"{lanes_path}: no set -euo pipefail, so a failed lint does not stop the lane")
+funcs = {}
+for m in re.finditer(r"(?ms)^([a-z_]+)\(\) \{\n(.*?)^\}$", src):
+    funcs[m.group(1)] = m.group(2)
+for m in re.finditer(r"(?m)^([a-z_]+)\(\) \{ (.*) \}$", src):
+    funcs[m.group(1)] = m.group(2)
+lane = funcs.get("eval_lane")
+if lane is None or not build.search(lane):
+    sys.exit(f"{lanes_path}: eval_lane does not build the example workspace")
+first = [l for l in lane.splitlines() if l.strip() and not l.lstrip().startswith("#")][0]
+if not re.fullmatch(r'  step "[^"]*" \.github/scripts/accept-plugins\.sh --lint-only', first):
+    sys.exit(f"{lanes_path}: the first step of eval_lane is not the bare lint: {first}")
+for name, body in funcs.items():
+    if name == "eval_lane" or not build.search(body):
+        continue
+    call = re.compile(rf"(?m)(?:^\s+|[\"';|&(] *){name}(?:\s|;|$)")
+    if len(call.findall(src)) != len(call.findall(lane)):
+        sys.exit(f"{lanes_path}: {name} runs a judged build and is called outside eval_lane")
+outside = re.sub(r"(?ms)^[a-z_]+\(\) \{\n.*?^\}$", "", src)
+if build.search(outside):
+    sys.exit(f"{lanes_path}: a judged build runs outside a function")
 
 def steps_of(path):
     lines = open(path).read().splitlines()
@@ -164,7 +190,7 @@ for path in sys.argv[1:]:
             if f"steps.{lint_id}.outcome == 'success'" not in text:
                 sys.exit(f"{path} {job_name}: a judged build does not require {lint_id} to succeed")
             gated.add(job_name)
-    needed = {"ci.yml": {"checks-eval"}, "nightly.yml": {"full", "diff"}}
+    needed = {"ci.yml": set(), "nightly.yml": {"full", "diff"}}
     name = path.rsplit("/", 1)[-1]
     missing = needed[name] - gated
     if missing:

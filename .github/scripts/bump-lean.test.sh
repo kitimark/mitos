@@ -377,7 +377,7 @@ EOF
 
 check_workflow() {
   local nightly=$root/.github/workflows/nightly.yml
-  local ci=$root/.github/workflows/ci.yml
+  local lanes=$root/.github/scripts/ci-lane.sh
   local canary phase1 setup lockstep
   canary=$(awk 'BEGIN { p = 0 } /^  canary:/ { p = 1 } p' "$nightly")
   printf '%s\n' "$canary" | grep -q 'for f in lean-toolchain examples/acme/lean-toolchain eval/mutants/lean-toolchain' \
@@ -399,7 +399,8 @@ check_workflow() {
     || { printf 'canary dropped the FAILED summary\n' >&2; return 1; }
   printf '%s\n' "$canary" | grep -q 'lake build' \
     || { printf 'canary dropped lake build\n' >&2; return 1; }
-  grep -q 'bump-lean.test.sh' "$ci" || { printf 'ci.yml does not run the bump test\n' >&2; return 1; }
+  grep -qE '^  step "[^"]*" \.github/scripts/bump-lean\.test\.sh$' "$lanes" \
+    || { printf 'CI does not run the bump test (ci-lane.sh rules)\n' >&2; return 1; }
 }
 
 run_case() {

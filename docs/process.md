@@ -84,7 +84,7 @@ its new field `Edge.through`, so the earlier proof of `Mitos.Proofs.resolve_soun
 the new statement. Phase 1's spec could land first because no implementation
 existed yet, and CI then skipped `lake comparator` while `core/Mitos/Proofs/Resolver.lean` was
 missing. CI now always runs it, and it fails without that file. So a spec-only PR cannot pass
-`gate` now: with the implementation deleted, `checks` fails instead of skipping the
+`gate` now: with the implementation deleted, the `core` lane fails instead of skipping the
 comparator. Each row's PR is still a spec PR: it needs `spec-approved`, and the owner reviews
 its spec files (the paths above). Its body names each statement that differs from its row's task
 file on `main`, or says that none does, so the owner sees the statements apart from the proofs. Lean
@@ -294,7 +294,7 @@ field's default value.
 | Core: no `sorry`, standard axioms only | `cd core && lake check` | ✓ | ✓ | ✓ | yes |
 | Core implementation proves the Challenge | `cd core && lake comparator --paranoid` | ✓ | ✓ | ✓ | yes |
 | Spec changes carry `spec-approved` | CI step | | ✓ | | yes |
-| Plugin lint (gate 1) | `.github/scripts/accept-plugins.sh --lint-only` in `checks-eval` and in the nightly `full` and `diff` jobs, before any step that builds `examples/acme` outside the sandbox. A failure of that step skips those builds. An accept and a full cheat run also run gate 1 | ✓ | ✓ | ✓ | yes |
+| Plugin lint (gate 1) | `.github/scripts/accept-plugins.sh --lint-only` first in CI's `eval` lane (`.github/scripts/ci-lane.sh eval`) and in the nightly `full` and `diff` jobs, before any step that builds `examples/acme` outside the sandbox. A failure of that step skips those builds. An accept and a full cheat run also run gate 1 | ✓ | ✓ | ✓ | yes |
 | Model lint allowlist accepts and rejects each command kind | `lake exe mitos-lint-test` | when touching `gate/` | ✓ | | yes |
 | Every plugin in `examples/acme/Plugins/` is accepted, gates 0–6 with `--paranoid`, and the gate's writes leave `examples/acme/accepted/` clean in Git, including the index | `.github/scripts/accept-plugins.sh --record` | ✓ | ✓ | ✓ | yes |
 | Cheat corpus rejected | `lake exe mitos-gate cheats` | when touching `gate/` | ✓ | ✓ | yes |
@@ -304,8 +304,18 @@ field's default value.
 | Mutation testing of our own theorems, with the cases in `eval/mutants/cases/`. A PR judges nothing: every case must prepare, the lint must refuse exactly the cases whose manifest has `rejects=lint`, and every Challenge theorem must be named by a case with `breaks=` and no `rejects=`. The nightly judges every case with the external kernels: every case must end as its manifest expects, and every Challenge theorem must be broken by a refuted case | PR: `lake --dir eval/mutants exe mitos-mutants --prepare <dir>`. Nightly: `lake --dir eval/mutants exe mitos-mutants --paranoid` | | ✓ | ✓ | yes |
 | Toolchain canary (`nightly.yml`, job `canary`): the checks on the newest stable Lean release, and on the newest release candidate when its version is later than the newest stable release, each unless it is the pinned toolchain | `.github/scripts/bump-lean.sh <version>` and `--lock`, then `lake build`, `cd core && lake check`, `cd core && lake comparator`, `.github/scripts/accept-plugins.sh --no-record`, `lake exe mitos-gate cheats --jobs 4`, `lake --dir eval/mutants build` and `lake --dir eval/mutants exe mitos-mutants` | | | ✓ | — |
 
-The table is not the full list of the checks CI runs on a PR. `.github/workflows/ci.yml` is, and it
-also runs the run-log check (`lake exe mitos-gate runlog`, see `ops/runs/README.md`), the example
+The table is not the full list of the checks CI runs on a PR. `.github/workflows/ci.yml` and the
+one script it runs, `.github/scripts/ci-lane.sh`, are. The script holds every command: `build` (the
+gate and the spec it needs, compiled once and packed as one file; it compiles no code an agent can
+merge), `rules` (the Lean-free script tests, which run after `build` whatever its result), and the
+lanes of the `lane` matrix. A lane is a flat list of steps, each in its own subshell, that stops at
+the first failure and compiles nothing of the packed tree. `ci-lane.test.sh` pins each job's and
+lane's exact steps in order, and the script's glue (shell options, `step`, the build's helpers and
+the dispatch) byte for byte. It is a text test, not a proof. `prove` fails
+unless `rules`, `build` and every lane succeeded, and `gate` reads `prove`. Only
+`.github/workflows/main-cache.yml` saves that file as `main`'s Lean cache, on `main`, after a push
+or a successful `Land`; a PR restores it and compiles only what its own changes touch. CI also
+runs the run-log check (`lake exe mitos-gate runlog`, see `ops/runs/README.md`), the example
 workspace's build (`cd examples/acme && lake build`), every `gate/*-test.sh` suite, and the script
 tests under `.github/scripts/` (`*.test.sh` and `gate-tests.test.py`) except two. A failure in any
 of them fails `gate`. No workflow and no gate suite runs `.github/scripts/rebase-prs.test.sh` or

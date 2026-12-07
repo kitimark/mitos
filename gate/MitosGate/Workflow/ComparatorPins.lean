@@ -42,18 +42,16 @@ private def jobRuns (d : Doc) (job : String) (accepts : String → Bool) : Bool 
   | some steps => steps.any (runs accepts)
   | none => false
 
-def check (ci nightly : Doc) : Except String Unit :=
-  if !jobRuns ci "checks" isCommand then .error "ci.comparator"
-  else if !jobRuns nightly "full" isCommand then .error "nightly.comparator"
+def check (nightly : Doc) : Except String Unit :=
+  if !jobRuns nightly "full" isCommand then .error "nightly.comparator"
   else if !jobRuns nightly "canary" startsCanary then .error "nightly.canary"
   else .ok ()
 
 def JobRuns (d : Doc) (job : String) (accepts : String → Bool) : Prop :=
   ∃ steps step, seqAt? d (stepsPath job) = some steps ∧ step ∈ steps ∧ runs accepts step = true
 
-def holds (ci nightly : Doc) : Prop :=
-  JobRuns ci "checks" isCommand ∧ JobRuns nightly "full" isCommand ∧
-    JobRuns nightly "canary" startsCanary
+def holds (nightly : Doc) : Prop :=
+  JobRuns nightly "full" isCommand ∧ JobRuns nightly "canary" startsCanary
 
 private theorem jobRuns_sound (h : jobRuns d job accepts = true) : JobRuns d job accepts := by
   unfold jobRuns at h
@@ -63,11 +61,11 @@ private theorem jobRuns_sound (h : jobRuns d job accepts = true) : JobRuns d job
     exact ⟨steps, step, hs, hm, hr⟩
   · simp at h
 
-theorem check_sound (h : check ci nightly = .ok ()) : holds ci nightly := by
+theorem check_sound (h : check nightly = .ok ()) : holds nightly := by
   unfold check at h
   repeat' split at h
   all_goals simp_all
-  exact ⟨jobRuns_sound ‹_›, jobRuns_sound ‹_›, jobRuns_sound ‹_›⟩
+  exact ⟨jobRuns_sound ‹_›, jobRuns_sound ‹_›⟩
 
 private theorem get_key (entries : List (String × Node)) (key : String) :
     (Node.map entries).get? [.key key] = entries.lookup key := by
@@ -136,14 +134,6 @@ theorem runs_sound (h : runs accepts step = true) :
       | some value =>
         have hok := lookup_ok hall hl
         cases value <;> simp [entryOk, hr, hs, hn] at hok
-
-theorem check_ci (h : check ci nightly = .ok ()) :
-    ∃ steps step, seqAt? ci (stepsPath "checks") = some steps ∧ step ∈ steps ∧
-      step.get? [.key "run"] = some (.text command) ∧ step.get? [.key "if"] = none := by
-  obtain ⟨steps, step, hs, hm, hr⟩ := (check_sound h).1
-  obtain ⟨⟨script, hrun, hc⟩, _, hkeys⟩ := runs_sound hr
-  have : script = command := by simpa [isCommand] using hc
-  exact ⟨steps, step, hs, hm, this ▸ hrun, hkeys "if" (by decide) (by decide) (by decide)⟩
 
 private def step (entries : List (String × String)) : Node :=
   .map (entries.map fun (key, value) => (key, .text value))

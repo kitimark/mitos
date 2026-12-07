@@ -22,11 +22,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
         with:
-          save: "false"
-
-      - name: Drop restored cheat and mutant logs
-        if: always()
-        run: rm -rf .lake/cheats .lake/mutants
+          tree: cache
 
       - name: Resources before the heavy steps
         run: .github/scripts/sample-resources.sh before
@@ -144,7 +140,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
         with:
-          cache: "false"
+          tree: none
 
       - name: Go from eval/diff/.go-version (SHA256 pinned in install-go.sh, retried)
         run: .github/scripts/install-go.sh
@@ -258,7 +254,7 @@ jobs:
 
       - uses: ./.github/actions/setup
         with:
-          save: "false"
+          tree: cache
 
       - name: Update manifests for the candidate toolchain
         shell: bash

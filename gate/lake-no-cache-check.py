@@ -11,6 +11,7 @@ import workflow_tree
 ROOT = pathlib.Path(sys.argv[1]).resolve()
 WORKFLOWS = ROOT / ".github/workflows"
 GATE = ROOT / ".lake/build/bin/mitos-gate"
+LANES = ROOT / ".github/scripts/ci-lane.sh"
 
 LAKE_STEP_RE = re.compile(
     r"(?:^|[^A-Za-z0-9_./-])lake(?:\s|$)"
@@ -21,6 +22,7 @@ LAKE_STEP_RE = re.compile(
     r"|(?:app-token|record-write)\.test\.sh"
     r"|lock-header-test\.sh"
     r"|mitos-gate\s+cheats(?!\s+aggregate\b)"
+    r"|ci-lane\.sh"
 )
 
 UNSET_RE = re.compile(
@@ -33,12 +35,10 @@ UNSET_RE = re.compile(
 GITHUB_ENV_RE = re.compile(r"\bGITHUB_ENV\b")
 
 EXPECTED_LAKE_JOBS = {
-    ("ci.yml", "checks"),
-    ("ci.yml", "checks-eval"),
-    ("ci.yml", "gate-tests"),
-    ("ci.yml", "cheat-shard"),
-    ("ci.yml", "accept"),
-    ("ci.yml", "run-project"),
+    ("ci.yml", "rules"),
+    ("ci.yml", "build"),
+    ("ci.yml", "lane"),
+    ("main-cache.yml", "build"),
     ("record.yml", "read"),
     ("record.yml", "capture"),
     ("nightly.yml", "full"),
@@ -127,8 +127,20 @@ def check_workflows(workflow_dir):
     return problems, found_lake_jobs
 
 
-def check_clean(workflow_dir):
+def check_lanes(lanes):
+    """Every CI command runs inside ci-lane.sh, so its text may neither unset LAKE_NO_CACHE nor write GITHUB_ENV."""
+    text = lanes.read_text()
+    problems = []
+    if UNSET_RE.search(text) or re.search(r"\bLAKE_NO_CACHE\b", text):
+        problems.append(f"{lanes.name}: the lane script names or overrides LAKE_NO_CACHE")
+    if GITHUB_ENV_RE.search(text):
+        problems.append(f"{lanes.name}: the lane script writes GITHUB_ENV")
+    return problems
+
+
+def check_clean(workflow_dir, lanes=LANES):
     problems, found = check_workflows(workflow_dir)
+    problems += check_lanes(lanes)
     if problems:
         raise AssertionError("\n".join(problems))
     return found
@@ -187,8 +199,8 @@ with tempfile.TemporaryDirectory(prefix="lake-no-cache-") as tmp:
         "step-override",
         "ci.yml",
         lambda s: s.replace(
-            "      - name: Build core and gate\n        run: lake build\n",
-            "      - name: Build core and gate\n        env:\n          LAKE_NO_CACHE: '0'\n        run: lake build\n",
+            "      - name: Build the gate once, and pack the tree\n        run: .github/scripts/ci-lane.sh build\n",
+            "      - name: Build the gate once, and pack the tree\n        env:\n          LAKE_NO_CACHE: '0'\n        run: .github/scripts/ci-lane.sh build\n",
             1,
         ),
     )
@@ -196,8 +208,8 @@ with tempfile.TemporaryDirectory(prefix="lake-no-cache-") as tmp:
         "run-unset",
         "ci.yml",
         lambda s: s.replace(
-            "        run: lake build\n",
-            "        run: unset LAKE_NO_CACHE && lake build\n",
+            "        run: .github/scripts/ci-lane.sh build\n",
+            "        run: unset LAKE_NO_CACHE && .github/scripts/ci-lane.sh build\n",
             1,
         ),
     )
@@ -205,8 +217,8 @@ with tempfile.TemporaryDirectory(prefix="lake-no-cache-") as tmp:
         "run-env-u",
         "ci.yml",
         lambda s: s.replace(
-            "        run: lake build\n",
-            "        run: env -u LAKE_NO_CACHE lake build\n",
+            "        run: .github/scripts/ci-lane.sh build\n",
+            "        run: env -u LAKE_NO_CACHE .github/scripts/ci-lane.sh build\n",
             1,
         ),
     )
@@ -214,8 +226,8 @@ with tempfile.TemporaryDirectory(prefix="lake-no-cache-") as tmp:
         "run-env-unset",
         "ci.yml",
         lambda s: s.replace(
-            "        run: lake build\n",
-            "        run: env --unset=LAKE_NO_CACHE lake build\n",
+            "        run: .github/scripts/ci-lane.sh build\n",
+            "        run: env --unset=LAKE_NO_CACHE .github/scripts/ci-lane.sh build\n",
             1,
         ),
     )
@@ -223,8 +235,8 @@ with tempfile.TemporaryDirectory(prefix="lake-no-cache-") as tmp:
         "run-env-unset-space",
         "ci.yml",
         lambda s: s.replace(
-            "        run: lake build\n",
-            "        run: env --unset LAKE_NO_CACHE lake build\n",
+            "        run: .github/scripts/ci-lane.sh build\n",
+            "        run: env --unset LAKE_NO_CACHE .github/scripts/ci-lane.sh build\n",
             1,
         ),
     )
@@ -232,8 +244,8 @@ with tempfile.TemporaryDirectory(prefix="lake-no-cache-") as tmp:
         "run-assign-zero",
         "ci.yml",
         lambda s: s.replace(
-            "        run: lake build\n",
-            "        run: LAKE_NO_CACHE=0 lake build\n",
+            "        run: .github/scripts/ci-lane.sh build\n",
+            "        run: LAKE_NO_CACHE=0 .github/scripts/ci-lane.sh build\n",
             1,
         ),
     )
@@ -241,8 +253,8 @@ with tempfile.TemporaryDirectory(prefix="lake-no-cache-") as tmp:
         "run-try-cache",
         "ci.yml",
         lambda s: s.replace(
-            "        run: lake build\n",
-            "        run: lake --try-cache build\n",
+            "        run: .github/scripts/ci-lane.sh build\n",
+            "        run: .github/scripts/ci-lane.sh build --try-cache\n",
             1,
         ),
     )
@@ -250,8 +262,8 @@ with tempfile.TemporaryDirectory(prefix="lake-no-cache-") as tmp:
         "github-env-zero",
         "ci.yml",
         lambda s: s.replace(
-            "      - name: Build core and gate\n",
-            "      - name: Override cache via GITHUB_ENV\n        run: echo 'LAKE_NO_CACHE=0' >> \"$GITHUB_ENV\"\n      - name: Build core and gate\n",
+            "      - name: Build the gate once, and pack the tree\n",
+            "      - name: Override cache via GITHUB_ENV\n        run: echo 'LAKE_NO_CACHE=0' >> \"$GITHUB_ENV\"\n      - name: Build the gate once, and pack the tree\n",
             1,
         ),
     )
@@ -259,8 +271,8 @@ with tempfile.TemporaryDirectory(prefix="lake-no-cache-") as tmp:
         "github-env-dynamic",
         "ci.yml",
         lambda s: s.replace(
-            "      - name: Build core and gate\n",
-            "      - name: Dynamic cache via GITHUB_ENV\n        run: echo \"LAKE_NO_CACHE=$VAL\" >> \"$GITHUB_ENV\"\n      - name: Build core and gate\n",
+            "      - name: Build the gate once, and pack the tree\n",
+            "      - name: Dynamic cache via GITHUB_ENV\n        run: echo \"LAKE_NO_CACHE=$VAL\" >> \"$GITHUB_ENV\"\n      - name: Build the gate once, and pack the tree\n",
             1,
         ),
     )
@@ -268,8 +280,8 @@ with tempfile.TemporaryDirectory(prefix="lake-no-cache-") as tmp:
         "github-env-heredoc",
         "ci.yml",
         lambda s: s.replace(
-            "      - name: Build core and gate\n",
-            "      - name: Heredoc cache via GITHUB_ENV\n        run: |\n          { echo 'LAKE_NO_CACHE<<EOF'; echo 0; echo EOF; } >> \"$GITHUB_ENV\"\n      - name: Build core and gate\n",
+            "      - name: Build the gate once, and pack the tree\n",
+            "      - name: Heredoc cache via GITHUB_ENV\n        run: |\n          { echo 'LAKE_NO_CACHE<<EOF'; echo 0; echo EOF; } >> \"$GITHUB_ENV\"\n      - name: Build the gate once, and pack the tree\n",
             1,
         ),
     )
@@ -277,8 +289,8 @@ with tempfile.TemporaryDirectory(prefix="lake-no-cache-") as tmp:
         "github-env-split",
         "ci.yml",
         lambda s: s.replace(
-            "      - name: Build core and gate\n",
-            "      - name: Split cache via GITHUB_ENV\n        run: echo 'LAKE_NO_'CACHE'=0' >> \"$GITHUB_ENV\"\n      - name: Build core and gate\n",
+            "      - name: Build the gate once, and pack the tree\n",
+            "      - name: Split cache via GITHUB_ENV\n        run: echo 'LAKE_NO_'CACHE'=0' >> \"$GITHUB_ENV\"\n      - name: Build the gate once, and pack the tree\n",
             1,
         ),
     )
@@ -298,8 +310,16 @@ with tempfile.TemporaryDirectory(prefix="lake-no-cache-") as tmp:
         ("run-boundary", ".github/scripts/run-boundary.sh"),
         ("test-boundary", ".github/scripts/run-boundary.test.sh"),
         ("test-run", "run/test.sh"),
+        ("lane-script", ".github/scripts/ci-lane.sh core"),
     ):
         mutate(name, "extra.yml", lambda _, cmd=command: f"jobs:\n  b:\n    steps:\n      - run: {cmd}\n")
+
+    for name, line in (("unset", "unset LAKE_NO_CACHE"), ("assign", "LAKE_NO_CACHE=0"),
+                       ("github-env", "echo LAKE_NO_CACHE=0 >> \"$GITHUB_ENV\"")):
+        lanes = tmp / f"lanes-{name}.sh"
+        lanes.write_text(LANES.read_text().replace("set -euo pipefail\n", f"set -euo pipefail\n{line}\n", 1))
+        assert check_lanes(lanes), f"lane-script mutation {name} was not caught"
+        mutations += 1
 
     mutate(
         "new-lake-build-job",

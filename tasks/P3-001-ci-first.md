@@ -10,6 +10,9 @@ budget: 6 iterations · 5h wall · no prior token number (P2-012 is the nearest 
 escalation: hint → automation → stronger model → pair → split → revisit statement
 
 ## Context
+- Superseded by the CI v2 PR (#902): the records and `run/` run in the `accept` and `core` lanes of
+  `.github/scripts/ci-lane.sh`, and `test_prove_fails_unless_accept_and_run_project_succeeded`
+  became `test_prove_fails_unless_every_job_succeeded`.
 - The December 6 rebase note records the current four-block cache layout and the disposition
   of #809. Counts and paths in the design sketch and earlier run receipts refer to their named bases.
 - Plan row P3-001 in `plan/phase-3.md:235`, issue #662. Class B: it touches `.github/` and

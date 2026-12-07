@@ -41,7 +41,7 @@ jobs:
         run: python3 -I .github/scripts/record-read.py capture
       - uses: ./.github/actions/setup
         with:
-          save: 'false'
+          tree: cache
       - run: lake build mitos-gate
       - id: read
         env:
@@ -139,7 +139,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
         with:
-          save: 'false'
+          tree: cache
       - run: lake build mitos-gate
       - id: app
         if: startsWith(github.event.comment.body, '~~~mitos-review')

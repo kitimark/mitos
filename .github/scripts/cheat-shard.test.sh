@@ -3,6 +3,7 @@ set -eu
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
 wf=$root/.github/workflows/ci.yml
+lanes=$root/.github/scripts/ci-lane.sh
 old=$root/.github/scripts/cheat-partition.sh
 
 fail() { printf 'FAIL %s\n' "$*" >&2; exit 1; }
@@ -10,41 +11,47 @@ ok() { printf 'ok   %s\n' "$*"; }
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-for job in checks checks-eval gate-tests cheat-shard plugins accept run-project; do
+for job in rules build lane prove; do
   awk -v target="$job:" '
     /^  [a-z0-9-]+:$/ { inside = ($1 == target) }
     inside { print }
   ' "$wf" >"$work/$job"
 done
+fn() { awk -v f="$1() {" '$0 == f { in_ = 1; next } in_ && /^}/ { exit } in_ { print }' "$lanes"; }
+fn cheat_run >"$work/cheat-run"
+fn gate_tests >"$work/gate-tests"
 
 [ ! -e "$old" ] || fail "cheat-partition.sh is still in the tree"
 ok "the shell partition script is gone"
 
-grep -q 'shard: \[0, 1, 2\]' "$work/cheat-shard" || fail "workflow matrix is not 0, 1, 2"
-grep -q -- '--shard "${{ matrix.shard }}/3"' "$work/cheat-shard" || fail "a shard does not call mitos-gate cheats --shard"
-grep -q 'mapfile' "$work/cheat-shard" && fail "the shard step still builds a bash name array"
-grep -q 'cheat-partition.sh' "$wf" && fail "ci.yml still calls cheat-partition.sh"
-grep -q 'status=$?' "$work/cheat-shard" || fail "the shard step does not keep the exit status"
-grep -q 'shard-cases is empty' "$work/cheat-shard" || fail "an empty shard-cases file would not fail the shard"
-grep -q 'cat .lake/cheats/table.txt' "$work/cheat-shard" || fail "a red shard does not print its table"
-grep -q 'mitos-gate-bin' "$wf" || fail "prove is not given the checks binary"
-grep -qF '/\.elan/' "$wf" || fail "the ldd guard does not refuse a toolchain library"
-ok "workflow shard, binary upload and empty-record check are present"
+grep -qF 'cheat-shard-0, cheat-shard-1, cheat-shard-2' "$work/lane" || fail "the lane matrix is not cheat-shard 0, 1, 2"
+grep -qx 'cheat_shards=3' "$lanes" || fail "the cheat lanes are not three shards"
+grep -qF -- '--shard "$1/$cheat_shards"' "$work/cheat-run" || fail "a shard does not call mitos-gate cheats --shard"
+grep -q 'mapfile' "$work/cheat-run" && fail "the shard step still builds a bash name array"
+grep -q 'cheat-partition.sh' "$wf" "$lanes" && fail "CI still calls cheat-partition.sh"
+grep -q 'status=$?' "$work/cheat-run" || fail "the shard step does not keep the exit status"
+grep -q 'shard-cases is empty' "$work/cheat-run" || fail "an empty shard-cases file would not fail the shard"
+grep -q 'cat .lake/cheats/table.txt' "$work/cheat-run" || fail "a red shard does not print its table"
+[ "$(sed -n '/cat .lake\/cheats\/table.txt/,$p' "$work/cheat-run" | grep -c 'return "$status"')" = 1 ] \
+  || fail "the shard step does not end with its kept status after it hands over its logs"
+grep -qF 'tar -I zstd -xf "$RUNNER_TEMP/lake-tree.tar.zst" -C gate-bin --strip-components=3 .lake/build/bin/mitos-gate' "$work/prove" \
+  || fail "prove is not given the build job's binary"
+grep -qF '/\.elan/' "$lanes" || fail "the ldd guard does not refuse a toolchain library"
+ok "lane shard, binary hand-over and empty-record check are present"
 
 co=$(grep -cE 'uses: actions/checkout@(v4|11d5960a326750d5838078e36cf38b85af677262 # v4\.4\.0)$' "$wf")
 pc=$(grep -c 'persist-credentials: false' "$wf")
-if [ "$co" != 9 ] || [ "$pc" != 9 ]; then
-  fail "checkout=$co persist-credentials=$pc, want 9 and 9"
+if [ "$co" != 5 ] || [ "$pc" != 5 ]; then
+  fail "checkout=$co persist-credentials=$pc, want 5 and 5"
 fi
 grep -q '^concurrency:' "$wf" && fail "ci.yml has a top-level concurrency group"
 ok "checkouts and the absent top-level concurrency group match"
-
 
 awk '
   /^  [a-z0-9-]+:$/ { job = $1; gsub(":", "", job) }
   /^    timeout-minutes:/ { print job, $2 }
 ' "$wf" >"$work/timeouts"
-expect=$'cancel-superseded 5\nchecks 30\nchecks-eval 30\ngate-tests 20\ncheat-shard 30\nplugins 5\naccept 20\nrun-project 20\nprove 10\ngate 45\nscorecard-comment 5'
+expect=$'cancel-superseded 5\nrules 10\nbuild 30\nlane 30\nprove 10\ngate 45\nscorecard-comment 5'
 [ "$(cat "$work/timeouts")" = "$expect" ] || fail "timeouts are [$(cat "$work/timeouts")]"
 awk '
   /^jobs:$/ { jobs = 1; next }
@@ -63,53 +70,45 @@ awk '
   || fail "gate must need exactly prove and run always(), so no path skips it and a skip would count as passed"
 grep -Eq '^ +(if|continue-on-error):' <(grep -v '^    if: always()$' "$work/gate") \
   && fail "a gate step is conditional or hides a failure"
-awk '
-  /^  prove:$/ { p = 1; next }
-  /^  [a-z0-9-]+:$/ { p = 0 }
-  p { print }
-' "$wf" >"$work/prove"
-[ "$(grep '^    needs:' "$work/prove")" = '    needs: [checks, checks-eval, gate-tests, cheat-shard, accept, run-project]' ] \
-  || fail "prove must need checks, checks-eval, gate-tests, cheat-shard, accept and run-project"
-grep -qFx '      always() &&' "$work/prove" \
-  || fail "prove does not run after a failed, cancelled or skipped dependency"
-grep -qFx '          CHECKS: ${{ needs.checks.result }}' "$work/prove" \
-  || fail "prove does not pass the checks result"
-grep -qFx '          CHECKS_EVAL: ${{ needs.checks-eval.result }}' "$work/prove" \
-  || fail "prove does not pass the checks-eval result"
+[ "$(grep -E '^    (needs|if):' "$work/prove")" = $'    needs: [rules, build, lane]\n    if: always() && needs.build.result != \x27skipped\x27' ] \
+  || fail "prove must need rules, build and lane, run after a failed or cancelled one, and skip only with build"
 while IFS= read -r line; do
   grep -qFx "$line" "$work/prove" || fail "prove is missing: $line"
-done <<'EOF'
-          ACCEPT: ${{ needs.accept.result }}
-          RUN_PROJECT: ${{ needs.run-project.result }}
-          [ "$ACCEPT" = success ] || { echo "::error::accept ended $ACCEPT"; exit 1; }
-          [ "$RUN_PROJECT" = success ] || { echo "::error::run-project ended $RUN_PROJECT"; exit 1; }
-EOF
-grep -qFx '          SHARDS: ${{ needs.cheat-shard.result }}' "$work/prove" \
-  || fail "prove does not pass the cheat-shard result"
-grep -qF -- '--checks "$CHECKS" --shards "$SHARDS" --merged merged' "$work/prove" \
+done <<'EOF2'
+          RULES: ${{ needs.rules.result }}
+          BUILD: ${{ needs.build.result }}
+          LANES: ${{ needs.lane.result }}
+          [ "$RULES" = success ] || { echo "::error::rules ended $RULES"; exit 1; }
+          [ "$BUILD" = success ] || { echo "::error::build ended $BUILD"; exit 1; }
+          [ "$LANES" = success ] || { echo "::error::a lane ended $LANES"; exit 1; }
+EOF2
+[ "$(grep -cFx '          BUILD: ${{ needs.build.result }}' "$work/prove")" = 2 ] \
+  || fail "the results step and the corpus step must both read the real build result"
+[ "$(grep -cFx '          LANES: ${{ needs.lane.result }}' "$work/prove")" = 3 ] \
+  || fail "the results, verify and corpus steps must each read the real lane result"
+[ "$(grep -cE '^          (BUILD|LANES|RULES): ' "$work/prove")" = 6 ] \
+  || fail "prove sets a job result variable other than from needs"
+[ "$(grep -n '\[ "$LANES" = success \]' "$work/prove" | cut -d: -f1)" -lt \
+  "$(grep -n 'gate-bin/mitos-gate cheats aggregate' "$work/prove" | cut -d: -f1)" ] \
+  || fail "prove checks the job results after aggregation"
+grep -qF -- '--checks "$BUILD" --shards "$LANES" --merged merged' "$work/prove" \
   || fail "prove does not give both job results to the aggregate"
-grep -qFx '          GATE_TESTS: ${{ needs.gate-tests.result }}' "$work/prove" \
-  || fail "prove does not pass the gate-tests result"
 grep -qFx '      - name: Verify gate test shards (mitos-gate suites verify)' "$work/prove" \
   || fail "prove does not have the named suites verify step"
 grep -qFx '          chmod +x gate-bin/mitos-gate' "$work/prove" \
   || fail "prove does not mark gate-bin/mitos-gate executable"
 grep -qFx '          gate-bin/mitos-gate suites verify '"\\" "$work/prove" \
   || fail "prove does not validate the gate-tests records with mitos-gate suites verify"
-grep -qFx '            --job "checks-eval=${CHECKS_EVAL:-}" '"\\" "$work/prove" \
-  || fail "prove does not pass checks-eval status to mitos-gate suites verify"
-grep -qFx '            --job "gate-tests=${GATE_TESTS:-}" '"\\" "$work/prove" \
-  || fail "prove does not pass gate-tests status to mitos-gate suites verify"
+grep -qFx '            --job "lane=${LANES:-}" '"\\" "$work/prove" \
+  || fail "prove does not pass the lane result to mitos-gate suites verify"
 grep -qFx '            --shards 3 '"\\" "$work/prove" \
   || fail "prove does not pass --shards 3 to mitos-gate suites verify"
 grep -qFx '            gate-test-logs/gate-tests-0 gate-test-logs/gate-tests-1 gate-test-logs/gate-tests-2' "$work/prove" \
   || fail "prove does not validate all three gate-tests artifacts"
-grep -qFx '          pattern: gate-tests-*' "$work/prove" \
-  || fail "prove does not download the gate-tests artifacts"
-grep -q 'gate-tests.py verify' "$wf" \
-  && fail "ci.yml still calls gate-tests.py verify"
-[ "$(grep -c 'gate-bin/mitos-gate suites verify' "$work/prove")" = 1 ] \
-  || fail "prove must verify gate-tests exactly once"
+grep -qFx '          pattern: gate-tests-*' "$work/prove" || fail "prove does not download the gate-tests artifacts"
+grep -qFx '          pattern: cheat-shard-*' "$work/prove" || fail "prove does not download the cheat shard logs"
+grep -q 'gate-tests.py verify' "$wf" && fail "ci.yml still calls gate-tests.py verify"
+[ "$(grep -c 'gate-bin/mitos-gate suites verify' "$work/prove")" = 1 ] || fail "prove must verify gate-tests exactly once"
 [ "$(grep -n 'chmod +x gate-bin/mitos-gate' "$work/prove" | cut -d: -f1)" -lt \
   "$(grep -n 'gate-bin/mitos-gate suites verify' "$work/prove" | cut -d: -f1)" ] \
   || fail "prove marks mitos-gate executable after suites verify"
@@ -125,66 +124,43 @@ awk '
 ' "$work/prove" >"$work/prove-verify"
 grep -qFx '          set -euo pipefail' "$work/prove-verify" \
   || fail "prove suites verify step does not set -euo pipefail"
-ok "prove needs all jobs and validates shell evidence before native aggregation"
+ok "prove needs every job and validates shell evidence before native aggregation"
 grep -q 'name: cheat-logs' "$work/prove" || fail "prove does not upload cheat-logs"
-grep -q 'if: always()' "$work/prove" && fail "prove uploads cheat-logs on a failed corpus"
-grep -q 'Cheat corpus is rejected (mitos-gate cheats, runs in parallel)' "$work/prove" \
-  || fail "the corpus step is not in prove"
+grep -qE '^ {8}if: always\(\)' "$work/prove" && fail "prove uploads cheat-logs on a failed corpus"
+grep -q 'Cheat corpus is rejected (mitos-gate cheats, runs in parallel)' "$work/prove" || fail "the corpus step is not in prove"
 grep -q 'cheat-partition.sh' "$work/prove" && fail "prove still runs the shell script"
 grep -Eq 'lake |elan |LD_LIBRARY_PATH|\bldd\b' "$work/prove" && fail "prove builds or packs Lean"
 grep -q 'gate-bin/mitos-gate cheats aggregate' "$work/prove" || fail "prove does not run the aggregate"
-ok "gate cannot be skipped, and prove runs the uploaded binary"
+ok "gate cannot be skipped, and prove runs the build job's binary"
 
-awk '
-  /^  cheat-shard:$/ { s = 1; next }
-  /^  [a-z0-9-]+:$/ { s = 0 }
-  s { print }
-' "$wf" >"$work/shard"
-grep -q 'if: always()' "$work/shard" || fail "a shard upload does not keep if: always()"
-grep -q 'Cheat corpus is rejected' "$work/shard" && fail "a shard step is named like the corpus step"
+grep -q 'Cheat corpus is rejected' "$work/lane" "$lanes" && fail "a shard step is named like the corpus step"
+grep -qFx '        if: always()' "$work/lane" || fail "a lane's evidence upload does not keep if: always()"
+[ "$(grep -cE '^        (if|continue-on-error):' "$work/lane")" = 1 ] \
+  || fail "a lane step other than the evidence upload is conditional or hides a failure"
+[ "$(grep -A1 -Fx '      - name: Lane ${{ matrix.lane }}' "$work/lane")" = $'      - name: Lane ${{ matrix.lane }}\n        run: .github/scripts/ci-lane.sh "$LANE"' ] \
+  || fail "the lane step is not the bare, unconditional ci-lane.sh call"
+grep -qFx '          name: ${{ matrix.lane }}' "$work/lane" || fail "a lane's evidence is not named after the lane"
+grep -qFx '          path: ${{ runner.temp }}/out' "$work/lane" || fail "lane evidence can come from the tree, and so from a cache"
+grep -qFx '          retention-days: 7' "$work/lane" || fail "the lane evidence lost short retention-days"
 ok "shard logs upload on a red run and no shard step wears the corpus name"
 
-grep -qFx '        shard: [0, 1, 2]' "$work/gate-tests" || fail "gate-tests matrix changed"
-grep -qFx '      fail-fast: false' "$work/gate-tests" || fail "gate-tests stops other workers"
-grep -qFx '          fetch-depth: 0' "$work/gate-tests" || fail "gate-tests lost full history"
-grep -qFx '      contents: read' "$work/gate-tests" || fail "gate-tests lost contents read"
-grep -qFx '        run: lake build' "$work/gate-tests" || fail "gate-tests does not build"
-awk '
-  /^      - name: Gate suite shard / { inside = 1; next }
-  inside && /^      - / { exit }
-  inside && NF { print }
-' "$work/gate-tests" >"$work/executor"
-[ "$(cat "$work/executor")" = '        run: python3 -I .github/scripts/gate-tests.py run --shard "${{ matrix.shard }}/3" --out "$RUNNER_TEMP/gate-tests-${{ matrix.shard }}"' ] \
+grep -qF 'gate-tests-0, gate-tests-1, gate-tests-2' "$work/lane" || fail "the gate-tests lanes changed"
+grep -qFx '      fail-fast: false' "$work/lane" || fail "a lane stops the other lanes"
+grep -qFx '          fetch-depth: 0' "$work/lane" || fail "the lanes lost full history"
+grep -qFx '      contents: read' "$work/lane" || fail "the lanes lost contents read"
+grep -q 'lake build' "$work/lane" && fail "a lane builds in YAML; it takes this run's tree"
+[ "$(grep -c 'step "Gate suite shard ' "$work/gate-tests")" = 1 ] || fail "gate-tests runs its shard other than once"
+grep -qFx '  step "Gate suite shard $1 of $gate_test_shards" python3 -I .github/scripts/gate-tests.py run --shard "$1/$gate_test_shards" --out "$out"' "$work/gate-tests" \
   || fail "gate-tests executor changed or can skip"
-grep -qFx '          name: gate-tests-${{ matrix.shard }}' "$work/gate-tests" \
-  || fail "gate-tests artifact identity changed"
-grep -qFx '          path: ${{ runner.temp }}/gate-tests-${{ matrix.shard }}' "$work/gate-tests" \
-  || fail "gate-tests output can enter the cache"
-grep -qFx '        if: always()' "$work/gate-tests" || fail "gate-tests drops failed logs"
-grep -qFx '          if-no-files-found: error' "$work/gate-tests" || fail "gate-tests accepts missing logs"
-grep -qFx '          retention-days: 7' "$work/gate-tests" || fail "gate-tests lost short retention-days"
-[ "$(grep -c 'gate-tests.test.py' "$work/checks")" = 1 ] \
-  || fail "checks does not test the gate-tests protocol exactly once"
-grep -q 'for t in gate/\*-test.sh' "$work/checks" && fail "checks still runs the serial suite loop"
-grep -q 'continue-on-error:' "$work/gate-tests" && fail "gate-tests hides a failure"
-for job in checks checks-eval gate-tests cheat-shard plugins; do
-  sed -n '/^    if: >-$/,/^    runs-on:/p' "$work/$job" >"$work/$job-condition"
-done
-cmp -s "$work/checks-condition" "$work/checks-eval-condition" || fail "checks-eval event rule differs"
-cmp -s "$work/checks-condition" "$work/gate-tests-condition" || fail "gate-tests event rule differs"
-cmp -s "$work/checks-condition" "$work/cheat-shard-condition" || fail "cheat-shard event rule differs"
-cmp -s "$work/checks-condition" "$work/plugins-condition" || fail "plugins event rule differs"
-for job in accept run-project; do
-  [ "$(grep -E '^    (needs|if):' "$work/$job")" = '    needs: plugins' ] \
-    || fail "$job must depend on plugins without a separate condition"
-  grep -qFx '          save: "false"' "$work/$job" || fail "$job must only restore the Lean cache"
-done
-grep -qFx "        plugin: \${{ fromJSON(needs.plugins.outputs.names) }}" "$work/accept" \
-  || fail "accept must fan out from the discovered records"
-grep -qFx '      fail-fast: false' "$work/accept" || fail "accept must run each leg to completion"
-grep -qFx "          names=\$(.github/scripts/accept-plugins.sh --list)" "$work/plugins" \
-  || fail "plugins must stop when --list fails"
-ok "gate-tests isolated execution, artifacts and event rules are pinned"
+[ "$(grep -c 'gate-tests.test.py' "$lanes")" = 1 ] || fail "CI does not test the gate-tests protocol exactly once"
+grep -q 'for t in gate/\*-test.sh' "$wf" "$lanes" && fail "CI still runs the serial suite loop"
+grep -q 'continue-on-error:' "$wf" && fail "a job hides a failure"
+[ "$(grep -cE '^    if: ' "$work/build")" = 1 ] && grep -qx '    if: >-' "$work/build" || fail "build carries no event rule"
+[ "$(grep -E '^    (needs|if):' "$work/lane")" = '    needs: build' ] || fail "lane must need build and carry no event rule of its own"
+[ "$(grep -E '^    (needs|if):' "$work/rules")" = $'    needs: [build]\n    if: ${{ !cancelled() && needs.build.result != \x27skipped\x27 }}' ] \
+  || fail "rules must follow build: run after a red build too, and be skipped with it on a label event"
+[ "$(grep -c "github.event.action != 'labeled' &&" "$wf")" = 1 ] || fail "the event rule was copied to another job"
+ok "gate-tests isolated execution, artifacts and the one event rule are pinned"
 
 grep -q 'would be empty, and mitos-gate cheats with no names runs the whole corpus' \
   "$root/gate/MitosGate/CheatsShard.lean" || fail "the empty-shard refusal is not in Lean"

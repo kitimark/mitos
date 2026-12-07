@@ -57,8 +57,8 @@ driver is gone.
 
 ## Enforced by CI
 
-The `checks` job runs `lake exe mitos-gate runlog` on `ops/runs/`. It fails, with a `file:line`
-annotation, when:
+CI's `core` lane (`.github/scripts/ci-lane.sh core`) runs `lake exe mitos-gate runlog` on
+`ops/runs/`. It fails, with a `file:line` annotation, when:
 
 - a record file is not one line holding one record, is not named `<task>-<role>-<attempt>.json`
   from that record, has a `task` or a `role` with other characters, or is not in a folder named by

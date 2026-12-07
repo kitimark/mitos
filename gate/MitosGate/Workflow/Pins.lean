@@ -40,7 +40,7 @@ private def ownerPingOk (d : Doc) : Bool :=
 def holds (i : Inputs) : Prop :=
   LandCommandPins.holds i.land = true ∧ ProtectionPins.holds i.protection ∧
     AppTokenPins.holds i.protection i.updater i.record i.unprivilegedWorkflows ∧
-    CiPins.holds i.ci ∧ ownerPingOk i.ownerPing = true ∧ ComparatorPins.holds i.ci i.nightly
+    CiPins.holds i.ci ∧ ownerPingOk i.ownerPing = true ∧ ComparatorPins.holds i.nightly
 
 def check (i : Inputs) : Except String Unit :=
   if !LandCommandPins.holds i.land then .error "mint.land" else
@@ -50,7 +50,7 @@ def check (i : Inputs) : Except String Unit :=
   | _, .error rule, _ => .error rule
   | _, _, .error rule => .error rule
   | .ok (), .ok (), .ok () =>
-    if ownerPingOk i.ownerPing then ComparatorPins.check i.ci i.nightly
+    if ownerPingOk i.ownerPing then ComparatorPins.check i.nightly
     else .error "owner-ping.steps"
 
 theorem check_sound (h : check i = .ok ()) : holds i := by

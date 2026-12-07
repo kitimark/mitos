@@ -9,9 +9,9 @@ cleanup='Drop restored cheat and mutant logs'
 
 fail() { printf 'FAIL %s\n' "$*" >&2; exit 1; }
 
-check_job() {
-  local file=$1 job=$2 predecessor=$3
-  local selector="jobs.$job.steps[name=$cleanup]" line path index previous command
+check_action() {
+  local file=$1 predecessor=$2 job=setup
+  local selector="runs.steps[name=$cleanup]" line path index previous command
   [ "$("$bin" workflow get "$file" "$selector.name")" = "$cleanup" ] \
     || fail "$file/$job needs one cleanup"
   [ "$("$bin" workflow get "$file" "$selector.if")" = 'always()' ] \
@@ -22,7 +22,7 @@ check_job() {
   index=${BASH_REMATCH[1]}
   [ "$index" -gt 0 ] || fail "$file/$job cleanup has no predecessor"
   previous=$((index - 1))
-  [ "$("$bin" workflow get "$file" "jobs.$job.steps[$previous].uses")" = "$predecessor" ] \
+  [ "$("$bin" workflow get "$file" "runs.steps[$previous].name")" = "$predecessor" ] \
     || fail "$file/$job cleanup is not immediately after restore/setup"
   command=$("$bin" workflow get "$file" "$selector.run") || fail "$file/$job has no cleanup command"
   [ -n "$command" ] || fail "$file/$job has no cleanup command"
@@ -31,14 +31,10 @@ check_job() {
   "$root/.github/scripts/cache-logs.test.sh" "$(basename "$file")" "$job" "$work/clear.sh"
 }
 
-if [ $# -eq 3 ]; then
-  check_job "$@"
+if [ $# -eq 2 ]; then
+  check_action "$@"
   exit 0
 fi
-[ $# -eq 0 ] || fail 'expected no arguments or <workflow-file> <job> <predecessor-uses>'
-check_job .github/workflows/ci.yml checks ./.github/actions/setup
-check_job .github/workflows/ci.yml checks-eval ./.github/actions/setup
-check_job .github/workflows/ci.yml gate-tests ./.github/actions/setup
-check_job .github/workflows/ci.yml cheat-shard ./.github/actions/setup
-check_job .github/workflows/nightly.yml full ./.github/actions/setup
+[ $# -eq 0 ] || fail 'expected no arguments or <action-file> <predecessor-name>'
+check_action .github/actions/setup/action.yml 'Unpack the tree'
 python3 -I gate/cache-logs-mutations.py "$bin" "$root/gate/cache-logs-test.sh"
