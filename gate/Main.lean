@@ -2,7 +2,7 @@ import MitosGate.Lint
 import MitosGate.ImportsCli
 import MitosGate.Lock
 import MitosGate.Accept
-import MitosGate.RunLog.Runtime
+import MitosGate.RunLog
 import MitosGate.ContentId
 import MitosGate.Carry
 import MitosGate.CheatsRun

@@ -109,7 +109,8 @@ theorem readyIsOneWordFromLanding : ReadyIsOneWordFromLanding := by
       List.any_eq_false]
     intro w hw
     have := hs w hw
-    cases w <;> simp_all [Word.said] <;> omega
+    cases w <;> simp_all [Word.said]
+    omega
   simp only [landable, Entry.valid, Bool.and_eq_true]
   refine ⟨⟨⟨?_, he⟩, ?_⟩, ?_⟩
   · simp only [Obs.entries, withWord, hn, hsp]

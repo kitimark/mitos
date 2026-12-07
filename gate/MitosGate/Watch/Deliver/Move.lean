@@ -386,7 +386,7 @@ theorem Change.words_not_mem_kinds (ch : Change) : .words ∉ ch.kinds := by
         LineKinds.items]
   · simp [Change.kinds, Change.lineKinds?]
   · rw [Change.kinds_head]
-    split <;> (try split) <;> simp
+    split <;> split <;> simp
   · simp [Change.kinds, Change.lineKinds?, LineKinds.items]
 
 theorem skipsWindowIsTheWordsKind : SkipsWindowIsTheWordsKind := by
@@ -487,24 +487,24 @@ theorem Told.isEnd_iff (t : Told) :
 theorem Told.rank_eq_kept_iff (t : Told) : t.rank = .kept ↔
     t.tier = .words ∨ t.isNote = true ∨ (t.isEnd = true ∧ t.tier = .owned) := by
   obtain ⟨i, tier, w⟩ := t
-  cases i <;> (try rename_i ch; cases ch) <;> cases tier <;>
+  cases i <;> (rename_i ch; cases ch) <;> cases tier <;>
     simp [Told.rank, Told.isWords, Told.isNote, Told.isEnd, Told.isHead]
 
 theorem Told.rank_eq_head_iff (t : Told) : t.rank = .head ↔ t.isHead = true ∧ t.tier ≠ .words := by
   obtain ⟨i, tier, w⟩ := t
-  cases i <;> (try rename_i ch; cases ch) <;> cases tier <;>
+  cases i <;> (rename_i ch; cases ch) <;> cases tier <;>
     simp [Told.rank, Told.isWords, Told.isNote, Told.isEnd, Told.isHead]
 
 theorem Told.rank_eq_owned_iff (t : Told) : t.rank = .owned ↔
     t.tier = .owned ∧ t.isHead = false ∧ t.isNote = false ∧ t.isEnd = false := by
   obtain ⟨i, tier, w⟩ := t
-  cases i <;> (try rename_i ch; cases ch) <;> cases tier <;>
+  cases i <;> (rename_i ch; cases ch) <;> cases tier <;>
     simp [Told.rank, Told.isWords, Told.isNote, Told.isEnd, Told.isHead]
 
 theorem Told.rank_eq_outside_iff (t : Told) : t.rank = .outside ↔
     t.tier = .outside ∧ t.isHead = false ∧ t.isNote = false := by
   obtain ⟨i, tier, w⟩ := t
-  cases i <;> (try rename_i ch; cases ch) <;> cases tier <;>
+  cases i <;> (rename_i ch; cases ch) <;> cases tier <;>
     simp [Told.rank, Told.isWords, Told.isNote, Told.isEnd, Told.isHead]
 
 theorem cuttable_eq (ts : List Told) : cuttable ts =

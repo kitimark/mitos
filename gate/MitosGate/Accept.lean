@@ -1,3 +1,4 @@
+import Mathlib.Data.List.Nodup
 import MitosGate.Cheats
 import MitosGate.Excerpt
 import MitosGate.GateId
@@ -782,5 +783,41 @@ def runAccept (c : Config) : IO UInt32 := do
   let v := Cheats.Verdict.ofGate ended.toOfGate
   IO.println v.render
   return v.exitCode
+
+theorem lookup_eq_some_iff_mem {es : List (String × String)} (h : (es.map (·.1)).Nodup)
+    {p v : String} : es.lookup p = some v ↔ (p, v) ∈ es := by
+  have mem {w} (hw : es.lookup p = some w) : (p, w) ∈ es := by
+    obtain ⟨_, _, rfl, -⟩ := List.lookup_eq_some_iff.1 hw
+    simp
+  refine ⟨mem, fun hv => ?_⟩
+  obtain ⟨w, hw⟩ := Option.isSome_iff_exists.1 (List.lookup_isSome_iff.2 ⟨_, hv, BEq.rfl⟩)
+  rw [hw, (Prod.mk.inj (List.inj_on_of_nodup_map h (mem hw) hv rfl)).2]
+
+theorem lockCheck_eq_nil_iff {lock : String} {actual : List (String × String)} :
+    lockCheck lock actual = [] ↔
+      lock ≠ "" ∧ ∃ listed, lockEntries lock = .ok listed ∧ ∀ e, e ∈ actual ↔ e ∈ listed := by
+  unfold lockCheck
+  by_cases hl : lock = ""
+  · simp [hl]
+  · have he : lock.isEmpty = false := by simpa [String.isEmpty_iff] using hl
+    cases hle : lockEntries lock with
+    | error msg => simp [he]
+    | ok listed =>
+      have key := fun {p v : String} =>
+        lookup_eq_some_iff_mem (lockEntries_nodup hle) (p := p) (v := v)
+      have file : ∀ p v, fileError listed (p, v) = none ↔ (p, v) ∈ listed := fun p v => by
+        rw [← key, fileError]
+        cases listed.lookup p <;> simp
+      simp only [he, Bool.false_eq_true, ite_false, lockErrors, List.append_eq_nil_iff,
+        List.filterMap_eq_nil_iff, Prod.forall, file, entryError, ite_eq_left_iff,
+        reduceCtorEq, imp_false, Classical.not_not, List.any_eq_true, beq_iff_eq, ne_eq, hl,
+        not_false_eq_true, Except.ok.injEq, exists_eq_left', true_and]
+      constructor
+      · rintro ⟨hf, hent⟩ p v
+        refine ⟨hf p v, fun hm => ?_⟩
+        obtain ⟨⟨q, w⟩, hq, rfl⟩ := hent p v hm
+        rwa [Option.some.inj ((key.2 (hf q w hq)).symm.trans (key.2 hm))] at hq
+      · intro h
+        exact ⟨fun p v hm => (h p v).1 hm, fun p v hm => ⟨(p, v), (h p v).2 hm, rfl⟩⟩
 
 end MitosGate.Accept
