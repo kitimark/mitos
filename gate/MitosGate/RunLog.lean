@@ -199,7 +199,6 @@ def splitLines (s : String) : List String :=
     let ls := s.splitOn "\n"
     if s.endsWith "\n" then ls.dropLast else ls
 
-/-- Text that stays unprinted until `Message.oneLine` or `Message.ciLine` consumes it. -/
 structure Message where
   private text : String
   deriving Repr, Inhabited, DecidableEq
@@ -217,8 +216,6 @@ def ciLine (m : Message) : String := MitosGate.ciLine m.text
 
 end Message
 
-/-- `s` quoted for a message: `"` and `\` are escaped with `\`, and only the first `max` characters
-are kept. -/
 def quote (s : String) (max : Nat := 60) : Message :=
   let cs := s.toList
   let esc (acc : String) (c : Char) : String :=
@@ -229,8 +226,7 @@ def quote (s : String) (max : Nat := 60) : Message :=
 
 private def m (s : String) : Message := Message.ofString s
 
-/-- GitHub's escaping for the message of a workflow command. Written character by character, not
-with `String.replace`, so that the kernel can evaluate `Problem.render` in the examples below. -/
+/-- GitHub's escaping for the message of a workflow command. -/
 def escapeData (s : String) : String :=
   String.ofList <| s.toList.flatMap fun
     | '%' => ['%', '2', '5']
@@ -398,8 +394,6 @@ def isDate (s : String) : Bool :=
     [y₁, y₂, y₃, y₄, m₁, m₂, d₁, d₂].all Char.isDigit
   | _ => false
 
-/-- What the check reads under `ops/runs/`: each day file directly in it, with its name and lines,
-and each record file in its folders, with the folder's name, the file's name and its text. -/
 structure Tree where
   days : List (String × List String) := []
   files : List (String × String × String) := []
@@ -784,10 +778,6 @@ def parseArgs : List String → Option String → Option String →
   | "--head" :: v :: rest, b, _ => parseArgs rest b (some v)
   | a :: _, _, _ => .error (m "unknown or incomplete argument " ++ quote a)
 
-/-- `check`, but an I/O error it throws is printed as one `::error::` line through `oneLine`, with
-exit 1. The Lean runtime would print an uncaught one raw, and the error names the path it failed
-on, which can hold a newline. A file name that is not UTF-8 throws one: Lean reads it back with
-U+FFFD, and no file has that name. -/
 def cli (args : List String) (usage : String) : IO UInt32 := do
   match parseArgs args none none with
   | .ok (b, some h) =>
