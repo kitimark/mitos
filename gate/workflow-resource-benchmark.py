@@ -196,6 +196,11 @@ if sys.argv[1:2] == ["--measure-child"]:
     raise SystemExit
 
 
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import workflow_tree
+
+
 def measured(command):
     helper = subprocess.run([sys.executable, str(pathlib.Path(__file__).resolve()), "--measure-child", *command],
                             capture_output=True, check=True, timeout=35)
@@ -234,6 +239,7 @@ for name, source, status, expected in workloads():
     if status == 0:
         assert not dump.stderr, (name, dump.stderr)
         actual = [json.loads(line) for line in dump.stdout.splitlines()]
+        workflow_tree.tree(actual)
         assert expected is None or actual == expected, (name, "leaf mismatch")
     else:
         diagnostic = expected if isinstance(expected, str) else refusals[name]

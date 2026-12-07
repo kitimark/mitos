@@ -563,6 +563,17 @@ expect_action() {
   fi
 }
 
+expect_refusal() {
+  local file=$1 reason=$2
+  local status=0 out
+  out=$(python3 -I "$work/check-action.py" "$file" 2>&1) || status=$?
+  [ "$status" -ne 0 ] || fail "$file was accepted"
+  case $out in
+    "reader-refusal: "*": $reason") ;;
+    *) fail "$file was not refused by the reader for $reason: $out" ;;
+  esac
+}
+
 expect_action "$root/.github/actions/setup/action.yml" ""
 
 awk '
@@ -592,19 +603,19 @@ insert_after_elan_key() {
 
 for n in 1 2; do
   insert_after_elan_key "$n" '        "restore-keys": elan-' "$work/elan-qkey-$n.yml"
-  expect_action "$work/elan-qkey-$n.yml" "non-plain key"
+  expect_refusal "$work/elan-qkey-$n.yml" "non-plain key"
   insert_after_elan_key "$n" "        'restore-keys': elan-" "$work/elan-skey-$n.yml"
-  expect_action "$work/elan-skey-$n.yml" "non-plain key"
+  expect_refusal "$work/elan-skey-$n.yml" "non-plain key"
   insert_after_elan_key "$n" '        restore-keys : elan-' "$work/elan-space-$n.yml"
   expect_action "$work/elan-space-$n.yml" "restore-keys"
   insert_after_elan_key "$n" $'        ? restore-keys\n        : elan-' "$work/elan-explicit-$n.yml"
-  expect_action "$work/elan-explicit-$n.yml" "complex or explicit key"
+  expect_refusal "$work/elan-explicit-$n.yml" "complex or explicit key"
   insert_after_elan_key "$n" '        Restore-Keys: elan-' "$work/elan-title-$n.yml"
   expect_action "$work/elan-title-$n.yml" "restore-keys"
   insert_after_elan_key "$n" '        RESTORE-KEYS: elan-' "$work/elan-upper-$n.yml"
   expect_action "$work/elan-upper-$n.yml" "restore-keys"
   insert_after_elan_key "$n" '        "Restore-Keys": elan-' "$work/elan-qtitle-$n.yml"
-  expect_action "$work/elan-qtitle-$n.yml" "non-plain key"
+  expect_refusal "$work/elan-qtitle-$n.yml" "non-plain key"
 done
 
 awk '
@@ -673,7 +684,7 @@ for name, new in (
 ):
     pathlib.Path(sys.argv[2], name + ".yml").write_text(text.replace(old, new))
 PY
-expect_action "$work/lake-prefix-elan-qname.yml" "non-plain key"
+expect_refusal "$work/lake-prefix-elan-qname.yml" "non-plain key"
 expect_action "$work/lake-prefix-elan-folded.yml" "lake-count"
 
 python3 -I - "$root/.github/actions/setup/action.yml" "$work/uses-case-order.yml" <<'PY'
@@ -727,6 +738,14 @@ awk '
   $0 == "        key: ${{ steps.bwrap.outputs.key }}" { print "        restore-keys: elan-" }
 ' "$root/.github/actions/setup/action.yml" >"$work/bwrap-restore-keys.yml"
 expect_action "$work/bwrap-restore-keys.yml" "restore-keys"
+
+mkdir -p "$work/no-gate/.github/scripts"
+cp "${BASH_SOURCE[0]}" "$work/no-gate/.github/scripts/cache-key.test.sh"
+if out=$(bash "$work/no-gate/.github/scripts/cache-key.test.sh" 2>&1); then
+  fail "a checkout without mitos-gate was accepted"
+fi
+[ "$out" = "FAIL no mitos-gate at .lake/build/bin: run lake build first" ] \
+  || fail "a checkout without mitos-gate failed for another reason: $out"
 
 file_n=$(wc -l <"$work/expected" | tr -d ' ')
 elan_n=$(wc -l <"$work/expected-elan-files" | tr -d ' ')
