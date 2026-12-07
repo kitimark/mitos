@@ -175,9 +175,8 @@ deferrals:
   corpus, and checks its `revision` and `licence` against `eval/diff/pins.tsv` and
   `licences.tsv`. The second copy of the cases goes. Until then the two copies are kept equal by
   hand (Shared files 7), and only P3-009 edits both.
-- To #595 step 6, ML-C6 (#658): done in #909 as `MitosGate.Accept.lockCheck_eq_nil_iff`. It states, with Mathlib, "the lock check passes exactly when the lock
-  parses and lists every file under `Models/` with its hash, and nothing else"
-  (`lockCheck lock actual = [] ↔ ∃ listed, lockEntries lock = .ok listed ∧ ∀ e, e ∈ actual ↔ e ∈ listed`).
+- To #595 step 6, ML-C6 (#658): done in #909 as `MitosGate.Accept.lockCheck_eq_nil_iff`. It states, with Mathlib, "the lock check passes exactly when the lock is not empty, parses and lists every file under `Models/` with its hash, and nothing else"
+  (`lockCheck lock actual = [] ↔ lock ≠ "" ∧ ∃ listed, lockEntries lock = .ok listed ∧ ∀ e, e ∈ actual ↔ e ∈ listed`).
 - Minor follow-up: a CRLF toy case cannot be written, because the toy's keys would keep the CR,
   and P3-008's form bans control characters in keys.
 

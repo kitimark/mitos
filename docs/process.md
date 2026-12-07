@@ -208,8 +208,9 @@ there.
   lets every open layer import it, and the gate links what it imports. A vendored addition changes
   `gate/vendor/` and its `MANIFEST`. `.github/scripts/vendor-provenance.sh` checks the L4YAML vendor
   only, so a new vendored library needs its own provenance check. The PR that adds a library also
-  updates every list of pinned libraries: the Libraries opening here, plan ruling E, the brief
-  template and both `design-red-flags.md` copies. Until such a PR merges,
+  updates every list of pinned libraries: the Libraries opening here, plan ruling E, the Phase 3
+  brief template (`plan/phase-3.md`), the `README.md` status line and both `design-red-flags.md`
+  copies. Until such a PR merges,
   a brief uses no lemma from that library.
 - **Refactor first.** When a task touches Lean source where a library has the definition or the
   theorem, the refactor to the library is its own PR, and it lands before the task's new code and
