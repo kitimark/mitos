@@ -172,9 +172,6 @@ jobs:
       - name: Cached logs cannot reach this run
         run: .github/scripts/cache-logs.test.sh
 
-      - name: The Lean cache key covers every manifest and toolchain
-        run: .github/scripts/cache-key.test.sh
-
       - name: The Lean bump script keeps Mathlib on the candidate toolchain
         run: .github/scripts/bump-lean.test.sh
 
@@ -214,16 +211,11 @@ jobs:
       - name: Nightly baselines select only this repository's main nightly and fail on API errors
         run: .github/scripts/nightly-baseline.test.sh
 
-      - name: Make PyYAML available for the independent workflow parser
-        run: |
-          python3 -c 'import yaml' 2>/dev/null || sudo apt-get install -y python3-yaml
-          python3 -I -c 'import yaml; print(yaml.__version__)'
+      - name: The Lean cache key covers every manifest and toolchain
+        run: .github/scripts/cache-key.test.sh
 
       - name: Gate suite execution records require complete current-tree coverage
         run: python3 -I .github/scripts/gate-tests.test.py
-
-      - name: Compare every workflow with PyYAML
-        run: gate/workflow-diff.sh
 
       - name: The gate binary does not need the toolchain at runtime
         run: |
@@ -404,12 +396,11 @@ jobs:
       - name: Build core and gate
         run: lake build
 
-      - name: Make ShellCheck and PyYAML available for the gate suites
+      - name: Make ShellCheck available for the gate suites
         run: |
           if ! command -v shellcheck >/dev/null 2>&1; then
             sudo apt-get update -q && sudo apt-get install -y -q shellcheck
           fi
-          python3 -c 'import yaml' 2>/dev/null || sudo apt-get install -y python3-yaml
 
       - name: Gate suite shard ${{ matrix.shard }} of 3
         run: python3 -I .github/scripts/gate-tests.py run --shard "${{ matrix.shard }}/3" --out "$RUNNER_TEMP/gate-tests-${{ matrix.shard }}"

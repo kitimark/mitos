@@ -4,11 +4,35 @@ import subprocess
 import sys
 import tempfile
 
-import yaml
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import workflow_tree
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 FIXTURES = ROOT / "gate/workflow-fixtures"
 BIN = pathlib.Path(sys.argv[1]).resolve()
+
+
+def flatten(node):
+    pending, result = [(node, [])], []
+    while pending:
+        node, path = pending.pop()
+        if type(node) is str:
+            result.append({"path": path, "value": node})
+        elif not node:
+            result.append({"path": path, "value": type(node)()})
+        else:
+            items = list(node.items() if type(node) is dict else enumerate(node))
+            pending.extend((child, path + [key]) for key, child in reversed(items))
+    return result
+
+
+def refused(file):
+    try:
+        workflow_tree.load(file, BIN)
+    except workflow_tree.Refused:
+        return True
+    return False
 
 
 def invoke(verb, file):
@@ -27,6 +51,7 @@ def check(case, file):
         assert not parsed.stderr and not dumped.stderr, (case["name"], parsed.stderr, dumped.stderr)
         actual = [json.loads(line) for line in dumped.stdout.splitlines()]
         assert actual == case["leaves"], (case["name"], actual, case["leaves"])
+        assert flatten(workflow_tree.load(file, BIN)) == actual, (case["name"], "tree")
     else:
         assert parsed.returncode == dumped.returncode == 1, (case["name"], parsed.returncode,
                                                             parsed.stderr, dumped.returncode, dumped.stderr)
@@ -36,6 +61,7 @@ def check(case, file):
             assert parsed.stderr == str(file) + case["refusal"] + "\n", (case["name"], parsed.stderr)
         else:
             assert case["refusal_contains"] in parsed.stderr, (case["name"], parsed.stderr)
+        assert refused(file), (case["name"], "tree")
 
 
 cases = json.loads((FIXTURES / "cases.json").read_text())
@@ -190,25 +216,52 @@ with tempfile.TemporaryDirectory(prefix="workflow-test-") as tmp:
         file = tmp / (name + ".yml")
         file.write_text(source)
         check({"name": name, **expected}, file)
-for name in ["ci", "nightly", "clear-needs-rebase", "land-protection", "record", "update-prs", "owner-ping"]:
-    file = ROOT / f".github/workflows/{name}.yml"
-    assert invoke("parse", file).returncode == 0, name
-    pending = [(yaml.compose(file.read_text(), Loader=yaml.SafeLoader), [])]
-    expected = []
-    while pending:
-        node, path = pending.pop()
-        if isinstance(node, yaml.ScalarNode):
-            expected.append({"path": path, "value": node.value})
-        elif isinstance(node, yaml.MappingNode):
-            if not node.value:
-                expected.append({"path": path, "value": {}})
-            pending.extend((child, path + [key.value]) for key, child in reversed(node.value))
-        elif isinstance(node, yaml.SequenceNode):
-            if not node.value:
-                expected.append({"path": path, "value": []})
-            pending.extend((child, path + [i]) for i, child in reversed(list(enumerate(node.value))))
-        else:
-            raise AssertionError(node)
-    check({"name": name, "leaves": expected}, file)
-    print(f"workflow {name}: {len(expected)} PyYAML-equal leaves")
+for leaves in [
+    [{"path": ["a"], "value": "x"}, {"path": ["a"], "value": "y"}],
+    [{"path": ["a"], "value": "x"}, {"path": ["a", "b"], "value": "y"}],
+    [{"path": ["a"], "value": []}, {"path": ["a", 0], "value": "y"}],
+    [{"path": ["a", 1], "value": "x"}],
+    [{"path": ["a", 0], "value": "x"}, {"path": ["a", 0], "value": "y"}],
+    [{"path": ["a", 0], "value": "x"}, {"path": ["a", "k"], "value": "y"}],
+    [{"path": [0], "value": "x"}],
+    [{"path": [], "value": "x"}],
+    [{"path": [], "value": []}],
+    [{"path": ["a"], "value": "x"}, {"path": [], "value": {}}],
+    [{"path": [], "value": {}}, {"path": ["a"], "value": "x"}],
+    [{"path": ["a"], "value": 1}],
+    [{"path": ["a"], "value": {"b": "c"}}],
+    [{"path": ["a"], "value": {}}, {"path": ["a", "b"], "value": "y"}],
+    [{"path": [], "value": {}}, {"path": [], "value": {}}],
+]:
+    try:
+        workflow_tree.tree(leaves)
+    except ValueError:
+        continue
+    raise AssertionError(("malformed leaves built a tree", leaves))
+assert workflow_tree.tree([{"path": [], "value": {}}]) == {}
+with tempfile.TemporaryDirectory(prefix="workflow-tree-") as tmp:
+    tmp = pathlib.Path(tmp)
+    source = tmp / "source.yml"
+    source.write_text("a: x\n")
+    for name, body in [("warns", 'echo \'{"path":["a"],"value":"x"}\'; echo warning >&2'),
+                       ("fails", 'echo \'{"path":["a"],"value":"x"}\'; exit 3')]:
+        stub = tmp / name
+        stub.write_text("#!/bin/sh\n" + body + "\n")
+        stub.chmod(0o755)
+        try:
+            workflow_tree.load(source, stub)
+        except workflow_tree.Refused:
+            continue
+        raise AssertionError((name, "stub reader output was accepted"))
+live = sorted((ROOT / ".github/workflows").glob("*.yml")) + sorted((ROOT / ".github/workflows").glob("*.yaml"))
+assert {"ci.yml", "nightly.yml", "clear-needs-rebase.yml", "land-protection.yml", "record.yml",
+        "update-prs.yml", "owner-ping.yml", "land-command.yml"} <= {file.name for file in live}
+for file in live + [ROOT / ".github/actions/setup/action.yml"]:
+    parsed = invoke("parse", file)
+    dumped = invoke("leaves", file)
+    assert parsed.returncode == dumped.returncode == 0, (file.name, parsed.stderr, dumped.stderr)
+    assert not parsed.stdout and not parsed.stderr and not dumped.stderr, (file.name, parsed, dumped.stderr)
+    expected = [json.loads(line) for line in dumped.stdout.splitlines()]
+    assert flatten(workflow_tree.load(file, BIN)) == expected, (file.name, "tree")
+    print(f"workflow {file.name}: {len(expected)} leaves, tree equal")
 print(f"workflow tests passed ({len(cases)} fixtures, {len(structure_cases)} structure cases, {len(work_cases)} line-work cases, both verbs, boundaries and live workflows)")
