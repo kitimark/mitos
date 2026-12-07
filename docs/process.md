@@ -314,7 +314,8 @@ lane's exact steps in order, and the script's glue (shell options, `step`, the b
 the dispatch) byte for byte. It is a text test, not a proof. `prove` fails
 unless `rules`, `build` and every lane succeeded, and `gate` reads `prove`. Only
 `.github/workflows/main-cache.yml` saves that file as `main`'s Lean cache, on `main`, after a push
-or a successful `Land`; a PR restores it and compiles only what its own changes touch. CI also
+or a manual run, and a successful `Land` starts that manual run. The job fails unless the cache then
+holds the tree's key. A PR restores that cache and compiles only what its own changes touch. CI also
 runs the run-log check (`lake exe mitos-gate runlog`, see `ops/runs/README.md`), the example
 workspace's build (`cd examples/acme && lake build`), every `gate/*-test.sh` suite, and the script
 tests under `.github/scripts/` (`*.test.sh` and `gate-tests.test.py`) except two. A failure in any
