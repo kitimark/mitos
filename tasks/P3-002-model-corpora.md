@@ -2,7 +2,7 @@
 
 phase: 3
 goal: Each model says which files it reads (`reads`), and its corpus sits under `Models/<M>/Corpus/`, pinned file by file in `models.lock`, so gate 7 can judge a plugin on bytes the owner reviewed.
-statement: none in statements.lock (no core change). No new gate theorem: `#guard` cases pin the lock check, and the lock-check statement is a deferral (a gate theorem that a library proves uses the library, ruling D). Model theorems `Models.GoMod.reads_*` (9, moved) and `Models.ToyRequire.reads_cases` (moved), pinned through models.lock
+statement: none in statements.lock (no core change). No new gate theorem: `#guard` cases pin the lock check, and the lock-check statement is a deferral: the gate was closed to Mathlib when P3-002 shipped, and ML-C6 (#658) proved it in #909 as `MitosGate.Accept.lockCheck_eq_nil_iff`. Model theorems `Models.GoMod.reads_*` (9, moved) and `Models.ToyRequire.reads_cases` (moved), pinned through models.lock
 touches: examples/acme/Models/GoMod.lean (reads and its theorems only), examples/acme/Models/ToyRequire.lean (reads and its theorem only), examples/acme/Models/GoMod/Corpus/ (new), examples/acme/Models/ToyRequire/Corpus/ (new), examples/acme/models.lock, examples/acme/accepted/GoMod.json, examples/acme/accepted/ToyRequire.json, gate/MitosGate/Accept.lean (LockedModels, regularFiles moved above modelFiles, modelFiles, isModule, corpusLeanError, fileError, entryError, lockErrors, lockCheck and their #guard cases, the lock check in provenance), gate/Main.lean (lock-models usage, lockModels output and doc text), gate/model-files-test.sh (model file and corpus integration checks), gate/LintTest.lean (the toy-workspace copy in ciLog), gate/MitosGate/Util.lean (delete copyLeanTree), eval/cheats/corpus_case_tamper/ (new), eval/cheats/corpus_lean_file/ (new), eval/score/Score.lean (imports, factsOf and its two theorems), eval/score/Score/GoMod.lean, docs/process.md (the models.lock row of the lock table, the gate 0 cell of the gates table, module and cheat-overlay descriptions), tasks/P3-002-model-corpora.md, ops/runs/<UTC date>/P3-002-builder-<attempt>.json
 must_not_touch: statements.lock, core/, each model's Holds and every other declaration of the model modules, examples/acme/Models/*/Examples.lean and Adequacy.lean, examples/acme/Plugins/, eval/diff/, existing cases in eval/cheats/, .github/, plan/, the rest of gate/
 checks: build (root `lake build`; `lake build` in examples/acme; `lake --dir eval/score build`), imports (`lake exe mitos-gate imports`), lock (`lake exe mitos-gate lock --check`, unchanged at 262 declarations at c452243), models lock (`lake exe mitos-gate lock-models --workspace examples/acme --check`), lint-test (`lake exe mitos-lint-test`), runlog-test (`bash gate/runlog-test.sh`), accept-toy and accept-gomod at the head with `.github/scripts/accept-plugins.sh --record`, cheats (`lake exe mitos-gate cheats`, all cases in CI; locally corpus_case_tamper, model_tamper, lock_duplicate_path and the model_approved=yes cases), the pre-change gate 0 on the synthetic corpus_case_tamper fixture, scorer (`lake --dir eval/score exe mitos-score eval/fixtures/<toy|gomod|chain>`, bytes equal to main), corpus (one-off upstream byte, pinned Go oracle and Lean model comparisons, not committed), lake check and `lake comparator --paranoid` in CI, run-log check
@@ -93,7 +93,7 @@ types:
 statements:
 - No hand proofs in the gate. `lockCheck` and `lockErrors` stay pure, pinned by the `#guard` cases
   below. The gate allows Batteries and Mathlib since #909, so a gate theorem that a library proves
-  uses the library (ruling D) and gets no hand proof. The statement for later is in `deferrals`.
+  uses the library (ruling D) and gets no hand proof. The gate was closed to Mathlib when P3-002 shipped, and ML-C6 proved the statement in #909 (`MitosGate.Accept.lockCheck_eq_nil_iff`).
 - Moved, unchanged: `Models.GoMod.reads_root`, `reads_nested`, `not_reads_longer_name`,
   `not_reads_backup`, `not_reads_directory`, `reads_testdata`, `reads_dot_directory`,
   `reads_underscore_directory`, `reads_under_testdata`; `Models.ToyRequire.reads_cases`.
@@ -175,7 +175,7 @@ deferrals:
   corpus, and checks its `revision` and `licence` against `eval/diff/pins.tsv` and
   `licences.tsv`. The second copy of the cases goes. Until then the two copies are kept equal by
   hand (Shared files 7), and only P3-009 edits both.
-- Later, with the library (ruling D): state and prove, with Mathlib, "the lock check passes exactly when the lock
+- To #595 step 6, ML-C6 (#658): done in #909 as `MitosGate.Accept.lockCheck_eq_nil_iff`. It states, with Mathlib, "the lock check passes exactly when the lock
   parses and lists every file under `Models/` with its hash, and nothing else"
   (`lockCheck lock actual = [] ↔ ∃ listed, lockEntries lock = .ok listed ∧ ∀ e, e ∈ actual ↔ e ∈ listed`).
 - Minor follow-up: a CRLF toy case cannot be written, because the toy's keys would keep the CR,
@@ -461,7 +461,7 @@ plans" (`plan/` is his), unless the line says more.
 These are the root's calls. No rule leaves them to the owner, and none is an owner ruling.
 - Candidate 2 supplied the commit order. The build checks the final tree and compares the
   base and current gate 0 on a benign corpus mismatch.
-- No hand proofs in the gate; `#guard` cases pin the lock check, and its statement is in `deferrals`.
+- No hand proofs in the gate; `#guard` cases pin the lock check, and the gate was closed to Mathlib when P3-002 shipped (ML-C6 proved the statement in #909).
 - Symlinks, FIFOs and devices under `Models/` are refused, not followed. A link can leave the
   workspace.
 - A `.lean` file under a `Corpus/` directory is refused. The rule counts `Corpus` only at index 2

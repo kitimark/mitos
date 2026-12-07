@@ -205,8 +205,11 @@ there.
   L4YAML, is an owner-merged PR. A new `[[require]]` goes in `core/lakefile.toml` and changes
   both `lake-manifest.json` files, so it needs `spec-approved`, as the pin-move bullet says. It
   also adds a root to `packageRoots` in `gate/MitosGate/Imports.lean`. By the table's rule that
-  opens every open layer to it, and the gate links it. A vendored addition changes `gate/vendor/`
-  and its `MANIFEST`, which `.github/scripts/vendor-provenance.sh` checks. Until such a PR merges,
+  lets every open layer import it, and the gate links what it imports. A vendored addition changes
+  `gate/vendor/` and its `MANIFEST`. `.github/scripts/vendor-provenance.sh` checks the L4YAML vendor
+  only, so a new vendored library needs its own provenance check. The PR that adds a library also
+  updates every list of pinned libraries: the Libraries opening here, plan ruling E, the brief
+  template and both `design-red-flags.md` copies. Until such a PR merges,
   a brief uses no lemma from that library.
 - **Refactor first.** When a task touches Lean source where a library has the definition or the
   theorem, the refactor to the library is its own PR, and it lands before the task's new code and

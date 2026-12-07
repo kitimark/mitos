@@ -112,7 +112,7 @@ runner; `examples/acme` and ToyRequire for the end-to-end probe; the axiom scan 
 
 library: `gate/` allows Init, Std, Batteries, Mathlib, Lean and MitosGate since #909
   (`Imports.Layer.gate.allowed` in `gate/MitosGate/Imports.lean`; the gate links Mathlib, ruling C,
-  and the `gate/` row of the plan's import table gives the reason). The delivered files use Init
+  and the `gate/` row of the plan's import table gives the reason). Of the library roots, the delivered files use Init
   only, because no Batteries or Mathlib name has what they need. A new gate theorem that a library
   proves uses the library and gets no hand proof (ruling D). So neither touched Lean file imports
   Mathlib or Batteries, and no name of theirs is cited. The design used Lean v4.35.0. The
