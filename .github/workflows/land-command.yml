@@ -11,7 +11,7 @@ jobs:
       github.repository == 'kitimark/mitos' && github.repository_id == '1448527965' &&
       github.ref == 'refs/heads/main' && github.run_attempt == 1 &&
       github.actor_id == '31288625' && github.event.issue.pull_request &&
-      !github.event.comment.performed_via_github_app && github.event.comment.body == '/land'
+      !github.event.comment.performed_via_github_app && contains(github.event.comment.body, '/land')
     environment: trusted
     concurrency:
       group: land-owner-commands
@@ -20,7 +20,7 @@ jobs:
     timeout-minutes: 45
     permissions:
       contents: write
-      pull-requests: read
+      pull-requests: write
       issues: write
       actions: read
       checks: read

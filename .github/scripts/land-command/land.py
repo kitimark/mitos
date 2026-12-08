@@ -42,6 +42,11 @@ def timestamp(s):
     return datetime.strptime(s, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
 
 
+def word(body):
+    said = body.strip(" \t\r\n") if isinstance(body, str) else None
+    return said if said in ("/land", "/hold") else None
+
+
 def owner(user):
     return (user["id"], user["type"], user["login"]) == (OWNER_ID, "User", "kitimark")
 
@@ -66,7 +71,7 @@ def owner_event(env, event):
             and env["GITHUB_RUN_ATTEMPT"] == "1" and env["GITHUB_ACTOR_ID"] == str(OWNER_ID)
             and env["GITHUB_ACTOR"] == "kitimark" and owner(event["sender"]), "unexpected workflow invocation")
     require(positive(pr) and issue["state"] == "open" and issue["pull_request"]["url"] == f"{API}/pulls/{pr}"
-            and positive(comment["id"]) and owner(comment["user"]) and comment["body"] == "/land"
+            and positive(comment["id"]) and owner(comment["user"]) and word(comment["body"]) == "/land"
             and comment.get("performed_via_github_app") is None and comment["created_at"] == comment["updated_at"]
             and timestamp(comment["created_at"]) <= datetime.now(timezone.utc),
             "expected a fresh original owner /land on this PR")
@@ -133,8 +138,8 @@ def visible(pr, comment, created, rows):
         require(owner(row["user"]) and row["issue_url"] == f"{API}/issues/{pr}"
                 and isinstance(row["body"], str), "unreadable owner comment")
         if row["id"] == comment:
-            found = row["body"] == "/land" and row["created_at"] == row["updated_at"] == created
-        elif row["body"] in ("/hold", "/land"):
+            found = word(row["body"]) == "/land" and row["created_at"] == row["updated_at"] == created
+        elif word(row["body"]):
             withdrawn = True
     require(found, "original owner command missing or edited")
     if withdrawn:
