@@ -6,9 +6,9 @@ import MitosGateTest.Workspace
 /-!
 `mitos-gate suites verify` end to end, on the binary `lake test` built, for the `lean-tests`
 inventory that `prove` verifies the `lean-tests-0` lane against: the Lean suites of
-`gate-test/MitosGateTest/Suite/` in Git `HEAD`. The `gate-tests` inventory has its own tests in
-`.github/scripts/gate-tests.test.py`; one case here checks that a `gate-tests` record still reads
-`gate/*-test.sh`.
+`gate-test/MitosGateTest/Suite/` in Git `HEAD`. The `gate-tests` inventory has its own cases in
+`Suite.SuitesVerifyGateTests`, and its executor's in `.github/scripts/gate-tests.test.py`; two cases
+here check that a `gate-tests` record still reads `gate/*-test.sh`.
 -/
 
 namespace MitosGateTest.Suite.SuitesVerify

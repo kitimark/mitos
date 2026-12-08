@@ -1,16 +1,23 @@
 import MitosGateTest.Suite.AcceptRecord
 import MitosGateTest.Suite.CheatsRunner
+import MitosGateTest.Suite.CheatsShard
 import MitosGateTest.Suite.ChildTimeout
 import MitosGateTest.Suite.CiLogSanitize
 import MitosGateTest.Suite.Driver
+import MitosGateTest.Suite.Imports
 import MitosGateTest.Suite.Judgment
+import MitosGateTest.Suite.LandCloses
 import MitosGateTest.Suite.LintAllowlist
 import MitosGateTest.Suite.LintRatchet
+import MitosGateTest.Suite.LockHeader
 import MitosGateTest.Suite.LockMeaning
 import MitosGateTest.Suite.ModelFiles
 import MitosGateTest.Suite.OutcomeKernels
 import MitosGateTest.Suite.Reachability
 import MitosGateTest.Suite.SuitesVerify
+import MitosGateTest.Suite.SuitesVerifyGateTests
+import MitosGateTest.Suite.WatchAudit
+import MitosGateTest.Suite.WatchCli
 import MitosGateTest.Suite.YamlViewProperty
 
 /-!
@@ -24,17 +31,24 @@ namespace MitosGateTest.Registry
 def all : List Suite :=
   [ Suite.AcceptRecord.suite,
     Suite.CheatsRunner.suite,
+    Suite.CheatsShard.suite,
     Suite.ChildTimeout.suite,
     Suite.CiLogSanitize.suite,
     Suite.Driver.suite,
+    Suite.Imports.suite,
     Suite.Judgment.suite,
+    Suite.LandCloses.suite,
     Suite.LintAllowlist.suite,
     Suite.LintRatchet.suite,
+    Suite.LockHeader.suite,
     Suite.LockMeaning.suite,
     Suite.ModelFiles.suite,
     Suite.OutcomeKernels.suite,
     Suite.Reachability.suite,
     Suite.SuitesVerify.suite,
+    Suite.SuitesVerifyGateTests.suite,
+    Suite.WatchAudit.suite,
+    Suite.WatchCli.suite,
     Suite.YamlViewProperty.suite ]
 
 /-- No module is listed twice, so each suite file gets one row of `record.tsv`. -/
