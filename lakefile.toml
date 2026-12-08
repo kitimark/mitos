@@ -2,6 +2,7 @@ name = "mitos"
 defaultTargets = ["mitos-gate"]
 testDriver = "«mitos-test»"
 packagesDir = "core/.lake/packages"
+# Gate files that a module imports must be modules; the environment-walking audits and the lock fixtures stay non-module on purpose (lists in #954).
 
 [[require]]
 name = "mitos-core"
