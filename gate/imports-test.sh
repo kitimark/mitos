@@ -332,7 +332,8 @@ for module in Lean Mitos.Core Mitos.Impl.Resolve; do
 done
 rm "$tmp/prelude/core/Mitos/Library.lean"
 for file in core/Mitos/Core/Fact.lean core/Mitos/Core/Graph.lean core/Mitos/Impl/A.lean \
-    core/Mitos/Proofs/A.lean core/Challenge/A.lean gate/MitosGate/A.lean; do
+    core/Mitos/Proofs/A.lean core/Challenge/A.lean gate/MitosGate/A.lean \
+    gate/MitosGate/Base/A.lean gate/vendor/l4yaml/A.lean gate/MitosGate/Yaml.lean; do
   mkdir -p "$tmp/prelude/$(dirname "$file")"
   printf 'import Mitos.Library\n' >"$tmp/prelude/$file"
   check "$file may not import the library prelude" 1 "$tmp/prelude" "$file:1:" 1

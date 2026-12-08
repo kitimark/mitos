@@ -1,34 +1,12 @@
-import MitosGate.Imports
-
-/-! What the libraries open to a judged plugin or model, as far as this row goes: the modules the
-prelude imports, and the library handlers on toolchain syntax that a reviewer has read. No judged
-file may import the prelude yet, so nothing here is admitted by gate 1. The facts the policy is
-checked against are generated into `gate/library-pin.txt` by `mitos-gate libraries --write`, and
-`mitos-gate libraries --check` holds the two together.
-
-This file and what it imports stay library-free: `gate/LibraryPin.lean` loads it in a clean
-`lean` process. -/
-
 namespace MitosGate.LibraryPolicy
 
-/-- The one module through which a judged file will reach the libraries. -/
-def preludeModule : Lean.Name := Imports.preludeModule.toName
-
-/-- What the prelude imports: the library modules the spec imports. The prelude must be this
-text (`preludeText`), and the store must hold each module built. -/
 def preludeImports : List Lean.Name :=
   [`Mathlib.Basic.ExistsUnique, `Mathlib.Data.List.Nodup, `Mathlib.Data.Set.Operations]
 
-def preludeText : String :=
-  String.join (preludeImports.map fun m => s!"import {m}\n")
-
-/-- One reviewed name, and what the reviewer read. -/
 structure Reviewed where
   name : Lean.Name
-  why  : String
+  reviewerFinding : String
 
-/-- Library macros and elaborators registered on a toolchain kind, by declaration name. A judged
-file writes toolchain kinds freely, so each of these would act on text gate 1 admits. -/
 def hooks : List Reviewed := [
   ⟨`Qq.Impl._aux_Qq_AssertInstancesCommute___macroRules_Lean_Parser_Term_assert_1,
     "fires only on `assert!` syntax that holds `assertInstancesCommuteDummy` or `assumeInstancesCommuteDummy`, scoped Qq syntax a file cannot write without opening Qq"⟩,

@@ -8,7 +8,6 @@ open Lean LibraryLint
 
 def pinScript : System.FilePath := "gate" / "LibraryPin.lean"
 
-/-- The pin as the clean process prints it. -/
 def cleanPin : IO (Except String String) := do
   let out ← runOutput "lake" #["env", "lean", "--run", pinScript.toString, "."]
   if out.exitCode != 0 then
@@ -30,12 +29,10 @@ def write : IO UInt32 := do
     IO.println (ciLine (summary (Pin.parse text)))
     return 0
 
-/-- The pin's lines that depend only on the environments, as this process computes them. The gate
-loads them with gate 1's own loader, so a library entry that leaked into gate 1's tables shows. -/
 def leakProblems (pin : Pin) : IO (List String) := do
   let base ← Lint.syntaxEnv
-  let lib ← load libImports
-  let here ← localLines ⟨base, lib⟩
+  let lib ← loadWithInitializers libImports
+  let here ← environmentPinLines ⟨base, lib⟩
   let kinds := #["modules ", "base-kinds ", "base-tokens ", "hook "]
   let pinned := pin.lines.filter fun l => kinds.any fun k => l.startsWith k
   return (diffLines pinned.toList here.toList).map
@@ -55,9 +52,9 @@ def check : IO UInt32 := do
   let pin := Pin.parse committed
   IO.println (ciLine (summary pin))
   let prelude ← IO.FS.readFile Imports.preludeFile
-  unless prelude == LibraryPolicy.preludeText do
+  unless prelude == String.join (LibraryPolicy.preludeImports.map (s!"import {·}\n")) do
     problems := problems ++
-      [s!"{Imports.preludeFile} is not the policy's prelude text (LibraryPolicy.preludeText)"]
+      [s!"{Imports.preludeFile} is not one import line for each of LibraryPolicy.preludeImports"]
   problems := problems ++ (← leakProblems pin) ++ policyProblems LibraryPolicy.hooks pin
   let own ← Tables.read (← Lint.syntaxEnv)
   IO.println (ciLine (s!"this process: {own.attrs.size} attributes, {own.options.size} options, " ++

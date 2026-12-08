@@ -15,6 +15,9 @@ import MitosGate.SuitesCli
 
 open MitosGate
 
+#guard Imports.Layer.all.all fun l =>
+  !Accept.underAny (l.allowed.map String.toName) Imports.preludeModule.toName
+
 def usage : String := s!"usage:
   mitos-gate workflow pins <repo-root>          check the decoded landing workflow authority pins
   mitos-gate workflow parse <file>              refuse YAML outside the workflow subset

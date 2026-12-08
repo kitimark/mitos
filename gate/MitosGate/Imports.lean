@@ -10,8 +10,6 @@ def vendorName : String := "L4" ++ "YAML"
 
 def seamFile : System.FilePath := "gate/MitosGate/Yaml.lean"
 
-/-- The library prelude: the one module through which a judged plugin or model will reach the
-packages. It only imports, and `gate/MitosGate/LibraryPolicy.lean` lists what it imports. -/
 def preludeModule : String := "Mitos.Library"
 
 def preludeFile : System.FilePath := "core/Mitos/Library.lean"
@@ -71,8 +69,6 @@ theorem open_on_libraries (l : Layer) (hl : l ∉ Layer.closed) (r : String)
     | exact absurd (by decide) hl
     | (rcases hr with rfl | rfl | rfl | rfl <;> decide)
 
-/-- No layer names the prelude, or `Mitos` above it, as a root. A root admits a module when its
-components are a prefix of the module's, so no checked file may import the prelude. -/
 theorem no_layer_admits_prelude (l : Layer) : preludeModule ∉ l.allowed ∧ "Mitos" ∉ l.allowed := by
   cases l <;> decide
 

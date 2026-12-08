@@ -1,20 +1,11 @@
 import Lean
+import MitosGate.Imports
 import MitosGate.LibraryPolicy
 import MitosGate.Util
-
-/-! The facts the library policy is checked against, and the pin that records them
-(`gate/library-pin.txt`).
-
-The pin is written in a clean `lean` process (`gate/LibraryPin.lean`), because attributes, options
-and deriving handlers live in tables of the process, and the gate links the libraries, so its own
-tables hold the libraries' entries before `main` runs. So this file and what it imports stay
-library-free. -/
 
 namespace MitosGate.LibraryLint
 open Lean
 
-/-- The toolchain's environment (`Init` and `Std`), and that environment with the prelude's
-imports added. -/
 structure Envs where
   base : Environment
   lib  : Environment
@@ -28,14 +19,11 @@ def baseImports : Array Import := #[{ module := `Init }, { module := `Std }]
 def libImports : Array Import :=
   baseImports ++ (LibraryPolicy.preludeImports.map fun m => { module := m }).toArray
 
-/-- Imports `mods` as gate 1 does (`Lint.syntaxEnv`): with initializers enabled, so library code
-that registers an attribute, an option or a deriving handler runs, as it does in `lean`. -/
-def load (mods : Array Import) : IO Environment := do
+def loadWithInitializers (mods : Array Import) : IO Environment := do
   unsafe enableInitializersExecution
   initSearchPath (← findSysroot)
   importModules mods {} (loadExts := true)
 
-/-- The names a process holds in its tables, read through `env` for attributes. -/
 structure Tables where
   attrs   : Array Name
   options : Array Name
@@ -50,8 +38,6 @@ def Tables.read (env : Environment) : IO Tables := do
   return { attrs := sortNames attrs, options := sortNames options,
            derive := derive.qsort (·.1.toString < ·.1.toString) }
 
-/-- A library macro or elaborator: an entry of one of the tables Lean's elaborators look up by the
-syntax kind they elaborate. -/
 structure Hook where
   table     : String
   kind      : Name
@@ -65,7 +51,7 @@ def Hook.line (h : Hook) : String :=
   let scope := match h.scope with | some ns => s!" scoped {ns}" | none => ""
   s!"hook {on} {h.table} {h.kind} {h.decl} {h.module}{scope}"
 
-def entriesOf {γ} (table : String) (attr : KeyedDeclsAttribute γ) (env : Environment)
+def entriesOf {γ} (attr : KeyedDeclsAttribute γ) (env : Environment)
     (toolchainKind : Name → Bool) : Array Hook := Id.run do
   let mut out := #[]
   for i in [0:env.header.moduleNames.size] do
@@ -75,38 +61,44 @@ def entriesOf {γ} (table : String) (attr : KeyedDeclsAttribute γ) (env : Envir
       let (scope, o) := match e with
         | .global o => (none, o)
         | .scoped ns o => (some ns, o)
-      out := out.push { table, kind := o.key, decl := o.declName, «module» := m, scope,
-                        toolchain := toolchainKind o.key }
+      out := out.push { table := attr.defn.name.toString, kind := o.key, decl := o.declName,
+                        «module» := m, scope, toolchain := toolchainKind o.key }
   return out
 
-/-- Every library entry of the tables a judged file's syntax is dispatched through: macros, and
-the term, command, tactic, `do`-element, `try?`, `grind` and quotation-precheck elaborators. -/
+structure HookTable where
+  name    : Name
+  entries : Environment → (Name → Bool) → Array Hook
+
+def HookTable.of {γ} (attr : KeyedDeclsAttribute γ) : HookTable := ⟨attr.defn.name, entriesOf attr⟩
+
+def hookTables : List HookTable := [
+  .of Elab.macroAttribute,
+  .of Elab.Term.termElabAttribute,
+  .of Elab.Command.commandElabAttribute,
+  .of Elab.Tactic.tacticElabAttribute,
+  .of Elab.Do.doElemElabAttribute,
+  .of Elab.Do.controlInfoElemAttribute,
+  .of Elab.Tactic.Try.tryTacticElabAttribute,
+  .of Elab.Tactic.Grind.grindTacElabAttribute,
+  .of Elab.Tactic.Grind.symSimprocElabAttribute,
+  .of Elab.Tactic.Grind.symDSimprocElabAttribute,
+  .of Elab.Tactic.Grind.symDischargerElabAttribute,
+  .of Elab.Term.Quotation.precheckAttribute,
+  .of Elab.Command.inductiveElabAttr]
+
+#guard hookTables.map (·.name) == [`macro, `term_elab, `command_elab, `tactic, `doElem_elab,
+  `doElem_control_info, `try_tactic, `grind_tactic, `sym_simproc, `sym_dsimproc, `sym_discharger,
+  `quot_precheck, `inductive_elab]
+
 def hooksOf (envs : Envs) : Array Hook :=
   let tk := Parser.isValidSyntaxNodeKind envs.base
-  let env := envs.lib
-  entriesOf "macro" Elab.macroAttribute env tk ++
-  entriesOf "term_elab" Elab.Term.termElabAttribute env tk ++
-  entriesOf "command_elab" Elab.Command.commandElabAttribute env tk ++
-  entriesOf "tactic" Elab.Tactic.tacticElabAttribute env tk ++
-  entriesOf "doElem_elab" Elab.Do.doElemElabAttribute env tk ++
-  entriesOf "doElem_control_info" Elab.Do.controlInfoElemAttribute env tk ++
-  entriesOf "try_tactic" Elab.Tactic.Try.tryTacticElabAttribute env tk ++
-  entriesOf "grind_tactic" Elab.Tactic.Grind.grindTacElabAttribute env tk ++
-  entriesOf "sym_simproc" Elab.Tactic.Grind.symSimprocElabAttribute env tk ++
-  entriesOf "sym_dsimproc" Elab.Tactic.Grind.symDSimprocElabAttribute env tk ++
-  entriesOf "sym_discharger" Elab.Tactic.Grind.symDischargerElabAttribute env tk ++
-  entriesOf "quot_precheck" Elab.Term.Quotation.precheckAttribute env tk ++
-  entriesOf "inductive_elab" Elab.Command.inductiveElabAttr env tk
+  hookTables.foldl (init := #[]) fun out t => out ++ t.entries envs.lib tk
 
 def digestLine (label : String) (items : Array String) : IO String := do
   let sorted := items.qsort (· < ·)
   return s!"{label} {sorted.size} {← sha256 (String.join (sorted.toList.map (· ++ "\n")))}"
 
-/-- The lines the pin holds that depend only on the environments: the modules the prelude loads,
-the toolchain's syntax kinds and tokens, and the library hooks. A process that links a library
-must compute them as the clean process does, or a library entry leaked into the tables an
-environment is built from. -/
-def localLines (envs : Envs) : IO (Array String) := do
+def environmentPinLines (envs : Envs) : IO (Array String) := do
   let kinds := (Parser.getSyntaxNodeKinds envs.base).toArray.map toString
   let tokens := (Parser.getTokenTable envs.base).values
   let hooks := (hooksOf envs).map Hook.line
@@ -117,13 +109,10 @@ def header : String :=
   "# The library pin. Generated by `lake exe mitos-gate libraries --write` in a clean `lean`\n" ++
   "# process; do not edit. `mitos-gate libraries --check` regenerates it and compares.\n"
 
-/-- The pin, from the clean process: the toolchain and manifest it was written for, the prelude,
-the toolchain's own attributes, deriving classes and options, what the prelude adds to them, and
-`localLines`. -/
 def generatePin (toolchain manifest : String) : IO String := do
-  let base ← load baseImports
+  let base ← loadWithInitializers baseImports
   let own ← Tables.read base
-  let lib ← load libImports
+  let lib ← loadWithInitializers libImports
   let all ← Tables.read lib
   let added := all.attrs.filter (!own.attrs.contains ·)
   let derived := all.derive.filter (!own.derive.contains ·)
@@ -134,10 +123,9 @@ def generatePin (toolchain manifest : String) : IO String := do
     own.attrs.map (s!"attr {·}") ++ own.derive.map (fun (c, n) => s!"derive {c} {n}") ++
     own.options.map (s!"option {·}") ++
     added.map (s!"lib-attr {·}") ++ derived.map (fun (c, n) => s!"lib-derive {c} {n}") ++
-    #[s!"lib-options {options.size}"] ++ (← localLines ⟨base, lib⟩)
+    #[s!"lib-options {options.size}"] ++ (← environmentPinLines ⟨base, lib⟩)
   return header ++ String.join (lines.toList.map (· ++ "\n"))
 
-/-- The pin as lines, comments and blank lines dropped. -/
 structure Pin where
   lines : Array String
 
@@ -151,21 +139,17 @@ def Pin.withPrefix (p : Pin) (pre : String) : Array String := p.lines.filter (·
 
 def pinFile : System.FilePath := "gate" / "library-pin.txt"
 
-/-- The declaration a `hook` line names, and whether it is on a toolchain kind. -/
 def hookDecl (line : String) : Option (Bool × Name) :=
   match line.splitOn " " with
   | "hook" :: on :: _ :: _ :: decl :: _ => some (on == "toolchain", decl.toName)
   | _ => none
 
-/-- The declarations of the pin's library hooks on toolchain kinds, each with its line. -/
 def toolchainHooks (pin : Pin) : List (Name × String) :=
   pin.lines.toList.filterMap fun l =>
     match hookDecl l with
     | some (true, d) => some (d, l)
     | _ => none
 
-/-- What `hooks` leaves out or names in vain: each library hook on a toolchain kind in the pin must
-be in `hooks`, and each entry of `hooks` must be such a hook. -/
 def policyProblems (hooks : List LibraryPolicy.Reviewed) (pin : Pin) : List String :=
   (toolchainHooks pin).filterMap (fun (d, l) =>
     if d ∈ hooks.map (·.name) then none
@@ -196,7 +180,6 @@ theorem policyProblems_eq_nil {hooks : List LibraryPolicy.Reviewed} {pin : Pin} 
       List.any_eq_true.mpr ⟨p, hm, decide_eq_true e⟩
     simp [this]
 
-/-- The lines one list holds and the other does not, marked `-` and `+`. -/
 def diffLines (was now : List String) : List String :=
   was.filterMap (fun l => if l ∈ now then none else some s!"- {l}") ++
     now.filterMap (fun l => if l ∈ was then none else some s!"+ {l}")
@@ -215,7 +198,6 @@ theorem diffLines_eq_nil {was now : List String} :
 #guard hookDecl "hook library macro K A.b Mathlib.X scoped Qq" == some (false, `A.b)
 #guard hookDecl "modules 3" == none
 
-/-- A pin that holds a toolchain hook for each declaration in `ds`. -/
 def pinOf (ds : List Name) : Pin :=
   ⟨(ds.map fun d => s!"hook toolchain tactic Lean.calcTactic {d} Mathlib.X").toArray⟩
 

@@ -387,15 +387,15 @@ free slot. If #651's evidence is late, #658 and so P3-M1 wait, and the owner may
 
 The longest chain of dependencies, read over the Waits-for column, is W0's owner calls (this plan's
 merge or the Phase 2 review), P3-002, P3-005, P3-006, P3-M1 as ML-C8a then ML-C8b, P3-M2 as ML-C8c,
-the authors and P3-017: eight rows on waves W1, W3 to W8, after W0. Six of its merges are the
-owner's, all trust-critical gate PRs: P3-002, P3-005, P3-006, ML-C8a, ML-C8b and ML-C8c. P3-005 also
-waits for P3-003 in W2, and ML-C8a also for #658 in W4. The core chain, #394 and #282's PR (merged),
-#595 steps 1 and 2, P3-004 and P3-007, has two waves of slack: P3-007 ends in W4, and the authors
-start in W7. Its P3-004 also feeds ML-C8a, and by a bare count of rows it ties with P3-002, P3-005
-and P3-006 at three rows before ML-C8a. In the table it has one wave of slack, P3-004 in W3 against
-P3-006 in W4. The chain P3-002, P3-010 and P3-012 ends in W5, so it has one wave. W4 had one free
-slot, since #282's PR left it, and #658 takes it. So no model row moves into W4, and the authors
-still wait for P3-M2.
+the authors and P3-017: eight rows on waves W1, W3 to W8, after W0. Seven of its merges are the
+owner's, all trust-critical gate PRs: P3-002, P3-005, P3-006, ML-C8a's two parts, ML-C8b and ML-C8c.
+P3-005 also waits for P3-003 in W2, and ML-C8a also for #658 in W4. The core chain, #394 and #282's
+PR (merged), #595 steps 1 and 2, P3-004 and P3-007, has two waves of slack: P3-007 ends in W4, and
+the authors start in W7. Its P3-004 also feeds ML-C8a, and by a bare count of rows it ties with
+P3-002, P3-005 and P3-006 at three rows before ML-C8a. In the table it has one wave of slack, P3-004
+in W3 against P3-006 in W4. The chain P3-002, P3-010 and P3-012 ends in W5, so it has one wave. W4
+had one free slot, since #282's PR left it, and #658 takes it. So no model row moves into W4, and
+the authors still wait for P3-M2.
 
 **Paths.** A row writes only its Owns cell, its task file `tasks/<row>-<slug>.md` and its own
 run-log file. It writes a path the owner keeps (`CLAUDE.md`, "What stays with the user") only where
@@ -452,10 +452,10 @@ its cell names it, and then the owner merges. "Shared files" orders a path that 
 7. **Two copies of the go.mod cases and their triage** live from P3-002 to P3-016: the GoMod corpus
    and `eval/diff/`. #694 removes the #328 lines before P3-002 makes the first copy, and P3-016
    deletes the second copy.
-8. **`.github/`, `ops/runs/`, `tasks/`.** Only P3-001, P3-016, ML-C8a and ML-C8d write
-   `.github/`. So a new dependency of the runner, or a `run/lakefile.toml` key outside P3-001's
-   schema, is the owner's merge. Run-log and task files carry the row id
-   (`ops/runs/<UTC date>/<row>-builder-<attempt>.json`).
+8. **`.github/`, `ops/runs/`, `tasks/`.** Only P3-001, P3-016 and ML-C8d write `.github/`.
+   ML-C8a's check runs in CI through `gate/libraries-test.sh`. So a new dependency of the runner,
+   or a `run/lakefile.toml` key outside P3-001's schema, is the owner's merge. Run-log and task
+   files carry the row id (`ops/runs/<UTC date>/<row>-builder-<attempt>.json`).
 
 **Who decides.**
 
@@ -464,11 +464,13 @@ its cell names it, and then the owner merges. "Shared files" orders a path that 
   `eval/cheats/`, `docs/process.md`, and `models.lock` with `spec-approved`); P3-004 (spec,
   `spec-approved`); P3-009 to P3-012 (`models.lock`, `spec-approved`); P3-003 and P3-005
   (`gate/`); P3-006 (`gate/`, `eval/cheats/`, `docs/process.md`); P3-M1, P3-M2 and ML-C8d (`gate/`,
-  `eval/cheats/`, and `.github/` in ML-C8a and ML-C8d); P3-001 (`.github/`, `gate/`) and P3-016
-  (`.github/`). P3-M1 is two PRs, ML-C8a and ML-C8b, so that is 15 owner merges, plus #595 step 2 and #658
-  (#282's PR, #641, and #394, #638, merged already; #651's guard merged in #769, so it is no merge
-  to come). Each needs an
-  `opus` verifier at `xhigh` or above.
+  `eval/cheats/`, and `.github/` in ML-C8d); P3-001 (`.github/`, `gate/`) and P3-016
+  (`.github/`). P3-M1 is three PRs: ML-C8a in two parts, then ML-C8b. ML-C8a part 1 is the
+  prelude, the pin and `libraries --check`, with no `.github/` or `eval/cheats/` change. Part 2 is
+  the library judging directory, gate 0's library checks and cases, the author sandbox's bind of
+  the packages and the record's `manifest` field. So that is 16 owner merges, plus #595 step 2
+  and #658 (#282's PR, #641, and #394, #638, merged already; #651's guard merged in #769, so it is
+  no merge to come). Each needs an `opus` verifier at `xhigh` or above.
 - **C, an owner decision comes first:** this plan's merge; the Phase 2 review; the questions above;
   every triage line; each model fix after a counterexample; the scale trigger, if P3-007's numbers
   pass it; an unclear licence of a corpus file or a pinned repository.

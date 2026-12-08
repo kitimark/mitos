@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# `mitos-gate libraries --check` and `--write` on a scratch copy of the repository root: the files
-# the check reads are copies, and everything it builds against is linked from this checkout.
 set -u
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -88,13 +86,28 @@ expect "the gate's own syntax kinds must be the clean process's" 1 "$(run --chec
 
 scratch
 printf 'import Mathlib.Data.List.Dedup\n' >>"$tmp/root/core/Mitos/Library.lean"
-expect "a prelude that is not the policy's text fails" 1 "$(run --check)" \
-  "core/Mitos/Library.lean is not the policy's prelude text"
+expect "a prelude that is not the policy's import lines fails" 1 "$(run --check)" \
+  "core/Mitos/Library.lean is not one import line for each of LibraryPolicy.preludeImports"
 
 scratch
 sed -i '1i import Mathlib.Basic.ExistsUnique' "$tmp/root/gate/LibraryPin.lean"
 expect "the clean process refuses to load a library module itself" 1 "$(run --check)" \
   "gate/LibraryPin.lean imports " "it may load only the toolchain and library-free gate modules"
+
+scratch
+sed -i '1i import MitosGate.DecideList' "$tmp/root/gate/LibraryPin.lean"
+expect "the clean process refuses a gate module that loads a library" 1 "$(run --check)" \
+  "gate/LibraryPin.lean imports Batteries."
+
+scratch
+sed -i '1i import Mathlib.Tactic.Linter.DirectoryDependency' "$tmp/root/gate/LibraryPin.lean"
+expect "the clean process names the library module it refuses" 1 "$(run --check)" \
+  "gate/LibraryPin.lean imports Mathlib.Tactic.Linter.DirectoryDependency;"
+
+scratch
+sed -i 's/^  return 0$/  return 1/' "$tmp/root/gate/LibraryPin.lean"
+expect "a clean process that fails fails the check, with its exit status" 1 "$(run --check)" \
+  "the clean process exited with 1"
 
 scratch
 expect "libraries without --write or --check prints the usage" 2 "$(run --list)" \
