@@ -15,8 +15,7 @@ inductive Rule where
   | importModule | importPrelude | importModifier | importComponent | importRoot | importSyntax
   | hash | setOption | includeStr | banned (token : String)
   | bannedAttribute (name : String) | bannedKind (kind : String)
-  | modelCommand | modelSection | modelModifier | modelDeclaration | modelClass | modelAttribute
-  | modelComputedFields | modelDeriving
+  | modelCommand | modelSection | modelModifier | modelAttribute | modelComputedFields
   deriving BEq, Repr
 
 def Rule.id : Rule → String
@@ -41,19 +40,14 @@ def Rule.id : Rule → String
   | .modelCommand => "model:command"
   | .modelSection => "model:section"
   | .modelModifier => "model:modifier"
-  | .modelDeclaration => "model:declaration"
-  | .modelClass => "model:class"
   | .modelAttribute => "model:attribute"
   | .modelComputedFields => "model:computed-fields"
-  | .modelDeriving => "model:deriving"
 
 def Rule.fixed : List Rule :=
   [ .parse, .parseStop, .parseHeader, .parseLibrary, .parseScope, .parseOpen, .importModule,
     .importPrelude, .importModifier,
     .importComponent, .importRoot, .importSyntax, .hash, .setOption, .includeStr, .modelCommand,
-    .modelSection,
-    .modelModifier, .modelDeclaration, .modelClass, .modelAttribute, .modelComputedFields,
-    .modelDeriving ]
+    .modelSection, .modelModifier, .modelAttribute, .modelComputedFields ]
 
 theorem Rule.banned_or_fixed (r : Rule) :
     (∃ t, r = .banned t) ∨ (∃ a, r = .bannedAttribute a) ∨ (∃ k, r = .bannedKind k) ∨
@@ -644,6 +638,13 @@ def banned : List String :=
     "binder_predicate", "instance", "scoped", "meta", "initialize", "builtin_initialize",
     "debug", "Lean" ] ++ runsInTerm ++ runsAsCommand ++ runsAsAttribute ++ libraryWords
 
+/-- The words of `banned` that a model may write (#941): a model may declare instances and mark
+declarations `noncomputable`. `models.lock` pins what a model's instances make its statements
+mean, so changing them needs the owner's `spec-approved`. Plugins keep both bans: no lock pins a
+plugin, and `noncomputable` would let an extractor be defined by choice, provable with no code to
+run. -/
+def modelAllowed : List String := ["instance", "noncomputable"]
+
 /-- Library attributes that evaluate a declaration the file wrote, when the attribute is applied
 or when its tactic runs: Aesop rules (a rule may be a tactic, and the default builder tries that
 first), `norm_num`, `positivity` and `gcongr_forward` extensions, tactic analyses, `notation_class`
@@ -683,8 +684,9 @@ def allowedOptionPrefixes : List String := ["maxHeartbeats", "maxRecDepth", "lin
 def components (t : String) : List String :=
   (t.splitOn ".").filter (· != "")
 
-def tokenRules (toks : Array Token) (what := "plugins") : Array Violation := Id.run do
-  let componentRules := tokenComponentRules
+def tokenRules (toks : Array Token) (what := "plugins") (allowed : List String := []) :
+    Array Violation := Id.run do
+  let componentRules := tokenComponentRules.filter (·.tokenComponent.all (!allowed.contains ·))
   let mut vs : Array Violation := #[]
   for h : k in [0:toks.size] do
     let t := toks[k]
@@ -737,39 +739,8 @@ private theorem byKind?_none_of_ne {α : Type} (all : List α) (kind : α → Sy
   rw [Bool.not_eq_true, beq_eq_false_iff_ne]
   exact h a
 
-private inductive ModelDeclaration
-  | definition | «theorem» | «abbrev» | «example» | «structure» | «inductive»
-  deriving DecidableEq
-
-private def ModelDeclaration.kind : ModelDeclaration → SyntaxNodeKind
-  | .definition => ``Parser.Command.definition
-  | .«theorem» => ``Parser.Command.theorem
-  | .«abbrev» => ``Parser.Command.abbrev
-  | .«example» => ``Parser.Command.example
-  | .«structure» => ``Parser.Command.structure
-  | .«inductive» => ``Parser.Command.inductive
-
-private def ModelDeclaration.all : List ModelDeclaration :=
-  [.definition, .«theorem», .«abbrev», .«example», .«structure», .«inductive»]
-
-private theorem ModelDeclaration.byKind_kind (d : ModelDeclaration) :
-    byKind? ModelDeclaration.all ModelDeclaration.kind d.kind = some d := by
-  cases d <;> rfl
-
-/-- Lean parses `class` with `«structure»`'s `structureTk <|> classTk`, so `class` has no syntax
-kind of its own. -/
-private def ModelDeclaration.admit (fm : FileMap) : ModelDeclaration → Syntax → Array Violation
-  | .definition, _ => #[]
-  | .«theorem», _ => #[]
-  | .«abbrev», _ => #[]
-  | .«example», _ => #[]
-  | .«structure», decl =>
-    if decl[0].getKind == ``Parser.Command.structureTk then #[]
-    else #[at_ fm decl .modelClass s!"declaration `{headText fm decl}` is not allowed in models"]
-  | .«inductive», _ => #[]
-
 private inductive ModelCommand
-  | moduleDoc | «namespace» | «section» | «end» | «open» | declaration
+  | moduleDoc | «namespace» | «section» | «end» | «open» | declaration | «deriving»
   deriving DecidableEq
 
 private def ModelCommand.kind : ModelCommand → SyntaxNodeKind
@@ -779,63 +750,66 @@ private def ModelCommand.kind : ModelCommand → SyntaxNodeKind
   | .«end» => ``Parser.Command.end
   | .«open» => ``Parser.Command.open
   | .declaration => ``Parser.Command.declaration
+  | .«deriving» => ``Parser.Command.deriving
 
 private def ModelCommand.all : List ModelCommand :=
-  [.moduleDoc, .«namespace», .«section», .«end», .«open», .declaration]
+  [.moduleDoc, .«namespace», .«section», .«end», .«open», .declaration, .«deriving»]
 
 private theorem ModelCommand.byKind_kind (c : ModelCommand) :
     byKind? ModelCommand.all ModelCommand.kind c.kind = some c := by
   cases c <;> rfl
 
-private def declarationKinds : String := listed (ModelDeclaration.all.map ModelDeclaration.kind)
-
 private def ModelCommand.admit (fm : FileMap) : ModelCommand → Syntax → Array Violation
   | .moduleDoc, _ => #[]
   | .«namespace», _ => #[]
   | .«section», cmd =>
-    if cmd[0].getArgs.all isEmptyNode then #[]
+    if cmd[0].getArgs.all fun m => isEmptyNode m || m[0].isToken "noncomputable" then #[]
     else #[at_ fm cmd .modelSection
-      s!"`{headText fm cmd} … section` is not allowed in models; only `section` or `section <name>`, with no `@[expose]`, `public`, `noncomputable` or `meta`"]
+      s!"`{headText fm cmd} … section` is not allowed in models; only `section`, `noncomputable section` or a named one, with no `@[expose]`, `public` or `meta`"]
   | .«end», _ => #[]
   | .«open», _ => #[]
   | .declaration, cmd =>
     let mods := cmd[0]
-    let decl := cmd[1]
-    let vs :=
-      if (mods.getArgs.extract 2 mods.getNumArgs).all isEmptyNode then #[]
-      else #[at_ fm cmd .modelModifier
-        "declaration modifiers other than a doc comment and attributes are not allowed in models"]
-    match byKind? ModelDeclaration.all ModelDeclaration.kind decl.getKind with
-    | none =>
-      vs.push <| at_ fm decl .modelDeclaration
-        s!"declaration `{headText fm decl}` ({kindName decl.getKind}) is not allowed in models; they may declare only {declarationKinds}"
-    | some d => vs ++ ModelDeclaration.admit fm d decl
+    if (mods.getArgs.extract 2 mods.getNumArgs).all fun m =>
+        isEmptyNode m || m[0].isOfKind ``Parser.Command.noncomputable then #[]
+    else #[at_ fm cmd .modelModifier
+      "declaration modifiers other than a doc comment, attributes and `noncomputable` are not allowed in models"]
+  | .«deriving», _ => #[]
 
+/-- The attributes a model may use. Lean runs the attribute that the last component of its syntax
+kind names, or for `Parser.Attr.simple` the one its identifier names, so a kind and that name fix
+the attribute. The list is closed because an attribute may evaluate the declaration it tags, as
+`@[inductive_elab]` does, and `banned` names only those found so far (#461). -/
 private inductive ModelAttribute
-  | simp
+  | simp | «instance» | ext | reducible
   deriving DecidableEq
 
 private def ModelAttribute.kind : ModelAttribute → SyntaxNodeKind
   | .simp => ``Parser.Attr.simp
+  | .«instance» => ``Parser.Attr.instance
+  | .ext => ``Parser.Attr.ext
+  | .reducible => ``Parser.Attr.simple
 
-private def ModelAttribute.all : List ModelAttribute := [.simp]
+private def ModelAttribute.simpleName : ModelAttribute → Option Name
+  | .reducible => some `reducible
+  | _ => none
 
-private theorem ModelAttribute.byKind_kind (a : ModelAttribute) :
-    byKind? ModelAttribute.all ModelAttribute.kind a.kind = some a := by
-  cases a <;> rfl
+private def ModelAttribute.all : List ModelAttribute := [.simp, .«instance», .ext, .reducible]
 
-/-- `Parser.Attr.simple` is the kind of `implemented_by`, `inline`, `csimp` and the rest. An arm
-copied from `simp` onto one of those names has this kind, and this theorem rejects it. -/
-private theorem ModelAttribute.kind_ne_simple (a : ModelAttribute) :
-    a.kind ≠ ``Parser.Attr.simple := by
-  cases a <;> decide
+/-- `Parser.Attr.simple` is the kind of `implemented_by`, `inline`, `csimp` and the rest, so an arm
+of that kind must name its attribute, or it would admit them all. -/
+private theorem ModelAttribute.simple_named (a : ModelAttribute)
+    (h : a.kind = ``Parser.Attr.simple) : a.simpleName.isSome := by
+  cases a <;> first | rfl | exact absurd h (by decide)
 
-private def ModelAttribute.admit (k : SyntaxNodeKind) : ModelAttribute → Bool
-  | .simp => k == ModelAttribute.kind .simp
+private def ModelAttribute.admit (attr : Syntax) (a : ModelAttribute) : Bool :=
+  attr.getKind == a.kind && a.simpleName.all (attr[0].getId == ·)
 
 private def commandKinds : String := listed (ModelCommand.all.map ModelCommand.kind)
 
-private def attributeKinds : String := listed (ModelAttribute.all.map ModelAttribute.kind)
+private def attributeNames : String :=
+  ", ".intercalate <| ModelAttribute.all.map fun a =>
+    (a.simpleName.map toString).getD (kindName a.kind)
 
 private def rejectCommand (fm : FileMap) (cmd : Syntax) : Array Violation :=
   let k := cmd.getKind
@@ -859,16 +833,14 @@ private partial def nestedRules (fm : FileMap) (stx : Syntax) (vs : Array Violat
   match stx with
   | .node _ k args =>
     let vs :=
-      if k == ``Parser.Term.attrInstance &&
-          !ModelAttribute.all.any (ModelAttribute.admit stx[1].getKind) then
+      if k == ``Parser.Term.attrInstance && !ModelAttribute.all.any (·.admit stx[1]) then
         vs.push <| at_ fm stx[1] .modelAttribute
-          s!"attribute `{headText fm stx[1]}` is not allowed in models; they may use only {attributeKinds}"
+          s!"attribute `{headText fm stx[1]}` is not allowed in models; they may use only {attributeNames}"
       else if k == ``Parser.Command.computedFields then
         vs.push <| at_ fm stx .modelComputedFields
           "computed fields (`with`) are not allowed in models"
       else vs
     args.foldl (fun a s => nestedRules fm s a) vs
-  | .atom _ "deriving" => vs.push <| at_ fm stx .modelDeriving "`deriving` is not allowed in models"
   | _ => vs
 
 private partial def commandRules (fm : FileMap) (cmds : Array Syntax) : Array Violation := Id.run do
@@ -927,7 +899,8 @@ def check (c : Context) (allowedImports : List String) (src : String) : IO (Arra
 def checkModel (c : Context) (allowedImports : List String) (src : String) :
     IO (Array Violation) :=
   checkReadings c src fun fm header cmds =>
-    importRules fm header allowedImports ++ tokenRules (allTokens fm header cmds) "models" ++
+    importRules fm header allowedImports ++
+      tokenRules (allTokens fm header cmds) "models" modelAllowed ++
       cmds.foldl (fun a cmd => syntaxRules fm "models" cmd a) #[] ++ commandRules fm cmds
 
 end MitosGate.Lint
