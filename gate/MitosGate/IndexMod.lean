@@ -212,51 +212,6 @@ theorem byMod_map {α β : Type} (f : α → β) (xs : List α) (n k : Nat) :
   rw [List.zipIdx_map, List.filter_map, List.map_map, List.map_map]
   rfl
 
-theorem split_go_append (sep : Char) (p cs acc : List Char) (hp : sep ∉ p) :
-    split.go sep (p ++ sep :: cs) acc = (acc.reverse ++ p) :: split.go sep cs [] := by
-  induction p generalizing acc with
-  | nil => simp [split.go]
-  | cons c p ih =>
-    have hne : c ≠ sep := fun h => hp (h ▸ List.mem_cons_self)
-    have hp' : sep ∉ p := fun h => hp (List.mem_cons_of_mem c h)
-    simp only [List.cons_append, split.go, hne, ↓reduceIte]
-    rw [ih (c :: acc) hp']
-    simp
-
-theorem split_go_no_sep (sep : Char) (p acc : List Char) (hp : sep ∉ p) :
-    split.go sep p acc = [acc.reverse ++ p] := by
-  induction p generalizing acc with
-  | nil => simp [split.go]
-  | cons c p ih =>
-    have hne : c ≠ sep := fun h => hp (h ▸ List.mem_cons_self)
-    have hp' : sep ∉ p := fun h => hp (List.mem_cons_of_mem c h)
-    simp only [split.go, hne, ↓reduceIte]
-    rw [ih (c :: acc) hp']
-    simp
-
-theorem split_append_sep (sep : Char) (p cs : List Char) (hp : sep ∉ p) :
-    split sep (p ++ sep :: cs) = p :: split sep cs := by
-  simpa [split] using split_go_append sep p cs [] hp
-
-theorem split_no_sep (sep : Char) (p : List Char) (hp : sep ∉ p) :
-    split sep p = [p] := by
-  simpa [split] using split_go_no_sep sep p [] hp
-
-theorem split_join (sep : Char) (ps : List (List Char)) (hne : ps ≠ [])
-    (hsep : ∀ p ∈ ps, sep ∉ p) :
-    split sep (join sep ps) = ps := by
-  induction ps with
-  | nil => contradiction
-  | cons p ps ih =>
-    cases ps with
-    | nil =>
-      exact split_no_sep sep p (hsep p List.mem_cons_self)
-    | cons q qs =>
-      have hp : sep ∉ p := hsep p List.mem_cons_self
-      have hrest : ∀ r ∈ q :: qs, sep ∉ r := fun r hr => hsep r (List.mem_cons_of_mem p hr)
-      show split sep (p ++ sep :: join sep (q :: qs)) = p :: q :: qs
-      rw [split_append_sep sep p _ hp, ih (by simp) hrest]
-
 theorem parseNatStr_repr (n : Nat) : parseNatStr (Nat.repr n) = some n :=
   parseNat_repr n
 
@@ -343,7 +298,7 @@ theorem Shard.parse_render (s : Shard) :
     simp [Shard.render, String.toList_append]
   have hsplit : splitStr '/' s.render = [Nat.repr s.residue, Nat.repr s.modulus] := by
     unfold splitStr
-    rw [hlist, split_append_sep '/' _ _ hr, split_no_sep '/' _ hm]
+    rw [hlist, List.splitOn_append_cons_self_of_not_mem hr, List.splitOn_eq_singleton hm]
     simp only [List.map_cons, List.map_nil, String.ofList_toList]
   simp only [Shard.parse, hsplit, parseCanonNat_repr]
   exact (Shard.mk?_eq_some_iff s.modulus s.residue s).2 ⟨rfl, rfl⟩

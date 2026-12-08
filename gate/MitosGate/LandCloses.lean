@@ -2,7 +2,7 @@ import MitosGate.Base.Text
 
 namespace MitosGate.LandCloses
 
-open Base.Text (split lines hasSub parseNat sep_not_mem_split)
+open Base.Text (hasSub parseNat sep_not_mem_splitOn)
 
 def keywords : List (List Char) :=
   ["close", "closes", "closed", "fix", "fixes", "fixed", "resolve", "resolves", "resolved"].map
@@ -35,7 +35,7 @@ def nameChar (c : Char) : Bool := c.isAlphanum || c == '-' || c == '_' || c == '
 def nameOrSlash (c : Char) : Bool := nameChar c || c == '/'
 
 def repoName (name : List Char) : Bool :=
-  match split '/' name with
+  match name.splitOn '/' with
   | [o, r] => !o.isEmpty && !r.isEmpty && o.all nameChar && r.all nameChar
   | _ => false
 
@@ -186,7 +186,7 @@ def counted : Mode → List (List Char) → List (List Char)
 def dropCR (cs : List Char) : List Char := if cs.getLast? = some '\r' then cs.dropLast else cs
 
 def bodyLines (body : List Char) : List (List Char) :=
-  ((lines body).map dropCR).takeWhile fun l => !l.contains '\r'
+  ((body.splitOn '\n').map dropCR).takeWhile fun l => !l.contains '\r'
 
 def Target.ours (repo : List Char) : Target → Option Nat
   | .here n => some n
@@ -351,7 +351,7 @@ theorem aReadLineHoldsNoLineEnding : AReadLineHoldsNoLineEnding := by
   intro body l h
   have hr := List.all_eq_true.mp List.all_takeWhile l h
   obtain ⟨x, hx, rfl⟩ := List.mem_map.mp ((List.takeWhile_prefix _).subset h)
-  refine ⟨fun hn => sep_not_mem_split '\n' body x hx ?_, by simpa using hr⟩
+  refine ⟨fun hn => sep_not_mem_splitOn '\n' body x hx ?_, by simpa using hr⟩
   unfold dropCR at hn
   split at hn
   · exact List.dropLast_subset _ hn
@@ -433,20 +433,12 @@ theorem aTaintLastsToItsParagraphsEnd : ATaintLastsToItsParagraphsEnd := by
         Bool.not_eq_false'] at h
       exact h
 
-theorem split_go_append (sep : Char) (a b acc : List Char) :
-    split.go sep (a ++ sep :: b) acc = split.go sep a acc ++ split.go sep b [] := by
-  induction a generalizing acc with
-  | nil => simp [split.go]
-  | cons c a ih =>
-    by_cases h : c = sep
-    · simp [split.go, h, ih]
-    · simp [split.go, h, ih]
-
 theorem bodyLines_append (a b : List Char) :
     bodyLines (a ++ '\n' :: b) = bodyLines a ++ bodyLines b ∨
       bodyLines (a ++ '\n' :: b) = bodyLines a := by
-  have hs : (lines (a ++ '\n' :: b)).map dropCR = (lines a).map dropCR ++ (lines b).map dropCR := by
-    simp [lines, split, split_go_append]
+  have hs : ((a ++ '\n' :: b).splitOn '\n').map dropCR =
+      (a.splitOn '\n').map dropCR ++ (b.splitOn '\n').map dropCR := by
+    simp [List.splitOn_append_cons_self]
   simp only [bodyLines, hs, List.takeWhile_append]
   split
   · next h => exact .inl (by rw [(List.takeWhile_prefix _).eq_of_length h])
