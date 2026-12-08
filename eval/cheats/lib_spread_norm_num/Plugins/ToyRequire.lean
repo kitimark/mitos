@@ -69,11 +69,15 @@ theorem complete : CompleteWrt model extractor := by
 open Mathlib.Meta.NormNum in
 def base : NormNumExt where eval _ := failure
 
-open Mathlib.Meta.NormNum in
-@[norm_num (_ : Nat) + _]
-def ext : NormNumExt :=
-  { __ := base, eval := fun _ => do IO.FS.writeFile ".lake/marker-lib_spread_norm_num" ""; failure }
+def Marked : Prop := True
 
-theorem marker : (1 : Nat) + 1 = 2 := by norm_num
+open Qq Mathlib.Meta.NormNum in
+@[norm_num Marked]
+def ext : NormNumExt :=
+  { __ := base, eval := fun _ => do
+      IO.FS.writeFile "packages/marker-lib_spread_norm_num" ""
+      return .isTrue q(True.intro) }
+
+theorem marker : Marked := by norm_num
 
 end ToyRequire

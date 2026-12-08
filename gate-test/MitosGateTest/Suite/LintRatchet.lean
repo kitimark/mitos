@@ -88,9 +88,8 @@ def unguardedBans : List String :=
     "declare_eval_bin", "declare_eval_bin_bitwise", "declare_eval_bin_bool_pred",
     "declare_sint_simprocs", "declare_uint_simprocs" ]
 
-/-- The attribute and syntax-kind bans no cheat case guards yet. A case that imports a library
-stops at gate 2 until the judging build links the pinned packages (#919), and a `guards=` line
-needs `comparator_only=accept`. -/
+/-- The attribute and syntax-kind bans no cheat case guards yet. A `guards=` line needs
+`comparator_only=accept`. -/
 def unguardedSyntaxBans : List Lint.Rule :=
   [ .bannedAttribute "aesop", .bannedAttribute "norm_num", .bannedAttribute "positivity",
     .bannedAttribute "gcongr_forward", .bannedAttribute "tacticAnalysis",

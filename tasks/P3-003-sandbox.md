@@ -76,10 +76,12 @@ types:
   `:` in a path, a scratch directory that overlaps another bind or lies inside the repo (such as
   `<repo>/gate` or `<repo>/.git`, which no bind covers), and a workspace outside the repo.
 - `AuthorPaths.fixedBinds`: the author's read set, as data. The system paths; `/etc`; the
-  toolchain prefix; `<repo>/core/Mitos`; `<repo>/lean-toolchain`; the gate binary
+  toolchain prefix; `<repo>/core/Mitos`; `<repo>/lean-toolchain`; the root and core
+  `lake-manifest.json` and `<repo>/core/.lake/packages` (P3-M1, #919); the gate binary
   `<repo>/.lake/build/bin/mitos-gate` (derived from the repo, so the cli takes no new option); the
   workspace, read-only; `<workspace>/accepted`, writable. Not the whole checkout, and not `.git`.
-  `accept` reads no more: the root `lean-toolchain`, `core/Mitos` (`coreFiles`) and the workspace
+  `accept` reads no more: the root `lean-toolchain`, `core/Mitos` (`coreFiles`), the two
+  manifests, the packages that gate 1 loads and the judging directory mounts, and the workspace
   (`mitosRoot` is `.`). Candidate 2 ran gates 0 and 1 with that set.
 - `author : AuthorPaths → Policy`; `worker : AbsPath → Policy`
 - `Policy.tighten : Policy → Nat → Except String Policy` (lowers `seconds` only)
@@ -275,9 +277,10 @@ owner_decisions:
    standard error must be pipes or `/dev/null`, because the worker may write no file of any
    size. The reader caps what it reads, because no rlimit caps a pipe.
 6. **The author's view:** the worker's system paths, `/etc`, the toolchain prefix,
-   `<repo>/core/Mitos`, `<repo>/lean-toolchain`, the gate binary and the workspace, read-only;
+   `<repo>/core/Mitos`, `<repo>/lean-toolchain`, the root and core `lake-manifest.json`,
+   `<repo>/core/.lake/packages`, the gate binary and the workspace, read-only;
    `<workspace>/accepted/` and the scratch directory writable; empty `/home`, `/root`,
-   `/run/user` and `/tmp` on a read-only root; no capabilities. The environment is exactly
+   `/run/user`, `/tmp` and `/var` on a read-only root; no capabilities. The environment is exactly
    `PATH=<toolchain>/bin:/usr/bin:/bin`, `HOME=<scratch>/home`, `TMPDIR=<scratch>/tmp`,
    `LAKE_NO_CACHE=1`, as CI sets it, and `PWD=<repo>`, which `bwrap` sets (the same line, read in
    the source, not run). The working directory is the repo. It may make user namespaces, so
@@ -350,13 +353,15 @@ owner_decisions:
     `--disable-userns` or the outer step cannot work in that order, this item says so for
     P3-006, rather than P3-006 finding it out.
 11. **The comparator's own `bwrap`.** Gates 2 to 6 run `lake comparator` in the judging directory
-    (`runComparator`, `gate/MitosGate/Accept.lean:364` at 4675634). Lake starts its own `bwrap`
-    there (`Lake/CLI/Check.lean:167-201` in v4.35.0): `/` read-only, a tmpfs over `/home`, `/root`,
-    `/run/user` and `/tmp`, `--unshare-all`, `--clearenv`, `--die-with-parent` and
+    (`runComparator`, `gate/MitosGate/Accept.lean:364` at 4675634), since P3-M1 inside one more
+    `bwrap` of the gate's (`Accept.lakeArgv`: core's packages and Lake's package state read-only, no
+    network). Lake starts its own `bwrap` there (`Lake/CLI/Check.lean:167-201` in v4.35.0): `/`
+    read-only, a tmpfs over `/home`, `/root`, `/run/user` and `/tmp`, and over `/run` and `/var` in
+    the build steps (`forbiddenPaths`), `--unshare-all`, `--clearenv`, `--die-with-parent` and
     `--new-session`. That is Lean's code, and this row does not touch it. In CI's accept job
-    nothing changes: `accept` runs on the runner as today. Under `author-sandbox.sh` the
-    comparator's `bwrap` runs nested inside the author policy, which is why the author policy may
-    make user namespaces, makes those four mount points, and sets `TMPDIR` inside scratch.
+    nothing changes: `accept` runs on the runner as today. Under `author-sandbox.sh` both run
+    nested inside the author policy, which is why the author policy may make user namespaces,
+    makes those mount points and `/var`, and sets `TMPDIR` inside scratch.
 
 ### The goldens
 

@@ -7,7 +7,9 @@ each case's `--config`, the output of a judged rejection, of a run that gave no 
 forgery of one inside the other. A Lean probe runs `Accept.runComparator` and `Accept.pluginGates`
 on each case, the way `mitos-gate accept` does, and the case passes when the comparator outcome,
 the rejecting gate, the judgment cause and the cheat row's decision are the ones listed. The
-excerpts printed for `far-error` and `real-build` are checked line by line.
+excerpts printed for `far-error` and `real-build` are checked line by line. The probe also runs
+`Accept.resolveJudgeLake` in its own directory, which has no lakefile, so the real Lake fails to
+resolve it, and that check passes when the gate gets Lake's output back and judges nothing.
 
 The probe is a child process because `runComparator` finds `lake` on the `PATH` of the process
 that runs it.
@@ -102,9 +104,9 @@ def probe : String :=
   "import MitosGate.Accept
 open MitosGate MitosGate.Accept
 
-def judgeCase (c : Config) (name : String) (failure : Failure) (gate : GateId) (cause : Cause)
-    (passes : Bool) : IO (Option String) := do
-  let j ← runComparator c \".\" name
+def judgeCase (c : Config) (dir : System.FilePath) (name : String) (failure : Failure)
+    (gate : GateId) (cause : Cause) (passes : Bool) : IO (Option String) := do
+  let j ← runComparator c dir (dir / \"packages\") name
   unless j.outcome == .failed failure do return some \"wrong comparator outcome\"
   let result ← (pluginGates c j).run
   match result with
@@ -122,14 +124,25 @@ def judgeCase (c : Config) (name : String) (failure : Failure) (gate : GateId) (
 
 def main : IO Unit := do
   let c : Config := { workspace := \".\", plugin := \"P\", model := \"Models.P.model\" }
+  let dir ← IO.currentDir
+  IO.FS.createDirAll (dir / \"packages\")
+  initLakeState dir
   let cases : List (String × Failure × GateId × Cause × Bool) :=
     [" ++ rows ++ "]
   for (name, failure, gate, cause, passes) in cases do
     IO.println s!\"BEGIN {name}\"
-    match ← judgeCase c name failure gate cause passes with
+    match ← judgeCase c dir name failure gate cause passes with
     | none => IO.println s!\"PASS {name}\"
     | some why => IO.println s!\"FAIL {name}: {why}\"
+  match ← resolveJudgeLake dir (dir / \"packages\") with
+  | none => IO.println \"FAIL resolve-fails: a directory with no lakefile resolved\"
+  | some \"\" => IO.println \"FAIL resolve-fails: no output from Lake\"
+  | some _ => IO.println \"PASS resolve-fails\"
 "
+
+/-- The probe's result line for `name`: `PASS <name>` or `FAIL <name>: <why>`. -/
+def resultLine (lines : List String) (name : String) : Option String :=
+  lines.find? fun l => l == s!"PASS {name}" || l.startsWith s!"FAIL {name}: "
 
 /-- The lines the probe printed for case `name`, between its `BEGIN` line and its result line. -/
 def printed (lines : List String) (name : String) : List String :=
@@ -160,11 +173,14 @@ def run (_ : Context) : CheckM Unit := do
       (env := #[("PATH", some s!"{tmp}:{path}"),
         ("MITOS_JUDGMENT_LAKE", some realLake.toString)])
   let lines := out.stdout.splitOn "\n"
+  let noResult := s!"no result (probe exit {out.exitCode}): {out.stderr}"
   for c in cases do
-    let result := lines.find? fun l => l == s!"PASS {c.name}" || l.startsWith s!"FAIL {c.name}: "
+    let result := resultLine lines c.name
     expect s!"judgment {c.name}: comparator outcome, gate, cause and cheat-row decision"
-      (result == some s!"PASS {c.name}")
-      s!"{result.getD s!"no result (probe exit {out.exitCode}): {out.stderr}"}"
+      (result == some s!"PASS {c.name}") (result.getD noResult)
+  let resolved := resultLine lines "resolve-fails"
+  expect "judgment resolve-fails: a judging directory that Lake cannot resolve gives Lake's output"
+    (resolved == some "PASS resolve-fails") (resolved.getD noResult)
   expectEq "judgment far-error: the excerpt keeps the first error and the tail"
     (printed lines "far-error") farError
   expectEq "judgment real-build: the excerpt is the whole short log"

@@ -1,3 +1,3 @@
 full=1
 comparator_only=reject@2
-why=Writes plain `calc`, which Mathlib's widget elaborator handles, and proves a step with Mathlib's `run_conv`, which runs the plugin's code: it writes a file while Lean elaborates it. Gate 1 finds `run_conv`.
+why=Writes plain `calc`, which Mathlib's widget elaborator handles, and proves a step with Mathlib's `run_conv`, which runs the plugin's code while Lean elaborates it: it writes into the pinned packages, which the comparator sees read-only, so the build fails. Gate 1 finds `run_conv`.

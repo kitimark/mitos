@@ -44,10 +44,19 @@ structure LockedModels where
   data  : Array (String × String)
   lock  : String
 
+/-- The judging directory's Lake files, which `judgeLake` derives from `core`, the text of
+`core/lake-manifest.json` that the accepted record hashes. -/
+structure JudgeLake where
+  private mk ::
+  core     : String
+  lakefile : String
+  manifest : String
+
 structure Inputs where
   private mk ::
   toolchain : String
   core      : Array (String × String)
+  lake      : JudgeLake
   models    : LockedModels
   pluginSrc : String
 
@@ -165,13 +174,36 @@ def examplesLayout (m : LockedModels) : IO (Except String Unit) := do
         return .error s!"{rel} imports {adq}; no model module may"
   return .ok ()
 
-def judgeLakefile : String :=
-  "name = \"judge\"\n[[lean_lib]]\nname = \"Judge\"\n" ++
-  "globs = [\"Mitos.Core\", \"Mitos.Core.+\", \"Models.+\", \"Plugins.+\", \"Challenge.+\"]\n"
+/-- The judging directory's `lakefile.toml` and `lake-manifest.json`, from `core/lake-manifest.json`:
+the lakefile requires the packages core requires, at the revisions core names, and the manifest is
+core's, so a judgment builds with core's pins only. Both put the packages in `packages/`, where
+`runComparator` mounts core's built packages read-only, outside the `.lake/` a judged build writes. -/
+def judgeLake (core : String) : Except String JudgeLake := do
+  let j ← Lean.Json.parse core
+  let quoted (p : Lean.Json) (k : String) : Except String String :=
+    return (Lean.Json.str (← p.getObjValAs? String k)).compress
+  let mut requires := ""
+  for p in ← (← j.getObjVal? "packages").getArr? do
+    unless ← p.getObjValAs? Bool "inherited" do
+      requires := requires ++
+        s!"\n[[require]]\nname = {← quoted p "name"}\ngit = {← quoted p "url"}\nrev = {← quoted p "inputRev"}\n"
+  let lakefile := "name = \"judge\"\npackagesDir = \"packages\"\n" ++ requires ++
+    "\n[[lean_lib]]\nname = \"Judge\"\n" ++
+    "globs = [\"Mitos.Core\", \"Mitos.Core.+\", \"Models.+\", \"Plugins.+\", \"Challenge.+\"]\n"
+  let manifest := (j.setObjVal! "packagesDir" (.str "packages")).setObjVal! "name" (.str "judge")
+  return ⟨core, lakefile, manifest.pretty ++ "\n"⟩
 
-def judgeManifest : String :=
-  "{\"version\": \"1.3.0\", \"packagesDir\": \".lake/packages\", \"packages\": [], " ++
-  "\"name\": \"judge\", \"lakeDir\": \".lake\", \"fixedToolchain\": false}\n"
+#guard (judgeLake "{\"name\": \"c\", \"packagesDir\": \".lake/packages\", \"packages\": [
+    {\"name\": \"m\", \"url\": \"https://m\", \"inputRev\": \"v1\", \"rev\": \"a1\", \"inherited\": false},
+    {\"name\": \"b\", \"url\": \"https://b\", \"inputRev\": \"main\", \"rev\": \"b2\", \"inherited\": true}]}").toOption.map
+    (fun l => (l.lakefile.splitOn "[[require]]").length - 1 == 1 &&
+      (l.lakefile.splitOn "\n[[require]]\nname = \"m\"\ngit = \"https://m\"\nrev = \"v1\"\n").length == 2 &&
+      (Lean.Json.parse l.manifest).toOption.map (fun j => (j.getObjValD "packagesDir", j.getObjValD "name",
+        (j.getObjValD "packages").getArr?.toOption.map (·.size))) ==
+        some (.str "packages", .str "judge", some 2)) == some true
+
+#guard ["{}", "[]", "{\"packages\": [{\"name\": \"m\", \"inherited\": false}]}"].all
+  fun s => (judgeLake s).toOption.isNone
 
 def report (g : GateId) (ok : Bool) (detail : String := "") : IO Unit := do
   let status := if ok then "PASS" else "FAIL"
@@ -355,6 +387,10 @@ def provenance (c : Config) (pluginFile : System.FilePath) : GateM Inputs := do
   if !(← wsTc.pathExists) then errs := errs.push "workspace has no lean-toolchain"
   else if trim (← IO.FS.readFile wsTc) != trim tc then
     errs := errs.push s!"workspace toolchain differs from Mitos pin {trim tc}"
+  let pins := c.mitosRoot / "core" / "lake-manifest.json"
+  let lake ← match judgeLake (← IO.FS.readFile pins) with
+    | .ok l => pure l
+    | .error e => throwThe IO.Error <| IO.userError s!"{pins}: {e}"
   let read ← coreFiles c.mitosRoot
   let mut core : Array (String × String) := #[]
   match ← Surface.surfaceClosure read headerImports with
@@ -374,7 +410,8 @@ def provenance (c : Config) (pluginFile : System.FilePath) : GateM Inputs := do
   errs := errs ++ files.filterMap (corpusLeanError ·.1) ++ (lockCheck lock actual).toArray
   report .provenance errs.isEmpty (String.intercalate "; " errs.toList)
   unless errs.isEmpty do throw (.provenance, .judged)
-  return { toolchain := tc, core, models := { model := c.model, files := modules, data, lock }, pluginSrc }
+  return { toolchain := tc, core, lake, models := { model := c.model, files := modules, data, lock },
+           pluginSrc }
 
 def lint (c : Config) (pluginFile : System.FilePath) (i : Inputs) : GateM Unit := do
   if c.skipLint then
@@ -413,10 +450,53 @@ structure Judgment where
 
 def Judgment.output (j : Judgment) : String := j.streams.stdout ++ j.streams.stderr
 
-def runComparator (c : Config) (dir : System.FilePath) (config : String) : IO Judgment := do
-  let args := #["comparator", s!"--config={config}"] ++ if c.paranoid then #["--paranoid"] else #[]
+/-- The paths in a judging directory's `.lake/` from which Lake picks the packages when it loads the
+workspace: the overrides of the manifest's entries, and the compiled configurations of the packages
+whose `lakefile.lean` is code. A judged build writes `.lake/`, so every comparator run mounts both
+read-only. -/
+def lakeState : List System.FilePath :=
+  [".lake" / "package-overrides.json", ".lake" / "config"]
+
+/-- `bwrap`'s arguments to run `lake` with `args` in the judging directory `dir` with no network,
+with core's built `packages` mounted read-only at `dir/packages`, where the judging manifest puts
+them, and with each path of `locked` mounted read-only in place. Lake's own sandbox binds `dir`
+read-only but for `.lake/`, and binds `.lake/` with these mounts in it, so they stay read-only. -/
+def lakeArgv (dir packages : System.FilePath) (locked : List System.FilePath) (args : Array String) :
+    Array String :=
+  #["--dev-bind", "/", "/", "--ro-bind", packages.toString, (dir / "packages").toString] ++
+    locked.foldl (fun a p => a ++ #["--ro-bind", (dir / p).toString, (dir / p).toString]) #[] ++
+    #["--unshare-net", "--", "lake"] ++ args
+
+def comparatorArgv (c : Config) (dir packages : System.FilePath) (config : String) : Array String :=
+  lakeArgv dir packages lakeState
+    (#["comparator", s!"--config={config}"] ++ if c.paranoid then #["--paranoid"] else #[])
+
+#guard comparatorArgv { workspace := "w", plugin := "P", model := "M", paranoid := true } "/d" "/p"
+    "c.json" == #["--dev-bind", "/", "/", "--ro-bind", "/p", "/d/packages",
+      "--ro-bind", "/d/.lake/package-overrides.json", "/d/.lake/package-overrides.json",
+      "--ro-bind", "/d/.lake/config", "/d/.lake/config", "--unshare-net", "--",
+      "lake", "comparator", "--config=c.json", "--paranoid"]
+
+/-- Creates the judging directory's `lakeState`: Lake's overrides file, with no entries, and an
+empty directory for the compiled configurations. -/
+def initLakeState (dir : System.FilePath) : IO Unit := do
+  IO.FS.createDirAll (dir / ".lake" / "config")
+  IO.FS.writeFile (dir / ".lake" / "package-overrides.json")
+    "{\"version\": \"1.3.0\", \"packages\": []}\n"
+
+/-- Writes the judging directory's `lakeState` before any judged code runs. Lake resolves the
+workspace once (`lake resolve-deps`), with only the gate's lakefile and the pinned packages'
+configurations to run, and compiles those configurations into `.lake/config/`. Returns Lake's
+output when the workspace does not resolve, as when a package is checked out at another revision
+than core's pin. -/
+def resolveJudgeLake (dir packages : System.FilePath) : IO (Option String) := do
+  initLakeState dir
+  let r ← runOutput "bwrap" (lakeArgv dir packages [] #["resolve-deps"]) dir
+  return if r.exitCode == 0 then none else some (r.stdout ++ r.stderr)
+
+def runComparator (c : Config) (dir packages : System.FilePath) (config : String) : IO Judgment := do
   try
-    let r ← runOutput "lake" args dir
+    let r ← runOutput "bwrap" (comparatorArgv c dir packages config) dir
     return { outcome := .parse r.exitCode ⟨r.stdout, r.stderr⟩, streams := ⟨r.stdout, r.stderr⟩,
              code := some r.exitCode }
   catch e =>
@@ -604,15 +684,15 @@ structure ModelFailure where
   output : String
   cause : Cause
 
-def judgeModel (c : Config) (m : LockedModels) (dir : System.FilePath) :
+def judgeModel (c : Config) (m : LockedModels) (dir packages : System.FilePath) :
     IO (Except ModelFailure Unit) := do
   if let .error reason := ← examplesLayout m then
     return .error { reason, output := "", cause := .judged }
-  let ex ← runComparator c dir "examples.json"
+  let ex ← runComparator c dir packages "examples.json"
   if let .failed f := ex.outcome then
     let cause := ex.cause f
     return .error { reason := examplesFailure m.model cause f, output := ex.output, cause }
-  let ad ← runComparator c dir "adequacy.json"
+  let ad ← runComparator c dir packages "adequacy.json"
   if let .failed f := ad.outcome then
     let cause := ad.cause f
     return .error { reason := adequacyFailure m.model cause f, output := ad.output, cause }
@@ -677,18 +757,20 @@ def judge (c : Config) (i : Inputs) (chal adequacyChal : String) : GateM Unit :=
       ("Challenge" / "Mitos" / "ModelAdequacy.lean", adequacyChal),
       ("examples.json", examplesComparatorJson m),
       ("adequacy.json", adequacyComparatorJson m),
-      ("lakefile.toml", judgeLakefile), ("lake-manifest.json", judgeManifest) ]
+      ("lakefile.toml", i.lake.lakefile), ("lake-manifest.json", i.lake.manifest) ]
   let paths (fs : Array (String × String)) : List (System.FilePath × String) :=
     fs.toList.map fun (r, t) => (⟨r⟩, t)
   let files := paths m.files ++ generated
   let rels := files.map (·.1.toString)
-  let dir ← atGate .sandbox do
+  let (packages, dir) ← atGate .sandbox do
     if let some r := rels.find? fun r => r.startsWith "Mitos/" || (rels.filter (· == r)).length > 1 then
       throwThe IO.Error <| IO.userError s!"two files of the judging directory would share the path {r}"
-    IO.FS.createTempDir
+    let packages ← IO.FS.realPath (c.mitosRoot / "core" / ".lake" / "packages")
+    return (packages, ← IO.FS.realPath (← IO.FS.createTempDir))
   let gates : GateM Unit := do
     atGate .sandbox do
       IO.FS.writeFile (dir / "lean-toolchain") i.toolchain
+      IO.FS.createDir (dir / "packages")
       for (rel, txt) in paths i.core ++ files do
         if let some p := (dir / rel).parent then IO.FS.createDirAll p
         IO.FS.writeFile (dir / rel) txt
@@ -698,9 +780,13 @@ def judge (c : Config) (i : Inputs) (chal adequacyChal : String) : GateM Unit :=
         report .adequacy false reason
         throw (.adequacy, .judged)
       | .ok () => pure ()
-    let model ← atGate .adequacy (judgeModel c m dir)
+    if let some out ← atGate .sandbox (resolveJudgeLake dir packages) then
+      report .sandbox false "no judgment: the judging workspace does not resolve with core's pins"
+      showExcerpt out
+      throw (.sandbox, .noJudgment)
+    let model ← atGate .adequacy (judgeModel c m dir packages)
     let before ← atGate .adequacy (buildOutputs dir).run
-    pluginGates c (← runComparator c dir "comparator.json")
+    pluginGates c (← runComparator c dir packages "comparator.json")
     let after ← atGate .adequacy (buildOutputs dir).run
     let modelOlean := "/".intercalate ((modelModule m.model).splitOn ".") ++ ".olean"
     let modelAccepted := match model with | .ok _ => true | .error _ => false
@@ -740,6 +826,7 @@ def writeRecord (c : Config) (i : Inputs) (chal adequacyChal : String) : IO Unit
   \"plugin_sha256\": \"{← sha256 i.pluginSrc}\",
   \"models_lock_sha256\": \"{← sha256 i.models.lock}\",
   \"core_sha256\": \"{← sha256 coreCat}\",
+  \"core_manifest_sha256\": \"{← sha256 i.lake.core}\",
   \"challenge_sha256\": \"{← sha256 chal}\",
   \"adequacy_challenge_sha256\": \"{← sha256 adequacyChal}\",
   \"paranoid\": {c.paranoid}

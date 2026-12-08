@@ -202,7 +202,9 @@ end GoMod
   fact, and puts it in front. `run` reverses once, so it is linear in the file.
 - A line is `Nat × List Char`, as in the model. `Mitos.lines` gives `Utf8ByteCount × List Char`,
   and `Utf8ByteCount` is an `abbrev` for `Nat`.
-- The plugin imports `Mitos.Core` and `Models.GoMod` only. Its names (`Scan`, `scanLine`,
+- The plugin imports `Mitos.Core` and `Models.GoMod`, and since P3-M1 (#919)
+  `Mathlib.Data.List.Nodup`, whose `List.Pairwise.nodup` and `List.Nodup.of_map` prove
+  `inFileOrder`. Its names (`Scan`, `scanLine`,
   `extractor`, `foldl_scanLine`, `run_eq`, `sound`, `anchored`, `complete`) share none with
   `Models.GoMod`.
 - Gate 1 has no rule on `private` in a plugin. It also allows `private` in a model since the
