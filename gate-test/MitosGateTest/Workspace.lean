@@ -11,7 +11,7 @@ namespace MitosGateTest.Workspace
 
 open System (FilePath)
 
-/-- The gate binary. `lake test` builds it before the driver (`needs = ["mitos-gate"]` on the
+/-- The gate binary. `lake test` builds it before the driver (`mitos-gate` is in the `needs` of the
 `mitos-test` executable in `lakefile.toml`), and the driver runs from the repository root. -/
 def gateBin (root : FilePath) : FilePath :=
   root / ".lake" / "build" / "bin" / "mitos-gate"

@@ -161,8 +161,8 @@ def coreCases : List (String × String × Bool) :=
 /-! ## Library syntax
 
 Gate 1 parses a file with the syntax of the libraries it loads, so library tactics, notation and
-term syntax pass. Each module these cases import is built for `lake test`: the driver `mitos-test`
-`needs` it. -/
+term syntax pass. Each module these cases import is built for `lake test`:
+`gate-test/LintLibraries.lean` imports it, and the driver `mitos-test` `needs` that library. -/
 
 def libraryAccepted : List (String × String × String) :=
   [ ("plugin", "ring",
