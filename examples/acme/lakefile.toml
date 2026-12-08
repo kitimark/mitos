@@ -1,6 +1,5 @@
 name = "acme"
 defaultTargets = ["Models", "Plugins"]
-# Plugins and models stay non-module files: gate 1 refuses a `module` header in them.
 allowNonModules = true
 packagesDir = "../../core/.lake/packages"
 

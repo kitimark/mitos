@@ -172,6 +172,14 @@ under `.github/scripts/` (`*.test.sh` and `gate-tests.test.py`) and the example 
 (`cd examples/acme && lake build --wfail`). `prove` fails unless every job before it succeeded, and `gate`,
 the only required check, reads `prove`.
 
+A gate file that a module imports must itself be a module, because a module cannot import a
+non-module file. The build-time audits that walk the environment (`gate/MitosGate/Watch.lean`,
+`SuitesAudit.lean`, `Yaml.lean`, `Sandbox.lean`, `CheatsRun.lean`, `CheatsFixture.lean`,
+`LandCloses/Fixtures.lean` and `LockCases.lean`), the lock fixtures `LockFixture.lean` and
+`LockFixtureMeta.lean`, and the files that import them stay non-module on purpose: as modules,
+the audits would see only what their imports export, and the fixtures keep the lock's cases on
+non-module files.
+
 The nightly (`.github/workflows/nightly.yml`) adds the scorecard of every fixture with its diff
 against main's numbers (`lake --dir eval/score exe mitos-score --all eval/fixtures [<baseline>]`),
 the differential run against Go (`eval/diff/check-pins.sh --online`, then
