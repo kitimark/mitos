@@ -1,5 +1,11 @@
-import MitosGate.Base.Text
-import MitosGate.Shadow.Types
+module
+
+public import MitosGate.Base.Text
+public import MitosGate.Shadow.Types
+import all MitosGate.Base.Text
+import all Init.Data.Repr
+
+@[expose] public section
 
 namespace MitosGate.Watch
 

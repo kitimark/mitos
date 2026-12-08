@@ -1,4 +1,8 @@
-import MitosGate.Watch.View
+module
+
+public import MitosGate.Watch.View
+
+@[expose] public section
 
 namespace MitosGate.Watch
 

@@ -1,12 +1,18 @@
-import Mathlib.Data.List.Nodup
-import MitosGate.Cheats
-import MitosGate.Excerpt
-import MitosGate.GateId
-import MitosGate.Imports
-import MitosGate.Lint
-import MitosGate.Outcome
-import MitosGate.Surface
-import MitosGate.Util
+module
+
+public import Mathlib.Data.List.Nodup
+public import MitosGate.Cheats
+public import MitosGate.Excerpt
+public import MitosGate.GateId
+public import MitosGate.Imports
+public import MitosGate.Lint
+public import MitosGate.Outcome
+public import MitosGate.Surface
+public import MitosGate.Util
+import all Init.Data.List.SplitOn.Basic
+import all Init.Data.String.Defs
+
+public section
 
 namespace MitosGate.Accept
 

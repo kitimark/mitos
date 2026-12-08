@@ -1,3 +1,7 @@
+module
+
+@[expose] public section
+
 namespace MitosGate.Accept
 
 inductive Failure
@@ -127,6 +131,7 @@ private theorem rules_apart {line : List Char} {r₁ r₂ : ReportRule} (h₁ : 
 
 /-- The failure the comparator reports in `line`, or `none` when `line` is not one of its
 reports. -/
+@[no_expose]
 def Outcome.report (line : List Char) : Option Failure :=
   match "error: ".toList.isPrefixOf? line with
   | some rest => (rules.find? fun r => r.reports.any (·.matches rest)).map (·.failure)
@@ -203,6 +208,7 @@ private def classify (out : Streams) : Failure :=
     then .importClash
     else .noJudgment
 
+@[no_expose]
 def Outcome.parse (code : UInt32) (out : Streams) : Outcome :=
   if code == 0 && occursIn "Your solution is okay!".toList out.toList then .ok
   else if code == 1 then .failed (classify out)

@@ -1,4 +1,8 @@
-import Batteries.Data.List.Perm
+module
+
+public import Batteries.Data.List.Perm
+
+@[expose] public section
 
 namespace MitosGate.DecideList
 

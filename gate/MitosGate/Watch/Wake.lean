@@ -1,6 +1,11 @@
-import Mathlib.Data.List.Nodup
-import MitosGate.Watch.Shared
-import MitosGate.Watch.Topic
+module
+
+public import Mathlib.Data.List.Nodup
+public import MitosGate.Watch.Shared
+public import MitosGate.Watch.Topic
+import all Init.Data.ByteArray.Lex
+
+public section
 
 namespace MitosGate.Watch
 
@@ -119,6 +124,7 @@ def failedNew : Option HeadFacts → HeadFacts → Bool := finishedWhere fun c =
 
 def passedNew : Option HeadFacts → HeadFacts → Bool := finishedWhere (·.passes)
 
+@[expose]
 def Change.wakes : Change → Bool
   | .pull ⟨_, none, some _⟩ => true
   | .pull ⟨_, some _, none⟩ => true
@@ -129,6 +135,7 @@ def Change.wakes : Change → Bool
   | .health ⟨_, none, some _⟩ => true
   | .health _ => false
 
+@[expose]
 def Change.pr? : Change → Option Pr
   | .pull d | .head d => some d.key
   | .health ⟨.noRun p _, _, _⟩ | .health ⟨.rabbitSkipped p _, _, _⟩

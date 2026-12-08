@@ -1,4 +1,12 @@
-import MitosGate.Util
+module
+
+public import MitosGate.Util
+import all Init.Data.String.TakeDrop
+import all Init.Data.String.Pattern.Basic
+import all Init.Data.String.Pattern.String
+import all Init.Data.String.Slice
+
+@[expose] public section
 
 /-!
 # The excerpt of a failed comparator log

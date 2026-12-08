@@ -1,3 +1,7 @@
+module
+
+@[expose] public section
+
 namespace MitosGate.Watch
 
 abbrev KeyMap (α β : Type) := List (α × β)

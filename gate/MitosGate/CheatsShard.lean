@@ -1,5 +1,12 @@
-import MitosGate.Base.Text
-import MitosGate.IndexMod
+module
+
+public import MitosGate.Base.Text
+public import MitosGate.IndexMod
+import all MitosGate.Base.Text
+import all Init.Data.Repr
+import all Init.Data.String.Defs
+
+@[expose] public section
 
 namespace MitosGate.CheatsShard
 

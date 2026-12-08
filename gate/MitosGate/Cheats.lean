@@ -1,7 +1,14 @@
-import MitosGate.GateId
-import MitosGate.Lint
-import MitosGate.Util
-import MitosGate.CheatsShard
+module
+
+public import MitosGate.GateId
+public import MitosGate.Lint
+public import MitosGate.Util
+public import MitosGate.CheatsShard
+import all Init.Data.Repr
+import all Init.Data.String.Defs
+import all Init.Data.List.SplitOn.Basic
+
+@[expose] public section
 
 namespace MitosGate.Cheats
 
@@ -64,6 +71,7 @@ theorem ciLine_ioError : ciLine "I/O error" = "I/O error" := by decide
 
 theorem ciLine_noJudgment : ciLine "no judgment" = "no judgment" := by decide
 
+@[no_expose]
 def Verdict.render : Verdict → VerdictLine
   | .accepted => .mk "VERDICT: ACCEPTED"
   | .rejected g c =>
