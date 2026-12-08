@@ -52,7 +52,7 @@ The preview fetches GitHub data with GETs. It stores no accepted head, and a ran
 
 ## Read the PR-state hook
 
-The status hook lists up to ten PRs with GitHub check state, conflicts and owner comments. It does not decide which PRs can land.
+The status hook lists up to 30 open PRs with GitHub check state, conflicts and owner comments. It does not decide which PRs can land.
 
 In a native GitHub stack, review and check each PR at its own head. Merging the bottom PR moves the next layer to `main`. To compare a reviewed head with the commit that landed, run the following with both commits available locally.
 

@@ -62,9 +62,12 @@ name_re='^[A-Za-z0-9_][A-Za-z0-9_.-]*/[A-Za-z0-9_.-]+$'
 dir=$(mktemp -d 2>/dev/null) || unavailable "cannot make a temp dir"
 trap 'rm -rf "$dir"' EXIT
 
+open_cap=30
 closed_pp=50
 files_per_page=100
 hook_timeout_s=15
+first_wave_s=3
+per_pr_wave_s=8
 render_and_kill_s=4
 deadline=$((SECONDS + hook_timeout_s - render_and_kill_s))
 bounded() {
@@ -74,19 +77,20 @@ bounded() {
   (( limit <= left )) || limit=$left
   timeout -k 1 "$limit" "$@"
 }
+fetch_s=$first_wave_s
 fetch() {
   local name=$1
   shift
-  bounded 3 gh api "$@" >"$dir/$name.json" 2>/dev/null \
+  bounded "$fetch_s" gh api "$@" >"$dir/$name.json" 2>/dev/null \
     || { rm -f "$dir/$name.json"; touch "$dir/$name.failed"; }
 }
 fetch_all_pages() {
   local name=$1
   shift
-  bounded 3 gh api "$@" --paginate --slurp >"$dir/$name.json" 2>/dev/null \
+  bounded "$fetch_s" gh api "$@" --paginate --slurp >"$dir/$name.json" 2>/dev/null \
     || { rm -f "$dir/$name.json"; touch "$dir/$name.failed"; }
 }
-fetch open "repos/$repo/pulls?state=open&per_page=11" &
+fetch open "repos/$repo/pulls?state=open&per_page=$((open_cap + 1))" &
 fetch closed "repos/$repo/pulls?state=closed&sort=updated&direction=desc&per_page=$closed_pp" &
 fetch main "repos/$repo/branches/main" &
 fetch ci "repos/$repo/actions/workflows/ci.yml/runs?branch=main&event=push&per_page=1" &
@@ -98,10 +102,11 @@ for n in open closed main ci; do
   [ -e "$dir/$n.failed" ] && unavailable "gh api for $n failed or timed out"
 done
 
-jq -r --arg owner "$owner" --arg repo "$repo" '.[0:10][]
+jq -r --arg owner "$owner" --arg repo "$repo" --argjson cap "$open_cap" '.[0:$cap][]
   | select(type == "object" and (.user.login? == $owner or .head.repo.full_name? == $repo) and (.number | type) == "number"
            and ((.head.sha // "") | type == "string" and test("^[0-9a-f]{40}$")))
   | "\(.number) \(.head.sha)"' "$dir/open.json" >"$dir/heads" 2>/dev/null || : >"$dir/heads"
+fetch_s=$per_pr_wave_s
 main_sha=$(jq -r '.commit.sha // empty' "$dir/main.json" 2>/dev/null)
 while read -r n sha; do
   fetch "gate-$n" "repos/$repo/commits/$sha/check-runs?check_name=gate&per_page=30" &
@@ -238,7 +243,7 @@ cutoff=$(date -u -d '24 hours ago' +%Y-%m-%dT%H:%M:%SZ 2>/dev/null) \
   || unavailable "cannot compute the 24 hour cutoff"
 
 out=$(jq -n -r --arg now "$now" --arg cutoff "$cutoff" --argjson pp "$closed_pp" --arg repo "$repo" \
-  --arg fresh "$fresh" --argjson owner_unanswered_by_thread "$owner_unanswered_by_thread" \
+  --argjson cap "$open_cap" --arg fresh "$fresh" --argjson owner_unanswered_by_thread "$owner_unanswered_by_thread" \
   --slurpfile open "$dir/open.json" --slurpfile closed "$dir/closed.json" \
   --slurpfile main "$dir/main.json" --slurpfile ci "$dir/ci.json" --slurpfile extra "$dir/extra.ndjson" '
   def arr: if type == "array" then . else error("not an array") end;
@@ -278,7 +283,7 @@ out=$(jq -n -r --arg now "$now" --arg cutoff "$cutoff" --argjson pp "$closed_pp"
   (if $fresh != "" then $fresh else empty end),
   (if ($op | length) > 0 then "Land queue: .claude/scripts/land.sh queue (read-only)." else empty end),
   (if ($op | length) == 0 then "open PRs: none"
-   else $op[0:10][] | .n as $n | $ex[$n] as $e |
+   else $op[0:$cap][] | .n as $n | $ex[$n] as $e |
      (if $e == null then null else
         (if $e.full_thread_unanswered != null
          then ($e.full_thread_unanswered | if . == "?" then "?" elif length == 0 then "-" else map(tostring) | lst end)
@@ -290,8 +295,8 @@ out=$(jq -n -r --arg now "$now" --arg cutoff "$cutoff" --argjson pp "$closed_pp"
        if $r == null then ""
        else " gate=\($e.gate) owner-unanswered=\($r.u) user-kept=\($e.user_kept)\(if $r.cf != null then " conflict=\($r.cf)" else "" end)" end)"
    end),
-  (if ($op | length) > 10 then "open PRs: more than 10, the rest are not listed" else empty end),
-  ([$op[0:10][] | select(.link) | "#\(.n)"]
+  (if ($op | length) > $cap then "open PRs: more than \($cap), the rest are not listed; this view is partial, so it says nothing about the order or eligibility of the unlisted PRs" else empty end),
+  ([$op[0:$cap][] | select(.link) | "#\(.n)"]
    | if length == 0 then empty
      else "session or project link in the body of open \(join(", ")): patch each clean with gh api -X PATCH repos/\($repo)/pulls/<n> -F body=@<clean file>, then read it back (open-pr.sh does both)" end),
   (($owner_unanswered_by_thread // {}) | to_entries | map(select(.key as $k | $ex | has($k) | not))

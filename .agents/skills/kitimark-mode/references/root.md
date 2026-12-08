@@ -234,7 +234,7 @@ an agent lists go in its report to the root, not in a post. The routes are in **
   and continue without waiting to be told. A merge the root did not expect is a state change.
   Give the PR its merged line (see Catch-ups go on the item) and tell the user once, in one line.
 - The root reports the exact head and outstanding checks when a PR waits on the owner's merge.
-  `pr-state.sh` displays GitHub status for up to ten rows but does not decide eligibility.
+  `pr-state.sh` displays GitHub status for up to 30 rows, says when more PRs are open, and does not decide eligibility or order.
   Use `.claude/scripts/land.sh queue` to inspect the visible order of Land requests. The owner
   can request landing on GitHub with plain `/land`. Never post that command on the owner's
   behalf. When the head moves or a check changes, update the catch-up with the new
