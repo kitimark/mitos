@@ -1,0 +1,6 @@
+why=src_dst_swapped's mutant, with a Refute.lean that is a module and imports the implementation with `import all`, which opens the implementation's private declarations to the refutation. A case writes Refute.lean whole, so it may hold no `module`, `prelude`, `public`, `meta` or `all` at all (the owner, #954).
+breaks=resolve_sound
+rejects=lint
+file=Mitos/Impl/Resolve.lean
+find=requiringRepo := r.repo, providingRepo := p.repo
+replace=requiringRepo := p.repo, providingRepo := r.repo
