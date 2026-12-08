@@ -1,5 +1,5 @@
 name	class	source	invocation	cursor	cursor_sha256	claude_sha256
-architect	rewrite	none	explicit	kept	-	bfa56dfcd31e4682f005157fc562884e86d513a8dee2ec6a88d8bc96132de980
+architect	rewrite	none	explicit	kept	-	b6db7495338459decf7605a4b7dfa2c259285034d68e451f0c9bb2268ab91639
 arena	rewrite	none	explicit	kept	-	b1132fc7fc4ef455e47d22b2a074e701f9cf407e539c3fed45ea2065e9a72132
 automate-me	rewrite	none	explicit	kept	-	ee9ba331795ad96bea035964dfe8bbccb21199082a008e98b00dc9405dd15bfa
 benchmark-checklist	mirror	claude	explicit	vendored	-	-
@@ -14,14 +14,14 @@ in-your-own-words	mirror	claude	explicit	vendored	-	-
 interrogate	rewrite	none	explicit	kept	-	f7e5884acc2af686455006804e8588201f21a18213fe7772c1b1670902432190
 ketchup	rewrite	none	explicit	kept	-	4244311187b0c6a732aa2037cfe0758c9a5091af1e6cb762766a192f378e8d94
 ketchup-video	mirror	agents	explicit	vendored	-	-
-kitimark-mode	rewrite	none	named	kept	-	883cb8ee9d094fe5bcfbc2a6239c23bc9041162c75b5b40e2119b3b8f24cd8aa
+kitimark-mode	rewrite	none	named	kept	-	a3b803b63fca364a13175680d5a769c19c82bc213dd7de1522a14ee52e2cdda6
 maintain-formal-verification-skill	mirror	agents	explicit	vendored	-	-
 maintain-verification-skill	rewrite	none	explicit	kept	-	-
 make-bot-ui	mirror	agents	explicit	vendored	-	-
 no-comments	rewrite	none	explicit	kept	e67f7df3a121bca8567149c2870778b0fd65894c901366698f642fe5abf36468	8c5ba5b4e5cacafb0ac73641afd880841e31ba181fde2fcd614cf7c31e34c05e
 poteto-help	mirror	agents	explicit	vendored	-	-
 poteto-mode	rewrite	none	explicit	kept	-	cbbddf1d95066383f3c1fa021bbeb492309dd6f28bfacb7fb7ab4491cfab2b36
-pre-pr-review	rewrite	none	explicit	kept	a76b727da35347346bb51c6306c23dd828c1c22207d79665c89ae3df41f47c41	b2f847afc07abc296ebb26bf71c182532f94d093765dff622b2bfdbe3cd23271
+pre-pr-review	rewrite	none	explicit	kept	2ff1fd4adbd58865717ea46673cec1c4032bc962db9430542efc61cebb027816	ee4a33912c907ee7a866c81877f86a7da5267a8527f3e30abe93d3d456057e55
 principle-attack-the-premise	mirror	claude	explicit	vendored	-	-
 principle-boundary-discipline	mirror	claude	explicit	vendored	-	-
 principle-build-the-lever	mirror	claude	explicit	vendored	-	-

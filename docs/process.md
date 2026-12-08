@@ -85,82 +85,33 @@ stays with the user). `main` is protected: changes arrive by pull request with `
 
 ### Libraries
 
-Any pinned proved library may be imported anywhere: in the core, the gate, plugins, models and
-the rest of the Lean source. The owner, 8 Dec 2026: "I'd not to add the policy to check the
-library check likes this. i'd like to treat we can use any library likes Mathlib, CSLib, Batteries
-and any related libs into everywhere of this mitos source code. i'd not to strict them likes
-this." He had ruled on 7 Dec: "I'd like to make this mitos project trust the mathlib prove more
-than we writing the all handwritten prove." and "And i'd like to consider to use lib that they
-already prove for re-using them for prove in this project likes mathlib, batteries, cslib, l4yaml
-and another related prove." Every agent that writes Lean uses the definition or the lemma of a
-pinned proved library, `Init`, `Std`, Batteries, Mathlib, CSLib, or the vendored L4YAML in the
-seam. It does not write that definition or prove that fact again. A library makes a proof shorter,
-not more trusted. Its tactics run while a file elaborates, and the kernel still checks every proof
-term they produce. For the core,
-`cd core && lake check` and `lake comparator --paranoid` replay those proofs as before. A library
-lemma used in the core must rest only on the axioms that `core/comparator.json` permits
-(`propext`, `Quot.sound`, `Classical.choice`), so a lemma that needs `native_decide` is not used
-there.
+Any pinned proved library may be used anywhere in Mitos's Lean source, with all its definitions,
+lemmas, tactics, notation and attributes. The owner, 8 Dec 2026: "i'd like to treat we can use
+any library likes Mathlib, CSLib, Batteries and any related libs into everywhere of this mitos
+source code. i'd not to strict them likes this." The pinned libraries are `Init`, `Std` and the
+packages of the root `lake-manifest.json`: Batteries, Mathlib, CSLib, Aesop, Qq, Plausible,
+ProofWidgets, ImportGraph, LeanSearchClient and Cli. Every layer of the import table
+(`gate/MitosGate/Imports.lean`, `lake exe mitos-gate imports --policy`) takes all of them
+(`Imports.libraries_everywhere`), and `gate/imports-test.sh` fails when a pinned package is not a
+root. The table's other roots are the Mitos roots each layer reaches, the toolchain's `Lean`
+modules for the gate, and the vendored L4YAML in its seam. Prefer a library's definition or lemma
+to a new one; no check asks which library a file uses. A library's tactics run while a file
+elaborates, and the kernel, axiom and comparator checks apply to the proofs they produce as to
+any other.
 
-- **Hand proofs need a reason.** Prove a fact by hand only when no pinned library states it. The
-  task file's `library:` line gives the reason (see Refactor first for the line and its check).
-- **What a file may import** under `core/`, `gate/` and `gate-test/` is the table in
-  `gate/MitosGate/Imports.lean`, and `lake exe mitos-gate imports` checks every Lean file there
-  against it. Run `lake exe mitos-gate imports --policy` to see the table. Prose names the table
-  without restating it. Every layer takes every root of `libraryRoots`
-  (`Imports.libraries_everywhere`), and a judged plugin or model takes the same list at gate 1.
-  The roots are `Init`, `Std`, Batteries, Mathlib, CSLib, and the other packages the root
-  `lake-manifest.json` pins: Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient
-  and Cli (`Imports.dependencies_everywhere`). `Suite.Imports` of `lake test` reads the manifest and
-  fails when a pinned package is not a root, so a new pin cannot leave the list behind.
-  The table adds the project roots each layer may import (`Mitos.*`, `MitosGate`, `Models`, the
-  vendored L4YAML) and its `Lean` modules.
-- **A pin move changes the judge.** The gate links the libraries it imports, Mathlib since #909.
-  A PR that moves `lean-toolchain`, `core/lakefile.toml`, or the root or core
-  `lake-manifest.json` needs `spec-approved`. As on any PR, the cheat corpus
-  must reject every case at the gate its `expect` names.
-- **A new library is a trust change.** Adding a library, or more of upstream L4YAML, is an
-  owner-merged PR. A new `[[require]]` goes in `core/lakefile.toml` and changes every
-  workspace's `lake-manifest.json`, the root and core ones included, so it needs `spec-approved`,
-  as the pin-move bullet says. It also adds a root to `libraryRoots` in
-  `gate/MitosGate/Imports.lean`, so every layer may import it, and the gate links what it imports.
-  A vendored addition changes `gate/vendor/` and its `MANIFEST`.
-  `.github/scripts/vendor-provenance.sh` checks the L4YAML vendor only, so a new vendored library
-  needs its own provenance check. The PR that adds a library also updates every list of pinned
-  libraries: the Libraries opening here, plan ruling E, the Phase 3 brief template
-  (`plan/phase-3.md`), the `README.md` status line and both `design-red-flags.md` copies. Until
-  such a PR merges, a brief uses no lemma from that library.
-- **Refactor first.** When a task touches Lean source where a library has the definition or the
-  theorem, the refactor to the library is its own PR, and it lands before the task's new code and
-  proofs. The Architect lists those sites in the task file's `library:` field at plan time, with
-  the library modules and names that each touched Lean file uses. A task with nothing to list
-  writes `none` and the reason. `.claude/scripts/plan-tasks.test.sh` fails a top-level task file,
-  new or edited since the merge base with `origin/main` (any one when there is no merge base),
-  whose `touches:` field names a `.lean` path and whose Design block has no filled `library:`
-  line, unless it says `Design: n/a (<reason>)`. Reviewers check the field against the diff
-  (`.claude/skills/kitimark-mode/SKILL.md`, Rounds). No check decides "the library has this".
-- **Narrowest module.** Import the module that declares the name, or the narrowest one that
-  reaches it, not a parent such as `Mathlib`. An import brings its whole import closure into the
-  build, for the file and for every file that imports it, and `import Mathlib` brings all of
-  Mathlib.
-- **Own definition plus bridge.** Keep a hand-written definition only when the library's does not
-  reduce under `decide +kernel` where a fixture needs it. State its meaning against the library's
-  with a bridge theorem. `MitosGate.RunLog.appendOnly_iff_subperm` relates the executable
-  check to the pinned list relation.
-  `MitosGate.Base.Text.isPrefix_iff` shows the same pattern against Lean core instead: it states
-  `isPrefix` as `List.IsPrefix`, which is in `Init`. The refactor list #912 may replace either
-  example, and the PR that does updates this bullet.
-- **One pin.** Mathlib's and CSLib's revs are set once, in `core/lakefile.toml`. Every other
-  workspace reaches the libraries through a path requirement on `mitos-core`, directly or through
-  `examples/acme`, and all of them share `core/.lake/packages`.
-- **Judged plugins and models** may import the libraries like any other file, and may write the
-  libraries' notation and tactics. Gate 1 parses a judged file with the syntax of the toolchain
-  and of every library module the file loads, follows the scoped syntax that `open`, `namespace`,
-  `section` and `end` turn on, and runs all its other rules. It also bans the library forms that
-  run code the file wrote, close a goal with `sorry` or declare syntax (see gate 1 in What runs
-  in The acceptance gate). The judging directory holds no packages yet (`judgeManifest`), so a judged file, or a
-  plugin-surface file, that imports a library fails gate 2 until #919 gives that directory the
-  pinned packages.
+- **A new pin is a manifest change that the owner merges.** It adds a `[[require]]` to
+  `core/lakefile.toml`, which changes every workspace's `lake-manifest.json`, so it needs
+  `spec-approved`, as a pin move does, and it adds the package to `libraryRoots`. Mathlib's and
+  CSLib's revs are set once, in `core/lakefile.toml`, and every workspace shares
+  `core/.lake/packages`.
+- **Judged plugins and models keep gate 1's anti-cheat bans** on running their own code at build
+  time, and those bans also cover the library spellings of it. Gate 1 parses a judged file with
+  the syntax of the toolchain and of every library module the file loads, follows the scoped
+  syntax that `open`, `namespace`, `section` and `end` turn on, and runs all its other rules. It
+  bans the library forms that run code the file wrote, close a goal with `sorry` or declare
+  syntax (gate 1 in The acceptance gate).
+- **Until #919**, the judging directory holds no packages (`judgeManifest`), so a judged file, or
+  a plugin-surface file, that imports a library fails gate 2.
 
 ## 3. How to verify
 
