@@ -180,13 +180,14 @@ No other PR is a prerequisite. An open PR that touches no core file can merge du
   `core/Mitos/Impl/Resolve.lean`, not measured), so P3-007 measures it.
 - **Tests: a theorem first, then the two layers of milestone 14 (#893).** What a theorem can state
   is a theorem (`CLAUDE.md`, Lean first). A test case that needs an outside program for its
-  fixture, or that checks what such a program does (`bwrap`, `unshare`, `prlimit`, Git, Go, Python
-  or a shell script), goes in a native script, such as a `gate/*-test.sh`. Every other case checks
-  Lean code, through a function or through `mitos-gate` or `mitos-run`, and goes in a `lake test`
-  suite: in `gate-test/MitosGateTest/Suite/` and `Registry.all`, or under `run/`'s driver (#933).
-  A row's tests are the cases that test what its Owns cell holds, and the name of each new suite
-  in the `lake test` row of the check matrix in `docs/process.md`. A row that moves a case deletes
-  the old copy in the same PR (#893, owner decision 4). Cheat cases stay in `eval/cheats/`.
+  fixture, or that checks what such a program does, goes in a native script, such as a
+  `gate/*-test.sh`. Outside programs include `bwrap`, `unshare`, `prlimit`, Git, Go, Python and a
+  shell script under test. Every other case checks Lean code, through a function or through
+  `mitos-gate` or `mitos-run`, and goes in a `lake test` suite: in `gate-test/MitosGateTest/Suite/`
+  and `Registry.all`, or under `run/`'s driver (#933). A row's tests are the cases that test what
+  its Owns cell holds, with each new suite named in the check matrix of `docs/process.md`. A row
+  that moves a case deletes the old copy in the same PR (#893, owner decision 4). Cheat cases stay
+  in `eval/cheats/`.
 
 **Questions for the owner, with the default the plan runs on until he answers.**
 
