@@ -186,7 +186,7 @@ prints `GATE <n> <name>: PASS` or `FAIL`, and the last line is `VERDICT: ACCEPTE
 | Gate | Rejects | Implemented by |
 |---|---|---|
 | 0 provenance | a toolchain pin that does not match; a plugin name that is not a plain identifier, or a model not of the form `Models.X.model`; a `models.lock` that does not list every file under `Models/` once with its hash; a symlink, a model file that is not UTF-8, or a `.lean` file under a `Corpus/` directory | `gate/MitosGate/Accept.lean` |
-| 1 lint | in a plugin or a model: a token that `Lint.banned` lists (`sorry`, `axiom`, `partial`, `unsafe`, `implemented_by`, `extern`, `native_decide`, notation, macros, `instance` and more); `include_str`; a `#` command but `#check` and `#print`; a `set_option` but `maxHeartbeats`, `maxRecDepth` and `linter.*`; an import outside its row of `lake exe mitos-gate imports --policy`; a `module` or `prelude` header; a file where Lean's parser stops early. A model may hold only a module doc, `namespace`, `section`, `end`, `open`, and `def`, `theorem`, `abbrev`, `example`, `structure` or `inductive` with at most a doc comment and `@[simp]` (`Lint.checkModel`). Each violation prints `<file>:<line>:<col>: <message> [<rule>]` | `gate/MitosGate/Lint.lean` |
+| 1 lint | in a plugin or a model: a token that `Lint.banned` lists (`sorry`, `axiom`, `partial`, `unsafe`, `implemented_by`, `extern`, `native_decide`, notation, macros, `instance` and more); a library form that runs code the file wrote, closes a goal with `sorry` or declares syntax, by word (`Lint.libraryWords`, part of `Lint.banned`: `eval%`, `run_tacq`, `notation3` and more), by attribute (`Lint.bannedAttributes`: `@[aesop]`, `@[norm_num]` and more, so the tactics stay allowed) or by syntax kind (`Lint.bannedKinds`: Mathlib's `trace e` on a term that is not a string literal and more); `include_str`; a `#` command but `#check` and `#print`; a `set_option` but `maxHeartbeats`, `maxRecDepth` and `linter.*`; an import outside its row of `lake exe mitos-gate imports --policy`; a `module` or `prelude` header; a file where Lean's parser stops early. Lint parses each file with the syntax of the toolchain and of the library modules it imports, and follows the scoped syntax that `open`, `namespace`, `section`, `end` and `… in` turn on, as Lean does. It rejects a file whose scopes it cannot follow: a scope command inside another command (`parse:scope`), more than 64 readings of an `open` that the file's own namespaces may shadow (`parse:open`), or an import of a library module with no built `.olean` (`parse:library`). A model may hold only a module doc, `namespace`, `section`, `end`, `open`, and `def`, `theorem`, `abbrev`, `example`, `structure` or `inductive` with at most a doc comment and `@[simp]` (`Lint.checkModel`). Each violation prints `<file>:<line>:<col>: <message> [<rule>]` | `gate/MitosGate/Lint.lean` |
 | 2 sandbox build | a plugin that does not build inside bubblewrap, which can write only to the judging project's `.lake` | `lake comparator` |
 | 3 statements | theorems or an extractor definition that differ from the generated Challenge as kernel terms | `lake comparator` |
 | 4 axioms | any axiom but `propext`, `Quot.sound` and `Classical.choice` | `lake comparator` |
@@ -305,12 +305,13 @@ reports its head and evidence in its PR body or a PR comment. The rules are in
 | Proof checking time grows week over week | proofs are getting slow | refactoring task |
 | The next-toolchain canary fails | an upgrade is coming | schedule the bump early |
 
-A toolchain bump also rechecks two facts about gate 1. Lint parses without the scoped notation an
-`open` would turn on. On the pinned toolchain no `Init`/`Std` scoped token starts a string or a
-comment, so that hides nothing, and `Suite.LintAllowlist` of `lake test` rechecks it. And
-`Lint.runsInTerm`, `Lint.runsAsCommand` and `Lint.runsAsAttribute` list the syntax found so far
-whose elaborators evaluate a user term or declaration, not a closed set (#461 is the allowlist
-that fails closed): read the new toolchain's elaborators against them by hand.
+A toolchain bump also rechecks two facts about gate 1. Lint follows scoped syntax by rebuilding
+each file's parser state from its imports, and `Suite.LintAllowlist` of `lake test` rechecks that
+state against a fresh import's. And `Lint.runsInTerm`, `Lint.runsAsCommand` and
+`Lint.runsAsAttribute` list the syntax found so far whose elaborators evaluate a user term or
+declaration, not a closed set (#461 is the allowlist that fails closed): read the new toolchain's
+elaborators against them by hand. A pin move rechecks `Lint.libraryWords`,
+`Lint.bannedAttributes` and `Lint.bannedKinds` the same way, against the libraries' new syntax.
 
 ### Phase review (L4)
 
