@@ -158,6 +158,8 @@ example : permissionPath ⟨[.key "with", .key "permission-contents"], .text "wr
   decide +kernel
 example : permissionPath ⟨[.key "with", .key "permission-administration"], .text "read"⟩ = false := by
   decide +kernel
+example : permissionPath ⟨[.key "with", .key "permission-administration"], .text "write"⟩ = false := by
+  decide +kernel
 
 private def updaterFixture : Doc :=
   ⟨updaterRoot, by decide +kernel⟩
