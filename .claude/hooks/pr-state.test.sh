@@ -14,6 +14,8 @@ mkdir "$work/bin"
 cat >"$work/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 echo "$*" >>"$FAKE_DIR/calls"
+[ -n "${FAKE_LATENCY:-}" ] && sleep "$FAKE_LATENCY"
+[ -n "${FAKE_SLOW_FILES:-}" ] && [[ $2 == */pulls/*/files* ]] && sleep "$FAKE_SLOW_FILES"
 case "$FAKE_MODE" in
   fail) echo "gh: HTTP 401" >&2; exit 1 ;;
   sleep) sleep 30; exit 0 ;;
@@ -104,10 +106,10 @@ JSON
 
 run() {
   if [ -n "${HOOK_INPUT:-}" ]; then
-    out=$(FAKE_MODE=$1 FAKE_FAIL="${FAKE_FAIL:-}" FAKE_DIR=$work CLAUDE_PROJECT_DIR=$proj PATH="$work/bin:$PATH" \
+    out=$(FAKE_MODE=$1 FAKE_FAIL="${FAKE_FAIL:-}" FAKE_LATENCY="${FAKE_LATENCY:-}" FAKE_DIR=$work CLAUDE_PROJECT_DIR=$proj PATH="$work/bin:$PATH" \
       MITOS_HOOK_STATE="$work/state" timeout 40 "$hook" 2>/dev/null <<<"$HOOK_INPUT")
   else
-    out=$(FAKE_MODE=$1 FAKE_FAIL="${FAKE_FAIL:-}" FAKE_DIR=$work CLAUDE_PROJECT_DIR=$proj PATH="$work/bin:$PATH" \
+    out=$(FAKE_MODE=$1 FAKE_FAIL="${FAKE_FAIL:-}" FAKE_LATENCY="${FAKE_LATENCY:-}" FAKE_DIR=$work CLAUDE_PROJECT_DIR=$proj PATH="$work/bin:$PATH" \
       MITOS_HOOK_STATE="$work/state" timeout 40 "$hook" 2>/dev/null </dev/null)
   fi
   code=$?
@@ -154,7 +156,7 @@ reject "no session-link line when no open PR body holds one" "session or project
 if [ "$(grep -c . <<<"$out")" -le 25 ]; then pass "at most 25 lines"; else fail "too long"; fi
 if [ "$(grep -c '^api ' "$work/calls")" -eq 6 ]; then pass "six listing reads when no PR has a selected head"; else fail "calls: $(cat "$work/calls")"; fi
 for route in \
-  'repos/acme/widgets/pulls?state=open&per_page=11' \
+  'repos/acme/widgets/pulls?state=open&per_page=31' \
   'repos/acme/widgets/pulls?state=closed&sort=updated&direction=desc&per_page=50' \
   'repos/acme/widgets/branches/main' \
   'repos/acme/widgets/actions/workflows/ci.yml/runs?branch=main&event=push&per_page=1' \
@@ -165,15 +167,46 @@ done
 if grep -q graphql "$work/calls"; then fail "used graphql"; else pass "no graphql"; fi
 count "open lines" '^open ' 2
 
-jq -n '[range(1;12) | {number:., draft:false, head:{sha:"abcdef0123456789"}, labels:[], assignees:[]}]' >"$work/open.json"
+open_prs() {
+  jq -n --argjson last "$1" '[range(1; $last + 1) | {number: ., draft: false,
+    user: {login: "kitimark"}, head: {sha: (. | tostring | ("0" * (40 - length)) + .)}, labels: [], assignees: [{login: "kitimark"}],
+    body: (if . == 30 or . == 31 then "claude.ai/code/session_x" else "" end)}]' >"$work/open.json"
+}
+
+open_prs 31
 run ok
-exit0 "eleven open PRs"
-count "capped at 10 open lines" '^open #' 10
-expect "more-than-10 note" "open PRs: more than 10"
-jq -n '[range(1;11) | {number:., draft:false, head:{sha:"abcdef0123456789"}, labels:[], assignees:[]}]' >"$work/open.json"
+exit0 "thirty-one open PRs"
+count "capped at 30 open lines" '^open #' 30
+expect "more-than-30 note" "open PRs: more than 30, the rest are not listed"
+expect "the note says the view is partial and gives no order or eligibility" "this view is partial, so it says nothing about the order or eligibility of the unlisted PRs"
+reject "the thirty-first PR has no line" "open #31 "
+expect "the thirtieth PR has a line" "open #30 "
+expect "a session link inside the cap is named, the one past it is not" "body of open #30: patch each clean"
+count "thirty open PRs: every row is read" 'gate=none owner-unanswered=- user-kept=no' 30
+open_prs 30
+run ok
+count "thirty open PRs: thirty lines" '^open #' 30
+reject "thirty open PRs: no note" "more than 30"
+open_prs 10
 run ok
 count "ten open PRs: ten lines" '^open #' 10
-reject "ten open PRs: no note" "more than 10"
+reject "ten open PRs: no note" "more than"
+
+open_prs 31
+: >"$work/calls"
+start=$SECONDS
+FAKE_LATENCY=0.4 run ok
+took=$((SECONDS - start))
+count "thirty open PRs under 0.4s of latency per call: every row read" 'gate=none owner-unanswered=- user-kept=no' 30
+if [ "$took" -lt 11 ]; then pass "thirty open PRs under 0.4s of latency per call took ${took}s, inside the 11s fetch deadline"; else fail "thirty open PRs took ${took}s"; fi
+if [ "$(grep -c '^api ' "$work/calls")" -eq $((6 + 6 * 30)) ]; then pass "thirty open PRs: six listing reads and six reads per PR"; else fail "calls: $(grep -c '^api ' "$work/calls")"; fi
+
+open_prs 2
+start=$SECONDS
+FAKE_SLOW_FILES=5 run ok
+took=$((SECONDS - start))
+count "a per-PR read that takes 5s is waited for, the rows stay known" 'gate=none owner-unanswered=- user-kept=no' 2
+if [ "$took" -lt 11 ]; then pass "a 5s per-PR read took ${took}s, inside the 11s fetch deadline"; else fail "a 5s per-PR read took ${took}s"; fi
 
 reset
 echo '[]' >"$work/open.json"; echo '[]' >"$work/closed.json"
