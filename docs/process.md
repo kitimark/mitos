@@ -303,7 +303,7 @@ field's default value.
 
 The table is not the full list of the checks CI runs on a PR. `.github/workflows/ci.yml` and the
 one script it runs, `.github/scripts/ci-lane.sh`, are. The script holds every command: `build` (the
-gate and the spec it needs, compiled once and packed as one file; it compiles no code an agent can
+gate, its Lean tests and the spec it needs, compiled once and packed as one file; it compiles no code an agent can
 merge), `rules` (the Lean-free script tests, which run after `build` whatever its result), and the
 lanes of the `lane` matrix. A lane is a flat list of steps, each in its own subshell, that stops at
 the first failure and compiles nothing of the packed tree. `ci-lane.test.sh` pins each job's and

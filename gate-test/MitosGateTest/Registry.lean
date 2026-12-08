@@ -1,3 +1,4 @@
+import MitosGateTest.Suite.Driver
 import MitosGateTest.Suite.Reachability
 import MitosGateTest.Suite.SuitesVerify
 
@@ -10,7 +11,8 @@ refuses a record that lacks one of those files.
 namespace MitosGateTest.Registry
 
 def all : List Suite :=
-  [ Suite.Reachability.suite,
+  [ Suite.Driver.suite,
+    Suite.Reachability.suite,
     Suite.SuitesVerify.suite ]
 
 /-- No module is listed twice, so each suite file gets one row of `record.tsv`. -/
