@@ -3,7 +3,7 @@
 phase: 3, library refactors ([#912](https://github.com/kitimark/mitos/issues/912), row 1)
 goal: The gate keeps no copy of the split/join pair: every caller uses Init's `List.splitOn` and `List.intercalate`, and every proof that used the hand lemmas uses Init's lemmas.
 statement: none (tooling task); gate theorems outside the lock
-touches: gate/MitosGate/Base/Text.lean, gate/MitosGate/Cheats.lean, gate/MitosGate/IndexMod.lean, gate/MitosGate/LandCloses.lean, gate/MitosGate/SuitesRecord.lean, gate/MitosGate/Watch/Gh.lean, gate/MitosGate/Watch/Time.lean, gate/MitosGate/Watch/Observe/Posts.lean, tasks/ML-C10-split-join-on-init.md, ops/runs/2026-12-08/ML-C10-split-join-on-init-builder-1.json
+touches: gate/MitosGate/Base/Text.lean, gate/MitosGate/Cheats.lean, gate/MitosGate/IndexMod.lean, gate/MitosGate/LandCloses.lean, gate/MitosGate/LandCloses/Fixtures.lean, gate/MitosGate/SuitesRecord.lean, gate/MitosGate/Watch/Gh.lean, gate/MitosGate/Watch/Time.lean, gate/MitosGate/Watch/Observe/Posts.lean, tasks/ML-C10-split-join-on-init.md, ops/runs/2026-12-08/ML-C10-split-join-on-init-builder-1.json
 must_not_touch: statements.lock, models.lock, core/, eval/cheats/, gate/vendor/, lakefile.toml, lake-manifest.json, lean-toolchain, .github/, docs/process.md, plan/
 checks: build (`mitos-gate mitos-lint-test +MitosGate.Land.Fifo.Fixtures`), imports, lock --check, lint test, gate/watch-test.sh, gate/land-closes-test.sh, gate/cheats-shard-test.sh, cheat corpus
 budget: 6 iterations · 4h wall · 1M tokens
@@ -83,7 +83,7 @@ owner_decisions: none; the owner merges because the PR touches `gate/`.
 
 ## Done when
 
-- [x] all `checks` pass locally
+- [x] all `checks` pass locally (corpus minus model_include_str_src; CI runs the full corpus)
 - [x] no `sorry`, no new axioms
 - [x] each in-scope function of `threat_model` has its characterizing theorem, proved
 - [x] run-log record written (ops/runs/)
