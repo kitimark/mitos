@@ -18,12 +18,6 @@ root = "Main"
 supportInterpreter = true
 needs = ["mitos-core/+Mitos.Core.Spec:olean"]
 
-[[lean_exe]]
-name = "mitos-lint-test"
-srcDir = "gate"
-root = "LintTest"
-supportInterpreter = true
-
 [[lean_lib]]
 name = "MitosGateTest"
 srcDir = "gate-test"

@@ -2,9 +2,8 @@ import MitosGate.Accept
 import MitosGateTest.Suite
 
 /-!
-How `mitos-gate accept` writes a record, as `lake exe mitos-lint-test` checks it
-(`gate/LintTest.lean`, which #892 deletes): `Accept.writeByRename` neither changes nor follows a
-path at its temp name that this run did not create, and removes the temp file it created when the
+How `mitos-gate accept` writes a record: `Accept.writeByRename` neither changes nor follows a path
+at its temp name that this run did not create, and removes the temp file it created when the
 rename fails.
 -/
 

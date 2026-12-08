@@ -3,9 +3,8 @@ import MitosGate.Lint
 import MitosGateTest.Suite
 
 /-!
-Gate 1's lint, case for case as `lake exe mitos-lint-test` checks it (`gate/LintTest.lean`, which
-#892 deletes): every allowed and rejected command kind of a model, the import headers of a model, a
-plugin and a core file, a file where Lean's parser stops early, the rule each violation names, a
+Gate 1's lint: every allowed and rejected command kind of a model, the import headers of a model,
+a plugin and a core file, a file where Lean's parser stops early, the rule each violation names, a
 rule case for every fixed rule, and the scoped-token recheck that `docs/process.md` asks for on
 each toolchain bump.
 -/

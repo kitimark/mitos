@@ -7,7 +7,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-targets=(mitos-gate mitos-lint-test mitos-test +MitosGate.Land.Fifo.Fixtures)
+targets=(mitos-gate mitos-test +MitosGate.Land.Fifo.Fixtures)
 gate_test_shards=3
 lean_test_shards=1
 cheat_shards=3
@@ -129,7 +129,7 @@ rules() {
 }
 
 build() {
-  step "Build the gate, its test executables and fixtures" lake build "${targets[@]}"
+  step "Build the gate, its test driver and fixtures" lake build "${targets[@]}"
   step "The gate binary does not need the toolchain at runtime" standalone_gate
   step "Pack .lake and core/.lake into one file" pack_tree
 }
@@ -145,7 +145,6 @@ core() {
   step "statements.lock matches the compiled core" lake exe mitos-gate lock --check
   step "Core has no sorry and only standard axioms (sandboxed kernel replay)" bash -c 'cd core && lake check'
   step "Core implementation proves the approved Challenge" bash -c 'cd core && lake comparator --paranoid'
-  step "Model lint allowlist accepts and rejects each command kind" lake exe mitos-lint-test
   step "The runner boundary script refuses what it must" .github/scripts/run-boundary.test.sh
   step "run/ requires only core, and it builds with examples/ moved aside" .github/scripts/run-boundary.sh
   step "The run/ scaffold answers as a stub" run/test.sh
