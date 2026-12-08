@@ -22,6 +22,8 @@ import Mathlib.Tactic.Echelon.Core
 import Mathlib.Tactic.Polynomial.Core
 import Mathlib.Tactic.Hint
 import Mathlib.Tactic.Spread
+import Mathlib.Tactic.Variable
+import Mathlib.Tactic.Continuity
 import Cslib.Foundations.Relation.Attr
 import Cslib.Foundations.Data.HasFresh
 import Cslib.Foundations.Semantics.LTS.Notation
