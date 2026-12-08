@@ -47,6 +47,46 @@ inductive VerifyVerdict where
   | reject (why : AggregateReject SuiteSlotFault)
   deriving DecidableEq, Repr
 
+/-- Where `suites verify` finds the suites of a prefix, relative to the checkout root: the
+directory, the suffix of a suite's file name there, and whether the suites are shell scripts. A
+script is an executable file (Git mode 100755) beside other entries that are not suites. A Lean
+suite of `lake test` is a source file (Git mode 100644) in a directory that holds nothing else. -/
+structure InventorySpec where
+  dir : String
+  suffix : String
+  script : Bool
+  deriving DecidableEq, Repr
+
+def gateScripts : InventorySpec := ⟨"gate", "-test.sh", true⟩
+
+def leanSuites : InventorySpec := ⟨"gate-test/MitosGateTest/Suite", ".lean", false⟩
+
+/-- The inventory of each prefix that `prove` verifies. Any other prefix has none, so
+`suites verify` refuses it before it reads a record. -/
+def inventoryFor (dirPrefix : String) : Option InventorySpec :=
+  if dirPrefix = "gate-tests" then some gateScripts
+  else if dirPrefix = "lean-tests" then some leanSuites
+  else none
+
+theorem inventoryFor_eq_some_iff (dirPrefix : String) (spec : InventorySpec) :
+    inventoryFor dirPrefix = some spec ↔
+      (dirPrefix = "gate-tests" ∧ spec = gateScripts) ∨
+        (dirPrefix = "lean-tests" ∧ spec = leanSuites) := by
+  unfold inventoryFor
+  by_cases h1 : dirPrefix = "gate-tests"
+  · subst h1
+    simp only [↓reduceIte, Option.some.injEq, true_and]
+    constructor
+    · exact fun h => .inl h.symm
+    · rintro (h | ⟨h, _⟩)
+      · exact h.symm
+      · exact absurd h (by decide)
+  · by_cases h2 : dirPrefix = "lean-tests"
+    · subst h2
+      simp only [h1, ↓reduceIte, Option.some.injEq, false_and, true_and, false_or]
+      exact ⟨fun h => h.symm, fun h => h.symm⟩
+    · simp [h1, h2]
+
 def expectedDirName (dirPrefix : String) (k : Nat) : String :=
   dirPrefix ++ "-" ++ Nat.repr k
 

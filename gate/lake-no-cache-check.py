@@ -333,5 +333,10 @@ with tempfile.TemporaryDirectory(prefix="lake-no-cache-") as tmp:
         "extra.yml",
         lambda _: "jobs:\n  b:\n    steps:\n      - run: lake exe mitos-gate imports\n",
     )
+    mutate(
+        "new-lake-test-job",
+        "extra.yml",
+        lambda _: "jobs:\n  b:\n    steps:\n      - run: lake test -- --jobs 4 --shard 0/1\n",
+    )
 
 print(f"lake-no-cache: {len(found)} Lake jobs pinned, {mutations} mutations rejected")

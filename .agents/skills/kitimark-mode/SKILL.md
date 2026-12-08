@@ -234,8 +234,8 @@ repo keeps.
   or `core/comparator.json` need it. Everything in `core/Mitos/Core/` is spec, even a change the
   lock does not show. Never add the label, and never route around it (moving statements out of
   the lock, editing the CI check).
-- **Trust infrastructure.** `gate/`, `eval/cheats/`, `.github/`, the root `lean-toolchain` and
-  `lakefile.toml`, `core/lakefile.toml`, the root `lake-manifest.json`, and
+- **Trust infrastructure.** `gate/`, `gate-test/`, `eval/cheats/`, `.github/`, the root
+  `lean-toolchain` and `lakefile.toml`, `core/lakefile.toml`, the root `lake-manifest.json`, and
   `core/lake-manifest.json`, which pin what the root build and `lake check` resolve. They decide
   what CI checks and what the gate trusts.
 - **Agent rules and plans.** `docs/process.md`, `CLAUDE.md`, `AGENTS.md`, `.claude/`, `.cursor/`

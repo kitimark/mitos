@@ -117,7 +117,7 @@ Plan-time designs).
 | Owner | person | statements, models, lock files, phase plans; merges trusted paths | — |
 | Orchestrator | agent, the session the owner talks to | task choice, agent briefs, merges of verified PRs, catch-ups on GitHub (§4) | any repository file, which it hands to other agents |
 | Planner | agent | task files; draft statements, submitted as a spec PR | proofs, gate, eval |
-| Builder | agent (a few in parallel) | code and proofs inside the task's `touches` | statements, lock files, `gate/`, `eval/`, models, an outside agent's PR branch. The PRs of P2-001a and P2-001b carried statements, `statements.lock` and `eval/` files under the exception above ("Two PRs per feature") |
+| Builder | agent (a few in parallel) | code and proofs inside the task's `touches` | statements, lock files, `gate/`, `gate-test/`, `eval/`, models, an outside agent's PR branch. The PRs of P2-001a and P2-001b carried statements, `statements.lock` and `eval/` files under the exception above ("Two PRs per feature") |
 | Implementor | outside agent (Codex, Cursor or another) building a task's issue | code and proofs inside the task's `touches`, its own PR's branch and body, replies on its PR's review threads, the task file, the run log, and its PR's one `follow-up` issue with that label (`pre-pr-review`) | a milestone description; the owner's assignment on any item; labels |
 | Red team | agent | new cases in `eval/cheats/`, counterexamples | anything merged into trusted code |
 | Verifier | agent that did not write the PR, spawned only when the orchestrator judges a second look useful | findings on one PR head, each blocking or minor | the code it checks |
@@ -170,7 +170,7 @@ there.
 - **Hand proofs need a reason.** Prove a fact by hand only when no pinned library states it, or
   when the file's layer may not import the library that does. The task file's `library:` line
   gives the reason (see Refactor first for the line and its check).
-- **What a file may import** under `core/` and `gate/` is the table in
+- **What a file may import** under `core/`, `gate/` and `gate-test/` is the table in
   `gate/MitosGate/Imports.lean`, and `lake exe mitos-gate imports` checks every Lean file there
   against it. Run `lake exe mitos-gate imports --policy` to see the table. Prose names the table without restating it. The default is open: a layer takes
   the libraries unless the table closes it, with the reason beside it. The rows of #595 open each
@@ -273,7 +273,8 @@ field's default value.
 | Check | Command | L1 local | L2 PR | L3 nightly | Blocks merge |
 |---|---|---|---|---|---|
 | Build core and gate | `lake build` | ✓ | ✓ | ✓ | yes |
-| Each Lean file under `core/` and `gate/` imports only the roots of its layer (see Libraries; the table is in `gate/MitosGate/Imports.lean`); the vendored parser's name appears only under `gate/vendor/` and in its seam | `lake exe mitos-gate imports` | ✓ | ✓ | ✓ | yes |
+| Each Lean file under `core/`, `gate/` and `gate-test/` imports only the roots of its layer (see Libraries; the table is in `gate/MitosGate/Imports.lean`). No layer but `gate-test/`'s may import the test library `MitosGateTest`, so `mitos-gate` links no test code (`Imports.gate_never_imports_test`). The vendored parser's name appears only under `gate/vendor/` and in its seam | `lake exe mitos-gate imports` | ✓ | ✓ | ✓ | yes |
+| The Lean suites of `lake test` pass: the driver `mitos-test` (`gate-test/MitosGateTest/Main.lean`) runs every suite of `MitosGateTest.Registry.all`. `Suite.Reachability` fails when a module under `gate/MitosGate/` or `gate-test/MitosGateTest/` is imported by neither `gate/Main.lean` nor the driver, so neither `lake build` nor `lake test` compiles it, or when a file under `gate-test/MitosGateTest/Suite/` is not registered. `lake build` does not build the driver. In CI the `lean-tests-0` lane runs `lake test -- --record-dir` and `prove` checks its `record.tsv` with `mitos-gate suites verify --prefix lean-tests`, which reads the suites from the files in Git `HEAD` | `lake test` | ✓ | ✓ | | yes |
 | Lock matches the compiled core, and the root and core git dependencies agree. `statements.lock` starts with `MitosGate.Lock.header`, including the `# format: canon-1` line | `lake exe mitos-gate lock --check` | ✓ | ✓ | ✓ | yes |
 | `pr-state.sh`, `watch-github.sh` and the files they source run `gh` only as `gh api` in their wrappers, and never name GraphQL | `.claude/scripts/gh-api-rest.test.sh` | ✓ | ✓ | | yes |
 | Neutral skill tree matches the roster, and the root `AGENTS.md` stays a short pointer (§5) | `python3 .agents/scripts/agents-skills.py check` | ✓ | ✓ | | yes |
@@ -313,7 +314,8 @@ unless `rules`, `build` and every lane succeeded, and `gate` reads `prove`. Only
 or a manual run, and a successful `Land` starts that manual run. The job fails unless the cache then
 holds the tree's key. A PR restores that cache and compiles only what its own changes touch. CI also
 runs the run-log check (`lake exe mitos-gate runlog`, see `ops/runs/README.md`), the example
-workspace's build (`cd examples/acme && lake build`), every `gate/*-test.sh` suite, and the script
+workspace's build (`cd examples/acme && lake build`), every `gate/*-test.sh` suite, every Lean
+suite of `lake test`, and the script
 tests under `.github/scripts/` (`*.test.sh` and `gate-tests.test.py`). A failure in any of them
 fails `gate`.
 
@@ -736,6 +738,10 @@ sudo apt-get install -y bubblewrap
 
 ```bash
 lake build && lake exe mitos-gate imports && lake exe mitos-gate lock --check
+```
+
+```bash
+lake test
 ```
 
 ```bash

@@ -156,29 +156,45 @@ private def isExecutable (p : System.FilePath) : IO Bool := do
   let out ← runOutput "test" #["-x", p.toString]
   return out.exitCode == 0
 
-private def discoverInventory (root : System.FilePath) : IO (List SuiteEntry) := do
-  let gateDir := root / "gate"
-  match ← gateDir.symlinkMetadata.toBaseIO with
+/-- A suite's file name in the inventory's directory: not hidden, and ending in the suffix. -/
+private def isSuiteName (spec : InventorySpec) (name : String) : Bool :=
+  !name.startsWith "." && name.endsWith spec.suffix
+
+/-- The suites of `spec` in the checkout at `root`, sorted by name, each with the SHA-256 of its
+bytes. It refuses unless the directory's suites are those of Git `HEAD`, byte for byte. A script
+must be executable in both; a Lean suite must be a plain file, and its directory may hold nothing
+but Lean suites, in the checkout and in `HEAD`. -/
+private def discoverInventory (root : System.FilePath) (spec : InventorySpec) :
+    IO (List SuiteEntry) := do
+  let suiteDir := root / spec.dir
+  match ← suiteDir.symlinkMetadata.toBaseIO with
   | .ok md =>
     unless md.type == .dir do
-      throw <| IO.userError "gate directory is not a regular directory"
+      throw <| IO.userError s!"{spec.dir} directory is not a regular directory"
   | .error _ =>
-    throw <| IO.userError "gate directory is not a regular directory"
-  let entries ← gateDir.readDir
-  let rawNames := entries.toList.filterMap fun e =>
-    let name := e.fileName
-    if !name.startsWith "." && name.endsWith "-test.sh" then some name else none
+    throw <| IO.userError s!"{spec.dir} directory is not a regular directory"
+  let entries ← suiteDir.readDir
+  let mut rawNames : List String := []
+  for e in entries do
+    if isSuiteName spec e.fileName then
+      rawNames := rawNames ++ [e.fileName]
+    else if !spec.script then
+      throw <| IO.userError s!"not a Lean suite file: {spec.dir}/{e.fileName}"
   let names := DecideList.sortStrings rawNames
   let mut suites : List SuiteEntry := []
   for name in names do
-    let filePath := gateDir / name
-    let relPath := "gate/" ++ name
+    let filePath := suiteDir / name
+    let relPath := spec.dir ++ "/" ++ name
     match ← filePath.symlinkMetadata.toBaseIO with
     | .ok md =>
-      if md.type != .file || !(← isExecutable filePath) then
-        throw <| IO.userError s!"not an executable regular suite: {name}"
+      if md.type != .file || (spec.script && !(← isExecutable filePath)) then
+        throw <| IO.userError <|
+          if spec.script then s!"not an executable regular suite: {name}"
+          else s!"not a regular suite file: {relPath}"
     | .error _ =>
-      throw <| IO.userError s!"not an executable regular suite: {name}"
+      throw <| IO.userError <|
+        if spec.script then s!"not an executable regular suite: {name}"
+        else s!"not a regular suite file: {relPath}"
     let rawBytes ← IO.FS.readBinFile filePath
     let digestStr ← ContentId.sha256Hex rawBytes
     if hsafe : isSafeField relPath = true then
@@ -188,7 +204,7 @@ private def discoverInventory (root : System.FilePath) : IO (List SuiteEntry) :=
         throw <| IO.userError s!"invalid sha256 digest for {relPath}"
     else
       throw <| IO.userError s!"unsafe suite path: {relPath}"
-  let lsTreeBytes ← gitBytes root #["ls-tree", "-z", "HEAD:gate"]
+  let lsTreeBytes ← gitBytes root #["ls-tree", "-z", s!"HEAD:{spec.dir}"]
   let records := (splitBytes 0 lsTreeBytes).filter (!·.isEmpty)
   let mut tracked : List String := []
   for rec in records do
@@ -198,15 +214,20 @@ private def discoverInventory (root : System.FilePath) : IO (List SuiteEntry) :=
       | throw <| IO.userError "non-UTF-8 git ls-tree metadata"
     let some name := String.fromUTF8? nameBytes
       | throw <| IO.userError "non-UTF-8 suite filename in git HEAD"
-    if !name.startsWith "." && name.endsWith "-test.sh" then
-      let relPath := "gate/" ++ name
+    let relPath := spec.dir ++ "/" ++ name
+    if isSuiteName spec name then
+      let wantMode := if spec.script then "100755" else "100644"
       match metaStr.splitOn " " with
       | mode :: objType :: _ =>
-        if mode != "100755" || objType != "blob" then
-          throw <| IO.userError s!"suite is not executable in the checkout: {relPath}"
+        if mode != wantMode || objType != "blob" then
+          throw <| IO.userError <|
+            if spec.script then s!"suite is not executable in the checkout: {relPath}"
+            else s!"suite is not a regular file in the checkout: {relPath}"
       | _ =>
         throw <| IO.userError s!"malformed git ls-tree metadata for {relPath}"
       tracked := tracked ++ [relPath]
+    else if !spec.script then
+      throw <| IO.userError s!"not a Lean suite file in the checkout: {relPath}"
   unless DecideList.sameNames (suites.map (·.path)) tracked do
     throw <| IO.userError "suite inventory differs from Git HEAD"
   for suite in suites do
@@ -299,6 +320,9 @@ def verifyCli (args : List String) (usage : String) : IO UInt32 := do
       IO.eprintln (ciLine "suites verify needs one directory per shard")
       return 2
     let dirPrefix := flags.dirPrefix.getD "gate-tests"
+    let some spec := inventoryFor dirPrefix
+      | IO.eprintln (ciLine s!"suites verify has no inventory for --prefix {dirPrefix}: it knows gate-tests and lean-tests")
+        return 2
     let cwd ← IO.currentDir
     let root := match flags.rootDir with
       | none => cwd
@@ -307,7 +331,7 @@ def verifyCli (args : List String) (usage : String) : IO UInt32 := do
         if p.isAbsolute then p else cwd / p
     try
       let expectedId ← readIdentity root
-      let inventory ← discoverInventory root
+      let inventory ← discoverInventory root spec
       let (parentEntries, shards) ← readParentAndSlots flags.dirs
       let input : VerifyInput := {
         dirPrefix, jobs := flags.jobs, expectedId, count, parentEntries, inventory, shards

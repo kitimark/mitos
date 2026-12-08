@@ -489,6 +489,13 @@ expect "a needs-rebase label leaves GitHub's mergeable state as the conflict" "c
 reject "a needs-rebase label is not a conflict state" "conflict=needs-rebase"
 jq '.[0].labels=[]' "$work/open.json" >"$work/open.new"
 mv "$work/open.new" "$work/open.json"
+printf '%s\n' '[{"filename":"gate-test/MitosGateTest/Suite/X.lean"}]' >"$work/files-45.json"
+run ok
+expect "a lake test suite is kept by the user" "user-kept=yes"
+printf '%s\n' '[{"filename":"gate-tests/X.lean"}]' >"$work/files-45.json"
+run ok
+expect "a gate-test lookalike is not kept by the user" "user-kept=no"
+printf '%s\n' '[{"filename":"README.md","previous_filename":"gate/Old.lean"}]' >"$work/files-45.json"
 FAKE_FAIL='checks files thread pull-45' run ok
 expect "failed details are unknown, not green or clear" "gate=? owner-unanswered=? user-kept=? conflict=unreadable"
 jq '.head.sha = ("a" * 40)' "$work/pull-45.json" >"$work/pull.new"

@@ -167,7 +167,7 @@ while read -r n sha; do
   fi
   if [ -f "$dir/files-$n.json" ] && [ ! -e "$dir/files-$n.failed" ]; then
     user_kept=$(jq -r --argjson files_per_page "$files_per_page" '
-      def trust_critical: test("^(gate/|eval/cheats/|\\.github/|core/Mitos/Core/|core/Challenge/)")
+      def trust_critical: test("^(gate/|gate-test/|eval/cheats/|\\.github/|core/Mitos/Core/|core/Challenge/)")
         or IN("lean-toolchain", "lakefile.toml", "core/lakefile.toml", "lake-manifest.json", "core/lake-manifest.json", "core/Mitos/Core.lean", "core/comparator.json")
         or test("(^|/)(statements|models)\\.lock$");
       def user_kept: trust_critical or test("^(\\.claude/|\\.cursor/|plan/)") or IN("CLAUDE.md", "AGENTS.md", "docs/process.md");
