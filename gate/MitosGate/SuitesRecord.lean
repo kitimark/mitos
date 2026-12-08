@@ -106,7 +106,8 @@ def headerLines (r : ShardRecord) : List String :=
     "shard=" ++ r.shard.render ]
 
 def renderRecord (r : ShardRecord) : String :=
-  String.ofList (join '\n' ((headerLines r ++ r.rows.map renderRow ++ [""]).map String.toList))
+  String.ofList
+    (['\n'].intercalate ((headerLines r ++ r.rows.map renderRow ++ [""]).map String.toList))
 
 def parseRow (lineNo : Nat) (line : String) : Except RecordParseError RecordedRow :=
   match splitStr '\t' line with
@@ -287,8 +288,9 @@ private theorem splitStr_renderRow (row : RecordedRow) :
     simp only [renderRow, String.toList_append, List.append_assoc]
     rfl
   unfold splitStr
-  rw [hlist, split_append_sep '\t' _ _ hp, split_append_sep '\t' _ _ hd,
-    split_append_sep '\t' _ _ he, split_no_sep '\t' _ hl]
+  rw [hlist, List.splitOn_append_cons_self_of_not_mem hp,
+    List.splitOn_append_cons_self_of_not_mem hd, List.splitOn_append_cons_self_of_not_mem he,
+    List.splitOn_eq_singleton hl]
   simp only [List.map_cons, List.map_nil, String.ofList_toList]
 
 private theorem parseRow_renderRow (lineNo : Nat) (row : RecordedRow) :
@@ -320,7 +322,7 @@ private theorem linesOf_renderRecord (r : ShardRecord) :
     · exact nl_not_mem_renderRow row
     · simp
   unfold linesOf splitStr renderRecord
-  rw [String.toList_ofList, split_join '\n' _ hne hsep, List.map_map]
+  rw [String.toList_ofList, List.splitOn_intercalate '\n' hsep hne, List.map_map]
   have hcomp : String.ofList ∘ String.toList = id := by
     funext s
     exact String.ofList_toList

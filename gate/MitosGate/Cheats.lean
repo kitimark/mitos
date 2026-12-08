@@ -28,36 +28,7 @@ theorem stripPrefix?_eq_some_iff {p cs r : List Char} :
 theorem stripPrefix?_append (p r : List Char) : stripPrefix? p (p ++ r) = some r :=
   stripPrefix?_eq_some_iff.mpr rfl
 
-def splitLines (cs : List Char) : List (List Char) := go cs []
-where
-  go : List Char → List Char → List (List Char)
-    | [], acc => [acc.reverse]
-    | c :: cs, acc => if c = '\n' then acc.reverse :: go cs [] else go cs (c :: acc)
-
 def printed (ls : List String) : List Char := ls.flatMap fun l => l.toList ++ ['\n']
-
-theorem splitLines_go_append {l rest acc : List Char} (h : '\n' ∉ l) :
-    splitLines.go (l ++ '\n' :: rest) acc = (acc.reverse ++ l) :: splitLines.go rest [] := by
-  induction l generalizing acc with
-  | nil => simp [splitLines.go]
-  | cons c l ih =>
-    simp only [List.mem_cons, not_or] at h
-    have hc : ¬ c = '\n' := fun e => h.1 e.symm
-    simp [splitLines.go, hc, ih h.2]
-
-theorem splitLines_printed_append {ls : List String} {rest : List Char}
-    (h : ∀ l ∈ ls, '\n' ∉ l.toList) :
-    splitLines (printed ls ++ rest) = ls.map String.toList ++ splitLines rest := by
-  induction ls with
-  | nil => simp [printed]
-  | cons l ls ih =>
-    have hl := h l (by simp)
-    have := splitLines_go_append (rest := printed ls ++ rest) (acc := []) hl
-    simp only [printed, List.flatMap_cons, List.append_assoc, List.cons_append, List.nil_append,
-      List.map_cons] at *
-    simp only [splitLines] at *
-    rw [this, ih (fun l' hl' => h l' (by simp [hl']))]
-    simp
 
 inductive Verdict
   | accepted
@@ -256,100 +227,27 @@ theorem Verdict.parseChars_eq_some_iff {cs : List Char} {v : Verdict} :
 
 def isVerdictLine (l : List Char) : Bool := "VERDICT:".toList.isPrefixOf l
 
-def verdictLines (out : String) : List (List Char) := (splitLines out.toList).filter isVerdictLine
+def verdictLines (out : String) : List (List Char) := (out.toList.splitOn '\n').filter isVerdictLine
 
 def printedLines (ls : List (List Char)) : List Char := ls.flatMap fun l => l ++ ['\n']
 
 def readVerdict (out : String) : Option Verdict :=
-  match (splitLines out.toList).reverse with
+  match (out.toList.splitOn '\n').reverse with
   | [] :: l :: earlier => if earlier.any isVerdictLine then none else Verdict.parseChars l
   | _ => none
 
-theorem splitLines_go_ne_nil (cs acc : List Char) : splitLines.go cs acc ≠ [] := by
-  induction cs generalizing acc with
-  | nil => simp [splitLines.go]
-  | cons c cs ih =>
-    simp only [splitLines.go]
-    split
-    · simp
-    · exact ih _
-
-def joinLines : List (List Char) → List Char
-  | [] => []
-  | l :: ls =>
-    match ls with
-    | [] => l
-    | _ :: _ => l ++ '\n' :: joinLines ls
-
-theorem joinLines_cons_cons (l m : List Char) (ls : List (List Char)) :
-    joinLines (l :: m :: ls) = l ++ '\n' :: joinLines (m :: ls) := rfl
-
-theorem joinLines_go (cs acc : List Char) :
-    joinLines (splitLines.go cs acc) = acc.reverse ++ cs := by
-  induction cs generalizing acc with
-  | nil => simp [splitLines.go, joinLines]
-  | cons c cs ih =>
-    simp only [splitLines.go]
-    split
-    · rename_i hc
-      subst hc
-      obtain ⟨m, ms, hm⟩ : ∃ m ms, splitLines.go cs [] = m :: ms := by
-        cases h : splitLines.go cs [] with
-        | nil => exact absurd h (splitLines_go_ne_nil cs [])
-        | cons m ms => exact ⟨m, ms, rfl⟩
-      have h := ih []
-      rw [hm] at h ⊢
-      rw [joinLines_cons_cons, h]
-      simp
-    · rw [ih]
-      simp
-
-theorem joinLines_splitLines (cs : List Char) : joinLines (splitLines cs) = cs := by
-  show joinLines (splitLines.go cs []) = cs
-  simpa using joinLines_go cs []
-
-theorem newline_not_mem_go (cs acc : List Char) (h : '\n' ∉ acc) :
-    ∀ l ∈ splitLines.go cs acc, '\n' ∉ l := by
-  induction cs generalizing acc with
-  | nil => simpa [splitLines.go] using h
-  | cons c cs ih =>
-    simp only [splitLines.go]
-    split
-    · rename_i hc
-      intro l hl
-      simp only [List.mem_cons] at hl
-      rcases hl with rfl | hl
-      · simpa using h
-      · exact ih [] (by simp) l hl
-    · rename_i hc
-      exact ih (c :: acc) (by simp [h, Ne.symm hc])
-
-theorem newline_not_mem_splitLines (cs : List Char) : ∀ l ∈ splitLines cs, '\n' ∉ l :=
-  newline_not_mem_go cs [] (by simp)
-
-theorem joinLines_append_nil (ls : List (List Char)) : joinLines (ls ++ [[]]) = printedLines ls := by
+theorem intercalate_append_nil (ls : List (List Char)) :
+    ['\n'].intercalate (ls ++ [[]]) = printedLines ls := by
   induction ls with
   | nil => rfl
   | cons l ls ih =>
-    obtain ⟨m, ms, hm⟩ : ∃ m ms, ls ++ [[]] = m :: ms := by
-      cases ls with
-      | nil => exact ⟨[], [], rfl⟩
-      | cons x xs => exact ⟨x, xs ++ [[]], rfl⟩
-    rw [List.cons_append, hm, joinLines_cons_cons, ← hm, ih]
+    rw [List.cons_append, List.intercalate_cons_of_ne_nil (by simp), ih]
     simp [printedLines]
 
-theorem splitLines_printedLines {ls : List (List Char)} (h : ∀ l ∈ ls, '\n' ∉ l) :
-    splitLines (printedLines ls) = ls ++ [[]] := by
-  induction ls with
-  | nil => simp [printedLines, splitLines, splitLines.go]
-  | cons l ls ih =>
-    have hl := h l (by simp)
-    have := splitLines_go_append (rest := printedLines ls) (acc := []) hl
-    simp only [printedLines, List.flatMap_cons, List.append_assoc, List.cons_append,
-      List.nil_append] at *
-    simp only [splitLines] at *
-    rw [this, ih (fun l' hl' => h l' (by simp [hl']))]
-    simp
+theorem splitOn_printedLines {ls : List (List Char)} (h : ∀ l ∈ ls, '\n' ∉ l) :
+    (printedLines ls).splitOn '\n' = ls ++ [[]] := by
+  rw [← intercalate_append_nil]
+  exact List.splitOn_intercalate '\n' (by simpa [or_imp, forall_and] using h) (by simp)
 
 theorem readVerdict_eq_some_iff {out : String} {v : Verdict} :
     readVerdict out = some v ↔
@@ -364,10 +262,10 @@ theorem readVerdict_eq_some_iff {out : String} {v : Verdict} :
       · cases h
       · rename_i hany
         have hl := Verdict.parseChars_eq_some_iff.mp h
-        have hsplit : splitLines out.toList = earlier.reverse ++ [l, []] := by
+        have hsplit : out.toList.splitOn '\n' = earlier.reverse ++ [l, []] := by
           have := congrArg List.reverse hrev
           simpa using this
-        have hnl := newline_not_mem_splitLines out.toList
+        have hnl := Base.Text.sep_not_mem_splitOn '\n' out.toList
         refine ⟨earlier.reverse, ?_, ?_, ?_⟩
         · intro x hx
           refine ⟨hnl x (by rw [hsplit]; simp [hx]), ?_⟩
@@ -377,15 +275,15 @@ theorem readVerdict_eq_some_iff {out : String} {v : Verdict} :
         · rw [← hl]
           exact hnl l (by rw [hsplit]; simp)
         · rw [← hl]
-          have hj : earlier.reverse ++ [l] ++ [[]] = splitLines out.toList := by
+          have hj : earlier.reverse ++ [l] ++ [[]] = out.toList.splitOn '\n' := by
             rw [hsplit]
             simp
-          rw [← joinLines_append_nil, hj, joinLines_splitLines]
+          rw [← intercalate_append_nil, hj, List.intercalate_splitOn]
     · cases h
   · rintro ⟨pre, hpre, hv, hout⟩
-    have hs : splitLines out.toList = pre ++ [v.render.bytes] ++ [[]] := by
+    have hs : out.toList.splitOn '\n' = pre ++ [v.render.bytes] ++ [[]] := by
       rw [hout]
-      apply splitLines_printedLines
+      apply splitOn_printedLines
       intro l hl
       rcases List.mem_append.mp hl with h | h
       · exact (hpre l h).1
@@ -414,9 +312,9 @@ theorem isVerdictLine_render (v : Verdict) : isVerdictLine v.render.bytes = true
 theorem verdictLines_of_readVerdict {out : String} {v : Verdict} (h : readVerdict out = some v) :
     verdictLines out = [v.render.bytes] := by
   obtain ⟨pre, hpre, hv, hout⟩ := readVerdict_eq_some_iff.mp h
-  have hs : splitLines out.toList = pre ++ [v.render.bytes] ++ [[]] := by
+  have hs : out.toList.splitOn '\n' = pre ++ [v.render.bytes] ++ [[]] := by
     rw [hout]
-    apply splitLines_printedLines
+    apply splitOn_printedLines
     intro l hl
     rcases List.mem_append.mp hl with h | h
     · exact (hpre l h).1
@@ -738,7 +636,7 @@ theorem parseLine_fieldLine (f : Key × String) (h : '\n' ∉ f.2.toList) :
   simp [Key.ofName?_name]
 
 def fileLines (txt : String) : List (List Char) :=
-  let ls := splitLines txt.toList
+  let ls := txt.toList.splitOn '\n'
   if ls.getLast? = some [] then ls.dropLast else ls
 
 def get (fs : List (Key × String)) (k : Key) : Option String := (fs.find? (·.1 == k)).map (·.2)
@@ -864,18 +762,15 @@ theorem Expect.newline_not_mem_fields (e : Expect) (hv : e.Valid) :
 
 theorem Expect.fileLines_render (e : Expect) (hv : e.Valid) :
     fileLines e.render = e.fields.map fun f => (fieldLine f).toList := by
-  have hlines : ∀ l ∈ e.fields.map fieldLine, '\n' ∉ l.toList := by
+  have hlines : ∀ l ∈ e.fields.map fun f => (fieldLine f).toList, '\n' ∉ l := by
     intro l hl
     obtain ⟨f, hf, rfl⟩ := List.mem_map.mp hl
     simp only [fieldLine, String.toList_append, List.mem_append, not_or]
     exact ⟨⟨(Key.eq_not_mem_name f.1).2, by decide⟩, e.newline_not_mem_fields hv f hf⟩
-  have hp : e.render.toList = printed (e.fields.map fieldLine) := by
-    simp [Expect.render, printed, List.flatMap_map]
-  have hs := splitLines_printed_append (rest := []) hlines
-  simp only [List.append_nil] at hs
-  have : splitLines e.render.toList = (e.fields.map fun f => (fieldLine f).toList) ++ [[]] := by
-    rw [hp, hs]
-    simp [splitLines, splitLines.go, List.map_map, Function.comp_def]
+  have hp : e.render.toList = printedLines (e.fields.map fun f => (fieldLine f).toList) := by
+    simp [Expect.render, printedLines, List.flatMap_map]
+  have : e.render.toList.splitOn '\n' = (e.fields.map fun f => (fieldLine f).toList) ++ [[]] := by
+    rw [hp, splitOn_printedLines hlines]
   unfold fileLines
   simp only [this, List.getLast?_concat, ite_true, List.dropLast_concat]
 
@@ -968,7 +863,7 @@ def scanLine (want : List Char) (s : Scan) (l : List Char) : Scan :=
   else { s with on := false }
 
 def scan (rule : String) (out : String) : Scan :=
-  (splitLines out.toList).foldl (scanLine (" [" ++ rule ++ "]").toList) {}
+  (out.toList.splitOn '\n').foldl (scanLine (" [" ++ rule ++ "]").toList) {}
 
 def notAccept : String := "it is not comparator_only=accept"
 

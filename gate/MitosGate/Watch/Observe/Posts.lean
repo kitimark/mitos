@@ -83,7 +83,7 @@ def login (j : Json) : Except String (Option String) := do
   | u => some <$> (str "login" u).mapError (".user" ++ ·)
 
 def thread (k : String) (j : Json) : Except String Pr := do
-  match (Base.Text.split '/' (← str k j).toList).getLast? >>= Base.Text.parseNat with
+  match ((← str k j).toList.splitOn '/').getLast? >>= Base.Text.parseNat with
   | some n => return n
   | none => throw s!".{k}: expected a URL that ends with a number"
 

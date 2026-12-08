@@ -60,9 +60,9 @@ def four? : List Char → Option Nat
   | _ => none
 
 def ofHttpDate? (s : List Char) : Option Epoch :=
-  match Base.Text.split ' ' s with
+  match s.splitOn ' ' with
   | [_, dd, mon, yyyy, hms, ['G', 'M', 'T']] =>
-    match Base.Text.split ':' hms with
+    match hms.splitOn ':' with
     | [hh, mi, ss] => do
       let d ← two? dd
       let m ← monthOf? mon

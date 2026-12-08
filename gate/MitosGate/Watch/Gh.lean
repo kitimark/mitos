@@ -20,14 +20,14 @@ def dateValue? (line : List Char) : Option (List Char) :=
   | _ => none
 
 def frameChars (cs : List Char) : Except String (Epoch × List Char) :=
-  match ((Base.Text.split '\n' cs).map stripCr).span (· != []) with
+  match ((cs.splitOn '\n').map stripCr).span (· != []) with
   | (_, []) => .error "no empty line ends the headers"
   | (headers, _ :: _) =>
     match headers.filterMap dateValue? with
     | [value] =>
       match ofHttpDate? value with
       | some t =>
-        .ok (t, Base.Text.join '\n' ((Base.Text.split '\n' cs).drop (headers.length + 1)))
+        .ok (t, ['\n'].intercalate ((cs.splitOn '\n').drop (headers.length + 1)))
       | none => .error "no Date header"
     | [] => .error "no Date header"
     | _ => .error "more than one Date header"

@@ -6,78 +6,22 @@ Speech's CR-aware lines and core's byte-offset line specification have different
 
 namespace MitosGate.Base.Text
 
-def split (sep : Char) (cs : List Char) : List (List Char) := go cs []
-where
-  go : List Char → List Char → List (List Char)
-    | [], acc => [acc.reverse]
-    | c :: cs, acc => if c = sep then acc.reverse :: go cs [] else go cs (c :: acc)
-
-private theorem split_go_ne_nil (sep : Char) (cs acc : List Char) :
-    split.go sep cs acc ≠ [] := by
-  induction cs generalizing acc with
-  | nil => simp [split.go]
+theorem sep_not_mem_splitOn (sep : Char) (cs : List Char) :
+    ∀ p ∈ cs.splitOn sep, sep ∉ p := by
+  induction cs with
+  | nil => simp
   | cons c cs ih =>
-    simp only [split.go]
-    split
-    · simp
-    · exact ih _
-
-def join (sep : Char) : List (List Char) → List Char
-  | [] => []
-  | p :: ps =>
-    match ps with
-    | [] => p
-    | _ :: _ => p ++ sep :: join sep ps
-
-private theorem join_cons_cons (sep : Char) (p q : List Char) (ps : List (List Char)) :
-    join sep (p :: q :: ps) = p ++ sep :: join sep (q :: ps) := rfl
-
-private theorem join_go (sep : Char) (cs acc : List Char) :
-    join sep (split.go sep cs acc) = acc.reverse ++ cs := by
-  induction cs generalizing acc with
-  | nil => simp [split.go, join]
-  | cons c cs ih =>
-    simp only [split.go]
-    split
-    · rename_i hc
-      subst c
-      obtain ⟨p, ps, hp⟩ : ∃ p ps, split.go sep cs [] = p :: ps := by
-        cases h : split.go sep cs [] with
-        | nil => exact absurd h (split_go_ne_nil sep cs [])
-        | cons p ps => exact ⟨p, ps, rfl⟩
-      have h := ih []
-      rw [hp] at h ⊢
-      rw [join_cons_cons, h]
-      simp
-    · rw [ih]
-      simp
-
-theorem join_split (sep : Char) (cs : List Char) : join sep (split sep cs) = cs := by
-  simpa [split] using join_go sep cs []
-
-private theorem sep_not_mem_go (sep : Char) (cs acc : List Char) (h : sep ∉ acc) :
-    ∀ p ∈ split.go sep cs acc, sep ∉ p := by
-  induction cs generalizing acc with
-  | nil => simpa [split.go] using h
-  | cons c cs ih =>
-    simp only [split.go]
-    split
-    · intro p hp
-      simp only [List.mem_cons] at hp
-      rcases hp with rfl | hp
-      · simpa using h
-      · exact ih [] (by simp) p hp
-    · rename_i hc
-      exact ih (c :: acc) (by simp [h, Ne.symm hc])
-
-theorem sep_not_mem_split (sep : Char) (cs : List Char) :
-    ∀ p ∈ split sep cs, sep ∉ p :=
-  sep_not_mem_go sep cs [] (by simp)
-
-def lines (cs : List Char) : List (List Char) := split '\n' cs
+    obtain ⟨q, qs, h⟩ := List.exists_cons_of_ne_nil (List.splitOn_ne_nil sep cs)
+    rw [List.splitOn_cons_eq_ite_modifyHead, h]
+    rw [h] at ih
+    split <;> simp_all [Ne.symm]
 
 def splitStr (sep : Char) (s : String) : List String :=
-  (split sep s.toList).map String.ofList
+  (s.toList.splitOn sep).map String.ofList
+
+theorem splitStr_eq_split (sep : Char) (s : String) :
+    splitStr sep s = (s.split sep).toList.map String.Slice.copy :=
+  String.toList_split_char.symm
 
 example : splitStr ',' ",a,," = ["", "a", "", ""] := by decide +kernel
 example : splitStr ',' "" = [""] := by decide +kernel
