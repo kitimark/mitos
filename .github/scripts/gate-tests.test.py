@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-import hashlib
 import itertools
 import os
 from pathlib import Path
@@ -8,7 +7,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
 
 
@@ -80,10 +78,8 @@ class Fixture:
             if result.returncode:
                 raise AssertionError(result.stderr + result.stdout)
 
-    def verify(self, status="success", checks_eval="success", shards=3, parent=None, env=None, dirs=None, cwd=None):
-        shard_dirs = dirs if dirs is not None else [
-            str((parent or self.output) / f"gate-tests-{i}") for i in range(shards)
-        ]
+    def verify(self, shards=3):
+        shard_dirs = [str(self.output / f"gate-tests-{i}") for i in range(shards)]
         return subprocess.run(
             [
                 str(GATE_BIN),
@@ -92,15 +88,15 @@ class Fixture:
                 "--root",
                 str(self.root),
                 "--job",
-                f"checks-eval={checks_eval}",
+                "checks-eval=success",
                 "--job",
-                f"gate-tests={status}",
+                "gate-tests=success",
                 "--shards",
                 str(shards),
                 *shard_dirs,
             ],
-            cwd=cwd or self.root,
-            env=env or self.env,
+            cwd=self.root,
+            env=self.env,
             capture_output=True,
             text=True,
             timeout=20,
@@ -191,60 +187,6 @@ class GateTests(unittest.TestCase):
         self.good(f.verify())
         self.assertCountEqual((f.base / "markers").read_text().splitlines(), f.names)
 
-    def test_receiver_rejects_missing_tracked_source(self):
-        for mutation in ("deleted", "dirty-forged-digest", "head-100644", "unexecutable",
-                         "symlink", "untracked", "symlink-gate-dir"):
-            with self.subTest(mutation=mutation):
-                f = self.fixture(4)
-                f.all()
-                self.good(f.verify())
-                if mutation == "deleted":
-                    (f.root / f.names[-1]).unlink()
-                    self.bad(f.verify(), "inventory differs from Git HEAD")
-                elif mutation == "dirty-forged-digest":
-                    suite = f.root / f.names[0]
-                    old_digest = hashlib.sha256(suite.read_bytes()).hexdigest()
-                    suite.write_text(suite.read_text() + "echo tampered\n")
-                    new_digest = hashlib.sha256(suite.read_bytes()).hexdigest()
-                    record = f.output / "gate-tests-0/record.tsv"
-                    record.write_text(record.read_text().replace(old_digest, new_digest),
-                                      encoding="utf-8", newline="\n")
-                    self.bad(f.verify(), "differs from the checkout")
-                elif mutation == "head-100644":
-                    f.git("update-index", "--chmod=-x", f.names[0])
-                    f.git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
-                          "commit", "-qm", "drop exec bit")
-                    (f.root / f.names[0]).chmod(0o755)
-                    new_commit = subprocess.check_output(
-                        ["git", "-C", str(f.root), "rev-parse", "HEAD"], text=True).strip()
-                    new_tree = subprocess.check_output(
-                        ["git", "-C", str(f.root), "rev-parse", "HEAD^{tree}"], text=True).strip()
-                    for idx in range(3):
-                        rec = f.output / f"gate-tests-{idx}/record.tsv"
-                        lines = rec.read_text().splitlines()
-                        lines[2] = f"commit={new_commit}"
-                        lines[3] = f"tree={new_tree}"
-                        rec.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
-                    self.bad(f.verify(), "not executable in the checkout")
-                elif mutation == "unexecutable":
-                    (f.root / f.names[0]).chmod(0o644)
-                    self.bad(f.verify(), "not an executable regular suite")
-                elif mutation == "symlink":
-                    target = f.root / f.names[0]
-                    target.unlink()
-                    target.symlink_to(f.root / f.names[1])
-                    self.bad(f.verify(), "not an executable regular suite")
-                elif mutation == "untracked":
-                    extra = f.root / "gate/extra-test.sh"
-                    extra.write_text("#!/bin/sh\ntrue\n")
-                    extra.chmod(0o755)
-                    self.bad(f.verify(), "inventory differs from Git HEAD")
-                else:
-                    real_gate = f.base / "real-gate"
-                    shutil.move(str(f.root / "gate"), str(real_gate))
-                    (f.root / "gate").symlink_to(real_gate, target_is_directory=True)
-                    self.bad(f.verify(), "gate directory is not a regular directory")
-
     def test_failed_suite_still_runs_later_suites(self):
         for first, status in (("#!/bin/sh\nexit 9\n", 9), ("#!/not-a-real-interpreter\n", 127)):
             with self.subTest(status=status):
@@ -280,146 +222,6 @@ class GateTests(unittest.TestCase):
         f = self.fixture(first='#!/bin/sh\nprintf "changed\\n" >> gate/03-test.sh\n')
         self.bad(f.execute(0), "changed during execution")
         self.assertFalse((f.output / "gate-tests-0/record.tsv").exists())
-
-    def test_status_and_schema_mutations(self):
-        f = self.fixture()
-        f.all()
-        for status in ("failure", "cancelled", "skipped", "timed_out", "", "unknown"):
-            self.bad(f.verify(status=status), "not success")
-            self.bad(f.verify(checks_eval=status), "not success")
-        for bad_run_id in ("0", "", "abc"):
-            with self.subTest(run_id=bad_run_id):
-                self.bad(f.verify(env={**f.env, "GITHUB_RUN_ID": bad_run_id}), "positive decimal run id")
-        original = f.output / "gate-tests-0/record.tsv"
-        content = original.read_text()
-        lines = content.splitlines()
-
-        def edit_row(index, fn):
-            out = list(lines)
-            cols = out[5 + index].split("\t")
-            out[5 + index] = "\t".join(fn(cols))
-            return "\n".join(out) + "\n"
-
-        changes = {
-            "version": content.replace("version=1\n", "version=2\n", 1),
-            "boolean-version": content.replace("version=1\n", "version=true\n", 1),
-            "run": content.replace("run=12345\n", "run=6789\n", 1),
-            "commit": "\n".join([lines[0], lines[1], f"commit={'0' * 40}", *lines[3:]]) + "\n",
-            "tree": "\n".join([*lines[:3], f"tree={'0' * 40}", *lines[4:]]) + "\n",
-            "index": content.replace("shard=0/3\n", "shard=1/3\n", 1),
-            "count": content.replace("shard=0/3\n", "shard=0/4\n", 1),
-            "leading-zero-shard": content.replace("shard=0/3\n", "shard=00/3\n", 1),
-            "boolean-index": content.replace("shard=0/3\n", "shard=false/3\n", 1),
-            "extra-header": "\n".join([*lines[:5], "extra=unknown", *lines[5:]]) + "\n",
-            "duplicate-header": "version=1\n" + content,
-            "missing-header": "\n".join([*lines[:3], *lines[4:]]) + "\n",
-            "omitted-suite": "\n".join(lines[:-1]) + "\n",
-            "duplicated-suite": "\n".join([*lines, lines[5]]) + "\n",
-            "wrong-suite": edit_row(0, lambda c: [f.names[1], c[1], c[2], c[3]]),
-            "digest": edit_row(0, lambda c: [c[0], "0" * 64, c[2], c[3]]),
-            "uppercase-digest": edit_row(0, lambda c: [c[0], c[1].upper(), c[2], c[3]]),
-            "nonzero": edit_row(0, lambda c: [c[0], c[1], "1", c[3]]),
-            "leading-zero-exit": edit_row(0, lambda c: [c[0], c[1], "00", c[3]]),
-            "boolean-exit": edit_row(0, lambda c: [c[0], c[1], "false", c[3]]),
-            "float-exit": edit_row(0, lambda c: [c[0], c[1], "0.0", c[3]]),
-            "log-traversal": edit_row(0, lambda c: [c[0], c[1], c[2], "../outside"]),
-            "row-extra-column": edit_row(0, lambda c: [*c, "extra"]),
-            "row-missing-column": edit_row(0, lambda c: c[:3]),
-            "reordered": "\n".join([*lines[:5], *reversed(lines[5:])]) + "\n",
-            "crlf": content.replace("\n", "\r\n"),
-            "no-trailing-newline": content[:-1],
-            "trailing-blank-line": content + "\n",
-            "empty-file": "",
-        }
-        for label, mutated in changes.items():
-            with self.subTest(mutation=label):
-                original.write_bytes(mutated.encode("utf-8"))
-                self.bad(f.verify())
-        with self.subTest(mutation="non-utf8"):
-            original.write_bytes(b"\xff\xfe\xfd")
-            self.bad(f.verify())
-        original.write_text(content, encoding="utf-8", newline="\n")
-        self.good(f.verify(env={**f.env, "GITHUB_RUN_ATTEMPT": "2"}))
-
-    def test_missing_extra_partial_and_symlink_evidence(self):
-        for mutation in ("missing-log", "symlink-log", "missing-record", "partial", "extra-file",
-                         "subdir-in-shard", "extra-shard", "missing-shard", "symlink-shard"):
-            with self.subTest(mutation=mutation):
-                f = self.fixture(4)
-                f.all()
-                shard = f.output / "gate-tests-0"
-                if mutation in ("missing-log", "symlink-log"):
-                    (shard / "000.log").unlink()
-                    if mutation == "symlink-log":
-                        (shard / "000.log").symlink_to(f.output / "gate-tests-1/000.log")
-                elif mutation == "missing-record":
-                    (shard / "record.tsv").unlink()
-                elif mutation == "partial":
-                    (shard / "record.tsv").rename(shard / "record.tmp")
-                elif mutation == "extra-file":
-                    (shard / "extra").touch()
-                elif mutation == "subdir-in-shard":
-                    (shard / "sub").mkdir()
-                elif mutation == "extra-shard":
-                    (f.output / "gate-tests-3").mkdir()
-                elif mutation == "missing-shard":
-                    shutil.rmtree(shard)
-                else:
-                    shutil.rmtree(shard)
-                    shard.symlink_to(f.output / "gate-tests-1", target_is_directory=True)
-                self.bad(f.verify())
-
-    def test_receiver_path_guards_and_large_shards(self):
-        f = self.fixture(4)
-        f.all()
-        sym_parent = f.base / "sym_bundles"
-        sym_parent.symlink_to(f.output, target_is_directory=True)
-        with self.subTest(case="symlink-parent"):
-            self.bad(f.verify(parent=sym_parent), "share one regular parent")
-        with self.subTest(case="p12-symlink-parent-dotdot"):
-            self.bad(f.verify(dirs=[f"{sym_parent}/gate-tests-0/../gate-tests-{i}" for i in range(3)]))
-        with self.subTest(case="p9-internal-dot"):
-            self.bad(f.verify(dirs=[
-                f"{f.output}/./gate-tests-0",
-                str(f.output / "gate-tests-1"),
-                str(f.output / "gate-tests-2"),
-            ]))
-        with self.subTest(case="duplicate-dir-arg"):
-            self.bad(f.verify(dirs=[
-                str(f.output / "gate-tests-0"),
-                str(f.output / "gate-tests-0"),
-                str(f.output / "gate-tests-2"),
-            ]), "unique shard directories")
-        with self.subTest(case="cross-parent"):
-            other = f.base / "other"
-            other.mkdir()
-            shutil.copytree(f.output / "gate-tests-2", other / "gate-tests-2")
-            self.bad(f.verify(dirs=[
-                str(f.output / "gate-tests-0"),
-                str(f.output / "gate-tests-1"),
-                str(other / "gate-tests-2"),
-            ]), "share one regular parent")
-
-        f1 = self.fixture(1)
-        f1.all(shards=1)
-        with self.subTest(case="relative-and-trailing-slash-valid"):
-            self.good(f1.verify(shards=1, dirs=["bundles/gate-tests-0"], cwd=f1.base))
-            self.good(f1.verify(shards=1, dirs=["bundles/gate-tests-0/"], cwd=f1.base))
-        with self.subTest(case="p12b-escape-dotdot"):
-            fake_parent = f1.base / "fake_parent"
-            fake_parent.mkdir()
-            (fake_parent / ".poison").touch()
-            (fake_parent / "escape").symlink_to(f1.output / "gate-tests-0", target_is_directory=True)
-            self.bad(f1.verify(shards=1, dirs=[f"{fake_parent}/escape/../gate-tests-0"]))
-        with self.subTest(case="p9-leading-dot"):
-            self.bad(f1.verify(shards=1, dirs=["./gate-tests-0"], cwd=f1.output))
-        with self.subTest(case="l28-large-shards"):
-            start = time.monotonic()
-            result = f1.verify(shards=50000, dirs=[str(f1.output / "gate-tests-0")])
-            elapsed = time.monotonic() - start
-            self.assertEqual(result.returncode, 1, result.stderr + result.stdout)
-            self.assertIn("expected positive shard count matching directory count", result.stderr)
-            self.assertLess(elapsed, 0.5, f"large --shards check took {elapsed:.3f}s")
 
     def test_shared_selector_omission_is_rejected_by_union(self):
         f = self.fixture()

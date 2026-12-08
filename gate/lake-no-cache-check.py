@@ -19,7 +19,6 @@ LAKE_STEP_RE = re.compile(
     r"|accept-plugins\.sh\s+--(?:record|no-record|lint-only)|run-boundary(?:\.test)?\.sh|run/test\.sh"
     r"|gate-tests\.py\s+run"
     r"|app-token\.test\.sh"
-    r"|lock-header-test\.sh"
     r"|mitos-gate\s+cheats(?!\s+aggregate\b)"
     r"|ci-lane\.sh"
 )

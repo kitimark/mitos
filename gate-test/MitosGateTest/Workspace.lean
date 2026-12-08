@@ -71,6 +71,20 @@ def writeFile (root : FilePath) (rel : String) (text : String) : IO Unit := do
   if let some d := p.parent then IO.FS.createDirAll d
   IO.FS.writeFile p text
 
+/-- Run `cmd`, such as `chmod`, `ln` or `mv`, and fail with its error output unless it exits 0. -/
+def runOk (cmd : String) (args : Array String) (cwd : Option FilePath := none) : IO Unit := do
+  let out ← runProc cmd args cwd
+  unless out.exitCode == 0 do
+    throw <| IO.userError s!"{cmd} {args} failed (exit {out.exitCode}): {out.stderr}"
+
+/-- `part` occurs in `text`, as `grep -F` finds a pattern with no newline. -/
+def has (text part : String) : Bool :=
+  (text.splitOn part).length > 1
+
+/-- `text` without its trailing newlines, as the shell's `$(...)` gives it. -/
+def chomp (text : String) : String :=
+  String.ofList (text.toList.reverse.dropWhile (· == '\n')).reverse
+
 /-- The first entry named `name` that is not a directory, in the directories of `PATH` in order,
 as the shell finds a command. -/
 def findOnPath (name : String) : IO (Option FilePath) := do
