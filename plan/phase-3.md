@@ -157,8 +157,8 @@ No other PR is a prerequisite. An open PR that touches no core file can merge du
   checks it, so the runner cannot link a plugin.
 - **Admission and evidence are spec.** `core/Mitos/Core/Spec/Run.lean` defines how marks become
   `Located` facts and how an edge gets its chain, with theorems proved in the spec for any resolver
-  that satisfies `Spec.Sound`. It sits outside the plugin surface, so it may use Mathlib, moves no
-  record and leaves the Challenge unchanged.
+  that satisfies `Spec.Sound`. It may use Mathlib, as every file may. It sits outside the plugin
+  surface, so it moves no record and leaves the Challenge unchanged.
 - **Three declarative pilots.** When `Holds` is membership in a function the model computes, as in
   `Models.GoMod` (`Models/GoMod.lean:72`), the plugin can be `run := facts`, and the pilot measures
   nothing. So pilot models state `Holds` as a relation over Go tokens or lines. `GoImport`: an
