@@ -262,8 +262,10 @@ which Mitos roots each layer reaches, so the spec never imports an implementatio
 never imports the reference resolver. Gate 1 parses a judged plugin or model with the syntax of
 the libraries it loads and follows their scoped syntax (`Lint.Context`), so a judged file may write
 library notation and tactics. It bans the library forms that run code the file wrote, close a goal
-with `sorry` or declare syntax (`docs/process.md`, The acceptance gate). The judging directory has no packages yet (`Accept.judgeManifest`), so
-a judged file or a plugin-surface file that imports a library fails gate 2 until P3-M1 lands.
+with `sorry` or declare syntax (`docs/process.md`, The acceptance gate). Since P3-M1 (#919) the judging directory holds core's pinned
+packages read-only (`Accept.judgeLake`), so a judged file may import a library. A model that imports
+`Mathlib.Computability.*` or any CSLib module, which pulls `Mathlib.Tactic.Common`, reports its
+accept time against exit criterion 7 (#953).
 `run/` and `eval/` are outside `mitos-gate imports` and get the libraries through core's require.
 
 **Where the two rules change rows and order.** These are ordering notes, not owner rules that
