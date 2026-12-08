@@ -1,6 +1,5 @@
 name = "mitos-mutants"
 defaultTargets = ["mitos-mutants"]
-# Files here are not modules and import the core, which is on the module system.
 allowNonModules = true
 packagesDir = "../../core/.lake/packages"
 
