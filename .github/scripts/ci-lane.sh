@@ -129,7 +129,7 @@ rules() {
 }
 
 build() {
-  step "Build the gate, its test driver and fixtures" lake build "${targets[@]}"
+  step "Build the gate, its test driver and fixtures" lake build --wfail "${targets[@]}"
   step "The gate binary does not need the toolchain at runtime" standalone_gate
   step "Pack .lake and core/.lake into one file" pack_tree
 }
@@ -152,7 +152,7 @@ core() {
 
 eval_lane() {
   step "Judged files pass gate 1 before any build" .github/scripts/accept-plugins.sh --lint-only
-  step "Example workspace builds" bash -c 'cd examples/acme && lake build'
+  step "Example workspace builds" bash -c 'cd examples/acme && lake build --wfail'
   step "The go.mod differential runner builds, its pins and selftest pass, and its report is in the summary" diff_runner
   step "Every mutant case prepares as its manifest says, and a case claims every Challenge theorem" mutants_prepare
   step "Scorecard on every fixture (precision and recall per edge type against hand labels)" scorecard
