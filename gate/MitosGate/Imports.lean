@@ -1,6 +1,8 @@
 namespace MitosGate.Imports
 
-def libraryRoots : List String := ["Init", "Std", "Batteries", "Mathlib", "Cslib"]
+def libraryRoots : List String :=
+  ["Init", "Std", "Batteries", "Mathlib", "Cslib", "Aesop", "Qq", "Plausible", "ProofWidgets",
+    "ImportGraph", "LeanSearchClient", "Cli"]
 
 def vendorName : String := "L4" ++ "YAML"
 
@@ -73,6 +75,11 @@ theorem gateTest_never_imports_vendor :
     ∀ r ∈ Layer.gateTest.allowed, rootHead r ≠ vendorName.toList := by
   decide
 
+theorem dependencies_everywhere (l : Layer) :
+    ∀ r ∈ ["Aesop", "Qq", "Plausible", "ProofWidgets", "ImportGraph", "LeanSearchClient", "Cli"],
+      r ∈ l.allowed :=
+  fun _ hr => libraries_everywhere l (by simp at hr; rcases hr with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide)
+
 inductive Reach where
   | file
   | tree
@@ -131,24 +138,27 @@ def sayRoots : List String → String
   | [a, b] => a ++ " and " ++ b
   | a :: rest => a ++ ", " ++ sayRoots rest
 
-#guard sayRoots Layer.plugin.allowed == "Init, Std, Batteries, Mathlib, Cslib, Mitos.Core and Models"
+#guard libraryRoots == ["Init", "Std", "Batteries", "Mathlib", "Cslib", "Aesop", "Qq", "Plausible", "ProofWidgets", "ImportGraph", "LeanSearchClient", "Cli"]
+
+#guard sayRoots Layer.plugin.allowed ==
+  "Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Mitos.Core and Models"
 
 #guard allowedFor "core/Mitos/Impl/Resolve.lean" ==
-  ["Init", "Std", "Batteries", "Mathlib", "Cslib", "Mitos.Core", "Mitos.Impl"]
+  libraryRoots ++ ["Mitos.Core", "Mitos.Impl"]
 #guard allowedFor "core/Mitos/Core/Graph.lean" == Layer.spec.allowed
 #guard allowedFor "core/Mitos/Core.lean" == Layer.spec.allowed
 #guard allowedFor "core/Challenge/Resolver.lean" == Layer.challenge.allowed
 #guard allowedFor "gate/MitosGate/RunLog.lean" ==
-  ["Init", "Std", "Batteries", "Mathlib", "Cslib", "Lean", "MitosGate"]
+  libraryRoots ++ ["Lean", "MitosGate"]
 #guard allowedFor "gate/MitosGate/Base/Text.lean" == Layer.base.allowed
 #guard allowedFor "gate/MitosGate/Base.lean" == Layer.base.allowed
 #guard allowedFor "gate/vendor/l4yaml/Parser.lean" == Layer.vendor.allowed
 #guard allowedFor "gate/MitosGate/Yaml.lean" ==
-  ["Init", "Std", "Batteries", "Mathlib", "Cslib", "Lean", "MitosGate", vendorName]
+  libraryRoots ++ ["Lean", "MitosGate", vendorName]
 #guard allowedFor "eval/score/Score.lean" == libraryRoots
 #guard allowedFor "core/Mitos/CoreX.lean" == Layer.impl.allowed
 #guard allowedFor "gate-test/MitosGateTest/Main.lean" ==
-  ["Init", "Std", "Batteries", "Mathlib", "Cslib", "Lean", "MitosGate", "MitosGateTest"]
+  libraryRoots ++ ["Lean", "MitosGate", "MitosGateTest"]
 #guard allowedFor "gate-tests/X.lean" == libraryRoots
 #guard allowedFor "gate/MitosGateTest/X.lean" == Layer.gate.allowed
 #guard (rows.filter (·.layer == .gateTest)).map (·.path.toString) == ["gate-test"]

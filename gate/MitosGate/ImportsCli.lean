@@ -14,6 +14,17 @@ def checkSource (allowed : List String) (src : String) : IO (Array Lint.Violatio
 def checkFile (file : System.FilePath) (allowed : List String) : IO (Array String) := do
   return (← checkSource allowed (← IO.FS.readFile file)).map (·.render file.toString)
 
+/-- The modules that `src` imports, read from its header as Lake reads it. -/
+def headerModules (src : String) : IO (Except String (Array Lean.Name)) := do
+  match ← Lint.headerSyntax src with
+  | .error _ => return .error "its header does not parse"
+  | .ok (_, header) =>
+    let mut ns : Array Lean.Name := #[]
+    for imp in header[2].getArgs do
+      if let .ident _ _ n _ := imp[4] then
+        ns := ns.push n
+    return .ok ns
+
 def check (dir : System.FilePath)
     (skipDirs : List System.FilePath := []) : IO (Array String) := do
   if !(← dir.isDir) then return #[]

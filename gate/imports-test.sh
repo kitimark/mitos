@@ -192,6 +192,12 @@ for scope in Mitos/Proofs Mitos/Impl Mitos/Core Challenge Mitos Mitos/ProofsX; d
 done
 
 mkdir -p "$tmp/impl/core/Mitos/Impl"
+for module in Aesop Qq Plausible ProofWidgets ImportGraph LeanSearchClient Cli; do
+  printf 'import %s\n' "$module" >"$tmp/impl/core/Mitos/Impl/Resolve.lean"
+  check "Impl may import the pinned dependency $module" 0 "$tmp/impl" "0 $summary" 0
+  printf 'import %sX.Foo\n' "$module" >"$tmp/impl/core/Mitos/Impl/Resolve.lean"
+  check "Impl cannot import the lookalike ${module}X.Foo" 1 "$tmp/impl" "core/Mitos/Impl/Resolve.lean:1:" 1
+done
 for module in Mathlib.Data.List.Defs Batteries.Data.List.Perm; do
   printf 'import %s\n' "$module" >"$tmp/impl/core/Mitos/Impl/Resolve.lean"
   check "Impl may import $module" 0 "$tmp/impl" "0 $summary" 0
@@ -341,18 +347,18 @@ for file in MitosGateTest/Suite/X.lean MitosGate/Yaml.lean vendor/l4yaml/X.lean 
 done
 
 cat >"$tmp/expected-policy" <<'EOF'
-core/Mitos/Core.lean and core/Mitos/Core/ (spec and plugin surface): Init, Std, Batteries, Mathlib, Cslib, Mitos.Core
-core/Mitos/Impl and other core/: Init, Std, Batteries, Mathlib, Cslib, Mitos.Core, Mitos.Impl
-core/Mitos/Proofs: Init, Std, Batteries, Mathlib, Cslib, Mitos.Core, Mitos.Impl, Mitos.Proofs
-core/Challenge: Init, Std, Batteries, Mathlib, Cslib, Mitos.Core
-gate/MitosGate/Base.lean and gate/MitosGate/Base/: Init, Std, Batteries, Mathlib, Cslib, Lean.Data.Json, MitosGate.Base
-gate/MitosGate/Yaml.lean: Init, Std, Batteries, Mathlib, Cslib, Lean, MitosGate, L4YAML
-gate/vendor/l4yaml: Init, Std, Batteries, Mathlib, Cslib, Lean, L4YAML
-other gate/: Init, Std, Batteries, Mathlib, Cslib, Lean, MitosGate
-gate-test/ (lake test): Init, Std, Batteries, Mathlib, Cslib, Lean, MitosGate, MitosGateTest
-a judged plugin or model module: Init, Std, Batteries, Mathlib, Cslib, Mitos.Core, Models
-a model's examples module: Init, Std, Batteries, Mathlib, Cslib, Mitos.Core
-any other path: Init, Std, Batteries, Mathlib, Cslib
+core/Mitos/Core.lean and core/Mitos/Core/ (spec and plugin surface): Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Mitos.Core
+core/Mitos/Impl and other core/: Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Mitos.Core, Mitos.Impl
+core/Mitos/Proofs: Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Mitos.Core, Mitos.Impl, Mitos.Proofs
+core/Challenge: Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Mitos.Core
+gate/MitosGate/Base.lean and gate/MitosGate/Base/: Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Lean.Data.Json, MitosGate.Base
+gate/MitosGate/Yaml.lean: Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Lean, MitosGate, L4YAML
+gate/vendor/l4yaml: Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Lean, L4YAML
+other gate/: Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Lean, MitosGate
+gate-test/ (lake test): Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Lean, MitosGate, MitosGateTest
+a judged plugin or model module: Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Mitos.Core, Models
+a model's examples module: Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Mitos.Core
+any other path: Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli
 EOF
 if "$bin" imports --policy >"$tmp/policy" && diff -u "$tmp/expected-policy" "$tmp/policy"; then
   echo "ok   imports --policy prints all 12 rows"
@@ -361,6 +367,24 @@ else
   echo "FAIL imports --policy changed"
   fail=$((fail + 1))
 fi
+# Every package the root manifest pins is an allowed library root: its name, read from the
+# manifest, matches a root of the policy's last row when letter case is ignored.
+roots=$(sed -n 's/^any other path: //p' "$tmp/policy" | tr ',' '\n' | sed 's/^ *//')
+pins=$(sed -n 's/^   "name": "\([^"«]*\)",$/\1/p' "$root/lake-manifest.json")
+if [ -z "$pins" ]; then
+  echo "FAIL no package name read from lake-manifest.json"
+  fail=$((fail + 1))
+fi
+for pkg in $pins; do
+  if printf '%s\n' "$roots" | grep -q -i -x -F -- "$pkg"; then
+    echo "ok   the pinned package $pkg is a library root"
+    pass=$((pass + 1))
+  else
+    echo "FAIL the pinned package $pkg is not a library root"
+    fail=$((fail + 1))
+  fi
+done
+
 code=0
 "$bin" imports --unknown >"$tmp/out" 2>&1 || code=$?
 if [ "$code" -eq 2 ] && grep -F -q 'mitos-gate imports [--policy]' "$tmp/out"; then

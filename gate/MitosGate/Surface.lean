@@ -56,7 +56,7 @@ private def sameClosure (files : List (String × Array Lean.Name))
 #guard sameClosure [
     ("Mitos/Core.lean", #[`Mitos.Core.Fact]),
     ("Mitos/Core/Fact.lean", #[`Lean]),
-  ] (.error "Mitos/Core/Fact.lean imports Lean; the plugin surface may import only Init, Std, Batteries, Mathlib, Cslib and Mitos.Core")
+  ] (.error "Mitos/Core/Fact.lean imports Lean; the plugin surface may import only Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli and Mitos.Core")
 
 #guard sameClosure [("Mitos/Core.lean", #[`Mitos.Core.Graph])]
   (.error "Mitos/Core.lean imports Mitos.Core.Graph, and Mitos/Core/Graph.lean is not a file of the core")
