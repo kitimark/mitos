@@ -290,8 +290,10 @@ model is rejected at gate 0 (`model_tamper`, unchanged).
   - `getEnv "LEAN_MANUAL_ROOT"` (`Lean/DocString/Links.lean`) only affects Verso docstring link
     rendering behind the `doc.verso` option; it produces no term data.
   Every command that would run arbitrary code at a model's elaboration (`#eval`, `run_cmd`,
-  `initialize`, attributes, `set_option`) is already rejected by the model command allowlist, so no
-  such elaborator fires. Conclusion: banning `include_str` closes the file-read-into-data channel.
+  `initialize`, attributes) is already rejected by the model command allowlist, so no
+  such elaborator fires. Since the owner's ruling of 8 Dec 2026 a model may set any option except
+  `Lint.parserOptions`, the options that change parsing or elaborate doc comments as commands, so
+  the `doc.verso` rendering behind `LEAN_MANUAL_ROOT` stays unreachable. Conclusion: banning `include_str` closes the file-read-into-data channel.
 - **Not in this round (follow-up issue):** a structural gate-6 defence that works without lint (a
   judging directory with no plugin files, or rebuild-and-compare); comparing the judging directory's
   core outputs against the trusted build (the hash check is one-directional); escaping blank-rendering

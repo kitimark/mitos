@@ -330,8 +330,9 @@ each file's parser state from its imports, and `Suite.LintAllowlist` of `lake te
 state against a fresh import's. And `Lint.runsInTerm`, `Lint.runsAsCommand` and
 `Lint.runsAsAttribute` list the syntax found so far whose elaborators evaluate a user term or
 declaration, not a closed set (#461 is the allowlist that fails closed): read the new toolchain's
-elaborators against them by hand. A pin move rechecks `Lint.libraryWords`,
-`Lint.bannedAttributes` and `Lint.bannedKinds` the same way, against the libraries' new syntax.
+elaborators against them by hand. A toolchain bump also rechecks `Lint.parserOptions` against the options the new parser reads. A
+pin move rechecks `Lint.libraryWords`, `Lint.bannedAttributes` and `Lint.bannedKinds` the same
+way, against the libraries' new syntax, and `Lint.parserOptions` against the libraries' parsers.
 
 ### Phase review (L4)
 

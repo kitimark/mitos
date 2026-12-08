@@ -205,7 +205,8 @@ end GoMod
 - The plugin imports `Mitos.Core` and `Models.GoMod` only. Its names (`Scan`, `scanLine`,
   `extractor`, `foldl_scanLine`, `run_eq`, `sound`, `anchored`, `complete`) share none with
   `Models.GoMod`.
-- Gate 1 has no rule on `private` in a plugin; it leaves it out of models only. Gates 2 to 5
+- Gate 1 has no rule on `private` in a plugin. It also allows `private` in a model since the
+  owner's ruling of 8 Dec 2026. Gates 2 to 5
   passed with the three `private` helpers, with five kernels.
 
 statements:
