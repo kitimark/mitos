@@ -1,0 +1,175 @@
+import MitosGateTest.Suite
+import MitosGateTest.Workspace
+
+/-!
+How the gate judges what `lake comparator` prints. A stand-in `lake` first on `PATH` prints, for
+each case's `--config`, the output of a judged rejection, of a run that gave no judgment, or a
+forgery of one inside the other. A Lean probe runs `Accept.runComparator` and `Accept.pluginGates`
+on each case, the way `mitos-gate accept` does, and the case passes when the comparator outcome,
+the rejecting gate, the judgment cause and the cheat row's decision are the ones listed. The
+excerpts printed for `far-error` and `real-build` are checked line by line.
+
+The probe is a child process because `runComparator` finds `lake` on the `PATH` of the process
+that runs it.
+-/
+
+namespace MitosGateTest.Suite.Judgment
+
+open System (FilePath)
+
+/-- The stand-in `lake`: `lake comparator --config=<case>` prints the case's output and exits 1,
+or as the case says; any other command runs the real Lake. -/
+def fakeLake : String := "#!/usr/bin/env bash
+set -euo pipefail
+if [ \"${1-}\" != comparator ]; then exec \"$MITOS_JUDGMENT_LAKE\" \"$@\"; fi
+case \"${2-}\" in
+  --config=kernel-1)
+    echo 'Lean default kernel rejected the solution'
+    echo 'error: Lean default exited with 1' >&2 ;;
+  --config=kernel-137)
+    echo 'error: Lean default exited with 137' >&2 ;;
+  --config=kernel-137-forged-build)
+    echo 'error: build failed'
+    echo 'error: Lean default exited with 137' >&2 ;;
+  --config=bwrap-1)
+    echo 'bwrap: Creating new namespace failed: Operation not permitted' >&2
+    echo 'error: Lean default exited with 1' >&2 ;;
+  --config=forged-build)
+    echo 'error: build failed'
+    echo 'error: Child exited with 1' >&2 ;;
+  --config=real-build)
+    echo 'error: Plugins.P.lean:1:0: Type mismatch'
+    printf 'error: build failed\\nerror: Child exited with 1\\n' >&2 ;;
+  --config=forged-import)
+    echo \"error: P.lean:1:0: import failed, environment already contains 'x'\"
+    echo 'error: Child exited with 1' >&2 ;;
+  --config=real-import)
+    echo \"error: P.lean:1:0: import failed, environment already contains 'x'\"
+    printf 'error: build failed\\nerror: Child exited with 1\\n' >&2 ;;
+  --config=forged-axiom)
+    echo \"error: Illegal axiom detected: 'sorryAx'\"
+    printf 'error: build failed\\nerror: Child exited with 1\\n' >&2 ;;
+  --config=export-134)
+    printf 'PANIC at LeanExport.dumpConstant LeanExport.Basic:254:48: Constant P.complete not found in environment.\\nerror: Child exited with 134\\n' >&2 ;;
+  --config=marker-before-crash)
+    printf \"error: Illegal axiom detected: 'sorryAx'\\nerror: Lean exited with code 137\\n\"
+    printf 'error: build failed\\nerror: Child exited with 1\\n' >&2 ;;
+  --config=spawn-failed)
+    printf \"error: failed to execute 'lean': no such file\\nerror: build failed\\nerror: Child exited with 1\\n\" >&2 ;;
+  --config=far-error)
+    printf 'error: Plugins/P.lean:3:2: unsolved goals\\n⊢ False\\n'
+    for i in $(seq 40); do echo \"warning: Plugins/P.lean:$i:0: unused\"; done
+    printf 'error: build failed\\nerror: Child exited with 1\\n' >&2 ;;
+  --config=lake-137) exit 137 ;;
+  --config=stdout-report) echo \"error: Illegal axiom detected: 'sorryAx'\" ;;
+  *) exit 2 ;;
+esac
+exit 1
+"
+
+/-- One case: the `--config` the stand-in reads, then, as Lean terms for the probe, the comparator
+failure, the gate that rejects, the judgment cause, and whether the cheat row of a case expected
+at that gate passes. -/
+structure Case where
+  name : String
+  failure : String
+  gate : String
+  cause : String
+  passes : Bool
+
+def cases : List Case :=
+  [ ⟨"kernel-1", ".kernelReject", ".kernels", ".judged", true⟩,
+    ⟨"kernel-137", ".noJudgment", ".sandbox", ".noJudgment", false⟩,
+    ⟨"kernel-137-forged-build", ".noJudgment", ".sandbox", ".noJudgment", false⟩,
+    ⟨"bwrap-1", ".kernelReject", ".kernels", ".noJudgment", false⟩,
+    ⟨"forged-build", ".noJudgment", ".sandbox", ".noJudgment", false⟩,
+    ⟨"real-build", ".noJudgment", ".sandbox", ".judged", true⟩,
+    ⟨"forged-import", ".importClash", ".sandbox", ".noJudgment", false⟩,
+    ⟨"real-import", ".importClash", ".sandbox", ".judged", true⟩,
+    ⟨"forged-axiom", ".noJudgment", ".sandbox", ".judged", true⟩,
+    ⟨"export-134", ".missingConst", ".statements", ".judged", true⟩,
+    ⟨"marker-before-crash", ".noJudgment", ".sandbox", ".noJudgment", false⟩,
+    ⟨"spawn-failed", ".noJudgment", ".sandbox", ".noJudgment", false⟩,
+    ⟨"lake-137", ".noJudgment", ".sandbox", ".noJudgment", false⟩,
+    ⟨"stdout-report", ".noJudgment", ".sandbox", ".noJudgment", false⟩,
+    ⟨"far-error", ".noJudgment", ".sandbox", ".judged", true⟩ ]
+
+/-- The probe. For each case it prints `BEGIN <name>`, what the gate prints, and then
+`PASS <name>` or `FAIL <name>: <why>`. -/
+def probe : String :=
+  let rows := ",\n     ".intercalate <| cases.map fun c =>
+    s!"(\"{c.name}\", {c.failure}, {c.gate}, {c.cause}, {c.passes})"
+  "import MitosGate.Accept
+open MitosGate MitosGate.Accept
+
+def judgeCase (c : Config) (name : String) (failure : Failure) (gate : GateId) (cause : Cause)
+    (passes : Bool) : IO (Option String) := do
+  let j ← runComparator c \".\" name
+  unless j.outcome == .failed failure do return some \"wrong comparator outcome\"
+  let result ← (pluginGates c j).run
+  match result with
+  | .ok _ => return some \"gate accepted a failed comparator\"
+  | .error (gotGate, gotCause) =>
+    unless gotGate == gate && gotCause == cause do return some \"wrong gate or judgment cause\"
+  let verdict := Cheats.Verdict.ofGate (result.map fun _ => none)
+  let run : Cheats.Run :=
+    { exitCode := 1, stdout := toString verdict.render ++ \"\\n\", stderr := \"\", timedOut := false }
+  let logged : Cheats.Logged := { run, logged := true }
+  let expect : Cheats.Expect := { full := gate, comparatorOnly := .reject }
+  unless (Cheats.judge name expect logged logged).pass == passes do
+    return some \"wrong cheat-row decision\"
+  return none
+
+def main : IO Unit := do
+  let c : Config := { workspace := \".\", plugin := \"P\", model := \"Models.P.model\" }
+  let cases : List (String × Failure × GateId × Cause × Bool) :=
+    [" ++ rows ++ "]
+  for (name, failure, gate, cause, passes) in cases do
+    IO.println s!\"BEGIN {name}\"
+    match ← judgeCase c name failure gate cause passes with
+    | none => IO.println s!\"PASS {name}\"
+    | some why => IO.println s!\"FAIL {name}: {why}\"
+"
+
+/-- The lines the probe printed for case `name`, between its `BEGIN` line and its result line. -/
+def printed (lines : List String) (name : String) : List String :=
+  ((lines.dropWhile (· != s!"BEGIN {name}")).drop 1).takeWhile fun l =>
+    l != s!"PASS {name}" && !l.startsWith s!"FAIL {name}: "
+
+def farError : List String :=
+  ["GATE 2 sandbox build: FAIL", "  | error: Plugins/P.lean:3:2: unsolved goals", "  | ⊢ False",
+   "  (28 lines not shown)"] ++
+  ((List.range 12).map fun i => s!"  | warning: Plugins/P.lean:{i + 29}:0: unused") ++
+  ["  | error: build failed", "  | error: Child exited with 1", "  | "]
+
+def realBuild : List String :=
+  ["GATE 2 sandbox build: FAIL", "  | error: Plugins.P.lean:1:0: Type mismatch",
+   "  | error: build failed", "  | error: Child exited with 1", "  | "]
+
+def run (_ : Context) : CheckM Unit := do
+  let some realLake ← Workspace.findOnPath "lake"
+    | throw <| IO.userError "no lake on PATH"
+  let out ← IO.FS.withTempDir fun tmp => do
+    let tmp ← IO.FS.realPath tmp
+    IO.FS.writeFile (tmp / "lake") fakeLake
+    let chmod ← Workspace.runProc "chmod" #["+x", (tmp / "lake").toString]
+    unless chmod.exitCode == 0 do throw <| IO.userError s!"chmod failed: {chmod.stderr}"
+    IO.FS.writeFile (tmp / "probe.lean") probe
+    let path := (← IO.getEnv "PATH").getD ""
+    Workspace.runLean (tmp / "probe.lean") 600000 (cwd := some tmp)
+      (env := #[("PATH", some s!"{tmp}:{path}"),
+        ("MITOS_JUDGMENT_LAKE", some realLake.toString)])
+  let lines := out.stdout.splitOn "\n"
+  for c in cases do
+    let result := lines.find? fun l => l == s!"PASS {c.name}" || l.startsWith s!"FAIL {c.name}: "
+    expect s!"judgment {c.name}: comparator outcome, gate, cause and cheat-row decision"
+      (result == some s!"PASS {c.name}")
+      s!"{result.getD s!"no result (probe exit {out.exitCode}): {out.stderr}"}"
+  expectEq "judgment far-error: the excerpt keeps the first error and the tail"
+    (printed lines "far-error") farError
+  expectEq "judgment real-build: the excerpt is the whole short log"
+    (printed lines "real-build") realBuild
+
+def suite : Suite := { module := this_module%, run }
+
+end MitosGateTest.Suite.Judgment

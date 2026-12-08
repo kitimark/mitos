@@ -1,4 +1,14 @@
 import MitosGate.Yaml.View
+import MitosGateTest.Suite
+
+/-!
+A deterministic property test of the YAML view (`MitosGate.Yaml.View`): 4000 trees, three fixed and
+the rest generated from one seed, each accepted by `Doc.ofNode` with exactly the leaves a walk of
+the tree predicts, in order and on distinct paths, and with every path's scalar lookup and leaf
+membership as the walk says, misses included. Eight invalid trees are refused.
+-/
+
+namespace MitosGateTest.Suite.YamlViewProperty
 
 open MitosGate.Yaml
 
@@ -51,34 +61,37 @@ def observations : Nat → Node → List (List Seg × Option Scalar)
         (observations fuel child).map fun (path, scalar) => (.key k :: path, scalar)
     ([], here) :: bad ++ below
 
-def verify (i : Nat) (n : Node) : IO (Nat × Nat) := do
+/-- The number of paths looked up and of leaves in tree `i`, or why the tree fails. -/
+def verify (i : Nat) (n : Node) : Except String (Nat × Nat) := do
   let d ← match Doc.ofNode n with
-    | .error problem => throw (IO.userError s!"tree {i} unexpectedly refused: {repr problem}")
+    | .error problem => throw s!"tree {i} unexpectedly refused: {repr problem}"
     | .ok d => pure d
   let cases := observations 7 n
   let expected := cases.filterMap fun (path, scalar) => scalar.map (Leaf.mk path)
   unless d.leaves == expected do
-    throw (IO.userError s!"tree {i}: ordered leaves differ\n{repr n}\n{repr d.leaves}\n{repr expected}")
+    throw s!"tree {i}: ordered leaves differ\n{repr n}\n{repr d.leaves}\n{repr expected}"
   unless decide ((d.leaves.map (·.path)).Nodup) do
-    throw (IO.userError s!"tree {i}: duplicate leaf paths")
+    throw s!"tree {i}: duplicate leaf paths"
   for (path, want) in cases do
     unless d.scalarAt? path == want do
-      throw (IO.userError s!"tree {i}: scalar lookup at {repr path}: {repr (d.scalarAt? path)} != {repr want}")
+      throw s!"tree {i}: scalar lookup at {repr path}: {repr (d.scalarAt? path)} != {repr want}"
     unless (d.leaves.any fun l => l.path == path) == want.isSome do
-      throw (IO.userError s!"tree {i}: leaf membership disagrees at {repr path}")
+      throw s!"tree {i}: leaf membership disagrees at {repr path}"
   return (cases.length, d.leaves.length)
 
-def invalid : List Node :=
-  [.map [("a", .text "1"), ("A", .text "2")],
-   .map [("a", .text "1"), ("a", .text "2")],
-   .map [("${{x}}", .text "1")],
-   .map [("<<", .map [])],
-   .map [("", .text "1")],
-   .text "a\tb",
-   .map [("a", .seq [.map [("bad\r", .text "x")]])],
-   .seq [.map [("k", .text "é")]]]
+def invalid : List (String × Node) :=
+  [("the keys a and A", .map [("a", .text "1"), ("A", .text "2")]),
+   ("the key a twice", .map [("a", .text "1"), ("a", .text "2")]),
+   ("the key ${{x}}", .map [("${{x}}", .text "1")]),
+   ("the merge key <<", .map [("<<", .map [])]),
+   ("the empty key", .map [("", .text "1")]),
+   ("a tab in a scalar", .text "a\tb"),
+   ("a CR in a key under a sequence", .map [("a", .seq [.map [("bad\r", .text "x")]])]),
+   ("é in a scalar under a sequence", .seq [.map [("k", .text "é")]])]
 
-def main : IO Unit := do
+/-- Every tree of the run in order, with the lookups and leaves of all of them, or the first
+failure. -/
+def trees : Except String (Nat × Nat) := do
   let mut cursor := seed
   let mut lookups := 0
   let mut leaves := 0
@@ -93,8 +106,20 @@ def main : IO Unit := do
     let (checked, count) ← verify i tree
     lookups := lookups + checked
     leaves := leaves + count
-  for n in invalid do
-    match Doc.ofNode n with
-    | .error _ => pure ()
-    | .ok _ => throw (IO.userError s!"invalid tree accepted: {repr n}")
-  IO.println s!"PASS seed={seed.toNat} trees=4000 scalar-lookups={lookups} leaves={leaves} invalid-refusals={invalid.length}"
+  return (lookups, leaves)
+
+def run (_ : Context) : CheckM Unit := do
+  match trees with
+  | .error why =>
+    expect s!"yaml-view: 4000 trees from seed {seed.toNat} have the predicted leaves, lookups and membership" false why
+  | .ok (lookups, leaves) =>
+    expect s!"yaml-view: 4000 trees from seed {seed.toNat} have the predicted leaves, lookups and membership" true
+    expectEq "yaml-view: the 4000 trees make 116130 scalar lookups and have 26851 leaves"
+      (lookups, leaves) (116130, 26851)
+  for (what, n) in invalid do
+    expect s!"yaml-view: Doc.ofNode refuses {what}" (Doc.ofNode n matches .error _)
+      s!"accepted {repr n}"
+
+def suite : Suite := { module := this_module%, run }
+
+end MitosGateTest.Suite.YamlViewProperty
