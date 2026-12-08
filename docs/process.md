@@ -97,13 +97,18 @@ root. The table's other roots are the Mitos roots each layer reaches, the toolch
 modules for the gate, and the vendored L4YAML in its seam. Prefer a library's definition or lemma
 to a new one; no check asks which library a file uses. A library's tactics run while a file
 elaborates, and the kernel, axiom and comparator checks apply to the proofs they produce as to
-any other.
+any other. The core permits only the axioms in `core/comparator.json` (`propext`, `Quot.sound`,
+`Classical.choice`), so a lemma that needs `native_decide` fails there.
 
 - **A new pin is a manifest change that the owner merges.** It adds a `[[require]]` to
   `core/lakefile.toml`, which changes every workspace's `lake-manifest.json`, so it needs
   `spec-approved`, as a pin move does, and it adds the package to `libraryRoots`. Mathlib's and
   CSLib's revs are set once, in `core/lakefile.toml`, and every workspace shares
-  `core/.lake/packages`.
+  `core/.lake/packages`. A PR that moves `lean-toolchain`, `core/lakefile.toml` or a
+  `lake-manifest.json` needs `spec-approved`, and it rechecks `Lint.libraryWords`,
+  `Lint.bannedAttributes` and `Lint.bannedKinds` against the new library syntax. Adding vendored
+  code (`gate/vendor/` and its `MANIFEST`) is an owner-merged PR too, and it needs its own
+  provenance check, since `.github/scripts/vendor-provenance.sh` checks the L4YAML vendor only.
 - **Judged plugins and models keep gate 1's anti-cheat bans** on running their own code at build
   time, and those bans also cover the library spellings of it. Gate 1 parses a judged file with
   the syntax of the toolchain and of every library module the file loads, follows the scoped

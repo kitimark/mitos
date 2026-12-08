@@ -20,13 +20,13 @@ escalation: hint → automation → stronger model → pair → split → revisi
   4 steps) is where gate theorems with Mathlib come. Its row is ML-C6 (#658), which opens the
   gate to the libraries.
 - Rows that build on this one: P3-005, P3-006, P3-007, P3-009, P3-010 to P3-012, P3-016.
-- **Neighbour: ML-C8d (#707).** It is a later row of the Mathlib program. It adds `library` and
-  `meaning` lines to `models.lock`, only for a model that imports the library prelude, and it
-  rebases on this row. So this row keeps the hash lines as one block in `sha256sum` form, as on
-  `main`. It keeps one parser, `Accept.lockEntries`, which rejects every line that is not a hash
+- **Dropped neighbour: ML-C8d (#707).** Ruling F (`plan/phase-3.md`, rulings) dropped this row,
+  so nothing here waits for it or makes room for it. It would have added `library` and `meaning`
+  lines to `models.lock`. This row still keeps the hash lines as one block in `sha256sum` form, as
+  on `main`. It keeps one parser, `Accept.lockEntries`, which rejects every line that is not a hash
   line (`models.lock has a malformed line: …`), and adds no second parser or lock reader. It keeps
   `lockEntries_renderLock` (the round-trip theorem on `main`) unchanged. It adds no line-kind sum
-  type: with one kind it would be speculative, and ML-C8d adds it with its two new kinds.
+  type, since with one kind it would be speculative.
 - The design came from two independent candidates and a blind judge. The base is candidate 1.
   The root's synthesis added grafts from candidate 2 and changes that neither candidate had. This
   file is the merged design. Where the synthesis and the base differ, the synthesis wins.
@@ -123,9 +123,9 @@ library: At bf4ccf8 the pins are Lean v4.36.0, Mathlib fc4f59e and Batteries b4b
   `Util.lean` loses the old Lean-only copy. These files add no proof.
 - Refactor first: move the path predicates out of the scorer. No library import or independent
   refactor is needed for these changes.
-- Models may not import Mathlib (plan question 3, default no; `docs/process.md`, Libraries:
-  package-free until the ML-C8 rows, #704 to #707). `gate/` allows Batteries and Mathlib since #909
-  (`Imports.Layer.gate.allowed` in `gate/MitosGate/Imports.lean`), and a gate theorem that a
+- Models may import any pinned library (ruling F, `docs/process.md`, Libraries), though a judged
+  one that does fails gate 2 until #919, and `gate/` may too (`Imports.libraries_everywhere`). A
+  gate theorem that a
   library proves uses the library (ruling D). This row adds no proof to the gate, so it needs no
   library lemma, and the moved model theorems are `decide` proofs that use none. The lock-check
   statement is in `deferrals`.
@@ -185,8 +185,8 @@ owner_decisions:
   them; no new record field; the corpus format (`:261-272`); lint and the layout check read only
   `.lean` files; question 4 (gate 8 is his `spec-approved` on the model and corpus plus the
   verdict, yes); question 5 (`models.lock` pins the corpus and its triage, yes).
-- The plan's own defaults, which hold until he answers: question 3 (models import no Mathlib) and
-  question 9 (corpora are vendored).
+- Ruling F settles question 3: models may import any pinned library. The plan's own default
+  that holds until he answers: question 9 (corpora are vendored).
 - The root's defaults, not owner rulings, are in "Plan lines this design changes" and "Root
   defaults" below. An owner answer replaces a default.
 

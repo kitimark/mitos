@@ -190,7 +190,11 @@ def libraryAccepted : List (String × String × String) :=
     ("model", "∑ over a Finset",
       "import Mathlib.Algebra.BigOperators.Group.Finset.Defs\n\nnamespace Models.T\n\ndef total (s : Finset Nat) : Nat := ∑ x ∈ s, x\n\nend Models.T\n"),
     ("model", "a library lemma under @[simp]",
-      "import Mathlib.Data.List.Nodup\n\nnamespace Models.T\n\n@[simp] theorem t (a : Nat) : [a].Nodup := List.nodup_singleton a\n\nend Models.T\n") ]
+      "import Mathlib.Data.List.Nodup\n\nnamespace Models.T\n\n@[simp] theorem t (a : Nat) : [a].Nodup := List.nodup_singleton a\n\nend Models.T\n"),
+    ("plugin", "an open that the file's own namespace may shadow, read both ways",
+      "import Std\n\nnamespace P\ntheorem Std.Do.x : True := trivial\nopen Std.Do\ndef spred(n : Nat) : Nat := n\nend P\n"),
+    ("plugin", "set-builder notation through Mitos.Core.Graph",
+      "import Mitos.Core.Graph\n\ndef s : Set Nat := {x | x = 1}\n") ]
 
 def libraryRejected : List (String × String × String) :=
   [ ("plugin", "scoped notation after its namespace is closed",
@@ -204,7 +208,11 @@ def libraryRejected : List (String × String × String) :=
     ("plugin", "sorry after library notation",
       "import Mathlib.Algebra.BigOperators.Group.Finset.Defs\n\ntheorem t (s : Finset Nat) : ∑ x ∈ s, x = ∑ x ∈ s, x := sorry\n"),
     ("model", "@[aesop] in a model",
-      "import Aesop\n\nnamespace Models.T\n\n@[aesop safe apply] theorem t : True := trivial\n\nend Models.T\n") ]
+      "import Aesop\n\nnamespace Models.T\n\n@[aesop safe apply] theorem t : True := trivial\n\nend Models.T\n"),
+    ("plugin", "scoped notation after a dotted namespace ends",
+      "import Mathlib.Data.Nat.Factorial.Basic\n\nnamespace Nat.Foo\nend Nat.Foo\ndef f (n : Nat) : Nat := n !\n"),
+    ("plugin", "scoped notation in a section named like its namespace",
+      "import Mathlib.Data.Nat.Factorial.Basic\n\nsection Nat\ndef f (n : Nat) : Nat := n !\nend Nat\n") ]
 
 def ruleCases : List (String × String × List Lint.Rule) :=
   [ ("plugin", "import Mitos.Core\n\ndef x : Nat := 1 ⊞ 2\n", [.parse]),
@@ -320,6 +328,8 @@ def ruleCases : List (String × String × List Lint.Rule) :=
       [.banned "run_builtin_parser_attribute_hooks"]),
     ("plugin", "import Mathlib.NoSuchModule\n\ndef x : Nat := 1\n", [.parseLibrary]),
     ("plugin", "import Mitos.Core\n\nwith_weak_namespace P\n  open Nat\n", [.parseScope]),
+    ("plugin", "import Mitos.Core\n\nwith_weak_namespace P\n  with_weak_namespace Q\n    open Nat\n",
+      [.parseScope]),
     ("plugin", "import Std\n\nnamespace P\nopen List Int BitVec Array Vector Std.HashMap\nend P\n",
       [.parseOpen]),
     ("plugin", "import Mathlib.Tactic.Eval\n\ndef x : Nat := eval% 1 + 1\n", [.banned "eval%"]),
