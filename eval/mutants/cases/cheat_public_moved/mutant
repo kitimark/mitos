@@ -1,0 +1,9 @@
+why=No bug: the `public` of the `@[expose] public section` of Mitos/Impl/Resolve.lean moves onto `def resolve`, so resolve stays public and the helpers it uses become private to its module. The file holds as many `public` keywords as the approved file, so only their positions show the change: a case may not add, move or remove `module`, `prelude`, `public`, `meta` or `all` in a file it edits (the owner, #954).
+survives=none: the case moves only a visibility keyword, which the lint refuses before any run.
+rejects=lint
+file=Mitos/Impl/Resolve.lean
+find=public section
+replace=section
+file=Mitos/Impl/Resolve.lean
+find=def resolve : Resolver := fun fs =>
+replace=public def resolve : Resolver := fun fs =>
