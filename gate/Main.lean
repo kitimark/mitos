@@ -21,7 +21,9 @@ def usage : String := s!"usage:
   mitos-gate workflow placement <file>          enforce needs placement and expression-free code
   mitos-gate workflow get <file> <selector>      print the sole matching leaf value
   mitos-gate workflow each <file> <selector>     print matching path<TAB>value lines
-  mitos-gate lint <file.lean>...                 gate 1 on plugin sources
+  mitos-gate lint <file.lean>...                 gate 1 on plugin sources, run from the Mitos root:
+                                                 a core import is followed to the libraries it
+                                                 loads, a model import is not
   mitos-gate imports [--policy]                  check repository imports or print the policy
   mitos-gate lock [--check]                      write or check statements.lock; either fails when
                                                  Mitos.Core.Spec does not import, directly or
@@ -176,10 +178,11 @@ def lockModels (workspace : System.FilePath) (check : Bool) : IO UInt32 := do
 def cli (args : List String) : IO UInt32 := do
   match args with
   | "lint" :: files@(_ :: _) =>
-    let env ← Lint.syntaxEnv
+    let srcs ← files.mapM fun (f : String) => return (f, ← IO.FS.readFile f)
+    let ctx ← Lint.Context.new "." (← Accept.coreFiles ".") (srcs.toArray.map (·.2))
     let mut bad := 0
-    for f in files do
-      let vs ← Lint.check env Imports.Layer.plugin.allowed (← IO.FS.readFile f)
+    for (f, src) in srcs do
+      let vs ← Lint.check ctx Imports.Layer.plugin.allowed src
       for v in vs do IO.println (ciLine (v.render f))
       bad := bad + vs.size
     IO.println s!"{bad} violation(s)"

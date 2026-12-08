@@ -264,18 +264,27 @@ theorem mem_words {pre w post : List Char} (hw : w ≠ []) (hall : w.all wordCha
     rw [wordsGo, ite_eq_right (by simp [hpost]), hflush]
     exact List.mem_append_left _ (List.mem_singleton_self _)
 
+/-- The bans `words` can find in a case's text: those made of word characters. A ban with another
+character, such as Mathlib's `eval%`, is never one word of the text, and `tokenOk` finds it in the
+edited file instead. -/
+def wordBans : List String :=
+  bans.filter (·.toList.all wordChar)
+
 def replaceProblems (r : String) : List String :=
   (if r.toList.contains '#' then ["`#`: no `#` command is allowed"] else []) ++
   (if (splitFirst "@[".toList r.toList).isSome then ["`@[`: no attribute is allowed"] else []) ++
-  ((words r).filter (bans.contains ·)).map fun w => s!"`{w}` is not allowed in a case's Lean text"
+  ((words r).filter (wordBans.contains ·)).map fun w => s!"`{w}` is not allowed in a case's Lean text"
 
 set_option maxRecDepth 4096 in
-theorem bans_words : ∀ b ∈ bans, b.toList ≠ [] ∧ b.toList.all wordChar = true := by
+theorem bans_words : ∀ b ∈ wordBans, b.toList ≠ [] ∧ b.toList.all wordChar = true := by
   decide
+
+-- Every ban but `eval%` is a word, so the word check misses no other.
+#guard bans.filter (!wordBans.contains ·) == ["eval%"]
 
 theorem replaceProblems_banned {r : String} (h : replaceProblems r = []) :
     '#' ∉ r.toList ∧ (∀ pre post, r.toList ≠ pre ++ "@[".toList ++ post) ∧
-      ∀ b ∈ bans, ∀ pre post, r.toList = pre ++ b.toList ++ post →
+      ∀ b ∈ wordBans, ∀ pre post, r.toList = pre ++ b.toList ++ post →
         wordChar (pre.getLast?.getD ' ') = true ∨ wordChar (post.head?.getD ' ') = true := by
   simp only [replaceProblems, List.append_eq_nil_iff, ite_eq_right_iff, reduceCtorEq, imp_false,
     List.map_eq_nil_iff, List.filter_eq_nil_iff, Bool.not_eq_true] at h

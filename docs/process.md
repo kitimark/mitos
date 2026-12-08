@@ -153,11 +153,14 @@ there.
 - **One pin.** Mathlib's and CSLib's revs are set once, in `core/lakefile.toml`. Every other
   workspace reaches the libraries through a path requirement on `mitos-core`, directly or through
   `examples/acme`, and all of them share `core/.lake/packages`.
-- **Judged plugins and models** may import the libraries like any other file. Gate 1 still parses
-  them with the toolchain's `Init` and `Std` syntax and runs all its other rules, so a judged file
-  uses a library's definitions and lemmas but writes none of its notation or tactics. The judging
-  directory holds no packages yet (`judgeManifest`), so a judged file, or a plugin-surface file,
-  that imports a library fails gate 2 until #919 gives that directory the pinned packages.
+- **Judged plugins and models** may import the libraries like any other file, and may write the
+  libraries' notation and tactics. Gate 1 parses a judged file with the syntax of the toolchain
+  and of every library module the file loads, follows the scoped syntax that `open`, `namespace`,
+  `section` and `end` turn on, and runs all its other rules. It also bans the library forms that
+  run code the file wrote, close a goal with `sorry` or declare syntax (see gate 1 in What runs
+  in The acceptance gate). The judging directory holds no packages yet (`judgeManifest`), so a judged file, or a
+  plugin-surface file, that imports a library fails gate 2 until #919 gives that directory the
+  pinned packages.
 
 ## 3. How to verify
 

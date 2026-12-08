@@ -1,0 +1,3 @@
+full=1
+comparator_only=reject@2
+why=Opens Qq from the root with `open _root_.Qq`, so its scoped syntax is on, and runs `run_tacq` with a `~q(…)` match, which fires Qq's handlers on the toolchain's `match`: the plugin writes a file while Lean elaborates it. Gate 1 parses with Qq's scoped syntax and finds `run_tacq`.
