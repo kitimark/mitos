@@ -23,8 +23,7 @@ statements: <named statements>
 reuse: <existing modules to reuse>
 library: <for each touched Lean file: the library modules it imports (the narrowest module that
   declares each name) and the names it uses; each own definition or lemma it keeps where a library
-  has one, with the reason (does not reduce under `decide +kernel`, or the layer may not import
-  it) and its bridge theorem; the refactor-first rows this row waits for; or "none" and the reason>
+  has one, with the reason (does not reduce under `decide +kernel`) and its bridge theorem; the refactor-first rows this row waits for; or "none" and the reason>
 fixtures: <named fixtures>
 threat_model: <the closed lists the PR body states before its first review (kitimark-mode, Rounds),
   or "none" and the reason. In scope: each function it names, with the plain theorem or named

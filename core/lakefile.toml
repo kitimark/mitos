@@ -6,6 +6,11 @@ name = "mathlib"
 git = "https://github.com/leanprover-community/mathlib4"
 rev = "v4.36.0"
 
+[[require]]
+name = "cslib"
+git = "https://github.com/leanprover/cslib"
+rev = "v4.36.0"
+
 [[lean_lib]]
 name = "MitosCore"
 globs = ["Mitos.Core", "Mitos.Core.+"]

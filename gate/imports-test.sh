@@ -158,7 +158,7 @@ rm "$tmp/seam/gate/MitosGate/Workflow/X.lean"
 printf 'import L4YAML\n-- L4YAML.YamlValue\n' >"$tmp/seam/gate/MitosGate/Yaml.lean"
 check "the exact YAML seam may name the vendor" \
   0 "$tmp/seam" "0 $summary"
-printf 'import L4YAML\nimport Mathlib.Data.List.Nodup\nimport Batteries.Data.List.Perm\n' \
+printf 'import L4YAML\nimport Mathlib.Data.List.Nodup\nimport Batteries.Data.List.Perm\nimport Cslib.Init\n' \
   >"$tmp/seam/gate/MitosGate/Yaml.lean"
 check "the YAML seam may import the libraries" 0 "$tmp/seam" "0 $summary" 0
 
@@ -186,16 +186,8 @@ check "the seam scan reads only Lean files" \
 
 for scope in Mitos/Proofs Mitos/Impl Mitos/Core Challenge Mitos Mitos/ProofsX; do
   mkdir -p "$tmp/mathlib/core/$scope"
-  printf 'import Mathlib.Data.List.Nodup\n' >"$tmp/mathlib/core/$scope/A.lean"
-  code=1
-  case "$scope" in
-    Mitos/Proofs | Mitos/Impl | Mitos | Mitos/ProofsX) code=0 ;;
-  esac
-  if [ "$code" = 0 ]; then
-    check "Mathlib import policy in core/$scope" 0 "$tmp/mathlib" "0 $summary" 0
-  else
-    check "Mathlib import policy in core/$scope" 1 "$tmp/mathlib" "core/$scope/A.lean:1:" 1
-  fi
+  printf 'import Mathlib.Data.List.Nodup\nimport Cslib.Init\n' >"$tmp/mathlib/core/$scope/A.lean"
+  check "core/$scope may import Mathlib and Cslib" 0 "$tmp/mathlib" "0 $summary" 0
   rm "$tmp/mathlib/core/$scope/A.lean"
 done
 
@@ -230,28 +222,28 @@ done
 
 mkdir -p "$tmp/graph/core/Mitos/Core"
 printf 'import Mathlib.Data.List.Nodup\n' >"$tmp/graph/core/Mitos/Core/Graph.lean"
-check "a resolver-spec Mathlib import fails when the surface closure is unknown" \
-  1 "$tmp/graph" "core/Mitos/Core/Graph.lean:1:" 1
+check "a resolver-spec Mathlib import passes with no surface root" \
+  0 "$tmp/graph" "0 $summary" 0
 
 printf 'import Init\n' >"$tmp/graph/core/Mitos/Core.lean"
-check "Graph may import Mathlib when the surface closure does not reach it" \
+check "Graph may import Mathlib beside a surface root" \
   0 "$tmp/graph" "0 $summary" 0
 
 mkdir -p "$tmp/fact/core/Mitos/Core"
 printf 'import Mitos.Core.Fact\n' >"$tmp/fact/core/Mitos/Core.lean"
 printf 'import Mathlib.Data.List.Nodup\n' >"$tmp/fact/core/Mitos/Core/Fact.lean"
-check "Fact may not import Mathlib: it is in the surface closure" \
-  1 "$tmp/fact" "core/Mitos/Core/Fact.lean:1:" 1
+check "Fact may import Mathlib: the plugin surface takes the libraries" \
+  0 "$tmp/fact" "0 $summary" 0
 
 mkdir -p "$tmp/reach/core/Mitos/Core"
 printf 'import Mitos.Core.Fact\n' >"$tmp/reach/core/Mitos/Core.lean"
 printf 'import Mitos.Core.Graph\n' >"$tmp/reach/core/Mitos/Core/Fact.lean"
 printf 'import Mathlib.Data.List.Nodup\n' >"$tmp/reach/core/Mitos/Core/Graph.lean"
-check "the surface closure cannot reach Mathlib through a spec file" \
-  1 "$tmp/reach" "core/Mitos/Core/Graph.lean:1:" 1
+check "the surface closure may reach Mathlib through a spec file" \
+  0 "$tmp/reach" "0 $summary" 0
 
 printf 'import Batteries.Data.List.Perm\n' >"$tmp/graph/core/Mitos/Core/Graph.lean"
-check "Graph may import Batteries when the surface closure does not reach it" \
+check "Graph may import Batteries" \
   0 "$tmp/graph" "0 $summary" 0
 
 for module in BatteriesX.Foo Lean; do
@@ -262,7 +254,7 @@ done
 
 for file in MitosGate/Foo.lean Foo.lean; do
   mkdir -p "$tmp/gate-imports/gate/$(dirname "$file")"
-  for module in Mathlib.Data.List.Nodup Batteries.Data.List.Perm; do
+  for module in Mathlib.Data.List.Nodup Batteries.Data.List.Perm Cslib.Init; do
     printf 'import %s\n' "$module" >"$tmp/gate-imports/gate/$file"
     check "$file may import $module" 0 "$tmp/gate-imports" "0 $summary" 0
   done
@@ -281,38 +273,30 @@ check "a core/.lake prefix lookalike is still checked" \
 
 mkdir -p "$tmp/c0b/core/Challenge" "$tmp/c0b/core/Mitos/Core" \
   "$tmp/c0b/gate/MitosGate/Base" "$tmp/c0b/gate/vendor/l4yaml"
-for module in Mathlib.Data.List.Nodup Batteries.Data.List.Perm Batteries.Data.List.Basic; do
+for module in Mathlib.Data.List.Nodup Batteries.Data.List.Perm Cslib.Init; do
   printf 'import %s\n' "$module" >"$tmp/c0b/gate/MitosGate/Base/Source.lean"
-  check "Base cannot import $module" \
-    1 "$tmp/c0b" "gate/MitosGate/Base/Source.lean:1:" 1
-done
-rm "$tmp/c0b/gate/MitosGate/Base/Source.lean"
-for module in Mathlib.Data.List.Nodup Batteries.Data.List.Perm; do
+  check "Base may import $module" 0 "$tmp/c0b" "0 $summary" 0
+  rm "$tmp/c0b/gate/MitosGate/Base/Source.lean"
   printf 'import %s\n' "$module" >"$tmp/c0b/gate/vendor/l4yaml/Source.lean"
-  check "the vendor layer cannot import $module" \
-    1 "$tmp/c0b" "gate/vendor/l4yaml/Source.lean:1:" 1
-done
-rm "$tmp/c0b/gate/vendor/l4yaml/Source.lean"
-for module in Mathlib.Data.List.Nodup Batteries.Data.List.Perm Mitos.Impl.Resolve; do
+  check "the vendor layer may import $module" 0 "$tmp/c0b" "0 $summary" 0
+  rm "$tmp/c0b/gate/vendor/l4yaml/Source.lean"
   printf 'import %s\n' "$module" >"$tmp/c0b/core/Challenge/Source.lean"
-  check "Challenge cannot import $module" \
-    1 "$tmp/c0b" "core/Challenge/Source.lean:1:" 1
+  check "Challenge may import $module" 0 "$tmp/c0b" "0 $summary" 0
 done
+printf 'import Mitos.Impl.Resolve\n' >"$tmp/c0b/core/Challenge/Source.lean"
+check "Challenge cannot import Mitos.Impl.Resolve" \
+  1 "$tmp/c0b" "core/Challenge/Source.lean:1:" 1
 printf 'import Mitos.Core.Spec\n' >"$tmp/c0b/core/Challenge/Source.lean"
 check "Challenge may import the resolver spec" 0 "$tmp/c0b" "0 $summary" 0
 printf 'import Mitos.Core.Fact\n' >"$tmp/c0b/core/Mitos/Core.lean"
 printf 'import Batteries.Data.List.Basic\n' >"$tmp/c0b/core/Mitos/Core/Fact.lean"
-check "a surface file may not import Batteries" \
-  1 "$tmp/c0b" "core/Mitos/Core/Fact.lean:1:" 1
-printf 'import Mathlib.Data.List.Nodup\n' >"$tmp/c0b/core/Mitos/Core/Graph.lean"
-check "when the surface fails closed so does the resolver spec" \
-  1 "$tmp/c0b" "core/Mitos/Core/Graph.lean:1:" 2
-rm "$tmp/c0b/core/Mitos/Core/"{Fact,Graph}.lean
-for module in Mathlib.Data.List.Nodup Mitos.Impl.Resolve; do
-  printf 'import %s\n' "$module" >"$tmp/c0b/core/Mitos/Core.lean"
-  check "the plugin surface root may not import $module" \
-    1 "$tmp/c0b" "core/Mitos/Core.lean:1:" 1
-done
+check "a surface file may import Batteries" 0 "$tmp/c0b" "0 $summary" 0
+rm "$tmp/c0b/core/Mitos/Core/Fact.lean"
+printf 'import Mathlib.Data.List.Nodup\n' >"$tmp/c0b/core/Mitos/Core.lean"
+check "the plugin surface root may import Mathlib.Data.List.Nodup" 0 "$tmp/c0b" "0 $summary" 0
+printf 'import Mitos.Impl.Resolve\n' >"$tmp/c0b/core/Mitos/Core.lean"
+check "the plugin surface root may not import Mitos.Impl.Resolve" \
+  1 "$tmp/c0b" "core/Mitos/Core.lean:1:" 1
 rm "$tmp/c0b/core/Mitos/Core.lean"
 for module in MathlibX.Foo Mitos.Core Mitos.Impl.Resolve Mitos.Proofs.Resolver; do
   printf 'import %s\n' "$module" >"$tmp/c0b/gate/MitosGate/Source.lean"
@@ -357,22 +341,21 @@ for file in MitosGateTest/Suite/X.lean MitosGate/Yaml.lean vendor/l4yaml/X.lean 
 done
 
 cat >"$tmp/expected-policy" <<'EOF'
-core/Mitos/Core outside the closure (resolver spec): Init, Std, Batteries, Mathlib, Mitos.Core
-closure of core/Mitos/Core.lean (plugin surface): Init, Std, Mitos.Core
-core/Mitos/Impl and other core/: Init, Std, Batteries, Mathlib, Mitos.Core, Mitos.Impl
-core/Mitos/Proofs: Init, Std, Batteries, Mathlib, Mitos.Core, Mitos.Impl, Mitos.Proofs
-core/Challenge: Init, Std, Mitos.Core
-gate/MitosGate/Base.lean and gate/MitosGate/Base/: Init, Std, Lean.Data.Json, MitosGate.Base
-gate/MitosGate/Yaml.lean: Init, Std, Batteries, Mathlib, Lean, MitosGate, L4YAML
-gate/vendor/l4yaml: Init, Std, Lean, L4YAML
-other gate/: Init, Std, Batteries, Mathlib, Lean, MitosGate
-gate-test/ (lake test): Init, Std, Batteries, Mathlib, Lean, MitosGate, MitosGateTest
-a judged plugin or model module: Init, Std, Mitos.Core, Models
-a model's examples module: Init, Mitos.Core
+core/Mitos/Core.lean and core/Mitos/Core/ (spec and plugin surface): Init, Std, Batteries, Mathlib, Cslib, Mitos.Core
+core/Mitos/Impl and other core/: Init, Std, Batteries, Mathlib, Cslib, Mitos.Core, Mitos.Impl
+core/Mitos/Proofs: Init, Std, Batteries, Mathlib, Cslib, Mitos.Core, Mitos.Impl, Mitos.Proofs
+core/Challenge: Init, Std, Batteries, Mathlib, Cslib, Mitos.Core
+gate/MitosGate/Base.lean and gate/MitosGate/Base/: Init, Std, Batteries, Mathlib, Cslib, Lean.Data.Json, MitosGate.Base
+gate/MitosGate/Yaml.lean: Init, Std, Batteries, Mathlib, Cslib, Lean, MitosGate, L4YAML
+gate/vendor/l4yaml: Init, Std, Batteries, Mathlib, Cslib, Lean, L4YAML
+other gate/: Init, Std, Batteries, Mathlib, Cslib, Lean, MitosGate
+gate-test/ (lake test): Init, Std, Batteries, Mathlib, Cslib, Lean, MitosGate, MitosGateTest
+a judged plugin or model module: Init, Std, Batteries, Mathlib, Cslib, Mitos.Core, Models
+a model's examples module: Init, Std, Batteries, Mathlib, Cslib, Mitos.Core
+any other path: Init, Std, Batteries, Mathlib, Cslib
 EOF
-printf 'any other path: \n' >>"$tmp/expected-policy"
 if "$bin" imports --policy >"$tmp/policy" && diff -u "$tmp/expected-policy" "$tmp/policy"; then
-  echo "ok   imports --policy prints all 13 staged rows"
+  echo "ok   imports --policy prints all 12 rows"
   pass=$((pass + 1))
 else
   echo "FAIL imports --policy changed"

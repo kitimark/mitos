@@ -12,7 +12,8 @@ marked *(new)* do not exist on `main` yet. Facts about the repository were read 
 and issue and PR states over REST on 28 Nov at 19:10 UTC. The 7 Dec edits (the rulings, ML-C8
 and #658) were read at `main` 48c5dfc, with issue states over REST on 7 Dec at 13:33 UTC: #650,
 #656 and #703 closed; #651, #658, #659 and #704 to #707 open; the pin in `core/lake-manifest.json`
-at v4.36.0.
+at v4.36.0. The 8 Dec edit (ruling F, P3-M1, the dropped library rows) was read at `main`
+871c749.
 
 **P3-001 cache scope after the Land writer retirement.** The inventory below records the
 planning revision. Exclude the retired `land.yml` cache step and `LandPins.lean` from every
@@ -182,10 +183,10 @@ No other PR is a prerequisite. An open PR that touches no core file can merge du
 **Questions for the owner, with the default the plan runs on until he answers.**
 
 1. Which three pilot conventions? Default: GoImport, GhaUses and GoEnv.
-2. May plugins import Mathlib? Yes, ruled on 7 Dec (ruling A). P3-M1 and P3-M2 are not
-   conditional.
-3. May models import Mathlib? Yes, ruled on 7 Dec, in the same words (ruling A). The door opens
-   last, when `models.lock` can carry `library` and `meaning` lines (ML-C8d, #707).
+2. May plugins import Mathlib? Yes, ruled on 7 Dec (ruling A), and on 8 Dec any pinned library,
+   with no library policy (ruling F).
+3. May models import Mathlib? Yes, ruled on 7 Dec, in the same words (ruling A), and widened on
+   8 Dec (ruling F).
 4. Is gate 8 his `spec-approved` on the model and corpus plus the verdict, with no new code? Yes.
 5. Does `models.lock` pin the corpus and its triage, so each change needs `spec-approved`? Yes.
 6. Which refactors come before P3-004? Default: #394 and #595 steps 1 and 2, which it builds on.
@@ -210,11 +211,11 @@ They are the owner's decisions. #369 records rule 1 with his pick "everywhere, g
 ([comment](https://github.com/kitimark/mitos/issues/369#issuecomment-7241361346)). #595 records the
 steps they widen ([comment](https://github.com/kitimark/mitos/issues/595#issuecomment-7241346447)).
 The rule text for `docs/process.md` belongs to #369, so until it lands each brief carries both
-rules, and the rulings A to E below. A change to an import rule is the owner's call.
+rules, and the rulings A to F below. A change to an import rule is the owner's call.
 
-He ruled on the import rules on 7 Dec, in the project chat and on a decision card, and this plan
-assumes the rulings. They are lettered, so that rules 1 and 2 above keep their numbers. In his
-words:
+He ruled on the import rules on 7 Dec, in the project chat and on a decision card, and on 8 Dec
+(ruling F), and this plan assumes the rulings. They are lettered, so that rules 1 and 2 above
+keep their numbers. In his words:
 
 - **A.** On questions 2 and 3: "I'd like to adopt all of lean source code use Mathlib for base
   prove. so, both of 2 questions could be yes?" So plugins and models may import Mathlib.
@@ -229,31 +230,36 @@ words:
 - **D.** At 13:25 UTC on 7 Dec: "I'd like to make this mitos project trust the mathlib prove more
   than we writing the all handwritten prove." The plan reads this, not the owner's words, as: where
   Mathlib or Batteries has the lemma, a row uses it and writes no proof of its own. A hand proof is
-  written only where no library has the fact, or when the file's layer may not import the library
-  that does, and its reason goes in the task file's `library:` line (`docs/process.md`,
-  Libraries).
+  written only where no library has the fact, and its reason goes in the task file's `library:`
+  line (`docs/process.md`, Libraries).
 - **E.** Later on 7 Dec, widening D: "And i'd like to consider to use lib that they already prove
   for re-using them for prove in this project likes mathlib, batteries, cslib, l4yaml and another
   related prove." The plan reads this, not the owner's words, as: ruling D covers every proved Lean
-  library, not only Mathlib. Where a pinned library (`Init`, `Std`, Mathlib, Batteries, or the
-  vendored L4YAML in the seam) has the lemma, a row uses it and writes no proof of its own. A hand
-  proof is written only where no pinned library has the fact, or when the file's layer may not
-  import the library that does, with its reason on the task file's `library:` line. Adding a library to a pin, CSLib included, is a trust change that the owner
-  merges with `spec-approved` (#651, `docs/process.md`, Libraries). The gate hand proofs that a
-  pinned library already states are listed in #912 (ML-C10), which continues #660 (ML-C9), and that
-  list is the refactor-first work for the gate.
+  library, not only Mathlib. Where a pinned library (`Init`, `Std`, Mathlib, Batteries, CSLib, or
+  the vendored L4YAML in the seam) has the lemma, a row uses it and writes no proof of its own. A
+  hand proof is written only where no pinned library has the fact, with its reason on the task
+  file's `library:` line. Adding a library to a pin is a trust change that the owner merges with
+  `spec-approved` (#651, `docs/process.md`, Libraries). CSLib v4.36.0 joined the pin that way,
+  in the PR of ruling F. The gate hand proofs that a pinned library already states are listed in
+  #912 (ML-C10), which continues #660 (ML-C9), and that list is the refactor-first work for the
+  gate.
+- **F.** On 8 Dec, after reading why #921 added a library pin and a library lint: "I'd not to add
+  the policy to check the library check likes this. i'd like to treat we can use any library likes
+  Mathlib, CSLib, Batteries and any related libs into everywhere of this mitos source code. i'd not
+  to strict them likes this." So there is no library policy. Every place Lean is written,
+  plugins and models included, may import every pinned library, and no check asks which library a
+  file uses. The ML-C8 rows that built that fence are dropped: ML-C8a to ML-C8d (#704 to #707)
+  and #921. P3-M1 keeps the one part the ruling still needs, the judging directory with the
+  pinned packages (#919).
 
-| Where Lean is written | May import today | The owner's rules | Phase 3 |
-|---|---|---|---|
-| `core/Mitos/Core/` outside the plugin surface, such as `Graph.lean` and `Spec/` | Init, Std, Mitos.Core, Batteries, Mathlib (`Imports.Layer.spec.allowed`) | Mathlib by default | P3-004's definitions and theorems, with Mathlib. No rule change |
-| `core/Mitos/Proofs/` | adds Mitos.Impl and Mitos.Proofs to the resolver spec roots (`Imports.Layer.proofs.allowed`) | the same | `graph_evidenced_impl`. No rule change |
-| The plugin surface: `core/Mitos/Core.lean` and what it imports | Init, Std, Mitos.Core (`Imports.Layer.surface.allowed`) | #369 reverses the Init and Std only ruling; #595 step 7 | No Phase 3 row edits it. Step 7 needs P3-M1 first: the judging directory has no packages (`judgeManifest`, `Accept.lean:169-171`) |
-| `core/Mitos/Impl/` | Init, Std, Mitos.Core, Mitos.Impl (`Imports.Layer.impl.allowed`) | #595 step 5 | No Phase 3 row edits it |
-| `core/Challenge/` | Init, Std, Mitos.Core (`Imports.Layer.challenge.allowed`) | closed in ML-C0b (#650) | No Phase 3 row edits it |
-| `gate/` | Init, Std, Batteries, Mathlib, Lean, MitosGate (`Imports.Layer.gate.allowed`) | #369 includes the gate; #595 step 6 pins Mathlib for it; linked on 7 Dec (ruling C) | The gate links Mathlib through #658 (ML-C6). A gate theorem that Mathlib proves uses it there, with no hand proof. New gate code is mostly IO |
-| Plugins | Init, Std, Mitos.Core, Models (`Imports.Layer.plugin.allowed`); lint parses with Init and Std (`Lint.lean:71-74`) | yes on 7 Dec (question 2, ruling A) | Yes, through the one prelude `import Mitos.Library` designed in #661. The door opens at ML-C8c (#706) |
-| Models | Init, Std, Mitos.Core, Models (`examplesLayout`, `Accept.lean:158`) | yes on 7 Dec (question 3, ruling A) | Yes, through the same prelude. The door opens last, at ML-C8d (#707), when `models.lock` gains `library` and `meaning` lines. So a library bump that changes a model's meaning changes the lock |
-| `run/`, `eval/` | no rule: `mitos-gate imports` checks `core/` and `gate/` only (`gate/Main.lean:213-219`) | Mathlib by default | `run/` gets Mathlib through core's require |
+Every layer of the import table takes the same list of pinned libraries, `libraryRoots`
+(`Imports.libraries_everywhere`, `lake exe mitos-gate imports --policy`). The table still says
+which Mitos roots each layer reaches, so the spec never imports an implementation and a plugin
+never imports the reference resolver. Gate 1 still parses a judged plugin or model with `Init` and
+`Std` syntax (`Lint.syntaxEnv`), so a judged file uses library definitions and lemmas and writes no
+library notation or tactic. The judging directory has no packages yet (`Accept.judgeManifest`), so
+a judged file or a plugin-surface file that imports a library fails gate 2 until P3-M1 lands.
+`run/` and `eval/` are outside `mitos-gate imports` and get the libraries through core's require.
 
 **Where the two rules change rows and order.**
 
@@ -269,15 +275,11 @@ words:
    before any new `reads` exists. P3-007 moves `Score.ingest` (`eval/score/Score.lean:73`, an
    unproved check that throws) onto `Run.admit` before `run/` adds code. P3-016 deletes the
    hand-written key compare in `eval/diff/` once gate 7 compares keys.
-4. Rule 1 and rulings B to E in the gate and in plugins: the gate links Mathlib through #658
-   (ML-C6), and a gate theorem that a pinned library proves uses it there and gets no hand proof.
-   The refactors of existing gate hand proofs are #912 (ML-C10), not a Phase 3 row. P3-M1
-   waits for what the Needs first list of #704 names: #658 merged, which needs #651 done or
-   declined (its guard merged in #769 on 30 Nov, and it waits only for evidence from a real
-   pin-only PR); the bump to v4.36.0, #703, #650 and #656 are merged already; #659 (ML-C7) is open,
-   and ML-C8a ships its prelude with three lines without it. P3-M2 waits for P3-M1. Both merge
-   before P3-013. ML-C8d, which opens the door for models, comes after P3-M2 and blocks no row.
-   If #704's list and this note differ, #704's list governs.
+4. Rule 1 and rulings B to F in the gate and in plugins: the gate links Mathlib through #658
+   (ML-C6, merged in #909), and a gate theorem that a pinned library proves uses it there and gets
+   no hand proof. The refactors of existing gate hand proofs are #912 (ML-C10), not a Phase 3 row.
+   P3-M1 (#919) gives the judging directory the pinned packages, so a pilot plugin or model may
+   import a library. It merges before P3-013.
 5. #595 step 7 lands after P3-015 (question 7). If the owner wants it first, the order is #651,
    #658, P3-M1, step 7, then the model rows.
 6. Every task file has a `library:` line, and its verifier checks it.
@@ -303,8 +305,7 @@ words:
 | P3-015 | Pilot author: `Plugins/GoEnv.lean` and its record, under the author brief | impl | none yet |
 | P3-016 | One late `.github` PR. The differential run moves onto gate 7: `eval/diff/` keeps its Go adapter, `--refresh` and `check-pins.sh`, which now use the GoMod corpus, and its compare, triage reader and `cases/` go. `check-pins.sh` reads the corpus's licences (`licences/<case>/`). `pins.tsv` and `licences.tsv` stay, because `check-pins.sh` and exit criterion 3 read them. Nightly: refresh each corpus with its oracle and fail on any change, run the graph on the pinned repositories, run `check-evidence.sh` (owner-gated: `.github/`) | ci | none yet |
 | P3-017 | `reports/phase-3-pilot.md`: the numbers of exit criterion 8 and the requirement list for the rule DSL | doc | none yet |
-| P3-M1 | ML-C8a (#704) and ML-C8b (#705) of the ML-C8 design (#661): the library environment with the door closed, then gate 3's check of compiled code. #704's Needs first applies: #658 and, through it, #651 done or declined. The old `mathlib_rev` record field is dropped, and #704's body does not replace it: its pin (`gate/library-pin.txt`) is checked at gate 0 against `core/lake-manifest.json`, but the accepted record hashes the toolchain and `core/` files, not the manifest or the pin, so a library bump on the same toolchain changes no record. Their issues must also carry these gaps: the record carries the pin's `manifest` line, gate 0 cases `judge_package_swap` and a stale-pin case, and an author sandbox that sees the built packages read-only (all in ML-C8a) (owner-gated: `gate/`, `eval/cheats/`, `.github/`) | gate | none: ML-C8 (#661) covers it |
-| P3-M2 | ML-C8c (#706): gate 1's library mode, and the door opens for plugins. Models follow in ML-C8d (#707), whose issue must carry the case `model_imports_mathlib` (owner-gated: `gate/`, `eval/cheats/`) | gate | none: ML-C8 (#661) covers it |
+| P3-M1 | The judging directory gets the pinned packages, so a judged plugin or model that imports a library builds (#919). The comparator's sandbox sees core's built packages read-only, the author sandbox binds `core/.lake/packages` read-only, and the accepted record hashes `core/lake-manifest.json`, so a library bump on the same toolchain moves every record. An honest plugin that imports a library is accepted, and a cheat case that imports one is rejected at the gate its `expect` names (owner-gated: `gate/`, `eval/cheats/`) | gate | none: #919 covers it |
 
 Each open row gets an issue in the Phase 3 milestone once this plan merges, and its status lives in
 that issue and its PRs. Before a row starts, the Architect writes its task file. P3-007 gets a
@@ -355,14 +356,13 @@ flowchart TD
   p6 & p7 & p8 --> p16[P3-016]
   k651["#651, ML-C0c (evidence or decline)"] --> ml6["#658, ML-C6 (gate)"]
   p6 ==> m1[P3-M1]
-  ml6 & p4 --> m1
-  m1 ==> m2[P3-M2] ==> a
-  m2 --> m3["ML-C8d (#707)"]
+  ml6 --> m1
+  m1 ==> a
   classDef A fill:#d1fae5,stroke:#047857,color:#111
   classDef B fill:#fee2e2,stroke:#b91c1c,color:#111
   classDef C fill:#fef3c7,stroke:#b45309,color:#111
   class ks1,p7,p8,a,p17 A
-  class k282,k394,ks2,p1,p2,p3,p4,p5,p6,p9,p10,p11,p12,p16,m1,m2,m3,ml6,k651 B
+  class k282,k394,ks2,p1,p2,p3,p4,p5,p6,p9,p10,p11,p12,p16,m1,ml6,k651 B
   class own,rev C
 ```
 
@@ -375,27 +375,23 @@ flowchart TD
 | W2 | #595 step 2 (core). P3-001. P3-003 | step 1; this plan's merge and the Phase 2 review; this plan's merge and the Phase 2 review |
 | W3 | P3-004 (core). P3-005. P3-010 | step 2 and the Phase 2 review; P3-002 and P3-003; P3-002 and P3-008 |
 | W4 | P3-006. P3-007. #658 (ML-C6) | P3-005; P3-001, P3-004 and P3-005; #651 done or declined |
-| W5 | P3-011. P3-012. P3-M1 (ML-C8a, then ML-C8b) | P3-002 and P3-008; P3-010; P3-004, P3-006 and #658 |
-| W6 | P3-009. P3-016. P3-M2 (ML-C8c) | P3-006; P3-006, P3-007 and P3-008; P3-M1 |
-| W7 | P3-013. P3-014. P3-015 | each its model, P3-006, P3-007 and P3-M2 |
-| W8 | P3-017. ML-C8d (#707) | the three authors; P3-M2 |
+| W5 | P3-011. P3-012. P3-M1 | P3-002 and P3-008; P3-010; P3-006 and #658 |
+| W6 | P3-009. P3-016 | P3-006; P3-006, P3-007 and P3-008 |
+| W7 | P3-013. P3-014. P3-015 | each its model, P3-006, P3-007 and P3-M1 |
+| W8 | P3-017 | the three authors |
 
-Without the library rows, P3-009 would run in W5, the authors in W6, and P3-016 and P3-017 in W7.
-P3-M1 takes P3-009's slot in W5, P3-M2 runs in W6 with P3-009 and P3-016, the authors move to W7
-and P3-017 to W8. ML-C8d blocks no row, so it may run in any free slot after P3-M2. #658 takes W4's
-free slot. If #651's evidence is late, #658 and so P3-M1 wait, and the owner may decline #651.
+Without the library row, P3-009 would run in W5, the authors in W6, and P3-016 and P3-017 in W7.
+P3-M1 takes P3-009's slot in W5, P3-009 runs in W6 with P3-016, the three authors do not fit
+beside them and move to W7, and P3-017 moves to W8. #658 took W4's free slot and merged in #909.
 
 The longest chain of dependencies, read over the Waits-for column, is W0's owner calls (this plan's
-merge or the Phase 2 review), P3-002, P3-005, P3-006, P3-M1 as ML-C8a then ML-C8b, P3-M2 as ML-C8c,
-the authors and P3-017: eight rows on waves W1, W3 to W8, after W0. Six of its merges are the
-owner's, all trust-critical gate PRs: P3-002, P3-005, P3-006, ML-C8a, ML-C8b and ML-C8c. P3-005 also
-waits for P3-003 in W2, and ML-C8a also for #658 in W4. The core chain, #394 and #282's PR (merged),
-#595 steps 1 and 2, P3-004 and P3-007, has two waves of slack: P3-007 ends in W4, and the authors
-start in W7. Its P3-004 also feeds ML-C8a, and by a bare count of rows it ties with P3-002, P3-005
-and P3-006 at three rows before ML-C8a. In the table it has one wave of slack, P3-004 in W3 against
-P3-006 in W4. The chain P3-002, P3-010 and P3-012 ends in W5, so it has one wave. W4 had one free
-slot, since #282's PR left it, and #658 takes it. So no model row moves into W4, and the authors
-still wait for P3-M2.
+merge or the Phase 2 review), P3-002, P3-005, P3-006, P3-M1, the authors and P3-017: six rows on
+waves W1, W3 to W5, W7 and W8, after W0. Four of its merges are the owner's, all trust-critical
+gate PRs: P3-002, P3-005, P3-006 and P3-M1. P3-005 also waits for P3-003 in W2. The core chain,
+#394 and #282's PR (merged), #595 steps 1 and 2, P3-004 and P3-007, has two waves of slack: P3-007
+ends in W4, and the authors start in W7. The chain P3-002, P3-010 and P3-012 ends in W5, so it has
+one wave. W4 had one free slot, since #282's PR left it, and #658 took it. So no model row moves
+into W4, and the authors still wait for P3-M1.
 
 **Paths.** A row writes only its Owns cell, its task file `tasks/<row>-<slug>.md` and its own
 run-log file. It writes a path the owner keeps (`CLAUDE.md`, "What stays with the user") only where
@@ -416,7 +412,7 @@ its cell names it, and then the owner merges. "Shared files" orders a path that 
 | P3-013 to P3-015 | `examples/acme/Plugins/<P>.lean`, `examples/acme/accepted/<P>.json` | `examples/acme/Models/<M>*`, `core/Mitos/Core/` | `examples/acme/Models/`, `examples/acme/models.lock`, `eval/cheats/`, the other plugins |
 | P3-016 | `.github/workflows/nightly.yml`, the differential step of `.github/workflows/ci.yml`, `eval/diff/` | every row | `examples/acme/` |
 | P3-017 | `reports/phase-3-pilot.md` | `ops/runs/`, the run outputs | everything else |
-| P3-M1, P3-M2 | the `touches:` of each ML-C8 issue: #704 and #705 for P3-M1, #706 for P3-M2, and #707 for ML-C8d | `core/lake-manifest.json` | the `must_not_touch:` of each issue |
+| P3-M1 | the judging-directory writer, `runComparator` and the record writer in `gate/MitosGate/Accept.lean`, `AuthorPaths.fixedBinds` in `gate/MitosGate/Sandbox.lean`, new cases in `eval/cheats/`, `examples/acme/accepted/*.json`, the judging-directory text of `docs/process.md` | `core/lake-manifest.json`, `core/lakefile.toml` | `core/`, `.github/`, `gate/MitosGate/Lint.lean` |
 
 **Shared files.** These rules keep parallel rows apart with no change outside `plan/`.
 
@@ -425,20 +421,19 @@ its cell names it, and then the owner merges. "Shared files" orders a path that 
    last rebase, never by hand. A record hashes the plugin, `models.lock`, the plugin-surface
    closure of `core/` (`gate/MitosGate/Accept.lean:299-301`), the two generated Challenges and the
    toolchain (`writeRecord`, `:700-712`). So P3-004 and P3-006 move no record, and P3-002, P3-009,
-   every model row, #282's PR and a toolchain bump move every record.
+   every model row, #282's PR, a toolchain bump and P3-M1 (once, when the record gains the manifest's
+   hash) move every record.
 2. **The models lane.** P3-002 and P3-009 to P3-012 change `models.lock`, as does every model fix.
    They merge one at a time, and the later one rebases and regenerates.
 3. **The core lane.** P3-004 shares `core/` and `statements.lock` with #282's PR (#641) and the
    Mathlib track (#394 as PR #638, #595). One core PR merges at a time. #638 and #641 are open and
    wait for the owner, and the second to merge rebases and regenerates `statements.lock`. #595
    steps 1 and 2 follow them, P3-004 follows step 2, and steps 3 onward come after P3-004.
-   ML-C8a (P3-M1) adds `core/Mitos/Library.lean`, the prelude, so it is a core PR too: it comes
-   after P3-004 in this lane, and #704 proposes that the file needs `spec-approved`.
-4. **The gate lane.** P3-002, P3-005, P3-006, P3-M1, P3-M2 and ML-C8d edit
-   `gate/MitosGate/Accept.lean` in that order. P3-001 edits
+4. **The gate lane.** P3-002, P3-005, P3-006 and P3-M1 edit
+   `gate/MitosGate/Accept.lean` in that order, and P3-M1 edits `gate/MitosGate/Sandbox.lean` after
+   P3-003. P3-001 edits
    `gate/MitosGate/Workflow/LandPins.lean`, which no other row owns. P3-003 and P3-005 add cases
-   to `gate/Main.lean`, beside the `watch` arm that P2-013 added, and ML-C8a (the `libraries`
-   verbs), ML-C8b and ML-C8d edit `gate/Main.lean` after them. The
+   to `gate/Main.lean`, beside the `watch` arm that P2-013 added. The
    open Watch rows that edit `gate/` (P2-016 to P2-022) write `gate/MitosGate/Watch/`
    and `WatchCli.lean` and no `Main.lean` case, and #595 step 6 also
    edits `gate/`. A row that resolves a conflict there lists the
@@ -452,7 +447,7 @@ its cell names it, and then the owner merges. "Shared files" orders a path that 
 7. **Two copies of the go.mod cases and their triage** live from P3-002 to P3-016: the GoMod corpus
    and `eval/diff/`. #694 removes the #328 lines before P3-002 makes the first copy, and P3-016
    deletes the second copy.
-8. **`.github/`, `ops/runs/`, `tasks/`.** Only P3-001, P3-016, ML-C8a and ML-C8d write
+8. **`.github/`, `ops/runs/`, `tasks/`.** Only P3-001 and P3-016 write
    `.github/`. So a new dependency of the runner, or a `run/lakefile.toml` key outside P3-001's
    schema, is the owner's merge. Run-log and task files carry the row id
    (`ops/runs/<UTC date>/<row>-builder-<attempt>.json`).
@@ -463,9 +458,9 @@ its cell names it, and then the owner merges. "Shared files" orders a path that 
 - **B, the owner merges it, and its agent stops at verified and green:** P3-002 (`gate/`,
   `eval/cheats/`, `docs/process.md`, and `models.lock` with `spec-approved`); P3-004 (spec,
   `spec-approved`); P3-009 to P3-012 (`models.lock`, `spec-approved`); P3-003 and P3-005
-  (`gate/`); P3-006 (`gate/`, `eval/cheats/`, `docs/process.md`); P3-M1, P3-M2 and ML-C8d (`gate/`,
-  `eval/cheats/`, and `.github/` in ML-C8a and ML-C8d); P3-001 (`.github/`, `gate/`) and P3-016
-  (`.github/`). P3-M1 is two PRs, ML-C8a and ML-C8b, so that is 15 owner merges, plus #595 step 2 and #658
+  (`gate/`); P3-006 (`gate/`, `eval/cheats/`, `docs/process.md`); P3-M1 (`gate/`,
+  `eval/cheats/`); P3-001 (`.github/`, `gate/`) and P3-016 (`.github/`). That is 12 owner merges,
+  plus #595 step 2 and #658
   (#282's PR, #641, and #394, #638, merged already; #651's guard merged in #769, so it is no merge
   to come). Each needs an
   `opus` verifier at `xhigh` or above.
@@ -481,13 +476,13 @@ Role: PR owner; opus, xhigh for Lean proofs, a spec or a trust path, else sonnet
 Start: worktree at main <sha>, after <the rows it waits for> merged.
 Owns: <Owns cell>, tasks/<row>-<slug>.md, ops/runs/<UTC date>/<row>-builder-<attempt>.json.
 Reads: <Reads cell>. Writes nothing else. Never adds spec-approved.
-Libraries: the owner's rules 1 and 2 and rulings A to E (plan/phase-3.md). Search Init, Std,
-  Mathlib and Batteries (and the vendored L4YAML, in the seam) at the pinned tag before a hand
-  proof. Where a library has the lemma, use it and write no proof of your own (rulings D and E); a
-  hand proof is for where no pinned library has the fact, or the file's layer may not import the
-  library that does, and needs its reason in the task file's library: line. Fill that line, and refactor Lean
-  you touch to the libraries first (#912 lists the gate sites). Never add an import that its
-  file's rule forbids, and never add a library to a pin (a trust change, docs/process.md,
+Libraries: the owner's rules 1 and 2 and rulings A to F (plan/phase-3.md). Search Init, Std,
+  Mathlib, Batteries and CSLib (and the vendored L4YAML, in the seam) at the pinned tag before a
+  hand proof; any file may import them. Where a library has the lemma, use it and write no proof
+  of your own (rulings D and E); a hand proof is for where no pinned library has the fact, and
+  needs its reason in the task file's library: line. Fill that line, and refactor Lean you touch
+  to the libraries first (#912 lists the gate sites). Never add an import of a Mitos root that
+  the import table forbids, and never add a library to a pin (a trust change, docs/process.md,
   Libraries).
 Gate before each push, the lines the change can affect (docs/process.md, "What runs where"):
   lake build && lake exe mitos-gate imports && lake exe mitos-gate lock --check

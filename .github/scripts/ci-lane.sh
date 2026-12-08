@@ -141,7 +141,7 @@ core() {
   step "Nightly baselines select only this repository's main nightly and fail on API errors" .github/scripts/nightly-baseline.test.sh
   step "Gate suite execution records require complete current-tree coverage" python3 -I .github/scripts/gate-tests.test.py
   step "Run-log day files match the base, one record per (task, role, attempt)" runlog
-  step "Import rule (core imports Init, Std, Mitos.*; the spec never imports implementations)" lake exe mitos-gate imports
+  step "Import rule (every layer imports the pinned libraries and its own roots; the spec never imports implementations)" lake exe mitos-gate imports
   step "statements.lock matches the compiled core" lake exe mitos-gate lock --check
   step "Core has no sorry and only standard axioms (sandboxed kernel replay)" bash -c 'cd core && lake check'
   step "Core implementation proves the approved Challenge" bash -c 'cd core && lake comparator --paranoid'

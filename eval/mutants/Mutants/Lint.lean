@@ -14,10 +14,10 @@ inductive Kind where
 def Kind.imports : Kind → List String
   | .impl => MitosGate.Imports.Layer.impl.allowed
   | .proofs => MitosGate.Imports.Layer.proofs.allowed
-  | .refute _ => ["Mitos.Core", "Mitos.Impl"]
+  | .refute _ => MitosGate.Imports.libraryRoots ++ ["Mitos.Core", "Mitos.Impl"]
 
 def Kind.ofPath? (path : String) : Option Kind :=
-  match MitosGate.Imports.layerOf ((System.FilePath.mk "core") / path) path .unreadable with
+  match MitosGate.Imports.layerOf ((System.FilePath.mk "core") / path) with
   | .impl => some .impl
   | .proofs => some .proofs
   | _ => none
@@ -402,7 +402,7 @@ def check (env : Environment) (k : Kind) (file src : String) : IO (List String) 
 
 #guard Kind.impl.imports == MitosGate.Imports.Layer.impl.allowed
 #guard Kind.proofs.imports == MitosGate.Imports.Layer.proofs.allowed
-#guard (Kind.refute []).imports == ["Mitos.Core", "Mitos.Impl"]
+#guard (Kind.refute []).imports == MitosGate.Imports.libraryRoots ++ ["Mitos.Core", "Mitos.Impl"]
 #guard Kind.ofPath? "Mitos/Impl/Resolve.lean" == some .impl
 #guard Kind.ofPath? "Mitos/Proofs/Resolve/Basic.lean" == some .proofs
 #guard (Kind.ofPath? "Challenge/Resolver.lean").isNone
@@ -411,7 +411,7 @@ def check (env : Environment) (k : Kind) (file src : String) : IO (List String) 
 #guard !importOk .impl (some ["Mitos", "Proofs", "Resolve"]) &&
   importOk .proofs (some ["Mitos", "Proofs", "Resolve"])
 #guard !importOk .proofs (some ["MitosGate", "Lint"]) && !importOk .impl (some ["MathlibX"])
-#guard !importOk (.refute []) (some ["Mathlib", "Data", "List", "Defs"]) &&
+#guard importOk (.refute []) (some ["Mathlib", "Data", "List", "Defs"]) &&
   !importOk (.refute []) (some ["Mitos", "Proofs"])
 
 #guard (walk [] [((1, 1), "namespace", .ns (some ["Mitos", "Impl"])), ((2, 1), "def", .decl (some ["f"])),

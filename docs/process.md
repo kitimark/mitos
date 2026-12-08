@@ -153,43 +153,47 @@ enforces it. `main` is protected: changes arrive by pull request with the `gate`
 
 ### Libraries
 
-Proved libraries by default, in every layer, the gate included. The owner, 7 Dec 2026: "I'd like to
-make this mitos project trust the mathlib prove more than we writing the all handwritten prove."
-and "And i'd like to consider to use lib that they already prove for re-using them for prove in
-this project likes mathlib, batteries, cslib, l4yaml and another related prove." Every agent that
-writes Lean uses the definition or the lemma of a pinned proved library, `Init`, `Std`, Mathlib,
-Batteries, or the vendored L4YAML in the seam, wherever the file's layer may import it. It does
-not write that definition or prove that fact again. A library makes a proof shorter, not more
-trusted. Its tactics run while a file elaborates, and the kernel still checks every proof term
-they produce. For the core,
+Any pinned proved library may be imported anywhere: in the core, the gate, plugins, models and
+the rest of the Lean source. The owner, 8 Dec 2026: "I'd not to add the policy to check the
+library check likes this. i'd like to treat we can use any library likes Mathlib, CSLib, Batteries
+and any related libs into everywhere of this mitos source code. i'd not to strict them likes
+this." He had ruled on 7 Dec: "I'd like to make this mitos project trust the mathlib prove more
+than we writing the all handwritten prove." and "And i'd like to consider to use lib that they
+already prove for re-using them for prove in this project likes mathlib, batteries, cslib, l4yaml
+and another related prove." Every agent that writes Lean uses the definition or the lemma of a
+pinned proved library, `Init`, `Std`, Batteries, Mathlib, CSLib, or the vendored L4YAML in the
+seam. It does not write that definition or prove that fact again. A library makes a proof shorter,
+not more trusted. Its tactics run while a file elaborates, and the kernel still checks every proof
+term they produce. For the core,
 `cd core && lake check` and `lake comparator --paranoid` replay those proofs as before. A library
 lemma used in the core must rest only on the axioms that `core/comparator.json` permits
 (`propext`, `Quot.sound`, `Classical.choice`), so a lemma that needs `native_decide` is not used
 there.
 
-- **Hand proofs need a reason.** Prove a fact by hand only when no pinned library states it, or
-  when the file's layer may not import the library that does. The task file's `library:` line
-  gives the reason (see Refactor first for the line and its check).
+- **Hand proofs need a reason.** Prove a fact by hand only when no pinned library states it. The
+  task file's `library:` line gives the reason (see Refactor first for the line and its check).
 - **What a file may import** under `core/`, `gate/` and `gate-test/` is the table in
   `gate/MitosGate/Imports.lean`, and `lake exe mitos-gate imports` checks every Lean file there
-  against it. Run `lake exe mitos-gate imports --policy` to see the table. Prose names the table without restating it. The default is open: a layer takes
-  the libraries unless the table closes it, with the reason beside it. The rows of #595 open each
-  layer that is closed today with no written reason, or write its reason.
+  against it. Run `lake exe mitos-gate imports --policy` to see the table. Prose names the table
+  without restating it. Every layer takes every root of `libraryRoots`
+  (`Imports.libraries_everywhere`), and a judged plugin or model takes the same list at gate 1.
+  The table adds the project roots each layer may import (`Mitos.*`, `MitosGate`, `Models`, the
+  vendored L4YAML) and its `Lean` modules.
 - **A pin move changes the judge.** The gate links the libraries it imports, Mathlib since #909.
   A PR that moves `lean-toolchain`, `core/lakefile.toml`, or the root or core
   `lake-manifest.json` needs `spec-approved`. As on any PR, the cheat corpus
   must reject every case at the gate its `expect` names.
-- **A new library is a trust change.** Adding a library, such as CSLib, or more of upstream
-  L4YAML, is an owner-merged PR. A new `[[require]]` goes in `core/lakefile.toml` and changes
-  both `lake-manifest.json` files, so it needs `spec-approved`, as the pin-move bullet says. It
-  also adds a root to `packageRoots` in `gate/MitosGate/Imports.lean`. By the table's rule that
-  lets every open layer import it, and the gate links what it imports. A vendored addition changes
-  `gate/vendor/` and its `MANIFEST`. `.github/scripts/vendor-provenance.sh` checks the L4YAML vendor
-  only, so a new vendored library needs its own provenance check. The PR that adds a library also
-  updates every list of pinned libraries: the Libraries opening here, plan ruling E, the Phase 3
-  brief template (`plan/phase-3.md`), the `README.md` status line and both `design-red-flags.md`
-  copies. Until such a PR merges,
-  a brief uses no lemma from that library.
+- **A new library is a trust change.** Adding a library, or more of upstream L4YAML, is an
+  owner-merged PR. A new `[[require]]` goes in `core/lakefile.toml` and changes every
+  workspace's `lake-manifest.json`, the root and core ones included, so it needs `spec-approved`,
+  as the pin-move bullet says. It also adds a root to `libraryRoots` in
+  `gate/MitosGate/Imports.lean`, so every layer may import it, and the gate links what it imports.
+  A vendored addition changes `gate/vendor/` and its `MANIFEST`.
+  `.github/scripts/vendor-provenance.sh` checks the L4YAML vendor only, so a new vendored library
+  needs its own provenance check. The PR that adds a library also updates every list of pinned
+  libraries: the Libraries opening here, plan ruling E, the Phase 3 brief template
+  (`plan/phase-3.md`), the `README.md` status line and both `design-red-flags.md` copies. Until
+  such a PR merges, a brief uses no lemma from that library.
 - **Refactor first.** When a task touches Lean source where a library has the definition or the
   theorem, the refactor to the library is its own PR, and it lands before the task's new code and
   proofs. The Architect lists those sites in the task file's `library:` field at plan time, with
@@ -199,25 +203,25 @@ there.
   whose `touches:` field names a `.lean` path and whose Design block has no filled `library:`
   line, unless it says `Design: n/a (<reason>)`. Reviewers check the field against the diff
   (`.claude/skills/kitimark-mode/SKILL.md`, Rounds). No check decides "the library has this".
-- **Narrowest module.** Import the module that declares the name, or the narrowest one the file's
-  layer may import that reaches it, not a parent such as `Mathlib`. An import brings its whole
-  import closure into the build, for the file and for every file that imports it, and
-  `import Mathlib` brings all of Mathlib.
+- **Narrowest module.** Import the module that declares the name, or the narrowest one that
+  reaches it, not a parent such as `Mathlib`. An import brings its whole import closure into the
+  build, for the file and for every file that imports it, and `import Mathlib` brings all of
+  Mathlib.
 - **Own definition plus bridge.** Keep a hand-written definition only when the library's does not
-  reduce under `decide +kernel` where a fixture needs it, or when the file's layer may not import
-  the library. State its meaning against the library's with a bridge theorem in a file that may
-  import the library. `MitosGate.RunLog.appendOnly_iff_subperm` relates the executable
+  reduce under `decide +kernel` where a fixture needs it. State its meaning against the library's
+  with a bridge theorem. `MitosGate.RunLog.appendOnly_iff_subperm` relates the executable
   check to the pinned list relation.
   `MitosGate.Base.Text.isPrefix_iff` shows the same pattern against Lean core instead: it states
-  `isPrefix` as `List.IsPrefix`, which is in `Init`, in the Base layer that the table closes to
-  the libraries. The refactor list #912 may replace either example, and the PR that does updates
-  this bullet.
-- **One pin.** Mathlib's rev is set once, in `core/lakefile.toml`. Every other workspace reaches
-  Mathlib and Batteries through a path requirement on `mitos-core`, directly or through
+  `isPrefix` as `List.IsPrefix`, which is in `Init`. The refactor list #912 may replace either
+  example, and the PR that does updates this bullet.
+- **One pin.** Mathlib's and CSLib's revs are set once, in `core/lakefile.toml`. Every other
+  workspace reaches the libraries through a path requirement on `mitos-core`, directly or through
   `examples/acme`, and all of them share `core/.lake/packages`.
-- **Plugins and models** stay package-free until the rows of ML-C8 (#704 to #707) land, and until
-  then gate 1 parses them with `Init` and `Std` alone. Those rows open them to the libraries
-  through one prelude module (#661).
+- **Judged plugins and models** may import the libraries like any other file. Gate 1 still parses
+  them with the toolchain's `Init` and `Std` syntax and runs all its other rules, so a judged file
+  uses a library's definitions and lemmas but writes none of its notation or tactics. The judging
+  directory holds no packages yet (`judgeManifest`), so a judged file, or a plugin-surface file,
+  that imports a library fails gate 2 until #919 gives that directory the pinned packages.
 
 ## 3. How to verify
 
@@ -325,18 +329,19 @@ fails `gate`.
 
 | Gate | What it checks | Implemented by |
 |---|---|---|
-| 0 provenance | toolchain pin matches; the plugin name is a plain identifier and the model a dotted one in `Models` (`Models.X.model`); the Mitos `lean-toolchain`, the import closure of `core/Mitos/Core.lean` among the `.lean` files under `core/Mitos/` (a module in that closure that imports anything outside `Init`, `Std` and `Mitos.Core` is rejected), every file under `Models/`, the lock and the plugin source are read once into `Inputs`. The lock must list every file and its matching hash exactly once. A malformed line or an absent file fails the check. Model files must be regular UTF-8 files, and the walk refuses symlinks, including at `Models` itself. A `.lean` file below a `Corpus/` directory inside a model is rejected. Only Lean modules go to lint, layout and the judging directory. Corpus data stays in `Inputs.models.data`; the judging directory and the record use these captured inputs; lint's sysroot discovery can still consult the working directory's `lean-toolchain` instead of the captured pin (#70, note 7); fresh judging directory with no `.lake` | `gate/MitosGate/Accept.lean` |
-| 1 lint | the plugin parses with the toolchain's own `Init`/`Std` syntax, and its tokens (as Lean's parser produces them) include no `sorry`, `axiom`, `partial`, `unsafe`, `implemented_by`, `extern`, `csimp`, `native_decide`, `include_str`, notation, macros, instances, `#eval`, `debug.*` options, or imports outside `Init`/`Std`/`Mitos.Core`/`Models`. Identifiers are matched by name, so `«sorry»` counts as `sorry`. Imports are checked on the parsed module name, component by component: each component must be made of identifier characters only (no `.`, space or empty component, though a keyword such as `«import»` passes), so `Models.«..».Mitos.Impl` is rejected (`eval/cheats/plugin_dotdot_import`, `model_dotdot_import`), and the name must start with the components of an allowed root. The header may not be `module` or `prelude`, and an import may not be `public`, `meta` or `all`. No plugin or model needs them, and without `module` the last three do not parse anyway. Every model in the workspace passes the same rules, since a plugin may use what a model defines (`eval/cheats/model_implemented_by`). On top, a model may contain only allowlisted commands, so it declares no syntax by construction and `Init`/`Std` syntax is all the plugin's syntax. The allowed top-level commands are a module doc, `namespace`, `section` with or without a name (but not `public`, `noncomputable`, `meta` or `@[expose]`), `end`, `open`, and declarations. The allowed declarations are `def`, `theorem`, `abbrev`, `example`, `structure` and `inductive`, with no modifier but a doc comment and attributes. The only allowed attribute is `simp`, wherever it appears. `instance`, `class`, `axiom` and `opaque` are left out because they change instance search or add unproved constants. `private`, `protected`, `noncomputable`, `unsafe`, `partial`, `nonrec` and `meta` are left out because a reviewed model needs none of them. `deriving` and computed fields are left out because they generate instances or replace compiled code. Every other attribute is left out because attributes are how a `def` becomes a parser, macro, elaborator or compiler override. `set_option`, `variable`, `attribute`, `mutual`, `… in` and `#`-commands are left out too. Any other command is a violation, reported with its file, line and kind. The lint does not also compare the parser's token table before and after the model, because the lint parses without elaborating, so the table never changes during the run. A real before-and-after comparison would have to elaborate the model or load its compiled `.olean`, which runs the model's code. That check would cost more than the allowlist, and it would be less robust. The parse also never turns on the scoped notation an `open` would activate, so after `open Int` the lint reads `-[1+1]` differently from Lean. On Lean v4.36.0 no `Init`/`Std` scoped token can start a string or comment, so this hides nothing and can only cause false rejections. That was checked on v4.36.0 and must be rechecked on each toolchain bump. `Lint.runsInTerm`, `Lint.runsAsCommand` and `Lint.runsAsAttribute` are the syntax found so far whose elaborators evaluate a user term or a user-registered declaration, not a closed set. A missed or new attribute still passes; the allowlist that fails closed is #461. On Lean v4.36.0 (commit 611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9) the passes read `elabEvalCore`, `evalTerm`, `evalExpr`, `evalExpr'`, `evalConst` and `evalConstCheck` of a registered declaration, every `mkElabAttribute`, every `*_parser` attribute, including the builtin ones, `run_parser_attribute_hooks`, `run_builtin_parser_attribute_hooks`, `autoParam`, and the delaborator attributes `app_unexpander`, `app_delab`, `delab` and `builtin_delab`. Tactic-configuration evaluators such as `simp` and `grind` evaluate configuration values and are not in these lists. Recheck on each toolchain bump. A file where Lean's parser stops early, as at a mid-file `import`, is rejected, so nothing after the stop goes unchecked. `lake exe mitos-lint-test` checks each allowed and rejected kind, for models and for plugin imports | `gate/MitosGate/Lint.lean`, `gate/LintTest.lean` |
+| 0 provenance | toolchain pin matches; the plugin name is a plain identifier and the model a dotted one in `Models` (`Models.X.model`); the Mitos `lean-toolchain`, the import closure of `core/Mitos/Core.lean` among the `.lean` files under `core/Mitos/` (a module in that closure that imports anything outside the pinned libraries and `Mitos.Core` is rejected), every file under `Models/`, the lock and the plugin source are read once into `Inputs`. The lock must list every file and its matching hash exactly once. A malformed line or an absent file fails the check. Model files must be regular UTF-8 files, and the walk refuses symlinks, including at `Models` itself. A `.lean` file below a `Corpus/` directory inside a model is rejected. Only Lean modules go to lint, layout and the judging directory. Corpus data stays in `Inputs.models.data`; the judging directory and the record use these captured inputs; lint's sysroot discovery can still consult the working directory's `lean-toolchain` instead of the captured pin (#70, note 7); fresh judging directory with no `.lake` | `gate/MitosGate/Accept.lean` |
+| 1 lint | the plugin parses with the toolchain's own `Init`/`Std` syntax, and its tokens (as Lean's parser produces them) include no `sorry`, `axiom`, `partial`, `unsafe`, `implemented_by`, `extern`, `csimp`, `native_decide`, `include_str`, notation, macros, instances, `#eval`, `debug.*` options, or imports outside the pinned libraries (`Init`, `Std`, Batteries, Mathlib, CSLib), `Mitos.Core` and `Models`. Identifiers are matched by name, so `«sorry»` counts as `sorry`. Imports are checked on the parsed module name, component by component: each component must be made of identifier characters only (no `.`, space or empty component, though a keyword such as `«import»` passes), so `Models.«..».Mitos.Impl` is rejected (`eval/cheats/plugin_dotdot_import`, `model_dotdot_import`), and the name must start with the components of an allowed root. The header may not be `module` or `prelude`, and an import may not be `public`, `meta` or `all`. No plugin or model needs them, and without `module` the last three do not parse anyway. Every model in the workspace passes the same rules, since a plugin may use what a model defines (`eval/cheats/model_implemented_by`). On top, a model may contain only allowlisted commands, so it declares no syntax by construction and `Init`/`Std` syntax is all the plugin's syntax. The allowed top-level commands are a module doc, `namespace`, `section` with or without a name (but not `public`, `noncomputable`, `meta` or `@[expose]`), `end`, `open`, and declarations. The allowed declarations are `def`, `theorem`, `abbrev`, `example`, `structure` and `inductive`, with no modifier but a doc comment and attributes. The only allowed attribute is `simp`, wherever it appears. `instance`, `class`, `axiom` and `opaque` are left out because they change instance search or add unproved constants. `private`, `protected`, `noncomputable`, `unsafe`, `partial`, `nonrec` and `meta` are left out because a reviewed model needs none of them. `deriving` and computed fields are left out because they generate instances or replace compiled code. Every other attribute is left out because attributes are how a `def` becomes a parser, macro, elaborator or compiler override. `set_option`, `variable`, `attribute`, `mutual`, `… in` and `#`-commands are left out too. Any other command is a violation, reported with its file, line and kind. The lint does not also compare the parser's token table before and after the model, because the lint parses without elaborating, so the table never changes during the run. A real before-and-after comparison would have to elaborate the model or load its compiled `.olean`, which runs the model's code. That check would cost more than the allowlist, and it would be less robust. The parse also never turns on the scoped notation an `open` would activate, so after `open Int` the lint reads `-[1+1]` differently from Lean. On Lean v4.36.0 no `Init`/`Std` scoped token can start a string or comment, so this hides nothing and can only cause false rejections. That was checked on v4.36.0 and must be rechecked on each toolchain bump. `Lint.runsInTerm`, `Lint.runsAsCommand` and `Lint.runsAsAttribute` are the syntax found so far whose elaborators evaluate a user term or a user-registered declaration, not a closed set. A missed or new attribute still passes; the allowlist that fails closed is #461. On Lean v4.36.0 (commit 611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9) the passes read `elabEvalCore`, `evalTerm`, `evalExpr`, `evalExpr'`, `evalConst` and `evalConstCheck` of a registered declaration, every `mkElabAttribute`, every `*_parser` attribute, including the builtin ones, `run_parser_attribute_hooks`, `run_builtin_parser_attribute_hooks`, `autoParam`, and the delaborator attributes `app_unexpander`, `app_delab`, `delab` and `builtin_delab`. Tactic-configuration evaluators such as `simp` and `grind` evaluate configuration values and are not in these lists. Recheck on each toolchain bump. A file where Lean's parser stops early, as at a mid-file `import`, is rejected, so nothing after the stop goes unchecked. `lake exe mitos-lint-test` checks each allowed and rejected kind, for models and for plugin imports | `gate/MitosGate/Lint.lean`, `gate/LintTest.lean` |
 | 2 sandbox | the plugin is built inside bubblewrap; it can write only to the judging project's `.lake`. A plugin comparator run that gives no judgment, such as a build error or a `lake` that does not start, fails here; the model's run (gate 6) fails at gate 6 | `lake comparator` |
 | 3 statements | the plugin's theorems and its extractor definition match the generated Challenge, compared as kernel terms | `lake comparator` |
 | 4 axioms | only `propext`, `Quot.sound`, `Classical.choice` | `lake comparator` |
 | 5 kernels | with `--paranoid`: lean4lean, nanoda, con-leche, con-ron and the paranoid Lean kernel also accept | `lake comparator --paranoid` |
-| 6 model adequacy | the reviewed examples are in their own module, which imports only `Mitos.Core` and which only the adequacy module imports; the adequacy module imports the model and the examples and proves `Mitos.Model.Adequate`. Judged like gates 2–5 in the same judging directory, before the plugin is built; the plugin's run leaves every build output of gate 6's runs unchanged | `gate/MitosGate/Accept.lean`, `lake comparator` |
+| 6 model adequacy | the reviewed examples are in their own module, which imports only `Mitos.Core` and the pinned libraries and which only the adequacy module imports; the adequacy module imports the model and the examples and proves `Mitos.Model.Adequate`. Judged like gates 2–5 in the same judging directory, before the plugin is built; the plugin's run leaves every build output of gate 6's runs unchanged | `gate/MitosGate/Accept.lean`, `lake comparator` |
 
 The Challenge module is generated by the gate from Mitos-owned obligations
 (`Mitos.Anchored`, `Mitos.SoundWrt`, `Mitos.CompleteWrt`); the agent never writes it. The
 judging directory is self-contained: the plugin surface, that same import closure, is copied in as source, because the sandbox
-can only read the project and write to its `.lake`. A plugin that imports `Mitos.Core.Spec` does not build there (`eval/cheats/plugin_imports_resolver_spec`).
+can only read the project and write to its `.lake`. It holds no packages yet, so a plugin, a model or a plugin-surface file that
+imports a library fails gate 2 there until #919 lands (Libraries). A plugin that imports `Mitos.Core.Spec` does not build there (`eval/cheats/plugin_imports_resolver_spec`).
 With `--record`, the run writes `accepted/<plugin>.json` after the gates pass. It flushes
 `accepted/.<plugin>.json.<pid>.tmp` and renames that file over the previous record, so a reader
 sees the old record or the new one. A failed flush or a failed rename fails the record step,
@@ -398,7 +403,7 @@ headers of gate 0's copy of the models with Lean's own parser and checks that:
   `Models.«..».Mitos.Impl.Resolve` reaches a file outside the locked models, and one such as
   `Models.«X/Examples»` could name the examples module's file under another name
   (`model_dotdot_import`, which gate 6 now rejects without lint);
-- the examples module imports only `Mitos.Core` (and Lean's `Init`), so no golden fact is built with
+- the examples module imports only `Mitos.Core` and the pinned libraries, so no golden fact is built with
   a model definition (`golden_circular_provides`, `golden_circular_devscope`,
   `golden_shared_helper`);
 - no model module but the adequacy module imports the examples module, so the model cannot use a

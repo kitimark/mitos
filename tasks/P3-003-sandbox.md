@@ -48,7 +48,7 @@ The configuration and refusal subset runs locally and in CI.
 revisit_when: re-check after P3-005 merges (the worker protocol: pipes, the per-file `--seconds`,
 the stdout cap) and after P3-006 merges (gate 7 starts the worker's `bwrap` inside the author
 policy). Re-check the limit numbers after the first CI run of `sandbox-test.sh`, after the first
-author run of P3-013, and after ML-C8a (#704) merges, because the `.olean` maps of Mathlib count
+author run of P3-013, and after P3-M1 (#919) merges, because the `.olean` maps of Mathlib count
 toward the address space.
 
 modules: one topic per file. Line counts are the sketch's, before the grafts.
