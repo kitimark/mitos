@@ -482,6 +482,13 @@ if grep -Eq '/issues/586|/actions/(artifacts|variables)|/statuses| --method | -X
 else
   pass "state hook has neither an old reader nor a writer"
 fi
+jq '.[0].labels=[{"name":"needs-rebase"}]' "$work/open.json" >"$work/open.new"
+mv "$work/open.new" "$work/open.json"
+run ok
+expect "a needs-rebase label leaves GitHub's mergeable state as the conflict" "conflict=behind"
+reject "a needs-rebase label is not a conflict state" "conflict=needs-rebase"
+jq '.[0].labels=[]' "$work/open.json" >"$work/open.new"
+mv "$work/open.new" "$work/open.json"
 FAKE_FAIL='checks files thread pull-45' run ok
 expect "failed details are unknown, not green or clear" "gate=? owner-unanswered=? user-kept=? conflict=unreadable"
 jq '.head.sha = ("a" * 40)' "$work/pull-45.json" >"$work/pull.new"
