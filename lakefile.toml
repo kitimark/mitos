@@ -1,5 +1,7 @@
 name = "mitos"
 defaultTargets = ["mitos-gate"]
+# Mitos files are not on the module system yet; migrating is a separate owner decision.
+allowNonModules = true
 testDriver = "«mitos-test»"
 packagesDir = "core/.lake/packages"
 

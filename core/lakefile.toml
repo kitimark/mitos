@@ -1,5 +1,7 @@
 name = "mitos-core"
 defaultTargets = ["MitosCore", "MitosImpl"]
+# Mitos files are not on the module system yet; migrating is a separate owner decision.
+allowNonModules = true
 
 [[require]]
 name = "mathlib"
