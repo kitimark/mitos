@@ -16,7 +16,7 @@ architect reads its Plan-time designs and Needs you bullets (the table under the
   first, then a PR owner's own bounded waits, then a watcher agent only for what the monitor
   cannot see. Long waits on GitHub state go to the root's `Monitor` running
   `.claude/scripts/watch-github.sh <state-dir>`, and no agent runs for them. Such waits include a
-  label, merge or comment from the user, an updater run, or a bot's check finishing. One monitor
+  label, merge or comment from the user, or a bot's check finishing. One monitor
   covers every open PR. While nothing changes, the script prints nothing, so it costs no tokens.
   Every 60 s the script reads REST and prints one line for each change of these kinds:
   - A merge or close.
@@ -237,8 +237,16 @@ an agent lists go in its report to the root, not in a post. The routes are in **
   `pr-state.sh` displays GitHub status for up to 30 rows, says when more PRs are open, and does not decide eligibility or order.
   Use `.claude/scripts/land.sh queue` to inspect the visible order of Land requests. The owner
   can request landing on GitHub with plain `/land`. Never post that command on the owner's
-  behalf. When the head moves or a check changes, update the catch-up with the new
-  head and the condition the owner needs to inspect.
+  behalf. Land replays a PR that is behind `main` itself (`references/pr-owner.md`, PR owners
+  carry their PR, step 1), so a behind PR needs no rebase before its catch-up. A conflict stops
+  Land before it pushes. The monitor prints the owner's `/land` and, when Land merges, the merge,
+  but no line for a stopped run, and Land's report comment has not reached a PR so far (#917). So
+  for each `/land` line that no merge line has followed, the root reads that PR's latest
+  `Land PR <n>` run of `land-command.yml` over REST at each re-arm of its monitor, until the run
+  completes. A run whose job log says `local Git rebase failed` stopped on a conflict, and the PR
+  goes to a PR owner, who rebases by hand. Any other stop goes in the PR's catch-up. When the
+  head moves or a check changes, update the catch-up with the new head and the condition the
+  owner needs to inspect.
 - A PR that merged without its `/no-comments` pass gets the pass over
   what it merged. That is the diff from the `main` commit it landed on to its last merged commit.
   A follow-up PR carries the edits that the pass accepts. The root finds such PRs by reading their

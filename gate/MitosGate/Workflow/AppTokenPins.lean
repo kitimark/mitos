@@ -82,70 +82,32 @@ private def workflowShape (d : Doc) : Bool :=
 private def workflowAuthority (d : Doc) : Bool :=
   (d.leaves.filter mintLeaf).all (mintAuthority d)
 
-private def updaterPermissionInputs : Node := .map [
-  ("app-id", .text "${{ vars.PR_UPDATER_APP_ID }}"),
-  ("private-key", .text "${{ secrets.PR_UPDATER_APP_KEY }}"),
-  ("permission-contents", .text "write"),
-  ("permission-pull-requests", .text "write"),
-  ("permission-workflows", .text "write")]
-
-private def configured : Node := .text "steps.cfg.outputs.ok == 'true'"
-
-private def updaterRoot : Node := .map [
-  ("name", .text "Keep PR branches up to date"),
-  ("on", .map [("workflow_dispatch", .map [("inputs", .map [("pr", .map [
-    ("description", .text "Number of the one pull request to rebase onto main"),
-    ("required", .text "true"), ("type", .text "string")])])])]),
-  ("permissions", .map [("contents", .text "read")]),
-  ("concurrency", .map [("group", .text "update-prs"), ("cancel-in-progress", .text "false")]),
-  ("jobs", .map [("rebase", .map [("runs-on", .text "ubuntu-24.04"),
-    ("environment", .text "trusted"), ("steps", .seq [
-      .map [("name", .text "Check the updater app is configured"), ("id", .text "cfg"),
-        ("env", .map [("APP_ID", .text "${{ vars.PR_UPDATER_APP_ID }}"),
-          ("APP_KEY", .text "${{ secrets.PR_UPDATER_APP_KEY }}")]),
-        ("run", .text "if [ -z \"$APP_ID\" ] || [ -z \"$APP_KEY\" ]; then\n  echo \"::warning::PR_UPDATER_APP_ID (variable) or PR_UPDATER_APP_KEY (secret of the trusted environment) is not set; PR branches were not updated.\"\n  echo \"ok=false\" >> \"$GITHUB_OUTPUT\"\nelse\n  echo \"ok=true\" >> \"$GITHUB_OUTPUT\"\nfi\n")],
-      .map [("name", .text "Mint a short-lived app token"), ("id", .text "app"),
-        ("if", configured),
-        ("uses", .text "actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510"),
-        ("with", updaterPermissionInputs)],
-      .map [("uses", .text "actions/checkout@11d5960a326750d5838078e36cf38b85af677262"),
-        ("if", configured), ("with", .map [("fetch-depth", .text "0"),
-          ("token", .text "${{ steps.app.outputs.token }}")])],
-      .map [("name", .text "Rebase the named PR onto main"), ("if", configured),
-        ("env", .map [("GH_TOKEN", .text "${{ steps.app.outputs.token }}"),
-          ("PR_NUMBER", .text "${{ inputs.pr }}")]),
-        ("run", .text ".github/scripts/rebase-prs.sh")]])])])]
-
-private def updaterAuthority (d : Doc) : Bool := same d.root updaterRoot
-
-def holds (updater : Doc) (unprivileged : List Doc) : Prop :=
-  let allWorkflows := [updater] ++ unprivileged
+def holds (land : Doc) (unprivileged : List Doc) : Prop :=
+  let allWorkflows := land :: unprivileged
   mintCount allWorkflows ≠ 0 ∧ allWorkflows.all workflowShape = true ∧
-    allWorkflows.all workflowAuthority = true ∧ updaterAuthority updater = true ∧
-    mintCount unprivileged = 0
+    allWorkflows.all workflowAuthority = true ∧ mintCount unprivileged = 0
 
-def check (updater : Doc) (unprivileged : List Doc) : Except String Unit :=
-  let allWorkflows := [updater] ++ unprivileged
+def check (land : Doc) (unprivileged : List Doc) : Except String Unit :=
+  let allWorkflows := land :: unprivileged
   if mintCount allWorkflows = 0 then .error "mint.missing"
   else if !allWorkflows.all workflowShape then .error "mint.shape"
   else if !allWorkflows.all workflowAuthority then .error "mint.authority"
-  else if !updaterAuthority updater then .error "mint.updater"
   else if mintCount unprivileged ≠ 0 then .error "mint.inventory"
   else .ok ()
 
-theorem check_sound (h : check updater unprivileged = .ok ()) :
-    holds updater unprivileged := by
+theorem check_sound (h : check land unprivileged = .ok ()) :
+    holds land unprivileged := by
   unfold check at h
   dsimp only at h
   repeat' split at h <;> simp_all [holds]
 
-theorem check_has_mint (h : check updater unprivileged = .ok ()) :
-    0 < mintCount ([updater] ++ unprivileged) :=
+theorem check_has_mint (h : check land unprivileged = .ok ()) :
+    0 < mintCount (land :: unprivileged) :=
   Nat.pos_of_ne_zero (check_sound h).1
 
 theorem check_no_unprivileged_mint
-    (h : check updater unprivileged = .ok ()) :
-    mintCount unprivileged = 0 := (check_sound h).2.2.2.2
+    (h : check land unprivileged = .ok ()) :
+    mintCount unprivileged = 0 := (check_sound h).2.2.2
 
 example : immutableAction action
     "actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510" = true := by
@@ -161,54 +123,25 @@ example : permissionPath ⟨[.key "with", .key "permission-administration"], .te
 example : permissionPath ⟨[.key "with", .key "permission-administration"], .text "write"⟩ = false := by
   decide +kernel
 
-private def updaterFixture : Doc :=
-  ⟨updaterRoot, by decide +kernel⟩
+private def mintFixture : Doc :=
+  ⟨.map [("jobs", .map [("read", .map [("environment", .text "trusted"), ("steps", .seq [
+    .map [("uses", .text "actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510"),
+      ("with", .map [("permission-contents", .text "read")])]])])])], by decide +kernel⟩
 
 private def emptyFixture : Doc :=
   ⟨.map [("jobs", .map [("check", .map [("steps", .seq [])])])], by decide +kernel⟩
 
 private def fixtureRefusal? (unprivileged : List Doc) : Option String :=
-  match check updaterFixture unprivileged with
+  match check mintFixture unprivileged with
   | .ok () => none
   | .error reason => some reason
 
 example : fixtureRefusal? [] = none := by decide +kernel
-example : fixtureRefusal? [updaterFixture] = some "mint.inventory" := by decide +kernel
+example : fixtureRefusal? [emptyFixture] = none := by decide +kernel
+example : fixtureRefusal? [mintFixture] = some "mint.inventory" := by decide +kernel
 
 example : (match check emptyFixture [] with
     | .error reason => some reason | .ok () => none) = some "mint.missing" := by
   decide +kernel
-
-private def extraReferenceRefusal? (value : String) : Option String :=
-  let root := match updaterRoot with
-    | .map entries => .map (("env", .map [("EXTRA", .text value)]) :: entries)
-    | n => n
-  match Doc.ofNode root with
-  | .error _ => some "reader"
-  | .ok d => match check d [] with
-    | .ok () => none
-    | .error reason => some reason
-
-private def pushTriggerRefusal? : Option String :=
-  let push : String × Node := ("push", .map [("branches", .seq [.text "main"])])
-  let root := match updaterRoot with
-    | .map entries => .map (entries.map fun (key, node) => match key, node with
-      | "on", .map triggers => (key, .map (push :: triggers))
-      | _, _ => (key, node))
-    | n => n
-  match Doc.ofNode root with
-  | .error _ => some "reader"
-  | .ok d => match check d [] with
-    | .ok () => none
-    | .error reason => some reason
-
-example : pushTriggerRefusal? = some "mint.updater" := by decide +kernel
-
-example : extraReferenceRefusal? "${{ steps['app']['outputs']['token'] }}" =
-    some "mint.updater" := by decide +kernel
-example : extraReferenceRefusal? "${{ toJSON(steps) }}" =
-    some "mint.updater" := by decide +kernel
-example : extraReferenceRefusal? "${{ StEpS['app'].outputs.token }}" =
-    some "mint.updater" := by decide +kernel
 
 end MitosGate.Workflow.AppTokenPins

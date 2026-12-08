@@ -22,18 +22,17 @@ the root resumes that same owner the same way.
 1. Branch from the latest `main`. Give each PR one concern: one task, or a few tightly coupled
    ones. A fix the task does not need goes in its own PR. So does a security fix found while
    reviewing a feature, when it does not depend on the feature's code. Keep the branch current by
-   rebasing onto `main`, not by merging `main` in. A move of `main` rebases no PR (#596).
-   `.github/workflows/update-prs.yml` rebases one PR per run, when an agent asks for it with
-   `gh api -X POST repos/{owner}/{repo}/actions/workflows/update-prs.yml/dispatches -f ref=main
-   -f 'inputs[pr]=<n>'`. Ask only for the PR that lands next, in this order: the dispatch, a green
-   `gate` at the new head, then the merge. For a PR the user keeps, the user merges manually in GitHub. Ask for one
-   PR at a time, because the workflow keeps one waiting run and a later request cancels it. The run
-   fails and says why when it does not leave the PR current. It refuses a draft, a fork, a PR in a
-   stack or on another base, and the `no-auto-rebase` label. It sets a `needs-rebase` label when
-   the rebase conflicts. A PR with that label gets a PR owner, who rebases, resolves, reruns the
-   checks and force-pushes with a lease. An outside agent's PR goes back to that agent instead
-   (see Outside branches). A PR in a GitHub stack never gets that
-   label, and it is rebased only with its whole stack (see `references/stacks.md`, **Stacks**).
+   rebasing onto `main`, not by merging `main` in. A move of `main` rebases no PR (#596), and no
+   agent rebases a PR only so that it can land. When the owner types `/land` on a PR that is
+   behind `main`, Land (`.github/workflows/land-command.yml`) replays it: it rebases the PR onto
+   `main`, pushes the replay with a lease pinned to the head the owner commanded, waits for a
+   fresh green `gate` at the replayed head, and merges that exact head. A conflict stops Land
+   before it pushes: the run fails with `local Git rebase failed`, and the branch stays as it was.
+   The PR then gets a PR owner (see `references/root.md`, Catching the user up), who rebases by
+   hand, resolves, reruns the checks and force-pushes with a lease. An outside agent's PR goes
+   back to that agent instead (see Outside branches). Land replays no fork's PR, and a PR in a
+   GitHub stack is rebased only with its whole stack, never by Land (see `references/stacks.md`,
+   **Stacks**).
 2. Before pushing, run locally every check in the `docs/process.md` check matrix that the change
    can affect. For Lean work, that includes `cd core && lake check` and
    `lake comparator --paranoid`.
@@ -98,6 +97,6 @@ the root resumes that same owner the same way.
   each resolved file in its report and confirms that every check either side added survives the
   resolution. A check that a resolution drops is a blocking finding (see Rounds).
 - **Outside branches.** Claude never pushes onto an outside agent's branch. Only the outside
-  agent and the updater push there. A round, a rebase or a fix on an outside PR goes to its
-  outside agent, and starting that agent stays with the user (see Outside the repo). Claude work
-  on that task goes in a new PR that the `claude` app opens.
+  agent and Land, on the owner's `/land`, push there. A round, a rebase or a fix on an outside
+  PR goes to its outside agent, and starting that agent stays with the user (see Outside the
+  repo). Claude work on that task goes in a new PR that the `claude` app opens.

@@ -42,9 +42,9 @@ those additions, and the change's `git patch-id --verbatim` stays the same. Repl
 bot rebases of #61 to #86, it stayed the same on 19 of 19; with one shared day file it changed on
 all 19, because each record added on `main` moved the context lines of the PR's own line. Two PRs
 that record one attempt on one day write one path: git keeps one file when the texts are equal,
-and stops the rebase on a conflict when they differ, so the PR updater labels the PR
-`needs-rebase` instead of keeping two records. One attempt on two days is two paths, which git
-does not see; the check below fails it.
+and stops the rebase on a conflict when they differ, so Land stops before it pushes and the PR's
+owner rebases by hand instead of keeping two records. One attempt on two days is two paths, which
+git does not see; the check below fails it.
 
 ## Day files
 

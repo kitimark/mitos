@@ -153,4 +153,4 @@ mutate key-after-unpack "$act" $'    - name: Drop restored cheat and mutant logs
 mutate lane-from-cache "$wf" '          tree: artifact' '          tree: cache'
 mutate retired-input .github/workflows/nightly.yml '          tree: none' '          cache: "false"'
 mutate ci-follows-land "$wf" $'  workflow_dispatch:\n' $'  workflow_dispatch:\n  workflow_run:\n    workflows: [Land]\n    types: [completed]\n'
-mutate second-land-follower .github/workflows/update-prs.yml 'on:' $'on:\n  workflow_run:\n    workflows: [Land]\n    types: [completed]'
+mutate second-land-follower .github/workflows/owner-ping.yml 'on:' $'on:\n  workflow_run:\n    workflows: [Land]\n    types: [completed]'

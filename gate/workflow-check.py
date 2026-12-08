@@ -277,8 +277,8 @@ with tempfile.TemporaryDirectory(prefix="workflow-tree-") as tmp:
     (sandbox / ".github/workflows/one.yml").write_text("a: x\n")
     assert [file.name for file in workflows(sandbox)] == ["one.yml", "two.yaml"]
 live = workflows(ROOT)
-assert {"ci.yml", "nightly.yml", "clear-needs-rebase.yml",
-        "update-prs.yml", "owner-ping.yml", "land-command.yml"} <= {file.name for file in live}
+assert {"ci.yml", "nightly.yml", "owner-ping.yml",
+        "land-command.yml"} <= {file.name for file in live}
 for file in live + [ROOT / ".github/actions/setup/action.yml"]:
     parsed = invoke("parse", file)
     dumped = invoke("leaves", file)
