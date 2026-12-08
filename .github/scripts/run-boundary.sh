@@ -49,7 +49,7 @@ try:
 except (tomllib.TOMLDecodeError, UnicodeDecodeError) as err:
     refuse(f"run/lakefile.toml is not TOML that tomllib reads ({err})")
 for key in cfg:
-    if key not in ("name", "defaultTargets", "packagesDir", "leanOptions", "require", "lean_lib", "lean_exe"):
+    if key not in ("name", "defaultTargets", "testDriver", "packagesDir", "leanOptions", "require", "lean_lib", "lean_exe"):
         outside(f"the key {shown(key)}")
 for key, value in (("name", "mitos-run"), ("packagesDir", "../core/.lake/packages"), ("require", [{"name": "mitos-core", "path": "../core"}])):
     if cfg.get(key) != value:
@@ -79,6 +79,8 @@ for kind, rule in rules.items():
         if kind == "lean_exe" and "root" not in t:
             outside(f"the lean_exe {shown(t['name'])} with no root")
     names += [t["name"] for t in tables]
+if "testDriver" in cfg and cfg["testDriver"] not in [f"«{t['name']}»" for t in cfg.get("lean_exe", [])]:
+    outside(f"testDriver = {shown(cfg['testDriver'])}, which is not «name» of a lean_exe of run/")
 default = cfg.get("defaultTargets")
 if not isinstance(default, list) or not default or not all(isinstance(n, str) for n in default):
     refuse("run/lakefile.toml has no defaultTargets, or an empty one, so lake --dir run build builds nothing; name every lean_lib and lean_exe of run/ in defaultTargets")

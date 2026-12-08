@@ -328,4 +328,18 @@ for roots in '[]' '"Extra"'; do
   printf 'roots = %s\n' "$roots" >> "$lakefile"
   reject "B56 invalid library roots $roots" "roots = $roots"
 done
+fresh
+sed -i '1a testDriver = "«mitos-run»"' "$lakefile"
+check 0 'B57 control: testDriver names an executable of run/' 'ok   run/'
+fresh
+sed -i '1a testDriver = "mitos-core/«mitos-run»"' "$lakefile"
+reject 'B57 testDriver names a target of another package' 'testDriver = "mitos-core/\u00abmitos-run\u00bb"'
+fresh
+add_lib Extra
+set_defaults '["mitos-run", "Extra"]'
+sed -i '1a testDriver = "«Extra»"' "$lakefile"
+reject 'B58 testDriver names a library of run/' 'testDriver = "\u00abExtra\u00bb"'
+fresh
+sed -i '1a testDriver = "«mitos-run»"\ntestDriverArgs = ["--record-dir", "/tmp"]' "$lakefile"
+reject 'B59 test driver arguments' 'the key "testDriverArgs"'
 echo 'run-boundary: done'
