@@ -104,24 +104,15 @@ with tempfile.TemporaryDirectory(prefix='workflow-pins-') as scratch:
         check(folder, 'refused mint.inventory')
     for file in ['ci.yml', 'owner-ping.yml']:
         case('mint-in-' + file, file, lambda s: s + mint.removeprefix('jobs:'), 'mint.inventory')
+    folder = scratch / 'mint-retired-updater'
+    shutil.copytree(SOURCE, folder / '.github/workflows')
+    (folder / '.github/workflows/update-prs.yml').write_text(mint)
+    check(folder, 'refused mint.inventory')
     folder = scratch / 'safe-nonmint-workflow'
     shutil.copytree(SOURCE, folder / '.github/workflows')
     (folder / '.github/workflows/extra.yaml').write_text('jobs:\n  check:\n    steps:\n      - run: true\n')
     check(folder)
 
-    for file, job, step_reason, root_reason, job_reason, earlier_name in [
-            ('update-prs.yml', 'rebase', 'mint.updater', 'mint.updater', 'mint.updater', 'updaterEarlierEnvWriterRefuses')]:
-        case('owned-mint-root-env-' + job, file, lambda s: 'env:\n  INPUT_PERMISSION_ADMINISTRATION: write\n' + s, root_reason)
-        case('owned-mint-job-env-' + job, file, lambda s, j=job: change(s,
-             '  ' + j + ':\n', '  ' + j + ':\n    env:\n      INPUT_PERMISSION_ADMINISTRATION: write\n'), job_reason)
-        case('owned-mint-step-env-' + job, file, lambda s: change(s,
-             '        uses: actions/create-github-app-token@',
-             '        env:\n          INPUT_PERMISSION_ADMINISTRATION: write\n        uses: actions/create-github-app-token@'), step_reason)
-        case('owned-mint-underscore-with-' + job, file, lambda s: change(s,
-             '          app-id:', '          permission_administration: write\n          app-id:'), step_reason)
-        case(earlier_name, file, lambda s: change(s,
-             '      - name: Mint',
-             '      - run: echo "INPUT_PERMISSION_ADMINISTRATION=write" >> "$GITHUB_ENV"\n      - name: Mint'), step_reason)
     for name, before, after in [
         ('scope', 'permission-contents: write', 'permission-contents: write\n          permission-workflows: write'),
         ('repository', 'permission-contents: write', 'permission-contents: write\n          owner: kitimark'),
@@ -140,41 +131,6 @@ with tempfile.TemporaryDirectory(prefix='workflow-pins-') as scratch:
          'GH_TOKEN: ${{ steps.app.outputs.token }}\n        run: python3 -IB .github/scripts/land-command/land.py merge'),
     ]:
         case('land-publish-' + name, 'land-command.yml', lambda s: change(s, before, after), 'mint.land')
-    case('updater-token', 'update-prs.yml', lambda s: change(s, '          token: ${{ steps.app.outputs.token }}', '          token: ${{ github.token }}'), 'mint.updater')
-    case('updater-extra-mint', 'update-prs.yml', lambda s: s + '\n      - uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510\n        with:\n          permission-contents: read\n', 'mint.updater')
-    for name, expression in [
-            ('indexed', "steps['app']['outputs']['token']"), ('aggregate', 'toJSON(steps)'),
-            ('mixed-case', "StEpS['app'].outputs.token")]:
-        ref = '${{ ' + expression + ' }}'
-        mutations = [
-            ('extra-step', lambda s, v=ref: s + '\n      - run: true\n        env:\n          EXTRA: ' + v + '\n'),
-            ('root-env', lambda s, v=ref: 'env:\n  EXTRA: ' + v + '\n' + s),
-            ('root-output', lambda s, v=ref: 'outputs:\n  EXTRA: ' + v + '\n' + s),
-            ('root-name', lambda s, v=ref: change(s, 'name: Keep PR branches up to date', 'name: ' + v)),
-            ('root-run-name', lambda s, v=ref: 'run-name: ' + v + '\n' + s),
-            ('job-env', lambda s, v=ref: change(s, '  rebase:\n', '  rebase:\n    env:\n      EXTRA: ' + v + '\n')),
-            ('job-output', lambda s, v=ref: change(s, '  rebase:\n', '  rebase:\n    outputs:\n      EXTRA: ' + v + '\n')),
-            ('job-runner', lambda s, v=ref: change(s, '    runs-on: ubuntu-24.04', '    runs-on: ' + v)),
-            ('config-env', lambda s, v=ref: change(s, '          APP_ID:', '          EXTRA: ' + v + '\n          APP_ID:')),
-            ('config-run', lambda s, v=ref: change(s, '          if [ -z "$APP_ID" ]', '          echo ' + v + '\n          if [ -z "$APP_ID" ]')),
-            ('mint-input', lambda s, v=ref: change(s, '          app-id: ${{ vars.PR_UPDATER_APP_ID }}', '          app-id: ' + v)),
-            ('checkout-input', lambda s, v=ref: change(s, '          fetch-depth: 0', '          fetch-depth: ' + v)),
-            ('rebase-env', lambda s, v=ref: change(s, '          GH_TOKEN:', '          EXTRA: ' + v + '\n          GH_TOKEN:')),
-            ('rebase-pr-env', lambda s, v=ref: change(s, '          PR_NUMBER: ${{ inputs.pr }}', '          PR_NUMBER: ' + v)),
-            ('dispatch-input', lambda s, v=ref: change(s, '        type: string', '        default: ' + v + '\n        type: string'))]
-        for site, mutate in mutations:
-            case('updater-' + site + '-' + name, 'update-prs.yml', mutate, 'mint.updater')
-    case('updater-push-trigger', 'update-prs.yml', lambda s: change(s,
-         'on:\n  workflow_dispatch:', 'on:\n  push:\n    branches: [main]\n  workflow_dispatch:'), 'mint.updater')
-    case('updater-dispatch-without-input', 'update-prs.yml', lambda s: change(s,
-         '        required: true', '        required: false'), 'mint.updater')
-    case('updater-input-in-run', 'update-prs.yml', lambda s: change(s,
-         '        run: .github/scripts/rebase-prs.sh', '        run: .github/scripts/rebase-prs.sh ${{ inputs.pr }}'), 'mint.updater')
-    case('updater-config-changed', 'update-prs.yml', lambda s: change(s,
-         'echo "ok=true"', 'echo "ok=false"'), 'mint.updater')
-    case('safe-updater-map-order', 'update-prs.yml', lambda s: change(s,
-         '          APP_ID: ${{ vars.PR_UPDATER_APP_ID }}\n          APP_KEY: ${{ secrets.PR_UPDATER_APP_KEY }}',
-         '          APP_KEY: ${{ secrets.PR_UPDATER_APP_KEY }}\n          APP_ID: ${{ vars.PR_UPDATER_APP_ID }}'))
     ci_types = '[opened, synchronize, reopened, labeled, unlabeled]'
     ci_push = '  push:\n    branches: [main]\n'
     ci_pr = '  pull_request:\n    types: ' + ci_types + '\n'
@@ -379,7 +335,7 @@ with tempfile.TemporaryDirectory(prefix='workflow-pins-') as scratch:
          f'name: "##[error]data $(touch {sentinel})"'))
     assert not sentinel.exists(), 'workflow scalar executed'
 
-    for name in ['land-command.yml', 'ci.yml', 'update-prs.yml', 'owner-ping.yml', 'nightly.yml']:
+    for name in ['land-command.yml', 'ci.yml', 'owner-ping.yml', 'nightly.yml']:
         folder = scratch / ('missing-' + name)
         shutil.copytree(SOURCE, folder / '.github/workflows')
         (folder / '.github/workflows' / name).unlink()

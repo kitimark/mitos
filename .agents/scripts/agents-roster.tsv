@@ -14,7 +14,7 @@ in-your-own-words	mirror	claude	explicit	vendored	-	-
 interrogate	rewrite	none	explicit	kept	-	f7e5884acc2af686455006804e8588201f21a18213fe7772c1b1670902432190
 ketchup	rewrite	none	explicit	kept	-	4244311187b0c6a732aa2037cfe0758c9a5091af1e6cb762766a192f378e8d94
 ketchup-video	mirror	agents	explicit	vendored	-	-
-kitimark-mode	rewrite	none	named	kept	-	e36c2517db7f4d9aa474d1d741e44c1746fa027b6d5f6df06c4682b6f6af346e
+kitimark-mode	rewrite	none	named	kept	-	e3ed6fc39c6699ae378a8a4c91ffb3962f32dc49e72f959afc09a4f2b42a3d44
 maintain-formal-verification-skill	mirror	agents	explicit	vendored	-	-
 maintain-verification-skill	rewrite	none	explicit	kept	-	-
 make-bot-ui	mirror	agents	explicit	vendored	-	-

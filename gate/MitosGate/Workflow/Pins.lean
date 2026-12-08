@@ -12,7 +12,6 @@ open Yaml PinNode
 structure Inputs where
   ci : Doc
   land : Doc
-  updater : Doc
   ownerPing : Doc
   nightly : Doc
   otherWorkflows : List Doc
@@ -36,12 +35,12 @@ private def ownerPingOk (d : Doc) : Bool :=
 
 def holds (i : Inputs) : Prop :=
   LandCommandPins.holds i.land = true ∧
-    AppTokenPins.holds i.updater i.unprivilegedWorkflows ∧
+    AppTokenPins.holds i.land i.unprivilegedWorkflows ∧
     CiPins.holds i.ci ∧ ownerPingOk i.ownerPing = true ∧ ComparatorPins.holds i.nightly
 
 def check (i : Inputs) : Except String Unit :=
   if !LandCommandPins.holds i.land then .error "mint.land" else
-  match AppTokenPins.check i.updater i.unprivilegedWorkflows, CiPins.check i.ci with
+  match AppTokenPins.check i.land i.unprivilegedWorkflows, CiPins.check i.ci with
   | .error rule, _ => .error rule
   | _, .error rule => .error rule
   | .ok (), .ok () =>
@@ -54,7 +53,7 @@ theorem check_sound (h : check i = .ok ()) : holds i := by
   · contradiction
   next good =>
     refine ⟨by simpa using good, ?_⟩
-    cases hm : AppTokenPins.check i.updater i.unprivilegedWorkflows <;>
+    cases hm : AppTokenPins.check i.land i.unprivilegedWorkflows <;>
       cases hc : CiPins.check i.ci <;>
       simp_all
     rename_i um uc
@@ -67,10 +66,10 @@ theorem check_sound (h : check i = .ok ()) : holds i := by
 
 theorem check_no_unprivileged_mint (h : check i = .ok ()) :
     AppTokenPins.mintCount i.unprivilegedWorkflows = 0 :=
-  (check_sound h).2.1.2.2.2.2
+  (check_sound h).2.1.2.2.2
 
 private def requiredNames : List String :=
-  ["land-command.yml", "ci.yml", "update-prs.yml", "owner-ping.yml", "nightly.yml"]
+  ["land-command.yml", "ci.yml", "owner-ping.yml", "nightly.yml"]
 
 def run (root : System.FilePath) : IO UInt32 := do
   let directory := root / ".github" / "workflows"
@@ -100,10 +99,9 @@ def run (root : System.FilePath) : IO UInt32 := do
     return 2
   let some ci := files.lookup "ci.yml" | return 2
   let some land := files.lookup "land-command.yml" | return 2
-  let some updater := files.lookup "update-prs.yml" | return 2
   let some ownerPing := files.lookup "owner-ping.yml" | return 2
   let some nightly := files.lookup "nightly.yml" | return 2
-  let inputs : Inputs := ⟨ci, land, updater, ownerPing, nightly,
+  let inputs : Inputs := ⟨ci, land, ownerPing, nightly,
     (files.filter fun entry => !requiredNames.contains entry.1).map Prod.snd⟩
   match check inputs with
   | .ok () => return 0

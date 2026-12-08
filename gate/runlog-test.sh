@@ -409,7 +409,7 @@ else
 fi
 g rebase --abort 2>/dev/null || true
 
-# Replays of record files, one per attempt, rebased as .github/scripts/rebase-prs.sh rebases
+# Replays of record files, one per attempt, rebased as a PR branch is rebased onto main
 # (`checkout --detach`, then `rebase` onto main), with the repository's .gitattributes.
 verbatim_patch_id_against_main() {
   g -c core.attributesFile=/dev/null diff --no-color --no-ext-diff --no-textconv --no-renames \

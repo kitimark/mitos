@@ -314,9 +314,8 @@ or a manual run, and a successful `Land` starts that manual run. The job fails u
 holds the tree's key. A PR restores that cache and compiles only what its own changes touch. CI also
 runs the run-log check (`lake exe mitos-gate runlog`, see `ops/runs/README.md`), the example
 workspace's build (`cd examples/acme && lake build`), every `gate/*-test.sh` suite, and the script
-tests under `.github/scripts/` (`*.test.sh` and `gate-tests.test.py`) except two. A failure in any
-of them fails `gate`. No workflow and no gate suite runs `.github/scripts/rebase-prs.test.sh` or
-`.github/scripts/clear-needs-rebase.test.sh` (#553).
+tests under `.github/scripts/` (`*.test.sh` and `gate-tests.test.py`). A failure in any of them
+fails `gate`.
 
 ### The acceptance gate
 

@@ -4,15 +4,15 @@ The root, and a PR owner or an Implementor whose PR is in a stack, read this fil
 the opening of `SKILL.md`). A section named without a file is in this file or in `SKILL.md`.
 
 - PRs that build on each other form a GitHub stack, not a base-branch chain retargeted by hand.
-  A chain that exists anyway, such as #73 on #62's branch, gets no rebase and no `needs-rebase`
-  label, because the updater handles only PRs based on `main`. When its base merges, the root
+  A chain that exists anyway, such as #73 on #62's branch, gets no replay from Land, because Land
+  takes only PRs based on `main`. When its base merges, the root
   gives it to a PR owner, except an outside agent's PR, which goes back to that agent (`references/pr-owner.md`,
   Outside branches). The owner retargets it to `main`. Then the owner
   rebases and pushes it the way the next bullet does for a stack's bottom branch. So the push
-  starts `gate` against `main`, and the pinned lease refuses the push if the updater pushed in
+  starts `gate` against `main`, and the pinned lease refuses the push if anyone else pushed in
   between. Its old base is
-  the parent of its own first commit, not the base branch's last tip, which the updater may have
-  rebased since. These sessions block GraphQL. `gh stack submit` and `gh stack link` find and open
+  the parent of its own first commit, not the base branch's last tip, which Land may have
+  replayed since. These sessions block GraphQL. `gh stack submit` and `gh stack link` find and open
   PRs over GraphQL, so they fail here. Open each PR with `.claude/scripts/open-pr.sh` instead
   (step 4 of PR owners carry their PR in `references/pr-owner.md`, plus `--base <branch>`). Open the bottom one on `main` and
   each next one on the branch below it. Then make the stack with
@@ -21,9 +21,10 @@ the opening of `SKILL.md`). A section named without a file is in this file or in
   sends the body field `pull_requests`, a list of 2 to 100 PR numbers.
 - When a stack's bottom PR merges, GitHub rebases the rest of the stack and retargets the next PR
   to `main`. So nobody retargets or force-pushes a stacked PR to follow its parent. GitHub does
-  not rebase a stack when `main` moves ahead. `update-prs.yml` skips every PR in a stack, so it
-  never labels one `needs-rebase`. When `main` moves ahead of a stack, its owner rebases the whole
-  stack, or the root gives the stack to a PR owner, as it would a PR with a `needs-rebase` label.
+  not rebase a stack when `main` moves ahead, and Land does not either: it would replay only the
+  bottom branch, and its merge route cannot merge a stack. So no catch-up asks the user to `/land`
+  a PR in a stack. When `main` moves ahead of a stack, its owner rebases the whole stack, or the
+  root gives the stack to a PR owner, as it would a PR whose Land run stopped on a conflict.
   A stack that holds an outside agent's PR never goes to a Claude PR owner, because the push
   below names every branch. A stack of only that agent's PRs goes back to that agent, and a
   mixed one waits on the user. Claude never stacks a PR with an outside agent's PR.
