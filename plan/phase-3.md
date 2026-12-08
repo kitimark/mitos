@@ -13,7 +13,8 @@ and issue and PR states over REST on 28 Nov at 19:10 UTC. The 7 Dec edits (the r
 and #658) were read at `main` 48c5dfc, with issue states over REST on 7 Dec at 13:33 UTC: #650,
 #656 and #703 closed; #651, #658, #659 and #704 to #707 open; the pin in `core/lake-manifest.json`
 at v4.36.0. The 8 Dec edit (ruling F, P3-M1, the dropped library rows) was read at `main`
-871c749.
+871c749. The later 8 Dec edit (gate 1 reads library syntax; the `library:` field and rules 1 and 2
+dropped as rules) was read at `main` 79fcb0a, with #919 open over REST on 8 Dec.
 
 **P3-001 cache scope after the Land writer retirement.** The inventory below records the
 planning revision. Exclude the retired `land.yml` cache step and `LandPins.lean` from every
@@ -88,7 +89,8 @@ time, and the author rows start after item 2 through P3-004 and P3-007. P3-008 t
    (the second to merge rebases and regenerates `statements.lock`). #595 step 1 and P3-004 wait for
    both. So every author starts after it, and every pilot plugin proves the new obligation from its
    first line.
-3. **Refactor first on the core lane** (the owner's rule 2, below). P3-004 builds on
+3. **Refactor first on the core lane** (an ordering note from the owner's rule 2, below, not a
+   rule `docs/process.md` states). P3-004 builds on
    `WellFormed.eq_of_id` (`core/Mitos/Core/Graph.lean:70`) and `derivations_key_inj`
    (`core/Mitos/Core/Spec/Derivations.lean:57`). #394, open as PR #638 since 16:50 UTC and labelled
    `spec-approved`, replaces the first with `WellFormed.injOn` on `Set.InjOn`, and `WellFormed`
@@ -209,8 +211,9 @@ They are the owner's decisions. #369 records rule 1 with his pick "everywhere, g
 ([comment](https://github.com/kitimark/mitos/issues/369#issuecomment-7241346229)), and rule 2
 ([comment](https://github.com/kitimark/mitos/issues/369#issuecomment-7241361346)). #595 records the
 steps they widen ([comment](https://github.com/kitimark/mitos/issues/595#issuecomment-7241346447)).
-The rule text for `docs/process.md` belongs to #369, so until it lands each brief carries both
-rules, and the rulings A to F below. A change to an import rule is the owner's call.
+Since ruling F, rules 1 and 2 survive only as the plan's ordering notes below. `docs/process.md`
+states neither, no check enforces either, and a brief carries a preference for a library's
+definition or lemma, not rules. A change to an import rule is the owner's call.
 
 He ruled on the import rules on 7 Dec, in the project chat and on a decision card, and on 8 Dec
 (ruling F), and this plan assumes the rulings. They are lettered, so that rules 1 and 2 above
@@ -255,20 +258,21 @@ with `sorry` or declare syntax (`docs/process.md`, The acceptance gate). The jud
 a judged file or a plugin-surface file that imports a library fails gate 2 until P3-M1 lands.
 `run/` and `eval/` are outside `mitos-gate imports` and get the libraries through core's require.
 
-**Where the two rules change rows and order.**
+**Where the two rules change rows and order.** These are ordering notes, not owner rules that
+`docs/process.md` states.
 
-1. Rule 2: #394 and #595 steps 1 and 2 come before P3-004 (item 3 above), which proves from their
+1. From rule 2: #394 and #595 steps 1 and 2 come before P3-004 (item 3 above), which proves from their
    `Set.InjOn` forms, so nothing is proved twice.
-2. Rule 1: P3-004's executable definitions sit in the spec. Its proofs use lemmas read in
+2. From rule 1: P3-004's executable definitions sit in the spec. Its proofs use lemmas read in
    Mathlib's source at v4.36.0 (rev fc4f59e, as `core/lake-manifest.json` pins):
    `List.nodup_zipIdx_map_snd` (`Mathlib/Data/List/Sigma.lean:143`) for ids that are positions, `Set.InjOn`
    (`Mathlib/Data/Set/Operations.lean:308`), and `List.inj_on_of_nodup_map` and
    `List.Nodup.map_on` (`Mathlib/Data/List/Nodup.lean:199`, `:195`).
-3. Rule 2 outside Lean proofs: P3-002 moves `Score.GoMod.reads` and `readsToy` into the models
+3. From rule 2, outside Lean proofs: P3-002 moves `Score.GoMod.reads` and `readsToy` into the models
    before any new `reads` exists. P3-007 moves `Score.ingest` (`eval/score/Score.lean:73`, an
    unproved check that throws) onto `Run.admit` before `run/` adds code. P3-016 deletes the
    hand-written key compare in `eval/diff/` once gate 7 compares keys.
-4. Rule 1 and rulings B to F in the gate and in plugins: the gate links Mathlib through #658
+4. From rule 1 and rulings B to F, in the gate and in plugins: the gate links Mathlib through #658
    (ML-C6, merged in #909). The refactors of existing gate proofs to the libraries are #912
    (ML-C10), not a Phase 3 row.
    P3-M1 (#919) gives the judging directory the pinned packages, so a pilot plugin or model may

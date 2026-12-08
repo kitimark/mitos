@@ -66,7 +66,7 @@ Keep one list and derive the others from it. If a list can't be derived, make th
 
 ## Hand-written library duplicate
 
-The design defines or proves something that a pinned library already has. Every Lean file may import every pinned library and use all of it.
+The design defines or proves something that a pinned or vendored library already has. Every Lean file may import every pinned library and use all of it.
 
 Use the library's definition or lemma when one exists.
 
