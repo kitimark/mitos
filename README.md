@@ -32,7 +32,7 @@ each open plan row is an issue in its milestone.
 | `plan/`, `tasks/`, `ops/` | phase plans, task files, run logs |
 | `reports/`, `research_notes/` | the research behind the design |
 
-Quick start: see `docs/process.md`, section 6.
+Quick start: see `docs/process.md`, section 5, Local setup.
 
 ## Inspect the open Land queue
 
