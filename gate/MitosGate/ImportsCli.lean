@@ -1,11 +1,10 @@
 import MitosGate.Imports
 import MitosGate.Lint
-import MitosGate.Surface
 import MitosGate.Util
 
 namespace MitosGate.ImportsCli
 
-open Imports (Closure allowedFor)
+open Imports (allowedFor)
 
 def checkSource (allowed : List String) (src : String) : IO (Array Lint.Violation) := do
   match ← Lint.headerSyntax src with
@@ -15,36 +14,14 @@ def checkSource (allowed : List String) (src : String) : IO (Array Lint.Violatio
 def checkFile (file : System.FilePath) (allowed : List String) : IO (Array String) := do
   return (← checkSource allowed (← IO.FS.readFile file)).map (·.render file.toString)
 
-def headerModules (src : String) : IO (Except String (Array Lean.Name)) := do
-  match ← Lint.headerSyntax src with
-  | .error _ => return .error "its header does not parse"
-  | .ok (_, header) =>
-    let mut ns : Array Lean.Name := #[]
-    for imp in header[2].getArgs do
-      if let .ident _ _ n _ := imp[4] then
-        ns := ns.push n
-    return .ok ns
-
-def surfaceReached (dir : System.FilePath) (files : Array System.FilePath) : IO Closure := do
-  let mut core : Array (String × String) := #[]
-  for f in files do
-    let rel := relativeTo dir f
-    if (System.FilePath.mk rel).components.head? == some "Mitos" then
-      core := core.push (rel, ← IO.FS.readFile f)
-  if core.isEmpty then return .unreadable
-  match ← Surface.surfaceClosure core headerModules with
-  | .ok paths => return .reached paths.toList
-  | .error _ => return .unreadable
-
 def check (dir : System.FilePath)
     (skipDirs : List System.FilePath := []) : IO (Array String) := do
   if !(← dir.isDir) then return #[]
   let files ← dir.walkDir fun path => pure (!skipDirs.contains path)
   let files := (files.filter (·.extension == some "lean")).qsort (·.toString < ·.toString)
-  let surface ← surfaceReached dir files
   let mut out := #[]
   for f in files do
-    out := out ++ (← checkFile f (allowedFor f (relativeTo dir f) surface))
+    out := out ++ (← checkFile f (allowedFor f))
   return out
 
 /-- The files under `dir` that name the vendored parser, except those `exempt` (by their path

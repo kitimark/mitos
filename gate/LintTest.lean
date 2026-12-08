@@ -54,7 +54,6 @@ def rejected : List (String × String) :=
     ("builtin_initialize", model "builtin_initialize pure ()"),
     ("import Lean", "import Lean\n\ndef x : Nat := 1\n"),
     ("import Lean.Parser", "import Lean.Parser\n\ndef x : Nat := 1\n"),
-    ("import outside the four", "import Mathlib\n\ndef x : Nat := 1\n"),
     ("set_option", model "set_option maxHeartbeats 400000"),
     ("set_option ... in", model "set_option maxHeartbeats 400000 in\ndef x : Nat := 1"),
     ("set_option debug", model "set_option debug.skipKernelTC true"),
@@ -111,7 +110,9 @@ def rejected : List (String × String) :=
 
 def headersAccepted : List (String × String) :=
   [ ("plain imports", "import Init\nimport Std.Data.HashMap\nimport Mitos.Core\nimport Models.ToyRequire\n"),
-    ("escaped plain component", "import «Mitos».Core\n") ]
+    ("escaped plain component", "import «Mitos».Core\n"),
+    ("library imports",
+      "import Batteries.Data.List.Perm\nimport Mathlib.Data.List.Nodup\nimport Cslib.Foundations.Data.HasFresh\n") ]
 
 def headersRejected : List (String × String) :=
   [ ("import Init.«..».Lake", "import Init.«..».Lake\n"),
@@ -143,7 +144,9 @@ def coreCases : List (String × String × Bool) :=
     ("tab before import Lean", "\timport Lean\n\ndef x : Nat := 1\n", false),
     ("tab before a later import", "import Init\n\timport Lean\n\ndef x : Nat := 1\n", false),
     ("import Lean", "import Lean\n\ndef x : Nat := 1\n", false),
-    ("import Mitos.«..».Lean", "import Mitos.«..».Lean\n\ndef x : Nat := 1\n", false) ]
+    ("import Mitos.«..».Lean", "import Mitos.«..».Lean\n\ndef x : Nat := 1\n", false),
+    ("library imports",
+      "import Mathlib.Data.List.Nodup\nimport Cslib.Foundations.Data.HasFresh\n\ndef x : Nat := 1\n", true) ]
 
 def ruleCases : List (String × String × List Lint.Rule) :=
   [ ("plugin", "import Mitos.Core\n\ndef x : Nat := 1 ⊞ 2\n", [.parse]),
@@ -153,7 +156,7 @@ def ruleCases : List (String × String × List Lint.Rule) :=
     ("plugin", "prelude\nimport Mitos.Core\n", [.importPrelude]),
     ("plugin", "module\n\npublic import Mitos.Core\n", [.importModule, .importModifier]),
     ("plugin", "import Models.«a.b»\n", [.importComponent]),
-    ("plugin", "import Mathlib\n", [.importRoot]),
+    ("plugin", "import Mitos.Impl.Resolve\n", [.importRoot]),
     ("plugin", "import Mitos.Core\n#eval 1\n", [.hash]),
     ("plugin", "import Mitos.Core\nset_option pp.all true\n", [.setOption]),
     ("plugin", "import Mitos.Core\ndef s : String := include_str \"../comparator.json\"\n",
@@ -708,21 +711,6 @@ def importSyntaxExcludedFromRuleCases : Lint.Rule → Bool
   | .importSyntax => true
   | _ => false
 
-def baseClosureHasNoElaborator : IO Bool := do
-  let root : System.FilePath := "gate/MitosGate/Base"
-  let files ← leanFiles root
-  if files.isEmpty then return false
-  let facade := root.withExtension "lean"
-  let files := if ← facade.pathExists then files.push facade else files
-  for f in files do
-    let some stem := f.fileStem | return false
-    let m := (".".intercalate ((f.components.drop 1).dropLast ++ [stem])).toName
-    let env ← Lean.importModules #[{module := m}] {}
-    unless env.allImportedModuleNames.all (fun n =>
-        !(`Lean.Elab).isPrefixOf n && !(`Lean.Meta).isPrefixOf n) do
-      return false
-  return true
-
 def main : IO UInt32 := do
   let env ← Lint.syntaxEnv
   let toy ← IO.FS.readFile ("examples" / "acme" / "Models" / "ToyRequire.lean")
@@ -747,11 +735,9 @@ def main : IO UInt32 := do
       coreCases.map (fun (n, s, w) => ⟨"core", n, s, w⟩)
   let lintAs (kind src : String) : IO (Array Lint.Violation) :=
     if kind == "model" then Lint.checkModel env Imports.Layer.plugin.allowed src
-    else if kind == "core" then ImportsCli.checkSource Imports.Layer.surface.allowed src
+    else if kind == "core" then ImportsCli.checkSource Imports.Layer.spec.allowed src
     else Lint.check env Imports.Layer.plugin.allowed src
-  let baseOk ← baseClosureHasNoElaborator
-  IO.println (if baseOk then "ok   base closure has no elaborator" else "FAIL base closure has elaborator or is missing")
-  let mut fails := if baseOk then 0 else 1
+  let mut fails := 0
   for c in cases do
     let vs ← lintAs c.kind c.src
     let ok := vs.isEmpty

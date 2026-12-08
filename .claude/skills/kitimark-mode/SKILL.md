@@ -137,8 +137,8 @@ watcher's echo filter relies on both.
   case, theorem or `expect` line that the diff removes or weakens also blocks. Examples are a
   deleted case, `reject@N` relaxed to `reject`, or a check that a conflict resolution drops. These
   block because weakening one is a spec change for the user (`references/pr-owner.md`, PR owners carry their PR, step 5). A
-  definition or theorem that the diff adds by hand also blocks when a library that its file's
-  layer may import already has it and the task file's `library:` field gives no reason
+  definition or theorem that the diff adds by hand also blocks when a pinned library already has
+  it and the task file's `library:` field gives no reason
   (`docs/process.md`, Libraries). A
   confidential key, token or ID in the diff or a post also blocks, and Catching the user up (`references/root.md`) rules
   those out. A problem that `main` already has blocks only if the PR copies it, newly reaches it
