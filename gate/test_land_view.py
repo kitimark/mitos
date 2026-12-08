@@ -276,9 +276,9 @@ class QueueView(unittest.TestCase):
         result = self.collect()
         self.assert_requests(result, 17, 18, 22)
         self.assertIn("#issuecomment-17", self.row(result, 17))
-        self.assert_absent(result, 8, 9, 10, 11, 12, 20, 23)
+        self.assert_absent(result, 8, 9, 10, 11, 12, 20)
         for n, reason in ((13, "edited owner command"), (14, "owner identity"), (15, "owner identity"),
-                          (16, "attribution"), (19, "native user"), (21, "attribution")):
+                          (16, "attribution"), (19, "native user"), (21, "attribution"), (23, "owner-account /hold")):
             self.assert_manual(result, n, reason)
 
     def test_edit_and_uncertainty_are_resolved_only_by_a_strictly_later_owner_command(self):
