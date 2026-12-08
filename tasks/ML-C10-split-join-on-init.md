@@ -37,7 +37,7 @@ library: every name below is in `Init`, which every Lean file imports, so no fil
   - `Base/Text.lean`: `List.splitOn` (`Init.Data.List.SplitOn.Basic`); `List.splitOn_ne_nil`,
     `List.splitOn_cons_eq_ite_modifyHead` (`Init.Data.List.SplitOn.Lemmas`);
     `String.toList_split_char` (`Init.Data.String.Lemmas.Pattern.Split.Char`). Kept by hand:
-    `sep_not_mem_splitOn`, that no piece of `cs.splitOn sep` holds `sep`. No pinned library
+    `sep_not_mem_split`, that no piece of `cs.splitOn sep` holds `sep`. No pinned library
     states it: Init's `SplitOn/Lemmas.lean` has no membership lemma, and Std, Batteries and
     Mathlib state nothing about `List.splitOn` at their pins. Its proof is seven lines on the two
     Init lemmas above. Kept own definition: `splitStr` (and `linesOf`, which is `splitStr '\n'`),

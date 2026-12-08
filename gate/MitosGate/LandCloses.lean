@@ -2,7 +2,7 @@ import MitosGate.Base.Text
 
 namespace MitosGate.LandCloses
 
-open Base.Text (hasSub parseNat sep_not_mem_splitOn)
+open Base.Text (hasSub parseNat sep_not_mem_split)
 
 def keywords : List (List Char) :=
   ["close", "closes", "closed", "fix", "fixes", "fixed", "resolve", "resolves", "resolved"].map
@@ -351,7 +351,7 @@ theorem aReadLineHoldsNoLineEnding : AReadLineHoldsNoLineEnding := by
   intro body l h
   have hr := List.all_eq_true.mp List.all_takeWhile l h
   obtain ⟨x, hx, rfl⟩ := List.mem_map.mp ((List.takeWhile_prefix _).subset h)
-  refine ⟨fun hn => sep_not_mem_splitOn '\n' body x hx ?_, by simpa using hr⟩
+  refine ⟨fun hn => sep_not_mem_split '\n' body x hx ?_, by simpa using hr⟩
   unfold dropCR at hn
   split at hn
   · exact List.dropLast_subset _ hn
