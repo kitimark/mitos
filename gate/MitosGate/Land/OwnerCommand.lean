@@ -57,6 +57,7 @@ private inductive Evidence where
 
 private def readWord (owner : Account) (url : String) (j : Json) : Except String (Option Evidence) := do
   let some body := str "body" j | throw "unread comment body"
+  let body := body.trimAscii.toString
   unless body == "/land" || body == "/hold" do return none
   let some said := time "created_at" j | throw "unknown command time"
   let some fence := Speech.stamp? previewFence.toList | throw "invalid preview fence"

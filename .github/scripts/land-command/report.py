@@ -66,8 +66,10 @@ def report():
         except FileExistsError:
             return
         post(pr, f"Land stopped. {advice} [Actions run]({url})\n\n{marker}")
-    except Exception:
-        land.summary("PR notification could not be confirmed. See the original failure and next action above.")
+    except Exception as error:
+        status = re.search(r"\(HTTP ([1-5][0-9][0-9])\)", getattr(error, "stderr", None) or "")
+        land.summary(f"PR notification could not be confirmed{f' (HTTP {status[1]})' if status else ''}. "
+                     "See the original failure and next action above.")
 
 
 if __name__ == "__main__":

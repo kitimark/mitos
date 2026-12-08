@@ -252,9 +252,9 @@ class QueueView(unittest.TestCase):
             self.assertIn(f"scanned 6 open PRs; shown {limit} of 5 rows ({5-limit} omitted)", result)
             self.assertIn(f"{API}/issues/16/comments?per_page=100", (self.root / "calls").read_text())
 
-    def test_only_exact_native_owner_commands_change_state(self):
+    def test_only_native_owner_commands_change_state(self):
         self.add_pull(8, [dict(issue_comment(8, 8, 8, "/land"), user=BUILDER, author_association="OWNER")])
-        for n, body in ((9, "/land "), (10, "please /land"), (11, "/LAND"), (12, "/land\n/hold")):
+        for n, body in ((9, "/land please"), (10, "please /land"), (11, "/LAND"), (12, "/land\n/hold")):
             self.add_pull(n, [issue_comment(n, n, n, body)])
         self.add_pull(13, [issue_comment(13, 13, 13, "/land", updated=15)])
         self.add_pull(14, [dict(issue_comment(14, 14, 14, "/land"), user=dict(OWNER, id=666))])
@@ -271,10 +271,12 @@ class QueueView(unittest.TestCase):
         self.add_pull(20, [dict(issue_comment(20, 20, 20, "/land"),
                                 performed_via_github_app={"id": 99, "slug": "connector"})])
         self.add_pull(21, [dict(issue_comment(21, 21, 21, "/land"), performed_via_github_app={})])
+        self.add_pull(22, [issue_comment(22, 22, 22, " /land\r\n")])
+        self.add_pull(23, [issue_comment(23, 23, 23, "/land"), issue_comment(23, 24, 24, "/hold\r\n")])
         result = self.collect()
-        self.assert_requests(result, 17, 18)
+        self.assert_requests(result, 17, 18, 22)
         self.assertIn("#issuecomment-17", self.row(result, 17))
-        self.assert_absent(result, 8, 9, 10, 11, 12, 20)
+        self.assert_absent(result, 8, 9, 10, 11, 12, 20, 23)
         for n, reason in ((13, "edited owner command"), (14, "owner identity"), (15, "owner identity"),
                           (16, "attribution"), (19, "native user"), (21, "attribution")):
             self.assert_manual(result, n, reason)

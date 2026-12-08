@@ -257,8 +257,21 @@ class OwnerCommand(unittest.TestCase):
                 self.invoke()
         self.assertEqual((self.requests,self.pushes), ([],[]))
 
+    def test_command_is_the_body_without_surrounding_whitespace(self):
+        for body in ("/land\r\n", " \t/land\n"):
+            self.requests.clear()
+            self.comment["body"] = self.event["comment"]["body"] = body
+            self.invoke()
+            self.assertEqual([path for _, path, _ in self.requests], [f"/repos/{land.REPO}/pulls/29/merge"])
+        self.requests.clear()
+        for body in ("/land please", "please /land", "/LAND", "/land\n/hold", "\u00a0/land"):
+            self.comment["body"] = self.event["comment"]["body"] = body
+            with self.subTest(body=body), self.assertRaisesRegex(land.Stop, "fresh original owner /land"):
+                self.invoke()
+        self.assertEqual(self.requests, [])
+
     def test_later_hold_or_command_stops_final_submission(self):
-        for body in ("/hold","/land"):
+        for body in ("/hold", "/land", "/hold\r\n", " /land\n"):
             with patch.object(land, "green", side_effect=lambda _: self.rows.append(dict(self.comment,id=17,body=body)) or True):
                 with self.assertRaises(land.Stop):
                     self.invoke()
@@ -640,6 +653,18 @@ class OwnerCommand(unittest.TestCase):
         self.assertIn("notification could not be confirmed", log.read_text())
         self.assertEqual(self.requests, [])
 
+    def test_refused_notification_names_only_its_http_status(self):
+        (self.repo / "src.py").write_text("conflict\n")
+        self.advance_main()
+        log = self.root / "summary"
+        refused = subprocess.CalledProcessError(1, "gh", stderr="gh: Resource not accessible by integration (HTTP 403)\nghs_secret ::error::")
+        with patch.dict(os.environ, GITHUB_STEP_SUMMARY=str(log)), patch.object(report, "post", side_effect=refused):
+            with self.assertRaises(SystemExit):
+                self.invoke(workflow=True)
+        self.assertIn("PR notification could not be confirmed (HTTP 403).", log.read_text())
+        for fragment in ("ghs_", "::error", "Resource not accessible"):
+            self.assertNotIn(fragment, log.read_text())
+
     def test_reporter_suppresses_hold_untrusted_event_and_duplicate(self):
         event_file = Path(self.env["GITHUB_EVENT_PATH"])
         with patch.dict(os.environ, RUNNER_TEMP=str(self.root), MINT_OUTCOME="failure"), patch.object(report, "post") as notify:
@@ -821,7 +846,7 @@ class OwnerCommand(unittest.TestCase):
         self.assertEqual(job["concurrency"], {"group":"land-owner-commands", "queue":"max"})
         for guard in ("github.actor_id == '31288625'", "github.run_attempt == 1", "github.ref == 'refs/heads/main'"):
             self.assertIn(guard, job["if"])
-        self.assertEqual(job["permissions"], {"contents":"write","pull-requests":"read","issues":"write","actions":"read","checks":"read"})
+        self.assertEqual(job["permissions"], {"contents":"write","pull-requests":"write","issues":"write","actions":"read","checks":"read"})
         self.assertEqual(job["environment"], "trusted")
         self.assertEqual(job["steps"][0]["with"], {"ref":"${{ github.sha }}", "persist-credentials":"false"})
         self.assertEqual(job["steps"][1]["run"], "python3 -IB .github/scripts/land-command/land.py prepare")

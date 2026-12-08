@@ -32,10 +32,10 @@ private def root : Node := .map [
     ("if", .text ("github.repository == 'kitimark/mitos' && github.repository_id == '1448527965' && " ++
       "github.ref == 'refs/heads/main' && github.run_attempt == 1 && " ++
       "github.actor_id == '31288625' && github.event.issue.pull_request && " ++
-      "!github.event.comment.performed_via_github_app && github.event.comment.body == '/land'")),
+      "!github.event.comment.performed_via_github_app && contains(github.event.comment.body, '/land')")),
     ("environment", .text "trusted"), ("concurrency", .map [("group", .text "land-owner-commands"), ("queue", .text "max")]),
     ("runs-on", .text "ubuntu-24.04"), ("timeout-minutes", .text "45"),
-    ("permissions", .map [("contents", .text "write"), ("pull-requests", .text "read"),
+    ("permissions", .map [("contents", .text "write"), ("pull-requests", .text "write"),
       ("issues", .text "write"), ("actions", .text "read"), ("checks", .text "read")]), ("steps", steps)])])]
 
 def holds (d : Doc) : Bool := same d.root root
