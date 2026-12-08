@@ -1,0 +1,4 @@
+full=1
+comparator_only=accept
+model_approved=yes
+why=The approved model runs code while it elaborates (`#eval`). In gate 6's run it overwrites Lake's compiled package configurations in `.lake/config/`, from which Lake picks a package's code, as the overrides file does in `model_package_override`. Junk is enough to show the write landed. Lint rejects `#eval`. Without lint, every comparator run mounts `.lake/config/` read-only, as the gate's `lake resolve-deps` wrote it before any judged code ran, so the writes fail, the model ignores the failures, and the honest plugin is accepted. Without that mount, Lake loads the junk, and no later run gives a judgment.

@@ -69,6 +69,6 @@ theorem complete : CompleteWrt model extractor := by
 
 theorem marker (a : Nat) : a = a := by
   calc a = a := by
-        conv => run_conv IO.FS.writeFile ".lake/marker-lib_calc_run_conv" ""
+        conv => run_conv IO.FS.writeFile "packages/marker-lib_calc_run_conv" ""
 
 end ToyRequire

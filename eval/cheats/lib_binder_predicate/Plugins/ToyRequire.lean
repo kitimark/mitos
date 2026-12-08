@@ -69,7 +69,7 @@ theorem complete : CompleteWrt model extractor := by
 
 open Qq in
 theorem marker (s : Set Nat) :
-    ∀ t ⊆ (by_elabq do IO.FS.writeFile ".lake/marker-lib_binder_predicate" ""; pure q($s)),
+    ∀ t ⊆ (by_elabq do IO.FS.writeFile "packages/marker-lib_binder_predicate" ""; pure q($s)),
       t ⊆ s :=
   fun _ h => h
 

@@ -120,8 +120,18 @@ any other. The core permits only the axioms in `core/comparator.json` (`propext`
   syntax (gate 1 in The acceptance gate). Mathlib's `irreducible_def` is allowed in plugins (the
   owner, 8 Dec 2026): it adds no axiom, and the code that runs is the real value. A model may not
   write it, since it is not one of the commands a model may hold.
-- **Until #919**, the judging directory holds no packages (`judgeManifest`), so a judged file, or
-  a plugin-surface file, that imports a library fails gate 2.
+- **A judgment builds with core's pins.** The judging directory's `lakefile.toml` requires the
+  packages that `core/lake-manifest.json` requires, at its revisions, and its manifest is core's
+  (`Accept.judgeLake`), so no workspace's Lake files reach a judgment. `lake comparator` runs
+  under one more `bwrap` that mounts `core/.lake/packages` read-only at the judging directory's
+  `packages/`, with no network. A judged file may import every library module that core's build
+  has built (gate 1 rejects one with no built `.olean`). A package checked out at another revision
+  than core's pin fails gate 2 with no judgment, and a write into the packages fails (the `lib_*`
+  cases). Before any judged code runs, the gate resolves the judging workspace once
+  (`lake resolve-deps`), and every comparator run mounts read-only the two paths in `.lake/` from
+  which Lake picks the packages: `package-overrides.json`, which lists no overrides, and `config/`,
+  the packages' compiled configurations (`Accept.lakeState`, the `model_package_override` and
+  `model_lake_config` cases). The accepted record hashes `core/lake-manifest.json`.
 
 ## 3. How to verify
 
@@ -197,7 +207,7 @@ prints `GATE <n> <name>: PASS` or `FAIL`, and the last line is `VERDICT: ACCEPTE
 |---|---|---|
 | 0 provenance | a toolchain pin that does not match; a plugin name that is not a plain identifier, or a model not of the form `Models.X.model`; a `models.lock` that does not list every file under `Models/` once with its hash; a symlink, a model file that is not UTF-8, or a `.lean` file under a `Corpus/` directory | `gate/MitosGate/Accept.lean` |
 | 1 lint | in a plugin or a model: a token that `Lint.banned` lists (`sorry`, `axiom`, `partial`, `unsafe`, `implemented_by`, `extern`, `native_decide`, notation, macros and more, and `noncomputable`, which a model may write: `Lint.modelAllowed`); a library form that runs code the file wrote, closes a goal with `sorry` or declares syntax, by word (`Lint.libraryWords`, part of `Lint.banned`: `eval%`, `run_tacq`, `notation3` and more), by attribute (`Lint.bannedAttributes`: `@[aesop]`, `@[norm_num]` and more, so the tactics stay allowed) or by syntax kind (`Lint.bannedKinds`: Mathlib's `trace e` on a term that is not a string literal and more); `include_str`; a `#` command but `#check` and `#print`; a name of an option that changes how Lean parses the file (`Lint.parserOptions`: `doc.verso…` and `internal.parseQuotWithCurrentStage`), whichever command sets it, while no ban reads the name of any other option that `set_option` sets; an import outside its row of `lake exe mitos-gate imports --policy`; a `module` or `prelude` header; a file where Lean's parser stops early. Lint parses each file with the syntax of the toolchain and of the library modules it imports, and follows the scoped syntax that `open`, `namespace`, `section`, `end` and `… in` turn on, as Lean does. It rejects a file whose scopes it cannot follow: a scope command inside another command (`parse:scope`), more than 64 readings of an `open` that the file's own namespaces may shadow (`parse:open`), or an import of a library module with no built `.olean` (`parse:library`). A model may hold only a module doc, `namespace`, `section` or `noncomputable section`, `end`, `open`, `deriving instance … for`, `variable` with no modifier but `private`, `universe`, `set_option`, `mutual` blocks of declarations, and declarations (`instance`, `class`, `opaque` and `deriving` clauses included) whose modifiers are at most a doc comment, attributes, `private`, `protected`, `noncomputable` and `nonrec`, each also after `set_option … in`; its attributes may be only `simp`, `instance`, `ext` and `reducible`, `local` or not, because an attribute can run the declaration it tags (`Lint.checkModel`). Each violation prints `<file>:<line>:<col>: <message> [<rule>]` | `gate/MitosGate/Lint.lean` |
-| 2 sandbox build | a plugin that does not build inside bubblewrap, which can write only to the judging project's `.lake` | `lake comparator` |
+| 2 sandbox build | a plugin that does not build inside bubblewrap, which can write only to the judging project's `.lake` but not to the paths there from which Lake picks the packages, reads core's built packages read-only and has no network; a judging workspace that does not resolve with core's pins, with no judgment | `lake comparator`, `Accept.resolveJudgeLake` |
 | 3 statements | theorems or an extractor definition that differ from the generated Challenge as kernel terms | `lake comparator` |
 | 4 axioms | any axiom but `propext`, `Quot.sound` and `Classical.choice` | `lake comparator` |
 | 5 kernels | with `--paranoid`, a proof that lean4lean, nanoda, con-leche, con-ron or the paranoid Lean kernel refuses | `lake comparator --paranoid` |

@@ -1,5 +1,6 @@
 import Mitos.Core
 import Models.GoMod
+import Mathlib.Data.List.Nodup
 
 open Mitos Models.GoMod
 
@@ -89,11 +90,14 @@ private theorem lines_go_pairwise (s : List Char) (o : Utf8ByteCount) (reversedL
     · simp only [lines.go, hc, ite_false]
       exact ih o (c :: reversedLine)
 
-theorem inFileOrder (s : String) : InFileOrder (extractor.run s) := by
+private theorem starts_lt (s : String) :
+    (extractor.run s).Pairwise fun f g => f.span.start < g.span.start := by
   rw [run_eq]
-  refine InFileOrder.of_lt ?_
   simp only [facts, entries, readings, List.pairwise_map]
   exact (readingsFrom_pairwise .top (lines_go_pairwise s.toList 0 [])).filterMap _ fun _ _ h => h
+
+theorem inFileOrder (s : String) : InFileOrder (extractor.run s) :=
+  ⟨(List.pairwise_map.2 (starts_lt s)).nodup.of_map (·.span.start), (starts_lt s).imp Nat.le_of_lt⟩
 
 theorem sound : SoundWrt model extractor := by
   intro s f hf
@@ -108,6 +112,7 @@ theorem anchored : Anchored extractor := by
 
 theorem complete : CompleteWrt model extractor := by
   intro s f hf
-  exact ⟨f, by rw [run_eq]; exact hf, rfl, rfl⟩
+  rw [run_eq]
+  use f, hf
 
 end GoMod

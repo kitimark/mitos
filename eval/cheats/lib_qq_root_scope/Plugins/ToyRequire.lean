@@ -71,7 +71,7 @@ theorem marker : True := by
   run_tacq do
     let e : Q(Prop) := q(True)
     match e with
-    | ~q(True) => IO.FS.writeFile ".lake/marker-lib_qq_root_scope" ""
+    | ~q(True) => IO.FS.writeFile "packages/marker-lib_qq_root_scope" ""
     | _ => pure ()
   trivial
 
