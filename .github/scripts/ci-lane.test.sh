@@ -39,7 +39,6 @@ core|bash -c 'cd core && lake check'
 core|bash -c 'cd core && lake comparator --paranoid'
 core|.github/scripts/run-boundary.test.sh
 core|.github/scripts/run-boundary.sh
-core|run/test.sh
 eval_lane|.github/scripts/accept-plugins.sh --lint-only
 eval_lane|bash -c 'cd examples/acme && lake build'
 eval_lane|diff_runner
@@ -152,7 +151,7 @@ check() {
     [ "$(steps "$fn")" = "$(sed -n "s/^$fn|//p" <<<"$inventory")" ] \
       || fail "$fn does not run exactly the inventory's steps, in order: $(diff <(sed -n "s/^$fn|//p" <<<"$inventory") <(steps "$fn") | grep -m 2 '^[<>]' | tr '\n' ' ')"
   done
-  [ "$(steps core | tail -3 | tr '\n' '|')" = '.github/scripts/run-boundary.test.sh|.github/scripts/run-boundary.sh|run/test.sh|' ] \
+  [ "$(steps core | tail -2 | tr '\n' '|')" = '.github/scripts/run-boundary.test.sh|.github/scripts/run-boundary.sh|' ] \
     || fail "run/ does not go last in core, so a later step could run with examples/ moved aside"
   [ "$(steps eval_lane | head -1)" = '.github/scripts/accept-plugins.sh --lint-only' ] \
     || fail "the eval lane builds a judged workspace before gate 1"

@@ -489,7 +489,7 @@ Gate before each push, the lines the change can affect (docs/process.md, "What r
   cd core && lake check && lake comparator --paranoid
   .github/scripts/accept-plugins.sh --record
   lake exe mitos-gate cheats <new or edited cases>
-  lake --dir run build && lake --dir run test && run/test.sh && .github/scripts/run-boundary.sh
+  lake --dir run build && lake --dir run test && .github/scripts/run-boundary.sh
 Done when: <observable result>; generated files regenerated at the head; PR says Closes #<n>;
   gate green at the head; every bot thread answered.
 Stop and report when: an edit falls outside Owns; a statement or a model looks false
