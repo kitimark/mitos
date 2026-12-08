@@ -321,7 +321,7 @@ def verifyCli (args : List String) (usage : String) : IO UInt32 := do
       return 2
     let dirPrefix := flags.dirPrefix.getD "gate-tests"
     let some spec := inventoryFor dirPrefix
-      | IO.eprintln (ciLine s!"suites verify has no inventory for --prefix {dirPrefix}: it knows gate-tests and lean-tests")
+      | IO.eprintln (ciLine s!"suites verify has no inventory for --prefix {dirPrefix}: it knows gate-tests, lean-tests and run-tests")
         return 2
     let cwd ← IO.currentDir
     let root := match flags.rootDir with

@@ -8,7 +8,8 @@ import MitosGateTest.Workspace
 inventory that `prove` verifies the `lean-tests-0` lane against: the Lean suites of
 `gate-test/MitosGateTest/Suite/` in Git `HEAD`. The `gate-tests` inventory has its own cases in
 `Suite.SuitesVerifyGateTests`, and its executor's in `.github/scripts/gate-tests.test.py`; two cases
-here check that a `gate-tests` record still reads `gate/*-test.sh`.
+here check that a `gate-tests` record still reads `gate/*-test.sh`, and two that a `run-tests`
+record, the one `lake --dir run test` writes and `prove` verifies, reads `run/RunTest/Suite/`.
 -/
 
 namespace MitosGateTest.Suite.SuitesVerify
@@ -18,14 +19,17 @@ open System (FilePath)
 
 def suiteDir : String := "gate-test/MitosGateTest/Suite"
 
+def runSuiteDir : String := "run/RunTest/Suite"
+
 def runId : String := "4242"
 
-/-- A scratch checkout with two Lean suites and one gate script, committed. -/
+/-- A scratch checkout with two Lean suites, one `run/` suite and one gate script, committed. -/
 def makeRepo (repo : FilePath) : IO Unit := do
   IO.FS.createDirAll repo
   discard <| Workspace.git repo #["init", "-q"]
   Workspace.writeFile repo s!"{suiteDir}/A.lean" "-- suite A\n"
   Workspace.writeFile repo s!"{suiteDir}/B.lean" "-- suite B\n"
+  Workspace.writeFile repo s!"{runSuiteDir}/R.lean" "-- run suite R\n"
   Workspace.writeFile repo "gate/x-test.sh" "#!/bin/sh\n"
   discard <| Workspace.runProc "chmod" #["755", (repo / "gate" / "x-test.sh").toString]
   discard <| Workspace.git repo #["add", "-A"]
@@ -133,6 +137,10 @@ def run (ctx : Context) : CheckM Unit := do
     "gate-tests: verified 1 suites across 1 shards" (dirPrefix := "gate-tests")
   case ctx "a gate-tests record of the Lean suites is refused" good 1 "expected 1 suite rows, got 2"
     (dirPrefix := "gate-tests")
+  case ctx "a run-tests record of the run/ suites in HEAD is accepted" [{ path := s!"{runSuiteDir}/R.lean" }] 0
+    "run-tests: verified 1 suites across 1 shards" (dirPrefix := "run-tests")
+  case ctx "a run-tests record of the gate-test Lean suites is refused" good 1 "expected 1 suite rows, got 2"
+    (dirPrefix := "run-tests")
 
 def suite : Suite := { module := this_module%, run }
 
