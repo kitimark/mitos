@@ -371,7 +371,8 @@ def lintCase (env : Environment) (m : Mutant) (approved files : List (String × 
     let allowed := Lint.Allowed.ofApproved (← Lint.read env orig)
     found := found ++ (← Lint.check env k allowed s!"core/{p} (edited)" txt)
   if let some src := refute then
-    found := found ++ (← Lint.check env (.refute (defs.map (·.splitOn "."))) {} "Refute.lean" src)
+    found := found ++ (← Lint.check env (.refute (defs.map (·.splitOn "."))) .noModuleWords
+      "Refute.lean" src)
   return found.toList
 
 def prepare (env : Environment) (a : Approved) (casesDir : System.FilePath) (name : String) :
