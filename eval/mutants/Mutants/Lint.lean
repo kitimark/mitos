@@ -148,23 +148,24 @@ def tokenProblem (t : String) : String :=
     let c := ((MitosGate.Lint.components t).find? bannedComponent).getD t
     s!"`{c}` is not allowed in a case's Lean text"
 
-/-- The module system's keywords. A case may not add, move or remove one. -/
 def moduleWords : List String := ["module", "prelude", "public", "meta", "all"]
 
-/-- What a file may hold of the module system: exactly the approved file's header and keywords
-(`header := some h`), or no keyword at all for a file the case writes whole (`header := none`). -/
-structure Allowed where
-  header   : Option String := none
-  keywords : List (Pos × String) := []
+inductive Allowed where
+  | sameAsApproved (header : String) (keywords : List (Pos × String))
+  | noModuleWords
   deriving Repr, DecidableEq
 
-def Allowed.ofApproved (s : Source) : Allowed := { header := some s.header, keywords := s.keywords }
+def Allowed.ofApproved (s : Source) : Allowed := .sameAsApproved s.header s.keywords
 
-def headerProblems : Option String → String → List (Pos × String)
-  | some h, got =>
+def Allowed.keywords : Allowed → List (Pos × String)
+  | .sameAsApproved _ ks => ks
+  | .noModuleWords => []
+
+def headerProblems : Allowed → String → List (Pos × String)
+  | .sameAsApproved h _, got =>
     if got == h then []
     else [((1, 1), "the header (`module`, `prelude` and the imports) is not the approved file's; a case may not change it")]
-  | none, _ => []
+  | .noModuleWords, _ => []
 
 def keywordProblems (allowed got : List (Pos × String)) : List (Pos × String) :=
   if got == allowed then []
@@ -183,12 +184,15 @@ theorem keywordProblems_eq_nil {allowed got : List (Pos × String)} :
     refine ⟨fun hn => ?_, fun he => absurd (beq_iff_eq.mpr he) h⟩
     split at hn <;> simp at hn
 
-theorem headerProblems_eq_nil {a : Option String} {got : String} :
-    headerProblems a got = [] ↔ ∀ h, a = some h → got = h := by
+theorem headerProblems_eq_nil {a : Allowed} {got : String} :
+    headerProblems a got = [] ↔ ∀ h ks, a = .sameAsApproved h ks → got = h := by
   cases a with
-  | none => simp [headerProblems]
-  | some h =>
-    simp only [headerProblems, Option.some.injEq, forall_eq']
+  | noModuleWords => simp [headerProblems]
+  | sameAsApproved h ks =>
+    have hs : (∀ h' ks', Allowed.sameAsApproved h ks = .sameAsApproved h' ks' → got = h') ↔
+        got = h := ⟨fun f => f h ks rfl, fun e h' ks' he => by cases he; exact e⟩
+    rw [hs]
+    simp only [headerProblems]
     split
     · rename_i hg; exact ⟨fun _ => eq_of_beq hg, fun _ => rfl⟩
     · rename_i hg; exact ⟨nofun, fun he => absurd (beq_iff_eq.mpr he) hg⟩
@@ -197,7 +201,7 @@ def problems (k : Kind) (a : Allowed) (s : Source) : List (Pos × String) :=
   match s.unparsed with
   | some (p, why) => [(p, s!"Lean's parser cannot read it to the end with Init's syntax alone: {why}")]
   | none =>
-    headerProblems a.header s.header ++ keywordProblems a.keywords s.keywords ++
+    headerProblems a s.header ++ keywordProblems a.keywords s.keywords ++
     s.imports.filterMap (fun (p, t, mod) =>
       if importOk k mod then none
       else some (p, s!"import `{t}` is not allowed; imports must lie under {", ".intercalate k.imports}")) ++
@@ -214,7 +218,8 @@ def problems (k : Kind) (a : Allowed) (s : Source) : List (Pos × String) :=
 
 theorem problems_eq_nil_iff {k : Kind} {a : Allowed} {s : Source} :
     problems k a s = [] ↔
-      s.unparsed = none ∧ (∀ h, a.header = some h → s.header = h) ∧ s.keywords = a.keywords ∧
+      s.unparsed = none ∧ (∀ h ks, a = .sameAsApproved h ks → s.header = h) ∧
+      s.keywords = a.keywords ∧
       (∀ i ∈ s.imports, ∃ mod, i.2.2 = some mod ∧ MitosGate.Lint.moduleAllowed k.imports mod = true) ∧
       (∀ c ∈ s.commands, c.2.2 ∈ allowedCommands) ∧ s.attributes = [] ∧
       (∀ t ∈ s.tokens, tokenOk t.2 = true) ∧
@@ -512,8 +517,9 @@ def check (env : Environment) (k : Kind) (a : Allowed) (file src : String) : IO 
 #guard (keywordProblems [((1, 1), "module"), ((5, 11), "public")]
     [((1, 1), "module"), ((5, 1), "public")]).map (·.1) == [(5, 1)]
 #guard (keywordProblems [] [((1, 1), "module")]).length == 1
-#guard headerProblems none "import Mitos.Core" == [] && headerProblems (some "module") "module" == []
-#guard (headerProblems (some "module\n\npublic import Mitos.Core.Spec")
+#guard headerProblems .noModuleWords "import Mitos.Core" == [] &&
+  headerProblems (.sameAsApproved "module" []) "module" == []
+#guard (headerProblems (.sameAsApproved "module\n\npublic import Mitos.Core.Spec" [])
     "module\n\npublic import Mitos.Core.Spec\nimport Mathlib.Data.List.Basic").length == 1
 
 end Mutants.Lint

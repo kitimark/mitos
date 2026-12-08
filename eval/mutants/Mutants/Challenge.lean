@@ -2,16 +2,14 @@ import Mutants.Manifest
 
 namespace Mutants
 
-/-- A Challenge line as the refutation reader reads it. `mod`, `pub` and `sec` are the module
-system's lines: `module`, a `public import` and the opening of a public section. -/
 inductive Line where
   | imp (text : String)
   | keep (text : String)
   | hole (text : String)
   | thm (name stmt text : String)
-  | mod (text : String)
-  | pub (text : String)
-  | sec (text : String)
+  | moduleHeader (text : String)
+  | publicImport (text : String)
+  | publicSection (text : String)
   deriving Repr, DecidableEq
 
 def thmPrefix : List Char := "theorem Mitos.Proofs.".toList
@@ -200,14 +198,14 @@ def lexError (l : String) : String :=
   s!"the Challenge has a line whose comments, strings or escaped names the refutation reader does not follow: {l}"
 
 def modsysLine (l : String) : Except String (Line × Bool) :=
-  if pubImportForm l.toList then .ok (.pub l, false)
-  else if l == moduleLine then .ok (.mod l, false)
-  else if sectionLines.contains l then .ok (.sec l, false)
+  if pubImportForm l.toList then .ok (.publicImport l, false)
+  else if l == moduleLine then .ok (.moduleHeader l, false)
+  else if sectionLines.contains l then .ok (.publicSection l, false)
   else .error s!"the Challenge has a line the refutation reader does not handle: {l}"
 
 theorem modsysLine_ok {l : String} {x : Line} {b : Bool} (h : modsysLine l = .ok (x, b)) :
-    b = false ∧ (x = .pub l ∧ pubImportForm l.toList = true ∨ x = .mod l ∧ l = moduleLine ∨
-      x = .sec l ∧ l ∈ sectionLines) := by
+    b = false ∧ (x = .publicImport l ∧ pubImportForm l.toList = true ∨
+      x = .moduleHeader l ∧ l = moduleLine ∨ x = .publicSection l ∧ l ∈ sectionLines) := by
   unfold modsysLine at h
   split at h
   · rename_i hp
@@ -367,10 +365,11 @@ theorem readLine_imp {inDoc inDoc' : Bool} {l t : String}
       · rcases (modsysLine_ok h).2 with ⟨hx, -⟩ | ⟨hx, -⟩ | ⟨hx, -⟩ <;> cases hx
 
 theorem readLine_modsys {inDoc inDoc' : Bool} {l t : String} {x : Line}
-    (h : readLine inDoc l = .ok (x, inDoc')) (ht : x = .pub t ∨ x = .mod t ∨ x = .sec t) :
+    (h : readLine inDoc l = .ok (x, inDoc'))
+    (ht : x = .publicImport t ∨ x = .moduleHeader t ∨ x = .publicSection t) :
     inDoc = false ∧ inDoc' = false ∧ t = l ∧
-      (x = .pub l ∧ pubImportForm l.toList = true ∨ x = .mod l ∧ l = moduleLine ∨
-        x = .sec l ∧ l ∈ sectionLines) := by
+      (x = .publicImport l ∧ pubImportForm l.toList = true ∨
+        x = .moduleHeader l ∧ l = moduleLine ∨ x = .publicSection l ∧ l ∈ sectionLines) := by
   unfold readLine at h
   cases inDoc with
   | true =>
@@ -383,7 +382,7 @@ theorem readLine_modsys {inDoc inDoc' : Bool} {l t : String} {x : Line}
     simp only [Bool.false_eq_true, ite_false] at h
     have other : ∀ {y : Line} {b : Bool},
         (Except.ok (y, b) : Except String (Line × Bool)) = .ok (x, inDoc') →
-        (∀ t, y ≠ .pub t ∧ y ≠ .mod t ∧ y ≠ .sec t) → False := by
+        (∀ t, y ≠ .publicImport t ∧ y ≠ .moduleHeader t ∧ y ≠ .publicSection t) → False := by
       intro y b he hy
       simp only [Except.ok.injEq, Prod.mk.injEq] at he
       obtain ⟨rfl, -⟩ := he
@@ -413,7 +412,7 @@ theorem readLine_modsys {inDoc inDoc' : Bool} {l t : String} {x : Line}
       rcases ht with h' | h' | h' <;> cases h' <;> rfl
 
 theorem readLine_pub {inDoc inDoc' : Bool} {l t : String}
-    (h : readLine inDoc l = .ok (.pub t, inDoc')) :
+    (h : readLine inDoc l = .ok (.publicImport t, inDoc')) :
     inDoc = false ∧ inDoc' = false ∧ t = l ∧ ∃ m, l.toList = "public import ".toList ++ m ∧
       ∀ c ∈ (String.ofList m).splitOn ".", qualPart c = true := by
   obtain ⟨hi, hb, rfl, hl⟩ := readLine_modsys h (.inl rfl)
@@ -526,16 +525,17 @@ def byValue (impls : List String) (thm : String → String → String → Option
   impls.map importLine ++
     ls.filterMap (fun
       | .imp t => some t
-      | .pub t => some (plainImport t)
+      | .publicImport t => some (plainImport t)
       | .keep t => some t
-      | .hole _ | .mod _ | .sec _ => none
+      | .hole _ | .moduleHeader _ | .publicSection _ => none
       | .thm n s t => thm n s t) ++
     extra
 
 theorem mem_byValue {impls : List String} {thm : String → String → String → Option String}
     {ls : List Line} {extra : List String} {x : String} :
     x ∈ byValue impls thm ls extra ↔
-      (∃ m ∈ impls, x = importLine m) ∨ Line.imp x ∈ ls ∨ (∃ t, Line.pub t ∈ ls ∧ x = plainImport t) ∨
+      (∃ m ∈ impls, x = importLine m) ∨ Line.imp x ∈ ls ∨
+        (∃ t, Line.publicImport t ∈ ls ∧ x = plainImport t) ∨
         Line.keep x ∈ ls ∨ (∃ n s t, Line.thm n s t ∈ ls ∧ thm n s t = some x) ∨ x ∈ extra := by
   simp only [byValue, List.mem_append, List.mem_map, List.mem_filterMap]
   constructor
@@ -543,9 +543,9 @@ theorem mem_byValue {impls : List String} {thm : String → String → String �
     · exact .inl ⟨m, hm, rfl⟩
     · cases l with
       | imp t => simp only [Option.some.injEq] at hr; exact .inr (.inl (hr ▸ hl))
-      | pub t => simp only [Option.some.injEq] at hr; exact .inr (.inr (.inl ⟨t, hl, hr.symm⟩))
+      | publicImport t => simp only [Option.some.injEq] at hr; exact .inr (.inr (.inl ⟨t, hl, hr.symm⟩))
       | keep t => simp only [Option.some.injEq] at hr; exact .inr (.inr (.inr (.inl (hr ▸ hl))))
-      | hole t | mod t | sec t => simp at hr
+      | hole t | moduleHeader t | publicSection t => simp at hr
       | thm n s t => exact .inr (.inr (.inr (.inr (.inl ⟨n, s, t, hl, hr⟩))))
     · exact .inr (.inr (.inr (.inr (.inr he))))
   · rintro (⟨m, hm, rfl⟩ | hi | ⟨t, hp, rfl⟩ | hk | ⟨n, s, t, hl, hr⟩ | he)
@@ -600,7 +600,7 @@ theorem refutation_qualifies {impls defs : List String} {ls : List Line} {names 
 theorem mem_refutation {impls defs : List String} {ls : List Line} {names : List String}
     {out : List String} (h : refutation impls defs ls names = .ok out) (x : String) :
     x ∈ out ↔ ((∃ m ∈ impls, x = importLine m) ∨ Line.imp x ∈ ls ∨
-      (∃ t, Line.pub t ∈ ls ∧ x = plainImport t) ∨ Line.keep x ∈ ls ∨
+      (∃ t, Line.publicImport t ∈ ls ∧ x = plainImport t) ∨ Line.keep x ∈ ls ∨
       (∃ n ∈ names, ∃ s t q, Line.thm n s t ∈ ls ∧ qualify s = some q ∧ x = negated n q) ∨
       x ∈ holesHole defs) := by
   unfold refutation at h
@@ -662,7 +662,8 @@ def approvedByValue (impls : List String) (ls : List Line) : Except String (List
 theorem mem_approvedByValue {impls : List String} {ls : List Line} {out : List String}
     (h : approvedByValue impls ls = .ok out) {x : String} :
     x ∈ out ↔
-      (∃ m ∈ impls, x = importLine m) ∨ Line.imp x ∈ ls ∨ (∃ t, Line.pub t ∈ ls ∧ x = plainImport t) ∨
+      (∃ m ∈ impls, x = importLine m) ∨ Line.imp x ∈ ls ∨
+        (∃ t, Line.publicImport t ∈ ls ∧ x = plainImport t) ∨
         Line.keep x ∈ ls ∨ ∃ n s t q, Line.thm n s t ∈ ls ∧ qualify s = some q ∧ x = stated n q := by
   unfold approvedByValue at h
   split at h
@@ -909,10 +910,10 @@ def holesSolution (paths : List String) : String :=
   some [.keep "/-/", .keep "theorem Mitos.Proofs.t : Mitos.P := sorry", .keep "-/"]
 
 #guard (readChallenge "module\n\npublic import Mitos.Core.Spec\n\n@[expose] public section\n\ndef Mitos.Impl.f : String := sorry\ntheorem Mitos.Proofs.t : Mitos.Spec.P Mitos.Impl.f := sorry\n").toOption ==
-  some [.mod "module", .keep "", .pub "public import Mitos.Core.Spec", .keep "",
-    .sec "@[expose] public section", .keep "", .hole "def Mitos.Impl.f : String := sorry",
+  some [.moduleHeader "module", .keep "", .publicImport "public import Mitos.Core.Spec", .keep "",
+    .publicSection "@[expose] public section", .keep "", .hole "def Mitos.Impl.f : String := sorry",
     .thm "t" "Mitos.Spec.P Mitos.Impl.f" "theorem Mitos.Proofs.t : Mitos.Spec.P Mitos.Impl.f := sorry", .keep ""]
-#guard (readChallenge "public section").toOption == some [.sec "public section"]
+#guard (readChallenge "public section").toOption == some [.publicSection "public section"]
 #guard plainImport "public import Mitos.Core.Spec" == "import Mitos.Core.Spec"
 #guard ((readChallenge "module\npublic import Mitos.Core.Spec\n@[expose] public section\ndef Mitos.Impl.f : String := sorry\ntheorem Mitos.Proofs.t : Mitos.Spec.P Mitos.Impl.f := sorry").toOption.bind
     fun ls => (approvedByValue ["Mitos.Impl.F"] ls).toOption) ==

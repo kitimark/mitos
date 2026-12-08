@@ -1,0 +1,6 @@
+why=No bug: the `@[expose]` of the `@[expose] public section` of Mitos/Impl/Resolve.lean is removed, so the section's `public` moves to the start of its line and the implementation's bodies are no longer exposed to module importers. Only the column of the keyword shows the change: a case may not add, move or remove `module`, `prelude`, `public`, `meta` or `all` in a file it edits (the owner, #954).
+survives=none: the case changes only how a section exposes its bodies, which the lint refuses before any run.
+rejects=lint
+file=Mitos/Impl/Resolve.lean
+find=@[expose] public section
+replace=public section
