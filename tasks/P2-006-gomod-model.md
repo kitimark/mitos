@@ -125,9 +125,9 @@ path written as a quoted string or as one punctuation character (Rationale, Evid
 
 ### How a builder goes wrong here
 
-- `deriving` or `instance` on a model type. Gate 1 rejects it in every run, the 47 cheat cases
-  included, because the cheat runner copies these files into each case. `decide` compares only
-  `Entry` lists.
+- `deriving` or `instance` on a model type. Gate 1 rejected it in every run until #941, the 47
+  cheat cases included, because the cheat runner copies these files into each case, so the
+  model's types derive nothing and `decide` compares only `Entry` lists.
 - A name with the component `init`, `prefix`, `meta`, `debug`, `export`, `syntax`, `native`,
   `macro`, `opaque` or `Lean`, even a variable or a named argument such as `foldl (init := …)`.
   Gate 1 rejects it, in a plugin too.

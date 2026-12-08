@@ -71,7 +71,8 @@ accepted at the round-1 head; all are rejected at gate 3 with this fix, in both 
 ## Pending follow-ups
 - Gate check that the `--model` constant is a declaration whose type is exactly `Mitos.Model`. It
   backs up two things: an `export` alias for the model constant, which now fails at gate 2 with
-  "Unknown identifier", and a coercion from another type to `Mitos.Model`. The coercion is closed
-  by #24's model allowlist, which bans `instance`.
+  "Unknown identifier", and a coercion from another type to `Mitos.Model`. The coercion needs an
+  instance in the model's own files, which models may declare since #941 and `models.lock` pins
+  for the owner's review.
 - Round 2 verifiers found that the fix also stops a namespace-scoped `macro_rules` in a model
   from rewriting the Challenge. A global `macro_rules` is #24's area.

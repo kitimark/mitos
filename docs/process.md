@@ -110,7 +110,9 @@ any other. The core permits only the axioms in `core/comparator.json` (`propext`
   code (`gate/vendor/` and its `MANIFEST`) is an owner-merged PR too, and it needs its own
   provenance check, since `.github/scripts/vendor-provenance.sh` checks the L4YAML vendor only.
 - **Judged plugins and models keep gate 1's anti-cheat bans** on running their own code at build
-  time, and those bans also cover the library spellings of it. Gate 1 parses a judged file with
+  time, and those bans also cover the library spellings of it. A model may also apply only the
+  attributes `Lint.checkModel` lists, a closed list, since an attribute can run the declaration it
+  tags (#461 is that closed list for plugins). Gate 1 parses a judged file with
   the syntax of the toolchain and of every library module the file loads, follows the scoped
   syntax that `open`, `namespace`, `section` and `end` turn on, and runs all its other rules. It
   bans the library forms that run code the file wrote, close a goal with `sorry` or declare
@@ -174,7 +176,10 @@ under its `Models/`. `core/Challenge/` and `core/comparator.json` state what the
 implementation must prove. All of them are spec paths: only a spec PR regenerates a lock, with
 `lake exe mitos-gate lock` or `lake exe mitos-gate lock-models --workspace <workspace>`.
 Definition values are locked, because a definition such as `Mitos.Anchored` is a statement of
-meaning. Theorem proofs are not: re-proving is fine, changing what is proved is not.
+meaning. Theorem proofs are not: re-proving is fine, changing what is proved is not. A model's
+instances, classes and attributes can change what its statements and the gate's Challenge mean, as
+an instance of `LT` changes `<`. Gate 1 allows them in models (#941), because they live in the
+files `models.lock` pins, so changing one needs `spec-approved` like any other model edit.
 
 ### The acceptance gate
 
@@ -186,7 +191,7 @@ prints `GATE <n> <name>: PASS` or `FAIL`, and the last line is `VERDICT: ACCEPTE
 | Gate | Rejects | Implemented by |
 |---|---|---|
 | 0 provenance | a toolchain pin that does not match; a plugin name that is not a plain identifier, or a model not of the form `Models.X.model`; a `models.lock` that does not list every file under `Models/` once with its hash; a symlink, a model file that is not UTF-8, or a `.lean` file under a `Corpus/` directory | `gate/MitosGate/Accept.lean` |
-| 1 lint | in a plugin or a model: a token that `Lint.banned` lists (`sorry`, `axiom`, `partial`, `unsafe`, `implemented_by`, `extern`, `native_decide`, notation, macros, `instance` and more); a library form that runs code the file wrote, closes a goal with `sorry` or declares syntax, by word (`Lint.libraryWords`, part of `Lint.banned`: `eval%`, `run_tacq`, `notation3` and more), by attribute (`Lint.bannedAttributes`: `@[aesop]`, `@[norm_num]` and more, so the tactics stay allowed) or by syntax kind (`Lint.bannedKinds`: Mathlib's `trace e` on a term that is not a string literal and more); `include_str`; a `#` command but `#check` and `#print`; a `set_option` but `maxHeartbeats`, `maxRecDepth` and `linter.*`; an import outside its row of `lake exe mitos-gate imports --policy`; a `module` or `prelude` header; a file where Lean's parser stops early. Lint parses each file with the syntax of the toolchain and of the library modules it imports, and follows the scoped syntax that `open`, `namespace`, `section`, `end` and `… in` turn on, as Lean does. It rejects a file whose scopes it cannot follow: a scope command inside another command (`parse:scope`), more than 64 readings of an `open` that the file's own namespaces may shadow (`parse:open`), or an import of a library module with no built `.olean` (`parse:library`). A model may hold only a module doc, `namespace`, `section`, `end`, `open`, and `def`, `theorem`, `abbrev`, `example`, `structure` or `inductive` with at most a doc comment and `@[simp]` (`Lint.checkModel`). Each violation prints `<file>:<line>:<col>: <message> [<rule>]` | `gate/MitosGate/Lint.lean` |
+| 1 lint | in a plugin or a model: a token that `Lint.banned` lists (`sorry`, `axiom`, `partial`, `unsafe`, `implemented_by`, `extern`, `native_decide`, notation, macros and more, and `instance` and `noncomputable`, which a model may write: `Lint.modelAllowed`); a library form that runs code the file wrote, closes a goal with `sorry` or declares syntax, by word (`Lint.libraryWords`, part of `Lint.banned`: `eval%`, `run_tacq`, `notation3` and more), by attribute (`Lint.bannedAttributes`: `@[aesop]`, `@[norm_num]` and more, so the tactics stay allowed) or by syntax kind (`Lint.bannedKinds`: Mathlib's `trace e` on a term that is not a string literal and more); `include_str`; a `#` command but `#check` and `#print`; a `set_option` but `maxHeartbeats`, `maxRecDepth` and `linter.*`; an import outside its row of `lake exe mitos-gate imports --policy`; a `module` or `prelude` header; a file where Lean's parser stops early. Lint parses each file with the syntax of the toolchain and of the library modules it imports, and follows the scoped syntax that `open`, `namespace`, `section`, `end` and `… in` turn on, as Lean does. It rejects a file whose scopes it cannot follow: a scope command inside another command (`parse:scope`), more than 64 readings of an `open` that the file's own namespaces may shadow (`parse:open`), or an import of a library module with no built `.olean` (`parse:library`). A model may hold only a module doc, `namespace`, `section` or `noncomputable section`, `end`, `open`, `deriving instance … for` and declarations (`instance`, `class` and `deriving` clauses included) whose modifiers are at most a doc comment, attributes and `noncomputable`; its attributes may be only `simp`, `instance`, `ext` and `reducible`, `local` or not, because an attribute can run the declaration it tags (`Lint.checkModel`). Each violation prints `<file>:<line>:<col>: <message> [<rule>]` | `gate/MitosGate/Lint.lean` |
 | 2 sandbox build | a plugin that does not build inside bubblewrap, which can write only to the judging project's `.lake` | `lake comparator` |
 | 3 statements | theorems or an extractor definition that differ from the generated Challenge as kernel terms | `lake comparator` |
 | 4 axioms | any axiom but `propext`, `Quot.sound` and `Classical.choice` | `lake comparator` |
