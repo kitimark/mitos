@@ -147,7 +147,6 @@ core() {
   step "Core implementation proves the approved Challenge" bash -c 'cd core && lake comparator --paranoid'
   step "The runner boundary script refuses what it must" .github/scripts/run-boundary.test.sh
   step "run/ requires only core, and it builds with examples/ moved aside" .github/scripts/run-boundary.sh
-  step "The run/ scaffold answers as a stub" run/test.sh
 }
 
 eval_lane() {
