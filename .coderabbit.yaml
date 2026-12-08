@@ -48,8 +48,8 @@ reviews:
         fix it, write "tracked in #N" and do not raise it again.
     - path: "**/*.lean"
       instructions: >-
-        Lean 4 v4.36.0 with Lake. Mathlib and Batteries are allowed where
-        gate/MitosGate/Imports.lean allows them. Never suggest `sorry`, `admit`, `axiom`,
+        Lean 4 v4.36.0 with Lake. Every Lean file may import the pinned libraries,
+        Batteries, Mathlib and CSLib (`libraryRoots` in gate/MitosGate/Imports.lean). Never suggest `sorry`, `admit`, `axiom`,
         `native_decide`, `partial`, `unsafe`, `implemented_by` or `extern` in core or plugin
         code. Trusted syntax layers stay structurally recursive so `decide` can evaluate them.
         Do not comment on proof style; the kernel checks proofs.
