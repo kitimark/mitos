@@ -1,8 +1,13 @@
-import Batteries.Data.List.Perm
-import Lean.Data.Json
-import Mathlib.Data.List.Nodup
-import Mathlib.Data.List.Perm.Subperm
-import MitosGate.Util
+module
+
+public import Batteries.Data.List.Perm
+public import Lean.Data.Json
+public import Mathlib.Data.List.Nodup
+public import Mathlib.Data.List.Perm.Subperm
+public import MitosGate.Util
+import all Init.Data.Repr
+
+public section
 
 namespace MitosGate.RunLog
 
@@ -207,6 +212,7 @@ namespace Message
 
 def ofString (s : String) : Message := ⟨s⟩
 
+@[no_expose]
 instance : Append Message where
   append a b := ⟨a.text ++ b.text⟩
 

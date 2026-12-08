@@ -1,3 +1,5 @@
+module
+
 import Mathlib.Tactic.Ring
 import Mathlib.Tactic.NormNum.Core
 import Mathlib.Tactic.Positivity.Core

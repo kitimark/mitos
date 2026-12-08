@@ -1,3 +1,9 @@
+module
+
+import all Init.Data.List.SplitOn.Basic
+
+@[expose] public section
+
 /-!
 Structural text operations reduce under kernel `decide`, unlike the corresponding String helpers.
 Base contains pure functions and proofs only, with no IO or process calls.
@@ -52,6 +58,7 @@ private theorem parseDigits_eq (cs : List Char) (acc : Nat)
     rw [ih _ (fun d hd => h d (by simp [hd])), Nat.ofDigitChars_cons]
     simp [Nat.mul_comm]
 
+@[no_expose]
 def parseNat : List Char → Option Nat
   | [] => none
   | cs => parseDigits 0 cs

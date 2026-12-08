@@ -1,3 +1,7 @@
+module
+
+@[expose] public section
+
 namespace MitosGate
 
 /-- Flush the parent's stdout so a child that fails to start cannot write those buffered lines

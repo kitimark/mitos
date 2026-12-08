@@ -1,5 +1,9 @@
-import MitosGate.Watch.KeyMap
-import MitosGate.Watch.Observe
+module
+
+public import MitosGate.Watch.KeyMap
+public import MitosGate.Watch.Observe
+
+@[expose] public section
 
 namespace MitosGate.Watch
 

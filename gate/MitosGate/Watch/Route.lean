@@ -1,6 +1,12 @@
-import MitosGate.Land
-import MitosGate.Speech.Syntax
-import MitosGate.Watch.Time
+module
+
+public import MitosGate.Land
+public import MitosGate.Speech.Syntax
+public import MitosGate.Watch.Time
+import all Init.Data.Repr
+import all Init.Data.List.SplitOn.Basic
+
+@[expose] public section
 
 namespace MitosGate.Watch
 

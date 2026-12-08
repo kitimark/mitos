@@ -1,5 +1,10 @@
-import MitosGate.Watch.View.Health
-import MitosGate.Watch.Feed
+module
+
+public import MitosGate.Watch.View.Health
+public import MitosGate.Watch.Feed
+import all Init.Data.Repr
+
+@[expose] public section
 
 namespace MitosGate.Watch
 

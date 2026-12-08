@@ -1,4 +1,10 @@
-import MitosGate.Base.Text
+module
+
+public import MitosGate.Base.Text
+import all MitosGate.Base.Text
+import all Init.Data.Repr
+
+@[expose] public section
 
 namespace MitosGate.IndexMod
 

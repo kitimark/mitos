@@ -1,7 +1,12 @@
-import Lean.Data.Json
-import MitosGate.DecideList
-import MitosGate.Watch.Route
-import MitosGate.Watch.Observe.Posts
+module
+
+public import Lean.Data.Json
+public import MitosGate.DecideList
+public import MitosGate.Watch.Route
+public import MitosGate.Watch.Observe.Posts
+import all Init.Data.ByteArray.Lex
+
+@[expose] public section
 
 namespace MitosGate.Watch
 

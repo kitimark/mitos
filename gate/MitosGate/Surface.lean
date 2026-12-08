@@ -1,5 +1,10 @@
-import Lean
-import MitosGate.Imports
+module
+
+public import Lean
+public import MitosGate.Imports
+meta import MitosGate.Imports
+
+@[expose] public section
 
 namespace MitosGate.Surface
 
@@ -37,6 +42,7 @@ private def closureOf (files : List (String × Array Lean.Name)) : Except String
   let reached ← walk files [surfaceRoot] [] (files.length + 1)
   return (files.toArray.map (·.1)).filter reached.contains
 
+@[no_expose]
 def surfaceClosure (core : Array (String × String))
     (header : String → IO (Except String (Array Lean.Name))) : IO (Except String (Array String)) := do
   let mut parsed : List (String × Array Lean.Name) := []
