@@ -92,8 +92,8 @@ source code. i'd not to strict them likes this." The pinned libraries are `Init`
 packages of the root `lake-manifest.json`: Batteries, Mathlib, CSLib, Aesop, Qq, Plausible,
 ProofWidgets, ImportGraph, LeanSearchClient and Cli. Every layer of the import table
 (`gate/MitosGate/Imports.lean`, `lake exe mitos-gate imports --policy`) takes all of them
-(`Imports.libraries_everywhere`), and `gate/imports-test.sh` fails when a pinned package is not a
-root. The table's other roots are the Mitos roots each layer reaches, the toolchain's `Lean`
+(`Imports.libraries_everywhere`), and `Suite.Imports` of `lake test` fails when a pinned package is
+not a root. The table's other roots are the Mitos roots each layer reaches, the toolchain's `Lean`
 modules for the gate, and the vendored L4YAML in its seam. Prefer a library's definition or lemma
 to a new one; no check asks which library a file uses. A library's tactics run while a file
 elaborates, and the kernel, axiom and comparator checks apply to the proofs they produce as to
