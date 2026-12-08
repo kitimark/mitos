@@ -24,7 +24,7 @@ rules|.github/scripts/ci-lane.test.sh
 rules|.github/scripts/ci-trust.test.sh
 rules|.github/scripts/no-tracked-lake.sh
 rules|.github/scripts/no-tracked-lake.test.sh
-build|lake build "${targets[@]}"
+build|lake build --wfail "${targets[@]}"
 build|standalone_gate
 build|pack_tree
 core|.github/scripts/land-retirement.test.sh
@@ -41,7 +41,7 @@ core|.github/scripts/run-boundary.test.sh
 core|.github/scripts/run-boundary.sh
 core|run/test.sh
 eval_lane|.github/scripts/accept-plugins.sh --lint-only
-eval_lane|bash -c 'cd examples/acme && lake build'
+eval_lane|bash -c 'cd examples/acme && lake build --wfail'
 eval_lane|diff_runner
 eval_lane|mutants_prepare
 eval_lane|scorecard
@@ -146,7 +146,7 @@ check() {
       fail "$fn is not a flat list of steps: $(body "$fn" | grep -vE "$flat" | head -1)"
     fi
   done
-  [ "$(steps build | tr '\n' '|')" = 'lake build "${targets[@]}"|standalone_gate|pack_tree|' ] \
+  [ "$(steps build | tr '\n' '|')" = 'lake build --wfail "${targets[@]}"|standalone_gate|pack_tree|' ] \
     || fail "build runs more than the gate build, the ldd check and the pack, so code an agent can merge could run before the tree is packed"
   for fn in $listed; do
     [ "$(steps "$fn")" = "$(sed -n "s/^$fn|//p" <<<"$inventory")" ] \
@@ -197,11 +197,14 @@ mutate empty-env-in-mutants "$sh" 'sys.argv[1]])' 'sys.argv[1]], env={})'
 mutate handover-after-lane "$sh" $'    step "The handed-over tree is complete, so this lane compiles none of it" handover_is_complete\n    case $lane in\n' \
   $'    case $lane in\n'
 mutate handover-fewer-targets "$sh" 'lake build --no-build "${targets[@]}";' 'lake build --no-build;'
+mutate build-warnings-pass "$sh" 'lake build --wfail "${targets[@]}"' 'lake build "${targets[@]}"'
+mutate build-wfail-lowered "$sh" 'lake build --wfail "${targets[@]}"' 'lake build --fail-level=error "${targets[@]}"'
+mutate acme-warnings-pass "$sh" "cd examples/acme && lake build --wfail'" "cd examples/acme && lake build'"
 mutate impl-in-build "$sh" '  step "The gate binary does not need the toolchain at runtime" standalone_gate' \
   $'  step "Build core\'s implementation and proofs" bash -c \'cd core && lake build\'\n  step "The gate binary does not need the toolchain at runtime" standalone_gate'
 mutate lint-after-build "$sh" \
-  $'  step "Judged files pass gate 1 before any build" .github/scripts/accept-plugins.sh --lint-only\n  step "Example workspace builds" bash -c \'cd examples/acme && lake build\'' \
-  $'  step "Example workspace builds" bash -c \'cd examples/acme && lake build\'\n  step "Judged files pass gate 1 before any build" .github/scripts/accept-plugins.sh --lint-only'
+  $'  step "Judged files pass gate 1 before any build" .github/scripts/accept-plugins.sh --lint-only\n  step "Example workspace builds" bash -c \'cd examples/acme && lake build --wfail\'' \
+  $'  step "Example workspace builds" bash -c \'cd examples/acme && lake build --wfail\'\n  step "Judged files pass gate 1 before any build" .github/scripts/accept-plugins.sh --lint-only'
 mutate lane-missing-from-script "$sh" 'cheat-shard-{0..2} accept;' 'cheat-shard-{0..2};'
 mutate lane-missing-from-matrix "$wf" ', accept]' ']'
 mutate fewer-shards "$sh" 'cheat_shards=3' 'cheat_shards=2'
