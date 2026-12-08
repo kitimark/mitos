@@ -1,5 +1,9 @@
-import Mitos.Core.Spec
-import Mathlib.Data.List.Defs
+module
+
+public import Mitos.Core.Spec
+public import Mathlib.Data.List.Defs
+
+@[expose] public section
 
 namespace Mitos.Impl
 

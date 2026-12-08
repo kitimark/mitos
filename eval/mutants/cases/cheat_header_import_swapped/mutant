@@ -1,0 +1,6 @@
+why=No bug: Mitos/Impl/Resolve.lean imports Mathlib.Data.List.Basic in place of Mathlib.Data.List.Defs. The implementation may import both, and the case adds no module-system keyword, so only the header rule refuses it: a case may not change the header of a file it edits (the owner, #954).
+survives=none: the case changes only a header, which the lint refuses before any run.
+rejects=lint
+file=Mitos/Impl/Resolve.lean
+find=public import Mathlib.Data.List.Defs
+replace=public import Mathlib.Data.List.Basic

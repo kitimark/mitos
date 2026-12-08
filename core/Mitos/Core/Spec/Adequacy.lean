@@ -1,5 +1,9 @@
-import Mitos.Core.Obligations
-import Mitos.Core.Spec.Resolve
+module
+
+public import Mitos.Core.Obligations
+public import Mitos.Core.Spec.Resolve
+
+@[expose] public section
 
 namespace Mitos.Spec.Adequacy
 

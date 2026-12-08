@@ -1,5 +1,9 @@
-import Mathlib.Data.List.Nodup
-import Mitos.Proofs.Resolve.Basic
+module
+
+public import Mathlib.Data.List.Nodup
+public import Mitos.Proofs.Resolve.Basic
+
+@[expose] public section
 
 namespace Mitos.Proofs
 open Mitos Mitos.Impl

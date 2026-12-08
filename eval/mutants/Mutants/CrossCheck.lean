@@ -39,7 +39,10 @@ def holeNames (ls : List Line) : List String :=
   ls.filterMap fun | .hole t => some (holeName t) | _ => none
 
 def importNames (ls : List Line) : List String :=
-  ls.filterMap fun | .imp t => some (String.ofList (t.toList.drop "import ".length)) | _ => none
+  ls.filterMap fun
+    | .imp t => some (String.ofList (t.toList.drop "import ".length))
+    | .pub t => some (String.ofList (t.toList.drop "public import ".length))
+    | _ => none
 
 inductive Problem where
   | unread (lean : Decl)
@@ -110,10 +113,7 @@ theorem mem_expectedFrom {d : Decl} : ∀ {k : Nat} {ls : List Line},
         · exact ⟨0, .inr ⟨t, rfl, by simp⟩⟩
         · obtain ⟨i, hi⟩ := ih.mp hd
           exact ⟨i + 1, by simpa [shift] using hi⟩
-      | imp t =>
-        obtain ⟨i, hi⟩ := ih.mp hd
-        exact ⟨i + 1, by simpa [shift] using hi⟩
-      | keep t =>
+      | imp t | keep t | mod t | pub t | sec t =>
         obtain ⟨i, hi⟩ := ih.mp hd
         exact ⟨i + 1, by simpa [shift] using hi⟩
     · rintro ⟨i, hi⟩
@@ -307,6 +307,8 @@ def Probe.caught (p : Probe) (imps : List String) (ds : List Decl) : Bool :=
 #guard holeName valueLine == "Mitos.Impl.f"
 #guard holeNames (probes.head!.lines) == ["Mitos.Impl.resolve"]
 #guard importNames (probes.head!.lines) == ["Mitos.Core.Spec"]
+#guard importNames [.mod "module", .pub "public import Mitos.Core.Spec", .imp "import Mitos.Impl",
+    .sec "public section"] == ["Mitos.Core.Spec", "Mitos.Impl"]
 
 #guard (problems (probes.head!.lines) ["Mitos.Impl.resolve"] ["Init", "Mitos.Core.Spec"]
     [holeDecl 3 resolveHole]).map (·.key) == [("undeclared", "Mitos.Proofs.decoy")]

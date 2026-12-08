@@ -1,4 +1,8 @@
-import Mitos.Core.Fact
+module
+
+public import Mitos.Core.Fact
+
+@[expose] public section
 
 namespace Mitos
 

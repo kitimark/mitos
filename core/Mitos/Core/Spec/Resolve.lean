@@ -1,4 +1,8 @@
-import Mitos.Core.Spec.Derivations
+module
+
+public import Mitos.Core.Spec.Derivations
+
+@[expose] public section
 
 namespace Mitos.Spec
 

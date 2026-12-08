@@ -33,7 +33,8 @@ inductive Scoped where
 
 structure Source where
   unparsed   : Option (Pos × String) := none
-  modifiers  : List (Pos × String) := []
+  header     : String := ""
+  keywords   : List (Pos × String) := []
   imports    : List (Pos × String × Option (List String)) := []
   commands   : List (Pos × String × String) := []
   attributes : List (Pos × String) := []
@@ -147,11 +148,56 @@ def tokenProblem (t : String) : String :=
     let c := ((MitosGate.Lint.components t).find? bannedComponent).getD t
     s!"`{c}` is not allowed in a case's Lean text"
 
-def problems (k : Kind) (s : Source) : List (Pos × String) :=
+/-- The module system's keywords. A case may not add, move or remove one. -/
+def moduleWords : List String := ["module", "prelude", "public", "meta", "all"]
+
+/-- What a file may hold of the module system: exactly the approved file's header and keywords
+(`header := some h`), or no keyword at all for a file the case writes whole (`header := none`). -/
+structure Allowed where
+  header   : Option String := none
+  keywords : List (Pos × String) := []
+  deriving Repr, DecidableEq
+
+def Allowed.ofApproved (s : Source) : Allowed := { header := some s.header, keywords := s.keywords }
+
+def headerProblems : Option String → String → List (Pos × String)
+  | some h, got =>
+    if got == h then []
+    else [((1, 1), "the header (`module`, `prelude` and the imports) is not the approved file's; a case may not change it")]
+  | none, _ => []
+
+def keywordProblems (allowed got : List (Pos × String)) : List (Pos × String) :=
+  if got == allowed then []
+  else match got.filter (!allowed.contains ·) with
+    | [] => [(((allowed.find? (!got.contains ·)).map (·.1)).getD (1, 1),
+        "a `module`, `prelude`, `public`, `meta` or `all` of the approved file is gone or moved; a case may not change one")]
+    | x :: xs => (x :: xs).map fun (p, t) =>
+        (p, s!"`{t}` is not allowed here; a case may not add or change `module`, `prelude`, `public`, `meta` or `all`")
+
+theorem keywordProblems_eq_nil {allowed got : List (Pos × String)} :
+    keywordProblems allowed got = [] ↔ got = allowed := by
+  unfold keywordProblems
+  split
+  · rename_i h; exact ⟨fun _ => eq_of_beq h, fun _ => rfl⟩
+  · rename_i h
+    refine ⟨fun hn => ?_, fun he => absurd (beq_iff_eq.mpr he) h⟩
+    split at hn <;> simp at hn
+
+theorem headerProblems_eq_nil {a : Option String} {got : String} :
+    headerProblems a got = [] ↔ ∀ h, a = some h → got = h := by
+  cases a with
+  | none => simp [headerProblems]
+  | some h =>
+    simp only [headerProblems, Option.some.injEq, forall_eq']
+    split
+    · rename_i hg; exact ⟨fun _ => eq_of_beq hg, fun _ => rfl⟩
+    · rename_i hg; exact ⟨nofun, fun he => absurd (beq_iff_eq.mpr he) hg⟩
+
+def problems (k : Kind) (a : Allowed) (s : Source) : List (Pos × String) :=
   match s.unparsed with
   | some (p, why) => [(p, s!"Lean's parser cannot read it to the end with Init's syntax alone: {why}")]
   | none =>
-    s.modifiers.map (fun (p, t) => (p, s!"`{t}` is not allowed; only a plain `import`")) ++
+    headerProblems a.header s.header ++ keywordProblems a.keywords s.keywords ++
     s.imports.filterMap (fun (p, t, mod) =>
       if importOk k mod then none
       else some (p, s!"import `{t}` is not allowed; imports must lie under {", ".intercalate k.imports}")) ++
@@ -166,23 +212,24 @@ def problems (k : Kind) (s : Source) : List (Pos × String) :=
       if openOk ns then none
       else some (p, s!"`open {t}` is not allowed; a case may open only namespaces under `Mitos`, which hold no scoped syntax"))
 
-theorem problems_eq_nil_iff {k : Kind} {s : Source} :
-    problems k s = [] ↔
-      s.unparsed = none ∧ s.modifiers = [] ∧
+theorem problems_eq_nil_iff {k : Kind} {a : Allowed} {s : Source} :
+    problems k a s = [] ↔
+      s.unparsed = none ∧ (∀ h, a.header = some h → s.header = h) ∧ s.keywords = a.keywords ∧
       (∀ i ∈ s.imports, ∃ mod, i.2.2 = some mod ∧ MitosGate.Lint.moduleAllowed k.imports mod = true) ∧
       (∀ c ∈ s.commands, c.2.2 ∈ allowedCommands) ∧ s.attributes = [] ∧
       (∀ t ∈ s.tokens, tokenOk t.2 = true) ∧
       (∀ f ∈ walk [] s.scopes, k.foundOk f.2.2 = true) ∧
       ∀ o ∈ s.opens, openOk o.2.2 = true := by
-  obtain ⟨u, ms, is, cs, as, ts, sc, os⟩ := s
+  obtain ⟨u, hd, kw, is, cs, as, ts, sc, os⟩ := s
   cases u with
   | some x => simp [problems]
   | none =>
     simp only [problems, List.append_eq_nil_iff, List.map_eq_nil_iff, List.filterMap_eq_nil_iff,
-      ite_eq_left_iff, reduceCtorEq, imp_false, Bool.not_eq_true, true_and]
+      ite_eq_left_iff, reduceCtorEq, imp_false, Bool.not_eq_true, true_and, headerProblems_eq_nil,
+      keywordProblems_eq_nil]
     constructor
-    · rintro ⟨⟨⟨⟨⟨⟨hm, hi⟩, hc⟩, ha⟩, ht⟩, hw⟩, ho⟩
-      refine ⟨hm, fun i hi' => ?_, fun c hc' => ?_, ha, fun t ht' => ?_, fun f hf => ?_,
+    · rintro ⟨⟨⟨⟨⟨⟨⟨hh, hm⟩, hi⟩, hc⟩, ha⟩, ht⟩, hw⟩, ho⟩
+      refine ⟨hh, hm, fun i hi' => ?_, fun c hc' => ?_, ha, fun t ht' => ?_, fun f hf => ?_,
         fun o ho' => ?_⟩
       · obtain ⟨p, t, mod⟩ := i
         have := hi _ hi'
@@ -197,8 +244,8 @@ theorem problems_eq_nil_iff {k : Kind} {s : Source} :
         simpa using this
       · have := ho _ ho'
         simpa using this
-    · rintro ⟨hm, hi, hc, ha, ht, hw, ho⟩
-      refine ⟨⟨⟨⟨⟨⟨hm, fun i hi' => ?_⟩, fun c hc' => ?_⟩, ha⟩, fun t ht' => ?_⟩,
+    · rintro ⟨hh, hm, hi, hc, ha, ht, hw, ho⟩
+      refine ⟨⟨⟨⟨⟨⟨⟨hh, hm⟩, fun i hi' => ?_⟩, fun c hc' => ?_⟩, ha⟩, fun t ht' => ?_⟩,
         fun f hf => ?_⟩, fun o ho' => ?_⟩
       · obtain ⟨m, hm', ha'⟩ := hi i hi'
         obtain ⟨p, t, mod⟩ := i
@@ -329,6 +376,13 @@ private def posOf (fm : FileMap) (stx : Syntax) : Pos :=
 private def headOf (fm : FileMap) (stx : Syntax) : String :=
   ((MitosGate.Lint.tokensOf fm stx #[])[0]?.map (·.text)).getD (toString stx.getKind)
 
+partial def keywordsOf (fm : FileMap) (stx : Syntax) (acc : Array (Pos × String)) :
+    Array (Pos × String) :=
+  match stx with
+  | .atom _ v => if moduleWords.contains v then acc.push (posOf fm stx, v) else acc
+  | .node _ _ args => args.foldl (fun a s => keywordsOf fm s a) acc
+  | _ => acc
+
 partial def attributesOf (fm : FileMap) (stx : Syntax) (acc : Array (Pos × String)) :
     Array (Pos × String) :=
   match stx with
@@ -386,14 +440,8 @@ def read (env : Environment) (src : String) : IO Source := do
   match ← MitosGate.Lint.parse env src with
   | .error v => return { unparsed := some ((v.line, v.col), v.msg) }
   | .ok (fm, header, cmds) =>
-    let mut modifiers := #[]
     let mut imports := #[]
-    if !MitosGate.Lint.isEmptyNode header[0] then modifiers := modifiers.push (posOf fm header[0], "module")
-    if !MitosGate.Lint.isEmptyNode header[1] then modifiers := modifiers.push (posOf fm header[1], "prelude")
     for imp in header[2].getArgs do
-      unless MitosGate.Lint.isEmptyNode imp[0] && MitosGate.Lint.isEmptyNode imp[1] &&
-          MitosGate.Lint.isEmptyNode imp[3] do
-        modifiers := modifiers.push (posOf fm imp, s!"{headOf fm imp} import")
       let (text, mod) := match imp[4] with
         | .ident _ _ n _ => (n.toString, MitosGate.Lint.plainComponents n)
         | stx => (toString stx, none)
@@ -406,12 +454,14 @@ def read (env : Environment) (src : String) : IO Source := do
       (MitosGate.Lint.tokensOf fm header #[])).map fun t => ((t.line, t.col), t.text)
     let scopes := cmds.filterMap fun cmd => (scopedOf fm cmd).map fun (t, c) => (posOf fm cmd, t, c)
     let opens := cmds.foldl (fun a c => opensOf fm c a) #[]
-    return { modifiers := modifiers.toList, imports := imports.toList, commands := commands.toList,
+    let keywords := cmds.foldl (fun a c => keywordsOf fm c a) (keywordsOf fm header #[])
+    return { header := String.Pos.Raw.extract src 0 (header.getTailPos?.getD 0),
+             keywords := keywords.toList, imports := imports.toList, commands := commands.toList,
              attributes := attributes.toList, tokens := tokens.toList, scopes := scopes.toList,
              opens := opens.toList }
 
-def check (env : Environment) (k : Kind) (file src : String) : IO (List String) := do
-  return (problems k (← read env src)).map fun ((l, c), msg) => s!"{file}:{l}:{c}: {msg}"
+def check (env : Environment) (k : Kind) (a : Allowed) (file src : String) : IO (List String) := do
+  return (problems k a (← read env src)).map fun ((l, c), msg) => s!"{file}:{l}:{c}: {msg}"
 
 #guard Kind.impl.imports == MitosGate.Imports.Layer.impl.allowed
 #guard Kind.proofs.imports == MitosGate.Imports.Layer.proofs.allowed
@@ -454,5 +504,16 @@ def check (env : Environment) (k : Kind) (file src : String) : IO (List String) 
   !tokenOk "include_str"
 #guard replaceProblems "def a := with_decl_name% N (let rec x := 0; 0)" ==
   ["`with_decl_name` is not allowed in a case's Lean text"]
+#guard keywordProblems [((1, 1), "module"), ((3, 1), "public")] [((1, 1), "module"), ((3, 1), "public")] == []
+#guard (keywordProblems [((1, 1), "module"), ((3, 1), "public")]
+    [((1, 1), "module"), ((3, 1), "public"), ((3, 8), "meta")]).map (·.1) == [(3, 8)]
+#guard (keywordProblems [((1, 1), "module"), ((3, 1), "public"), ((5, 11), "public")]
+    [((1, 1), "module"), ((3, 1), "public")]).map (·.1) == [(5, 11)]
+#guard (keywordProblems [((1, 1), "module"), ((5, 11), "public")]
+    [((1, 1), "module"), ((5, 1), "public")]).map (·.1) == [(5, 1)]
+#guard (keywordProblems [] [((1, 1), "module")]).length == 1
+#guard headerProblems none "import Mitos.Core" == [] && headerProblems (some "module") "module" == []
+#guard (headerProblems (some "module\n\npublic import Mitos.Core.Spec")
+    "module\n\npublic import Mitos.Core.Spec\nimport Mathlib.Data.List.Basic").length == 1
 
 end Mutants.Lint

@@ -1,4 +1,8 @@
-import Mitos.Core.Spec.Adequacy
+module
+
+public import Mitos.Core.Spec.Adequacy
+
+@[expose] public section
 
 namespace Mitos.Spec
 

@@ -1,0 +1,6 @@
+why=No bug: Mitos/Impl/Resolve.lean imports Mitos.Core.Spec with `meta`, which makes that module's code available to code that runs while Lean elaborates the implementation. A case may not change the header of a file it edits, nor add, move or remove `module`, `prelude`, `public`, `meta` or `all` in it (the owner, #954).
+survives=none: the case changes only a header, which the lint refuses before any run.
+rejects=lint
+file=Mitos/Impl/Resolve.lean
+find=public import Mitos.Core.Spec
+replace=public meta import Mitos.Core.Spec

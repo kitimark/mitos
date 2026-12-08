@@ -1,4 +1,8 @@
-import Mitos.Core.Spec
+module
+
+public import Mitos.Core.Spec
+
+@[expose] public section
 
 namespace Mitos.Impl
 
