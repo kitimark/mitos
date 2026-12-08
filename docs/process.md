@@ -106,7 +106,8 @@ any other. The core permits only the axioms in `core/comparator.json` (`propext`
   CSLib's revs are set once, in `core/lakefile.toml`, and every workspace shares
   `core/.lake/packages`. A PR that moves `lean-toolchain`, `core/lakefile.toml` or a
   `lake-manifest.json` needs `spec-approved`, and it rechecks `Lint.libraryWords`,
-  `Lint.bannedAttributes` and `Lint.bannedKinds` against the new library syntax. Adding vendored
+  `Lint.bannedAttributes` and `Lint.bannedKinds` against the new library syntax, and
+  `Lint.parserOptions` against the options the new parser reads. Adding vendored
   code (`gate/vendor/` and its `MANIFEST`) is an owner-merged PR too, and it needs its own
   provenance check, since `.github/scripts/vendor-provenance.sh` checks the L4YAML vendor only.
 - **Judged plugins and models keep gate 1's anti-cheat bans** on running their own code at build
@@ -116,7 +117,9 @@ any other. The core permits only the axioms in `core/comparator.json` (`propext`
   the syntax of the toolchain and of every library module the file loads, follows the scoped
   syntax that `open`, `namespace`, `section` and `end` turn on, and runs all its other rules. It
   bans the library forms that run code the file wrote, close a goal with `sorry` or declare
-  syntax (gate 1 in The acceptance gate).
+  syntax (gate 1 in The acceptance gate). Mathlib's `irreducible_def` is allowed in plugins (the
+  owner, 8 Dec 2026): it adds no axiom, and the code that runs is the real value. A model may not
+  write it, since it is not one of the commands a model may hold.
 - **Until #919**, the judging directory holds no packages (`judgeManifest`), so a judged file, or
   a plugin-surface file, that imports a library fails gate 2.
 
@@ -179,7 +182,9 @@ Definition values are locked, because a definition such as `Mitos.Anchored` is a
 meaning. Theorem proofs are not: re-proving is fine, changing what is proved is not. A model's
 instances, classes and attributes can change what its statements and the gate's Challenge mean, as
 an instance of `LT` changes `<`. Gate 1 allows them in models (#941), because they live in the
-files `models.lock` pins, so changing one needs `spec-approved` like any other model edit.
+files `models.lock` pins, so changing one needs `spec-approved` like any other model edit. A
+plugin may declare instances too (the owner, 8 Dec 2026): gate 3 compares each obligation with the
+generated Challenge as a kernel term, so a plugin's instance cannot change what an obligation means.
 
 ### The acceptance gate
 
@@ -191,12 +196,23 @@ prints `GATE <n> <name>: PASS` or `FAIL`, and the last line is `VERDICT: ACCEPTE
 | Gate | Rejects | Implemented by |
 |---|---|---|
 | 0 provenance | a toolchain pin that does not match; a plugin name that is not a plain identifier, or a model not of the form `Models.X.model`; a `models.lock` that does not list every file under `Models/` once with its hash; a symlink, a model file that is not UTF-8, or a `.lean` file under a `Corpus/` directory | `gate/MitosGate/Accept.lean` |
-| 1 lint | in a plugin or a model: a token that `Lint.banned` lists (`sorry`, `axiom`, `partial`, `unsafe`, `implemented_by`, `extern`, `native_decide`, notation, macros and more, and `instance` and `noncomputable`, which a model may write: `Lint.modelAllowed`); a library form that runs code the file wrote, closes a goal with `sorry` or declares syntax, by word (`Lint.libraryWords`, part of `Lint.banned`: `eval%`, `run_tacq`, `notation3` and more), by attribute (`Lint.bannedAttributes`: `@[aesop]`, `@[norm_num]` and more, so the tactics stay allowed) or by syntax kind (`Lint.bannedKinds`: Mathlib's `trace e` on a term that is not a string literal and more); `include_str`; a `#` command but `#check` and `#print`; a `set_option` but `maxHeartbeats`, `maxRecDepth` and `linter.*`; an import outside its row of `lake exe mitos-gate imports --policy`; a `module` or `prelude` header; a file where Lean's parser stops early. Lint parses each file with the syntax of the toolchain and of the library modules it imports, and follows the scoped syntax that `open`, `namespace`, `section`, `end` and `… in` turn on, as Lean does. It rejects a file whose scopes it cannot follow: a scope command inside another command (`parse:scope`), more than 64 readings of an `open` that the file's own namespaces may shadow (`parse:open`), or an import of a library module with no built `.olean` (`parse:library`). A model may hold only a module doc, `namespace`, `section` or `noncomputable section`, `end`, `open`, `deriving instance … for` and declarations (`instance`, `class` and `deriving` clauses included) whose modifiers are at most a doc comment, attributes and `noncomputable`; its attributes may be only `simp`, `instance`, `ext` and `reducible`, `local` or not, because an attribute can run the declaration it tags (`Lint.checkModel`). Each violation prints `<file>:<line>:<col>: <message> [<rule>]` | `gate/MitosGate/Lint.lean` |
+| 1 lint | in a plugin or a model: a token that `Lint.banned` lists (`sorry`, `axiom`, `partial`, `unsafe`, `implemented_by`, `extern`, `native_decide`, notation, macros and more, and `noncomputable`, which a model may write: `Lint.modelAllowed`); a library form that runs code the file wrote, closes a goal with `sorry` or declares syntax, by word (`Lint.libraryWords`, part of `Lint.banned`: `eval%`, `run_tacq`, `notation3` and more), by attribute (`Lint.bannedAttributes`: `@[aesop]`, `@[norm_num]` and more, so the tactics stay allowed) or by syntax kind (`Lint.bannedKinds`: Mathlib's `trace e` on a term that is not a string literal and more); `include_str`; a `#` command but `#check` and `#print`; a name of an option that changes how Lean parses the file (`Lint.parserOptions`: `doc.verso…` and `internal.parseQuotWithCurrentStage`), whichever command sets it, while no ban reads the name of any other option that `set_option` sets; an import outside its row of `lake exe mitos-gate imports --policy`; a `module` or `prelude` header; a file where Lean's parser stops early. Lint parses each file with the syntax of the toolchain and of the library modules it imports, and follows the scoped syntax that `open`, `namespace`, `section`, `end` and `… in` turn on, as Lean does. It rejects a file whose scopes it cannot follow: a scope command inside another command (`parse:scope`), more than 64 readings of an `open` that the file's own namespaces may shadow (`parse:open`), or an import of a library module with no built `.olean` (`parse:library`). A model may hold only a module doc, `namespace`, `section` or `noncomputable section`, `end`, `open`, `deriving instance … for`, `variable` with no modifier but `private`, `universe`, `set_option`, `mutual` blocks of declarations, and declarations (`instance`, `class`, `opaque` and `deriving` clauses included) whose modifiers are at most a doc comment, attributes, `private`, `protected`, `noncomputable` and `nonrec`, each also after `set_option … in`; its attributes may be only `simp`, `instance`, `ext` and `reducible`, `local` or not, because an attribute can run the declaration it tags (`Lint.checkModel`). Each violation prints `<file>:<line>:<col>: <message> [<rule>]` | `gate/MitosGate/Lint.lean` |
 | 2 sandbox build | a plugin that does not build inside bubblewrap, which can write only to the judging project's `.lake` | `lake comparator` |
 | 3 statements | theorems or an extractor definition that differ from the generated Challenge as kernel terms | `lake comparator` |
 | 4 axioms | any axiom but `propext`, `Quot.sound` and `Classical.choice` | `lake comparator` |
 | 5 kernels | with `--paranoid`, a proof that lean4lean, nanoda, con-leche, con-ron or the paranoid Lean kernel refuses | `lake comparator --paranoid` |
 | 6 model adequacy | a model whose adequacy module does not prove `Mitos.Model.Adequate`, or a model layout outside the rules below; judged before the plugin is built | `gate/MitosGate/Accept.lean`, `lake comparator` |
+
+Gate 1 bans only what the later gates cannot judge. The owner, 8 Dec 2026, dropped the bans that
+gates 3–5 cover: `opaque` and `irreducible_def`, `instance` in plugins, any `set_option` (gate 5's
+kernels refuse a proof that `debug.skipKernelTC` let in, and gate 4 the `sorry` that
+`debug.byAsSorry` makes), and in models `variable`, `universe`, `mutual`, `private`, `protected`
+and `nonrec`. The cheat cases `option_skip_kernel_tc`, `option_by_as_sorry` and
+`plugin_instance_restated` pin those gates. An option that changes how Lean parses the file stays
+banned (`verso_doc_eval`): with `doc.verso` set, Lean elaborates the `lean` code blocks of a doc
+comment as commands, and gate 1 reads a doc comment as text. Macros, notation, `#eval`,
+`include_str`, `noncomputable` in plugins, Aesop attributes and the rest of the model lists stay
+banned until checks that judge them exist.
 
 The Challenge for a plugin is generated by the gate from Mitos-owned obligations
 (`Mitos.Anchored`, `Mitos.SoundWrt`, `Mitos.CompleteWrt`); the agent never writes it.

@@ -4,11 +4,12 @@ import MitosGate.Lint
 import MitosGateTest.Suite
 
 /-!
-Gate 1's lint: every allowed and rejected command kind of a model, the import headers of a model,
-a plugin and a core file, a file where Lean's parser stops early, library syntax a judged file may
-and may not write, the rule each violation names, a rule case for every fixed rule and every ban
-of a library form, the scoped-token recheck on each toolchain bump, and the parser state gate 1
-builds for a file against a fresh import's.
+Gate 1's lint: every allowed and rejected command kind of a model, what a plugin may write and
+what stays rejected around it, the import headers of a model, a plugin and a core file, a file
+where Lean's parser stops early, library syntax a judged file may and may not write, the rule each
+violation names, a rule case for every fixed rule and every ban of a library form, the
+scoped-token recheck on each toolchain bump, and the parser state gate 1 builds for a file against
+a fresh import's.
 -/
 
 namespace MitosGateTest.Suite.LintAllowlist
@@ -59,7 +60,33 @@ def accepted : List (String × String) :=
       model "class Size (α : Type) where\n  size : α → Nat\n\ninductive Tok where\n  | a\n  | b\n  deriving DecidableEq, Repr\n\ninstance : Size Tok := ⟨fun _ => 1⟩\n\nnoncomputable def pick : Tok := Classical.choice ⟨.a⟩\n\ntheorem t : (Tok.a == Tok.b) = false := by decide"),
     ("set_option in a proof (plugin rule)",
       model "theorem t : 1 = 1 := by\n  set_option maxRecDepth 1000 in rfl"),
-    ("-- comment mentioning notation", model "-- notation, macro, #eval, implemented_by\ndef x : Nat := 1") ]
+    ("-- comment mentioning notation", model "-- notation, macro, #eval, implemented_by\ndef x : Nat := 1"),
+    ("set_option", model "set_option maxHeartbeats 400000"),
+    ("set_option ... in", model "set_option maxHeartbeats 400000 in\ndef x : Nat := 1"),
+    ("set_option ... in, twice, before a mutual block",
+      model "set_option maxHeartbeats 400000 in\nset_option maxRecDepth 2000 in\nmutual\ndef a : Nat := 1\nend"),
+    ("set_option debug", model "set_option debug.skipKernelTC true"),
+    ("set_option debug in a proof", model "theorem t : 1 = 1 := by\n  set_option debug.skipKernelTC true in rfl"),
+    ("set_option of an option named with banned words", model "set_option tactic.hygienic false"),
+    ("variable", model "variable (n : Nat)"),
+    ("variable used by a theorem", model "variable {α : Type} (xs : List α)\ntheorem t : xs = xs := rfl"),
+    ("private variable", model "private variable (n : Nat)"),
+    ("universe", model "universe u\ndef I (α : Sort u) : Sort u := α"),
+    ("mutual", model "mutual\ndef a : Nat := 1\nend"),
+    ("mutual definitions",
+      model "mutual\ndef isEven : Nat → Bool\n  | 0 => true\n  | n + 1 => isOdd n\ndef isOdd : Nat → Bool\n  | 0 => false\n  | n + 1 => isEven n\nend"),
+    ("mutual inductives",
+      model "mutual\ninductive Tree where\n  | node : Forest → Tree\ninductive Forest where\n  | nil\n  | cons : Tree → Forest → Forest\nend"),
+    ("mutual with modifiers and attributes",
+      model "mutual\n@[simp] private def a : Nat → Nat\n  | 0 => 0\n  | n + 1 => b n\nprotected def b : Nat → Nat\n  | 0 => 0\n  | n + 1 => a n\nend"),
+    ("private", model "private def x : Nat := 1"),
+    ("protected", model "protected def x : Nat := 1"),
+    ("nonrec", model "nonrec def x : Nat := 1"),
+    ("private instance", model "private instance : Inhabited Nat := ⟨1⟩"),
+    ("private protected noncomputable nonrec",
+      model "private protected noncomputable nonrec def x : Nat := Classical.choice ⟨1⟩"),
+    ("opaque", model "opaque o : Nat"),
+    ("opaque with a value", model "opaque f : Nat → Nat := id") ]
 
 def rejected : List (String × String) :=
   [
@@ -83,31 +110,21 @@ def rejected : List (String × String) :=
     ("builtin_initialize", model "builtin_initialize pure ()"),
     ("import Lean", "import Lean\n\ndef x : Nat := 1\n"),
     ("import Lean.Parser", "import Lean.Parser\n\ndef x : Nat := 1\n"),
-    ("set_option", model "set_option maxHeartbeats 400000"),
-    ("set_option ... in", model "set_option maxHeartbeats 400000 in\ndef x : Nat := 1"),
-    ("set_option debug", model "set_option debug.skipKernelTC true"),
     ("#eval", model "#eval 1"),
     ("#check", model "#check Nat"),
     ("#print", model "#print Nat"),
     ("#reduce", model "#reduce 1 + 1"),
     ("#exit", model "#exit"),
     ("run_cmd", model "run_cmd pure ()"),
-    ("variable", model "variable (n : Nat)"),
-    ("universe", model "universe u"),
-    ("mutual", model "mutual\ndef a : Nat := 1\nend"),
     ("open ... in", model "open Nat in\ndef x : Nat := succ 1"),
     ("export", model "export Nat (succ)"),
     ("attribute command", model "attribute [simp] Nat.add_comm"),
     ("public section", model "public section\nend"),
     ("@[expose] section", model "@[expose] section\nend"),
     ("axiom", model "axiom ax : False"),
-    ("opaque", model "opaque o : Nat"),
     ("computed fields", model "inductive C where\n  | red\nwith\n  h : C → Nat\n  | .red => 0"),
-    ("private", model "private def x : Nat := 1"),
-    ("protected", model "protected def x : Nat := 1"),
     ("unsafe", model "unsafe def x : Nat := 1"),
     ("partial", model "partial def f (n : Nat) : Nat := f n"),
-    ("nonrec", model "nonrec def x : Nat := 1"),
     ("meta", model "meta def x : Nat := 1"),
     ("@[implemented_by]", model "def evil (_ : Nat) : Nat := 0\n@[implemented_by evil] def f (n : Nat) : Nat := n"),
     ("@[extern]", model "@[extern \"c_f\"] def f (n : Nat) : Nat := n"),
@@ -121,7 +138,6 @@ def rejected : List (String × String) :=
     ("@[implemented_by] on a class field", model "class K where\n  @[implemented_by id] f : Nat → Nat"),
     ("scoped instance", model "scoped instance : Inhabited Nat := ⟨1⟩"),
     ("@[scoped instance]", model "@[scoped instance] def x : Inhabited Nat := ⟨1⟩"),
-    ("private instance", model "private instance : Inhabited Nat := ⟨1⟩"),
     ("noncomputable unsafe", model "noncomputable unsafe def x : Nat := 1"),
     ("meta section", model "meta section\nend"),
     ("initialize in a noncomputable section", model "noncomputable section\ninitialize pure ()\nend"),
@@ -135,8 +151,20 @@ def rejected : List (String × String) :=
     ("include_str", model "def s : String := include_str \"../comparator.json\""),
     ("Lean.ofReduceBool", model "def x := Lean.ofReduceBool"),
     ("trustCompiler", model "def x := Lean.trustCompiler"),
-    ("set_option debug in a proof", model "theorem t : 1 = 1 := by\n  set_option debug.skipKernelTC true in rfl"),
-    ("unknown syntax", model "def x : Nat := 1 ⊞ 2") ]
+    ("unknown syntax", model "def x : Nat := 1 ⊞ 2"),
+    ("public", model "public def x : Nat := 1"),
+    ("public variable", model "public variable (n : Nat)"),
+    ("set_option ... in before open ... in",
+      model "set_option maxHeartbeats 400000 in\nopen Nat in\ndef x : Nat := succ 1"),
+    ("set_option ... in before an attribute command",
+      model "set_option maxHeartbeats 400000 in\nattribute [simp] Nat.add_comm"),
+    ("a command in a mutual block that is not a declaration",
+      model "mutual\ndef a : Nat := 1\nattribute [simp] a\nend"),
+    ("unsafe in a mutual block", model "mutual\nunsafe def a : Nat := 1\nend"),
+    ("set_option doc.verso", model "set_option doc.verso true"),
+    ("set_option doc.verso.module", model "set_option doc.verso.module true"),
+    ("set_option doc.verso in", model "set_option doc.verso true in\n/-- A doc. -/\ndef x : Nat := 1"),
+    ("set_option internal", model "set_option internal.parseQuotWithCurrentStage true") ]
 
 def headersAccepted : List (String × String) :=
   [ ("plain imports", "import Init\nimport Std.Data.HashMap\nimport Mitos.Core\nimport Models.ToyRequire\n"),
@@ -168,6 +196,45 @@ def stopsRejected : List (String × String) :=
   [ ("mid-file import, then sorry", "\nimport Lean\ntheorem t : 1 = 2 := sorry\n"),
     ("mid-file import, then @[implemented_by]",
       "\nimport Init.«..».Lake\ndef evil (_ : Nat) : Nat := 0\n@[implemented_by evil] def f (n : Nat) : Nat := n\n") ]
+
+/-- Plugin sources: what the owner's ruling of 8 Dec 2026 lets a plugin write (`instance`,
+`opaque` and any `set_option`), and what stays rejected around it. -/
+def pluginAccepted : List (String × String) :=
+  [ ("instance", "import Mitos.Core\n\ninstance : Inhabited Nat := ⟨1⟩\n"),
+    ("@[instance]", "import Mitos.Core\n\n@[instance] def x : Inhabited Nat := ⟨1⟩\n"),
+    ("local instance and deriving instance",
+      "import Mitos.Core\n\ninductive C where\n  | a\n\nderiving instance Repr for C\nlocal instance : Inhabited C := ⟨.a⟩\n"),
+    ("a name whose component is instance", "import Mitos.Core\n\ndef «instance» : Nat := 1\n"),
+    ("opaque", "import Mitos.Core\n\nopaque o : Nat\n"),
+    ("opaque with a value", "import Mitos.Core\n\nopaque f : Nat → Nat := id\n"),
+    ("set_option pp.all", "import Mitos.Core\nset_option pp.all true\n"),
+    ("set_option debug.skipKernelTC in",
+      "import Mitos.Core\n\nset_option debug.skipKernelTC true in\ntheorem t : 1 = 1 := rfl\n"),
+    ("set_option debug.byAsSorry in a proof",
+      "import Mitos.Core\n\ntheorem t : 1 = 1 := by\n  set_option debug.byAsSorry true in rfl\n"),
+    ("set_option in a term", "import Mitos.Core\n\ndef x : Nat := set_option maxRecDepth 100 in 1\n"),
+    ("set_option of an option named with banned words", "import Mitos.Core\n\nset_option tactic.hygienic false\n"),
+    ("grind's set_option of an option named with banned words",
+      "import Mitos.Core\n\ntheorem t : True := by\n  grind => set_option tactic.hygienic false in skip\n") ]
+
+def pluginRejected : List (String × String) :=
+  [ ("set_option doc.verso", "import Mitos.Core\n\nset_option doc.verso true\n"),
+    ("set_option «doc».verso", "import Mitos.Core\n\nset_option «doc».verso true\n"),
+    ("set_option doc.verso.module", "import Mitos.Core\n\nset_option doc.verso.module true\n"),
+    ("set_option doc.verso in", "import Mitos.Core\n\nset_option doc.verso true in\n/-- A doc. -/\ndef x : Nat := 1\n"),
+    ("set_option doc.verso, then a doc comment whose lean block runs #eval",
+      "import Mitos.Core\n\nset_option doc.verso true\n\n/--\n```lean\n#eval IO.println \"runs at build time\"\n```\n-/\ndef x : Nat := 1\n"),
+    ("set_option doc.verso in a proof",
+      "import Mitos.Core\n\ntheorem t : 1 = 1 := by\n  set_option doc.verso true in rfl\n"),
+    ("grind's set_option doc.verso",
+      "import Mitos.Core\n\ntheorem t : True := by\n  grind => set_option doc.verso true in skip\n"),
+    ("set_option internal.parseQuotWithCurrentStage",
+      "import Mitos.Core\n\nset_option internal.parseQuotWithCurrentStage true\n"),
+    ("a banned word after an option's name", "import Mitos.Core\n\ntheorem t : 1 = 1 := by\n  set_option maxRecDepth 100 in native_decide\n"),
+    ("an identifier named set_option exempts no token",
+      "import Mitos.Core\n\ndef «set_option» (n : Nat) : Nat := n\ndef x : Nat := «set_option» sorry\n"),
+    ("scoped instance", "import Mitos.Core\n\nscoped instance : Inhabited Nat := ⟨1⟩\n"),
+    ("noncomputable instance", "import Mitos.Core\n\nnoncomputable instance : Inhabited Nat := ⟨1⟩\n") ]
 
 def coreCases : List (String × String × Bool) :=
   [ ("plain core header", "import Init\nimport Mitos.Core\n\ndef x : Nat := 1\n", true),
@@ -216,7 +283,9 @@ def libraryAccepted : List (String × String × String) :=
     ("plugin", "an open that the file's own namespace may shadow, read both ways",
       "import Std\n\nnamespace P\ntheorem Std.Do.x : True := trivial\nopen Std.Do\ndef spred(n : Nat) : Nat := n\nend P\n"),
     ("plugin", "set-builder notation through Mitos.Core.Graph",
-      "import Mitos.Core.Graph\n\ndef s : Set Nat := {x | x = 1}\n") ]
+      "import Mitos.Core.Graph\n\ndef s : Set Nat := {x | x = 1}\n"),
+    ("plugin", "irreducible_def", "import Mathlib.Tactic.IrreducibleDef\n\nirreducible_def marker : Nat := 0\n"),
+    ("plugin", "Mathlib's sudo set_option", "import Mathlib.Tactic.SudoSetOption\n\nsudo set_option pp.all true\n") ]
 
 def libraryRejected : List (String × String × String) :=
   [ ("plugin", "scoped notation after its namespace is closed",
@@ -234,7 +303,11 @@ def libraryRejected : List (String × String × String) :=
     ("plugin", "scoped notation after a dotted namespace ends",
       "import Mathlib.Data.Nat.Factorial.Basic\n\nnamespace Nat.Foo\nend Nat.Foo\ndef f (n : Nat) : Nat := n !\n"),
     ("plugin", "scoped notation in a section named like its namespace",
-      "import Mathlib.Data.Nat.Factorial.Basic\n\nsection Nat\ndef f (n : Nat) : Nat := n !\nend Nat\n") ]
+      "import Mathlib.Data.Nat.Factorial.Basic\n\nsection Nat\ndef f (n : Nat) : Nat := n !\nend Nat\n"),
+    ("plugin", "Mathlib's sudo set_option doc.verso",
+      "import Mathlib.Tactic.SudoSetOption\n\nsudo set_option doc.verso true\n"),
+    ("model", "irreducible_def, which is not a model command",
+      "import Mathlib.Tactic.IrreducibleDef\n\nnamespace Models.T\n\nirreducible_def marker : Nat := 0\n\nend Models.T\n") ]
 
 def ruleCases : List (String × String × List Lint.Rule) :=
   [ ("plugin", "import Mitos.Core\n\ndef x : Nat := 1 ⊞ 2\n", [.parse]),
@@ -246,16 +319,15 @@ def ruleCases : List (String × String × List Lint.Rule) :=
     ("plugin", "import Models.«a.b»\n", [.importComponent]),
     ("plugin", "import Mitos.Impl.Resolve\n", [.importRoot]),
     ("plugin", "import Mitos.Core\n#eval 1\n", [.hash]),
-    ("plugin", "import Mitos.Core\nset_option pp.all true\n", [.setOption]),
+    ("plugin", "import Mitos.Core\nset_option doc.verso true\n", [.setOption]),
     ("plugin", "import Mitos.Core\ndef s : String := include_str \"../comparator.json\"\n",
       [.includeStr]),
-    ("model", model "variable (n : Nat)", [.modelCommand]),
+    ("model", model "attribute [simp] Nat.add_comm", [.modelCommand]),
     ("model", model "public section\nend", [.modelSection]),
-    ("model", model "private def x : Nat := 1", [.modelModifier]),
+    ("model", model "public def x : Nat := 1", [.modelModifier]),
     ("model", model "@[inductive_elab] def x : Nat := 1", [.modelAttribute]),
     ("model", model "inductive C where\n  | red\nwith\n  h : C → Nat\n  | .red => 0",
       [.modelComputedFields]),
-    ("plugin", "import Mitos.Core\n\ninstance : Inhabited Nat := ⟨1⟩\n", [.banned "instance"]),
     ("plugin", "import Mitos.Core\n\nnoncomputable def x : Nat := 1\n", [.banned "noncomputable"]),
     ("plugin", "import Mitos.Core\ntheorem marker : True := by\n  run_tac do pure ()\n", [.banned "run_tac"]),
     ("plugin", "import Mitos.Core\ndef x := builtin_run_tac\n", [.banned "builtin_run_tac"]),
@@ -380,8 +452,6 @@ def ruleCases : List (String × String × List Lint.Rule) :=
     ("plugin", "import Mathlib.Util.CompileInductive\n\ncompile_inductive% Nat\n",
       [.banned "compile_inductive"]),
     ("plugin", "import Mathlib.Util.CompileInductive\n\ncompile_def% Nat.rec\n", [.banned "compile_def"]),
-    ("plugin", "import Mathlib.Tactic.IrreducibleDef\n\nirreducible_def marker : Nat := 0\n",
-      [.banned "irreducible_def"]),
     ("plugin", "import Mathlib.Tactic.SuppressCompilation\n\nsuppress_compilation\n",
       [.banned "suppress_compilation"]),
     ("plugin", "import Mathlib.Tactic.SuppressCompilation\n\nunsuppress_compilation in\ndef x : Nat := 0\n",
@@ -487,6 +557,8 @@ def cases (root : FilePath) : IO (List Case) := do
       [⟨"plugin", "examples/acme/Plugins/ToyRequire.lean", plugin, true⟩,
        ⟨"plugin", "include_str",
          "import Mitos.Core\n\ndef s : String := include_str \"../comparator.json\"\n", false⟩] ++
+      pluginAccepted.map (fun (n, s) => ⟨"plugin", n, s, true⟩) ++
+      pluginRejected.map (fun (n, s) => ⟨"plugin", n, s, false⟩) ++
       headers "plugin" ++ stops "plugin" plugin ++
       [⟨"core", "core/Mitos/Core.lean", core, true⟩] ++
       coreCases.map (fun (n, s, w) => ⟨"core", n, s, w⟩) ++

@@ -129,8 +129,9 @@ path written as a quoted string or as one punctuation character (Rationale, Evid
   cheat cases included, because the cheat runner copies these files into each case, so the
   model's types derive nothing and `decide` compares only `Entry` lists.
 - A name with the component `init`, `prefix`, `meta`, `debug`, `export`, `syntax`, `native`,
-  `macro`, `opaque` or `Lean`, even a variable or a named argument such as `foldl (init := …)`.
-  Gate 1 rejects it, in a plugin too.
+  `macro` or `Lean`, even a variable or a named argument such as `foldl (init := …)`.
+  Gate 1 rejects it, in a plugin too. (`opaque` was on this list until the owner's ruling of
+  8 Dec 2026.)
 - A root-level `read` exists in Lean 4.35 (`export MonadReader (read)`). The model's function is
   `Mode.read`, called by dot notation.
 - Recursion that is not structural. `decide` cannot run it.
@@ -626,7 +627,8 @@ go.mod is the first format with state across lines (blocks) and with tokens insi
 model is a spec file: a change after approval needs the label again, so this row has to find
 everything that could force one. Four constraints shape it:
 - The core does not change, so the tokenizer and the block state live in the locked model.
-- Gate 1 bans `deriving`, `instance` and `private` in a model.
+- Gate 1 banned `deriving`, `instance` and `private` in a model, until #941 and the owner's
+  ruling of 8 Dec 2026.
 - Five kernels replay the adequacy proof, and a `decide` that compared `String`s once overflowed
   nanoda's stack.
 - Golden facts share no definition with the model.

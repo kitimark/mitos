@@ -117,7 +117,8 @@ Call sites:
 - `private` dropped from a helper because the toy's helpers have none. The gate accepts both.
   `private` is what keeps P2-008 and P2-009b off the helpers.
 - A banned name component (gate 1, `Lint.banned`): `init`, `prefix`, `meta`, `debug`, `export`,
-  `syntax`, `native`, `macro`, `opaque`, `instance`, `Lean`, also as a named argument.
+  `syntax`, `native`, `macro`, `Lean`, also as a named argument (`opaque` and `instance` too,
+  until the owner's ruling of 8 Dec 2026).
   `foldl scanLine (init := …)` is rejected with `[banned:init]`. The sketch passes the start
   state by position.
 - `#eval`, or a `decide` on `List Fact`, in the plugin. Gate 1 rejects `#eval`, and such a

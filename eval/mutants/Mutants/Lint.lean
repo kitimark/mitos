@@ -51,13 +51,17 @@ def runsCodeInTerm : List String := MitosGate.Lint.runsInTerm
 
 def commandsInTerm : List String := ["set_option", "attribute"]
 
-def addsInstance : List String := ["deriving"]
+def addsInstance : List String := ["deriving", "instance"]
+
+/-- Gate 1 no longer bans these words (the owner, 8 Dec 2026), and a case's Lean text still may not
+hold them. -/
+def declaresOpaque : List String := ["opaque", "irreducible_def"]
 
 def declaresNestedAbsolute : List String := ["with_decl_name"]
 
 def bans : List String :=
   (MitosGate.Lint.tokenComponentRules.filterMap MitosGate.Lint.Rule.tokenComponent) ++
-    runsCodeInTerm ++ commandsInTerm ++ addsInstance ++ declaresNestedAbsolute
+    runsCodeInTerm ++ commandsInTerm ++ addsInstance ++ declaresOpaque ++ declaresNestedAbsolute
 
 def bannedComponent (c : String) : Bool :=
   bans.contains c || bans.any fun b => c == b ++ "%"

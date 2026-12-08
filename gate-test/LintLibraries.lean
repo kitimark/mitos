@@ -12,6 +12,7 @@ import Mathlib.Tactic.Sat.FromLRAT
 import Mathlib.Tactic.Widget.Calc
 import Mathlib.Util.CompileInductive
 import Mathlib.Tactic.IrreducibleDef
+import Mathlib.Tactic.SudoSetOption
 import Mathlib.Tactic.SuppressCompilation
 import Mathlib.Tactic.TacticAnalysis
 import Mathlib.Tactic.GCongr.ForwardAttr
