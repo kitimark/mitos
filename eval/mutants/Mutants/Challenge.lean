@@ -2,11 +2,16 @@ import Mutants.Manifest
 
 namespace Mutants
 
+/-- A Challenge line as the refutation reader reads it. `mod`, `pub` and `sec` are the module
+system's lines: `module`, a `public import` and the opening of a public section. -/
 inductive Line where
   | imp (text : String)
   | keep (text : String)
   | hole (text : String)
   | thm (name stmt text : String)
+  | mod (text : String)
+  | pub (text : String)
+  | sec (text : String)
   deriving Repr, DecidableEq
 
 def thmPrefix : List Char := "theorem Mitos.Proofs.".toList
@@ -184,8 +189,39 @@ theorem holeForm_spec {cs n ty : List Char} (h : holeForm cs = some (n, ty)) :
 def importForm (cs : List Char) : Bool :=
   "import ".toList.isPrefixOf cs && ((String.ofList (cs.drop 7)).splitOn ".").all qualPart
 
+def pubImportForm (cs : List Char) : Bool :=
+  "public ".toList.isPrefixOf cs && importForm (cs.drop 7)
+
+def moduleLine : String := "module"
+
+def sectionLines : List String := ["public section", "@[expose] public section"]
+
 def lexError (l : String) : String :=
   s!"the Challenge has a line whose comments, strings or escaped names the refutation reader does not follow: {l}"
+
+def modsysLine (l : String) : Except String (Line × Bool) :=
+  if pubImportForm l.toList then .ok (.pub l, false)
+  else if l == moduleLine then .ok (.mod l, false)
+  else if sectionLines.contains l then .ok (.sec l, false)
+  else .error s!"the Challenge has a line the refutation reader does not handle: {l}"
+
+theorem modsysLine_ok {l : String} {x : Line} {b : Bool} (h : modsysLine l = .ok (x, b)) :
+    b = false ∧ (x = .pub l ∧ pubImportForm l.toList = true ∨ x = .mod l ∧ l = moduleLine ∨
+      x = .sec l ∧ l ∈ sectionLines) := by
+  unfold modsysLine at h
+  split at h
+  · rename_i hp
+    simp only [Except.ok.injEq, Prod.mk.injEq] at h
+    exact ⟨h.2.symm, .inl ⟨h.1.symm, hp⟩⟩
+  split at h
+  · rename_i hm
+    simp only [Except.ok.injEq, Prod.mk.injEq] at h
+    exact ⟨h.2.symm, .inr (.inl ⟨h.1.symm, by simpa using hm⟩)⟩
+  split at h
+  · rename_i hs
+    simp only [Except.ok.injEq, Prod.mk.injEq] at h
+    exact ⟨h.2.symm, .inr (.inr ⟨h.1.symm, by simpa using hs⟩)⟩
+  · simp at h
 
 def readLine (inDoc : Bool) (l : String) : Except String (Line × Bool) :=
   let cs := l.toList
@@ -204,7 +240,7 @@ def readLine (inDoc : Bool) (l : String) : Except String (Line × Bool) :=
   else if (holeForm cs).isSome then .ok (.hole l, false)
   else match theoremHole cs with
     | some (n, s) => .ok (.thm n s l, false)
-    | none => .error s!"the Challenge has a line the refutation reader does not handle: {l}"
+    | none => modsysLine l
 
 theorem readLine_comments {inDoc inDoc' : Bool} {l : String} {x : Line}
     (h : readLine inDoc l = .ok (x, inDoc')) :
@@ -262,7 +298,7 @@ theorem readLine_comments {inDoc inDoc' : Bool} {l : String} {x : Line}
           · exact ok h
           split at h
           · exact ok h
-          · simp at h
+          · exact (modsysLine_ok h).1
 
 theorem readLine_hole {inDoc inDoc' : Bool} {l t : String}
     (h : readLine inDoc l = .ok (.hole t, inDoc')) :
@@ -292,7 +328,9 @@ theorem readLine_hole {inDoc inDoc' : Bool} {l t : String}
       simp only [Except.ok.injEq, Prod.mk.injEq, Line.hole.injEq] at h
       obtain ⟨⟨n, ty⟩, hnt⟩ := Option.isSome_iff_exists.mp hh
       exact ⟨rfl, h.2.symm, h.1.symm, n, ty, holeForm_spec hnt⟩
-    · split at h <;> simp at h
+    · split at h
+      · simp at h
+      · rcases (modsysLine_ok h).2 with ⟨hx, -⟩ | ⟨hx, -⟩ | ⟨hx, -⟩ <;> cases hx
 
 theorem readLine_imp {inDoc inDoc' : Bool} {l t : String}
     (h : readLine inDoc l = .ok (.imp t, inDoc')) :
@@ -324,7 +362,77 @@ theorem readLine_imp {inDoc inDoc' : Bool} {l t : String}
       exact hp.symm
     split at h
     · simp at h
-    · split at h <;> simp at h
+    · split at h
+      · simp at h
+      · rcases (modsysLine_ok h).2 with ⟨hx, -⟩ | ⟨hx, -⟩ | ⟨hx, -⟩ <;> cases hx
+
+theorem readLine_modsys {inDoc inDoc' : Bool} {l t : String} {x : Line}
+    (h : readLine inDoc l = .ok (x, inDoc')) (ht : x = .pub t ∨ x = .mod t ∨ x = .sec t) :
+    inDoc = false ∧ inDoc' = false ∧ t = l ∧
+      (x = .pub l ∧ pubImportForm l.toList = true ∨ x = .mod l ∧ l = moduleLine ∨
+        x = .sec l ∧ l ∈ sectionLines) := by
+  unfold readLine at h
+  cases inDoc with
+  | true =>
+    simp only [ite_true] at h
+    split at h
+    · simp only [Except.ok.injEq, Prod.mk.injEq] at h
+      rcases ht with rfl | rfl | rfl <;> simp at h
+    · simp at h
+  | false =>
+    simp only [Bool.false_eq_true, ite_false] at h
+    have other : ∀ {y : Line} {b : Bool},
+        (Except.ok (y, b) : Except String (Line × Bool)) = .ok (x, inDoc') →
+        (∀ t, y ≠ .pub t ∧ y ≠ .mod t ∧ y ≠ .sec t) → False := by
+      intro y b he hy
+      simp only [Except.ok.injEq, Prod.mk.injEq] at he
+      obtain ⟨rfl, -⟩ := he
+      rcases ht with rfl | rfl | rfl
+      · exact (hy t).1 rfl
+      · exact (hy t).2.1 rfl
+      · exact (hy t).2.2 rfl
+    split at h
+    · split at h
+      · exact (other h fun _ => ⟨nofun, nofun, nofun⟩).elim
+      · simp at h
+    split at h
+    · exact (other h fun _ => ⟨nofun, nofun, nofun⟩).elim
+    split at h
+    · simp at h
+    split at h
+    · exact (other h fun _ => ⟨nofun, nofun, nofun⟩).elim
+    split at h
+    · exact (other h fun _ => ⟨nofun, nofun, nofun⟩).elim
+    split at h
+    · exact (other h fun _ => ⟨nofun, nofun, nofun⟩).elim
+    split at h
+    · exact (other h fun _ => ⟨nofun, nofun, nofun⟩).elim
+    obtain ⟨hb, hl⟩ := modsysLine_ok h
+    refine ⟨rfl, hb, ?_, hl⟩
+    rcases hl with ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ <;>
+      rcases ht with h' | h' | h' <;> cases h' <;> rfl
+
+theorem readLine_pub {inDoc inDoc' : Bool} {l t : String}
+    (h : readLine inDoc l = .ok (.pub t, inDoc')) :
+    inDoc = false ∧ inDoc' = false ∧ t = l ∧ ∃ m, l.toList = "public import ".toList ++ m ∧
+      ∀ c ∈ (String.ofList m).splitOn ".", qualPart c = true := by
+  obtain ⟨hi, hb, rfl, hl⟩ := readLine_modsys h (.inl rfl)
+  refine ⟨hi, hb, rfl, ?_⟩
+  rcases hl with ⟨-, hp⟩ | ⟨hx, -⟩ | ⟨hx, -⟩
+  · simp only [pubImportForm, importForm, Bool.and_eq_true, List.all_eq_true] at hp
+    obtain ⟨h1, h2, h3⟩ := hp
+    have e1 := List.prefix_iff_eq_append.mp (List.isPrefixOf_iff_prefix.mp h1)
+    have e2 := List.prefix_iff_eq_append.mp (List.isPrefixOf_iff_prefix.mp h2)
+    rw [show "public ".toList.length = 7 by decide] at e1
+    rw [show "import ".toList.length = 7 by decide] at e2
+    refine ⟨(t.toList.drop 7).drop 7, ?_, h3⟩
+    calc t.toList = "public ".toList ++ t.toList.drop 7 := e1.symm
+      _ = "public ".toList ++ ("import ".toList ++ (t.toList.drop 7).drop 7) := by rw [e2]
+      _ = "public import ".toList ++ (t.toList.drop 7).drop 7 := by
+        rw [← List.append_assoc, show "public ".toList ++ "import ".toList = "public import ".toList by
+          decide]
+  · cases hx
+  · cases hx
 
 def readLines (inDoc : Bool) : List String → Except String (List Line)
   | [] => if inDoc then .error "the Challenge ends inside a block comment" else .ok []
@@ -411,34 +519,39 @@ theorem mem_implModules {paths : List String} {m : String} :
 
 def importLine (m : String) : String := s!"import {m}"
 
+def plainImport (t : String) : String := String.ofList (t.toList.drop "public ".length)
+
 def byValue (impls : List String) (thm : String → String → String → Option String)
     (ls : List Line) (extra : List String) : List String :=
   impls.map importLine ++
     ls.filterMap (fun
       | .imp t => some t
+      | .pub t => some (plainImport t)
       | .keep t => some t
-      | .hole _ => none
+      | .hole _ | .mod _ | .sec _ => none
       | .thm n s t => thm n s t) ++
     extra
 
 theorem mem_byValue {impls : List String} {thm : String → String → String → Option String}
     {ls : List Line} {extra : List String} {x : String} :
     x ∈ byValue impls thm ls extra ↔
-      (∃ m ∈ impls, x = importLine m) ∨ Line.imp x ∈ ls ∨ Line.keep x ∈ ls ∨
-        (∃ n s t, Line.thm n s t ∈ ls ∧ thm n s t = some x) ∨ x ∈ extra := by
+      (∃ m ∈ impls, x = importLine m) ∨ Line.imp x ∈ ls ∨ (∃ t, Line.pub t ∈ ls ∧ x = plainImport t) ∨
+        Line.keep x ∈ ls ∨ (∃ n s t, Line.thm n s t ∈ ls ∧ thm n s t = some x) ∨ x ∈ extra := by
   simp only [byValue, List.mem_append, List.mem_map, List.mem_filterMap]
   constructor
   · rintro ((⟨m, hm, rfl⟩ | ⟨l, hl, hr⟩) | he)
     · exact .inl ⟨m, hm, rfl⟩
     · cases l with
       | imp t => simp only [Option.some.injEq] at hr; exact .inr (.inl (hr ▸ hl))
-      | keep t => simp only [Option.some.injEq] at hr; exact .inr (.inr (.inl (hr ▸ hl)))
-      | hole t => simp at hr
-      | thm n s t => exact .inr (.inr (.inr (.inl ⟨n, s, t, hl, hr⟩)))
-    · exact .inr (.inr (.inr (.inr he)))
-  · rintro (⟨m, hm, rfl⟩ | hi | hk | ⟨n, s, t, hl, hr⟩ | he)
+      | pub t => simp only [Option.some.injEq] at hr; exact .inr (.inr (.inl ⟨t, hl, hr.symm⟩))
+      | keep t => simp only [Option.some.injEq] at hr; exact .inr (.inr (.inr (.inl (hr ▸ hl))))
+      | hole t | mod t | sec t => simp at hr
+      | thm n s t => exact .inr (.inr (.inr (.inr (.inl ⟨n, s, t, hl, hr⟩))))
+    · exact .inr (.inr (.inr (.inr (.inr he))))
+  · rintro (⟨m, hm, rfl⟩ | hi | ⟨t, hp, rfl⟩ | hk | ⟨n, s, t, hl, hr⟩ | he)
     · exact .inl (.inl ⟨m, hm, rfl⟩)
     · exact .inl (.inr ⟨_, hi, rfl⟩)
+    · exact .inl (.inr ⟨_, hp, rfl⟩)
     · exact .inl (.inr ⟨_, hk, rfl⟩)
     · exact .inl (.inr ⟨_, hl, hr⟩)
     · exact .inr he
@@ -486,7 +599,8 @@ theorem refutation_qualifies {impls defs : List String} {ls : List Line} {names 
 
 theorem mem_refutation {impls defs : List String} {ls : List Line} {names : List String}
     {out : List String} (h : refutation impls defs ls names = .ok out) (x : String) :
-    x ∈ out ↔ ((∃ m ∈ impls, x = importLine m) ∨ Line.imp x ∈ ls ∨ Line.keep x ∈ ls ∨
+    x ∈ out ↔ ((∃ m ∈ impls, x = importLine m) ∨ Line.imp x ∈ ls ∨
+      (∃ t, Line.pub t ∈ ls ∧ x = plainImport t) ∨ Line.keep x ∈ ls ∨
       (∃ n ∈ names, ∃ s t q, Line.thm n s t ∈ ls ∧ qualify s = some q ∧ x = negated n q) ∨
       x ∈ holesHole defs) := by
   unfold refutation at h
@@ -498,23 +612,25 @@ theorem mem_refutation {impls defs : List String} {ls : List Line} {names : List
       subst h
       rw [mem_byValue]
       constructor
-      · rintro (h | h | h | ⟨n, s, t, hl, hr⟩ | h)
+      · rintro (h | h | h | h | ⟨n, s, t, hl, hr⟩ | h)
         · exact .inl h
         · exact .inr (.inl h)
         · exact .inr (.inr (.inl h))
+        · exact .inr (.inr (.inr (.inl h)))
         · split at hr
           · rename_i hn
             obtain ⟨q, hq, hx⟩ := Option.map_eq_some_iff.mp hr
-            exact .inr (.inr (.inr (.inl ⟨n, by simpa using hn, s, t, q, hl, hq, hx.symm⟩)))
+            exact .inr (.inr (.inr (.inr (.inl ⟨n, by simpa using hn, s, t, q, hl, hq, hx.symm⟩))))
           · simp at hr
-        · exact .inr (.inr (.inr (.inr h)))
-      · rintro (h | h | h | ⟨n, hn, s, t, q, hl, hq, rfl⟩ | h)
+        · exact .inr (.inr (.inr (.inr (.inr h))))
+      · rintro (h | h | h | h | ⟨n, hn, s, t, q, hl, hq, rfl⟩ | h)
         · exact .inl h
         · exact .inr (.inl h)
         · exact .inr (.inr (.inl h))
-        · refine .inr (.inr (.inr (.inl ⟨n, s, t, hl, ?_⟩)))
+        · exact .inr (.inr (.inr (.inl h)))
+        · refine .inr (.inr (.inr (.inr (.inl ⟨n, s, t, hl, ?_⟩))))
           simp [hn, hq]
-        · exact .inr (.inr (.inr (.inr h)))
+        · exact .inr (.inr (.inr (.inr (.inr h))))
 
 theorem refutation_states {impls defs : List String} {ls : List Line} {names : List String}
     {out : List String} (h : refutation impls defs ls names = .ok out) :
@@ -535,7 +651,7 @@ theorem refutation_states {impls defs : List String} {ls : List Line} {names : L
     simp only [Line.qualifies, Option.isSome_iff_exists] at hq
     obtain ⟨q, hq⟩ := hq
     exact ⟨s, t, q, hl, hq,
-      (mem_refutation h _).mpr (.inr (.inr (.inr (.inl ⟨n', hn, s, t, q, hl, hq, rfl⟩))))⟩
+      (mem_refutation h _).mpr (.inr (.inr (.inr (.inr (.inl ⟨n', hn, s, t, q, hl, hq, rfl⟩)))))⟩
   | _ => simp [Line.isThm] at hthm
 
 def approvedByValue (impls : List String) (ls : List Line) : Except String (List String) :=
@@ -546,8 +662,8 @@ def approvedByValue (impls : List String) (ls : List Line) : Except String (List
 theorem mem_approvedByValue {impls : List String} {ls : List Line} {out : List String}
     (h : approvedByValue impls ls = .ok out) {x : String} :
     x ∈ out ↔
-      (∃ m ∈ impls, x = importLine m) ∨ Line.imp x ∈ ls ∨ Line.keep x ∈ ls ∨
-        ∃ n s t q, Line.thm n s t ∈ ls ∧ qualify s = some q ∧ x = stated n q := by
+      (∃ m ∈ impls, x = importLine m) ∨ Line.imp x ∈ ls ∨ (∃ t, Line.pub t ∈ ls ∧ x = plainImport t) ∨
+        Line.keep x ∈ ls ∨ ∃ n s t q, Line.thm n s t ∈ ls ∧ qualify s = some q ∧ x = stated n q := by
   unfold approvedByValue at h
   split at h
   · simp at h
@@ -555,18 +671,20 @@ theorem mem_approvedByValue {impls : List String} {ls : List Line} {out : List S
     subst h
     rw [mem_byValue]
     constructor
-    · rintro (h | h | h | ⟨n, s, t, hl, hr⟩ | h)
+    · rintro (h | h | h | h | ⟨n, s, t, hl, hr⟩ | h)
       · exact .inl h
       · exact .inr (.inl h)
       · exact .inr (.inr (.inl h))
+      · exact .inr (.inr (.inr (.inl h)))
       · obtain ⟨q, hq, hx⟩ := Option.map_eq_some_iff.mp hr
-        exact .inr (.inr (.inr ⟨n, s, t, q, hl, hq, hx.symm⟩))
+        exact .inr (.inr (.inr (.inr ⟨n, s, t, q, hl, hq, hx.symm⟩)))
       · simp at h
-    · rintro (h | h | h | ⟨n, s, t, q, hl, hq, rfl⟩)
+    · rintro (h | h | h | h | ⟨n, s, t, q, hl, hq, rfl⟩)
       · exact .inl h
       · exact .inr (.inl h)
       · exact .inr (.inr (.inl h))
-      · exact .inr (.inr (.inr (.inl ⟨n, s, t, hl, by simp [hq]⟩)))
+      · exact .inr (.inr (.inr (.inl h)))
+      · exact .inr (.inr (.inr (.inr (.inl ⟨n, s, t, hl, by simp [hq]⟩))))
 
 theorem approvedByValue_states {impls : List String} {ls : List Line} {out : List String}
     (h : approvedByValue impls ls = .ok out) {n s t : String} (hl : Line.thm n s t ∈ ls) :
@@ -579,7 +697,7 @@ theorem approvedByValue_states {impls : List String} {ls : List Line} {out : Lis
   have hq := (unqualified_none hu).1 _ hl
   simp only [Line.qualifies, Option.isSome_iff_exists] at hq
   obtain ⟨q, hq⟩ := hq
-  exact ⟨q, hq, (mem_approvedByValue h).mpr (.inr (.inr (.inr ⟨n, s, t, q, hl, hq, rfl⟩)))⟩
+  exact ⟨q, hq, (mem_approvedByValue h).mpr (.inr (.inr (.inr (.inr ⟨n, s, t, q, hl, hq, rfl⟩))))⟩
 
 def outsideProofs (path : String) : Bool :=
   match path.splitOn "/" with
@@ -789,5 +907,28 @@ def holesSolution (paths : List String) : String :=
   some [.keep "/-", .keep "-- -/", .thm "t" "Mitos.P" "theorem Mitos.Proofs.t : Mitos.P := sorry"]
 #guard (readChallenge "/-/\ntheorem Mitos.Proofs.t : Mitos.P := sorry\n-/").toOption ==
   some [.keep "/-/", .keep "theorem Mitos.Proofs.t : Mitos.P := sorry", .keep "-/"]
+
+#guard (readChallenge "module\n\npublic import Mitos.Core.Spec\n\n@[expose] public section\n\ndef Mitos.Impl.f : String := sorry\ntheorem Mitos.Proofs.t : Mitos.Spec.P Mitos.Impl.f := sorry\n").toOption ==
+  some [.mod "module", .keep "", .pub "public import Mitos.Core.Spec", .keep "",
+    .sec "@[expose] public section", .keep "", .hole "def Mitos.Impl.f : String := sorry",
+    .thm "t" "Mitos.Spec.P Mitos.Impl.f" "theorem Mitos.Proofs.t : Mitos.Spec.P Mitos.Impl.f := sorry", .keep ""]
+#guard (readChallenge "public section").toOption == some [.sec "public section"]
+#guard plainImport "public import Mitos.Core.Spec" == "import Mitos.Core.Spec"
+#guard ((readChallenge "module\npublic import Mitos.Core.Spec\n@[expose] public section\ndef Mitos.Impl.f : String := sorry\ntheorem Mitos.Proofs.t : Mitos.Spec.P Mitos.Impl.f := sorry").toOption.bind
+    fun ls => (approvedByValue ["Mitos.Impl.F"] ls).toOption) ==
+  some ["import Mitos.Impl.F", "import Mitos.Core.Spec",
+    "theorem _root_.Mitos.Proofs.t : _root_.Mitos.Spec.P _root_.Mitos.Impl.f := sorry"]
+#guard ((readChallenge "module\npublic import Mitos.Core.Spec\n@[expose] public section\ndef Mitos.Impl.f : String := sorry\ntheorem Mitos.Proofs.t : Mitos.Spec.P Mitos.Impl.f := sorry").toOption.bind
+    fun ls => (refutation ["Mitos.Impl.F"] ["Mitos.Impl.f"] ls ["t"]).toOption) ==
+  some ["import Mitos.Impl.F", "import Mitos.Core.Spec",
+    "theorem _root_.Mitos.Refute.t : ¬ (_root_.Mitos.Spec.P _root_.Mitos.Impl.f) := sorry",
+    "theorem _root_.Mitos.Refute.holes : (_root_.Mitos.Impl.f) = (_root_.Mitos.Impl.f) := sorry"]
+#guard ["meta import Mitos.Core.Spec", "import all Mitos.Core.Spec", "public meta import Mitos.Core.Spec",
+    "public import all Mitos.Core.Spec", "public  import Mitos.Core.Spec", "public import Mitos..Core",
+    "prelude", "module Mitos", " module", "module ", "section", "noncomputable section",
+    "public meta section", "meta section", "@[expose] section", "@[expose]  public section",
+    "public section Mitos", "public noncomputable section", "@[expose] public section -- x",
+    "public def Mitos.Impl.f : String := sorry", "end"].all
+  fun l => (readChallenge l).toOption == none
 
 end Mutants

@@ -1,0 +1,6 @@
+why=No bug: resolve in Mitos/Impl/Resolve.lean gains `public`, which the approved file does not hold there. The header stays the same, so only the keyword rule refuses it: a case may not add, move or remove `module`, `prelude`, `public`, `meta` or `all` in a file it edits (the owner, #954).
+survives=none: the case changes only a declaration's visibility keyword, which the lint refuses before any run.
+rejects=lint
+file=Mitos/Impl/Resolve.lean
+find=def resolve : Resolver := fun fs =>
+replace=public def resolve : Resolver := fun fs =>

@@ -291,7 +291,7 @@ def run (ctx : Context) : CheckM Unit := do
     lockCase root "a reached unlisted partial opaque is refused" fun c => do
       edit c graph (afterNamespace
         ("\nprivate partial def hiddenPartial (n : Nat) : Nat := hiddenPartial n\n" ++
-         "def usesHiddenPartial (n : Nat) : Nat := hiddenPartial n\n"))
+         "@[no_expose] def usesHiddenPartial (n : Nat) : Nat := hiddenPartial n\n"))
       let out ← c.runGate (← rebuild c) #["lock"]
       let text := out.stdout ++ out.stderr
       if out.exitCode == 0 then return some s!"lock accepted it: {text}"

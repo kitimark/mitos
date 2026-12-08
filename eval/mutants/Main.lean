@@ -16,8 +16,9 @@ def usage : String := "usage: mitos-mutants [--paranoid] [--keep] [<case>...]
   whose manifest has no rejects=lint or does not refuse one whose manifest has it, or, when no case
   is named, when no case with breaks= and no rejects= names a Challenge theorem.
   REFUSED BY LINT: the case's Lean text holds code that runs or declares syntax while Lean
-  elaborates it, imports a module outside the approved core and the implementation, or declares,
-  enters or opens a name outside the namespaces it may use.
+  elaborates it, imports a module outside the approved core and the implementation, declares,
+  enters or opens a name outside the namespaces it may use, changes an edited file's header, or
+  adds, moves or removes a `module`, `prelude`, `public`, `meta` or `all`.
   UNBOUND: the mutant's implementation alone does not build the approved definition holes, or the
   gate accepts proofs that are not about them.
   Before anything else, it builds the approved Challenge and compares what Lean declares in it
@@ -357,7 +358,7 @@ structure Prepared where
   values     : List (String × String)
   refutation : Option (List (String × String))
 
-def lintCase (env : Environment) (m : Mutant) (files : List (String × String))
+def lintCase (env : Environment) (m : Mutant) (approved files : List (String × String))
     (refute : Option String) (defs : List String) : ExceptT String IO (List String) := do
   let mut found := #[]
   for e in m.edits do
@@ -366,9 +367,11 @@ def lintCase (env : Environment) (m : Mutant) (files : List (String × String))
   for (p, kind?) in Lint.targets m do
     let some k := kind? | throw s!"{p}: edited file is outside the Impl and Proofs import layers"
     let some txt := files.lookup p | throw s!"{p}: no such file in core/"
-    found := found ++ (← Lint.check env k s!"core/{p} (edited)" txt)
+    let some orig := approved.lookup p | throw s!"{p}: no such file in core/"
+    let allowed := Lint.Allowed.ofApproved (← Lint.read env orig)
+    found := found ++ (← Lint.check env k allowed s!"core/{p} (edited)" txt)
   if let some src := refute then
-    found := found ++ (← Lint.check env (.refute (defs.map (·.splitOn "."))) "Refute.lean" src)
+    found := found ++ (← Lint.check env (.refute (defs.map (·.splitOn "."))) {} "Refute.lean" src)
   return found.toList
 
 def prepare (env : Environment) (a : Approved) (casesDir : System.FilePath) (name : String) :
@@ -392,7 +395,7 @@ def prepare (env : Environment) (a : Approved) (casesDir : System.FilePath) (nam
   let refuteSrc ← match m.expect with
     | .breaks _ => some <$> IO.FS.readFile (dir / "Refute.lean")
     | .survives _ => pure none
-  let lint ← lintCase env m files refuteSrc a.defs
+  let lint ← lintCase env m a.files files refuteSrc a.defs
   let core ← match holeCore a.files m with
     | .ok fs => pure fs
     | .error e => throw e
@@ -564,7 +567,8 @@ def leanCheck (a : Approved) (gens : List Output.Gen) (log : System.FilePath)
             throw (s!"the cross-check missed a known misread in {p.path}: " ++
               s!"expected {p.expect}, found {found}")
       let penv ← Output.parseEnv (CrossCheck.importNames a.challenge)
-      let parsed (src : String) : ExceptT String IO (List String × List String × List Output.Cmd) :=
+      let parsed (src : String) :
+          ExceptT String IO (List (Nat × String) × List String × List Output.Cmd) :=
         ExceptT.adapt (s!"Lean's parser stops: {·}") (ExceptT.mk (Output.readParse penv src))
       let (hdr, pimps, cmds) ← parsed chalSrc
       let pps := Output.parseProblems a.challenge hdr pimps cmds

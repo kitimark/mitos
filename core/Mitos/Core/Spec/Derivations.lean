@@ -1,5 +1,9 @@
-import Mitos.Core.Graph
-import Mathlib.Basic.ExistsUnique
+module
+
+public import Mitos.Core.Graph
+public import Mathlib.Basic.ExistsUnique
+
+@[expose] public section
 
 namespace Mitos
 

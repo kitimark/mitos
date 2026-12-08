@@ -1,5 +1,9 @@
-import Mathlib.Data.List.Dedup
-import Mitos.Impl.Resolve
+module
+
+public import Mathlib.Data.List.Dedup
+public import Mitos.Impl.Resolve
+
+@[expose] public section
 
 namespace Mitos.Proofs
 open Mitos Mitos.Impl
