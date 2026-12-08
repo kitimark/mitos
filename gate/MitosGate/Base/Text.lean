@@ -6,7 +6,7 @@ Speech's CR-aware lines and core's byte-offset line specification have different
 
 namespace MitosGate.Base.Text
 
-theorem sep_not_mem_splitOn (sep : Char) (cs : List Char) :
+theorem sep_not_mem_split (sep : Char) (cs : List Char) :
     ∀ p ∈ cs.splitOn sep, sep ∉ p := by
   induction cs with
   | nil => simp

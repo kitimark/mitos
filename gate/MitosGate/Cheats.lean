@@ -265,7 +265,7 @@ theorem readVerdict_eq_some_iff {out : String} {v : Verdict} :
         have hsplit : out.toList.splitOn '\n' = earlier.reverse ++ [l, []] := by
           have := congrArg List.reverse hrev
           simpa using this
-        have hnl := Base.Text.sep_not_mem_splitOn '\n' out.toList
+        have hnl := Base.Text.sep_not_mem_split '\n' out.toList
         refine ⟨earlier.reverse, ?_, ?_, ?_⟩
         · intro x hx
           refine ⟨hnl x (by rw [hsplit]; simp [hx]), ?_⟩
