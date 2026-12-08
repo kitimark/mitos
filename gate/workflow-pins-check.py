@@ -62,26 +62,6 @@ with tempfile.TemporaryDirectory(prefix='workflow-pins-') as scratch:
         'name: "land"\npermissions:\n  issues: write\njobs:\n  report:\n    steps:\n      - run: true\n')
     check(folder, 'refused retired land workflow')
 
-    checkout = 'actions/checkout@11d5960a326750d5838078e36cf38b85af677262'
-    case('protection-permission-type', 'land-protection.yml', lambda s: change(s, 'permissions: {}', "permissions: '{}'"), 'protection.permissions')
-    case('protection-extra-job', 'land-protection.yml', lambda s: s + '\n  other: {}\n', 'protection.jobs')
-    case('protection-condition', 'land-protection.yml', lambda s: change(s, "github.event_name == 'push'", "github.event_name == 'other'"), 'protection.condition')
-    case('protection-action', 'land-protection.yml', lambda s: change(s, checkout, 'actions/checkout@v4'), 'protection.steps')
-    case('protection-extra-permission', 'land-protection.yml', lambda s: change(s, '      contents: read', '      contents: read\n      actions: read'), 'protection.permissions')
-    case('protection-trigger', 'land-protection.yml', lambda s: change(s, '    branches: [main]', '    branches: [other]'), 'protection.triggers')
-
-    def swap_protection(s, first, second, end=None):
-        a = s.index(first)
-        b = s.index(second, a)
-        c = s.index(end, b) if end else len(s)
-        return s[:a] + s[b:c] + s[a:b] + s[c:]
-
-    case('read-before-mint', 'land-protection.yml', lambda s: swap_protection(s,
-         '      - name: Mint', '      - name: Read', '      - uses: actions/upload'), 'protection.steps')
-    case('upload-before-read', 'land-protection.yml', lambda s: swap_protection(s,
-         '      - name: Read', '      - uses: actions/upload'), 'protection.steps')
-    case('protection-secret', 'land-protection.yml', lambda s: change(s, '          GH_TOKEN: ${{ steps.app.outputs.token }}', '          GH_TOKEN: ${{ secrets.OTHER }}'), 'protection.steps')
-
     mint = '''jobs:
   check:
     environment: trusted
@@ -99,7 +79,8 @@ with tempfile.TemporaryDirectory(prefix='workflow-pins-') as scratch:
         ('mint-permission-outside', mint.replace('        with:', '        env:\n          permission-contents: write\n        with:'), 'mint.authority'),
         ('mint-no-permission', mint.replace('          permission-contents: read', '          app-id: app'), 'mint.authority'),
         ('mint-wrong-type', mint.replace('          permission-contents: read', '          permission-contents: {}'), 'mint.authority'),
-        ('mint-unsupported-permission', mint.replace('permission-contents: read', 'permission-issues: write'), 'mint.authority')]:
+        ('mint-unsupported-permission', mint.replace('permission-contents: read', 'permission-issues: write'), 'mint.authority'),
+        ('mint-administration', mint.replace('permission-contents: read', 'permission-administration: read'), 'mint.authority')]:
         folder = scratch / name
         shutil.copytree(SOURCE, folder / '.github/workflows')
         (folder / '.github/workflows/extra.yaml').write_text(text)
@@ -128,7 +109,6 @@ with tempfile.TemporaryDirectory(prefix='workflow-pins-') as scratch:
     check(folder)
 
     for file, job, step_reason, root_reason, job_reason, earlier_name in [
-            ('land-protection.yml', 'read', 'protection.steps', 'protection.jobs', 'protection.jobs', 'protectionEarlierEnvWriterRefuses'),
             ('update-prs.yml', 'rebase', 'mint.updater', 'mint.updater', 'mint.updater', 'updaterEarlierEnvWriterRefuses')]:
         case('owned-mint-root-env-' + job, file, lambda s: 'env:\n  INPUT_PERMISSION_ADMINISTRATION: write\n' + s, root_reason)
         case('owned-mint-job-env-' + job, file, lambda s, j=job: change(s,
@@ -391,14 +371,14 @@ with tempfile.TemporaryDirectory(prefix='workflow-pins-') as scratch:
     path = folder / '.github/workflows/owner-ping.yml'
     path.write_text(change(path.read_text(), '      - name: Comment', '      - &ping\n        name: Comment'))
     check(folder, 'reader-refusal')
-    case('safe-comment', 'land-protection.yml', lambda s: '# harmless comment\n' + s)
-    case('safe-quoted-value', 'land-protection.yml', lambda s: change(s, '    timeout-minutes: 5', "    timeout-minutes: '5'"))
+    case('safe-comment', 'land-command.yml', lambda s: '# harmless comment\n' + s)
+    case('safe-quoted-value', 'land-command.yml', lambda s: change(s, '    timeout-minutes: 45', "    timeout-minutes: '45'"))
     sentinel = scratch / 'must-not-execute'
     case('safe-log-data', 'ci.yml', lambda s: change(s, 'name: Build the gate once, and pack the tree',
          f'name: "##[error]data $(touch {sentinel})"'))
     assert not sentinel.exists(), 'workflow scalar executed'
 
-    for name in ['land-command.yml', 'land-protection.yml', 'ci.yml', 'update-prs.yml', 'owner-ping.yml', 'nightly.yml']:
+    for name in ['land-command.yml', 'ci.yml', 'update-prs.yml', 'owner-ping.yml', 'nightly.yml']:
         folder = scratch / ('missing-' + name)
         shutil.copytree(SOURCE, folder / '.github/workflows')
         (folder / '.github/workflows' / name).unlink()

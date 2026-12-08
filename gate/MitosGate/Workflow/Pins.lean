@@ -1,5 +1,4 @@
 import MitosGate.Yaml
-import MitosGate.Workflow.ProtectionPins
 import MitosGate.Workflow.AppTokenPins
 import MitosGate.Workflow.LandCommandPins
 import MitosGate.Workflow.CiPins
@@ -11,7 +10,6 @@ namespace MitosGate.Workflow.Pins
 open Yaml PinNode
 
 structure Inputs where
-  protection : Doc
   ci : Doc
   land : Doc
   updater : Doc
@@ -37,18 +35,16 @@ private def ownerPingOk (d : Doc) : Bool :=
   | _, _ => false
 
 def holds (i : Inputs) : Prop :=
-  LandCommandPins.holds i.land = true ∧ ProtectionPins.holds i.protection ∧
-    AppTokenPins.holds i.protection i.updater i.unprivilegedWorkflows ∧
+  LandCommandPins.holds i.land = true ∧
+    AppTokenPins.holds i.updater i.unprivilegedWorkflows ∧
     CiPins.holds i.ci ∧ ownerPingOk i.ownerPing = true ∧ ComparatorPins.holds i.nightly
 
 def check (i : Inputs) : Except String Unit :=
   if !LandCommandPins.holds i.land then .error "mint.land" else
-  match ProtectionPins.check i.protection,
-      AppTokenPins.check i.protection i.updater i.unprivilegedWorkflows, CiPins.check i.ci with
-  | .error rule, _, _ => .error rule
-  | _, .error rule, _ => .error rule
-  | _, _, .error rule => .error rule
-  | .ok (), .ok (), .ok () =>
+  match AppTokenPins.check i.updater i.unprivilegedWorkflows, CiPins.check i.ci with
+  | .error rule, _ => .error rule
+  | _, .error rule => .error rule
+  | .ok (), .ok () =>
     if ownerPingOk i.ownerPing then ComparatorPins.check i.nightly
     else .error "owner-ping.steps"
 
@@ -58,24 +54,23 @@ theorem check_sound (h : check i = .ok ()) : holds i := by
   · contradiction
   next good =>
     refine ⟨by simpa using good, ?_⟩
-    cases hp : ProtectionPins.check i.protection <;>
-      cases hm : AppTokenPins.check i.protection i.updater i.unprivilegedWorkflows <;>
+    cases hm : AppTokenPins.check i.updater i.unprivilegedWorkflows <;>
       cases hc : CiPins.check i.ci <;>
       simp_all
-    rename_i up um uc
-    cases up; cases um; cases uc
+    rename_i um uc
+    cases um; cases uc
     split at h
     · next ho =>
-      exact ⟨ProtectionPins.check_sound hp, AppTokenPins.check_sound hm,
-        CiPins.check_sound hc, ho, ComparatorPins.check_sound h⟩
+      exact ⟨AppTokenPins.check_sound hm, CiPins.check_sound hc, ho,
+        ComparatorPins.check_sound h⟩
     · simp at h
 
 theorem check_no_unprivileged_mint (h : check i = .ok ()) :
     AppTokenPins.mintCount i.unprivilegedWorkflows = 0 :=
-  (check_sound h).2.2.1.2.2.2.2
+  (check_sound h).2.1.2.2.2.2
 
 private def requiredNames : List String :=
-  ["land-command.yml", "land-protection.yml", "ci.yml", "update-prs.yml", "owner-ping.yml", "nightly.yml"]
+  ["land-command.yml", "ci.yml", "update-prs.yml", "owner-ping.yml", "nightly.yml"]
 
 def run (root : System.FilePath) : IO UInt32 := do
   let directory := root / ".github" / "workflows"
@@ -103,13 +98,12 @@ def run (root : System.FilePath) : IO UInt32 := do
   if requiredNames.any (fun name => (files.lookup name).isNone) then
     IO.eprintln "workflow pins: required workflow missing"
     return 2
-  let some protection := files.lookup "land-protection.yml" | return 2
   let some ci := files.lookup "ci.yml" | return 2
   let some land := files.lookup "land-command.yml" | return 2
   let some updater := files.lookup "update-prs.yml" | return 2
   let some ownerPing := files.lookup "owner-ping.yml" | return 2
   let some nightly := files.lookup "nightly.yml" | return 2
-  let inputs : Inputs := ⟨protection, ci, land, updater, ownerPing, nightly,
+  let inputs : Inputs := ⟨ci, land, updater, ownerPing, nightly,
     (files.filter fun entry => !requiredNames.contains entry.1).map Prod.snd⟩
   match check inputs with
   | .ok () => return 0

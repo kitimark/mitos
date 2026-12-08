@@ -27,7 +27,6 @@ rules|.github/scripts/no-tracked-lake.test.sh
 build|lake build "${targets[@]}"
 build|standalone_gate
 build|pack_tree
-core|.github/scripts/land-protection.test.sh
 core|.github/scripts/land-retirement.test.sh
 core|.github/scripts/app-token.test.sh
 core|.github/scripts/accept-plugins.test.sh
