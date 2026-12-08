@@ -18,9 +18,8 @@ structure Token where
 inductive Rule where
   | parse | parseStop | parseHeader | parseLibrary | parseScope | parseOpen
   | importModule | importPrelude | importModifier | importComponent | importRoot | importSyntax
-  | hash | setOption | includeStr | banned (token : String)
-  | bannedAttribute (name : String) | bannedKind (kind : String)
-  | modelCommand | modelSection | modelModifier | modelAttribute | modelComputedFields
+  | hash | setOption | includeStr | banned (token : String) | bannedKind (kind : String) | attr
+  | modelCommand | modelSection | modelModifier | modelComputedFields
   deriving BEq, Repr
 
 def Rule.id : Rule → String
@@ -40,23 +39,21 @@ def Rule.id : Rule → String
   | .setOption => "set_option"
   | .includeStr => "include_str"
   | .banned t => "banned:" ++ t
-  | .bannedAttribute a => "attribute:" ++ a
   | .bannedKind k => "kind:" ++ k
+  | .attr => "attribute"
   | .modelCommand => "model:command"
   | .modelSection => "model:section"
   | .modelModifier => "model:modifier"
-  | .modelAttribute => "model:attribute"
   | .modelComputedFields => "model:computed-fields"
 
 def Rule.fixed : List Rule :=
   [ .parse, .parseStop, .parseHeader, .parseLibrary, .parseScope, .parseOpen, .importModule,
     .importPrelude, .importModifier,
-    .importComponent, .importRoot, .importSyntax, .hash, .setOption, .includeStr, .modelCommand,
-    .modelSection, .modelModifier, .modelAttribute, .modelComputedFields ]
+    .importComponent, .importRoot, .importSyntax, .hash, .setOption, .includeStr, .attr,
+    .modelCommand, .modelSection, .modelModifier, .modelComputedFields ]
 
 theorem Rule.banned_or_fixed (r : Rule) :
-    (∃ t, r = .banned t) ∨ (∃ a, r = .bannedAttribute a) ∨ (∃ k, r = .bannedKind k) ∨
-      r ∈ Rule.fixed := by
+    (∃ t, r = .banned t) ∨ (∃ k, r = .bannedKind k) ∨ r ∈ Rule.fixed := by
   cases r <;> simp [Rule.fixed]
 
 theorem Rule.id_injective : Function.Injective Rule.id := by
@@ -598,26 +595,11 @@ def runsAsCommand : List String :=
    "simproc_pattern", "builtin_simproc_pattern", "cbv_simproc_pattern", "builtin_cbv_simproc_pattern",
    "set_library_suggestions", "register_error_explanation", "register_try?_tactic"]
 
-def runsAsAttribute : List String :=
-  ["try_suggestion", "sevalproc", "builtin_sevalproc", "library_suggestions",
-   "builtin_term_parser", "term_parser", "builtin_command_parser", "command_parser",
-   "builtin_prio_parser", "prio_parser", "builtin_attr_parser", "attr_parser",
-   "builtin_doElem_parser", "doElem_parser", "builtin_level_parser",
-   "builtin_syntax_parser", "stx_parser", "builtin_prec_parser", "prec_parser",
-   "builtin_tactic_parser", "tactic_parser", "builtin_structInstFieldDecl_parser",
-   "builtin_doElem_control_info", "doElem_control_info",
-   "builtin_tactic", "tactic", "builtin_grind_tactic", "grind_tactic",
-   "builtin_sym_dsimproc", "sym_dsimproc", "builtin_sym_simproc", "sym_simproc",
-   "builtin_sym_discharger", "sym_discharger", "builtin_try_tactic", "try_tactic",
-   "builtin_term_elab", "term_elab", "builtin_macro",
-   "builtin_command_elab", "command_elab", "builtin_doElem_elab", "doElem_elab",
-   "app_unexpander", "app_delab", "delab", "builtin_delab",
-   "run_parser_attribute_hooks", "run_builtin_parser_attribute_hooks"]
-
 /-- Library commands, terms and tactics, by a name of their own, that run code the file wrote,
 close a goal with `sorry`, or declare what the toolchain's own words above are banned for: syntax,
-`initialize` code, elaborators, simprocs or compiler overrides. A library attribute or tactic whose
-name is also an ordinary word is in `bannedAttributes` or `bannedKinds` instead. -/
+`initialize` code, elaborators, simprocs or compiler overrides. A library tactic whose name is also
+an ordinary word is in `bannedKinds` instead, and an attribute is checked against `Attribute`'s
+closed list. -/
 def libraryWords : List String :=
   [ -- evaluate a term the file wrote: `eval%`, Qq's `by_elab` and `run_tac`, Mathlib's
     -- `run_conv` (a `run_tac`), the message of `success_if_fail_with_msg`, the rationals of
@@ -647,24 +629,14 @@ def banned : List String :=
     "native_decide", "native", "ofReduceBool", "reduceBool", "trustCompiler",
     "notation", "infix", "infixl", "infixr", "prefix", "postfix",
     "macro", "macro_rules", "syntax", "elab", "elab_rules", "declare_syntax_cat",
+    "leading_parser", "trailing_parser",
     "binder_predicate", "scoped", "meta", "initialize", "builtin_initialize",
-    "debug", "Lean" ] ++ runsInTerm ++ runsAsCommand ++ runsAsAttribute ++ libraryWords
+    "debug", "Lean" ] ++ runsInTerm ++ runsAsCommand ++ libraryWords
 
 /-- The words of `banned` that a model may write (#941): a model may mark declarations
 `noncomputable`. Plugins keep the ban: no lock pins a plugin, and `noncomputable` would let an
 extractor be defined by choice, provable with no code to run. -/
 def modelAllowed : List String := ["noncomputable"]
-
-/-- Library attributes that evaluate a declaration the file wrote, when the attribute is applied
-or when its tactic runs: Aesop rules (a rule may be a tactic, and the default builder tries that
-first), `norm_num`, `positivity` and `gcongr_forward` extensions, tactic analyses, `notation_class`
-finders, Inclusion, Bareiss and polynomial extensions; and CSLib's two attributes that declare
-notation. Matched on the attribute's first token, so the tactics `aesop`, `norm_num` and
-`positivity` stay allowed. -/
-def bannedAttributes : List String :=
-  [ "aesop", "norm_num", "positivity", "gcongr_forward", "tacticAnalysis", "notation_class",
-    "inclusion_ext", "hypothesis_ext", "bareiss_ext", "polynomial_infer_base", "reduction_sys",
-    "lts" ]
 
 /-- Library syntax, by kind, whose first token is also an ordinary word: Mathlib's `trace e`
 evaluates `e` (on a string literal it evaluates nothing, and `trace "msg"` stays allowed, as Lean's
@@ -677,7 +649,7 @@ def bannedKinds : List String :=
 
 /-- Every ban, as the rule that reports it. -/
 def bannedRules : List Rule :=
-  banned.map .banned ++ bannedAttributes.map .bannedAttribute ++ bannedKinds.map .bannedKind
+  banned.map .banned ++ bannedKinds.map .bannedKind
 
 def Rule.tokenComponent : Rule → Option String
   | .includeStr => some (Rule.id .includeStr)
@@ -686,6 +658,15 @@ def Rule.tokenComponent : Rule → Option String
 
 def tokenComponentRules : List Rule :=
   (Rule.fixed ++ banned.map Rule.banned).filter (·.tokenComponent.isSome)
+
+/-- The word bans a file may not write, given the words of `banned` it may (`modelAllowed`). -/
+def componentRulesFor (allowed : List String) : List Rule :=
+  tokenComponentRules.filter (·.tokenComponent.all (!allowed.contains ·))
+
+/-- The word ban that a component `c` of a token is, among `rules`: `c` itself, or `c` without the
+`%` of a term such as `eval%`. -/
+def wordRule? (rules : List Rule) (c : String) : Option Rule :=
+  rules.find? fun r => r.tokenComponent == some c || r.tokenComponent.map (· ++ "%") == some c
 
 def allowedHashCommands : List String := ["#check", "#print"]
 
@@ -726,7 +707,7 @@ token that starts at a position of `optionTokens` is part of an option's name (`
 which no word ban reads. -/
 def tokenRules (toks : Array Token) (what := "plugins") (allowed : List String := [])
     (optionTokens : Array (Nat × Nat) := #[]) : Array Violation := Id.run do
-  let componentRules := tokenComponentRules.filter (·.tokenComponent.all (!allowed.contains ·))
+  let componentRules := componentRulesFor allowed
   let mut vs : Array Violation := #[]
   for t in toks do
     if parserOptions.any (·.isPrefixOf (components t.text)) then
@@ -739,12 +720,8 @@ def tokenRules (toks : Array Token) (what := "plugins") (allowed : List String :
                         msg := s!"command `{t.text}` is not allowed" }
     else
       for c in components t.text do
-        if let some rule := componentRules.find? (fun r =>
-            r.tokenComponent == some c || r.tokenComponent.map (· ++ "%") == some c) then
+        if let some rule := wordRule? componentRules c then
           vs := vs.push { line := t.line, col := t.col, rule,
-                          msg := s!"`{c}` is not allowed in {what}" }
-        else if c.endsWith "_parser" then
-          vs := vs.push { line := t.line, col := t.col, rule := .banned c,
                           msg := s!"`{c}` is not allowed in {what}" }
   return vs
 
@@ -836,39 +813,42 @@ private def ModelCommand.admit (fm : FileMap) : ModelCommand → Syntax → Arra
         s!"command `{headText fm d}` ({kindName d.getKind}) is not allowed in a model's `mutual` block, which may hold only declarations"
   | .setOption, _ => #[]
 
-/-- The attributes a model may use. Lean runs the attribute that the last component of its syntax
-kind names, or for `Parser.Attr.simple` the one its identifier names, so a kind and that name fix
-the attribute. The list is closed because an attribute may evaluate the declaration it tags, as
-`@[inductive_elab]` does, and `banned` names only those found so far (#461). -/
-private inductive ModelAttribute
+/-- The attributes a plugin or a model may apply, `local` or not. Lean runs the attribute that the
+last component of its syntax kind names, or for `Parser.Attr.simple` the one its identifier names,
+after it expands the attribute's macros, so a kind and that name fix the attribute, whatever library
+declares it and however it is spelled. The list is closed because an attribute may evaluate the
+declaration it tags: while Lean elaborates the file and every file that imports it, as
+`@[unused_variables_ignore_fn]` does (#946), when a tactic, the compiler or the pretty printer runs,
+or in the editor. -/
+inductive Attribute
   | simp | «instance» | ext | reducible
   deriving DecidableEq
 
-private def ModelAttribute.kind : ModelAttribute → SyntaxNodeKind
+def Attribute.kind : Attribute → SyntaxNodeKind
   | .simp => ``Parser.Attr.simp
   | .«instance» => ``Parser.Attr.instance
   | .ext => ``Parser.Attr.ext
   | .reducible => ``Parser.Attr.simple
 
-private def ModelAttribute.simpleName : ModelAttribute → Option Name
+def Attribute.simpleName : Attribute → Option Name
   | .reducible => some `reducible
   | _ => none
 
-private def ModelAttribute.all : List ModelAttribute := [.simp, .«instance», .ext, .reducible]
+def Attribute.all : List Attribute := [.simp, .«instance», .ext, .reducible]
 
 /-- `Parser.Attr.simple` is the kind of `implemented_by`, `inline`, `csimp` and the rest, so an arm
 of that kind must name its attribute, or it would admit them all. -/
-private theorem ModelAttribute.simple_named (a : ModelAttribute)
+theorem Attribute.simple_named (a : Attribute)
     (h : a.kind = ``Parser.Attr.simple) : a.simpleName.isSome := by
   cases a <;> first | rfl | exact absurd h (by decide)
 
-private def ModelAttribute.admit (attr : Syntax) (a : ModelAttribute) : Bool :=
+def Attribute.admit (attr : Syntax) (a : Attribute) : Bool :=
   attr.getKind == a.kind && a.simpleName.all (attr[0].getId == ·)
 
 private def commandKinds : String := listed (ModelCommand.all.map ModelCommand.kind)
 
 private def attributeNames : String :=
-  ", ".intercalate <| ModelAttribute.all.map fun a =>
+  ", ".intercalate <| Attribute.all.map fun a =>
     (a.simpleName.map toString).getD (kindName a.kind)
 
 private def rejectCommand (fm : FileMap) (cmd : Syntax) : Array Violation :=
@@ -893,10 +873,7 @@ private partial def nestedRules (fm : FileMap) (stx : Syntax) (vs : Array Violat
   match stx with
   | .node _ k args =>
     let vs :=
-      if k == ``Parser.Term.attrInstance && !ModelAttribute.all.any (·.admit stx[1]) then
-        vs.push <| at_ fm stx[1] .modelAttribute
-          s!"attribute `{headText fm stx[1]}` is not allowed in models; they may use only {attributeNames}"
-      else if k == ``Parser.Command.computedFields then
+      if k == ``Parser.Command.computedFields then
         vs.push <| at_ fm stx .modelComputedFields
           "computed fields (`with`) are not allowed in models"
       else vs
@@ -922,24 +899,28 @@ private partial def commandRules (fm : FileMap) (cmds : Array Syntax) : Array Vi
 private def evaluatesOnlyALiteral (k : SyntaxNodeKind) (stx : Syntax) : Bool :=
   k == `Lean.Parser.Tactic.trace && stx[1].isOfKind strLitKind
 
-/-- The bans on attributes and syntax kinds, anywhere in a command. -/
-private partial def syntaxRules (fm : FileMap) (what : String) (stx : Syntax)
+/-- An attribute that a word ban of `words` names, such as `implemented_by`, is left to that ban,
+so its cheat cases report one rule (`Cheats.guardsWhy`). -/
+private def attributeRejected (fm : FileMap) (words : List Rule) (attr : Syntax) : Bool :=
+  !Attribute.all.any (·.admit attr) &&
+    (components (headText fm attr)).all fun c => (wordRule? words c).isNone
+
+/-- The closed list of attributes and the bans on syntax kinds, anywhere in a command. -/
+private partial def syntaxRules (fm : FileMap) (what : String) (words : List Rule) (stx : Syntax)
     (vs : Array Violation) : Array Violation :=
   match stx with
   | .node _ k args =>
     let vs :=
-      if k == ``Parser.Term.attrInstance then
-        let a := headText fm stx[1]
-        if bannedAttributes.contains a then
-          vs.push <| at_ fm stx[1] (.bannedAttribute a) s!"attribute `{a}` is not allowed in {what}"
-        else vs
+      if k == ``Parser.Term.attrInstance && attributeRejected fm words stx[1] then
+        vs.push <| at_ fm stx[1] .attr
+          s!"attribute `{headText fm stx[1]}` is not allowed in {what}; they may use only {attributeNames}, because an attribute can run the declaration it tags"
       else vs
     let name := k.toString (escape := false)
     let vs :=
       if bannedKinds.contains name && !evaluatesOnlyALiteral k stx then
         vs.push <| at_ fm stx (.bannedKind name) s!"`{headText fm stx}` ({kindName k}) is not allowed in {what}"
       else vs
-    args.foldl (fun a s => syntaxRules fm what s a) vs
+    args.foldl (fun a s => syntaxRules fm what words s a) vs
   | _ => vs
 
 /-- Check `src` with `rules` on every reading Lean's parse can be, each violation once. -/
@@ -963,7 +944,7 @@ private def sharedRules (fm : FileMap) (header : Syntax) (cmds : Array Syntax) (
     (allowed : List String) : Array Violation :=
   tokenRules (allTokens fm header cmds) what allowed
       (cmds.foldl (fun a cmd => optionNames fm cmd a) #[]) ++
-    cmds.foldl (fun a cmd => syntaxRules fm what cmd a) #[]
+    cmds.foldl (fun a cmd => syntaxRules fm what (componentRulesFor allowed) cmd a) #[]
 
 @[no_expose]
 def check (c : Context) (allowedImports : List String) (src : String) : IO (Array Violation) :=
