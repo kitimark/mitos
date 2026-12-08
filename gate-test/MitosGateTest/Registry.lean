@@ -1,5 +1,6 @@
 import MitosGateTest.Suite.AcceptRecord
 import MitosGateTest.Suite.CheatsRunner
+import MitosGateTest.Suite.ChildTimeout
 import MitosGateTest.Suite.CiLogSanitize
 import MitosGateTest.Suite.Driver
 import MitosGateTest.Suite.Judgment
@@ -23,6 +24,7 @@ namespace MitosGateTest.Registry
 def all : List Suite :=
   [ Suite.AcceptRecord.suite,
     Suite.CheatsRunner.suite,
+    Suite.ChildTimeout.suite,
     Suite.CiLogSanitize.suite,
     Suite.Driver.suite,
     Suite.Judgment.suite,
