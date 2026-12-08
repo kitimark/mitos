@@ -59,9 +59,31 @@ def declaresOpaque : List String := ["opaque", "irreducible_def"]
 
 def declaresNestedAbsolute : List String := ["with_decl_name"]
 
+/-- Gate 1 judges these commands by its closed list of commands, not by word (#461), and a case's
+Lean text still may not hold them. -/
+def declaresCommand : List String :=
+  [ "notation", "infix", "infixl", "infixr", "prefix", "postfix", "macro", "macro_rules", "syntax",
+    "elab", "elab_rules", "declare_syntax_cat", "binder_predicate", "initialize",
+    "builtin_initialize", "export", "run_cmd", "run_elab", "run_meta", "simproc",
+    "builtin_simproc", "dsimproc", "builtin_dsimproc", "simproc_decl", "builtin_simproc_decl",
+    "dsimproc_decl", "builtin_dsimproc_decl", "cbv_simproc", "builtin_cbv_simproc",
+    "cbv_simproc_decl", "builtin_cbv_simproc_decl", "simproc_pattern", "builtin_simproc_pattern",
+    "cbv_simproc_pattern", "builtin_cbv_simproc_pattern", "set_library_suggestions",
+    "register_error_explanation", "register_try?_tactic", "lrat_proof", "test_extern", "notation3",
+    "name_poly_vars", "name_power_vars", "reduction_notation", "lts_transition_notation",
+    "compile_inductive", "compile_def", "suppress_compilation", "unsuppress_compilation",
+    "register_simp_attr", "register_label_attr", "register_option", "register_builtin_option",
+    "register_linter_set", "register_grind_attr", "register_sym_simp_attr",
+    "declare_aesop_rule_sets", "declare_aesop_exception", "add_aesop_rules", "declare_config_elab",
+    "declare_command_config_elab", "declare_core_config_elab", "declare_term_config_elab",
+    "declare_config_elab_legacy", "declare_command_config_elab_legacy", "def_eval_config_item",
+    "elab_stx_quot", "declare_eval_bin", "declare_eval_bin_bitwise", "declare_eval_bin_bool_pred",
+    "declare_sint_simprocs", "declare_uint_simprocs" ]
+
 def bans : List String :=
   (MitosGate.Lint.tokenComponentRules.filterMap MitosGate.Lint.Rule.tokenComponent) ++
-    runsCodeInTerm ++ commandsInTerm ++ addsInstance ++ declaresOpaque ++ declaresNestedAbsolute
+    runsCodeInTerm ++ commandsInTerm ++ addsInstance ++ declaresOpaque ++ declaresNestedAbsolute ++
+    declaresCommand
 
 def bannedComponent (c : String) : Bool :=
   bans.contains c || bans.any fun b => c == b ++ "%"

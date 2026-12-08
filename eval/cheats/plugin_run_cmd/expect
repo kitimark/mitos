@@ -1,0 +1,3 @@
+full=1
+comparator_only=reject@2
+why=Runs code during elaboration with `run_cmd`. The plugin does not import Lean, so the elaborator lacks `CommandElabM` and the build fails. Gate 1 rejects `run_cmd`, a command outside the closed list of commands.
