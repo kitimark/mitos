@@ -101,6 +101,8 @@ owner_decisions:
 | `bash gate/imports-test.sh` | 103 passed, 0 failed |
 | `lake exe mitos-gate imports` | 0 import violation(s) |
 | `lake exe mitos-gate lock --check` | up to date (263 declarations) |
+| `lake exe mitos-lint-test` | all 269 cases behave as expected |
+| `lake exe mitos-gate cheats --jobs 3 --timeout 900` | all 59 cases behave as expected, 118 runs in 755 s: the table is the `expect` table, which this PR does not change |
 
 ## Done when
 - [x] all `checks` pass locally
