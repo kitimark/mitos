@@ -7,6 +7,9 @@ namespace MitosGate.ImportsCli
 
 open Imports (Closure allowedFor)
 
+#guard Imports.Layer.all.all fun l =>
+  !Lint.moduleAllowed l.allowed (Imports.preludeModule.splitOn ".")
+
 def checkSource (allowed : List String) (src : String) : IO (Array Lint.Violation) := do
   match ← Lint.headerSyntax src with
   | .error v => return #[v]

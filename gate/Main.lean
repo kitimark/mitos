@@ -1,5 +1,6 @@
 import MitosGate.Lint
 import MitosGate.ImportsCli
+import MitosGate.LibraryCli
 import MitosGate.Lock
 import MitosGate.Accept
 import MitosGate.RunLog
@@ -23,6 +24,9 @@ def usage : String := s!"usage:
   mitos-gate workflow each <file> <selector>     print matching path<TAB>value lines
   mitos-gate lint <file.lean>...                 gate 1 on plugin sources
   mitos-gate imports [--policy]                  check repository imports or print the policy
+  mitos-gate libraries --write|--check           write gate/library-pin.txt from a clean lean
+                                                 process, or check it, the prelude and the library
+                                                 policy against the built packages
   mitos-gate lock [--check]                      write or check statements.lock; either fails when
                                                  Mitos.Core.Spec does not import, directly or
                                                  transitively, core/Mitos/Core.lean or a module under
@@ -185,6 +189,7 @@ def cli (args : List String) : IO UInt32 := do
     IO.println s!"{bad} violation(s)"
     return if bad == 0 then 0 else 1
   | "imports" :: rest => ImportsCli.cli rest usage
+  | "libraries" :: rest => LibraryCli.cli rest usage
   | ["lock", "--check-header"] => lockHeaderStatus
   | ["lock", "--text"] =>
     let man ← Lock.manifestStatus

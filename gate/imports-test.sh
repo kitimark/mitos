@@ -321,6 +321,36 @@ for module in MathlibX.Foo Mitos.Core Mitos.Impl.Resolve Mitos.Proofs.Resolver; 
 done
 rm "$tmp/c0b/gate/MitosGate/Source.lean"
 
+mkdir -p "$tmp/prelude/core/Mitos"
+printf 'import Mathlib.Data.List.Nodup\nimport Batteries.Data.List.Basic\n' \
+  >"$tmp/prelude/core/Mitos/Library.lean"
+check "the library prelude may import the libraries" 0 "$tmp/prelude" "0 $summary" 0
+for module in Lean Mitos.Core Mitos.Impl.Resolve; do
+  printf 'import %s\n' "$module" >"$tmp/prelude/core/Mitos/Library.lean"
+  check "the library prelude may not import $module" \
+    1 "$tmp/prelude" "core/Mitos/Library.lean:1:" 1
+done
+rm "$tmp/prelude/core/Mitos/Library.lean"
+for file in core/Mitos/Core/Fact.lean core/Mitos/Core/Graph.lean core/Mitos/Impl/A.lean \
+    core/Mitos/Proofs/A.lean core/Challenge/A.lean gate/MitosGate/A.lean; do
+  mkdir -p "$tmp/prelude/$(dirname "$file")"
+  printf 'import Mitos.Library\n' >"$tmp/prelude/$file"
+  check "$file may not import the library prelude" 1 "$tmp/prelude" "$file:1:" 1
+  rm "$tmp/prelude/$file"
+done
+
+printf 'import Mitos.Core\nimport Mitos.Library\n' >"$tmp/Plugin.lean"
+code=0
+"$bin" lint "$tmp/Plugin.lean" >"$tmp/out" 2>&1 || code=$?
+if [ "$code" -eq 1 ] && grep -F -q "Plugin.lean:2:" "$tmp/out" && grep -F -q "[import:root]" "$tmp/out"; then
+  echo "ok   a plugin may not import the library prelude yet (gate 1, import:root)"
+  pass=$((pass + 1))
+else
+  echo "FAIL a plugin importing the library prelude: exit $code"
+  sed 's/^/  | /' "$tmp/out"
+  fail=$((fail + 1))
+fi
+
 cat >"$tmp/expected-policy" <<'EOF'
 core/Mitos/Core outside the closure (resolver spec): Init, Std, Batteries, Mathlib, Mitos.Core
 closure of core/Mitos/Core.lean (plugin surface): Init, Std, Mitos.Core
@@ -333,10 +363,11 @@ gate/vendor/l4yaml: Init, Std, Lean, L4YAML
 other gate/: Init, Std, Batteries, Mathlib, Lean, MitosGate
 a judged plugin or model module: Init, Std, Mitos.Core, Models
 a model's examples module: Init, Mitos.Core
+core/Mitos/Library.lean (the library prelude): Init, Std, Batteries, Mathlib
 EOF
 printf 'any other path: \n' >>"$tmp/expected-policy"
 if "$bin" imports --policy >"$tmp/policy" && diff -u "$tmp/expected-policy" "$tmp/policy"; then
-  echo "ok   imports --policy prints all 12 staged rows"
+  echo "ok   imports --policy prints all 13 staged rows"
   pass=$((pass + 1))
 else
   echo "FAIL imports --policy changed"

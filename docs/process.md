@@ -178,7 +178,9 @@ there.
 - **A pin move changes the judge.** The gate links the libraries it imports, Mathlib since #909.
   A PR that moves `lean-toolchain`, `core/lakefile.toml`, or the root or core
   `lake-manifest.json` needs `spec-approved`. As on any PR, the cheat corpus
-  must reject every case at the gate its `expect` names.
+  must reject every case at the gate its `expect` names. Such a PR also runs
+  `lake exe mitos-gate libraries --write`: `gate/library-pin.txt` names the toolchain and the
+  SHA-256 of `core/lake-manifest.json`, and `gate/libraries-test.sh` fails while it names others.
 - **A new library is a trust change.** Adding a library, such as CSLib, or more of upstream
   L4YAML, is an owner-merged PR. A new `[[require]]` goes in `core/lakefile.toml` and changes
   both `lake-manifest.json` files, so it needs `spec-approved`, as the pin-move bullet says. It
@@ -274,6 +276,7 @@ field's default value.
 |---|---|---|---|---|---|
 | Build core and gate | `lake build` | ✓ | ✓ | ✓ | yes |
 | Each Lean file under `core/` and `gate/` imports only the roots of its layer (see Libraries; the table is in `gate/MitosGate/Imports.lean`); the vendored parser's name appears only under `gate/vendor/` and in its seam | `lake exe mitos-gate imports` | ✓ | ✓ | ✓ | yes |
+| The library pin `gate/library-pin.txt` is what a clean `lean` process prints for the built packages; `core/Mitos/Library.lean` is the policy's prelude text; the gate's own syntax kinds, tokens and library handlers equal the clean process's; and `hooks` in `gate/MitosGate/LibraryPolicy.lean` names exactly the library macros and elaborators on toolchain syntax | `lake exe mitos-gate libraries --check`, which `bash gate/libraries-test.sh` runs | when touching `gate/MitosGate/Library*`, the prelude or a pin | ✓ | | yes |
 | Lock matches the compiled core, and the root and core git dependencies agree. `statements.lock` starts with `MitosGate.Lock.header`, including the `# format: canon-1` line | `lake exe mitos-gate lock --check` | ✓ | ✓ | ✓ | yes |
 | `pr-state.sh`, `watch-github.sh` and the files they source run `gh` only as `gh api` in their wrappers, and never name GraphQL | `.claude/scripts/gh-api-rest.test.sh` | ✓ | ✓ | | yes |
 | Neutral skill tree matches the roster, and the root `AGENTS.md` stays a short pointer (§5) | `python3 .agents/scripts/agents-skills.py check` | ✓ | ✓ | | yes |
