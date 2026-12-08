@@ -806,8 +806,7 @@ after it expands the attribute's macros, so a kind and that name fix the attribu
 declares it and however it is spelled. The list is closed because an attribute may evaluate the
 declaration it tags: while Lean elaborates the file and every file that imports it, as
 `@[unused_variables_ignore_fn]` does (#946), when a tactic, the compiler or the pretty printer runs,
-or in the editor. A list of the attributes that do would be only as complete as the last search of
-every pinned library. -/
+or in the editor. -/
 inductive Attribute
   | simp | «instance» | ext | reducible
   deriving DecidableEq
@@ -893,8 +892,7 @@ private def attributeRejected (fm : FileMap) (words : List Rule) (attr : Syntax)
   !Attribute.all.any (·.admit attr) &&
     (components (headText fm attr)).all fun c => (wordRule? words c).isNone
 
-/-- The closed list of attributes and the bans on syntax kinds, anywhere in a command. `words` are
-the word bans the file is checked with. -/
+/-- The closed list of attributes and the bans on syntax kinds, anywhere in a command. -/
 private partial def syntaxRules (fm : FileMap) (what : String) (words : List Rule) (stx : Syntax)
     (vs : Array Violation) : Array Violation :=
   match stx with
