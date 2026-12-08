@@ -380,11 +380,12 @@ def lint (c : Config) (pluginFile : System.FilePath) (i : Inputs) : GateM Unit :
   if c.skipLint then
     IO.println s!"{GateId.lint.label}: SKIPPED (--skip-lint: measuring the later gates only)"
     return
-  let env ← Lint.syntaxEnv
+  let ctx ← atGate .lint <|
+    Lint.Context.new c.mitosRoot (i.core ++ i.models.files) (#[i.pluginSrc] ++ i.models.files.map (·.2))
   let mut shown := #[]
-  for v in ← Lint.check env Imports.Layer.plugin.allowed i.pluginSrc do shown := shown.push (v.render pluginFile.toString)
+  for v in ← Lint.check ctx Imports.Layer.plugin.allowed i.pluginSrc do shown := shown.push (v.render pluginFile.toString)
   for (rel, txt) in i.models.files do
-    for v in ← Lint.checkModel env Imports.Layer.plugin.allowed txt do
+    for v in ← Lint.checkModel ctx Imports.Layer.plugin.allowed txt do
       shown := shown.push (v.render (c.workspace / rel).toString)
   report .lint shown.isEmpty s!"{shown.size} violation(s)"
   for v in shown do IO.println (ciLine s!"  {v}")

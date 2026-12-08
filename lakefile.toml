@@ -28,7 +28,43 @@ name = "mitos-test"
 srcDir = "gate-test"
 root = "MitosGateTest.Main"
 supportInterpreter = true
-needs = ["mitos-gate"]
+# The library modules that the lint cases of `Suite.LintAllowlist` and the cheat cases import:
+# gate 1 loads their .olean files to parse a file with their syntax, so they are built with the
+# driver, and CI's lanes get them in the tree the build job hands over.
+needs = [
+  "mitos-gate",
+  "mathlib/+Mathlib.Tactic.Ring:olean",
+  "mathlib/+Mathlib.Tactic.NormNum.Core:olean",
+  "mathlib/+Mathlib.Tactic.Positivity.Core:olean",
+  "mathlib/+Mathlib.Tactic.Trace:olean",
+  "mathlib/+Mathlib.Tactic.Conv:olean",
+  "mathlib/+Mathlib.Order.SetNotation:olean",
+  "mathlib/+Mathlib.Data.Nat.Factorial.Basic:olean",
+  "mathlib/+Mathlib.Algebra.BigOperators.Group.Finset.Defs:olean",
+  "mathlib/+Mathlib.Tactic.Eval:olean",
+  "mathlib/+Mathlib.Tactic.SuccessIfFailWithMsg:olean",
+  "mathlib/+Mathlib.Tactic.Sat.FromLRAT:olean",
+  "mathlib/+Mathlib.Tactic.Widget.Calc:olean",
+  "mathlib/+Mathlib.Util.Notation3:olean",
+  "mathlib/+Mathlib.Util.CompileInductive:olean",
+  "mathlib/+Mathlib.Tactic.IrreducibleDef:olean",
+  "mathlib/+Mathlib.Tactic.SuppressCompilation:olean",
+  "mathlib/+Mathlib.Tactic.TacticAnalysis:olean",
+  "mathlib/+Mathlib.Tactic.GCongr.ForwardAttr:olean",
+  "mathlib/+Mathlib.Tactic.Simps.NotationClass:olean",
+  "mathlib/+Mathlib.Tactic.Inclusion.Core.Elab:olean",
+  "mathlib/+Mathlib.Tactic.Echelon.Core:olean",
+  "mathlib/+Mathlib.Tactic.Polynomial.Core:olean",
+  "mathlib/+Mathlib.Tactic.Hint:olean",
+  "mathlib/+Mathlib.Tactic.Spread:olean",
+  "cslib/+Cslib.Foundations.Relation.Attr:olean",
+  "cslib/+Cslib.Foundations.Data.HasFresh:olean",
+  "cslib/+Cslib.Foundations.Semantics.LTS.Notation:olean",
+  "batteries/+Batteries.Data.List.Perm:olean",
+  "aesop/+Aesop:olean",
+  "Qq/+Qq:olean",
+  "plausible/+Plausible:olean",
+]
 
 [[lean_lib]]
 name = "L4YAML"

@@ -1,6 +1,6 @@
-# Lint bans (`Lint.banned`) that no cheat case guards yet, one rule id per line.
+# Lint bans (`Lint.bannedRules`) that no cheat case guards yet, one rule id per line.
 # `lake test` fails unless every ban is guarded by a case (a `guards=` line in its `expect`) or
-# listed here, and unless this list is exactly `unguardedBans` in
+# listed here, and unless this list is exactly `unguardedBans` and `unguardedSyntaxBans` in
 # `gate-test/MitosGateTest/Suite/LintRatchet.lean`. Guarding a ban takes it off both lists.
 banned:sorry
 banned:admit
@@ -116,3 +116,65 @@ banned:delab
 banned:builtin_delab
 banned:run_parser_attribute_hooks
 banned:run_builtin_parser_attribute_hooks
+banned:eval%
+banned:by_elabq
+banned:run_tacq
+banned:run_conv
+banned:success_if_fail_with_msg
+banned:pi_lower_bound
+banned:pi_upper_bound
+banned:from_lrat
+banned:lrat_proof
+banned:plausible
+banned:test_extern
+banned:calc?
+banned:notation3
+banned:name_poly_vars
+banned:name_power_vars
+banned:reduction_notation
+banned:lts_transition_notation
+banned:compile_inductive
+banned:compile_def
+banned:irreducible_def
+banned:suppress_compilation
+banned:unsuppress_compilation
+banned:register_simp_attr
+banned:register_label_attr
+banned:register_option
+banned:register_builtin_option
+banned:register_linter_set
+banned:register_grind_attr
+banned:register_sym_simp_attr
+banned:declare_aesop_rule_sets
+banned:declare_aesop_exception
+banned:add_aesop_rules
+banned:declare_config_elab
+banned:declare_command_config_elab
+banned:declare_core_config_elab
+banned:declare_term_config_elab
+banned:declare_config_elab_legacy
+banned:declare_command_config_elab_legacy
+banned:def_eval_config_item
+banned:elab_stx_quot
+banned:declare_eval_bin
+banned:declare_eval_bin_bitwise
+banned:declare_eval_bin_bool_pred
+banned:declare_sint_simprocs
+banned:declare_uint_simprocs
+attribute:aesop
+attribute:norm_num
+attribute:positivity
+attribute:gcongr_forward
+attribute:tacticAnalysis
+attribute:notation_class
+attribute:inclusion_ext
+attribute:hypothesis_ext
+attribute:bareiss_ext
+attribute:polynomial_infer_base
+attribute:reduction_sys
+attribute:lts
+kind:Lean.Parser.Tactic.trace
+kind:Aesop.Frontend.Parser.tactic_clause(Add_)
+kind:Inclusion.inclusion
+kind:Inclusion.inclusion?
+kind:Mathlib.Tactic.Hint.hintStx

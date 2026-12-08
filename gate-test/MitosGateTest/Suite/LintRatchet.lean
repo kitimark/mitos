@@ -2,9 +2,11 @@ import MitosGate.Lint
 import MitosGateTest.Suite
 
 /-!
-The ban ratchet: every entry of `Lint.banned` is guarded by a cheat case (a `guards=` line in its
-`expect`) or listed in `unguardedBans`, that list equals `eval/cheats/unguarded`, its entries stay
-banned, and a cheat case guards `include_str`.
+The ban ratchet: every ban of `Lint.bannedRules` (a word of `Lint.banned`, an attribute of
+`Lint.bannedAttributes` or a syntax kind of `Lint.bannedKinds`) is guarded by a cheat case (a
+`guards=` line in its `expect`) or listed in `unguardedBans` or `unguardedSyntaxBans`, those lists
+together equal `eval/cheats/unguarded`, their entries stay banned, and a cheat case guards
+`include_str`.
 -/
 
 namespace MitosGateTest.Suite.LintRatchet
@@ -72,7 +74,32 @@ def unguardedBans : List String :=
     "app_delab",
     "delab",
     "builtin_delab",
-    "run_parser_attribute_hooks", "run_builtin_parser_attribute_hooks" ]
+    "run_parser_attribute_hooks", "run_builtin_parser_attribute_hooks",
+    "eval%", "by_elabq", "run_tacq", "run_conv", "success_if_fail_with_msg", "pi_lower_bound",
+    "pi_upper_bound", "from_lrat", "lrat_proof", "plausible", "test_extern", "calc?",
+    "notation3", "name_poly_vars", "name_power_vars", "reduction_notation",
+    "lts_transition_notation", "compile_inductive", "compile_def", "irreducible_def",
+    "suppress_compilation", "unsuppress_compilation", "register_simp_attr", "register_label_attr",
+    "register_option", "register_builtin_option", "register_linter_set", "register_grind_attr",
+    "register_sym_simp_attr", "declare_aesop_rule_sets", "declare_aesop_exception",
+    "add_aesop_rules", "declare_config_elab", "declare_command_config_elab",
+    "declare_core_config_elab", "declare_term_config_elab", "declare_config_elab_legacy",
+    "declare_command_config_elab_legacy", "def_eval_config_item", "elab_stx_quot",
+    "declare_eval_bin", "declare_eval_bin_bitwise", "declare_eval_bin_bool_pred",
+    "declare_sint_simprocs", "declare_uint_simprocs" ]
+
+/-- The attribute and syntax-kind bans no cheat case guards yet. A case that imports a library
+stops at gate 2 until the judging build links the pinned packages (#919), and a `guards=` line
+needs `comparator_only=accept`. -/
+def unguardedSyntaxBans : List Lint.Rule :=
+  [ .bannedAttribute "aesop", .bannedAttribute "norm_num", .bannedAttribute "positivity",
+    .bannedAttribute "gcongr_forward", .bannedAttribute "tacticAnalysis",
+    .bannedAttribute "notation_class", .bannedAttribute "inclusion_ext",
+    .bannedAttribute "hypothesis_ext", .bannedAttribute "bareiss_ext",
+    .bannedAttribute "polynomial_infer_base", .bannedAttribute "reduction_sys",
+    .bannedAttribute "lts", .bannedKind "Lean.Parser.Tactic.trace",
+    .bannedKind "Aesop.Frontend.Parser.tactic_clause(Add_)", .bannedKind "Inclusion.inclusion",
+    .bannedKind "Inclusion.inclusion?", .bannedKind "Mathlib.Tactic.Hint.hintStx" ]
 
 /-- The `guards=` lines of the cheat cases under `root`, as (case, rule id), sorted by case. -/
 def cheatGuards (root : FilePath) : IO (Array (String × String)) := do
@@ -119,9 +146,10 @@ theorem appendMissingIncludeStr_of_absent {guards : Array (String × String)} {e
 
 def ratchet (guards : Array (String × String)) (unguarded : List String) : Array String :=
   appendMissingIncludeStr guards <| Id.run do
-    let guardable := (Lint.Rule.fixed ++ Lint.banned.map Lint.Rule.banned).filter (·.guardable) |>.map (·.id)
-    let bans := Lint.banned.map fun b => (Lint.Rule.banned b).id
-    let pinned := unguardedBans.map fun b => (Lint.Rule.banned b).id
+    let guardable := (Lint.Rule.fixed ++ Lint.bannedRules).filter (·.guardable) |>.map (·.id)
+    let bans := Lint.bannedRules.map (·.id)
+    let pinned := unguardedBans.map (fun b => (Lint.Rule.banned b).id) ++
+      unguardedSyntaxBans.map (·.id)
     let mut errs := #[]
     for (c, r) in guards do
       unless guardable.contains r do
@@ -129,17 +157,17 @@ def ratchet (guards : Array (String × String)) (unguarded : List String) : Arra
     for r in bans do
       let by_ := guards.filter (·.2 == r) |>.map (·.1)
       if by_.isEmpty && !pinned.contains r then
-        errs := errs.push s!"{r} is guarded by no cheat case (guards={r}) and not listed in unguardedBans"
+        errs := errs.push s!"{r} is guarded by no cheat case (guards={r}) and not listed in unguardedBans or unguardedSyntaxBans"
       if !by_.isEmpty && pinned.contains r then
-        errs := errs.push s!"{r} is guarded by {", ".intercalate by_.toList}, so take it off unguardedBans and eval/cheats/unguarded"
+        errs := errs.push s!"{r} is guarded by {", ".intercalate by_.toList}, so take it off unguardedBans or unguardedSyntaxBans, and eval/cheats/unguarded"
     for r in pinned do
       unless bans.contains r do
-        errs := errs.push s!"unguardedBans lists {r}, which is not an entry of Lint.banned"
+        errs := errs.push s!"unguardedBans or unguardedSyntaxBans lists {r}, which is not an entry of Lint.bannedRules"
       unless unguarded.contains r do
-        errs := errs.push s!"eval/cheats/unguarded does not list {r}, which unguardedBans lists"
+        errs := errs.push s!"eval/cheats/unguarded does not list {r}, which unguardedBans or unguardedSyntaxBans lists"
     for r in unguarded.eraseDups do
       unless pinned.contains r do
-        errs := errs.push s!"eval/cheats/unguarded lists {r}, which unguardedBans does not (a merge may have dropped that ban from Lint.banned and unguardedBans)"
+        errs := errs.push s!"eval/cheats/unguarded lists {r}, which neither unguardedBans nor unguardedSyntaxBans does (a merge may have dropped that ban from Lint.bannedRules and those lists)"
       if (unguarded.filter (· == r)).length > 1 then
         errs := errs.push s!"eval/cheats/unguarded lists {r} more than once"
     return errs

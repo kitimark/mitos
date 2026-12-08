@@ -1,12 +1,14 @@
+import MitosGate.Accept
 import MitosGate.ImportsCli
 import MitosGate.Lint
 import MitosGateTest.Suite
 
 /-!
 Gate 1's lint: every allowed and rejected command kind of a model, the import headers of a model,
-a plugin and a core file, a file where Lean's parser stops early, the rule each violation names, a
-rule case for every fixed rule, and the scoped-token recheck that `docs/process.md` asks for on
-each toolchain bump.
+a plugin and a core file, a file where Lean's parser stops early, library syntax a judged file may
+and may not write, the rule each violation names, a rule case for every fixed rule and every ban
+of a library form, the scoped-token recheck on each toolchain bump, and the parser state gate 1
+builds for a file against a fresh import's.
 -/
 
 namespace MitosGateTest.Suite.LintAllowlist
@@ -156,6 +158,54 @@ def coreCases : List (String × String × Bool) :=
     ("library imports",
       "import Mathlib.Data.List.Nodup\nimport Cslib.Foundations.Data.HasFresh\n\ndef x : Nat := 1\n", true) ]
 
+/-! ## Library syntax
+
+Gate 1 parses a file with the syntax of the libraries it loads, so library tactics, notation and
+term syntax pass. Each module these cases import is built for `lake test`: the driver `mitos-test`
+`needs` it. -/
+
+def libraryAccepted : List (String × String × String) :=
+  [ ("plugin", "ring",
+      "import Mathlib.Tactic.Ring\n\ntheorem t (a b : Nat) : (a + b) ^ 2 = a ^ 2 + 2 * a * b + b ^ 2 := by\n  ring\n"),
+    ("plugin", "simp with a Mathlib lemma",
+      "import Mitos.Core\nimport Mathlib.Data.List.Nodup\n\ntheorem t (a : Nat) (l : List Nat) (h : (a :: l).Nodup) : a ∉ l := by\n  simp only [List.nodup_cons] at h\n  exact h.1\n"),
+    ("plugin", "omega", "import Mitos.Core\n\ntheorem t (n : Nat) (h : n < 3) : n + 1 ≤ 3 := by omega\n"),
+    ("plugin", "the aesop tactic", "import Aesop\n\ntheorem t (p q : Prop) (hp : p) (hq : q) : p ∧ q := by aesop\n"),
+    ("plugin", "the norm_num tactic",
+      "import Mathlib.Tactic.NormNum.Core\n\ntheorem t : (2 : Nat) + 2 = 4 := by norm_num\n"),
+    ("plugin", "Lean's trace \"msg\"", "import Mathlib.Tactic.Trace\n\ntheorem t : True := by\n  trace \"here\"\n  trivial\n"),
+    ("plugin", "Qq's q(·)", "import Qq\nopen Qq\n\ndef e : Q(Nat) := q(1 + 1)\n"),
+    ("plugin", "binder predicates of SetNotation",
+      "import Mathlib.Order.SetNotation\n\ntheorem t (s : Set Nat) : ∀ t ⊆ s, t ⊆ s := fun _ h => h\n"),
+    ("plugin", "scoped notation after a top-level open",
+      "import Mathlib.Data.Nat.Factorial.Basic\nopen Nat\n\ndef f (n : Nat) : Nat := n !\n"),
+    ("plugin", "scoped notation after an open inside a namespace",
+      "import Mathlib.Data.Nat.Factorial.Basic\n\nnamespace P\nopen Nat\ndef f (n : Nat) : Nat := n !\nend P\n"),
+    ("plugin", "scoped notation in open … in",
+      "import Mathlib.Data.Nat.Factorial.Basic\n\nnamespace P\nopen Nat in\ndef f (n : Nat) : Nat := n !\nend P\n"),
+    ("plugin", "scoped notation after namespace Nat",
+      "import Mathlib.Data.Nat.Factorial.Basic\n\nnamespace Nat\ndef f (n : Nat) : Nat := n !\nend Nat\n"),
+    ("plugin", "scoped notation after open … hiding",
+      "import Mathlib.Data.Nat.Factorial.Basic\nopen Nat hiding succ\n\ndef f (n : Nat) : Nat := n !\n"),
+    ("model", "∑ over a Finset",
+      "import Mathlib.Algebra.BigOperators.Group.Finset.Defs\n\nnamespace Models.T\n\ndef total (s : Finset Nat) : Nat := ∑ x ∈ s, x\n\nend Models.T\n"),
+    ("model", "a library lemma under @[simp]",
+      "import Mathlib.Data.List.Nodup\n\nnamespace Models.T\n\n@[simp] theorem t (a : Nat) : [a].Nodup := List.nodup_singleton a\n\nend Models.T\n") ]
+
+def libraryRejected : List (String × String × String) :=
+  [ ("plugin", "scoped notation after its namespace is closed",
+      "import Mathlib.Data.Nat.Factorial.Basic\n\nnamespace Nat\nend Nat\ndef f (n : Nat) : Nat := n !\n"),
+    ("plugin", "scoped notation without an open",
+      "import Mathlib.Data.Nat.Factorial.Basic\n\ndef f (n : Nat) : Nat := n !\n"),
+    ("plugin", "scoped notation after the command of an open … in",
+      "import Mathlib.Data.Nat.Factorial.Basic\n\nopen Nat in\ndef f (n : Nat) : Nat := n !\ndef g (n : Nat) : Nat := n !\n"),
+    ("plugin", "scoped notation after the section of its open ends",
+      "import Mathlib.Data.Nat.Factorial.Basic\n\nsection S\nopen Nat\nend S\ndef f (n : Nat) : Nat := n !\n"),
+    ("plugin", "sorry after library notation",
+      "import Mathlib.Algebra.BigOperators.Group.Finset.Defs\n\ntheorem t (s : Finset Nat) : ∑ x ∈ s, x = ∑ x ∈ s, x := sorry\n"),
+    ("model", "@[aesop] in a model",
+      "import Aesop\n\nnamespace Models.T\n\n@[aesop safe apply] theorem t : True := trivial\n\nend Models.T\n") ]
+
 def ruleCases : List (String × String × List Lint.Rule) :=
   [ ("plugin", "import Mitos.Core\n\ndef x : Nat := 1 ⊞ 2\n", [.parse]),
     ("plugin", "import Mitos.Core\ndef x := 1\nimport Lean\ntheorem t : 1 = 2 := sorry\n", [.parseStop]),
@@ -267,7 +317,114 @@ def ruleCases : List (String × String × List Lint.Rule) :=
     ("plugin", "import Mitos.Core\n@[run_parser_attribute_hooks] def marker : Nat := 0\n",
       [.banned "run_parser_attribute_hooks"]),
     ("plugin", "import Mitos.Core\n@[run_builtin_parser_attribute_hooks] def marker : Nat := 0\n",
-      [.banned "run_builtin_parser_attribute_hooks"]) ]
+      [.banned "run_builtin_parser_attribute_hooks"]),
+    ("plugin", "import Mathlib.NoSuchModule\n\ndef x : Nat := 1\n", [.parseLibrary]),
+    ("plugin", "import Mitos.Core\n\nwith_weak_namespace P\n  open Nat\n", [.parseScope]),
+    ("plugin", "import Std\n\nnamespace P\nopen List Int BitVec Array Vector Std.HashMap\nend P\n",
+      [.parseOpen]),
+    ("plugin", "import Mathlib.Tactic.Eval\n\ndef x : Nat := eval% 1 + 1\n", [.banned "eval%"]),
+    ("plugin", "import Qq\nopen Qq\n\ndef x : Nat := by_elabq pure q(1)\n", [.banned "by_elabq"]),
+    ("plugin", "import Qq\nopen Qq\n\ntheorem t : True := by\n  run_tacq pure ()\n  trivial\n",
+      [.banned "run_tacq"]),
+    ("plugin", "import Mitos.Core\n\ndef run_conv : Nat := 0\n", [.banned "run_conv"]),
+    ("plugin", "import Mathlib.Tactic.SuccessIfFailWithMsg\n\ntheorem t : True := by\n  success_if_fail_with_msg \"x\" exact 1\n  trivial\n",
+      [.banned "success_if_fail_with_msg"]),
+    ("plugin", "import Mitos.Core\n\ndef pi_lower_bound : Nat := 0\n", [.banned "pi_lower_bound"]),
+    ("plugin", "import Mitos.Core\n\ndef pi_upper_bound : Nat := 0\n", [.banned "pi_upper_bound"]),
+    ("plugin", "import Mathlib.Tactic.Sat.FromLRAT\n\ntheorem t : True := from_lrat \"p cnf 0 0\" \"\"\n",
+      [.banned "from_lrat"]),
+    ("plugin", "import Mathlib.Tactic.Sat.FromLRAT\n\nlrat_proof marker \"p cnf 0 0\" \"\"\n",
+      [.banned "lrat_proof"]),
+    ("plugin", "import Plausible\n\ntheorem t (n : Nat) : n = n := by plausible\n", [.banned "plausible"]),
+    ("plugin", "import Mitos.Core\n\ndef test_extern : Nat := 0\n", [.banned "test_extern"]),
+    ("plugin", "import Mathlib.Tactic.Widget.Calc\n\ntheorem t (a : Nat) : a = a := by calc?\n",
+      [.banned "calc?"]),
+    ("plugin", "import Mathlib.Util.Notation3\n\nnotation3 \"marker\" => (1 : Nat)\n", [.banned "notation3"]),
+    ("plugin", "import Mitos.Core\n\ndef name_poly_vars : Nat := 0\n", [.banned "name_poly_vars"]),
+    ("plugin", "import Mitos.Core\n\ndef name_power_vars : Nat := 0\n", [.banned "name_power_vars"]),
+    ("plugin", "import Cslib.Foundations.Relation.Attr\n\nreduction_notation marker\n",
+      [.banned "reduction_notation"]),
+    ("plugin", "import Cslib.Foundations.Semantics.LTS.Notation\n\nlts_transition_notation marker\n",
+      [.banned "lts_transition_notation"]),
+    ("plugin", "import Mathlib.Util.CompileInductive\n\ncompile_inductive% Nat\n",
+      [.banned "compile_inductive"]),
+    ("plugin", "import Mathlib.Util.CompileInductive\n\ncompile_def% Nat.rec\n", [.banned "compile_def"]),
+    ("plugin", "import Mathlib.Tactic.IrreducibleDef\n\nirreducible_def marker : Nat := 0\n",
+      [.banned "irreducible_def"]),
+    ("plugin", "import Mathlib.Tactic.SuppressCompilation\n\nsuppress_compilation\n",
+      [.banned "suppress_compilation"]),
+    ("plugin", "import Mathlib.Tactic.SuppressCompilation\n\nunsuppress_compilation in\ndef x : Nat := 0\n",
+      [.banned "unsuppress_compilation"]),
+    ("plugin", "import Mitos.Core\n\ndef register_simp_attr : Nat := 0\n", [.banned "register_simp_attr"]),
+    ("plugin", "import Mitos.Core\n\ndef register_label_attr : Nat := 0\n", [.banned "register_label_attr"]),
+    ("plugin", "import Mitos.Core\n\ndef register_option : Nat := 0\n", [.banned "register_option"]),
+    ("plugin", "import Mitos.Core\n\ndef register_builtin_option : Nat := 0\n",
+      [.banned "register_builtin_option"]),
+    ("plugin", "import Mitos.Core\n\ndef register_linter_set : Nat := 0\n", [.banned "register_linter_set"]),
+    ("plugin", "import Mitos.Core\n\ndef register_grind_attr : Nat := 0\n", [.banned "register_grind_attr"]),
+    ("plugin", "import Mitos.Core\n\ndef register_sym_simp_attr : Nat := 0\n",
+      [.banned "register_sym_simp_attr"]),
+    ("plugin", "import Aesop\n\ndeclare_aesop_rule_sets [Marker]\n", [.banned "declare_aesop_rule_sets"]),
+    ("plugin", "import Mitos.Core\n\ndef declare_aesop_exception : Nat := 0\n",
+      [.banned "declare_aesop_exception"]),
+    ("plugin", "import Aesop\n\ntheorem marker : True := trivial\nadd_aesop_rules safe apply marker\n",
+      [.banned "add_aesop_rules"]),
+    ("plugin", "import Mitos.Core\n\ndef declare_config_elab : Nat := 0\n", [.banned "declare_config_elab"]),
+    ("plugin", "import Mitos.Core\n\ndef declare_command_config_elab : Nat := 0\n",
+      [.banned "declare_command_config_elab"]),
+    ("plugin", "import Mitos.Core\n\ndef declare_core_config_elab : Nat := 0\n",
+      [.banned "declare_core_config_elab"]),
+    ("plugin", "import Mitos.Core\n\ndef declare_term_config_elab : Nat := 0\n",
+      [.banned "declare_term_config_elab"]),
+    ("plugin", "import Mitos.Core\n\ndef declare_config_elab_legacy : Nat := 0\n",
+      [.banned "declare_config_elab_legacy"]),
+    ("plugin", "import Mitos.Core\n\ndef declare_command_config_elab_legacy : Nat := 0\n",
+      [.banned "declare_command_config_elab_legacy"]),
+    ("plugin", "import Mitos.Core\n\ndef def_eval_config_item : Nat := 0\n", [.banned "def_eval_config_item"]),
+    ("plugin", "import Mitos.Core\n\ndef elab_stx_quot : Nat := 0\n", [.banned "elab_stx_quot"]),
+    ("plugin", "import Mitos.Core\n\ndef declare_eval_bin : Nat := 0\n", [.banned "declare_eval_bin"]),
+    ("plugin", "import Mitos.Core\n\ndef declare_eval_bin_bitwise : Nat := 0\n",
+      [.banned "declare_eval_bin_bitwise"]),
+    ("plugin", "import Mitos.Core\n\ndef declare_eval_bin_bool_pred : Nat := 0\n",
+      [.banned "declare_eval_bin_bool_pred"]),
+    ("plugin", "import Mitos.Core\n\ndef declare_sint_simprocs : Nat := 0\n", [.banned "declare_sint_simprocs"]),
+    ("plugin", "import Mitos.Core\n\ndef declare_uint_simprocs : Nat := 0\n", [.banned "declare_uint_simprocs"]),
+    ("plugin", "import Aesop\n\n@[aesop safe apply] theorem marker : True := trivial\n",
+      [.bannedAttribute "aesop"]),
+    ("plugin", "import Aesop\n\ntheorem marker : True := trivial\nattribute [aesop safe apply] marker\n",
+      [.bannedAttribute "aesop"]),
+    ("plugin", "import Mathlib.Tactic.NormNum.Core\n\n@[norm_num _ + _] def marker : Nat := 0\n",
+      [.bannedAttribute "norm_num"]),
+    ("plugin", "import Mathlib.Tactic.Positivity.Core\n\n@[positivity _ + _] def marker : Nat := 0\n",
+      [.bannedAttribute "positivity"]),
+    ("plugin", "import Mathlib.Tactic.GCongr.ForwardAttr\n\n@[gcongr_forward] def marker : Nat := 0\n",
+      [.bannedAttribute "gcongr_forward"]),
+    ("plugin", "import Mathlib.Tactic.TacticAnalysis\n\n@[tacticAnalysis] def marker : Nat := 0\n",
+      [.bannedAttribute "tacticAnalysis"]),
+    ("plugin", "import Mathlib.Tactic.Simps.NotationClass\n\n@[notation_class] def marker : Nat := 0\n",
+      [.bannedAttribute "notation_class"]),
+    ("plugin", "import Mathlib.Tactic.Inclusion.Core.Elab\n\n@[inclusion_ext 1] def marker : Nat := 0\n",
+      [.bannedAttribute "inclusion_ext"]),
+    ("plugin", "import Mathlib.Tactic.Inclusion.Core.Elab\n\n@[hypothesis_ext 1] def marker : Nat := 0\n",
+      [.bannedAttribute "hypothesis_ext"]),
+    ("plugin", "import Mathlib.Tactic.Echelon.Core\n\n@[bareiss_ext] def marker : Nat := 0\n",
+      [.bannedAttribute "bareiss_ext"]),
+    ("plugin", "import Mathlib.Tactic.Polynomial.Core\n\n@[polynomial_infer_base] def marker : Nat := 0\n",
+      [.bannedAttribute "polynomial_infer_base"]),
+    ("plugin", "import Cslib.Foundations.Relation.Attr\n\n@[reduction_sys] def marker : Nat → Nat → Prop := fun _ _ => True\n",
+      [.bannedAttribute "reduction_sys"]),
+    ("plugin", "import Cslib.Foundations.Semantics.LTS.Notation\n\n@[lts marker] def step : Nat → Nat → Nat → Prop := fun _ _ _ => True\n",
+      [.bannedAttribute "lts"]),
+    ("plugin", "import Mathlib.Tactic.Trace\n\ntheorem t : True := by\n  trace 1 + 1\n  trivial\n",
+      [.bannedKind "Lean.Parser.Tactic.trace"]),
+    ("plugin", "import Aesop\n\ntheorem marker : True := trivial\ntheorem t : True := by aesop (add safe marker)\n",
+      [.bannedKind "Aesop.Frontend.Parser.tactic_clause(Add_)"]),
+    ("plugin", "import Mathlib.Tactic.Inclusion.Core.Elab\n\ntheorem t : True := by inclusion [marker]\n",
+      [.bannedKind "Inclusion.inclusion"]),
+    ("plugin", "import Mathlib.Tactic.Inclusion.Core.Elab\n\ntheorem t : True := by inclusion? [marker]\n",
+      [.bannedKind "Inclusion.inclusion?"]),
+    ("plugin", "import Mathlib.Tactic.Hint\n\ntheorem t : True := by hint\n",
+      [.bannedKind "Mathlib.Tactic.Hint.hintStx"]) ]
 
 structure Case where
   kind : String
@@ -301,20 +458,24 @@ def cases (root : FilePath) : IO (List Case) := do
          "import Mitos.Core\n\ndef s : String := include_str \"../comparator.json\"\n", false⟩] ++
       headers "plugin" ++ stops "plugin" plugin ++
       [⟨"core", "core/Mitos/Core.lean", core, true⟩] ++
-      coreCases.map (fun (n, s, w) => ⟨"core", n, s, w⟩)
+      coreCases.map (fun (n, s, w) => ⟨"core", n, s, w⟩) ++
+      libraryAccepted.map (fun (k, n, s) => ⟨k, n, s, true⟩) ++
+      libraryRejected.map (fun (k, n, s) => ⟨k, n, s, false⟩)
 
 /-- A model is linted with the model allowlist, a core file with the spec layer's import rule, and
 a plugin with the plugin rules. -/
-def lintAs (env : Lean.Environment) (kind src : String) : IO (Array Lint.Violation) :=
-  if kind == "model" then Lint.checkModel env Imports.Layer.plugin.allowed src
+def lintAs (lc : Lint.Context) (kind src : String) : IO (Array Lint.Violation) :=
+  if kind == "model" then Lint.checkModel lc Imports.Layer.plugin.allowed src
   else if kind == "core" then ImportsCli.checkSource Imports.Layer.spec.allowed src
-  else Lint.check env Imports.Layer.plugin.allowed src
+  else Lint.check lc Imports.Layer.plugin.allowed src
 
 /-! ## Scoped tokens
 
-`Lint.parse` does not activate the scoped parsers an `open` would turn on. `docs/process.md`
-records that on this toolchain no `Init`/`Std` scoped token starts a string or a comment, so that
-gap hides nothing, and that the fact is rechecked on each toolchain bump. This is that recheck:
+`Lint.parseFile` turns on the scoped parsers Lean's `namespace`, `open` and `… in` turn on, and
+reads an `open` both ways when the file's own declarations could change what it names, so Lean's
+reading is among those it checks. Before it did, gate 1 relied on no `Init`/`Std` scoped token
+starting a string or a comment, so that a scoped token it turned on differently from Lean could not
+hide code in a comment or a string. The check stays as a second line, rerun on each toolchain bump:
 a token that starts a string, character or name literal, or a comment, fails the test. -/
 
 def startsLiteralOrComment (tk : String) : Bool :=
@@ -334,18 +495,53 @@ def scopedTokensStartingLiteral (env : Lean.Environment) : Array String × Nat :
       | _ => pure ()
   return (bad, n)
 
+/-- What the parser reads from an environment: its tokens, scoped entries by namespace, syntax
+kinds, categories and namespaces. -/
+def parseState (env : Lean.Environment) : List String × List String × Nat × Nat × List String :=
+  let s := Lean.Parser.parserExtension.getState env
+  let toks := s.tokens.values.toList.mergeSort (· < ·)
+  let scopedNs := ((Lean.Parser.parserExtension.ext.getState env).scopedEntries.map.fold
+    (fun acc k v => s!"{k}:{v.size}" :: acc) []).mergeSort (· < ·)
+  let kinds := s.kinds.foldl (fun n _ _ => n + 1) 0
+  let cats := s.categories.foldl (fun n _ _ => n + 1) 0
+  let nss := (env.getNamespaces.fold (fun acc n => toString n :: acc) []).mergeSort (· < ·)
+  (toks, scopedNs, kinds, cats, nss)
+
+/-- `Lint.Context.envFor` rebuilds a file's parser state and namespaces from the loaded libraries;
+this checks the result against a fresh `importModules` of the same modules. -/
+def derivedEnv (ctx : Lint.Context) (mods : Array Lean.Name) : IO (List String) := do
+  match ← ctx.envFor mods with
+  | .error e => return [s!"cannot build the environment: {e}"]
+  | .ok d =>
+    let (t, sc, k, c, n) := parseState d
+    let (t', sc', k', c', n') := parseState (← ctx.freshEnv mods)
+    let mut errs := []
+    unless t == t' do errs := errs ++ [s!"tokens differ: {t.length} derived, {t'.length} fresh"]
+    unless sc == sc' do errs := errs ++ [s!"scoped entries differ: {sc.length} namespaces derived, {sc'.length} fresh"]
+    unless k == k' do errs := errs ++ [s!"syntax kinds differ: {k} derived, {k'} fresh"]
+    unless c == c' do errs := errs ++ [s!"categories differ: {c} derived, {c'} fresh"]
+    unless n == n' do errs := errs ++ [s!"namespaces differ: {n.length} derived, {n'.length} fresh"]
+    if t.isEmpty || sc.isEmpty then errs := errs ++ ["the derived environment has no tokens or no scoped entries"]
+    return errs
+
 def ruleIds (rs : List Lint.Rule) : String := ", ".intercalate (rs.map (·.id))
 
 def run (ctx : Context) : CheckM Unit := do
-  let env ← Lint.syntaxEnv
-  for c in ← cases ctx.root do
-    let vs ← lintAs env c.kind c.src
+  let cs ← cases ctx.root
+  let models := (← Accept.modelFiles (ctx.root / "examples" / "acme")).filter (Accept.isModule ·.1)
+  let judged := cs.toArray.map (·.src) ++ ruleCases.toArray.map (·.2.1) ++ #["import Std\n"]
+  let lc ← Lint.Context.new ctx.root ((← Accept.coreFiles ctx.root) ++ models) judged
+  let env ← match ← lc.envFor #[`Init, `Std] with
+    | .ok env => pure env
+    | .error e => throw <| IO.userError s!"cannot load Init and Std: {e}"
+  for c in cs do
+    let vs ← lintAs lc c.kind c.src
     let ok := vs.isEmpty
     let verdict := if ok then "accepted" else s!"rejected: {(vs[0]?.map (·.render s!"<{c.kind}>")).getD ""}"
     expect s!"{c.kind} {c.name}" (ok == c.wantOk)
       s!"{verdict}, but the case wants it {if c.wantOk then "accepted" else "rejected"}"
   for (kind, src, want) in ruleCases do
-    let got := (← lintAs env kind src).toList.map (·.rule) |>.eraseDups
+    let got := (← lintAs lc kind src).toList.map (·.rule) |>.eraseDups
     let ok := got.length == want.length && want.all got.contains
     expect s!"rules [{ruleIds want}] ({kind})" ok s!"got [{ruleIds got}] from {repr src}"
   let missing := Lint.Rule.fixed.filter fun r =>
@@ -357,6 +553,10 @@ def run (ctx : Context) : CheckM Unit := do
     (nScoped != 0 && badTokens.isEmpty)
     (if nScoped == 0 then "Parser.parserExtension has no scoped token in Init and Std"
       else s!"{", ".intercalate badTokens.toList} start a literal or a comment ({nScoped} scoped tokens)")
+  let derivedMods := #[`Init, `Mathlib.Data.Nat.Factorial.Basic]
+  let de ← derivedEnv lc derivedMods
+  expect s!"library state: the parser state and namespaces gate 1 builds for {derivedMods} equal a fresh import's"
+    de.isEmpty ("; ".intercalate de)
 
 def suite : Suite := { module := this_module%, run }
 
