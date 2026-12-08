@@ -45,6 +45,10 @@ theorem fullNamesOfThisRepositoryOnly :
       namedIn "Closes other/mitos#7", namedIn "Closes kitimark/mitos-x#8",
       namedIn "Closes kitimark#9", namedIn "Closes a/b/c#10"] = [[5], [6], [], [], [], []] := by
   decide +kernel
+theorem anEmptySegmentIsNoName :
+    [repoName "kitimark//mitos".toList, repoName "kitimark/mitos/".toList,
+      repoName "/kitimark/mitos".toList, repoName "kitimark/mitos".toList] =
+      [false, false, false, true] := by decide +kernel
 theorem aListItemIsRead :
     [namedIn "- Closes #5", namedIn "* Closes #5", namedIn "+ Closes #5", namedIn "1. Closes #5",
       namedIn "10) Closes #5", namedIn "123456789. Closes #5"] =
