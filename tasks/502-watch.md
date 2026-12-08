@@ -30,6 +30,7 @@ escalation: hint → automation → stronger model → pair → split → revisi
 ## Design
 depth: contract only for the Lean rows (PRs 2, 3c, 4, 5, 6, 7a, 7b, 7c, 8): their inputs, outputs and statements are fixed here, but the `sketch/` was never elaborated (the design ran with no Lean toolchain) and 42 bodies are stubs, `facts`, `notes`, `View.of`, `ciHealth`, `Shared.nextAges`, `WatchCli.flags?`, `Store.callers` and the readers among them. Build for PR 1 and PR 3a, whose diffs ran against `main` at `7dfd6cb`. PR 0's issues for the Lean rows say "contract only". Before a Lean row's PR owner starts, the Architect type-checks that row's slice of the sketch with the repository's toolchain, writes the stubs its statements are stated over, checks those statements against the written bodies, and upgrades the row's task file to build depth (`kitimark-mode`, Plan-time designs). For PR 2 this is its first step.
 revisit_when: each Lean row: re-check after the row it depends on merges (the upgrade to build depth above). Re-check `Observe` and `Time.ofHttpDate?` after PR 4's live read confirms `pull_request.merged_at` on the issues route, the absent app key on both review routes, and the `Date` header framing that `gh api --include` returns for `branches/main`. Re-check `nextMove`'s constants after PR 12's A/B. Re-check `Voice` only if the owner refuses default 8c (8a and 8b are answered yes). Re-check `--max`, its 30-second margin and the container cap (default 14) after PR 12 reports, `peers`'s default after question 11, and the pinned trusted root at each GitHub key rotation (question 13).
+library: none yet (contract only). Each Lean row's own task file fills this line at its build-depth upgrade, naming the library modules it imports.
 
 ### modules
 
@@ -147,8 +148,8 @@ carries no design prose, so a rule lives here, in the statements gloss below or 
 
 `docs/process.md` makes a row's budget a hard stop: when it runs out, the PR owner writes a stuck
 report and stops. These numbers are estimates from a sketch that was never elaborated, scaled from
-`docs/process.md`'s sample record (31 iterations, 74 minutes, 1.18M tokens: about 40k tokens and
-2 to 3 minutes per iteration) at about 20 iterations a row, 4 per statement and 20 more per
+the sample record that `docs/process.md` held before the change that shrank it (31 iterations,
+74 minutes, 1.18M tokens: about 40k tokens and 2 to 3 minutes per iteration) at about 20 iterations a row, 4 per statement and 20 more per
 EXPENSIVE proof. The Architect re-budgets each row at its build-depth upgrade.
 
 | PR | Statements (EXPENSIVE) | Bodies to write | Budget |
