@@ -52,7 +52,7 @@ check() {
   pass=$((pass + 1))
 }
 
-summary='import violation(s) in core/ and gate/'
+summary='import violation(s) in core/, gate/ and gate-test/'
 
 mkdir -p "$tmp/bad/gate/MitosGate/Base"
 printf 'import MitosGate.Land\n' >"$tmp/bad/gate/MitosGate/Base/Bad.lean"
@@ -321,6 +321,41 @@ for module in MathlibX.Foo Mitos.Core Mitos.Impl.Resolve Mitos.Proofs.Resolver; 
 done
 rm "$tmp/c0b/gate/MitosGate/Source.lean"
 
+mkdir -p "$tmp/gate-test/gate-test/MitosGateTest/Suite"
+for module in Init Std Lean.Elab.Command MitosGate.SuitesCli MitosGateTest.Suite \
+    Mathlib.Data.List.Nodup Batteries.Data.List.Perm; do
+  printf 'import %s\n' "$module" >"$tmp/gate-test/gate-test/MitosGateTest/Suite/A.lean"
+  check "gate-test may import $module" 0 "$tmp/gate-test" "0 $summary" 0
+done
+for module in Mitos.Core Mitos.Core.Spec Mitos.Impl.Resolve Challenge.Resolver Models.ToyRequire \
+    MitosGateTestX.Suite MitosGateX.Util '«MitosGateTest.Suite»'; do
+  printf 'import %s\n' "$module" >"$tmp/gate-test/gate-test/MitosGateTest/Suite/A.lean"
+  check "gate-test may not import $module" \
+    1 "$tmp/gate-test" "gate-test/MitosGateTest/Suite/A.lean:1:" 1
+done
+for module in L4YAML L4YAML.Parser; do
+  printf 'import %s\n' "$module" >"$tmp/gate-test/gate-test/MitosGateTest/Suite/A.lean"
+  check "gate-test may not import $module, and may not name it" \
+    1 "$tmp/gate-test" "gate-test/MitosGateTest/Suite/A.lean:1:" 2
+done
+rm "$tmp/gate-test/gate-test/MitosGateTest/Suite/A.lean"
+for file in MitosGate/Foo.lean MitosGate/Base/Foo.lean MitosGate/Yaml.lean vendor/l4yaml/Foo.lean Main.lean; do
+  mkdir -p "$tmp/firewall/gate/$(dirname "$file")"
+  for module in MitosGateTest MitosGateTest.Suite MitosGateTest.Suite.Reachability; do
+    printf 'import %s\n' "$module" >"$tmp/firewall/gate/$file"
+    check "gate/$file may not import the test library ($module)" \
+      1 "$tmp/firewall" "gate/$file:1:" 1
+  done
+  rm "$tmp/firewall/gate/$file"
+done
+for file in MitosGateTest/Suite/X.lean MitosGate/Yaml.lean vendor/l4yaml/X.lean Root.lean; do
+  mkdir -p "$tmp/test-seam/gate-test/$(dirname "$file")"
+  printf '%s\n' '-- L4YAML' >"$tmp/test-seam/gate-test/$file"
+  check "gate-test/$file may not name the vendor, whatever its path" \
+    1 "$tmp/test-seam" "gate-test/$file:" 1
+  rm "$tmp/test-seam/gate-test/$file"
+done
+
 cat >"$tmp/expected-policy" <<'EOF'
 core/Mitos/Core outside the closure (resolver spec): Init, Std, Batteries, Mathlib, Mitos.Core
 closure of core/Mitos/Core.lean (plugin surface): Init, Std, Mitos.Core
@@ -331,12 +366,13 @@ gate/MitosGate/Base.lean and gate/MitosGate/Base/: Init, Std, Lean.Data.Json, Mi
 gate/MitosGate/Yaml.lean: Init, Std, Batteries, Mathlib, Lean, MitosGate, L4YAML
 gate/vendor/l4yaml: Init, Std, Lean, L4YAML
 other gate/: Init, Std, Batteries, Mathlib, Lean, MitosGate
+gate-test/ (lake test): Init, Std, Batteries, Mathlib, Lean, MitosGate, MitosGateTest
 a judged plugin or model module: Init, Std, Mitos.Core, Models
 a model's examples module: Init, Mitos.Core
 EOF
 printf 'any other path: \n' >>"$tmp/expected-policy"
 if "$bin" imports --policy >"$tmp/policy" && diff -u "$tmp/expected-policy" "$tmp/policy"; then
-  echo "ok   imports --policy prints all 12 staged rows"
+  echo "ok   imports --policy prints all 13 staged rows"
   pass=$((pass + 1))
 else
   echo "FAIL imports --policy changed"

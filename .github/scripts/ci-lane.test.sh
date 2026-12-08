@@ -5,7 +5,7 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")/../.." && pwd)
 fail() { printf 'FAIL %s\n' "$*" >&2; exit 1; }
 
-listed='rules build core eval_lane gate_tests cheat_shard accept'
+listed='rules build core eval_lane gate_tests lean_tests cheat_shard accept'
 helpers='runlog diff_runner mutants_prepare scorecard cheat_run'
 
 inventory=$(cat <<'LIST'
@@ -47,6 +47,7 @@ eval_lane|diff_runner
 eval_lane|mutants_prepare
 eval_lane|scorecard
 gate_tests|python3 -I .github/scripts/gate-tests.py run --shard "$1/$gate_test_shards" --out "$out"
+lean_tests|lake test -- --jobs 4 --shard "$1/$lean_test_shards" --record-dir "$out"
 cheat_shard|cheat_run "$1"
 accept|.github/scripts/accept-plugins.sh --lint-only
 accept|.github/scripts/accept-plugins.sh --record
@@ -57,10 +58,11 @@ glue_pinned=$(cat <<'GLUE'
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-targets=(mitos-gate mitos-lint-test +MitosGate.Land.Fifo.Fixtures)
+targets=(mitos-gate mitos-lint-test mitos-test +MitosGate.Land.Fifo.Fixtures)
 gate_test_shards=3
+lean_test_shards=1
 cheat_shards=3
-lanes() { printf '%s\n' core eval gate-tests-{0..2} cheat-shard-{0..2} accept; }
+lanes() { printf '%s\n' core eval gate-tests-{0..2} lean-tests-0 cheat-shard-{0..2} accept; }
 step() { printf '::group::%s\n' "$1"; shift; ( "$@" ); printf '::endgroup::\n'; }
 need_shellcheck() { command -v shellcheck >/dev/null 2>&1 || { sudo apt-get update -q && sudo apt-get install -y -q shellcheck; }; }
 standalone_gate() {
@@ -91,6 +93,7 @@ case $lane in
       core) core ;;
       eval) eval_lane ;;
       gate-tests-*) gate_tests "${lane#gate-tests-}" ;;
+      lean-tests-*) lean_tests "${lane#lean-tests-}" ;;
       cheat-shard-*) cheat_shard "${lane#cheat-shard-}" ;;
       accept) accept ;;
       *) usage ;;
@@ -118,7 +121,7 @@ check() {
   defs=$(sed -nE 's/^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*)[[:space:]]*\(\).*/\1/p' "$lane" | sort)
   [ -z "$(uniq -d <<<"$defs")" ] || fail "ci-lane.sh defines $(uniq -d <<<"$defs" | head -1) twice, and bash runs the later one"
 
-  want='core eval gate-tests-0 gate-tests-1 gate-tests-2 cheat-shard-0 cheat-shard-1 cheat-shard-2 accept'
+  want='core eval gate-tests-0 gate-tests-1 gate-tests-2 lean-tests-0 cheat-shard-0 cheat-shard-1 cheat-shard-2 accept'
   got=$(bash "$lane" --lanes | tr '\n' ' ')
   [ "${got% }" = "$want" ] || fail "ci-lane.sh --lanes is [${got% }], pinned [$want]"
   yaml=$(job lane | sed -n 's/^        lane: \[\(.*\)\]$/\1/p' | tr -d ',')
@@ -128,6 +131,8 @@ check() {
     || fail "prove does not read every gate-tests lane"
   job prove | grep -qFx '            shards/cheat-shard-0 shards/cheat-shard-1 shards/cheat-shard-2' \
     || fail "prove does not read every cheat-shard lane"
+  job prove | grep -qF -- '--shards 1 \' || fail "prove does not verify 1 lean-tests shard"
+  job prove | grep -qFx '            lean-test-logs/lean-tests-0' || fail "prove does not read every lean-tests lane"
 
   [ "$(job rules | grep -cE '^(      - |        )run: ')" = 1 ] && job rules | grep -qFx '        run: .github/scripts/ci-lane.sh rules' \
     || fail "the rules job does not run exactly ci-lane.sh rules"
@@ -201,6 +206,13 @@ mutate lint-after-build "$sh" \
 mutate lane-missing-from-script "$sh" 'cheat-shard-{0..2} accept;' 'cheat-shard-{0..2};'
 mutate lane-missing-from-matrix "$wf" ', accept]' ']'
 mutate fewer-shards "$sh" 'cheat_shards=3' 'cheat_shards=2'
+mutate lean-tests-missing-from-script "$sh" 'gate-tests-{0..2} lean-tests-0 ' 'gate-tests-{0..2} '
+mutate lean-tests-missing-from-matrix "$wf" 'gate-tests-2, lean-tests-0, ' 'gate-tests-2, '
+mutate lean-tests-not-verified "$wf" '            lean-test-logs/lean-tests-0' '            lean-test-logs/lean-tests-x'
+mutate lean-tests-no-record "$sh" ' --record-dir "$out"' ''
+mutate lean-tests-swallowed "$sh" '--record-dir "$out"' '--record-dir "$out" || true'
+mutate lean-tests-dispatch-noop "$sh" '      lean-tests-*) lean_tests "${lane#lean-tests-}" ;;' '      lean-tests-*) : ;;'
+mutate test-driver-not-built "$sh" 'mitos-lint-test mitos-test +MitosGate' 'mitos-lint-test +MitosGate'
 mutate rules-builds "$sh" '  step "No tracked file lies under a .lake directory"' $'  step "Build" lake build\n  step "No tracked file lies under a .lake directory"'
 mutate run-not-last "$sh" '  step "Model lint allowlist accepts and rejects each command kind" lake exe mitos-lint-test' \
   $'  step "Model lint allowlist accepts and rejects each command kind" lake exe mitos-lint-test\n  step "Run log again" runlog'

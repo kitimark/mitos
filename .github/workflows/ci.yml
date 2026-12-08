@@ -179,7 +179,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        lane: [core, eval, gate-tests-0, gate-tests-1, gate-tests-2, cheat-shard-0, cheat-shard-1, cheat-shard-2, accept]
+        lane: [core, eval, gate-tests-0, gate-tests-1, gate-tests-2, lean-tests-0, cheat-shard-0, cheat-shard-1, cheat-shard-2, accept]
     env:
       LAKE_NO_CACHE: '1'
       LANE: ${{ matrix.lane }}
@@ -241,6 +241,11 @@ jobs:
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
+          pattern: lean-tests-*
+          path: lean-test-logs
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
           name: lake-tree
           path: ${{ runner.temp }}
 
@@ -259,6 +264,17 @@ jobs:
             --job "lane=${LANES:-}" \
             --shards 3 \
             gate-test-logs/gate-tests-0 gate-test-logs/gate-tests-1 gate-test-logs/gate-tests-2
+
+      - name: Verify Lean test shards (mitos-gate suites verify --prefix lean-tests)
+        env:
+          LANES: ${{ needs.lane.result }}
+        run: |
+          set -euo pipefail
+          gate-bin/mitos-gate suites verify \
+            --prefix lean-tests \
+            --job "lane=${LANES:-}" \
+            --shards 1 \
+            lean-test-logs/lean-tests-0
 
       - name: Cheat corpus is rejected (mitos-gate cheats, runs in parallel)
         env:

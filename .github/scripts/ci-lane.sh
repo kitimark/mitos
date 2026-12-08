@@ -7,11 +7,12 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-targets=(mitos-gate mitos-lint-test +MitosGate.Land.Fifo.Fixtures)
+targets=(mitos-gate mitos-lint-test mitos-test +MitosGate.Land.Fifo.Fixtures)
 gate_test_shards=3
+lean_test_shards=1
 cheat_shards=3
 
-lanes() { printf '%s\n' core eval gate-tests-{0..2} cheat-shard-{0..2} accept; }
+lanes() { printf '%s\n' core eval gate-tests-{0..2} lean-tests-0 cheat-shard-{0..2} accept; }
 step() { printf '::group::%s\n' "$1"; shift; ( "$@" ); printf '::endgroup::\n'; }
 need_shellcheck() { command -v shellcheck >/dev/null 2>&1 || { sudo apt-get update -q && sudo apt-get install -y -q shellcheck; }; }
 
@@ -163,6 +164,10 @@ gate_tests() {
   step "Gate suite shard $1 of $gate_test_shards" python3 -I .github/scripts/gate-tests.py run --shard "$1/$gate_test_shards" --out "$out"
 }
 
+lean_tests() {
+  step "Lean test shard $1 of $lean_test_shards (lake test)" lake test -- --jobs 4 --shard "$1/$lean_test_shards" --record-dir "$out"
+}
+
 cheat_shard() {
   step "Cheat shard $1 of $cheat_shards" cheat_run "$1"
 }
@@ -189,6 +194,7 @@ case $lane in
       core) core ;;
       eval) eval_lane ;;
       gate-tests-*) gate_tests "${lane#gate-tests-}" ;;
+      lean-tests-*) lean_tests "${lane#lean-tests-}" ;;
       cheat-shard-*) cheat_shard "${lane#cheat-shard-}" ;;
       accept) accept ;;
       *) usage ;;

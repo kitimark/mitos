@@ -10,6 +10,9 @@ def vendorName : String := "L4" ++ "YAML"
 
 def seamFile : System.FilePath := "gate/MitosGate/Yaml.lean"
 
+/-- The library of `lake test` (`gate-test/`), which `mitos-gate` never links. -/
+def testRoot : String := "MitosGateTest"
+
 inductive Layer where
   | spec
   | surface
@@ -20,6 +23,7 @@ inductive Layer where
   | seam
   | vendor
   | gate
+  | gateTest
   | plugin
   | examples
   | outside
@@ -35,13 +39,14 @@ def Layer.allowed : Layer → List String
   | .seam => libraryRoots ++ ["Lean", "MitosGate", vendorName]
   | .vendor => toolchainRoots ++ ["Lean", vendorName]
   | .gate => libraryRoots ++ ["Lean", "MitosGate"]
+  | .gateTest => libraryRoots ++ ["Lean", "MitosGate", testRoot]
   | .plugin => toolchainRoots ++ ["Mitos.Core", "Models"]
   | .examples => ["Init", "Mitos.Core"]
   | .outside => []
 
 def Layer.all : List Layer :=
-  [.spec, .surface, .impl, .proofs, .challenge, .base, .seam, .vendor, .gate, .plugin, .examples,
-    .outside]
+  [.spec, .surface, .impl, .proofs, .challenge, .base, .seam, .vendor, .gate, .gateTest, .plugin,
+    .examples, .outside]
 
 theorem Layer.mem_all (l : Layer) : l ∈ Layer.all := by
   cases l <;> decide
@@ -63,6 +68,28 @@ theorem open_on_libraries (l : Layer) (hl : l ∉ Layer.closed) (r : String)
     | exact absurd (by decide) hl
     | (rcases hr with rfl | rfl | rfl | rfl <;> decide)
 
+/-- The first component of an import root. `Lint.moduleAllowed` matches an import against a root
+component by component, so an import is allowed by a root only when their first components are
+equal. -/
+def rootHead (r : String) : List Char := r.toList.takeWhile (· != '.')
+
+/-- Only `gate-test/` may import the test library: no other layer, those of `gate/` included, has a
+root whose first component is `MitosGateTest`. So nothing `mitos-gate` links imports a test
+module. -/
+theorem gate_never_imports_test (l : Layer) (hl : l ≠ .gateTest) :
+    ∀ r ∈ l.allowed, rootHead r ≠ testRoot.toList := by
+  cases l <;> first | exact absurd rfl hl | decide
+
+/-- `gate-test/` imports no core module: no root it may import starts with `Mitos`. -/
+theorem gateTest_never_imports_core :
+    ∀ r ∈ Layer.gateTest.allowed, rootHead r ≠ "Mitos".toList := by
+  decide
+
+/-- `gate-test/` imports no vendored module directly; it reaches the vendor only through the seam. -/
+theorem gateTest_never_imports_vendor :
+    ∀ r ∈ Layer.gateTest.allowed, rootHead r ≠ vendorName.toList := by
+  decide
+
 inductive Reach where
   | file
   | tree
@@ -80,7 +107,8 @@ def rows : List Row := [
   ⟨"gate/MitosGate/Base", .tree, .base⟩,
   ⟨"gate/vendor/l4yaml", .tree, .vendor⟩,
   ⟨seamFile, .file, .seam⟩,
-  ⟨"gate", .tree, .gate⟩]
+  ⟨"gate", .tree, .gate⟩,
+  ⟨"gate-test", .tree, .gateTest⟩]
 
 def Row.matches (r : Row) (file : System.FilePath) : Bool :=
   match r.reach with
@@ -141,6 +169,7 @@ def Layer.place : Layer → String
   | .seam => seamFile.toString
   | .vendor => "gate/vendor/l4yaml"
   | .gate => "other gate/"
+  | .gateTest => "gate-test/ (lake test)"
   | .plugin => "a judged plugin or model module"
   | .examples => "a model's examples module"
   | .outside => "any other path"
@@ -179,5 +208,10 @@ def sayRoots : List String → String
 #guard allowedFor "core/Mitos/Core.lean" "Mitos/Core.lean" .unreadable == Layer.surface.allowed
 #guard allowedFor "gate/MitosGate/Base.lean" "" .unreadable == Layer.base.allowed
 #guard allowedFor "core/Mitos/CoreX.lean" "Mitos/CoreX.lean" .unreadable == Layer.impl.allowed
+#guard allowedFor "gate-test/MitosGateTest/Main.lean" "" .unreadable ==
+  ["Init", "Std", "Batteries", "Mathlib", "Lean", "MitosGate", "MitosGateTest"]
+#guard allowedFor "gate-tests/X.lean" "" .unreadable == []
+#guard allowedFor "gate/MitosGateTest/X.lean" "" .unreadable == Layer.gate.allowed
+#guard (rows.filter (·.layer == .gateTest)).map (·.path.toString) == ["gate-test"]
 
 end MitosGate.Imports

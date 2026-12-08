@@ -1,5 +1,6 @@
 /core/                      @kitimark
 /gate/                      @kitimark
+/gate-test/                 @kitimark
 /statements.lock            @kitimark
 /lean-toolchain             @kitimark
 /lakefile.toml              @kitimark

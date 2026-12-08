@@ -47,15 +47,25 @@ def check (dir : System.FilePath)
     out := out ++ (← checkFile f (allowedFor f (relativeTo dir f) surface))
   return out
 
-def checkSeam (gateDir : System.FilePath) : IO (Array String) := do
+/-- The files under `dir` that name the vendored parser, except those `exempt` (by their path
+components below `dir`) lets name it. -/
+def mentionsVendor (dir : System.FilePath) (exempt : List String → Bool) : IO (Array String) := do
   let mut out := #[]
-  for f in ← leanFiles gateDir do
-    let rel := f.components.drop gateDir.components.length
-    unless rel.head? == some "vendor" || rel == Imports.seamFile.components.drop 1 do
+  for f in ← leanFiles dir do
+    let rel := f.components.drop dir.components.length
+    unless exempt rel do
       if (← IO.FS.readFile f).contains Imports.vendorName then
         out := out.push
           s!"{f}: {Imports.vendorName} may appear only under gate/vendor/ or in {Imports.seamFile}"
   return out
+
+def checkSeam (gateDir : System.FilePath) : IO (Array String) :=
+  mentionsVendor gateDir fun rel =>
+    rel.head? == some "vendor" || rel == Imports.seamFile.components.drop 1
+
+/-- `gate-test/` has no vendored copy and no seam, so none of its files may name the parser. -/
+def checkTestSeam (testDir : System.FilePath) : IO (Array String) :=
+  mentionsVendor testDir fun _ => false
 
 def cli (args : List String) (usage : String) : IO UInt32 := do
   match args with
@@ -63,8 +73,10 @@ def cli (args : List String) (usage : String) : IO UInt32 := do
     let vs ← check "core" ["core" / ".lake"]
     let vs := vs ++ (← check "gate")
     let vs := vs ++ (← checkSeam "gate")
+    let vs := vs ++ (← check "gate-test")
+    let vs := vs ++ (← checkTestSeam "gate-test")
     for v in vs do IO.println (ciLine v)
-    IO.println s!"{vs.size} import violation(s) in core/ and gate/"
+    IO.println s!"{vs.size} import violation(s) in core/, gate/ and gate-test/"
     return if vs.isEmpty then 0 else 1
   | ["--policy"] =>
     for line in Imports.describe do IO.println line

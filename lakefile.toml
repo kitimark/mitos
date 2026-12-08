@@ -1,5 +1,6 @@
 name = "mitos"
 defaultTargets = ["mitos-gate"]
+testDriver = "«mitos-test»"
 packagesDir = "core/.lake/packages"
 
 [[require]]
@@ -22,6 +23,18 @@ name = "mitos-lint-test"
 srcDir = "gate"
 root = "LintTest"
 supportInterpreter = true
+
+[[lean_lib]]
+name = "MitosGateTest"
+srcDir = "gate-test"
+globs = ["MitosGateTest.+"]
+
+[[lean_exe]]
+name = "mitos-test"
+srcDir = "gate-test"
+root = "MitosGateTest.Main"
+supportInterpreter = true
+needs = ["mitos-gate"]
 
 [[lean_lib]]
 name = "L4YAML"

@@ -25,6 +25,7 @@ each open plan row is an issue in its milestone.
 |---|---|
 | `core/` | trusted core (Lean): facts, the line layer, extractor obligations; the plugin surface imports only `Init`/`Std`, and the proofs and the resolver spec may use Mathlib |
 | `gate/` | `mitos-gate`: lint, import rule, `statements.lock`, the acceptance pipeline |
+| `gate-test/` | `lake test`: the test driver `mitos-test` and its Lean suites, which `mitos-gate` never imports |
 | `examples/acme/` | an example user workspace: a reviewed model and an agent-written plugin |
 | `eval/cheats/` | cheat corpus the gate must reject |
 | `docs/process.md` | how work is done, verified and observed |
