@@ -42,7 +42,7 @@ plain=$(result_of "$tmp/plain.out")
 test -n "$plain"
 git -C "$tmp" init -q -b main toy
 mkdir -p "$tmp/toy"
-printf '%s\n' 'def toy : Nat := 0' > "$tmp/toy/ToyPkg.lean"
+printf '%s\n' 'module' '' 'public def toy : Nat := 0' > "$tmp/toy/ToyPkg.lean"
 printf '%s\n' 'name = "toypkg"' '' '[[lean_lib]]' 'name = "ToyPkg"' > "$tmp/toy/lakefile.toml"
 cp lean-toolchain "$tmp/toy/lean-toolchain"
 git -C "$tmp/toy" add ToyPkg.lean lakefile.toml lean-toolchain
@@ -57,13 +57,13 @@ wt = pathlib.Path(sys.argv[1])
 
 def insert_import(path, needle):
     text = path.read_text()
-    updated = text.replace(needle, needle + "import ToyPkg\n", 1)
+    updated = text.replace(needle, needle + "public import ToyPkg\n", 1)
     if updated == text:
         sys.exit(f"replacement missed in {path}: no {needle!r}")
     path.write_text(updated)
 
-insert_import(wt / "core/Challenge/Resolver.lean", "import Mitos.Core.Spec\n")
-insert_import(wt / "core/Mitos/Proofs/Impact.lean", "import Mitos.Impl.Impact\n")
+insert_import(wt / "core/Challenge/Resolver.lean", "public import Mitos.Core.Spec\n")
+insert_import(wt / "core/Mitos/Proofs/Impact.lean", "public import Mitos.Impl.Impact\n")
 PY
 lake_step() {
   if ! ( cd "$1" && shift && "$@" ) > "$tmp/lake.log" 2>&1; then
