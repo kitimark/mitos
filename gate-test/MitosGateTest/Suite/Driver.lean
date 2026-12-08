@@ -1,0 +1,130 @@
+import MitosGateTest.Driver
+import MitosGateTest.Suite
+import MitosGateTest.Workspace
+
+/-!
+The driver of `lake test`, run in this process on suites of its own in a scratch checkout: what it
+counts as a failure, its exit codes, the order it runs in, the record it writes, and the records it
+refuses to write. The record it writes is then checked with `mitos-gate suites verify`, as `prove`
+checks the `lean-tests-0` lane's.
+-/
+
+namespace MitosGateTest.Suite.Driver
+
+open MitosGate
+open System (FilePath)
+
+def runId : String := "4243"
+
+def fake (n : String) : SuiteId := .str `MitosGateTest.Suite n
+
+/-- The context of a suite that reads no file. -/
+def noFiles : Context := { root := ".", registered := [] }
+
+def passing : Suite := { module := fake "APass", run := fun _ => expect "passes" true }
+def failing : Suite := { module := fake "BFail", run := fun _ => expect "fails" false "on purpose" }
+def empty : Suite := { module := fake "CEmpty", run := fun _ => pure () }
+def throwing : Suite :=
+  { module := fake "DThrows", run := fun _ => throw (IO.userError "boom") }
+/-- A suite that rewrites its own file while it runs. -/
+def editing : Suite :=
+  { module := fake "EEdits", run := fun ctx => do
+      IO.FS.writeFile (ctx.root / (fake "EEdits").path) "-- changed\n"
+      expect "edits" true }
+
+/-- A scratch checkout holding the file of each suite, committed. -/
+def makeRepo (repo : FilePath) (suites : List Suite) : IO Unit := do
+  IO.FS.createDirAll repo
+  discard <| Workspace.git repo #["init", "-q"]
+  for s in suites do Workspace.writeFile repo s.path s!"-- {s.module}\n"
+  discard <| Workspace.git repo #["add", "-A"]
+  discard <| Workspace.git repo #["commit", "-qm", "fixture"]
+
+/-- Where `@rec` in the driver's arguments points: a shard directory of `lean-tests`, not yet made,
+alone in its parent, as `prove` downloads it. -/
+def recDir (tmp : FilePath) : FilePath := tmp / "logs" / "lean-tests-0"
+
+/-- Run the driver on `registry` in a fresh checkout of it, with its output captured. -/
+def drive (registry : List Suite) (args : List String) (inRepo : FilePath → IO α)
+    (runIdEnv : Option String := some runId) : IO (UInt32 × String × α) :=
+  IO.FS.withTempDir fun tmp => do
+    let repo := tmp / "repo"
+    makeRepo repo registry
+    IO.FS.createDirAll (tmp / "logs")
+    let (out, code) ← IO.FS.withIsolatedStreams
+      (MitosGateTest.Driver.run { root := repo, registry, runId := runIdEnv } (args.map fun a =>
+        if a == "@rec" then (recDir tmp).toString else a))
+    return (code, out, ← inRepo tmp)
+
+def exitCase (name : String) (registry : List Suite) (args : List String) (code : UInt32)
+    (part : String) : CheckM Unit := do
+  let (got, out, ()) ← drive registry args fun _ => pure ()
+  expect name (got == code && (out.splitOn part).length > 1)
+    s!"exit {got}, want {code} and {repr part}; output: {out}"
+
+def runSuiteCase (name : String) (s : Suite) (want : List (String × CheckStatus)) :
+    CheckM Unit := do
+  let rs ← MitosGateTest.Driver.runSuite noFiles s
+  expectEq name (rs.toList.map fun r => (r.name, r.status)) want
+
+/-- Run `suites verify --prefix lean-tests` from `repo` on the shard directory `dir`. -/
+def verify (ctx : Context) (repo dir : FilePath) : IO IO.Process.Output :=
+  Workspace.runGate ctx.root #["suites", "verify", "--root", repo.toString, "--prefix", "lean-tests",
+    "--job", "lane=success", "--shards", "1", dir.toString] (some repo)
+    #[("GITHUB_RUN_ID", some runId)]
+
+def run (ctx : Context) : CheckM Unit := do
+  runSuiteCase "a suite whose checks pass passes" passing [("passes", .pass)]
+  runSuiteCase "a failed check fails the suite" failing [("fails", .fail)]
+  runSuiteCase "a suite that records no check fails" empty [("the suite records a check", .fail)]
+  runSuiteCase "a suite that throws fails" throwing [("the suite runs to its end", .fail)]
+  let order ← MitosGateTest.Driver.runAll noFiles [failing, passing, empty, failing] 2
+  expectEq "runAll keeps the order of the suites, jobs at a time"
+    (order.toList.map MitosGateTest.Driver.passed) [false, true, false, false]
+  expectEq "the driver sorts the suites by path"
+    ((MitosGateTest.Driver.sorted [failing, passing]).map (·.path)) [passing.path, failing.path]
+  exitCase "every suite passed: exit 0" [passing] [] 0 "mitos-test: 1 suites, 0 failed"
+  exitCase "a failed suite: exit 1, and it is named" [passing, failing] ["--jobs", "2"] 1
+    s!"mitos-test: failed: {failing.path}"
+  exitCase "an unknown option: exit 2" [passing] ["--bogus"] 2 "usage"
+  exitCase "a --suite that names no suite: exit 2" [passing] ["--suite", "Nope"] 2
+    "--suite Nope names no suite"
+  exitCase "a --suite picks its suite by its last component" [passing, failing]
+    ["--suite", "APass"] 0 "mitos-test: 1 suites, 0 failed"
+  exitCase "an empty selection: exit 1" [passing] ["--shard", "1/2"] 1 "the selection holds no suite"
+  exitCase "--list prints the selection in path order" [failing, passing] ["--list"] 0
+    s!"{passing.path}\n{failing.path}\n"
+  let (code, out, (recFiles, verifyOut)) ← drive [passing, failing] ["--record-dir", "@rec"]
+    fun tmp => do
+      let dir := recDir tmp
+      let files := (← dir.readDir).map (·.fileName)
+      return (files.qsort (· < ·) |>.toList, ← verify ctx (tmp / "repo") dir)
+  expect "with --record-dir, a failed suite still exits 1" (code == 1) s!"exit {code}; {out}"
+  expectEq "the record directory holds record.tsv and one log per suite" recFiles
+    ["000.log", "001.log", "record.tsv"]
+  expect "suites verify refuses the record of a failed suite" (verifyOut.exitCode == 1 &&
+    ((verifyOut.stdout ++ verifyOut.stderr).splitOn s!"suite {failing.path} exited 1").length > 1)
+    s!"exit {verifyOut.exitCode}: {verifyOut.stdout}{verifyOut.stderr}"
+  let (code, out, verifyOut) ← drive [passing] ["--record-dir", "@rec"] fun tmp =>
+    verify ctx (tmp / "repo") (recDir tmp)
+  expect "suites verify accepts the record of a run that passed" (code == 0 &&
+    verifyOut.exitCode == 0 && (verifyOut.stdout.splitOn "verified 1 suites").length > 1)
+    s!"driver exit {code}: {out}; verify exit {verifyOut.exitCode}: {verifyOut.stdout}{verifyOut.stderr}"
+  let (code, out, written) ← drive [passing] ["--record-dir", "@rec"] (runIdEnv := none) fun tmp =>
+    (recDir tmp).pathExists
+  expect "no GITHUB_RUN_ID: exit 1 and no record" (code == 1 && !written &&
+    (out.splitOn "GITHUB_RUN_ID is not a positive decimal run id").length > 1) s!"exit {code}: {out}"
+  let (code, out, written) ← IO.FS.withTempDir fun tmp => do
+    IO.FS.createDirAll (tmp / "rec")
+    let (code, out, ()) ← drive [passing] ["--record-dir", (tmp / "rec").toString] fun _ => pure ()
+    return (code, out, ← (tmp / "rec" / "record.tsv").pathExists)
+  expect "an existing --record-dir: exit 1 and no record" (code == 1 && !written &&
+    (out.splitOn "it must be a fresh directory").length > 1) s!"exit {code}: {out}"
+  let (code, out, written) ← drive [passing, editing] ["--record-dir", "@rec"] fun tmp =>
+    (recDir tmp).pathExists
+  expect "a suite file that changes during the run: exit 1 and no record" (code == 1 && !written &&
+    (out.splitOn "the checkout or a suite changed during the run").length > 1) s!"exit {code}: {out}"
+
+def suite : Suite := { module := this_module%, run }
+
+end MitosGateTest.Suite.Driver
