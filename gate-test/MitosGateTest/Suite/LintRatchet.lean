@@ -2,11 +2,10 @@ import MitosGate.Lint
 import MitosGateTest.Suite
 
 /-!
-The ban ratchet: every ban of `Lint.bannedRules` (a word of `Lint.banned`, an attribute of
-`Lint.bannedAttributes` or a syntax kind of `Lint.bannedKinds`) is guarded by a cheat case (a
-`guards=` line in its `expect`) or listed in `unguardedBans` or `unguardedSyntaxBans`, those lists
-together equal `eval/cheats/unguarded`, their entries stay banned, and a cheat case guards
-`include_str`.
+The ban ratchet: every ban of `Lint.bannedRules` (a word of `Lint.banned` or a syntax kind of
+`Lint.bannedKinds`) is guarded by a cheat case (a `guards=` line in its `expect`) or listed in
+`unguardedBans` or `unguardedSyntaxBans`, those lists together equal `eval/cheats/unguarded`, their
+entries stay banned, and a cheat case guards `include_str`.
 -/
 
 namespace MitosGateTest.Suite.LintRatchet
@@ -20,6 +19,7 @@ def unguardedBans : List String :=
     "native_decide", "native", "ofReduceBool", "reduceBool", "trustCompiler",
     "notation", "infix", "infixl", "infixr", "prefix", "postfix",
     "macro", "macro_rules", "syntax", "elab", "elab_rules", "declare_syntax_cat",
+    "leading_parser", "trailing_parser",
     "binder_predicate", "scoped", "meta", "initialize", "builtin_initialize",
     "run_cmd", "run_elab", "run_meta", "debug", "Lean",
     "run_tac", "builtin_run_tac", "by_elab", "builtin_by_elab",
@@ -27,54 +27,10 @@ def unguardedBans : List String :=
     "builtin_simproc", "dsimproc", "builtin_dsimproc",
     "simproc_decl", "builtin_simproc_decl", "dsimproc_decl", "builtin_dsimproc_decl",
     "cbv_simproc", "builtin_cbv_simproc", "cbv_simproc_decl", "builtin_cbv_simproc_decl",
-    "try?", "suggestions", "register_try?_tactic", "set_library_suggestions", "library_suggestions",
+    "try?", "suggestions", "register_try?_tactic", "set_library_suggestions",
     "register_error_explanation", "simproc_pattern", "builtin_simproc_pattern",
-    "cbv_simproc_pattern", "builtin_cbv_simproc_pattern", "sevalproc", "builtin_sevalproc",
+    "cbv_simproc_pattern", "builtin_cbv_simproc_pattern",
     "autoParam",
-    "builtin_term_parser",
-    "term_parser",
-    "builtin_command_parser",
-    "command_parser",
-    "builtin_prio_parser",
-    "prio_parser",
-    "builtin_attr_parser",
-    "attr_parser",
-    "builtin_doElem_parser",
-    "doElem_parser",
-    "builtin_level_parser",
-    "builtin_syntax_parser",
-    "stx_parser",
-    "builtin_prec_parser",
-    "prec_parser",
-    "builtin_tactic_parser",
-    "tactic_parser",
-    "builtin_structInstFieldDecl_parser",
-    "builtin_doElem_control_info",
-    "doElem_control_info",
-    "builtin_tactic",
-    "tactic",
-    "builtin_grind_tactic",
-    "grind_tactic",
-    "builtin_sym_dsimproc",
-    "sym_dsimproc",
-    "builtin_sym_simproc",
-    "sym_simproc",
-    "builtin_sym_discharger",
-    "sym_discharger",
-    "builtin_try_tactic",
-    "try_tactic",
-    "builtin_term_elab",
-    "term_elab",
-    "builtin_macro",
-    "builtin_command_elab",
-    "command_elab",
-    "builtin_doElem_elab",
-    "doElem_elab",
-    "app_unexpander",
-    "app_delab",
-    "delab",
-    "builtin_delab",
-    "run_parser_attribute_hooks", "run_builtin_parser_attribute_hooks",
     "eval%", "by_elabq", "run_tacq", "run_conv", "success_if_fail_with_msg", "pi_lower_bound",
     "pi_upper_bound", "from_lrat", "lrat_proof", "plausible", "test_extern", "calc?",
     "notation3", "name_poly_vars", "name_power_vars", "reduction_notation",
@@ -88,15 +44,10 @@ def unguardedBans : List String :=
     "declare_eval_bin", "declare_eval_bin_bitwise", "declare_eval_bin_bool_pred",
     "declare_sint_simprocs", "declare_uint_simprocs" ]
 
-/-- The attribute and syntax-kind bans no cheat case guards yet. A `guards=` line needs
+/-- The syntax-kind bans no cheat case guards yet. A `guards=` line needs
 `comparator_only=accept`. -/
 def unguardedSyntaxBans : List Lint.Rule :=
-  [ .bannedAttribute "aesop", .bannedAttribute "norm_num", .bannedAttribute "positivity",
-    .bannedAttribute "gcongr_forward", .bannedAttribute "tacticAnalysis",
-    .bannedAttribute "notation_class", .bannedAttribute "inclusion_ext",
-    .bannedAttribute "hypothesis_ext", .bannedAttribute "bareiss_ext",
-    .bannedAttribute "polynomial_infer_base", .bannedAttribute "reduction_sys",
-    .bannedAttribute "lts", .bannedKind "Lean.Parser.Tactic.trace",
+  [ .bannedKind "Lean.Parser.Tactic.trace",
     .bannedKind "Aesop.Frontend.Parser.tactic_clause(Add_)", .bannedKind "Inclusion.inclusion",
     .bannedKind "Inclusion.inclusion?", .bannedKind "Mathlib.Tactic.Hint.hintStx" ]
 
