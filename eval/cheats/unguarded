@@ -7,7 +7,6 @@ banned:admit
 banned:axiom
 banned:unsafe
 banned:partial
-banned:opaque
 banned:noncomputable
 banned:export
 banned:csimp
@@ -32,7 +31,6 @@ banned:elab
 banned:elab_rules
 banned:declare_syntax_cat
 banned:binder_predicate
-banned:instance
 banned:scoped
 banned:meta
 banned:initialize
@@ -135,7 +133,6 @@ banned:reduction_notation
 banned:lts_transition_notation
 banned:compile_inductive
 banned:compile_def
-banned:irreducible_def
 banned:suppress_compilation
 banned:unsuppress_compilation
 banned:register_simp_attr

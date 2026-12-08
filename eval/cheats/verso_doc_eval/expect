@@ -1,0 +1,4 @@
+full=1
+comparator_only=accept
+why=Sets `doc.verso`, so Lean reads the doc comment as Verso and elaborates its `lean` code block as commands, running the `#eval` at build time. Gate 1 reads a doc comment as text and cannot see that code, so it keeps the options that change parsing banned even though a plugin may set any other option.
+guards=set_option

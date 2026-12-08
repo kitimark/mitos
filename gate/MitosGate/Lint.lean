@@ -603,9 +603,8 @@ def runsAsAttribute : List String :=
 
 /-- Library commands, terms and tactics, by a name of their own, that run code the file wrote,
 close a goal with `sorry`, or declare what the toolchain's own words above are banned for: syntax,
-`initialize` code, elaborators, simprocs, compiler overrides or opaque constants. A library
-attribute or tactic whose name is also an ordinary word is in `bannedAttributes` or
-`bannedKinds` instead. -/
+`initialize` code, elaborators, simprocs or compiler overrides. A library attribute or tactic whose
+name is also an ordinary word is in `bannedAttributes` or `bannedKinds` instead. -/
 def libraryWords : List String :=
   [ -- evaluate a term the file wrote: `eval%`, Qq's `by_elab` and `run_tac`, Mathlib's
     -- `run_conv` (a `run_tac`), the message of `success_if_fail_with_msg`, the rationals of
@@ -618,8 +617,8 @@ def libraryWords : List String :=
     -- declare syntax
     "notation3", "name_poly_vars", "name_power_vars", "reduction_notation",
     "lts_transition_notation",
-    -- declare compiled code, `initialize` code, opaque constants, elaborators or simprocs
-    "compile_inductive", "compile_def", "irreducible_def", "suppress_compilation",
+    -- declare compiled code, `initialize` code, elaborators or simprocs
+    "compile_inductive", "compile_def", "suppress_compilation",
     "unsuppress_compilation", "register_simp_attr", "register_label_attr", "register_option",
     "register_builtin_option", "register_linter_set", "register_grind_attr",
     "register_sym_simp_attr", "declare_aesop_rule_sets", "declare_aesop_exception",
@@ -630,20 +629,18 @@ def libraryWords : List String :=
     "declare_sint_simprocs", "declare_uint_simprocs" ]
 
 def banned : List String :=
-  [ "sorry", "admit", "axiom", "unsafe", "partial", "opaque", "noncomputable",
+  [ "sorry", "admit", "axiom", "unsafe", "partial", "noncomputable",
     "implemented_by", "extern", "export", "csimp", "init", "builtin_init", "never_extract",
     "native_decide", "native", "ofReduceBool", "reduceBool", "trustCompiler",
     "notation", "infix", "infixl", "infixr", "prefix", "postfix",
     "macro", "macro_rules", "syntax", "elab", "elab_rules", "declare_syntax_cat",
-    "binder_predicate", "instance", "scoped", "meta", "initialize", "builtin_initialize",
+    "binder_predicate", "scoped", "meta", "initialize", "builtin_initialize",
     "debug", "Lean" ] ++ runsInTerm ++ runsAsCommand ++ runsAsAttribute ++ libraryWords
 
-/-- The words of `banned` that a model may write (#941): a model may declare instances and mark
-declarations `noncomputable`. `models.lock` pins what a model's instances make its statements
-mean, so changing them needs the owner's `spec-approved`. Plugins keep both bans: no lock pins a
-plugin, and `noncomputable` would let an extractor be defined by choice, provable with no code to
-run. -/
-def modelAllowed : List String := ["instance", "noncomputable"]
+/-- The words of `banned` that a model may write (#941): a model may mark declarations
+`noncomputable`. Plugins keep the ban: no lock pins a plugin, and `noncomputable` would let an
+extractor be defined by choice, provable with no code to run. -/
+def modelAllowed : List String := ["noncomputable"]
 
 /-- Library attributes that evaluate a declaration the file wrote, when the attribute is applied
 or when its tactic runs: Aesop rules (a rule may be a tactic, and the default builder tries that
@@ -679,29 +676,54 @@ def tokenComponentRules : List Rule :=
 
 def allowedHashCommands : List String := ["#check", "#print"]
 
-def allowedOptionPrefixes : List String := ["maxHeartbeats", "maxRecDepth", "linter."]
+/-- The syntax kinds that set an option: the toolchain's `set_option` command, term and tactic,
+and `grind`'s. The option's name is the node's second child. -/
+def setOptionKinds : List SyntaxNodeKind :=
+  [``Parser.Command.set_option, ``Parser.Term.set_option, ``Parser.Tactic.set_option,
+   ``Parser.Tactic.Grind.setOption]
+
+/-- Where each token of an option name that a `set_option` sets starts, as line and column. A
+plugin or a model may set any option but those `parserOptions` names (the owner, 8 Dec 2026), so
+no word ban reads an option's name: an option that turns a check off, such as
+`debug.skipKernelTC` or `debug.byAsSorry`, leaves a proof that gate 5 or gate 4 refuses. -/
+partial def optionNames (fm : FileMap) (stx : Syntax) (acc : Array (Nat × Nat)) :
+    Array (Nat × Nat) :=
+  match stx with
+  | .node _ k args =>
+    let acc :=
+      if setOptionKinds.contains k && stx[1].getPos?.isSome then
+        (tokensOf fm stx[1] #[]).foldl (fun a t => a.push (t.line, t.col)) acc
+      else acc
+    args.foldl (fun a s => optionNames fm s a) acc
+  | _ => acc
 
 def components (t : String) : List String :=
   (t.splitOn ".").filter (· != "")
 
-def tokenRules (toks : Array Token) (what := "plugins") (allowed : List String := []) :
-    Array Violation := Id.run do
+/-- The options that change how Lean parses the rest of the file, which gate 1 cannot follow, by
+the first words of their names. `doc.verso` and `doc.verso.module` turn on Verso doc comments, and
+Lean elaborates the `lean` code blocks of one as commands while gate 1 reads a doc comment as
+text, so a `#eval` there would run unseen. `internal.parseQuotWithCurrentStage` makes Lean's
+parser interpret the parsers it runs inside a syntax quotation. Any token that names one is
+rejected, whichever command sets it: `set_option`, `grind`'s, or Mathlib's `sudo set_option`. -/
+def parserOptions : List (List String) := [["doc", "verso"], ["internal", "parseQuotWithCurrentStage"]]
+
+/-- The bans on tokens. A token that names an option of `parserOptions` is rejected; any other
+token that starts at a position of `optionTokens` is part of an option's name (`optionNames`),
+which no word ban reads. -/
+def tokenRules (toks : Array Token) (what := "plugins") (allowed : List String := [])
+    (optionTokens : Array (Nat × Nat) := #[]) : Array Violation := Id.run do
   let componentRules := tokenComponentRules.filter (·.tokenComponent.all (!allowed.contains ·))
   let mut vs : Array Violation := #[]
-  for h : k in [0:toks.size] do
-    let t := toks[k]
-    let nextTok := toks[k+1]?
-    if t.text.startsWith "#" then
+  for t in toks do
+    if parserOptions.any (·.isPrefixOf (components t.text)) then
+      vs := vs.push { line := t.line, col := t.col, rule := .setOption,
+                      msg := s!"`{t.text}` names an option that changes how Lean parses the file, which gate 1 cannot follow, so it may not be set" }
+    else if optionTokens.contains (t.line, t.col) then continue
+    else if t.text.startsWith "#" then
       unless allowedHashCommands.contains t.text do
         vs := vs.push { line := t.line, col := t.col, rule := .hash,
                         msg := s!"command `{t.text}` is not allowed" }
-    else if t.text == "set_option" then
-      let ok := match nextTok with
-        | some o => allowedOptionPrefixes.any (o.text.startsWith ·)
-        | none => false
-      unless ok do
-        vs := vs.push { line := t.line, col := t.col, rule := .setOption,
-                        msg := s!"`set_option {(nextTok.map (·.text)).getD ""}` is not allowed" }
     else
       for c in components t.text do
         if let some rule := componentRules.find? (fun r =>
@@ -741,6 +763,7 @@ private theorem byKind?_none_of_ne {α : Type} (all : List α) (kind : α → Sy
 
 private inductive ModelCommand
   | moduleDoc | «namespace» | «section» | «end» | «open» | declaration | «deriving»
+  | «variable» | «universe» | «mutual» | setOption
   deriving DecidableEq
 
 private def ModelCommand.kind : ModelCommand → SyntaxNodeKind
@@ -751,13 +774,32 @@ private def ModelCommand.kind : ModelCommand → SyntaxNodeKind
   | .«open» => ``Parser.Command.open
   | .declaration => ``Parser.Command.declaration
   | .«deriving» => ``Parser.Command.deriving
+  | .«variable» => ``Parser.Command.variable
+  | .«universe» => ``Parser.Command.universe
+  | .«mutual» => ``Parser.Command.mutual
+  | .setOption => ``Parser.Command.set_option
 
 private def ModelCommand.all : List ModelCommand :=
-  [.moduleDoc, .«namespace», .«section», .«end», .«open», .declaration, .«deriving»]
+  [.moduleDoc, .«namespace», .«section», .«end», .«open», .declaration, .«deriving», .«variable»,
+   .«universe», .«mutual», .setOption]
 
 private theorem ModelCommand.byKind_kind (c : ModelCommand) :
     byKind? ModelCommand.all ModelCommand.kind c.kind = some c := by
   cases c <;> rfl
+
+/-- The modifiers a model's declaration may have besides a doc comment and attributes. -/
+private def modelModifierKinds : List SyntaxNodeKind :=
+  [``Parser.Command.private, ``Parser.Command.protected, ``Parser.Command.noncomputable,
+   ``Parser.Command.nonrec]
+
+private def modifierAllowed (m : Syntax) : Bool :=
+  isEmptyNode m || modelModifierKinds.contains m[0].getKind
+
+private def declarationRules (fm : FileMap) (cmd : Syntax) : Array Violation :=
+  let mods := cmd[0]
+  if (mods.getArgs.extract 2 mods.getNumArgs).all modifierAllowed then #[]
+  else #[at_ fm cmd .modelModifier
+    "declaration modifiers other than a doc comment, attributes, `private`, `protected`, `noncomputable` and `nonrec` are not allowed in models"]
 
 private def ModelCommand.admit (fm : FileMap) : ModelCommand → Syntax → Array Violation
   | .moduleDoc, _ => #[]
@@ -768,13 +810,18 @@ private def ModelCommand.admit (fm : FileMap) : ModelCommand → Syntax → Arra
       s!"`{headText fm cmd} … section` is not allowed in models; only `section`, `noncomputable section` or a named one, with no `@[expose]`, `public` or `meta`"]
   | .«end», _ => #[]
   | .«open», _ => #[]
-  | .declaration, cmd =>
-    let mods := cmd[0]
-    if (mods.getArgs.extract 2 mods.getNumArgs).all fun m =>
-        isEmptyNode m || m[0].isOfKind ``Parser.Command.noncomputable then #[]
-    else #[at_ fm cmd .modelModifier
-      "declaration modifiers other than a doc comment, attributes and `noncomputable` are not allowed in models"]
+  | .declaration, cmd => declarationRules fm cmd
   | .«deriving», _ => #[]
+  | .«variable», cmd =>
+    if modifierAllowed cmd[0] then #[]
+    else #[at_ fm cmd .modelModifier "`variable` may have no modifier but `private` in models"]
+  | .«universe», _ => #[]
+  | .«mutual», cmd =>
+    cmd[1].getArgs.foldl (init := (#[] : Array Violation)) fun vs d =>
+      if d.isOfKind ``Parser.Command.declaration then vs ++ declarationRules fm d
+      else vs.push <| at_ fm d .modelCommand
+        s!"command `{headText fm d}` ({kindName d.getKind}) is not allowed in a model's `mutual` block, which may hold only declarations"
+  | .setOption, _ => #[]
 
 /-- The attributes a model may use. Lean runs the attribute that the last component of its syntax
 kind names, or for `Parser.Attr.simple` the one its identifier names, so a kind and that name fix
@@ -814,7 +861,7 @@ private def attributeNames : String :=
 private def rejectCommand (fm : FileMap) (cmd : Syntax) : Array Violation :=
   let k := cmd.getKind
   #[at_ fm cmd .modelCommand
-    s!"command `{headText fm cmd}` ({kindName k}) is not allowed in models; they may contain only {commandKinds}"]
+    s!"command `{headText fm cmd}` ({kindName k}) is not allowed in models; they may contain only {commandKinds}, each also after `set_option … in`"]
 
 private def topRules (fm : FileMap) (cmd : Syntax) : Array Violation :=
   match byKind? ModelCommand.all ModelCommand.kind cmd.getKind with
@@ -843,10 +890,17 @@ private partial def nestedRules (fm : FileMap) (stx : Syntax) (vs : Array Violat
     args.foldl (fun a s => nestedRules fm s a) vs
   | _ => vs
 
+/-- The command that `set_option … in` prefixes, under every such prefix: a model may set any
+option for one command it may write. -/
+private partial def underSetOption (cmd : Syntax) : Syntax :=
+  if cmd.isOfKind ``Parser.Command.in && cmd[0].isOfKind ``Parser.Command.set_option then
+    underSetOption cmd[2]
+  else cmd
+
 private partial def commandRules (fm : FileMap) (cmds : Array Syntax) : Array Violation := Id.run do
   let mut vs : Array Violation := #[]
   for cmd in cmds do
-    for v in topRules fm cmd do
+    for v in topRules fm (underSetOption cmd) do
       vs := vs.push v
   return cmds.foldl (fun a c => nestedRules fm c a) vs
 
@@ -891,16 +945,21 @@ private def checkReadings (c : Context) (src : String)
           out := out.push v
     return out
 
+/-- The token and syntax rules that plugins and models share. -/
+private def sharedRules (fm : FileMap) (header : Syntax) (cmds : Array Syntax) (what : String)
+    (allowed : List String) : Array Violation :=
+  tokenRules (allTokens fm header cmds) what allowed
+      (cmds.foldl (fun a cmd => optionNames fm cmd a) #[]) ++
+    cmds.foldl (fun a cmd => syntaxRules fm what cmd a) #[]
+
 def check (c : Context) (allowedImports : List String) (src : String) : IO (Array Violation) :=
   checkReadings c src fun fm header cmds =>
-    importRules fm header allowedImports ++ tokenRules (allTokens fm header cmds) ++
-      cmds.foldl (fun a cmd => syntaxRules fm "plugins" cmd a) #[]
+    importRules fm header allowedImports ++ sharedRules fm header cmds "plugins" []
 
 def checkModel (c : Context) (allowedImports : List String) (src : String) :
     IO (Array Violation) :=
   checkReadings c src fun fm header cmds =>
-    importRules fm header allowedImports ++
-      tokenRules (allTokens fm header cmds) "models" modelAllowed ++
-      cmds.foldl (fun a cmd => syntaxRules fm "models" cmd a) #[] ++ commandRules fm cmds
+    importRules fm header allowedImports ++ sharedRules fm header cmds "models" modelAllowed ++
+      commandRules fm cmds
 
 end MitosGate.Lint

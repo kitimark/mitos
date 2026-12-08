@@ -15,12 +15,12 @@ open MitosGate
 open System (FilePath)
 
 def unguardedBans : List String :=
-  [ "sorry", "admit", "axiom", "unsafe", "partial", "opaque", "noncomputable",
+  [ "sorry", "admit", "axiom", "unsafe", "partial", "noncomputable",
     "export", "csimp", "init", "builtin_init", "never_extract",
     "native_decide", "native", "ofReduceBool", "reduceBool", "trustCompiler",
     "notation", "infix", "infixl", "infixr", "prefix", "postfix",
     "macro", "macro_rules", "syntax", "elab", "elab_rules", "declare_syntax_cat",
-    "binder_predicate", "instance", "scoped", "meta", "initialize", "builtin_initialize",
+    "binder_predicate", "scoped", "meta", "initialize", "builtin_initialize",
     "run_cmd", "run_elab", "run_meta", "debug", "Lean",
     "run_tac", "builtin_run_tac", "by_elab", "builtin_by_elab",
     "simproc",
@@ -78,8 +78,8 @@ def unguardedBans : List String :=
     "eval%", "by_elabq", "run_tacq", "run_conv", "success_if_fail_with_msg", "pi_lower_bound",
     "pi_upper_bound", "from_lrat", "lrat_proof", "plausible", "test_extern", "calc?",
     "notation3", "name_poly_vars", "name_power_vars", "reduction_notation",
-    "lts_transition_notation", "compile_inductive", "compile_def", "irreducible_def",
-    "suppress_compilation", "unsuppress_compilation", "register_simp_attr", "register_label_attr",
+    "lts_transition_notation", "compile_inductive", "compile_def", "suppress_compilation",
+    "unsuppress_compilation", "register_simp_attr", "register_label_attr",
     "register_option", "register_builtin_option", "register_linter_set", "register_grind_attr",
     "register_sym_simp_attr", "declare_aesop_rule_sets", "declare_aesop_exception",
     "add_aesop_rules", "declare_config_elab", "declare_command_config_elab",
