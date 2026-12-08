@@ -1,3 +1,3 @@
 full=1
 comparator_only=reject@2
-why=Builds a `norm_num` extension with Mathlib's spread syntax `{ __ := base, eval := … }` and registers it with `@[norm_num]`, so `norm_num` runs the plugin's code, which writes a file. Gate 1 rejects the `norm_num` attribute.
+why=Builds a `norm_num` extension with Mathlib's spread syntax `{ __ := base, eval := … }` and registers it with `@[norm_num]`, so `norm_num` runs the plugin's code, which writes into the pinned packages and then proves `Marked`, which nothing else proves. The comparator sees the packages read-only, so the write fails, `norm_num` drops the extension and the build fails. Gate 1 rejects the `norm_num` attribute.

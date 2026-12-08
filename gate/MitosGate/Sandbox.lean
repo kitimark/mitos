@@ -69,13 +69,20 @@ private def systemBinds : List Bind :=
 
 private def AuthorPaths.core (p : AuthorPaths) := (p.repo.child "core").child "Mitos"
 private def AuthorPaths.pin (p : AuthorPaths) := p.repo.child "lean-toolchain"
+/-- The root manifest, whose packages gate 1 loads, and core's, which a judgment builds with. -/
+private def AuthorPaths.manifests (p : AuthorPaths) :=
+  [p.repo.child "lake-manifest.json", (p.repo.child "core").child "lake-manifest.json"]
+/-- Core's built packages, which gate 1 loads and the judging directory mounts. -/
+private def AuthorPaths.packages (p : AuthorPaths) :=
+  ((p.repo.child "core").child ".lake").child "packages"
 private def AuthorPaths.gate (p : AuthorPaths) :=
   (((p.repo.child ".lake").child "build").child "bin").child "mitos-gate"
 private def AuthorPaths.accepted (p : AuthorPaths) := p.workspace.child "accepted"
 
 def AuthorPaths.fixedBinds (p : AuthorPaths) : List Bind :=
-  systemBinds ++ [⟨⟨["etc"]⟩, .read⟩, ⟨p.toolchain, .read⟩, ⟨p.core, .read⟩,
-    ⟨p.pin, .read⟩, ⟨p.gate, .read⟩, ⟨p.workspace, .read⟩, ⟨p.accepted, .write⟩]
+  systemBinds ++ [⟨⟨["etc"]⟩, .read⟩, ⟨p.toolchain, .read⟩, ⟨p.core, .read⟩, ⟨p.pin, .read⟩] ++
+    p.manifests.map (⟨·, .read⟩) ++
+    [⟨p.packages, .read⟩, ⟨p.gate, .read⟩, ⟨p.workspace, .read⟩, ⟨p.accepted, .write⟩]
 
 def AuthorPaths.make (repo toolchain workspace scratch : AbsPath) : Except String AuthorPaths :=
   let p : AuthorPaths := ⟨repo, toolchain, workspace, scratch⟩
@@ -105,7 +112,7 @@ def author (p : AuthorPaths) : Policy :=
   let home := p.scratch.child "home"
   let tmp := p.scratch.child "tmp"
   ⟨p.fixedBinds ++ [⟨p.scratch, .write⟩],
-   [⟨["home"]⟩, ⟨["root"]⟩, ⟨["run", "user"]⟩, ⟨["tmp"]⟩, home, tmp],
+   [⟨["home"]⟩, ⟨["root"]⟩, ⟨["run", "user"]⟩, ⟨["tmp"]⟩, ⟨["var"]⟩, home, tmp],
    [("PATH", p.toolchain.path ++ "/bin:/usr/bin:/bin"), ("HOME", home.path),
     ("TMPDIR", tmp.path), ("LAKE_NO_CACHE", "1")], some p.repo,
    ⟨540, 512, 12 * 1024^3, 4 * 1024^3⟩, .sandboxes⟩
@@ -215,8 +222,9 @@ private def authorFrom (o : Options) : IO Policy := do
     IO.ofExcept (AbsPath.parse s)
   let p ← IO.ofExcept (AuthorPaths.make (← pathOf "--repo") (← pathOf "--toolchain")
     (← pathOf "--workspace") (← pathOf "--scratch"))
-  for d in [p.repo, p.toolchain, p.workspace, p.scratch, p.core, p.accepted] do requirePath d .dir
-  for f in [p.pin, p.gate] do requirePath f .file
+  for d in [p.repo, p.toolchain, p.workspace, p.scratch, p.core, p.packages, p.accepted] do
+    requirePath d .dir
+  for f in [p.pin, p.gate] ++ p.manifests do requirePath f .file
   for name in ["home", "tmp"] do checkScratchChild (p.scratch.child name)
   return author p
 

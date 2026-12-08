@@ -78,11 +78,14 @@ with tempfile.TemporaryDirectory(prefix="mitos-sandbox-") as temp:
     repo, tool, scratch = (base / n for n in ["repo space", "tool", "scratch"])
     ws = repo / "examples/ws"
     core, pin = repo / "core/Mitos", repo / "lean-toolchain"
+    manifests = [repo / "lake-manifest.json", repo / "core/lake-manifest.json"]
+    packages = repo / "core/.lake/packages"
     fixture_gate = repo / ".lake/build/bin/mitos-gate"
     accepted = ws / "accepted"
-    for d in [core, accepted, tool, scratch, fixture_gate.parent]:
+    for d in [core, packages, accepted, tool, scratch, fixture_gate.parent]:
         d.mkdir(parents=True)
-    pin.touch()
+    for f in [pin, *manifests]:
+        f.touch()
     fixture_gate.touch()
     program = base / "program"
     program.touch()
@@ -100,8 +103,9 @@ with tempfile.TemporaryDirectory(prefix="mitos-sandbox-") as temp:
                       "--core=0:0"], [program, *tail])
     author_vec = printed("author", author(command=[fixture_gate, "accept", *tail]))
     golden("author", author_vec, "540", [], [("--ro-bind", p) for p in
-           ["/etc", tool, core, pin, fixture_gate, ws]] + [("--bind", accepted), ("--bind", scratch)],
-           ["/home", "/root", "/run/user", "/tmp", scratch/"home", scratch/"tmp"],
+           ["/etc", tool, core, pin, *manifests, packages, fixture_gate, ws]] +
+           [("--bind", accepted), ("--bind", scratch)],
+           ["/home", "/root", "/run/user", "/tmp", "/var", scratch/"home", scratch/"tmp"],
            [("PATH", f"{tool}/bin:/usr/bin:/bin"), ("HOME", scratch/"home"),
             ("TMPDIR", scratch/"tmp"), ("LAKE_NO_CACHE", "1")], repo,
            ["--nproc=512:512", "--as=12884901888:12884901888",
@@ -144,7 +148,8 @@ with tempfile.TemporaryDirectory(prefix="mitos-sandbox-") as temp:
     for kind, target in [("file", program), ("dir", ws)]:
         refused("worker " + kind, ["worker", "--", base/"absent" if kind == "file" else target],
                 "absent" if kind == "file" else "kind")
-    for f in [repo, ws, tool, scratch, core, pin, fixture_gate, accepted, program]:
+    for f in [repo, ws, tool, scratch, core, pin, *manifests, packages, fixture_gate, accepted,
+              program]:
         args = ["worker", "--", program] if f == program else author()
         saved = f.with_name(f.name + ".saved")
         f.rename(saved)
