@@ -164,6 +164,7 @@ gate_tests() {
 
 lean_tests() {
   step "Lean test shard $1 of $lean_test_shards (lake test)" lake test -- --jobs 4 --shard "$1/$lean_test_shards" --record-dir "$out"
+  step "The run/ suites (lake --dir run test)" lake --dir run test -- --record-dir "$RUNNER_TEMP/run-out"
 }
 
 cheat_shard() {

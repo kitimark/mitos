@@ -46,6 +46,7 @@ eval_lane|mutants_prepare
 eval_lane|scorecard
 gate_tests|python3 -I .github/scripts/gate-tests.py run --shard "$1/$gate_test_shards" --out "$out"
 lean_tests|lake test -- --jobs 4 --shard "$1/$lean_test_shards" --record-dir "$out"
+lean_tests|lake --dir run test -- --record-dir "$RUNNER_TEMP/run-out"
 cheat_shard|cheat_run "$1"
 accept|.github/scripts/accept-plugins.sh --lint-only
 accept|.github/scripts/accept-plugins.sh --record
@@ -131,6 +132,7 @@ check() {
     || fail "prove does not read every cheat-shard lane"
   job prove | grep -qF -- '--shards 1 \' || fail "prove does not verify 1 lean-tests shard"
   job prove | grep -qFx '            lean-test-logs/lean-tests-0' || fail "prove does not read every lean-tests lane"
+  job prove | grep -qFx '            run-test-logs/run-tests-0' || fail "prove does not read the run/ record"
 
   [ "$(job rules | grep -cE '^(      - |        )run: ')" = 1 ] && job rules | grep -qFx '        run: .github/scripts/ci-lane.sh rules' \
     || fail "the rules job does not run exactly ci-lane.sh rules"
@@ -210,6 +212,8 @@ mutate lean-tests-not-verified "$wf" '            lean-test-logs/lean-tests-0' '
 mutate lean-tests-no-record "$sh" ' --record-dir "$out"' ''
 mutate lean-tests-swallowed "$sh" '--record-dir "$out"' '--record-dir "$out" || true'
 mutate lean-tests-dispatch-noop "$sh" '      lean-tests-*) lean_tests "${lane#lean-tests-}" ;;' '      lean-tests-*) : ;;'
+mutate run-tests-not-verified "$wf" '            run-test-logs/run-tests-0' '            run-test-logs/run-tests-x'
+mutate run-tests-no-record "$sh" ' --record-dir "$RUNNER_TEMP/run-out"' ''
 mutate test-driver-not-built "$sh" 'mitos-gate mitos-test +MitosGate' 'mitos-gate +MitosGate'
 mutate rules-builds "$sh" '  step "No tracked file lies under a .lake directory"' $'  step "Build" lake build\n  step "No tracked file lies under a .lake directory"'
 mutate run-not-last "$sh" '  step "The runner boundary script refuses what it must" .github/scripts/run-boundary.test.sh' \

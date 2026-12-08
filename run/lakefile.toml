@@ -1,5 +1,6 @@
 name = "mitos-run"
-defaultTargets = ["mitos-run"]
+defaultTargets = ["mitos-run", "RunTest", "mitos-run-test"]
+testDriver = "«mitos-run-test»"
 packagesDir = "../core/.lake/packages"
 
 [leanOptions]
@@ -12,3 +13,10 @@ path = "../core"
 [[lean_exe]]
 name = "mitos-run"
 root = "Main"
+
+[[lean_lib]]
+name = "RunTest"
+
+[[lean_exe]]
+name = "mitos-run-test"
+root = "RunTest"
