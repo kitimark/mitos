@@ -37,7 +37,6 @@ core|lake exe mitos-gate imports
 core|lake exe mitos-gate lock --check
 core|bash -c 'cd core && lake check'
 core|bash -c 'cd core && lake comparator --paranoid'
-core|lake exe mitos-lint-test
 core|.github/scripts/run-boundary.test.sh
 core|.github/scripts/run-boundary.sh
 core|run/test.sh
@@ -58,7 +57,7 @@ glue_pinned=$(cat <<'GLUE'
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-targets=(mitos-gate mitos-lint-test mitos-test +MitosGate.Land.Fifo.Fixtures)
+targets=(mitos-gate mitos-test +MitosGate.Land.Fifo.Fixtures)
 gate_test_shards=3
 lean_test_shards=1
 cheat_shards=3
@@ -212,10 +211,10 @@ mutate lean-tests-not-verified "$wf" '            lean-test-logs/lean-tests-0' '
 mutate lean-tests-no-record "$sh" ' --record-dir "$out"' ''
 mutate lean-tests-swallowed "$sh" '--record-dir "$out"' '--record-dir "$out" || true'
 mutate lean-tests-dispatch-noop "$sh" '      lean-tests-*) lean_tests "${lane#lean-tests-}" ;;' '      lean-tests-*) : ;;'
-mutate test-driver-not-built "$sh" 'mitos-lint-test mitos-test +MitosGate' 'mitos-lint-test +MitosGate'
+mutate test-driver-not-built "$sh" 'mitos-gate mitos-test +MitosGate' 'mitos-gate +MitosGate'
 mutate rules-builds "$sh" '  step "No tracked file lies under a .lake directory"' $'  step "Build" lake build\n  step "No tracked file lies under a .lake directory"'
-mutate run-not-last "$sh" '  step "Model lint allowlist accepts and rejects each command kind" lake exe mitos-lint-test' \
-  $'  step "Model lint allowlist accepts and rejects each command kind" lake exe mitos-lint-test\n  step "Run log again" runlog'
+mutate run-not-last "$sh" '  step "The runner boundary script refuses what it must" .github/scripts/run-boundary.test.sh' \
+  $'  step "Run log again" runlog\n  step "The runner boundary script refuses what it must" .github/scripts/run-boundary.test.sh'
 mutate logs-packed "$sh" '--exclude=.lake/cheats --exclude=.lake/mutants ' ''
 mutate lane-runs-own-command "$wf" '        run: .github/scripts/ci-lane.sh "$LANE"' $'        run: .github/scripts/ci-lane.sh "$LANE"\n      - run: lake build'
 mutate dispatch-core-noop "$sh" '      core) core ;;' '      core) : ;;'

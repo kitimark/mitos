@@ -4,8 +4,7 @@ import MitosGateTest.Suite
 import MitosGateTest.Workspace
 
 /-!
-The CI log stays free of workflow commands, case for case as `lake exe mitos-lint-test` checks it
-(`gate/LintTest.lean`, which #892 deletes): the gate binary that `lake test` built runs on hostile
+The CI log stays free of workflow commands: the gate binary that `lake test` built runs on hostile
 file names, lock lines and arguments, the cheat runner on hostile case names and options, and the
 excerpt of a failed comparator log on hostile output, and no line of what they print starts a
 command that GitHub's runner reads, while the hostile text still shows.

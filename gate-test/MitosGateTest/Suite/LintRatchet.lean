@@ -2,11 +2,9 @@ import MitosGate.Lint
 import MitosGateTest.Suite
 
 /-!
-The ban ratchet, as `lake exe mitos-lint-test` checks it (`gate/LintTest.lean`, which #892
-deletes): every entry of `Lint.banned` is guarded by a cheat case (a `guards=` line in its `expect`)
-or listed in `unguardedBans`, that list equals `eval/cheats/unguarded`, its entries stay banned, and
-a cheat case guards `include_str`. Until #892, `unguardedBans` here and in `gate/LintTest.lean` must
-both equal `eval/cheats/unguarded`, so a change to one that misses the other fails one of the two.
+The ban ratchet: every entry of `Lint.banned` is guarded by a cheat case (a `guards=` line in its
+`expect`) or listed in `unguardedBans`, that list equals `eval/cheats/unguarded`, its entries stay
+banned, and a cheat case guards `include_str`.
 -/
 
 namespace MitosGateTest.Suite.LintRatchet
@@ -95,8 +93,8 @@ def includeStrGuardError : String :=
   let includeId := Lint.Rule.includeStr.id
   s!"{includeId} is guarded by no cheat case (guards={includeId})"
 
-/-- Add `includeStrGuardError` when no guard names `include_str`. `gate/LintTest.lean` spells the
-test as its own `lacksIncludeStr`; this is `List.all` from `Init`. -/
+/-- Add `includeStrGuardError` when no guard names `include_str`, tested with `Init`'s
+`List.all`. -/
 def appendMissingIncludeStr (guards : Array (String × String)) (errs : Array String) : Array String :=
   if guards.toList.all (·.2 != Lint.Rule.includeStr.id) then errs.push includeStrGuardError else errs
 

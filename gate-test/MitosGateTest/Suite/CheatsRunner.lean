@@ -2,9 +2,8 @@ import MitosGate.CheatsRun
 import MitosGateTest.Suite
 
 /-!
-The cheat runner's process handling, case for case as `lake exe mitos-lint-test` checks it
-(`gate/LintTest.lean`, which #892 deletes): a run that times out leaves no process behind, its
-verdict is the last line of the gate's stdout, and a log that is not on disk fails its row.
+The cheat runner's process handling: a run that times out leaves no process behind, its verdict is
+the last line of the gate's stdout, and a log that is not on disk fails its row.
 -/
 
 namespace MitosGateTest.Suite.CheatsRunner

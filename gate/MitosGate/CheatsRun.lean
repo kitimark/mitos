@@ -100,10 +100,10 @@ process group gets SIGKILL, once, and the run is marked timed out. There is no S
 `inRunDir` removes what a killed run leaves, so a chance to clean up would buy nothing.
 
 The kill is `Child.kill`, which on Lean v4.36.0 sends SIGKILL to the whole group of a child spawned
-with `setsid`, although its docstring says SIGTERM. `mitos-lint-test` pins this: it times out a
-child that ignores SIGTERM and leaves a grandchild that ignores it too, and requires exit 137 and
-both gone. So a toolchain that sends SIGTERM instead fails CI, rather than leaving the runner waiting
-on a survivor.
+with `setsid`, although its docstring says SIGTERM. `Suite.CheatsRunner` of `lake test` pins this:
+it times out a child that ignores SIGTERM and leaves a grandchild that ignores it too, and requires
+exit 137 and both gone. So a toolchain that sends SIGTERM instead fails CI, rather than leaving the
+runner waiting on a survivor.
 
 The child is reaped only after both pipes have closed. Until then its pid, which is the group's id,
 cannot be reused, so the kill reaches only this run's processes. -/
