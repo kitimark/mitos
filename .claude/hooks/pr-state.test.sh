@@ -16,6 +16,7 @@ cat >"$work/bin/gh" <<'EOF'
 echo "$*" >>"$FAKE_DIR/calls"
 [ -n "${FAKE_LATENCY:-}" ] && sleep "$FAKE_LATENCY"
 [ -n "${FAKE_SLOW_FILES:-}" ] && [[ $2 == */pulls/*/files* ]] && sleep "$FAKE_SLOW_FILES"
+[ -n "${FAKE_SLOW_THREADS:-}" ] && [[ $2 == */issues/*/comments* ]] && sleep "$FAKE_SLOW_THREADS"
 case "$FAKE_MODE" in
   fail) echo "gh: HTTP 401" >&2; exit 1 ;;
   sleep) sleep 30; exit 0 ;;
@@ -208,6 +209,10 @@ took=$((SECONDS - start))
 count "a per-PR read that takes 5s is waited for, the rows stay known" 'gate=none owner-unanswered=- user-kept=no' 2
 if [ "$took" -lt 11 ]; then pass "a 5s per-PR read took ${took}s, inside the 11s fetch deadline"; else fail "a 5s per-PR read took ${took}s"; fi
 
+open_prs 2
+FAKE_SLOW_THREADS=5 run ok
+count "a paginated per-PR conversation read that takes 5s is waited for, the rows stay known" 'gate=none owner-unanswered=- user-kept=no' 2
+
 reset
 echo '[]' >"$work/open.json"; echo '[]' >"$work/closed.json"
 run ok
@@ -231,6 +236,7 @@ start=$SECONDS
 run sleep
 unavail "gh hangs" "gh api for"
 if [ $((SECONDS - start)) -lt 15 ]; then pass "timeout path took $((SECONDS - start))s"; else fail "too slow"; fi
+if [ $((SECONDS - start)) -lt 6 ]; then pass "a hung listing read is cut at the 3s first-wave bound"; else fail "a hung listing read took $((SECONDS - start))s, past the 3s first-wave bound"; fi
 start=$SECONDS
 run stubborn
 unavail "gh ignores SIGTERM" "gh api for"
