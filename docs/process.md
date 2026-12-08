@@ -203,11 +203,10 @@ prints `GATE <n> <name>: PASS` or `FAIL`, and the last line is `VERDICT: ACCEPTE
 | 5 kernels | with `--paranoid`, a proof that lean4lean, nanoda, con-leche, con-ron or the paranoid Lean kernel refuses | `lake comparator --paranoid` |
 | 6 model adequacy | a model whose adequacy module does not prove `Mitos.Model.Adequate`, or a model layout outside the rules below; judged before the plugin is built | `gate/MitosGate/Accept.lean`, `lake comparator` |
 
-Gate 1 bans only what the later gates cannot judge. The owner, 8 Dec 2026, dropped the bans that
-gates 3–5 cover: `opaque` and `irreducible_def`, `instance` in plugins, any `set_option` (gate 5's
-kernels refuse a proof that `debug.skipKernelTC` let in, and gate 4 the `sorry` that
-`debug.byAsSorry` makes), and in models `variable`, `universe`, `mutual`, `private`, `protected`
-and `nonrec`. The cheat cases `option_skip_kernel_tc`, `option_by_as_sorry` and
+The owner, 8 Dec 2026, dropped the gate 1 bans that gates 3–5 already cover: `opaque` and
+`irreducible_def`, `instance` in plugins, the `set_option` allowlist (gate 5's kernels refuse a
+proof that `debug.skipKernelTC` let in, and gate 4 the `sorry` that `debug.byAsSorry` makes), and
+in models `variable`, `universe`, `mutual`, `private`, `protected` and `nonrec`. The cheat cases `option_skip_kernel_tc`, `option_by_as_sorry` and
 `plugin_instance_restated` pin those gates. An option that changes how Lean parses the file stays
 banned (`verso_doc_eval`): with `doc.verso` set, Lean elaborates the `lean` code blocks of a doc
 comment as commands, and gate 1 reads a doc comment as text. Macros, notation, `#eval`,
