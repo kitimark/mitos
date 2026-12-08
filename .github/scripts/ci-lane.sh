@@ -147,7 +147,6 @@ core() {
   step "Core implementation proves the approved Challenge" bash -c 'cd core && lake comparator --paranoid'
   step "The runner boundary script refuses what it must" .github/scripts/run-boundary.test.sh
   step "run/ requires only core, and it builds with examples/ moved aside" .github/scripts/run-boundary.sh
-  step "The run/ scaffold answers as a stub" run/test.sh
 }
 
 eval_lane() {
@@ -165,6 +164,7 @@ gate_tests() {
 
 lean_tests() {
   step "Lean test shard $1 of $lean_test_shards (lake test)" lake test -- --jobs 4 --shard "$1/$lean_test_shards" --record-dir "$out"
+  step "The run/ suites (lake --dir run test)" lake --dir run test -- --record-dir "$RUNNER_TEMP/run-out"
 }
 
 cheat_shard() {
