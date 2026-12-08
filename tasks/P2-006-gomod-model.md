@@ -646,8 +646,9 @@ everything that could force one. Four constraints shape it:
   `facts_anchored`.
 - Interface. Other modules use `model`, `facts`, `facts_anchored`, `Mode.step`, `Reading.entry?`,
   `fact` and `readings`. Behind them sit the character classes, the comment and quote rules, the
-  token shapes, the verbs, the argument counts and the block rules. A model cannot use
-  `private`, so `Token` and `tokens` are importable; they sit in their own module, and a caller
+  token shapes, the verbs, the argument counts and the block rules. A model could not use
+  `private` until the owner's ruling of 8 Dec 2026. The design still keeps `Token` and `tokens`
+  importable; they sit in their own module, and a caller
   has to ask for them by name.
 
 ### Synthesis decision
