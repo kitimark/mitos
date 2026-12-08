@@ -228,9 +228,9 @@ where its cell names it, and then the owner merges. "Shared files" orders a path
 **Shared files.** These rules keep parallel rows apart with no change outside `plan/`.
 
 1. **Generated files** (`statements.lock`, `examples/acme/models.lock`, `accepted/*.json`). No
-   merge or rebase regenerates them (`.github/scripts/rebase-prs.sh:60`). A row that moves their
-   inputs regenerates them at its head after its last rebase, never by hand. A record hashes the
-   core's `.lean` files, the Challenge, `models.lock` and the toolchain
+   merge or rebase regenerates them (Land's `prepare` in `.github/scripts/land-command/land.py`).
+   A row that moves their inputs regenerates them at its head after its last rebase, never by
+   hand. A record hashes the core's `.lean` files, the Challenge, `models.lock` and the toolchain
    (`gate/MitosGate/Accept.lean:52-55`, `:486-499`), so every core row, P2-006 and P2-011
    re-record.
 2. **Core files.** Items 3 to 5, P2-001a and P2-001b share `core/` and `statements.lock`. Each
