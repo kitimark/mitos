@@ -31,7 +31,7 @@ private def permissionKey (key : String) : Bool :=
 
 private def supportedPermission (key value : String) : Bool :=
   ["permission-contents", "permission-pull-requests", "permission-workflows",
-    "permission-administration", "permission-statuses"].contains key && ["read", "write"].contains value
+    "permission-statuses"].contains key && ["read", "write"].contains value
 
 private def forbiddenKey (key : String) : Bool :=
   ["owner", "repositories", "skip-token-revoke"].contains (lower key)
@@ -118,14 +118,14 @@ private def updaterRoot : Node := .map [
 
 private def updaterAuthority (d : Doc) : Bool := same d.root updaterRoot
 
-def holds (protection updater : Doc) (unprivileged : List Doc) : Prop :=
-  let allWorkflows := [protection, updater] ++ unprivileged
+def holds (updater : Doc) (unprivileged : List Doc) : Prop :=
+  let allWorkflows := [updater] ++ unprivileged
   mintCount allWorkflows ≠ 0 ∧ allWorkflows.all workflowShape = true ∧
     allWorkflows.all workflowAuthority = true ∧ updaterAuthority updater = true ∧
     mintCount unprivileged = 0
 
-def check (protection updater : Doc) (unprivileged : List Doc) : Except String Unit :=
-  let allWorkflows := [protection, updater] ++ unprivileged
+def check (updater : Doc) (unprivileged : List Doc) : Except String Unit :=
+  let allWorkflows := [updater] ++ unprivileged
   if mintCount allWorkflows = 0 then .error "mint.missing"
   else if !allWorkflows.all workflowShape then .error "mint.shape"
   else if !allWorkflows.all workflowAuthority then .error "mint.authority"
@@ -133,18 +133,18 @@ def check (protection updater : Doc) (unprivileged : List Doc) : Except String U
   else if mintCount unprivileged ≠ 0 then .error "mint.inventory"
   else .ok ()
 
-theorem check_sound (h : check protection updater unprivileged = .ok ()) :
-    holds protection updater unprivileged := by
+theorem check_sound (h : check updater unprivileged = .ok ()) :
+    holds updater unprivileged := by
   unfold check at h
   dsimp only at h
   repeat' split at h <;> simp_all [holds]
 
-theorem check_has_mint (h : check protection updater unprivileged = .ok ()) :
-    0 < mintCount ([protection, updater] ++ unprivileged) :=
+theorem check_has_mint (h : check updater unprivileged = .ok ()) :
+    0 < mintCount ([updater] ++ unprivileged) :=
   Nat.pos_of_ne_zero (check_sound h).1
 
 theorem check_no_unprivileged_mint
-    (h : check protection updater unprivileged = .ok ()) :
+    (h : check updater unprivileged = .ok ()) :
     mintCount unprivileged = 0 := (check_sound h).2.2.2.2
 
 example : immutableAction action
@@ -156,6 +156,8 @@ example : permissionPath ⟨[.key "env", .key "permission-contents"], .text "wri
   decide +kernel
 example : permissionPath ⟨[.key "with", .key "permission-contents"], .text "write"⟩ = true := by
   decide +kernel
+example : permissionPath ⟨[.key "with", .key "permission-administration"], .text "read"⟩ = false := by
+  decide +kernel
 
 private def updaterFixture : Doc :=
   ⟨updaterRoot, by decide +kernel⟩
@@ -164,14 +166,14 @@ private def emptyFixture : Doc :=
   ⟨.map [("jobs", .map [("check", .map [("steps", .seq [])])])], by decide +kernel⟩
 
 private def fixtureRefusal? (unprivileged : List Doc) : Option String :=
-  match check emptyFixture updaterFixture unprivileged with
+  match check updaterFixture unprivileged with
   | .ok () => none
   | .error reason => some reason
 
 example : fixtureRefusal? [] = none := by decide +kernel
 example : fixtureRefusal? [updaterFixture] = some "mint.inventory" := by decide +kernel
 
-example : (match check emptyFixture emptyFixture [] with
+example : (match check emptyFixture [] with
     | .error reason => some reason | .ok () => none) = some "mint.missing" := by
   decide +kernel
 
@@ -181,7 +183,7 @@ private def extraReferenceRefusal? (value : String) : Option String :=
     | n => n
   match Doc.ofNode root with
   | .error _ => some "reader"
-  | .ok d => match check emptyFixture d [] with
+  | .ok d => match check d [] with
     | .ok () => none
     | .error reason => some reason
 
@@ -194,7 +196,7 @@ private def pushTriggerRefusal? : Option String :=
     | n => n
   match Doc.ofNode root with
   | .error _ => some "reader"
-  | .ok d => match check emptyFixture d [] with
+  | .ok d => match check d [] with
     | .ok () => none
     | .error reason => some reason
 

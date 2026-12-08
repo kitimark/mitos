@@ -134,7 +134,6 @@ build() {
 }
 
 core() {
-  step "Read main protection with the administration reader" .github/scripts/land-protection.test.sh
   step "Retired Land writers have no executable path" .github/scripts/land-retirement.test.sh
   step "Every app token is narrowed in trusted" .github/scripts/app-token.test.sh
   step "Acceptance discovers the committed records and checks each plugin against its model" .github/scripts/accept-plugins.test.sh

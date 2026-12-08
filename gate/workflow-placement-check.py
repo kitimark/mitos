@@ -28,7 +28,7 @@ def check(file, reason=None, line=None):
         assert not out.stderr, (file, out.stderr)
 
 
-bases = [ROOT / ".github/workflows/land-protection.yml",
+bases = [ROOT / ".github/workflows/land-command.yml",
          ROOT / "gate/workflow-fixtures/placement-land-336.yml"]
 needs = "${{ needs.d.outputs.p }}"
 prefix = "jobs:\n  a:\n    steps:\n"
