@@ -34,10 +34,7 @@ carry their PR** in `git -C <worktree> show origin/main:.agents/skills/kitimark-
    Report a link to a closed issue, to an issue of another task, or a missing link when the PR has
    a task.
 3. **Task file.** For each `Done when` box, check that the diff does it, or that the body says it
-   is left for later. Check that `touches:` covers each changed path. When the diff touches a
-   `.lean` file, check that the Design block's `library:` field is filled, and that each
-   definition or theorem the diff adds by hand that an importable library already has gives its
-   reason (`docs/process.md`, Libraries).
+   is left for later. Check that `touches:` covers each changed path.
 4. **Known gaps.** List the open `follow-up` issues, with
    `gh api 'repos/{owner}/{repo}/issues?labels=follow-up&state=open&per_page=100'`, page by page
    until a page holds fewer than 100. For each gap the body leaves out of scope or defers, and

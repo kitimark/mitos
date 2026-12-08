@@ -66,9 +66,9 @@ Keep one list and derive the others from it. If a list can't be derived, make th
 
 ## Hand-written library duplicate
 
-The design defines or proves something that a pinned library (`Init`, `Std`, Batteries, Mathlib, CSLib, or the seam's L4YAML) already has. Every layer may import every pinned library. An agent copies the nearest local lemma, so the duplicate grows its own callers and never moves to the library.
+The design defines or proves something that a pinned library already has. Every Lean file may import every pinned library and use all of it.
 
-Use the library's name and import the narrowest module that declares it. Keep an own definition only when the library's does not reduce under `decide +kernel` where a fixture needs it, and then state its meaning against the library's with a bridge theorem. Record either case in the task file's `library:` field. When the design touches an existing duplicate, its refactor is an earlier row.
+Use the library's definition or lemma when one exists.
 
 ## Meaning only in prose
 
