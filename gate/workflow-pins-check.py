@@ -80,7 +80,8 @@ with tempfile.TemporaryDirectory(prefix='workflow-pins-') as scratch:
         ('mint-no-permission', mint.replace('          permission-contents: read', '          app-id: app'), 'mint.authority'),
         ('mint-wrong-type', mint.replace('          permission-contents: read', '          permission-contents: {}'), 'mint.authority'),
         ('mint-unsupported-permission', mint.replace('permission-contents: read', 'permission-issues: write'), 'mint.authority'),
-        ('mint-administration', mint.replace('permission-contents: read', 'permission-administration: read'), 'mint.authority')]:
+        ('mint-administration', mint.replace('permission-contents: read', 'permission-administration: read'), 'mint.authority'),
+        ('mint-administration-write', mint.replace('permission-contents: read', 'permission-administration: write'), 'mint.authority')]:
         folder = scratch / name
         shutil.copytree(SOURCE, folder / '.github/workflows')
         (folder / '.github/workflows/extra.yaml').write_text(text)
