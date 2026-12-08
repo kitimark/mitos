@@ -130,7 +130,7 @@ def activity(repo, pr):
 
 def commands(repo, number):
     rows = pages(read(repo, f"issues/{number}/comments?per_page=100", key="id"), "id")
-    return [c for c in rows if c.get("body") in ("/land", "/hold") or not isinstance(c.get("body"), str)]
+    return [c for c in rows if not isinstance(c.get("body"), str) or c["body"].strip(" \t\r\n") in ("/land", "/hold")]
 
 
 def lifecycle(repo, number):
