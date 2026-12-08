@@ -14,7 +14,7 @@ and #658) were read at `main` 48c5dfc, with issue states over REST on 7 Dec at 1
 #656 and #703 closed; #651, #658, #659 and #704 to #707 open; the pin in `core/lake-manifest.json`
 at v4.36.0. The 8 Dec edit (ruling F, P3-M1, the dropped library rows) was read at `main`
 871c749. The later 8 Dec edit (gate 1 reads library syntax; the `library:` field and rules 1 and 2
-dropped as rules) was read at `main` 79fcb0a, with #919 open over REST on 8 Dec.
+dropped as rules) was read at `main` 338afe1, with #919 open over REST on 8 Dec.
 
 **P3-001 cache scope after the Land writer retirement.** The inventory below records the
 planning revision. Exclude the retired `land.yml` cache step and `LandPins.lean` from every
