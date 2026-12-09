@@ -849,7 +849,8 @@ class OwnerCommand(unittest.TestCase):
     def test_unreadable_stack_stops(self):
         for stacks in ([{"number": 1, "pull_requests": [{"number": 28, "state": "open"}]}],
                        [{"number": 1, "pull_requests": [{"number": 29, "state": "merged"}]}],
-                       [{"number": 1, "pull_requests": []}, {"number": 2, "pull_requests": []}], {"message": "x"}):
+                       [{"number": 1, "pull_requests": [{"number": 29, "state": "open"}]}, {"number": 2, "pull_requests": [{"number": 29, "state": "open"}]}],
+                       {"message": "x"}):
             with self.subTest(stacks=stacks):
                 self.requests.clear()
                 self.stacks = stacks
