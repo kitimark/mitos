@@ -184,11 +184,14 @@ non-module file. The build-time audits that walk the environment (`gate/MitosGat
 the audits would see only what their imports export, and the fixtures keep the lock's cases on
 non-module files.
 
-`core/lakefile.toml` sets `requiresModuleSystem = true`, so Lake warns at each non-module file that
-imports a core module: in `eval/diff`, `eval/score`, `eval/mutants`, `examples/acme` and the
-workspaces of the mutants' judged runs. No package sets `allowNonModules` to hide the warning.
-[Milestone 15](https://github.com/kitimark/mitos/milestone/15) tracks each package until it sets
-`requiresModuleSystem = true` too.
+`core/lakefile.toml` and `run/lakefile.toml` set `requiresModuleSystem = true`. All files of `run/`
+are modules, so its build logs no warning. Lake warns at each non-module file that imports a core
+module: in `eval/diff`, `eval/score`, `eval/mutants`, `examples/acme` and the workspaces of the
+mutants' judged runs. No package sets `allowNonModules` to hide the warning, and the schema of
+`.github/scripts/run-boundary.sh` bars it, and any value of `requiresModuleSystem` but `true`, from
+`run/lakefile.toml`.
+[Milestone 15](https://github.com/kitimark/mitos/milestone/15) tracks each other package until it
+sets `requiresModuleSystem = true` too.
 
 The nightly (`.github/workflows/nightly.yml`) adds the scorecard of every fixture with its diff
 against main's numbers (`lake --dir eval/score exe mitos-score --all eval/fixtures [<baseline>]`),
