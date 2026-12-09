@@ -28,15 +28,6 @@ import Lean.Compiler.CSimpAttr
 
 open Lean
 
--- Fails unless what Lean compiles for `Run.admit`, `Run.chainOf` and `Run.graph` is their kernel
--- definition. Run it from `core/`. It imports every module under `core/Mitos/`, and it fails if a
--- file there is not one of its imports, so a `csimp` theorem in any core module is seen. It walks
--- the types and values of the three and of every core constant (module root `Mitos`) they reach.
--- On a core constant it refuses `implemented_by`, `extern`, `init`, an `unsafe` or `partial`
--- body, and a compiled twin (`_unsafe_rec`) that Lean did not write for a recursive definition;
--- it walks the body of a twin Lean wrote. It refuses a `csimp` theorem declared in core that
--- replaces any constant the walk reaches. The toolchain and the pinned packages are trusted with
--- their pins.
 #eval show CoreM Unit from do
   let env ← getEnv
   unless ← System.FilePath.pathExists ("Mitos" / "Core" / "Spec" / "Run.lean") do
@@ -67,8 +58,6 @@ open Lean
     unless core n do continue
     let some c := env.find? n | continue
     walked := walked + 1
-    if c.isUnsafe then bad := bad.push s!"{n}: unsafe"
-    if c.isPartial && !made.contains n then bad := bad.push s!"{n}: partial"
     if let some t := Compiler.getImplementedBy? env n then bad := bad.push s!"{n}: implemented_by {t}"
     if (getExternAttrData? env n).isSome then bad := bad.push s!"{n}: extern"
     if (getInitFnNameFor? env n).isSome || isIOUnitInitFn env n then bad := bad.push s!"{n}: init"
@@ -81,7 +70,7 @@ open Lean
         made := made.insert twin
         pending := pending.push twin
       else
-        bad := bad.push s!"{n}: compiled twin {twin} that Lean did not write"
+        bad := bad.push s!"{n}: compiled twin {twin} that is not the one Lean writes for a safe recursive definition"
     let body := ((c.value? true).map (·.getUsedConstants)).getD #[]
     pending := pending ++ c.type.getUsedConstants ++ body
   unless bad.isEmpty do

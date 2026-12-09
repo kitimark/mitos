@@ -1,0 +1,10 @@
+end Mitos.Impl
+====
+def graphNothing (_ : Resolver) (_ : List Located) : List Run.Evidence := []
+
+@[implemented_by graphNothing]
+def graphAlias (R : Resolver) (fs : List Located) : List Run.Evidence := Run.graph R fs
+
+@[csimp] theorem graph_eq_graphAlias : @Run.graph = @graphAlias := rfl
+
+end Mitos.Impl

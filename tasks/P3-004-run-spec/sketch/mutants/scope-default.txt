@@ -1,0 +1,9 @@
+  scope     : Scope
+  deriving DecidableEq, Repr
+
+structure Reading where
+====
+  scope     : Scope := .runtime
+  deriving DecidableEq, Repr
+
+structure Reading where

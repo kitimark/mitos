@@ -1,0 +1,5 @@
+end Mitos.Run
+====
+unsafe def u : Nat := 0
+
+end Mitos.Run

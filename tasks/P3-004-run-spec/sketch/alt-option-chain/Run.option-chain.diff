@@ -1,26 +1,21 @@
 --- a/core/Mitos/Core/Spec/Run.lean
 +++ b/core/Mitos/Core/Spec/Run.lean
-@@ -40,10 +40,10 @@
-     l.fact.span = r.mark.span ∧ l.fact.scope = r.mark.scope ∧
-     l.fact.span.text r.text.toList = some l.fact.ident.key.toList
+@@ -40,7 +40,7 @@
  
--/-- An edge with the chain of facts it was derived from. -/
-+/-- An edge with the chain of facts its key names, or `none` when a fact it names is missing. -/
  structure Evidence where
    edge  : Edge
 -  chain : Chain
 +  chain : Option Chain
    deriving DecidableEq, Repr
  
- /-- The chain that a derivation key names in `fs`, its facts found by id. -/
-@@ -60,13 +60,13 @@
+ def chainOf (fs : List Located) : Derivation → Option Chain
+@@ -55,12 +55,12 @@
+     pure (Chain.bound fr fb fp)
  
- /-- Each edge of `R fs` with the chain its key names in `fs`. -/
  def graph (R : Resolver) (fs : List Located) : List Evidence :=
 -  (R fs).edges.filterMap fun e => (chainOf fs e.key).map fun c => { edge := e, chain := c }
 +  (R fs).edges.map fun e => { edge := e, chain := chainOf fs e.key }
  
- /-- Every edge carries its chain of facts, and every fact of the chain is admitted. -/
  def EveryEdgeEvidenced (rs : List Reading) (fs : List Located) (g : List Evidence) : Prop :=
 -  ∀ x ∈ g, x.chain ∈ derivations fs ∧ x.chain.key = x.edge.key ∧
 -    x.chain.repoKey = x.edge.repoKey ∧ x.chain.through = x.edge.through ∧
@@ -31,7 +26,7 @@
  
  theorem admit_admitted (rs : List Reading) : Admitted rs (admit rs) := by
    intro l hl
-@@ -182,40 +182,37 @@
+@@ -174,38 +174,35 @@
        or_false]
      rintro l (rfl | rfl | rfl) <;> assumption
  
@@ -72,8 +67,6 @@
 +  obtain ⟨c, hx, hc, hk, hr, ht⟩ := mem_graph hs wf hx
 +  exact ⟨c, hx, hc, hk, hr, ht, fun l hl => ha l (chain_facts_mem hc l hl)⟩
  
- /-- What `run/check-evidence.sh` rests on: every fact of every chain, the binding included, reads
- its key in the reading that its id names. -/
  theorem graph_chain_facts_read {R : Resolver} {rs : List Reading} (hs : Spec.Sound R) :
 -    ∀ x ∈ graph R (admit rs), ∀ l ∈ x.chain.requirement :: x.chain.via ++ [x.chain.provision],
 -      ∃ r, rs[l.id]? = some r ∧ l.fact.span.text r.text.toList = some l.fact.ident.key.toList := by
@@ -90,12 +83,10 @@
    obtain ⟨r, hr, -, -, -, -, -, -, -, -, hk⟩ := ha l hl
    exact ⟨r, hr, hk⟩
  
-@@ -227,17 +224,21 @@
+@@ -217,15 +214,19 @@
    subst he hc
    rfl
  
--/-- Under a sound resolver and a well-formed list, `graph R fs` is the one evidence list whose
--edges are those of `R fs`, in order, each with the chain of `fs` that has its edge's key. -/
 -theorem eq_graph_iff {R : Resolver} {fs : List Located} (hs : Spec.Sound R) (wf : WellFormed fs)
 -    {g : List Evidence} :
 -    g = graph R fs ↔ g.map (·.edge) = (R fs).edges ∧
@@ -106,8 +97,6 @@
 +  obtain ⟨e, -, rfl⟩ := hy
 +  rfl
 +
-+/-- `graph R fs` is the one evidence list whose edges are those of `R fs`, in order, each with
-+the chain its key names in `fs`. -/
 +theorem eq_graph_iff {R : Resolver} {fs : List Located} {g : List Evidence} :
 +    g = graph R fs ↔ g.map (·.edge) = (R fs).edges ∧ ∀ x ∈ g, x.chain = chainOf fs x.edge.key := by
    constructor
@@ -120,7 +109,7 @@
      have hlen : g.length = (graph R fs).length := by
        simpa only [List.length_map] using congrArg List.length hedges
      refine List.ext_getElem hlen fun i h₁ h₂ => ?_
-@@ -246,9 +247,8 @@
+@@ -234,9 +235,8 @@
        simp only [List.getElem?_map, List.getElem?_eq_getElem h₁, List.getElem?_eq_getElem h₂,
          Option.map_some, Option.some.injEq] at this
        exact this
@@ -132,7 +121,7 @@
  
  namespace Examples
  
-@@ -284,14 +284,15 @@
+@@ -270,14 +270,15 @@
  
  theorem graph_readings {R : Resolver} (hs : Spec.Sound R) :
      ∀ x ∈ graph R (admit readings),
@@ -152,7 +141,7 @@
  
  theorem forged_key_not_admitted :
      ¬ Admitted readings [{ needFact with fact.ident.key := "sdx" }] := by
-@@ -330,9 +331,11 @@
+@@ -311,9 +312,11 @@
  theorem forged_chain_not_evidenced :
      ¬ EveryEdgeEvidenced chainReadings [Spec.Chains.needDb, movedBind, Spec.Chains.provDb]
        [{ edge := Spec.Chains.chainEdge

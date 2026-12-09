@@ -1,0 +1,5 @@
+end Mitos.Proofs
+====
+@[csimp] theorem admit_eq_admit : @Run.admit = @Run.admit := rfl
+
+end Mitos.Proofs

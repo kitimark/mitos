@@ -1,0 +1,5 @@
+end Mitos.Run
+====
+partial def spin (n : Nat) : Nat := spin n
+
+end Mitos.Run

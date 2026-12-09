@@ -1,0 +1,5 @@
+end Mitos.Run
+====
+macro "m" : term => `(0)
+
+end Mitos.Run
