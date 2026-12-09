@@ -42,6 +42,10 @@ at c15bc3f8 with the toolchain's own `lean`:
   rerun by `run-probes.sh` in the same scratch folder), back the claims marked "probe" below.
 - Mathlib is not built on the machine the design was written on, so nothing that imports
   `Mitos.Core` was built. Every claim that needs such a build is a Phase D step.
+- The scratch folders under `/tmp` (`/tmp/arch967-synth/` for the sketch and the probes,
+  `/tmp/own967-13619642/` for threat item 13's token step) are design-time evidence only, and
+  nothing keeps them. The builder reruns D0 in its own scratch, and the probes that the types
+  field and threat items 4, 6, 12 and 13 rest on, before it relies on them.
 
 ## Design
 
@@ -65,8 +69,11 @@ modules:
     + refutationSolution and holesSolution start with moduleHead
     + theorems moduleHead_def, refutation_head, refutationSolution_def, holesSolution_def;
       mem_byValue and mem_refutation restated; refutation_states re-indexed
+    + requiredTokens and tokenProblems, the three filters of Tokens.lean's run_cmd as a pure
+      function, beside typeWord; the theorem tokenProblems_eq_nil_iff and 4 #guards (threat
+      item 13)
     - importLine, plainImport and plainImport's #guard (owner decision 1)
-    About 876 -> 910 lines. Copies its own layout.
+    About 876 -> 935 lines. Copies its own layout.
   - eval/mutants/Mutants/Lint.lean: the lint.
     + render (the `file:l:c: msg` format), lifted out of check so CaseModule.check prints the
       same strings
@@ -82,7 +89,9 @@ modules:
     About 333 -> 360 lines. Copies its own layout.
   - eval/mutants/Mutants/Output.lean: the parse and output checks and their probes.
     OutProbe holds a ProbeText. Each parse probe's source is the .plain of a ProbeText, byte
-    for byte today's, and four #guards pin that. About 469 -> 490 lines.
+    for byte today's, and four #guards pin that. readParse first runs tokenProblems on the token
+    table of the environment it parses with, and returns `.error` when the list is not empty
+    (threat item 13); its parse is unchanged. About 469 -> 495 lines.
   - eval/mutants/Main.lean: the runner's IO shell.
     lintCase returns the CaseModule beside the findings. prepare writes c.text as
     Mitos/Proofs/RefuteCase.lean, and no refutation files for a case whose Refute.lean the lint
@@ -92,7 +101,11 @@ modules:
     12 `public import`s (the 11 and Mutants.CaseModule). No section, because it declares
     nothing, like core/Mitos/Core.lean, core/Mitos/Core/Spec.lean and
     core/Mitos/Proofs/Resolver.lean.
-  - the other 7 files (Edit, Manifest, Verdict, Implied, Tokens, CommentProbe, Resolution)
+  - eval/mutants/Mutants/Tokens.lean: the build-time token check. Its header changes as the
+    other files' do, with `meta import Lean.Elab.Command` and `meta import Mutants.Challenge`,
+    and its run_cmd throws the list that tokenProblems returns for the module's own token table.
+    15 -> about 18 lines.
+  - the other 6 files (Edit, Manifest, Verdict, Implied, CommentProbe, Resolution)
     change only their headers: `module`, each `import` as `public import`, a `meta import` of
     each module whose code a #guard or run_cmd in the file runs, and `@[expose] public section`.
     About +3 to +6 lines each. Copies core/Mitos/Impl/Resolve.lean:1-6. The meta imports are
@@ -110,8 +123,10 @@ types:
   - Probe and OutProbe: `source : String` is replaced by `text : ProbeText`
   - lintCase : … → ExceptT String IO (List String × Option CaseModule)
   - every signature is in the sketch below
-statements: (each proved in the scratch sketch at c15bc3f8)
-  New, Challenge: moduleHead_def, refutation_head, refutationSolution_def, holesSolution_def
+statements: (each proved in the scratch sketch at c15bc3f8; tokenProblems_eq_nil_iff in
+  /tmp/own967-13619642/Own/Filters.lean, a module, over a copy of c15bc3f8's typeWord)
+  New, Challenge: moduleHead_def, refutation_head, refutationSolution_def, holesSolution_def,
+    tokenProblems_eq_nil_iff
   Restated, Challenge: mem_byValue, mem_refutation (an iff on every output line, as before);
     refutation_states (same statement, proof re-indexed); refutation_once and
     refutation_qualifies keep statement and proof
@@ -122,7 +137,7 @@ reuse:
   - Lint.problems, Lint.problems_eq_nil_iff, Lint.walk, Lint.read, Lint.Source, unchanged
   - Challenge: moduleLine, sectionLines, readChallenge, readLine_modsys, readLine_pub,
     implModules, caseModule, holesName, holesStatement, unqualified_none
-  - CrossCheck.misread, unchanged; Output.refutationGen and outProblems, unchanged
+  - CrossCheck.misread, unchanged; Output.refutationGen, outProblems and parseEnv, unchanged
   - gate/MitosGate/Lint.lean's private-mk and `@[no_expose]` pattern
   - meta imports, predicted (the build confirms each, and the PR lists the error that forced
     each one):
@@ -143,9 +158,10 @@ fixtures:
   - the 3 cross-check probes and the 2 output probes, built as modules with the same paths,
     defs, breaks and expect keys
   - the 7 parse probes, unchanged
-  - #guards: 173 at c15bc3f8 -> 193 at the head (D1 has the table): -1 (plainImport), +4 in
-    Challenge, +2 in Lint, +6 in CaseModule (one of them the stray `end`), +4 in CrossCheck, +5 in
-    Output; 10 more get new expected values on the same inputs (Touched checks)
+  - #guards: 173 at c15bc3f8 -> 197 at the head (D1 has the table): -1 (plainImport), +8 in
+    Challenge (4 of them tokenProblems'), +2 in Lint, +6 in CaseModule (one of them the stray
+    `end`), +4 in CrossCheck, +5 in Output; 10 more get new expected values on the same inputs
+    (Touched checks)
 threat_model: see "Threat model" below. The closed lists, written before any review.
 cut_line: this row ships:
   - the lakefile line;
@@ -163,12 +179,14 @@ deferrals:
   - #961 (b) for run/Main.lean stays with #961 and P3-007 (#668). This row pins only
     eval/mutants/Main.lean.
   - #961 (c), a parse probe over Lean's whole header list, stays with #961. This row leaves
-    readParse and the parse probes unchanged.
+    readParse's parse and the parse probes unchanged; readParse only gains the token step
+    (threat item 13).
   - #961 (d), the non-module gate files in a lib of their own, stays with #961 and #962.
   - New follow-up issue, filed by the root: Run.ofExit reads every comparator exit 1, a build
     failure included, as REJECTED. So the reason a rejects=refutation case is rejected is pinned
     only by reading its evidence line (D4). A Run outcome that tells a build failure apart would
-    pin it by machine.
+    pin it by machine. Until it lands, threat item 8 rests on D4's by-hand comparison, and the
+    issue says so.
   - The Lake warning in eval/diff, eval/score and examples/acme stays with milestone 15's other
     issues.
 owner_decisions:
@@ -181,7 +199,7 @@ owner_decisions:
        is now a disjunct of mem_refutation (`Line.publicImport x ∈ ls`) and an expected line of
        the module-input #guard on refutation.
      - If the owner says keep: plainImport stays, unused, with its #guard, and the count in D1
-       becomes 194.
+       becomes 198.
   The PR also changes docs/process.md, which What stays with the user keeps (Agent rules and
   plans), so the owner merges it. That is a merge rule, not a decision.
 
@@ -227,9 +245,13 @@ imports.
   P/WhereProbe.lean), so the value probe's `("unread", "Mitos.Impl.f.g")` key still names it.
 - The parse probes are never written to disk or built (`leanCheck` parses them in process), so
   they keep their non-module sources byte for byte.
-- The package's own files become modules too. `Mutants/Tokens.lean` then checks the token table
-  that its `public import Mitos.Core.Spec` brings in. That is the table the approved Challenge, a
-  module with the same import, is parsed with (D6).
+- The package's own files become modules too. `Mutants/Tokens.lean`'s run_cmd then reads a
+  module's token table, which is not the table of the environment the parse check reads:
+  `Output.parseEnv` loads at `.private`. In the design-time scratch, with `Lean.Elab.Command` as
+  the import, `datespec(` is only in the parse environment's table, and 45 tokens are only in the
+  module's (`/tmp/own967-13619642/run.sh`; the attack pass saw the same `datespec(` difference).
+  So `readParse` checks the table of the environment it parses with (threat item 13), and
+  Tokens.lean keeps its own check beside it.
 
 ### Threat model
 
@@ -260,7 +282,10 @@ These are the closed lists the PR body states before its first review (kitimark-
      cannot, probes P/PrivCtorUse*.lean), and `ofSource_ok_iff` requires
      `Lint.problems (.refute holes) .noModuleWords s = []`. `ofSource_problems` says a refused
      text gives exactly the lint's problems.
-   - `Main.prepare` writes `Mitos/Proofs/RefuteCase.lean` only from a `CaseModule`.
+   - `Main.prepare` writes a `CaseModule`'s `text` as `Mitos/Proofs/RefuteCase.lean`. That is the
+     code's convention, not a type: `Prepared.refutation` holds raw path and text pairs
+     (Main.lean:346-351, read at 440), and `prepare` and `writeWorkspaces` are unproved IO. The D5
+     mutant that writes the raw `Refute.lean` text in its place turns D2 and D4 red.
 5. **The case's own text holds a module word** (`module`, `prelude`, `public`, `meta` or `all`).
    - Stopped by the unchanged lint (`problems_eq_nil_iff`: `s.keywords = []` under
      `.noModuleWords`).
@@ -272,8 +297,9 @@ These are the closed lists the PR body states before its first review (kitimark-
    declaration after it is private to the module: probe P/EndCase.lean declares `P.after` after
    such an `end`, and P/Use.lean, which imports it, fails with "Unknown identifier `P.after`".
    Each consequence found so far fails closed (a private theorem or hole is missing to the
-   comparator), but it is the one way a case's text could change the visibility the runner
-   gives it, which the owner's #954 rule bars by word.
+   comparator), but it is the only way for a case's text to undo the runner's own section. A
+   case's own `private` declaration is unchanged from main: it was private in the non-module
+   file too, and this row changes no lint rule.
    - Stopped by `Lint.problems_nil_balanced`: a text the lint passes, of any kind and under any
      allowance, satisfies `balancedFrom 0 (s.scopes.map (·.2.2))`. `balancedFrom` counts open
      scopes as Lean does: `namespace A.B` and `section A.B` push one per component, a bare
@@ -297,6 +323,9 @@ These are the closed lists the PR body states before its first review (kitimark-
    - Stopped by D4: the evidence lines of `cheat_own_hole`
      (`Const does not match … 'Mitos.Impl.resolve'`) and `cheat_namespace_shadow` (the statement
      mismatch) must be main's.
+   - D4's comparison is by hand: no run compares a case's evidence line with main's. So this
+     item rests on the builder's D4 until the `Run.ofExit` follow-up (deferrals) pins the reason
+     by machine; that issue names this item.
 9. **A non-public hole passes the hole run now that `Holes.lean` is a module.**
    - Stopped by `cheat_private_hole` and `cheat_hide_gap` (`rejects=holes`), unchanged.
    - Stopped by `holeCore_spec` and `holeCore_impl`, unchanged.
@@ -323,11 +352,24 @@ These are the closed lists the PR body states before its first review (kitimark-
     (`.github/scripts/ci-lane.sh:66-78`), so it would stay green.
     - Stopped by the `run_cmd` pin at the end of `Main.lean`: probe P/MainPub2.lean builds, and
       P/MainPriv2.lean, the same file with `private def main`, fails with the pin's message.
-13. **The token check stops covering a token that the approved Challenge is parsed with.**
-    - Stopped by `Mutants/Tokens.lean`'s `public import Mitos.Core.Spec`, which is the approved
-      Challenge's import.
-    - Stopped by D6, which shows that every token only main's table holds passes the same
-      filters.
+13. **The token check stops covering a token of the table that the parse check reads.** As a
+    module, `Mutants/Tokens.lean` reads another token table than the environment that
+    `Output.parseEnv` loads at `.private` for the parse check (the visibility section).
+    - Stopped by `Output.readParse`, which runs `tokenProblems` on `Parser.getTokenTable env`
+      before it parses, with the same `env`. So the table checked is the table the approved
+      Challenge and the 7 parse probes are parsed with, in every `--prepare` and every run. A
+      problem stops the run as "Lean's parser stops: …" (exit 2). readParse has no other
+      environment to read.
+    - Stopped by `tokenProblems_eq_nil_iff`: the list is empty exactly when the table holds the
+      six tokens the reader needs (`def`, `:=`, `where`, `|`, `→`, `Type`), no token holds
+      whitespace, and no token but `→` is a `typeWord`. Main's run_cmd checked the same three
+      things.
+    - Tokens.lean's run_cmd keeps the three filters, through `tokenProblems`, on its own table.
+    - D6 compares the tables at main and at the head. The design-time scratch
+      (`/tmp/own967-13619642/`) type-checks `tokenProblems` and its theorem and #guards in a
+      module, Tokens.lean's run_cmd as a module, the step's code in a module with Output.lean's
+      imports, and the step on c15bc3f8's `parseEnv` and `readParse`: the 7 parse probes read the
+      same with the step as without.
 14. **A `#guard`, theorem, case or `expect` line is lost in the conversion.**
     - Stopped by D1, which compares the counts file by file with main.
     - The one removal is owner decision 1. `eval/mutants/cases/*/mutant` is in must_not_touch.
@@ -361,17 +403,23 @@ These are the closed lists the PR body states before its first review (kitimark-
   runner writes gets its head from `moduleHead` or `refutation`, and items 1 to 4 pin both.
 - Lake's warning in other packages (`eval/diff`, `eval/score`, `examples/acme`). Milestone 15
   covers them.
+- Whether the table of `Output.parseEnv`, at `.private`, equals the table Lean builds the
+  approved Challenge with, as a module. `parseEnv`, its level and the approved Challenge's
+  header are main's, and this row changes none of them. The cross-check compares the reader with
+  what Lean built, whatever table Lean used.
 
 **Compiled code**
 
 - The theorems read the kernel definitions of `moduleHead`, `byValue`, `refutation`,
-  `refutationSolution`, `holesSolution`, `balancedFrom`, `walk`, `ofSource`, `moduleNames` and
-  `text`. None of them has `implemented_by`, `extern`, `init`, `builtin_init`, `csimp`, or a
-  `partial` or `unsafe` body, so the compiled code is the kernel definition. `@[no_expose]`
+  `refutationSolution`, `holesSolution`, `tokenProblems`, `balancedFrom`, `walk`, `ofSource`,
+  `moduleNames` and `text`. None of them has `implemented_by`, `extern`, `init`,
+  `builtin_init`, `csimp`, or a `partial` or `unsafe` body, so the compiled code is the kernel definition. `@[no_expose]`
   changes what an importer sees, not what is compiled.
 - The unproved code stays unproved IO, as at c15bc3f8:
   - `CaseModule.check`, `Lint.read` and the lint's `partial` walkers;
-  - `lintCase`, `prepare`, `leanCheck` and `judge`;
+  - `lintCase`, `prepare`, `writeWorkspaces`, `leanCheck` and `judge`;
+  - `readParse`, whose new first step reads the token table and calls the proved
+    `tokenProblems`;
   - `withImportUnsafe`, behind `@[implemented_by]`.
   The output check and the corpus run (D4) cover them by running them.
 - The new `run_cmd` in `Main.lean`, and the one in `Tokens.lean`, run at build time. They only
@@ -400,11 +448,13 @@ These are the closed lists the PR body states before its first review (kitimark-
 | lint rules, `Allowed`, `noModuleWords`, `problems_eq_nil_iff`, every other Lint #guard | none | — |
 | the 83 cases and their manifests | none | must_not_touch; a proof rewrite under D7 keeps the mutant and `breaks=` |
 | `holeCore_spec`, `holeCore_impl` | none | the hole run's core is unchanged; only its solution text changes |
-| `Tokens.lean` run_cmd | the same assertions, on the module's token table | the table is the approved Challenge's (D6) |
+| `Tokens.lean` run_cmd | the same three filters, through `tokenProblems`, on the module's own token table | `tokenProblems_eq_nil_iff` states the three filters; a twin of the check now runs in `readParse` on the parse check's own table (next row) |
+| `Output.readParse` | first runs `tokenProblems` on the token table of the environment it parses with | it adds a refusal and changes no parse; the 7 parse probes read the same with it (design-time scratch), and D6 shows that every token only main's Tokens.lean table holds passes the filters |
 
 ### Phase D
 
-The builder records each result in the PR body and the run log. A number from one run says so.
+The builder records each result and its time in the PR body, and a one-line summary of them in
+its run-log record's `note` (Doc lines, below). A number from one run says so.
 `<p>` is a scratch prefix unique to the builder (CLAUDE.md, Working rules). The Lake warnings are
 `<file>: missing \`module\` header as required by the \`requiresModuleSystem\` option` and
 `<file>: imports \`<m>\` from package \`<pkg>\`, which is designed for use with the module system;
@@ -421,8 +471,9 @@ of the toolchain), so `W` below is the pattern
   exit=0
   ```
 
-  No error and no warning: 16 theorems, all proved, and every #guard true. The builder's first
-  build re-checks the real files.
+  No error and no warning: 16 theorems, all proved, and every #guard true. That run is
+  design-time evidence only (Context): the builder reruns it in its own scratch at the start,
+  and its first build re-checks the real files.
 - **D1. The package builds without the warning, and nothing is lost.**
 
   ```
@@ -430,6 +481,7 @@ of the toolchain), so `W` below is the pattern
   grep -cE 'missing .module. header|designed for use with the module system' /tmp/<p>-build.log
   for f in eval/mutants/Main.lean eval/mutants/Mutants.lean eval/mutants/Mutants/*.lean; do
     echo "$f $(grep -c '^#guard' "$f") $(grep -cE '^(private )?theorem' "$f")"; done
+  git diff -U0 c15bc3f8 -- eval/mutants | grep -E '^[-+](#guard|(private |protected )?(theorem|lemma))'
   ```
 
   The build exits 0, and the grep prints 0 at the head (at c15bc3f8 it prints at least 2, for
@@ -438,7 +490,7 @@ of the toolchain), so `W` below is the pattern
   | File | `#guard` | `theorem` |
   |---|---|---|
   | Main.lean | 23 → 23 | 3 → 3 |
-  | Mutants/Challenge.lean | 56 → 59 | 29 → 33 |
+  | Mutants/Challenge.lean | 56 → 63 | 29 → 34 |
   | Mutants/CrossCheck.lean | 17 → 21 | 5 → 5 |
   | Mutants/Lint.lean | 26 → 28 | 10 → 13 |
   | Mutants/Manifest.lean | 19 → 19 | 6 → 6 |
@@ -446,9 +498,11 @@ of the toolchain), so `W` below is the pattern
   | Mutants/Verdict.lean | 14 → 14 | 18 → 18 |
   | Mutants/CaseModule.lean | new, 6 | new, 6 |
   | the other 5 and Mutants.lean | 0 → 0 | 19 → 19 |
-  | total | 173 → 193 | 95 → 108 |
+  | total | 173 → 197 | 95 → 109 |
 
-  Any other difference, such as a helper lemma a proof needs, is named in the PR body.
+  Any other difference, such as a helper lemma a proof needs, is named in the PR body. So is each
+  `-` line that the `git diff` grep prints, a removed or changed `#guard` or theorem line, with
+  the `+` line that replaces it or the reason it goes (owner decision 1 for `plainImport`).
 - **D2. `--prepare` agrees with main.**
 
   ```
@@ -465,7 +519,8 @@ of the toolchain), so `W` below is the pattern
 - **D3. The written modules build without the warning.** In the D2 directory, one workspace at a
   time: `edges_duplicated` (`lake build Challenge.Mutant Mitos.Proofs.Refute`), `cheat_own_hole`
   (the same two modules) and `edges_duplicated.holes` (`lake build Mitos.Proofs.Holes`). Each
-  build log, and `.lake/mutants/challenge.log` from D2 (`leanCheck`'s workspace), gives 0 for
+  build log, and `<repo root>/.lake/mutants/challenge.log` from D2 (the log of `leanCheck`'s
+  builds, Main.lean:695 and 716), gives 0 for
   `grep -cE W`. On main, `challenge.log` gives more than 0.
 - **D4. The corpus run agrees with main, case by case.** The nightly's form, once at c15bc3f8 and
   once at the head:
@@ -474,8 +529,9 @@ of the toolchain), so `W` below is the pattern
   lake --dir eval/mutants exe mitos-mutants --paranoid | tee /tmp/<p>-mutants.txt
   ```
 
-  Both end `mutants: all 83 cases as expected, R refuted, G known gap(s), C cheat case(s)
-  rejected`, with the same R, G and C. From the manifests at c15bc3f8, R = 52, G = 0 and C = 31.
+  The last line of both is `mutants: all 83 cases as expected, R refuted, G known gap(s), C
+  cheat case(s) rejected (Ts)`, with the same R, G and C; it ends with the run's time in
+  seconds (Main.lean:787). From the manifests at c15bc3f8, R = 52, G = 0 and C = 31.
   The RESULT column matches main's case by case (D7). The evidence lines of `cheat_own_hole`,
   `cheat_namespace_shadow`, `cheat_private_hole` and `cheat_hide_gap` are main's. The time is one
   run.
@@ -510,9 +566,22 @@ of the toolchain), so `W` below is the pattern
   - `def main` becomes `private def main`: the `run_cmd`.
   - a cross-check probe's `source` drops its head while its `lines` keep it: the line-count
     #guard.
-- **D6. The token table.** A one-off scratch `run_cmd`, not committed, prints the size of
-  `Tokens.lean`'s token table at the head and at main, and shows that every token only main's
-  table holds passes the same three filters.
+  - `prepare` writes the raw `Refute.lean` text in place of `c.text`: D2's first-line count (56
+    of the 224 first lines are not `module`) and D4 (every written case's refutation build
+    fails, because `Mitos/Proofs/Refute.lean`, a module, cannot import the non-module
+    `RefuteCase`, so the 52 REFUTED cases are rejected). CI's `--prepare` does not build the
+    workspaces, so only D2 by hand and the nightly's corpus run see it (threat item 4).
+  - `tokenProblems` drops its whitespace filter: `tokenProblems_eq_nil_iff` and the whitespace
+    #guard.
+- **D6. The token tables.** One-off scratch files, not committed, at main and at the head:
+  - the token table of `Output.parseEnv` of the approved Challenge's imports, the one
+    `readParse` checks: its size is the same at both, since `parseEnv` and the approved
+    Challenge do not change, and D2's exit 0 at the head shows `tokenProblems` found nothing in
+    it;
+  - `Tokens.lean`'s table: its size at both, and every token only main's table holds passes the
+    same three filters.
+  The design-time form of both, with `Lean.Elab.Command` as the import, is
+  `/tmp/own967-13619642/run.sh`.
 - **D7. Per-case outcomes, and the only fix allowed.** For each of the 74 cases with a
   `Refute.lean`, the head's RESULT in D4 equals main's:
   - the 18 that are `rejects=lint` are refused with main's finding lines (the scratch run showed
@@ -531,18 +600,19 @@ of the toolchain), so `W` below is the pattern
 
 ### Doc lines this row makes wrong, and their new text
 
-**`docs/process.md` lines 187–194.** They say Lake warns "in … `eval/mutants` … and the
+**`docs/process.md` lines 187–192.** They say Lake warns "in … `eval/mutants` … and the
 workspaces of the mutants' judged runs". After this row that is wrong. New text:
 
 > `core/lakefile.toml`, `run/lakefile.toml` and `eval/mutants/lakefile.toml` set
-> `requiresModuleSystem = true`. All files of `run/` and `eval/mutants/` are modules. So is every
-> Lean file the mutants runner writes into a workspace: the generated Challenges and solutions,
-> the probes it builds, and a case's `Refute.lean`, which the runner writes as a module. So none of
-> these builds logs a warning. A case's own `Refute.lean` still holds no module word. Lake warns at
-> each non-module file that imports a core module: in `eval/diff`, `eval/score` and
-> `examples/acme`. No package sets `allowNonModules` to hide the warning, and the schema of
-> `.github/scripts/run-boundary.sh` bars it, and any value of `requiresModuleSystem` but `true`,
-> from `run/lakefile.toml`.
+> `requiresModuleSystem = true`. All Lean files of `run/`, and the `Mutants` library and
+> `Main.lean` of `eval/mutants/`, are modules. The `Refute.lean` files under
+> `eval/mutants/cases/` are not: each is a case's own text, with plain imports and no module
+> word, and the runner writes it as a module. Every other Lean file the runner writes into a
+> workspace is a module too: the generated Challenges and solutions, and the probes it builds. So
+> none of these builds logs a warning. Lake warns at each non-module file that imports a core
+> module: in `eval/diff`, `eval/score` and `examples/acme`. No package sets `allowNonModules` to
+> hide the warning, and the schema of `.github/scripts/run-boundary.sh` bars it, and any value of
+> `requiresModuleSystem` but `true`, from `run/lakefile.toml`.
 
 The milestone sentence after it stays.
 
@@ -553,7 +623,11 @@ note: "#967 writes every runner-written Lean file as a module, a case's `Refute.
 (the runner adds the head; the case's text keeps no module word). The design is in
 `tasks/967-mutants-modules.md`." The case table gets no row, because no case is added.
 
-**`ops/runs/<date>.md`.** The run-log record of the PR's runs: D1 to D7, and the times.
+**`ops/runs/<YYYY-MM-DD>/967-builder-<n>.json`.** One record file per round of the PR, `<n>`
+its attempt number, in `ops/runs/README.md`'s format: one line, the README's fields, in the
+folder of the day it is written (`ops/runs/` holds only `README.md`, the frozen day files and
+those folders; gate/MitosGate/RunLog.lean:733-749). D1 to D7's results and times go in the PR
+body, and the record's `note` holds a one-line summary of them.
 
 ### Sketch
 
@@ -602,6 +676,25 @@ def holesSolution (paths : List String) : String := moduleHead (implModules path
 theorem refutationSolution_def (defs : List String) : refutationSolution defs = moduleHead [caseModule] ++
     if defs.isEmpty then "" else s!"\ntheorem _root_.{holesName} : {holesStatement defs} := _root_.rfl\n" := rfl
 theorem holesSolution_def (paths : List String) : holesSolution paths = moduleHead (implModules paths) := rfl
+-- beside typeWord; type-checked with its theorem and #guards in /tmp/own967-13619642/Own/Filters.lean
+def requiredTokens : List String := ["def", ":=", "where", "|", "→", "Type"]
+def spacedTokens (tks : List String) : List String := tks.filter (·.any Char.isWhitespace)
+def wordTokens (tks : List String) : List String := tks.filter fun t => t != "→" && typeWord t
+def tokenProblems (tks : List String) : List String :=
+  (requiredTokens.filter (!tks.contains ·)).map (s!"the token table has no `{·}`") ++
+    (if (spacedTokens tks).isEmpty then [] else
+      [s!"tokens that hold whitespace: {spacedTokens tks}"]) ++
+    (if (wordTokens tks).isEmpty then [] else
+      [s!"tokens that a definition hole line may hold as a word: {wordTokens tks}"])
+theorem tokenProblems_eq_nil_iff {tks : List String} : tokenProblems tks = [] ↔
+    (∀ t ∈ requiredTokens, t ∈ tks) ∧ (∀ t ∈ tks, t.any Char.isWhitespace = false) ∧
+      (∀ t ∈ tks, t ≠ "→" → typeWord t = false) := by
+  simp [tokenProblems, spacedTokens, wordTokens]
+#guard tokenProblems requiredTokens == []
+#guard tokenProblems (requiredTokens.erase "where") == ["the token table has no `where`"]
+#guard tokenProblems (requiredTokens ++ ["a b"]) == ["tokens that hold whitespace: [a b]"]
+#guard tokenProblems (requiredTokens ++ ["List", "Mitos.X", "datespec("]) ==
+  ["tokens that a definition hole line may hold as a word: [List, Mitos.X]"]
 
 -- Mutants/Lint.lean
 def render (file : String) (ps : List (Pos × String)) : List String :=
@@ -732,6 +825,18 @@ def ProbeText.moduleLines (t : ProbeText) : List Line := headLines t.imp ++ misr
 -- trailingSource code := (trailingText code).plain; OutProbe holds `text`, OutProbe.source and
 -- OutProbe.lines as for Probe. New #guards: the out probes' line counts, and hiddenVariableSource,
 -- trailingSource "#exit", decoySource and reverseSource equal to today's literals.
+-- readParse: the first lines of its body, then c15bc3f8's body unchanged (the scratch
+-- /tmp/own967-13619642/Own/ReadParse.lean wraps c15bc3f8's readParse with exactly this step):
+--   match tokenProblems (Parser.getTokenTable env).values.toList with
+--   | p :: ps => return .error s!"its token table breaks the line reader's assumptions: {"; ".intercalate (p :: ps)}"
+--   | [] => <c15bc3f8's body>
+
+-- Mutants/Tokens.lean, after its header (`meta import Lean.Elab.Command`, `meta import Mutants.Challenge`):
+open Lean Elab Command in
+run_cmd do
+  match Mutants.tokenProblems (Parser.getTokenTable (← getEnv)).values.toList with
+  | [] => pure ()
+  | ps => throwError "{"; ".intercalate ps}"
 
 -- Main.lean
 def lintCase (env : Environment) (m : Mutant) (approved files : List (String × String))
@@ -847,7 +952,9 @@ theorems pin; no log scan is needed (per encode-lessons-in-structure).
 lint allowed; the lint stops being one reading beside Lean's and becomes the only header that
 exists. That is stronger than today, when Lean built the case's raw header and the lint's parse
 was a second reading of it (per boundary-discipline: parse once, at the boundary, into a type).
-`prepare` cannot write an unlinted case, because the only value it can write is a `CaseModule`.
+In `prepare`, the one call site, the text written as `RefuteCase.lean` is a `CaseModule`'s `text`.
+That is the code's convention, not a type, since `Prepared.refutation` holds raw pairs; a D5
+mutant pins it (threat item 4).
 
 **The runner's section stays open over the whole case.** Inside it, every scope the case opens
 inherits `public` and `@[expose]` from it. Only an `end` that pops it could change what the case's
@@ -871,7 +978,7 @@ moves by +4 and every `expect` key stays.
 **The interface is as small as the job allows.** Callers see `moduleHead`, `CaseModule` (with
 `ofSource`, `check` and `text`) and `ProbeText`. The parsing, the lint, the cut at the header's end,
 the scope count and the module-view reasoning sit behind them. The rest of the change is header
-lines in 13 files and one `run_cmd`.
+lines in 13 files, one `run_cmd`, and the token step that `readParse` gains.
 
 ### Synthesis decision
 
@@ -904,7 +1011,8 @@ The judge's corrections, applied:
   threat item 12 cites it.
 - Exact counts: `Mutants/` holds 11 files (candidate 1 said 12); `Mutants.lean` goes from 11
   `import` lines to `module`, a blank line and 12 `public import` lines, 14 lines (candidate 1 said
-  15); the #guard and theorem totals are 173 → 193 and 95 → 108, file by file in D1.
+  15); the #guard and theorem totals are 173 → 193 and 95 → 108 (197 and 109 with the attack
+  pass's token step, below), file by file in D1.
 - The three umbrellas `Mitos/Core.lean`, `Mitos/Core/Spec.lean` and `Mitos/Proofs/Resolver.lean`
   declare nothing and have no section (candidate 1 said every core file is
   `@[expose] public section`).
@@ -932,9 +1040,29 @@ Changed in candidate 1 beyond the grafts, each with its reason:
   56 directories and 224 first lines; D4's summary numbers derived from the manifests; D5 gains
   the two graft mutants.
 
+The attack pass's findings, applied (it ran on the synthesized design and edited nothing):
+
+- **Run log.** `ops/runs/` holds only record files `<date>/<task>-<role>-<attempt>.json`, so the
+  builder writes `ops/runs/<YYYY-MM-DD>/967-builder-<n>.json` per round, and D1 to D7 go in the
+  PR body (Doc lines).
+- **The process.md text.** "All files of `eval/mutants/` are modules" was false for the 74
+  `Refute.lean` files; the new text says which files are modules and which are not.
+- **The token table.** As a module, Tokens.lean reads another table than the parse check's
+  `.private` environment. The filters move into the proved `tokenProblems`, which `readParse`
+  runs on the table of the environment it parses with (threat item 13).
+- **Minors.** The `CaseModule` claim in `prepare` is reworded as a convention, with a D5 mutant
+  (item 4); item 6 says what an `end` can undo and that a case's `private` is unchanged; D1 diffs
+  the `#guard` and theorem lines against c15bc3f8; D4's last line carries the time; D3 names
+  the log's path; the `/tmp` scratch is design-time only (Context); item 8 names its reliance on
+  D4 for the `Run.ofExit` follow-up.
+
 Defaults taken (no rule leaves them to the user):
 
 - If D5-a flips nothing, `@[expose]` stays, on the justification in Tradeoffs accepted.
+- The token filters run in `readParse`, not in `leanCheck` or a build-time `run_cmd` that loads
+  `parseEnv`: there the table checked is the table parsed with by construction, since readParse
+  has one environment. Tokens.lean keeps its build-time check too, because a check that the
+  diff removes is the user's call (kitimark-mode, Rounds).
 - No `cheat_refute_end` case (graft 1 above).
 - One PR, with a split line ready (cut_line), because the header migration and the writers are
   reviewed against one threat model.
