@@ -179,7 +179,13 @@ def runCases : List (String × String × Bool) :=
     ("run-env-then-newline-u", "env FOO=1\n-u LAKE_NO_CACHE\n.github/scripts/ci-lane.sh build", false),
     ("run-env-newline-u", "env\n-u LAKE_NO_CACHE\n.github/scripts/ci-lane.sh build", true),
     ("run-try-cached", ".github/scripts/ci-lane.sh build --try-cached", false),
-    ("run-prefixed-try-cache", ".github/scripts/ci-lane.sh build x--try-cache", false) ]
+    ("run-prefixed-try-cache", ".github/scripts/ci-lane.sh build x--try-cache", false),
+    -- the pin reviewer's: each guard of `unsets` and its helpers that a one-line change left green
+    ("run-assign-one-then-quote-digit", "LAKE_NO_CACHE=1\"0\" .github/scripts/ci-lane.sh build", true),
+    ("run-assign-one-at-the-end", ".github/scripts/ci-lane.sh build LAKE_NO_CACHE=1", false),
+    ("run-assign-one-double-quoted", "echo \"LAKE_NO_CACHE=1\" ; .github/scripts/ci-lane.sh build", false),
+    ("run-unset-lone-dash", "unset - LAKE_NO_CACHE && .github/scripts/ci-lane.sh build", false),
+    ("run-github-env-prefixed", "echo $XGITHUB_ENV && .github/scripts/ci-lane.sh build", false) ]
 
 def githubEnvCases : List (String × String) :=
   [ ("github-env-zero", "        run: echo 'LAKE_NO_CACHE=0' >> \"$GITHUB_ENV\"\n"),
@@ -235,10 +241,12 @@ def run (ctx : Context) : CheckM Unit := do
         ("mention", "echo $LAKE_NO_CACHE", ["ci-lane.sh: the lane script names or overrides LAKE_NO_CACHE"]),
         ("github-env", "echo LAKE_NO_CACHE=0 >> \"$GITHUB_ENV\"",
           ["ci-lane.sh: the lane script names or overrides LAKE_NO_CACHE",
-            "ci-lane.sh: the lane script writes GITHUB_ENV"])] do
+            "ci-lane.sh: the lane script writes GITHUB_ENV"]),
+        ("try-cache", "lake build --try-cache", ["ci-lane.sh: the lane script names or overrides LAKE_NO_CACHE"]),
+        ("prefixed-mention", "echo $XLAKE_NO_CACHE", [])] do
       let lanes := replaceOnce live.lanes "set -euo pipefail\n" s!"set -euo pipefail\n{line}\n"
       expect s!"lanes-{name}: the change is one" (lanes != live.lanes) ""
-      caseOf root tmp s!"lanes-{name}" { live with lanes } (.lines want)
+      caseOf root tmp s!"lanes-{name}" { live with lanes } (if want.isEmpty then .ok else .lines want)
     for (name, command) in [("new-lake-build-job", "lake build"), ("new-lake-exe-job", "lake exe mitos-gate imports"),
         ("new-lake-test-job", "lake test -- --jobs 4 --shard 0/1")] do
       mutate root tmp live name "extra.yml" (pure' fun _ => extraJob command)
