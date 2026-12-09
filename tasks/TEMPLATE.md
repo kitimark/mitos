@@ -20,7 +20,7 @@ revisit_when: <"re-check after #N merges" for a row that depends on an unmerged 
 modules: <each file, the one topic it owns, a rough line budget, and the existing file whose layout it copies>
 types: <types and signatures>
 statements: <named statements>
-reuse: <existing modules to reuse>
+reuse: <closed list of the library lemmas and Mitos modules the build uses; the builder checks each off, and a new declaration that restates a library one is not allowed (docs/process.md, Libraries)>
 fixtures: <named fixtures>
 threat_model: <the closed lists the PR body states before its first review (kitimark-mode, Rounds),
   or "none" and the reason. In scope: each function it names, with the plain theorem or named

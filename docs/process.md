@@ -95,7 +95,12 @@ ProofWidgets, ImportGraph, LeanSearchClient and Cli. Every layer of the import t
 (`Imports.libraries_everywhere`), and `Suite.Imports` of `lake test` fails when a pinned package is
 not a root. The table's other roots are the Mitos roots each layer reaches, the toolchain's `Lean`
 modules for the gate, and the vendored L4YAML in its seam. Prefer a library's definition or lemma
-to a new one; no check asks which library a file uses. A library's tactics run while a file
+to a new one. No check asks which library a file uses (#1050 tracks a report-only one), so the PR
+owner applies the reuse lens before its PR opens: for each new `theorem` or `lemma` under
+`core/Mitos/Proofs/` and `core/Mitos/Core/`, it runs `exact?`, `apply?` and `rw?` on the statement
+and on each `have`, and the PR body records the library lemma used, or one line on why none fits.
+A finding blocks only when a one-line `exact?` closes a goal that the PR proves by hand in more
+than a few lines (#1048). A library's tactics run while a file
 elaborates, and the kernel, axiom and comparator checks apply to the proofs they produce as to
 any other. The core permits only the axioms in `core/comparator.json` (`propext`, `Quot.sound`,
 `Classical.choice`), so a lemma that needs `native_decide` fails there.
