@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # Lean-free test of the shell around the lane selector: select, project, the compiled-code and Git-read
-# checks of the lane code, and prove. The selector's table is pinned by CiSelect.lean's theorems and
-# #guard fixtures, so a stub `lean` stands in for it where a script runs it, and a stub gate binary
-# records prove's calls. No build is needed.
+# checks of the lane code, and prove. A stub `lean` and a stub gate binary stand in for the selector
+# (CiSelect.lean's theorems and #guard fixtures pin its table) and for prove's evidence checks.
 set -euo pipefail
 here=$(cd "$(dirname "$0")/../.." && pwd)
 fail() { printf 'FAIL %s\n' "$*" >&2; exit 1; }
@@ -22,8 +21,8 @@ repo() {
     git add -A && git commit -qm pr && git checkout -q main && git merge -q --no-ff --no-edit pr
 }
 # A stub for `lean -DwarningAsError=true --run CiSelect.lean VERB INPUT RESULT ARG...`: it records the
-# toolchain file, the first line of CiSelect.lean and the input list it sees, may print NOISE on stdout (where Lean prints its own messages), writes
-# RESULT (printf %b) to the file the real program would, unless told not to, and exits EXIT.
+# toolchain file, the first line of CiSelect.lean and the input list it sees, may print NOISE on stdout,
+# writes RESULT (printf %b) to the result file unless told not to, and exits EXIT.
 stub_lean() {  # RESULT NOISE EXIT [nofile]
   mkdir -p "$work/bin" "$work/tmp"
   {
@@ -35,8 +34,7 @@ stub_lean() {  # RESULT NOISE EXIT [nofile]
   } > "$work/bin/lean"
   chmod +x "$work/bin/lean"
 }
-# select EVENT RESULT NOISE EXIT [nofile]: the job output `lanes`.
-select_with() {
+select_with() {  # EVENT RESULT NOISE EXIT [nofile]: the job output `lanes`
   stub_lean "$2" "$3" "$4" "${5:-}"
   : > "$work/out"
   PATH="$work/bin:$PATH" RUNNER_TEMP="$work/tmp" GITHUB_OUTPUT="$work/out" GITHUB_EVENT_NAME=$1 \
@@ -76,10 +74,9 @@ repo no-selector
 expect "a base without the selector (the bootstrap) runs every lane" "$(select_with pull_request '[]' '' 0)" "$all"
 printf 'ok   ci-lane.sh select fails closed\n'
 
-# CiSelect.lean has no source of compiled code that differs from its kernel definition (the threat
-# model's compiled-code line) and imports nothing, so its metaprogram surface is core syntax only.
-# The first grep names the words; the second takes every # command but #guard (#eval prints, #print
-# and #reduce run code at elaboration, #exit ends the file). banned exits 0 when a line is refused.
+# banned exits 0 when the file holds a source of compiled code that differs from its kernel definition,
+# an import, or a # command but #guard (#eval prints, #print and #reduce run code at elaboration, #exit
+# ends the file): `lean --run` runs compiled code, which the theorems and #guards do not check.
 banned() {
   {
     grep -nE '(^|[^A-Za-z_])(implemented_by|extern|export|csimp|init|builtin_init|initialize|builtin_initialize|partial|unsafe|opaque|axiom|sorry|admit|native|native_decide|macro|macro_rules|syntax|elab|elab_rules|notation|infix|infixl|infixr|prefix|postfix|attribute|run_cmd|run_meta|run_elab|simproc|declare_syntax_cat)([^A-Za-z_]|$)|@\[|^(public )?import ' "$1" || true
@@ -113,13 +110,10 @@ done
 ! banned "$here/gate/MitosGate/Workflow/CiSelect.lean" || fail "CiSelect.lean holds a source of compiled code that differs from the kernel definition"
 printf 'ok   CiSelect.lean holds no refused construct and no import (self-test: %d bad lines caught)\n' "$n"
 
-# Projection deletes the working-tree files of the areas a job does not read, so a lane check that reads
-# one of them by path fails. It cannot see a read through Git's objects (git show HEAD:docs/x), or a
-# restore of the deleted files (git checkout -- .). So the code that lanes run may not use those verbs,
-# except in the readers below. Each has the number of its matching lines (comment lines aside) and the
-# reason it reads no dropped area. The list is exact: a new reader, or a reader gone, fails until it is
-# edited here, in a .github/ file the owner merges. A walk or an existence test over a dropped area, and
-# the Git verbs that are not named (diff A B, log -p), are not seen: the daily run on main covers them.
+# Projection cannot see a read through Git's objects or a restore of the deleted files (docs/process.md,
+# Lane selection). The listed readers are the only lane code that may use those verbs, each with the count
+# of its matching lines (comment lines aside) and why it reads no dropped area. A new reader, or one gone,
+# fails until the list is edited here.
 git_read_re='HEAD:|\b(cat-file|ls-tree|read-tree)\b|(^|[^/A-Za-z0-9_-])git(["'"'"',( ]|$).*\b(show|archive|grep|checkout|stash|restore|reset|worktree|clone|switch)\b'
 # This test and ci-select-mutants.test.py, which mutates the checks above, hold the verbs as text.
 git_reads() {  # REPO: one "file=lines" per file of lane code with a matching line, sorted
@@ -154,7 +148,6 @@ allowed=(
 printf '%s\n' "${allowed[@]}" | grep -v '^ *#' | sort > "$work/allowed"
 git_reads "$here" > "$work/found"
 diff "$work/allowed" "$work/found" > "$work/diff" || { cat "$work/diff" >&2; fail "lane code reads Git objects or restores the checkout outside the listed readers (< listed, > found)"; }
-# Every verb is found in a new lane check, in a shell, Python or Lean file, and a comment is not.
 g_with() {  # FILE LINE: a repository with one tracked file
   rm -rf "$work/g" && mkdir -p "$work/g/$(dirname "$1")" && git -C "$work/g" init -q
   printf '%s\n' "$2" > "$work/g/$1" && git -C "$work/g" add -A
@@ -178,8 +171,6 @@ done
 printf 'ok   no lane code reads Git objects or restores the checkout, outside %d listed readers (self-test: %d reads caught)\n' \
   "${#allowed[@]}" "$m"
 
-# project: on a pull request, delete the tracked files that the selector's drop list names; a failing
-# selector, or one that prints a message, fails the job and deletes nothing; any other event deletes nothing.
 repo with-selector
 sed -n '/^selector=/p; /^classify() {/,/^}/p; /^project() {/,/^}/p' "$here/.github/scripts/ci-lane.sh" > "$work/proj.sh"
 mkdir -p docs && echo y > docs/y.md && echo '-- selector of the head' > gate/MitosGate/Workflow/CiSelect.lean && git add -A && git commit -qm y
@@ -198,13 +189,11 @@ expect "project deletes nothing off a pull request" "$(project_with push 'docs/y
 expect "project deletes nothing, and fails, when the selector fails" "$(project_with pull_request 'docs/y.md\0' '' 1)" fail
 expect "project deletes nothing, and fails, when the selector writes no list" "$(project_with pull_request 'docs/y.md\0' '' 0 nofile)" fail
 expect "an empty drop list deletes nothing" "$(project_with pull_request '' '' 0)" kept
-# A Lean message used to be glued to the first path of the list, so that rm skipped it and the job passed.
 expect "project deletes nothing, and fails, when Lean prints a message" \
   "$(project_with pull_request 'docs/y.md\0' 'CiSelect.lean:1:0: warning: declaration uses `sorry`' 0)" fail
-# #783 (1 December): a gate-tests suite ran .claude/hooks/pr-state.test.sh from the working tree, and
-# the table had no row for it, so the PR that changed the hook was a no-lane PR. Projection makes such a
-# suite fail on the PR that adds it. The stub's list is what the real table drops for gate-tests-0 (the
-# #guard of CiSelect.lean on the same files).
+# #783: a gate-tests suite ran .claude/hooks/pr-state.test.sh from the working tree, and no row named it.
+# Projection makes such a suite fail on the PR that adds it. The stub's list is what the real table
+# drops for gate-tests-0 (a #guard of CiSelect.lean holds the same files).
 mkdir -p .claude/hooks gate && printf 'exit 0\n' > .claude/hooks/pr-state.test.sh && echo hook > .claude/hooks/pr-state.sh
 printf '#!/usr/bin/env bash\nset -eu\nroot=$(cd "$(dirname "$0")/.." && pwd)\nbash "$root/.claude/hooks/pr-state.test.sh"\n' > gate/provenance-hook-test.sh
 git add -A && git commit -qm '783'
