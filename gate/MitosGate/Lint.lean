@@ -575,7 +575,8 @@ def runsInTerm : List String :=
   ["run_tac", "builtin_run_tac", "by_elab", "builtin_by_elab", "try?", "suggestions", "autoParam"]
 
 /-- Library terms and tactics, by a name of their own, that run code the file wrote or close a goal
-with `sorry`. A library tactic whose name is also an ordinary word is in `bannedKinds` instead. A
+with `sorry`. A library tactic whose name is also an ordinary word is in `bannedKinds` instead, and
+so is a toolchain or library form that expands to a banned form without writing its word. A
 command is judged by its kind against `TopCommand`'s closed list, and an attribute against
 `Attribute`'s, so neither has a word here. -/
 def libraryWords : List String :=
@@ -604,14 +605,22 @@ def banned : List String :=
 extractor be defined by choice, provable with no code to run. -/
 def modelAllowed : List String := ["noncomputable"]
 
-/-- Library syntax, by kind, whose first token is also an ordinary word: Mathlib's `trace e`
-evaluates `e` (on a string literal it evaluates nothing, and `trace "msg"` stays allowed, as Lean's
-own `traceMessage` reads it too); `aesop (add r)` can add
+/-- Syntax that gate 1 bans by kind. First, library syntax whose first token is also an ordinary
+word: Mathlib's `trace e` evaluates `e` (on a string literal it evaluates nothing, and
+`trace "msg"` stays allowed, as Lean's own `traceMessage` reads it too); `aesop (add r)` can add
 a declaration of the file as a tactic rule; `inclusion` and `inclusion?` evaluate the goal with
-compiled code; `hint` admits the goal. -/
+compiled code; `hint` admits the goal.
+
+Then syntax whose macro expands to a banned form without writing its word (#959): Lean's `∎` is
+`try?` as a tactic and `by try? (wrapWithBy := true)` as a term, Lean's `stop tacs` is
+`repeat sorry`, and Mathlib's `dyadic_interval` and `dyadic_interval?` are `inclusion` and
+`inclusion?`. Lean expands a macro by the kind of its node, so the kind names what runs, and an
+identifier spelled like the token, such as a range's `stop`, stays allowed. -/
 def bannedKinds : List String :=
   [ "Lean.Parser.Tactic.trace", "Aesop.Frontend.Parser.tactic_clause(Add_)",
-    "Inclusion.inclusion", "Inclusion.inclusion?", "Mathlib.Tactic.Hint.hintStx" ]
+    "Inclusion.inclusion", "Inclusion.inclusion?", "Mathlib.Tactic.Hint.hintStx",
+    "tactic∎", "term∎", "Lean.Parser.Tactic.tacticStop_", "Inclusion.dyadicInterval",
+    "Inclusion.dyadicInterval?" ]
 
 /-- Every ban, as the rule that reports it. -/
 def bannedRules : List Rule :=

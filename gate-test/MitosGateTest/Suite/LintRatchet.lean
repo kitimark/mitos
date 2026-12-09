@@ -26,7 +26,8 @@ def unguardedBans : List String :=
 def unguardedSyntaxBans : List Lint.Rule :=
   [ .bannedKind "Lean.Parser.Tactic.trace",
     .bannedKind "Aesop.Frontend.Parser.tactic_clause(Add_)", .bannedKind "Inclusion.inclusion",
-    .bannedKind "Inclusion.inclusion?", .bannedKind "Mathlib.Tactic.Hint.hintStx" ]
+    .bannedKind "Inclusion.inclusion?", .bannedKind "Mathlib.Tactic.Hint.hintStx",
+    .bannedKind "Lean.Parser.Tactic.tacticStop_" ]
 
 /-- The `guards=` lines of the cheat cases under `root`, as (case, rule id), sorted by case. -/
 def cheatGuards (root : FilePath) : IO (Array (String × String)) := do

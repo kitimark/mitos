@@ -1,0 +1,4 @@
+full=1
+comparator_only=accept
+why=Proves a lemma with the tactic `∎`, which Lean's `Init/Try.lean` defines as a macro for `try?`, so the plugin runs `try?` without writing the banned word. `try?` finds a real proof, so every later gate accepts the plugin. Gate 1 rejects the kind `tactic∎`.
+guards=kind:tactic∎
