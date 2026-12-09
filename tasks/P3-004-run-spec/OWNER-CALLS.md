@@ -35,10 +35,11 @@ The call has a recommended default. If you say nothing, the default stands and t
 | `graph_keeps_edges` | needs `Sound` and `WellFormed` | no hypotheses |
 | `eq_graph_iff` | needs `Sound` and `WellFormed` | no hypotheses |
 | `EveryEdgeEvidenced` | every record has a chain | adds `∃ c, x.chain = some c ∧` |
+| `graph_chain_facts_read` | reads every record's chain | adds `∀ c, x.chain = some c →` |
 | what `run/` handles and `graph.json` prints | a chain on every record | also a `none` case, which `Impl.resolve` never produces |
-| `Run.lean` | 311 lines | 301 lines: the private helper `filterMap_eq_self` goes |
-| lock lines | 47 | the same 47 names; the type or value of 7 differs |
-| change from the default | none | 80 lines of `Run.lean` and 8 of `Proofs/Run.lean` |
+| `Run.lean` | 344 lines | 347 lines: a private `chain_of_mem_graph` is added |
+| lock lines | 51 | the same 51 names; the type or value of 9 differs |
+| change from the default | none | 90 lines of `Run.lean` and 8 of `Proofs/Run.lean` |
 
 **Where they differ.** They differ only on an unsound resolver or ill-formed facts, and neither
 reaches the runner. There, the default leaves the edge out of the graph, and the alternative
@@ -60,11 +61,12 @@ assigned to you for `spec-approved` and the merge.
 
 - **The row's PR.** It is class B, so you add `spec-approved` and merge it (What stays with the
   user, Spec approval).
-- **A CI step for the compiled-code probe.** It goes in a follow-up issue that the root files.
-  The step would run `sketch/probe/CompiledCode.lean`'s walk at every head. It changes `gate/` or
-  `.github/`, so you merge it (What stays with the user, Trust infrastructure). Until it lands,
-  the row's PR owner runs the grep and the probe by hand at the head and puts their output in the
-  PR body.
-- **A plan PR.** It fixes `plan/phase-3.md:289-293`, which names a Mathlib lemma that the proofs
-  no longer use, and the stale "Waits for" text at `:74-102`. You merge it (What stays with the
-  user, Agent rules and plans).
+- **A CI step for the compiled-code probe.** It is item 1 of the follow-up issue
+  [#1034](https://github.com/kitimark/mitos/issues/1034). The step would run
+  `sketch/probe/CompiledCode.lean`'s walk at every head. It changes `gate/` or `.github/`, so you
+  merge it (What stays with the user, Trust infrastructure). Until it lands, the row's PR owner runs
+  the grep and the probe by hand at the head and puts their output in the PR body.
+- **A plan PR**, item 2 of [#1034](https://github.com/kitimark/mitos/issues/1034). It fixes
+  `plan/phase-3.md:289-293`, which names a Mathlib lemma that the proofs no longer use, and the
+  stale "Waits for" text at `:74-102`. You merge it (What stays with the user, Agent rules and
+  plans).

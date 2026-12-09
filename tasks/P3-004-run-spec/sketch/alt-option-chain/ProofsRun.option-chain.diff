@@ -1,5 +1,5 @@
---- /tmp/wt665-final/core/Mitos/Proofs/Run.lean	2026-12-09 16:19:37.145839642 +0000
-+++ Mitos/Proofs/Run.lean	2026-12-09 16:21:16.557366283 +0000
+--- a/core/Mitos/Proofs/Run.lean
++++ b/core/Mitos/Proofs/Run.lean
 @@ -14,7 +14,7 @@
  
  theorem graph_keeps_edges_impl (rs : List Reading) :
@@ -7,18 +7,18 @@
 -  graph_keeps_edges resolve_sound (admit_wellFormed rs)
 +  graph_keeps_edges resolve (admit rs)
  
- /-- The three facts of `Spec.Chains.chain`, each read from its own file. Every text is ASCII. -/
- def chainReadings : List Reading :=
-@@ -34,7 +34,7 @@
-     admit chainReadings = Spec.Chains.chain ∧
-       (graph resolve (admit chainReadings)).map (fun x => (x.edge.key, x.edge.through, x.chain)) =
+ /-- Through the real resolver, `Run.Examples.chainReadings` gives the one bound edge of
+ `Spec.Chains.chain` with its chain, so `graph_evidenced_impl` does not hold only because a graph
+@@ -24,7 +24,7 @@
+       (graph resolve (admit Examples.chainReadings)).map
+           (fun x => (x.edge.key, x.edge.through, x.chain)) =
          [(.bound 0 1 2, ["deploy"],
 -          Chain.bound Spec.Chains.needDb Spec.Chains.bindDb Spec.Chains.provDb)] := by
 +          some (Chain.bound Spec.Chains.needDb Spec.Chains.bindDb Spec.Chains.provDb))] := by
    decide
  
  /-- A requirement, a reading whose span runs past its file's end, and a provision. All ASCII. -/
-@@ -51,8 +51,8 @@
+@@ -41,8 +41,8 @@
  theorem graph_resolve_gap :
      (admit gapReadings).map (·.id) = [0, 2] ∧
        (graph resolve (admit gapReadings)).map
