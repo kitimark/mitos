@@ -1,5 +1,9 @@
-import MitosGateTest.Suite
-import MitosGateTest.Workspace
+module
+
+public import MitosGateTest.Suite
+public import MitosGateTest.Workspace
+
+@[expose] public section
 
 /-!
 How the gate judges what `lake comparator` prints. A stand-in `lake` first on `PATH` prints, for

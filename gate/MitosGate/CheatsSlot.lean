@@ -1,5 +1,9 @@
-import MitosGate.CheatsRecord
-import MitosGate.IndexMod
+module
+
+public import MitosGate.CheatsRecord
+public import MitosGate.IndexMod
+
+@[expose] public section
 
 namespace MitosGate.CheatsAggregate
 

@@ -36,6 +36,7 @@ EXPECTED_LAKE_JOBS = {
     ("ci.yml", "rules"),
     ("ci.yml", "build"),
     ("ci.yml", "lane"),
+    ("ci.yml", "prove"),
     ("main-cache.yml", "build"),
     ("nightly.yml", "full"),
     ("nightly.yml", "diff"),

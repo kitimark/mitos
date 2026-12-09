@@ -1,6 +1,11 @@
-import MitosGate.DecideList
-import MitosGate.ShardAggregate
-import MitosGate.SuitesRecord
+module
+
+public import MitosGate.DecideList
+public import MitosGate.ShardAggregate
+public import MitosGate.SuitesRecord
+import all Init.Data.Repr
+
+@[expose] public section
 
 namespace MitosGate.SuitesVerify
 
@@ -503,38 +508,38 @@ namespace Fixture
 
 set_option maxRecDepth 8192
 
-private def hex40a : String := "0123456789abcdef0123456789abcdef01234567"
-private def hex40b : String := "fedcba9876543210fedcba9876543210fedcba98"
-private def hex40c : String := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-private def hex64a : String := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-private def hex64b : String := "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
-private def hex64c : String := "1111111111111111111111111111111111111111111111111111111111111111"
+def hex40a : String := "0123456789abcdef0123456789abcdef01234567"
+def hex40b : String := "fedcba9876543210fedcba9876543210fedcba98"
+def hex40c : String := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+def hex64a : String := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+def hex64b : String := "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
+def hex64c : String := "1111111111111111111111111111111111111111111111111111111111111111"
 
-private def sampleId : CheckoutIdentity :=
+def sampleId : CheckoutIdentity :=
   ⟨⟨"12345", by decide⟩, ⟨hex40a, by decide⟩, ⟨hex40b, by decide⟩⟩
 
-private def otherId : CheckoutIdentity :=
+def otherId : CheckoutIdentity :=
   ⟨⟨"99999", by decide⟩, ⟨hex40c, by decide⟩, ⟨hex40b, by decide⟩⟩
 
-private def s0 : SuiteEntry := ⟨"gate/00-test.sh", ⟨hex64a, by decide⟩, by decide⟩
-private def s1 : SuiteEntry := ⟨"gate/01 space-test.sh", ⟨hex64b, by decide⟩, by decide⟩
-private def s2 : SuiteEntry := ⟨"gate/02-test.sh", ⟨hex64c, by decide⟩, by decide⟩
-private def s3 : SuiteEntry := ⟨"gate/03-test.sh", ⟨hex64a, by decide⟩, by decide⟩
+def s0 : SuiteEntry := ⟨"gate/00-test.sh", ⟨hex64a, by decide⟩, by decide⟩
+def s1 : SuiteEntry := ⟨"gate/01 space-test.sh", ⟨hex64b, by decide⟩, by decide⟩
+def s2 : SuiteEntry := ⟨"gate/02-test.sh", ⟨hex64c, by decide⟩, by decide⟩
+def s3 : SuiteEntry := ⟨"gate/03-test.sh", ⟨hex64a, by decide⟩, by decide⟩
 
-private def rowOf (s : SuiteEntry) (pos : Nat) (hlog : isSafeField (logFileName pos) = true := by decide)
+def rowOf (s : SuiteEntry) (pos : Nat) (hlog : isSafeField (logFileName pos) = true := by decide)
     (code : Nat := 0) : RecordedRow :=
   ⟨s.path, s.digest, code, logFileName pos, s.safe, hlog⟩
 
-private def rec0 : ShardRecord :=
+def rec0 : ShardRecord :=
   ⟨recordVersion, sampleId, ⟨3, 0, by decide, by decide⟩, [rowOf s0 0, rowOf s3 1]⟩
 
-private def rec1 : ShardRecord :=
+def rec1 : ShardRecord :=
   ⟨recordVersion, sampleId, ⟨3, 1, by decide, by decide⟩, [rowOf s1 0]⟩
 
-private def rec2 : ShardRecord :=
+def rec2 : ShardRecord :=
   ⟨recordVersion, sampleId, ⟨3, 2, by decide, by decide⟩, [rowOf s2 0]⟩
 
-private def goodInput : VerifyInput where
+def goodInput : VerifyInput where
   dirPrefix := "gate-tests"
   jobs := [⟨"checks-eval", .success⟩, ⟨"gate-tests", .success⟩]
   expectedId := sampleId
@@ -547,7 +552,7 @@ private def goodInput : VerifyInput where
     .present "gate-tests-2" rec2 ["record.tsv", "000.log"]
   ]
 
-private def setSlot (i : VerifyInput) (k : Nat) (slot : ShardSlot) : VerifyInput :=
+def setSlot (i : VerifyInput) (k : Nat) (slot : ShardSlot) : VerifyInput :=
   { i with shards := i.shards.zipIdx.map fun p => if p.2 == k then slot else p.1 }
 
 theorem acceptComplete :

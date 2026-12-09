@@ -1,6 +1,10 @@
-import Lean.Data.Json
-import MitosGate.Snapshot.Fields
-import MitosGate.Speech.Syntax
+module
+
+public import Lean.Data.Json
+public import MitosGate.Snapshot.Fields
+public import MitosGate.Speech.Syntax
+
+@[expose] public section
 
 open Lean (Json)
 
@@ -124,6 +128,7 @@ private def completedConclusion (s : String) : Bool :=
   ["success", "failure", "cancelled", "skipped", "neutral", "timed_out", "stale",
    "action_required", "startup_failure"].contains s
 
+@[no_expose]
 def exactHeadCi (dir : System.FilePath) (repo : String) (number : Nat) (head main : Sha)
     (replayBase : Option Sha) : IO Gate := do
   let k := toString number

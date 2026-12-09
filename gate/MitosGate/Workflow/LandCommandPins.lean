@@ -1,4 +1,8 @@
-import MitosGate.Workflow.PinNode
+module
+
+public import MitosGate.Workflow.PinNode
+
+@[expose] public section
 
 namespace MitosGate.Workflow.LandCommandPins
 
@@ -38,6 +42,7 @@ private def root : Node := .map [
     ("permissions", .map [("contents", .text "write"), ("pull-requests", .text "write"),
       ("issues", .text "write"), ("actions", .text "read"), ("checks", .text "read")]), ("steps", steps)])])]
 
+@[no_expose]
 def holds (d : Doc) : Bool := same d.root root
 
 end MitosGate.Workflow.LandCommandPins

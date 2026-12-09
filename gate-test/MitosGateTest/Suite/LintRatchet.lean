@@ -1,6 +1,10 @@
-import MitosGate.Built
-import MitosGate.Lint
-import MitosGateTest.Suite
+module
+
+public import MitosGate.Built
+public import MitosGate.Lint
+public import MitosGateTest.Suite
+
+@[expose] public section
 
 /-!
 The ban ratchet: every ban of `Lint.bannedRules` (a word of `Lint.banned` or a syntax kind of

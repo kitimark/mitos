@@ -1,6 +1,10 @@
-import MitosGate.Imports
-import MitosGate.Lint
-import MitosGate.Util
+module
+
+public import MitosGate.Imports
+public import MitosGate.Lint
+public import MitosGate.Util
+
+@[expose] public section
 
 namespace MitosGate.ImportsCli
 

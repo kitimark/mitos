@@ -1,5 +1,10 @@
-import MitosGate.Base.Text
-import MitosGate.IndexMod
+module
+
+public import MitosGate.Base.Text
+public import MitosGate.IndexMod
+import all MitosGate.IndexMod
+
+@[expose] public section
 
 namespace MitosGate.SuitesRecord
 
@@ -367,13 +372,14 @@ private def decExcept [DecidableEq ε] [DecidableEq α] : (a b : Except ε α) �
   | .ok _, .error _ => isFalse (by intro h; cases h)
   | .error _, .ok _ => isFalse (by intro h; cases h)
 
+@[no_expose]
 local instance [DecidableEq ε] [DecidableEq α] : DecidableEq (Except ε α) := decExcept
 
-private def hex40a : String := "0123456789abcdef0123456789abcdef01234567"
-private def hex40b : String := "fedcba9876543210fedcba9876543210fedcba98"
-private def hex64a : String := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+def hex40a : String := "0123456789abcdef0123456789abcdef01234567"
+def hex40b : String := "fedcba9876543210fedcba9876543210fedcba98"
+def hex64a : String := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
-private def sampleRecord : ShardRecord where
+def sampleRecord : ShardRecord where
   version := recordVersion
   identity := ⟨⟨"12345", by decide⟩, ⟨hex40a, by decide⟩, ⟨hex40b, by decide⟩⟩
   shard := ⟨3, 0, by decide, by decide⟩
@@ -382,7 +388,7 @@ private def sampleRecord : ShardRecord where
     ⟨"gate/03-test.sh", ⟨hex64a, by decide⟩, 9, "001.log", by decide, by decide⟩
   ]
 
-private def emptyRowsRecord : ShardRecord :=
+def emptyRowsRecord : ShardRecord :=
   { sampleRecord with rows := [] }
 
 theorem logFileNameFormatting :

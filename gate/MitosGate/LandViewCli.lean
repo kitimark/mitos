@@ -1,6 +1,10 @@
-import MitosGate.Land.OwnerCommand
-import MitosGate.SnapshotCli
-import MitosGate.Watch.Route
+module
+
+public import MitosGate.Land.OwnerCommand
+public import MitosGate.SnapshotCli
+public import MitosGate.Watch.Route
+
+@[expose] public section
 
 namespace MitosGate.LandViewCli
 
@@ -154,6 +158,7 @@ private def run (dir : System.FilePath) (repo main : String) (limit : Option Nat
   IO.println s!"scanned {scanned} open PRs; shown {shown.length} of {lines.length} rows ({lines.length - shown.length} omitted)"
   return 0
 
+@[no_expose]
 def cli (args : List String) : IO UInt32 := do
   match args with
   | [dir, repo, main] => run dir repo main none

@@ -1,5 +1,9 @@
-import MitosGate.Yaml.View
-import MitosGateTest.Suite
+module
+
+public import MitosGate.Yaml.View
+public import MitosGateTest.Suite
+
+@[expose] public section
 
 /-!
 A deterministic property test of the YAML view (`MitosGate.Yaml.View`): 4000 trees, three fixed and

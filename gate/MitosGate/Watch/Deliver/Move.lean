@@ -1,4 +1,9 @@
-import MitosGate.Watch.Deliver.Report
+module
+
+public import MitosGate.Watch.Deliver.Report
+import all MitosGate.Watch.Wake
+
+public section
 
 namespace MitosGate.Watch
 
@@ -39,9 +44,11 @@ def batchCap : Nat := 30
 def cuttable (ts : List Told) : List Told :=
   [Rank.head, .owned, .outside].flatMap fun r => ts.filter (·.rank == r)
 
+@[expose]
 def cut (cap : Nat) (ts : List Told) : Batch :=
   ⟨ts.filter (·.rank == .kept) ++ (cuttable ts).take cap, (cuttable ts).length - cap⟩
 
+@[expose]
 def finish (c : Consumer) (sub : Subscription) (rec : Records) (cap : Nat) (cs : ConsumerState)
     (s : Shared) : Batch × ConsumerState :=
   (cut cap (report c sub rec cs.under.topic cs.acked cs.pending s), cs.offer s sub)
@@ -50,7 +57,9 @@ def interval : Nat := 60
 def window : Nat := 60
 def pollBudget : Nat := 90
 def stepSeconds : Nat := 2
+@[expose]
 def stepMs : Nat := 1000 * stepSeconds
+@[expose]
 def freshSlack : Nat := (pollBudget - interval) + stepSeconds
 
 def firstWakeAfter : Option PollerTime → PollerTime → Bool → Option PollerTime
@@ -79,6 +88,7 @@ def Moment.of (now started deadline : PollerTime) (s : Shared) (ts : List Told) 
     waking, words := ts.any Told.skipsWindow, told := !ts.isEmpty,
     firstWake := (firstWake.getD now).seconds, leaseBusy }
 
+@[expose]
 def Moment.minutes (m : Moment) : Nat := (m.now - m.started) / 60
 
 inductive Move
@@ -665,7 +675,7 @@ theorem theStepAndItsSlackAreNamed :
       downAfter = 5 := by
   decide +kernel
 
-theorem aMomentReadsEachFieldFromItsOwnSource :
+private theorem aMomentReadsEachFieldFromItsOwnSource :
     let s : Shared := { s0 with lastTry := ⟨90⟩, lastOk := ⟨40⟩, failStreak := 2 }
     Moment.of ⟨100⟩ ⟨10⟩ ⟨1740⟩ s [aRedCheck] true (some ⟨50⟩) true =
         { now := 100, started := 10, deadline := 1740, lastTry := 90, lastOk := 40, failStreak := 2,
@@ -764,26 +774,26 @@ theorem aFailingGitHubEndsBlindNotQuiet :
       nextMove (lit 1740 1740 1735 1700 5 false false false) = .blind := by
   decide +kernel
 
-theorem aWaitPastItsBudgetEndsEvenWithTheFirstPollUntried :
+private theorem aWaitPastItsBudgetEndsEvenWithTheFirstPollUntried :
     let m (now : Nat) : Moment :=
       { lit now 10000 0 0 0 false false false with started := 10000 }
     nextMove (m 10089) = .poll ∧ nextMove (m 10090) = .blind ∧
       nextMove { m 10090 with told := true } = .deliver := by
   decide +kernel
 
-theorem theFirstPollIsTriedEvenOnAZeroLengthWait :
+private theorem theFirstPollIsTriedEvenOnAZeroLengthWait :
     nextMove { lit 100 100 0 0 0 false false false with started := 100 } = .poll ∧
       nextMove { lit 100 100 0 0 0 false false false with started := 100, leaseBusy := true } =
         .sleep := by
   decide +kernel
 
-theorem aBusyLeaseSleepsAndAWokenWaitDeliversAnyway :
+private theorem aBusyLeaseSleepsAndAWokenWaitDeliversAnyway :
     nextMove { lit 100 1740 30 30 0 false false false with leaseBusy := true } = .sleep ∧
       nextMove { lit 100 1740 30 30 0 true false true with leaseBusy := true, firstWake := 40 } =
         .deliver := by
   decide +kernel
 
-theorem aWakeAtTheDeadlineIsDeliveredBeforeTheFirstPoll :
+private theorem aWakeAtTheDeadlineIsDeliveredBeforeTheFirstPoll :
     let m : Moment := { lit 100 100 0 0 0 true false true with started := 100, firstWake := 99 }
     nextMove m = .deliver ∧ nextMove { m with waking := false } = .poll := by
   decide +kernel
@@ -797,12 +807,12 @@ theorem aPollIsDueAfterOneIntervalAndAfterTheClockGoesBack :
       nextMove (lit 1010 1740 1000 900 1 false false false) = .sleep := by
   decide +kernel
 
-theorem aFirstPollThatFailedIsNotTriedAgainPastTheFit :
+private theorem aFirstPollThatFailedIsNotTriedAgainPastTheFit :
     nextMove { lit 161 100 0 0 0 false false false with started := 100 } = .poll ∧
       nextMove { lit 161 100 101 0 1 false false false with started := 100 } = .quiet := by
   decide +kernel
 
-theorem aPollJustTriedAtTheStartIsTheFirstPoll :
+private theorem aPollJustTriedAtTheStartIsTheFirstPoll :
     nextMove { lit 161 100 100 0 1 false false false with started := 100 } = .quiet ∧
       nextMove { lit 161 100 99 0 1 false false false with started := 100 } = .poll := by
   decide +kernel

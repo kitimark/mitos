@@ -1,9 +1,13 @@
-import MitosGate.CheatsPlan
-import MitosGate.CheatsShard
-import MitosGate.CheatsSlot
-import MitosGate.DecideList
-import MitosGate.IndexMod
-import MitosGate.ShardAggregate
+module
+
+public import MitosGate.CheatsPlan
+public import MitosGate.CheatsShard
+public import MitosGate.CheatsSlot
+public import MitosGate.DecideList
+public import MitosGate.IndexMod
+public import MitosGate.ShardAggregate
+
+@[expose] public section
 
 namespace MitosGate.CheatsAggregate
 

@@ -5,8 +5,8 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")/../.." && pwd)
 fail() { printf 'FAIL %s\n' "$*" >&2; exit 1; }
 
-listed='rules build core eval_lane gate_tests lean_tests cheat_shard accept'
-helpers='runlog diff_runner mutants_prepare scorecard cheat_run'
+listed='rules build core eval_lane gate_tests lean_tests cheat_shard accept prove'
+helpers='selected_lanes jobs_succeeded unpack_gate shard_dirs verify_selected runlog diff_runner mutants_prepare scorecard cheat_run'
 
 inventory=$(cat <<'LIST'
 rules|python3 .agents/scripts/agents-skills.py check
@@ -20,6 +20,7 @@ rules|.github/scripts/cancel-superseded.test.sh
 rules|.github/scripts/cache-key.test.sh
 rules|.github/scripts/bump-lean.test.sh
 rules|.github/scripts/cheat-shard.test.sh
+rules|.github/scripts/ci-select.test.sh
 rules|.github/scripts/ci-lane.test.sh
 rules|.github/scripts/ci-trust.test.sh
 rules|.github/scripts/no-tracked-lake.sh
@@ -32,7 +33,6 @@ core|.github/scripts/app-token.test.sh
 core|.github/scripts/accept-plugins.test.sh
 core|.github/scripts/nightly-baseline.test.sh
 core|python3 -I .github/scripts/gate-tests.test.py
-core|runlog
 core|lake exe mitos-gate imports
 core|lake exe mitos-gate lock --check
 core|bash -c 'cd core && lake check'
@@ -50,7 +50,16 @@ lean_tests|lake --dir run test -- --record-dir "$RUNNER_TEMP/run-out"
 cheat_shard|cheat_run "$1"
 accept|.github/scripts/accept-plugins.sh --lint-only
 accept|.github/scripts/accept-plugins.sh --record
+prove|jobs_succeeded
+prove|unpack_gate
+prove|runlog
+prove|verify_selected
 LIST
+)
+
+selection_line=$(cat <<'SEL'
+  SELECTED=$(lanes | jq -Rnc '[inputs]')
+SEL
 )
 
 glue_pinned=$(cat <<'GLUE'
@@ -77,13 +86,14 @@ pack_tree() {
   ls -l "$RUNNER_TEMP/lake-tree.tar.zst"
 }
 handover_is_complete() { lake build --no-build "${targets[@]}"; }
-usage() { echo "usage: ci-lane.sh rules | build | --lanes | <lane>" >&2; exit 2; }
+usage() { echo "usage: ci-lane.sh rules | build | prove | --lanes | <lane>" >&2; exit 2; }
 lane=${1:-}
 [ $# -eq 1 ] || usage
 case $lane in
   --lanes) lanes ;;
   rules) rules ;;
   build) build ;;
+  prove) prove ;;
   *)
     lanes | grep -qxF -- "$lane" || usage
     out=${RUNNER_TEMP:?}/out
@@ -125,14 +135,31 @@ check() {
   [ "${got% }" = "$want" ] || fail "ci-lane.sh --lanes is [${got% }], pinned [$want]"
   yaml=$(job lane | sed -n 's/^        lane: \[\(.*\)\]$/\1/p' | tr -d ',')
   [ "$yaml" = "$want" ] || fail "ci.yml's lane matrix is [$yaml], ci-lane.sh has [$want]"
-  job prove | grep -qF -- '--shards 3 \' || fail "prove does not verify 3 gate-test shards"
-  job prove | grep -qFx '            gate-test-logs/gate-tests-0 gate-test-logs/gate-tests-1 gate-test-logs/gate-tests-2' \
+  vs=$(body verify_selected)
+  for pair in gate-tests:gate_test_shards lean-tests:lean_test_shards cheat-shard:cheat_shards; do
+    fam=${pair%%:*} var=${pair##*:}
+    [ "$(bash "$lane" --lanes | grep -cE "^$fam-[0-9]+\$")" = "$(sed -n "s/^$var=//p" "$lane")" ] \
+      || fail "the number of $fam lanes is not $var, so prove verifies a different number of shards"
+  done
+  grep -qFx '    gate-bin/mitos-gate suites verify --job "lane=$LANES" --shards "$gate_test_shards" "${dirs[@]}"' <<<"$vs" \
+    || fail "prove does not verify the gate-test shards with the lane result"
+  grep -qFx '    mapfile -t dirs < <(shard_dirs gate-test-logs gate-tests "$gate_test_shards")' <<<"$vs" \
     || fail "prove does not read every gate-tests lane"
-  job prove | grep -qFx '            shards/cheat-shard-0 shards/cheat-shard-1 shards/cheat-shard-2' \
+  grep -qFx '    mapfile -t dirs < <(shard_dirs shards cheat-shard "$cheat_shards")' <<<"$vs" \
     || fail "prove does not read every cheat-shard lane"
-  job prove | grep -qF -- '--shards 1 \' || fail "prove does not verify 1 lean-tests shard"
-  job prove | grep -qFx '            lean-test-logs/lean-tests-0' || fail "prove does not read every lean-tests lane"
-  job prove | grep -qFx '            run-test-logs/run-tests-0' || fail "prove does not read the run/ record"
+  grep -qFx '    gate-bin/mitos-gate suites verify --prefix lean-tests --job "lane=$LANES" --shards "$lean_test_shards" "${dirs[@]}"' <<<"$vs" \
+    || fail "prove does not verify the lean-tests shards with the lane result"
+  grep -qFx '    mapfile -t dirs < <(shard_dirs lean-test-logs lean-tests "$lean_test_shards")' <<<"$vs" \
+    || fail "prove does not read every lean-tests lane"
+  grep -qFx '    gate-bin/mitos-gate suites verify --prefix run-tests --job "lane=$LANES" --shards 1 run-test-logs/run-tests-0' <<<"$vs" \
+    || fail "prove does not read the run/ record"
+  for folder in gate-test-logs lean-test-logs run-test-logs shards; do
+    job prove | grep -qFx "          path: $folder" || fail "prove's download step does not fill $folder, which verify_selected reads"
+  done
+  [ "$(job prove | grep -cE '^(      - |        )run: ')" = 1 ] && job prove | grep -qFx '        run: .github/scripts/ci-lane.sh prove' \
+    || fail "the prove job does not run exactly ci-lane.sh prove"
+  [ "$(body prove | head -1)" = "$selection_line" ] && [ "$(body prove | grep -cFx "$selection_line")" = 1 ] \
+    || fail "prove does not start by selecting every lane, once"
 
   [ "$(job rules | grep -cE '^(      - |        )run: ')" = 1 ] && job rules | grep -qFx '        run: .github/scripts/ci-lane.sh rules' \
     || fail "the rules job does not run exactly ci-lane.sh rules"
@@ -142,10 +169,11 @@ check() {
     || fail "the lane job does not run exactly ci-lane.sh \"\$LANE\""
 
   flat="^  step \"[^\"]*\" ([^|;&']|'[^']*')+\$|^  need_shellcheck\$|^  # |^\$"
+  nonflat() {
+    { if [ "$1" = prove ]; then body prove | grep -vFx "$selection_line" || true; else body "$1"; fi; } | grep -vE "$flat" || true
+  }
   for fn in $listed; do
-    if body "$fn" | grep -vE "$flat" | grep -q .; then
-      fail "$fn is not a flat list of steps: $(body "$fn" | grep -vE "$flat" | head -1)"
-    fi
+    [ -z "$(nonflat "$fn")" ] || fail "$fn is not a flat list of steps: $(nonflat "$fn" | head -1)"
   done
   [ "$(steps build | tr '\n' '|')" = 'lake build "${targets[@]}"|standalone_gate|pack_tree|' ] \
     || fail "build runs more than the gate build, the ldd check and the pack, so code an agent can merge could run before the tree is packed"
@@ -208,22 +236,38 @@ mutate lane-missing-from-matrix "$wf" ', accept]' ']'
 mutate fewer-shards "$sh" 'cheat_shards=3' 'cheat_shards=2'
 mutate lean-tests-missing-from-script "$sh" 'gate-tests-{0..2} lean-tests-0 ' 'gate-tests-{0..2} '
 mutate lean-tests-missing-from-matrix "$wf" 'gate-tests-2, lean-tests-0, ' 'gate-tests-2, '
-mutate lean-tests-not-verified "$wf" '            lean-test-logs/lean-tests-0' '            lean-test-logs/lean-tests-x'
+mutate lean-tests-not-verified "$sh" 'shard_dirs lean-test-logs lean-tests "$lean_test_shards"' 'shard_dirs lean-test-logs lean-tests-x "$lean_test_shards"'
 mutate lean-tests-no-record "$sh" ' --record-dir "$out"' ''
 mutate lean-tests-swallowed "$sh" '--record-dir "$out"' '--record-dir "$out" || true'
 mutate lean-tests-dispatch-noop "$sh" '      lean-tests-*) lean_tests "${lane#lean-tests-}" ;;' '      lean-tests-*) : ;;'
-mutate run-tests-not-verified "$wf" '            run-test-logs/run-tests-0' '            run-test-logs/run-tests-x'
+mutate run-tests-not-verified "$sh" '--shards 1 run-test-logs/run-tests-0' '--shards 1 run-test-logs/run-tests-x'
 mutate run-tests-no-record "$sh" ' --record-dir "$RUNNER_TEMP/run-out"' ''
 mutate test-driver-not-built "$sh" 'mitos-gate mitos-test +MitosGate' 'mitos-gate +MitosGate'
 mutate rules-builds "$sh" '  step "No tracked file lies under a .lake directory"' $'  step "Build" lake build\n  step "No tracked file lies under a .lake directory"'
 mutate run-not-last "$sh" '  step "The runner boundary script refuses what it must" .github/scripts/run-boundary.test.sh' \
-  $'  step "Run log again" runlog\n  step "The runner boundary script refuses what it must" .github/scripts/run-boundary.test.sh'
+  $'  step "Import rule again" lake exe mitos-gate imports\n  step "The runner boundary script refuses what it must" .github/scripts/run-boundary.test.sh'
 mutate logs-packed "$sh" '--exclude=.lake/cheats --exclude=.lake/mutants ' ''
 mutate lane-runs-own-command "$wf" '        run: .github/scripts/ci-lane.sh "$LANE"' $'        run: .github/scripts/ci-lane.sh "$LANE"\n      - run: lake build'
 mutate dispatch-core-noop "$sh" '      core) core ;;' '      core) : ;;'
 mutate dispatch-rules-noop "$sh" '  rules) rules ;;' '  rules) : ;;'
 mutate dispatch-build-noop "$sh" '  build) build ;;' '  build) : ;;'
+mutate dispatch-prove-noop "$sh" '  prove) prove ;;' '  prove) : ;;'
 mutate step-nop "$sh" 'shift; ( "$@" ); printf' 'shift; printf'
 mutate step-echo-swallow "$sh" '( "$@" );' '( "$@" ) || echo failed;'
 mutate core-redefined "$sh" $'\n# --- dispatch' $'\ncore() {\n  :\n}\n\n# --- dispatch'
 mutate scorecard-dead-copy "$sh" $'scorecard() {\n' $'scorecard() {\n  :\n}\n\nscorecard_kept() {\n'
+mutate gate-tests-not-verified "$sh" 'shard_dirs gate-test-logs gate-tests "$gate_test_shards"' 'shard_dirs gate-test-logs gate-tests-x "$gate_test_shards"'
+mutate cheat-shards-not-read "$sh" 'shard_dirs shards cheat-shard "$cheat_shards"' 'shard_dirs shards cheat-shard-x "$cheat_shards"'
+mutate gate-tests-fewer-shards "$sh" '--job "lane=$LANES" --shards "$gate_test_shards" "${dirs[@]}"' '--job "lane=$LANES" --shards 2 "${dirs[@]}"'
+mutate lean-tests-fewer-shards "$sh" '--prefix lean-tests --job "lane=$LANES" --shards "$lean_test_shards"' '--prefix lean-tests --job "lane=$LANES" --shards 2'
+mutate gate-tests-constant-status "$sh" '--job "lane=$LANES" --shards "$gate_test_shards"' '--job "lane=success" --shards "$gate_test_shards"'
+mutate prove-not-run "$wf" '        run: .github/scripts/ci-lane.sh prove' '        run: .github/scripts/ci-lane.sh rules'
+mutate prove-folder-moved "$wf" '          path: gate-test-logs' '          path: gate-test-logs-x'
+mutate prove-run-log-dropped "$sh" $'  step "Run-log day files match the base, one record per (task, role, attempt)" runlog\n' ''
+mutate prove-evidence-dropped "$sh" $'  step "The evidence of every lane family" verify_selected\n' ''
+mutate prove-results-unchecked "$sh" $'  step "Every job before prove succeeded, and the lane job ran" jobs_succeeded\n' ''
+mutate prove-gate-unpacked-late "$sh" $'  step "The gate binary that the build job linked and checked" unpack_gate\n  step "Run-log day files match the base, one record per (task, role, attempt)" runlog\n' \
+  $'  step "Run-log day files match the base, one record per (task, role, attempt)" runlog\n  step "The gate binary that the build job linked and checked" unpack_gate\n'
+mutate prove-selects-one-lane "$sh" "SELECTED=\$(lanes | jq -Rnc '[inputs]')" "SELECTED='[\"core\"]'"
+mutate prove-selection-swallowed "$sh" "SELECTED=\$(lanes | jq -Rnc '[inputs]')" "SELECTED=\$(lanes | jq -Rnc '[inputs]') || true"
+mutate selection-in-core "$sh" $'core() {\n' $'core() {\n  SELECTED=$(lanes | jq -Rnc \'[inputs]\')\n'

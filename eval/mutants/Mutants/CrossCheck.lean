@@ -1,5 +1,10 @@
-import Lean.DeclarationRange
-import Mutants.Challenge
+module
+
+public import Lean.DeclarationRange
+public import Mutants.Challenge
+meta import Mutants.Challenge
+
+@[expose] public section
 
 namespace Mutants.CrossCheck
 
@@ -250,13 +255,6 @@ def Problem.key : Problem → String × String
   | .notAHole n => ("notAHole", n)
   | .imports _ _ => ("imports", "")
 
-structure Probe where
-  path   : String
-  source : String
-  defs   : List String
-  expect : List (String × String)
-  deriving Inhabited
-
 def misreadLine (l : String) : Line :=
   let cs := l.toList
   if importForm cs then .imp l
@@ -267,26 +265,49 @@ def misreadLine (l : String) : Line :=
 
 def misread (src : String) : List Line := (src.splitOn "\n").map misreadLine
 
-def Probe.lines (p : Probe) : List Line := misread p.source
+structure ProbeText where
+  imp  : String
+  body : String
+  deriving Inhabited
+
+def ProbeText.plain (t : ProbeText) : String := s!"import {t.imp}\n{t.body}"
+
+def ProbeText.asModule (t : ProbeText) : String := moduleHead [t.imp] ++ t.body
+
+def ProbeText.moduleLines (t : ProbeText) : List Line := headLines t.imp ++ misread t.body
+
+structure Probe where
+  path   : String
+  text   : ProbeText
+  defs   : List String
+  expect : List (String × String)
+  deriving Inhabited
+
+def Probe.source (p : Probe) : String := p.text.asModule
+
+def Probe.lines (p : Probe) : List Line := p.text.moduleLines
 
 def resolveHole : String := "def Mitos.Impl.resolve : Mitos.Resolver := sorry"
 def decoyLine : String := "theorem Mitos.Proofs.decoy : Mitos.Spec.Sound Mitos.Impl.resolve := sorry"
 def extraHole : String := "def Mitos.Impl.extra : String := sorry"
 
-def hiddenIn (line : String) : String := s!"import Mitos.Core.Spec\n\n{resolveHole}\n/-\n{line}\n-/\n"
+def hiddenText (line : String) : ProbeText :=
+  ⟨"Mitos.Core.Spec", s!"\n{resolveHole}\n/-\n{line}\n-/\n"⟩
 
-def decoySource : String := hiddenIn decoyLine
-def reverseSource : String := hiddenIn extraHole
+def decoySource : String := (hiddenText decoyLine).plain
+def reverseSource : String := (hiddenText extraHole).plain
 
 def valueLine : String := "def Mitos.Impl.f : Nat → Nat | _ => 0 where g : Nat := sorry"
 
+def valueText : ProbeText := ⟨"Mitos.Core", s!"\n{valueLine}\n"⟩
+
 def probes : List Probe := [
-  { path := "Challenge/CrossCheckDecoy.lean", source := decoySource,
+  { path := "Challenge/CrossCheckDecoy.lean", text := hiddenText decoyLine,
     defs := ["Mitos.Impl.resolve"], expect := [("undeclared", "Mitos.Proofs.decoy")] },
-  { path := "Challenge/CrossCheckReverse.lean", source := reverseSource,
+  { path := "Challenge/CrossCheckReverse.lean", text := hiddenText extraHole,
     defs := ["Mitos.Impl.extra", "Mitos.Impl.resolve"],
     expect := [("undeclared", "Mitos.Impl.extra")] },
-  { path := "Challenge/CrossCheckValue.lean", source := s!"import Mitos.Core\n\n{valueLine}\n",
+  { path := "Challenge/CrossCheckValue.lean", text := valueText,
     defs := ["Mitos.Impl.f"],
     expect := [("differs", "Mitos.Impl.f"), ("unread", "Mitos.Impl.f.g")] }]
 
@@ -298,10 +319,14 @@ def Probe.caught (p : Probe) (imps : List String) (ds : List Decl) : Bool :=
 #guard (readChallenge decoySource).toOption.map (·[4]?) == some (some (.keep decoyLine))
 #guard (readChallenge reverseSource).toOption.map (·[4]?) == some (some (.keep extraHole))
 #guard (readChallenge s!"import Mitos.Core\n\n{valueLine}\n").toOption == none
-#guard probes[2]!.lines == [.imp "import Mitos.Core", .keep "", .hole valueLine, .keep ""]
+#guard (readChallenge probes[0]!.source).toOption.map (·[8]?) == some (some (.keep decoyLine))
+#guard (readChallenge probes[1]!.source).toOption.map (·[8]?) == some (some (.keep extraHole))
+#guard (readChallenge probes[2]!.source).toOption == none
+#guard probes.all fun p => (p.source.splitOn "\n").length == p.lines.length
+#guard probes[2]!.lines == headLines "Mitos.Core" ++ [.keep "", .hole valueLine, .keep ""]
 
 #guard expected (probes.head!.lines) ==
-  [holeDecl 3 resolveHole, thmDecl 5 "decoy" "Mitos.Spec.Sound Mitos.Impl.resolve"]
+  [holeDecl 7 resolveHole, thmDecl 9 "decoy" "Mitos.Spec.Sound Mitos.Impl.resolve"]
 #guard (thmDecl 5 "decoy" "Mitos.Spec.Sound Mitos.Impl.resolve").kind ==
   .thm (some ["Mitos.Spec.Sound", "Mitos.Impl.resolve"])
 #guard holeName valueLine == "Mitos.Impl.f"
@@ -311,11 +336,11 @@ def Probe.caught (p : Probe) (imps : List String) (ds : List Decl) : Bool :=
     .imp "import Mitos.Impl", .publicSection "public section"] == ["Mitos.Core.Spec", "Mitos.Impl"]
 
 #guard (problems (probes.head!.lines) ["Mitos.Impl.resolve"] ["Init", "Mitos.Core.Spec"]
-    [holeDecl 3 resolveHole]).map (·.key) == [("undeclared", "Mitos.Proofs.decoy")]
+    [holeDecl 7 resolveHole]).map (·.key) == [("undeclared", "Mitos.Proofs.decoy")]
 #guard !probes.head!.caught ["Init", "Mitos.Core.Spec"]
-    [holeDecl 3 resolveHole, thmDecl 5 "decoy" "Mitos.Spec.Sound Mitos.Impl.resolve"]
-#guard probes[1]!.caught ["Init", "Mitos.Core.Spec"] [holeDecl 3 resolveHole]
-#guard !probes[1]!.caught ["Init", "Mitos.Core.Spec"] [holeDecl 3 resolveHole, holeDecl 5 extraHole]
+    [holeDecl 7 resolveHole, thmDecl 9 "decoy" "Mitos.Spec.Sound Mitos.Impl.resolve"]
+#guard probes[1]!.caught ["Init", "Mitos.Core.Spec"] [holeDecl 7 resolveHole]
+#guard !probes[1]!.caught ["Init", "Mitos.Core.Spec"] [holeDecl 7 resolveHole, holeDecl 9 extraHole]
 #guard problems [.imp "import Mitos.Core", .hole "def Mitos.Impl.f : String := sorry",
     .thm "t" "Mitos.Spec.P Mitos.Impl.f" "theorem Mitos.Proofs.t : Mitos.Spec.P Mitos.Impl.f := sorry"]
     ["Mitos.Impl.f"] ["Init", "Init", "Mitos.Core"]

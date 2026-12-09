@@ -1,4 +1,8 @@
-import MitosGate.Base.Text
+module
+
+public import MitosGate.Base.Text
+
+@[expose] public section
 
 namespace MitosGate.LandCloses
 

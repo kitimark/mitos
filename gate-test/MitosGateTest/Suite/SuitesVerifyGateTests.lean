@@ -1,6 +1,10 @@
-import MitosGate.ContentId
-import MitosGateTest.Suite
-import MitosGateTest.Workspace
+module
+
+public import MitosGate.ContentId
+public import MitosGateTest.Suite
+public import MitosGateTest.Workspace
+
+@[expose] public section
 
 /-!
 `mitos-gate suites verify` on the `gate-tests` inventory, as `prove` runs it on the three

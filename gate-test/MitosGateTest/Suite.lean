@@ -1,6 +1,11 @@
-import Lean.Elab.Term
-import Lean.Util.Path
-import MitosGate.Util
+module
+
+public import Lean.Elab.Term
+public import Lean.Util.Path
+public import MitosGate.Util
+meta import Lean.Elab.Term
+
+@[expose] public section
 
 /-!
 The shape of a `lake test` suite. A suite is one module under `gate-test/MitosGateTest/Suite/`. Its

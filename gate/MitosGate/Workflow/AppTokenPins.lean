@@ -1,4 +1,13 @@
-import MitosGate.Workflow.PinNode
+module
+
+public import MitosGate.Workflow.PinNode
+import all MitosGate.Workflow.PinNode
+import all Init.Data.String.TakeDrop
+import all Init.Data.String.Pattern.Basic
+import all Init.Data.String.Pattern.String
+import all Init.Data.String.Slice
+
+@[expose] public section
 
 namespace MitosGate.Workflow.AppTokenPins
 
@@ -23,6 +32,7 @@ private def mintLeaf (leaf : Leaf) : Bool :=
     | .text ref => (lower ref).startsWith action
     | _ => false
 
+@[no_expose]
 def mintCount (workflows : List Doc) : Nat :=
   (workflows.flatMap fun d => d.leaves.filter mintLeaf).length
 
@@ -82,11 +92,13 @@ private def workflowShape (d : Doc) : Bool :=
 private def workflowAuthority (d : Doc) : Bool :=
   (d.leaves.filter mintLeaf).all (mintAuthority d)
 
+@[no_expose]
 def holds (land : Doc) (unprivileged : List Doc) : Prop :=
   let allWorkflows := land :: unprivileged
   mintCount allWorkflows ≠ 0 ∧ allWorkflows.all workflowShape = true ∧
     allWorkflows.all workflowAuthority = true ∧ mintCount unprivileged = 0
 
+@[no_expose]
 def check (land : Doc) (unprivileged : List Doc) : Except String Unit :=
   let allWorkflows := land :: unprivileged
   if mintCount allWorkflows = 0 then .error "mint.missing"

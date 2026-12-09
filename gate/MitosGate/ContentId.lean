@@ -1,5 +1,11 @@
-import MitosGate.RunLog
-import Std.Data.String.ToNat
+module
+
+public import MitosGate.RunLog
+public import Std.Data.String.ToNat
+import all Init.Data.String.Defs
+import all MitosGate.RunLog
+
+@[expose] public section
 
 namespace MitosGate.ContentId
 
@@ -468,6 +474,7 @@ def objectEnv (objects : Option System.FilePath) : Array (String × Option Strin
   | none => #[]
   | some directory => #[("GIT_OBJECT_DIRECTORY", some directory.toString), ("GIT_NO_LAZY_FETCH", some "1")]
 
+@[no_expose]
 def git (args : Array String) (objects : Option System.FilePath := none) : M ByteArray := do
   flushParentStdoutBeforeChild
   let child ← IO.Process.spawn {
@@ -497,6 +504,7 @@ def sha256Hex (b : ByteArray) : IO String := do
     throw <| IO.userError s!"sha256sum failed: {err}"
   return hex
 
+@[no_expose]
 def resolve (rev : String) (objects : Option System.FilePath := none) : M String := do
   if rev.isEmpty || rev.startsWith "-" then throw (quote rev ++ msg " is not a revision")
   let r : Except Message ByteArray ←
@@ -513,6 +521,7 @@ structure Entry where
   status : String
   path : String
 
+@[no_expose]
 def parseRaw : List String → Except Message (List Entry)
   | [] | [""] => .ok []
   | info :: path :: rest =>
@@ -524,6 +533,7 @@ def parseRaw : List String → Except Message (List Entry)
     | _ => .error (msg "unexpected --raw entry " ++ quote info)
   | [x] => .error (msg "unexpected end of --raw output after " ++ quote x)
 
+@[no_expose]
 def splitBlocks : List String → Except Message (List (List String))
   | [] => .ok []
   | l :: ls =>
@@ -551,6 +561,7 @@ structure Result where
   runs : List RunFile
   id : String
 
+@[no_expose]
 def compute (base head : String) (objects : Option System.FilePath := none) : M Result := do
   let b ← resolve base objects
   let h ← resolve head objects
@@ -592,6 +603,7 @@ def compute (base head : String) (objects : Option System.FilePath := none) : M 
 
 def logLine (s : String) : String := ciLine s
 
+@[no_expose]
 def cli (args : List String) (usage : String) : IO UInt32 := do
   let verbose := args.contains "--verbose"
   match args.filter (· != "--verbose") with

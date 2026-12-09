@@ -22,6 +22,7 @@ import MitosGateTest.Suite.SuitesVerifyGateTests
 import MitosGateTest.Suite.WatchAudit
 import MitosGateTest.Suite.WatchCli
 import MitosGateTest.Suite.WorkflowCli
+import MitosGateTest.Suite.WorkflowPins
 import MitosGateTest.Suite.WorkflowSelect
 import MitosGateTest.Suite.YamlViewProperty
 
@@ -58,6 +59,7 @@ def all : List Suite :=
     Suite.WatchAudit.suite,
     Suite.WatchCli.suite,
     Suite.WorkflowCli.suite,
+    Suite.WorkflowPins.suite,
     Suite.WorkflowSelect.suite,
     Suite.YamlViewProperty.suite ]
 

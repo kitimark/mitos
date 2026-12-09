@@ -1,6 +1,10 @@
-import Lean
-import MitosGate.Util
-import MitosGate.Lock.Canon
+module
+
+public import Lean
+public import MitosGate.Util
+public import MitosGate.Lock.Canon
+
+public section
 
 /-!
 (`Expr.hash` is not used: its effective width is 32 bits.)

@@ -1,3 +1,7 @@
+module
+
+@[expose] public section
+
 namespace Mutants
 
 def splitFirst (pat : List Char) : List Char → Option (List Char × List Char)

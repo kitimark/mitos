@@ -1,6 +1,12 @@
-import MitosGate.Imports
-import MitosGate.Lint
-import Mutants.Manifest
+module
+
+public import MitosGate.Imports
+public import MitosGate.Lint
+public import Mutants.Manifest
+meta import MitosGate.Lint
+meta import Mutants.Manifest
+
+@[expose] public section
 
 namespace Mutants.Lint
 open Lean
@@ -123,6 +129,57 @@ def walk : List (List String) → List (Pos × String × Scoped) → List (Pos �
       else (p, t, .unbalanced) :: walk [] cs
     | .decl (some n) => (p, t, .declared (fullName cur n)) :: walk st cs
     | .ns none | .sec none | .close none | .decl none => (p, t, .unreadable) :: walk st cs
+
+def balancedFrom : Nat → List Scoped → Bool
+  | _, [] => true
+  | d, .ns (some n) :: cs => balancedFrom (d + n.length) cs
+  | d, .sec (some n) :: cs => balancedFrom (d + max 1 n.length) cs
+  | d, .close (some n) :: cs => decide (max 1 n.length ≤ d) && balancedFrom (d - max 1 n.length) cs
+  | d, .decl _ :: cs => balancedFrom d cs
+  | _, .ns none :: _ => false
+  | _, .sec none :: _ => false
+  | _, .close none :: _ => false
+
+theorem walk_balanced : ∀ {st : List (List String)} {cs : List (Pos × String × Scoped)},
+    (∀ f ∈ walk st cs, f.2.2 ≠ .unbalanced ∧ f.2.2 ≠ .unreadable) →
+      balancedFrom st.length (cs.map (·.2.2)) = true
+  | _, [], _ => by simp [balancedFrom]
+  | st, (p, t, c) :: cs, h => by
+    cases c with
+    | ns n =>
+      cases n with
+      | none => exact absurd rfl (h (p, t, .unreadable) (by simp [walk])).2
+      | some n =>
+        have ih := walk_balanced (st := nsScopes (st.headD []) n ++ st) (cs := cs)
+          (fun f hf => h f (by simp only [walk]; exact List.mem_cons_of_mem _ hf))
+        simp only [List.length_append, nsScopes, List.length_reverse, List.length_map,
+          List.length_range] at ih
+        simpa [balancedFrom, Nat.add_comm] using ih
+    | sec n =>
+      cases n with
+      | none => exact absurd rfl (h (p, t, .unreadable) (by simp [walk])).2
+      | some n =>
+        have ih := walk_balanced (st := List.replicate (max 1 n.length) (st.headD []) ++ st) (cs := cs)
+          (fun f hf => h f (by simpa [walk] using hf))
+        simp only [List.length_append, List.length_replicate] at ih
+        simpa [balancedFrom, Nat.add_comm] using ih
+    | close n =>
+      cases n with
+      | none => exact absurd rfl (h (p, t, .unreadable) (by simp [walk])).2
+      | some n =>
+        by_cases hk : max 1 n.length ≤ st.length
+        · have ih := walk_balanced (st := st.drop (max 1 n.length)) (cs := cs)
+            (fun f hf => h f (by simpa [walk, hk] using hf))
+          simp only [List.length_drop] at ih
+          simp [balancedFrom, hk, ih]
+        · exact absurd rfl (h (p, t, .unbalanced) (by simp [walk, hk])).1
+    | decl n =>
+      cases n with
+      | none => exact absurd rfl (h (p, t, .unreadable) (by simp [walk])).2
+      | some n =>
+        have ih := walk_balanced (st := st) (cs := cs)
+          (fun f hf => h f (by simp only [walk]; exact List.mem_cons_of_mem _ hf))
+        simpa [balancedFrom] using ih
 
 def strictlyUnder (pre name : List String) : Bool :=
   pre.isPrefixOf name && pre.length < name.length
@@ -284,6 +341,13 @@ theorem problems_eq_nil_iff {k : Kind} {a : Allowed} {s : Source} :
       · simpa using hw f hf
       · simpa using ho o ho'
 
+theorem problems_nil_balanced {k : Kind} {a : Allowed} {s : Source}
+    (h : problems k a s = []) : balancedFrom 0 (s.scopes.map (·.2.2)) = true := by
+  have hw := (problems_eq_nil_iff.mp h).2.2.2.2.2.2.2.1
+  exact walk_balanced (st := []) fun f hf => by
+    have := hw f hf
+    constructor <;> intro he <;> rw [he] at this <;> simp [Kind.foundOk] at this
+
 def wordChar (c : Char) : Bool :=
   c.isAlphanum || c == '_' || c == '\'' || c == '!' || c == '?'
 
@@ -403,6 +467,7 @@ private def posOf (fm : FileMap) (stx : Syntax) : Pos :=
 private def headOf (fm : FileMap) (stx : Syntax) : String :=
   ((MitosGate.Lint.tokensOf fm stx #[])[0]?.map (·.text)).getD (toString stx.getKind)
 
+@[no_expose]
 partial def keywordsOf (fm : FileMap) (stx : Syntax) (acc : Array (Pos × String)) :
     Array (Pos × String) :=
   match stx with
@@ -410,6 +475,7 @@ partial def keywordsOf (fm : FileMap) (stx : Syntax) (acc : Array (Pos × String
   | .node _ _ args => args.foldl (fun a s => keywordsOf fm s a) acc
   | _ => acc
 
+@[no_expose]
 partial def attributesOf (fm : FileMap) (stx : Syntax) (acc : Array (Pos × String)) :
     Array (Pos × String) :=
   match stx with
@@ -450,6 +516,7 @@ private partial def identsOf (stx : Syntax) (acc : Array Syntax) : Array Syntax 
   | .node _ _ args => args.foldl (fun a s => identsOf s a) acc
   | _ => acc
 
+@[no_expose]
 partial def opensOf (fm : FileMap) (stx : Syntax) (acc : Array (Pos × String × Option (List String))) :
     Array (Pos × String × Option (List String)) :=
   match stx with
@@ -463,6 +530,7 @@ partial def opensOf (fm : FileMap) (stx : Syntax) (acc : Array (Pos × String ×
     args.foldl (fun a s => opensOf fm s a) acc
   | _ => acc
 
+@[no_expose]
 def read (env : Environment) (src : String) : IO Source := do
   match ← MitosGate.Lint.parse env src with
   | .error v => return { unparsed := some ((v.line, v.col), v.msg) }
@@ -487,8 +555,11 @@ def read (env : Environment) (src : String) : IO Source := do
              attributes := attributes.toList, tokens := tokens.toList, scopes := scopes.toList,
              opens := opens.toList }
 
+def render (file : String) (ps : List (Pos × String)) : List String :=
+  ps.map fun ((l, c), msg) => s!"{file}:{l}:{c}: {msg}"
+
 def check (env : Environment) (k : Kind) (a : Allowed) (file src : String) : IO (List String) := do
-  return (problems k a (← read env src)).map fun ((l, c), msg) => s!"{file}:{l}:{c}: {msg}"
+  return render file (problems k a (← read env src))
 
 #guard Kind.impl.imports == MitosGate.Imports.Layer.impl.allowed
 #guard Kind.proofs.imports == MitosGate.Imports.Layer.proofs.allowed
@@ -518,6 +589,11 @@ def check (env : Environment) (k : Kind) (a : Allowed) (file src : String) : IO 
     ((3, 1), "def", .decl (some ["_root_", "Mitos", "Refute", "x"])), ((4, 1), "end", .close (some ["Mitos", "Impl"])),
     ((5, 1), "namespace", .ns none)]).map (·.2.2) =
   [.entered ["Mitos"], .entered ["Mitos", "Impl"], .declared ["Mitos", "Refute", "x"], .unreadable]
+#guard balancedFrom 0 [.close (some [])] == false
+#guard balancedFrom 0 [.ns (some ["Mitos", "Refute"]), .sec (some []), .close (some []),
+  .close (some ["Mitos", "Refute"]), .decl (some ["x"])]
+#guard !balancedFrom 0 [.ns (some ["Mitos"]), .close (some ["Mitos"]), .close (some [])]
+#guard [Scoped.ns none, .sec none, .close none].all fun c => !balancedFrom 1 [c]
 #guard Kind.impl.declOk ["Mitos", "Impl", "resolve"] && !Kind.impl.declOk ["Mitos", "Impl"] &&
   !Kind.impl.declOk ["Mitos", "Refute", "Mitos", "Spec", "X"] && !Kind.impl.declOk ["Mitos", "Mitos", "Impl", "resolve"] &&
   !Kind.impl.declOk ["Mitos", "Impl", "_root_", "x"]

@@ -1,5 +1,9 @@
-import MitosGate.Speech.Syntax
-import Std.Time.Date.Unit.Year
+module
+
+public import MitosGate.Speech.Syntax
+public import Std.Time.Date.Unit.Year
+
+@[expose] public section
 
 namespace MitosGate.Speech
 

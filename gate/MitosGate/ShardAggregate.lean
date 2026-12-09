@@ -1,5 +1,9 @@
-import MitosGate.DecideList
-import MitosGate.IndexMod
+module
+
+public import MitosGate.DecideList
+public import MitosGate.IndexMod
+
+@[expose] public section
 
 namespace MitosGate.ShardAggregate
 
@@ -283,11 +287,11 @@ theorem verify_accept_iff {Item Slot Fault : Type}
 
 namespace Fixture
 
-private def echoPolicy : ShardPolicy String (Except String (List String)) String where
+def echoPolicy : ShardPolicy String (Except String (List String)) String where
   itemId := id
   checkSlot _ _ _ slot := slot
 
-private def goodInput : AggregateInput String (Except String (List String)) where
+def goodInput : AggregateInput String (Except String (List String)) where
   jobs := [⟨"checks", .success⟩, ⟨"shards", .success⟩]
   count := 2
   inventory := ["a", "b", "c"]

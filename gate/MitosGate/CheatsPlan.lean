@@ -1,7 +1,11 @@
-import MitosGate.CheatsRecord
-import MitosGate.CheatsShard
-import MitosGate.DecideList
-import MitosGate.Base.Text
+module
+
+public import MitosGate.CheatsRecord
+public import MitosGate.CheatsShard
+public import MitosGate.DecideList
+public import MitosGate.Base.Text
+
+@[expose] public section
 
 namespace MitosGate.CheatsAggregate
 
