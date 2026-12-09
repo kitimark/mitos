@@ -1,17 +1,21 @@
-import MitosGate.Lint
-import MitosGate.ImportsCli
-import MitosGate.Lock
-import MitosGate.Accept
-import MitosGate.BuiltScan
-import MitosGate.RunLog
-import MitosGate.ContentId
-import MitosGate.CheatsRun
-import MitosGate.Sandbox
-import MitosGate.LandViewCli
-import MitosGate.LandClosesCli
-import MitosGate.WorkflowCli
-import MitosGate.WatchCli
-import MitosGate.SuitesCli
+module
+
+public import MitosGate.Lint
+public import MitosGate.ImportsCli
+public import MitosGate.Lock
+public import MitosGate.Accept
+public import MitosGate.BuiltScan
+public import MitosGate.RunLog
+public import MitosGate.ContentId
+public import MitosGate.CheatsRun
+public import MitosGate.Sandbox
+public import MitosGate.LandViewCli
+public import MitosGate.LandClosesCli
+public import MitosGate.WorkflowCli
+public import MitosGate.WatchCli
+public import MitosGate.SuitesCli
+
+@[expose] public section
 
 open MitosGate
 
@@ -236,7 +240,7 @@ def cli (args : List String) : IO UInt32 := do
   | "watch" :: rest => WatchCli.cli rest usage
   | _ => IO.eprintln usage; return 2
 
-def main (args : List String) : IO UInt32 := do
+public def main (args : List String) : IO UInt32 := do
   try cli args
   catch e =>
     IO.eprintln (ciLine s!"uncaught exception: {e}")

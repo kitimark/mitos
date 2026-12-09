@@ -1,7 +1,13 @@
-import MitosGate.Sandbox
-import MitosGate.Util
-import MitosGateTest.Suite
-import MitosGateTest.Workspace
+module
+
+public import MitosGate.Sandbox
+public import MitosGate.Util
+public import MitosGateTest.Suite
+public import MitosGateTest.Workspace
+meta import MitosGate.Sandbox
+meta import MitosGateTest.Workspace
+
+public section
 
 /-!
 The enforcement probes of P3-003 (#664, #988), ported from part 2 of `gate/sandbox-test.sh`. Each
@@ -960,7 +966,7 @@ def run (ctx : Context) : CheckM Unit := do
     finally
       reap fx.unique
 
-def suite : Suite := { module := this_module%, run }
+@[expose] def suite : Suite := { module := this_module%, run }
 
 -- Every mutant applies to the author's or the worker's command and changes it: #988's "all 24
 -- mutants applied", checked when the suite builds.

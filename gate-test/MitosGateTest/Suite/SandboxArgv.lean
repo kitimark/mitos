@@ -1,6 +1,10 @@
-import MitosGate.Sandbox
-import MitosGateTest.Suite
-import MitosGateTest.Workspace
+module
+
+public import MitosGate.Sandbox
+public import MitosGateTest.Suite
+public import MitosGateTest.Workspace
+
+@[expose] public section
 
 /-!
 `MitosGate.Sandbox`'s policies, their path refusals and the command they print (#932). Layer 1

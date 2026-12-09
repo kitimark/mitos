@@ -1,8 +1,13 @@
-import Lean
-import MitosGate.Built
-import MitosGate.Cheats
-import MitosGate.CtorIdx
-import MitosGate.Sandbox
+module
+
+public import Lean
+public import MitosGate.Built
+public import MitosGate.Cheats
+public import MitosGate.CtorIdx
+public import MitosGate.Sandbox
+import all Lean.Data.Json.Basic
+
+@[expose] public section
 
 /-!
 # The built check's reader and its caller
@@ -134,9 +139,9 @@ def factsFromJson? (j : Json) : Except String Facts := do
 
 theorem okBind {α β : Type} (a : α) (f : α → Except String β) : (Except.ok a >>= f) = f a := rfl
 
-theorem getStr?_str (x : String) : (Json.str x).getStr? = .ok x := rfl
+private theorem getStr?_str (x : String) : (Json.str x).getStr? = .ok x := rfl
 
-theorem getArr?_arr (xs : Array Json) : (Json.arr xs).getArr? = .ok xs := rfl
+private theorem getArr?_arr (xs : Array Json) : (Json.arr xs).getArr? = .ok xs := rfl
 
 theorem constFromJson_constToJson (c : Const) : constFromJson? (constToJson c) = .ok c := by
   obtain ⟨n, k, s⟩ := c
@@ -147,7 +152,7 @@ theorem constFromJson_constToJson (c : Const) : constFromJson? (constToJson c) =
     kindOfTag?_kindTag, safetyOfTag?_safetyTag]
   rfl
 
-theorem extFromJson_extToJson (e : ExtEntries) : extFromJson? (extToJson e) = .ok e := rfl
+private theorem extFromJson_extToJson (e : ExtEntries) : extFromJson? (extToJson e) = .ok e := rfl
 
 theorem pairFromJson_pairToJson (p : ImplPair) : pairFromJson? (pairToJson p) = .ok p := by
   obtain ⟨d, t, g⟩ := p

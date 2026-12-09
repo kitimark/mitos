@@ -1,6 +1,12 @@
-import Lean.CoreM
-import Lean.Util.CollectAxioms
-import MitosGate.LandCloses
+module
+
+public import Lean.CoreM
+public import Lean.Util.CollectAxioms
+public import MitosGate.AuditView
+public import MitosGate.LandCloses
+import all MitosGate.Base.Text
+
+@[expose] public section
 
 namespace MitosGate.LandCloses
 
@@ -145,7 +151,7 @@ theorem aReadOfAnotherIssueOrRepositoryNeverCloses :
 end Fixture
 
 open Lean in
-#eval show CoreM Unit from do
+def Fixtures.audit (_ : AuditView.PrivateView) : CoreM Unit := do
   let standard := [``propext, ``Classical.choice, ``Quot.sound]
   let fixtures := (← getEnv).constants.fold (fun acc n c =>
     if (`MitosGate.LandCloses.Fixture).isPrefixOf n && c.isTheorem then acc.push n else acc) #[]

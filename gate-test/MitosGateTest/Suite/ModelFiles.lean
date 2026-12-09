@@ -1,7 +1,11 @@
-import MitosGate.Accept
-import MitosGate.CheatsRun
-import MitosGateTest.Suite
-import MitosGateTest.Workspace
+module
+
+public import MitosGate.Accept
+public import MitosGate.CheatsRun
+public import MitosGateTest.Suite
+public import MitosGateTest.Workspace
+
+@[expose] public section
 
 /-!
 Gate 0 reads the model files once and only as regular UTF-8 files. On a scratch copy of the example

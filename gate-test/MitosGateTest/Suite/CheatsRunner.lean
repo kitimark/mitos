@@ -1,5 +1,9 @@
-import MitosGate.CheatsRun
-import MitosGateTest.Suite
+module
+
+public import MitosGate.CheatsRun
+public import MitosGateTest.Suite
+
+@[expose] public section
 
 /-!
 The cheat runner's process handling: a run that times out leaves no process behind, its verdict is

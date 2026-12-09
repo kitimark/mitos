@@ -1,5 +1,9 @@
-import MitosGate.Yaml
-import MitosGate.Util
+module
+
+public import MitosGate.Yaml
+public import MitosGate.Util
+
+public section
 
 namespace MitosGate.Workflow.NoCache
 

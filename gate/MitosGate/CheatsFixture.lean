@@ -1,9 +1,18 @@
-import Lean.CoreM
-import Lean.Util.CollectAxioms
-import MitosGate.CheatsAggregate
-import MitosGate.DecideList
-import MitosGate.Base.Text
-import MitosGate.IndexMod
+module
+
+public import Lean.CoreM
+public import Lean.Util.CollectAxioms
+public import MitosGate.AuditView
+public import MitosGate.CheatsAggregate
+public import MitosGate.DecideList
+public import MitosGate.Base.Text
+public import MitosGate.IndexMod
+import all MitosGate.Base.Text
+import all Init.Data.Repr
+import all Init.Data.String.Defs
+import all Init.Data.ByteArray.Lex
+
+@[expose] public section
 
 namespace MitosGate.CheatsAggregate
 
@@ -183,8 +192,12 @@ theorem ownedRowWins :
 
 end Fixture
 
+end MitosGate.CheatsAggregate
+
+namespace MitosGate.CheatsFixture
+
 open Lean in
-#eval show CoreM Unit from do
+def audit (_ : AuditView.PrivateView) : CoreM Unit := do
   let standard := [``propext, ``Classical.choice, ``Quot.sound]
   -- Every `MitosGate` theorem in this file's import closure. A new imported module
   -- is scanned without editing a prefix list. Theorems outside that closure are
@@ -201,4 +214,4 @@ open Lean in
       unless standard.contains a do
         throwError "{n} depends on the axiom {a}"
 
-end MitosGate.CheatsAggregate
+end MitosGate.CheatsFixture

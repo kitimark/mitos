@@ -1,4 +1,9 @@
-import MitosGate.Yaml
+module
+
+public import MitosGate.Yaml
+import all MitosGate.Yaml.View
+
+public section
 
 namespace MitosGate.Workflow
 

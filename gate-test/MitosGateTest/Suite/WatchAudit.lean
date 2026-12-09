@@ -12,8 +12,9 @@ a theorem for each of the Watch statements and no other statement, and on a Lean
 theorem or with arguments, under another name for `Prop` or as an inductive predicate, an opaque
 statement, `sorry` or an axiom under a theorem, and code that may run other than its definition
 (`implemented_by`, `extern`, `unsafe`, `partial`, a hand-written `_unsafe_rec`, a `csimp` swap, an
-`init` function, a `ctorIdx` that Lean did not make). `gate/MitosGate/Watch.lean` runs the audit
-when it is built, so a copy of it with an axiom planted does not build.
+`init` function, a `ctorIdx` that Lean did not make). `MitosGate.WatchAudit.auditedStatements`
+takes a `MitosGate.AuditView.PrivateView`, so it runs only from a file without a module header, such
+as this suite's probe; the suite `Audits` runs it on the gate in `lake test`, and no build runs it.
 
 Each case elaborates a scratch file with the toolchain's `lean`, in a child process, with the
 `LEAN_PATH` that `lake test` gives the driver, which reaches the gate's compiled modules.
@@ -34,7 +35,7 @@ def elaborate (root file : FilePath) : IO IO.Process.Output :=
 every statement the audit finds. -/
 def probe (planted : String) : String :=
   "import MitosGate.Watch\nimport MitosGate.Watch.Gh\n\n" ++ planted ++
-    "\n\n#eval show Lean.CoreM Unit from do\n  for n in ← MitosGate.WatchAudit.auditedStatements do IO.println n\n"
+    "\n\n#eval show Lean.CoreM Unit from do\n  for n in ← MitosGate.WatchAudit.auditedStatements (← MitosGate.AuditView.PrivateView.current) do IO.println n\n"
 
 /-- The rest of `s` after the first occurrence of `p`. -/
 def dropThrough (p : List Char) : List Char → Option (List Char)
@@ -197,23 +198,6 @@ def MitosGate.Watch.planted (x : PlantedT) : Nat := x.ctorIdx" },
 inductive MitosGate.Watch.Planted | a | b
 unsafe def MitosGate.Watch.Planted.ctorIdx._impl (x : MitosGate.Watch.Planted) : Nat := getObjTagNat x" } ]
 
-/-- `Watch.lean` with an axiom planted before its first line after the first that is not an
-import, as the script's `awk` program placed it. -/
-def withAxiom (watch : String) : String := Id.run do
-  let lines := match (watch.splitOn "\n").reverse with
-    | "" :: rest => rest.reverse
-    | l => l.reverse
-  let mut out := ""
-  let mut done := false
-  let mut n := 0
-  for line in lines do
-    n := n + 1
-    if !done && n > 1 && !line.startsWith "import " then
-      out := out ++ "axiom MitosGate.Watch.planted : False\n"
-      done := true
-    out := out ++ line ++ "\n"
-  return out
-
 def run (ctx : Context) : CheckM Unit := do
   let root := ctx.root
   let olean := root / ".lake" / "build" / "lib" / "lean" / "MitosGate" / "Watch.olean"
@@ -229,12 +213,6 @@ def run (ctx : Context) : CheckM Unit := do
       IO.FS.writeFile file (probe p.code)
       let out ← elaborate root file
       expect p.name (failsWithOne out p.parts p.stop) s!"exit {out.exitCode}: {out.stdout}{out.stderr}"
-    let copy := tmp / "WatchCopy.lean"
-    IO.FS.writeFile copy (withAxiom (← IO.FS.readFile (root / "gate" / "MitosGate" / "Watch.lean")))
-    let out ← elaborate root copy
-    expect "Watch.lean runs the audit when it is built: a copy with an axiom planted does not build"
-      (failsWithOne out ["MitosGate.Watch.planted depends on the axiom MitosGate.Watch.planted"] true)
-      s!"exit {out.exitCode}: {out.stdout}{out.stderr}"
 
 def suite : Suite := { module := this_module%, run }
 

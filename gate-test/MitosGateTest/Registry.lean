@@ -1,33 +1,39 @@
-import MitosGateTest.Suite.AcceptRecord
-import MitosGateTest.Suite.BuiltCheck
-import MitosGateTest.Suite.CheatsRunner
-import MitosGateTest.Suite.CheatsShard
-import MitosGateTest.Suite.ChildTimeout
-import MitosGateTest.Suite.CiLogSanitize
-import MitosGateTest.Suite.CiSelect
-import MitosGateTest.Suite.Driver
-import MitosGateTest.Suite.Imports
-import MitosGateTest.Suite.Judgment
-import MitosGateTest.Suite.LandCloses
-import MitosGateTest.Suite.LintAllowlist
-import MitosGateTest.Suite.LintRatchet
-import MitosGateTest.Suite.LockHeader
-import MitosGateTest.Suite.LockMeaning
-import MitosGateTest.Suite.ModelFiles
-import MitosGateTest.Suite.OutcomeKernels
-import MitosGateTest.Suite.Reachability
-import MitosGateTest.Suite.SandboxArgv
-import MitosGateTest.Suite.SuitesVerify
-import MitosGateTest.Suite.SandboxProbes
-import MitosGateTest.Suite.SuitesVerifyGateTests
-import MitosGateTest.Suite.WatchAudit
-import MitosGateTest.Suite.WatchCli
-import MitosGateTest.Suite.WorkflowCacheKey
-import MitosGateTest.Suite.WorkflowCli
-import MitosGateTest.Suite.WorkflowNoCache
-import MitosGateTest.Suite.WorkflowPins
-import MitosGateTest.Suite.WorkflowSelect
-import MitosGateTest.Suite.YamlViewProperty
+module
+
+public import MitosGateTest.Suite.AcceptRecord
+public import MitosGateTest.Suite.Audits
+public import MitosGateTest.Suite.BuiltCheck
+public import MitosGateTest.Suite.CheatsRunner
+public import MitosGateTest.Suite.CheatsShard
+public import MitosGateTest.Suite.ChildTimeout
+public import MitosGateTest.Suite.CiLogSanitize
+public import MitosGateTest.Suite.CiSelect
+public import MitosGateTest.Suite.Driver
+public import MitosGateTest.Suite.Imports
+public import MitosGateTest.Suite.Judgment
+public import MitosGateTest.Suite.LandCloses
+public import MitosGateTest.Suite.LintAllowlist
+public import MitosGateTest.Suite.LintRatchet
+public import MitosGateTest.Suite.LockHeader
+public import MitosGateTest.Suite.LockMeaning
+public import MitosGateTest.Suite.ModelFiles
+public import MitosGateTest.Suite.OutcomeKernels
+public import MitosGateTest.Suite.Reachability
+public import MitosGateTest.Suite.SandboxArgv
+public import MitosGateTest.Suite.SuitesVerify
+public import MitosGateTest.Suite.SandboxProbes
+public import MitosGateTest.Suite.SuitesVerifyGateTests
+public import MitosGateTest.Suite.WatchAudit
+public import MitosGateTest.Suite.WatchCli
+public import MitosGateTest.Suite.WorkflowCacheKey
+public import MitosGateTest.Suite.WorkflowCli
+public import MitosGateTest.Suite.WorkflowNoCache
+public import MitosGateTest.Suite.WorkflowPins
+public import MitosGateTest.Suite.WorkflowSelect
+public import MitosGateTest.Suite.YamlViewProperty
+import all Init.Prelude
+
+@[expose] public section
 
 /-!
 Every suite that `lake test` runs. `Suite.Reachability` fails when a file under
@@ -39,6 +45,7 @@ namespace MitosGateTest.Registry
 
 def all : List Suite :=
   [ Suite.AcceptRecord.suite,
+    Suite.Audits.suite,
     Suite.BuiltCheck.suite,
     Suite.CheatsRunner.suite,
     Suite.CheatsShard.suite,
