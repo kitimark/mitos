@@ -11,6 +11,8 @@ open Yaml PinNode
 
 def buildCommand : String := ".github/scripts/ci-lane.sh build"
 
+def selectCommand : String := ".github/scripts/ci-lane.sh select"
+
 def laneCommand : String := ".github/scripts/ci-lane.sh \"$LANE\""
 
 private def lower (s : String) : String :=
@@ -26,18 +28,31 @@ private def runIs (step : Node) (command : String) : Bool :=
 private def commandIndices (steps : List Node) (command : String) : List Nat :=
   (steps.zipIdx.filter fun (step, _) => runIs step command).map Prod.snd
 
+/-- A step that always runs its command: only `name`, `run` and `id` keys, all text. An `id` names
+the step's outputs and changes nothing about whether or how it runs. -/
 private def unconditional (step : Node) : Bool :=
   match step with
   | .map entries =>
     (match step.get? [.key "run"] with | some (.text _) => true | _ => false) &&
     entries.all (fun (key, value) =>
-      ["name", "run"].contains key && match value with | .text _ => true | _ => false)
+      ["name", "run", "id"].contains key && match value with | .text _ => true | _ => false)
   | _ => false
 
 private def runsOnce (steps : List Node) (command : String) : Bool :=
   match commandIndices steps command with
   | [i] => (steps[i]?).map unconditional |>.getD false
   | _ => false
+
+private def idIs (step : Node) (id : String) : Bool :=
+  match step.get? [.key "id"] with | some (.text t) => t == id | _ => false
+
+/-- The build job selects the lanes once, as the step `select`, before it runs any code of the
+pull request (the build command compiles it). -/
+private def selectsFirst (steps : List Node) : Bool :=
+  runsOnce steps selectCommand && runsOnce steps buildCommand &&
+  match commandIndices steps selectCommand, commandIndices steps buildCommand with
+  | [i], [j] => decide (i < j) && ((steps[i]?).map (idIs · "select") |>.getD false)
+  | _, _ => false
 
 def buildPath : List Seg := [.key "jobs", .key "build"]
 
@@ -54,12 +69,19 @@ private def approvedCondition (ci : Doc) : Bool :=
 def laneEnv : Node := .map [("LAKE_NO_CACHE", .text "1"), ("LANE", .text "${{ matrix.lane }}"),
   ("EVENT_NAME", .text "${{ github.event_name }}"), ("BASE_REF", .text "${{ github.base_ref }}")]
 
+def buildOutputs : Node := .map [("lanes", .text "${{ steps.select.outputs.lanes }}")]
+
+def laneCondition : String := "needs.build.outputs.lanes != '[]'"
+
 private def jobControls (ci : Doc) : Bool :=
-  keysAt ci buildPath ["if", "runs-on", "timeout-minutes", "permissions", "env", "steps"] &&
+  keysAt ci buildPath
+    ["if", "runs-on", "timeout-minutes", "permissions", "env", "outputs", "steps"] &&
   nodeAt ci (buildPath ++ [.key "env"]) (.map [("LAKE_NO_CACHE", .text "1")]) &&
+  nodeAt ci (buildPath ++ [.key "outputs"]) buildOutputs &&
   keysAt ci lanePath
-    ["needs", "runs-on", "timeout-minutes", "permissions", "strategy", "env", "steps"] &&
+    ["needs", "if", "runs-on", "timeout-minutes", "permissions", "strategy", "env", "steps"] &&
   nodeAt ci (lanePath ++ [.key "needs"]) (.text "build") &&
+  nodeAt ci (lanePath ++ [.key "if"]) (.text laneCondition) &&
   nodeAt ci (lanePath ++ [.key "env"]) laneEnv &&
   match mapAt? ci [] with
   | some entries => entries.all fun (key, _) => !["defaults", "env"].contains (lower key)
@@ -67,15 +89,12 @@ private def jobControls (ci : Doc) : Bool :=
 
 def matrixPath : List Seg := lanePath ++ [.key "strategy", .key "matrix"]
 
-private def isCore : Node → Bool
-  | .text "core" => true
-  | _ => false
+/-- The matrix is exactly the build job's selection. Which lanes that holds is CiSelect's to say
+(`CiSelect.select_shared`: a core/ change selects every lane, core's included). -/
+def selectedLanes : Node := .text "${{ fromJSON(needs.build.outputs.lanes) }}"
 
-private def coreLane (ci : Doc) : Bool :=
-  keysAt ci matrixPath ["lane"] &&
-  match seqAt? ci (matrixPath ++ [.key "lane"]) with
-  | some lanes => lanes.any isCore
-  | none => false
+private def selectedMatrix (ci : Doc) : Bool :=
+  keysAt ci matrixPath ["lane"] && nodeAt ci (matrixPath ++ [.key "lane"]) selectedLanes
 
 private def prTypes : List String :=
   ["opened", "synchronize", "reopened", "labeled", "unlabeled"]
@@ -147,8 +166,8 @@ def check (ci : Doc) : Except String Unit :=
   match seqAt? ci (buildPath ++ [.key "steps"]), seqAt? ci (lanePath ++ [.key "steps"]) with
   | some buildSteps, some laneSteps =>
     if !approvedTriggers ci then .error "ci.trigger"
-    else if approvedCondition ci && jobControls ci && coreLane ci &&
-        runsOnce buildSteps buildCommand && runsOnce laneSteps laneCommand then .ok ()
+    else if approvedCondition ci && jobControls ci && selectedMatrix ci &&
+        selectsFirst buildSteps && runsOnce laneSteps laneCommand then .ok ()
     else .error "ci.schedule"
   | _, _ => .error "ci.steps"
 
@@ -156,9 +175,9 @@ def check (ci : Doc) : Except String Unit :=
 def holds (ci : Doc) : Prop :=
   TriggerCoverage ci ∧
   ci.scalarAt? conditionPath = some (.text condition) ∧ jobControls ci = true ∧
-  coreLane ci = true ∧
+  selectedMatrix ci = true ∧
   (∃ steps, seqAt? ci (buildPath ++ [.key "steps"]) = some steps ∧
-    runsOnce steps buildCommand = true) ∧
+    selectsFirst steps = true) ∧
   ∃ steps, seqAt? ci (lanePath ++ [.key "steps"]) = some steps ∧
     runsOnce steps laneCommand = true
 
@@ -177,9 +196,9 @@ theorem check_sound (h : check ci = .ok ()) : holds ci := by
         split at h
         · next hc =>
           simp only [Bool.and_eq_true] at hc
-          obtain ⟨⟨⟨⟨hcond, hjob⟩, hcore⟩, hbuild⟩, hlane⟩ := hc
+          obtain ⟨⟨⟨⟨hcond, hjob⟩, hmatrix⟩, hbuild⟩, hlane⟩ := hc
           exact ⟨approvedTriggers_sound (by simpa using ht),
-            by simpa [approvedCondition] using hcond, hjob, hcore,
+            by simpa [approvedCondition] using hcond, hjob, hmatrix,
             ⟨buildSteps, hb, hbuild⟩, laneSteps, hl, hlane⟩
         · contradiction
 
@@ -204,8 +223,11 @@ example : runsOnce [.map [("run", .text laneCommand), ("env", .map [("BASH_ENV",
     laneCommand = false := by decide +kernel
 example : runsOnce [runStep (laneCommand ++ " || true")] laneCommand = false := by
   decide +kernel
-example : isCore (.text "core") = true := by decide +kernel
-example : isCore (.text "eval") = false := by decide +kernel
+example : selectsFirst [.map [("id", .text "select"), ("run", .text selectCommand)],
+    runStep buildCommand] = true := by decide +kernel
+example : selectsFirst [runStep buildCommand,
+    .map [("id", .text "select"), ("run", .text selectCommand)]] = false := by decide +kernel
+example : selectsFirst [runStep selectCommand, runStep buildCommand] = false := by decide +kernel
 example : exactTextSet prTypes prTypes = true := by decide +kernel
 example : exactTextSet ["unlabeled", "labeled", "reopened", "synchronize", "opened"]
     prTypes = true := by decide +kernel

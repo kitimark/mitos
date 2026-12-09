@@ -1,12 +1,223 @@
 #!/usr/bin/env bash
-# Lean-free test of ci-lane.sh prove: its checks of the job results, the run log and the evidence of each lane family,
-# and that it fails closed on a bad selection. A stub gate binary records its calls, so no build is needed.
+# Lean-free test of the shell around the lane selector: select, project, the compiled-code and Git-read
+# checks of the lane code, and prove. The selector's table is pinned by CiSelect.lean's theorems and
+# #guard fixtures, so a stub `lean` stands in for it where a script runs it, and a stub gate binary
+# records prove's calls. No build is needed.
 set -euo pipefail
 here=$(cd "$(dirname "$0")/../.." && pwd)
 fail() { printf 'FAIL %s\n' "$*" >&2; exit 1; }
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 all=$(bash "$here/.github/scripts/ci-lane.sh" --lanes | jq -Rnc '[inputs]')
 expect() { [ "$2" = "$3" ] || fail "$1: got $2, expected $3"; }
+
+# A repository whose HEAD is a merge commit, as actions/checkout gives a pull request.
+repo() {
+  rm -rf "$work/r" && mkdir -p "$work/r/.github/scripts" "$work/r/gate/MitosGate/Workflow" "$work/r/docs"
+  cp "$here/.github/scripts/ci-lane.sh" "$work/r/.github/scripts/"
+  cd "$work/r" && git init -q -b main && git config user.email t@t && git config user.name t
+  [ "$1" = no-selector ] || echo '-- selector of the base' > gate/MitosGate/Workflow/CiSelect.lean
+  echo base-tc > lean-toolchain && echo a > docs/x.md && echo same > docs/r1.md && git add -A && git commit -qm base && git checkout -qb pr
+  echo pr-tc > lean-toolchain && echo b >> docs/x.md && echo c > 'docs/::error::boom' && git mv docs/r1.md docs/r2.md &&
+    { [ "$1" = no-selector ] || echo '-- selector of the pull request' > gate/MitosGate/Workflow/CiSelect.lean; } &&
+    git add -A && git commit -qm pr && git checkout -q main && git merge -q --no-ff --no-edit pr
+}
+# A stub for `lean -DwarningAsError=true --run CiSelect.lean VERB INPUT RESULT ARG...`: it records the
+# toolchain file, the first line of CiSelect.lean and the input list it sees, may print NOISE on stdout (where Lean prints its own messages), writes
+# RESULT (printf %b) to the file the real program would, unless told not to, and exits EXIT.
+stub_lean() {  # RESULT NOISE EXIT [nofile]
+  mkdir -p "$work/bin" "$work/tmp"
+  {
+    printf '#!/bin/sh\n[ "$1" = -DwarningAsError=true ] || exit 99\ncat lean-toolchain > %q\nhead -n 1 CiSelect.lean > %q\ncat "$5" > %q\n' \
+      "$work/seen" "$work/seen-table" "$work/seen-input"
+    [ -z "$2" ] || printf 'printf "%%s\\n" %q\n' "$2"
+    [ "${4:-}" = nofile ] || printf 'printf "%%b" %q > "$6"\n' "$1"
+    printf 'exit %s\n' "$3"
+  } > "$work/bin/lean"
+  chmod +x "$work/bin/lean"
+}
+# select EVENT RESULT NOISE EXIT [nofile]: the job output `lanes`.
+select_with() {
+  stub_lean "$2" "$3" "$4" "${5:-}"
+  : > "$work/out"
+  PATH="$work/bin:$PATH" RUNNER_TEMP="$work/tmp" GITHUB_OUTPUT="$work/out" GITHUB_EVENT_NAME=$1 \
+    bash .github/scripts/ci-lane.sh select > "$work/log" 2>&1
+  sed -n 's/^lanes=//p' "$work/out"
+}
+
+repo with-selector
+expect "the selector's choice is the output" "$(select_with pull_request '[]' '' 0)" '[]'
+expect "a subset of the lanes is kept" "$(select_with pull_request '["eval"]\n' '' 0)" '["eval"]'
+expect "the selector runs under the base commit's toolchain, outside the checkout" "$(cat "$work/seen")" base-tc
+expect "and it is the base commit's table, not the one the pull request edits" "$(cat "$work/seen-table")" '-- selector of the base'
+expect "the changed paths are NUL-terminated (a path may hold a newline)" \
+  "$(tr -cd '\0' < "$work/seen-input" | wc -c)" "$(git diff-tree -r --no-renames --name-only HEAD^1 HEAD | wc -l)"
+expect "a rename lists the old path and the new one, not only the new one" \
+  "$(tr '\0' '\n' < "$work/seen-input" | grep -cxE 'docs/r[12]\.md')" 2
+expect "no changed path reaches the log or the output (a path may be spelled as a workflow command)" \
+  "$(select_with pull_request '[]' '' 0 >/dev/null; grep -c 'boom' "$work/log" "$work/out" | tr '\n' ' ')" \
+  "$work/log:0 $work/out:0 "
+expect "a push runs every lane" "$(select_with push '[]' '' 0)" "$all"
+expect "a failing selector runs every lane" "$(select_with pull_request '[]' '' 1)" "$all"
+expect "an unknown lane runs every lane" "$(select_with pull_request '["core","bogus"]' '' 0)" "$all"
+expect "output that is not a list runs every lane" "$(select_with pull_request '{"lanes":[]}' '' 0)" "$all"
+expect "an object of lane names runs every lane" "$(select_with pull_request '{"a":"core"}' '' 0)" "$all"
+expect "a nested list runs every lane" "$(select_with pull_request '[["core"]]' '' 0)" "$all"
+expect "two lists run every lane" "$(select_with pull_request '[]\n[]' '' 0)" "$all"
+expect "an empty result runs every lane" "$(select_with pull_request '' '' 0)" "$all"
+expect "no result file runs every lane" "$(select_with pull_request '[]' '' 0 nofile)" "$all"
+# Lean prints its warnings and #eval lines on stdout, where an old CLI wrote its answer. A message
+# makes the call fail whatever the file holds, so the answer is the fallback, not a mangled list.
+expect "a Lean message on stdout runs every lane" \
+  "$(select_with pull_request '[]' 'CiSelect.lean:1:8: warning: declaration uses `sorry`' 0)" "$all"
+expect "the message is shown, indented" "$(grep -c '^    | CiSelect.lean:1:8: warning' "$work/log")" 1
+expect "a message that is a workflow command runs every lane" "$(select_with pull_request '[]' '::error::injected' 0)" "$all"
+expect "and none of its lines starts with :: in the log" "$(grep -c '^::error' "$work/log" || true)" 0
+repo no-selector
+expect "a base without the selector (the bootstrap) runs every lane" "$(select_with pull_request '[]' '' 0)" "$all"
+printf 'ok   ci-lane.sh select fails closed\n'
+
+# CiSelect.lean has no source of compiled code that differs from its kernel definition (the threat
+# model's compiled-code line) and imports nothing, so its metaprogram surface is core syntax only.
+# The first grep names the words; the second takes every # command but #guard (#eval prints, #print
+# and #reduce run code at elaboration, #exit ends the file). banned exits 0 when a line is refused.
+banned() {
+  {
+    grep -nE '(^|[^A-Za-z_])(implemented_by|extern|export|csimp|init|builtin_init|initialize|builtin_initialize|partial|unsafe|opaque|axiom|sorry|admit|native|native_decide|macro|macro_rules|syntax|elab|elab_rules|notation|infix|infixl|infixr|prefix|postfix|attribute|run_cmd|run_meta|run_elab|simproc|declare_syntax_cat)([^A-Za-z_]|$)|@\[|^(public )?import ' "$1" || true
+    { grep -noE '#[a-z_]+' "$1" || true; } | { grep -vxE '[0-9]+:#guard' || true; }
+  } | grep -q .
+}
+n=0
+for bad in '@[implemented_by f] def g := 1' 'unsafe def g := 1' 'partial def g := 1' 'initialize r : IO.Ref Nat ← IO.mkRef 0' \
+    'run_cmd pure ()' 'import Lean' 'macro "m" : term => `(1)' 'axiom a : False' 'theorem t : True := by native_decide' \
+    'theorem t : True := by admit' 'theorem t : 1 = 1 := by decide +native' '#eval IO.println "x"' \
+    'attribute [macro_inline] f' 'local infixl:65 " +++ " => f' 'prefix:max "!" => f' 'postfix:max "!" => f' \
+    'notation "x" => 1' '#print axioms f' '#guard true #eval 1' '#reduce 1' '#exit' '#synth Inhabited Nat' '@[inline] def g := 1' '@[simp] theorem t : True := trivial'; do
+  printf '%s\n' "$bad" > "$work/bad.lean"
+  banned "$work/bad.lean" || fail "the compiled-code check misses: $bad"
+  n=$((n + 1))
+done
+# Every refused word, alone, so that a word dropped from the pattern is found.
+for word in implemented_by extern export csimp init builtin_init initialize builtin_initialize partial unsafe opaque axiom \
+    sorry admit native native_decide macro macro_rules syntax elab elab_rules notation infix infixl infixr prefix postfix \
+    attribute run_cmd run_meta run_elab simproc declare_syntax_cat; do
+  printf 'def f := %s 1\n' "$word" > "$work/bad.lean"
+  banned "$work/bad.lean" || fail "the compiled-code check misses the word: $word"
+  n=$((n + 1))
+done
+for fine in '#guard select ciLanes [] == ciLanes' 'def hasSuffix (ext f : String) : Bool := ext.toList.reverse.isPrefixOf f.toList.reverse' \
+    'theorem select_nil : select lanes [] = lanes := by simp [select, needed]'; do
+  printf '%s\n' "$fine" > "$work/fine.lean"
+  ! banned "$work/fine.lean" || fail "the compiled-code check refuses a line that CiSelect.lean may hold: $fine"
+done
+[ -f "$here/gate/MitosGate/Workflow/CiSelect.lean" ] || fail "no CiSelect.lean to check"
+! banned "$here/gate/MitosGate/Workflow/CiSelect.lean" || fail "CiSelect.lean holds a source of compiled code that differs from the kernel definition"
+printf 'ok   CiSelect.lean holds no refused construct and no import (self-test: %d bad lines caught)\n' "$n"
+
+# Projection deletes the working-tree files of the areas a job does not read, so a lane check that reads
+# one of them by path fails. It cannot see a read through Git's objects (git show HEAD:docs/x), or a
+# restore of the deleted files (git checkout -- .). So the code that lanes run may not use those verbs,
+# except in the readers below. Each has the number of its matching lines (comment lines aside) and the
+# reason it reads no dropped area. The list is exact: a new reader, or a reader gone, fails until it is
+# edited here, in a .github/ file the owner merges. A walk or an existence test over a dropped area, and
+# the Git verbs that are not named (diff A B, log -p), are not seen: the daily run on main covers them.
+git_read_re='HEAD:|\b(cat-file|ls-tree|read-tree)\b|(^|[^/A-Za-z0-9_-])git(["'"'"',( ]|$).*\b(show|archive|grep|checkout|stash|restore|reset|worktree|clone|switch)\b'
+# This test and ci-select-mutants.test.py, which mutates the checks above, hold the verbs as text.
+git_reads() {  # REPO: one "file=lines" per file of lane code with a matching line, sorted
+  { git -C "$1" grep -nE "$git_read_re" -- gate gate-test run examples eval .github/scripts .github/actions core \
+      ':!eval/cheats' ':!gate/vendor' ':!.github/scripts/ci-select.test.sh' ':!.github/scripts/ci-select-mutants.test.py' || true; } |
+    { grep -E '^[^:]+\.(sh|py|cjs|lean):[0-9]+:' || true; } |
+    { grep -vE '^[^:]+:[0-9]+:[[:space:]]*(#|--)' || true; } |
+    cut -d: -f1 | sort | uniq -c | awk '{ print $2 "=" $1 }'
+}
+allowed=(
+  # select reads the base's table and toolchain, and runlog the base's ops/runs, by object: in build
+  # before its projection and in prove, which no job projects; none of these paths is dropped there.
+  .github/scripts/ci-lane.sh=4
+  # the gate-tests lane lists and reads the suites below gate/ by object: the area it reads.
+  .github/scripts/gate-tests.py=3
+  # Land's own worktree (its workflow is no lane) and the scratch repositories of its tests.
+  .github/scripts/land-command/land.py=1
+  .github/scripts/land-command/test_land.py=3
+  # rules: a clone of upstream in a scratch folder, and the scratch repositories of its test.
+  .github/scripts/vendor-provenance.sh=2
+  .github/scripts/vendor-provenance.test.sh=2
+  # run by no lane: a worktree of HEAD whose core/ it edits.
+  eval/mutants/packages-test.sh=2
+  # content-id reads the objects of the commits it is given; its tests build scratch repositories.
+  gate/MitosGate/ContentId.lean=1
+  # suites verify: the suite folders gate/, gate-test/MitosGateTest/Suite and run/RunTest/Suite by object,
+  # in prove and the test lanes; shared or gate-script paths.
+  gate/MitosGate/SuitesCli.lean=5
+  # a scratch repository.
+  gate/runlog-test.sh=2
+)
+printf '%s\n' "${allowed[@]}" | grep -v '^ *#' | sort > "$work/allowed"
+git_reads "$here" > "$work/found"
+diff "$work/allowed" "$work/found" > "$work/diff" || { cat "$work/diff" >&2; fail "lane code reads Git objects or restores the checkout outside the listed readers (< listed, > found)"; }
+# Every verb is found in a new lane check, in a shell, Python or Lean file, and a comment is not.
+g_with() {  # FILE LINE: a repository with one tracked file
+  rm -rf "$work/g" && mkdir -p "$work/g/$(dirname "$1")" && git -C "$work/g" init -q
+  printf '%s\n' "$2" > "$work/g/$1" && git -C "$work/g" add -A
+}
+m=0
+for read in 'gate/new-check.sh|git show HEAD:docs/process.md' 'gate/new-check.py|subprocess.run(["git", "archive", "HEAD"])' \
+    'run/x.sh|git -C "$root" cat-file -p HEAD:plan/phase-2.md' 'eval/diff/x.sh|git checkout -- .' 'gate/n.sh|git stash' \
+    'examples/x.sh|git restore .' 'gate/n.sh|git reset --hard' 'gate/n.lean|let o ← run "git" #["ls-tree", "-r", "HEAD"]' \
+    'gate/n.sh|git grep --cached foo' 'gate/n.sh|g show HEAD:docs/x' 'gate/n.sh|git worktree add ../w HEAD' 'gate/n.sh|git clone . /tmp/c' \
+    'gate/n.sh|git -C "$d" switch main' 'gate/n.cjs|execFileSync("git", ["read-tree", "HEAD"])' \
+    'gate/n.sh|git sparse-checkout set docs'; do
+  g_with "${read%%|*}" "${read#*|}"
+  [ -n "$(git_reads "$work/g")" ] || fail "the lane-code check misses: ${read#*|}"
+  m=$((m + 1))
+done
+for fine in '# git show HEAD:docs/x is what projection cannot see' 'git status --porcelain' 'git diff-tree -r --no-renames HEAD^1 HEAD' \
+    'git add -A && git commit -qm x' 'chmod +x "$bin/git" "$bin/grep"'; do
+  g_with gate/ok.sh "$fine"
+  [ -z "$(git_reads "$work/g")" ] || fail "the lane-code check refuses a line that is no read: $fine"
+done
+printf 'ok   no lane code reads Git objects or restores the checkout, outside %d listed readers (self-test: %d reads caught)\n' \
+  "${#allowed[@]}" "$m"
+
+# project: on a pull request, delete the tracked files that the selector's drop list names; a failing
+# selector, or one that prints a message, fails the job and deletes nothing; any other event deletes nothing.
+repo with-selector
+sed -n '/^selector=/p; /^classify() {/,/^}/p; /^project() {/,/^}/p' "$here/.github/scripts/ci-lane.sh" > "$work/proj.sh"
+mkdir -p docs && echo y > docs/y.md && echo '-- selector of the head' > gate/MitosGate/Workflow/CiSelect.lean && git add -A && git commit -qm y
+project_with() {  # EVENT DROP-LIST(printf %b) NOISE EXIT [nofile]: deleted, kept, or fail (the file stays)
+  stub_lean "$2" "$3" "$4" "${5:-}"
+  git checkout -q -- docs/y.md
+  if PATH="$work/bin:$PATH" RUNNER_TEMP="$work/tmp" GITHUB_EVENT_NAME=$1 \
+    bash -c 'set -euo pipefail; source "$1"; project eval' _ "$work/proj.sh" > /dev/null 2>&1
+  then if [ -e docs/y.md ]; then echo kept; else echo deleted; fi
+  else if [ -e docs/y.md ]; then echo fail; else echo fail-and-deleted; fi
+  fi
+}
+expect "project deletes the files the drop list names" "$(project_with pull_request 'docs/y.md\0' '' 0)" deleted
+expect "and the list comes from the table of the tree it projects, not of its base" "$(cat "$work/seen-table")" '-- selector of the head'
+expect "project deletes nothing off a pull request" "$(project_with push 'docs/y.md\0' '' 0)" kept
+expect "project deletes nothing, and fails, when the selector fails" "$(project_with pull_request 'docs/y.md\0' '' 1)" fail
+expect "project deletes nothing, and fails, when the selector writes no list" "$(project_with pull_request 'docs/y.md\0' '' 0 nofile)" fail
+expect "an empty drop list deletes nothing" "$(project_with pull_request '' '' 0)" kept
+# A Lean message used to be glued to the first path of the list, so that rm skipped it and the job passed.
+expect "project deletes nothing, and fails, when Lean prints a message" \
+  "$(project_with pull_request 'docs/y.md\0' 'CiSelect.lean:1:0: warning: declaration uses `sorry`' 0)" fail
+# #783 (1 December): a gate-tests suite ran .claude/hooks/pr-state.test.sh from the working tree, and
+# the table had no row for it, so the PR that changed the hook was a no-lane PR. Projection makes such a
+# suite fail on the PR that adds it. The stub's list is what the real table drops for gate-tests-0 (the
+# #guard of CiSelect.lean on the same files).
+mkdir -p .claude/hooks gate && printf 'exit 0\n' > .claude/hooks/pr-state.test.sh && echo hook > .claude/hooks/pr-state.sh
+printf '#!/usr/bin/env bash\nset -eu\nroot=$(cd "$(dirname "$0")/.." && pwd)\nbash "$root/.claude/hooks/pr-state.test.sh"\n' > gate/provenance-hook-test.sh
+git add -A && git commit -qm '783'
+suite_result() {  # EVENT: whether the suite passes after project gate-tests-0
+  stub_lean '.claude/hooks/pr-state.sh\0.claude/hooks/pr-state.test.sh\0' '' 0
+  git checkout -q -- .claude gate
+  PATH="$work/bin:$PATH" RUNNER_TEMP="$work/tmp" GITHUB_EVENT_NAME=$1 \
+    bash -c 'set -euo pipefail; source "$1"; project gate-tests-0' _ "$work/proj.sh" > /dev/null 2>&1 || true
+  if bash gate/provenance-hook-test.sh > /dev/null 2>&1; then echo passes; else echo fails; fi
+}
+expect "the #783 suite passes without projection (push)" "$(suite_result push)" passes
+expect "the #783 suite fails once projection deletes the hook's test (pull request)" "$(suite_result pull_request)" fails
+printf 'ok   ci-lane.sh project deletes only on a pull request and fails closed\n'
 
 stub_gate() {
   printf '%s\n' '#!/bin/sh' 'echo "$*" >> calls' \
@@ -84,22 +295,34 @@ scratch() {
 }
 prove_run() {
   rm -rf calls base-files merged
-  if env RUNNER_TEMP="$work/e/tmp" RULES=success BUILD=success LANES=success EVENT_NAME=push BASE_REF=main "$@" \
+  local selection=(SELECTED="$all")
+  [ -z "${NO_SELECTED:-}" ] || selection=()
+  if env -u SELECTED RUNNER_TEMP="$work/e/tmp" RULES=success BUILD=success LANES=success "${selection[@]}" EVENT_NAME=push BASE_REF=main "$@" \
     bash .github/scripts/ci-lane.sh prove > "$work/e/log" 2>&1
   then echo pass; else echo fail; fi
 }
 scratch
-expect "prove passes on a push, and runs the log check then every family's evidence" "$(prove_run)" pass
+expect "prove passes on a push with every lane selected, and runs the log check then every family's evidence" "$(prove_run)" pass
 expect "the calls, in order" "$(cat calls)" \
 "runlog --head ops/runs
 suites verify --job lane=success --shards 3 gate-test-logs/gate-tests-0 gate-test-logs/gate-tests-1 gate-test-logs/gate-tests-2
 suites verify --prefix lean-tests --job lane=success --shards 1 lean-test-logs/lean-tests-0
 suites verify --prefix run-tests --job lane=success --shards 1 run-test-logs/run-tests-0
 cheats aggregate --checks success --shards success --merged merged shards/cheat-shard-0 shards/cheat-shard-1 shards/cheat-shard-2"
-for sel in '' '{}' '[ ]' '[]' '["eval"]' nope; do
-  expect "a selection '$sel' in the environment does not narrow prove" "$(prove_run SELECTED="$sel")" pass
-  expect "and every family is still verified" "$(wc -l < calls)" 5
+for sel in '' '{}' '[["core"]]' '[] []' null nope; do
+  expect "a selection '$sel' fails prove" "$(prove_run SELECTED="$sel")" fail
+  expect "and nothing ran" "$(wc -l 2>/dev/null < calls || echo 0)" 0
 done
+expect "a selection that is not set fails prove" "$(NO_SELECTED=1 prove_run)" fail
+expect "and nothing ran" "$(wc -l 2>/dev/null < calls || echo 0)" 0
+expect "a selection of the eval lane alone passes prove, with the run log and no evidence" "$(prove_run SELECTED='["eval"]')" pass
+expect "and only the run log ran" "$(wc -l < calls)" 1
+expect "a selection of one gate-tests lane verifies that family over every shard" "$(prove_run SELECTED='["gate-tests-1"]')" pass
+expect "and the run log and one suites verify ran" "$(wc -l < calls)" 2
+expect "no lane selected and the lane job skipped passes prove" "$(prove_run SELECTED='[]' LANES=skipped)" pass
+expect "and only the run log ran" "$(wc -l < calls)" 1
+expect "no lane selected but the lane job ran fails prove" "$(prove_run SELECTED='[]')" fail
+expect "a selected lane that was skipped fails prove" "$(prove_run SELECTED='["core"]' LANES=skipped)" fail
 expect "a lane that failed fails prove before anything runs" "$(prove_run LANES=failure)" fail
 expect "and nothing ran" "$(wc -l 2>/dev/null < calls || echo 0)" 0
 expect "a lane that was skipped fails prove" "$(prove_run LANES=skipped)" fail
@@ -113,7 +336,7 @@ expect "a failed corpus fails prove" "$(prove_run STUB_FAIL=cheats)" fail
 expect "an aggregate that wrote no merged logs fails prove" "$(prove_run NO_MERGED=1)" fail
 rm -f "$work/e/tmp/lake-tree.tar.zst"
 expect "a run without the build job's tree fails prove" "$(prove_run)" fail
-printf 'ok   ci-lane.sh prove runs on every lane, ignores a selection, and fails closed\n'
+printf 'ok   ci-lane.sh prove verifies what build selected, runs the log check, and fails closed\n'
 
 scratch
 mkdir -p ops/runs/2026-12-09 && echo '{}' > ops/runs/2026-12-09/a-pr-owner-1.json && git add -A && git commit -qm base

@@ -186,7 +186,7 @@ watcher's echo filter relies on both.
   subtle proof or a security fix. Nothing waits on it. The verifier reads the diff and the CI
   evidence at the head and reports each finding to the root, marked blocking or minor (see
   Rounds). It does not rerun the whole cheat corpus: it reads the `cheat-logs` artifact of the
-  latest `ci` run at the head whose `prove` job ran, and runs only the cases the change adds or
+  latest `ci` run at the head whose cheat shards ran, and runs only the cases the change adds or
   edits (`lake exe mitos-gate cheats <case>...`). A blocking finding goes to a fresh PR owner.
 - The owner merges the PRs that What stays with the user keeps for them, on GitHub, by hand or
   with a plain `/land` comment. Never enable auto-merge, and never post a merge command. A PR

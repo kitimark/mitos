@@ -29,7 +29,8 @@ fn prove >"$work/prove-fn"
 [ ! -e "$old" ] || fail "cheat-partition.sh is still in the tree"
 ok "the shell partition script is gone"
 
-grep -qF 'cheat-shard-0, cheat-shard-1, cheat-shard-2' "$work/lane" || fail "the lane matrix is not cheat-shard 0, 1, 2"
+grep -qFx '        lane: ${{ fromJSON(needs.build.outputs.lanes) }}' "$work/lane" || fail "the lane matrix is not the build job's selection"
+[ "$(bash "$lanes" --lanes | grep -E '^cheat-shard-' | tr '\n' ' ')" = 'cheat-shard-0 cheat-shard-1 cheat-shard-2 ' ] || fail "the cheat lanes are not cheat-shard 0, 1, 2"
 grep -qx 'cheat_shards=3' "$lanes" || fail "the cheat lanes are not three shards"
 grep -qx 'gate_test_shards=3' "$lanes" || fail "the gate-tests lanes are not three shards"
 grep -qF -- '--shard "$1/$cheat_shards"' "$work/cheat-run" || fail "a shard does not call mitos-gate cheats --shard"
@@ -79,16 +80,17 @@ grep -Eq '^ +(if|continue-on-error):' <(grep -v '^    if: always()$' "$work/gate
 [ "$(grep -E '^    (needs|if):' "$work/prove")" = $'    needs: [rules, build, lane]\n    if: always() && needs.build.result != \x27skipped\x27' ] \
   || fail "prove must need rules, build and lane, run after a failed or cancelled one, and skip only with build"
 awk '
-  /^      - name: Every job succeeded, the run log holds, and every lane family has its evidence$/ { inside = 1; print; next }
+  /^      - name: Every job succeeded, the run log holds, and every lane family build selected has its evidence$/ { inside = 1; print; next }
   inside && /^      - / { exit }
   inside { print }
 ' "$work/prove" >"$work/prove-step"
 [ "$(cat "$work/prove-step")" = "$(cat <<'EOF4'
-      - name: Every job succeeded, the run log holds, and every lane family has its evidence
+      - name: Every job succeeded, the run log holds, and every lane family build selected has its evidence
         env:
           RULES: ${{ needs.rules.result }}
           BUILD: ${{ needs.build.result }}
           LANES: ${{ needs.lane.result }}
+          SELECTED: ${{ needs.build.outputs.lanes }}
           EVENT_NAME: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}
         run: .github/scripts/ci-lane.sh prove
@@ -163,8 +165,8 @@ grep -qFx '          path: ${{ runner.temp }}/run-out' "$work/lane" || fail "the
 grep -qFx '          retention-days: 7' "$work/lane" || fail "the lane evidence lost short retention-days"
 ok "shard logs upload on a red run and no shard step wears the corpus name"
 
-grep -qF 'gate-tests-0, gate-tests-1, gate-tests-2' "$work/lane" || fail "the gate-tests lanes changed"
-grep -qF 'gate-tests-2, lean-tests-0, cheat-shard-0' "$work/lane" || fail "the lean-tests lane is not in the matrix"
+[ "$(bash "$lanes" --lanes | grep -E '^(gate-tests|lean-tests)-' | tr '\n' ' ')" = 'gate-tests-0 gate-tests-1 gate-tests-2 lean-tests-0 ' ] \
+  || fail "the gate-tests and lean-tests lanes changed"
 grep -qx 'lean_test_shards=1' "$lanes" || fail "the lean-tests lanes are not one shard"
 [ "$(grep -c 'step ' "$work/lean-tests")" = 2 ] || fail "lean-tests runs other than lake test and the run/ suites"
 grep -qFx '  step "The run/ suites (lake --dir run test)" lake --dir run test -- --record-dir "$RUNNER_TEMP/run-out"' "$work/lean-tests" \
@@ -182,7 +184,17 @@ grep -qFx '  step "Gate suite shard $1 of $gate_test_shards" python3 -I .github/
 grep -q 'for t in gate/\*-test.sh' "$wf" "$lanes" && fail "CI still runs the serial suite loop"
 grep -q 'continue-on-error:' "$wf" && fail "a job hides a failure"
 [ "$(grep -cE '^    if: ' "$work/build")" = 1 ] && grep -qx '    if: >-' "$work/build" || fail "build carries no event rule"
-[ "$(grep -E '^    (needs|if):' "$work/lane")" = '    needs: build' ] || fail "lane must need build and carry no event rule of its own"
+[ "$(grep -E '^    (needs|if):' "$work/lane")" = $'    needs: build\n    if: needs.build.outputs.lanes != \x27[]\x27' ] \
+  || fail "lane must need build, carry no event rule of its own, and run only when build selected a lane"
+grep -qFx '          fetch-depth: 2' "$work/build" || fail "build lost the two commits that select diffs"
+awk '
+  /^  scorecard-comment:$/ { s = 1; next }
+  /^  [a-z0-9-]+:$/ { s = 0 }
+  s { print }
+' "$wf" >"$work/scorecard"
+grep -qFx '    needs: [build, prove]' "$work/scorecard" || fail "the scorecard comment does not read build's selection"
+grep -qFx "      contains(fromJSON(needs.build.outputs.lanes), 'eval')" "$work/scorecard" \
+  || fail "the scorecard comment is not posted only by a run that selected the eval lane"
 [ "$(grep -E '^    (needs|if):' "$work/rules")" = $'    needs: [build]\n    if: ${{ !cancelled() && needs.build.result != \x27skipped\x27 }}' ] \
   || fail "rules must follow build: run after a red build too, and be skipped with it on a label event"
 [ "$(grep -c "github.event.action != 'labeled' &&" "$wf")" = 1 ] || fail "the event rule was copied to another job"
