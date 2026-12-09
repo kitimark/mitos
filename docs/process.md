@@ -257,6 +257,10 @@ only some jobs read:
   `ops/runs/`, `.claude/` (but `.claude/scripts/lib/`, `land.sh` and `land-queue.py`, which lanes
   run, are shared), `README.md`, `CLAUDE.md`, `AGENTS.md` and `.coderabbit.yaml`. No lane reads
   them. A PR that changes only these selects no lane, and `prove` and `gate` still run.
+- eval work: `eval/diff/`, `eval/mutants/`, `eval/score/`, `eval/fixtures/` and `eval/oracle/`,
+  below the folder (a file of one of those folders' lakefiles, manifests and toolchain pins is
+  shared, and so is all of `eval/cheats/`). Only the `eval` lane reads them. A PR that changes only
+  these selects `eval`.
 
 **Projection.** On a pull request, the first step of `build` and of each lane, `ci-lane.sh
 project <job>`, deletes from the working tree every tracked file of an area that the job does not

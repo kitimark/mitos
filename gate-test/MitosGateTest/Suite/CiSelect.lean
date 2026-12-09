@@ -51,6 +51,12 @@ def run (ctx : Context) : CheckM Unit := do
     expect "select: a shared path selects every lane, in the order given"
       (code == 0 && out.isEmpty && err.isEmpty && result == some "[\"core\",\"eval\",\"gate-tests-0\"]\n")
       s!"exit {code}, stdout {repr out}, stderr {repr err}, result {repr result}"
+    -- select: eval tooling alone starts the eval lane and no other
+    let (code, out, err, result) ← runVerb tmp "select"
+      (paths ["eval/mutants/Mutants/Output.lean", "docs/process.md"]) ["core", "eval", "gate-tests-0"]
+    expect "select: a change of eval tooling selects the eval lane only"
+      (code == 0 && out.isEmpty && err.isEmpty && result == some "[\"eval\"]\n")
+      s!"exit {code}, stdout {repr out}, stderr {repr err}, result {repr result}"
     -- select: an empty change selects every lane (a diff with no path is no evidence of a narrow one)
     let (code, out, err, result) ← runVerb tmp "select" "" ["core", "eval"]
     expect "select: no changed path selects every lane"
@@ -61,6 +67,12 @@ def run (ctx : Context) : CheckM Unit := do
       (paths ["docs/a.md", "gate/Main.lean", "plan/phase-3.md", ".claude/scripts/land.sh"]) ["build"]
     expect "drop: the files of areas a job does not read, NUL-terminated, and no shared file"
       (code == 0 && out.isEmpty && err.isEmpty && result == some "docs/a.md\x00plan/phase-3.md\x00")
+      s!"exit {code}, stdout {repr out}, stderr {repr err}, result {repr result}"
+    -- drop: a job that is not eval loses the eval tooling it never reads
+    let (code, out, err, result) ← runVerb tmp "drop"
+      (paths ["eval/score/Score.lean", "eval/cheats/x/case.lean", "docs/a.md"]) ["core"]
+    expect "drop: eval tooling and docs go, the cheat cases stay"
+      (code == 0 && out.isEmpty && err.isEmpty && result == some "eval/score/Score.lean\x00docs/a.md\x00")
       s!"exit {code}, stdout {repr out}, stderr {repr err}, result {repr result}"
     -- a bad argument list: the usage on standard error, exit 2, nothing on standard output
     for args in [[], ["select"], ["drop", "a", "b"], ["drop", "a", "b", "c", "d"], ["other", "a", "b", "c"]] do

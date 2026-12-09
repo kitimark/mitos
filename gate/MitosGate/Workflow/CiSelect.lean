@@ -23,6 +23,8 @@ namespace MitosGate.Workflow.CiSelect
 inductive Area where
   /-- Read by no lane. The rules, prove and gate jobs, which run on every pull request, read some. -/
   | noLane
+  /-- `eval/{diff,mutants,score,fixtures,oracle}/`: read by the eval lane only. -/
+  | evalWork
   /-- Every other path: every trust path, and every path no row names. Every job reads it. -/
   | shared
   deriving DecidableEq, Repr
@@ -120,6 +122,8 @@ theorem segments_char (path : String) :
   have : s.toList ∈ splitChars '/' path.toList := hmap ▸ List.mem_map_of_mem hs
   exact splitChars_no_sep _ _ _ this
 
+def evalWorkDirs : List String := ["diff", "mutants", "score", "fixtures", "oracle"]
+
 /-- The table. A folder row needs a file below the folder; the last row makes every path that no
 other row names shared. The first two rows keep shared the agent scripts that lanes run: core's
 land-retirement.test.sh and gate-tests' test_land_view.py run land.sh, which runs land-queue.py,
@@ -131,6 +135,7 @@ def narrow : List String → Area
   | "research_notes" :: _ :: _ | ".agents" :: _ :: _ | ".cursor" :: _ :: _ | ".claude" :: _ :: _
   | "ops" :: "runs" :: _ :: _ => .noLane
   | ["README.md"] | ["CLAUDE.md"] | ["AGENTS.md"] | [".coderabbit.yaml"] => .noLane
+  | "eval" :: d :: _ :: _ => if evalWorkDirs.contains d then .evalWork else .shared
   | _ => .shared
 
 /-- A path's area. A bad segment or a pin name anywhere makes it shared before the table is read. -/
@@ -149,8 +154,8 @@ def family (lane : String) : String :=
 takes its tree, so it reads only what every lane reads. A family no row names reads everything. -/
 def reads : String → Area → Bool
   | _, .shared => true
-  | "eval", _ | "core", _ | "gate-tests", _ | "lean-tests", _ | "cheat-shard", _ | "accept", _
-    | "build", _ => false
+  | "eval", a => a == .evalWork
+  | "core", _ | "gate-tests", _ | "lean-tests", _ | "cheat-shard", _ | "accept", _ | "build", _ => false
   | _, _ => true
 
 def needed (paths : List String) (lane : String) : Bool :=
@@ -175,9 +180,9 @@ theorem select_nil : select lanes [] = lanes := by simp [select, needed]
 
 theorem reads_shared : reads f .shared = true := by unfold reads; split <;> simp_all
 
-/-- Which areas a job reads, on every input: the shared area always, and everything for a family the
-table does not name. -/
-theorem reads_iff : reads f a = true ↔ a = .shared ∨
+/-- Which areas a job reads, on every input: the shared area always, the eval lane's own area, and
+everything for a family the table does not name. -/
+theorem reads_iff : reads f a = true ↔ a = .shared ∨ (f = "eval" ∧ a = .evalWork) ∨
     f ∉ ["eval", "core", "gate-tests", "lean-tests", "cheat-shard", "accept", "build"] := by
   cases a <;> unfold reads <;> split <;> simp_all
 
@@ -258,7 +263,7 @@ theorem pin_shared (hs : s ∈ segments path) (h : s ∈ pinNames) : areaOf path
 
 /-- The trust roots that no row narrows (with `examples/`, which every lane reads, and the locks). -/
 def trustRoots : List String :=
-  ["gate", "gate-test", "core", "examples", "eval", "run", ".github", "statements.lock",
+  ["gate", "gate-test", "core", "examples", "run", ".github", "statements.lock",
    "lean-toolchain", "lakefile.toml", "lake-manifest.json"]
 
 /-- Every path at or below a trust root is shared, so it selects every lane. This covers the
@@ -268,7 +273,14 @@ theorem trust_shared (hs : segments path = r :: rest) (h : r ∈ trustRoots) :
   apply shared_of_narrow
   rw [hs]
   simp only [trustRoots, List.mem_cons, List.not_mem_nil, or_false] at h
-  rcases h with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> simp [narrow]
+  rcases h with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> simp [narrow]
+
+/-- Every path below `eval/cheats/` is shared. -/
+theorem cheats_shared (hs : segments path = "eval" :: "cheats" :: rest) :
+    areaOf path = .shared := by
+  apply shared_of_narrow
+  rw [hs]
+  cases rest <;> simp [narrow, evalWorkDirs]
 
 /-- The agent scripts that lanes run are shared. -/
 theorem land_shared (hs : segments path = [".claude", "scripts", n])
@@ -291,6 +303,18 @@ theorem noLane_selects_none (hk : ∀ l ∈ lanes, family l ∈ knownFamilies)
   rw [h p hp]
   simp only [knownFamilies, List.mem_cons, List.not_mem_nil, or_false] at hf
   rcases hf with hf | hf | hf | hf | hf | hf <;> simp [hf, reads]
+
+/-- A change of only eval-tooling paths starts no lane of a known family but `eval`. -/
+theorem evalWork_selects_only_eval (hk : ∀ l ∈ lanes, family l ∈ knownFamilies)
+    (h : ∀ p ∈ paths, areaOf p = .evalWork) (hne : paths ≠ []) (hl : l ∈ select lanes paths) :
+    family l = "eval" := by
+  obtain ⟨hlane, hp⟩ := mem_select.mp hl
+  rcases hp with hp | ⟨p, hp, hr⟩
+  · exact absurd hp hne
+  · have hf := hk l hlane
+    rw [h p hp] at hr
+    simp only [knownFamilies, List.mem_cons, List.not_mem_nil, or_false] at hf
+    rcases hf with hf | hf | hf | hf | hf | hf <;> simp_all [reads]
 
 /-! ## Fixtures, from real pull requests -/
 
@@ -318,13 +342,16 @@ from the working tree. Projection is what keeps such a reader honest: the gate-t
   ".claude/skills/kitimark-mode/SKILL.md", ".agents/scripts/agents-roster.tsv"] == []
 #guard drop "gate-tests-0" [".claude/hooks/pr-state.sh", ".claude/hooks/pr-state.test.sh",
   "gate/land_capture.py", ".claude/scripts/land.sh"] == [".claude/hooks/pr-state.sh", ".claude/hooks/pr-state.test.sh"]
-/- Everything under `gate/`, `eval/` and the other roots that no row names runs every lane. #988 is the
-PR whose Sandbox.lean an import-closure rule would have missed. -/
+/- #311 and #547: mutants and scorecard work runs the eval lane only. -/
+#guard select ciLanes ["eval/mutants/Mutants/Output.lean", "eval/score/Score/Nightly.lean",
+  "eval/diff/cases/x/module.json", "eval/fixtures/a/labels.tsv", "eval/oracle/refresh.sh",
+  "docs/process.md"] == ["eval"]
+/- Everything under `gate/` that no row names runs every lane. #988 is the PR whose Sandbox.lean an
+import-closure rule would have missed. -/
 #guard [["gate/MitosGate/Sandbox.lean", "gate/author-sandbox.sh", "gate/sandbox-test.sh"],
     ["gate/Main.lean"], ["gate/vendor/l4yaml/L4YAML/Parser.lean"], ["gate/new-folder/x.sh"],
     ["gate/land_capture.py"], ["gate/watch-fixtures/routes/runs.json"], ["gate/lakefile.toml"],
-    ["gate/MitosGate/Workflow/CiSelect.lean", "docs/process.md"], ["gate"],
-    ["eval/mutants/Mutants/Output.lean", "docs/process.md"], ["eval/score/Score/Nightly.lean"]].all
+    ["gate/MitosGate/Workflow/CiSelect.lean", "docs/process.md"], ["gate"]].all
   (select ciLanes · == ciLanes)
 /- Every trust path, every lakefile or pin name anywhere, and every unknown path: every lane. -/
 #guard [["gate/Main.lean"], ["docs/process.md", "gate/MitosGate/Lint.lean"],
@@ -337,12 +364,15 @@ PR whose Sandbox.lean an import-closure rule would have missed. -/
     ["docs//x.md"], ["eval/new-thing/x"], []].all (select ciLanes · == ciLanes)
 /- A lane this table does not know runs on any change. -/
 #guard select ["core", "new-lane-0"] ["docs/process.md"] == ["new-lane-0"]
-#guard drop "eval" ["gate/Main.lean", "eval/diff/x", "docs/a.md", ".claude/scripts/land.sh"] == ["docs/a.md"]
+#guard drop "eval" ["gate/Main.lean", "eval/diff/x", "docs/a.md", ".claude/scripts/land.sh",
+    "gate/land_capture.py"] == ["docs/a.md"]
 #guard drop "core" ["docs/a.md", "run/Main.lean", ".claude/scripts/land.sh",
-  ".claude/scripts/pre-pr-check.sh", "plan/phase-3.md"] ==
-  ["docs/a.md", ".claude/scripts/pre-pr-check.sh", "plan/phase-3.md"]
-#guard drop "build" ["gate/Main.lean", "ops/runs/x.json", "README.md", "eval/score/S.lean"] ==
-  ["ops/runs/x.json", "README.md"]
+  ".claude/scripts/pre-pr-check.sh", "eval/score/S.lean"] ==
+  ["docs/a.md", ".claude/scripts/pre-pr-check.sh", "eval/score/S.lean"]
+#guard drop "cheat-shard" ["gate/MitosGate/Lint.lean", "docs/a.md", "eval/score/S.lean"] ==
+  ["docs/a.md", "eval/score/S.lean"]
+#guard drop "build" ["gate/Main.lean", "eval/score/S.lean", "ops/runs/x.json", "README.md"] ==
+  ["eval/score/S.lean", "ops/runs/x.json", "README.md"]
 #guard ["gate-tests-12", "cheat-shard-0", "core", "lean-tests-"].map family ==
   ["gate-tests", "cheat-shard", "core", "lean-tests-"]
 #guard ciLanes.map family == ["core", "eval", "gate-tests", "gate-tests", "gate-tests", "lean-tests",
