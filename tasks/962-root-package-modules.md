@@ -623,7 +623,7 @@ private-name prefix, which names the planted module:
 
 | Case | Planted | Run | Expected |
 |---|---|---|---|
-| `discoveryFindsExactlyTheTable` | none | `entries gateRoots` of `Lock.importRoot Main` and of `Lock.importRoot MitosGateTest.Main` (two environments, since both declare `main`), in the driver's process | the union of the two lists of audits is the 7 of `table`, with modules `MitosGate.Watch`, `.SuitesAudit`, `.Yaml`, `.Sandbox`, `.CheatsRun`, `.CheatsFixture`, `.LandCloses.Fixtures`; `unlisted` and `missing` of that union empty |
+| `discoveryFindsExactlyTheTable` | none | `entries gateRoots` of `Lock.importRoot Main` and of `Lock.importRoot MitosGateTest.Main` (two environments, since both declare `main`), in the driver's process | the union of the two lists of audits is the 7 of `table`, with modules `MitosGate.Watch`, `.SuitesAudit`, `.Yaml`, `.Sandbox`, `.CheatsRun`, `.CheatsFixture`, `.LandCloses.Fixtures`; `unlisted` and `missing` of that union empty; and each list is the one at 529fc0f8: `Main`'s the 7, `MitosGateTest.Main`'s the 4 of `Sandbox`, `CheatsRun`, `CheatsFixture` and `LandCloses.Fixtures` (an import change that moves an audit updates this line) |
 | `noGateInitializer` | none | same | `initializersOf` empty for both |
 | `everyTableAuditPassesOnTheGate` | none | 7 probes, `probeLines [module] fn` | each `judge` is `.passed` |
 | `yamlGuardsPass` | none | `lean gate-test/probes/YamlGuards.lean` | exit 0, stdout exactly `yaml guards passed` and a newline |
@@ -741,6 +741,8 @@ Row B:
   - `check` ignores `csimpEntries`: `check_noExtensions` fails, then
     `anEnvironmentWithoutExtensionsIsRefused`.
   - `table` drops `MitosGate.Yaml.audit`: `discoveryFindsExactlyTheTable` fails with it unlisted.
+  - discovery imports `Main` in place of `MitosGateTest.Main`: `discoveryFindsExactlyTheTable`
+    fails, the second list being the 7, not the 4.
   - `takesView` reads only the first argument (`domains.take 1`): `takesView_iff` fails; with the
     theorem also deleted, `anAuditInAnotherFormIsFound` fails, `defaultedBefore` not unlisted
     (scratch: the same).
@@ -849,15 +851,18 @@ Row D:
   > theorems they read as axioms. The lock's cases run in the suite `LockCases`.
 
 - Lines 199 to 209 (D): the first sentence becomes "`core/lakefile.toml`, `run/lakefile.toml` and
-  the root `lakefile.toml` set `requiresModuleSystem = true`."; the second gains ", and so does
-  the root package's"; the third becomes "Lake warns at each non-module file that imports a
-  module of `core/` or of the root package: in `eval/diff`, `eval/score`, `eval/mutants`,
-  `examples/acme` and the workspaces of the mutants' judged runs. In `eval/mutants`,
-  `Mutants/Lint.lean` and `Mutants/Output.lean` also import `MitosGate.Imports` and
-  `MitosGate.Lint`: three more warnings, which #967's build removes when it makes those files
-  modules." (without that last sentence if #967's build merged first); after the `_lean_main`
-  sentence (lines 204 to 207) add "`gate/Main.lean` and `gate-test/MitosGateTest/Main.lean`
-  declare `public def main` for the same reason."; the rest stays.
+  the root `lakefile.toml` set `requiresModuleSystem = true`."; the second becomes "All files of
+  `run/`, and every file of the root package's libraries but the lock's two fixtures, which
+  import only the toolchain, are modules, so neither build logs a warning."; the third becomes
+  "Lake warns at each non-module file that imports a module of `core/` or of the root package:
+  in `eval/diff`, `eval/score`, `eval/mutants`, `examples/acme` and the workspaces of the
+  mutants' judged runs. In `eval/mutants`, `Mutants/Lint.lean` and `Mutants/Output.lean` also
+  import `MitosGate.Imports` and `MitosGate.Lint`: three more warnings, which #967's build
+  removes when it makes those files modules." If #967's build merged first, the third sentence
+  it wrote stands as it is, since no non-module file then imports a module of the root package.
+  After the `_lean_main` sentence (lines 204 to 207) add "`gate/Main.lean` and
+  `gate-test/MitosGateTest/Main.lean` declare `public def main` for the same reason."; the rest
+  stays.
 
 ### Sketch
 
@@ -1311,7 +1316,8 @@ Grafted from candidate 2, exactly these:
    `lake build` and red under `lake test`. Shown in the scratch on Sandbox and on Yaml's
    `read_size`.
 
-The judge's corrections, each applied: re-grounded on 19e748a7 (110 files, 33 modules, 77 without
+The judge's corrections, each applied at synthesis (the attack pass below re-grounds the
+figures): re-grounded on 19e748a7 (110 files, 33 modules, 77 without
 a header; `Registry` 21 suites; the docs paragraph at lines 180 to 186 and 188 to 198, the same at
 61833091; #978, now merged, does not touch them); Sandbox's IO `#eval` probed as a module (it
 runs, with `meta import Lean.CoreM`, fact 5); the axiom-scan consolidation stays a follow-up;
