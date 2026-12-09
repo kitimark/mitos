@@ -22,8 +22,8 @@ in chat. The job's permissions and the merge's token stay as they are.
   `GH_TOKEN`, first 100. It keeps the open issues whose repository is this one, by id and by name.
   A failed call, an answer it cannot read, a state other than `OPEN` or `CLOSED`, a number that is
   not a positive integer, or a second page makes the whole list unreadable.
-- `submit_checked` returns only on a confirmed merge: a 200 receipt with `merged` and a SHA, or
-  `merged_or_open`'s readback of the merge on main. Every other outcome raises, so no close runs.
+- `land` returns only on a confirmed merge: `confirm_merged`'s readback of the merge on main,
+  which every success path ends in. Every other outcome raises, so no close runs.
 - After it returns, `close_linked` re-reads each issue over REST and skips one that is closed by
   then. It PATCHes each other one to `closed` with `state_reason` `completed`, under the API
   version that the merge PUT pins. The reply must name the same issue of this repository, not a
