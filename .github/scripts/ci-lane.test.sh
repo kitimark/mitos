@@ -17,7 +17,6 @@ rules|.claude/scripts/pre-pr-check.test.sh
 rules|.github/scripts/vendor-provenance.test.sh
 rules|.github/scripts/vendor-provenance.sh --if-changed
 rules|.github/scripts/cancel-superseded.test.sh
-rules|.github/scripts/cache-key.test.sh
 rules|.github/scripts/bump-lean.test.sh
 rules|.github/scripts/cheat-shard.test.sh
 rules|.github/scripts/ci-select.test.sh

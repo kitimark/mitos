@@ -5,6 +5,7 @@ import MitosGate.Workflow.Select
 import MitosGate.Workflow.Pins
 import MitosGate.Workflow.NoCache
 import MitosGate.Workflow.CiSelect
+import MitosGate.Workflow.CacheKey
 import Lean.Data.Json
 
 namespace MitosGate.WorkflowCli
@@ -74,6 +75,7 @@ def cli (args : List String) (usage : String) : IO UInt32 := do
   setExitOnPanic true
   if let ["pins", root] := args then return ← Workflow.Pins.run root
   if let ["no-cache", root] := args then return ← Workflow.NoCache.run root
+  if let ["cache-key", root] := args then return ← Workflow.CacheKey.run root
   match request args usage with
   | .error why =>
     IO.eprintln why
