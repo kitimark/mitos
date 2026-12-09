@@ -75,7 +75,6 @@ class SelectionMutations(unittest.TestCase):
             self.assertIn(old, line, name)
             edit(name, rel, line, line.replace(old, new, 1))
 
-        # prove: the job results and the evidence it checks for the selection it is given
         for name, (old, new) in {
             "lane result unchecked": ('[ "$LANES" = success ] || { echo "::error::a lane ended', 'true || { echo "::error::a lane ended'),
             "rules result unchecked": ('[ "$RULES" = success ] ||', "true ||"),
@@ -99,7 +98,6 @@ class SelectionMutations(unittest.TestCase):
             "shard numbers of two digits": ("s/-[0-9]+$//", "s/-[0-9]$//"),
         }.items():
             edit(name, lane_rel, old, new)
-        # select and classify: the table and toolchain of the base, a clean answer, and the fallback
         for name, (old, new) in {
             "select reads the head's toolchain": ('"$rev:lean-toolchain"', '"HEAD:lean-toolchain"'),
             "select runs the head's table": ('"$rev:$selector"', '"HEAD:$selector"'),
@@ -123,7 +121,6 @@ class SelectionMutations(unittest.TestCase):
             "project deletes nothing": ("xargs -0 -r rm -f --", "xargs -0 -r echo --"),
         }.items():
             edit(name, lane_rel, old, new)
-        # CiSelect.lean: a construct that compiles to other code than its definition, or runs at elaboration
         for name, text in {
             "implemented_by": "@[implemented_by id] def g (n : Nat) := n\n",
             "unsafe": "unsafe def g (n : Nat) := n\n",
@@ -135,7 +132,6 @@ class SelectionMutations(unittest.TestCase):
             "native_decide": "theorem t : True := by native_decide\n",
         }.items():
             append("CiSelect.lean holds " + name, table_rel, text)
-        # the test's own patterns: a word or a verb dropped from them
         def drop_alternatives(label, prefix, pattern):
             # One mutation per alternative of each group that pattern finds in the line starting with prefix.
             line = next(line for line in sources[test_rel].splitlines() if line.startswith(prefix))
@@ -156,7 +152,6 @@ class SelectionMutations(unittest.TestCase):
         edit("a comment line is counted", test_rel, "grep -vE '^[^:]+:[0-9]+:[[:space:]]*(#|--)'", "cat")
         edit("lean files are not searched", test_rel, "(sh|py|cjs|lean)", "(sh|py|cjs)")
         edit("a reader is allowed without a count", test_rel, "cut -d: -f1 | sort | uniq -c | awk '{ print $2 \"=\" $1 }'", "cut -d: -f1 | sort -u | awk '{ print $1 \"=1\" }'")
-        # a reader nobody listed, a second one in a listed file, a listed one gone
         create("a new reader of Git objects", "gate/new-reader.sh", "git show HEAD:docs/process.md\n")
         create("a new restore of the checkout", "eval/diff/new-restore.py", 'subprocess.run(["git", "checkout", "--", "."])\n')
         append("a second reader in a listed file", "gate/runlog-test.sh", "git show HEAD:docs/process.md\n")
