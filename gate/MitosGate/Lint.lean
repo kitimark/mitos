@@ -617,16 +617,21 @@ def banned : List String :=
 extractor be defined by choice, provable with no code to run. -/
 def modelAllowed : List String := ["noncomputable"]
 
-/-- Library syntax, by kind, whose first token is also an ordinary word: Mathlib's `trace e`
+/-- Toolchain and library syntax, by kind, with the banned form its macro expands to. -/
+def aliasKinds : List (String × String) :=
+  [ ("tactic∎", "try?"), ("term∎", "try?"), ("Lean.Parser.Tactic.tacticStop_", "sorry"),
+    ("Inclusion.dyadicInterval", "inclusion"), ("Inclusion.dyadicInterval?", "inclusion?") ]
+
+/-- Syntax that gate 1 bans by kind: library syntax whose first token is also an ordinary word, and
+the kinds of `aliasKinds`. Mathlib's `trace e`
 evaluates `e` (on a string literal it evaluates nothing, and `trace "msg"` stays allowed, as Lean's
 own `traceMessage` reads it too); `aesop (add r)` can add
 a declaration of the file as a tactic rule; `inclusion` and `inclusion?` evaluate the goal with
 compiled code; `hint` admits the goal. -/
 def bannedKinds : List String :=
   [ "Lean.Parser.Tactic.trace", "Aesop.Frontend.Parser.tactic_clause(Add_)",
-    "Inclusion.inclusion", "Inclusion.inclusion?", "Mathlib.Tactic.Hint.hintStx",
-    "tactic∎", "term∎", "Lean.Parser.Tactic.tacticStop_", "Inclusion.dyadicInterval",
-    "Inclusion.dyadicInterval?" ]
+    "Inclusion.inclusion", "Inclusion.inclusion?", "Mathlib.Tactic.Hint.hintStx" ] ++
+    aliasKinds.map (·.1)
 
 /-- Every ban, as the rule that reports it. -/
 def bannedRules : List Rule :=
