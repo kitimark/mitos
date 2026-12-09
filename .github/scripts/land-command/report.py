@@ -16,8 +16,9 @@ ADVICE = {
     "publish": "Land could not confirm the source push. Inspect the branch and run before trying again.",
     "checks": "Required checks failed or did not finish. Inspect the checks on the current PR head.",
     "merge": "Land could not verify the merge conditions. Check the PR state, branch tips and required checks.",
-    "refused": "GitHub refused the merge. Check the PR state and resolve any conflicts or required checks.",
-    "exhausted": "GitHub returned a transient error on all three merge attempts. Check the PR state before issuing a fresh owner command.",
+    "refused": "GitHub did not merge the PR. The PR page shows what blocks it. If it shows nothing, the Actions run has GitHub's answer to Land.",
+    "moved": "The PR's branch changed after /land, so Land did not merge it. Check the new head, then post /land again.",
+    "stack": "This PR is in a GitHub stack with other open PRs. Land lands a stack one PR at a time from the bottom, and it cannot rebase a stack. Post /land on the lowest open PR. If main has moved ahead of the stack, rebase the whole stack first, for example with the Rebase stack button.",
     "unknown": "The merge outcome could not be confirmed. Check the PR and main before taking further action.",
 }
 
@@ -44,7 +45,7 @@ def report():
         reason = failure.read_text()
     if reason == "withdrawn" and not attempted:
         return
-    if attempted and reason in ("merge", "withdrawn"):
+    if attempted and reason not in ("moved", "refused"):
         reason = "unknown"
     advice = ADVICE[reason]
     url = f"{land.WEB}/actions/runs/{run}/attempts/1"

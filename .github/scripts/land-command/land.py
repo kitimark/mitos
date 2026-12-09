@@ -9,6 +9,7 @@ from time import monotonic, sleep
 from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import NamedTuple
 from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -93,8 +94,9 @@ def authorization(env, event):
     activity_rows = get(f"activity?ref={quote(ref, safe='')}&direction=desc&per_page=1", repository)
     require(len(activity_rows) == 1, "GitHub did not identify the last update of the source branch")
     activity = activity_rows[0]
-    require(activity["ref"] == ref and activity["after"] == head
-            and timestamp(activity["timestamp"]) < timestamp(comment["created_at"]), "source changed at or after /land")
+    if not (activity["ref"] == ref and activity["after"] == head
+            and timestamp(activity["timestamp"]) < timestamp(comment["created_at"])):
+        raise Stop("the PR branch changed at or after /land", "moved")
     return Request(pr, repository, source, head, base, comment["created_at"], comment["id"])
 
 
@@ -169,6 +171,8 @@ def target(pr, number):
 
 def read_pr(number):
     pr = get(f"pulls/{number}")
+    if pr.get("stack") and pr["base"]["ref"] != "main":
+        raise Stop("the PR is not the lowest open PR of its GitHub stack", "stack")
     require(target(pr, number) and pr["state"] == "open",
             "expected an open PR targeting kitimark/mitos main")
     require(pr["draft"] is False, "GitHub cannot merge a draft PR")
@@ -180,11 +184,42 @@ def current(req, head, previous=None):
     pr = read_pr(req.pr)
     require(pr["head"]["repo"]["full_name"] == req.repository and pr["head"]["ref"] == req.source, "PR source changed")
     expect_ref("main", req.base)
-    expect_ref(req.source, head, req.repository)
+    if read_ref(req.source, req.repository) != head:
+        raise Stop("the PR branch moved", "moved")
     if previous and pr["head"]["sha"] == previous != head:
         return False
-    require(pr["head"]["sha"] == head, "PR head changed")
+    if pr["head"]["sha"] != head:
+        raise Stop("the PR head moved", "moved")
     return True
+
+
+class Stack(NamedTuple):
+    number: int
+    open_below: list
+    open_above: list
+
+
+def stack_of(pr):
+    stacks = get(f"stacks?pull_request={pr}&per_page=100")
+    require(isinstance(stacks, list) and len(stacks) <= 1, "unreadable PR stack")
+    if not stacks:
+        return None
+    rows = stacks[0]["pull_requests"]
+    numbers = [row["number"] for row in rows]
+    require(numbers.count(pr) == 1, "unreadable PR stack")
+    at = numbers.index(pr)
+    require(all(row["state"] in ("open", "closed") for row in rows), "unreadable PR stack")
+    def still_open(part):
+        return [row["number"] for row in part if row["state"] == "open"]
+    return Stack(stacks[0]["number"], still_open(rows[:at]), still_open(rows[at + 1:]))
+
+
+def final_checks(req, head):
+    command(req)
+    current(req, head)
+    stack = stack_of(req.pr)
+    if stack and stack.open_below:
+        raise Stop(f"PR #{stack.open_below[0]} below this PR in stack {stack.number} is still open", "stack")
 
 
 def network_git(local, token, *args):
@@ -212,6 +247,9 @@ def publish(local, req, candidate, token):
         output = network_git(local, token, "push", "--porcelain", "--no-follow-tags", f"--force-with-lease={ref}:{req.head}",
                              WEB + ".git", refspec)
     except subprocess.CalledProcessError as error:
+        now = read_ref(req.source, req.repository)
+        if now != req.head:
+            raise Stop(f"the PR branch moved to {now} before Land's push, and the lease kept it", "moved") from error
         raise Stop(f"Mitos App push failed (Git exit {error.returncode}). Inspect the source before another command") from error
     rows = [line.split("\t") for line in output.splitlines() if "\t" in line]
     require(len(rows) == 1 and len(rows[0]) == 3 and rows[0][:2] == ["+", refspec],
@@ -237,9 +275,9 @@ def green(req):
 
 
 MERGE_BODY_LIMIT = 4096
-SAFE_MESSAGES = {"Internal Server Error", "Server Error", "Service Unavailable", "Bad Gateway", "Gateway Timeout",
-                 "Pull Request is not mergeable", "Head branch was modified. Review and try the merge again.",
-                 "Resource not accessible by integration", "Merge conflict", "Validation Failed"}
+MERGE_REQUEST = {"merge_method": "rebase", "merge_action": "direct_merge", "bypass_rules": False}
+RESULTS = ("pending", "merged", "enqueued", "failed")
+UUID = re.compile(r"[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}")
 
 
 def summary(line, prefix=""):
@@ -249,60 +287,39 @@ def summary(line, prefix=""):
             print(line + "\n", file=out)
 
 
-def fixed_length_body(reply):
-    length = reply.length
-    if (length is None or not 0 < length <= MERGE_BODY_LIMIT or reply.headers.defects
-            or "Transfer-Encoding" in reply.headers or reply.headers.get_all("Content-Length") != [str(length)]):
-        return None
-    raw = reply.read(length)
-    return raw if len(raw) == length else None
-
-
-def submit(req, head, attempt):
+def put_merge(req, head):
     conn = http.client.HTTPSConnection("api.github.com", timeout=30)
-    status = None
-    complete_response = False
-    request_id = "unavailable"
-    message = "no safe API message"
     try:
-        conn.request("PUT", f"/repos/{REPO}/pulls/{req.pr}/merge",
-                     body=json.dumps({"sha": head, "merge_method": "rebase"}),
+        conn.request("PUT", f"/repos/{REPO}/pulls/{req.pr}/merge-async", body=json.dumps({"sha": head, **MERGE_REQUEST}),
                      headers={"Authorization": "Bearer " + os.environ["GH_TOKEN"], "User-Agent": "mitos-land",
                               "Content-Type": "application/json", "Accept": "application/vnd.github+json",
                               "X-GitHub-Api-Version": API_VERSION})
         reply = conn.getresponse()
-        status = reply.status
-        header = reply.getheader("X-GitHub-Request-Id")
-        if isinstance(header, str) and re.fullmatch(r"[0-9A-Fa-f]{1,16}(?::[0-9A-Fa-f]{1,16}){4}", header):
-            request_id = header
-        raw = fixed_length_body(reply)
-        complete_response = raw is not None
-        if complete_response:
-            body = json.loads(raw)
-            if isinstance(body, dict):
-                if status == 200 and body.get("merged") is True and valid_commit_id(body.get("sha")):
-                    print(f"Merged PR {req.pr}: {body['sha']}", flush=True)
-                    return True, status
-                if isinstance(body.get("message"), str) and body["message"] in SAFE_MESSAGES:
-                    message = body["message"]
+        body = json.loads(reply.read(MERGE_BODY_LIMIT))
+        return reply.status, body if isinstance(body, dict) else {}
     except (OSError, http.client.HTTPException, ValueError, RecursionError):
-        pass
+        return None, {}
     finally:
         conn.close()
-    if not complete_response:
-        message = "response framing unconfirmed"
-    summary(f"Merge attempt {attempt}/3: HTTP {status or 'unknown'}, request ID {request_id}, {message}.")
-    return False, status if complete_response else None
 
 
-def merged_or_open(req, head):
+def ours(details, head):
+    return (isinstance(details, dict) and isinstance(details.get("uuid"), str)
+            and UUID.fullmatch(details["uuid"]) is not None and details.get("expected_head_sha") == head
+            and details.get("merge_method") == MERGE_REQUEST["merge_method"]
+            and details.get("merge_action") == MERGE_REQUEST["merge_action"]
+            and details.get("bypass_rules", False) is False)
+
+
+def confirm_merged(req, head):
     pr = get(f"pulls/{req.pr}")
     require(target(pr, req.pr) and pr["head"]["repo"]["full_name"] == req.repository
-            and pr["head"]["ref"] == req.source and pr["head"]["sha"] == head, "merge readback identity changed")
+            and pr["head"]["ref"] == req.source, "merge readback identity changed")
     if pr["state"] == "open" and pr["merged"] is False and pr["merged_at"] is None:
         return False
     sha = pr["merge_commit_sha"]
-    require(pr["state"] == "closed" and pr["merged"] is True and timestamp(pr["merged_at"]) >= timestamp(req.created)
+    require(pr["head"]["sha"] == head and pr["state"] == "closed" and pr["merged"] is True
+            and timestamp(pr["merged_at"]) >= timestamp(req.created)
             and pr["base"]["sha"] == req.base and valid_commit_id(sha) and sha != req.base, "unconfirmed merged PR")
     main = read_ref("main")
     if sha != main:
@@ -311,6 +328,64 @@ def merged_or_open(req, head):
                 "merged commit not confirmed on main")
     print(f"GitHub confirms PR {req.pr} merged at {sha}", flush=True)
     return True
+
+
+def refuse(req, head, what):
+    if confirm_merged(req, head):
+        return
+    current(req, head)
+    raise Stop(f"GitHub did not merge the PR ({what})", "refused")
+
+
+def submit(req, head):
+    for attempt in (1, 2, 3):
+        if attempt > 1:
+            sleep(2 * (attempt - 1))
+            if confirm_merged(req, head):
+                return None
+            final_checks(req, head)
+        (Path(os.environ["RUNNER_TEMP"]) / "land-command" / "submitted").touch()
+        status, body = put_merge(req, head)
+        result = body.get("status") if body.get("status") in RESULTS else None
+        print(f"Merge request {attempt}/3 for PR {req.pr} at {head}: HTTP {status or 'unknown'}, "
+              f"{result or 'no readable result'}", flush=True)
+        if status in (202, 409) and result == "pending":
+            require(ours(body.get("details"), head), "a merge request with other options is pending for this PR")
+            return body["details"]["uuid"]
+        if status == 200 and result == "merged":
+            return None
+        if status is not None and status < 500:
+            refuse(req, head, f"HTTP {status}")
+            return None
+    raise Stop("GitHub did not answer three merge requests")
+
+
+def await_merge(req, head, uuid):
+    print(f"Merge request {uuid} is pending for PR {req.pr} at {head}", flush=True)
+    deadline = monotonic() + 5 * 60
+    while True:
+        result = get(f"pulls/{req.pr}/merge-async/{uuid}")
+        status = result.get("status") if isinstance(result, dict) else None
+        if status == "merged":
+            return
+        if status == "failed":
+            refuse(req, head, "the merge request failed")
+            return
+        require(status == "pending", "unexpected merge request result")
+        require(monotonic() < deadline, "the merge request was still pending after five minutes")
+        sleep(5)
+
+
+def land(req, head):
+    uuid = submit(req, head)
+    if uuid:
+        await_merge(req, head, uuid)
+    for attempt in (1, 2, 3):
+        if confirm_merged(req, head):
+            return
+        if attempt < 3:
+            sleep(5)
+    raise Stop("GitHub reported the merge, but the PR still reads open")
 
 
 def closing_issues(pr):
@@ -373,29 +448,6 @@ def close_linked(pr, numbers):
             summary(f"Land merged PR {pr} but could not close issue #{number}. Close it by hand.", "::warning::")
 
 
-def submit_checked(req, head):
-    for attempt in range(1, 4):
-        (Path(os.environ["RUNNER_TEMP"]) / "land-command" / "submitted").touch()
-        print(f"Submitting merge attempt {attempt}/3 for PR {req.pr} at {head}", flush=True)
-        ok, status = submit(req, head, attempt)
-        if ok or merged_or_open(req, head):
-            return
-        if status not in (500, 502, 503, 504):
-            if status in (401, 403, 404, 405, 409, 422):
-                raise Stop(f"merge returned HTTP {status}", "refused")
-            raise Stop("merge outcome unknown after missing or invalid receipt", "unknown")
-        if attempt == 3:
-            raise Stop("GitHub returned a transient merge error three times", "exhausted")
-        sleep(2 * attempt)
-        if merged_or_open(req, head):
-            return
-        current(req, head)
-        if not green(req):
-            raise Stop("required checks are no longer green", "checks")
-        current(req, head)
-        command(req)
-
-
 def prepare(req, local):
     command(req)
     current(req, req.head)
@@ -406,6 +458,10 @@ def prepare(req, local):
     head = req.head
     if fork != req.base:
         require(req.repository == REPO, "the Mitos installation token cannot publish a rebase to a fork")
+        stack = stack_of(req.pr)
+        if stack and (stack.open_below or stack.open_above):
+            others = ", ".join(f"#{n}" for n in stack.open_below + stack.open_above)
+            raise Stop(f"the PR is behind main and shares stack {stack.number} with open PR {others}", "stack")
         with tempfile.TemporaryDirectory() as work:
             git(local.git_dir, "worktree", "add", "--detach", work, req.head)
             try:
@@ -423,9 +479,8 @@ def merge(req, head):
         command(req)
         if current(req, head, previous=req.head) and green(req):
             issues = closing_issues(req.pr)
-            current(req, head)
-            command(req)
-            submit_checked(req, head)
+            final_checks(req, head)
+            land(req, head)
             close_linked(req.pr, issues)
             return
         sleep(20)

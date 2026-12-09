@@ -21,10 +21,15 @@ the opening of `SKILL.md`). A section named without a file is in this file or in
   sends the body field `pull_requests`, a list of 2 to 100 PR numbers.
 - When a stack's bottom PR merges, GitHub rebases the rest of the stack and retargets the next PR
   to `main`. So nobody retargets or force-pushes a stacked PR to follow its parent. GitHub does
-  not rebase a stack when `main` moves ahead, and Land does not either: it would replay only the
-  bottom branch, and its merge route cannot merge a stack. So no catch-up asks the user to `/land`
-  a PR in a stack. When `main` moves ahead of a stack, its owner rebases the whole stack, or the
-  root gives the stack to a PR owner, as it would a PR whose Land run stopped on a conflict.
+  not rebase a stack when `main` moves ahead, and neither does Land. Land merges a stack one PR at
+  a time from the bottom. It takes only the stack's lowest open PR, and it replays that PR only
+  when no other PR of the stack is open, because a replay of one branch would split the stack. So
+  a catch-up may ask the user to `/land` a stack's lowest open PR once the stack is up to date
+  with `main` and that PR's `gate` is green, and never a PR above it. When `main` moves ahead of a
+  stack, its owner rebases the whole stack, or the root gives the stack to a PR owner, as it would
+  a PR whose Land run stopped on a conflict. It is not yet known whether GitHub starts CI on the
+  next PR when Land, not a person, merged the bottom one (issue #970's task file, its
+  `revisit_when`). If that PR shows no `gate` run at its new head, say so in its catch-up.
   A stack that holds an outside agent's PR never goes to a Claude PR owner, because the push
   below names every branch. A stack of only that agent's PRs goes back to that agent, and a
   mixed one waits on the user. Claude never stacks a PR with an outside agent's PR.
