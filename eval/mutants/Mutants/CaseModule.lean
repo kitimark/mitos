@@ -38,7 +38,6 @@ structure CaseModule where
   imports : List String
   body : String
 
-/-- `@[no_expose]`, because an exposed body may not name the private constructor. -/
 @[no_expose]
 def CaseModule.ofSource (holes : List (List String)) (s : Lint.Source) (src : String) :
     Except (List (Lint.Pos × String)) CaseModule :=
@@ -82,7 +81,6 @@ theorem CaseModule.ofSource_balanced {holes : List (List String)} {s : Lint.Sour
     Lint.balancedFrom 0 (s.scopes.map (·.2.2)) = true :=
   Lint.problems_nil_balanced (CaseModule.ofSource_ok_iff.mp h).1
 
-/-- What the runner writes as `Mitos/Proofs/RefuteCase.lean`. -/
 def CaseModule.text (c : CaseModule) : String := moduleHead c.imports ++ c.body
 
 theorem CaseModule.text_def (c : CaseModule) : c.text = moduleHead c.imports ++ c.body := rfl
