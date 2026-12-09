@@ -190,7 +190,10 @@ are modules, so its build logs no warning. Lake warns at each non-module file th
 module: in `eval/diff`, `eval/score`, `eval/mutants`, `examples/acme` and the workspaces of the
 mutants' judged runs. No package sets `allowNonModules` to hide the warning, and the schema of
 `.github/scripts/run-boundary.sh` bars it, and any value of `requiresModuleSystem` but `true`, from
-`run/lakefile.toml`.
+`run/lakefile.toml`. In a module, a `main` without `public` is private, and the linker then takes
+another `main` from the toolchain's libraries, which behaves as `lean4export` and exits 0. So
+after the build, the same script reads the compiled C of each `lean_exe` root in `run/` and fails
+unless it defines `_lean_main`.
 [Milestone 15](https://github.com/kitimark/mitos/milestone/15) tracks each other package until it
 sets `requiresModuleSystem = true` too.
 

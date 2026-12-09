@@ -376,8 +376,13 @@ structure ParseProbe where
   name   : String
   source : String
   expect : List (String × Nat)
+  /-- The reader's own reading of a first line `module`, which `misread` leaves as it is. -/
+  readsModule : Bool := false
 
-def ParseProbe.lines (p : ParseProbe) : List Line := misread p.source
+def ParseProbe.lines (p : ParseProbe) : List Line :=
+  match misread p.source with
+  | _ :: ls => if p.readsModule then .moduleHeader "module" :: ls else misread p.source
+  | [] => []
 
 def modsysSource : String :=
   s!"module\n\npublic import Mitos.Core.Spec\n\n@[expose] public section\n\n{resolveHole}\n"
@@ -390,7 +395,11 @@ def parseProbes : List ParseProbe := [
   { name := "reverse", source := reverseSource, expect := [("missing", 5)] },
   { name := "modsys", source := modsysSource, expect := [("command", 5), ("header", 0), ("imports", 0)] },
   { name := "prelude", source := s!"prelude\nimport Mitos.Core.Spec\n\n{resolveHole}\n",
-    expect := [("header", 0)] }]
+    expect := [("header", 0)] },
+  { name := "meta", source := s!"module\n\nmeta import Mitos.Core.Spec\n\n{resolveHole}\n",
+    expect := [("header", 0)], readsModule := true },
+  { name := "all", source := s!"module\n\nimport all Mitos.Core.Spec\n\n{resolveHole}\n",
+    expect := [("header", 0)], readsModule := true }]
 
 structure OutProbe where
   path   : String
