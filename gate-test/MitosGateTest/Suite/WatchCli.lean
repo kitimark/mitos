@@ -176,7 +176,7 @@ elif $route == \"runs\" or $route == \"runsAt\" then
   .workflow_runs[] | \"run id=\\(.id) sha=\\(.head_sha) status=\\(.status) created=\\(.created_at)\"
 elif $route == \"checks\" then
   .[].check_runs[]
-  | \"check id=\\(.id) name=\\(.name | if IN(\"gate\", \"prove\", \"scorecard-comment\", \"CodeRabbit\") then . else \"unlisted\" end) run=\\(.conclusion | if . == null then \"pending\" else \"done:\\(.)\" end)\"
+  | \"check id=\\(.id) name=\\(.name | if IN(\"gate\", \"prove\", \"scorecard-comment\") then . else \"unlisted\" end) run=\\(.conclusion | if . == null then \"pending\" else \"done:\\(.)\" end)\"
 else error(\"no such route\") end
 "
 

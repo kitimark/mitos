@@ -10,7 +10,7 @@ owner=${WATCH_OWNER:-kitimark}
 interval=${WATCH_INTERVAL:-60}
 polls=${WATCH_POLLS:-0}
 maxlines=${WATCH_MAX_LINES:-30}
-checks=${WATCH_CHECKS:-gate,prove,scorecard-comment,CodeRabbit}
+checks=${WATCH_CHECKS:-gate,prove,scorecard-comment}
 since_seed=${WATCH_SINCE:-}
 ci_minutes=${WATCH_CI_MINUTES:-10}
 fixed_now=${WATCH_NOW:-}
@@ -132,20 +132,6 @@ confirm_missing_runs() {
   mv "$w/always.ok" "$w/always" || return 1
 }
 
-coderabbit_skipped_events() {
-  local n sha
-  while read -r n sha; do
-    jq -r --arg owner "$owner" --arg n "$n" --arg sha "$sha" --slurpfile open "$w/open.json" --argjson tier_owner "$tier_owner" --argjson tier_state "$tier_state" --argjson tier_other "$tier_other" "$defs"'
-      def assigned_to_owner: any($open[][]; (.number | tostring) == $n and any(.assignees[]?; .login == $owner));
-      select(assigned_to_owner)
-      | [.check_runs[] | select(.name == "CodeRabbit" and .app.slug == "coderabbitai")] | max_by(.id)
-      | select(. != null and .conclusion == "skipped")
-      | "coderabbit-skipped \($n) \($sha)\t\($tier_state)\tpr #\($n) coderabbit skipped at \($sha[0:7]) while assigned\(
-          if (.output.title // "") == "" then "" else ": \(.output.title | clean(60))" end)"' \
-      "$w/checks-$n.json" || return 1
-  done <"$w/heads"
-}
-
 poll() {
   rm -rf "$w" && mkdir "$w" || return 1
   local since now
@@ -257,8 +243,7 @@ poll() {
         .[][] | mine | select(.state == "APPROVED" or .state == "CHANGES_REQUESTED" or (.body // "") != "")
         | "review \(.id | num)\t\($tier_owner)\towner review \(.id | num) on #\($n): \(.state | ascii_downcase | clean(20)): \(.body // "" | clean(120))"' \
         "$w/reviews-$n.json" || return 1
-    done <"$w/heads" &&
-    coderabbit_skipped_events
+    done <"$w/heads"
   } >"$w/events" 2>/dev/null || return 1
 }
 

@@ -246,7 +246,7 @@ keeps its topic, and a lost state folder loses nothing.
 | `failed` | a head line where a listed check newly finished with any other conclusion, `cancelled` and one never seen included |
 | `pulls` | one of your pull requests opened, relabeled, reassigned, merged, closed or gone |
 | `outside` | the same for another account's pull request |
-| `alarms` | `ci` health: no run, queued, stale, CodeRabbit skipped, a head unread |
+| `alarms` | `ci` health: no run, queued, stale, a head unread |
 
 A head line where one check newly passed and another newly failed is both `passed` and `failed`.
 "Newly" is against the caller's acked place, so two checks that finish in two polls of one wait
@@ -294,7 +294,7 @@ It prints this:
 
 ```
 owner comment 3456789 on #512: please split the fixture into two cases
-pr #512 head abc1234 checks gate=success,prove=success,scorecard-comment=success,CodeRabbit=success
+pr #512 head abc1234 checks gate=success,prove=success,scorecard-comment=success
 agent comment 3456801 (chatgpt-codex-connector) on #336: ## Catch-up: review the fix
 watch: next: .claude/scripts/watch.sh wait --as claude/root --seen 183467
 ```
@@ -349,7 +349,7 @@ timeout 590 .claude/scripts/watch.sh wait --as claude/pr-512 --on 512 --max 7
 The CI-failures agent's batch, whose trailer keeps its topic:
 
 ```
-pr #512 head abc1234 checks gate=failure,prove=success,scorecard-comment=success,CodeRabbit=success
+pr #512 head abc1234 checks gate=failure,prove=success,scorecard-comment=success
 watch: next: .claude/scripts/watch.sh wait --as claude/ci --topics failed,alarms --max 7 --seen 402118
 ```
 
