@@ -19,7 +19,7 @@ inductive Rule where
   | parse | parseStop | parseHeader | parseLibrary | parseScope | parseOpen
   | importModule | importPrelude | importModifier | importComponent | importRoot | importSyntax
   | hash | setOption | includeStr | banned (token : String) | bannedKind (kind : String) | attr
-  | modelCommand | modelSection | modelModifier | modelComputedFields
+  | command | modelSection | modelModifier | modelComputedFields
   deriving BEq, Repr
 
 def Rule.id : Rule → String
@@ -41,7 +41,7 @@ def Rule.id : Rule → String
   | .banned t => "banned:" ++ t
   | .bannedKind k => "kind:" ++ k
   | .attr => "attribute"
-  | .modelCommand => "model:command"
+  | .command => "command"
   | .modelSection => "model:section"
   | .modelModifier => "model:modifier"
   | .modelComputedFields => "model:computed-fields"
@@ -50,7 +50,7 @@ def Rule.fixed : List Rule :=
   [ .parse, .parseStop, .parseHeader, .parseLibrary, .parseScope, .parseOpen, .importModule,
     .importPrelude, .importModifier,
     .importComponent, .importRoot, .importSyntax, .hash, .setOption, .includeStr, .attr,
-    .modelCommand, .modelSection, .modelModifier, .modelComputedFields ]
+    .command, .modelSection, .modelModifier, .modelComputedFields ]
 
 theorem Rule.banned_or_fixed (r : Rule) :
     (∃ t, r = .banned t) ∨ (∃ k, r = .bannedKind k) ∨ r ∈ Rule.fixed := by
@@ -587,51 +587,30 @@ def parseFile (c : Context) (src : String) :
 def runsInTerm : List String :=
   ["run_tac", "builtin_run_tac", "by_elab", "builtin_by_elab", "try?", "suggestions", "autoParam"]
 
-def runsAsCommand : List String :=
-  ["run_cmd", "run_elab", "run_meta",
-   "simproc", "builtin_simproc", "dsimproc", "builtin_dsimproc",
-   "simproc_decl", "builtin_simproc_decl", "dsimproc_decl", "builtin_dsimproc_decl",
-   "cbv_simproc", "builtin_cbv_simproc", "cbv_simproc_decl", "builtin_cbv_simproc_decl",
-   "simproc_pattern", "builtin_simproc_pattern", "cbv_simproc_pattern", "builtin_cbv_simproc_pattern",
-   "set_library_suggestions", "register_error_explanation", "register_try?_tactic"]
-
-/-- Library commands, terms and tactics, by a name of their own, that run code the file wrote,
-close a goal with `sorry`, or declare what the toolchain's own words above are banned for: syntax,
-`initialize` code, elaborators, simprocs or compiler overrides. A library tactic whose name is also
-an ordinary word is in `bannedKinds` instead, and an attribute is checked against `Attribute`'s
-closed list. -/
+/-- Library terms and tactics, by a name of their own, that run code the file wrote or close a goal
+with `sorry`. A library tactic whose name is also an ordinary word is in `bannedKinds` instead. A
+command is judged by its kind against `TopCommand`'s closed list, and an attribute against
+`Attribute`'s, so neither has a word here. -/
 def libraryWords : List String :=
   [ -- evaluate a term the file wrote: `eval%`, Qq's `by_elab` and `run_tac`, Mathlib's
     -- `run_conv` (a `run_tac`), the message of `success_if_fail_with_msg`, the rationals of
-    -- `pi_lower_bound` and `pi_upper_bound`, the strings of `from_lrat` and `lrat_proof`, the
-    -- decidable propositions `plausible` tests (it then admits the goal), and `test_extern`
+    -- `pi_lower_bound` and `pi_upper_bound`, the strings of `from_lrat`, and the decidable
+    -- propositions `plausible` tests (it then admits the goal)
     "eval%", "by_elabq", "run_tacq", "run_conv", "success_if_fail_with_msg", "pi_lower_bound",
-    "pi_upper_bound", "from_lrat", "lrat_proof", "plausible", "test_extern",
+    "pi_upper_bound", "from_lrat", "plausible",
     -- closes the goal with `sorry`
-    "calc?",
-    -- declare syntax
-    "notation3", "name_poly_vars", "name_power_vars", "reduction_notation",
-    "lts_transition_notation",
-    -- declare compiled code, `initialize` code, elaborators or simprocs
-    "compile_inductive", "compile_def", "suppress_compilation",
-    "unsuppress_compilation", "register_simp_attr", "register_label_attr", "register_option",
-    "register_builtin_option", "register_linter_set", "register_grind_attr",
-    "register_sym_simp_attr", "declare_aesop_rule_sets", "declare_aesop_exception",
-    "add_aesop_rules", "declare_config_elab", "declare_command_config_elab",
-    "declare_core_config_elab", "declare_term_config_elab", "declare_config_elab_legacy",
-    "declare_command_config_elab_legacy", "def_eval_config_item", "elab_stx_quot",
-    "declare_eval_bin", "declare_eval_bin_bitwise", "declare_eval_bin_bool_pred",
-    "declare_sint_simprocs", "declare_uint_simprocs" ]
+    "calc?" ]
 
+/-- The words a plugin or a model may not write, as a token or a component of one. Gate 1 judges
+every top-level command by its kind against `TopCommand`'s closed list (#461), so no word here names
+only commands, or only commands and attributes. A word that names only attributes, such as
+`implemented_by`, stays, and the closed list of attributes leaves those to it (`attributeRejected`). -/
 def banned : List String :=
   [ "sorry", "admit", "axiom", "unsafe", "partial", "noncomputable",
-    "implemented_by", "extern", "export", "csimp", "init", "builtin_init", "never_extract",
+    "implemented_by", "extern", "csimp", "init", "builtin_init", "never_extract",
     "native_decide", "native", "ofReduceBool", "reduceBool", "trustCompiler",
-    "notation", "infix", "infixl", "infixr", "prefix", "postfix",
-    "macro", "macro_rules", "syntax", "elab", "elab_rules", "declare_syntax_cat",
-    "leading_parser", "trailing_parser",
-    "binder_predicate", "scoped", "meta", "initialize", "builtin_initialize",
-    "debug", "Lean" ] ++ runsInTerm ++ runsAsCommand ++ libraryWords
+    "leading_parser", "trailing_parser", "scoped", "meta",
+    "debug", "Lean" ] ++ runsInTerm ++ libraryWords
 
 /-- The words of `banned` that a model may write (#941): a model may mark declarations
 `noncomputable`. Plugins keep the ban: no lock pins a plugin, and `noncomputable` would let an
@@ -668,8 +647,6 @@ def componentRulesFor (allowed : List String) : List Rule :=
 def wordRule? (rules : List Rule) (c : String) : Option Rule :=
   rules.find? fun r => r.tokenComponent == some c || r.tokenComponent.map (· ++ "%") == some c
 
-def allowedHashCommands : List String := ["#check", "#print"]
-
 /-- The syntax kinds that set an option: the toolchain's `set_option` command, term and tactic,
 and `grind`'s. The option's name is the node's second child. -/
 def setOptionKinds : List SyntaxNodeKind :=
@@ -704,9 +681,13 @@ def parserOptions : List (List String) := [["doc", "verso"], ["internal", "parse
 
 /-- The bans on tokens. A token that names an option of `parserOptions` is rejected; any other
 token that starts at a position of `optionTokens` is part of an option's name (`optionNames`),
-which no word ban reads. -/
+which no word ban reads. A token that starts with `#` is rejected unless it starts at a position of
+`commandHeads`: there it begins a command, such as `#eval`, which the closed list of commands
+judges by its kind. Elsewhere it begins a term or a tactic, such as `#[` or LeanSearchClient's
+`#leansearch`, which no list judges. -/
 def tokenRules (toks : Array Token) (what := "plugins") (allowed : List String := [])
-    (optionTokens : Array (Nat × Nat) := #[]) : Array Violation := Id.run do
+    (optionTokens : Array (Nat × Nat) := #[]) (commandHeads : Array (Nat × Nat) := #[]) :
+    Array Violation := Id.run do
   let componentRules := componentRulesFor allowed
   let mut vs : Array Violation := #[]
   for t in toks do
@@ -715,9 +696,9 @@ def tokenRules (toks : Array Token) (what := "plugins") (allowed : List String :
                       msg := s!"`{t.text}` names an option that changes how Lean parses the file, which gate 1 cannot follow, so it may not be set" }
     else if optionTokens.contains (t.line, t.col) then continue
     else if t.text.startsWith "#" then
-      unless allowedHashCommands.contains t.text do
+      unless commandHeads.contains (t.line, t.col) do
         vs := vs.push { line := t.line, col := t.col, rule := .hash,
-                        msg := s!"command `{t.text}` is not allowed" }
+                        msg := s!"`{t.text}` is not allowed in {what}; a token that starts with `#` may only begin a command, and the closed list of commands judges that" }
     else
       for c in components t.text do
         if let some rule := wordRule? componentRules c then
@@ -729,9 +710,6 @@ private def kindName (k : SyntaxNodeKind) : String :=
   match k with
   | .str _ s => s
   | _ => k.toString
-
-private def listed (ks : List SyntaxNodeKind) : String :=
-  ", ".intercalate (ks.map kindName)
 
 private def at_ (fm : FileMap) (stx : Syntax) (rule : Rule) (msg : String) : Violation :=
   let pos := fm.toPosition (stx.getPos?.getD 0)
@@ -745,18 +723,22 @@ private def byKind? {α : Type} (all : List α) (kind : α → SyntaxNodeKind) (
   all.find? fun a => kind a == k
 
 private theorem byKind?_none_of_ne {α : Type} (all : List α) (kind : α → SyntaxNodeKind)
-    (k : SyntaxNodeKind) (h : ∀ a, kind a ≠ k) : byKind? all kind k = none := by
+    (k : SyntaxNodeKind) (h : ∀ a ∈ all, kind a ≠ k) : byKind? all kind k = none := by
   rw [byKind?, List.find?_eq_none]
-  intro a _
+  intro a ha
   rw [Bool.not_eq_true, beq_eq_false_iff_ne]
-  exact h a
+  exact h a ha
 
-private inductive ModelCommand
+/-- A top-level command gate 1 admits, by syntax kind. Lean elaborates a command by its kind, and a
+library adds commands of its own kinds, so a closed list of kinds judges every command a file can
+write, whatever library declares it. -/
+private inductive TopCommand
   | moduleDoc | «namespace» | «section» | «end» | «open» | declaration | «deriving»
   | «variable» | «universe» | «mutual» | setOption
+  | «attribute» | check | print | irreducibleDef | sudoSetOption
   deriving DecidableEq
 
-private def ModelCommand.kind : ModelCommand → SyntaxNodeKind
+private def TopCommand.kind : TopCommand → SyntaxNodeKind
   | .moduleDoc => ``Parser.Command.moduleDoc
   | .«namespace» => ``Parser.Command.namespace
   | .«section» => ``Parser.Command.section
@@ -768,13 +750,47 @@ private def ModelCommand.kind : ModelCommand → SyntaxNodeKind
   | .«universe» => ``Parser.Command.universe
   | .«mutual» => ``Parser.Command.mutual
   | .setOption => ``Parser.Command.set_option
+  | .«attribute» => ``Parser.Command.attribute
+  | .check => ``Parser.Command.check
+  | .print => ``Parser.Command.print
+  -- Mathlib's `elab … "irreducible_def" …` in `namespace Lean.Elab.Command` and its
+  -- `elab "sudo " "set_option " …` in no namespace, named as Lean names a syntax that has no
+  -- `name :=`; the gate does not import Mathlib, so the names are written out
+  | .irreducibleDef => `Lean.Elab.Command.command_Irreducible_def____
+  | .sudoSetOption => `commandSudoSet_option___
 
-private def ModelCommand.all : List ModelCommand :=
+private def TopCommand.shown : TopCommand → String
+  | .check => "#check"
+  | .print => "#print"
+  | .irreducibleDef => "irreducible_def"
+  | .sudoSetOption => "sudo set_option"
+  | c => kindName c.kind
+
+/-- The commands a model may write. Each one changes what `models.lock` pins, so the list is the
+owner's (#941, #948). -/
+private def TopCommand.forModel : List TopCommand :=
   [.moduleDoc, .«namespace», .«section», .«end», .«open», .declaration, .«deriving», .«variable»,
    .«universe», .«mutual», .setOption]
 
-private theorem ModelCommand.byKind_kind (c : ModelCommand) :
-    byKind? ModelCommand.all ModelCommand.kind c.kind = some c := by
+/-- The commands a plugin may write: a model's, and five more. `attribute` applies the attributes of
+`Attribute`'s closed list to a declaration after the fact. `#check` shows a term's type, and
+`#print` a declaration or a string. Mathlib's `irreducible_def` adds no axiom, and the code that
+runs is the real value (the owner, 8 Dec 2026). Mathlib's `sudo set_option` sets an option to a
+literal, as `set_option` does, and a plugin may set any option but `parserOptions` (the owner,
+8 Dec 2026). Any other command, the toolchain's or a library's, is rejected (#461): a command can
+declare syntax, run code the file wrote, or register it to run later, and the old word bans named
+only those found so far. A model may write none of the five, since widening the model list is the
+owner's call. A plugin's commands have none of a model's rules on sections, modifiers and `mutual`
+blocks. -/
+private def TopCommand.forPlugin : List TopCommand :=
+  TopCommand.forModel ++ [.«attribute», .check, .print, .irreducibleDef, .sudoSetOption]
+
+private theorem TopCommand.forModel_subset : TopCommand.forModel ⊆ TopCommand.forPlugin := by
+  unfold TopCommand.forPlugin
+  exact List.subset_append_left _ _
+
+private theorem TopCommand.byKind_kind (c : TopCommand) :
+    byKind? TopCommand.forPlugin TopCommand.kind c.kind = some c := by
   cases c <;> rfl
 
 /-- The modifiers a model's declaration may have besides a doc comment and attributes. -/
@@ -791,7 +807,8 @@ private def declarationRules (fm : FileMap) (cmd : Syntax) : Array Violation :=
   else #[at_ fm cmd .modelModifier
     "declaration modifiers other than a doc comment, attributes, `private`, `protected`, `noncomputable` and `nonrec` are not allowed in models"]
 
-private def ModelCommand.admit (fm : FileMap) : ModelCommand → Syntax → Array Violation
+/-- A model's rules for a command of `forModel`. -/
+private def TopCommand.modelAdmit (fm : FileMap) : TopCommand → Syntax → Array Violation
   | .moduleDoc, _ => #[]
   | .«namespace», _ => #[]
   | .«section», cmd =>
@@ -809,9 +826,11 @@ private def ModelCommand.admit (fm : FileMap) : ModelCommand → Syntax → Arra
   | .«mutual», cmd =>
     cmd[1].getArgs.foldl (init := (#[] : Array Violation)) fun vs d =>
       if d.isOfKind ``Parser.Command.declaration then vs ++ declarationRules fm d
-      else vs.push <| at_ fm d .modelCommand
+      else vs.push <| at_ fm d .command
         s!"command `{headText fm d}` ({kindName d.getKind}) is not allowed in a model's `mutual` block, which may hold only declarations"
   | .setOption, _ => #[]
+  -- not on `forModel`, so `topRules` never admits them for a model
+  | .«attribute», _ | .check, _ | .print, _ | .irreducibleDef, _ | .sudoSetOption, _ => #[]
 
 /-- The attributes a plugin or a model may apply, `local` or not. Lean runs the attribute that the
 last component of its syntax kind names, or for `Parser.Attr.simple` the one its identifier names,
@@ -845,28 +864,51 @@ theorem Attribute.simple_named (a : Attribute)
 def Attribute.admit (attr : Syntax) (a : Attribute) : Bool :=
   attr.getKind == a.kind && a.simpleName.all (attr[0].getId == ·)
 
-private def commandKinds : String := listed (ModelCommand.all.map ModelCommand.kind)
+private def commandKinds (allowed : List TopCommand) : String :=
+  ", ".intercalate (allowed.map TopCommand.shown)
 
 private def attributeNames : String :=
   ", ".intercalate <| Attribute.all.map fun a =>
     (a.simpleName.map toString).getD (kindName a.kind)
 
-private def rejectCommand (fm : FileMap) (cmd : Syntax) : Array Violation :=
+private def rejectCommand (fm : FileMap) (what after : String) (allowed : List TopCommand)
+    (cmd : Syntax) : Array Violation :=
   let k := cmd.getKind
-  #[at_ fm cmd .modelCommand
-    s!"command `{headText fm cmd}` ({kindName k}) is not allowed in models; they may contain only {commandKinds}, each also after `set_option … in`"]
+  #[at_ fm cmd .command
+    s!"command `{headText fm cmd}` ({kindName k}) is not allowed in {what}; they may contain only {commandKinds allowed}, {after}"]
 
-private def topRules (fm : FileMap) (cmd : Syntax) : Array Violation :=
-  match byKind? ModelCommand.all ModelCommand.kind cmd.getKind with
-  | none => rejectCommand fm cmd
-  | some c => ModelCommand.admit fm c cmd
+/-- Judge one command against the closed list `allowed`; `admit` gives the rules for a listed one. -/
+private def topRules (fm : FileMap) (what after : String) (allowed : List TopCommand)
+    (admit : TopCommand → Syntax → Array Violation) (cmd : Syntax) : Array Violation :=
+  match byKind? allowed TopCommand.kind cmd.getKind with
+  | none => rejectCommand fm what after allowed cmd
+  | some c => admit c cmd
 
-private theorem topRules_other (fm : FileMap) (cmd : Syntax)
-    (h : ∀ c : ModelCommand, c.kind ≠ cmd.getKind) :
-    (topRules fm cmd).map (·.rule) = #[.modelCommand] := by
-  have hnone := byKind?_none_of_ne ModelCommand.all ModelCommand.kind cmd.getKind h
+/-- A command whose kind no listed command has is rejected, by the rule `command` alone. -/
+private theorem topRules_other (fm : FileMap) (what after : String) (allowed : List TopCommand)
+    (admit : TopCommand → Syntax → Array Violation) (cmd : Syntax)
+    (h : ∀ c ∈ allowed, c.kind ≠ cmd.getKind) :
+    (topRules fm what after allowed admit cmd).map (·.rule) = #[.command] := by
+  have hnone := byKind?_none_of_ne allowed TopCommand.kind cmd.getKind h
   simp only [topRules, hnone, rejectCommand, Array.map_singleton]
   rfl
+
+private def modelTopRules (fm : FileMap) (cmd : Syntax) : Array Violation :=
+  topRules fm "models" "each also after `set_option … in`" TopCommand.forModel
+    (TopCommand.modelAdmit fm) cmd
+
+private def pluginTopRules (fm : FileMap) (cmd : Syntax) : Array Violation :=
+  topRules fm "plugins" "each also after `… in` and inside `mutual`" TopCommand.forPlugin
+    (fun _ _ => #[]) cmd
+
+/-- A plugin's command of a kind that `TopCommand.forPlugin` does not list, such as `#eval`,
+`run_cmd`, `notation`, `macro`, `syntax`, `initialize`, `simproc` or a library's
+`register_…` command, is rejected by the rule `command`. -/
+private theorem pluginTopRules_other (fm : FileMap) (cmd : Syntax)
+    (h : ∀ c ∈ TopCommand.forPlugin, c.kind ≠ cmd.getKind) :
+    (pluginTopRules fm cmd).map (·.rule) = #[.command] := by
+  unfold pluginTopRules
+  exact topRules_other _ _ _ _ _ cmd h
 
 private partial def nestedRules (fm : FileMap) (stx : Syntax) (vs : Array Violation) :
     Array Violation :=
@@ -890,9 +932,30 @@ private partial def underSetOption (cmd : Syntax) : Syntax :=
 private partial def commandRules (fm : FileMap) (cmds : Array Syntax) : Array Violation := Id.run do
   let mut vs : Array Violation := #[]
   for cmd in cmds do
-    for v in topRules fm (underSetOption cmd) do
+    for v in modelTopRules fm (underSetOption cmd) do
       vs := vs.push v
   return cmds.foldl (fun a c => nestedRules fm c a) vs
+
+/-- The commands `cmd` is made of, each of which Lean elaborates as a command: both sides of every
+`A in B`, and a `mutual` block with each command in it. -/
+private partial def commandsOf (cmd : Syntax) : Array Syntax :=
+  if cmd.isOfKind ``Parser.Command.in then commandsOf cmd[0] ++ commandsOf cmd[2]
+  else if cmd.isOfKind ``Parser.Command.mutual then
+    cmd[1].getArgs.foldl (fun a c => a ++ commandsOf c) #[cmd]
+  else #[cmd]
+
+/-- Every command of `cmds`, after any `… in` and inside `mutual` (`commandsOf`). -/
+private def allCommands (cmds : Array Syntax) : Array Syntax :=
+  cmds.foldl (fun a cmd => a ++ commandsOf cmd) (#[] : Array Syntax)
+
+/-- Where each command of `allCommands` begins, as line and column. -/
+private def commandHeads (fm : FileMap) (cmds : Array Syntax) : Array (Nat × Nat) :=
+  (allCommands cmds).filterMap fun c => (tokensOf fm c #[])[0]?.map fun t => (t.line, t.col)
+
+/-- The closed list of commands for plugins: every command of the file, after any `… in` and inside
+`mutual`, is one that `TopCommand.forPlugin` lists. -/
+private def pluginCommandRules (fm : FileMap) (cmds : Array Syntax) : Array Violation :=
+  (allCommands cmds).foldl (fun vs c => vs ++ pluginTopRules fm c) (#[] : Array Violation)
 
 /-- Mathlib's `trace e` on a string literal: `trace "msg"` parses both as Lean's
 `traceMessage` and as Mathlib's `trace`, and evaluating a literal runs no code of the file. -/
@@ -943,13 +1006,14 @@ private def checkReadings (c : Context) (src : String)
 private def sharedRules (fm : FileMap) (header : Syntax) (cmds : Array Syntax) (what : String)
     (allowed : List String) : Array Violation :=
   tokenRules (allTokens fm header cmds) what allowed
-      (cmds.foldl (fun a cmd => optionNames fm cmd a) #[]) ++
+      (cmds.foldl (fun a cmd => optionNames fm cmd a) #[]) (commandHeads fm cmds) ++
     cmds.foldl (fun a cmd => syntaxRules fm what (componentRulesFor allowed) cmd a) #[]
 
 @[no_expose]
 def check (c : Context) (allowedImports : List String) (src : String) : IO (Array Violation) :=
   checkReadings c src fun fm header cmds =>
-    importRules fm header allowedImports ++ sharedRules fm header cmds "plugins" []
+    importRules fm header allowedImports ++ sharedRules fm header cmds "plugins" [] ++
+      pluginCommandRules fm cmds
 
 @[no_expose]
 def checkModel (c : Context) (allowedImports : List String) (src : String) :

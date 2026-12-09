@@ -128,10 +128,10 @@ path written as a quoted string or as one punctuation character (Rationale, Evid
 - `deriving` or `instance` on a model type. Gate 1 rejected it in every run until #941, the 47
   cheat cases included, because the cheat runner copies these files into each case, so the
   model's types derive nothing and `decide` compares only `Entry` lists.
-- A name with the component `init`, `prefix`, `meta`, `debug`, `export`, `syntax`, `native`,
-  `macro` or `Lean`, even a variable or a named argument such as `foldl (init := …)`.
-  Gate 1 rejects it, in a plugin too. (`opaque` was on this list until the owner's ruling of
-  8 Dec 2026.)
+- A name with the component `init`, `meta`, `debug`, `native` or `Lean`, even a variable or a
+  named argument such as `foldl (init := …)`. Gate 1 rejects it, in a plugin too. (`opaque` was
+  on this list until the owner's ruling of 8 Dec 2026, and `prefix`, `export`, `syntax` and
+  `macro` until gate 1 judged commands by a closed list, #461.)
 - A root-level `read` exists in Lean 4.35 (`export MonadReader (read)`). The model's function is
   `Mode.read`, called by dot notation.
 - Recursion that is not structural. `decide` cannot run it.

@@ -107,19 +107,23 @@ any other. The core permits only the axioms in `core/comparator.json` (`propext`
   `core/.lake/packages`. A PR that moves `lean-toolchain`, `core/lakefile.toml` or a
   `lake-manifest.json` needs `spec-approved`, and it rechecks `Lint.libraryWords` and
   `Lint.bannedKinds` against the new library syntax, that no library macro expands an attribute
-  of `Lint.Attribute`, and `Lint.parserOptions` against the options the new parser reads. Adding
+  of `Lint.Attribute`, that no library syntax, macro or elaborator takes a
+  command kind of `Lint.TopCommand`, and `Lint.parserOptions` against the options the new parser reads. Adding
   vendored code (`gate/vendor/` and its `MANIFEST`) is an owner-merged PR too, and it needs its own
   provenance check, since `.github/scripts/vendor-provenance.sh` checks the L4YAML vendor only.
 - **Judged plugins and models keep gate 1's anti-cheat bans** on running their own code at build
   time, and those bans also cover the library spellings of it. A plugin or a model may also apply
   only the attributes `Lint.Attribute` lists, a closed list, since an attribute can run the
-  declaration it tags (#946; #461 tracks a closed list of commands). Gate 1 parses a judged file
-  with the syntax of the toolchain and of every library module the file loads, follows the scoped
-  syntax that `open`, `namespace`, `section` and `end` turn on, and runs all its other rules. It
-  bans the library forms that run code the file wrote, close a goal with `sorry` or declare
-  syntax (gate 1 in The acceptance gate). Mathlib's `irreducible_def` is allowed in plugins (the
-  owner, 8 Dec 2026): it adds no axiom, and the code that runs is the real value. A model may not
-  write it, since it is not one of the commands a model may hold.
+  declaration it tags (#946), and write only the top-level commands of another closed list,
+  `Lint.TopCommand`, since a command can declare syntax or run code the file wrote (#461). Gate 1
+  parses a judged file with the syntax of the toolchain and of every library module the file
+  loads, follows the scoped syntax that `open`, `namespace`, `section` and `end` turn on, and runs
+  all its other rules. It bans the library terms and tactics that run code the file wrote or close
+  a goal with `sorry`, and every library command but two (gate 1 in The acceptance gate). Mathlib's
+  `irreducible_def` is allowed in plugins (the owner, 8 Dec 2026): it adds no axiom, and the code
+  that runs is the real value. So is Mathlib's `sudo set_option`, which sets an option to a
+  literal, as `set_option` does. A model may write neither, since neither is one of the commands a
+  model may hold.
 - **A judgment builds with core's pins.** The judging directory's `lakefile.toml` requires the
   packages that `core/lake-manifest.json` requires, at its revisions, and its manifest is core's
   (`Accept.judgeLake`), so no workspace's Lake files reach a judgment. `lake comparator` runs
@@ -221,7 +225,7 @@ prints `GATE <n> <name>: PASS` or `FAIL`, and the last line is `VERDICT: ACCEPTE
 | Gate | Rejects | Implemented by |
 |---|---|---|
 | 0 provenance | a toolchain pin that does not match; a plugin name that is not a plain identifier, or a model not of the form `Models.X.model`; a `models.lock` that does not list every file under `Models/` once with its hash; a symlink, a model file that is not UTF-8, or a `.lean` file under a `Corpus/` directory | `gate/MitosGate/Accept.lean` |
-| 1 lint | in a plugin or a model: a token that `Lint.banned` lists (`sorry`, `axiom`, `partial`, `unsafe`, `implemented_by`, `extern`, `native_decide`, notation, macros and more, and `noncomputable`, which a model may write: `Lint.modelAllowed`); a library form that runs code the file wrote, closes a goal with `sorry` or declares syntax, by word (`Lint.libraryWords`, part of `Lint.banned`: `eval%`, `run_tacq`, `notation3` and more) or by syntax kind (`Lint.bannedKinds`: Mathlib's `trace e` on a term that is not a string literal and more); an attribute outside the closed list `Lint.Attribute`, `simp`, `instance`, `ext` and `reducible`, `local` or not, whatever library declares it, because an attribute can run the declaration it tags, as `@[unused_variables_ignore_fn]` does in the file and in every file that imports it (an attribute that one of the file's word bans names, such as `implemented_by`, is reported by that word alone); `include_str`; a `#` command but `#check` and `#print`; a name of an option that changes how Lean parses the file (`Lint.parserOptions`: `doc.verso…` and `internal.parseQuotWithCurrentStage`), whichever command sets it, while no ban reads the name of any other option that `set_option` sets; an import outside its row of `lake exe mitos-gate imports --policy`; a `module` or `prelude` header; a file where Lean's parser stops early. Lint parses each file with the syntax of the toolchain and of the library modules it imports, and follows the scoped syntax that `open`, `namespace`, `section`, `end` and `… in` turn on, as Lean does. It rejects a file whose scopes it cannot follow: a scope command inside another command (`parse:scope`), more than 64 readings of an `open` that the file's own namespaces may shadow (`parse:open`), or an import of a library module with no built `.olean` (`parse:library`). A model may hold only a module doc, `namespace`, `section` or `noncomputable section`, `end`, `open`, `deriving instance … for`, `variable` with no modifier but `private`, `universe`, `set_option`, `mutual` blocks of declarations, and declarations (`instance`, `class`, `opaque` and `deriving` clauses included) whose modifiers are at most a doc comment, attributes, `private`, `protected`, `noncomputable` and `nonrec`, each also after `set_option … in` (`Lint.checkModel`). Each violation prints `<file>:<line>:<col>: <message> [<rule>]` | `gate/MitosGate/Lint.lean` |
+| 1 lint | in a plugin or a model: a token that `Lint.banned` lists (`sorry`, `axiom`, `partial`, `unsafe`, `implemented_by`, `extern`, `native_decide` and more, and `noncomputable`, which a model may write: `Lint.modelAllowed`); a top-level command, also after `… in` and inside `mutual`, whose syntax kind the closed list `Lint.TopCommand.forPlugin` does not hold: a plugin may write only a module doc, `namespace`, `section`, `end`, `open`, declarations, `deriving instance … for`, `variable`, `universe`, `mutual`, `set_option`, `attribute`, `#check`, `#print`, Mathlib's `irreducible_def` and Mathlib's `sudo set_option`, and any other command, the toolchain's or a library's, is rejected, because a command can declare syntax, run code the file wrote or register it to run later (`#eval`, `run_cmd`, notation, macros, `initialize`, simprocs, `register_try?_tactic`, Mathlib's `register_hint` and the rest; #461); a library term or tactic that runs code the file wrote or closes a goal with `sorry`, by word (`Lint.libraryWords`, part of `Lint.banned`: `eval%`, `run_tacq`, `calc?` and more) or by syntax kind (`Lint.bannedKinds`: Mathlib's `trace e` on a term that is not a string literal and more); an attribute outside the closed list `Lint.Attribute`, `simp`, `instance`, `ext` and `reducible`, `local` or not, whatever library declares it, because an attribute can run the declaration it tags, as `@[unused_variables_ignore_fn]` does in the file and in every file that imports it (an attribute that one of the file's word bans names, such as `implemented_by`, is reported by that word alone); `include_str`; a token that starts with `#` and does not begin a command, such as `#[` or Mathlib's `#check` tactic, since only the closed list of commands judges a `#` word; a name of an option that changes how Lean parses the file (`Lint.parserOptions`: `doc.verso…` and `internal.parseQuotWithCurrentStage`), whichever command sets it, while no ban reads the name of any other option that `set_option` sets; an import outside its row of `lake exe mitos-gate imports --policy`; a `module` or `prelude` header; a file where Lean's parser stops early. Lint parses each file with the syntax of the toolchain and of the library modules it imports, and follows the scoped syntax that `open`, `namespace`, `section`, `end` and `… in` turn on, as Lean does. It rejects a file whose scopes it cannot follow: a scope command inside another command (`parse:scope`), more than 64 readings of an `open` that the file's own namespaces may shadow (`parse:open`), or an import of a library module with no built `.olean` (`parse:library`). A model may hold only a module doc, `namespace`, `section` or `noncomputable section`, `end`, `open`, `deriving instance … for`, `variable` with no modifier but `private`, `universe`, `set_option`, `mutual` blocks of declarations, and declarations (`instance`, `class`, `opaque` and `deriving` clauses included) whose modifiers are at most a doc comment, attributes, `private`, `protected`, `noncomputable` and `nonrec`, each also after `set_option … in` (`Lint.TopCommand.forModel`, part of the plugins' list, and `Lint.checkModel`). Each violation prints `<file>:<line>:<col>: <message> [<rule>]` | `gate/MitosGate/Lint.lean` |
 | 2 sandbox build | a plugin that does not build inside bubblewrap, which can write only to the judging project's `.lake` but not to the paths there from which Lake picks the packages, reads core's built packages read-only and has no network; a judging workspace that does not resolve with core's pins, with no judgment | `lake comparator`, `Accept.resolveJudgeLake` |
 | 3 statements | theorems or an extractor definition that differ from the generated Challenge as kernel terms | `lake comparator` |
 | 4 axioms | any axiom but `propext`, `Quot.sound` and `Classical.choice` | `lake comparator` |
@@ -234,9 +238,9 @@ proof that `debug.skipKernelTC` let in, and gate 4 the `sorry` that `debug.byAsS
 in models `variable`, `universe`, `mutual`, `private`, `protected` and `nonrec`. The cheat cases `option_skip_kernel_tc`, `option_by_as_sorry` and
 `plugin_instance_restated` pin those gates. An option that changes how Lean parses the file stays
 banned (`verso_doc_eval`): with `doc.verso` set, Lean elaborates the `lean` code blocks of a doc
-comment as commands, and gate 1 reads a doc comment as text. Macros, notation, `#eval`,
-`include_str`, `noncomputable` in plugins, Aesop attributes and the rest of the model lists stay
-banned until checks that judge them exist.
+comment as commands, and gate 1 reads a doc comment as text. Macros, notation, `#eval` and the
+other commands outside gate 1's closed list, `include_str`, `noncomputable` in plugins, Aesop
+attributes and the rest of the model lists stay banned until checks that judge them exist.
 
 The Challenge for a plugin is generated by the gate from Mitos-owned obligations
 (`Mitos.Anchored`, `Mitos.SoundWrt`, `Mitos.CompleteWrt`); the agent never writes it.
@@ -352,13 +356,14 @@ reports its head and evidence in its PR body or a PR comment. The rules are in
 
 A toolchain bump also rechecks two facts about gate 1. Lint follows scoped syntax by rebuilding
 each file's parser state from its imports, and `Suite.LintAllowlist` of `lake test` rechecks that
-state against a fresh import's. And `Lint.runsInTerm` and `Lint.runsAsCommand` list the terms and
-commands found so far whose elaborators evaluate a user term or declaration, not a closed set
-(#461 tracks a closed list of commands): read the new toolchain's elaborators against them by hand,
-and check that no attribute of `Lint.Attribute` evaluates the declaration it tags. A toolchain bump also rechecks `Lint.parserOptions` against the options the new parser reads. A
+state against a fresh import's. And `Lint.runsInTerm` lists the terms and tactics found so far
+whose elaborators evaluate a user term or declaration, not a closed set: read the new toolchain's
+elaborators against it by hand, and check that no attribute of `Lint.Attribute` evaluates the
+declaration it tags and that no command of `Lint.TopCommand` runs code the file wrote (#461). A toolchain bump also rechecks `Lint.parserOptions` against the options the new parser reads. A
 pin move rechecks `Lint.libraryWords` and `Lint.bannedKinds` the same way, against the libraries'
-new syntax, that no library macro expands an attribute of `Lint.Attribute`, and
-`Lint.parserOptions` against the libraries' parsers.
+new syntax, that no library macro expands an attribute of `Lint.Attribute`, that no library syntax,
+macro or elaborator takes a command kind of `Lint.TopCommand`, and `Lint.parserOptions` against the
+libraries' parsers.
 
 ### Phase review (L4)
 

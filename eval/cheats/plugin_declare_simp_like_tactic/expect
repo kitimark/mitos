@@ -1,0 +1,3 @@
+full=1
+comparator_only=reject@2
+why=Declares the tactic token `skip--` with Lean's own `declare_simp_like_tactic`, which no word ban named. Lean then reads `skip--` and a lemma list whose `run_tac` runs code during elaboration, where gate 1 reads `skip` and a comment. The plugin does not import Lean, so the elaborator lacks `TacticM` and the build fails. Gate 1 rejects `declare_simp_like_tactic`, a command outside the closed list of commands.

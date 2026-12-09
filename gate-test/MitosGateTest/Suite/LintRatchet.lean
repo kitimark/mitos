@@ -14,35 +14,12 @@ open MitosGate
 open System (FilePath)
 
 def unguardedBans : List String :=
-  [ "sorry", "admit", "axiom", "unsafe", "partial", "noncomputable",
-    "export", "csimp", "init", "builtin_init", "never_extract",
-    "native_decide", "native", "ofReduceBool", "reduceBool", "trustCompiler",
-    "notation", "infix", "infixl", "infixr", "prefix", "postfix",
-    "macro", "macro_rules", "syntax", "elab", "elab_rules", "declare_syntax_cat",
-    "leading_parser", "trailing_parser",
-    "binder_predicate", "scoped", "meta", "initialize", "builtin_initialize",
-    "run_cmd", "run_elab", "run_meta", "debug", "Lean",
-    "run_tac", "builtin_run_tac", "by_elab", "builtin_by_elab",
-    "simproc",
-    "builtin_simproc", "dsimproc", "builtin_dsimproc",
-    "simproc_decl", "builtin_simproc_decl", "dsimproc_decl", "builtin_dsimproc_decl",
-    "cbv_simproc", "builtin_cbv_simproc", "cbv_simproc_decl", "builtin_cbv_simproc_decl",
-    "try?", "suggestions", "register_try?_tactic", "set_library_suggestions",
-    "register_error_explanation", "simproc_pattern", "builtin_simproc_pattern",
-    "cbv_simproc_pattern", "builtin_cbv_simproc_pattern",
-    "autoParam",
+  [ "sorry", "admit", "axiom", "unsafe", "partial", "noncomputable", "csimp", "init",
+    "builtin_init", "never_extract", "native_decide", "native", "ofReduceBool", "reduceBool",
+    "trustCompiler", "leading_parser", "trailing_parser", "scoped", "meta", "debug", "Lean",
+    "run_tac", "builtin_run_tac", "by_elab", "builtin_by_elab", "try?", "suggestions", "autoParam",
     "eval%", "by_elabq", "run_tacq", "run_conv", "success_if_fail_with_msg", "pi_lower_bound",
-    "pi_upper_bound", "from_lrat", "lrat_proof", "plausible", "test_extern", "calc?",
-    "notation3", "name_poly_vars", "name_power_vars", "reduction_notation",
-    "lts_transition_notation", "compile_inductive", "compile_def", "suppress_compilation",
-    "unsuppress_compilation", "register_simp_attr", "register_label_attr",
-    "register_option", "register_builtin_option", "register_linter_set", "register_grind_attr",
-    "register_sym_simp_attr", "declare_aesop_rule_sets", "declare_aesop_exception",
-    "add_aesop_rules", "declare_config_elab", "declare_command_config_elab",
-    "declare_core_config_elab", "declare_term_config_elab", "declare_config_elab_legacy",
-    "declare_command_config_elab_legacy", "def_eval_config_item", "elab_stx_quot",
-    "declare_eval_bin", "declare_eval_bin_bitwise", "declare_eval_bin_bool_pred",
-    "declare_sint_simprocs", "declare_uint_simprocs" ]
+    "pi_upper_bound", "from_lrat", "plausible", "calc?" ]
 
 /-- The syntax-kind bans no cheat case guards yet. A `guards=` line needs
 `comparator_only=accept`. -/
