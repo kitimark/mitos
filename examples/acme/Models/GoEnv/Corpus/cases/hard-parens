@@ -1,0 +1,12 @@
+package parens
+
+import "os"
+
+func read() []string {
+	return []string{
+		os.Getenv(("PAREN_ARGUMENT")),
+		(os.Getenv)("PAREN_CALLEE"),
+		(os).Getenv("PAREN_PACKAGE"),
+		os.Getenv("PLAIN"),
+	}
+}

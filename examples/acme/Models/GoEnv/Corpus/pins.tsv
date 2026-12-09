@@ -1,0 +1,24 @@
+# case	path	repository	revision	licence (SPDX)
+cobra-completions	completions.go	https://github.com/spf13/cobra	88b30ab89da2d0d0abb153818746c5a2d30eccec	Apache-2.0
+gh-iostreams	pkg/iostreams/iostreams.go	https://github.com/cli/cli	3d5a9e355a837f2f5ee78d7484c118cc1342ad1a	MIT
+hard-alias	alias.go	-	-	-
+hard-blank	blank.go	-	-	-
+hard-bom	bom.go	-	-	-
+hard-comments	comments.go	-	-	-
+hard-crlf	crlf.go	-	-	-
+hard-dotimport	dotimport.go	-	-	-
+hard-escape	escape.go	-	-	-
+hard-methods	methods.go	-	-	-
+hard-multiline	multiline.go	-	-	-
+hard-noimport	noimport.go	-	-	-
+hard-none	none.go	-	-	-
+hard-nonliteral	nonliteral.go	-	-	-
+hard-parens	parens.go	-	-	-
+hard-raw	raw.go	-	-	-
+hard-shadow	shadow.go	-	-	-
+hard-twoimports	twoimports.go	-	-	-
+hard-unicode	unicode.go	-	-	-
+k8s-kubelet	cmd/kubelet/app/server.go	https://github.com/kubernetes/kubernetes	c50e5395f1ae2d4a2c05f28fdcc38c0916cc1a32	Apache-2.0
+prometheus-main	cmd/prometheus/main.go	https://github.com/prometheus/prometheus	e2e28adeee2c5883d000fc82aca6008cfbf7e96d	Apache-2.0
+tailscale-paths	paths/paths.go	https://github.com/tailscale/tailscale	cbc74fe48ef1b1649f69a4d9a602319427e25102	BSD-3-Clause
+tailscaled	cmd/tailscaled/tailscaled.go	https://github.com/tailscale/tailscale	cbc74fe48ef1b1649f69a4d9a602319427e25102	BSD-3-Clause
