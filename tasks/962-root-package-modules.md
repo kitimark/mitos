@@ -1442,6 +1442,45 @@ count, so the planted K-cases are the pin to rerun on each toolchain bump.
 Row A: put the 53 files on the module system, `gate/` first, bottom-up, and show A-D2's per-file
 counts unchanged and A-D3's diff limited to header lines.
 
+### Build notes, 962-A
+
+- Base b00f542f. Main gained three `lake test` suites after the design,
+  `Suite/WorkflowCli.lean`, `Suite/WorkflowSelect.lean` and `Suite/WorkflowPins.lean`, which
+  import only `MitosGateTest.Suite`, `MitosGateTest.Workspace` and the toolchain; by
+  `revisit_when` they join row A, which moves 56 files. Main also gained `Suite/SandboxArgv.lean`
+  and `Suite/SandboxProbes.lean`, which import `Sandbox` and so belong to B. After A, 90 of 118
+  files are modules (A-D1), and the registry holds 27 suites, not 22 (A-D5).
+- A-D3 prints 69 lines, three kinds, each forced by a public declaration that names a private one
+  in a module:
+  - 25 fixture definitions of `ShardAggregate` (2), `SuitesRecord` (5) and `SuitesVerify` (18)
+    drop `private`: the public fixture theorems name them in their statements (`Unknown
+    identifier`). Making the theorems private instead would take `ShardAggregate`'s 10 out of
+    `CheatsFixture`'s audit, which selects theorems by the `MitosGate` prefix without
+    `privateToUserName`.
+  - 7 fixture theorems of `Watch/Deliver/Move.lean` become `private`: their statements build a
+    `Moment`, whose constructor is private (`invalid {...} notation, constructor for Moment is
+    marked as private`). The constructor stays private, so a `Moment` is still made only by
+    `Moment.of` outside the file. The Watch audit selects by `privateToUserName`, so it still
+    reads them.
+  - 5 `@[expose]` lines in the same file, which needs `public section` (`Moment` derives with a
+    private constructor, fact 6): its `rfl` theorems unfold `cut`, `finish`, `stepMs`,
+    `freshSlack` and `Moment.minutes` (`Not a definitional equality`), as #954 exposed
+    `Change.wakes`.
+- Each of the 92 lines beyond `module`, `public import` and `@[expose] public section` was
+  removed or reverted alone and its file elaborated again: all 92 are needed (27 `@[no_expose]`,
+  25 definitions, 23 `import all`, 7 theorems, 5 `@[expose]`, 3 `public section`, 2
+  `meta import`).
+- No Mathlib build here: the cache host refuses the proxy. A-D4 to A-D6 ran in a stand-in
+  workspace: the gate and gate-test sources, Batteries, and a stub `Mathlib` of the two files the
+  gate imports, whose two lemmas are `sorry`, and one proof of `Watch/Wake.lean` rewritten for the
+  stub. There, the build of A-D4's targets exits 0, and `lake test -- --jobs 1` gives the same
+  result at main and at the head on every case: 702 pass and 23 fail in 12 suites, each failure a
+  file the stand-in lacks (`core/`, `eval/`, `examples/`, `.github/`, `statements.lock`) or the
+  sandbox's refusal of root. `WatchAudit` passes with its 128 statements. A-D6 fails
+  `+MitosGate.Watch` with one error,
+  `_private.MitosGate.Watch.Render.0.MitosGate.Watch.plantedD depends on the axiom sorryAx`. CI
+  runs the real build and every suite.
+
 ## Done when
 
 - [ ] all `checks` pass locally and in CI, per row
