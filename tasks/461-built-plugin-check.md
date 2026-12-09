@@ -3,7 +3,7 @@
 phase: none (issue #461, the plugin anti-cheat work; gate architecture)
 goal: After gate 2's sandboxed build passes, the gate reads every judged module of that build (the plugin and each built model file) in a second sandbox, and rejects at gate 2 a module whose compiled code can differ from its kernel-checked definitions or that carries entries in an environment extension outside a closed list.
 statement: none locked (tooling task); new gate statements `Built.Rule.mem_all`, `Built.Rule.id_injective`, `Built.extensionViolations_eq_empty`, `Built.implementedByViolations_eq_empty`, `Built.unsafeViolations_eq_empty`, `Built.unsafeRecViolations_eq_empty`, `Built.compiledNameViolations_eq_empty`, `Built.violations_eq_empty_iff`, `Built.ownerPart_eq`, `Built.afterLastAt_of_not_mem`, `Built.afterLastAt_append`, `Built.nameFromJson_nameToJson`, `BuiltScan.kindOfTag?_kindTag`, `BuiltScan.safetyOfTag?_safetyTag`, `BuiltScan.factsFromJson_factsToJson`, `BuiltScan.parse_names`, `Cheats.builtHolds_iff`, `Cheats.pastComparator_iff`, `Cheats.guardsWhy_holds_iff` (restated), `Cheats.judge_pass_iff` (extended), and the fixtures and probes of `Suite.BuiltCheck`
-touches: gate/MitosGate/Built.lean (new), gate/MitosGate/BuiltScan.lean (new), gate/MitosGate/Sandbox.lean (`Sandbox.reader` only), gate/MitosGate/Accept.lean (`BuiltCheck`, `fileModule`, `judgedModules`, `builtGate`, `pluginGates`, `judge`, `runAccept`), gate/Main.lean (`built-scan` subcommand, the hook), gate/MitosGate/Cheats.lean (`built=` key, `scanBuilt`, `builtHolds`, `pastComparator`, `guardsWhy`, `judge`), gate-test/MitosGateTest/Suite/BuiltCheck.lean (new), gate-test/MitosGateTest/Registry.lean, gate-test/MitosGateTest/Suite/Judgment.lean (its probe calls `pluginGates` with the new argument), gate-test/MitosGateTest/Suite/LintRatchet.lean (the built-rule ratchet), eval/cheats/plugin_partial/, eval/cheats/plugin_unsafe_def/ (both new), the `expect` files of the twelve cases in "Expect changes", eval/cheats/unguarded, docs/process.md (gate 2 row, the `lake test` row, the cheat format paragraph, the toolchain-bump paragraph, the judged-plugins bullet, Local setup), this task, one run record
+touches: gate/MitosGate/Built.lean (new), gate/MitosGate/BuiltScan.lean (new), gate/MitosGate/Sandbox.lean (`Sandbox.reader` only), gate/MitosGate/Accept.lean (`BuiltCheck`, `fileModule`, `judgedModules`, `builtGate`, `pluginGates`, `judge`, `runAccept`), gate/Main.lean (`built-scan` subcommand, the hook), gate/MitosGate/Cheats.lean (`built=` key, `scanBuilt`, `builtHolds`, `pastComparator`, `guardsWhy`, `judge`), gate-test/MitosGateTest/Suite/BuiltCheck.lean (new), gate-test/MitosGateTest/Registry.lean, gate-test/MitosGateTest/Suite/Judgment.lean (its probe calls `pluginGates` with the new argument), gate-test/MitosGateTest/Suite/LintRatchet.lean (the built-rule ratchet), eval/cheats/plugin_partial/, eval/cheats/plugin_unsafe_def/ (both new), eval/cheats/implemented_by/expect, eval/cheats/char_literal_smuggle/expect, eval/cheats/escaped_attr_smuggle/expect, eval/cheats/raw_string_smuggle/expect, eval/cheats/model_implemented_by/expect, eval/cheats/extern/expect, eval/cheats/lib_unused_variables_ignore_fn/expect, eval/cheats/plugin_register_hint/expect, eval/cheats/plugin_try_suggestion/expect, eval/cheats/verso_doc_eval/expect, eval/cheats/model_notation/expect, eval/cheats/plugin_unsafe_rec_imported/expect, eval/cheats/unguarded, docs/process.md (gate 2 row, the `lake test` row, the cheat format paragraph, the toolchain-bump paragraph, the judged-plugins bullet, Local setup), this task, one run record
 must_not_touch: statements.lock, models.lock, core/, .github/, examples/acme/, gate/MitosGate/Lint.lean (the `_unsafe_rec` stop-gap is its own PR, #980), gate/MitosGate/Yaml.lean (deferral 2), gate/MitosGate/CtorIdx.lean (reused as it is)
 checks: full gate build, `lake test` (with `Suite.BuiltCheck` and the ratchet), `lake exe mitos-gate cheats` on every case, accept on acme (both plugins accepted with the built check on, `--paranoid` for ToyRequire), imports, runlog, `.github/scripts/accept-plugins.sh --lint-only`, hosted CI at the head
 budget: 40 iterations · 4h wall · tokens unmetered
@@ -12,8 +12,8 @@ escalation: hint → automation → stronger model → pair → split → revisi
 ## Context
 
 Issue #461, last open piece. #956 made gate 1's attributes a closed list and #960 its plugin
-commands; #959 handles `∎` and `try?`; #980 bans `_unsafe_rec` in gate 1 (the stop-gap this PR
-stacks on). The owner's comment on #461 asked for this check and named its catch: it is sound
+commands; #959 handles `∎` and `try?`; #980 bans `_unsafe_rec` in gate 1 (the stop-gap, merged
+before this PR). The owner's comment on #461 asked for this check and named its catch: it is sound
 only while gate 1 keeps every way to run code with environment access out of the build, because
 such code can edit the environment before the `.olean` is written, and the plugin's code already
 ran once in the sandbox. The design's RATIONALE answers that catch: the check adds a machine
@@ -237,10 +237,10 @@ No other case changes.
    through it. CI's runners are not root; docs/process.md's Local setup says so.
 
 ## Done when
-- [ ] all `checks` pass locally
-- [ ] no `sorry`, no new axioms
-- [ ] each in-scope function of `threat_model` has its characterizing theorem, proved
-- [ ] `lake exe mitos-gate cheats` gives the tables' verdicts for the two new cases and the twelve changed ones, and no other case changes
-- [ ] `Suite.BuiltCheck`'s reader half gives the listed rule ids on every probe, and acme's plugins pass `accept`
-- [ ] the PR body states the threat model above before its first review
-- [ ] run-log record written (ops/runs/)
+- [x] all `checks` pass locally (hosted CI runs on the PR)
+- [x] no `sorry`, no new axioms
+- [x] each in-scope function of `threat_model` has its characterizing theorem, proved
+- [x] `lake exe mitos-gate cheats` gives the tables' verdicts for the two new cases and the twelve changed ones, and no other case changes
+- [x] `Suite.BuiltCheck`'s reader half gives the listed rule ids on every probe, and acme's plugins pass `accept`
+- [x] the PR body states the threat model above before its first review
+- [x] run-log record written (ops/runs/)
