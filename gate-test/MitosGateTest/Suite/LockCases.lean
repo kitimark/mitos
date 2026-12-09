@@ -36,8 +36,7 @@ def fixtures : List Fixture :=
     { root := moduleRoot, isModule := true }]
 
 /-- Whether Lean compiled `root` as a module, as the `ModuleData` of its `.olean` on the search
-path records it, or `none` when there is no such file. Only that file is read, not its imports, so
-the driver holds no second copy of the closure that the cases import, `Lean` included. -/
+path records it, or `none` when there is no such file. -/
 def isModuleOf (root : Name) : IO (Option Bool) := do
   let file ← findOLean root
   unless ← file.pathExists do return none

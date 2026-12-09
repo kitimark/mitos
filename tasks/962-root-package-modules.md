@@ -197,8 +197,8 @@ modules:
     `isModuleOf`, `kindProblem`, `kindFindings`, and `findings`, which is the `run_cmd` body of main's
     `gate/MitosGate/LockCases.lean` with its lists and failure texts unchanged; only its monad
     (`IO`), the three roots it imports and the last lines (return the failures instead of
-    throwing) change. The suite expects `kindFindings` and `findings` empty. Layout:
-    `Suite/LockHeader.lean`.
+    throwing) change. The suite expects no kind problem from `kindFindings` and `findings`
+    empty. Layout: `Suite/LockHeader.lean`.
   - `gate/MitosGate/LockCases.lean` is deleted; `gate-test/MitosGateTest/Fixtures.lean` drops its
     import; `Registry.lean` registers `Suite.LockCases`.
   - `docs/process.md`: the `lake test` row names `LockCases`; the paragraph's fixture sentence.
@@ -245,9 +245,9 @@ public def vendorFacts : VendorFacts
 -- MitosGateTest.Suite.LockCases
 public structure Fixture where root : Name; isModule : Bool   -- Lean's `ModuleData.isModule`
 public def fixtures : List Fixture
-public def isModuleOf (env : Environment) (root : Name) : Option Bool
+public def isModuleOf (root : Name) : IO (Option Bool)   -- the root's `.olean` alone (962-C)
 public def kindProblem (f : Fixture) (got : Option Bool) : Option String
-public def kindFindings : IO (List String)
+public def kindFindings : IO (List (Fixture × Option String))
 public def findings : IO (List String)
 ```
 
@@ -785,10 +785,10 @@ Row C:
 - C-D2, cases. In both main's `LockCases.lean` and the suite: the names between `let listed`,
   `let unlisted` and `let unlistedWhenPresent` and their closing `]` count 73, 37 and 5;
   `grep -c 'fail s!'` 13 and `grep -c 'fail "'` 1; `priv fx` 4 and `priv fm` 2; `importRoot` 3
-  in main's file and 4 in the suite (one in `kindFindings`). A `diff` of main's `run_cmd` body
-  against `findings`' body shows only: the two `CommandElabM` types turned `IO`, the three
-  `importRoot` lines and the `let fx` and `let fm` lines (the new roots), and the final
-  `throwError` turned into `return (← errs.get).toList`.
+  in main's file and 3 in the suite (`kindFindings` reads each root's `.olean`). A `diff` of
+  main's `run_cmd` body against `findings`' body shows only: the two `CommandElabM` types turned
+  `IO`, the three `importRoot` lines and the `let fx` and `let fm` lines (the new roots), and the
+  final `throwError` turned into `return (← errs.get).toList`.
 - C-D3, suite. `timeout 3000 lake test -- --suite LockCases` passes; `everyFixtureHasItsKind`
   reports `isModule` false, false, true.
 - C-D4, kind. Compile `gate-test/LockFixtures/Module.lean` without its header (drop `module`,
@@ -1186,6 +1186,9 @@ public def findings : IO (List String) := do
   -- `return (← errs.get).toList` in place of the final `throwError`
   …
 ```
+
+As built in 962-C, `isModuleOf` reads `ModuleData.isModule` from the root's `.olean` alone, and
+`kindFindings` gives each fixture with its problem (Build notes, 962-C).
 
 The Yaml split is `scripts/yamlsplit.py` applied to main's file (line ranges under row B), plus
 the two `meta import` lines; `VendorFacts`:
@@ -1628,6 +1631,32 @@ counts unchanged and A-D3's diff limited to header lines.
   --suite WatchAudit --suite Reachability --suite WorkflowCacheKey --suite WorkflowCli`: 5
   suites, 0 failed (Audits 35, WatchAudit 22 with 127 statements, Reachability 32,
   WorkflowCacheKey 80, WorkflowCli 360).
+
+### Build notes, 962-C
+
+- Base f3e5c76. Row B (#1055) was open and unmerged, so C starts from main, where the paragraph
+  on files without a module header still lists all eight build-time audits. C takes `LockCases.lean`
+  out of that list and replaces the fixtures' clause with a sentence on `LockFixtures`; D's text
+  (Doc lines) replaces the whole paragraph after B and C. Both PRs edit the `lake test` row and
+  that paragraph of `docs/process.md`, `Registry.lean` and this section of the task file, so the
+  one that merges second rebases by hand.
+- The kind check reads each fixture's `.olean` alone: `isModuleOf (root : Name) : IO (Option Bool)`
+  runs `readModuleData` on `findOLean root`, in place of the design's `isModuleOf (env :
+  Environment) (root : Name) : Option Bool` on an `importRoot` environment. It is the same field,
+  `ModuleData.isModule`, of the same file. With the design's fourth `importRoot` call, the suite
+  imports every fixture's closure twice in the driver's process, `Lean`'s through `Meta` included,
+  and `lake test -- --suite LockCases` peaked at 4801 MB (one run); reading the `.olean` alone,
+  at 2109 to 2111 MB (three runs), the cost of main's three imports. The driver keeps what it
+  imported until it exits (#1054). So the suite calls `importRoot` three times, as main's
+  `run_cmd`, not four (C-D2), and `kindProblem`'s `none` text names the missing `.olean`.
+- `kindFindings : IO (List (Fixture × Option String))`, in place of `IO (List String)`: the suite
+  records one `expect` per fixture, as Fixtures and cases says (3), named with the kind it checks,
+  and `mapM` over `fixtures` gives each fixture its entry.
+- Phase D, one run each unless said; the numbers are in the PR body. C-D1: `R100` for the three
+  fixtures, `D` and `A` for the two `LockCases.lean`. C-D2: 73, 37 and 5 names; `fail s!` 13 and
+  `fail "` 1; `priv fx` 4 and `priv fm` 2; the body's `diff` shows exactly the design's lines.
+  C-D3: `4 passed, 0 failed`. C-D4 and C-D5: the suite fails with the design's texts. C-D6: 0
+  warnings, with a control of 16.
 
 ## Done when
 
