@@ -32,6 +32,10 @@ escalation: hint → automation → stronger model → pair → split → revisi
 Note: #954 removed the values run, at the owner's request, because the header lint now refuses what it
 caught. `cheat_proofs_own_hole` is now `rejects=lint`. The text below keeps the values run as history.
 
+Note: #967 writes every runner-written Lean file as a module, a case's `Refute.lean` included
+(the runner adds the head; the case's text keeps no module word). The design is in
+`tasks/967-mutants-modules.md`.
+
 **Why refutations.** A mutant whose proofs no longer build is not evidence that a theorem sees the
 bug: a correct refactor also breaks proofs, usually in a helper lemma. So a mutant counts as
 caught only when the sandboxed `lake comparator` accepts a proof that a named Challenge theorem is
@@ -746,8 +750,8 @@ a `sorry` fails it:
   declared inside a declaration are not read.
 - `Mutants.Challenge`: `qualify` accepts a statement exactly when it is a list of names under
   `Mitos`, and writes each as `_root_.<name>` (`qualify_eq_some`, `qualName_mitos`); the refutation
-  Challenge holds only imports of the implementation modules, the approved Challenge's import and
-  comment lines, root-declared negations of named Challenge statements, qualified, and
+  Challenge holds only the `module` line, imports of the implementation modules, the approved
+  Challenge's import and comment lines, the approved `@[expose] public section` line, root-declared negations of named Challenge statements, qualified, and
   `Mitos.Refute.holes`, each named theorem stated exactly once and its negation there
   (`mem_refutation`, `refutation_once`, `refutation_states`); the approved Challenge by value holds
   each approved theorem, root-declared and qualified, and nothing else of theirs
