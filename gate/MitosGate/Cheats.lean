@@ -946,21 +946,21 @@ theorem guardsWhy_holds_iff {rule : String} {comp : CompExpect} {out : String} :
 
 def evalCommandLog : String := "GATE 0 provenance: PASS
 GATE 1 lint: FAIL — 1 violation(s)
-  /tmp/tmp.tZhcUv3lgT/Plugins/ToyRequire.lean:8:1: command `#eval` is not allowed [hash]
+  /tmp/tmp.tZhcUv3lgT/Plugins/ToyRequire.lean:8:1: command `#eval` (eval) is not allowed in plugins; they may contain only moduleDoc, namespace, section, end, open, declaration, deriving, variable, universe, mutual, set_option, attribute, #check, #print, irreducible_def, sudo set_option, each also after `… in` and inside `mutual` [command]
 VERDICT: REJECTED (gate 1: lint)
 "
 
 example : readVerdict evalCommandLog = some (.rejected .lint .judged) := by decide +kernel
-example : guardsWhy "hash" .accept evalCommandLog = .holds := by decide +kernel
+example : guardsWhy "command" .accept evalCommandLog = .holds := by decide +kernel
 example : guardsWhy "banned:sorry" .accept evalCommandLog =
-    .fails "the full run also has violations [hash]" := by decide +kernel
-example : guardsWhy "hash" (.rejectAt .axioms) evalCommandLog =
+    .fails "the full run also has violations [command]" := by decide +kernel
+example : guardsWhy "command" (.rejectAt .axioms) evalCommandLog =
     .fails "it is not comparator_only=accept" := by decide +kernel
-example : guardsWhy "hash" .accept "GATE 1 lint: FAIL — 2 violation(s)
-  Plugins/ToyRequire.lean:8:1: command `#eval` is not allowed [hash]
+example : guardsWhy "banned:sorry" .accept "GATE 1 lint: FAIL — 2 violation(s)
+  Plugins/ToyRequire.lean:8:1: `sorry` is not allowed in plugins [banned:sorry]
 VERDICT: REJECTED (gate 1: lint)
 " = .fails "gate 1 counts 2 violations and lists 1" := by decide +kernel
-example : guardsWhy "hash" .accept "VERDICT: REJECTED (gate 3: statements)\n" =
+example : guardsWhy "command" .accept "VERDICT: REJECTED (gate 3: statements)\n" =
     .fails "the full run reports no gate-1 violation" := by decide +kernel
 
 def guardText (rule : String) (why : GuardClaim) : String :=
