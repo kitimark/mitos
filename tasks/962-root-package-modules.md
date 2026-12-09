@@ -1,7 +1,7 @@
 # tasks/962-root-package-modules.md
 
 phase: n/a (milestone 15, Module system everywhere; issue #962)
-goal: the root `lakefile.toml` sets `requiresModuleSystem = true` and no `allowNonModules`; `lake build mitos-gate mitos-test +MitosGate.Land.Fifo.Fixtures` logs no module-system warning; every Lean file of the root package's libraries is a module except the two lock fixtures of owner decision 2; every audit reads what it reads at 19e748a7, now from a probe in `lake test`; every check, case, theorem and `expect` line is at least as strong as at 19e748a7, except what owner decisions 1 and 2 settle
+goal: the root `lakefile.toml` sets `requiresModuleSystem = true` and no `allowNonModules`; `lake build mitos-gate mitos-test +MitosGate.Land.Fifo.Fixtures` logs no module-system warning; every Lean file of the root package's libraries is a module except the two lock fixtures of owner decision 2; every audit reads what it reads at 529fc0f8, now from a probe in `lake test`; every check, case, theorem and `expect` line is at least as strong as at 529fc0f8, except what owner decisions 1 and 2 settle
 statement: none (tooling task)
 touches: per row, in Design (rows), `modules:`
 must_not_touch: statements.lock, models.lock, core/, run/, eval/, examples/, .github/, gate/vendor/, the root lean-toolchain and lake-manifest.json, plan/, models
@@ -16,45 +16,47 @@ escalation: hint → automation → stronger model → pair → split → revisi
 `requiresModuleSystem = true`, none sets `allowNonModules`, and no build fails on Lake's warning
 (no `--wfail`). Prior art: #954 (the core and 31 gate files), the #967 design
 (`tasks/967-mutants-modules.md`, its "what each file can see" table and its owner-decision form),
-#961 (b) and (d), and `docs/process.md` lines 180 to 198.
+#961 (b) and (d), and `docs/process.md` lines 191 to 209.
 
-At 19e748a7, `gate/` and `gate-test/` (without `gate/vendor/`) hold 110 Lean files: 33 modules
-and 77 files without a module header (a header check that skips comments gives the same split).
+At 529fc0f8, `gate/` and `gate-test/` (without `gate/vendor/`) hold 113 Lean files: 34 modules
+and 79 files without a module header (a header check that skips comments gives the same split).
 The vendored L4YAML is 21 modules: each file starts with a copyright comment, then `module`. Of
-the 77:
+the 79:
 
 - 53 import no audit and no lock fixture: 32 in `gate/`, 21 in `gate-test/` (the list is under
   row A). They hold 11 `#guard`, 535 theorems, 106 examples and no `#eval`.
-- 24 cannot move without a design:
+- 26 cannot move without a design:
   - 7 audits that walk their own import closure in a build-time `#eval`: `gate/MitosGate/Watch.lean`,
     `SuitesAudit.lean`, `Yaml.lean`, `Sandbox.lean`, `CheatsRun.lean`, `CheatsFixture.lean`,
     `LandCloses/Fixtures.lean` (78 `#guard`, 74 theorems, 11 `#eval`, 10 of which read the
     environment);
   - the lock's cases `LockCases.lean` (one `run_cmd`) and two fixtures, `LockFixture.lean` and
     `LockFixtureMeta.lean` (43 theorems, one `run_cmd`), beside `LockFixtureModule.lean`, a module;
-  - 14 importers: `WatchCli`, `SuitesCli`, `LandClosesCli`, `Workflow/Pins`, `Workflow/Placement`,
-    `WorkflowCli`, `gate/Main.lean`, and in `gate-test/MitosGateTest/` `Suite/CheatsRunner`,
-    `Suite/CiLogSanitize`, `Suite/ModelFiles`, `Suite/ChildTimeout`, `Registry`, `Fixtures`,
-    `Main` (8 theorems, 33 examples).
+  - 16 importers: `WatchCli`, `SuitesCli`, `LandClosesCli`, `Workflow/Pins`, `Workflow/Placement`,
+    `WorkflowCli`, `BuiltScan`, `gate/Main.lean`, and in `gate-test/MitosGateTest/`
+    `Suite/CheatsRunner`, `Suite/CiLogSanitize`, `Suite/ModelFiles`, `Suite/ChildTimeout`,
+    `Suite/BuiltCheck`, `Registry`, `Fixtures`, `Main` (25 theorems, 33 examples).
 
-`origin/main` moved to 61833091 while this was written; the four commits touch `Lint.lean`,
-two lint suites and `docs/process.md` outside lines 180 to 198, and change none of the counts
-above. Open PR #977 (#961 (d)) touches the same lakefile and the same docs paragraph (revisit_when).
+The first draft was grounded on 19e748a7. Since then main gained gate 2's built check (#461,
+d36f0a1b): `gate/MitosGate/Built.lean`, a module, and two files without a module header that
+import `Sandbox`, `gate/MitosGate/BuiltScan.lean` (which `gate/Main.lean` imports) and
+`gate-test/MitosGateTest/Suite/BuiltCheck.lean` (which `Registry` imports). Both are B's importers,
+and the counts above include them. The owner closed #977, a library of its own for the gate files
+without a module header: the package moves to the module system whole, with no interim library.
 
 ## Design
 
 depth: build. The sketch (below) type-checks with the 4.36.0 `lean` against the 19e748a7 sources,
-and its runs are listed under "What each file sees". Nothing that imports Mathlib or Batteries was
-built (no Mathlib build here), so `Watch`, `SuitesAudit`, `CheatsRun` and `CheatsFixture` were
-not converted; see Open questions.
+and its runs are listed under "What each file sees". `Sandbox.lean`, the one audit file that main
+changed since, was probed again at 529fc0f8, and the discovery of `AuditRun` was probed on the
+planted forms of item 7. Nothing that imports Mathlib or Batteries was built (no Mathlib build
+here), so `Watch`, `SuitesAudit`, `CheatsRun` and `CheatsFixture` were not converted; see Open
+questions.
 revisit_when: B and C start after 962-A merges (they import A's files as modules); D after B and
-C merge. If #977 merges before a row, that row also moves each file it converts from the roots of
-`MitosGateNonModule` to those of `MitosGate` in the root `lakefile.toml`, adds its new files to
-`MitosGate`'s roots, and keeps `gate/lib-boundary-test.sh` green; C also removes `LockCases`,
-`LockFixture` and `LockFixtureMeta` from `MitosGateNonModule` and `LockFixtureModule` from
-`MitosGate`. After C, `MitosGateNonModule` has no root: D leaves it in place with `roots = []`
-(D-D5 checks that Lake accepts it), and its removal with its check is a follow-up (deferrals). If
-#967's PR merges first, D's text for lines 188 to 198 drops `eval/mutants` from the warning list.
+C merge. A file without a module header that main adds under `gate/` or `gate-test/` before a row
+merges goes to that row by the row rule (A if its closure holds no audit and no lock fixture, B if
+it holds an audit), and the row's builder recomputes the counts. If #967's PR merges first, D's
+text for lines 199 to 209 drops the `eval/mutants` warnings (Doc lines).
 
 rows (four issues, one task file; the root files the issues, each linking its row here; #962
 stays the umbrella and D's PR closes it; all four rows are trust infrastructure, so the owner
@@ -63,7 +65,7 @@ merges each):
 | Row | Issue title | What it ships | Depends on | Role |
 |---|---|---|---|---|
 | 962-A | Root package on modules: the 53 files that import no audit | the 53 files as modules, header lines only | none | PR owner, hard (trust infrastructure) |
-| 962-B | Root package on modules: the audits run in `lake test` | `AuditView`, `AuditRun`, suite `Audits`, the Yaml guard probe; the 7 audits and 12 importers as modules | A | PR owner, hard |
+| 962-B | Root package on modules: the audits run in `lake test` | `AuditView`, `AuditRun`, suite `Audits`, the Yaml guard probe; the 7 audits and 14 importers as modules | A | PR owner, hard |
 | 962-C | Root package on modules: the lock's cases as a suite | suite `LockCases`; the 3 fixtures in a library of their own, `LockFixtures` | A | PR owner, hard |
 | 962-D | Root package on modules: the key | `Fixtures.lean` and `MitosGateTest/Main.lean` as modules; the key; the docs paragraph | B, C | PR owner, hard |
 
@@ -101,26 +103,31 @@ modules:
     audit may read. `Refusal`, `check` and its three theorems, `PrivateView` (private
     constructor), `PrivateView.current`. Layout: `gate/MitosGate/Imports.lean` (types, pure
     functions, theorems in one module).
-  - `gate/MitosGate/AuditRun.lean` (new, about 200 lines, sketch below): how audits are found and
-    run. `table`, `marker`, `probeLines`, `Verdict`, `judge`, `isAuditType`, `gateRoots`,
-    `inRoots`, `Entry`, `entriesOf`, `entries`, `runsAtImport`, `auditsOf`, `initializersOf`,
-    `unlisted`, `missing`, 10 theorems, and `Fixture` (2 theorems, 6 `#guard`s). Layout:
-    `gate/MitosGate/SuitesVerify.lean`.
+  - `gate/MitosGate/AuditRun.lean` (new, about 250 lines, sketch below): how audits are found and
+    run. `table`, `marker`, `probeLines`, `Verdict`, `judge`, `mentions`, `takesView`,
+    `domainsOf`, `gateRoots`, `inRoots`, `Entry`, `entriesOf`, `runsAtImport`, `entries`,
+    `viewModule`, `isAudit`, `auditsOf`, `initializersOf`, `unlisted`, `missing`, 13 theorems, and
+    `Fixture` (2 theorems, 9 `#guard`s). Layout: `gate/MitosGate/SuitesVerify.lean`.
   - `gate-test/MitosGateTest/Suite/Audits.lean` (new, about 300 lines): discovery in the driver's
     process over `Main` and `MitosGateTest.Main`, one probe per `table` entry, the Yaml guard
     probe, and the planted cases (Fixtures and cases). Layout: `Suite/WatchAudit.lean`, whose
     `elaborate`, `failsWithOne` and `errorMatches` it reuses.
   - The 7 audits become modules. In each, the `#eval` that reads the environment becomes the
     body of one public function of type `AuditView.PrivateView → CoreM Unit`, in its current
-    text: `MitosGate.WatchAudit.audit` (and `auditedStatements` takes the view too),
-    `MitosGate.SuitesAudit.audit` (exists; gains the argument), `MitosGate.Yaml.audit`,
+    text, except Watch's:
+    `MitosGate.WatchAudit.auditedStatements`, which keeps its result (`CoreM (Array Name)`, the
+    statements that WatchAudit's probe prints), gains the argument, and loses the `#eval` that
+    discards its result; `MitosGate.SuitesAudit.audit` (exists; gains the argument),
+    `MitosGate.Yaml.audit`,
     `MitosGate.Sandbox.audit`, `MitosGate.CheatsRun.audit`, `MitosGate.CheatsFixture.audit` (in
     `namespace MitosGate.CheatsFixture` after `end MitosGate.CheatsAggregate`, since the file's
     namespace is that of the module `CheatsAggregate`), `MitosGate.LandCloses.Fixtures.audit`
     (`def Fixtures.audit`). Each file also gets `public import MitosGate.AuditView`. Probed:
     - `Sandbox.lean`: `public section` (its `AbsPath` has a private constructor and derives
       `BEq, Repr`); its 7 `#guard`s and its IO `#eval` stay and run at build time, the `#eval`
-      with `meta import Lean.CoreM` beside `public import Lean.CoreM`.
+      with `meta import Lean.CoreM` beside `public import Lean.CoreM`. Probed again on 529fc0f8's
+      file (gate 2's `reader` policy added): the same header lines build it, its audit passes
+      from a probe, and a module probe is refused with the module-header text.
     - `LandCloses/Fixtures.lean`: `@[expose] public section` and `import all
       MitosGate.Base.Text` (its 34 `decide +kernel` theorems reach `parseNat`, `@[no_expose]` in
       `Base/Text.lean`; `import all MitosGate.LandCloses` is not needed); 24 to 26 s and about
@@ -143,28 +150,38 @@ modules:
     mentions of the parser now read `vendorFacts` (`vendorFacts.sampleType`,
     `vendorFacts.root ++ `Fixture` and so on), and a last `#eval IO.println "yaml guards
     passed"`. The suite runs it with `lean`. It must stay without a module header: a module
-    refuses `@[csimp] private theorem auditSlow_eq` (probed on the real file:
-    `Cannot add attribute [csimp]: Declaration _private.MitosGate.Yaml.0.MitosGate.Yaml.auditSlow_eq must be public`),
-    and a file without one cannot name a private declaration of its import (hence the 15 public
-    names; `import all` needs `module`, probed).
+    sees every imported theorem as an axiom, and two guards read imported theorems as theorems.
+    Probed as a module with `import all MitosGate.Yaml`, `meta import MitosGate.Yaml`, `public
+    import Lean.Elab.Command`, `elabAudit` marked `meta`, and `auditSlow`, `auditFast` and
+    `auditSlow_eq` public (a module refuses `@[csimp]` on a private declaration, fact 4): every
+    guard runs, and the vendor guard fails with
+    `audit guard: L4YAML.Scanner.scanDoubleQuoted csimp reasons [csimp L4YAML.Scanner.scanDoubleQuoted_eq_fast is not a theorem] … want []`.
+    `import all` is not transitive (fact 1), and `import all L4YAML.Scanner.ScalarFast` in
+    `gate-test/` would break the seam rule (item 11); probed anyway, it moves the failure to the
+    next guard: `csimp Nat.add_comm is not a theorem`, a toolchain theorem. A file without a
+    module header cannot name a private declaration of its import and cannot `import all`
+    (fact 9), hence the 15 public names.
   - `SuitesAudit.lean`: imports `MitosGate.AuditView` and `MitosGate.AuditRun`; `auditedRoots`
     gains both, `fixtureRoots` gains `MitosGate.AuditRun.Fixture`. `AuditRun.table` spells the
     audits with single backticks, so `AuditRun` imports no audit and no cycle forms; discovery's
     equality catches a renamed audit.
-  - The 12 importers that need only the audits: `WatchCli`, `SuitesCli`, `LandClosesCli`,
-    `Workflow/Pins`, `Workflow/Placement`, `WorkflowCli`, `gate/Main.lean`,
+  - The 14 importers that need only the audits: `WatchCli`, `SuitesCli`, `LandClosesCli`,
+    `Workflow/Pins`, `Workflow/Placement`, `WorkflowCli`, `BuiltScan`, `gate/Main.lean`,
     `Suite/CheatsRunner`, `Suite/CiLogSanitize`, `Suite/ModelFiles`, `Suite/ChildTimeout`,
-    `Registry` (which also registers `Suite.Audits`): header lines as in A, and `gate/Main.lean`'s
-    `def main` becomes `public def main` (#961 (b): in a module, a private `main` lets the linker
-    take the toolchain's `main`, `docs/process.md` lines 193 to 196). Their imports stay, so every
-    audit module stays in the closure of `Main` or `MitosGateTest.Main`, where discovery and
-    `Reachability` look.
+    `Suite/BuiltCheck`, `Registry` (which also registers `Suite.Audits`): header lines as in A,
+    and `gate/Main.lean`'s `def main` becomes `public def main` (#961 (b): in a module, a private
+    `main` lets the linker take the toolchain's `main`, `docs/process.md` lines 204 to 207). Their
+    imports stay, so every audit module stays in the closure of `Main` or `MitosGateTest.Main`,
+    where discovery and `Reachability` look. `BuiltScan` and `Suite/BuiltCheck` import `Sandbox`;
+    `BuiltScan`'s own `importModules (loadExts := false)` reads a judged plugin, not the gate, and
+    is unchanged.
   - `Suite/WatchAudit.lean`: its probe calls
     `MitosGate.WatchAudit.auditedStatements (← MitosGate.AuditView.PrivateView.current)`; the case
     "Watch.lean runs the audit when it is built: a copy with an axiom planted does not build" and
-    its helper `withAxiom` go (owner decision 1).
-  - `docs/process.md`: the `lake test` row (line 156) names `Audits`; the paragraph at lines 180
-    to 186 no longer lists the audits (Doc lines).
+    its helper `withAxiom` go (owner decision 1), and so does the claim at lines 11 and 12 of its
+    module doc (Doc lines).
+  - `docs/process.md`: the `lake test` row (line 167) names `Audits`; the paragraph at lines 191
+    to 197 no longer lists the audits (Doc lines).
 - 962-C:
   - `gate/MitosGate/LockFixture.lean` → `gate-test/LockFixtures/Plain.lean`,
     `LockFixtureMeta.lean` → `gate-test/LockFixtures/Meta.lean`, `LockFixtureModule.lean` →
@@ -187,7 +204,7 @@ modules:
   - `docs/process.md`: the `lake test` row names `LockCases`; the paragraph's fixture sentence.
 - 962-D: `lakefile.toml` (`requiresModuleSystem = true`, package level, after `testDriver`);
   `gate-test/MitosGateTest/Fixtures.lean` and `Main.lean` (header lines, and `public def main`);
-  `docs/process.md` lines 180 to 198 (Doc lines).
+  `docs/process.md` lines 191 to 209 (Doc lines).
 
 types (B and C; text in the sketch):
 
@@ -206,13 +223,17 @@ public def marker (fn : Name) : String
 public def probeLines (imports : List Name) (fn : Name) : List String
 public inductive Verdict | passed | failed
 public def judge (fn : Name) (exitCode : UInt32) (stdout : String) : Verdict
-public def isAuditType : Expr → Bool                    -- PrivateView → CoreM Unit
+public def mentions (c : Name) : Expr → Bool            -- c anywhere in the expression
+public def takesView (domains : List Expr) : Bool       -- some domain mentions PrivateView
+public def domainsOf (type : Expr) : MetaM (List Expr)  -- every argument type, unfolded, in whnf
 public def gateRoots : List Name                        -- [Main, MitosGate, MitosGateTest]
 public def inRoots (roots : List Name) (m : Name) : Bool
-public structure Entry where module name : Name; type : Expr; runsAtImport : Bool
-public def entriesOf (roots : List Name) (mods : List (Name × Array ConstantInfo)) (runs : Name → Bool) : List Entry
-public def entries (roots : List Name) (env : Environment) : List Entry
+public structure Entry where module name : Name; isTheorem : Bool; domains : List Expr; runsAtImport : Bool
+public def entriesOf (roots : List Name) (mods : List (Name × Array ConstantInfo)) (doms : Name → List Expr) (runs : Name → Bool) : List Entry
 public def runsAtImport (env : Environment) (n : Name) : Bool
+public def entries (roots : List Name) (env : Environment) : IO (List Entry)
+public def viewModule : Name                            -- MitosGate.AuditView
+public def isAudit (e : Entry) : Bool                   -- not a theorem, not viewModule, takesView
 public def auditsOf (es : List Entry) : List (Name × Name)
 public def initializersOf (es : List Entry) : List Name
 public def unlisted (found table : List Name) : List Name
@@ -235,8 +256,9 @@ public def findings : IO (List String)
 
 statements (plain theorems, all proved in the sketch): `AuditView.check_eq_ok_iff`,
 `check_module`, `check_noExtensions`; `AuditRun.probeLines_eq`, `judge_eq_passed_iff`,
-`isAuditType_forallE`, `isAuditType_of_not_forallE`, `inRoots_iff`, `mem_entriesOf`,
-`mem_auditsOf`, `mem_initializersOf`, `mem_unlisted`, `mem_missing`;
+`mentions_const`, `mentions_app`, `mentions_forallE`, `takesView_iff`, `inRoots_iff`,
+`mem_entriesOf`, `isAudit_iff`, `mem_auditsOf`, `mem_initializersOf`, `mem_unlisted`,
+`mem_missing`;
 `Suite.LockCases.Kind.ofIsModule_eq_module_iff`, `Kind.ofIsModule_eq_plain_iff`,
 `kindProblem_eq_none_iff`.
 
@@ -256,15 +278,15 @@ cut_line: A ships only header lines; B ships the audit machinery, the Yaml split
 that needs only the audits; C ships the lock's cases and fixtures; D ships the key and the last
 two headers. No row changes what an audit checks: the walks, scans, guards and case lists move or
 keep their text. If B nears a third round, its split line is: B1 = `AuditView`, `AuditRun`,
-`Suite/Audits`, the 7 audits as modules, the Yaml probe, `Registry` and the four `Suite/*`
-importers; B2 = the six `gate/` importers and `gate/Main.lean`.
+`Suite/Audits`, the 7 audits as modules, the Yaml probe, `Registry`, the five `Suite/*` importers
+and `BuiltScan` (a module `Suite/BuiltCheck` cannot import it otherwise, fact 2); B2 = the other
+six `gate/` importers and `gate/Main.lean`.
 
 deferrals:
-- #961 (d), a library of its own for the non-module gate files: after B and C no gate file is
-  without a module header; the two lock fixtures that stay so live in `LockFixtures` (row C).
-  If #977 merges first, its `MitosGateNonModule` is empty after C; removing that library and
-  turning its boundary check into "every file of `gate/MitosGate/` is a module" goes to a
-  follow-up issue (filed by the root), since it removes a check (Rounds).
+- #961 (d), a library of its own for the gate files without a module header: not built; the
+  owner closed #977, which built it. After B and C no file of `gate/MitosGate/` or
+  `gate-test/MitosGateTest/` is without a module header; the two lock fixtures that stay so live in
+  `LockFixtures` (row C).
 - #961 (b), a private `main`: B and D declare `public def main` in both roots and Phase D runs both
   binaries; the CI pin (below) is the follow-up.
 - Follow-up issue (filed by the root): pin, as `.github/scripts/run-boundary.sh` pins them for
@@ -275,7 +297,7 @@ deferrals:
   `standardAxioms` is written out in 7 files. One shared walk would serve all; it changes what an
   audit checks, so it is not in this issue.
 - The module-system warnings of `eval/*` and `examples/acme` stay with milestone 15's other
-  issues.
+  issues, the three that D adds in `eval/mutants` included (#967; Doc lines).
 
 owner_decisions:
   1. The audits, the Yaml guards and the lock's cases run in `lake test`, not in `lake build`.
@@ -306,7 +328,12 @@ owner_decisions:
        still hold one (its key only warns), and these hold the 115 listed and unlisted names and
        the meta checks; they import only `Init` and `Lean`, so the key logs nothing for them
        (Lake warns only at an import of a module whose library has the key). The Yaml guards
-       declare a private `@[csimp]` theorem, which a module refuses; Lake never builds the probe.
+       read imported theorems, which a module sees as axioms: probed as a module with `import
+       all MitosGate.Yaml`, the vendor guard fails (`csimp
+       L4YAML.Scanner.scanDoubleQuoted_eq_fast is not a theorem`), and the `import all` of the
+       parser's module that would restore it is barred from `gate-test/` by the seam rule (and,
+       probed anyway, the next guard fails on `Nat.add_comm`). Lake never builds the probe, so
+       the key logs nothing for it either.
      - Rule: kitimark-mode, references/root.md, Needs you: a call that changes the goal
        (milestone 15 asks for every file on the module system); and Rounds: dropping the
        fixtures or the guards would weaken a check.
@@ -322,7 +349,8 @@ owner_decisions:
 
 ### What each file sees
 
-Probed on the 4.36.0 toolchain, in a scratch copy of the 19e748a7 sources (no Mathlib):
+Probed on the 4.36.0 toolchain, in a scratch copy of the 19e748a7 sources (no Mathlib), and for
+fact 11 and `Sandbox.lean` on 529fc0f8's:
 
 1. A file without a module header is elaborated with
    `importModules (level := .private) (loadExts := true)` (`Lean/Elab/Import.lean`, lines 150 to
@@ -367,6 +395,21 @@ Probed on the 4.36.0 toolchain, in a scratch copy of the 19e748a7 sources (no Ma
     IO.println "INIT RAN"` prints first); `Lock.importRoot` runs none and still lists it: on
     `PlantedInit`, `initializersOf` gives the planted `plantedRef` and the hygienic unit
     initializer, and nothing is printed.
+11. `Meta.forallTelescopeReducing` and `whnf` run on an environment that `Lock.importRoot` loaded
+    without extensions, and unfold aliases there. On a planted module `PlantedForms`, `isAudit`
+    finds a definition whose type is an alias of `PrivateView → CoreM Unit`, one whose argument
+    is an alias of `PrivateView`, results `CoreM PUnit` and `CoreM (Array Name)`, a defaulted
+    argument before or after the view, an implicit argument, `Option PrivateView`, a `do` body
+    with loops and closures over the view (no auxiliary constant of it is found), and a
+    structure that holds a view, at its constructor and recursors (`Holder.mk`, `Holder.rec`, …).
+    It finds no `CoreM` function without a view, no function that takes that structure, and no
+    theorem over views. The probe text runs the found definitions, except three that fail to
+    elaborate, so their probes fail: a defaulted argument before the view (the view lands on it),
+    an implicit argument (`don't know how to synthesize implicit argument`), and `Holder.mk`.
+    Unfolding with `forallTelescope` instead misses the alias of the function type, and reading
+    only the first argument misses the view after a defaulted one. On 529fc0f8's `Sandbox` as a
+    module, discovery finds `MitosGate.Sandbox.audit` and nothing else among the 435 constants
+    under the roots.
 
 | What an audit reads | today: a file without a header | from a module | the probe (no header, `lean`) | `importModules` without `loadExts` |
 |---|---|---|---|---|
@@ -379,7 +422,7 @@ Probed on the 4.36.0 toolchain, in a scratch copy of the 19e748a7 sources (no Ma
 | `env.header.isModule` | false | true | false | false |
 | imported initializers run | yes | yes | yes | no |
 
-End to end in the scratch: `AuditView` and `AuditRun` build (15 theorems, 6 `#guard`s); each of
+End to end in the scratch: `AuditView` and `AuditRun` build (18 theorems, 9 `#guard`s); each of
 `Sandbox`, `Yaml` and `LandCloses/Fixtures` builds as a module and its audit passes from a probe;
 the Yaml guard probe prints `yaml guards passed` and exits 0, and with one expectation changed it
 exits 1; the Sandbox audit from a module probe is refused with the module-header text;
@@ -421,13 +464,21 @@ Row B, what an audit could miss under the module system, and the seams of the pr
    its csimp map is empty, so the csimp walks of SuitesAudit and Yaml would check nothing.
    Stopped by: `PrivateView.current` refuses an environment with no csimp entry
    (`check_eq_ok_iff`, `check_noExtensions`). Case: `anEnvironmentWithoutExtensionsIsRefused`.
-7. **An audit that no probe runs**: a function of the audit type missing from `table`, or a
-   `table` entry whose function is gone or no longer has the audit type.
+7. **An audit that no probe runs**: a gate definition that takes a view and is missing from
+   `table`, in any form (an alias of the function type or of `PrivateView`, any result type,
+   defaulted or implicit arguments, the view at any argument, a gate structure that holds a
+   view), or a `table` entry whose definition is gone or no longer takes a view.
    Stopped by: discovery over `Main` and `MitosGateTest.Main` (which `Reachability` makes cover
-   every module under `gate/MitosGate/` and `gate-test/MitosGateTest/`) must find exactly `table`
-   (`mem_entriesOf`, `inRoots_iff`, `mem_auditsOf`, `isAuditType_forallE`,
-   `isAuditType_of_not_forallE`, `mem_unlisted`, `mem_missing`; `#guard`s pin `gateRoots`).
-   Cases: `discoveryFindsExactlyTheTable`, `anUnlistedAuditFails`, `aMissingAuditFails`.
+   every module under `gate/MitosGate/` and `gate-test/MitosGateTest/`): the union of the audits
+   found in the two environments must equal `table` (at 529fc0f8 `Main`'s closure holds all 7
+   audit files and `MitosGateTest.Main`'s holds 4). An audit is any definition outside
+   `viewModule` one of whose argument types, unfolded and in weak head normal form
+   (`domainsOf`, fact 11), names `PrivateView` (`isAudit_iff`, `takesView_iff`,
+   `mentions_const`, `mentions_app`, `mentions_forallE`, `mem_entriesOf`, `inRoots_iff`,
+   `mem_auditsOf`, `mem_unlisted`, `mem_missing`; `#guard`s pin `gateRoots` and `takesView`). A
+   found definition that the probe text cannot call fails its probe (fact 11).
+   Cases: `discoveryFindsExactlyTheTable`, `anUnlistedAuditFails`, `aMissingAuditFails`,
+   `anAuditInAnotherFormIsFound`.
 8. **Code that runs when a probe imports a gate module** (`initialize`, `builtin_initialize`,
    `@[init]`, `@[builtin_init]`): `lean` runs imported initializers before the probe's `#eval`, so
    one could print the marker and exit 0.
@@ -488,7 +539,7 @@ Rows A and D, the moves themselves:
     any change of an import's private part (fact 3). Stopped by: A-D6.
 19. **A file the key does not reach**: Lake warns at a file without a module header only for each
     import of a module whose library has the key, so a file that imports only the toolchain is
-    silent. Stopped by: D-D2 (111 of 114 files are modules, the other three are exactly those of
+    silent. Stopped by: D-D2 (114 of 117 files are modules, the other three are exactly those of
     owner decision 2) and D-D3 (0 warnings, with a control of 6).
 
 #### Out of scope
@@ -512,13 +563,18 @@ Rows A and D, the moves themselves:
    `PrivateView.current` (reads `getEnv`; pinned by `aModuleTriggerIsRefused` and
    `anEnvironmentWithoutExtensionsIsRefused`), `runsAtImport` and `entries` (read Lean's init
    attributes and module data; pinned by `aGateInitializerFails`, `anUnlistedAuditFails` and
-   `discoveryFindsExactlyTheTable`), `kindOf` and `kindFindings` (read `ModuleData.isModule`;
+   `discoveryFindsExactlyTheTable`), `domainsOf` (runs Lean's `whnf`; pinned by
+   `anAuditInAnotherFormIsFound` and two B-D5 mutants), `kindOf` and `kindFindings` (read `ModuleData.isModule`;
    pinned by `everyFixtureHasItsKind` and C-D4), `findings` (the moved case lists; item 14).
 9. The suites' harness (scratch files, compiling planted modules, `LEAN_PATH`): a wrong harness
    fails its case, since each planted case expects one named error line; a planted module named
    under `MitosGate` would hide the gate or itself (fact 8) and fail the case, not pass it.
 10. Module-system warnings of other packages (`eval/*`, `examples/acme`): milestone 15's other
     issues.
+11. An environment-reading function that takes no `PrivateView`: the design defines an audit by
+    its view argument, so the requirement is in the type, and discovery cannot tell such a
+    function from other `CoreM` code of the gate; adding one adds a check, reviewed in its PR. A
+    view held in a gate structure is found at the structure's constructor (fact 11).
 
 #### Compiled code
 
@@ -537,7 +593,7 @@ probe are not audited, as today (out of scope, item 9).
 
 | Check | Change | As strong because |
 |---|---|---|
-| the 7 audits' environment-reading `#eval`s | each becomes the body of `<name>.audit`, text unchanged; run by `everyTableAuditPassesOnTheGate` | the same body reads the same closure at the same level, private parts included; `table` and discovery keep it run; owner decision 1 for the move to `lake test` |
+| the 7 audits' environment-reading `#eval`s | each becomes the body of `<name>.audit` (Watch's: `auditedStatements`, which its `#eval` ran), text unchanged; run by `everyTableAuditPassesOnTheGate` | the same body reads the same closure at the same level, private parts included; `table` and discovery keep it run; owner decision 1 for the move to `lake test` |
 | Yaml's three guard `#eval`s, its planted declarations and two `implMirrors` `#guard`s | moved to `gate-test/probes/YamlGuards.lean`; 12 parser names read from `vendorFacts` | the same text on the same names (`vendorFacts` holds the same `Name`s, checked at `Yaml.lean`'s build); `yamlGuardsPass` runs it; owner decisions 1 and 2 |
 | `#guard standardAxioms == …` and the 68 reader `#guard`s of `Yaml.lean` | stay, with `meta import` of the reader's modules | they run at build time (fact 5, mutation probed) |
 | Sandbox's IO `#eval` and 7 `#guard`s | stay, with `meta import Lean.CoreM` | they run at build time (fact 5, mutation probed) |
@@ -555,7 +611,8 @@ probe are not audited, as today (out of scope, item 9).
 `AuditRun.Fixture` (in the file, under SuitesAudit's fixture roots): theorems `aNonZeroExitFails`
 and `aSecondLineFails`; `#guard`s: a toolchain module and a `Planted…` module lie outside `gateRoots`,
 `Main`, `MitosGateTest.Main` and `MitosGate.Watch` inside; one unlisted, one missing, one passing
-and one failing `judge`.
+and one failing `judge`; `takesView` holds with the view as a second argument and as `Option` of a
+view, and fails with no view.
 
 Suite `Audits`, each case an `expect` with this name. Planted modules are written to a scratch
 folder with a prefix only the suite uses, compiled with `lean -R <scratch> -o`, and each probe
@@ -566,7 +623,7 @@ private-name prefix, which names the planted module:
 
 | Case | Planted | Run | Expected |
 |---|---|---|---|
-| `discoveryFindsExactlyTheTable` | none | `entries gateRoots` of `Lock.importRoot Main` and of `Lock.importRoot MitosGateTest.Main` (two environments, since both declare `main`), in the driver's process | the 7 of `table`, with modules `MitosGate.Watch`, `.SuitesAudit`, `.Yaml`, `.Sandbox`, `.CheatsRun`, `.CheatsFixture`, `.LandCloses.Fixtures`; `unlisted` and `missing` empty |
+| `discoveryFindsExactlyTheTable` | none | `entries gateRoots` of `Lock.importRoot Main` and of `Lock.importRoot MitosGateTest.Main` (two environments, since both declare `main`), in the driver's process | the union of the two lists of audits is the 7 of `table`, with modules `MitosGate.Watch`, `.SuitesAudit`, `.Yaml`, `.Sandbox`, `.CheatsRun`, `.CheatsFixture`, `.LandCloses.Fixtures`; `unlisted` and `missing` of that union empty |
 | `noGateInitializer` | none | same | `initializersOf` empty for both |
 | `everyTableAuditPassesOnTheGate` | none | 7 probes, `probeLines [module] fn` | each `judge` is `.passed` |
 | `yamlGuardsPass` | none | `lean gate-test/probes/YamlGuards.lean` | exit 0, stdout exactly `yaml guards passed` and a newline |
@@ -580,6 +637,7 @@ private-name prefix, which names the planted module:
 | `aModuleTriggerIsRefused` | the probe itself is a module that `meta import`s `MitosGate.Watch` | Watch audit | `Refusal.render .moduleHeader` |
 | `anEnvironmentWithoutExtensionsIsRefused` | none | a probe whose `#eval` runs the Watch audit on `importModules #[MitosGate.Watch]` without `loadExts` | `Refusal.render .noExtensions` |
 | `anUnlistedAuditFails` | `PlantedExtra`: `public def audit (_ : PrivateView) : CoreM Unit := pure ()` in `MitosGate.Planted.Extra` | a child probe: `Lock.importRoot PlantedExtra`, `entries (gateRoots ++ [PlantedExtra])` | prints `unlisted` = `[MitosGate.Planted.Extra.audit]` (probed) |
+| `anAuditInAnotherFormIsFound` | `PlantedForms`, in `MitosGate.Planted`: `aliasAudit : AuditFn` with `abbrev AuditFn := PrivateView → CoreM Unit`; `viewAliasAudit (_ : View)` with `@[expose] def View := PrivateView`; `punitAudit (_ : PrivateView) : CoreM PUnit`; `defaultedBefore (n : Nat := 0) (_ : PrivateView)`; `structure Holder where view : PrivateView`; `notAnAudit (n : Nat) : CoreM Unit` | a child probe as above, with `PlantedForms` | `unlisted` holds `aliasAudit`, `viewAliasAudit`, `punitAudit`, `defaultedBefore` and `Holder.mk`, and not `notAnAudit` (probed, fact 11) |
 | `aMissingAuditFails` | none | `missing` of the real discovery against `table ++ [MitosGate.Planted.Gone.audit]` | `[MitosGate.Planted.Gone.audit]` |
 | `aGateInitializerFails` | `PlantedInit`: `public initialize plantedRef : IO.Ref Nat ← IO.mkRef 0` | a child probe as above | `initializersOf` holds `MitosGate.Planted.plantedRef` (probed) |
 | `anAuditThatThrowsFails` | `PlantedThrows`, whose `audit` throws `planted` | its probe | `judge` is `.failed`, and the one error line ends `planted` |
@@ -643,7 +701,7 @@ W='missing .module. header|designed for use with the module system'
 
 Row A (`A53` is the file list of row A, one path per line):
 
-- A-D1, headers. `mods | wc -l` prints 86 (33 + 53); `git ls-files gate gate-test | grep '\.lean$' | grep -vc '^gate/vendor/'` prints 110.
+- A-D1, headers. `mods | wc -l` prints 87 (34 + 53); `git ls-files gate gate-test | grep '\.lean$' | grep -vc '^gate/vendor/'` prints 113.
 - A-D2, counts. `diff <(cnt origin/main < A53) <(cnt HEAD < A53)` prints nothing; the sums stay
   guard 11, theorem 535, eval 0, example 106.
 - A-D3, only header lines. `git diff -U0 origin/main...HEAD -- $(cat A53) | grep -E '^[-+]' | grep -vE '^(\+\+\+|---) ' | grep -vE '^[-+](module|((public|meta) )?import( all)? [A-Za-z0-9_.]+|(@\[expose\] )?public section|@\[no_expose\]|)$'`
@@ -651,7 +709,7 @@ Row A (`A53` is the file list of row A, one path per line):
   named in the PR body with its reason.
 - A-D4, build. `timeout 2400 lake build mitos-gate mitos-test +MitosGate.Land.Fifo.Fixtures 2>&1 | tee /tmp/<p>-A-build.log`
   exits 0.
-- A-D5, tests. `timeout 3000 lake test -- --jobs 1` ends `mitos-test: 21 suites, 0 failed`, and
+- A-D5, tests. `timeout 3000 lake test -- --jobs 1` ends `mitos-test: 22 suites, 0 failed`, and
   `lake test -- --suite WatchAudit` passes (the audit still finds the 128 statements).
 - A-D6, the window. Add `private theorem plantedD : True := sorry` inside
   `namespace MitosGate.Watch` of `gate/MitosGate/Watch/Render.lean` (a module after A); then
@@ -660,20 +718,20 @@ Row A (`A53` is the file list of row A, one path per line):
 
 Row B:
 
-- B-D1, headers. The 7 audits, the 12 importers and the 3 new Lean files of the libraries print
-  `module` as their first line; `mods | wc -l` prints 108 of 114 files (109 if C merged first);
+- B-D1, headers. The 7 audits, the 14 importers and the 3 new Lean files of the libraries print
+  `module` as their first line; `mods | wc -l` prints 111 of 117 files (112 if C merged first);
   `head -1 gate-test/probes/YamlGuards.lean` prints `import MitosGate.Yaml`.
-- B-D2, counts. `cnt` on the 7 audits and the 12 importers at main and at the head: per file equal
+- B-D2, counts. `cnt` on the 7 audits and the 14 importers at main and at the head: per file equal
   `#guard`, theorem and example counts, except `Yaml.lean` (guard 71 → 69, theorem 10 → 7);
   `gate-test/probes/YamlGuards.lean` has guard 2, theorem 3, eval 4; so the sums over the 7
-  audits, the 12 importers and the probe stay guard 78, theorem 82, example 33. `#eval`s in the
+  audits, the 14 importers and the probe stay guard 78, theorem 99, example 33. `#eval`s in the
   7 files go from 11 to 1:
   `grep -nE '^#eval|^run_cmd' gate/MitosGate/{Watch,SuitesAudit,Yaml,Sandbox,CheatsRun,CheatsFixture}.lean gate/MitosGate/LandCloses/Fixtures.lean`
   prints only Sandbox's `#eval show IO Unit from do`.
   `grep -c L4YAML gate-test/probes/YamlGuards.lean gate/MitosGate/AuditView.lean gate/MitosGate/AuditRun.lean gate-test/MitosGateTest/Suite/Audits.lean`
   prints 0 for each, and `timeout 600 lake exe mitos-gate imports | tail -1` prints
   `0 import violation(s) in core/, gate/ and gate-test/`.
-- B-D3, the suite. `timeout 3000 lake test -- --suite Audits` passes, and its log names the 17
+- B-D3, the suite. `timeout 3000 lake test -- --suite Audits` passes, and its log names the 18
   cases of the table above (`everyTableAuditPassesOnTheGate` once per probe, 7 times).
 - B-D4, Watch. `lake test -- --suite WatchAudit` passes: 128 statements, 20 planted cases.
 - B-D5, pins (each a one-line change, run, revert; expected: the named case fails, or the build
@@ -683,6 +741,11 @@ Row B:
   - `check` ignores `csimpEntries`: `check_noExtensions` fails, then
     `anEnvironmentWithoutExtensionsIsRefused`.
   - `table` drops `MitosGate.Yaml.audit`: `discoveryFindsExactlyTheTable` fails with it unlisted.
+  - `takesView` reads only the first argument (`domains.take 1`): `takesView_iff` fails; with the
+    theorem also deleted, `anAuditInAnotherFormIsFound` fails, `defaultedBefore` not unlisted
+    (scratch: the same).
+  - `domainsOf` uses `Meta.forallTelescope`, which does not unfold the type:
+    `anAuditInAnotherFormIsFound` fails, `aliasAudit` not unlisted (scratch: the same).
   - `gateRoots` drops `MitosGateTest`: a `#guard` of `AuditRun.Fixture` fails.
   - `initializersOf` drops `e.runsAtImport`: `mem_initializersOf` fails, then
     `aGateInitializerFails`.
@@ -701,7 +764,15 @@ Row B:
 - B-D7, cost. `/usr/bin/time -v timeout 3000 lake test -- --suite Audits` (or the driver's
   `getrusage` if `time` is missing) records wall time and maximum resident size in the PR body,
   and the same for `--suite WatchAudit` at main and at the head; expected under 10 minutes and
-  4 GB. A larger number is reported, not fixed in this row.
+  4 GB. The whole `lake test` has a budget too, since CI runs every suite in one job: the
+  `lane (lean-tests-0)` job has `timeout-minutes: 30` (`.github/workflows/ci.yml`) and runs
+  `lake test -- --jobs 4` and then `lake --dir run test` (`.github/scripts/ci-lane.sh`,
+  `lean_tests`). At 529fc0f8 its `Lane lean-tests-0` step took 5 min 21 s, and 5 min 10 s and
+  3 min 23 s on the two runs before (three runs). The budget for the step at B's head, and again
+  at C's and D's, is 20 minutes, leaving 10 of the job's 30 for setup and spread; the PR body
+  records the step's time from CI, and `timeout 3000 lake test -- --jobs 1`'s wall time locally.
+  A larger number is reported and not fixed in the row: more shards (`lean_test_shards`) or a
+  cheaper suite is a change to `.github/`, which no row here may touch.
 - B-D8, CI. Green `gate` at the head; the `lean-tests-0` log names `Audits`.
 - B-D9, the binary. `grep -c '_lean_main' .lake/build/ir/Main.c` prints at least 1, and
   `timeout 600 lake exe mitos-gate imports | tail -1` prints the line of B-D2.
@@ -732,43 +803,61 @@ Row D:
 
 - D-D1. `grep -n '^requiresModuleSystem = true$' lakefile.toml` prints one line;
   `grep -c allowNonModules lakefile.toml` prints 0.
-- D-D2, headers. `mods | wc -l` prints 111 of 114; the three others are exactly
+- D-D2, headers. `mods | wc -l` prints 114 of 117; the three others are exactly
   `gate-test/LockFixtures/Plain.lean`, `gate-test/LockFixtures/Meta.lean` and
   `gate-test/probes/YamlGuards.lean`. `cnt` on `Fixtures.lean` and `MitosGateTest/Main.lean`:
   unchanged (all 0).
 - D-D3, warnings. `timeout 2400 lake build mitos-gate mitos-test +MitosGate.Land.Fifo.Fixtures 2>&1 | tee /tmp/<p>-D-build.log | grep -cE "$W"`
   prints 0. Control: with `Fixtures.lean` and `MitosGateTest/Main.lean` at their headers before
   D, the same command prints 6 (one per import of a root-package module: 3 in each).
-- D-D4. `timeout 3000 lake test -- --jobs 1` ends `mitos-test: 23 suites, 0 failed`;
-  `grep -c '_lean_main' .lake/build/ir/MitosGateTest/Main.c` prints at least 1; green `gate`.
-- D-D5, if #977 merged: `MitosGateNonModule` keeps `roots = []`, D-D3 holds, and
-  `bash gate/lib-boundary-test.sh` passes.
+- D-D4. `timeout 3000 lake test -- --jobs 1` ends `mitos-test: 24 suites, 0 failed`;
+  `grep -c '_lean_main' .lake/build/ir/MitosGateTest/Main.c` prints at least 1; green `gate`;
+  the `Lane lean-tests-0` step within B-D7's budget.
+- D-D5, the eval lane, read from CI's `lane (eval)` logs (no local build of `eval/mutants`): the
+  distinct warning lines, `grep -E "$W" <log> | sed 's/^[^ ]* //' | sort -u`, at D's head are
+  those at main plus three: `Mutants/Lint.lean` at its imports of `MitosGate.Imports` and
+  `MitosGate.Lint`, and `Mutants/Output.lean` at its import of `MitosGate.Lint` (none of the
+  three if #967's build merged first). The lane stays green: it already logs `eval/mutants`'s
+  warnings at its imports of core modules, and that package's `warningAsError` does not reach
+  Lake's warnings.
 
 ### Doc lines this issue makes wrong, and their new text
 
-- Line 156 (`lake test` row): B adds `` `Audits` (finds every audit of the gate in `Main` and
+- Line 167 (`lake test` row): B adds `` `Audits` (finds every audit of the gate in `Main` and
   `MitosGateTest.Main` and runs each in a probe with no module header, on the gate and on planted
   modules; runs the Yaml guards) `` after `WatchAudit`; C adds `` `LockCases` (the lock's cases
   on the fixtures of `LockFixtures`, each checked for its kind) ``.
-- Lines 180 to 186 after D (B rewrites the audits' sentence, C the fixtures' sentence):
+- `gate-test/MitosGateTest/Suite/WatchAudit.lean` lines 11 and 12, its module doc (B): "`gate/MitosGate/Watch.lean`
+  runs the audit when it is built, so a copy of it with an axiom planted does not build." becomes
+  "`MitosGate.WatchAudit.auditedStatements` takes a `MitosGate.AuditView.PrivateView`, so it runs
+  only from a file without a module header, such as this suite's probe; the suite `Audits` runs it
+  on the gate in `lake test`, and no build runs it."
+- Lines 191 to 197 after D (B rewrites the audits' sentence, C the fixtures' sentence):
 
   > Every Lean file of the root package's libraries is a module, except the lock's two fixtures
   > for files without a module header, `gate-test/LockFixtures/Plain.lean` and `Meta.lean`, which
   > import only the toolchain, so Lake logs no warning for them. A module sees only what its
-  > imports export, so no audit runs when the gate is built: each audit is a function of type
-  > `MitosGate.AuditView.PrivateView → CoreM Unit`, and the suite `Audits` runs it in `lake test`
+  > imports export, so no audit runs when the gate is built: each audit is a gate definition
+  > that takes a `MitosGate.AuditView.PrivateView`, and the suite `Audits` runs it in `lake test`
   > from a probe, a scratch file with no module header that the toolchain's `lean` elaborates
   > with every private declaration, proof and body of its imports. `PrivateView.current` refuses
   > a module and an environment imported without its extensions. The suite fails unless the
-  > functions of that type in `Main` and `MitosGateTest.Main` are exactly
-  > `MitosGate.AuditRun.table`, and on any initializer in the gate. The guards of the YAML audit
-  > run the same way from `gate-test/probes/YamlGuards.lean`, which no library holds, because a
-  > module refuses its private `csimp` theorem. The lock's cases run in the suite `LockCases`.
+  > definitions of `Main` and `MitosGateTest.Main` that take a view (an argument whose type,
+  > unfolded, names `PrivateView`) are exactly `MitosGate.AuditRun.table`, and on any
+  > initializer in the gate. The guards of the YAML audit run the same way from
+  > `gate-test/probes/YamlGuards.lean`, which no library holds, because a module would see the
+  > theorems they read as axioms. The lock's cases run in the suite `LockCases`.
 
-- Lines 188 to 198: the first sentence becomes "`core/lakefile.toml`, `run/lakefile.toml` and the
-  root `lakefile.toml` set `requiresModuleSystem = true`."; after the `_lean_main` sentence add
-  "`gate/Main.lean` and `gate-test/MitosGateTest/Main.lean` declare `public def main` for the
-  same reason."; the rest stays.
+- Lines 199 to 209 (D): the first sentence becomes "`core/lakefile.toml`, `run/lakefile.toml` and
+  the root `lakefile.toml` set `requiresModuleSystem = true`."; the second gains ", and so does
+  the root package's"; the third becomes "Lake warns at each non-module file that imports a
+  module of `core/` or of the root package: in `eval/diff`, `eval/score`, `eval/mutants`,
+  `examples/acme` and the workspaces of the mutants' judged runs. In `eval/mutants`,
+  `Mutants/Lint.lean` and `Mutants/Output.lean` also import `MitosGate.Imports` and
+  `MitosGate.Lint`: three more warnings, which #967's build removes when it makes those files
+  modules." (without that last sentence if #967's build merged first); after the `_lean_main`
+  sentence (lines 204 to 207) add "`gate/Main.lean` and `gate-test/MitosGateTest/Main.lean`
+  declare `public def main` for the same reason."; the rest stays.
 
 ### Sketch
 
@@ -830,20 +919,23 @@ end MitosGate.AuditView
 ```
 
 `MitosGate.AuditRun` (docstrings and the proofs of `mem_entriesOf`, `mem_auditsOf` and
-`mem_initializersOf` shortened here; each is a `simp only` and a two-way `rintro` in the scratch):
+`mem_initializersOf` shortened here; each is a `simp only` and a two-way `rintro` in the scratch,
+`/tmp/own962-p/src/MitosGate/AuditRun.lean` for this revision):
 
 ```lean
 module
 
 public import Lean.Compiler.InitAttr
+public import Lean.Meta.Basic
 public import MitosGate.AuditView
+meta import Lean.Expr
 
 namespace MitosGate.AuditRun
 
 open Lean
 
 public def table : List Name :=
-  [`MitosGate.WatchAudit.audit, `MitosGate.SuitesAudit.audit, `MitosGate.Yaml.audit,
+  [`MitosGate.WatchAudit.auditedStatements, `MitosGate.SuitesAudit.audit, `MitosGate.Yaml.audit,
     `MitosGate.Sandbox.audit, `MitosGate.CheatsRun.audit, `MitosGate.CheatsFixture.audit,
     `MitosGate.LandCloses.Fixtures.audit]
 
@@ -852,14 +944,14 @@ public def table : List Name :=
 @[expose] public def probeLines (imports : List Name) (fn : Name) : List String :=
   imports.map (s!"import {·}") ++
     ["", "#eval show Lean.CoreM Unit from do",
-      s!"  {fn} (← MitosGate.AuditView.PrivateView.current)",
+      s!"  discard <| {fn} (← MitosGate.AuditView.PrivateView.current)",
       s!"  IO.println {repr (marker fn)}"]
 
 public theorem probeLines_eq (imports : List Name) (fn : Name) :
     probeLines imports fn =
       imports.map (s!"import {·}") ++
         ["", "#eval show Lean.CoreM Unit from do",
-          s!"  {fn} (← MitosGate.AuditView.PrivateView.current)",
+          s!"  discard <| {fn} (← MitosGate.AuditView.PrivateView.current)",
           s!"  IO.println {repr (marker fn)}"] := rfl
 
 public inductive Verdict where
@@ -875,22 +967,35 @@ public theorem judge_eq_passed_iff {fn : Name} {c : UInt32} {out : String} :
   unfold judge
   by_cases h : c = 0 ∧ out = marker fn ++ "\n" <;> simp [h]
 
-@[expose] public def isAuditType : Expr → Bool
-  | .forallE _ d b _ =>
-    d.isConstOf ``MitosGate.AuditView.PrivateView &&
-      b == mkApp (mkConst ``Lean.CoreM) (mkConst ``Unit)
+@[expose] public def mentions (c : Name) : Expr → Bool
+  | .const n _ => n == c
+  | .app f a => mentions c f || mentions c a
+  | .lam _ t b _ => mentions c t || mentions c b
+  | .forallE _ t b _ => mentions c t || mentions c b
+  | .letE _ t v b _ => mentions c t || mentions c v || mentions c b
+  | .mdata _ e => mentions c e
+  | .proj _ _ e => mentions c e
   | _ => false
 
-public theorem isAuditType_forallE {n : Name} {d b : Expr} {bi : BinderInfo} :
-    isAuditType (.forallE n d b bi) =
-      (d.isConstOf ``MitosGate.AuditView.PrivateView &&
-        b == mkApp (mkConst ``Lean.CoreM) (mkConst ``Unit)) := rfl
+public theorem mentions_const {c n : Name} {us : List Level} :
+    mentions c (.const n us) = (n == c) := rfl
 
-public theorem isAuditType_of_not_forallE {e : Expr} (h : ∀ n d b bi, e ≠ .forallE n d b bi) :
-    isAuditType e = false := by
-  cases e with
-  | forallE n d b bi => exact absurd rfl (h n d b bi)
-  | _ => rfl
+public theorem mentions_app {c : Name} {f a : Expr} :
+    mentions c (.app f a) = (mentions c f || mentions c a) := rfl
+
+public theorem mentions_forallE {c x : Name} {t b : Expr} {bi : BinderInfo} :
+    mentions c (.forallE x t b bi) = (mentions c t || mentions c b) := rfl
+
+@[expose] public def takesView (domains : List Expr) : Bool :=
+  domains.any (mentions ``MitosGate.AuditView.PrivateView)
+
+public theorem takesView_iff {ds : List Expr} :
+    takesView ds = true ↔ ∃ d ∈ ds, mentions ``MitosGate.AuditView.PrivateView d = true := by
+  simp [takesView]
+
+public def domainsOf (type : Expr) : MetaM (List Expr) :=
+  Meta.forallTelescopeReducing type fun xs _ => xs.toList.mapM fun x => do
+    instantiateMVars (← Meta.whnf (← Meta.inferType x))
 
 public def gateRoots : List Name := [`Main, `MitosGate, `MitosGateTest]
 
@@ -903,36 +1008,57 @@ public theorem inRoots_iff {roots : List Name} {m : Name} :
 public structure Entry where
   module : Name
   name : Name
-  type : Expr
+  isTheorem : Bool
+  domains : List Expr
   runsAtImport : Bool
 
 @[expose] public def entriesOf (roots : List Name) (mods : List (Name × Array ConstantInfo))
-    (runs : Name → Bool) : List Entry :=
+    (doms : Name → List Expr) (runs : Name → Bool) : List Entry :=
   mods.flatMap fun (m, cs) =>
     if inRoots roots m then
-      cs.toList.map fun c => { module := m, name := c.name, type := c.type, runsAtImport := runs c.name }
+      cs.toList.map fun c =>
+        { module := m, name := c.name, isTheorem := c.isTheorem, domains := doms c.name,
+          runsAtImport := runs c.name }
     else []
 
 public theorem mem_entriesOf {roots : List Name} {mods : List (Name × Array ConstantInfo)}
-    {runs : Name → Bool} {e : Entry} :
-    e ∈ entriesOf roots mods runs ↔
+    {doms : Name → List Expr} {runs : Name → Bool} {e : Entry} :
+    e ∈ entriesOf roots mods doms runs ↔
       ∃ m cs, (m, cs) ∈ mods ∧ m.getRoot ∈ roots ∧ ∃ c ∈ cs.toList,
-        e = { module := m, name := c.name, type := c.type, runsAtImport := runs c.name } := by
+        e = { module := m, name := c.name, isTheorem := c.isTheorem, domains := doms c.name,
+              runsAtImport := runs c.name } := by
   …
 
 public def runsAtImport (env : Environment) (n : Name) : Bool :=
   (getInitFnNameFor? env n).isSome || isIOUnitInitFn env n ||
     (getBuiltinInitFnNameFor? env n).isSome || isIOUnitBuiltinInitFn env n
 
-public def entries (roots : List Name) (env : Environment) : List Entry :=
-  entriesOf roots (env.header.moduleNames.zip (env.header.moduleData.map (·.constants))).toList
-    (runsAtImport env)
+public def entries (roots : List Name) (env : Environment) : IO (List Entry) := do
+  let mods := (env.header.moduleNames.zip (env.header.moduleData.map (·.constants))).toList
+  let mut doms : NameMap (List Expr) := {}
+  for (m, cs) in mods do
+    unless inRoots roots m do continue
+    for c in cs do
+      unless c.isTheorem do
+        let (ds, _) ← ((domainsOf c.type).run').toIO
+          { fileName := "<discovery>", fileMap := default, maxHeartbeats := 0 } { env := env }
+        doms := doms.insert c.name ds
+  return entriesOf roots mods (fun n => (doms.get? n).getD []) (runsAtImport env)
+
+public def viewModule : Name := `MitosGate.AuditView
+
+@[expose] public def isAudit (e : Entry) : Bool :=
+  !e.isTheorem && e.module != viewModule && takesView e.domains
 
 @[expose] public def auditsOf (es : List Entry) : List (Name × Name) :=
-  es.filterMap fun e => if isAuditType e.type then some (e.name, e.module) else none
+  es.filterMap fun e => if isAudit e then some (e.name, e.module) else none
+
+public theorem isAudit_iff {e : Entry} :
+    isAudit e = true ↔ e.isTheorem = false ∧ e.module ≠ viewModule ∧ takesView e.domains = true := by
+  simp [isAudit, and_assoc]
 
 public theorem mem_auditsOf {es : List Entry} {n m : Name} :
-    (n, m) ∈ auditsOf es ↔ ∃ e ∈ es, e.name = n ∧ e.module = m ∧ isAuditType e.type = true := by
+    (n, m) ∈ auditsOf es ↔ ∃ e ∈ es, e.name = n ∧ e.module = m ∧ isAudit e = true := by
   …
 
 @[expose] public def initializersOf (es : List Entry) : List Name :=
@@ -970,6 +1096,9 @@ theorem aSecondLineFails (fn : Name) :
 #guard missing [`A.audit] [`A.audit, `B.audit] == [`B.audit]
 #guard judge `MitosGate.Yaml.audit 0 "audit passed: MitosGate.Yaml.audit\n" == .passed
 #guard judge `MitosGate.Yaml.audit 0 "audit passed: MitosGate.Yaml.audit" == .failed
+#guard takesView [mkConst ``Nat, mkConst ``MitosGate.AuditView.PrivateView]
+#guard takesView [mkApp (mkConst ``Option [.zero]) (mkConst ``MitosGate.AuditView.PrivateView)]
+#guard !takesView [mkConst ``Nat, mkApp (mkConst ``Lean.CoreM) (mkConst ``Unit)]
 
 end Fixture
 
@@ -1082,20 +1211,21 @@ infrastructure that the owner merges.
 
 ### Usage (caller's view)
 
-What a gate developer reads in `docs/process.md` after B: an audit is a gate function of type
-`PrivateView → CoreM Unit` that reads `getEnv` and throws on what it refuses. It runs in
-`lake test`, never at build time:
+What a gate developer reads in `docs/process.md` after B: an audit is a gate definition that
+takes a `PrivateView`, reads `getEnv` and throws on what it refuses. It runs in `lake test`, never
+at build time:
 
     lake test -- --suite Audits
 
 The suite imports `Main` and `MitosGateTest.Main` in its own process, without extensions, so no
-gate code runs. It fails unless the audits it finds are exactly `MitosGate.AuditRun.table`, and on
-any initializer in a gate module. Then it runs each audit in a probe:
+gate code runs. It fails unless the audits it finds in the two are together exactly
+`MitosGate.AuditRun.table`, and on any initializer in a gate module. Then it runs each audit in a
+probe:
 
     import MitosGate.Yaml
 
     #eval show Lean.CoreM Unit from do
-      MitosGate.Yaml.audit (← MitosGate.AuditView.PrivateView.current)
+      discard <| MitosGate.Yaml.audit (← MitosGate.AuditView.PrivateView.current)
       IO.println "audit passed: MitosGate.Yaml.audit"
 
 Writing an audit, at the end of `gate/MitosGate/Sandbox.lean`:
@@ -1107,8 +1237,10 @@ def audit (_ : AuditView.PrivateView) : CoreM Unit := do
 ```
 
 and one line in `MitosGate.AuditRun.table`. Forgetting the line fails
-`discoveryFindsExactlyTheTable`; there is no other way to register an audit. A mistaken caller,
-from a module:
+`discoveryFindsExactlyTheTable`, whatever form the definition takes: discovery unfolds its type
+and reads every argument (fact 11), so an alias, another result type or a defaulted argument is
+found too, and a form the probe cannot call fails its probe. There is no other way to register an
+audit. A mistaken caller, from a module:
 
 ```
 error: audit: this file is a module, so Lean loaded its imports at the exported level, without
@@ -1127,14 +1259,16 @@ Data first. `PrivateView` is a structure with a private constructor; its only ma
 with extensions (a non-empty csimp map). Every audit takes one, so the requirement is in the type,
 not in a convention each audit must remember. `AuditRun` owns how audits are found and run, as
 pure functions with theorems: `table`, the closed list; `Entry` and `entriesOf` over a list of
-modules filtered by `roots`; `auditsOf`, `initializersOf`, `unlisted`, `missing`; `probeLines`, the
-fixed probe text; `judge`, a `Verdict`. The module of each audit is not listed: discovery derives
-it. Two functions read Lean's state and stay thin: `entries` and `runsAtImport`. Both new modules
+modules filtered by `roots`; `takesView` and `mentions`, which tell an audit by its argument
+types; `isAudit`, `auditsOf`, `initializersOf`, `unlisted`, `missing`; `probeLines`, the fixed
+probe text; `judge`, a `Verdict`. The module of each audit is not listed: discovery derives it.
+Three functions read Lean's state and stay thin: `entries`, `runsAtImport` and `domainsOf`, which
+unfolds a type and puts each argument type in weak head normal form. Both new modules
 live in `gate/` under SuitesAudit's roots, so the walk that guards the gate's pure logic guards
 them.
 
 Flow, in `Suite/Audits.lean`: `Lock.importRoot` on each root, in process → `entries gateRoots` →
-`auditsOf` must equal `table`, `initializersOf` must be empty → one probe per entry with `lean` in
+the union of the two `auditsOf` must equal `table`, `initializersOf` must be empty → one probe per entry with `lean` in
 a child, as WatchAudit already does → `judge`. The audits change only their trigger. Yaml is the
 one audit that also holds guards on planted declarations; those leave the shipped module for a
 probe that only the suite runs, and the machinery they call stays in the seam file, made public.
@@ -1190,22 +1324,35 @@ LandCloses/Fixtures needs `import all MitosGate.Base.Text`; the audits of Cheats
 LandCloses/Fixtures get explicit names, since their files' namespaces are not their modules';
 LockCases' `findings` is the real moved body (candidate 1's sketch left it a stub), with
 14 failure sites and 6 private names counted (candidate 1 said 13 and 5); the `L4YAML` text in
-candidate 1's `AuditRun` `#guard` would break the seam rule (note under the sketch); and the
-interplay with open #977 is in revisit_when.
+candidate 1's `AuditRun` `#guard` would break the seam rule (note under the sketch).
+
+The attack pass, folded in: re-grounded on 529fc0f8 (113 files, 34 modules, 79 without a header;
+`BuiltScan` and `Suite/BuiltCheck` added to B's importers, now 14, and to the cut line; every count,
+suite total and `docs/process.md` line number recomputed); WatchAudit's module doc (lines 11 and
+12) added to B's doc lines; D's key paragraph names the three warnings that D adds in
+`eval/mutants`, with D-D5 reading them from CI; discovery made semantic (`domainsOf`,
+`takesView`, `isAudit`, the case `anAuditInAnotherFormIsFound` and two B-D5 mutants, fact 11), so
+Watch's audit is `auditedStatements` itself and the probe `discard`s its result; the union of the
+two environments' audits is what equals `table`; every #977 conditional deleted (the owner closed
+it); the Yaml guard probe tried as a module and kept without a header, with the probe's result in
+owner decision 2; a budget for the whole `lake test` in B-D7.
 
 ### Tradeoffs accepted
 
 - We accept that an audit failure fails `lake test`, not `lake build`, in exchange for audits
   that read every part of their closure and run every time (owner decision 1).
-- We accept about 25 child `lean` runs per `lake test` (7 audit probes, the Yaml guard probe,
+- We accept about 30 child `lean` runs per `lake test` (7 audit probes, the Yaml guard probe,
   K1 to K7 and their compiles, the trigger and discovery probes), in exchange for each audit
-  keeping exactly its own closure, as today.
+  keeping exactly its own closure, as today (budget in B-D7).
 - We accept a hand-written `table` that discovery must equal, in exchange for a closed,
   reviewable list of what is audited, and failing closed if discovery itself breaks.
+- We accept that every gate definition that takes a view counts as an audit, and a gate theorem
+  over views cannot be written outside `AuditView`'s module without restructuring, in exchange for
+  a discovery that no spelling of an audit's type escapes (fact 11).
 - We accept importing the gate twice in the test driver's process (memory, B-D7), in exchange for
   running no gate initializer before the verdict.
 - We accept three Lean files without a module header (owner decision 2), in exchange for keeping
-  the lock's cases on such files and the Yaml guards on a private `csimp` theorem.
+  the lock's cases on such files and the Yaml guards on imported theorems read as theorems.
 - We accept 15 Yaml machinery names made public, in exchange for guards that live outside the
   shipped gate and a seam file that keeps every parser name.
 - We accept four rows where one PR could hold them, in exchange for closed scopes within the round
@@ -1233,6 +1380,12 @@ interplay with open #977 is in revisit_when.
   two fixtures, which import nothing of the workspace.
 - **Discovery in a child `lean` probe, like the audits.** The child runs every imported
   initializer first, so a gate `initialize` could forge discovery's output (fact 10).
+- **Discovery by the exact type `PrivateView → CoreM Unit`** (the first draft's `isAuditType`).
+  Pure and simple to state, but an alias, `CoreM PUnit` or a defaulted argument escapes it, and
+  an audit in such a form would run in no probe (the attack pass's finding).
+- **The Yaml guard probe as a module with `import all MitosGate.Yaml`.** Fewer files without a
+  module header, and the 15 names could stay private; but a module sees imported theorems as
+  axioms, and two guards fail (owner decision 2, probed).
 - **Drop the non-module fixtures.** Removes 115 lock-case names and the meta checks while `core/`
   can still hold a file without a module header: owner decision 2's alternative, not a default.
 
@@ -1247,12 +1400,13 @@ interplay with open #977 is in revisit_when.
    Needs you (a call that changes the goal), and Rounds (dropping them weakens a check).
 
 Defaults taken, since no rule leaves them to the user: `table` must equal discovery (not a
-floor); audits are named `<namespace>.audit`, with Watch's kept as `MitosGate.WatchAudit.audit`;
-discovery runs in process; B and C run in parallel after A; the fixtures' module root is
+floor); discovery is semantic, by argument types unfolded (fact 11), not by an exact type; audits
+are named `<namespace>.audit`, except Watch's, `MitosGate.WatchAudit.auditedStatements`, which
+keeps its result for WatchAudit's probe; discovery runs in process; B and C run in parallel after A; the fixtures' module root is
 `LockFixtures`; the probe folder is `gate-test/probes/`.
 
 Risks, each a Phase D item: the memory and time of discovery and the probes (B-D7; importing
-`Main` loads Mathlib in the driver); `Watch`, `SuitesAudit`, `CheatsRun` and `CheatsFixture` were
+`Main` loads Mathlib in the driver, and discovery runs `whnf` on each gate definition's type); `Watch`, `SuitesAudit`, `CheatsRun` and `CheatsFixture` were
 not converted here (no Mathlib build), so their header lines are the builder's, by the row A rule;
 the K1 to K7 rows rest on candidate 1's demo (a copy of main's Watch audit body in its scratch, on
 planted modules), not on the real `MitosGate.Watch`; of the 53 row-A files, five were converted
