@@ -158,3 +158,5 @@ example : firstToken "a\nb" = "a\nb" := by decide +kernel
 example : firstToken "\r a" = "\r" := by decide +kernel
 
 end MitosGate.Base.Text
+
+-- probe 4
