@@ -80,6 +80,11 @@ def add (file text : String) : Step := fun t => .ok (t ++ [(file, text)])
 
 def drop (file : String) : Step := fun t => .ok (t.filter (·.1 != file))
 
+/-- `file` moved to `new`, with its text. -/
+def rename (file new : String) : Step := fun t =>
+  if (t.lookup file).isNone then .error s!"no file {file}"
+  else .ok (t.map fun (n, x) => if n == file then (new, x) else (n, x))
+
 def apply (steps : List Step) (t : Tree) : Except String Tree := steps.foldlM (fun t s => s t) t
 
 def mc : String := "workflows/main-cache.yml"
@@ -135,10 +140,10 @@ def rewrites : List (String × Step × Want) :=
       ed mc "    runs-on: ubuntu-24.04\n    timeout-minutes: 5\n" "    timeout-minutes: 5\n    runs-on: ubuntu-24.04\n", .ok),
     ("a quoted value of main-cache.yml that decodes to the same text is accepted",
       ed mc "    timeout-minutes: 5\n" "    timeout-minutes: '5'\n", .ok),
+    ("a comment inside the build job's setup step is accepted",
+      ed wf "          tree: cache" "          # the tree of main\n          tree: cache", .ok),
     ("a name that is no input of a step is not counted",
       ed wf "      - name: Lane ${{ matrix.lane }}\n" "      - name: Lane ${{ matrix.lane }}\n        env:\n          name: lake-tree\n", .ok),
-    ("a retired input with no value is not an input",
-      ed nightly "          tree: none" "          cache:", .ok),
     ("an action file is not a workflow",
       add "actions/other/action.yml" "name: other\non:\n  workflow_run:\n    workflows: [Land]\ninputs:\n  cache: x\n", .ok),
     ("a file with another suffix is counted but not read",
@@ -153,6 +158,10 @@ def rules : List (String × List Step × Want) :=
     ("a restore in another action",
       [add "actions/other/action.yml" s!"name: other\nruns:\n  using: composite\n  steps:\n    - uses: {pinned "cache/restore"}\n"],
       .problem "not exactly one tree restore besides main-cache's lookup"),
+    ("a save in an action nine directories deep",
+      [add "actions/a/b/c/d/e/f/g/h/i/action.yml"
+        s!"name: deep\nruns:\n  using: composite\n  steps:\n    - uses: {pinned "cache/save"}\n"],
+      .problem "not exactly one tree save"),
     ("a save named in a text file",
       [add "workflows/notes.txt" s!"{pinned "cache/save"}\n"], .problem "not exactly one tree save"),
     -- the setup action's own cache
@@ -189,6 +198,17 @@ def rules : List (String × List Step × Want) :=
     ("a name that begins lake-tree in another workflow",
       [beforeSetup "      - uses: actions/download-artifact@v4\n        with:\n          name: lake-tree-x\n"],
       .problem "a workflow other than ci reads or writes lake-tree"),
+    ("an artifact-name input of lake-tree",
+      [beforeSetup "      - uses: actions/download-artifact@v4\n        with:\n          artifact-name: lake-tree\n"],
+      .problem "a workflow other than ci reads or writes lake-tree"),
+    ("a name key under env of another workflow",
+      [beforeSetup "      - env:\n          name: lake-tree\n        run: true\n"],
+      .problem "a workflow other than ci reads or writes lake-tree"),
+    ("a text file under the actions that names lake-tree",
+      [add "actions/setup/notes.txt" "name: lake-tree\n"], .problem "a workflow other than ci reads or writes lake-tree"),
+    ("a quoted name that begins lake-tree is read",
+      [beforeSetup "      - uses: actions/download-artifact@v4\n        with:\n          name: \"lake-tree-x\"\n"],
+      .problem "a workflow other than ci reads or writes lake-tree"),
     ("a name written with an escape is read",
       [beforeSetup "      - uses: actions/download-artifact@v4\n        with:\n          name: \"lake-tre\\x65\"\n"],
       .problem "a workflow other than ci reads or writes lake-tree"),
@@ -206,6 +226,12 @@ def rules : List (String × List Step × Want) :=
     -- the retired inputs and the lanes
     ("a retired save input",
       [ed nightly "          tree: none" "          save: \"false\""], .problem "a workflow passes a retired setup input"),
+    ("a retired input with an empty string",
+      [ed nightly "          tree: none" "          cache: ''"], .problem "a workflow passes a retired setup input"),
+    ("a retired input with no value, which the script accepted",
+      [ed nightly "          tree: none" "          cache:"], .problem "a workflow passes a retired setup input"),
+    ("a retired input with an empty mapping",
+      [ed nightly "          tree: none" "          cache: {}"], .problem "a workflow passes a retired setup input"),
     ("the lanes use another action",
       [edAfter wf "  lane:\n" setupLine "      - uses: ./.github/actions/other\n"], .problem "the lanes do not take this run's tree"),
     -- what reading the tree changes
@@ -238,7 +264,11 @@ def rules : List (String × List Step × Want) :=
       .problem ".github/workflows/extra.yml: refused at jobs.b: anchor"),
     ("a quoted key in ci.yml",
       [ed wf "on:\n  push:" "\"on\":\n  push:"], .problem ".github/workflows/ci.yml: refused at on: non-plain key"),
-    ("ci.yml is missing", [drop wf], .problem ".github/workflows/ci.yml is missing") ]
+    ("ci.yml is missing", [drop wf], .problem ".github/workflows/ci.yml is missing"),
+    ("main-cache.yml is missing",
+      [rename mc "workflows/main-cache.txt"], .problem ".github/workflows/main-cache.yml is missing"),
+    ("the setup action is missing",
+      [rename act "actions/setup/action.txt"], .problem ".github/actions/setup/action.yml is missing") ]
 
 def newCases (live : Tree) : List Case :=
   rewrites.map (fun (name, step, want) => { name, tree := step live, want }) ++

@@ -166,7 +166,8 @@ fixtures:
 
   With these pins ported onto `main`'s test, the test passes on the simulated `ci.yml`. Each pin
   fails on a tree that lacks its line.
-- `cache-key.test.sh`: 8 blocks (7 at c452243, plus the setup action's restore block).
+- `gate/MitosGate/Workflow/CacheKey.lean` and `lake test -- --suite WorkflowCacheKey`, which replace
+  `cache-key.test.sh` (8 blocks: 7 at c452243, plus the setup action's restore block): the same rules.
   `lake-no-cache-check.py`: `accept` and `run-project` in `EXPECTED_LAKE_JOBS`, 10 jobs and not
   `plugins`, and the one `LAKE_STEP_RE` line of "For later steps in the new jobs". Its run on the
   simulated `ci.yml` pins 10 jobs and rejects 33 mutations; at c452243 it pins 8 and rejects 29.
@@ -187,8 +188,8 @@ describes the current cache behavior.
   `gate-test/MitosGateTest/Suite/WorkflowPins.lean` (the cache-logs cases), whose predecessor pins name
   `actions/cache/restore@v4`.
 - From this row to a follow-up issue: a second `restore-keys` fallback (`lean-`), so that a key
-  change restores the last cache instead of starting cold. It edits `cache-key.test.sh` and
-  LandPins.
+  change restores the last cache instead of starting cold. It edits `CacheKey.lean` (its `keyPrefix`
+  and the `WorkflowCacheKey` cases) and LandPins.
 - To P3-007: all of `run/` but `run/lean-toolchain`, `run/test.sh`, and its CI use (see the
   contract).
 - To P3-016: a canary build of `run/` on the candidate toolchain. `nightly.yml` is must-not-touch

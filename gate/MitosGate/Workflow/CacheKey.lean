@@ -16,8 +16,9 @@ tree is restored or unpacked, and falls back to main's newest tree. This replace
 The counts of the three cache actions are counts of text over every file under `.github/workflows`
 and `.github/actions`, as the script's `grep -rhoE` made them. Everything the script read out of a
 workflow with `awk` and `grep -x` is read from the YAML reader's tree instead: the writer is
-compared with the one it must be, the jobs and steps are looked up by key, and the files that name
-the tree artifact are the files with a decoded `name` of it. A file the reader refuses is a problem.
+compared with the one it must be and the jobs and steps are looked up by key. The files that name
+the tree artifact are those whose text has `name: lake-tree` (every file, as the script's `grep -F`
+read them) and those with a decoded `name` of it. A file the reader refuses is a problem.
 The check prints the first problem only, as the script stopped at its first `fail`.
 -/
 
@@ -154,11 +155,18 @@ def treeNames (d : Doc) (job : Option String) : Nat :=
     l.value == .text "lake-tree" && lastTwo l == some ("with", "name") &&
       job.all fun j => l.path.take 2 == [.key "jobs", .key j]).length
 
-/-- A `save` or a `cache` input with a value, at any depth: the retired inputs of the setup action. -/
+/-- A `save` or a `cache` key, with any value or none, at any depth: the retired inputs of the setup
+action. A decoded tree cannot tell `cache:` from `cache: ''`, so both are refused (the script
+refused only the second). -/
 def retiredInput (d : Doc) : Bool :=
-  d.leaves.any fun l => match l.path.getLast?, l.value with
-    | some (.key k), .text v => (k == "save" || k == "cache") && !v.isEmpty
-    | _, _ => false
+  d.leaves.any fun l => match l.path.getLast? with
+    | some (.key k) => k == "save" || k == "cache"
+    | _ => false
+
+/-- The file names the tree artifact: its text has `name: lake-tree`, as the script's `grep -F` read
+every file under the two directories, or it decodes to a `name` that begins `lake-tree`. -/
+def namesTreeFile (text : String) (d : Option Doc) : Bool :=
+  hasSub "name: lake-tree".toList text.toList || d.any namesTree
 
 private def isYaml (path : String) : Bool := path.endsWith ".yml" || path.endsWith ".yaml"
 
@@ -189,7 +197,8 @@ def rules (files : List (String × String)) (docs : List (String × Doc)) (expec
   let ciText := (files.lookup ciPath).getD ""
   let followers := (docs.filter fun (p, d) => isPrefix ".github/workflows/".toList p.toList &&
     followsLand d).map Prod.fst
-  let namers := ((docs.filter fun (_, d) => namesTree d).map Prod.fst).toArray.qsort (· < ·) |>.toList
+  let namers := (files.filter fun (p, text) => namesTreeFile text (docs.lookup p)).map Prod.fst
+  let namers := namers.toArray.qsort (· < ·) |>.toList
   let key := lastNamed steps "Key of this commit"
   let restore := lastNamed steps "Restore main"
   let unpack := lastNamed steps "Unpack the tree"
@@ -268,23 +277,24 @@ example : isYaml "a/b.yml" = true := by decide +kernel
 example : isYaml "a/b.yaml" = true := by decide +kernel
 example : isYaml "a/b.yml.txt" = false := by decide +kernel
 
-private partial def collect (dir : System.FilePath) (rel : String) (depth : Nat) :
+/-- Every regular file under `dir`, at any depth, as `rel` and its name: a directory is walked
+whatever its depth, and a loop of symlinks ends in the system's error, which `run` turns into exit 2. -/
+private partial def collect (dir : System.FilePath) (rel : String) :
     IO (List (String × String)) := do
   let entries ← dir.readDir
   let mut found : List (String × String) := []
   for entry in entries.qsort (·.fileName < ·.fileName) do
     let name := s!"{rel}/{entry.fileName}"
     let kind := (← entry.path.metadata).type
-    if kind == .dir then
-      if depth > 0 then found := found ++ (← collect entry.path name (depth - 1))
+    if kind == .dir then found := found ++ (← collect entry.path name)
     else if kind == .file then
       found := found ++ [(name, ← IO.FS.readFile entry.path)]
   return found
 
 def run (root : System.FilePath) : IO UInt32 := do
   let files ← try
-      let w ← collect (root / ".github" / "workflows") ".github/workflows" 8
-      let a ← collect (root / ".github" / "actions") ".github/actions" 8
+      let w ← collect (root / ".github" / "workflows") ".github/workflows"
+      let a ← collect (root / ".github" / "actions") ".github/actions"
       pure (w ++ a)
     catch _ =>
       IO.eprintln "workflow cache-key: workflow or action file IO error"
