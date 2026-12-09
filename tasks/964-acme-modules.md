@@ -185,7 +185,10 @@ This design is the synthesis of two candidates (Rationale, Synthesis decision). 
     `g2/Reader.lean` (`/tmp/po964-k3/pc/reader-compact.log`) and by `g2/ExtScan.lean`, whose
     list is 109f067d's (`/tmp/po964-k3/pc/scan.log`, `scan-honest-postponed.log`): with the
     option, no `.ir` file, 0 compiled names and 39 entries in `postponedCompileDeclsExt`
-    (Compiled code).
+    (Compiled code);
+  - added in round 1 (the owner's question on #998): the proofs rewritten over library lemmas,
+    compiled at 529fc0f8 with 13 mutants and the BuiltCheck helpers (What the proofs reuse;
+    `/tmp/reuse964-q7x2/`).
 
 ## Design
 
@@ -193,10 +196,13 @@ depth: build. The sketch (below) type-checks: `Loaded.lean` whole, the Lint patc
   line, the suite rows (through `check/SuiteRows.lean`) and the library-state loop (through
   `check/LibraryPairs.lean`), compiled at 61833091, whose files of gate 1 are 109f067d's; the
   `Built.lean` entry, compiled at 109f067d; and `observe`'s new lines, compiled and run in the
-  scratch reader (`g2/Reader.lean`). Of the new `Suite.BuiltCheck` code, `ruleIds`,
-  `missingCompiled` and the pair's condition compile against the design's `Built.lean`, with five
-  `#guard`s (`g2-bc-helpers.log`); `readProbe` and `run` need the gate-test library, which the
-  design-time machine does not build, so D3 compiles and runs them. Their probes compile with
+  scratch reader (`g2/Reader.lean`). Round 1 (What the proofs reuse) compiled `Loaded.lean` and the
+  Lint patch again at 529fc0f8, whose Lint.lean is 109f067d's, with 13 one-line mutants that each
+  turn their theorem red. Of the new `Suite.BuiltCheck` code, `compiledNames` and the pair's
+  condition compile against the design's `Built.lean` with six `#guard`s, and the reader half of
+  `run` type-checks there with stand-ins for the gate-test library and `BuiltScan.readOne`; the
+  real `readProbe` and `run` need the gate-test library, which the design-time machine does not
+  build, so D3 compiles and runs them. Their probes compile with
   `lean -o`, which writes a module's `.ir` next to its `.olean` (`Lean.writeModule`; the
   scratch twin's `out/`). The fixtures are named under fixtures.
 revisit_when: re-check after #967's build PR merges, because it rewrites docs/process.md:199–209
@@ -228,10 +234,10 @@ modules:
     public names, and nothing imports a plugin's bodies.
   - gate/MitosGate/Loaded.lean (new): which modules Lean loads for a `module` file. `Edge`, the
     inductive `Loaded`, `loaded` (`@[no_expose]`), `Sources`, `Sources.edgeCount`,
-    `Sources.edgesOf`, `Sources.libraries`, `positions`; theorems `loaded_iff`,
-    `Sources.libraries_ok`, `positions_iff`, with the private `search_spec` and
-    `mem_publicTargets`; 14 #guards. 342 lines. Copies gate/MitosGate/Imports.lean's head
-    (`module`, `@[expose] public section`) and its defs, theorems, #guards order.
+    `Sources.libraries`, `positions`; theorems `loaded_iff`, `Sources.libraries_ok`,
+    `positions_iff`, with the private `search_spec`; 14 #guards. 265 lines. Copies
+    gate/MitosGate/Imports.lean's head (`module`, `@[expose] public section`) and its defs,
+    theorems, #guards order.
   - gate/MitosGate/Lint.lean: the header rule and the closure.
     + `HeaderPolicy` (`judged`, `infrastructure`); `importViolations` (one import's rules);
       `importRules … (policy : HeaderPolicy)`; theorems `importViolations_eq_nil_iff`,
@@ -244,7 +250,7 @@ modules:
     + the model's `section` arm admits every section (owner decision 2)
     - `libraryClosure`, `importClosure` (owner decision 3); `Rule.modelSection`, its entry in
       `Rule.fixed` and its arm (owner decision 2); the `strict` flag (owner decision 1)
-    1038 -> 1084 lines (+128 −82). `check` and `checkModel` pass `.judged`.
+    1038 -> 1080 lines (+124 −82). `check` and `checkModel` pass `.judged`.
   - gate/MitosGate/ImportsCli.lean: line 12, `(strict := false)` -> `.infrastructure`. The same
     rules: `importRules_infrastructure_iff` states them.
   - gate-test/MitosGateTest/Suite/LintAllowlist.lean: the 236 judged literals get `module\n\n` in
@@ -268,7 +274,8 @@ modules:
     `ProbePostponedModule` (the same with `set_option compiler.postponeCompile true`,
     `built:extension`); `readProbe` returns the facts' violations, and a pair check builds
     `ProbeImportedTwin` as a plain file and as a module and requires every `built:compiled_name`
-    subject of the plain build in the module's. 344 -> about 382 lines.
+    subject of the plain build in the module's (`compiledNames`, core's `List.removeAll`, and the
+    suite's own `ids` for the rule ids). 344 -> about 380 lines.
   - eval/cheats/: the 134 overlays converted as the acme files are (the D2 script; the one
     `.lean` file under a `Corpus/` directory is left alone); the two `why=` lines and the
     `lock_append=` line named in owner decision 1; 10 new cases (Fixtures). 84 -> 94 cases.
@@ -288,9 +295,9 @@ types:
   - Lint.sourceEdges : Array (Name × String) → IO Loaded.Sources
   - Lint.Context.freshEnv : Context → Array Name → (level : OLeanLevel := .exported) → IO Environment
   - every other signature is in the sketch below
-statements: (each proved in the scratch sketch, compiled at 61833091, whose gate 1 files are 109f067d's)
-  New, Loaded: loaded_iff, Sources.libraries_ok, positions_iff; private: search_spec,
-    mem_publicTargets
+statements: (each proved in the scratch sketch, compiled at 61833091, whose gate 1 files are
+  109f067d's, and again in round 1 at 529fc0f8, with the proofs of What the proofs reuse)
+  New, Loaded: loaded_iff, Sources.libraries_ok, positions_iff; private: search_spec
   New, Lint: importViolations_eq_nil_iff, importRules_judged_iff, importRules_infrastructure_iff
   Re-proved, Lint: Rule.banned_or_fixed, Rule.id_injective (the same statements and tactics over
     one constructor fewer); the other 6 theorems of Lint.lean unchanged (8 -> 11 in all)
@@ -303,9 +310,14 @@ reuse:
   - Imports.libraryRoots and the `Layer.*.allowed` rows, unchanged
   - Lean's `importModules … (level := …)` for `freshEnv`, and `Environment.header.moduleData`'s
     `Import.isExported` for `envEdges`
-  - Std.HashSet and Std.HashMap, as Lint.lean already does
+  - Std.HashSet and Std.HashMap, as Lint.lean already does, with `HashMap.getD` for a source's
+    imports (`Sources.edgesOf` is gone)
+  - the lemmas of Lean's core library (`Init`) and `Std` that What the proofs reuse lists, and
+    Lean's functional induction (`fun_induction`) for `search_spec`; no new import
   - the suite's `parseState` and `derivedEnv`, unchanged; `derivedEnv` now compares with
     `freshEnv`'s `.exported` default
+  - Suite.BuiltCheck's `ids` (109f067d) for the probes' rule ids, and core's `List.removeAll` for
+    the pair check
 fixtures:
   - Loaded's 14 #guards: a chain with a private edge, a diamond, a 30-module chain at fuel 31 and
     at fuel 3 (`none`), `Sources.libraries` on 41 library roots and through two sources, and
@@ -696,7 +708,7 @@ another commit, D2's counts tell whether main moved (revisit_when).
   ```
 
   Both exit 0. Counts, `#guard` and `theorem`: Lint.lean 0 → 0 and 8 → 11, Loaded.lean new, 14
-  and 5. The grep prints no line (no theorem or #guard leaves). A scratch
+  and 4. The grep prints no line (no theorem or #guard leaves). A scratch
   `/tmp/<p>-axioms.lean` with `import MitosGate.Lint` and `#print axioms` for the 6 new public
   theorems, run with `timeout 600 lake env lean /tmp/<p>-axioms.lean`, shows at most `propext`,
   `Classical.choice` and `Quot.sound` for each.
@@ -794,8 +806,9 @@ another commit, D2's counts tell whether main moved (revisit_when).
     derived against 451 fresh, and the witness row. Design-time: `flip-f1-closure-G1.log`, and
     the Differential drivers fail 11 of 11.
   - **F1'**: in `Loaded.publicTargets`, drop the filter (follow every edge). `lake build`
-    fails: the proof of `mem_publicTargets`, the lemma under `loaded_iff`, breaks, and 6 of
-    Loaded's 14 #guards fail (`flip-f1s-loaded-compile.log`).
+    fails: the proof of `search_spec`, the lemma under `loaded_iff`, breaks, and 6 of Loaded's
+    14 #guards fail (`flip-f1s-loaded-compile.log`; in round 1, mutant M1 of What the proofs
+    reuse).
   - **F2**: in `Lint.importViolations`, the modifier test → `false`. `lake build` fails in
     `importViolations_eq_nil_iff` (`flip-f2-modifier-compile.log`). With the two theorems also
     deleted, LintAllowlist fails on the "import all" rows of both kinds and on both
@@ -938,9 +951,99 @@ change:
 attempt number, in `ops/runs/README.md`'s format, in the folder of the day it is written. D1 to
 D11's results go in the PR body, and the record's `note` holds a one-line summary of them.
 
+### What the proofs reuse
+
+The owner asked on #998 whether proved libraries could make the proofs easier, and round 1 of
+this PR applies the same pass here. Each theorem and helper the design adds was checked against
+Lean's core library (`Init`) and `Std`, against Batteries and Mathlib at the revisions that
+`lake-manifest.json` pins (the import policy allows both in `gate/`), and against the gate's and
+the suites' own helpers. What the design needs is in `Init` and `Std`, which `Loaded.lean`
+(`Std.Data.HashSet`) and `Lint.lean` (`Lean`) already load, so no file gains an import and the
+seam checks (`ImportsCli.checkSeam`, `checkTestSeam`, which look for the vendored parser's name)
+see no change. The rule is #998's: a function that is only a library function is not defined, and
+its callers use the library function; a function with a rule of its own keeps its theorem, written
+so that the proof is library lemmas or one `simp` over them. Each theorem is still stated apart
+from its function, so a one-line change to the function fails the build at the theorem (the
+mutants below).
+
+| Theorem or helper | Proof before | Proof now | Why |
+|---|---|---|---|
+| `search_spec` (private) | induction on the fuel, then a case split on the stack, the empty stack written out twice (72 lines with the statement) | `fun_induction search …`, Lean's functional induction over `search`'s three equations, with `HashSet.mem_insertMany_list`, `List.contains_iff_mem`, `List.mem_append` and `List.mem_cons` (36 lines) | a rule of its own: the search's invariant |
+| `mem_publicTargets` (private) | 5 lines, `rintro` both ways | removed | it restated `List.mem_map` and `List.mem_filter` for `filter`, then `map`; `search_spec` takes them in one `simp` |
+| `loaded_iff` | each root's membership through `HashSet.mem_ofList` and `List.contains_iff_mem` by hand | the same two directions, the roots in one `simp [HashSet.mem_ofList]` | a rule of its own: `loaded` is Lean's loaded set |
+| `Sources.edgesOf` | `(s.edges[m]?).getD []` | removed: `Sources.libraries` and `Sources.libraries_ok` use `s.edges.getD · []` | it was `Std.HashMap.getD` |
+| `Sources.libraries_ok` | `simp only`, then `rintro` both ways (8 lines for the first half) | one `simp` with `List.mem_mergeSort`, `List.mem_eraseDups` and `loaded_iff`; `List.find?_eq_none` for the second half | a rule of its own: `Init`, the library filter, the refusal of an unparsed source |
+| `positions_iff` | 23 lines of proof: a case split on `names[i]?`, the bound by `Nat.lt_or_ge` | one `simp only` with `Array.mem_filter`, `Array.mem_range`, `Option.any_eq_true`, `HashSet.contains_ofList`, `List.contains_iff_mem` and `loaded_iff`, the bound by `Array.getElem?_eq_some_iff` (5 lines) | a rule of its own: the loaded modules' positions |
+| `importViolations_eq_nil_iff` | a case split on the import's syntax node, `simp` in each arm | unchanged | a rule of its own; a proof by `split` left goals open in the scratch |
+| `importRules_judged_iff` | `unfold`, `simp`, then `forall_congr'` and `and_assoc` by hand | `simp [importRules, importViolations_eq_nil_iff, and_assoc]` | `importRules` is `++` and `flatMap`, which `List.append_eq_nil_iff`, `List.flatMap_eq_nil_iff` and `ite_eq_right_iff` take apart |
+| `importRules_infrastructure_iff` | `unfold`, `simp` | `simp [importRules, importViolations_eq_nil_iff]` | the same |
+| `Rule.banned_or_fixed`, `Rule.id_injective` | 109f067d's | unchanged | over one constructor fewer |
+| `Suite.BuiltCheck.ruleIds` | new | removed: `readProbe` returns the facts and the probes use the suite's `ids` (109f067d, line 40) | `ids` was already that `map` and `eraseDups` |
+| `Suite.BuiltCheck.missingCompiled` | new, `filter (!(…).contains ·)` | removed: the pair check uses core's `List.removeAll` over `compiledNames` | `removeAll` is that `filter` |
+
+Considered and not used:
+
+- Mathlib's `Relation.ReflTransGen` for `Loaded`: `Loaded edges roots m` is
+  `∃ r ∈ roots, ReflTransGen step r m`. It would bring `Mathlib.Logic.Relation` into
+  `Loaded.lean` and through it into gate 1's `Lint.lean`, which load no Mathlib today, and no proof
+  would use one of its lemmas: `loaded_iff` needs only an induction on the derivation, which the
+  inductive gives as directly. The two constructors are also the two arms of
+  `importModulesCore`'s loop, which out-of-scope item 2 reads against Lean.
+- Core's `Relation.TransGen` (`Init/Core.lean`) is not reflexive, so `Loaded` would be
+  `m ∈ roots ∨ ∃ r ∈ roots, TransGen step r m`, longer than the inductive, again with no lemma
+  used.
+- A library graph search: core, `Std`, Batteries and Mathlib have no executable search with a
+  proof. `Lean.SCC` has no theorem, `Lean.importModulesCore` loads the modules (gate 1 loads the
+  union once, for memory, `Context.envFor`), and the repo's `Surface.walk` and 109f067d's
+  `libraryClosure` and `importClosure` have no theorem. So `search` and `search_spec` stay, and
+  the fuel stays (out-of-scope item 3).
+- Batteries' `List.findIdxs` with `mem_findIdxs_iff_exists_getElem_pos` for `positions`: core's
+  lemmas close `positions_iff` already, and `Loaded.lean` would import Batteries for it;
+  `(Array.range n).filter` is 109f067d's own `importClosure` code.
+- `Bool` in place of `HeaderPolicy`, as #998 dropped `Verdict`: no proof gets shorter (`simp`
+  decides `.judged = .judged` as it does `true = true`), and each call names the rules it applies;
+  109f067d's `strict := true` default is what made `ImportsCli` pass a flag.
+- The gate's `Lock.unreached` (the same `filter`) and `DecideList.sameNames_iff` for the pair
+  check: the suite would import `MitosGate.Lock` for one `filter`, and `sameNames` answers yes or
+  no where the check prints the names the module lacks.
+
+Scratch (`/tmp/reuse964-q7x2/`, `lean` 4.36.0 under `timeout 600`, one run each, one at a time):
+the new `Loaded.lean` and the patched `Lint.lean` compile against 529fc0f8's `Imports.lean`
+(`logs/final-*.log`); the patch above passes `git apply --check` on 529fc0f8's `Lint.lean` and on
+92df791a's (main at round 1, whose #988 changes no file of this row's gate 1), and gives the
+compiled file (`logs/apply-check.log`); `#print axioms` gives `propext`, `Quot.sound` and at most
+`Classical.choice` for the 6 new and 2 re-proved theorems, and the driver's #guard written to fail
+fails (`logs/axioms.log`). `Loaded.lean` has 4 theorems (from 5), 14 #guards (unchanged) and 265
+lines (from 342); `Lint.lean` is 1080 lines (from 1084). 13 one-line mutants each fail the build
+at the theorem named (`logs/mutants-*.log`, `mut/`):
+
+| Mutant | Red at |
+|---|---|
+| M1 `publicTargets` without its filter (F1') | `search_spec`, and 6 #guards |
+| M2 `search` drops the new targets from the stack | `search_spec`, and 3 #guards |
+| M3 `search` returns `{}` on an empty stack | `search_spec`, and 12 #guards |
+| M4 `Sources.libraries` without `Init` | `Sources.libraries_ok`, and 3 #guards |
+| M5 `Sources.libraries` finds no unparsed source | `Sources.libraries_ok`, and 1 #guard |
+| M6 `Sources.libraries` with no edges (`fun _ => []`) | `Sources.libraries_ok`, and 3 #guards |
+| M7 `positions` over `names.size - 1` | `positions_iff`, and 1 #guard |
+| M8 `positions` keeps the positions not loaded | `positions_iff`, and 1 #guard |
+| M9 `loaded` starts with no root in `seen` | `loaded_iff`, and 9 #guards |
+| L1 `importRules` without the `prelude` test | `importRules_judged_iff` |
+| L2 `importRules`' module test for every policy | `importRules_infrastructure_iff` |
+| L3 `importViolations` tests `meta` only, not `all` | `importViolations_eq_nil_iff` |
+| L4 `importRules` skips the first import | `importRules_judged_iff`, `importRules_infrastructure_iff` |
+
+For `Suite.BuiltCheck`, `compiledNames` and the pair's condition (`removeAll`) pass six #guards
+against the design's `Built.lean` (`logs/bc-helpers.log`), the reader half of `run` above
+type-checks with stand-ins for `CheckM`, `expect`, `expectEq` and `BuiltScan.readOne`
+(`logs/run-fragment.log`), and three one-line mutants (`compiledNames` on `built:extension`, the
+`removeAll` arguments swapped, the non-empty test dropped) each fail a #guard
+(`logs/mutants-bc.log`).
+
 ### Sketch
 
-**gate/MitosGate/Loaded.lean**, whole, as compiled at design time:
+**gate/MitosGate/Loaded.lean**, whole, as compiled at design time and again in round 1
+(What the proofs reuse):
 
 ```lean
 module
@@ -1006,107 +1109,60 @@ private def search (edges : Name → List Edge) :
 def loaded (edges : Name → List Edge) (fuel : Nat) (roots : List Name) : Option (List Name) :=
   (search edges fuel roots (HashSet.ofList roots)).map HashSet.toList
 
-private theorem mem_publicTargets {es : List Edge} {t : Name} :
-    t ∈ publicTargets es ↔ ∃ e ∈ es, e.isPublic = true ∧ e.target = t := by
-  simp only [publicTargets, List.mem_map, List.mem_filter]
-  constructor
-  · rintro ⟨e, ⟨he, hp⟩, rfl⟩; exact ⟨e, he, hp, rfl⟩
-  · rintro ⟨e, he, hp, rfl⟩; exact ⟨e, ⟨he, hp⟩, rfl⟩
-
-/-- What `search` keeps true, and what it ends with. -/
-private theorem search_spec {edges : Name → List Edge} {roots : List Name} :
-    ∀ (fuel : Nat) (stack : List Name) (seen S : HashSet Name),
-      (∀ x ∈ seen, Loaded edges roots x) →
-      (∀ x ∈ seen, x ∈ stack ∨ Closed edges seen x) →
-      (∀ x ∈ stack, x ∈ seen) →
-      (∀ r ∈ roots, r ∈ seen) →
-      search edges fuel stack seen = some S →
-      (∀ x ∈ S, Loaded edges roots x) ∧ (∀ r ∈ roots, r ∈ S) ∧ ∀ x ∈ S, Closed edges S x := by
-  intro fuel
-  induction fuel with
-  | zero =>
-    intro stack seen S h1 h2 h3 h4 h
-    cases stack with
-    | nil =>
-      simp only [search, Option.some.injEq] at h
-      subst h
-      refine ⟨h1, h4, fun x hx => ?_⟩
-      rcases h2 x hx with h | h
-      · simp at h
-      · exact h
-    | cons m rest => simp [search] at h
-  | succ n ih =>
-    intro stack seen S h1 h2 h3 h4 h
-    cases stack with
-    | nil =>
-      simp only [search, Option.some.injEq] at h
-      subst h
-      refine ⟨h1, h4, fun x hx => ?_⟩
-      rcases h2 x hx with h | h
-      · simp at h
-      · exact h
-    | cons m rest =>
-      simp only [search] at h
-      have hm : m ∈ seen := h3 m (List.mem_cons_self ..)
-      have hnew : ∀ t ∈ (publicTargets (edges m)).filter (!seen.contains ·),
-          Loaded edges roots t := by
-        intro t ht
-        rw [List.mem_filter] at ht
-        obtain ⟨e, he, hp, rfl⟩ := mem_publicTargets.mp ht.1
+/-- What `search` keeps true, and what it ends with, by `search`'s own induction principle
+(`fun_induction`): one case for each equation of `search`. -/
+private theorem search_spec {edges : Name → List Edge} {roots : List Name} {fuel : Nat}
+    {stack : List Name} {seen S : HashSet Name}
+    (h1 : ∀ x ∈ seen, Loaded edges roots x) (h2 : ∀ x ∈ seen, x ∈ stack ∨ Closed edges seen x)
+    (h3 : ∀ x ∈ stack, x ∈ seen) (h4 : ∀ r ∈ roots, r ∈ seen)
+    (h : search edges fuel stack seen = some S) :
+    (∀ x ∈ S, Loaded edges roots x) ∧ (∀ r ∈ roots, r ∈ S) ∧ ∀ x ∈ S, Closed edges S x := by
+  fun_induction search edges fuel stack seen with
+  | case1 seen =>
+    cases h
+    exact ⟨h1, h4, fun x hx => (h2 x hx).resolve_left List.not_mem_nil⟩
+  | case2 => cases h
+  | case3 fuel m stack seen new ih =>
+    have hm := h3 m List.mem_cons_self
+    have hnew : ∀ t, t ∈ new ↔ (∃ e ∈ edges m, e.isPublic = true ∧ e.target = t) ∧ t ∉ seen := by
+      simp [new, publicTargets, and_assoc]
+    refine ih (fun x hx => ?_) (fun x hx => ?_) (fun x hx => ?_) (fun r hr => ?_) h
+    · rcases HashSet.mem_insertMany_list.mp hx with hx | hx
+      · exact h1 x hx
+      · obtain ⟨⟨e, he, hp, rfl⟩, -⟩ := (hnew x).mp (List.contains_iff_mem.mp hx)
         exact .pub (h1 m hm) he hp
-      refine ih _ _ S ?_ ?_ ?_ ?_ h
-      · intro x hx
-        rcases HashSet.mem_insertMany_list.mp hx with hx | hx
-        · exact h1 x hx
-        · exact hnew x (List.contains_iff_mem.mp hx)
-      · intro x hx
-        rcases HashSet.mem_insertMany_list.mp hx with hx | hx
-        · rcases h2 x hx with hs | hc
-          · rw [List.mem_cons] at hs
-            rcases hs with rfl | hs
-            · right
-              intro e he hp
+    · simp only [Closed, HashSet.mem_insertMany_list, List.contains_iff_mem, List.mem_append] at hx ⊢
+      rcases hx with hx | hx
+      · rcases h2 x hx with hs | hc
+        · rcases List.mem_cons.mp hs with rfl | hs
+          · exact .inr fun e he hp => by
               by_cases hin : e.target ∈ seen
-              · exact HashSet.mem_insertMany_list.mpr (.inl hin)
-              · refine HashSet.mem_insertMany_list.mpr (.inr (List.contains_iff_mem.mpr ?_))
-                rw [List.mem_filter]
-                have hc : seen.contains e.target = false := by
-                  cases hb : seen.contains e.target
-                  · rfl
-                  · exact absurd (HashSet.mem_iff_contains.mpr hb) hin
-                exact ⟨mem_publicTargets.mpr ⟨e, he, hp, rfl⟩, by rw [hc]; rfl⟩
-            · left; exact List.mem_append_right _ hs
-          · right
-            intro e he hp
-            exact HashSet.mem_insertMany_list.mpr (.inl (hc e he hp))
-        · left; exact List.mem_append_left _ (List.contains_iff_mem.mp hx)
-      · intro x hx
-        rcases List.mem_append.mp hx with hx | hx
-        · exact HashSet.mem_insertMany_list.mpr (.inr (List.contains_iff_mem.mpr hx))
-        · exact HashSet.mem_insertMany_list.mpr (.inl (h3 x (List.mem_cons_of_mem _ hx)))
-      · intro r hr
-        exact HashSet.mem_insertMany_list.mpr (.inl (h4 r hr))
+              · exact .inl hin
+              · exact .inr ((hnew _).mpr ⟨⟨e, he, hp, rfl⟩, hin⟩)
+          · exact .inl (.inr hs)
+        · exact .inr fun e he hp => .inl (hc e he hp)
+      · exact .inl (.inl hx)
+    · simp only [HashSet.mem_insertMany_list, List.contains_iff_mem]
+      rcases List.mem_append.mp hx with hx | hx
+      · exact .inr hx
+      · exact .inl (h3 x (List.mem_cons_of_mem _ hx))
+    · exact HashSet.mem_insertMany_list.mpr (.inl (h4 r hr))
 
 /-- **`loaded` is exactly Lean's loaded set.** When it returns a list, that list holds a module if
 and only if `Loaded` derives it. -/
 theorem loaded_iff {edges : Name → List Edge} {fuel : Nat} {roots S : List Name}
     (h : loaded edges fuel roots = some S) : ∀ m, m ∈ S ↔ Loaded edges roots m := by
-  unfold loaded at h
   obtain ⟨T, hT, rfl⟩ := Option.map_eq_some_iff.mp h
-  have hroots : ∀ r ∈ roots, r ∈ HashSet.ofList roots := fun r hr =>
-    HashSet.mem_ofList.mpr (List.contains_iff_mem.mpr hr)
-  obtain ⟨hl, hr, hc⟩ := search_spec fuel roots (HashSet.ofList roots) T
-    (fun x hx => .root (List.contains_iff_mem.mp (HashSet.mem_ofList.mp hx)))
-    (fun x hx => .inl (List.contains_iff_mem.mp (HashSet.mem_ofList.mp hx)))
-    hroots hroots hT
+  have hroots : ∀ r, r ∈ HashSet.ofList roots ↔ r ∈ roots := by simp [HashSet.mem_ofList]
+  obtain ⟨hl, hr, hc⟩ := search_spec (fun x hx => .root ((hroots x).mp hx))
+    (fun x hx => .inl ((hroots x).mp hx)) (fun x hx => (hroots x).mpr hx)
+    (fun x hx => (hroots x).mpr hx) hT
   intro m
   rw [HashSet.mem_toList]
-  constructor
-  · exact hl m
-  · intro hm
-    induction hm with
-    | root hr' => exact hr _ hr'
-    | pub _ he hp ih => exact hc _ ih _ he hp
+  refine ⟨hl m, fun hm => ?_⟩
+  induction hm with
+  | root hr' => exact hr _ hr'
+  | pub _ he hp ih => exact hc _ ih _ he hp
 
 /-- The imports of the core and model sources gate 1 reads, by module, and the sources whose header
 does not parse. -/
@@ -1120,10 +1176,6 @@ is one of the roots, so it pops at most this many modules plus the roots: the fu
 def Sources.edgeCount (s : Sources) : Nat :=
   s.edges.fold (fun n _ es => n + es.length) 0
 
-/-- The imports of a core or model source, and none for any other module. -/
-def Sources.edgesOf (s : Sources) (m : Name) : List Edge :=
-  (s.edges[m]?).getD []
-
 /-- The library modules a file with these imports loads, with `Init`: the library modules (`isLib`)
 among those Lean loads for a `module` with these imports, followed through the sources. An import
 that is neither a library module nor a source adds nothing: no row of
@@ -1131,7 +1183,7 @@ that is neither a library module nor a source adds nothing: no row of
 rejects the file before it is built. -/
 def Sources.libraries (s : Sources) (isLib : Name → Bool) (imports : List Name) :
     Except String (Array Name) :=
-  match loaded s.edgesOf (s.edgeCount + imports.length + 1) imports with
+  match loaded (s.edges.getD · []) (s.edgeCount + imports.length + 1) imports with
   | none => .error "the imports of the file nest deeper than gate 1 follows"
   | some ms =>
     match ms.find? s.unparsed.contains with
@@ -1146,28 +1198,20 @@ When Lean's chain of imports is deeper than the fuel, or a loaded source has no 
 returns an error and gate 1 refuses the file. -/
 theorem Sources.libraries_ok {s : Sources} {isLib : Name → Bool} {imports : List Name}
     {libs : Array Name} (h : s.libraries isLib imports = .ok libs) :
-    (∀ m, m ∈ libs.toList ↔ m = `Init ∨ (isLib m = true ∧ Loaded s.edgesOf imports m)) ∧
-    ∀ m, Loaded s.edgesOf imports m → m ∉ s.unparsed := by
+    (∀ m, m ∈ libs.toList ↔ m = `Init ∨ (isLib m = true ∧ Loaded (s.edges.getD · []) imports m)) ∧
+    ∀ m, Loaded (s.edges.getD · []) imports m → m ∉ s.unparsed := by
   unfold Sources.libraries at h
   split at h
   · cases h
   · rename_i ms hl
-    have hiff := loaded_iff hl
     split at h
     · cases h
     · rename_i hnone
-      have hnone := List.find?_eq_none.mp hnone
       cases h
+      have hiff := loaded_iff hl
       refine ⟨fun m => ?_, fun m hm hu => ?_⟩
-      · simp only [List.mem_mergeSort, List.mem_eraseDups, List.mem_cons, List.mem_filter, hiff]
-        constructor
-        · rintro (rfl | ⟨hL, hlib⟩)
-          · exact .inl rfl
-          · exact .inr ⟨hlib, hL⟩
-        · rintro (rfl | ⟨hlib, hL⟩)
-          · exact .inl rfl
-          · exact .inr ⟨hL, hlib⟩
-      · exact hnone m ((hiff m).mpr hm) (List.contains_iff_mem.mpr hu)
+      · simp [List.mem_mergeSort, List.mem_eraseDups, hiff, and_comm]
+      · exact List.find?_eq_none.mp hnone m ((hiff m).mpr hm) (List.contains_iff_mem.mpr hu)
 
 /-- The positions in `names` of the modules Lean loads for a `module` that imports `mods`: them and
 what they import with `public import`, in the order of `names`. `none` is an import chain longer
@@ -1183,29 +1227,11 @@ that Lean loads. -/
 theorem positions_iff {names : Array Name} {edges : Name → List Edge} {mods : Array Name}
     {idxs : Array Nat} (h : positions names edges mods = some idxs) :
     ∀ i, i ∈ idxs ↔ ∃ m, names[i]? = some m ∧ Loaded edges mods.toList m := by
-  unfold positions at h
-  obtain ⟨ms, hl, hidx⟩ := Option.map_eq_some_iff.mp h
-  have hiff := loaded_iff hl
-  subst hidx
+  obtain ⟨ms, hl, rfl⟩ := Option.map_eq_some_iff.mp h
   intro i
-  simp only [Array.mem_filter, Array.mem_range]
-  constructor
-  · rintro ⟨_, hw⟩
-    cases hn : names[i]? with
-    | none => simp [hn] at hw
-    | some m =>
-      simp only [hn, Option.any_some] at hw
-      exact ⟨m, rfl, (hiff m).mp (List.contains_iff_mem.mp
-        (HashSet.mem_ofList.mp (HashSet.mem_iff_contains.mpr hw)))⟩
-  · rintro ⟨m, hn, hL⟩
-    have hi : i < names.size := by
-      cases Nat.lt_or_ge i names.size with
-      | inl h => exact h
-      | inr h => simp [Array.getElem?_eq_none h] at hn
-    refine ⟨hi, ?_⟩
-    simp only [hn, Option.any_some]
-    exact HashSet.mem_iff_contains.mp (HashSet.mem_ofList.mpr
-      (List.contains_iff_mem.mpr ((hiff m).mpr hL)))
+  simp only [Array.mem_filter, Array.mem_range, Option.any_eq_true, HashSet.contains_ofList,
+    List.contains_iff_mem, loaded_iff hl]
+  exact ⟨fun ⟨_, hw⟩ => hw, fun ⟨m, hn, hL⟩ => ⟨(Array.getElem?_eq_some_iff.mp hn).1, m, hn, hL⟩⟩
 
 /-! The fixtures: a chain `D → C → B → A` where `D` imports `C` and `B` imports `A` with
 `public import`, and `C` imports `B` without. -/
@@ -1327,7 +1353,7 @@ end MitosGate.Loaded
 
  theorem Rule.banned_or_fixed (r : Rule) :
      (∃ t, r = .banned t) ∨ (∃ k, r = .bannedKind k) ∨ r ∈ Rule.fixed := by
-@@ -121,40 +121,107 @@
+@@ -121,40 +121,103 @@
  def moduleAllowed (allowed : List String) (mod : List String) : Bool :=
    allowed.any fun p => (p.splitOn ".").isPrefixOf mod
 
@@ -1431,10 +1457,7 @@ end MitosGate.Loaded
 +      ∀ imp ∈ header[2].getArgs.toList, isEmptyNode imp[1] = true ∧ isEmptyNode imp[3] = true ∧
 +        ∃ n info raw pre, imp[4] = .ident info raw n pre ∧
 +          ∃ mod, plainComponents n = some mod ∧ moduleAllowed allowed mod = true := by
-+  unfold importRules
-+  simp [importViolations_eq_nil_iff]
-+  intro _ _
-+  exact forall_congr' fun _ => forall_congr' fun _ => and_assoc
++  simp [importRules, importViolations_eq_nil_iff, and_assoc]
 +
 +/-- **What an infrastructure header must be, as an `iff`.** Core, gate and test files break no rule
 +exactly when each import names a module of plain components under an allowed root: any header
@@ -1443,8 +1466,7 @@ end MitosGate.Loaded
 +    importRules fm header allowed .infrastructure = #[] ↔
 +      ∀ imp ∈ header[2].getArgs.toList, ∃ n info raw pre, imp[4] = .ident info raw n pre ∧
 +        ∃ mod, plainComponents n = some mod ∧ moduleAllowed allowed mod = true := by
-+  unfold importRules
-+  simp [importViolations_eq_nil_iff]
++  simp [importRules, importViolations_eq_nil_iff]
 
  /-! ## The syntax a file is parsed with
 
@@ -1461,7 +1483,7 @@ end MitosGate.Loaded
 
  /-- Whether `mod` lies under a library root (`Imports.libraryRoots`). -/
  def isLibrary (mod : Name) : Bool :=
-@@ -169,29 +236,16 @@
+@@ -169,29 +232,16 @@
    if comps.any (·.isEmpty) then none
    return comps.foldl Name.mkStr .anonymous
 
@@ -1501,7 +1523,7 @@ end MitosGate.Loaded
 
  private def badComponent (c : String) : Bool :=
    c.isEmpty || c == "." || c == ".." || c.any fun ch => ch == '/' || ch == '\\'
-@@ -222,22 +276,12 @@
+@@ -222,22 +272,12 @@
    | .ok ps => return ((← findSysroot) / "lib" / "lean") :: ps
    | .error e => throw <| IO.userError s!"{file}: {e}"
 
@@ -1530,7 +1552,7 @@ end MitosGate.Loaded
 
  /-- Lean's own record of the namespaces each module declares. It is private to `Lean.Namespace`,
  so it is found among the registered extensions by its name. -/
-@@ -254,7 +298,7 @@
+@@ -254,7 +294,7 @@
  closure, as `importModules` builds it (`Context.envFor`). -/
  structure Context where
    private mk ::
@@ -1539,7 +1561,7 @@ end MitosGate.Loaded
    searchPath : SearchPath
    union : Except String Environment
    envs : IO.Ref (List (Array Name × Except String Environment))
-@@ -276,10 +320,11 @@
+@@ -276,10 +316,11 @@
  def Context.new (root : System.FilePath) (files : Array (String × String)) (judged : Array String) :
      IO Context := do
    let sources := files.filterMap fun (rel, txt) => (moduleOfPath rel).map (·, txt)
@@ -1552,7 +1574,7 @@ end MitosGate.Loaded
        for m in ms do
          if !mods.contains m && (← oleanExists searchPath m) then mods := mods.push m
    let union ← try
-@@ -306,7 +351,8 @@
+@@ -306,7 +347,8 @@
          pure (.error s!"module {m}: {where_}")
        | none =>
          try
@@ -1562,7 +1584,7 @@ end MitosGate.Loaded
            let pEntries := idxs.map fun i => Parser.parserExtension.ext.getModuleEntries env i
            let pState ← (Parser.parserExtension.ext.addImportedFn pEntries).run { env, opts := {} }
            let mut env := Parser.parserExtension.ext.setState env pState
-@@ -319,12 +365,15 @@
+@@ -319,12 +361,15 @@
    c.envs.modify ((mods, e) :: ·)
    return e
 
@@ -1582,7 +1604,7 @@ end MitosGate.Loaded
 
  /-- One scope of the file, as Lean's `Command.Scope` keeps it for the parser. -/
  structure Scope where
-@@ -574,7 +623,7 @@
+@@ -574,7 +619,7 @@
    let ictx := Parser.mkInputContext src "<source>"
    let (header, st, msgs) ← Parser.parseHeader ictx
    let fail (msg : String) : Violation := at_' ictx.fileMap header .parseLibrary msg
@@ -1591,7 +1613,7 @@ end MitosGate.Loaded
    | .error e => return .error (fail s!"gate 1 cannot find the libraries this file loads: {e}")
    | .ok mods =>
      match ← c.envFor mods with
-@@ -824,10 +873,7 @@
+@@ -824,10 +869,7 @@
  private def TopCommand.modelAdmit (fm : FileMap) : TopCommand → Syntax → Array Violation
    | .moduleDoc, _ => #[]
    | .«namespace», _ => #[]
@@ -1603,7 +1625,7 @@ end MitosGate.Loaded
    | .«end», _ => #[]
    | .«open», _ => #[]
    | .declaration, cmd => declarationRules fm cmd
-@@ -1025,14 +1071,14 @@
+@@ -1025,14 +1067,14 @@
  @[no_expose]
  def check (c : Context) (allowedImports : List String) (src : String) : IO (Array Violation) :=
    checkReadings c src fun fm header cmds =>
@@ -1829,23 +1851,20 @@ def Mitos.lines._unsafe_rec (_ : List Char) : List (Utf8ByteCount × List Char) 
       "@[expose] public section\n\n" ++ probeHonest, ["built:extension"]),
 ```
 
-`readProbe` returns the violations, and `run` takes the rule ids from them and checks the pair:
+`readProbe` returns the module's facts, `run` takes the rule ids from them with the suite's own
+`ids` (109f067d, line 40), and the pair check takes the difference with core's `List.removeAll`
+(What the proofs reuse):
 
 ```lean
-/-- The reader's violations on one probe, or why it has none. -/
+/-- The reader's facts for one probe, or why it has none. -/
 def readProbe (root scratch : FilePath) (leanPath : String) (name src : String) :
-    IO (Except String (Array Violation)) := do
+    IO (Except String Facts) := do
   -- (the body as at 109f067d, but its last match:)
-  match ← BuiltScan.readOne policy (← IO.FS.realPath gate).toString name.toName with
-  | .ok m => return .ok (violations m)
-  | .error e => return .error e
+  BuiltScan.readOne policy (← IO.FS.realPath gate).toString name.toName
 
-def ruleIds (vs : Array Violation) : List String := (vs.toList.map (·.rule.id)).eraseDups
-
-/-- The `built:compiled_name` subjects of `plain` that `inModule` lacks. -/
-def missingCompiled (plain inModule : Array Violation) : List String :=
-  let names (vs : Array Violation) := (vs.toList.filter (·.rule == .compiledName)).map (·.subject)
-  (names plain).filter (!(names inModule).contains ·)
+/-- The `built:compiled_name` subjects among `vs`. -/
+def compiledNames (vs : Array Violation) : List String :=
+  (vs.toList.filter (·.rule == .compiledName)).map (·.subject)
 
   -- in `run`, the reader half becomes:
   let (results, twin, twinModule) ← IO.FS.withTempDir fun tmp => do
@@ -1856,13 +1875,14 @@ def missingCompiled (plain inModule : Array Violation) : List String :=
       ← readProbe root tmp leanPath "ProbeImportedTwinModule" probeImportedTwinModule)
   for (n, want, got) in results do
     match got with
-    | .ok vs => expectEq s!"built reader: {n}" (sorted (ruleIds vs)) (sorted want)
+    | .ok m => expectEq s!"built reader: {n}" (sorted (ids m)) (sorted want)
     | .error e => expect s!"built reader: {n}" false e
   match twin, twinModule with
   | .ok p, .ok m =>
+    let plain := compiledNames (violations p)
+    let missing := plain.removeAll (compiledNames (violations m))
     expect "built reader: a module's compiled names include its .ir file"
-      ((p.any (·.rule == .compiledName)) && (missingCompiled p m).isEmpty)
-      s!"the module lacks {missingCompiled p m}"
+      (!plain.isEmpty && missing.isEmpty) s!"the module lacks {missing}"
   | .error e, _ | _, .error e => expect "built reader: the imported twin pair" false e
 ```
 
@@ -2399,7 +2419,7 @@ findings, folded in before the PR opened by the PR owner, with the rebase onto 5
 
 ### Tradeoffs accepted
 
-- We accept a 342-line new gate module in exchange for theorems that state both of gate 1's
+- We accept a 265-line new gate module in exchange for theorems that state both of gate 1's
   closures for every input, where 109f067d's two functions had none.
 - We accept that `plugin_meta_import` guards nothing alone, in exchange for pinning that `meta
   import` stays rejected whichever of its two rules goes.
