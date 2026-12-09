@@ -261,6 +261,11 @@ only some jobs read:
   below the folder (a file of one of those folders' lakefiles, manifests and toolchain pins is
   shared, and so is all of `eval/cheats/`). Only the `eval` lane reads them. A PR that changes only
   these selects `eval`.
+- gate scripts: the `.sh`, `.py` and `.cjs` files directly below `gate/`, and everything below
+  `gate/watch-fixtures/` and `gate/workflow-fixtures/`. The `core`, `gate-tests` and `lean-tests`
+  lanes read them, and no other job. A PR that changes only these selects those lanes. Every other
+  path of `gate/` is shared: the Lean modules, `Main.lean`, the lakefiles, `vendor/` and any folder
+  that is added later.
 
 **Projection.** On a pull request, the first step of `build` and of each lane, `ci-lane.sh
 project <job>`, deletes from the working tree every tracked file of an area that the job does not
