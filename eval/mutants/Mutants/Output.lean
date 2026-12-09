@@ -168,7 +168,6 @@ theorem mem_declLinesFrom {l : Nat × String} : ∀ {k : Nat} {ls : List Line},
 
 inductive Want where
   | negated (n : String)
-  | stated (n : String)
   | holes (defs : List String)
   deriving DecidableEq, Repr
 
@@ -200,12 +199,6 @@ theorem refutationGen_names {impls defs : List String} {ls : List Line} {ts : Li
     subst h
     unfold refutationNames
     split <;> simp [Function.comp_def]
-
-def valuesGen (impls : List String) (ls : List Line) : Except String Gen := do
-  let out ← approvedByValue impls ls
-  return { what := "the values Challenge", text := "\n".intercalate out,
-           wants := ls.filterMap fun | .thm n _ _ => some ("Mitos.Proofs." ++ n, .stated n) | _ => none,
-           imports := impls ++ importNames ls }
 
 inductive OutProblem where
   | missing (name : String)
@@ -301,7 +294,6 @@ def wantTypes (env : Environment) (m : Name) (wants : List (String × Want)) :
   for (n, w) in wants do
     let t ← match w with
       | .negated a => pure ((approvedType env m a).map mkNot)
-      | .stated a => pure (approvedType env m a)
       | .holes defs =>
         try
           let (t, _) ← (holesType defs).toIO { fileName := "<output check>", fileMap := default }
@@ -473,8 +465,5 @@ def modsysKeysWith (sec : Cmd) : Option (List (String × Nat)) :=
 #guard (refutationGen [] probeDefs (misread hiddenVariableSource) ["resolve_total"]).toOption.map
     (·.wants) ==
   some [(holesName, .holes probeDefs), ("Mitos.Refute.resolve_total", .negated "resolve_total")]
-#guard (valuesGen ["Mitos.Impl.Resolve"] (misread hiddenVariableSource)).toOption.map
-    (fun g => (g.wants, g.imports)) ==
-  some ([("Mitos.Proofs.resolve_total", .stated "resolve_total")], ["Mitos.Impl.Resolve", "Mitos.Core.Spec"])
 
 end Mutants.Output

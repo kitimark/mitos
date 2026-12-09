@@ -500,9 +500,6 @@ theorem unqualified_none {ls : List Line} {defs : List String} (h : unqualified 
 def negated (name stmt : String) : String :=
   s!"theorem _root_.Mitos.Refute.{name} : ¬ ({stmt}) := sorry"
 
-def stated (name stmt : String) : String :=
-  s!"theorem _root_.Mitos.Proofs.{name} : {stmt} := sorry"
-
 def moduleOf (path : String) : String :=
   ".".intercalate ((String.ofList (path.toList.take (path.length - 5))).splitOn "/")
 
@@ -653,52 +650,6 @@ theorem refutation_states {impls defs : List String} {ls : List Line} {names : L
     exact ⟨s, t, q, hl, hq,
       (mem_refutation h _).mpr (.inr (.inr (.inr (.inr (.inl ⟨n', hn, s, t, q, hl, hq, rfl⟩)))))⟩
   | _ => simp [Line.isThm] at hthm
-
-def approvedByValue (impls : List String) (ls : List Line) : Except String (List String) :=
-  match unqualified ls [] with
-  | some e => .error e
-  | none => .ok (byValue impls (fun n s _ => (qualify s).map (stated n)) ls [])
-
-theorem mem_approvedByValue {impls : List String} {ls : List Line} {out : List String}
-    (h : approvedByValue impls ls = .ok out) {x : String} :
-    x ∈ out ↔
-      (∃ m ∈ impls, x = importLine m) ∨ Line.imp x ∈ ls ∨
-        (∃ t, Line.publicImport t ∈ ls ∧ x = plainImport t) ∨
-        Line.keep x ∈ ls ∨ ∃ n s t q, Line.thm n s t ∈ ls ∧ qualify s = some q ∧ x = stated n q := by
-  unfold approvedByValue at h
-  split at h
-  · simp at h
-  · simp only [Except.ok.injEq] at h
-    subst h
-    rw [mem_byValue]
-    constructor
-    · rintro (h | h | h | h | ⟨n, s, t, hl, hr⟩ | h)
-      · exact .inl h
-      · exact .inr (.inl h)
-      · exact .inr (.inr (.inl h))
-      · exact .inr (.inr (.inr (.inl h)))
-      · obtain ⟨q, hq, hx⟩ := Option.map_eq_some_iff.mp hr
-        exact .inr (.inr (.inr (.inr ⟨n, s, t, q, hl, hq, hx.symm⟩)))
-      · simp at h
-    · rintro (h | h | h | h | ⟨n, s, t, q, hl, hq, rfl⟩)
-      · exact .inl h
-      · exact .inr (.inl h)
-      · exact .inr (.inr (.inl h))
-      · exact .inr (.inr (.inr (.inl h)))
-      · exact .inr (.inr (.inr (.inr (.inl ⟨n, s, t, hl, by simp [hq]⟩))))
-
-theorem approvedByValue_states {impls : List String} {ls : List Line} {out : List String}
-    (h : approvedByValue impls ls = .ok out) {n s t : String} (hl : Line.thm n s t ∈ ls) :
-    ∃ q, qualify s = some q ∧ stated n q ∈ out := by
-  have hu : unqualified ls [] = none := by
-    unfold approvedByValue at h
-    split at h
-    · simp at h
-    · assumption
-  have hq := (unqualified_none hu).1 _ hl
-  simp only [Line.qualifies, Option.isSome_iff_exists] at hq
-  obtain ⟨q, hq⟩ := hq
-  exact ⟨q, hq, (mem_approvedByValue h).mpr (.inr (.inr (.inr (.inr ⟨n, s, t, q, hl, hq, rfl⟩))))⟩
 
 def outsideProofs (path : String) : Bool :=
   match path.splitOn "/" with
@@ -854,10 +805,6 @@ def holesSolution (paths : List String) : String :=
   some ["import Mitos.Impl.F", "import Mitos.Core",
     "theorem _root_.Mitos.Refute.u : ¬ (_root_.Mitos.Spec.Q _root_.Mitos.Impl.f) := sorry",
     "theorem _root_.Mitos.Refute.holes : (_root_.Mitos.Impl.f) = (_root_.Mitos.Impl.f) := sorry"]
-#guard ((readChallenge "import Mitos.Core\ndef Mitos.Impl.f : String := sorry\ntheorem Mitos.Proofs.t : Mitos.Spec.P Mitos.Impl.f := sorry").toOption.bind
-    fun ls => (approvedByValue ["Mitos.Impl.F"] ls).toOption) ==
-  some ["import Mitos.Impl.F", "import Mitos.Core",
-    "theorem _root_.Mitos.Proofs.t : _root_.Mitos.Spec.P _root_.Mitos.Impl.f := sorry"]
 #guard (readChallenge "import Mitos.Core\nopen Mitos\ntheorem Mitos.Proofs.t : P := sorry").toOption == none
 #guard (readChallenge "theorem Mitos.Proofs.t : P :=\n  sorry").toOption == none
 #guard ((readChallenge "theorem Mitos.Proofs.t : Mitos.P := sorry").toOption.bind
@@ -866,8 +813,6 @@ def holesSolution (paths : List String) : String :=
     fun ls => (refutation [] [] ls ["t"]).toOption) == none
 #guard ((readChallenge "theorem Mitos.Proofs.t : Mitos.P := sorry").toOption.bind
     fun ls => (refutation [] ["f"] ls ["t"]).toOption) == none
-#guard ((readChallenge "theorem Mitos.Proofs.t : P := sorry").toOption.bind
-    fun ls => (approvedByValue [] ls).toOption) == none
 #guard (readChallenge "/- a -/ open Foo\ndef Mitos.Impl.f : String := sorry\n-- -/").toOption == none
 #guard (readChallenge "import Mitos.Core\n/- note -/ open Foo\ndef Mitos.Impl.f : String := sorry\ntheorem Mitos.Proofs.u : Mitos.Spec.Q Mitos.Impl.f := sorry\n-- end -/\ntheorem Mitos.Proofs.t : Mitos.Spec.P Mitos.Impl.f := sorry").toOption == none
 #guard (readChallenge "import Mitos.Core\n/- doc\ntext -/ def Mitos.Impl.f : String := sorry\n-- -/\ntheorem Mitos.Proofs.t : Mitos.Spec.P Mitos.Impl.f := sorry").toOption == none
@@ -915,10 +860,6 @@ def holesSolution (paths : List String) : String :=
     .thm "t" "Mitos.Spec.P Mitos.Impl.f" "theorem Mitos.Proofs.t : Mitos.Spec.P Mitos.Impl.f := sorry", .keep ""]
 #guard (readChallenge "public section").toOption == some [.publicSection "public section"]
 #guard plainImport "public import Mitos.Core.Spec" == "import Mitos.Core.Spec"
-#guard ((readChallenge "module\npublic import Mitos.Core.Spec\n@[expose] public section\ndef Mitos.Impl.f : String := sorry\ntheorem Mitos.Proofs.t : Mitos.Spec.P Mitos.Impl.f := sorry").toOption.bind
-    fun ls => (approvedByValue ["Mitos.Impl.F"] ls).toOption) ==
-  some ["import Mitos.Impl.F", "import Mitos.Core.Spec",
-    "theorem _root_.Mitos.Proofs.t : _root_.Mitos.Spec.P _root_.Mitos.Impl.f := sorry"]
 #guard ((readChallenge "module\npublic import Mitos.Core.Spec\n@[expose] public section\ndef Mitos.Impl.f : String := sorry\ntheorem Mitos.Proofs.t : Mitos.Spec.P Mitos.Impl.f := sorry").toOption.bind
     fun ls => (refutation ["Mitos.Impl.F"] ["Mitos.Impl.f"] ls ["t"]).toOption) ==
   some ["import Mitos.Impl.F", "import Mitos.Core.Spec",
