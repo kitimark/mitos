@@ -1,0 +1,11 @@
+package escape
+
+import "os"
+
+func read() []string {
+	return []string{
+		os.Getenv("ESCAPED_\x41"),
+		os.Getenv("UNICODE_\u0042"),
+		os.Getenv("PLAIN_KEY"),
+	}
+}

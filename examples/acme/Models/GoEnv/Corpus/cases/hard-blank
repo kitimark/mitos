@@ -1,0 +1,7 @@
+package blank
+
+import _ "os"
+
+func read() string {
+	return os.Getenv("BLANK_IS_NOT_A_NAME")
+}

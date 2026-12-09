@@ -1,0 +1,10 @@
+package raw
+
+import "os"
+
+func read() []string {
+	return []string{
+		os.Getenv(`RAW_KEY`),
+		os.Getenv(`BACK\SLASH`),
+	}
+}
