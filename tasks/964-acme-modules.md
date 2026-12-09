@@ -2500,7 +2500,10 @@ and the Built and BuiltScan patches, and build the gate (D1); then run the two s
 
 ## Build notes
 
-Built on b00f542f by the PR owner of #964. The owner merged this design as written (#992), so
+Built on b00f542f by the PR owner of #964, then rebased on c4a20b26, where 962-A (#1004) had made
+`ImportsCli`, `Suite.LintAllowlist` and `Suite.LintRatchet` modules. The rebase had no conflict,
+and the gate build and the stand-in runs of D1, D3, D6 and D8 gave the same results at the rebased
+head. The owner merged this design as written (#992), so
 owner decisions 1 to 5 are taken by that merge; the PR needs `spec-approved` and the owner's merge
 (owner decision 4).
 
