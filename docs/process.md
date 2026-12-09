@@ -153,6 +153,10 @@ This is the check matrix. Before pushing, run every row that your change can aff
 repository root. CI runs every row on each PR except those marked local only, and `gate` fails
 unless all of them pass; only the scorecard's numbers and an explained diff mismatch never fail it.
 
+A local or agent build may use Lake's cache for speed. CI and the nightly run every Lake job with
+`LAKE_NO_CACHE=1`, and `gate/lake-no-cache-check.py` checks that, so a pass that depends on the cache is
+never merge evidence. Confirm cache-sensitive results (trust, cheats, sandbox) in CI.
+
 | Command | Checks | Run it on | A failure prints |
 |---|---|---|---|
 | `lake build` | the gate and the core spec compile | any Lean change | Lean's `error: <file>:<line>:<col>: …` lines, then `error: build failed` |
