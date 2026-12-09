@@ -158,6 +158,11 @@ def jobs : List (String × String) :=
 def buildStep : String :=
   "      - name: Build the gate once, and pack the tree\n        run: .github/scripts/ci-lane.sh build\n"
 
+/-- The step before the build step, which runs `ci-lane.sh` too and so is a Lake step. -/
+def selectStep : String :=
+  "      - name: Choose the lanes by main's table, before any code of the pull request runs\n" ++
+  "        id: select\n        run: .github/scripts/ci-lane.sh select\n"
+
 def runLine : String := "        run: .github/scripts/ci-lane.sh build\n"
 
 /-- Commands that replace the build step's, and whether the unset check must flag them. -/
@@ -208,17 +213,17 @@ def run (ctx : Context) : CheckM Unit := do
     mutate root tmp live "step-override" "ci.yml"
       (pure' fun s => replaceOnce s buildStep ("      - name: Build the gate once, and pack the tree\n" ++
         "        env:\n          LAKE_NO_CACHE: '0'\n" ++ runLine))
-      (.lines ["ci.yml/build/steps[2]: LAKE_NO_CACHE is '0', want '1'"])
+      (.lines ["ci.yml/build/steps[3]: LAKE_NO_CACHE is '0', want '1'"])
     for (name, command, flagged) in runCases do
       let run := if command.contains '\n' then "|\n" ++ String.join ((command.splitOn "\n").map (s!"          {·}\n"))
         else command ++ "\n"
       mutate root tmp live name "ci.yml" (pure' fun s => replaceOnce s runLine s!"        run: {run}")
-        (if flagged then .lines ["ci.yml/build/steps[2]: run script overrides or unsets LAKE_NO_CACHE"] else .ok)
+        (if flagged then .lines ["ci.yml/build/steps[3]: run script overrides or unsets LAKE_NO_CACHE"] else .ok)
     for (name, step) in githubEnvCases do
       mutate root tmp live name "ci.yml"
         (pure' fun s => replaceOnce s "      - name: Build the gate once, and pack the tree\n"
           (s!"      - name: Override cache via GITHUB_ENV\n{step}      - name: Build the gate once, and pack the tree\n"))
-        (.lines ["ci.yml/build/steps[2]: run script writes GITHUB_ENV in a Lake job"])
+        (.lines ["ci.yml/build/steps[3]: run script writes GITHUB_ENV in a Lake job"])
     -- a write to `GITHUB_ENV` in a job that runs no Lake is accepted
     let cancel := "      - name: Cancel this branch's superseded runs, or only this run when the PR is closed\n"
     caseOf root tmp "github-env-non-lake-job"
@@ -282,11 +287,16 @@ def run (ctx : Context) : CheckM Unit := do
       mutate root tmp live name "extra.yml" (pure' fun _ => text) (.lines [want])
     -- new: the step's `env` beats its job's, which beats the workflow's, and a value is the text `1`
     let rootEnv (s : String) := replaceOnce s "\njobs:\n" "\nenv:\n  LAKE_NO_CACHE: '1'\njobs:\n"
-    let stepEnv (s : String) := replaceOnce s buildStep ("      - name: Build the gate once, and pack the tree\n" ++
-      "        env:\n          LAKE_NO_CACHE: '1'\n" ++ runLine)
+    let stepEnv (s : String) :=
+      replaceOnce (replaceOnce s buildStep ("      - name: Build the gate once, and pack the tree\n" ++
+        "        env:\n          LAKE_NO_CACHE: '1'\n" ++ runLine)) selectStep
+        ("      - name: Choose the lanes by main's table, before any code of the pull request runs\n" ++
+          "        id: select\n        env:\n          LAKE_NO_CACHE: '1'\n" ++
+          "        run: .github/scripts/ci-lane.sh select\n")
     mutate root tmp live "step-env-beats-job" "ci.yml" (fun s => do pure (stepEnv (← setEnv "build" "'0'" s))) .ok
     mutate root tmp live "job-env-beats-root" "ci.yml" (fun s => do pure (rootEnv (← setEnv "build" "'0'" s)))
-      (.lines ["ci.yml/build/steps[2]: LAKE_NO_CACHE is '0', want '1'"])
+      (.lines ["ci.yml/build/steps[2]: LAKE_NO_CACHE is '0', want '1'",
+        "ci.yml/build/steps[3]: LAKE_NO_CACHE is '0', want '1'"])
     mutate root tmp live "root-env-reaches-the-step" "ci.yml" (fun s => do pure (rootEnv (← dropEnv "build" s))) .ok
     mutate root tmp live "plain-one" "ci.yml" (setEnv "rules" "1") .ok
     mutate root tmp live "empty-mapping-value" "ci.yml" (setEnv "rules" "{}")
