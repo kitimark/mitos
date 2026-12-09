@@ -198,15 +198,21 @@ non-module file. The build-time audits that walk the environment (`gate/MitosGat
 the audits would see only what their imports export, and the fixtures keep the lock's cases on
 non-module files.
 
-`core/lakefile.toml` and `run/lakefile.toml` set `requiresModuleSystem = true`. All files of `run/`
-are modules, so its build logs no warning. Lake warns at each non-module file that imports a core
-module: in `eval/diff`, `eval/score`, `eval/mutants`, `examples/acme` and the workspaces of the
-mutants' judged runs. No package sets `allowNonModules` to hide the warning, and the schema of
-`.github/scripts/run-boundary.sh` bars it, and any value of `requiresModuleSystem` but `true`, from
-`run/lakefile.toml`. In a module, a `main` without `public` is private, and the linker then takes
-another `main` from the toolchain's libraries, which behaves as `lean4export` and exits 0. So
-after the build, the same script reads the compiled C of each `lean_exe` root in `run/` and fails
-unless it defines `_lean_main`.
+`core/lakefile.toml`, `run/lakefile.toml` and `eval/mutants/lakefile.toml` set
+`requiresModuleSystem = true`. All Lean files of `run/`, and the `Mutants` library and
+`Main.lean` of `eval/mutants/`, are modules. The `Refute.lean` files under
+`eval/mutants/cases/` are not: each is a case's own text, with plain imports and no module
+word, and the runner writes it as a module. Every other Lean file the runner writes into a
+workspace is a module too: the generated Challenges and solutions, and the probes it builds. So
+none of these builds logs a warning. Lake warns at each non-module file that imports a core
+module: in `eval/diff`, `eval/score` and `examples/acme`. No package sets `allowNonModules` to
+hide the warning, and the schema of `.github/scripts/run-boundary.sh` bars it, and any value of
+`requiresModuleSystem` but `true`, from `run/lakefile.toml`. In a module, a `main` without
+`public` is private, and the linker then takes another `main` from the toolchain's libraries,
+which behaves as `lean4export` and exits 0. So after the build, the same script reads the
+compiled C of each `lean_exe` root in `run/` and fails unless it defines `_lean_main`, and
+`eval/mutants/Main.lean` ends with a `run_cmd` that fails its build unless it declares a public
+`main`.
 [Milestone 15](https://github.com/kitimark/mitos/milestone/15) tracks each other package until it
 sets `requiresModuleSystem = true` too.
 

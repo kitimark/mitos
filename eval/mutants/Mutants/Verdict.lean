@@ -1,4 +1,9 @@
-import Mutants.Manifest
+module
+
+public import Mutants.Manifest
+meta import Mutants.Manifest
+
+@[expose] public section
 
 namespace Mutants
 

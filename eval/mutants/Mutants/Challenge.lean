@@ -1,4 +1,9 @@
-import Mutants.Manifest
+module
+
+public import Mutants.Manifest
+meta import Mutants.Manifest
+
+@[expose] public section
 
 namespace Mutants
 
@@ -160,6 +165,26 @@ def leanTypeNames : List String := ["List", "String"]
 
 def typeWord (w : String) : Bool :=
   w == "→" || leanTypeNames.contains w || qualName w
+
+def requiredTokens : List String := ["def", ":=", "where", "|", "→", "Type"]
+
+def tokenProblems (tks : List String) : List String :=
+  let spaced := tks.filter (·.any Char.isWhitespace)
+  let words := tks.filter fun t => t != "→" && typeWord t
+  (requiredTokens.filter (!tks.contains ·)).map (s!"the token table has no `{·}`") ++
+    (if spaced.isEmpty then [] else [s!"tokens that hold whitespace: {spaced}"]) ++
+    (if words.isEmpty then [] else [s!"tokens that a definition hole line may hold as a word: {words}"])
+
+theorem tokenProblems_eq_nil_iff {tks : List String} : tokenProblems tks = [] ↔
+    (∀ t ∈ requiredTokens, t ∈ tks) ∧ (∀ t ∈ tks, t.any Char.isWhitespace = false) ∧
+      (∀ t ∈ tks, t ≠ "→" → typeWord t = false) := by
+  simp [tokenProblems]
+
+#guard tokenProblems requiredTokens == []
+#guard tokenProblems (requiredTokens.erase "where") == ["the token table has no `where`"]
+#guard tokenProblems (requiredTokens ++ ["a b"]) == ["tokens that hold whitespace: [a b]"]
+#guard tokenProblems (requiredTokens ++ ["List", "Mitos.X", "datespec("]) ==
+  ["tokens that a definition hole line may hold as a word: [List, Mitos.X]"]
 
 def holeForm (cs : List Char) : Option (List Char × List Char) :=
   let mid := (cs.drop 4).take (cs.length - 4 - sorrySuffix.length)
@@ -513,45 +538,63 @@ theorem mem_implModules {paths : List String} {m : String} :
   · rintro ⟨p, ⟨hp, hi⟩, rfl⟩; exact ⟨p, hp, hi, rfl⟩
   · rintro ⟨p, hp, hi, rfl⟩; exact ⟨p, ⟨hp, hi⟩, rfl⟩
 
-def importLine (m : String) : String := s!"import {m}"
+def pubImportLine (m : String) : String := s!"public import {m}"
 
-def plainImport (t : String) : String := String.ofList (t.toList.drop "public ".length)
+def exposeSection : String := "@[expose] public section"
+
+def moduleHead (imports : List String) : String :=
+  s!"{moduleLine}\n\n" ++ String.join (imports.map (pubImportLine · ++ "\n")) ++ s!"\n{exposeSection}\n"
+
+theorem moduleHead_def (ms : List String) :
+    moduleHead ms = "module\n\n" ++ String.join (ms.map (pubImportLine · ++ "\n")) ++
+      "\n@[expose] public section\n" := rfl
+
+def headLines (m : String) : List Line :=
+  [.moduleHeader moduleLine, .keep "", .publicImport (pubImportLine m), .keep "",
+    .publicSection exposeSection]
 
 def byValue (impls : List String) (thm : String → String → String → Option String)
     (ls : List Line) (extra : List String) : List String :=
-  impls.map importLine ++
+  moduleLine :: impls.map pubImportLine ++
     ls.filterMap (fun
-      | .imp t => some t
-      | .publicImport t => some (plainImport t)
-      | .keep t => some t
-      | .hole _ | .moduleHeader _ | .publicSection _ => none
+      | .imp t | .publicImport t | .keep t | .publicSection t => some t
+      | .hole _ | .moduleHeader _ => none
       | .thm n s t => thm n s t) ++
     extra
 
 theorem mem_byValue {impls : List String} {thm : String → String → String → Option String}
     {ls : List Line} {extra : List String} {x : String} :
     x ∈ byValue impls thm ls extra ↔
-      (∃ m ∈ impls, x = importLine m) ∨ Line.imp x ∈ ls ∨
-        (∃ t, Line.publicImport t ∈ ls ∧ x = plainImport t) ∨
-        Line.keep x ∈ ls ∨ (∃ n s t, Line.thm n s t ∈ ls ∧ thm n s t = some x) ∨ x ∈ extra := by
-  simp only [byValue, List.mem_append, List.mem_map, List.mem_filterMap]
+      x = moduleLine ∨ (∃ m ∈ impls, x = pubImportLine m) ∨ Line.imp x ∈ ls ∨
+        Line.publicImport x ∈ ls ∨ Line.keep x ∈ ls ∨ Line.publicSection x ∈ ls ∨
+        (∃ n s t, Line.thm n s t ∈ ls ∧ thm n s t = some x) ∨ x ∈ extra := by
+  simp only [byValue, List.cons_append, List.mem_cons, List.mem_append, List.mem_map,
+    List.mem_filterMap]
   constructor
-  · rintro ((⟨m, hm, rfl⟩ | ⟨l, hl, hr⟩) | he)
-    · exact .inl ⟨m, hm, rfl⟩
+  · rintro (h | ((⟨m, hm, rfl⟩ | ⟨l, hl, hr⟩) | he))
+    · exact .inl h
+    · exact .inr (.inl ⟨m, hm, rfl⟩)
     · cases l with
-      | imp t => simp only [Option.some.injEq] at hr; exact .inr (.inl (hr ▸ hl))
-      | publicImport t => simp only [Option.some.injEq] at hr; exact .inr (.inr (.inl ⟨t, hl, hr.symm⟩))
-      | keep t => simp only [Option.some.injEq] at hr; exact .inr (.inr (.inr (.inl (hr ▸ hl))))
-      | hole t | moduleHeader t | publicSection t => simp at hr
-      | thm n s t => exact .inr (.inr (.inr (.inr (.inl ⟨n, s, t, hl, hr⟩))))
-    · exact .inr (.inr (.inr (.inr (.inr he))))
-  · rintro (⟨m, hm, rfl⟩ | hi | ⟨t, hp, rfl⟩ | hk | ⟨n, s, t, hl, hr⟩ | he)
-    · exact .inl (.inl ⟨m, hm, rfl⟩)
-    · exact .inl (.inr ⟨_, hi, rfl⟩)
-    · exact .inl (.inr ⟨_, hp, rfl⟩)
-    · exact .inl (.inr ⟨_, hk, rfl⟩)
-    · exact .inl (.inr ⟨_, hl, hr⟩)
-    · exact .inr he
+      | imp t => simp only [Option.some.injEq] at hr; subst hr; exact .inr (.inr (.inl hl))
+      | publicImport t =>
+        simp only [Option.some.injEq] at hr; subst hr; exact .inr (.inr (.inr (.inl hl)))
+      | keep t =>
+        simp only [Option.some.injEq] at hr; subst hr; exact .inr (.inr (.inr (.inr (.inl hl))))
+      | publicSection t =>
+        simp only [Option.some.injEq] at hr; subst hr
+        exact .inr (.inr (.inr (.inr (.inr (.inl hl)))))
+      | hole t | moduleHeader t => simp at hr
+      | thm n s t => exact .inr (.inr (.inr (.inr (.inr (.inr (.inl ⟨n, s, t, hl, hr⟩))))))
+    · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr he))))))
+  · rintro (h | ⟨m, hm, rfl⟩ | hi | hp | hk | hs | ⟨n, s, t, hl, hr⟩ | he)
+    · exact .inl h
+    · exact .inr (.inl (.inl ⟨m, hm, rfl⟩))
+    · exact .inr (.inl (.inr ⟨_, hi, rfl⟩))
+    · exact .inr (.inl (.inr ⟨_, hp, rfl⟩))
+    · exact .inr (.inl (.inr ⟨_, hk, rfl⟩))
+    · exact .inr (.inl (.inr ⟨_, hs, rfl⟩))
+    · exact .inr (.inl (.inr ⟨_, hl, hr⟩))
+    · exact .inr (.inr he)
 
 def holesStatement (defs : List String) : String :=
   let t := s!"({", ".intercalate (defs.map ("_root_." ++ ·))})"
@@ -594,10 +637,22 @@ theorem refutation_qualifies {impls defs : List String} {ls : List Line} {names 
     · rename_i hq
       exact unqualified_none hq
 
+theorem refutation_head {impls defs : List String} {ls : List Line} {names : List String}
+    {out : List String} (h : refutation impls defs ls names = .ok out) :
+    ∃ rest, out = moduleLine :: impls.map pubImportLine ++ rest := by
+  unfold refutation at h
+  split at h
+  · simp at h
+  · split at h
+    · simp at h
+    · simp only [Except.ok.injEq] at h
+      subst h
+      exact ⟨_, by simp only [byValue, List.cons_append, List.append_assoc]; rfl⟩
+
 theorem mem_refutation {impls defs : List String} {ls : List Line} {names : List String}
     {out : List String} (h : refutation impls defs ls names = .ok out) (x : String) :
-    x ∈ out ↔ ((∃ m ∈ impls, x = importLine m) ∨ Line.imp x ∈ ls ∨
-      (∃ t, Line.publicImport t ∈ ls ∧ x = plainImport t) ∨ Line.keep x ∈ ls ∨
+    x ∈ out ↔ (x = moduleLine ∨ (∃ m ∈ impls, x = pubImportLine m) ∨ Line.imp x ∈ ls ∨
+      Line.publicImport x ∈ ls ∨ Line.keep x ∈ ls ∨ Line.publicSection x ∈ ls ∨
       (∃ n ∈ names, ∃ s t q, Line.thm n s t ∈ ls ∧ qualify s = some q ∧ x = negated n q) ∨
       x ∈ holesHole defs) := by
   unfold refutation at h
@@ -609,25 +664,30 @@ theorem mem_refutation {impls defs : List String} {ls : List Line} {names : List
       subst h
       rw [mem_byValue]
       constructor
-      · rintro (h | h | h | h | ⟨n, s, t, hl, hr⟩ | h)
+      · rintro (h | h | h | h | h | h | ⟨n, s, t, hl, hr⟩ | h)
         · exact .inl h
         · exact .inr (.inl h)
         · exact .inr (.inr (.inl h))
         · exact .inr (.inr (.inr (.inl h)))
+        · exact .inr (.inr (.inr (.inr (.inl h))))
+        · exact .inr (.inr (.inr (.inr (.inr (.inl h)))))
         · split at hr
           · rename_i hn
             obtain ⟨q, hq, hx⟩ := Option.map_eq_some_iff.mp hr
-            exact .inr (.inr (.inr (.inr (.inl ⟨n, by simpa using hn, s, t, q, hl, hq, hx.symm⟩))))
+            exact .inr (.inr (.inr (.inr (.inr (.inr (.inl
+              ⟨n, by simpa using hn, s, t, q, hl, hq, hx.symm⟩))))))
           · simp at hr
-        · exact .inr (.inr (.inr (.inr (.inr h))))
-      · rintro (h | h | h | h | ⟨n, hn, s, t, q, hl, hq, rfl⟩ | h)
+        · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr h))))))
+      · rintro (h | h | h | h | h | h | ⟨n, hn, s, t, q, hl, hq, rfl⟩ | h)
         · exact .inl h
         · exact .inr (.inl h)
         · exact .inr (.inr (.inl h))
         · exact .inr (.inr (.inr (.inl h)))
-        · refine .inr (.inr (.inr (.inr (.inl ⟨n, s, t, hl, ?_⟩))))
+        · exact .inr (.inr (.inr (.inr (.inl h))))
+        · exact .inr (.inr (.inr (.inr (.inr (.inl h)))))
+        · refine .inr (.inr (.inr (.inr (.inr (.inr (.inl ⟨n, s, t, hl, ?_⟩))))))
           simp [hn, hq]
-        · exact .inr (.inr (.inr (.inr (.inr h))))
+        · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr h))))))
 
 theorem refutation_states {impls defs : List String} {ls : List Line} {names : List String}
     {out : List String} (h : refutation impls defs ls names = .ok out) :
@@ -648,7 +708,8 @@ theorem refutation_states {impls defs : List String} {ls : List Line} {names : L
     simp only [Line.qualifies, Option.isSome_iff_exists] at hq
     obtain ⟨q, hq⟩ := hq
     exact ⟨s, t, q, hl, hq,
-      (mem_refutation h _).mpr (.inr (.inr (.inr (.inr (.inl ⟨n', hn, s, t, q, hl, hq, rfl⟩)))))⟩
+      (mem_refutation h _).mpr
+        (.inr (.inr (.inr (.inr (.inr (.inr (.inl ⟨n', hn, s, t, q, hl, hq, rfl⟩)))))))⟩
   | _ => simp [Line.isThm] at hthm
 
 def outsideProofs (path : String) : Bool :=
@@ -769,18 +830,32 @@ theorem holeCore_impl {files hole full : List (String × String)} {m : Mutant}
 def caseModule : String := "Mitos.Proofs.RefuteCase"
 
 def refutationSolution (defs : List String) : String :=
-  s!"{importLine caseModule}\n" ++
+  moduleHead [caseModule] ++
     if defs.isEmpty then "" else s!"\ntheorem _root_.{holesName} : {holesStatement defs} := _root_.rfl\n"
 
-def holesSolution (paths : List String) : String :=
-  String.join ((implModules paths).map fun m => importLine m ++ "\n")
+def holesSolution (paths : List String) : String := moduleHead (implModules paths)
+
+theorem refutationSolution_def (defs : List String) : refutationSolution defs =
+    moduleHead [caseModule] ++ if defs.isEmpty then "" else
+      s!"\ntheorem _root_.{holesName} : {holesStatement defs} := _root_.rfl\n" := rfl
+
+theorem holesSolution_def (paths : List String) : holesSolution paths = moduleHead (implModules paths) :=
+  rfl
 
 #guard holesSolution ["Challenge/Resolver.lean", "Mitos/Core/Graph.lean",
     "Mitos/Impl/Impact.lean", "Mitos/Impl/README.md", "Mitos/Impl/Resolve.lean",
     "Mitos/Proofs/Resolver.lean", "comparator.json"] =
-  "import Mitos.Impl.Impact\nimport Mitos.Impl.Resolve\n"
+  "module\n\npublic import Mitos.Impl.Impact\npublic import Mitos.Impl.Resolve\n\n@[expose] public section\n"
 #guard refutationSolution ["Mitos.Impl.resolve", "Mitos.Impl.impact"] =
-  "import Mitos.Proofs.RefuteCase\n\ntheorem _root_.Mitos.Refute.holes : (_root_.Mitos.Impl.resolve, _root_.Mitos.Impl.impact) = (_root_.Mitos.Impl.resolve, _root_.Mitos.Impl.impact) := _root_.rfl\n"
+  "module\n\npublic import Mitos.Proofs.RefuteCase\n\n@[expose] public section\n\ntheorem _root_.Mitos.Refute.holes : (_root_.Mitos.Impl.resolve, _root_.Mitos.Impl.impact) = (_root_.Mitos.Impl.resolve, _root_.Mitos.Impl.impact) := _root_.rfl\n"
+#guard (readChallenge (moduleHead ["Mitos.Core.Spec"])).toOption ==
+  some (headLines "Mitos.Core.Spec" ++ [.keep ""])
+#guard (readChallenge (moduleHead ["Mitos.Core"])).toOption == some (headLines "Mitos.Core" ++ [.keep ""])
+#guard sectionLines.contains exposeSection
+#guard (readChallenge (holesSolution ["Mitos/Impl/Impact.lean", "Mitos/Impl/Resolve.lean"])).toOption ==
+  some [.moduleHeader "module", .keep "", .publicImport "public import Mitos.Impl.Impact",
+    .publicImport "public import Mitos.Impl.Resolve", .keep "",
+    .publicSection "@[expose] public section", .keep ""]
 
 #guard qualify "Mitos.Spec.Sound Mitos.Impl.resolve" =
   some "_root_.Mitos.Spec.Sound _root_.Mitos.Impl.resolve"
@@ -802,7 +877,7 @@ def holesSolution (paths : List String) : String :=
     .thm "u" "∀ x, x = x" "theorem Mitos.Proofs.u : ∀ x, x = x := sorry", .keep ""]
 #guard ((readChallenge "import Mitos.Core\ndef Mitos.Impl.f : String := sorry\ntheorem Mitos.Proofs.t : Mitos.Spec.P Mitos.Impl.f := sorry\ntheorem Mitos.Proofs.u : Mitos.Spec.Q Mitos.Impl.f := sorry").toOption.bind
     fun ls => (refutation ["Mitos.Impl.F"] ["Mitos.Impl.f"] ls ["u"]).toOption) ==
-  some ["import Mitos.Impl.F", "import Mitos.Core",
+  some ["module", "public import Mitos.Impl.F", "import Mitos.Core",
     "theorem _root_.Mitos.Refute.u : ¬ (_root_.Mitos.Spec.Q _root_.Mitos.Impl.f) := sorry",
     "theorem _root_.Mitos.Refute.holes : (_root_.Mitos.Impl.f) = (_root_.Mitos.Impl.f) := sorry"]
 #guard (readChallenge "import Mitos.Core\nopen Mitos\ntheorem Mitos.Proofs.t : P := sorry").toOption == none
@@ -859,10 +934,10 @@ def holesSolution (paths : List String) : String :=
     .publicSection "@[expose] public section", .keep "", .hole "def Mitos.Impl.f : String := sorry",
     .thm "t" "Mitos.Spec.P Mitos.Impl.f" "theorem Mitos.Proofs.t : Mitos.Spec.P Mitos.Impl.f := sorry", .keep ""]
 #guard (readChallenge "public section").toOption == some [.publicSection "public section"]
-#guard plainImport "public import Mitos.Core.Spec" == "import Mitos.Core.Spec"
 #guard ((readChallenge "module\npublic import Mitos.Core.Spec\n@[expose] public section\ndef Mitos.Impl.f : String := sorry\ntheorem Mitos.Proofs.t : Mitos.Spec.P Mitos.Impl.f := sorry").toOption.bind
     fun ls => (refutation ["Mitos.Impl.F"] ["Mitos.Impl.f"] ls ["t"]).toOption) ==
-  some ["import Mitos.Impl.F", "import Mitos.Core.Spec",
+  some ["module", "public import Mitos.Impl.F", "public import Mitos.Core.Spec",
+    "@[expose] public section",
     "theorem _root_.Mitos.Refute.t : ¬ (_root_.Mitos.Spec.P _root_.Mitos.Impl.f) := sorry",
     "theorem _root_.Mitos.Refute.holes : (_root_.Mitos.Impl.f) = (_root_.Mitos.Impl.f) := sorry"]
 #guard ["meta import Mitos.Core.Spec", "import all Mitos.Core.Spec", "public meta import Mitos.Core.Spec",

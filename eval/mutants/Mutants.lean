@@ -1,11 +1,14 @@
-import Mutants.Edit
-import Mutants.Manifest
-import Mutants.Challenge
-import Mutants.CommentProbe
-import Mutants.CrossCheck
-import Mutants.Output
-import Mutants.Verdict
-import Mutants.Implied
-import Mutants.Lint
-import Mutants.Resolution
-import Mutants.Tokens
+module
+
+public import Mutants.Edit
+public import Mutants.Manifest
+public import Mutants.Challenge
+public import Mutants.CommentProbe
+public import Mutants.CrossCheck
+public import Mutants.Output
+public import Mutants.Verdict
+public import Mutants.Implied
+public import Mutants.Lint
+public import Mutants.CaseModule
+public import Mutants.Resolution
+public import Mutants.Tokens

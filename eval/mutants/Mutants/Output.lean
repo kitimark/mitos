@@ -1,6 +1,11 @@
-import Lean.Meta.AppBuilder
-import MitosGate.Lint
-import Mutants.CrossCheck
+module
+
+public import Lean.Meta.AppBuilder
+public import MitosGate.Lint
+public import Mutants.CrossCheck
+meta import Mutants.CrossCheck
+
+@[expose] public section
 
 namespace Mutants.Output
 
@@ -307,6 +312,8 @@ def wantTypes (env : Environment) (m : Name) (wants : List (String × Want)) :
 
 def readParse (env : Environment) (src : String) :
     IO (Except String (List (Nat × String) × List String × List Cmd)) := do
+  if let p :: ps := tokenProblems (Parser.getTokenTable env).values.toList then
+    return .error s!"its token table breaks the line reader's assumptions: {"; ".intercalate (p :: ps)}"
   match ← MitosGate.Lint.parse env src with
   | .error v => return .error s!"line {v.line}, column {v.col}: {v.msg}"
   | .ok (fm, header, cmds) =>
@@ -364,11 +371,15 @@ def impactHole : String := "def Mitos.Impl.impact : List Mitos.Edge → String �
 def totalLine : String :=
   "theorem Mitos.Proofs.resolve_total : Mitos.Spec.Total Mitos.Impl.resolve := sorry"
 
-def hiddenVariableSource : String :=
-  s!"import Mitos.Core.Spec\n\n{resolveHole}\n{variableLine}\n{impactHole}\n{totalLine}\n"
+def hiddenVariableText : ProbeText :=
+  ⟨"Mitos.Core.Spec", s!"\n{resolveHole}\n{variableLine}\n{impactHole}\n{totalLine}\n"⟩
 
-def trailingSource (code : String) : String :=
-  s!"import Mitos.Core.Spec\n\n{resolveHole}\n{impactHole}\n{totalLine}\n{code}\n"
+def trailingText (code : String) : ProbeText :=
+  ⟨"Mitos.Core.Spec", s!"\n{resolveHole}\n{impactHole}\n{totalLine}\n{code}\n"⟩
+
+def hiddenVariableSource : String := hiddenVariableText.plain
+
+def trailingSource (code : String) : String := (trailingText code).plain
 
 def probeDefs : List String := ["Mitos.Impl.resolve", "Mitos.Impl.impact"]
 
@@ -403,20 +414,29 @@ def parseProbes : List ParseProbe := [
 
 structure OutProbe where
   path   : String
-  source : String
+  text   : ProbeText
   breaks : List String
   expect : List (String × String)
 
-def OutProbe.lines (p : OutProbe) : List Line := misread p.source
+def OutProbe.source (p : OutProbe) : String := p.text.asModule
+
+def OutProbe.lines (p : OutProbe) : List Line := p.text.moduleLines
 
 def outProbes : List OutProbe := [
-  { path := "Challenge/OutputProbeB1.lean", source := hiddenVariableSource, breaks := ["resolve_total"],
+  { path := "Challenge/OutputProbeB1.lean", text := hiddenVariableText, breaks := ["resolve_total"],
     expect := [("differs", "Mitos.Refute.resolve_total")] },
-  { path := "Challenge/OutputProbeExit.lean", source := trailingSource "#exit",
+  { path := "Challenge/OutputProbeExit.lean", text := trailingText "#exit",
     breaks := ["resolve_total"], expect := [("missing", holesName)] }]
 
 #guard parseProbes.all fun p => (readChallenge p.source).toOption != some p.lines
 #guard outProbes.all fun p => (readChallenge p.source).toOption != some p.lines
+#guard outProbes.all fun p => (p.source.splitOn "\n").length == p.lines.length
+#guard hiddenVariableSource ==
+  s!"import Mitos.Core.Spec\n\n{resolveHole}\n{variableLine}\n{impactHole}\n{totalLine}\n"
+#guard trailingSource "#exit" ==
+  s!"import Mitos.Core.Spec\n\n{resolveHole}\n{impactHole}\n{totalLine}\n#exit\n"
+#guard decoySource == s!"import Mitos.Core.Spec\n\n{resolveHole}\n/-\n{decoyLine}\n-/\n"
+#guard reverseSource == s!"import Mitos.Core.Spec\n\n{resolveHole}\n/-\n{extraHole}\n-/\n"
 #guard (misread hiddenVariableSource)[3]? == some (.keep variableLine)
 #guard declLines (misread hiddenVariableSource) == [(3, resolveHole), (5, impactHole), (6, totalLine)]
 

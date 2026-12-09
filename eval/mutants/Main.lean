@@ -1,5 +1,9 @@
-import Lean.Data.Json
-import Mutants
+module
+
+public import Lean.Data.Json
+public import Mutants
+
+@[expose] public section
 
 open Mutants Lean
 
@@ -354,7 +358,8 @@ structure Prepared where
   refutation : Option (List (String × String))
 
 def lintCase (env : Environment) (m : Mutant) (approved files : List (String × String))
-    (refute : Option String) (defs : List String) : ExceptT String IO (List String) := do
+    (refute : Option String) (defs : List String) :
+    ExceptT String IO (List String × Option CaseModule) := do
   let mut found := #[]
   for e in m.edits do
     for w in Lint.replaceProblems e.replace do
@@ -365,10 +370,12 @@ def lintCase (env : Environment) (m : Mutant) (approved files : List (String × 
     let some orig := approved.lookup p | throw s!"{p}: no such file in core/"
     let allowed := Lint.Allowed.ofApproved (← Lint.read env orig)
     found := found ++ (← Lint.check env k allowed s!"core/{p} (edited)" txt)
-  if let some src := refute then
-    found := found ++ (← Lint.check env (.refute (defs.map (·.splitOn "."))) .noModuleWords
-      "Refute.lean" src)
-  return found.toList
+  match refute with
+  | none => return (found.toList, none)
+  | some src =>
+    match ← CaseModule.check env defs src with
+    | .ok c => return (found.toList, some c)
+    | .error ps => return (found.toList ++ ps, none)
 
 def prepare (env : Environment) (a : Approved) (casesDir : System.FilePath) (name : String) :
     ExceptT String IO Prepared := do
@@ -391,7 +398,7 @@ def prepare (env : Environment) (a : Approved) (casesDir : System.FilePath) (nam
   let refuteSrc ← match m.expect with
     | .breaks _ => some <$> IO.FS.readFile (dir / "Refute.lean")
     | .survives _ => pure none
-  let lint ← lintCase env m a.files files refuteSrc a.defs
+  let (lint, case?) ← lintCase env m a.files files refuteSrc a.defs
   let core ← match holeCore a.files m with
     | .ok fs => pure fs
     | .error e => throw e
@@ -407,11 +414,10 @@ def prepare (env : Environment) (a : Approved) (casesDir : System.FilePath) (nam
   | .survives _ => return { mutant := m, lint, holes, approved := files, refutation := none }
   | .breaks ts =>
     let chal ← checked (Output.refutationGen a.impls a.defs a.challenge ts)
-    let extra := [("Challenge/Mutant.lean", chal),
-      ("Mitos/Proofs/RefuteCase.lean", refuteSrc.getD ""),
-      ("Mitos/Proofs/Refute.lean", refutationSolution a.defs),
-      ("mutant.json", refutationConfig a ts)]
-    return { mutant := m, lint, holes, approved := files, refutation := some extra }
+    let refutation := case?.map fun c =>
+      [("Challenge/Mutant.lean", chal), ("Mitos/Proofs/RefuteCase.lean", c.text),
+        ("Mitos/Proofs/Refute.lean", refutationSolution a.defs), ("mutant.json", refutationConfig a ts)]
+    return { mutant := m, lint, holes, approved := files, refutation }
 
 def caseLogs (logDir : System.FilePath) (name : String) : List System.FilePath :=
   ["refutation", "approved", "holes"].map fun s => logDir / s!"{name}.{s}.log"
@@ -789,3 +795,8 @@ def main (args : List String) : IO UInt32 := do
   else
     IO.println s!"\nmutants: FAILURES (logs in .lake/mutants/) ({total}s)"
     return 1
+
+open Lean Elab Command in
+run_cmd do
+  unless (← getEnv).contains `main do
+    throwError "Main.lean declares no public `main`; the binary would link another one (#961 (b))"
