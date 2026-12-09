@@ -1,4 +1,9 @@
-import Mutants.Edit
+module
+
+public import Mutants.Edit
+meta import Mutants.Edit
+
+@[expose] public section
 
 namespace Mutants
 

@@ -1,6 +1,7 @@
 name = "mitos-mutants"
 defaultTargets = ["mitos-mutants"]
 packagesDir = "../../core/.lake/packages"
+requiresModuleSystem = true
 
 [leanOptions]
 warningAsError = true

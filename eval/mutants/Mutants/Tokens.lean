@@ -1,15 +1,15 @@
-import Lean.Elab.Command
-import Mitos.Core.Spec
-import Mutants.Challenge
+module
+
+public import Lean.Elab.Command
+public import Mitos.Core.Spec
+public import Mutants.Challenge
+meta import Lean.Elab.Command
+meta import Mutants.Challenge
+
+@[expose] public section
 
 open Lean Elab Command in
 run_cmd do
-  let tks := (Parser.getTokenTable (← getEnv)).values
-  for t in ["def", ":=", "where", "|", "→", "Type"] do
-    unless tks.contains t do throwError "the token table has no `{t}`"
-  let spaced := tks.filter fun t => t.any Char.isWhitespace
-  unless spaced.isEmpty do
-    throwError "tokens that hold whitespace: {spaced.toList}"
-  let words := tks.filter fun t => t != "→" && Mutants.typeWord t
-  unless words.isEmpty do
-    throwError "tokens that a definition hole line may hold as a word: {words.toList}"
+  match Mutants.tokenProblems (Parser.getTokenTable (← getEnv)).values.toList with
+  | [] => pure ()
+  | ps => throwError "{"; ".intercalate ps}"

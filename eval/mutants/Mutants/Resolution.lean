@@ -1,3 +1,7 @@
+module
+
+@[expose] public section
+
 namespace Mutants.Probe
 
 def Spec.X : Nat := 2

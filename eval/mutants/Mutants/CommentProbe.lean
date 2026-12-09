@@ -1,3 +1,7 @@
+module
+
+@[expose] public section
+
 namespace Mutants.CommentProbe
 
 /- a -/ def afterClose : Nat := 1
