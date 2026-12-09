@@ -1,0 +1,4 @@
+# case	missing|extra	fact kind	identity kind	key	issue
+hard-escape	missing	requires	go-module	fmt	983
+hard-escape	missing	requires	go-module	hij	983
+hard-escape	missing	requires	go-module	net/http	983

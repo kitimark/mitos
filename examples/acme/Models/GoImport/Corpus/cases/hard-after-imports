@@ -1,0 +1,8 @@
+package p
+
+import ("a")
+import "b"
+
+var s = "c"
+var t = []string{"d", "e"}
+var imports = "f"

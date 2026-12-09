@@ -1,0 +1,21 @@
+# case	path	repository	revision	licence (SPDX)
+cobra-command	command.go	https://github.com/spf13/cobra	88b30ab89da2d0d0abb153818746c5a2d30eccec	Apache-2.0
+gopls-main	gopls/main.go	https://github.com/golang/tools	1f9922d1dcc5836d5c5bcb552c8fed230f885372	BSD-3-Clause
+hard-after-imports	after-imports.go	-	-	-
+hard-alias	alias.go	-	-	-
+hard-bom	bom.go	-	-	-
+hard-buildtag	buildtag.go	-	-	-
+hard-cgo	cgo.go	-	-	-
+hard-comments	comments.go	-	-	-
+hard-crlf	crlf.go	-	-	-
+hard-duplicate	duplicate.go	-	-	-
+hard-escape	escape.go	-	-	-
+hard-none	none.go	-	-	-
+hard-plain	plain.go	-	-	-
+hard-separators	separators.go	-	-	-
+hard-unicode	unicode.go	-	-	-
+kube-scheduler	cmd/kube-scheduler/scheduler.go	https://github.com/kubernetes/kubernetes	c50e5395f1ae2d4a2c05f28fdcc38c0916cc1a32	Apache-2.0
+rsc-quote	quote.go	https://github.com/rsc/quote	c4d4236f92427c64bfbcf1cc3f8142ab18f30b22	BSD-3-Clause
+tailscale-serialnumber	posture/serialnumber_macos.go	https://github.com/tailscale/tailscale	cbc74fe48ef1b1649f69a4d9a602319427e25102	BSD-3-Clause
+traefik-main	cmd/traefik/traefik.go	https://github.com/traefik/traefik	7dafd6dba371bd1aee70c443c2975c229c969711	MIT
+zap-logger	logger.go	https://github.com/uber-go/zap	5b81b37b81b8e2ed447a6f57991e372ee4fa5c8f	MIT
