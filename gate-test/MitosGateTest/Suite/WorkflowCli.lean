@@ -146,6 +146,36 @@ def treeFailure (leaves : Array Json) : Option String :=
   | .error why => some s!"leaves build no tree: {why}"
   | .ok t => if t.flat #[] == leaves then none else some "the tree flattens to other leaves"
 
+/-- The 17 malformed leaf lists of `gate/workflow-tree-check.py`: none of them is a tree. -/
+def malformedLeaves : List String :=
+  [ "[{\"path\":[\"a\"],\"value\":\"x\"},{\"path\":[\"a\"],\"value\":\"y\"}]",
+    "[{\"path\":[\"a\"],\"value\":\"x\"},{\"path\":[\"a\",\"b\"],\"value\":\"y\"}]",
+    "[{\"path\":[\"a\"],\"value\":[]},{\"path\":[\"a\",0],\"value\":\"y\"}]",
+    "[{\"path\":[\"a\",1],\"value\":\"x\"}]",
+    "[{\"path\":[\"a\",0],\"value\":\"x\"},{\"path\":[\"a\",0],\"value\":\"y\"}]",
+    "[{\"path\":[\"a\",0],\"value\":\"x\"},{\"path\":[\"a\",\"k\"],\"value\":\"y\"}]",
+    "[{\"path\":[0],\"value\":\"x\"}]",
+    "[{\"path\":[],\"value\":\"x\"}]",
+    "[{\"path\":[],\"value\":[]}]",
+    "[{\"path\":[\"a\"],\"value\":\"x\"},{\"path\":[],\"value\":{}}]",
+    "[{\"path\":[],\"value\":{}},{\"path\":[\"a\"],\"value\":\"x\"}]",
+    "[{\"path\":[\"a\"],\"value\":1}]",
+    "[{\"path\":[\"a\"],\"value\":{\"b\":\"c\"}}]",
+    "[{\"path\":[\"a\"],\"value\":{}},{\"path\":[\"a\",\"b\"],\"value\":\"y\"}]",
+    "[{\"path\":[],\"value\":{}},{\"path\":[],\"value\":{}}]",
+    "[{\"path\":[\"a\"],\"value\":0}]",
+    "[{\"path\":[\"a\"],\"value\":null}]" ]
+
+/-- Leaves that `buildTree` accepts and `Node.flat` writes in another order: a key of a mapping
+that comes back after a sibling. -/
+def interleavedLeaves : String :=
+  "[{\"path\":[\"a\",\"b\"],\"value\":\"x\"},{\"path\":[\"c\"],\"value\":\"y\"},{\"path\":[\"a\",\"d\"],\"value\":\"z\"}]"
+
+def parseLeaves (s : String) : Array Json :=
+  match Json.parse s with
+  | .ok (.arr a) => a
+  | _ => #[]
+
 /-! ## A case of `parse` and `leaves` -/
 
 inductive Want where
@@ -246,6 +276,18 @@ def run (ctx : Context) : CheckM Unit := do
     | _ => throw <| IO.userError "cases.json is not an array"
   let ci ← IO.FS.readFile (root / ".github" / "workflows" / "ci.yml")
   IO.FS.withTempDir fun tmp => do
+    -- the tree check refuses what is no tree
+    for (s, n) in malformedLeaves.zipIdx do
+      expect s!"tree: malformed leaf list {n} is no tree"
+        ((parseLeaves s).size > 0 && (treeFailure (parseLeaves s)).isSome) s
+    expect "tree: leaves that rebuild into a tree in another order are refused"
+      ((buildTree (parseLeaves interleavedLeaves)).toOption.isSome &&
+        (treeFailure (parseLeaves interleavedLeaves)) == some "the tree flattens to other leaves")
+      interleavedLeaves
+    for (s, n) in ["[{\"path\":[\"a\"],\"value\":\"x\"}]", "[{\"path\":[],\"value\":{}}]"].zipIdx do
+      expect s!"tree: well-formed leaf list {n} is a tree"
+        ((parseLeaves s).size > 0 && (treeFailure (parseLeaves s)).isNone) s
+
     -- the fixtures
     for c in cases do
       let name ← IO.ofExcept (c.getObjValAs? String "name")
@@ -274,9 +316,9 @@ def run (ctx : Context) : CheckM Unit := do
     let p ← wf root #["parse", escaped.toString]
     let d ← wf root #["leaves", escaped.toString]
     expect "copied-escape: parse accepts it with no output"
-      (p.exitCode == 0 && p.stdout.isEmpty && p.stderr.isEmpty) s!"{repr p.exitCode} {clip p.stdout} {clip p.stderr}"
+      (p.exitCode == 0 && p.stdout.isEmpty && p.stderr.isEmpty && noPanic p) s!"{repr p.exitCode} {clip p.stdout} {clip p.stderr}"
     expect "copied-escape: leaves holds the decoded run leaf"
-      (d.exitCode == 0 && d.stderr.isEmpty &&
+      (d.exitCode == 0 && d.stderr.isEmpty && noPanic d &&
         (leavesOf d.stdout).toOption.any (·.contains
           (leafAt [jk "run"] (Json.str "echo ${{ needs.decide.outputs.pr }}"))))
       s!"exit {d.exitCode}, stderr {clip d.stderr}"
@@ -285,13 +327,15 @@ def run (ctx : Context) : CheckM Unit := do
     for verb in ["parse", "leaves"] do
       let missing ← wf root #[verb, (tmp / "missing.yml").toString]
       expect s!"{verb}: a missing file exits 2 with `workflow: cannot read`"
-        (missing.exitCode == 2 && missing.stdout.isEmpty && Workspace.has missing.stderr "workflow: cannot read")
+        (missing.exitCode == 2 && missing.stdout.isEmpty && Workspace.has missing.stderr "workflow: cannot read" &&
+          noPanic missing)
         s!"exit {missing.exitCode}, stdout {clip missing.stdout}, stderr {clip missing.stderr}"
       let invalid := tmp / "invalid-utf8.yml"
       IO.FS.writeBinFile invalid (ByteArray.mk #[0x61, 0x3a, 0x20, 0xff, 0x0a])
       let out ← wf root #[verb, invalid.toString]
       expect s!"{verb}: a file that is not UTF-8 exits 2 with `workflow: cannot read`"
-        (out.exitCode == 2 && out.stdout.isEmpty && Workspace.has out.stderr "workflow: cannot read")
+        (out.exitCode == 2 && out.stdout.isEmpty && Workspace.has out.stderr "workflow: cannot read" &&
+          noPanic out)
         s!"exit {out.exitCode}, stdout {clip out.stdout}, stderr {clip out.stderr}"
     for args in [#[], #["parse"], #["leaves"], #["other", "missing"], #["parse", "one", "two"]] do
       let out ← wf root args
@@ -305,7 +349,7 @@ def run (ctx : Context) : CheckM Unit := do
         ("cap: 1024 opening brackets in a quoted scalar", "a: \"" ++ rep "[" 1024 ++ "\"\n")] do
       IO.FS.writeFile cap text
       let out ← wf root #["parse", cap.toString]
-      expect name (out.exitCode == 0 && out.stdout.isEmpty && out.stderr.isEmpty)
+      expect name (out.exitCode == 0 && out.stdout.isEmpty && out.stderr.isEmpty && noPanic out)
         s!"exit {out.exitCode}, stdout {clip out.stdout}, stderr {clip out.stderr}"
 
     -- the structure budget
@@ -421,6 +465,7 @@ def run (ctx : Context) : CheckM Unit := do
       let tag := (file.parent.bind (·.fileName)).getD "" ++ "/" ++ file.fileName.getD ""
       expect s!"live {tag}: both verbs exit 0 with no output, and the leaves rebuild into a tree"
         (p.exitCode == 0 && d.exitCode == 0 && p.stdout.isEmpty && p.stderr.isEmpty && d.stderr.isEmpty &&
+          noPanic p && noPanic d &&
           (leavesOf d.stdout).toOption.isSome && tree.isNone)
         s!"exit {p.exitCode} and {d.exitCode}, stderr {clip p.stderr} {clip d.stderr}, tree {tree}"
 
@@ -525,10 +570,13 @@ def run (ctx : Context) : CheckM Unit := do
     placement "placement: an escaped needs is refused though a comment spells it" escapedFile (some "rule N") (some 4)
     let out ← wf root #["placement", escapedFile.toString]
     expect "placement: the refusal names jobs.a.steps[0].run"
-      (Workspace.has out.stderr ": refused at jobs.a.steps[0].run:") s!"{clip out.stderr}"
+      (Workspace.has out.stderr ": refused at jobs.a.steps[0].run:" && out.stdout.isEmpty && noPanic out)
+      s!"{clip out.stderr}, stdout {clip out.stdout}"
     let missing ← wf root #["placement", (tmp / "missing.yml").toString]
     expect "placement: a missing file exits 2 with `workflow: cannot read`"
-      (missing.exitCode == 2 && Workspace.has missing.stderr "workflow: cannot read") s!"{clip missing.stderr}"
+      (missing.exitCode == 2 && missing.stdout.isEmpty && Workspace.has missing.stderr "workflow: cannot read" &&
+        noPanic missing)
+      s!"exit {missing.exitCode}, stdout {clip missing.stdout}, stderr {clip missing.stderr}"
     for args in [#["placement"], #["placement", "one", "two"]] do
       let out ← wf root args
       expect s!"placement: usage: workflow {" ".intercalate args.toList} exits 2 with the usage"
