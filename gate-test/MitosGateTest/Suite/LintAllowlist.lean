@@ -1,7 +1,11 @@
-import MitosGate.Accept
-import MitosGate.ImportsCli
-import MitosGate.Lint
-import MitosGateTest.Suite
+module
+
+public import MitosGate.Accept
+public import MitosGate.ImportsCli
+public import MitosGate.Lint
+public import MitosGateTest.Suite
+
+@[expose] public section
 
 /-!
 Gate 1's lint: every allowed and rejected command kind of a model, what a plugin may write and

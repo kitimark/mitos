@@ -1,10 +1,14 @@
-import Lean.CoreM
-import Lean.Compiler.ImplementedByAttr
-import Lean.Compiler.ExternAttr
-import Lean.Compiler.InlineAttrs
-import Lean.Compiler.LCNF.Util
-import Lean.Meta.Constructions.CtorIdx
-import Lean.AuxRecursor
+module
+
+public import Lean.CoreM
+public import Lean.Compiler.ImplementedByAttr
+public import Lean.Compiler.ExternAttr
+public import Lean.Compiler.InlineAttrs
+public import Lean.Compiler.LCNF.Util
+public import Lean.Meta.Constructions.CtorIdx
+public import Lean.AuxRecursor
+
+@[expose] public section
 
 namespace MitosGate.CtorIdx
 
@@ -32,6 +36,7 @@ private def isTagReader (domain body : Expr) : Bool :=
     n == objTagNat && ty == domain.liftLooseBVars 0 1
   | _ => false
 
+@[no_expose]
 def implMirrors : Expr → Expr → Bool
   | .forallE _ t b _, .lam _ t' v _ =>
     t == t' &&
@@ -93,6 +98,7 @@ private def stripBinders (n : Nat) (type value : Expr) : Option Expr :=
     if t == t' then stripBinders k b v else none
   | _, _, _ => none
 
+@[no_expose]
 def kernelOk (env : Environment) (ind : InductiveVal) (type value : Expr) : Bool :=
   match stripBinders (ind.numParams + ind.numIndices + 1) type value with
   | some body => kernelBody env ind body

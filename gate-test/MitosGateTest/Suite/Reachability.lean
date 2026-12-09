@@ -1,8 +1,12 @@
-import MitosGate.DecideList
-import MitosGate.ImportsCli
-import MitosGate.Lock
-import MitosGateTest.Suite
-import MitosGateTest.Workspace
+module
+
+public import MitosGate.DecideList
+public import MitosGate.ImportsCli
+public import MitosGate.Lock
+public import MitosGateTest.Suite
+public import MitosGateTest.Workspace
+
+@[expose] public section
 
 /-!
 Every module under `gate/MitosGate/` and `gate-test/MitosGateTest/` is compiled, and every suite

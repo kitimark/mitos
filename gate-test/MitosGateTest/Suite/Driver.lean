@@ -1,6 +1,10 @@
-import MitosGateTest.Driver
-import MitosGateTest.Suite
-import MitosGateTest.Workspace
+module
+
+public import MitosGateTest.Driver
+public import MitosGateTest.Suite
+public import MitosGateTest.Workspace
+
+@[expose] public section
 
 /-!
 The driver of `lake test`, run in this process on suites of its own in a scratch checkout: what it

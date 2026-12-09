@@ -1,9 +1,13 @@
-import MitosGate.ContentId
-import MitosGate.DecideList
-import MitosGate.SuitesRecord
-import MitosGateTest.Plan
-import MitosGateTest.Suite
-import MitosGateTest.Workspace
+module
+
+public import MitosGate.ContentId
+public import MitosGate.DecideList
+public import MitosGate.SuitesRecord
+public import MitosGateTest.Plan
+public import MitosGateTest.Suite
+public import MitosGateTest.Workspace
+
+@[expose] public section
 
 /-!
 The `lake test` driver. `MitosGateTest.Main` runs it on `MitosGateTest.Registry.all`, and

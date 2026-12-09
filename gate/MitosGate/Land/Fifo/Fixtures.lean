@@ -1,4 +1,8 @@
-import MitosGate.Land.Fifo
+module
+
+public import MitosGate.Land.Fifo
+
+@[expose] public section
 
 namespace MitosGate.Land.Fifo.Fixtures
 

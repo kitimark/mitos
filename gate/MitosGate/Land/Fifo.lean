@@ -1,5 +1,9 @@
-import Init.Data.List.MinMax
-import Init.Data.List.Sort.Lemmas
+module
+
+public import Init.Data.List.MinMax
+public import Init.Data.List.Sort.Lemmas
+
+@[expose] public section
 
 namespace MitosGate.Land.Fifo
 

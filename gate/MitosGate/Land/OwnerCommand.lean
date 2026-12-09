@@ -1,6 +1,10 @@
-import MitosGate.Land.Fifo
-import MitosGate.SnapshotCli
-import MitosGate.Speech.Stamp
+module
+
+public import MitosGate.Land.Fifo
+public import MitosGate.SnapshotCli
+public import MitosGate.Speech.Stamp
+
+@[expose] public section
 
 namespace MitosGate.Land.OwnerCommand
 
@@ -20,6 +24,7 @@ structure Repository where
 
 private def positiveId (j : Json) := (nat "id" j).filter (fun i => 0 < i && i < 2^64)
 
+@[no_expose]
 def repositoryIdentity (repo login : String) (j : Json) : Option Repository := do
   guard (str "full_name" j == some repo)
   let id ← positiveId j
@@ -79,6 +84,7 @@ private def readWord (owner : Account) (url : String) (j : Json) : Except String
     if said != updated then return some (.uncertain updated "edited owner command")
     return some (.word ⟨id, said, body == "/hold"⟩)
 
+@[no_expose]
 def request (owner : Account) (url : String) (comments : List Json) : Except String Request := do
   let some ids := comments.mapM positiveId | throw "unknown comment ID"
   unless ids.Nodup do throw "duplicate comment ID"
@@ -101,6 +107,7 @@ structure SourceUpdate where
   atTime : Stamp
   forcedHead : Option String
 
+@[no_expose]
 def sourceUpdate (ref head : String) (activity : Json) : Option SourceUpdate := do
   let [a] ← arr activity | none
   guard ((positiveId a).isSome && str "ref" a == some ("refs/heads/" ++ ref) && !ref.isEmpty)
@@ -111,6 +118,7 @@ def sourceUpdate (ref head : String) (activity : Json) : Option SourceUpdate := 
          else ["push", "force_push"].contains kind && !before.all (· == '0'))
   return ⟨← time "timestamp" a, if kind == "force_push" then some head else none⟩
 
+@[no_expose]
 def commandBoundary (source : SourceUpdate) (history : Json) : Except String Stamp := do
   let incomplete := "incomplete PR lifecycle event history"
   let some reset := (field "reset" history).bind arr | throw incomplete

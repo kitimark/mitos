@@ -1,5 +1,9 @@
-import MitosGate.Accept
-import MitosGateTest.Suite
+module
+
+public import MitosGate.Accept
+public import MitosGateTest.Suite
+
+@[expose] public section
 
 /-!
 How `mitos-gate accept` writes a record: `Accept.writeByRename` neither changes nor follows a path

@@ -1,4 +1,8 @@
-import MitosGate.Snapshot.Types
+module
+
+public import MitosGate.Snapshot.Types
+
+@[expose] public section
 
 namespace MitosGate.Snapshot
 

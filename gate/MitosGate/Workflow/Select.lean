@@ -1,4 +1,8 @@
-import MitosGate.Yaml.View
+module
+
+public import MitosGate.Yaml.View
+
+@[expose] public section
 
 namespace MitosGate.Workflow
 
@@ -52,6 +56,7 @@ private def parseTail : Nat → List Char → Except String Selector
 /-- Keys contain letters, digits, underscores, or hyphens. Brackets admit only a natural
 index, *, name=<literal>, or uses^=<literal>; literals are nonempty printable ASCII without
 brackets. No quoting, escaping, expressions, or recursive descent is supported. -/
+@[no_expose]
 def parseSelector (cs : List Char) : Except String Selector := do
   let (key, rest) := cs.span fun c => c != '.' && c != '['
   return (← keyPick key) :: (← parseTail (cs.length + 1) rest)
@@ -77,6 +82,7 @@ private def selects (leaves : List Leaf) : List Seg → Selector → List Seg �
       | _, _ => false
     selected && selects leaves next picks path
 
+@[no_expose]
 def each (d : Doc) (sel : Selector) : List Leaf :=
   let leaves := d.leaves
   leaves.filter fun leaf => selects leaves [] sel leaf.path

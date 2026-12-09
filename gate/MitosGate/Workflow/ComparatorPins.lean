@@ -1,5 +1,11 @@
-import MitosGate.Base.Lookup
-import MitosGate.Workflow.PinNode
+module
+
+public import MitosGate.Base.Lookup
+public import MitosGate.Workflow.PinNode
+import all MitosGate.Yaml.View
+meta import MitosGate.Base.Text
+
+@[expose] public section
 
 namespace MitosGate.Workflow.ComparatorPins
 
@@ -18,6 +24,7 @@ private def canaryLead : String :=
 
 private def canaryLine : String := "(cd core && lake comparator)"
 
+@[no_expose]
 def canaryPrefix : String := canaryLead ++ canaryLine ++ "\n"
 
 def isCommand (script : String) : Bool := script == command
@@ -32,6 +39,7 @@ private def entryOk (accepts : String → Bool) (entry : String × Node) : Bool 
       (entry.1 == "run" && accepts value)
   | _ => false
 
+@[no_expose]
 def runs (accepts : String → Bool) : Node → Bool
   | .map entries => entries.any (·.1 == "run") && entries.all (entryOk accepts)
   | _ => false
@@ -43,6 +51,7 @@ private def jobRuns (d : Doc) (job : String) (accepts : String → Bool) : Bool 
   | some steps => steps.any (runs accepts)
   | none => false
 
+@[no_expose]
 def check (nightly : Doc) : Except String Unit :=
   if !jobRuns nightly "full" isCommand then .error "nightly.comparator"
   else if !jobRuns nightly "canary" startsCanary then .error "nightly.canary"

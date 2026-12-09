@@ -1,4 +1,8 @@
-import MitosGate.Util
+module
+
+public import MitosGate.Util
+
+@[expose] public section
 
 /-!
 The operating-system side of the suites: the gate binary that `lake test` built, child processes,

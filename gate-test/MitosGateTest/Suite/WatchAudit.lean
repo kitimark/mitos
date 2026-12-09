@@ -1,5 +1,9 @@
-import MitosGateTest.Suite
-import MitosGateTest.Workspace
+module
+
+public import MitosGateTest.Suite
+public import MitosGateTest.Workspace
+
+@[expose] public section
 
 /-!
 The Watch audit, `MitosGate.WatchAudit`: on `MitosGate.Watch` as `mitos-gate` builds it, it finds

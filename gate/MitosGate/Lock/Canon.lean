@@ -1,4 +1,9 @@
-import Lean
+module
+
+public import Lean
+import all Init.Prelude
+
+@[expose] public section
 
 namespace MitosGate.Lock.Canon
 

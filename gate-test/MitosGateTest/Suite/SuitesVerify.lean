@@ -1,7 +1,11 @@
-import MitosGate.ContentId
-import MitosGate.SuitesRecord
-import MitosGateTest.Suite
-import MitosGateTest.Workspace
+module
+
+public import MitosGate.ContentId
+public import MitosGate.SuitesRecord
+public import MitosGateTest.Suite
+public import MitosGateTest.Workspace
+
+@[expose] public section
 
 /-!
 `mitos-gate suites verify` end to end, on the binary `lake test` built, for the `lean-tests`
