@@ -1,5 +1,7 @@
 module
 
+import MitosGate.Base.Lookup
+
 @[expose] public section
 
 namespace MitosGate.Watch
@@ -60,22 +62,12 @@ theorem get?_eq_none_iff {m : KeyMap α β} {k : α} : m.get? k = none ↔ k ∉
 theorem get?_isSome_iff {m : KeyMap α β} {k : α} : (m.get? k).isSome ↔ k ∈ m.keys := by
   rw [Option.isSome_iff_ne_none, Ne, get?_eq_none_iff, Classical.not_not]
 
-theorem mem_of_get? {m : KeyMap α β} {k : α} {v : β} (h : m.get? k = some v) : (k, v) ∈ m := by
-  obtain ⟨l₁, l₂, rfl, _⟩ := List.lookup_eq_some_iff.mp h
-  simp
+theorem mem_of_get? {m : KeyMap α β} {k : α} {v : β} (h : m.get? k = some v) : (k, v) ∈ m :=
+  Base.Lookup.mem_of_lookup_eq_some h
 
 theorem get?_of_mem {m : KeyMap α β} {k : α} {v : β} (wf : m.WF) (h : (k, v) ∈ m) :
-    m.get? k = some v := by
-  induction m with
-  | nil => simp at h
-  | cons p m ih =>
-    have hs := List.nodup_cons.mp wf
-    rw [get?_cons]
-    rcases List.mem_cons.mp h with rfl | h
-    · simp
-    · have hne : ¬p.1 = k := fun e => hs.1 (e ▸ List.mem_map_of_mem (f := Prod.fst) h)
-      simp only [hne, ↓reduceIte]
-      exact ih hs.2 h
+    m.get? k = some v :=
+  (Base.Lookup.lookup_eq_some_iff_mem wf).2 h
 
 theorem get?_iff_mem {m : KeyMap α β} (wf : m.WF) {k : α} {v : β} :
     m.get? k = some v ↔ (k, v) ∈ m :=

@@ -5,6 +5,7 @@ import Lean.Compiler.ImplementedByAttr
 import Lean.Compiler.InitAttr
 import Lean.Util.CollectAxioms
 import Lean.Util.Recognizers
+import MitosGate.Base.Lookup
 import MitosGate.Base.Text
 import MitosGate.CtorIdx
 import MitosGate.DecideList
@@ -22,7 +23,7 @@ private def standardAxioms : List Name :=
   [``propext, ``Classical.choice, ``Quot.sound]
 
 private def auditedRoots : List Name :=
-  [`MitosGate.Base.Text, `MitosGate.DecideList, `MitosGate.IndexMod,
+  [`MitosGate.Base.Lookup, `MitosGate.Base.Text, `MitosGate.DecideList, `MitosGate.IndexMod,
     `MitosGate.ShardAggregate, `MitosGate.SuitesRecord, `MitosGate.SuitesVerify,
     `MitosGate.Imports]
 
