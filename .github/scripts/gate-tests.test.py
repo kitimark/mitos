@@ -278,7 +278,8 @@ class GateTests(unittest.TestCase):
     def run_prove(self, f, env):
         return subprocess.run(["bash", ".github/scripts/ci-lane.sh", "prove"], cwd=f.root,
                               env={**f.env, "EVENT_NAME": "push", "BASE_REF": "main",
-                                   "NATIVE_MARKER": str(f.base / "native-called"), "CALLS": str(f.base / "calls"), **env},
+                                   "NATIVE_MARKER": str(f.base / "native-called"), "CALLS": str(f.base / "calls"),
+                                   "SELECTED": json.dumps(ALL_LANES), **env},
                               capture_output=True, text=True, timeout=60)
 
     def test_real_workflow_composition(self):
@@ -287,8 +288,8 @@ class GateTests(unittest.TestCase):
         step = next(s for s in prove["steps"] if s.get("run") == ".github/scripts/ci-lane.sh prove")
         self.assertEqual(set(step), {"name", "env", "run"})
         self.assertEqual(step["env"], {"RULES": "${{ needs.rules.result }}", "BUILD": "${{ needs.build.result }}",
-                                       "LANES": "${{ needs.lane.result }}", "EVENT_NAME": "${{ github.event_name }}",
-                                       "BASE_REF": "${{ github.base_ref }}"})
+                                       "LANES": "${{ needs.lane.result }}", "SELECTED": "${{ needs.build.outputs.lanes }}",
+                                       "EVENT_NAME": "${{ github.event_name }}", "BASE_REF": "${{ github.base_ref }}"})
         self.assertEqual(prove["env"], {"LAKE_NO_CACHE": "1"})
         self.assertEqual(prove_steps(LANES.read_text()), ["jobs_succeeded", "unpack_gate", "runlog", "verify_selected"])
         f = self.fixture()
@@ -375,7 +376,8 @@ class GateTests(unittest.TestCase):
             '  step "Every record is accepted, and the gate writes the committed record" .github/scripts/accept-plugins.sh --record',
         ])
         lane = jobs["lane"]
-        self.assertIn("accept", lane["strategy"]["matrix"]["lane"])
+        self.assertEqual(lane["strategy"]["matrix"]["lane"], "${{ fromJSON(needs.build.outputs.lanes) }}")
+        self.assertIn("accept", subprocess.run(["bash", str(LANES), "--lanes"], capture_output=True, text=True, check=True).stdout.split())
         self.assertEqual(lane["permissions"], {"contents": "read"})
         self.assertNotIn("continue-on-error", lane)
 
@@ -398,14 +400,16 @@ class GateTests(unittest.TestCase):
     def test_workflow_shape_and_contract_mutations(self):
         jobs = workflow_tree.load(CI)["jobs"]
         worker = jobs["lane"]
-        self.assertEqual(set(worker), {"needs", "runs-on", "timeout-minutes", "permissions", "strategy", "env", "steps"})
+        self.assertEqual(set(worker), {"needs", "if", "runs-on", "timeout-minutes", "permissions", "strategy", "env", "steps"})
         self.assertEqual(worker["needs"], "build")
+        self.assertEqual(worker["if"], "needs.build.outputs.lanes != '[]'")
         self.assertEqual(worker["env"], {"LAKE_NO_CACHE": "1", "LANE": "${{ matrix.lane }}",
                                          "EVENT_NAME": "${{ github.event_name }}", "BASE_REF": "${{ github.base_ref }}"})
         self.assertEqual(worker["permissions"], {"contents": "read"})
-        lanes = subprocess.run(["bash", str(LANES), "--lanes"], capture_output=True, text=True, check=True).stdout.split()
-        self.assertEqual(worker["strategy"], {"fail-fast": "false", "matrix": {"lane": lanes}})
-        self.assertNotIn("if", worker)
+        self.assertEqual(worker["strategy"], {"fail-fast": "false", "matrix": {"lane": "${{ fromJSON(needs.build.outputs.lanes) }}"}})
+        self.assertEqual(jobs["build"]["outputs"], {"lanes": "${{ steps.select.outputs.lanes }}"})
+        self.assertEqual(jobs["scorecard-comment"]["needs"], ["build", "prove"])
+        self.assertIn("contains(fromJSON(needs.build.outputs.lanes), 'eval')", jobs["scorecard-comment"]["if"])
         self.assertEqual(jobs["rules"]["needs"], ["build"])
         self.assertEqual(jobs["rules"]["if"], "${{ !cancelled() && needs.build.result != 'skipped' }}")
         self.assertIn("if", jobs["build"])
@@ -440,15 +444,18 @@ class GateTests(unittest.TestCase):
         start, end = WORKFLOW.index("  lane:\n"), WORKFLOW.index("  # Runs when a job before it failed")
         worker_source = WORKFLOW[start:end]
         lane_step = '        run: .github/scripts/ci-lane.sh "$LANE"\n'
-        prove_name = "      - name: Every job succeeded, the run log holds, and every lane family has its evidence\n"
+        prove_name = "      - name: Every job succeeded, the run log holds, and every lane family build selected has its evidence\n"
         changes = {
-            "matrix": worker_source.replace("gate-tests-1, gate-tests-2, ", "gate-tests-1, "),
-            "cheat matrix": worker_source.replace("cheat-shard-1, cheat-shard-2, ", "cheat-shard-1, "),
+            "matrix": worker_source.replace("fromJSON(needs.build.outputs.lanes)", "fromJSON(needs.build.outputs.lanes)[0]"),
+            "constant matrix": worker_source.replace("${{ fromJSON(needs.build.outputs.lanes) }}", "[core, eval, accept]"),
+            "lane condition missing": worker_source.replace("    if: needs.build.outputs.lanes != '[]'\n", ""),
+            "lane condition widened": worker_source.replace("needs.build.outputs.lanes != '[]'", "needs.build.outputs.lanes != '[]' || true"),
+            "lane condition on another output": worker_source.replace("needs.build.outputs.lanes != '[]'", "needs.build.result == 'success'"),
             "swallowed failure": worker_source.replace(lane_step, "        continue-on-error: true\n" + lane_step),
             "skipped executor": worker_source.replace(lane_step, "        if: false\n" + lane_step),
             "deadline": worker_source.replace("timeout-minutes: 30", "timeout-minutes: 40"),
             "privilege": worker_source.replace("contents: read", "contents: write"),
-            "own rule": worker_source.replace("    needs: build\n", "    needs: build\n    if: github.event.action != 'labeled' && true\n"),
+            "own rule": worker_source.replace("    if: needs.build.outputs.lanes != '[]'\n", "    if: github.event.action != 'labeled' && true\n"),
             "evidence from tree": worker_source.replace("path: ${{ runner.temp }}/out", "path: .lake/cheats/"),
             "retention": worker_source.replace("          retention-days: 7\n", ""),
         }
@@ -459,6 +466,12 @@ class GateTests(unittest.TestCase):
             "prove skips with failure": WORKFLOW.replace("if: always() && needs.build.result != 'skipped'", "if: success()"),
             "constant lane result": WORKFLOW.replace("LANES: ${{ needs.lane.result }}", "LANES: success", 1),
             "constant build result": WORKFLOW.replace("BUILD: ${{ needs.build.result }}", "BUILD: success", 1),
+            "constant selection": WORKFLOW.replace("SELECTED: ${{ needs.build.outputs.lanes }}", "SELECTED: '[]'", 1),
+            "missing selection": WORKFLOW.replace("          SELECTED: ${{ needs.build.outputs.lanes }}\n", "", 1),
+            "selection from the lane job": WORKFLOW.replace("SELECTED: ${{ needs.build.outputs.lanes }}", "SELECTED: ${{ needs.lane.outputs.lanes }}", 1),
+            "select without history": WORKFLOW.replace("          fetch-depth: 2\n", "", 1),
+            "scorecard on every run": WORKFLOW.replace("      contains(fromJSON(needs.build.outputs.lanes), 'eval')", "      true", 1),
+            "scorecard without the selection": WORKFLOW.replace("    needs: [build, prove]\n    if: >-\n      github.event_name == 'pull_request' &&", "    needs: prove\n    if: >-\n      github.event_name == 'pull_request' &&", 1),
             "constant rules result": WORKFLOW.replace("RULES: ${{ needs.rules.result }}", "RULES: success", 1),
             "prove step hidden": WORKFLOW.replace(prove_name, prove_name + "        continue-on-error: true\n"),
             "prove step skip": WORKFLOW.replace(prove_name, prove_name + "        if: false\n"),
@@ -500,10 +513,10 @@ class GateTests(unittest.TestCase):
             self.assertIn(old, lane_source, name)
             mutations[name] = (WORKFLOW, lane_source.replace(old, new))
         prove_calls = [
-            '  step "Every job before prove succeeded, and the lane job ran" jobs_succeeded\n',
+            '  step "Every job before prove succeeded, and the lanes ran exactly when build selected some" jobs_succeeded\n',
             '  step "The gate binary that the build job linked and checked" unpack_gate\n',
             '  step "Run-log day files match the base, one record per (task, role, attempt)" runlog\n',
-            '  step "The evidence of every lane family" verify_selected\n',
+            '  step "The evidence of every lane family that build selected" verify_selected\n',
         ]
         self.assertIn("".join(prove_calls), lane_source)
         for name, order in {"results after the evidence": (3, 1, 2, 0), "binary unpacked after the evidence": (0, 3, 1, 2)}.items():
@@ -523,52 +536,6 @@ class GateTests(unittest.TestCase):
             with self.subTest(mutation=name):
                 self.assertNotEqual((source, lanes_source), (WORKFLOW, lane_source))
                 result = check(source, lanes_source)
-                self.assertNotEqual(result.returncode, 0, result.stdout)
-                self.assertIn("FAIL", result.stderr)
-
-
-    def test_prove_helper_mutations_are_caught_by_the_selection_test(self):
-        root = Path(tempfile.mkdtemp(prefix="prove-mutations-"))
-        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
-        scripts = root / ".github/scripts"
-        scripts.mkdir(parents=True)
-        checker = scripts / "ci-select.test.sh"
-        lane_script = scripts / "ci-lane.sh"
-        shutil.copyfile(ROOT / ".github/scripts/ci-select.test.sh", checker)
-        source = LANES.read_text()
-
-        def run(lanes_source):
-            lane_script.write_text(lanes_source)
-            return subprocess.run(["bash", str(checker)], capture_output=True, text=True, timeout=120)
-
-        self.good(run(source))
-        shards = 'shard_dirs gate-test-logs gate-tests "$gate_test_shards")'
-        mutations = {
-            "lane result unchecked": ('[ "$LANES" = success ] || { echo "::error::a lane ended', 'true || { echo "::error::a lane ended'),
-            "rules result unchecked": ('[ "$RULES" = success ] ||', "true ||"),
-            "build result unchecked": ('[ "$BUILD" = success ] ||', "true ||"),
-            "a skipped lane job passes": ('[ "$LANES" = skipped ] ||', "true ||"),
-            "constant status for gate-tests": ('--job "lane=$LANES" --shards "$gate_test_shards"', '--job "lane=success" --shards "$gate_test_shards"'),
-            "constant status for lean-tests": ('lean-tests --job "lane=$LANES"', 'lean-tests --job "lane=success"'),
-            "constant status for run-tests": ('run-tests --job "lane=$LANES"', 'run-tests --job "lane=success"'),
-            "constant results for the corpus": ('--checks "$BUILD" --shards "$LANES"', "--checks success --shards success"),
-            "any selection accepted": ("jq -e -c -s 'if length == 1 and (.[0] | type == \"array\" and all(.[]; type == \"string\")) then .[0] else empty end'", "jq -c -s '.[0]'"),
-            "an empty selection compared as text": ("if jq -e 'length == 0' <<< \"$sel\" > /dev/null; then", "if [ \"${SELECTED}\" = '[]' ]; then"),
-            "an unknown family passes": ('      *) echo "::error::prove verifies no evidence of the lane family $fam"; return 1 ;;', "      *) ;;"),
-            "merged logs unchecked": ('    [ -n "$(ls -A merged 2>/dev/null)" ] ||', "    true ||"),
-            "prove selects one lane": ("SELECTED=$(lanes | jq -Rnc '[inputs]')", "SELECTED='[\"eval\"]'"),
-            "prove selects no lane": ("SELECTED=$(lanes | jq -Rnc '[inputs]')", "SELECTED='[]'"),
-            "run log without the merge base": ('base=$(git merge-base "origin/$BASE_REF" HEAD)', "base=$(git rev-parse HEAD)"),
-            "run log without --base": ('gate-bin/mitos-gate runlog --base "$dir/ops/runs" --head ops/runs', "gate-bin/mitos-gate runlog --head ops/runs"),
-            "run log not run": ("    gate-bin/mitos-gate runlog --head ops/runs", "    : runlog --head ops/runs"),
-            "binary not marked executable": ("  chmod +x gate-bin/mitos-gate\n", ""),
-            "fewer gate-tests shards": ("gate_test_shards=3", "gate_test_shards=2"),
-            "shard numbers of two digits": ("s/-[0-9]+$//", "s/-[0-9]$//"),
-        }
-        for name, (old, new) in mutations.items():
-            with self.subTest(mutation=name):
-                self.assertIn(old, source, name)
-                result = run(source.replace(old, new, 1))
                 self.assertNotEqual(result.returncode, 0, result.stdout)
                 self.assertIn("FAIL", result.stderr)
 

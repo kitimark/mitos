@@ -4,6 +4,7 @@ import MitosGate.Workflow.Placement
 import MitosGate.Workflow.Select
 import MitosGate.Workflow.Pins
 import MitosGate.Workflow.NoCache
+import MitosGate.Workflow.CiSelect
 import Lean.Data.Json
 
 namespace MitosGate.WorkflowCli

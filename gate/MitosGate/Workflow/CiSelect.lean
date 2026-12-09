@@ -1,0 +1,375 @@
+/-!
+# Which CI lanes a pull request's changes can affect
+
+This file imports only `Init`, so `ci-lane.sh select` can run it with `lean --run` and no build. Its
+fixtures are `#guard`s, which the interpreter runs in milliseconds; the theorems carry the general
+claims.
+
+`ci-lane.sh select` runs this file as the base commit has it (the blob of this file in `HEAD^1`,
+then `lean --run` under the toolchain that the base commit's `lean-toolchain` names, in a folder
+outside the checkout), before any code of the pull request runs, so a pull request cannot pick its
+own lanes. `ci-lane.sh project <job>` runs it as the merge commit has it and deletes, before the
+job's first step, every tracked file of an area the job does not read. A lane that starts to read such a
+file fails in the pull request that adds the read, and that pull request must change this table:
+a `gate/` change, so every lane runs and the owner merges it.
+
+Module-level selection inside the Lean part of `gate/` is not in this table, on purpose: every lane
+runs one linked binary, and no projection can tell which of its modules a lane uses (`docs/process.md`,
+Lane selection).
+-/
+namespace MitosGate.Workflow.CiSelect
+
+/-- Who reads a path. -/
+inductive Area where
+  /-- Read by no lane. The rules, prove and gate jobs, which run on every pull request, read some. -/
+  | noLane
+  /-- Every other path: every trust path, and every path no row names. Every job reads it. -/
+  | shared
+  deriving DecidableEq, Repr
+
+/-- Names that pin a toolchain, a Lake workspace or Git's view of the tree. A path with one of
+these segments is shared wherever it is. -/
+def pinNames : List String :=
+  ["lean-toolchain", "lakefile.toml", "lakefile.lean", "lake-manifest.json",
+   ".gitattributes", ".gitignore", ".gitmodules"]
+
+def badSegment (s : String) : Bool := s == "" || s == "." || s == ".."
+
+/-- Split on a character by structural recursion, so that kernel `decide` reduces it. The file
+imports only `Init`, because `select` runs it with `lean --run` and no build, so it keeps this copy of
+`MitosGate.Base.Text.splitStr`'s contract instead of importing it. -/
+def splitChars (sep : Char) : List Char → List (List Char)
+  | [] => [[]]
+  | c :: cs =>
+    match splitChars sep cs with
+    | [] => [[c]]
+    | w :: ws => if c == sep then [] :: w :: ws else (c :: w) :: ws
+
+def segments (path : String) : List String := (splitChars '/' path.toList).map String.ofList
+
+theorem splitChars_ne_nil (sep : Char) (cs : List Char) : splitChars sep cs ≠ [] := by
+  cases cs with
+  | nil => simp [splitChars]
+  | cons c cs =>
+    unfold splitChars
+    split
+    · simp
+    · split <;> simp
+
+/-- Splitting is undone by joining the pieces with the separator. -/
+theorem splitChars_join (sep : Char) (cs : List Char) :
+    List.intercalate [sep] (splitChars sep cs) = cs := by
+  induction cs with
+  | nil => simp [splitChars]
+  | cons c cs ih =>
+    unfold splitChars
+    split
+    · next h => exact absurd h (splitChars_ne_nil sep cs)
+    · next w ws h =>
+      rw [h] at ih
+      split
+      · next hc =>
+        have hc' : c = sep := by simpa using hc
+        subst hc'
+        rw [List.intercalate_cons_cons]
+        simp [ih]
+      · next hc =>
+        cases ws with
+        | nil =>
+          rw [List.intercalate_singleton] at ih ⊢
+          simp [ih]
+        | cons w2 ws2 =>
+          rw [List.intercalate_cons_cons] at ih ⊢
+          simp [← ih]
+
+/-- No piece holds the separator. -/
+theorem splitChars_no_sep (sep : Char) (cs : List Char) :
+    ∀ w ∈ splitChars sep cs, sep ∉ w := by
+  induction cs with
+  | nil => simp [splitChars]
+  | cons c cs ih =>
+    unfold splitChars
+    split
+    · next h => exact absurd h (splitChars_ne_nil sep cs)
+    · next w ws h =>
+      rw [h] at ih
+      split
+      · next hc =>
+        intro v hv
+        simp only [List.mem_cons] at hv
+        rcases hv with rfl | rfl | hv
+        · simp
+        · exact ih _ (List.mem_cons_self ..)
+        · exact ih _ (List.mem_cons_of_mem _ hv)
+      · next hc =>
+        intro v hv
+        simp only [List.mem_cons] at hv
+        rcases hv with rfl | hv
+        · have hne : sep ≠ c := by intro h; subst h; simp at hc
+          simp [hne, ih w (List.mem_cons_self ..)]
+        · exact ih _ (List.mem_cons_of_mem _ hv)
+
+/-- `segments` characterized: the characters of the segments, joined by `/`, are the characters of
+the path, and no segment holds a `/`. It splits at every `/` and nowhere else. -/
+theorem segments_char (path : String) :
+    List.intercalate ['/'] ((segments path).map String.toList) = path.toList ∧
+      ∀ s ∈ segments path, '/' ∉ s.toList := by
+  have hmap : (segments path).map String.toList = splitChars '/' path.toList := by
+    simp [segments, List.map_map, Function.comp_def]
+  refine ⟨by rw [hmap]; exact splitChars_join _ _, fun s hs => ?_⟩
+  have : s.toList ∈ splitChars '/' path.toList := hmap ▸ List.mem_map_of_mem hs
+  exact splitChars_no_sep _ _ _ this
+
+/-- The table. A folder row needs a file below the folder; the last row makes every path that no
+other row names shared. The first two rows keep shared the agent scripts that lanes run: core's
+land-retirement.test.sh and gate-tests' test_land_view.py run land.sh, which runs land-queue.py,
+and land-retirement.test.sh checks that a retired file under lib/ stays absent. -/
+def narrow : List String → Area
+  | ".claude" :: "scripts" :: "lib" :: _ :: _ => .shared
+  | [".claude", "scripts", "land.sh"] | [".claude", "scripts", "land-queue.py"] => .shared
+  | "docs" :: _ :: _ | "plan" :: _ :: _ | "tasks" :: _ :: _ | "reports" :: _ :: _
+  | "research_notes" :: _ :: _ | ".agents" :: _ :: _ | ".cursor" :: _ :: _ | ".claude" :: _ :: _
+  | "ops" :: "runs" :: _ :: _ => .noLane
+  | ["README.md"] | ["CLAUDE.md"] | ["AGENTS.md"] | [".coderabbit.yaml"] => .noLane
+  | _ => .shared
+
+/-- A path's area. A bad segment or a pin name anywhere makes it shared before the table is read. -/
+def areaOf (path : String) : Area :=
+  if (segments path).any badSegment || (segments path).any pinNames.contains then .shared
+  else narrow (segments path)
+
+/-- `gate-tests-2` is in the family `gate-tests`; `core` is its own family. -/
+def family (lane : String) : String :=
+  let r := lane.toList.reverse
+  match r.takeWhile Char.isDigit, r.dropWhile Char.isDigit with
+  | _ :: _, '-' :: rest => String.ofList rest.reverse
+  | _, _ => lane
+
+/-- Whether a job of the family reads files of the area. `build` is the build job: every lane
+takes its tree, so it reads only what every lane reads. A family no row names reads everything. -/
+def reads : String → Area → Bool
+  | _, .shared => true
+  | "eval", _ | "core", _ | "gate-tests", _ | "lean-tests", _ | "cheat-shard", _ | "accept", _
+    | "build", _ => false
+  | _, _ => true
+
+def needed (paths : List String) (lane : String) : Bool :=
+  paths.isEmpty || paths.any fun p => reads (family lane) (areaOf p)
+
+/-- The lanes a run needs. An empty diff selects every lane. -/
+def select (lanes paths : List String) : List String := lanes.filter (needed paths)
+
+/-- The tracked files a job deletes before its first step: those of areas it does not read. -/
+def drop (job : String) (files : List String) : List String :=
+  files.filter fun f => !reads (family job) (areaOf f)
+
+/-- A job's view of a tree (path to contents): the files of the areas it reads. -/
+def project (job : String) (tree : String → Option α) : String → Option α :=
+  fun p => if reads (family job) (areaOf p) then tree p else none
+
+/-! ## What the selection guarantees -/
+
+theorem select_sublist : (select lanes paths).Sublist lanes := List.filter_sublist
+
+theorem select_nil : select lanes [] = lanes := by simp [select, needed]
+
+theorem reads_shared : reads f .shared = true := by unfold reads; split <;> simp_all
+
+/-- Which areas a job reads, on every input: the shared area always, and everything for a family the
+table does not name. -/
+theorem reads_iff : reads f a = true ↔ a = .shared ∨
+    f ∉ ["eval", "core", "gate-tests", "lean-tests", "cheat-shard", "accept", "build"] := by
+  cases a <;> unfold reads <;> split <;> simp_all
+
+/-- The files a job deletes are exactly the tracked files of areas it does not read. -/
+theorem mem_drop : f ∈ drop job files ↔ f ∈ files ∧ reads (family job) (areaOf f) = false := by
+  simp [drop]
+
+theorem mem_select : l ∈ select lanes paths ↔
+    l ∈ lanes ∧ (paths = [] ∨ ∃ p ∈ paths, reads (family l) (areaOf p) = true) := by
+  simp [select, needed, List.isEmpty_iff]
+
+/-- A changed shared path selects every lane, so a trust-path change skips nothing. -/
+theorem select_shared (h : ∃ p ∈ paths, areaOf p = .shared) : select lanes paths = lanes := by
+  obtain ⟨p, hp, ha⟩ := h
+  apply List.filter_eq_self.mpr
+  intro l _
+  simp only [needed, Bool.or_eq_true, List.any_eq_true]
+  exact Or.inr ⟨p, hp, by rw [ha]; exact reads_shared⟩
+
+/-- Lanes of one family are selected together, so prove may test a family by one member. -/
+theorem select_family (h₁ : l₁ ∈ lanes) (h₂ : l₂ ∈ lanes) (hf : family l₁ = family l₂) :
+    l₁ ∈ select lanes paths ↔ l₂ ∈ select lanes paths := by
+  simp only [mem_select, hf, h₁, h₂, true_and]
+
+/-- A lane that select leaves out reads the area of no changed path. -/
+theorem skip_sound (hl : l ∈ lanes) (hs : l ∉ select lanes paths) :
+    paths ≠ [] ∧ ∀ p ∈ paths, reads (family l) (areaOf p) = false := by
+  have h := fun h' => hs (mem_select.mpr ⟨hl, h'⟩)
+  refine ⟨fun hp => h (Or.inl hp), fun p hp => ?_⟩
+  cases hr : reads (family l) (areaOf p)
+  · rfl
+  · exact absurd (Or.inr ⟨p, hp, hr⟩) h
+
+/-- The selection theorem. When every path on which the base and the merge commit differ is in
+the diff, a lane that select leaves out sees the same files at both. -/
+theorem skipped_lane_sees_base (hl : l ∈ lanes) (hs : l ∉ select lanes paths)
+    (hd : ∀ p, base p ≠ head p → p ∈ paths) : project l base = project l head := by
+  funext p
+  unfold project
+  split
+  · next hr =>
+    apply Classical.byContradiction
+    intro hne
+    have := (skip_sound hl hs).2 p (hd p hne)
+    rw [hr] at this
+    contradiction
+  · rfl
+
+/-- The projection and the selection agree: a skipped lane would have deleted every changed path. -/
+theorem skipped_lane_drops (hl : l ∈ lanes) (hs : l ∉ select lanes paths) (hp : p ∈ paths)
+    (hf : p ∈ files) : p ∈ drop l files := by
+  simp [drop, hf, (skip_sound hl hs).2 p hp]
+
+/-! ## The classification fails closed -/
+
+/-- Only a row of the table makes a path anything but shared, and only when the path has no bad
+segment and no pin name. -/
+theorem not_shared (h : areaOf path ≠ .shared) :
+    narrow (segments path) = areaOf path ∧ (segments path).any badSegment = false ∧
+      (segments path).any pinNames.contains = false := by
+  unfold areaOf at *
+  split at h
+  · exact absurd rfl h
+  · next hc =>
+    simp only [Bool.or_eq_true, not_or, Bool.not_eq_true] at hc
+    simp [hc]
+
+/-- A path the table makes shared is shared. -/
+theorem shared_of_narrow (h : narrow (segments path) = .shared) : areaOf path = .shared := by
+  unfold areaOf; split <;> simp_all
+
+/-- A path with a pin name in any segment is shared. -/
+theorem pin_shared (hs : s ∈ segments path) (h : s ∈ pinNames) : areaOf path = .shared := by
+  unfold areaOf
+  have : (segments path).any pinNames.contains = true :=
+    List.any_eq_true.mpr ⟨s, hs, List.elem_iff.mpr h⟩
+  simp [this]
+
+/-- The trust roots that no row narrows (with `examples/`, which every lane reads, and the locks). -/
+def trustRoots : List String :=
+  ["gate", "gate-test", "core", "examples", "eval", "run", ".github", "statements.lock",
+   "lean-toolchain", "lakefile.toml", "lake-manifest.json"]
+
+/-- Every path at or below a trust root is shared, so it selects every lane. This covers the
+selection logic's workflow side (`.github/`) and every spec path. -/
+theorem trust_shared (hs : segments path = r :: rest) (h : r ∈ trustRoots) :
+    areaOf path = .shared := by
+  apply shared_of_narrow
+  rw [hs]
+  simp only [trustRoots, List.mem_cons, List.not_mem_nil, or_false] at h
+  rcases h with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> simp [narrow]
+
+/-- The agent scripts that lanes run are shared. -/
+theorem land_shared (hs : segments path = [".claude", "scripts", n])
+    (h : n = "land.sh" ∨ n = "land-queue.py") : areaOf path = .shared := by
+  apply shared_of_narrow
+  rw [hs]
+  rcases h with rfl | rfl <;> simp [narrow]
+
+def knownFamilies : List String := ["core", "eval", "gate-tests", "lean-tests", "cheat-shard", "accept"]
+
+/-- A change of only `noLane` paths starts no lane of a known family. -/
+theorem noLane_selects_none (hk : ∀ l ∈ lanes, family l ∈ knownFamilies)
+    (h : ∀ p ∈ paths, areaOf p = .noLane) (hne : paths ≠ []) : select lanes paths = [] := by
+  apply List.filter_eq_nil_iff.mpr
+  intro l hl
+  have hf := hk l hl
+  simp only [needed, Bool.or_eq_true, List.isEmpty_iff, List.any_eq_true, not_or, not_exists,
+    not_and]
+  refine ⟨hne, fun p hp => ?_⟩
+  rw [h p hp]
+  simp only [knownFamilies, List.mem_cons, List.not_mem_nil, or_false] at hf
+  rcases hf with hf | hf | hf | hf | hf | hf <;> simp [hf, reads]
+
+/-! ## Fixtures, from real pull requests -/
+
+def ciLanes : List String :=
+  ["core", "eval", "gate-tests-0", "gate-tests-1", "gate-tests-2", "lean-tests-0",
+   "cheat-shard-0", "cheat-shard-1", "cheat-shard-2", "accept"]
+
+/-- Every lane of `ci-lane.sh --lanes` is in a family that the table names, so the three
+`*_selects_*` theorems above apply to the real lane list. -/
+theorem ciLanes_known : ∀ l ∈ ciLanes, family l ∈ knownFamilies := by decide
+
+/- #1002, the plan PR of the owner's ask: no lane; rules, prove (the run log) and gate run. -/
+#guard select ciLanes ["docs/process.md",
+  "ops/runs/2026-12-09/p3-lean-test-rule-builder-1.json", "plan/phase-3.md"] == []
+/- #922 and #786: hooks, skills, the roster, the pre-PR check, plan-tasks.pending: no lane. -/
+#guard select ciLanes [".agents/scripts/agents-roster.tsv", ".claude/hooks/pr-state.sh",
+  ".claude/skills/kitimark-mode/SKILL.md", ".claude/scripts/pre-pr-check.sh",
+  ".claude/scripts/plan-tasks.pending", "README.md", "CLAUDE.md", "AGENTS.md",
+  ".coderabbit.yaml", "tasks/P2-021/run.py", "reports/x.md", "research_notes/y.md",
+  ".cursor/rules/z.mdc"] == []
+/- #783: the hook `pr-state.sh` and its test. No lane today, and the PR the table would have got wrong
+on 1 December: the gate-tests suite `gate/provenance-hook-test.sh` (#736 to #916) ran `pr-state.test.sh`
+from the working tree. Projection is what keeps such a reader honest: the gate-tests lane drops both. -/
+#guard select ciLanes [".claude/hooks/pr-state.sh", ".claude/hooks/pr-state.test.sh",
+  ".claude/skills/kitimark-mode/SKILL.md", ".agents/scripts/agents-roster.tsv"] == []
+#guard drop "gate-tests-0" [".claude/hooks/pr-state.sh", ".claude/hooks/pr-state.test.sh",
+  "gate/land_capture.py", ".claude/scripts/land.sh"] == [".claude/hooks/pr-state.sh", ".claude/hooks/pr-state.test.sh"]
+/- Everything under `gate/`, `eval/` and the other roots that no row names runs every lane. #988 is the
+PR whose Sandbox.lean an import-closure rule would have missed. -/
+#guard [["gate/MitosGate/Sandbox.lean", "gate/author-sandbox.sh", "gate/sandbox-test.sh"],
+    ["gate/Main.lean"], ["gate/vendor/l4yaml/L4YAML/Parser.lean"], ["gate/new-folder/x.sh"],
+    ["gate/land_capture.py"], ["gate/watch-fixtures/routes/runs.json"], ["gate/lakefile.toml"],
+    ["gate/MitosGate/Workflow/CiSelect.lean", "docs/process.md"], ["gate"],
+    ["eval/mutants/Mutants/Output.lean", "docs/process.md"], ["eval/score/Score/Nightly.lean"]].all
+  (select ciLanes · == ciLanes)
+/- Every trust path, every lakefile or pin name anywhere, and every unknown path: every lane. -/
+#guard [["gate/Main.lean"], ["docs/process.md", "gate/MitosGate/Lint.lean"],
+    ["gate-test/MitosGateTest/Registry.lean"], ["eval/cheats/lib_trace_term/expect"],
+    ["examples/acme/Models/GoLex.lean"], ["core/Mitos/Core/Spec.lean"], ["statements.lock"],
+    [".github/workflows/ci.yml"], ["gate/MitosGate/Workflow/CiSelect.lean"], ["run/RunTest.lean"],
+    [".claude/scripts/land.sh"], [".claude/scripts/lib/land-snapshot.sh"], ["lean-toolchain"],
+    ["eval/score/lakefile.toml"], ["docs/lakefile.toml"], ["tasks/x/.gitattributes"],
+    ["Makefile"], ["ops/other.json"], ["Docs/process.md"], ["docs"], ["docs/../gate/Main.lean"],
+    ["docs//x.md"], ["eval/new-thing/x"], []].all (select ciLanes · == ciLanes)
+/- A lane this table does not know runs on any change. -/
+#guard select ["core", "new-lane-0"] ["docs/process.md"] == ["new-lane-0"]
+#guard drop "eval" ["gate/Main.lean", "eval/diff/x", "docs/a.md", ".claude/scripts/land.sh"] == ["docs/a.md"]
+#guard drop "core" ["docs/a.md", "run/Main.lean", ".claude/scripts/land.sh",
+  ".claude/scripts/pre-pr-check.sh", "plan/phase-3.md"] ==
+  ["docs/a.md", ".claude/scripts/pre-pr-check.sh", "plan/phase-3.md"]
+#guard drop "build" ["gate/Main.lean", "ops/runs/x.json", "README.md", "eval/score/S.lean"] ==
+  ["ops/runs/x.json", "README.md"]
+#guard ["gate-tests-12", "cheat-shard-0", "core", "lean-tests-"].map family ==
+  ["gate-tests", "cheat-shard", "core", "lean-tests-"]
+#guard ciLanes.map family == ["core", "eval", "gate-tests", "gate-tests", "gate-tests", "lean-tests",
+  "cheat-shard", "cheat-shard", "cheat-shard", "accept"]
+
+/-! ## The command line that ci-lane.sh calls -/
+
+/-- NUL-separated paths, as `git diff-tree -z` and `git ls-files -z` write them. -/
+def readPaths (file : String) : IO (List String) := do
+  return ((← IO.FS.readFile file).splitOn "\x00").filter (!·.isEmpty)
+
+def jsonList (xs : List String) : String :=
+  "[" ++ ",".intercalate (xs.map fun x => "\"" ++ x ++ "\"") ++ "]"
+
+/-- `select <changed> <result> <lane>...` writes the lanes a run needs to the file `<result>`, as a
+JSON list. `drop <tracked> <result> <job>` writes the tracked files the job deletes to `<result>`, each
+ended by NUL. Nothing goes to stdout, which Lean's own messages share: `ci-lane.sh` fails the call on any
+byte there. -/
+def cli : List String → IO UInt32
+  | "select" :: changed :: result :: lanes => do
+    IO.FS.writeFile result (jsonList (select lanes (← readPaths changed)) ++ "\n")
+    return 0
+  | ["drop", tracked, result, job] => do
+    IO.FS.writeFile result (String.join ((drop job (← readPaths tracked)).map (· ++ "\x00")))
+    return 0
+  | _ => do
+    IO.eprintln "usage: CiSelect select <changed-paths> <result-file> <lane>... | drop <tracked-paths> <result-file> <job>"
+    return 2
+
+end MitosGate.Workflow.CiSelect

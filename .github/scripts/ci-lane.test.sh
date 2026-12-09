@@ -6,7 +6,7 @@ here=$(cd "$(dirname "$0")/../.." && pwd)
 fail() { printf 'FAIL %s\n' "$*" >&2; exit 1; }
 
 listed='rules build core eval_lane gate_tests lean_tests cheat_shard accept prove'
-helpers='selected_lanes jobs_succeeded unpack_gate shard_dirs verify_selected runlog diff_runner mutants_prepare scorecard cheat_run'
+helpers='classify select_lanes project selected_lanes jobs_succeeded unpack_gate shard_dirs verify_selected runlog diff_runner mutants_prepare scorecard cheat_run'
 
 inventory=$(cat <<'LIST'
 rules|python3 .agents/scripts/agents-skills.py check
@@ -21,10 +21,12 @@ rules|.github/scripts/cache-key.test.sh
 rules|.github/scripts/bump-lean.test.sh
 rules|.github/scripts/cheat-shard.test.sh
 rules|.github/scripts/ci-select.test.sh
+rules|python3 -I .github/scripts/ci-select-mutants.test.py
 rules|.github/scripts/ci-lane.test.sh
 rules|.github/scripts/ci-trust.test.sh
 rules|.github/scripts/no-tracked-lake.sh
 rules|.github/scripts/no-tracked-lake.test.sh
+build|project build
 build|lake build "${targets[@]}"
 build|standalone_gate
 build|pack_tree
@@ -57,11 +59,6 @@ prove|verify_selected
 LIST
 )
 
-selection_line=$(cat <<'SEL'
-  SELECTED=$(lanes | jq -Rnc '[inputs]')
-SEL
-)
-
 glue_pinned=$(cat <<'GLUE'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -86,17 +83,20 @@ pack_tree() {
   ls -l "$RUNNER_TEMP/lake-tree.tar.zst"
 }
 handover_is_complete() { lake build --no-build "${targets[@]}"; }
-usage() { echo "usage: ci-lane.sh rules | build | prove | --lanes | <lane>" >&2; exit 2; }
+selector=gate/MitosGate/Workflow/CiSelect.lean
+usage() { echo "usage: ci-lane.sh rules | select | build | prove | --lanes | <lane>" >&2; exit 2; }
 lane=${1:-}
 [ $# -eq 1 ] || usage
 case $lane in
   --lanes) lanes ;;
   rules) rules ;;
+  select) select_lanes ;;
   build) build ;;
   prove) prove ;;
   *)
     lanes | grep -qxF -- "$lane" || usage
     out=${RUNNER_TEMP:?}/out
+    step "On a pull request, delete the files this lane does not read" project "$lane"
     step "The handed-over tree is complete, so this lane compiles none of it" handover_is_complete
     case $lane in
       core) core ;;
@@ -133,8 +133,8 @@ check() {
   want='core eval gate-tests-0 gate-tests-1 gate-tests-2 lean-tests-0 cheat-shard-0 cheat-shard-1 cheat-shard-2 accept'
   got=$(bash "$lane" --lanes | tr '\n' ' ')
   [ "${got% }" = "$want" ] || fail "ci-lane.sh --lanes is [${got% }], pinned [$want]"
-  yaml=$(job lane | sed -n 's/^        lane: \[\(.*\)\]$/\1/p' | tr -d ',')
-  [ "$yaml" = "$want" ] || fail "ci.yml's lane matrix is [$yaml], ci-lane.sh has [$want]"
+  [ "$(job lane | grep -cE '^        lane: ')" = 1 ] && job lane | grep -qFx '        lane: ${{ fromJSON(needs.build.outputs.lanes) }}' \
+    || fail "ci.yml's lane matrix is not exactly the build job's selection, so a lane of ci-lane.sh --lanes could be left out for good"
   vs=$(body verify_selected)
   for pair in gate-tests:gate_test_shards lean-tests:lean_test_shards cheat-shard:cheat_shards; do
     fam=${pair%%:*} var=${pair##*:}
@@ -158,25 +158,26 @@ check() {
   done
   [ "$(job prove | grep -cE '^(      - |        )run: ')" = 1 ] && job prove | grep -qFx '        run: .github/scripts/ci-lane.sh prove' \
     || fail "the prove job does not run exactly ci-lane.sh prove"
-  [ "$(body prove | head -1)" = "$selection_line" ] && [ "$(body prove | grep -cFx "$selection_line")" = 1 ] \
-    || fail "prove does not start by selecting every lane, once"
 
   [ "$(job rules | grep -cE '^(      - |        )run: ')" = 1 ] && job rules | grep -qFx '        run: .github/scripts/ci-lane.sh rules' \
     || fail "the rules job does not run exactly ci-lane.sh rules"
-  [ "$(job build | grep -cE '^(      - |        )run: ')" = 1 ] && job build | grep -qFx '        run: .github/scripts/ci-lane.sh build' \
-    || fail "the build job does not run exactly ci-lane.sh build"
+  [ "$(job build | grep -cE '^(      - |        )run: ')" = 2 ] && job build | grep -qFx '        run: .github/scripts/ci-lane.sh build' \
+    && job build | grep -qFx '        run: .github/scripts/ci-lane.sh select' \
+    || fail "the build job does not run exactly ci-lane.sh select and ci-lane.sh build"
+  [ "$(job build | grep -nFx '        run: .github/scripts/ci-lane.sh select' | cut -d: -f1)" -lt \
+    "$(job build | grep -nFx '        run: .github/scripts/ci-lane.sh build' | cut -d: -f1)" ] \
+    || fail "the build job selects the lanes after it builds"
+  body prove | grep -q SELECTED && fail "prove sets its own selection, so the lanes that build selected are not the ones it verifies"
   [ "$(job lane | grep -cE '^(      - |        )run: ')" = 1 ] && job lane | grep -qFx '        run: .github/scripts/ci-lane.sh "$LANE"' \
     || fail "the lane job does not run exactly ci-lane.sh \"\$LANE\""
 
   flat="^  step \"[^\"]*\" ([^|;&']|'[^']*')+\$|^  need_shellcheck\$|^  # |^\$"
-  nonflat() {
-    { if [ "$1" = prove ]; then body prove | grep -vFx "$selection_line" || true; else body "$1"; fi; } | grep -vE "$flat" || true
-  }
+  nonflat() { body "$1" | grep -vE "$flat" || true; }
   for fn in $listed; do
     [ -z "$(nonflat "$fn")" ] || fail "$fn is not a flat list of steps: $(nonflat "$fn" | head -1)"
   done
-  [ "$(steps build | tr '\n' '|')" = 'lake build "${targets[@]}"|standalone_gate|pack_tree|' ] \
-    || fail "build runs more than the gate build, the ldd check and the pack, so code an agent can merge could run before the tree is packed"
+  [ "$(steps build | tr '\n' '|')" = 'project build|lake build "${targets[@]}"|standalone_gate|pack_tree|' ] \
+    || fail "build runs more than the projection, the gate build, the ldd check and the pack, so code an agent can merge could run before the tree is packed"
   for fn in $listed; do
     [ "$(steps "$fn")" = "$(sed -n "s/^$fn|//p" <<<"$inventory")" ] \
       || fail "$fn does not run exactly the inventory's steps, in order: $(diff <(sed -n "s/^$fn|//p" <<<"$inventory") <(steps "$fn") | grep -m 2 '^[<>]' | tr '\n' ' ')"
@@ -232,10 +233,10 @@ mutate lint-after-build "$sh" \
   $'  step "Judged files pass gate 1 before any build" .github/scripts/accept-plugins.sh --lint-only\n  step "Example workspace builds" bash -c \'cd examples/acme && lake build\'' \
   $'  step "Example workspace builds" bash -c \'cd examples/acme && lake build\'\n  step "Judged files pass gate 1 before any build" .github/scripts/accept-plugins.sh --lint-only'
 mutate lane-missing-from-script "$sh" 'cheat-shard-{0..2} accept;' 'cheat-shard-{0..2};'
-mutate lane-missing-from-matrix "$wf" ', accept]' ']'
+mutate matrix-is-a-list "$wf" '        lane: ${{ fromJSON(needs.build.outputs.lanes) }}' '        lane: [core, eval, gate-tests-0, gate-tests-1, gate-tests-2, lean-tests-0, cheat-shard-0, cheat-shard-1, cheat-shard-2, accept]'
+mutate matrix-from-another-output "$wf" 'fromJSON(needs.build.outputs.lanes)' 'fromJSON(needs.build.outputs.other)'
 mutate fewer-shards "$sh" 'cheat_shards=3' 'cheat_shards=2'
 mutate lean-tests-missing-from-script "$sh" 'gate-tests-{0..2} lean-tests-0 ' 'gate-tests-{0..2} '
-mutate lean-tests-missing-from-matrix "$wf" 'gate-tests-2, lean-tests-0, ' 'gate-tests-2, '
 mutate lean-tests-not-verified "$sh" 'shard_dirs lean-test-logs lean-tests "$lean_test_shards"' 'shard_dirs lean-test-logs lean-tests-x "$lean_test_shards"'
 mutate lean-tests-no-record "$sh" ' --record-dir "$out"' ''
 mutate lean-tests-swallowed "$sh" '--record-dir "$out"' '--record-dir "$out" || true'
@@ -264,10 +265,20 @@ mutate gate-tests-constant-status "$sh" '--job "lane=$LANES" --shards "$gate_tes
 mutate prove-not-run "$wf" '        run: .github/scripts/ci-lane.sh prove' '        run: .github/scripts/ci-lane.sh rules'
 mutate prove-folder-moved "$wf" '          path: gate-test-logs' '          path: gate-test-logs-x'
 mutate prove-run-log-dropped "$sh" $'  step "Run-log day files match the base, one record per (task, role, attempt)" runlog\n' ''
-mutate prove-evidence-dropped "$sh" $'  step "The evidence of every lane family" verify_selected\n' ''
-mutate prove-results-unchecked "$sh" $'  step "Every job before prove succeeded, and the lane job ran" jobs_succeeded\n' ''
+mutate prove-evidence-dropped "$sh" $'  step "The evidence of every lane family that build selected" verify_selected\n' ''
+mutate prove-results-unchecked "$sh" $'  step "Every job before prove succeeded, and the lanes ran exactly when build selected some" jobs_succeeded\n' ''
 mutate prove-gate-unpacked-late "$sh" $'  step "The gate binary that the build job linked and checked" unpack_gate\n  step "Run-log day files match the base, one record per (task, role, attempt)" runlog\n' \
   $'  step "Run-log day files match the base, one record per (task, role, attempt)" runlog\n  step "The gate binary that the build job linked and checked" unpack_gate\n'
-mutate prove-selects-one-lane "$sh" "SELECTED=\$(lanes | jq -Rnc '[inputs]')" "SELECTED='[\"core\"]'"
-mutate prove-selection-swallowed "$sh" "SELECTED=\$(lanes | jq -Rnc '[inputs]')" "SELECTED=\$(lanes | jq -Rnc '[inputs]') || true"
-mutate selection-in-core "$sh" $'core() {\n' $'core() {\n  SELECTED=$(lanes | jq -Rnc \'[inputs]\')\n'
+mutate prove-selects-one-lane "$sh" $'prove() {\n' $'prove() {\n  SELECTED=\'["core"]\'\n'
+mutate prove-selects-every-lane "$sh" $'prove() {\n' $'prove() {\n  SELECTED=$(lanes | jq -Rnc \'[inputs]\')\n'
+mutate select-dispatch-noop "$sh" '  select) select_lanes ;;' '  select) : ;;'
+mutate project-dropped-from-build "$sh" $'  step "On a pull request, delete the files no lane reads, so the tree every lane takes cannot depend on them" project build\n' ''
+mutate project-dropped-from-lanes "$sh" $'    step "On a pull request, delete the files this lane does not read" project "$lane"\n' ''
+mutate project-of-another-job "$sh" 'project "$lane"' 'project eval'
+mutate project-after-handover "$sh" $'    step "On a pull request, delete the files this lane does not read" project "$lane"\n    step "The handed-over tree is complete, so this lane compiles none of it" handover_is_complete\n' \
+  $'    step "The handed-over tree is complete, so this lane compiles none of it" handover_is_complete\n    step "On a pull request, delete the files this lane does not read" project "$lane"\n'
+mutate project-after-build "$sh" $'  step "On a pull request, delete the files no lane reads, so the tree every lane takes cannot depend on them" project build\n  step "Build the gate, its test driver and fixtures" lake build "${targets[@]}"\n' \
+  $'  step "Build the gate, its test driver and fixtures" lake build "${targets[@]}"\n  step "On a pull request, delete the files no lane reads, so the tree every lane takes cannot depend on them" project build\n'
+mutate select-step-after-build "$wf" $'      - name: Choose the lanes by main\'s table, before any code of the pull request runs\n        id: select\n        run: .github/scripts/ci-lane.sh select\n      - name: Build the gate once, and pack the tree\n        run: .github/scripts/ci-lane.sh build\n' \
+  $'      - name: Build the gate once, and pack the tree\n        run: .github/scripts/ci-lane.sh build\n      - name: Choose the lanes by main\'s table, before any code of the pull request runs\n        id: select\n        run: .github/scripts/ci-lane.sh select\n'
+mutate selector-from-the-checkout "$sh" 'selector=gate/MitosGate/Workflow/CiSelect.lean' 'selector=gate/MitosGate/Workflow/Other.lean'

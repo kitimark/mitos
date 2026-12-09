@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 #   ci-lane.sh rules     Lean-free rule and script tests. They need no build, so they report even when the build is red.
+#   ci-lane.sh select    The build job's first step: the lanes this run needs, as the job output `lanes`
+#                        (gate/MitosGate/Workflow/CiSelect.lean holds the table, as the base commit has it).
 #   ci-lane.sh build     Compile the gate and core's spec once, check the gate binary, pack the tree for the
 #                        lanes and prove (and, in main-cache.yml, for main's cache).
 #   ci-lane.sh <lane>    One lane of the `lane` matrix, on the tree that the build job packed.
-#   ci-lane.sh prove     The prove job: every job succeeded, the run log holds, and every lane family has its
-#                        evidence, with the gate binary from the build job's tree.
-#   ci-lane.sh --lanes   The lane names, one per line. ci.yml's matrix lists the same names (ci-lane.test.sh).
+#   ci-lane.sh prove     The prove job: every job succeeded, the run log holds, and the evidence of every lane
+#                        family that build selected, with the gate binary from the build job's tree.
+#   ci-lane.sh --lanes   The lane names, one per line: the only list of them. ci.yml's matrix is select's output.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -35,6 +37,48 @@ pack_tree() {
 }
 
 handover_is_complete() { lake build --no-build "${targets[@]}"; }
+
+selector=gate/MitosGate/Workflow/CiSelect.lean
+
+classify() {
+  local rev=$1 verb=$2 input=$3 result=$4 dir="$RUNNER_TEMP/ci-select-$2"
+  shift 4
+  rm -f "$result" &&
+    mkdir -p "$dir" &&
+    git cat-file blob "$rev:lean-toolchain" > "$dir/lean-toolchain" &&
+    git cat-file blob "$rev:$selector" > "$dir/CiSelect.lean" &&
+    printf '\ndef main (args : List String) : IO UInt32 := MitosGate.Workflow.CiSelect.cli args\n' \
+      >> "$dir/CiSelect.lean" &&
+    (cd "$dir" && timeout 120 lean -DwarningAsError=true --run CiSelect.lean "$verb" "$input" "$result" "$@" > "$dir/stdout") &&
+    { [ ! -s "$dir/stdout" ] || { echo "::warning::the selector printed to stdout:"; head -n 20 "$dir/stdout" | sed 's/^/    | /'; false; }; } &&
+    [ -f "$result" ]
+}
+
+select_lanes() {
+  local all chosen='' names
+  mapfile -t names < <(lanes)
+  all=$(printf '%s\n' "${names[@]}" | jq -Rnc '[inputs]')
+  if [ "${GITHUB_EVENT_NAME:-}" = pull_request ] &&
+    git diff-tree -r --no-renames --name-only -z HEAD^1 HEAD > "$RUNNER_TEMP/changed" &&
+    classify HEAD^1 select "$RUNNER_TEMP/changed" "$RUNNER_TEMP/chosen" "${names[@]}" &&
+    chosen=$(jq -c -s -e --argjson all "$all" 'if length == 1 and (.[0] | type == "array" and
+      all(.[]; type == "string" and (. as $l | $all | index($l) != null))) then .[0] else empty end' "$RUNNER_TEMP/chosen")
+  then
+    echo "Lanes for this diff: $chosen"
+  else
+    chosen=$all
+    echo "Every lane runs: this is not a pull request, or the selection failed."
+  fi
+  printf 'lanes=%s\n' "$chosen" >> "$GITHUB_OUTPUT"
+}
+
+project() {
+  [ "${GITHUB_EVENT_NAME:-}" = pull_request ] || return 0
+  git ls-files -z > "$RUNNER_TEMP/tracked"
+  classify HEAD drop "$RUNNER_TEMP/tracked" "$RUNNER_TEMP/dropped" "$1" || return 1
+  xargs -0 -r rm -f -- < "$RUNNER_TEMP/dropped"
+  echo "Deleted $(tr -cd '\0' < "$RUNNER_TEMP/dropped" | wc -c) tracked files that $1 does not read."
+}
 
 selected_lanes() {
   jq -e -c -s 'if length == 1 and (.[0] | type == "array" and all(.[]; type == "string")) then .[0] else empty end' \
@@ -180,7 +224,8 @@ rules() {
   step "Only main-cache.yml saves the Lean tree, on main, and every lane takes this run's tree" .github/scripts/cache-key.test.sh
   step "The Lean bump script keeps Mathlib on the candidate toolchain" .github/scripts/bump-lean.test.sh
   step "The cheat corpus is partitioned across the shard lanes" .github/scripts/cheat-shard.test.sh
-  step "prove checks every job and the evidence of every lane family, and fails closed on a bad selection" .github/scripts/ci-select.test.sh
+  step "Lane selection and projection fail closed, prove checks what build selected, and CiSelect.lean holds no refused construct" .github/scripts/ci-select.test.sh
+  step "Each mutation of the selection code, and of the test that pins it, is caught" python3 -I .github/scripts/ci-select-mutants.test.py
   step "Every check is in a lane, in order, and no lane hides a failure" .github/scripts/ci-lane.test.sh
   step "The spec-label check fails closed" .github/scripts/ci-trust.test.sh
   step "No tracked file lies under a .lake directory" .github/scripts/no-tracked-lake.sh
@@ -188,6 +233,7 @@ rules() {
 }
 
 build() {
+  step "On a pull request, delete the files no lane reads, so the tree every lane takes cannot depend on them" project build
   step "Build the gate, its test driver and fixtures" lake build "${targets[@]}"
   step "The gate binary does not need the toolchain at runtime" standalone_gate
   step "Pack .lake and core/.lake into one file" pack_tree
@@ -235,26 +281,27 @@ accept() {
 }
 
 prove() {
-  SELECTED=$(lanes | jq -Rnc '[inputs]')
-  step "Every job before prove succeeded, and the lane job ran" jobs_succeeded
+  step "Every job before prove succeeded, and the lanes ran exactly when build selected some" jobs_succeeded
   step "The gate binary that the build job linked and checked" unpack_gate
   step "Run-log day files match the base, one record per (task, role, attempt)" runlog
-  step "The evidence of every lane family" verify_selected
+  step "The evidence of every lane family that build selected" verify_selected
 }
 
 # --- dispatch ---------------------------------------------------------------------------------
 
-usage() { echo "usage: ci-lane.sh rules | build | prove | --lanes | <lane>" >&2; exit 2; }
+usage() { echo "usage: ci-lane.sh rules | select | build | prove | --lanes | <lane>" >&2; exit 2; }
 lane=${1:-}
 [ $# -eq 1 ] || usage
 case $lane in
   --lanes) lanes ;;
   rules) rules ;;
+  select) select_lanes ;;
   build) build ;;
   prove) prove ;;
   *)
     lanes | grep -qxF -- "$lane" || usage
     out=${RUNNER_TEMP:?}/out
+    step "On a pull request, delete the files this lane does not read" project "$lane"
     step "The handed-over tree is complete, so this lane compiles none of it" handover_is_complete
     case $lane in
       core) core ;;

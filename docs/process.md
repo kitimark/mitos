@@ -150,8 +150,9 @@ any other. The core permits only the axioms in `core/comparator.json` (`propext`
 ### What runs where
 
 This is the check matrix. Before pushing, run every row that your change can affect, from the
-repository root. CI runs every row on each PR except those marked local only, and `gate` fails
-unless all of them pass; only the scorecard's numbers and an explained diff mismatch never fail it.
+repository root. CI runs the rows whose lanes read what a PR changes, and every row on each push to
+main and once a day (Lane selection, below), except those marked local only; `gate` fails unless all
+of them pass; only the scorecard's numbers and an explained diff mismatch never fail it.
 
 A local or agent build may use Lake's cache for speed. CI and the nightly run every Lake job with
 `LAKE_NO_CACHE=1`, and `mitos-gate workflow no-cache` checks that (`Suite.WorkflowNoCache` runs it on the workflows in `lake test`), so a pass that depends on the cache is
@@ -164,7 +165,7 @@ never merge evidence. Confirm cache-sensitive results (trust, cheats, sandbox) i
 | `lake exe mitos-gate lock --check` | `statements.lock` matches the compiled spec, and the root and core `lake-manifest.json` list the same git packages | any change under `core/` or to a pin | `- <old line>` and `+ <new line>`, then `statements.lock is out of date: the meaning of the trusted core changed.`; `statements.lock header does not match MitosGate.Lock.header`; `<n> spec module(s) is/are not reached from Mitos.Core.Spec: import it/each from core/Mitos/Core/Spec.lean, which is a spec change` after a line `core/<module>.lean: Mitos.Core.Spec does not import <module>, directly or transitively, so statements.lock has no line for its declarations`; or `root and core manifests disagree: …` |
 | `lake exe mitos-gate lock-models --workspace examples/acme --check` | `examples/acme/models.lock` pins every file under `Models/`; CI checks it at gate 0 | any change under `examples/acme/Models/` | `- ` and `+ ` lines, then `examples/acme/models.lock is out of date: it does not match the files under Models/.`; or `::error::lock-models stopped on an I/O error: …` (a model file that is not UTF-8) |
 | `git diff --no-renames --name-only -z origin/main...HEAD \| .github/scripts/ci-trust.sh spec-paths` | whether the diff touches a spec path (section 2), which needs the owner's `spec-approved` label | every PR | `required` or `ordinary`. In CI, `gate` fails with `These spec files changed without the spec-approved label:` and the paths |
-| `lake test`, or one suite with `lake test -- --suite <Name>` | the Lean suites in `gate-test/MitosGateTest/Suite/`: `Reachability` (every gate and test module is built, every suite registered, and no `gate/*-test.sh` runs `lake env lean`, `lean --run` or `lean --stdin` or `lake build`s a `MitosGate` module, because a Lean check is a suite here), `LintAllowlist` (gate 1's rules), `LintRatchet` (every ban and every rule of gate 2's built check has a cheat case or is in `eval/cheats/unguarded`), `BuiltCheck` (gate 2's built check: its rules on fixtures, and the sandboxed reader on probe modules it builds with `lean -o` in a scratch directory, with its fail-closed cases), `CiLogSanitize` (no printed line forges a workflow command or a `VERDICT:` line), `CheatsRunner`, `AcceptRecord`, `Driver`, `SuitesVerify`, `YamlViewProperty` (the YAML view on 4000 trees from a fixed seed), `Judgment` (how the gate judges the comparator's output), `OutcomeKernels` (`Outcome.kernels` names every kernel the pinned Lake's comparator runs), `ModelFiles` (gate 0's reading of model files), `LockMeaning` (which edits of the core move a line of `statements.lock`; it edits and rebuilds only fresh copies of the core in scratch directories, so no suite writes the repository's `core/`, its build or `statements.lock`; about 4 minutes) `ChildTimeout` (the bound on the suites' child processes), `LockHeader` (the lock's header check), `Imports` (`mitos-gate imports` on each layer's allowed and forbidden roots, and every pinned package is a root), `LandCloses` (which issues a pull request's body closes), `CheatsShard` (the cheat corpus's shards and their aggregate), `WatchCli` (the `watch` commands), `WatchAudit` (the Watch audit on planted violations), `WorkflowCli` (`mitos-gate workflow parse`, `leaves` and `placement` on the 148 fixtures of `gate/workflow-fixtures/cases.json`, the generated structure and line-work cases, a copy of `ci.yml` with one change each, the live workflows and the setup action, and 26 mutations of two workflows: the refusals and exit codes, no `PANIC`, and an accepted file's leaves rebuild into one tree), `WorkflowNoCache` (`mitos-gate workflow no-cache`: the live workflows and `ci-lane.sh` are accepted, 41 one-change copies of them are rejected with the exact diagnostic, and the `env` precedence, the file-name rule, the list of Lake jobs and the exit-2 refusals; each call's exit code, empty standard output, exact standard error and no `PANIC`), `WorkflowSelect` (`mitos-gate workflow get` and `each`: every pick, subtrees, order, cardinality, the refused selector grammar, bad arguments and files, and a selected value or key that would forge a runner command; each call's exit code, exact standard output, empty standard error exactly on exit 0, and no `PANIC`), `WorkflowPins` (`mitos-gate workflow pins` on a copy of the live workflows with one change each: the live bundle's silence, the exact refusal and exit code of each change to the retired land workflow, the app-token mint, `ci.yml`'s triggers, schedule and environment, `nightly.yml`'s comparator and canary and `owner-ping.yml`, and each change that must stay accepted; and the setup action's cleanup step read through `workflow get` and `each`, run under `.github/scripts/cache-logs.test.sh` in its three scenarios, and refused for each of seven changes; each call's exit code, empty standard output, exact standard error and no `PANIC`), `SuitesVerifyGateTests` (`mitos-gate suites verify` refuses a bad `gate-tests` checkout, record or shard), `SandboxArgv` (`MitosGate.Sandbox`'s printed command, in process: the golden argument vectors of the worker and the author policy, the `--seconds` limits, the printer's refusals and exit codes, the scratch overlaps, the path syntax, and the file-system refusals of `authorPolicy` and `workerPolicy` on fixture directories; no `bwrap`) and `SandboxProbes` (the enforcement probes of P3-003: each attack, run by a Python payload under the author and the worker policy of `Sandbox.argv`, is stopped, and gets through when one mechanism is removed from the command; the probe builds of `lean` and the printer's missing-tool refusals; it needs a normal user, `bwrap` and unprivileged user namespaces, and fails without them; about 3 minutes) | any change under `gate/` or `gate-test/` | `mitos-test: <n> suites, <m> failed`, then `mitos-test: failed: <suite file>` for each; the suite's log above names the check |
+| `lake test`, or one suite with `lake test -- --suite <Name>` | the Lean suites in `gate-test/MitosGateTest/Suite/`: `Reachability` (every gate and test module is built, every suite registered, and no `gate/*-test.sh` runs `lake env lean`, `lean --run` or `lean --stdin` or `lake build`s a `MitosGate` module, because a Lean check is a suite here), `LintAllowlist` (gate 1's rules), `LintRatchet` (every ban and every rule of gate 2's built check has a cheat case or is in `eval/cheats/unguarded`), `BuiltCheck` (gate 2's built check: its rules on fixtures, and the sandboxed reader on probe modules it builds with `lean -o` in a scratch directory, with its fail-closed cases), `CiLogSanitize` (no printed line forges a workflow command or a `VERDICT:` line), `CiSelect` (the command that `ci-lane.sh select` and `project` run with `lean --run`: the NUL-separated path lists, the result file, no output on standard output, the usage exit code, and that the lane list of the fixtures is that of `ci-lane.sh --lanes`), `CheatsRunner`, `AcceptRecord`, `Driver`, `SuitesVerify`, `YamlViewProperty` (the YAML view on 4000 trees from a fixed seed), `Judgment` (how the gate judges the comparator's output), `OutcomeKernels` (`Outcome.kernels` names every kernel the pinned Lake's comparator runs), `ModelFiles` (gate 0's reading of model files), `LockMeaning` (which edits of the core move a line of `statements.lock`; it edits and rebuilds only fresh copies of the core in scratch directories, so no suite writes the repository's `core/`, its build or `statements.lock`; about 4 minutes) `ChildTimeout` (the bound on the suites' child processes), `LockHeader` (the lock's header check), `Imports` (`mitos-gate imports` on each layer's allowed and forbidden roots, and every pinned package is a root), `LandCloses` (which issues a pull request's body closes), `CheatsShard` (the cheat corpus's shards and their aggregate), `WatchCli` (the `watch` commands), `WatchAudit` (the Watch audit on planted violations), `WorkflowCli` (`mitos-gate workflow parse`, `leaves` and `placement` on the 148 fixtures of `gate/workflow-fixtures/cases.json`, the generated structure and line-work cases, a copy of `ci.yml` with one change each, the live workflows and the setup action, and 26 mutations of two workflows: the refusals and exit codes, no `PANIC`, and an accepted file's leaves rebuild into one tree), `WorkflowNoCache` (`mitos-gate workflow no-cache`: the live workflows and `ci-lane.sh` are accepted, 41 one-change copies of them are rejected with the exact diagnostic, and the `env` precedence, the file-name rule, the list of Lake jobs and the exit-2 refusals; each call's exit code, empty standard output, exact standard error and no `PANIC`), `WorkflowSelect` (`mitos-gate workflow get` and `each`: every pick, subtrees, order, cardinality, the refused selector grammar, bad arguments and files, and a selected value or key that would forge a runner command; each call's exit code, exact standard output, empty standard error exactly on exit 0, and no `PANIC`), `WorkflowPins` (`mitos-gate workflow pins` on a copy of the live workflows with one change each: the live bundle's silence, the exact refusal and exit code of each change to the retired land workflow, the app-token mint, `ci.yml`'s triggers, schedule and environment, `nightly.yml`'s comparator and canary and `owner-ping.yml`, and each change that must stay accepted; and the setup action's cleanup step read through `workflow get` and `each`, run under `.github/scripts/cache-logs.test.sh` in its three scenarios, and refused for each of seven changes; each call's exit code, empty standard output, exact standard error and no `PANIC`), `SuitesVerifyGateTests` (`mitos-gate suites verify` refuses a bad `gate-tests` checkout, record or shard), `SandboxArgv` (`MitosGate.Sandbox`'s printed command, in process: the golden argument vectors of the worker and the author policy, the `--seconds` limits, the printer's refusals and exit codes, the scratch overlaps, the path syntax, and the file-system refusals of `authorPolicy` and `workerPolicy` on fixture directories; no `bwrap`) and `SandboxProbes` (the enforcement probes of P3-003: each attack, run by a Python payload under the author and the worker policy of `Sandbox.argv`, is stopped, and gets through when one mechanism is removed from the command; the probe builds of `lean` and the printer's missing-tool refusals; it needs a normal user, `bwrap` and unprivileged user namespaces, and fails without them; about 3 minutes) | any change under `gate/` or `gate-test/` | `mitos-test: <n> suites, <m> failed`, then `mitos-test: failed: <suite file>` for each; the suite's log above names the check |
 | `lake --dir run test` | the Lean suites of `run/RunTest/Suite/`, which `run/RunTest.lean` lists: `Digest` (the SHA-256 that the record gives each suite file). With `--record-dir DIR` it writes the record that `prove` checks with `mitos-gate suites verify --prefix run-tests` | any change under `run/` | `FAIL <check>` lines, then `mitos-run-test: <n> suites, <m> failed` |
 | `cd core && lake check` | the core has no `sorry` and uses only `propext`, `Quot.sound` and `Classical.choice` | any change under `core/` | Lake's `error:` lines |
 | `cd core && lake comparator --paranoid` | the implementation proves exactly the Challenge, on every kernel | any change under `core/` | `Your solution is okay!` on success; otherwise the cause, such as `Illegal axiom detected: '<name>'` or `Challenge and solution theorem statement do not match` |
@@ -174,7 +175,7 @@ never merge evidence. Confirm cache-sensitive results (trust, cheats, sandbox) i
 | `lake --dir eval/score exe mitos-score <fixture-dir>`, for each directory in `eval/fixtures/` | precision and recall per edge type against the hand labels | a change to the resolver, a plugin, a fixture or the scorer | the numbers never fail; a scorer error exits non-zero |
 | `lake --dir eval/diff build`, `eval/diff/check-pins.sh`, `eval/diff/selftest.sh`, `lake --dir eval/diff exe mitos-diff eval/diff` | the `GoMod` plugin against the vendored `go mod edit -json` outputs | a change to `GoMod` or `eval/diff/` | `mitos-diff` exit 1: a mismatch `eval/diff/triage.tsv` does not explain, or a stale line there (a warning on a PR); exit 2: unreadable input |
 | `lake --dir eval/mutants exe mitos-mutants --prepare <dir>` | every case in `eval/mutants/cases/` prepares, the lint refuses exactly the `rejects=lint` cases, and a case with `breaks=` names every Challenge theorem | a change to the Challenge, the proofs or `eval/mutants/` | `<case>: <reason>`, or `<theorem>: no case with breaks= and no rejects= names this theorem` |
-| `gate/<name>-test.sh` | the shell suite of one gate area, such as `gate/land-*-test.sh` for Land, for what tests code that is not Lean (a Go or Python oracle, a JavaScript action, a shell script) and, until its move PR lands, a suite of Lean code that needs Git, Lake packages or `bwrap`: a new test of Lean code goes in `lake test` even then (`plan/phase-3.md`, Tests); CI runs every `gate/*-test.sh` suite, sharded by `.github/scripts/gate-tests.py` | a change to the area the suite names | `FAIL` lines, or `<n> passed, <m> failed` |
+| `gate/<name>-test.sh` | the shell suite of one gate area, such as `gate/land-*-test.sh` for Land, for what tests code that is not Lean (a Go or Python oracle, a JavaScript action, a shell script) and, until its move PR lands, a suite of Lean code that needs Git, Lake packages or `bwrap`: a new test of Lean code goes in `lake test` even then (`plan/phase-3.md`, Tests); the gate-tests lanes run every `gate/*-test.sh` suite, sharded by `.github/scripts/gate-tests.py` (Lane selection says when CI runs them) | a change to the area the suite names | `FAIL` lines, or `<n> passed, <m> failed` |
 | `python3 .agents/scripts/agents-skills.py check` | the neutral tree under `.agents/` matches its roster, and the root `AGENTS.md` stays a short pointer | any change under `.claude/skills/`, `.claude/agents/` or `.agents/`, or to `AGENTS.md` | `<kind>: <path>: <detail>` per fault; after a rewrite-class edit, run `stamp` first (`.claude/README.md`) |
 | `.claude/scripts/plan-tasks.test.sh` | every plan row that links an issue has a task file with a Design block, or is in `.claude/scripts/plan-tasks.pending`, a list that only shrinks: a listed row with a valid file fails | a change to `plan/` or `tasks/` | `FAIL the tree`, then one line per offending row or file |
 | `.claude/scripts/pre-pr-check.test.sh`, `.claude/scripts/gh-api-rest.test.sh`, `.claude/scripts/sourced-bash.test.sh` | `pre-pr-check.sh` on replayed past findings; `gh` called only as `gh api`, never GraphQL; sourced bash files have a shebang and pass `shellcheck -x` | a change to the script tested | `FAIL` lines, non-zero exit |
@@ -184,11 +185,13 @@ never merge evidence. Confirm cache-sensitive results (trust, cheats, sandbox) i
 The table is not the full list of the checks CI runs on a PR. `.github/workflows/ci.yml` and the
 one script it runs, `.github/scripts/ci-lane.sh`, are: the script holds every command, and
 `.github/scripts/ci-lane.test.sh` pins each job's and lane's steps. CI also runs the script tests
-under `.github/scripts/` (`*.test.sh` and `gate-tests.test.py`) and the example workspace's build
-(`cd examples/acme && lake build`). `prove` fails unless every job before it succeeded, the run-log
-records pass (`mitos-gate runlog`, run with the gate binary that the build job linked) and each lane
-family's evidence verifies (`mitos-gate suites verify`, and `mitos-gate cheats aggregate` for the
-cheat corpus), and `gate`, the only required check, reads `prove`.
+under `.github/scripts/` (`*.test.sh`, `gate-tests.test.py` and `ci-select-mutants.test.py`) and the
+example workspace's build (`cd examples/acme && lake build`). The `build` job's first step chooses
+the lanes (Lane selection, below). `prove` fails unless every job before it succeeded, the lane job
+ran exactly when build selected a lane, the run-log records pass (`mitos-gate runlog`, run with the
+gate binary that the build job linked) and the evidence of each lane family that build selected
+verifies (`mitos-gate suites verify`, and `mitos-gate cheats aggregate` for the cheat corpus), and
+`gate`, the only required check, reads `prove`.
 
 A gate file that a module imports must itself be a module, because a module cannot import a
 non-module file. The build-time audits that walk the environment (`gate/MitosGate/Watch.lean`,
@@ -223,7 +226,59 @@ the differential run against Go (`eval/diff/check-pins.sh --online`, then
 mismatch), mutation testing on the external kernels (`lake --dir eval/mutants exe mitos-mutants
 --paranoid`, where every Challenge theorem must be broken by a refuted case), and the toolchain
 canary (`.github/scripts/bump-lean.sh <version>`, then the checks on the newest stable Lean and a
-newer release candidate).
+newer release candidate). It also dispatches `ci.yml` on main (the `ci-on-main` job, the shape of
+`main-cache.yml`'s dispatch), so every lane runs once a day on the whole tree.
+
+### Lane selection
+
+A pull request runs the lanes that read what it changes. Main runs every lane, on each push and in
+the nightly's daily dispatch.
+
+**Selecting.** The first step of `build`, `ci-lane.sh select`, runs the base commit's
+`gate/MitosGate/Workflow/CiSelect.lean` (the blob of `HEAD^1`) with `lean --run`, under the toolchain
+that the base commit's `lean-toolchain` names, in a folder outside the checkout and before any code of
+the pull request runs. A pull request that edits the table is so selected by the table it replaces.
+Its input is `git diff-tree -r --no-renames --name-only -z HEAD^1 HEAD`, so a rename lists both
+paths. It writes one JSON list of lane names to a file and prints nothing. Every lane runs when
+the event is not a pull request, when the selector fails or prints a byte, when the file holds
+anything but one list of known lane names, when no path changed, or when the base has no selector yet.
+The list is the job output `lanes`, the matrix of the `lane` job, which is skipped when the list is
+empty. `ci-lane.sh --lanes` is the one list of lane names; `CiSelect.ciLanes`, which the theorems
+and fixtures use, is checked against it.
+
+**Areas.** Each path is in one area, and a job reads some areas. The shared area, which every job
+reads, holds every path that no row below names, every pin name (`lean-toolchain`, `lakefile.toml`,
+`lakefile.lean`, `lake-manifest.json`, `.gitattributes`, `.gitignore`, `.gitmodules`) at any depth, and
+every path with an empty, `.` or `..` segment. The Lean modules of `gate/` stay shared: every lane
+runs one linked binary, and no projection can tell which of its modules a lane uses. The areas that
+only some jobs read:
+
+- no lane: `docs/`, `plan/`, `tasks/`, `reports/`, `research_notes/`, `.agents/`, `.cursor/`,
+  `ops/runs/`, `.claude/` (but `.claude/scripts/lib/`, `land.sh` and `land-queue.py`, which lanes
+  run, are shared), `README.md`, `CLAUDE.md`, `AGENTS.md` and `.coderabbit.yaml`. No lane reads
+  them. A PR that changes only these selects no lane, and `prove` and `gate` still run.
+
+**Projection.** On a pull request, the first step of `build` and of each lane, `ci-lane.sh
+project <job>`, deletes from the working tree every tracked file of an area that the job does not
+read, by the table of the merge commit it projects. A check that reads such a file by path fails in
+the pull request that adds the read, whatever that pull request selects (#783, where a gate suite ran
+a hook's test that no row named). The `rules`, `prove` and `gate` jobs delete nothing. Projection
+does not stop a read through Git's objects (`git show HEAD:docs/x`), a restore of the deleted files
+(`git checkout -- .`), or a walk or an existence test over a dropped area. A step of `rules`,
+`ci-select.test.sh`, finds the first two in the code that lanes run, against an exact list of the
+files that read Git objects, with their line counts and why each reads no dropped area; a new
+reader, or one gone, fails until the list is edited, in a file the owner merges. The daily run covers
+a walk.
+
+**What pins the table.** `CiSelect.lean` imports only `Init`. Its theorems, and the `#guard`
+fixtures, which include #783, #922 and #1002, are checked by `lake build`. `lean --run` runs
+compiled code, which `#guard` and the theorems do not check, so `ci-select.test.sh` refuses in
+the file every source of compiled code that differs from its kernel definition (`implemented_by`,
+`extern`, `export`, `csimp`, `init`, `partial`, `unsafe`, `opaque`, `axiom`, `sorry`, `native`,
+macros and syntax, attributes, imports and every `#` command but `#guard`), and
+`ci-select-mutants.test.py` mutates that check, the Git-read check, `select`, `project` and `prove`.
+A change to the table is a change under `gate/`, which is shared: every lane runs, and the owner
+merges it.
 
 ### Lock files pin meaning
 
@@ -331,7 +386,7 @@ own, since CI reads every `models.lock` path as spec). The parser is in
 each in a fresh copy of the workspace, `--jobs N` at a time (default 4), each stopped after
 `--timeout S` seconds (default 600). Naming cases runs only those. The logs are
 `.lake/cheats/<case>.full.log` and `<case>.comparator.log`, and CI uploads them as the `cheat-logs`
-artifact.
+artifact when the run selected the cheat shards (a PR that selects none leaves no artifact).
 
 ### Security fixes
 
