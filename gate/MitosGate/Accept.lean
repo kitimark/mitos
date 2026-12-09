@@ -1,6 +1,7 @@
 module
 
 public import Mathlib.Data.List.Nodup
+public import MitosGate.Base.Lookup
 public import MitosGate.Cheats
 public import MitosGate.Excerpt
 public import MitosGate.GateId
@@ -878,15 +879,6 @@ def runAccept (c : Config) : IO UInt32 := do
   IO.println v.render
   return v.exitCode
 
-theorem lookup_eq_some_iff_mem {es : List (String × String)} (h : (es.map (·.1)).Nodup)
-    {p v : String} : es.lookup p = some v ↔ (p, v) ∈ es := by
-  have mem {w} (hw : es.lookup p = some w) : (p, w) ∈ es := by
-    obtain ⟨_, _, rfl, -⟩ := List.lookup_eq_some_iff.1 hw
-    simp
-  refine ⟨mem, fun hv => ?_⟩
-  obtain ⟨w, hw⟩ := Option.isSome_iff_exists.1 (List.lookup_isSome_iff.2 ⟨_, hv, BEq.rfl⟩)
-  rw [hw, (Prod.mk.inj (List.inj_on_of_nodup_map h (mem hw) hv rfl)).2]
-
 theorem lockCheck_eq_nil_iff {lock : String} {actual : List (String × String)} :
     lockCheck lock actual = [] ↔
       lock ≠ "" ∧ ∃ listed, lockEntries lock = .ok listed ∧ ∀ e, e ∈ actual ↔ e ∈ listed := by
@@ -898,7 +890,7 @@ theorem lockCheck_eq_nil_iff {lock : String} {actual : List (String × String)} 
     | error msg => simp [he]
     | ok listed =>
       have key := fun {p v : String} =>
-        lookup_eq_some_iff_mem (lockEntries_nodup hle) (p := p) (v := v)
+        Base.Lookup.lookup_eq_some_iff_mem (lockEntries_nodup hle) (k := p) (v := v)
       have file : ∀ p v, fileError listed (p, v) = none ↔ (p, v) ∈ listed := fun p v => by
         rw [← key, fileError]
         cases listed.lookup p <;> simp
