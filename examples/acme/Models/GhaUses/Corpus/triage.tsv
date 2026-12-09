@@ -1,0 +1,6 @@
+# case	missing|extra	fact kind	identity kind	key	issue
+anchor	missing	requires	gha-uses	actions/cache@v4	#985
+anchor	missing	requires	gha-uses	actions/checkout@v4	#985
+block-scalar	missing	requires	gha-uses	actions/checkout@v4	#985
+crlf	missing	requires	gha-uses	crlf/folded @v1	#985
+flow	missing	requires	gha-uses	actions/checkout@v4	#985

@@ -1,0 +1,10 @@
+# Ünïcode in a comment: é
+name: ünïcode
+on: push
+jobs:
+  a:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: é
+        uses: ./.github/actions/é
+      - uses: actions/checkout@v4

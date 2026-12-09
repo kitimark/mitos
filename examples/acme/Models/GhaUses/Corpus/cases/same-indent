@@ -1,0 +1,10 @@
+on: push
+jobs:
+  a:
+    runs-on: ubuntu-24.04
+    steps:
+    - uses: actions/checkout@v4
+    - name: Go
+      uses: actions/setup-go@v5
+  b:
+    uses: ./.github/workflows/other.yml
