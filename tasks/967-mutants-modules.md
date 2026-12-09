@@ -1152,7 +1152,27 @@ files after them.
 ## Done when
 
 - [ ] all `checks` pass locally, and D1 to D7 are recorded in the PR body
-- [ ] no `sorry`, no new axioms
-- [ ] each in-scope function of `threat_model` has its characterizing theorem, proved
-- [ ] the PR body states both threat-model lists before its first review
-- [ ] run-log record written (ops/runs/)
+- [x] no `sorry`, no new axioms
+- [x] each in-scope function of `threat_model` has its characterizing theorem, proved
+- [x] the PR body states both threat-model lists before its first review
+- [x] run-log record written (ops/runs/)
+
+## Build notes
+
+- Built on `claude/967-mutants-modules`. The PR body records D0 to D7 with their numbers. Local
+  runs built core on a 5-file stand-in for the Mathlib modules it imports, because the Mathlib
+  cache host answered 403, so CI's `mutants_prepare` step and the nightly are the runs on the
+  real Mathlib.
+- Deviations, each with its reason in the PR body: `length_nsScopes` is inlined with core's length
+  lemmas, and `moduleNames_length` comes from `List.filterMap_length_eq_length` (theorems 95 →
+  108); 12 meta imports, not 15; `@[no_expose]` also on `keywordsOf`, `attributesOf` and
+  `opensOf`; two more `balancedFrom` #guards and a `run_cmd` pin of `readParse`'s token step
+  (#guards 173 → 199). D5-a flipped: the value cross-check probe is `@[expose]`'s pin.
+- Not written: the P1-006 note (Doc lines) and the matching update of
+  `tasks/P1-006-mutation-testing.md:749`, whose list of what the refutation Challenge holds now
+  leaves out the `module` line and the approved `@[expose] public section` line. The file was
+  outside the builder's brief.
+- The first Done-when box stays open: `build`, `imports`, `lock`, `accept-toy` and `cheats` read
+  no file under `eval/mutants/` and were left to CI, because the real Mathlib was not reachable
+  and the brief ruled out a local cheat corpus. The eval/mutants checks, the run log and
+  pre-pr-check passed locally.

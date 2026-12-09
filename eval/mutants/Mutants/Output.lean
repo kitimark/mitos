@@ -3,6 +3,7 @@ module
 public import Lean.Meta.AppBuilder
 public import MitosGate.Lint
 public import Mutants.CrossCheck
+meta import MitosGate.Lint
 meta import Mutants.CrossCheck
 
 @[expose] public section
@@ -494,5 +495,13 @@ def modsysKeysWith (sec : Cmd) : Option (List (String × Nat)) :=
 #guard (refutationGen [] probeDefs (misread hiddenVariableSource) ["resolve_total"]).toOption.map
     (·.wants) ==
   some [(holesName, .holes probeDefs), ("Mitos.Refute.resolve_total", .negated "resolve_total")]
+
+run_cmd do
+  let env := Parser.parserExtension.addEntry (← getEnv) (.token "List")
+  match ← readParse env "" with
+  | .error e =>
+    unless e.endsWith "tokens that a definition hole line may hold as a word: [List]" do
+      throwError "readParse refused for another reason: {e}"
+  | .ok _ => throwError "readParse parsed with a token table that breaks the line reader's assumptions"
 
 end Mutants.Output

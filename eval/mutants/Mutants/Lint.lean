@@ -592,6 +592,8 @@ def check (env : Environment) (k : Kind) (a : Allowed) (file src : String) : IO 
 #guard balancedFrom 0 [.close (some [])] == false
 #guard balancedFrom 0 [.ns (some ["Mitos", "Refute"]), .sec (some []), .close (some []),
   .close (some ["Mitos", "Refute"]), .decl (some ["x"])]
+#guard !balancedFrom 0 [.ns (some ["Mitos"]), .close (some ["Mitos"]), .close (some [])]
+#guard [Scoped.ns none, .sec none, .close none].all fun c => !balancedFrom 1 [c]
 #guard Kind.impl.declOk ["Mitos", "Impl", "resolve"] && !Kind.impl.declOk ["Mitos", "Impl"] &&
   !Kind.impl.declOk ["Mitos", "Refute", "Mitos", "Spec", "X"] && !Kind.impl.declOk ["Mitos", "Mitos", "Impl", "resolve"] &&
   !Kind.impl.declOk ["Mitos", "Impl", "_root_", "x"]
