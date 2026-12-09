@@ -46,12 +46,19 @@ at c15bc3f8 with the toolchain's own `lean`:
   `/tmp/own967-13619642/` for threat item 13's token step) are design-time evidence only, and
   nothing keeps them. The builder reruns D0 in its own scratch, and the probes that the types
   field and threat items 4, 6, 12 and 13 rest on, before it relies on them.
+- Two open PRs touch the lines this design cites. #976 (#961 (b) and (c)) adds the parse probes
+  `meta` and `all`, two `module` sources with a new `readsModule` field, so the 7 parse probes
+  become 9, and it adds sentences on `run/`'s public `main` to the docs/process.md paragraph
+  this row rewrites. #977 (#961 (d)) rewrites the paragraph before it, so its line numbers move.
+  If either merges before the build, the builder keeps what it added: each "7 parse probes"
+  below reads 9, the two new probes keep #976's literal sources (parse probes are never built),
+  and the new paragraph keeps #976's sentences (Doc lines).
 
 ## Design
 
-depth: build. The sketch (below, and in full with proofs in the scratch file named in D0)
-  type-checks at c15bc3f8; the fixtures are named under fixtures.
-revisit_when: none
+depth: build. The sketch (below, and in full with proofs in the scratch files named in D0 and
+  threat item 13) type-checks at c15bc3f8; the fixtures are named under fixtures.
+revisit_when: re-check after #976 and #977 merge, which touch the same lines (Context)
 modules:
   - eval/mutants/lakefile.toml: package configuration. Adds the top-level line
     `requiresModuleSystem = true`. 22 -> 23 lines. Copies run/lakefile.toml.
@@ -88,8 +95,9 @@ modules:
     Six #guards get new expected values (+4 lines: the 5-line head replaces the 1 import line).
     About 333 -> 360 lines. Copies its own layout.
   - eval/mutants/Mutants/Output.lean: the parse and output checks and their probes.
-    OutProbe holds a ProbeText. Each parse probe's source is the .plain of a ProbeText, byte
-    for byte today's, and four #guards pin that. readParse first runs tokenProblems on the token
+    OutProbe holds a ProbeText. The five parse probes built from hiddenVariableSource,
+    trailingSource and the CrossCheck sources take them from the .plain of a ProbeText, byte for
+    byte today's, and four #guards pin that; modsys and prelude keep their literal sources. readParse first runs tokenProblems on the token
     table of the environment it parses with, and returns `.error` when the list is not empty
     (threat item 13); its parse is unchanged. About 469 -> 495 lines.
   - eval/mutants/Main.lean: the runner's IO shell.
@@ -614,7 +622,8 @@ workspaces of the mutants' judged runs". After this row that is wrong. New text:
 > hide the warning, and the schema of `.github/scripts/run-boundary.sh` bars it, and any value of
 > `requiresModuleSystem` but `true`, from `run/lakefile.toml`.
 
-The milestone sentence after it stays.
+The milestone sentence after it stays. If #976 has merged first, its sentences on `run/`'s
+public `main` stay too, after the sentence on `run-boundary.sh`'s schema.
 
 **`tasks/P1-006-mutation-testing.md`.** Line 104 ("The generated solution module
 `Mitos.Proofs.Refute` imports it and nothing else") and line 164 ("plain `import`s, no `module`
