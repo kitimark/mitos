@@ -1,0 +1,9 @@
+on: push
+jobs:
+  a:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: crlf/plain@v1
+      - uses: >-
+          crlf/folded
+          @v1
