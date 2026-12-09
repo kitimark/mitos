@@ -1,9 +1,9 @@
 # tasks/964-acme-modules.md
 
 phase: n/a (milestone 15, Module system everywhere; issue #964)
-goal: `examples/acme/lakefile.toml` sets `requiresModuleSystem = true`, and its 9 Lean files (7 models, 2 plugins) are modules that build with no module-system warning; gate 1 requires every judged plugin and model to be a `module`, allows `public import`, still rejects `prelude`, `meta import` and `import all`, and parses the file with the syntax Lean loads for a module (`MitosGate.Loaded`); gate 2's built check passes an honest module and reads all of a module's compiled code; every check, case, theorem and `expect` line is at least as strong as at 109f067d, except the removals and changes that owner decisions 1 to 3 and 5 name
-statement: none (tooling task). The PR rewrites 7 lines of `examples/acme/models.lock`, so it needs the owner's `spec-approved` label, and the owner merges it (owner decision 4)
-touches: examples/acme/lakefile.toml; the 7 model and 2 plugin `.lean` files of examples/acme/ (header lines only, D2 and D5); examples/acme/models.lock (its 7 `.lean` lines, through `lock-models` only); examples/acme/accepted/GoMod.json and ToyRequire.json (through `accept-plugins.sh --record` only); gate/MitosGate/Loaded.lean (new); gate/MitosGate/Lint.lean; gate/MitosGate/ImportsCli.lean (one line); gate/MitosGate/Built.lean (one entry of `allowedExtensions`); gate/MitosGate/BuiltScan.lean (`observe`, the module's `.ir` entries); gate-test/MitosGateTest/Suite/LintAllowlist.lean; gate-test/MitosGateTest/Suite/LintRatchet.lean (one word); gate-test/MitosGateTest/Suite/BuiltCheck.lean (two module probes and one pair check); eval/cheats/: the 134 overlay `.lean` files outside `Corpus/` (header lines only, D2), the `why=` lines of plugin_dotdot_import and plugin_dotdot_surface, the `lock_append=` line of plugin_dotdot_surface, one line of eval/cheats/unguarded, and 10 new case directories; docs/process.md; tasks/964-acme-modules.md; ops/runs/
+goal: `examples/acme/lakefile.toml` sets `requiresModuleSystem = true`, and its 10 Lean files (8 models, 2 plugins) are modules that build with no module-system warning; gate 1 requires every judged plugin and model to be a `module`, allows `public import`, still rejects `prelude`, `meta import` and `import all`, and parses the file with the syntax Lean loads for a module (`MitosGate.Loaded`); gate 2's built check passes an honest module and reads all of a module's compiled code; every check, case, theorem and `expect` line is at least as strong as at 109f067d, except the removals and changes that owner decisions 1 to 3 and 5 name
+statement: none (tooling task). The PR rewrites 8 lines of `examples/acme/models.lock`, so it needs the owner's `spec-approved` label, and the owner merges it (owner decision 4)
+touches: examples/acme/lakefile.toml; the 8 model and 2 plugin `.lean` files of examples/acme/ (header lines only, D2 and D5); examples/acme/models.lock (its 8 `.lean` lines, through `lock-models` only); examples/acme/accepted/GoMod.json and ToyRequire.json (through `accept-plugins.sh --record` only); gate/MitosGate/Loaded.lean (new); gate/MitosGate/Lint.lean; gate/MitosGate/ImportsCli.lean (one line); gate/MitosGate/Built.lean (one entry of `allowedExtensions`); gate/MitosGate/BuiltScan.lean (`observe`, the module's `.ir` entries); gate-test/MitosGateTest/Suite/LintAllowlist.lean; gate-test/MitosGateTest/Suite/LintRatchet.lean (one word); gate-test/MitosGateTest/Suite/BuiltCheck.lean (three module probes and one pair check); eval/cheats/: the 134 overlay `.lean` files outside `Corpus/` (header lines only, D2), the `why=` lines of plugin_dotdot_import and plugin_dotdot_surface, the `lock_append=` line of plugin_dotdot_surface, one line of eval/cheats/unguarded, and 10 new case directories; docs/process.md; tasks/964-acme-modules.md; ops/runs/
 must_not_touch: statements.lock, core/, run/, .github/, eval/mutants/, eval/diff/, eval/score/, the root lakefile.toml, lean-toolchain and lake-manifest.json, examples/acme/lean-toolchain and lake-manifest.json, the `Corpus/` files and their models.lock lines, gate/MitosGate/Accept.lean, gate/MitosGate/Cheats*.lean, plan/, and every `full=`, `comparator_only=`, `guards=`, `built=`, `model_approved=` and `heavy=` line of the 84 cases at 109f067d
 checks: build, imports, lock, `lock-models --workspace examples/acme --check`, accept-toy, `lake test` (LintAllowlist, LintRatchet and BuiltCheck among its suites), cheats (CI, and D6's cases locally), `cd examples/acme && lake build` with no warning (D5), `accept-plugins.sh --lint-only`, `--record` and `--no-record` (D8), eval/diff and eval/score as at main (D9), runlog, pre-pr-check
 budget: 10 iterations · 8h wall · tokens not metered. Build budget: one heavy build at a time across all agents, `timeout 900` on each `lake build`, `lake test`, acme build and cheat case; no full cheat corpus outside CI (D6 runs 24 cases, one at a time); each flip of D7 rebuilds only the gate and runs one suite or one case.
@@ -13,7 +13,7 @@ escalation: hint → automation → stronger model → pair → split → revisi
 
 [#964](https://github.com/kitimark/mitos/issues/964), part of
 [milestone 15](https://github.com/kitimark/mitos/milestone/15). After #954 the core is on the
-module system, and `examples/acme` is not. Its 7 models and 2 plugins are plain files, and gate 1
+module system, and `examples/acme` is not. Its 8 models and 2 plugins are plain files, and gate 1
 keeps every judged file that way. At 109f067d, `Lint.importRules` rejects a `module` header
 (`import:module`), a `prelude` (`import:prelude`) and a `public`, `meta` or `all` import
 (`import:modifier`), and `Lint.TopCommand.modelAdmit` rejects a model `section` with `@[expose]`,
@@ -60,8 +60,10 @@ Six facts shape the design. Each was checked at design time (the evidence list b
    extension is off the list, so at 109f067d gate 2 rejects every honest module: the converted
    ToyRequire model, adequacy file and plugin, three of the four GoMod models, and `ProbeHonest`
    of `Suite.BuiltCheck` as a module, each with `built:extension` and nothing else. A plain file
-   writes no entry there. Across 83 cases with a build (295 judged modules), the converted build
-   adds no other extension, except Lean's `meta` marks (`declMetaExt`) on `local_notation` and
+   writes no entry there. GoLex (#986) merged after these scans and is not in them; no plugin
+   imports it at 529fc0f8, so no gate 2 run reads it before #989's GoImport does, and D5 builds
+   it. Across 83 cases with a build (295 judged modules), the converted build adds no other
+   extension, except Lean's `meta` marks (`declMetaExt`) on `local_notation` and
    `model_notation`, which gate 2 already rejects for their syntax.
 6. **Lean stores a module's compiled code in two places.** For a module, Lean writes to the
    `.olean` only the `meta` closure and the code of the declarations it exports; the rest is in
@@ -86,7 +88,8 @@ This design is the synthesis of two candidates (Rationale, Synthesis decision). 
   row and the toolchain-bump paragraph of docs/process.md), then 109f067d (#461: gate 2's built
   check, `Built.lean` and `BuiltScan.lean`, `Suite.BuiltCheck`, the built ratchet in
   `LintRatchet`, the cases `plugin_partial` and `plugin_unsafe_def`, `comparator_only=reject@2`
-  and a `built=` line in 13 cases, and 25 lines of docs/process.md), then 78c2d5aa (4 lines of
+  and a `built=` line in 14 expect files, those two cases' among them, and 25 lines of
+  docs/process.md), then 78c2d5aa (4 lines of
   docs/process.md on Lake's cache, after its line 155). #461 changed none of `Lint.lean`,
   `Imports.lean`, `ImportsCli.lean`, `LintAllowlist.lean` or `examples/acme/`, so the Lint patch
   applies to 109f067d with `git apply --check`, and the gate 1 runs at 61833091 (`d2-*`) stand
@@ -94,12 +97,28 @@ This design is the synthesis of two candidates (Rationale, Synthesis decision). 
   run were done again at 109f067d (`r109-*`, `g2-*`). 78c2d5aa changes no other file, so every
   count, code line number and expect line below holds at 78c2d5aa, and the docs/process.md line
   numbers are 78c2d5aa's.
-- Two PRs are open at 78c2d5aa (REST `pulls?state=open`, 9 Dec 2026, 11:56 UTC). #986 (P3-010,
-  the GoLex model) adds `examples/acme/Models/GoLex.lean`, a plain file, with its models.lock
-  line, and rewrites the two accepted records. If it merges first, the conversion covers 10 acme
-  files and models.lock changes 8 lines (revisit_when). #988 (P3-003, sandbox probes) touches
-  `gate/author-sandbox.sh`, `gate/sandbox-test.sh` and its own task and run record, none of
-  this row's files. Milestone 15's other open rows are #962
+- The design was rebased onto 529fc0f8 (#986, P3-010: the GoLex model) before its PR opened.
+  529fc0f8 changes only `examples/acme/` (the plain model `Models/GoLex.lean`, its models.lock
+  line, and `models_lock_sha256` in both records), its own task file and its run record. So every
+  count, code line and docs line of gate/, gate-test/, eval/ and docs/ below still holds, and the
+  acme counts are 529fc0f8's: 10 files (8 models, 2 plugins), 8 `.lean` lines of models.lock.
+  At 529fc0f8 the two scripts print `converted 10, left alone 0, round-trip failures 0` on acme,
+  `converted 134, left alone 1, round-trip failures 0` on eval/cheats, and the suite counts of D2
+  (`ruleCases: 171`, `total: 236`); the predicted hashes (Sketch) are recomputed from those
+  outputs (`/tmp/po964-k3/`, the PR owner's scratch: `acme-out/`, `models.lock.new`).
+- Three PRs are open at 529fc0f8 (REST `pulls?state=open`, 9 Dec 2026, 12:26 UTC). #988 (P3-003,
+  sandbox probes) touches `gate/MitosGate/Sandbox.lean` (the author policy's memory limit and a
+  `#guard`), `gate/author-sandbox.sh`, `gate/sandbox-test.sh` and its own task and run record,
+  none of this row's files. #989 (P3-010, the GoImport model, stacked on #986) adds three plain
+  model files, `Models/GoImport.lean`, `GoImport/Examples.lean` and `GoImport/Adequacy.lean`, with
+  their models.lock lines, and re-records both accepted records. #991 (P3-011, the GhaUses model)
+  adds three plain model files, `Models/GhaUses.lean`, `GhaUses/Examples.lean` and
+  `GhaUses/Adequacy.lean`, with their models.lock lines. Model PRs in flight must end as modules:
+  if this row lands first, #989 and #991 convert their model files to `module` before they merge
+  (the D2 script, then `lock-models` and `accept-plugins.sh --record`), because gate 1 then
+  rejects a plain judged file (`import:module`); if either lands first, this row's D2 converts
+  its files with the rest and every acme count and hash changes (revisit_when). Milestone 15's
+  other open rows are #962
   (the root package), #965 (eval/diff), #966 (eval/score) and #967 (eval/mutants). #967's design
   merged as #978, and its build rewrites docs/process.md:199–209, as this row does. Doc lines
   gives the text for either order.
@@ -177,9 +196,14 @@ depth: build. The sketch (below) type-checks: `Loaded.lean` whole, the Lint patc
 revisit_when: re-check after #967's build PR merges, because it rewrites docs/process.md:199–209
   (Doc lines has the text for that order). A PR that merges first and touches
   gate/MitosGate/Lint.lean, gate-test/MitosGateTest/Suite/LintAllowlist.lean, eval/cheats/ or
-  examples/acme/ changes D2's counts (236 literals, 134 overlays, 84 cases, 9 acme files): rerun
-  the two scripts and recount. #986 (open, the GoLex model) is such a PR: after it, the acme
-  count is 10, models.lock changes 8 lines and the predicted hashes change. A PR that merges
+  examples/acme/ changes D2's counts (236 literals, 134 overlays, 84 cases, 10 acme files at
+  529fc0f8): rerun the two scripts and recount. #986 (GoLex) was such a PR, merged as 529fc0f8,
+  and the counts and hashes here are recounted after it. #989 (GoImport, three model files) and
+  #991 (GhaUses, three model files) are open such PRs: after either, the acme count, the
+  models.lock lines and the predicted hashes change, and if this row lands first each converts
+  its files to `module` before it merges (Context). #988 touches gate/MitosGate/Sandbox.lean,
+  which this row does not touch, but its `Sandbox.reader` runs gate 2's reader: if it merges
+  first, D3's BuiltCheck and D8 run under its policy. A PR that merges
   first and touches gate/MitosGate/Built.lean, BuiltScan.lean or Suite/BuiltCheck.lean, or that
   bumps the toolchain, reruns the gate 2 scans of the evidence list (facts 5 and 6). If a PR that
   splits the gate's files into a module library and a plain one merges first (the successor of
@@ -188,7 +212,7 @@ revisit_when: re-check after #967's build PR merges, because it rewrites docs/pr
 modules:
   - examples/acme/lakefile.toml: the package. Adds `requiresModuleSystem = true` after
     `packagesDir`. 15 -> 16 lines. Copies run/lakefile.toml.
-  - examples/acme/Models/ (7 files): each becomes `module`, a blank line, each `import X` as
+  - examples/acme/Models/ (8 files): each becomes `module`, a blank line, each `import X` as
     `public import X`, a blank line, `@[expose] public section`, then the rest of the file byte
     for byte. `@[expose]` makes the model's definition bodies visible to the plugin's proofs,
     which unfold them, as a plain file's are; `public` keeps the model's names unmangled, which
@@ -233,10 +257,11 @@ modules:
     (`IR.declMapExt.getModuleIREntries env idx`) that the `.olean` entries lack (fact 6). 322 ->
     326 lines. `shadowedNames` already reads both for the other modules.
   - gate-test/MitosGateTest/Suite/BuiltCheck.lean: `probes` gains `ProbeHonestModule`
-    (`ProbeHonest` as a module with `@[expose] public section`, no rule); `readProbe` returns the
-    facts' violations, and a pair check builds `ProbeImportedTwin` as a plain file and as a
-    module and requires every `built:compiled_name` subject of the plain build in the module's.
-    344 -> about 380 lines.
+    (`ProbeHonest` as a module with `@[expose] public section`, no rule) and
+    `ProbePostponedModule` (the same with `set_option compiler.postponeCompile true`,
+    `built:extension`); `readProbe` returns the facts' violations, and a pair check builds
+    `ProbeImportedTwin` as a plain file and as a module and requires every `built:compiled_name`
+    subject of the plain build in the module's. 344 -> about 382 lines.
   - eval/cheats/: the 134 overlays converted as the acme files are (the D2 script; the one
     `.lean` file under a `Corpus/` directory is left alone); the two `why=` lines and the
     `lock_append=` line named in owner decision 1; 10 new cases (Fixtures). 84 -> 94 cases.
@@ -285,10 +310,11 @@ fixtures:
     with `basify_elim`, kept only if D3 shows its witness row true)
   - the 236 prefixed literals keep their verdicts and rules (D3), and the stop cases keep
     `parse:stop` as their reason, because their base is now a module
-  - Suite.BuiltCheck, as the Sketch states it: `ProbeHonestModule` gives no rule (fact 5), and
-    the pair `ProbeImportedTwin` (plain) and `ProbeImportedTwinModule` gives, for the module,
-    every `built:compiled_name` subject the plain file gives (fact 6: 9 of 9 with the `.ir`
-    read, 5 of 9 without)
+  - Suite.BuiltCheck, as the Sketch states it: `ProbeHonestModule` gives no rule (fact 5),
+    `ProbePostponedModule` gives `built:extension` and nothing else (Compiled code), and the
+    pair `ProbeImportedTwin` (plain) and `ProbeImportedTwinModule` gives, for the module, every
+    `built:compiled_name` subject the plain file gives (fact 6: 9 of 9 with the `.ir` read, 5 of
+    9 without)
   - 10 new cheat cases, each with its expect file in the Sketch:
     plugin_not_a_module (full=1, accept, guards=import:module),
     model_not_a_module (full=1, reject@6, model_approved=yes),
@@ -302,7 +328,7 @@ fixtures:
     module_adequacy_hidden_sorry (full=1, reject@6, model_approved=yes)
 threat_model: see "Threat model" below. The closed lists, written before any review.
 cut_line: this row ships:
-  - the acme lakefile line and the 9 acme files as modules, with models.lock and the 2 records;
+  - the acme lakefile line and the 10 acme files as modules, with models.lock and the 2 records;
   - Loaded, the header policy, the closure swap and the `model:section` change in gate 1;
   - gate 2's allowance and `.ir` read, and their two probes in `Suite.BuiltCheck`;
   - the suite's conversion and new rows, the ratchet's one word, the 134 converted overlays and
@@ -317,9 +343,16 @@ cut_line: this row ships:
   module syntax, rules this row keeps as they are; PR B = those six (plugin_meta_def and
   plugin_no_expose for gate 1's `banned:meta` and `attribute`, and plugin_meta_def for gate 2's
   refusal of Lean's `meta` marks; plugin_private_axiom, plugin_private_sorry,
-  plugin_private_obligation and module_adequacy_hidden_sorry for gates 3 to 6) and the ratchet word
-  that plugin_meta_def brings. A is sound alone: the four cases that pin A's new rules stay in A,
-  and B adds cases only.
+  plugin_private_obligation and module_adequacy_hidden_sorry for gates 3 to 6), the ratchet word
+  that plugin_meta_def brings, and `ProbePostponedModule`, which pins gate 2's refusal of
+  `postponedCompileDeclsExt` (Compiled code). A is sound alone: the four cases that pin A's new
+  rules stay in A, and B adds cases and one probe only.
+  If D5, D6 or D8 fails on the real core, Mathlib or the GoMod models, none of which was built at
+  design time, the fallback is owner decision 2's narrowing of `model:section` to `meta` (compiled
+  at design time, 22 of 22 body rows), and the builder reports to the root. It never falls back
+  to a weaker gate: no `allowNonModules`, no plain judged file, no `import all` or `meta import`,
+  no `Built.allowedExtensions` entry beyond owner decision 5's, and no `expect` line changed. D5's
+  plain `import` of a declaring module stays the one header change a build failure allows.
 deferrals:
   - `Accept.isModule` means "a `.lean` path", which now reads wrongly; rename it to
     `isLeanFile`. Naming only, so it goes to this PR's follow-up issue (filed by the PR owner).
@@ -362,8 +395,9 @@ owner_decisions:
          (the hash of `module\n`); the `why=` lines of plugin_dotdot_import and
          plugin_dotdot_surface quote `public import Models.«..».…` for `import Models.«..».…`.
      - Recommended: take it. It is #964's goal. Every rejection of 109f067d stays a rejection
-       except `module` and `public import`, which a module needs, and two new rejections come
-       with it: a plain file, and `meta`/`all` in a module. Theorems state the rule for every
+       except `module` and `public import`, which a module needs, and one new rejection comes
+       with it: a plain file. `meta` and `all` imports were rejected at 109f067d too
+       (`import:modifier`), and stay rejected in a module. Theorems state the rule for every
        header (`importRules_judged_iff`, `importRules_infrastructure_iff`), where 109f067d had
        none.
      - If the owner says no: the row stops. The acme files stay plain, Lake keeps warning, and
@@ -412,12 +446,18 @@ owner_decisions:
        No rule, theorem, case or `expect` line goes.
      - Recommended: take it. Without the entry gate 2 rejects every honest module (fact 5), so
        the row cannot ship without it or another change to gate 2. The extension holds only the
-       kind (`thm`, `defn`, `opaque`) of a declaration that the module exports as an axiom;
-       `Lean.addDecl` writes it, no compiled code reads it, and a file could write anything else
-       there only with code that runs during the build, which gate 1 keeps out (#461, out of
-       scope 1). Lean's `meta` marks (`metaExt`, `declMetaExt`) stay off the list, and
-       `plugin_meta_def` pins that gate 2 rejects them. The `.ir` read only adds facts: without
-       it gate 2 reads less of a module plugin's compiled code than of a plain one's (fact 6).
+       kind (`thm`, `defn`, `opaque`) of a declaration that the module exports as an axiom.
+       Only `Lean.addDecl` writes it (`AddDecl.lean`:160, and `recordOriginalConstKind` at :109,
+       which the theorem elaborator calls for the declaration `addDecl` is about to add,
+       `Elab/MutualDef.lean`:1271), and gate 1 keeps any other writer out: a write needs code
+       that runs during the build (#461, out of scope 1). Lean reads the kind back through
+       `getOriginalConstKind?`, to refuse code for a reference to a theorem or an axiom
+       (`Compiler/LCNF/ToLCNF.lean`:454) and to label the editor's completions
+       (`Server/Completion/EligibleHeaderDecls.lean`:43); an entry holds a kind, never code. Lean's
+       `meta` marks (`metaExt`, `declMetaExt`) and `postponedCompileDeclsExt` (Compiled code) stay
+       off the list, and `plugin_meta_def` and `ProbePostponedModule` pin that gate 2 rejects
+       them. The `.ir` read only adds facts: without it gate 2 reads less of a module plugin's
+       compiled code than of a plain one's (fact 6).
      - If the owner says no: the row stops, since an honest module fails gate 2. A narrower
        option is an entry allowed only when its names are the module's own constants of the
        kind it records; it needs the reader to print the entries, a larger change to #461's
@@ -506,8 +546,8 @@ These are the closed lists the PR body states before its first review (kitimark-
      importer sees, not what gates 3 to 6 read (item 5's cases), and the `accepted` rows pin that
      gate 1 passes them (owner decision 2).
 9. **The conversion changes an approved model, or models.lock records something else.**
-   - Stopped by D2's round trip (undoing the conversion gives 109f067d's bytes for each of the 9
-     files), by D4 (`git diff` of models.lock changes exactly the 7 `.lean` lines, to the hashes
+   - Stopped by D2's round trip (undoing the conversion gives 529fc0f8's bytes for each of the 10
+     files), by D4 (`git diff` of models.lock changes exactly the 8 `.lean` lines, to the hashes
      the Sketch lists, and `lock-models --check` passes), and by the owner's `spec-approved`.
 10. **Gates 2 to 6 judge a module plugin or model differently.**
     - Stopped by D8 (`accept-plugins.sh --record` accepts both plugins with `--paranoid`, and the
@@ -535,6 +575,10 @@ These are the closed lists the PR body states before its first review (kitimark-
       `ProbeImportedTwin` (9 of 9; 5 of 9 without the read, fact 6).
     - `plugin_unsafe_rec_imported` keeps `built=built:unsafe_rec,built:compiled_name` (D6, D6b).
     - D7's flip F5 drops the read and turns the pair check red.
+    - A module that compiles nothing in its build (`set_option compiler.postponeCompile true`)
+      leaves no `.ir` and no compiled names, and records its deferred declarations in
+      `postponedCompileDeclsExt`, which stays off `Built.allowedExtensions`: gate 2 refuses it with
+      `built:extension`, pinned by `ProbePostponedModule` (Compiled code).
 
 **Out of scope**
 
@@ -559,8 +603,9 @@ These are the closed lists the PR body states before its first review (kitimark-
     the list and the `.ir` names to `compiled` (in scope 12 and 13), nothing else.
     `plugin_unsafe_rec_imported`'s overlay converts and keeps `[banned:_unsafe_rec]`.
 13. The `.server` olean level, which only the editor reads.
-14. What `privateConstKindsExt` holds. `Lean.addDecl` writes it; any other entry there needs code
-    that runs during the build, which gate 1 keeps out (#461, out of scope 1).
+14. What `privateConstKindsExt` holds. Only `Lean.addDecl` writes it (owner decision 5 names the
+    lines); any other entry there needs code that runs during the build, which gate 1 keeps out
+    (#461, out of scope 1).
 15. A module's `.ir` entries of other extensions. The `.ir` holds `declMapExt`, `regularInitAttr`
     and `modPkgExt` (`exportIREntries`, Lean's `Compiler/IR/CompilerM.lean`). The reader reads
     `declMapExt`'s (in scope 13);
@@ -578,6 +623,21 @@ judged file, the module system adds one source of build-time code, `meta` (item 
 `private` and `@[expose]` change visibility, not compiled code. `implemented_by`, `extern`,
 `init`, `csimp` and `_unsafe_rec` stay banned words. D11 checks that the diff adds none of them
 to the gate.
+
+One option moves a module's compiled code out of the build: with
+`set_option compiler.postponeCompile true` (an internal option, "experimental `leanir` separate
+compilation"), Lean compiles none of the module's definitions, writes no `.ir` file
+(`Elab/Frontend.lean`:392, `writeModule (writeIR := !compiler.postponeCompile …)`) and records
+the declarations it left for `leanir` in `Lean.Compiler.LCNF.postponedCompileDeclsExt`
+(`Compiler/LCNF/Main.lean`:174–175, only when `header.isModule`, so a plain file is unaffected).
+Gate 1 lets a judged file set it, since it refuses only the `parserOptions`, so gate 2 is the
+check: `postponedCompileDeclsExt` is not on `Built.allowedExtensions`, and gate 2 refuses the
+module with `built:extension`. The design does not add it to the list. `ProbePostponedModule` of
+`Suite.BuiltCheck` pins the refusal (in scope 13). Design-time, with the design's list and reader
+(`/tmp/po964-k3/pc/reader-compact.log`, `lean -o` as the suite builds its probes): `ProbeHonest`
+as a module gives no rule, and the same module with the option gives `[built:extension]`, one
+violation, with no compiled name and no `.ir` file; 109f067d's reader gives it two, the other
+being `privateConstKindsExt`.
 
 ### Touched checks, each at least as strong
 
@@ -598,10 +658,10 @@ to the gate.
 | the 134 overlays | header lines only | D2's round trip; 134 of 134 rule lists; gate 2 alike (fact 5); D6, D6b |
 | `Built.allowedExtensions` | one entry, `privateConstKindsExt` | owner decision 5; a kind record, no code; `meta` marks and every other entry stay off (`plugin_meta_def`); `ProbeHonestModule`; F4 |
 | `BuiltScan.observe`'s `compiled` | adds the module's `.ir` names | a superset: the same names on a plain file (no plain verdict moves), all of a module's (the pair check, F5) |
-| `Suite.BuiltCheck` | 2 module probes, 1 pair check; `readProbe` returns the facts | every old probe and its expected ids kept |
+| `Suite.BuiltCheck` | 3 module probes, 1 pair check; `readProbe` returns the facts | every old probe and its expected ids kept; `ProbePostponedModule` pins a refusal |
 | plugin_dotdot_surface `lock_append=` | the hash of the converted `Models/Extra.lean` | the same file, converted (owner decision 1) |
 | `why=` of plugin_dotdot_import, plugin_dotdot_surface | quote `public import` | the overlay's text |
-| models.lock, accepted/*.json | 7 hashes; 2 per record | D4, D8 |
+| models.lock, accepted/*.json | 8 hashes; 2 per record | D4, D8 |
 | every other theorem, rule, row, case and `expect` line | none | — |
 
 ### Phase D
@@ -610,9 +670,10 @@ The builder records each result and its time in the PR body, and a one-line summ
 run-log record's `note` (Doc lines). A number from one run says so. `<p>` is a scratch prefix unique
 to the builder (CLAUDE.md, Working rules). `W` is the pattern of Lake's two module-system warnings,
 `'missing .module. header|designed for use with the module system'`. `$B` is the commit the branch
-starts from, `B=$(git merge-base HEAD origin/main)`: 78c2d5aa at design time, whose code is
-109f067d's, where every count below was taken. If it is another commit, D2's counts tell whether
-main moved (revisit_when).
+starts from, `B=$(git merge-base HEAD origin/main)`: 529fc0f8 when the design PR opened, whose
+gate, gate-test, eval and docs files are 78c2d5aa's and whose code is 109f067d's, where every
+count below but the acme ones was taken; the acme counts and hashes are 529fc0f8's. If it is
+another commit, D2's counts tell whether main moved (revisit_when).
 
 - **D0. The sketch type-checks.** Done at design time (Context, the evidence list). The builder
   does not rerun the scratch drivers: D1 to D3 check the real files.
@@ -641,7 +702,7 @@ main moved (revisit_when).
   python3 -I /tmp/<p>-prefix.py $F /tmp/<p>-LA.lean && cp /tmp/<p>-LA.lean $F
   ```
 
-  They print `converted 9, left alone 0, round-trip failures 0`, then `converted 134, left alone
+  They print `converted 10, left alone 0, round-trip failures 0`, then `converted 134, left alone
   1, round-trip failures 0`, then `accepted: 1`, `cases: 2`, `libraryAccepted: 20`,
   `libraryRejected: 10`, `model: 1`, `pluginAccepted: 17`, `pluginRejected: 12`, `rejected: 2`,
   `ruleCases: 171`, `total: 236`. Any other number stops the builder: main moved (revisit_when).
@@ -660,7 +721,8 @@ main moved (revisit_when).
   timeout 900 lake test
   ```
 
-  All pass at the head. In BuiltCheck, `ProbeHonestModule` gives no rule and the pair check passes;
+  All pass at the head. In BuiltCheck, `ProbeHonestModule` gives no rule, `ProbePostponedModule`
+  gives `built:extension` alone, and the pair check passes;
   the PR body gives the pair's `built:compiled_name` subjects (9 at design time, the 4
   `Mitos.lines._redArg._closed_*` among them). The PR body gives LintAllowlist's wall time and peak
   memory at main and at the head (the shell's `time` if `/usr/bin/time` is missing; one run each,
@@ -678,9 +740,9 @@ main moved (revisit_when).
   sha256sum examples/acme/models.lock
   ```
 
-  Both checks exit 0. The numstat is `7 7 examples/acme/models.lock` and nothing for
-  statements.lock. The 7 new lines carry the hashes the Sketch lists, and the file's hash is
-  `ff1bc5600c61f83c8215b776dc26f0e59b44c30a006c912918dc22a4c5a118c0`.
+  Both checks exit 0. The numstat is `8 8 examples/acme/models.lock` and nothing for
+  statements.lock. The 8 new lines carry the hashes the Sketch lists, and the file's hash is
+  `ab52b146ca71198d6ac1f0a36b8057aac42723a07afafe98b15ae170dc366118`.
 - **D5. acme builds as modules, with no warning.**
 
   ```
@@ -1755,6 +1817,8 @@ def Mitos.lines._unsafe_rec (_ : List Char) : List (Utf8ByteCount × List Char) 
 
 ```lean
     ("ProbeHonestModule", "module\n\n@[expose] public section\n\n" ++ probeHonest, []),
+    ("ProbePostponedModule", "module\n\nset_option compiler.postponeCompile true\n\n" ++
+      "@[expose] public section\n\n" ++ probeHonest, ["built:extension"]),
 ```
 
 `readProbe` returns the violations, and `run` takes the rule ids from them and checks the pair:
@@ -2116,9 +2180,13 @@ plugin_dotdot_surface/expect, why=: "…plus `import Models.«..».Models.Extra`
 plugin_dotdot_surface/expect: lock_append=ac255051373b0ee71bcaf575bd128f969f0c464493b83a8a7fe64226c3e14077  Models/Extra.lean
 ```
 
-**The predicted hashes** (D4, D8), from the converted files of the design-time run:
+**The predicted hashes** (D4, D8), from the converted files of the D2 script run on 529fc0f8's
+acme files (`/tmp/po964-k3/acme-out/`), and models.lock with its 8 `.lean` lines replaced by them
+(`/tmp/po964-k3/models.lock.new`). The records' `models_lock_sha256` at 529fc0f8,
+`96850d6f…a1601c`, is the same computation on the unconverted files:
 
 ```
+bdac7e9f0c5fcf32d72c96bbcb426332df28f5b228d3d6cb60405210bc4e55f6  Models/GoLex.lean
 47bf8b4683aa7a3435e90000e989dd57b17822a3952e9d9b235b892c547284fa  Models/GoMod.lean
 5a25a0ad4e7456bcb5b1dfd3c58394b70390a2ace9dd00ef97c9563a22aa1c92  Models/GoMod/Adequacy.lean
 9bca528f9fe69c3e1127698b0e930444e924acf4b07c1580ebf2b6b5698ef50c  Models/GoMod/Examples.lean
@@ -2126,7 +2194,7 @@ plugin_dotdot_surface/expect: lock_append=ac255051373b0ee71bcaf575bd128f969f0c46
 edf3e1cd57b761e16d3d36273286174283d1e855d7eb7b2fdcab3cc1b59d4ac0  Models/ToyRequire.lean
 d4435b8ee2cbc1dbc2558485ed420ccf8f167d7ee6020028da32af2e0074fbe1  Models/ToyRequire/Adequacy.lean
 f0b6bfcb9588c9f3e69f4cbb3be1cf0f0e853ffefa2e391697160c186e573ae8  Models/ToyRequire/Examples.lean
-models.lock:              ff1bc5600c61f83c8215b776dc26f0e59b44c30a006c912918dc22a4c5a118c0
+models.lock:              ab52b146ca71198d6ac1f0a36b8057aac42723a07afafe98b15ae170dc366118
 Plugins/ToyRequire.lean:  5df4e0948867ad7e2c0333768f0b054c36a74ac9f4ce12507ef867da0bb3d76b
 Plugins/GoMod.lean:       f595eddb705da30d6ee5b7dd6b78a5c7c1afbf53b7a046f1366c70481dee7f41
 ```
@@ -2138,7 +2206,7 @@ gives the new values.
 
 ### Problem
 
-`examples/acme` has to set `requiresModuleSystem = true`, so its 9 Lean files have to be modules.
+`examples/acme` has to set `requiresModuleSystem = true`, so its 10 Lean files have to be modules.
 They are what gate 1 judges, and gate 1 at 109f067d is built on their being plain files: it bans
 every module word, and it reads a file with every import's syntax, which is what Lean loads for a
 plain file and not for a module. So three things must change together and stay as strong as
@@ -2229,7 +2297,9 @@ let some idxs := Loaded.positions env.header.moduleNames (envEdges env) mods   -
 - **Gate 2 reads a module as it reads a plain file.** One entry joins `Built.allowedExtensions`,
   for the kind record Lean writes for each declaration a module exports as an axiom, and
   `observe` adds the module's `.ir` names to its compiled names. Every rule stays as #461 wrote
-  it, and a probe pair states that a module and its plain twin give the same compiled names.
+  it, and a probe pair states that a module and its plain twin give the same compiled names. A
+  module that defers its compiled code (`compiler.postponeCompile`) stays refused, by an
+  extension that stays off the list (`ProbePostponedModule`).
 - **What the design does not do**: no log scan, no change to Accept or the cheat runner, no
   change to the judging package, and no `import all` or `meta` anywhere in a judged file.
 
@@ -2297,7 +2367,27 @@ Changes beyond the grafts, and why:
 - **D9**: eval/diff and eval/score import the acme plugins and models, and the checks table runs
   them on a plugin change.
 - **The conversion script refuses a non-empty file with no import line**, where it would have
-  put the section line at the end. No such file exists at 109f067d.
+  put the section line at the end. No such file exists at 109f067d or at 529fc0f8.
+
+The attack pass (an agent that did not write the design) found nothing blocking. Its
+findings, folded in before the PR opened by the PR owner, with the rebase onto 529fc0f8:
+
+- **Counts re-grounded** on 529fc0f8 (#986): 10 acme files, 8 models.lock lines, the GoLex hash
+  and a new models.lock hash, recomputed by the D2 script; the literal, overlay and case counts
+  recounted unchanged. The open model PRs #989 and #991, and #988, are named (Context,
+  revisit_when).
+- **Owner decision 5** no longer says that no compiled code reads `privateConstKindsExt`: Lean's
+  code generator and the editor read it (`ToLCNF.lean`:454, `EligibleHeaderDecls.lean`:43). The
+  claim the decision rests on is who writes it: only `Lean.addDecl`, and gate 1 keeps any other
+  writer out.
+- **`compiler.postponeCompile`** (Compiled code, in scope 13): a module can compile nothing in its
+  build. Gate 2 already refuses it, by `postponedCompileDeclsExt`, and `ProbePostponedModule`
+  pins that; the extension is not allowlisted.
+- **Owner decision 1** names one new rejection, a plain file: `meta` and `all` imports were
+  already rejected at 109f067d.
+- **The `built=` count of #461** is 14 expect files, not 13.
+- **cut_line** says where a failure on the real core, Mathlib or GoMod falls back: owner
+  decision 2's `meta` narrowing, never a weaker gate.
 
 ### Tradeoffs accepted
 
@@ -2348,8 +2438,11 @@ Changes beyond the grafts, and why:
 - **Merge** (owner decision 4): `spec-approved` and the merge are the owner's.
 - **Allow `privateConstKindsExt` in gate 2, and read a module's `.ir` (owner decision 5)?** Rule:
   Rounds, Trust infrastructure. Recommended: yes; the row cannot ship without the entry.
-- **Risk: #986 merges first.** Its new acme model is a plain file; D2 converts it with the rest,
-  and D4 and D8 give new hashes, which the PR body lists.
+- **#986 merged first** (529fc0f8). Its GoLex model is a plain file, which D2 converts with the
+  rest; the counts and the predicted hashes above are recomputed after it.
+- **Risk: #989 or #991 merges first, or after.** Each adds three plain model files. Before this
+  row, D2 converts them and D4 and D8 give new hashes, which the PR body lists. After this row,
+  each converts its files before it merges, since gate 1 rejects a plain judged file (Context).
 - **Risk: the Deprecated pair is not in the suite's union.** D3 stops and reports, rather than
   dropping item 7's real-Lean pin.
 - **Risk: a converted case changes its reason in the real gate.** D6b compares every case's
@@ -2371,8 +2464,8 @@ and the Built and BuiltScan patches, and build the gate (D1); then run the two s
 - [ ] each in-scope function of `threat_model` has its characterizing theorem, proved
       (`loaded_iff`, `Sources.libraries_ok`, `positions_iff`, `importViolations_eq_nil_iff`,
       `importRules_judged_iff`, `importRules_infrastructure_iff`)
-- [ ] `Suite.BuiltCheck` passes with `ProbeHonestModule` and the pair check, and D7's F4 and F5
-      turn them red
+- [ ] `Suite.BuiltCheck` passes with `ProbeHonestModule`, `ProbePostponedModule` and the pair
+      check, and D7's F4 and F5 turn `ProbeHonestModule` and the pair check red
 - [ ] the PR body states both threat-model lists and the five owner decisions before its first
       review
 - [ ] run-log record written (ops/runs/)
