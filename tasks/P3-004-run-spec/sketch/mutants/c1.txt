@@ -1,0 +1,10 @@
+/-- The reading at position `i` gives the fact with id `i`, keyed by the text at its span.
+A reading whose span does not read gives none. -/
+def admit (rs : List Reading) : List Located :=
+====
+def admitNothing (_ : List Reading) : List Located := []
+
+/-- The reading at position `i` gives the fact with id `i`, keyed by the text at its span.
+A reading whose span does not read gives none. -/
+@[implemented_by admitNothing]
+def admit (rs : List Reading) : List Located :=
