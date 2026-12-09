@@ -112,8 +112,7 @@ carries no design prose, so a rule lives here, in the statements gloss below or 
   is no loss. A stored cursor more than `slack` ahead of GitHub's `Date` (a damaged file that
   still decoded) is pulled back to it.
 - `Wake`: `cancelled` fails on purpose: `kitimark-mode` does not call it red, but someone must
-  re-run it. `skipped` passes because `ci.yml` skips `prove` on every label run and CodeRabbit
-  skips on its own; a skip while the owner is assigned is the `rabbitSkipped` alarm.
+  re-run it. `skipped` passes because `ci.yml` skips `prove` on every label run.
 - `Topic`: the overlap hint counts `agents` and `peers` only between callers of one app, so it
   can miss an overlap between apps (a third app's post is `agents` for both).
 - `Deliver`: a local clock that steps back makes a poll due (`pollDue`), so it never makes a wait
@@ -189,9 +188,9 @@ KeyMap α β := List (α × β);  Delta := {key, before after : Option β}
 Names := sorted, no repeats (DecideList.sortStrings)
 Fixed := {serverNow, runs, pulls, closed, main, posts, refused}   -- serverNow from GitHub's Date header
 PullFacts := {author : own | outside, labels assignees : Names}
-Run := pending | done conclusion;  Checks := {gate prove scorecard coderabbit : Option Run}
+Run := pending | done conclusion;  Checks := {gate prove scorecard : Option Run}
 HeadFacts := {sha, checks};  HeadRoute := checks | reviews | look
-Health := noRun pr sha | queued run | stale run | rabbitSkipped pr sha | unread pr sha route
+Health := noRun pr sha | queued run | stale run | unread pr sha route
 HeadAge := {firstSeen, look : notAsked | noRunFound | runFound, misses : KeyMap HeadRoute Nat}
 View := {pulls : KeyMap Pr PullFacts, heads : KeyMap Pr HeadFacts, health : KeyMap Health Epoch}
 Change := pull (Delta Pr PullFacts) | head (Delta Pr HeadFacts) | health (Delta Health Epoch)
@@ -323,9 +322,9 @@ The statements by module:
   every checks read successful and the same health starts, two `prev`s give the same lookups; it
   is not idempotence of a re-read across two steps, since `ages` and `now` are fixed),
   UnreadHeadKeepsItsFacts (for a `HeadRead.alone` failure), ReadHeadShowsItsChecks,
-  *AReReadMovesOnlyHealth* (the same facts read later move only the alarms), and the five alarms,
+  *AReReadMovesOnlyHealth* (the same facts read later move only the alarms), and the four alarms,
   each stated both ways on `(View.of …).health`: NoRunNeedsTheSecondLook,
-  RabbitAlarmNeedsTheOwnerAssigned, StaleNeedsAnUnfinishedRunOffEveryHead,
+  StaleNeedsAnUnfinishedRunOffEveryHead,
   QueuedIsMeasuredOnGitHubsClock, AFailingHeadReadIsTold (`unread` per route: checks, reviews,
   second look); and ASuspectedHeadGetsTheSecondLook.
 - `Watch/Feed.lean`: *AddKeepsEachKeyOnce*, ARereadFactKeepsItsPoll, AddKeepsTheWindow,
@@ -500,7 +499,6 @@ Decide fixtures, in the `Fixture` namespace of their module, are audited:
 - `View` (written in PR 5 against the written `View.of`):
   - `scorecardPrefersARunThatDidNotSkip`
   - `newestRunDecidesTheCheck`
-  - `rabbitSkippedOnlyWhileAssigned`
   - `aPullClosedBetweenTwoReadsLeavesTheView`
   - `aReviewsReadFailingFivePollsIsUnread`
   - `aFastLocalClockQueuesNothing`
@@ -521,8 +519,8 @@ Decide fixtures, in the `Fixture` namespace of their module, are audited:
   - `aClaudeAppPostIsPeersForClaudeAndAgentsForCodex` (replaces `claudeReplyIsQuietForTheRoot`),
     `aRedGateFailsAndAGreenHeadPasses`, `aGreenGateBesideARedCheckIsBoth` (a green gate and a
     red check newly finished on one head make one line of both kinds) and
-    `aLabelRunsSkippedProvePasses` (a label run's skipped `prove` and a skipped CodeRabbit check
-    are `passed`; all four in the sketch)
+    `aLabelRunsSkippedProvePasses` (a label run's skipped `prove` and a skipped `scorecard-comment`
+    check are `passed`; all four in the sketch)
   - `recordedReviewReplyIsQuiet` and `unrecordedReviewReplyWakes`
   - `aWriteThenTenQuietMinutesStillExplainsItsEcho`: no poll means no spend
   - `aFinishedCheckOnANewHeadWakes`, the merge-ready case that `pushed` absorption lost

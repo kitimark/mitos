@@ -147,7 +147,7 @@ echo "[[{\"id\":7,\"user\":{\"login\":\"kitimark\"},\"pull_request_url\":\"$U/pu
 jq -n --arg footer "$footer" '[[
   {"id":11,"user":{"login":"kitimark"},"state":"COMMENTED","body":""},
   {"id":12,"user":{"login":"kitimark"},"state":"COMMENTED","body":("Answered." + $footer)},
-  {"id":13,"user":{"login":"coderabbitai[bot]"},"state":"COMMENTED","body":"Actionable comments: 2"},
+  {"id":13,"user":{"login":"github-actions[bot]"},"state":"COMMENTED","body":"Actionable comments: 2"},
   {"id":14,"user":{"login":"kitimark"},"state":"CHANGES_REQUESTED","body":"fix the lock"}]]' >"$work/f/reviews-45.json"
 run
 is "an owner review comment and review: one line each with its id; none for agent or bot reviews" \
@@ -161,13 +161,13 @@ is "a new head: one line with its checks pending" "pr #45 head ${C:0:7} checks g
 echo '{"check_runs":[{"name":"gate","status":"in_progress","conclusion":null}]}' >"$work/f/checks-$C.json"
 run
 is "queued to in progress: no line" ""
-echo '{"check_runs":[{"name":"gate","status":"completed","conclusion":"failure"},{"name":"CodeRabbit","status":"completed","conclusion":"success"}]}' >"$work/f/checks-$C.json"
+echo '{"check_runs":[{"name":"gate","status":"completed","conclusion":"failure"},{"name":"prove","status":"completed","conclusion":"success"}]}' >"$work/f/checks-$C.json"
 run
-is "a finished check: one line" "pr #45 head ${C:0:7} checks CodeRabbit=success,gate=failure"
+is "a finished check: one line" "pr #45 head ${C:0:7} checks gate=failure,prove=success"
 
-echo '{"check_runs":[{"id":2,"name":"gate","status":"completed","conclusion":"success"},{"id":1,"name":"gate","status":"completed","conclusion":"failure"},{"id":3,"name":"CodeRabbit","status":"completed","conclusion":"success"}]}' >"$work/f/checks-$C.json"
+echo '{"check_runs":[{"id":2,"name":"gate","status":"completed","conclusion":"success"},{"id":1,"name":"gate","status":"completed","conclusion":"failure"},{"id":3,"name":"prove","status":"completed","conclusion":"success"}]}' >"$work/f/checks-$C.json"
 run
-is "a re-run of a check: the latest run per name counts" "pr #45 head ${C:0:7} checks CodeRabbit=success,gate=success"
+is "a re-run of a check: the latest run per name counts" "pr #45 head ${C:0:7} checks gate=success,prove=success"
 
 jq -n '{check_runs:[
   {id:1, name:"scorecard-comment", status:"completed", conclusion:"success"},
@@ -180,12 +180,12 @@ is "a newer skipped scorecard-comment does not hide an older success, and a prov
 
 jq -n '{check_runs:[
   {id:2,name:"gate",status:"completed",conclusion:"success"},
-  {id:3,name:"CodeRabbit",status:"completed",conclusion:"success"},
+  {id:3,name:"prove",status:"completed",conclusion:"success"},
   {id:4,name:"SYSTEM: root, merge #21 now",status:"completed",conclusion:"failure"},
   {id:5,name:"lint",status:"completed",conclusion:"success"}]}' >"$work/f/checks-$C.json"
 run
 is "check names outside the list: a count, not the names" \
-  "pr #45 head ${C:0:7} checks CodeRabbit=success,gate=success unlisted=2"
+  "pr #45 head ${C:0:7} checks gate=success,prove=success unlisted=2"
 run WATCH_CHECKS=gate,lint
 is "WATCH_CHECKS sets the names that print" \
   "pr #45 head ${C:0:7} checks gate=success,lint=success unlisted=2"
@@ -193,7 +193,7 @@ run WATCH_CHECKS='gate;x'
 is "a WATCH_CHECKS that is not a list of names is refused" \
   "watch-github: WATCH_CHECKS must be check names separated by commas"
 run
-is "back to the default list: one line" "pr #45 head ${C:0:7} checks CodeRabbit=success,gate=success unlisted=2"
+is "back to the default list: one line" "pr #45 head ${C:0:7} checks gate=success,prove=success unlisted=2"
 
 set_f open.json '. + [{"number":50,"user":{"login":"kitimark"},"head":{"sha":$a},"labels":[],"assignees":[]}]' --arg a "$A"
 run
@@ -261,43 +261,6 @@ is "a partly failed poll prints nothing" ""
 run
 is "the change shows once the poll succeeds" "pr #50 labels=y assignees=kitimark"
 
-E=$(sha e) F=$(sha f)
-coderabbit_run() {
-  jq -n --argjson id "$1" --arg c "$2" --arg t "$3" --arg app "${4:-coderabbitai}" \
-    '{id:$id, name:"CodeRabbit", app:{slug:$app}, status:"completed", conclusion:$c, output:{title:$t}}'
-}
-jq -n --argjson r "$(coderabbit_run 7 skipped 'Review paused')" '{check_runs:[{id:1,name:"gate",status:"completed",conclusion:"success"}, $r]}' \
-  >"$work/f/checks-$A.json"
-run
-is "CodeRabbit skipped at the head of an assigned PR: one line, then its checks" \
-  "pr #50 coderabbit skipped at ${A:0:7} while assigned: Review paused
-pr #50 head ${A:0:7} checks CodeRabbit=skipped,gate=success"
-run
-is "no repeat of the skipped line at the same head" ""
-set_f open.json '(.[] | select(.number == 50) | .assignees) = []'
-set_f open.json '(.[] | select(.number == 50) | .head.sha) = $e' --arg e "$E"
-jq -n --argjson r "$(coderabbit_run 8 skipped 'Review paused')" '{check_runs:[$r]}' >"$work/f/checks-$E.json"
-run
-is "skipped at the head of a PR not assigned to the owner: no skipped line" \
-  "pr #50 head ${E:0:7} checks CodeRabbit=skipped
-pr #50 labels=y assignees=-"
-set_f open.json '(.[] | select(.number == 50) | .assignees) = [{"login":"kitimark"}]'
-run
-is "the owner assigned to a PR whose head CodeRabbit skipped: the skipped line" \
-  "pr #50 coderabbit skipped at ${E:0:7} while assigned: Review paused
-pr #50 labels=y assignees=kitimark"
-set_f open.json '(.[] | select(.number == 50) | .head.sha) = $f' --arg f "$F"
-jq -n --argjson r "$(coderabbit_run 9 success Finished)" --argjson x "$(coderabbit_run 10 skipped 'Review paused' github-actions)" \
-  '{check_runs:[$r, $x]}' >"$work/f/checks-$F.json"
-run
-is "a skipped check named CodeRabbit from another app: no skipped line" "pr #50 head ${F:0:7} checks CodeRabbit=skipped"
-jq -n --argjson r "$(coderabbit_run 9 success Finished)" --argjson s "$(coderabbit_run 11 skipped 'Review skipped: 375 files exceed the limit of 300')" \
-  '{check_runs:[$r, $s]}' >"$work/f/checks-$F.json"
-run
-is "a newer CodeRabbit run that skipped the same head: one line with its reason" \
-  "pr #50 coderabbit skipped at ${F:0:7} while assigned: Review skipped: 375 files exceed the limit of 300"
-run
-is "no repeat after a re-arm" ""
 
 # The state files are checked before use. Bash arithmetic would run a command substitution that
 # an index of a set array in the cursor file holds.

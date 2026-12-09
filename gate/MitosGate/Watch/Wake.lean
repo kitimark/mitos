@@ -138,8 +138,7 @@ def Change.wakes : Change → Bool
 @[expose]
 def Change.pr? : Change → Option Pr
   | .pull d | .head d => some d.key
-  | .health ⟨.noRun p _, _, _⟩ | .health ⟨.rabbitSkipped p _, _, _⟩
-  | .health ⟨.unread p _ _, _, _⟩ => some p
+  | .health ⟨.noRun p _, _, _⟩ | .health ⟨.unread p _ _, _, _⟩ => some p
   | .health _ => none
 
 def Scope.coversChange (sc : Scope) (ch : Change) : Bool :=
@@ -557,10 +556,9 @@ theorem Change.pr?_head (d : Delta Pr HeadFacts) : (Change.head d).pr? = some d.
 
 theorem Change.pr?_health (p : Pr) (s : String) (n : Nat) (r : HeadRoute) (b a : Option Began) :
     (Change.health ⟨.noRun p s, b, a⟩).pr? = some p ∧
-      (Change.health ⟨.rabbitSkipped p s, b, a⟩).pr? = some p ∧
       (Change.health ⟨.unread p s r, b, a⟩).pr? = some p ∧
       (Change.health ⟨.queued n, b, a⟩).pr? = none ∧ (Change.health ⟨.stale n, b, a⟩).pr? = none :=
-  ⟨rfl, rfl, rfl, rfl, rfl⟩
+  ⟨rfl, rfl, rfl, rfl⟩
 
 theorem Change.leaves_eq_some_iff (ch : Change) (p : Pr) :
     ch.leaves = some p ↔ ∃ b, ch = .pull ⟨p, some b, none⟩ := by
@@ -740,9 +738,9 @@ theorem aLabelRunsSkippedProvePasses :
         some ⟨"abc1234", { gate := some (.done "success"), prove := some (.done "skipped") }⟩⟩) =
         [.passed] ∧
       Change.kinds (.head ⟨512, none, some ⟨"abc1234",
-        { gate := some (.done "success"), coderabbit := some (.done "skipped") }⟩⟩) =
+        { gate := some (.done "success"), scorecard := some (.done "skipped") }⟩⟩) =
         [.passed] ∧
-      Change.kinds (.head ⟨512, none, some ⟨"abc1234", { coderabbit := some (.done "skipped") }⟩⟩) =
+      Change.kinds (.head ⟨512, none, some ⟨"abc1234", { scorecard := some (.done "skipped") }⟩⟩) =
         [.passed] := by
   decide +kernel
 
@@ -805,7 +803,6 @@ theorem eachFactHasItsKind :
       Scope.coversChange .repo (newHead {}) ∧
       Scope.coversChange (.items [7, 8, 9]) (.pull ⟨8, none, some (ownPull [] [])⟩) ∧
       Scope.covers (.items [7]) 8 = false ∧ Scope.covers (.items [7, 8]) 8 ∧ Scope.covers .repo 8 ∧
-      Change.pr? (.health ⟨.rabbitSkipped 7 shaA.text, none, some ⟨⟨5⟩⟩⟩) = some 7 ∧
       Change.pr? (.health ⟨.unread 7 shaA.text .checks, none, some ⟨⟨5⟩⟩⟩) = some 7 ∧
       Change.pr? (.health ⟨.queued 41, none, some ⟨⟨5⟩⟩⟩) = none ∧
       Change.leaves (.pull ⟨7, none, some (ownPull [] [])⟩) = none ∧
@@ -818,7 +815,6 @@ theorem eachFactHasItsKind :
       Change.pr? (newHead {}) = some 512 ∧ Change.pr? (.head ⟨8, greenAtA, none⟩) = some 8 ∧
       Change.wakes (.health ⟨.queued 3, none, some ⟨⟨5⟩⟩⟩) ∧
       Change.wakes (.health ⟨.noRun 7 shaA.text, none, some ⟨⟨5⟩⟩⟩) ∧
-      Change.wakes (.health ⟨.rabbitSkipped 7 shaA.text, none, some ⟨⟨5⟩⟩⟩) ∧
       Change.wakes (.health ⟨.unread 7 shaA.text .checks, none, some ⟨⟨5⟩⟩⟩) ∧
       Change.wakes (.pull ⟨9, none, some (outsidePullFacts [])⟩) ∧
       Change.wakes (.pull ⟨9, some (outsidePullFacts []), none⟩) ∧

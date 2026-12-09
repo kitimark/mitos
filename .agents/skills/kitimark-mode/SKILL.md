@@ -253,8 +253,8 @@ repo keeps.
   open PR per batch.
 - **Outside the repo.** GitHub settings, branch protection, environment network access, pinning
   an issue, anything that sends messages or costs money. Automation that multiplies pushes, such
-  as a bot that rebases every open PR on each merge, costs money too. Each push starts CI and a
-  paid bot review, so a proposal for such automation lists what one push triggers.
+  as a bot that rebases every open PR on each merge, costs money too. Each push starts CI, so a
+  proposal for such automation lists what one push triggers.
 
 ## Catching the user up
 

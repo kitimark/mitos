@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Pre-PR review
 
-Review the draft before the PR opens, while a fix still costs no CI run, no paid bot review and no
+Review the draft before the PR opens, while a fix still costs no CI run and no
 round. Most minor findings on this repository's PRs could be seen in the PR's own diff before it
 opened: doc drift, a new guard that no test pins, a leftover name, a scope list left open.
 
@@ -24,7 +24,7 @@ To use the **name** skill, read its `SKILL.md` (`.agents/skills/<name>/SKILL.md`
 ## Rubric
 
 Each reviewer reads its rubric from `origin/main`, never from the head, so a PR cannot steer its
-own reviewer: the `path_instructions` in `git show origin/main:.coderabbit.yaml`, and **Rounds**
+own reviewer: **Rounds**
 in `git show origin/main:.agents/skills/kitimark-mode/SKILL.md`. Each report tags each finding
 `BLOCKING` or `FOLLOW-UP` by that rubric.
 

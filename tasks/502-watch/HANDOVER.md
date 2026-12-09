@@ -445,7 +445,7 @@ shows only `A` lines.
   theorem your diff weakens, or a doc line your PR made wrong. File every minor finding in one
   `follow-up` issue that your PR body links, and answer its thread with that link.
 - Leave a security finding's thread open for the owner, with your reply.
-- Batch the fixes you know of into one push: each push starts CI and a paid bot review.
+- Batch the fixes you know of into one push: each push starts CI.
 - A PR gets two rounds. If it still fails, report what fails and stop; do not start a third.
 
 ## Reporting

@@ -13,7 +13,7 @@ issues, run logs and Lean fixture names cite them.
 
 The land / auto-rebase migration. It replaces the updater that rebases every open PR on each move
 of `main` with a planner that pushes only the PR that lands next, so rebase churn stops costing CI
-runs, paid bot reviews and agent tokens. The design is [#178](https://github.com/kitimark/mitos/issues/178)
+runs and agent tokens. The design is [#178](https://github.com/kitimark/mitos/issues/178)
 and the tracker is [#179](https://github.com/kitimark/mitos/issues/179). Step numbers are the
 tracker's.
 
@@ -23,7 +23,7 @@ tracker's.
 | P1-010 | Step 1. `Land.lean` with its proofs; `mitos-gate land` over fixed JSON (owner-gated: `gate/`) | gate | [#189](https://github.com/kitimark/mitos/issues/189) |
 | P1-011 | Step 2. Owner-speech parser with its statements; the one snapshot producer (owner-gated: `gate/`) | gate | [#190](https://github.com/kitimark/mitos/issues/190) |
 | P1-012 | Step 3. Shadow run: `decide` only prints its plan (owner-gated: `.github/`) | ci | [#191](https://github.com/kitimark/mitos/issues/191) |
-| P1-013 | Step 4. Claude connector: `land.sh`, which treats `present` on a kept path as nothing to do, wake rules, the `bot-review.sh` cover rule (owner-gated: `.claude/`) | tooling | [#192](https://github.com/kitimark/mitos/issues/192) |
+| P1-013 | Step 4. Claude connector: `land.sh`, which treats `present` on a kept path as nothing to do, wake rules (owner-gated: `.claude/`) | tooling | [#192](https://github.com/kitimark/mitos/issues/192) |
 | P1-014 | Step 5. The switch: the push joins P1-020's `apply`, which pushes only the planned PR; the old loop is deleted (owner-gated: `.github/`) | ci | [#193](https://github.com/kitimark/mitos/issues/193) |
 | P1-015 | Step 6. Process rules, the rest after P1-021: merge means `land`; the old updater's rules go (owner-gated: `.claude/`, `docs/process.md`, `.cursor/`) | process | [#194](https://github.com/kitimark/mitos/issues/194) |
 | P1-016 | Step 7. Grok connector: the relay applies the wake table (owner-gated: `.github/`, `.cursor/`) | tooling | [#195](https://github.com/kitimark/mitos/issues/195) |
