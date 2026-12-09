@@ -1,0 +1,11 @@
+/-- The reading at position `i` gives the fact with id `i`, keyed by the text at its span.
+====
+def initZero : IO Nat := pure 0
+
+@[init initZero] def zeroLen : Nat := 0
+
+/-- The reading at position `i` gives the fact with id `i`, keyed by the text at its span.
+%%%%
+    { id := i, repo := r.repo, rev := r.rev, path := r.path, origin := r.origin
+====
+    { id := i + zeroLen, repo := r.repo, rev := r.rev, path := r.path, origin := r.origin

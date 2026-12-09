@@ -38,9 +38,8 @@ resolver's edges into evidence.
 
 ```lean
 open Mitos
-let fs := Run.admit rs                -- one fact per reading whose span reads; its id is its position
-let g  := Run.graph Impl.resolve fs   -- each edge with the chain of facts it came from
--- Proofs.graph_evidenced_impl rs : Run.EveryEdgeEvidenced rs fs g
+let fs := Run.admit rs
+let g  := Run.graph Impl.resolve fs
 ```
 
 **The runner (P3-007, `run/`).** It builds one reading per mark from a git blob and the worker's
@@ -53,7 +52,7 @@ def readingsOf (b : Blob) (record : String) (ms : List Run.Mark) : List Run.Read
 
 def refused (rs : List Run.Reading) : List (Run.Reading × Nat) :=
   let ids := (Run.admit rs).map (·.id)
-  rs.zipIdx.filter fun (_, i) => i ∉ ids        -- the spans that do not read (admit_accounts)
+  rs.zipIdx.filter fun (_, i) => i ∉ ids
 ```
 
 **What `run/check-evidence.sh` rests on.** Every fact of every chain, the binding included, reads
@@ -163,7 +162,8 @@ does not land in the repository.
    - A's proofs use `simp only` with listed sets. Several of B's use plain `simp`, which can stop
      proving once Mathlib's simp set is loaded.
    - B's `admit_accent` compares keys read from `"é sdk"` as `String`s under `decide`. With
-     `--paranoid`, nanoda overflowed on that shape (`docs/process.md:284`).
+     `--paranoid`, nanoda overflowed on that shape (`docs/process.md`, The acceptance gate, gate 6's
+     nanoda note).
 
 **Grafts.** Each was folded into A by hand.
 
@@ -200,7 +200,7 @@ does not land in the repository.
    - The first mutant pass found no fixture that refused `n3`, a lookup by position. So
      `graph_resolve_gap` was added: a refused reading between two facts, and an edge that finds
      facts 0 and 2 by id.
-   - Both fixtures use ASCII text only and plain `decide`. Their module took 860 ms in the
+   - Both fixtures use ASCII text only and plain `decide`. Their module took 638 ms in the
      stand-in.
 4. **No default scope (the root's call, as in B).** A's `scope : Scope := .runtime` goes. A
    runner that forgets to read the printed scope no longer compiles, so a missing scope never
@@ -250,10 +250,26 @@ check matrix asks for on a change to the proofs. The private `filterMap_eq_self`
 lemmas. The other minor findings are in the PR's follow-up issue,
 [#1034](https://github.com/kitimark/mitos/issues/1034).
 
+**The local review.** The drift, pin and scope reviewers read the design PR's head before it
+opened. The pin reviewer found parts of the probe and the grep that no case reached. Each part now
+has a case that turns its deletion red, or a stated reason why none can (`sketch/CHECK.md`, Which case pins
+which check):
+
+- `c4`, a `csimp` swap of `Span.text`, reached only by the walk past the three roots; `c5`, the
+  swap of `graph`; `c6`, `@[extern]` on `Span.text`; `c7`, an `@[init]` constant that `admit`
+  reads; `c8`, a `partial def` that `admit` calls, which the twin test refuses.
+- `emptyMitos`, the probe run from a directory with an empty `Mitos/`, for the run-directory test.
+- One plant per word of the grep. `implemented_by`, `extern` and `csimp` left the grep: each is an
+  attribute, which `@\[` or `attribute` already catches, so no plant could pin them.
+- The probe's own `unsafe` and `partial` tests are gone. The kernel refuses a safe definition
+  that uses either, so the walk meets a partial constant only as a twin and never an unsafe one,
+  and no case could turn the two tests on.
+- `probe/Usage.lean` checks that no field of `Mark` has a default (`scope-default`).
+
 **Verification** ([`sketch/CHECK.md`](sketch/CHECK.md)).
 
 - The build of `Mitos.Core.Spec.Run`, `Mitos.Core.Spec`, `Mitos.Proofs.Run` and
-  `Challenge.Resolver` exits 0: 47 jobs, 7.7 s from an empty `.lake`, one run. It ran on core's
+  `Challenge.Resolver` exits 0: 47 jobs, 6.6 s from an empty `.lake`, one run. It ran on core's
   own sources at `23f8268`, where `core/` is as at `1e56275`, with five Mathlib modules as
   stand-ins, because no Mathlib `.olean` was reachable.
 - Neither new file has a `sorry` or a `native_decide`. All 18 new theorems use only `propext`,
@@ -262,34 +278,42 @@ lemmas. The other minor findings are in the PR's follow-up issue,
   (`probe/Listed.lean`, `probe/ExtReach.lean`). The real `lake exe mitos-gate lock` did not run.
 - The grep prints no line. `probe/CompiledCode.lean` imports the 23 core modules and passes: it
   walks 52 core constants, with one recursion twin that Lean wrote, `Mitos.splitBytes._unsafe_rec`.
-- Thirteen hand mutants were run, as in the table below.
+- Thirteen hand mutants were run, as in the table below, and the local review added 18 cases:
+  `c4` to `c8`, `scope-default` and one grep plant per word (`g-*`).
   - Each of the nine that change meaning is refused by a spec theorem whose statement is false on
     it. Six of the nine are also refused by a fixture through `Impl.resolve`.
-  - The three compiled-code mutants pass every theorem and fixture, and the probe refuses all
-    three. The grep catches only `c1`.
+  - The compiled-code mutants `c1` to `c6` pass every theorem and fixture, `c7` and `c8` fail
+    only proofs that the kernel cannot see through, and the probe refuses all eight. The grep
+    catches `c1`, `c7` and `c8`, the ones in `Run.lean`.
   - The grep's filter prints the line of `grepbypass`, which the synthesized filter dropped.
 - B's `graph` shape, applied to this sketch, builds with 0 `sorry`. Owner call 1 gives its cost.
 
 | Mutant | Edit | Spec refusers, false on it | `Impl.resolve` fixtures | grep | probe |
 |---|---|---|---|---|---|
-| `n1` | dense ids | `admit_admitted`, `admit_accounts`, `admit_readings` | `graph_resolve_gap` | none | not run |
-| `n3` | `chainOf` by position, not by id | `chainOf_eq_some` | `graph_resolve_gap` | none | not run |
-| `n4′` | `graph` also drops the bound edges | `graph_keeps_edges` | `graph_resolve_chain` | none | not run |
-| `n6` | `chainOf` swaps binding and provision | `chainOf_eq_some` | `graph_resolve_chain` | none | not run |
-| `n7` | every id is 0 | `admit_admitted`, `admit_accounts`, `admit_readings` | both | none | not run |
-| `r1` | `admit` reverses its output | `admit_accounts`, `admit_readings` | both | none | not run |
+| `n1` | dense ids | `admit_admitted`, `admit_accounts`, `admit_readings` | `graph_resolve_gap` | none | pass |
+| `n3` | `chainOf` by position, not by id | `chainOf_eq_some` | `graph_resolve_gap` | none | pass |
+| `n4′` | `graph` also drops the bound edges | `graph_keeps_edges` | `graph_resolve_chain` | none | pass |
+| `n6` | `chainOf` swaps binding and provision | `chainOf_eq_some` | `graph_resolve_chain` | none | pass |
+| `n7` | every id is 0 | `admit_admitted`, `admit_accounts`, `admit_readings` | both | none | pass |
+| `r1` | `admit` reverses its output | `admit_accounts`, `admit_readings` | both | none | pass |
 | `r2` | `graph` reverses the edges | `graph_keeps_edges` | none | none | pass |
 | `l4` | `EveryEdgeEvidenced` drops its `Admitted` conjunct | `forged_chain_not_evidenced` | none | none | pass |
 | `via` | `EveryEdgeEvidenced` checks the chain's two ends only | `forged_chain_not_evidenced` | none | none | pass |
-| `c1` | `@[implemented_by]` on `admit` | none | none | line 31 | refused |
+| `c1` | `@[implemented_by]` on `admit` | none | none | line 30 | refused |
 | `c2` | a `csimp` swap of `admit` in `Impl/Resolve.lean` | none | none | none | refused |
 | `c3` | the same swap in `Impl/Impact.lean` | none | none | none | refused |
+| `c4` | a `csimp` swap of `Span.text` in `Impl/Impact.lean` | none | none | none | refused |
+| `c5` | a `csimp` swap of `graph` in `Impl/Impact.lean` | none | none | none | refused |
+| `c6` | `@[extern]` on `Span.text` in `Core/Fact.lean` | none | none | none | refused |
+| `c7` | an `@[init]` constant that `admit` reads | `admit_accounts`, proof only | none | lines 26, 28 | refused |
+| `c8` | a `partial def` that `admit` calls | three, unprovable | both, unprovable | line 26 | refused |
 | `grepbypass` | a comment after `@[expose] public section` | none | none | line 5 | pass |
+| `scope-default` | `Mark.scope` gets a default | none | none | none | pass; `probe/Usage.lean` refuses |
+| `g-*` | one plant per word of the grep | not run | not run | its line | not run |
 
-The probe imports `Proofs/Run.lean`, so it ran only on the mutants whose `Impl.resolve` fixtures
-pass (`r2`, `l4`, `via`, `c1`, `c2`, `c3`, `grepbypass`). Lean keeps a failed theorem with `sorry`
-and goes on, so the table lists the first theorems whose own proofs fail and whose statements are
-false. `eq_admit_iff` is also false on `n1`, `n7` and `r1`, and `eq_graph_iff` on `n3`, `n4′`, `n6`
+The probe imports `Proofs/Run.lean`, so on a mutant whose proofs fail it ran with them replaced by
+`sorry`. Lean keeps a failed theorem with `sorry` and goes on, so the table lists the first
+theorems whose own proofs fail and whose statements are false. `eq_admit_iff` is also false on `n1`, `n7` and `r1`, and `eq_graph_iff` on `n3`, `n4′`, `n6`
 and `r2`. `CHECK.md` also lists the theorems that only lose their proof script, such as `mem_graph`
 on `n4′` and `r2`, and the witnesses that show `forged_chain_not_evidenced` false on `l4` and `via`.
 
@@ -371,7 +395,7 @@ Risks:
   get && lake build`.
 - **`--paranoid`.** No spec fixture compares a `String` built from the non-ASCII file, and the
   `Proofs` fixtures use ASCII only. `lake comparator --paranoid` has not run on them.
-- **`decide` time.** The `Proofs/Run.lean` module, with its two fixtures, took 860 ms in the
+- **`decide` time.** The `Proofs/Run.lean` module, with its two fixtures, took 638 ms in the
   stand-in (one run). If they are slow against real Mathlib, the PR owner drops them and says so
   in the PR body.
 - **Compiled code after this row.** A later PR could add a `csimp` swap in `core/Mitos/Impl/` or

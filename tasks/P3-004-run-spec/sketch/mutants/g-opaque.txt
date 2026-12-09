@@ -1,0 +1,5 @@
+end Mitos.Run
+====
+opaque o : Nat
+
+end Mitos.Run

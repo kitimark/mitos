@@ -1,0 +1,13 @@
+/-- The reading at position `i` gives the fact with id `i`, keyed by the text at its span.
+====
+partial def keepAll : List Located → List Located
+  | [] => []
+  | x :: xs => x :: keepAll xs
+
+/-- The reading at position `i` gives the fact with id `i`, keyed by the text at its span.
+%%%%
+def admit (rs : List Reading) : List Located :=
+  rs.zipIdx.filterMap
+====
+def admit (rs : List Reading) : List Located := keepAll <|
+  rs.zipIdx.filterMap

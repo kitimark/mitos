@@ -1,0 +1,4 @@
+def Span.text (sp : Span) (src : List Char) : Option (List Char) := do
+====
+@[extern "mitos_span_text"]
+def Span.text (sp : Span) (src : List Char) : Option (List Char) := do

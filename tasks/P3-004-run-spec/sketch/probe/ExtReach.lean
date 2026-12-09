@@ -1,9 +1,6 @@
 import Mitos.Proofs.Run
 import Lean
 open Lean in
--- Walks the types and values of every declaration of `Mitos.Core.Spec.Run` (aux and private ones
--- included, as the lock's `aux=` digests do) and prints the module roots of the constants it reaches
--- outside that module. A `Mathlib` root would mean a new `ext` line in `statements.lock`.
 #eval show CoreM Unit from do
   let env ← getEnv
   let some idx := env.getModuleIdx? `Mitos.Core.Spec.Run | throwError "no module"

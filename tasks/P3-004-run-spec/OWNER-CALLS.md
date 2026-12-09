@@ -37,9 +37,9 @@ The call has a recommended default. If you say nothing, the default stands and t
 | `EveryEdgeEvidenced` | every record has a chain | adds `∃ c, x.chain = some c ∧` |
 | `graph_chain_facts_read` | reads every record's chain | adds `∀ c, x.chain = some c →` |
 | what `run/` handles and `graph.json` prints | a chain on every record | also a `none` case, which `Impl.resolve` never produces |
-| `Run.lean` | 344 lines | 347 lines: a private `chain_of_mem_graph` is added |
+| `Run.lean` | 325 lines | 328 lines: a private `chain_of_mem_graph` is added |
 | lock lines | 51 | the same 51 names; the type or value of 9 differs |
-| change from the default | none | 90 lines of `Run.lean` and 8 of `Proofs/Run.lean` |
+| change from the default | none | 85 lines of `Run.lean` (41 removed, 44 added) and 8 of `Proofs/Run.lean` |
 
 **Where they differ.** They differ only on an unsound resolver or ill-formed facts, and neither
 reaches the runner. There, the default leaves the edge out of the graph, and the alternative

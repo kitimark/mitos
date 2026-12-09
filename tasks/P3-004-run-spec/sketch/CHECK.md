@@ -14,9 +14,9 @@ The sketch's files sit at their repository paths under `sketch/core/`. Copied ov
 
 | Path | Lines | Change |
 |---|---|---|
-| `core/Mitos/Core/Spec/Run.lean` | 344 | new |
+| `core/Mitos/Core/Spec/Run.lean` | 325 | new |
 | `core/Mitos/Core/Spec.lean` | 10 | one line: `public import Mitos.Core.Spec.Run` |
-| `core/Mitos/Proofs/Run.lean` | 48 | new |
+| `core/Mitos/Proofs/Run.lean` | 42 | new |
 | `core/Mitos/Proofs/README.md` | 1 | its one line, reworded to name `Run.lean` |
 
 The probes are in `probe/`, the hand mutants' edits and the two witnesses in `mutants/`, and the
@@ -63,11 +63,11 @@ cd <check project> && rm -rf .lake && \
   lake build Mitos.Core.Spec.Run Mitos.Core.Spec Mitos.Proofs.Run Challenge.Resolver
 ```
 
-- The build exits 0 with `Build completed successfully (47 jobs)`. It took 7.7 s wall from an empty
+- The build exits 0 with `Build completed successfully (47 jobs)`. It took 6.6 s wall from an empty
   `.lake`, in one run on a shared machine, holding the build lock.
-- The new modules took 802 ms (`Mitos.Core.Spec.Run`) and 860 ms (`Mitos.Proofs.Run`, whose time
-  includes the two `decide` fixtures through `Impl.resolve`). `Mitos.Core.Spec` took 253 ms and
-  `Challenge.Resolver` 251 ms.
+- The new modules took 793 ms (`Mitos.Core.Spec.Run`) and 638 ms (`Mitos.Proofs.Run`, whose time
+  includes the two `decide` fixtures through `Impl.resolve`). `Mitos.Core.Spec` took 201 ms and
+  `Challenge.Resolver` 284 ms.
 - `lake build MitosCore MitosImpl`, every core module, exits 0 with 59 jobs.
 - The toolchain was `Lean (version 4.36.0, x86_64-unknown-linux-gnu, commit
   611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9, Release)`, the repository's `lean-toolchain`.
@@ -127,6 +127,7 @@ The real `lake exe mitos-gate lock` did not run.
 [(bound 0 1 2, web, orders, [deploy], [(0, web, a, app.env, 0, 12, DATABASE_URL),
    (1, deploy, c, web.yaml, 0, 12, DATABASE_URL), (2, orders, d, service.yaml, 0, 9, orders-db)])]
 []                     -- refused positions of Examples.chainReadings
+no field of Run.Mark has a default
 ```
 
 Each line gives the edge key, the two repositories, `through`, and each chain fact's
@@ -141,11 +142,18 @@ Each line gives the edge key, the two repositories, `through`, and each chain fa
   - It imports every module under `core/Mitos/`. Before it walks, it lists the `.lean` files
     under `Mitos/` and fails on one that is not an import. With a planted
     `Mitos/Impl/Extra.lean` it fails with `add an import for each core module, so a csimp theorem
-    in it is seen: [Mitos.Impl.Extra]`. Run from another directory, it fails with `run this probe
-    from core/: no Mitos/Core/Spec/Run.lean here`.
+    in it is seen: [Mitos.Impl.Extra]`. Run from a directory with no `Mitos/Core/Spec/Run.lean`,
+    such as one with an empty `Mitos/`, it fails with `run this probe from core/: no
+    Mitos/Core/Spec/Run.lean here`.
   - `splitBytes` is well-founded recursion, so Lean writes a `partial` twin for it. The twin is in
     the same module and has no source range. The probe allows that twin, as
     `MitosGate.WatchAudit.otherCode` does (`gate/MitosGate/Watch.lean:36-50`), and walks its body.
+  - It has no check of its own for an `unsafe` or a `partial` constant. The kernel refuses a safe
+    definition that uses either (`invalid declaration, it uses unsafe declaration 'u'` and
+    `invalid declaration, safe declaration must not contain partial declaration
+    'keepAll2._unsafe_rec'`, in the stand-in), so the walk meets a partial constant only as a
+    recursion twin, which the twin check judges, and never an unsafe one. The two lines that the
+    first sketch had for them stayed green under every case of the pin review, and they are gone.
 - **`probe/Attach.lean`.** Lean refuses each attribute from an importing module:
 
   ```
@@ -155,28 +163,37 @@ Each line gives the edge key, the two repositories, `through`, and each chain fa
   error: Cannot add attribute `[builtin_init]` to declaration `Mitos.Run.admit` because it is in an imported module
   ```
 
-  A `csimp` theorem is accepted from any module, if it proves `@f = @g` (mutants `c2` and `c3`).
+  A `csimp` theorem is accepted from any module, if it proves `@f = @g` (mutants `c2` to `c5`).
 - **The grep** at the head prints no line (exit 1):
 
   ```
-  grep -nE '@\[|attribute|implemented_by|extern|csimp|init|partial|unsafe|opaque|macro|syntax|elab|run_cmd|#eval|meta ' \
+  grep -nE '@\[|attribute|init|partial|unsafe|opaque|macro|syntax|elab|run_cmd|#eval|meta ' \
     core/Mitos/Core/Spec/Run.lean core/Mitos/Proofs/Run.lean | grep -vE '^[^:]+:[0-9]+:@\[expose\] public section$'
   ```
 
-  The second `grep` drops a line only when its text is exactly `@[expose] public section`. The
-  synthesized design's filter, `grep -v ':@\[expose\] public section$'`, also dropped
-  `@[expose] public section -- :@[expose] public section` (mutant `grepbypass`). The anchored one
-  prints it.
+  - The second `grep` drops a line only when its text is exactly `@[expose] public section`. The
+    synthesized design's filter, `grep -v ':@\[expose\] public section$'`, also dropped
+    `@[expose] public section -- :@[expose] public section` (mutant `grepbypass`). The anchored
+    one prints it.
+  - The first sketch's pattern also had `implemented_by`, `extern` and `csimp`. Each is an
+    attribute, which a file applies only inside `@[...]` or with the `attribute` command, and a
+    macro or a metaprogram that writes one is caught by its own word. So no edit is caught by one
+    of the three alone, and no case could pin them. They are gone.
+- **`probe/Usage.lean`** ends with a check that no field of `Run.Mark` has a default, and prints
+  `no field of Run.Mark has a default`. With `scope : Scope := .runtime` (mutant `scope-default`)
+  every theorem and fixture still holds, and the check fails with `Run.Mark.scope has a default
+  Mitos.Run.Mark.scope._default, so a parser that skips the printed field still compiles`.
 
 ## Mutants
 
-The mutants are hand-written edits, in `mutants/`. A harness applies each one to the check
-project's copy of `Run.lean`, `Impl/Resolve.lean` or `Impl/Impact.lean`, runs these steps, and
-then restores the files. The baseline, with no mutant applied, passes every step.
+The mutants are hand-written edits, in `mutants/`. A file holds one or more blocks, split by a
+`%%%%` line. A block is the old text, a `====` line and the new text, and the old text occurs once
+in the file it edits: `Run.lean`, unless the table names another. A harness applies each mutant to
+the check project's copy, runs these steps, and then restores the files. The baseline, with no
+mutant applied, passes every step.
 
-1. **Phase 1.** Build `Mitos.Core.Spec.Run` with the mutant applied (for an `Impl` mutant, also
-   `Mitos.Impl.Resolve`, `Mitos.Impl.Impact` and `Mitos.Proofs.Run`), and list the declarations
-   whose own proof fails.
+1. **Phase 1.** Build `Mitos.Core.Spec.Run` and `Mitos.Proofs.Run` with the mutant applied (for a
+   mutant of another file, every core module), and list the declarations whose own proof fails.
 2. **Phase 2.** Replace every theorem proof in `Run.lean` with `sorry`, then build
    `Mitos.Proofs.Run`. The two `decide` fixtures through `Impl.resolve` then run on the mutated
    definitions alone, so a failure in a spec theorem does not hide them.
@@ -185,23 +202,33 @@ then restores the files. The baseline, with no mutant applied, passes every step
    so the fixture's statement is false there, not only its proof. Neither witness elaborates on
    the sketch itself, where the fixture proves the opposite.
 4. Run the grep.
-5. Build every core module and run the compiled-code probe. That works only when phase 2 builds.
+5. Build every core module and run the compiled-code probe. Where that build fails, the theorem
+   proofs of `Run.lean`, and then of `Proofs/Run.lean`, are replaced with `sorry` first.
+6. For the cases of the next section, run each variant of the probe with one check deleted, and
+   each variant of the grep with one word, the filter's anchor or a file dropped.
 
 | Mutant | Edit (`Run.lean` unless noted) | Spec theorems and fixtures that refuse it | Fixtures through `Impl.resolve` that refuse it | grep | probe |
 |---|---|---|---|---|---|
-| `n1` | dense ids: number the readings after dropping the refused ones | `admit_admitted`, `admit_accounts`, `admit_readings` | `graph_resolve_gap` | none | not run |
-| `n3` | `chainOf` takes the facts at positions `fs[r]?`, `fs[p]?` (direct case), not by id | `chainOf_eq_some` | `graph_resolve_gap` | none | not run |
-| `n4′` | `graph` also drops the bound edges, which have chains | `graph_keeps_edges`; `mem_graph`, proof only | `graph_resolve_chain` | none | not run |
-| `n6` | `chainOf` swaps the binding and the provision of a bound chain | `chainOf_eq_some` | `graph_resolve_chain` | none | not run |
-| `n7` | every fact gets id 0 | `admit_admitted`, `admit_accounts`, `admit_readings` | `graph_resolve_chain`, `graph_resolve_gap` | none | not run |
-| `r1` | reorder: `admit` reverses its output | `admit_accounts`, `admit_readings`; `admit_admitted`, proof only | `graph_resolve_chain`, `graph_resolve_gap` | none | not run |
+| `n1` | dense ids: number the readings after dropping the refused ones | `admit_admitted`, `admit_accounts`, `admit_readings` | `graph_resolve_gap` | none | pass |
+| `n3` | `chainOf` takes the facts at positions `fs[r]?`, `fs[p]?` (direct case), not by id | `chainOf_eq_some` | `graph_resolve_gap` | none | pass |
+| `n4′` | `graph` also drops the bound edges, which have chains | `graph_keeps_edges`; `mem_graph`, proof only | `graph_resolve_chain` | none | pass |
+| `n6` | `chainOf` swaps the binding and the provision of a bound chain | `chainOf_eq_some` | `graph_resolve_chain` | none | pass |
+| `n7` | every fact gets id 0 | `admit_admitted`, `admit_accounts`, `admit_readings` | `graph_resolve_chain`, `graph_resolve_gap` | none | pass |
+| `r1` | reorder: `admit` reverses its output | `admit_accounts`, `admit_readings`; `admit_admitted`, proof only | `graph_resolve_chain`, `graph_resolve_gap` | none | pass |
 | `r2` | reorder: `graph` reverses the edges | `graph_keeps_edges`; `mem_graph`, proof only | none (each fixture has one edge) | none | pass |
 | `l4` | `EveryEdgeEvidenced` drops its `Admitted` conjunct | `forged_chain_not_evidenced` (`witness-l4.lean` proves its negation); `graph_evidenced`, `graph_chain_facts_read` and `graph_readings`, proof only | none | none | pass |
 | `via` | `EveryEdgeEvidenced` applies `Admitted` to `[requirement, provision]` only | `forged_chain_not_evidenced` (`witness-via.lean` proves its negation); `graph_evidenced` and `graph_chain_facts_read`, proof only | none | none | pass |
-| `c1` | `@[implemented_by admitNothing]` on `admit`, with `admitNothing _ := []` | none | none | line 31 | refused: `Mitos.Run.admit: implemented_by Mitos.Run.admitNothing` |
+| `c1` | `@[implemented_by admitNothing]` on `admit`, with `admitNothing _ := []` | none | none | line 30 | refused: `Mitos.Run.admit: implemented_by Mitos.Run.admitNothing` |
 | `c2` | in `Impl/Resolve.lean`, a module `run/` imports: `admitAlias` with `@[implemented_by admitNothing]`, and `@[csimp] theorem : @Run.admit = @admitAlias := rfl` | none | none | none | refused: `Mitos.Run.admit: csimp Mitos.Impl.admit_eq_admitAlias replaces it with Mitos.Impl.admitAlias` |
 | `c3` | the edit of `c2`, in `Impl/Impact.lean`, which `run/` does not import | none | none | none | refused, as `c2`; the synthesized design's probe, which imported `Mitos.Core.Spec`, `Mitos.Impl.Resolve` and `Mitos.Proofs.Run` only, passed it |
+| `c4` | in `Impl/Impact.lean`: `textAlias` with `@[implemented_by textNothing]`, and `@[csimp] theorem : @Span.text = @textAlias := rfl` | none | none | none | refused: `Mitos.Span.text: csimp Mitos.Impl.text_eq_textAlias replaces it with Mitos.Impl.textAlias` |
+| `c5` | in `Impl/Impact.lean`: the same swap of `Run.graph` | none | none | none | refused: `Mitos.Run.graph: csimp Mitos.Impl.graph_eq_graphAlias replaces it with Mitos.Impl.graphAlias` |
+| `c6` | in `Core/Fact.lean`: `@[extern "mitos_span_text"]` on `Span.text` | none | none | none | refused: `Mitos.Span.text: extern` |
+| `c7` | `@[init initZero] def zeroLen : Nat := 0`, and `admit` gives the id `i + zeroLen` | `admit_accounts`, proof only | none | lines 26, 28 | refused: `Mitos.Run.zeroLen: init` |
+| `c8` | `partial def keepAll`, the identity on lists, and `admit` returns `keepAll` of its list | `admit_admitted`, `admit_accounts`, `admit_readings`: the kernel cannot unfold `keepAll` | `graph_resolve_chain`, `graph_resolve_gap`, for the same reason | line 26 | refused: `Mitos.Run.keepAll: compiled twin Mitos.Run.keepAll._unsafe_rec that is not the one Lean writes for a safe recursive definition` |
 | `grepbypass` | line 5 becomes `@[expose] public section -- :@[expose] public section` | none | none | line 5 | pass |
+| `scope-default` | `scope : Scope := .runtime` in `Mark` | none | none | none | pass; `probe/Usage.lean` refuses it (Compiled code) |
+| `g-*`, 12 files | one line before `end Mitos.Run` (`g-proofs`: a `csimp` theorem before `end Mitos.Proofs`) | not run | not run | its line | not run |
 
 Reading the table:
 
@@ -213,14 +240,55 @@ Reading the table:
   follows the definition's shape, fails. On `r1`, `n4′` and `r2`, `Admitted` and `mem_graph` are
   about membership, which reordering or dropping keeps. On `l4` and `via`, `graph_evidenced`
   states less than before, and `graph_chain_facts_read` does not mention `EveryEdgeEvidenced`.
+  On `c7`, `zeroLen` is `0` to the kernel.
 - **Every semantic mutant is refused by a theorem that is false on it.** `r2` is refused by
   `graph_keeps_edges` alone, because no fixture has two edges. `l4` and `via` are refused by
   `forged_chain_not_evidenced` alone. Its chain is bound, and only its binding is not admitted,
-  so a check of the two ends passes it.
-- **`c1`, `c2` and `c3` pass every theorem and fixture**, because those read the kernel definition.
+  so a check of the two ends passes it. The probe passes every semantic mutant: none of them
+  changes compiled code apart from the kernel definition.
+- **`c1` to `c6` pass every theorem and fixture**, because those read the kernel definition.
   Under `c2`, `probe/Usage.lean` prints `[]` for the ids of `admit Examples.readings`, `[0, 1, 2]`
   for its refused positions and `[]` for both graphs. That is what the runner would print. The
-  grep misses `c2` and `c3` because the edit is in another file. Only the probe refuses them.
+  grep misses `c2` to `c6` because the edit is in another file. Only the probe refuses them.
+
+## Which case pins which check
+
+Each row deletes or weakens one part of a check and names the cases that the weakened check lets
+through, while the check as written refuses them. Two cases are not edit files: `extra` plants
+`Mitos/Impl/Extra.lean`, which holds `module`, and `emptyMitos` runs the probe from a directory
+that holds only an empty `Mitos/`. `c4` to `c8`, `scope-default`, `emptyMitos` and the `g-*`
+plants were added by the local review, to pin the parts that no earlier case reached.
+
+`probe/CompiledCode.lean` (one run of each variant on each case):
+
+| Part (line) | Weakened | Lets through |
+|---|---|---|
+| run from `core/` (33-34) | deleted | `emptyMitos`: run from a directory that holds an empty `Mitos/`, it imports no file's module, lists none, and passes with `0 core modules imported` |
+| every module imported (38-40) | the failure deleted | `extra`: a planted `Mitos/Impl/Extra.lean` |
+| core constants only (41-42) | narrowed to the module root `Mitos.Run`, which no module has | `c1` to `c8` |
+| the roots (44) | `admit` dropped | `c1` to `c4`, `c6` to `c8` |
+| | `graph` dropped | `c5` |
+| | `chainOf` dropped | none: `graph`'s value names `chainOf`, so the walk still reaches it |
+| `csimp` (55-57) | deleted | `c2` to `c5` |
+| | `core e.thmName` negated | none, but the sketch itself fails: `List.filterMap: csimp List.filterMap_eq_filterMapTR replaces it with List.filterMapTR` |
+| `implemented_by` (61) | deleted | `c1` |
+| `extern` (62) | deleted | `c6` |
+| `init` (63) | deleted | `c7` |
+| the twin's owner is a safe definition (68) | `true` | `c8` |
+| a twin that fails the test is reported (73) | deleted | `c8` |
+| the twin is `partial`, has no source range, sits in its owner's module (66-67) | each `true` | none. A case needs a twin that fails one test and passes the other three. Lean writes its twin with all three, and a hand-written `partial def` is an opaque constant with a source range, so it fails two. Each test is a second guard on the others, as in `MitosGate.WatchAudit.otherCode` |
+| the twin's body is walked (71) | deleted | none: the twin's body names the constants of its owner's value, so the sketch walks 51 constants instead of 52 and no case changes |
+| the walk of types and values (74-75) | values dropped, or both | `c4`, `c6`, `c7`, `c8` |
+| the failure when anything is reported (76-77) | `unless true` | `c1` to `c8` |
+
+The grep:
+
+| Part | Weakened | Lets through |
+|---|---|---|
+| `@\[` | dropped | `c1`, `g-proofs`, `grepbypass` |
+| `attribute`, `init`, `partial`, `unsafe`, `opaque`, `macro`, `syntax`, `elab`, `run_cmd`, `#eval`, `meta ` | one dropped | its plant, and only it: `g-attribute`, `g-initialize`, `g-partial`, `g-unsafe`, `g-opaque`, `g-macro`, `g-syntax`, `g-elab`, `g-run_cmd`, `g-eval`, `g-meta` |
+| the filter's `$` or its `^[^:]+:[0-9]+:` | dropped | `grepbypass` |
+| either file | dropped | none, but the sketch itself fails: with one file, `grep -n` prints no file name, the filter misses the `@[expose] public section` line, and the grep prints it |
 
 ## B's alternative, measured (`alt-option-chain/`)
 
@@ -235,14 +303,14 @@ B's shape for `graph` was applied to this sketch: a `map` that keeps every edge,
   value of 9 names differs: `Evidence.mk`, `Evidence.chain`, `graph`, `EveryEdgeEvidenced`,
   `graph_keeps_edges`, `graph_chain_facts_read`, `eq_graph_iff`, `Examples.graph_readings` and
   `Examples.forged_chain_not_evidenced`. The real lock's digest did not run.
-- `Run.lean` has 347 lines instead of 344. `graph_keeps_edges` becomes a one-line `simp only` with
+- `Run.lean` has 328 lines instead of 325. `graph_keeps_edges` becomes a one-line `simp only` with
   no hypotheses, and a private `chain_of_mem_graph` is added.
 - `eq_graph_iff` loses its hypotheses: `g = graph R fs ↔ g.map (·.edge) = (R fs).edges ∧ ∀ x ∈ g,
   x.chain = chainOf fs x.edge.key`.
 - `EveryEdgeEvidenced` gains `∃ c, x.chain = some c ∧`, and `graph_chain_facts_read` gains
   `∀ c, x.chain = some c →`.
-- The diff changes 90 lines of `Run.lean` (44 removed, 46 added) and 8 of `Proofs/Run.lean`
-  (4 removed, 4 added).
+- The diff changes 85 lines of `Run.lean` (41 removed, 44 added) and 8 of `Proofs/Run.lean`
+  (4 removed, 4 added), by `git apply --numstat`.
 
 `OWNER-CALLS.md`, call 1, uses these numbers.
 

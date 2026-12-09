@@ -14,7 +14,6 @@ structure Mark where
   scope     : Scope
   deriving DecidableEq, Repr
 
-/-- One mark, with the file it was printed for and the extractor that printed it. -/
 structure Reading where
   repo   : String
   rev    : String
@@ -32,7 +31,6 @@ def admit (rs : List Reading) : List Located :=
       fact := { kind := r.mark.kind, ident := { kind := r.mark.identKind, key := String.ofList key }
                 span := r.mark.span, scope := r.mark.scope } }
 
-/-- Each fact is the reading at the position its id names, with the key that its span reads. -/
 def Admitted (rs : List Reading) (fs : List Located) : Prop :=
   ∀ l ∈ fs, ∃ r, rs[l.id]? = some r ∧
     l.repo = r.repo ∧ l.rev = r.rev ∧ l.path = r.path ∧ l.origin = r.origin ∧
@@ -40,13 +38,11 @@ def Admitted (rs : List Reading) (fs : List Located) : Prop :=
     l.fact.span = r.mark.span ∧ l.fact.scope = r.mark.scope ∧
     l.fact.span.text r.text.toList = some l.fact.ident.key.toList
 
-/-- An edge with the chain of facts it was derived from. -/
 structure Evidence where
   edge  : Edge
   chain : Chain
   deriving DecidableEq, Repr
 
-/-- The chain that a derivation key names in `fs`, its facts found by id. -/
 def chainOf (fs : List Located) : Derivation → Option Chain
   | .direct r p => do
     let fr ← fs.find? (·.id == r)
@@ -58,11 +54,9 @@ def chainOf (fs : List Located) : Derivation → Option Chain
     let fp ← fs.find? (·.id == p)
     pure (Chain.bound fr fb fp)
 
-/-- Each edge of `R fs` with the chain its key names in `fs`. -/
 def graph (R : Resolver) (fs : List Located) : List Evidence :=
   (R fs).edges.filterMap fun e => (chainOf fs e.key).map fun c => { edge := e, chain := c }
 
-/-- Every edge carries its chain of facts, and every fact of the chain is admitted. -/
 def EveryEdgeEvidenced (rs : List Reading) (fs : List Located) (g : List Evidence) : Prop :=
   ∀ x ∈ g, x.chain ∈ derivations fs ∧ x.chain.key = x.edge.key ∧
     x.chain.repoKey = x.edge.repoKey ∧ x.chain.through = x.edge.through ∧
@@ -106,8 +100,6 @@ private theorem admitted_eq {rs : List Reading} {fs gs : List Located} (hf : Adm
   obtain rfl := String.toList_inj.1 (Option.some.inj (h9.symm.trans h9'))
   rfl
 
-/-- `admit rs` is the one list of facts admitted from `rs` whose ids are, in order, the positions
-of the readings whose span reads. -/
 theorem eq_admit_iff {rs : List Reading} {fs : List Located} :
     fs = admit rs ↔ Admitted rs fs ∧
       fs.map (·.id) =
@@ -209,8 +201,6 @@ theorem graph_evidenced {R : Resolver} {rs : List Reading} {fs : List Located}
   obtain ⟨hc, hk, hr, ht⟩ := mem_graph hs wf hx
   exact ⟨hc, hk, hr, ht, fun l hl => ha l (chain_facts_mem hc l hl)⟩
 
-/-- What `run/check-evidence.sh` rests on: every fact of every chain, the binding included, reads
-its key in the reading that its id names. -/
 theorem graph_chain_facts_read {R : Resolver} {rs : List Reading} (hs : Spec.Sound R) :
     ∀ x ∈ graph R (admit rs), ∀ l ∈ x.chain.requirement :: x.chain.via ++ [x.chain.provision],
       ∃ r, rs[l.id]? = some r ∧ l.fact.span.text r.text.toList = some l.fact.ident.key.toList := by
@@ -227,8 +217,6 @@ private theorem evidence_eq {x y : Evidence} (he : x.edge = y.edge) (hc : x.chai
   subst he hc
   rfl
 
-/-- Under a sound resolver and a well-formed list, `graph R fs` is the one evidence list whose
-edges are those of `R fs`, in order, each with the chain of `fs` that has its edge's key. -/
 theorem eq_graph_iff {R : Resolver} {fs : List Located} (hs : Spec.Sound R) (wf : WellFormed fs)
     {g : List Evidence} :
     g = graph R fs ↔ g.map (·.edge) = (R fs).edges ∧
@@ -252,12 +240,10 @@ theorem eq_graph_iff {R : Resolver} {fs : List Located} (hs : Spec.Sound R) (wf 
 
 namespace Examples
 
-/-- `é` takes two bytes, so byte and character offsets differ, as in `Spec.Adequacy.accented`. -/
 def needSdk : Reading :=
   { repo := "web", rev := "a1", path := "go.mod", text := "é sdk", origin := .extractor "GoMod"
     mark := { kind := .requires, identKind := "go-module", span := ⟨3, 3⟩, scope := .runtime } }
 
-/-- Its span starts inside `é`, so it does not read. -/
 def midChar : Reading := { needSdk with mark := { needSdk.mark with span := ⟨1, 2⟩ } }
 
 def provSdk : Reading :=
@@ -309,7 +295,6 @@ theorem moved_fact_not_admitted : ¬ Admitted readings [{ needFact with path := 
   cases hr
   exact absurd (congrArg String.toList hpath) (by decide)
 
-/-- The three facts of `Spec.Chains.chain`, each read from its own file. Every text is ASCII. -/
 def chainReadings : List Reading :=
   [ { repo := "web", rev := "a", path := "app.env", text := "DATABASE_URL", origin := .extractor "env"
       mark := { kind := .requires, identKind := "env", span := ⟨0, 12⟩, scope := .runtime } },
@@ -321,12 +306,8 @@ def chainReadings : List Reading :=
       origin := .extractor "svc"
       mark := { kind := .provides, identKind := "svc", span := ⟨0, 9⟩, scope := .runtime } } ]
 
-/-- `Spec.Chains.bindDb` at another path than its reading's. -/
 def movedBind : Located := { Spec.Chains.bindDb with path := "web.yml" }
 
-/-- A bound chain whose requirement and provision read, but whose binding is not the one read:
-the chain is a derivation of its facts, and its edge has the chain's key, repositories and
-`through`, but the chain is not evidence. -/
 theorem forged_chain_not_evidenced :
     ¬ EveryEdgeEvidenced chainReadings [Spec.Chains.needDb, movedBind, Spec.Chains.provDb]
       [{ edge := Spec.Chains.chainEdge

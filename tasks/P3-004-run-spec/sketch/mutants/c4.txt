@@ -1,0 +1,10 @@
+end Mitos.Impl
+====
+def textNothing (_ : Span) (_ : List Char) : Option (List Char) := none
+
+@[implemented_by textNothing]
+def textAlias (sp : Span) (src : List Char) : Option (List Char) := sp.text src
+
+@[csimp] theorem text_eq_textAlias : @Span.text = @textAlias := rfl
+
+end Mitos.Impl

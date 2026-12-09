@@ -1,0 +1,5 @@
+end Mitos.Run
+====
+elab "e" : term => pure (Lean.mkNatLit 0)
+
+end Mitos.Run
