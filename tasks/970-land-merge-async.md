@@ -209,4 +209,4 @@ Rollback: revert PR B. Land goes back to the legacy route, and stacked PRs fail 
 - [ ] each new guard's one-line mutant fails a test (pin reviewer)
 - [ ] `python3 .agents/scripts/agents-skills.py check` exits 0 after the roster restamp
 - [ ] run-log record written (ops/runs/)
-- [ ] the real runs above (after the merge)
+- [ ] the real runs above (after the merge; tracked in follow-up issue #995)
