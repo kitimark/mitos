@@ -223,20 +223,13 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+    env:
+      LAKE_NO_CACHE: '1'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          fetch-depth: 0
           persist-credentials: false
-
-      - name: Every job before prove succeeded
-        env:
-          RULES: ${{ needs.rules.result }}
-          BUILD: ${{ needs.build.result }}
-          LANES: ${{ needs.lane.result }}
-        run: |
-          [ "$RULES" = success ] || { echo "::error::rules ended $RULES"; exit 1; }
-          [ "$BUILD" = success ] || { echo "::error::build ended $BUILD"; exit 1; }
-          [ "$LANES" = success ] || { echo "::error::a lane ended $LANES"; exit 1; }
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
@@ -263,53 +256,14 @@ jobs:
           name: lake-tree
           path: ${{ runner.temp }}
 
-      - name: The gate binary that the build job linked and checked
-        run: |
-          mkdir gate-bin
-          tar -I zstd -xf "$RUNNER_TEMP/lake-tree.tar.zst" -C gate-bin --strip-components=3 .lake/build/bin/mitos-gate
-
-      - name: Verify gate test shards (mitos-gate suites verify)
+      - name: Every job succeeded, the run log holds, and every lane family has its evidence
         env:
-          LANES: ${{ needs.lane.result }}
-        run: |
-          set -euo pipefail
-          chmod +x gate-bin/mitos-gate
-          gate-bin/mitos-gate suites verify \
-            --job "lane=${LANES:-}" \
-            --shards 3 \
-            gate-test-logs/gate-tests-0 gate-test-logs/gate-tests-1 gate-test-logs/gate-tests-2
-
-      - name: Verify Lean test shards (mitos-gate suites verify --prefix lean-tests)
-        env:
-          LANES: ${{ needs.lane.result }}
-        run: |
-          set -euo pipefail
-          gate-bin/mitos-gate suites verify \
-            --prefix lean-tests \
-            --job "lane=${LANES:-}" \
-            --shards 1 \
-            lean-test-logs/lean-tests-0
-
-      - name: Verify the run/ suites (mitos-gate suites verify --prefix run-tests)
-        env:
-          LANES: ${{ needs.lane.result }}
-        run: |
-          set -euo pipefail
-          gate-bin/mitos-gate suites verify \
-            --prefix run-tests \
-            --job "lane=${LANES:-}" \
-            --shards 1 \
-            run-test-logs/run-tests-0
-
-      - name: Cheat corpus is rejected (mitos-gate cheats, runs in parallel)
-        env:
+          RULES: ${{ needs.rules.result }}
           BUILD: ${{ needs.build.result }}
           LANES: ${{ needs.lane.result }}
-        run: |
-          set -euo pipefail
-          gate-bin/mitos-gate cheats aggregate \
-            --checks "$BUILD" --shards "$LANES" --merged merged \
-            shards/cheat-shard-0 shards/cheat-shard-1 shards/cheat-shard-2
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+        run: .github/scripts/ci-lane.sh prove
 
       - name: Upload the merged cheat logs
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

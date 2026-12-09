@@ -3,6 +3,8 @@
 #   ci-lane.sh build     Compile the gate and core's spec once, check the gate binary, pack the tree for the
 #                        lanes and prove (and, in main-cache.yml, for main's cache).
 #   ci-lane.sh <lane>    One lane of the `lane` matrix, on the tree that the build job packed.
+#   ci-lane.sh prove     The prove job: every job succeeded, the run log holds, and every lane family has its
+#                        evidence, with the gate binary from the build job's tree.
 #   ci-lane.sh --lanes   The lane names, one per line. ci.yml's matrix lists the same names (ci-lane.test.sh).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -34,6 +36,72 @@ pack_tree() {
 
 handover_is_complete() { lake build --no-build "${targets[@]}"; }
 
+# prove's helpers. prove has no toolchain: it runs the gate binary from the build job's tree.
+
+# selected_lanes: the lanes whose evidence prove verifies, as one JSON list, or a failure. A selection is
+# exactly one list of strings, even an empty one, so anything else (an empty or lost value, an object, a
+# nested list, two values) is a mangled value, and prove must fail on it instead of verifying nothing.
+selected_lanes() {
+  jq -e -c -s 'if length == 1 and (.[0] | type == "array" and all(.[]; type == "string")) then .[0] else empty end' \
+    <<< "${SELECTED?}"
+}
+
+# jobs_succeeded: rules and build succeeded, and the lane job succeeded, or was skipped only when no lane
+# is selected. A skipped lane job proves nothing about a lane that is selected.
+jobs_succeeded() {
+  local sel
+  [ "$RULES" = success ] || { echo "::error::rules ended $RULES"; return 1; }
+  [ "$BUILD" = success ] || { echo "::error::build ended $BUILD"; return 1; }
+  sel=$(selected_lanes) || { echo "::error::the selection is not one JSON list of lane names"; return 1; }
+  if jq -e 'length == 0' <<< "$sel" > /dev/null; then
+    [ "$LANES" = skipped ] || { echo "::error::no lane is selected, and the lane job ended $LANES"; return 1; }
+  else
+    [ "$LANES" = success ] || { echo "::error::a lane ended $LANES"; return 1; }
+  fi
+}
+
+unpack_gate() {
+  mkdir -p gate-bin
+  tar -I zstd -xf "$RUNNER_TEMP/lake-tree.tar.zst" -C gate-bin --strip-components=3 .lake/build/bin/mitos-gate
+  chmod +x gate-bin/mitos-gate
+}
+
+# shard_dirs FOLDER LANE N: the N evidence folders that prove's download step FOLDER holds for LANE.
+shard_dirs() {
+  local i
+  for ((i = 0; i < $3; i++)); do
+    printf '%s\n' "$1/$2-$i"
+  done
+}
+
+# Each lane family that is selected has its evidence verified, the shell records before the native
+# aggregate. A family that prove does not know fails, so a new lane cannot pass unverified.
+verify_selected() {
+  local sel fams fam dirs
+  sel=$(selected_lanes) || { echo "::error::the selection is not one JSON list of lane names"; return 1; }
+  fams=$(jq -r '.[]' <<< "$sel" | sed -E 's/-[0-9]+$//' | sort -u)
+  for fam in $fams; do
+    case $fam in
+      core|eval|accept|gate-tests|lean-tests|cheat-shard) ;;
+      *) echo "::error::prove verifies no evidence of the lane family $fam"; return 1 ;;
+    esac
+  done
+  if grep -qxF gate-tests <<< "$fams"; then
+    mapfile -t dirs < <(shard_dirs gate-test-logs gate-tests "$gate_test_shards")
+    gate-bin/mitos-gate suites verify --job "lane=$LANES" --shards "$gate_test_shards" "${dirs[@]}"
+  fi
+  if grep -qxF lean-tests <<< "$fams"; then
+    mapfile -t dirs < <(shard_dirs lean-test-logs lean-tests "$lean_test_shards")
+    gate-bin/mitos-gate suites verify --prefix lean-tests --job "lane=$LANES" --shards "$lean_test_shards" "${dirs[@]}"
+    gate-bin/mitos-gate suites verify --prefix run-tests --job "lane=$LANES" --shards 1 run-test-logs/run-tests-0
+  fi
+  if grep -qxF cheat-shard <<< "$fams"; then
+    mapfile -t dirs < <(shard_dirs shards cheat-shard "$cheat_shards")
+    gate-bin/mitos-gate cheats aggregate --checks "$BUILD" --shards "$LANES" --merged merged "${dirs[@]}"
+    [ -n "$(ls -A merged 2>/dev/null)" ] || { echo "::error::the cheat aggregate wrote no merged logs"; return 1; }
+  fi
+}
+
 runlog() {
   if [ "$EVENT_NAME" = pull_request ]; then
     local base dir
@@ -43,9 +111,9 @@ runlog() {
     if git cat-file -e "$base:ops/runs" 2>/dev/null; then
       git archive "$base" ops/runs | tar -x -C "$dir"
     fi
-    lake exe mitos-gate runlog --base "$dir/ops/runs" --head ops/runs
+    gate-bin/mitos-gate runlog --base "$dir/ops/runs" --head ops/runs
   else
-    lake exe mitos-gate runlog --head ops/runs
+    gate-bin/mitos-gate runlog --head ops/runs
   fi
 }
 
@@ -122,6 +190,7 @@ rules() {
   step "Only main-cache.yml saves the Lean tree, on main, and every lane takes this run's tree" .github/scripts/cache-key.test.sh
   step "The Lean bump script keeps Mathlib on the candidate toolchain" .github/scripts/bump-lean.test.sh
   step "The cheat corpus is partitioned across the shard lanes" .github/scripts/cheat-shard.test.sh
+  step "prove checks every job and the evidence of every lane family, and fails closed on a bad selection" .github/scripts/ci-select.test.sh
   step "Every check is in a lane, in order, and no lane hides a failure" .github/scripts/ci-lane.test.sh
   step "The spec-label check fails closed" .github/scripts/ci-trust.test.sh
   step "No tracked file lies under a .lake directory" .github/scripts/no-tracked-lake.sh
@@ -140,7 +209,6 @@ core() {
   step "Acceptance discovers the committed records and checks each plugin against its model" .github/scripts/accept-plugins.test.sh
   step "Nightly baselines select only this repository's main nightly and fail on API errors" .github/scripts/nightly-baseline.test.sh
   step "Gate suite execution records require complete current-tree coverage" python3 -I .github/scripts/gate-tests.test.py
-  step "Run-log day files match the base, one record per (task, role, attempt)" runlog
   step "Import rule (every layer imports the pinned libraries and its own roots; the spec never imports implementations)" lake exe mitos-gate imports
   step "statements.lock matches the compiled core" lake exe mitos-gate lock --check
   step "Core has no sorry and only standard axioms (sandboxed kernel replay)" bash -c 'cd core && lake check'
@@ -176,15 +244,26 @@ accept() {
   step "Every record is accepted, and the gate writes the committed record" .github/scripts/accept-plugins.sh --record
 }
 
+# Nothing selects lanes yet, so every lane's evidence is verified. The assignment is a plain variable:
+# step runs each function in a subshell, which sees it.
+prove() {
+  SELECTED=$(lanes | jq -Rnc '[inputs]')
+  step "Every job before prove succeeded, and the lane job ran" jobs_succeeded
+  step "The gate binary that the build job linked and checked" unpack_gate
+  step "Run-log day files match the base, one record per (task, role, attempt)" runlog
+  step "The evidence of every lane family" verify_selected
+}
+
 # --- dispatch ---------------------------------------------------------------------------------
 
-usage() { echo "usage: ci-lane.sh rules | build | --lanes | <lane>" >&2; exit 2; }
+usage() { echo "usage: ci-lane.sh rules | build | prove | --lanes | <lane>" >&2; exit 2; }
 lane=${1:-}
 [ $# -eq 1 ] || usage
 case $lane in
   --lanes) lanes ;;
   rules) rules ;;
   build) build ;;
+  prove) prove ;;
   *)
     lanes | grep -qxF -- "$lane" || usage
     out=${RUNNER_TEMP:?}/out
