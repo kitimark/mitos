@@ -336,9 +336,11 @@ on `n4′` and `r2`, and the witnesses that show `forged_chain_not_evidenced` fa
   (deferred to P3-007).
 - **No default scope.** We accept that every producer of a mark states its scope, in exchange for
   never reading a missing scope as `.runtime`.
-- **51 lock lines**, 13 of them fixtures, in exchange for fixtures that a weakened statement
-  breaks. `eq_admit_iff` also breaks if any conjunct of `Admitted` is dropped, and
-  `forged_chain_not_evidenced` if `EveryEdgeEvidenced` stops checking a chain's facts.
+- **57 lock lines** at the row's head, 19 of them fixtures, in exchange for fixtures that a
+  weakened statement breaks (the sketch had 51 and 13; the row's PR adds six fixtures, Deviations
+  3 of the task file). `eq_admit_iff` also breaks if any conjunct of `Admitted` is dropped,
+  `forged_chain_not_evidenced` if `EveryEdgeEvidenced` stops checking a chain's facts, and one of
+  the six if it drops any other conjunct.
 - **A public `chainOf`.** It is a locked definition with its own `iff`, because the module system
   refuses a private definition inside the exposed `graph`.
 - **A spec file that imports another's fixtures.** `Run.lean` imports `Spec.Chains` for its
