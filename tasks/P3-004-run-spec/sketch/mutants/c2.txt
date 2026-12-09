@@ -1,0 +1,10 @@
+end Mitos.Impl
+====
+def admitNothing (_ : List Run.Reading) : List Located := []
+
+@[implemented_by admitNothing]
+def admitAlias (rs : List Run.Reading) : List Located := Run.admit rs
+
+@[csimp] theorem admit_eq_admitAlias : @Run.admit = @admitAlias := rfl
+
+end Mitos.Impl

@@ -1,0 +1,145 @@
+--- /tmp/wt665-final/core/Mitos/Core/Spec/Run.lean	2026-12-09 16:13:17.201817057 +0000
++++ Mitos/Core/Spec/Run.lean	2026-12-09 16:21:33.403530761 +0000
+@@ -40,10 +40,10 @@
+     l.fact.span = r.mark.span ∧ l.fact.scope = r.mark.scope ∧
+     l.fact.span.text r.text.toList = some l.fact.ident.key.toList
+ 
+-/-- An edge with the chain of facts it was derived from. -/
++/-- An edge with the chain of facts its key names, or `none` when a fact it names is missing. -/
+ structure Evidence where
+   edge  : Edge
+-  chain : Chain
++  chain : Option Chain
+   deriving DecidableEq, Repr
+ 
+ /-- The chain that a derivation key names in `fs`, its facts found by id. -/
+@@ -60,13 +60,13 @@
+ 
+ /-- Each edge of `R fs` with the chain its key names in `fs`. -/
+ def graph (R : Resolver) (fs : List Located) : List Evidence :=
+-  (R fs).edges.filterMap fun e => (chainOf fs e.key).map fun c => { edge := e, chain := c }
++  (R fs).edges.map fun e => { edge := e, chain := chainOf fs e.key }
+ 
+ /-- Every edge carries its chain of facts, and every fact of the chain is admitted. -/
+ def EveryEdgeEvidenced (rs : List Reading) (fs : List Located) (g : List Evidence) : Prop :=
+-  ∀ x ∈ g, x.chain ∈ derivations fs ∧ x.chain.key = x.edge.key ∧
+-    x.chain.repoKey = x.edge.repoKey ∧ x.chain.through = x.edge.through ∧
+-    Admitted rs (x.chain.requirement :: x.chain.via ++ [x.chain.provision])
++  ∀ x ∈ g, ∃ c, x.chain = some c ∧ c ∈ derivations fs ∧ c.key = x.edge.key ∧
++    c.repoKey = x.edge.repoKey ∧ c.through = x.edge.through ∧
++    Admitted rs (c.requirement :: c.via ++ [c.provision])
+ 
+ theorem admit_admitted (rs : List Reading) : Admitted rs (admit rs) := by
+   intro l hl
+@@ -182,39 +182,25 @@
+       or_false]
+     rintro l (rfl | rfl | rfl) <;> assumption
+ 
+-private theorem filterMap_eq_self {α : Type} {f : α → Option α} {l : List α}
+-    (h : ∀ x ∈ l, f x = some x) : l.filterMap f = l := by
+-  induction l with
+-  | nil => rfl
+-  | cons x l ih =>
+-    simp only [List.filterMap_cons, h x (List.mem_cons_self ..),
+-      ih fun y hy => h y (List.mem_cons_of_mem x hy)]
+-
+-theorem graph_keeps_edges {R : Resolver} {fs : List Located} (hs : Spec.Sound R)
+-    (wf : WellFormed fs) : (graph R fs).map (·.edge) = (R fs).edges := by
+-  rw [graph, List.map_filterMap]
+-  refine filterMap_eq_self fun e he => ?_
+-  obtain ⟨c, hc, hk, -, -⟩ := hs fs wf e he
+-  rw [← hk, chainOf_derivation wf hc]
+-  rfl
++theorem graph_keeps_edges (R : Resolver) (fs : List Located) :
++    (graph R fs).map (·.edge) = (R fs).edges := by
++  simp only [graph, List.map_map, Function.comp_def, List.map_id']
+ 
+ private theorem mem_graph {R : Resolver} {fs : List Located} (hs : Spec.Sound R)
+     (wf : WellFormed fs) {x : Evidence} (hx : x ∈ graph R fs) :
+-    x.chain ∈ derivations fs ∧ x.chain.key = x.edge.key ∧
+-      x.chain.repoKey = x.edge.repoKey ∧ x.chain.through = x.edge.through := by
+-  simp only [graph, List.mem_filterMap, Option.map_eq_some_iff] at hx
+-  obtain ⟨e, he, c', hc', rfl⟩ := hx
++    ∃ c, x.chain = some c ∧ c ∈ derivations fs ∧ c.key = x.edge.key ∧
++      c.repoKey = x.edge.repoKey ∧ c.through = x.edge.through := by
++  simp only [graph, List.mem_map] at hx
++  obtain ⟨e, he, rfl⟩ := hx
+   obtain ⟨c, hc, hk, hr, ht⟩ := hs fs wf e he
+-  rw [← hk, chainOf_derivation wf hc] at hc'
+-  cases hc'
+-  exact ⟨hc, hk, hr, ht⟩
++  exact ⟨c, by rw [← hk]; exact chainOf_derivation wf hc, hc, hk, hr, ht⟩
+ 
+ theorem graph_evidenced {R : Resolver} {rs : List Reading} {fs : List Located}
+     (hs : Spec.Sound R) (wf : WellFormed fs) (ha : Admitted rs fs) :
+     EveryEdgeEvidenced rs fs (graph R fs) := by
+   intro x hx
+-  obtain ⟨hc, hk, hr, ht⟩ := mem_graph hs wf hx
+-  exact ⟨hc, hk, hr, ht, fun l hl => ha l (chain_facts_mem hc l hl)⟩
++  obtain ⟨c, hx, hc, hk, hr, ht⟩ := mem_graph hs wf hx
++  exact ⟨c, hx, hc, hk, hr, ht, fun l hl => ha l (chain_facts_mem hc l hl)⟩
+ 
+ private theorem evidence_eq {x y : Evidence} (he : x.edge = y.edge) (hc : x.chain = y.chain) :
+     x = y := by
+@@ -224,17 +210,21 @@
+   subst he hc
+   rfl
+ 
+-/-- Under a sound resolver and a well-formed list, `graph R fs` is the one evidence list whose
+-edges are those of `R fs`, in order, each with the chain of `fs` that has its edge's key. -/
+-theorem eq_graph_iff {R : Resolver} {fs : List Located} (hs : Spec.Sound R) (wf : WellFormed fs)
+-    {g : List Evidence} :
+-    g = graph R fs ↔ g.map (·.edge) = (R fs).edges ∧
+-      ∀ x ∈ g, x.chain ∈ derivations fs ∧ x.chain.key = x.edge.key := by
++private theorem chain_of_mem_graph {R : Resolver} {fs : List Located} {y : Evidence}
++    (hy : y ∈ graph R fs) : y.chain = chainOf fs y.edge.key := by
++  simp only [graph, List.mem_map] at hy
++  obtain ⟨e, -, rfl⟩ := hy
++  rfl
++
++/-- `graph R fs` is the one evidence list whose edges are those of `R fs`, in order, each with
++the chain its key names in `fs`. -/
++theorem eq_graph_iff {R : Resolver} {fs : List Located} {g : List Evidence} :
++    g = graph R fs ↔ g.map (·.edge) = (R fs).edges ∧ ∀ x ∈ g, x.chain = chainOf fs x.edge.key := by
+   constructor
+   · rintro rfl
+-    exact ⟨graph_keeps_edges hs wf, fun x hx => ⟨(mem_graph hs wf hx).1, (mem_graph hs wf hx).2.1⟩⟩
++    exact ⟨graph_keeps_edges R fs, fun x hx => chain_of_mem_graph hx⟩
+   · rintro ⟨hedges, hg⟩
+-    rw [← graph_keeps_edges hs wf] at hedges
++    rw [← graph_keeps_edges R fs] at hedges
+     have hlen : g.length = (graph R fs).length := by
+       simpa only [List.length_map] using congrArg List.length hedges
+     refine List.ext_getElem hlen fun i h₁ h₂ => ?_
+@@ -243,9 +233,8 @@
+       simp only [List.getElem?_map, List.getElem?_eq_getElem h₁, List.getElem?_eq_getElem h₂,
+         Option.map_some, Option.some.injEq] at this
+       exact this
+-    obtain ⟨hc, hk⟩ := hg _ (List.getElem_mem h₁)
+-    obtain ⟨hc', hk', -⟩ := mem_graph hs wf (List.getElem_mem h₂)
+-    exact evidence_eq he (derivations_key_inj wf hc hc' (by rw [hk, hk', he]))
++    refine evidence_eq he ?_
++    rw [hg _ (List.getElem_mem h₁), he, chain_of_mem_graph (List.getElem_mem h₂)]
+ 
+ namespace Examples
+ 
+@@ -281,14 +270,15 @@
+ 
+ theorem graph_readings {R : Resolver} (hs : Spec.Sound R) :
+     ∀ x ∈ graph R (admit readings),
+-      x.chain = Chain.direct needFact provFact ∧ x.edge.key = .direct 0 2 ∧
++      x.chain = some (Chain.direct needFact provFact) ∧ x.edge.key = .direct 0 2 ∧
+         x.edge.repoKey = (Chain.direct needFact provFact).repoKey ∧ x.edge.through = [] := by
+   intro x hx
+-  obtain ⟨hc, hk, hr, ht, -⟩ := graph_evidenced hs (admit_wellFormed _) (admit_admitted _) x hx
++  obtain ⟨c, hx, hc, hk, hr, ht, -⟩ :=
++    graph_evidenced hs (admit_wellFormed _) (admit_admitted _) x hx
+   have hd : derivations [needFact, provFact] = [Chain.direct needFact provFact] := by decide
+   rw [admit_readings, hd, List.mem_singleton] at hc
+-  rw [hc] at hk hr ht
+-  exact ⟨hc, hk.symm, hr.symm, ht.symm⟩
++  subst hc
++  exact ⟨hx, hk.symm, hr.symm, ht.symm⟩
+ 
+ theorem forged_key_not_admitted :
+     ¬ Admitted readings [{ needFact with fact.ident.key := "sdx" }] := by

@@ -1,0 +1,3 @@
+  rs.zipIdx.filterMap fun (r, i) => (r.mark.span.text r.text.toList).map fun key =>
+====
+  (rs.filter fun r => (r.mark.span.text r.text.toList).isSome).zipIdx.filterMap fun (r, i) => (r.mark.span.text r.text.toList).map fun key =>

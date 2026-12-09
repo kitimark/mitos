@@ -1,0 +1,3 @@
+    { id := i, repo := r.repo, rev := r.rev, path := r.path, origin := r.origin
+====
+    { id := 0, repo := r.repo, rev := r.rev, path := r.path, origin := r.origin

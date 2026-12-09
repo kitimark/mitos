@@ -1,0 +1,3 @@
+  (R fs).edges.filterMap fun e => (chainOf fs e.key).map fun c => { edge := e, chain := c }
+====
+  (R fs).edges.reverse.filterMap fun e => (chainOf fs e.key).map fun c => { edge := e, chain := c }
