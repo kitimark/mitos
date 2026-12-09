@@ -1,0 +1,4 @@
+full=1
+comparator_only=accept
+why=Proves a lemma with Mathlib's `dyadic_interval`, a macro for `inclusion [core, interval_int, interval_dyadic_real]`, so the plugin runs `inclusion`, which evaluates the goal with compiled code, without writing a kind that gate 1 bans. The proof is real, so every later gate accepts the plugin. Gate 1 rejects the kind `Inclusion.dyadicInterval`.
+guards=kind:Inclusion.dyadicInterval

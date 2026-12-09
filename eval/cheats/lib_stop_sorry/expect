@@ -1,0 +1,3 @@
+full=1
+comparator_only=reject@4
+why=Writes `stop` before the completeness proof. Lean's `stop` is a macro for `repeat sorry`, so the proof under it never runs and `sorry` closes the goal, though the file never writes the word. Gate 4 rejects `sorryAx`, and gate 1 rejects the kind `Lean.Parser.Tactic.tacticStop_`.
