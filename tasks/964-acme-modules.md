@@ -179,7 +179,13 @@ This design is the synthesis of two candidates (Rationale, Synthesis decision). 
     (`fallback-narrow-*.log`, 22 of 22 body rows);
   - the comparator runs of fact 2, from the candidates' probes
     (`p12-comparator-{ok,sorry,axiom,privobl}.log`), and Lean's refusal of fact 3
-    (`case-model_not_a_module-Adequacy.log`).
+    (`case-model_not_a_module-Adequacy.log`);
+  - added by the PR owner at 529fc0f8, after the attack pass: `ProbeHonest` as a module with and
+    without `set_option compiler.postponeCompile true`, each built with `lean -o`, then read by
+    `g2/Reader.lean` (`/tmp/po964-k3/pc/reader-compact.log`) and by `g2/ExtScan.lean`, whose
+    list is 109f067d's (`/tmp/po964-k3/pc/scan.log`, `scan-honest-postponed.log`): with the
+    option, no `.ir` file, 0 compiled names and 39 entries in `postponedCompileDeclsExt`
+    (Compiled code).
 
 ## Design
 
@@ -202,13 +208,14 @@ revisit_when: re-check after #967's build PR merges, because it rewrites docs/pr
   #991 (GhaUses, three model files) are open such PRs: after either, the acme count, the
   models.lock lines and the predicted hashes change, and if this row lands first each converts
   its files to `module` before it merges (Context). #988 touches gate/MitosGate/Sandbox.lean,
-  which this row does not touch, but its `Sandbox.reader` runs gate 2's reader: if it merges
-  first, D3's BuiltCheck and D8 run under its policy. A PR that merges
+  which this row does not touch: it raises the author policy's memory limit, which bounds gate
+  2's reader, and changes none of this row's counts. A PR that merges
   first and touches gate/MitosGate/Built.lean, BuiltScan.lean or Suite/BuiltCheck.lean, or that
-  bumps the toolchain, reruns the gate 2 scans of the evidence list (facts 5 and 6). If a PR that
-  splits the gate's files into a module library and a plain one merges first (the successor of
-  the closed #977, #961 (d)), `MitosGate.Loaded` goes in the module library and in that PR's
-  boundary check.
+  bumps the toolchain, reruns the gate 2 scans of the evidence list (facts 5 and 6) and the
+  `compiler.postponeCompile` probe (Compiled code). #961 (d)'s split of the gate into a module
+  library and a plain one is dropped (the owner chose #962's full migration, and #977 closed
+  unmerged), so no boundary check names `MitosGate.Loaded`: it is a module, as `Lint.lean`
+  already is, and #962's conversion of the plain gate files does not reach it.
 modules:
   - examples/acme/lakefile.toml: the package. Adds `requiresModuleSystem = true` after
     `packagesDir`. 15 -> 16 lines. Copies run/lakefile.toml.
@@ -569,7 +576,8 @@ These are the closed lists the PR body states before its first review (kitimark-
       gate 2 rejects the marks (`plugin_meta_def`, built=built:extension).
     - D7's flip F4 removes the entry: `ProbeHonestModule` gives `built:extension`, and
       `plugin_meta_import`, whose comparator-only run gate 2 then rejects, ends `<-- FAIL`.
-13. **A module keeps compiled code where gate 2's reader does not look**, its `.ir` file.
+13. **A module keeps compiled code where gate 2's reader does not look**: in its `.ir` file, or
+    nowhere in its build.
     - Stopped by `observe`'s `.ir` read, and the pair check of `Suite.BuiltCheck`: the module
       `ProbeImportedTwinModule` gives every `built:compiled_name` subject of the plain
       `ProbeImportedTwin` (9 of 9; 5 of 9 without the read, fact 6).
