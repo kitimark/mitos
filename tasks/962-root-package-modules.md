@@ -103,11 +103,11 @@ modules:
     audit may read. `Refusal`, `check` and its three theorems, `PrivateView` (private
     constructor), `PrivateView.current`. Layout: `gate/MitosGate/Imports.lean` (types, pure
     functions, theorems in one module).
-  - `gate/MitosGate/AuditRun.lean` (new, about 250 lines, sketch below): how audits are found and
-    run. `table`, `marker`, `probeLines`, `Verdict`, `judge`, `mentions`, `takesView`,
-    `domainsOf`, `gateRoots`, `inRoots`, `Entry`, `entriesOf`, `runsAtImport`, `entries`,
-    `viewModule`, `isAudit`, `auditsOf`, `initializersOf`, `unlisted`, `missing`, 13 theorems, and
-    `Fixture` (2 theorems, 9 `#guard`s). Layout: `gate/MitosGate/SuitesVerify.lean`.
+  - `gate/MitosGate/AuditRun.lean` (new, about 200 lines, sketch below): how audits are found and
+    run. `table`, `marker`, `probeLines`, `judge`, `mentions`, `takesView`, `domainsOf`,
+    `gateRoots`, `inRoots`, `Entry`, `entriesOf`, `runsAtImport`, `entries`, `viewModule`,
+    `isAudit`, `auditsOf`, `initializersOf`, 11 theorems, and `Fixture` (2 theorems, 7 `#guard`s).
+    Layout: `gate/MitosGate/SuitesVerify.lean`.
   - `gate-test/MitosGateTest/Suite/Audits.lean` (new, about 300 lines): discovery in the driver's
     process over `Main` and `MitosGateTest.Main`, one probe per `table` entry, the Yaml guard
     probe, and the planted cases (Fixtures and cases). Layout: `Suite/WatchAudit.lean`, whose
@@ -192,9 +192,9 @@ modules:
   - `lakefile.toml`: `[[lean_lib]] name = "LockFixtures"`, `srcDir = "gate-test"`,
     `roots = ["LockFixtures.Plain", "LockFixtures.Meta", "LockFixtures.Module"]`, and
     `mitos-test`'s `needs` gains `"LockFixtures"`. Layout: the `LintLibraries` entry.
-  - `gate-test/MitosGateTest/Suite/LockCases.lean` (new, module, about 290 lines; sketch
-    type-checked and run): `plainRoot`, `metaRoot`, `moduleRoot`, `Kind`, `Fixture`, `fixtures`,
-    `kindOf`, `kindProblem`, `kindFindings`, and `findings`, which is the `run_cmd` body of main's
+  - `gate-test/MitosGateTest/Suite/LockCases.lean` (new, module, about 270 lines; sketch
+    type-checked and run): `plainRoot`, `metaRoot`, `moduleRoot`, `Fixture`, `fixtures`,
+    `isModuleOf`, `kindProblem`, `kindFindings`, and `findings`, which is the `run_cmd` body of main's
     `gate/MitosGate/LockCases.lean` with its lists and failure texts unchanged; only its monad
     (`IO`), the three roots it imports and the last lines (return the failures instead of
     throwing) change. The suite expects `kindFindings` and `findings` empty. Layout:
@@ -221,8 +221,7 @@ public def PrivateView.current : CoreM PrivateView   -- check on getEnv, or thro
 public def table : List Name                            -- the 7 audits, closed list
 public def marker (fn : Name) : String
 public def probeLines (imports : List Name) (fn : Name) : List String
-public inductive Verdict | passed | failed
-public def judge (fn : Name) (exitCode : UInt32) (stdout : String) : Verdict
+public def judge (fn : Name) (exitCode : UInt32) (stdout : String) : Bool  -- decide (exit 0 ∧ stdout = marker line)
 public def mentions (c : Name) : Expr → Bool            -- c anywhere in the expression
 public def takesView (domains : List Expr) : Bool       -- some domain mentions PrivateView
 public def domainsOf (type : Expr) : MetaM (List Expr)  -- every argument type, unfolded, in whnf
@@ -236,38 +235,38 @@ public def viewModule : Name                            -- MitosGate.AuditView
 public def isAudit (e : Entry) : Bool                   -- not a theorem, not viewModule, takesView
 public def auditsOf (es : List Entry) : List (Name × Name)
 public def initializersOf (es : List Entry) : List Name
-public def unlisted (found table : List Name) : List Name
-public def missing (found table : List Name) : List Name
+-- the audits found and not in `table`, and the reverse: core's `found.removeAll table` and
+-- `table.removeAll found`, no function of their own
 
 -- MitosGate.Yaml (seam file)
 public structure VendorFacts where root sampleType enumType generatedCtorIdx csimpSource csimpTarget : Lean.Name
 public def vendorFacts : VendorFacts
 
 -- MitosGateTest.Suite.LockCases
-public inductive Kind | plain | module
-public def Kind.ofIsModule : Bool → Kind
-public structure Fixture where root : Name; kind : Kind
+public structure Fixture where root : Name; isModule : Bool   -- Lean's `ModuleData.isModule`
 public def fixtures : List Fixture
-public def kindOf (env : Environment) (root : Name) : Option Kind
-public def kindProblem (f : Fixture) (got : Option Kind) : Option String
+public def isModuleOf (env : Environment) (root : Name) : Option Bool
+public def kindProblem (f : Fixture) (got : Option Bool) : Option String
 public def kindFindings : IO (List String)
 public def findings : IO (List String)
 ```
 
 statements (plain theorems, all proved in the sketch): `AuditView.check_eq_ok_iff`,
-`check_module`, `check_noExtensions`; `AuditRun.probeLines_eq`, `judge_eq_passed_iff`,
+`check_module`, `check_noExtensions`; `AuditRun.probeLines_eq`, `judge_eq_true_iff`,
 `mentions_const`, `mentions_app`, `mentions_forallE`, `takesView_iff`, `inRoots_iff`,
-`mem_entriesOf`, `isAudit_iff`, `mem_auditsOf`, `mem_initializersOf`, `mem_unlisted`,
-`mem_missing`;
-`Suite.LockCases.Kind.ofIsModule_eq_module_iff`, `Kind.ofIsModule_eq_plain_iff`,
-`kindProblem_eq_none_iff`.
+`mem_entriesOf`, `isAudit_iff`, `mem_auditsOf`, `mem_initializersOf`;
+`Suite.LockCases.kindProblem_eq_none_iff`. Eight of them are proved by a lemma of Lean's core
+library, or by `simp` over such lemmas; "What the proofs reuse" below lists each.
 
 reuse: `MitosGate.Lock.importRoot` and its `ImportedRoot` (private level, no extensions, no
 initializer run) for discovery and for the lock's fixtures; `Suite.WatchAudit.elaborate`,
 `failsWithOne` and `errorMatches` for every probe case; `Workspace.runProc` with its `env` argument
 for the planted modules' `LEAN_PATH`; SuitesAudit's init test (`getInitFnNameFor?`,
 `isIOUnitInitFn` and the two builtin forms) as `runsAtImport`; the `LintLibraries` lakefile entry
-as the layout of `LockFixtures`; Lean's own `ModuleData.isModule` as a fixture's kind.
+as the layout of `LockFixtures`; Lean's own `ModuleData.isModule : Bool` as a fixture's kind, with
+no type of its own; core's `List.removeAll` for the audits found and not listed and the reverse;
+core's list and `decide` lemmas as the proofs of the list functions' theorems ("What the proofs
+reuse", below).
 
 fixtures: see "Fixtures and cases" below.
 
@@ -422,7 +421,7 @@ fact 11 and `Sandbox.lean` on 529fc0f8's:
 | `env.header.isModule` | false | true | false | false |
 | imported initializers run | yes | yes | yes | no |
 
-End to end in the scratch: `AuditView` and `AuditRun` build (18 theorems, 9 `#guard`s); each of
+End to end in the scratch: `AuditView` and `AuditRun` build (16 theorems, 7 `#guard`s); each of
 `Sandbox`, `Yaml` and `LandCloses/Fixtures` builds as a module and its audit passes from a probe;
 the Yaml guard probe prints `yaml guards passed` and exits 0, and with one expectation changed it
 exits 1; the Sandbox audit from a module probe is refused with the module-header text;
@@ -475,8 +474,8 @@ Row B, what an audit could miss under the module system, and the seams of the pr
    `viewModule` one of whose argument types, unfolded and in weak head normal form
    (`domainsOf`, fact 11), names `PrivateView` (`isAudit_iff`, `takesView_iff`,
    `mentions_const`, `mentions_app`, `mentions_forallE`, `mem_entriesOf`, `inRoots_iff`,
-   `mem_auditsOf`, `mem_unlisted`, `mem_missing`; `#guard`s pin `gateRoots` and `takesView`). A
-   found definition that the probe text cannot call fails its probe (fact 11).
+   `mem_auditsOf`; the two differences are core's `List.removeAll`; `#guard`s pin `gateRoots`
+   and `takesView`). A found definition that the probe text cannot call fails its probe (fact 11).
    Cases: `discoveryFindsExactlyTheTable`, `anUnlistedAuditFails`, `aMissingAuditFails`,
    `anAuditInAnotherFormIsFound`.
 8. **Code that runs when a probe imports a gate module** (`initialize`, `builtin_initialize`,
@@ -486,7 +485,7 @@ Row B, what an audit could miss under the module system, and the seams of the pr
    initializer, and the suite fails on any initializer of a gate module (`mem_initializersOf`).
    Cases: `noGateInitializer`, `aGateInitializerFails`. Probed (fact 10).
 9. **A probe read wrong**: a probe passes only when `lean` exits 0 and prints the marker line and
-   nothing else (`judge_eq_passed_iff`; fixtures `aNonZeroExitFails`, `aSecondLineFails`); the
+   nothing else (`judge_eq_true_iff`; fixtures `aNonZeroExitFails`, `aSecondLineFails`); the
    Yaml guard probe likewise with `yaml guards passed`.
    Cases: `everyTableAuditPassesOnTheGate`, `anAuditThatThrowsFails`, `yamlGuardsPass`.
 10. **A build-time check left in a module** (the 76 `#guard`s of the audit files, Sandbox's IO
@@ -516,8 +515,8 @@ Row C, the lock's cases:
     reverse. The lock's cases alone do not see it: with `Module.lean` compiled without its header,
     `findings` returns nothing (probed).
     Stopped by: before any case, the suite checks each fixture's kind as Lean recorded it in the
-    module data (`Kind.ofIsModule_eq_module_iff`, `Kind.ofIsModule_eq_plain_iff`,
-    `kindProblem_eq_none_iff`). Case: `everyFixtureHasItsKind`; mutant C-D4.
+    module data, `ModuleData.isModule` (`kindProblem_eq_none_iff`). Case:
+    `everyFixtureHasItsKind`; mutant C-D4.
 14. **A case lost in the move** from LockCases' `run_cmd` to the suite.
     Stopped by: C-D2 (73 listed, 37 unlisted, 5 unlisted when present, 3 `importRoot` calls,
     14 failure sites, 6 private names, each text unchanged) and the suite failing on any finding.
@@ -564,7 +563,7 @@ Rows A and D, the moves themselves:
    `anEnvironmentWithoutExtensionsIsRefused`), `runsAtImport` and `entries` (read Lean's init
    attributes and module data; pinned by `aGateInitializerFails`, `anUnlistedAuditFails` and
    `discoveryFindsExactlyTheTable`), `domainsOf` (runs Lean's `whnf`; pinned by
-   `anAuditInAnotherFormIsFound` and two B-D5 mutants), `kindOf` and `kindFindings` (read `ModuleData.isModule`;
+   `anAuditInAnotherFormIsFound` and two B-D5 mutants), `isModuleOf` and `kindFindings` (read `ModuleData.isModule`;
    pinned by `everyFixtureHasItsKind` and C-D4), `findings` (the moved case lists; item 14).
 9. The suites' harness (scratch files, compiling planted modules, `LEAN_PATH`): a wrong harness
    fails its case, since each planted case expects one named error line; a planted module named
@@ -610,9 +609,9 @@ probe are not audited, as today (out of scope, item 9).
 
 `AuditRun.Fixture` (in the file, under SuitesAudit's fixture roots): theorems `aNonZeroExitFails`
 and `aSecondLineFails`; `#guard`s: a toolchain module and a `Planted…` module lie outside `gateRoots`,
-`Main`, `MitosGateTest.Main` and `MitosGate.Watch` inside; one unlisted, one missing, one passing
-and one failing `judge`; `takesView` holds with the view as a second argument and as `Option` of a
-view, and fails with no view.
+`Main`, `MitosGateTest.Main` and `MitosGate.Watch` inside; one passing and one failing `judge`;
+`takesView` holds with the view as a second argument and as `Option` of a view, and fails with no
+view.
 
 Suite `Audits`, each case an `expect` with this name. Planted modules are written to a scratch
 folder with a prefix only the suite uses, compiled with `lean -R <scratch> -o`, and each probe
@@ -623,9 +622,9 @@ private-name prefix, which names the planted module:
 
 | Case | Planted | Run | Expected |
 |---|---|---|---|
-| `discoveryFindsExactlyTheTable` | none | `entries gateRoots` of `Lock.importRoot Main` and of `Lock.importRoot MitosGateTest.Main` (two environments, since both declare `main`), in the driver's process | the union of the two lists of audits is the 7 of `table`, with modules `MitosGate.Watch`, `.SuitesAudit`, `.Yaml`, `.Sandbox`, `.CheatsRun`, `.CheatsFixture`, `.LandCloses.Fixtures`; `unlisted` and `missing` of that union empty; and each list is the one at 529fc0f8: `Main`'s the 7, `MitosGateTest.Main`'s the 4 of `Sandbox`, `CheatsRun`, `CheatsFixture` and `LandCloses.Fixtures` (an import change that moves an audit updates this line) |
+| `discoveryFindsExactlyTheTable` | none | `entries gateRoots` of `Lock.importRoot Main` and of `Lock.importRoot MitosGateTest.Main` (two environments, since both declare `main`), in the driver's process | the union of the two lists of audits is the 7 of `table`, with modules `MitosGate.Watch`, `.SuitesAudit`, `.Yaml`, `.Sandbox`, `.CheatsRun`, `.CheatsFixture`, `.LandCloses.Fixtures`; with `found` that union, `found.removeAll table` and `table.removeAll found` empty; and each list is the one at 529fc0f8: `Main`'s the 7, `MitosGateTest.Main`'s the 4 of `Sandbox`, `CheatsRun`, `CheatsFixture` and `LandCloses.Fixtures` (an import change that moves an audit updates this line) |
 | `noGateInitializer` | none | same | `initializersOf` empty for both |
-| `everyTableAuditPassesOnTheGate` | none | 7 probes, `probeLines [module] fn` | each `judge` is `.passed` |
+| `everyTableAuditPassesOnTheGate` | none | 7 probes, `probeLines [module] fn` | each `judge` is `true` |
 | `yamlGuardsPass` | none | `lean gate-test/probes/YamlGuards.lean` | exit 0, stdout exactly `yaml guards passed` and a newline |
 | `privateImplementedBy` | `PlantedK1` | Watch audit | `… k1Helper may run other code than its definition: [implemented_by … k1Impl]` |
 | `privateSorryTheorem` | `PlantedK2` | Watch audit | `… plantedK2 depends on the axiom sorryAx` |
@@ -636,11 +635,11 @@ private-name prefix, which names the planted module:
 | `privatePartialCallee` | `PlantedK7` | Watch audit | `… plantedK7._unsafe_rec may run other code than its definition: [the body of a partial definition]` |
 | `aModuleTriggerIsRefused` | the probe itself is a module that `meta import`s `MitosGate.Watch` | Watch audit | `Refusal.render .moduleHeader` |
 | `anEnvironmentWithoutExtensionsIsRefused` | none | a probe whose `#eval` runs the Watch audit on `importModules #[MitosGate.Watch]` without `loadExts` | `Refusal.render .noExtensions` |
-| `anUnlistedAuditFails` | `PlantedExtra`: `public def audit (_ : PrivateView) : CoreM Unit := pure ()` in `MitosGate.Planted.Extra` | a child probe: `Lock.importRoot PlantedExtra`, `entries (gateRoots ++ [PlantedExtra])` | prints `unlisted` = `[MitosGate.Planted.Extra.audit]` (probed) |
-| `anAuditInAnotherFormIsFound` | `PlantedForms`, in `MitosGate.Planted`: `aliasAudit : AuditFn` with `abbrev AuditFn := PrivateView → CoreM Unit`; `viewAliasAudit (_ : View)` with `@[expose] def View := PrivateView`; `punitAudit (_ : PrivateView) : CoreM PUnit`; `defaultedBefore (n : Nat := 0) (_ : PrivateView)`; `structure Holder where view : PrivateView`; `notAnAudit (n : Nat) : CoreM Unit` | a child probe as above, with `PlantedForms` | `unlisted` holds `aliasAudit`, `viewAliasAudit`, `punitAudit`, `defaultedBefore` and `Holder.mk`, and not `notAnAudit` (probed, fact 11) |
-| `aMissingAuditFails` | none | `missing` of the real discovery against `table ++ [MitosGate.Planted.Gone.audit]` | `[MitosGate.Planted.Gone.audit]` |
+| `anUnlistedAuditFails` | `PlantedExtra`: `public def audit (_ : PrivateView) : CoreM Unit := pure ()` in `MitosGate.Planted.Extra` | a child probe: `Lock.importRoot PlantedExtra`, `entries (gateRoots ++ [PlantedExtra])` | prints `found.removeAll table` = `[MitosGate.Planted.Extra.audit]` (probed) |
+| `anAuditInAnotherFormIsFound` | `PlantedForms`, in `MitosGate.Planted`: `aliasAudit : AuditFn` with `abbrev AuditFn := PrivateView → CoreM Unit`; `viewAliasAudit (_ : View)` with `@[expose] def View := PrivateView`; `punitAudit (_ : PrivateView) : CoreM PUnit`; `defaultedBefore (n : Nat := 0) (_ : PrivateView)`; `structure Holder where view : PrivateView`; `notAnAudit (n : Nat) : CoreM Unit` | a child probe as above, with `PlantedForms` | `found.removeAll table` holds `aliasAudit`, `viewAliasAudit`, `punitAudit`, `defaultedBefore` and `Holder.mk`, and not `notAnAudit` (probed, fact 11) |
+| `aMissingAuditFails` | none | `(table ++ [MitosGate.Planted.Gone.audit]).removeAll found`, with `found` the real discovery | `[MitosGate.Planted.Gone.audit]` |
 | `aGateInitializerFails` | `PlantedInit`: `public initialize plantedRef : IO.Ref Nat ← IO.mkRef 0` | a child probe as above | `initializersOf` holds `MitosGate.Planted.plantedRef` (probed) |
-| `anAuditThatThrowsFails` | `PlantedThrows`, whose `audit` throws `planted` | its probe | `judge` is `.failed`, and the one error line ends `planted` |
+| `anAuditThatThrowsFails` | `PlantedThrows`, whose `audit` throws `planted` | its probe | `judge` is `false`, and the one error line ends `planted` |
 
 The planted discovery cases run in a child (a probe file that calls `Lock.importRoot`), because
 `importRoot` sets the process's search path and suites run as tasks of one driver process. The
@@ -751,7 +750,7 @@ Row B:
   - `gateRoots` drops `MitosGateTest`: a `#guard` of `AuditRun.Fixture` fails.
   - `initializersOf` drops `e.runsAtImport`: `mem_initializersOf` fails, then
     `aGateInitializerFails`.
-  - `judge` tests `stdout.startsWith (marker fn)`: `judge_eq_passed_iff` fails, then
+  - `judge` tests `stdout.startsWith (marker fn)`: `judge_eq_true_iff` fails, then
     `aSecondLineFails`.
   - `probeLines` starts with `"module"`: every probe of `everyTableAuditPassesOnTheGate` fails
     with the module-header refusal.
@@ -791,10 +790,10 @@ Row C:
   `importRoot` lines and the `let fx` and `let fm` lines (the new roots), and the final
   `throwError` turned into `return (← errs.get).toList`.
 - C-D3, suite. `timeout 3000 lake test -- --suite LockCases` passes; `everyFixtureHasItsKind`
-  reports plain, plain, module.
+  reports `isModule` false, false, true.
 - C-D4, kind. Compile `gate-test/LockFixtures/Module.lean` without its header (drop `module`,
   `public import Init` → `import Init`, drop each `public`): the suite fails with
-  `LockFixtures.Module was compiled as … plain, and its cases are for … module` (scratch: the
+  `LockFixtures.Module was compiled with isModule false, and its cases are for isModule true` (scratch: the
   same, while `findings` alone returns nothing). Revert.
 - C-D5, freshness. Rename `proof_2x` in `Plain.lean`: the suite fails with
   `missing lock fixture MitosGate.LockFixture.proof_2x` (scratch: the same). Revert.
@@ -864,12 +863,68 @@ Row D:
   `gate-test/MitosGateTest/Main.lean` declare `public def main` for the same reason."; the rest
   stays.
 
+### What the proofs reuse
+
+The owner asked on #998 whether proved libraries could make these proofs easier. Each theorem was
+checked against Lean's core library, against Batteries and Mathlib at the revisions that
+`lake-manifest.json` pins (the import policy allows both in `gate/` and `gate-test/`, and
+`DecideList`, `RunLog` and `Watch/Wake` import them), and against the gate's own lemmas. All that
+the design needs is in Lean's core library (`Init`), which every file already loads, so
+`AuditView`, `AuditRun` and `Suite/LockCases` gain no import and the seam checks
+(`ImportsCli.checkSeam`, `checkTestSeam`) see no change. The rule: a function that is only a
+library function is not defined, and its callers use the library function; a function that adds a
+rule of its own keeps its theorem, and is written with library functions so that the proof is a
+library lemma or one `simp` over library lemmas. Each theorem is stated apart from the body, so a
+one-line change to the body still fails the build at the theorem (checked in the scratch for every
+proof that changed, below).
+
+| Theorem | Proof before | Proof now | Why |
+|---|---|---|---|
+| `check_eq_ok_iff`, `check_module`, `check_noExtensions` | `simp`, the first after `unfold` and a case split on `n` | `simp [check]`, the first after `cases m` | a rule of its own (two refusals, in order) |
+| `probeLines_eq` | `rfl` | `rfl` | the fixed probe text; Lean's generated `probeLines.eq_1` changes with the body, so only a stated copy pins it |
+| `judge_eq_passed_iff` → `judge_eq_true_iff` | case split and `simp`, over a type `Verdict` | `decide_eq_true_iff` | `judge` is now `decide` of its condition; `Verdict` was a copy of `Bool` and goes |
+| `mentions_const`, `mentions_app`, `mentions_forallE` | `rfl` | `rfl` | `mentions` is new; core's `Expr.find?`, `foldConsts` and `getUsedConstants` are `opaque` (compiled C), so nothing can be proved about them |
+| `takesView_iff` | `simp` | `List.any_eq_true` | `takesView` is `List.any` |
+| `inRoots_iff` | `simp` | `List.contains_iff_mem` | `inRoots` is `List.contains` of the module's root |
+| `mem_entriesOf` | 12 lines, `rintro` both ways | `simp` (`List.mem_flatMap`, `mem_filter`, `mem_map`) | `entriesOf` is now `filter`, then `flatMap` and `map` |
+| `isAudit_iff` | `simp` | `simp` | core's `Bool` lemmas; unchanged |
+| `mem_auditsOf` | 9 lines over `filterMap` | `simp` (`List.mem_map`, `mem_filter`) | `auditsOf` is now `filter isAudit`, then `map` |
+| `mem_initializersOf` | 9 lines over `filterMap` | `simp` (the same lemmas) | `initializersOf` is now `filter`, then `map` |
+| `mem_unlisted`, `mem_missing` | `simp` | removed, with `unlisted` and `missing` | each restated `List.mem_filter` about `List.filter`; the callers use core's `List.removeAll` (`found.removeAll table`, `table.removeAll found`), and the two `#guard`s that tested them go |
+| `Kind.ofIsModule_eq_module_iff`, `Kind.ofIsModule_eq_plain_iff` | case split and `simp` | removed, with `Kind` | `Kind` was a copy of `Bool`; a fixture holds Lean's own `ModuleData.isModule` |
+| `kindProblem_eq_none_iff` | case split and `by_cases` | `simp [kindProblem]` after `cases` | a rule of its own (the recorded kind against the fixture's cases) |
+
+Considered and not used:
+
+- Batteries' `List.diff` and Mathlib's `List.Nodup.mem_sdiff_iff`: a difference of multisets, whose
+  membership lemma needs `Nodup`; `removeAll` is plain membership.
+- The gate's `Lock.unreached` and `mem_unreached`, the same `filter`: `AuditRun` would import
+  `MitosGate.Lock`, whose `public section` hides the body from other modules.
+- The gate's `DecideList.sameNames_iff` (equal as sets, on `List String`): it answers yes or no,
+  and the cases print the two differences.
+- Mathlib or Batteries in `AuditRun` or `LockCases`: nothing here needs them, and either would load
+  a heavy closure into a light file.
+
+Scratch (`/tmp/reuse962-k7q/`, `lean` 4.36.0, one run each): the three files build; `AuditRun` has
+13 theorems (2 of them fixtures) and 7 `#guard`s, from 15 and 9, and 194 lines from 243;
+`LockCases` has 1 theorem, from 3. Discovery with the new `AuditRun`, over `PlantedForms` and over
+`Sandbox`, prints the same audits in the same order and the same initializers as with the old one
+(`diff` empty). One-line mutants fail the build at their theorem: `takesView` on the first argument
+only (`takesView_iff`), `initializersOf` without its filter (`mem_initializersOf`), `judge` with
+`startsWith` (`judge_eq_true_iff`), `isAudit` without its theorem test (`isAudit_iff`),
+`entriesOf` without its root filter (`mem_entriesOf`), `auditsOf` without its filter
+(`mem_auditsOf`), `inRoots` without `getRoot` (`inRoots_iff`), and `kindProblem` comparing with
+`true` (`kindProblem_eq_none_iff`). C-D4's mutant prints the text that C-D4 quotes, and `findings`
+alone still returns nothing.
+
 ### Sketch
 
 Type-checked with the 4.36.0 `lean`, one file at a time, against the 19e748a7 sources (scratch
 folder `/tmp/arch962-synth/`: `src/MitosGate/{AuditView,AuditRun,Sandbox,Yaml,LandCloses/Fixtures,Lock,Lock/Canon,Yaml/View}.lean`,
 `src/MitosGateTest/Suite/LockCases.lean`, `src/LockFixtures/*.lean`, `yaml/YamlGuards.lean`,
-`probe/*.lean`, `pl/*`; split script `scripts/yamlsplit.py`). `MitosGate.AuditView`:
+`probe/*.lean`, `pl/*`; split script `scripts/yamlsplit.py`). `AuditView`, `AuditRun` and
+`LockCases` were type-checked again for this revision in `/tmp/reuse962-k7q/` (What the proofs
+reuse, below). `MitosGate.AuditView`:
 
 ```lean
 module
@@ -901,8 +956,7 @@ public inductive Refusal where
 
 public theorem check_eq_ok_iff {m : Bool} {n : Nat} :
     check m n = .ok () ↔ m = false ∧ n ≠ 0 := by
-  unfold check
-  cases m <;> by_cases h : n = 0 <;> simp [h]
+  cases m <;> simp [check]
 
 public theorem check_module {n : Nat} : check true n = .error .moduleHeader := by
   simp [check]
@@ -923,9 +977,8 @@ public def PrivateView.current : CoreM PrivateView := do
 end MitosGate.AuditView
 ```
 
-`MitosGate.AuditRun` (docstrings and the proofs of `mem_entriesOf`, `mem_auditsOf` and
-`mem_initializersOf` shortened here; each is a `simp only` and a two-way `rintro` in the scratch,
-`/tmp/own962-p/src/MitosGate/AuditRun.lean` for this revision):
+`MitosGate.AuditRun` (docstrings left out; scratch `/tmp/reuse962-k7q/src/MitosGate/AuditRun.lean`
+for this revision):
 
 ```lean
 module
@@ -959,18 +1012,12 @@ public theorem probeLines_eq (imports : List Name) (fn : Name) :
           s!"  discard <| {fn} (← MitosGate.AuditView.PrivateView.current)",
           s!"  IO.println {repr (marker fn)}"] := rfl
 
-public inductive Verdict where
-  | passed
-  | failed
-  deriving DecidableEq, Repr
+@[expose] public def judge (fn : Name) (exitCode : UInt32) (stdout : String) : Bool :=
+  decide (exitCode = 0 ∧ stdout = marker fn ++ "\n")
 
-@[expose] public def judge (fn : Name) (exitCode : UInt32) (stdout : String) : Verdict :=
-  if exitCode = 0 ∧ stdout = marker fn ++ "\n" then .passed else .failed
-
-public theorem judge_eq_passed_iff {fn : Name} {c : UInt32} {out : String} :
-    judge fn c out = .passed ↔ c = 0 ∧ out = marker fn ++ "\n" := by
-  unfold judge
-  by_cases h : c = 0 ∧ out = marker fn ++ "\n" <;> simp [h]
+public theorem judge_eq_true_iff {fn : Name} {c : UInt32} {out : String} :
+    judge fn c out = true ↔ c = 0 ∧ out = marker fn ++ "\n" :=
+  decide_eq_true_iff
 
 @[expose] public def mentions (c : Name) : Expr → Bool
   | .const n _ => n == c
@@ -995,8 +1042,8 @@ public theorem mentions_forallE {c x : Name} {t b : Expr} {bi : BinderInfo} :
   domains.any (mentions ``MitosGate.AuditView.PrivateView)
 
 public theorem takesView_iff {ds : List Expr} :
-    takesView ds = true ↔ ∃ d ∈ ds, mentions ``MitosGate.AuditView.PrivateView d = true := by
-  simp [takesView]
+    takesView ds = true ↔ ∃ d ∈ ds, mentions ``MitosGate.AuditView.PrivateView d = true :=
+  List.any_eq_true
 
 public def domainsOf (type : Expr) : MetaM (List Expr) :=
   Meta.forallTelescopeReducing type fun xs _ => xs.toList.mapM fun x => do
@@ -1007,8 +1054,8 @@ public def gateRoots : List Name := [`Main, `MitosGate, `MitosGateTest]
 @[expose] public def inRoots (roots : List Name) (m : Name) : Bool := roots.contains m.getRoot
 
 public theorem inRoots_iff {roots : List Name} {m : Name} :
-    inRoots roots m = true ↔ m.getRoot ∈ roots := by
-  simp [inRoots]
+    inRoots roots m = true ↔ m.getRoot ∈ roots :=
+  List.contains_iff_mem
 
 public structure Entry where
   module : Name
@@ -1019,20 +1066,18 @@ public structure Entry where
 
 @[expose] public def entriesOf (roots : List Name) (mods : List (Name × Array ConstantInfo))
     (doms : Name → List Expr) (runs : Name → Bool) : List Entry :=
-  mods.flatMap fun (m, cs) =>
-    if inRoots roots m then
-      cs.toList.map fun c =>
-        { module := m, name := c.name, isTheorem := c.isTheorem, domains := doms c.name,
-          runsAtImport := runs c.name }
-    else []
+  (mods.filter (inRoots roots ·.1)).flatMap fun (m, cs) =>
+    cs.toList.map fun c =>
+      { module := m, name := c.name, isTheorem := c.isTheorem, domains := doms c.name,
+        runsAtImport := runs c.name }
 
 public theorem mem_entriesOf {roots : List Name} {mods : List (Name × Array ConstantInfo)}
     {doms : Name → List Expr} {runs : Name → Bool} {e : Entry} :
     e ∈ entriesOf roots mods doms runs ↔
-      ∃ m cs, (m, cs) ∈ mods ∧ m.getRoot ∈ roots ∧ ∃ c ∈ cs.toList,
-        e = { module := m, name := c.name, isTheorem := c.isTheorem, domains := doms c.name,
-              runsAtImport := runs c.name } := by
-  …
+      ∃ m cs, (m, cs) ∈ mods ∧ m.getRoot ∈ roots ∧ ∃ c ∈ cs,
+        { module := m, name := c.name, isTheorem := c.isTheorem, domains := doms c.name,
+          runsAtImport := runs c.name } = e := by
+  simp [entriesOf, inRoots_iff, and_assoc]
 
 public def runsAtImport (env : Environment) (n : Name) : Bool :=
   (getInitFnNameFor? env n).isSome || isIOUnitInitFn env n ||
@@ -1056,51 +1101,37 @@ public def viewModule : Name := `MitosGate.AuditView
   !e.isTheorem && e.module != viewModule && takesView e.domains
 
 @[expose] public def auditsOf (es : List Entry) : List (Name × Name) :=
-  es.filterMap fun e => if isAudit e then some (e.name, e.module) else none
+  (es.filter isAudit).map fun e => (e.name, e.module)
 
 public theorem isAudit_iff {e : Entry} :
     isAudit e = true ↔ e.isTheorem = false ∧ e.module ≠ viewModule ∧ takesView e.domains = true := by
   simp [isAudit, and_assoc]
 
 public theorem mem_auditsOf {es : List Entry} {n m : Name} :
-    (n, m) ∈ auditsOf es ↔ ∃ e ∈ es, e.name = n ∧ e.module = m ∧ isAudit e = true := by
-  …
+    (n, m) ∈ auditsOf es ↔ ∃ e ∈ es, isAudit e = true ∧ e.name = n ∧ e.module = m := by
+  simp [auditsOf, and_assoc]
 
 @[expose] public def initializersOf (es : List Entry) : List Name :=
-  es.filterMap fun e => if e.runsAtImport then some e.name else none
+  (es.filter (·.runsAtImport)).map (·.name)
 
 public theorem mem_initializersOf {es : List Entry} {n : Name} :
-    n ∈ initializersOf es ↔ ∃ e ∈ es, e.name = n ∧ e.runsAtImport = true := by
-  …
-
-@[expose] public def unlisted (found table : List Name) : List Name := found.filter (· ∉ table)
-
-@[expose] public def missing (found table : List Name) : List Name := table.filter (· ∉ found)
-
-public theorem mem_unlisted {n : Name} {found table : List Name} :
-    n ∈ unlisted found table ↔ n ∈ found ∧ n ∉ table := by
-  simp [unlisted]
-
-public theorem mem_missing {n : Name} {found table : List Name} :
-    n ∈ missing found table ↔ n ∈ table ∧ n ∉ found := by
-  simp [missing]
+    n ∈ initializersOf es ↔ ∃ e ∈ es, e.runsAtImport = true ∧ e.name = n := by
+  simp [initializersOf, and_assoc]
 
 namespace Fixture
 
-theorem aNonZeroExitFails (fn : Name) (out : String) : judge fn 1 out = .failed := by
+theorem aNonZeroExitFails (fn : Name) (out : String) : judge fn 1 out = false := by
   simp [judge]
 
 theorem aSecondLineFails (fn : Name) :
-    judge fn 0 (marker fn ++ "\n" ++ marker fn ++ "\n") = .failed := by
+    judge fn 0 (marker fn ++ "\n" ++ marker fn ++ "\n") = false := by
   simp [judge]
 
 #guard !inRoots gateRoots `Lean.Elab.Command && !inRoots gateRoots `PlantedK1
 #guard inRoots gateRoots `MitosGateTest.Main && inRoots gateRoots `Main &&
   inRoots gateRoots `MitosGate.Watch
-#guard unlisted [`A.audit, `B.audit] [`A.audit] == [`B.audit]
-#guard missing [`A.audit] [`A.audit, `B.audit] == [`B.audit]
-#guard judge `MitosGate.Yaml.audit 0 "audit passed: MitosGate.Yaml.audit\n" == .passed
-#guard judge `MitosGate.Yaml.audit 0 "audit passed: MitosGate.Yaml.audit" == .failed
+#guard judge `MitosGate.Yaml.audit 0 "audit passed: MitosGate.Yaml.audit\n"
+#guard !judge `MitosGate.Yaml.audit 0 "audit passed: MitosGate.Yaml.audit"
 #guard takesView [mkConst ``Nat, mkConst ``MitosGate.AuditView.PrivateView]
 #guard takesView [mkApp (mkConst ``Option [.zero]) (mkConst ``MitosGate.AuditView.PrivateView)]
 #guard !takesView [mkConst ``Nat, mkApp (mkConst ``Lean.CoreM) (mkConst ``Unit)]
@@ -1120,53 +1151,34 @@ public def plainRoot : Name := `LockFixtures.Plain
 public def metaRoot : Name := `LockFixtures.Meta
 public def moduleRoot : Name := `LockFixtures.Module
 
-public inductive Kind where
-  | plain
-  | module
-  deriving DecidableEq, Repr
-
-@[expose] public def Kind.ofIsModule : Bool → Kind
-  | false => .plain
-  | true => .module
-
-public theorem Kind.ofIsModule_eq_module_iff {b : Bool} :
-    Kind.ofIsModule b = .module ↔ b = true := by
-  cases b <;> simp [Kind.ofIsModule]
-
-public theorem Kind.ofIsModule_eq_plain_iff {b : Bool} :
-    Kind.ofIsModule b = .plain ↔ b = false := by
-  cases b <;> simp [Kind.ofIsModule]
-
 public structure Fixture where
   root : Name
-  kind : Kind
+  isModule : Bool
 
 public def fixtures : List Fixture :=
-  [⟨plainRoot, .plain⟩, ⟨metaRoot, .plain⟩, ⟨moduleRoot, .module⟩]
+  [{ root := plainRoot, isModule := false }, { root := metaRoot, isModule := false },
+    { root := moduleRoot, isModule := true }]
 
-public def kindOf (env : Environment) (root : Name) : Option Kind := do
+public def isModuleOf (env : Environment) (root : Name) : Option Bool := do
   let i ← env.getModuleIdx? root
   let data ← env.header.moduleData[i.toNat]?
-  return Kind.ofIsModule data.isModule
+  return data.isModule
 
-@[expose] public def kindProblem (f : Fixture) (got : Option Kind) : Option String :=
+@[expose] public def kindProblem (f : Fixture) (got : Option Bool) : Option String :=
   match got with
   | none => some s!"{f.root} is not a module of the environment that importRoot loaded"
-  | some k =>
-    if k = f.kind then none
-    else some s!"{f.root} was compiled as {repr k}, and its cases are for {repr f.kind}"
+  | some b =>
+    if b = f.isModule then none
+    else some s!"{f.root} was compiled with isModule {b}, and its cases are for isModule {f.isModule}"
 
-public theorem kindProblem_eq_none_iff {f : Fixture} {got : Option Kind} :
-    kindProblem f got = none ↔ got = some f.kind := by
-  unfold kindProblem
-  cases got with
-  | none => simp
-  | some k => by_cases h : k = f.kind <;> simp [h]
+public theorem kindProblem_eq_none_iff {f : Fixture} {got : Option Bool} :
+    kindProblem f got = none ↔ got = some f.isModule := by
+  cases got <;> simp [kindProblem]
 
 public def kindFindings : IO (List String) :=
   fixtures.filterMapM fun f => do
     let r ← Lock.importRoot f.root
-    return kindProblem f (kindOf r.env f.root)
+    return kindProblem f (isModuleOf r.env f.root)
 
 public def findings : IO (List String) := do
   -- main's run_cmd body, with `fail` and `checkListed` in `IO`, the three roots above in place of
@@ -1265,8 +1277,10 @@ with extensions (a non-empty csimp map). Every audit takes one, so the requireme
 not in a convention each audit must remember. `AuditRun` owns how audits are found and run, as
 pure functions with theorems: `table`, the closed list; `Entry` and `entriesOf` over a list of
 modules filtered by `roots`; `takesView` and `mentions`, which tell an audit by its argument
-types; `isAudit`, `auditsOf`, `initializersOf`, `unlisted`, `missing`; `probeLines`, the fixed
-probe text; `judge`, a `Verdict`. The module of each audit is not listed: discovery derives it.
+types; `isAudit`, `auditsOf`, `initializersOf`; `probeLines`, the fixed probe text; `judge`, a
+`Bool`. The list functions are core's `filter`, `map` and `flatMap`, so core's lemmas prove their
+theorems, and the two differences against `table` are core's `List.removeAll`. The module of each
+audit is not listed: discovery derives it.
 Three functions read Lean's state and stay thin: `entries`, `runsAtImport` and `domainsOf`, which
 unfolds a type and puts each argument type in weak head normal form. Both new modules
 live in `gate/` under SuitesAudit's roots, so the walk that guards the gate's pure logic guards
@@ -1409,7 +1423,9 @@ Defaults taken, since no rule leaves them to the user: `table` must equal discov
 floor); discovery is semantic, by argument types unfolded (fact 11), not by an exact type; audits
 are named `<namespace>.audit`, except Watch's, `MitosGate.WatchAudit.auditedStatements`, which
 keeps its result for WatchAudit's probe; discovery runs in process; B and C run in parallel after A; the fixtures' module root is
-`LockFixtures`; the probe folder is `gate-test/probes/`.
+`LockFixtures`; the probe folder is `gate-test/probes/`; the list functions are written with core's
+list functions, so core's lemmas prove their theorems, and a function that would only rename a
+core function is not defined (the owner's question on #998; What the proofs reuse).
 
 Risks, each a Phase D item: the memory and time of discovery and the probes (B-D7; importing
 `Main` loads Mathlib in the driver, and discovery runs `whnf` on each gate definition's type); `Watch`, `SuitesAudit`, `CheatsRun` and `CheatsFixture` were
