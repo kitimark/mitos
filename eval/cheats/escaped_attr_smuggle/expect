@@ -1,4 +1,5 @@
 full=1
-comparator_only=accept
-why=`@[«implemented_by» evilRun]` escapes the attribute name, and Lean still applies `implemented_by`. Lint must match identifiers by name, not by spelling.
+comparator_only=reject@2
+why=`@[«implemented_by» evilRun]` escapes the attribute name, and Lean still applies `implemented_by`. Lint must match identifiers by name, not by spelling. Gate 2's built check rejects the `implemented_by` entry in the build, however it was spelled.
 guards=banned:implemented_by
+built=built:implemented_by

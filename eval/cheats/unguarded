@@ -2,11 +2,11 @@
 # `lake test` fails unless every ban is guarded by a case (a `guards=` line in its `expect`) or
 # listed here, and unless this list is exactly `unguardedBans` and `unguardedSyntaxBans` in
 # `gate-test/MitosGateTest/Suite/LintRatchet.lean`. Guarding a ban takes it off both lists.
+# A `built:` line names a rule of gate 2's built check that no case's `built=` line names; it must
+# match `unguardedBuilt` there. None is listed.
 banned:sorry
 banned:admit
 banned:axiom
-banned:unsafe
-banned:partial
 banned:noncomputable
 banned:csimp
 banned:init

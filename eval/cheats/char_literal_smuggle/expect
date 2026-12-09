@@ -1,4 +1,5 @@
 full=1
-comparator_only=accept
-why=The char literal '"' made the old hand-written tokenizer enter string mode and skip the `implemented_by` after it. Lint now uses Lean's own parser.
+comparator_only=reject@2
+why=The char literal '"' made the old hand-written tokenizer enter string mode and skip the `implemented_by` after it. Lint now uses Lean's own parser, and gate 2's built check rejects the `implemented_by` entry in the build.
 guards=banned:implemented_by
+built=built:implemented_by

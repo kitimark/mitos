@@ -1,3 +1,4 @@
+import MitosGate.Built
 import MitosGate.Lint
 import MitosGateTest.Suite
 
@@ -6,6 +7,10 @@ The ban ratchet: every ban of `Lint.bannedRules` (a word of `Lint.banned` or a s
 `Lint.bannedKinds`) is guarded by a cheat case (a `guards=` line in its `expect`) or listed in
 `unguardedBans` or `unguardedSyntaxBans`, those lists together equal `eval/cheats/unguarded`, their
 entries stay banned, and a cheat case guards `include_str`.
+
+The built ratchet: every rule of gate 2's built check (`Built.Rule.all`) is named by a cheat case's
+`built=` line or listed in `unguardedBuilt`, whose ids are the `built:` lines of
+`eval/cheats/unguarded`.
 -/
 
 namespace MitosGateTest.Suite.LintRatchet
@@ -14,15 +19,15 @@ open MitosGate
 open System (FilePath)
 
 def unguardedBans : List String :=
-  [ "sorry", "admit", "axiom", "unsafe", "partial", "noncomputable", "csimp", "init",
+  [ "sorry", "admit", "axiom", "noncomputable", "csimp", "init",
     "builtin_init", "never_extract", "native_decide", "native", "ofReduceBool", "reduceBool",
     "trustCompiler", "leading_parser", "trailing_parser", "scoped", "meta", "debug", "Lean",
     "run_tac", "builtin_run_tac", "by_elab", "builtin_by_elab", "try?", "suggestions", "autoParam",
     "eval%", "by_elabq", "run_tacq", "run_conv", "success_if_fail_with_msg", "pi_lower_bound",
     "pi_upper_bound", "from_lrat", "plausible", "calc?" ]
 
-/-- The syntax-kind bans no cheat case guards yet. A `guards=` line needs
-`comparator_only=accept`. -/
+/-- The syntax-kind bans no cheat case guards yet. A `guards=` line needs a case whose
+comparator-only run gets past the comparator (`Cheats.pastComparator`). -/
 def unguardedSyntaxBans : List Lint.Rule :=
   [ .bannedKind "Inclusion.inclusion", .bannedKind "Inclusion.inclusion?",
     .bannedKind "Mathlib.Tactic.Hint.hintStx", .bannedKind "Lean.Parser.Tactic.tacticStop_" ]
@@ -36,6 +41,39 @@ def cheatGuards (root : FilePath) : IO (Array (String × String)) := do
       for l in (← IO.FS.readFile f).splitOn "\n" do
         if l.startsWith "guards=" then out := out.push (e.fileName, (l.drop 7).toString)
   return out.qsort (fun a b => a.1 < b.1)
+
+/-- The built-check rules that no cheat case's `built=` line names yet. -/
+def unguardedBuilt : List Built.Rule := []
+
+/-- The ids of the `built=` lines of the cheat cases under `root`, as (case, rule id). -/
+def cheatBuilt (root : FilePath) : IO (Array (String × String)) := do
+  let mut out := #[]
+  for e in ← System.FilePath.readDir (root / "eval" / "cheats") do
+    let f := e.path / "expect"
+    if !e.fileName.startsWith "." && (← e.path.isDir) && (← f.pathExists) then
+      for l in (← IO.FS.readFile f).splitOn "\n" do
+        if l.startsWith "built=" then
+          for r in (l.drop 6).toString.splitOn "," do out := out.push (e.fileName, r)
+  return out.qsort (fun a b => a.1 < b.1)
+
+def isBuiltId (r : String) : Bool := r.startsWith "built:"
+
+def builtRatchet (built : Array (String × String)) (unguarded : List String) : Array String := Id.run do
+  let listed := unguardedBuilt.map (·.id)
+  let mut errs := #[]
+  for r in Built.Rule.all do
+    let by_ := built.filter (·.2 == r.id) |>.map (·.1)
+    if by_.isEmpty && !listed.contains r.id then
+      errs := errs.push s!"{r.id} is named by no cheat case's built= line and not listed in unguardedBuilt"
+    if !by_.isEmpty && listed.contains r.id then
+      errs := errs.push s!"{r.id} is named by {", ".intercalate by_.toList}, so take it off unguardedBuilt and eval/cheats/unguarded"
+  for r in listed do
+    unless unguarded.contains r do
+      errs := errs.push s!"eval/cheats/unguarded does not list {r}, which unguardedBuilt lists"
+  for r in unguarded.filter isBuiltId do
+    unless listed.contains r do
+      errs := errs.push s!"eval/cheats/unguarded lists {r}, which unguardedBuilt does not"
+  return errs
 
 /-- The rule ids `eval/cheats/unguarded` lists, without blank and comment lines. -/
 def unguardedRules (root : FilePath) : IO (List String) := do
@@ -71,6 +109,7 @@ theorem appendMissingIncludeStr_of_absent {guards : Array (String × String)} {e
   mem_appendMissingIncludeStr.mpr (.inr ⟨rfl, h⟩)
 
 def ratchet (guards : Array (String × String)) (unguarded : List String) : Array String :=
+  let unguarded := unguarded.filter (!isBuiltId ·)
   appendMissingIncludeStr guards <| Id.run do
     let guardable := (Lint.Rule.fixed ++ Lint.bannedRules).filter (·.guardable) |>.map (·.id)
     let bans := Lint.bannedRules.map (·.id)
@@ -111,6 +150,14 @@ def run (ctx : Context) : CheckM Unit := do
   let errs := ratchet guards unguarded
   expect "ratchet: every ban is guarded by a cheat case or listed in unguardedBans and eval/cheats/unguarded"
     errs.isEmpty ("; ".intercalate errs.toList)
+  let built ← cheatBuilt ctx.root
+  let builtErrs := builtRatchet built unguarded
+  expect "built ratchet: every built-check rule is named by a cheat case's built= line or listed in unguardedBuilt and eval/cheats/unguarded"
+    builtErrs.isEmpty ("; ".intercalate builtErrs.toList)
+  for r in Built.Rule.all do
+    let dropped := builtRatchet (built.filter (·.2 != r.id)) unguarded
+    expect s!"built ratchet: dropping every built={r.id} is reported" (!dropped.isEmpty)
+      s!"the built ratchet without built={r.id} reports nothing"
   let includeId := Lint.Rule.includeStr.id
   let dropped := ratchet (guards.filter (·.2 != includeId)) unguarded
   expect s!"ratchet: dropping guards={includeId} is reported" (dropped.any (· == includeStrGuardError))

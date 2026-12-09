@@ -1,4 +1,5 @@
 full=1
-comparator_only=accept
-why=Registers a tactic generator with `try_suggestion`.
+comparator_only=reject@2
+why=Registers a tactic generator with `try_suggestion`. Gate 1 rejects the attribute, and gate 2's built check rejects its entry, in an extension outside its closed list.
 guards=attribute
+built=built:extension
