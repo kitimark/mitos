@@ -247,7 +247,7 @@ public structure Fixture where root : Name; isModule : Bool   -- Lean's `ModuleD
 public def fixtures : List Fixture
 public def isModuleOf (root : Name) : IO (Option Bool)   -- the root's `.olean` alone (962-C)
 public def kindProblem (f : Fixture) (got : Option Bool) : Option String
-public def kindFindings : IO (List (Fixture × Option String))
+public def kindFindings (fs : List Fixture := fixtures) : IO (List (Fixture × Option String))
 public def findings : IO (List String)
 ```
 
@@ -515,8 +515,8 @@ Row C, the lock's cases:
     reverse. The lock's cases alone do not see it: with `Module.lean` compiled without its header,
     `findings` returns nothing (probed).
     Stopped by: before any case, the suite checks each fixture's kind as Lean recorded it in the
-    module data, `ModuleData.isModule` (`kindProblem_eq_none_iff`). Case:
-    `everyFixtureHasItsKind`; mutant C-D4.
+    module data, `ModuleData.isModule` (`kindProblem_eq_none_iff`). Cases:
+    `everyFixtureHasItsKind`, `theOtherKindIsRefused` (962-C); mutant C-D4.
 14. **A case lost in the move** from LockCases' `run_cmd` to the suite.
     Stopped by: C-D2 (73 listed, 37 unlisted, 5 unlisted when present, 3 `importRoot` calls,
     14 failure sites, 6 private names, each text unchanged) and the suite failing on any finding.
@@ -564,7 +564,8 @@ Rows A and D, the moves themselves:
    attributes and module data; pinned by `aGateInitializerFails`, `anUnlistedAuditFails` and
    `discoveryFindsExactlyTheTable`), `domainsOf` (runs Lean's `whnf`; pinned by
    `anAuditInAnotherFormIsFound` and two B-D5 mutants), `isModuleOf` and `kindFindings` (read `ModuleData.isModule`;
-   pinned by `everyFixtureHasItsKind` and C-D4), `findings` (the moved case lists; item 14).
+   pinned by `everyFixtureHasItsKind`, `theOtherKindIsRefused` and C-D4), `findings` (the moved
+   case lists; item 14).
 9. The suites' harness (scratch files, compiling planted modules, `LEAN_PATH`): a wrong harness
    fails its case, since each planted case expects one named error line; a planted module named
    under `MitosGate` would hide the gate or itself (fact 8) and fail the case, not pass it.
@@ -676,8 +677,9 @@ public def MitosGate.Watch.useK7 (n : Nat) : Nat := MitosGate.Watch.plantedK7 n
 
 `PlantedK4`'s `@[init]` runs when a probe imports it; that is the point of the case, and only the
 planted module, never a gate module, may carry one (item 8).
-Suite `LockCases`: `everyFixtureHasItsKind` (3 `expect`s, from `kindFindings`), then
-`lockCasesHold` (`findings` is empty; on failure the log lists each text). Suite `WatchAudit`:
+Suite `LockCases`: `everyFixtureHasItsKind` (3 `expect`s, from `kindFindings`),
+`theOtherKindIsRefused` (3, from `kindFindings` on the fixtures with each kind flipped; added in
+962-C), then `lockCasesHold` (`findings` is empty; on failure the log lists each text). Suite `WatchAudit`:
 unchanged but for the probe's call and the removed case.
 
 ### Phase D
@@ -1649,13 +1651,18 @@ counts unchanged and A-D3's diff limited to header lines.
   at 2109 to 2111 MB (three runs), the cost of main's three imports. The driver keeps what it
   imported until it exits (#1054). So the suite calls `importRoot` three times, as main's
   `run_cmd`, not four (C-D2), and `kindProblem`'s `none` text names the missing `.olean`.
-- `kindFindings : IO (List (Fixture × Option String))`, in place of `IO (List String)`: the suite
-  records one `expect` per fixture, as Fixtures and cases says (3), named with the kind it checks,
-  and `mapM` over `fixtures` gives each fixture its entry.
+- `kindFindings (fs : List Fixture := fixtures) : IO (List (Fixture × Option String))`, in place
+  of `IO (List String)`: the suite records one `expect` per fixture, as Fixtures and cases says
+  (3), named with the kind it checks, and `mapM` gives each fixture its entry.
+- One case added, `theOtherKindIsRefused`: `kindFindings` on the three fixtures with each kind
+  flipped must give each a problem. Without it, a `kindFindings` that compares a fixture with its
+  own listed kind (`kindProblem f (some f.isModule)`) stayed green at the head, with C-D4 the only
+  run that read the flag (pin lens). With it, that mutant fails 3 checks, and an `isModuleOf` that
+  returns `some false` fails 2.
 - Phase D, one run each unless said; the numbers are in the PR body. C-D1: `R100` for the three
   fixtures, `D` and `A` for the two `LockCases.lean`. C-D2: 73, 37 and 5 names; `fail s!` 13 and
   `fail "` 1; `priv fx` 4 and `priv fm` 2; the body's `diff` shows exactly the design's lines.
-  C-D3: `4 passed, 0 failed`. C-D4 and C-D5: the suite fails with the design's texts. C-D6: 0
+  C-D3: `7 passed, 0 failed`. C-D4 and C-D5: the suite fails with the design's texts. C-D6: 0
   warnings, with a control of 16.
 
 ## Done when
