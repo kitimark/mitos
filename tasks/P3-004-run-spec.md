@@ -529,16 +529,16 @@ owner_decisions:
   Every other choice above is a recorded default, with its reason.
 
 ## Done when
-- [ ] all `checks` pass locally, and `accept-plugins.sh --record` moves no record
+- [x] all `checks` pass locally, and `accept-plugins.sh --record` moves no record
 - [x] no `sorry`, no new axioms: `#print axioms Mitos.Proofs.graph_evidenced_impl` lists only
   `propext`, `Quot.sound`, `Classical.choice` (in the stand-in build, see Build notes)
 - [x] each in-scope function of `threat_model` has its characterizing theorem, proved
   (`eq_admit_iff`, `chainOf_eq_some`, `eq_graph_iff`) (in the stand-in build)
 - [x] the grep prints no line and `CompiledCode.lean` passes at the head, both in the PR body (the
   probe in the stand-in build)
-- [ ] `lake comparator --paranoid` passes with `core/Challenge/` and `core/comparator.json` unchanged
+- [x] `lake comparator --paranoid` passes with `core/Challenge/` and `core/comparator.json` unchanged
 - [x] run-log record written (ops/runs/)
-- [ ] `statements.lock` regenerated at the head by `lake exe mitos-gate lock`
+- [x] `statements.lock` regenerated at the head by `lake exe mitos-gate lock`
 
 ## Deviations
 
@@ -570,16 +570,15 @@ owner_decisions:
   - The Design block's `reuse` list still names `WellFormed.injOn`, and
     `tasks/P3-004-run-spec/sketch/` stays as the design PR wrote it. The sketch's `Run.lean`
     differs from the build's in these lines and in the six fixtures of Deviations 3 only.
-- **`statements.lock` is not regenerated.** The lock tool needs the core built against Mathlib,
-  and Mathlib's cache cannot be fetched here (Build notes). No lock line was written by hand.
-  - CI's first run is the real build, and its `lock --check` prints the lines that the lock tool
-    adds. The lock is then regenerated with `lake exe mitos-gate lock` at the head, never by hand
-    (`touches`), and that commit lands on this row's branch. The PR is not merge-ready until
-    `lock --check` and `lake comparator --paranoid` are green in CI.
-  - Until then, these fail at the head, all on that one file: the core lane's `lake exe mitos-gate
-    lock --check`; `LockMeaning`'s case "lock --check passes on an unchanged copy of the core";
-    and every case of `gate/lock-reach-test.sh` and `gate/lock-package-test.sh` that runs `lock`
-    or `lock --check` and compares with the committed lock.
+- **`statements.lock` was regenerated on the real build.** The first thread could not fetch
+  Mathlib's cache, so the spec commits had no lock lines. A later session with open network ran
+  `lake exe cache get`, a real `lake build`, then `lake exe mitos-gate lock`, which added exactly
+  the 57 lines CI's `lock --check` named (320 declarations). No lock line was written by hand.
+  - On the real Mathlib, `Mitos.Proofs.Run` built unchanged, `graph_evidenced_impl` depends on
+    `propext`, `Classical.choice` and `Quot.sound` only, and `lake check` and
+    `lake comparator --paranoid` passed in `core/`. `LockHeader`'s case "lock --check accepts a
+    copy" and `LockMeaning`'s "lock --check passes on an unchanged copy of the core" failed only on
+    the stale lock.
 - **Six more locked fixtures.** The pin reviewer of the PR's local review ran six one-line mutants
   of `EveryEdgeEvidenced` at 0ede2681. Each drops one part of it: the chain's membership in
   `derivations fs`, the key equality, the `repoKey` equality, the `through` equality, the
