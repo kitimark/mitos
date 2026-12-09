@@ -49,11 +49,13 @@ try:
 except (tomllib.TOMLDecodeError, UnicodeDecodeError) as err:
     refuse(f"run/lakefile.toml is not TOML that tomllib reads ({err})")
 for key in cfg:
-    if key not in ("name", "defaultTargets", "testDriver", "packagesDir", "leanOptions", "require", "lean_lib", "lean_exe"):
+    if key not in ("name", "defaultTargets", "testDriver", "packagesDir", "requiresModuleSystem", "leanOptions", "require", "lean_lib", "lean_exe"):
         outside(f"the key {shown(key)}")
 for key, value in (("name", "mitos-run"), ("packagesDir", "../core/.lake/packages"), ("require", [{"name": "mitos-core", "path": "../core"}])):
     if cfg.get(key) != value:
         outside(f"{key} = {shown(cfg[key])}" if key in cfg else f"no {key}")
+if "requiresModuleSystem" in cfg and cfg["requiresModuleSystem"] is not True:
+    outside(f"requiresModuleSystem = {shown(cfg['requiresModuleSystem'])}, and only true is allowed")
 options = cfg.get("leanOptions", {})
 if not isinstance(options, dict):
     outside(f"leanOptions = {shown(options)}")
