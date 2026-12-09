@@ -24,10 +24,8 @@ def unguardedBans : List String :=
 /-- The syntax-kind bans no cheat case guards yet. A `guards=` line needs
 `comparator_only=accept`. -/
 def unguardedSyntaxBans : List Lint.Rule :=
-  [ .bannedKind "Lean.Parser.Tactic.trace",
-    .bannedKind "Aesop.Frontend.Parser.tactic_clause(Add_)", .bannedKind "Inclusion.inclusion",
-    .bannedKind "Inclusion.inclusion?", .bannedKind "Mathlib.Tactic.Hint.hintStx",
-    .bannedKind "Lean.Parser.Tactic.tacticStop_" ]
+  [ .bannedKind "Inclusion.inclusion", .bannedKind "Inclusion.inclusion?",
+    .bannedKind "Mathlib.Tactic.Hint.hintStx", .bannedKind "Lean.Parser.Tactic.tacticStop_" ]
 
 /-- The `guards=` lines of the cheat cases under `root`, as (case, rule id), sorted by case. -/
 def cheatGuards (root : FilePath) : IO (Array (String × String)) := do

@@ -40,8 +40,6 @@ banned:pi_upper_bound
 banned:from_lrat
 banned:plausible
 banned:calc?
-kind:Lean.Parser.Tactic.trace
-kind:Aesop.Frontend.Parser.tactic_clause(Add_)
 kind:Inclusion.inclusion
 kind:Inclusion.inclusion?
 kind:Mathlib.Tactic.Hint.hintStx

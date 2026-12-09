@@ -171,8 +171,8 @@ def moduleOfPath (rel : String) : Option Name := do
 
 /-- The library modules a file with these imports loads, with `Init`. A core or model import is
 followed through its source in `sources`. An import that is neither a library module nor in
-`sources` adds nothing: the judging workspace holds exactly the core's surface and the models, so
-Lean cannot build a file that imports it. -/
+`sources` adds nothing: no row of `lake exe mitos-gate imports --policy` for a judged module lists
+such a root, so gate 1's import rule rejects the file before it is built. -/
 def libraryClosure (sources : Array (Name × String)) (imports : Array Name) :
     IO (Except String (Array Name)) := do
   let mut libs : Array Name := #[`Init]

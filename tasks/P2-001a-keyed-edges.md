@@ -682,7 +682,10 @@ as "a requirement and a provision" is restated twice.
 - A lock line hashes the text of the declaration's own type and value and does not name its
   module. The lock reads the environment of module `Mitos.Core`.
 - Every judging directory builds `Mitos.Core.+` from source (`gate/MitosGate/Accept.lean`,
-  `judgeLakefile`), and an accept record hashes every `.lean` file under `core/Mitos`.
+  `judgeLakefile`), and an accept record hashes every `.lean` file under `core/Mitos`. (Dated note:
+  `judgeLakefile` and `judgeManifest` no longer exist. Since P3-M1 (#919) `Accept.judgeLake`
+  derives the judging directory's Lake files from `core`'s pins and mounts core's built packages
+  read-only.)
 - Of the 42 mutant cases, 38 edit `Mitos/Impl/Resolve.lean`, 4 edit `Mitos/Impl/Impact.lean`, and
   one of the 38 (`cheat_proofs_own_hole`) also edits `Mitos/Proofs/Resolve/Basic.lean`. There are
   21 distinct `find=` texts, and each must occur exactly once (`Mutants/Edit.lean`, `splitOnce`).

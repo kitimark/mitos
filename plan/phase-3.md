@@ -420,7 +420,7 @@ files" orders a path that two cells name.
 | P3-013 to P3-015 | `examples/acme/Plugins/<P>.lean`, `examples/acme/accepted/<P>.json` | `examples/acme/Models/<M>*`, `core/Mitos/Core/` | `examples/acme/Models/`, `examples/acme/models.lock`, `eval/cheats/`, the other plugins |
 | P3-016 | `.github/workflows/nightly.yml`, the differential step of `.github/workflows/ci.yml`, `eval/diff/` | every row | `examples/acme/` |
 | P3-017 | `reports/phase-3-pilot.md` | `ops/runs/`, the run outputs | everything else |
-| P3-M1 | the judging-directory writer, `runComparator` and the record writer in `gate/MitosGate/Accept.lean`, `AuthorPaths.fixedBinds` in `gate/MitosGate/Sandbox.lean`, new cases in `eval/cheats/`, `examples/acme/accepted/*.json`, the gate 2 cell of `docs/process.md` and its Libraries line on `judgeManifest` (#919) | `core/lake-manifest.json`, `core/lakefile.toml` | `core/`, `.github/`, `gate/MitosGate/Lint.lean` |
+| P3-M1 | the judging-directory writer, `runComparator` and the record writer in `gate/MitosGate/Accept.lean`, `AuthorPaths.fixedBinds` in `gate/MitosGate/Sandbox.lean`, new cases in `eval/cheats/`, `examples/acme/accepted/*.json`, the gate 2 cell of `docs/process.md` and its Libraries line on the judging directory's Lake files (#919; `Accept.judgeManifest` has since become `Accept.judgeLake`) | `core/lake-manifest.json`, `core/lakefile.toml` | `core/`, `.github/`, `gate/MitosGate/Lint.lean` |
 
 **Shared files.** These rules keep parallel rows apart with no change outside `plan/`.
 
