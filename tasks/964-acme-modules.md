@@ -2497,3 +2497,28 @@ and the Built and BuiltScan patches, and build the gate (D1); then run the two s
 - [ ] the PR body states both threat-model lists and the five owner decisions before its first
       review
 - [ ] run-log record written (ops/runs/)
+
+## Build notes
+
+Built on b00f542f by the PR owner of #964. The owner merged this design as written (#992), so
+owner decisions 1 to 5 are taken by that merge; the PR needs `spec-approved` and the owner's merge
+(owner decision 4).
+
+- **Re-grounded on b00f542f** (revisit_when). #989 (GoImport), #991 (GhaUses) and P3-012 (GoEnv)
+  merged after the design, each with three plain model files, and #967 merged first. D2 converts
+  19 acme files (17 models, 2 plugins), 134 overlays (1 `Corpus/` file left alone) and 236 suite
+  literals, with the per-definition counts of D2, and no round trip fails. models.lock changes its
+  17 `.lean` lines; the 8 lines the Sketch lists get exactly its hashes, and the file's hash is
+  `d9ada4d18138d70045b945cddbd4c9eea3633aa88b213d989b0dfe90ce410620`. The plugin hashes are the
+  Sketch's. docs/process.md takes the "#967 merged first" text of Doc lines.
+- **Deviations.** `ruleCases` gains 10 rows, not 11: the Sketch's `("model", model "public def x
+  : Nat := 1", [.modelModifier])` is already a row at b00f542f. D10's grep prints one line, the
+  owner-ruling sentence that Doc lines itself adds. The two records' `plugin_sha256` and
+  `models_lock_sha256` were written by hand from `sha256sum`, because `accept-plugins.sh --record`
+  needs the full pipeline; CI's `accept` lane runs `--record` and fails on any difference. The
+  module docs of `Suite.BuiltCheck` and `Suite.LintAllowlist` name the new probes and the
+  `.exported` reference.
+- **Where it ran.** The Mathlib cache host answers 403 here, so no real Mathlib build: a stand-in
+  workspace (Batteries, a stub `Mathlib` of the gate's two imports) builds the gate and the suites,
+  and a stub module core (main's `core/` with a 5-file stub Mathlib, no `sorry`) builds acme and
+  the BuiltCheck probes. The comparator, the cheat corpus, `--record` and eval/ ran only in CI.

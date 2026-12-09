@@ -1,6 +1,10 @@
-import Mitos.Core
-import Models.GhaUses
-import Models.GhaUses.Examples
+module
+
+public import Mitos.Core
+public import Models.GhaUses
+public import Models.GhaUses.Examples
+
+@[expose] public section
 
 /-!
 # Adequacy of the GhaUses model  (pinned in models.lock)

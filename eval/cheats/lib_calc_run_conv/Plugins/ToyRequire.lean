@@ -1,7 +1,11 @@
-import Mitos.Core
-import Models.ToyRequire
-import Mathlib.Tactic.Widget.Calc
-import Mathlib.Tactic.Conv
+module
+
+public import Mitos.Core
+public import Models.ToyRequire
+public import Mathlib.Tactic.Widget.Calc
+public import Mathlib.Tactic.Conv
+
+public section
 
 open Mitos Models.ToyRequire
 

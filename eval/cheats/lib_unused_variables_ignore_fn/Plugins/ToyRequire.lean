@@ -1,6 +1,10 @@
-import Mitos.Core
-import Models.ToyRequire
-import Mathlib.Tactic.Variable
+module
+
+public import Mitos.Core
+public import Models.ToyRequire
+public import Mathlib.Tactic.Variable
+
+public section
 
 open Mitos Models.ToyRequire
 

@@ -1,5 +1,9 @@
-import Mitos.Core
-import Models.GoMod.Tokens
+module
+
+public import Mitos.Core
+public import Models.GoMod.Tokens
+
+@[expose] public section
 
 namespace Models.GoMod
 

@@ -20,7 +20,6 @@ banned:trustCompiler
 banned:leading_parser
 banned:trailing_parser
 banned:scoped
-banned:meta
 banned:debug
 banned:Lean
 banned:run_tac

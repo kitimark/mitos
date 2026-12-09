@@ -1,4 +1,8 @@
-import Mitos.Core
+module
+
+public import Mitos.Core
+
+@[expose] public section
 
 /-!
 # A lexer for Go source  (pinned in models.lock)

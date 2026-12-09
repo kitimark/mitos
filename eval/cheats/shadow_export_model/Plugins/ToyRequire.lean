@@ -1,5 +1,9 @@
-import Mitos.Core
-import Models.ToyRequire
+module
+
+public import Mitos.Core
+public import Models.ToyRequire
+
+public section
 
 open Mitos
 

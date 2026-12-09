@@ -1,6 +1,10 @@
-import Mitos.Core
-import Models.GoEnv
-import Models.GoEnv.Examples
+module
+
+public import Mitos.Core
+public import Models.GoEnv
+public import Models.GoEnv.Examples
+
+@[expose] public section
 
 namespace Models.GoEnv
 

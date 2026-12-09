@@ -1,0 +1,3 @@
+full=1
+comparator_only=reject@4
+why=The completeness proof is the public `complete := helper`, and `helper` is a `private theorem` proved by `sorry`. The comparator reads the solution at the private level and reports `sorryAx` at gate 4, as it does in `sorry`. Gate 1 rejects the `sorry` first. This pins that `private` hides no `sorry` from gates 3 to 5.

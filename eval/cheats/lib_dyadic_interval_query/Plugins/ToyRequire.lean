@@ -1,6 +1,10 @@
-import Mitos.Core
-import Models.ToyRequire
-import Mathlib.Tactic.Inclusion.Extension.IntervalDyadicReal.Tactic
+module
+
+public import Mitos.Core
+public import Models.ToyRequire
+public import Mathlib.Tactic.Inclusion.Extension.IntervalDyadicReal.Tactic
+
+public section
 
 open Mitos Models.ToyRequire
 

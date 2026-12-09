@@ -1,6 +1,10 @@
-import Mitos.Core
-import Models.ToyRequire
-import Qq
+module
+
+public import Mitos.Core
+public import Models.ToyRequire
+public import Qq
+
+public section
 
 open Mitos Models.ToyRequire
 open _root_.Qq
