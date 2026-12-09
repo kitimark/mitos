@@ -1,3 +1,4 @@
+import MitosGate.Base.Lookup
 import MitosGate.Workflow.PinNode
 
 namespace MitosGate.Workflow.ComparatorPins
@@ -83,19 +84,8 @@ private theorem get_key (entries : List (String × Node)) (key : String) :
 
 private theorem lookup_ok {accepts : String → Bool} {entries : List (String × Node)}
     {key : String} {value : Node} (h : entries.all (entryOk accepts) = true)
-    (hl : entries.lookup key = some value) : entryOk accepts (key, value) = true := by
-  induction entries with
-  | nil => simp at hl
-  | cons entry rest ih =>
-    obtain ⟨k, n⟩ := entry
-    simp only [List.all_cons, Bool.and_eq_true] at h
-    by_cases hk : key = k
-    · subst hk
-      simp [List.lookup] at hl
-      exact hl ▸ h.1
-    · have hne : (key == k) = false := by simpa using hk
-      simp only [List.lookup, hne] at hl
-      exact ih h.2 hl
+    (hl : entries.lookup key = some value) : entryOk accepts (key, value) = true :=
+  List.all_eq_true.1 h _ (Base.Lookup.mem_of_lookup_eq_some hl)
 
 theorem runs_sound (h : runs accepts step = true) :
     (∃ script, step.get? [.key "run"] = some (.text script) ∧ accepts script = true) ∧

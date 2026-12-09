@@ -1,6 +1,9 @@
+import MitosGate.Base.Lookup
 import MitosGate.Base.Text
 
 namespace MitosGate.Yaml
+
+open MitosGate.Base.Lookup (lookup_eq_some_iff_mem)
 
 def exprTok : List Char := "${{".toList
 
@@ -308,24 +311,6 @@ private theorem tree_induction (P : Node → Prop)
   · intro head tail ih it; simpa using And.intro ih it
   · intro k child ih; exact ih
 
-private theorem lookup_mem (xs : List (Seg × Node)) (hn : (xs.map Prod.fst).Nodup)
-    (s : Seg) (n : Node) : xs.lookup s = some n ↔ (s, n) ∈ xs := by
-  induction xs with
-  | nil => simp
-  | cons entry xs ih =>
-    rcases entry with ⟨key, child⟩
-    simp only [List.map_cons, List.nodup_cons] at hn
-    by_cases he : s = key
-    · subst key
-      simp only [List.lookup_cons, beq_self_eq_true]
-      constructor
-      · intro h; cases h; simp
-      · intro h
-        rcases List.mem_cons.mp h with h | h
-        · cases h; rfl
-        · exact False.elim (hn.1 (List.mem_map.mpr ⟨(s, n), h, rfl⟩))
-    · simp [List.lookup_cons, beq_eq_false_iff_ne.mpr he, ih hn.2, he]
-
 private theorem mem_branch_nil (cs : List (Seg × Node)) (v : Scalar) :
     (⟨[], v⟩ : Leaf) ∉ branchLeaves (cs.map fun (s, c) => (s, c.leaves)) := by
   simp [branchLeaves, List.mem_flatMap, prepend]
@@ -361,15 +346,15 @@ private theorem node_mem_leaves (n : Node) (hn : n.firstProblem? = none) (l : Le
         | none =>
           simp only [Option.bind_none, reduceCtorEq, iff_false, not_exists, not_and]
           intro child hm
-          have := (lookup_mem _ (children_nodup n hn) tag child).mpr hm
+          have := (lookup_eq_some_iff_mem (children_nodup n hn) (k := tag) (v := child)).mpr hm
           simp [hc] at this
         | some child =>
-          have hm := (lookup_mem _ (children_nodup n hn) tag child).mp hc
+          have hm := (lookup_eq_some_iff_mem (children_nodup n hn) (k := tag) (v := child)).mp hc
           have hi := ih tag child hm (children_ok n hn tag child hm) ⟨path, value⟩
           simp only [Option.bind_some]
           constructor
           · rintro ⟨other, ho, hl⟩
-            have he := (lookup_mem _ (children_nodup n hn) tag other).mpr ho
+            have he := (lookup_eq_some_iff_mem (children_nodup n hn) (k := tag) (v := other)).mpr ho
             rw [hc] at he
             cases he
             exact hi.mp hl
@@ -436,7 +421,8 @@ private theorem get_ok (n : Node) (hn : n.firstProblem? = none) (p : List Seg)
   | cons s p ih =>
     simp only [Node.get?, Option.bind_eq_some_iff] at h
     obtain ⟨next, hm, ht⟩ := h
-    exact ih next (children_ok n hn s next ((lookup_mem _ (children_nodup n hn) s next).mp hm)) ht
+    have hmem := (lookup_eq_some_iff_mem (children_nodup n hn) (k := s) (v := next)).mp hm
+    exact ih next (children_ok n hn s next hmem) ht
 
 structure Doc where
   root : Node
@@ -470,7 +456,7 @@ theorem Doc.key_no_expr (d : Doc) (h : (d.root.get? (p ++ [.key k])).isSome) :
     cases hc : n.children.lookup (.key k) with
     | none => simp [hc] at h
     | some child =>
-      exact children_key_no_expr n hn k child ((lookup_mem _ (children_nodup n hn) _ _).mp hc)
+      exact children_key_no_expr n hn k child ((lookup_eq_some_iff_mem (children_nodup n hn)).mp hc)
 
 
 example : (Node.map [("a", .text "1"), ("A", .text "2")]).firstProblem? =
