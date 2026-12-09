@@ -4,8 +4,8 @@ phase: 3
 goal: CI accepts each record of examples/acme/accepted in its own job outside checks, with no workflow line per plugin, and builds and tests the new run/ project, which is red when run/ requires examples/acme or reads it while it builds.
 statement: none (tooling task)
 touches: .github/workflows/ci.yml (jobs plugins, accept and run-project; the accept step leaves checks-eval, prove requires both new results), .github/actions/setup/action.yml (four split-cache hash lists and boolean cache and save input validation), .github/scripts/accept-plugins.sh and accept-plugins.test.sh, .github/scripts/bump-lean.sh and bump-lean.test.sh, .github/scripts/run-boundary.sh and run-boundary.test.sh (new), .github/scripts/cache-key.test.sh (Elan key fixture for the four central cache blocks), .github/scripts/cheat-shard.test.sh (the job pins), .github/scripts/gate-tests.test.py (prove's needs and last step), gate/lake-no-cache-check.py (EXPECTED_LAKE_JOBS, and one LAKE_STEP_RE line), run/lakefile.toml, run/lean-toolchain, run/lake-manifest.json, run/Main.lean, run/test.sh, tasks/P3-001-ci-first.md, ops/runs/<UTC date>/P3-001-builder-<attempt>.json
-must_not_touch: statements.lock, models.lock, eval/cheats/, examples/, eval/, core/, .github/workflows/nightly.yml, docs/process.md, plan/, the rest of gate/ (gate/cache-logs-mutations.py and gate/cache-logs-test.sh included)
-checks: build, imports, lock, accept-toy (.github/scripts/accept-plugins.sh --record), cheats (no case changes); the script tests accept-plugins, bump-lean, cache-key, cheat-shard, gate-tests.test.py, run-boundary; gate/workflow-pins-test.sh, gate/workflow-diff.sh, gate/lake-no-cache-test.sh, gate/cache-logs-test.sh, .github/scripts/land-retirement.test.sh; .github/scripts/run-boundary.sh; lake --dir run build && run/test.sh; shellcheck on each new or changed shell script; run-log check; the PR's own CI run
+must_not_touch: statements.lock, models.lock, eval/cheats/, examples/, eval/, core/, .github/workflows/nightly.yml, docs/process.md, plan/, the rest of gate/
+checks: build, imports, lock, accept-toy (.github/scripts/accept-plugins.sh --record), cheats (no case changes); the script tests accept-plugins, bump-lean, cache-key, cheat-shard, gate-tests.test.py, run-boundary; `lake test -- --suite WorkflowPins`, gate/workflow-diff.sh, gate/lake-no-cache-test.sh, .github/scripts/land-retirement.test.sh; .github/scripts/run-boundary.sh; lake --dir run build && run/test.sh; shellcheck on each new or changed shell script; run-log check; the PR's own CI run
 budget: 6 iterations · 5h wall · no prior token number (P2-012 is the nearest row)
 escalation: hint → automation → stronger model → pair → split → revisit statement
 
@@ -184,7 +184,7 @@ describes the current cache behavior.
 - From this row to a follow-up issue (CI and toolchain): `gate-tests` and `cheat-shard` use the
   setup action with `cache: restore`, as #168 planned. It frees about 2.5 million of the YAML
   reader's line-work budget (measured on the sketch: 13721017 to 11264146). It edits
-  `gate/cache-logs-test.sh` and `gate/cache-logs-mutations.py`, whose predecessor pins name
+  `gate-test/MitosGateTest/Suite/WorkflowPins.lean` (the cache-logs cases), whose predecessor pins name
   `actions/cache/restore@v4`.
 - From this row to a follow-up issue: a second `restore-keys` fallback (`lean-`), so that a key
   change restores the last cache instead of starting cold. It edits `cache-key.test.sh` and
