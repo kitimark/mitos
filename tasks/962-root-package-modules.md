@@ -1481,6 +1481,154 @@ counts unchanged and A-D3's diff limited to header lines.
   `_private.MitosGate.Watch.Render.0.MitosGate.Watch.plantedD depends on the axiom sorryAx`. CI
   runs the real build and every suite.
 
+### Build notes, 962-B
+
+- Base 065a9a43 (A merged in #1037), rebased onto f3e5c76 before the PR opened, with no conflict.
+  Mathlib came from its cache this time, so every run below is on the real build; the build, the
+  counts and the whole `lake test` ran again after the rebase. B moves 27 files: the 7 audits and the 14 importers of the design, and
+  by `revisit_when` six more that a converted file imports: `Workflow/NoCache.lean` (imports
+  `Yaml`; `WorkflowCli` imports it), `Workflow/CiSelect.lean` (`Suite/CiSelect` imports it), and
+  the suites `SandboxArgv` and `SandboxProbes` (both import `Sandbox`), `WorkflowNoCache` and
+  `CiSelect`, which `Registry` imports. With the 3 new library files, 121 of 127 files are
+  modules at f3e5c76 (B-D1; main has 91 of 123, with `Loaded.lean`, a module it gained; the
+  design's 111 of 117 predates these and A's three extra suites). The six
+  others: `MitosGateTest/Fixtures.lean` and `MitosGateTest/Main.lean` (D), `LockCases.lean`,
+  `LockFixture.lean` and `LockFixtureMeta.lean` (C), and the probe.
+- `Workflow/CiSelect.lean` imports only `Init`. `ci-lane.sh` appends `def main` after its last
+  line and runs it with `lean -DwarningAsError=true --run`. As a module, its `public section`
+  comes before the doc and runs to the file's end, so the appended `main` is public. Probed: a
+  module whose `main` is private stops with `(interpreter) unknown declaration 'main'`, exit 1;
+  with `public section` it runs, exit 0. The file's doc says so. `ci-select.test.sh`'s
+  compiled-code check accepts the file. `select` reads the selector from the base commit, so this
+  row's own CI runs main's copy, and the suite `CiSelect` runs the head's (16 passed).
+- B-D2. Per file, the head's counts equal main's except the 7 audits' `#eval`s (Watch,
+  SuitesAudit, CheatsRun, CheatsFixture and LandCloses/Fixtures 1 → 0, Sandbox 2 → 1, Yaml 4 → 0)
+  and Yaml's guard 71 → 69 and theorem 10 → 7. The probe holds guard 2, theorem 3, eval 4. Over
+  the design's 21 files and the probe: guard 79, theorem 99, example 33 at both (the design's 78
+  predates Sandbox's eighth `#guard`). Over all 27 and the probe: guard 114, theorem 136, example
+  58 at both. The `#eval` grep prints only `Sandbox.lean:306`. `L4YAML` occurs 0 times in the
+  probe, `AuditView`, `AuditRun` and `Audits`. `lake exe mitos-gate imports`: 0 violations.
+- A-D3's filter over the 27 files, `Yaml.lean` apart (its move is listed above), prints 75 lines:
+  - the 7 audits' `#eval`s become the definitions named above, each taking a view (Watch and
+    SuitesAudit also lose the `#eval` that ran them). CheatsFixture's audit moves to
+    `namespace MitosGate.CheatsFixture` (an `end`, a `namespace` and the last `end` renamed);
+  - SuitesAudit's two root lists (Touched checks), and `Suite.Audits.suite` in `Registry`;
+  - WatchAudit: the module doc of Doc lines, the probe's call, and `withAxiom` with its case
+    removed (owner decision 1);
+  - `gate/Main.lean`: `public def main` (#961 (b));
+  - `BuiltScan.lean`: three `rfl` theorems, `getStr?_str`, `getArr?_arr` and
+    `extFromJson_extToJson`, become `private`, with `import all Lean.Data.Json.Basic`. A public
+    theorem of a module is checked against exposed bodies only, and these unfold
+    `Json.getStr?`, `Json.getArr?` and the file's JSON readers. Only two proofs of the file use
+    them, and no audit reads `BuiltScan`;
+  - `SuitesCli.lean` (`public section`: its private helpers are named by public bodies):
+    `@[expose]` on `parseJobSpec`, `isFlag`, `parseVerifyGo` and `parseVerifyArgs`, which its
+    three `decide` theorems reduce; `isFlag` and `decExcept` drop `private`, because an exposed
+    body and the local instance name them; `import all MitosGate.Base.Text` and `import all
+    Init.Data.Repr` for `parseCanonNat`;
+  - `SandboxProbes.lean`: `@[expose] def suite` (its file is `public section`), since
+    `Registry`'s `all_modules_nodup` reduces every suite's `module` field by `decide`, with
+    `import all Init.Prelude` for `Name.beq`;
+  - `CiSelect.lean`: the doc's two lines above.
+- Header lines beyond `module`, `public import` and a section, each forced by the error named:
+  `CheatsFixture.lean`, `import all` of `MitosGate.Base.Text`, `Init.Data.Repr`,
+  `Init.Data.String.Defs` and `Init.Data.ByteArray.Lex` (its `decide` theorems reduce `verdict`,
+  `hasSub` and `String`'s `<`); `Workflow/Pins.lean`, `import all
+  MitosGate.Workflow.AppTokenPins` (a proof projects through `AppTokenPins.holds`,
+  `@[no_expose]`: `Invalid projection`); `Workflow/Placement.lean`, `import all
+  MitosGate.Yaml.View` (a `decide` reduces `Yaml.exprTok`); `LandCloses/Fixtures.lean` and
+  `Registry.lean` as the design says; `Sandbox.lean` and `Yaml.lean`, the design's `meta
+  import`s; `SandboxProbes.lean`, `meta import MitosGate.Sandbox` and `meta import
+  MitosGateTest.Workspace` (its build-time `#eval` and `#guard`s run them); `AuditRun.lean`,
+  `meta import Lean.Expr` (its `#guard`s build `Expr`s). Each `import all` and `meta import`
+  line was removed alone and its file built again: every one is needed. `public section` without
+  `@[expose]`, each file tried with `@[expose]`: `Sandbox` (`cannot use deriving ... @[expose]
+  with AbsPath`), and `Yaml`, `SuitesAudit`, `SuitesCli`, `LandClosesCli`, `WorkflowCli`,
+  `Workflow/Pins`, `Workflow/Placement`, `Workflow/NoCache` and `SandboxProbes` (`Unknown
+  identifier` for a private name in a public body). `Workflow/CiSelect` builds with `@[expose]`,
+  but `ci-select.test.sh`'s compiled-code check refuses any `@[` in that file.
+- B-D3: `Audits` passes, 35 checks: the 18 cases, `everyTableAuditPassesOnTheGate` once per
+  `table` entry (7), and one check per planted module that it compiles (11). B-D4: `WatchAudit`
+  passes, 22 checks (main: 23; the removed case), and finds 127 statements at main and at the
+  head, not the design's 128.
+- B-D5, each pin run and reverted:
+  - `check` ignores `isModule`: the build fails at `check_eq_ok_iff` and `check_module`; with
+    both deleted, only `aModuleTriggerIsRefused` fails.
+  - `check` ignores `csimpEntries`: the build fails at `check_eq_ok_iff` and
+    `check_noExtensions`; with both deleted, only `anEnvironmentWithoutExtensionsIsRefused`
+    fails.
+  - `table` without `MitosGate.Yaml.audit`: `discoveryFindsExactlyTheTable` fails, naming it.
+  - discovery over `[Main, Main]`: `discoveryFindsExactlyTheTable` fails on the per-program
+    lists.
+  - `takesView` reads `domains.take 1`: the build fails at `takesView_iff` and a `#guard`; with
+    both deleted, `anAuditInAnotherFormIsFound` fails, `defaultedBefore` missing.
+  - `forallTelescope` in `domainsOf`: `anAuditInAnotherFormIsFound` fails, `aliasAudit` missing.
+  - `gateRoots` without `MitosGateTest`: a `#guard` of `AuditRun.Fixture` fails the build.
+  - `initializersOf` without its filter: the build fails at `mem_initializersOf`; with the
+    filter always false and the theorem deleted, `aGateInitializerFails` fails.
+  - `judge` with `startsWith`: the build fails at `judge_eq_true_iff`, `aSecondLineFails` and a
+    `#guard`.
+  - `probeLines` starting with `module` (body and its stated copy): 16 checks fail, every
+    `everyTableAuditPassesOnTheGate` among them. The probes stop before `current` runs, with
+    `Invalid meta definition` (a module needs `meta import` to run imported code at
+    elaboration), not with the design's module-header text, which `aModuleTriggerIsRefused`
+    pins.
+  - `YamlGuards.lean` expecting `["x"]`: `yamlGuardsPass` fails with `audit guard: … auditSlow
+    csimp reasons [] …, want [x]`.
+- B-D6: with `theorem read_size … := by sorry` in `Yaml.lean`, the head builds and `Audits`
+  fails with `YAML audit: MitosGate.Yaml.read_size depends on axiom sorryAx`; at main
+  `+MitosGate.Yaml` fails to build with the same words. With `private theorem hidden : (1 : Nat)
+  = 1 := sorry` in `Watch/Time.lean`, the head builds and `WatchAudit` fails 14 checks with
+  `_private.MitosGate.Watch.Time.0.MitosGate.Watch.hidden depends on the axiom sorryAx`; at main
+  `+MitosGate.Watch` fails to build with the same words.
+- B-D7, one run each, `getrusage` of the children (no `/usr/bin/time` here): `--suite Audits`
+  36.2 s and 4138 MB, just over the design's 4 GB; `--suite WatchAudit` 28.6 s and 1613 MB at
+  main, 30.3 s and 1571 MB at the head. `timeout 3000 lake test -- --jobs 1` at the head: 753 s
+  and a driver peak of 8690 MB at 065a9a43, 875 s and 9822 MB after the rebase onto f3e5c76. The
+  two gate environments that discovery imports in the driver's process stay until it exits (the
+  only in-process import of any suite); no baseline at main was run (#1054). Both runs end
+  `mitos-test: 30 suites, 4 failed`: `BuiltCheck`, `Judgment`, `SandboxArgv` and `SandboxProbes`,
+  every failure the sandbox refusing root or `/usr/bin/bwrap` missing here. Every other suite
+  passes. CI runs those four as a normal user.
+- B-D9: `_lean_main` occurs 4 times in `.lake/build/ir/Main.c`, and `lake build mitos-gate
+  mitos-test` logs no module-system warning for a converted file.
+- Rebased onto 42adb7c1 after Land stopped on a conflict (#1055). Main had moved the cache-key
+  check into `gate/MitosGate/Workflow/CacheKey.lean` and `Suite/WorkflowCacheKey.lean`, both
+  without a module header. Three files conflicted: `WorkflowCli.lean` and `Registry.lean` keep
+  this row's module header and gain `public import` of main's new file (`Registry` keeps
+  `Suite.Audits` and main's `Suite.WorkflowCacheKey` in its list), and `docs/process.md`, whose
+  edit this row dropped at the next rebase (below). `WorkflowCli` and `Registry` import the two new files, so by
+  `revisit_when` both join this row (29 files): 123 of 129 files are modules at 42adb7c1 (main:
+  91 of 125). Header lines only:
+  - `Suite/WorkflowCacheKey.lean`: `module`, `public import` of its three imports and `@[expose]
+    public section`, as `Suite/WorkflowNoCache.lean`.
+  - `Workflow/CacheKey.lean`: `module`, `public import` of its three imports and `public section`
+    without `@[expose]` (with it: `Unknown identifier collect`, a private name in the public
+    `run`); `import all` of `Init.Data.String.TakeDrop`, `Init.Data.String.Slice`,
+    `Init.Data.String.Pattern.String` and `Init.Data.String.Pattern.Basic`, because its three
+    `isYaml` examples' `decide +kernel` reduce `String.endsWith` (`Reduction got stuck at
+    "a/b.yml".endsWith ".yml"`, then `toSlice.endsWith`, `BackwardSliceSearcher.endsWith` and
+    `memcmpSlice`). Each line removed alone fails the build again at the same examples. No other
+    line of either file changes: their theorems, `example`s and cases are main's text.
+  - The rebuilt `lake build mitos-gate mitos-test` logs no warning; `lake exe mitos-gate imports`:
+    0 violations; `lake exe mitos-gate workflow cache-key .` exits 0. `lake test -- --jobs 1
+    --suite Audits --suite WatchAudit --suite WorkflowCacheKey --suite WorkflowCli --suite
+    Reachability`: 5 suites, 0 failed (Audits 35, WatchAudit 22 with 127 statements,
+    WorkflowCacheKey 80, WorkflowCli 360, Reachability 32).
+    `timeout 3000 lake test -- --jobs 1`: 1062 s, one run, `mitos-test: 31 suites, 4 failed`, the
+    same four host-only failures as above (`BuiltCheck`, `Judgment`, `SandboxArgv`,
+    `SandboxProbes`).
+- Rebased onto 18ed72c3, after #1058 made `docs/process.md` a rules-only file with no suite list
+  and no paragraph on which gate files are modules. This row no longer edits `docs/process.md`:
+  the design's two items for it under 962-B (the `lake test` row naming `Audits`, the paragraph
+  listing the audits) have nothing left to change, and no rule line of main's file is wrong
+  after B. The rebase conflicted only in `docs/process.md`, resolved to main's text; no other
+  file changed, so no file is newly converted. `lake build mitos-gate mitos-test` logs no
+  warning; `lake exe mitos-gate imports`: 0 violations; `lake test -- --jobs 1 --suite Audits
+  --suite WatchAudit --suite Reachability --suite WorkflowCacheKey --suite WorkflowCli`: 5
+  suites, 0 failed (Audits 35, WatchAudit 22 with 127 statements, Reachability 32,
+  WorkflowCacheKey 80, WorkflowCli 360).
+
 ## Done when
 
 - [ ] all `checks` pass locally and in CI, per row

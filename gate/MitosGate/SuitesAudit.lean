@@ -1,19 +1,25 @@
-import Lean.Meta.Basic
-import Lean.Compiler.CSimpAttr
-import Lean.Compiler.ExternAttr
-import Lean.Compiler.ImplementedByAttr
-import Lean.Compiler.InitAttr
-import Lean.Util.CollectAxioms
-import Lean.Util.Recognizers
-import MitosGate.Base.Lookup
-import MitosGate.Base.Text
-import MitosGate.CtorIdx
-import MitosGate.DecideList
-import MitosGate.Imports
-import MitosGate.IndexMod
-import MitosGate.ShardAggregate
-import MitosGate.SuitesRecord
-import MitosGate.SuitesVerify
+module
+
+public import Lean.Meta.Basic
+public import Lean.Compiler.CSimpAttr
+public import Lean.Compiler.ExternAttr
+public import Lean.Compiler.ImplementedByAttr
+public import Lean.Compiler.InitAttr
+public import Lean.Util.CollectAxioms
+public import Lean.Util.Recognizers
+public import MitosGate.AuditRun
+public import MitosGate.AuditView
+public import MitosGate.Base.Lookup
+public import MitosGate.Base.Text
+public import MitosGate.CtorIdx
+public import MitosGate.DecideList
+public import MitosGate.Imports
+public import MitosGate.IndexMod
+public import MitosGate.ShardAggregate
+public import MitosGate.SuitesRecord
+public import MitosGate.SuitesVerify
+
+public section
 
 namespace MitosGate.SuitesAudit
 
@@ -25,11 +31,11 @@ private def standardAxioms : List Name :=
 private def auditedRoots : List Name :=
   [`MitosGate.Base.Lookup, `MitosGate.Base.Text, `MitosGate.DecideList, `MitosGate.IndexMod,
     `MitosGate.ShardAggregate, `MitosGate.SuitesRecord, `MitosGate.SuitesVerify,
-    `MitosGate.Imports]
+    `MitosGate.Imports, `MitosGate.AuditView, `MitosGate.AuditRun]
 
 private def fixtureRoots : List Name :=
   [`MitosGate.IndexMod.Fixture, `MitosGate.ShardAggregate.Fixture,
-    `MitosGate.SuitesRecord.Fixture, `MitosGate.SuitesVerify.Fixture]
+    `MitosGate.SuitesRecord.Fixture, `MitosGate.SuitesVerify.Fixture, `MitosGate.AuditRun.Fixture]
 
 private def otherCode (env : Environment) (n : Name) (c : ConstantInfo) : CoreM (List String) := do
   let total := (Compiler.isUnsafeRecName? n).map fun p =>
@@ -80,7 +86,7 @@ private def csimpReasons (env : Environment) (n : Name) : CoreM (List String × 
     r := r ++ [s!"csimp replacement {e.toDeclName} is itself replaced by csimp"]
   return (r, some e.toDeclName)
 
-def audit : CoreM Unit := do
+def audit (_ : AuditView.PrivateView) : CoreM Unit := do
   let env ← getEnv
   let inAudited (n : Name) :=
     let u := privateToUserName n
@@ -135,5 +141,3 @@ def audit : CoreM Unit := do
     pending := pending ++ c.type.getUsedConstants ++ body |>.push (Compiler.mkUnsafeRecName n)
 
 end MitosGate.SuitesAudit
-
-#eval show Lean.CoreM Unit from MitosGate.SuitesAudit.audit

@@ -1,9 +1,14 @@
+module
+
+public section
+
 /-!
 # Which CI lanes a pull request's changes can affect
 
 This file imports only `Init`, so `ci-lane.sh select` can run it with `lean --run` and no build. Its
 fixtures are `#guard`s, which the interpreter runs in milliseconds; the theorems carry the general
-claims.
+claims. It is a module whose `public section` runs to the file's end, so the `def main` that
+`ci-lane.sh` appends after the last line is public: in a module, `lean --run` finds no private `main`.
 
 `ci-lane.sh select` runs this file as the base commit has it (the blob of this file in `HEAD^1`,
 then `lean --run` under the toolchain that the base commit's `lean-toolchain` names, in a folder

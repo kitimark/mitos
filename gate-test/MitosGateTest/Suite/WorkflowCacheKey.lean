@@ -1,6 +1,10 @@
-import MitosGateTest.Suite
-import MitosGateTest.Suite.WorkflowNoCache
-import MitosGateTest.Workspace
+module
+
+public import MitosGateTest.Suite
+public import MitosGateTest.Suite.WorkflowNoCache
+public import MitosGateTest.Workspace
+
+@[expose] public section
 
 /-!
 `mitos-gate workflow cache-key` on the gate binary: the cases of the retired

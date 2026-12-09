@@ -1,12 +1,16 @@
-import MitosGate.Util
-import MitosGate.Yaml
-import MitosGate.Workflow.Placement
-import MitosGate.Workflow.Select
-import MitosGate.Workflow.Pins
-import MitosGate.Workflow.NoCache
-import MitosGate.Workflow.CiSelect
-import MitosGate.Workflow.CacheKey
-import Lean.Data.Json
+module
+
+public import MitosGate.Util
+public import MitosGate.Yaml
+public import MitosGate.Workflow.Placement
+public import MitosGate.Workflow.Select
+public import MitosGate.Workflow.Pins
+public import MitosGate.Workflow.NoCache
+public import MitosGate.Workflow.CiSelect
+public import MitosGate.Workflow.CacheKey
+public import Lean.Data.Json
+
+public section
 
 namespace MitosGate.WorkflowCli
 

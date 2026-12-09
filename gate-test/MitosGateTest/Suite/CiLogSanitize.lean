@@ -1,7 +1,11 @@
-import MitosGate.CheatsRun
-import MitosGate.Excerpt
-import MitosGateTest.Suite
-import MitosGateTest.Workspace
+module
+
+public import MitosGate.CheatsRun
+public import MitosGate.Excerpt
+public import MitosGateTest.Suite
+public import MitosGateTest.Workspace
+
+@[expose] public section
 
 /-!
 The CI log stays free of workflow commands: the gate binary that `lake test` built runs on hostile

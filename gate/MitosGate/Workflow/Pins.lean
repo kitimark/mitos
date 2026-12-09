@@ -1,9 +1,14 @@
-import MitosGate.Yaml
-import MitosGate.Workflow.AppTokenPins
-import MitosGate.Workflow.LandCommandPins
-import MitosGate.Workflow.CiPins
-import MitosGate.Workflow.ComparatorPins
-import MitosGate.Util
+module
+
+public import MitosGate.Yaml
+public import MitosGate.Workflow.AppTokenPins
+public import MitosGate.Workflow.LandCommandPins
+public import MitosGate.Workflow.CiPins
+public import MitosGate.Workflow.ComparatorPins
+public import MitosGate.Util
+import all MitosGate.Workflow.AppTokenPins
+
+public section
 
 namespace MitosGate.Workflow.Pins
 

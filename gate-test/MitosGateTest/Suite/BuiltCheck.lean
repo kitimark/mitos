@@ -1,8 +1,12 @@
-import MitosGate.Built
-import MitosGate.BuiltScan
-import MitosGate.Sandbox
-import MitosGateTest.Suite
-import MitosGateTest.Workspace
+module
+
+public import MitosGate.Built
+public import MitosGate.BuiltScan
+public import MitosGate.Sandbox
+public import MitosGateTest.Suite
+public import MitosGateTest.Workspace
+
+@[expose] public section
 
 /-!
 Gate 2's built check. The pure half gives `Built.violations` one module's facts, as the reader

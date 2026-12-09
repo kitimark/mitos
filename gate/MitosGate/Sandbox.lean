@@ -1,6 +1,12 @@
-import Lean.CoreM
-import Lean.Util.CollectAxioms
-import MitosGate.Util
+module
+
+public import Lean.CoreM
+public import Lean.Util.CollectAxioms
+public import MitosGate.AuditView
+public import MitosGate.Util
+meta import Lean.CoreM
+
+public section
 
 namespace MitosGate.Sandbox
 
@@ -310,7 +316,7 @@ def cli (args : List String) (usage : String) : IO UInt32 := do
     requireTool file.toString
 
 open Lean in
-#eval show CoreM Unit from do
+def audit (_ : AuditView.PrivateView) : CoreM Unit := do
   let standard := [``propext, ``Classical.choice, ``Quot.sound]
   let theorems := (← getEnv).constants.fold (fun acc n c =>
     if c.isTheorem && (`MitosGate.Sandbox).isPrefixOf n then acc.push n else acc) #[]

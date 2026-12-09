@@ -1,12 +1,18 @@
-import MitosGate.CheatsRun
-import MitosGate.ContentId
-import MitosGate.DecideList
-import MitosGate.IndexMod
-import MitosGate.ShardAggregate
-import MitosGate.SuitesAudit
-import MitosGate.SuitesRecord
-import MitosGate.SuitesVerify
-import MitosGate.Util
+module
+
+public import MitosGate.CheatsRun
+public import MitosGate.ContentId
+public import MitosGate.DecideList
+public import MitosGate.IndexMod
+public import MitosGate.ShardAggregate
+public import MitosGate.SuitesAudit
+public import MitosGate.SuitesRecord
+public import MitosGate.SuitesVerify
+public import MitosGate.Util
+import all MitosGate.Base.Text
+import all Init.Data.Repr
+
+public section
 
 namespace MitosGate.SuitesCli
 
@@ -24,19 +30,19 @@ structure VerifyFlags where
   dirs : List String := []
   deriving DecidableEq, Repr
 
-def parseJobSpec (spec : String) : Option JobStatus :=
+@[expose] def parseJobSpec (spec : String) : Option JobStatus :=
   match spec.toList.span (· != '=') with
   | (nameChars, '=' :: restChars) =>
     if nameChars.isEmpty then none
     else some ⟨String.ofList nameChars, Conclusion.parse (String.ofList restChars)⟩
   | _ => none
 
-private def isFlag (s : String) : Bool :=
+@[expose] def isFlag (s : String) : Bool :=
   match s.toList with
   | '-' :: _ => true
   | _ => false
 
-def parseVerifyGo (rest : List String) (a : VerifyFlags) : Except String VerifyFlags :=
+@[expose] def parseVerifyGo (rest : List String) (a : VerifyFlags) : Except String VerifyFlags :=
   match rest with
   | [] => .ok a
   | "--prefix" :: v :: more =>
@@ -66,10 +72,10 @@ def parseVerifyGo (rest : List String) (a : VerifyFlags) : Except String VerifyF
       | some bad => .error ("unknown or incomplete option " ++ bad)
       | none => .ok { a with dirs := a.dirs ++ (flag :: more) }
 
-def parseVerifyArgs (args : List String) : Except String VerifyFlags :=
+@[expose] def parseVerifyArgs (args : List String) : Except String VerifyFlags :=
   parseVerifyGo args {}
 
-private def decExcept [DecidableEq ε] [DecidableEq α] : (a b : Except ε α) → Decidable (a = b)
+def decExcept [DecidableEq ε] [DecidableEq α] : (a b : Except ε α) → Decidable (a = b)
   | .ok a, .ok b =>
     if h : a = b then isTrue (congrArg Except.ok h) else isFalse (fun he => h (Except.ok.inj he))
   | .error a, .error b =>

@@ -1,6 +1,10 @@
-import MitosGateTest.Suite
-import MitosGateTest.Suite.CheatsRunner
-import MitosGateTest.Workspace
+module
+
+public import MitosGateTest.Suite
+public import MitosGateTest.Suite.CheatsRunner
+public import MitosGateTest.Workspace
+
+@[expose] public section
 
 /-!
 The bound on the suites' own child processes: `Workspace.runProc` with `timeoutMs` kills a child

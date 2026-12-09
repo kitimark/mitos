@@ -1,11 +1,16 @@
-import Lean.CoreM
-import Lean.Util.CollectAxioms
-import MitosGate.Accept
-import MitosGate.Cheats
-import MitosGate.CheatsAggregate
-import MitosGate.CheatsFixture
-import MitosGate.CheatsShard
-import MitosGate.Util
+module
+
+public import Lean.CoreM
+public import Lean.Util.CollectAxioms
+public import MitosGate.Accept
+public import MitosGate.AuditView
+public import MitosGate.Cheats
+public import MitosGate.CheatsAggregate
+public import MitosGate.CheatsFixture
+public import MitosGate.CheatsShard
+public import MitosGate.Util
+
+@[expose] public section
 
 namespace MitosGate.CheatsRun
 
@@ -487,7 +492,7 @@ def cli (args : List String) (usage : String) : IO UInt32 := do
           return 2
 
 open Lean in
-#eval show CoreM Unit from do
+def audit (_ : AuditView.PrivateView) : CoreM Unit := do
   let standard := [``propext, ``Classical.choice, ``Quot.sound]
   -- This module imports the fixture, so it is outside that scan. Its own
   -- theorems are still checked, and an empty list fails closed.

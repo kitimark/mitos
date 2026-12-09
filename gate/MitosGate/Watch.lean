@@ -1,23 +1,28 @@
-import Lean.Meta.Basic
-import Lean.Compiler.ExternAttr
-import Lean.Compiler.ImplementedByAttr
-import Lean.Compiler.InitAttr
-import Lean.Util.Recognizers
-import MitosGate.CtorIdx
-import MitosGate.Watch.Time
-import MitosGate.Watch.Route
-import MitosGate.Watch.Voice
-import MitosGate.Watch.Observe
-import MitosGate.Watch.KeyMap
-import MitosGate.Watch.View
-import MitosGate.Watch.View.Health
-import MitosGate.Watch.Feed
-import MitosGate.Watch.Shared
-import MitosGate.Watch.Topic
-import MitosGate.Watch.Wake
-import MitosGate.Watch.Deliver.Report
-import MitosGate.Watch.Deliver.Move
-import MitosGate.Watch.Render
+module
+
+public import Lean.Meta.Basic
+public import Lean.Compiler.ExternAttr
+public import Lean.Compiler.ImplementedByAttr
+public import Lean.Compiler.InitAttr
+public import Lean.Util.Recognizers
+public import MitosGate.AuditView
+public import MitosGate.CtorIdx
+public import MitosGate.Watch.Time
+public import MitosGate.Watch.Route
+public import MitosGate.Watch.Voice
+public import MitosGate.Watch.Observe
+public import MitosGate.Watch.KeyMap
+public import MitosGate.Watch.View
+public import MitosGate.Watch.View.Health
+public import MitosGate.Watch.Feed
+public import MitosGate.Watch.Shared
+public import MitosGate.Watch.Topic
+public import MitosGate.Watch.Wake
+public import MitosGate.Watch.Deliver.Report
+public import MitosGate.Watch.Deliver.Move
+public import MitosGate.Watch.Render
+
+@[expose] public section
 
 namespace MitosGate.WatchAudit
 
@@ -49,7 +54,7 @@ def otherCode (env : Environment) (n : Name) (c : ConstantInfo) : CoreM (List St
     (if (getExternAttrData? env n).isSome then ["extern"] else []) ++
     (if (getInitFnNameFor? env n).isSome || isIOUnitInitFn env n then ["init"] else [])
 
-def auditedStatements : CoreM (Array Name) := do
+def auditedStatements (_ : AuditView.PrivateView) : CoreM (Array Name) := do
   let standard := [``propext, ``Classical.choice, ``Quot.sound]
   let inWatch (n : Name) := (`MitosGate.Watch).isPrefixOf (privateToUserName n)
   let everything := (← getEnv).constants.fold
@@ -102,5 +107,3 @@ def auditedStatements : CoreM (Array Name) := do
   return found.qsort (·.toString < ·.toString)
 
 end MitosGate.WatchAudit
-
-#eval show Lean.CoreM Unit from discard MitosGate.WatchAudit.auditedStatements

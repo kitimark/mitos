@@ -1,5 +1,9 @@
-import MitosGate.Watch
-import MitosGate.Watch.Gh
+module
+
+public import MitosGate.Watch
+public import MitosGate.Watch.Gh
+
+@[expose] public section
 
 /-! Usage:
 

@@ -1,16 +1,23 @@
-import L4YAML.Parser.Composition
-import MitosGate.Yaml.View
-import MitosGate.CtorIdx
-import Lean.CoreM
-import Lean.Util.CollectAxioms
-import Lean.Compiler.CSimpAttr
-import Lean.Compiler.ImplementedByAttr
-import Lean.Compiler.ExternAttr
-import Lean.Compiler.InlineAttrs
-import Lean.Meta.Constructions.CtorIdx
-import Lean.AuxRecursor
-import Lean.Elab.Command
-import Lean.Meta
+module
+
+public import L4YAML.Parser.Composition
+public import MitosGate.Yaml.View
+public import MitosGate.CtorIdx
+public import Lean.CoreM
+public import Lean.Util.CollectAxioms
+public import Lean.Compiler.CSimpAttr
+public import Lean.Compiler.ImplementedByAttr
+public import Lean.Compiler.ExternAttr
+public import Lean.Compiler.InlineAttrs
+public import Lean.Meta.Constructions.CtorIdx
+public import Lean.AuxRecursor
+public import Lean.Elab.Command
+public import Lean.Meta
+public import MitosGate.AuditView
+meta import L4YAML.Parser.Composition
+meta import MitosGate.Yaml.View
+
+public section
 
 namespace MitosGate.Yaml
 
@@ -399,13 +406,13 @@ private def pipelineAgrees (src : String) : Bool :=
 section
 open Lean MitosGate.CtorIdx
 
-private def safetyReasons (info : ConstantInfo) (totalCompanion : Bool) : List String := Id.run do
+def safetyReasons (info : ConstantInfo) (totalCompanion : Bool) : List String := Id.run do
   let mut r := []
   if info.isUnsafe then r := r ++ ["unsafe"]
   if info.isPartial && !totalCompanion then r := r ++ ["partial without total companion"]
   return r
 
-private def overrideReasons (env : Environment) (n : Name) : CoreM (List String) := do
+def overrideReasons (env : Environment) (n : Name) : CoreM (List String) := do
   let some info := env.find? n | return ["unknown declaration"]
   let companionName := Compiler.mkUnsafeRecName n
   let companion := env.find? companionName
@@ -424,20 +431,20 @@ private def overrideReasons (env : Environment) (n : Name) : CoreM (List String)
   if (getExternAttrData? env n).isSome then r := r ++ ["extern"]
   return r
 
-private structure CompiledAudit where
+structure CompiledAudit where
   reasons : List String
   replacement : Option Name
 
-private def statesSwap (e : Compiler.CSimp.Entry) (type : Expr) : Bool :=
+def statesSwap (e : Compiler.CSimp.Entry) (type : Expr) : Bool :=
   match type.eq? with
   | some (_, .const src us, .const dst vs) =>
     src == e.fromDeclName && dst == e.toDeclName && us == vs && us.all Level.isParam &&
       us.eraseDups.length == us.length
   | _ => false
 
-private def standardAxioms := [``propext, ``Classical.choice, ``Quot.sound]
+def standardAxioms := [``propext, ``Classical.choice, ``Quot.sound]
 
-private def proofReasons (e : Compiler.CSimp.Entry) (info : ConstantInfo)
+def proofReasons (e : Compiler.CSimp.Entry) (info : ConstantInfo)
     (axioms : Array Name) : List String := Id.run do
   let mut r := []
   unless info matches .thmInfo _ do
@@ -449,7 +456,7 @@ private def proofReasons (e : Compiler.CSimp.Entry) (info : ConstantInfo)
       r := r ++ [s!"csimp {e.thmName} uses axiom {a}"]
   return r
 
-private def compiledReasons (env : Environment) (n : Name) : CoreM CompiledAudit := do
+def compiledReasons (env : Environment) (n : Name) : CoreM CompiledAudit := do
   let mut r ← overrideReasons env n
   let csimps := (Compiler.CSimp.ext.getState env).map
   let some e := csimps.find? n | return { reasons := r, replacement := none }
@@ -462,7 +469,7 @@ private def compiledReasons (env : Environment) (n : Name) : CoreM CompiledAudit
     r := r ++ [s!"csimp replacement {e.toDeclName} is itself replaced by csimp"]
   return { reasons := r, replacement := some e.toDeclName }
 
-private def vendorCSimpSources (inVendor : Name → Bool)
+def vendorCSimpSources (inVendor : Name → Bool)
     (entries : List (Name × Compiler.CSimp.Entry)) : List Name :=
   (entries.filter fun row => inVendor row.2.thmName).map Prod.fst
 
@@ -476,14 +483,33 @@ private theorem mem_vendorCSimpSources {n : Name} :
   · rintro ⟨e, h, hv⟩
     exact ⟨n, e, h, hv, rfl⟩
 
-private def vendorDecl (modules : Array Name) (owner : Name → Option ModuleIdx) (n : Name) : Bool :=
+def vendorDecl (modules : Array Name) (owner : Name → Option ModuleIdx) (n : Name) : Bool :=
   (owner n).any fun idx => (`L4YAML).isPrefixOf modules[idx.toNat]!
 
 private theorem vendorDecl_iff {modules : Array Name} {owner : Name → Option ModuleIdx} {n : Name} :
     vendorDecl modules owner n = true ↔
       ∃ i, owner n = some i ∧ (`L4YAML).isPrefixOf modules[i.toNat]! := Option.any_eq_true _ _
 
-private def auditReach (env : Environment) (inVendor : Name → Bool)
+/-- The parser's names that the guards of `gate-test/probes/YamlGuards.lean` read. They are spelled
+only here, the seam file, so the probe names no parser declaration, and a renamed parser declaration
+breaks this file's build. -/
+structure VendorFacts where
+  root : Lean.Name
+  sampleType : Lean.Name
+  enumType : Lean.Name
+  generatedCtorIdx : Lean.Name
+  csimpSource : Lean.Name
+  csimpTarget : Lean.Name
+
+def vendorFacts : VendorFacts where
+  root := `L4YAML
+  sampleType := ``L4YAML.YamlValue
+  enumType := ``L4YAML.ScalarStyle
+  generatedCtorIdx := ``L4YAML.YamlValue.ctorIdx
+  csimpSource := ``L4YAML.Scanner.scanDoubleQuoted
+  csimpTarget := ``L4YAML.Scanner.scanDoubleQuotedFast
+
+def auditReach (env : Environment) (inVendor : Name → Bool)
     (roots : Array Name) : CoreM NameSet := do
   let sources := vendorCSimpSources inVendor (Compiler.CSimp.ext.getState env).map.toList
   let extra := NameSet.ofList sources
@@ -510,36 +536,7 @@ private def auditReach (env : Environment) (inVendor : Name → Bool)
 
 #guard standardAxioms == [``propext, ``Classical.choice, ``Quot.sound]
 
-#eval show CoreM Unit from do
-  let env ← getEnv
-  let imported := vendorDecl env.allImportedModuleNames env.getModuleIdxFor?
-  unless imported ``L4YAML.YamlValue && !imported ``Nat.add do
-    throwError "audit guard: imported module ownership"
-  let entry : Compiler.CSimp.Entry := ⟨`Foreign.source, `Foreign.target, `Unprefixed.proof⟩
-  let other : Compiler.CSimp.Entry := ⟨`Other.source, `Other.target, `L4YAML.unrelated⟩
-  let entries := [(entry.fromDeclName, entry), (other.fromDeclName, other)]
-  let owner (n : Name) : Option ModuleIdx := if n == entry.thmName then some (1 : Nat) else some (0 : Nat)
-  let sources := vendorCSimpSources (vendorDecl #[`Init, `L4YAML.Fixture] owner) entries
-  unless sources == [entry.fromDeclName] do
-    throwError "audit guard: csimp sources {sources}"
-  let type := mkApp3 (mkConst ``Eq [Level.succ .zero]) (mkConst ``Nat)
-    (mkConst entry.fromDeclName) (mkConst entry.toDeclName)
-  let c : ConstantVal := { name := entry.thmName, levelParams := [], type }
-  let value := mkRawNatLit 0
-  let d : DefinitionVal := { toConstantVal := c, value, hints := .opaque, safety := .safe }
-  let o : OpaqueVal := { toConstantVal := c, value, isUnsafe := false }
-  for info in [ConstantInfo.defnInfo d, .opaqueInfo o] do
-    unless proofReasons entry info #[] == [s!"csimp {entry.thmName} is not a theorem"] do
-      throwError "audit guard: csimp proof kind {info.name}"
-  let proof : ConstantInfo := .thmInfo { toConstantVal := c, value }
-  unless proofReasons entry proof (standardAxioms.toArray.push `Lean.ofReduceBool) ==
-      [s!"csimp {entry.thmName} uses axiom {`Lean.ofReduceBool}"] do
-    throwError "audit guard: csimp proof axioms"
-  let p := ConstantInfo.defnInfo { d with safety := .partial }
-  unless safetyReasons p false == ["partial without total companion"] && (safetyReasons p true).isEmpty do
-    throwError "audit guard: partial companion"
-
-private def rawCtorIdx (env : Environment) (ind : InductiveVal) : Except String Expr := do
+def rawCtorIdx (env : Environment) (ind : InductiveVal) : Except String Expr := do
   if ind.numParams != 0 || ind.numIndices != 0 then
     throw s!"{ind.name} is not a parameter-free fixture"
   let motive := Expr.lam `x (mkConst ind.name) (mkConst ``Nat) .default
@@ -551,14 +548,14 @@ private def rawCtorIdx (env : Environment) (ind : InductiveVal) : Except String 
     value := mkApp value (mkRawNatLit ci.cidx)
   return Expr.lam `x (mkConst ind.name) value .default
 
-private def tagReader (ind : InductiveVal) : Expr :=
+def tagReader (ind : InductiveVal) : Expr :=
   let domain := mkConst ind.name
   Expr.lam `x domain (mkApp2 (mkConst objTagNat [Level.succ .zero]) domain (.bvar 0)) .default
 
-private def litZero (ind : InductiveVal) : Expr :=
+def litZero (ind : InductiveVal) : Expr :=
   Expr.lam `x (mkConst ind.name) (mkRawNatLit 0) .default
 
-private def installCtorIdx (indName : Name) (kernel impl : Expr) : CoreM Unit := do
+def installCtorIdx (indName : Name) (kernel impl : Expr) : CoreM Unit := do
   let type := mkForall `x .default (mkConst indName) (mkConst ``Nat)
   let idx := indName.str "ctorIdx"
   let imp := idx.str "_impl"
@@ -576,7 +573,7 @@ private def installCtorIdx (indName : Name) (kernel impl : Expr) : CoreM Unit :=
   | .error e => throwError e
   modifyEnv fun env => addProtected (addProtected env idx) imp
 
-private def installRootTag : CoreM Unit := do
+def installRootTag : CoreM Unit := do
   let u : Name := `u
   let sortU := Expr.sort (Level.param u)
   let type := Expr.forallE `α sortU (Expr.forallE `x (.bvar 0) (mkConst ``Nat) .default) .implicit
@@ -612,7 +609,7 @@ private def auditExportType (env : Environment) (inVendor : Name → Bool) (n : 
             typePending := typePending ++ value.getUsedConstants
 
 open Lean in
-#eval show CoreM Unit from do
+def audit (_ : AuditView.PrivateView) : CoreM Unit := do
   let env ← getEnv
   for n in [``read, ``Doc.ofNode, ``read_size, ``read_chars, ``read_conserves, ``read_structure,
       ``read_lineWork] do
@@ -634,259 +631,5 @@ open Lean in
     catch e => pure (some (← e.toMessageData.toString))
   unless refused == some "YAML audit: exported declaration exampleExport exposes Foreign.type" do
     throwError "audit guard: exported type refusal {refused}"
-
-private unsafe def auditEvil (_ : String) : Nat := 0
-
-@[implemented_by auditEvil] private def auditHandWritten (_ : String) : Nat := 1
-
-set_option genCtorIdx false in
-private inductive AuditProbe where
-  | a
-  | b
-
-private unsafe def AuditProbe.ctorIdx._impl (_ : AuditProbe) : Nat := 0
-
-@[implemented_by AuditProbe.ctorIdx._impl] private def AuditProbe.ctorIdx : AuditProbe → Nat
-  | .a => 0
-  | .b => 1
-
-private inductive AuditOk where
-  | a
-  | b
-
-set_option genCtorIdx false in
-private inductive AuditReach where
-  | a
-  | b
-
-set_option genCtorIdx false in
-private inductive AuditBody where
-  | a
-  | b
-
-set_option genCtorIdx false in
-private inductive AuditKernel where
-  | a
-  | b
-
-section
-open Lean MitosGate.CtorIdx
-#guard implMirrors
-  (.forallE `x (mkConst ``AuditOk) (mkConst ``Nat) .default)
-  (.lam `x (mkConst ``AuditOk)
-    (mkApp2 (mkConst objTagNat [Level.succ .zero]) (mkConst ``AuditOk) (.bvar 0)) .default)
-#guard !implMirrors
-  (.forallE `x (mkConst ``AuditOk) (mkConst ``Nat) .default)
-  (.lam `x (mkConst ``AuditOk) (mkRawNatLit 0) .default)
-end
-
-open Lean Elab Command in
-private def elabAudit (s : String) : CommandElabM Unit := do
-  match Parser.runParserCategory (← getEnv) `command s with
-  | .ok stx => elabCommand stx
-  | .error e => throwError e
-
-open Lean Elab Command in
-local elab "audit_tag_lookalike" : command => do
-  unless (← getEnv).contains (.str .anonymous "getObjTagNat") do
-    return
-  elabAudit "set_option genCtorIdx false"
-  elabAudit "private inductive AuditTag where\n  | a\n  | b"
-  elabAudit "private unsafe def AuditTag.ctorIdx._impl (x : AuditTag) : Nat := getObjTagNat x"
-  elabAudit "@[implemented_by AuditTag.ctorIdx._impl] private def AuditTag.ctorIdx : AuditTag → Nat\n  | .a => 0\n  | .b => 1"
-  elabAudit "set_option genCtorIdx true"
-
-audit_tag_lookalike
-
-open Lean MitosGate.CtorIdx in
-#eval show CoreM Unit from do
-  let env ← getEnv
-  let expect (n : Name) (want : List String) : CoreM Unit := do
-    let got ← overrideReasons env n
-    unless got == want do
-      throwError "audit guard: {n} reasons {got}"
-  expect ``L4YAML.YamlValue.ctorIdx []
-  expect ``AuditOk.ctorIdx []
-  expect ``auditHandWritten [s!"implemented_by {``auditEvil}"]
-  expect ``AuditProbe.ctorIdx [s!"implemented_by {``AuditProbe.ctorIdx._impl}"]
-  let some ind := isCtorIdxCore? env ``AuditOk.ctorIdx | throwError "audit guard: AuditOk.ctorIdx"
-  let some (.defnInfo d) := env.find? ``AuditOk.ctorIdx | throwError "audit guard: AuditOk.ctorIdx"
-  let ty := stripMData d.type
-  unless kernelOk env ind ty (stripMData d.value) do
-    throwError "audit guard: generated kernel rejected"
-  unless !kernelOk env ind ty (litZero ind) do
-    throwError "audit guard: literal kernel accepted"
-  unless inPrelude env ``Nat.add do
-    throwError "audit guard: Nat.add is not Init.Prelude"
-  unless !inPrelude env ``L4YAML.ScalarStyle do
-    throwError "audit guard: L4YAML.ScalarStyle is Init.Prelude"
-  if inPrelude env objTagNat then
-    let hits := (env.constants.toList.map Prod.fst).filter fun n =>
-      (privateToUserName n).toString == "MitosGate.Yaml.AuditTag.ctorIdx"
-    match hits with
-    | [n] => expect n [s!"implemented_by {n.str "_impl"}"]
-    | other => throwError "audit guard: tag lookalike names {other}"
-    let expectNow (n : Name) (want : List String) : CoreM Unit := do
-      let got ← overrideReasons (← getEnv) n
-      unless got == want do
-        throwError "audit guard: {n} reasons {got}"
-    let forge (user : String) (badKernel badBody : Bool) : CoreM Name := do
-      let some indName := (env.constants.toList.map Prod.fst).find? fun n =>
-          (privateToUserName n).toString == user
-        | throwError "audit guard: missing {user}"
-      let some (.inductInfo info) := env.find? indName | throwError "audit guard: {user} is not inductive"
-      let table ← match rawCtorIdx env info with
-        | .ok v => pure v
-        | .error e => throwError "audit guard: {e}"
-      installCtorIdx indName (if badKernel then litZero info else table)
-        (if badBody then litZero info else tagReader info)
-      return indName.str "ctorIdx"
-    let reach ← forge "MitosGate.Yaml.AuditReach" false false
-    expectNow reach []
-    let body ← forge "MitosGate.Yaml.AuditBody" false true
-    expectNow body [s!"implemented_by {body.str "_impl"}"]
-    let kern ← forge "MitosGate.Yaml.AuditKernel" true false
-    expectNow kern [s!"implemented_by {kern.str "_impl"}"]
-  else
-    let saved ← getEnv
-    installRootTag
-    let expectNow (n : Name) (want : List String) : CoreM Unit := do
-      let got ← overrideReasons (← getEnv) n
-      unless got == want do
-        throwError "audit guard: {n} reasons {got}"
-    let some indName := (env.constants.toList.map Prod.fst).find? fun n =>
-        (privateToUserName n).toString == "MitosGate.Yaml.AuditReach"
-      | throwError "audit guard: missing AuditReach"
-    let some (.inductInfo info) := env.find? indName | throwError "audit guard: AuditReach is not inductive"
-    let table ← match rawCtorIdx env info with
-      | .ok v => pure v
-      | .error e => throwError "audit guard: {e}"
-    installCtorIdx indName table (tagReader info)
-    expectNow (indName.str "ctorIdx") [s!"implemented_by {(indName.str "ctorIdx").str "_impl"}"]
-    setEnv saved
-    if (← getEnv).contains objTagNat then
-      throwError "audit guard: root getObjTagNat was left in the environment"
-
-private def auditSlow (x : Nat) : Nat := x + 0
-
-private def auditFast (x : Nat) : Nat := x
-
-@[csimp] private theorem auditSlow_eq : @auditSlow = @auditFast := by
-  funext x
-  rfl
-
-private def auditSource (_ : String) : Nat := 1
-
-private def auditTwin (_ : String) : Nat := 1
-
-private theorem auditSource_eq_twin : @auditSource = @auditTwin := rfl
-
-private theorem auditSource_eq_handWritten : @auditSource = @auditHandWritten := rfl
-
-open Lean in
-#eval show CoreM Unit from do
-  let saved ← getEnv
-  let expect (n : Name) (want : List String) (twin : Name) : CoreM Unit := do
-    let got ← compiledReasons (← getEnv) n
-    unless got.reasons == want && got.replacement == some twin do
-      throwError
-        "audit guard: {n} csimp reasons {got.reasons} replacement {got.replacement}, want {want}"
-  let forge (src twin thm : Name) : CoreM Unit :=
-    modifyEnv (Compiler.CSimp.ext.addEntry · { fromDeclName := src, toDeclName := twin, thmName := thm })
-  let strNat := Expr.forallE `x (mkConst ``String) (mkConst ``Nat) .default
-  let one := Expr.lam `x (mkConst ``String) (mkNatLit 1) .default
-  let eqOf (lhs rhs : Expr) := mkApp3 (mkConst ``Eq [Level.succ .zero]) strNat lhs rhs
-  let swap := eqOf (mkConst ``auditSource) (mkConst ``auditTwin)
-  let def_ (n : Name) (type value : Expr) (safety : DefinitionSafety) : CoreM Unit :=
-    Lean.addDecl <| .defnDecl {
-      name := n, levelParams := [], type, value, hints := .opaque, safety }
-  let thm (n : Name) (type value : Expr) : CoreM Unit :=
-    withOptions (·.setBool `warn.sorry false) <| Lean.addDecl <| .thmDecl {
-      name := n, levelParams := [], type, value }
-  let seen ← auditReach saved (· == ``auditSlow_eq) #[]
-  unless seen.contains ``auditSlow && seen.contains ``auditFast do
-    throwError "audit guard: vendor theorem did not reach its external source and replacement"
-  let reached ← auditReach saved (· == ``auditSlow) #[``auditSlow]
-  let outside ← auditReach saved (fun _ => false) #[``auditSlow]
-  unless reached.contains ``auditFast && !outside.contains ``auditFast do
-    throwError "audit guard: reached declaration ownership"
-  expect ``auditSlow [] ``auditFast
-  expect ``L4YAML.Scanner.scanDoubleQuoted [] ``L4YAML.Scanner.scanDoubleQuotedFast
-  let entry : Compiler.CSimp.Entry := { fromDeclName := `f, toDeclName := `g, thmName := `t }
-  let u := Level.param `u
-  let v := Level.param `v
-  for (lhs, rhs, want) in [(mkConst `f [u, v], mkConst `g [u, v], true),
-      (mkConst `g, mkConst `g, false), (mkConst `f, mkConst `f, false),
-      (mkConst `f [u], mkConst `g [v], false), (mkConst `f [.zero], mkConst `g [.zero], false),
-      (mkConst `f [u, u], mkConst `g [u, u], false)] do
-    unless statesSwap entry (eqOf lhs rhs) == want do
-      throwError "audit guard: statesSwap of f to g gave {!want} for {lhs}.{lhs.constLevels!} = \
-        {rhs}.{rhs.constLevels!}"
-  forge ``auditSource ``auditTwin ``Nat.add_comm
-  expect ``auditSource [s!"csimp {``Nat.add_comm} does not state @{``auditSource} = @{``auditTwin}"]
-    ``auditTwin
-  setEnv saved
-  let unsafeEq := `MitosGate.Yaml.auditUnsafeEq
-  def_ unsafeEq swap (mkConst unsafeEq) .unsafe
-  forge ``auditSource ``auditTwin unsafeEq
-  expect ``auditSource [s!"csimp {unsafeEq} is not a theorem"] ``auditTwin
-  setEnv saved
-  let unsafeTwin := `MitosGate.Yaml.auditUnsafeTwin
-  let unsafeTwinEq := `MitosGate.Yaml.auditUnsafeTwinEq
-  def_ unsafeTwin strNat one .unsafe
-  def_ unsafeTwinEq (eqOf (mkConst ``auditSource) (mkConst unsafeTwin)) (mkConst unsafeTwinEq)
-    .unsafe
-  forge ``auditSource unsafeTwin unsafeTwinEq
-  expect ``auditSource
-    [s!"csimp {unsafeTwinEq} is not a theorem", s!"csimp replacement {unsafeTwin}: unsafe"]
-    unsafeTwin
-  setEnv saved
-  forge ``auditSource ``auditHandWritten ``auditSource_eq_handWritten
-  expect ``auditSource [s!"csimp replacement {``auditHandWritten}: implemented_by {``auditEvil}"]
-    ``auditHandWritten
-  setEnv saved
-  let sorryEq := `MitosGate.Yaml.auditSorryEq
-  let viaSorry := `MitosGate.Yaml.auditViaSorryEq
-  thm sorryEq swap (mkApp2 (mkConst ``sorryAx [Level.zero]) swap (toExpr false))
-  forge ``auditSource ``auditTwin sorryEq
-  expect ``auditSource [s!"csimp {sorryEq} uses axiom {``sorryAx}"] ``auditTwin
-  thm viaSorry swap (mkConst sorryEq)
-  forge ``auditSource ``auditTwin viaSorry
-  expect ``auditSource [s!"csimp {viaSorry} uses axiom {``sorryAx}"] ``auditTwin
-  setEnv saved
-  let missingEq := `MitosGate.Yaml.auditMissingEq
-  forge ``auditSource ``auditTwin missingEq
-  expect ``auditSource [s!"csimp theorem {missingEq} is missing"] ``auditTwin
-  setEnv saved
-  forge ``auditSource ``auditTwin ``auditSource_eq_twin
-  forge ``auditTwin ``auditSource ``auditSlow_eq
-  expect ``auditSource [s!"csimp replacement {``auditTwin} is itself replaced by csimp"] ``auditTwin
-  setEnv saved
-  let src := `L4YAML.MitosAudit.src
-  let twin := `L4YAML.MitosAudit.twin
-  let dep := `L4YAML.MitosAudit.dep
-  let walkEq := `L4YAML.MitosAudit.src_eq_twin
-  def_ dep strNat one .safe
-  setImplementedBy dep ``auditEvil
-  def_ twin strNat (.lam `x (mkConst ``String) (mkApp (mkConst dep) (.bvar 0)) .default) .safe
-  def_ src strNat one .safe
-  thm walkEq (eqOf (mkConst src) (mkConst twin))
-    (mkApp2 (mkConst ``Eq.refl [Level.succ .zero]) strNat (mkConst src))
-  forge src twin walkEq
-  expect src [] twin
-  let refused ← try
-      discard <| auditReach (← getEnv) ([src, twin, dep, walkEq].contains ·) #[src]
-      pure none
-    catch e => pure (some (← e.toMessageData.toString))
-  match refused with
-  | some msg =>
-    unless msg.startsWith "YAML audit: unsafe or overridden parser dependency" &&
-        (msg.splitOn s!"{dep}").length > 1 do
-      throwError "audit guard: the csimp walk refused with {msg}"
-  | none => throwError "audit guard: the csimp walk admitted {dep} behind {twin}"
-  setEnv saved
-  for n in [unsafeEq, unsafeTwin, unsafeTwinEq, sorryEq, viaSorry, src, twin, dep, walkEq] do
-    if (← getEnv).contains n then
-      throwError "audit guard: {n} was left in the environment"
 
 end MitosGate.Yaml

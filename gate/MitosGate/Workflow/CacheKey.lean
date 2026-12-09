@@ -1,6 +1,14 @@
-import MitosGate.Yaml
-import MitosGate.Util
-import MitosGate.Workflow.PinNode
+module
+
+public import MitosGate.Yaml
+public import MitosGate.Util
+public import MitosGate.Workflow.PinNode
+import all Init.Data.String.TakeDrop
+import all Init.Data.String.Slice
+import all Init.Data.String.Pattern.String
+import all Init.Data.String.Pattern.Basic
+
+public section
 
 namespace MitosGate.Workflow.CacheKey
 

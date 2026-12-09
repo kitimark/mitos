@@ -1,6 +1,10 @@
-import MitosGateTest.Suite
-import MitosGateTest.Workspace
-import MitosGate.Workflow.CiSelect
+module
+
+public import MitosGateTest.Suite
+public import MitosGateTest.Workspace
+public import MitosGate.Workflow.CiSelect
+
+@[expose] public section
 
 /-!
 `MitosGate.Workflow.CiSelect.cli`, the command line that `ci-lane.sh select` and `project` run with

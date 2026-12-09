@@ -1,7 +1,11 @@
-import Lean.Data.Json
-import MitosGate.LandCloses
-import MitosGate.LandCloses.Fixtures
-import MitosGate.Util
+module
+
+public import Lean.Data.Json
+public import MitosGate.LandCloses
+public import MitosGate.LandCloses.Fixtures
+public import MitosGate.Util
+
+public section
 
 open Lean (Json)
 
