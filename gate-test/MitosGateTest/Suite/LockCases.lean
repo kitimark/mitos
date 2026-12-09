@@ -55,10 +55,10 @@ theorem kindProblem_eq_none_iff {f : Fixture} {got : Option Bool} :
     kindProblem f got = none ↔ got = some f.isModule := by
   cases got <;> simp [kindProblem]
 
-/-- Each fixture with its kind problem, in the order of `fixtures`. -/
-def kindFindings : IO (List (Fixture × Option String)) := do
+/-- Each fixture of `fs` with its kind problem, in the order of `fs`. -/
+def kindFindings (fs : List Fixture := fixtures) : IO (List (Fixture × Option String)) := do
   initSearchPath (← findSysroot)
-  fixtures.mapM fun f => return (f, kindProblem f (← isModuleOf f.root))
+  fs.mapM fun f => return (f, kindProblem f (← isModuleOf f.root))
 
 /-- Every lock case that fails, as a line of text; empty when all hold. -/
 def findings : IO (List String) := do
@@ -281,6 +281,9 @@ def findings : IO (List String) := do
 def run (_ : Context) : CheckM Unit := do
   for (f, p) in ← kindFindings do
     expect s!"everyFixtureHasItsKind: {f.root} has isModule {f.isModule}" p.isNone (p.getD "")
+  for (f, p) in ← kindFindings (fixtures.map fun f => { f with isModule := !f.isModule }) do
+    expect s!"theOtherKindIsRefused: {f.root} listed with isModule {f.isModule}" p.isSome
+      "no kind problem"
   let fs ← findings
   expect "lockCasesHold" fs.isEmpty s!"{fs.length} lock case violation(s): {"; ".intercalate fs}"
 
