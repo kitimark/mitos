@@ -212,8 +212,8 @@ def formerCommandWords : List String :=
 /-- Plugin sources: what the owner's ruling of 8 Dec 2026 lets a plugin write (`instance`,
 `opaque` and any `set_option`), the attributes of `Lint.Attribute`, a name that ends in `_parser`,
 the commands of the closed list `TopCommand.forPlugin` after `… in` and in `mutual` (#461), the
-names of library commands whose words were banned before #461, a name spelled like the `stop`
-tactic, which gate 1 bans by kind (#959), and what stays rejected around them. -/
+names of library commands whose words were banned before #461, and what stays rejected around
+them. -/
 def pluginAccepted : List (String × String) :=
   [ ("instance", "import Mitos.Core\n\ninstance : Inhabited Nat := ⟨1⟩\n"),
     ("@[instance]", "import Mitos.Core\n\n@[instance] def x : Inhabited Nat := ⟨1⟩\n"),
@@ -529,7 +529,6 @@ def ruleCases : List (String × String × List Lint.Rule) :=
       [.bannedKind "Inclusion.inclusion?"]),
     ("plugin", "import Mathlib.Tactic.Hint\n\ntheorem t : True := by hint\n",
       [.bannedKind "Mathlib.Tactic.Hint.hintStx"]),
-    -- syntax whose macro expands to a banned form without writing its word (#959)
     ("plugin", "import Mitos.Core\n\ntheorem t : True := by ∎\n", [.bannedKind "tactic∎"]),
     ("plugin", "import Mitos.Core\n\ntheorem t : True := ∎\n", [.bannedKind "term∎"]),
     ("plugin", "import Mitos.Core\n\ntheorem t : 1 = 2 := by\n  stop\n    rfl\n",
