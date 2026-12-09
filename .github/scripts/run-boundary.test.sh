@@ -362,4 +362,10 @@ done
 fresh
 sed -i '1a allowNonModules = true' "$lakefile"
 reject 'B62 allowNonModules' 'the key "allowNonModules"'
+fresh
+printf 'module\n\npublic def main : IO UInt32 := return 0\n' > "$tree/run/Main.lean"
+check 0 'B63 control: a module with a public main' 'ok   run/'
+fresh
+printf 'module\n\ndef main : IO UInt32 := return 0\n' > "$tree/run/Main.lean"
+reject 'B63 a module whose main is private' 'run/.lake/build/ir/Main.c defines no _lean_main'
 echo 'run-boundary: done'

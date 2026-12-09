@@ -129,5 +129,15 @@ lake --dir run build || status=$?
 [ "$status" -eq 0 ] || fail "run/ does not build with examples/ moved aside (exit $status)"
 cmp -s "$hold/lake-manifest.json" run/lake-manifest.json \
   || fail "the build changed run/lake-manifest.json, so run/lakefile.toml requires more than the manifest lists"
+roots=$(python3 -I -c 'import sys, tomllib
+with open(sys.argv[1], "rb") as f:
+    for exe in tomllib.load(f).get("lean_exe", []):
+        print(exe["root"])' run/lakefile.toml) || fail "could not read the executable roots of run/lakefile.toml"
+for r in $roots; do
+  ir=run/.lake/build/ir/${r//.//}.c
+  [ -f "$ir" ] || fail "the build left no $ir for the root $r of a lean_exe of run/"
+  grep -Eq '^LEAN_EXPORT lean_object\* _lean_main\(' "$ir" \
+    || fail "$ir defines no _lean_main: the root $r of a lean_exe of run/ has no public main, because in a module a main without public is private, and the linker then takes another main from the toolchain's libraries, one that behaves as lean4export and exits 0"
+done
 restore
-echo "ok   run/ requires only core, and it builds with examples/ moved aside"
+echo "ok   run/ requires only core, it builds with examples/ moved aside, and each executable root has a public main"
