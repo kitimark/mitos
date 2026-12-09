@@ -28,13 +28,19 @@ name = "mitos-test"
 srcDir = "gate-test"
 root = "MitosGateTest.Main"
 supportInterpreter = true
-needs = ["mitos-gate", "LintLibraries"]
+needs = ["mitos-gate", "LintLibraries", "LockFixtures"]
 
 # The library modules that the lint cases and the cheat cases import (see the file).
 [[lean_lib]]
 name = "LintLibraries"
 srcDir = "gate-test"
 roots = ["LintLibraries"]
+
+# The lock's fixtures, which the suite `LockCases` loads (see `gate-test/MitosGateTest/Suite/LockCases.lean`).
+[[lean_lib]]
+name = "LockFixtures"
+srcDir = "gate-test"
+roots = ["LockFixtures.Plain", "LockFixtures.Meta", "LockFixtures.Module"]
 
 [[lean_lib]]
 name = "L4YAML"

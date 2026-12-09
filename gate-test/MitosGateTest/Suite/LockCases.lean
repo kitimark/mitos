@@ -1,16 +1,73 @@
-import MitosGate.Lock
-import MitosGate.LockFixture
-import MitosGate.LockFixtureMeta
-import MitosGate.LockFixtureModule
+module
+
+public import MitosGate.Lock
+public import MitosGateTest.Suite
+
+@[expose] public section
+
+/-!
+The lock's cases: which names of the fixtures of the library `LockFixtures` `MitosGate.Lock` lists
+in `statements.lock`, the declaration ranges it reads to tell them apart, and its refusal of an
+unlisted `partial` twin. `LockFixtures.Plain` and `LockFixtures.Meta` have no module header, and
+`LockFixtures.Module` is a module, so the cases cover both kinds of file. Before the cases, the
+suite checks that Lean compiled each fixture as the kind its cases are for (`kindProblem`), since
+the cases alone pass on a `Module` compiled without its header.
+
+The cases load each fixture in the driver's process with `Lock.importRoot`, as `lock` loads the
+core, from the `LEAN_PATH` that `lake test` gives the driver. `mitos-test` needs `LockFixtures`, so
+Lake builds a changed fixture before the suite runs.
+-/
+
+namespace MitosGateTest.Suite.LockCases
 
 open Lean MitosGate
 
-run_cmd do
+def plainRoot : Name := `LockFixtures.Plain
+def metaRoot : Name := `LockFixtures.Meta
+def moduleRoot : Name := `LockFixtures.Module
+
+/-- A fixture's root module, and whether its cases are for a module (`ModuleData.isModule`). -/
+structure Fixture where
+  root : Name
+  isModule : Bool
+
+def fixtures : List Fixture :=
+  [{ root := plainRoot, isModule := false }, { root := metaRoot, isModule := false },
+    { root := moduleRoot, isModule := true }]
+
+/-- Whether Lean compiled `root` as a module, as the `ModuleData` of its `.olean` on the search
+path records it, or `none` when there is no such file. Only that file is read, not its imports, so
+the driver holds no second copy of the closure that the cases import, `Lean` included. -/
+def isModuleOf (root : Name) : IO (Option Bool) := do
+  let file ← findOLean root
+  unless ← file.pathExists do return none
+  let (data, _) ← readModuleData file
+  return some data.isModule
+
+/-- The problem with fixture `f` when Lean recorded `got` for its root, or `none`. -/
+def kindProblem (f : Fixture) (got : Option Bool) : Option String :=
+  match got with
+  | none => some s!"{f.root} has no .olean on the search path"
+  | some b =>
+    if b = f.isModule then none
+    else some s!"{f.root} was compiled with isModule {b}, and its cases are for isModule {f.isModule}"
+
+theorem kindProblem_eq_none_iff {f : Fixture} {got : Option Bool} :
+    kindProblem f got = none ↔ got = some f.isModule := by
+  cases got <;> simp [kindProblem]
+
+/-- Each fixture with its kind problem, in the order of `fixtures`. -/
+def kindFindings : IO (List (Fixture × Option String)) := do
+  initSearchPath (← findSysroot)
+  fixtures.mapM fun f => return (f, kindProblem f (← isModuleOf f.root))
+
+/-- Every lock case that fails, as a line of text; empty when all hold. -/
+def findings : IO (List String) := do
   let priv (mod n : Name) : Name := mkPrivateNameCore mod n
   let errs ← IO.mkRef (#[] : Array String)
-  let fail (msg : String) : Elab.Command.CommandElabM Unit :=
+  let fail (msg : String) : IO Unit :=
     errs.modify (·.push msg)
-  let checkListed (env : Environment) (n : Name) (want : Bool) : Elab.Command.CommandElabM Unit := do
+  let checkListed (env : Environment) (n : Name) (want : Bool) : IO Unit := do
     if !env.contains n then
       fail s!"missing lock fixture {n}"
     else
@@ -18,8 +75,8 @@ run_cmd do
       if got != want then
         fail s!"nameListed {n} = {got}, expected {want}"
 
-  let core ← Lock.importRoot `MitosGate.LockFixture
-  let fx := `MitosGate.LockFixture
+  let core ← Lock.importRoot plainRoot
+  let fx := plainRoot
   let listed : List Name := [
     `MitosGate.LockFixture.match_foo,
     `MitosGate.LockFixture.proof_of_x,
@@ -173,7 +230,7 @@ run_cmd do
     | .error _ => pure ()
     | .ok _ => fail s!"expected unlisted derived partial opaque {privPart} to be refused"
 
-  let metaCore ← Lock.importRoot `MitosGate.LockFixtureMeta
+  let metaCore ← Lock.importRoot metaRoot
   let metaAx := `MitosGate.LockFixtureMeta.Foo.inj
   let metaThm := `MitosGate.LockFixtureMeta.claim
   let crossMod := `Nat.crossModSameSpan
@@ -193,8 +250,8 @@ run_cmd do
     fail s!"expected declaration ranges on Nat and {crossMod}"
   checkListed metaCore.env crossMod true
 
-  let modCore ← Lock.importRoot `MitosGate.LockFixtureModule
-  let fm := `MitosGate.LockFixtureModule
+  let modCore ← Lock.importRoot moduleRoot
+  let fm := moduleRoot
   unless (declRangeExt.find? modCore.env `MitosGate.LockFixtureModule.pubDef).isSome do
     fail "expected module-system declaration range on pubDef"
   for n in [
@@ -220,6 +277,14 @@ run_cmd do
   ] do
     checkListed modCore.env n false
 
-  let failed ← errs.get
-  unless failed.isEmpty do
-    throwError "{failed.size} lock case violation(s):\n{"\n".intercalate failed.toList}"
+  return (← errs.get).toList
+
+def run (_ : Context) : CheckM Unit := do
+  for (f, p) in ← kindFindings do
+    expect s!"everyFixtureHasItsKind: {f.root} has isModule {f.isModule}" p.isNone (p.getD "")
+  let fs ← findings
+  expect "lockCasesHold" fs.isEmpty s!"{fs.length} lock case violation(s): {"; ".intercalate fs}"
+
+def suite : Suite := { module := this_module%, run }
+
+end MitosGateTest.Suite.LockCases

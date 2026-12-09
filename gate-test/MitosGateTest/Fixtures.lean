@@ -1,7 +1,6 @@
 import MitosGate.CheatsFixture
 import MitosGate.Land.Fifo.Fixtures
 import MitosGate.LandCloses.Fixtures
-import MitosGate.LockCases
 
 /-!
 The fixture modules of `gate/`, imported so that `lake test` compiles them and so checks their
