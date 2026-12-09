@@ -221,7 +221,6 @@ rules() {
   step "Vendor checks reject changed bytes, imports and unsafe metadata" .github/scripts/vendor-provenance.test.sh
   step "Changed vendor bytes match their pinned upstream revision" .github/scripts/vendor-provenance.sh --if-changed
   step "A never-started jobless run does not fail cancel-superseded" .github/scripts/cancel-superseded.test.sh
-  step "Only main-cache.yml saves the Lean tree, on main, and every lane takes this run's tree" .github/scripts/cache-key.test.sh
   step "The Lean bump script keeps Mathlib on the candidate toolchain" .github/scripts/bump-lean.test.sh
   step "The cheat corpus is partitioned across the shard lanes" .github/scripts/cheat-shard.test.sh
   step "Lane selection and projection fail closed, prove checks what build selected, and CiSelect.lean holds no refused construct" .github/scripts/ci-select.test.sh
