@@ -1,6 +1,5 @@
 name = "mitos-score"
 defaultTargets = ["mitos-score", "Policy"]
-allowNonModules = true
 packagesDir = "../../core/.lake/packages"
 
 [[require]]

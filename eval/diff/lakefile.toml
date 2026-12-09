@@ -1,6 +1,5 @@
 name = "mitos-diff"
 defaultTargets = ["mitos-diff"]
-allowNonModules = true
 packagesDir = "../../core/.lake/packages"
 
 [leanOptions]
