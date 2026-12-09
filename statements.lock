@@ -20,6 +20,9 @@ ctor Mitos.Model.mk params=0 type=abd231053144f09ca5ebdb356cf0f46f
 ctor Mitos.ModelExamples.mk params=0 type=cb9e96831b68b32e6792bd5060ce4fb4
 ctor Mitos.RepoKey.mk params=0 type=d3ced02d0b27409061936fcf348a3da3
 ctor Mitos.Resolution.mk params=0 type=b35baa946d8fe13eebbe4ea2a4539f0d
+ctor Mitos.Run.Evidence.mk params=0 type=a72218a514c9919cbb373b94fe0ddab0
+ctor Mitos.Run.Mark.mk params=0 type=db98443e0bbc4a7cf9558ffb545b8931
+ctor Mitos.Run.Reading.mk params=0 type=138b25419b936fa182280789b132f4de
 ctor Mitos.Scope.build params=0 type=d257704b55ea31b26fd799e18be65dc5
 ctor Mitos.Scope.dev params=0 type=d257704b55ea31b26fd799e18be65dc5
 ctor Mitos.Scope.runtime params=0 type=d257704b55ea31b26fd799e18be65dc5
@@ -80,6 +83,37 @@ def Mitos.RepoKey.scope params=0 type=255c72af88eb111205cb90e282871764 value=2c2
 def Mitos.Resolution.edges params=0 type=525cc70fbd7d23f0afde4e7ff6cdb7cc value=c017222525c74f4b5aeeae1c171120b4
 def Mitos.Resolution.unresolved params=0 type=54583fcaac2e39b018957d406421575c value=863fd7280e7b1ac57f6a58997dce7032
 def Mitos.Resolver params=0 type=6ee78366d8d44bf375e68b8975cf8ee2 value=92b42ebf588698341014de03fb6c35aa
+def Mitos.Run.Admitted params=0 type=aa617be65c4f9f591f277c81c66656e5 value=5a3c4d7505e7b6b0b81a55bfb068470a
+def Mitos.Run.EveryEdgeEvidenced params=0 type=dbf1c9b2a30795181bcad05c6b41c090 value=a6f7abecd286ff4d4604a05c10682c89
+def Mitos.Run.Evidence.chain params=0 type=88e3306f08b1a9a36592fef940c9b614 value=f8328037948fc9c6ff9dea4d65df9dcf
+def Mitos.Run.Evidence.edge params=0 type=24c897cf65e9e4b6e661ff4d858625d0 value=45df782844b43dfc75b049f377c0ca82
+def Mitos.Run.Examples.chainReadings params=0 type=e69693d7a3803cb791da175a3843ac53 value=aff35a5dc2e76c0bfd9a1c1e24b58027
+def Mitos.Run.Examples.midChar params=0 type=0fbc32036a20eeeb69dca1505f998c3e value=14496660cadcc0ad4a195b6068ab2049
+def Mitos.Run.Examples.movedBind params=0 type=e02375259be89b0e9972bae24ab2e746 value=ada324d720665292fbd91a78aa3232d5
+def Mitos.Run.Examples.needFact params=0 type=e02375259be89b0e9972bae24ab2e746 value=6af974d397078734b3caf62908a50851
+def Mitos.Run.Examples.needSdk params=0 type=0fbc32036a20eeeb69dca1505f998c3e value=3578b1db0b75d474a26ce121cad5f032
+def Mitos.Run.Examples.provFact params=0 type=e02375259be89b0e9972bae24ab2e746 value=f82d183b10074124547af0cfb0f72ce1
+def Mitos.Run.Examples.provSdk params=0 type=0fbc32036a20eeeb69dca1505f998c3e value=a022b6313a7634469667a0b957eacb0a
+def Mitos.Run.Examples.readings params=0 type=e69693d7a3803cb791da175a3843ac53 value=07e0762543061f592125b9af3acf75d2
+def Mitos.Run.Mark.identKind params=0 type=9e6621b923711d47f5d961c351b155f5 value=9197454a8e8a0e967405bc480caa4b54
+def Mitos.Run.Mark.kind params=0 type=3524867083353c37d4e93d3034464314 value=ed960dfabc7a105a91d6596a53503436
+def Mitos.Run.Mark.scope params=0 type=04e1311f8650c3323e1272b6f2a81e61 value=89b2e8784bf7d1d00f84a886f99c80f5
+def Mitos.Run.Mark.span params=0 type=30e0e304f0415d790869bd90fd95a9ed value=997a7c08ba16ef6f47c3c73dfa67ee46
+def Mitos.Run.Reading.mark params=0 type=ef55ae9d42f982083fb3aed9d3ae4f70 value=e4430d87b0e1330a1327aaa66a721f59
+def Mitos.Run.Reading.origin params=0 type=cd1fafd01e6e46bdb49b52c6758fa6e6 value=d2e0d8703a2b437a4781f2fba1a194fa
+def Mitos.Run.Reading.path params=0 type=16bf31620f136c1827a613c739d1fd15 value=82b357defe376ebb2163771157ed5bec
+def Mitos.Run.Reading.repo params=0 type=16bf31620f136c1827a613c739d1fd15 value=fefef70f908c1f06216beae520358bd0
+def Mitos.Run.Reading.rev params=0 type=16bf31620f136c1827a613c739d1fd15 value=925a2e9c3cb91dfb091c112c41181a20
+def Mitos.Run.Reading.text params=0 type=16bf31620f136c1827a613c739d1fd15 value=fdc3ccc27228c0ee5b60a582cc09df1c
+def Mitos.Run.admit params=0 type=427cbeda77fa291bd794974a9d6869ea value=4f5d64af126ce62a59feae780325be7c
+def Mitos.Run.chainOf params=0 type=d1ad14c17a687ad62c7ee0f3767cb510 value=ba70a2b18d321e0ab345849ee9dfdc74
+def Mitos.Run.graph params=0 type=eef75bd8324407ccd4f3dbea87213fbe value=f435fbb890c359447b91b3f96fb3e87a
+def Mitos.Run.instDecidableEqEvidence params=0 type=4697e718f9a06920d5e32b341edc0b7a value=fb2fe9355bfb28565e1b43eb1de67a62
+def Mitos.Run.instDecidableEqMark params=0 type=74bf8fbede8925ea4b2658b53f0aa0fc value=023fed98dbba076ada47a22db58c63b4
+def Mitos.Run.instDecidableEqReading params=0 type=e7720d0fa91eb0818086c904cb76a2b9 value=2fbbb51b9c934e53da012c3e3bbd39dd
+def Mitos.Run.instReprEvidence params=0 type=9dc05a0ca73de09fb0ad8d24eef83906 value=b05b74fd7896a3ffc8c620f3901ee7be
+def Mitos.Run.instReprMark params=0 type=a0adbf0a4669862ed409bca72ccba937 value=8928c2e684575a75534b7246f1cf3469
+def Mitos.Run.instReprReading params=0 type=5243f629da18e67801b33a1b605762fc value=67f326b730dbb6e90324df96f57843f1
 def Mitos.SoundWrt params=0 type=22c259908b1784b8ef8961d3e7914c77 value=985de8717e9ef5463dd6ef9d32192391
 def Mitos.Span.after params=0 type=451df52c53a88ddfa5bd23f2c62feffd value=6b767e3c69d1a9e42a536b45dff21b1f
 def Mitos.Span.len params=0 type=e5b4dad1602a673b1c5ad97a5b6b6c85 value=a0a74e41501213767054690803284318
@@ -178,6 +212,9 @@ inductive Mitos.Model params=0 type=6ee78366d8d44bf375e68b8975cf8ee2
 inductive Mitos.ModelExamples params=0 type=6ee78366d8d44bf375e68b8975cf8ee2
 inductive Mitos.RepoKey params=0 type=6ee78366d8d44bf375e68b8975cf8ee2
 inductive Mitos.Resolution params=0 type=6ee78366d8d44bf375e68b8975cf8ee2
+inductive Mitos.Run.Evidence params=0 type=6ee78366d8d44bf375e68b8975cf8ee2
+inductive Mitos.Run.Mark params=0 type=6ee78366d8d44bf375e68b8975cf8ee2
+inductive Mitos.Run.Reading params=0 type=6ee78366d8d44bf375e68b8975cf8ee2
 inductive Mitos.Scope params=0 type=6ee78366d8d44bf375e68b8975cf8ee2
 inductive Mitos.Span params=0 type=6ee78366d8d44bf375e68b8975cf8ee2
 inductive Mitos.Status params=0 type=6ee78366d8d44bf375e68b8975cf8ee2
@@ -191,6 +228,26 @@ theorem Mitos.Model.Adequate.everything_not_sound params=0 type=50bd8f0b2dd148fe
 theorem Mitos.Model.Adequate.sound_on_golden params=0 type=8d9c4dc5a76342b33b25fd529e418a59
 theorem Mitos.Model.everything_holds_not_adequate params=0 type=502382fad0532555b48573455156cb42
 theorem Mitos.Model.nothing_holds_not_adequate params=0 type=aad447c2d445823a95b5c696f50c97ef
+theorem Mitos.Run.Examples.admit_readings params=0 type=d9e99ce03db33f3e40f831fbbc670e84
+theorem Mitos.Run.Examples.forged_chain_not_evidenced params=0 type=6c1941f6c517c860401da91f82703aa6
+theorem Mitos.Run.Examples.forged_key_not_admitted params=0 type=dbfae7da1a55589c9a6a0be094b314b5
+theorem Mitos.Run.Examples.forged_key_not_evidenced params=0 type=1660547db91e2a765a3f91e27c8a54d9
+theorem Mitos.Run.Examples.forged_repos_not_evidenced params=0 type=ba76603d192bb39d12a7c3914bc618c0
+theorem Mitos.Run.Examples.forged_through_not_evidenced params=0 type=701f820c39ae3d498f1bfda683a941c4
+theorem Mitos.Run.Examples.graph_readings params=0 type=d2519d7aa8b3686b4351854e1a86c64c
+theorem Mitos.Run.Examples.moved_fact_not_admitted params=0 type=9914cb50916674eeae34ed66aba4d0e5
+theorem Mitos.Run.Examples.moved_provision_not_evidenced params=0 type=984787fe9276401416a3b6cef05841e9
+theorem Mitos.Run.Examples.moved_requirement_not_evidenced params=0 type=8e38ef39af5b68f1d8554659e422baf3
+theorem Mitos.Run.Examples.reversed_chain_not_evidenced params=0 type=02d0813dc2b3d6594ec93be78cf39abc
+theorem Mitos.Run.admit_accounts params=0 type=d0846f2ec0ed9a2c3bc36ad8d33d798b
+theorem Mitos.Run.admit_admitted params=0 type=b846474045eb781d03a6cc956191b532
+theorem Mitos.Run.admit_wellFormed params=0 type=b63b23d0e8155bebd924a7fb06875e9e
+theorem Mitos.Run.chainOf_eq_some params=0 type=c543833abc62bf5a68da13d9d61f6d4d
+theorem Mitos.Run.eq_admit_iff params=0 type=6ce61ae1d35d08a991aebf3dded983fa
+theorem Mitos.Run.eq_graph_iff params=0 type=b77de7a8baa70ff5c065eb2abacddd67
+theorem Mitos.Run.graph_chain_facts_read params=0 type=8386a1c424e6e933fdbae1a2eb2e53b7
+theorem Mitos.Run.graph_evidenced params=0 type=180163ab54e61cd0bf017f236b71d933
+theorem Mitos.Run.graph_keeps_edges params=0 type=02ec48c8d26afc9c6e51ad387ef7a0f2
 theorem Mitos.Span.text_after params=0 type=fa2b8700d8cfd20df78021b93db2b250
 theorem Mitos.Span.text_eq_some params=0 type=102adebdf36e7a7bc74581ec0cb72ec0
 theorem Mitos.Span.text_isValid params=0 type=12329729701ec2330380adac165fc569
