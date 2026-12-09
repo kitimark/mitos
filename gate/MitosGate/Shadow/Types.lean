@@ -1,4 +1,8 @@
-import MitosGate.Speech.Syntax
+module
+
+public import MitosGate.Speech.Syntax
+
+@[expose] public section
 
 namespace MitosGate.Shadow
 

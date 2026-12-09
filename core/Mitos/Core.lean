@@ -1,4 +1,6 @@
-import Mitos.Core.Fact
-import Mitos.Core.Lines
-import Mitos.Core.Obligations
-import Mitos.Core.ModelExamples
+module
+
+public import Mitos.Core.Fact
+public import Mitos.Core.Lines
+public import Mitos.Core.Obligations
+public import Mitos.Core.ModelExamples

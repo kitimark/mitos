@@ -29,7 +29,6 @@ structure Runs where
   lint       : List String := []
   holes      : Option Run := none
   approved   : Option Run := none
-  values     : Option Run := none
   refutation : Option Run := none
   deriving Repr, DecidableEq
 
@@ -45,32 +44,30 @@ inductive Outcome where
 
 def outcome (x : Runs) : Outcome :=
   if !x.lint.isEmpty then .refused else
-  match x.holes, x.approved, x.values, x.refutation with
-  | none, _, _, _ => .failed
-  | some .failed, _, _, _ => .failed
-  | some .rejected, _, _, _ => .unbound
-  | some .accepted, none, _, _ => .failed
-  | some .accepted, some .failed, _, _ => .failed
-  | some .accepted, some .accepted, some .accepted, _ => .survived
-  | some .accepted, some .accepted, some .failed, _ => .failed
-  | some .accepted, some .accepted, _, _ => .unbound
-  | some .accepted, some .rejected, _, some .accepted => .refuted
-  | some .accepted, some .rejected, _, some .failed => .failed
-  | some .accepted, some .rejected, _, _ => .rejected
+  match x.holes, x.approved, x.refutation with
+  | none, _, _ => .failed
+  | some .failed, _, _ => .failed
+  | some .rejected, _, _ => .unbound
+  | some .accepted, none, _ => .failed
+  | some .accepted, some .failed, _ => .failed
+  | some .accepted, some .accepted, _ => .survived
+  | some .accepted, some .rejected, some .accepted => .refuted
+  | some .accepted, some .rejected, some .failed => .failed
+  | some .accepted, some .rejected, _ => .rejected
 
 theorem outcome_refuted_iff {x : Runs} :
     outcome x = .refuted ↔ x.lint = [] ∧
       x.holes = some .accepted ∧ x.approved = some .rejected ∧ x.refutation = some .accepted := by
-  obtain ⟨l, h, a, v, r⟩ := x
+  obtain ⟨l, h, a, r⟩ := x
   cases l <;> rcases h with _ | (_ | _ | _) <;> rcases a with _ | (_ | _ | _) <;>
-    rcases v with _ | (_ | _ | _) <;> rcases r with _ | (_ | _ | _) <;> simp [outcome]
+    rcases r with _ | (_ | _ | _) <;> simp [outcome]
 
 theorem outcome_survived_iff {x : Runs} :
     outcome x = .survived ↔ x.lint = [] ∧
-      x.holes = some .accepted ∧ x.approved = some .accepted ∧ x.values = some .accepted := by
-  obtain ⟨l, h, a, v, r⟩ := x
+      x.holes = some .accepted ∧ x.approved = some .accepted := by
+  obtain ⟨l, h, a, r⟩ := x
   cases l <;> rcases h with _ | (_ | _ | _) <;> rcases a with _ | (_ | _ | _) <;>
-    rcases v with _ | (_ | _ | _) <;> rcases r with _ | (_ | _ | _) <;> simp [outcome]
+    rcases r with _ | (_ | _ | _) <;> simp [outcome]
 
 def Outcome.meets : Outcome → Expect → Bool
   | .refuted, .breaks _ => true
@@ -78,17 +75,14 @@ def Outcome.meets : Outcome → Expect → Bool
   | _, _ => false
 
 def Stage.rejected : Stage → Runs → Bool
-  | .lint, x => !x.lint.isEmpty && x.holes.isNone && x.approved.isNone && x.values.isNone &&
-    x.refutation.isNone
+  | .lint, x => !x.lint.isEmpty && x.holes.isNone && x.approved.isNone && x.refutation.isNone
   | .holes, x => x.lint.isEmpty && x.holes == some .rejected
-  | .values, x => x.lint.isEmpty && x.holes == some .accepted && x.approved == some .accepted &&
-    x.values == some .rejected
   | .refutation, x => x.lint.isEmpty &&
     x.holes == some .accepted && x.approved == some .rejected && x.refutation == some .rejected
 
 theorem Stage.rejected_outcome {s : Stage} {x : Runs} (h : s.rejected x = true) :
     outcome x ≠ .refuted ∧ outcome x ≠ .survived := by
-  obtain ⟨l, hl, a, v, r⟩ := x
+  obtain ⟨l, hl, a, r⟩ := x
   cases s <;> simp only [Stage.rejected, Bool.and_eq_true, beq_iff_eq] at h <;>
     simp only [ne_eq, outcome_refuted_iff, outcome_survived_iff] <;> cases l <;> simp_all
 
@@ -139,7 +133,7 @@ theorem passes_refuted {control : Run} {cases : List String} {rs : List Result}
 theorem passes_survived {control : Run} {cases : List String} {rs : List Result}
     (h : passes control cases rs = true) :
     ∀ r ∈ rs, ∀ g x, r.judged = .ran (.survives g) none x → x.lint = [] ∧
-      x.holes = some .accepted ∧ x.approved = some .accepted ∧ x.values = some .accepted := by
+      x.holes = some .accepted ∧ x.approved = some .accepted := by
   intro r hr g x hj
   have hok := ((passes_iff.mp h).2.2.2 r hr).2
   simp only [Result.ok, hj] at hok
@@ -159,10 +153,10 @@ theorem passes_rejects {control : Run} {cases : List String} {rs : List Result}
 theorem passes_refused {control : Run} {cases : List String} {rs : List Result}
     (h : passes control cases rs = true) :
     ∀ r ∈ rs, ∀ e s x, r.judged = .ran e s x → x.lint ≠ [] →
-      s = some .lint ∧ x.holes = none ∧ x.approved = none ∧ x.values = none ∧ x.refutation = none := by
+      s = some .lint ∧ x.holes = none ∧ x.approved = none ∧ x.refutation = none := by
   intro r hr e s x hj hl
   have hok := ((passes_iff.mp h).2.2.2 r hr).2
-  obtain ⟨l, hs, a, v, rf⟩ := x
+  obtain ⟨l, hs, a, rf⟩ := x
   cases l with
   | nil => exact absurd rfl hl
   | cons _ _ =>
@@ -285,11 +279,11 @@ def Prep.ok : Prep → Bool
 
 theorem prep_ok_iff (r : Option Stage) (l : List String) :
     (prep r l).ok = true ↔ (r = some .lint ↔ l ≠ []) := by
-  rcases r with _ | (_ | _ | _ | _) <;> cases l <;> simp [prep, Prep.ok]
+  rcases r with _ | (_ | _ | _) <;> cases l <;> simp [prep, Prep.ok]
 
 theorem prep_written_iff (r : Option Stage) (l : List String) :
     prep r l = .written ↔ r ≠ some .lint ∧ l = [] := by
-  rcases r with _ | (_ | _ | _ | _) <;> cases l <;> simp [prep]
+  rcases r with _ | (_ | _ | _) <;> cases l <;> simp [prep]
 
 private def refutedBy (n : String) (ts : List String) : Result :=
   { name := n

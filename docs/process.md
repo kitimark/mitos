@@ -153,7 +153,7 @@ unless all of them pass; only the scorecard's numbers and an explained diff mism
 | `lake exe mitos-gate lock-models --workspace examples/acme --check` | `examples/acme/models.lock` pins every file under `Models/`; CI checks it at gate 0 | any change under `examples/acme/Models/` | `- ` and `+ ` lines, then `examples/acme/models.lock is out of date: it does not match the files under Models/.`; or `::error::lock-models stopped on an I/O error: …` (a model file that is not UTF-8) |
 | `git diff --no-renames --name-only -z origin/main...HEAD \| .github/scripts/ci-trust.sh spec-paths` | whether the diff touches a spec path (section 2), which needs the owner's `spec-approved` label | every PR | `required` or `ordinary`. In CI, `gate` fails with `These spec files changed without the spec-approved label:` and the paths |
 | `lake test`, or one suite with `lake test -- --suite <Name>` | the Lean suites in `gate-test/MitosGateTest/Suite/`: `Reachability` (every gate and test module is built, every suite registered, and no `gate/*-test.sh` runs `lake env lean`, `lean --run` or `lean --stdin` or `lake build`s a `MitosGate` module, because a Lean check is a suite here), `LintAllowlist` (gate 1's rules), `LintRatchet` (every ban has a cheat case or is in `eval/cheats/unguarded`), `CiLogSanitize` (no printed line forges a workflow command or a `VERDICT:` line), `CheatsRunner`, `AcceptRecord`, `Driver`, `SuitesVerify`, `YamlViewProperty` (the YAML view on 4000 trees from a fixed seed), `Judgment` (how the gate judges the comparator's output), `OutcomeKernels` (`Outcome.kernels` names every kernel the pinned Lake's comparator runs), `ModelFiles` (gate 0's reading of model files), `LockMeaning` (which edits of the core move a line of `statements.lock`; it edits and rebuilds only fresh copies of the core in scratch directories, so no suite writes the repository's `core/`, its build or `statements.lock`; about 4 minutes) `ChildTimeout` (the bound on the suites' child processes), `LockHeader` (the lock's header check), `Imports` (`mitos-gate imports` on each layer's allowed and forbidden roots, and every pinned package is a root), `LandCloses` (which issues a pull request's body closes), `CheatsShard` (the cheat corpus's shards and their aggregate), `WatchCli` (the `watch` commands), `WatchAudit` (the Watch audit on planted violations) and `SuitesVerifyGateTests` (`mitos-gate suites verify` refuses a bad `gate-tests` checkout, record or shard) | any change under `gate/` or `gate-test/` | `mitos-test: <n> suites, <m> failed`, then `mitos-test: failed: <suite file>` for each; the suite's log above names the check |
-| `lake --dir run test` | the Lean suites of `run/RunTest/Suite/`, which `run/RunTest.lean` lists: `Digest` (the SHA-256 that the record gives each suite file). With `--record-dir DIR` it writes the record that `prove` checks with `mitos-gate suites verify --prefix run-tests`. A module of `run/` cannot import the core while the core's files are not modules | any change under `run/` | `FAIL <check>` lines, then `mitos-run-test: <n> suites, <m> failed` |
+| `lake --dir run test` | the Lean suites of `run/RunTest/Suite/`, which `run/RunTest.lean` lists: `Digest` (the SHA-256 that the record gives each suite file). With `--record-dir DIR` it writes the record that `prove` checks with `mitos-gate suites verify --prefix run-tests` | any change under `run/` | `FAIL <check>` lines, then `mitos-run-test: <n> suites, <m> failed` |
 | `cd core && lake check` | the core has no `sorry` and uses only `propext`, `Quot.sound` and `Classical.choice` | any change under `core/` | Lake's `error:` lines |
 | `cd core && lake comparator --paranoid` | the implementation proves exactly the Challenge, on every kernel | any change under `core/` | `Your solution is okay!` on success; otherwise the cause, such as `Illegal axiom detected: '<name>'` or `Challenge and solution theorem statement do not match` |
 | `.github/scripts/accept-plugins.sh --lint-only`, then `--record` | gates 0–6 with `--paranoid` on every plugin in `examples/acme/Plugins/`, and each `examples/acme/accepted/*.json` is what the gate writes | a change to the gate, a plugin, a model or `core/` | `GATE <n> <name>: FAIL` and `VERDICT: REJECTED (gate <n>: <name>)`, or `::error::accept-plugins.sh: …` |
@@ -175,6 +175,23 @@ one script it runs, `.github/scripts/ci-lane.sh`, are: the script holds every co
 under `.github/scripts/` (`*.test.sh` and `gate-tests.test.py`) and the example workspace's build
 (`cd examples/acme && lake build`). `prove` fails unless every job before it succeeded, and `gate`,
 the only required check, reads `prove`.
+
+A gate file that a module imports must itself be a module, because a module cannot import a
+non-module file. The build-time audits that walk the environment (`gate/MitosGate/Watch.lean`,
+`SuitesAudit.lean`, `Yaml.lean`, `Sandbox.lean`, `CheatsRun.lean`, `CheatsFixture.lean`,
+`LandCloses/Fixtures.lean` and `LockCases.lean`), the lock fixtures `LockFixture.lean` and
+`LockFixtureMeta.lean`, and the files that import them stay non-module on purpose: as modules,
+the audits would see only what their imports export, and the fixtures keep the lock's cases on
+non-module files.
+
+`core/lakefile.toml` and `run/lakefile.toml` set `requiresModuleSystem = true`. All files of `run/`
+are modules, so its build logs no warning. Lake warns at each non-module file that imports a core
+module: in `eval/diff`, `eval/score`, `eval/mutants`, `examples/acme` and the workspaces of the
+mutants' judged runs. No package sets `allowNonModules` to hide the warning, and the schema of
+`.github/scripts/run-boundary.sh` bars it, and any value of `requiresModuleSystem` but `true`, from
+`run/lakefile.toml`.
+[Milestone 15](https://github.com/kitimark/mitos/milestone/15) tracks each other package until it
+sets `requiresModuleSystem = true` too.
 
 The nightly (`.github/workflows/nightly.yml`) adds the scorecard of every fixture with its diff
 against main's numbers (`lake --dir eval/score exe mitos-score --all eval/fixtures [<baseline>]`),

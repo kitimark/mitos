@@ -1,4 +1,8 @@
-import Mitos.Core.Spec
+module
+
+public import Mitos.Core.Spec
+
+@[expose] public section
 
 def Mitos.Impl.resolve : Mitos.Resolver := sorry
 def Mitos.Impl.impact : List Mitos.Edge → String → List String := sorry

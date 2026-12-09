@@ -1,2 +1,4 @@
-import MitosGate.Watch.Observe.Posts
-import MitosGate.Watch.Observe.Pulls
+module
+
+public import MitosGate.Watch.Observe.Posts
+public import MitosGate.Watch.Observe.Pulls

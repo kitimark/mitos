@@ -1,4 +1,8 @@
-import Mitos.Core.Obligations
+module
+
+public import Mitos.Core.Obligations
+
+@[expose] public section
 
 namespace Mitos
 

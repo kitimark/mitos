@@ -1,4 +1,8 @@
-import MitosGate.Land
+module
+
+public import MitosGate.Land
+
+@[expose] public section
 
 namespace MitosGate.Watch
 

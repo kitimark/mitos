@@ -1,4 +1,8 @@
-import Mitos.Impl.Impact
+module
+
+public import Mitos.Impl.Impact
+
+@[expose] public section
 
 namespace Mitos.Proofs
 open Mitos Mitos.Impl

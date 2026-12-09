@@ -1,5 +1,10 @@
-import Lean
-import MitosGate.Imports
+module
+
+public import Lean
+public import MitosGate.Imports
+import all Init.Prelude
+
+@[expose] public section
 
 namespace MitosGate.Lint
 open Lean
@@ -77,6 +82,7 @@ private def isText (k : SyntaxNodeKind) : Bool :=
 def deEscapeIdent (n : Name) : String :=
   n.toString (escape := false)
 
+@[no_expose]
 partial def tokensOf (fm : FileMap) (stx : Syntax) (acc : Array Token) : Array Token :=
   let push (text : String) : Array Token :=
     let pos := fm.toPosition (stx.getPos?.getD 0)
@@ -193,6 +199,7 @@ private def badComponent (c : String) : Bool :=
 /-- The toolchain's `lib/lean` and the build directory of each git package the root manifest at
 `root` pins. `LEAN_PATH` is not read, so the gate loads the same files however it is started.
 Without a manifest no package is on the path, and a file that loads one is rejected. -/
+@[no_expose]
 def librarySearchPath (root : System.FilePath) : IO SearchPath := do
   let file := root / "lake-manifest.json"
   unless ← file.pathExists do return [(← findSysroot) / "lib" / "lean"]
@@ -265,6 +272,7 @@ private def headerOf (src : String) : IO (Array Name) := do
 files by their paths relative to `core/` and the model files by their paths relative to the
 workspace. `judged` are the sources the context will check: the library modules they load, whose
 `.olean` file exists, are loaded once, here. -/
+@[no_expose]
 def Context.new (root : System.FilePath) (files : Array (String × String)) (judged : Array String) :
     IO Context := do
   let sources := files.filterMap fun (rel, txt) => (moduleOfPath rel).map (·, txt)
@@ -285,6 +293,7 @@ def Context.new (root : System.FilePath) (files : Array (String × String)) (jud
 libraries, with the parser state and the namespaces rebuilt from the entries of `mods` and the
 modules they import, in import order, by the extensions' own `addImportedFn`. That is the state
 `importModules mods` builds (`Suite.LintAllowlist` of `lake test` compares the two). -/
+@[no_expose]
 def Context.envFor (c : Context) (mods : Array Name) : IO (Except String Environment) := do
   if let some (_, e) := (← c.envs.get).find? (·.1 == mods) then return e
   let e ← match c.union with
@@ -369,6 +378,7 @@ private def scopedActive (env : Environment) (ns : Name) : Bool :=
 
 /-- The library namespace `open id` would turn on through the enclosing namespaces when the file's
 own declarations have not created a nearer `currNs.….id`, if that changes the syntax. -/
+@[no_expose]
 def shadowable (env : Environment) (currNs id : Name) : Option Name :=
   match ResolveName.resolveNamespaceUsingScope? env id currNs with
   | some n =>
@@ -423,6 +433,7 @@ private partial def scopeCommandIn (stx : Syntax) : Option Syntax :=
 
 /-- A scope command that another command holds, such as `whatsnew in open X`: gate 1 does not
 follow it. -/
+@[no_expose]
 partial def nestedScope? (cmd : Syntax) : Option Syntax :=
   if cmd.isOfKind ``Parser.Command.in then (nestedScope? cmd[0]).orElse fun _ => nestedScope? cmd[2]
   else scopeCommandIn cmd
@@ -491,6 +502,7 @@ private partial def parseOne (ictx : Parser.InputContext) (b : Branch) (decided 
 
 /-- Every reading of the file. `.error` is a header that does not parse, a library that does not
 load, a scope command gate 1 does not follow, or too many readings. -/
+@[no_expose]
 partial def readings (ictx : Parser.InputContext) (env : Environment) (st : Parser.ModuleParserState)
     (msgs : MessageLog) : IO (Except Violation (Array Reading)) := do
   let count ← IO.mkRef 1
@@ -556,6 +568,7 @@ def headerImports (header : Syntax) : Array Name :=
 
 /-- The file's header and the commands of each reading Lean's parse can be, or a violation that
 stops the check. -/
+@[no_expose]
 def parseFile (c : Context) (src : String) :
     IO (Except Violation (FileMap × Syntax × Array Reading)) := do
   let ictx := Parser.mkInputContext src "<source>"
@@ -998,11 +1011,13 @@ private def sharedRules (fm : FileMap) (header : Syntax) (cmds : Array Syntax) (
       (cmds.foldl (fun a cmd => optionNames fm cmd a) #[]) (commandHeads fm cmds) ++
     cmds.foldl (fun a cmd => syntaxRules fm what (componentRulesFor allowed) cmd a) #[]
 
+@[no_expose]
 def check (c : Context) (allowedImports : List String) (src : String) : IO (Array Violation) :=
   checkReadings c src fun fm header cmds =>
     importRules fm header allowedImports ++ sharedRules fm header cmds "plugins" [] ++
       pluginCommandRules fm cmds
 
+@[no_expose]
 def checkModel (c : Context) (allowedImports : List String) (src : String) :
     IO (Array Violation) :=
   checkReadings c src fun fm header cmds =>

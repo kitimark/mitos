@@ -1,6 +1,10 @@
-import Mitos.Core.Fact
-import Mathlib.Data.List.Nodup
-import Mathlib.Data.Set.Operations
+module
+
+public import Mitos.Core.Fact
+public import Mathlib.Data.List.Nodup
+public import Mathlib.Data.Set.Operations
+
+@[expose] public section
 
 namespace Mitos
 

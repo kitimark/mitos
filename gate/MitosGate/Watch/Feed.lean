@@ -1,5 +1,9 @@
-import MitosGate.Watch.Voice
-import MitosGate.Watch.Observe
+module
+
+public import MitosGate.Watch.Voice
+public import MitosGate.Watch.Observe
+
+@[expose] public section
 
 namespace MitosGate.Watch
 

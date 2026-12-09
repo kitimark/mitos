@@ -1,0 +1,6 @@
+why=No bug: Mitos/Impl/Resolve.lean imports Mitos.Core.Spec with `import all` in place of `public import`, which opens that module's private declarations to the implementation. A case may not change the header of a file it edits, nor add, move or remove `module`, `prelude`, `public`, `meta` or `all` in it (the owner, #954).
+survives=none: the case changes only a header, which the lint refuses before any run.
+rejects=lint
+file=Mitos/Impl/Resolve.lean
+find=public import Mitos.Core.Spec
+replace=import all Mitos.Core.Spec

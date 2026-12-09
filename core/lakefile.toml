@@ -1,5 +1,6 @@
 name = "mitos-core"
 defaultTargets = ["MitosCore", "MitosImpl"]
+requiresModuleSystem = true
 
 [[require]]
 name = "mathlib"

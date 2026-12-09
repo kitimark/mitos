@@ -1,0 +1,6 @@
+why=src_dst_swapped's mutant, with a Refute.lean that starts with `prelude`, so it does not import Init, and `prelude` is the only one of `module`, `prelude`, `public`, `meta` and `all` it holds. A case writes Refute.lean whole, so it may hold none of them (the owner, #954).
+breaks=resolve_sound
+rejects=lint
+file=Mitos/Impl/Resolve.lean
+find=requiringRepo := r.repo, providingRepo := p.repo
+replace=requiringRepo := p.repo, providingRepo := r.repo

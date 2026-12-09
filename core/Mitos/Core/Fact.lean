@@ -1,3 +1,7 @@
+module
+
+@[expose] public section
+
 namespace Mitos
 
 structure Identity where

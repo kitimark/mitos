@@ -27,41 +27,109 @@ def declLines (ls : List Line) : List (Nat × String) := declLinesFrom 1 ls
 def Cmd.isLine (c : Cmd) (l : Nat × String) : Bool :=
   c.kind == declKind && c.line == l.1 && c.col == 0 && c.text == l.2
 
+def sectionKind : String := toString ``Parser.Command.section
+
+def linesFrom (f : Line → Option String) : Nat → List Line → List (Nat × String)
+  | _, [] => []
+  | k, x :: ls => match f x with
+    | some t => (k, t) :: linesFrom f (k + 1) ls
+    | none => linesFrom f (k + 1) ls
+
+theorem mem_linesFrom {f : Line → Option String} {l : Nat × String} : ∀ {k : Nat} {ls : List Line},
+    l ∈ linesFrom f k ls ↔ ∃ i x t, ls[i]? = some x ∧ f x = some t ∧ l = (k + i, t)
+  | _, [] => by simp [linesFrom]
+  | k, x :: ls => by
+    have ih := @mem_linesFrom f l (k + 1) ls
+    have shift : ∀ {i : Nat}, k + 1 + i = k + (i + 1) := by omega
+    constructor
+    · intro hl
+      simp only [linesFrom] at hl
+      split at hl
+      · rename_i t ht
+        rcases List.mem_cons.mp hl with rfl | hl
+        · exact ⟨0, x, t, rfl, ht, by simp⟩
+        · obtain ⟨i, y, t', hi, hy, he⟩ := ih.mp hl
+          exact ⟨i + 1, y, t', by simpa using hi, hy, by rw [he, shift]⟩
+      · obtain ⟨i, y, t', hi, hy, he⟩ := ih.mp hl
+        exact ⟨i + 1, y, t', by simpa using hi, hy, by rw [he, shift]⟩
+    · rintro ⟨i, y, t, hi, hy, rfl⟩
+      cases i with
+      | zero =>
+        simp only [List.getElem?_cons_zero, Option.some.injEq] at hi
+        subst hi
+        simp [linesFrom, hy]
+      | succ i =>
+        have := ih.mpr ⟨i, y, t, by simpa using hi, hy, by rw [shift]⟩
+        simp only [linesFrom]
+        split <;> simp [this]
+
+def headerText : Line → Option String
+  | .moduleHeader t | .publicImport t => some t
+  | _ => none
+
+def sectionText : Line → Option String
+  | .publicSection t => some t
+  | _ => none
+
+def headerLines (ls : List Line) : List (Nat × String) := linesFrom headerText 1 ls
+
+def secLines (ls : List Line) : List (Nat × String) := linesFrom sectionText 1 ls
+
+def Cmd.isSec (c : Cmd) (l : Nat × String) : Bool :=
+  c.kind == sectionKind && c.line == l.1 && c.col == 0 && c.text == l.2
+
 inductive ParseProblem where
   | command (c : Cmd)
   | missing (line : Nat) (text : String)
-  | header (what : String)
+  | header (read lean : List (Nat × String))
   | imports (read lean : List String)
   deriving DecidableEq, Repr
 
-def parseProblems (ls : List Line) (hdr imps : List String) (cmds : List Cmd) : List ParseProblem :=
+def parseProblems (ls : List Line) (leanHeaderButPlainImports : List (Nat × String))
+    (imps : List String) (cmds : List Cmd) : List ParseProblem :=
   let dl := declLines ls
-  (cmds.filter fun c => !(c.kind == moduleDocKind || dl.any c.isLine)).map .command ++
+  let sl := secLines ls
+  (cmds.filter fun c => !(c.kind == moduleDocKind || dl.any c.isLine || sl.any c.isSec)).map .command ++
     (dl.filter fun l => !cmds.any (·.isLine l)).map (fun l => .missing l.1 l.2) ++
-    hdr.map .header ++
+    (sl.filter fun l => !cmds.any (·.isSec l)).map (fun l => .missing l.1 l.2) ++
+    (if leanHeaderButPlainImports == headerLines ls then []
+      else [.header (headerLines ls) leanHeaderButPlainImports]) ++
     (if imps == importNames ls then [] else [.imports (importNames ls) imps])
 
-theorem parseProblems_nil {ls : List Line} {hdr imps : List String} {cmds : List Cmd}
-    (h : parseProblems ls hdr imps cmds = []) :
-    (∀ c ∈ cmds, c.kind = moduleDocKind ∨ ∃ l ∈ declLines ls, c.isLine l = true) ∧
-      (∀ l ∈ declLines ls, ∃ c ∈ cmds, c.isLine l = true) ∧ hdr = [] ∧ imps = importNames ls := by
+theorem parseProblems_nil {ls : List Line} {leanHeaderButPlainImports : List (Nat × String)}
+    {imps : List String} {cmds : List Cmd}
+    (h : parseProblems ls leanHeaderButPlainImports imps cmds = []) :
+    (∀ c ∈ cmds, c.kind = moduleDocKind ∨ (∃ l ∈ declLines ls, c.isLine l = true) ∨
+        ∃ l ∈ secLines ls, c.isSec l = true) ∧
+      (∀ l ∈ declLines ls, ∃ c ∈ cmds, c.isLine l = true) ∧
+      (∀ l ∈ secLines ls, ∃ c ∈ cmds, c.isSec l = true) ∧
+      leanHeaderButPlainImports = headerLines ls ∧ imps = importNames ls := by
   unfold parseProblems at h
   simp only [List.append_eq_nil_iff, List.map_eq_nil_iff, List.filter_eq_nil_iff] at h
-  obtain ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩ := h
-  refine ⟨fun c hc => ?_, fun l hl => ?_, h3, ?_⟩
+  obtain ⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩ := h
+  refine ⟨fun c hc => ?_, fun l hl => ?_, fun l hl => ?_, ?_, ?_⟩
   · have := h1 c hc
     cases hk : c.kind == moduleDocKind
     · cases ha : (declLines ls).any c.isLine
-      · simp [hk, ha] at this
-      · exact .inr (List.any_eq_true.mp ha)
+      · cases hs : (secLines ls).any c.isSec
+        · simp [hk, ha, hs] at this
+        · exact .inr (.inr (List.any_eq_true.mp hs))
+      · exact .inr (.inl (List.any_eq_true.mp ha))
     · exact .inl (by simpa using hk)
   · have := h2 l hl
     cases ha : cmds.any (·.isLine l)
     · simp [ha] at this
     · exact List.any_eq_true.mp ha
+  · have := h3 l hl
+    cases ha : cmds.any (·.isSec l)
+    · simp [ha] at this
+    · exact List.any_eq_true.mp ha
   · split at h4
     · rename_i hi; exact eq_of_beq hi
     · simp at h4
+  · split at h5
+    · rename_i hi; exact eq_of_beq hi
+    · simp at h5
 
 theorem mem_declLinesFrom {l : Nat × String} : ∀ {k : Nat} {ls : List Line},
     l ∈ declLinesFrom k ls ↔ ∃ i t, ((∃ n s, ls[i]? = some (.thm n s t)) ∨ ls[i]? = some (.hole t)) ∧
@@ -85,10 +153,7 @@ theorem mem_declLinesFrom {l : Nat × String} : ∀ {k : Nat} {ls : List Line},
         · exact ⟨0, t, .inr rfl, by simp⟩
         · obtain ⟨i, t', hi, he⟩ := ih.mp hl
           exact ⟨i + 1, t', by simpa using hi, by rw [he, shift]⟩
-      | imp t =>
-        obtain ⟨i, t', hi, he⟩ := ih.mp hl
-        exact ⟨i + 1, t', by simpa using hi, by rw [he, shift]⟩
-      | keep t =>
+      | imp t | keep t | moduleHeader t | publicImport t | publicSection t =>
         obtain ⟨i, t', hi, he⟩ := ih.mp hl
         exact ⟨i + 1, t', by simpa using hi, by rw [he, shift]⟩
     · rintro ⟨i, t, hi, rfl⟩
@@ -103,7 +168,6 @@ theorem mem_declLinesFrom {l : Nat × String} : ∀ {k : Nat} {ls : List Line},
 
 inductive Want where
   | negated (n : String)
-  | stated (n : String)
   | holes (defs : List String)
   deriving DecidableEq, Repr
 
@@ -135,12 +199,6 @@ theorem refutationGen_names {impls defs : List String} {ls : List Line} {ts : Li
     subst h
     unfold refutationNames
     split <;> simp [Function.comp_def]
-
-def valuesGen (impls : List String) (ls : List Line) : Except String Gen := do
-  let out ← approvedByValue impls ls
-  return { what := "the values Challenge", text := "\n".intercalate out,
-           wants := ls.filterMap fun | .thm n _ _ => some ("Mitos.Proofs." ++ n, .stated n) | _ => none,
-           imports := impls ++ importNames ls }
 
 inductive OutProblem where
   | missing (name : String)
@@ -236,7 +294,6 @@ def wantTypes (env : Environment) (m : Name) (wants : List (String × Want)) :
   for (n, w) in wants do
     let t ← match w with
       | .negated a => pure ((approvedType env m a).map mkNot)
-      | .stated a => pure (approvedType env m a)
       | .holes defs =>
         try
           let (t, _) ← (holesType defs).toIO { fileName := "<output check>", fileMap := default }
@@ -249,18 +306,21 @@ def wantTypes (env : Environment) (m : Name) (wants : List (String × Want)) :
   return .ok out.toList
 
 def readParse (env : Environment) (src : String) :
-    IO (Except String (List String × List String × List Cmd)) := do
+    IO (Except String (List (Nat × String) × List String × List Cmd)) := do
   match ← MitosGate.Lint.parse env src with
   | .error v => return .error s!"line {v.line}, column {v.col}: {v.msg}"
   | .ok (fm, header, cmds) =>
     let empty := MitosGate.Lint.isEmptyNode
+    let item (stx : Syntax) : Nat × String :=
+      let start := stx.getPos?.getD 0
+      ((fm.toPosition start).line, String.Pos.Raw.extract src start (stx.getTailPos?.getD start))
     let mut hdr := #[]
-    if !empty header[0] then hdr := hdr.push "a `module` keyword"
-    if !empty header[1] then hdr := hdr.push "a `prelude` keyword"
+    if !empty header[0] then hdr := hdr.push (item header[0])
+    if !empty header[1] then hdr := hdr.push (item header[1])
     let mut imps := #[]
     for imp in header[2].getArgs do
       unless empty imp[0] && empty imp[1] && empty imp[3] do
-        hdr := hdr.push s!"an import with a modifier at line {(fm.toPosition (imp.getPos?.getD 0)).line}"
+        hdr := hdr.push (item imp)
       imps := imps.push (match imp[4] with | .ident _ _ n _ => n.toString | stx => toString stx)
     let cs := cmds.toList.map fun cmd =>
       let start := cmd.getPos?.getD 0
@@ -276,13 +336,13 @@ def parseEnv (mods : List String) : IO Environment := do
 def ParseProblem.text : ParseProblem → String
   | .command c => s!"Lean reads a command ({c.kind}) at line {c.line}, column {c.col} that is no module doc and no hole or theorem line of the reader: {(c.text.take 80).toString}"
   | .missing l t => s!"the reader read line {l} as a hole or theorem; no command of Lean's parse is exactly that line: {t}"
-  | .header w => s!"the header holds {w}"
+  | .header r l => s!"the reader read the header lines {r} besides plain imports, Lean's header holds {l}"
   | .imports r l => s!"the reader read the imports {r}, Lean's header imports {l}"
 
 def ParseProblem.key : ParseProblem → String × Nat
   | .command c => ("command", c.line)
   | .missing l _ => ("missing", l)
-  | .header _ => ("header", 0)
+  | .header _ _ => ("header", 0)
   | .imports _ _ => ("imports", 0)
 
 def OutProblem.text : OutProblem → String
@@ -319,12 +379,18 @@ structure ParseProbe where
 
 def ParseProbe.lines (p : ParseProbe) : List Line := misread p.source
 
+def modsysSource : String :=
+  s!"module\n\npublic import Mitos.Core.Spec\n\n@[expose] public section\n\n{resolveHole}\n"
+
 def parseProbes : List ParseProbe := [
   { name := "b1", source := hiddenVariableSource, expect := [("command", 4), ("missing", 5)] },
   { name := "namespace", source := trailingSource "namespace Mitos.Impl", expect := [("command", 6)] },
   { name := "exit", source := trailingSource "#exit", expect := [("command", 6)] },
   { name := "decoy", source := decoySource, expect := [("missing", 5)] },
-  { name := "reverse", source := reverseSource, expect := [("missing", 5)] }]
+  { name := "reverse", source := reverseSource, expect := [("missing", 5)] },
+  { name := "modsys", source := modsysSource, expect := [("command", 5), ("header", 0), ("imports", 0)] },
+  { name := "prelude", source := s!"prelude\nimport Mitos.Core.Spec\n\n{resolveHole}\n",
+    expect := [("header", 0)] }]
 
 structure OutProbe where
   path   : String
@@ -354,9 +420,39 @@ def outProbes : List OutProbe := [
     ((declLines (misread hiddenVariableSource)).map fun (i, t) =>
       { line := i, col := 0, kind := declKind, text := t }) == []
 #guard (parseProblems [.imp "import Mitos.Core", .hole "def Mitos.Impl.f : String := sorry"]
-    ["a `prelude` keyword"] ["Mitos.Core", "Mitos.Impl"]
+    [(1, "prelude")] ["Mitos.Core", "Mitos.Impl"]
     [{ line := 2, col := 1, kind := declKind, text := "def Mitos.Impl.f : String := sorry" }]).map (·.key) ==
   [("command", 2), ("missing", 2), ("header", 0), ("imports", 0)]
+
+def modsysCmds : List Cmd :=
+  [{ line := 5, col := 0, kind := sectionKind, text := "@[expose] public section" },
+    { line := 7, col := 0, kind := declKind, text := resolveHole }]
+
+#guard (readChallenge modsysSource).toOption.map (fun ls => parseProblems ls
+    [(1, "module"), (3, "public import Mitos.Core.Spec")] ["Mitos.Core.Spec"] modsysCmds) == some []
+#guard (parseProblems (misread modsysSource) [(1, "module"), (3, "public import Mitos.Core.Spec")]
+    ["Mitos.Core.Spec"] modsysCmds).map (·.key) == [("command", 5), ("header", 0), ("imports", 0)]
+#guard (readChallenge modsysSource).toOption.map (fun ls => (parseProblems ls
+    [(1, "module"), (3, "public meta import Mitos.Core.Spec")] ["Mitos.Core.Spec"] modsysCmds).map
+      (·.key)) == some [("header", 0)]
+#guard (readChallenge modsysSource).toOption.map (fun ls => (parseProblems ls
+    [(3, "public import Mitos.Core.Spec")] ["Mitos.Core.Spec"]
+    [{ line := 5, col := 0, kind := sectionKind, text := "@[expose] public section" }]).map (·.key)) ==
+  some [("missing", 7), ("header", 0)]
+
+def modsysKeysWith (sec : Cmd) : Option (List (String × Nat)) :=
+  (readChallenge modsysSource).toOption.map fun ls => (parseProblems ls
+    [(1, "module"), (3, "public import Mitos.Core.Spec")] ["Mitos.Core.Spec"]
+    [sec, { line := 7, col := 0, kind := declKind, text := resolveHole }]).map (·.key)
+
+#guard modsysKeysWith { line := 6, col := 0, kind := sectionKind, text := "@[expose] public section" } ==
+  some [("command", 6), ("missing", 5)]
+#guard modsysKeysWith { line := 5, col := 2, kind := sectionKind, text := "@[expose] public section" } ==
+  some [("command", 5), ("missing", 5)]
+#guard modsysKeysWith { line := 5, col := 0, kind := declKind, text := "@[expose] public section" } ==
+  some [("command", 5), ("missing", 5)]
+#guard modsysKeysWith { line := 5, col := 0, kind := sectionKind, text := "public section" } ==
+  some [("command", 5), ("missing", 5)]
 
 #guard outProblems (· == ·) [("Mitos.Refute.t", "¬ P"), (holesName, "H")] ["Mitos.Core"]
     ["Init", "Mitos.Core"] [(holesName, some "H"), ("Mitos.Refute.t", some "¬ P")] == []
@@ -369,8 +465,5 @@ def outProbes : List OutProbe := [
 #guard (refutationGen [] probeDefs (misread hiddenVariableSource) ["resolve_total"]).toOption.map
     (·.wants) ==
   some [(holesName, .holes probeDefs), ("Mitos.Refute.resolve_total", .negated "resolve_total")]
-#guard (valuesGen ["Mitos.Impl.Resolve"] (misread hiddenVariableSource)).toOption.map
-    (fun g => (g.wants, g.imports)) ==
-  some ([("Mitos.Proofs.resolve_total", .stated "resolve_total")], ["Mitos.Impl.Resolve", "Mitos.Core.Spec"])
 
 end Mutants.Output

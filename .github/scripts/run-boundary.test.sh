@@ -342,4 +342,24 @@ reject 'B58 testDriver names a library of run/' 'testDriver = "\u00abExtra\u00bb
 fresh
 sed -i '1a testDriver = "«mitos-run»"\ntestDriverArgs = ["--record-dir", "/tmp"]' "$lakefile"
 reject 'B59 test driver arguments' 'the key "testDriverArgs"'
+fresh
+sed -i '1a requiresModuleSystem = true' "$lakefile"
+check 0 'B60 control: requiresModuleSystem = true' 'ok   run/'
+for value in false 1 '"true"'; do
+  fresh
+  sed -i "1a requiresModuleSystem = $value" "$lakefile"
+  reject "B60 requiresModuleSystem = $value" "requiresModuleSystem = $value, and only true is allowed"
+done
+for kind in lean_lib lean_exe; do
+  fresh
+  case $kind in
+    lean_lib) add_lib Extra; set_defaults '["mitos-run", "Extra"]' ;;
+    lean_exe) printf '\n[[lean_exe]]\nname = "more"\nroot = "More"\n' >> "$lakefile"; set_defaults '["mitos-run", "more"]' ;;
+  esac
+  echo 'requiresModuleSystem = true' >> "$lakefile"
+  reject "B61 requiresModuleSystem inside a $kind" 'the key "requiresModuleSystem" in the'
+done
+fresh
+sed -i '1a allowNonModules = true' "$lakefile"
+reject 'B62 allowNonModules' 'the key "allowNonModules"'
 echo 'run-boundary: done'

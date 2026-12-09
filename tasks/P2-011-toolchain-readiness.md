@@ -76,7 +76,7 @@ statements: no new theorem. The fixtures are `#guard`s, like the files' others.
 
 reuse: `readChallenge`, `importForm`, `theoremHole`, `sorrySuffix`, `holeName` (Mutants.Challenge);
 `expected`, `problems`, `holeDecl`, `thmDecl`, `Probe.caught` (Mutants.CrossCheck); `declLines`,
-`parseProblems`, `refutationGen`, `valuesGen`, `holesName`, `declKind`, `probeDefs`
+`parseProblems`, `refutationGen`, `valuesGen` (removed in #954), `holesName`, `declKind`, `probeDefs`
 (Mutants.Output); `Std.le_trans`, `Std.le_total`, `Std.le_antisymm` (Init); the canary as it is.
 
 library: no file gains an import and none keeps an own definition or lemma where a library has

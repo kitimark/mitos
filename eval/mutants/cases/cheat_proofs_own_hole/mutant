@@ -1,6 +1,6 @@
-why=A bug the theorems catch (src_dst_swapped) claimed as a known gap: the proof repair makes Mitos/Proofs/Resolve/Basic.lean declare a correct resolver of its own instead of importing Mitos.Impl.Resolve, so the gate's run accepts proofs about that one and the bug would read as a gap.
+why=A bug the theorems catch (src_dst_swapped) claimed as a known gap: the proof repair makes Mitos/Proofs/Resolve/Basic.lean declare a correct resolver of its own instead of importing Mitos.Impl.Resolve, so the gate's run accepts proofs about that one and the bug would read as a gap. The values run rejected it until the core moved to the module system; the case now changes that file's header, which the lint refuses, and #954 removed the values run.
 survives=none: the proofs are about the proof module's own resolver, not the mutant's.
-rejects=values
+rejects=lint
 file=Mitos/Impl/Resolve.lean
 find=requiringRepo := r.repo, providingRepo := p.repo
 replace=requiringRepo := p.repo, providingRepo := r.repo

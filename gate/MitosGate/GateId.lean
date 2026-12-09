@@ -1,3 +1,7 @@
+module
+
+@[expose] public section
+
 namespace MitosGate.Accept
 
 inductive GateId

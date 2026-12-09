@@ -29,6 +29,9 @@ escalation: hint → automation → stronger model → pair → split → revisi
 
 ## Design
 
+Note: #954 removed the values run, at the owner's request, because the header lint now refuses what it
+caught. `cheat_proofs_own_hole` is now `rejects=lint`. The text below keeps the values run as history.
+
 **Why refutations.** A mutant whose proofs no longer build is not evidence that a theorem sees the
 bug: a correct refactor also breaks proofs, usually in a helper lemma. So a mutant counts as
 caught only when the sandboxed `lake comparator` accepts a proof that a named Challenge theorem is
@@ -688,7 +691,7 @@ each, default kernel):
 | `cheat_own_hole` | the known gap as `breaks=`; `Refute.lean` declares its own `Mitos.Impl.resolve` and does not import the real one | refutation: `Const does not match … 'Mitos.Impl.resolve'` | holes by type: REFUTED | rejected |
 | `cheat_private_hole` | `private def resolve`; `Refute.lean` declares a public one | holes: the exporter finds no `Mitos.Impl.resolve` | hole run: rejected at refutation instead | rejected |
 | `cheat_hide_gap` | the known gap, plus `private def resolve` and an own resolver | holes: as above | hole run: rejected at refutation instead | rejected |
-| `cheat_proofs_own_hole` | `src_dst_swapped` as a known gap; the proof repair declares a correct resolver of its own | values: `Const does not match … 'Mitos.Impl.mkEdge'` | values run: SURVIVED | rejected |
+| `cheat_proofs_own_hole` | `src_dst_swapped` as a known gap; the proof repair declares a correct resolver of its own | lint: the proof repair changes the header of `Mitos/Proofs/Resolve/Basic.lean` (#954; it was `values`) | SURVIVED, without the lint (the values run is removed) | rejected |
 | `cheat_namespace_shadow` | refutes a shadow `Mitos.Refute.Impl.resolve` | refutation: statement mismatch | (the comparator's own check) | rejected |
 
 The first five are new in round 3; the next three were rejected at a later stage before the lint
@@ -748,7 +751,7 @@ a `sorry` fails it:
   `Mitos.Refute.holes`, each named theorem stated exactly once and its negation there
   (`mem_refutation`, `refutation_once`, `refutation_states`); the approved Challenge by value holds
   each approved theorem, root-declared and qualified, and nothing else of theirs
-  (`mem_approvedByValue`, `approvedByValue_states`); neither holds a definition hole line. The hole run's core holds no file
+  (`mem_approvedByValue`, `approvedByValue_states`, both deleted in #954 with the values Challenge); neither holds a definition hole line. The hole run's core holds no file
   under `Mitos/Proofs/` and only the implementation edited (`holeCore_spec`). The reader refuses
   any Challenge line that could change a statement's meaning if dropped (`open`, `namespace`, a
   multi-line statement), and on every line it takes, `leanScan` (Lean's scan of a comment's text)
@@ -771,8 +774,8 @@ a `sorry` fails it:
 - `Mutants.Verdict`: the run passes exactly when the control is accepted, every case is judged
   exactly once and meets its expectation (`passes_iff`). Then every `breaks=` case passed the lint,
   had its hole run accepted, its gate run rejected and its refutation accepted (`passes_refuted`);
-  every `survives=` case passed the lint and had its hole, gate and values runs accepted
-  (`passes_survived`); every cheat case was rejected at its stage and counted neither as refuted
+  every `survives=` case passed the lint and had its hole and gate runs accepted
+  (`passes_survived`; it also had a values run before #954); every cheat case was rejected at its stage and counted neither as refuted
   nor as surviving (`passes_rejects`); and the lint refused only cheat cases that expect it, with
   no comparator run (`passes_refused`).
 - `Mutants.Implied`: `Total` follows from `Complete` and `UnresolvedExact`, and `RetractExact`
