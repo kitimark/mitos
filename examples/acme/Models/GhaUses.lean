@@ -12,8 +12,9 @@ tracks the keys that enclose each line by their indentation.
 What it reads is a `uses` key whose enclosing keys are `jobs`, a job id, and for a step also
 `steps` and its list item, with a value that is a plain scalar or a quoted scalar with no escape
 on one line. What it leaves unread is each form that a line cannot show: a flow collection, an
-alias, an anchor or a tag in front of the value, a block scalar, a scalar that goes over more
-lines, a double-quoted escape and a single-quoted `''`.
+alias, an anchor or a tag in front of the value, a block scalar, a double-quoted escape and a
+single-quoted `''`. A plain scalar that goes over more lines is read as its first line, which
+differs from the oracle's value, so the model is wrong on it (#985).
 -/
 
 namespace Models.GhaUses

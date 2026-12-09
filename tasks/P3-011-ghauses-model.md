@@ -2,7 +2,7 @@
 
 phase: 3
 goal: `Models.GhaUses.model` states which `uses:` values of a GitHub Actions workflow are `requires` facts of the identity `gha-uses`, over `Mitos.lines`; `reads` names `.github/workflows/*.yml` and `*.yaml`; its golden files, adequacy module and corpus are pinned in `models.lock`.
-statement: none in statements.lock (no core change). Model theorems: `Models.GhaUses.reads_*` (11, `decide`), `facts_anchored`, `holds_anchored`, `reads_iff`, `model.adequate`.
+statement: none in statements.lock (no core change). Model theorems: `Models.GhaUses.reads_*` and `not_reads_*` (11, `decide`), `facts_anchored`, `holds_anchored`, `reads_iff`, `model.adequate`.
 touches: examples/acme/Models/GhaUses.lean (new), examples/acme/Models/GhaUses/ (new: Examples.lean, Adequacy.lean, Corpus/), examples/acme/models.lock, tasks/P3-011-ghauses-model.md, ops/runs/<UTC date>/P3-011-pr-owner-<attempt>.json
 must_not_touch: statements.lock, core/, gate/, eval/, .github/, plan/, docs/, examples/acme/Plugins/, examples/acme/accepted/, the other models
 checks: build (`lake build` in examples/acme), models lock (`lake exe mitos-gate lock-models --workspace examples/acme --check`), imports, oracle check (`eval/oracle/refresh.sh --check`), run-log check
@@ -60,16 +60,16 @@ fixtures: the 16 golden files and the 28 corpus cases.
 threat_model: none. A model is not a check. Its `Holds` is spec that the owner reads, and gate 6
 and gate 7 judge a plugin against it. What it leaves out is listed in #985 and in the module doc
 of `Models/GhaUses.lean`: a flow collection, an alias, an anchor or a tag in front of the value,
-a block scalar, a scalar over more lines, a double-quoted escape and a single-quoted `''`.
+a block scalar, a double-quoted escape and a single-quoted `''`. A plain scalar over more lines is read as its first line, which is wrong against the oracle.
 
 cut_line: this task ships the model and its corpus. The plugin and its record are P3-014.
 
-deferrals: the four unread YAML forms go to #985.
+deferrals: the unread YAML forms and the multi-line plain scalar go to #985.
 
 owner_decisions: none.
 
 ## Done when
-- [ ] all `checks` pass locally
-- [ ] no `sorry`, no new axioms
-- [ ] each in-scope function of `threat_model` has its characterizing theorem, proved
-- [ ] run-log record written (ops/runs/)
+- [x] all `checks` pass locally
+- [x] no `sorry`, no new axioms
+- [x] each in-scope function of `threat_model` has its characterizing theorem, proved
+- [x] run-log record written (ops/runs/)
