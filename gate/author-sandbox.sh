@@ -4,7 +4,7 @@ set -euo pipefail
 fail() { printf 'author-sandbox.sh: %s\n' "$1" >&2; exit 2; }
 usage='usage: gate/author-sandbox.sh [--scratch <dir>] accept --workspace <dir> [accept options...]'
 (( EUID != 0 )) || fail 'run it as a normal user, not root'
-cd -- "$(dirname -- "$0")/.."
+CDPATH='' cd -P -- "$(dirname -- "$0")/.."
 IFS= read -r -d '' repo < <(realpath -ze -- .)
 
 scratch=

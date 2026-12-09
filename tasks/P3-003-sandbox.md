@@ -1,9 +1,11 @@
 # tasks/P3-003-sandbox.md
 
-The goal, fixtures and probe table below specify the full issue. The current implementation
-provides the policy configuration and harmless refusal fixtures. The [implementation record](#defensive-configuration-implementation)
-lists the local results. The specialized enforcement fixtures still need implementation and
-independent execution under #664; the CI smoke suite alone cannot complete the issue.
+The goal, fixtures and probe table below specify the full issue. The policies, the author wrapper
+and the configuration and refusal fixtures came first (#795, the [implementation record](#defensive-configuration-implementation)).
+Part 2 of `gate/sandbox-test.sh` then added the enforcement probes of the table with their 25
+removal variants, the Lean probe builds and the end-to-end accept (the [enforcement probes](#enforcement-probes),
+#664). The CI run of that part is what completes the issue: its `note`, `skip` and peak lines go
+into that section.
 
 phase: 3
 goal: `mitos-gate sandbox argv author|worker` prints, one NUL byte after each argument, the one command that runs a program under the author or worker policy of gate/MitosGate/Sandbox.lean; gate/author-sandbox.sh runs accept under the author policy; and gate/sandbox-test.sh passes in CI, where each probe is stopped under its policy and gets through with its mechanism removed
@@ -215,8 +217,18 @@ owner_decisions:
    before the reader does (out-of-scope 3); and must treat each of item 4's start failures as no
    judgment.
 4. **The printed command** is a fixed front step, then the outer step (`unshare`), `timeout`,
-   `bwrap` and `prlimit`. The front step is
-   `/bin/bash -p -c 'for n in 0 1 2; do if [ -t $n ] || ! { [ -p /dev/fd/$n ] || [ -S /dev/fd/$n ] || [ -c /dev/fd/$n ]; }; then echo "sandbox: descriptor $n is not a pipe, a socket or a device other than a terminal" >&2; exit 125; fi; done; for f in /proc/self/fd/*; do n=${f##*/}; if [ "$n" -gt 2 ]; then eval "exec $n>&-"; fi; done; exec -c "$@"' sandbox`.
+   `bwrap` and `prlimit`. The front step is `/bin/bash -p -c <step> sandbox`, where `<step>` is the
+   script of `front` in `gate/MitosGate/Sandbox.lean`, and the goldens of `gate/sandbox-test.sh`
+   repeat it. In order, it:
+   1. exits 125 with `sandbox: run it as a normal user, not root` when `EUID` is 0;
+   2. for each of descriptors 0, 1 and 2, exits 125 with the `sandbox: descriptor N is not a pipe,
+      a socket or a device other than a terminal` line unless `N` is open, is not a terminal and
+      is a pipe, a socket or a character device (`[[ -p /dev/fd/N ]]`, `-S`, `-c`);
+   3. exits 125 unless `/proc/self/fd` is a readable, searchable directory;
+   4. for each entry of `/proc/self/fd`, exits 125 when its name is not a number, and closes it
+      when it is above 2 (`exec {n}>&-`, bash's descriptor-variable redirection, which dash lacks),
+      exiting 125 when a close fails;
+   5. runs `exec -c "$@"`.
    - It first refuses, with exit 125 and that `sandbox:` line, unless each of descriptors 0, 1 and 2
      is open and a pipe, a socket or a character device that is not a terminal. When descriptor 2 is
      the closed one, the line has nowhere to go, so the step exits 125 with no line (stand-in). Read
@@ -367,8 +379,8 @@ owner_decisions:
 
 Each element is followed by one NUL byte, shown here as a space. The first line is the front step
 of item 4, and `<step>` is its script, one element. The second line is the outer step. This is
-the expected shape after the grafts. The builder fixes the exact order in the `#guard` cases and
-keeps it.
+the expected shape after the grafts. The exact order is fixed in the golden vectors of
+`gate/sandbox-test.sh` (`golden`), not in `#guard` cases of `Sandbox.lean`.
 
 The worker, for a program at `/j/.lake/build/bin/worker` with no argument:
 
@@ -884,9 +896,10 @@ prefixes, argument preservation, timeout bounds and serialization. The two proof
 The fixture creates empty files and directories, an ephemeral terminal and private pipes.
 Wrapper tests use the real printer and stand-ins for the build and toolchain discovery. They
 stop on refusals. There is no plugin in the fixture. The separate independent verification
-for #664 still includes the named boundary probes and all 24 removal variants in the design,
+for #664 still included the named boundary probes and all 24 removal variants in the design,
 successful nested launches, ToyRequire in both modes, and the peak address-space and export
-measurements. No enforcement result or limit calibration is inferred from the printed argv.
+measurements; the [enforcement probes](#enforcement-probes) below are those. No enforcement result
+or limit calibration is inferred from the printed argv.
 The closed threat model and its AF_VSOCK limitation above still apply.
 
 On the non-root Cloud host, `lake build` completed 1410 jobs. The smoke suite reported 102 passed,
@@ -1020,3 +1033,60 @@ that `bwrap` starts inside it; the descriptor refusals and `std_fds`; the enviro
 both policies and of `no_exec_c` and `no_clearenv`; the pid-1, printed-command and trace probes
 with `no_pid`, `host_pid` and `no_outer`; the controlling-terminal probe; the `caps` line; the
 runner's Yama value; the vsock `note` lines; every skip; and that `no_pid` starts.
+
+### Enforcement probes
+
+Part 2 of `gate/sandbox-test.sh` (its own Python program, sharing nothing with part 1) runs the
+printed command under the real tools, as a non-root user, and prints one `ok <probe>: <the
+payload's line>`, `bad` or `skip` line per check, the `note` lines, and a last line
+`sandbox-test.sh: <n> ok, <n> bad, <n> skipped`. A root caller skips the whole part with a line
+that says so (the front step refuses root, so nothing could run).
+
+- Every row of the probe table above is there: each attack prints its `blocked` line under the
+  policy and `open` under its mutant, with the payload run by `/usr/bin/python3`'s real path. The
+  24 mutants are one text edit each of the printed argument list, and the part fails when one is
+  never applied. A 25th, `fds_loop`, drops only the loop that closes the descriptors above 2 from
+  the front step. The inherited-descriptor probe (descriptors 9 and 33, opened on a secret by the
+  caller) prints `open` under both `fds` and `fds_loop`, so the closing loop is pinned by its
+  behaviour and not only by the golden text (#811, item 3). Without the front step, `bwrap` does
+  not close them either.
+- The Lean probe builds run `lean` under the author policy on eight files in scratch: `Ok`
+  elaborates, and `Read`, `WriteRepo`, `WriteOutside`, `Env` and `Socket` print `blocked` and
+  print `open` under `see_outside`, `repo_writable`, `write_outside`, `no_clearenv` and `no_net`.
+  `Memory` (a 12 GiB `ByteArray` capacity) dies out of memory and prints `open 0` under `no_as`.
+  `Loop` exits 124 at `--seconds 3` and runs past the 12 s bound under `no_timeout`. These run the
+  toolchain's `lean` as the attacker, to show what `bwrap` stops; no Lean check hangs on them, so
+  they stay in this script (Layer 2) and out of `lake test`.
+- The worker runs the gate binary with no argument (exit 2 and `usage:`), and the printer refuses
+  each of the five tools when it is not a regular file, one run for each. The run makes a mount
+  namespace with `unshare --user --map-root-user --mount` and binds `/dev/null` over the tool.
+  Without the check at `requireTool` in `command`, or with it on four tools, those runs print
+  `bad` (#811, item 2).
+- The end-to-end probe runs `gate/author-sandbox.sh accept --workspace examples/acme --plugin
+  ToyRequire --model Models.ToyRequire.model --keep` twice, the second time with `--paranoid`. Each
+  run must print `VERDICT: ACCEPTED`, keep its judging directory under the scratch directory it
+  was given, and leave `git status` of `examples/acme` as it was. It needed no `--lean-path`, so
+  the optional author option of contract item 7 stays out, as the implementation record says.
+  A sampler on the host side reads `VmPeak` of `lean`, `lake`, `leanchecker` and `lean4export`
+  every 0.2 s and the largest file in the scratch `tmp`, and prints them as a `note` line.
+- `skip` lines are the rules of "Notes for the builder": `no_core` when the host's hard core limit
+  is 0, `caps` and `no_outer` when `bwrap` refuses `--cap-add ALL`, `no_outer` when the attach was
+  blocked and Yama is on, and the `trace` probes off x86_64, because the payload patches x86_64
+  registers.
+
+First local run (one run, 0.2 s sampler, uid 999 in a VM with kernel 6.18, no Yama, bubblewrap
+0.9.0-1ubuntu0.3, util-linux 2.39.3, no `skip`): 158 checks `ok` in part 2 with 0 `bad` and 0
+`skip` (3 min 27 s for the whole script), and the part's `note` lines were `yama ptrace_scope: none`, `vsock author: open`, `vsock
+worker: open` (this kernel has a vsock transport, out-of-scope 15) and the peaks below. Part 1
+reports 118 passed.
+
+| Process | Peak `VmPeak` | Limit | Reads |
+|---|---|---|---|
+| `lake` | 11928 MiB | 12288 MiB | 227 (default), 606 (`--paranoid`) |
+| `lean` | 9244 MiB | 12288 MiB | 14, 16 |
+| `leanchecker` | 3440 MiB | 12288 MiB | 52, 53 |
+
+The largest file in the scratch `tmp` was 22005334 bytes against the 4 GiB file limit. `lake`'s
+peak was the same in all four samples of two runs (`lean` was 8158 MiB in three of them) and leaves 360 MiB (about 3%) under the address-space limit, and a process that peaks between
+two reads is under-counted, so contract item 9's number needs the CI run's peaks before anyone
+calls it settled (`revisit_when`).
