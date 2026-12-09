@@ -702,7 +702,7 @@ class OwnerCommand(unittest.TestCase):
 
     def test_pending_request_of_other_options_is_not_adopted(self):
         for change in ({"expected_head_sha": "f" * 40}, {"merge_method": "squash"}, {"merge_action": "merge_queue"},
-                       {"bypass_rules": True}, {"uuid": "../x"}):
+                       {"bypass_rules": True}, {"uuid": "../x"}, {"uuid": UUID + "/../../issues/1"}):
             with self.subTest(change=change):
                 self.requests.clear()
                 self.calls.clear()
@@ -738,7 +738,8 @@ class OwnerCommand(unittest.TestCase):
         for name, change in (("hold", lambda: self.rows.append(dict(self.comment, id=17, body="/hold"))),
                              ("head", lambda: self.git("update-ref", f"refs/heads/{SOURCE}", self.base)),
                              ("main", self.advance_main),
-                             ("below", lambda: self.stack((27, "open"), (29, "open")))):
+                             ("below", lambda: self.stack((27, "open"), (29, "open"))),
+                             ("ci", lambda: Path(os.environ["CHECKS"]).write_text('[{"name":"gate","bucket":"fail","state":"COMPLETED"}]'))):
             with self.subTest(change=name):
                 self.setUp()
                 self.wait.side_effect = lambda _, change=change: change()
@@ -749,14 +750,16 @@ class OwnerCommand(unittest.TestCase):
 
     def test_three_transient_answers_stop_unknown_once(self):
         self.wait.side_effect = None
-        self.conn.getresponse.side_effect = [self.reply(503, b"{invalid"), self.reply(504, b'{"status":"::error::"}'),
+        self.conn.getresponse.side_effect = [self.reply(503, b"{invalid"), self.reply(504, b'{"status":"::error::x"}'),
                                              http.client.RemoteDisconnected()]
-        body, log = self.stopped()
+        out = io.StringIO()
+        with redirect_stdout(out):
+            body, log = self.stopped()
         self.assertEqual(len(self.requests), 3)
         self.assertEqual([c.args[0] for c in self.wait.call_args_list], [2, 4])
         self.assertIn("outcome could not be confirmed", body)
         for fragment in ("::error", "{invalid"):
-            self.assertNotIn(fragment, log + body)
+            self.assertNotIn(fragment, log + body + out.getvalue())
 
     def test_failed_request_reports_refused(self):
         self.results = [{"status": "failed", "details": {"message": "::error::x ghs_y https://example.test"}}]
@@ -804,6 +807,11 @@ class OwnerCommand(unittest.TestCase):
 
     def test_stack_bottom_merges_through_merge_async(self):
         self.stack((29, "open"), (30, "open"))
+        def bottom(path, data):
+            if path == "pulls/29":
+                data["stack"] = {"base": {"ref": "main", "sha": None}, "id": 1, "number": 969, "position": 1, "size": 2}
+            return data
+        self.transform = bottom
         self.invoke()
         self.assertEqual(len(self.requests), 1)
         self.assertEqual(self.pushes, [])

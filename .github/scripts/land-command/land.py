@@ -343,6 +343,8 @@ def submit(req, head):
             sleep(2 * (attempt - 1))
             if confirm_merged(req, head):
                 return None
+            if not green(req):
+                raise Stop("required checks are no longer green", "checks")
             final_checks(req, head)
         (Path(os.environ["RUNNER_TEMP"]) / "land-command" / "submitted").touch()
         status, body = put_merge(req, head)
