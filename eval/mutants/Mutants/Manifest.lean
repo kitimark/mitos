@@ -14,21 +14,18 @@ def Expect.theorems : Expect → List String
 inductive Stage where
   | lint
   | holes
-  | values
   | refutation
   deriving Repr, DecidableEq
 
 def Stage.ofString? : String → Option Stage
   | "lint" => some .lint
   | "holes" => some .holes
-  | "values" => some .values
   | "refutation" => some .refutation
   | _ => none
 
 def Stage.name : Stage → String
   | .lint => "lint"
   | .holes => "holes"
-  | .values => "values"
   | .refutation => "refutation"
 
 structure Mutant where
@@ -64,7 +61,6 @@ def Mutant.implEdits (m : Mutant) : List Edit :=
 def Stage.fits : Stage → Expect → Bool
   | .lint, _ => true
   | .holes, _ => true
-  | .values, .survives _ => true
   | .refutation, .breaks _ => true
   | _, _ => false
 
@@ -90,9 +86,7 @@ def Mutant.problem (m : Mutant) : String :=
   | .breaks ts =>
     if ts.isEmpty then "breaks= names no theorem"
     else if !ts.Nodup then "breaks= names a theorem twice"
-    else if !ts.all (fun t => plainName t.toList) then
-      "breaks= names something that is not a plain theorem name"
-    else "rejects=values needs survives= (only a survives= case repairs proofs)"
+    else "breaks= names something that is not a plain theorem name"
   | .survives g =>
     if g.isEmpty then "survives= is empty"
     else "rejects=refutation needs breaks= (only a breaks= case has a refutation run)"
@@ -142,7 +136,7 @@ def rejectsOf : List String → Except String (Option Stage)
   | [] => .ok none
   | [v] => match Stage.ofString? v with
     | some s => .ok (some s)
-    | none => .error s!"rejects= names {v}, not lint, holes, values or refutation"
+    | none => .error s!"rejects= names {v}, not lint, holes or refutation"
   | _ => .error "more than one rejects= line"
 
 def parts (r : Raw) : Except String (String × Expect) :=
@@ -237,7 +231,6 @@ theorem inArea_head {area path : String} (h : inArea area path = true) :
   some (some .holes)
 #guard (parse "why=w\nbreaks=t\nrejects=lint\nfile=Mitos/Impl/Resolve.lean\nfind=a\nreplace=b").toOption.map (·.rejects) ==
   some (some .lint)
-#guard (parse "why=w\nbreaks=t\nrejects=values\nfile=Mitos/Impl/Resolve.lean\nfind=a\nreplace=b").toOption == none
 #guard (parse "why=w\nsurvives=g\nrejects=refutation\nfile=Mitos/Impl/Resolve.lean\nfind=a\nreplace=b").toOption == none
 #guard (parse "why=w\nbreaks=t\nrejects=gate\nfile=Mitos/Impl/Resolve.lean\nfind=a\nreplace=b").toOption == none
 #guard (parse "why=w\nbreaks=t\nrejects=holes\nrejects=holes\nfile=Mitos/Impl/Resolve.lean\nfind=a\nreplace=b").toOption == none

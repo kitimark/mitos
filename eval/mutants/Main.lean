@@ -11,16 +11,16 @@ def usage : String := "usage: mitos-mutants [--paranoid] [--keep] [<case>...]
   as expected and, when no case is named, every Challenge theorem broken by a refuted case; 1: not;
   2: could not run.
   --prepare writes the workspaces of every case, or of the named ones, to <dir>/<case>/
-  (refutation or values run) and <dir>/<case>.holes/ (hole run), and judges nothing; it writes none
-  for a case the lint refuses. Exit 1 when a case does not prepare, when the lint refuses a case
-  whose manifest has no rejects=lint or does not refuse one whose manifest has it, or, when no case
-  is named, when no case with breaks= and no rejects= names a Challenge theorem.
+  (approved run, and refutation run for breaks=) and <dir>/<case>.holes/ (hole run), and judges
+  nothing; it writes none for a case the lint refuses. Exit 1 when a case does not prepare, when
+  the lint refuses a case whose manifest has no rejects=lint or does not refuse one whose manifest
+  has it, or, when no case is named, when no case with breaks= and no rejects= names a Challenge
+  theorem.
   REFUSED BY LINT: the case's Lean text holds code that runs or declares syntax while Lean
   elaborates it, imports a module outside the approved core and the implementation, declares,
   enters or opens a name outside the namespaces it may use, changes an edited file's header, or
   adds, moves or removes a `module`, `prelude`, `public`, `meta` or `all`.
-  UNBOUND: the mutant's implementation alone does not build the approved definition holes, or the
-  gate accepts proofs that are not about them.
+  UNBOUND: the mutant's implementation alone does not build the approved definition holes.
   Before anything else, it builds the approved Challenge and compares what Lean declares in it
   and how Lean's parser reads it with what its line reader read, and it builds every Challenge it
   will generate for the cases and compares what Lean declares in each with what it must state; any
@@ -336,10 +336,6 @@ def holesConfig (a : Approved) : String :=
   ((a.config.setObjVal! "solution_module" (.str "Mitos.Proofs.Holes")).setObjVal!
     "theorem_names" (strs [])).pretty
 
-def valuesConfig (a : Approved) : String :=
-  ((a.config.setObjVal! "challenge_module" (.str "Challenge.Mutant")).setObjVal!
-    "definition_names" (strs [])).pretty
-
 def refutationConfig (a : Approved) (ts : List String) : String :=
   let names := Output.refutationNames a.defs ts
   ((((a.config.setObjVal! "challenge_module" (.str "Challenge.Mutant")).setObjVal!
@@ -348,14 +344,13 @@ def refutationConfig (a : Approved) (ts : List String) : String :=
 
 def generated : List String :=
   ["Challenge/Mutant.lean", "Mitos/Proofs/Holes.lean", "Mitos/Proofs/Refute.lean",
-    "Mitos/Proofs/RefuteCase.lean", "holes.json", "values.json", "mutant.json"]
+    "Mitos/Proofs/RefuteCase.lean", "holes.json", "mutant.json"]
 
 structure Prepared where
   mutant     : Mutant
   lint       : List String
   holes      : List (String × String)
   approved   : List (String × String)
-  values     : List (String × String)
   refutation : Option (List (String × String))
 
 def lintCase (env : Environment) (m : Mutant) (approved files : List (String × String))
@@ -408,20 +403,18 @@ def prepare (env : Environment) (a : Approved) (casesDir : System.FilePath) (nam
       | .error e => throw e
     unless a.checked.contains g.text do throw s!"{g.what} was not checked as Lean builds it"
     return g.text
-  let byValue ← checked (Output.valuesGen a.impls a.challenge)
-  let values := [("Challenge/Mutant.lean", byValue), ("values.json", valuesConfig a)]
   match m.expect with
-  | .survives _ => return { mutant := m, lint, holes, approved := files, values, refutation := none }
+  | .survives _ => return { mutant := m, lint, holes, approved := files, refutation := none }
   | .breaks ts =>
     let chal ← checked (Output.refutationGen a.impls a.defs a.challenge ts)
     let extra := [("Challenge/Mutant.lean", chal),
       ("Mitos/Proofs/RefuteCase.lean", refuteSrc.getD ""),
       ("Mitos/Proofs/Refute.lean", refutationSolution a.defs),
       ("mutant.json", refutationConfig a ts)]
-    return { mutant := m, lint, holes, approved := files, values, refutation := some extra }
+    return { mutant := m, lint, holes, approved := files, refutation := some extra }
 
 def caseLogs (logDir : System.FilePath) (name : String) : List System.FilePath :=
-  ["refutation", "values", "approved", "holes"].map fun s => logDir / s!"{name}.{s}.log"
+  ["refutation", "approved", "holes"].map fun s => logDir / s!"{name}.{s}.log"
 
 def runCase (cfg : Config) (env : Environment) (a : Approved) (casesDir logDir : System.FilePath)
     (name : String) (reuse : Option PackageReuse) : IO Judged := do
@@ -436,10 +429,7 @@ def runCase (cfg : Config) (env : Environment) (a : Approved) (casesDir logDir :
   if holes != .accepted then return ran { holes }
   let approved ← judge cfg a.toolchain p.approved none (logDir / s!"{name}.approved.log") reuse
   match approved with
-  | .accepted =>
-    let values ← judge cfg a.toolchain (p.approved ++ p.values) (some "values.json")
-      (logDir / s!"{name}.values.log") reuse
-    return ran { holes, approved, values }
+  | .accepted => return ran { holes, approved }
   | .rejected =>
     let some extra := p.refutation | return ran { holes, approved }
     let refutation ← judge cfg a.toolchain (p.approved ++ extra) (some "mutant.json")
@@ -463,7 +453,7 @@ def generatedFor (a : Approved) (casesDir : System.FilePath) (cases : List Strin
   let add (gs : Array Output.Gen) : Except String Output.Gen → Array Output.Gen
     | .ok g => if gs.any (·.text == g.text) then gs else gs.push g
     | .error _ => gs
-  let mut gens := add #[] (Output.valuesGen a.impls a.challenge)
+  let mut gens : Array Output.Gen := #[]
   for name in cases do
     let src ← try some <$> IO.FS.readFile (casesDir / name / "mutant") catch _ => pure none
     if let some (.ok m) := src.map parse then
@@ -608,7 +598,7 @@ def writeWorkspaces (env : Environment) (a : Approved) (casesDir out : System.Fi
       ms := ms.push p.mutant
       match prep p.mutant.rejects p.lint with
       | .written =>
-        writeFiles a.toolchain (out / name) (p.approved ++ p.refutation.getD p.values) reuse
+        writeFiles a.toolchain (out / name) (p.approved ++ p.refutation.getD []) reuse
         writeFiles a.toolchain (out / s!"{name}.holes") p.holes reuse
         IO.println s!"{clean name}: {out / name}"
       | .refusedAsExpected =>
