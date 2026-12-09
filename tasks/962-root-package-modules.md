@@ -295,7 +295,7 @@ deferrals:
 - Follow-up issue (filed by the root): Watch's `otherCode`, SuitesAudit's `otherCode` and Yaml's
   `overrideReasons` repeat one code walk with lists that drift (Watch's omits `builtin_init`), and
   `standardAxioms` is written out in 7 files. One shared walk would serve all; it changes what an
-  audit checks, so it is not in this issue.
+  audit checks, so it is not in this issue. Yaml's missing `init` refusal is already #760.
 - The module-system warnings of `eval/*` and `examples/acme` stay with milestone 15's other
   issues, the three that D adds in `eval/mutants` included (#967; Doc lines).
 
