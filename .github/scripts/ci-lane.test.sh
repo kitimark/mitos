@@ -57,8 +57,6 @@ prove|verify_selected
 LIST
 )
 
-# Until build selects lanes, prove verifies every lane. This is the only line that a listed function
-# may hold besides its steps, and prove holds it once, before its first step.
 selection_line=$(cat <<'SEL'
   SELECTED=$(lanes | jq -Rnc '[inputs]')
 SEL
@@ -137,9 +135,6 @@ check() {
   [ "${got% }" = "$want" ] || fail "ci-lane.sh --lanes is [${got% }], pinned [$want]"
   yaml=$(job lane | sed -n 's/^        lane: \[\(.*\)\]$/\1/p' | tr -d ',')
   [ "$yaml" = "$want" ] || fail "ci.yml's lane matrix is [$yaml], ci-lane.sh has [$want]"
-  # prove's evidence, which ci.yml's prove job used to spell out in YAML: each shard count is a variable of the
-  # glue above, the number of that family's lanes in --lanes, and what verify_selected reads, from the folder
-  # that prove's download step fills.
   vs=$(body verify_selected)
   for pair in gate-tests:gate_test_shards lean-tests:lean_test_shards cheat-shard:cheat_shards; do
     fam=${pair%%:*} var=${pair##*:}
@@ -174,7 +169,6 @@ check() {
     || fail "the lane job does not run exactly ci-lane.sh \"\$LANE\""
 
   flat="^  step \"[^\"]*\" ([^|;&']|'[^']*')+\$|^  need_shellcheck\$|^  # |^\$"
-  # Only prove may hold the selection line, which is why the other functions are not stripped of it.
   nonflat() {
     { if [ "$1" = prove ]; then body prove | grep -vFx "$selection_line" || true; else body "$1"; fi; } | grep -vE "$flat" || true
   }

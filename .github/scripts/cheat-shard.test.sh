@@ -78,10 +78,6 @@ grep -Eq '^ +(if|continue-on-error):' <(grep -v '^    if: always()$' "$work/gate
   && fail "a gate step is conditional or hides a failure"
 [ "$(grep -E '^    (needs|if):' "$work/prove")" = $'    needs: [rules, build, lane]\n    if: always() && needs.build.result != \x27skipped\x27' ] \
   || fail "prove must need rules, build and lane, run after a failed or cancelled one, and skip only with build"
-# prove's one step is pinned as text. Its env reads the three job results, the event and the base ref from the
-# places their names say, and it makes one call, so a result read from another job would verify another run
-# and a constant would hide a red one. What the call checks is in ci-lane.sh, which ci-lane.test.sh pins and
-# ci-select.test.sh runs.
 awk '
   /^      - name: Every job succeeded, the run log holds, and every lane family has its evidence$/ { inside = 1; print; next }
   inside && /^      - / { exit }
