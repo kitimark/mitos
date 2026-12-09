@@ -2,7 +2,7 @@
 
 goal: The owner's `/land` merges through GitHub's asynchronous merge route, so a stack's lowest open PR lands like any other PR, and a stopped run names the real cause: a stack, a branch that moved after `/land`, or GitHub's refusal.
 statement: none (tooling task)
-touches: .github/scripts/land-command/land.py, .github/scripts/land-command/report.py, .github/scripts/land-command/test_land.py, tasks/970-land-merge-async.md, tasks/land-command-workflow.md, tasks/land-close-linked-issues.md, .claude/skills/kitimark-mode/references/stacks.md, .claude/skills/kitimark-mode/references/pr-owner.md, .agents/skills/kitimark-mode/references/stacks.md, .agents/skills/kitimark-mode/references/pr-owner.md, .agents/scripts/agents-roster.tsv, ops/runs/2026-12-09/970-land-merge-async-builder-1.json
+touches: .github/scripts/land-command/land.py, .github/scripts/land-command/report.py, .github/scripts/land-command/test_land.py, tasks/970-land-merge-async.md, tasks/land-command-workflow.md, tasks/land-merge-receipt.md, tasks/land-close-linked-issues.md, .claude/skills/kitimark-mode/references/stacks.md, .claude/skills/kitimark-mode/references/pr-owner.md, .agents/skills/kitimark-mode/references/stacks.md, .agents/skills/kitimark-mode/references/pr-owner.md, .agents/scripts/agents-roster.tsv, ops/runs/2026-12-09/970-land-merge-async-builder-1.json
 must_not_touch: .github/workflows/, the job's permissions and tokens, gate/ (LandCommandPins.lean, AppTokenPins.lean, workflow-pins-check.py, LandViewCli.lean, land_local_git.py), docs/process.md, statements.lock, models.lock, core/, eval/cheats/
 checks: python3 -IB .github/scripts/land-command/test_land.py (every test but test_workflow locally; CI's gate/land-command-test.sh runs all), python3 .agents/scripts/agents-skills.py check, runlog, pre-PR review and PR CI.
 budget: 3 iterations · 4h wall · no Lean build
@@ -22,7 +22,7 @@ escalation: hint → automation → stronger model → pair → split → revisi
   owner's `/land` came at 09:46:10, on head `ee6c0bef`. The PR's agent force-pushed `ee6c0bef` →
   `336da080` as `kitimark` at 09:46:34, the same second Land's lease push was refused. Land then
   posted "Land could not confirm the source push. Inspect the branch and run before trying
-  again." A second `/land` at 10:00:41 replayed and merged the PR at 10:13:04 (Part 3 §7).
+  again." A second `/land` at 10:00:41 replayed and merged the PR at 10:13:04.
 - **Why stacks were kept out.** `tasks/P1-020-land-merge-workflow.md` ("Stacks stay out") kept
   `merge-async` out of Land because "that route merges every open PR below the one named,
   verdict or not". This design keeps that property: Land sends no request while any PR below the
@@ -36,12 +36,10 @@ escalation: hint → automation → stronger model → pair → split → revisi
 
 ## Design
 
-depth: build. The sketch in the design folder (`sketch/pr-b-land.py.diff`, `pr-b-report.py.diff`,
-  `pr-b-test-harness.diff`, `pr-b-new-tests.py`) applies to 6183309, and its 23 new tests pass.
-  Apply it, then delete and adapt the current tests as listed under fixtures.
+depth: build. The change is in this PR's diff: `land.py`, `report.py` and `test_land.py`. The
+  tests that the design lists as new, adapted or deleted are under fixtures.
 revisit_when: (1) Land merges a stack's bottom PR, and the next PR gets no `gate` run at the head
-  GitHub rebased. Then owner decision 2 below comes due. (2) Re-cut the sketch diffs by hand if
-  `land.py`, `report.py` or `test_land.py` change on `main` before the build.
+  GitHub rebased. Then owner decision 2 below comes due.
 modules:
   - `.github/scripts/land-command/land.py` owns Land's steps. It grows from 475 to about 530 lines
     (+126/−71). The layout stays. `Stack`, `stack_of` and `final_checks` follow `current`.
@@ -51,7 +49,7 @@ modules:
   - `.github/scripts/land-command/report.py` owns the advice for each notice (+4/−3).
   - `.github/scripts/land-command/test_land.py` holds the tests: harness +21/−3, new tests about
     +230, 14 deleted tests and 2 helpers about −185, and adapted tests about ±25.
-  - The doc edits are in Part 3 §9, about +22/−12.
+  - The doc edits are the four `kitimark-mode` reference files, `agents-roster.tsv`, `tasks/land-command-workflow.md`, `tasks/land-close-linked-issues.md` and a superseded note in `tasks/land-merge-receipt.md`.
 types:
   - `MERGE_REQUEST = {"merge_method": "rebase", "merge_action": "direct_merge", "bypass_rules": False}`.
     The same constant builds the request body and judges a pending request.
@@ -86,8 +84,7 @@ reuse: `get`, `read_ref`, `expect_ref`, `read_pr`, `current`, `command`, `green`
   `closing_issues`, `close_linked`, `summary`, the leased push in `publish`, and `report.py`'s
   posting, marker and withdrawal logic. The request body and the 409 rule are the ones in
   `stacks.md`.
-fixtures (tests in `test_land.py`; Part 3 §8 has the full keep/adapt/delete list). New tests,
-  from `sketch/pr-b-new-tests.py`:
+fixtures (tests in `test_land.py`; `git diff origin/main...HEAD -- .github/scripts/land-command/test_land.py` shows the full keep/adapt/delete list). New tests:
   test_merge_request_is_one_exact_pinned_put, test_pending_request_is_polled_until_merged,
   test_pending_request_of_other_options_is_not_adopted, test_already_merged_answer_still_needs_the_readback,
   test_refused_answer_stops_without_a_second_put, test_transient_answer_repeats_the_same_put_after_fresh_checks,
@@ -146,7 +143,7 @@ threat_model: The PR body states these closed lists before its first review.
      test_already_merged_answer_still_needs_the_readback, test_readback_lag_is_read_again,
      test_no_linked_issue_closes_without_a_confirmed_merge, test_recovered_merge_identity_and_ancestry.
   10. **A bounded number of requests.** A run sends at most three merge requests, each repeat after
-      a readback and `final_checks`. Land never repeats a refusal (any 4xx) or a failed result.
+      a readback, a fresh `green` and `final_checks`. Land never repeats a refusal (any 4xx) or a failed result.
       Function: `submit`. Tests: test_refused_answer_stops_without_a_second_put,
       test_three_transient_answers_stop_unknown_once, test_response_reconciled_again_after_backoff.
   11. **Honest notices.** Every notice `land.py` raises has advice. Once a request is sent, only
@@ -171,10 +168,10 @@ threat_model: The PR body states these closed lists before its first review.
 cut_line: PR A ships the deletion. PR B ships the merge-async transport, the stack checks, the
   "moved" notices, the report advice, the tests and the doc edits. Everything else goes to the
   deferrals.
-deferrals:
+deferrals: (items 1, 3, 4 and 5 are in follow-up issue #995, with the pin reviewer's minor pins,
+  the doc lines this PR leaves behind and the real-run check)
   1. The queue preview's "stack member" block (`gate/MitosGate/LandViewCli.lean` lines 89–91) goes
-     to a new follow-up issue, "Land queue preview: rank a stack's lowest open PR". It is Lean in
-     `gate/`, so the owner merges it.
+     to follow-up issue #995. It is Lean in `gate/`, so the owner merges it.
   2. The Mitos App token as the merge identity: owner decision 2, revisit_when 1.
   3. Printing GitHub's `details.message` for a failed request. Only if "refused" stops prove hard
      to diagnose, and only with an output rule that keeps item 7.
@@ -203,7 +200,7 @@ The tests use a stub `gh` and a mock HTTPS connection. `issue_comment` runs the 
    three lines.
 3. A `/land` on a stack's lowest open PR. The same lines appear, then GitHub retargets and
    rebases the next PR. Check whether `gate` started on that PR's new head (revisit_when 1).
-4. Any stop posts one of the texts in Part 3 §6.
+4. Any stop posts one of the `ADVICE` texts in `.github/scripts/land-command/report.py`.
 
 Rollback: revert PR B. Land goes back to the legacy route, and stacked PRs fail with 403 again.
 
