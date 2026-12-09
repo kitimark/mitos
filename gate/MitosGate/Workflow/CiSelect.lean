@@ -416,7 +416,7 @@ from the working tree. Projection is what keeps such a reader honest: the gate-t
 /- A gate Lean module, `Main.lean`, the vendored parser, an unknown folder or a script in a folder
 no row names: every lane. #988 is the PR whose Sandbox.lean an import-closure rule would have missed. -/
 #guard [["gate/MitosGate/Sandbox.lean", "gate/author-sandbox.sh", "gate/sandbox-test.sh"],
-    ["gate/Main.lean"], ["gate/vendor/l4yaml/L4YAML/Parser.lean"], ["gate/new-folder/x.sh"],
+    ["gate/Main.lean"], ["gate/vendor/l4yaml/Parser.lean"], ["gate/new-folder/x.sh"],
     ["gate/watch-fixtures"], ["gate/x.lean"], ["gate/lakefile.toml"], ["gate/sub/lakefile.toml"],
     ["gate/MitosGate/Workflow/CiSelect.lean", "docs/process.md"], ["gate/run.bash"],
     ["gate/watch-fixtures/../Main.lean"], ["gate/watch-fixtures//x.json"], ["gate"]].all
