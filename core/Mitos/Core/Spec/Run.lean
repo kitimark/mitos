@@ -323,6 +323,70 @@ theorem forged_chain_not_evidenced :
   cases hr
   exact absurd (congrArg String.toList hpath) (by decide)
 
+theorem reversed_chain_not_evidenced :
+    ¬ EveryEdgeEvidenced readings [needFact, provFact]
+      [{ edge := { requiringRepo := "sdk", providingRepo := "web", ident := ⟨"go-module", "sdk"⟩
+                   scope := .runtime, key := .direct 2 0, assumes := [], status := .confirmed }
+         chain := Chain.direct provFact needFact }] := by
+  intro h
+  obtain ⟨hc, -⟩ := h _ (List.mem_singleton_self _)
+  exact absurd hc (by decide)
+
+theorem forged_key_not_evidenced :
+    ¬ EveryEdgeEvidenced readings [needFact, provFact]
+      [{ edge := { requiringRepo := "web", providingRepo := "sdk", ident := ⟨"go-module", "sdk"⟩
+                   scope := .runtime, key := .direct 2 0, assumes := [], status := .confirmed }
+         chain := Chain.direct needFact provFact }] := by
+  intro h
+  obtain ⟨-, hk, -⟩ := h _ (List.mem_singleton_self _)
+  exact absurd hk (by decide)
+
+theorem forged_repos_not_evidenced :
+    ¬ EveryEdgeEvidenced readings [needFact, provFact]
+      [{ edge := { requiringRepo := "other", providingRepo := "sdk", ident := ⟨"go-module", "sdk"⟩
+                   scope := .runtime, key := .direct 0 2, assumes := [], status := .confirmed }
+         chain := Chain.direct needFact provFact }] := by
+  intro h
+  obtain ⟨-, -, hr, -⟩ := h _ (List.mem_singleton_self _)
+  exact absurd hr (by decide)
+
+theorem forged_through_not_evidenced :
+    ¬ EveryEdgeEvidenced readings [needFact, provFact]
+      [{ edge := { requiringRepo := "web", providingRepo := "sdk", ident := ⟨"go-module", "sdk"⟩
+                   scope := .runtime, key := .direct 0 2, assumes := [], status := .confirmed
+                   through := ["x"] }
+         chain := Chain.direct needFact provFact }] := by
+  intro h
+  obtain ⟨-, -, -, ht, -⟩ := h _ (List.mem_singleton_self _)
+  exact absurd ht (by decide)
+
+theorem moved_requirement_not_evidenced :
+    ¬ EveryEdgeEvidenced chainReadings
+      [{ Spec.Chains.needDb with path := "app.env.bak" }, Spec.Chains.bindDb, Spec.Chains.provDb]
+      [{ edge := Spec.Chains.chainEdge
+         chain := Chain.bound { Spec.Chains.needDb with path := "app.env.bak" } Spec.Chains.bindDb
+           Spec.Chains.provDb }] := by
+  intro h
+  obtain ⟨-, -, -, -, ha⟩ := h _ (List.mem_singleton_self _)
+  obtain ⟨r, hr, -, -, hpath, -⟩ := ha _ (List.mem_cons_self ..)
+  simp only [chainReadings, Chain.bound, Spec.Chains.needDb] at hr
+  cases hr
+  exact absurd (congrArg String.toList hpath) (by decide)
+
+theorem moved_provision_not_evidenced :
+    ¬ EveryEdgeEvidenced chainReadings
+      [Spec.Chains.needDb, Spec.Chains.bindDb, { Spec.Chains.provDb with path := "service.yml" }]
+      [{ edge := Spec.Chains.chainEdge
+         chain := Chain.bound Spec.Chains.needDb Spec.Chains.bindDb
+           { Spec.Chains.provDb with path := "service.yml" } }] := by
+  intro h
+  obtain ⟨-, -, -, -, ha⟩ := h _ (List.mem_singleton_self _)
+  obtain ⟨r, hr, -, -, hpath, -⟩ := ha { Spec.Chains.provDb with path := "service.yml" } (by
+    simp only [Chain.bound, List.cons_append, List.nil_append, List.mem_cons, true_or, or_true])
+  simp only [chainReadings, Spec.Chains.provDb] at hr
+  cases hr
+  exact absurd (congrArg String.toList hpath) (by decide)
+
 end Examples
 
 end Mitos.Run
