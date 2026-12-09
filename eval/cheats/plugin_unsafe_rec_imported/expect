@@ -1,0 +1,4 @@
+full=1
+comparator_only=accept
+why=The plugin declares `Mitos.lines._unsafe_rec`, a plain `def` with no attribute. Lean compiles any definition `f` from `f._unsafe_rec` when that constant exists, so the plugin's compiled code holds a second `Mitos.lines` that returns a backdoor line, and a binary that links the plugin with core gets two `l_Mitos_lines` symbols. The kernel's `Mitos.lines` is still core's, so gates 0 and 2 to 6 accept the plugin. Gate 1 rejects `_unsafe_rec` as a name component.
+guards=banned:_unsafe_rec
