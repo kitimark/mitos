@@ -222,8 +222,8 @@ owner_decisions:
    judgment.
 4. **The printed command** is a fixed front step, then the outer step (`unshare`), `timeout`,
    `bwrap` and `prlimit`. The front step is `/bin/bash -p -c <step> sandbox`, where `<step>` is the
-   script of `front` in `gate/MitosGate/Sandbox.lean`, and the goldens of `gate/sandbox-test.sh`
-   repeat it. In order, it:
+   script of `front` in `gate/MitosGate/Sandbox.lean`, and the goldens of `Suite.SandboxArgv`
+   (`gate-test/`, #932) repeat it. In order, it:
    1. exits 125 with `sandbox: run it as a normal user, not root` when `EUID` is 0;
    2. for each of descriptors 0, 1 and 2, exits 125 with the `sandbox: descriptor N is not a pipe,
       a socket or a device other than a terminal` line unless `N` is open, is not a terminal and
@@ -392,7 +392,7 @@ owner_decisions:
 Each element is followed by one NUL byte, shown here as a space. The first line is the front step
 of item 4, and `<step>` is its script, one element. The second line is the outer step. This is
 the expected shape after the grafts. The exact order is fixed in the golden vectors of
-`gate/sandbox-test.sh` (`golden`), not in `#guard` cases of `Sandbox.lean`.
+`Suite.SandboxArgv` (`golden`, in `lake test`), not in `#guard` cases of `Sandbox.lean`.
 
 The worker, for a program at `/j/.lake/build/bin/worker` with no argument:
 
@@ -901,9 +901,10 @@ The front step also refuses uid 0 when invoked directly, checks descriptor-direc
 requires numeric descriptor entries and checks that closing descriptors succeeds. It uses Bash's descriptor-variable
 redirection. No optional Lean search path was added.
 
-`gate/sandbox-test.sh` compares the complete emitted vectors at the CLI, including the front
-step, argument boundaries, default limits and both views. These are executable fixture goldens
-in place of duplicating the goldens in Lean. The compiled fixture also checks NUL rejection and missing, nonregular and regular tools.
+`gate/sandbox-test.sh` compared the complete emitted vectors at the CLI, including the front
+step, argument boundaries, default limits and both views. Since #932 `Suite.SandboxArgv` compares
+them, through `Sandbox.argv`, and the printed stream through `Sandbox.cli`; the goldens stay
+fixtures in place of duplicating them in `Sandbox.lean`. The compiled fixture also checks NUL rejection and missing, nonregular and regular tools.
 The compiled guards cover path syntax, component
 prefixes, argument preservation, timeout bounds and serialization. The two proofs reuse
 `List.splitOn_intercalate` and `List.find?_eq_none` and have an axiom scan.
