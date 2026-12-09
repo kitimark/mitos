@@ -124,7 +124,8 @@ library: At bf4ccf8 the pins are Lean v4.36.0, Mathlib fc4f59e and Batteries b4b
 - Refactor first: move the path predicates out of the scorer. No library import or independent
   refactor is needed for these changes.
 - Models may import any pinned library (ruling F, `docs/process.md`, Libraries), though a judged
-  one that does fails gate 2 until #919, and `gate/` may too (`Imports.libraries_everywhere`). A
+  one that does fails gate 2 until #919 (dated note: #919 landed as P3-M1, so a judged model that
+  imports a library now builds), and `gate/` may too (`Imports.libraries_everywhere`). A
   gate theorem that a
   library proves uses the library (ruling D). This row adds no proof to the gate, so it needs no
   library lemma, and the moved model theorems are `decide` proofs that use none. The lock-check
