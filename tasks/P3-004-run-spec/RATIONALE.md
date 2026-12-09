@@ -56,13 +56,14 @@ def refused (rs : List Run.Reading) : List (Run.Reading × Nat) :=
   rs.zipIdx.filter fun (_, i) => i ∉ ids        -- the spans that do not read (admit_accounts)
 ```
 
-**What `run/check-evidence.sh` rests on.** Every fact of every chain reads its key in the reading
-that its id names:
+**What `run/check-evidence.sh` rests on.** Every fact of every chain, the binding included, reads
+its key in the reading that its id names. The spec states it as `Run.graph_chain_facts_read`:
 
 ```lean
 example (rs : List Run.Reading) : ∀ x ∈ Run.graph Impl.resolve (Run.admit rs),
     ∀ l ∈ x.chain.requirement :: x.chain.via ++ [x.chain.provision],
-      ∃ r, rs[l.id]? = some r ∧ l.fact.span.text r.text.toList = some l.fact.ident.key.toList
+      ∃ r, rs[l.id]? = some r ∧ l.fact.span.text r.text.toList = some l.fact.ident.key.toList :=
+  Run.graph_chain_facts_read Proofs.resolve_sound
 ```
 
 With `Span.text_toByteArray`, those are the bytes that `git cat-file` returns.
@@ -73,8 +74,8 @@ them with `#eval`:
 - On `Run.Examples.readings`, the refused positions are `[1]` and the ids are `[0, 2]`. The graph
   has one edge, `.direct 0 2` from `web` to `sdk`. Its chain facts are `(0, web, a1, go.mod, 3+3,
   sdk)` and `(2, sdk, b2, go.mod, 7+3, sdk)`, the fields that `graph.json` prints.
-- On `Proofs.chainReadings`, nothing is refused, and the graph is the bound edge `.bound 0 1 2`
-  from `web` to `orders` through `deploy`.
+- On `Run.Examples.chainReadings`, nothing is refused, and the graph is the bound edge
+  `.bound 0 1 2` from `web` to `orders` through `deploy`.
 
 **The scorer (P3-007's first step).** `Score.ingest` moves onto `Run.admit`. A plugin's fact
 becomes a mark by dropping its key. Its other four fields carry over, `scope` included, because a
@@ -169,9 +170,10 @@ does not land in the repository.
 1. **Uniqueness from Init (from B).**
    - `admit_wellFormed` now follows from `admit_accounts` with Init's `List.zipIdx_map_snd` and
      `List.nodup_range'`, as B proved its own. A's `public import Mathlib.Data.List.Sigma` goes.
-   - A's other Mathlib lemma, `List.filterMap_congr`, which Init lacks at v4.36.0, gives way to a
-     five-line private `filterMap_eq_self`.
-   - `Run.lean` now names no Mathlib constant (`probe/ExtReach.lean`: 190 `Init` constants, 78
+   - A's other Mathlib lemma, `List.filterMap_congr`, which Init lacks at v4.36.0, gives way to
+     five Init lemmas in one `rw` (after the attack pass; the synthesis first had a five-line
+     private `filterMap_eq_self`).
+   - `Run.lean` now names no Mathlib constant (`probe/ExtReach.lean`: 194 `Init` constants, 84
      core constants, none from a package), and the spec's import closure does not grow.
 2. **The compiled-code line and the hand mutants (from B).** B's line listed the sources, showed
    with a grep that the sketch has none, and kept every source out of scope. Its reasons were the
@@ -183,7 +185,7 @@ does not land in the repository.
      `extern`, `init` and `builtin_init` on `Run.admit` from another module.
      `probe/CompiledCode.lean` walks the closure from `admit`, `chainOf` and `graph`, as
      `MitosGate.WatchAudit` does for the Watch modules. It refuses a `csimp` swap declared in
-     another core module, which the grep cannot see (mutant `c2`).
+     another core module, which the grep cannot see (mutants `c2` and `c3`).
    - Neither check runs in CI. The PR owner runs the grep and the probe by hand at the head. A CI
      step is a trust-infrastructure change, deferred to a follow-up that the owner merges.
    - B's mutants `n1`, `n3`, `n4`, `n6` and `n7` were adapted to A. `n4` became `n4′`, because A's
@@ -198,7 +200,7 @@ does not land in the repository.
    - The first mutant pass found no fixture that refused `n3`, a lookup by position. So
      `graph_resolve_gap` was added: a refused reading between two facts, and an edge that finds
      facts 0 and 2 by id.
-   - Both fixtures use ASCII text only and plain `decide`. Their module took 667 ms in the
+   - Both fixtures use ASCII text only and plain `decide`. Their module took 860 ms in the
      stand-in.
 4. **No default scope (the root's call, as in B).** A's `scope : Scope := .runtime` goes. A
    runner that forgets to read the printed scope no longer compiles, so a missing scope never
@@ -221,23 +223,51 @@ does not land in the repository.
   definition, so it is measured and left to the owner ([`OWNER-CALLS.md`](OWNER-CALLS.md), call 1;
   What stays with the user, Spec approval). The default is A's `filterMap`.
 
+**The attack pass.** A `sonnet` agent that did not write the design ran the attack pass and
+edited nothing. Its four blocking findings are folded in:
+
+1. **The grep's filter.** It dropped any line that ended in `:@[expose] public section`, so a
+   trailing comment hid a line. The filter now drops a line only when its text is exactly
+   `@[expose] public section` (mutant `grepbypass`).
+2. **The probe's reach.** It claimed every module that `run/` imports and imported three, so a
+   `csimp` swap in `Impl/Impact.lean` passed it (mutant `c3`). It now imports every module under
+   `core/Mitos/` and fails on a file there that it does not import.
+3. **Two conjuncts of `EveryEdgeEvidenced`.** Neither its `Admitted` conjunct nor the binding in
+   it was pinned by a theorem or a fixture. The locked theorem `graph_chain_facts_read` now
+   states the reading of every chain fact apart from `EveryEdgeEvidenced`, and the locked fixture
+   `forged_chain_not_evidenced` is false if `EveryEdgeEvidenced` drops the conjunct or checks only
+   a chain's two ends (mutants `l4` and `via`). Its bound chain is `Spec.Chains.chain` with the
+   binding moved to another path, so `Run.lean` imports `Spec.Chains`, and `chainReadings` moves
+   from `Proofs/Run.lean` into the locked `Examples`.
+4. **`core/Mitos/Proofs/README.md`.** Its one line says the folder proves that `Mitos.Impl` meets
+   the Challenge, which is wrong once `Proofs/Run.lean` lands. The task's `touches` now name it,
+   with the new line.
+
+Of its minor findings, the task file now lists as out of scope, each deferred to P3-007: the fields
+a worker prints beyond the key, a span of length 0, duplicate or out-of-order marks, and a worker
+that prints many marks for one large file. `checks:` gains `mitos-mutants --prepare`, which the
+check matrix asks for on a change to the proofs. The private `filterMap_eq_self` gives way to Init's
+lemmas. The other minor findings are in the PR's follow-up issue,
+[#1034](https://github.com/kitimark/mitos/issues/1034).
+
 **Verification** ([`sketch/CHECK.md`](sketch/CHECK.md)).
 
 - The build of `Mitos.Core.Spec.Run`, `Mitos.Core.Spec`, `Mitos.Proofs.Run` and
-  `Challenge.Resolver` exits 0: 47 jobs, 5.8 s from an empty `.lake`, one run. It ran on core's
-  own sources at `1e56275`, with five Mathlib modules as stand-ins, because no Mathlib `.olean`
-  was reachable.
-- Neither new file has a `sorry` or a `native_decide`. All 16 new theorems use only `propext`,
+  `Challenge.Resolver` exits 0: 47 jobs, 7.7 s from an empty `.lake`, one run. It ran on core's
+  own sources at `23f8268`, where `core/` is as at `1e56275`, with five Mathlib modules as
+  stand-ins, because no Mathlib `.olean` was reachable.
+- Neither new file has a `sorry` or a `native_decide`. All 18 new theorems use only `propext`,
   `Quot.sound` and `Classical.choice`.
-- `statements.lock` gains 47 lines and no `ext` line, and no existing line moves
+- `statements.lock` gains 51 lines and no `ext` line, and no existing line moves
   (`probe/Listed.lean`, `probe/ExtReach.lean`). The real `lake exe mitos-gate lock` did not run.
-- The grep prints no line. `probe/CompiledCode.lean` passes: it walks 52 core constants, with one
-  recursion twin that Lean wrote, `Mitos.splitBytes._unsafe_rec`.
-- Nine hand mutants were run, as in the table below.
-  - Each of the seven that change meaning is refused by a spec theorem whose statement is false
-    on it. Six of the seven are also refused by a fixture through `Impl.resolve`.
-  - The two compiled-code mutants pass every theorem and fixture, and the probe refuses both. The
-    grep catches only `c1`.
+- The grep prints no line. `probe/CompiledCode.lean` imports the 23 core modules and passes: it
+  walks 52 core constants, with one recursion twin that Lean wrote, `Mitos.splitBytes._unsafe_rec`.
+- Thirteen hand mutants were run, as in the table below.
+  - Each of the nine that change meaning is refused by a spec theorem whose statement is false on
+    it. Six of the nine are also refused by a fixture through `Impl.resolve`.
+  - The three compiled-code mutants pass every theorem and fixture, and the probe refuses all
+    three. The grep catches only `c1`.
+  - The grep's filter prints the line of `grepbypass`, which the synthesized filter dropped.
 - B's `graph` shape, applied to this sketch, builds with 0 `sorry`. Owner call 1 gives its cost.
 
 | Mutant | Edit | Spec refusers, false on it | `Impl.resolve` fixtures | grep | probe |
@@ -249,14 +279,19 @@ does not land in the repository.
 | `n7` | every id is 0 | `admit_admitted`, `admit_accounts`, `admit_readings` | both | none | not run |
 | `r1` | `admit` reverses its output | `admit_accounts`, `admit_readings` | both | none | not run |
 | `r2` | `graph` reverses the edges | `graph_keeps_edges` | none | none | pass |
+| `l4` | `EveryEdgeEvidenced` drops its `Admitted` conjunct | `forged_chain_not_evidenced` | none | none | pass |
+| `via` | `EveryEdgeEvidenced` checks the chain's two ends only | `forged_chain_not_evidenced` | none | none | pass |
 | `c1` | `@[implemented_by]` on `admit` | none | none | line 31 | refused |
 | `c2` | a `csimp` swap of `admit` in `Impl/Resolve.lean` | none | none | none | refused |
+| `c3` | the same swap in `Impl/Impact.lean` | none | none | none | refused |
+| `grepbypass` | a comment after `@[expose] public section` | none | none | line 5 | pass |
 
 The probe imports `Proofs/Run.lean`, so it ran only on the mutants whose `Impl.resolve` fixtures
-pass (`r2`, `c1`, `c2`). Lean keeps a failed theorem with `sorry` and goes on, so the table lists
-the first theorems whose own proofs fail and whose statements are false. `eq_admit_iff` is also
-false on `n1`, `n7` and `r1`, and `eq_graph_iff` on `n3`, `n4′`, `n6` and `r2`. `CHECK.md` also
-lists the theorems that only lose their proof script, such as `mem_graph` on `n4′` and `r2`.
+pass (`r2`, `l4`, `via`, `c1`, `c2`, `c3`, `grepbypass`). Lean keeps a failed theorem with `sorry`
+and goes on, so the table lists the first theorems whose own proofs fail and whose statements are
+false. `eq_admit_iff` is also false on `n1`, `n7` and `r1`, and `eq_graph_iff` on `n3`, `n4′`, `n6`
+and `r2`. `CHECK.md` also lists the theorems that only lose their proof script, such as `mem_graph`
+on `n4′` and `r2`, and the witnesses that show `forged_chain_not_evidenced` false on `l4` and `via`.
 
 ## Tradeoffs accepted
 
@@ -277,11 +312,14 @@ lists the theorems that only lose their proof script, such as `mem_graph` on `n4
   (deferred to P3-007).
 - **No default scope.** We accept that every producer of a mark states its scope, in exchange for
   never reading a missing scope as `.runtime`.
-- **47 lock lines**, 10 of them fixtures, in exchange for fixtures that a weakened statement
-  breaks. `eq_admit_iff` also breaks if any conjunct of `Admitted` is dropped.
+- **51 lock lines**, 13 of them fixtures, in exchange for fixtures that a weakened statement
+  breaks. `eq_admit_iff` also breaks if any conjunct of `Admitted` is dropped, and
+  `forged_chain_not_evidenced` if `EveryEdgeEvidenced` stops checking a chain's facts.
 - **A public `chainOf`.** It is a locked definition with its own `iff`, because the module system
   refuses a private definition inside the exposed `graph`.
-- **A five-line private helper**, in exchange for no Mathlib import.
+- **A spec file that imports another's fixtures.** `Run.lean` imports `Spec.Chains` for its
+  bound chain, in exchange for one chain that the locked fixture and `graph_resolve_chain` share.
+  `Spec.lean` already imports `Chains`, so the spec's closure does not grow.
 - **Unlocked real-resolver fixtures.** `graph_resolve_chain` and `graph_resolve_gap` sit in
   `Mitos.Proofs`, outside the lock. A spec file that imported `Impl.resolve` would make the
   implementation part of the spec. `lake build` and `lake check` still check them, and the locked
@@ -333,12 +371,12 @@ Risks:
   get && lake build`.
 - **`--paranoid`.** No spec fixture compares a `String` built from the non-ASCII file, and the
   `Proofs` fixtures use ASCII only. `lake comparator --paranoid` has not run on them.
-- **`decide` time.** The `Proofs/Run.lean` module, with its two fixtures, took 667 ms in the
+- **`decide` time.** The `Proofs/Run.lean` module, with its two fixtures, took 860 ms in the
   stand-in (one run). If they are slow against real Mathlib, the PR owner drops them and says so
   in the PR body.
 - **Compiled code after this row.** A later PR could add a `csimp` swap in `core/Mitos/Impl/` or
-  `run/`, neither of them an owner-kept path. No CI step would refuse it until the follow-up lands
-  (task file, deferrals).
+  `run/`, neither of them an owner-kept path. No CI step would refuse it until item 1 of
+  [#1034](https://github.com/kitimark/mitos/issues/1034) lands (task file, deferrals).
 - **A plan line this row makes wrong.** Plan `:289-293` names Mathlib's
   `List.nodup_zipIdx_map_snd` for ids that are positions, and the proofs now use Init's lemmas.
   The row's PR must not touch `plan/`, so a plan PR opened beside it fixes that line and the stale
@@ -347,9 +385,6 @@ Risks:
 
 ## Next implementation step
 
-Run the attack pass (the **architect** skill, Outputs). An agent that did not write this design
-runs it on `sonnet` at `xhigh` and edits nothing. It tries one way past the check of each in-scope
-line of `threat_model:`, and walks each fixture through the checks in order. Fold its findings
-into the task file. Then open the design PR, with the task file and this package under
-`tasks/P3-004-run-spec/`. The row's PR then starts from `main` with the sketch's three files, and
-its first command is `cd core && lake exe cache get && lake build`.
+The attack pass ran, and its findings are folded in (Synthesis decision, The attack pass). The
+row's PR starts from `main` with the sketch's four files under `sketch/core/`, and its first
+command is `cd core && lake exe cache get && lake build`.

@@ -5,9 +5,7 @@ open Mitos
 example (rs : List Run.Reading) : ∀ x ∈ Run.graph Impl.resolve (Run.admit rs),
     ∀ l ∈ x.chain.requirement :: x.chain.via ++ [x.chain.provision],
       ∃ r, rs[l.id]? = some r ∧ l.fact.span.text r.text.toList = some l.fact.ident.key.toList :=
-  fun x hx l hl =>
-    let ⟨r, h, _, _, _, _, _, _, _, _, hk⟩ := (Proofs.graph_evidenced_impl rs x hx).2.2.2.2 l hl
-    ⟨r, h, hk⟩
+  Run.graph_chain_facts_read Proofs.resolve_sound
 
 /-- The runner's refusals: the positions `admit` leaves out (`admit_accounts`). -/
 def refused (rs : List Run.Reading) : List (Run.Reading × Nat) :=
@@ -35,5 +33,5 @@ def evidence (rs : List Run.Reading) :=
 #eval (refused Run.Examples.readings).map (·.2)
 #eval (Run.admit Run.Examples.readings).map (·.id)
 #eval evidence Run.Examples.readings
-#eval evidence Proofs.chainReadings
-#eval (refused Proofs.chainReadings).map (·.2)
+#eval evidence Run.Examples.chainReadings
+#eval (refused Run.Examples.chainReadings).map (·.2)

@@ -1,0 +1,4 @@
+    x.chain.repoKey = x.edge.repoKey ∧ x.chain.through = x.edge.through ∧
+    Admitted rs (x.chain.requirement :: x.chain.via ++ [x.chain.provision])
+====
+    x.chain.repoKey = x.edge.repoKey ∧ x.chain.through = x.edge.through

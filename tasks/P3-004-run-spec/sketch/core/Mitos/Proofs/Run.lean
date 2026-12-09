@@ -16,23 +16,13 @@ theorem graph_keeps_edges_impl (rs : List Reading) :
     (graph resolve (admit rs)).map (·.edge) = (resolve (admit rs)).edges :=
   graph_keeps_edges resolve_sound (admit_wellFormed rs)
 
-/-- The three facts of `Spec.Chains.chain`, each read from its own file. Every text is ASCII. -/
-def chainReadings : List Reading :=
-  [ { repo := "web", rev := "a", path := "app.env", text := "DATABASE_URL", origin := .extractor "env"
-      mark := { kind := .requires, identKind := "env", span := ⟨0, 12⟩, scope := .runtime } },
-    { repo := "deploy", rev := "c", path := "web.yaml", text := "DATABASE_URL",
-      origin := .humanDeclaredOutsideSource "deploy/web.yaml"
-      mark := { kind := .binds { kind := "svc", key := "orders-db" }, identKind := "env",
-                span := ⟨0, 12⟩, scope := .runtime } },
-    { repo := "orders", rev := "d", path := "service.yaml", text := "orders-db",
-      origin := .extractor "svc"
-      mark := { kind := .provides, identKind := "svc", span := ⟨0, 9⟩, scope := .runtime } } ]
-
-/-- Through the real resolver, the readings give the one bound edge of `Spec.Chains.chain` with its
-chain, so `graph_evidenced_impl` does not hold only because a graph is empty. -/
+/-- Through the real resolver, `Run.Examples.chainReadings` gives the one bound edge of
+`Spec.Chains.chain` with its chain, so `graph_evidenced_impl` does not hold only because a graph
+is empty. -/
 theorem graph_resolve_chain :
-    admit chainReadings = Spec.Chains.chain ∧
-      (graph resolve (admit chainReadings)).map (fun x => (x.edge.key, x.edge.through, x.chain)) =
+    admit Examples.chainReadings = Spec.Chains.chain ∧
+      (graph resolve (admit Examples.chainReadings)).map
+          (fun x => (x.edge.key, x.edge.through, x.chain)) =
         [(.bound 0 1 2, ["deploy"],
           Chain.bound Spec.Chains.needDb Spec.Chains.bindDb Spec.Chains.provDb)] := by
   decide

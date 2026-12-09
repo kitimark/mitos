@@ -1,6 +1,6 @@
 module
 
-public import Mitos.Core.Spec.Resolve
+public import Mitos.Core.Spec.Chains
 
 @[expose] public section
 
@@ -182,18 +182,11 @@ private theorem chain_facts_mem {fs : List Located} {c : Chain} (hc : c ∈ deri
       or_false]
     rintro l (rfl | rfl | rfl) <;> assumption
 
-private theorem filterMap_eq_self {α : Type} {f : α → Option α} {l : List α}
-    (h : ∀ x ∈ l, f x = some x) : l.filterMap f = l := by
-  induction l with
-  | nil => rfl
-  | cons x l ih =>
-    simp only [List.filterMap_cons, h x (List.mem_cons_self ..),
-      ih fun y hy => h y (List.mem_cons_of_mem x hy)]
-
 theorem graph_keeps_edges {R : Resolver} {fs : List Located} (hs : Spec.Sound R)
     (wf : WellFormed fs) : (graph R fs).map (·.edge) = (R fs).edges := by
-  rw [graph, List.map_filterMap]
-  refine filterMap_eq_self fun e he => ?_
+  rw [graph, List.map_filterMap, ← List.map_inj_right fun _ _ => Option.some.inj,
+    List.map_filterMap_some_eq_filter_map_isSome, List.map_congr_left (g := some) fun e he => ?_,
+    List.filter_eq_self.2 (List.forall_mem_map.2 fun _ _ => rfl)]
   obtain ⟨c, hc, hk, -, -⟩ := hs fs wf e he
   rw [← hk, chainOf_derivation wf hc]
   rfl
@@ -215,6 +208,16 @@ theorem graph_evidenced {R : Resolver} {rs : List Reading} {fs : List Located}
   intro x hx
   obtain ⟨hc, hk, hr, ht⟩ := mem_graph hs wf hx
   exact ⟨hc, hk, hr, ht, fun l hl => ha l (chain_facts_mem hc l hl)⟩
+
+/-- What `run/check-evidence.sh` rests on: every fact of every chain, the binding included, reads
+its key in the reading that its id names. -/
+theorem graph_chain_facts_read {R : Resolver} {rs : List Reading} (hs : Spec.Sound R) :
+    ∀ x ∈ graph R (admit rs), ∀ l ∈ x.chain.requirement :: x.chain.via ++ [x.chain.provision],
+      ∃ r, rs[l.id]? = some r ∧ l.fact.span.text r.text.toList = some l.fact.ident.key.toList := by
+  intro x hx l hl
+  obtain ⟨-, -, -, -, ha⟩ := graph_evidenced hs (admit_wellFormed rs) (admit_admitted rs) x hx
+  obtain ⟨r, hr, -, -, -, -, -, -, -, -, hk⟩ := ha l hl
+  exact ⟨r, hr, hk⟩
 
 private theorem evidence_eq {x y : Evidence} (he : x.edge = y.edge) (hc : x.chain = y.chain) :
     x = y := by
@@ -303,6 +306,36 @@ theorem moved_fact_not_admitted : ¬ Admitted readings [{ needFact with path := 
   intro h
   obtain ⟨r, hr, -, -, hpath, -⟩ := h _ (List.mem_singleton_self _)
   simp only [readings, needFact] at hr
+  cases hr
+  exact absurd (congrArg String.toList hpath) (by decide)
+
+/-- The three facts of `Spec.Chains.chain`, each read from its own file. Every text is ASCII. -/
+def chainReadings : List Reading :=
+  [ { repo := "web", rev := "a", path := "app.env", text := "DATABASE_URL", origin := .extractor "env"
+      mark := { kind := .requires, identKind := "env", span := ⟨0, 12⟩, scope := .runtime } },
+    { repo := "deploy", rev := "c", path := "web.yaml", text := "DATABASE_URL",
+      origin := .humanDeclaredOutsideSource "deploy/web.yaml"
+      mark := { kind := .binds { kind := "svc", key := "orders-db" }, identKind := "env",
+                span := ⟨0, 12⟩, scope := .runtime } },
+    { repo := "orders", rev := "d", path := "service.yaml", text := "orders-db",
+      origin := .extractor "svc"
+      mark := { kind := .provides, identKind := "svc", span := ⟨0, 9⟩, scope := .runtime } } ]
+
+/-- `Spec.Chains.bindDb` at another path than its reading's. -/
+def movedBind : Located := { Spec.Chains.bindDb with path := "web.yml" }
+
+/-- A bound chain whose requirement and provision read, but whose binding is not the one read:
+the chain is a derivation of its facts, and its edge has the chain's key, repositories and
+`through`, but the chain is not evidence. -/
+theorem forged_chain_not_evidenced :
+    ¬ EveryEdgeEvidenced chainReadings [Spec.Chains.needDb, movedBind, Spec.Chains.provDb]
+      [{ edge := Spec.Chains.chainEdge
+         chain := Chain.bound Spec.Chains.needDb movedBind Spec.Chains.provDb }] := by
+  intro h
+  obtain ⟨-, -, -, -, ha⟩ := h _ (List.mem_singleton_self _)
+  obtain ⟨r, hr, -, -, hpath, -⟩ := ha movedBind (by
+    simp only [Chain.bound, List.cons_append, List.nil_append, List.mem_cons, true_or, or_true])
+  simp only [chainReadings, movedBind, Spec.Chains.bindDb] at hr
   cases hr
   exact absurd (congrArg String.toList hpath) (by decide)
 
