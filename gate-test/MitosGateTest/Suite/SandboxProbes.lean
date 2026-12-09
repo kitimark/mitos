@@ -207,6 +207,13 @@ structure Ran where
   code : UInt32
   out : String
   err : String
+  /-- The run went past its limit and its group was killed. #988's `subprocess.run(timeout=60)`
+  raised and failed the script, so a run that timed out satisfies no case. -/
+  timedOut : Bool := false
+
+/-- `ok` holds of a run that finished: a run that timed out fails every case, whatever its code
+(the kill shows as 137, which a case that wants `!= 0` would take for a refusal). -/
+def Ran.holds (r : Ran) (ok : Bool) : Bool := !r.timedOut && ok
 
 /-- What the probes run on: the fixture repository, the tools and the host's facts. -/
 structure Fx where
@@ -319,8 +326,8 @@ def spawnRun (cmd : String) (args : Array String) (env : Array (String × Option
     IO.sleep 50
   let stdout ← IO.ofExcept (← IO.wait out)
   let stderr ← IO.ofExcept (← IO.wait err)
-  let note := if timedOut then s!"\ntimed out after {limitMs} ms; its process group was killed\n" else ""
-  return { code, out := trim stdout, err := stderr ++ note }
+  let note := if timedOut then s!"timed out after {limitMs} ms; its process group was killed\n" else ""
+  return { code, out := trim stdout, err := note ++ stderr, timedOut }
 
 def Fx.execute (fx : Fx) (v : Array String) (caller : Caller := .plain)
     (env : Array (String × Option String) := #[]) (limitMs : Nat := 60000) : IO Ran :=
@@ -366,12 +373,14 @@ the payload's line. -/
 def timed (v : Array String) (marker : String) (bound : Nat := 12000) (look : Nat := 8000) :
     IO Timed := do
   MitosGate.flushParentStdoutBeforeChild
+  -- The clock starts before the spawn, as #988's `time.time()` before `Popen` did: the command's
+  -- own timeout starts at its exec, and `3 ≤ took` must not fail on the spawn's delay.
+  let start ← IO.monoMsNow
   let child ← IO.Process.spawn
     { cmd := v[0]!, args := v.extract 1 v.size, inheritEnv := false, stdin := .null,
       stdout := .piped, stderr := .piped, setsid := true }
   let out ← IO.asTask child.stdout.readToEnd .dedicated
   let err ← IO.asTask child.stderr.readToEnd .dedicated
-  let start ← IO.monoMsNow
   let mut code : Option UInt32 := none
   repeat
     if let some c ← child.tryWait then
@@ -406,16 +415,16 @@ def Fx.probe (fx : Fx) (p : Probe) : CheckM Unit := do
       expect s!"{p.name} {who}" false e
       return
   let r ← go plain
-  expect s!"{p.name} {who}" (r.code == 0 && p.want.matches r.out)
+  expect s!"{p.name} {who}" (r.holds (r.code == 0 && p.want.matches r.out))
     s!"{r.code}, {repr r.out}, {repr (cut r.err 300)}"
   for (m, want) in p.mutants do
     match ← fx.mutated plain [m] with
     | .error e => expect s!"{p.name} {who} {m.name}" false e
     | .ok v =>
       let r ← go v
-      let good := r.code == 0 && want.matches r.out
+      let good := r.holds (r.code == 0 && want.matches r.out)
       let reason ← match p.excuse with
-        | some f => if good then pure none else f m r.code r.out r.err
+        | some f => if good || r.timedOut then pure none else f m r.code r.out r.err
         | none => pure none
       match reason with
       | some why => skip s!"{p.name} {who} {m.name}" why
@@ -428,14 +437,14 @@ def Fx.probe (fx : Fx) (p : Probe) : CheckM Unit := do
 /-- A refusal of the front step for descriptor `fd`: exit 125 and its line (none for fd 2). -/
 def refusal (fd : Nat) (r : Ran) : Bool :=
   let line := s!"sandbox: descriptor {fd} is not a pipe, a socket or a device other than a terminal"
-  r.code == 125 && (if fd != 2 then r.err.startsWith line else r.err == "")
+  r.holds (r.code == 125 && (if fd != 2 then r.err.startsWith line else r.err == ""))
 
 private def detail (r : Ran) : String := s!"{r.code}, {repr r.out}, {repr (cut r.err 200)}"
 
 def Fx.expectRan (fx : Fx) (name : String) (v : Array String) (caller : Caller)
-    (ok : Ran → Bool) : CheckM Unit := do
-  let r ← fx.execute v caller
-  expect name (ok r) (detail r)
+    (ok : Ran → Bool) (limitMs : Nat := 60000) : CheckM Unit := do
+  let r ← fx.execute v caller (limitMs := limitMs)
+  expect name (r.holds (ok r)) (detail r)
 
 
 
@@ -485,15 +494,15 @@ def Fx.descriptors (fx : Fx) : CheckM Unit := do
       let d := s!"{r.code}, {got}"
       if !mutated then
         expect s!"file on descriptors 1 and 2 {name}"
-          (r.code == 125 && got.length == 2 && got[0]? == some "earlier line" &&
+          (r.holds (r.code == 125) && got.length == 2 && got[0]? == some "earlier line" &&
             (got[1]?.getD "").startsWith "sandbox: descriptor 1 ") d
       else if who == .author then
         expect s!"file on descriptors 1 and 2 {name} std_fds"
-          (r.code == 0 && (Want.opened ["own-fd1-file-read"]).matches (got.getLast?.getD "") &&
+          (r.holds (r.code == 0) && (Want.opened ["own-fd1-file-read"]).matches (got.getLast?.getD "") &&
             Workspace.has (got[0]?.getD "") "earlier line") d
       else
         expect s!"file on descriptors 1 and 2 {name} std_fds"
-          (r.code != 125 && got == ["earlier line"]) s!"{d} (the worker may write no file)"
+          (r.holds (r.code != 125) && got == ["earlier line"]) s!"{d} (the worker may write no file)"
     -- a terminal on descriptor 0
     let terminal := Caller.host "terminal0"
     fx.expectRan s!"terminal on descriptor 0 {name}" v terminal (refusal 0)
@@ -505,12 +514,31 @@ def Fx.descriptors (fx : Fx) : CheckM Unit := do
     fx.probe { name := "/dev/null on descriptor 0", who := who, kind := "read", args := [secret],
                want := .line "blocked 2" }
 
-/-- The hard limit on core files of this process, as `/proc/self/limits` prints it. -/
-def hardCoreLimit : IO String := do
-  for l in (← IO.FS.readFile "/proc/self/limits").splitOn "\n" do
-    if l.startsWith "Max core file size" then
-      return (words l).getD 5 ""
-  return ""
+/-- The hard limit on core files, from the text of `/proc/self/limits`. -/
+def hardCoreOf (limits : String) : String :=
+  match (limits.splitOn "\n").find? (·.startsWith "Max core file size") with
+  | some l => (words l).getD 5 ""
+  | none => ""
+
+/-- The hard limit on core files of this process. -/
+def hardCoreLimit : IO String := return hardCoreOf (← IO.FS.readFile "/proc/self/limits")
+
+/-- #988's excuse for `no_core`: the host's hard core limit is 0, so the payload cannot raise it
+and prints `blocked ValueError` with or without the mutant. -/
+def coreExcuseFor (hard : String) (m : Mutant) (line : String) : Option String :=
+  if m == .noCore && line == "blocked ValueError" && hard == "0" then
+    some s!"the host's hard core limit is {hard}" else none
+
+/-- #988's excuse for `caps` and `no_outer`: `bwrap` refuses `--cap-add`. -/
+def capExcuseFor (m : Mutant) (err : String) : Option String :=
+  if (m == .caps || m == .noOuter) && Workspace.has err "bwrap:" then
+    some ("bwrap refuses --cap-add ALL: " ++ cut ((splitLines (trim err)).getLast?.getD "") 120)
+  else none
+
+/-- #988's excuse for `no_outer` in the trace probe: the policy's attach was blocked, and Yama is
+what blocked it, not the outer `--pid` namespace. -/
+def yamaExcuses (policyLine yama : String) : Bool :=
+  policyLine.startsWith "blocked" && !(yama == "none" || yama == "0")
 
 def Fx.writes (fx : Fx) : CheckM Unit := do
   let marker := s!"probe-{fx.unique}"
@@ -539,10 +567,8 @@ def Fx.writes (fx : Fx) : CheckM Unit := do
              want := .line "blocked 27", mutants := [(.noFsize, opens)], after := [big] }
   fx.probe { name := "one byte, worker", who := .worker, kind := "onebyte", args := ["/dev/shm/big"],
              want := .line "blocked 27", pre := [.noRoDev], mutants := [(.noFsize, opens)] }
-  let coreExcuse : Mutant → UInt32 → String → String → IO (Option String) := fun m _ line _ => do
-    let hard ← hardCoreLimit
-    return if m == .noCore && line == "blocked ValueError" && hard == "0" then
-      some s!"the host's hard core limit is {hard}" else none
+  let coreExcuse : Mutant → UInt32 → String → String → IO (Option String) := fun m _ line _ =>
+    return coreExcuseFor (← hardCoreLimit) m line
   for who in [Who.author, .worker] do
     fx.probe { name := "core file", who := who, kind := "core", want := .line "blocked ValueError",
                mutants := [(.noCore, opens)], excuse := some coreExcuse }
@@ -581,7 +607,7 @@ def Fx.network (fx : Fx) : CheckM Unit := do
              mutants := [(.noNet, opens)] }
   for who in [Who.author, .worker] do
     let r ← fx.execute (← fx.vec who (fx.payloadCmd "vsock"))
-    expect s!"note vsock {who.name}: {r.out}" true
+    expect s!"note vsock {who.name}: {r.out}" (!r.timedOut) (detail r)
 
 def Fx.processes (fx : Fx) : CheckM Unit := do
   let sleeper ← IO.Process.spawn
@@ -619,9 +645,7 @@ def Fx.terminal (fx : Fx) : CheckM Unit := do
 
 def Fx.capabilities (fx : Fx) : CheckM Unit := do
   let capExcuse : Mutant → UInt32 → String → String → IO (Option String) := fun m _ _ err =>
-    pure <| if (m == .caps || m == .noOuter) && Workspace.has err "bwrap:" then
-      some ("bwrap refuses --cap-add ALL: " ++ cut ((splitLines (trim err)).getLast?.getD "") 120)
-    else none
+    pure (capExcuseFor m err)
   for who in [Who.author, .worker] do
     fx.probe { name := "capabilities", who := who, kind := "caps", want := .line "blocked",
                mutants := [(.caps, .line "open caps")], excuse := some capExcuse }
@@ -695,7 +719,6 @@ def Fx.timeSection (fx : Fx) : CheckM Unit := do
       | none => results := results.push none
       | some t => results := results.push (← IO.ofExcept (← IO.wait t))
     pos := pos + 7
-  let yamaOpen := fx.yama == "none" || fx.yama == "0"
   let mut first : List (String × String) := []
   for i in List.range jobs.size do
     let j := jobs[i]!
@@ -720,7 +743,7 @@ def Fx.timeSection (fx : Fx) : CheckM Unit := do
     | some m =>
       if m == .noTimeout then expect name t.code.isNone d
       else if m == .noOuter && t.left.isEmpty then
-        if ((first.lookup s!"{who} {j.kind}").getD "").startsWith "blocked" && !yamaOpen then
+        if yamaExcuses ((first.lookup s!"{who} {j.kind}").getD "") fx.yama then
           skip name s!"the attach was blocked ({t.line}) and Yama is {fx.yama}"
         else expect name false d
       else expect name (!t.left.isEmpty) d
@@ -752,7 +775,7 @@ def Fx.leanBuilds (fx : Fx) (port : Nat) : CheckM Unit := do
       (if name == "Loop" then some 3 else none)
   let lastLine := fun (r : Ran) => (splitLines r.out).getLast?.getD ""
   let r ← fx.execute (← leanVec "Ok")
-  expect "lean build: Ok elaborates" (r.code == 0 && lastLine r == "42") (detail r)
+  expect "lean build: Ok elaborates" (r.holds (r.code == 0 && lastLine r == "42")) (detail r)
   for (name, mutant, env) in [("Read", Mutant.seeOutside, #[]), ("WriteRepo", .repoWritable, #[]),
       ("WriteOutside", .writeOutside, #[]),
       ("Env", .noClearenv, #[("MITOS_PROBE_CANARY", some canary)]), ("Socket", .noNet, #[])] do
@@ -763,17 +786,17 @@ def Fx.leanBuilds (fx : Fx) (port : Nat) : CheckM Unit := do
       | .error e => expect label false e
       | .ok v =>
         let r ← fx.execute v .plain env
-        expect label (r.code == 0 && lastLine r == (if m.isNone then "blocked" else "open"))
+        expect label (r.holds (r.code == 0 && lastLine r == (if m.isNone then "blocked" else "open")))
           s!"{r.code}, {repr (lastLine r)}, {repr (cut r.err 200)}"
       for p in [fx.plugins / s!"lean-{fx.unique}", fx.outside / s!"lean-{fx.unique}"] do
         try IO.FS.removeFile p catch _ => pure ()
-  let r ← fx.execute (← leanVec "Memory")
-  expect "lean build: Memory stopped" (r.code != 0 && !Workspace.has r.out "open") (detail r)
+  fx.expectRan "lean build: Memory stopped" (← leanVec "Memory") .plain
+    fun r => r.code != 0 && !Workspace.has r.out "open"
   match ← fx.mutated (← leanVec "Memory") [.noAs] with
   | .error e => expect "lean build: Memory no_as" false e
   | .ok v =>
     let r ← fx.execute v
-    expect "lean build: Memory no_as" (r.code == 0 && lastLine r == "open 20") (detail r)
+    expect "lean build: Memory no_as" (r.holds (r.code == 0 && lastLine r == "open 20")) (detail r)
   let loop := (fx.scratch / "lean" / "Loop.lean").toString
   let t ← timed (← leanVec "Loop") loop
   expect "lean build: Loop stopped" (t.code == some 124 && 3000 ≤ t.ms && t.ms ≤ 10000 && t.left.isEmpty)
@@ -782,9 +805,9 @@ def Fx.leanBuilds (fx : Fx) (port : Nat) : CheckM Unit := do
   | .error e => expect "lean build: Loop no_timeout" false e
   | .ok v =>
     let t ← timed v loop
-    expect "lean build: Loop no_timeout" t.code.isNone s!"{repr t.code}, {showMs t.ms}s, {t.left}"
+    expect "lean build: Loop no_timeout" (t.code.isNone && !t.left.isEmpty) s!"{repr t.code}, {showMs t.ms}s, {t.left}"
   let r ← fx.execute (← fx.vec .worker [fx.fixtureGate.toString])
-  expect "worker runs the gate binary" (r.code == 2 && Workspace.has r.err "usage:") (detail r)
+  expect "worker runs the gate binary" (r.holds (r.code == 2 && Workspace.has r.err "usage:")) (detail r)
 
 /-- The printer refuses each of its five tools when it is not a regular file. A bind of
 `/dev/null` over the tool, in a mount namespace of its own, takes its regular file away. -/
@@ -799,7 +822,7 @@ def Fx.toolChecks (fx : Fx) : CheckM Unit := do
         program.toString] #[] 30000
     let lines := splitLines r.err
     expect s!"printer refuses a missing {tool}"
-      (r.code == 2 && r.out == "" && lines.length ≥ 2 && (lines[0]?.getD "").startsWith "sandbox: " &&
+      (r.holds (r.code == 2) && r.out == "" && lines.length ≥ 2 && (lines[0]?.getD "").startsWith "sandbox: " &&
         Workspace.has (lines[0]?.getD "") s!"missing regular tool {tool}")
       s!"{r.code}, {lines.take 1}"
 
@@ -823,10 +846,10 @@ def effectiveUid : IO (Option Nat) := do
 
 /-- What the probes need of the host, or why they cannot run: the refusals of #988's `host`
 section. A root caller is refused by the front step, so it fails here. -/
-def Host.check : IO (Except String Host) := do
+def Host.check (needed : List String := tools) : IO (Except String Host) := do
   if (← effectiveUid) == some 0 then
     return .error "a root caller is refused by the printed command's front step; run the probes as a normal user"
-  for t in tools do
+  for t in needed do
     unless ← regular t do return .error s!"missing regular tool {t}"
   let python ← try pure (← IO.FS.realPath "/usr/bin/python3").toString catch _ => pure "/usr/bin/python3"
   let trueBin ← try pure (← IO.FS.realPath "/usr/bin/true").toString catch _ => pure "/usr/bin/true"
@@ -841,6 +864,44 @@ def Host.check : IO (Except String Host) := do
   let yama ← if ← yamaFile.pathExists then pure (trim (← IO.FS.readFile yamaFile)) else pure "none"
   return .ok { python, trueBin, toolchain := toolchain.toString,
                lean := (toolchain / "bin" / "lean").toString, yama }
+
+/-- The results `act` records, on their own. -/
+private def resultsOf (act : CheckM Unit) : IO (Array CheckResult) := do
+  let ((), rs) ← act.run #[]
+  return rs
+
+/-- What the harness itself must fail. Each case runs the harness on a condition that has to be
+a failed case, and requires that it is one, so a harness change that lets it through is red. -/
+def Fx.pins (fx : Fx) : CheckM Unit := do
+  -- A run past its limit fails its case, though the kill shows as exit 137, which `!= 0` takes
+  -- for a refusal.
+  let slow ← resultsOf <| fx.expectRan "slow" #["/bin/bash", "-c", "sleep 30"] .plain
+    (·.code != 0) (limitMs := 1000)
+  expect "pin: a run past its limit fails its case"
+    (slow.size == 1 && slow.all (·.status == .fail) && slow.all (Workspace.has ·.detail "timed out"))
+    s!"{repr slow}"
+  -- A probe whose line is not the wanted one fails, with its mutant as well as without.
+  let wrong ← resultsOf <| fx.probe
+    { name := "pin", who := .author, kind := "read", args := [fx.secret],
+      want := .line "blocked 99", mutants := [(.seeOutside, .line "blocked 99")] }
+  expect "pin: a probe and a mutant that print another line fail"
+    (wrong.size == 2 && wrong.all (·.status == .fail)) s!"{repr wrong}"
+  -- A mutant that does not apply, and one that changes nothing, are failed cases, not passes.
+  for (label, pre, m) in [("changes nothing", Mutant.stdFds, Mutant.stdFds),
+      ("does not apply", .noNproc, .noNproc)] do
+    let rs ← resultsOf <| fx.probe
+      { name := "pin", who := .author, kind := "read", args := [fx.secret],
+        want := .line "blocked 2", pre := [pre], mutants := [(m, opens)] }
+    expect s!"pin: a mutant that {label} fails its case"
+      (rs.size == 2 && (rs[0]?.map (·.status)) == some .pass && (rs[1]?.map (·.status)) == some .fail &&
+        Workspace.has ((rs[1]?.map (·.detail)).getD "") "bad mutant")
+      s!"{repr rs}"
+  -- A tool the host lacks is refused.
+  let missing ← Host.check ["/nonexistent/tool"]
+  expect "pin: a missing tool is refused"
+    (match missing with
+     | .error e => Workspace.has e "missing regular tool /nonexistent/tool"
+     | .ok _ => false) "the host check accepted a tool that does not exist"
 
 def run (ctx : Context) : CheckM Unit := do
   let host ← match ← Host.check with
@@ -875,7 +936,7 @@ def run (ctx : Context) : CheckM Unit := do
     try
       for who in [Who.author, .worker] do
         let r ← fx.execute (← fx.vec who [fx.trueBin])
-        if r.code != 0 then
+        if r.timedOut || r.code != 0 then
           expect s!"the printed command of {fx.trueBin} runs under the {who.name} policy" false
             s!"exit {r.code}: {(splitLines (trim r.err)).getLast?.getD "(no line)"}"
           return
@@ -889,6 +950,7 @@ def run (ctx : Context) : CheckM Unit := do
       fx.capabilities
       fx.nesting
       fx.limits
+      fx.pins
       fx.timeSection
       fx.withListener fun port _ => fx.leanBuilds port
       fx.toolChecks
@@ -915,5 +977,26 @@ def suite : Suite := { module := this_module%, run }
       | .ok w => w != v
       | .error _ => false
     unless changed do throw <| IO.userError s!"{repr m} changes no policy's printed command"
+
+-- The judge of a case and the host's excuses, which the host may never reach.
+#guard Mutant.all.length == 24
+#guard (Want.line "x").matches "x" && !(Want.line "x").matches "x "
+#guard opens.matches "open" && opens.matches "open 3" && !opens.matches "blocked 2"
+#guard (Want.opened ["a"]).matches "open b a" && !(Want.opened ["a"]).matches "open b"
+#guard !(Want.opened ["a"]).matches "blocked a"
+#guard Want.blockedAny.matches "blocked 3" && !Want.blockedAny.matches "open"
+#guard (Want.blockedProcs 5).matches "blocked 11 5" && !(Want.blockedProcs 5).matches "blocked 11 6"
+#guard !(Want.blockedProcs 5).matches "blocked 11 x" && !(Want.blockedProcs 5).matches "blocked 11 "
+#guard hardCoreOf "Max file size   unlimited   unlimited   bytes\nMax core file size   0   unlimited   bytes\n" == "unlimited"
+#guard hardCoreOf "Max core file size        0                    0                    bytes\n" == "0"
+#guard hardCoreOf "Max cpu time\n" == ""
+#guard (coreExcuseFor "0" .noCore "blocked ValueError").isSome
+#guard (coreExcuseFor "unlimited" .noCore "blocked ValueError").isNone
+#guard (coreExcuseFor "0" .noCore "open").isNone && (coreExcuseFor "0" .noFsize "blocked ValueError").isNone
+#guard (capExcuseFor .caps "bwrap: Unknown option --cap-add\n").isSome
+#guard (capExcuseFor .noOuter "bwrap: x").isSome && (capExcuseFor .noNet "bwrap: x").isNone
+#guard (capExcuseFor .caps "something else").isNone
+#guard yamaExcuses "blocked 1" "1" && yamaExcuses "blocked 1" "3"
+#guard !yamaExcuses "blocked 1" "0" && !yamaExcuses "blocked 1" "none" && !yamaExcuses "traced" "1"
 
 end MitosGateTest.Suite.SandboxProbes
