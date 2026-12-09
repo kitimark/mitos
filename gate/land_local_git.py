@@ -1,20 +1,10 @@
 import os
 import re
 import subprocess
-import tempfile
-from contextlib import contextmanager
 from pathlib import Path
 
 
 class GitError(RuntimeError):
-    pass
-
-
-class MissingCandidate(GitError):
-    pass
-
-
-class ReplayConflict(GitError):
     pass
 
 
@@ -63,12 +53,6 @@ def branch_ref(name):
     return ref
 
 
-def replay_ref(slot):
-    if not isinstance(slot, str) or not re.fullmatch("[0-9a-f]{32}", slot):
-        raise GitError("invalid replay slot")
-    return f"refs/land/replay/{slot}"
-
-
 class LocalGit:
     def __init__(self, path):
         self.path = Path(path).resolve()
@@ -86,89 +70,3 @@ class LocalGit:
         if oid is None:
             raise GitError(f"expected a direct branch {name}")
         return oid
-
-    def pin(self, slot, candidate):
-        name = replay_ref(slot)
-        commit_id(candidate)
-        kind = git(self.git_dir, "cat-file", "--batch-check=%(objecttype)", input_text=f"{candidate}\n")
-        if kind == f"{candidate} missing":
-            raise MissingCandidate("recorded replay object is missing")
-        if kind != "commit":
-            raise GitError("expected a replay commit")
-        if self._direct_oid(name) == candidate:
-            return
-        with self._prepared(f"create {name} {candidate}\n"):
-            with git_process((self.git_dir, "show-ref", "--exists", name)) as probe:
-                _, errors = probe.communicate()
-                if probe.returncode != 2:
-                    raise GitError(errors.strip() or "replay pin slot is occupied")
-
-    def release(self, slot, candidate):
-        name = replay_ref(slot)
-        commit_id(candidate)
-        if self._direct_oid(name) != candidate:
-            return
-        with self._prepared(f"delete {name} {candidate}\n"):
-            if self._direct_oid(name) != candidate:
-                raise GitError("prepared replay pin differs from lease")
-
-    def rebase(self, head, base):
-        commit_id(head)
-        commit_id(base)
-        with tempfile.TemporaryDirectory(prefix="land-replay-") as work:
-            git("init", "--quiet", "--template=", work)
-
-            def replay(*args):
-                return git("-C", work, *args, objects=self.path / "objects")
-
-            fork = commit_id(replay("merge-base", "--all", base, head))
-            commits = replay("log", "--format=%T %P", "--reverse", f"{fork}..{head}").splitlines()
-            tree = replay("rev-parse", f"{fork}^{{tree}}")
-            if not commits:
-                raise GitError("no commits to replay")
-            for commit in commits:
-                fields = commit.split()
-                if len(fields) != 2 or fields[0] == tree:
-                    raise GitError("expected nonempty, linear commits")
-                tree = fields[0]
-            if fork == base:
-                return head
-            replay("checkout", "--quiet", "--detach", head)
-            try:
-                replay("rebase", "--reapply-cherry-picks", "--empty=stop", "--onto", base, fork)
-            except GitError as error:
-                if replay("ls-files", "--unmerged"):
-                    raise ReplayConflict("unmerged entries during replay") from error
-                raise
-            return commit_id(replay("rev-parse", "HEAD"))
-
-    @contextmanager
-    def _prepared(self, request):
-        args = (self.git_dir, "update-ref", "--no-deref", "--stdin")
-        with git_process(args, stdin=subprocess.PIPE) as update:
-            for commands, ack in (("start\n", "start: ok\n"), (request + "prepare\n", "prepare: ok\n")):
-                try:
-                    update.stdin.write(commands)
-                    update.stdin.flush()
-                except BrokenPipeError:
-                    finish(update)
-                    raise GitError("ref transaction stopped")
-                if update.stdout.readline() != ack:
-                    finish(update)
-                    raise GitError("ref transaction did not acknowledge command")
-            try:
-                yield
-            except BaseException:
-                finish(update, "abort\n")
-                raise
-            finish(update, "commit\n")
-
-    def publish(self, ref, before, candidate, base):
-        if ref.casefold() == "main":
-            raise GitError("main is read-only")
-        source = branch_ref(ref)
-        request = (f"verify refs/heads/main {commit_id(base)}\n"
-                   f"update {source} {commit_id(candidate)} {commit_id(before)}\n")
-        with self._prepared(request):
-            if self.tip("main") != base or self.tip(ref) != before:
-                raise GitError("prepared branch differs from lease")
