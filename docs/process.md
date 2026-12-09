@@ -177,12 +177,16 @@ under `.github/scripts/` (`*.test.sh` and `gate-tests.test.py`) and the example 
 the only required check, reads `prove`.
 
 A gate file that a module imports must itself be a module, because a module cannot import a
-non-module file. The build-time audits that walk the environment (`gate/MitosGate/Watch.lean`,
-`SuitesAudit.lean`, `Yaml.lean`, `Sandbox.lean`, `CheatsRun.lean`, `CheatsFixture.lean`,
-`LandCloses/Fixtures.lean` and `LockCases.lean`), the lock fixtures `LockFixture.lean` and
-`LockFixtureMeta.lean`, and the files that import them stay non-module on purpose: as modules,
-the audits would see only what their imports export, and the fixtures keep the lock's cases on
-non-module files.
+non-module file. The root `lakefile.toml` shows the boundary: the `MitosGate` library holds the
+files of `gate/MitosGate/` that start with `module`, and `MitosGateNonModule` the files that do
+not, each as an explicit root. `gate/lib-boundary-test.sh` fails when a file is a root of the
+library of the other kind, of both or of neither, or when a root has no file. A module that no
+library lists leaves the link of `mitos-gate` with undefined symbols. The build-time audits that
+walk the environment (`gate/MitosGate/Watch.lean`, `SuitesAudit.lean`, `Yaml.lean`, `Sandbox.lean`,
+`CheatsRun.lean`, `CheatsFixture.lean`, `LandCloses/Fixtures.lean` and `LockCases.lean`), the lock
+fixtures `LockFixture.lean` and `LockFixtureMeta.lean`, and the files that import them stay
+non-module on purpose: as modules, the audits would see only what their imports export, and the
+fixtures keep the lock's cases on non-module files.
 
 `core/lakefile.toml` and `run/lakefile.toml` set `requiresModuleSystem = true`. All files of `run/`
 are modules, so its build logs no warning. Lake warns at each non-module file that imports a core

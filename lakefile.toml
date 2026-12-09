@@ -7,9 +7,101 @@ packagesDir = "core/.lake/packages"
 name = "mitos-core"
 path = "core"
 
+# The files of gate/MitosGate/ that start with `module`. A module cannot import a non-module file,
+# so this library never needs MitosGateNonModule. gate/lib-boundary-test.sh checks that each file of
+# gate/MitosGate/ is a root of the library for its kind, and that each root has a file.
 [[lean_lib]]
 name = "MitosGate"
 srcDir = "gate"
+roots = [
+  "MitosGate.Accept",
+  "MitosGate.Base.Text",
+  "MitosGate.Cheats",
+  "MitosGate.CheatsShard",
+  "MitosGate.DecideList",
+  "MitosGate.Excerpt",
+  "MitosGate.GateId",
+  "MitosGate.Imports",
+  "MitosGate.IndexMod",
+  "MitosGate.Land",
+  "MitosGate.Lint",
+  "MitosGate.LockFixtureModule",
+  "MitosGate.Outcome",
+  "MitosGate.RunLog",
+  "MitosGate.Shadow.Types",
+  "MitosGate.Speech.Syntax",
+  "MitosGate.Surface",
+  "MitosGate.Util",
+  "MitosGate.Watch.Feed",
+  "MitosGate.Watch.KeyMap",
+  "MitosGate.Watch.Observe",
+  "MitosGate.Watch.Observe.Posts",
+  "MitosGate.Watch.Observe.Pulls",
+  "MitosGate.Watch.Route",
+  "MitosGate.Watch.Shared",
+  "MitosGate.Watch.Time",
+  "MitosGate.Watch.Topic",
+  "MitosGate.Watch.View",
+  "MitosGate.Watch.View.Health",
+  "MitosGate.Watch.Voice",
+  "MitosGate.Watch.Wake",
+]
+
+# The files of gate/MitosGate/ that do not start with `module` (docs/process.md says which stay so
+# on purpose).
+[[lean_lib]]
+name = "MitosGateNonModule"
+srcDir = "gate"
+roots = [
+  "MitosGate.CheatsAggregate",
+  "MitosGate.CheatsFixture",
+  "MitosGate.CheatsPlan",
+  "MitosGate.CheatsRecord",
+  "MitosGate.CheatsRun",
+  "MitosGate.CheatsSlot",
+  "MitosGate.ContentId",
+  "MitosGate.CtorIdx",
+  "MitosGate.ImportsCli",
+  "MitosGate.Land.Fifo",
+  "MitosGate.Land.Fifo.Fixtures",
+  "MitosGate.Land.OwnerCommand",
+  "MitosGate.LandCloses",
+  "MitosGate.LandCloses.Fixtures",
+  "MitosGate.LandClosesCli",
+  "MitosGate.LandViewCli",
+  "MitosGate.Lock",
+  "MitosGate.Lock.Canon",
+  "MitosGate.LockCases",
+  "MitosGate.LockFixture",
+  "MitosGate.LockFixtureMeta",
+  "MitosGate.Sandbox",
+  "MitosGate.ShardAggregate",
+  "MitosGate.Snapshot.Fields",
+  "MitosGate.Snapshot.Types",
+  "MitosGate.SnapshotCli",
+  "MitosGate.Speech.Stamp",
+  "MitosGate.SuitesAudit",
+  "MitosGate.SuitesCli",
+  "MitosGate.SuitesRecord",
+  "MitosGate.SuitesVerify",
+  "MitosGate.Watch",
+  "MitosGate.Watch.Deliver.Move",
+  "MitosGate.Watch.Deliver.Report",
+  "MitosGate.Watch.Gh",
+  "MitosGate.Watch.Render",
+  "MitosGate.WatchCli",
+  "MitosGate.Workflow.AppTokenPins",
+  "MitosGate.Workflow.CiPins",
+  "MitosGate.Workflow.ComparatorPins",
+  "MitosGate.Workflow.LandCommandPins",
+  "MitosGate.Workflow.PinNode",
+  "MitosGate.Workflow.Pins",
+  "MitosGate.Workflow.Placement",
+  "MitosGate.Workflow.Select",
+  "MitosGate.WorkflowCli",
+  "MitosGate.Yaml",
+  "MitosGate.Yaml.View",
+]
 
 [[lean_exe]]
 name = "mitos-gate"
