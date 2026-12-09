@@ -1,5 +1,9 @@
-import Mitos.Core
-import Models.«..».Mitos.Impl.Resolve
+module
+
+public import Mitos.Core
+public import Models.«..».Mitos.Impl.Resolve
+
+@[expose] public section
 
 namespace Models.ToyRequire
 

@@ -1,6 +1,10 @@
-import Mitos.Core
-import Models.ToyRequire
-import Aesop
+module
+
+public import Mitos.Core
+public import Models.ToyRequire
+public import Aesop
+
+public section
 
 open Mitos Models.ToyRequire
 

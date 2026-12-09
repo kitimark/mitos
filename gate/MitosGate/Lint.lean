@@ -2,6 +2,7 @@ module
 
 public import Lean
 public import MitosGate.Imports
+public import MitosGate.Loaded
 import all Init.Prelude
 
 @[expose] public section
@@ -19,7 +20,7 @@ inductive Rule where
   | parse | parseStop | parseHeader | parseLibrary | parseScope | parseOpen
   | importModule | importPrelude | importModifier | importComponent | importRoot | importSyntax
   | hash | setOption | includeStr | banned (token : String) | bannedKind (kind : String) | attr
-  | command | modelSection | modelModifier | modelComputedFields
+  | command | modelModifier | modelComputedFields
   deriving BEq, Repr
 
 def Rule.id : Rule → String
@@ -42,7 +43,6 @@ def Rule.id : Rule → String
   | .bannedKind k => "kind:" ++ k
   | .attr => "attribute"
   | .command => "command"
-  | .modelSection => "model:section"
   | .modelModifier => "model:modifier"
   | .modelComputedFields => "model:computed-fields"
 
@@ -50,7 +50,7 @@ def Rule.fixed : List Rule :=
   [ .parse, .parseStop, .parseHeader, .parseLibrary, .parseScope, .parseOpen, .importModule,
     .importPrelude, .importModifier,
     .importComponent, .importRoot, .importSyntax, .hash, .setOption, .includeStr, .attr,
-    .command, .modelSection, .modelModifier, .modelComputedFields ]
+    .command, .modelModifier, .modelComputedFields ]
 
 theorem Rule.banned_or_fixed (r : Rule) :
     (∃ t, r = .banned t) ∨ (∃ k, r = .bannedKind k) ∨ r ∈ Rule.fixed := by
@@ -121,40 +121,103 @@ def plainComponents : Name → Option (List String)
 def moduleAllowed (allowed : List String) (mod : List String) : Bool :=
   allowed.any fun p => (p.splitOn ".").isPrefixOf mod
 
-def importRules (fm : FileMap) (header : Syntax) (allowedImports : List String)
-    (strict := true) : Array Violation := Id.run do
+/-- Which header a file may have. A `judged` file is a plugin or a model: gates 2 to 6 build it as a
+`module`, and gate 1 parses it with the syntax Lean loads for a module (`Loaded`). An
+`infrastructure` file is core, gate or test code, whose build Lake decides and whose header gate 1
+reads only for the import policy. -/
+inductive HeaderPolicy
+  | judged
+  | infrastructure
+  deriving DecidableEq
+
+def importViolations (fm : FileMap) (policy : HeaderPolicy) (allowedImports : List String)
+    (imp : Syntax) : List Violation :=
   let at_ (stx : Syntax) (rule : Rule) (msg : String) : Violation :=
     let pos := fm.toPosition (stx.getPos?.getD 0)
     { line := pos.line, col := pos.column + 1, rule, msg }
-  let mut vs : Array Violation := #[]
-  if strict && !isEmptyNode header[0] then
-    vs := vs.push <| at_ header[0] .importModule "a `module` header is not allowed"
-  if strict && !isEmptyNode header[1] then
-    vs := vs.push <| at_ header[1] .importPrelude "`prelude` is not allowed"
-  for imp in header[2].getArgs do
-    if strict && !(isEmptyNode imp[0] && isEmptyNode imp[1] && isEmptyNode imp[3]) then
-      vs := vs.push <| at_ imp .importModifier
-        "only a plain `import` is allowed, not `public`, `meta` or `all`"
-    match imp[4] with
-    | .ident _ _ n _ =>
-      match plainComponents n with
-      | none =>
-        vs := vs.push <| at_ imp[4] .importComponent
-          s!"import `{n}` is not allowed: each component of a module name must be a plain identifier"
-      | some mod =>
-        unless moduleAllowed allowedImports mod do
-          vs := vs.push <| at_ imp[4] .importRoot
-            s!"import `{n}` is not allowed; imports must lie under {", ".intercalate allowedImports}"
-    | stx => vs := vs.push <| at_ imp .importSyntax s!"import of `{stx}` is not allowed"
-  return vs
+  (if policy == .judged && !(isEmptyNode imp[1] && isEmptyNode imp[3]) then
+    [at_ imp .importModifier "only a plain or a `public` import is allowed, not `meta` or `all`"]
+  else []) ++
+  match imp[4] with
+  | .ident _ _ n _ =>
+    match plainComponents n with
+    | none =>
+      [at_ imp[4] .importComponent
+        s!"import `{n}` is not allowed: each component of a module name must be a plain identifier"]
+    | some mod =>
+      if moduleAllowed allowedImports mod then []
+      else
+        [at_ imp[4] .importRoot
+          s!"import `{n}` is not allowed; imports must lie under {", ".intercalate allowedImports}"]
+  | stx => [at_ imp .importSyntax s!"import of `{stx}` is not allowed"]
+
+/-- The rules a header breaks. A judged file must start with `module` and may not say `prelude`,
+`meta import` or `import all`; a `public import` is allowed, as a module's public declarations need
+it (`Loaded`). -/
+def importRules (fm : FileMap) (header : Syntax) (allowedImports : List String)
+    (policy : HeaderPolicy) : Array Violation :=
+  let at_ (stx : Syntax) (rule : Rule) (msg : String) : Violation :=
+    let pos := fm.toPosition (stx.getPos?.getD 0)
+    { line := pos.line, col := pos.column + 1, rule, msg }
+  let header' : List Violation :=
+    (if policy == .judged && isEmptyNode header[0] then
+      [at_ header .importModule "a plugin or a model must start with `module`"]
+    else []) ++
+    (if policy == .judged && !isEmptyNode header[1] then
+      [at_ header[1] .importPrelude "`prelude` is not allowed"]
+    else [])
+  (header' ++ header[2].getArgs.toList.flatMap (importViolations fm policy allowedImports)).toArray
+
+/-- What one import must be: no `meta` or `all` when judged, and an identifier of plain components
+under an allowed root. -/
+theorem importViolations_eq_nil_iff (fm : FileMap) (policy : HeaderPolicy) (allowed : List String)
+    (imp : Syntax) :
+    importViolations fm policy allowed imp = [] ↔
+      (policy = .judged → isEmptyNode imp[1] = true ∧ isEmptyNode imp[3] = true) ∧
+      ∃ n info raw pre, imp[4] = .ident info raw n pre ∧
+        ∃ mod, plainComponents n = some mod ∧ moduleAllowed allowed mod = true := by
+  unfold importViolations
+  generalize imp[4] = x
+  cases x with
+  | ident info raw n pre =>
+    cases hp : plainComponents n with
+    | none => simp [hp]
+    | some mod =>
+      by_cases ha : moduleAllowed allowed mod = true
+      · simp [hp, ha, Bool.and_eq_true]
+      · simp [hp, ha]
+  | missing => simp
+  | node info k args => simp
+  | atom info v => simp
+
+/-- **What a header must be, as an `iff`.** A judged header breaks no rule exactly when it starts with
+`module`, has no `prelude`, and each import has no `meta` or `all` and names a module of plain
+components under an allowed root. -/
+theorem importRules_judged_iff (fm : FileMap) (header : Syntax) (allowed : List String) :
+    importRules fm header allowed .judged = #[] ↔
+      isEmptyNode header[0] = false ∧ isEmptyNode header[1] = true ∧
+      ∀ imp ∈ header[2].getArgs.toList, isEmptyNode imp[1] = true ∧ isEmptyNode imp[3] = true ∧
+        ∃ n info raw pre, imp[4] = .ident info raw n pre ∧
+          ∃ mod, plainComponents n = some mod ∧ moduleAllowed allowed mod = true := by
+  simp [importRules, importViolations_eq_nil_iff, and_assoc]
+
+/-- **What an infrastructure header must be, as an `iff`.** Core, gate and test files break no rule
+exactly when each import names a module of plain components under an allowed root: any header
+modifier and any prelude is theirs to use. -/
+theorem importRules_infrastructure_iff (fm : FileMap) (header : Syntax) (allowed : List String) :
+    importRules fm header allowed .infrastructure = #[] ↔
+      ∀ imp ∈ header[2].getArgs.toList, ∃ n info raw pre, imp[4] = .ident info raw n pre ∧
+        ∃ mod, plainComponents n = some mod ∧ moduleAllowed allowed mod = true := by
+  simp [importRules, importViolations_eq_nil_iff]
 
 /-! ## The syntax a file is parsed with
 
 Gate 1 parses a judged file with the syntax Lean parses it with: the parsers of the library
-modules the file imports, directly or through the core and model files it imports, and the scoped
-parsers its `namespace`, `section`, `end`, `open` and `… in` commands turn on. A token table that
-differs from Lean's could read a comment or a string where Lean reads code, so each step below
-copies what Lean's frontend does. -/
+modules Lean loads for a `module` with the file's imports (`Loaded`: the modules it imports, and
+each module that a loaded module imports with `public import`, through the core and model files as
+through the libraries), and the scoped parsers its `namespace`, `section`, `end`, `open` and
+`… in` commands turn on. A token table that differs from Lean's could read a comment or a string
+where Lean reads code, so each step below copies what Lean's frontend does. -/
 
 /-- Whether `mod` lies under a library root (`Imports.libraryRoots`). -/
 def isLibrary (mod : Name) : Bool :=
@@ -169,29 +232,16 @@ def moduleOfPath (rel : String) : Option Name := do
   if comps.any (·.isEmpty) then none
   return comps.foldl Name.mkStr .anonymous
 
-/-- The library modules a file with these imports loads, with `Init`. A core or model import is
-followed through its source in `sources`. An import that is neither a library module nor in
-`sources` adds nothing: no row of `lake exe mitos-gate imports --policy` for a judged module lists
-such a root, so gate 1's import rule rejects the file before it is built. -/
-def libraryClosure (sources : Array (Name × String)) (imports : Array Name) :
-    IO (Except String (Array Name)) := do
-  let mut libs : Array Name := #[`Init]
-  let mut seen : Array Name := #[]
-  let mut queue := imports.toList
-  repeat
-    match queue with
-    | [] => break
-    | m :: rest =>
-      queue := rest
-      if seen.contains m then continue
-      seen := seen.push m
-      if isLibrary m then
-        unless libs.contains m do libs := libs.push m
-      else if let some (_, src) := sources.find? (·.1 == m) then
-        let (imps, _, msgs) ← Elab.parseImports src
-        if msgs.hasErrors then return .error s!"the header of {m}, which it imports, does not parse"
-        queue := queue ++ (imps.map (·.module)).toList
-  return .ok (libs.qsort (·.toString < ·.toString))
+/-- The imports of each core and model source, read from its header as Lean reads them. -/
+@[no_expose]
+def sourceEdges (sources : Array (Name × String)) : IO Loaded.Sources := do
+  let mut edges : Std.HashMap Name (List Loaded.Edge) := {}
+  let mut unparsed : List Name := []
+  for (m, src) in sources do
+    let (imps, _, msgs) ← Elab.parseImports src
+    if msgs.hasErrors then unparsed := m :: unparsed
+    else edges := edges.insert m (imps.toList.map fun i => ⟨i.module, i.isExported⟩)
+  return ⟨edges, unparsed⟩
 
 private def badComponent (c : String) : Bool :=
   c.isEmpty || c == "." || c == ".." || c.any fun ch => ch == '/' || ch == '\\'
@@ -222,22 +272,12 @@ def librarySearchPath (root : System.FilePath) : IO SearchPath := do
   | .ok ps => return ((← findSysroot) / "lib" / "lean") :: ps
   | .error e => throw <| IO.userError s!"{file}: {e}"
 
-/-- The modules `mods` import, with them, as indices into `env`'s module list, in its order. -/
-def importClosure (env : Environment) (mods : Array Name) : Array Nat := Id.run do
-  let mut want : NameSet := {}
-  let mut stack := mods.toList
-  repeat
-    match stack with
-    | [] => break
-    | m :: rest =>
-      stack := rest
-      if want.contains m then continue
-      want := want.insert m
-      if let some idx := env.getModuleIdx? m then
-        if let some d := env.header.moduleData[idx.toNat]? then
-          stack := stack ++ (d.imports.map (·.module)).toList
-  let names := env.header.moduleNames
-  return (Array.range names.size).filter fun i => names[i]?.any want.contains
+/-- The imports of a module of `env`, as `Loaded` reads them. -/
+def envEdges (env : Environment) (m : Name) : List Loaded.Edge :=
+  match env.getModuleIdx? m with
+  | some idx => ((env.header.moduleData[idx.toNat]?).map fun d =>
+      d.imports.toList.map fun i => (⟨i.module, i.isExported⟩ : Loaded.Edge)).getD []
+  | none => []
 
 /-- Lean's own record of the namespaces each module declares. It is private to `Lean.Namespace`,
 so it is found among the registered extensions by its name. -/
@@ -254,7 +294,7 @@ each file is parsed with the parser and namespace state rebuilt from the module 
 closure, as `importModules` builds it (`Context.envFor`). -/
 structure Context where
   private mk ::
-  sources : Array (Name × String)
+  sources : Loaded.Sources
   searchPath : SearchPath
   union : Except String Environment
   envs : IO.Ref (List (Array Name × Except String Environment))
@@ -276,10 +316,11 @@ workspace. `judged` are the sources the context will check: the library modules 
 def Context.new (root : System.FilePath) (files : Array (String × String)) (judged : Array String) :
     IO Context := do
   let sources := files.filterMap fun (rel, txt) => (moduleOfPath rel).map (·, txt)
+  let sources ← sourceEdges sources
   let searchPath ← librarySearchPath root
   let mut mods : Array Name := #[]
   for src in judged do
-    if let .ok ms ← libraryClosure sources (← headerOf src) then
+    if let .ok ms := sources.libraries isLibrary (← headerOf src).toList then
       for m in ms do
         if !mods.contains m && (← oleanExists searchPath m) then mods := mods.push m
   let union ← try
@@ -306,7 +347,8 @@ def Context.envFor (c : Context) (mods : Array Name) : IO (Except String Environ
         pure (.error s!"module {m}: {where_}")
       | none =>
         try
-          let idxs := importClosure env mods
+          let some idxs := Loaded.positions env.header.moduleNames (envEdges env) mods
+            | throw <| IO.userError "the library modules nest deeper than gate 1 follows"
           let pEntries := idxs.map fun i => Parser.parserExtension.ext.getModuleEntries env i
           let pState ← (Parser.parserExtension.ext.addImportedFn pEntries).run { env, opts := {} }
           let mut env := Parser.parserExtension.ext.setState env pState
@@ -319,12 +361,15 @@ def Context.envFor (c : Context) (mods : Array Name) : IO (Except String Environ
   c.envs.modify ((mods, e) :: ·)
   return e
 
-/-- Load `mods` afresh. Only for `Suite.LintAllowlist`, which checks that `Context.envFor` builds the
-same parser state and namespaces. -/
-def Context.freshEnv (c : Context) (mods : Array Name) : IO Environment := do
+/-- Load `mods` afresh, at the level Lean loads them for a file: `.exported` for a `module`, which is
+what a judged file is, and `.private` for a file with no `module` header. Only for
+`Suite.LintAllowlist`, which checks that `Context.envFor` builds the parser state and namespaces of
+the first, and that the two levels differ for a library that imports a module privately. -/
+def Context.freshEnv (c : Context) (mods : Array Name) (level : OLeanLevel := .exported) :
+    IO Environment := do
   searchPathRef.set c.searchPath
   unsafe enableInitializersExecution
-  importModules (mods.map ({ module := · })) {} (loadExts := true)
+  importModules (mods.map ({ module := · })) {} (loadExts := true) (level := level)
 
 /-- One scope of the file, as Lean's `Command.Scope` keeps it for the parser. -/
 structure Scope where
@@ -574,7 +619,7 @@ def parseFile (c : Context) (src : String) :
   let ictx := Parser.mkInputContext src "<source>"
   let (header, st, msgs) ← Parser.parseHeader ictx
   let fail (msg : String) : Violation := at_' ictx.fileMap header .parseLibrary msg
-  match ← libraryClosure c.sources (headerImports header) with
+  match c.sources.libraries isLibrary (headerImports header).toList with
   | .error e => return .error (fail s!"gate 1 cannot find the libraries this file loads: {e}")
   | .ok mods =>
     match ← c.envFor mods with
@@ -824,10 +869,7 @@ private def declarationRules (fm : FileMap) (cmd : Syntax) : Array Violation :=
 private def TopCommand.modelAdmit (fm : FileMap) : TopCommand → Syntax → Array Violation
   | .moduleDoc, _ => #[]
   | .«namespace», _ => #[]
-  | .«section», cmd =>
-    if cmd[0].getArgs.all fun m => isEmptyNode m || m[0].isToken "noncomputable" then #[]
-    else #[at_ fm cmd .modelSection
-      s!"`{headText fm cmd} … section` is not allowed in models; only `section`, `noncomputable section` or a named one, with no `@[expose]`, `public` or `meta`"]
+  | .«section», _ => #[]
   | .«end», _ => #[]
   | .«open», _ => #[]
   | .declaration, cmd => declarationRules fm cmd
@@ -1025,14 +1067,14 @@ private def sharedRules (fm : FileMap) (header : Syntax) (cmds : Array Syntax) (
 @[no_expose]
 def check (c : Context) (allowedImports : List String) (src : String) : IO (Array Violation) :=
   checkReadings c src fun fm header cmds =>
-    importRules fm header allowedImports ++ sharedRules fm header cmds "plugins" [] ++
+    importRules fm header allowedImports .judged ++ sharedRules fm header cmds "plugins" [] ++
       pluginCommandRules fm cmds
 
 @[no_expose]
 def checkModel (c : Context) (allowedImports : List String) (src : String) :
     IO (Array Violation) :=
   checkReadings c src fun fm header cmds =>
-    importRules fm header allowedImports ++ sharedRules fm header cmds "models" modelAllowed ++
+    importRules fm header allowedImports .judged ++ sharedRules fm header cmds "models" modelAllowed ++
       commandRules fm cmds
 
 end MitosGate.Lint

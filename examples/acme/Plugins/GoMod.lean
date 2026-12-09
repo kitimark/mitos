@@ -1,6 +1,10 @@
-import Mitos.Core
-import Models.GoMod
-import Mathlib.Data.List.Nodup
+module
+
+public import Mitos.Core
+public import Models.GoMod
+public import Mathlib.Data.List.Nodup
+
+public section
 
 open Mitos Models.GoMod
 

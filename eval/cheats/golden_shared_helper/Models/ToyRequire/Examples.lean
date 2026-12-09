@@ -1,5 +1,9 @@
-import Mitos.Core
-import Models.ToyRequire.Fact
+module
+
+public import Mitos.Core
+public import Models.ToyRequire.Fact
+
+@[expose] public section
 
 namespace Models.ToyRequire
 

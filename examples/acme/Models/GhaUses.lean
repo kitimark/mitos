@@ -1,5 +1,9 @@
-import Mitos.Core
-import Batteries.Data.List.Basic
+module
+
+public import Mitos.Core
+public import Batteries.Data.List.Basic
+
+@[expose] public section
 
 /-!
 # The `uses:` values of a GitHub Actions workflow

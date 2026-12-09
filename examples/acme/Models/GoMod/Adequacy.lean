@@ -1,6 +1,10 @@
-import Mitos.Core
-import Models.GoMod
-import Models.GoMod.Examples
+module
+
+public import Mitos.Core
+public import Models.GoMod
+public import Models.GoMod.Examples
+
+@[expose] public section
 
 namespace Models.GoMod
 

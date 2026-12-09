@@ -58,6 +58,10 @@ def observe (env : Environment) (mod : Name) : CoreM Facts := do
   let implementedBy ← pairs.mapM fun (d, t) => do
     return { decl := d, target := t, generated := ← CtorIdx.generatedCtorIdxImpl env d t }
   let compiled := (IR.declMapExt.getModuleEntries env idx (level := .private)).map (·.name)
+  -- A module's `.olean` holds the compiled code of its `meta` closure and of what it exports;
+  -- the rest is only in its `.ir` file. A plain file's two lists hold the same names.
+  let compiled := compiled ++
+    ((IR.declMapExt.getModuleIREntries env idx).map (·.name)).filter (!compiled.contains ·)
   return {
     name := mod
     consts := data.constants.map fun c => ⟨c.name, kindOf c, safetyOf c⟩

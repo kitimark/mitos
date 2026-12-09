@@ -13,7 +13,7 @@ open Imports (allowedFor)
 def checkSource (allowed : List String) (src : String) : IO (Array Lint.Violation) := do
   match ← Lint.headerSyntax src with
   | .error v => return #[v]
-  | .ok (fm, header) => return Lint.importRules fm header allowed (strict := false)
+  | .ok (fm, header) => return Lint.importRules fm header allowed .infrastructure
 
 def checkFile (file : System.FilePath) (allowed : List String) : IO (Array String) := do
   return (← checkSource allowed (← IO.FS.readFile file)).map (·.render file.toString)

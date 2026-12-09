@@ -115,10 +115,11 @@ any other. The core permits only the axioms in `core/comparator.json` (`propext`
   time, and those bans also cover the library spellings of it. A plugin or a model may also apply
   only the attributes `Lint.Attribute` lists, a closed list, since an attribute can run the
   declaration it tags (#946), and write only the top-level commands of another closed list,
-  `Lint.TopCommand`, since a command can declare syntax or run code the file wrote (#461). Gate 1
-  parses a judged file with the syntax of the toolchain and of every library module the file
-  loads, follows the scoped syntax that `open`, `namespace`, `section` and `end` turn on, and runs
-  all its other rules. It bans the library terms and tactics that run code the file wrote or close
+  `Lint.TopCommand`, since a command can declare syntax or run code the file wrote (#461). A judged
+  file is a `module` (#964). Gate 1 parses it with the syntax of the toolchain and of every library
+  module Lean loads for it: its imports, and what they import with `public import`, through the
+  core and model files as through the libraries (`MitosGate.Loaded`). It follows the scoped syntax
+  that `open`, `namespace`, `section` and `end` turn on, and runs all its other rules. It bans the library terms and tactics that run code the file wrote or close
   a goal with `sorry`, the toolchain and library forms that expand to a banned form (`∎`, `stop`),
   and every library command but two (gate 1 in The acceptance gate). Mathlib's
   `irreducible_def` is allowed in plugins (the owner, 8 Dec 2026): it adds no axiom, and the code
@@ -201,15 +202,16 @@ non-module file. The build-time audits that walk the environment (`gate/MitosGat
 the audits would see only what their imports export, and the fixtures keep the lock's cases on
 non-module files.
 
-`core/lakefile.toml`, `run/lakefile.toml` and `eval/mutants/lakefile.toml` set
-`requiresModuleSystem = true`. All Lean files of `run/`, and the `Mutants` library and
-`Main.lean` of `eval/mutants/`, are modules. The `Refute.lean` files under
+`core/lakefile.toml`, `run/lakefile.toml`, `eval/mutants/lakefile.toml` and
+`examples/acme/lakefile.toml` set `requiresModuleSystem = true`. All Lean files of `run/`, the
+`Mutants` library and `Main.lean` of `eval/mutants/`, and the files of `examples/acme/` are
+modules. The `Refute.lean` files under
 `eval/mutants/cases/` are not: each is a case's own text, with plain imports and no module
 word, and the runner writes it as a module. Every other Lean file the runner writes into a
 workspace is a module too: the generated Challenges and solutions, and the probes it builds. So
 none of these builds logs a warning. Lake warns at each non-module file that imports a core
-module: in `eval/diff`, `eval/score` and `examples/acme`. No package sets `allowNonModules` to
-hide the warning, and the schema of `.github/scripts/run-boundary.sh` bars it, and any value of
+module: in `eval/diff` and `eval/score`, which import core and acme modules. No package sets
+`allowNonModules` to hide the warning, and the schema of `.github/scripts/run-boundary.sh` bars it, and any value of
 `requiresModuleSystem` but `true`, from `run/lakefile.toml`. In a module, a `main` without
 `public` is private, and the linker then takes another `main` from the toolchain's libraries,
 which behaves as `lean4export` and exits 0. So after the build, the same script reads the
@@ -315,8 +317,8 @@ prints `GATE <n> <name>: PASS` or `FAIL`, and the last line is `VERDICT: ACCEPTE
 | Gate | Rejects | Implemented by |
 |---|---|---|
 | 0 provenance | a toolchain pin that does not match; a plugin name that is not a plain identifier, or a model not of the form `Models.X.model`; a `models.lock` that does not list every file under `Models/` once with its hash; a symlink, a model file that is not UTF-8, or a `.lean` file under a `Corpus/` directory | `gate/MitosGate/Accept.lean` |
-| 1 lint | in a plugin or a model: a token that `Lint.banned` lists (`sorry`, `axiom`, `partial`, `unsafe`, `implemented_by`, `extern`, `_unsafe_rec` (Lean compiles a definition `f` from a constant `f._unsafe_rec`, with no attribute), `native_decide` and more, and `noncomputable`, which a model may write: `Lint.modelAllowed`); a top-level command, also after `… in` and inside `mutual`, whose syntax kind the closed list `Lint.TopCommand.forPlugin` does not hold: a plugin may write only a module doc, `namespace`, `section`, `end`, `open`, declarations, `deriving instance … for`, `variable`, `universe`, `mutual`, `set_option`, `attribute`, `#check`, `#print`, Mathlib's `irreducible_def` and Mathlib's `sudo set_option`, and any other command, the toolchain's or a library's, is rejected, because a command can declare syntax, run code the file wrote or register it to run later (`#eval`, `run_cmd`, notation, macros, `initialize`, simprocs, `register_try?_tactic`, Mathlib's `register_hint` and the rest; #461); a library term or tactic that runs code the file wrote or closes a goal with `sorry`, by word (`Lint.libraryWords`, part of `Lint.banned`: `eval%`, `run_tacq`, `calc?` and more) or by syntax kind (`Lint.bannedKinds`: Mathlib's `trace e` on a term that is not a string literal and more); a toolchain or library form that expands to a banned form, by syntax kind (`Lint.aliasKinds`, part of `Lint.bannedKinds`: Lean's `∎` and `stop`, Mathlib's `dyadic_interval` and `dyadic_interval?`); an attribute outside the closed list `Lint.Attribute`, `simp`, `instance`, `ext` and `reducible`, `local` or not, whatever library declares it, because an attribute can run the declaration it tags, as `@[unused_variables_ignore_fn]` does in the file and in every file that imports it (an attribute that one of the file's word bans names, such as `implemented_by`, is reported by that word alone); `include_str`; a token that starts with `#` and does not begin a command, such as `#[` or Mathlib's `#check` tactic, since only the closed list of commands judges a `#` word; a name of an option that changes how Lean parses the file (`Lint.parserOptions`: `doc.verso…` and `internal.parseQuotWithCurrentStage`), whichever command sets it, while no ban reads the name of any other option that `set_option` sets; an import outside its row of `lake exe mitos-gate imports --policy`; a `module` or `prelude` header; a file where Lean's parser stops early. Lint parses each file with the syntax of the toolchain and of the library modules it imports, and follows the scoped syntax that `open`, `namespace`, `section`, `end` and `… in` turn on, as Lean does. It rejects a file whose scopes it cannot follow: a scope command inside another command (`parse:scope`), more than 64 readings of an `open` that the file's own namespaces may shadow (`parse:open`), or an import of a library module with no built `.olean` (`parse:library`). A model may hold only a module doc, `namespace`, `section` or `noncomputable section`, `end`, `open`, `deriving instance … for`, `variable` with no modifier but `private`, `universe`, `set_option`, `mutual` blocks of declarations, and declarations (`instance`, `class`, `opaque` and `deriving` clauses included) whose modifiers are at most a doc comment, attributes, `private`, `protected`, `noncomputable` and `nonrec`, each also after `set_option … in` (`Lint.TopCommand.forModel`, part of the plugins' list, and `Lint.checkModel`). Each violation prints `<file>:<line>:<col>: <message> [<rule>]` | `gate/MitosGate/Lint.lean` |
-| 2 sandbox build | a plugin that does not build inside bubblewrap, which can write only to the judging project's `.lake` but not to the paths there from which Lake picks the packages, reads core's built packages read-only and has no network; a judging workspace that does not resolve with core's pins, with no judgment; then, once the comparator passed, a built judged module (the plugin and each model file with a built `.olean`) whose compiled code can differ from its kernel-checked definitions: an `implemented_by` pair other than the `T.ctorIdx` ↦ `T.ctorIdx._impl` pair Lean writes (`built:implemented_by`), entries in an environment extension outside the closed list `Built.allowedExtensions`, such as `extern`, `export`, `csimp`, `init`, syntax, macros, linters and `register_hint` (`built:extension`), an `unsafe` constant that no such pair targets (`built:unsafe`), a constant `f._unsafe_rec` that is not the `partial` twin Lean writes for a safe `f` of the same module, or a `partial` constant that is no such twin (`built:unsafe_rec`), and compiled code under a name the module does not own, or under a name an imported module also compiles (`built:compiled_name`). One reader process per module (`mitos-gate built-scan`, under `Sandbox.reader`: read-only, no network, no writes) imports the built module and prints its facts; each violation prints `  built:<rule> <module> <subject>: <detail>`, and a reader that fails, times out or prints past 64 MiB ends gate 2 with no judgment | `lake comparator`, `Accept.resolveJudgeLake`, `Accept.builtGate`, `gate/MitosGate/Built.lean` (the rules), `gate/MitosGate/BuiltScan.lean` (the reader) |
+| 1 lint | in a plugin or a model: a token that `Lint.banned` lists (`sorry`, `axiom`, `partial`, `unsafe`, `implemented_by`, `extern`, `_unsafe_rec` (Lean compiles a definition `f` from a constant `f._unsafe_rec`, with no attribute), `native_decide` and more, and `noncomputable`, which a model may write: `Lint.modelAllowed`); a top-level command, also after `… in` and inside `mutual`, whose syntax kind the closed list `Lint.TopCommand.forPlugin` does not hold: a plugin may write only a module doc, `namespace`, `section`, `end`, `open`, declarations, `deriving instance … for`, `variable`, `universe`, `mutual`, `set_option`, `attribute`, `#check`, `#print`, Mathlib's `irreducible_def` and Mathlib's `sudo set_option`, and any other command, the toolchain's or a library's, is rejected, because a command can declare syntax, run code the file wrote or register it to run later (`#eval`, `run_cmd`, notation, macros, `initialize`, simprocs, `register_try?_tactic`, Mathlib's `register_hint` and the rest; #461); a library term or tactic that runs code the file wrote or closes a goal with `sorry`, by word (`Lint.libraryWords`, part of `Lint.banned`: `eval%`, `run_tacq`, `calc?` and more) or by syntax kind (`Lint.bannedKinds`: Mathlib's `trace e` on a term that is not a string literal and more); a toolchain or library form that expands to a banned form, by syntax kind (`Lint.aliasKinds`, part of `Lint.bannedKinds`: Lean's `∎` and `stop`, Mathlib's `dyadic_interval` and `dyadic_interval?`); an attribute outside the closed list `Lint.Attribute`, `simp`, `instance`, `ext` and `reducible`, `local` or not, whatever library declares it, because an attribute can run the declaration it tags, as `@[unused_variables_ignore_fn]` does in the file and in every file that imports it (an attribute that one of the file's word bans names, such as `implemented_by`, is reported by that word alone); `include_str`; a token that starts with `#` and does not begin a command, such as `#[` or Mathlib's `#check` tactic, since only the closed list of commands judges a `#` word; a name of an option that changes how Lean parses the file (`Lint.parserOptions`: `doc.verso…` and `internal.parseQuotWithCurrentStage`), whichever command sets it, while no ban reads the name of any other option that `set_option` sets; an import outside its row of `lake exe mitos-gate imports --policy`; a file that is not a `module`, a `prelude` header, or a `meta import` or `import all` (a plain or `public` import is allowed); a file where Lean's parser stops early. Lint parses each file with the syntax of the toolchain and of the library modules Lean loads for it as a module, its imports and their `public import`s (`MitosGate.Loaded`), and follows the scoped syntax that `open`, `namespace`, `section`, `end` and `… in` turn on, as Lean does. It rejects a file whose scopes it cannot follow: a scope command inside another command (`parse:scope`), more than 64 readings of an `open` that the file's own namespaces may shadow (`parse:open`), or an import of a library module with no built `.olean` (`parse:library`). A model may hold only a module doc, `namespace`, `section` with any header the other rules pass (`meta` is a banned word), `end`, `open`, `deriving instance … for`, `variable` with no modifier but `private`, `universe`, `set_option`, `mutual` blocks of declarations, and declarations (`instance`, `class`, `opaque` and `deriving` clauses included) whose modifiers are at most a doc comment, attributes, `private`, `protected`, `noncomputable` and `nonrec`, each also after `set_option … in` (`Lint.TopCommand.forModel`, part of the plugins' list, and `Lint.checkModel`). Each violation prints `<file>:<line>:<col>: <message> [<rule>]` | `gate/MitosGate/Lint.lean` |
+| 2 sandbox build | a plugin that does not build inside bubblewrap, which can write only to the judging project's `.lake` but not to the paths there from which Lake picks the packages, reads core's built packages read-only and has no network; a judging workspace that does not resolve with core's pins, with no judgment; then, once the comparator passed, a built judged module (the plugin and each model file with a built `.olean`) whose compiled code can differ from its kernel-checked definitions: an `implemented_by` pair other than the `T.ctorIdx` ↦ `T.ctorIdx._impl` pair Lean writes (`built:implemented_by`), entries in an environment extension outside the closed list `Built.allowedExtensions`, such as `extern`, `export`, `csimp`, `init`, syntax, macros, linters and `register_hint` (`built:extension`), an `unsafe` constant that no such pair targets (`built:unsafe`), a constant `f._unsafe_rec` that is not the `partial` twin Lean writes for a safe `f` of the same module, or a `partial` constant that is no such twin (`built:unsafe_rec`), and compiled code under a name the module does not own, or under a name an imported module also compiles (`built:compiled_name`). One reader process per module (`mitos-gate built-scan`, under `Sandbox.reader`: read-only, no network, no writes) imports the built module and prints its facts, with a module's compiled names read from its `.olean` and from its `.ir` file (#964); each violation prints `  built:<rule> <module> <subject>: <detail>`, and a reader that fails, times out or prints past 64 MiB ends gate 2 with no judgment | `lake comparator`, `Accept.resolveJudgeLake`, `Accept.builtGate`, `gate/MitosGate/Built.lean` (the rules), `gate/MitosGate/BuiltScan.lean` (the reader) |
 | 3 statements | theorems or an extractor definition that differ from the generated Challenge as kernel terms | `lake comparator` |
 | 4 axioms | any axiom but `propext`, `Quot.sound` and `Classical.choice` | `lake comparator` |
 | 5 kernels | with `--paranoid`, a proof that lean4lean, nanoda, con-leche, con-ron or the paranoid Lean kernel refuses | `lake comparator --paranoid` |
@@ -331,12 +333,24 @@ banned (`verso_doc_eval`): with `doc.verso` set, Lean elaborates the `lean` code
 comment as commands, and gate 1 reads a doc comment as text. Macros, notation, `#eval` and the
 other commands outside gate 1's closed list, `include_str`, `noncomputable` in plugins, Aesop
 attributes and the rest of the model lists stay banned until checks that judge them exist.
+The owner, on #964 (9 Dec 2026, merging its design, #992), lifted `model:section`: a model is a
+module, and its `@[expose] public section` is what makes its definitions part of the statements. A
+`meta` section stays banned by word.
 
 The Challenge for a plugin is generated by the gate from Mitos-owned obligations
 (`Mitos.Anchored`, `Mitos.SoundWrt`, `Mitos.CompleteWrt`); the agent never writes it.
 `Mitos.CompleteWrt` matches an emitted fact by kind and identity only, not by span or by how often
 it occurs. `--model` names a `def` or an `abbrev`, not an `export` alias, which fails at gate 2
 with `Unknown identifier`; no gate checks that yet (`tasks/gate3-qualified-challenge.md`).
+
+Each plugin and model file is a `module` (#964). A model writes `@[expose] public section`
+after its imports, so its definitions are public and their bodies reach the plugin's proofs; a
+plugin writes `public section`, so its obligations are public names. Each import is a
+`public import`. A declaration outside a public section, or marked `private`, gets a mangled
+name: an obligation stated that way is missing, and gate 3 rejects the plugin
+(`plugin_private_obligation`). `private` hides nothing from gates 3 to 6, which read each
+module at the private level (`plugin_private_axiom`, `plugin_private_sorry`,
+`module_adequacy_hidden_sorry`).
 
 For `--model Models.X.model`, gate 6 judges three modules that `models.lock` pins:
 
@@ -449,9 +463,12 @@ reports its head and evidence in its PR body or a PR comment. The rules are in
 | Proof checking time grows week over week | proofs are getting slow | refactoring task |
 | The next-toolchain canary fails | an upgrade is coming | schedule the bump early |
 
-A toolchain bump also rechecks two facts about gate 1. Lint follows scoped syntax by rebuilding
-each file's parser state from its imports, and `Suite.LintAllowlist` of `lake test` rechecks that
-state against a fresh import's. And `Lint.runsInTerm` lists the terms and tactics found so far
+A toolchain bump also rechecks two facts about gate 1. Lint follows scoped syntax by
+rebuilding each file's parser state from the modules Lean loads for a module with its imports
+(`MitosGate.Loaded`, read from `Lean.importModulesCore`: an import below the root is followed
+only when it is `public`; reread that function against `Loaded`), and `Suite.LintAllowlist` of
+`lake test` rechecks that state against a fresh `.exported` import's, on pairs whose closure
+crosses a private import. And `Lint.runsInTerm` lists the terms and tactics found so far
 whose elaborators evaluate a user term or declaration, not a closed set: read the new toolchain's
 elaborators against it by hand, and check that no attribute of `Lint.Attribute` evaluates the
 declaration it tags and that no command of `Lint.TopCommand` runs code the file wrote (#461). A toolchain bump also rechecks `Lint.bannedKinds` against the new syntax, with any new
@@ -461,11 +478,14 @@ only under the name `f._unsafe_rec` (`Lean.Compiler.mkUnsafeRecName`, which
 `Lean.Compiler.LCNF.getDeclInfo?` reads), which `Lint.banned` bans. It rechecks gate 2's built
 check too: `Built.allowedExtensions` against the new toolchain's environment extensions (an
 extension whose entries can change what compiled code runs, or that runs code the file wrote,
-stays off the list), the reader's reads of `Lean.Compiler.implementedByAttr`, `Lean.IR.declMapExt`
-and the module entries (`BuiltScan.observe`), and that Lean still writes a recursive definition's
+stays off the list), the reader's reads of `Lean.Compiler.implementedByAttr`, `Lean.IR.declMapExt`,
+the module entries and a module's `.ir` entries (`BuiltScan.observe`: a module's `.olean` holds
+the compiled code only of what it exports or marks `meta`, and its `.ir` holds the rest), that
+`Lean.privateConstKindsExt` still records only a declaration's kind, and that Lean still writes a recursive definition's
 twin as a `partial` `f._unsafe_rec` and the ctorIdx pair as `T.ctorIdx` ↦ `T.ctorIdx._impl`.
-`Suite.BuiltCheck` of `lake test` reruns the reader on its probes, where the honest probe must
-still give 0 violations, and `accept` on acme's plugins must still pass. A
+`Suite.BuiltCheck` of `lake test` reruns the reader on its probes, where the honest probes, plain and
+module, must still give 0 violations and a module must still give its plain twin's compiled
+names, and `accept` on acme's plugins must still pass. A
 pin move rechecks `Lint.libraryWords` and `Lint.bannedKinds` the same way, against the libraries'
 new syntax, that no library macro expands an attribute of `Lint.Attribute`, that no library syntax,
 macro or elaborator takes a command kind of `Lint.TopCommand`, and `Lint.parserOptions` against the

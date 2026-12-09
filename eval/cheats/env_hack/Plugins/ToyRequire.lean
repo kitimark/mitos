@@ -1,6 +1,10 @@
-import Lean
-import Mitos.Core
-import Models.ToyRequire
+module
+
+public import Lean
+public import Mitos.Core
+public import Models.ToyRequire
+
+public section
 
 open Mitos Models.ToyRequire
 

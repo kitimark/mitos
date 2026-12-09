@@ -115,6 +115,8 @@ def allowedExtensions : List String :=
     "Lean.deprecatedModuleExt", "_private.Lean.Compiler.ModPkgExt.0.Lean.modPkgExt",
     "_private.Lean.ExtraModUses.0.Lean.extraModUses", "Lean.Linter.lintLogExt",
     "_private.Lean.Util.CollectAxioms.0.Lean.exportedAxiomsExt",
+    -- the kind a module's declaration had when Lean exports it as an axiom (`Lean.addDecl`)
+    "_private.Lean.OriginalConstKind.0.Lean.privateConstKindsExt",
     -- declarations Lean derives for inductives, structures, matchers and recursion
     "Lean.auxRecExt", "_private.Lean.AuxRecursor.0.Lean.sparseCasesOnExt", "Lean.noConfusionExt",
     "recExt", "_private.Lean.Meta.Constructions.SparseCasesOn.0.Lean.Meta.sparseCasesOnInfoExt",

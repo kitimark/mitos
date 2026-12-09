@@ -1,6 +1,7 @@
 name = "acme"
 defaultTargets = ["Models", "Plugins"]
 packagesDir = "../../core/.lake/packages"
+requiresModuleSystem = true
 
 [[require]]
 name = "mitos-core"

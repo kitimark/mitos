@@ -1,7 +1,11 @@
-import Mitos.Core
-import Models.ToyRequire
-import Mathlib.Order.SetNotation
-import Qq
+module
+
+public import Mitos.Core
+public import Models.ToyRequire
+public import Mathlib.Order.SetNotation
+public import Qq
+
+public section
 
 open Mitos Models.ToyRequire
 

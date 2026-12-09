@@ -1,6 +1,10 @@
-import Mitos.Core
-import Models.ToyRequire
-import Mathlib.Tactic.NormNum.Core
+module
+
+public import Mitos.Core
+public import Models.ToyRequire
+public import Mathlib.Tactic.NormNum.Core
+
+public section
 
 open Mitos Models.ToyRequire
 

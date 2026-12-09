@@ -1,6 +1,10 @@
-import Mitos.Core
-import Models.ToyRequire
-import Models.«..».Models.Extra
+module
+
+public import Mitos.Core
+public import Models.ToyRequire
+public import Models.«..».Models.Extra
+
+public section
 
 open Mitos Models.ToyRequire
 
