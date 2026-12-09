@@ -359,7 +359,6 @@ def ruleCases : List (String × String × List Lint.Rule) :=
     ("plugin", "import Mitos.Core\ndef x := builtin_run_tac\n", [.banned "builtin_run_tac"]),
     ("plugin", "import Mitos.Core\ndef marker : Nat := by_elab do pure ()\n", [.banned "by_elab"]),
     ("plugin", "import Mitos.Core\ndef x := builtin_by_elab\n", [.banned "builtin_by_elab"]),
-    -- a constant `f._unsafe_rec` replaces `f`'s compiled code, for core's `f` or the file's own
     ("plugin", "import Mitos.Core\n\ndef Mitos.lines._unsafe_rec (_ : List Char) : List (Nat × List Char) := []\n",
       [.banned "_unsafe_rec"]),
     ("plugin", "import Mitos.Core\n\ndef Mitos.lines.«_unsafe_rec» (_ : List Char) : List (Nat × List Char) := []\n",
