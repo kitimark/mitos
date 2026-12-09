@@ -45,3 +45,4 @@ kind:Aesop.Frontend.Parser.tactic_clause(Add_)
 kind:Inclusion.inclusion
 kind:Inclusion.inclusion?
 kind:Mathlib.Tactic.Hint.hintStx
+kind:Lean.Parser.Tactic.tacticStop_

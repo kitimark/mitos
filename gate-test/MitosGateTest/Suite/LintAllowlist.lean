@@ -237,6 +237,8 @@ def pluginAccepted : List (String × String) :=
       "import Mitos.Core\n\ndef line_parser : Nat := 0\ntheorem t : line_parser = 0 := rfl\n"),
     ("the commands of the closed list, after … in and in mutual (#461)",
       "import Mitos.Core\n\n/-! A plugin. -/\n\nuniverse u\n\nsection S\nvariable (n : Nat) in\ntheorem t : n = n := rfl\nend S\n\nopen Nat in\ndef x : Nat := succ 1\n\nmutual\ndef a : Nat → Nat\n  | 0 => 0\n  | k + 1 => b k\ndef b : Nat → Nat\n  | 0 => 0\n  | k + 1 => a k\nend\n\n#check x\n#print x\n#print \"done\"\nset_option pp.all true in\n#check x\n"),
+    ("a name and a range's field spelled like the stop tactic, which is banned by kind (#959)",
+      "import Mitos.Core\n\ndef stop : Nat := 1\ndef s (r : Std.Legacy.Range) : Nat := r.stop\n"),
     ("names of library commands, which are no longer word bans (#461)",
       "import Mitos.Core\n\n" ++ String.join (formerCommandWords.map fun w => s!"def {w} : Nat := 0\n")) ]
 
@@ -527,6 +529,14 @@ def ruleCases : List (String × String × List Lint.Rule) :=
       [.bannedKind "Inclusion.inclusion?"]),
     ("plugin", "import Mathlib.Tactic.Hint\n\ntheorem t : True := by hint\n",
       [.bannedKind "Mathlib.Tactic.Hint.hintStx"]),
+    ("plugin", "import Mitos.Core\n\ntheorem t : True := by ∎\n", [.bannedKind "tactic∎"]),
+    ("plugin", "import Mitos.Core\n\ntheorem t : True := ∎\n", [.bannedKind "term∎"]),
+    ("plugin", "import Mitos.Core\n\ntheorem t : 1 = 2 := by\n  stop\n    rfl\n",
+      [.bannedKind "Lean.Parser.Tactic.tacticStop_"]),
+    ("plugin", "import Mathlib.Tactic.Inclusion.Extension.IntervalDyadicReal.Tactic\n\ntheorem t : True := by dyadic_interval\n",
+      [.bannedKind "Inclusion.dyadicInterval"]),
+    ("plugin", "import Mathlib.Tactic.Inclusion.Extension.IntervalDyadicReal.Tactic\n\ntheorem t : True := by\n  dyadic_interval?\n  trivial\n",
+      [.bannedKind "Inclusion.dyadicInterval?"]),
     -- commands outside `TopCommand.forPlugin` (#461), the toolchain's and the libraries'
     ("plugin", "import Mitos.Core\nrun_cmd pure ()\n", [.command]),
     ("plugin", "import Mitos.Core\nrun_elab pure ()\n", [.command]),
