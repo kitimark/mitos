@@ -80,6 +80,13 @@ Decisions, with their reasons.
   has to find the paths itself, and gate 7 judges it on bytes the model never saw. The way to take
   the shortcut away would be a model whose `Holds` is not computable, which cannot be decided on
   the golden files; that is a plan change.
+- **Corpus.** 20 cases: 7 sampled `.go` files from the pinned repositories of the GoMod corpus
+  (cobra, gopls, kubernetes, rsc-quote, tailscale with a real `import "C"` and a build constraint,
+  traefik, zap: aliases, blank imports, long groups) and 13 hand-made hard cases (alias, byte order
+  mark, build tag, cgo, comments and strings that look like imports, CRLF, duplicate, escapes,
+  none, plain, separators, imports followed by strings, non-ASCII). `expected.tsv` is written by
+  `eval/oracle/refresh.sh` (go1.24.7): 106 rows. A model filter over positions, run on the 20
+  files, gives the same rows but for the 3 triaged ones (#983).
 - **Plugin read of the lexer.** The lexer is public. A plugin may import `Models.GoLex`, as GoMod's
   plugin imports `Models.GoMod`'s tokens.
 

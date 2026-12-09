@@ -1,0 +1,9 @@
+package p
+
+import (
+	_ "embed"
+	. "strings"
+	f "fmt"
+)
+
+var _ = f.Sprint(ToUpper("x"))
