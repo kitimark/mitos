@@ -505,10 +505,71 @@ owner_decisions:
 
 ## Done when
 - [ ] all `checks` pass locally, and `accept-plugins.sh --record` moves no record
-- [ ] no `sorry`, no new axioms: `#print axioms Mitos.Proofs.graph_evidenced_impl` lists only
-  `propext`, `Quot.sound`, `Classical.choice`
-- [ ] each in-scope function of `threat_model` has its characterizing theorem, proved
-  (`eq_admit_iff`, `chainOf_eq_some`, `eq_graph_iff`)
-- [ ] the grep prints no line and `CompiledCode.lean` passes at the head, both in the PR body
+- [x] no `sorry`, no new axioms: `#print axioms Mitos.Proofs.graph_evidenced_impl` lists only
+  `propext`, `Quot.sound`, `Classical.choice` (in the stand-in build, see Build notes)
+- [x] each in-scope function of `threat_model` has its characterizing theorem, proved
+  (`eq_admit_iff`, `chainOf_eq_some`, `eq_graph_iff`) (in the stand-in build)
+- [x] the grep prints no line and `CompiledCode.lean` passes at the head, both in the PR body (the
+  probe in the stand-in build)
 - [ ] `lake comparator --paranoid` passes with `core/Challenge/` and `core/comparator.json` unchanged
-- [ ] run-log record written (ops/runs/)
+- [x] run-log record written (ops/runs/)
+
+## Deviations
+
+- **`find?_id`'s proof.** `find?_id` is a private helper in `core/Mitos/Core/Spec/Run.lean`. The
+  sketch closes it with `wf.injOn hxm hl hid`. The build proves the same step from `WellFormed`
+  with Init's `List.pairwise_map`, `List.Pairwise.imp` and
+  `List.Pairwise.forall_of_forall_of_flip`, so `Run.lean` does not use `WellFormed.injOn`.
+  - Why: one case of `lake test`'s `LockMeaning` suite, "an injOn statement change moves its line,
+    and so does swapping the sides of an equality in it", turns `WellFormed.injOn` into a
+    conjunction in a copy of the core. It rewrites the seven `wf.injOn ` uses it expects in
+    `Spec/Derivations.lean`, then builds `+Mitos.Core.Spec:olean`, which now includes `Run.lean`.
+    With the sketch's proof, that build fails at `Run.lean:130:10` (`Function expected`), so the
+    case fails. `gate-test/` is outside this row's `touches`.
+  - Evidence: the case's two edits, replayed in the stand-in project (Build notes). On `main`'s
+    core the build passes (30 jobs). With the sketch's `Run.lean` it fails at `Run.lean:130:10`.
+    With the build's `Run.lean` it passes (32 jobs). The edits of the `isAI` and `lines.go` cases,
+    which change files that `Run.lean` imports, build too (32 jobs each).
+  - Nothing else moves: the statements, definitions and fixtures, the 51 names that
+    `probe/Listed.lean` lists, and each theorem's axioms (`probe/Axioms.lean`).
+    `probe/ExtReach.lean` reaches 200 `Init` and 83 core constants, where the sketch reached 194
+    and 84, because `WellFormed.injOn` is no longer reached. It still reaches no Mathlib,
+    Batteries or CSLib constant.
+  - The Design block's `reuse` list still names `WellFormed.injOn`, and
+    `tasks/P3-004-run-spec/sketch/` stays as the design PR wrote it. The sketch's `Run.lean`
+    differs from the build's in these lines only.
+- **`statements.lock` is not regenerated.** The lock tool needs the core built against Mathlib,
+  and Mathlib's cache cannot be fetched here (Build notes). CI's first run is the real build, and
+  its `lock --check` prints the lines that the lock tool adds. The lock is then regenerated with
+  `lake exe mitos-gate lock` at the head, never by hand (`touches`).
+
+## Build notes
+
+- **No real build.** `lake exe cache get`, run once from the repository root, whose
+  `lakefile.toml` shares `core/.lake/packages`, fetched 0 of 9117 files: the agent proxy refused
+  `cache.mathlib.org` (`CONNECT tunnel failed, response 403`). Run from `core/`, it stops before
+  any download, because `core/` holds no `lean-toolchain`. Mathlib was not built from source. So
+  none of these ran: `lake build` in `core/` and at the root, `lake exe mitos-gate imports`, `lock`
+  and `lock --check`, `lake check`, `lake comparator --paranoid`, `lake test`, `accept-plugins.sh`,
+  the mutants' `--prepare` and `lake exe mitos-gate runlog`.
+- **The stand-in project** is the one `sketch/CHECK.md` describes: its five Mathlib stand-ins, with
+  `core/Mitos` and `core/Challenge` copied from the head, and the sketch's probes. For what core
+  uses, the stand-ins match the pinned Mathlib source at `fc4f59e`: `Set` is a structure with
+  ctor `ofPred`, `Set.InjOn` has the same body, and `List.dedup` is `pwFilter (· ≠ ·)` in an
+  `@[expose] public section`, over Batteries' `@[expose] def pwFilter`. Every `simp` in the two
+  files is `simp only`, which starts from no simprocs, so Mathlib's simprocs cannot change it. One
+  run each, from an empty `.lake`:
+  - `lake build Mitos.Core.Spec.Run Mitos.Core.Spec Mitos.Proofs.Run Challenge.Resolver`: exit 0,
+    47 jobs, 6.5 s. The new modules took 727 ms (`Spec.Run`) and 578 ms (`Proofs.Run`). The 14
+    `sorry` warnings are all the Challenge's own holes, and no message names a new file.
+  - `lake build MitosCore MitosImpl`: exit 0, 59 jobs.
+  - `probe/Axioms.lean`: the 18 new theorems use only `propext`, `Quot.sound` and
+    `Classical.choice`. `probe/Listed.lean`: 51 names.
+  - `probe/CompiledCode.lean` passes: 23 core modules imported, 52 core constants walked, 1
+    recursion twin (`Mitos.splitBytes._unsafe_rec`), 47 constants at the boundary.
+    `probe/Usage.lean` prints what `sketch/CHECK.md` shows, and `probe/Attach.lean` gets its four
+    refusals.
+- **The grep** of `threat_model`, run at the head on the real files, prints no line (exit 1).
+- **By hand:** the import table of `gate/MitosGate/Imports.lean` allows both new files' imports
+  (`Spec/Run.lean` imports under `Mitos.Core`, and `Proofs/Run.lean` under `Mitos.Core` and
+  `Mitos.Proofs`). The run-log record has the fields and types that `ops/runs/README.md` lists.
