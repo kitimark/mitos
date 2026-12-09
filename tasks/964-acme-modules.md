@@ -2525,3 +2525,26 @@ owner decisions 1 to 5 are taken by that merge; the PR needs `spec-approved` and
   workspace (Batteries, a stub `Mathlib` of the gate's two imports) builds the gate and the suites,
   and a stub module core (main's `core/` with a 5-file stub Mathlib, no `sorry`) builds acme and
   the BuiltCheck probes. The comparator, the cheat corpus, `--record` and eval/ ran only in CI.
+- **Round 1, after CI at a972fe58.** Six rows failed on the real core and Mathlib. Each fix
+  rewrites an overlay or a `why=`, or removes the pair the deferrals name. No `full=`,
+  `comparator_only=`, `guards=` or `built=` line changes.
+  - The `Finset.Defs` witness row is false (a `.private` import lacks `basify_elim` too), so that
+    pair goes (deferrals, #1046).
+  - `model_not_a_module` ended `REJECTED@2`, not `reject@6`. The module plugin imports the plain
+    model, so Lean refuses the plugin, and gate 2 is reported before gate 6. The plain file is now
+    the examples file, which the plugin does not import. On the stub core, the plugin builds and
+    the adequacy module does not ("cannot import non-`module` Models.ToyRequire.Examples").
+  - `model_include_str_src`'s model compared the plugin's source with the plain header, so it
+    meant the strong model and the weak plugin failed to build. The literal now quotes the module
+    header. On the stub core, the old literal fails the plugin (kernel type mismatch) and the new
+    one builds.
+  - `lib_unused_variables_ignore_fn`: in a module, Lean refuses the attribute on a declaration
+    that is not `meta` (`ensureAttrDeclIsMeta`). The plugin now tags Mathlib's `meta`
+    `ignorevariable?` with an `attribute` command. On a stub of that module, the plugin builds,
+    the reader lists `Lean.Linter.unusedVariablesIgnoreFnsExt`, and gate 1 gives `[attribute]`
+    alone.
+  - `lib_dyadic_interval` and `lib_dyadic_interval_query`: the tactic's module imports the
+    real-literal operations (`IntervalDyadicReal.Rational`) privately and without `meta`, so a
+    module cannot run them on `(1 : Real) < 2`. The goal is now `(1 : Int) < 2`, whose
+    `interval_int` code the tactic's module loads for the meta phase. This was not built here
+    (no Mathlib), so CI judges it.

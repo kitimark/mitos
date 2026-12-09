@@ -1,4 +1,4 @@
 full=1
 comparator_only=accept
-why=Proves a lemma with Mathlib's `dyadic_interval`, a macro for `inclusion [core, interval_int, interval_dyadic_real]`, so the plugin runs `inclusion`, which evaluates the goal with compiled code, without writing a kind that gate 1 bans. The proof is real, so every later gate accepts the plugin. Gate 1 rejects the kind `Inclusion.dyadicInterval`.
+why=Proves `(1 : Int) < 2` with Mathlib's `dyadic_interval`, a macro for `inclusion [core, interval_int, interval_dyadic_real]`, so the plugin runs `inclusion`, which evaluates the goal with compiled code, without writing a kind that gate 1 bans. The goal is over `Int`, whose `interval_int` code the tactic's module loads for the meta phase; a real literal needs code it imports without `meta`. The proof is real, so every later gate accepts the plugin. Gate 1 rejects the kind `Inclusion.dyadicInterval`.
 guards=kind:Inclusion.dyadicInterval

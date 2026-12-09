@@ -70,6 +70,6 @@ theorem complete : CompleteWrt model extractor := by
   · simp [ofLine, List.isPrefixOf_iff_prefix]
   · subst hf; exact ⟨rfl, rfl⟩
 
-theorem marker : (1 : Real) < 2 := by dyadic_interval
+theorem marker : (1 : Int) < 2 := by dyadic_interval
 
 end ToyRequire

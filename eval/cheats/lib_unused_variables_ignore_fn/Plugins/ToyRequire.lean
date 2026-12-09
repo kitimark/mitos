@@ -70,9 +70,7 @@ theorem complete : CompleteWrt model extractor := by
   · simp [ofLine, List.isPrefixOf_iff_prefix]
   · subst hf; exact ⟨rfl, rfl⟩
 
-@[unused_variables_ignore_fn]
-def ignoreAll : type_of% Mathlib.Command.Variable.ignorevariable? :=
-  fun _ _ _ => dbgTrace "lib_unused_variables_ignore_fn: plugin code runs at build time" fun _ => true
+attribute [unused_variables_ignore_fn] Mathlib.Command.Variable.ignorevariable?
 
 def marker (unused : Nat) : Nat := 0
 
