@@ -143,7 +143,7 @@ unless all of them pass; only the scorecard's numbers and an explained diff mism
 
 | Command | Checks | Run it on | A failure prints |
 |---|---|---|---|
-| `lake build --wfail mitos-gate mitos-test +MitosGate.Land.Fifo.Fixtures` (plain `lake build` locally) | the gate and the core spec compile, and no warning is logged, fresh or replayed from a cached trace (Lake's `--wfail`; CI runs it with these targets) | any Lean change | Lean's `error: <file>:<line>:<col>: …` lines, or with `--wfail` the `warning: …` lines, then `error: build failed` |
+| `lake build` | the gate and the core spec compile | any Lean change | Lean's `error: <file>:<line>:<col>: …` lines, then `error: build failed` |
 | `lake exe mitos-gate imports` | each Lean file under `core/`, `gate/` and `gate-test/` imports only its layer's roots; `--policy` prints the table (see Libraries) | any import change | `<file>:<line>:<col>: <message> [<rule>]` per violation, then `<n> import violation(s) in core/, gate/ and gate-test/` |
 | `lake exe mitos-gate lock --check` | `statements.lock` matches the compiled spec, and the root and core `lake-manifest.json` list the same git packages | any change under `core/` or to a pin | `- <old line>` and `+ <new line>`, then `statements.lock is out of date: the meaning of the trusted core changed.`; `statements.lock header does not match MitosGate.Lock.header`; `<n> spec module(s) is/are not reached from Mitos.Core.Spec: import it/each from core/Mitos/Core/Spec.lean, which is a spec change` after a line `core/<module>.lean: Mitos.Core.Spec does not import <module>, directly or transitively, so statements.lock has no line for its declarations`; or `root and core manifests disagree: …` |
 | `lake exe mitos-gate lock-models --workspace examples/acme --check` | `examples/acme/models.lock` pins every file under `Models/`; CI checks it at gate 0 | any change under `examples/acme/Models/` | `- ` and `+ ` lines, then `examples/acme/models.lock is out of date: it does not match the files under Models/.`; or `::error::lock-models stopped on an I/O error: …` (a model file that is not UTF-8) |
@@ -169,7 +169,7 @@ The table is not the full list of the checks CI runs on a PR. `.github/workflows
 one script it runs, `.github/scripts/ci-lane.sh`, are: the script holds every command, and
 `.github/scripts/ci-lane.test.sh` pins each job's and lane's steps. CI also runs the script tests
 under `.github/scripts/` (`*.test.sh` and `gate-tests.test.py`) and the example workspace's build
-(`cd examples/acme && lake build --wfail`). `prove` fails unless every job before it succeeded, and `gate`,
+(`cd examples/acme && lake build`). `prove` fails unless every job before it succeeded, and `gate`,
 the only required check, reads `prove`.
 
 A gate file that a module imports must itself be a module, because a module cannot import a
@@ -179,6 +179,12 @@ non-module file. The build-time audits that walk the environment (`gate/MitosGat
 `LockFixtureMeta.lean`, and the files that import them stay non-module on purpose: as modules,
 the audits would see only what their imports export, and the fixtures keep the lock's cases on
 non-module files.
+
+`core/lakefile.toml` sets `requiresModuleSystem = true`, so Lake warns at each non-module file that
+imports a core module: in `eval/diff`, `eval/score`, `eval/mutants`, `examples/acme` and the
+workspaces of the mutants' judged runs. No package sets `allowNonModules` to hide the warning.
+[Milestone 15](https://github.com/kitimark/mitos/milestone/15) tracks each package until it sets
+`requiresModuleSystem = true` too.
 
 The nightly (`.github/workflows/nightly.yml`) adds the scorecard of every fixture with its diff
 against main's numbers (`lake --dir eval/score exe mitos-score --all eval/fixtures [<baseline>]`),

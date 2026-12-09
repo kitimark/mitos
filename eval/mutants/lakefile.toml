@@ -1,6 +1,5 @@
 name = "mitos-mutants"
 defaultTargets = ["mitos-mutants"]
-allowNonModules = true
 packagesDir = "../../core/.lake/packages"
 
 [leanOptions]

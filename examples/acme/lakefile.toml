@@ -1,6 +1,5 @@
 name = "acme"
 defaultTargets = ["Models", "Plugins"]
-allowNonModules = true
 packagesDir = "../../core/.lake/packages"
 
 [[require]]
