@@ -604,10 +604,16 @@ def libraryWords : List String :=
 /-- The words a plugin or a model may not write, as a token or a component of one. Gate 1 judges
 every top-level command by its kind against `TopCommand`'s closed list (#461), so no word here names
 only commands, or only commands and attributes. A word that names only attributes, such as
-`implemented_by`, stays, and the closed list of attributes leaves those to it (`attributeRejected`). -/
+`implemented_by`, stays, and the closed list of attributes leaves those to it (`attributeRejected`).
+`_unsafe_rec` needs no attribute: Lean compiles a definition `f` from the constant `f._unsafe_rec`
+whenever that exists (`Lean.Compiler.LCNF.getDeclInfo?`, which reads a name whose last component
+is `_unsafe_rec`), so a file that declares one, for its own `f` or for core's, gives `f` compiled
+code that the kernel never relates to `f`. Lean writes that constant itself for a recursive
+definition; a file may not. Gate 1 reads an identifier without its `«»` escapes, so
+`f.«_unsafe_rec»` is the same word. -/
 def banned : List String :=
   [ "sorry", "admit", "axiom", "unsafe", "partial", "noncomputable",
-    "implemented_by", "extern", "csimp", "init", "builtin_init", "never_extract",
+    "implemented_by", "extern", "csimp", "init", "builtin_init", "never_extract", "_unsafe_rec",
     "native_decide", "native", "ofReduceBool", "reduceBool", "trustCompiler",
     "leading_parser", "trailing_parser", "scoped", "meta",
     "debug", "Lean" ] ++ runsInTerm ++ libraryWords
