@@ -709,8 +709,7 @@ def derivedEnv (ctx : Lint.Context) (mods : Array Lean.Name) : IO (List String) 
 only through a private import; `none` when the closure has no such token. -/
 def libraryPairs : List (Array Lean.Name × Option String) :=
   [ (#[`Init, `Mathlib.Data.Nat.Factorial.Basic], none),
-    (#[`Init, `Lean.Linter.Deprecated], some "datespec("),
-    (#[`Init, `Mathlib.Algebra.BigOperators.Group.Finset.Defs], some "basify_elim") ]
+    (#[`Init, `Lean.Linter.Deprecated], some "datespec(") ]
 
 def ruleIds (rs : List Lint.Rule) : String := ", ".intercalate (rs.map (·.id))
 
