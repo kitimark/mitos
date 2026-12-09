@@ -223,17 +223,32 @@ private def checkScratchChild (p : AbsPath) : IO Unit := do
   unless metadata.type == .dir do throw <| IO.userError s!"{p.path} must be a directory"
   requirePath p .dir
 
-private def authorFrom (o : Options) : IO Policy := do
-  let pathOf := fun flag => do
-    let some s := o.flags.lookup flag | throw <| IO.userError s!"the author policy needs {flag}"
-    IO.ofExcept (AbsPath.parse s)
-  let p ← IO.ofExcept (AuthorPaths.make (← pathOf "--repo") (← pathOf "--toolchain")
-    (← pathOf "--workspace") (← pathOf "--scratch"))
+/-- The worker policy over its program, which must be a regular file at its own real path. Public so
+that `Suite.SandboxArgv` checks the path refusals on fixture directories without the printer. -/
+def workerPolicy (program : String) : IO Policy := do
+  let p ← IO.ofExcept (AbsPath.parse program)
+  requirePath p .file
+  return worker p
+
+/-- The author policy over its four paths, each parsed and then checked on disk: the paths of
+`AuthorPaths.make`, the directories and files that the policy mounts, and the scratch children
+`home` and `tmp`. Public for the same reason as `workerPolicy`. -/
+def authorPolicy (repo toolchain workspace scratch : String) : IO Policy := do
+  let parse := fun s => IO.ofExcept (AbsPath.parse s)
+  let p ← IO.ofExcept (AuthorPaths.make (← parse repo) (← parse toolchain) (← parse workspace)
+    (← parse scratch))
   for d in [p.repo, p.toolchain, p.workspace, p.scratch, p.core, p.packages, p.accepted] do
     requirePath d .dir
   for f in [p.pin, p.gate] ++ p.manifests do requirePath f .file
   for name in ["home", "tmp"] do checkScratchChild (p.scratch.child name)
   return author p
+
+private def authorFrom (o : Options) : IO Policy := do
+  let pathOf := fun flag => do
+    let some s := o.flags.lookup flag | throw <| IO.userError s!"the author policy needs {flag}"
+    pure s
+  authorPolicy (← pathOf "--repo") (← pathOf "--toolchain") (← pathOf "--workspace")
+    (← pathOf "--scratch")
 
 private def requireTool (name : String) : IO Unit := do
   unless (← (System.FilePath.mk name).metadata).type == .file do
@@ -246,9 +261,7 @@ private def command (args : List String) : IO (Array String) := do
   let mut p ← match name with
     | "worker" => do
       if o.flags.any (·.1 != "--seconds") then throw <| IO.userError "the worker takes no path options"
-      let path ← IO.ofExcept (AbsPath.parse o.cmd)
-      requirePath path .file
-      pure (worker path)
+      workerPolicy o.cmd
     | "author" => authorFrom o
     | _ => throw <| IO.userError s!"there is no policy {name}: author or worker"
   if let some s := o.flags.lookup "--seconds" then
