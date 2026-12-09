@@ -57,6 +57,19 @@ def run (ctx : Context) : CheckM Unit := do
     expect "select: a change of eval tooling selects the eval lane only"
       (code == 0 && out.isEmpty && err.isEmpty && result == some "[\"eval\"]\n")
       s!"exit {code}, stdout {repr out}, stderr {repr err}, result {repr result}"
+    -- select: gate scripts and fixtures start the lanes that read them (core, gate-tests, lean-tests)
+    let (code, out, err, result) ← runVerb tmp "select"
+      (paths ["gate/land_capture.py", "gate/watch-fixtures/routes/runs.json"])
+      ["core", "eval", "gate-tests-0", "lean-tests-0", "cheat-shard-0", "accept"]
+    expect "select: a change of gate scripts selects the lanes that read them"
+      (code == 0 && out.isEmpty && err.isEmpty && result == some "[\"core\",\"gate-tests-0\",\"lean-tests-0\"]\n")
+      s!"exit {code}, stdout {repr out}, stderr {repr err}, result {repr result}"
+    -- select: a gate Lean module is shared, so every lane runs
+    let (code, out, err, result) ← runVerb tmp "select" (paths ["gate/land_capture.py", "gate/MitosGate/Lint.lean"])
+      ["core", "eval", "cheat-shard-0"]
+    expect "select: a gate module with a gate script selects every lane"
+      (code == 0 && out.isEmpty && err.isEmpty && result == some "[\"core\",\"eval\",\"cheat-shard-0\"]\n")
+      s!"exit {code}, stdout {repr out}, stderr {repr err}, result {repr result}"
     -- select: an empty change selects every lane (a diff with no path is no evidence of a narrow one)
     let (code, out, err, result) ← runVerb tmp "select" "" ["core", "eval"]
     expect "select: no changed path selects every lane"
@@ -73,6 +86,12 @@ def run (ctx : Context) : CheckM Unit := do
       (paths ["eval/score/Score.lean", "eval/cheats/x/case.lean", "docs/a.md"]) ["core"]
     expect "drop: eval tooling and docs go, the cheat cases stay"
       (code == 0 && out.isEmpty && err.isEmpty && result == some "eval/score/Score.lean\x00docs/a.md\x00")
+      s!"exit {code}, stdout {repr out}, stderr {repr err}, result {repr result}"
+    -- drop: the cheat shards and the accept lane lose the gate scripts the test lanes read
+    let (code, out, err, result) ← runVerb tmp "drop"
+      (paths ["gate/land_capture.py", "gate/MitosGate/Lint.lean", "gate/watch-fixtures/a.json"]) ["accept"]
+    expect "drop: gate scripts and fixtures go, the Lean modules stay"
+      (code == 0 && out.isEmpty && err.isEmpty && result == some "gate/land_capture.py\x00gate/watch-fixtures/a.json\x00")
       s!"exit {code}, stdout {repr out}, stderr {repr err}, result {repr result}"
     -- a bad argument list: the usage on standard error, exit 2, nothing on standard output
     for args in [[], ["select"], ["drop", "a", "b"], ["drop", "a", "b", "c", "d"], ["other", "a", "b", "c"]] do
