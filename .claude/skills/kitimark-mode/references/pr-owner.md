@@ -36,6 +36,8 @@ the root resumes that same owner the same way.
 2. Before pushing, run locally every check in the `docs/process.md` check matrix that the change
    can affect. For Lean work, that includes `cd core && lake check` and
    `lake comparator --paranoid`.
+   The reuse lens (`docs/process.md`, Libraries) runs here too: record in the draft body, for each
+   new theorem, the library lemma it uses or why none fits.
 3. Before the PR opens, run the **pre-pr-review** skill (`.claude/skills/pre-pr-review/SKILL.md`)
    on the committed head and the draft body. It runs `.claude/scripts/pre-pr-check.sh`, then the
    drift, pin and scope reviewers and Comment Sicko. A PR owner cannot spawn them, so at that
