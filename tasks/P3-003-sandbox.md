@@ -12,8 +12,8 @@ their names and verdicts; only the end-to-end accept stays in `gate/sandbox-test
 phase: 3
 goal: `mitos-gate sandbox argv author|worker` prints, one NUL byte after each argument, the one command that runs a program under the author or worker policy of gate/MitosGate/Sandbox.lean; gate/author-sandbox.sh runs accept under the author policy; and gate/sandbox-test.sh and the SandboxProbes suite of `lake test` pass in CI, where each probe is stopped under its policy and gets through with its mechanism removed
 statement: none in the lock (tooling task). Two gate theorems, Sandbox.render_splits and Sandbox.AuthorPaths.make_scratch_apart, with standard axioms only (the module's axiom scan)
-touches: gate/MitosGate/Sandbox.lean (new); the `sandbox` case of gate/Main.lean with its import line and its usage lines; gate/author-sandbox.sh (new); gate/sandbox-test.sh (new); the SandboxProbes suite (gate-test/MitosGateTest/Suite/SandboxProbes.lean and its entry in gate-test/MitosGateTest/Registry.lean, gate-test/fixtures/sandbox/), once the probes move there; this file; docs/process.md (the `lake test` row); ops/runs/<UTC date>/P3-003-builder-<attempt>.json
-must_not_touch: gate/MitosGate/Accept.lean, gate/MitosGate/CheatsRun.lean, gate/MitosGate/Watch/, the other cases of gate/Main.lean, .github/, eval/cheats/, core/, examples/, statements.lock, models.lock, plan/, docs/, .claude/, CLAUDE.md, the root lean-toolchain, lakefile.toml and lake-manifest.json
+touches: gate/MitosGate/Sandbox.lean (new); the `sandbox` case of gate/Main.lean with its import line and its usage lines; gate/author-sandbox.sh (new); gate/sandbox-test.sh (new); the SandboxProbes suite (gate-test/MitosGateTest/Suite/SandboxProbes.lean and its entry in gate-test/MitosGateTest/Registry.lean, gate-test/fixtures/sandbox/); this file; docs/process.md (the `lake test` row); ops/runs/<UTC date>/P3-003-builder-<attempt>.json
+must_not_touch: gate/MitosGate/Accept.lean, gate/MitosGate/CheatsRun.lean, gate/MitosGate/Watch/, the other cases of gate/Main.lean, .github/, eval/cheats/, core/, examples/, statements.lock, models.lock, plan/, docs/ (except the `lake test` row of docs/process.md), .claude/, CLAUDE.md, the root lean-toolchain, lakefile.toml and lake-manifest.json
 checks: lake build (mitos-gate: the module's #guard cases, its two theorems and its axiom scan); lake exe mitos-gate imports; bash gate/imports-test.sh; shellcheck gate/author-sandbox.sh gate/sandbox-test.sh; bash gate/sandbox-test.sh and `lake test -- --suite SandboxProbes` in CI (the gate-tests shards run every tracked executable gate/*-test.sh, .github/scripts/gate-tests.py:22); the run-log check. No core, lock or cheat change, so lake check, lock --check and the cheat corpus run in CI as always
 budget: 10 iterations · 4h wall · 1.5M tokens (design estimate for the full boundary suite: each gate-tests round is about 10 minutes from push to result)
 escalation: hint → automation → stronger model → pair → split → revisit statement
@@ -62,8 +62,10 @@ modules: one topic per file. Line counts are the sketch's, before the grafts.
 - `gate/Main.lean`: the import, the usage lines and one case. +8 lines.
 - `gate/author-sandbox.sh`: the author's only way to run `accept`. About 60 lines. Layout of
   `.github/scripts/accept-plugins.sh`: `set -euo pipefail`, usage, one run.
-- `gate/sandbox-test.sh`: the probes and their mutants. About 410 lines. Layout of
-  `gate/lock-header-test.sh`: ok and bad counters, one helper per kind of check, a summary line.
+- `gate/sandbox-test.sh`: the probes and their mutants. About 410 lines at #988; the probes have
+  moved to `Suite.SandboxProbes` (see Enforcement probes), and part 1 and the end-to-end accept
+  stay in the script. Layout of `gate/lock-header-test.sh`: ok and bad counters, one helper per
+  kind of check, a summary line.
 
 types:
 - `structure AbsPath where private mk :: parts : List String` (no `""`, `"."` or `".."` part)
@@ -139,7 +141,7 @@ library: `gate/` allows Init, Std, Batteries, Mathlib, Lean and MitosGate since 
   - No refactor-first row: `Sandbox.lean` is new, and the lines that `Main.lean` gains use no name
     that a library has.
 
-fixtures: the probes of `sandbox-test.sh`, by name, in the table under "The probes"; the 24
+fixtures: the probes of `Suite.SandboxProbes` (#988's `sandbox-test.sh` had them), by name, in the table under "The probes"; the 24
 mutants named there; the Lean probe builds `Ok`, `Read`, `WriteRepo`, `WriteOutside`, `Env`,
 `Socket`, `Memory`, `Loop`; the end-to-end ToyRequire accept, with and without `--paranoid`.
 
@@ -163,7 +165,7 @@ deferrals:
 owner_decisions:
 - Settled by the plan (#616): the row's scope (`Sandbox.lean` states the `author` and `worker`
   policies as data and prints each as a command with `mitos-gate sandbox argv`;
-  `gate/author-sandbox.sh`; the probes of `gate/sandbox-test.sh`; no plugin runs); class B.
+  `gate/author-sandbox.sh`; the probes (in `gate/sandbox-test.sh` at #988, now `Suite.SandboxProbes`); no plugin runs); class B.
 - The plan's own default, which holds until he answers: question 8 (`:177`), author sessions keep
   their credentials, and only the Lean code is confined (`:161-162`).
 - Not settled: the mechanism. The row text names `namespaced` and `unshare`; this design prints on
@@ -694,7 +696,8 @@ Notes for the builder:
   `ValueError`, not `OSError`, for a raise above the hard limit (stand-in). The `no_core` mutant
   opens only when the host's hard core limit is above 0 (unlimited in this container). CI shows
   it.
-- The suite's exit code and lines: one `ok <probe> ...`, `bad <probe> ...` or `skip <probe> ...`
+- The script's exit code and lines, as of #988 (the suite records each as a case, see the intro
+  of Enforcement probes): one `ok <probe> ...`, `bad <probe> ...` or `skip <probe> ...`
   line per check, and a last line `sandbox-test.sh: <n> ok, <n> bad, <n> skipped`. It exits 0
   only when no check is bad. A probe that is recorded, not judged, prints one
   `note <probe> <policy>: <the payload's line>` line, which the last line does not count: the
@@ -728,8 +731,8 @@ Each commit is green on its own.
    symlink refusal. Green: `lake build`, with every `#guard`, both theorems and the axiom scan,
    and `mitos-gate imports`. The module enters the build only through `Main`, so the two go
    together.
-2. `gate/sandbox-test.sh` with every probe but the end-to-end one, its refusals before the probes
-   and the cli's IO refusals. Green: the gate-tests shard in CI, and `shellcheck`.
+2. `gate/sandbox-test.sh` with every probe but the end-to-end one (#988; the probes are in
+   `Suite.SandboxProbes` now), its refusals before the probes and the cli's IO refusals. Green: the gate-tests shard in CI, and `shellcheck`.
 3. `gate/author-sandbox.sh`, its root refusal and its pipes, and the end-to-end probe in
    `gate/sandbox-test.sh`, with `--paranoid` and the peak address-space and export-file
    measurements. Green: the same.
@@ -1052,19 +1055,22 @@ The probes below run as `Suite.SandboxProbes` of `lake test`, no longer in part 
 `gate/sandbox-test.sh`. The suite keeps every probe and mutant name and every expected line; it
 runs the payload (`gate-test/fixtures/sandbox/payload.py`, #988's text) under the command that
 `Sandbox.argv` gives, so a `skip` line below is a case named `<probe> (skipped: <reason>)` that
-passes, and a `note` line is a case named `note ...`. A root caller fails the suite. The
+passes, and a `note` line is a case named `note ...`. A root caller, a tool missing at its fixed
+path and a host where the printed command of `/usr/bin/true` does not exit 0 fail the suite, each
+with a case that names the cause, and a run that passes its time limit fails its case. The
 end-to-end accept below still runs in `gate/sandbox-test.sh`.
 
-Part 2 of `gate/sandbox-test.sh` (its own Python program, sharing nothing with part 1) runs the
-printed command under the real tools, as a non-root user, and prints one `ok <probe>: <the
+Part 2 of `gate/sandbox-test.sh` at #988 (its own Python program, sharing nothing with part 1) ran
+the printed command under the real tools, as a non-root user, and printed one `ok <probe>: <the
 payload's line>`, `bad` or `skip` line per check, the `note` lines, and a last line
-`sandbox-test.sh: <n> ok, <n> bad, <n> skipped`. A root caller skips the whole part with a line
-that says so (the front step refuses root, so nothing could run).
+`sandbox-test.sh: <n> ok, <n> bad, <n> skipped`. A root caller skipped the whole part with a line
+that said so (the front step refuses root, so nothing could run). The suite does the same checks
+as cases, and `lake test` reports them.
 
 - Every row of the probe table above is there: each attack prints its `blocked` line under the
   policy and `open` under its mutant, with the payload run by `/usr/bin/python3`'s real path. The
-  24 mutants are one text edit each of the printed argument list, and the part fails when one is
-  never applied. A 25th, `fds_loop`, drops only the loop that closes the descriptors above 2 from
+  24 mutants are one edit each of the printed argument list (`Mutant.apply`), and the suite
+  fails when one is never applied. A 25th, `fds_loop`, drops only the loop that closes the descriptors above 2 from
   the front step. The inherited-descriptor probe (descriptors 9 and 33, opened on a secret by the
   caller) prints `open` under both `fds` and `fds_loop`, so the closing loop is pinned by its
   behaviour and not only by the golden text (#811, item 3). Without the front step, `bwrap` does
@@ -1075,8 +1081,8 @@ that says so (the front step refuses root, so nothing could run).
   `Memory` (twenty 1 GiB `ByteArray` capacities, none touched) dies out of memory and prints
   `open 20` under `no_as`.
   `Loop` exits 124 at `--seconds 3` and runs past the 12 s bound under `no_timeout`. These run the
-  toolchain's `lean` as the attacker, to show what `bwrap` stops; no Lean check hangs on them, so
-  they stay in this script (Layer 2) and out of `lake test`.
+  toolchain's `lean` as the attacker, to show what `bwrap` stops; no Lean check hangs on them.
+  They are the `lean build:` cases of `Suite.SandboxProbes`.
 - The worker runs the gate binary with no argument (exit 2 and `usage:`), and the printer refuses
   each of the five tools when it is not a regular file, one run for each. The run makes a mount
   namespace with `unshare --user --map-root-user --mount` and binds `/dev/null` over the tool.

@@ -4,7 +4,8 @@ cd -- "$(dirname -- "$0")/.."
 lake build mitos-gate >/dev/null
 # ---- Layer 2, part 1: the printed command's text, the printer's refusals, the launch checks of the
 # front step and the wrapper. Its cases that only run the CLI move to the SandboxArgv suite of
-# `lake test` (#932). The enforcement probes are part 2, below, and stay here.
+# `lake test` (#932). The enforcement probes are the SandboxProbes suite of `lake test`; part 2,
+# below, is only the end-to-end accept.
 python3 -I - <<'PY'
 import os
 import pty
