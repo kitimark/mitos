@@ -855,5 +855,40 @@ class OwnerCommand(unittest.TestCase):
                          {"permission-contents": "write"})
 
 
+class LocalGitGuards(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.work = self.root / "work"
+        land.git("init", "-q", "--template=", "-b", "main", self.work)
+        subprocess.run(["git", "-C", str(self.work), "-c", "user.name=t", "-c", "user.email=t@t",
+                        "commit", "-qm", "initial", "--allow-empty"], check=True)
+        self.bare = self.root / "bare.git"
+        subprocess.run(["git", "clone", "-q", "--bare", str(self.work), str(self.bare)], check=True)
+
+    def symref(self, name, target):
+        subprocess.run(["git", f"--git-dir={self.bare}", "symbolic-ref", f"refs/heads/{name}",
+                        f"refs/heads/{target}"], check=True)
+
+    def test_rejects_a_non_bare_repository(self):
+        with self.assertRaises(land.GitError):
+            land.LocalGit(self.work / ".git")
+
+    def test_tip_reads_a_direct_branch(self):
+        self.assertTrue(land.valid_commit_id(land.LocalGit(self.bare).tip("main")))
+
+    def test_tip_rejects_a_symref_branch(self):
+        self.symref("alias", "main")
+        with self.assertRaises(land.GitError):
+            land.LocalGit(self.bare).tip("alias")
+
+    def test_tip_rejects_a_symref_main(self):
+        subprocess.run(["git", f"--git-dir={self.bare}", "branch", "upstream", "main"], check=True)
+        self.symref("main", "upstream")
+        with self.assertRaises(land.GitError):
+            land.LocalGit(self.bare).tip("main")
+
+
 if __name__ == "__main__":
     unittest.main()
