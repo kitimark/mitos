@@ -20,6 +20,7 @@ import Mathlib.Tactic.TacticAnalysis
 import Mathlib.Tactic.GCongr.ForwardAttr
 import Mathlib.Tactic.Simps.NotationClass
 import Mathlib.Tactic.Inclusion.Core.Elab
+import Mathlib.Tactic.Inclusion.Extension.IntervalDyadicReal.Tactic
 import Mathlib.Tactic.Echelon.Core
 import Mathlib.Tactic.Polynomial.Core
 import Mathlib.Tactic.Hint
