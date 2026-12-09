@@ -1,4 +1,9 @@
-import MitosGate.Yaml.View
+module
+
+public import MitosGate.Yaml.View
+import all MitosGate.Yaml.View
+
+@[expose] public section
 
 namespace MitosGate.Workflow.PinNode
 

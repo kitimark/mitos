@@ -1,5 +1,9 @@
-import MitosGateTest.Suite
-import MitosGateTest.Workspace
+module
+
+public import MitosGateTest.Suite
+public import MitosGateTest.Workspace
+
+@[expose] public section
 
 /-!
 `mitos-gate watch` on the gate binary. `watch unanswered` lists the owner's unanswered words per

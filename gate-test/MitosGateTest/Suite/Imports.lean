@@ -1,5 +1,9 @@
-import MitosGateTest.Suite
-import MitosGateTest.Workspace
+module
+
+public import MitosGateTest.Suite
+public import MitosGateTest.Workspace
+
+@[expose] public section
 
 /-!
 `mitos-gate imports` on the gate binary, run in scratch trees that each plant a few Lean files:

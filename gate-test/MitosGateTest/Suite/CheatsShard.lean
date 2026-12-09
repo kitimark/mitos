@@ -1,5 +1,9 @@
-import MitosGateTest.Suite
-import MitosGateTest.Workspace
+module
+
+public import MitosGateTest.Suite
+public import MitosGateTest.Workspace
+
+@[expose] public section
 
 /-!
 `mitos-gate cheats --list --shard k/n` splits the cheat corpus into stable, non-empty shards whose

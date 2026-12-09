@@ -1,5 +1,9 @@
-import MitosGateTest.Suite
-import MitosGateTest.Workspace
+module
+
+public import MitosGateTest.Suite
+public import MitosGateTest.Workspace
+
+@[expose] public section
 
 /-!
 `mitos-gate workflow pins` on the gate binary, and the cleanup step of the setup action: the cases

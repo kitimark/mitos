@@ -1,4 +1,14 @@
-import MitosGate.Watch.Deliver.Move
+module
+
+public import MitosGate.Watch.Deliver.Move
+import all MitosGate.Watch.Wake
+import all Init.Data.String.Defs
+import all Init.Data.String.Basic
+import all Init.Data.Repr
+import all Init.Data.String.TakeDrop
+import all Init.Data.String.Slice
+
+@[expose] public section
 
 /-! Every line a wait prints, as a `Line`: a string that is printable by its type.
 

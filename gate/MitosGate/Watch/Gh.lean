@@ -1,6 +1,11 @@
-import Lean.Data.Json
-import MitosGate.Base.Text
-import MitosGate.Watch.Time
+module
+
+public import Lean.Data.Json
+public import MitosGate.Base.Text
+public import MitosGate.Watch.Time
+import all MitosGate.Base.Text
+
+@[expose] public section
 
 namespace MitosGate.Watch.Gh
 

@@ -1,6 +1,10 @@
-import Lean.Util.Path
-import MitosGate.Outcome
-import MitosGateTest.Suite
+module
+
+public import Lean.Util.Path
+public import MitosGate.Outcome
+public import MitosGateTest.Suite
+
+@[expose] public section
 
 /-!
 `MitosGate.Accept.Outcome.kernels` names every kernel the pinned toolchain's `lake comparator` can

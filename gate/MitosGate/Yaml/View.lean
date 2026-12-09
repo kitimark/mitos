@@ -1,5 +1,9 @@
-import MitosGate.Base.Lookup
-import MitosGate.Base.Text
+module
+
+public import MitosGate.Base.Lookup
+public import MitosGate.Base.Text
+
+public section
 
 namespace MitosGate.Yaml
 

@@ -1,6 +1,10 @@
-import MitosGateTest.Suite
-import MitosGateTest.Workspace
-import Lean.Data.Json
+module
+
+public import MitosGateTest.Suite
+public import MitosGateTest.Workspace
+public import Lean.Data.Json
+
+@[expose] public section
 
 /-!
 `mitos-gate workflow parse`, `leaves` and `placement` on the gate binary: the cases of the retired

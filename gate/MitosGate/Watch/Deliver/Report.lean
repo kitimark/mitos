@@ -1,4 +1,9 @@
-import MitosGate.Watch.Wake
+module
+
+public import MitosGate.Watch.Wake
+import all MitosGate.Watch.Wake
+
+@[expose] public section
 
 namespace MitosGate.Watch
 

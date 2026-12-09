@@ -1,4 +1,9 @@
-import MitosGate.Workflow.PinNode
+module
+
+public import MitosGate.Workflow.PinNode
+import all MitosGate.Workflow.PinNode
+
+@[expose] public section
 
 namespace MitosGate.Workflow.CiPins
 
@@ -137,6 +142,7 @@ private theorem approvedTriggers_sound (h : approvedTriggers ci = true) :
       · simpa [textSequence?_sound hd] using hs
       · simpa [hs, hd, exactTextSet, prTypes] using ht
 
+@[no_expose]
 def check (ci : Doc) : Except String Unit :=
   match seqAt? ci (buildPath ++ [.key "steps"]), seqAt? ci (lanePath ++ [.key "steps"]) with
   | some buildSteps, some laneSteps =>
@@ -146,6 +152,7 @@ def check (ci : Doc) : Except String Unit :=
     else .error "ci.schedule"
   | _, _ => .error "ci.steps"
 
+@[no_expose]
 def holds (ci : Doc) : Prop :=
   TriggerCoverage ci ∧
   ci.scalarAt? conditionPath = some (.text condition) ∧ jobControls ci = true ∧

@@ -1,4 +1,9 @@
-import MitosGate.IndexMod
+module
+
+public import MitosGate.IndexMod
+import all MitosGate.IndexMod
+
+@[expose] public section
 
 /-!
 The driver's command line and the suites a run selects. `--shard k/n` takes every suite whose
@@ -75,6 +80,7 @@ private def decExcept [DecidableEq ε] [DecidableEq α] : (a b : Except ε α) �
   | .ok _, .error _ => isFalse (by intro h; cases h)
   | .error _, .ok _ => isFalse (by intro h; cases h)
 
+@[no_expose]
 local instance [DecidableEq ε] [DecidableEq α] : DecidableEq (Except ε α) := decExcept
 
 namespace Fixture

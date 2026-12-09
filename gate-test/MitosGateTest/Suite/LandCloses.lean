@@ -1,6 +1,10 @@
-import Lean.Data.Json
-import MitosGateTest.Suite
-import MitosGateTest.Workspace
+module
+
+public import Lean.Data.Json
+public import MitosGateTest.Suite
+public import MitosGateTest.Workspace
+
+@[expose] public section
 
 /-!
 `mitos-gate land-closes <owner/name> <pull.json> [<issues-dir>]` on the gate binary: the issues a
