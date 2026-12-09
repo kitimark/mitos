@@ -5,14 +5,16 @@ and the configuration and refusal fixtures came first (#795, the [implementation
 Part 2 of `gate/sandbox-test.sh` then added the enforcement probes of the table with their 25
 removal variants, the Lean probe builds and the end-to-end accept (the [enforcement probes](#enforcement-probes),
 #664). The CI run of that part is what completes the issue: its `note`, `skip` and peak lines go
-into that section.
+into that section. The enforcement probes have since moved to `Suite.SandboxProbes` of `lake test`
+(`gate-test/MitosGateTest/Suite/SandboxProbes.lean`, the sandbox-in-Lean design's PR2), with
+their names and verdicts; only the end-to-end accept stays in `gate/sandbox-test.sh`.
 
 phase: 3
-goal: `mitos-gate sandbox argv author|worker` prints, one NUL byte after each argument, the one command that runs a program under the author or worker policy of gate/MitosGate/Sandbox.lean; gate/author-sandbox.sh runs accept under the author policy; and gate/sandbox-test.sh passes in CI, where each probe is stopped under its policy and gets through with its mechanism removed
+goal: `mitos-gate sandbox argv author|worker` prints, one NUL byte after each argument, the one command that runs a program under the author or worker policy of gate/MitosGate/Sandbox.lean; gate/author-sandbox.sh runs accept under the author policy; and gate/sandbox-test.sh and the SandboxProbes suite of `lake test` pass in CI, where each probe is stopped under its policy and gets through with its mechanism removed
 statement: none in the lock (tooling task). Two gate theorems, Sandbox.render_splits and Sandbox.AuthorPaths.make_scratch_apart, with standard axioms only (the module's axiom scan)
-touches: gate/MitosGate/Sandbox.lean (new); the `sandbox` case of gate/Main.lean with its import line and its usage lines; gate/author-sandbox.sh (new); gate/sandbox-test.sh (new); this file; ops/runs/<UTC date>/P3-003-builder-<attempt>.json
+touches: gate/MitosGate/Sandbox.lean (new); the `sandbox` case of gate/Main.lean with its import line and its usage lines; gate/author-sandbox.sh (new); gate/sandbox-test.sh (new); the SandboxProbes suite (gate-test/MitosGateTest/Suite/SandboxProbes.lean and its entry in gate-test/MitosGateTest/Registry.lean, gate-test/fixtures/sandbox/), once the probes move there; this file; docs/process.md (the `lake test` row); ops/runs/<UTC date>/P3-003-builder-<attempt>.json
 must_not_touch: gate/MitosGate/Accept.lean, gate/MitosGate/CheatsRun.lean, gate/MitosGate/Watch/, the other cases of gate/Main.lean, .github/, eval/cheats/, core/, examples/, statements.lock, models.lock, plan/, docs/, .claude/, CLAUDE.md, the root lean-toolchain, lakefile.toml and lake-manifest.json
-checks: lake build (mitos-gate: the module's #guard cases, its two theorems and its axiom scan); lake exe mitos-gate imports; bash gate/imports-test.sh; shellcheck gate/author-sandbox.sh gate/sandbox-test.sh; bash gate/sandbox-test.sh in CI (the gate-tests shards run every tracked executable gate/*-test.sh, .github/scripts/gate-tests.py:22); the run-log check. No core, lock or cheat change, so lake check, lock --check and the cheat corpus run in CI as always
+checks: lake build (mitos-gate: the module's #guard cases, its two theorems and its axiom scan); lake exe mitos-gate imports; bash gate/imports-test.sh; shellcheck gate/author-sandbox.sh gate/sandbox-test.sh; bash gate/sandbox-test.sh and `lake test -- --suite SandboxProbes` in CI (the gate-tests shards run every tracked executable gate/*-test.sh, .github/scripts/gate-tests.py:22); the run-log check. No core, lock or cheat change, so lake check, lock --check and the cheat corpus run in CI as always
 budget: 10 iterations · 4h wall · 1.5M tokens (design estimate for the full boundary suite: each gate-tests round is about 10 minutes from push to result)
 escalation: hint → automation → stronger model → pair → split → revisit statement
 
@@ -560,6 +562,8 @@ carries this note with the list.
 
 ### The probes of `gate/sandbox-test.sh`
 
+The probes of this table run as `Suite.SandboxProbes` of `lake test` (see [Enforcement probes](#enforcement-probes)).
+
 This table specifies the full issue's boundary suite. The [implementation record](#defensive-configuration-implementation)
 identifies the subset exercised by the current fixture.
 
@@ -1043,6 +1047,13 @@ with `no_pid`, `host_pid` and `no_outer`; the controlling-terminal probe; the `c
 runner's Yama value; the vsock `note` lines; every skip; and that `no_pid` starts.
 
 ### Enforcement probes
+
+The probes below run as `Suite.SandboxProbes` of `lake test`, no longer in part 2 of
+`gate/sandbox-test.sh`. The suite keeps every probe and mutant name and every expected line; it
+runs the payload (`gate-test/fixtures/sandbox/payload.py`, #988's text) under the command that
+`Sandbox.argv` gives, so a `skip` line below is a case named `<probe> (skipped: <reason>)` that
+passes, and a `note` line is a case named `note ...`. A root caller fails the suite. The
+end-to-end accept below still runs in `gate/sandbox-test.sh`.
 
 Part 2 of `gate/sandbox-test.sh` (its own Python program, sharing nothing with part 1) runs the
 printed command under the real tools, as a non-root user, and prints one `ok <probe>: <the

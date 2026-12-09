@@ -16,6 +16,7 @@ import MitosGateTest.Suite.ModelFiles
 import MitosGateTest.Suite.OutcomeKernels
 import MitosGateTest.Suite.Reachability
 import MitosGateTest.Suite.SuitesVerify
+import MitosGateTest.Suite.SandboxProbes
 import MitosGateTest.Suite.SuitesVerifyGateTests
 import MitosGateTest.Suite.WatchAudit
 import MitosGateTest.Suite.WatchCli
@@ -48,6 +49,7 @@ def all : List Suite :=
     Suite.OutcomeKernels.suite,
     Suite.Reachability.suite,
     Suite.SuitesVerify.suite,
+    Suite.SandboxProbes.suite,
     Suite.SuitesVerifyGateTests.suite,
     Suite.WatchAudit.suite,
     Suite.WatchCli.suite,
