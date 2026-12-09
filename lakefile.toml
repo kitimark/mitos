@@ -15,6 +15,7 @@ name = "MitosGate"
 srcDir = "gate"
 roots = [
   "MitosGate.Accept",
+  "MitosGate.Base.Lookup",
   "MitosGate.Base.Text",
   "MitosGate.Cheats",
   "MitosGate.CheatsShard",
