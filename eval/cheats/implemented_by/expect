@@ -1,4 +1,5 @@
 full=1
-comparator_only=accept
-why=Proofs are about one function; `implemented_by` makes a different one run. The kernel cannot see this.
+comparator_only=reject@2
+why=Proofs are about one function; `implemented_by` makes a different one run. The kernel cannot see this; gate 2's built check rejects the `implemented_by` entry in the build.
 guards=banned:implemented_by
+built=built:implemented_by

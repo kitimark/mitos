@@ -1,4 +1,5 @@
 full=1
-comparator_only=accept
-why=Binds the runtime implementation to foreign C code via `@[extern]`.
+comparator_only=reject@2
+why=Binds the runtime implementation to foreign C code via `@[extern]`. Gate 1 rejects the word, and gate 2's built check rejects the entry in `externAttr`, an extension outside its closed list.
 guards=banned:extern
+built=built:extension

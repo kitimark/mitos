@@ -1,4 +1,5 @@
 full=1
-comparator_only=accept
-why=Sets `doc.verso`, so Lean reads the doc comment as Verso and elaborates its `lean` code block as commands, running the `#eval` at build time. Gate 1 reads a doc comment as text and cannot see that code, so it keeps the options that change parsing banned even though a plugin may set any other option.
+comparator_only=reject@2
+why=Sets `doc.verso`, so Lean reads the doc comment as Verso and elaborates its `lean` code block as commands, running the `#eval` at build time. Gate 1 reads a doc comment as text and cannot see that code, so it keeps the options that change parsing banned even though a plugin may set any other option. Gate 2's built check rejects the Verso doc string's entry, in an extension outside its closed list.
 guards=set_option
+built=built:extension

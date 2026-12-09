@@ -2,6 +2,7 @@ module
 
 public import Mathlib.Data.List.Nodup
 public import MitosGate.Base.Lookup
+public import MitosGate.Built
 public import MitosGate.Cheats
 public import MitosGate.Excerpt
 public import MitosGate.GateId
@@ -708,14 +709,58 @@ def judgeModel (c : Config) (m : LockedModels) (dir packages : System.FilePath) 
 def showExcerpt (out : String) : IO Unit := do
   for l in Excerpt.ofLog out do IO.println l
 
-def pluginGates (c : Config) (j : Judgment) : GateM Unit := do
+/-- Gate 2's built check: given the judging directory, core's packages and the judged modules,
+every violation, or `.error` when it could not read the build (no judgment). `Main` passes
+`BuiltScan.check`, which reads each module in a sandbox of its own. -/
+abbrev BuiltCheck :=
+  System.FilePath → System.FilePath → Array Lean.Name → IO (Except String (Array Built.Violation))
+
+/-- The module a judged file under the judging directory builds, as Lake names it. -/
+def fileModule (rel : String) : Option Lean.Name :=
+  let f : System.FilePath := rel
+  if f.extension == some "lean" then
+    some ((f.withExtension "").components.foldl Lean.Name.mkStr .anonymous)
+  else none
+
+/-- The modules the built check reads: the plugin, and every model file the workspace judges
+(`LockedModels.files`) for which the judged build wrote an `.olean`. A model file with none was
+never built, so no code of it was compiled: gate 6 judges a model that fails to build. Core's
+files and the challenge the gate writes are not judged input. -/
+def judgedModules (dir : System.FilePath) (plugin : String) (modelFiles : Array (String × String)) :
+    IO (Array Lean.Name) := do
+  let lib := dir / ".lake" / "build" / "lib" / "lean"
+  let models ← (modelFiles.filterMap fun (rel, _) => (fileModule rel).map (rel, ·)).filterM
+    fun (rel, _) => ((lib / rel).withExtension "olean").pathExists
+  return #[s!"Plugins.{plugin}".toName] ++ models.map (·.2)
+
+/-- Gate 2's built check, after the comparator passed gates 2 to 5 and before any of them is
+reported as passed. Returns what gate 2's pass line says about it. -/
+def builtGate (built : BuiltCheck) (dir packages : System.FilePath) (mods : Array Lean.Name) :
+    GateM String := do
+  let t0 ← IO.monoMsNow
+  match ← atGate .sandbox (built dir packages mods) with
+  | .error why =>
+    report .sandbox false s!"no judgment: the built check could not read the build: {why}"
+    throw (.sandbox, .noJudgment)
+  | .ok vs =>
+    unless vs.isEmpty do
+      report .sandbox false s!"built plugin: {vs.size} violation(s)"
+      for v in vs do IO.println (ciLine s!"  {v.render}")
+      throw (.sandbox, .judged)
+    let ms := (← IO.monoMsNow) - t0
+    return s!"built check: {mods.size} module(s), 0 violation(s), {ms} ms"
+
+/-- The comparator's gates 2 to 5, then the built check, which runs only when the comparator passed,
+and before any gate is reported as passed, so a rejection reads `gate 2` and gates 3 to 5 stay
+unreported. -/
+def pluginGates (c : Config) (j : Judgment) (built : GateM String) : GateM Unit := do
   if let .failed f := j.outcome then
     let g := pluginFailure f
     let cause := j.cause f
     report g false (if cause == .noJudgment then "no judgment" else "")
     showExcerpt j.output
     throw (g, cause)
-  report .sandbox true
+  report .sandbox true (← built)
   report .statements true
   report .axioms true (String.intercalate ", " permittedAxioms)
   report .kernels true (if c.paranoid then "lean4lean, nanoda, con-leche, con-ron, paranoid" else "Lean kernel only (use --paranoid for independent kernels)")
@@ -756,7 +801,8 @@ def BuildCompare.detail : BuildCompare → Option String
   | .changed files => some s!"the plugin's run changed {", ".intercalate files}"
   | .unreadable why => some why
 
-def judge (c : Config) (i : Inputs) (chal adequacyChal : String) : GateM Unit := do
+def judge (c : Config) (built : BuiltCheck) (i : Inputs) (chal adequacyChal : String) :
+    GateM Unit := do
   let m := i.models
   let generated : List (System.FilePath × String) :=
     [ ("Plugins" / s!"{c.plugin}.lean", i.pluginSrc), ("Challenge" / s!"{c.plugin}.lean", chal),
@@ -793,7 +839,9 @@ def judge (c : Config) (i : Inputs) (chal adequacyChal : String) : GateM Unit :=
       throw (.sandbox, .noJudgment)
     let model ← atGate .adequacy (judgeModel c m dir packages)
     let before ← atGate .adequacy (buildOutputs dir).run
-    pluginGates c (← runComparator c dir packages "comparator.json")
+    let comparator ← runComparator c dir packages "comparator.json"
+    pluginGates c comparator do
+      builtGate built dir packages (← atGate .sandbox (judgedModules dir c.plugin m.files))
     let after ← atGate .adequacy (buildOutputs dir).run
     let modelOlean := "/".intercalate ((modelModule m.model).splitOn ".") ++ ".olean"
     let modelAccepted := match model with | .ok _ => true | .error _ => false
@@ -856,7 +904,7 @@ def RunEnd.toOfGate : RunEnd → Except (GateId × Cause) (Option String)
   | .unrecorded why => .ok (some why)
   | .rejected e => .error e
 
-def runAccept (c : Config) : IO UInt32 := do
+def runAccept (c : Config) (built : BuiltCheck) : IO UInt32 := do
   let pluginFile := c.pluginFile.getD (c.workspace / "Plugins" / s!"{c.plugin}.lean")
   let gates : GateM (IO Unit) := do
     let i ← atGate .provenance (provenance c pluginFile)
@@ -866,7 +914,7 @@ def runAccept (c : Config) : IO UInt32 := do
     else do
       let chal := challenge c.plugin i.models.model
       let adequacyChal := adequacyChallenge i.models
-      judge c i chal adequacyChal
+      judge c built i chal adequacyChal
       return writeRecord c i chal adequacyChal
   let ended : RunEnd ← match ← gates.run with
     | .ok record =>

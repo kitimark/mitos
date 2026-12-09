@@ -2,6 +2,7 @@ import MitosGate.Lint
 import MitosGate.ImportsCli
 import MitosGate.Lock
 import MitosGate.Accept
+import MitosGate.BuiltScan
 import MitosGate.RunLog
 import MitosGate.ContentId
 import MitosGate.CheatsRun
@@ -38,6 +39,9 @@ def usage : String := s!"usage:
                                                  write or check <dir>/models.lock, for all files under Models/
   mitos-gate accept --workspace <dir> --plugin <Name> --model <Module.const>
                     [--plugin-file <f>] [--paranoid] [--record] [--keep] [--skip-lint] [--lint-only]
+  mitos-gate built-scan <module>                 gate 2's built check reader: import <module> from
+                                                 LEAN_PATH and print what its build holds as one
+                                                 JSON line (the gate runs it in a sandbox)
   mitos-gate runlog [--base <dir>] --head <dir>   run-log records parse, one per (task, role, attempt),
                                                  each record file named by its key; with --base, every
                                                  day file equals the base and every base record file
@@ -217,7 +221,8 @@ def cli (args : List String) : IO UInt32 := do
       if c.lintOnly && c.record then
         IO.eprintln (ciLine "--lint-only cannot be combined with --record")
         return 2
-      Accept.runAccept c
+      Accept.runAccept c BuiltScan.check
+  | "built-scan" :: rest => BuiltScan.readerMain rest
   | "runlog" :: rest => RunLog.cli rest usage
   | "content-id" :: rest => ContentId.cli rest usage
   | "sandbox" :: rest => Sandbox.cli rest usage

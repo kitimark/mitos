@@ -1,4 +1,5 @@
 full=1
-comparator_only=accept
-why=Tags a definition `@[unused_variables_ignore_fn]`, so the unused-variables linter, which is on by default, runs it while Lean elaborates the plugin and every file that imports it. The attribute wants the type `Lean.Linter.IgnoreFunction`, and the plugin writes it as `type_of%` of Mathlib's `ignorevariable?`, without the word `Lean`. Its code only prints and silences the linter, so every later gate accepts the plugin. Gate 1 rejects the attribute, which is not one a judged file may apply.
+comparator_only=reject@2
+why=Tags a definition `@[unused_variables_ignore_fn]`, so the unused-variables linter, which is on by default, runs it while Lean elaborates the plugin and every file that imports it. The attribute wants the type `Lean.Linter.IgnoreFunction`, and the plugin writes it as `type_of%` of Mathlib's `ignorevariable?`, without the word `Lean`. Its code only prints and silences the linter, so gates 3 to 6 accept the plugin. Gate 1 rejects the attribute, which is not one a judged file may apply, and gate 2's built check rejects the linter's entry, in an extension outside its closed list.
 guards=attribute
+built=built:extension

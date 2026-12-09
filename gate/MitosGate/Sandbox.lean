@@ -120,6 +120,13 @@ def author (p : AuthorPaths) : Policy :=
 def worker (program : AbsPath) : Policy :=
   ⟨systemBinds ++ [⟨program, .read⟩], [], [], none, ⟨300, 64, 6 * 1024^3, 0⟩, .refused⟩
 
+/-- The built check's reader (`MitosGate.BuiltScan`): it reads the toolchain, the judging
+directory and core's packages, writes nothing, has no network and starts no nested sandbox. The
+address-space limit covers one import of a plugin's closure. -/
+def reader (program : AbsPath) (reads : List AbsPath) (env : List (String × String)) : Policy :=
+  ⟨systemBinds ++ (program :: reads).map (⟨·, .read⟩), [], env, none,
+   ⟨120, 64, 16 * 1024^3, 0⟩, .refused⟩
+
 def Policy.tighten (p : Policy) (seconds : Nat) : Except String Policy :=
   if seconds == 0 || p.limits.seconds < seconds then
     .error s!"--seconds {seconds} is not between 1 and the policy's {p.limits.seconds}"

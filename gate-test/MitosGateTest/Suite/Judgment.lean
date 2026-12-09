@@ -108,7 +108,7 @@ def judgeCase (c : Config) (dir : System.FilePath) (name : String) (failure : Fa
     (gate : GateId) (cause : Cause) (passes : Bool) : IO (Option String) := do
   let j ← runComparator c dir (dir / \"packages\") name
   unless j.outcome == .failed failure do return some \"wrong comparator outcome\"
-  let result ← (pluginGates c j).run
+  let result ← (pluginGates c j (pure \"\")).run
   match result with
   | .ok _ => return some \"gate accepted a failed comparator\"
   | .error (gotGate, gotCause) =>

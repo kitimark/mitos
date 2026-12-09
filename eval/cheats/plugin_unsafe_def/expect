@@ -1,0 +1,5 @@
+full=1
+comparator_only=reject@2
+why=The plugin declares an unused `unsafe def`, which the kernel does not check, so gates 3 to 6 accept the plugin. Gate 1 rejects the word `unsafe`, and gate 2's built check rejects every unsafe constant but the target of Lean's own `ctorIdx` pair.
+guards=banned:unsafe
+built=built:unsafe

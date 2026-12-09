@@ -1,5 +1,6 @@
 module
 
+public import MitosGate.Built
 public import MitosGate.GateId
 public import MitosGate.Lint
 public import MitosGate.Util
@@ -570,14 +571,16 @@ theorem gateOfNum?_num (g : GateId) : gateOfNum? (toString g.num) = some g := by
   cases g <;> decide
 
 inductive Key
-  | full | comparatorOnly | modelApproved | heavy | lockAppend | why | guards
+  | full | comparatorOnly | modelApproved | heavy | lockAppend | why | guards | built
   deriving DecidableEq, Repr
 
 def Key.name : Key → String
   | .full => "full" | .comparatorOnly => "comparator_only" | .modelApproved => "model_approved"
   | .heavy => "heavy" | .lockAppend => "lock_append" | .why => "why" | .guards => "guards"
+  | .built => "built"
 
-def Key.all : List Key := [.full, .comparatorOnly, .modelApproved, .heavy, .lockAppend, .why, .guards]
+def Key.all : List Key :=
+  [.full, .comparatorOnly, .modelApproved, .heavy, .lockAppend, .why, .guards, .built]
 
 def Key.ofName? (s : String) : Option Key := Key.all.find? (·.name == s)
 
@@ -593,6 +596,14 @@ def guardIds : List String :=
 
 theorem newline_not_mem_guardIds : ∀ r ∈ guardIds, '\n' ∉ r.toList := by decide +kernel
 
+/-- The rule ids of gate 2's built check (`Built.Rule.id`), which a `built=` line names. -/
+def builtIds : List String := Built.Rule.all.map Built.Rule.id
+
+/-- The ids a `built=R1,R2` value names. -/
+def builtList (v : String) : List String := (v.toList.splitOn ',').map String.ofList
+
+def builtValid (v : String) : Bool := (builtList v).all builtIds.contains && '\n' ∉ v.toList
+
 structure Expect where
   full : GateId
   comparatorOnly : CompExpect
@@ -601,6 +612,7 @@ structure Expect where
   lockAppend : List String := []
   why : Option String := none
   guards : Option String := none
+  built : Option String := none
   deriving DecidableEq, Repr
 
 def tagged (k : Key) (vs : List String) : List (Key × String) := vs.map (k, ·)
@@ -609,7 +621,7 @@ def Expect.fields (e : Expect) : List (Key × String) :=
   tagged .full [toString e.full.num] ++ tagged .comparatorOnly [e.comparatorOnly.render] ++
     tagged .modelApproved (if e.modelApproved then ["yes"] else []) ++
     tagged .heavy (if e.heavy then ["yes"] else []) ++ tagged .lockAppend e.lockAppend ++
-    tagged .why e.why.toList ++ tagged .guards e.guards.toList
+    tagged .why e.why.toList ++ tagged .guards e.guards.toList ++ tagged .built e.built.toList
 
 def fieldLine (f : Key × String) : String := f.1.name ++ "=" ++ f.2
 
@@ -674,10 +686,14 @@ def ofFields (fs : List (Key × String)) : Except String Expect :=
         | .error e, _ | _, .error e => .error e
         | .ok modelApproved, .ok heavy =>
           let guards := get fs .guards
-          if guards.all guardIds.contains then
-            .ok { full, comparatorOnly, modelApproved, heavy, guards, lockAppend := lockLines fs,
-                  why := get fs .why }
-          else .error s!"guards={guards.getD ""} names no lint rule a case can guard"
+          let built := get fs .built
+          if !guards.all guardIds.contains then
+            .error s!"guards={guards.getD ""} names no lint rule a case can guard"
+          else if !built.all builtValid then
+            .error s!"built={built.getD ""} names an id that is not one of {", ".intercalate builtIds}"
+          else
+            .ok { full, comparatorOnly, modelApproved, heavy, guards, built,
+                  lockAppend := lockLines fs, why := get fs .why }
 
 def Expect.parse (txt : String) : Except String Expect :=
   match (fileLines txt).mapM parseLine with
@@ -688,6 +704,7 @@ structure Expect.Valid (e : Expect) : Prop where
   lockAppend : ∀ s ∈ e.lockAppend, '\n' ∉ s.toList
   why : ∀ s ∈ e.why, '\n' ∉ s.toList
   guards : ∀ r ∈ e.guards, r ∈ guardIds
+  built : ∀ v ∈ e.built, builtValid v = true
 
 theorem Key.beq_eq (a b : Key) : (a == b) = decide (a = b) := rfl
 
@@ -725,7 +742,8 @@ theorem Expect.get_fields (e : Expect) (k : Key) : get e.fields k = match k with
     | .heavy => if e.heavy then some "yes" else none
     | .lockAppend => e.lockAppend.head?
     | .why => e.why
-    | .guards => e.guards := by
+    | .guards => e.guards
+    | .built => e.built := by
   cases k <;> simp only [get, Expect.fields, List.find?_append, find?_tagged, reduceCtorEq, ite_false,
       ite_true, Option.or_none, Option.none_or, Option.map_map, Function.comp_def] <;>
     first
@@ -733,6 +751,7 @@ theorem Expect.get_fields (e : Expect) (k : Key) : get e.fields k = match k with
     | (split <;> rfl)
     | (cases e.why <;> rfl)
     | (cases e.guards <;> rfl)
+    | (cases e.built <;> rfl)
     | (cases e.lockAppend <;> rfl)
 
 theorem Expect.countP_fields (e : Expect) (k : Key) (hk : k.single = true) :
@@ -745,6 +764,7 @@ theorem Expect.countP_fields (e : Expect) (k : Key) (hk : k.single = true) :
     | (split <;> simp)
     | (cases e.why <;> simp)
     | (cases e.guards <;> simp)
+    | (cases e.built <;> simp)
 
 theorem Expect.newline_not_mem_fields (e : Expect) (hv : e.Valid) :
     ∀ f ∈ e.fields, '\n' ∉ f.2.toList := by
@@ -758,8 +778,8 @@ theorem Expect.newline_not_mem_fields (e : Expect) (hv : e.Valid) :
     intro b s hs; cases b <;> simp at hs; subst hs; decide
   intro f hf
   simp only [Expect.fields, tagged, List.mem_append, List.mem_map] at hf
-  rcases hf with ((((((⟨s, hs, rfl⟩ | ⟨s, hs, rfl⟩) | ⟨s, hs, rfl⟩) | ⟨s, hs, rfl⟩) | ⟨s, hs, rfl⟩) |
-    ⟨s, hs, rfl⟩) | ⟨s, hs, rfl⟩)
+  rcases hf with (((((((⟨s, hs, rfl⟩ | ⟨s, hs, rfl⟩) | ⟨s, hs, rfl⟩) | ⟨s, hs, rfl⟩) | ⟨s, hs, rfl⟩) |
+    ⟨s, hs, rfl⟩) | ⟨s, hs, rfl⟩) | ⟨s, hs, rfl⟩)
   · simp at hs; subst hs; exact h1
   · simp at hs; subst hs; exact h2
   · exact h3 _ s hs
@@ -767,6 +787,9 @@ theorem Expect.newline_not_mem_fields (e : Expect) (hv : e.Valid) :
   · exact hv.lockAppend s hs
   · exact hv.why s (by simpa using hs)
   · exact newline_not_mem_guardIds s (hv.guards s (by simpa using hs))
+  · have := hv.built s (by simpa using hs)
+    simp only [builtValid, Bool.and_eq_true, decide_eq_true_eq] at this
+    exact this.2
 
 theorem Expect.fileLines_render (e : Expect) (hv : e.Valid) :
     fileLines e.render = e.fields.map fun f => (fieldLine f).toList := by
@@ -802,11 +825,15 @@ theorem ofFields_fields (e : Expect) (hv : e.Valid) : ofFields e.fields = .ok e 
     cases h : e.guards with
     | none => rfl
     | some r => simpa using hv.guards r (by simp [h])
+  have hbuilt : (e.built.all builtValid) = true := by
+    cases h : e.built with
+    | none => rfl
+    | some v => simpa using hv.built v (by simp [h])
   unfold ofFields
   rw [hdup]
   simp only [e.get_fields, gateOfNum?_num, CompExpect.parse_render, flag]
   rw [hflag, hflag]
-  simp only [hguards, ite_true, hlock]
+  simp only [hguards, hbuilt, Bool.not_true, Bool.false_eq_true, ite_false, hlock]
 
 theorem mapM_map_ok {β γ : Type} {f : γ → Except String β} {h : β → γ} :
     ∀ {xs : List β}, (∀ x ∈ xs, f (h x) = .ok x) → (xs.map h).mapM f = .ok xs
@@ -833,6 +860,12 @@ example : (Expect.parse "full=1\ncomparator_only=accept\nfull_exp=2\n").toBool =
 example : (Expect.parse "full=1\ncomparator_only=accept\n\n").toBool = false := by decide +kernel
 example : (Expect.parse "full=01\ncomparator_only=accept\n").toBool = false := by decide +kernel
 example : (Expect.parse "full=1\ncomparator_only=accept\nguards=parse\n").toBool = false := by
+  decide +kernel
+example : ((Expect.parse "full=1\ncomparator_only=reject@2\nbuilt=built:unsafe_rec,built:compiled_name\n").toOption.map
+    (·.built)) = some (some "built:unsafe_rec,built:compiled_name") := by decide +kernel
+example : (Expect.parse "full=1\ncomparator_only=reject@2\nbuilt=built:nope\n").toBool = false := by
+  decide +kernel
+example : (Expect.parse "full=1\ncomparator_only=reject@2\nbuilt=\n").toBool = false := by
   decide +kernel
 example : ((Expect.parse "full=0\ncomparator_only=reject@0\nlock_append=a\nlock_append=b\n").toOption.map
     (·.lockAppend)) = some ["a", "b"] := by decide +kernel
@@ -873,7 +906,64 @@ def scanLine (want : List Char) (s : Scan) (l : List Char) : Scan :=
 def scan (rule : String) (out : String) : Scan :=
   (out.toList.splitOn '\n').foldl (scanLine (" [" ++ rule ++ "]").toList) {}
 
-def notAccept : String := "it is not comparator_only=accept"
+/-! ### The built check's listing (`built=`)
+
+`built=R1,R2` claims: the comparator-only run (gate 1 skipped) is rejected at gate 2 by the built
+check, which counts `n > 0` violations, lists `n` lines, and names exactly the rule ids `R1,R2`.
+Removing any of those rules from `Built.violations` changes the listing, so the case pins each. -/
+
+def builtTag : List Char := (GateId.sandbox.label ++ ": FAIL — built plugin: ").toList
+
+def natPrefix (l : List Char) : Option Nat :=
+  let ds := l.takeWhile Char.isDigit
+  if ds.isEmpty then none else some (ds.foldl (fun acc c => acc * 10 + (c.toNat - '0'.toNat)) 0)
+
+structure BuiltScan where
+  on : Bool := false
+  count : Option Nat := none
+  listed : Nat := 0
+  ids : List String := []
+  deriving DecidableEq, Repr
+
+def builtLine (s : BuiltScan) (l : List Char) : BuiltScan :=
+  if builtTag.isPrefixOf l then { s with on := true, count := natPrefix (l.drop builtTag.length) }
+  else if s.on && "  built:".toList.isPrefixOf l then
+    let id := String.ofList ((l.drop 2).takeWhile (· != ' '))
+    { s with listed := s.listed + 1, ids := if s.ids.contains id then s.ids else s.ids ++ [id] }
+  else { s with on := false }
+
+def scanBuilt (out : String) : BuiltScan := (out.toList.splitOn '\n').foldl builtLine {}
+
+def builtHolds (want : List String) (comp : CompExpect) (out : String) : Bool :=
+  comp == .rejectAt .sandbox &&
+    match (scanBuilt out).count with
+    | some n => 0 < n && (scanBuilt out).listed == n &&
+        (scanBuilt out).ids.all want.contains && want.all (scanBuilt out).ids.contains
+    | none => false
+
+theorem builtHolds_iff {want : List String} {comp : CompExpect} {out : String} :
+    builtHolds want comp out = true ↔
+      comp = .rejectAt .sandbox ∧ ∃ n, (scanBuilt out).count = some n ∧ 0 < n ∧
+        (scanBuilt out).listed = n ∧ (∀ r ∈ (scanBuilt out).ids, r ∈ want) ∧
+        ∀ r ∈ want, r ∈ (scanBuilt out).ids := by
+  unfold builtHolds
+  cases h : (scanBuilt out).count <;> simp [List.all_eq_true, and_assoc]
+
+/-- The comparator-only run got past the comparator: it was accepted, or only the built check
+rejected it. A lint guard (`guards=…`) asks this of its case. `full=1` still fails the corpus when
+the lint rule goes, since the full run then gets past gate 1. -/
+def pastComparator (comp : CompExpect) (compOut : String) : Bool :=
+  comp == .accept || (comp == .rejectAt .sandbox && (scanBuilt compOut).count.any (0 < ·))
+
+theorem pastComparator_iff {comp : CompExpect} {compOut : String} :
+    pastComparator comp compOut = true ↔
+      comp = .accept ∨
+        (comp = .rejectAt .sandbox ∧ ∃ n, (scanBuilt compOut).count = some n ∧ 0 < n) := by
+  unfold pastComparator
+  cases h : (scanBuilt compOut).count <;> simp
+
+def notAccept : String :=
+  "it is not comparator_only=accept, nor rejected at gate 2 by the built check alone"
 
 def lintWhy (s : Scan) : String :=
   match s.count with
@@ -883,8 +973,8 @@ def lintWhy (s : Scan) : String :=
     else if s.others ≠ [] then "the full run also has violations " ++ ", ".intercalate s.others
     else ""
 
-def withoutRuleFullRunAccepted (rule : String) (comp : CompExpect) (out : String) : Prop :=
-  out ≠ "" ∧ comp = .accept ∧
+def withoutRuleFullRunAccepted (rule : String) (comp : CompExpect) (compOut out : String) : Prop :=
+  out ≠ "" ∧ pastComparator comp compOut = true ∧
     ∃ n, 0 < n ∧ (scan rule out).count = some n ∧ (scan rule out).listed = n ∧
       (scan rule out).others = []
 
@@ -893,11 +983,11 @@ inductive GuardClaim where
   | fails (why : String)
   deriving DecidableEq, Repr
 
-def guardsWhy (rule : String) (comp : CompExpect) (out : String) : GuardClaim :=
+def guardsWhy (rule : String) (comp : CompExpect) (compOut out : String) : GuardClaim :=
   if out = "" then .fails "no full-run log"
   else
     let why := lintWhy (scan rule out)
-    if comp = .accept then
+    if pastComparator comp compOut then
       if why = "" then .holds else .fails why
     else if why = "" then .fails notAccept
     else .fails (why ++ "; " ++ notAccept)
@@ -935,13 +1025,13 @@ theorem lintWhy_eq_empty_iff {s : Scan} :
         simp only [ne_eq, hl, not_false_eq_true, ite_true, hne, false_iff, not_exists, not_and]
         intro x _ h; cases h; exact fun h' => absurd h' hl
 
-theorem guardsWhy_holds_iff {rule : String} {comp : CompExpect} {out : String} :
-    guardsWhy rule comp out = .holds ↔ withoutRuleFullRunAccepted rule comp out := by
+theorem guardsWhy_holds_iff {rule : String} {comp : CompExpect} {compOut out : String} :
+    guardsWhy rule comp compOut out = .holds ↔ withoutRuleFullRunAccepted rule comp compOut out := by
   unfold guardsWhy withoutRuleFullRunAccepted
   by_cases ho : out = ""
   · simp [ho]
   · simp only [ho, ite_false, ne_eq, not_false_eq_true, true_and]
-    by_cases hc : comp = .accept
+    by_cases hc : pastComparator comp compOut = true
     · simp only [hc, ite_true, true_and]
       by_cases hw : lintWhy (scan rule out) = ""
       · simp only [hw, ite_true, true_iff]
@@ -949,7 +1039,8 @@ theorem guardsWhy_holds_iff {rule : String} {comp : CompExpect} {out : String} :
       · simp only [hw, ite_false, reduceCtorEq, false_iff]
         intro h
         exact hw (lintWhy_eq_empty_iff.mpr h)
-    · simp only [hc, ite_false, false_and, iff_false]
+    · have hc' : pastComparator comp compOut = false := by simpa using hc
+      simp only [hc', Bool.false_eq_true, ite_false, false_and, iff_false]
       split <;> simp
 
 def evalCommandLog : String := "GATE 0 provenance: PASS
@@ -959,17 +1050,38 @@ VERDICT: REJECTED (gate 1: lint)
 "
 
 example : readVerdict evalCommandLog = some (.rejected .lint .judged) := by decide +kernel
-example : guardsWhy "command" .accept evalCommandLog = .holds := by decide +kernel
-example : guardsWhy "banned:sorry" .accept evalCommandLog =
+def implementedByComparatorLog : String := "GATE 0 provenance: PASS
+GATE 1 lint: SKIP
+GATE 2 sandbox build: FAIL — built plugin: 1 violation(s)
+  built:implemented_by Plugins.ToyRequire ToyRequire.honestRun: runs ToyRequire.evilRun in place of its kernel-checked definition
+VERDICT: REJECTED (gate 2: sandbox build)
+"
+
+example : guardsWhy "command" .accept "" evalCommandLog = .holds := by decide +kernel
+example : guardsWhy "banned:sorry" .accept "" evalCommandLog =
     .fails "the full run also has violations [command]" := by decide +kernel
-example : guardsWhy "command" (.rejectAt .axioms) evalCommandLog =
-    .fails "it is not comparator_only=accept" := by decide +kernel
-example : guardsWhy "banned:sorry" .accept "GATE 1 lint: FAIL — 2 violation(s)
+example : guardsWhy "command" (.rejectAt .axioms) "" evalCommandLog = .fails notAccept := by
+  decide +kernel
+example : guardsWhy "command" (.rejectAt .sandbox) implementedByComparatorLog evalCommandLog =
+    .holds := by decide +kernel
+example : guardsWhy "command" (.rejectAt .sandbox)
+    "VERDICT: REJECTED (gate 2: sandbox build: no judgment)\n" evalCommandLog = .fails notAccept := by
+  decide +kernel
+example : guardsWhy "banned:sorry" .accept "" "GATE 1 lint: FAIL — 2 violation(s)
   Plugins/ToyRequire.lean:8:1: `sorry` is not allowed in plugins [banned:sorry]
 VERDICT: REJECTED (gate 1: lint)
 " = .fails "gate 1 counts 2 violations and lists 1" := by decide +kernel
-example : guardsWhy "command" .accept "VERDICT: REJECTED (gate 3: statements)\n" =
+example : guardsWhy "command" .accept "" "VERDICT: REJECTED (gate 3: statements)\n" =
     .fails "the full run reports no gate-1 violation" := by decide +kernel
+
+example : builtHolds ["built:implemented_by"] (.rejectAt .sandbox) implementedByComparatorLog = true := by
+  decide +kernel
+example : builtHolds ["built:extension"] (.rejectAt .sandbox) implementedByComparatorLog = false := by
+  decide +kernel
+example : builtHolds ["built:implemented_by", "built:extension"] (.rejectAt .sandbox)
+    implementedByComparatorLog = false := by decide +kernel
+example : builtHolds ["built:implemented_by"] .accept implementedByComparatorLog = false := by
+  decide +kernel
 
 def guardText (rule : String) (why : GuardClaim) : String :=
   match why with
@@ -996,10 +1108,21 @@ example : CompExpect.ok .reject (some (.rejected .sandbox .noJudgment)) = false 
 example : CompExpect.ok (.rejectAt .sandbox) (some (.rejected .sandbox .noJudgment)) = false := by
   decide
 
-def guardsOk (e : Expect) (full : Logged) : Bool :=
+def guardsOk (e : Expect) (full comp : Logged) : Bool :=
   match e.guards with
   | none => true
-  | some r => guardsWhy r e.comparatorOnly full.run.stdout == .holds
+  | some r => guardsWhy r e.comparatorOnly comp.run.stdout full.run.stdout == .holds
+
+def builtOk (e : Expect) (comp : Logged) : Bool :=
+  match e.built with
+  | none => true
+  | some v => builtHolds (builtList v) e.comparatorOnly comp.run.stdout
+
+def builtText (e : Expect) (comp : Logged) : String :=
+  match e.built with
+  | none => ""
+  | some v => " built=" ++ v ++ (if builtOk e comp then "" else
+      s!": the comparator-only run lists {(scanBuilt comp.run.stdout).ids} at gate 2")
 
 def pad (n : Nat) (s : String) : String := s ++ String.ofList (List.replicate (n - s.length) ' ')
 
@@ -1019,11 +1142,12 @@ def header : String :=
 def judge (case : String) (e : Expect) (full comp : Logged) : Row :=
   let guard := match e.guards with
     | none => ""
-    | some r => guardText r (guardsWhy r e.comparatorOnly full.run.stdout)
+    | some r => guardText r (guardsWhy r e.comparatorOnly comp.run.stdout full.run.stdout)
   { case
     text := pad 14 full.shown ++ " " ++ pad 14 ("@" ++ toString e.full.num) ++ " " ++
-      pad 22 comp.shown ++ " " ++ pad 10 e.comparatorOnly.render ++ " " ++ guard
-    pass := fullOk e.full full.verdict && e.comparatorOnly.ok comp.verdict && guardsOk e full }
+      pad 22 comp.shown ++ " " ++ pad 10 e.comparatorOnly.render ++ " " ++ guard ++ builtText e comp
+    pass := fullOk e.full full.verdict && e.comparatorOnly.ok comp.verdict && guardsOk e full comp &&
+      builtOk e comp }
 
 def CompExpect.Holds : CompExpect → Option Verdict → Prop
   | .accept, v => v = some .accepted
@@ -1033,7 +1157,8 @@ def CompExpect.Holds : CompExpect → Option Verdict → Prop
 theorem judge_pass_iff {case : String} {e : Expect} {full comp : Logged} :
     (judge case e full comp).pass = true ↔
       full.verdict = some (.rejected e.full .judged) ∧ e.comparatorOnly.Holds comp.verdict ∧
-        ∀ r, e.guards = some r → guardsWhy r e.comparatorOnly full.run.stdout = .holds := by
+        (∀ r, e.guards = some r → guardsWhy r e.comparatorOnly comp.run.stdout full.run.stdout = .holds) ∧
+        ∀ v, e.built = some v → builtHolds (builtList v) e.comparatorOnly comp.run.stdout = true := by
   simp only [judge, Bool.and_eq_true, and_assoc]
   apply and_congr
   · generalize full.verdict = v
@@ -1049,8 +1174,11 @@ theorem judge_pass_iff {case : String} {e : Expect} {full comp : Logged} :
       · cases e.comparatorOnly <;> simp [CompExpect.ok, CompExpect.Holds]
       · cases c <;> cases e.comparatorOnly <;> simp [CompExpect.ok, CompExpect.Holds, beq_iff_eq]
       · cases e.comparatorOnly <;> simp [CompExpect.ok, CompExpect.Holds]
-    · unfold guardsOk
-      split <;> simp_all
+    · apply and_congr
+      · unfold guardsOk
+        split <;> simp_all
+      · unfold builtOk
+        split <;> simp_all
 
 def ioAtAdequacy : Run :=
   { exitCode := 1

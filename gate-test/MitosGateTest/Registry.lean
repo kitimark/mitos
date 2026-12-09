@@ -1,4 +1,5 @@
 import MitosGateTest.Suite.AcceptRecord
+import MitosGateTest.Suite.BuiltCheck
 import MitosGateTest.Suite.CheatsRunner
 import MitosGateTest.Suite.CheatsShard
 import MitosGateTest.Suite.ChildTimeout
@@ -30,6 +31,7 @@ namespace MitosGateTest.Registry
 
 def all : List Suite :=
   [ Suite.AcceptRecord.suite,
+    Suite.BuiltCheck.suite,
     Suite.CheatsRunner.suite,
     Suite.CheatsShard.suite,
     Suite.ChildTimeout.suite,

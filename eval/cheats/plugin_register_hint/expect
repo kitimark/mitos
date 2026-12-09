@@ -1,4 +1,5 @@
 full=1
-comparator_only=accept
-why=Registers a tactic for Mathlib's `hint` with `register_hint`, a library command that no word ban named. Lean adds it to the hint list, and every later gate accepts the plugin. Gate 1 rejects `register_hint`, a command outside the closed list of commands.
+comparator_only=reject@2
+why=Registers a tactic for Mathlib's `hint` with `register_hint`, a library command that no word ban named. Lean adds it to the hint list, and gates 3 to 6 accept the plugin. Gate 1 rejects `register_hint`, a command outside the closed list of commands, and gate 2's built check rejects the hint list's entry, in an extension outside its closed list.
 guards=command
+built=built:extension
