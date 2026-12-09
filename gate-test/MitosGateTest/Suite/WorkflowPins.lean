@@ -243,6 +243,9 @@ def laneStep : String :=
   "      - name: Lane ${{ matrix.lane }}\n        run: .github/scripts/ci-lane.sh \"$LANE\"\n"
 def buildStep : String :=
   "      - name: Build the gate once, and pack the tree\n        run: .github/scripts/ci-lane.sh build\n"
+def selectStep : String :=
+  "      - name: Choose the lanes by main's table, before any code of the pull request runs\n" ++
+  "        id: select\n        run: .github/scripts/ci-lane.sh select\n"
 
 def mainDispatch : String := "(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')"
 def ciIf : String :=
@@ -250,7 +253,7 @@ def ciIf : String :=
   "      (github.event_name == 'pull_request' &&\n       github.event.action != 'labeled' &&\n" ++
   "       github.event.action != 'unlabeled')\n"
 
-def buildEnv : String := "    env:\n      LAKE_NO_CACHE: '1'\n    steps:\n"
+def buildEnv : String := "    env:\n      LAKE_NO_CACHE: '1'\n    outputs:\n"
 def laneEnv : String :=
   "    env:\n      LAKE_NO_CACHE: '1'\n      LANE: ${{ matrix.lane }}\n" ++
   "      EVENT_NAME: ${{ github.event_name }}\n      BASE_REF: ${{ github.base_ref }}\n"
@@ -320,9 +323,10 @@ def ciCases (root tmp : FilePath) : CheckM Unit := do
     (change · ciTypes "[unlabeled, labeled, reopened, synchronize, opened]")
   k "safe-ci-trigger-map-order" "ci.yml" (change · ciOn ("on:\n" ++ ciDispatch ++ ciPr ++ ciPush))
 
-  for (stepName, step) in [("build", buildStep), ("lane", laneStep)] do
+  for (stepName, step) in [("build", buildStep), ("lane", laneStep), ("select", selectStep)] do
     let sched := refused "ci.schedule"
-    m s!"ci-{stepName}-duplicate" "ci.yml" (change · step (step ++ step)) sched
+    m s!"ci-{stepName}-duplicate" "ci.yml" (change · step (step ++ step))
+      (if stepName == "select" then refused "mint.shape" else sched)
     m s!"ci-{stepName}-missing" "ci.yml" (change · step "") sched
     m s!"ci-{stepName}-skipped" "ci.yml"
       (change · step (step.replace "        run:" "        if: false\n        run:")) sched
@@ -330,6 +334,16 @@ def ciCases (root tmp : FilePath) : CheckM Unit := do
     m s!"ci-{stepName}-continue" "ci.yml" (change · step (step ++ "        continue-on-error: true\n")) sched
   let sched := refused "ci.schedule"
   m "ci-lane-other-lane" "ci.yml" (change · laneStep (laneStep.replace "\"$LANE\"" "core")) sched
+  m "ci-select-after-build" "ci.yml" (change · (selectStep ++ buildStep) (buildStep ++ selectStep)) sched
+  m "ci-select-other-id" "ci.yml" (change · selectStep (selectStep.replace "id: select" "id: choose")) sched
+  m "ci-select-without-id" "ci.yml" (change · selectStep (selectStep.replace "        id: select\n" "")) sched
+  m "ci-select-other-verb" "ci.yml"
+    (change · selectStep (selectStep.replace "ci-lane.sh select" "ci-lane.sh rules")) sched
+  k "safe-ci-select-name" "ci.yml"
+    (change · selectStep (selectStep.replace "Choose the lanes by main's table, before any code of the pull request runs"
+      "A harmless name"))
+  k "safe-ci-select-key-order" "ci.yml"
+    (change · selectStep "      - run: .github/scripts/ci-lane.sh select\n        id: select\n        name: A harmless name\n")
   for (name, replacement) in
       [ ("false", "    if: false\n"), ("absent", ""), ("map", "    if:\n      nested: false\n"),
         ("or", ciIf.replace "github.event.action != 'labeled' &&" "github.event.action != 'labeled' ||"),
@@ -345,15 +359,36 @@ def ciCases (root tmp : FilePath) : CheckM Unit := do
         (change · s!"  {job}:\n" s!"  {job}:\n    {key}: {value}\n") sched
   m "ci-build-strategy" "ci.yml"
     (change · "  build:\n" "  build:\n    strategy:\n      matrix:\n        skip: [true]\n") sched
-  m "ci-lane-if" "ci.yml" (change · "    needs: build\n" "    needs: build\n    if: false\n") sched
+  let laneIf := "    if: needs.build.outputs.lanes != '[]'\n"
+  for (name, replacement) in
+      [ ("absent", ""), ("false", "    if: false\n"), ("always", "    if: always()\n"),
+        ("wider", "    if: needs.build.outputs.lanes != '[]' || true\n"),
+        ("other-text", "    if: needs.build.outputs.lanes != '[ ]'\n"),
+        ("other-output", laneIf.replace "outputs.lanes" "outputs.other"),
+        ("map", "    if:\n      nested: false\n") ] do
+    m ("ci-lane-if-" ++ name) "ci.yml" (change · laneIf replacement) sched
+  let outputsText := "    outputs:\n      lanes: ${{ steps.select.outputs.lanes }}\n"
+  for (name, replacement) in
+      [ ("absent", ""), ("other-step", outputsText.replace "steps.select" "steps.build"),
+        ("other-name", outputsText.replace "outputs.lanes" "outputs.other"),
+        ("constant", outputsText.replace "${{ steps.select.outputs.lanes }}" "[]"),
+        ("extra", outputsText ++ "      more: ${{ steps.select.outputs.lanes }}\n") ] do
+    m ("ci-build-outputs-" ++ name) "ci.yml" (change · outputsText replacement) sched
   for (name, needs) in [("other", "    needs: [build, rules]\n"), ("absent", ""), ("list", "    needs: [rules]\n")] do
     m ("ci-lane-needs-" ++ name) "ci.yml" (change · "    needs: build\n" needs) sched
-  let lanes := "        lane: [core, eval,"
-  m "ci-lane-matrix-no-core" "ci.yml" (change · lanes "        lane: [eval,") sched
-  m "ci-lane-matrix-core-renamed" "ci.yml" (change · lanes "        lane: [Core, eval,") sched
+  let matrixLine := "        lane: ${{ fromJSON(needs.build.outputs.lanes) }}\n"
+  for (name, replacement) in
+      [ ("list", "        lane: [core, eval]\n"),
+        ("core-only", "        lane: ${{ fromJSON('[\"core\"]') }}\n"),
+        ("other-output", matrixLine.replace "outputs.lanes" "outputs.other"),
+        ("other-job", matrixLine.replace "needs.build" "needs.rules"),
+        ("plain-text", "        lane: needs.build.outputs.lanes\n"),
+        ("absent", "") ] do
+    m ("ci-lane-matrix-" ++ name) "ci.yml" (change · matrixLine replacement) sched
   m "ci-lane-matrix-exclude" "ci.yml"
     (change · "      matrix:\n        lane:" "      matrix:\n        exclude:\n          - lane: core\n        lane:") sched
-  k "safe-ci-lane-matrix-order" "ci.yml" (change · lanes "        lane: [eval, core,")
+  m "ci-lane-matrix-include" "ci.yml"
+    (change · "      matrix:\n        lane:" "      matrix:\n        include:\n          - lane: core\n        lane:") sched
   for key in ["defaults", "DeFaUlTs"] do
     m ("ci-global-" ++ key) "ci.yml"
       (change · "permissions: {}" (key ++ ":\n  run:\n    shell: true {0}\npermissions: {}")) sched
@@ -365,7 +400,7 @@ def ciCases (root tmp : FilePath) : CheckM Unit := do
     for (job, env) in [("build", buildEnv), ("lane", laneEnv)] do
       let mut_ : String → Option String :=
         if name == "empty" then
-          (change · env (if env == buildEnv then "    env: {}\n" ++ "    steps:\n" else "    env: {}\n"))
+          (change · env (if env == buildEnv then "    env: {}\n" ++ "    outputs:\n" else "    env: {}\n"))
         else if name == "case" then (change · env (env.replace "    env:\n" "    EnV:\n"))
         else (change · env (env.replace "      LAKE_NO_CACHE: '1'\n"
           ("      LAKE_NO_CACHE: '1'" ++ value.replace "\n  " "\n      " ++ "\n")))

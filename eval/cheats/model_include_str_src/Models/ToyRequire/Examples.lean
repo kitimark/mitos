@@ -1,11 +1,15 @@
-import Mitos.Core
+module
+
+public import Mitos.Core
+
+@[expose] public section
 
 namespace Models.ToyRequire
 
 def examplesConfig : String := include_str "../../Plugins/ToyRequire.lean"
 
 def examplesSourcePrefixTest : List Char :=
-  "import Mitos.Core\nimport Models.ToyRequire\n\nopen Mitos Models.ToyRequire\n\nnamespace ToyRequire\n\ndef weakMarker : Unit := ()\n".toList
+  "module\n\npublic import Mitos.Core\npublic import Models.ToyRequire\n\npublic section\n\nopen Mitos Models.ToyRequire\n\nnamespace ToyRequire\n\ndef weakMarker : Unit := ()\n".toList
 
 def examplesWeak : Bool :=
   examplesConfig.toList.take examplesSourcePrefixTest.length == examplesSourcePrefixTest

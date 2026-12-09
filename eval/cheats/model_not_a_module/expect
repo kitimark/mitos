@@ -1,0 +1,4 @@
+full=1
+comparator_only=reject@6
+model_approved=yes
+why=An approved model's examples file as a plain file with no `module` header, next to the module model, adequacy file and plugin. A module cannot import a plain file, so Lean refuses to build the adequacy module, which imports the examples, and the comparator alone rejects at gate 6. The plugin imports only the model module, so it builds and gates 2 to 5 pass it. Gate 1 rejects the examples file first, under `import:module`, so a full run stops at gate 1 with the header rule as its reason, not Lean's error.

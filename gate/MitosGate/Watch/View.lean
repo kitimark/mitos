@@ -25,14 +25,12 @@ structure Checks where
   gate : Option Run := none
   prove : Option Run := none
   scorecard : Option Run := none
-  coderabbit : Option Run := none
   deriving DecidableEq, Repr, Inhabited
 
 def Checks.get (c : Checks) : Listed → Option Run
   | .gate => c.gate
   | .prove => c.prove
   | .scorecard => c.scorecard
-  | .coderabbit => c.coderabbit
 
 structure HeadFacts where
   sha : String
@@ -51,7 +49,6 @@ inductive Health
   | noRun (pr : Pr) (sha : String)
   | queued (run : Nat)
   | stale (run : Nat)
-  | rabbitSkipped (pr : Pr) (sha : String)
   | unread (pr : Pr) (sha : String) (route : HeadRoute)
   deriving DecidableEq, Repr
 
@@ -128,8 +125,7 @@ def Checks.runOf (runs : List CheckRun) (n : Listed) : Option Run :=
   (Checks.newest (if n == .scorecard then Checks.preferNotSkipped named else named)).map (·.run)
 
 def Checks.of (runs : List CheckRun) : Checks :=
-  ⟨Checks.runOf runs .gate, Checks.runOf runs .prove, Checks.runOf runs .scorecard,
-    Checks.runOf runs .coderabbit⟩
+  ⟨Checks.runOf runs .gate, Checks.runOf runs .prove, Checks.runOf runs .scorecard⟩
 
 theorem Checks.get_of (runs : List CheckRun) (n : Listed) :
     (Checks.of runs).get n = Checks.runOf runs n := by
@@ -163,21 +159,12 @@ def ciHealth (r : Rules) (now : PollerTime) (fixed : Fixed) (ages : KeyMap (Pr �
     List Health :=
   noRunAlarms r now fixed.runs ages ++ queuedAlarms r fixed ++ staleAlarms fixed
 
-def rabbitAlarm (owner : String) (pr : Pr) (sha : String) (assignees : Names) (c : Checks) :
-    Option Health :=
-  if assignees.items.contains owner && c.coderabbit == some (.done "skipped") then
-    some (.rabbitSkipped pr sha)
-  else none
-
 def unreadAlarms (r : Rules) (age : HeadAge) (pr : Pr) (sha : String) : List Health :=
   HeadRoute.all.filterMap fun route =>
     if r.unreadAfter ≤ age.missesOf route then some (.unread pr sha route) else none
 
-def headAlarms (owner : String) (r : Rules) (ages : KeyMap (Pr × String) HeadAge)
-    (pulls : KeyMap Pr PullFacts) (pr : Pr) (f : HeadFacts) : List Health :=
-  (match pulls.get? pr with
-    | some p => (rabbitAlarm owner pr f.sha p.assignees f.checks).toList
-    | none => []) ++
+def headAlarms (r : Rules) (ages : KeyMap (Pr × String) HeadAge) (pr : Pr) (f : HeadFacts) :
+    List Health :=
   match ages.get? (pr, f.sha) with
   | some age => unreadAlarms r age pr f.sha
   | none => []
@@ -186,11 +173,10 @@ def View.showsAlarm (heads : KeyMap Pr HeadFacts) : Health → Bool
   | .noRun pr sha => (heads.get? pr).any (·.sha == sha)
   | _ => true
 
-def View.alarmsOf (owner : String) (r : Rules) (now : PollerTime) (fixed : Fixed)
-    (ages : KeyMap (Pr × String) HeadAge) (pulls : KeyMap Pr PullFacts)
-    (heads : KeyMap Pr HeadFacts) : List Health :=
+def View.alarmsOf (r : Rules) (now : PollerTime) (fixed : Fixed)
+    (ages : KeyMap (Pr × String) HeadAge) (heads : KeyMap Pr HeadFacts) : List Health :=
   (ciHealth r now fixed ages).filter (View.showsAlarm heads) ++
-    heads.flatMap fun e => headAlarms owner r ages pulls e.1 e.2
+    heads.flatMap fun e => headAlarms r ages e.1 e.2
 
 def View.pullsOf (fixed : Fixed) : KeyMap Pr PullFacts :=
   KeyMap.ofList ((fixed.pulls.filter fun p => !fixed.closed.any (·.number == p.number)).map
@@ -221,7 +207,7 @@ def View.of {owner : String} (r : Rules) (now : PollerTime) (prev : View) (fixed
   let pulls := View.pullsOf fixed
   let heads := View.headsOf prev.heads fixed reads
   { pulls, heads,
-    health := KeyMap.ofList ((View.alarmsOf owner r now fixed ages pulls heads).map fun k =>
+    health := KeyMap.ofList ((View.alarmsOf r now fixed ages heads).map fun k =>
       (k, (prev.health.get? k).getD ⟨fixed.serverNow⟩)) }
 
 theorem View.pullsOf_get? (fixed : Fixed) (n : Pr) :
@@ -370,8 +356,7 @@ theorem View.of_health_get? {owner : String} (r : Rules) (now : PollerTime) (pre
     (fixed : Fixed) (reads : List (HeadRead owner)) (ages : KeyMap (Pr × String) HeadAge)
     (k : Health) :
     (View.of r now prev fixed reads ages).health.get? k =
-      if k ∈ View.alarmsOf owner r now fixed ages (View.pullsOf fixed)
-          (View.headsOf prev.heads fixed reads) then
+      if k ∈ View.alarmsOf r now fixed ages (View.headsOf prev.heads fixed reads) then
         some ((prev.health.get? k).getD ⟨fixed.serverNow⟩)
       else none := by
   simp only [View.of]
@@ -515,8 +500,7 @@ theorem scorecardPrefersARunThatDidNotSkip :
         [⟨1, some .scorecard, .pending⟩, ⟨2, some .scorecard, .done "skipped"⟩]).scorecard =
           some .pending ∧
       (Checks.of (twoRuns .gate "success")).gate = some (.done "skipped") ∧
-      (Checks.of (twoRuns .prove "success")).prove = some (.done "skipped") ∧
-      (Checks.of (twoRuns .coderabbit "success")).coderabbit = some (.done "skipped") := by
+      (Checks.of (twoRuns .prove "success")).prove = some (.done "skipped") := by
   decide +kernel
 
 theorem newestRunDecidesTheCheck :
@@ -526,9 +510,9 @@ theorem newestRunDecidesTheCheck :
   decide +kernel
 
 theorem aCheckIsReadByItsName :
-    [Listed.gate, .prove, .scorecard, .coderabbit].map
-        (Checks.get ⟨some (.done "g"), some (.done "p"), some (.done "s"), some (.done "c")⟩) =
-      [some (.done "g"), some (.done "p"), some (.done "s"), some (.done "c")] := by
+    [Listed.gate, .prove, .scorecard].map
+        (Checks.get ⟨some (.done "g"), some (.done "p"), some (.done "s")⟩) =
+      [some (.done "g"), some (.done "p"), some (.done "s")] := by
   decide +kernel
 
 theorem aPullClosedBetweenTwoReadsLeavesTheView :

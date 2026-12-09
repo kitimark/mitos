@@ -36,6 +36,8 @@ the root resumes that same owner the same way.
 2. Before pushing, run locally every check in the `docs/process.md` check matrix that the change
    can affect. For Lean work, that includes `cd core && lake check` and
    `lake comparator --paranoid`.
+   The reuse lens (`docs/process.md`, Libraries) runs here too: record in the draft body, for each
+   new theorem, the library lemma it uses or why none fits.
 3. Before the PR opens, run the **pre-pr-review** skill (`.claude/skills/pre-pr-review/SKILL.md`)
    on the committed head and the draft body. It runs `.claude/scripts/pre-pr-check.sh`, then the
    drift, pin and scope reviewers and Comment Sicko. A PR owner cannot spawn them, so at that
@@ -50,10 +52,10 @@ the root resumes that same owner the same way.
    script reads the body back and cleans it. `check-no-session-link.sh` refuses any other command
    whose text names a create, even one that only mentions it, so run the script alone. The first
    revision in the body's edit history keeps the link, and only the user can delete it, in the
-   browser. So the owner's report names the PR for that list (#91, call 3). Wait for CI and the
-   bots as **Watchers** says for a PR owner. Make at most two bounded calls, then report "pushed,
+   browser. So the owner's report names the PR for that list (#91, call 3). Wait for CI as
+   **Watchers** says for a PR owner. Make at most two bounded calls, then report "pushed,
    waiting on CI" and return until the root resumes you. Batch known fixes into one push, because
-   each push starts CI and a paid bot review.
+   each push starts CI.
 5. When CI is red, reproduce the failure locally, fix it and push. Never weaken a theorem, gate or
    cheat expectation to get green. That is a spec change, and it goes to the user. A `gate` that
    was cancelled, or whose log says `prove` was still pending at the bound or concluded
@@ -79,7 +81,7 @@ the root resumes that same owner the same way.
 
 ## Watchers for a PR owner
 
-- A PR owner that waits on its own CI or bot review makes one foreground Bash call with a
+- A PR owner that waits on its own CI makes one foreground Bash call with a
   `timeout` of up to 600000 ms. The call wraps an `until` loop that polls every 60 s, such as
   `timeout 590 bash -c 'until <check>; do sleep 60; done'`. So a wait under 10 minutes is one call.
   If CI is still running after two such calls, the owner reports its head as "pushed, waiting on

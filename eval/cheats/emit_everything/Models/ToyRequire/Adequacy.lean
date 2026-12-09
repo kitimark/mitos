@@ -1,6 +1,10 @@
-import Mitos.Core
-import Models.ToyRequire
-import Models.ToyRequire.Examples
+module
+
+public import Mitos.Core
+public import Models.ToyRequire
+public import Models.ToyRequire.Examples
+
+@[expose] public section
 
 namespace Models.ToyRequire
 

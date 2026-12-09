@@ -131,7 +131,6 @@ def listedName : Option Listed → String
   | some .gate => "gate"
   | some .prove => "prove"
   | some .scorecard => "scorecard-comment"
-  | some .coderabbit => "CodeRabbit"
   | none => "unlisted"
 
 def runName : Run → String
@@ -247,7 +246,6 @@ def healthText : Health → String
   | .noRun pr sha => s!"noRun {pr} {sha}"
   | .queued run => s!"queued {run}"
   | .stale run => s!"stale {run}"
-  | .rabbitSkipped pr sha => s!"rabbitSkipped {pr} {sha}"
   | .unread pr sha route => s!"unread {pr} {sha} {routeName route}"
 
 def replayAnswer {α : Type} (dirs : List System.FilePath) (fails : List String) (name : String)

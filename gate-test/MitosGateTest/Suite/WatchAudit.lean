@@ -95,7 +95,7 @@ def statements : List String :=
     "PollCallsBounded", "PollsCountSuccesses", "PrevReachesOnlyUnreadHeadsAndStarts",
     "PullsAreTheOpenPullsRead", "QueuedIsMeasuredOnGitHubsClock", "QuietCatchAllHidOnlyPeers",
     "QuietEndAcksNothingUnshown", "QuietIgnoresTheText", "QuietNeedsARecord",
-    "QuietOnlyAfterAFreshRead", "RabbitAlarmNeedsTheOwnerAssigned", "ReadHeadShowsItsChecks",
+    "QuietOnlyAfterAFreshRead", "ReadHeadShowsItsChecks",
     "ResetIsNeverSilent", "ReviewRoutesAreNeverTyped", "SegmentsAreSafe", "SetKeepsWF",
     "SkipsWindowIsTheWordsKind", "StaleNeedsAnUnfinishedRunOffEveryHead", "StartHasInv",
     "StepKeepsInv", "StepKeepsTheGeneration", "TheCatchAllHearsEverything", "TheCutCountsEveryLine",

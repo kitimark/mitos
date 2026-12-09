@@ -48,12 +48,12 @@ The cheat case `eval/cheats/model_implemented_by` sets `run := honestRun` from i
 
 The table is not the full list. CI also runs the script
 tests under `.github/scripts/` (`*.test.sh`).'
-  put README.md 'Run `scripts/watch.sh` to watch. CodeRabbit reviews each push.
+  put README.md 'Run `scripts/watch.sh` to watch. TeamCity builds each push.
 `scripts/other.sh` is the other one.'
   put docs/carry.md 'A `Push.rebase` is the updater'"'"'s force-push.
-Ask CodeRabbit again when it pauses.
+Ask TeamCity again when it pauses.
 Run `old.sh` first.
-Then ask CodeRabbit for a summary.'
+Then ask TeamCity for a summary.'
   put scripts/runner.sh '#!/usr/bin/env bash
 check_guards() { echo guards; }
 check_guards'
@@ -175,9 +175,9 @@ has "it drops the full stop from the name" \
 fresh
 g mv scripts/watch.sh scripts/watch-github.sh
 put docs/carry.md 'A `Push.rebase` is the updater'"'"'s force-push.
-Ask CodeRabbit again when it pauses.
+Ask TeamCity again when it pauses.
 Run `old.sh` first.
-Then ask CodeRabbit for a summary.
+Then ask TeamCity for a summary.
 `watch.sh` is now `watch-github.sh`.'
 commit "rename watch.sh and say so"
 check

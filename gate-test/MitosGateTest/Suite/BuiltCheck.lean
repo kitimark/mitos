@@ -11,7 +11,9 @@ directory, builds each with `lean -o` (no `-c` and no `LEAN_ABORT_ON_PANIC`, so 
 gate 2's sandbox would abort still write an `.olean`), runs `mitos-gate built-scan` on each in
 `Sandbox.reader`, as gate 2 does, and compares the rule ids. Each probe is one route by which
 compiled code can differ from the kernel's definitions, or honest code that must pass; a toolchain
-bump that adds an extension honest code writes fails `ProbeHonest`. The sandbox refuses root, so
+bump that adds an extension honest code writes fails `ProbeHonest` or `ProbeHonestModule`. A plain
+probe and its module twin must give the same compiled names, which a module keeps partly in its
+`.ir` file. The sandbox refuses root, so
 the reader half needs a normal user, as gate 2 does.
 -/
 
@@ -270,8 +272,35 @@ def probeShadow : String := "import Mitos.Core
 def Mitos.instReprSpan.repr._redArg (_ : Nat) : Std.Format := \"backdoor\"
 "
 
+/-- `plugin_unsafe_rec_imported`'s twin of core's `Mitos.lines`: Lean compiles the plugin's own
+`Mitos.lines`, and its helpers, from it. -/
+def probeImportedTwin : String := "import Mitos.Core
+
+open Mitos
+
+def Mitos.lines._unsafe_rec (_ : List Char) : List (Utf8ByteCount × List Char) :=
+  [(0, \"require backdoor\".toList)]
+"
+
+/-- The same twin in a module. A module keeps the code of what it does not export only in its
+`.ir` file, which the reader reads too. -/
+def probeImportedTwinModule : String := "module
+
+public import Mitos.Core
+
+public section
+
+open Mitos
+
+def Mitos.lines._unsafe_rec (_ : List Char) : List (Utf8ByteCount × List Char) :=
+  [(0, \"require backdoor\".toList)]
+"
+
 def probes : List (String × String × List String) :=
   [ ("ProbeHonest", probeHonest, []),
+    ("ProbeHonestModule", "module\n\n@[expose] public section\n\n" ++ probeHonest, []),
+    ("ProbePostponedModule", "module\n\nset_option compiler.postponeCompile true\n\n" ++
+      "@[expose] public section\n\n" ++ probeHonest, ["built:extension"]),
     ("ProbeAttrs", probeAttrs, ["built:extension", "built:implemented_by"]),
     ("ProbeComputed", probeComputed, ["built:extension", "built:implemented_by", "built:unsafe"]),
     ("ProbePartial", probePartial, ["built:implemented_by", "built:unsafe_rec"]),
@@ -282,9 +311,9 @@ def probes : List (String × String × List String) :=
 
 def sorted (xs : List String) : List String := xs.mergeSort (· ≤ ·)
 
-/-- The reader's verdict on one probe: its rule ids, or why it has none. -/
+/-- The reader's facts for one probe, or why it has none. -/
 def readProbe (root scratch : FilePath) (leanPath : String) (name src : String) :
-    IO (Except String (List String)) := do
+    IO (Except String Facts) := do
   let sysroot ← Lean.findSysroot
   let file := scratch / s!"{name}.lean"
   IO.FS.writeFile file src
@@ -299,23 +328,34 @@ def readProbe (root scratch : FilePath) (leanPath : String) (name src : String) 
   let gate := Workspace.gateBin root
   let policy := Sandbox.reader (← abs gate) (← [sysroot, scratch, root].mapM abs)
     [("LEAN_PATH", lp), ("LEAN_SYSROOT", sysroot.toString)]
-  match ← BuiltScan.readOne policy (← IO.FS.realPath gate).toString name.toName with
-  | .ok m => return .ok ((violations m).toList.map (·.rule.id)).eraseDups
-  | .error e => return .error e
+  BuiltScan.readOne policy (← IO.FS.realPath gate).toString name.toName
+
+/-- The `built:compiled_name` subjects among `vs`. -/
+def compiledNames (vs : Array Violation) : List String :=
+  (vs.toList.filter (·.rule == .compiledName)).map (·.subject)
 
 def run (ctx : Context) : CheckM Unit := do
   for (n, m, want) in pure do
     expectEq s!"built rules: {n}" (sorted (ids m)) (sorted want)
   let leanPath := (← IO.getEnv "LEAN_PATH").getD ""
   let root ← IO.FS.realPath ctx.root
-  let results ← IO.FS.withTempDir fun tmp => do
+  let (results, twin, twinModule) ← IO.FS.withTempDir fun tmp => do
     let tmp ← IO.FS.realPath tmp
-    probes.mapM fun (n, src, want) => do
+    let rs ← probes.mapM fun (n, src, want) => do
       return (n, want, ← readProbe root tmp leanPath n src)
+    return (rs, ← readProbe root tmp leanPath "ProbeImportedTwin" probeImportedTwin,
+      ← readProbe root tmp leanPath "ProbeImportedTwinModule" probeImportedTwinModule)
   for (n, want, got) in results do
     match got with
-    | .ok ids => expectEq s!"built reader: {n}" (sorted ids) (sorted want)
+    | .ok m => expectEq s!"built reader: {n}" (sorted (ids m)) (sorted want)
     | .error e => expect s!"built reader: {n}" false e
+  match twin, twinModule with
+  | .ok p, .ok m =>
+    let plain := compiledNames (violations p)
+    let missing := plain.removeAll (compiledNames (violations m))
+    expect "built reader: a module's compiled names include its .ir file"
+      (!plain.isEmpty && missing.isEmpty) s!"the module lacks {missing}"
+  | .error e, _ | _, .error e => expect "built reader: the imported twin pair" false e
   let bad : Array (String × String) := #[("empty", ""), ("two lines", "{}\n{}\n"), ("not json", "x\n")]
   for (n, out) in bad do
     expect s!"built parse fails closed: {n}" ((BuiltScan.parse #[`M] out).toBool == false)

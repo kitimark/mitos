@@ -1,5 +1,9 @@
-import Mitos.Core
-import Models.GoLex
+module
+
+public import Mitos.Core
+public import Models.GoLex
+
+@[expose] public section
 
 /-!
 # The GoEnv model  (pinned in models.lock)

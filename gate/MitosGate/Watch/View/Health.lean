@@ -83,20 +83,11 @@ theorem mem_ciHealth {r : Rules} {now : PollerTime} {fixed : Fixed}
 theorem HeadRoute.mem_all (route : HeadRoute) : route ∈ HeadRoute.all := by
   cases route <;> decide
 
-theorem mem_headAlarms {owner : String} {r : Rules} {ages : KeyMap (Pr × String) HeadAge}
-    {pulls : KeyMap Pr PullFacts} {pr : Pr} {f : HeadFacts} {k : Health} :
-    k ∈ headAlarms owner r ages pulls pr f ↔
-      (∃ p, pulls.get? pr = some p ∧ owner ∈ p.assignees.items ∧
-        f.checks.coderabbit = some (.done "skipped") ∧ k = .rabbitSkipped pr f.sha) ∨
+theorem mem_headAlarms {r : Rules} {ages : KeyMap (Pr × String) HeadAge} {pr : Pr}
+    {f : HeadFacts} {k : Health} :
+    k ∈ headAlarms r ages pr f ↔
       ∃ age route, ages.get? (pr, f.sha) = some age ∧ r.unreadAfter ≤ age.missesOf route ∧
         k = .unread pr f.sha route := by
-  have rabbit : ∀ p : PullFacts, k ∈ (rabbitAlarm owner pr f.sha p.assignees f.checks).toList ↔
-      owner ∈ p.assignees.items ∧ f.checks.coderabbit = some (.done "skipped") ∧
-        k = .rabbitSkipped pr f.sha := by
-    intro p
-    simp only [rabbitAlarm, Option.mem_toList, Option.ite_none_right_eq_some, Bool.and_eq_true,
-      List.contains_iff_mem, beq_iff_eq, Option.some.injEq]
-    exact ⟨fun ⟨⟨ho, hc⟩, e⟩ => ⟨ho, hc, e.symm⟩, fun ⟨ho, hc, e⟩ => ⟨⟨ho, hc⟩, e.symm⟩⟩
   have unread : ∀ age : HeadAge, k ∈ unreadAlarms r age pr f.sha ↔
       ∃ route, r.unreadAfter ≤ age.missesOf route ∧ k = .unread pr f.sha route := by
     intro age
@@ -105,29 +96,22 @@ theorem mem_headAlarms {owner : String} {r : Rules} {ages : KeyMap (Pr × String
     exact ⟨fun ⟨route, _, hm, e⟩ => ⟨route, hm, e.symm⟩,
       fun ⟨route, hm, e⟩ => ⟨route, HeadRoute.mem_all route, hm, e.symm⟩⟩
   unfold headAlarms
-  rw [List.mem_append]
-  refine or_congr ?_ ?_
-  · cases hp : pulls.get? pr with
-    | none => simp
-    | some p => simp [rabbit]
-  · cases ha : ages.get? (pr, f.sha) with
-    | none => simp
-    | some age => simp [unread]
+  cases ha : ages.get? (pr, f.sha) with
+  | none => simp
+  | some age => simp [unread]
 
-theorem View.mem_alarmsOf {owner : String} {r : Rules} {now : PollerTime} {fixed : Fixed}
-    {ages : KeyMap (Pr × String) HeadAge} {pulls : KeyMap Pr PullFacts}
-    {heads : KeyMap Pr HeadFacts} {k : Health} :
-    k ∈ View.alarmsOf owner r now fixed ages pulls heads ↔
+theorem View.mem_alarmsOf {r : Rules} {now : PollerTime} {fixed : Fixed}
+    {ages : KeyMap (Pr × String) HeadAge} {heads : KeyMap Pr HeadFacts} {k : Health} :
+    k ∈ View.alarmsOf r now fixed ages heads ↔
       (k ∈ ciHealth r now fixed ages ∧ View.showsAlarm heads k = true) ∨
-        ∃ pr f, (pr, f) ∈ heads ∧ k ∈ headAlarms owner r ages pulls pr f := by
+        ∃ pr f, (pr, f) ∈ heads ∧ k ∈ headAlarms r ages pr f := by
   simp only [View.alarmsOf, List.mem_append, List.mem_filter, List.mem_flatMap, Prod.exists]
 
 theorem View.of_health_isSome {owner : String} (r : Rules) (now : PollerTime) (prev : View)
     (fixed : Fixed) (reads : List (HeadRead owner)) (ages : KeyMap (Pr × String) HeadAge)
     (k : Health) :
     ((View.of r now prev fixed reads ages).health.get? k).isSome ↔
-      k ∈ View.alarmsOf owner r now fixed ages (View.pullsOf fixed)
-        (View.headsOf prev.heads fixed reads) := by
+      k ∈ View.alarmsOf r now fixed ages (View.headsOf prev.heads fixed reads) := by
   rw [View.of_health_get?]
   split <;> simp [*]
 
@@ -166,47 +150,24 @@ theorem noRunNeedsTheSecondLook : NoRunNeedsTheSecondLook := by
         cases e
       · obtain ⟨x, _, _, _, _, e⟩ := mem_staleAlarms.mp hc
         cases e
-    · rcases mem_headAlarms.mp hk with ⟨p, _, _, _, e⟩ | ⟨age, route, _, _, e⟩ <;> cases e
+    · obtain ⟨age, route, _, _, e⟩ := mem_headAlarms.mp hk
+      cases e
   · rintro ⟨h, hh, hsha, age, ha, hl, hsus⟩
     refine .inl ⟨mem_ciHealth.mpr (.inl (mem_noRunAlarms.mpr ⟨pr, sha, age, ha, hl, hsus, rfl⟩)),
       ?_⟩
     simp [View.showsAlarm, hh, hsha]
 
-def RabbitAlarmNeedsTheOwnerAssigned : Prop :=
-  ∀ {owner : String} (r : Rules) now prev fixed (reads : List (HeadRead owner)) ages (pr : Pr)
-    (sha : String),
-    let v := View.of r now prev fixed reads ages
-    (v.health.get? (.rabbitSkipped pr sha)).isSome ↔
-      ∃ f h, v.pulls.get? pr = some f ∧ owner ∈ f.assignees.items ∧ v.heads.get? pr = some h ∧
-        h.sha = sha ∧ h.checks.coderabbit = some (.done "skipped")
-
 private theorem not_ciHealth_of_head {r : Rules} {now : PollerTime} {fixed : Fixed}
     {ages : KeyMap (Pr × String) HeadAge} {k : Health} (hc : k ∈ ciHealth r now fixed ages)
-    (hk : (∃ pr sha, k = .rabbitSkipped pr sha) ∨ ∃ pr sha route, k = .unread pr sha route) :
-    False := by
+    (hk : ∃ pr sha route, k = .unread pr sha route) : False := by
+  obtain ⟨_, _, _, rfl⟩ := hk
   rcases mem_ciHealth.mp hc with hc | hc | hc
   · obtain ⟨_, _, _, _, _, _, e⟩ := mem_noRunAlarms.mp hc
-    rcases hk with ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩ <;> cases e
+    cases e
   · obtain ⟨_, _, _, _, e⟩ := mem_queuedAlarms.mp hc
-    rcases hk with ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩ <;> cases e
+    cases e
   · obtain ⟨_, _, _, _, _, e⟩ := mem_staleAlarms.mp hc
-    rcases hk with ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩ <;> cases e
-
-theorem rabbitAlarmNeedsTheOwnerAssigned : RabbitAlarmNeedsTheOwnerAssigned := by
-  intro owner r now prev fixed reads ages pr sha
-  dsimp only
-  rw [View.of_health_isSome, View.of_heads, View.of_pulls, View.mem_alarmsOf]
-  have wf : (View.headsOf prev.heads fixed reads).WF := KeyMap.ofList_WF _
-  constructor
-  · rintro (⟨hc, _⟩ | ⟨pr', f, hm, hk⟩)
-    · exact (not_ciHealth_of_head hc (.inl ⟨pr, sha, rfl⟩)).elim
-    · rcases mem_headAlarms.mp hk with ⟨p, hp, ho, hcr, e⟩ | ⟨age, route, _, _, e⟩
-      · cases e
-        exact ⟨p, f, hp, ho, KeyMap.get?_of_mem wf hm, rfl, hcr⟩
-      · cases e
-  · rintro ⟨p, h, hp, ho, hh, hsha, hcr⟩
-    subst hsha
-    exact .inr ⟨pr, h, KeyMap.mem_of_get? hh, mem_headAlarms.mpr (.inl ⟨p, hp, ho, hcr, rfl⟩)⟩
+    cases e
 
 def StaleNeedsAnUnfinishedRunOffEveryHead : Prop :=
   ∀ {owner : String} (r : Rules) now prev fixed (reads : List (HeadRead owner)) ages (id : Nat),
@@ -227,7 +188,8 @@ theorem staleNeedsAnUnfinishedRunOffEveryHead : StaleNeedsAnUnfinishedRunOffEver
       · obtain ⟨x, hx, hs, hm, hp, e⟩ := mem_staleAlarms.mp hc
         cases e
         exact ⟨x, hx, rfl, hs, hm, hp⟩
-    · rcases mem_headAlarms.mp hk with ⟨p, _, _, _, e⟩ | ⟨age, route, _, _, e⟩ <;> cases e
+    · obtain ⟨age, route, _, _, e⟩ := mem_headAlarms.mp hk
+      cases e
   · rintro ⟨x, hx, rfl, hs, hm, hp⟩
     exact .inl ⟨mem_ciHealth.mpr (.inr (.inr (mem_staleAlarms.mpr ⟨x, hx, hs, hm, hp, rfl⟩))), rfl⟩
 
@@ -250,7 +212,8 @@ theorem queuedIsMeasuredOnGitHubsClock : QueuedIsMeasuredOnGitHubsClock := by
         exact ⟨x, hx, rfl, hq, ht⟩
       · obtain ⟨_, _, _, _, _, e⟩ := mem_staleAlarms.mp hc
         cases e
-    · rcases mem_headAlarms.mp hk with ⟨p, _, _, _, e⟩ | ⟨age, route, _, _, e⟩ <;> cases e
+    · obtain ⟨age, route, _, _, e⟩ := mem_headAlarms.mp hk
+      cases e
   · rintro ⟨x, hx, rfl, hq, ht⟩
     exact .inl ⟨mem_ciHealth.mpr (.inr (.inl (mem_queuedAlarms.mpr ⟨x, hx, hq, ht, rfl⟩))), rfl⟩
 
@@ -269,19 +232,16 @@ theorem aFailingHeadReadIsTold : AFailingHeadReadIsTold := by
   have wf : (View.headsOf prev.heads fixed reads).WF := KeyMap.ofList_WF _
   constructor
   · rintro (⟨hc, _⟩ | ⟨pr', f, hm, hk⟩)
-    · exact (not_ciHealth_of_head hc (.inr ⟨pr, sha, route, rfl⟩)).elim
-    · rcases mem_headAlarms.mp hk with ⟨p, _, _, _, e⟩ | ⟨age, route', ha, hmiss, e⟩
-      · cases e
-      · cases e
-        exact ⟨f, KeyMap.get?_of_mem wf hm, rfl, age, ha, hmiss⟩
+    · exact (not_ciHealth_of_head hc ⟨pr, sha, route, rfl⟩).elim
+    · obtain ⟨age, route', ha, hmiss, e⟩ := mem_headAlarms.mp hk
+      cases e
+      exact ⟨f, KeyMap.get?_of_mem wf hm, rfl, age, ha, hmiss⟩
   · rintro ⟨h, hh, hsha, age, ha, hmiss⟩
     subst hsha
     exact .inr ⟨pr, h, KeyMap.mem_of_get? hh,
-      mem_headAlarms.mpr (.inr ⟨age, route, ha, hmiss, rfl⟩)⟩
+      mem_headAlarms.mpr ⟨age, route, ha, hmiss, rfl⟩⟩
 
 namespace Fixture
-
-def skippedRabbit : List CheckRun := [⟨1, some .coderabbit, .done "skipped"⟩]
 
 def queuedRun : CiRun := ⟨31, shaA.text, "queued", ⟨1000⟩⟩
 
@@ -298,16 +258,6 @@ theorem aSuspectedHeadIsDueOnce :
       Plan.due {} ⟨700⟩ (age7 { firstSeen := ⟨100⟩ }) [⟨1, shaA.text, "queued", ⟨0⟩⟩]
         (⟨7, shaA⟩ : OwnedHead "o") = false ∧
       Plan.due {} ⟨700⟩ [] [] (⟨7, shaA⟩ : OwnedHead "o") = false := by
-  decide +kernel
-
-theorem rabbitSkippedOnlyWhileAssigned :
-    (View.of {} ⟨0⟩ {} (fixed7 ["o"] [] 5) [read7 (.ok skippedRabbit)] []).health =
-        [(.rabbitSkipped 7 shaA.text, ⟨⟨5⟩⟩)] ∧
-      (View.of {} ⟨0⟩ {} (fixed7 ["someone"] [] 5) [read7 (.ok skippedRabbit)] []).health = [] ∧
-      (View.of {} ⟨0⟩ {} (fixed7 ["o"] [] 5)
-        [read7 (.ok [⟨1, some .coderabbit, .done "success"⟩])] []).health = [] ∧
-      (View.of {} ⟨0⟩ {} (fixed7 ["o"] [] 5) [read7 (.ok [⟨1, some .coderabbit, .pending⟩])]
-        []).health = [] := by
   decide +kernel
 
 theorem aReviewsReadFailingFivePollsIsUnread :

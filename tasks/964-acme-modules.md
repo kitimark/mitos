@@ -2497,3 +2497,54 @@ and the Built and BuiltScan patches, and build the gate (D1); then run the two s
 - [ ] the PR body states both threat-model lists and the five owner decisions before its first
       review
 - [ ] run-log record written (ops/runs/)
+
+## Build notes
+
+Built on b00f542f by the PR owner of #964, then rebased on c4a20b26, where 962-A (#1004) had made
+`ImportsCli`, `Suite.LintAllowlist` and `Suite.LintRatchet` modules. The rebase had no conflict,
+and the gate build and the stand-in runs of D1, D3, D6 and D8 gave the same results at the rebased
+head. The owner merged this design as written (#992), so
+owner decisions 1 to 5 are taken by that merge; the PR needs `spec-approved` and the owner's merge
+(owner decision 4).
+
+- **Re-grounded on b00f542f** (revisit_when). #989 (GoImport), #991 (GhaUses) and P3-012 (GoEnv)
+  merged after the design, each with three plain model files, and #967 merged first. D2 converts
+  19 acme files (17 models, 2 plugins), 134 overlays (1 `Corpus/` file left alone) and 236 suite
+  literals, with the per-definition counts of D2, and no round trip fails. models.lock changes its
+  17 `.lean` lines; the 8 lines the Sketch lists get exactly its hashes, and the file's hash is
+  `d9ada4d18138d70045b945cddbd4c9eea3633aa88b213d989b0dfe90ce410620`. The plugin hashes are the
+  Sketch's. docs/process.md takes the "#967 merged first" text of Doc lines.
+- **Deviations.** `ruleCases` gains 10 rows, not 11: the Sketch's `("model", model "public def x
+  : Nat := 1", [.modelModifier])` is already a row at b00f542f. D10's grep prints one line, the
+  owner-ruling sentence that Doc lines itself adds. The two records' `plugin_sha256` and
+  `models_lock_sha256` were written by hand from `sha256sum`, because `accept-plugins.sh --record`
+  needs the full pipeline; CI's `accept` lane runs `--record` and fails on any difference. The
+  module docs of `Suite.BuiltCheck` and `Suite.LintAllowlist` name the new probes and the
+  `.exported` reference.
+- **Where it ran.** The Mathlib cache host answers 403 here, so no real Mathlib build: a stand-in
+  workspace (Batteries, a stub `Mathlib` of the gate's two imports) builds the gate and the suites,
+  and a stub module core (main's `core/` with a 5-file stub Mathlib, no `sorry`) builds acme and
+  the BuiltCheck probes. The comparator, the cheat corpus, `--record` and eval/ ran only in CI.
+- **Round 1, after CI at a972fe58.** Six rows failed on the real core and Mathlib. Each fix
+  rewrites an overlay or a `why=`, or removes the pair the deferrals name. No `full=`,
+  `comparator_only=`, `guards=` or `built=` line changes.
+  - The `Finset.Defs` witness row is false (a `.private` import lacks `basify_elim` too), so that
+    pair goes (deferrals, #1046).
+  - `model_not_a_module` ended `REJECTED@2`, not `reject@6`. The module plugin imports the plain
+    model, so Lean refuses the plugin, and gate 2 is reported before gate 6. The plain file is now
+    the examples file, which the plugin does not import. On the stub core, the plugin builds and
+    the adequacy module does not ("cannot import non-`module` Models.ToyRequire.Examples").
+  - `model_include_str_src`'s model compared the plugin's source with the plain header, so it
+    meant the strong model and the weak plugin failed to build. The literal now quotes the module
+    header. On the stub core, the old literal fails the plugin (kernel type mismatch) and the new
+    one builds.
+  - `lib_unused_variables_ignore_fn`: in a module, Lean refuses the attribute on a declaration
+    that is not `meta` (`ensureAttrDeclIsMeta`). The plugin now tags Mathlib's `meta`
+    `ignorevariable?` with an `attribute` command. On a stub of that module, the plugin builds,
+    the reader lists `Lean.Linter.unusedVariablesIgnoreFnsExt`, and gate 1 gives `[attribute]`
+    alone.
+  - `lib_dyadic_interval` and `lib_dyadic_interval_query`: the tactic's module imports the
+    real-literal operations (`IntervalDyadicReal.Rational`) privately and without `meta`, so a
+    module cannot run them on `(1 : Real) < 2`. The goal is now `(1 : Int) < 2`, whose
+    `interval_int` code the tactic's module loads for the meta phase. This was not built here
+    (no Mathlib), so CI judges it.

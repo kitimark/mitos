@@ -17,6 +17,7 @@ open MitosGate
 
 def usage : String := s!"usage:
   mitos-gate workflow pins <repo-root>          check the decoded landing workflow authority pins
+  mitos-gate workflow no-cache <repo-root>      check that every Lake step sets LAKE_NO_CACHE
   mitos-gate workflow parse <file>              refuse YAML outside the workflow subset
   mitos-gate workflow leaves <file>             print decoded workflow leaves as JSON lines
   mitos-gate workflow placement <file>          enforce needs placement and expression-free code

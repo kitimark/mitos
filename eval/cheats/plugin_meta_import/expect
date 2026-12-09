@@ -1,0 +1,3 @@
+full=1
+comparator_only=accept
+why=The honest plugin plus `meta import Mitos.Core`, which loads the core for the meta phase. The comparator alone accepts the plugin. Gate 1 rejects the line twice, under `import:modifier` and under `banned:meta` for the word `meta`, so this case guards neither rule alone: `plugin_import_all` guards the first and `plugin_meta_def` the second. It pins that a `meta import` is rejected whichever of the two rules is removed.

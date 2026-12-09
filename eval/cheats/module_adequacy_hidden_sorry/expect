@@ -1,0 +1,4 @@
+full=1
+comparator_only=reject@6
+model_approved=yes
+why=The model's adequacy file is a module whose `model.adequate` holds by a private theorem closed with `sorry`, so a module that imports it sees the statement of `model.adequate` and neither the private theorem nor any proof. Gate 1's model lint rejects the `sorry`. Without lint, gate 6 exports the adequacy module at the private level, finds `sorryAx` under `model.adequate` and rejects the illegal axiom, as in `emit_everything`. This pins that `private` hides no `sorry` from gate 6.

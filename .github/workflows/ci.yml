@@ -151,13 +151,19 @@ jobs:
       contents: read
     env:
       LAKE_NO_CACHE: '1'
+    outputs:
+      lanes: ${{ steps.select.outputs.lanes }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          fetch-depth: 2
           persist-credentials: false
       - uses: ./.github/actions/setup
         with:
           tree: cache
+      - name: Choose the lanes by main's table, before any code of the pull request runs
+        id: select
+        run: .github/scripts/ci-lane.sh select
       - name: Build the gate once, and pack the tree
         run: .github/scripts/ci-lane.sh build
       - name: Hand the tree to this run's lanes and to prove
@@ -172,6 +178,7 @@ jobs:
 
   lane:
     needs: build
+    if: needs.build.outputs.lanes != '[]'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -179,7 +186,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        lane: [core, eval, gate-tests-0, gate-tests-1, gate-tests-2, lean-tests-0, cheat-shard-0, cheat-shard-1, cheat-shard-2, accept]
+        lane: ${{ fromJSON(needs.build.outputs.lanes) }}
     env:
       LAKE_NO_CACHE: '1'
       LANE: ${{ matrix.lane }}
@@ -256,21 +263,22 @@ jobs:
           name: lake-tree
           path: ${{ runner.temp }}
 
-      - name: Every job succeeded, the run log holds, and every lane family has its evidence
+      - name: Every job succeeded, the run log holds, and every lane family build selected has its evidence
         env:
           RULES: ${{ needs.rules.result }}
           BUILD: ${{ needs.build.result }}
           LANES: ${{ needs.lane.result }}
+          SELECTED: ${{ needs.build.outputs.lanes }}
           EVENT_NAME: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}
         run: .github/scripts/ci-lane.sh prove
 
-      - name: Upload the merged cheat logs
+      - name: Upload the merged cheat logs (none when build selected no cheat shard)
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: cheat-logs
           path: merged/
-          if-no-files-found: error
+          if-no-files-found: ignore
           overwrite: true
 
   # The only required check. A skipped required check counts as passed.
@@ -313,13 +321,14 @@ jobs:
 
   # A fork's token cannot comment; its scorecard stays in the eval lane's summary.
   # The comment follows prove, not the label: a spec PR labelled after its push
-  # still gets one.
+  # still gets one. A run that did not select the eval lane leaves the last comment.
   scorecard-comment:
-    needs: prove
+    needs: [build, prove]
     if: >-
       github.event_name == 'pull_request' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
-      needs.prove.result == 'success'
+      needs.prove.result == 'success' &&
+      contains(fromJSON(needs.build.outputs.lanes), 'eval')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

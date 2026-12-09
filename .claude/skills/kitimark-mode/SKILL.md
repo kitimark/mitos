@@ -186,7 +186,7 @@ watcher's echo filter relies on both.
   subtle proof or a security fix. Nothing waits on it. The verifier reads the diff and the CI
   evidence at the head and reports each finding to the root, marked blocking or minor (see
   Rounds). It does not rerun the whole cheat corpus: it reads the `cheat-logs` artifact of the
-  latest `ci` run at the head whose `prove` job ran, and runs only the cases the change adds or
+  latest `ci` run at the head whose cheat shards ran, and runs only the cases the change adds or
   edits (`lake exe mitos-gate cheats <case>...`). A blocking finding goes to a fresh PR owner.
 - The owner merges the PRs that What stays with the user keeps for them, on GitHub, by hand or
   with a plain `/land` comment. Never enable auto-merge, and never post a merge command. A PR
@@ -267,8 +267,8 @@ repo keeps.
   open PR per batch.
 - **Outside the repo.** GitHub settings, branch protection, environment network access, pinning
   an issue, anything that sends messages or costs money. Automation that multiplies pushes, such
-  as a bot that rebases every open PR on each merge, costs money too. Each push starts CI and a
-  paid bot review, so a proposal for such automation lists what one push triggers.
+  as a bot that rebases every open PR on each merge, costs money too. Each push starts CI, so a
+  proposal for such automation lists what one push triggers.
 
 ## Catching the user up
 

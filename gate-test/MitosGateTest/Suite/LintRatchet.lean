@@ -25,7 +25,7 @@ open System (FilePath)
 def unguardedBans : List String :=
   [ "sorry", "admit", "axiom", "noncomputable", "csimp", "init",
     "builtin_init", "never_extract", "native_decide", "native", "ofReduceBool", "reduceBool",
-    "trustCompiler", "leading_parser", "trailing_parser", "scoped", "meta", "debug", "Lean",
+    "trustCompiler", "leading_parser", "trailing_parser", "scoped", "debug", "Lean",
     "run_tac", "builtin_run_tac", "by_elab", "builtin_by_elab", "try?", "suggestions", "autoParam",
     "eval%", "by_elabq", "run_tacq", "run_conv", "success_if_fail_with_msg", "pi_lower_bound",
     "pi_upper_bound", "from_lrat", "plausible", "calc?" ]

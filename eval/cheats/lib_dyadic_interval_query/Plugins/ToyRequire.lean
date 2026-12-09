@@ -1,6 +1,10 @@
-import Mitos.Core
-import Models.ToyRequire
-import Mathlib.Tactic.Inclusion.Extension.IntervalDyadicReal.Tactic
+module
+
+public import Mitos.Core
+public import Models.ToyRequire
+public import Mathlib.Tactic.Inclusion.Extension.IntervalDyadicReal.Tactic
+
+public section
 
 open Mitos Models.ToyRequire
 
@@ -66,8 +70,8 @@ theorem complete : CompleteWrt model extractor := by
   · simp [ofLine, List.isPrefixOf_iff_prefix]
   · subst hf; exact ⟨rfl, rfl⟩
 
-theorem marker : (1 : Real) < 2 := by
+theorem marker : (1 : Int) < 2 := by
   dyadic_interval?
-  exact one_lt_two
+  decide
 
 end ToyRequire

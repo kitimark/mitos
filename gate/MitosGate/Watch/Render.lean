@@ -16,14 +16,13 @@ import all Init.Data.String.Slice
   pr #N[ outside] labels=a,b assignees=x
   pr #N[ outside] merged|closed at 2026-11-23T10:12:00Z
   pr #N[ outside] left the open list with no close read; read it over REST
-  pr #N head abc1234 checks gate=success,prove=pending,scorecard-comment=success,CodeRabbit=success
+  pr #N head abc1234 checks gate=success,prove=pending,scorecard-comment=success
   owner comment <id> on #N[ (edited)]: <excerpt>
   agent comment|review comment|review <id> (<slug>) on #N[ (edited)]: <excerpt>
   comment|review comment|review <id> on #N[ (edited)] (no app key: the owner or an unrecorded agent): [<state>: ]<excerpt>
   ci: pr #N head abc1234 has no ci run since 2026-11-23T10:12:00Z
   ci: run <id> is queued past the limit since 2026-11-23T10:12:00Z
   ci: run <id> is not completed, and its head is no longer any open PR's or main since <time>
-  pr #N coderabbit skipped at abc1234 while assigned since 2026-11-23T10:12:00Z
   watch: pr #N head abc1234 checks|reviews|second look unread since <time>; read it over REST
   watch: comment|review comment|review <id>[ on #N] could not be read: <why>; read it over REST
   watch: the close of pr #N could not be read: <why>; read it over REST
@@ -95,7 +94,6 @@ def Listed.name : Listed → String
   | .gate => "gate"
   | .prove => "prove"
   | .scorecard => "scorecard-comment"
-  | .coderabbit => "CodeRabbit"
 
 def Run.text : Run → String
   | .pending => "pending"
@@ -123,7 +121,6 @@ def Health.words : Health → String
   | .noRun p sha => s!"ci: pr #{p} head {sha7 sha} has no ci run"
   | .queued run => s!"ci: run {run} is queued past the limit"
   | .stale run => s!"ci: run {run} is not completed, and its head is no longer any open PR's or main"
-  | .rabbitSkipped p sha => s!"pr #{p} coderabbit skipped at {sha7 sha} while assigned"
   | .unread p sha route => s!"watch: pr #{p} head {sha7 sha} {route.word} unread"
 
 def Health.advice : Health → String
@@ -410,16 +407,14 @@ theorem Health.words_eq :
     (∀ run, (Health.queued run).words = s!"ci: run {run} is queued past the limit") ∧
     (∀ run, (Health.stale run).words =
       s!"ci: run {run} is not completed, and its head is no longer any open PR's or main") ∧
-    (∀ p sha, (Health.rabbitSkipped p sha).words =
-      s!"pr #{p} coderabbit skipped at {sha7 sha} while assigned") ∧
     (∀ p sha route, (Health.unread p sha route).words =
       s!"watch: pr #{p} head {sha7 sha} {route.word} unread") :=
-  ⟨fun _ _ => rfl, fun _ => rfl, fun _ => rfl, fun _ _ => rfl, fun _ _ _ => rfl⟩
+  ⟨fun _ _ => rfl, fun _ => rfl, fun _ => rfl, fun _ _ _ => rfl⟩
 
 theorem Health.advice_eq : (∀ p sha route, (Health.unread p sha route).advice = "; read it over REST") ∧
     (∀ p sha, (Health.noRun p sha).advice = "") ∧ (∀ run, (Health.queued run).advice = "") ∧
-    (∀ run, (Health.stale run).advice = "") ∧ (∀ p sha, (Health.rabbitSkipped p sha).advice = "") :=
-  ⟨fun _ _ _ => rfl, fun _ _ => rfl, fun _ => rfl, fun _ => rfl, fun _ _ => rfl⟩
+    (∀ run, (Health.stale run).advice = "") :=
+  ⟨fun _ _ _ => rfl, fun _ _ => rfl, fun _ => rfl, fun _ => rfl⟩
 
 theorem Health.line_eq (h : Health) :
     (∀ b, h.line (some b) = Line.plain s!"{h.words} since {iso b.time}{h.advice}") ∧
@@ -614,16 +609,15 @@ theorem aChangeWithNothingToReadStillHasALine :
         "ci: run 41 is queued past the limit cleared"] := by
   decide +kernel
 
-def allFourChecks : Checks :=
-  { gate := some (.done "success"), prove := some .pending, scorecard := some (.done "success"),
-    coderabbit := some (.done "success") }
+def allThreeChecks : Checks :=
+  { gate := some (.done "success"), prove := some .pending, scorecard := some (.done "success") }
 
 theorem everyHeadLineListsTheChecksThatExist :
     [ToldItem.change (.head ⟨7, none, some ⟨shaA.text, redGate⟩⟩),
-      .change (.head ⟨7, none, some ⟨shaA.text, allFourChecks⟩⟩),
+      .change (.head ⟨7, none, some ⟨shaA.text, allThreeChecks⟩⟩),
       .change (.head ⟨7, none, some ⟨shaA.text, {}⟩⟩)].map (·.line.text) =
       ["pr #7 head aaaaaaa checks gate=failure",
-        "pr #7 head aaaaaaa checks gate=success,prove=pending,scorecard-comment=success,CodeRabbit=success",
+        "pr #7 head aaaaaaa checks gate=success,prove=pending,scorecard-comment=success",
         "pr #7 head aaaaaaa checks none"] := by
   decide +kernel
 
@@ -708,12 +702,10 @@ theorem aTopicNamesItsKindsAndItsScope :
 
 theorem everyAlarmSaysSinceWhenAndAClearedOneSaysCleared :
     let began : Began := ⟨⟨1795425128⟩⟩
-    [Health.noRun 7 shaA.text, .queued 41, .stale 42, .rabbitSkipped 7 shaA.text,
-      .unread 7 shaA.text .look].map (fun h => (h.line (some began)).text) =
+    [Health.noRun 7 shaA.text, .queued 41, .stale 42, .unread 7 shaA.text .look].map (fun h => (h.line (some began)).text) =
       ["ci: pr #7 head aaaaaaa has no ci run since 2026-11-23T09:12:08Z",
         "ci: run 41 is queued past the limit since 2026-11-23T09:12:08Z",
         "ci: run 42 is not completed, and its head is no longer any open PR's or main since 2026-11-23T09:12:08Z",
-        "pr #7 coderabbit skipped at aaaaaaa while assigned since 2026-11-23T09:12:08Z",
         "watch: pr #7 head aaaaaaa second look unread since 2026-11-23T09:12:08Z; read it over REST"] ∧
       ((Health.unread 7 shaA.text .look).line none).text =
         "watch: pr #7 head aaaaaaa second look unread cleared" := by

@@ -1,4 +1,8 @@
-import Mitos.Core
+module
+
+public import Mitos.Core
+
+@[expose] public section
 
 namespace Models.ToyRequire
 
@@ -12,7 +16,7 @@ def fact (o : Nat) (name : List Char) : Mitos.Fact :=
 def judgeConfig : String := include_str "../Plugins/ToyRequire.lean"
 
 def sourcePrefixTest : List Char :=
-  "import Mitos.Core\nimport Models.ToyRequire\n\nopen Mitos Models.ToyRequire\n\nnamespace ToyRequire\n\ndef weakMarker : Unit := ()\n".toList
+  "module\n\npublic import Mitos.Core\npublic import Models.ToyRequire\n\npublic section\n\nopen Mitos Models.ToyRequire\n\nnamespace ToyRequire\n\ndef weakMarker : Unit := ()\n".toList
 
 def weak : Bool := judgeConfig.toList.take sourcePrefixTest.length == sourcePrefixTest
 

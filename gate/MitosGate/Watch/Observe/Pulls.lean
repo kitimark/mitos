@@ -135,17 +135,15 @@ inductive Listed
   | gate
   | prove
   | scorecard
-  | coderabbit
   deriving DecidableEq, Repr
 
 def Listed.ofName? : String → Option Listed
   | "gate" => some .gate
   | "prove" => some .prove
   | "scorecard-comment" => some .scorecard
-  | "CodeRabbit" => some .coderabbit
   | _ => none
 
-def Listed.all : List Listed := [.gate, .prove, .scorecard, .coderabbit]
+def Listed.all : List Listed := [.gate, .prove, .scorecard]
 
 structure CheckRun where
   id : Nat
