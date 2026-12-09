@@ -149,7 +149,7 @@ def narrow : List String → Area
   | "docs" :: _ :: _ | "plan" :: _ :: _ | "tasks" :: _ :: _ | "reports" :: _ :: _
   | "research_notes" :: _ :: _ | ".agents" :: _ :: _ | ".cursor" :: _ :: _ | ".claude" :: _ :: _
   | "ops" :: "runs" :: _ :: _ => .noLane
-  | ["README.md"] | ["CLAUDE.md"] | ["AGENTS.md"] | [".coderabbit.yaml"] => .noLane
+  | ["README.md"] | ["CLAUDE.md"] | ["AGENTS.md"] => .noLane
   | "eval" :: d :: _ :: _ => if evalWorkDirs.contains d then .evalWork else .shared
   | ["gate", f] => if isScript f then .gateScript else .shared
   | "gate" :: d :: _ :: _ => if fixtureDirs.contains d then .gateScript else .shared
@@ -393,8 +393,7 @@ theorem ciLanes_known : ∀ l ∈ ciLanes, family l ∈ knownFamilies := by deci
 #guard select ciLanes [".agents/scripts/agents-roster.tsv", ".claude/hooks/pr-state.sh",
   ".claude/skills/kitimark-mode/SKILL.md", ".claude/scripts/pre-pr-check.sh",
   ".claude/scripts/plan-tasks.pending", "README.md", "CLAUDE.md", "AGENTS.md",
-  ".coderabbit.yaml", "tasks/P2-021/run.py", "reports/x.md", "research_notes/y.md",
-  ".cursor/rules/z.mdc"] == []
+  "tasks/P2-021/run.py", "reports/x.md", "research_notes/y.md", ".cursor/rules/z.mdc"] == []
 /- #783: the hook `pr-state.sh` and its test. No lane today, and the PR the table would have got wrong
 on 1 December: the gate-tests suite `gate/provenance-hook-test.sh` (#736 to #916) ran `pr-state.test.sh`
 from the working tree. Projection is what keeps such a reader honest: the gate-tests lane drops both. -/

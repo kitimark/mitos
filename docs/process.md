@@ -255,7 +255,7 @@ only some jobs read:
 
 - no lane: `docs/`, `plan/`, `tasks/`, `reports/`, `research_notes/`, `.agents/`, `.cursor/`,
   `ops/runs/`, `.claude/` (but `.claude/scripts/lib/`, `land.sh` and `land-queue.py`, which lanes
-  run, are shared), `README.md`, `CLAUDE.md`, `AGENTS.md` and `.coderabbit.yaml`. No lane reads
+  run, are shared), `README.md`, `CLAUDE.md` and `AGENTS.md`. No lane reads
   them. A PR that changes only these selects no lane, and `prove` and `gate` still run.
 - eval work: `eval/diff/`, `eval/mutants/`, `eval/score/`, `eval/fixtures/` and `eval/oracle/`,
   below the folder (a file of one of those folders' lakefiles, manifests and toolchain pins is
