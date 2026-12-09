@@ -36,18 +36,11 @@ pack_tree() {
 
 handover_is_complete() { lake build --no-build "${targets[@]}"; }
 
-# prove's helpers. prove has no toolchain: it runs the gate binary from the build job's tree.
-
-# selected_lanes: the lanes whose evidence prove verifies, as one JSON list, or a failure. A selection is
-# exactly one list of strings, even an empty one, so anything else (an empty or lost value, an object, a
-# nested list, two values) is a mangled value, and prove must fail on it instead of verifying nothing.
 selected_lanes() {
   jq -e -c -s 'if length == 1 and (.[0] | type == "array" and all(.[]; type == "string")) then .[0] else empty end' \
     <<< "${SELECTED?}"
 }
 
-# jobs_succeeded: rules and build succeeded, and the lane job succeeded, or was skipped only when no lane
-# is selected. A skipped lane job proves nothing about a lane that is selected.
 jobs_succeeded() {
   local sel
   [ "$RULES" = success ] || { echo "::error::rules ended $RULES"; return 1; }
@@ -66,7 +59,6 @@ unpack_gate() {
   chmod +x gate-bin/mitos-gate
 }
 
-# shard_dirs FOLDER LANE N: the N evidence folders that prove's download step FOLDER holds for LANE.
 shard_dirs() {
   local i
   for ((i = 0; i < $3; i++)); do
@@ -74,8 +66,6 @@ shard_dirs() {
   done
 }
 
-# Each lane family that is selected has its evidence verified, the shell records before the native
-# aggregate. A family that prove does not know fails, so a new lane cannot pass unverified.
 verify_selected() {
   local sel fams fam dirs
   sel=$(selected_lanes) || { echo "::error::the selection is not one JSON list of lane names"; return 1; }
@@ -244,8 +234,6 @@ accept() {
   step "Every record is accepted, and the gate writes the committed record" .github/scripts/accept-plugins.sh --record
 }
 
-# Nothing selects lanes yet, so every lane's evidence is verified. The assignment is a plain variable:
-# step runs each function in a subshell, which sees it.
 prove() {
   SELECTED=$(lanes | jq -Rnc '[inputs]')
   step "Every job before prove succeeded, and the lane job ran" jobs_succeeded

@@ -25,7 +25,6 @@ ALL_LANES = subprocess.run(["bash", str(LANES), "--lanes"], capture_output=True,
 
 
 def lane_functions(source, *names):
-    """The variables and the functions of ci-lane.sh that prove runs, as text to source on their own."""
     parts = re.findall(r"(?m)^(?:gate_test_shards|lean_test_shards|cheat_shards)=\d+$", source)
     for name in names:
         found = re.search(rf"(?ms)^{name}\(\) \{{\n.*?^\}}$", source)
@@ -35,13 +34,11 @@ def lane_functions(source, *names):
 
 
 def prove_steps(source):
-    """The functions that prove() runs as steps, in order."""
     found = re.search(r"(?ms)^prove\(\) \{\n(.*?)^\}$", source)
     assert found
     return re.findall(r'(?m)^  step "[^"]*" (\S+)$', found.group(1))
 
 
-# A gate binary for prove's tests: it records its calls, and writes merged logs for the corpus aggregate.
 STUB_GATE = (
     '#!/bin/sh\nprintf "%s\\n" "$*" >> "$CALLS"\n'
     'if [ "$1" = cheats ]; then printf "%s\\n" "$*" > "$NATIVE_MARKER"; mkdir -p merged; : > merged/x.log; fi\n'
@@ -49,8 +46,6 @@ STUB_GATE = (
 
 
 def real_suites_gate():
-    """The gate-tests records go to the real gate; the lean-tests and run-tests records, which the fixture
-    has none of, and the run-log check are accepted; the corpus aggregate is a stand-in."""
     return (
         '#!/bin/sh\n'
         f'if [ "$1" = suites ] && [ "$3" != --prefix ]; then exec "{GATE_BIN}" "$@"; fi\n'
@@ -272,8 +267,6 @@ class GateTests(unittest.TestCase):
         self.bad(f.verify())
 
     def prove_root(self, f, gate_script):
-        """Make f.root hold what ci-lane.sh prove reads: the script, and the tree that the build job packed,
-        which holds the gate binary. prove marks the unpacked binary executable, so it is packed without."""
         shutil.copyfile(LANES, f.root / ".github/scripts/ci-lane.sh")
         binary = f.base / "stage/.lake/build/bin/mitos-gate"
         binary.parent.mkdir(parents=True, exist_ok=True)
@@ -297,7 +290,6 @@ class GateTests(unittest.TestCase):
                                        "LANES": "${{ needs.lane.result }}", "EVENT_NAME": "${{ github.event_name }}",
                                        "BASE_REF": "${{ github.base_ref }}"})
         self.assertEqual(prove["env"], {"LAKE_NO_CACHE": "1"})
-        # The job results come first, then the binary, then the run log that needs it, then the evidence.
         self.assertEqual(prove_steps(LANES.read_text()), ["jobs_succeeded", "unpack_gate", "runlog", "verify_selected"])
         f = self.fixture()
         f.all()
@@ -330,7 +322,6 @@ class GateTests(unittest.TestCase):
                     self.assertIn('--checks success --shards success --merged merged', marker.read_text())
                     marker.unlink()
                     shutil.rmtree(f.root / "merged")
-        # The evidence is checked against the lane result on its own, whatever ran before it.
         for status in ("failure", "cancelled", "skipped", "timed_out", "", "unknown", "Success"):
             with self.subTest(verify_without_results_check=status):
                 self.bad(run_verify({**f.env, **ok, "LANES": status}))
@@ -366,7 +357,6 @@ class GateTests(unittest.TestCase):
                 self.assertEqual([line for line in result.stdout.splitlines() if line.startswith("::error::")], expected)
                 if not expected:
                     shutil.rmtree(f.root / "merged", ignore_errors=True)
-                # A failed job result stops prove before it calls the gate binary.
                 self.assertEqual((f.base / "calls").exists() and (f.base / "calls").read_text() != "", not expected)
                 (f.base / "calls").unlink(missing_ok=True)
 
@@ -521,7 +511,6 @@ class GateTests(unittest.TestCase):
         mutations["gate suites skip"] = (WORKFLOW, lane_source.replace(
             '--out "$out"\n', '--out "$out" || true\n', 1))
         mutations["shard status dropped"] = (WORKFLOW, lane_source.replace('  return "$status"\n', '  return 0\n', 1))
-        # the corpus aggregate before the gate-tests, lean-tests and run-tests records
         lines = lane_source.splitlines(keepends=True)
         first = next(i for i, line in enumerate(lines) if line == '  if grep -qxF gate-tests <<< "$fams"; then\n')
         corpus = next(i for i, line in enumerate(lines) if line == '  if grep -qxF cheat-shard <<< "$fams"; then\n')
@@ -539,7 +528,6 @@ class GateTests(unittest.TestCase):
 
 
     def test_prove_helper_mutations_are_caught_by_the_selection_test(self):
-        """ci-select.test.sh runs ci-lane.sh prove and its helpers, so a one-line change to any of them turns it red."""
         root = Path(tempfile.mkdtemp(prefix="prove-mutations-"))
         self.addCleanup(shutil.rmtree, root, ignore_errors=True)
         scripts = root / ".github/scripts"
