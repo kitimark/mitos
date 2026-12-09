@@ -14,6 +14,7 @@ public import MitosGateTest.Suite.Judgment
 public import MitosGateTest.Suite.LandCloses
 public import MitosGateTest.Suite.LintAllowlist
 public import MitosGateTest.Suite.LintRatchet
+public import MitosGateTest.Suite.LockCases
 public import MitosGateTest.Suite.LockHeader
 public import MitosGateTest.Suite.LockMeaning
 public import MitosGateTest.Suite.ModelFiles
@@ -58,6 +59,7 @@ def all : List Suite :=
     Suite.LandCloses.suite,
     Suite.LintAllowlist.suite,
     Suite.LintRatchet.suite,
+    Suite.LockCases.suite,
     Suite.LockHeader.suite,
     Suite.LockMeaning.suite,
     Suite.ModelFiles.suite,
