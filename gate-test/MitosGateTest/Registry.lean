@@ -21,6 +21,7 @@ import MitosGateTest.Suite.SandboxProbes
 import MitosGateTest.Suite.SuitesVerifyGateTests
 import MitosGateTest.Suite.WatchAudit
 import MitosGateTest.Suite.WatchCli
+import MitosGateTest.Suite.WorkflowCli
 import MitosGateTest.Suite.YamlViewProperty
 
 /-!
@@ -55,6 +56,7 @@ def all : List Suite :=
     Suite.SuitesVerifyGateTests.suite,
     Suite.WatchAudit.suite,
     Suite.WatchCli.suite,
+    Suite.WorkflowCli.suite,
     Suite.YamlViewProperty.suite ]
 
 /-- No module is listed twice, so each suite file gets one row of `record.tsv`. -/
