@@ -145,3 +145,4 @@ STARTUP
 diff -u "$work/startup.expected" "$work/startup" || fail "$vendor startup inventory differs"
 lake build L4YAML
 printf 'vendor: %s modules, bytes and startup inventory checked\n' "$(wc -l < "$work/modules")"
+# probe 3
