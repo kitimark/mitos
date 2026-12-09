@@ -428,6 +428,9 @@ no row names: every lane. #988 is the PR whose Sandbox.lean an import-closure ru
     [".github/workflows/ci.yml"], ["gate/MitosGate/Workflow/CiSelect.lean"], ["run/RunTest.lean"],
     [".claude/scripts/land.sh"], [".claude/scripts/lib/land-snapshot.sh"], ["lean-toolchain"],
     ["eval/score/lakefile.toml"], ["docs/lakefile.toml"], ["tasks/x/.gitattributes"],
+    ["docs/.gitignore"], ["plan/lakefile.lean"], ["docs/a/lake-manifest.json"], ["research_notes/.gitmodules"],
+    ["docs/a/lean-toolchain"], ["eval/diff/lean-toolchain"], [".claude/hooks/lakefile.toml"],
+    ["eval/diff"], ["eval/oracle"], ["eval/mutants/.gitignore"],
     ["Makefile"], ["ops/other.json"], ["Docs/process.md"], ["docs"], ["docs/../gate/Main.lean"],
     ["docs//x.md"], ["eval/new-thing/x"], []].all (select ciLanes · == ciLanes)
 /- A lane this table does not know runs on any change. -/
