@@ -343,9 +343,17 @@ owner_decisions:
    |---|---|---|
    | wall time | 540 s | 300 s, lowered per file by P3-005 |
    | tasks (`--nproc`) | 512 | 64 |
-   | address space (`--as`) | 12 GiB | 6 GiB |
+   | address space (`--as`) | 16 GiB | 6 GiB |
    | file size (`--fsize`) | 4 GiB | 0 bytes |
    | core (`--core`) | 0 | 0 |
+
+   The author's address space is 16 GiB, not the 12 GiB of the first design: a policy that runs
+   inside the author policy cannot raise a limit, because `prlimit` refuses to go above the hard
+   limit it inherited. The built check's reader (`Sandbox.reader`, #461) is run by gate 2 inside
+   the author policy with 16 GiB, and at the author's 12 GiB the end-to-end accept ended in "no
+   judgment: ... prlimit: failed to set the AS resource limit: Operation not permitted". A `#guard`
+   in `Sandbox.lean` keeps the worker's and the reader's limits at or below the author's. The
+   default is the root's, for the owner to keep or change.
 
    Memory is `RLIMIT_AS`, the only per-process limit that counts shared mappings. The numbers rest
    on one local run each (the `lean` frontend failed at 7 GiB and worked at 8; a compiled Lean
@@ -413,7 +421,7 @@ The author, for repo `/w/mitos`, toolchain `/t/lean`, workspace `/w/mitos/exampl
 /w/mitos/examples/acme/accepted --bind /s /s --dir /home --dir /root --dir /run/user --dir /tmp
 --dir /s/home --dir /s/tmp --remount-ro / --remount-ro /dev --setenv PATH
 /t/lean/bin:/usr/bin:/bin --setenv HOME /s/home --setenv TMPDIR /s/tmp --setenv LAKE_NO_CACHE 1
---chdir /w/mitos -- /usr/bin/prlimit --nproc=512:512 --as=12884901888:12884901888
+--chdir /w/mitos -- /usr/bin/prlimit --nproc=512:512 --as=17179869184:17179869184
 --fsize=4294967296:4294967296 --core=0:0 -- /w/mitos/.lake/build/bin/mitos-gate accept
 ```
 
@@ -1053,7 +1061,8 @@ that says so (the front step refuses root, so nothing could run).
 - The Lean probe builds run `lean` under the author policy on eight files in scratch: `Ok`
   elaborates, and `Read`, `WriteRepo`, `WriteOutside`, `Env` and `Socket` print `blocked` and
   print `open` under `see_outside`, `repo_writable`, `write_outside`, `no_clearenv` and `no_net`.
-  `Memory` (a 12 GiB `ByteArray` capacity) dies out of memory and prints `open 0` under `no_as`.
+  `Memory` (twenty 1 GiB `ByteArray` capacities, none touched) dies out of memory and prints
+  `open 20` under `no_as`.
   `Loop` exits 124 at `--seconds 3` and runs past the 12 s bound under `no_timeout`. These run the
   toolchain's `lean` as the attacker, to show what `bwrap` stops; no Lean check hangs on them, so
   they stay in this script (Layer 2) and out of `lake test`.
@@ -1074,19 +1083,20 @@ that says so (the front step refuses root, so nothing could run).
   blocked and Yama is on, and the `trace` probes off x86_64, because the payload patches x86_64
   registers.
 
-First local run (one run, 0.2 s sampler, uid 999 in a VM with kernel 6.18, no Yama, bubblewrap
-0.9.0-1ubuntu0.3, util-linux 2.39.3, no `skip`): 158 checks `ok` in part 2 with 0 `bad` and 0
-`skip` (3 min 27 s for the whole script), and the part's `note` lines were `yama ptrace_scope: none`, `vsock author: open`, `vsock
-worker: open` (this kernel has a vsock transport, out-of-scope 15) and the peaks below. Part 1
-reports 118 passed.
+First local runs (uid 999 in a 4-core VM with kernel 6.18, no Yama, bubblewrap 0.9.0-1ubuntu0.3,
+util-linux 2.39.3; the sampler reads every 0.2 s): part 2 printed `158 ok, 0 bad, 0 skipped` in
+3 min 42 s, and part 1 `118 passed`. The `note` lines were `yama ptrace_scope: none`, `vsock
+author: open` and `vsock worker: open` (this kernel has a vsock transport, out-of-scope 15) and
+the peaks below. The CI run's lines go here once there is one.
 
-| Process | Peak `VmPeak` | Limit | Reads |
+| Process | Peak `VmPeak` over four runs | Limit | Reads in the last run |
 |---|---|---|---|
-| `lake` | 11928 MiB | 12288 MiB | 227 (default), 606 (`--paranoid`) |
-| `lean` | 9244 MiB | 12288 MiB | 14, 16 |
-| `leanchecker` | 3440 MiB | 12288 MiB | 52, 53 |
+| `lake` | 10840 to 11928 MiB | 16384 MiB | 265 (default), 664 (`--paranoid`) |
+| `lean` | 8158 to 9246 MiB | 16384 MiB | 16, 15 |
+| `leanchecker` | 3440 MiB | 16384 MiB | 52, 57 |
+| `mitos-gate` (accept, and gate 2's reader) | 4870 MiB | 16384 MiB (the reader's own limit too) | 194, 595 |
 
-The largest file in the scratch `tmp` was 22005334 bytes against the 4 GiB file limit. `lake`'s
-peak was the same in all four samples of two runs (`lean` was 8158 MiB in three of them) and leaves 360 MiB (about 3%) under the address-space limit, and a process that peaks between
-two reads is under-counted, so contract item 9's number needs the CI run's peaks before anyone
-calls it settled (`revisit_when`).
+The largest file in the scratch `tmp` was 22005334 bytes against the 4 GiB file limit. At the
+first design's 12 GiB, `lake`'s peak left 360 MiB, about 3%; at 16 GiB it leaves 4456 MiB. A
+process that peaks between two reads is under-counted, so contract item 9's numbers still need the
+CI run's peaks before anyone calls them settled (`revisit_when`).

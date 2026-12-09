@@ -115,7 +115,7 @@ def author (p : AuthorPaths) : Policy :=
    [⟨["home"]⟩, ⟨["root"]⟩, ⟨["run", "user"]⟩, ⟨["tmp"]⟩, ⟨["var"]⟩, home, tmp],
    [("PATH", p.toolchain.path ++ "/bin:/usr/bin:/bin"), ("HOME", home.path),
     ("TMPDIR", tmp.path), ("LAKE_NO_CACHE", "1")], some p.repo,
-   ⟨540, 512, 12 * 1024^3, 4 * 1024^3⟩, .sandboxes⟩
+   ⟨540, 512, 16 * 1024^3, 4 * 1024^3⟩, .sandboxes⟩
 
 def worker (program : AbsPath) : Policy :=
   ⟨systemBinds ++ [⟨program, .read⟩], [], [], none, ⟨300, 64, 6 * 1024^3, 0⟩, .refused⟩
@@ -277,6 +277,12 @@ def cli (args : List String) (usage : String) : IO UInt32 := do
 #guard (parseOptions ["--", "/x", "--repo", "a b"]).toOption == some ⟨[], "/x", ["--repo", "a b"]⟩
 #guard !(parseOptions ["--seconds", "1", "--seconds", "1", "--", "/x"]).isOk
 #guard let p := worker ⟨["program"]⟩; (p.tighten 3).isOk && !(p.tighten 301).isOk && !(p.tighten 0).isOk
+-- A policy that runs inside the author policy (the worker, the built check's reader) cannot raise
+-- a limit that the author's `prlimit` set: `prlimit` refuses to go above the hard limit.
+#guard let a := (author ⟨⟨["r"]⟩, ⟨["t"]⟩, ⟨["r", "w"]⟩, ⟨["s"]⟩⟩).limits
+  [(worker ⟨["p"]⟩).limits, (reader ⟨["p"]⟩ [] []).limits].all fun l =>
+    l.seconds ≤ a.seconds && l.processes ≤ a.processes && l.memory ≤ a.memory &&
+      l.fileBytes ≤ a.fileBytes
 
 #eval show IO Unit from do
   let .error e ← (command ["argv", "worker", "--", "/unused", "a\x00b"]).toBaseIO

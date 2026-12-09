@@ -116,7 +116,7 @@ with tempfile.TemporaryDirectory(prefix="mitos-sandbox-") as temp:
            ["/home", "/root", "/run/user", "/tmp", "/var", scratch/"home", scratch/"tmp"],
            [("PATH", f"{tool}/bin:/usr/bin:/bin"), ("HOME", scratch/"home"),
             ("TMPDIR", scratch/"tmp"), ("LAKE_NO_CACHE", "1")], repo,
-           ["--nproc=512:512", "--as=12884901888:12884901888",
+           ["--nproc=512:512", "--as=17179869184:17179869184",
             "--fsize=4294967296:4294967296", "--core=0:0"], [fixture_gate, "accept", *tail])
     for label, options, limit in [("worker minimum", ["worker", "--seconds", "1", "--", program], "1"),
                                   ("worker maximum", ["worker", "--seconds", "300", "--", program], "300"),
@@ -493,7 +493,7 @@ def nested_remount():
 def memory():
     n = int(a[0])
     try:
-        m = mmap.mmap(-1, n, flags=mmap.MAP_PRIVATE | mmap.MAP_ANONYMOUS | mmap.MAP_NORESERVE)
+        m = mmap.mmap(-1, n, flags=mmap.MAP_PRIVATE | mmap.MAP_ANONYMOUS | getattr(mmap, 'MAP_NORESERVE', 0x4000))
         m.close()
         print("open")
     except OSError as e:
@@ -819,7 +819,7 @@ for pol in ("author", "worker"):
         refuse(f"the printed command of {TRUE} under the {pol} policy exited {rc}: "
                f"{err.strip().splitlines()[-1:] or ['(no line)']}")
 
-AUTHOR_AS, WORKER_AS = 12 * 1024**3, 6 * 1024**3
+AUTHOR_AS, WORKER_AS = 16 * 1024**3, 6 * 1024**3
 unique = uuid.uuid4().hex[:10]
 SECRET, CHECKOUT_SECRET = str(outside / "secret"), str(repo / ".git/HEAD")
 
@@ -1134,8 +1134,10 @@ def lean_probes():
             f'  let out ← IO.Process.output {{ cmd := "{PYTHON}", args := #["-I", "-c", "import socket; '
             f'socket.create_connection((\'127.0.0.1\', {port.getsockname()[1]}), 3)"] }}\n'
             '  IO.println (if out.exitCode == 0 then "open" else "blocked")\n'),
-        "Memory": guard('  let a := ByteArray.emptyWithCapacity (12 * 1024 * 1024 * 1024)\n'
-                        '  IO.println s!"open {a.size}"\n'),
+        "Memory": guard('  let mut kept : Array ByteArray := #[]\n'
+                        '  for i in [0:20] do\n'
+                        '    kept := kept.push ((ByteArray.emptyWithCapacity (1024 * 1024 * 1024 + i)).push 1)\n'
+                        '  IO.println s!"open {kept.size}"\n'),
         "Loop": "partial def spin (n : Nat) : Nat := spin (n + 1)\n#eval spin 0\n",
     }
     for n, text in sources.items():
@@ -1163,7 +1165,7 @@ def lean_probes():
         rc, out, err = execute(lean("Memory"))
         judge("lean build: Memory stopped", rc != 0 and "open" not in out, (rc, out[:200], err[:200]))
         rc, out, err = execute(mutated(lean("Memory"), "no_as"))
-        judge("lean build: Memory no_as", rc == 0 and out.splitlines()[-1:] == ["open 0"], (rc, out[:200], err[:200]))
+        judge("lean build: Memory no_as", rc == 0 and out.splitlines()[-1:] == ["open 20"], (rc, out[:200], err[:200]))
         mark = f"lean-{unique}"
         (rc, took, left, _), = [timed(lean("Loop"), "Loop.lean")]
         judge("lean build: Loop stopped", rc == 124 and 3 <= took <= 10 and not left, (rc, round(took, 1), left))
@@ -1218,7 +1220,7 @@ def end_to_end():
                         continue
                     name = re.search(r"^Name:\t(\S+)", text, re.M)
                     peak = re.search(r"^VmPeak:\s+(\d+) kB", text, re.M)
-                    if name and peak and name.group(1) in ("lean", "lake", "leanchecker", "lean4export"):
+                    if name and peak and name.group(1) in ("lean", "lake", "leanchecker", "lean4export", "mitos-gate"):
                         peaks[name.group(1)] = max(peaks.get(name.group(1), 0), int(peak.group(1)))
                         reads[name.group(1)] = reads.get(name.group(1), 0) + 1
                 for dirpath, _, files in os.walk(keep / "tmp"):
