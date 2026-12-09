@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import itertools
+import json
 import os
 from pathlib import Path
 import re
@@ -19,6 +20,43 @@ LANES = ROOT / ".github/scripts/ci-lane.sh"
 sys.dont_write_bytecode = True
 sys.path.append(str(ROOT / "gate"))
 import workflow_tree
+
+ALL_LANES = subprocess.run(["bash", str(LANES), "--lanes"], capture_output=True, text=True, check=True).stdout.split()
+
+
+def lane_functions(source, *names):
+    """The variables and the functions of ci-lane.sh that prove runs, as text to source on their own."""
+    parts = re.findall(r"(?m)^(?:gate_test_shards|lean_test_shards|cheat_shards)=\d+$", source)
+    for name in names:
+        found = re.search(rf"(?ms)^{name}\(\) \{{\n.*?^\}}$", source)
+        assert found, name
+        parts.append(found.group(0))
+    return "\n".join(parts) + "\n"
+
+
+def prove_steps(source):
+    """The functions that prove() runs as steps, in order."""
+    found = re.search(r"(?ms)^prove\(\) \{\n(.*?)^\}$", source)
+    assert found
+    return re.findall(r'(?m)^  step "[^"]*" (\S+)$', found.group(1))
+
+
+# A gate binary for prove's tests: it records its calls, and writes merged logs for the corpus aggregate.
+STUB_GATE = (
+    '#!/bin/sh\nprintf "%s\\n" "$*" >> "$CALLS"\n'
+    'if [ "$1" = cheats ]; then printf "%s\\n" "$*" > "$NATIVE_MARKER"; mkdir -p merged; : > merged/x.log; fi\n'
+)
+
+
+def real_suites_gate():
+    """The gate-tests records go to the real gate; the lean-tests and run-tests records, which the fixture
+    has none of, and the run-log check are accepted; the corpus aggregate is a stand-in."""
+    return (
+        '#!/bin/sh\n'
+        f'if [ "$1" = suites ] && [ "$3" != --prefix ]; then exec "{GATE_BIN}" "$@"; fi\n'
+        'if [ "$1" = cheats ]; then printf "%s\\n" "$*" > "$NATIVE_MARKER"; mkdir -p merged; : > merged/x.log; fi\n'
+    )
+
 
 
 def parse_record_tsv(text):
@@ -233,84 +271,89 @@ class GateTests(unittest.TestCase):
         f.all()
         self.bad(f.verify())
 
+    def prove_root(self, f, gate_script):
+        """Make f.root hold what ci-lane.sh prove reads: the script, and the tree that the build job packed,
+        which holds the gate binary. prove marks the unpacked binary executable, so it is packed without."""
+        shutil.copyfile(LANES, f.root / ".github/scripts/ci-lane.sh")
+        binary = f.base / "stage/.lake/build/bin/mitos-gate"
+        binary.parent.mkdir(parents=True, exist_ok=True)
+        binary.write_text(gate_script)
+        binary.chmod(0o644)
+        subprocess.run(["tar", "-I", "zstd", "-cf", str(f.base / "lake-tree.tar.zst"), "-C", str(f.base / "stage"),
+                        ".lake/build/bin/mitos-gate"], check=True)
+
+    def run_prove(self, f, env):
+        return subprocess.run(["bash", ".github/scripts/ci-lane.sh", "prove"], cwd=f.root,
+                              env={**f.env, "EVENT_NAME": "push", "BASE_REF": "main",
+                                   "NATIVE_MARKER": str(f.base / "native-called"), "CALLS": str(f.base / "calls"), **env},
+                              capture_output=True, text=True, timeout=60)
+
     def test_real_workflow_composition(self):
         workflow = workflow_tree.load(CI)
         prove = workflow["jobs"]["prove"]
-        results = next(s for s in prove["steps"] if s.get("name") == "Every job before prove succeeded")
-        verify_step = next(s for s in prove["steps"] if s.get("name", "").startswith("Verify gate test shards"))
-        cheat_step = next(s for s in prove["steps"] if s.get("name", "").startswith("Cheat corpus is rejected"))
-        self.assertEqual(set(verify_step), {"name", "env", "run"})
-        self.assertEqual(set(cheat_step), {"name", "env", "run"})
-        self.assertTrue(verify_step["run"].startswith("set -euo pipefail\n"))
-        self.assertEqual(verify_step["env"], {"LANES": "${{ needs.lane.result }}"})
-        self.assertEqual(cheat_step["env"], {"BUILD": "${{ needs.build.result }}",
-                                             "LANES": "${{ needs.lane.result }}"})
-        order = [prove["steps"].index(s) for s in (results, verify_step, cheat_step)]
-        self.assertEqual(order, sorted(order))
+        step = next(s for s in prove["steps"] if s.get("run") == ".github/scripts/ci-lane.sh prove")
+        self.assertEqual(set(step), {"name", "env", "run"})
+        self.assertEqual(step["env"], {"RULES": "${{ needs.rules.result }}", "BUILD": "${{ needs.build.result }}",
+                                       "LANES": "${{ needs.lane.result }}", "EVENT_NAME": "${{ github.event_name }}",
+                                       "BASE_REF": "${{ github.base_ref }}"})
+        self.assertEqual(prove["env"], {"LAKE_NO_CACHE": "1"})
+        # The job results come first, then the binary, then the run log that needs it, then the evidence.
+        self.assertEqual(prove_steps(LANES.read_text()), ["jobs_succeeded", "unpack_gate", "runlog", "verify_selected"])
         f = self.fixture()
         f.all()
         shutil.copytree(f.output, f.root / "gate-test-logs")
+        self.prove_root(f, real_suites_gate())
         (f.root / "gate-bin").mkdir()
-        (f.root / "gate-bin/mitos-gate").write_text(
-            f'#!/bin/sh\nif [ "$1" = "suites" ]; then\n  exec "{GATE_BIN}" "$@"\nfi\n'
-            'printf "%s\\n" "$*" > "$NATIVE_MARKER"\nmkdir merged\n')
+        shutil.copyfile(f.base / "stage/.lake/build/bin/mitos-gate", f.root / "gate-bin/mitos-gate")
+        (f.root / "gate-bin/mitos-gate").chmod(0o755)
+        (f.base / "funcs.sh").write_text(lane_functions(
+            LANES.read_text(), "selected_lanes", "jobs_succeeded", "shard_dirs", "verify_selected"))
         marker = f.base / "native-called"
         ok = {"RULES": "success", "BUILD": "success", "LANES": "success"}
 
-        def run(script, env):
-            return subprocess.run(["bash", "-c", script], cwd=f.root,
-                                  env={**env, "NATIVE_MARKER": str(marker)},
-                                  capture_output=True, text=True, timeout=20)
-
-        def run_prove_steps(env):
-            for step in (verify_step, cheat_step):
-                result = run(step["run"], env)
-                if result.returncode != 0:
-                    return result
-            return result
+        def run_verify(env):
+            return subprocess.run(["bash", "-c", 'set -euo pipefail; source "$1"; ( verify_selected )', "_", str(f.base / "funcs.sh")],
+                                  cwd=f.root, env={**env, "NATIVE_MARKER": str(marker), "SELECTED": json.dumps(ALL_LANES)},
+                                  capture_output=True, text=True, timeout=30)
 
         for job in ("RULES", "BUILD", "LANES"):
             for status in ("failure", "cancelled", "skipped", "timed_out", "", "unknown", "Success", "success"):
                 with self.subTest(job=job, status=status):
-                    env = {**f.env, **ok, job: status}
-                    first = run(results["run"], env)
+                    env = {**ok, job: status}
+                    result = self.run_prove(f, env)
                     if status != "success":
-                        self.bad(first)
+                        self.bad(result)
+                        self.assertFalse(marker.exists())
                         continue
-                    self.good(first)
-                    self.good(run_prove_steps(env))
+                    self.good(result)
                     self.assertTrue(marker.exists())
                     self.assertIn('--checks success --shards success --merged merged', marker.read_text())
                     marker.unlink()
                     shutil.rmtree(f.root / "merged")
+        # The evidence is checked against the lane result on its own, whatever ran before it.
         for status in ("failure", "cancelled", "skipped", "timed_out", "", "unknown", "Success"):
-            with self.subTest(verify_without_results_step=status):
-                self.bad(run_prove_steps({**f.env, **ok, "LANES": status}))
+            with self.subTest(verify_without_results_check=status):
+                self.bad(run_verify({**f.env, **ok, "LANES": status}))
                 self.assertFalse(marker.exists())
                 self.assertFalse((f.root / "merged").exists())
         env = {key: value for key, value in {**f.env, **ok}.items() if key != "LANES"}
-        self.bad(run_prove_steps(env))
+        self.bad(run_verify(env))
         self.assertFalse(marker.exists())
         (f.root / "gate-test-logs/gate-tests-0/record.tsv").unlink()
-        self.bad(run_prove_steps({**f.env, **ok}))
+        self.bad(run_verify({**f.env, **ok}))
+        self.assertFalse(marker.exists())
+        self.assertFalse((f.root / "merged").exists())
+        self.bad(self.run_prove(f, ok))
         self.assertFalse(marker.exists())
         self.assertFalse((f.root / "merged").exists())
 
     def test_prove_fails_unless_every_job_succeeded(self):
-        step = next(s for s in workflow_tree.load(CI)["jobs"]["prove"]["steps"]
-                    if s.get("name") == "Every job before prove succeeded")
-        self.assertEqual(set(step), {"name", "env", "run"})
-        self.assertEqual(step["env"], {
-            "RULES": "${{ needs.rules.result }}",
-            "BUILD": "${{ needs.build.result }}",
-            "LANES": "${{ needs.lane.result }}",
-        })
+        f = self.fixture()
+        self.prove_root(f, STUB_GATE)
         statuses = ("success", "failure", "cancelled", "skipped", "timed_out", "", "bogus")
         for rules, build, lanes in itertools.product(statuses, repeat=3):
             with self.subTest(rules=rules, build=build, lanes=lanes):
-                result = subprocess.run(["bash", "-e", "-c", step["run"]],
-                    env={**os.environ, "RULES": rules, "BUILD": build, "LANES": lanes},
-                    capture_output=True, text=True, timeout=5)
+                result = self.run_prove(f, {"RULES": rules, "BUILD": build, "LANES": lanes})
                 if rules != "success":
                     expected = [f"::error::rules ended {rules}"]
                 elif build != "success":
@@ -319,8 +362,13 @@ class GateTests(unittest.TestCase):
                     expected = [f"::error::a lane ended {lanes}"]
                 else:
                     expected = []
-                self.assertEqual(result.returncode, int(bool(expected)))
-                self.assertEqual(result.stdout.splitlines(), expected)
+                self.assertEqual(bool(result.returncode), bool(expected), result.stderr + result.stdout)
+                self.assertEqual([line for line in result.stdout.splitlines() if line.startswith("::error::")], expected)
+                if not expected:
+                    shutil.rmtree(f.root / "merged", ignore_errors=True)
+                # A failed job result stops prove before it calls the gate binary.
+                self.assertEqual((f.base / "calls").exists() and (f.base / "calls").read_text() != "", not expected)
+                (f.base / "calls").unlink(missing_ok=True)
 
     def test_record_lane_executes_its_checks(self):
         jobs = workflow_tree.load(CI)["jobs"]
@@ -402,8 +450,7 @@ class GateTests(unittest.TestCase):
         start, end = WORKFLOW.index("  lane:\n"), WORKFLOW.index("  # Runs when a job before it failed")
         worker_source = WORKFLOW[start:end]
         lane_step = '        run: .github/scripts/ci-lane.sh "$LANE"\n'
-        verify_name = "      - name: Verify gate test shards (mitos-gate suites verify)\n"
-        verify_env = "        env:\n          LANES: ${{ needs.lane.result }}\n        run: |\n          set -euo pipefail\n"
+        prove_name = "      - name: Every job succeeded, the run log holds, and every lane family has its evidence\n"
         changes = {
             "matrix": worker_source.replace("gate-tests-1, gate-tests-2, ", "gate-tests-1, "),
             "cheat matrix": worker_source.replace("cheat-shard-1, cheat-shard-2, ", "cheat-shard-1, "),
@@ -417,21 +464,18 @@ class GateTests(unittest.TestCase):
         }
         mutations = {name: (WORKFLOW[:start] + source + WORKFLOW[end:], lane_source) for name, source in changes.items()}
         for name, source in {
-            "count": WORKFLOW.replace("--shards 3 \\", "--shards 2 \\"),
             "needs": WORKFLOW.replace("needs: [rules, build, lane]", "needs: [build, lane]"),
             "needs no lanes": WORKFLOW.replace("needs: [rules, build, lane]", "needs: [rules, build]"),
             "prove skips with failure": WORKFLOW.replace("if: always() && needs.build.result != 'skipped'", "if: success()"),
             "constant lane result": WORKFLOW.replace("LANES: ${{ needs.lane.result }}", "LANES: success", 1),
             "constant build result": WORKFLOW.replace("BUILD: ${{ needs.build.result }}", "BUILD: success", 1),
-            "unchecked lane result": WORKFLOW.replace('[ "$LANES" = success ] ||', 'true ||'),
-            "constant verify status": WORKFLOW.replace(verify_env, verify_env.replace("${{ needs.lane.result }}", "success")),
-            "unchecked verify status": WORKFLOW.replace('            --job "lane=${LANES:-}" \\\n', ''),
-            "verify step hidden": WORKFLOW.replace(verify_name, verify_name + "        continue-on-error: true\n"),
-            "verify step skip": WORKFLOW.replace(verify_name, verify_name + "        if: false\n"),
-            "verify step strict shell": WORKFLOW.replace(
-                "          set -euo pipefail\n          chmod +x gate-bin/mitos-gate\n",
-                "          chmod +x gate-bin/mitos-gate\n",
-            ),
+            "constant rules result": WORKFLOW.replace("RULES: ${{ needs.rules.result }}", "RULES: success", 1),
+            "prove step hidden": WORKFLOW.replace(prove_name, prove_name + "        continue-on-error: true\n"),
+            "prove step skip": WORKFLOW.replace(prove_name, prove_name + "        if: false\n"),
+            "prove step other call": WORKFLOW.replace("        run: .github/scripts/ci-lane.sh prove\n", "        run: .github/scripts/ci-lane.sh rules\n"),
+            "prove lost history": WORKFLOW.replace(
+                "          fetch-depth: 0\n          persist-credentials: false\n\n      - uses: actions/download-artifact",
+                "          persist-credentials: false\n\n      - uses: actions/download-artifact", 1),
             "rules on label events": WORKFLOW.replace(
                 "  rules:\n    needs: [build]\n    if: ${{ !cancelled() && needs.build.result != 'skipped' }}\n", "  rules:\n"),
             "gate no needs": WORKFLOW.replace("  gate:\n    needs: [prove]\n", "  gate:\n"),
@@ -445,25 +489,98 @@ class GateTests(unittest.TestCase):
                                                "        if: success()\n        run: .github/scripts/ci-trust.sh aggregate\n"),
             "gate step hidden": WORKFLOW.replace("        run: .github/scripts/ci-trust.sh aggregate\n",
                                                  "        continue-on-error: true\n        run: .github/scripts/ci-trust.sh aggregate\n"),
-            "removed verification": WORKFLOW.replace("gate-bin/mitos-gate suites verify", "gate-bin/mitos-gate suites omitted"),
         }.items():
             mutations[name] = (source, lane_source)
         mutations["missing protocol test"] = (WORKFLOW, lane_source.replace("gate-tests.test.py", "omitted.test.py"))
+        for name, (old, new) in {
+            "count": ("gate_test_shards=3", "gate_test_shards=2"),
+            "unchecked lane result": ('    [ "$LANES" = success ] ||', "    true ||"),
+            "unchecked rules result": ('  [ "$RULES" = success ] ||', "  true ||"),
+            "unchecked build result": ('  [ "$BUILD" = success ] ||', "  true ||"),
+            "constant verify status": ('--job "lane=$LANES" --shards "$gate_test_shards"', '--job "lane=success" --shards "$gate_test_shards"'),
+            "unchecked verify status": (' --job "lane=$LANES" --shards "$gate_test_shards"', ' --shards "$gate_test_shards"'),
+            "constant corpus result": ('--checks "$BUILD" --shards "$LANES"', "--checks success --shards success"),
+            "verify step strict shell": ("set -euo pipefail\n", ""),
+            "removed verification": ("gate-bin/mitos-gate suites verify", "gate-bin/mitos-gate suites omitted"),
+            "removed corpus": ("gate-bin/mitos-gate cheats aggregate", "gate-bin/mitos-gate cheats omitted"),
+            "binary not executable": ("  chmod +x gate-bin/mitos-gate\n", ""),
+            "prove builds Lean": ("  mkdir -p gate-bin\n", "  mkdir -p gate-bin\n  lake build mitos-gate\n"),
+            "evidence swallowed": ('shard_dirs gate-test-logs gate-tests "$gate_test_shards")\n', 'shard_dirs gate-test-logs gate-tests "$gate_test_shards") || true\n'),
+        }.items():
+            self.assertIn(old, lane_source, name)
+            mutations[name] = (WORKFLOW, lane_source.replace(old, new))
+        prove_calls = [
+            '  step "Every job before prove succeeded, and the lane job ran" jobs_succeeded\n',
+            '  step "The gate binary that the build job linked and checked" unpack_gate\n',
+            '  step "Run-log day files match the base, one record per (task, role, attempt)" runlog\n',
+            '  step "The evidence of every lane family" verify_selected\n',
+        ]
+        self.assertIn("".join(prove_calls), lane_source)
+        for name, order in {"results after the evidence": (3, 1, 2, 0), "binary unpacked after the evidence": (0, 3, 1, 2)}.items():
+            mutations[name] = (WORKFLOW, lane_source.replace("".join(prove_calls), "".join(prove_calls[i] for i in order)))
         mutations["gate suites skip"] = (WORKFLOW, lane_source.replace(
             '--out "$out"\n', '--out "$out" || true\n', 1))
         mutations["shard status dropped"] = (WORKFLOW, lane_source.replace('  return "$status"\n', '  return 0\n', 1))
-        lines = WORKFLOW.splitlines(keepends=True)
-        verify_at = next(i for i, line in enumerate(lines) if "Verify gate test shards" in line)
-        cheat_at = next(i for i, line in enumerate(lines) if "Cheat corpus is rejected" in line)
-        verify_block = lines[verify_at:cheat_at]
-        del lines[verify_at:cheat_at]
-        upload_at = next(i for i, line in enumerate(lines) if "Upload the merged cheat logs" in line)
-        lines[upload_at:upload_at] = verify_block
-        mutations["late verification"] = ("".join(lines), lane_source)
+        # the corpus aggregate before the gate-tests, lean-tests and run-tests records
+        lines = lane_source.splitlines(keepends=True)
+        first = next(i for i, line in enumerate(lines) if line == '  if grep -qxF gate-tests <<< "$fams"; then\n')
+        corpus = next(i for i, line in enumerate(lines) if line == '  if grep -qxF cheat-shard <<< "$fams"; then\n')
+        end = next(i for i in range(corpus, len(lines)) if lines[i] == "  fi\n") + 1
+        block = lines[corpus:end]
+        del lines[corpus:end]
+        lines[first:first] = block
+        mutations["late verification"] = (WORKFLOW, "".join(lines))
         for name, (source, lanes_source) in mutations.items():
             with self.subTest(mutation=name):
                 self.assertNotEqual((source, lanes_source), (WORKFLOW, lane_source))
                 result = check(source, lanes_source)
+                self.assertNotEqual(result.returncode, 0, result.stdout)
+                self.assertIn("FAIL", result.stderr)
+
+
+    def test_prove_helper_mutations_are_caught_by_the_selection_test(self):
+        """ci-select.test.sh runs ci-lane.sh prove and its helpers, so a one-line change to any of them turns it red."""
+        root = Path(tempfile.mkdtemp(prefix="prove-mutations-"))
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        scripts = root / ".github/scripts"
+        scripts.mkdir(parents=True)
+        checker = scripts / "ci-select.test.sh"
+        lane_script = scripts / "ci-lane.sh"
+        shutil.copyfile(ROOT / ".github/scripts/ci-select.test.sh", checker)
+        source = LANES.read_text()
+
+        def run(lanes_source):
+            lane_script.write_text(lanes_source)
+            return subprocess.run(["bash", str(checker)], capture_output=True, text=True, timeout=120)
+
+        self.good(run(source))
+        shards = 'shard_dirs gate-test-logs gate-tests "$gate_test_shards")'
+        mutations = {
+            "lane result unchecked": ('[ "$LANES" = success ] || { echo "::error::a lane ended', 'true || { echo "::error::a lane ended'),
+            "rules result unchecked": ('[ "$RULES" = success ] ||', "true ||"),
+            "build result unchecked": ('[ "$BUILD" = success ] ||', "true ||"),
+            "a skipped lane job passes": ('[ "$LANES" = skipped ] ||', "true ||"),
+            "constant status for gate-tests": ('--job "lane=$LANES" --shards "$gate_test_shards"', '--job "lane=success" --shards "$gate_test_shards"'),
+            "constant status for lean-tests": ('lean-tests --job "lane=$LANES"', 'lean-tests --job "lane=success"'),
+            "constant status for run-tests": ('run-tests --job "lane=$LANES"', 'run-tests --job "lane=success"'),
+            "constant results for the corpus": ('--checks "$BUILD" --shards "$LANES"', "--checks success --shards success"),
+            "any selection accepted": ("jq -e -c -s 'if length == 1 and (.[0] | type == \"array\" and all(.[]; type == \"string\")) then .[0] else empty end'", "jq -c -s '.[0]'"),
+            "an empty selection compared as text": ("if jq -e 'length == 0' <<< \"$sel\" > /dev/null; then", "if [ \"${SELECTED}\" = '[]' ]; then"),
+            "an unknown family passes": ('      *) echo "::error::prove verifies no evidence of the lane family $fam"; return 1 ;;', "      *) ;;"),
+            "merged logs unchecked": ('    [ -n "$(ls -A merged 2>/dev/null)" ] ||', "    true ||"),
+            "prove selects one lane": ("SELECTED=$(lanes | jq -Rnc '[inputs]')", "SELECTED='[\"eval\"]'"),
+            "prove selects no lane": ("SELECTED=$(lanes | jq -Rnc '[inputs]')", "SELECTED='[]'"),
+            "run log without the merge base": ('base=$(git merge-base "origin/$BASE_REF" HEAD)', "base=$(git rev-parse HEAD)"),
+            "run log without --base": ('gate-bin/mitos-gate runlog --base "$dir/ops/runs" --head ops/runs', "gate-bin/mitos-gate runlog --head ops/runs"),
+            "run log not run": ("    gate-bin/mitos-gate runlog --head ops/runs", "    : runlog --head ops/runs"),
+            "binary not marked executable": ("  chmod +x gate-bin/mitos-gate\n", ""),
+            "fewer gate-tests shards": ("gate_test_shards=3", "gate_test_shards=2"),
+            "shard numbers of two digits": ("s/-[0-9]+$//", "s/-[0-9]$//"),
+        }
+        for name, (old, new) in mutations.items():
+            with self.subTest(mutation=name):
+                self.assertIn(old, source, name)
+                result = run(source.replace(old, new, 1))
                 self.assertNotEqual(result.returncode, 0, result.stdout)
                 self.assertIn("FAIL", result.stderr)
 

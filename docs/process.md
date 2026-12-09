@@ -185,8 +185,10 @@ The table is not the full list of the checks CI runs on a PR. `.github/workflows
 one script it runs, `.github/scripts/ci-lane.sh`, are: the script holds every command, and
 `.github/scripts/ci-lane.test.sh` pins each job's and lane's steps. CI also runs the script tests
 under `.github/scripts/` (`*.test.sh` and `gate-tests.test.py`) and the example workspace's build
-(`cd examples/acme && lake build`). `prove` fails unless every job before it succeeded, and `gate`,
-the only required check, reads `prove`.
+(`cd examples/acme && lake build`). `prove` fails unless every job before it succeeded, the run-log
+records pass (`mitos-gate runlog`, run with the gate binary that the build job linked) and each lane
+family's evidence verifies (`mitos-gate suites verify`, and `mitos-gate cheats aggregate` for the
+cheat corpus), and `gate`, the only required check, reads `prove`.
 
 A gate file that a module imports must itself be a module, because a module cannot import a
 non-module file. The build-time audits that walk the environment (`gate/MitosGate/Watch.lean`,
