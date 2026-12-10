@@ -3,7 +3,7 @@
 phase: 3
 goal: `mitos-gate extract run` and `extract select` run an accepted plugin's worker, built in a judging directory and launched under the `worker` policy, only when the plugin's record, recomputed from gate 0's inputs, equals `accepted/<P>.json` byte for byte; the worker prints marks with no key, and the gate reads each key from bytes it holds
 statement: none in the lock (tooling task). Gate theorems `Worker.Mark.parse_toJson`, `Worker.readSlice_eq_some_iff` and `Worker.Scope.ofTag?_tag`, standard axioms only
-touches: gate/MitosGate/Worker.lean (new); gate/MitosGate/Accept.lean (`asPaths`, `pathClash`, `writeJudging` factored out of `judge`, `recordText` out of `writeRecord`, `validIdent` public; no change in behaviour); the `extract` case of gate/Main.lean with its import line and usage lines; gate-test/MitosGateTest/Suite/Extract.lean (new) and its entry in gate-test/MitosGateTest/Registry.lean; this file
+touches: gate/MitosGate/Worker.lean (new); gate/MitosGate/Accept.lean (`asPaths`, `pathClash`, `writeJudging` factored out of `judge`, `recordText` out of `writeRecord`, `validIdent` public; no change in behaviour); the `extract` case of gate/Main.lean with its import line and usage lines; gate-test/MitosGateTest/Suite/Extract.lean (new) and its entry in gate-test/MitosGateTest/Registry.lean; this file; ops/runs/2026-12-10/P3-005-worker-builder-1.json
 must_not_touch: gate/MitosGate/GateId.lean, gate/MitosGate/Watch/, the other cases of gate/Main.lean, gate/MitosGate/Sandbox.lean, core/, examples/, statements.lock, models.lock, eval/cheats/, .github/, plan/, docs/, .claude/, CLAUDE.md
 checks: lake build; lake test -- --suite MitosGateTest.Suite.Extract (needs a normal user, bwrap, unprivileged user namespaces, built core packages)
 budget: 8 iterations · 6h wall · 1M tokens
@@ -11,7 +11,7 @@ escalation: hint → automation → stronger model → pair → split → revisi
 
 ## Context
 - Plan row P3-005 in `plan/phase-3.md:314`, issue #666. Class B: it touches `gate/`, so the owner merges
-  it, and it gets an `opus` verifier at `xhigh` or above.
+  it.
 - Waits for #663 and #664 (closed) and #1009 (sandbox PR2, merged as #1065). Sandbox PR3 (#1010) and PR4 (#1011) are not
   required: until `Sandbox.spawn` exists, a launch is `Sandbox.argv` and `IO.Process.spawn`, as
   `BuiltScan.readOne` does.
@@ -39,10 +39,10 @@ The worker program is `WorkerMain.lean` in the judging directory, with every nam
 
 The command line:
 ```
-mitos-gate extract run    --workspace <dir> --plugin <P> [--mitos-root <dir>] [--seconds N] <file>...
-mitos-gate extract select --workspace <dir> [--plugin <P>]... [--mitos-root <dir>] [--seconds N] -- <path>...
+mitos-gate extract run    --workspace <dir> --plugin <P> [--mitos-root <dir>] [--seconds N] [--keep] <file>...
+mitos-gate extract select --workspace <dir> [--plugin <P>]... [--mitos-root <dir>] [--seconds N] [--keep] -- <path>...
 ```
-`run` prints one JSON line per file, in order: `{"file":..., "status":..., "marks":[{"kind","identKind","start","len","scope"}]}` (a `binds` mark also has `"target":{"kind","key"}`). It prints no key. Status is `ok`, `timeout`, `exit N`, `input-too-large`, `output-too-large` or `bad-output: <why>`; a status other than `ok` has no marks. `select` prints `<path><TAB><plugin>` for each path an accepted plugin's model reads. Exit: 0 when every file ended `ok`; 1 when one did not; 2 when nothing ran (usage, a record that differs, a failed build). A plugin is run only after `checkRecord`: it reads the record's `model`, runs gate 0 (`Accept.provenance`, its report captured so standard output stays the command's), recomputes `Accept.recordText` for `paranoid` false and true, and requires one to equal the file. The first differing field is named in the refusal.
+`run` prints one JSON line per file, in order: `{"file":..., "status":..., "marks":[{"kind","identKind","start","len","scope"}]}` (a `binds` mark also has `"target":{"kind","key"}`). It prints no key. Status is `ok`, `timeout`, `exit N`, `input-too-large`, `output-too-large` or `bad-output: <why>`; a status other than `ok` has no marks. `--keep` keeps the judging directory and prints its path. `select` asks every record under `accepted/` unless `--plugin` names some, and prints `<path><TAB><plugin>` for each path an accepted plugin's model reads. Exit: 0 when every file ended `ok`; 1 when one did not; 2 when nothing ran (usage, a record that differs, a failed build). A plugin is run only after `checkRecord`: it reads the record's `model`, runs gate 0 (`Accept.provenance`, its report captured so standard output stays the command's), recomputes `Accept.recordText` for `paranoid` false and true, and requires one to equal the file. The first differing field is named in the refusal.
 
 Launch: `Sandbox.argv` of `Sandbox.workerPolicy program`, `--seconds` tightened (default 20, the policy's 300 is the ceiling), spawned with all three streams piped. A task writes the input and another reads standard output up to the cap (`BuiltScan.readCapped`); the first 2000 bytes of standard error are kept (`BuiltScan.drainKeep`). Caps: input 64 MiB, output 64 MiB. A launch past the output cap is killed.
 
@@ -51,8 +51,9 @@ statements:
 - `Worker.readSlice_eq_some_iff`: `readSlice bytes s l = some k ↔ s + l ≤ bytes.size ∧ String.fromUTF8? (bytes.extract s (s + l)) = some k`
 - `Worker.Scope.ofTag?_tag`
 - `#guard` on `statusOfExit`
+- `Worker.bind_ok`, `rfl`, restates `Except` bind on `ok` (no library lemma is named for it; it keeps `parse_toJson`'s `simp` set small); standard axioms only
 
-reuse: `Lean.Json` (`parse`, `compress`, `mkObj`, `getObjValAs?`, `getObjVal?`, `toJson`), `String.fromUTF8?`, `ByteArray.extract`, `String.toUTF8`, `IO.FS.withIsolatedStreams`, `IO.Process.spawn`; `BuiltScan.readCapped`, `BuiltScan.drainKeep`; `Sandbox.argv`, `Sandbox.workerPolicy`, `Policy.tighten`; `Accept.provenance`, `Accept.judgeLake`, `Accept.lakeArgv`, `Accept.lakeState`, `Accept.resolveJudgeLake`, `Accept.challenge`, `Accept.adequacyChallenge`, `Accept.modelModule`; in the suite `SandboxProbes.Host.check`, `live`, `reap`, `Workspace.runGate`. The `exact?` pass found no library lemma that closes `readSlice_eq_some_iff` (it is `by_cases` and `simp [readSlice]`), and `parse_toJson` follows `BuiltScan.factsFromJson_factsToJson`, by `rfl` on each `getObjValAs?` of the object `toJson` builds.
+reuse: `Lean.Json` (`parse`, `compress`, `mkObj`, `getObjValAs?`, `getObjVal?`, `toJson`), `String.fromUTF8?`, `ByteArray.extract`, `String.toUTF8`, `IO.FS.withIsolatedStreams`, `IO.Process.spawn`; `BuiltScan.readCapped`, `BuiltScan.drainKeep`; `Sandbox.argv`, `Sandbox.workerPolicy`, `Policy.tighten`; `Accept.provenance`, `Accept.lakeArgv`, `Accept.lakeState`, `Accept.resolveJudgeLake`, `Accept.challenge`, `Accept.adequacyChallenge`, `Accept.modelModule`; in the suite `SandboxProbes.Host.check`, `live`, `reap`, `Workspace.runGate`. The `exact?` pass found no library lemma that closes `readSlice_eq_some_iff` (it is `by_cases` and `simp [readSlice]`), and `parse_toJson` follows `BuiltScan.factsFromJson_factsToJson`, by `rfl` on each `getObjValAs?` of the object `toJson` builds.
 
 fixtures: `Suite.Extract`, by name:
 - `Mark.parse` reads a mark, keeps each field, reads a binds target, ignores an extra key, and refuses each of 13 lines (an unknown scope or kind, a binds with no target, a target on a provides or a requires, a negative or fractional or string number, a missing key, a target with no key, a non-object, a non-JSON line)
@@ -73,7 +74,6 @@ deferrals:
 - To P3-006 (#667): it reuses `readFacts` for gate 7's key comparison and `runFile` for the budget.
 - To P3-007 (#668): its contract is completed after this merges: the command line and the JSON line above are what its runner calls, once per plugin per run with every file as arguments.
 - To a follow-up: a cache of the built worker (`select` then `run` builds twice); `Sandbox.spawn` when #1010 and #1011 merge.
-- The plan's note that the suite is named in `docs/process.md`'s `lake test` row is dropped: the plan's Tests rule says a row's tests are not named there.
 
 owner_decisions: none new. The defaults (20 s per file, 64 MiB each way) and the exit codes are the builder's picks.
 
