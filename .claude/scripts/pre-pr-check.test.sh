@@ -324,9 +324,9 @@ if git -C "$root" archive HEAD .agents .claude | tar -x -C "$r"; then
 
   g checkout -q main
   g checkout -q -b feat2
-  printf 'One more line.\n' >>"$r/.claude/skills/bro/SKILL.md"
+  printf 'One more line.\n' >>"$r/.claude/skills/principle-split-by-topic/SKILL.md"
   (cd "$r" && python3 .agents/scripts/agents-skills.py sync >/dev/null)
-  commit "edit bro and sync its mirror"
+  commit "edit principle-split-by-topic and sync its mirror"
   check
   want "a mirrored skill edited and synced" 0
 

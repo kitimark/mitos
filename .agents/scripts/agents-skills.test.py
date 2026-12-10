@@ -17,6 +17,7 @@ KEPT = (
     "kitimark-mode",
     "no-comments",
     "poteto-mode",
+    "pre-pr-review",
     "principle-split-by-topic",
     "reflect",
     "show-me-your-work",
@@ -44,19 +45,9 @@ HEADER = (
     "name\tclass\tsource\tinvocation\tcursor\tcursor_sha256\tclaude_sha256\n"
 )
 
-PLAYBOOK_RELS = (
-    ".agents/skills/poteto-mode/playbooks/shipping.md",
-    ".agents/skills/poteto-mode/playbooks/autopilot-full.md",
-    ".agents/skills/poteto-mode/playbooks/autopilot-stack.md",
-    ".agents/skills/poteto-mode/playbooks/babysit.md",
-    ".agents/skills/poteto-mode/playbooks/pause-safely.md",
-    ".agents/skills/poteto-mode/playbooks/orchestrate.md",
-)
+REVIEWERS = ("drift-reviewer.md", "pin-reviewer.md", "scope-reviewer.md")
 
-PLAYBOOK_TEXT = (
-    "docs/process.md wins where this playbook says to merge. "
-    "Never enable auto-merge, and never post a merge command.\n"
-)
+VENDORED = ".claude/skills/pstack"
 
 CANONICAL_POLICY = "policy:\n  allow_implicit_invocation: false\n"
 
@@ -143,11 +134,12 @@ def build_base(root: Path) -> None:
             write_skill(root, tree, name, text)
         if name != "kitimark-mode":
             policy(root, name)
-        if name == "no-comments":
-            for rel in (".agents/agents/comment-sicko.md", ".claude/agents/comment-sicko.md"):
-                path = root / rel
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text("keep list\n", encoding="utf-8")
+        if name == "pre-pr-review":
+            for tree in (".agents", ".claude"):
+                for agent in REVIEWERS:
+                    path = root / tree / "agents" / agent
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text("review\n", encoding="utf-8")
         invocation = "named" if name == "kitimark-mode" else "explicit"
         rows.append(roster_line(name, "rewrite", "none", invocation, "kept"))
     write_skill(root, ".cursor", "tdd", mirror)
@@ -155,10 +147,7 @@ def build_base(root: Path) -> None:
     write_skill(root, ".agents", "tdd", mirror)
     policy(root, "tdd")
     rows.append(roster_line("tdd", "mirror", "both", "explicit", "vendored"))
-    for rel in PLAYBOOK_RELS:
-        path = root / rel
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(PLAYBOOK_TEXT, encoding="utf-8")
+    build_vendored(root)
     (root / "AGENTS.md").write_text(ROOT_AGENTS, encoding="utf-8")
     (root / ".git").mkdir()
     roster = root / ".agents" / "scripts" / "agents-roster.tsv"
@@ -167,6 +156,23 @@ def build_base(root: Path) -> None:
     stamped = run(root, "stamp")
     if stamped.returncode != 0:
         raise SystemExit(f"base stamp failed\n{stamped.stderr}\n{stamped.stdout}")
+    synced = run(root, "sync")
+    if synced.returncode != 0:
+        raise SystemExit(f"base sync failed\n{synced.stderr}\n{synced.stdout}")
+
+
+def build_vendored(root: Path) -> None:
+    vendored = root / VENDORED
+    closed = skill_text("vend-closed", "Run only when named.", "Use `Task` with `poteto-agent`.\n", True)
+    write_skill(root, VENDORED, "vend-closed", closed)
+    script = vendored / "skills" / "vend-closed" / "scripts" / "run.sh"
+    script.parent.mkdir(parents=True)
+    script.write_text("#!/usr/bin/env bash\necho run\n", encoding="utf-8")
+    script.chmod(0o755)
+    write_skill(root, VENDORED, "vend-open", skill_text("vend-open", "Load any time.", "Body.\n", False))
+    agent = vendored / "agents" / "vend-agent.md"
+    agent.parent.mkdir(parents=True)
+    agent.write_text("---\nname: vend-agent\nmodel: opus\n---\n", encoding="utf-8")
 
 
 def snapshot(root: Path) -> dict[str, tuple[bytes, int]]:
@@ -225,9 +231,12 @@ def main() -> int:
         fixture_sync_linked_nested(check)
         fixture_sync_linked_temp(check)
         fixture_sync_linked_dest_file(check)
-        fixture_playbooks_missing(check)
-        fixture_playbooks_symlink(check)
         fixture_verify_roster_row(check)
+        fixture_vendored_copy(check)
+        fixture_vendored_policy(check)
+        fixture_vendored_agent(check)
+        fixture_vendored_clash(check)
+        fixture_vendored_sync(check)
 
     real = run(REPO, "check")
     check.expect(real.returncode == 0 and real.stdout == "", f"real tree\n{real.stdout}")
@@ -531,13 +540,13 @@ def fixture_stamp(check: Check) -> None:
 
 def fixture_agents_stamp(check: Check) -> None:
     def mutate(root: Path) -> None:
-        path = root / ".agents" / "agents" / "comment-sicko.md"
+        path = root / ".agents" / "agents" / "drift-reviewer.md"
         path.write_text(path.read_text(encoding="utf-8") + "changed\n", encoding="utf-8")
 
     proc = with_base(mutate)
     check.expect(
-        "StampMismatch: .agents/skills/no-comments: agents stamp does not match "
-        ".agents/agents/comment-sicko.md" in proc.stdout,
+        "StampMismatch: .agents/skills/pre-pr-review: agents stamp does not match "
+        ".agents/agents/drift-reviewer.md" in proc.stdout,
         proc.stdout,
     )
 
@@ -738,32 +747,6 @@ def fixture_sync_linked_dest_file(check: Check) -> None:
         check.expect(proc.returncode == 0, proc.stdout + proc.stderr)
 
 
-def fixture_playbooks_missing(check: Check) -> None:
-    def mutate(root: Path) -> None:
-        shutil.rmtree(root / ".agents" / "skills" / "poteto-mode" / "playbooks")
-
-    proc = with_base(mutate)
-    check.expect(proc.returncode != 0, proc.stdout)
-    for rel in PLAYBOOK_RELS:
-        check.expect(f"MergeRuleMissing: {rel}:" in proc.stdout, proc.stdout)
-
-
-def fixture_playbooks_symlink(check: Check) -> None:
-    def mutate(root: Path) -> None:
-        playbooks = root / ".agents" / "skills" / "poteto-mode" / "playbooks"
-        held = root / "held-playbooks"
-        playbooks.rename(held)
-        playbooks.symlink_to(held, target_is_directory=True)
-
-    proc = with_base(mutate)
-    check.expect(
-        "Symlink:" in proc.stdout and ".agents/skills/poteto-mode/playbooks" in proc.stdout,
-        proc.stdout,
-    )
-    for rel in PLAYBOOK_RELS:
-        check.expect(f"MergeRuleMissing: {rel}:" in proc.stdout, proc.stdout)
-
-
 def fixture_verify_roster_row(check: Check) -> None:
     def mutate(root: Path) -> None:
         text = skill_text("verify-notes", "Drive the notes app.", "Launch and look.\n", True)
@@ -778,6 +761,160 @@ def fixture_verify_roster_row(check: Check) -> None:
 
     proc = with_base(mutate)
     check.expect(proc.returncode == 0 and proc.stdout == "", proc.stdout)
+
+
+def fixture_vendored_copy(check: Check) -> None:
+    rel = ".agents/skills/vend-closed"
+
+    def changed(root: Path) -> None:
+        path = root / rel / "SKILL.md"
+        path.write_bytes(path.read_bytes().replace(b"Task", b"Tusk", 1))
+
+    proc = with_base(changed)
+    check.expect(
+        proc.returncode == 1
+        and proc.stdout == f"MirrorMismatch: {rel}: changed SKILL.md; run agents-skills.py sync\n",
+        f"changed vendored byte\n{proc.stdout}",
+    )
+
+    def extra(root: Path) -> None:
+        (root / rel / "notes.md").write_text("mitos note\n", encoding="utf-8")
+
+    proc = with_base(extra)
+    check.expect(
+        proc.returncode == 1 and f"MirrorMismatch: {rel}: extra notes.md;" in proc.stdout,
+        f"extra vendored file\n{proc.stdout}",
+    )
+
+    def missing(root: Path) -> None:
+        (root / rel / "scripts" / "run.sh").unlink()
+
+    proc = with_base(missing)
+    check.expect(
+        proc.returncode == 1 and f"MirrorMismatch: {rel}: missing scripts/run.sh;" in proc.stdout,
+        f"missing vendored file\n{proc.stdout}",
+    )
+
+    def mode(root: Path) -> None:
+        (root / rel / "scripts" / "run.sh").chmod(0o644)
+
+    proc = with_base(mode)
+    check.expect(
+        proc.returncode == 1 and f"MirrorMismatch: {rel}: changed scripts/run.sh;" in proc.stdout,
+        f"vendored exec bit\n{proc.stdout}",
+    )
+
+    def gone(root: Path) -> None:
+        shutil.rmtree(root / ".agents" / "skills" / "vend-open")
+
+    proc = with_base(gone)
+    check.expect(
+        proc.returncode == 1
+        and "MirrorMismatch: .agents/skills/vend-open: vendored copy is missing" in proc.stdout,
+        f"missing vendored copy\n{proc.stdout}",
+    )
+
+    def leftover(root: Path) -> None:
+        shutil.rmtree(root / VENDORED / "skills" / "vend-open")
+
+    proc = with_base(leftover)
+    check.expect(
+        proc.returncode == 1 and "UnrosteredSkill: .agents/skills/vend-open: no roster row" in proc.stdout,
+        f"copy of a dropped vendored skill\n{proc.stdout}",
+    )
+
+
+def fixture_vendored_policy(check: Check) -> None:
+    def no_policy(root: Path) -> None:
+        (root / ".agents" / "skills" / "vend-closed" / "agents" / "openai.yaml").unlink()
+
+    proc = with_base(no_policy)
+    check.expect(
+        proc.returncode == 1
+        and "OpenAiPolicyMismatch: .agents/skills/vend-closed/agents/openai.yaml: explicit skill needs the canonical policy"
+        in proc.stdout,
+        f"explicit vendored skill without policy\n{proc.stdout}",
+    )
+
+    def open_policy(root: Path) -> None:
+        policy(root, "vend-open")
+
+    proc = with_base(open_policy)
+    check.expect(
+        proc.returncode == 1
+        and "OpenAiPolicyMismatch: .agents/skills/vend-open/agents/openai.yaml: open skill has openai.yaml"
+        in proc.stdout,
+        f"open vendored skill with policy\n{proc.stdout}",
+    )
+
+
+def fixture_vendored_agent(check: Check) -> None:
+    def changed(root: Path) -> None:
+        path = root / ".agents" / "agents" / "vend-agent.md"
+        path.write_text(path.read_text(encoding="utf-8").replace("opus", "sonnet"), encoding="utf-8")
+
+    proc = with_base(changed)
+    check.expect(
+        proc.returncode == 1
+        and proc.stdout
+        == "MirrorMismatch: .agents/agents/vend-agent.md: differs from the vendored agent; run agents-skills.py sync\n",
+        f"changed vendored agent\n{proc.stdout}",
+    )
+
+    def gone(root: Path) -> None:
+        (root / ".agents" / "agents" / "vend-agent.md").unlink()
+
+    proc = with_base(gone)
+    check.expect(
+        proc.returncode == 1 and "MirrorMismatch: .agents/agents/vend-agent.md:" in proc.stdout,
+        f"missing vendored agent\n{proc.stdout}",
+    )
+
+
+def fixture_vendored_clash(check: Check) -> None:
+    def mutate(root: Path) -> None:
+        _append_row(root, roster_line("vend-open", "rewrite", "none", "explicit", "kept"))
+
+    proc = with_base(mutate)
+    check.expect(
+        proc.returncode == 1
+        and "VendoredClash: .agents/scripts/agents-roster.tsv: vend-open is a vendored pstack skill" in proc.stdout,
+        f"roster row names a vendored skill\n{proc.stdout}",
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        build_base(root)
+        mutate(root)
+        before = snapshot(root)
+        synced = run(root, "sync")
+        check.expect(
+            synced.returncode != 0 and "VendoredClash:" in synced.stdout and snapshot(root) == before,
+            f"sync with a clash\n{synced.stdout}",
+        )
+
+
+def fixture_vendored_sync(check: Check) -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        build_base(root)
+        skill = root / ".agents" / "skills" / "vend-closed"
+        (skill / "SKILL.md").write_text("hand edit\n", encoding="utf-8")
+        (skill / "scripts" / "run.sh").chmod(0o644)
+        (skill / "agents" / "openai.yaml").unlink()
+        (root / ".agents" / "agents" / "vend-agent.md").write_text("hand edit\n", encoding="utf-8")
+        shutil.rmtree(root / ".agents" / "skills" / "vend-open")
+        synced = run(root, "sync")
+        check.expect(synced.returncode == 0, f"sync of vendored copies\n{synced.stdout}{synced.stderr}")
+        proc = run(root, "check")
+        check.expect(proc.returncode == 0 and proc.stdout == "", f"check after the sync\n{proc.stdout}")
+        source = root / VENDORED / "skills" / "vend-closed"
+        check.expect((skill / "SKILL.md").read_bytes() == (source / "SKILL.md").read_bytes(), "vendored bytes")
+        check.expect(bool((skill / "scripts" / "run.sh").stat().st_mode & 0o100), "vendored exec bit")
+        check.expect((skill / "agents" / "openai.yaml").read_text(encoding="utf-8") == CANONICAL_POLICY, "policy")
+        check.expect(not (root / ".agents" / "skills" / "vend-open" / "agents").exists(), "open skill policy")
+        before = snapshot(root)
+        again = run(root, "sync")
+        check.expect(again.returncode == 0 and snapshot(root) == before, "second vendored sync wrote")
 
 
 def _append_row(root: Path, line: str) -> None:

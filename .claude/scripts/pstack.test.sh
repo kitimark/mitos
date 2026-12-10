@@ -17,7 +17,7 @@ h=$up/harness/pstack/claude-code
 mkdir -p "$h/.claude-plugin" "$h/skills/alpha/scripts" "$h/agents" "$up/pstack"
 printf '{\n  "name": "pstack",\n  "version": "1.0.0",\n  "license": "MIT"\n}\n' > "$h/plugin.json"
 cp "$h/plugin.json" "$h/.claude-plugin/plugin.json"
-printf -- '---\nname: alpha\n---\n\nAlpha.\n' > "$h/skills/alpha/SKILL.md"
+printf -- '---\nname: alpha\ndisable-model-invocation: true\n---\n\nAlpha.\n' > "$h/skills/alpha/SKILL.md"
 printf '#!/usr/bin/env bash\necho alpha\n' > "$h/skills/alpha/scripts/run.sh"
 chmod +x "$h/skills/alpha/scripts/run.sh"
 printf -- '---\nname: helper\n---\n' > "$h/agents/helper.md"
@@ -36,10 +36,21 @@ sed -i 's/"1.0.0"/"1.1.0"/' "$h/plugin.json" "$h/.claude-plugin/plugin.json"
 git -C "$up" add -A
 git -C "$up" commit -qm two
 two=$(git -C "$up" rev-parse HEAD)
+mkdir -p "$h/agents"
+printf -- '---\nname: gamma\n---\n' > "$h/agents/gamma.md"
+git -C "$up" add -A
+git -C "$up" commit -qm three
+three=$(git -C "$up" rev-parse HEAD)
 
 clean=$work/clean
-mkdir -p "$clean/.claude/scripts"
+mkdir -p "$clean/.claude/scripts" "$clean/.agents/scripts" "$clean/.agents/skills/kitimark-mode"
 cp "$here/.claude/scripts/sync-pstack.sh" "$here/.claude/scripts/check-pstack.sh" "$clean/.claude/scripts/"
+cp "$here/.agents/scripts/agents-skills.py" "$clean/.agents/scripts/"
+printf 'name\tclass\tsource\tinvocation\tcursor\tcursor_sha256\tclaude_sha256\nkitimark-mode\trewrite\tnone\tnamed\tkept\t-\t-\n' \
+  > "$clean/.agents/scripts/agents-roster.tsv"
+printf -- '---\nname: kitimark-mode\ndescription: The fixture rules.\n---\n\n%s\n' \
+  'Follow docs/process.md and AGENTS.md. Never add the label spec-approved. The owner merges, and agents never post a merge command.' \
+  > "$clean/.agents/skills/kitimark-mode/SKILL.md"
 git -C "$clean" init -q
 git -C "$clean" add -A
 git -C "$clean" commit -qm base
@@ -65,6 +76,12 @@ grep -qx "commit: $one" "$pin" || fail 'PIN.md does not name the commit'
 grep -qx 'version: 1.0.0' "$pin" || fail 'PIN.md does not name the version'
 [ -x "$v/skills/alpha/scripts/run.sh" ] && [ ! -x "$v/skills/alpha/SKILL.md" ] || fail 'executable bits differ from upstream'
 [ ! -e "$v/README.md" ] && [ ! -e .claude/skills/README.md ] || fail 'the sync copied a file outside the subtree'
+cmp -s "$v/skills/alpha/SKILL.md" .agents/skills/alpha/SKILL.md && [ -x .agents/skills/alpha/scripts/run.sh ] \
+  || fail 'the sync did not copy the vendored skill to .agents'
+[ "$(cat .agents/skills/alpha/agents/openai.yaml)" = $'policy:\n  allow_implicit_invocation: false' ] \
+  || fail 'the explicit vendored skill has no canonical policy'
+cmp -s "$v/agents/helper.md" .agents/agents/helper.md || fail 'the sync did not copy the vendored agent to .agents'
+python3 .agents/scripts/agents-skills.py check > "$work/out" || { cat "$work/out" >&2; fail 'agents-skills.py check fails after the sync'; }
 run 0 '5 files in .claude/skills/pstack equal' "$check"
 git add -A
 git commit -qm 'pin one'
@@ -131,12 +148,23 @@ EVENT_NAME=pull_request HEAD_SHA=$(git rev-parse HEAD) run 2 'invalid base' "$ch
 
 reset
 run 0 "M $v/skills/alpha/SKILL.md" "$sync" "$two"
-grep -Fq "D $v/agents/helper.md" "$work/out" || fail 'the sync did not list the deleted agent'
-grep -Fq "?? $v/skills/beta/SKILL.md" "$work/out" || fail 'the sync did not list the new skill'
+for line in "D $v/agents/helper.md" "?? $v/skills/beta/SKILL.md" "M .agents/skills/alpha/SKILL.md" \
+  "D .agents/agents/helper.md" "?? .agents/skills/beta/SKILL.md"; do
+  grep -Fq -- "$line" "$work/out" || { cat "$work/out" >&2; fail "the sync did not list $line"; }
+done
+[ ! -e .agents/skills/beta/agents/openai.yaml ] || fail 'the open vendored skill got a policy'
 grep -qx 'version: 1.1.0' "$pin" || fail 'PIN.md kept the old version'
 run 0 "5 files in .claude/skills/pstack equal harness/pstack/claude-code at $two" "$check"
 reset
-run 0 "$two" "$sync"
+run 0 "$three" "$sync"
+reset
+printf 'beta\tmirror\tclaude\texplicit\tvendored\t-\t-\n' >> .agents/scripts/agents-roster.tsv
+run 1 'upstream adds skill beta, which a mitos skill already names' "$sync" "$two"
+git diff --quiet -- "$v" || fail 'a refused sync changed the vendored folder'
+reset
+printf 'mitos agent\n' > .agents/agents/gamma.md
+run 1 'upstream adds agent gamma.md' "$sync" "$three"
+git diff --quiet -- "$v" || fail 'a refused sync changed the vendored folder'
 
 cd "$up"
 ln -s SKILL.md "$h/skills/alpha/link.md"

@@ -2,8 +2,11 @@
 # sync-pstack.sh [<commit>]
 #
 # Replaces .claude/skills/pstack with upstream's harness/pstack/claude-code at <commit>, a full
-# 40-character id (default: the tip of upstream main), rewrites .claude/skills/pstack/PIN.md, and
-# prints the files that changed.
+# 40-character id (default: the tip of upstream main), and rewrites .claude/skills/pstack/PIN.md.
+# Then it refreshes the copies under .agents: it deletes .agents/skills/<name> and
+# .agents/agents/<name> for each skill and agent that upstream dropped, and runs
+# `agents-skills.py sync`, which copies each vendored skill and agent there. It prints the files
+# that changed.
 # It copies upstream's bytes and executable bits as they are. It never merges or edits a vendored
 # file: a change that mitos needs goes in a mitos-owned skill or agent instead.
 set -euo pipefail
@@ -38,9 +41,22 @@ version=$(git -C "$work/upstream" cat-file blob "$tree:plugin.json" | sed -n 's/
 
 mkdir "$work/new"
 git -C "$work/upstream" archive --format=tar "$tree" | tar -x -C "$work/new"
+names() { [ -d "$1" ] && find "$1" -mindepth 1 -maxdepth 1 "${@:2}" -printf '%f\n' | sort; true; }
+names "$dest/skills" -type d > "$work/old-skills"
+names "$dest/agents" -type f -name '*.md' > "$work/old-agents"
+names "$work/new/skills" -type d > "$work/new-skills"
+names "$work/new/agents" -type f -name '*.md' > "$work/new-agents"
+tail -n +2 .agents/scripts/agents-roster.tsv | cut -f1 | sort > "$work/mitos-skills"
+clash=$(comm -12 "$work/new-skills" "$work/mitos-skills" | head -n 1)
+[ -z "$clash" ] || die "upstream adds skill $clash, which a mitos skill already names; rename the mitos skill first"
+for agent in $(comm -13 "$work/old-agents" "$work/new-agents"); do
+  [ ! -e ".agents/agents/$agent" ] || die "upstream adds agent $agent, which .agents/agents already holds; rename the mitos agent first"
+done
 rm -rf "$dest"
 mkdir -p "$dest"
 cp -a "$work/new/." "$dest/"
+for skill in $(comm -23 "$work/old-skills" "$work/new-skills"); do rm -rf ".agents/skills/$skill"; done
+for agent in $(comm -23 "$work/old-agents" "$work/new-agents"); do rm -f ".agents/agents/$agent"; done
 cat > "$pin" <<PIN
 # pstack pin
 
@@ -55,5 +71,6 @@ version: $version
 copy: $source_path $tree $dest
 PIN
 
+python3 .agents/scripts/agents-skills.py sync || die 'agents-skills.py sync failed; fix the faults above, then rerun'
 printf 'sync-pstack: %s at %s (pstack %s)\n' "$source_path" "$commit" "$version"
-git status --short --untracked-files=all -- "$dest"
+git status --short --untracked-files=all -- "$dest" .agents

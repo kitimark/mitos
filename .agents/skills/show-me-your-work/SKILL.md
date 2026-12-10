@@ -6,6 +6,8 @@ disable-model-invocation: true
 
 # Show me your work
 
+In Claude Code, read [the Claude Code adapter](../../docs/harness/claude-code.md) once per session before you follow this skill. It maps the Cursor names in pstack skills to Claude Code.
+
 Keep one canonical log.
 
 ## The format
@@ -35,7 +37,7 @@ ts	phase	decision	why	evidence	result
 
 Write each entry the way you'd tell a teammate what you did. Plain words, concrete actions, no AI speak or abstract jargon (the **unslop** skill applies to log text too).
 
-Use the helper `scripts/log.sh <logfile> <phase> <decision> <why> <evidence> <result>`. Pass `decision` as literal text, not built by command substitution, so the transcript holds exactly what the audit below searches for. The transcript stores the command as JSON, which escapes quotes and backslashes, so keep them out of the `decision` the audit searches for. The helper stamps `ts`, writes the header on first use, strips stray tabs/newlines, and prefixes any cell starting with `=`, `+`, `-`, or `@` with a single quote. A bare `printf` appending a row works too, but mind those same bytes if cells come from generated or user-supplied text. Name the log file literally in that `printf`, not through a variable such as `$log`, because the transcript stores the variable and not the file name, and the audit looks for the name.
+Use the helper `scripts/log.sh <logfile> <phase> <decision> <why> <evidence> <result>`. It stamps `ts`, writes the header on first use, strips stray tabs/newlines, and prefixes any cell starting with `=`, `+`, `-`, or `@` with a single quote. A bare `printf` appending a row works too, but mind those same bytes if cells come from generated or user-supplied text.
 
 Log decision points and checkpoints, not every action: a fork chosen, a unit completed with its verification result, a pivot or revert with its trigger, a blocker surfaced, a gate fixed. For loop runs, one row per iteration. Skip the trivial and self-evident.
 
@@ -54,7 +56,7 @@ Commit it only when the work is ambitious enough that a reviewer needs the trail
 
 ## Audit the log against the transcript
 
-At the end of the run, before handing back, check the log told the truth. Read this run's transcript: the `<session>.jsonl`, or for a subagent run the `<session>/subagents/<child>.jsonl`, in `${CLAUDE_CONFIG_DIR:-~/.claude}/projects/<slug>/` whose logging command passed the `decision` text of this run's `start` row, or of its first row if this run created the log. First keep only the candidate transcripts whose `cwd` field is this working directory, and only then search those files for the decision text, for example with `grep -lF`. In them, match a line that holds that text together with either `log.sh` or the log file's name (`grep -F` the text, then keep the lines that also hold one of them), not any line with the text, because another run's transcript holds it once that run reads the log. Search for the text as you passed it, not the whole row or the logged cell: `log.sh` adds the `ts` itself and may prefix a cell with a quote. If no file or more than one matches, report the audit as inconclusive and say why, rather than guessing. If the `cwd` of a candidate cannot be established, report the audit as inconclusive. Not just the newest file, because another session may have started since. `<slug>` is the workspace path with every character other than a letter or digit changed to `-`; confirm the folder exists with `ls`. Don't glob across `~/.claude/projects/*/`. That reads unrelated private chats. A subagent run with worktree isolation has its own working directory, but its transcript is stored under the parent session's folder as `<session>/subagents/<child>.jsonl`, with `cwd` set to the worktree. The parent passes its session folder to such a subagent, and the subagent audits within that folder, matching `cwd` against its own working directory. Walk this run's rows against what actually happened. Each stretch of them begins at one of this run's `start` rows, or at the first row if this run created the log, and ends at the next `start` row of another run:
+At the end of the run, before handing back, check the log told the truth. Read this run's transcript under the active workspace's `agent-transcripts/` directory (the system prompt names the path). Don't glob across `~/.cursor/projects/*/`. That reads unrelated private chats. Walk this run's rows against what actually happened. Each stretch of them begins at one of this run's `start` rows, or at the first row if this run created the log, and ends at the next `start` row of another run:
 
 - Check that every row maps to a real decision or action.
 - Check that each row's evidence resolves and shows what the row claims.
@@ -64,7 +66,7 @@ Correct the log, not the story. The audit never edits or removes a row, even an 
 
 ## Cross-model review of the trail
 
-Before handing back, spawn a subagent with your host's tool (Codex `spawn_agent`, Antigravity `invoke_subagent`, Cursor `Task`, Claude Code `Agent`); if none, run the steps one at a time. The reviewer is a different pass from the one that did the work. Self-review is not a substitute. The subagent reads the audit trail and the run's transcript, then flags what the user should pay attention to. Not a redo of the work, a scan for what's suboptimal or risky. Inherit the parent model, or the host's default. A subagent that cannot spawn, as the **kitimark-mode** skill's Roles describe, says in its hand-back that this review is still owed, and its parent spawns it.
+Before handing back, spawn a subagent on another vendor's model than the one that did the work. Self-review is not a substitute. The subagent reads the audit trail and the run's transcript, then flags what the user should pay attention to. Not a redo of the work, a scan for what's suboptimal or risky. Pick each subagent's reasoning level for the job, per the Subagents section of the **poteto-mode** skill.
 
 - Decisions logged with weak or absent evidence.
 - Verification steps skipped or claimed without proof in the transcript.
