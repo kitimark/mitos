@@ -358,11 +358,16 @@ def checkRecord (c : Accept.Config) : IO (Except String Accept.Inputs) := do
   let some model := (Json.parse text >>= fun j => j.getObjValAs? String "model").toOption
     | return .error s!"{c.plugin}: the record names no model"
   let c := { c with model }
-  let (log, r) ← IO.FS.withIsolatedStreams
-    (Accept.provenance c (c.workspace / "Plugins" / s!"{c.plugin}.lean")).run
+  let pluginFile := c.workspace / "Plugins" / s!"{c.plugin}.lean"
+  let (log, r) ← IO.FS.withIsolatedStreams (Accept.provenance c pluginFile).run
   match r with
   | .error _ => return .error s!"{c.plugin}: gate 0 refused it: {oneLine (trim log)}"
   | .ok i =>
+    -- A record is only hashes of public inputs, so it does not show that gate 1 passed, and the
+    -- build below runs whatever a `#eval` or an `initialize` in the plugin says.
+    let (log, r) ← IO.FS.withIsolatedStreams (Accept.lint c pluginFile i).run
+    if let .error _ := r then
+      return .error s!"{c.plugin}: gate 1 refused it: {oneLine (trim log)}"
     let chal := Accept.challenge c.plugin i.models.model
     let adequacy := Accept.adequacyChallenge i.models
     let mut off : List String := []

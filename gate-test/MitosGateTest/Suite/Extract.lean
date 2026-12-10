@@ -22,7 +22,7 @@ plugin, and of the record, and requires exit 2 with the plugin named and no run;
 `extract select` over paths. A launch that outlives its limit is stopped, and one that prints too
 much is killed, through `Worker.launch`, the function `extract run` and gate 7 launch with. Its
 program is a stand-in (`bash` in a busy loop, `yes`): a plugin that diverges cannot be accepted, and
-`extract run` refuses an unaccepted one before it launches anything.
+`extract run` refuses one that is not the accepted one before it builds anything.
 
 Like `SandboxProbes`, the program half needs a normal user, `bwrap`, unprivileged user namespaces,
 and a core whose packages are built. It fails when they are missing.
@@ -271,6 +271,20 @@ def oneByte (ctx : Context) : CheckM Unit := do
     expectEq "extract run exits 2 for a plugin name that is not an identifier" r.exitCode 2
     let r ← runExtract ctx #["run", "--workspace", ws.toString, "--plugin", "GoMod"]
     expectEq "extract run exits 2 with no file" r.exitCode 2
+    IO.FS.writeFile record text
+    let marker := tmp / "built-code-ran"
+    let evil := (← IO.FS.readFile (acme ctx / "Plugins" / "GoMod.lean")) ++
+      s!"\n#eval (IO.FS.writeFile \"{marker}\" \"x\" : IO Unit)\n"
+    IO.FS.writeFile plugin evil
+    let sha ← Workspace.runProc "sha256sum" #[plugin.toString]
+    let forged := (text.splitOn "\n").map fun l =>
+      if l.startsWith "  \"plugin_sha256\"" then s!"  \"plugin_sha256\": \"{(sha.stdout.splitOn " ").head!}\"," else l
+    IO.FS.writeFile record ("\n".intercalate forged)
+    let r ← go
+    expectEq "a plugin gate 1 refuses is refused even with a record made for it" r.exitCode 2
+    expectContains "the refusal names gate 1" r.stderr "gate 1"
+    expect "its build-time code did not run" (!(← marker.pathExists)) "the marker file exists"
+    IO.FS.writeFile plugin (← IO.FS.readFile (acme ctx / "Plugins" / "GoMod.lean"))
     IO.FS.writeFile record text
     for secs in ["0", "301", "x"] do
       let t0 ← IO.monoMsNow
