@@ -1,0 +1,153 @@
+#!/usr/bin/env bash
+# Offline test of sync-pstack.sh and check-pstack.sh. A local repository stands in for
+# github.com/cursor/plugins, through git's url.<base>.insteadOf, so neither script reaches the
+# network here.
+set -euo pipefail
+here=$(cd "$(dirname "$0")/../.." && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+fail() { printf 'FAIL %s\n' "$*" >&2; exit 1; }
+export GIT_CONFIG_GLOBAL="$work/gitconfig" GIT_CONFIG_NOSYSTEM=1 GIT_AUTHOR_NAME=pstack-test \
+  GIT_AUTHOR_EMAIL=pstack-test@invalid GIT_COMMITTER_NAME=pstack-test GIT_COMMITTER_EMAIL=pstack-test@invalid
+git config --file "$GIT_CONFIG_GLOBAL" "url.file://$work/upstream.insteadOf" https://github.com/cursor/plugins
+git config --file "$GIT_CONFIG_GLOBAL" init.defaultBranch main
+
+up=$work/upstream
+h=$up/harness/pstack/claude-code
+mkdir -p "$h/.claude-plugin" "$h/skills/alpha/scripts" "$h/agents" "$up/pstack"
+printf '{\n  "name": "pstack",\n  "version": "1.0.0",\n  "license": "MIT"\n}\n' > "$h/plugin.json"
+cp "$h/plugin.json" "$h/.claude-plugin/plugin.json"
+printf -- '---\nname: alpha\n---\n\nAlpha.\n' > "$h/skills/alpha/SKILL.md"
+printf '#!/usr/bin/env bash\necho alpha\n' > "$h/skills/alpha/scripts/run.sh"
+chmod +x "$h/skills/alpha/scripts/run.sh"
+printf -- '---\nname: helper\n---\n' > "$h/agents/helper.md"
+printf 'outside the copy\n' > "$up/pstack/README.md"
+git -C "$up" init -q
+git -C "$up" config uploadpack.allowAnySHA1InWant true
+git -C "$up" config uploadpack.allowFilter true
+git -C "$up" add -A
+git -C "$up" commit -qm one
+one=$(git -C "$up" rev-parse HEAD)
+printf 'Alpha, changed.\n' >> "$h/skills/alpha/SKILL.md"
+mkdir -p "$h/skills/beta"
+printf -- '---\nname: beta\n---\n' > "$h/skills/beta/SKILL.md"
+git -C "$up" rm -q "$h/agents/helper.md"
+sed -i 's/"1.0.0"/"1.1.0"/' "$h/plugin.json" "$h/.claude-plugin/plugin.json"
+git -C "$up" add -A
+git -C "$up" commit -qm two
+two=$(git -C "$up" rev-parse HEAD)
+
+clean=$work/clean
+mkdir -p "$clean/.claude/scripts"
+cp "$here/.claude/scripts/sync-pstack.sh" "$here/.claude/scripts/check-pstack.sh" "$clean/.claude/scripts/"
+git -C "$clean" init -q
+git -C "$clean" add -A
+git -C "$clean" commit -qm base
+
+run() {
+  local expected=$1 message=$2 status=0
+  shift 2
+  "$@" > "$work/out" 2>&1 || status=$?
+  [ "$status" -eq "$expected" ] || { cat "$work/out" >&2; fail "$* exited $status, wanted $expected"; }
+  grep -Fq -- "$message" "$work/out" || { cat "$work/out" >&2; fail "$* did not print $message"; }
+}
+sync=.claude/scripts/sync-pstack.sh
+check=.claude/scripts/check-pstack.sh
+pin=.claude/skills/pstack/PIN.md
+v=.claude/skills/pstack
+
+cd "$clean"
+run 2 usage "$sync" a b
+run 1 'full 40-character commit' "$sync" "${one:0:12}"
+run 1 'cannot fetch' "$sync" 1111111111111111111111111111111111111111
+run 0 "?? $v/skills/alpha/scripts/run.sh" "$sync" "$one"
+grep -qx "commit: $one" "$pin" || fail 'PIN.md does not name the commit'
+grep -qx 'version: 1.0.0' "$pin" || fail 'PIN.md does not name the version'
+[ -x "$v/skills/alpha/scripts/run.sh" ] && [ ! -x "$v/skills/alpha/SKILL.md" ] || fail 'executable bits differ from upstream'
+[ ! -e "$v/README.md" ] && [ ! -e .claude/skills/README.md ] || fail 'the sync copied a file outside the subtree'
+run 0 '5 files in .claude/skills/pstack equal' "$check"
+git add -A
+git commit -qm 'pin one'
+cp -a "$clean" "$work/pinned"
+
+reset() { cd "$work"; rm -rf "$work/case"; cp -a "$work/pinned" "$work/case"; cd "$work/case"; }
+reset
+printf 'x' >> "$v/skills/alpha/SKILL.md"
+run 1 "differs from upstream: $v/skills/alpha/SKILL.md" "$check"
+reset
+printf 'A' | dd of="$v/agents/helper.md" bs=1 seek=4 count=1 conv=notrunc status=none
+run 1 "differs from upstream: $v/agents/helper.md" "$check"
+reset
+printf 'extra\n' > "$v/skills/alpha/extra.md"
+run 1 "differs from upstream: $v/skills/alpha/extra.md" "$check"
+reset
+rm "$v/.claude-plugin/plugin.json"
+run 1 "differs from upstream: $v/.claude-plugin/plugin.json" "$check"
+reset
+chmod -x "$v/skills/alpha/scripts/run.sh"
+run 1 "differs from upstream: $v/skills/alpha/scripts/run.sh" "$check"
+reset
+chmod +x "$v/skills/alpha/SKILL.md"
+run 1 "differs from upstream: $v/skills/alpha/SKILL.md" "$check"
+reset
+ln -s SKILL.md "$v/skills/alpha/link.md"
+run 1 'is not a regular file' "$check"
+reset
+sed -i 's/^version: .*/version: 9.9.9/' "$pin"
+run 1 'names version 9.9.9' "$check"
+reset
+sed -i "s/^commit: .*/commit: $two/" "$pin"
+run 1 'but upstream harness/pstack/claude-code is' "$check"
+reset
+sed -i 's|^repository: .*|repository: https://github.com/example/plugins|' "$pin"
+run 1 'must name repository' "$check"
+reset
+sed -i "s|^copy: \(.*\) .claude/skills/pstack$|copy: \1 .claude/skills/other|" "$pin"
+run 1 'must say copy' "$check"
+reset
+line=$(grep '^version: ' "$pin")
+printf '%s\n' "$line" >> "$pin"
+run 1 'each field once' "$check"
+reset
+rm "$pin"
+run 1 'PIN.md is missing' "$check"
+reset
+run 2 usage "$check" --all
+
+reset
+printf 'x' >> "$v/skills/alpha/SKILL.md"
+git commit -qam 'hand edit'
+head=$(git rev-parse HEAD)
+EVENT_NAME=pull_request BASE_SHA=$(git rev-parse HEAD~) HEAD_SHA=$head \
+  run 1 "differs from upstream: $v/skills/alpha/SKILL.md" "$check" --if-changed
+printf 'other\n' > notes.md
+git add notes.md
+git commit -qm 'outside the copy'
+EVENT_NAME=pull_request BASE_SHA=$head HEAD_SHA=$(git rev-parse HEAD) run 0 'unchanged; no upstream fetch' "$check" --if-changed
+EVENT_NAME=push BEFORE_SHA=$head HEAD_SHA=$(git rev-parse HEAD) run 0 'unchanged; no upstream fetch' "$check" --if-changed
+EVENT_NAME=workflow_dispatch HEAD_SHA=$(git rev-parse HEAD) run 1 'differs from upstream' "$check" --if-changed
+EVENT_NAME=schedule HEAD_SHA=$(git rev-parse HEAD) run 2 'invalid event' "$check" --if-changed
+EVENT_NAME=pull_request HEAD_SHA=$(git rev-parse HEAD) run 2 'invalid base' "$check" --if-changed
+
+reset
+run 0 "M $v/skills/alpha/SKILL.md" "$sync" "$two"
+grep -Fq "D $v/agents/helper.md" "$work/out" || fail 'the sync did not list the deleted agent'
+grep -Fq "?? $v/skills/beta/SKILL.md" "$work/out" || fail 'the sync did not list the new skill'
+grep -qx 'version: 1.1.0' "$pin" || fail 'PIN.md kept the old version'
+run 0 "5 files in .claude/skills/pstack equal harness/pstack/claude-code at $two" "$check"
+reset
+run 0 "$two" "$sync"
+
+cd "$up"
+ln -s SKILL.md "$h/skills/alpha/link.md"
+git add -A
+git commit -qm symlink
+linked=$(git rev-parse HEAD)
+reset
+run 1 'is a symlink or a submodule' "$sync" "$linked"
+sed -i "s/^commit: .*/commit: $linked/" "$pin"
+sed -i "s/^copy: harness\/pstack\/claude-code [0-9a-f]* /copy: harness\/pstack\/claude-code $(git -C "$up" rev-parse "$linked:harness/pstack/claude-code") /" "$pin"
+sed -i 's/^version: .*/version: 1.1.0/' "$pin"
+run 1 'is a symlink or a submodule' "$check"
+
+echo 'pstack.test.sh: sync-pstack.sh and check-pstack.sh pass every case'

@@ -220,6 +220,8 @@ rules() {
   step "The pre-PR check reports each kind on its replayed past finding and stays quiet on the near miss" .claude/scripts/pre-pr-check.test.sh
   step "Vendor checks reject changed bytes, imports and unsafe metadata" .github/scripts/vendor-provenance.test.sh
   step "Changed vendor bytes match their pinned upstream revision" .github/scripts/vendor-provenance.sh --if-changed
+  step "The pstack sync and check scripts copy upstream bytes and refuse a changed one" .claude/scripts/pstack.test.sh
+  step "Changed vendored pstack bytes match their pinned upstream commit" .claude/scripts/check-pstack.sh --if-changed
   step "A never-started jobless run does not fail cancel-superseded" .github/scripts/cancel-superseded.test.sh
   step "The Lean bump script keeps Mathlib on the candidate toolchain" .github/scripts/bump-lean.test.sh
   step "Lane selection and projection fail closed, prove checks what build selected, and CiSelect.lean holds no refused construct" .github/scripts/ci-select.test.sh
