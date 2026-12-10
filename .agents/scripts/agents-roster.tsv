@@ -11,7 +11,7 @@ mitos-interrogate	mirror	claude	explicit	vendored	-	-
 mitos-ketchup	mirror	claude	explicit	vendored	-	-
 mitos-maintain-verification-skill	mirror	claude	explicit	vendored	-	-
 mitos-no-comments	mirror	claude	explicit	vendored	-	-
-mitos-poteto-mode	rewrite	none	explicit	kept	-	82298d9ff4a56428b77dddf56c9ed9dcb19d98b87f144cc95e058fedeedc721c
+mitos-poteto-mode	rewrite	none	explicit	kept	-	aeaff21ab626daf8146a3cdc3eb6e8ce40d100333c30c86564cde771adc9f165
 mitos-pstack	mirror	claude	explicit	vendored	-	-
 mitos-reflect	mirror	claude	explicit	vendored	-	-
 mitos-show-me-your-work	mirror	claude	explicit	vendored	-	-

@@ -81,6 +81,15 @@ MERGE_RULE_FILES = (
     ".agents/skills/mitos-poteto-mode/playbooks/orchestrate.md",
 )
 
+MERGE_OVERRIDE = ".agents/skills/mitos-poteto-mode/SKILL.md"
+MERGE_PLAYBOOKS = (
+    "shipping.md",
+    "autopilot-full.md",
+    "autopilot-stack.md",
+    "babysit.md",
+    "pause-safely.md",
+)
+
 MITOS_AGENT_PREFIX = "mitos-"
 
 FORBIDDEN_PATHS = (
@@ -1320,6 +1329,28 @@ def _merge_rules(root: Path) -> list[Fault]:
                     FaultKind.MergeRuleMissing,
                     rel,
                     "file must defer merge to docs/process.md",
+                )
+            )
+        if rel == MERGE_OVERRIDE:
+            faults.extend(_merge_override(root, rel, text))
+    return faults
+
+
+def _merge_override(root: Path, rel: str, text: str) -> list[Fault]:
+    merge_lines = [
+        line for line in text.splitlines() if "docs/process.md" in line and "never post a merge command" in line
+    ]
+    skill = root.joinpath(*PSTACK, "skills", "poteto-mode")
+    faults: list[Fault] = []
+    for name in MERGE_PLAYBOOKS:
+        if not any(name in line for line in merge_lines):
+            faults.append(Fault(FaultKind.MergeRuleMissing, rel, f"the merge sentence must name {name}"))
+        if skill.is_dir() and not (skill / "playbooks" / name).is_file():
+            faults.append(
+                Fault(
+                    FaultKind.MergeRuleMissing,
+                    _display_rel(root, skill / "playbooks" / name),
+                    "vendored playbook is missing; review MERGE_PLAYBOOKS",
                 )
             )
     return faults

@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 Read the **mitos-pstack** skill. Then read the pstack **poteto-mode** skill, `.agents/skills/poteto-mode/SKILL.md`, and follow it with the changes below. Its playbooks are `playbooks/<title>.md` next to that file, except Orchestrate, which is `playbooks/orchestrate.md` next to this one. **Forge** is `references/forge.md` next to this file.
 
-docs/process.md wins where a poteto-mode playbook says to merge or to skip a check. Never enable auto-merge, and never post a merge command.
+docs/process.md wins where a poteto-mode playbook says to merge or to skip a check. The Playbooks section below changes each playbook that merges, gates a merge, or stops a run that may have armed auto-merge: `shipping.md`, `autopilot-full.md`, `autopilot-stack.md`, `babysit.md` and `pause-safely.md`. Never enable auto-merge, and never post a merge command.
 
 ## Non-negotiables
 
