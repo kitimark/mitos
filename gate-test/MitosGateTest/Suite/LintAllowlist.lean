@@ -717,7 +717,7 @@ def run (ctx : Context) : CheckM Unit := do
   let cs ← cases ctx.root
   let models := (← Accept.modelFiles (ctx.root / "examples" / "acme")).filter (Accept.isModule ·.1)
   let judged := cs.toArray.map (·.src) ++ ruleCases.toArray.map (·.2.1) ++ #["import Std\n"]
-  let lc ← Lint.Context.new ctx.root ((← Accept.coreFiles ctx.root) ++ models) judged
+  let lc ← ctx.importing (Lint.Context.new ctx.root ((← Accept.coreFiles ctx.root) ++ models) judged)
   let env ← match ← lc.envFor #[`Init, `Std] with
     | .ok env => pure env
     | .error e => throw <| IO.userError s!"cannot load Init and Std: {e}"
@@ -741,11 +741,11 @@ def run (ctx : Context) : CheckM Unit := do
     (if nScoped == 0 then "Parser.parserExtension has no scoped token in Init and Std"
       else s!"{", ".intercalate badTokens.toList} start a literal or a comment ({nScoped} scoped tokens)")
   for (mods, witness) in libraryPairs do
-    let de ← derivedEnv lc mods
+    let de ← ctx.importing (derivedEnv lc mods)
     expect s!"library state: the parser state and namespaces gate 1 builds for {mods} equal a fresh exported import's"
       de.isEmpty ("; ".intercalate de)
     if let some w := witness then
-      let priv := (parseState (← lc.freshEnv mods .private)).1
+      let priv := (parseState (← ctx.importing (lc.freshEnv mods .private))).1
       let gate ← match ← lc.envFor mods with
         | .ok d => pure (parseState d).1
         | .error e => pure [s!"<envFor: {e}>"]

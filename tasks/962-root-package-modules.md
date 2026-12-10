@@ -1652,6 +1652,19 @@ counts unchanged and A-D3's diff limited to header lines.
   logs no warning; `lake exe mitos-gate imports`: 0 violations; `lake test -- --jobs 1 --suite
   LockCases --suite Audits --suite Reachability`: 3 suites, 0 failed (LockCases 7, Audits 35,
   Reachability 32).
+- CI's `lean-tests-0` at 9eaa360 failed `LintAllowlist`: `cannot load Init and Std:
+  enableInitializersExecution must be run before calling importModules (loadExts := true)`. With
+  B's `Audits` in the registry, CI's `--jobs 4` puts `LintAllowlist`, `LintRatchet`, `LockCases`
+  and `LockHeader` in one batch, and the suites of a batch run at once in the driver's process.
+  Lean's `importModules` clears that flag when it ends (`Lean.withImporting`), so `LockCases`'
+  `importRoot` cleared it between `LintAllowlist`'s `enableInitializersExecution` and its import.
+  Before B, `LintAllowlist` and `LockCases` fell in different batches. The suite `Context` now
+  holds a mutex, which the driver sets, and `Context.importing` runs an import under it:
+  `LockCases`' `findings`, `Audits`' discovery and `LintAllowlist`'s `Lint.Context.new` and fresh
+  imports, the only suites that import in the driver's process. `lake test -- --jobs 4` on those
+  four suites: with the driver's mutex left out, `LintAllowlist` fails as in CI (two runs of
+  two); with it, 4 suites, 0 failed. A mutex, not an `initialize`, since `Audits`'
+  `noGateInitializer` refuses an initializer in `MitosGateTest`.
 - The kind check reads each fixture's `.olean` alone: `isModuleOf (root : Name) : IO (Option Bool)`
   runs `readModuleData` on `findOLean root`, in place of the design's `isModuleOf (env :
   Environment) (root : Name) : Option Bool` on an `importRoot` environment. It is the same field,

@@ -14,8 +14,9 @@ suite checks that Lean compiled each fixture as the kind its cases are for (`kin
 the cases alone pass on a `Module` compiled without its header.
 
 The cases load each fixture in the driver's process with `Lock.importRoot`, as `lock` loads the
-core, from the `LEAN_PATH` that `lake test` gives the driver. `mitos-test` needs `LockFixtures`, so
-Lake builds a changed fixture before the suite runs.
+core, from the `LEAN_PATH` that `lake test` gives the driver, inside `Context.importing`, so no
+other suite imports at the same time. `mitos-test` needs `LockFixtures`, so Lake builds a changed
+fixture before the suite runs.
 -/
 
 namespace MitosGateTest.Suite.LockCases
@@ -278,13 +279,13 @@ def findings : IO (List String) := do
 
   return (← errs.get).toList
 
-def run (_ : Context) : CheckM Unit := do
+def run (ctx : Context) : CheckM Unit := do
   for (f, p) in ← kindFindings do
     expect s!"everyFixtureHasItsKind: {f.root} has isModule {f.isModule}" p.isNone (p.getD "")
   for (f, p) in ← kindFindings (fixtures.map fun f => { f with isModule := !f.isModule }) do
     expect s!"theOtherKindIsRefused: {f.root} listed with isModule {f.isModule}" p.isSome
       "no kind problem"
-  let fs ← findings
+  let fs ← ctx.importing findings
   expect "lockCasesHold" fs.isEmpty s!"{fs.length} lock case violation(s): {"; ".intercalate fs}"
 
 def suite : Suite := { module := this_module%, run }

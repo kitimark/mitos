@@ -187,7 +187,7 @@ def discover (root : Name) : IO (List Entry) := do
 def run (ctx : Context) : CheckM Unit := do
   let root := ctx.root
   let discovered ← try
-      pure (some (← discoveryRoots.mapM fun r => return (r, ← discover r)))
+      pure (some (← discoveryRoots.mapM fun r => return (r, ← ctx.importing (discover r))))
     catch e => do
       expect "discovery imports Main and MitosGateTest.Main" false (toString e)
       pure none
