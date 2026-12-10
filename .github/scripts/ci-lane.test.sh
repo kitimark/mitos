@@ -62,7 +62,7 @@ glue_pinned=$(cat <<'GLUE'
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-targets=(mitos-gate mitos-test +MitosGate.Land.Fifo.Fixtures)
+targets=(mitos-gate mitos-test +MitosGate.LandCloses.Fixtures)
 gate_test_shards=3
 lean_test_shards=1
 cheat_shards=3

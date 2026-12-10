@@ -1,7 +1,6 @@
 module
 
 public import MitosGate.CheatsFixture
-public import MitosGate.Land.Fifo.Fixtures
 public import MitosGate.LandCloses.Fixtures
 
 /-!

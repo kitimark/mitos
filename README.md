@@ -17,7 +17,7 @@ each open plan row is an issue in its milestone.
 | Phase 0 and Phase 1 | Complete. | `plan/phase-0.md`, `plan/phase-1.md` |
 | Phase 2: chains and the first real extractor | Closing. Every task is merged except P2-011's toolchain bump ([#147](https://github.com/kitimark/mitos/issues/147)): the chain resolver with its proofs, the chain mutants, the go.mod model and plugin, the differential run against `go mod edit -json`, and the nightly scorecard. The nightly has been green since 21 Nov. The milestone stays open for #147, the follow-up issues and the owner's phase review. | `plan/phase-2.md` |
 | Phase 3: agent-written extractors on real repos | In planning. The draft plan and its open decisions are in [#610](https://github.com/kitimark/mitos/issues/610), and the plan PR is [#616](https://github.com/kitimark/mitos/pull/616). The scope is not approved yet. | none yet |
-| Land | A fresh native owner `/land` requests a normal rebase merge after required checks. [Use the Land workflow](tasks/land-command-workflow.md) [Inspect the open Land queue](#inspect-the-open-land-queue) | `plan/land.md` (historical track) |
+| Land | A fresh native owner `/land` requests a normal rebase merge after required checks. [Use the Land workflow](tasks/land-command-workflow.md) | `plan/land.md` (historical track) |
 | Watch: one Lean waiter for GitHub ([#502](https://github.com/kitimark/mitos/issues/502)) | Started. The design is merged (`tasks/502-watch/`), and the first module, P2-013, is in review ([#618](https://github.com/kitimark/mitos/pull/618)). P2-014 to P2-029 follow. | `plan/phase-2.md` |
 | Mathlib adoption | In progress. Mathlib v4.36.0, Batteries and CSLib v4.36.0 are pinned in `core/`. Every Lean file, `gate-test/` included, may import them (`lake exe mitos-gate imports --policy`), and `mitos-gate` links them. Open: the first spec statement on a Mathlib definition ([#394](https://github.com/kitimark/mitos/issues/394)) and more Mathlib in the spec and proofs ([#595](https://github.com/kitimark/mitos/issues/595)). | Gate architecture milestone |
 
@@ -33,23 +33,6 @@ each open plan row is an issue in its milestone.
 | `reports/`, `research_notes/` | the research behind the design |
 
 Quick start: see `docs/process.md`, section 5, Local setup.
-
-## Inspect the open Land queue
-
-From a trusted checkout of Mitos, with the pinned Lean toolchain, Python 3, jq, GNU timeout, and a GitHub CLI that supports `gh api --paginate --slurp`, run the following commands.
-
-```sh
-lake build mitos-gate
-.claude/scripts/land.sh queue --limit 5
-```
-
-Omit `--limit 5` for the full queue. This read-only preview orders open PRs by the GitHub ID of their first qualifying owner comment whose body is `/land`, ignoring spaces, tabs and line breaks around it. A second `/land` on the same head keeps the place. A later `/hold` withdraws it, and a fresh `/land` re-enters behind peers. Other conversation has no command meaning. The limit applies after the scan. PRs with no visible request are omitted. Merged and closed PRs disappear on the next scan, with their comments and checks retained on GitHub. A failed inventory or a change detected between repeated reads suppresses all ranks.
-
-Only comments created strictly after **2026-12-04 14:00:00 UTC** are eligible. This fixed boundary starts the preview and excludes older requests even on its first run. The view reads the repository owner's account identity, native issue comments, source-branch activity and relevant PR events. The last observed source-branch update must identify the listed head. If one visible head event is timestamped at or after the branch update, it can confirm that update when both records identify a force push to the same commit. The owner command must follow both timestamps. Contradictory or ambiguous head events leave the PR unranked. A deletion or restoration needs a later branch update, and a fresh command must follow any retarget, close/reopen or draft-state transition. Incomplete or ambiguous evidence is surfaced as a wait or manual row.
-
-Ordinary, protected and spec PRs enter the same FIFO with the same native owner command. The owner applies `spec-approved` in GitHub when the required CI gate calls for it. Land uses the result of that gate. A Land rebase needs fresh checks on the candidate and requires no label reapplication. The preview shows the observed PR head and required gate result. A pending check retains the place. A confirmed conflict or current CI failure leaves the line.
-
-The preview fetches GitHub data with GETs. It stores no accepted head, and a rank confers no merge authority. Repeated reads cannot recover deleted events or prove which head the owner saw when typing. Equal REST creation and edit times have only second precision. If a hold is deleted or edited into ordinary prose, a still-visible earlier request can reappear. The hosted workflow accepts only newly created owner commands. [Hosted Land](tasks/land-command-workflow.md) · [Offline worker design, retired in #939](tasks/land-owner-command.md) · [Retired numeric and hosted writers](tasks/land-writer-retirement.md)
 
 ## Read the PR-state hook
 
