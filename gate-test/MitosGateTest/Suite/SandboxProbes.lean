@@ -29,6 +29,10 @@ behind `mitos-gate sandbox argv`, on a fixture repository in a scratch directory
 normal user, `bwrap` and unprivileged user namespaces, as the script did, and fails when they are
 missing. The `end to end` accept of #988 stays in `gate/sandbox-test.sh`, because it runs the
 wrapper `gate/author-sandbox.sh`.
+
+The launch checks of part 1 of the script are here too (`Fx.launch`, `rootLaunch`): the front step
+refuses a regular file on descriptors 0 to 2, a closed descriptor 0 or 2, a terminal on descriptor
+0 and a root caller, under their old names.
 -/
 
 namespace MitosGateTest.Suite.SandboxProbes
@@ -216,6 +220,8 @@ structure Ran where
   /-- The run went past its limit and its group was killed. #988's `subprocess.run(timeout=60)`
   raised and failed the script, so a run that timed out satisfies no case. -/
   timedOut : Bool := false
+  /-- Standard output as it came, before `trim`: the launch checks require it to be empty. -/
+  rawOut : String := ""
 
 /-- `ok` holds of a run that finished: a run that timed out fails every case, whatever its code
 (the kill shows as 137, which a case that wants `!= 0` would take for a refusal). -/
@@ -333,7 +339,7 @@ def spawnRun (cmd : String) (args : Array String) (env : Array (String × Option
   let stdout ← IO.ofExcept (← IO.wait out)
   let stderr ← IO.ofExcept (← IO.wait err)
   let note := if timedOut then s!"timed out after {limitMs} ms; its process group was killed\n" else ""
-  return { code, out := trim stdout, err := note ++ stderr, timedOut }
+  return { code, out := trim stdout, err := note ++ stderr, timedOut, rawOut := stdout }
 
 def Fx.execute (fx : Fx) (v : Array String) (caller : Caller := .plain)
     (env : Array (String × Option String) := #[]) (limitMs : Nat := 60000) : IO Ran :=
@@ -871,6 +877,83 @@ def Host.check (needed : List String := tools) : IO (Except String Host) := do
   return .ok { python, trueBin, toolchain := toolchain.toString,
                lean := (toolchain / "bin" / "lean").toString, yama }
 
+/-! ### The launch checks of part 1
+
+Part 1 of `gate/sandbox-test.sh` ran the command of each policy with a regular file on descriptor
+0, 1 or 2, with descriptor 0 or 2 closed and with a terminal on descriptor 0, and once as root. The
+front step refuses each with exit 125. The judges below are the script's, one for one. -/
+
+/-- The arguments after the program in part 1's commands. -/
+def launchTail : List String := ["", "with space", "two\nlines", "--seconds", "5", "*"]
+
+/-- `<policy> regular fd <fd>`: exit 125, and `diagnostic` (standard error, or the file on
+descriptor 2) starts with the line about descriptor `fd`. -/
+def Launch.regular (fd : Nat) (code : UInt32) (diagnostic : String) : Bool :=
+  code == 125 && diagnostic.startsWith s!"sandbox: descriptor {fd} "
+
+/-- `<policy> closed fd <fd>`: exit 125, no output, and the line about descriptor 0 for 0; for 2,
+no line, because it would go to descriptor 2. -/
+def Launch.closed (fd : Nat) (r : Ran) : Bool :=
+  r.code == 125 && r.rawOut.isEmpty &&
+    (if fd == 0 then r.err.startsWith "sandbox: descriptor 0 " else r.err.isEmpty)
+
+/-- `<policy> terminal stdin`: exit 125, no output, and the line about descriptor 0. -/
+def Launch.terminal (r : Ran) : Bool :=
+  r.code == 125 && r.rawOut.isEmpty && r.err.startsWith "sandbox: descriptor 0 "
+
+/-- `root launch refused`: exit 125, and the line says to run it as a normal user. -/
+def Launch.root (r : Ran) : Bool :=
+  r.code == 125 && Workspace.has r.err "normal user"
+
+/-- Part 1's command under each policy: the gate's `accept` for the author, an empty program for
+the worker, each followed by `launchTail`. -/
+def Fx.launchVec (fx : Fx) : Who → IO (Array String)
+  | .author => fx.vec .author (fx.fixtureGate.toString :: "accept" :: launchTail)
+  | .worker => do
+    let program := fx.base / "program"
+    IO.FS.writeFile program ""
+    fx.vec .worker (program.toString :: launchTail)
+
+/-- The twelve launch checks, on the commands with the mutants `pre` applied. -/
+def Fx.launch (fx : Fx) (pre : List Mutant := []) : CheckM Unit := do
+  for who in [Who.author, .worker] do
+    let name := who.name
+    let v ← match ← fx.mutated (← fx.launchVec who) pre with
+      | .ok v => pure v
+      | .error e =>
+        expect s!"{name} launch checks" false e
+        continue
+    for fd in [0, 1, 2] do
+      let file := fx.base / s!"launch-{name}-fd{fd}"
+      IO.FS.writeFile file ""
+      let r ← fx.execute v (.bash s!"exec {fd}<>'{file}'") (limitMs := 15000)
+      let diagnostic ← if fd == 2 then IO.FS.readFile file else pure r.err
+      IO.FS.removeFile file
+      expect s!"{name} regular fd {fd}" (r.holds (Launch.regular fd r.code diagnostic))
+        s!"{r.code}, {repr (cut diagnostic 200)}"
+    for fd in [0, 2] do
+      fx.expectRan s!"{name} closed fd {fd}" v (.bash s!"exec {fd}<&-") (Launch.closed fd)
+        (limitMs := 15000)
+    fx.expectRan s!"{name} terminal stdin" v (.host "terminal0") Launch.terminal (limitMs := 15000)
+
+/-- `root launch refused`: part 1's worker command, run by this process. -/
+def rootLaunchCase : CheckM Unit :=
+  IO.FS.withTempDir fun tmp => do
+    let program := (← IO.FS.realPath tmp) / "program"
+    IO.FS.writeFile program ""
+    let v := Sandbox.argv (Sandbox.worker (← parsePath program.toString)) program.toString
+      launchTail.toArray
+    let r ← spawnRun v[0]! (v.extract 1 v.size) #[] 15000
+    expect "root launch refused" (r.holds (Launch.root r)) (detail r)
+
+/-- The front step refuses a root caller. Part 1 ran this only as root, so a normal user records
+it as skipped. It runs before the host check, which fails a root caller. -/
+def rootLaunch : CheckM Unit := do
+  unless (← effectiveUid) == some 0 do
+    skip "root launch refused" "runs only as root"
+    return
+  rootLaunchCase
+
 /-- The results `act` records, on their own. -/
 private def resultsOf (act : CheckM Unit) : IO (Array CheckResult) := do
   let ((), rs) ← act.run #[]
@@ -902,6 +985,21 @@ def Fx.pins (fx : Fx) : CheckM Unit := do
       (rs.size == 2 && (rs[0]?.map (·.status)) == some .pass && (rs[1]?.map (·.status)) == some .fail &&
         Workspace.has ((rs[1]?.map (·.detail)).getD "") "bad mutant")
       s!"{repr rs}"
+  -- Each launch check fails when the front step does not check descriptors 0 to 2, and the root
+  -- case fails for a caller the front step does not refuse.
+  let unchecked ← resultsOf (fx.launch [.stdFds])
+  expect "pin: every launch check fails without the descriptor check"
+    (unchecked.size == 12 && unchecked.all (·.status == .fail))
+    s!"{(unchecked.filter (·.passed)).map (·.name)} passed of {unchecked.size}"
+  let asUser ← resultsOf rootLaunchCase
+  expect "pin: the root launch case fails for a normal user"
+    (asUser.size == 1 && asUser.all (·.status == .fail)) s!"{repr asUser}"
+  -- The launch checks read standard output as it came: a blank line is output.
+  let blank ← fx.execute (limitMs := 15000)
+    #["/bin/bash", "-c", "echo; echo 'sandbox: descriptor 0 x' >&2; exit 125"]
+  expect "pin: a launch refusal that prints a blank line fails its case"
+    (blank.code == 125 && blank.err.startsWith "sandbox: descriptor 0 " && !Launch.closed 0 blank &&
+      !Launch.terminal blank) s!"{blank.code}, {repr blank.rawOut}, {repr blank.err}"
   -- A tool the host lacks is refused.
   let missing ← Host.check ["/nonexistent/tool"]
   expect "pin: a missing tool is refused"
@@ -910,6 +1008,7 @@ def Fx.pins (fx : Fx) : CheckM Unit := do
      | .ok _ => false) "the host check accepted a tool that does not exist"
 
 def run (ctx : Context) : CheckM Unit := do
+  rootLaunch
   let host ← match ← Host.check with
     | .ok h => pure h
     | .error e =>
@@ -940,6 +1039,7 @@ def run (ctx : Context) : CheckM Unit := do
       hostPy := (fixtures / "host.py").toString,
       applied := ← IO.mkRef [] }
     try
+      fx.launch
       for who in [Who.author, .worker] do
         let r ← fx.execute (← fx.vec who [fx.trueBin])
         if r.timedOut || r.code != 0 then
@@ -960,6 +1060,12 @@ def run (ctx : Context) : CheckM Unit := do
       fx.timeSection
       fx.withListener fun port _ => fx.leanBuilds port
       fx.toolChecks
+      let names := (← get).map (·.name)
+      let missing := ([Who.author, .worker].flatMap fun who =>
+        ["regular fd 0", "regular fd 1", "regular fd 2", "closed fd 0", "closed fd 2",
+          "terminal stdin"].map (s!"{who.name} " ++ ·)).filter (!names.contains ·)
+      expect "every launch check ran"
+        (missing.isEmpty && names.any (·.startsWith "root launch refused")) (toString missing)
       let applied ← fx.applied.get
       let unused := Mutant.all.filter (!applied.contains ·)
       expect "all 24 mutants applied" unused.isEmpty (toString (unused.map (·.name)))
@@ -1004,5 +1110,32 @@ def run (ctx : Context) : CheckM Unit := do
 #guard (capExcuseFor .caps "something else").isNone
 #guard yamaExcuses "blocked 1" "1" && yamaExcuses "blocked 1" "3"
 #guard !yamaExcuses "blocked 1" "0" && !yamaExcuses "blocked 1" "none" && !yamaExcuses "traced" "1"
+
+-- The judges of the launch checks: without any one of their parts, a wrong run passes.
+private def ran (code : UInt32) (out err : String) : Ran :=
+  { code, out := trim out, err, rawOut := out }
+private def line0 := "sandbox: descriptor 0 is not"
+#guard Launch.regular 1 125 "sandbox: descriptor 1 is not a pipe\n"
+#guard !Launch.regular 1 1 "sandbox: descriptor 1 is not a pipe\n"
+#guard !Launch.regular 1 125 "sandbox: descriptor 0 is not a pipe\n"
+#guard !Launch.regular 1 125 "sandbox: descriptor 12 is not a pipe\n"
+#guard !Launch.regular 1 125 "x sandbox: descriptor 1 is not a pipe\n"
+#guard Launch.closed 0 (ran 125 "" line0) && Launch.closed 2 (ran 125 "" "")
+#guard !Launch.closed 0 (ran 1 "" line0) && !Launch.closed 2 (ran 1 "" "")
+#guard !Launch.closed 0 (ran 125 "\n" line0) && !Launch.closed 2 (ran 125 "\n" "")
+#guard !Launch.closed 0 (ran 125 "" "")
+#guard !Launch.closed 0 (ran 125 "" "sandbox: descriptor 2 is not")
+#guard !Launch.closed 0 (ran 125 "" ("x " ++ line0))
+#guard !Launch.closed 0 (ran 125 "" "sandbox: descriptor 01")
+#guard !Launch.closed 2 (ran 125 "" "sandbox: descriptor 2 is not")
+#guard Launch.terminal (ran 125 "" line0)
+#guard !Launch.terminal (ran 1 "" line0) && !Launch.terminal (ran 125 "\n" line0)
+#guard !Launch.terminal (ran 125 "" "sandbox: descriptor 2 is not")
+#guard !Launch.terminal (ran 125 "" "")
+#guard !Launch.terminal (ran 125 "" ("x " ++ line0))
+#guard !Launch.terminal (ran 125 "" "sandbox: descriptor 01")
+#guard Launch.root (ran 125 "" "sandbox: run it as a normal user, not root\n")
+#guard !Launch.root (ran 1 "" "sandbox: run it as a normal user, not root\n")
+#guard !Launch.root (ran 125 "" "sandbox: x\n")
 
 end MitosGateTest.Suite.SandboxProbes

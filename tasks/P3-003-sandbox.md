@@ -5,9 +5,10 @@ and the configuration and refusal fixtures came first (#795, the [implementation
 Part 2 of `gate/sandbox-test.sh` then added the enforcement probes of the table with their 25
 removal variants, the Lean probe builds and the end-to-end accept (the [enforcement probes](#enforcement-probes),
 #664). The CI run of that part is what completes the issue: its `note`, `skip` and peak lines go
-into that section. The enforcement probes have since moved to `Suite.SandboxProbes` of `lake test`
-(`gate-test/MitosGateTest/Suite/SandboxProbes.lean`, the sandbox-in-Lean design's PR2), with
-their names and verdicts; only the end-to-end accept stays in `gate/sandbox-test.sh`.
+into that section. The enforcement probes and the launch checks of part 1 have since moved to
+`Suite.SandboxProbes` of `lake test` (`gate-test/MitosGateTest/Suite/SandboxProbes.lean`, the
+sandbox-in-Lean design's PR2), with their names and verdicts; only the wrapper's checks and the
+end-to-end accept stay in `gate/sandbox-test.sh`.
 
 phase: 3
 goal: `mitos-gate sandbox argv author|worker` prints, one NUL byte after each argument, the one command that runs a program under the author or worker policy of gate/MitosGate/Sandbox.lean; gate/author-sandbox.sh runs accept under the author policy; and gate/sandbox-test.sh and the SandboxProbes suite of `lake test` pass in CI, where each probe is stopped under its policy and gets through with its mechanism removed
@@ -62,9 +63,10 @@ modules: one topic per file. Line counts are the sketch's, before the grafts.
 - `gate/Main.lean`: the import, the usage lines and one case. +8 lines.
 - `gate/author-sandbox.sh`: the author's only way to run `accept`. About 60 lines. Layout of
   `.github/scripts/accept-plugins.sh`: `set -euo pipefail`, usage, one run.
-- `gate/sandbox-test.sh`: the probes and their mutants. About 410 lines at #988; the probes have
-  moved to `Suite.SandboxProbes` (see Enforcement probes), and part 1 and the end-to-end accept
-  stay in the script. Layout of `gate/lock-header-test.sh`: ok and bad counters, one helper per
+- `gate/sandbox-test.sh`: the probes and their mutants. About 410 lines at #988; the probes and
+  part 1's launch checks have moved to `Suite.SandboxProbes` (see Enforcement probes), and the
+  wrapper's checks and the end-to-end accept stay in the script. Layout of
+  `gate/lock-header-test.sh`: ok and bad counters, one helper per
   kind of check, a summary line.
 
 types:
@@ -909,9 +911,10 @@ The compiled guards cover path syntax, component
 prefixes, argument preservation, timeout bounds and serialization. The two proofs reuse
 `List.splitOn_intercalate` and `List.find?_eq_none` and have an axiom scan.
 
-The fixture creates empty files and directories, an ephemeral terminal and private pipes.
-Wrapper tests use the real printer and stand-ins for the build and toolchain discovery. They
-stop on refusals. There is no plugin in the fixture. The separate independent verification
+The fixture creates empty files and directories. The launch checks' terminal and private pipes
+are `Suite.SandboxProbes`'s now (`host.py terminal0`, `Fx.launch`). Wrapper tests use the real
+printer and stand-ins for the build and toolchain discovery. They stop on refusals. There is no
+plugin in the fixture. The separate independent verification
 for #664 still included the named boundary probes and all 24 removal variants in the design,
 successful nested launches, ToyRequire in both modes, and the peak address-space and export
 measurements; the [enforcement probes](#enforcement-probes) below are those. No enforcement result
@@ -1060,6 +1063,13 @@ passes, and a `note` line is a case named `note ...`. A root caller, a tool miss
 path and a host where the printed command of `/usr/bin/true` does not exit 0 fail the suite, each
 with a case that names the cause, and a run that passes its time limit fails its case. The
 end-to-end accept below still runs in `gate/sandbox-test.sh`.
+
+The launch checks of part 1 of the script are cases of the suite too, under their old names
+(`Fx.launch`): for each policy, a regular file on descriptor 0, 1 or 2 (`<policy> regular fd
+<n>`), descriptor 0 or 2 closed (`<policy> closed fd <n>`) and a terminal on descriptor 0
+(`<policy> terminal stdin`) end in the front step's refusal, exit 125, with its `sandbox:` line
+unless descriptor 2 is closed. `root launch refused` runs only as root, as in the script, and a
+normal user records `root launch refused (skipped: runs only as root)`.
 
 Part 2 of `gate/sandbox-test.sh` at #988 (its own Python program, sharing nothing with part 1) ran
 the printed command under the real tools, as a non-root user, and printed one `ok <probe>: <the
