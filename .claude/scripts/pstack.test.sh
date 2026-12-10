@@ -146,6 +146,15 @@ reset
 rm "$pin"
 run 1 'PIN.md is missing' "$check"
 reset
+mv .claude/skills "$work/skills-elsewhere"
+ln -s "$work/skills-elsewhere" .claude/skills
+run 1 'is missing or linked' "$check"
+reset
+rm -rf "$work/skills-elsewhere"
+mv "$v" "$work/pstack-elsewhere"
+ln -s "$work/pstack-elsewhere" "$v"
+run 1 'is missing or linked' "$check"
+reset
 run 2 usage "$check" --all
 
 reset
