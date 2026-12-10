@@ -51,10 +51,6 @@ BANNED_TOKENS = (
 )
 
 DIALECT_STAMP_EXTRAS = {
-    "no-comments": {
-        "agents": (".agents/agents/comment-sicko.md",),
-        "claude": (".claude/agents/comment-sicko.md",),
-    },
     "pre-pr-review": {
         "agents": (
             ".agents/agents/drift-reviewer.md",
@@ -78,14 +74,7 @@ KITIMARK_PHRASES = (
     "never post a merge command",
 )
 
-MERGE_RULE_FILES = (
-    ".agents/skills/poteto-mode/playbooks/shipping.md",
-    ".agents/skills/poteto-mode/playbooks/autopilot-full.md",
-    ".agents/skills/poteto-mode/playbooks/autopilot-stack.md",
-    ".agents/skills/poteto-mode/playbooks/babysit.md",
-    ".agents/skills/poteto-mode/playbooks/pause-safely.md",
-    ".agents/skills/poteto-mode/playbooks/orchestrate.md",
-)
+MERGE_RULE_FILES: tuple[str, ...] = ()
 
 FORBIDDEN_PATHS = (
     ".agents/rules",
@@ -105,6 +94,7 @@ ROOT_AGENTS_PHRASES = (
 )
 
 POLICY_REL = "agents/openai.yaml"
+PSTACK = (".claude", "skills", "pstack")
 SLUG_RE = re.compile(
     r"(?<![A-Za-z0-9-])(?:claude-)?(?:opus|sonnet|haiku|fable|grok)"
     r"(?:-[A-Za-z0-9.]+)*(?![A-Za-z0-9-])"
@@ -165,6 +155,7 @@ class FaultKind(Enum):
     KitimarkPhraseMissing = "KitimarkPhraseMissing"
     MergeRuleMissing = "MergeRuleMissing"
     ExcludedSkillLink = "ExcludedSkillLink"
+    VendoredClash = "VendoredClash"
 
 
 @dataclass(frozen=True)
@@ -225,6 +216,12 @@ class MirrorCopy(SyncAction):
 class PolicyWrite(SyncAction):
     name: str
     present: bool
+
+
+@dataclass(frozen=True)
+class AgentCopy(SyncAction):
+    name: str
+    source: str
 
 
 def render_fault(fault: Fault) -> str:
@@ -598,6 +595,36 @@ def neutral_skill_names(root: Path) -> tuple[list[str], list[Fault]]:
     return names, faults
 
 
+def vendored_skill_names(root: Path) -> list[str]:
+    base = root.joinpath(*PSTACK, "skills")
+    if _is_link(base) or not base.is_dir():
+        return []
+    return sorted(
+        child.name
+        for child in base.iterdir()
+        if not _is_link(child) and child.is_dir() and (child / "SKILL.md").is_file()
+    )
+
+
+def vendored_agent_names(root: Path) -> list[str]:
+    base = root.joinpath(*PSTACK, "agents")
+    if _is_link(base) or not base.is_dir():
+        return []
+    return sorted(
+        child.name
+        for child in base.iterdir()
+        if not _is_link(child) and child.is_file() and child.name.endswith(".md")
+    )
+
+
+def vendored_explicit(root: Path, name: str) -> bool | None:
+    path = root.joinpath(*PSTACK, "skills", name, "SKILL.md")
+    front = parse_frontmatter(path.read_text(encoding="utf-8", errors="replace"))
+    if front.error is not None:
+        return None
+    return front.disable is True
+
+
 def evaluate(root: Path) -> tuple[Fault, ...]:
     loaded = load_roster(roster_path(root))
     if isinstance(loaded, list):
@@ -608,10 +635,20 @@ def evaluate(root: Path) -> tuple[Fault, ...]:
     names, walk_faults = neutral_skill_names(root)
     faults.extend(walk_faults)
     by_name = {row.name: row for row in roster.rows}
+    vendored = vendored_skill_names(root)
     for name in names:
-        if name not in by_name:
+        if name not in by_name and name not in vendored:
             faults.append(
                 Fault(FaultKind.UnrosteredSkill, f".agents/skills/{name}", "no roster row")
+            )
+    for row in roster.rows:
+        if row.name in vendored:
+            faults.append(
+                Fault(
+                    FaultKind.VendoredClash,
+                    ".agents/scripts/agents-roster.tsv",
+                    f"{row.name} is a vendored pstack skill; give the mitos skill another name",
+                )
             )
     for row in roster.rows:
         if row.name not in names:
@@ -621,10 +658,73 @@ def evaluate(root: Path) -> tuple[Fault, ...]:
     faults.extend(_forbidden(root))
     faults.extend(_root_agents(root))
     faults.extend(_other_agents(root))
-    faults.extend(_agents_shape(root, roster))
+    faults.extend(_agents_shape(root, roster, set(vendored)))
     for row in roster.rows:
         faults.extend(_row_tree(root, row, excluded))
+    for name in vendored:
+        faults.extend(_vendored_tree(root, name))
+    faults.extend(_vendored_agents(root))
     return tuple(faults)
+
+
+def _vendored_tree(root: Path, name: str) -> list[Fault]:
+    source = root.joinpath(*PSTACK, "skills", name)
+    neutral = root / ".agents" / "skills" / name
+    rel = f".agents/skills/{name}"
+    src_files, src_faults = _walk(source)
+    if src_faults:
+        return [Fault(FaultKind.Symlink, rel, "vendored source contains a symlink")]
+    if _is_link(neutral) or not neutral.is_dir():
+        return [Fault(FaultKind.MirrorMismatch, rel, "vendored copy is missing")]
+    dest_files, _dest_faults = _walk(neutral)
+    upstream_policy = any(entry.rel == POLICY_REL for entry in src_files)
+
+    def shape(entries: list[FileEntry], drop_policy: bool) -> dict[str, tuple[bytes, bool]]:
+        return {
+            entry.rel: (entry.data, bool(entry.mode & 0o111))
+            for entry in entries
+            if not (drop_policy and entry.rel == POLICY_REL)
+        }
+
+    faults: list[Fault] = []
+    src_map = shape(src_files, False)
+    dest_map = shape(dest_files, not upstream_policy)
+    if src_map != dest_map:
+        missing = sorted(set(src_map) - set(dest_map))
+        extra = sorted(set(dest_map) - set(src_map))
+        changed = sorted(r for r in set(src_map) & set(dest_map) if src_map[r] != dest_map[r])
+        detail = (
+            f"missing {missing[0]}" if missing else f"extra {extra[0]}" if extra else f"changed {changed[0]}"
+        )
+        faults.append(Fault(FaultKind.MirrorMismatch, rel, f"{detail}; run agents-skills.py sync"))
+    if upstream_policy:
+        return faults
+    explicit = vendored_explicit(root, name)
+    path = neutral / "agents" / "openai.yaml"
+    if explicit is None:
+        faults.append(Fault(FaultKind.DescriptionMissing, f"{rel}/SKILL.md", "cannot read the frontmatter"))
+    elif explicit:
+        if _is_link(path) or not path.is_file() or path.read_bytes() != CANONICAL_POLICY.encode("utf-8"):
+            faults.append(
+                Fault(FaultKind.OpenAiPolicyMismatch, f"{rel}/{POLICY_REL}", "explicit skill needs the canonical policy")
+            )
+    elif _is_link(path) or path.exists():
+        faults.append(Fault(FaultKind.OpenAiPolicyMismatch, f"{rel}/{POLICY_REL}", "open skill has openai.yaml"))
+    return faults
+
+
+def _vendored_agents(root: Path) -> list[Fault]:
+    faults: list[Fault] = []
+    if _is_link(root / ".agents" / "agents"):
+        return [Fault(FaultKind.Symlink, ".agents/agents", "symlink")]
+    for name in vendored_agent_names(root):
+        source = root.joinpath(*PSTACK, "agents", name)
+        dest = root / ".agents" / "agents" / name
+        if _is_link(dest) or not dest.is_file() or dest.read_bytes() != source.read_bytes():
+            faults.append(
+                Fault(FaultKind.MirrorMismatch, f".agents/agents/{name}", "differs from the vendored agent; run agents-skills.py sync")
+            )
+    return faults
 
 
 def _forbidden(root: Path) -> list[Fault]:
@@ -691,7 +791,7 @@ def _other_agents(root: Path) -> list[Fault]:
     return faults
 
 
-def _agents_shape(root: Path, roster: Roster) -> list[Fault]:
+def _agents_shape(root: Path, roster: Roster, vendored: set[str]) -> list[Fault]:
     faults: list[Fault] = []
     agents = root / ".agents"
     if not agents.exists() and not agents.is_symlink():
@@ -723,10 +823,10 @@ def _agents_shape(root: Path, roster: Roster) -> list[Fault]:
             faults.append(Fault(FaultKind.UnrosteredSkill, rel, "not a skill directory"))
             continue
         row = known.get(child.name)
-        if row is None:
+        if row is None and child.name not in vendored:
             faults.append(Fault(FaultKind.UnrosteredSkill, rel, "no roster row"))
             continue
-        if row.klass is Class.exclude:
+        if row is not None and row.klass is Class.exclude:
             faults.append(Fault(FaultKind.ExcludedPresent, rel, "exclude class has a neutral directory"))
         _files, nested_faults = _walk(child)
         faults.extend(
@@ -1149,19 +1249,11 @@ def _is_link(path: Path) -> bool:
 
 
 def _merge_rules(root: Path) -> list[Fault]:
-    playbooks = root / ".agents" / "skills" / "poteto-mode" / "playbooks"
     faults: list[Fault] = []
-    if _is_link(playbooks):
-        faults.append(
-            Fault(FaultKind.Symlink, ".agents/skills/poteto-mode/playbooks", "symlink")
-        )
-        for rel in MERGE_RULE_FILES:
-            faults.append(Fault(FaultKind.MergeRuleMissing, rel, "playbook is missing"))
-        return faults
     for rel in MERGE_RULE_FILES:
         path = root / rel
         if _is_link(path) or not path.is_file():
-            faults.append(Fault(FaultKind.MergeRuleMissing, rel, "playbook is missing"))
+            faults.append(Fault(FaultKind.MergeRuleMissing, rel, "file is missing"))
             continue
         text = path.read_text(encoding="utf-8")
         if "docs/process.md" not in text or "never post a merge command" not in text:
@@ -1169,7 +1261,7 @@ def _merge_rules(root: Path) -> list[Fault]:
                 Fault(
                     FaultKind.MergeRuleMissing,
                     rel,
-                    "playbook must defer merge to docs/process.md",
+                    "file must defer merge to docs/process.md",
                 )
             )
     return faults
@@ -1203,6 +1295,30 @@ def plan_sync(root: Path) -> tuple[SyncAction, ...] | tuple[Fault, ...]:
                 actions.append(PolicyWrite(row.name, True))
         else:
             actions.append(PolicyWrite(row.name, False))
+    clashes = {row.name for row in loaded.rows}
+    for name in vendored_skill_names(root):
+        if name in clashes:
+            faults.append(
+                Fault(FaultKind.VendoredClash, ".agents/scripts/agents-roster.tsv", f"{name} is a vendored pstack skill")
+            )
+            continue
+        source = root.joinpath(*PSTACK, "skills", name)
+        _files, source_faults = _walk(source)
+        if source_faults:
+            faults.append(Fault(FaultKind.Symlink, f".agents/skills/{name}", "vendored source contains a symlink"))
+            continue
+        actions.append(MirrorCopy(name, str(source)))
+        if (source / "agents" / "openai.yaml").exists():
+            continue
+        explicit = vendored_explicit(root, name)
+        if explicit is None:
+            faults.append(Fault(FaultKind.DescriptionMissing, f".agents/skills/{name}/SKILL.md", "cannot read the frontmatter"))
+            continue
+        actions.append(PolicyWrite(name, explicit))
+    if _is_link(root / ".agents" / "agents"):
+        faults.append(Fault(FaultKind.Symlink, ".agents/agents", "symlink"))
+    for name in vendored_agent_names(root):
+        actions.append(AgentCopy(name, str(root.joinpath(*PSTACK, "agents", name))))
     if faults:
         return tuple(faults)
     return tuple(actions)
@@ -1219,6 +1335,9 @@ def apply_sync(root: Path, plan: tuple[SyncAction, ...]) -> list[Fault]:
             _apply_policy(root, action)
         elif isinstance(action, ExcludeDelete):
             _apply_exclude(root, action)
+        elif isinstance(action, AgentCopy):
+            source = Path(action.source)
+            _write_file(root / ".agents" / "agents" / action.name, source.read_bytes(), 0o644)
         else:
             raise RuntimeError("sync has no rewrite-body action")
     return []

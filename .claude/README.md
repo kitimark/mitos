@@ -117,4 +117,4 @@ does with it.
 
 ## Neutral copy
 
-Claude Code keeps following `.claude/skills`. `.agents/skills` is the harness-neutral copy for a host that does not load this tree. A rewrite-class edit here is unfinished until the neutral body matches and `python3 .agents/scripts/agents-skills.py stamp` then `check` both succeed. `.agents/scripts/resync-pstack.sh` refreshes vendored skills into `.agents/skills` and agents into `.agents/agents`, then syncs the mirror rows. It does not overwrite a rewrite body.
+Claude Code keeps following `.claude/skills`. `.agents/skills` is the harness-neutral copy for a host that does not load this tree. A rewrite-class edit here is unfinished until the neutral body matches and `python3 .agents/scripts/agents-skills.py stamp` then `check` both succeed. `.claude/scripts/sync-pstack.sh` replaces the vendored pstack plugin under `skills/pstack/` and refreshes its copies in `.agents/skills` and `.agents/agents`. `agents-skills.py check` fails when a copy differs from the vendored bytes, and `.claude/scripts/check-pstack.sh` fails when a vendored file differs from upstream. Neither script writes a rewrite body.
