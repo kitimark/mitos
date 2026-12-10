@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+unset EVENT_NAME BASE_SHA HEAD_SHA BEFORE_SHA
 here=$(cd "$(dirname "$0")/../.." && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
