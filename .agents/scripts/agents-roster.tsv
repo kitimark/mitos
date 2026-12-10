@@ -21,7 +21,7 @@ make-bot-ui	mirror	agents	explicit	vendored	-	-
 no-comments	rewrite	none	explicit	kept	e67f7df3a121bca8567149c2870778b0fd65894c901366698f642fe5abf36468	8c5ba5b4e5cacafb0ac73641afd880841e31ba181fde2fcd614cf7c31e34c05e
 poteto-help	mirror	agents	explicit	vendored	-	-
 poteto-mode	rewrite	none	explicit	kept	-	cbbddf1d95066383f3c1fa021bbeb492309dd6f28bfacb7fb7ab4491cfab2b36
-pre-pr-review	rewrite	none	explicit	kept	c36b4143108c8c370322c830624ddef79b21bfdb796e619ac0a42341318e5756	dbb19b8f34f5690c569f4707477d124d85102343c67c1242c58128f5bca8bbf9
+pre-pr-review	rewrite	none	explicit	kept	b84bfac6725a899e1d75e96354a8b3bb0f44a25e81206fb63c1726a0aa94f26d	d417f04d04cf435e4a975f0bd60e605aa838b4c99bc2b27d0c1928d7eb06b82c
 principle-attack-the-premise	mirror	claude	explicit	vendored	-	-
 principle-boundary-discipline	mirror	claude	explicit	vendored	-	-
 principle-build-the-lever	mirror	claude	explicit	vendored	-	-

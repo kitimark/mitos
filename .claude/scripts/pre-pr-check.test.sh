@@ -250,20 +250,17 @@ fresh
 put gate/runlog-test.sh '#!/usr/bin/env bash'
 commit "add the runlog test"
 check
-want "#54: a test script with no CI step and no check-matrix row" 1
+want "#54: a test script with no CI step" 1
+lines "it reports the one missing CI step" untested-script 1
 has "it says no workflow runs it" \
   "pre-pr-check: untested-script: gate/runlog-test.sh: no workflow under .github/workflows/ runs it"
-has "it says docs/process.md does not name it" \
-  "pre-pr-check: untested-script: gate/runlog-test.sh: docs/process.md does not name it"
 
 fresh
 put .claude/scripts/new.test.sh '#!/usr/bin/env bash'
 printf '      - run: .claude/scripts/new.test.sh\n' >>"$r/.github/workflows/ci.yml"
 commit "add a test with a CI step only"
 check
-want "a test script with a CI step but no docs row" 1
-lines "it reports only the missing docs row" untested-script 1
-has "it names docs/process.md" "new.test.sh: docs/process.md does not name it"
+want "a test script with a CI step and no docs/process.md row: process.md holds rules only" 0
 
 fresh
 put .claude/scripts/new.test.sh '#!/usr/bin/env bash'
@@ -300,14 +297,14 @@ put .github/scripts/gate-tests.py 'for f in sorted((root / "gate").glob("*-test.
 printf 'CI runs every `gate/*-test.sh` suite.\n' >>"$r/docs/process.md"
 commit "add a gate suite"
 check
-want "a gate suite that gate-tests.py and a docs glob cover" 0
+want "a gate suite that gate-tests.py covers" 0
 
 fresh
 put .github/scripts/x.test.sh '#!/usr/bin/env bash'
 printf '      - run: .github/scripts/x.test.sh\n' >>"$r/.github/workflows/ci.yml"
 commit "add a github script test"
 check
-want "a .github/scripts test that the docs sentence covers" 0
+want "a .github/scripts test that a workflow runs" 0
 
 rm -rf "$r"
 git init -q -b main "$r"

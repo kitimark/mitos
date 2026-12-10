@@ -145,7 +145,7 @@ cache is never merge evidence. Confirm cache-sensitive results (trust, cheats, s
 | `lake --dir eval/score exe mitos-score <fixture-dir>`, for each directory in `eval/fixtures/` | precision and recall per edge type against the hand labels; the numbers never fail | a change to the resolver, a plugin, a fixture or the scorer |
 | `lake --dir eval/diff build`, `eval/diff/check-pins.sh`, `eval/diff/selftest.sh`, `lake --dir eval/diff exe mitos-diff eval/diff` | the `GoMod` plugin against the vendored `go mod edit -json` outputs; a mismatch fails unless `eval/diff/triage.tsv` explains it | a change to `GoMod` or `eval/diff/` |
 | `lake --dir eval/mutants exe mitos-mutants --prepare <dir>` | every case in `eval/mutants/cases/` prepares as it says, and a case breaks each Challenge theorem | a change to the Challenge, the proofs or `eval/mutants/` |
-| `gate/*-test.sh` | the shell suite of one gate area, for code that is not Lean (Git, `bwrap`, workflows, an oracle, a script); a test of Lean code goes in `lake test`, even when it needs Git, Lake packages or `bwrap` (`plan/phase-3.md`, Tests) | a change to the area the suite names |
+| `gate/*-test.sh` | the shell suite of one gate area, for code that is not Lean (Git, `bwrap`, workflows, an oracle, a script) and, until its move PR lands, a suite of Lean code that needs Git, Lake packages or `bwrap`; a new test of Lean code goes in `lake test` even then (`plan/phase-3.md`, Tests). The gate-tests lanes run every `gate/*-test.sh` suite, sharded by `.github/scripts/gate-tests.py` | a change to the area the suite names |
 | `python3 .agents/scripts/agents-skills.py check` | the neutral tree under `.agents/` matches its roster, and the root `AGENTS.md` stays a short pointer | any change under `.claude/skills/`, `.claude/agents/` or `.agents/`, or to `AGENTS.md` |
 | `.claude/scripts/plan-tasks.test.sh` | every plan row that links an issue has a task file with a Design block, or is on `.claude/scripts/plan-tasks.pending`, a list that only shrinks | a change to `plan/` or `tasks/` |
 | `.claude/scripts/*.test.sh`, `.claude/hooks/*.test.sh` | the script or hook of the same name; one that `.github/scripts/ci-lane.sh` does not run is local only | a change to the script tested |
@@ -178,7 +178,8 @@ theorems and fixtures, and `.github/scripts/ci-lane.sh` runs it.
 - **Projection.** Each lane deletes the tracked files of the areas it does not read, so a check
   that reads one by path fails in the pull request that adds the read. Projection does not stop a
   read through Git's objects or a restore of the deleted files; `.github/scripts/ci-select.test.sh`
-  refuses those in lane code, and the daily run covers a walk.
+  refuses those in lane code, and the daily run covers a walk. The `rules`, `prove` and `gate`
+  jobs delete nothing.
 - **A change to the table** is a change under `gate/`: every lane runs, and the owner merges it.
 
 ### Lock files pin meaning
