@@ -1,0 +1,506 @@
+module
+
+public import Lean.Data.Json
+public import MitosGate.Accept
+public import MitosGate.BuiltScan
+public import MitosGate.Sandbox
+public import MitosGate.Util
+import all Lean.Data.Json.Basic
+import all Lean.Data.Json.FromToJson.Basic
+
+@[expose] public section
+
+/-!
+# The worker
+
+A worker is one plugin built into a program that reads a file's bytes on standard input and prints
+its facts as marks: fact kind, identity kind, byte span and scope, with no key. The gate writes the
+program into a judging directory, builds it there with core's packages read-only, and runs it under
+the `worker` policy of `MitosGate.Sandbox`, one process per file. Whatever the program prints is
+untrusted: `Mark.parse` reads each line as a closed grammar, and the consumer reads each key from
+bytes it holds (`readFacts`), so a mark whose span does not read gives no fact.
+
+`mitos-gate extract run` and `extract select` run a plugin only when its record, recomputed from
+gate 0's inputs, equals `accepted/<P>.json` byte for byte (`checkRecord`).
+-/
+
+namespace MitosGate.Worker
+
+open Lean (Json)
+open System (FilePath)
+
+/-! ## Marks -/
+
+inductive Kind where
+  | provides
+  | requires
+  | binds (kind key : String)
+  deriving BEq, Repr
+
+inductive Scope where
+  | runtime | dev | test | build
+  deriving BEq, Repr
+
+def Scope.tag : Scope → String
+  | .runtime => "runtime" | .dev => "dev" | .test => "test" | .build => "build"
+
+def Scope.all : List Scope := [.runtime, .dev, .test, .build]
+
+def Scope.ofTag? (s : String) : Option Scope := Scope.all.find? (·.tag == s)
+
+theorem Scope.ofTag?_tag (s : Scope) : Scope.ofTag? s.tag = some s := by
+  cases s <;> rfl
+
+/-- What a worker prints for a fact: all of it but the key. -/
+structure Mark where
+  kind : Kind
+  identKind : String
+  start : Nat
+  len : Nat
+  scope : Scope
+  deriving BEq, Repr
+
+def Kind.tag : Kind → String
+  | .provides => "provides" | .requires => "requires" | .binds .. => "binds"
+
+def Mark.toJson (m : Mark) : Json :=
+  let target : List (String × Json) := match m.kind with
+    | .binds k v => [("target", Json.mkObj [("kind", Lean.toJson k), ("key", Lean.toJson v)])]
+    | _ => []
+  Json.mkObj ([("kind", Lean.toJson m.kind.tag), ("identKind", Lean.toJson m.identKind),
+    ("start", Lean.toJson m.start), ("len", Lean.toJson m.len), ("scope", Lean.toJson m.scope.tag)] ++
+    target)
+
+/-- One mark from one line's JSON. The keys are read by name and a key a worker adds is ignored; the
+values are a closed grammar: the three kinds, the four scopes, natural numbers, and a `target` on a
+`binds` and on no other kind. -/
+def Mark.parse (j : Json) : Except String Mark := do
+  let kind ← j.getObjValAs? String "kind"
+  let identKind ← j.getObjValAs? String "identKind"
+  let start ← j.getObjValAs? Nat "start"
+  let len ← j.getObjValAs? Nat "len"
+  let tag ← j.getObjValAs? String "scope"
+  let some scope := Scope.ofTag? tag | throw s!"unknown scope {tag}"
+  let target := j.getObjVal? "target"
+  let kind ← match kind, target with
+    | "provides", .error _ => pure Kind.provides
+    | "requires", .error _ => pure Kind.requires
+    | "binds", .ok t => pure (.binds (← t.getObjValAs? String "kind") (← t.getObjValAs? String "key"))
+    | "binds", .error _ => throw "a binds mark has no target"
+    | "provides", .ok _ | "requires", .ok _ => throw s!"a {kind} mark has a target"
+    | k, _ => throw s!"unknown kind {k}"
+  return { kind, identKind, start, len, scope }
+
+theorem bind_ok {α β : Type} (a : α) (f : α → Except String β) :
+    (Except.ok a >>= f) = f a := rfl
+
+/-- The grammar reads back what `toJson` writes. -/
+theorem Mark.parse_toJson (m : Mark) : Mark.parse m.toJson = .ok m := by
+  obtain ⟨kind, ik, st, ln, sc⟩ := m
+  have hsc : Scope.ofTag? sc.tag = some sc := Scope.ofTag?_tag sc
+  cases kind with
+  | provides =>
+    have g1 : (Mark.toJson ⟨.provides, ik, st, ln, sc⟩).getObjValAs? String "kind" = .ok "provides" := rfl
+    have g2 : (Mark.toJson ⟨.provides, ik, st, ln, sc⟩).getObjValAs? String "identKind" = .ok ik := rfl
+    have g3 : (Mark.toJson ⟨.provides, ik, st, ln, sc⟩).getObjValAs? Nat "start" = .ok st := rfl
+    have g4 : (Mark.toJson ⟨.provides, ik, st, ln, sc⟩).getObjValAs? Nat "len" = .ok ln := rfl
+    have g5 : (Mark.toJson ⟨.provides, ik, st, ln, sc⟩).getObjValAs? String "scope" = .ok sc.tag := rfl
+    have g6 : ∃ e, (Mark.toJson ⟨.provides, ik, st, ln, sc⟩).getObjVal? "target" = .error e := ⟨_, rfl⟩
+    obtain ⟨e, g6⟩ := g6
+    simp only [Mark.parse, g1, g2, g3, g4, g5, g6, hsc, bind_ok]
+    rfl
+  | requires =>
+    have g1 : (Mark.toJson ⟨.requires, ik, st, ln, sc⟩).getObjValAs? String "kind" = .ok "requires" := rfl
+    have g2 : (Mark.toJson ⟨.requires, ik, st, ln, sc⟩).getObjValAs? String "identKind" = .ok ik := rfl
+    have g3 : (Mark.toJson ⟨.requires, ik, st, ln, sc⟩).getObjValAs? Nat "start" = .ok st := rfl
+    have g4 : (Mark.toJson ⟨.requires, ik, st, ln, sc⟩).getObjValAs? Nat "len" = .ok ln := rfl
+    have g5 : (Mark.toJson ⟨.requires, ik, st, ln, sc⟩).getObjValAs? String "scope" = .ok sc.tag := rfl
+    have g6 : ∃ e, (Mark.toJson ⟨.requires, ik, st, ln, sc⟩).getObjVal? "target" = .error e := ⟨_, rfl⟩
+    obtain ⟨e, g6⟩ := g6
+    simp only [Mark.parse, g1, g2, g3, g4, g5, g6, hsc, bind_ok]
+    rfl
+  | binds k v =>
+    have g1 : (Mark.toJson ⟨.binds k v, ik, st, ln, sc⟩).getObjValAs? String "kind" = .ok "binds" := rfl
+    have g2 : (Mark.toJson ⟨.binds k v, ik, st, ln, sc⟩).getObjValAs? String "identKind" = .ok ik := rfl
+    have g3 : (Mark.toJson ⟨.binds k v, ik, st, ln, sc⟩).getObjValAs? Nat "start" = .ok st := rfl
+    have g4 : (Mark.toJson ⟨.binds k v, ik, st, ln, sc⟩).getObjValAs? Nat "len" = .ok ln := rfl
+    have g5 : (Mark.toJson ⟨.binds k v, ik, st, ln, sc⟩).getObjValAs? String "scope" = .ok sc.tag := rfl
+    have g6 : (Mark.toJson ⟨.binds k v, ik, st, ln, sc⟩).getObjVal? "target" =
+        .ok (Json.mkObj [("kind", Lean.toJson k), ("key", Lean.toJson v)]) := rfl
+    have g7 : (Json.mkObj [("kind", Lean.toJson k), ("key", Lean.toJson v)]).getObjValAs? String "kind" = .ok k := rfl
+    have g8 : (Json.mkObj [("kind", Lean.toJson k), ("key", Lean.toJson v)]).getObjValAs? String "key" = .ok v := rfl
+    simp only [Mark.parse, g1, g2, g3, g4, g5, g6, g7, g8, hsc, bind_ok]
+    rfl
+
+/-! ## Reading keys from bytes the consumer holds -/
+
+/-- The text of `bytes` at `len` bytes from `start`, when that is within `bytes` and is itself
+UTF-8. A slice of UTF-8 text that is UTF-8 starts and ends on character boundaries, so a span that
+cuts a character reads as nothing, as core's `Span.text` does. -/
+def readSlice (bytes : ByteArray) (start len : Nat) : Option String :=
+  if start + len ≤ bytes.size then String.fromUTF8? (bytes.extract start (start + len)) else none
+
+theorem readSlice_eq_some_iff {bytes : ByteArray} {start len : Nat} {k : String} :
+    readSlice bytes start len = some k ↔
+      start + len ≤ bytes.size ∧ String.fromUTF8? (bytes.extract start (start + len)) = some k := by
+  by_cases h : start + len ≤ bytes.size <;> simp [readSlice, h]
+
+/-- One fact the consumer holds: a mark and the key its span reads. -/
+structure Fact where
+  kind : Kind
+  identKind : String
+  key : String
+  scope : Scope
+  start : Nat
+  len : Nat
+  deriving BEq, Repr
+
+/-- The facts of `marks` over the file `bytes`, each keyed by the text at its span. A file that is
+not UTF-8, or a mark whose span does not read, is an error: no fact is kept for a mark that is not
+anchored. -/
+def readFacts (bytes : ByteArray) (marks : Array Mark) : Except String (Array Fact) := do
+  unless (String.fromUTF8? bytes).isSome do throw "the file is not UTF-8"
+  marks.mapM fun m => do
+    let some key := readSlice bytes m.start m.len
+      | throw s!"the span {m.start}+{m.len} of a {m.kind.tag} mark does not read in the file"
+    return { kind := m.kind, identKind := m.identKind, key, scope := m.scope, start := m.start,
+             len := m.len }
+
+/-! ## The worker program -/
+
+def modelNamespace (model : String) : String := Accept.modelModule model
+
+/-- The text of `WorkerMain.lean`. Every name starts from `_root_`, as the Challenge's do. `run`
+prints one line of JSON per fact of the extractor on standard input; `reads` prints `y` or `n`
+for each path of its input, which holds each path followed by a NUL byte, as the model's `reads`
+says. -/
+def source (plugin model : String) : String :=
+  s!"import Mitos.Core
+import Lean.Data.Json
+import Plugins.{plugin}
+import {Accept.modelModule model}
+
+/-! Generated by mitos-gate. Do not edit. -/
+
+open Lean in
+def markJson (f : _root_.Mitos.Fact) : Json :=
+  let (k, extra) : String × List (String × Json) := match f.kind with
+    | .provides => (\"provides\", [])
+    | .requires => (\"requires\", [])
+    | .binds t => (\"binds\", [(\"target\", Json.mkObj [(\"kind\", toJson t.kind), (\"key\", toJson t.key)])])
+  let s : String := match f.scope with
+    | .runtime => \"runtime\" | .dev => \"dev\" | .test => \"test\" | .build => \"build\"
+  Json.mkObj ([(\"kind\", toJson k), (\"identKind\", toJson f.ident.kind), (\"start\", toJson f.span.start),
+    (\"len\", toJson f.span.len), (\"scope\", toJson s)] ++ extra)
+
+def main (args : List String) : IO UInt32 := do
+  let bytes ← (← IO.getStdin).readBinToEnd
+  let some s := String.fromUTF8? bytes
+    | do IO.eprintln \"standard input is not UTF-8\"; return 3
+  match args with
+  | [\"run\"] =>
+    for f in (_root_.{plugin}.extractor).run s do
+      IO.println (markJson f).compress
+    return 0
+  | [\"reads\"] =>
+    for path in (s.splitOn \"\\x00\").dropLast do
+      IO.println (if _root_.{modelNamespace model}.reads path then \"y\" else \"n\")
+    return 0
+  | _ => IO.eprintln \"usage: worker run | worker reads\"; return 2
+"
+
+def lakefile (base : String) : String :=
+  base ++ "\n[[lean_exe]]\nname = \"worker\"\nroot = \"WorkerMain\"\n"
+
+/-- The longest a build of the worker may run. -/
+def buildSeconds : Nat := 1800
+
+/-- What Lake printed, less the lines of the modules that built and the trace of the command, and
+at most 2000 characters. -/
+def failureText (out : String) : String :=
+  let keep := (out.splitOn "\n").filter fun l => !l.startsWith "✔" && !l.startsWith "trace:"
+  String.ofList (("\n".intercalate keep).toList.take 2000)
+
+/-- Builds the worker in the judging directory `dir`, whose workspace already resolved, with core's
+`packages` read-only, as the comparator's run does, and no network. Returns the program's real
+path, or what Lake printed. -/
+def build (dir packages : FilePath) : IO (Except String FilePath) := do
+  let argv := #["--kill-after=10", toString buildSeconds, "bwrap"] ++
+    Accept.lakeArgv dir packages Accept.lakeState #["build", "worker"]
+  let r ← runOutput "timeout" argv dir
+  if r.exitCode != 0 then return .error (failureText (r.stdout ++ r.stderr))
+  return .ok (← IO.FS.realPath (dir / ".lake" / "build" / "bin" / "worker"))
+
+/-! ## Running it -/
+
+/-- How a launch ended. -/
+inductive Status where
+  | ok
+  | timeout
+  | exited (code : UInt32)
+  | inputTooLarge
+  | outputTooLarge
+  | badOutput (why : String)
+  deriving BEq, Repr
+
+def Status.tag : Status → String
+  | .ok => "ok" | .timeout => "timeout" | .exited n => s!"exit {n}"
+  | .inputTooLarge => "input-too-large" | .outputTooLarge => "output-too-large"
+  | .badOutput why => s!"bad-output: {why}"
+
+/-- `timeout(1)` exits 124 when it stopped the command and 137 when it had to kill it. -/
+def statusOfExit : UInt32 → Status
+  | 0 => .ok
+  | 124 => .timeout
+  | 137 => .timeout
+  | n => .exited n
+
+/-- The most a launch takes in, prints and says on standard error. -/
+structure Caps where
+  input : Nat := 64 * 1024 * 1024
+  output : Nat := 64 * 1024 * 1024
+  stderr : Nat := 2000
+
+/-- The seconds one file may take, unless `--seconds` says less. -/
+def defaultSeconds : Nat := 20
+
+structure Ran where
+  status : Status
+  out : ByteArray
+  err : String
+
+/-- Runs `program args` under `policy` with `input` on standard input and a pipe on standard output
+and standard error, which the sandbox's front step requires. A launch that prints more than
+`caps.output` bytes is killed. -/
+def launch (policy : Sandbox.Policy) (program : String) (args : Array String) (input : ByteArray)
+    (caps : Caps := {}) : IO Ran := do
+  if input.size > caps.input then return ⟨.inputTooLarge, .empty, ""⟩
+  let argv := Sandbox.argv policy program args
+  flushParentStdoutBeforeChild
+  let child ← IO.Process.spawn
+    { cmd := argv[0]!, args := argv.extract 1 argv.size, stdin := .piped, stdout := .piped,
+      stderr := .piped }
+  let (stdin, child) ← child.takeStdin
+  let feed ← IO.asTask (do try stdin.write input; stdin.flush catch _ => pure ()) .dedicated
+  let err ← IO.asTask (BuiltScan.drainKeep child.stderr caps.stderr) .dedicated
+  let out ← BuiltScan.readCapped child.stdout caps.output
+  let stderr := fun () => do
+    match ← IO.wait err with
+    | .ok b => pure ((String.fromUTF8? b).getD "(stderr is not UTF-8)")
+    | .error e => pure (toString e)
+  if out.size > caps.output then
+    child.kill
+    let _ ← child.wait
+    discard <| IO.wait feed
+    return ⟨.outputTooLarge, .empty, ← stderr ()⟩
+  let code ← child.wait
+  discard <| IO.wait feed
+  return ⟨statusOfExit code, out, ← stderr ()⟩
+
+/-- The marks of a worker's output: one line of JSON each, and no line but those. -/
+def parseMarks (out : ByteArray) : Except String (Array Mark) := do
+  let some text := String.fromUTF8? out | throw "the output is not UTF-8"
+  let lines := (text.splitOn "\n").filter (!·.isEmpty)
+  if text.length > 0 && !text.endsWith "\n" then throw "the output ends inside a line"
+  lines.toArray.mapM fun l => do Mark.parse (← Json.parse l)
+
+structure FileResult where
+  status : Status
+  marks : Array Mark
+
+/-- One file through a worker: its launch, then its marks when the launch ended well. -/
+def runFile (policy : Sandbox.Policy) (program : String) (input : ByteArray) (caps : Caps := {}) :
+    IO FileResult := do
+  let r ← launch policy program #["run"] input caps
+  if r.status != .ok then return ⟨r.status, #[]⟩
+  match parseMarks r.out with
+  | .ok marks => return ⟨.ok, marks⟩
+  | .error why => return ⟨.badOutput why, #[]⟩
+
+def FileResult.toJson (file : String) (r : FileResult) : Json :=
+  Json.mkObj [("file", Lean.toJson file), ("status", Lean.toJson r.status.tag),
+    ("marks", Json.arr (r.marks.map Mark.toJson))]
+
+/-- The answers of `reads` over `paths`: one launch for all of them. -/
+def runReads (policy : Sandbox.Policy) (program : String) (paths : Array String) (caps : Caps := {}) :
+    IO (Except String (Array Bool)) := do
+  let input := (String.join (paths.toList.map (· ++ "\x00"))).toUTF8
+  let r ← launch policy program #["reads"] input caps
+  if r.status != .ok then return .error s!"the worker ended: {r.status.tag}: {oneLine r.err}"
+  let some text := String.fromUTF8? r.out | return .error "the worker's answers are not UTF-8"
+  let answers := (text.splitOn "\n").dropLast
+  if answers.length != paths.size || answers.any (fun a => a != "y" && a != "n") then
+    return .error "the worker did not answer y or n for each path"
+  return .ok (answers.toArray.map (· == "y"))
+
+/-! ## The record check -/
+
+/-- The fields of a record, as `(name, line)` pairs. -/
+def recordLines (text : String) : List (String × String) :=
+  (text.splitOn "\n").map fun l => ((l.splitOn ":").headD "", l)
+
+/-- The names of the lines of `want` that differ from those of `have_`, or `["length"]`. -/
+def differingFields (want have_ : String) : List String :=
+  let (w, h) := (recordLines want, recordLines have_)
+  if w.length != h.length then ["the record's shape"]
+  else (w.zip h).filterMap fun (a, b) => if a.2 != b.2 then some (trim a.1) else none
+
+/-- Gate 0's inputs for `plugin` when `accepted/<plugin>.json` is the record they give, byte for
+byte, or why not. The record's `model` names the model to read, and then the whole record is
+recomputed, with `paranoid` false and with it true, and compared: no other field of the file is
+believed. Gate 0's report is captured, so standard output stays the caller's. -/
+def checkRecord (c : Accept.Config) : IO (Except String Accept.Inputs) := do
+  unless Accept.validIdent c.plugin do return .error s!"`{c.plugin}` is not a plain identifier"
+  let file := c.workspace / "accepted" / s!"{c.plugin}.json"
+  unless ← file.pathExists do return .error s!"{c.plugin}: there is no record {file}"
+  let bytes ← IO.FS.readBinFile file
+  let some text := String.fromUTF8? bytes | return .error s!"{c.plugin}: the record is not UTF-8"
+  let some model := (Json.parse text >>= fun j => j.getObjValAs? String "model").toOption
+    | return .error s!"{c.plugin}: the record names no model"
+  let c := { c with model }
+  let (log, r) ← IO.FS.withIsolatedStreams
+    (Accept.provenance c (c.workspace / "Plugins" / s!"{c.plugin}.lean")).run
+  match r with
+  | .error _ => return .error s!"{c.plugin}: gate 0 refused it: {oneLine (trim log)}"
+  | .ok i =>
+    let chal := Accept.challenge c.plugin i.models.model
+    let adequacy := Accept.adequacyChallenge i.models
+    let mut off : List String := []
+    for paranoid in [false, true] do
+      let want ← Accept.recordText { c with paranoid } i chal adequacy
+      if want == text then return .ok i
+      if !paranoid then off := differingFields want text
+    return .error s!"{c.plugin}: accepted/{c.plugin}.json differs from the record recomputed from the plugin, the models, core and the toolchain, in {", ".intercalate off}"
+
+/-! ## Making a worker for an accepted plugin -/
+
+/-- Writes the judging directory of `plugin`, resolves it and builds its worker. The directory is
+removed afterwards, unless `keep`. -/
+def withWorker (c : Accept.Config) (i : Accept.Inputs) (keep : Bool)
+    (act : FilePath → FilePath → IO α) : IO (Except String α) := do
+  let base := i.lake.lakefile
+  let own : List (FilePath × String) :=
+    [("Plugins" / s!"{c.plugin}.lean", i.pluginSrc),
+     ("WorkerMain.lean", source c.plugin i.models.model),
+     ("lakefile.toml", lakefile base), ("lake-manifest.json", i.lake.manifest)]
+  let files := Accept.asPaths i.models.files ++ own
+  if let some r := Accept.pathClash (files.map (·.1.toString)) then
+    return .error s!"two files of the judging directory would share the path {r}"
+  let packages ← IO.FS.realPath (c.mitosRoot / "core" / ".lake" / "packages")
+  let dir ← IO.FS.realPath (← IO.FS.createTempDir)
+  try
+    Accept.writeJudging dir i files
+    if let some out ← Accept.resolveJudgeLake dir packages then
+      return .error s!"the judging workspace does not resolve with core's pins: {oneLine (trim out)}"
+    match ← build dir packages with
+    | .error out => return .error s!"the worker does not build: {oneLine (trim out)}"
+    | .ok program => return .ok (← act dir program)
+  finally
+    if keep then IO.println (ciLine s!"  (judging directory kept: {dir})")
+    else IO.FS.removeDirAll dir
+
+/-! ## The command line -/
+
+structure Args where
+  workspace : Option String := none
+  mitosRoot : String := "."
+  plugins : List String := []
+  seconds : Nat := defaultSeconds
+  keep : Bool := false
+  rest : List String := []
+
+def parseArgs : List String → Args → Except String Args
+  | "--" :: rest, a => .ok { a with rest }
+  | "--workspace" :: v :: rest, a => parseArgs rest { a with workspace := some v }
+  | "--mitos-root" :: v :: rest, a => parseArgs rest { a with mitosRoot := v }
+  | "--plugin" :: v :: rest, a => parseArgs rest { a with plugins := a.plugins ++ [v] }
+  | "--seconds" :: v :: rest, a => match v.toNat? with
+    | some n => parseArgs rest { a with seconds := n }
+    | none => .error s!"--seconds {v} is not a number"
+  | "--keep" :: rest, a => parseArgs rest { a with keep := true }
+  | f :: rest, a =>
+    if f.startsWith "--" then .error s!"unknown or incomplete option {f}"
+    else parseArgs rest { a with rest := a.rest ++ [f] }
+  | [], a => .ok a
+
+def policyFor (program : FilePath) (seconds : Nat) : IO Sandbox.Policy := do
+  let p ← Sandbox.workerPolicy program.toString
+  IO.ofExcept (p.tighten seconds)
+
+def refuse (usage msg : String) : IO UInt32 := do
+  IO.eprintln (ciLine s!"extract: {msg}")
+  IO.eprintln usage
+  return 2
+
+/-- `extract run`: one JSON line per file, in order. 0 when every file ended `ok`, 1 when one did
+not, 2 when nothing ran. -/
+def runCommand (a : Args) (usage : String) : IO UInt32 := do
+  let [plugin] := a.plugins | refuse usage "run takes one --plugin"
+  let some ws := a.workspace | refuse usage "run needs --workspace"
+  if a.rest.isEmpty then return ← refuse usage "run needs at least one file"
+  let c : Accept.Config := { workspace := ws, mitosRoot := a.mitosRoot, plugin, model := "" }
+  match ← checkRecord c with
+  | .error e => refuse usage e
+  | .ok i =>
+    let run := fun (_ program : FilePath) => do
+      let policy ← policyFor program a.seconds
+      let mut bad := false
+      for f in a.rest do
+        let r ← runFile policy program.toString (← IO.FS.readBinFile f)
+        IO.println (FileResult.toJson f r).compress
+        if r.status != .ok then bad := true
+      return bad
+    match ← withWorker c i a.keep run with
+    | .error e => refuse usage s!"{plugin}: {e}"
+    | .ok bad => return if bad then 1 else 0
+
+/-- The plugins with a record in `<workspace>/accepted`, by name. -/
+def acceptedPlugins (ws : FilePath) : IO (List String) := do
+  let dir := ws / "accepted"
+  unless ← dir.pathExists do return []
+  let names := (← dir.readDir).filterMap fun e =>
+    if e.path.extension == some "json" then some e.path.fileStem.get! else none
+  return names.toList.mergeSort (· ≤ ·)
+
+/-- `extract select`: `<path><TAB><plugin>` for each path a plugin's model reads. -/
+def selectCommand (a : Args) (usage : String) : IO UInt32 := do
+  let some ws := a.workspace | refuse usage "select needs --workspace"
+  if a.rest.isEmpty then return ← refuse usage "select needs at least one path"
+  let plugins ← if a.plugins.isEmpty then acceptedPlugins ws else pure a.plugins
+  let mut hits : Array (String × String) := #[]
+  for plugin in plugins do
+    let c : Accept.Config := { workspace := ws, mitosRoot := a.mitosRoot, plugin, model := "" }
+    match ← checkRecord c with
+    | .error e => return ← refuse usage e
+    | .ok i =>
+      let ask := fun (_ program : FilePath) => do
+        runReads (← policyFor program a.seconds) program.toString a.rest.toArray
+      match ← withWorker c i a.keep ask with
+      | .error e => return ← refuse usage s!"{plugin}: {e}"
+      | .ok (.error e) => return ← refuse usage s!"{plugin}: {e}"
+      | .ok (.ok answers) =>
+        for (path, yes) in a.rest.zip answers.toList do
+          if yes then hits := hits.push (path, plugin)
+  for (path, plugin) in hits do IO.println s!"{path}\t{plugin}"
+  return 0
+
+def cli (args : List String) (usage : String) : IO UInt32 := do
+  try
+    match args with
+    | cmd :: rest =>
+      match parseArgs rest {} with
+      | .error e => refuse usage e
+      | .ok a =>
+        match cmd with
+        | "run" => runCommand a usage
+        | "select" => selectCommand a usage
+        | _ => refuse usage s!"there is no command {cmd}: run or select"
+    | [] => refuse usage "expected run or select"
+  catch e =>
+    IO.eprintln (ciLine s!"extract: {e}")
+    return 2
+
+#guard statusOfExit 0 == .ok && statusOfExit 124 == .timeout && statusOfExit 137 == .timeout &&
+  statusOfExit 1 == .exited 1
+
+end MitosGate.Worker

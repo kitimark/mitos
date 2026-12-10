@@ -9,6 +9,7 @@ public import MitosGateTest.Suite.ChildTimeout
 public import MitosGateTest.Suite.CiLogSanitize
 public import MitosGateTest.Suite.CiSelect
 public import MitosGateTest.Suite.Driver
+public import MitosGateTest.Suite.Extract
 public import MitosGateTest.Suite.Imports
 public import MitosGateTest.Suite.Judgment
 public import MitosGateTest.Suite.LandCloses
@@ -55,6 +56,7 @@ def all : List Suite :=
     Suite.CiLogSanitize.suite,
     Suite.CiSelect.suite,
     Suite.Driver.suite,
+    Suite.Extract.suite,
     Suite.Imports.suite,
     Suite.Judgment.suite,
     Suite.LandCloses.suite,

@@ -1,0 +1,278 @@
+module
+
+public import Lean.Data.Json
+public import MitosGate.Sandbox
+public import MitosGate.Worker
+public import MitosGateTest.Suite
+public import MitosGateTest.Suite.SandboxProbes
+public import MitosGateTest.Workspace
+
+@[expose] public section
+
+/-!
+The worker (P3-005, #666): `mitos-gate extract`, and the pieces of `MitosGate.Worker` that it runs.
+
+The pure half reads worker output as the gate does: `Mark.parse` takes the closed grammar and
+refuses what is off it, and `readFacts` reads each key from the bytes the gate holds, so a span
+that cuts a character or leaves the file gives no fact.
+
+The program half runs `extract run` on acme's accepted GoMod plugin over the 13 cases of the GoMod
+corpus and compares what the gate reads from the marks with `expected.tsv`; changes one byte of the
+plugin, and of the record, and requires exit 2 with the plugin named and no run; and runs
+`extract select` over paths. A launch that outlives its limit is stopped, and one that prints too
+much is killed, through `Worker.launch`, the function `extract run` and gate 7 launch with. Its
+program is a stand-in (`bash` in a busy loop, `yes`): a plugin that diverges cannot be accepted, and
+`extract run` refuses an unaccepted one before it launches anything.
+
+Like `SandboxProbes`, the program half needs a normal user, `bwrap`, unprivileged user namespaces,
+and a core whose packages are built. It fails when they are missing.
+-/
+
+namespace MitosGateTest.Suite.Extract
+
+open Lean (Json)
+open MitosGate MitosGate.Worker
+open System (FilePath)
+
+/-! ### The grammar -/
+
+def parseLine (s : String) : Except String Mark := Json.parse s >>= Mark.parse
+
+def ok (s : String) : Bool := (parseLine s).isOk
+
+def good : String :=
+  "{\"kind\":\"requires\",\"identKind\":\"go-module\",\"start\":7,\"len\":13,\"scope\":\"runtime\"}"
+
+/-- Each of these differs from `good` by one thing the grammar refuses. -/
+def refused : List (String × String) :=
+  [ ("an unknown scope",
+      "{\"kind\":\"requires\",\"identKind\":\"x\",\"start\":0,\"len\":1,\"scope\":\"prod\"}"),
+    ("an unknown kind",
+      "{\"kind\":\"needs\",\"identKind\":\"x\",\"start\":0,\"len\":1,\"scope\":\"dev\"}"),
+    ("a binds with no target",
+      "{\"kind\":\"binds\",\"identKind\":\"x\",\"start\":0,\"len\":1,\"scope\":\"dev\"}"),
+    ("a target on a provides",
+      "{\"kind\":\"provides\",\"identKind\":\"x\",\"start\":0,\"len\":1,\"scope\":\"dev\",\"target\":{\"kind\":\"a\",\"key\":\"b\"}}"),
+    ("a target on a requires",
+      "{\"kind\":\"requires\",\"identKind\":\"x\",\"start\":0,\"len\":1,\"scope\":\"dev\",\"target\":{\"kind\":\"a\",\"key\":\"b\"}}"),
+    ("a negative start",
+      "{\"kind\":\"requires\",\"identKind\":\"x\",\"start\":-1,\"len\":1,\"scope\":\"dev\"}"),
+    ("a fractional length",
+      "{\"kind\":\"requires\",\"identKind\":\"x\",\"start\":0,\"len\":1.5,\"scope\":\"dev\"}"),
+    ("a string start",
+      "{\"kind\":\"requires\",\"identKind\":\"x\",\"start\":\"0\",\"len\":1,\"scope\":\"dev\"}"),
+    ("a missing scope", "{\"kind\":\"requires\",\"identKind\":\"x\",\"start\":0,\"len\":1}"),
+    ("a missing identKind", "{\"kind\":\"requires\",\"start\":0,\"len\":1,\"scope\":\"dev\"}"),
+    ("a binds target with no key",
+      "{\"kind\":\"binds\",\"identKind\":\"x\",\"start\":0,\"len\":1,\"scope\":\"dev\",\"target\":{\"kind\":\"a\"}}"),
+    ("a line that is not an object", "[1,2]"),
+    ("a line that is not JSON", "requires go-module 7 13") ]
+
+def grammar : CheckM Unit := do
+  expect "Mark.parse reads a mark" (ok good) "the good line is refused"
+  expectEq "Mark.parse keeps each field"
+    ((parseLine good).toOption.map fun m => (m.kind.tag, m.identKind, m.start, m.len, m.scope.tag))
+    (some ("requires", "go-module", 7, 13, "runtime"))
+  expect "Mark.parse reads a binds target"
+    (match parseLine
+      "{\"kind\":\"binds\",\"identKind\":\"env\",\"start\":0,\"len\":3,\"scope\":\"test\",\"target\":{\"kind\":\"svc\",\"key\":\"db\"}}" with
+     | .ok { kind := .binds "svc" "db", .. } => true
+     | _ => false) "the target is not kept"
+  expect "Mark.parse ignores a key it does not know"
+    (ok ((good.dropEnd 1).toString ++ ",\"extra\":1}")) "an extra key is refused"
+  for (what, line) in refused do
+    expect s!"Mark.parse refuses {what}" (!ok line) s!"{line} is read"
+  let m : Mark := { kind := .binds "svc" "db", identKind := "env", start := 3, len := 4, scope := .build }
+  expectEq "Mark.parse reads what Mark.toJson writes" (Mark.parse m.toJson |>.toOption) (some m)
+
+/-! ### Reading keys -/
+
+def readTable : CheckM Unit := do
+  let bytes := "módulo/α".toUTF8
+  let at_ := fun (s l : Nat) => readSlice bytes s l
+  expectEq "readSlice reads a span of ASCII" (at_ 0 1) (some "m")
+  expectEq "readSlice reads a whole character" (at_ 1 2) (some "ó")
+  expectEq "readSlice refuses a span that starts inside a character" (at_ 2 2) none
+  expectEq "readSlice refuses a span that ends inside a character" (at_ 1 1) none
+  expectEq "readSlice reads a two-byte tail" (at_ (bytes.size - 2) 2) (some "α")
+  expectEq "readSlice refuses a span past the end" (at_ (bytes.size - 1) 2) none
+  expectEq "readSlice refuses a start past the end" (at_ (bytes.size + 1) 0) none
+  expectEq "readSlice reads the empty span at the end" (at_ bytes.size 0) (some "")
+  expectEq "readSlice reads the empty span at the start" (at_ 0 0) (some "")
+  let mark := fun (s l : Nat) =>
+    ({ kind := .requires, identKind := "k", start := s, len := l, scope := .runtime } : Mark)
+  expectEq "readFacts keys each mark by its span"
+    ((readFacts bytes #[mark 0 1, mark 1 2]).toOption.map (·.map (·.key))) (some #["m", "ó"])
+  expect "readFacts refuses a file when one mark does not read"
+    (!(readFacts bytes #[mark 0 1, mark 2 1]).isOk) "a mark that cuts a character gave a fact"
+  expect "readFacts refuses a file that is not UTF-8"
+    (!(readFacts (ByteArray.mk #[0xff, 0x61]) #[]).isOk) "bytes that are not UTF-8 gave facts"
+
+/-! ### The launch -/
+
+/-- The path of `name` under `/usr/bin` as the sandbox wants it: its own real path. -/
+def usrBin (name : String) : IO String := do
+  return (← IO.FS.realPath s!"/usr/bin/{name}").toString
+
+def launchChecks (unique : String) : CheckM Unit := do
+  let policy := fun (program : String) (seconds : Nat) => do
+    IO.ofExcept ((← Sandbox.workerPolicy program).tighten seconds)
+  let bash ← usrBin "bash"
+  -- a plugin over its time limit: busy, not asleep
+  let marker := s!"extract-busy-{unique}"
+  let t0 ← IO.monoMsNow
+  let r ← launch (← policy bash 2) bash #["-c", s!"while :; do :; done # {marker}"] .empty
+  let ms := (← IO.monoMsNow) - t0
+  expectEq "a program over its time limit is stopped" r.status Status.timeout
+  expect "the stop comes after the limit and well before the policy's" (2000 ≤ ms && ms ≤ 15000)
+    s!"{ms} ms"
+  IO.sleep 500
+  let left ← SandboxProbes.live marker
+  SandboxProbes.reap marker
+  expect "nothing of a program that was stopped is left running" left.isEmpty (toString left)
+  -- it prints more than its cap
+  let yes ← usrBin "yes"
+  let r ← launch (← policy yes 10) yes #[] .empty { output := 4096 }
+  expectEq "a program that prints past its cap is stopped" r.status Status.outputTooLarge
+  -- it ends by itself
+  let tru ← usrBin "true"
+  let r ← runFile (← policy tru 10) tru .empty
+  expect "a program that prints nothing ends ok with no marks" (r.status == .ok && r.marks.isEmpty)
+    (repr r.status |>.pretty)
+  let fls ← usrBin "false"
+  let r ← runFile (← policy fls 10) fls .empty
+  expectEq "a program that fails is its exit code" r.status (Status.exited 1)
+  let big ← launch (← policy tru 10) tru #[] (ByteArray.mk (Array.replicate 5 0)) { input := 4 }
+  expectEq "an input past its cap is not launched" big.status Status.inputTooLarge
+  -- what it prints is not marks
+  let echo ← usrBin "echo"
+  let r ← runFile (← policy echo 10) echo .empty
+  expect "a line that is not a mark is bad output" (match r.status with | .badOutput _ => true | _ => false)
+    (repr r.status |>.pretty)
+
+/-! ### `mitos-gate extract` -/
+
+def corpus (root : FilePath) : FilePath := root / "examples" / "acme" / "Models" / "GoMod" / "Corpus"
+
+/-- `expected.tsv`: for each case, its lines `kind TAB identity kind TAB key`, in a sorted list. -/
+def expectedByCase (text : String) : List (String × List String) :=
+  let rows := (text.splitOn "\n").filterMap fun l =>
+    if l.isEmpty || l.startsWith "#" then none
+    else match l.splitOn "\t" with
+      | case :: rest => some (case, "\t".intercalate rest)
+      | [] => none
+  let cases := (rows.map (·.1)).eraseDups
+  cases.map fun c => (c, ((rows.filter (·.1 == c)).map (·.2)).mergeSort (· ≤ ·))
+
+def factLine (f : Fact) : String := s!"{f.kind.tag}\t{f.identKind}\t{f.key}"
+
+def copyTree (src dst : FilePath) : IO Unit :=
+  Workspace.runOk "cp" #["-r", src.toString, dst.toString]
+
+def runExtract (ctx : Context) (args : Array String) : IO IO.Process.Output :=
+  Workspace.runGate ctx.root (#["extract"] ++ args) (cwd := ctx.root) (timeoutMs := some 1500000)
+
+def acme (ctx : Context) : FilePath := ctx.root / "examples" / "acme"
+
+def thirteen (ctx : Context) : CheckM Unit := do
+  let dir := corpus ctx.root
+  let pins ← IO.FS.readFile (dir / "pins.tsv")
+  let names := (pins.splitOn "\n").filterMap fun l =>
+    if l.isEmpty || l.startsWith "#" then none else (l.splitOn "\t").head?
+  expectEq "the corpus has 13 go.mod cases" names.length 13
+  let triage ← IO.FS.readFile (dir / "triage.tsv")
+  expect "the corpus has no triage line"
+    ((triage.splitOn "\n").all fun l => l.isEmpty || l.startsWith "#") "triage.tsv has a line"
+  let want := expectedByCase (← IO.FS.readFile (dir / "expected.tsv"))
+  let t0 ← IO.monoMsNow
+  let files : Array String := names.toArray.map fun (n : String) => (dir / "cases" / (FilePath.mk n)).toString
+  let out ← runExtract ctx
+    (#["run", "--workspace", (acme ctx).toString, "--plugin", "GoMod"] ++ files)
+  let ms := (← IO.monoMsNow) - t0
+  expectEq "extract run on the 13 cases exits 0" out.exitCode 0
+  unless out.exitCode == 0 do
+    expect "extract run on the 13 cases prints its marks" false s!"{out.stdout}{out.stderr}"
+    return
+  let lines := (out.stdout.splitOn "\n").filter (!·.isEmpty)
+  expectEq "extract run prints one line per file" lines.length names.length
+  for (n, l) in names.zip lines do
+    let bytes ← IO.FS.readBinFile (dir / "cases" / n)
+    let parsed : Except String (String × Array Mark × String) := do
+      let j ← Json.parse l
+      let file ← j.getObjValAs? String "file"
+      let status ← j.getObjValAs? String "status"
+      let marks ← (← (← j.getObjVal? "marks").getArr?).mapM Mark.parse
+      return (file, marks, status)
+    match parsed with
+    | .error e => expect s!"go.mod case {n}: the line parses" false e
+    | .ok (file, marks, status) =>
+      expectEq s!"go.mod case {n}: the file named is the one run" file (dir / "cases" / n).toString
+      expectEq s!"go.mod case {n}: its status" status "ok"
+      match readFacts bytes marks with
+      | .error e => expect s!"go.mod case {n}: every span reads" false e
+      | .ok facts =>
+        let got := (facts.toList.map factLine).mergeSort (· ≤ ·)
+        let exp := (want.lookup n).getD []
+        expect s!"go.mod case {n}: the gate's reading of the marks gives the model's facts"
+          (got == exp && !exp.isEmpty)
+          s!"{got.length} facts, expected.tsv has {exp.length}; first difference: {(got.zip exp).find? (fun (a, b) => a != b)}"
+  expect "expected.tsv names no case the run did not read" (want.all fun (c, _) => names.contains c)
+    (toString (want.map (·.1)))
+  IO.eprintln s!"extract run: 13 files, build and run, {ms} ms"
+
+def oneByte (ctx : Context) : CheckM Unit := do
+  IO.FS.withTempDir fun tmp => do
+    let ws := tmp / "acme"
+    copyTree (acme ctx) ws
+    let case := (corpus ctx.root / "cases" / "cobra").toString
+    let go := runExtract ctx #["run", "--workspace", ws.toString, "--plugin", "GoMod", case]
+    let before ← go
+    expectEq "an untouched copy of the workspace runs" before.exitCode 0
+    let plugin := ws / "Plugins" / "GoMod.lean"
+    IO.FS.writeFile plugin ((← IO.FS.readFile plugin) ++ " ")
+    let r ← go
+    expectEq "extract run exits 2 after a one-byte plugin edit" r.exitCode 2
+    expectContains "it names the plugin" r.stderr "GoMod"
+    expectContains "it names the field that differs" r.stderr "plugin_sha256"
+    expect "it ran nothing" r.stdout.isEmpty r.stdout
+    IO.FS.writeFile plugin ((← IO.FS.readFile (acme ctx / "Plugins" / "GoMod.lean")))
+    let record := ws / "accepted" / "GoMod.json"
+    let text ← IO.FS.readFile record
+    let flipped := text.replace "\"challenge_sha256\": \"f" "\"challenge_sha256\": \"e"
+    expect "the record edit changes one byte" (flipped != text && flipped.length == text.length)
+      "the record has no challenge_sha256 starting with f"
+    IO.FS.writeFile record flipped
+    let r ← go
+    expectEq "extract run exits 2 after a one-byte record edit" r.exitCode 2
+    expectContains "it names the plugin for the record too" r.stderr "GoMod"
+    IO.FS.removeFile record
+    let r ← go
+    expectEq "extract run exits 2 with no record" r.exitCode 2
+    let r ← runExtract ctx #["run", "--workspace", ws.toString, "--plugin", "../GoMod", case]
+    expectEq "extract run exits 2 for a plugin name that is not an identifier" r.exitCode 2
+    let r ← runExtract ctx #["run", "--workspace", ws.toString, "--plugin", "GoMod"]
+    expectEq "extract run exits 2 with no file" r.exitCode 2
+
+def selecting (ctx : Context) : CheckM Unit := do
+  let paths := #["go.mod", "tools/cmd/go.mod", "notgo.mod", "deps.toy", "README.md", "go.mod.orig"]
+  let r ← runExtract ctx
+    (#["select", "--workspace", (acme ctx).toString, "--"] ++ paths)
+  expectEq "extract select exits 0" r.exitCode 0
+  expectEq "extract select names each plugin whose model reads a path"
+    ((r.stdout.splitOn "\n").filter (!·.isEmpty))
+    ["go.mod\tGoMod", "tools/cmd/go.mod\tGoMod", "deps.toy\tToyRequire"]
+
+def run (ctx : Context) : CheckM Unit := do
+  grammar
+  readTable
+  match ← SandboxProbes.Host.check with
+  | .error e => expect "the host can run a worker" false e
+  | .ok _ =>
+    launchChecks s!"{(← IO.monoNanosNow) % 1000000000}"
+    thirteen ctx
+    oneByte ctx
+    selecting ctx
+
+def suite : Suite := { module := this_module%, run }
+
+end MitosGateTest.Suite.Extract
