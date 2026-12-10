@@ -2,13 +2,8 @@
 # sync-pstack.sh [<commit>]
 #
 # Replaces .claude/skills/pstack with upstream's harness/pstack/claude-code at <commit>, a full
-# 40-character id (default: the tip of upstream main), and rewrites .claude/skills/pstack/PIN.md.
-# Then it refreshes the copies under .agents: it deletes .agents/skills/<name> and
-# .agents/agents/<name> for each skill and agent that upstream dropped, and runs
-# `agents-skills.py sync`, which copies each vendored skill and agent there. It prints the files
-# that changed.
-# It copies upstream's bytes and executable bits as they are. It never merges or edits a vendored
-# file: a change that mitos needs goes in a mitos-owned skill or agent instead.
+# 40-character id (default: the tip of upstream main), rewrites its PIN.md, refreshes the copies
+# under .agents with `agents-skills.py sync`, and prints the files that changed.
 set -euo pipefail
 export LC_ALL=C
 root=$(cd "$(dirname "$0")/../.." && pwd)
