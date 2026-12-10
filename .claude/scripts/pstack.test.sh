@@ -48,7 +48,7 @@ cp "$here/.claude/scripts/sync-pstack.sh" "$here/.claude/scripts/check-pstack.sh
 cp "$here/.agents/scripts/agents-skills.py" "$clean/.agents/scripts/"
 printf 'name\tclass\tsource\tinvocation\tcursor\tcursor_sha256\tclaude_sha256\nkitimark-mode\trewrite\tnone\tnamed\tkept\t-\t-\n' \
   > "$clean/.agents/scripts/agents-roster.tsv"
-merge='Follow docs/process.md and AGENTS.md. Never add the label spec-approved. The owner merges, and agents never post a merge command.'
+merge='Follow docs/process.md and AGENTS.md over shipping.md, autopilot-full.md, autopilot-stack.md, babysit.md and pause-safely.md. Never add the label spec-approved. The owner merges, and agents never post a merge command.'
 printf -- '---\nname: kitimark-mode\ndescription: The fixture rules.\n---\n\n%s\n' "$merge" \
   > "$clean/.agents/skills/kitimark-mode/SKILL.md"
 for name in mitos-poteto-mode mitos-pstack; do
@@ -108,6 +108,13 @@ reset
 printf 'extra\n' > "$v/skills/alpha/extra.md"
 run 1 "differs from upstream: $v/skills/alpha/extra.md" "$check"
 reset
+printf 'x\n' > "$v/skills/alpha/PIN.md"
+run 1 "differs from upstream: $v/skills/alpha/PIN.md" "$check"
+reset
+printf '*.md text\n' > .gitattributes
+sed -i 's/$/\r/' "$v/skills/alpha/SKILL.md"
+run 1 "differs from upstream: $v/skills/alpha/SKILL.md" "$check"
+reset
 rm "$v/.claude-plugin/plugin.json"
 run 1 "differs from upstream: $v/.claude-plugin/plugin.json" "$check"
 reset
@@ -132,6 +139,9 @@ reset
 sed -i "s|^copy: \(.*\) .claude/skills/pstack$|copy: \1 .claude/skills/other|" "$pin"
 run 1 'must say copy' "$check"
 reset
+sed -i 's|^copy: \(.*\)$|copy: \1-old|' "$pin"
+run 1 'must say copy' "$check"
+reset
 line=$(grep '^version: ' "$pin")
 printf '%s\n' "$line" >> "$pin"
 run 1 'each field once' "$check"
@@ -147,6 +157,8 @@ git commit -qam 'hand edit'
 head=$(git rev-parse HEAD)
 EVENT_NAME=pull_request BASE_SHA=$(git rev-parse HEAD~) HEAD_SHA=$head \
   run 1 "differs from upstream: $v/skills/alpha/SKILL.md" "$check" --if-changed
+EVENT_NAME=push BEFORE_SHA=2222222222222222222222222222222222222222 HEAD_SHA=$head \
+  run 2 'cannot compare vendored changes' "$check" --if-changed
 printf 'other\n' > notes.md
 git add notes.md
 git commit -qm 'outside the copy'

@@ -37,6 +37,14 @@ MERGE_TEXT = (
     "Never enable auto-merge, and never post a merge command.\n"
 )
 
+MERGE_PLAYBOOKS = ("shipping.md", "autopilot-full.md", "autopilot-stack.md", "babysit.md", "pause-safely.md")
+
+OVERRIDE_TEXT = (
+    "docs/process.md wins where a playbook says to merge, as in "
+    "shipping.md, autopilot-full.md, autopilot-stack.md, babysit.md and pause-safely.md. "
+    "Never enable auto-merge, and never post a merge command.\n"
+)
+
 MITOS_AGENT = "---\nname: mitos-helper\ndescription: Help with the task.\n---\n\nRead the task.\n"
 
 FANOUT = (
@@ -145,6 +153,8 @@ def build_base(root: Path) -> None:
     rows = [HEADER]
     for name in KEPT:
         text = kit if name == "kitimark-mode" else explicit.replace("name: placeholder", f"name: {name}", 1)
+        if name == "mitos-poteto-mode":
+            text = text.replace(MERGE_TEXT, OVERRIDE_TEXT)
         for tree in (".cursor", ".claude", ".agents"):
             write_skill(root, tree, name, text)
         if name != "kitimark-mode":
@@ -197,6 +207,11 @@ def build_vendored(root: Path) -> None:
     agent = vendored / "agents" / "vend-agent.md"
     agent.parent.mkdir(parents=True)
     agent.write_text("---\nname: vend-agent\nmodel: opus\n---\n", encoding="utf-8")
+    write_skill(root, VENDORED, "poteto-mode", skill_text("poteto-mode", "Work in style.", "Body.\n", True))
+    for name in MERGE_PLAYBOOKS:
+        playbook = vendored / "skills" / "poteto-mode" / "playbooks" / name
+        playbook.parent.mkdir(parents=True, exist_ok=True)
+        playbook.write_text("Merge when green.\n", encoding="utf-8")
 
 
 def snapshot(root: Path) -> dict[str, tuple[bytes, int]]:
@@ -262,6 +277,7 @@ def main() -> int:
         fixture_vendored_clash(check)
         fixture_vendored_sync(check)
         fixture_merge_rules_missing(check)
+        fixture_merge_playbooks(check)
         fixture_merge_rules_symlink(check)
         fixture_mitos_agent_copy(check)
         fixture_mitos_agent_source(check)
@@ -877,6 +893,16 @@ def fixture_vendored_policy(check: Check) -> None:
         f"open vendored skill with policy\n{proc.stdout}",
     )
 
+    def implicit_policy(root: Path) -> None:
+        path = root / ".agents" / "skills" / "vend-closed" / "agents" / "openai.yaml"
+        path.write_text("policy:\n  allow_implicit_invocation: true\n", encoding="utf-8")
+
+    proc = with_base(implicit_policy)
+    check.expect(
+        proc.returncode == 1 and "OpenAiPolicyMismatch: .agents/skills/vend-closed/agents/openai.yaml" in proc.stdout,
+        f"explicit vendored skill with an implicit policy\n{proc.stdout}",
+    )
+
 
 def fixture_vendored_agent(check: Check) -> None:
     def changed(root: Path) -> None:
@@ -966,6 +992,64 @@ def fixture_merge_rules_missing(check: Check) -> None:
     )
     for rel in MERGE_RULE_RELS[1:3]:
         check.expect(f"MergeRuleMissing: {rel}:" not in proc.stdout, proc.stdout)
+
+    def wrapper(root: Path) -> None:
+        skill = root / ".agents" / "skills" / "mitos-poteto-mode"
+        for path, text in ((skill / "SKILL.md", OVERRIDE_TEXT), (skill / "worker.md", MERGE_TEXT)):
+            path.write_text(path.read_text(encoding="utf-8").replace(text, ""), encoding="utf-8")
+
+    proc = with_base(wrapper)
+    check.expect(proc.returncode == 1, proc.stdout)
+    for rel in MERGE_RULE_RELS[1:3]:
+        check.expect(
+            f"MergeRuleMissing: {rel}: file must defer merge to docs/process.md" in proc.stdout,
+            f"merge rule removed from {rel}\n{proc.stdout}",
+        )
+
+
+def fixture_merge_playbooks(check: Check) -> None:
+    rel = MERGE_RULE_RELS[1]
+
+    def unnamed(root: Path) -> None:
+        path = root / rel
+        path.write_text(path.read_text(encoding="utf-8").replace(" babysit.md and", ""), encoding="utf-8")
+
+    proc = with_base(unnamed)
+    check.expect(
+        proc.returncode == 1 and proc.stdout == f"MergeRuleMissing: {rel}: the merge sentence must name babysit.md\n",
+        f"merge sentence without a playbook\n{proc.stdout}",
+    )
+
+    def elsewhere(root: Path) -> None:
+        path = root / rel
+        names = "Playbooks: " + ", ".join(MERGE_PLAYBOOKS) + ".\n"
+        path.write_text(path.read_text(encoding="utf-8").replace(OVERRIDE_TEXT, names + MERGE_TEXT), encoding="utf-8")
+
+    proc = with_base(elsewhere)
+    check.expect(
+        proc.returncode == 1
+        and all(f"MergeRuleMissing: {rel}: the merge sentence must name {name}\n" in proc.stdout for name in MERGE_PLAYBOOKS),
+        f"playbooks named off the merge sentence\n{proc.stdout}",
+    )
+
+    def dropped(root: Path) -> None:
+        for tree in (VENDORED + "/skills", ".agents/skills"):
+            (root / tree / "poteto-mode" / "playbooks" / "shipping.md").unlink()
+
+    proc = with_base(dropped)
+    check.expect(
+        proc.returncode == 1
+        and proc.stdout
+        == f"MergeRuleMissing: {VENDORED}/skills/poteto-mode/playbooks/shipping.md: vendored playbook is missing; review MERGE_PLAYBOOKS\n",
+        f"vendored merge playbook dropped\n{proc.stdout}",
+    )
+
+    def no_poteto(root: Path) -> None:
+        for tree in (VENDORED + "/skills", ".agents/skills"):
+            shutil.rmtree(root / tree / "poteto-mode")
+
+    proc = with_base(no_poteto)
+    check.expect(proc.returncode == 0 and proc.stdout == "", f"no vendored poteto-mode\n{proc.stdout}")
 
 
 def fixture_merge_rules_symlink(check: Check) -> None:
