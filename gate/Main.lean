@@ -13,6 +13,7 @@ public import MitosGate.LandClosesCli
 public import MitosGate.WorkflowCli
 public import MitosGate.WatchCli
 public import MitosGate.SuitesCli
+public import MitosGate.Worker
 
 @[expose] public section
 
@@ -59,6 +60,15 @@ def usage : String := s!"usage:
                                 [--seconds N] -- <command> [arg]...
   mitos-gate sandbox argv worker [--seconds N] -- <program> [arg]...
                                                  print each argument followed by a NUL byte
+  mitos-gate extract run --workspace <dir> --plugin <P> [--mitos-root <dir>] [--seconds N] <file>...
+                                                 run an accepted plugin's worker on each file: one line of
+                                                 JSON per file, in order, with its status and its marks
+                                                 (no keys). Exit 0 when every file ended ok, 1 when one
+                                                 did not, 2 when nothing ran: a record that differs from
+                                                 the one recomputed from gate 0's inputs, or a failed build
+  mitos-gate extract select --workspace <dir> [--plugin <P>]... [--mitos-root <dir>] [--seconds N] -- <path>...
+                                                 <path><TAB><plugin> for each path that an accepted
+                                                 plugin's model reads
   mitos-gate cheats [--jobs N] [--timeout S] [case]...
                                                  run the cheat corpus (eval/cheats/), N runs at a time
                                                  (default 4), each stopped after S seconds (default 600)
@@ -231,6 +241,7 @@ def cli (args : List String) : IO UInt32 := do
   | "runlog" :: rest => RunLog.cli rest usage
   | "content-id" :: rest => ContentId.cli rest usage
   | "sandbox" :: rest => Sandbox.cli rest usage
+  | "extract" :: rest => Worker.cli rest usage
   | "cheats" :: rest => CheatsRun.cli rest usage
   | "land-closes" :: rest => LandClosesCli.cli rest usage
   | "workflow" :: rest => WorkflowCli.cli rest usage

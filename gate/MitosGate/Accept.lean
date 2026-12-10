@@ -217,7 +217,7 @@ def report (g : GateId) (ok : Bool) (detail : String := "") : IO Unit := do
   let status := if ok then "PASS" else "FAIL"
   IO.println (ciLine s!"{g.label}: {status}{if detail.isEmpty then "" else " — " ++ detail}")
 
-private def validIdent (s : String) : Bool :=
+def validIdent (s : String) : Bool :=
   !s.isEmpty && s.toList.all (fun c => c.isAlphanum || c == '_') && (s.toList.head!).isAlpha
 
 abbrev GateM := ExceptT (GateId × Cause) IO
@@ -801,6 +801,24 @@ def BuildCompare.detail : BuildCompare → Option String
   | .changed files => some s!"the plugin's run changed {", ".intercalate files}"
   | .unreadable why => some why
 
+def asPaths (fs : Array (String × String)) : List (System.FilePath × String) :=
+  fs.toList.map fun (r, t) => (⟨r⟩, t)
+
+/-- The first path that a judging directory cannot take: one under core's `Mitos/`, or one two files
+share. -/
+def pathClash (rels : List String) : Option String :=
+  rels.find? fun r => r.startsWith "Mitos/" || (rels.filter (· == r)).length > 1
+
+/-- Writes a judging directory: the toolchain pin, an empty `packages/`, then core's files and
+`files`, each at its path under `dir`. -/
+def writeJudging (dir : System.FilePath) (i : Inputs) (files : List (System.FilePath × String)) :
+    IO Unit := do
+  IO.FS.writeFile (dir / "lean-toolchain") i.toolchain
+  IO.FS.createDir (dir / "packages")
+  for (rel, txt) in asPaths i.core ++ files do
+    if let some p := (dir / rel).parent then IO.FS.createDirAll p
+    IO.FS.writeFile (dir / rel) txt
+
 def judge (c : Config) (built : BuiltCheck) (i : Inputs) (chal adequacyChal : String) :
     GateM Unit := do
   let m := i.models
@@ -811,22 +829,15 @@ def judge (c : Config) (built : BuiltCheck) (i : Inputs) (chal adequacyChal : St
       ("examples.json", examplesComparatorJson m),
       ("adequacy.json", adequacyComparatorJson m),
       ("lakefile.toml", i.lake.lakefile), ("lake-manifest.json", i.lake.manifest) ]
-  let paths (fs : Array (String × String)) : List (System.FilePath × String) :=
-    fs.toList.map fun (r, t) => (⟨r⟩, t)
-  let files := paths m.files ++ generated
+  let files := asPaths m.files ++ generated
   let rels := files.map (·.1.toString)
   let (packages, dir) ← atGate .sandbox do
-    if let some r := rels.find? fun r => r.startsWith "Mitos/" || (rels.filter (· == r)).length > 1 then
+    if let some r := pathClash rels then
       throwThe IO.Error <| IO.userError s!"two files of the judging directory would share the path {r}"
     let packages ← IO.FS.realPath (c.mitosRoot / "core" / ".lake" / "packages")
     return (packages, ← IO.FS.realPath (← IO.FS.createTempDir))
   let gates : GateM Unit := do
-    atGate .sandbox do
-      IO.FS.writeFile (dir / "lean-toolchain") i.toolchain
-      IO.FS.createDir (dir / "packages")
-      for (rel, txt) in paths i.core ++ files do
-        if let some p := (dir / rel).parent then IO.FS.createDirAll p
-        IO.FS.writeFile (dir / rel) txt
+    atGate .sandbox (writeJudging dir i files)
     atGate .adequacy do
       match ← examplesLayout m with
       | .error reason =>
@@ -871,7 +882,9 @@ def writeByRename (tmp file : System.FilePath) (text : String) : IO Unit := do
     try IO.FS.removeFile tmp catch _ => pure ()
     throw e
 
-def writeRecord (c : Config) (i : Inputs) (chal adequacyChal : String) : IO Unit := do
+/-- The text of a plugin's accepted record, which `writeRecord` writes and `Worker.checkRecord`
+recomputes. -/
+def recordText (c : Config) (i : Inputs) (chal adequacyChal : String) : IO String := do
   let mut coreCat := ""
   for (rel, txt) in i.core do coreCat := coreCat ++ rel ++ "\n" ++ txt
   let rec_ := s!"\{
@@ -887,6 +900,10 @@ def writeRecord (c : Config) (i : Inputs) (chal adequacyChal : String) : IO Unit
   \"paranoid\": {c.paranoid}
 }
 "
+  return rec_
+
+def writeRecord (c : Config) (i : Inputs) (chal adequacyChal : String) : IO Unit := do
+  let rec_ ← recordText c i chal adequacyChal
   let dir := c.workspace / "accepted"
   let file := dir / s!"{c.plugin}.json"
   let tmp := dir / s!".{c.plugin}.json.{← IO.Process.getPID}.tmp"
