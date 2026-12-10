@@ -112,8 +112,8 @@ This section is in `references/pr-owner.md`, except the footer rule below, which
 
 Every agent that posts to GitHub follows the Attribution section of the root CLAUDE.md.
 Use the footer for the agent that posted. This covers PR bodies, issues and comments. Each
-agent's report lists the ids of its issue and PR conversation comments for the watcher's echo
-filter.
+agent's report lists the ids of its posts. The watcher uses the ids of issue and PR conversation
+comments to suppress echoes from the current session (see Watchers).
 
 ## Rounds
 

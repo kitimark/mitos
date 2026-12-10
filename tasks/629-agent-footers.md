@@ -2,9 +2,9 @@
 
 goal: Codex, Cursor and Antigravity can sign their own GitHub posts, and the watcher reports their comments from outside the current session.
 statement: none (repository tooling)
-touches: CLAUDE.md, .claude/README.md, .claude/hooks/pr-state{,.test}.sh, .claude/scripts/lib/comment-voice.jq, .claude/scripts/watch-github{,.test}.sh, .claude/scripts/watch-own.sh, .claude/scripts/pre-pr-check{,.test}.sh, .claude/scripts/open-pr.test.sh, .claude/skills/kitimark-mode/{SKILL.md,references/root.md}, .agents/skills/kitimark-mode/{SKILL.md,references/root.md}, .agents/scripts/agents-roster.tsv
+touches: CLAUDE.md, .claude/README.md, .claude/hooks/pr-state{,.test}.sh, .claude/hooks/check-no-session-link.sh, .claude/scripts/lib/comment-voice.jq, .claude/scripts/watch-github{,.test}.sh, .claude/scripts/watch-own.sh, .claude/scripts/pre-pr-check{,.test}.sh, .claude/scripts/open-pr.test.sh, .claude/skills/kitimark-mode/{SKILL.md,references/root.md}, .agents/skills/kitimark-mode/{SKILL.md,references/root.md}, .agents/scripts/agents-roster.tsv, tasks/502-watch/HANDOVER.md
 must_not_touch: plan/, gate/, gate-test/, .github/, core/, statements.lock, models.lock
-checks: watch-github.test.sh, pr-state.test.sh, pre-pr-check.test.sh, open-pr.test.sh, gh-api-rest.test.sh, sourced-bash.test.sh, agents-skills.py check, runlog
+checks: watch-github.test.sh, pr-state.test.sh, pre-pr-check.test.sh, open-pr.test.sh, check-no-session-link.test.sh, gh-api-rest.test.sh, sourced-bash.test.sh, agents-skills.py check, runlog
 budget: 8 iterations · 90 min wall · tokens not counted
 escalation: fixture replay → GitHub REST read → split if needed
 

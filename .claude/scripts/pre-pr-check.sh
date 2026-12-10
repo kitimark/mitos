@@ -16,7 +16,7 @@
 #   run-log          the diff changes or deletes a run record that is on the base
 #   touches          with --task, a changed file that the task file's touches: list leaves out
 #   body             with --body-file, a session or project link, a Claude-Session: line, or a
-#                    footer other than one blank line, `---`, then the Claude Code footer line
+#                    footer other than one blank line, `---`, then a posting tool's footer from CLAUDE.md
 #   review           with --body-file, no `## Local review` section, no `head:` line in it, a
 #                    `head:` line that names no commit or one that is not an ancestor of HEAD,
 #                    a lens line (drift, pin, scope, Comment Sicko) missing from it, or a lens
