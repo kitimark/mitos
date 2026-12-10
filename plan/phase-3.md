@@ -194,7 +194,7 @@ No other PR is a prerequisite. An open PR that touches no core file can merge du
   must not hide in both: the oracles of `eval/oracle/` and `run/check-evidence.sh`. A check of
   the shape of a workflow moves onto the Lean reader (`workflow pins`) and runs after the build,
   not before it. A row's tests are the cases that test what its Owns cell holds, with each new
-  suite named in the check matrix of `docs/process.md`. Subtract before you add: a dead script
+  suite registered as above, not named in `docs/process.md`. Subtract before you add: a dead script
   goes in its own PR before the moves, and a row that moves a case deletes the old copy, and
   what only it used, in the same PR (#893, owner decision 4). The owner decided the rule on 9 Dec
   in the project thread ("Yes, all recommended calls" on the sandbox design and the Phase 3
