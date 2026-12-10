@@ -1,38 +1,26 @@
 # Third-party notices
 
-The skills and agents listed below are adapted from **pstack**, part of
-https://github.com/cursor/plugins (directory `pstack/`, commit `2776ddd`, pstack version 0.15.36),
-and are used under the MIT License reproduced below.
+**pstack**, part of https://github.com/cursor/plugins, is used under the MIT License reproduced
+below.
 
-Ported files (all modified from the originals: Cursor tool names, model slugs and file paths were
-replaced with their Claude Code equivalents; see `.claude/README.md`):
+Unmodified copies, byte for byte at the commit that `.claude/skills/pstack/PIN.md` names (pstack
+version 0.15.51):
 
-- `skills/automate-me/SKILL.md`
-- `skills/no-comments/SKILL.md` (re-synced with commit `63912a9`)
-- `skills/unslop/SKILL.md` (unchanged)
-- `skills/how/SKILL.md`, `skills/how/references/*` (references unchanged)
-- `skills/why/SKILL.md`, `skills/why/references/**` (references unchanged)
-- `agents/comment-sicko.md`
-- `skills/poteto-mode/SKILL.md`, `skills/poteto-mode/playbooks/*.md` (22 of upstream's 23),
-  `skills/poteto-mode/references/bugbot-triage.md` (unchanged),
-  `skills/poteto-mode/scripts/check-plan.mjs` (unchanged)
-- `skills/principle-*/SKILL.md` (24 skills, all but `principle-split-by-topic`,
-  which is mitos's own; all unchanged except `principle-type-system-discipline`)
-- `skills/architect/SKILL.md`, `skills/architect/references/*` (references unchanged)
-- `skills/arena/SKILL.md`
-- `skills/swarm/SKILL.md`
-- `skills/interrogate/SKILL.md`
-- `skills/in-your-own-words/SKILL.md` (unchanged)
-- `skills/benchmark-checklist/SKILL.md` (unchanged)
-- `skills/figure-it-out/SKILL.md`
-- `skills/ketchup/SKILL.md`
-- `skills/bro/SKILL.md` (unchanged)
-- `skills/tdd/SKILL.md` (unchanged)
-- `skills/show-me-your-work/SKILL.md`, `skills/show-me-your-work/references/decision-log-template.tsv`
-  and `skills/show-me-your-work/scripts/log.sh` (template and script unchanged)
-- `skills/reflect/SKILL.md`, `skills/reflect/references/*`
-- `skills/technical-writing/SKILL.md` (unchanged)
-- `agents/poteto-agent.md`
+- `.claude/skills/pstack/`: upstream's `harness/pstack/claude-code`, with its `LICENSE`. Only
+  `PIN.md` is mitos's own.
+- `.agents/skills/<name>/` for each skill under `.claude/skills/pstack/skills/`, and
+  `.agents/agents/poteto-agent.md` and `.agents/agents/comment-sicko.md`: copies of the files
+  above. `.agents/skills/<name>/agents/openai.yaml` is added to an explicit-only skill that ships
+  none.
+
+Adapted from pstack 0.15.36 (`.claude/README.md`, Old ports):
+
+- `.claude/skills/mitos-poteto-mode/playbooks/orchestrate.md` and its `.agents` copy: upstream's
+  `poteto-mode/playbooks/orchestrate.md`, which upstream later moved out of pstack, with Claude
+  Code tool names, models and paths.
+- Passages of the other `mitos-*` skills and agents under `.claude/skills/`, `.claude/agents/`,
+  `.agents/skills/` and `.agents/agents/`, such as `mitos-architect`'s Build depth and Outputs.
+  The rest of those files is mitos's own text about how to run the pstack skills here.
 
 ---
 
