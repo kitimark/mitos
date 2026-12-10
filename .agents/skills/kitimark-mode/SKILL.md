@@ -33,7 +33,7 @@ root. It does its brief's work itself and follows the parts of this file for its
   what it already has. It edits no repository file.
 - Everything else goes to an agent from the role table below: building, fixing, rebasing,
   pushing, answering review threads, and any check that runs longer than about a minute. CI
-  failures and bot findings on a PR go to that PR's owner. A failure no PR owns yet, such as a
+  failures and review comments on a PR go to that PR's owner. A failure no PR owns yet, such as a
   red nightly run, goes to a researcher first.
 - **Tripwire.** If the root is about to edit a repository file, push, rebase or wait in the
   foreground on a long run, it stops and hands the job to an agent instead. A root that does the
