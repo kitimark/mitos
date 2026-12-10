@@ -26,7 +26,7 @@ this repository. pstack (MIT; see `THIRD_PARTY_NOTICES.md`) is vendored byte for
 | `/mitos-poteto-mode` | skill | you type it; `kitimark-mode` names its Orchestrate playbook for a program of many PRs | pstack's poteto-mode with mitos's Subagents section, the slop strip and control skill, the Split by Topic principle, playbook changes (Opening a PR, Babysit, Shipping, Autopilot, Pause safely, Feature, Multi-phase plan, Session pickup), `worker.md` (mitos rules on top of pstack's worker bar), **Forge** in `references/forge.md` (GitHub REST routes, because Claude Code sessions block GraphQL), and `playbooks/orchestrate.md`, which upstream moved to a separate Cursor SDK plugin |
 | `mitos-poteto-agent` | agent | spawned inside a `/mitos-poteto-mode` step, with `model` and `effort` from the parent | follows pstack's `poteto-agent` after reading `mitos-poteto-mode` |
 | `mitos-comment-sicko` | agent | spawned by `/mitos-no-comments`, on `opus` | follows pstack's `comment-sicko`, but traces how and why with git itself, because a subagent cannot start `/why`'s subagents |
-| `/mitos-architect` | skill | you type it, or the Architect role, `/mitos-no-comments` or a playbook follows it | pstack's architect with `opus` and `sonnet` runners through `/mitos-arena`, the module map and invariant rules, red flags, Build depth and Outputs that plan-time designs use (`kitimark-mode`, `references/root.md`) |
+| `/mitos-architect` | skill | you type it, or the Architect role, `/mitos-no-comments` or a playbook follows it | pstack's architect with `opus` and `sonnet` runners through `/mitos-arena`, the module map and invariant rules, the three mitos design red flags, Build depth and Outputs that plan-time designs use (`kitimark-mode`, `references/root.md`) |
 | `/mitos-arena`, `/mitos-swarm`, `/mitos-interrogate` | skills | you type them, or a skill or playbook follows them | pstack's arena, swarm and interrogate with runners, judges, workers and adversaries on `opus` and `sonnet` in worktrees |
 | `/mitos-how`, `/mitos-why`, `/mitos-teach` | skills | you type them, or another skill follows them | pstack's how, why and teach with mitos's models; `why` reads PR discussions through `gh api` REST routes; `teach` skips the generated image |
 | `/mitos-no-comments` | skill | you type it, `/pre-pr-review` runs it before a PR opens, or `/mitos-poteto-mode` runs it before review | pstack's no-comments with `mitos-comment-sicko` on `opus` on the caller's working tree |
@@ -51,9 +51,11 @@ no mitos change (`unslop`, `tdd`, `technical-writing`, `bro`, `in-your-own-words
 is now vendored too. Where upstream
 itself changed or removed a part since the old pin, upstream's version is followed: architect's
 phases and rationale template, how's explorers, why's investigators, reflect's reviewers and the
-Multi-phase plan skeleton. Upstream removed `poteto-mode/playbooks/orchestrate.md` and
-`scripts/check-plan.mjs`; the Orchestrate playbook lives on in `/mitos-poteto-mode`, and the
-Multi-phase plan playbook no longer runs a checker.
+Multi-phase plan skeleton. Upstream removed `poteto-mode/playbooks/orchestrate.md`,
+`scripts/check-plan.mjs` and architect's `references/design-red-flags.md`; the Orchestrate
+playbook lives on in `/mitos-poteto-mode`, the Multi-phase plan playbook no longer runs a checker,
+and `/mitos-architect` screens a design for its three mitos red flags only, not for the eight
+general ones that file listed.
 
 ## Neutral copy
 
