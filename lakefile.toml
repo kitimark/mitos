@@ -1,6 +1,7 @@
 name = "mitos"
 defaultTargets = ["mitos-gate"]
 testDriver = "«mitos-test»"
+requiresModuleSystem = true
 packagesDir = "core/.lake/packages"
 
 [[require]]

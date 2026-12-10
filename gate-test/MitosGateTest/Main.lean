@@ -1,6 +1,8 @@
-import MitosGateTest.Driver
-import MitosGateTest.Fixtures
-import MitosGateTest.Registry
+module
+
+public import MitosGateTest.Driver
+public import MitosGateTest.Fixtures
+public import MitosGateTest.Registry
 
 /-!
 The `lake test` driver (`testDriver = "«mitos-test»"` in `lakefile.toml`): `MitosGateTest.Driver`
@@ -9,7 +11,7 @@ repository root. It also imports `MitosGateTest.Fixtures`, so `lake test` compil
 module of the gate.
 -/
 
-def main (args : List String) : IO UInt32 := do
+public def main (args : List String) : IO UInt32 := do
   MitosGateTest.Driver.run
     { root := ← IO.currentDir, registry := MitosGateTest.Registry.all,
       runId := ← IO.getEnv "GITHUB_RUN_ID" } args
