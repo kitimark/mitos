@@ -9,9 +9,9 @@ Watchers), and the root resumes the same owner with SendMessage once the monitor
 result. A brief never stops it at "code-ready" for the root to open the PR. The root never
 takes over a round. A round ends when the owner reports its head as merge-ready or as waiting on
 the user. An owner that returned as "pushed, waiting on CI" has not ended its round, so the root
-resumes it. The resumed owner handles the red CI and the bot findings on that push itself. A
+resumes it. The resumed owner handles the red CI and any review comments on that push itself. A
 later round goes to a fresh PR owner with consolidated scope. Such a round is, for example, a red
-check after a later rebase, a new blocking bot finding on a reported head, or a blocking finding
+check after a later rebase, a new blocking review comment on a reported head, or a blocking finding
 from a verifier.
 The consolidated scope is the first brief, every later directive, the last report and the
 branch. The **poteto-mode** skill's "Fresh subagents by default" names the same exception. On an
@@ -65,7 +65,7 @@ the root resumes that same owner the same way.
    (`gh api -X POST repos/{owner}/{repo}/actions/runs/<id>/rerun-failed-jobs`). When `prove`
    failed because a job it needs was cancelled (not timed out) at the current head, re-run the
    run that `gate`'s message names, not the latest run.
-6. Check each bot finding against the code. Fix the real blocking ones and file the real minor
+6. Check each review comment against the code. Fix the real blocking ones and file the real minor
    ones (see Rounds). Reply on every thread with the fixing commit, the follow-up issue or the
    reason the code stays as it is. Leave a security finding's thread open for the user.
 7. Update the task file and the run log in the same PR. The run log is one new file per attempt,
@@ -87,7 +87,7 @@ the root resumes that same owner the same way.
   If CI is still running after two such calls, the owner reports its head as "pushed, waiting on
   CI" and returns. The owner does not keep polling. The root's monitor shows the result, and the
   root then resumes that same owner with SendMessage, which keeps the owner's context. The resumed
-  owner finishes its own round. It reads the checks and the bot's threads, fixes red CI and real
+  owner finishes its own round. It reads the checks and the review threads, fixes red CI and real
   findings, answers every thread, and pushes and waits again the same way (see PR owners carry
   their PR).
 

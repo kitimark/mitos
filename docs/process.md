@@ -64,7 +64,6 @@ designs).
 | Red team | agent | new cases in `eval/cheats/`, counterexamples | anything merged into trusted code |
 | Verifier | agent that did not write the PR, spawned only when the orchestrator judges a second look useful | findings on one PR head, each blocking or minor | the code it checks |
 | Evaluator | CI and nightly job | scorecards, logs | — |
-| Reviewer | agent, advisory only | PR comments, on code with comments stripped | approvals |
 
 Agents pick tasks, open PRs and merge implementation PRs on their own once CI is green on the
 PR's head: `gate` and every other required check. No verdict, PASS, reviewer of a given model or
