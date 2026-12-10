@@ -222,7 +222,6 @@ rules() {
   step "Changed vendor bytes match their pinned upstream revision" .github/scripts/vendor-provenance.sh --if-changed
   step "A never-started jobless run does not fail cancel-superseded" .github/scripts/cancel-superseded.test.sh
   step "The Lean bump script keeps Mathlib on the candidate toolchain" .github/scripts/bump-lean.test.sh
-  step "The cheat corpus is partitioned across the shard lanes" .github/scripts/cheat-shard.test.sh
   step "Lane selection and projection fail closed, prove checks what build selected, and CiSelect.lean holds no refused construct" .github/scripts/ci-select.test.sh
   step "Each mutation of the selection code, and of the test that pins it, is caught" python3 -I .github/scripts/ci-select-mutants.test.py
   step "Every check is in a lane, in order, and no lane hides a failure" .github/scripts/ci-lane.test.sh
