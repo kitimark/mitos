@@ -1688,6 +1688,48 @@ counts unchanged and A-D3's diff limited to header lines.
   C-D3: `7 passed, 0 failed`. C-D4 and C-D5: the suite fails with the design's texts. C-D6: 0
   warnings, with a control of 16.
 
+### Build notes, 962-D
+
+- Base 2135e0b4 (B merged in #1055, C in #1056). Main added no file without a module header after
+  C, so D moves the design's two files and nothing more: `Fixtures.lean` gets `module` and
+  `public import` of its three imports, and `MitosGateTest/Main.lean` the same and `public def
+  main`. Neither file needs a section: `Fixtures.lean` declares nothing, and `main` is the only
+  declaration of `Main.lean`, made public by its own modifier, as the design names it.
+- `docs/process.md` is not edited. #1058 made it a rules-only file, and the design's Doc lines
+  for D (lines 199 to 209 of the old file: which packages set the key, which files Lake warns at,
+  and the two roots' `public def main`) are per-package detail that #1058 moved out. Main's one
+  rule line on the module system stays right after D: every package moves to the module system,
+  milestone 15 tracks the rest (`eval/diff` and `eval/score` still set no key, #965 and #966),
+  none sets `allowNonModules`, and an executable root that is a module declares a public `main`,
+  which covers both roots.
+- Why a file stays without a module header now goes in that file's own doc (#1057, item 3):
+  `gate-test/LockFixtures/Plain.lean` and `Meta.lean` each gain a module doc that says so, and
+  why the key logs no warning for them. `gate-test/probes/YamlGuards.lean`'s doc already says
+  why. No declaration of the two fixtures changes, and `LockCases` passes on them (below).
+- Phase D, one run each, on this host (root, no `bwrap`):
+  - D-D1: one line, `4:requiresModuleSystem = true`; `allowNonModules` 0 times.
+  - D-D2: 126 of 129 files are modules (main: 124); the three others are exactly `Plain.lean`,
+    `Meta.lean` and `YamlGuards.lean`. `cnt` on `Fixtures.lean` and `MitosGateTest/Main.lean`:
+    all 0 at main and at the head.
+  - D-D3: 0 warnings. Control, with the key set and the two files at main's headers: 12, not the
+    design's 6. Lake logs each warning twice, once when it replays the module and once for its
+    `irArts` job, so 3 imports in each file give 6 lines a file. After the fixtures' docs, the
+    rebuild logs 0 too, and so does `lake build LockFixtures`.
+  - D-D4: `timeout 3000 lake test -- --jobs 1`, 1151 s, ends `mitos-test: 32 suites, 4 failed`
+    (the registry holds 32, not the design's 24): `BuiltCheck`, `Judgment`, `SandboxArgv` and
+    `SandboxProbes`, each failure the sandbox refusing root or missing `bwrap`, as in B's and C's
+    notes. Every other suite passes: `Audits` 35, `WatchAudit` 22, `LockCases` 7, `Reachability`
+    32, `Imports` 156. The driver's resident size, read with `ps` while it ran, was about
+    11.3 GB (#1054 tracks the driver's memory; D changes no suite). `_lean_main` occurs 4 times
+    in `.lake/build/ir/MitosGateTest/Main.c` and in `Main.c`, and `mitos-test --suite
+    NoSuchSuite` exits 2 with the driver's message. With `public` dropped from `main`: the build
+    passes, `_lean_main` occurs 0 times, and the same call answers as the toolchain's `lean`
+    (`unknown module prefix 'NoSuchSuite'`, exit 1). Reverted. After the fixtures' docs,
+    `--suite LockCases --suite Reachability --suite Imports`: 3 suites, 0 failed.
+  - D-D5: #967 merged first, so `eval/mutants`'s files are modules and the design's three
+    warnings do not arise; no package but the root and `eval/mutants` requires the root package.
+    The eval lane's warning lines are read from CI and recorded in the PR body.
+
 ## Done when
 
 - [ ] all `checks` pass locally and in CI, per row
