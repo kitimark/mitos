@@ -211,7 +211,7 @@ def logicalLines (text : String) : List (Nat × String) := Id.run do
 #guard (commands "lake build mitos-gate >/dev/null").all (!runsProbe ·)
 #guard (commands "lake build mitos-gate; echo MitosGate.Yaml").all (!runsProbe ·)
 #guard (commands "# lake env lean --run is not for this file").all (!runsProbe ·)
-#guard (commands "lake build '+MitosGate.Land.Fifo.Fixtures:olean'").any runsProbe
+#guard (commands "lake build '+MitosGate.LandCloses.Fixtures:olean'").any runsProbe
 
 /-- Each line of a `gate/*-test.sh` script under `gateDir` that runs a Lean probe, as
 `gate/<script>:<line>`. Hidden files are left out, as the `gate-tests` lanes leave them out. -/
@@ -252,7 +252,7 @@ def run (ctx : Context) : CheckM Unit := do
       ("lean --run", "out=$(lean --run probe.lean)"),
       ("lean --stdin", "printf 'x' | lean --stdin"),
       ("lake build of a MitosGate module", "(cd \"$root\" && lake build MitosGate.Yaml >/dev/null)"),
-      ("lake build of a MitosGate target with a + and a facet", "lake build +MitosGate.Land.Fifo.Fixtures:olean"),
+      ("lake build of a MitosGate target with a + and a facet", "lake build +MitosGate.LandCloses.Fixtures:olean"),
       ("lake build of a quoted MitosGate module after another target", "lake build mitos-gate \"MitosGate.Watch\""),
       ("lake build of the test library", "lake build MitosGateTest.Suite.Imports")] do
     expectHygiene s!"a gate/*-test.sh line that runs {case} is reported" [("a-test.sh", ok ++ line ++ "\n")] 1
