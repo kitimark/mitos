@@ -2,14 +2,12 @@
 set -euo pipefail
 cd -- "$(dirname -- "$0")/.."
 lake build mitos-gate >/dev/null
-# ---- Layer 2, part 1: the launch checks of the printed command's front step, run under the real
-# tools, and the checks of the `gate/author-sandbox.sh` wrapper. The printed command's text, the
-# printer's refusals and the file-system refusals are the cases of `Suite.SandboxArgv` in
-# `lake test` (#932). The enforcement probes are the `SandboxProbes` suite of `lake test`; part 2,
-# below, is only the end-to-end accept.
+# ---- Layer 2, part 1: the checks of the `gate/author-sandbox.sh` wrapper. The printed command's
+# text, the printer's refusals and the file-system refusals are the cases of `Suite.SandboxArgv` in
+# `lake test` (#932). The launch checks of the front step and the enforcement probes are the
+# `SandboxProbes` suite of `lake test`; part 2, below, is only the end-to-end accept.
 python3 -I - <<'PY'
 import os
-import pty
 from pathlib import Path
 import shutil
 import subprocess
@@ -17,7 +15,6 @@ import tempfile
 
 root = Path.cwd()
 gate = root / ".lake/build/bin/mitos-gate"
-prefix = [gate, "sandbox", "argv"]
 passed = 0
 
 def check(name, condition, detail=""):
@@ -26,15 +23,6 @@ def check(name, condition, detail=""):
         raise SystemExit(f"FAIL {name}: {detail}")
     passed += 1
     print(f"ok {name}")
-
-def call(args, **kwargs):
-    return subprocess.run(args, capture_output=True, timeout=15, env={}, **kwargs)
-
-def printed(arguments):
-    r = call([*prefix, *arguments])
-    if r.returncode != 0 or r.stderr or not r.stdout.endswith(b"\x00"):
-        raise SystemExit(f"FAIL printed vector: {r.returncode} {r.stderr}")
-    return r.stdout[:-1].decode().split("\x00")
 
 
 with tempfile.TemporaryDirectory(prefix="mitos-sandbox-") as temp:
@@ -51,43 +39,6 @@ with tempfile.TemporaryDirectory(prefix="mitos-sandbox-") as temp:
     for f in [pin, *manifests]:
         f.touch()
     fixture_gate.touch()
-    program = base / "program"
-    program.touch()
-    tail = ["", "with space", "two\nlines", "--seconds", "5", "*"]
-    worker = printed(["worker", "--", program, *tail])
-    author_vec = printed(["author", "--repo", repo, "--toolchain", tool, "--workspace", ws,
-                          "--scratch", scratch, "--", fixture_gate, "accept", *tail])
-
-    if os.geteuid() != 0:
-        for label, vector in [("author", author_vec), ("worker", worker)]:
-            for fd in range(3):
-                with tempfile.TemporaryFile() as file:
-                    streams = [subprocess.DEVNULL, subprocess.PIPE, subprocess.PIPE]
-                    streams[fd] = file
-                    r = subprocess.run(vector, stdin=streams[0], stdout=streams[1], stderr=streams[2],
-                                       env={}, timeout=15)
-                    file.seek(0)
-                    diagnostic = file.read() if fd == 2 else r.stderr
-                check(f"{label} regular fd {fd}", r.returncode == 125 and
-                      diagnostic.startswith(f"sandbox: descriptor {fd} ".encode()), diagnostic)
-            for fd in [0, 2]:
-                def close_fd():
-                    os.close(fd)
-                r = call(vector, stdin=subprocess.DEVNULL, preexec_fn=close_fd)
-                diagnostic = b"sandbox: descriptor 0 " if fd == 0 else b""
-                check(f"{label} closed fd {fd}", r.returncode == 125 and not r.stdout and
-                      (r.stderr.startswith(diagnostic) if diagnostic else r.stderr == b""), r.stderr)
-            master, terminal = pty.openpty()
-            try:
-                r = call(vector, stdin=terminal)
-            finally:
-                os.close(terminal)
-                os.close(master)
-            check(label + " terminal stdin", r.returncode == 125 and not r.stdout
-                  and r.stderr.startswith(b"sandbox: descriptor 0 "), r.stderr)
-    else:
-        r = call(worker, stdin=subprocess.DEVNULL)
-        check("root launch refused", r.returncode == 125 and b"normal user" in r.stderr)
 
     wrapper = repo/"gate/author-sandbox.sh"
     wrapper.parent.mkdir(exist_ok=True)
@@ -153,7 +104,7 @@ with tempfile.TemporaryDirectory(prefix="mitos-sandbox-") as temp:
         check("wrapper refuses empty printer output", r.returncode == 2 and not r.stdout
               and b"empty command" in r.stderr, r.stderr[:512])
 
-print(f"sandbox launch and wrapper checks: {passed} passed, 0 failed")
+print(f"sandbox wrapper checks: {passed} passed, 0 failed")
 PY
 
 # ---- Layer 2: the end-to-end accept (P3-003, #664) ---------------------------------------------
