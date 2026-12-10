@@ -142,8 +142,8 @@ allowed=(
   # suites verify: the suite folders gate/, gate-test/MitosGateTest/Suite and run/RunTest/Suite by object,
   # in prove and the test lanes; shared or gate-script paths.
   gate/MitosGate/SuitesCli.lean=5
-  # a scratch repository.
-  gate/runlog-test.sh=2
+  # Suite.RunLog: two scratch repositories.
+  gate-test/MitosGateTest/Suite/RunLog.lean=3
 )
 printf '%s\n' "${allowed[@]}" | grep -v '^ *#' | sort > "$work/allowed"
 git_reads "$here" > "$work/found"
