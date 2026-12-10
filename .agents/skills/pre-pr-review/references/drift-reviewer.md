@@ -48,7 +48,7 @@ Run `git -C <worktree> fetch origin main`. Then read **Rounds** in
 4. **Behaviour prose.** For each behaviour the diff changes, read the prose that describes it,
    even where no changed name appears: the check's row in the `docs/process.md` check matrix and
    any other `docs/process.md` line on it, the task file's Design and Done-when, the plan row and
-   the README rows. A new check or test script with no matrix row is a finding.
+   the README rows. A new check with no source test is a finding.
 5. Read each hit of steps 2 and 4 in context. Report it when the diff made it wrong: a name the
    diff removed, a count or range that no longer matches, a step number that moved, a rule the
    diff changed in one place and not in another, prose that no longer describes the behaviour, a

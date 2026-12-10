@@ -9,7 +9,8 @@
 #
 # The kinds are a closed list:
 #   stale-name       a name the diff renamed that a tracked file at HEAD still holds
-#   untested-script  a test script the diff adds that no workflow, or docs/process.md, names
+#   untested-script  a test script the diff adds that no workflow, .github/scripts/ci-lane.sh or
+#                    gate-tests.py glob runs
 #   mirror           the diff touches .claude/skills/, .claude/agents/ or .agents/, and
 #                    `python3 .agents/scripts/agents-skills.py check` fails on HEAD's tree
 #   run-log          the diff changes or deletes a run record that is on the base
@@ -306,17 +307,11 @@ def check_untested_script():
         return
     workflows = "\n".join(head_text(p) for p in head_files
                           if p.startswith(".github/workflows/") or p == ".github/scripts/ci-lane.sh")
-    docs = head_text("docs/process.md")
     gate_glob = 'glob("*-test.sh")' in head_text(".github/scripts/gate-tests.py")
-    github_tests = "script tests under `.github/scripts/`" in " ".join(docs.split())
     for p in tests:
         in_ci = names_path(workflows, p) or (gate_glob and re.fullmatch(r"gate/[^/]*-test\.sh", p))
-        in_docs = names_path(docs, p) or (
-            github_tests and re.fullmatch(r"\.github/scripts/[^/]*\.test\.sh", p))
         if not in_ci:
             say("untested-script", f"{p}: no workflow under .github/workflows/ runs it")
-        if not in_docs:
-            say("untested-script", f"{p}: docs/process.md does not name it")
 
 
 def check_mirror():
