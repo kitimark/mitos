@@ -1,7 +1,8 @@
 # Claude Code skills and agents
 
 Project skills (`skills/`), subagents (`agents/`), hooks (`hooks/`) and scripts (`scripts/`) for
-this repository. Most are adapted from pstack (MIT); see `THIRD_PARTY_NOTICES.md`.
+this repository. pstack (MIT; see `THIRD_PARTY_NOTICES.md`) is vendored byte for byte under
+`skills/pstack/`, and every change mitos makes to it lives in a `mitos-*` skill or agent.
 
 | Name | Kind | How it runs | What it does |
 |---|---|---|---|
@@ -13,108 +14,47 @@ this repository. Most are adapted from pstack (MIT); see `THIRD_PARTY_NOTICES.md
 | `scripts/watch-own.sh` | script | the root runs it right after each assignment, label change, merge, close or issue comment it makes succeeds (`kitimark-mode`, `references/root.md`, Watchers) | records the write in the watch state directory under its own lock; `scripts/watch-github.sh` drops the recorded comment ids across re-arms and uses the other records once in the next poll; `scripts/watch-github.test.sh` tests both |
 | `scripts/open-pr.sh` | script | a PR owner runs it to open a PR (`kitimark-mode`, `references/pr-owner.md`, PR owners carry their PR) | creates the PR, reads the body back, and patches it clean when the session proxy added a session link at create; `scripts/open-pr.test.sh` tests it offline |
 | `scripts/pre-pr-check.sh` | script | a builder runs it on its committed head before it opens a PR; it is advisory, gates no merge, and is not a CI step | reads the diff from the merge base with `--base` (default `origin/main`) and the files at `HEAD`, with bash, git and python3 only, and prints one `pre-pr-check: <kind>: <detail>` line per finding (exit 1) or one `clean at <head>` line (exit 0) for a closed list of honest mistakes: `stale-name` (a renamed name that a tracked file still holds), `untested-script` (an added test script that no workflow, `.github/scripts/ci-lane.sh` or `gate-tests.py` glob runs), `mirror` (`agents-skills.py check` fails on a diff that touches the skill trees), `run-log` (a record on the base changed), `touches` (with `--task`, a changed file outside the task's `touches:`), `body` (with `--body-file`, a session or project link, a `Claude-Session:` line or a wrong footer) and `review` (with `--body-file`, no `## Local review` section, no `head:` line in it, a `head:` line that names no SHA, no commit or no ancestor of `HEAD`, or a drift, pin, scope or Comment Sicko line that is missing or holds a placeholder such as `<model>` or `not run yet`); `scripts/pre-pr-check.test.sh` tests it on scratch repos, with past findings replayed |
-| `/automate-me` | skill | you type it | mines past sessions and drafts or updates a `<handle>-mode` skill |
-| `/no-comments` | skill | you type it, poteto-mode runs it before review, or `/pre-pr-review` runs it before a PR opens | spawns `comment-sicko` on a scope, reviews its report, fixes accepted flags |
-| `comment-sicko` | agent | spawned by `/no-comments` | deletes comments outside a short keep-list; flags code to reshape |
-| `/pre-pr-review` | skill | a PR owner follows it before its PR opens (`kitimark-mode`, `references/pr-owner.md`, PR owners carry their PR, step 3), and its Later rounds section at each later round head (after a rebase with no conflict and no body edit other than the `head:` line, only the body check); a PR owner cannot spawn, so it returns `pre-PR head ready <sha>` (or `drift head ready <sha>` at a later round) and the root spawns the reviewers | runs `scripts/pre-pr-check.sh`, then `drift-reviewer`, `pin-reviewer`, `scope-reviewer` and `/no-comments` on the committed head and the draft body; the owner fixes what its diff created, files the rest in the PR's follow-up issue, and fills in the body's `## Local review` section, the same on every host; at each later round head, it runs the drift lens again on the delta and the body before the owner reports, except after a rebase with no conflict and no body edit other than the `head:` line, which needs only the body check; the section is self-reported, and the reviews are inputs, not verdicts |
+| `scripts/sync-pstack.sh` | script | a person or agent runs it with a full upstream commit to move the pin | replaces `skills/pstack/` with `harness/pstack/claude-code` of that `cursor/plugins` commit, rewrites `skills/pstack/PIN.md`, refreshes the copies in `.agents/skills` and `.agents/agents` through `agents-skills.py sync`, and refuses a new upstream skill that a roster row names or a new upstream agent that `.agents/agents` already holds; `scripts/pstack.test.sh` tests it against a scratch upstream |
+| `scripts/check-pstack.sh` | script | a CI step on a change to `skills/pstack/` (`--if-changed`), or by hand | fetches the trees of the commit in `PIN.md` from GitHub and fails when a file under `skills/pstack/` differs from upstream by a byte or an executable bit, when one is missing or extra, or when `PIN.md` names another tree or version; `scripts/pstack.test.sh` tests it |
+| `/pre-pr-review` | skill | a PR owner follows it before its PR opens (`kitimark-mode`, `references/pr-owner.md`, PR owners carry their PR, step 3), and its Later rounds section at each later round head (after a rebase with no conflict and no body edit other than the `head:` line, only the body check); a PR owner cannot spawn, so it returns `pre-PR head ready <sha>` (or `drift head ready <sha>` at a later round) and the root spawns the reviewers | runs `scripts/pre-pr-check.sh`, then `drift-reviewer`, `pin-reviewer`, `scope-reviewer` and `/mitos-no-comments` on the committed head and the draft body; the owner fixes what its diff created, files the rest in the PR's follow-up issue, and fills in the body's `## Local review` section, the same on every host; at each later round head, it runs the drift lens again on the delta and the body before the owner reports, except after a rebase with no conflict and no body edit other than the `head:` line, which needs only the body check; the section is self-reported, and the reviews are inputs, not verdicts |
 | `drift-reviewer` | agent | spawned for `/pre-pr-review`, on `sonnet` at `high`, before the PR opens and again on each later round's delta, except after a rebase with no conflict | reports each doc, task file, plan row, README, skill or body line that the diff made wrong, found by the diff's names and by its behaviours' concept words, each clause that a rewritten line lost, and each rule that a sibling rule file (`docs/process.md`, `CLAUDE.md`, `AGENTS.md`, a skill, playbook or agent file, in either tree) now states differently; edits nothing |
 | `pin-reviewer` | agent | spawned for `/pre-pr-review`, on `opus` at `high`, in a worktree | writes the one-line mutant of each guard the diff adds, runs its test in a scratch copy, and reports each mutant that stays green with the case that would pin it; no Lean build without a build budget |
 | `scope-reviewer` | agent | spawned for `/pre-pr-review`, on `sonnet` at `medium` | checks the draft body and the task file: the closed scope list of each added check, `Closes` or `Part of`, the Done-when boxes, and the open `follow-up` issues to link; reads GitHub only |
-| `/how` | skill | you type it, or `/no-comments` or poteto-mode follows it | explains how a part of the code works, with parallel explorers |
-| `/why` | skill | you type it, or `/no-comments` or poteto-mode follows it | cited history of why code is shaped as it is |
-| `/unslop` | skill | you type it, or `/automate-me` or poteto-mode follows it | cuts AI-sounding patterns from prose |
-| `/poteto-mode` | skill | you type it | poteto's working style, with principles, 22 task playbooks, subagent and model rules, reply style |
-| `poteto-agent` | agent | spawned inside a poteto-mode playbook step | reads poteto-mode first, then does one delegated code or helper task |
-| `principle-*` (25) | skills | poteto-mode and other skills read the one that applies; you can type one | one engineering principle each, such as `principle-prove-it-works` |
-| `/architect` | skill | you type it, or `/no-comments` or a poteto-mode playbook follows it | sketches types and signatures with two or more parallel designs before code |
-| `/arena` | skill | you type it, or `/architect`, `/interrogate` or a playbook follows it | N candidates on one task, a cross-judge, a base, grafts from the rest |
-| `/swarm` | skill | you type it, or a playbook follows it | fans out N workers and returns one report |
-| `/interrogate` | skill | you type it, or a playbook follows it | adversaries try to break a change; only findings a run proves survive |
-| `/in-your-own-words` | skill | you type it, or `/interrogate` follows it | restates the user's goal |
-| `/benchmark-checklist` | skill | you type it, or a playbook follows it | vets a perf number before you report or act on it |
-| `/figure-it-out` | skill | you type it, or poteto-mode routes to it | designs a bespoke playbook for large or unattended work |
-| `/ketchup` | skill | you type it; the Autopilot playbooks name it, but here their catch-ups go on the issue or PR they are about (`kitimark-mode`) | catches the user up in chat and lists the calls waiting on them |
-| `/bro` | skill | you type it; `/ketchup` borrows its voice | restates the last message in plain words |
-| `/tdd` | skill | you type it, or the Bug fix playbook follows it | failing regression test first, then the fix |
-| `/show-me-your-work` | skill | you type it, or poteto-mode follows it on long or unattended work | a TSV decision trail plus a cross-model review of it |
-| `/reflect` | skill | you type it | three reviewers mine the session and route learnings to skill edits; `scripts/user-turns.sh` lists the user's own turns in a transcript, and `scripts/user-turns.test.sh` tests it |
-| `/technical-writing` | skill | you type it, or poteto-mode follows it for docs, PRs and commits | layered writing standard for docs, PR bodies and commit messages |
+| `/principle-split-by-topic` | skill | you type it, or `/mitos-poteto-mode` and other skills read it when a file gains a topic | mitos's own principle: one file owns one topic, and each statement sits beside its definition |
+| `skills/pstack/` | plugin | Claude Code loads the folder as the skills-dir plugin `pstack`, enabled by default, in a trusted interactive session; `-p`, SDK and cloud sessions skip it unless `CLAUDE_CODE_PLUGIN_DIRS` names it, so every wrapper reads pstack files by path | pstack's 60 skills (`/pstack:<name>`) and 2 agents (`pstack:poteto-agent`, `pstack:comment-sicko`), byte for byte at the commit in `PIN.md`; never edit them |
+| `/mitos-pstack` | skill | every `mitos-*` skill reads it first; you can type it | where pstack lives, which wrapper replaces which pstack skill, and the changes every pstack skill takes here: models and effort from the `kitimark-mode` role table (no Fable, no `setup-pstack` model rule), mitos agents, worktrees for cloud agents, GitHub through `gh`, MCP or Forge, PRs through `scripts/open-pr.sh`, Claude Code's `/loop` and `skill-creator`, Mermaid for `/visualize`, and merges per `docs/process.md` |
+| `/mitos-poteto-mode` | skill | you type it; `kitimark-mode` names its Orchestrate playbook for a program of many PRs | pstack's poteto-mode with mitos's Subagents section, the slop strip and control skill, the Split by Topic principle, playbook changes (Opening a PR, Babysit, Shipping, Autopilot, Pause safely, Feature, Multi-phase plan, Session pickup), `worker.md` (mitos rules on top of pstack's worker bar), **Forge** in `references/forge.md` (GitHub REST routes, because Claude Code sessions block GraphQL), and `playbooks/orchestrate.md`, which upstream moved to a separate Cursor SDK plugin |
+| `mitos-poteto-agent` | agent | spawned inside a `/mitos-poteto-mode` step, with `model` and `effort` from the parent | follows pstack's `poteto-agent` after reading `mitos-poteto-mode` |
+| `mitos-comment-sicko` | agent | spawned by `/mitos-no-comments`, on `opus` | follows pstack's `comment-sicko`, but traces how and why with git itself, because a subagent cannot start `/why`'s subagents |
+| `/mitos-architect` | skill | you type it, or the Architect role, `/mitos-no-comments` or a playbook follows it | pstack's architect with `opus` and `sonnet` runners through `/mitos-arena`, the module map and invariant rules, red flags, Build depth and Outputs that plan-time designs use (`kitimark-mode`, `references/root.md`) |
+| `/mitos-arena`, `/mitos-swarm`, `/mitos-interrogate` | skills | you type them, or a skill or playbook follows them | pstack's arena, swarm and interrogate with runners, judges, workers and adversaries on `opus` and `sonnet` in worktrees |
+| `/mitos-how`, `/mitos-why`, `/mitos-teach` | skills | you type them, or another skill follows them | pstack's how, why and teach with mitos's models; `why` reads PR discussions through `gh api` REST routes; `teach` skips the generated image |
+| `/mitos-no-comments` | skill | you type it, `/pre-pr-review` runs it before a PR opens, or `/mitos-poteto-mode` runs it before review | pstack's no-comments with `mitos-comment-sicko` on `opus` on the caller's working tree |
+| `/mitos-ketchup` | skill | you type it; here catch-ups go on the issue or PR they are about (`kitimark-mode`) | pstack's ketchup with Mermaid in place of `/visualize` |
+| `/mitos-reflect` | skill | you type it | pstack's reflect with the failure-cause step, routing to mitos wrappers, and the `kitimark-mode` rules for applying edits; `scripts/user-turns.sh` lists the user's own turns in a transcript, and `scripts/user-turns.test.sh` tests it |
+| `/mitos-show-me-your-work`, `/mitos-figure-it-out`, `/mitos-automate-me` | skills | you type them, or `/mitos-poteto-mode` follows them | pstack's skills with Claude Code transcript paths and mitos's models and skill locations; `/mitos-figure-it-out` adds nothing to `/mitos-pstack` |
+| `/mitos-create-verification-skill`, `/mitos-maintain-verification-skill`, `/mitos-create-formal-verification-skill` | skills | you type them | pstack's verification-skill authors, writing to `.agents/skills` with a roster row and policy; the formal one skips the statechart step |
 
-All the ported skills keep pstack's `disable-model-invocation: true`, so they run only when typed.
-Where one skill uses another, it tells the agent to read the other's `SKILL.md` and follow it,
-which works regardless of that flag.
+Every other pstack skill, such as `/pstack:unslop`, `/pstack:tdd` and the `principle-*` skills, runs
+as it is with the changes in `/mitos-pstack`. The `mitos-*` skills keep `disable-model-invocation:
+true`, so they run only when typed. Where one skill uses another, it tells the agent to read the
+other's `SKILL.md` by path and follow it, which works regardless of that flag and whether the
+plugin loaded.
 
-## Changes from pstack
+## Old ports
 
-- Cursor's `Task` tool → the Agent tool; `readonly: true` → `subagent_type: "Explore"`;
-  `generalPurpose` → `general-purpose`; `AskQuestion` → `AskUserQuestion` (2–4 options per
-  question).
-- Model slugs and the `pstack-models.mdc` rule → fixed aliases. In the PR #3 skills, explorers and
-  investigators run on `sonnet`, and the explainer, synthesizer and `comment-sicko` on `opus`. In
-  poteto-mode and its closure, code delegates and swarm workers run on `sonnet`, and judgment,
-  prose and the hardest changes run on `opus`. The reasoning level goes through the
-  Agent tool's `effort`, starting at `xhigh`. The `kitimark-mode` role table sets both for each
-  role. Cursor's fast mode has no counterpart and is dropped.
-- pstack pairs a Claude model with a Grok model for a second opinion (arena runners and
-  cross-judge, architect runners, interrogate adversaries, reflect reviewers, the
-  show-me-your-work reviewer, an Orchestrate verifier). Claude Code offers only Claude models, so
-  the port pairs `opus` with `sonnet`. Agreement between them is weaker evidence than agreement
-  across families.
-- `.cursor/` paths and Cursor transcripts → `.claude/` paths and `~/.claude/projects/<slug>/`; in
-  cloud sessions, past sessions are read with `list_sessions` / `list_events`.
-- `create-skill` (Cursor built-in) → the `skill-creator` skill, or direct authoring.
-- Cursor cloud agents (`environment: "cloud"`, `cloud_base_branch`) → background subagents with
-  `isolation: "worktree"`, told which branch to check out. The Cursor agent store and Project
-  tracker → a directory outside every worktree that the root names in each brief.
-- Origin, Graphite and Cursor's built-in PR tool → `gh` or the GitHub MCP tools.
-- `/loop` (Cursor built-in) → the `/loop` skill that ships with Claude Code.
-- `comment-sicko` investigates suspicious claims itself with git instead of calling `/how` and
-  `/why`; `/no-comments` step 2 runs the full skills on what remains in doubt.
-- `/no-comments` is re-synced with upstream commit `63912a9`. It names `how`, `why`, `architect`,
-  `principle-fix-root-causes` and `principle-redesign-from-first-principles` as upstream does, and
-  one line before its steps says to read a named skill's `SKILL.md` and follow it. Its other
-  changes are the Agent tool, `model` and `effort` in place of reasoning level and speed, and
-  `AskUserQuestion`. `comment-sicko` edits the caller's working tree, as upstream's does. An
-  isolated worktree starts from the default branch, so it would miss the caller's branch and
-  uncommitted changes. `setup-pstack` is not ported at all.
-
-### poteto-mode closure
-
-Each node that poteto-mode, its playbooks, or the skills they route to name, and what the port
-does with it.
-
-| Node | Decision | Replacement or note |
-|---|---|---|
-| `poteto-mode/SKILL.md` | ported, trimmed | Subagents section rewritten for fixed models; `deslop` and the control skills replaced inline (below) |
-| playbooks (22) | ported | Babysit, Shipping, Opening a PR, Autopilot-full, Orchestrate and Multi-phase plan trimmed of Origin, cloud agents and the built-in PR tool |
-| `playbooks/worktree-cleanup.md` | dropped | its lever reads Cursor transcripts and Origin, and half of it is macOS simulator cleanup; Claude Code removes an unchanged subagent worktree on its own |
-| `references/bugbot-triage.md` | ported | unchanged |
-| `scripts/check-plan.mjs` | ported | unchanged; Node only, reads one file, writes nothing; the Multi-phase plan playbook runs it |
-| `scripts/check-plan.test.ts`, `package.json`, `bun.lock` | dropped | Bun test harness for the script above |
-| `scripts/watch-pr/` (TypeScript), `scripts/bootstrap.ts` | dropped | about 2,500 lines of TypeScript that run `bun install` at first use; Babysit and Shipping now read the same facts through `gh api` REST routes or the GitHub MCP tools (**Forge** in `playbooks/opening-a-pr.md`, because Claude Code sessions block GraphQL), with GitHub's merge-queue verdicts left out |
-| `scripts/worktree-audit.sh` | dropped | with its playbook |
-| `principle-*` (24) | ported | unchanged, except `principle-type-system-discipline` loses its pointer to `typescript-best-practices` |
-| `typescript-best-practices` | dropped | only that pointer named it; this repo is Lean |
-| `architect` (+3 references) | ported | runners `opus` and `sonnet` |
-| `arena` | ported | runners `opus` and `sonnet`; the judge runs on whichever the parent does not |
-| `swarm` | ported | workers `general-purpose` on `sonnet` in a worktree; a verifying worker runs on the model its author did not use |
-| `interrogate` | ported | adversaries `general-purpose` in a worktree |
-| `in-your-own-words`, `benchmark-checklist`, `tdd`, `technical-writing`, `bro` | ported | unchanged |
-| `figure-it-out` | ported | drops the fast-mode clause, like every file that picks a reasoning level |
-| `ketchup` | ported | `/visualize` (Cursor) → Mermaid diagrams and charts |
-| `show-me-your-work` (+ template, `scripts/log.sh`) | ported | transcript path; `log.sh` only appends one row to a TSV file |
-| `reflect` (+4 references) | ported | transcript path, `general-purpose`, models, `skill-creator` |
-| `how`, `why` | already ported in PR #3 | `how` explorers run on `sonnet`; both pick each spawn's `effort` per poteto-mode's Subagents section |
-| `no-comments` | ported in PR #3, re-synced with upstream `63912a9` | see the change list above |
-| `unslop` | already ported in PR #3 | unchanged |
-| `poteto-agent` (agent) | ported | finds poteto-mode under `.claude/skills/` or `~/.claude/skills/`; `is_background` dropped, callers pass `run_in_background` |
-| `create-skill` (Cursor built-in) | replaced | `skill-creator` |
-| `deslop` (`cursor-team-kit`) | replaced | "the slop strip", one inline step in poteto-mode's Non-negotiables |
-| `control-ui`, `control-cli` (`cursor-team-kit`) | replaced | an inline definition of a control skill, with Bash or `tmux` for a CLI or TUI and a browser MCP, Playwright or `/run` for a UI |
-| Cursor's built-in babysit skill | dropped | only named to say "do not route there" |
-| `setup-pstack`, `pstack-models.mdc` | dropped | fixed model defaults in each file |
-| Cursor cloud agents, Origin, Graphite, agent store | dropped | see the change list above |
+Before pstack 0.15.51, this folder held hand-edited copies of pstack skills. They are gone. Each
+one's mitos change is now in the wrapper of the same name with a `mitos-` prefix, and a copy with
+no mitos change (`unslop`, `tdd`, `technical-writing`, `bro`, `in-your-own-words`,
+`benchmark-checklist` and the `principle-*` skills) is now the vendored skill.
+`principle-type-system-discipline` keeps upstream's pointer to `typescript-best-practices`, which
+is now vendored too. Where upstream
+itself changed or removed a part since the old pin, upstream's version is followed: architect's
+phases and rationale template, how's explorers, why's investigators, reflect's reviewers and the
+Multi-phase plan skeleton. Upstream removed `poteto-mode/playbooks/orchestrate.md` and
+`scripts/check-plan.mjs`; the Orchestrate playbook lives on in `/mitos-poteto-mode`, and the
+Multi-phase plan playbook no longer runs a checker.
 
 ## Neutral copy
 
-Claude Code keeps following `.claude/skills`. `.agents/skills` is the harness-neutral copy for a host that does not load this tree. A rewrite-class edit here is unfinished until the neutral body matches and `python3 .agents/scripts/agents-skills.py stamp` then `check` both succeed. `.claude/scripts/sync-pstack.sh` replaces the vendored pstack plugin under `skills/pstack/` and refreshes its copies in `.agents/skills` and `.agents/agents`. `agents-skills.py check` fails when a copy differs from the vendored bytes, and `.claude/scripts/check-pstack.sh` fails when a vendored file differs from upstream. Neither script writes a rewrite body.
+Claude Code keeps following `.claude/skills`. `.agents/skills` is the harness-neutral copy for a host that does not load this tree. A rewrite-class edit here (`kitimark-mode`, `mitos-poteto-mode`, `pre-pr-review`) is unfinished until the neutral body matches and `python3 .agents/scripts/agents-skills.py stamp` then `check` both succeed. Every other `mitos-*` skill is a mirror row, and `.claude/agents/mitos-*.md` is mirrored the same way: edit the file here, and `agents-skills.py sync` copies it to `.agents/skills` or `.agents/agents`; `check` fails while the copy differs or holds a host-specific token such as `subagent_type`. `.claude/scripts/sync-pstack.sh` replaces the vendored pstack plugin under `skills/pstack/` and refreshes its copies in `.agents/skills` and `.agents/agents`. `agents-skills.py check` fails when a copy differs from the vendored bytes, and `.claude/scripts/check-pstack.sh` fails when a vendored file differs from upstream. Neither script writes a rewrite body.
