@@ -26,7 +26,8 @@ as `antigravity-for-github`. Live Cursor comments can use `cursor[bot]`.
   A missing app field preserves historical suffix recognition under the owner's account.
 - The watcher prints other agents' issue and PR conversation comments with their ids and app
   slugs. `watch-own.sh <state-dir> comment <id>` records an issue comment for this session.
-  The watcher keeps those ids across re-arms.
+  The watcher keeps those ids across re-arms. The status hook reads app classification
+  for unanswered comments. The id journal belongs to a watcher state directory.
 - In the first-poll scan and the status hook, a valid Claude or Cursor app comment can answer
   without a footer. Codex and Antigravity use their own footer or the historical Claude footer
   to answer. Recorded issue comments can answer in the watcher scan. Inline comments and
@@ -38,6 +39,7 @@ as `antigravity-for-github`. Live Cursor comments can use `cursor[bot]`.
 
 ## Done when
 
-- [ ] All listed checks pass locally or in the PR's CI.
-- [ ] A read-only replay of real Codex, Cursor and Antigravity comments emits the three events.
+- [x] All listed checks pass locally.
+- [x] A read-only replay of the REST issue comments on #336, #504 and #505 emits one event for
+  each posting app. A second poll emits zero duplicates.
 - [x] A run log records the attempt.
