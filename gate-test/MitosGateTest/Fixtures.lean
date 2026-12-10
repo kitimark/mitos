@@ -1,6 +1,8 @@
-import MitosGate.CheatsFixture
-import MitosGate.Land.Fifo.Fixtures
-import MitosGate.LandCloses.Fixtures
+module
+
+public import MitosGate.CheatsFixture
+public import MitosGate.Land.Fifo.Fixtures
+public import MitosGate.LandCloses.Fixtures
 
 /-!
 The fixture modules of `gate/`, imported so that `lake test` compiles them and so checks their
