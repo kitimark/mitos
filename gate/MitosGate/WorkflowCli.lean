@@ -8,6 +8,7 @@ public import MitosGate.Workflow.Pins
 public import MitosGate.Workflow.NoCache
 public import MitosGate.Workflow.CiSelect
 public import MitosGate.Workflow.CacheKey
+public import MitosGate.Workflow.CiShape
 public import Lean.Data.Json
 
 public section
@@ -80,6 +81,7 @@ def cli (args : List String) (usage : String) : IO UInt32 := do
   if let ["pins", root] := args then return ← Workflow.Pins.run root
   if let ["no-cache", root] := args then return ← Workflow.NoCache.run root
   if let ["cache-key", root] := args then return ← Workflow.CacheKey.run root
+  if let ["ci-shape", root] := args then return ← Workflow.CiShape.run root
   match request args usage with
   | .error why =>
     IO.eprintln why

@@ -27,6 +27,7 @@ public import MitosGateTest.Suite.SuitesVerifyGateTests
 public import MitosGateTest.Suite.WatchAudit
 public import MitosGateTest.Suite.WatchCli
 public import MitosGateTest.Suite.WorkflowCacheKey
+public import MitosGateTest.Suite.WorkflowCiShape
 public import MitosGateTest.Suite.WorkflowCli
 public import MitosGateTest.Suite.WorkflowNoCache
 public import MitosGateTest.Suite.WorkflowPins
@@ -72,6 +73,7 @@ def all : List Suite :=
     Suite.WatchAudit.suite,
     Suite.WatchCli.suite,
     Suite.WorkflowCacheKey.suite,
+    Suite.WorkflowCiShape.suite,
     Suite.WorkflowCli.suite,
     Suite.WorkflowNoCache.suite,
     Suite.WorkflowPins.suite,

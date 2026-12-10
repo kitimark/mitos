@@ -15,7 +15,6 @@ ROOT = Path(__file__).resolve().parents[2]
 HELPER = ROOT / ".github/scripts/gate-tests.py"
 GATE_BIN = ROOT / ".lake/build/bin/mitos-gate"
 CI = ROOT / ".github/workflows/ci.yml"
-WORKFLOW = CI.read_text()
 LANES = ROOT / ".github/scripts/ci-lane.sh"
 sys.dont_write_bytecode = True
 sys.path.append(str(ROOT / "gate"))
@@ -397,7 +396,7 @@ class GateTests(unittest.TestCase):
                 self.assertEqual(result.returncode, int(bool(expected)))
                 self.assertEqual(result.stdout.splitlines(), expected)
 
-    def test_workflow_shape_and_contract_mutations(self):
+    def test_workflow_shape(self):
         jobs = workflow_tree.load(CI)["jobs"]
         worker = jobs["lane"]
         self.assertEqual(set(worker), {"needs", "if", "runs-on", "timeout-minutes", "permissions", "strategy", "env", "steps"})
@@ -424,120 +423,6 @@ class GateTests(unittest.TestCase):
         self.assertEqual(jobs["gate"]["if"], "always()")
         for step in jobs["gate"]["steps"]:
             self.assertFalse({"if", "continue-on-error"} & set(step), step)
-        f = self.fixture(1)
-        checker = f.root / ".github/scripts/cheat-shard.test.sh"
-        shutil.copyfile(ROOT / ".github/scripts/cheat-shard.test.sh", checker)
-        lane_script = f.root / ".github/scripts/ci-lane.sh"
-        sentence = f.root / "gate/MitosGate/CheatsShard.lean"
-        sentence.parent.mkdir()
-        shutil.copyfile(ROOT / "gate/MitosGate/CheatsShard.lean", sentence)
-        workflow = f.root / ".github/workflows/ci.yml"
-        workflow.parent.mkdir()
-        lane_source = LANES.read_text()
-
-        def check(source, lanes_source=lane_source):
-            workflow.write_text(source)
-            lane_script.write_text(lanes_source)
-            return subprocess.run(["bash", str(checker)], capture_output=True, text=True, timeout=20)
-
-        self.good(check(WORKFLOW))
-        start, end = WORKFLOW.index("  lane:\n"), WORKFLOW.index("  # Runs when a job before it failed")
-        worker_source = WORKFLOW[start:end]
-        lane_step = '        run: .github/scripts/ci-lane.sh "$LANE"\n'
-        prove_name = "      - name: Every job succeeded, the run log holds, and every lane family build selected has its evidence\n"
-        changes = {
-            "matrix": worker_source.replace("fromJSON(needs.build.outputs.lanes)", "fromJSON(needs.build.outputs.lanes)[0]"),
-            "constant matrix": worker_source.replace("${{ fromJSON(needs.build.outputs.lanes) }}", "[core, eval, accept]"),
-            "lane condition missing": worker_source.replace("    if: needs.build.outputs.lanes != '[]'\n", ""),
-            "lane condition widened": worker_source.replace("needs.build.outputs.lanes != '[]'", "needs.build.outputs.lanes != '[]' || true"),
-            "lane condition on another output": worker_source.replace("needs.build.outputs.lanes != '[]'", "needs.build.result == 'success'"),
-            "swallowed failure": worker_source.replace(lane_step, "        continue-on-error: true\n" + lane_step),
-            "skipped executor": worker_source.replace(lane_step, "        if: false\n" + lane_step),
-            "deadline": worker_source.replace("timeout-minutes: 30", "timeout-minutes: 40"),
-            "privilege": worker_source.replace("contents: read", "contents: write"),
-            "own rule": worker_source.replace("    if: needs.build.outputs.lanes != '[]'\n", "    if: github.event.action != 'labeled' && true\n"),
-            "evidence from tree": worker_source.replace("path: ${{ runner.temp }}/out", "path: .lake/cheats/"),
-            "retention": worker_source.replace("          retention-days: 7\n", ""),
-        }
-        mutations = {name: (WORKFLOW[:start] + source + WORKFLOW[end:], lane_source) for name, source in changes.items()}
-        for name, source in {
-            "needs": WORKFLOW.replace("needs: [rules, build, lane]", "needs: [build, lane]"),
-            "needs no lanes": WORKFLOW.replace("needs: [rules, build, lane]", "needs: [rules, build]"),
-            "prove skips with failure": WORKFLOW.replace("if: always() && needs.build.result != 'skipped'", "if: success()"),
-            "constant lane result": WORKFLOW.replace("LANES: ${{ needs.lane.result }}", "LANES: success", 1),
-            "constant build result": WORKFLOW.replace("BUILD: ${{ needs.build.result }}", "BUILD: success", 1),
-            "constant selection": WORKFLOW.replace("SELECTED: ${{ needs.build.outputs.lanes }}", "SELECTED: '[]'", 1),
-            "missing selection": WORKFLOW.replace("          SELECTED: ${{ needs.build.outputs.lanes }}\n", "", 1),
-            "selection from the lane job": WORKFLOW.replace("SELECTED: ${{ needs.build.outputs.lanes }}", "SELECTED: ${{ needs.lane.outputs.lanes }}", 1),
-            "select without history": WORKFLOW.replace("          fetch-depth: 2\n", "", 1),
-            "scorecard on every run": WORKFLOW.replace("      contains(fromJSON(needs.build.outputs.lanes), 'eval')", "      true", 1),
-            "scorecard without the selection": WORKFLOW.replace("    needs: [build, prove]\n    if: >-\n      github.event_name == 'pull_request' &&", "    needs: prove\n    if: >-\n      github.event_name == 'pull_request' &&", 1),
-            "constant rules result": WORKFLOW.replace("RULES: ${{ needs.rules.result }}", "RULES: success", 1),
-            "prove step hidden": WORKFLOW.replace(prove_name, prove_name + "        continue-on-error: true\n"),
-            "prove step skip": WORKFLOW.replace(prove_name, prove_name + "        if: false\n"),
-            "prove step other call": WORKFLOW.replace("        run: .github/scripts/ci-lane.sh prove\n", "        run: .github/scripts/ci-lane.sh rules\n"),
-            "prove lost history": WORKFLOW.replace(
-                "          fetch-depth: 0\n          persist-credentials: false\n\n      - uses: actions/download-artifact",
-                "          persist-credentials: false\n\n      - uses: actions/download-artifact", 1),
-            "rules on label events": WORKFLOW.replace(
-                "  rules:\n    needs: [build]\n    if: ${{ !cancelled() && needs.build.result != 'skipped' }}\n", "  rules:\n"),
-            "gate no needs": WORKFLOW.replace("  gate:\n    needs: [prove]\n", "  gate:\n"),
-            "gate needs more": WORKFLOW.replace("  gate:\n    needs: [prove]\n", "  gate:\n    needs: [prove, build]\n"),
-            "gate skip": WORKFLOW.replace("  gate:\n    needs: [prove]\n    if: always()\n",
-                                          "  gate:\n    needs: [prove]\n    if: success()\n"),
-            "gate not on cancel": WORKFLOW.replace("  gate:\n    needs: [prove]\n    if: always()\n",
-                                                   "  gate:\n    needs: [prove]\n    if: ${{ !cancelled() }}\n"),
-            "gate no if": WORKFLOW.replace("  gate:\n    needs: [prove]\n    if: always()\n", "  gate:\n    needs: [prove]\n"),
-            "gate step skip": WORKFLOW.replace("        run: .github/scripts/ci-trust.sh aggregate\n",
-                                               "        if: success()\n        run: .github/scripts/ci-trust.sh aggregate\n"),
-            "gate step hidden": WORKFLOW.replace("        run: .github/scripts/ci-trust.sh aggregate\n",
-                                                 "        continue-on-error: true\n        run: .github/scripts/ci-trust.sh aggregate\n"),
-        }.items():
-            mutations[name] = (source, lane_source)
-        mutations["missing protocol test"] = (WORKFLOW, lane_source.replace("gate-tests.test.py", "omitted.test.py"))
-        for name, (old, new) in {
-            "count": ("gate_test_shards=3", "gate_test_shards=2"),
-            "unchecked lane result": ('    [ "$LANES" = success ] ||', "    true ||"),
-            "unchecked rules result": ('  [ "$RULES" = success ] ||', "  true ||"),
-            "unchecked build result": ('  [ "$BUILD" = success ] ||', "  true ||"),
-            "constant verify status": ('--job "lane=$LANES" --shards "$gate_test_shards"', '--job "lane=success" --shards "$gate_test_shards"'),
-            "unchecked verify status": (' --job "lane=$LANES" --shards "$gate_test_shards"', ' --shards "$gate_test_shards"'),
-            "constant corpus result": ('--checks "$BUILD" --shards "$LANES"', "--checks success --shards success"),
-            "verify step strict shell": ("set -euo pipefail\n", ""),
-            "removed verification": ("gate-bin/mitos-gate suites verify", "gate-bin/mitos-gate suites omitted"),
-            "removed corpus": ("gate-bin/mitos-gate cheats aggregate", "gate-bin/mitos-gate cheats omitted"),
-            "binary not executable": ("  chmod +x gate-bin/mitos-gate\n", ""),
-            "prove builds Lean": ("  mkdir -p gate-bin\n", "  mkdir -p gate-bin\n  lake build mitos-gate\n"),
-            "evidence swallowed": ('shard_dirs gate-test-logs gate-tests "$gate_test_shards")\n', 'shard_dirs gate-test-logs gate-tests "$gate_test_shards") || true\n'),
-        }.items():
-            self.assertIn(old, lane_source, name)
-            mutations[name] = (WORKFLOW, lane_source.replace(old, new))
-        prove_calls = [
-            '  step "Every job before prove succeeded, and the lanes ran exactly when build selected some" jobs_succeeded\n',
-            '  step "The gate binary that the build job linked and checked" unpack_gate\n',
-            '  step "Run-log day files match the base, one record per (task, role, attempt)" runlog\n',
-            '  step "The evidence of every lane family that build selected" verify_selected\n',
-        ]
-        self.assertIn("".join(prove_calls), lane_source)
-        for name, order in {"results after the evidence": (3, 1, 2, 0), "binary unpacked after the evidence": (0, 3, 1, 2)}.items():
-            mutations[name] = (WORKFLOW, lane_source.replace("".join(prove_calls), "".join(prove_calls[i] for i in order)))
-        mutations["gate suites skip"] = (WORKFLOW, lane_source.replace(
-            '--out "$out"\n', '--out "$out" || true\n', 1))
-        mutations["shard status dropped"] = (WORKFLOW, lane_source.replace('  return "$status"\n', '  return 0\n', 1))
-        lines = lane_source.splitlines(keepends=True)
-        first = next(i for i, line in enumerate(lines) if line == '  if grep -qxF gate-tests <<< "$fams"; then\n')
-        corpus = next(i for i, line in enumerate(lines) if line == '  if grep -qxF cheat-shard <<< "$fams"; then\n')
-        end = next(i for i in range(corpus, len(lines)) if lines[i] == "  fi\n") + 1
-        block = lines[corpus:end]
-        del lines[corpus:end]
-        lines[first:first] = block
-        mutations["late verification"] = (WORKFLOW, "".join(lines))
-        for name, (source, lanes_source) in mutations.items():
-            with self.subTest(mutation=name):
-                self.assertNotEqual((source, lanes_source), (WORKFLOW, lane_source))
-                result = check(source, lanes_source)
-                self.assertNotEqual(result.returncode, 0, result.stdout)
-                self.assertIn("FAIL", result.stderr)
 
 
 if __name__ == "__main__":

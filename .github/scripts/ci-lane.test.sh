@@ -18,7 +18,6 @@ rules|.github/scripts/vendor-provenance.test.sh
 rules|.github/scripts/vendor-provenance.sh --if-changed
 rules|.github/scripts/cancel-superseded.test.sh
 rules|.github/scripts/bump-lean.test.sh
-rules|.github/scripts/cheat-shard.test.sh
 rules|.github/scripts/ci-select.test.sh
 rules|python3 -I .github/scripts/ci-select-mutants.test.py
 rules|.github/scripts/ci-lane.test.sh
