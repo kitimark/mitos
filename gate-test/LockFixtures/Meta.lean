@@ -1,5 +1,12 @@
 import Lean
 
+/-!
+A fixture of the suite `LockCases`: declarations that a metaprogram adds. Its cases cover a file
+without a module header, which `core/` can still hold, since `requiresModuleSystem` only warns, so
+this file has none on purpose. It imports only the toolchain, so the root package's
+`requiresModuleSystem` logs no warning for it.
+-/
+
 open Lean
 
 namespace MitosGate.LockFixtureMeta
