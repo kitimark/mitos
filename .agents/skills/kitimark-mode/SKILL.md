@@ -44,7 +44,7 @@ root. It does its brief's work itself and follows the parts of this file for its
   an agent too. The root itself writes to GitHub only for catch-ups, milestone descriptions,
   assignments, and filing one issue. The merge procedure is in `docs/process.md`.
 - A program of many PRs also follows the Orchestrate playbook
-  (`.agents/skills/poteto-mode/playbooks/orchestrate.md`) for sub-coordinators and supervision.
+  (`.agents/skills/mitos-poteto-mode/playbooks/orchestrate.md`) for sub-coordinators and supervision.
 
 ## Roles
 
@@ -58,7 +58,7 @@ Only the root spawns agents. A subagent spawns one only after a probe in the cur
 
 | Role | Job |
 |---|---|
-| Architect | designs each open plan row once, at plan time, with the **architect** skill (see `references/root.md`, Plan-time designs) |
+| Architect | designs each open plan row once, at plan time, with the **mitos-architect** skill (see `references/root.md`, Plan-time designs) |
 | PR owner, hard | Lean proofs, a spec or trust-infrastructure PR, a skill or design change. Use a worktree. |
 | PR owner, routine | a script, a fixture, a doc fix, a rebase, a conflict merge, a one-line fix. Use a worktree. |
 | Verifier, optional | checks one head it did not write, only when the root judges a second look useful, and reports findings (see Ready to merge). Use a worktree. |
@@ -71,7 +71,7 @@ Only the root spawns agents. A subagent spawns one only after a probe in the cur
 A host usage limit is spent first on what many agents reuse: plan-time designs. No role row, default, fallback, routed skill, playbook or workflow names or picks Fable. Opus takes those slots. An agent runs on Fable only when the owner asked for Fable on that specific task, and its brief quotes or links that ask.
 
 - **Briefs.** Each brief states the user's goal, the task, the `references/` files its role reads, the paths the agent may write, the evidence that proves the job done, and where the agent stops. A brief for a plan row names the row and where its design is (see `references/root.md`, Plan-time designs), and states only what differs from that design. A worktree spawn names the commit to start from, because an isolated worktree starts from the default branch.
-- **Other spawns.** When a routed skill (`how`, `swarm`, `reflect` and the like) names a spawn, follow that skill. Inherit the parent model, or the host's default. Under the **poteto-mode** skill, a PR owner's subagent reads `.agents/skills/poteto-mode/SKILL.md` first. If the host rejects a spawn field, omit that field and say so.
+- **Other spawns.** When a routed skill (`mitos-how`, `mitos-swarm`, `mitos-reflect` and the like) names a spawn, follow that skill. Inherit the parent model, or the host's default. Under the **mitos-poteto-mode** skill, a PR owner's subagent reads `.agents/skills/mitos-poteto-mode/SKILL.md` first. If the host rejects a spawn field, omit that field and say so.
 - **Workflow scripts**, **Workflow resumes** and **Usage limits** are in `references/root.md`.
 - **Forks.** A fork runs on the root's settings and context. Fork only when the job needs the state the root has built up, and never for a PR round or a review.
 
@@ -150,7 +150,7 @@ comments to suppress echoes from the current session (see Watchers).
   restack included, does not count when the new head keeps the content id of the head the round
   started from (`lake exe mitos-gate content-id origin/main <head>`, both ids from one build of
   `main`'s tool). For a PR in a stack, the parent PR's branch takes the place of `origin/main`. A
-  `/no-comments` pass that only deletes or rewords comments does not count either. A reshape fix that the pass accepts counts as the PR's next round. Before a third
+  `/mitos-no-comments` pass that only deletes or rewords comments does not count either. A reshape fix that the pass accepts counts as the PR's next round. Before a third
   round starts, the root narrows or splits the PR. The PR keeps its task's change and the blocking
   fixes, and the rest moves to separate PRs or the follow-up issue. Splitting may also mean
   closing the PR and opening smaller replacements, each with a closed scope. The user prefers that

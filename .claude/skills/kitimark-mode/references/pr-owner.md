@@ -14,7 +14,7 @@ later round goes to a fresh PR owner with consolidated scope. Such a round is, f
 check after a later rebase, a new blocking review comment on a reported head, or a blocking finding
 from a verifier.
 The consolidated scope is the first brief, every later directive, the last report and the
-branch. The **poteto-mode** skill's "Fresh subagents by default" names the same exception. On an
+branch. The **mitos-poteto-mode** skill's "Fresh subagents by default" names the same exception. On an
 outside agent's PR, a later round goes to that agent instead (see Outside branches).
 Before the PR opens, an owner may also return once as `pre-PR head ready <sha>` (step 3), and
 the root resumes that same owner the same way.
@@ -43,9 +43,9 @@ the root resumes that same owner the same way.
    drift, pin and scope reviewers and Comment Sicko. A PR owner cannot spawn them, so at that
    skill's step 2 it returns `pre-PR head ready <sha>` with its body file path and worktree path.
    This is the one return before the PR opens. The root spawns the three reviewers from the role
-   table on that head and runs the **no-comments** skill's steps 1 and 2 there, plus its architect
+   table on that head and runs the **mitos-no-comments** skill's steps 1 and 2 there, plus its architect
    sketch when step 3 needs one. Then it resumes the same owner with SendMessage and the reports. The owner fixes what its diff created, files
-   the rest and opens the PR (step 4). The root's `/no-comments` pass on the head the
+   the rest and opens the PR (step 4). The root's `/mitos-no-comments` pass on the head the
    owner reports still runs (see `references/root.md`, Needs you means assigned to the user).
 4. Open the PR without asking, with `.claude/scripts/open-pr.sh --head <branch> --title <title>
    --body-file <file>`. The session proxy adds a session link to the body of every PR create. The

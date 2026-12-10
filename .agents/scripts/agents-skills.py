@@ -74,7 +74,14 @@ KITIMARK_PHRASES = (
     "never post a merge command",
 )
 
-MERGE_RULE_FILES: tuple[str, ...] = ()
+MERGE_RULE_FILES = (
+    ".agents/skills/mitos-pstack/SKILL.md",
+    ".agents/skills/mitos-poteto-mode/SKILL.md",
+    ".agents/skills/mitos-poteto-mode/worker.md",
+    ".agents/skills/mitos-poteto-mode/playbooks/orchestrate.md",
+)
+
+MITOS_AGENT_PREFIX = "mitos-"
 
 FORBIDDEN_PATHS = (
     ".agents/rules",
@@ -664,7 +671,49 @@ def evaluate(root: Path) -> tuple[Fault, ...]:
     for name in vendored:
         faults.extend(_vendored_tree(root, name))
     faults.extend(_vendored_agents(root))
+    faults.extend(_mitos_agents(root))
     return tuple(faults)
+
+
+def mitos_agent_names(root: Path, tree: str) -> list[str]:
+    base = root / tree / "agents"
+    if _is_link(base) or not base.is_dir():
+        return []
+    return sorted(
+        child.name
+        for child in base.iterdir()
+        if child.name.startswith(MITOS_AGENT_PREFIX) and child.name.endswith(".md")
+    )
+
+
+def _mitos_agents(root: Path) -> list[Fault]:
+    faults: list[Fault] = []
+    claude = mitos_agent_names(root, ".claude")
+    for name in sorted(set(claude) | set(mitos_agent_names(root, ".agents"))):
+        source = root / ".claude" / "agents" / name
+        dest = root / ".agents" / "agents" / name
+        rel = f".agents/agents/{name}"
+        if _is_link(source) or _is_link(dest):
+            faults.append(Fault(FaultKind.Symlink, rel, "symlink"))
+            continue
+        if not source.is_file():
+            faults.append(Fault(FaultKind.MirrorSourceSplit, rel, "no .claude/agents source for this mitos agent"))
+            continue
+        if not dest.is_file() or dest.read_bytes() != source.read_bytes():
+            faults.append(
+                Fault(FaultKind.MirrorMismatch, rel, "differs from .claude/agents; run agents-skills.py sync")
+            )
+            continue
+        body = _body_after_frontmatter(source.read_text(encoding="utf-8", errors="replace"))
+        for sentence in ALLOWED_SENTENCES:
+            body = body.replace(sentence, "")
+        for token in BANNED_TOKENS:
+            if token in body:
+                faults.append(Fault(FaultKind.BannedToken, rel, token))
+        assign = MODEL_ASSIGN_RE.search(source.read_text(encoding="utf-8", errors="replace"))
+        if assign is not None:
+            faults.append(Fault(FaultKind.BannedToken, rel, assign.group(0)))
+    return faults
 
 
 def _vendored_tree(root: Path, name: str) -> list[Fault]:
@@ -1250,8 +1299,17 @@ def _is_link(path: Path) -> bool:
 
 def _merge_rules(root: Path) -> list[Fault]:
     faults: list[Fault] = []
+    linked_seen: set[str] = set()
     for rel in MERGE_RULE_FILES:
         path = root / rel
+        linked = _blocking_symlink(root, path)
+        if linked is not None:
+            shown = _display_rel(root, linked)
+            if shown not in linked_seen:
+                linked_seen.add(shown)
+                faults.append(Fault(FaultKind.Symlink, shown, "symlink"))
+            faults.append(Fault(FaultKind.MergeRuleMissing, rel, "file is missing"))
+            continue
         if _is_link(path) or not path.is_file():
             faults.append(Fault(FaultKind.MergeRuleMissing, rel, "file is missing"))
             continue
@@ -1319,6 +1377,12 @@ def plan_sync(root: Path) -> tuple[SyncAction, ...] | tuple[Fault, ...]:
         faults.append(Fault(FaultKind.Symlink, ".agents/agents", "symlink"))
     for name in vendored_agent_names(root):
         actions.append(AgentCopy(name, str(root.joinpath(*PSTACK, "agents", name))))
+    for name in mitos_agent_names(root, ".claude"):
+        source = root / ".claude" / "agents" / name
+        if _is_link(source) or not source.is_file():
+            faults.append(Fault(FaultKind.Symlink, f".claude/agents/{name}", "not a regular file"))
+            continue
+        actions.append(AgentCopy(name, str(source)))
     if faults:
         return tuple(faults)
     return tuple(actions)

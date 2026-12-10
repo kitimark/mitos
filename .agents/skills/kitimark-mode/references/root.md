@@ -70,7 +70,7 @@ architect reads its Plan-time designs and Needs you bullets (the table under the
   with ToolSearch.
 - A PR owner's own wait on its CI is in `references/pr-owner.md`, Watchers for a PR owner.
 - A watcher agent runs only for a condition the script cannot report. It polls the REST routes in
-  **Forge** (`.agents/skills/poteto-mode/playbooks/opening-a-pr.md`) in a foreground loop that
+  **Forge** (`.agents/skills/mitos-poteto-mode/references/forge.md`) in a foreground loop that
   ends within the Bash timeout, `timeout 590 bash -c 'until <check>; do sleep 60; done'`. It
   re-issues that loop until the state changes. Each re-issue is a model turn that re-reads the
   agent's context, which is why the monitor comes first. The #26 label watcher used about 70k
@@ -110,8 +110,8 @@ architect reads its Plan-time designs and Needs you bullets (the table under the
 This is the root's main job between spawns. The user catches up on GitHub, not in chat. In chat,
 the root sends answers to the user's questions and at most one line that points to the item
 that changed. This rule overrides the chat catch-ups in other skills and playbooks. Where one of
-them says to catch the user up per the **ketchup** skill, such as an Autopilot-full tick or its
-Reply, the catch-up goes on the item instead. `/ketchup` still answers in chat when the user
+them says to catch the user up per the **mitos-ketchup** skill, such as an Autopilot-full tick or its
+Reply, the catch-up goes on the item instead. `/mitos-ketchup` still answers in chat when the user
 types it, because then it answers their question. The repository is public, so no post contains
 IDs of any kind (session, agent, request, environment or other), a key, a token, a code, an email
 or a private URL. `check-no-session-link.sh` refuses a session link (CLAUDE.md, Attribution).
@@ -138,16 +138,16 @@ an agent lists go in its report to the root, not in a post. The routes are in **
   `@kitimark this needs you:` and a line. The line is the first line of the item's latest
   catch-up, in a code span, with every `@` and every invisible character removed. So it mentions
   nobody, links nothing and hides no text. A hand-over runs in this order: the PR owner reports
-  its head, the root runs the `/no-comments` pass, a PR owner pushes what the pass accepts, and
+  its head, the root runs the `/mitos-no-comments` pass, a PR owner pushes what the pass accepts, and
   then the catch-up follows. The pass
-  applies `.agents/skills/no-comments/SKILL.md` to the head's diff against `main`. The root runs
+  applies `.agents/skills/mitos-no-comments/SKILL.md` to the head's diff against `main`. The root runs
   the pass, because the pass spawns Comment Sicko and a PR owner may have no Agent tool. A PR
   owner never runs the pass itself, no brief asks it to, and there is no fallback. The PR owner
   pushes the accepted deletions and fixes. Comment Sicko already
   ran in the pre-PR review (`references/pr-owner.md`, PR owners carry their PR, step 3), so the pass should find nothing,
   and it still runs. A PR whose diff adds
   no comments, such as a pure deletion, plan-row links or a run-log-only change, needs no pass.
-  Its catch-up says "no-comments: no new comments". A head that only rebases a passed head keeps
+  Its catch-up says "mitos-no-comments: no new comments". A head that only rebases a passed head keeps
   the pass when both heads have one content id (`SKILL.md`, Round budget). Its catch-up names the
   pass and the head it ran at. A PR from an outside agent that the root only observes needs no pass unless the
   user asks. The catch-up's Status names the pass, its result (deletions, flags fixed, and any
@@ -188,7 +188,7 @@ an agent lists go in its report to the root, not in a post. The routes are in **
   line. A merge or close counts as replacing such an item only when it settles that call.
 - **Plan-time designs.** When a plan or a tracker lands, the Architect (see Roles) writes a task
   file from `tasks/TEMPLATE.md` for each open row, Design block included. The row's issue links
-  that file. The design stays in that file or the issue body (`.agents/skills/architect/SKILL.md`,
+  that file. The design stays in that file or the issue body (`.agents/skills/mitos-architect/SKILL.md`,
   Outputs). Its `modules:` field maps each file to the one topic it owns. A build that outgrows
   that map reports it as a deviation and does not split silently. A row that depends on a row not
   yet merged gets a contract at plan time. The contract gives the row's inputs, outputs and
@@ -196,7 +196,7 @@ an agent lists go in its report to the root, not in a post. The routes are in **
   when #N merges. An issue links a design only when the design covers the row at build depth,
   which means a sketch that type-checks plus named fixtures. Otherwise, the issue says "contract
   only". Each row's design, a contract included, goes in its own PR, which opens after the
-  attack pass in the **architect** skill's Outputs. So a finding in one design holds no other
+  attack pass in the **mitos-architect** skill's Outputs. So a finding in one design holds no other
   row, and each design has its own round budget (#709).
 - A notification that changes nothing for the user gets no update. This covers an agent's
   interim status, a monitor expiring or a watcher re-arming, a monitor line that echoes the
@@ -242,7 +242,7 @@ an agent lists go in its report to the root, not in a post. The routes are in **
   goes to a PR owner, who rebases by hand. Any other stop goes in the PR's catch-up. When the
   head moves or a check changes, update the catch-up with the new head and the condition the
   owner needs to inspect.
-- A PR that merged without its `/no-comments` pass gets the pass over
+- A PR that merged without its `/mitos-no-comments` pass gets the pass over
   what it merged. That is the diff from the `main` commit it landed on to its last merged commit.
   A follow-up PR carries the edits that the pass accepts. The root finds such PRs by reading their
   catch-ups over REST.

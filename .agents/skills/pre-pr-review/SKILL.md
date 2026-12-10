@@ -43,7 +43,7 @@ in `git show origin/main:.agents/skills/kitimark-mode/SKILL.md`. Each report tag
      needs a Lean build (the **kitimark-mode** skill, Working rules). Without a budget it builds
      nothing.
    - The scope reviewer, with `references/scope-reviewer.md`.
-   - Comment Sicko, through the **no-comments** skill, with the head's diff against the base as its
+   - Comment Sicko, through the **mitos-no-comments** skill, with the head's diff against the base as its
      scope, in the PR's worktree. Skip it when the diff adds no comments. It edits that worktree;
      the other three read the commit, so its edits do not reach them.
 
@@ -55,12 +55,12 @@ in `git show origin/main:.agents/skills/kitimark-mode/SKILL.md`. Each report tag
    exactly `pre-PR head ready <sha>`, the body file path and its worktree path. That is the only
    return before the PR opens (the **kitimark-mode** skill, `kitimark-mode/references/pr-owner.md`, PR owners carry their PR, step 3).
    The root spawns the three reviewers
-   and runs the **no-comments** skill's steps 1 and 2. When an accepted flag needs a shape, or
+   and runs the **mitos-no-comments** skill's steps 1 and 2. When an accepted flag needs a shape, or
    step 2 reported section banners, the root also runs that skill's architect sketch (its step 3),
-   because the **architect** skill spawns. Then it resumes the same owner with SendMessage, the
+   because the **mitos-architect** skill spawns. Then it resumes the same owner with SendMessage, the
    three reports, Comment Sicko's report, the flags that the root accepted and rejected, and the
    sketch. The owner restores each rejected deletion, makes the trivial fixes, implements the
-   sketch (the **no-comments** step 4) and does its step 5 with no one to ask: it deletes, and
+   sketch (the **mitos-no-comments** step 4) and does its step 5 with no one to ask: it deletes, and
    reports each claimed constraint as open.
 3. Fix every finding that the diff itself created in a file the diff touches, whatever its tag.
    Before the PR opens there is no round, so the "Blocking only" rule of **Rounds** does not apply
