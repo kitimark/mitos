@@ -67,7 +67,7 @@ merges each):
 | 962-A | Root package on modules: the 53 files that import no audit | the 53 files as modules, header lines only | none | PR owner, hard (trust infrastructure) |
 | 962-B | Root package on modules: the audits run in `lake test` | `AuditView`, `AuditRun`, suite `Audits`, the Yaml guard probe; the 7 audits and 14 importers as modules | A | PR owner, hard |
 | 962-C | Root package on modules: the lock's cases as a suite | suite `LockCases`; the 3 fixtures in a library of their own, `LockFixtures` | A | PR owner, hard |
-| 962-D | Root package on modules: the key | `Fixtures.lean` and `MitosGateTest/Main.lean` as modules; the key; the docs paragraph | B, C | PR owner, hard |
+| 962-D | Root package on modules: the key | `Fixtures.lean` and `MitosGateTest/Main.lean` as modules; the key; the fixtures' docs | B, C | PR owner, hard |
 
 Each issue body: the row's line above, a link to this file's row (`modules:` entry and Phase D
 items), its part of the threat model, and "Owner merges (trust infrastructure)".
@@ -204,7 +204,8 @@ modules:
   - `docs/process.md`: the `lake test` row names `LockCases`; the paragraph's fixture sentence.
 - 962-D: `lakefile.toml` (`requiresModuleSystem = true`, package level, after `testDriver`);
   `gate-test/MitosGateTest/Fixtures.lean` and `Main.lean` (header lines, and `public def main`);
-  `docs/process.md` lines 191 to 209 (Doc lines).
+  a module doc in `gate-test/LockFixtures/Plain.lean` and `Meta.lean`, in place of the
+  `docs/process.md` edit of Doc lines, which #1058 superseded (Build notes, 962-D).
 
 types (B and C; text in the sketch):
 
