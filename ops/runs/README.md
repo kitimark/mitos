@@ -87,5 +87,6 @@ every record file is one line holding one record, named by its key (`problems_eq
 `edit_then_union` record why those files were safe to freeze: under the old union merge, two
 sides that only appended kept every base line, and an edited line kept beside the original failed
 the duplicate check. The check does not use them. What git does with two record files at one path
-is replayed on real git by `gate/runlog-test.sh`. The JSON parsing and file reading around the
-proved functions are not proved.
+is replayed on real git by the `lake test` suite `Suite.RunLog`
+(`gate-test/MitosGateTest/Suite/RunLog.lean`). The JSON parsing and file reading around the proved
+functions are not proved.

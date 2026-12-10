@@ -154,7 +154,7 @@ class SelectionMutations(unittest.TestCase):
         edit("a reader is allowed without a count", test_rel, "cut -d: -f1 | sort | uniq -c | awk '{ print $2 \"=\" $1 }'", "cut -d: -f1 | sort -u | awk '{ print $1 \"=1\" }'")
         create("a new reader of Git objects", "gate/new-reader.sh", "git show HEAD:docs/process.md\n")
         create("a new restore of the checkout", "eval/diff/new-restore.py", 'subprocess.run(["git", "checkout", "--", "."])\n')
-        append("a second reader in a listed file", "gate/runlog-test.sh", "git show HEAD:docs/process.md\n")
+        append("a second reader in a listed file", "gate-test/MitosGateTest/Suite/RunLog.lean", "git show HEAD:docs/process.md\n")
         append("a reader added to the lane script", lane_rel, "reader() { git cat-file -p HEAD:docs/process.md; }\n")
         edit("a listed reader gone", ".github/scripts/vendor-provenance.sh", 'git -C "$work/upstream" ls-tree "$rev" -- "$path"', 'true "$rev" -- "$path"')
 
