@@ -23,6 +23,9 @@ runs Git from Lean in two scratch repositories, as `Workspace.git` does, and run
 copies of `ops/runs` that `snap` takes out of a commit, as `ci-lane.sh prove` gives it the merge
 base.
 
+The cases of `pins`, after the script's, are new. Each pins a one-line mutant of the check that
+every case of the script left green.
+
 A file name that is not UTF-8 cannot be a Lean string, so `xargsRaw` gives such a name to `mv` and
 `rm` through `xargs -0`, as bytes on its standard input.
 -/
@@ -88,6 +91,10 @@ def ioerrorFile (tmp : FilePath) : ByteArray :=
 def lockNameFile (tmp : FilePath) : ByteArray :=
   rawPath (tmp / "lockmodels" / "name" / "Models") "y\n::error::forged" ".lean"
 
+/-- The file of the `%` pin of an I/O error, whose name is not UTF-8. -/
+def ioerrorPctFile (tmp : FilePath) : ByteArray :=
+  rawPath (tmp / "ioerrorpct" / "head") "p%0A" ".ndjson"
+
 /-- The lines of `text` as `grep` reads them: split at each newline, with no empty line after a
 final one. -/
 def lines (text : String) : List String :=
@@ -115,7 +122,8 @@ def starts (parts : List String) (stop : Bool := false) : Pat := { start := true
 /-- `p0.*p1...`, anywhere in a line. -/
 def holds (parts : List String) : Pat := { start := false, parts }
 
-/-- The pieces `ps`, in order, from the start of `rest`; with `stop`, the last one ends the line. -/
+/-- The pieces are in `rest` in order, each after the one before; with `stop`, the last one ends
+`rest`. -/
 def follow (stop : Bool) : List (List Char) → List Char → Bool
   | [], rest => !stop || rest.isEmpty
   | [p], rest => if stop then p.isSuffixOf rest else (after? p rest).isSome
@@ -124,6 +132,7 @@ def follow (stop : Bool) : List (List Char) → List Char → Bool
     | some r => follow stop ps r
     | none => false
 
+/-- `line` matches `pat`, as `grep` reads one line. -/
 def Pat.matchesLine (pat : Pat) (line : String) : Bool :=
   let cs := line.toList
   match pat.start, pat.parts.map String.toList with
@@ -133,8 +142,9 @@ def Pat.matchesLine (pat : Pat) (line : String) : Bool :=
 /-- A line of `text` matches, as `grep -q` asks. -/
 def Pat.matches (pat : Pat) (text : String) : Bool := (lines text).any pat.matchesLine
 
-/-- A byte that the script's `LC_ALL=C grep -q $'[\x01-\x08\x0b-\x1f\x7f]'` finds. A byte of a
-UTF-8 sequence of more than one byte is 128 or more, so the characters of the text are its bytes. -/
+/-- A character that the script's `LC_ALL=C grep -q $'[\x01-\x08\x0b-\x1f\x7f]'` finds. Every
+byte of a character of more than one UTF-8 byte is 128 or more, so the check of characters finds
+exactly the bytes that the script's check found. -/
 def rawControl (c : Char) : Bool :=
   (1 ≤ c.toNat && c.toNat ≤ 8) || (0x0b ≤ c.toNat && c.toNat ≤ 0x1f) || c.toNat == 0x7f
 
@@ -804,7 +814,104 @@ def replayFiles (ctx : Context) (tmp : FilePath) : CheckM Unit := do
     let mainId ← Workspace.git repo #["rev-parse", "main"]
     expect name (headId == mainId) s!"the commit was kept: HEAD {headId}, main {mainId}"
 
-/-- Every case in one scratch directory. Lean cannot name the two files whose names are not UTF-8,
+/-- Cases the script lacked. Each pins a one-line mutant of the check that every case of the script
+left green: a mutant that makes an empty day file a blank line, prints a long task whole or without
+its `...`, refuses `_` in a name, takes any characters for the digits of a date, drops an outcome,
+skips the type of `model`, `iterations`, `errors_by_kind` or `escalations`, reads a top-level
+`*.json` as a day file, reports the merge base's stray files, reports an unreadable day file twice,
+or leaves a `%` of a name unescaped in an error. -/
+def pins (ctx : Context) (tmp : FilePath) : CheckM Unit := do
+  let run := expectRunlog ctx tmp
+  let both (b h : FilePath) : Array String := #["--base", b.toString, "--head", h.toString]
+  let head (h : FilePath) : Array String := #["--head", h.toString]
+
+  let (_, h) ← fresh tmp "emptyday"
+  IO.FS.writeFile (h / "d1.ndjson") ""
+  discard <| run "an empty day file holds no record" 0
+    (starts ["run log OK: 1 file(s), 0 record(s)"]) (head h)
+
+  let (_, h) ← fresh tmp "longtask"
+  let task := "a " ++ String.ofList (List.replicate 70 'x')
+  IO.FS.createDirAll (h / "2026-11-10")
+  IO.FS.writeFile (h / "2026-11-10" / s!"{task}-builder-1.json") (record task 1)
+  discard <| run "a long task is cut at 60 characters in its message" 1
+    (holds [s!"task \"{String.ofList (task.toList.take 60)}\"... must start with a letter or a digit"])
+    (head h)
+
+  let (_, h) ← fresh tmp "underscore"
+  put h "2026-11-10" "a_b" 1
+  discard <| run "a task with an underscore passes" 0
+    (starts ["run log OK: 1 file(s), 1 record(s)"]) (head h)
+
+  let (_, h) ← fresh tmp "notdigits"
+  put h "2026-1x-10" "A" 1
+  discard <| run "a record file in a folder shaped like a date but not of digits fails" 1
+    (starts [s!"::error file={h}/2026-1x-10/A-builder-1.json,line=1::a record file must be in a folder named by its date"])
+    (head h)
+
+  let (_, h) ← fresh tmp "outcomes"
+  IO.FS.writeFile (h / "d1.ndjson") (String.join
+    (["in-review", "merged", "stuck", "counterexample", "abandoned"].map fun o =>
+      (record o 1).replace "\"in-review\"" s!"\"{o}\""))
+  discard <| run "each of the five outcomes passes" 0
+    (starts ["run log OK: 1 file(s), 5 record(s)"]) (head h)
+
+  let (_, h) ← fresh tmp "fields"
+  IO.FS.writeFile (h / "d1.ndjson") (
+    (record "A" 1).replace "\"model\":\"m\"" "\"model\":1" ++
+    (record "B" 1).replace "\"iterations\":1" "\"iterations\":-1" ++
+    (record "C" 1).replace "{\"unsolved_goals\":1}" "{\"unsolved_goals\":\"1\"}" ++
+    (record "D" 1).replace "{\"unsolved_goals\":1}" "[1]" ++
+    (record "E" 1).replace "\"escalations\":[\"hint\"]" "\"escalations\":[1]")
+  discard <| run "a wrong type fails (model)" 1
+    (holds ["line=1::field \"model\" must be a string"]) (head h)
+  discard <| run "a wrong type fails (iterations)" 1
+    (holds ["line=2::field \"iterations\" must be a natural number"]) (head h)
+  discard <| run "a wrong type fails (a count of errors_by_kind)" 1
+    (holds ["line=3::field \"errors_by_kind\" must be an object of natural numbers"]) (head h)
+  discard <| run "a wrong type fails (errors_by_kind)" 1
+    (holds ["line=4::field \"errors_by_kind\" must be an object of natural numbers"]) (head h)
+  discard <| run "a wrong type fails (escalations)" 1
+    (holds ["line=5::field \"escalations\" must be an array of strings"]) (head h)
+
+  let (_, h) ← fresh tmp "toplevel"
+  IO.FS.writeFile (h / "A-builder-1.json") (record "A" 1)
+  discard <| run "a record file at the top of the run log fails" 1
+    (starts [s!"::error file={h}/A-builder-1.json,line=1::does not belong in the run log"]) (head h)
+
+  let (b, h) ← fresh tmp "basestray"
+  IO.FS.writeFile (b / "d1.ndjson") (record "A" 1)
+  IO.FS.writeFile (b / "notes.txt") "x\n"
+  IO.FS.createDirAll (b / "2026-11-10")
+  IO.FS.writeFile (b / "2026-11-10" / "notes.txt") "x\n"
+  IO.FS.writeFile (h / "d1.ndjson") (record "A" 1)
+  discard <| run "a stray file of the merge base is not a problem of the head" 0
+    (starts ["run log OK: 1 file(s), 1 record(s)", "(1 file(s) compared)"]) (both b h)
+
+  let (b, h) ← fresh tmp "badonbase"
+  IO.FS.writeFile (b / "d1.ndjson") (record "A" 1)
+  IO.FS.writeBinFile (h / "d1.ndjson") (ByteArray.mk #[0xff, 0x0a])
+  discard <| run "an unreadable day file that is on the merge base is one problem" 1
+    (starts ["1 run-log problem(s)"]) (both b h)
+
+  discard <| run "a missing directory's name escapes %" 1
+    (starts ["::error::run-log directory \"nope%250A\" is missing"]) #["--head", "nope%0A"]
+
+  let (_, h) ← fresh tmp "ioerrorpct"
+  IO.FS.writeFile (tmp / "ioerrorpct" / "plain") (record "A" 1)
+  xargsRaw #["mv", "--"] [(tmp / "ioerrorpct" / "plain").toString.toUTF8, ioerrorPctFile tmp]
+  discard <| run "an I/O error escapes %" 1
+    (starts ["::error::the run-log check stopped on an I/O error: ", "/p%250A\\u{FFFD}.ndjson"]
+      (stop := true))
+    (head h)
+
+  let ws := tmp / "lockmodels" / "percent"
+  IO.FS.createDirAll (ws / "Models")
+  IO.FS.writeBinFile (ws / "Models" / "x%0A.lean") (ByteArray.mk #[0xff])
+  discard <| lockExpect ctx tmp "lock-models: an I/O error escapes %" ws
+    (starts ["::error::lock-models stopped on an I/O error: ", "/Models/x%250A.lean"]) #[]
+
+/-- Every case in one scratch directory. Lean cannot name the three files whose names are not UTF-8,
 so `IO.FS.withTempDir` could not remove them: they are removed by their bytes first. -/
 def run (ctx : Context) : CheckM Unit :=
   IO.FS.withTempDir fun tmp => do
@@ -816,8 +923,9 @@ def run (ctx : Context) : CheckM Unit :=
       lockModels ctx tmp
       replayDayFile ctx tmp
       replayFiles ctx tmp
+      pins ctx tmp
     finally
-      xargsRaw #["rm", "-f", "--"] [ioerrorFile tmp, lockNameFile tmp]
+      xargsRaw #["rm", "-f", "--"] [ioerrorFile tmp, lockNameFile tmp, ioerrorPctFile tmp]
 
 def suite : Suite := { module := this_module%, run }
 
