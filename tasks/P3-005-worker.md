@@ -25,7 +25,7 @@ revisit_when: re-check after #1010 and #1011 merge (the launch moves to `Sandbox
 modules:
 - `gate/MitosGate/Worker.lean`: the worker. Marks and their grammar, the trusted reading of keys, the program text, its build, its launch and the `extract` cli. About 500 lines. Layout of `BuiltScan.lean`.
 - `gate/MitosGate/Accept.lean`: `asPaths`, `pathClash` and `writeJudging` (what `judge` wrote inline), `recordText` (what `writeRecord` built), `validIdent` public. `judge` and `writeRecord` call them, with the same output.
-- `gate-test/MitosGateTest/Suite/Extract.lean`: the grammar, the key reading, the launch limits and the `extract` command, 95 checks.
+- `gate-test/MitosGateTest/Suite/Extract.lean`: the grammar, the key reading, the launch limits and the `extract` command, 110 checks.
 
 types:
 - `Worker.Kind` (`provides`, `requires`, `binds kind key`), `Worker.Scope`, `Worker.Mark` (kind, identKind, start, len, scope), `Worker.Fact` (a mark and its key)
@@ -59,8 +59,8 @@ fixtures: `Suite.Extract`, by name:
 - `readSlice` over `módulo/α`: ASCII, a whole character, a start or an end inside a character, the tail, past the end, the empty span at both ends; `readFacts` keys marks, refuses a mark that does not read, refuses bytes that are not UTF-8
 - `a program over its time limit is stopped` (`bash` in a busy loop, 2 s, `timeout` status, nothing left running); `a program that prints past its cap is stopped` (`yes`); `true` ends ok with no marks; `false` is `exited 1`; an input past its cap is not launched; `echo`'s line is bad output
 - `go.mod case <c>` for each of the 13 cases: the status is `ok` and the gate's reading of the marks gives the case's lines of `Models/GoMod/Corpus/expected.tsv` (as a sorted list, so a count counts)
-- `extract run exits 2 after a one-byte plugin edit` (names `GoMod` and `plugin_sha256`, prints nothing), after a one-byte record edit, with no record, with a plugin name that is not an identifier, and with no file
-- `extract select names each plugin whose model reads a path`: `go.mod` and `tools/cmd/go.mod` for GoMod, `deps.toy` for ToyRequire, and nothing for `notgo.mod`, `README.md` or `go.mod.orig`
+- `extract run exits 2 after a one-byte plugin edit` (names `GoMod` and `plugin_sha256`, prints nothing), after a one-byte record edit (names `challenge_sha256`), with a `paranoid` that is not a boolean, with no record, with a plugin name that is not an identifier, with no file, and for `--seconds` 0, 301 and `x` (each before any build); a record whose `paranoid` is false is accepted (the other value of the recompute); `extract run` exits 1 and still prints a line for each file when one file is not UTF-8 (status `exit 3`, no marks)
+- `extract select names each plugin whose model reads a path`: `go.mod` and `tools/cmd/go.mod` for GoMod, `deps.toy` for ToyRequire, and nothing for `notgo.mod`, `README.md` or `go.mod.orig`; with `--plugin GoMod` only GoMod is asked
 
 threat_model:
 - In scope, each with its statement or table: the mark grammar (`Mark.parse` and `parse_toJson`; the 13 refused lines); the trusted reading of a key (`readSlice_eq_some_iff`, and the character-boundary, past-the-end and empty cases); the status of a launch (`statusOfExit`, the time, cap and input fixtures); the record check (a plugin byte, a record byte, a missing record and a bad plugin name each refuse the run before any build).
@@ -82,7 +82,7 @@ Build and per-file time on the container this was built in (4 cores, 15 GB, Lean
 - one file (`cobra`): 41.9 s (the first run after a test run that had evicted the page cache), 10.7 s, 10.8 s
 - the 13 corpus files (largest 28 KB): 11.8 s, 11.4 s, 11.4 s
 - so the build is about 10.5 s, and each file about 50 ms ((11.4 s − 10.8 s) / 12) including its `bwrap` start; the worker alone runs a small `go.mod` in 44 ms plain and 53 ms under the printed command
-- `lake test -- --suite MitosGateTest.Suite.Extract`: 95 checks, 0 failed; 14 min 28 s on the first run, which built the test driver and the gate
+- `lake test -- --suite MitosGateTest.Suite.Extract`: 110 checks, 0 failed, 1 min 21 s on the last run; the first run, with 95 checks, took 14 min 28 s because it built the test driver and the gate
 
 ## Done when
 - [x] `lake build` and `lake test -- --suite MitosGateTest.Suite.Extract` pass
