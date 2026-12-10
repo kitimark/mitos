@@ -428,9 +428,6 @@ class GateTests(unittest.TestCase):
         checker = f.root / ".github/scripts/cheat-shard.test.sh"
         shutil.copyfile(ROOT / ".github/scripts/cheat-shard.test.sh", checker)
         lane_script = f.root / ".github/scripts/ci-lane.sh"
-        sentence = f.root / "gate/MitosGate/CheatsShard.lean"
-        sentence.parent.mkdir()
-        shutil.copyfile(ROOT / "gate/MitosGate/CheatsShard.lean", sentence)
         workflow = f.root / ".github/workflows/ci.yml"
         workflow.parent.mkdir()
         lane_source = LANES.read_text()
@@ -438,7 +435,11 @@ class GateTests(unittest.TestCase):
         def check(source, lanes_source=lane_source):
             workflow.write_text(source)
             lane_script.write_text(lanes_source)
-            return subprocess.run(["bash", str(checker)], capture_output=True, text=True, timeout=20)
+            lines = subprocess.run(["bash", str(checker)], capture_output=True, text=True, timeout=20)
+            shape = subprocess.run([str(GATE_BIN), "workflow", "ci-shape", str(f.root)], capture_output=True, text=True, timeout=20)
+            failed = lines.returncode or shape.returncode
+            return subprocess.CompletedProcess(lines.args, failed, lines.stdout + shape.stdout,
+                                               lines.stderr + ("FAIL " + shape.stderr if shape.returncode else ""))
 
         self.good(check(WORKFLOW))
         start, end = WORKFLOW.index("  lane:\n"), WORKFLOW.index("  # Runs when a job before it failed")

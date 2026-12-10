@@ -106,6 +106,9 @@ def run (ctx : Context) : CheckM Unit := do
     let r ← gate #["cheats", "--list", "--shard", "2/3", "--cases", tiny.toString]
     expect "N larger than the case count fails" (r.exitCode != 0 && Workspace.has r.stderr "would be empty")
       s!"exit {r.exitCode}: {r.stderr}"
+    expect "the empty-shard refusal says why, in the gate's own words"
+      (Workspace.has r.stderr "would be empty, and mitos-gate cheats with no names runs the whole corpus")
+      s!"exit {r.exitCode}: {r.stderr}"
 
     IO.FS.createDirAll (tiny / "three")
     let mut listed := ""

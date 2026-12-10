@@ -3,9 +3,9 @@
 phase: 3
 goal: CI accepts each record of examples/acme/accepted in its own job outside checks, with no workflow line per plugin, and builds and tests the new run/ project, which is red when run/ requires examples/acme or reads it while it builds.
 statement: none (tooling task)
-touches: .github/workflows/ci.yml (jobs plugins, accept and run-project; the accept step leaves checks-eval, prove requires both new results), .github/actions/setup/action.yml (four split-cache hash lists and boolean cache and save input validation), .github/scripts/accept-plugins.sh and accept-plugins.test.sh, .github/scripts/bump-lean.sh and bump-lean.test.sh, .github/scripts/run-boundary.sh and run-boundary.test.sh (new), gate/MitosGate/Workflow/CacheKey.lean (the key and restore rules for the four central cache blocks), .github/scripts/cheat-shard.test.sh (the job pins), .github/scripts/gate-tests.test.py (prove's needs and last step), gate/MitosGate/Workflow/NoCache.lean (`expectedJobs`), run/lakefile.toml, run/lean-toolchain, run/lake-manifest.json, run/Main.lean, run/test.sh, tasks/P3-001-ci-first.md, ops/runs/<UTC date>/P3-001-builder-<attempt>.json
+touches: .github/workflows/ci.yml (jobs plugins, accept and run-project; the accept step leaves checks-eval, prove requires both new results), .github/actions/setup/action.yml (four split-cache hash lists and boolean cache and save input validation), .github/scripts/accept-plugins.sh and accept-plugins.test.sh, .github/scripts/bump-lean.sh and bump-lean.test.sh, .github/scripts/run-boundary.sh and run-boundary.test.sh (new), gate/MitosGate/Workflow/CacheKey.lean (the key and restore rules for the four central cache blocks), gate/MitosGate/Workflow/CiShape.lean and gate-test/MitosGateTest/Suite/WorkflowCiShape.lean (the job pins), .github/scripts/gate-tests.test.py (prove's needs and last step), gate/MitosGate/Workflow/NoCache.lean (`expectedJobs`), run/lakefile.toml, run/lean-toolchain, run/lake-manifest.json, run/Main.lean, run/test.sh, tasks/P3-001-ci-first.md, ops/runs/<UTC date>/P3-001-builder-<attempt>.json
 must_not_touch: statements.lock, models.lock, eval/cheats/, examples/, eval/, core/, .github/workflows/nightly.yml, docs/process.md, plan/, the rest of gate/
-checks: build, imports, lock, accept-toy (.github/scripts/accept-plugins.sh --record), cheats (no case changes); the script tests accept-plugins, bump-lean, cheat-shard, gate-tests.test.py, run-boundary; `lake test -- --suite WorkflowCacheKey`, `lake test -- --suite WorkflowPins`, gate/workflow-diff.sh, `lake test -- --suite WorkflowNoCache`, .github/scripts/land-retirement.test.sh; .github/scripts/run-boundary.sh; lake --dir run build && run/test.sh; shellcheck on each new or changed shell script; run-log check; the PR's own CI run
+checks: build, imports, lock, accept-toy (.github/scripts/accept-plugins.sh --record), cheats (no case changes); the script tests accept-plugins, bump-lean, cheat-shard (only the lines that read ci-lane.sh), gate-tests.test.py, run-boundary; `lake test -- --suite WorkflowCiShape`, `lake test -- --suite WorkflowCacheKey`, `lake test -- --suite WorkflowPins`, gate/workflow-diff.sh, `lake test -- --suite WorkflowNoCache`, .github/scripts/land-retirement.test.sh; .github/scripts/run-boundary.sh; lake --dir run build && run/test.sh; shellcheck on each new or changed shell script; run-log check; the PR's own CI run
 budget: 6 iterations · 5h wall · no prior token number (P2-012 is the nearest row)
 escalation: hint → automation → stronger model → pair → split → revisit statement
 
@@ -145,7 +145,7 @@ fixtures:
   `::error::run-project ended <RUN_PROJECT>`. So a pair with both statuses bad prints only the
   accept line, and the empty status prints `::error::accept ended ` with nothing after it. Also
   the new mutations of `test_workflow_shape_and_contract_mutations`.
-- `cheat-shard.test.sh`: the new job pins, 18 in all, written on `main`'s test. The sketch's hunk
+- `gate/MitosGate/Workflow/CiShape.lean` and `lake test -- --suite WorkflowCiShape`: the new job pins, 18 in all, as rules of the check and one case each. (`cheat-shard.test.sh` is now only the lines that read `ci-lane.sh`.) The sketch's hunk
   for this file was made on 2070951, and 5 of its 6 hunks do not apply at c452243 (see Evidence
   so far). So the builder carries every pin over by hand:
   - The four pins of c452243 that fail on the simulated `ci.yml`:
@@ -162,10 +162,10 @@ fixtures:
     `fail-fast: false`.
   - `plugins` runs `names=$(.github/scripts/accept-plugins.sh --list)` as a line of its own, so a
     failed `--list` stops the step before it writes the output.
-  - The test's job loop also reads `plugins`, `accept` and `run-project`.
+  - The check's job list and timeouts also read `plugins`, `accept` and `run-project`.
 
-  With these pins ported onto `main`'s test, the test passes on the simulated `ci.yml`. Each pin
-  fails on a tree that lacks its line.
+  With these pins written as rules, the check passes on the simulated `ci.yml`. Each pin
+  has a case of the suite that fails on a tree that lacks its line.
 - `gate/MitosGate/Workflow/CacheKey.lean` and `lake test -- --suite WorkflowCacheKey`, which replace
   `cache-key.test.sh` (8 blocks: 7 at c452243, plus the setup action's restore block): the same rules.
   `lake-no-cache-check.py`: `accept` and `run-project` in `EXPECTED_LAKE_JOBS`, 10 jobs and not
@@ -1338,7 +1338,7 @@ Out of scope:
 | The boundary refuses each way out, and each control holds | `run-boundary.test.sh` | `run-project` |
 | `run/` builds and its test passes | `run/test.sh` | `run-project` |
 | `prove` fails unless `accept` and `run-project` succeeded | prove's last step | `prove` |
-| The three jobs keep their shape: the 18 pins of fixtures (counts and lists, prove's `ACCEPT` and `RUN_PROJECT` lines, the event rule, `needs: plugins` with no `if`, `save: "false"`, the `fromJSON` matrix, `fail-fast: false`, the `--list` line) | `cheat-shard.test.sh` | `checks` |
+| The three jobs keep their shape: the 18 pins of fixtures (counts and lists, prove's `ACCEPT` and `RUN_PROJECT` lines, the event rule, `needs: plugins` with no `if`, `save: "false"`, the `fromJSON` matrix, `fail-fast: false`, the `--list` line) | `mitos-gate workflow ci-shape` (`lake test -- --suite WorkflowCiShape`) | `lean-tests-0` |
 
 ## Commit order in the original design
 
@@ -1636,7 +1636,7 @@ naming rule is not one of them: plan line 5 leaves it to the owner.
   measured warm and cold times above.
 - Checkout v4.4.0 and upload-artifact v4.6.2, with the version comment, in `checks`, `gate-tests` and `cheat-shard`. Download-artifact v4.3.0, with the version comment, is on `prove` and `scorecard-comment`. `plugins`, `accept` and `run-project` check out at v4.4.0 with the version comment. `checks-eval` pins its checkout
   and cache by commit since #690; the builder follows whichever form `ci.yml` uses for most jobs
-  at the rebase, and `cheat-shard.test.sh` counts both forms of checkout.
+  at the rebase, and `mitos-gate workflow ci-shape` counts both forms of checkout.
 - `accept` and `run-project` take the event rule from `plugins` through `needs`, not by a copy of
   the `if`. It is one rule in one place, and it saves 340 bytes of the line-work budget.
 - `run-project` runs the root build, so P3-007's test can call `mitos-gate extract` without a

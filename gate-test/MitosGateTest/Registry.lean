@@ -26,6 +26,7 @@ public import MitosGateTest.Suite.SuitesVerifyGateTests
 public import MitosGateTest.Suite.WatchAudit
 public import MitosGateTest.Suite.WatchCli
 public import MitosGateTest.Suite.WorkflowCacheKey
+public import MitosGateTest.Suite.WorkflowCiShape
 public import MitosGateTest.Suite.WorkflowCli
 public import MitosGateTest.Suite.WorkflowNoCache
 public import MitosGateTest.Suite.WorkflowPins
