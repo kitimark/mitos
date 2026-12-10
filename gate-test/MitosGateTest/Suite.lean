@@ -3,6 +3,7 @@ module
 public import Lean.Elab.Term
 public import Lean.Util.Path
 public import MitosGate.Util
+public import Std.Sync.Mutex
 meta import Lean.Elab.Term
 
 @[expose] public section
@@ -33,6 +34,18 @@ structure Context where
   /-- The modules of `MitosGateTest.Registry.all`, for `Suite.Reachability`, which the registry
   imports and so cannot import. -/
   registered : List SuiteId
+  /-- Held while a suite imports modules in the driver's process (`Context.importing`). The
+  driver sets it; a context without it does not lock. -/
+  imports : Option (Std.Mutex Unit) := none
+
+/-- Run `act`, which imports modules in the driver's process, while no other suite does. Lean's
+`importModules` sets and clears flags of the whole process (`Lean.withImporting`), so an import
+that ends in one suite clears the flag `enableInitializersExecution` set for an import another
+suite is about to start, and that import fails. -/
+def Context.importing (ctx : Context) (act : IO α) : IO α :=
+  match ctx.imports with
+  | some m => m.atomically act
+  | none => act
 
 inductive CheckStatus where
   | pass

@@ -147,7 +147,8 @@ def run (cfg : Config) (args : List String) : IO UInt32 := do
     if selected.isEmpty then
       IO.eprintln "mitos-test: the selection holds no suite"
       return 1
-    let ctx : Context := { root := cfg.root, registered := cfg.registry.map (·.module) }
+    let ctx : Context :=
+      { root := cfg.root, registered := cfg.registry.map (·.module), imports := ← Std.Mutex.new () }
     try execute ctx cfg.runId o selected
     catch e =>
       IO.eprintln (ciLine s!"mitos-test: {e}")
