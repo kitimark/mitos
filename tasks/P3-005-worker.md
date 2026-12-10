@@ -25,7 +25,7 @@ revisit_when: re-check after #1010 and #1011 merge (the launch moves to `Sandbox
 modules:
 - `gate/MitosGate/Worker.lean`: the worker. Marks and their grammar, the trusted reading of keys, the program text, its build, its launch and the `extract` cli. About 500 lines. Layout of `BuiltScan.lean`.
 - `gate/MitosGate/Accept.lean`: `asPaths`, `pathClash` and `writeJudging` (what `judge` wrote inline), `recordText` (what `writeRecord` built), `validIdent` public. `judge` and `writeRecord` call them, with the same output.
-- `gate-test/MitosGateTest/Suite/Extract.lean`: the grammar, the key reading, the launch limits and the `extract` command, 110 checks.
+- `gate-test/MitosGateTest/Suite/Extract.lean`: the grammar, the key reading, the launch limits and the `extract` command, 113 checks.
 
 types:
 - `Worker.Kind` (`provides`, `requires`, `binds kind key`), `Worker.Scope`, `Worker.Mark` (kind, identKind, start, len, scope), `Worker.Fact` (a mark and its key)
@@ -82,7 +82,7 @@ Build and per-file time on the container this was built in (4 cores, 15 GB, Lean
 - one file (`cobra`): 41.9 s (the first run after a test run that had evicted the page cache), 10.7 s, 10.8 s
 - the 13 corpus files (largest 28 KB): 11.8 s, 11.4 s, 11.4 s
 - so the build is about 10.5 s, and each file about 50 ms ((11.4 s − 10.8 s) / 12) including its `bwrap` start; the worker alone runs a small `go.mod` in 44 ms plain and 53 ms under the printed command
-- `lake test -- --suite MitosGateTest.Suite.Extract`: 110 checks, 0 failed, 1 min 21 s on the last run; the first run, with 95 checks, took 14 min 28 s because it built the test driver and the gate
+- `lake test -- --suite MitosGateTest.Suite.Extract`: 113 checks, 0 failed, 1 min 21 s on the last run; the first run, with 95 checks, took 14 min 28 s because it built the test driver and the gate
 
 ## Done when
 - [x] `lake build` and `lake test -- --suite MitosGateTest.Suite.Extract` pass

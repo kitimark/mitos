@@ -144,6 +144,14 @@ def launchChecks (unique : String) : CheckM Unit := do
   expectEq "a program that fails is its exit code" r.status (Status.exited 1)
   let big ← launch (← policy tru 10) tru #[] (ByteArray.mk (Array.replicate 5 0)) { input := 4 }
   expectEq "an input past its cap is not launched" big.status Status.inputTooLarge
+  let edge ← launch (← policy tru 10) tru #[] (ByteArray.mk (Array.replicate 4 0)) { input := 4 }
+  expectEq "an input of exactly its cap is launched" edge.status Status.ok
+  let head ← usrBin "head"
+  let atCap ← launch (← policy head 10) head #["-c", "10", "/dev/zero"] .empty { output := 10 }
+  expect "an output of exactly its cap is kept" (atCap.status == .ok && atCap.out.size == 10)
+    s!"{repr atCap.status |>.pretty}, {atCap.out.size} bytes"
+  let pastCap ← launch (← policy head 10) head #["-c", "11", "/dev/zero"] .empty { output := 10 }
+  expectEq "an output one byte past its cap is stopped" pastCap.status Status.outputTooLarge
   -- what it prints is not marks
   let echo ← usrBin "echo"
   let r ← runFile (← policy echo 10) echo .empty
