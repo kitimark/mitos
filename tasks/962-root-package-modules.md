@@ -1641,12 +1641,17 @@ counts unchanged and A-D3's diff limited to header lines.
   on which gate files are modules, so C no longer edits it: the design's item for it under 962-C
   (the `lake test` row naming `LockCases`, the paragraph's fixture sentence) has nothing left to
   change, and no rule line of main's file is wrong after C. The rebase conflicted only in
-  `docs/process.md`, resolved to main's text. Both PRs still edit `Registry.lean` (B turns every
-  `import` into `public import`, so C's added line falls in B's hunk) and add a build-notes
-  section at the same place in this file, so the one that merges second rebases by hand. At
-  18ed72c3: `lake build mitos-gate mitos-test` logs no warning; `lake exe mitos-gate imports`: 0
-  violations; `lake test -- --jobs 1 --suite LockCases --suite Reachability`: 2 suites, 0 failed
-  (LockCases 7, Reachability 32).
+  `docs/process.md`, resolved to main's text.
+- Rebased onto 08c98f59, after B (#1055) merged. The rebase conflicted in `Registry.lean`, where B
+  made the file a module of `public import` lines: C's import is now `public import
+  MitosGateTest.Suite.LockCases`, beside B's `Suite.Audits`, and both suites stay in `all`. It
+  also conflicted in this file, where both rows add a build-notes section at the same place:
+  both are kept, B's first. `Suite/LockCases.lean` was already a module, so `Registry` may
+  import it; B touched none of the fixtures, `Fixtures.lean` or `LockCases`, and `Plain` and
+  `Meta` still import only `Init` and `Lean`. At 08c98f59: `lake build mitos-gate mitos-test`
+  logs no warning; `lake exe mitos-gate imports`: 0 violations; `lake test -- --jobs 1 --suite
+  LockCases --suite Audits --suite Reachability`: 3 suites, 0 failed (LockCases 7, Audits 35,
+  Reachability 32).
 - The kind check reads each fixture's `.olean` alone: `isModuleOf (root : Name) : IO (Option Bool)`
   runs `readModuleData` on `findOLean root`, in place of the design's `isModuleOf (env :
   Environment) (root : Name) : Option Bool` on an `importRoot` environment. It is the same field,
