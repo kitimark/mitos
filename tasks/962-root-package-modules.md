@@ -1636,12 +1636,17 @@ counts unchanged and A-D3's diff limited to header lines.
 
 ### Build notes, 962-C
 
-- Base f3e5c76. Row B (#1055) was open and unmerged, so C starts from main, where the paragraph
-  on files without a module header still lists all eight build-time audits. C takes `LockCases.lean`
-  out of that list and replaces the fixtures' clause with a sentence on `LockFixtures`; D's text
-  (Doc lines) replaces the whole paragraph after B and C. Both PRs edit the `lake test` row and
-  that paragraph of `docs/process.md`, `Registry.lean` and this section of the task file, so the
-  one that merges second rebases by hand.
+- Base f3e5c76, rebased onto 18ed72c3. Row B (#1055) was open and unmerged at both, so C starts
+  from main. #1058 made `docs/process.md` a rules-only file with no suite list and no paragraph
+  on which gate files are modules, so C no longer edits it: the design's item for it under 962-C
+  (the `lake test` row naming `LockCases`, the paragraph's fixture sentence) has nothing left to
+  change, and no rule line of main's file is wrong after C. The rebase conflicted only in
+  `docs/process.md`, resolved to main's text. Both PRs still edit `Registry.lean` (B turns every
+  `import` into `public import`, so C's added line falls in B's hunk) and add a build-notes
+  section at the same place in this file, so the one that merges second rebases by hand. At
+  18ed72c3: `lake build mitos-gate mitos-test` logs no warning; `lake exe mitos-gate imports`: 0
+  violations; `lake test -- --jobs 1 --suite LockCases --suite Reachability`: 2 suites, 0 failed
+  (LockCases 7, Reachability 32).
 - The kind check reads each fixture's `.olean` alone: `isModuleOf (root : Name) : IO (Option Bool)`
   runs `readModuleData` on `findOLean root`, in place of the design's `isModuleOf (env :
   Environment) (root : Name) : Option Bool` on an `importRoot` environment. It is the same field,
