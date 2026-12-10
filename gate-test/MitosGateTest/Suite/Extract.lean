@@ -245,6 +245,17 @@ def oneByte (ctx : Context) : CheckM Unit := do
     let r ← go
     expectEq "extract run exits 2 after a one-byte record edit" r.exitCode 2
     expectContains "it names the plugin for the record too" r.stderr "GoMod"
+    expectContains "it names the field of the record that differs" r.stderr "challenge_sha256"
+    IO.FS.writeFile record text
+    let asFalse := text.replace "\"paranoid\": true" "\"paranoid\": false"
+    expect "the record edit to paranoid false changes one line" (asFalse != text) "no paranoid: true line"
+    IO.FS.writeFile record asFalse
+    let r ← go
+    expectEq "a record that is the one recomputed with paranoid false is accepted" r.exitCode 0
+    IO.FS.writeFile record (text.replace "\"paranoid\": true" "\"paranoid\": maybe")
+    let r ← go
+    expectEq "a record whose paranoid is not a boolean is refused" r.exitCode 2
+    IO.FS.writeFile record flipped
     IO.FS.removeFile record
     let r ← go
     expectEq "extract run exits 2 with no record" r.exitCode 2
@@ -252,6 +263,23 @@ def oneByte (ctx : Context) : CheckM Unit := do
     expectEq "extract run exits 2 for a plugin name that is not an identifier" r.exitCode 2
     let r ← runExtract ctx #["run", "--workspace", ws.toString, "--plugin", "GoMod"]
     expectEq "extract run exits 2 with no file" r.exitCode 2
+    IO.FS.writeFile record text
+    for secs in ["0", "301", "x"] do
+      let t0 ← IO.monoMsNow
+      let r ← runExtract ctx #["run", "--workspace", ws.toString, "--plugin", "GoMod", "--seconds", secs, case]
+      expectEq s!"extract run exits 2 for --seconds {secs}" r.exitCode 2
+      expect s!"it refuses --seconds {secs} before it builds" ((← IO.monoMsNow) - t0 < 5000) "it took 5 s"
+    let notUtf8 := tmp / "not-utf8"
+    IO.FS.writeBinFile notUtf8 (ByteArray.mk #[0x67, 0xff, 0x6f])
+    let r ← runExtract ctx #["run", "--workspace", ws.toString, "--plugin", "GoMod", notUtf8.toString, case]
+    expectEq "extract run exits 1 when one file does not end ok" r.exitCode 1
+    let lines := (r.stdout.splitOn "\n").filter (!·.isEmpty)
+    expectEq "it still prints a line for each file" lines.length 2
+    expect "the file that is not UTF-8 has status exit 3 and no marks"
+      (lines.head?.any fun l => (l.splitOn "\"status\":\"exit 3\"").length > 1 &&
+        (l.splitOn "\"marks\":[]").length > 1) (toString lines.head?)
+    expect "the file after it is still run" (lines.getLast?.any fun l => (l.splitOn "\"status\":\"ok\"").length > 1)
+      (toString lines.getLast?)
 
 def selecting (ctx : Context) : CheckM Unit := do
   let paths := #["go.mod", "tools/cmd/go.mod", "notgo.mod", "deps.toy", "README.md", "go.mod.orig"]
@@ -261,6 +289,10 @@ def selecting (ctx : Context) : CheckM Unit := do
   expectEq "extract select names each plugin whose model reads a path"
     ((r.stdout.splitOn "\n").filter (!·.isEmpty))
     ["go.mod\tGoMod", "tools/cmd/go.mod\tGoMod", "deps.toy\tToyRequire"]
+  let r ← runExtract ctx
+    (#["select", "--workspace", (acme ctx).toString, "--plugin", "GoMod", "--"] ++ paths)
+  expectEq "extract select --plugin asks only that plugin"
+    ((r.stdout.splitOn "\n").filter (!·.isEmpty)) ["go.mod\tGoMod", "tools/cmd/go.mod\tGoMod"]
 
 def run (ctx : Context) : CheckM Unit := do
   grammar

@@ -427,6 +427,14 @@ def policyFor (program : FilePath) (seconds : Nat) : IO Sandbox.Policy := do
   let p ← Sandbox.workerPolicy program.toString
   IO.ofExcept (p.tighten seconds)
 
+/-- Why the worker policy refuses `--seconds`, before anything is built. -/
+def secondsError (seconds : Nat) : Option String :=
+  match Sandbox.AbsPath.parse "/worker" with
+  | .error e => some e
+  | .ok p => match (Sandbox.worker p).tighten seconds with
+    | .error e => some e
+    | .ok _ => none
+
 def refuse (usage msg : String) : IO UInt32 := do
   IO.eprintln (ciLine s!"extract: {msg}")
   IO.eprintln usage
@@ -436,6 +444,7 @@ def refuse (usage msg : String) : IO UInt32 := do
 not, 2 when nothing ran. -/
 def runCommand (a : Args) (usage : String) : IO UInt32 := do
   let [plugin] := a.plugins | refuse usage "run takes one --plugin"
+  if let some e := secondsError a.seconds then return ← refuse usage e
   let some ws := a.workspace | refuse usage "run needs --workspace"
   if a.rest.isEmpty then return ← refuse usage "run needs at least one file"
   let c : Accept.Config := { workspace := ws, mitosRoot := a.mitosRoot, plugin, model := "" }
@@ -465,6 +474,7 @@ def acceptedPlugins (ws : FilePath) : IO (List String) := do
 /-- `extract select`: `<path><TAB><plugin>` for each path a plugin's model reads. -/
 def selectCommand (a : Args) (usage : String) : IO UInt32 := do
   let some ws := a.workspace | refuse usage "select needs --workspace"
+  if let some e := secondsError a.seconds then return ← refuse usage e
   if a.rest.isEmpty then return ← refuse usage "select needs at least one path"
   let plugins ← if a.plugins.isEmpty then acceptedPlugins ws else pure a.plugins
   let mut hits : Array (String × String) := #[]
