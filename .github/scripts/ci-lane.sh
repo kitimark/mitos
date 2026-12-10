@@ -222,6 +222,7 @@ rules() {
   step "Changed vendor bytes match their pinned upstream revision" .github/scripts/vendor-provenance.sh --if-changed
   step "The pstack sync and check scripts copy upstream bytes and refuse a changed one" .claude/scripts/pstack.test.sh
   step "Changed vendored pstack bytes match their pinned upstream commit" .claude/scripts/check-pstack.sh --if-changed
+  step "The transcript filter of mitos-reflect prints only the user's own turns" .claude/skills/mitos-reflect/scripts/user-turns.test.sh
   step "A never-started jobless run does not fail cancel-superseded" .github/scripts/cancel-superseded.test.sh
   step "The Lean bump script keeps Mathlib on the candidate toolchain" .github/scripts/bump-lean.test.sh
   step "Lane selection and projection fail closed, prove checks what build selected, and CiSelect.lean holds no refused construct" .github/scripts/ci-select.test.sh

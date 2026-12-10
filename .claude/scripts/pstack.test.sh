@@ -48,9 +48,19 @@ cp "$here/.claude/scripts/sync-pstack.sh" "$here/.claude/scripts/check-pstack.sh
 cp "$here/.agents/scripts/agents-skills.py" "$clean/.agents/scripts/"
 printf 'name\tclass\tsource\tinvocation\tcursor\tcursor_sha256\tclaude_sha256\nkitimark-mode\trewrite\tnone\tnamed\tkept\t-\t-\n' \
   > "$clean/.agents/scripts/agents-roster.tsv"
-printf -- '---\nname: kitimark-mode\ndescription: The fixture rules.\n---\n\n%s\n' \
-  'Follow docs/process.md and AGENTS.md. Never add the label spec-approved. The owner merges, and agents never post a merge command.' \
+merge='Follow docs/process.md and AGENTS.md. Never add the label spec-approved. The owner merges, and agents never post a merge command.'
+printf -- '---\nname: kitimark-mode\ndescription: The fixture rules.\n---\n\n%s\n' "$merge" \
   > "$clean/.agents/skills/kitimark-mode/SKILL.md"
+for name in mitos-poteto-mode mitos-pstack; do
+  mkdir -p "$clean/.agents/skills/$name/agents"
+  printf -- '---\nname: %s\ndescription: The fixture wrapper.\ndisable-model-invocation: true\n---\n\n%s\n' "$name" "$merge" \
+    > "$clean/.agents/skills/$name/SKILL.md"
+  printf 'policy:\n  allow_implicit_invocation: false\n' > "$clean/.agents/skills/$name/agents/openai.yaml"
+  printf '%s\trewrite\tnone\texplicit\tkept\t-\t-\n' "$name" >> "$clean/.agents/scripts/agents-roster.tsv"
+done
+mkdir -p "$clean/.agents/skills/mitos-poteto-mode/playbooks"
+printf '%s\n' "$merge" > "$clean/.agents/skills/mitos-poteto-mode/worker.md"
+printf '%s\n' "$merge" > "$clean/.agents/skills/mitos-poteto-mode/playbooks/orchestrate.md"
 git -C "$clean" init -q
 git -C "$clean" add -A
 git -C "$clean" commit -qm base

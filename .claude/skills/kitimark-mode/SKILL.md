@@ -46,7 +46,7 @@ root. It does its brief's work itself and follows the parts of this file for its
   an agent too. The root itself writes to GitHub only for catch-ups, milestone descriptions,
   assignments, filing one issue and the merge call.
 - A program of many PRs also follows the Orchestrate playbook
-  (`.claude/skills/poteto-mode/playbooks/orchestrate.md`) for sub-coordinators and supervision.
+  (`.claude/skills/mitos-poteto-mode/playbooks/orchestrate.md`) for sub-coordinators and supervision.
 
 ## Roles
 
@@ -58,7 +58,7 @@ Agent tool.
 
 | Role | Job | `subagent_type` | `model` | `effort` |
 |---|---|---|---|---|
-| Architect | designs each open plan row once, at plan time, with the **architect** skill (see `references/root.md`, Plan-time designs) | `general-purpose` | runners on `opus` and `sonnet`; the judge on `sonnet` when the root runs on `opus`, and on `opus` otherwise | `xhigh`, or `max` for a spec or trust-infrastructure design |
+| Architect | designs each open plan row once, at plan time, with the **mitos-architect** skill (see `references/root.md`, Plan-time designs) | `general-purpose` | runners on `opus` and `sonnet`; the judge on `sonnet` when the root runs on `opus`, and on `opus` otherwise | `xhigh`, or `max` for a spec or trust-infrastructure design |
 | PR owner, hard | Lean proofs, a spec or trust-infrastructure PR, a skill or design change | `general-purpose`, worktree | `opus` | `xhigh`, or `max` for the subtlest proof |
 | PR owner, routine | a script, a fixture, a doc fix, a rebase, a conflict merge, a one-line fix | `general-purpose`, worktree | `sonnet` | `high`, or `medium` for a rebase or a one-line fix |
 | Verifier, optional | checks one head it did not write, only when the root judges a second look useful, and reports findings (see Ready to merge) | `general-purpose`, worktree | `sonnet`, or `opus` for a judgment call | `high` |
@@ -79,10 +79,10 @@ for Fable on that specific task, and its brief quotes or links that ask.
   row and where its design is (see `references/root.md`, Plan-time designs), and states only what differs from that
   design. A worktree spawn sets `isolation: "worktree"` and names the commit to start from,
   because an isolated worktree starts from the default branch.
-- **Other spawns.** When a routed skill (`how`, `swarm`, `reflect` and the like) or an agent file
+- **Other spawns.** When a routed skill (`mitos-how`, `mitos-swarm`, `mitos-reflect` and the like) or an agent file
   names the model for a spawn, the spawn keeps that model and takes the closest row's `effort`.
-  The Architect row names the same runners and judge as **architect** and **arena**. Under the
-  **poteto-mode** skill, `poteto-agent` replaces `general-purpose` for PR owners. If the Agent tool
+  The Architect row names the same runners and judge as **mitos-architect** and **mitos-arena**. Under
+  the **mitos-poteto-mode** skill, `mitos-poteto-agent` replaces `general-purpose` for PR owners. If the Agent tool
   rejects a value, omit that field and say so.
 - **Workflow scripts**, **Workflow resumes** and **Usage limits** are in `references/root.md`.
 - **Forks.** A `fork` ignores `model` and `effort` and runs on the root's settings and context.
@@ -163,7 +163,7 @@ comments to suppress echoes from the current session (see Watchers).
   restack included, does not count when the new head keeps the content id of the head the round
   started from (`lake exe mitos-gate content-id origin/main <head>`, both ids from one build of
   `main`'s tool). For a PR in a stack, the parent PR's branch takes the place of `origin/main`. A
-  `/no-comments` pass that only deletes or rewords comments does not count either. A reshape fix that the pass accepts counts as the PR's next round. Before a third
+  `/mitos-no-comments` pass that only deletes or rewords comments does not count either. A reshape fix that the pass accepts counts as the PR's next round. Before a third
   round starts, the root narrows or splits the PR. The PR keeps its task's change and the blocking
   fixes, and the rest moves to separate PRs or the follow-up issue. Splitting may also mean
   closing the PR and opening smaller replacements, each with a closed scope. The user prefers that

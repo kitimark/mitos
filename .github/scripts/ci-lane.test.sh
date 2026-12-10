@@ -18,6 +18,7 @@ rules|.github/scripts/vendor-provenance.test.sh
 rules|.github/scripts/vendor-provenance.sh --if-changed
 rules|.claude/scripts/pstack.test.sh
 rules|.claude/scripts/check-pstack.sh --if-changed
+rules|.claude/skills/mitos-reflect/scripts/user-turns.test.sh
 rules|.github/scripts/cancel-superseded.test.sh
 rules|.github/scripts/bump-lean.test.sh
 rules|.github/scripts/ci-select.test.sh

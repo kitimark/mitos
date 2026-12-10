@@ -44,7 +44,7 @@ in `git show origin/main:.claude/skills/kitimark-mode/SKILL.md`. Each report tag
    - `pin-reviewer`, with `isolation: "worktree"`, and the build budget when the change needs a
      Lean build (the **kitimark-mode** skill, Working rules). Without a budget it builds nothing.
    - `scope-reviewer`
-   - Comment Sicko, through the **no-comments** skill, with the head's diff against the base as its
+   - Comment Sicko, through the **mitos-no-comments** skill, with the head's diff against the base as its
      scope, in the PR's worktree. Skip it when the diff adds no comments. It edits that worktree;
      the other three read the commit, so its edits do not reach them.
 
@@ -52,12 +52,12 @@ in `git show origin/main:.claude/skills/kitimark-mode/SKILL.md`. Each report tag
    stops here and returns to the root with exactly `pre-PR head ready <sha>`, the body file path
    and its worktree path. That is the only return before the PR opens (the **kitimark-mode** skill,
    `kitimark-mode/references/pr-owner.md`, PR owners carry their PR, step 3). The root spawns the three reviewers and runs the
-   **no-comments** skill's steps 1 and 2. When an accepted flag needs a shape, or step 2 reported
+   **mitos-no-comments** skill's steps 1 and 2. When an accepted flag needs a shape, or step 2 reported
    section banners, the root also runs that skill's architect sketch (its step 3), because the
-   **architect** skill spawns. Then it resumes the same owner with SendMessage, the three reports,
+   **mitos-architect** skill spawns. Then it resumes the same owner with SendMessage, the three reports,
    Comment Sicko's report, the flags that the root accepted and rejected, and the sketch. The owner
    restores each rejected deletion, makes the trivial fixes, implements the sketch (the
-   **no-comments** step 4) and does its step 5 with no one to ask: it deletes, and reports each
+   **mitos-no-comments** step 4) and does its step 5 with no one to ask: it deletes, and reports each
    claimed constraint as open. A session that can spawn,
    such as a root that builds its own PR, runs this step itself. With no way to spawn at all, read
    each reviewer's agent file under `.claude/agents/` and apply its lens yourself, one at a time,
