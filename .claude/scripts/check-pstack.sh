@@ -2,13 +2,11 @@
 # check-pstack.sh [--if-changed]
 #
 # Fails unless .claude/skills/pstack holds exactly the files of upstream's harness/pstack/claude-code
-# at the commit that .claude/skills/pstack/PIN.md names, byte for byte and with the same executable
-# bits, plus PIN.md itself. It also checks that PIN.md names that subtree's tree hash and plugin
-# version. It fetches only the commit and its trees, not the file contents: it compares each local
-# file's blob id with the id upstream's tree records.
+# at the commit, tree and version that .claude/skills/pstack/PIN.md names, byte for byte and with
+# the same executable bits, plus PIN.md itself.
 #
-# --if-changed runs the fetch only when the diff of this event touches the vendored folder, read
-# from EVENT_NAME, BASE_SHA, HEAD_SHA and BEFORE_SHA as the rules job sets them.
+# --if-changed fetches only when this event's diff touches the vendored folder, read from
+# EVENT_NAME, BASE_SHA, HEAD_SHA and BEFORE_SHA as the rules job sets them.
 #
 # Exit 0: equal. Exit 1: a difference, named on stderr. Exit 2: the check could not run.
 set -euo pipefail

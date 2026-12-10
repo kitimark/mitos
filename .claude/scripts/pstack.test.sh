@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Offline test of sync-pstack.sh and check-pstack.sh. A local repository stands in for
-# github.com/cursor/plugins, through git's url.<base>.insteadOf, so neither script reaches the
-# network here.
 set -euo pipefail
 here=$(cd "$(dirname "$0")/../.." && pwd)
 work=$(mktemp -d)
