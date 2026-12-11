@@ -66,14 +66,65 @@ theorem factsOf_unclaimed_yaml :
     factsOf { repo := "deploy", path := "mail.yaml", text := "require x\nprovide y\n" } = [] := by
   decide
 
-def ingest (files : List SourceFile) : Except String (List Located) := do
-  let mut out : Array Located := #[]
-  for f in files do
-    for (fact, origin) in factsOf f do
-      unless fact.span.text f.text.toList == some fact.ident.key.toList do
-        throw s!"{f.repo}/{f.path}: fact {repr fact.ident.key} is not anchored at {repr fact.span}"
-      out := out.push { id := out.size, repo := f.repo, rev := "fixture", path := f.path, fact, origin }
-  return out.toList
+def claims (files : List SourceFile) : List (SourceFile × Fact × Assumption) :=
+  files.flatMap fun f => (factsOf f).map fun (fact, origin) => (f, fact, origin)
+
+def toReading : SourceFile × Fact × Assumption → Run.Reading
+  | (f, fact, origin) =>
+    { repo := f.repo, rev := "fixture", path := f.path, text := f.text, origin,
+      mark := { kind := fact.kind, identKind := fact.ident.kind, span := fact.span,
+                scope := fact.scope } }
+
+def anchoredAt : SourceFile × Fact × Assumption → Bool
+  | (f, fact, _) => fact.span.text f.text.toList == some fact.ident.key.toList
+
+def located : (SourceFile × Fact × Assumption) × Nat → Located
+  | ((f, fact, origin), i) => { id := i, repo := f.repo, rev := "fixture", path := f.path, fact, origin }
+
+/-- Glue around `Run.admit`: the scorer refuses a fixture model whose key is not its span's text,
+where `admit` would drop that fact. -/
+def ingest (files : List SourceFile) : Except String (List Located) :=
+  match (claims files).find? (!anchoredAt ·) with
+  | some (f, fact, _) =>
+    .error s!"{f.repo}/{f.path}: fact {repr fact.ident.key} is not anchored at {repr fact.span}"
+  | none => .ok (Run.admit ((claims files).map toReading))
+
+theorem admit_anchored {cs : List (SourceFile × Fact × Assumption)}
+    (h : ∀ c ∈ cs, anchoredAt c = true) :
+    Run.admit (cs.map toReading) = cs.zipIdx.map located := by
+  unfold Run.admit
+  rw [List.zipIdx_map, List.filterMap_map, ← List.filterMap_eq_map']
+  refine List.filterMap_congr fun x hx => ?_
+  obtain ⟨⟨f, fact, origin⟩, i⟩ := x
+  have hk := h _ (List.fst_mem_of_mem_zipIdx hx)
+  simp only [anchoredAt, beq_iff_eq] at hk
+  simp [Function.comp, toReading, located, hk]
+
+theorem ingest_eq_ok_iff {files : List SourceFile} {fs : List Located} :
+    ingest files = .ok fs ↔
+      (∀ c ∈ claims files, anchoredAt c = true) ∧ fs = Run.admit ((claims files).map toReading) := by
+  unfold ingest
+  split
+  · rename_i f fact origin hfind
+    simp only [reduceCtorEq, false_iff, not_and]
+    intro h
+    have := h _ (List.mem_of_find?_eq_some hfind)
+    have h2 := List.find?_some hfind
+    simp_all
+  · rename_i hfind
+    rw [List.find?_eq_none] at hfind
+    simp only [Except.ok.injEq]
+    constructor
+    · rintro rfl
+      exact ⟨fun c hc => by simpa using hfind c hc, rfl⟩
+    · exact fun h => h.2.symm
+
+theorem ingest_eq_ok_located {files : List SourceFile} {fs : List Located}
+    (h : ingest files = .ok fs) : fs = (claims files).zipIdx.map located := by
+  obtain ⟨ha, rfl⟩ := ingest_eq_ok_iff.1 h
+  exact admit_anchored ha
+
+#guard (ingest [{ repo := "r", path := "go.mod", text := "module a\n" }]).isOk
 
 def controls : List (Char × List Char) :=
   (List.range 32 ++ [127]).map fun n =>
