@@ -1,26 +1,35 @@
 module
 
 public import Lean.Data.Json
+public import MitosGate.Parallel
 public import Mutants
 
 @[expose] public section
 
 open Mutants Lean
 
-def usage : String := "usage: mitos-mutants [--paranoid] [--keep] [<case>...]
+def usage : String := "usage: mitos-mutants [--paranoid] [--keep] [--jobs N] [--shard I/N] [<case>...]
        mitos-mutants --prepare <dir> [<case>...]
        mitos-mutants --generate <file> [--seed N] [--shard I/N] [--limit K] [--out <dir>]
        mitos-mutants --cases-dir <dir> [...]
   Run from the repository root. Lints each case's Lean text, then judges every case in
   eval/mutants/cases/, or the named ones, with the sandboxed lake comparator. --paranoid also runs
   the external kernels. --keep keeps the workspaces. Logs go to .lake/mutants/. Exit 0: every case
-  as expected and, when no case is named, every Challenge theorem broken by a refuted case; 1: not;
+  as expected and, when no case is named and no --shard is given, every Challenge theorem broken by a
+  refuted case; 1: not;
   2: could not run.
+  --jobs N judges up to N cases at once (default 1). Each case runs up to three lake comparator
+  builds, so N is the number of heavy builds at once. The lint and the case lines stay in input
+  order whatever N is; an exception inside one case's judging marks that case INVALID and the rest
+  still run.
+  --shard I/N judges the cases at the positions I mod N of the sorted case list: the N shards
+  together judge every case once. A shard has no say on whether every Challenge theorem is broken,
+  so it skips that check. It cannot be combined with named cases, and it refuses an empty share.
   --generate writes candidate cases for one implementation file, Mitos/Impl/*.lean, to <dir>
   (default .lake/mutants-gen/), never to eval/mutants/cases/. Each is a folder with a mutant file
   that expects survives=unjudged, so nothing it writes is a verdict. The same file and flags give
   the same folders. --seed N and --limit K keep the first K by a hash of the seed and the id,
-  --shard I/N keeps the ids whose hash is I mod N. It reports which current cases a candidate
+  --shard I/N keeps the ids at the positions I mod N of that order (before --limit). It reports which current cases a candidate
   reproduces. Judge the candidates with --cases-dir <dir> <id>...: an ill-typed one reads UNBOUND.
   --cases-dir <dir> reads the cases from <dir> in place of eval/mutants/cases/. Name the cases when
   you do: a whole-folder run also wants every Challenge theorem broken by a refuted case, so a folder
@@ -29,7 +38,7 @@ def usage : String := "usage: mitos-mutants [--paranoid] [--keep] [<case>...]
   (approved run, and refutation run for breaks=) and <dir>/<case>.holes/ (hole run), and judges
   nothing; it writes none for a case the lint refuses. Exit 1 when a case does not prepare, when
   the lint refuses a case whose manifest has no rejects=lint or does not refuse one whose manifest
-  has it, or, when no case is named, when no case with breaks= and no rejects= names a Challenge
+  has it, or, when no case is named and no --shard is given, when no case with breaks= and no rejects= names a Challenge
   theorem.
   REFUSED BY LINT: the case's Lean text holds code that runs or declares syntax while Lean
   elaborates it, imports a module outside the approved core and the implementation, declares,
@@ -48,7 +57,8 @@ structure Config where
   cases    : List String := []
   generate : Option String := none
   seed     : Nat := 0
-  shard    : Option (Nat × Nat) := none
+  shard    : Option MitosGate.IndexMod.Shard := none
+  jobs     : Nat := 1
   limit    : Option Nat := none
   out      : System.FilePath := ".lake/mutants-gen"
   casesDir : System.FilePath := "eval/mutants/cases"
@@ -69,13 +79,14 @@ def parseArgs : List String → Config → Except String Config
     match n.toNat? with
     | some v => parseArgs rest { c with limit := some v }
     | none => .error s!"--limit takes a number, not {n}"
+  | "--jobs" :: n :: rest, c =>
+    match n.toNat? with
+    | some v => if 0 < v then parseArgs rest { c with jobs := v } else .error "--jobs takes a positive number"
+    | none => .error s!"--jobs takes a number, not {n}"
   | "--shard" :: sh :: rest, c =>
-    match sh.splitOn "/" with
-    | [i, n] =>
-      match i.toNat?, n.toNat? with
-      | some i, some n => if i < n then parseArgs rest { c with shard := some (i, n) } else .error s!"--shard I/N needs I < N, not {sh}"
-      | _, _ => .error s!"--shard takes I/N, not {sh}"
-    | _ => .error s!"--shard takes I/N, not {sh}"
+    match MitosGate.IndexMod.Shard.parse sh with
+    | some s => parseArgs rest { c with shard := some s }
+    | none => .error s!"--shard takes I/N with I < N, not {sh}"
   | a :: rest, c =>
     if a.startsWith "-" then .error s!"unknown option {a}" else parseArgs rest { c with cases := c.cases ++ [a] }
 
@@ -333,8 +344,11 @@ def searchPath (dir : System.FilePath) (reuse : Option PackageReuse) : List Syst
     built :: r.packages.names.map fun (n : String) =>
       dir / r.packages.rel / (n : System.FilePath) / ".lake" / "build" / "lib" / "lean"
 
+/-- Runs `lake comparator` in a fresh workspace of `files`. A kept workspace is recorded in `kept`
+instead of printed, so that runs in parallel print their lines in order, from one place. -/
 def judge (cfg : Config) (toolchain : String) (files : List (String × String))
-    (config : Option String) (log : System.FilePath) (reuse : Option PackageReuse) : IO Run := do
+    (config : Option String) (log : System.FilePath) (reuse : Option PackageReuse)
+    (kept : IO.Ref (List String)) : IO Run := do
   let dir ← IO.FS.createTempDir
   try
     IO.FS.writeFile (dir / "lean-toolchain") toolchain
@@ -356,7 +370,7 @@ def judge (cfg : Config) (toolchain : String) (files : List (String × String))
     IO.FS.writeFile log s!"could not run lake comparator: {e}"
     return .failed
   finally
-    if cfg.keep then IO.println s!"  (workspace kept: {dir})" else IO.FS.removeDirAll dir
+    if cfg.keep then kept.modify (· ++ [s!"  (workspace kept: {dir})"]) else IO.FS.removeDirAll dir
 
 structure Approved where
   toolchain  : String
@@ -457,26 +471,46 @@ def prepare (env : Environment) (a : Approved) (casesDir : System.FilePath) (nam
 def caseLogs (logDir : System.FilePath) (name : String) : List System.FilePath :=
   ["refutation", "approved", "holes"].map fun s => logDir / s!"{name}.{s}.log"
 
-def runCase (cfg : Config) (env : Environment) (a : Approved) (casesDir logDir : System.FilePath)
-    (name : String) (reuse : Option PackageReuse) : IO Judged := do
+def removeLogs (logDir : System.FilePath) (name : String) : IO Unit := do
   for log in caseLogs logDir name do
     if ← log.pathExists then IO.FS.removeFile log
-  let p ← match ← (prepare env a casesDir name).run with
-    | .ok p => pure p
-    | .error e => return .invalid e
-  let ran := Judged.ran p.mutant.expect p.mutant.rejects
-  unless p.lint.isEmpty do return ran { lint := p.lint }
-  let holes ← judge cfg a.toolchain p.holes (some "holes.json") (logDir / s!"{name}.holes.log") reuse
-  if holes != .accepted then return ran { holes }
-  let approved ← judge cfg a.toolchain p.approved none (logDir / s!"{name}.approved.log") reuse
-  match approved with
-  | .accepted => return ran { holes, approved }
-  | .rejected =>
-    let some extra := p.refutation | return ran { holes, approved }
-    let refutation ← judge cfg a.toolchain (p.approved ++ extra) (some "mutant.json")
-      (logDir / s!"{name}.refutation.log") reuse
-    return ran { holes, approved, refutation }
-  | .failed => return ran { holes, approved }
+
+/-- What judging one case produced: the verdict, the milliseconds it took, and the workspaces it
+kept. -/
+structure CaseRun where
+  judged : Judged
+  ms     : Nat
+  kept   : List String
+
+/-- Judges one prepared case: the comparator on the holes, the approved and the refutation
+workspaces. The lint and the preparation are done before, in input order, because they read the
+shared Lean environment. -/
+def judgeCase (cfg : Config) (a : Approved) (logDir : System.FilePath)
+    (reuse : Option PackageReuse) (name : String) (prepared : Except String Prepared) :
+    IO CaseRun := do
+  let t0 ← IO.monoMsNow
+  let kept ← IO.mkRef []
+  let judged ← match prepared with
+    | .error e => pure (Judged.invalid e)
+    | .ok p => do
+      let ran := Judged.ran p.mutant.expect p.mutant.rejects
+      if !p.lint.isEmpty then pure (ran { lint := p.lint }) else do
+        let holes ← judge cfg a.toolchain p.holes (some "holes.json")
+          (logDir / s!"{name}.holes.log") reuse kept
+        if holes != .accepted then pure (ran { holes }) else do
+          let approved ← judge cfg a.toolchain p.approved none
+            (logDir / s!"{name}.approved.log") reuse kept
+          match approved with
+          | .accepted => pure (ran { holes, approved })
+          | .rejected =>
+            match p.refutation with
+            | none => pure (ran { holes, approved })
+            | some extra =>
+              let refutation ← judge cfg a.toolchain (p.approved ++ extra) (some "mutant.json")
+                (logDir / s!"{name}.refutation.log") reuse kept
+              pure (ran { holes, approved, refutation })
+          | .failed => pure (ran { holes, approved })
+  return { judged, ms := (← IO.monoMsNow) - t0, kept := ← kept.get }
 
 def writeFiles (toolchain : String) (dir : System.FilePath) (files : List (String × String))
     (reuse : Option PackageReuse) : IO Unit := do
@@ -727,6 +761,9 @@ def main (args : List String) : IO UInt32 := do
     | .ok c => pure c
     | .error e => IO.eprintln e; IO.eprintln usage; return 2
   let root : System.FilePath := "."
+  if cfg.generate.isNone && cfg.shard.isSome && !cfg.cases.isEmpty then
+    IO.eprintln "mitos-mutants: --shard judges one share of the whole case directory, so it cannot be combined with named cases"
+    return 2
   if let some f := cfg.generate then
     return ← Gen.run cfg.casesDir cfg.out f { seed := cfg.seed, shard := cfg.shard, limit := cfg.limit }
   let prepared ← try (prepareReuse (root / "core")).run catch e => pure (.error (toString e))
@@ -749,11 +786,17 @@ def main (args : List String) : IO UInt32 := do
     if overlapsSources r.packages.rel sources then
       IO.eprintln "packagesDir overlaps the workspace sources"
       return 2
-  let cases ← if cfg.cases.isEmpty then do
+  let allCases ← if cfg.cases.isEmpty then do
       unless ← casesDir.isDir do IO.eprintln s!"mitos-mutants: no {casesDir}/"; return 2
       pure (((← casesDir.readDir).map (·.fileName)).qsort (· < ·)).toList
     else pure cfg.cases
-  if cases.isEmpty then IO.eprintln s!"mitos-mutants: no cases in {casesDir}/"; return 2
+  if allCases.isEmpty then IO.eprintln s!"mitos-mutants: no cases in {casesDir}/"; return 2
+  let cases := match cfg.shard with
+    | some sh => MitosGate.IndexMod.byMod allCases sh.modulus sh.residue
+    | none => allCases
+  if cases.isEmpty then
+    IO.eprintln s!"mitos-mutants: shard {(cfg.shard.map (·.render)).getD ""} of {allCases.length} case(s) holds none"
+    return 2
   let gens ← generatedFor a casesDir cases
   let t0 ← IO.monoMsNow
   let checked ← try (leanCheck a gens (logDir / "challenge.log") reuse).run
@@ -773,7 +816,7 @@ def main (args : List String) : IO UInt32 := do
     return 2
   let env ← try Lint.syntaxEnv catch e =>
     IO.eprintln s!"mitos-mutants: cannot load Lean's syntax for the lint: {clean (toString e)}"; return 2
-  let scope := Scope.ofNamed cfg.cases
+  let scope := Scope.ofRun cfg.cases cfg.shard.isSome
   if let some out := cfg.prepare then
     let (code, ms) ← writeWorkspaces env a casesDir out cases reuse
     let missing := scope.gaps (unclaimed a.theorems ms)
@@ -781,24 +824,36 @@ def main (args : List String) : IO UInt32 := do
       IO.eprintln s!"{clean t}: no case with breaks= and no rejects= names this theorem"
     return if code == 0 && missing.isEmpty then 0 else 1
   let start ← IO.monoMsNow
-  let control ← judge cfg a.toolchain a.files none (logDir / "control.log") reuse
+  let controlKept ← IO.mkRef []
+  let control ← judge cfg a.toolchain a.files none (logDir / "control.log") reuse controlKept
+  for l in ← controlKept.get do IO.println l
   let controlText := match control with
     | .accepted => "ACCEPTED" | .rejected => "REJECTED  <-- FAIL" | .failed => "NO JUDGMENT  <-- FAIL"
   IO.println s!"control (unmutated core, approved Challenge and proofs): {controlText}"
   let w := (cases.map (·.length)).foldl max 4 + 2
   IO.println s!"\n{pad "CASE" w}{pad "RESULT" 23}{pad "TIME" 8}EXPECT"
-  let mut results := #[]
-  for name in cases do
-    let t0 ← IO.monoMsNow
-    let j ← runCase cfg env a casesDir logDir name reuse
-    let r : Result := { name, judged := j }
-    let secs := ((← IO.monoMsNow) - t0 + 50) / 100
+  let preps ← cases.mapM fun name => do
+    removeLogs logDir name
+    pure (name, ← (prepare env a casesDir name).run)
+  let ranOf (r : Except IO.Error CaseRun) : CaseRun :=
+    match r with
+    | .ok c => c
+    | .error e => { judged := .invalid s!"uncaught exception: {e}", ms := 0, kept := [] }
+  let line (name : String) (c : CaseRun) : IO Unit := do
+    let r : Result := { name, judged := c.judged }
+    for l in c.kept do IO.println l
+    let secs := (c.ms + 50) / 100
     let mark := if r.ok then "" else "  <-- FAIL"
-    let why := match j with | .invalid w => s!" ({clean w})" | _ => ""
-    IO.println s!"{pad (clean name) w}{pad (outcomeText r.outcome) 23}{pad s!"{secs / 10}.{secs % 10}s" 8}{expectText j}{why}{mark}"
+    let why := match c.judged with | .invalid w => s!" ({clean w})" | _ => ""
+    IO.println s!"{pad (clean name) w}{pad (outcomeText r.outcome) 23}{pad s!"{secs / 10}.{secs % 10}s" 8}{expectText c.judged}{why}{mark}"
     for l in ← rejectionEvidence logDir r do
       IO.println s!"{pad "" w}{l}"
-    results := results.push r
+  let ran ← MitosGate.Parallel.runJobs cfg.jobs preps
+    (fun (np : String × Except String Prepared) => judgeCase cfg a logDir reuse np.1 np.2)
+    (hooks := { onReady := fun i r => do
+      if let some (name, _) := preps[i]? then line name (ranOf r) })
+  let results : Array Result := (preps.zip ran.toList).toArray.map fun ((name, _), r) =>
+    { name, judged := (ranOf r).judged }
   let rs := results.toList
   IO.println "\nCHALLENGE THEOREM               BROKEN BY (refuted)"
   for t in a.theorems do
