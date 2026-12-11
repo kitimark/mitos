@@ -11,7 +11,7 @@ import land
 
 ADVICE = {
     "prepare": "Candidate preparation failed. Check the source branch and PR target before trying again.",
-    "rebase": "The source could not be rebased. Resolve any conflicts with main and try again.",
+    "rebase": "The PR could not be merged into main locally. Resolve the conflicts with main and try again.",
     "mint": "GitHub could not mint the source-push token. Check the trusted updater configuration.",
     "publish": "Land could not confirm the source push. Inspect the branch and run before trying again.",
     "checks": "Required checks failed or did not finish. Inspect the checks on the current PR head.",

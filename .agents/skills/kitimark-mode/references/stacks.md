@@ -22,7 +22,9 @@ the opening of `SKILL.md`). A section named without a file is in this file or in
 - When a stack's bottom PR merges, GitHub rebases the rest of the stack and retargets the next PR
   to `main`. So nobody retargets or force-pushes a stacked PR to follow its parent. GitHub does
   not rebase a stack when `main` moves ahead, and neither does Land. Land merges a stack one PR at
-  a time from the bottom. It takes only the stack's lowest open PR, and it replays that PR only
+  a time from the bottom, and it squash-merges each one. A squash leaves GitHub to replay the
+  remaining PRs' own commits onto the new `main`. If that replay conflicts, the next PR's owner
+  rebases it. It takes only the stack's lowest open PR, and it replays that PR only
   when no other PR of the stack is open, because a replay of one branch would split the stack. So
   a catch-up may ask the user to `/land` a stack's lowest open PR once the stack is up to date
   with `main` and that PR's `gate` is green, and never a PR above it. When `main` moves ahead of a
