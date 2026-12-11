@@ -1,5 +1,6 @@
 name = "mitos-diff"
 defaultTargets = ["mitos-diff"]
+testDriver = "«mitos-diff-test»"
 packagesDir = "../../core/.lake/packages"
 
 [leanOptions]
@@ -16,3 +17,7 @@ globs = ["Diff.+"]
 [[lean_exe]]
 name = "mitos-diff"
 root = "Main"
+
+[[lean_exe]]
+name = "mitos-diff-test"
+root = "DiffTest"

@@ -7,6 +7,7 @@ import Diff.Triage
 open Diff
 
 def usage : String := "usage: mitos-diff <dir> [--refresh]
+       mitos-diff pins <dir> [--online]   (mitos-diff pins alone prints its usage)
   <dir>/.go-version               the Go release of every module.json, as actions/setup-go reads it
   <dir>/pins.tsv                  case, module, version, go.mod hash, repository, licence
   <dir>/triage.tsv                case, mismatch, issue: the mismatches a model issue explains
@@ -51,6 +52,8 @@ where
   liftExcept {α} : Except String α → ExceptT String IO α := fun e => ExceptT.mk (pure e)
 
 def main (args : List String) : IO UInt32 := do
+  if let "pins" :: rest := args then
+    return ← pinsMain rest
   let (dir, withRefresh) ← match args with
     | [dir] => pure (dir, false)
     | [dir, "--refresh"] => pure (dir, true)

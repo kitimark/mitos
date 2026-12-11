@@ -1,5 +1,11 @@
 namespace Diff
 
+/-!
+`pins.tsv` and `licences.tsv`, and `mitos-diff pins`, which checks them against the vendored files
+of `cases/` and, with `--online`, against sum.golang.org and the reviewed licence sources. It
+replaced `check-pins.sh`. `sha256sum` and `curl` stay external programs.
+-/
+
 structure Pin where
   case : String
   module : String
@@ -8,17 +14,386 @@ structure Pin where
   repository : String
   licence : String
 
+/-- A row of `licences.tsv`: the reviewed licence of one case, and where its texts come from. -/
+structure Licence where
+  case : String
+  module : String
+  version : String
+  licence : String
+  licenceUrl : String
+  licenceHash : String
+  noticeUrl : String
+  noticeHash : String
+
+/-- A character a case name may hold: `[A-Za-z0-9_-]`. -/
+def caseChar (ch : Char) : Bool :=
+  ('a' ≤ ch && ch ≤ 'z') || ('A' ≤ ch && ch ≤ 'Z') || ('0' ≤ ch && ch ≤ '9') || ch == '_' ||
+    ch == '-'
+
+/-- A case name, which `cases/<case>/` reads as one directory. -/
+def caseName (c : String) : Bool := !c.toList.isEmpty && c.toList.all caseChar
+
+theorem caseChar_safe {ch : Char} (h : caseChar ch = true) : ch ≠ '/' ∧ ch ≠ '.' := by
+  constructor <;> (rintro rfl; revert h; decide)
+
+/-- A case name is one path component below `cases/`: it is not empty and holds no `/` and no
+`.`, so it is never `.` or `..` either. -/
+theorem caseName_safe {c : String} (h : caseName c = true) :
+    c.toList ≠ [] ∧ ∀ ch ∈ c.toList, ch ≠ '/' ∧ ch ≠ '.' := by
+  simp only [caseName, Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff,
+    List.all_eq_true] at h
+  exact ⟨h.1, fun ch hc => caseChar_safe (h.2 ch hc)⟩
+
+/-- The rows of `file`, a TSV file of `width` columns, in order. A blank line or one that starts
+with `#` is skipped. Every other line must have `width` fields, none empty, the first a case name
+that no earlier row has. -/
+def parseRows (file : String) (width : Nat) (text : String) : Except String (List (List String)) :=
+  go 1 (text.splitOn "\n") []
+where
+  go (n : Nat) : List String → List (List String) → Except String (List (List String))
+    | [], acc => .ok acc.reverse
+    | line :: rest, acc =>
+      if line.isEmpty || line.startsWith "#" then go (n + 1) rest acc
+      else
+        let fields := line.splitOn "\t"
+        let c := fields.headD ""
+        if fields.length != width then
+          .error s!"{file}:{n}: expected {width} tab-separated fields, found {fields.length}"
+        else if fields.any (·.isEmpty) then .error s!"{file}:{n}: a field is empty"
+        else if !caseName c then
+          .error s!"{file}:{n}: case {c} holds a character outside A-Z, a-z, 0-9, _ and -"
+        else if acc.any (·.headD "" == c) then .error s!"{file}:{n}: case {c} listed twice"
+        else go (n + 1) rest (fields :: acc)
+
+/-- A row `parseRows` returns: `width` fields, none empty, the first a case name. -/
+def RowOk (width : Nat) (r : List String) : Prop :=
+  r.length = width ∧ (∀ f ∈ r, f ≠ "") ∧ caseName (r.headD "") = true
+
+theorem parseRows_go_ok {file : String} {width n : Nat} {lines : List String}
+    {acc rows : List (List String)} (hacc : ∀ r ∈ acc, RowOk width r)
+    (h : parseRows.go file width n lines acc = .ok rows) : ∀ r ∈ rows, RowOk width r := by
+  induction lines generalizing n acc with
+  | nil =>
+    simp only [parseRows.go, Except.ok.injEq] at h
+    subst h
+    simpa using hacc
+  | cons line rest ih =>
+    simp only [parseRows.go] at h
+    split at h
+    next => exact ih hacc h
+    next =>
+      split at h
+      next => cases h
+      next hw =>
+        split at h
+        next => cases h
+        next he =>
+          split at h
+          next => cases h
+          next hc =>
+            split at h
+            next => cases h
+            next =>
+              refine ih (fun r hr => ?_) h
+              rcases List.mem_cons.mp hr with rfl | hr
+              · refine ⟨by simpa using hw, fun f hf => ?_, by simpa using hc⟩
+                simp only [Bool.not_eq_true, List.any_eq_false] at he
+                simpa using he f hf
+              · exact hacc r hr
+
+/-- Every row of a file that parses has `width` fields, none empty, and a case name first, which
+`caseName_safe` makes one path component below `cases/`. -/
+theorem parseRows_ok {file : String} {width : Nat} {text : String} {rows : List (List String)}
+    (h : parseRows file width text = .ok rows) : ∀ r ∈ rows, RowOk width r :=
+  parseRows_go_ok (by simp) h
+
 def parsePins (text : String) : Except String (List Pin) := do
-  let mut out := #[]
-  let mut n := 0
-  for line in text.splitOn "\n" do
-    n := n + 1
-    if line.isEmpty || line.startsWith "#" then continue
-    match line.splitOn "\t" with
+  let rows ← parseRows "pins.tsv" 6 text
+  return rows.filterMap fun
     | [case, module, version, goModHash, repository, licence] =>
-      if out.any (·.case == case) then throw s!"pins.tsv:{n}: case {case} listed twice"
-      out := out.push { case, module, version, goModHash, repository, licence }
-    | fields => throw s!"pins.tsv:{n}: expected 6 tab-separated fields, found {fields.length}"
-  return out.toList
+      some { case, module, version, goModHash, repository, licence }
+    | _ => none
+
+def parseLicences (text : String) : Except String (List Licence) := do
+  let rows ← parseRows "licences.tsv" 8 text
+  return rows.filterMap fun
+    | [case, module, version, licence, licenceUrl, licenceHash, noticeUrl, noticeHash] =>
+      some { case, module, version, licence, licenceUrl, licenceHash, noticeUrl, noticeHash }
+    | _ => none
+
+/-- Each pin that `parsePins` returns names its case with a case name. -/
+theorem parsePins_case {text : String} {pins : List Pin} (h : parsePins text = .ok pins) :
+    ∀ p ∈ pins, caseName p.case = true := by
+  cases hr : parseRows "pins.tsv" 6 text with
+  | error e => simp [parsePins, hr, bind, Except.bind] at h
+  | ok rows =>
+    simp only [parsePins, hr, bind, Except.bind, pure, Except.pure, Except.ok.injEq] at h
+    subst h
+    intro p hp
+    obtain ⟨r, hr', hf⟩ := List.mem_filterMap.mp hp
+    have hc := (parseRows_ok hr r hr').2.2
+    split at hf
+    · cases hf
+      simpa using hc
+    · cases hf
+
+/-- Each licence row that `parseLicences` returns names its case with a case name. -/
+theorem parseLicences_case {text : String} {ls : List Licence} (h : parseLicences text = .ok ls) :
+    ∀ l ∈ ls, caseName l.case = true := by
+  cases hr : parseRows "licences.tsv" 8 text with
+  | error e => simp [parseLicences, hr, bind, Except.bind] at h
+  | ok rows =>
+    simp only [parseLicences, hr, bind, Except.bind, pure, Except.pure, Except.ok.injEq] at h
+    subst h
+    intro l hl
+    obtain ⟨r, hr', hf⟩ := List.mem_filterMap.mp hl
+    have hc := (parseRows_ok hr r hr').2.2
+    split at hf
+    · cases hf
+      simpa using hc
+    · cases hf
+
+#guard (parsePins "# header\n\na\tm\tv\th1:x\t-\tMIT").toOption.map (·.map (·.case)) == some ["a"]
+#guard (parsePins "a\tm\tv\th1:x\t\tMIT\n").toOption.isNone
+#guard (parsePins "../a\tm\tv\th1:x\t-\tMIT\n").toOption.isNone
+#guard (parseLicences "a\tm\tv\tMIT\tu\th\t-\t-\na\tm\tv\tMIT\tu\th\t-\t-\n").toOption.isNone
+
+/-- The licences the design allows a vendored case to carry. Another is the owner's call. -/
+def allowedLicences : List String := ["Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "MIT"]
+
+/-! ## The go.mod hash, as go.sum and sum.golang.org print it -/
+
+def base64Chars : List Char :=
+  "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/".toList
+
+/-- Base64 with padding (RFC 4648, section 4). -/
+def base64 (bytes : List UInt8) : String :=
+  String.ofList (go bytes)
+where
+  sym (n : Nat) : Char := base64Chars.getD (n % 64) '='
+  go : List UInt8 → List Char
+    | a :: b :: c :: rest =>
+      let n := a.toNat * 65536 + b.toNat * 256 + c.toNat
+      [sym (n / 262144), sym (n / 4096), sym (n / 64), sym n] ++ go rest
+    | [a, b] =>
+      let n := a.toNat * 65536 + b.toNat * 256
+      [sym (n / 262144), sym (n / 4096), sym (n / 64), '=']
+    | [a] => [sym (a.toNat / 4), sym (a.toNat * 16), '=', '=']
+    | [] => []
+
+#guard ["", "f", "fo", "foo", "foob", "fooba", "foobar"].map (base64 ·.toUTF8.toList) ==
+  ["", "Zg==", "Zm8=", "Zm9v", "Zm9vYg==", "Zm9vYmE=", "Zm9vYmFy"]
+#guard base64 [255, 254, 253, 0] == "//79AA=="
+
+def hexDigit (c : Char) : Option Nat :=
+  if '0' ≤ c && c ≤ '9' then some (c.toNat - '0'.toNat)
+  else if 'a' ≤ c && c ≤ 'f' then some (c.toNat - 'a'.toNat + 10)
+  else none
+
+/-- The bytes of lower-case hexadecimal, as `sha256sum` prints a digest. -/
+def hexBytes : List Char → Option (List UInt8)
+  | a :: b :: rest => do
+    let hi ← hexDigit a
+    let lo ← hexDigit b
+    return (hi * 16 + lo).toUInt8 :: (← hexBytes rest)
+  | [] => some []
+  | [_] => none
+
+#guard hexBytes "00ff1a".toList == some [0, 255, 26]
+#guard hexBytes "0F".toList == none
+#guard hexBytes "abc".toList == none
+
+/-- The one-line summary that a `go.mod`'s `h1:` hash hashes, as Go's `dirhash.Hash1` writes it:
+`<modHex>  go.mod\n`, where `modHex` is the SHA-256 of the `go.mod` in hexadecimal. -/
+def goModSummary (modHex : String) : String := s!"{modHex}  go.mod\n"
+
+/-- The `h1:` hash from the summary's SHA-256 in hexadecimal: its bytes in base64. -/
+def h1OfSummary (summaryHex : String) : Option String :=
+  (hexBytes summaryHex.toList).map ("h1:" ++ base64 ·)
+
+/-- The `go.mod` hashes that a sum.golang.org lookup lists for `module` at `version`: the third
+field of each line `<module> <version>/go.mod <hash>`. -/
+def goModSums (body module version : String) : List String :=
+  (body.splitOn "\n").filterMap fun line =>
+    match line.splitOn " " with
+    | [m, v, h] => if m == module && v == version ++ "/go.mod" then some h else none
+    | _ => none
+
+#guard goModSums "7\nm v1 h1:zip=\nm v1/go.mod h1:mod=\n\ngo.sum database tree\n" "m" "v1" == ["h1:mod="]
+#guard goModSums "m v1/go.mod h1:a=\nm/x v1/go.mod h1:b=\n" "m" "v1" == ["h1:a="]
+
+/-! ## Running the check -/
+
+/-- The programs `mitos-diff pins` runs: `sha256sum` always, `curl` with `--online`. The suite puts
+stand-ins in their place. -/
+structure Tools where
+  sha256sum : String := "sha256sum"
+  curl : String := "curl"
+
+/-- `cmd args` with `input` on its standard input: the exit code, the standard output as bytes and
+the standard error. -/
+def runBytes (cmd : String) (args : Array String) (input : ByteArray := .empty) :
+    IO (UInt32 × ByteArray × String) := do
+  let child ← do
+    let (stdin, child) ← (← IO.Process.spawn {
+      cmd, args, stdin := .piped, stdout := .piped, stderr := .piped }).takeStdin
+    stdin.write input
+    stdin.flush
+    pure child
+  let out ← IO.asTask child.stdout.readBinToEnd .dedicated
+  let err ← child.stderr.readToEnd
+  let code ← child.wait
+  return (code, ← IO.ofExcept out.get, err)
+
+/-- Whether `cmd --version` exits 0. A program that is not there exits 255. -/
+def works (cmd : String) : IO Bool := do
+  return (← IO.Process.output { cmd, args := #["--version"] }).exitCode == 0
+
+/-- The SHA-256 of `bytes`, in hexadecimal, from `sha256sum`. -/
+def sha256Hex (tools : Tools) (bytes : ByteArray) : IO String := do
+  let (code, out, err) ← runBytes tools.sha256sum #["-"] bytes
+  let hex := ((String.fromUTF8? out).getD "").splitOn " " |>.headD ""
+  unless code == 0 && hex.length == 64 && (hexBytes hex.toList).isSome do
+    throw <| IO.userError s!"{tools.sha256sum} failed: {err.trimAscii.toString}"
+  return hex
+
+/-- The `h1:` hash of a `go.mod` with these bytes. An unreadable file hashes as `check-pins.sh`
+hashed it: the summary of an empty digest. -/
+def goModHash (tools : Tools) (bytes : Option ByteArray) : IO String := do
+  let modHex ← match bytes with
+    | some b => sha256Hex tools b
+    | none => pure ""
+  let summaryHex ← sha256Hex tools (goModSummary modHex).toUTF8
+  match h1OfSummary summaryHex with
+  | some h => return h
+  | none => throw <| IO.userError s!"{tools.sha256sum} printed {summaryHex}"
+
+/-- `curl -sSf --retry 3 <url>`: the body, or what curl printed on its standard error. -/
+def fetch (tools : Tools) (url : String) : IO (Except String ByteArray) := do
+  let (code, out, err) ← runBytes tools.curl #["-sSf", "--retry", "3", url]
+  return if code == 0 then .ok out else .error err.trimAscii.toString
+
+def isFile (p : System.FilePath) : IO Bool := do
+  try return (← p.metadata).type == .file catch _ => return false
+
+/-- The size of `p`, following links, or `none` when it does not exist. -/
+def sizeOf (p : System.FilePath) : IO (Option UInt64) := do
+  try return some (← p.metadata).byteSize catch _ => return none
+
+/-- `mitos-diff pins` on `dir`: the exit code and the lines for standard error. 0 when every pin
+matches its bytes and its reviewed licence row, 1 with a line per problem, 2 on bad input or a
+missing tool. -/
+def checkPins (dir : System.FilePath) (online : Bool) (tools : Tools := {}) :
+    IO (UInt32 × Array String) := do
+  let lines ← IO.mkRef (#[] : Array String)
+  let status ← IO.mkRef (0 : UInt32)
+  let problem (c msg : String) : IO Unit := do
+    lines.modify (·.push s!"{c}: {msg}")
+    status.set 1
+  let failedFetch (err : String) : IO Unit :=
+    unless err.isEmpty do lines.modify (·.push err)
+  let checkSource (c name url hash : String) : IO Unit := do
+    let file := dir / "cases" / c / name
+    if (← sizeOf file).getD 0 == 0 then
+      problem c s!"no {name}"
+      return
+    let actual ← match ← (try some <$> IO.FS.readBinFile file catch _ => pure none) with
+      | some bytes => sha256Hex tools bytes
+      | none => pure ""
+    unless actual == hash do problem c s!"{name} differs from reviewed source {url}"
+    if online then
+      match ← fetch tools url with
+      | .ok body =>
+        unless (← sha256Hex tools body) == hash do
+          problem c s!"{name} source differs from reviewed hash: {url}"
+      | .error err =>
+        failedFetch err
+        problem c s!"cannot fetch {name} source: {url}"
+  try
+    unless ← works tools.sha256sum do throw <| IO.userError s!"needs {tools.sha256sum}"
+    if online then
+      unless ← works tools.curl do throw <| IO.userError "--online needs curl"
+    let read (name : String) : IO String := do
+      try IO.FS.readFile (dir / name) catch _ => throw <| IO.userError s!"cannot read {name}"
+    let pinsText ← read "pins.tsv"
+    let licencesText ← read "licences.tsv"
+    let licences ← IO.ofExcept (parseLicences licencesText)
+    let pins ← IO.ofExcept (parsePins pinsText)
+    if pins.isEmpty then throw <| IO.userError "pins.tsv has no pins"
+    for p in pins do
+      let some r := licences.find? (·.case == p.case)
+        | problem p.case "no reviewed licence row"
+          continue
+      if p.module != r.module || p.version != r.version || p.licence != r.licence then
+        problem p.case "pin does not match reviewed licence metadata"
+      let modFile := dir / "cases" / p.case / "module.mod"
+      unless ← isFile modFile do
+        problem p.case "no module.mod"
+        continue
+      let got ← goModHash tools (← try some <$> IO.FS.readBinFile modFile catch _ => pure none)
+      unless got == p.goModHash do
+        problem p.case s!"pins.tsv says {p.goModHash}, module.mod hashes to {got}"
+      if online then
+        let url := s!"https://sum.golang.org/lookup/{p.module}@{p.version}"
+        match ← fetch tools url with
+        | .ok body =>
+          match goModSums ((String.fromUTF8? body).getD "") p.module p.version with
+          | [] => problem p.case s!"sum.golang.org lists no {p.module} {p.version}/go.mod hash"
+          | sums =>
+            unless sums == [p.goModHash] do
+              problem p.case s!"pins.tsv says {p.goModHash}, sum.golang.org says {", ".intercalate sums}"
+        | .error err =>
+          failedFetch err
+          problem p.case s!"cannot fetch {url}"
+      checkSource p.case "LICENSE" r.licenceUrl r.licenceHash
+      if r.noticeUrl != "-" then
+        checkSource p.case "NOTICE" r.noticeUrl r.noticeHash
+      else if r.noticeHash != "-" then
+        problem p.case "NOTICE hash without a source URL"
+      unless allowedLicences.contains p.licence do
+        problem p.case s!"licence {p.licence} is not one of the four the design allows; the owner decides"
+      if p.module.any Char.isUpper then
+        problem p.case "module path has an upper-case letter, which the proxy escapes"
+    for r in licences do
+      unless pins.any (·.case == r.case) do problem r.case "reviewed licence row has no pin"
+    return (← status.get, ← lines.get)
+  catch e =>
+    return (2, (← lines.get).push s!"mitos-diff pins: {e}")
+
+def pinsUsage : String := "usage: mitos-diff pins <dir> [--online]
+  <dir>/pins.tsv                 case, module, version, go.mod hash, repository, licence
+  <dir>/licences.tsv             case, module, version, licence, LICENSE URL and SHA-256, NOTICE
+                                 URL and SHA-256 (- if none)
+  <dir>/cases/<case>/module.mod  hashes to the pin's go.mod hash
+  <dir>/cases/<case>/LICENSE     and NOTICE where licences.tsv names one: the reviewed bytes
+Each pin must match its licence row, and its licence must be Apache-2.0, BSD-2-Clause,
+BSD-3-Clause or MIT. --online also fetches each go.mod hash from sum.golang.org and each licence
+source with curl. Prints one line per problem on standard error. Exit 0 when there is none, 1 when
+there is one, 2 on bad input or a missing tool."
+
+/-- The directory and whether `--online` is set, or `none` for arguments the command does not take. -/
+def parsePinsArgs : List String → Option (String × Bool)
+  | [dir] => if dir.startsWith "-" then none else some (dir, false)
+  | [dir, "--online"] => if dir.startsWith "-" then none else some (dir, true)
+  | _ => none
+
+theorem parsePinsArgs_takes :
+    parsePinsArgs ["eval/diff"] = some ("eval/diff", false) ∧
+      parsePinsArgs ["eval/diff", "--online"] = some ("eval/diff", true) := by
+  decide +kernel
+
+theorem parsePinsArgs_refuses :
+    parsePinsArgs [] = none ∧ parsePinsArgs ["--online"] = none ∧
+      parsePinsArgs ["--online", "eval/diff"] = none ∧ parsePinsArgs ["d", "--refresh"] = none ∧
+      parsePinsArgs ["d", "--online", "x"] = none := by
+  decide +kernel
+
+def pinsMain (args : List String) : IO UInt32 := do
+  let some (dir, online) := parsePinsArgs args
+    | IO.eprintln pinsUsage
+      return 2
+  let (code, lines) ← checkPins dir online
+  for l in lines do IO.eprintln l
+  return code
 
 end Diff

@@ -55,7 +55,7 @@ modules:
 - `run/Main.lean`: `main` calls `MitosRun.graphMain`. ~8 lines.
 - `run/repos.tsv`: header `# name<TAB>url<TAB>commit<TAB>licence (SPDX)` and 13 rows: name = the GoMod corpus case, url = its `repository`, commit = its `revision`, licence = its licence (cross-checked by hand with `eval/diff/licences.tsv`; no test reads `eval/`, which the lean-tests lane removes).
 - `run/pinned-pairs.tsv`: header `# requiring<TAB>providing` and exit criterion 3's 20 pairs, by `repos.tsv` names.
-- `run/check-evidence.sh`: ~130 lines. Layout: `eval/diff/check-pins.sh`.
+- `run/check-evidence.sh`: ~130 lines. Layout: `eval/diff/check-pins.sh` as of 65d43630 (`git show 65d43630:eval/diff/check-pins.sh`), which #1020 replaced with `mitos-diff pins`.
 - `run/RunTest/Suite/Graph.lean`: the fixture git repositories end to end. ~320 lines. Layout: `gate-test/MitosGateTest/Suite/Extract.lean`.
 - `run/RunTest/Suite/Repos.lean`: `run/repos.tsv` and `run/pinned-pairs.tsv` against the GoMod corpus, offline. ~90 lines.
 - `run/RunTest/Suite/Readers.lean`: the pure readers' fixtures, at run time, since a `#guard` cannot run a definition from another module (the sketch hit "Could not find native implementation"). ~170 lines.
