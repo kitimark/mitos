@@ -38,7 +38,7 @@ def testFile (file : String) : IO Unit := do
   check (c != e) s!"{file}: --seed 7 and --seed 8 picked the same 5"
   let mut shards : List String := []
   for i in [0, 1, 2] do
-    shards := shards ++ (← run s!"s{i}" { shard := some (i, 3) }).map (·.1)
+    shards := shards ++ (← run s!"s{i}" { shard := MitosGate.IndexMod.Shard.mk? 3 i }).map (·.1)
   check (shards.mergeSort (· ≤ ·) == a.map (·.1)) s!"{file}: three shards partition the set"
   IO.println s!"gen-test: {a.length} candidates for {file}, identical on a second run, shards partition them"
 

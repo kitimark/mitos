@@ -15,6 +15,8 @@ public import MitosGate.CtorIdx
 public import MitosGate.DecideList
 public import MitosGate.Imports
 public import MitosGate.IndexMod
+public import MitosGate.Parallel.Reorder
+public import MitosGate.Parallel.Sched
 public import MitosGate.ShardAggregate
 public import MitosGate.SuitesRecord
 public import MitosGate.SuitesVerify
@@ -30,11 +32,11 @@ private def standardAxioms : List Name :=
 
 private def auditedRoots : List Name :=
   [`MitosGate.Base.Lookup, `MitosGate.Base.Text, `MitosGate.DecideList, `MitosGate.IndexMod,
-    `MitosGate.ShardAggregate, `MitosGate.SuitesRecord, `MitosGate.SuitesVerify,
+    `MitosGate.Parallel, `MitosGate.ShardAggregate, `MitosGate.SuitesRecord, `MitosGate.SuitesVerify,
     `MitosGate.Imports, `MitosGate.AuditView, `MitosGate.AuditRun]
 
 private def fixtureRoots : List Name :=
-  [`MitosGate.IndexMod.Fixture, `MitosGate.ShardAggregate.Fixture,
+  [`MitosGate.IndexMod.Fixture, `MitosGate.Parallel.Fixture, `MitosGate.ShardAggregate.Fixture,
     `MitosGate.SuitesRecord.Fixture, `MitosGate.SuitesVerify.Fixture, `MitosGate.AuditRun.Fixture]
 
 private def otherCode (env : Environment) (n : Name) (c : ConstantInfo) : CoreM (List String) := do
