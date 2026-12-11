@@ -18,6 +18,7 @@ from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import land
+real_get = land.get
 import report
 sys.path.append(str(land.ROOT / "gate"))
 import workflow_tree
@@ -261,6 +262,18 @@ class OwnerCommand(unittest.TestCase):
             with self.assertRaises(land.Stop):
                 self.invoke()
         self.assertEqual((self.requests,self.pushes), ([],[]))
+
+    def test_get_retries_failed_reads_and_reports_the_error(self):
+        bad = subprocess.CompletedProcess([], 1, "", "HTTP 502: bad gateway")
+        good = subprocess.CompletedProcess([], 0, '{"ok": true}', "")
+        with patch.object(land, "sleep") as nap:
+            with patch.object(land.subprocess, "run", side_effect=[bad, subprocess.TimeoutExpired("gh", 60), good]) as run:
+                self.assertEqual(real_get("pulls/1"), {"ok": True})
+            self.assertEqual((run.call_count, [c.args[0] for c in nap.call_args_list]), (3, [2, 4]))
+            with patch.object(land.subprocess, "run", return_value=bad) as run:
+                with self.assertRaisesRegex(land.Stop, "4 attempts.*HTTP 502: bad gateway"):
+                    real_get("pulls/1")
+                self.assertEqual(run.call_count, land.READ_ATTEMPTS)
 
     def test_command_is_the_body_without_surrounding_whitespace(self):
         for body in ("/land\r\n", " \t/land\n"):
