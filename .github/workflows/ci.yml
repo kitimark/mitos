@@ -221,6 +221,30 @@ jobs:
           retention-days: 7
           overwrite: true
 
+  # A warning, not a check: nothing needs it, so neither prove nor gate waits for it, and the
+  # script exits 0 and warns in annotations and the job summary. It generates mutant candidates for each core/Mitos/Impl file the
+  # pull request changes and says in the job summary which ones the approved proofs let through.
+  mutants-warn:
+    needs: build
+    if: github.event_name == 'pull_request' && needs.build.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      LAKE_NO_CACHE: '1'
+      BASE_REF: ${{ github.base_ref }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          tree: artifact
+      - name: Generated mutants that the approved proofs let through (warning only)
+        run: .github/scripts/mutants-warn.sh "$BASE_REF"
+
   # Runs when a job before it failed, so a failed or cancelled job becomes a failed prove.
   # Skipped with build on a label event, where gate reads an earlier run.
   prove:

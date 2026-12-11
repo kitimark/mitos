@@ -6,7 +6,7 @@ here=$(cd "$(dirname "$0")/../.." && pwd)
 fail() { printf 'FAIL %s\n' "$*" >&2; exit 1; }
 
 listed='rules build core eval_lane gate_tests lean_tests cheat_shard accept prove'
-helpers='classify select_lanes project selected_lanes jobs_succeeded unpack_gate shard_dirs verify_selected runlog diff_runner mutants_prepare scorecard cheat_run'
+helpers='classify select_lanes project selected_lanes jobs_succeeded unpack_gate shard_dirs verify_selected runlog diff_runner mutants_prepare mutants_generate_test scorecard cheat_run'
 
 inventory=$(cat <<'LIST'
 rules|python3 .agents/scripts/agents-skills.py check
@@ -45,6 +45,7 @@ eval_lane|lake exe mitos-gate accept --all --lint-only
 eval_lane|bash -c 'cd examples/acme && lake build'
 eval_lane|diff_runner
 eval_lane|mutants_prepare
+eval_lane|mutants_generate_test
 eval_lane|scorecard
 gate_tests|python3 -I .github/scripts/gate-tests.py run --shard "$1/$gate_test_shards" --out "$out"
 lean_tests|lake test -- --jobs 4 --shard "$1/$lean_test_shards" --record-dir "$out"

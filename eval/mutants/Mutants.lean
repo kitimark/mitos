@@ -12,3 +12,4 @@ public import Mutants.Lint
 public import Mutants.CaseModule
 public import Mutants.Resolution
 public import Mutants.Tokens
+public import Mutants.Gen

@@ -180,6 +180,10 @@ sys.exit(status if status >= 0 else 128 - status)
 PYMEM
 }
 
+mutants_generate_test() {
+  lake --dir eval/mutants test
+}
+
 scorecard() {
   lake --dir eval/score build
   mkdir -p "$out"
@@ -258,6 +262,7 @@ eval_lane() {
   step "Example workspace builds" bash -c 'cd examples/acme && lake build'
   step "The go.mod differential runner builds, its pins and selftest pass, and its report is in the summary" diff_runner
   step "Every mutant case prepares as its manifest says, and a case claims every Challenge theorem" mutants_prepare
+  step "The mutant generator is deterministic, its shards partition its candidates, and it refuses what it must (lake test)" mutants_generate_test
   step "Scorecard on every fixture (precision and recall per edge type against hand labels)" scorecard
 }
 
