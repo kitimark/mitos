@@ -134,8 +134,6 @@ allowed=(
   # rules: a clone of upstream in a scratch folder, and the scratch repositories of its test.
   .github/scripts/vendor-provenance.sh=2
   .github/scripts/vendor-provenance.test.sh=2
-  # run by no lane: a worktree of HEAD whose core/ it edits.
-  eval/mutants/packages-test.sh=2
   # content-id reads the objects of the commits it is given; its tests build scratch repositories.
   gate/MitosGate/ContentId.lean=1
   # suites verify: the suite folders gate/, gate-test/MitosGateTest/Suite and run/RunTest/Suite by object,
