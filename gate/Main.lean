@@ -8,7 +8,7 @@ public import MitosGate.BuiltScan
 public import MitosGate.RunLog
 public import MitosGate.ContentId
 public import MitosGate.CheatsRun
-public import MitosGate.Sandbox
+public import MitosGate.SandboxCli
 public import MitosGate.LandClosesCli
 public import MitosGate.WorkflowCli
 public import MitosGate.WatchCli
@@ -56,10 +56,10 @@ def usage : String := s!"usage:
   mitos-gate content-id <base> <head> [--verbose]
                                                  the id of the diff from the merge-base, whitespace
                                                  and where each hunk applies included
-  mitos-gate sandbox argv author --repo <dir> --toolchain <dir> --workspace <dir> --scratch <dir>
-                                [--seconds N] -- <command> [arg]...
-  mitos-gate sandbox argv worker [--seconds N] -- <program> [arg]...
-                                                 print each argument followed by a NUL byte
+  mitos-gate sandbox author [--scratch <dir>] accept --workspace <dir> [accept options...]
+                                                 run accept under the sandbox's author policy, as
+                                                 lake exe mitos-gate sandbox author ... from the
+                                                 repository; a new scratch directory is kept
   mitos-gate extract run --workspace <dir> --plugin <P> [--mitos-root <dir>] [--seconds N] [--keep] <file>...
                                                  run an accepted plugin's worker on each file: one line of
                                                  JSON per file, in order, with its status and its marks
@@ -240,7 +240,7 @@ def cli (args : List String) : IO UInt32 := do
   | "built-scan" :: rest => BuiltScan.readerMain rest
   | "runlog" :: rest => RunLog.cli rest usage
   | "content-id" :: rest => ContentId.cli rest usage
-  | "sandbox" :: rest => Sandbox.cli rest usage
+  | "sandbox" :: rest => SandboxCli.run rest
   | "extract" :: rest => Worker.cli rest usage
   | "cheats" :: rest => CheatsRun.cli rest usage
   | "land-closes" :: rest => LandClosesCli.cli rest usage

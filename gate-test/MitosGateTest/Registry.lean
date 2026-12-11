@@ -23,6 +23,7 @@ public import MitosGateTest.Suite.OutcomeKernels
 public import MitosGateTest.Suite.Reachability
 public import MitosGateTest.Suite.RunLog
 public import MitosGateTest.Suite.SandboxArgv
+public import MitosGateTest.Suite.SandboxAuthor
 public import MitosGateTest.Suite.SuitesVerify
 public import MitosGateTest.Suite.SandboxProbes
 public import MitosGateTest.Suite.SuitesVerifyGateTests
@@ -71,6 +72,7 @@ def all : List Suite :=
     Suite.Reachability.suite,
     Suite.RunLog.suite,
     Suite.SandboxArgv.suite,
+    Suite.SandboxAuthor.suite,
     Suite.SuitesVerify.suite,
     Suite.SandboxProbes.suite,
     Suite.SuitesVerifyGateTests.suite,

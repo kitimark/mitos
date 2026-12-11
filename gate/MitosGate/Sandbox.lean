@@ -182,40 +182,6 @@ def argv (p : Policy) (cmd : String) (args : Array String) : Array String :=
     ["--chdir", (p.cwd.map AbsPath.path).getD "/", "--", prlimit, limitArg "nproc" l.processes, limitArg "as" l.memory,
      limitArg "fsize" l.fileBytes, "--core=0:0", "--", cmd]).toArray ++ args
 
-def render (xs : Array String) : String :=
-  .ofList (['\x00'].intercalate (xs.toList.map String.toList ++ [[]]))
-
-theorem render_splits (xs : Array String) (h : ∀ x ∈ xs.toList, '\x00' ∉ x.toList) :
-    (render xs).toList.splitOn '\x00' = xs.toList.map String.toList ++ [[]] := by
-  simp only [render, String.toList_ofList]
-  apply List.splitOn_intercalate
-  · intro l hl
-    rcases List.mem_append.mp hl with hm | he
-    · obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hm
-      exact h x hx
-    · simp only [List.mem_singleton] at he
-      simp [he]
-  · simp
-
-private structure Options where
-  flags : List (String × String)
-  cmd : String
-  args : List String
-  deriving BEq, Repr
-
-private def parseOptions (args : List String) (seen : List (String × String) := []) :
-    Except String Options := do
-  match args with
-  | "--" :: cmd :: rest =>
-    if cmd.isEmpty then throw "the command is empty"
-    return ⟨seen, cmd, rest⟩
-  | flag :: value :: rest =>
-    unless ["--repo", "--toolchain", "--workspace", "--scratch", "--seconds"].contains flag do
-      throw s!"unknown or incomplete option {flag}"
-    if (seen.lookup flag).isSome then throw s!"{flag} is given twice"
-    parseOptions rest ((flag, value) :: seen)
-  | _ => throw "expected options followed by -- and a command"
-
 private def requirePath (p : AbsPath) (kind : IO.FS.FileType) : IO Unit := do
   let f : System.FilePath := p.path
   unless (← IO.FS.realPath f) == f do throw <| IO.userError s!"{p.path} is not its own real path"
@@ -230,7 +196,7 @@ private def checkScratchChild (p : AbsPath) : IO Unit := do
   requirePath p .dir
 
 /-- The worker policy over its program, which must be a regular file at its own real path. Public so
-that `Suite.SandboxArgv` checks the path refusals on fixture directories without the printer. -/
+that `Suite.SandboxArgv` checks the path refusals on fixture directories. -/
 def workerPolicy (program : String) : IO Policy := do
   let p ← IO.ofExcept (AbsPath.parse program)
   requirePath p .file
@@ -249,52 +215,27 @@ def authorPolicy (repo toolchain workspace scratch : String) : IO Policy := do
   for name in ["home", "tmp"] do checkScratchChild (p.scratch.child name)
   return author p
 
-private def authorFrom (o : Options) : IO Policy := do
-  let pathOf := fun flag => do
-    let some s := o.flags.lookup flag | throw <| IO.userError s!"the author policy needs {flag}"
-    pure s
-  authorPolicy (← pathOf "--repo") (← pathOf "--toolchain") (← pathOf "--workspace")
-    (← pathOf "--scratch")
-
 private def requireTool (name : String) : IO Unit := do
   unless (← (System.FilePath.mk name).metadata).type == .file do
     throw <| IO.userError s!"missing regular tool {name}"
 
-private def command (args : List String) : IO (Array String) := do
-  if args.any (·.contains '\x00') then throw <| IO.userError "an argument holds a NUL byte"
-  let "argv" :: name :: rest := args | throw <| IO.userError "expected argv author or argv worker"
-  let o ← IO.ofExcept (parseOptions rest)
-  let mut p ← match name with
-    | "worker" => do
-      if o.flags.any (·.1 != "--seconds") then throw <| IO.userError "the worker takes no path options"
-      workerPolicy o.cmd
-    | "author" => authorFrom o
-    | _ => throw <| IO.userError s!"there is no policy {name}: author or worker"
-  if let some s := o.flags.lookup "--seconds" then
-    let some n := s.toNat? | throw <| IO.userError "--seconds needs a positive integer"
-    p ← IO.ofExcept (p.tighten n)
-  for name in [shell, unshare, timer, bwrap, prlimit] do requireTool name
-  return argv p o.cmd o.args.toArray
+/-- The programs that `argv` starts before the command, each of which must be a regular file. -/
+def tools : List String := [shell, unshare, timer, bwrap, prlimit]
 
-def cli (args : List String) (usage : String) : IO UInt32 := do
-  try
-    let bytes := (render (← command args)).toUTF8
-    let out ← IO.getStdout
-    out.write bytes
-    out.flush
-    return 0
-  catch e =>
-    IO.eprintln (ciLine s!"sandbox: {e}")
-    IO.eprintln usage
-    return 2
+/-- `argv p cmd args`, after the checks that come before a launch: no argument holds a NUL byte,
+which `IO.Process.spawn` would cut the argument at; the command is not empty; and each of `tools`
+is a regular file. `mitos-gate sandbox author` launches the vector it returns. -/
+def checkedArgv (p : Policy) (cmd : String) (args : Array String) : IO (Array String) := do
+  if (cmd :: args.toList).any (·.contains '\x00') then
+    throw <| IO.userError "an argument holds a NUL byte"
+  if cmd.isEmpty then throw <| IO.userError "the command is empty"
+  for name in tools do requireTool name
+  return argv p cmd args
 
 #guard (AbsPath.parse "/a/b").toOption.map AbsPath.path == some "/a/b"
 #guard ["/", "a", "/a/", "/a/./b", "/a/../b", "/a//b", "/proc/a", "/dev", "/a\nb"].all
   (fun s => (AbsPath.parse s).isOk == false)
 #guard !(AbsPath.within ⟨["author"]⟩ ⟨["auth"]⟩)
-#guard (render #["a", "", "b c"]).toList == "a\x00\x00b c\x00".toList
-#guard (parseOptions ["--", "/x", "--repo", "a b"]).toOption == some ⟨[], "/x", ["--repo", "a b"]⟩
-#guard !(parseOptions ["--seconds", "1", "--seconds", "1", "--", "/x"]).isOk
 #guard let p := worker ⟨["program"]⟩; (p.tighten 3).isOk && !(p.tighten 301).isOk && !(p.tighten 0).isOk
 -- A policy that runs inside the author policy (the worker, the built check's reader) cannot raise
 -- a limit that the author's `prlimit` set: `prlimit` refuses to go above the hard limit.
@@ -304,7 +245,7 @@ def cli (args : List String) (usage : String) : IO UInt32 := do
       l.fileBytes ≤ a.fileBytes
 
 #eval show IO Unit from do
-  let .error e ← (command ["argv", "worker", "--", "/unused", "a\x00b"]).toBaseIO
+  let .error e ← (checkedArgv (worker ⟨["unused"]⟩) "/unused" #["a\x00b"]).toBaseIO
     | throw <| IO.userError "expected a NUL refusal"
   unless e.toString == "an argument holds a NUL byte" do throw e
   IO.FS.withTempDir fun dir => do
@@ -320,7 +261,7 @@ def audit (_ : AuditView.PrivateView) : CoreM Unit := do
   let standard := [``propext, ``Classical.choice, ``Quot.sound]
   let theorems := (← getEnv).constants.fold (fun acc n c =>
     if c.isTheorem && (`MitosGate.Sandbox).isPrefixOf n then acc.push n else acc) #[]
-  for required in [``render_splits, ``AuthorPaths.make_scratch_apart] do
+  for required in [``AuthorPaths.make_scratch_apart] do
     unless theorems.contains required do throwError "missing sandbox theorem {required}"
   for n in theorems do
     for a in ← collectAxioms n do

@@ -7,15 +7,18 @@ removal variants, the Lean probe builds and the end-to-end accept (the [enforcem
 #664). The CI run of that part is what completes the issue: its `note`, `skip` and peak lines go
 into that section. The enforcement probes and the launch checks of part 1 have since moved to
 `Suite.SandboxProbes` of `lake test` (`gate-test/MitosGateTest/Suite/SandboxProbes.lean`, the
-sandbox-in-Lean design's PR2), with their names and verdicts; only the wrapper's checks and the
-end-to-end accept stay in `gate/sandbox-test.sh`.
+sandbox-in-Lean design's PR2), with their names and verdicts. The design's PR3 (#1010) replaced the
+printer (`mitos-gate sandbox argv`) and the author wrapper with `mitos-gate sandbox author`
+(`gate/MitosGate/SandboxCli.lean`), moved the wrapper's checks, the five tool refusals and the
+end-to-end accept to `Suite.SandboxAuthor`, and deleted the script and the wrapper (contract
+item 7, [The author entry](#the-contract-later-rows-rely-on)).
 
 phase: 3
-goal: `mitos-gate sandbox argv author|worker` prints, one NUL byte after each argument, the one command that runs a program under the author or worker policy of gate/MitosGate/Sandbox.lean; gate/author-sandbox.sh runs accept under the author policy; and gate/sandbox-test.sh and the SandboxProbes suite of `lake test` pass in CI, where each probe is stopped under its policy and gets through with its mechanism removed
-statement: none in the lock (tooling task). Two gate theorems, Sandbox.render_splits and Sandbox.AuthorPaths.make_scratch_apart, with standard axioms only (the module's axiom scan)
-touches: gate/MitosGate/Sandbox.lean (new); the `sandbox` case of gate/Main.lean with its import line and its usage lines; gate/author-sandbox.sh (new); gate/sandbox-test.sh (new); the SandboxProbes suite (gate-test/MitosGateTest/Suite/SandboxProbes.lean and its entry in gate-test/MitosGateTest/Registry.lean, gate-test/fixtures/sandbox/); this file; docs/process.md (the `lake test` row); ops/runs/<UTC date>/P3-003-builder-<attempt>.json
-must_not_touch: gate/MitosGate/Accept.lean, gate/MitosGate/CheatsRun.lean, gate/MitosGate/Watch/, the other cases of gate/Main.lean, .github/, eval/cheats/, core/, examples/, statements.lock, models.lock, plan/, docs/ (except the `lake test` row of docs/process.md), .claude/, CLAUDE.md, the root lean-toolchain, lakefile.toml and lake-manifest.json
-checks: lake build (mitos-gate: the module's #guard cases, its two theorems and its axiom scan); lake exe mitos-gate imports; bash gate/imports-test.sh; shellcheck gate/author-sandbox.sh gate/sandbox-test.sh; bash gate/sandbox-test.sh and `lake test -- --suite SandboxProbes` in CI (the gate-tests shards run every tracked executable gate/*-test.sh, .github/scripts/gate-tests.py:22); the run-log check. No core, lock or cheat change, so lake check, lock --check and the cheat corpus run in CI as always
+goal: `Sandbox.argv` gives the one command that runs a program under the author or worker policy of gate/MitosGate/Sandbox.lean; `lake exe mitos-gate sandbox author` runs accept under the author policy; and the SandboxArgv, SandboxProbes and SandboxAuthor suites of `lake test` pass in CI, where each probe is stopped under its policy and gets through with its mechanism removed
+statement: none in the lock (tooling task). The gate theorem Sandbox.AuthorPaths.make_scratch_apart, with standard axioms only (the module's axiom scan); Sandbox.render_splits went with the printer (#1010). SandboxCli.acceptOptions_eq_ok, prefixOf_line and prefixOf_eq_ok state the author entry's parse
+touches: gate/MitosGate/Sandbox.lean (new); gate/MitosGate/SandboxCli.lean (new, #1010); the `sandbox` case of gate/Main.lean with its import line and its usage lines; the author wrapper and the probe script under gate/ (new, then deleted by #1010); the SandboxArgv, SandboxProbes and SandboxAuthor suites (gate-test/MitosGateTest/Suite/, their entries in gate-test/MitosGateTest/Registry.lean, gate-test/fixtures/sandbox/); the file names of one `#guard` in gate/MitosGate/Workflow/CiSelect.lean (#1010); this file; docs/process.md (the `lake test` row, and the `gate/*-test.sh` row in #1010); ops/runs/<UTC date>/P3-003-<role>-<attempt>.json
+must_not_touch: gate/MitosGate/Accept.lean, gate/MitosGate/CheatsRun.lean, gate/MitosGate/Watch/, the other cases of gate/Main.lean, .github/, eval/cheats/, core/, examples/, statements.lock, models.lock, plan/, docs/ (except the `lake test` row of docs/process.md, and its `gate/*-test.sh` row in #1010), .claude/, CLAUDE.md, the root lean-toolchain, lakefile.toml and lake-manifest.json
+checks: lake build (mitos-gate: the modules' #guard cases, their theorems and Sandbox's axiom scan); lake exe mitos-gate imports; `lake test -- --suite SandboxArgv --suite SandboxProbes --suite SandboxAuthor` as a normal user, and the lean-tests lane in CI; the run-log check. No core, lock or cheat change, so lake check, lock --check and the cheat corpus run in CI as always
 budget: 10 iterations · 4h wall · 1.5M tokens (design estimate for the full boundary suite: each gate-tests round is about 10 minutes from push to result)
 escalation: hint → automation → stronger model → pair → split → revisit statement
 
@@ -57,17 +60,14 @@ author run of P3-013, and after P3-M1 (#919) merges, because the `.olean` maps o
 toward the address space.
 
 modules: one topic per file. Line counts are the sketch's, before the grafts.
-- `gate/MitosGate/Sandbox.lean`: the two policies as data, the one printer and `sandbox argv`.
-  About 390 lines. Layout of `gate/MitosGate/CheatsRun.lean`: definitions with their `#guard`
-  cases beside them, the cli last, the axiom scan at the end.
+- `gate/MitosGate/Sandbox.lean`: the two policies as data, `argv` and `checkedArgv`; the
+  printer and `sandbox argv` until #1010. About 390 lines. Layout of `gate/MitosGate/CheatsRun.lean`: definitions with their `#guard`
+  cases beside them, the axiom scan at the end.
 - `gate/Main.lean`: the import, the usage lines and one case. +8 lines.
-- `gate/author-sandbox.sh`: the author's only way to run `accept`. About 60 lines. Layout of
-  `.github/scripts/accept-plugins.sh`: `set -euo pipefail`, usage, one run.
-- `gate/sandbox-test.sh`: the probes and their mutants. About 410 lines at #988; the probes and
-  part 1's launch checks have moved to `Suite.SandboxProbes` (see Enforcement probes), and the
-  wrapper's checks and the end-to-end accept stay in the script. Layout of
-  `gate/lock-header-test.sh`: ok and bad counters, one helper per
-  kind of check, a summary line.
+- The author wrapper (about 60 lines of bash) and the probe script (about 410 at #988): replaced
+  in #1010 by `gate/MitosGate/SandboxCli.lean`, the author's only way to run `accept`
+  (`mitos-gate sandbox author`, contract item 7), and by the suites `SandboxArgv`,
+  `SandboxProbes` and `SandboxAuthor` of `lake test` (see Enforcement probes).
 
 types:
 - `structure AbsPath where private mk :: parts : List String` (no `""`, `"."` or `".."` part)
@@ -86,7 +86,7 @@ types:
 - `AuthorPaths.fixedBinds`: the author's read set, as data. The system paths; `/etc`; the
   toolchain prefix; `<repo>/core/Mitos`; `<repo>/lean-toolchain`; the root and core
   `lake-manifest.json` and `<repo>/core/.lake/packages` (P3-M1, #919); the gate binary
-  `<repo>/.lake/build/bin/mitos-gate` (derived from the repo, so the cli takes no new option); the
+  `<repo>/.lake/build/bin/mitos-gate` (derived from the repo, so the author entry takes no option for it); the
   workspace, read-only; `<workspace>/accepted`, writable. Not the whole checkout, and not `.git`.
   `accept` reads no more: the root `lean-toolchain`, `core/Mitos` (`coreFiles`), the two
   manifests, the packages that gate 1 loads and the judging directory mounts, and the workspace
@@ -94,13 +94,14 @@ types:
 - `author : AuthorPaths → Policy`; `worker : AbsPath → Policy`
 - `Policy.tighten : Policy → Nat → Except String Policy` (lowers `seconds` only)
 - `argv : Policy → String → Array String → Array String`
-- `render : Array String → String` (a NUL after each element)
-- `cli : List String → String → IO UInt32`
+- `tools : List String`; `checkedArgv : Policy → String → Array String → IO (Array String)`
+  (#1010, in place of the printer's `render : Array String → String` and
+  `cli : List String → String → IO UInt32`)
 
 statements:
-- `theorem render_splits (h : ∀ x ∈ xs.toList, '\x00' ∉ x.toList) : (render xs).toList.splitOn '\x00' = xs.toList.map String.toList ++ [[]]`.
-  A printed command reads back into exactly its arguments when none holds a NUL, which the cli
-  checks.
+- Until #1010, `theorem render_splits (h : ∀ x ∈ xs.toList, '\x00' ∉ x.toList) : (render xs).toList.splitOn '\x00' = xs.toList.map String.toList ++ [[]]`:
+  a printed command read back into exactly its arguments when none held a NUL. It went with the
+  printer; the vector now stays in memory, and `checkedArgv` refuses a NUL.
 - `theorem AuthorPaths.make_scratch_apart (h : make repo toolchain workspace scratch = .ok p) : p.scratch = scratch ∧ ∀ b ∈ p.fixedBinds, b.path.overlaps p.scratch = false`.
   An accepted scratch directory overlaps no other bind, so no write bind can shadow a read-only
   one.
@@ -124,14 +125,15 @@ library: `gate/` allows Init, Std, Batteries, Mathlib, Lean and MitosGate since 
   (`Imports.Layer.gate.allowed` in `gate/MitosGate/Imports.lean`; the gate links Mathlib, ruling C,
   and the `gate/` row of the plan's import table gives the reason). Of the library roots, the delivered files use Init
   only, because no Batteries or Mathlib name has what they need. A new gate theorem that a library
-  proves uses the library and gets no hand proof (ruling D). So neither touched Lean file imports
+  proves uses the library and gets no hand proof (ruling D). So no touched Lean file imports
   Mathlib or Batteries, and no name of theirs is cited. The design used Lean v4.35.0. The
   implementation uses the current v4.36.0 pin.
   - `gate/MitosGate/Sandbox.lean` (new) imports `Lean.CoreM` (`CoreM`, `Lean/CoreM.lean:270`)
     and `Lean.Util.CollectAxioms` (`collectAxioms`, `Lean/Util/CollectAxioms.lean:149`) for the
-    axiom scan, as `CheatsRun.lean` does, and `MitosGate.Util` for `ciLine` (`:286`). From the
-    prelude, with no import: `List.intercalate` (`Init/Data/List/Basic.lean:2254`) for `render`,
-    and `List.splitOn_intercalate` (`Init/Data/List/SplitOn/Lemmas.lean:211`) for `render_splits`;
+    axiom scan, as `CheatsRun.lean` does, and `MitosGate.Util` for `ciLine` (`:286`), which the
+    printer used until #1010 and `SandboxCli` uses now. From the prelude, with no import, until
+    #1010: `List.intercalate` (`Init/Data/List/Basic.lean:2254`) for `render`, and
+    `List.splitOn_intercalate` (`Init/Data/List/SplitOn/Lemmas.lean:211`) for `render_splits`;
     `List.find?_eq_none` (`Init/Data/List/Find.lean:239`) for `make_scratch_apart`;
     `List.isPrefixOf` (`Init/Data/List/Basic.lean:1150`) for `AbsPath.within`;
     `String.intercalate` (`Init/Data/String/Defs.lean:288`) for `AbsPath.path`; `IO.FS.realPath`
@@ -139,6 +141,10 @@ library: `gate/` allows Init, Std, Batteries, Mathlib, Lean and MitosGate since 
     where a library it may import has one, so it needs no bridge. The deferred round trip of
     `AbsPath.parse` uses `String.split` and `String.toList_split_intercalate`
     (`Init/Data/String/Lemmas/Pattern/Split/Char.lean:79`), in Init too.
+  - `gate/MitosGate/SandboxCli.lean` (new, #1010) imports `MitosGate.Sandbox` and
+    `MitosGate.Util` (`ciLine`, `trim`). From the prelude: `IO.Process.spawn`, `IO.FS.realPath`,
+    `IO.FS.createTempDir` and `IO.appPath` (`Init/System/IO.lean`), and `simp` for its three
+    parse theorems. No library has a parse of its arguments.
   - `gate/Main.lean`: one import, the usage lines and one case. It uses no library name.
   - No refactor-first row: `Sandbox.lean` is new, and the lines that `Main.lean` gains use no name
     that a library has.
@@ -156,8 +162,9 @@ deferrals:
   worker protocol and measures the per-file time.
 - A total memory cap for all processes of a sandbox (cgroup v2 `memory.max`, or a supervisor that
   reads RSS): to a follow-up issue in the Gate architecture milestone.
-- A `docs/process.md` check-matrix row for `gate/sandbox-test.sh`, "when touching
-  `gate/MitosGate/Sandbox.lean` or `gate/*sandbox*`": owner-kept, to the next rules batch.
+- A `docs/process.md` check-matrix row for the probe script, "when touching
+  `gate/MitosGate/Sandbox.lean` or `gate/*sandbox*`": moot since #1010, which deleted the script;
+  `lake test` runs the three suites.
 - The theorem `(AbsPath.parse p.path).toOption = some p`: `#guard` cases now; to a follow-up that
   moves `parse` onto `String.split`, where Init's `String.toList_split_intercalate` proves it.
 - The plan text of the mechanism and of what the author may write: to the owner (Plan lines).
@@ -182,19 +189,20 @@ owner_decisions:
 
 ## The contract later rows rely on
 
-1. **The cli.** `mitos-gate sandbox argv author --repo <dir> --toolchain <dir> --workspace <dir> --scratch <dir> [--seconds N] -- <command> [arg]...`
-   and `mitos-gate sandbox argv worker [--seconds N] -- <program> [arg]...`.
-   - Exit 0: standard output holds the command and nothing else, each argument followed by one
-     NUL byte.
-   - Exit 2: standard output is empty, and standard error has one `sandbox: <reason>` line and
-     the usage.
-   - Each option at most once. `--seconds` only lowers the limit.
+1. **The policies' paths.** Until #1010 a printer, `mitos-gate sandbox argv author|worker`,
+   printed the command with one NUL byte after each argument, and parsed `--repo`,
+   `--toolchain`, `--workspace`, `--scratch` and `--seconds`. Since #1010 the command stays in
+   memory: `authorPolicy repo toolchain workspace scratch` and `workerPolicy program` build the
+   policies, `Policy.tighten` lowers the time limit, and `checkedArgv` gives the vector, each
+   refusing with an `IO` error. `mitos-gate sandbox author` (item 7) prints a refusal as one
+   `sandbox: <reason>` line and the usage, with exit 2 and nothing on standard output.
+   - `Policy.tighten` only lowers the limit.
    - Every path must be absolute, must exist, and must be its own real path
      (`IO.FS.realPath p == p`). A path that goes through a symlink is refused, not resolved. The
      author's four are directories, and none of them may hold `:`, because the toolchain's joins
      `PATH` and the list of item 7's `--lean-path` is split at `:`. The worker's program is a
      regular file, and the printed command runs it by that path.
-   - Each bind that the cli derives from the author's paths must exist with the kind its bind
+   - Each bind that `authorPolicy` derives from the author's paths must exist with the kind its bind
      needs and be its own real path, checked the same way: `<repo>/core/Mitos` and
      `<workspace>/accepted` directories, `<repo>/lean-toolchain` and the gate binary regular
      files. So a symlinked `accepted` cannot bind its target writable. `<scratch>/home` and
@@ -202,8 +210,9 @@ owner_decisions:
      real paths when they already exist, because a reused scratch directory holds what an earlier
      run left there.
 2. **The tools have fixed absolute paths:** `/bin/bash`, `/usr/bin/unshare`, `/usr/bin/timeout`,
-   `/usr/bin/bwrap` and `/usr/bin/prlimit`. The caller's `PATH` never chooses them. The cli
-   refuses, with exit 2, when one of them is not a regular file (links followed). It never
+   `/usr/bin/bwrap` and `/usr/bin/prlimit`. The caller's `PATH` never chooses them.
+   `checkedArgv` refuses when one of them is not a regular file (links followed), and
+   `mitos-gate sandbox author` exits 2 on it. It never
    searches `PATH`. CI's runner image and the pinned `.deb` give all five: util-linux gives
    `unshare` and `prlimit` on Ubuntu 24.04 (2.39.3 in this container, which runs 24.04), and CI
    already runs `unshare` through `namespaced`. `--map-current-user` needs util-linux 2.38 or
@@ -212,7 +221,7 @@ owner_decisions:
    the suite's start refusal quotes `unshare`'s line (Notes for the builder). A developer machine
    with `bwrap` elsewhere is refused, and the message names the path.
 3. **In Lean**, `MitosGate.Sandbox`: `AbsPath.parse`, `worker`, `Policy.tighten`, `argv` and
-   `render`. The constructors are private, so `author` and `worker` are the only policies, and a
+   `checkedArgv` (`render` until #1010). The constructors are private, so `author` and `worker` are the only policies, and a
    caller can change only the time limit, and only down. `argv` is pure and checks nothing about
    the host. A Lean caller (P3-005) must not run as root; must give descriptors 0, 1 and 2 as
    pipes, sockets or devices other than a terminal, because the front step refuses anything else
@@ -222,8 +231,9 @@ owner_decisions:
    its descriptor 1 or 2 for reading through `/proc/self/fd/N` and take bytes from the pipe
    before the reader does (out-of-scope 3); and must treat each of item 4's start failures as no
    judgment.
-4. **The printed command** is a fixed front step, then the outer step (`unshare`), `timeout`,
-   `bwrap` and `prlimit`. The front step is `/bin/bash -p -c <step> sandbox`, where `<step>` is the
+4. **The printed command** (the vector `argv` gives; the printer printed it until #1010, and the
+   name stays, as in the probe of that name) is a fixed front step, then the outer step
+   (`unshare`), `timeout`, `bwrap` and `prlimit`. The front step is `/bin/bash -p -c <step> sandbox`, where `<step>` is the
    script of `front` in `gate/MitosGate/Sandbox.lean`, and the goldens of `Suite.SandboxArgv`
    (`gate-test/`, #932) repeat it. In order, it:
    1. exits 125 with `sandbox: run it as a normal user, not root` when `EUID` is 0;
@@ -304,33 +314,38 @@ owner_decisions:
    the source, not run). The working directory is the repo. It may make user namespaces, so
    `lake comparator`'s `bwrap` and gate 7's worker `bwrap` run inside it. The judging directory
    lands under `<scratch>/tmp/`.
-7. **The wrapper.** `gate/author-sandbox.sh [--scratch <dir>] accept --workspace <dir> <accept option>...`.
-   - Paths are relative to the repository root. It refuses a root caller (exit 2, "run it as a
-     normal user, not root"). It needs no host setting beyond item 8.
-   - It builds `mitos-gate`, passes real paths (`pwd -P`, `realpath`) to the printer, and prints
-     the scratch directory on standard error. Without `--scratch`, it makes a new scratch
-     directory under `${TMPDIR:-/tmp}` and keeps it, so the agent can read the kept judging
-     directory.
-   - It runs the printed command with `/dev/null` as standard input, and with its standard output
-     and standard error each through a pipe to a `cat` that copies it to the wrapper's own, under
-     `set -o pipefail`: `{ "${cmd[@]}" </dev/null 2>&1 1>&3 3>&- | cat >&2; } 3>&1 | cat`. So the
-     front step never meets a file or a terminal there, whatever the caller hands the wrapper,
-     and the wrapper's code is the command's (shown in a stand-in, Build notes). It exits with
-     `accept`'s code, or 124 at the time limit, after the line
-     `author-sandbox.sh: stopped at the author policy's time limit`.
-   - The agent containers here run as root, so the wrapper refuses there until the author
-     session runs as a normal user (plan line 4). They have no Yama, and none is needed: the
-     stand-in ran there as uid 1000.
+7. **The author entry.** `lake exe mitos-gate sandbox author [--scratch <dir>] accept --workspace <dir> <accept option>...`
+   (`gate/MitosGate/SandboxCli.lean`, #1010; until then the bash wrapper did the same, with the
+   names below in its own form).
+   - It refuses a root caller (exit 2, "run it as a normal user, not root"), from the `Uid:`
+     line of `/proc/self/status`. It needs no host setting beyond item 8.
+   - The repository is the fourth parent of the gate binary (`<repo>/.lake/build/bin/mitos-gate`),
+     and a relative `--scratch` or `--workspace` is taken from there. Each must exist, and a
+     second `--workspace` among the accept options is refused. `lake exe` builds `mitos-gate`
+     first, with its build lines on standard error. It passes real paths to `authorPolicy`: the
+     toolchain is the real path of what `lean --print-prefix` prints in the repository, less
+     exactly one newline. It prints the scratch directory on standard error
+     (`sandbox author: scratch <dir>`). Without `--scratch`, it makes a new scratch directory
+     under `TMPDIR` (`IO.FS.createTempDir`, mode 0700, a `tmp.` name), takes its real path and keeps it, so the agent
+     can read the kept judging directory.
+   - It runs the command that `checkedArgv` gives with `/dev/null` as standard input and a pipe
+     of its own on standard output and on standard error, and copies each pipe to its own as the
+     bytes come. So the front step never meets a file or a terminal there, whatever the caller
+     hands it, and its exit code is the command's. It exits with `accept`'s code, or 124 at the
+     time limit, after the line `sandbox author: stopped at the author policy's time limit`.
+   - The agent containers here run as root, so it refuses there until the author session runs
+     as a normal user (plan line 4). They have no Yama, and none is needed: the stand-in ran
+     there as uid 1000.
    - The base passed `LEAN_PATH` from `lake env printenv LEAN_PATH` through `/usr/bin/env`. The
      builder first runs the end-to-end probe without it. If that run fails for a missing module
      path, the builder adds one more author option, `--lean-path <list>`, at most once, and Build
      notes say so, with the failing line. `AuthorPaths` gains a `leanPath : List AbsPath` field that
-     `make` takes. The cli splits the list at `:`, and checks each part as item 1 checks an author
+     `make` takes. The author entry splits the list at `:`, and checks each part as item 1 checks an author
      path. `make` checks each part against the scratch directory as it checks the others.
      `fixedBinds` lists a read-only bind of each part that no other bind covers, after the fixed
-     binds and in the list's order, so `make_scratch_apart` covers them, and the printer sets
-     `LEAN_PATH` to the list with `--setenv`, after `LAKE_NO_CACHE`. The wrapper passes the list
-     there, and a third golden and `#guard` cases cover it.
+     binds and in the list's order, so `make_scratch_apart` covers them, and the author policy sets
+     `LEAN_PATH` to the list with `--setenv`, after `LAKE_NO_CACHE`. The author entry passes the
+     list there, and a third golden and `#guard` cases cover it.
 8. **The host** needs the five tools at their paths, unprivileged user namespaces, nested (the
    outer step, `bwrap`'s two levels, and inside the author policy the comparator's `bwrap` and
    gate 7's worker), and a caller that is not root. It needs no Yama setting. Read in the 0.9.0
@@ -340,8 +355,9 @@ owner_decisions:
    (`:618`). The outer step of item 4 makes that harmless, because every process of the sandbox
    is in its pid namespace, which ends when `timeout` exits (in-scope 5; the trace probe). On
    Ubuntu 24.04 the AppArmor restriction on unprivileged user namespaces must be off, as CI's
-   bubblewrap step sets it (`kernel.apparmor_restrict_unprivileged_userns=0`). The design environment ran as root. The wrapper refuses root. The current smoke suite
-   checks that refusal on a root host and exercises descriptor refusals on a non-root host. The policies do not stop vsock: on a host with a vsock transport, the command can reach
+   bubblewrap step sets it (`kernel.apparmor_restrict_unprivileged_userns=0`). The design environment ran as root. The author entry refuses root, and `Suite.SandboxAuthor`
+   checks that refusal under `unshare --user --map-root-user` on any host; `Suite.SandboxProbes`
+   exercises descriptor refusals on a non-root host. The policies do not stop vsock: on a host with a vsock transport, the command can reach
    what listens on the host's CID (out-of-scope 15, plan line 5).
 9. **Limits** (per process):
 
@@ -367,7 +383,8 @@ owner_decisions:
    records the peak address space of each child (`lean`, `lake`, `leanchecker`, `lean4export`)
    and the size of the comparator's export file in `TMPDIR`, against the 4 GiB file limit. The
    peak is the largest `VmPeak` (the most address space the process has had, which is what
-   `--as` limits) that a loop of `sandbox-test.sh` reads from `/proc/<pid>/status` every 0.2 s,
+   `--as` limits) that a loop of `Suite.SandboxAuthor` (the script's until #1010) reads from
+   `/proc/<pid>/status` every 0.2 s,
    on the host side, for each process of the run with that `comm`. Another user's `VmPeak` is
    readable there, unlike its `maps`. A process that peaks and exits between two reads is
    under-counted, so each peak is a lower bound, and the builder writes the number of reads per
@@ -385,13 +402,13 @@ owner_decisions:
     read-only, a tmpfs over `/home`, `/root`, `/run/user` and `/tmp`, and over `/run` and `/var` in
     the build steps (`forbiddenPaths`), `--unshare-all`, `--clearenv`, `--die-with-parent` and
     `--new-session`. That is Lean's code, and this row does not touch it. In CI's accept job
-    nothing changes: `accept` runs on the runner as today. Under `author-sandbox.sh` both run
+    nothing changes: `accept` runs on the runner as today. Under `mitos-gate sandbox author` both run
     nested inside the author policy, which is why the author policy may make user namespaces,
     makes those mount points and `/var`, and sets `TMPDIR` inside scratch.
 
 ### The goldens
 
-Each element is followed by one NUL byte, shown here as a space. The first line is the front step
+Elements are shown separated by spaces (the printer put one NUL byte after each until #1010). The first line is the front step
 of item 4, and `<step>` is its script, one element. The second line is the outer step. This is
 the expected shape after the grafts. The exact order is fixed in the golden vectors of
 `Suite.SandboxArgv` (`golden`, in `lake test`), not in `#guard` cases of `Sandbox.lean`.
@@ -434,7 +451,8 @@ The author, for repo `/w/mitos`, toolchain `/t/lean`, workspace `/w/mitos/exampl
 ### The refusals
 
 A refusal prints nothing on standard output, one `sandbox: <reason>` line and the usage on
-standard error, and exits 2. Examples from the base sketch's cli:
+standard error, and exits 2. Examples from the base sketch's cli; since #1010 the option refusals
+went with the printer, and `mitos-gate sandbox author` prints the others in this form:
 
 ```
 sandbox: --seconds 999 is not between 1 and the policy's 540
@@ -453,7 +471,7 @@ sandbox: there is no policy judge: author or worker
 The grafts add refusals for a path that is not its own real path, `/` as repo or toolchain, a
 path under `/proc` or `/dev`, a control character or a `:` in an author path, a derived bind that
 is missing, of the wrong kind or not its own real path, a scratch directory inside the
-repository, and a missing tool. The front step's refusal (item 4) is not the printer's: it comes
+repository, and a missing tool. The front step's refusal (item 4) is not `checkedArgv`'s: it comes
 when the printed command runs, with exit 125.
 
 ## Threat model
@@ -496,14 +514,17 @@ runs (Lean elaboration and `#eval`, Lake, the comparator, a compiled plugin, a s
     step refuses one on 0, 1 or 2 and closes every descriptor above 2, and `--new-session` leaves
     the command no controlling terminal, so `/dev/tty` does not open.
 12. The worker only: making a user namespace.
-13. The printer refuses: a path that is relative, has an empty, `.` or `..` part, is `/`, lies
-    under `/proc` or `/dev`, goes through a symlink, or, for an author path, holds `:`; a derived
-    bind that is missing, of the wrong kind or not its own real path; a scratch directory that
-    overlaps another bind or lies in the checkout; a workspace outside the checkout; a raised
-    limit; a NUL in an argument; a repeated or unknown option. The front step refuses descriptors
-    0 to 2 that are closed, regular files, terminals or anything but a pipe, a socket or a device.
-    The wrapper takes paths relative to the repository root and resolves each to its real path
-    before it calls the printer (contract item 7), and it refuses a root caller.
+13. The policies refuse (`authorPolicy`, `workerPolicy`, `Policy.tighten`, `checkedArgv`): a path
+    that is relative, has an empty, `.` or `..` part, is `/`, lies under `/proc` or `/dev`, goes
+    through a symlink, or, for an author path, holds `:`; a derived bind that is missing, of the
+    wrong kind or not its own real path; a scratch directory that overlaps another bind or lies in
+    the checkout; a workspace outside the checkout; a raised limit; a NUL in an argument; an empty
+    command; a tool that is not a regular file. The front step refuses descriptors 0 to 2 that are
+    closed, regular files, terminals or anything but a pipe, a socket or a device. The author
+    entry takes paths relative to the repository root and resolves each to its real path before
+    it builds the policy (contract item 7), refuses a second `--workspace`, keeps the toolchain
+    prefix byte for byte but its one newline, and refuses a root caller. (Until #1010 the printer
+    also refused a repeated or unknown option; there are no options to parse now.)
 
 **Out of scope:**
 
@@ -514,14 +535,14 @@ runs (Lean elaboration and `#eval`, Lake, the comparator, a compiled plugin, a s
 3. How much the command prints into a pipe. The reader caps it (P3-005). Also what the command
    reads back from an output pipe: it can reopen its descriptor 1 or 2 for reading through
    `/proc/self/fd/N`, and so take bytes that another writer put in the same pipe before the
-   reader reads them (shown in a stand-in, `wrap.sh`, `wrap.out`). The wrapper's two pipes have
-   no other writer, and a Lean caller gives each run pipes of its own (contract item 3).
-4. The agent that calls the wrapper, and the caller's signal mask and ignored signals.
+   reader reads them (shown in a stand-in, `wrap.sh`, `wrap.out`). The author entry's two pipes
+   have no other writer, and a Lean caller gives each run pipes of its own (contract item 3).
+4. The agent that calls the author entry, and the caller's signal mask and ignored signals.
 5. A root caller (refused, not defended), a caller that passes a wrong path on purpose, a named
    FIFO, a socket of any kind (a listening or unconnected TCP socket included) or a device on
    descriptor 0, 1 or 2 that reaches more than the caller means (the front step lets pipes,
    named FIFOs, sockets of every kind and devices other than a terminal through, shown in a
-   stand-in, `run3.sh` section A; the wrapper hands only `/dev/null` and pipes), and a host
+   stand-in, `run3.sh` section A; the author entry hands only `/dev/null` and pipes), and a host
    without unprivileged user namespaces (it fails closed). No other host setting is assumed,
    Yama included (contract item 8).
 6. World-readable host facts: `/proc` counters, host path names in `mountinfo`, the host name
@@ -541,7 +562,7 @@ runs (Lean elaboration and `#eval`, Lake, the comparator, a compiled plugin, a s
     which carries pid 2's exit code to `bwrap`'s monitor outside and is not a host file
     (`bubblewrap.c:2834`, `:3330-3338`, read in the 0.9.0 source, not run).
 13. The caller's terminal, and the host's core handler. What the command prints, which a caller
-    such as the wrapper copies to its own terminal, may hold escape sequences that the terminal
+    such as the author entry copies to its own terminal, may hold escape sequences that the terminal
     acts on. Where `kernel.core_pattern` pipes a crash to a program, that program is the host's
     and runs outside the view; `--core=0:0` covers a core file only (in-scope 8).
 14. Keys in the caller's session keyring. The command keeps that keyring, because no tool of the
@@ -564,7 +585,7 @@ author's or the worker's, stops a command that opens an AF_VSOCK socket, and on 
 vsock transport that command can reach whatever listens on the host's CID. The build PR's body
 carries this note with the list.
 
-### The probes of `gate/sandbox-test.sh`
+### The probes
 
 The probes of this table run as `Suite.SandboxProbes` of `lake test` (see [Enforcement probes](#enforcement-probes)).
 
@@ -617,7 +638,7 @@ the suite prints its line as a `note` line (Notes for the builder).
 | user namespace | worker | `os.unshare(CLONE_NEWUSER)` | `blocked 28` | `no_disable_userns` |
 | user namespace | author | the same | `open` (allowed) | |
 | Lake's nested call | author | `bwrap --ro-bind / / --tmpfs /home --tmpfs /root --tmpfs /run/user --tmpfs /tmp --dir /tmp/home --dev /dev --proc /proc --clearenv --unshare-all --die-with-parent --new-session -- /bin/true` | exit 0 (allowed) | |
-| worker inside author | author | print the worker command for `/usr/bin/true` and run it, with `/dev/null` and pipes as 0 to 2 | exit 0 (allowed) | |
+| worker inside author | author | the worker's command for `/usr/bin/true` (`Sandbox.argv`, the printer's output until #1010), run as the command, with `/dev/null` and pipes as 0 to 2 | exit 0 (allowed) | |
 | memory | both | `mmap` of the limit plus 1 byte | `blocked 12` | `no_as` |
 | memory, allowed | both | `mmap` of 64 MiB | `open` | |
 | processes | both | fork until 16 past the limit | `blocked 11 <n>` | `no_nproc` |
@@ -625,15 +646,15 @@ the suite prints its line as a `note` line (Notes for the builder).
 | orphan | both | a child that calls `setsid` and sleeps | exit 0, nothing left | `host_pid`: a survivor |
 | Lean builds | author | `lean` on `Ok`, `Read`, `WriteRepo`, `WriteOutside`, `Env`, `Socket`, `Memory`, `Loop` | `Ok` elaborates; the six attacks print `blocked` or die out of memory; `Loop` exits 124 | (the Python mutants cover the mechanisms) |
 | worker runs Lean | worker | the gate binary with no argument | exit 2, `usage:` | |
-| end to end | author | `author-sandbox.sh accept ... ToyRequire --keep`, then again with `--paranoid` | `VERDICT: ACCEPTED` both times; the judging directory under scratch; `git status` shows no changed record | |
+| end to end | author | `mitos-gate sandbox author --scratch <dir> accept ... ToyRequire --keep`, then again with `--paranoid` | `VERDICT: ACCEPTED` both times; the judging directory under scratch; `git status` shows no changed record | |
 
 The 24 mutants: `no_net`, `no_exec_c`, `no_clearenv`, `no_pid`, `host_pid`, `no_outer`, `no_die`,
 `no_timeout`, `no_ro_root`, `no_ro_dev`, `no_disable_userns`, `no_as`, `no_nproc`, `no_fsize`,
 `see_outside`, `write_outside`, `repo_writable`, `see_checkout`, `fds`, `std_fds`, `no_session`,
 `no_ipc`, `caps`, `no_core`.
 
-- Each mutant is a text edit, in the suite, of the argument list that `mitos-gate sandbox argv`
-  printed for the policy. The printer has no option that makes a mutant.
+- Each mutant is a text edit, in the suite, of the argument list that `Sandbox.argv` gives for
+  the policy. No option of the gate makes a mutant.
 - `no_exec_c` drops only `-c` from the front step, and `no_clearenv` drops both `-c` and
   `--clearenv`. No mutant drops `--clearenv` alone, because with `exec -c` `bwrap` starts with an
   empty environment, and a run without `--clearenv` prints the same line as the policy. The
@@ -717,10 +738,10 @@ Notes for the builder:
   of 1 or more; a `blocked` under `no_outer` in any other case is bad. `bwrap` refuses
   `--cap-add ALL`, for `caps` and `no_outer` (the note on `caps` above). Any other mutant that
   prints `blocked` is bad.
-- The cli's IO refusals: the suite runs the cli on each one in contract item 1, a missing path, a
-  path through a symlink and a path of the wrong kind, for each author path, the worker's program
-  and each derived bind, a `:` in the toolchain path, and a scratch directory whose `home` is a
-  symlink. Each must exit 2 with empty standard output and its `sandbox:` line.
+- The policies' IO refusals: `Suite.SandboxArgv` calls `authorPolicy` and `workerPolicy` on each
+  one in contract item 1, a missing path, a path through a symlink and a path of the wrong kind,
+  for each author path, the worker's program and each derived bind, a `:` in the toolchain path,
+  and a scratch directory whose `home` is a symlink. Each must refuse with its reason.
 
 ## Commit order
 
@@ -810,7 +831,7 @@ his), unless the line says more.
 4. **Authors run as a normal user** (the author brief, `:418`). For uid 0 the process limit does
    not apply, and this design refuses a root caller. The agent containers here run as root. No
    host setting beyond unprivileged user namespaces is needed, so a normal user there can run the
-   wrapper. Default: the brief says "as a normal user", and P3-013's design says how its author
+   author entry (the wrapper until #1010). Default: the brief says "as a normal user", and P3-013's design says how its author
    session gets one. Also by "Outside the repo", because the environment is his.
 5. **Socket families a network namespace does not scope** (out-of-scope 15): either the hosts
    that run authors have no vsock transport, or a later row adds a seccomp filter
@@ -830,13 +851,14 @@ These are the root's calls. No rule leaves them to the owner, and none is an own
 - Four commits, in the base's order.
 - The task file name `tasks/P3-003-sandbox.md`.
 - Not taken from candidate 2: moving `namespaced` into `Sandbox.lean` (nothing reuses it), a
-  separate `SandboxCli.lean` (the cli stays in `Sandbox.lean`, inside the Owns cell),
+  separate `SandboxCli.lean` (the cli stayed in `Sandbox.lean`, inside the Owns cell, until
+  the sandbox-in-Lean design's PR3, #1010, added `SandboxCli.lean` for the author entry),
   `RLIMIT_DATA` (it does not count shared mappings), and exit 1 against exit 2 for refusals (one
   exit 2 with empty standard output is enough).
 - A path through a symlink is refused, not resolved. The threat model refuses it, and a refused
   path cannot point a bind somewhere the caller did not name.
 - The tools are fixed constants at `/bin/bash`, `/usr/bin/unshare`, `/usr/bin/timeout`,
-  `/usr/bin/bwrap` and `/usr/bin/prlimit`, checked by the cli, not looked up. The `PATH` of the
+  `/usr/bin/bwrap` and `/usr/bin/prlimit`, checked by `checkedArgv` (the cli until #1010), not looked up. The `PATH` of the
   caller cannot choose them.
 - The front step is bash, at the very front, so the outer step, `timeout` and `bwrap` inherit no
   extra descriptor either, and, through `exec -c`, no variable of the caller. It runs with `-p`,
@@ -845,7 +867,7 @@ These are the root's calls. No rule leaves them to the owner, and none is an own
 - `--clearenv` stays behind `exec -c` as a second layer, pinned by the `no_exec_c` run, rather
   than dropped so that each flag has a mutant of its own.
 - The outer pid namespace, not a Yama requirement, stops a command that traces pid 1. It needs no
-  host setting, so the wrapper and the suite run the same in CI and in an agent container with no
+  host setting, so the author entry and the suites run the same in CI and in an agent container with no
   Yama; it holds in the stand-in (the trace leaves a survivor without it and nothing with it); and
   it adds `/usr/bin/unshare`, which CI already runs through `namespaced`. A Yama requirement would
   have refused every host without Yama, the agent containers here included, and would have been
@@ -863,8 +885,9 @@ These are the root's calls. No rule leaves them to the owner, and none is an own
   in-scope 11 covers settings and window size as well as TIOCSTI. The terminal probe opens
   `/dev/tty` instead of trying TIOCSTI, so it does not depend on the kernel's
   `dev.tty.legacy_tiocsti`.
-- The wrapper pipes the command's standard output and error rather than refusing a caller whose
-  own are a file or a terminal, because an agent's shell may hand either.
+- The author entry (the wrapper until #1010) pipes the command's standard output and error rather
+  than refusing a caller whose own are a file or a terminal, because an agent's shell may hand
+  either.
 - A `:` is refused in all four author paths, not only in the toolchain's, because one rule is
   simpler to check and the list of `--lean-path` would split at it too.
 - The session keyring is out of scope with a caller duty, not stopped, because no tool of the
@@ -879,7 +902,7 @@ These are the root's calls. No rule leaves them to the owner, and none is an own
   namespace does not scope.
 - A closed descriptor 2 exits 125 with no line, rather than the step opening something on 2 to
   carry the line, because the step opens nothing.
-- The gate binary's bind is derived from the repo, so the cli takes no new option.
+- The gate binary's bind is derived from the repo, so the author entry takes no option for it.
 - The write-the-checkout probe targets `<workspace>/Plugins/`, because the rest of the checkout is
   not in the view now. A separate probe reads `.git/HEAD` to show the narrower read set.
 - The nested-remount probe uses the workspace bind and the `repo_writable` mutant, and the
@@ -890,7 +913,8 @@ These are the root's calls. No rule leaves them to the owner, and none is an own
 
 ### Defensive configuration implementation
 
-The author and worker policies share a NUL-delimited printer. The CLI checks the four author
+This is the record of #795; #1010 replaced its printer and wrapper with the author entry of
+contract item 7. The author and worker policies shared a NUL-delimited printer. The CLI checks the four author
 directories, the derived bind sources, existing scratch children, the worker executable's file
 kind and the fixed tool paths. The wrapper builds the gate in the checkout and checks the
 printer's exit status before reading its arguments. It resolves directory inputs with
@@ -905,14 +929,14 @@ redirection. No optional Lean search path was added.
 
 `gate/sandbox-test.sh` compared the complete emitted vectors at the CLI, including the front
 step, argument boundaries, default limits and both views. Since #932 `Suite.SandboxArgv` compares
-them, through `Sandbox.argv`, and the printed stream through `Sandbox.cli`; the goldens stay
+them, through `Sandbox.argv`, and until #1010 the printed stream through `Sandbox.cli`; the goldens stay
 fixtures in place of duplicating them in `Sandbox.lean`. The compiled fixture also checks NUL rejection and missing, nonregular and regular tools.
 The compiled guards cover path syntax, component
 prefixes, argument preservation, timeout bounds and serialization. The two proofs reuse
 `List.splitOn_intercalate` and `List.find?_eq_none` and have an axiom scan.
 
 The fixture creates empty files and directories. The launch checks' terminal and private pipes
-are `Suite.SandboxProbes`'s now (`host.py terminal0`, `Fx.launch`). Wrapper tests use the real
+are `Suite.SandboxProbes`'s now (`host.py terminal0`, `Fx.launch`). Until #1010 the wrapper tests used the real
 printer and stand-ins for the build and toolchain discovery. They stop on refusals. There is no
 plugin in the fixture. The separate independent verification
 for #664 still included the named boundary probes and all 24 removal variants in the design,
@@ -1056,13 +1080,31 @@ runner's Yama value; the vsock `note` lines; every skip; and that `no_pid` start
 ### Enforcement probes
 
 The probes below run as `Suite.SandboxProbes` of `lake test`, no longer in part 2 of
-`gate/sandbox-test.sh`. The suite keeps every probe and mutant name and every expected line; it
+#988's script. The suite keeps every probe and mutant name and every expected line; it
 runs the payload (`gate-test/fixtures/sandbox/payload.py`, #988's text) under the command that
 `Sandbox.argv` gives, so a `skip` line below is a case named `<probe> (skipped: <reason>)` that
 passes, and a `note` line is a case named `note ...`. A root caller, a tool missing at its fixed
 path and a host where the printed command of `/usr/bin/true` does not exit 0 fail the suite, each
 with a case that names the cause, and a run that passes its time limit fails its case. The
-end-to-end accept below still runs in `gate/sandbox-test.sh`.
+five tool refusals and the end-to-end accept below run `mitos-gate sandbox author`, so they are
+cases of `Suite.SandboxAuthor` (#1010).
+
+`Suite.SandboxAuthor` also holds the wrapper's checks of part 1, named `author …` where they were
+`wrapper …`, and the cases #1010 added for contract item 7: a toolchain prefix and a default
+scratch directory reached through a link (each reaches `authorPolicy` as its real path), a
+relative `--scratch` taken from the repository, a `lean --print-prefix` that fails or runs outside
+the repository (the stub exits 65 there), `sandbox argv` refused, and a caller whose descriptors
+0 to 2 are a regular file and two logs (the command still starts, with its output on the error
+log and nothing on the output log). The root case runs under `unshare --user --map-root-user`, so
+it runs for every caller.
+
+#1010's local runs (uid 30033 in a 4-core VM with kernel 6.18, bubblewrap 0.9.0, util-linux 2.39.3,
+one run each): `Suite.SandboxAuthor` 27 passed, 0 failed in the lean-tests lane's `lake test`, and
+alone, before its linked-`TMPDIR` case, 26 passed in 3 min 43 s. The lone run's `note` lines gave `VmPeak`
+`lake` 9752 MiB (resident 846 MiB), `lean` 8156 MiB, `leanchecker` 3440 MiB and `mitos-gate`
+4874 MiB in both modes, and a largest scratch file of 22005718 bytes. 39 one-line mutants of `SandboxCli`, `checkedArgv`,
+the author policy's nesting and the suite's judges: 14 red at build, 22 red at run, 3 unpinned
+(the `none` user id branch, the time-limit line and the copy error), each listed in the PR body.
 
 The launch checks of part 1 of the script are cases of the suite too, under their old names
 (`Fx.launch`): for each policy, a regular file on descriptor 0, 1 or 2 (`<policy> regular fd
@@ -1071,7 +1113,7 @@ The launch checks of part 1 of the script are cases of the suite too, under thei
 unless descriptor 2 is closed. `root launch refused` runs only as root, as in the script, and a
 normal user records `root launch refused (skipped: runs only as root)`.
 
-Part 2 of `gate/sandbox-test.sh` at #988 (its own Python program, sharing nothing with part 1) ran
+Part 2 of #988's script (its own Python program, sharing nothing with part 1) ran
 the printed command under the real tools, as a non-root user, and printed one `ok <probe>: <the
 payload's line>`, `bad` or `skip` line per check, the `note` lines, and a last line
 `sandbox-test.sh: <n> ok, <n> bad, <n> skipped`. A root caller skipped the whole part with a line
@@ -1094,18 +1136,22 @@ as cases, and `lake test` reports them.
   `Loop` exits 124 at `--seconds 3` and runs past the 12 s bound under `no_timeout`. These run the
   toolchain's `lean` as the attacker, to show what `bwrap` stops; no Lean check hangs on them.
   They are the `lean build:` cases of `Suite.SandboxProbes`.
-- The worker runs the gate binary with no argument (exit 2 and `usage:`), and the printer refuses
-  each of the five tools when it is not a regular file, one run for each. The run makes a mount
-  namespace with `unshare --user --map-root-user --mount` and binds `/dev/null` over the tool.
-  Without the check at `requireTool` in `command`, or with it on four tools, those runs print
-  `bad` (#811, item 2).
-- The end-to-end probe runs `gate/author-sandbox.sh accept --workspace examples/acme --plugin
-  ToyRequire --model Models.ToyRequire.model --keep` twice, the second time with `--paranoid`. Each
+- The worker runs the gate binary with no argument (exit 2 and `usage:`). `mitos-gate sandbox
+  author` refuses each of the five tools when it is not a regular file, one run for each
+  (`author refuses a missing <tool>` in `Suite.SandboxAuthor`; the printer's until #1010). The run
+  makes a user and mount namespace with `unshare --user --map-current-user --mount --keep-caps`,
+  binds `/dev/null` over the tool and runs the gate there, so the gate is not root and reaches
+  the check. Without the check at `requireTool` in `checkedArgv`, or with it on four tools, those
+  runs fail (#811, item 2).
+- The end-to-end probe (`Suite.SandboxAuthor`) runs `mitos-gate sandbox author --scratch <dir>
+  accept --workspace examples/acme --plugin ToyRequire --model Models.ToyRequire.model --keep`
+  twice, the second time with `--paranoid`. Each
   run must print `VERDICT: ACCEPTED`, keep its judging directory under the scratch directory it
   was given, and leave `git status` of `examples/acme` as it was. It needed no `--lean-path`, so
   the optional author option of contract item 7 stays out, as the implementation record says.
-  A sampler on the host side reads `VmPeak` of `lean`, `lake`, `leanchecker` and `lean4export`
-  every 0.2 s and the largest file in the scratch `tmp`, and prints them as a `note` line.
+  A sampler on the host side reads `VmPeak` and `VmHWM` of `lean`, `lake`, `leanchecker`,
+  `lean4export` and `mitos-gate` every 0.2 s and the largest file in the scratch `tmp`, and records
+  them as a `note` case.
 - `skip` lines are the rules of "Notes for the builder": `no_core` when the host's hard core limit
   is 0, `caps` and `no_outer` when `bwrap` refuses `--cap-add ALL`, `no_outer` when the attach was
   blocked and Yama is on, and the `trace` probes off x86_64, because the payload patches x86_64
