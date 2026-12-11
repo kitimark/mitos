@@ -2,7 +2,9 @@
 # A warning job, not a gate: for each core/Mitos/Impl file a pull request changes, generate
 # candidate mutants with a fixed seed, judge the first $cap of them with the runner, and write
 # the outcome to the job summary. A candidate that SURVIVED is a mutation the approved proofs do
-# not catch: the job then exits 1, and ci.yml's continue-on-error keeps that from failing the run.
+# not catch: the job warns in an annotation and the summary and still exits 0. Nothing needs this
+# job, and ci.yml may not hide a failure with continue-on-error (gate's CiShape check), so a
+# warning is how it reports.
 # Usage: mutants-warn.sh <base-ref>
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -56,5 +58,4 @@ for f in "${files[@]}"; do
 done
 if [ "$survived" -gt 0 ]; then
   echo "::warning::$survived generated mutant(s) survive the approved proofs; see the job summary"
-  exit 1
 fi

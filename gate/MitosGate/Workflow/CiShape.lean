@@ -233,7 +233,8 @@ def jobNames (ci : Doc) : List String :=
 
 /-- The jobs of `ci.yml` and their minutes, as the script's `expect` gave them. -/
 def expectedTimeouts : List (String × String) :=
-  [("cancel-superseded", "5"), ("rules", "10"), ("build", "30"), ("lane", "30"), ("prove", "10"),
+  [("cancel-superseded", "5"), ("rules", "10"), ("build", "30"), ("lane", "30"), ("mutants-warn", "30"),
+    ("prove", "10"),
     ("gate", "45"), ("scorecard-comment", "5")]
 
 def proveStepName : String :=
@@ -333,7 +334,7 @@ def frontRules (ciText : String) (ci : Doc) (lanes : String) : List (Bool × Str
     (hasLine "  tar -I zstd -xf \"$RUNNER_TEMP/lake-tree.tar.zst\" -C gate-bin --strip-components=3 .lake/build/bin/mitos-gate" unpackGate,
       "prove is not given the build job's binary"),
     (anyLine (lit "/\\.elan/") ls, "the ldd guard does not refuse a toolchain library"),
-    (co == 5 && pc == 5, s!"checkout={co} persist-credentials={pc}, want 5 and 5"),
+    (co == 6 && pc == 6, s!"checkout={co} persist-credentials={pc}, want 6 and 6"),
     (!(keysOf ci.root).contains "concurrency", "ci.yml has a top-level concurrency group"),
     (timeouts ci == expectedTimeouts,
       "timeouts are [" ++ ", ".intercalate ((timeouts ci).map fun (j, m) => s!"{j} {m}") ++ "]"),
@@ -433,6 +434,8 @@ def backRules (ciText : String) (ci : Doc) (lanes : String) : List (Bool × Stri
     (runsAfter ci "lane" (.text "build") CiPins.laneCondition,
       "lane must need build, carry no event rule of its own, and run only when build selected a lane"),
     (stepWith ci "build" "fetch-depth" "2", "build lost the two commits that select diffs"),
+    (nodeAt ci [.key "jobs", .key "mutants-warn", .key "needs"] (.text "build"),
+      "the mutants warning must need only build, so that no check waits on it"),
     (nodeAt ci [.key "jobs", .key "scorecard-comment", .key "needs"] (.seq [.text "build", .text "prove"]),
       "the scorecard comment does not read build's selection"),
     ((textAt? ci [.key "jobs", .key "scorecard-comment", .key "if"]).any
