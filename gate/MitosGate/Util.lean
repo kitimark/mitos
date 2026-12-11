@@ -490,6 +490,14 @@ theorem unescape_ciLine (s : String) : unescape (ciLine s).toList = s.toList := 
 theorem ciLine_injective {s t : String} (h : ciLine s = ciLine t) : s = t :=
   String.toList_injective (by rw [← unescape_ciLine s, ← unescape_ciLine t, h])
 
+/-- GitHub's escaping for the message of a workflow command. -/
+def escapeData (s : String) : String :=
+  String.ofList <| s.toList.flatMap fun
+    | '%' => ['%', '2', '5']
+    | '\r' => ['%', '0', 'D']
+    | '\n' => ['%', '0', 'A']
+    | c => [c]
+
 example : startsCommand "::error::x" ∧ startsCommand " \t\u3000::warning::x" ∧
     startsCommand "x ##[warning]y" ∧ ¬ startsCommand "GATE 1 lint: a::b #[1, 2]" := by
   decide +kernel

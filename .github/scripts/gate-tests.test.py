@@ -364,15 +364,15 @@ class GateTests(unittest.TestCase):
         jobs = workflow_tree.load(CI)["jobs"]
         record_jobs = [
             job_name for job_name, job in jobs.items() for step in job.get("steps", [])
-            if re.search(r"\baccept-plugins\.sh\b", step.get("run", ""))
+            if re.search(r"\bmitos-gate\s+accept\b", step.get("run", ""))
         ]
         self.assertEqual(record_jobs, [])
         source = LANES.read_text()
         body = source[source.index("\naccept() {\n") + len("\naccept() {\n"):]
         body = body[:body.index("\n}\n")].splitlines()
         self.assertEqual(body, [
-            '  step "Lint all committed records" .github/scripts/accept-plugins.sh --lint-only',
-            '  step "Every record is accepted, and the gate writes the committed record" .github/scripts/accept-plugins.sh --record',
+            '  step "Lint all committed records" lake exe mitos-gate accept --all --lint-only',
+            '  step "Every record is accepted, and the gate writes the committed record" lake exe mitos-gate accept --all --record',
         ])
         lane = jobs["lane"]
         self.assertEqual(lane["strategy"]["matrix"]["lane"], "${{ fromJSON(needs.build.outputs.lanes) }}")

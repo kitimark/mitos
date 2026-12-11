@@ -16,8 +16,10 @@ the variable, passes `--try-cache` or writes `GITHUB_ENV`. This replaces `gate/l
 
 Lean core has no regular expressions. Each pattern of the old script is a function on characters
 below, written as the same search over the same alternatives, and `Suite.WorkflowNoCache` pins the
-verdicts that the Python patterns gave. The text of a workflow step comes from the YAML reader, which
-admits only LF and printable ASCII, so `\s` and `\w` agree there. The script `ci-lane.sh` is raw text.
+verdicts that the Python patterns gave. One alternative has moved since: `acceptCall` names
+`mitos-gate accept --all`, which replaced `accept-plugins.sh` with the same modes. The text of a
+workflow step comes from the YAML reader, which admits only LF and printable ASCII, so `\s` and
+`\w` agree there. The script `ci-lane.sh` is raw text.
 `pySpace` is `\s` for it, and `word` treats only ASCII letters, digits and `_` as word characters, so
 a non-ASCII letter beside `LAKE_NO_CACHE`, `GITHUB_ENV` or `--try-cache` makes this check report where
 Python's `\b` would not. That deviation only adds reports.
@@ -67,9 +69,11 @@ def lakeCall (prev : Option Char) (cs : List Char) : Bool :=
   (prev.all fun p => !pathChar p) && isPrefix "lake".toList cs &&
     (cs.drop 4).head?.all pySpace
 
-/-- `accept-plugins\.sh\s+--(?:record|no-record|lint-only)` -/
+/-- `mitos-gate\s+accept\s+--all\s+--(?:record|no-record|lint-only)`: each of these runs
+`lake exe mitos-gate accept` once a record, so the step runs Lake even with no `lake` in its text. -/
 def acceptCall (cs : List Char) : Bool :=
-  ((lit "accept-plugins.sh" cs).bind spaces1 |>.bind (lit "--")).any fun r =>
+  ((lit "mitos-gate" cs).bind spaces1 |>.bind (lit "accept") |>.bind spaces1 |>.bind (lit "--all")
+    |>.bind spaces1 |>.bind (lit "--")).any fun r =>
     isPrefix "record".toList r || isPrefix "no-record".toList r || isPrefix "lint-only".toList r
 
 /-- `gate-tests\.py\s+run` -/
@@ -204,7 +208,8 @@ example : isLakeStep "lake build" = true := by decide +kernel
 example : isLakeStep "lake" = true := by decide +kernel
 example : isLakeStep "./.lake/lake build" = false := by decide +kernel
 example : isLakeStep "snake build" = false := by decide +kernel
-example : isLakeStep ".github/scripts/accept-plugins.sh --list" = false := by decide +kernel
+example : isLakeStep ".lake/build/bin/mitos-gate accept --all --list" = false := by decide +kernel
+example : isLakeStep ".lake/build/bin/mitos-gate accept --all --no-record" = true := by decide +kernel
 example : isLakeStep "mitos-gate cheats aggregate --merged m" = false := by decide +kernel
 example : isLakeStep "mitos-gate cheats aggregated" = true := by decide +kernel
 example : unsets "unset -f -v LAKE_NO_CACHE" = true := by decide +kernel

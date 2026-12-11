@@ -233,9 +233,9 @@ def run (ctx : Context) : CheckM Unit := do
     caseOf root tmp "github-env-non-lake-job"
       (live.edit "ci.yml" fun s => replaceOnce s cancel
         ("      - name: Non-Lake GITHUB_ENV\n        run: echo 'OTHER_VAR=0' >> \"$GITHUB_ENV\"\n" ++ cancel)) .ok
-    for (name, command) in [("accept-record", ".github/scripts/accept-plugins.sh --record ToyRequire"),
-        ("accept-no-record", ".github/scripts/accept-plugins.sh --no-record"),
-        ("accept-lint-only", ".github/scripts/accept-plugins.sh --lint-only"),
+    for (name, command) in [("accept-record", ".lake/build/bin/mitos-gate accept --all --record ToyRequire"),
+        ("accept-no-record", ".lake/build/bin/mitos-gate accept --all --no-record"),
+        ("accept-lint-only", ".lake/build/bin/mitos-gate accept --all --lint-only"),
         ("run-boundary", ".github/scripts/run-boundary.sh"),
         ("test-boundary", ".github/scripts/run-boundary.test.sh"),
         ("test-run", "lake --dir run test -- --record-dir out"),
@@ -274,7 +274,7 @@ def run (ctx : Context) : CheckM Unit := do
         (.lines ["extra.yml/b/steps[0]: LAKE_NO_CACHE is None, want '1'"])
     for (name, command) in [("step-lake-tree", "echo lake-tree"), ("step-lake-in-path", "./.lake/lake build"),
         ("step-lakefile", "cat lakefile.toml"), ("step-snake", "snake build"),
-        ("step-accept-list", ".github/scripts/accept-plugins.sh --list"),
+        ("step-accept-list", ".lake/build/bin/mitos-gate accept --all --list"),
         ("step-cheats-aggregate", "mitos-gate cheats aggregate --merged merged")] do
       mutate root tmp live name "extra.yml" (pure' fun _ => extraJob command) .ok
     mutate root tmp live "github-env-prefix" "ci.yml"

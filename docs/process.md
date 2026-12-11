@@ -138,7 +138,7 @@ cache is never merge evidence. Confirm cache-sensitive results (trust, cheats, s
 | `lake --dir run test` | the Lean suites that `run/RunTest.lean` lists | any change under `run/` |
 | `cd core && lake check` | the core has no `sorry` and uses only `propext`, `Quot.sound` and `Classical.choice` | any change under `core/` |
 | `cd core && lake comparator --paranoid` | the implementation proves exactly the Challenge, on every kernel | any change under `core/` |
-| `.github/scripts/accept-plugins.sh --lint-only`, then `--record` | gates 0–6 with `--paranoid` on every plugin in `examples/acme/Plugins/`, and each `examples/acme/accepted/*.json` is what the gate writes | a change to the gate, a plugin, a model or `core/` |
+| `lake exe mitos-gate accept --all --lint-only`, then `--record` | gates 0–6 with `--paranoid` on every plugin in `examples/acme/Plugins/`, and each `examples/acme/accepted/*.json` is what the gate writes | a change to the gate, a plugin, a model or `core/` |
 | `lake exe mitos-gate cheats [<case>…]` | every cheat case ends as its `expect` says (The cheat corpus) | a change under `gate/` or `eval/cheats/` |
 | `lake exe mitos-gate runlog --head ops/runs` | the run-log records (`ops/runs/README.md`) | a new run record |
 | `lake --dir eval/score exe mitos-score <fixture-dir>`, for each directory in `eval/fixtures/` | precision and recall per edge type against the hand labels; the numbers never fail | a change to the resolver, a plugin, a fixture or the scorer |

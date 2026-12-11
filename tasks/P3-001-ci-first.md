@@ -3,9 +3,9 @@
 phase: 3
 goal: CI accepts each record of examples/acme/accepted in its own job outside checks, with no workflow line per plugin, and builds and tests the new run/ project, which is red when run/ requires examples/acme or reads it while it builds.
 statement: none (tooling task)
-touches: .github/workflows/ci.yml (jobs plugins, accept and run-project; the accept step leaves checks-eval, prove requires both new results), .github/actions/setup/action.yml (four split-cache hash lists and boolean cache and save input validation), .github/scripts/accept-plugins.sh and accept-plugins.test.sh, .github/scripts/bump-lean.sh and bump-lean.test.sh, .github/scripts/run-boundary.sh and run-boundary.test.sh (new), gate/MitosGate/Workflow/CacheKey.lean (the key and restore rules for the four central cache blocks), gate/MitosGate/Workflow/CiShape.lean (the job pins), .github/scripts/gate-tests.test.py (prove's needs and last step), gate/MitosGate/Workflow/NoCache.lean (`expectedJobs`), run/lakefile.toml, run/lean-toolchain, run/lake-manifest.json, run/Main.lean, run/test.sh, tasks/P3-001-ci-first.md, ops/runs/<UTC date>/P3-001-builder-<attempt>.json
+touches: .github/workflows/ci.yml (jobs plugins, accept and run-project; the accept step leaves checks-eval, prove requires both new results), .github/actions/setup/action.yml (four split-cache hash lists and boolean cache and save input validation), gate/MitosGate/AcceptAll.lean and gate-test/MitosGateTest/Suite/AcceptAll.lean (they replaced .github/scripts/accept-plugins.sh and accept-plugins.test.sh, #1017), .github/scripts/bump-lean.sh and bump-lean.test.sh, .github/scripts/run-boundary.sh and run-boundary.test.sh (new), gate/MitosGate/Workflow/CacheKey.lean (the key and restore rules for the four central cache blocks), gate/MitosGate/Workflow/CiShape.lean (the job pins), .github/scripts/gate-tests.test.py (prove's needs and last step), gate/MitosGate/Workflow/NoCache.lean (`expectedJobs`), run/lakefile.toml, run/lean-toolchain, run/lake-manifest.json, run/Main.lean, run/test.sh, tasks/P3-001-ci-first.md, ops/runs/<UTC date>/P3-001-builder-<attempt>.json
 must_not_touch: statements.lock, models.lock, eval/cheats/, examples/, eval/, core/, .github/workflows/nightly.yml, docs/process.md, plan/, the rest of gate/
-checks: build, imports, lock, accept-toy (.github/scripts/accept-plugins.sh --record), cheats (no case changes); the script tests accept-plugins, bump-lean, gate-tests.test.py, run-boundary; `lake test -- --suite WorkflowCacheKey`, `lake test -- --suite WorkflowCiShape`, `lake test -- --suite WorkflowPins`, gate/workflow-diff.sh, `lake test -- --suite WorkflowNoCache`, .github/scripts/land-retirement.test.sh; .github/scripts/run-boundary.sh; lake --dir run build && run/test.sh; shellcheck on each new or changed shell script; run-log check; the PR's own CI run
+checks: build, imports, lock, accept-toy (`lake exe mitos-gate accept --all --record`), cheats (no case changes); the script tests bump-lean, gate-tests.test.py, run-boundary; `lake test -- --suite AcceptAll`, `lake test -- --suite WorkflowCacheKey`, `lake test -- --suite WorkflowCiShape`, `lake test -- --suite WorkflowPins`, gate/workflow-diff.sh, `lake test -- --suite WorkflowNoCache`, .github/scripts/land-retirement.test.sh; .github/scripts/run-boundary.sh; lake --dir run build && run/test.sh; shellcheck on each new or changed shell script; run-log check; the PR's own CI run
 budget: 6 iterations · 5h wall · no prior token number (P2-012 is the nearest row)
 escalation: hint → automation → stronger model → pair → split → revisit statement
 
@@ -221,11 +221,11 @@ owner_decisions:
   It fails unless the committed record is byte for byte what the gate wrote, and the gate left no
   other file. `prove`, and so `gate`, is red unless every leg passed. The PR touches no
   `.github/` file.
-- `accept-plugins.sh --list` prints the record names as one compact JSON array, one name per
-  record, sorted in the C locale, such as `["GoMod","ToyRequire"]`. `--lint-only` runs gates 0 and 1
-  for every record and takes no plugin argument. `--record [<P>]` and
-  `--no-record [<P>]` run every record, or one. Every mode first checks the records and
-  `Plugins/` against each other before invoking the gate. Exit 0 means the selected operation
+- `mitos-gate accept --all --list` prints the record names as one compact JSON array, one name per
+  record, sorted in byte order (the C locale), such as `["GoMod","ToyRequire"]`, and runs nothing.
+  `--lint-only` runs gates 0 and 1 for every record and takes no plugin argument. `--record [<P>]`
+  and `--no-record [<P>]` run every record, or the one named (`AcceptAll.parseArgs`). Every mode
+  first checks the records and `Plugins/` against each other before invoking the gate. Exit 0 means the selected operation
   succeeded. Record mode requires full acceptance. Lint mode ends after gate 1 and writes no
   records. Exit 1 means a failed check and exit 2 means a usage error.
 - The error lines name the rule. Examples: "`Plugins/` holds [..] and `accepted/` holds records
@@ -1333,8 +1333,8 @@ Out of scope:
 
 | Check | Command | Job |
 |---|---|---|
-| The records name their plugin and `Models.<P>.model`, and match `Plugins/` | `accept-plugins.sh --list` | `plugins` |
-| One record is accepted with `--paranoid`, and its record is what the gate writes | `accept-plugins.sh --record "$PLUGIN"` | `accept (P)` |
+| The records name their plugin and `Models.<P>.model`, and match `Plugins/` | `mitos-gate accept --all --list` | `plugins` |
+| One record is accepted with `--paranoid`, and its record is what the gate writes | `mitos-gate accept --all --record` | `accept` lane |
 | `run/` depends on core only, holds only regular files and directories and no tracked file under `run/.lake`, keeps the root toolchain, fits the lakefile schema, and builds with `examples/` moved aside without changing its manifest or making a new `examples/` | `run-boundary.sh` | `run-project` |
 | The boundary refuses each way out, and each control holds | `run-boundary.test.sh` | `run-project` |
 | `run/` builds and its test passes | `run/test.sh` | `run-project` |

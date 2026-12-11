@@ -4,6 +4,7 @@ public import MitosGate.Lint
 public import MitosGate.ImportsCli
 public import MitosGate.Lock
 public import MitosGate.Accept
+public import MitosGate.AcceptAll
 public import MitosGate.BuiltScan
 public import MitosGate.RunLog
 public import MitosGate.ContentId
@@ -46,6 +47,15 @@ def usage : String := s!"usage:
                                                  write or check <dir>/models.lock, for all files under Models/
   mitos-gate accept --workspace <dir> --plugin <Name> --model <Module.const>
                     [--plugin-file <f>] [--paranoid] [--record] [--keep] [--skip-lint] [--lint-only]
+  mitos-gate accept --all --list | --lint-only | --record [<Name>] | --no-record [<Name>]
+                                                 from the repository root: each record
+                                                 examples/acme/accepted/<P>.json is one JSON object
+                                                 naming plugin <P> and model Models.<P>.model, and
+                                                 examples/acme/Plugins/ holds the files <P>.lean of
+                                                 the same names; then lake exe mitos-gate accept
+                                                 --paranoid on each, or on <Name>, with --lint-only,
+                                                 with --record and a check that git sees no change in
+                                                 accepted/, or with neither; --list prints the names
   mitos-gate built-scan <module>                 gate 2's built check reader: import <module> from
                                                  LEAN_PATH and print what its build holds as one
                                                  JSON line (the gate runs it in a sandbox)
@@ -191,7 +201,7 @@ def lockModels (workspace : System.FilePath) (check : Bool) : IO UInt32 := do
       "it does not match the files under Models/"
   catch e =>
     let msg := s!"lock-models stopped on an I/O error: {e}"
-    IO.println s!"::error::{RunLog.escapeData (oneLine msg)}"
+    IO.println s!"::error::{escapeData (oneLine msg)}"
     return 1
 
 def cli (args : List String) : IO UInt32 := do
@@ -224,6 +234,7 @@ def cli (args : List String) : IO UInt32 := do
   | ["lock", "--check"] => lockStatements true
   | ["lock-models", "--workspace", ws] => lockModels ws false
   | ["lock-models", "--workspace", ws, "--check"] => lockModels ws true
+  | "accept" :: "--all" :: rest => AcceptAll.cli rest usage
   | "accept" :: rest =>
     match parseAccept rest { workspace := "", plugin := "", model := "" } with
     | .error e => IO.eprintln (ciLine e); IO.eprintln usage; return 2

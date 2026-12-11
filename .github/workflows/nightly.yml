@@ -50,14 +50,14 @@ jobs:
 
       - name: Judged files pass gate 1 before any build
         id: judged
-        run: .github/scripts/accept-plugins.sh --lint-only
+        run: lake exe mitos-gate accept --all --lint-only
       - name: Example workspace builds
         if: ${{ success() && steps.judged.outcome == 'success' }}
         run: cd examples/acme && lake build
       - name: Every plugin in examples/acme/Plugins is accepted, and its committed record is the one the gate writes
         id: accept
         if: ${{ success() && steps.judged.outcome == 'success' }}
-        run: .github/scripts/accept-plugins.sh --record
+        run: lake exe mitos-gate accept --all --record
       - if: ${{ !cancelled() && (success() || steps.accept.outcome == 'failure' || steps.judged.outcome == 'failure') }}
         run: lake exe mitos-gate cheats --jobs 4
 
@@ -163,7 +163,7 @@ jobs:
 
       - name: Judged files pass gate 1 before any build
         id: judged
-        run: .github/scripts/accept-plugins.sh --lint-only
+        run: lake exe mitos-gate accept --all --lint-only
 
       - name: Build eval/diff and run its selftest
         if: ${{ success() && steps.judged.outcome == 'success' }}
@@ -297,7 +297,7 @@ jobs:
           lake build
           (cd core && lake check)
           (cd core && lake comparator)
-          .github/scripts/accept-plugins.sh --no-record
+          lake exe mitos-gate accept --all --no-record
           lake exe mitos-gate cheats --jobs 4
           lake --dir eval/mutants build
           lake --dir eval/mutants exe mitos-mutants

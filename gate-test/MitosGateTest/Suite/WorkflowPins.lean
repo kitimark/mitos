@@ -442,7 +442,7 @@ def otherCases (root tmp : FilePath) : CheckM Unit := do
   for (name, old, replacement) in canaryMutations do
     m ("nightly.canary-" ++ name) "nightly.yml" (change · old replacement) (refused "nightly.canary")
   k "safe-nightly.canary-later-line" "nightly.yml"
-    (change · (canary ++ "          .github/scripts/accept-plugins.sh --no-record\n") (canary ++ "          true\n"))
+    (change · (canary ++ "          lake exe mitos-gate accept --all --no-record\n") (canary ++ "          true\n"))
   m "owner-ping-drift" "owner-ping.yml"
     (change · "name: Comment with the first line of the latest catch-up" "name: different" 1)
     (refused "owner-ping.steps")
