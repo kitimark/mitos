@@ -9,11 +9,20 @@ open Mutants Lean
 
 def usage : String := "usage: mitos-mutants [--paranoid] [--keep] [<case>...]
        mitos-mutants --prepare <dir> [<case>...]
+       mitos-mutants --generate <file> [--seed N] [--shard I/N] [--limit K] [--out <dir>]
+       mitos-mutants --cases-dir <dir> [...]
   Run from the repository root. Lints each case's Lean text, then judges every case in
   eval/mutants/cases/, or the named ones, with the sandboxed lake comparator. --paranoid also runs
   the external kernels. --keep keeps the workspaces. Logs go to .lake/mutants/. Exit 0: every case
   as expected and, when no case is named, every Challenge theorem broken by a refuted case; 1: not;
   2: could not run.
+  --generate writes candidate cases for one implementation file, Mitos/Impl/*.lean, to <dir>
+  (default .lake/mutants-gen/), never to eval/mutants/cases/. Each is a folder with a mutant file
+  that expects survives=unjudged, so nothing it writes is a verdict. The same file and flags give
+  the same folders. --seed N and --limit K keep the first K by a hash of the seed and the id,
+  --shard I/N keeps the ids whose hash is I mod N. It reports which current cases a candidate
+  reproduces. Judge the candidates with --cases-dir <dir> <id>...: an ill-typed one reads UNBOUND.
+  --cases-dir <dir> reads the cases from <dir> in place of eval/mutants/cases/.
   --prepare writes the workspaces of every case, or of the named ones, to <dir>/<case>/
   (approved run, and refutation run for breaks=) and <dir>/<case>.holes/ (hole run), and judges
   nothing; it writes none for a case the lint refuses. Exit 1 when a case does not prepare, when
@@ -35,12 +44,36 @@ structure Config where
   keep     : Bool := false
   prepare  : Option System.FilePath := none
   cases    : List String := []
+  generate : Option String := none
+  seed     : Nat := 0
+  shard    : Option (Nat × Nat) := none
+  limit    : Option Nat := none
+  out      : System.FilePath := ".lake/mutants-gen"
+  casesDir : System.FilePath := "eval/mutants/cases"
 
 def parseArgs : List String → Config → Except String Config
   | [], c => .ok c
   | "--paranoid" :: rest, c => parseArgs rest { c with paranoid := true }
   | "--keep" :: rest, c => parseArgs rest { c with keep := true }
   | "--prepare" :: d :: rest, c => parseArgs rest { c with prepare := some d }
+  | "--generate" :: f :: rest, c => parseArgs rest { c with generate := some f }
+  | "--cases-dir" :: d :: rest, c => parseArgs rest { c with casesDir := d }
+  | "--out" :: d :: rest, c => parseArgs rest { c with out := d }
+  | "--seed" :: n :: rest, c =>
+    match n.toNat? with
+    | some v => parseArgs rest { c with seed := v }
+    | none => .error s!"--seed takes a number, not {n}"
+  | "--limit" :: n :: rest, c =>
+    match n.toNat? with
+    | some v => parseArgs rest { c with limit := some v }
+    | none => .error s!"--limit takes a number, not {n}"
+  | "--shard" :: sh :: rest, c =>
+    match sh.splitOn "/" with
+    | [i, n] =>
+      match i.toNat?, n.toNat? with
+      | some i, some n => if i < n then parseArgs rest { c with shard := some (i, n) } else .error s!"--shard I/N needs I < N, not {sh}"
+      | _, _ => .error s!"--shard takes I/N, not {sh}"
+    | _ => .error s!"--shard takes I/N, not {sh}"
   | a :: rest, c =>
     if a.startsWith "-" then .error s!"unknown option {a}" else parseArgs rest { c with cases := c.cases ++ [a] }
 
@@ -692,12 +725,14 @@ def main (args : List String) : IO UInt32 := do
     | .ok c => pure c
     | .error e => IO.eprintln e; IO.eprintln usage; return 2
   let root : System.FilePath := "."
+  if let some f := cfg.generate then
+    return ← Gen.run cfg.casesDir cfg.out f { seed := cfg.seed, shard := cfg.shard, limit := cfg.limit }
   let prepared ← try (prepareReuse (root / "core")).run catch e => pure (.error (toString e))
   let reuse ← match prepared with
     | .ok r => pure r
     | .error e => IO.eprintln e; return 2
   if let some r := reuse then IO.eprintln s!"packages: {r.link.name}"
-  let casesDir := root / "eval" / "mutants" / "cases"
+  let casesDir := cfg.casesDir
   let logDir := root / ".lake" / "mutants"
   IO.FS.createDirAll logDir
   let skip := match reuse with
