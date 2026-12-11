@@ -66,14 +66,76 @@ theorem factsOf_unclaimed_yaml :
     factsOf { repo := "deploy", path := "mail.yaml", text := "require x\nprovide y\n" } = [] := by
   decide
 
-def ingest (files : List SourceFile) : Except String (List Located) := do
-  let mut out : Array Located := #[]
-  for f in files do
-    for (fact, origin) in factsOf f do
-      unless fact.span.text f.text.toList == some fact.ident.key.toList do
-        throw s!"{f.repo}/{f.path}: fact {repr fact.ident.key} is not anchored at {repr fact.span}"
-      out := out.push { id := out.size, repo := f.repo, rev := "fixture", path := f.path, fact, origin }
-  return out.toList
+/-- Each fact that `read` gives, with its file, in file order. -/
+def claims (files : List SourceFile) (read : SourceFile → List (Fact × Assumption) := factsOf) :
+    List (SourceFile × Fact × Assumption) :=
+  files.flatMap fun f => (read f).map fun (fact, origin) => (f, fact, origin)
+
+def toReading : SourceFile × Fact × Assumption → Run.Reading
+  | (f, fact, origin) =>
+    { repo := f.repo, rev := "fixture", path := f.path, text := f.text, origin,
+      mark := { kind := fact.kind, identKind := fact.ident.kind, span := fact.span,
+                scope := fact.scope } }
+
+def anchoredAt : SourceFile × Fact × Assumption → Bool
+  | (f, fact, _) => fact.span.text f.text.toList == some fact.ident.key.toList
+
+/-- The fact with id `i`, as the scorer numbered facts before it read them as readings. -/
+def located : (SourceFile × Fact × Assumption) × Nat → Located
+  | ((f, fact, origin), i) =>
+    { id := i, repo := f.repo, rev := "fixture", path := f.path, fact, origin }
+
+/-- Stops at the first fact whose key is not its span's text, and otherwise gives the facts read
+back from their readings by `Mitos.Run`, numbered in order. -/
+def ingest (files : List SourceFile) (read : SourceFile → List (Fact × Assumption) := factsOf) :
+    Except String (List Located) :=
+  match (claims files read).find? (!anchoredAt ·) with
+  | some (f, fact, _) =>
+    .error s!"{f.repo}/{f.path}: fact {repr fact.ident.key} is not anchored at {repr fact.span}"
+  | none => .ok (Run.admit ((claims files read).map toReading))
+
+theorem admit_anchored {cs : List (SourceFile × Fact × Assumption)}
+    (h : ∀ c ∈ cs, anchoredAt c = true) :
+    Run.admit (cs.map toReading) = cs.zipIdx.map located := by
+  unfold Run.admit
+  rw [List.zipIdx_map, List.filterMap_map, ← List.filterMap_eq_map]
+  apply List.filterMap_congr
+  rintro ⟨⟨f, fact, origin⟩, i⟩ hm
+  have ha := h _ (List.fst_mem_of_mem_zipIdx hm)
+  simp only [anchoredAt, beq_iff_eq] at ha
+  simp only [Function.comp, Prod.map, id, toReading, ha, Option.map_some, located,
+    String.ofList_toList]
+
+theorem ingest_eq_ok_iff {files : List SourceFile} {read : SourceFile → List (Fact × Assumption)}
+    {fs : List Located} :
+    ingest files read = .ok fs ↔ (∀ c ∈ claims files read, anchoredAt c = true) ∧
+      fs = Run.admit ((claims files read).map toReading) := by
+  unfold ingest
+  split
+  · next c h =>
+    have hc := List.find?_some h
+    simp only [Bool.not_eq_eq_eq_not, Bool.not_true] at hc
+    simp only [reduceCtorEq, false_iff, not_and]
+    intro hall
+    exact absurd (hall _ (List.mem_of_find?_eq_some h)) (by simp [hc])
+  · next h =>
+    simp only [List.find?_eq_none, Bool.not_eq_eq_eq_not, Bool.not_true, Bool.not_eq_false] at h
+    simp only [Except.ok.injEq]
+    exact ⟨fun e => ⟨h, e.symm⟩, fun ⟨_, e⟩ => e.symm⟩
+
+theorem ingest_eq_ok_located {files : List SourceFile} {read : SourceFile → List (Fact × Assumption)}
+    {fs : List Located} (h : ingest files read = .ok fs) :
+    fs = (claims files read).zipIdx.map located := by
+  obtain ⟨ha, rfl⟩ := ingest_eq_ok_iff.1 h
+  exact admit_anchored ha
+
+private def unanchoredRead (_ : SourceFile) : List (Fact × Assumption) :=
+  [("a", ⟨0, 1⟩), ("x", ⟨1, 1⟩), ("y", ⟨0, 1⟩)].map fun (key, span) =>
+    ({ kind := .provides, ident := ⟨"toy", key⟩, span }, .extractor "Fixture")
+
+#guard match ingest [{ repo := "web", path := "go.mod", text := "ab" }] unanchoredRead with
+  | .error e => e == "web/go.mod: fact \"x\" is not anchored at { start := 1, len := 1 }"
+  | .ok _ => false
 
 def controls : List (Char × List Char) :=
   (List.range 32 ++ [127]).map fun n =>
