@@ -112,7 +112,9 @@ other. The core permits only the axioms in `core/comparator.json`, so a lemma th
 - **Judged plugins and models** may use the libraries under gate 1's bans and closed lists (The
   acceptance gate). A judgment builds with core's pins: the judging directory requires core's
   packages at core's revisions, read-only, so no workspace's Lake files reach it
-  (`gate/MitosGate/Accept.lean`).
+  (`gate/MitosGate/Accept.lean`). The one exception is gate 7's worker build, which binds a
+  throwaway writable copy of each package's `.lake/build/ir` over it and removes the copies after
+  the build (`gate/MitosGate/Corpus.lean`).
 
 ## 3. How to verify
 
@@ -138,7 +140,7 @@ cache is never merge evidence. Confirm cache-sensitive results (trust, cheats, s
 | `lake --dir run test` | the Lean suites that `run/RunTest.lean` lists | any change under `run/` |
 | `cd core && lake check` | the core has no `sorry` and uses only `propext`, `Quot.sound` and `Classical.choice` | any change under `core/` |
 | `cd core && lake comparator --paranoid` | the implementation proves exactly the Challenge, on every kernel | any change under `core/` |
-| `lake exe mitos-gate accept --all --lint-only`, then `--record` | gates 0–6 with `--paranoid` on every plugin in `examples/acme/Plugins/`, and each `examples/acme/accepted/*.json` is what the gate writes | a change to the gate, a plugin, a model or `core/` |
+| `lake exe mitos-gate accept --all --lint-only`, then `--record` | gates 0–7 with `--paranoid` on every plugin in `examples/acme/Plugins/`, and each `examples/acme/accepted/*.json` is what the gate writes | a change to the gate, a plugin, a model or `core/` |
 | `lake exe mitos-gate cheats [<case>…]` | every cheat case ends as its `expect` says (The cheat corpus) | a change under `gate/` or `eval/cheats/` |
 | `lake exe mitos-gate runlog --head ops/runs` | the run-log records (`ops/runs/README.md`) | a new run record |
 | `lake --dir eval/score exe mitos-score <fixture-dir>`, for each directory in `eval/fixtures/` | precision and recall per edge type against the hand labels; the numbers never fail | a change to the resolver, a plugin, a fixture or the scorer |
@@ -200,8 +202,8 @@ plugin's instance cannot change what an obligation means.
 ### The acceptance gate
 
 `lake exe mitos-gate accept --workspace <dir> --plugin <Name> --model <Models.X.model>` runs gates
-0–6 on one plugin and its model, and its last line is the verdict; `--paranoid` adds the
-independent kernels.
+0–7 on one plugin, its model and the model's corpus, and its last line is the verdict; `--paranoid`
+adds the independent kernels.
 
 | Gate | Rejects | Implemented by |
 |---|---|---|
@@ -212,6 +214,7 @@ independent kernels.
 | 4 axioms | any axiom but `propext`, `Quot.sound` and `Classical.choice` | `lake comparator` |
 | 5 kernels | with `--paranoid`, a proof that an independent kernel or the paranoid Lean kernel refuses | `lake comparator --paranoid` |
 | 6 model adequacy | a model whose adequacy module does not prove `Mitos.Model.Adequate`, or a model layout outside the rules below; judged before the plugin is built | `gate/MitosGate/Accept.lean`, `lake comparator` |
+| 7 corpus | in the model's corpus (`Models/<M>/Corpus/`): a malformed table, a file outside its layout, or a pinned case it does not hold; a plugin whose worker does not build from the judged build; a case whose path the model's `reads` refuses; a case on which the plugin's compiled code does not end well within its time; a mark whose span does not read in the case's bytes; a case on which the plugin emits a `binds` fact, which stops the gate because gate 7 compares no `binds` target yet; a case whose set of (fact kind, identity kind, key) differs from `expected.tsv` after the triage lines, or a triage line that is not used. A worker that the sandbox refuses to start, or a case it refuses to run, is no judgment | `mitos-gate accept`, which runs the plugin as `mitos-gate extract` does |
 
 Gate 2's built check catches compiled code that differs from the kernel-checked definitions by
 any route, but not code that ran during the build, so gate 1's closed lists and bans stay the only
@@ -257,9 +260,10 @@ What gate 6 does not show:
 - anything about the model on files that are not golden.
 
 A model whose `Holds` is true exactly on its golden facts, a lookup table, is adequate, and a
-lookup-table extractor that knows only the golden files passes every gate against it. Owner review
-of `Holds` carries that, and later the corpus and differential runs of gate 7 will too. Gate 8 is
-human review. Both come in later phases.
+lookup-table extractor that knows only the golden files passes gates 0 to 6 against it. Gate 7
+rejects the pair on any corpus case that is not a golden file and holds a fact the real tool reports.
+A model written to fit the public corpus still passes gate 7, and the owner's review of `Holds`
+carries that case. Gate 8 is human review: the owner's `spec-approved` on the model and its corpus.
 
 ### The cheat corpus
 

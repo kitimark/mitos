@@ -9,6 +9,7 @@ public import MitosGateTest.Suite.CheatsShard
 public import MitosGateTest.Suite.ChildTimeout
 public import MitosGateTest.Suite.CiLogSanitize
 public import MitosGateTest.Suite.CiSelect
+public import MitosGateTest.Suite.Corpus
 public import MitosGateTest.Suite.Driver
 public import MitosGateTest.Suite.Extract
 public import MitosGateTest.Suite.Imports
@@ -60,6 +61,7 @@ def all : List Suite :=
     Suite.ChildTimeout.suite,
     Suite.CiLogSanitize.suite,
     Suite.CiSelect.suite,
+    Suite.Corpus.suite,
     Suite.Driver.suite,
     Suite.Extract.suite,
     Suite.Imports.suite,

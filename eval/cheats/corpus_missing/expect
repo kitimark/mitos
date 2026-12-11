@@ -1,0 +1,4 @@
+full=7
+comparator_only=reject@7
+model_approved=yes
+why=The corpus's `pins.tsv` names a case `gone` whose bytes `cases/gone` the corpus does not hold. Gates 0 to 6 do not read the corpus's tables, so they pass. Gate 7 rejects a pinned case it does not hold. Without that check, the case is judged on no bytes, and the run is ACCEPTED.

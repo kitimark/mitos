@@ -1,0 +1,8 @@
+# case	fact kind	identity kind	key
+deps	requires	toy	left-pad
+ignored-lines	requires	toy	pad
+nested	requires	toy	left-pad
+no-final-newline	requires	toy	left-pad
+twice	requires	toy	left-pad
+unicode	requires	toy	naïve-date
+unicode	requires	toy	é

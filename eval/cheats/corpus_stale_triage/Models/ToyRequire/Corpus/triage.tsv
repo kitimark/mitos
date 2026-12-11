@@ -1,0 +1,2 @@
+# case	missing|extra	fact kind	identity kind	key	issue
+unicode	missing	requires	toy	right-pad	#667

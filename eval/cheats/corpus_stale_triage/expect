@@ -1,0 +1,4 @@
+full=7
+comparator_only=reject@7
+model_approved=yes
+why=`triage.tsv` holds a `missing` line for the key `requires toy right-pad` in case `unicode`, the last pinned case, so a check that stops before the last case lets it through. That key is neither in `expected.tsv` nor emitted, so the line explains no difference. The emitted keys equal the expected ones. Gate 7 rejects a triage line that is not used. Without that check, the run is ACCEPTED.
