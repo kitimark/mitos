@@ -1,0 +1,282 @@
+module
+
+public import Lean.Environment
+public import Lean.Util.Path
+public import MitosGate.DecideList
+public import MitosGate.SuitesVerify
+public import MitosGateTest.Suite
+
+@[expose] public section
+
+/-!
+How `lake test` finds its suites, so that adding a suite touches only its own file. A suite is a
+file `gate-test/MitosGateTest/Suite/<Name>.lean` whose module `MitosGateTest.Suite.<Name>` declares
+`MitosGateTest.Suite.<Name>.suite : MitosGateTest.Suite` with `module := this_module%`. No module
+of the driver imports a suite: `lakefile.toml` builds them all (the `MitosGateSuites` library)
+before `lake test` runs the driver, and `find` loads them.
+
+`find` lists the folder, as `mitos-gate suites verify --prefix lean-tests` lists it, imports the
+driver's program (`MitosGateTest.Main`) with every suite module in the driver's own process
+(`Lean.importModules` at the private level, which runs no initializer), and evaluates each `suite`
+with Lean's interpreter. The interpreter runs the suite's own code and calls the compiled code of
+what `mitos-test` links: the gate (`MitosGateTest.Main` imports `MitosGate`) and the test's helpers.
+`Suite.Reachability` fails when a suite reaches any other module. `Suite.Audits` reads that
+environment (`Context.program`) rather than import the closure a second time: Lean keeps every
+import in memory until the process ends. `find` refuses before any suite runs when a file's module
+does not declare its `suite` with that type, or declares one that names another module (`problems`).
+The decision is `select`, a pure function: it gives one suite per suite file, each naming its own
+module (`select_ok`), in the order of their paths, each path once (`select_ok_sorted`,
+`select_ok_nodup`).
+-/
+
+namespace MitosGateTest.Discover
+
+open Lean
+open System (FilePath)
+
+/-- The folder of the suite files, as `suites verify --prefix lean-tests` reads it. -/
+def suiteDir : String := MitosGate.SuitesVerify.leanSuites.dir
+
+/-- The module of the file `<suiteDir>/<Name>.lean` is `suitePrefix.<Name>`. -/
+def suitePrefix : Name := `MitosGateTest.Suite
+
+/-- The driver's program, which `find` imports with the suites. -/
+def program : Name := `MitosGateTest.Main
+
+/-- A file of the folder that is a suite file: not hidden, and a Lean source, as
+`suites verify --prefix lean-tests` takes it. -/
+def isSuiteFile (name : String) : Bool :=
+  !name.startsWith "." && name.endsWith MitosGate.SuitesVerify.leanSuites.suffix
+
+/-- The module of the suite file `name`. -/
+def moduleOf (name : String) : Option Name :=
+  (FilePath.mk name).fileStem.map (.str suitePrefix ·)
+
+/-- `m` put into `ms`, whose paths increase strictly, unless a module with its path is there. -/
+def insertByPath (m : Name) : List Name → List Name
+  | [] => [m]
+  | n :: ns =>
+    if SuiteId.path n < SuiteId.path m then n :: insertByPath m ns
+    else if SuiteId.path m < SuiteId.path n then m :: n :: ns
+    else n :: ns
+
+def sortByPath : List Name → List Name
+  | [] => []
+  | m :: ms => insertByPath m (sortByPath ms)
+
+/-- The modules of the suite files among `names`, a folder's files, in the order of their paths,
+each path once. -/
+def modulesOf (names : List String) : List Name :=
+  sortByPath ((names.filter isSuiteFile).filterMap moduleOf)
+
+/-- The declaration that is the suite of module `m`. -/
+def suiteDecl (m : Name) : Name := m ++ `suite
+
+/-- What `find` read about one suite file's module. -/
+structure Found where
+  module : Name
+  /-- `module` declares `suiteDecl module`, with type `MitosGateTest.Suite`. -/
+  declared : Bool
+  /-- The module that the evaluated suite names; `none` when it is not declared. -/
+  names : Option Name
+  deriving DecidableEq, Repr
+
+/-- One line for each file that yields no suite of its own. The driver runs only when there is
+none. -/
+def problems (found : List Found) : List String :=
+  found.filterMap fun f =>
+    if !f.declared then
+      some s!"{f.module} declares no {suiteDecl f.module} : MitosGateTest.Suite, so lake test cannot run its file"
+    else if f.names != some f.module then
+      some s!"{suiteDecl f.module} names the module {f.names.getD .anonymous}, not its own; write module := this_module%"
+    else none
+
+theorem problems_eq_nil_iff {found : List Found} :
+    problems found = [] ↔ ∀ f ∈ found, f.declared = true ∧ f.names = some f.module := by
+  simp only [problems, List.filterMap_eq_nil_iff]
+  refine forall_congr' fun f => imp_congr_right fun _ => ?_
+  by_cases hd : f.declared <;> by_cases hn : f.names = some f.module <;> simp [hd, hn]
+
+/-- The problem of a folder that holds no suite file. -/
+def noSuiteFile : String := s!"{suiteDir} holds no suite file"
+
+/-- What `find` read about module `m`, given the suite that `m` declares, if any. -/
+def foundOf (read : Name → Option Suite) (m : Name) : Found :=
+  { module := m, declared := (read m).isSome, names := (read m).map (·.module) }
+
+/-- The decision of `find` on a folder that holds the files `names`: the suites of `modulesOf
+names`, in that order, or the problems that stop the driver. `read m` is the suite that module `m`
+declares with the type `MitosGateTest.Suite`, if any. -/
+def select (names : List String) (read : Name → Option Suite) : Except (List String) (List Suite) :=
+  let mods := modulesOf names
+  if mods.isEmpty then .error [noSuiteFile]
+  else if (problems (mods.map (foundOf read))).isEmpty then .ok (mods.filterMap read)
+  else .error (problems (mods.map (foundOf read)))
+
+theorem mem_insertByPath {m x : Name} {ns : List Name} (h : x ∈ insertByPath m ns) :
+    x = m ∨ x ∈ ns := by
+  induction ns with
+  | nil => simpa [insertByPath] using h
+  | cons n ns ih =>
+    unfold insertByPath at h
+    split at h
+    · rcases List.mem_cons.1 h with rfl | h
+      · exact .inr List.mem_cons_self
+      · exact (ih h).imp id (List.mem_cons_of_mem _)
+    · split at h
+      · simpa using h
+      · exact .inr h
+
+theorem insertByPath_pairwise {m : Name} {ns : List Name}
+    (h : ns.Pairwise fun a b => SuiteId.path a < SuiteId.path b) :
+    (insertByPath m ns).Pairwise fun a b => SuiteId.path a < SuiteId.path b := by
+  induction ns with
+  | nil => simp [insertByPath]
+  | cons n ns ih =>
+    rw [List.pairwise_cons] at h
+    unfold insertByPath
+    split
+    · next hnm =>
+      refine List.pairwise_cons.2 ⟨fun x hx => ?_, ih h.2⟩
+      rcases mem_insertByPath hx with rfl | hx
+      · exact hnm
+      · exact h.1 x hx
+    · split
+      · next hmn =>
+        refine List.pairwise_cons.2 ⟨fun x hx => ?_, List.pairwise_cons.2 h⟩
+        rcases List.mem_cons.1 hx with rfl | hx
+        · exact hmn
+        · exact Std.lt_trans hmn (h.1 x hx)
+      · exact List.pairwise_cons.2 h
+
+theorem sortByPath_pairwise (ms : List Name) :
+    (sortByPath ms).Pairwise fun a b => SuiteId.path a < SuiteId.path b := by
+  induction ms with
+  | nil => simp [sortByPath]
+  | cons m ms ih => exact insertByPath_pairwise ih
+
+theorem mem_insertByPath_of_mem {m x : Name} {ns : List Name} (h : x ∈ ns) :
+    x ∈ insertByPath m ns := by
+  induction ns with
+  | nil => simp at h
+  | cons n ns ih =>
+    unfold insertByPath
+    split
+    · rcases List.mem_cons.1 h with rfl | h
+      · exact List.mem_cons_self
+      · exact List.mem_cons_of_mem _ (ih h)
+    · split
+      · exact List.mem_cons_of_mem _ h
+      · exact h
+
+theorem exists_path_insertByPath (m : Name) (ns : List Name) :
+    ∃ y ∈ insertByPath m ns, SuiteId.path y = SuiteId.path m := by
+  induction ns with
+  | nil => exact ⟨m, by simp [insertByPath], rfl⟩
+  | cons n ns ih =>
+    unfold insertByPath
+    split
+    · obtain ⟨y, hy, hp⟩ := ih
+      exact ⟨y, List.mem_cons_of_mem _ hy, hp⟩
+    · split
+      · exact ⟨m, List.mem_cons_self, rfl⟩
+      · next h1 h2 =>
+        exact ⟨n, List.mem_cons_self, Std.le_antisymm (Std.not_lt.1 h2) (Std.not_lt.1 h1)⟩
+
+theorem exists_path_sortByPath {m : Name} {ms : List Name} (h : m ∈ ms) :
+    ∃ y ∈ sortByPath ms, SuiteId.path y = SuiteId.path m := by
+  induction ms with
+  | nil => simp at h
+  | cons n ms ih =>
+    rcases List.mem_cons.1 h with rfl | h
+    · exact exists_path_insertByPath _ _
+    · obtain ⟨y, hy, hp⟩ := ih h
+      exact ⟨y, mem_insertByPath_of_mem hy, hp⟩
+
+/-- Discovery is sorted: the paths of `modulesOf names` increase strictly. -/
+theorem modulesOf_sorted (names : List String) :
+    (modulesOf names).Pairwise fun a b => SuiteId.path a < SuiteId.path b :=
+  sortByPath_pairwise _
+
+theorem modulesOf_nodup (names : List String) : (modulesOf names).Nodup := by
+  unfold List.Nodup
+  exact (modulesOf_sorted names).imp fun {a b} h heq => by subst heq; exact Std.lt_irrefl h
+
+/-- Discovery is complete: every suite file's path is the path of a module of `modulesOf`. -/
+theorem modulesOf_complete {names : List String} {n : String} {m : Name} (hn : n ∈ names)
+    (hs : isSuiteFile n = true) (hm : moduleOf n = some m) :
+    ∃ y ∈ modulesOf names, SuiteId.path y = SuiteId.path m :=
+  exists_path_sortByPath (List.mem_filterMap.2 ⟨n, List.mem_filter.2 ⟨hn, hs⟩, hm⟩)
+
+theorem filterMap_module {read : Name → Option Suite} {mods : List Name}
+    (h : ∀ m ∈ mods, (read m).map (·.module) = some m) :
+    (mods.filterMap read).map (·.module) = mods := by
+  induction mods with
+  | nil => rfl
+  | cons m ms ih =>
+    obtain ⟨s, hs, hm⟩ := Option.map_eq_some_iff.1 (h m List.mem_cons_self)
+    rw [List.filterMap_cons, hs]
+    simp only [List.map_cons, hm, ih fun x hx => h x (List.mem_cons_of_mem _ hx)]
+
+/-- The driver runs one suite for each module of `modulesOf names`, in that order, and each names
+its own module. -/
+theorem select_ok {names : List String} {read : Name → Option Suite} {ss : List Suite}
+    (h : select names read = .ok ss) : ss.map (·.module) = modulesOf names := by
+  simp only [select] at h
+  split at h
+  · cases h
+  · split at h
+    · next hp =>
+      cases h
+      refine filterMap_module fun m hm => ?_
+      have := (problems_eq_nil_iff.1 (List.isEmpty_iff.1 hp)) (foundOf read m)
+        (List.mem_map_of_mem hm)
+      exact this.2
+    · cases h
+
+/-- What replaced `Registry.all_modules_nodup`: no two suites the driver runs name one module, so
+`record.tsv` has one row per suite file. -/
+theorem select_ok_nodup {names : List String} {read : Name → Option Suite} {ss : List Suite}
+    (h : select names read = .ok ss) : (ss.map (·.module)).Nodup :=
+  select_ok h ▸ modulesOf_nodup names
+
+theorem select_ok_sorted {names : List String} {read : Name → Option Suite} {ss : List Suite}
+    (h : select names read = .ok ss) : ss.Pairwise fun a b => a.path < b.path := by
+  have := modulesOf_sorted names
+  rw [← select_ok h, List.pairwise_map] at this
+  exact this
+
+/-- What `find` reads in `env` about module `m`: whether `m` declares its suite with the type
+`MitosGateTest.Suite`. -/
+def declaresSuite (env : Environment) (m : Name) : Bool :=
+  match env.find? (suiteDecl m), env.getModuleIdxFor? (suiteDecl m) with
+  | some info, some idx =>
+    info.type == .const ``MitosGateTest.Suite [] && env.header.moduleNames[idx.toNat]? == some m
+  | _, _ => false
+
+/-- What `find` loaded: the environment of `program` with every suite module, imported at the
+private level without extensions, and the suites in the order of their files. -/
+structure Loaded where
+  env : Environment
+  suites : List Suite
+
+unsafe def findUnsafe (root : FilePath) : IO (Except (List String) Loaded) := do
+  let names := (← (root / suiteDir).readDir).toList.map (·.fileName)
+  let mods := modulesOf names
+  if mods.isEmpty then return .error [noSuiteFile]
+  initSearchPath (← findSysroot)
+  let env ← importModules ((program :: mods).toArray.map ({ module := · })) {} (trustLevel := 0)
+    (level := .private)
+  let mut loaded := []
+  for m in mods do
+    if declaresSuite env m then
+      loaded := (m, ← IO.ofExcept <| (env.evalConstCheck Suite {} ``MitosGateTest.Suite (suiteDecl m)).run)
+        :: loaded
+  return (select names fun m => loaded.lookup m).map ({ env, suites := · })
+
+/-- The suites of the checkout at `root`, with the environment they were loaded from, or the
+problems that stop the driver. -/
+@[implemented_by findUnsafe]
+opaque find (root : FilePath) : IO (Except (List String) Loaded)
+
+end MitosGateTest.Discover

@@ -9,12 +9,15 @@ public import MitosGateTest.Workspace
 @[expose] public section
 
 /-!
-Every module under `gate/MitosGate/` and `gate-test/MitosGateTest/` is compiled, and every suite
-runs. `lake build` compiles what `gate/Main.lean` imports and `lake test` what
-`gate-test/MitosGateTest/Main.lean` imports, each directly or transitively, so a module neither
-reaches is never compiled, and its `decide` fixtures and `#guard`s are never checked (#243, item 4).
-A suite file that `MitosGateTest.Registry.all` does not list never runs. The modules on disk are
-those Lake's globs name (`Lock.sourceModules`), and the decision is `Lock.unreached`.
+Every module under `gate/MitosGate/` and `gate-test/MitosGateTest/` is compiled, every suite
+runs, and every suite calls compiled code. `lake build` compiles what `gate/Main.lean` imports, and
+`lake test` what `gate-test/MitosGateTest/Main.lean` and the suite files (`MitosGateSuites` in
+`lakefile.toml`) import, each directly or transitively, so a module none of them reaches is never
+compiled, and its `decide` fixtures and `#guard`s are never checked (#243, item 4). A suite file
+that the driver did not load (`MitosGateTest.Discover`) never runs. The driver evaluates the suites
+with Lean's interpreter, which calls compiled code only for what `mitos-test` links, so a module
+that a suite reaches and `MitosGateTest.Main` does not would run interpreted. The modules on disk
+are those Lake's globs name (`Lock.sourceModules`), and the decision is `Lock.unreached`.
 
 The suite also keeps the two layers apart. A Lean check is a suite of `lake test` (Layer 1); a
 `gate/*-test.sh` script, which the `gate-tests` lanes run (Layer 2), tests what lies outside Lean:
@@ -28,8 +31,15 @@ namespace MitosGateTest.Suite.Reachability
 open Lean MitosGate
 open System (FilePath)
 
-/-- The roots that `lake build` and `lake test` compile. -/
+/-- The programs that `lake build` and `lake test` compile. `lake test` also compiles every suite
+file. -/
 def roots : List Name := [`Main, `MitosGateTest.Main]
+
+/-- The module of the suite files' folder. -/
+def suiteDir : Name := `MitosGateTest.Suite
+
+/-- `m` is a suite module, at any depth under `suiteDir`. -/
+def isSuiteModule (m : Name) : Bool := suiteDir.isPrefixOf m && m != suiteDir
 
 /-- The source file of `m` when it is a module of `gate/` (`Main` and `MitosGate.*`) or of
 `gate-test/` (`MitosGateTest.*`). Any other module comes from the toolchain or a package. -/
@@ -38,12 +48,12 @@ def sourceOf (gateDir testDir : FilePath) (m : Name) : Option FilePath :=
   else if m == `Main || m.getRoot == `MitosGate then some (modToFilePath gateDir m "lean")
   else none
 
-/-- The modules of `gate/` and `gate-test/` that `roots` import, directly or transitively, read
-from the source headers as Lake reads them, and the problems on the way: an import of such a module
-with no source file, or a header that does not parse. -/
-def reach (gateDir testDir : FilePath) : IO (NameSet × Array String) := do
+/-- The modules of `gate/` and `gate-test/` among `starts` and what they import, directly or
+transitively, read from the source headers as Lake reads them, and the problems on the way: an
+import of such a module with no source file, or a header that does not parse. -/
+def reach (gateDir testDir : FilePath) (starts : List Name) : IO (NameSet × Array String) := do
   let mut seen : NameSet := {}
-  let mut todo : Array Name := roots.toArray
+  let mut todo : Array Name := starts.toArray
   let mut problems : Array String := #[]
   while !todo.isEmpty do
     let m := todo.back!
@@ -59,48 +69,54 @@ def reach (gateDir testDir : FilePath) : IO (NameSet × Array String) := do
     | .ok imps => todo := todo ++ imps
   return (seen, problems)
 
-/-- Every problem with the trees at `gateDir` and `testDir`, given the registered suites. An empty
-list means that every module there is compiled and every suite file is registered. -/
-def findings (gateDir testDir : FilePath) (registered : List Name) : IO (List String) := do
-  let (seen, problems) ← reach gateDir testDir
+/-- Every problem with the trees at `gateDir` and `testDir`, given the suites the driver loaded. An
+empty list means that every module there is compiled, every suite file is loaded, and
+`MitosGateTest.Main` imports every module that a suite reaches, other than a suite. -/
+def findings (gateDir testDir : FilePath) (discovered : List Name) : IO (List String) := do
+  let suites := (← Lock.sourceModules testDir suiteDir).toList.filter (· != suiteDir)
+  let direct := suites.filter (·.getPrefix == suiteDir)
+  let (seen, problems) ← reach gateDir testDir (roots ++ suites)
   let reached (m : Name) := seen.contains m
   let mut out := problems.toList
   for (dir, lib) in [(gateDir, `MitosGate), (testDir, `MitosGateTest)] do
     for m in Lock.unreached (← Lock.sourceModules dir lib).toList reached do
-      out := out ++ [s!"{modToFilePath dir m "lean"}: no root in {roots} imports {m}, directly or transitively, so neither lake build nor lake test compiles it"]
-  let suiteDir := `MitosGateTest.Suite
-  let suites := (← Lock.sourceModules testDir suiteDir).toList.filter (· != suiteDir)
+      out := out ++ [s!"{modToFilePath dir m "lean"}: neither a root in {roots} nor a suite imports {m}, directly or transitively, so neither lake build nor lake test compiles it"]
   for m in suites do
     unless m.getPrefix == suiteDir do
       out := out ++ [s!"{modToFilePath testDir m "lean"}: a suite module must lie directly in {Lock.moduleDir testDir suiteDir}/, not deeper"]
-  for m in Lock.unreached suites registered.contains do
-    out := out ++ [s!"{modToFilePath testDir m "lean"}: {m} is not in MitosGateTest.Registry.all, so lake test never runs it"]
-  for m in registered do
-    unless suites.contains m do
-      out := out ++ [s!"{m} is in MitosGateTest.Registry.all but {modToFilePath testDir m "lean"} is not a suite file"]
+  for m in Lock.unreached direct discovered.contains do
+    out := out ++ [s!"{modToFilePath testDir m "lean"}: the driver did not load {m}, so lake test never runs it"]
+  for m in discovered do
+    unless direct.contains m do
+      out := out ++ [s!"the driver loaded {m}, but {modToFilePath testDir m "lean"} is not a suite file"]
+  let (linked, _) ← reach gateDir testDir [`MitosGateTest.Main]
+  let (fromSuites, _) ← reach gateDir testDir direct
+  for m in fromSuites.toList do
+    unless isSuiteModule m || linked.contains m do
+      out := out ++ [s!"{(sourceOf gateDir testDir m).getD m.toString}: a suite imports {m}, directly or transitively, and MitosGateTest.Main does not, so mitos-test does not link it and the suite would run it interpreted, not compiled"]
   return out
 
 /-- A small tree that has no finding: `Main` imports one gate module, `MitosGateTest.Main` imports
-one helper and one suite, and that suite is registered. -/
+one helper and the shape of a suite, and the driver loaded the one suite file. -/
 def baseTree : List (String × String) :=
   [ ("gate/Main.lean", "import MitosGate.A\n"),
     ("gate/MitosGate/A.lean", "import Lean\n"),
-    ("gate-test/MitosGateTest/Main.lean", "import MitosGateTest.Helper\nimport MitosGateTest.Suite.X\n"),
+    ("gate-test/MitosGateTest/Main.lean", "import MitosGateTest.Helper\nimport MitosGateTest.Suite\n"),
     ("gate-test/MitosGateTest/Helper.lean", "import MitosGate.A\n"),
     ("gate-test/MitosGateTest/Suite.lean", ""),
     ("gate-test/MitosGateTest/Suite/X.lean", "import MitosGateTest.Suite\n") ]
 
 /-- The findings on `baseTree` changed by `edit` (a file is replaced, or added when new). -/
-def findingsOn (edit : List (String × String)) (registered : List Name) : IO (List String) :=
+def findingsOn (edit : List (String × String)) (discovered : List Name) : IO (List String) :=
   IO.FS.withTempDir fun dir => do
     for (rel, text) in baseTree.filter (fun (r, _) => !edit.any (·.1 == r)) ++ edit do
       Workspace.writeFile dir rel text
-    findings (dir / "gate") (dir / "gate-test") registered
+    findings (dir / "gate") (dir / "gate-test") discovered
 
 /-- A fixture tree must give exactly `count` findings, each naming every part of `parts`. -/
-def expectFindings (name : String) (edit : List (String × String)) (registered : List Name)
+def expectFindings (name : String) (edit : List (String × String)) (discovered : List Name)
     (count : Nat) (parts : List String) : CheckM Unit := do
-  let fs ← findingsOn edit registered
+  let fs ← findingsOn edit discovered
   let named := fs.filter fun f => parts.all fun p => (f.splitOn p).length > 1
   expect name (fs.length == count && named.length == count) s!"findings: {fs}"
 
@@ -237,8 +253,8 @@ def expectHygiene (name : String) (files : List (String × String)) (count : Nat
   expect name (fs.length == count && named.length == count) s!"findings: {fs}"
 
 def run (ctx : Context) : CheckM Unit := do
-  let fs ← findings (ctx.root / "gate") (ctx.root / "gate-test") ctx.registered
-  expect "every module of gate/MitosGate and gate-test is compiled, and every suite is registered"
+  let fs ← findings (ctx.root / "gate") (ctx.root / "gate-test") ctx.discovered
+  expect "every module of gate/MitosGate and gate-test is compiled, every suite file is loaded, and every module a suite reaches is linked"
     fs.isEmpty (String.intercalate "; " fs)
   let hs ← hygieneFindings (ctx.root / "gate")
   expect "no gate/*-test.sh runs a Lean probe or builds a MitosGate module" hs.isEmpty
@@ -279,26 +295,35 @@ def run (ctx : Context) : CheckM Unit := do
   expectFindings "a nested gate module that nothing imports is reported"
     [("gate/MitosGate/Deep/Fixtures.lean", "")] x 1 ["MitosGate.Deep.Fixtures"]
   expectFindings "a gate module imported only by a module nothing imports is reported"
-    [("gate/MitosGate/B.lean", "import MitosGate.C\n"), ("gate/MitosGate/C.lean", "")] x 2 ["no root"]
+    [("gate/MitosGate/B.lean", "import MitosGate.C\n"), ("gate/MitosGate/C.lean", "")] x 2
+    ["neither a root"]
   expectFindings "a gate module that only the test driver imports counts as compiled"
     [("gate/MitosGate/B.lean", ""),
       ("gate-test/MitosGateTest/Helper.lean", "import MitosGate.A\nimport MitosGate.B\n")] x 0 []
   expectFindings "a test helper that nothing imports is reported"
     [("gate-test/MitosGateTest/Orphan.lean", "")] x 1 ["MitosGateTest.Orphan"]
-  expectFindings "a suite file that is neither imported nor registered is reported twice"
-    [("gate-test/MitosGateTest/Suite/Y.lean", "")] x 2 ["MitosGateTest.Suite.Y"]
-  expectFindings "an imported suite file that is not registered is reported"
-    [("gate-test/MitosGateTest/Suite/Y.lean", ""),
-      ("gate-test/MitosGateTest/Main.lean",
-        "import MitosGateTest.Helper\nimport MitosGateTest.Suite.X\nimport MitosGateTest.Suite.Y\n")]
-    x 1 ["MitosGateTest.Suite.Y", "Registry.all"]
-  expectFindings "a registered suite with no file is reported"
+  expectFindings "a suite file that the driver did not load is reported"
+    [("gate-test/MitosGateTest/Suite/Y.lean", "import MitosGateTest.Suite\n")] x 1
+    ["MitosGateTest.Suite.Y", "did not load"]
+  expectFindings "a suite file that the driver loaded is compiled, though no program imports it"
+    [("gate-test/MitosGateTest/Suite/Y.lean", "import MitosGateTest.Suite\n")]
+    [`MitosGateTest.Suite.X, `MitosGateTest.Suite.Y] 0 []
+  expectFindings "a loaded suite with no file is reported"
     [] [`MitosGateTest.Suite.X, `MitosGateTest.Suite.Z] 1 ["MitosGateTest.Suite.Z", "not a suite file"]
-  expectFindings "a nested suite module is reported even when registered"
-    [("gate-test/MitosGateTest/Suite/Sub/W.lean", ""),
-      ("gate-test/MitosGateTest/Main.lean",
-        "import MitosGateTest.Helper\nimport MitosGateTest.Suite.X\nimport MitosGateTest.Suite.Sub.W\n")]
-    [`MitosGateTest.Suite.X, `MitosGateTest.Suite.Sub.W] 1 ["Suite/Sub/W.lean", "directly in"]
+  expectFindings "a nested suite module is reported, and is not a suite file"
+    [("gate-test/MitosGateTest/Suite/Sub/W.lean", "")] x 1 ["Suite/Sub/W.lean", "directly in"]
+  expectFindings "a gate module that only a suite imports is reported: it would run interpreted"
+    [("gate/MitosGate/B.lean", ""),
+      ("gate-test/MitosGateTest/Suite/X.lean", "import MitosGateTest.Suite\nimport MitosGate.B\n")] x 1
+    ["gate/MitosGate/B.lean", "MitosGate.B", "interpreted"]
+  expectFindings "a test helper that only a suite imports is reported: it would run interpreted"
+    [("gate-test/MitosGateTest/Util.lean", "import MitosGate.A\n"),
+      ("gate-test/MitosGateTest/Suite/X.lean", "import MitosGateTest.Suite\nimport MitosGateTest.Util\n")]
+    x 1 ["MitosGateTest.Util", "does not link it"]
+  expectFindings "a suite may import a module that the test driver imports, and another suite"
+    [("gate-test/MitosGateTest/Suite/X.lean", "import MitosGateTest.Suite\nimport MitosGate.A\n"),
+      ("gate-test/MitosGateTest/Suite/Y.lean", "import MitosGateTest.Suite.X\n")]
+    [`MitosGateTest.Suite.X, `MitosGateTest.Suite.Y] 0 []
   expectFindings "an import of a gate module with no file is reported"
     [("gate/Main.lean", "import MitosGate.A\nimport MitosGate.Missing\n")] x 1 ["MitosGate.Missing"]
   expectFindings "a header that does not parse is reported"

@@ -24,12 +24,19 @@ name = "MitosGateTest"
 srcDir = "gate-test"
 globs = ["MitosGateTest.+"]
 
+# Every suite file. No module of `mitos-test` imports a suite: the driver loads the suites when it
+# runs (see `gate-test/MitosGateTest/Discover.lean`), so `lake test` builds them first.
+[[lean_lib]]
+name = "MitosGateSuites"
+srcDir = "gate-test"
+globs = ["MitosGateTest.Suite.+"]
+
 [[lean_exe]]
 name = "mitos-test"
 srcDir = "gate-test"
 root = "MitosGateTest.Main"
 supportInterpreter = true
-needs = ["mitos-gate", "LintLibraries", "LockFixtures"]
+needs = ["mitos-gate", "LintLibraries", "LockFixtures", "MitosGateSuites"]
 
 # The library modules that the lint cases and the cheat cases import (see the file).
 [[lean_lib]]

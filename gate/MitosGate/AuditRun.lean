@@ -7,11 +7,12 @@ meta import Lean.Expr
 
 /-!
 How the gate's audits are found and run. An audit is a definition of the gate one of whose argument
-types, unfolded, names `MitosGate.AuditView.PrivateView`. The suite `Audits` of `lake test` imports
-`Main` and `MitosGateTest.Main` in its own process, without extensions, so no gate code runs
-(`entries`); the audits it finds there must be exactly `table`, and no gate module may hold an
-initializer. Then it runs each audit in a probe, a scratch file with no module header (`probeLines`),
-and passes it only on exit 0 with the marker line alone on standard output (`judge`).
+types, unfolded, names `MitosGate.AuditView.PrivateView`. The suite `Audits` of `lake test` reads
+`Main`, and `MitosGateTest.Main` with the suites its driver loads, imported in its own process
+without extensions, so no gate code runs (`entries`); the audits it finds there must be exactly
+`table`, and no gate module may hold an initializer. Then it runs each audit in a probe, a scratch
+file with no module header (`probeLines`), and passes it only on exit 0 with the marker line alone
+on standard output (`judge`).
 -/
 
 namespace MitosGate.AuditRun

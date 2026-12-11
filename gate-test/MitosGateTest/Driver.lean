@@ -10,9 +10,9 @@ public import MitosGateTest.Workspace
 @[expose] public section
 
 /-!
-The `lake test` driver. `MitosGateTest.Main` runs it on `MitosGateTest.Registry.all`, and
-`Suite.Driver` runs it on suites of its own. It runs the selected suites in the order of their
-source paths, prints each suite's log when the suite ends, and exits 0 only when every check of
+The `lake test` driver. `MitosGateTest.Main` runs it on the suites that `MitosGateTest.Discover`
+loads, and `Suite.Driver` runs it on suites of its own. It runs the selected suites in the order of
+their source paths, prints each suite's log when the suite ends, and exits 0 only when every check of
 every selected suite passed. With `--record-dir DIR` it also writes `DIR/record.tsv`, rendered by
 `SuitesRecord.renderRecord`, and one `NNN.log` per suite, for
 `mitos-gate suites verify --prefix lean-tests` in CI's `prove` job.
@@ -109,11 +109,12 @@ it. -/
 def named (name : String) (s : Suite) : Bool :=
   s.module.toString == name || s.module.getString! == name
 
-/-- What the driver runs on: the repository root, the registry, and the value of
-`GITHUB_RUN_ID`. -/
+/-- What the driver runs on: the repository root, the suites with the environment they were loaded
+from (`Context.program`), and the value of `GITHUB_RUN_ID`. -/
 structure Config where
   root : FilePath
-  registry : List Suite
+  suites : List Suite
+  program : Option Lean.Environment := none
   runId : Option String
 
 def identity (root : FilePath) (runId : Option String) : IO CheckoutIdentity := do
@@ -183,9 +184,9 @@ def run (cfg : Config) (args : List String) : IO UInt32 := do
     IO.eprintln Plan.usage
     return 2
   | .ok o =>
-    let all := sorted cfg.registry
+    let all := sorted cfg.suites
     if let some bad := o.suites.find? fun n => !all.any (named n) then
-      IO.eprintln (ciLine s!"--suite {bad} names no suite of the registry")
+      IO.eprintln (ciLine s!"--suite {bad} names no suite")
       return 2
     let pick (s : Suite) := o.suites.isEmpty || o.suites.any (named · s)
     let selected := Plan.selectSuites all pick (o.shard.getD Plan.allShard)
@@ -196,7 +197,8 @@ def run (cfg : Config) (args : List String) : IO UInt32 := do
       IO.eprintln "mitos-test: the selection holds no suite"
       return 1
     let ctx : Context :=
-      { root := cfg.root, registered := cfg.registry.map (·.module), imports := ← Std.Mutex.new () }
+      { root := cfg.root, discovered := cfg.suites.map (·.module), program := cfg.program,
+        imports := ← Std.Mutex.new () }
     try execute ctx cfg.runId o selected
     catch e =>
       IO.eprintln (ciLine s!"mitos-test: {e}")

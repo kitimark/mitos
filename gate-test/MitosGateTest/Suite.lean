@@ -31,9 +31,13 @@ def SuiteId.path (id : SuiteId) : String :=
 structure Context where
   /-- The repository root. `lake test` runs the driver there. -/
   root : System.FilePath
-  /-- The modules of `MitosGateTest.Registry.all`, for `Suite.Reachability`, which the registry
-  imports and so cannot import. -/
-  registered : List SuiteId
+  /-- The modules of the suites that the driver loaded (`MitosGateTest.Discover`), for
+  `Suite.Reachability` and `Suite.Audits`. -/
+  discovered : List SuiteId
+  /-- The environment that the driver imported to load the suites: `MitosGateTest.Main` with every
+  suite module, at the private level, without extensions (`MitosGateTest.Discover.find`).
+  `Suite.Audits` reads it. -/
+  program : Option Lean.Environment := none
   /-- Held while a suite imports modules in the driver's process (`Context.importing`). The
   driver sets it; a context without it does not lock. -/
   imports : Option (Std.Mutex Unit) := none

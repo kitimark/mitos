@@ -23,7 +23,7 @@ def runId : String := "4243"
 def fake (n : String) : SuiteId := .str `MitosGateTest.Suite n
 
 /-- The context of a suite that reads no file. -/
-def noFiles : Context := { root := ".", registered := [] }
+def noFiles : Context := { root := ".", discovered := [] }
 
 def passing : Suite := { module := fake "APass", run := fun _ => expect "passes" true }
 def failing : Suite := { module := fake "BFail", run := fun _ => expect "fails" false "on purpose" }
@@ -48,21 +48,21 @@ def makeRepo (repo : FilePath) (suites : List Suite) : IO Unit := do
 alone in its parent, as `prove` downloads it. -/
 def recDir (tmp : FilePath) : FilePath := tmp / "logs" / "lean-tests-0"
 
-/-- Run the driver on `registry` in a fresh checkout of it, with its output captured. -/
-def drive (registry : List Suite) (args : List String) (inRepo : FilePath → IO α)
+/-- Run the driver on `suites` in a fresh checkout of them, with its output captured. -/
+def drive (suites : List Suite) (args : List String) (inRepo : FilePath → IO α)
     (runIdEnv : Option String := some runId) : IO (UInt32 × String × α) :=
   IO.FS.withTempDir fun tmp => do
     let repo := tmp / "repo"
-    makeRepo repo registry
+    makeRepo repo suites
     IO.FS.createDirAll (tmp / "logs")
     let (out, code) ← IO.FS.withIsolatedStreams
-      (MitosGateTest.Driver.run { root := repo, registry, runId := runIdEnv } (args.map fun a =>
+      (MitosGateTest.Driver.run { root := repo, suites, runId := runIdEnv } (args.map fun a =>
         if a == "@rec" then (recDir tmp).toString else a))
     return (code, out, ← inRepo tmp)
 
-def exitCase (name : String) (registry : List Suite) (args : List String) (code : UInt32)
+def exitCase (name : String) (suites : List Suite) (args : List String) (code : UInt32)
     (part : String) : CheckM Unit := do
-  let (got, out, ()) ← drive registry args fun _ => pure ()
+  let (got, out, ()) ← drive suites args fun _ => pure ()
   expect name (got == code && (out.splitOn part).length > 1)
     s!"exit {got}, want {code} and {repr part}; output: {out}"
 
