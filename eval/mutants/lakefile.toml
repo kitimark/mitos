@@ -1,5 +1,6 @@
 name = "mitos-mutants"
 defaultTargets = ["mitos-mutants"]
+testDriver = "gentest"
 packagesDir = "../../core/.lake/packages"
 requiresModuleSystem = true
 
@@ -20,4 +21,9 @@ name = "Mutants"
 [[lean_exe]]
 name = "mitos-mutants"
 root = "Main"
+supportInterpreter = true
+
+[[lean_exe]]
+name = "gentest"
+root = "GenTest"
 supportInterpreter = true

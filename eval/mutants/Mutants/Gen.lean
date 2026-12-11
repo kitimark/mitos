@@ -271,7 +271,8 @@ def fnv (s : String) : UInt64 :=
 
 def hex (n : UInt64) (w : Nat) : String :=
   let s := String.ofList (Nat.toDigits 16 n.toNat)
-  String.ofList (List.replicate (w - s.length) '0') ++ s
+  let p := String.ofList (List.replicate (w - s.length) '0') ++ s
+  (p.drop (p.length - w)).toString
 
 def lineOf (src : String) (pos : Nat) : Nat :=
   ((slice src 0 pos).toList.filter (· == '\n')).length + 1
