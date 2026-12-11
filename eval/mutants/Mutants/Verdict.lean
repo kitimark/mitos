@@ -239,17 +239,25 @@ theorem mem_unclaimed {theorems : List String} {ms : List Mutant} {t : String} :
     t ∈ unclaimed theorems ms ↔ t ∈ theorems ∧ t ∉ claimed ms := by
   simp [unclaimed, List.mem_filter]
 
+/-- Which cases a run judges. Only a run of the whole directory can say that every Challenge theorem
+is broken by some case; a named run and a shard (one `byMod` share of the directory) cannot. -/
 inductive Scope where
   | corpus
   | named
+  | shard
   deriving Repr, DecidableEq
 
 def Scope.ofNamed (named : List String) : Scope :=
   if named.isEmpty then .corpus else .named
 
+/-- The scope of a run: named cases, else a shard if one was asked for, else the whole directory. -/
+def Scope.ofRun (named : List String) (sharded : Bool) : Scope :=
+  if named.isEmpty then (if sharded then .shard else .corpus) else .named
+
 def Scope.gaps : Scope → List String → List String
   | .corpus, missing => missing
   | .named, _ => []
+  | .shard, _ => []
 
 def runPasses (scope : Scope) (control : Run) (cases : List String) (rs : List Result)
     (theorems : List String) : Bool :=
@@ -263,6 +271,10 @@ theorem runPasses_corpus {control : Run} {cases ts : List String} {rs : List Res
 
 theorem runPasses_named {control : Run} {cases ts : List String} {rs : List Result} :
     runPasses .named control cases rs ts = passes control cases rs := by
+  simp [runPasses, Scope.gaps]
+
+theorem runPasses_shard {control : Run} {cases ts : List String} {rs : List Result} :
+    runPasses .shard control cases rs ts = passes control cases rs := by
   simp [runPasses, Scope.gaps]
 
 inductive Prep where
@@ -306,6 +318,10 @@ private def refusedAtLint (n : String) (ts : List String) : Result :=
 #guard !runPasses .corpus .accepted ["m1"] [refutedBy "m1" ["a"]] ["a", "b"]
 #guard runPasses .corpus .accepted ["m1"] [refutedBy "m1" ["a"]] ["a"]
 #guard Scope.ofNamed [] == .corpus
+#guard Scope.ofRun [] true == .shard
+#guard Scope.ofRun [] false == .corpus
+#guard Scope.ofRun ["m1"] true == .named
+#guard runPasses .shard .accepted ["m1"] [refutedBy "m1" ["a"]] ["a", "b"]
 #guard Scope.ofNamed ["m1"] == .named
 #guard (prep (some .lint) []).ok == false
 #guard (prep (some .lint) ["macro"]).ok

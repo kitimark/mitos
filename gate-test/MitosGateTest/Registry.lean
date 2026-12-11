@@ -24,6 +24,7 @@ public import MitosGateTest.Suite.LockMeaning
 public import MitosGateTest.Suite.LockReach
 public import MitosGateTest.Suite.ModelFiles
 public import MitosGateTest.Suite.OutcomeKernels
+public import MitosGateTest.Suite.Parallel
 public import MitosGateTest.Suite.Reachability
 public import MitosGateTest.Suite.RunBoundary
 public import MitosGateTest.Suite.RunLog
@@ -78,6 +79,7 @@ def all : List Suite :=
     Suite.LockReach.suite,
     Suite.ModelFiles.suite,
     Suite.OutcomeKernels.suite,
+    Suite.Parallel.suite,
     Suite.Reachability.suite,
     Suite.RunBoundary.suite,
     Suite.RunLog.suite,
