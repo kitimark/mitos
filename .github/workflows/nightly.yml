@@ -158,18 +158,20 @@ jobs:
       - name: Go from eval/diff/.go-version (SHA256 pinned in install-go.sh, retried)
         run: .github/scripts/install-go.sh
 
-      - name: The pins match their bytes, sum.golang.org and the reviewed licence sources
-        run: eval/diff/check-pins.sh --online
-
       - name: Judged files pass gate 1 before any build
         id: judged
         run: lake exe mitos-gate accept --all --lint-only
 
-      - name: Build eval/diff and run its selftest
+      - name: Build eval/diff and run its lake test and selftest
         if: ${{ success() && steps.judged.outcome == 'success' }}
         run: |
           lake --dir eval/diff build
+          lake --dir eval/diff test
           eval/diff/selftest.sh
+
+      - name: The pins match their bytes, sum.golang.org and the reviewed licence sources
+        if: ${{ success() && steps.judged.outcome == 'success' }}
+        run: lake --dir eval/diff exe mitos-diff pins eval/diff --online
 
       - name: Go rewrites the vendored outputs, then the differential run compares them with the plugin
         if: ${{ success() && steps.judged.outcome == 'success' }}

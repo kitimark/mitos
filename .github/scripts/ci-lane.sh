@@ -153,7 +153,8 @@ runlog() {
 
 diff_runner() {
   lake --dir eval/diff build
-  eval/diff/check-pins.sh
+  lake --dir eval/diff exe mitos-diff pins eval/diff
+  lake --dir eval/diff test
   eval/diff/selftest.sh
   local status=0
   lake --dir eval/diff exe mitos-diff eval/diff > "$RUNNER_TEMP/diff.md" || status=$?
@@ -259,7 +260,7 @@ core() {
 eval_lane() {
   step "Judged files pass gate 1 before any build" lake exe mitos-gate accept --all --lint-only
   step "Example workspace builds" bash -c 'cd examples/acme && lake build'
-  step "The go.mod differential runner builds, its pins and selftest pass, and its report is in the summary" diff_runner
+  step "The go.mod differential runner builds, its pins, lake test and selftest pass, and its report is in the summary" diff_runner
   step "Every mutant case prepares as its manifest says, and a case claims every Challenge theorem" mutants_prepare
   step "The mutant generator is deterministic, its shards partition its candidates, and it refuses what it must (lake test)" mutants_generate_test
   step "Scorecard on every fixture (precision and recall per edge type against hand labels)" scorecard
