@@ -320,6 +320,11 @@ The 14 minor findings, each folded in where it costs a line (the others are name
 ### Measures the build reports
 Over 3 runs of exit criterion 3's command with one shared `--clones` (the first run fetches, so its fetch time is reported apart): wall time; peak memory, stating the tool and what it measures (GNU `time -v` gives the largest single process's resident set, a cgroup's `memory.peak` the whole tree; the Architect's container had no `/usr/bin/time`); facts, readings, refused readings, edges, unresolved requirements, files read per plugin, skipped paths by reason; the time of each phase (fetch, select, worker runs, `admit`, `resolve`, writing); and the machine. A number from one run says so.
 
+## Build notes
+PR 1 of the cut line, `Score.ingest` on `Run.admit` (`eval/score/Score.lean` alone):
+- `claims` and `ingest` take the reader as a last argument that defaults to `factsOf`, as the sketch's `variable (factsOf ...)` did, and the three theorems hold for any reader, so the statements above are their instances at `factsOf`. No input makes today's `factsOf` give a fact whose key is not its span's text (`GoMod` and `ToyRequire` prove `Anchored`, and the chain and `PROVIDES` readers cut each key from its line at its span), so M3's `#guard` reads its file with a fixture reader, `unanchoredRead`, whose second of three facts is the first that is not anchored. `score` calls `ingest files`, so the scorer reads with `factsOf` as before.
+- The scorecard: `mitos-score` built at the base and at the head printed the same bytes for each of `eval/fixtures/{chain,gomod,toy}`, for `--all eval/fixtures` and for `--numbers eval/fixtures`, with nothing on standard error (one run each).
+
 ## Done when
 - [ ] all `checks` pass locally
 - [ ] no `sorry`, no new axioms; `#print axioms` over every name of `statements:` lists only `propext`, `Classical.choice`, `Quot.sound`, and the wider compiled-code grep prints only its closed list, both in the PR body
