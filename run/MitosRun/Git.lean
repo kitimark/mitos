@@ -5,7 +5,7 @@ public import MitosRun.Tables
 @[expose] public section
 
 /-!
-Sketch of `run/MitosRun/Git.lean`: what the runner asks git. A bare clone per repository row,
+`run/MitosRun/Git.lean`: what the runner asks git. A bare clone per repository row,
 fetched at its pinned commit; the tree of that commit as `git ls-tree -r -z --full-tree` prints
 it; and a blob's bytes. The tree reader checks that its entries render back to git's output.
 -/

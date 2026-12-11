@@ -325,11 +325,19 @@ PR 1 of the cut line, `Score.ingest` on `Run.admit` (`eval/score/Score.lean` alo
 - `claims` and `ingest` take the reader as a last argument that defaults to `factsOf`, as the sketch's `variable (factsOf ...)` did, and the three theorems hold for any reader, so the statements above are their instances at `factsOf`. No input makes today's `factsOf` give a fact whose key is not its span's text (`GoMod` and `ToyRequire` prove `Anchored`, and the chain and `PROVIDES` readers cut each key from its line at its span), so M3's `#guard` reads its file with a fixture reader, `unanchoredRead`, whose second of three facts is the first that is not anchored. `score` calls `ingest files`, so the scorer reads with `factsOf` as before.
 - The scorecard: `mitos-score` built at the base and at the head printed the same bytes for each of `eval/fixtures/{chain,gomod,toy}`, for `--all eval/fixtures` and for `--numbers eval/fixtures`, with nothing on standard error (one run each).
 
+PR 2 of the cut line, `MitosRun` and `run/`:
+- Spans are UTF-8 byte offsets and byte lengths (core's `Span`, `splitBytes`), not characters as the design says, so `check-evidence.sh` cuts a blob with `tail -c` and `head -c`.
+- `Called.ok` carries the exit code, so `settle` checks it against the lines (`exitConsistent`); `settle_refused` and `settle_unexpected` are exact error strings. `Source` has a `work` field, the work file's path. `Report.plugins` is `List (String × String)` (name, SHA-256 of its record, M9), and `Report.clean` also needs a non-empty plugin list (M1). `Skip.tooLarge` and `maxBlobBytes` (1 MiB) are M4. `identKind` is a free string, with no tag table.
+- `parseMark` accepts an absent or null `target` for the kinds without one. `validName` excludes `.`: `[A-Za-z0-9][A-Za-z0-9_-]*`, at most 64 characters. `validName_iff` uses `c.toNat < 128`, as `Char.isAscii` does not exist. `readingsAll` is a `flatMap` over `judged`. `argBudget` is IO (`getconf ARG_MAX`, through `budgetOf`). `parseTree` also refuses a path listed twice.
+- `validUrl` allows `https://` and an absolute `file:///`, so that `Suite.Graph` can fetch its fixture repositories (`RunTest/mkfixtures.sh`).
+- The worker refuses to run as root, so `lake --dir run test` and the exit criterion 3 runs need a normal user.
+- Deferred, in the follow-up issue: a CI step for the compiled-code grep; a table reader shared with the gate; `extract` reading its paths from a file, so one worker build serves a plugin (each call costs 10 to 15 s); a model field naming its identity kinds; shellcheck over `run/*.sh` in CI.
+
 ## Done when
-- [ ] all `checks` pass locally
-- [ ] no `sorry`, no new axioms; `#print axioms` over every name of `statements:` lists only `propext`, `Classical.choice`, `Quot.sound`, and the wider compiled-code grep prints only its closed list, both in the PR body
-- [ ] each in-scope function of `threat_model` has its characterizing theorem, proved
-- [ ] run-log record written (ops/runs/)
-- [ ] exit criterion 3: exit 0 with `--pinned` and `--expect` on the 13 repositories, the 20 pinned pairs exact, `check-evidence.sh` 0 mismatches, and the measures above over 3 runs in the PR body
-- [ ] the `run/RunTest` suites pass in CI (`lake --dir run test` in the lean-tests lane)
-- [ ] the scorecard at the head equals the base's
+- [x] all `checks` pass locally
+- [x] no `sorry`, no new axioms; `#print axioms` over every name of `statements:` lists only `propext`, `Classical.choice`, `Quot.sound`, and the wider compiled-code grep prints only its closed list, both in the PR body
+- [x] each in-scope function of `threat_model` has its characterizing theorem, proved
+- [x] run-log record written (ops/runs/)
+- [x] exit criterion 3: exit 0 with `--pinned` and `--expect` on the 13 repositories, the 20 pinned pairs exact, `check-evidence.sh` 0 mismatches, and the measures above over 3 runs in the PR body
+- [x] the `run/RunTest` suites pass in CI (`lake --dir run test` in the lean-tests lane)
+- [x] the scorecard at the head equals the base's

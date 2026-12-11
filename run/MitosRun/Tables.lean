@@ -7,7 +7,7 @@ import all Init.Data.List.SplitOn.Basic
 @[expose] public section
 
 /-!
-Sketch of `run/MitosRun/Tables.lean`: the two table files the runner reads, `run/repos.tsv` and a
+`run/MitosRun/Tables.lean`: the two table files the runner reads, `run/repos.tsv` and a
 corpus's `pins.tsv`, and the pinned pairs file. Each reader checks that its rows render back to
 its input, so its theorem says what it accepted, byte for byte.
 -/

@@ -7,7 +7,7 @@ public import MitosRun.Extract
 @[expose] public section
 
 /-!
-Sketch of `run/MitosRun/Graph.lean`: the readings, the one call of `Run.admit` and of
+`run/MitosRun/Graph.lean`: the readings, the one call of `Run.admit` and of
 `Impl.resolve`, the graph with its chains, the pinned pairs and the run's outcome.
 -/
 
@@ -206,7 +206,7 @@ inductive Skip where
   | submodule
   /-- The model reads the path, and its bytes are not UTF-8, so no `String` holds them. -/
   | notUtf8
-  /-- The model reads the path, and its blob is over `maxBlobBytes`: `admit` costs
+  /-- The model reads the path, and its blob is over `maxBlobBytes`: admitting costs
   O(marks × file size). -/
   | tooLarge
   deriving DecidableEq, Repr

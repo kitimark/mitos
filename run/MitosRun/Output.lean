@@ -6,7 +6,7 @@ public import MitosRun.Graph
 @[expose] public section
 
 /-!
-Sketch of `run/MitosRun/Output.lean`: `graph.json`, written by Lean's derived JSON instances (no
+`run/MitosRun/Output.lean`: `graph.json`, written by Lean's derived JSON instances (no
 hand-written encoder), and `graph.md`, a report for people that prints no untrusted text but
 names that pass `validName`.
 -/

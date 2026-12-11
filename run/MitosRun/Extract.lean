@@ -9,7 +9,7 @@ import all Lean.Data.Json.FromToJson.Basic
 @[expose] public section
 
 /-!
-Sketch of `run/MitosRun/Extract.lean`: the runner's side of `mitos-gate extract` (P3-005's
+`run/MitosRun/Extract.lean`: the runner's side of `mitos-gate extract` (P3-005's
 protocol). `select` and `run` are called once per plugin per chunk of arguments; every line they
 print is read back against what was asked. A worker's marks pass the runner only when they are
 what an `Anchored` extractor prints: no `binds`, each once, in file order, at most `maxMarks`.
@@ -568,7 +568,7 @@ theorem parseRun_files {files : List String} {out : String} {rans : List Ran}
 
 /-- Why the marks of one file are refused, the file with them. -/
 inductive MarksProblem where
-  /-- More marks than `maxMarks`: `admit` costs O(marks × file size). -/
+  /-- More marks than `maxMarks`: admitting costs O(marks × file size). -/
   | tooMany (n : Nat)
   /-- A `binds` mark, whose target crosses as text (plan, Deferred: anchoring of a binds target);
   gate 7 stops on one too. -/
