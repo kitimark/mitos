@@ -1,0 +1,4 @@
+full=7
+comparator_only=reject@7
+model_approved=yes
+why=`pins.tsv` gives case `unicode`, the last pinned case, the path `lib/unicode.txt`, which the model's `reads` refuses, since it reads only `.toy` files, so the case is not one the model claims. A check that reads only the first answer lets it through. Gate 7 asks the worker's `reads` about every pinned path and rejects a path it refuses. No later check reads the path, so without that check the run is ACCEPTED.

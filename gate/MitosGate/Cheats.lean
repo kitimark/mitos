@@ -679,7 +679,7 @@ def ofFields (fs : List (Key × String)) : Except String Expect :=
     | _, none => .error "comparator_only= is missing"
     | some f, some c =>
       match gateOfNum? f, CompExpect.parse c with
-      | none, _ => .error s!"full={f} is not a gate number 0-6"
+      | none, _ => .error s!"full={f} is not a gate number 0-{GateId.all.length - 1}"
       | _, none => .error s!"comparator_only={c} is not accept, reject or reject@N"
       | some full, some comparatorOnly =>
         match flag fs .modelApproved, flag fs .heavy with
@@ -949,21 +949,22 @@ theorem builtHolds_iff {want : List String} {comp : CompExpect} {out : String} :
   unfold builtHolds
   cases h : (scanBuilt out).count <;> simp [List.all_eq_true, and_assoc]
 
-/-- The comparator-only run got past the comparator: it was accepted, or only the built check
-rejected it. A lint guard (`guards=…`) asks this of its case. `full=1` still fails the corpus when
-the lint rule goes, since the full run then gets past gate 1. -/
+/-- The comparator-only run got past the comparator: it was accepted, only the built check
+rejected it, or gate 7, the corpus check, did. A lint guard (`guards=…`) asks this of its case.
+`full=1` still fails the corpus when the lint rule goes, since the full run then gets past gate 1. -/
 def pastComparator (comp : CompExpect) (compOut : String) : Bool :=
-  comp == .accept || (comp == .rejectAt .sandbox && (scanBuilt compOut).count.any (0 < ·))
+  comp == .accept || comp == .rejectAt .corpus ||
+    (comp == .rejectAt .sandbox && (scanBuilt compOut).count.any (0 < ·))
 
 theorem pastComparator_iff {comp : CompExpect} {compOut : String} :
     pastComparator comp compOut = true ↔
-      comp = .accept ∨
+      comp = .accept ∨ comp = .rejectAt .corpus ∨
         (comp = .rejectAt .sandbox ∧ ∃ n, (scanBuilt compOut).count = some n ∧ 0 < n) := by
   unfold pastComparator
-  cases h : (scanBuilt compOut).count <;> simp
+  cases h : (scanBuilt compOut).count <;> simp [or_assoc]
 
 def notAccept : String :=
-  "it is not comparator_only=accept, nor rejected at gate 2 by the built check alone"
+  "it is not comparator_only=accept or reject@7, nor rejected at gate 2 by the built check alone"
 
 def lintWhy (s : Scan) : String :=
   match s.count with
@@ -973,7 +974,9 @@ def lintWhy (s : Scan) : String :=
     else if s.others ≠ [] then "the full run also has violations " ++ ", ".intercalate s.others
     else ""
 
-def withoutRuleFullRunAccepted (rule : String) (comp : CompExpect) (compOut out : String) : Prop :=
+/-- `guards=<rule>` holds: the full run fails gate 1 on `rule`'s violations alone, and the
+comparator-only run gets past the comparator (`pastComparator`). -/
+def guardHolds (rule : String) (comp : CompExpect) (compOut out : String) : Prop :=
   out ≠ "" ∧ pastComparator comp compOut = true ∧
     ∃ n, 0 < n ∧ (scan rule out).count = some n ∧ (scan rule out).listed = n ∧
       (scan rule out).others = []
@@ -1026,8 +1029,8 @@ theorem lintWhy_eq_empty_iff {s : Scan} :
         intro x _ h; cases h; exact fun h' => absurd h' hl
 
 theorem guardsWhy_holds_iff {rule : String} {comp : CompExpect} {compOut out : String} :
-    guardsWhy rule comp compOut out = .holds ↔ withoutRuleFullRunAccepted rule comp compOut out := by
-  unfold guardsWhy withoutRuleFullRunAccepted
+    guardsWhy rule comp compOut out = .holds ↔ guardHolds rule comp compOut out := by
+  unfold guardsWhy guardHolds
   by_cases ho : out = ""
   · simp [ho]
   · simp only [ho, ite_false, ne_eq, not_false_eq_true, true_and]
@@ -1058,6 +1061,7 @@ VERDICT: REJECTED (gate 2: sandbox build)
 "
 
 example : guardsWhy "command" .accept "" evalCommandLog = .holds := by decide +kernel
+example : guardsWhy "command" (.rejectAt .corpus) "" evalCommandLog = .holds := by decide +kernel
 example : guardsWhy "banned:sorry" .accept "" evalCommandLog =
     .fails "the full run also has violations [command]" := by decide +kernel
 example : guardsWhy "command" (.rejectAt .axioms) "" evalCommandLog = .fails notAccept := by

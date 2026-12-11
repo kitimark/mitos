@@ -715,6 +715,12 @@ every violation, or `.error` when it could not read the build (no judgment). `Ma
 abbrev BuiltCheck :=
   System.FilePath → System.FilePath → Array Lean.Name → IO (Except String (Array Built.Violation))
 
+/-- Gate 7, the corpus check: given the configuration, gate 0's inputs, the judging directory and
+core's packages, it runs after gate 6 passed, before the judging directory is removed. It is a
+parameter, as `BuiltCheck` is, because `MitosGate.Corpus` imports `MitosGate.Worker`, which imports
+this module. `Main` passes `Corpus.gate`. -/
+abbrev CorpusCheck := Config → Inputs → System.FilePath → System.FilePath → GateM Unit
+
 /-- The module a judged file under the judging directory builds, as Lake names it. -/
 def fileModule (rel : String) : Option Lean.Name :=
   let f : System.FilePath := rel
@@ -819,8 +825,8 @@ def writeJudging (dir : System.FilePath) (i : Inputs) (files : List (System.File
     if let some p := (dir / rel).parent then IO.FS.createDirAll p
     IO.FS.writeFile (dir / rel) txt
 
-def judge (c : Config) (built : BuiltCheck) (i : Inputs) (chal adequacyChal : String) :
-    GateM Unit := do
+def judge (c : Config) (built : BuiltCheck) (corpus : CorpusCheck) (i : Inputs)
+    (chal adequacyChal : String) : GateM Unit := do
   let m := i.models
   let generated : List (System.FilePath × String) :=
     [ ("Plugins" / s!"{c.plugin}.lean", i.pluginSrc), ("Challenge" / s!"{c.plugin}.lean", chal),
@@ -858,6 +864,7 @@ def judge (c : Config) (built : BuiltCheck) (i : Inputs) (chal adequacyChal : St
     let modelAccepted := match model with | .ok _ => true | .error _ => false
     let rebuilt := (compareBuildOutputs modelAccepted modelOlean before after).detail
     adequacyGate m model rebuilt
+    corpus c i dir packages
   let ((), ()) ← tryFinally' gates fun passed? => do
     let close : IO Unit :=
       if c.keep then IO.println (ciLine s!"  (judging directory kept: {dir})")
@@ -921,7 +928,7 @@ def RunEnd.toOfGate : RunEnd → Except (GateId × Cause) (Option String)
   | .unrecorded why => .ok (some why)
   | .rejected e => .error e
 
-def runAccept (c : Config) (built : BuiltCheck) : IO UInt32 := do
+def runAccept (c : Config) (built : BuiltCheck) (corpus : CorpusCheck) : IO UInt32 := do
   let pluginFile := c.pluginFile.getD (c.workspace / "Plugins" / s!"{c.plugin}.lean")
   let gates : GateM (IO Unit) := do
     let i ← atGate .provenance (provenance c pluginFile)
@@ -931,7 +938,7 @@ def runAccept (c : Config) (built : BuiltCheck) : IO UInt32 := do
     else do
       let chal := challenge c.plugin i.models.model
       let adequacyChal := adequacyChallenge i.models
-      judge c built i chal adequacyChal
+      judge c built corpus i chal adequacyChal
       return writeRecord c i chal adequacyChal
   let ended : RunEnd ← match ← gates.run with
     | .ok record =>

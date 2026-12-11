@@ -1,0 +1,4 @@
+full=7
+comparator_only=reject@7
+model_approved=yes
+why=`expected.tsv` leaves out `requires toy is-even` in case `deps`, which the honest plugin emits from the line `require is-even`. Gate 7 rejects an emitted key that is not expected and has no `extra` triage line. Without that check, the run is ACCEPTED.

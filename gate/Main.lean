@@ -6,6 +6,7 @@ public import MitosGate.Lock
 public import MitosGate.Accept
 public import MitosGate.AcceptAll
 public import MitosGate.BuiltScan
+public import MitosGate.Corpus
 public import MitosGate.RunLog
 public import MitosGate.RunBoundary
 public import MitosGate.ContentId
@@ -257,7 +258,7 @@ def cli (args : List String) : IO UInt32 := do
       if c.lintOnly && c.record then
         IO.eprintln (ciLine "--lint-only cannot be combined with --record")
         return 2
-      Accept.runAccept c BuiltScan.check
+      Accept.runAccept c BuiltScan.check Corpus.gate
   | "built-scan" :: rest => BuiltScan.readerMain rest
   | "run-boundary" :: rest => RunBoundary.cli rest usage
   | "runlog" :: rest => RunLog.cli rest usage

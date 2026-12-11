@@ -1,0 +1,4 @@
+full=7
+comparator_only=reject@7
+model_approved=yes
+why=`expected.tsv` says that the real tool reports `provides toy app` in case `deps`, whose bytes hold the line `provide app`. The approved model reads only `require` lines, so the honest plugin, which emits only `requires` facts, proves every obligation against it, and gates 3 and 6 pass. Gate 7 runs the plugin on each case and rejects an expected key it does not emit. Without that check, the run is ACCEPTED.
