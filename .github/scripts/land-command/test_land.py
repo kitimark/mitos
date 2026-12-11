@@ -85,7 +85,7 @@ class OwnerCommand(unittest.TestCase):
         self.stacks = []
         def answer():
             return self.reply(202, json.dumps({"status": "pending", "details": {
-                "message": "Merge request enqueued.", "uuid": UUID, "merge_method": "rebase", "merge_action": "direct_merge",
+                "message": "Merge request enqueued.", "uuid": UUID, "merge_method": "squash", "merge_action": "direct_merge",
                 "expected_head_sha": self.requests[-1][2]["sha"], "bypass_rules": False}}).encode())
         self.conn.getresponse.side_effect = answer
         os.environ["PATH"] = str(self.root) + ":" + os.environ["PATH"]
@@ -208,7 +208,8 @@ class OwnerCommand(unittest.TestCase):
         self.assertIn(f"--force-with-lease=refs/heads/{SOURCE}:{self.head}", self.pushes[0])
         self.assertEqual(self.pushes[0][-1], f"{candidate}:refs/heads/{SOURCE}")
         self.assertEqual(self.requests, [("PUT", f"/repos/{land.REPO}/pulls/29/merge-async",
-                                          {"sha": candidate, "merge_method": "rebase", "merge_action": "direct_merge", "bypass_rules": False})])
+                                          {"sha": candidate, "merge_method": "squash", "merge_action": "direct_merge", "bypass_rules": False,
+                                           "commit_title": "Implement feature (#29)", "commit_message": "Closes #25"})])
         self.assertEqual(self.conn.request.call_args.kwargs["headers"]["Authorization"], "Bearer offline-placeholder")
         self.wait.assert_called_once()
         self.assertEqual(self.tip("main"), self.base)
@@ -227,7 +228,8 @@ class OwnerCommand(unittest.TestCase):
         self.assertNotEqual(candidate, self.head)
         self.assertEqual(self.tip(candidate + "^"), self.base)
         self.assertEqual(self.requests, [("PUT", "/repos/kitimark/mitos/pulls/29/merge-async",
-                                         {"sha": candidate, "merge_method": "rebase", "merge_action": "direct_merge", "bypass_rules": False})])
+                                         {"sha": candidate, "merge_method": "squash", "merge_action": "direct_merge", "bypass_rules": False,
+                                           "commit_title": "Implement feature (#29)", "commit_message": "Closes #25"})])
 
     def test_concurrent_identical_publication_is_not_our_update(self):
         self.advance_main()
@@ -391,12 +393,34 @@ class OwnerCommand(unittest.TestCase):
         original = land.git
         def git(*args, **kwargs):
             out = original(*args, **kwargs)
-            if "rebase" in args:
+            if "commit-tree" in args:
                 self.rows.append(dict(self.comment, id=30, body="/hold"))
             return out
         with patch.object(land, "git", git), self.assertRaisesRegex(land.Stop, "withdrew"):
             self.invoke()
         self.assertEqual((self.pushes,self.requests), ([],[]))
+
+    def test_merge_commit_in_the_pr_history_is_squashed_onto_main(self):
+        self.git("checkout", "-q", SOURCE)
+        self.git("checkout", "-q", "-b", "side", self.base)
+        (self.repo / "side.txt").write_text("side\n")
+        self.git("add", ".")
+        self.git("commit", "-qm", "side work")
+        self.git("checkout", "-q", SOURCE)
+        self.git("merge", "-q", "--no-ff", "-m", "Merge main", "side")
+        self.git("update-ref", f"refs/heads/{SOURCE}", self.tip("HEAD"))
+        self.head = self.tip(SOURCE)
+        self.git("checkout", "-q", "main")
+        self.advance_main()
+        self.invoke()
+        candidate = self.tip(SOURCE)
+        self.assertEqual(self.git("rev-list", "--parents", "-n1", candidate).split()[1:], [self.base])
+        self.assertEqual(sorted(self.git("diff", "--name-only", self.base, candidate).split()), ["side.txt", "src.py"])
+        self.assertEqual(self.git("log", "-1", "--format=%B", candidate).split("\n")[0], "Implement feature (#29)")
+
+    def test_squash_text_drops_session_and_project_links(self):
+        title, body = land.squash_text({"number": 7, "title": "A  B", "body": "<!-- claude-projects-attribution: {} -->\n_Requested by [t](https://claude.ai/code/project/x)_\nKeep\nClaude-Session: https://claude.ai/code/session_1\n"})
+        self.assertEqual((title, body), ("A B (#7)", "Keep"))
 
     def test_conflict_keeps_source_unchanged(self):
         (self.repo / "src.py").write_text("another change\n")
@@ -480,8 +504,8 @@ class OwnerCommand(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 self.invoke(workflow=True)
         notify.assert_called_once()
-        self.assertIn("local Git rebase failed", log.read_text())
-        self.assertIn("Resolve any conflicts", log.read_text())
+        self.assertIn("local Git merge of the PR into main conflicts", log.read_text())
+        self.assertIn("Resolve the conflicts", log.read_text())
         self.assertIn("notification could not be confirmed", log.read_text())
         self.assertEqual(self.requests, [])
 
@@ -673,7 +697,7 @@ class OwnerCommand(unittest.TestCase):
                 self.assertEqual(log.read_text(), "Land merged PR 29 but could not read the issues it closes. Close them by hand.\n\n")
 
     def pending(self, sha, **changes):
-        return {"status": "pending", "details": {"message": "Merge request enqueued.", "uuid": UUID, "merge_method": "rebase",
+        return {"status": "pending", "details": {"message": "Merge request enqueued.", "uuid": UUID, "merge_method": "squash",
                                                  "merge_action": "direct_merge", "expected_head_sha": sha, "bypass_rules": False, **changes}}
 
     def stopped(self):
@@ -689,7 +713,8 @@ class OwnerCommand(unittest.TestCase):
     def test_merge_request_is_one_exact_pinned_put(self):
         self.invoke()
         self.assertEqual(self.requests, [("PUT", f"/repos/{land.REPO}/pulls/29/merge-async",
-                                          {"sha": self.head, "merge_method": "rebase", "merge_action": "direct_merge", "bypass_rules": False})])
+                                          {"sha": self.head, "merge_method": "squash", "merge_action": "direct_merge", "bypass_rules": False,
+                                           "commit_title": "Implement feature (#29)", "commit_message": "Closes #25"})])
         self.assertEqual(self.conn.request.call_args.kwargs["headers"]["X-GitHub-Api-Version"], "2026-03-10")
         self.assertEqual([p for _, p in self.calls if "merge-async" in p], [f"pulls/29/merge-async/{UUID}"])
 
@@ -701,7 +726,7 @@ class OwnerCommand(unittest.TestCase):
         self.assertEqual([c.args[0] for c in self.wait.call_args_list], [5, 5])
 
     def test_pending_request_of_other_options_is_not_adopted(self):
-        for change in ({"expected_head_sha": "f" * 40}, {"merge_method": "squash"}, {"merge_action": "merge_queue"},
+        for change in ({"expected_head_sha": "f" * 40}, {"merge_method": "rebase"}, {"merge_action": "merge_queue"},
                        {"bypass_rules": True}, {"uuid": "../x"}, {"uuid": UUID + "/../../issues/1"}):
             with self.subTest(change=change):
                 self.requests.clear()

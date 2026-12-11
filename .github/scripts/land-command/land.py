@@ -4,7 +4,6 @@ import os
 import re
 import subprocess
 import sys
-import tempfile
 from time import monotonic, sleep
 from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta, timezone
@@ -275,7 +274,7 @@ def green(req):
 
 
 MERGE_BODY_LIMIT = 4096
-MERGE_REQUEST = {"merge_method": "rebase", "merge_action": "direct_merge", "bypass_rules": False}
+MERGE_REQUEST = {"merge_method": "squash", "merge_action": "direct_merge", "bypass_rules": False}
 RESULTS = ("pending", "merged", "enqueued", "failed")
 UUID = re.compile(r"[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}")
 
@@ -287,10 +286,23 @@ def summary(line, prefix=""):
             print(line + "\n", file=out)
 
 
+MESSAGE_LIMIT = 8000
+DROPPED_LINE = re.compile(r"claude\.ai/code/(session_|project/)|^\s*>?\s*Claude-Session:|^\s*<!-- claude-projects-attribution")
+
+
+def squash_text(pr):
+    title = " ".join(str(pr["title"]).split())
+    lines = [line.rstrip() for line in str(pr["body"] or "").splitlines() if not DROPPED_LINE.search(line)]
+    body = "\n".join(lines).strip()[:MESSAGE_LIMIT]
+    return f"{title} (#{pr['number']})", body
+
+
 def put_merge(req, head):
+    title, message = squash_text(get(f"pulls/{req.pr}"))
     conn = http.client.HTTPSConnection("api.github.com", timeout=30)
     try:
-        conn.request("PUT", f"/repos/{REPO}/pulls/{req.pr}/merge-async", body=json.dumps({"sha": head, **MERGE_REQUEST}),
+        conn.request("PUT", f"/repos/{REPO}/pulls/{req.pr}/merge-async",
+                     body=json.dumps({"sha": head, **MERGE_REQUEST, "commit_title": title, "commit_message": message}),
                      headers={"Authorization": "Bearer " + os.environ["GH_TOKEN"], "User-Agent": "mitos-land",
                               "Content-Type": "application/json", "Accept": "application/vnd.github+json",
                               "X-GitHub-Api-Version": API_VERSION})
@@ -464,14 +476,15 @@ def prepare(req, local):
         if stack and (stack.open_below or stack.open_above):
             others = ", ".join(f"#{n}" for n in stack.open_below + stack.open_above)
             raise Stop(f"the PR is behind main and shares stack {stack.number} with open PR {others}", "stack")
-        with tempfile.TemporaryDirectory() as work:
-            git(local.git_dir, "worktree", "add", "--detach", work, req.head)
-            try:
-                git("-C", work, "rebase", "--rebase-merges", "--reapply-cherry-picks", "--empty=keep", req.base)
-            except GitError:
-                raise Stop("local Git rebase failed", "rebase") from None
-            head = git("-C", work, "rev-parse", "HEAD")
-    require(head != req.base, "rebase produced no commits to land")
+        try:
+            tree = git(local.git_dir, "merge-tree", "--write-tree", "--no-messages", req.base, req.head)
+        except GitError:
+            raise Stop("local Git merge of the PR into main conflicts", "rebase") from None
+        require(re.fullmatch("[0-9a-f]{40}", tree) is not None, "unreadable merge tree")
+        title, message = squash_text(get(f"pulls/{req.pr}"))
+        head = git(local.git_dir, "commit-tree", tree, "-p", req.base, "-F", "-", input_text=f"{title}\n\n{message}\n")
+    require(head != req.base and git(local.git_dir, "rev-parse", f"{head}^{{tree}}") != git(local.git_dir, "rev-parse", f"{req.base}^{{tree}}"),
+            "the PR changes nothing against main")
     return head
 
 
