@@ -253,7 +253,6 @@ core() {
   step "statements.lock matches the compiled core" lake exe mitos-gate lock --check
   step "Core has no sorry and only standard axioms (sandboxed kernel replay)" bash -c 'cd core && lake check'
   step "Core implementation proves the approved Challenge" bash -c 'cd core && lake comparator --paranoid'
-  step "The runner boundary script refuses what it must" .github/scripts/run-boundary.test.sh
   step "run/ requires only core, it builds with examples/ moved aside, and each executable root has a public main" .github/scripts/run-boundary.sh
 }
 

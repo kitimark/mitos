@@ -7,6 +7,7 @@ public import MitosGate.Accept
 public import MitosGate.AcceptAll
 public import MitosGate.BuiltScan
 public import MitosGate.RunLog
+public import MitosGate.RunBoundary
 public import MitosGate.ContentId
 public import MitosGate.CheatsRun
 public import MitosGate.SandboxCli
@@ -59,6 +60,15 @@ def usage : String := s!"usage:
   mitos-gate built-scan <module>                 gate 2's built check reader: import <module> from
                                                  LEAN_PATH and print what its build holds as one
                                                  JSON line (the gate runs it in a sandbox)
+  mitos-gate run-boundary [--built]              from the root of the tree: run/ holds no link and no
+                                                 lakefile.lean, keeps the root toolchain, Git tracks no
+                                                 file under run/.lake, run/lakefile.toml (read as Lake
+                                                 reads it) fits the closed schema and requires only
+                                                 core, and run/lake-manifest.json lists only core and
+                                                 core's git pins; with --built, after lake --dir run
+                                                 build, each lean_exe root's C file defines _lean_main.
+                                                 .github/scripts/run-boundary.sh runs both around the
+                                                 build with examples/ moved aside
   mitos-gate runlog [--base <dir>] --head <dir>   run-log records parse, one per (task, role, attempt),
                                                  each record file named by its key; with --base, every
                                                  day file equals the base and every base record file
@@ -249,6 +259,7 @@ def cli (args : List String) : IO UInt32 := do
         return 2
       Accept.runAccept c BuiltScan.check
   | "built-scan" :: rest => BuiltScan.readerMain rest
+  | "run-boundary" :: rest => RunBoundary.cli rest usage
   | "runlog" :: rest => RunLog.cli rest usage
   | "content-id" :: rest => ContentId.cli rest usage
   | "sandbox" :: rest => SandboxCli.run rest

@@ -8,7 +8,8 @@ public import MitosGateTest.Workspace
 /-!
 `mitos-gate imports` on the gate binary, run in scratch trees that each plant a few Lean files:
 every layer's allowed and forbidden roots (Base, the YAML seam and the vendor, the core scopes,
-the plugin surface, `gate-test/` and the test-library firewall), that `core/.lake` is skipped but a
+the plugin surface, `gate-test/` and the test-library firewall, and `Lake.Toml`, the one part of
+Lake that `gate/` may import), that `core/.lake` is skipped but a
 nested `.lake` or a lookalike is not, one diagnostic per file for the vendor's name, and that the
 last line names every scope with the count. `imports --policy` prints the twelve rows, every
 package the root `lake-manifest.json` pins is a library root of the last row, an unknown option is
@@ -57,7 +58,7 @@ core/Challenge: Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, Proo
 gate/MitosGate/Base.lean and gate/MitosGate/Base/: Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Lean.Data.Json, MitosGate.Base
 gate/MitosGate/Yaml.lean: Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Lean, MitosGate, {vendor}
 gate/vendor/l4yaml: Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Lean, {vendor}
-other gate/: Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Lean, MitosGate
+other gate/: Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Lean, MitosGate, Lake.Toml
 gate-test/ (lake test): Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Lean, MitosGate, MitosGateTest
 a judged plugin or model module: Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Mitos.Core, Models
 a model's examples module: Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Mitos.Core
@@ -117,7 +118,7 @@ def run (ctx : Context) : CheckM Unit := do
     put "root/gate/MitosGate/Base.lean" "import Std\n"
     chk "a permitted Base root and a child importing it pass" 0 "root" zero
 
-    for m in ["MitosGate.BaseX", "MitosGate.Base'", "Lean.Data.JsonRpc", "Lean"] do
+    for m in ["MitosGate.BaseX", "MitosGate.Base'", "Lean.Data.JsonRpc", "Lean", "Lake.Toml"] do
       put "lookalike/gate/MitosGate/Base/Lookalike.lean" s!"import {m}\n"
       chk s!"{m} is not allowed under Base" 1 "lookalike" "gate/MitosGate/Base/Lookalike.lean:1:"
 
@@ -219,6 +220,12 @@ def run (ctx : Context) : CheckM Unit := do
       chk s!"{file} may not import a quoted «Mathlib.Data.List.Nodup»" 1 "gate-imports" s!"gate/{file}:1:" (some 1)
       put s!"gate-imports/gate/{file}" "import Lean.Elab.Command\n"
       chk s!"{file} may import Lean.Elab.Command" 0 "gate-imports" zero (some 0)
+      for m in ["Lake.Toml", "Lake.Toml.Load"] do
+        put s!"gate-imports/gate/{file}" s!"import {m}\n"
+        chk s!"{file} may import {m}, the toolchain's TOML reader" 0 "gate-imports" zero (some 0)
+      for m in ["Lake", "Lake.Load", "Lake.TomlX", "Lake.Config"] do
+        put s!"gate-imports/gate/{file}" s!"import {m}\n"
+        chk s!"{file} may not import {m}" 1 "gate-imports" s!"gate/{file}:1:" (some 1)
       rm s!"gate-imports/gate/{file}"
 
     put "lake-prefix/core/.lakex/Bad.lean" "import Lean\n"
@@ -259,7 +266,8 @@ def run (ctx : Context) : CheckM Unit := do
       put suiteA s!"import {m}\n"
       chk s!"gate-test may import {m}" 0 "gate-test" zero (some 0)
     for m in ["Mitos.Core", "Mitos.Core.Spec", "Mitos.Impl.Resolve", "Challenge.Resolver",
-        "Models.ToyRequire", "MitosGateTestX.Suite", "MitosGateX.Util", "«MitosGateTest.Suite»"] do
+        "Models.ToyRequire", "MitosGateTestX.Suite", "MitosGateX.Util", "«MitosGateTest.Suite»",
+        "Lake.Toml"] do
       put suiteA s!"import {m}\n"
       chk s!"gate-test may not import {m}" 1 "gate-test" "gate-test/MitosGateTest/Suite/A.lean:1:" (some 1)
     for m in [vendor, s!"{vendor}.Parser"] do
