@@ -21,6 +21,8 @@ OWNER_ID = 31288625
 API = f"https://api.github.com/repos/{REPO}"
 WEB = f"https://github.com/{REPO}"
 API_VERSION = "2026-03-10"
+READ_ATTEMPTS = 4
+READ_BACKOFF = 2
 
 
 class Stop(RuntimeError):
@@ -103,8 +105,20 @@ def get(path, repository=REPO, *, pages=False):
     args = ["gh", "api", "--hostname", "github.com", "--method", "GET", "-H", "Cache-Control: no-cache"]
     if pages:
         args.extend(["--paginate", "--slurp"])
-    result = subprocess.run([*args, f"repos/{repository}/{path}"], capture_output=True, text=True, timeout=60)
-    require(result.returncode == 0, "GitHub state could not be read")
+    reason = ""
+    for attempt in range(READ_ATTEMPTS):
+        if attempt:
+            sleep(READ_BACKOFF * 2 ** (attempt - 1))
+        try:
+            result = subprocess.run([*args, f"repos/{repository}/{path}"], capture_output=True, text=True, timeout=60)
+        except subprocess.TimeoutExpired:
+            reason = "timed out after 60s"
+            continue
+        if result.returncode == 0:
+            break
+        reason = f"exit {result.returncode}: {(result.stderr or result.stdout).strip()[:300]}"
+    else:
+        raise Stop(f"GitHub state could not be read ({path.split('?')[0]}, {READ_ATTEMPTS} attempts): {reason}")
     data = json.loads(result.stdout)
     return [row for page in data for row in page] if pages else data
 
