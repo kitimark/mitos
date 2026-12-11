@@ -22,7 +22,9 @@ def usage : String := "usage: mitos-mutants [--paranoid] [--keep] [<case>...]
   the same folders. --seed N and --limit K keep the first K by a hash of the seed and the id,
   --shard I/N keeps the ids whose hash is I mod N. It reports which current cases a candidate
   reproduces. Judge the candidates with --cases-dir <dir> <id>...: an ill-typed one reads UNBOUND.
-  --cases-dir <dir> reads the cases from <dir> in place of eval/mutants/cases/.
+  --cases-dir <dir> reads the cases from <dir> in place of eval/mutants/cases/. Name the cases when
+  you do: a whole-folder run also wants every Challenge theorem broken by a refuted case, so a folder
+  of generated candidates exits 1. A candidate the comparator still accepts prints as a known gap.
   --prepare writes the workspaces of every case, or of the named ones, to <dir>/<case>/
   (approved run, and refutation run for breaks=) and <dir>/<case>.holes/ (hole run), and judges
   nothing; it writes none for a case the lint refuses. Exit 1 when a case does not prepare, when
@@ -748,10 +750,10 @@ def main (args : List String) : IO UInt32 := do
       IO.eprintln "packagesDir overlaps the workspace sources"
       return 2
   let cases ← if cfg.cases.isEmpty then do
-      unless ← casesDir.isDir do IO.eprintln "mitos-mutants: no eval/mutants/cases/"; return 2
+      unless ← casesDir.isDir do IO.eprintln s!"mitos-mutants: no {casesDir}/"; return 2
       pure (((← casesDir.readDir).map (·.fileName)).qsort (· < ·)).toList
     else pure cfg.cases
-  if cases.isEmpty then IO.eprintln "mitos-mutants: no cases in eval/mutants/cases/"; return 2
+  if cases.isEmpty then IO.eprintln s!"mitos-mutants: no cases in {casesDir}/"; return 2
   let gens ← generatedFor a casesDir cases
   let t0 ← IO.monoMsNow
   let checked ← try (leanCheck a gens (logDir / "challenge.log") reuse).run
