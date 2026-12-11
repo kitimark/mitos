@@ -30,6 +30,8 @@ def failing : Suite := { module := fake "BFail", run := fun _ => expect "fails" 
 def empty : Suite := { module := fake "CEmpty", run := fun _ => pure () }
 def throwing : Suite :=
   { module := fake "DThrows", run := fun _ => throw (IO.userError "boom") }
+/-- A suite that sorts first and ends last of these. -/
+def slow : Suite := { module := fake "AASlow", run := fun _ => do IO.sleep 300; expect "slow" true }
 /-- A suite that rewrites its own file while it runs. -/
 def editing : Suite :=
   { module := fake "EEdits", run := fun ctx => do
@@ -66,6 +68,32 @@ def exitCase (name : String) (suites : List Suite) (args : List String) (code : 
   expect name (got == code && (out.splitOn part).length > 1)
     s!"exit {got}, want {code} and {repr part}; output: {out}"
 
+/-- `a` and `b` are in `out`, and the first `a` comes before every `b`. -/
+def comesBefore (out a b : String) : Bool :=
+  match out.splitOn a with
+  | pre :: _ :: _ => (pre.splitOn b).length == 1 && (out.splitOn b).length > 1
+  | _ => false
+
+/-- Three suites on two workers: the first passes only if the third starts while it runs, which a
+free worker allows and fixed batches of two do not. It waits at most 10 s. -/
+def poolCase : CheckM Unit := do
+  let lateStarted ← IO.mkRef false
+  let waits : Suite := { module := fake "AWaits", run := fun _ => do
+    let mut seen := false
+    for _ in [0:500] do
+      if ← lateStarted.get then
+        seen := true
+        break
+      IO.sleep 20
+    expect "the third suite started while this one ran" seen }
+  let quick : Suite := { module := fake "BQuick", run := fun _ => expect "quick" true }
+  let late : Suite := { module := fake "CLate", run := fun _ => do
+    lateStarted.set true
+    expect "late" true }
+  let ran ← MitosGateTest.Driver.runAll noFiles [waits, quick, late] 2
+  expectEq "a free worker starts the next suite while a slower one still runs"
+    (ran.map (MitosGateTest.Driver.passed ·.2.results)) [true, true, true]
+
 def runSuiteCase (name : String) (s : Suite) (want : List (String × CheckStatus)) :
     CheckM Unit := do
   let rs ← MitosGateTest.Driver.runSuite noFiles s
@@ -84,7 +112,11 @@ def run (ctx : Context) : CheckM Unit := do
   runSuiteCase "a suite that throws fails" throwing [("the suite runs to its end", .fail)]
   let order ← MitosGateTest.Driver.runAll noFiles [failing, passing, empty, failing] 2
   expectEq "runAll keeps the order of the suites, jobs at a time"
-    (order.toList.map (MitosGateTest.Driver.passed ·.results)) [false, true, false, false]
+    (order.map (MitosGateTest.Driver.passed ·.2.results)) [false, true, false, false]
+  poolCase
+  expectEq "a suite whose task gave back no run fails"
+    ((MitosGateTest.Driver.collate [passing] #[] 0).map (MitosGateTest.Driver.passed ·.2.results))
+    [false]
   expectEq "the driver sorts the suites by path"
     ((MitosGateTest.Driver.sorted [failing, passing]).map (·.path)) [passing.path, failing.path]
   let stamped : MitosGateTest.Driver.Ran :=
@@ -98,6 +130,9 @@ def run (ctx : Context) : CheckM Unit := do
     "mitos-test: slowest checks (ms; informational)"
   exitCase "a failed suite: exit 1, and it is named" [passing, failing] ["--jobs", "2"] 1
     s!"mitos-test: failed: {failing.path}"
+  let (code, out, ()) ← drive [passing, slow] ["--jobs", "2"] fun _ => pure ()
+  expect "the console prints the suites in path order, though a later one ends first"
+    (code == 0 && comesBefore out s!"== {slow.path}" s!"== {passing.path}") s!"exit {code}; {out}"
   exitCase "an unknown option: exit 2" [passing] ["--bogus"] 2 "usage"
   exitCase "a --suite that names no suite: exit 2" [passing] ["--suite", "Nope"] 2
     "--suite Nope names no suite"

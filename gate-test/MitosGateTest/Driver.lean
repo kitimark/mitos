@@ -1,7 +1,7 @@
 module
 
 public import MitosGate.ContentId
-public import MitosGate.DecideList
+public import MitosGate.Parallel
 public import MitosGate.SuitesRecord
 public import MitosGateTest.Plan
 public import MitosGateTest.Suite
@@ -11,11 +11,18 @@ public import MitosGateTest.Workspace
 
 /-!
 The `lake test` driver. `MitosGateTest.Main` runs it on the suites that `MitosGateTest.Discover`
-loads, and `Suite.Driver` runs it on suites of its own. It runs the selected suites in the order of
-their source paths, prints each suite's log when the suite ends, and exits 0 only when every check of
-every selected suite passed. With `--record-dir DIR` it also writes `DIR/record.tsv`, rendered by
-`SuitesRecord.renderRecord`, and one `NNN.log` per suite, for
-`mitos-gate suites verify --prefix lean-tests` in CI's `prove` job.
+loads, and `Suite.Driver` runs it on suites of its own. It starts the selected suites in the order
+of their source paths, at most `--jobs` at once, each as soon as a worker is free
+(`MitosGate.Parallel.runJobs`). It prints each suite's log in that order, as soon as the suite and
+every suite before it have ended, and exits 0 only when every check of every selected suite passed.
+With `--record-dir DIR` it also writes `DIR/record.tsv`, rendered by `SuitesRecord.renderRecord`,
+and one `NNN.log` per suite, for `mitos-gate suites verify --prefix lean-tests` in CI's `prove` job.
+
+What it prints and records is `collate`'s list: each selected suite once, in the order of their
+paths, with the run its own task gave back (`collate_suites`, `collate_ok`, `collate_passed`,
+`report_sorted`). `runJobs`' own theorems (`MitosGate.Parallel.program_spec`, `ok_spec`,
+`assemble_sound`) say that the schedule starts each suite once and gives back each run at the
+suite's own index.
 -/
 
 namespace MitosGateTest.Driver
@@ -41,25 +48,64 @@ def runSuite (ctx : Context) (s : Suite) : IO Ran := do
   let rs := if rs.isEmpty then #[{ name := "the suite records a check", status := .fail, stampMs := endMs }] else rs
   return { results := rs, startMs, endMs }
 
-/-- Run `suites`, `jobs` at a time, and return each suite's run in order. -/
-def runAll (ctx : Context) (suites : List Suite) (jobs : Nat) : IO (Array Ran) := do
-  let mut out := #[]
-  let mut rest := suites
-  while !rest.isEmpty do
-    let batch := rest.take jobs
-    rest := rest.drop jobs
-    let tasks ← batch.mapM fun s => IO.asTask (runSuite ctx s) .dedicated
-    for t in tasks do
-      match ← IO.wait t with
-      | .ok rs => out := out.push rs
-      | .error e =>
-        let now ← IO.monoMsNow
-        out := out.push
-          { results := #[{ name := "the suite runs", status := .fail, detail := toString e }],
-            startMs := now, endMs := now }
-  return out
-
 def passed (rs : Array CheckResult) : Bool := rs.all (·.passed)
+
+/-- The run of a suite whose task gave back no run: one failed check that says why. -/
+def lost (why : String) (now : Nat) : Ran :=
+  { results := #[{ name := "the suite runs", status := .fail, detail := why }], startMs := now,
+    endMs := now }
+
+/-- The run a suite's task gave back, or a failed one when the task threw or gave back nothing. -/
+def ranOf (now : Nat) : Option (Except IO.Error Ran) → Ran
+  | some (.ok r) => r
+  | some (.error e) => lost (toString e) now
+  | none => lost "the scheduler gave back no run for the suite" now
+
+/-- Each suite with its run, in the order of `suites`: the run at the suite's own index of `rs`, or a
+failed run (`ranOf`). Unlike `List.zip`, it drops no suite when `rs` is short. -/
+def collate (suites : List Suite) (rs : Array (Except IO.Error Ran)) (now : Nat) :
+    List (Suite × Ran) :=
+  suites.mapIdx fun i s => (s, ranOf now rs[i]?)
+
+theorem length_collate (suites : List Suite) (rs : Array (Except IO.Error Ran)) (now : Nat) :
+    (collate suites rs now).length = suites.length := by
+  simp [collate]
+
+/-- Each suite is reported once, in the order of `suites`. -/
+theorem collate_suites (suites : List Suite) (rs : Array (Except IO.Error Ran)) (now : Nat) :
+    (collate suites rs now).map Prod.fst = suites := by
+  apply List.ext_getElem (by simp [collate])
+  intro i _ _
+  simp [collate]
+
+/-- A suite's report holds the run its own task gave back. -/
+theorem collate_ok {suites : List Suite} {rs : Array (Except IO.Error Ran)} {now i : Nat} {r : Ran}
+    (hi : i < (collate suites rs now).length) (h : rs[i]? = some (.ok r)) :
+    ((collate suites rs now)[i]).2 = r := by
+  simp [collate, h, ranOf]
+
+/-- A suite reads as passed only when its own task gave back a run whose every check passed. -/
+theorem collate_passed {suites : List Suite} {rs : Array (Except IO.Error Ran)} {now i : Nat}
+    (hi : i < (collate suites rs now).length)
+    (hp : passed ((collate suites rs now)[i]).2.results = true) :
+    ∃ r, rs[i]? = some (.ok r) ∧ passed r.results = true := by
+  simp only [collate, List.getElem_mapIdx] at hp
+  cases h : rs[i]? with
+  | none => simp [h, ranOf, lost, passed, CheckResult.passed] at hp
+  | some e =>
+    cases e with
+    | error e => simp [h, ranOf, lost, passed, CheckResult.passed] at hp
+    | ok r => exact ⟨r, rfl, by simpa [h, ranOf] using hp⟩
+
+/-- Run `suites`, at most `jobs` at once, through `MitosGate.Parallel.runJobs`: they start in the
+order of `suites`, each as soon as a worker is free, so a slow suite holds back no worker but its
+own. `onReady` gets each suite with its run in the order of `suites`, as soon as the suite and every
+suite before it have ended. Returns each suite with its run, in that order (`collate`). -/
+def runAll (ctx : Context) (suites : List Suite) (jobs : Nat)
+    (onReady : Suite → Ran → IO Unit := fun _ _ => pure ()) : IO (List (Suite × Ran)) := do
+  let rs ← Parallel.runJobs jobs suites (runSuite ctx) (hooks := { onReady := fun i r => do
+    if let some s := suites[i]? then onReady s (ranOf (← IO.monoMsNow) (some r)) })
+  return collate suites rs (← IO.monoMsNow)
 
 /-- The suite's log, which `--record-dir` saves. It holds no time, so a rerun of the same suite
 writes the same text. -/
@@ -100,9 +146,35 @@ def slowestText (ran : List (Suite × Ran)) : String :=
   String.intercalate "\n" (["mitos-test: slowest suites (ms; informational)"] ++ top suites ++
     ["mitos-test: slowest checks (ms; informational)"] ++ top checks) ++ "\n"
 
+/-- Whether `a`'s path comes before `b`'s, or is the same. -/
+def pathLE (a b : Suite) : Bool := decide (a.path ≤ b.path)
+
 /-- The suites in the order of their paths, the order of `mitos-gate suites verify`'s inventory. -/
-def sorted (suites : List Suite) : List Suite :=
-  (DecideList.sortStrings (suites.map (·.path))).filterMap fun p => suites.find? (·.path == p)
+def sorted (suites : List Suite) : List Suite := suites.mergeSort pathLE
+
+theorem sorted_perm (suites : List Suite) : (sorted suites).Perm suites :=
+  List.mergeSort_perm suites pathLE
+
+theorem sorted_pairwise (suites : List Suite) :
+    (sorted suites).Pairwise fun a b => a.path ≤ b.path := by
+  have h := List.pairwise_mergeSort (le := pathLE)
+    (fun _ _ _ hab hbc => decide_eq_true (Std.le_trans (of_decide_eq_true hab)
+      (of_decide_eq_true hbc)))
+    (fun a b => by
+      cases (Std.le_total : a.path ≤ b.path ∨ b.path ≤ a.path) with
+      | inl h => simp [pathLE, h]
+      | inr h => simp [pathLE, h])
+    suites
+  exact h.imp fun hab => of_decide_eq_true hab
+
+/-- What the driver prints and records comes in the order of the suites' paths: `run` hands
+`execute` the selection of `sorted`, and `collate` keeps its order. -/
+theorem report_sorted (suites : List Suite) (pick : Suite → Bool) (sh : Shard)
+    (rs : Array (Except IO.Error Ran)) (now : Nat) :
+    ((collate (Plan.selectSuites (sorted suites) pick sh) rs now).map Prod.fst).Pairwise
+      fun a b => a.path ≤ b.path := by
+  rw [collate_suites]
+  exact (sorted_pairwise suites).sublist ((byMod_sublist _ _ _).trans List.filter_sublist)
 
 /-- A name given to `--suite` picks the suite whose module is that name, or whose module ends in
 it. -/
@@ -153,18 +225,16 @@ def execute (ctx : Context) (runId : Option String) (o : Plan.Options) (selected
       if ← (FilePath.mk dir).pathExists then
         throw <| IO.userError s!"--record-dir {dir} exists; it must be a fresh directory"
       pure (some (← identity ctx.root runId, ← selected.mapM (digestOf ctx.root)))
-  let results ← runAll ctx selected (o.jobs.getD 1)
-  for (s, r) in selected.zip results.toList do
-    IO.print (consoleText s r)
-  IO.print (slowestText (selected.zip results.toList))
-  let failed := (selected.zip results.toList).filter (!passed ·.2.results)
+  let ran ← runAll ctx selected (o.jobs.getD 1) fun s r => IO.print (consoleText s r)
+  IO.print (slowestText ran)
+  let failed := ran.filter (!passed ·.2.results)
   if let (some dir, some (id, digests)) := (o.recordDir, before) then
     unless (← identity ctx.root runId) == id && (← selected.mapM (digestOf ctx.root)) == digests do
       throw <| IO.userError "the checkout or a suite changed during the run"
     IO.FS.createDir dir
     let mut rows := #[]
     let mut pos := 0
-    for ((s, r), d) in (selected.zip results.toList).zip digests do
+    for ((s, r), d) in ran.zip digests do
       IO.FS.writeFile (FilePath.mk dir / logFileName pos) (logText s r.results)
       rows := rows.push (← row s d (if passed r.results then 0 else 1) pos)
       pos := pos + 1
