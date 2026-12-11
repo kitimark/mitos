@@ -1,6 +1,7 @@
 module
 
 public import MitosGate
+public import MitosGate.Parallel
 public import MitosGateTest.Discover
 public import MitosGateTest.Driver
 public import MitosGateTest.Fixtures
@@ -9,7 +10,9 @@ public import MitosGateTest.Fixtures
 The `lake test` driver (`testDriver = "«mitos-test»"` in `lakefile.toml`): `MitosGateTest.Driver`
 on the suites that `MitosGateTest.Discover.find` loads, after `Discover.buildSuites` builds them,
 from the directory `lake test` runs it in, the repository root. It imports the gate (`MitosGate`), so the suites call the gate's compiled code,
-and `MitosGateTest.Fixtures`, so `lake test` compiles every fixture module of the gate.
+and `MitosGateTest.Fixtures`, so `lake test` compiles every fixture module of the gate. It imports
+`MitosGate.Parallel`, which `mitos-mutants` links and `mitos-gate` does not, so that `Suite.Parallel`
+calls it compiled.
 -/
 
 public def main (args : List String) : IO UInt32 := do
