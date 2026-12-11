@@ -93,11 +93,23 @@ any library likes Mathlib, CSLib, Batteries and any related libs into everywhere
 source code. i'd not to strict them likes this." The pinned libraries are `Init`, `Std` and the
 packages of the root `lake-manifest.json`, and every layer of the import table takes all of them
 (`gate/MitosGate/Imports.lean`, `lake exe mitos-gate imports --policy`). Prefer a library's
-definition or lemma to a new one. No check asks which library a file uses (#1050 tracks a
-report-only one), so the PR owner applies the reuse lens before its PR opens: for each new
+definition or lemma to a new one.
+
+Libraries are for correctness of shipped code first and proof length second (the owner, 11 Dec 2026).
+Where a module in `gate/`, `eval/`, `run/` or `examples/*/Models` decides something (a verdict, a
+plan, a schedule, a partition, a merge, a parse), the decision is a pure Lean function with a
+theorem that states its behaviour, proved against a library's model where one fits: `List` and
+`Multiset` lemmas for order and partition, `List.Pairwise` and `Relation` for chains and
+uniqueness, CSLib `LTS` and simulation for traces and refinement, `Std.Do` (`mvcgen`) for monadic
+code, Plausible for a property not yet proved, Aesop for routine closure. The IO driver around it
+stays thin: argv, files, processes and exit codes, covered by tests. A new or changed decision
+function with no stated property, and no line saying it is glue, blocks its PR. No check asks which
+library a file uses (#1050 tracks a report-only one, parked until a verified-core row has
+shipped), so the PR owner applies the reuse and coverage lens before its PR opens: for each new
 `theorem` or `lemma` under `core/Mitos/Proofs/` and `core/Mitos/Core/`, it runs `exact?`, `apply?`
 and `rw?` on the statement and on each `have`, and the PR body records the library lemma used, or
-one line on why none fits. A finding blocks only when a one-line `exact?` closes a goal that the
+one line on why none fits. For each new or changed decision function it also records the theorem
+or property test that pins it and the library model used, or one line on why the function is glue. A finding blocks only when a one-line `exact?` closes a goal that the
 PR proves by hand in more than a few lines (#1048). A library's tactics run while a file
 elaborates, and the kernel, axiom and comparator checks apply to the proofs they produce as to any
 other. The core permits only the axioms in `core/comparator.json`, so a lemma that needs

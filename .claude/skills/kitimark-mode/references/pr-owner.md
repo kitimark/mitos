@@ -37,7 +37,10 @@ the root resumes that same owner the same way.
    can affect. For Lean work, that includes `cd core && lake check` and
    `lake comparator --paranoid`.
    The reuse lens (`docs/process.md`, Libraries) runs here too: record in the draft body, for each
-   new theorem, the library lemma it uses or why none fits.
+   new theorem, the library lemma it uses or why none fits. The coverage half of the lens: for each
+   new or changed function that decides something in `gate/`, `eval/`, `run/` or
+   `examples/*/Models`, the theorem or property test that pins it, or one line on why it is glue.
+   A decision function with neither blocks (`SKILL.md`, Rounds).
 3. Before the PR opens, run the **pre-pr-review** skill (`.claude/skills/pre-pr-review/SKILL.md`)
    on the committed head and the draft body. It runs `.claude/scripts/pre-pr-check.sh`, then the
    drift, pin and scope reviewers and Comment Sicko. A PR owner cannot spawn them, so at that
