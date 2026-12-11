@@ -293,14 +293,14 @@ partial def drainKeep (h : IO.FS.Handle) (keep : Nat) (acc : ByteArray := .empty
   if chunk.isEmpty then return acc
   drainKeep h keep (if acc.size < keep then acc ++ chunk.extract 0 (keep - acc.size) else acc)
 
-/-- Runs `exe built-scan mod` under `policy` and parses its line. One reader process per judged
-module keeps memory that of one import, and no module's import can disturb another's. The caller
-reads at most `outputCap` bytes of output and kills a reader that prints more. -/
+/-- Runs `exe built-scan mod` under `policy`, started by `Sandbox.spawn`, and parses its line. One
+reader process per judged module keeps memory that of one import, and no module's import can
+disturb another's. The caller reads at most `outputCap` bytes of output and kills a reader that
+prints more. A launch that `Sandbox.spawn` refuses is an error, as a reader that fails is. -/
 def readOne (policy : Sandbox.Policy) (exe : String) (mod : Name) : IO (Except String Facts) := do
-  let argv := Sandbox.argv policy exe #["built-scan", mod.toString (escape := false)]
-  let child ← IO.Process.spawn
-    { cmd := argv[0]!, args := argv.extract 1 argv.size, stdin := .null, stdout := .piped,
-      stderr := .piped }
+  let child ← match ← Sandbox.spawn policy exe #["built-scan", mod.toString (escape := false)] with
+    | .ok child => pure child
+    | .error rs => return .error s!"the reader of {mod} did not start: {Sandbox.Refusal.describe rs}"
   let err ← IO.asTask (drainKeep child.stderr 2000) .dedicated
   let out ← readCapped child.stdout outputCap
   if out.size > outputCap then

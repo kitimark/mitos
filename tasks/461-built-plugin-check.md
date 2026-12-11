@@ -79,7 +79,7 @@ statements:
 - `BuiltScan.kindOfTag?_kindTag`, `BuiltScan.safetyOfTag?_safetyTag`, `BuiltScan.factsFromJson_factsToJson` (the line codec round-trips)
 - `BuiltScan.parse_names : parse asked out = .ok ms → ms.map (·.name) = asked`
 - `Cheats.builtHolds_iff`, `Cheats.pastComparator_iff`, and `Cheats.guardsWhy_holds_iff` restated with `pastComparator comp compOut` in place of `comp = .accept`
-reuse: `MitosGate.CtorIdx.generatedCtorIdxImpl` (unchanged); `Lean.importModules` with `loadExts := false`; `Sandbox.argv` and its policy type; `Accept.report`, `atGate`, `Cause`; the comparator-only log the cheat runner already keeps; `Lean.Compiler.implementedByAttr`, `Lean.IR.declMapExt`, `getModuleEntries` and `getModuleIREntries` for the reader.
+reuse: `MitosGate.CtorIdx.generatedCtorIdxImpl` (unchanged); `Lean.importModules` with `loadExts := false`; `Sandbox.argv` (`Sandbox.spawn` since #1011) and its policy type; `Accept.report`, `atGate`, `Cause`; the comparator-only log the cheat runner already keeps; `Lean.Compiler.implementedByAttr`, `Lean.IR.declMapExt`, `getModuleEntries` and `getModuleIREntries` for the reader.
 fixtures:
 - Pure: `honest` → none; `swapPair` → implemented_by; `lookalikePair`, `misnamedPair` (the shape check passed, the target is not `decl._impl`) → implemented_by, unsafe; `offList` → extension (3); `safeTwin`, `opaqueTwin`, `opaquePartialTwin`, `partialDef`, `strayPartial` (a `partial` constant that is no twin) → unsafe_rec; `unsafeBaseTwin` → unsafe, unsafe_rec; `importedTwin` → unsafe_rec, compiled_name; `shadowHelper`, `strayCompiled` (not owned, no import compiles it) → compiled_name; `strayUnsafe` → unsafe. `misnamedPair`, `opaquePartialTwin`, `strayPartial`, `unsafeBaseTwin` and `strayCompiled` pin guards that the reader's facts make redundant today, so that each clause of a rule has a fixture.
 - Reader probes: `Suite.BuiltCheck` writes each probe to a scratch folder, builds it with `lean -o` (no `-c`, and `LEAN_ABORT_ON_PANIC` unset, so the same-module twin builds), reads it with `BuiltScan.readOne` in `Sandbox.reader`, and compares the rule ids: `ProbeHonest` (a structure, an inductive with a ctorIdx pair, structural and well-founded recursion, `where` and `mutual` helpers, an instance, `deriving Repr, DecidableEq`, a `simp` lemma, a doc comment) → none; `ProbeAttrs` (`implemented_by`, `extern`, `export`, `csimp`, `initialize`, `never_extract`) → extension, implemented_by; `ProbeComputed` (computed fields) → extension, implemented_by, unsafe; `ProbePartial` (`partial def`, an `unsafe` term) → implemented_by, unsafe_rec; `ProbeSyntax` (`syntax`, `macro`, `notation`) → extension; `ProbeTwin` → unsafe_rec; `ProbeLookalike` (`set_option genCtorIdx false in` and a hand-written ctorIdx pair) → implemented_by, unsafe; `ProbeShadow` (`def Mitos.instReprSpan.repr._redArg`, importing `Mitos.Core`) → compiled_name. Acme's four modules give none through `accept`.
@@ -233,8 +233,9 @@ No other case changes.
    which is hygiene-aware: with `++`, a hygienic name such as a `_hyg` helper of `ProbeAttrs`
    became another name and Lean panicked (`unreachable @ extractMainModule`). A `#guard` pins
    `ownerPart n == n` on a hygienic name.
-8. The gate now needs a normal user: `Sandbox.argv` refuses root, and gate 2's reader runs
-   through it. CI's runners are not root; docs/process.md's Local setup says so.
+8. The gate now needs a normal user: `Sandbox.spawn` refuses root, and gate 2's reader starts
+   through it (#1011; until then the front step of `Sandbox.argv` refused root). CI's runners are
+   not root; docs/process.md's Local setup says so.
 
 ## Done when
 - [x] all `checks` pass locally (hosted CI runs on the PR)

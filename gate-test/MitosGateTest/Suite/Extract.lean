@@ -25,7 +25,9 @@ program is a stand-in (`bash` in a busy loop, `yes`): a plugin that diverges can
 `extract run` refuses one that is not the accepted one before it builds anything.
 
 Like `SandboxProbes`, the program half needs a normal user, `bwrap`, unprivileged user namespaces,
-and a core whose packages are built. It fails when they are missing.
+and a core whose packages are built. It fails when they are missing. One case runs for every
+caller: `Worker.launch` refuses a root caller, which `unshare --user --map-root-user` makes on any
+host (`worker root launch refused`).
 -/
 
 namespace MitosGateTest.Suite.Extract
@@ -157,6 +159,35 @@ def launchChecks (unique : String) : CheckM Unit := do
   let r ← runFile (← policy echo 10) echo .empty
   expect "a line that is not a mark is bad output" (match r.status with | .badOutput _ => true | _ => false)
     (repr r.status |>.pretty)
+
+/-! ### A root caller -/
+
+/-- `Worker.launch` of `true` through the launch fixture's `worker-launch`, behind
+`unshare --user --map-root-user` when `mapped`, where the launch's effective user id is 0 on any
+host, and behind no caller otherwise. -/
+def rootLaunch (ctx : Context) (mapped : Bool) : IO SandboxProbes.Ran := do
+  let toolchain ← match ← SandboxProbes.toolchainPrefix with
+    | .ok t => pure t
+    | .error e => return { code := 2, out := "", err := e }
+  let fixture := ctx.root / "gate-test" / "fixtures" / "sandbox" / "Launch.lean"
+  let v := #[(toolchain / "bin" / "lean").toString, "--run", fixture.toString, "worker-launch", "10",
+    ← usrBin "true"]
+  let (cmd, args) := if mapped then ("/usr/bin/unshare", #["--user", "--map-root-user", "--"] ++ v)
+    else (v[0]!, v.extract 1 v.size)
+  SandboxProbes.spawnRun cmd args #[("LEAN_PATH", ← IO.getEnv "LEAN_PATH")] 120000
+
+/-- `worker root launch refused`: behind a root caller, `Worker.launch` starts nothing and says to
+run it as a normal user, the launch fixture's exit 125. Without the refusal, `true` runs and exits
+0. For a normal user, the same launch behind no caller must run `true` (the pin), so the fixture
+does not exit 125 whoever calls it. -/
+def rootCase (ctx : Context) : CheckM Unit := do
+  let r ← rootLaunch ctx true
+  expect "worker root launch refused" (r.holds (SandboxProbes.Launch.root r))
+    s!"exit {r.code}: {r.err}"
+  if (← SandboxProbes.effectiveUid) != some 0 then
+    let r ← rootLaunch ctx false
+    expect "pin: the worker root case's launch runs for a normal user" (r.holds (r.code == 0))
+      s!"exit {r.code}: {r.err}"
 
 /-! ### `mitos-gate extract` -/
 
@@ -319,7 +350,8 @@ def selecting (ctx : Context) : CheckM Unit := do
 def run (ctx : Context) : CheckM Unit := do
   grammar
   readTable
-  match ← SandboxProbes.Host.check with
+  rootCase ctx
+  match ← SandboxProbes.Host.check (refuser := "Worker.launch") with
   | .error e => expect "the host can run a worker" false e
   | .ok _ =>
     launchChecks s!"{(← IO.monoNanosNow) % 1000000000}"

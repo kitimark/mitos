@@ -17,7 +17,8 @@ the author policy. It replaced the wrapper `gate/author-sandbox.sh` and the prin
 
 - the refusals before anything runs: a root caller, the usage, a scratch or workspace directory
   that does not exist, a second `--workspace`, a path or a toolchain prefix with a newline, a
-  policy that refuses the fixture, each of the five tools hidden by a bind of `/dev/null`;
+  policy that refuses the fixture, each of the five tools hidden by a bind of `/dev/null` (a
+  refusal of `Sandbox.spawn`, named `launch …`);
 - a default scratch directory, made under `TMPDIR`, printed and kept after a refusal, and taken as
   its real path when `TMPDIR` is a link;
 - the command's standard input `/dev/null` and its standard output and error two pipes of their
@@ -179,12 +180,17 @@ def Fx.make (root base : FilePath) : IO Fx := do
 /-! ### The cases -/
 
 /-- `author root refusal`: the fixture's command under `unshare --user --map-root-user`, where the
-caller's effective user id is 0. -/
+caller's effective user id is 0. The refusal comes first: no default scratch directory is made
+under `TMPDIR` (the base) and none is printed. -/
 def Fx.rootCase (fx : Fx) : CheckM Unit := do
+  let before ← fx.base.readDir
   let r ← spawnRun "/usr/bin/unshare"
     #["--user", "--map-root-user", "--", fx.gate.toString, "sandbox", "author", "accept",
       "--workspace", fx.ws.toString] (fx.env fx.tool fx.stubBin) 15000 (cwd := some fx.base)
-  expect "author root refusal" (rootRefused r) s!"{r.code}, {repr r.rawOut}, {repr r.err}"
+  let made := (← fx.base.readDir).filter fun e => !before.any (·.fileName == e.fileName)
+  expect "author root refusal"
+    (rootRefused r && made.isEmpty && (printedScratch r.err).isNone)
+    s!"{r.code}, {repr r.rawOut}, {repr r.err}, made {made.map (·.fileName)}"
 
 def Fx.refusal (fx : Fx) (name : String) (args : List String) (reason : String)
     (tool : Option FilePath := none) (leanExit : Nat := 0) : CheckM Unit := do
@@ -259,9 +265,10 @@ def Fx.cases (fx : Fx) : CheckM Unit := do
     s!"{r.code}, {repr r.rawOut}, {repr r.err}"
 
 /-- `author hands the command /dev/null and pipes`: the caller's descriptor 0 is a regular file
-and 1 and 2 are two logs, which the front step would refuse, and the command starts: the fixture's
-gate, inside the author policy, prints `accept`'s usage through the author entry's error pipe onto
-the error log, nothing onto the output log, and exits 2. -/
+and 1 and 2 are two logs, which `Sandbox.spawn` never passes on, and the command starts: the
+fixture's gate, inside the author policy, prints `accept`'s usage through the author entry's error
+pipe onto the error log, nothing onto the output log, and exits 2. No `sandbox: ` line, the entry's
+refusal or the closer's error, is printed. -/
 def Fx.pipesCase (fx : Fx) : CheckM Unit := do
   let input := fx.base / "stdin"
   let outLog := fx.base / "author.out"
@@ -278,12 +285,12 @@ def Fx.pipesCase (fx : Fx) : CheckM Unit := do
   let err ← IO.FS.readFile errLog
   expect "author hands the command /dev/null and pipes"
     (r.holds (r.code == 2) && out.isEmpty && Workspace.has err "mitos-gate accept --workspace" &&
-      !Workspace.has err "sandbox: descriptor" && !Workspace.has err "usage: lake exe")
+      !Workspace.has err "sandbox: " && !Workspace.has err "usage: lake exe")
     s!"{r.code}, {repr out}, {repr (err.take 600).toString}"
 
-/-- `author refuses a missing <tool>`: in a user and mount namespace of its own, with the caller's
+/-- `launch refuses a missing <tool>`: in a user and mount namespace of its own, with the caller's
 user id and its capabilities kept, a bind of `/dev/null` over the tool takes its regular file away,
-then the fixture's gate runs. -/
+then the fixture's gate runs, and `Sandbox.spawn` refuses (`Refusal.tool`). -/
 def Fx.toolCases (fx : Fx) : CheckM Unit := do
   let script := "mount --bind /dev/null \"$1\" && shift && exec \"$@\""
   for tool in tools do
@@ -292,7 +299,7 @@ def Fx.toolCases (fx : Fx) : CheckM Unit := do
         "sh", tool, fx.gate.toString, "sandbox", "author", "--scratch", fx.scratch.toString,
         "accept", "--workspace", fx.ws.toString]) (fx.env fx.tool fx.leanBin) 30000
       (cwd := some fx.base)
-    expect s!"author refuses a missing {tool}" (toolRefused tool r)
+    expect s!"launch refuses a missing {tool}" (toolRefused tool r)
       s!"{r.code}, {repr r.rawOut}, {repr (r.err.take 512).toString}"
 
 /-! ### The end-to-end accept -/

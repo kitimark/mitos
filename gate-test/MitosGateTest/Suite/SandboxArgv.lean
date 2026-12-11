@@ -13,9 +13,9 @@ the `--seconds` limits (`Policy.tighten`), the refusal table, the scratch overla
 syntax (`AuthorPaths.make`, `AbsPath.parse`), and the file-system refusals of `authorPolicy` and
 `workerPolicy` on fixture directories: a symlink component, an absent path, a symlink or the wrong
 kind at each of the 9 author paths, a dangling or regular `scratch/home` and `scratch/tmp`, and a
-reused scratch. No case starts `bwrap`: `Suite.SandboxProbes` runs the vectors under the real
-tools, and `Suite.SandboxAuthor` runs `mitos-gate sandbox author`. Each case keeps the name it had
-in #988's shell script.
+reused scratch. No case starts `bwrap`: the two refusals of `Sandbox.spawn` here start nothing,
+`Suite.SandboxProbes` runs the launch under the real tools, and `Suite.SandboxAuthor` runs
+`mitos-gate sandbox author`. Each case keeps the name it had in #988's shell script.
 -/
 
 namespace MitosGateTest.Suite.SandboxArgv
@@ -31,21 +31,25 @@ def refused (name : String) (act : IO α) (reason : String) : CheckM Unit := do
     let msg := e.toString
     expect name (Workspace.has msg reason) s!"{repr msg} does not hold {repr reason}"
 
+/-- `Sandbox.spawn` refused with `reason` among its reasons, and started nothing. A launch that
+started fails the case, after its process is killed and reaped. -/
+def spawnRefused (name : String) (p : Policy) (cmd : String) (args : Array String)
+    (reason : Refusal) : CheckM Unit := do
+  match ← spawn p cmd args with
+  | .ok child =>
+    try child.kill catch _ => pure ()
+    discard <| child.wait
+    expect name false s!"it started; wanted the refusal {repr reason}"
+  | .error rs => expect name (rs.contains reason) s!"{repr rs} does not hold {repr reason}"
+
 /-- `refused` for a failed `Except`, such as `Policy.tighten`. -/
 def refusedLimit (name : String) (r : Except String Policy) (reason : String) : CheckM Unit :=
   match r with
   | .ok _ => expect name false s!"accepted a limit; wanted a refusal that holds {repr reason}"
   | .error msg => expect name (Workspace.has msg reason) s!"{repr msg} does not hold {repr reason}"
 
-/-- The front step of `Sandbox.argv`, spelled out so that a change to its text fails here. -/
-def front : String := r#"if (( EUID == 0 )); then echo "sandbox: run it as a normal user, not root" >&2; exit 125; fi
-for n in 0 1 2; do
-  if [[ -t $n ]] || ! { [[ -p /dev/fd/$n ]] || [[ -S /dev/fd/$n ]] || [[ -c /dev/fd/$n ]]; }; then
-    echo "sandbox: descriptor $n is not a pipe, a socket or a device other than a terminal" >&2
-    exit 125
-  fi
-done
-[[ -d /proc/self/fd && -r /proc/self/fd && -x /proc/self/fd ]] || exit 125
+/-- The closer of `Sandbox.argv`, spelled out so that a change to its text fails here. -/
+def closerText : String := r#"[[ -d /proc/self/fd && -r /proc/self/fd && -x /proc/self/fd ]] || exit 125
 for f in /proc/self/fd/*; do
   n=${f##*/}
   [[ $n =~ ^[0-9]+$ ]] || exit 125
@@ -59,7 +63,7 @@ def golden (seconds : String) (nest : List String) (mounts : List (String × Str
     (command : List String) : Array String :=
   let system := [("--ro-bind", "/usr")] ++
     ["/bin", "/lib", "/lib64", "/sbin"].map ("--ro-bind-try", ·)
-  ( ["/bin/bash", "-p", "-c", front, "sandbox", "/usr/bin/unshare", "--user", "--map-current-user",
+  ( ["/bin/bash", "-p", "-c", closerText, "sandbox", "/usr/bin/unshare", "--user", "--map-current-user",
      "--pid", "--fork", "--mount-proc", "--kill-child", "--", "/usr/bin/timeout", "--signal=TERM",
      "--kill-after=5", seconds, "/usr/bin/bwrap", "--unshare-user", "--unshare-ipc",
      "--unshare-pid", "--unshare-net", "--unshare-uts", "--unshare-cgroup-try"] ++ nest ++
@@ -171,8 +175,9 @@ def run (_ : Context) : CheckM Unit := IO.FS.withTempDir fun temp => do
   | .error e => expect "author limit" false e
   | .ok p => expectEq "author limit" (timeLimit (argv p "/usr/bin/true" #[])) (some "540")
 
-  -- The refusal table: the launch checks of `checkedArgv`, the limits and the paths.
-  refused "empty command" (checkedArgv workerP "" #[]) "empty"
+  -- The refusal table: the launch's own refusals (`Sandbox.spawn`), the limits and the paths.
+  spawnRefused "empty command" workerP "" #[] .emptyCommand
+  spawnRefused "argument with a NUL byte" workerP program #["a\x00b"] .nul
   refusedLimit "limit zero" (workerP.tighten 0) "between"
   refusedLimit "limit increase" (workerP.tighten 301) "between"
   refusedLimit "author limit increase" (authorP.tighten 541) "between"

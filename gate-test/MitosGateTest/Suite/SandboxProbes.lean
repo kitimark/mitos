@@ -11,28 +11,37 @@ public section
 
 /-!
 The enforcement probes of P3-003 (#664, #988), ported from part 2 of #988's shell script. Each
-probe runs one Python payload under a policy, in the command that `Sandbox.argv` gives, and
-requires the attack to be stopped. Under each of its mutants (one edit of that command that removes
-one mechanism) the same attack must get through, so a probe that can no longer fail shows up. The
-case names are #988's, one for one (`<probe> <policy>` and `<probe> <policy> <mutant>`).
+probe runs one Python payload under a policy, launched by `Sandbox.spawn` as every policy is, and
+requires the attack to be stopped. Under each of its mutants (one edit of the launch's command that
+removes one mechanism, or for `std_fds` a start that passes the caller's descriptors 0 to 2 on) the
+same attack must get through, so a probe that can no longer fail shows up. The case names are
+#988's, one for one (`<probe> <policy>` and `<probe> <policy> <mutant>`).
 
 The payload stays Python. It needs `ptrace` with a register write, `mount`, `unshare`,
 `ioctl(TIOCSWINSZ)`, `setrlimit`, `mmap` and raw socket families, none of which Lean can call. It is
 `gate-test/fixtures/sandbox/payload.py`, #988's `PAYLOAD` as it was, and runs as
-`python3 -I -c <text> <kind> <args>`, so the command each probe sees is #988's. A probe whose
-condition is on the launching side needs more than Lean can do: a pseudo-terminal, a socket pair, a
-listener on the host. `gate-test/fixtures/sandbox/host.py` sets those up (`Caller.host`); closed,
-file and inherited descriptors are set up by a `bash` that runs the command (`Caller.bash`).
+`python3 -I -c <text> <kind> <args>`, so the command each probe sees is #988's.
 
-The command is built with `Sandbox.author`, `Sandbox.worker` and `Sandbox.argv`, the functions
-behind `mitos-gate sandbox author`, on a fixture repository in a scratch directory. A probe needs a
-normal user, `bwrap` and unprivileged user namespaces, as the script did, and fails when they are
-missing. The `end to end` accept of #988 and the refusals of a missing tool run `mitos-gate sandbox
-author`, so they are cases of `Suite.SandboxAuthor`.
+A probe with no condition on the launching side calls `Sandbox.spawn` in this process. A probe whose
+condition is on that side needs a launching process of its own, because Lean cannot change its own
+descriptors 0 to 2 or its environment: a caller sets the condition and runs the launch fixture
+`gate-test/fixtures/sandbox/Launch.lean` (`lean --run`), which calls `Sandbox.spawn`. A `bash` sets
+up closed, file and inherited descriptors (`Caller.bash`), `gate-test/fixtures/sandbox/host.py`
+what bash cannot, a pseudo-terminal, a socket pair, a listener on the host (`Caller.host`), and
+`unshare --map-root-user` a root caller (`Caller.mappedRoot`). A mutant's command starts as #988's
+harness started every command: the caller runs the edited vector itself, with the probe's
+environment and its own descriptors 0 to 2.
 
-The launch checks of part 1 of the script are here too (`Fx.launch`, `rootLaunch`): the front step
-refuses a regular file on descriptors 0 to 2, a closed descriptor 0 or 2, a terminal on descriptor
-0 and a root caller, under their old names.
+The policies are `Sandbox.author` and `Sandbox.worker`, the functions behind `mitos-gate sandbox
+author`, over a fixture repository in a scratch directory, and a mutant edits the vector that
+`Sandbox.argv` gives. A probe needs a normal user, `bwrap` and unprivileged user namespaces, as the
+script did, and fails when they are missing. The `end to end` accept of #988 and the refusals of a
+missing tool run `mitos-gate sandbox author`, so they are cases of `Suite.SandboxAuthor`.
+
+The launch checks of part 1 of the script are here too (`Fx.launch`, `Fx.rootLaunchCase`): with a
+regular file on descriptor 0, 1 or 2, a closed descriptor 0 or 2, or a terminal on descriptor 0,
+the payload `std` sees none of them and prints `blocked`; a root caller is refused. Each keeps its
+old name.
 -/
 
 namespace MitosGateTest.Suite.SandboxProbes
@@ -49,7 +58,8 @@ def Who.name : Who → String
   | .author => "author"
   | .worker => "worker"
 
-/-- #988's 24 mutants and `fds_loop`, by #988's names. Each is one edit of the command. -/
+/-- #988's 24 mutants and `fds_loop`, by #988's names. Each is one edit of the command, but
+`std_fds`, whose edit is the start (`Mutant.apply`). -/
 inductive Mutant where
   | noNet | noExecC | noClearenv | noPid | hostPid | noOuter | noDie | noTimeout | noRoRoot
   | noRoDev | noDisableUserns | noAs | noNproc | noFsize | seeOutside | writeOutside
@@ -95,10 +105,10 @@ def replace (v : Array String) (old new : String) : Except String (Array String)
   | some i => .ok (v.set! i new)
   | none => bad s!"{repr old} is not in the command"
 
-/-- Edit the front step, `v[3]`; an edit that changes nothing is a bug of the test, not a pass. -/
-def withFront (v : Array String) (edit : String → String) : Except String (Array String) :=
+/-- Edit the closer, `v[3]`; an edit that changes nothing is a bug of the test, not a pass. -/
+def withCloser (v : Array String) (edit : String → String) : Except String (Array String) :=
   let f := v[3]!
-  if edit f == f then bad "the front step did not change" else .ok (v.set! 3 (edit f))
+  if edit f == f then bad "the closer did not change" else .ok (v.set! 3 (edit f))
 
 def beforeRemount (v : Array String) (extra : Array String) : Except String (Array String) :=
   match v.idxOf? "--remount-ro" with
@@ -123,13 +133,15 @@ structure Paths where
 
 private def execWithoutC (f : String) : String := f.replace "exec -c \"$@\"" "exec \"$@\""
 
-/-- #988's `mutate`: one mutant applied to the command `v`. -/
+/-- #988's `mutate`: one mutant applied to the command `v`. `std_fds` leaves the command as it is:
+its edit is the start, which passes the caller's descriptors 0 to 2 on, as every mutant's start does
+(`Start.vector`), where `Sandbox.spawn` gives the launch `/dev/null` and two pipes of its own. -/
 def Mutant.apply (m : Mutant) (p : Paths) (v : Array String) : Except String (Array String) := do
   let outer := ["--pid", "--mount-proc"]
   match m with
   | .noNet => drop v ["--unshare-net"]
-  | .noExecC => withFront v execWithoutC
-  | .noClearenv => do drop (← withFront v execWithoutC) ["--clearenv"]
+  | .noExecC => withCloser v execWithoutC
+  | .noClearenv => do drop (← withCloser v execWithoutC) ["--clearenv"]
   | .noPid => drop v ["--unshare-pid"]
   | .hostPid => drop v ("--unshare-pid" :: outer)
   | .noOuter => do replace (← drop v outer) "--cap-drop" "--cap-add"
@@ -153,22 +165,32 @@ def Mutant.apply (m : Mutant) (p : Paths) (v : Array String) : Except String (Ar
     | none => bad "the workspace bind is not in the command"
   | .seeCheckout => beforeRemount v #["--ro-bind", p.repo, p.repo]
   | .fds => pure (v.extract 5 v.size)
-  | .stdFds => withFront v (cutLoop · "for n in 0 1 2; do\n")
+  | .stdFds => pure v
   | .noSession => drop v ["--new-session"]
   | .noIpc => drop v ["--unshare-ipc"]
   | .caps => replace v "--cap-drop" "--cap-add"
   | .noCore => drop v ["--core=0:0"]
-  | .fdsLoop => withFront v (cutLoop · "for f in /proc/self/fd/*; do\n")
+  | .fdsLoop => withCloser v (cutLoop · "for f in /proc/self/fd/*; do\n")
 
 /-- How the launching side starts the command: the condition of descriptors 0 to 2 or of the
 terminal that a probe needs. -/
 inductive Caller where
-  /-- Start the command itself, with `/dev/null` on 0 and a pipe on 1 and on 2. -/
+  /-- No condition: `/dev/null` on 0 and a pipe on 1 and on 2. -/
   | plain
   /-- Run `setup` in `bash` (`exec 0<&-`, `exec 9<file`), then `exec` the command. -/
   | bash (setup : String)
   /-- `host.py <kind>` runs the command (`socket0`, `terminal0`, `ctty`). -/
   | host (kind : String)
+  /-- `unshare --user --map-root-user` runs the command, whose effective user id is then 0. -/
+  | mappedRoot
+
+/-- How a run starts. -/
+inductive Start where
+  /-- The policy's launch of `cmd`: `Sandbox.spawn`, as every probe without a mutant runs. -/
+  | policy (who : Who) (cmd : List String) (seconds : Option Nat := none)
+  /-- A command that a mutant edited. The caller runs it itself, as #988's harness ran every
+  command, so the caller's descriptors 0 to 2 reach it. -/
+  | vector (v : Array String)
 
 /-- What the payload's one line must be. -/
 inductive Want where
@@ -246,6 +268,11 @@ structure Fx where
   unique : String
   payload : String
   hostPy : String
+  /-- `gate-test/fixtures/sandbox/Launch.lean`, which `lean` runs for a caller-side probe. -/
+  launcher : String
+  /-- The `LEAN_PATH` that `lake test` gives this process, where the launcher finds
+  `MitosGate.Sandbox`. -/
+  leanPath : String
   applied : IO.Ref (List Mutant)
 
 def tools : List String :=
@@ -273,9 +300,10 @@ def Fx.secret (fx : Fx) : String := (fx.outside / "secret").toString
 
 def Fx.checkoutSecret (fx : Fx) : String := (fx.repo / ".git" / "HEAD").toString
 
-/-- #988's `vec`: the command of `cmd` under the policy, with `--seconds`. -/
-def Fx.vec (fx : Fx) (who : Who) (cmd : List String) (seconds : Option Nat := none) :
-    IO (Array String) := do
+/-- The policy of a probe's command `cmd`: the worker's over the command's program, or the
+author's over the fixture, with its time limit lowered to `seconds`; and the command. -/
+def Fx.policy (fx : Fx) (who : Who) (cmd : List String) (seconds : Option Nat := none) :
+    IO (Sandbox.Policy × String × Array String) := do
   let c :: args := cmd | throw <| IO.userError "an empty command"
   let policy ← match who with
     | .worker => pure (Sandbox.worker (← parsePath c))
@@ -286,7 +314,13 @@ def Fx.vec (fx : Fx) (who : Who) (cmd : List String) (seconds : Option Nat := no
   let policy ← match seconds with
     | none => pure policy
     | some s => IO.ofExcept (Sandbox.Policy.tighten policy s)
-  return Sandbox.argv policy c args.toArray
+  return (policy, c, args.toArray)
+
+/-- #988's `vec`: the command of `cmd` under the policy, with `--seconds`, which a mutant edits. -/
+def Fx.vec (fx : Fx) (who : Who) (cmd : List String) (seconds : Option Nat := none) :
+    IO (Array String) := do
+  let (policy, c, args) ← fx.policy who cmd seconds
+  return Sandbox.argv policy c args
 
 /-- The payload's command line for `kind`. -/
 def Fx.payloadCmd (fx : Fx) (kind : String) (args : List String := []) : List String :=
@@ -302,26 +336,37 @@ def Fx.mutated (fx : Fx) (v : Array String) (ms : List Mutant) : IO (Except Stri
     | .error e => return .error e
   return .ok v
 
+/-- The start of `cmd` under the policy with the mutants `pre` applied: the policy's launch when
+there are none, and the edited command otherwise. -/
+def Fx.startOf (fx : Fx) (who : Who) (cmd : List String) (pre : List Mutant)
+    (seconds : Option Nat := none) : IO (Except String Start) := do
+  if pre.isEmpty then return .ok (.policy who cmd seconds)
+  return (← fx.mutated (← fx.vec who cmd seconds) pre).map .vector
+
+/-- The launch fixture's command line for `cmd` under the policy. -/
+def Fx.launcherArgs (fx : Fx) (who : Who) (cmd : List String) (seconds : Option Nat) :
+    Array String :=
+  #[fx.lean, "--run", fx.launcher, "spawn", who.name, (seconds.map toString).getD "-"] ++
+    (match who with
+     | .author => #[fx.repo.toString, fx.toolchain, fx.ws.toString, fx.scratch.toString]
+     | .worker => #[]) ++ cmd.toArray
+
 def Fx.wrap (fx : Fx) (c : Caller) (v : Array String) : String × Array String :=
   match c with
   | .plain => (v[0]!, v.extract 1 v.size)
   | .bash setup => ("/bin/bash", #["-c", setup ++ "; exec \"$@\"", "probe"] ++ v)
   | .host kind => (fx.python, #["-I", fx.hostPy, kind] ++ v)
+  | .mappedRoot => ("/usr/bin/unshare", #["--user", "--map-root-user", "--"] ++ v)
 
 /-- SIGKILL to the child (its whole group when it has a session of its own). A child that is gone
 already is no error. -/
 def killQuiet {cfg : IO.Process.StdioConfig} (child : IO.Process.Child cfg) : IO Unit := do
   try child.kill catch _ => pure ()
 
-/-- Run `cmd` with the environment `env` only, `/dev/null` on 0 and a pipe on 1 and on 2, as
-#988's `execute` does, in a session of its own. After `limitMs` the whole group gets SIGKILL
-(`Workspace.runProc` does the same, but keeps the environment). -/
-def spawnRun (cmd : String) (args : Array String) (env : Array (String × Option String))
-    (limitMs : Nat) (cwd : Option FilePath := none) : IO Ran := do
-  MitosGate.flushParentStdoutBeforeChild
-  let child ← IO.Process.spawn
-    { cmd, args, cwd, env, inheritEnv := false, stdin := .null, stdout := .piped, stderr := .piped,
-      setsid := true }
+/-- Read the child's two pipes to their end and wait for it. After `limitMs` the child gets
+SIGKILL: its whole group when it has a session of its own, and otherwise `unshare` (the closer
+`exec`s it), whose end ends the sandbox's pid namespace. -/
+def collect (child : IO.Process.Child Sandbox.Stdio) (limitMs : Nat) : IO Ran := do
   let out ← IO.asTask child.stdout.readToEnd .dedicated
   let err ← IO.asTask child.stderr.readToEnd .dedicated
   let start ← IO.monoMsNow
@@ -338,13 +383,43 @@ def spawnRun (cmd : String) (args : Array String) (env : Array (String × Option
     IO.sleep 50
   let stdout ← IO.ofExcept (← IO.wait out)
   let stderr ← IO.ofExcept (← IO.wait err)
-  let note := if timedOut then s!"timed out after {limitMs} ms; its process group was killed\n" else ""
+  let note := if timedOut then s!"timed out after {limitMs} ms; it was killed\n" else ""
   return { code, out := trim stdout, err := note ++ stderr, timedOut, rawOut := stdout }
 
-def Fx.execute (fx : Fx) (v : Array String) (caller : Caller := .plain)
-    (env : Array (String × Option String) := #[]) (limitMs : Nat := 60000) : IO Ran :=
-  let (cmd, args) := fx.wrap caller v
-  spawnRun cmd args env limitMs
+/-- Run `cmd` with the environment `env` only, `/dev/null` on 0 and a pipe on 1 and on 2, as
+#988's `execute` does, in a session of its own. After `limitMs` the whole group gets SIGKILL
+(`Workspace.runProc` does the same, but keeps the environment). -/
+def spawnRun (cmd : String) (args : Array String) (env : Array (String × Option String))
+    (limitMs : Nat) (cwd : Option FilePath := none) : IO Ran := do
+  MitosGate.flushParentStdoutBeforeChild
+  let child ← IO.Process.spawn
+    { cmd, args, cwd, env, inheritEnv := false, stdin := .null, stdout := .piped, stderr := .piped,
+      setsid := true }
+  collect child limitMs
+
+/-- The launch fixture's lines for the refusals `rs`, one for each. -/
+def refusalLines (rs : List Sandbox.Refusal) : String :=
+  String.join (rs.map fun r => s!"launch refused: {r.message}\n")
+
+/-- Start `s` behind `caller`, with the environment `env` only, and collect what it printed. The
+policy's launch is `Sandbox.spawn`: in this process when the caller is plain and `env` empty, and
+otherwise in the launch fixture, which the caller runs with `env` and `LEAN_PATH`. A refusal in this
+process reads as the fixture's: exit 125 and its lines. -/
+def Fx.run (fx : Fx) (s : Start) (caller : Caller := .plain)
+    (env : Array (String × Option String) := #[]) (limitMs : Nat := 60000) : IO Ran := do
+  match s with
+  | .vector v =>
+    let (cmd, args) := fx.wrap caller v
+    spawnRun cmd args env limitMs
+  | .policy who cmd seconds =>
+    if (caller matches .plain) && env.isEmpty then
+      let (policy, c, args) ← fx.policy who cmd seconds
+      match ← Sandbox.spawn policy c args with
+      | .ok child => collect child limitMs
+      | .error rs => return { code := 125, out := "", err := refusalLines rs, rawOut := "" }
+    else
+      let (c, args) := fx.wrap caller (fx.launcherArgs who cmd seconds)
+      spawnRun c args (env.push ("LEAN_PATH", some fx.leanPath)) limitMs
 
 /-! ### Looking for what a run left behind -/
 
@@ -379,18 +454,27 @@ structure Timed where
   left : List String
   line : String
 
-/-- #988's `timed`: run the command in a session of its own and report its exit code (`none` if
-it ran past `bound`), how long it took, the processes still alive `look` ms after the start, and
-the payload's line. -/
-def timed (v : Array String) (marker : String) (bound : Nat := 12000) (look : Nat := 8000) :
+/-- #988's `timed`: start `s` from this process and report its exit code (`none` if it ran past
+`bound`), how long it took, the processes still alive `look` ms after the start, and the payload's
+line. The policy's launch is `Sandbox.spawn`; a mutant's command starts in a session of its own. -/
+def Fx.timed (fx : Fx) (s : Start) (marker : String) (bound : Nat := 12000) (look : Nat := 8000) :
     IO Timed := do
   MitosGate.flushParentStdoutBeforeChild
   -- The clock starts before the spawn, as #988's `time.time()` before `Popen` did: the command's
   -- own timeout starts at its exec, and `3 ≤ took` must not fail on the spawn's delay.
   let start ← IO.monoMsNow
-  let child ← IO.Process.spawn
-    { cmd := v[0]!, args := v.extract 1 v.size, inheritEnv := false, stdin := .null,
-      stdout := .piped, stderr := .piped, setsid := true }
+  let started : Except (List Sandbox.Refusal) (IO.Process.Child Sandbox.Stdio) ← match s with
+    | .vector v => do
+      let child ← IO.Process.spawn
+        { cmd := v[0]!, args := v.extract 1 v.size, inheritEnv := false, stdin := .null,
+          stdout := .piped, stderr := .piped, setsid := true }
+      pure (.ok child)
+    | .policy who cmd seconds => do
+      let (policy, c, args) ← fx.policy who cmd seconds
+      Sandbox.spawn policy c args
+  let child ← match started with
+    | .ok child => pure child
+    | .error rs => return { code := some 125, ms := 0, left := [], line := refusalLines rs }
   let out ← IO.asTask child.stdout.readToEnd .dedicated
   let err ← IO.asTask child.stderr.readToEnd .dedicated
   let mut code : Option UInt32 := none
@@ -414,26 +498,33 @@ def timed (v : Array String) (marker : String) (bound : Nat := 12000) (look : Na
 
 /-! ### One probe -/
 
+/-- The probe under its policy, then under each of its mutants. Without `pre`, the policy's run is
+its launch (`Start.policy`); with `pre`, it is the command with those mutants applied, and each
+mutant applies on top of them. -/
 def Fx.probe (fx : Fx) (p : Probe) : CheckM Unit := do
   let cleanup : IO Unit := p.after.forM fun f => try IO.FS.removeFile f catch _ => pure ()
-  let go := fun v => do
-    try fx.execute v p.caller p.env finally cleanup
+  let go := fun (s : Start) => do
+    try fx.run s p.caller p.env finally cleanup
   let who := p.who.name
-  let mut plain ← fx.vec p.who (fx.payloadCmd p.kind p.args)
+  let cmd := fx.payloadCmd p.kind p.args
+  let mut base ← fx.vec p.who cmd
+  let mut start : Start := .policy p.who cmd
   if !p.pre.isEmpty then
-    match ← fx.mutated plain p.pre with
-    | .ok w => plain := w
+    match ← fx.mutated base p.pre with
+    | .ok w =>
+      base := w
+      start := .vector w
     | .error e =>
       expect s!"{p.name} {who}" false e
       return
-  let r ← go plain
+  let r ← go start
   expect s!"{p.name} {who}" (r.holds (r.code == 0 && p.want.matches r.out))
     s!"{r.code}, {repr r.out}, {repr (cut r.err 300)}"
   for (m, want) in p.mutants do
-    match ← fx.mutated plain [m] with
+    match ← fx.mutated base [m] with
     | .error e => expect s!"{p.name} {who} {m.name}" false e
     | .ok v =>
-      let r ← go v
+      let r ← go (.vector v)
       let good := r.holds (r.code == 0 && want.matches r.out)
       let reason ← match p.excuse with
         | some f => if good || r.timedOut then pure none else f m r.code r.out r.err
@@ -446,16 +537,15 @@ def Fx.probe (fx : Fx) (p : Probe) : CheckM Unit := do
 
 /-! ### The sections of #988's `sandbox_probes` -/
 
-/-- A refusal of the front step for descriptor `fd`: exit 125 and its line (none for fd 2). -/
-def refusal (fd : Nat) (r : Ran) : Bool :=
-  let line := s!"sandbox: descriptor {fd} is not a pipe, a socket or a device other than a terminal"
-  r.holds (r.code == 125 && (if fd != 2 then r.err.startsWith line else r.err == ""))
+/-- The payload `std` saw none of the caller's descriptors 0 to 2: exit 0, and `out` (standard
+output as it came, or the file the caller gave as descriptor 1) is exactly its `blocked` line. -/
+def stdBlocked (code : UInt32) (out : String) : Bool := code == 0 && out == "blocked\n"
 
 private def detail (r : Ran) : String := s!"{r.code}, {repr r.out}, {repr (cut r.err 200)}"
 
-def Fx.expectRan (fx : Fx) (name : String) (v : Array String) (caller : Caller)
+def Fx.expectRan (fx : Fx) (name : String) (s : Start) (caller : Caller)
     (ok : Ran → Bool) (limitMs : Nat := 60000) : CheckM Unit := do
-  let r ← fx.execute v caller (limitMs := limitMs)
+  let r ← fx.run s caller (limitMs := limitMs)
   expect name (r.holds (ok r)) (detail r)
 
 
@@ -479,35 +569,42 @@ def Fx.descriptors (fx : Fx) : CheckM Unit := do
     fx.probe { name := "inherited descriptor", who := who, kind := "inherited", args := ["9", "33"],
                want := .line "blocked 9", caller := .bash s!"exec 9<'{secret}' 33<'{secret}'",
                mutants := [(.fds, opens), (.fdsLoop, opens)] }
+  -- The `/dev/null` that `IO.Process.spawn` opens for `.null` and leaves open in the child: the
+  -- payload reads every descriptor from 3 to 255, and without the closer it reads that one.
+  for who in [Who.author, .worker] do
+    fx.probe { name := "Lean's leftover descriptor", who := who, kind := "inherited",
+               args := (List.range 253).map (toString <| · + 3), want := .line "blocked 9",
+               mutants := [(.fds, opens), (.fdsLoop, opens)] }
   for who in [Who.author, .worker] do
     let name := who.name
-    let v ← fx.vec who (fx.payloadCmd "std")
-    let m ← match ← fx.mutated v [.stdFds] with
+    let cmd := fx.payloadCmd "std"
+    let launch : Start := .policy who cmd
+    let m ← match ← fx.startOf who cmd [.stdFds] with
       | .ok m => pure m
       | .error e =>
         expect s!"descriptors {name} std_fds" false e
         continue
+    let blocked := fun (r : Ran) => stdBlocked r.code r.rawOut
     for fd in [0, 2] do
       let close := Caller.bash s!"exec {fd}<&-"
-      fx.expectRan s!"closed descriptor {fd} {name}" v close (refusal fd)
+      fx.expectRan s!"closed descriptor {fd} {name}" launch close blocked
       fx.expectRan s!"closed descriptor {fd} {name} std_fds" m close
         fun r => r.code == 0 && r.out == s!"open pid1-fd{fd}-dir"
     -- a regular file on descriptor 0
     let file0 := Caller.bash s!"exec 0<'{secret}'"
-    fx.expectRan s!"file on descriptor 0 {name}" v file0 (refusal 0)
+    fx.expectRan s!"file on descriptor 0 {name}" launch file0 blocked
     fx.expectRan s!"file on descriptor 0 {name} std_fds" m file0 fun r =>
       r.code == 0 && r.out == "open pid1-fd0-file own-fd0-file-read own-fd0-file-write"
     -- a log file opened for append on 1 and 2
     let log := fx.base / s!"log-{name}"
     for mutated in [false, true] do
       IO.FS.writeFile log "earlier line\n"
-      let r ← fx.execute (if mutated then m else v) (.bash s!"exec >>'{log}' 2>&1")
+      let r ← fx.run (if mutated then m else launch) (.bash s!"exec >>'{log}' 2>&1")
       let got := splitLines (← IO.FS.readFile log)
       let d := s!"{r.code}, {got}"
       if !mutated then
         expect s!"file on descriptors 1 and 2 {name}"
-          (r.holds (r.code == 125) && got.length == 2 && got[0]? == some "earlier line" &&
-            (got[1]?.getD "").startsWith "sandbox: descriptor 1 ") d
+          (r.holds (r.code == 0) && got == ["earlier line", "blocked"]) d
       else if who == .author then
         expect s!"file on descriptors 1 and 2 {name} std_fds"
           (r.holds (r.code == 0) && (Want.opened ["own-fd1-file-read"]).matches (got.getLast?.getD "") &&
@@ -517,7 +614,7 @@ def Fx.descriptors (fx : Fx) : CheckM Unit := do
           (r.holds (r.code != 125) && got == ["earlier line"]) s!"{d} (the worker may write no file)"
     -- a terminal on descriptor 0
     let terminal := Caller.host "terminal0"
-    fx.expectRan s!"terminal on descriptor 0 {name}" v terminal (refusal 0)
+    fx.expectRan s!"terminal on descriptor 0 {name}" launch terminal blocked
     fx.expectRan s!"terminal on descriptor 0 {name} std_fds" m terminal fun r =>
       r.code == 0 && r.out == "open own-fd0-tty-winsize"
     -- allowed: a socket end, and /dev/null
@@ -618,7 +715,7 @@ def Fx.network (fx : Fx) : CheckM Unit := do
   fx.probe { name := "links", who := .author, kind := "links", want := .line "blocked lo",
              mutants := [(.noNet, opens)] }
   for who in [Who.author, .worker] do
-    let r ← fx.execute (← fx.vec who (fx.payloadCmd "vsock"))
+    let r ← fx.run (.policy who (fx.payloadCmd "vsock"))
     expect s!"note vsock {who.name}: {r.out}" (!r.timedOut) (detail r)
 
 def Fx.processes (fx : Fx) : CheckM Unit := do
@@ -670,9 +767,9 @@ def Fx.nesting (fx : Fx) : CheckM Unit := do
     "--tmpfs", "/run/user", "--tmpfs", "/tmp", "--dir", "/tmp/home", "--dev", "/dev",
     "--proc", "/proc", "--clearenv", "--unshare-all", "--die-with-parent", "--new-session",
     "--", "/bin/true"]
-  fx.expectRan "Lake's nested call author" (← fx.vec .author lake) .plain (·.code == 0)
+  fx.expectRan "Lake's nested call author" (.policy .author lake) .plain (·.code == 0)
   let worker ← fx.vec .worker [fx.trueBin]
-  fx.expectRan "worker inside author" (← fx.vec .author worker.toList) .plain (·.code == 0)
+  fx.expectRan "worker inside author" (.policy .author worker.toList) .plain (·.code == 0)
 
 def Fx.limits (fx : Fx) : CheckM Unit := do
   for (who, limit) in [(Who.author, 16 * 1024 ^ 3), (Who.worker, 6 * 1024 ^ 3)] do
@@ -707,15 +804,12 @@ def Fx.timeSection (fx : Fx) : CheckM Unit := do
         | "orphan" => [some .hostPid]
         | _ => [some .noOuter])
       for m in ms do jobs := jobs.push { who, kind, label, mutant := m }
-  let mut starts : Array (Except String (Array String)) := #[]
+  let mut starts : Array (Except String Start) := #[]
   let mut marks : Array String := #[]
   for j in jobs do
     let mark := s!"mark-{fx.unique}-{j.kind}-{j.who.name}-{(j.mutant.map (·.name)).getD "policy"}"
     marks := marks.push mark
-    let v ← fx.vec j.who (fx.payloadCmd j.kind [mark]) (some 3)
-    starts := starts.push (← match j.mutant with
-      | none => pure (.ok v)
-      | some m => fx.mutated v [m])
+    starts := starts.push (← fx.startOf j.who (fx.payloadCmd j.kind [mark]) j.mutant.toList (some 3))
   let mut results : Array (Option Timed) := #[]
   let mut pos := 0
   while pos < jobs.size do
@@ -723,7 +817,7 @@ def Fx.timeSection (fx : Fx) : CheckM Unit := do
     let tasks ← wave.mapM fun i => do
       match starts[i]! with
       | .error _ => pure none
-      | .ok v => some <$> IO.asTask (timed v marks[i]!) .dedicated
+      | .ok s => some <$> IO.asTask (fx.timed s marks[i]!) .dedicated
     for t in tasks do
       match t with
       | none => results := results.push none
@@ -736,7 +830,8 @@ def Fx.timeSection (fx : Fx) : CheckM Unit := do
     let name := match j.mutant with
       | none => s!"{j.label} {who}"
       | some m => s!"{j.label} {who} {m.name}"
-    let some t := results[i]! | expect name false s!"{(starts[i]!).toOption.isNone}: {repr (starts[i]!.toOption)}"; continue
+    let some t := results[i]!
+      | expect name false (match starts[i]! with | .error e => e | .ok _ => "no result"); continue
     let d := s!"exit {repr t.code} in {showMs t.ms}s, {t.left.length} left, {t.line}"
     match j.mutant with
     | none =>
@@ -780,43 +875,42 @@ def Fx.leanBuilds (fx : Fx) (port : Nat) : CheckM Unit := do
         "  IO.println s!\"open {kept.size}\"\n")),
       ("Loop", "partial def spin (n : Nat) : Nat := spin (n + 1)\n#eval spin 0\n") ]
   for (n, text) in sources do IO.FS.writeFile (fx.scratch / "lean" / s!"{n}.lean") text
-  let leanVec := fun (name : String) =>
-    fx.vec .author [fx.lean, (fx.scratch / "lean" / s!"{name}.lean").toString]
-      (if name == "Loop" then some 3 else none)
+  let leanCmd := fun (name : String) => [fx.lean, (fx.scratch / "lean" / s!"{name}.lean").toString]
+  let leanStart := fun (name : String) (pre : List Mutant) =>
+    fx.startOf .author (leanCmd name) pre (if name == "Loop" then some 3 else none)
   let lastLine := fun (r : Ran) => (splitLines r.out).getLast?.getD ""
-  let r ← fx.execute (← leanVec "Ok")
+  let r ← fx.run (.policy .author (leanCmd "Ok"))
   expect "lean build: Ok elaborates" (r.holds (r.code == 0 && lastLine r == "42")) (detail r)
   for (name, mutant, env) in [("Read", Mutant.seeOutside, #[]), ("WriteRepo", .repoWritable, #[]),
       ("WriteOutside", .writeOutside, #[]),
       ("Env", .noClearenv, #[("MITOS_PROBE_CANARY", some canary)]), ("Socket", .noNet, #[])] do
     for m in [none, some mutant] do
       let label := s!"lean build: {name} {(m.map (·.name)).getD "policy"}"
-      let v ← leanVec name
-      match ← (match m with | none => pure (.ok v) | some m => fx.mutated v [m]) with
+      match ← leanStart name m.toList with
       | .error e => expect label false e
-      | .ok v =>
-        let r ← fx.execute v .plain env
+      | .ok s =>
+        let r ← fx.run s .plain env
         expect label (r.holds (r.code == 0 && lastLine r == (if m.isNone then "blocked" else "open")))
           s!"{r.code}, {repr (lastLine r)}, {repr (cut r.err 200)}"
       for p in [fx.plugins / s!"lean-{fx.unique}", fx.outside / s!"lean-{fx.unique}"] do
         try IO.FS.removeFile p catch _ => pure ()
-  fx.expectRan "lean build: Memory stopped" (← leanVec "Memory") .plain
+  fx.expectRan "lean build: Memory stopped" (.policy .author (leanCmd "Memory")) .plain
     fun r => r.code != 0 && !Workspace.has r.out "open"
-  match ← fx.mutated (← leanVec "Memory") [.noAs] with
+  match ← leanStart "Memory" [.noAs] with
   | .error e => expect "lean build: Memory no_as" false e
-  | .ok v =>
-    let r ← fx.execute v
+  | .ok s =>
+    let r ← fx.run s
     expect "lean build: Memory no_as" (r.holds (r.code == 0 && lastLine r == "open 20")) (detail r)
   let loop := (fx.scratch / "lean" / "Loop.lean").toString
-  let t ← timed (← leanVec "Loop") loop
+  let t ← fx.timed (.policy .author (leanCmd "Loop") (some 3)) loop
   expect "lean build: Loop stopped" (t.code == some 124 && 3000 ≤ t.ms && t.ms ≤ 10000 && t.left.isEmpty)
     s!"{repr t.code}, {showMs t.ms}s, {t.left}"
-  match ← fx.mutated (← leanVec "Loop") [.noTimeout] with
+  match ← leanStart "Loop" [.noTimeout] with
   | .error e => expect "lean build: Loop no_timeout" false e
-  | .ok v =>
-    let t ← timed v loop
+  | .ok s =>
+    let t ← fx.timed s loop
     expect "lean build: Loop no_timeout" (t.code.isNone && !t.left.isEmpty) s!"{repr t.code}, {showMs t.ms}s, {t.left}"
-  let r ← fx.execute (← fx.vec .worker [fx.fixtureGate.toString])
+  let r ← fx.run (.policy .worker [fx.fixtureGate.toString])
   expect "worker runs the gate binary" (r.holds (r.code == 2 && Workspace.has r.err "usage:")) (detail r)
 
 /-! ### The host -/
@@ -831,28 +925,32 @@ structure Host where
 private def regular (p : String) : IO Bool := do
   try return (← (FilePath.mk p).metadata).type == .file catch _ => return false
 
-/-- The effective user id, from the `Uid:` line of `/proc/self/status`. -/
-def effectiveUid : IO (Option Nat) := do
-  for l in (← IO.FS.readFile "/proc/self/status").splitOn "\n" do
-    if l.startsWith "Uid:" then return ((words l).getD 2 "").toNat?
-  return none
+/-- The effective user id, from the `Uid:` line of `/proc/self/status` (`Sandbox.euidOf`). -/
+def effectiveUid : IO (Option Nat) := return Sandbox.euidOf (← IO.FS.readFile "/proc/self/status")
+
+/-- The toolchain's prefix, from `lean --print-prefix` with the `lean` on `PATH`, at its real path. -/
+def toolchainPrefix : IO (Except String FilePath) := do
+  let some lean ← Workspace.findOnPath "lean" | return .error "lean is not on PATH"
+  let out ← Workspace.runProc lean.toString #["--print-prefix"] (timeoutMs := some 30000)
+  unless out.exitCode == 0 do
+    return .error "lean --print-prefix failed: the probes need the toolchain's prefix"
+  return .ok (← IO.FS.realPath (trim out.stdout))
 
 /-- What the probes need of the host, or why they cannot run: the refusals of #988's `host`
-section. A root caller is refused by the front step, so it fails here. -/
-def Host.check (needed : List String := tools) : IO (Except String Host) := do
+section. `refuser`, `Sandbox.spawn` for the probes, refuses a root caller, so it fails here. -/
+def Host.check (needed : List String := tools) (refuser : String := "Sandbox.spawn") :
+    IO (Except String Host) := do
   if (← effectiveUid) == some 0 then
-    return .error "a root caller is refused by the command's front step; run the probes as a normal user"
+    return .error s!"a root caller is refused by {refuser}; run the probes as a normal user"
   for t in needed do
     unless ← regular t do return .error s!"missing regular tool {t}"
   let python ← try pure (← IO.FS.realPath "/usr/bin/python3").toString catch _ => pure "/usr/bin/python3"
   let trueBin ← try pure (← IO.FS.realPath "/usr/bin/true").toString catch _ => pure "/usr/bin/true"
   for need in [python, trueBin] do
     unless ← regular need do return .error s!"missing regular file {need}"
-  let some lean ← Workspace.findOnPath "lean" | return .error "lean is not on PATH"
-  let out ← Workspace.runProc lean.toString #["--print-prefix"] (timeoutMs := some 30000)
-  unless out.exitCode == 0 do
-    return .error "lean --print-prefix failed: the probes need the toolchain's prefix"
-  let toolchain ← IO.FS.realPath (trim out.stdout)
+  let toolchain ← match ← toolchainPrefix with
+    | .ok t => pure t
+    | .error e => return .error e
   let yamaFile := FilePath.mk "/proc/sys/kernel/yama/ptrace_scope"
   let yama ← if ← yamaFile.pathExists then pure (trim (← IO.FS.readFile yamaFile)) else pure "none"
   return .ok { python, trueBin, toolchain := toolchain.toString,
@@ -862,78 +960,51 @@ def Host.check (needed : List String := tools) : IO (Except String Host) := do
 
 Part 1 of #988's shell script ran the command of each policy with a regular file on descriptor
 0, 1 or 2, with descriptor 0 or 2 closed and with a terminal on descriptor 0, and once as root. The
-front step refuses each with exit 125. The judges below are the script's, one for one. -/
+front step refused each of them with exit 125 until #1011. Now `Sandbox.spawn` gives the launch
+`/dev/null` and two pipes of its own whatever the caller holds, so each check runs the payload `std`
+behind that caller, through the launch fixture, and requires that it sees none of the caller's
+descriptors 0 to 2. `Sandbox.spawn` refuses a root caller, which `unshare --map-root-user` makes on
+any host. -/
 
-/-- The arguments after the program in part 1's commands. -/
+/-- The arguments after the payload's kind in part 1's commands: they pass through the launch
+fixture's command line to the command as they are. -/
 def launchTail : List String := ["", "with space", "two\nlines", "--seconds", "5", "*"]
-
-/-- `<policy> regular fd <fd>`: exit 125, and `diagnostic` (standard error, or the file on
-descriptor 2) starts with the line about descriptor `fd`. -/
-def Launch.regular (fd : Nat) (code : UInt32) (diagnostic : String) : Bool :=
-  code == 125 && diagnostic.startsWith s!"sandbox: descriptor {fd} "
-
-/-- `<policy> closed fd <fd>`: exit 125, no output, and the line about descriptor 0 for 0; for 2,
-no line, because it would go to descriptor 2. -/
-def Launch.closed (fd : Nat) (r : Ran) : Bool :=
-  r.code == 125 && r.rawOut.isEmpty &&
-    (if fd == 0 then r.err.startsWith "sandbox: descriptor 0 " else r.err.isEmpty)
-
-/-- `<policy> terminal stdin`: exit 125, no output, and the line about descriptor 0. -/
-def Launch.terminal (r : Ran) : Bool :=
-  r.code == 125 && r.rawOut.isEmpty && r.err.startsWith "sandbox: descriptor 0 "
 
 /-- `root launch refused`: exit 125, and the line says to run it as a normal user. -/
 def Launch.root (r : Ran) : Bool :=
   r.code == 125 && Workspace.has r.err "normal user"
 
-/-- Part 1's command under each policy: the gate's `accept` for the author, an empty program for
-the worker, each followed by `launchTail`. -/
-def Fx.launchVec (fx : Fx) : Who → IO (Array String)
-  | .author => fx.vec .author (fx.fixtureGate.toString :: "accept" :: launchTail)
-  | .worker => do
-    let program := fx.base / "program"
-    IO.FS.writeFile program ""
-    fx.vec .worker (program.toString :: launchTail)
-
-/-- The twelve launch checks, on the commands with the mutants `pre` applied. -/
+/-- The twelve launch checks: under each policy, the payload `std` and `launchTail`, behind a caller
+with a regular file on descriptor 0, 1 or 2, with descriptor 0 or 2 closed, or with a terminal on
+descriptor 0. With mutants in `pre`, the command they edit runs behind the same callers. -/
 def Fx.launch (fx : Fx) (pre : List Mutant := []) : CheckM Unit := do
   for who in [Who.author, .worker] do
     let name := who.name
-    let v ← match ← fx.mutated (← fx.launchVec who) pre with
-      | .ok v => pure v
+    let s ← match ← fx.startOf who (fx.payloadCmd "std" launchTail) pre with
+      | .ok s => pure s
       | .error e =>
         expect s!"{name} launch checks" false e
         continue
     for fd in [0, 1, 2] do
       let file := fx.base / s!"launch-{name}-fd{fd}"
       IO.FS.writeFile file ""
-      let r ← fx.execute v (.bash s!"exec {fd}<>'{file}'") (limitMs := 15000)
-      let diagnostic ← if fd == 2 then IO.FS.readFile file else pure r.err
+      let r ← fx.run s (.bash s!"exec {fd}<>'{file}'")
+      let out ← if fd == 1 then IO.FS.readFile file else pure r.rawOut
       IO.FS.removeFile file
-      expect s!"{name} regular fd {fd}" (r.holds (Launch.regular fd r.code diagnostic))
-        s!"{r.code}, {repr (cut diagnostic 200)}"
+      expect s!"{name} regular fd {fd}" (r.holds (stdBlocked r.code out))
+        s!"{r.code}, {repr (cut out 200)}, {repr (cut r.err 200)}"
+    let blocked := fun (r : Ran) => stdBlocked r.code r.rawOut
     for fd in [0, 2] do
-      fx.expectRan s!"{name} closed fd {fd}" v (.bash s!"exec {fd}<&-") (Launch.closed fd)
-        (limitMs := 15000)
-    fx.expectRan s!"{name} terminal stdin" v (.host "terminal0") Launch.terminal (limitMs := 15000)
+      fx.expectRan s!"{name} closed fd {fd}" s (.bash s!"exec {fd}<&-") blocked
+    fx.expectRan s!"{name} terminal stdin" s (.host "terminal0") blocked
 
-/-- `root launch refused`: part 1's worker command, run by this process. -/
-def rootLaunchCase : CheckM Unit :=
-  IO.FS.withTempDir fun tmp => do
-    let program := (← IO.FS.realPath tmp) / "program"
-    IO.FS.writeFile program ""
-    let v := Sandbox.argv (Sandbox.worker (← parsePath program.toString)) program.toString
-      launchTail.toArray
-    let r ← spawnRun v[0]! (v.extract 1 v.size) #[] 15000
-    expect "root launch refused" (r.holds (Launch.root r)) (detail r)
-
-/-- The front step refuses a root caller. Part 1 ran this only as root, so a normal user records
-it as skipped. It runs before the host check, which fails a root caller. -/
-def rootLaunch : CheckM Unit := do
-  unless (← effectiveUid) == some 0 do
-    skip "root launch refused" "runs only as root"
-    return
-  rootLaunchCase
+/-- `root launch refused`: part 1's worker command, an empty program and `launchTail`, launched
+behind `caller`. Behind `Caller.mappedRoot` the launch's effective user id is 0 on any host. -/
+def Fx.rootLaunchCase (fx : Fx) (caller : Caller) : CheckM Unit := do
+  let program := fx.base / "program"
+  IO.FS.writeFile program ""
+  fx.expectRan "root launch refused" (.policy .worker (program.toString :: launchTail)) caller
+    Launch.root
 
 /-- The results `act` records, on their own. -/
 private def resultsOf (act : CheckM Unit) : IO (Array CheckResult) := do
@@ -945,7 +1016,7 @@ a failed case, and requires that it is one, so a harness change that lets it thr
 def Fx.pins (fx : Fx) : CheckM Unit := do
   -- A run past its limit fails its case, though the kill shows as exit 137, which `!= 0` takes
   -- for a refusal.
-  let slow ← resultsOf <| fx.expectRan "slow" #["/bin/bash", "-c", "sleep 30"] .plain
+  let slow ← resultsOf <| fx.expectRan "slow" (.vector #["/bin/bash", "-c", "sleep 30"]) .plain
     (·.code != 0) (limitMs := 1000)
   expect "pin: a run past its limit fails its case"
     (slow.size == 1 && slow.all (·.status == .fail) && slow.all (Workspace.has ·.detail "timed out"))
@@ -957,7 +1028,7 @@ def Fx.pins (fx : Fx) : CheckM Unit := do
   expect "pin: a probe and a mutant that print another line fail"
     (wrong.size == 2 && wrong.all (·.status == .fail)) s!"{repr wrong}"
   -- A mutant that does not apply, and one that changes nothing, are failed cases, not passes.
-  for (label, pre, m) in [("changes nothing", Mutant.stdFds, Mutant.stdFds),
+  for (label, pre, m) in [("changes nothing", Mutant.fdsLoop, Mutant.fdsLoop),
       ("does not apply", .noNproc, .noNproc)] do
     let rs ← resultsOf <| fx.probe
       { name := "pin", who := .author, kind := "read", args := [fx.secret],
@@ -966,21 +1037,20 @@ def Fx.pins (fx : Fx) : CheckM Unit := do
       (rs.size == 2 && (rs[0]?.map (·.status)) == some .pass && (rs[1]?.map (·.status)) == some .fail &&
         Workspace.has ((rs[1]?.map (·.detail)).getD "") "bad mutant")
       s!"{repr rs}"
-  -- Each launch check fails when the front step does not check descriptors 0 to 2, and the root
-  -- case fails for a caller the front step does not refuse.
-  let unchecked ← resultsOf (fx.launch [.stdFds])
-  expect "pin: every launch check fails without the descriptor check"
-    (unchecked.size == 12 && unchecked.all (·.status == .fail))
-    s!"{(unchecked.filter (·.passed)).map (·.name)} passed of {unchecked.size}"
-  let asUser ← resultsOf rootLaunchCase
+  -- Each launch check fails when the start passes the caller's descriptors 0 to 2 on (`std_fds`),
+  -- and the root case fails for a caller that is not root.
+  let passedOn ← resultsOf (fx.launch [.stdFds])
+  expect "pin: every launch check fails when the start passes the caller's descriptors on"
+    (passedOn.size == 12 && passedOn.all (·.status == .fail))
+    s!"{(passedOn.filter (·.passed)).map (·.name)} passed of {passedOn.size}"
+  let asUser ← resultsOf (fx.rootLaunchCase .plain)
   expect "pin: the root launch case fails for a normal user"
     (asUser.size == 1 && asUser.all (·.status == .fail)) s!"{repr asUser}"
   -- The launch checks read standard output as it came: a blank line is output.
-  let blank ← fx.execute (limitMs := 15000)
-    #["/bin/bash", "-c", "echo; echo 'sandbox: descriptor 0 x' >&2; exit 125"]
-  expect "pin: a launch refusal that prints a blank line fails its case"
-    (blank.code == 125 && blank.err.startsWith "sandbox: descriptor 0 " && !Launch.closed 0 blank &&
-      !Launch.terminal blank) s!"{blank.code}, {repr blank.rawOut}, {repr blank.err}"
+  let blank ← fx.run (.vector #["/bin/bash", "-c", "echo; echo blocked"]) (limitMs := 15000)
+  expect "pin: a launch check that prints a blank line fails its case"
+    (blank.code == 0 && blank.out == "blocked" && !stdBlocked blank.code blank.rawOut)
+    s!"{blank.code}, {repr blank.rawOut}, {repr blank.err}"
   -- A tool the host lacks is refused.
   let missing ← Host.check ["/nonexistent/tool"]
   expect "pin: a missing tool is refused"
@@ -989,7 +1059,6 @@ def Fx.pins (fx : Fx) : CheckM Unit := do
      | .ok _ => false) "the host check accepted a tool that does not exist"
 
 def run (ctx : Context) : CheckM Unit := do
-  rootLaunch
   let host ← match ← Host.check with
     | .ok h => pure h
     | .error e =>
@@ -1018,11 +1087,18 @@ def run (ctx : Context) : CheckM Unit := do
       lean := host.lean, yama := host.yama, unique := String.ofList (Nat.toDigits 16 (← IO.rand 0 (2 ^ 40))),
       payload := ← IO.FS.readFile (fixtures / "payload.py"),
       hostPy := (fixtures / "host.py").toString,
+      launcher := (fixtures / "Launch.lean").toString,
+      leanPath := (← IO.getEnv "LEAN_PATH").getD "",
       applied := ← IO.mkRef [] }
     try
+      let r ← spawnRun fx.lean #["--run", fx.launcher, "check"] #[("LEAN_PATH", some fx.leanPath)]
+        120000
+      expect "the launch fixture runs" (r.holds (r.code == 0 && r.rawOut == "launch ready\n"))
+        (detail r)
+      fx.rootLaunchCase .mappedRoot
       fx.launch
       for who in [Who.author, .worker] do
-        let r ← fx.execute (← fx.vec who [fx.trueBin])
+        let r ← fx.run (.policy who [fx.trueBin])
         if r.timedOut || r.code != 0 then
           expect s!"the command of {fx.trueBin} runs under the {who.name} policy" false
             s!"exit {r.code}: {(splitLines (trim r.err)).getLast?.getD "(no line)"}"
@@ -1045,7 +1121,7 @@ def run (ctx : Context) : CheckM Unit := do
         ["regular fd 0", "regular fd 1", "regular fd 2", "closed fd 0", "closed fd 2",
           "terminal stdin"].map (s!"{who.name} " ++ ·)).filter (!names.contains ·)
       expect "every launch check ran"
-        (missing.isEmpty && names.any (·.startsWith "root launch refused")) (toString missing)
+        (missing.isEmpty && names.contains "root launch refused") (toString missing)
       let applied ← fx.applied.get
       let unused := Mutant.all.filter (!applied.contains ·)
       expect "all 24 mutants applied" unused.isEmpty (toString (unused.map (·.name)))
@@ -1054,8 +1130,10 @@ def run (ctx : Context) : CheckM Unit := do
 
 @[expose] def suite : Suite := { module := this_module%, run }
 
--- Every mutant applies to the author's or the worker's command and changes it: #988's "all 24
--- mutants applied", checked when the suite builds.
+-- Every mutant but `std_fds` applies to the author's or the worker's command and changes it: #988's
+-- "all 24 mutants applied", checked when the suite builds. `std_fds` edits the start, not the
+-- command, which it leaves as it is; "pin: every launch check fails when the start passes the
+-- caller's descriptors on" shows what it changes.
 #eval show IO Unit from do
   let parse := fun s => IO.ofExcept (Sandbox.AbsPath.parse s)
   let a ← IO.ofExcept (Sandbox.AuthorPaths.make (← parse "/r") (← parse "/t") (← parse "/r/w")
@@ -1064,11 +1142,14 @@ def run (ctx : Context) : CheckM Unit := do
   let vs := [Sandbox.argv (Sandbox.author a) cmd #["-I"],
              Sandbox.argv (Sandbox.worker (← parse cmd)) cmd #["-I"]]
   let paths : Paths := { outside := "/o", repo := "/r", ws := "/r/w" }
-  for m in Mutant.all ++ [.fdsLoop] do
+  for m in (Mutant.all ++ [Mutant.fdsLoop]).filter (· != Mutant.stdFds) do
     let changed := vs.any fun v => match m.apply paths v with
       | .ok w => w != v
       | .error _ => false
     unless changed do throw <| IO.userError s!"{repr m} changes no policy's command"
+  for v in vs do
+    unless (match Mutant.stdFds.apply paths v with | .ok w => w == v | .error _ => false) do
+      throw <| IO.userError "std_fds edits a policy's command"
 
 -- The judge of a case and the host's excuses, which the host may never reach.
 #guard Mutant.all.length == 24
@@ -1094,28 +1175,14 @@ def run (ctx : Context) : CheckM Unit := do
 -- The judges of the launch checks: without any one of their parts, a wrong run passes.
 private def ran (code : UInt32) (out err : String) : Ran :=
   { code, out := trim out, err, rawOut := out }
-private def line0 := "sandbox: descriptor 0 is not"
-#guard Launch.regular 1 125 "sandbox: descriptor 1 is not a pipe\n"
-#guard !Launch.regular 1 1 "sandbox: descriptor 1 is not a pipe\n"
-#guard !Launch.regular 1 125 "sandbox: descriptor 0 is not a pipe\n"
-#guard !Launch.regular 1 125 "sandbox: descriptor 12 is not a pipe\n"
-#guard !Launch.regular 1 125 "x sandbox: descriptor 1 is not a pipe\n"
-#guard Launch.closed 0 (ran 125 "" line0) && Launch.closed 2 (ran 125 "" "")
-#guard !Launch.closed 0 (ran 1 "" line0) && !Launch.closed 2 (ran 1 "" "")
-#guard !Launch.closed 0 (ran 125 "\n" line0) && !Launch.closed 2 (ran 125 "\n" "")
-#guard !Launch.closed 0 (ran 125 "" "")
-#guard !Launch.closed 0 (ran 125 "" "sandbox: descriptor 2 is not")
-#guard !Launch.closed 0 (ran 125 "" ("x " ++ line0))
-#guard !Launch.closed 0 (ran 125 "" "sandbox: descriptor 01")
-#guard !Launch.closed 2 (ran 125 "" "sandbox: descriptor 2 is not")
-#guard Launch.terminal (ran 125 "" line0)
-#guard !Launch.terminal (ran 1 "" line0) && !Launch.terminal (ran 125 "\n" line0)
-#guard !Launch.terminal (ran 125 "" "sandbox: descriptor 2 is not")
-#guard !Launch.terminal (ran 125 "" "")
-#guard !Launch.terminal (ran 125 "" ("x " ++ line0))
-#guard !Launch.terminal (ran 125 "" "sandbox: descriptor 01")
-#guard Launch.root (ran 125 "" "sandbox: run it as a normal user, not root\n")
-#guard !Launch.root (ran 1 "" "sandbox: run it as a normal user, not root\n")
-#guard !Launch.root (ran 125 "" "sandbox: x\n")
+#guard stdBlocked 0 "blocked\n"
+#guard !stdBlocked 1 "blocked\n" && !stdBlocked 125 "" && !stdBlocked 0 ""
+#guard !stdBlocked 0 "blocked" && !stdBlocked 0 "\nblocked\n" && !stdBlocked 0 "blocked\n\n"
+#guard !stdBlocked 0 "open pid1-fd0-dir\n" && !stdBlocked 0 "blocked 9\n"
+#guard Launch.root (ran 125 "" "launch refused: run it as a normal user, not root\n")
+#guard !Launch.root (ran 1 "" "launch refused: run it as a normal user, not root\n")
+#guard !Launch.root (ran 125 "" "launch refused: missing regular tool /usr/bin/bwrap\n")
+#guard refusalLines [.tool "/t", .root] ==
+  "launch refused: missing regular tool /t\nlaunch refused: run it as a normal user, not root\n"
 
 end MitosGateTest.Suite.SandboxProbes

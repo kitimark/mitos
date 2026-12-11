@@ -346,7 +346,7 @@ curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh
 sudo apt-get install -y bubblewrap
 # Only where AppArmor restricts unprivileged user namespaces, as on Ubuntu 24.04:
 sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-# Run the gate as a normal user: gate 2's built check reads in `Sandbox.reader`, which refuses root.
+# Run the gate as a normal user: gate 2's built check starts its reader through `Sandbox.spawn`, which refuses root.
 lake build && lake exe mitos-gate imports && lake exe mitos-gate lock --check
 lake test
 lake exe mitos-gate accept --workspace examples/acme --plugin ToyRequire --model Models.ToyRequire.model --paranoid
