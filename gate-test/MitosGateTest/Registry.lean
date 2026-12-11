@@ -9,6 +9,7 @@ public import MitosGateTest.Suite.CheatsShard
 public import MitosGateTest.Suite.ChildTimeout
 public import MitosGateTest.Suite.CiLogSanitize
 public import MitosGateTest.Suite.CiSelect
+public import MitosGateTest.Suite.ContentId
 public import MitosGateTest.Suite.Corpus
 public import MitosGateTest.Suite.Driver
 public import MitosGateTest.Suite.Extract
@@ -20,6 +21,7 @@ public import MitosGateTest.Suite.LintRatchet
 public import MitosGateTest.Suite.LockCases
 public import MitosGateTest.Suite.LockHeader
 public import MitosGateTest.Suite.LockMeaning
+public import MitosGateTest.Suite.LockReach
 public import MitosGateTest.Suite.ModelFiles
 public import MitosGateTest.Suite.OutcomeKernels
 public import MitosGateTest.Suite.Reachability
@@ -61,6 +63,7 @@ def all : List Suite :=
     Suite.ChildTimeout.suite,
     Suite.CiLogSanitize.suite,
     Suite.CiSelect.suite,
+    Suite.ContentId.suite,
     Suite.Corpus.suite,
     Suite.Driver.suite,
     Suite.Extract.suite,
@@ -72,6 +75,7 @@ def all : List Suite :=
     Suite.LockCases.suite,
     Suite.LockHeader.suite,
     Suite.LockMeaning.suite,
+    Suite.LockReach.suite,
     Suite.ModelFiles.suite,
     Suite.OutcomeKernels.suite,
     Suite.Reachability.suite,
