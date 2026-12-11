@@ -1,5 +1,5 @@
 name	class	source	invocation	cursor	cursor_sha256	claude_sha256
-kitimark-mode	rewrite	none	named	kept	-	39c4fe1d7a61ebc411f5fb5cb28246cd337077dc484892884b5acafebf49b6e1
+kitimark-mode	rewrite	none	named	kept	-	f40db2073b5d250b856b790c3f855290c26098df12a81459acba3b5c9657f34a
 mitos-architect	mirror	claude	explicit	vendored	-	-
 mitos-arena	mirror	claude	explicit	vendored	-	-
 mitos-automate-me	mirror	claude	explicit	vendored	-	-

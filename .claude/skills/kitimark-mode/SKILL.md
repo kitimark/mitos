@@ -133,7 +133,8 @@ comments to suppress echoes from the current session (see Watchers).
 - **Blocking only.** A round fixes only blocking findings, everywhere, playbooks included. A
   finding blocks when a run at the head or a line of the diff shows it: a cheat the gate accepts,
   a wrong result, a red check, a security check added or restored without the cheat case that
-  pins it (`docs/process.md`, Security fixes), or a doc line the PR made wrong. A check, cheat
+  pins it (`docs/process.md`, Security fixes), or a doc line the PR made wrong. A new or changed decision function with no theorem or property test, and no line saying it is
+  glue, also blocks (`docs/process.md`, Libraries). A check, cheat
   case, theorem or `expect` line that the diff removes or weakens also blocks. Examples are a
   deleted case, `reject@N` relaxed to `reject`, or a check that a conflict resolution drops. These
   block because weakening one is a spec change for the user (`references/pr-owner.md`, PR owners carry their PR, step 5). A
@@ -228,6 +229,11 @@ This section is in `references/stacks.md`.
 
 - New logic goes in Lean with proved statements. Use fixtures or tests only for what cannot be
   stated as a theorem.
+- A decision (a verdict, a plan, a schedule, a partition, a merge, a parse) in `gate/`, `eval/`,
+  `run/` or a model is a pure function with a theorem about it, proved against a library's model
+  where one fits (`docs/process.md`, Libraries). The IO driver around it stays thin. A task row's
+  Done-when lists the theorem about the shipped code beside its `reuse:` lemmas, in a `verified:`
+  line.
 - When you are stuck on a proof, follow the task file's escalation order. If the statement looks
   false, write the counterexample and open a spec PR. Do not bend the implementation.
 - A file under `eval/cheats/` may contain `sorry` or `admit` when that is the attack its `expect`
