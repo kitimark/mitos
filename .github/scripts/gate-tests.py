@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import time
 
 
 @dataclass(frozen=True)
@@ -72,6 +73,19 @@ def selected(suites, index, count):
     return tuple(s for position, s in enumerate(suites) if position % count == index)
 
 
+def is_case_line(line):
+    return line.startswith((b"ok   ", b"FAIL ", b"ok ", b"not ok "))
+
+
+def timed(line, seconds):
+    """The console copy of a suite's output line: a case line gets the time since the previous case
+    line (or the suite's start), which holds the work between them. The saved log keeps the line as
+    written. Informational only."""
+    if not is_case_line(line):
+        return line
+    return line.rstrip(b"\r\n") + f"  [{seconds * 1000:.0f} ms]\n".encode()
+
+
 def run(root, division, output):
     source, suites = identity(root), inventory(root)
     pristine(root, suites)
@@ -88,18 +102,24 @@ def run(root, division, output):
             raise ValueError("suite inventory/content changed during execution")
         log = f"{position:03d}.log"
         print(f"== {suite.path}", flush=True)
+        began = time.monotonic()
         with (output / log).open("wb") as saved:
             try:
                 with subprocess.Popen([str(root / suite.path)], cwd=root,
                                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as process:
-                    while chunk := process.stdout.read1(65536):
-                        saved.write(chunk)
-                        sys.stdout.buffer.write(chunk)
+                    last = began
+                    while line := process.stdout.readline():
+                        saved.write(line)
+                        now = time.monotonic()
+                        sys.stdout.buffer.write(timed(line, now - last))
                         sys.stdout.buffer.flush()
+                        if is_case_line(line):
+                            last = now
                     status = process.wait()
             except OSError as error:
                 saved.write(f"could not start: {error}\n".encode())
                 status = 127
+        print(f"gate-tests: {suite.path} took {(time.monotonic() - began) * 1000:.0f} ms (informational)", flush=True)
         results.append({"path": suite.path, "digest": suite.digest, "exit": status, "log": log})
     if inventory(root) != suites or identity(root) != source:
         raise ValueError("checkout/suite inventory/content changed during execution")

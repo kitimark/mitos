@@ -69,7 +69,7 @@ def exitCase (name : String) (registry : List Suite) (args : List String) (code 
 def runSuiteCase (name : String) (s : Suite) (want : List (String × CheckStatus)) :
     CheckM Unit := do
   let rs ← MitosGateTest.Driver.runSuite noFiles s
-  expectEq name (rs.toList.map fun r => (r.name, r.status)) want
+  expectEq name (rs.results.toList.map fun r => (r.name, r.status)) want
 
 /-- Run `suites verify --prefix lean-tests` from `repo` on the shard directory `dir`. -/
 def verify (ctx : Context) (repo dir : FilePath) : IO IO.Process.Output :=
@@ -84,10 +84,18 @@ def run (ctx : Context) : CheckM Unit := do
   runSuiteCase "a suite that throws fails" throwing [("the suite runs to its end", .fail)]
   let order ← MitosGateTest.Driver.runAll noFiles [failing, passing, empty, failing] 2
   expectEq "runAll keeps the order of the suites, jobs at a time"
-    (order.toList.map MitosGateTest.Driver.passed) [false, true, false, false]
+    (order.toList.map (MitosGateTest.Driver.passed ·.results)) [false, true, false, false]
   expectEq "the driver sorts the suites by path"
     ((MitosGateTest.Driver.sorted [failing, passing]).map (·.path)) [passing.path, failing.path]
+  let stamped : MitosGateTest.Driver.Ran :=
+    { results := #[130, 130, 200].map fun t => { name := "c", status := .pass, stampMs := t },
+      startMs := 100, endMs := 210 }
+  expectEq "a check's time runs from the previous check, the first from the suite's start"
+    ((MitosGateTest.Driver.timed stamped).toList.map (·.2)) [30, 0, 70]
   exitCase "every suite passed: exit 0" [passing] [] 0 "mitos-test: 1 suites, 0 failed"
+  exitCase "the console shows each check's time" [passing] [] 0 "ok   passes  ["
+  exitCase "the console ends with the slowest suites and checks" [passing] [] 0
+    "mitos-test: slowest checks (ms; informational)"
   exitCase "a failed suite: exit 1, and it is named" [passing, failing] ["--jobs", "2"] 1
     s!"mitos-test: failed: {failing.path}"
   exitCase "an unknown option: exit 2" [passing] ["--bogus"] 2 "usage"
@@ -106,6 +114,9 @@ def run (ctx : Context) : CheckM Unit := do
   expect "with --record-dir, a failed suite still exits 1" (code == 1) s!"exit {code}; {out}"
   expectEq "the record directory holds record.tsv and one log per suite" recFiles
     ["000.log", "001.log", "record.tsv"]
+  let (_, _, saved) ← drive [passing] ["--record-dir", "@rec"] fun tmp =>
+    IO.FS.readFile (recDir tmp / "000.log")
+  expectEq "a saved log holds no time" saved (MitosGateTest.Driver.logText passing #[{ name := "passes", status := .pass }])
   expect "suites verify refuses the record of a failed suite" (verifyOut.exitCode == 1 &&
     ((verifyOut.stdout ++ verifyOut.stderr).splitOn s!"suite {failing.path} exited 1").length > 1)
     s!"exit {verifyOut.exitCode}: {verifyOut.stdout}{verifyOut.stderr}"

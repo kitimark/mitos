@@ -56,6 +56,9 @@ structure CheckResult where
   name : String
   status : CheckStatus
   detail : String := ""
+  /-- `IO.monoMsNow` when the check was recorded. The driver turns the stamps into each check's
+  time (`MitosGateTest.Driver.timed`); a check built without `expect` keeps 0. -/
+  stampMs : Nat := 0
   deriving Repr
 
 /-- A suite's checks run here. Each records a result; none prints. -/
@@ -68,8 +71,9 @@ structure Suite where
 def Suite.path (s : Suite) : String := s.module.path
 
 /-- Record one check. A failed check keeps `detail`; a passed one drops it. -/
-def expect (name : String) (ok : Bool) (detail : String := "") : CheckM Unit :=
-  modify (·.push { name, status := if ok then .pass else .fail, detail := if ok then "" else detail })
+def expect (name : String) (ok : Bool) (detail : String := "") : CheckM Unit := do
+  let stampMs ← IO.monoMsNow
+  modify (·.push { name, status := if ok then .pass else .fail, detail := if ok then "" else detail, stampMs })
 
 def expectEq [BEq α] [Repr α] (name : String) (got want : α) : CheckM Unit :=
   expect name (got == want) s!"got {repr got}, want {repr want}"

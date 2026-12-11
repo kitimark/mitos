@@ -23,17 +23,26 @@ namespace MitosGateTest.Driver
 open MitosGate MitosGate.SuitesRecord MitosGate.IndexMod
 open System (FilePath)
 
+/-- What one suite's run gives back: its checks, and when it started and ended (`IO.monoMsNow`). -/
+structure Ran where
+  results : Array CheckResult
+  startMs : Nat
+  endMs : Nat
+
 /-- Run one suite. An exception it throws becomes a failed check, and a suite that records no
 check fails. -/
-def runSuite (ctx : Context) (s : Suite) : IO (Array CheckResult) := do
+def runSuite (ctx : Context) (s : Suite) : IO Ran := do
+  let startMs ← IO.monoMsNow
   let act : CheckM Unit := do
     try s.run ctx
     catch e => expect "the suite runs to its end" false s!"uncaught exception: {e}"
   let ((), rs) ← act.run #[]
-  return if rs.isEmpty then #[{ name := "the suite records a check", status := .fail }] else rs
+  let endMs ← IO.monoMsNow
+  let rs := if rs.isEmpty then #[{ name := "the suite records a check", status := .fail, stampMs := endMs }] else rs
+  return { results := rs, startMs, endMs }
 
-/-- Run `suites`, `jobs` at a time, and return each suite's results in order. -/
-def runAll (ctx : Context) (suites : List Suite) (jobs : Nat) : IO (Array (Array CheckResult)) := do
+/-- Run `suites`, `jobs` at a time, and return each suite's run in order. -/
+def runAll (ctx : Context) (suites : List Suite) (jobs : Nat) : IO (Array Ran) := do
   let mut out := #[]
   let mut rest := suites
   while !rest.isEmpty do
@@ -43,15 +52,53 @@ def runAll (ctx : Context) (suites : List Suite) (jobs : Nat) : IO (Array (Array
     for t in tasks do
       match ← IO.wait t with
       | .ok rs => out := out.push rs
-      | .error e => out := out.push #[{ name := "the suite runs", status := .fail, detail := toString e }]
+      | .error e =>
+        let now ← IO.monoMsNow
+        out := out.push
+          { results := #[{ name := "the suite runs", status := .fail, detail := toString e }],
+            startMs := now, endMs := now }
   return out
 
 def passed (rs : Array CheckResult) : Bool := rs.all (·.passed)
 
+/-- The suite's log, which `--record-dir` saves. It holds no time, so a rerun of the same suite
+writes the same text. -/
 def logText (s : Suite) (rs : Array CheckResult) : String :=
   let lines := #[ciLine s!"== {s.path}"] ++ rs.map (·.render) ++
     #[s!"{(rs.filter (·.passed)).size} passed, {(rs.filter (!·.passed)).size} failed"]
   String.intercalate "\n" lines.toList ++ "\n"
+
+/-- Each check with the milliseconds it took: from the previous check's record, or from the
+suite's start for the first. A check's time therefore holds the work before it that no check
+records. Informational only: no check reads it, and with `--jobs N` suites share the machine. -/
+def timed (r : Ran) : Array (CheckResult × Nat) := Id.run do
+  let mut prev := r.startMs
+  let mut out := #[]
+  for c in r.results do
+    out := out.push (c, c.stampMs - prev)
+    prev := max prev c.stampMs
+  return out
+
+/-- `logText` with each check's time, for the console. It is not saved. -/
+def consoleText (s : Suite) (r : Ran) : String :=
+  let lines := #[ciLine s!"== {s.path}"] ++
+    (timed r).map (fun (c, ms) => s!"{c.render}  [{ms} ms]") ++
+    #[s!"{(r.results.filter (·.passed)).size} passed, {(r.results.filter (!·.passed)).size} failed" ++
+      s!" in {r.endMs - r.startMs} ms"]
+  String.intercalate "\n" lines.toList ++ "\n"
+
+/-- How many checks `slowestText` lists. -/
+def slowestCount : Nat := 20
+
+/-- The slowest suites and checks of the run, one line each. -/
+def slowestText (ran : List (Suite × Ran)) : String :=
+  let suites := ran.map fun (s, r) => (s.path, r.endMs - r.startMs)
+  let checks := ran.flatMap fun (s, r) => (timed r).toList.map fun (c, ms) => (s!"{s.path}: {c.name}", ms)
+  let top (xs : List (String × Nat)) :=
+    ((xs.toArray.qsort fun a b => a.2 > b.2).toList.take slowestCount).map fun (n, ms) =>
+      ciLine s!"  {ms} ms  {n}"
+  String.intercalate "\n" (["mitos-test: slowest suites (ms; informational)"] ++ top suites ++
+    ["mitos-test: slowest checks (ms; informational)"] ++ top checks) ++ "\n"
 
 /-- The suites in the order of their paths, the order of `mitos-gate suites verify`'s inventory. -/
 def sorted (suites : List Suite) : List Suite :=
@@ -106,18 +153,19 @@ def execute (ctx : Context) (runId : Option String) (o : Plan.Options) (selected
         throw <| IO.userError s!"--record-dir {dir} exists; it must be a fresh directory"
       pure (some (← identity ctx.root runId, ← selected.mapM (digestOf ctx.root)))
   let results ← runAll ctx selected (o.jobs.getD 1)
-  for (s, rs) in selected.zip results.toList do
-    IO.print (logText s rs)
-  let failed := (selected.zip results.toList).filter (!passed ·.2)
+  for (s, r) in selected.zip results.toList do
+    IO.print (consoleText s r)
+  IO.print (slowestText (selected.zip results.toList))
+  let failed := (selected.zip results.toList).filter (!passed ·.2.results)
   if let (some dir, some (id, digests)) := (o.recordDir, before) then
     unless (← identity ctx.root runId) == id && (← selected.mapM (digestOf ctx.root)) == digests do
       throw <| IO.userError "the checkout or a suite changed during the run"
     IO.FS.createDir dir
     let mut rows := #[]
     let mut pos := 0
-    for ((s, rs), d) in (selected.zip results.toList).zip digests do
-      IO.FS.writeFile (FilePath.mk dir / logFileName pos) (logText s rs)
-      rows := rows.push (← row s d (if passed rs then 0 else 1) pos)
+    for ((s, r), d) in (selected.zip results.toList).zip digests do
+      IO.FS.writeFile (FilePath.mk dir / logFileName pos) (logText s r.results)
+      rows := rows.push (← row s d (if passed r.results then 0 else 1) pos)
       pos := pos + 1
     let record : ShardRecord := { version := recordVersion, identity := id, shard, rows := rows.toList }
     IO.FS.writeFile (FilePath.mk dir / "record.tmp") (renderRecord record)
