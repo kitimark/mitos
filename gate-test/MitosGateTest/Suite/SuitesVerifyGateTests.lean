@@ -292,7 +292,8 @@ def run (ctx : Context) : CheckM Unit := do
         if large.exitCode != 1 then some s!"exit {large.exitCode}: {large.stderr}{large.stdout}"
         else if !Workspace.has large.stderr "expected positive shard count matching directory count" then
           some s!"stderr: {large.stderr}"
-        else if elapsed ≥ 500 then some s!"large --shards check took {elapsed} ms"
+        -- ~100 ms idle, over 500 ms on loaded CI, ~21 s if it enumerated 50000 shard names
+        else if elapsed ≥ 5000 then some s!"large --shards check took {elapsed} ms"
         else none)]
   for (name, why) in rows do expectNone name why
 
