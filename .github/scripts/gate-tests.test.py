@@ -425,5 +425,24 @@ class GateTests(unittest.TestCase):
             self.assertFalse({"if", "continue-on-error"} & set(step), step)
 
 
+class TimingTests(unittest.TestCase):
+    """The console copy of a suite's output carries each case's time; nothing else changes."""
+
+    @classmethod
+    def setUpClass(cls):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("gate_tests_helper", HELPER)
+        cls.helper = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.helper)
+
+    def test_case_lines_get_a_time(self):
+        self.assertEqual(self.helper.timed(b"ok   a case\n", 0.1234), b"ok   a case  [123 ms]\n")
+        self.assertEqual(self.helper.timed(b"FAIL a case: why\n", 2), b"FAIL a case: why  [2000 ms]\n")
+
+    def test_other_lines_are_unchanged(self):
+        for line in (b"== gate/x-test.sh\n", b"  | detail\n", b"3 passed\n", b"no newline"):
+            self.assertEqual(self.helper.timed(line, 5), line)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
