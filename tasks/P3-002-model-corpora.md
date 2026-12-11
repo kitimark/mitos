@@ -173,7 +173,8 @@ deferrals:
   `pins.tsv` row per case and the reverse, and `reads` on each path.
 - To P3-005: the worker selects files with the same `<ns>.reads`.
 - P3-009 follows the merged #694 model and the empty triage tables (plan criterion 5).
-- To P3-016: `eval/diff/check-pins.sh` reads `licences/<case>/` and `cases/<case>` from the GoMod
+- To P3-016: `mitos-diff pins` (`eval/diff/Diff/Pins.lean`, which replaced `eval/diff/check-pins.sh`
+  in #1020) reads `licences/<case>/` and `cases/<case>` from the GoMod
   corpus, and checks its `revision` and `licence` against `eval/diff/pins.tsv` and
   `licences.tsv`. The second copy of the cases goes. Until then the two copies are kept equal by
   hand (Shared files 7), and only P3-009 edits both.

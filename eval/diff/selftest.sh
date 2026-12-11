@@ -90,35 +90,6 @@ fresh; pin ok "$okmod" '{}'
 PATH="$tmp/bin:$PATH" expect 0 "Stale triage lines: none." --refresh
 [ "$(cat "$d/cases/ok/module.json")" = "$okjson" ] || { echo "FAIL: --refresh did not write Go's bytes" >&2; exit 1; }
 
-cp "$here/check-pins.sh" "$tmp/check-pins.sh"
-mkdir -p "$tmp/cases"
-cp -r "$here/cases/cobra" "$tmp/cases/cobra"
-awk -F'\t' '$1 == "cobra"' "$here/pins.tsv" > "$tmp/pins.tsv"
-awk -F'\t' '$1 == "cobra"' "$here/licences.tsv" > "$tmp/licences.tsv"
-"$tmp/check-pins.sh" > /dev/null
-echo "ok: check-pins.sh accepts a pin as committed"
-printf '\n' >> "$tmp/cases/cobra/module.mod"
-if "$tmp/check-pins.sh" 2> "$tmp/err"; then echo "FAIL: check-pins.sh accepted a changed module.mod" >&2; exit 1; fi
-grep -qF "module.mod hashes to" "$tmp/err"
-echo "ok: check-pins.sh refuses a changed module.mod"
-cp "$here/cases/cobra/module.mod" "$tmp/cases/cobra/module.mod"
-sed -i 's/\tApache-2.0$/\tGPL-3.0/' "$tmp/pins.tsv"
-if "$tmp/check-pins.sh" 2> "$tmp/err"; then echo "FAIL: check-pins.sh accepted GPL-3.0" >&2; exit 1; fi
-grep -qF "licence GPL-3.0" "$tmp/err"
-echo "ok: check-pins.sh refuses a licence outside the four"
-rm "$tmp/pins.tsv"
-got=0
-"$tmp/check-pins.sh" 2> "$tmp/err" || got=$?
-[ "$got" = 2 ] || { echo "FAIL: check-pins.sh exited $got for a missing pins.tsv, wanted 2" >&2; exit 1; }
-grep -qF "cannot read pins.tsv" "$tmp/err"
-echo "ok: check-pins.sh refuses a missing pins.tsv"
-awk -F'\t' '$1 == "cobra"' "$here/pins.tsv" | sed 's/\tApache-2.0$/\tGPL-3.0/' | tr -d '\n' > "$tmp/pins.tsv"
-got=0
-"$tmp/check-pins.sh" 2> "$tmp/err" || got=$?
-[ "$got" = 1 ] || { echo "FAIL: check-pins.sh exited $got for a last row with no newline, wanted 1" >&2; exit 1; }
-grep -qF "licence GPL-3.0" "$tmp/err"
-echo "ok: check-pins.sh checks a last row with no newline"
-
 mixedjson='{"Module":{"Path":"example.com/app"},"Require":[{"Path":"example.com/b","Version":"v1.0.0"},{"Path":"example.com/a","Version":"v1.0.0"},{"Path":"example.com/c","Version":"v1.0.0"}],"Exclude":null,"Replace":null,"Retract":null,"Tool":null}'
 fresh; pin mixed "$pairmod" "$mixedjson"
 expect 1 "require: shared paths in another order"
@@ -127,36 +98,3 @@ printf 'mixed\tonly-in-go\trequire\texample.com/c\t#7\n' > "$d/triage.tsv"
 expect 1 "$(printf 'mixed\torder\trequire\t-\t#?')"
 printf 'mixed\torder\trequire\t-\t#8\n' >> "$d/triage.tsv"
 expect 0 "Stale triage lines: none."
-
-pinexpect() {
-  local want=$1 needle=$2 got=0
-  "$tmp/check-pins.sh" 2> "$tmp/err" || got=$?
-  [ "$got" = "$want" ] || { echo "FAIL: $needle: exit $got, wanted $want" >&2; exit 1; }
-  grep -qF "$needle" "$tmp/err"
-  echo "ok: exit $want, $needle"
-}
-awk -F'\t' '$1 == "cobra"' "$here/pins.tsv" > "$tmp/pins.tsv"
-printf 'GNU GENERAL PUBLIC LICENSE\nVersion 3, 29 June 2007\n' > "$tmp/cases/cobra/LICENSE"
-pinexpect 1 "LICENSE differs from reviewed source"
-sed -i 's/\tApache-2.0$/\tMIT/' "$tmp/pins.tsv"
-pinexpect 1 "pin does not match reviewed licence metadata"
-cp -r "$here/cases/grpc" "$tmp/cases/grpc"
-awk -F'\t' '$1 == "grpc"' "$here/pins.tsv" > "$tmp/pins.tsv"
-awk -F'\t' '$1 == "grpc"' "$here/licences.tsv" > "$tmp/licences.tsv"
-rm "$tmp/cases/grpc/NOTICE"
-pinexpect 1 "no NOTICE"
-printf 'changed notice\n' > "$tmp/cases/grpc/NOTICE"
-pinexpect 1 "NOTICE differs from reviewed source"
-: > "$tmp/pins.tsv"
-pinexpect 2 "pins.tsv has no pins"
-printf '# header only\n' > "$tmp/pins.tsv"
-pinexpect 2 "pins.tsv has no pins"
-awk -F'\t' '$1 == "grpc"' "$here/pins.tsv" > "$tmp/pins.tsv"
-cat "$tmp/licences.tsv" >> "$tmp/licences.tsv.copy"
-cat "$tmp/licences.tsv.copy" >> "$tmp/licences.tsv"
-pinexpect 2 "malformed or duplicate licence row"
-: > "$tmp/licences.tsv"
-pinexpect 1 "no reviewed licence row"
-awk -F'\t' '$1 == "grpc" || $1 == "cobra"' "$here/licences.tsv" > "$tmp/licences.tsv"
-cp "$here/cases/grpc/NOTICE" "$tmp/cases/grpc/NOTICE"
-pinexpect 1 "reviewed licence row has no pin"
