@@ -129,9 +129,8 @@ allowed=(
   .github/scripts/ci-lane.sh=4
   # the gate-tests lane lists and reads the suites below gate/ by object: the area it reads.
   .github/scripts/gate-tests.py=3
-  # Land's own worktree (its workflow is no lane) and the scratch repositories of its tests.
-  .github/scripts/land-command/land.py=1
-  .github/scripts/land-command/test_land.py=3
+  # the scratch repositories of Land's tests.
+  .github/scripts/land-command/test_land.py=7
   # rules: a clone of upstream in a scratch folder, and the scratch repositories of its test.
   .github/scripts/vendor-provenance.sh=2
   .github/scripts/vendor-provenance.test.sh=2
