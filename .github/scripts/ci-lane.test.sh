@@ -39,7 +39,6 @@ core|lake exe mitos-gate imports
 core|lake exe mitos-gate lock --check
 core|bash -c 'cd core && lake check'
 core|bash -c 'cd core && lake comparator --paranoid'
-core|.github/scripts/run-boundary.test.sh
 core|.github/scripts/run-boundary.sh
 eval_lane|lake exe mitos-gate accept --all --lint-only
 eval_lane|bash -c 'cd examples/acme && lake build'
@@ -183,7 +182,7 @@ check() {
     [ "$(steps "$fn")" = "$(sed -n "s/^$fn|//p" <<<"$inventory")" ] \
       || fail "$fn does not run exactly the inventory's steps, in order: $(diff <(sed -n "s/^$fn|//p" <<<"$inventory") <(steps "$fn") | grep -m 2 '^[<>]' | tr '\n' ' ')"
   done
-  [ "$(steps core | tail -2 | tr '\n' '|')" = '.github/scripts/run-boundary.test.sh|.github/scripts/run-boundary.sh|' ] \
+  [ "$(steps core | tail -1)" = '.github/scripts/run-boundary.sh' ] \
     || fail "run/ does not go last in core, so a later step could run with examples/ moved aside"
   [ "$(steps eval_lane | head -1)" = 'lake exe mitos-gate accept --all --lint-only' ] \
     || fail "the eval lane builds a judged workspace before gate 1"
@@ -246,8 +245,8 @@ mutate run-tests-not-verified "$sh" '--shards 1 run-test-logs/run-tests-0' '--sh
 mutate run-tests-no-record "$sh" ' --record-dir "$RUNNER_TEMP/run-out"' ''
 mutate test-driver-not-built "$sh" 'mitos-gate mitos-test +MitosGate' 'mitos-gate +MitosGate'
 mutate rules-builds "$sh" '  step "No tracked file lies under a .lake directory"' $'  step "Build" lake build\n  step "No tracked file lies under a .lake directory"'
-mutate run-not-last "$sh" '  step "The runner boundary script refuses what it must" .github/scripts/run-boundary.test.sh' \
-  $'  step "Import rule again" lake exe mitos-gate imports\n  step "The runner boundary script refuses what it must" .github/scripts/run-boundary.test.sh'
+mutate run-not-last "$sh" '  step "run/ requires only core, it builds with examples/ moved aside, and each executable root has a public main" .github/scripts/run-boundary.sh' \
+  $'  step "run/ requires only core, it builds with examples/ moved aside, and each executable root has a public main" .github/scripts/run-boundary.sh\n  step "Import rule again" lake exe mitos-gate imports'
 mutate logs-packed "$sh" '--exclude=.lake/cheats --exclude=.lake/mutants ' ''
 mutate lane-runs-own-command "$wf" '        run: .github/scripts/ci-lane.sh "$LANE"' $'        run: .github/scripts/ci-lane.sh "$LANE"\n      - run: lake build'
 mutate dispatch-core-noop "$sh" '      core) core ;;' '      core) : ;;'

@@ -12,6 +12,11 @@ def vendorName : String := "L4" ++ "YAML"
 
 def seamFile : System.FilePath := "gate/MitosGate/Yaml.lean"
 
+/-- The TOML reader of the pinned toolchain's Lake, the one `lake` reads a `lakefile.toml` with.
+The gate reads `run/lakefile.toml` with it (`MitosGate.RunBoundary`). Only this part of Lake is a
+root: `Lake.Load` and the rest, which can elaborate a `lakefile.lean`, stay out of `gate/`. -/
+def lakeToml : String := "Lake.Toml"
+
 /-- The library of `lake test` (`gate-test/`), which `mitos-gate` never links. -/
 def testRoot : String := "MitosGateTest"
 
@@ -38,7 +43,7 @@ def Layer.own : Layer → List String
   | .base => ["Lean.Data.Json", "MitosGate.Base"]
   | .seam => ["Lean", "MitosGate", vendorName]
   | .vendor => ["Lean", vendorName]
-  | .gate => ["Lean", "MitosGate"]
+  | .gate => ["Lean", "MitosGate", lakeToml]
   | .gateTest => ["Lean", "MitosGate", testRoot]
   | .plugin => ["Mitos.Core", "Models"]
   | .examples => ["Mitos.Core"]
@@ -153,7 +158,7 @@ def sayRoots : List String → String
 #guard allowedFor "core/Mitos/Core.lean" == Layer.spec.allowed
 #guard allowedFor "core/Challenge/Resolver.lean" == Layer.challenge.allowed
 #guard allowedFor "gate/MitosGate/RunLog.lean" ==
-  libraryRoots ++ ["Lean", "MitosGate"]
+  libraryRoots ++ ["Lean", "MitosGate", "Lake.Toml"]
 #guard allowedFor "gate/MitosGate/Base/Text.lean" == Layer.base.allowed
 #guard allowedFor "gate/MitosGate/Base.lean" == Layer.base.allowed
 #guard allowedFor "gate/vendor/l4yaml/Parser.lean" == Layer.vendor.allowed

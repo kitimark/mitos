@@ -22,6 +22,7 @@ public import MitosGateTest.Suite.LockMeaning
 public import MitosGateTest.Suite.ModelFiles
 public import MitosGateTest.Suite.OutcomeKernels
 public import MitosGateTest.Suite.Reachability
+public import MitosGateTest.Suite.RunBoundary
 public import MitosGateTest.Suite.RunLog
 public import MitosGateTest.Suite.SandboxArgv
 public import MitosGateTest.Suite.SandboxAuthor
@@ -72,6 +73,7 @@ def all : List Suite :=
     Suite.ModelFiles.suite,
     Suite.OutcomeKernels.suite,
     Suite.Reachability.suite,
+    Suite.RunBoundary.suite,
     Suite.RunLog.suite,
     Suite.SandboxArgv.suite,
     Suite.SandboxAuthor.suite,

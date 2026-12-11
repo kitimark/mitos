@@ -3,9 +3,9 @@
 phase: 3
 goal: CI accepts each record of examples/acme/accepted in its own job outside checks, with no workflow line per plugin, and builds and tests the new run/ project, which is red when run/ requires examples/acme or reads it while it builds.
 statement: none (tooling task)
-touches: .github/workflows/ci.yml (jobs plugins, accept and run-project; the accept step leaves checks-eval, prove requires both new results), .github/actions/setup/action.yml (four split-cache hash lists and boolean cache and save input validation), gate/MitosGate/AcceptAll.lean and gate-test/MitosGateTest/Suite/AcceptAll.lean (they replaced .github/scripts/accept-plugins.sh and accept-plugins.test.sh, #1017), .github/scripts/bump-lean.sh and bump-lean.test.sh, .github/scripts/run-boundary.sh and run-boundary.test.sh (new), gate/MitosGate/Workflow/CacheKey.lean (the key and restore rules for the four central cache blocks), gate/MitosGate/Workflow/CiShape.lean (the job pins), .github/scripts/gate-tests.test.py (prove's needs and last step), gate/MitosGate/Workflow/NoCache.lean (`expectedJobs`), run/lakefile.toml, run/lean-toolchain, run/lake-manifest.json, run/Main.lean, run/test.sh, tasks/P3-001-ci-first.md, ops/runs/<UTC date>/P3-001-builder-<attempt>.json
+touches: .github/workflows/ci.yml (jobs plugins, accept and run-project; the accept step leaves checks-eval, prove requires both new results), .github/actions/setup/action.yml (four split-cache hash lists and boolean cache and save input validation), gate/MitosGate/AcceptAll.lean and gate-test/MitosGateTest/Suite/AcceptAll.lean (they replaced .github/scripts/accept-plugins.sh and accept-plugins.test.sh, #1017), .github/scripts/bump-lean.sh and bump-lean.test.sh, .github/scripts/run-boundary.sh and run-boundary.test.sh (new; since #1018 gate/MitosGate/RunBoundary.lean holds the script's static checks and gate-test/MitosGateTest/Suite/RunBoundary.lean replaces the test), gate/MitosGate/Workflow/CacheKey.lean (the key and restore rules for the four central cache blocks), gate/MitosGate/Workflow/CiShape.lean (the job pins), .github/scripts/gate-tests.test.py (prove's needs and last step), gate/MitosGate/Workflow/NoCache.lean (`expectedJobs`), run/lakefile.toml, run/lean-toolchain, run/lake-manifest.json, run/Main.lean, run/test.sh, tasks/P3-001-ci-first.md, ops/runs/<UTC date>/P3-001-builder-<attempt>.json
 must_not_touch: statements.lock, models.lock, eval/cheats/, examples/, eval/, core/, .github/workflows/nightly.yml, docs/process.md, plan/, the rest of gate/
-checks: build, imports, lock, accept-toy (`lake exe mitos-gate accept --all --record`), cheats (no case changes); the script tests bump-lean, gate-tests.test.py, run-boundary; `lake test -- --suite AcceptAll`, `lake test -- --suite WorkflowCacheKey`, `lake test -- --suite WorkflowCiShape`, `lake test -- --suite WorkflowPins`, gate/workflow-diff.sh, `lake test -- --suite WorkflowNoCache`, .github/scripts/land-retirement.test.sh; .github/scripts/run-boundary.sh; lake --dir run build && run/test.sh; shellcheck on each new or changed shell script; run-log check; the PR's own CI run
+checks: build, imports, lock, accept-toy (`lake exe mitos-gate accept --all --record`), cheats (no case changes); the script tests bump-lean, gate-tests.test.py; `lake test -- --suite AcceptAll`, `lake test -- --suite RunBoundary`, `lake test -- --suite WorkflowCacheKey`, `lake test -- --suite WorkflowCiShape`, `lake test -- --suite WorkflowPins`, gate/workflow-diff.sh, `lake test -- --suite WorkflowNoCache`, .github/scripts/land-retirement.test.sh; .github/scripts/run-boundary.sh; lake --dir run build && run/test.sh; shellcheck on each new or changed shell script; run-log check; the PR's own CI run
 budget: 6 iterations · 5h wall · no prior token number (P2-012 is the nearest row)
 escalation: hint → automation → stronger model → pair → split → revisit statement
 
@@ -56,7 +56,9 @@ are given whole below, so their counts are exact. The sketch's own count follows
 - `.github/scripts/run-boundary.test.sh`: cases B1 to B42 on small Lake trees (B2 is B2a and B2b,
   so 43 cases, and B17, B18 and B27 print a control line too, so 46 `ok` lines). The case table
   below names each case's control, or why it has none. 227 lines as designed below (the sketch:
-  95); copies the fresh-tree and check layout of `accept-plugins.test.sh`.
+  95); copies the fresh-tree and check layout of `accept-plugins.test.sh`. Since #1018,
+  `gate-test/MitosGateTest/Suite/RunBoundary.lean` replaces it, with a case under each label, and
+  `mitos-gate run-boundary` (`gate/MitosGate/RunBoundary.lean`) makes the script's static checks.
 - `.github/workflows/ci.yml`: jobs `plugins`, `accept`, `run-project`, and prove's funnel step.
   About 90 lines added and 3 removed; copies the job layout of `gate-tests`.
 - `.github/actions/setup/action.yml`: the three modes of the `cache` input. About 25 lines added.
@@ -99,7 +101,8 @@ fixtures:
   - A26: `--record ""` and `--no-record ""` are usage errors (exit 2). Without the new check an
     empty name accepts every record.
 - `run-boundary.test.sh`, with real Lake, exactly as given in "`run-boundary.test.sh`, as
-  designed". It keeps the sketch's B1 to B14, with the changes that section lists. Then:
+  designed". Since #1018 these are cases of `Suite.RunBoundary`, under the same labels. It keeps
+  the sketch's B1 to B14, with the changes that section lists. Then:
   - B15 (new): `run/lean-toolchain` differs by one byte from the root `lean-toolchain` (one more
     newline). Red.
   - B16 (new): the lakefile gains a git require of a local repository (no network), and
@@ -241,7 +244,8 @@ owner_decisions:
   as designed" (its `configFile` is `lakefile.toml`), and each git entry equals core's entry in
   every field but `inherited`. The sketch's `run/lake-manifest.json`, which Lake wrote, passes
   this against `core/lake-manifest.json` at c452243, as at 25ddbd4. It is one JSON document. A
-  new require, or a `lakefile.lean`, needs a `.github/` change.
+  new require, or a `lakefile.lean`, needs a `gate/` change (`gate/MitosGate/RunBoundary.lean`
+  since #1018).
 - `run/lakefile.toml` fits the closed schema of "The lakefile schema of `run-boundary.sh`". It
   has the top-level keys `name = "mitos-run"`, `defaultTargets`, `packagesDir =
   "../core/.lake/packages"`, the one require, an optional `[leanOptions]` table of the three
@@ -249,7 +253,7 @@ owner_decisions:
   Each `[[lean_lib]]` has a `name` and optional `roots`, and each `[[lean_exe]]` has a `name`, a
   `root` and an optional boolean `supportInterpreter`. So no target has a `srcDir` or `globs`,
   and a library lists its root modules in `roots`. A key or value outside the schema needs a
-  `.github/` change, which the owner merges.
+  `gate/` change, which the owner merges.
 - `run/` holds only regular files and directories, outside `run/.lake` (which `run-boundary.sh`
   deletes before the build). This holds for a link that points into `examples/`, inside `run/`
   or anywhere else, and for `run/lean-toolchain`. A file that `run/` needs twice is copied, not
@@ -262,7 +266,7 @@ owner_decisions:
   1. the setup action with `save: "false"` (cache restored, elan, the toolchain, bubblewrap and
      the user-namespace sysctl);
   2. `lake build` at the root, so `.lake/build/bin/mitos-gate` exists for `mitos-gate extract`;
-  3. `run-boundary.test.sh`;
+  3. `run-boundary.test.sh` (since #1018, `Suite.RunBoundary` in `lake test`);
   4. `run-boundary.sh`, which deletes `run/.lake` and builds `run/` with `examples/` moved aside;
   5. `run/test.sh` from the repository root, with `examples/` back in place.
   `run/test.sh` passes when it exits 0. P3-007 may rewrite it freely.
@@ -271,17 +275,20 @@ owner_decisions:
   `run/lake-manifest.json` and `core/lake-manifest.json` are regular files; nothing under `run/`
   outside `run/.lake` but regular files and directories; in a git work tree, no tracked file
   under `run/.lake`; `run/lean-toolchain` equals the root `lean-toolchain`; `run/lakefile.toml`
-  fits the schema (`python3 -I` with `tomllib`, see below); `run/lake-manifest.json` is one JSON
-  document, and the manifest allowlist (jq: `packagesDir` is `../core/.lake/packages`; the only
-  non-git package is `«mitos-core»` at `../core`, field for field; the git packages equal core's
-  in every field but `inherited`). Then it deletes `run/.lake`, moves `examples/` to a hold folder
-  `.lake/run-boundary.XXXXXX`, sets the traps, saves a copy of the manifest in the hold folder,
-  and runs `lake --dir run build`. After the build, no new `examples/` exists, and the manifest
-  must equal the saved copy (`cmp`; in CI this is the same as
-  `git diff --exit-code run/lake-manifest.json`). An EXIT trap moves `examples/` back when no
-  `examples/` is in its place, and HUP, INT and TERM exit through it (`trap 'exit 129' HUP`,
-  `trap 'exit 130' INT`, `trap 'exit 143' TERM`). The lines are in "`run-boundary.sh`, as
-  designed".
+  fits the schema (`python3 -I` with `tomllib`, see below; Lake's own TOML reader since #1018);
+  `run/lake-manifest.json` is one JSON document, and the manifest allowlist (jq: `packagesDir` is
+  `../core/.lake/packages`; the only non-git package is `«mitos-core»` at `../core`, field for
+  field; the git packages equal core's in every field but `inherited`). Then it deletes
+  `run/.lake`, moves `examples/` to a hold folder `.lake/run-boundary.XXXXXX`, sets the traps,
+  saves a copy of the manifest in the hold folder, and runs `lake --dir run build`. After the
+  build, no new `examples/` exists, and the manifest must equal the saved copy (`cmp`; in CI this
+  is the same as `git diff --exit-code run/lake-manifest.json`). An EXIT trap moves `examples/`
+  back when no `examples/` is in its place, and HUP, INT and TERM exit through it
+  (`trap 'exit 129' HUP`, `trap 'exit 130' INT`, `trap 'exit 143' TERM`). The lines are in
+  "`run-boundary.sh`, as designed". Since #1018, `mitos-gate run-boundary` makes the checks from
+  `examples/` and `run/` to the manifest allowlist, with Lean's JSON parser in place of jq, and
+  `mitos-gate run-boundary --built` checks the public `main` after the build. The script keeps
+  the rest.
 - `run/.lake` is not cached, so each run builds the modules of `run/`. Core's builds come from
   the cache.
 - `run/` gets Mathlib through core's require (see `library:`).
@@ -428,6 +435,9 @@ They use the sketch's helpers `fresh`, `record`, `run`, `expect` and `no_accept`
 - **A26** runs `--record ""` and `--no-record ""`, each a usage error with exit 2.
 
 ### `run-boundary.sh`, as designed
+
+Since #1018 the script calls `mitos-gate run-boundary` in place of its static checks, and the
+Python and jq lines below are gone (see "The contract later rows rely on").
 
 The whole script, as the build PR adds it. It is the sketch's script (42 lines, 32 kept byte for
 byte) with these changes:
@@ -705,6 +715,11 @@ an elaboration-time write. The schema refuses a `buildDir` (B34); the write is o
 
 ### The lakefile schema of `run-boundary.sh`
 
+Since #1018 `mitos-gate run-boundary` (`gate/MitosGate/RunBoundary.lean`) checks this schema. It
+reads the lakefile with Lake's own TOML reader, shows a value as TOML, not JSON, and its message
+ends `outside the schema that mitos-gate run-boundary allows; a key or value outside it is a gate/
+change`.
+
 The boundary builds with a bare `lake --dir run build`, which in Lake v4.35.0 builds only the root
 package's `defaultTargets`. With none, it builds nothing, warns and exits 0.
 
@@ -869,6 +884,9 @@ are B2a, B2b, B3, B4, B16, and B29 to B37 (see the
 case table).
 
 ### `run-boundary.test.sh`, as designed
+
+Since #1018 `gate-test/MitosGateTest/Suite/RunBoundary.lean` replaces this test, with a Lean case
+under each label below.
 
 The whole test, as the build PR adds it. It runs real Lake on small trees in a temporary folder.
 It is the sketch's test (95 lines, 86 kept byte for byte) with these changes:
@@ -1255,6 +1273,9 @@ Out of scope:
 
 ### The run/ boundary
 
+Since #1018, `mitos-gate run-boundary` reads the lakefile with Lake's own TOML reader, so the
+`tomllib`/Lake item below no longer applies.
+
 The adversary is an agent-merged PR under `run/` (P3-007 and later) that links plugin or model
 code into the runner at build time, so that a plugin runs without the record check of
 `mitos-gate extract`.
@@ -1336,7 +1357,7 @@ Out of scope:
 | The records name their plugin and `Models.<P>.model`, and match `Plugins/` | `mitos-gate accept --all --list` | `plugins` |
 | One record is accepted with `--paranoid`, and its record is what the gate writes | `mitos-gate accept --all --record` | `accept` lane |
 | `run/` depends on core only, holds only regular files and directories and no tracked file under `run/.lake`, keeps the root toolchain, fits the lakefile schema, and builds with `examples/` moved aside without changing its manifest or making a new `examples/` | `run-boundary.sh` | `run-project` |
-| The boundary refuses each way out, and each control holds | `run-boundary.test.sh` | `run-project` |
+| The boundary refuses each way out, and each control holds | `lake test -- --suite RunBoundary` (was `run-boundary.test.sh`, #1018) | `lean-tests` lane |
 | `run/` builds and its test passes | `run/test.sh` | `run-project` |
 | `prove` fails unless `accept` and `run-project` succeeded | prove's last step | `prove` |
 | The three jobs keep their shape: the 18 pins of fixtures (counts and lists, prove's `ACCEPT` and `RUN_PROJECT` lines, the event rule, `needs: plugins` with no `if`, `save: "false"`, the `fromJSON` matrix, `fail-fast: false`, the `--list` line) | `gate/MitosGate/Workflow/CiShape.lean` | `checks` |
