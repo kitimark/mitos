@@ -24,8 +24,10 @@ name = "MitosGateTest"
 srcDir = "gate-test"
 globs = ["MitosGateTest.+"]
 
-# Every suite file. No module of `mitos-test` imports a suite: the driver loads the suites when it
-# runs (see `gate-test/MitosGateTest/Discover.lean`), so `lake test` builds them first.
+# Every suite file. No program imports a suite: the driver builds this library when it starts, then
+# loads the suites (see `gate-test/MitosGateTest/Discover.lean`). It is not in `needs`: Lake would fold
+# its modules into the driver's trace in the order of the folder's listing, which differs between
+# machines, so a tree built on one runner would be out of date on another. CI builds it as a target.
 [[lean_lib]]
 name = "MitosGateSuites"
 srcDir = "gate-test"
@@ -36,7 +38,7 @@ name = "mitos-test"
 srcDir = "gate-test"
 root = "MitosGateTest.Main"
 supportInterpreter = true
-needs = ["mitos-gate", "LintLibraries", "LockFixtures", "MitosGateSuites"]
+needs = ["mitos-gate", "LintLibraries", "LockFixtures"]
 
 # The library modules that the lint cases and the cheat cases import (see the file).
 [[lean_lib]]

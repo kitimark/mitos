@@ -7,14 +7,17 @@ public import MitosGateTest.Fixtures
 
 /-!
 The `lake test` driver (`testDriver = "«mitos-test»"` in `lakefile.toml`): `MitosGateTest.Driver`
-on the suites that `MitosGateTest.Discover.find` loads, from the directory `lake test` runs it in,
-the repository root. It imports the gate (`MitosGate`), so the suites call the gate's compiled code,
+on the suites that `MitosGateTest.Discover.find` loads, after `Discover.buildSuites` builds them,
+from the directory `lake test` runs it in, the repository root. It imports the gate (`MitosGate`), so the suites call the gate's compiled code,
 and `MitosGateTest.Fixtures`, so `lake test` compiles every fixture module of the gate.
 -/
 
 public def main (args : List String) : IO UInt32 := do
   let root ← IO.currentDir
-  let found ← try MitosGateTest.Discover.find root
+  let found ← try
+      match ← MitosGateTest.Discover.buildSuites root with
+      | some e => pure (.error [e])
+      | none => MitosGateTest.Discover.find root
     catch e => pure (.error [s!"the suites do not load: {e}"])
   match found with
   | .error ps =>

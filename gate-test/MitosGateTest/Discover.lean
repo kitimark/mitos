@@ -12,8 +12,8 @@ public import MitosGateTest.Suite
 How `lake test` finds its suites, so that adding a suite touches only its own file. A suite is a
 file `gate-test/MitosGateTest/Suite/<Name>.lean` whose module `MitosGateTest.Suite.<Name>` declares
 `MitosGateTest.Suite.<Name>.suite : MitosGateTest.Suite` with `module := this_module%`. No module
-of the driver imports a suite: `lakefile.toml` builds them all (the `MitosGateSuites` library)
-before `lake test` runs the driver, and `find` loads them.
+of the driver imports a suite: the driver builds them all when it starts (`buildSuites`, the library
+`MitosGateSuites` of `lakefile.toml`), and `find` loads them.
 
 `find` lists the folder, as `mitos-gate suites verify --prefix lean-tests` lists it, imports the
 driver's program (`MitosGateTest.Main`) with every suite module in the driver's own process
@@ -253,6 +253,22 @@ def declaresSuite (env : Environment) (m : Name) : Bool :=
   | some info, some idx =>
     info.type == .const ``MitosGateTest.Suite [] && env.header.moduleNames[idx.toNat]? == some m
   | _, _ => false
+
+/-- The library of every suite file, which `lakefile.toml` declares. -/
+def suiteLibrary : String := "MitosGateSuites"
+
+/-- Build `suiteLibrary` when `root` is a Lake workspace, and say why not when the build fails. Lake
+builds each suite module by its own trace; the driver's `needs` cannot hold the library, since Lake
+would fold the suites into the driver's trace in the order of the folder's listing. A scratch root
+of `Suite.Discover` is no workspace, and its suites are built already. -/
+def buildSuites (root : FilePath) : IO (Option String) := do
+  unless ← (root / "lakefile.toml").pathExists do return none
+  let lake := (← IO.getEnv "LAKE").getD "lake"
+  let out ← IO.Process.output { cmd := lake, args := #["build", suiteLibrary], cwd := root }
+  IO.eprint out.stdout
+  IO.eprint out.stderr
+  return if out.exitCode == 0 then none
+    else some s!"lake build {suiteLibrary} failed with exit {out.exitCode}"
 
 /-- What `find` loaded: the environment of `program` with every suite module, imported at the
 private level without extensions, and the suites in the order of their files. -/
