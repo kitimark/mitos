@@ -243,7 +243,6 @@ build() {
 core() {
   step "Retired Land writers have no executable path" .github/scripts/land-retirement.test.sh
   step "Every app token is narrowed in trusted" .github/scripts/app-token.test.sh
-  step "Acceptance discovers the committed records and checks each plugin against its model" .github/scripts/accept-plugins.test.sh
   step "Nightly baselines select only this repository's main nightly and fail on API errors" .github/scripts/nightly-baseline.test.sh
   step "Gate suite execution records require complete current-tree coverage" python3 -I .github/scripts/gate-tests.test.py
   step "Import rule (every layer imports the pinned libraries and its own roots; the spec never imports implementations)" lake exe mitos-gate imports
@@ -255,7 +254,7 @@ core() {
 }
 
 eval_lane() {
-  step "Judged files pass gate 1 before any build" .github/scripts/accept-plugins.sh --lint-only
+  step "Judged files pass gate 1 before any build" lake exe mitos-gate accept --all --lint-only
   step "Example workspace builds" bash -c 'cd examples/acme && lake build'
   step "The go.mod differential runner builds, its pins and selftest pass, and its report is in the summary" diff_runner
   step "Every mutant case prepares as its manifest says, and a case claims every Challenge theorem" mutants_prepare
@@ -277,8 +276,8 @@ cheat_shard() {
 }
 
 accept() {
-  step "Lint all committed records" .github/scripts/accept-plugins.sh --lint-only
-  step "Every record is accepted, and the gate writes the committed record" .github/scripts/accept-plugins.sh --record
+  step "Lint all committed records" lake exe mitos-gate accept --all --lint-only
+  step "Every record is accepted, and the gate writes the committed record" lake exe mitos-gate accept --all --record
 }
 
 prove() {

@@ -33,7 +33,6 @@ build|standalone_gate
 build|pack_tree
 core|.github/scripts/land-retirement.test.sh
 core|.github/scripts/app-token.test.sh
-core|.github/scripts/accept-plugins.test.sh
 core|.github/scripts/nightly-baseline.test.sh
 core|python3 -I .github/scripts/gate-tests.test.py
 core|lake exe mitos-gate imports
@@ -42,7 +41,7 @@ core|bash -c 'cd core && lake check'
 core|bash -c 'cd core && lake comparator --paranoid'
 core|.github/scripts/run-boundary.test.sh
 core|.github/scripts/run-boundary.sh
-eval_lane|.github/scripts/accept-plugins.sh --lint-only
+eval_lane|lake exe mitos-gate accept --all --lint-only
 eval_lane|bash -c 'cd examples/acme && lake build'
 eval_lane|diff_runner
 eval_lane|mutants_prepare
@@ -51,8 +50,8 @@ gate_tests|python3 -I .github/scripts/gate-tests.py run --shard "$1/$gate_test_s
 lean_tests|lake test -- --jobs 4 --shard "$1/$lean_test_shards" --record-dir "$out"
 lean_tests|lake --dir run test -- --record-dir "$RUNNER_TEMP/run-out"
 cheat_shard|cheat_run "$1"
-accept|.github/scripts/accept-plugins.sh --lint-only
-accept|.github/scripts/accept-plugins.sh --record
+accept|lake exe mitos-gate accept --all --lint-only
+accept|lake exe mitos-gate accept --all --record
 prove|jobs_succeeded
 prove|unpack_gate
 prove|runlog
@@ -185,9 +184,9 @@ check() {
   done
   [ "$(steps core | tail -2 | tr '\n' '|')" = '.github/scripts/run-boundary.test.sh|.github/scripts/run-boundary.sh|' ] \
     || fail "run/ does not go last in core, so a later step could run with examples/ moved aside"
-  [ "$(steps eval_lane | head -1)" = '.github/scripts/accept-plugins.sh --lint-only' ] \
+  [ "$(steps eval_lane | head -1)" = 'lake exe mitos-gate accept --all --lint-only' ] \
     || fail "the eval lane builds a judged workspace before gate 1"
-  [ "$(steps accept | tr '\n' '|')" = '.github/scripts/accept-plugins.sh --lint-only|.github/scripts/accept-plugins.sh --record|' ] \
+  [ "$(steps accept | tr '\n' '|')" = 'lake exe mitos-gate accept --all --lint-only|lake exe mitos-gate accept --all --record|' ] \
     || fail "accept does not lint every record before it accepts them"
   body rules | grep -qE '(^|[^A-Za-z0-9_./-])lake( |$)' && fail "rules runs Lake, so a red build would hide it"
 
@@ -231,8 +230,8 @@ mutate handover-fewer-targets "$sh" 'lake build --no-build "${targets[@]}";' 'la
 mutate impl-in-build "$sh" '  step "The gate binary does not need the toolchain at runtime" standalone_gate' \
   $'  step "Build core\'s implementation and proofs" bash -c \'cd core && lake build\'\n  step "The gate binary does not need the toolchain at runtime" standalone_gate'
 mutate lint-after-build "$sh" \
-  $'  step "Judged files pass gate 1 before any build" .github/scripts/accept-plugins.sh --lint-only\n  step "Example workspace builds" bash -c \'cd examples/acme && lake build\'' \
-  $'  step "Example workspace builds" bash -c \'cd examples/acme && lake build\'\n  step "Judged files pass gate 1 before any build" .github/scripts/accept-plugins.sh --lint-only'
+  $'  step "Judged files pass gate 1 before any build" lake exe mitos-gate accept --all --lint-only\n  step "Example workspace builds" bash -c \'cd examples/acme && lake build\'' \
+  $'  step "Example workspace builds" bash -c \'cd examples/acme && lake build\'\n  step "Judged files pass gate 1 before any build" lake exe mitos-gate accept --all --lint-only'
 mutate lane-missing-from-script "$sh" 'cheat-shard-{0..2} accept;' 'cheat-shard-{0..2};'
 mutate matrix-is-a-list "$wf" '        lane: ${{ fromJSON(needs.build.outputs.lanes) }}' '        lane: [core, eval, gate-tests-0, gate-tests-1, gate-tests-2, lean-tests-0, cheat-shard-0, cheat-shard-1, cheat-shard-2, accept]'
 mutate matrix-from-another-output "$wf" 'fromJSON(needs.build.outputs.lanes)' 'fromJSON(needs.build.outputs.other)'

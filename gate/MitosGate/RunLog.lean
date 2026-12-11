@@ -232,14 +232,6 @@ def quote (s : String) (max : Nat := 60) : Message :=
 
 private def m (s : String) : Message := Message.ofString s
 
-/-- GitHub's escaping for the message of a workflow command. -/
-def escapeData (s : String) : String :=
-  String.ofList <| s.toList.flatMap fun
-    | '%' => ['%', '2', '5']
-    | '\r' => ['%', '0', 'D']
-    | '\n' => ['%', '0', 'A']
-    | c => [c]
-
 /-- GitHub's escaping for a property value of a workflow command. -/
 def escapeProperty (s : String) : String :=
   String.ofList <| (escapeData s).toList.flatMap fun

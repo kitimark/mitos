@@ -1,5 +1,6 @@
 module
 
+public import MitosGateTest.Suite.AcceptAll
 public import MitosGateTest.Suite.AcceptRecord
 public import MitosGateTest.Suite.Audits
 public import MitosGateTest.Suite.BuiltCheck
@@ -49,7 +50,8 @@ refuses a record that lacks one of those files.
 namespace MitosGateTest.Registry
 
 def all : List Suite :=
-  [ Suite.AcceptRecord.suite,
+  [ Suite.AcceptAll.suite,
+    Suite.AcceptRecord.suite,
     Suite.Audits.suite,
     Suite.BuiltCheck.suite,
     Suite.CheatsRunner.suite,
