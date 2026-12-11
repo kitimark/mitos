@@ -1,6 +1,7 @@
 module
 
 public import Lean
+public import MitosGate.IndexMod
 public import MitosGate.Lint
 public import Mutants.Edit
 public import Mutants.Manifest
@@ -326,21 +327,23 @@ def render (m : Mutant) : String :=
 
 structure Sel where
   seed  : Nat := 0
-  shard : Option (Nat × Nat) := none
+  shard : Option MitosGate.IndexMod.Shard := none
   limit : Option Nat := none
 
 def key (seed : Nat) (id : String) : UInt64 := fnv (toString seed ++ ":" ++ id)
 
+/-- The ids in the order of `key`, then the shard's share by position (`IndexMod.byMod`, which
+partitions the list: `exactly_one_byMod`), then the first `limit`. -/
 def select (sel : Sel) (os : Array Out) : Array Out :=
   let keyed : Array (UInt64 × Out) := os.map fun o => (key sel.seed o.id, o)
-  let kept := match sel.shard with
-    | some (i, n) => keyed.filter fun (p : UInt64 × Out) => p.1.toNat % n == i
-    | none => keyed
-  let sorted := kept.qsort fun (p q : UInt64 × Out) => p.1 < q.1 || (p.1 == q.1 && p.2.id < q.2.id)
-  let sorted := match sel.limit with
-    | some l => sorted.extract 0 l
+  let sorted := keyed.qsort fun (p q : UInt64 × Out) => p.1 < q.1 || (p.1 == q.1 && p.2.id < q.2.id)
+  let sharded := match sel.shard with
+    | some sh => (MitosGate.IndexMod.byMod sorted.toList sh.modulus sh.residue).toArray
     | none => sorted
-  sorted.map (·.2)
+  let limited := match sel.limit with
+    | some l => sharded.extract 0 l
+    | none => sharded
+  limited.map (·.2)
 
 structure Generated where
   outs    : Array Out
