@@ -66,7 +66,6 @@ theorem factsOf_unclaimed_yaml :
     factsOf { repo := "deploy", path := "mail.yaml", text := "require x\nprovide y\n" } = [] := by
   decide
 
-/-- Each fact that `read` gives, with its file, in file order. -/
 def claims (files : List SourceFile) (read : SourceFile → List (Fact × Assumption) := factsOf) :
     List (SourceFile × Fact × Assumption) :=
   files.flatMap fun f => (read f).map fun (fact, origin) => (f, fact, origin)
@@ -80,13 +79,10 @@ def toReading : SourceFile × Fact × Assumption → Run.Reading
 def anchoredAt : SourceFile × Fact × Assumption → Bool
   | (f, fact, _) => fact.span.text f.text.toList == some fact.ident.key.toList
 
-/-- The fact with id `i`, as the scorer numbered facts before it read them as readings. -/
 def located : (SourceFile × Fact × Assumption) × Nat → Located
   | ((f, fact, origin), i) =>
     { id := i, repo := f.repo, rev := "fixture", path := f.path, fact, origin }
 
-/-- Stops at the first fact whose key is not its span's text, and otherwise gives the facts read
-back from their readings by `Mitos.Run`, numbered in order. -/
 def ingest (files : List SourceFile) (read : SourceFile → List (Fact × Assumption) := factsOf) :
     Except String (List Located) :=
   match (claims files read).find? (!anchoredAt ·) with
@@ -123,8 +119,9 @@ theorem ingest_eq_ok_iff {files : List SourceFile} {read : SourceFile → List (
     simp only [Except.ok.injEq]
     exact ⟨fun e => ⟨h, e.symm⟩, fun ⟨_, e⟩ => e.symm⟩
 
-theorem ingest_eq_ok_located {files : List SourceFile} {read : SourceFile → List (Fact × Assumption)}
-    {fs : List Located} (h : ingest files read = .ok fs) :
+theorem ingest_eq_ok_located {files : List SourceFile}
+    {read : SourceFile → List (Fact × Assumption)} {fs : List Located}
+    (h : ingest files read = .ok fs) :
     fs = (claims files read).zipIdx.map located := by
   obtain ⟨ha, rfl⟩ := ingest_eq_ok_iff.1 h
   exact admit_anchored ha
