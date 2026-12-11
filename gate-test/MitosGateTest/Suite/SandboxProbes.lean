@@ -10,7 +10,7 @@ meta import MitosGateTest.Workspace
 public section
 
 /-!
-The enforcement probes of P3-003 (#664, #988), ported from part 2 of `gate/sandbox-test.sh`. Each
+The enforcement probes of P3-003 (#664, #988), ported from part 2 of #988's shell script. Each
 probe runs one Python payload under a policy, in the command that `Sandbox.argv` gives, and
 requires the attack to be stopped. Under each of its mutants (one edit of that command that removes
 one mechanism) the same attack must get through, so a probe that can no longer fail shows up. The
@@ -25,10 +25,10 @@ listener on the host. `gate-test/fixtures/sandbox/host.py` sets those up (`Calle
 file and inherited descriptors are set up by a `bash` that runs the command (`Caller.bash`).
 
 The command is built with `Sandbox.author`, `Sandbox.worker` and `Sandbox.argv`, the functions
-behind `mitos-gate sandbox argv`, on a fixture repository in a scratch directory. A probe needs a
+behind `mitos-gate sandbox author`, on a fixture repository in a scratch directory. A probe needs a
 normal user, `bwrap` and unprivileged user namespaces, as the script did, and fails when they are
-missing. The `end to end` accept of #988 stays in `gate/sandbox-test.sh`, because it runs the
-wrapper `gate/author-sandbox.sh`.
+missing. The `end to end` accept of #988 and the refusals of a missing tool run `mitos-gate sandbox
+author`, so they are cases of `Suite.SandboxAuthor`.
 
 The launch checks of part 1 of the script are here too (`Fx.launch`, `rootLaunch`): the front step
 refuses a regular file on descriptors 0 to 2, a closed descriptor 0 or 2, a terminal on descriptor
@@ -79,21 +79,21 @@ def drop (v : Array String) (items : List String) : Except String (Array String)
   items.foldlM (init := v) fun v x =>
     match v.idxOf? x with
     | some i => .ok (v.eraseIdx! i)
-    | none => bad s!"{repr x} is not in the printed command"
+    | none => bad s!"{repr x} is not in the command"
 
 def dropPrefix (v : Array String) (pre : String) : Except String (Array String) :=
   let out := v.filter (!·.startsWith pre)
-  if out.size == v.size then bad s!"no {pre} in the printed command" else .ok out
+  if out.size == v.size then bad s!"no {pre} in the command" else .ok out
 
 def dropPair (v : Array String) (a b : String) : Except String (Array String) :=
   match (List.range (v.size - 1)).find? (fun i => v[i]! == a && v[i + 1]! == b) with
   | some i => .ok (v.extract 0 i ++ v.extract (i + 2) v.size)
-  | none => bad s!"{repr a} {repr b} is not in the printed command"
+  | none => bad s!"{repr a} {repr b} is not in the command"
 
 def replace (v : Array String) (old new : String) : Except String (Array String) :=
   match v.idxOf? old with
   | some i => .ok (v.set! i new)
-  | none => bad s!"{repr old} is not in the printed command"
+  | none => bad s!"{repr old} is not in the command"
 
 /-- Edit the front step, `v[3]`; an edit that changes nothing is a bug of the test, not a pass. -/
 def withFront (v : Array String) (edit : String → String) : Except String (Array String) :=
@@ -103,7 +103,7 @@ def withFront (v : Array String) (edit : String → String) : Except String (Arr
 def beforeRemount (v : Array String) (extra : Array String) : Except String (Array String) :=
   match v.idxOf? "--remount-ro" with
   | some i => .ok (v.extract 0 i ++ extra ++ v.extract i v.size)
-  | none => bad "no --remount-ro in the printed command"
+  | none => bad "no --remount-ro in the command"
 
 /-- `c` without its first loop from `start` (the loop's first line, newline included) to the
 first `done` line after it: #988's `re.sub(start + ".*?\ndone\n", "", c, count=1)`. -/
@@ -123,7 +123,7 @@ structure Paths where
 
 private def execWithoutC (f : String) : String := f.replace "exec -c \"$@\"" "exec \"$@\""
 
-/-- #988's `mutate`: one mutant applied to the printed command `v`. -/
+/-- #988's `mutate`: one mutant applied to the command `v`. -/
 def Mutant.apply (m : Mutant) (p : Paths) (v : Array String) : Except String (Array String) := do
   let outer := ["--pid", "--mount-proc"]
   match m with
@@ -137,7 +137,7 @@ def Mutant.apply (m : Mutant) (p : Paths) (v : Array String) : Except String (Ar
   | .noTimeout =>
     match v.idxOf? "/usr/bin/timeout" with
     | some i => pure (v.extract 0 i ++ v.extract (i + 4) v.size)
-    | none => bad "/usr/bin/timeout is not in the printed command"
+    | none => bad "/usr/bin/timeout is not in the command"
   | .noRoRoot => dropPair v "--remount-ro" "/"
   | .noRoDev => dropPair v "--remount-ro" "/dev"
   | .noDisableUserns => drop v ["--disable-userns"]
@@ -150,7 +150,7 @@ def Mutant.apply (m : Mutant) (p : Paths) (v : Array String) : Except String (Ar
     match (List.range (v.size - 2)).find?
         (fun i => v[i]! == "--ro-bind" && v[i + 1]! == p.ws && v[i + 2]! == p.ws) with
     | some i => pure (v.set! i "--bind")
-    | none => bad "the workspace bind is not in the printed command"
+    | none => bad "the workspace bind is not in the command"
   | .seeCheckout => beforeRemount v #["--ro-bind", p.repo, p.repo]
   | .fds => pure (v.extract 5 v.size)
   | .stdFds => withFront v (cutLoop · "for n in 0 1 2; do\n")
@@ -273,7 +273,7 @@ def Fx.secret (fx : Fx) : String := (fx.outside / "secret").toString
 
 def Fx.checkoutSecret (fx : Fx) : String := (fx.repo / ".git" / "HEAD").toString
 
-/-- #988's `vec`: the printed command of `cmd` under the policy, with `--seconds`. -/
+/-- #988's `vec`: the command of `cmd` under the policy, with `--seconds`. -/
 def Fx.vec (fx : Fx) (who : Who) (cmd : List String) (seconds : Option Nat := none) :
     IO (Array String) := do
   let c :: args := cmd | throw <| IO.userError "an empty command"
@@ -317,10 +317,10 @@ def killQuiet {cfg : IO.Process.StdioConfig} (child : IO.Process.Child cfg) : IO
 #988's `execute` does, in a session of its own. After `limitMs` the whole group gets SIGKILL
 (`Workspace.runProc` does the same, but keeps the environment). -/
 def spawnRun (cmd : String) (args : Array String) (env : Array (String × Option String))
-    (limitMs : Nat) : IO Ran := do
+    (limitMs : Nat) (cwd : Option FilePath := none) : IO Ran := do
   MitosGate.flushParentStdoutBeforeChild
   let child ← IO.Process.spawn
-    { cmd, args, env, inheritEnv := false, stdin := .null, stdout := .piped, stderr := .piped,
+    { cmd, args, cwd, env, inheritEnv := false, stdin := .null, stdout := .piped, stderr := .piped,
       setsid := true }
   let out ← IO.asTask child.stdout.readToEnd .dedicated
   let err ← IO.asTask child.stderr.readToEnd .dedicated
@@ -671,10 +671,8 @@ def Fx.nesting (fx : Fx) : CheckM Unit := do
     "--proc", "/proc", "--clearenv", "--unshare-all", "--die-with-parent", "--new-session",
     "--", "/bin/true"]
   fx.expectRan "Lake's nested call author" (← fx.vec .author lake) .plain (·.code == 0)
-  let nest := ["/bin/bash", "-c",
-    "mapfile -d \"\" -t c < <(\"$1\" sandbox argv worker -- \"$2\") && exec \"${c[@]}\"",
-    "nested", fx.fixtureGate.toString, fx.trueBin]
-  fx.expectRan "worker inside author" (← fx.vec .author nest) .plain (·.code == 0)
+  let worker ← fx.vec .worker [fx.trueBin]
+  fx.expectRan "worker inside author" (← fx.vec .author worker.toList) .plain (·.code == 0)
 
 def Fx.limits (fx : Fx) : CheckM Unit := do
   for (who, limit) in [(Who.author, 16 * 1024 ^ 3), (Who.worker, 6 * 1024 ^ 3)] do
@@ -821,23 +819,6 @@ def Fx.leanBuilds (fx : Fx) (port : Nat) : CheckM Unit := do
   let r ← fx.execute (← fx.vec .worker [fx.fixtureGate.toString])
   expect "worker runs the gate binary" (r.holds (r.code == 2 && Workspace.has r.err "usage:")) (detail r)
 
-/-- The printer refuses each of its five tools when it is not a regular file. A bind of
-`/dev/null` over the tool, in a mount namespace of its own, takes its regular file away. -/
-def Fx.toolChecks (fx : Fx) : CheckM Unit := do
-  let program := fx.base / "program"
-  IO.FS.writeFile program ""
-  let script := "mount --bind /dev/null \"$1\" && exec \"$2\" sandbox argv worker -- \"$3\""
-  let gate := (Workspace.gateBin fx.root).toString
-  for tool in tools do
-    let r ← spawnRun "/usr/bin/unshare"
-      #["--user", "--map-root-user", "--mount", "--", "/bin/bash", "-c", script, "sh", tool, gate,
-        program.toString] #[] 30000
-    let lines := splitLines r.err
-    expect s!"printer refuses a missing {tool}"
-      (r.holds (r.code == 2) && r.out == "" && lines.length ≥ 2 && (lines[0]?.getD "").startsWith "sandbox: " &&
-        Workspace.has (lines[0]?.getD "") s!"missing regular tool {tool}")
-      s!"{r.code}, {lines.take 1}"
-
 /-! ### The host -/
 
 structure Host where
@@ -860,7 +841,7 @@ def effectiveUid : IO (Option Nat) := do
 section. A root caller is refused by the front step, so it fails here. -/
 def Host.check (needed : List String := tools) : IO (Except String Host) := do
   if (← effectiveUid) == some 0 then
-    return .error "a root caller is refused by the printed command's front step; run the probes as a normal user"
+    return .error "a root caller is refused by the command's front step; run the probes as a normal user"
   for t in needed do
     unless ← regular t do return .error s!"missing regular tool {t}"
   let python ← try pure (← IO.FS.realPath "/usr/bin/python3").toString catch _ => pure "/usr/bin/python3"
@@ -879,7 +860,7 @@ def Host.check (needed : List String := tools) : IO (Except String Host) := do
 
 /-! ### The launch checks of part 1
 
-Part 1 of `gate/sandbox-test.sh` ran the command of each policy with a regular file on descriptor
+Part 1 of #988's shell script ran the command of each policy with a regular file on descriptor
 0, 1 or 2, with descriptor 0 or 2 closed and with a terminal on descriptor 0, and once as root. The
 front step refuses each with exit 125. The judges below are the script's, one for one. -/
 
@@ -1043,7 +1024,7 @@ def run (ctx : Context) : CheckM Unit := do
       for who in [Who.author, .worker] do
         let r ← fx.execute (← fx.vec who [fx.trueBin])
         if r.timedOut || r.code != 0 then
-          expect s!"the printed command of {fx.trueBin} runs under the {who.name} policy" false
+          expect s!"the command of {fx.trueBin} runs under the {who.name} policy" false
             s!"exit {r.code}: {(splitLines (trim r.err)).getLast?.getD "(no line)"}"
           return
       fx.reads
@@ -1059,7 +1040,6 @@ def run (ctx : Context) : CheckM Unit := do
       fx.pins
       fx.timeSection
       fx.withListener fun port _ => fx.leanBuilds port
-      fx.toolChecks
       let names := (← get).map (·.name)
       let missing := ([Who.author, .worker].flatMap fun who =>
         ["regular fd 0", "regular fd 1", "regular fd 2", "closed fd 0", "closed fd 2",
@@ -1088,7 +1068,7 @@ def run (ctx : Context) : CheckM Unit := do
     let changed := vs.any fun v => match m.apply paths v with
       | .ok w => w != v
       | .error _ => false
-    unless changed do throw <| IO.userError s!"{repr m} changes no policy's printed command"
+    unless changed do throw <| IO.userError s!"{repr m} changes no policy's command"
 
 -- The judge of a case and the host's excuses, which the host may never reach.
 #guard Mutant.all.length == 24

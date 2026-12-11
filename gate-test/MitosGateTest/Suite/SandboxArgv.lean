@@ -7,18 +7,15 @@ public import MitosGateTest.Workspace
 @[expose] public section
 
 /-!
-`MitosGate.Sandbox`'s policies, their path refusals and the command they print (#932). Layer 1
-owns what runs in this process: the golden argument vectors of `argv` for the worker and the author
-policy, the `--seconds` limits (`Policy.tighten`), the refusal table, the scratch overlaps and the
-path syntax (`AuthorPaths.make`, `AbsPath.parse`), and the file-system refusals of `authorPolicy`
-and `workerPolicy` on fixture directories: a symlink component, an absent path, a symlink or the
-wrong kind at each of the 9 author paths, a dangling or regular `scratch/home` and `scratch/tmp`,
-and a reused scratch. No case starts `bwrap`; `gate/sandbox-test.sh` runs the printed vector under
-the real tools.
-
-The cases that check the printer's own parsing and its exit code call `Sandbox.cli`, the function
-behind `mitos-gate sandbox argv`, with stdout and stderr captured. Each keeps the name it had in
-`gate/sandbox-test.sh`.
+`MitosGate.Sandbox`'s policies, their path refusals and their command (#932). Layer 1 owns what
+runs in this process: the golden argument vectors of `argv` for the worker and the author policy,
+the `--seconds` limits (`Policy.tighten`), the refusal table, the scratch overlaps and the path
+syntax (`AuthorPaths.make`, `AbsPath.parse`), and the file-system refusals of `authorPolicy` and
+`workerPolicy` on fixture directories: a symlink component, an absent path, a symlink or the wrong
+kind at each of the 9 author paths, a dangling or regular `scratch/home` and `scratch/tmp`, and a
+reused scratch. No case starts `bwrap`: `Suite.SandboxProbes` runs the vectors under the real
+tools, and `Suite.SandboxAuthor` runs `mitos-gate sandbox author`. Each case keeps the name it had
+in #988's shell script.
 -/
 
 namespace MitosGateTest.Suite.SandboxArgv
@@ -26,44 +23,10 @@ namespace MitosGateTest.Suite.SandboxArgv
 open System (FilePath)
 open MitosGate.Sandbox
 
-/-- The usage line that `gate/Main.lean` passes to `cli`. Only its `usage:` start matters here. -/
-def usage : String := "usage: mitos-gate sandbox argv author|worker ..."
-
-/-- The exit code, the standard output bytes and the standard error text of
-`Sandbox.cli ("argv" :: args)`. -/
-def runCli (args : List String) : IO (UInt32 × ByteArray × String) := do
-  let out ← IO.mkRef ({} : IO.FS.Stream.Buffer)
-  let err ← IO.mkRef ({} : IO.FS.Stream.Buffer)
-  let oldOut ← IO.setStdout (IO.FS.Stream.ofBuffer out)
-  let oldErr ← IO.setStderr (IO.FS.Stream.ofBuffer err)
-  let code ← try cli ("argv" :: args) usage
-    finally
-      discard <| IO.setStdout oldOut
-      discard <| IO.setStderr oldErr
-  let stderr := String.fromUTF8! (← err.get).data
-  return (code, (← out.get).data, stderr)
-
-/-- `cli` printed `want` as the NUL-terminated stream and nothing else: exit 0, no diagnostic. -/
-def printed (name : String) (args : List String) (want : Array String) : CheckM Unit := do
-  let (code, stdout, stderr) ← runCli args
-  expect (name ++ " NUL stream")
-    (code == 0 && stderr == "" && stdout.data.back? == some 0 && stdout == (render want).toUTF8)
-    s!"exit {code}, stderr {repr stderr}, stdout {stdout.size} bytes"
-
-/-- `cli` refused: exit 2, no standard output, a `sandbox: ` line that holds `reason`, then the
-usage line. -/
-def refusedCli (name : String) (args : List String) (reason : String) : CheckM Unit := do
-  let (code, stdout, stderr) ← runCli args
-  let lines := stderr.splitOn "\n"
-  let first := lines.headD ""
-  expect name (code == 2 && stdout.isEmpty && lines.length ≥ 2 && first.startsWith "sandbox: " &&
-      Workspace.has first reason && (lines.getD 1 "").startsWith "usage:")
-    s!"exit {code}, stdout {stdout.size} bytes, stderr {repr (lines.take 2)}"
-
-/-- The policy builder refused with a message that holds `reason`. -/
-def refused (name : String) (policy : IO Policy) (reason : String) : CheckM Unit := do
-  match ← policy.toBaseIO with
-  | .ok _ => expect name false s!"accepted a policy; wanted a refusal that holds {repr reason}"
+/-- The policy builder or the launch check refused with a message that holds `reason`. -/
+def refused (name : String) (act : IO α) (reason : String) : CheckM Unit := do
+  match ← act.toBaseIO with
+  | .ok _ => expect name false s!"accepted; wanted a refusal that holds {repr reason}"
   | .error e =>
     let msg := e.toString
     expect name (Workspace.has msg reason) s!"{repr msg} does not hold {repr reason}"
@@ -74,7 +37,7 @@ def refusedLimit (name : String) (r : Except String Policy) (reason : String) : 
   | .ok _ => expect name false s!"accepted a limit; wanted a refusal that holds {repr reason}"
   | .error msg => expect name (Workspace.has msg reason) s!"{repr msg} does not hold {repr reason}"
 
-/-- The front step of `Sandbox.argv`, spelled out so that a change to the printed text fails here. -/
+/-- The front step of `Sandbox.argv`, spelled out so that a change to its text fails here. -/
 def front : String := r#"if (( EUID == 0 )); then echo "sandbox: run it as a normal user, not root" >&2; exit 125; fi
 for n in 0 1 2; do
   if [[ -t $n ]] || ! { [[ -p /dev/fd/$n ]] || [[ -S /dev/fd/$n ]] || [[ -c /dev/fd/$n ]]; }; then
@@ -107,7 +70,7 @@ def golden (seconds : String) (nest : List String) (mounts : List (String × Str
     env.flatMap (fun (k, v) => ["--setenv", k, v]) ++
     ["--chdir", cwd, "--", "/usr/bin/prlimit"] ++ limits ++ ["--"] ++ command).toArray
 
-/-- The element before `bwrap` in a printed vector: the `timeout` limit. -/
+/-- The element before `bwrap` in a vector: the `timeout` limit. -/
 def timeLimit (v : Array String) : Option String :=
   (v.findIdx? (· == "/usr/bin/bwrap")).bind fun i => if i == 0 then none else v[i - 1]?
 
@@ -132,13 +95,6 @@ def Fixture.author (f : Fixture) (repo : Option FilePath := none) (toolchain : O
     (workspace : Option FilePath := none) (scratch : Option FilePath := none) : IO Policy :=
   authorPolicy (repo.getD f.repo).toString (toolchain.getD f.tool).toString
     (workspace.getD f.ws).toString (scratch.getD f.scratch).toString
-
-/-- The arguments of `cli` for the author policy: `flags` with `drop` left out, then the command. -/
-def Fixture.authorArgs (f : Fixture) (drop : Option String := none) (extra : List String := [])
-    (command : List String := ["/usr/bin/true"]) : List String :=
-  ["author"] ++ ([("--repo", f.repo), ("--toolchain", f.tool), ("--workspace", f.ws),
-      ("--scratch", f.scratch)].filter (fun (flag, _) => some flag != drop)
-    |>.flatMap fun (flag, p) => [flag, p.toString]) ++ extra ++ ["--"] ++ command
 
 def tail : List String := ["", "with space", "two\nlines", "--seconds", "5", "*"]
 
@@ -185,17 +141,15 @@ def run (_ : Context) : CheckM Unit := IO.FS.withTempDir fun temp => do
   let program := fx.program.toString
   let gate := fx.gate.toString
 
-  -- The golden vectors, through `argv` and the printed stream.
+  -- The golden vectors of `argv`.
   let workerP ← workerPolicy program
   let workerV := argv workerP program tail.toArray
-  printed "worker" (["worker", "--", program] ++ tail) workerV
   expectEq "worker argv" workerV
     (golden "300" ["--disable-userns"] [("--ro-bind", program)] [] [] "/"
       ["--nproc=64:64", "--as=6442450944:6442450944", "--fsize=0:0", "--core=0:0"]
       (program :: tail)) 
   let authorP ← fx.author
   let authorV := argv authorP gate ("accept" :: tail).toArray
-  printed "author" (fx.authorArgs (command := gate :: "accept" :: tail)) authorV
   let scratchS := scratch.toString
   expectEq "author argv" authorV
     (golden "540" []
@@ -209,30 +163,18 @@ def run (_ : Context) : CheckM Unit := IO.FS.withTempDir fun temp => do
        "--core=0:0"]
       (gate :: "accept" :: tail))
 
-  -- The `--seconds` limits: the printed stream, then the limit in the vector.
+  -- The `--seconds` limits in the vector.
   for (label, secs) in [("worker minimum", 1), ("worker maximum", 300), ("worker", 3)] do
     let some p := (workerP.tighten secs).toOption | expect (label ++ " limit") false "refused"
-    let v := argv p program #[]
-    printed (label ++ " seconds") ["worker", "--seconds", toString secs, "--", program] v
-    expectEq (label ++ " limit") (timeLimit v) (some (toString secs))
+    expectEq (label ++ " limit") (timeLimit (argv p program #[])) (some (toString secs))
   match authorP.tighten 540 with
   | .error e => expect "author limit" false e
-  | .ok p =>
-    let v := argv p "/usr/bin/true" #[]
-    printed "author seconds" (fx.authorArgs (extra := ["--seconds", "540"])) v
-    expectEq "author limit" (timeLimit v) (some "540")
+  | .ok p => expectEq "author limit" (timeLimit (argv p "/usr/bin/true" #[])) (some "540")
 
-  -- The refusal table. The limits and paths call the functions; the printer's own parsing calls
-  -- `cli`, whose exit code and diagnostic lines are part of the case.
-  refusedCli "unknown policy" ["judge", "--", program] "no policy"
-  refusedCli "unknown option" ["worker", "--extra", "x", "--", program] "unknown"
-  refusedCli "duplicate option" ["worker", "--seconds", "1", "--seconds", "2", "--", program] "twice"
-  refusedCli "no delimiter" ["worker", program] "expected"
-  refusedCli "empty command" ["worker", "--", ""] "empty"
-  refusedCli "worker path flag" ["worker", "--repo", repo.toString, "--", program] "no path"
+  -- The refusal table: the launch checks of `checkedArgv`, the limits and the paths.
+  refused "empty command" (checkedArgv workerP "" #[]) "empty"
   refusedLimit "limit zero" (workerP.tighten 0) "between"
   refusedLimit "limit increase" (workerP.tighten 301) "between"
-  refusedCli "invalid limit" ["worker", "--seconds", "-2", "--", program] "positive integer"
   refusedLimit "author limit increase" (authorP.tighten 541) "between"
   refused "workspace equal to repo" (fx.author (workspace := repo)) "inside"
   refused "workspace outside repo" (fx.author (workspace := tool)) "inside"
@@ -248,8 +190,6 @@ def run (_ : Context) : CheckM Unit := IO.FS.withTempDir fun temp => do
   -- The path syntax of a worker program.
   for (label, p) in syntaxCases base fx.program do
     refused ("path syntax " ++ label) (workerPolicy p) "path"
-  for flag in ["--repo", "--toolchain", "--workspace", "--scratch"] do
-    refusedCli ("missing " ++ flag) (fx.authorArgs (drop := some flag)) ("needs " ++ flag)
 
   -- The file system: a symlink component, then absent, symlink and wrong kind at each path.
   let alias := base / "alias"
@@ -281,7 +221,9 @@ def run (_ : Context) : CheckM Unit := IO.FS.withTempDir fun temp => do
     refused ("regular scratch " ++ n) fx.author "directory"
     IO.FS.removeFile p
     IO.FS.createDir p
-  printed "reused scratch" (fx.authorArgs) (argv (← fx.author) "/usr/bin/true" #[])
+  match ← fx.author.toBaseIO with
+  | .ok _ => expect "reused scratch" true
+  | .error e => expect "reused scratch" false e.toString
 
 def suite : Suite := { module := this_module%, run }
 
