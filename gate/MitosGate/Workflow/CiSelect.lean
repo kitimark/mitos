@@ -295,6 +295,11 @@ def trustRoots : List String :=
   ["gate-test", "core", "examples", ".github", "statements.lock", "lean-toolchain",
    "lakefile.toml", "lake-manifest.json"]
 
+/- `trust_shared` is vacuous for an empty list, so these pin the list itself. -/
+#guard trustRoots.length == 8
+#guard ["gate-test", "core", "examples", ".github", "statements.lock", "lean-toolchain",
+  "lakefile.toml", "lake-manifest.json"].all trustRoots.contains
+
 /-- Every path at or below a trust root is shared, so it selects every lane. This covers the
 selection logic's workflow side (`.github/`) and every spec path. -/
 theorem trust_shared (hs : segments path = r :: rest) (h : r ∈ trustRoots) :
