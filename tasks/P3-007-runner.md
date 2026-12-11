@@ -300,7 +300,22 @@ An independent Sonnet attack pass on the merged design (PR #1105) found 8 blocki
 | 7 | the axiom and compiled-code grep is too narrow | the wider closed grep, `#print axioms` run, threat 20 |
 | 8 | `check-evidence.sh` can accept a byte-trimmed key | byte compare through files with `cmp -s`, five new tampered cases, threat 18 |
 
-The 14 minor findings go into the build PR's follow-up issue, as the Rounds rule asks, except any that is one line in a file this design already names; those are folded in by a later amendment if the attack pass's author sends them. This amendment folds in none of them yet, because their text was not in the thread that wrote it.
+The 14 minor findings, each folded in where it costs a line (the others are named as such):
+
+- M1 `Report.clean` was true with no plugin: `clean_iff` also needs `r.plugins ≠ []`; `acceptedPlugins` refuses a missing `<workspace>/accepted/` (exit 2); `parseArgs` refuses `--expect` without `--pinned`. Fixtures in `Suite.Readers`.
+- M2 The output writes sit inside `graphRun`, so an IO error is `.aborted` (exit 2), not a bare exception (exit 1): `graph.md` first, then `graph.json` written to `graph.json.tmp` and renamed, so a partial `graph.json` never stays.
+- M3 `Score.lean` gets a `#guard` of `ingest` on a fixture whose key differs from its span: `.error` with today's message at the first such fact; `ingest_eq_ok_iff` pins the `.ok` side only, as stated.
+- M4 `maxMarks` does not bound `admit`'s cost: a blob over `maxBlobBytes` (1 MiB) is skipped as `Skip.tooLarge` and listed, like the other skips. D4's stated reason (the O(marks × file size) cost) holds only with that cap.
+- M5 `askPaths` sorts, then drops adjacent equals (`List.mergeSort`, `List.dedup` is quadratic over ~10⁵ paths); `askPaths_nodup` and `askPaths_mem_iff` are the theorems `parseSelect`'s `asked` relies on.
+- M6 CI time: `Suite.Graph` runs the real worker pipeline once (case 1) and a second time for cases 4 and 9; cases 5 and 6 are computed from case 1's `Report` through the pure `pinRows` and `pairsDiff`, and cases 7 and 8 stop before any fetch.
+- M7 Fixture 1 adds a path with a `\xff` byte (counted in `notUtf8Paths`) and one with a newline (`unaskable`), and a submodule whose path ends in `.toy` so that it reaches `skipped`.
+- M8 Case 2 compares the printed span count with a formula the suite states from `graph.json` as written (facts, plus the chain spans of the edges if the script re-reads them), not with "the facts read".
+- M9 `graph.json` records, for each plugin, the `sha256sum` of `accepted/<P>.json` beside its name (`plugins : List (String × String)`), so an output names the record it came from.
+- M10 Every error message that interpolates a repository's text (a path, a URL, a key) passes through `shown`, as `graph.md` does.
+- M11 `argBudget` is `min 1 MiB (ARG_MAX / 2)` with `ARG_MAX` read from `getconf ARG_MAX`, and 128 KiB if that fails; `chunks_bound` is stated for any budget.
+- M12 `check-evidence.sh` maps a `jq` failure on malformed JSON to exit 1, so 2 stays "bad arguments"; case `evidence-bad-json` (not JSON, and JSON with no `facts`) exits 1.
+- M13 The compiled-code grep is self-reported: already a deferral to the owner (a CI step beside #1034, item 1). Unchanged.
+- M14 `Pin.Valid` is weaker than `Pin.ofCells_eq_ok_iff` suggests: `readPins` does not check the repository, revision and licence cells, and `joinPin` compares them against `repos.tsv` later, so a bad pin fails closed there. The docstring and `Pin.Valid` say so.
 
 ### Measures the build reports
 Over 3 runs of exit criterion 3's command with one shared `--clones` (the first run fetches, so its fetch time is reported apart): wall time; peak memory, stating the tool and what it measures (GNU `time -v` gives the largest single process's resident set, a cgroup's `memory.peak` the whole tree; the Architect's container had no `/usr/bin/time`); facts, readings, refused readings, edges, unresolved requirements, files read per plugin, skipped paths by reason; the time of each phase (fetch, select, worker runs, `admit`, `resolve`, writing); and the machine. A number from one run says so.
