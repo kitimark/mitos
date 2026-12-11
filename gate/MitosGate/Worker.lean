@@ -241,12 +241,15 @@ inductive Status where
   | inputTooLarge
   | outputTooLarge
   | badOutput (why : String)
+  /-- `Sandbox.refusals` found these reasons, and nothing started. -/
+  | refused (rs : List Sandbox.Refusal)
   deriving BEq, Repr
 
 def Status.tag : Status → String
   | .ok => "ok" | .timeout => "timeout" | .exited n => s!"exit {n}"
   | .inputTooLarge => "input-too-large" | .outputTooLarge => "output-too-large"
   | .badOutput why => s!"bad-output: {why}"
+  | .refused rs => s!"refused: {Sandbox.Refusal.describe rs}"
 
 /-- `timeout(1)` exits 124 when it stopped the command and 137 when it had to kill it. -/
 def statusOfExit : UInt32 → Status
@@ -270,12 +273,15 @@ structure Ran where
   err : String
 
 /-- Runs `program args` under `policy` with `input` on standard input and a pipe on standard output
-and standard error, which the sandbox's front step requires. A launch that prints more than
-`caps.output` bytes is killed. -/
+and standard error. It refuses, starting nothing, for every reason of `Sandbox.refusals`, a root
+caller among them, as `Sandbox.spawn` does. It starts `Sandbox.argv` with its own
+`IO.Process.spawn`, not through `Sandbox.spawn`, because it feeds standard input (#1071 moves it
+onto `Sandbox.spawn`). A launch that prints more than `caps.output` bytes is killed. -/
 def launch (policy : Sandbox.Policy) (program : String) (args : Array String) (input : ByteArray)
     (caps : Caps := {}) : IO Ran := do
   if input.size > caps.input then return ⟨.inputTooLarge, .empty, ""⟩
   let argv := Sandbox.argv policy program args
+  if let rs@(_ :: _) ← Sandbox.refusals program argv then return ⟨.refused rs, .empty, ""⟩
   flushParentStdoutBeforeChild
   let child ← IO.Process.spawn
     { cmd := argv[0]!, args := argv.extract 1 argv.size, stdin := .piped, stdout := .piped,

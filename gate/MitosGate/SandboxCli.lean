@@ -11,7 +11,8 @@ Runs `mitos-gate accept --workspace <dir> [accept options...]` under the author 
 (`Sandbox.author`). `lake exe` builds `mitos-gate` first and prints its build lines on standard
 error. The steps, in order:
 
-1. A root caller is refused (`euidOf`).
+1. A root caller is refused (`Sandbox.euidOf`), before anything is made. `Sandbox.spawn` refuses
+   one too.
 2. The repository is the fourth parent of the gate binary, `<repo>/.lake/build/bin/mitos-gate`. A
    relative `--scratch` or `--workspace` is taken from there (`fromRepo`), and each must exist.
    A second `--workspace` among the accept options is refused.
@@ -19,12 +20,14 @@ error. The steps, in order:
    one newline (`prefixOf`).
 4. Without `--scratch`, a new directory under `TMPDIR` is made and kept. The scratch directory's
    path is printed either way.
-5. `Sandbox.authorPolicy` checks the paths, and `Sandbox.checkedArgv` the launch.
-6. The command runs with `/dev/null` on its standard input. Its standard output and error are copied
-   to this process's as they come, and its exit code is this process's. Exit 124, the policy's time
-   limit, adds a line that says so.
+5. `Sandbox.authorPolicy` checks the paths.
+6. `Sandbox.spawn` starts the command, with `/dev/null` on its standard input and a pipe of its own
+   on its standard output and error, or refuses with every reason (`Sandbox.preflight`). The two
+   pipes are copied to this process's as the bytes come, and the command's exit code is this
+   process's. Exit 124, the policy's time limit, adds a line that says so.
 
-Exit 2 with a `sandbox: ` line and the usage: a refusal before step 6, and nothing ran. -/
+Exit 2 with a `sandbox: ` line and the usage: a refusal before the command started, and nothing
+ran. -/
 
 namespace MitosGate.SandboxCli
 
@@ -32,17 +35,6 @@ open System (FilePath)
 
 def usage : String :=
   "usage: lake exe mitos-gate sandbox author [--scratch <dir>] accept --workspace <dir> [accept options...]"
-
-/-- The effective user id in the text of `/proc/self/status`: the second number of its first `Uid:`
-line, which the kernel writes as `Uid:\t<real>\t<effective>\t<saved>\t<filesystem>`. Any other
-shape gives `none`. -/
-def euidOf (status : String) : Option Nat :=
-  match (status.splitOn "\n").find? (·.startsWith "Uid:") with
-  | some line =>
-    match line.splitOn "\t" with
-    | ["Uid:", _, e, _, _] => if e.all Char.isDigit then e.toNat? else none
-    | _ => none
-  | none => none
 
 /-- An optional `--scratch <dir>` first, with a `<dir>` that is not empty. -/
 def scratchArg : List String → Except String (Option String × List String)
@@ -98,15 +90,6 @@ theorem prefixOf_eq_ok {out s : String} : prefixOf out = .ok s ↔ out = s ++ "\
 def fromRepo (repo : FilePath) (p : String) : FilePath :=
   if (FilePath.mk p).isAbsolute then p else repo / p
 
-#guard euidOf "Name:\tx\nUid:\t1000\t1000\t1000\t1000\nGid:\t1\t1\t1\t1\n" == some 1000
-#guard euidOf "Uid:\t1000\t0\t1000\t1000\n" == some 0
-#guard euidOf "Uid:\t0\t1000\t0\t0\n" == some 1000
-#guard euidOf "Uid:\t0\t0\t0\t0\nUid:\t5\t5\t5\t5\n" == some 0
-#guard euidOf "Uid:\t1000\t\t1000\t1000\n" == none
-#guard euidOf "Uid:\t1000\t1000\t1000\n" == none
-#guard euidOf "Uid:\t1000\t+1\t1000\t1000\n" == none && euidOf "Uid:\t1\t1_0\t1\t1\n" == none
-#guard euidOf "Gid:\t0\t0\t0\t0\n" == none
-#guard euidOf " Uid:\t0\t0\t0\t0\n" == none
 #guard (scratchArg ["--scratch", "s", "accept"]).toOption == some (some "s", ["accept"])
 #guard (scratchArg ["accept", "--scratch", "s"]).toOption == some (none, ["accept", "--scratch", "s"])
 #guard (scratchArg []).toOption == some (none, [])
@@ -134,12 +117,12 @@ def resolve (p : FilePath) (what : String) : IO String := do
   try return (← IO.FS.realPath p).toString
   catch _ => throw <| IO.userError s!"{what} does not exist"
 
-/-- Steps 1 to 5: the vector to launch, or the refusal. -/
-def prepare (args : List String) : IO (Array String) := do
-  match euidOf (← IO.FS.readFile "/proc/self/status") with
-  | some 0 => throw <| IO.userError "run it as a normal user, not root"
+/-- Steps 1 to 5: the policy, the command and its arguments, or the refusal. -/
+def prepare (args : List String) : IO (Sandbox.Policy × String × Array String) := do
+  match Sandbox.euidOf (← IO.FS.readFile "/proc/self/status") with
+  | some 0 => throw <| IO.userError Sandbox.Refusal.root.message
   | some _ => pure ()
-  | none => throw <| IO.userError "cannot read the effective user id from /proc/self/status"
+  | none => throw <| IO.userError Sandbox.Refusal.unknownUser.message
   let some repo := (← IO.appPath).parent >>= (·.parent) >>= (·.parent) >>= (·.parent)
     | throw <| IO.userError "cannot find the repository from the gate binary's path"
   let repo : FilePath := ⟨← resolve repo "the repository"⟩
@@ -159,14 +142,10 @@ def prepare (args : List String) : IO (Array String) := do
   IO.eprintln (ciLine s!"sandbox author: scratch {scratch}")
   let policy ← Sandbox.authorPolicy repo.toString toolchain workspace scratch
   let gate := repo / ".lake" / "build" / "bin" / "mitos-gate"
-  Sandbox.checkedArgv policy gate.toString (#["accept", "--workspace", workspace] ++ rest.toArray)
+  return (policy, gate.toString, #["accept", "--workspace", workspace] ++ rest.toArray)
 
-/-- Step 6: run the vector and copy its output. -/
-def launch (v : Array String) : IO UInt32 := do
-  let cmd :: args := v.toList | throw <| IO.userError "an empty command"
-  flushParentStdoutBeforeChild
-  let child ← IO.Process.spawn
-    { cmd, args := args.toArray, stdin := .null, stdout := .piped, stderr := .piped }
+/-- Step 6, once `Sandbox.spawn` started the command: copy its output, and give its exit code. -/
+def launch (child : IO.Process.Child Sandbox.Stdio) : IO UInt32 := do
   let err ← IO.asTask (forward child.stderr (← IO.getStderr)) .dedicated
   forward child.stdout (← IO.getStdout)
   let copied ← IO.wait err
@@ -184,6 +163,10 @@ def run (args : List String) : IO UInt32 := do
   let "author" :: more := args | fail "expected sandbox author"
   match ← (prepare more).toBaseIO with
   | .error e => fail (toString e)
-  | .ok v => launch v
+  | .ok (policy, cmd, cmdArgs) =>
+    flushParentStdoutBeforeChild
+    match ← Sandbox.spawn policy cmd cmdArgs with
+    | .error rs => fail (Sandbox.Refusal.describe rs)
+    | .ok child => launch child
 
 end MitosGate.SandboxCli

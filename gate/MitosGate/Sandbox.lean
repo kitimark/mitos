@@ -4,6 +4,7 @@ public import Lean.CoreM
 public import Lean.Util.CollectAxioms
 public import MitosGate.AuditView
 public import MitosGate.Util
+import Std.Data.String.ToNat
 meta import Lean.CoreM
 
 public section
@@ -144,14 +145,16 @@ private def timer := "/usr/bin/timeout"
 private def bwrap := "/usr/bin/bwrap"
 private def prlimit := "/usr/bin/prlimit"
 
-private def front := r#"if (( EUID == 0 )); then echo "sandbox: run it as a normal user, not root" >&2; exit 125; fi
-for n in 0 1 2; do
-  if [[ -t $n ]] || ! { [[ -p /dev/fd/$n ]] || [[ -S /dev/fd/$n ]] || [[ -c /dev/fd/$n ]]; }; then
-    echo "sandbox: descriptor $n is not a pipe, a socket or a device other than a terminal" >&2
-    exit 125
-  fi
-done
-[[ -d /proc/self/fd && -r /proc/self/fd && -x /proc/self/fd ]] || exit 125
+/-- The programs of the launch, in the order they run. `spawn` and `Worker.launch` refuse to start
+unless each is a regular file. -/
+def tools : List String := [shell, unshare, timer, bwrap, prlimit]
+
+/-- The one step of the launch that is not Lean: bash closes every descriptor above 2, then starts
+`unshare` with an empty environment. Lean v4.36.0 has no call that closes a descriptor the process
+did not open, and `IO.Process.spawn` hands the child every descriptor without close-on-exec, the
+`/dev/null` that its own `.null` opens included. Descriptors 0 to 2 need no check here: `spawnArgs`
+gives the launch `/dev/null` and two new pipes, whatever the caller holds. -/
+def closer := r#"[[ -d /proc/self/fd && -r /proc/self/fd && -x /proc/self/fd ]] || exit 125
 for f in /proc/self/fd/*; do
   n=${f##*/}
   [[ $n =~ ^[0-9]+$ ]] || exit 125
@@ -168,9 +171,14 @@ private def Bind.args (b : Bind) : List String :=
 
 private def limitArg (name : String) (n : Nat) := s!"--{name}={n}:{n}"
 
-def argv (p : Policy) (cmd : String) (args : Array String) : Array String :=
-  let l := p.limits
-  ( [shell, "-p", "-c", front, "sandbox", unshare, "--user", "--map-current-user", "--pid",
+/-- Everything before the command. The policy alone decides it, and it ends in `--`, so the command
+and its arguments cannot add an option to any tool. -/
+def launchPrefix (p : Policy) : List String :=
+  toolArgs p ++ ["--"]
+where
+  toolArgs (p : Policy) : List String :=
+    let l := p.limits
+    [shell, "-p", "-c", closer, "sandbox", unshare, "--user", "--map-current-user", "--pid",
      "--fork", "--mount-proc", "--kill-child", "--", timer, "--signal=TERM", "--kill-after=5",
      toString l.seconds, bwrap, "--unshare-user", "--unshare-ipc", "--unshare-pid",
      "--unshare-net", "--unshare-uts", "--unshare-cgroup-try"] ++
@@ -179,8 +187,181 @@ def argv (p : Policy) (cmd : String) (args : Array String) : Array String :=
      "--dev", "/dev"] ++ p.binds.flatMap Bind.args ++ p.dirs.flatMap (fun d => ["--dir", d.path]) ++
     ["--remount-ro", "/", "--remount-ro", "/dev"] ++
     p.env.flatMap (fun (k, v) => ["--setenv", k, v]) ++
-    ["--chdir", (p.cwd.map AbsPath.path).getD "/", "--", prlimit, limitArg "nproc" l.processes, limitArg "as" l.memory,
-     limitArg "fsize" l.fileBytes, "--core=0:0", "--", cmd]).toArray ++ args
+    ["--chdir", (p.cwd.map AbsPath.path).getD "/", "--", prlimit, limitArg "nproc" l.processes,
+     limitArg "as" l.memory, limitArg "fsize" l.fileBytes, "--core=0:0"]
+
+/-- The launch's argument vector: `launchPrefix p`, the command, its arguments. Public for the
+goldens of `Suite.SandboxArgv` and the mutants of `Suite.SandboxProbes`, and for `Worker.launch`,
+which starts it with its own `IO.Process.spawn` (#1071 moves it onto `spawn`). `spawn` and
+`Worker.launch` start it only when `refusals` finds no reason not to. -/
+def argv (p : Policy) (cmd : String) (args : Array String) : Array String :=
+  (launchPrefix p ++ [cmd]).toArray ++ args
+
+theorem argv_eq (p : Policy) (cmd : String) (args : Array String) :
+    (argv p cmd args).toList = launchPrefix p ++ cmd :: args.toList := by
+  simp [argv]
+
+/-- The launch starts the closer in `bash -p`, which hands `unshare` and everything after it to
+`exec -c`. -/
+theorem launchPrefix_head (p : Policy) :
+    (launchPrefix p).take 6 = ["/bin/bash", "-p", "-c", closer, "sandbox", "/usr/bin/unshare"] := by
+  simp [launchPrefix, launchPrefix.toolArgs, shell, unshare]
+
+theorem launchPrefix_last (p : Policy) : (launchPrefix p).getLast? = some "--" := by
+  simp [launchPrefix]
+
+/-- A policy that runs inside the author policy (the worker, the built check's reader) cannot raise
+a limit that the author's `prlimit` set: `prlimit` refuses to go above the hard limit. -/
+theorem nested_limits_le (paths : AuthorPaths) (program : AbsPath) (reads : List AbsPath)
+    (env : List (String × String)) :
+    ∀ l ∈ [(worker program).limits, (reader program reads env).limits],
+      l.seconds ≤ (author paths).limits.seconds ∧ l.processes ≤ (author paths).limits.processes ∧
+        l.memory ≤ (author paths).limits.memory ∧ l.fileBytes ≤ (author paths).limits.fileBytes := by
+  simp [worker, reader, author]
+
+/-- Why a launch did not start. -/
+inductive Refusal where
+  /-- One of `tools` is not a regular file. -/
+  | tool (path : String)
+  | emptyCommand
+  /-- An argument holds a NUL byte, where `IO.Process.spawn` would cut it. -/
+  | nul
+  | root
+  /-- `/proc/self/status` names no effective user id. -/
+  | unknownUser
+  deriving BEq, Repr
+
+def Refusal.message : Refusal → String
+  | .tool p => s!"missing regular tool {p}"
+  | .emptyCommand => "the command is empty"
+  | .nul => "an argument holds a NUL byte"
+  | .root => "run it as a normal user, not root"
+  | .unknownUser => "cannot read the effective user id from /proc/self/status"
+
+/-- The messages of `rs`, in order, joined by `; `. -/
+def Refusal.describe (rs : List Refusal) : String := "; ".intercalate (rs.map Refusal.message)
+
+/-- The effective user id in the text of `/proc/self/status`: the second number of its first `Uid:`
+line, which the kernel writes as `Uid:\t<real>\t<effective>\t<saved>\t<filesystem>`. Any other
+shape gives `none`. -/
+def euidOf (status : String) : Option Nat :=
+  match (status.toList.splitOn '\n').find? ("Uid:".toList.isPrefixOf ·) with
+  | some line =>
+    match line.splitOn '\t' with
+    | [k, _, e, _, _] =>
+      if k == "Uid:".toList && e.all Char.isDigit then (String.ofList e).toNat? else none
+    | _ => none
+  | none => none
+
+private theorem not_mem_toDigits (n : Nat) {c : Char} (hc : c.isDigit = false) :
+    c ∉ Nat.toDigits 10 n :=
+  fun hm => by simp [Nat.isDigit_of_mem_toDigits (by decide) (by decide) hm] at hc
+
+/-- On a status text whose first `Uid:` line is the kernel's, `euidOf` gives that line's second
+number. -/
+theorem euidOf_kernel (before : String) (r e s f : Nat) (after : String)
+    (h : ∀ l ∈ before.toList.splitOn '\n', "Uid:".toList.isPrefixOf l = false) :
+    euidOf (before ++ "\nUid:\t" ++ toString r ++ "\t" ++ toString e ++ "\t" ++ toString s ++ "\t" ++
+      toString f ++ "\n" ++ after) = some e := by
+  have tab : ∀ n : Nat, '\t' ∉ (toString n).toList := fun n => by
+    simpa using not_mem_toDigits n (c := '\t') (by decide)
+  have line : (before ++ "\nUid:\t" ++ toString r ++ "\t" ++ toString e ++ "\t" ++ toString s ++
+      "\t" ++ toString f ++ "\n" ++ after).toList =
+      before.toList ++ '\n' :: (("Uid:".toList ++ '\t' :: ((toString r).toList ++ '\t' ::
+        ((toString e).toList ++ '\t' :: ((toString s).toList ++ '\t' :: (toString f).toList)))) ++
+        '\n' :: after.toList) := by
+    simp [String.toList_append]
+  have first : (before.toList.splitOn '\n').find? ("Uid:".toList.isPrefixOf ·) = none := by
+    rw [List.find?_eq_none]
+    intro l hl hp
+    exact Bool.false_ne_true ((h l hl).symm.trans hp)
+  have noNewline : '\n' ∉ "Uid:".toList ++ '\t' :: ((toString r).toList ++ '\t' ::
+        ((toString e).toList ++ '\t' :: ((toString s).toList ++ '\t' :: (toString f).toList))) := by
+    simp [List.mem_append, not_mem_toDigits _ (c := '\n') (by decide)]
+  unfold euidOf
+  rw [line, List.splitOn_append_cons_self, List.splitOn_append_cons_self_of_not_mem noNewline,
+    List.find?_append, first, List.find?_cons_of_pos (by simp)]
+  simp only [Option.none_or]
+  rw [List.splitOn_append_cons_self_of_not_mem (by decide),
+    List.splitOn_append_cons_self_of_not_mem (tab r),
+    List.splitOn_append_cons_self_of_not_mem (tab e), List.splitOn_append_cons_self_of_not_mem (tab s),
+    List.splitOn_eq_singleton (tab f)]
+  simp only [toString, Nat.toList_repr, ← Nat.repr_eq_ofList_toDigits, Nat.toNat?_repr]
+  simpa using fun c hc => Nat.isDigit_of_mem_toDigits (by decide) (by decide) hc
+
+def hasNul (x : String) : Bool := x.toList.contains '\x00'
+
+/-- Every reason not to start `cmd` in the vector `v`, from the facts of the calling process: its
+effective user id (`none` when `/proc/self/status` names none) and which paths are regular files. -/
+def preflight (euid : Option Nat) (regular : String → Bool) (cmd : String) (v : Array String) :
+    List Refusal :=
+  (tools.filter (fun t => !regular t)).map .tool ++
+  (if cmd.isEmpty then [.emptyCommand] else []) ++
+  (if v.toList.any hasNul then [.nul] else []) ++
+  (match euid with
+   | some 0 => [.root]
+   | some _ => []
+   | none => [.unknownUser])
+
+theorem preflight_eq_nil_iff (euid : Option Nat) (regular : String → Bool) (cmd : String)
+    (v : Array String) :
+    preflight euid regular cmd v = [] ↔
+      (∀ t ∈ tools, regular t = true) ∧ cmd ≠ "" ∧ (∀ x ∈ v, hasNul x = false) ∧
+        ∃ n, euid = some n ∧ n ≠ 0 := by
+  unfold preflight
+  rcases euid with _ | _ | n <;> simp_all [List.filter_eq_nil_iff, String.isEmpty_iff]
+  exact fun _ _ => (Array.forall_mem_iff_forall_getElem (P := fun x => hasNul x = false)).symm
+
+theorem root_mem_preflight (euid : Option Nat) (regular : String → Bool) (cmd : String)
+    (v : Array String) :
+    Refusal.root ∈ preflight euid regular cmd v ↔ euid = some 0 := by
+  unfold preflight
+  rcases euid with _ | _ | n <;> simp_all
+
+/-- How every launch starts: `/dev/null` on 0 and a new pipe on 1 and on 2. -/
+abbrev Stdio : IO.Process.StdioConfig :=
+  { stdin := .null, stdout := .piped, stderr := .piped }
+
+/-- What `spawn` starts the vector `v` with: no variable of the caller, `Stdio`, and the caller's
+process group. An interrupt at the caller's terminal does not stop the sandbox: `unshare --fork`
+blocks SIGINT and SIGTERM while it waits, and `timeout` moves to a process group of its own, so the
+sandbox runs on to its time limit. Only a SIGKILL of `unshare` makes `--kill-child` end it. -/
+def spawnArgs (v : Array String) : IO.Process.SpawnArgs :=
+  { cmd := v[0]!, args := v.extract 1 v.size, inheritEnv := false, env := #[],
+    stdin := .null, stdout := .piped, stderr := .piped, setsid := false }
+
+theorem spawnArgs_env (v : Array String) :
+    (spawnArgs v).inheritEnv = false ∧ (spawnArgs v).env = #[] ∧
+      (spawnArgs v).toStdioConfig = Stdio ∧ (spawnArgs v).setsid = false := ⟨rfl, rfl, rfl, rfl⟩
+
+/-- `path` names a regular file, links followed. An error is a no. -/
+private def regularFile (path : String) : IO Bool := do
+  try return (← (System.FilePath.mk path).metadata).type == .file
+  catch _ => return false
+
+/-- The text of a status file such as `/proc/self/status`. A file it cannot read gives `""`, in
+which `euidOf` finds no user, so `refusals` has `.unknownUser`. -/
+private def readStatus (path : System.FilePath) : IO String :=
+  try IO.FS.readFile path catch _ => pure ""
+
+/-- Every reason `preflight` finds not to start `cmd` in the vector `v` from this process, in its
+`/proc/self/status` and in `tools` on disk. `spawn` and `Worker.launch` start nothing unless it is
+empty. -/
+def refusals (cmd : String) (v : Array String) : IO (List Refusal) := do
+  let status ← readStatus "/proc/self/status"
+  let regular ← tools.mapM fun t => return (t, ← regularFile t)
+  return preflight (euidOf status) (fun t => (regular.lookup t).getD false) cmd v
+
+/-- Start `cmd args` under `p`. It refuses, starting nothing, for every reason of `refusals`. The
+caller reads the two pipes and waits for the child. The other start of a policy is `Worker.launch`,
+which checks the same `refusals` and then starts `argv` itself, with a pipe on standard input
+(#1071 moves it onto `spawn`). -/
+def spawn (p : Policy) (cmd : String) (args : Array String) :
+    IO (Except (List Refusal) (IO.Process.Child Stdio)) := do
+  let v := argv p cmd args
+  match ← refusals cmd v with
+  | [] => return .ok (← IO.Process.spawn (spawnArgs v))
+  | rs => return .error rs
 
 private def requirePath (p : AbsPath) (kind : IO.FS.FileType) : IO Unit := do
   let f : System.FilePath := p.path
@@ -215,53 +396,50 @@ def authorPolicy (repo toolchain workspace scratch : String) : IO Policy := do
   for name in ["home", "tmp"] do checkScratchChild (p.scratch.child name)
   return author p
 
-private def requireTool (name : String) : IO Unit := do
-  unless (← (System.FilePath.mk name).metadata).type == .file do
-    throw <| IO.userError s!"missing regular tool {name}"
-
-/-- The programs that `argv` starts before the command, each of which must be a regular file. -/
-def tools : List String := [shell, unshare, timer, bwrap, prlimit]
-
-/-- `argv p cmd args`, after the checks that come before a launch: no argument holds a NUL byte,
-which `IO.Process.spawn` would cut the argument at; the command is not empty; and each of `tools`
-is a regular file. `mitos-gate sandbox author` launches the vector it returns. -/
-def checkedArgv (p : Policy) (cmd : String) (args : Array String) : IO (Array String) := do
-  if (cmd :: args.toList).any (·.contains '\x00') then
-    throw <| IO.userError "an argument holds a NUL byte"
-  if cmd.isEmpty then throw <| IO.userError "the command is empty"
-  for name in tools do requireTool name
-  return argv p cmd args
-
 #guard (AbsPath.parse "/a/b").toOption.map AbsPath.path == some "/a/b"
 #guard ["/", "a", "/a/", "/a/./b", "/a/../b", "/a//b", "/proc/a", "/dev", "/a\nb"].all
   (fun s => (AbsPath.parse s).isOk == false)
 #guard !(AbsPath.within ⟨["author"]⟩ ⟨["auth"]⟩)
 #guard let p := worker ⟨["program"]⟩; (p.tighten 3).isOk && !(p.tighten 301).isOk && !(p.tighten 0).isOk
--- A policy that runs inside the author policy (the worker, the built check's reader) cannot raise
--- a limit that the author's `prlimit` set: `prlimit` refuses to go above the hard limit.
-#guard let a := (author ⟨⟨["r"]⟩, ⟨["t"]⟩, ⟨["r", "w"]⟩, ⟨["s"]⟩⟩).limits
-  [(worker ⟨["p"]⟩).limits, (reader ⟨["p"]⟩ [] []).limits].all fun l =>
-    l.seconds ≤ a.seconds && l.processes ≤ a.processes && l.memory ≤ a.memory &&
-      l.fileBytes ≤ a.fileBytes
+#guard euidOf "Name:\tx\nUid:\t1000\t1000\t1000\t1000\nGid:\t1\t1\t1\t1\n" == some 1000
+#guard euidOf "Uid:\t1000\t0\t1000\t1000\n" == some 0
+#guard euidOf "Uid:\t0\t1000\t0\t0\n" == some 1000
+#guard euidOf "Uid:\t0\t0\t0\t0\nUid:\t5\t5\t5\t5\n" == some 0
+#guard euidOf "Uid:\t1000\t\t1000\t1000\n" == none
+#guard euidOf "Uid:\t1000\t1000\t1000\n" == none
+#guard euidOf "Uid:\t1000\t+1\t1000\t1000\n" == none && euidOf "Uid:\t1\t1_0\t1\t1\n" == none
+#guard euidOf "Gid:\t0\t0\t0\t0\n" == none && euidOf "" == none
+#guard euidOf " Uid:\t0\t0\t0\t0\n" == none && euidOf "Uidx:\t0\t0\t0\t0\n" == none
+#guard euidOf "Uid:0\t1000\t1000\t1000\t1000\n" == none
+#guard preflight (some 1000) (fun _ => true) "a" #["a", "b"] == []
+#guard preflight (some 0) (fun _ => true) "a" #["a\x00b"] == [.nul, .root]
+#guard preflight none (· != "/usr/bin/bwrap") "" #[] ==
+  [.tool "/usr/bin/bwrap", .emptyCommand, .unknownUser]
+#guard Refusal.describe [.tool "/t", .root] == "missing regular tool /t; run it as a normal user, not root"
+#guard [Refusal.emptyCommand, .nul, .unknownUser].map Refusal.message ==
+  ["the command is empty", "an argument holds a NUL byte",
+   "cannot read the effective user id from /proc/self/status"]
+#guard let a := spawnArgs #["/bin/bash", "-p", "-c"]; a.cmd == "/bin/bash" && a.args == #["-p", "-c"]
 
 #eval show IO Unit from do
-  let .error e ← (checkedArgv (worker ⟨["unused"]⟩) "/unused" #["a\x00b"]).toBaseIO
-    | throw <| IO.userError "expected a NUL refusal"
-  unless e.toString == "an argument holds a NUL byte" do throw e
   IO.FS.withTempDir fun dir => do
     let file := dir / "tool"
     for path in [file, dir] do
-      if (← (requireTool path.toString).toBaseIO).isOk then
-        throw <| IO.userError "accepted a missing or non-regular tool"
+      if ← regularFile path.toString then
+        throw <| IO.userError "took a missing file or a directory for a regular file"
     IO.FS.writeFile file ""
-    requireTool file.toString
+    unless ← regularFile file.toString do throw <| IO.userError "missed a regular file"
+    unless (← readStatus (dir / "missing")) == "" && (← readStatus dir) == "" do
+      throw <| IO.userError "read a status file that cannot be read as text"
 
 open Lean in
 def audit (_ : AuditView.PrivateView) : CoreM Unit := do
   let standard := [``propext, ``Classical.choice, ``Quot.sound]
   let theorems := (← getEnv).constants.fold (fun acc n c =>
     if c.isTheorem && (`MitosGate.Sandbox).isPrefixOf n then acc.push n else acc) #[]
-  for required in [``AuthorPaths.make_scratch_apart] do
+  for required in [``AuthorPaths.make_scratch_apart, ``argv_eq, ``launchPrefix_head,
+      ``launchPrefix_last, ``nested_limits_le, ``euidOf_kernel, ``preflight_eq_nil_iff,
+      ``root_mem_preflight, ``spawnArgs_env] do
     unless theorems.contains required do throwError "missing sandbox theorem {required}"
   for n in theorems do
     for a in ← collectAxioms n do

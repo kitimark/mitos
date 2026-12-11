@@ -372,6 +372,11 @@ def run (ctx : Context) : CheckM Unit := do
     match got with
     | .ok _ => expect s!"built reader fails closed: a reader that {n}" false "it was read"
     | .error e => expectContains s!"built reader fails closed: a reader that {n}" e why
+  match ← BuiltScan.readOne (Sandbox.reader (← abs "/usr/bin/true") [] []) "" `M with
+  | .ok _ => expect "built reader fails closed: a reader that does not start" false "it was read"
+  | .error e =>
+    expectContains "built reader fails closed: a reader that does not start" e
+      "the reader of M did not start: the command is empty"
   let other := (BuiltScan.factsToJson { honest with name := `Other }).compress
   expect "built parse fails closed: a line for another module"
     ((BuiltScan.parse #[`Models.Toy] other).toBool == false) "parsed a line for `Other`"
