@@ -2,7 +2,9 @@ module
 
 import RunTest.Record
 import RunTest.Suite.Digest
+import RunTest.Suite.Graph
 import RunTest.Suite.Readers
+import RunTest.Suite.Repos
 
 /-!
 The `lake test` driver of `run/`, `testDriver` in `run/lakefile.toml`: `lake --dir run test`. It
@@ -18,7 +20,9 @@ namespace RunTest
 whether it passed. -/
 def suites : List (String × IO (List (String × Bool))) :=
   [("run/RunTest/Suite/Digest.lean", Suite.Digest.checks),
-   ("run/RunTest/Suite/Readers.lean", Suite.Readers.checks)]
+   ("run/RunTest/Suite/Graph.lean", Suite.Graph.checks),
+   ("run/RunTest/Suite/Readers.lean", Suite.Readers.checks),
+   ("run/RunTest/Suite/Repos.lean", Suite.Repos.checks)]
 
 /-- The record directory, if any, or `none` for arguments the driver does not take. -/
 def parseArgs : List String → Option (Option String)
