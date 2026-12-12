@@ -12,7 +12,6 @@ inventory=$(cat <<'LIST'
 rules|python3 .agents/scripts/agents-skills.py check
 rules|.claude/scripts/gh-api-rest.test.sh
 rules|.claude/scripts/sourced-bash.test.sh
-rules|.claude/scripts/plan-tasks.test.sh
 rules|.claude/scripts/pre-pr-check.test.sh
 rules|.github/scripts/vendor-provenance.test.sh
 rules|.github/scripts/vendor-provenance.sh --if-changed

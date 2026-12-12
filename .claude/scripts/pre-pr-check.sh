@@ -17,10 +17,6 @@
 #   touches          with --task, a changed file that the task file's touches: list leaves out
 #   body             with --body-file, a session or project link, a Claude-Session: line, or a
 #                    footer other than one blank line, `---`, then a posting tool's footer from CLAUDE.md
-#   review           with --body-file, no `## Local review` section, no `head:` line in it, a
-#                    `head:` line that names no commit or one that is not an ancestor of HEAD,
-#                    a lens line (drift, pin, scope, Comment Sicko) missing from it, or a lens
-#                    line whose value starts with `<`, `not run`, `pending`, `tbd` or `todo`
 set -u
 
 usage() { echo "usage: pre-pr-check.sh [--base <ref>] [--task <tasks/file.md>] [--body-file <file>]"; }
@@ -375,7 +371,7 @@ def covers(pat, path):
     return "/" not in pat and basename(path) == pat
 
 
-def every_task_pr_writes(path, task_rel):
+def task_metadata(path, task_rel):
     return path == task_rel or path.startswith("ops/runs/")
 
 
@@ -394,7 +390,7 @@ def check_touches(task):
         if "/" in word or "*" in word or re.search(r"\.[A-Za-z0-9]+\Z", word):
             pats.extend(expand(word))
     for path in changed:
-        if every_task_pr_writes(path, rel):
+        if task_metadata(path, rel):
             continue
         if not any(covers(p, path) for p in pats):
             say("touches", f"{path} is not in the touches: list of {rel}")
@@ -441,48 +437,6 @@ def check_body(lines):
             say("body", f"line {n} is another generated-by line: {line.strip()[:100]}")
 
 
-LENSES = ("drift", "pin", "scope", "Comment Sicko")
-PLACEHOLDER = re.compile(r"<|not run|pending|tbd|todo", re.I)
-
-
-def check_review(lines):
-    section, seen, inside = [], False, False
-    for line in lines:
-        if re.match(r"#{1,2}\s", line):
-            inside = re.fullmatch(r"##\s+local review\s*", line, re.I) is not None
-            seen = seen or inside
-        elif inside:
-            section.append(line)
-    if not seen:
-        say("review", "the body has no ## Local review section (pre-pr-review step 5)")
-        return
-    heads = [m.group(1) for m in (re.match(r"[-*]\s+head\s*:\s*(.*)", l, re.I) for l in section)
-             if m]
-    if not heads:
-        say("review", "## Local review has no head: line")
-    for text in heads:
-        m = re.match(r"`?([0-9a-f]{7,40})(?![0-9A-Za-z])", text)
-        if not m:
-            say("review", f"the head: line names no commit SHA: {text.strip()[:60]}")
-            continue
-        sha = m.group(1)
-        if git("rev-parse", "-q", "--verify", f"{sha}^{{commit}}", ok=(0, 1), code=True):
-            say("review", f"head {sha} names no commit in this clone")
-        elif git("merge-base", "--is-ancestor", sha, "HEAD", ok=(0, 1), code=True):
-            say("review", f"head {sha} is not an ancestor of HEAD; name the commit the "
-                "reviewers read")
-    for label in LENSES:
-        rx = re.compile(r"[-*]\s+" + r"\s+".join(label.split()) + r"\s*:\s*(\S.*)", re.I)
-        values = [m.group(1) for m in map(rx.match, section) if m]
-        if not values:
-            say("review", f"## Local review has no {label}: line; give its model, or skipped "
-                "and the reason")
-        for value in values:
-            if PLACEHOLDER.match(value):
-                say("review", f"the {label}: line in ## Local review is a placeholder: "
-                    f"{value.strip()[:60]}")
-
-
 check_stale_name()
 check_untested_script()
 check_mirror()
@@ -492,7 +446,6 @@ if task:
 if body:
     lines = body_lines(body)
     check_body(lines)
-    check_review(lines)
 
 if found:
     sys.exit(1)

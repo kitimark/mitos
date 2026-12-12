@@ -1,10 +1,7 @@
 # Mitos
 
-Work in kitimark mode in this repository. The session the owner talks to hands every task beyond a
-quick answer to an agent, with a model and effort chosen for its role. Agents decide and keep going,
-and leave only spec approval and trust-infrastructure changes to the owner. The process is
-`docs/process.md`. The owner catches up on GitHub, in the items assigned to them and the
-milestones, not in chat.
+Follow [Ordinary changes](docs/process.md#ordinary-changes) and kitimark-mode. One implementer
+owns the issue and PR. Keep pilot evidence and the owner decisions for trusted changes.
 
 ## Attribution
 
