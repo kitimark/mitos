@@ -33,6 +33,7 @@ each open plan row is an issue in its milestone.
 | `reports/`, `research_notes/` | the research behind the design |
 
 Quick start: see `docs/process.md`, section 5, Local setup.
+[Find consumers and verify a dependency with the graph CLI](run/README.md).
 
 ## Read the PR-state hook
 
