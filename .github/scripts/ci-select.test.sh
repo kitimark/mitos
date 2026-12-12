@@ -54,6 +54,9 @@ expect "a rename lists the old path and the new one, not only the new one" \
 expect "no changed path reaches the log or the output (a path may be spelled as a workflow command)" \
   "$(select_with pull_request '[]' '' 0 >/dev/null; grep -c 'boom' "$work/log" "$work/out" | tr '\n' ' ')" \
   "$work/log:0 $work/out:0 "
+for bad in '["lean-tests-0"]' '["run-tests-0"]' '["lean-tests-0","run-tests-0","run-tests-0"]'; do
+  expect "an incomplete or repeated test pair selects every lane" "$(select_with pull_request "$bad" '' 0)" "$all"
+done
 expect "a push runs every lane" "$(select_with push '[]' '' 0)" "$all"
 expect "a failing selector runs every lane" "$(select_with pull_request '[]' '' 1)" "$all"
 expect "an unknown lane runs every lane" "$(select_with pull_request '["core","bogus"]' '' 0)" "$all"
@@ -143,6 +146,12 @@ allowed=(
   gate/MitosGate/SuitesCli.lean=5
   # Suite.RunLog: two scratch repositories.
   gate-test/MitosGateTest/Suite/RunLog.lean=3
+  # Suite.Graph creates web and sdk in a fresh temp directory. Its two shows read their go.mod.
+  # Git.lean fetches fixture pins into bare clones there. check-evidence reads blobs from those
+  # same clones. Neither the source repositories nor their clones contain the projected checkout.
+  run/MitosRun/Git.lean=9
+  run/RunTest/Suite/Graph.lean=2
+  run/check-evidence.sh=2
 )
 printf '%s\n' "${allowed[@]}" | grep -v '^ *#' | sort > "$work/allowed"
 git_reads "$here" > "$work/found"
@@ -210,6 +219,7 @@ printf 'ok   ci-lane.sh project deletes only on a pull request and fails closed\
 stub_gate() {
   printf '%s\n' '#!/bin/sh' 'echo "$*" >> calls' \
     '[ "$1" != "${STUB_FAIL:-}" ] || exit 1' \
+    '[ "${4:-}" != "${FAIL_PREFIX:-none}" ] || exit 1' \
     'case "$1 $2" in "cheats aggregate") [ -n "${NO_MERGED:-}" ] || { mkdir -p merged; : > merged/x.log; } ;; esac' \
     'case "$1" in runlog) while [ $# -gt 0 ]; do [ "$1" != --base ] || { (cd "$2" && find . -type f | sort) >> base-files; }; shift; done ;; esac' \
     > "$1"
@@ -235,6 +245,14 @@ expect "the shell records are verified, each over every shard, before the native
 suites verify --prefix lean-tests --job lane=success --shards 1 lean-test-logs/lean-tests-0
 suites verify --prefix run-tests --job lane=success --shards 1 run-test-logs/run-tests-0
 cheats aggregate --checks success --shards success --merged merged shards/cheat-shard-0 shards/cheat-shard-1 shards/cheat-shard-2"
+pair='["lean-tests-0","run-tests-0"]'
+expect "both inventories are required together" "$(prove_with success "$pair")" "pass 2"
+for prefix in lean-tests run-tests; do
+  expect "a failed $prefix verification fails prove" "$(FAIL_PREFIX=$prefix prove_with success "$pair")" fail
+done
+for bad in '["lean-tests-0"]' '["run-tests-0"]' '["lean-tests-0","run-tests-0","run-tests-0"]' '["lean-tests-0","run-tests-1"]'; do
+  expect "prove rejects a partial or repeated test pair" "$(prove_with success "$bad")" fail
+done
 expect "the eval lane alone has no evidence to verify" "$(prove_with success '["eval"]')" "pass 0"
 expect "one gate-tests lane is enough to verify the family over every shard" "$(prove_with success '["gate-tests-1"]')" "pass 1"
 expect "and it is called over every shard" "$(cat calls)" \

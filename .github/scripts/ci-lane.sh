@@ -16,7 +16,7 @@ gate_test_shards=3
 lean_test_shards=1
 cheat_shards=3
 
-lanes() { printf '%s\n' core eval gate-tests-{0..2} lean-tests-0 cheat-shard-{0..2} accept; }
+lanes() { printf '%s\n' core eval gate-tests-{0..2} lean-tests-0 run-tests-0 cheat-shard-{0..2} accept; }
 step() { printf '::group::%s\n' "$1"; shift; ( "$@" ); printf '::endgroup::\n'; }
 need_shellcheck() { command -v shellcheck >/dev/null 2>&1 || { sudo apt-get update -q && sudo apt-get install -y -q shellcheck; }; }
 
@@ -62,7 +62,8 @@ select_lanes() {
     git diff-tree -r --no-renames --name-only -z HEAD^1 HEAD > "$RUNNER_TEMP/changed" &&
     classify HEAD^1 select "$RUNNER_TEMP/changed" "$RUNNER_TEMP/chosen" "${names[@]}" &&
     chosen=$(jq -c -s -e --argjson all "$all" 'if length == 1 and (.[0] | type == "array" and
-      all(.[]; type == "string" and (. as $l | $all | index($l) != null))) then .[0] else empty end' "$RUNNER_TEMP/chosen")
+      all(.[]; type == "string" and (. as $l | $all | index($l) != null))) then .[0] else empty end' "$RUNNER_TEMP/chosen") &&
+    SELECTED=$chosen selected_lanes > /dev/null
   then
     echo "Lanes for this diff: $chosen"
   else
@@ -82,7 +83,10 @@ project() {
 
 selected_lanes() {
   jq -e -c -s 'if length == 1 and (.[0] | type == "array" and all(.[]; type == "string")) then .[0] else empty end' \
-    <<< "${SELECTED?}"
+    <<< "${SELECTED?}" |
+    jq -ec 'select(length == (unique | length) and
+      (map(select(test("^(lean|run)-tests(-|$)"))) | sort |
+        . == [] or . == ["lean-tests-0", "run-tests-0"]))'
 }
 
 jobs_succeeded() {
@@ -116,7 +120,7 @@ verify_selected() {
   fams=$(jq -r '.[]' <<< "$sel" | sed -E 's/-[0-9]+$//' | sort -u)
   for fam in $fams; do
     case $fam in
-      core|eval|accept|gate-tests|lean-tests|cheat-shard) ;;
+      core|eval|accept|gate-tests|lean-tests|run-tests|cheat-shard) ;;
       *) echo "::error::prove verifies no evidence of the lane family $fam"; return 1 ;;
     esac
   done
@@ -273,7 +277,10 @@ gate_tests() {
 
 lean_tests() {
   step "Lean test shard $1 of $lean_test_shards (lake test)" lake test -- --jobs 4 --shard "$1/$lean_test_shards" --record-dir "$out"
-  step "The run/ suites (lake --dir run test)" lake --dir run test -- --record-dir "$RUNNER_TEMP/run-out"
+}
+
+run_tests() {
+  step "The run/ suites (lake --dir run test)" lake --dir run test -- --record-dir "$out"
 }
 
 cheat_shard() {
@@ -313,6 +320,7 @@ case $lane in
       eval) eval_lane ;;
       gate-tests-*) gate_tests "${lane#gate-tests-}" ;;
       lean-tests-*) lean_tests "${lane#lean-tests-}" ;;
+      run-tests-0) run_tests ;;
       cheat-shard-*) cheat_shard "${lane#cheat-shard-}" ;;
       accept) accept ;;
       *) usage ;;
