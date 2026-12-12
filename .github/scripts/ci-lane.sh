@@ -61,9 +61,8 @@ select_lanes() {
   if [ "${GITHUB_EVENT_NAME:-}" = pull_request ] &&
     git diff-tree -r --no-renames --name-only -z HEAD^1 HEAD > "$RUNNER_TEMP/changed" &&
     classify HEAD^1 select "$RUNNER_TEMP/changed" "$RUNNER_TEMP/chosen" "${names[@]}" &&
-    chosen=$(jq -c -s -e --argjson all "$all" 'if length == 1 and (.[0] | type == "array" and
-      all(.[]; type == "string" and (. as $l | $all | index($l) != null))) then .[0] else empty end' "$RUNNER_TEMP/chosen") &&
-    SELECTED=$chosen selected_lanes > /dev/null
+    chosen=$(selected_lanes < "$RUNNER_TEMP/chosen") &&
+    jq -e --argjson all "$all" 'all(.[]; . as $l | $all | index($l) != null)' <<< "$chosen" > /dev/null
   then
     echo "Lanes for this diff: $chosen"
   else
@@ -82,9 +81,9 @@ project() {
 }
 
 selected_lanes() {
-  jq -e -c -s 'if length == 1 and (.[0] | type == "array" and all(.[]; type == "string")) then .[0] else empty end' \
-    <<< "${SELECTED?}" |
-    jq -ec 'select(length == (unique | length) and
+  jq -ecs 'if length == 1 and (.[0] | type == "array" and all(.[]; type == "string"))
+    then .[0] else empty end |
+    select(length == ([.[]] | unique | length) and
       (map(select(test("^(lean|run)-tests(-|$)"))) | sort |
         . == [] or . == ["lean-tests-0", "run-tests-0"]))'
 }
@@ -93,7 +92,7 @@ jobs_succeeded() {
   local sel
   [ "$RULES" = success ] || { echo "::error::rules ended $RULES"; return 1; }
   [ "$BUILD" = success ] || { echo "::error::build ended $BUILD"; return 1; }
-  sel=$(selected_lanes) || { echo "::error::the selection is not one JSON list of lane names"; return 1; }
+  sel=$(selected_lanes <<< "${SELECTED?}") || { echo "::error::the selection is not one JSON list of lane names"; return 1; }
   if jq -e 'length == 0' <<< "$sel" > /dev/null; then
     [ "$LANES" = skipped ] || { echo "::error::no lane is selected, and the lane job ended $LANES"; return 1; }
   else
@@ -116,7 +115,7 @@ shard_dirs() {
 
 verify_selected() {
   local sel fams fam dirs
-  sel=$(selected_lanes) || { echo "::error::the selection is not one JSON list of lane names"; return 1; }
+  sel=$(selected_lanes <<< "${SELECTED?}") || { echo "::error::the selection is not one JSON list of lane names"; return 1; }
   fams=$(jq -r '.[]' <<< "$sel" | sed -E 's/-[0-9]+$//' | sort -u)
   for fam in $fams; do
     case $fam in

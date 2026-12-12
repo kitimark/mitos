@@ -54,7 +54,7 @@ expect "a rename lists the old path and the new one, not only the new one" \
 expect "no changed path reaches the log or the output (a path may be spelled as a workflow command)" \
   "$(select_with pull_request '[]' '' 0 >/dev/null; grep -c 'boom' "$work/log" "$work/out" | tr '\n' ' ')" \
   "$work/log:0 $work/out:0 "
-for bad in '["lean-tests-0"]' '["run-tests-0"]' '["lean-tests-0","run-tests-0","run-tests-0"]'; do
+for bad in '["core","core"]' '["lean-tests-0"]' '["run-tests-0"]' '["lean-tests-0","run-tests-0","run-tests-0"]'; do
   expect "an incomplete or repeated test pair selects every lane" "$(select_with pull_request "$bad" '' 0)" "$all"
 done
 expect "a push runs every lane" "$(select_with push '[]' '' 0)" "$all"
@@ -146,9 +146,9 @@ allowed=(
   gate/MitosGate/SuitesCli.lean=5
   # Suite.RunLog: two scratch repositories.
   gate-test/MitosGateTest/Suite/RunLog.lean=3
-  # Suite.Graph creates web and sdk in a fresh temp directory. Its two shows read their go.mod.
-  # Git.lean fetches fixture pins into bare clones there. check-evidence reads blobs from those
-  # same clones. Neither the source repositories nor their clones contain the projected checkout.
+  # Suite.Graph creates web, sdk and dup in a fresh temp directory. Its two git show calls
+  # read go.mod from web and sdk. Git.lean fetches fixture pins into bare clones there,
+  # and check-evidence reads their blobs. None reads the checkout's Git objects.
   run/MitosRun/Git.lean=9
   run/RunTest/Suite/Graph.lean=2
   run/check-evidence.sh=2
@@ -250,7 +250,7 @@ expect "both inventories are required together" "$(prove_with success "$pair")" 
 for prefix in lean-tests run-tests; do
   expect "a failed $prefix verification fails prove" "$(FAIL_PREFIX=$prefix prove_with success "$pair")" fail
 done
-for bad in '["lean-tests-0"]' '["run-tests-0"]' '["lean-tests-0","run-tests-0","run-tests-0"]' '["lean-tests-0","run-tests-1"]'; do
+for bad in '["core","core"]' '["lean-tests-0"]' '["run-tests-0"]' '["lean-tests-0","run-tests-0","run-tests-0"]' '["lean-tests-0","run-tests-1"]' '["lean-tests-0","run-tests-0","run-tests-1"]'; do
   expect "prove rejects a partial or repeated test pair" "$(prove_with success "$bad")" fail
 done
 expect "the eval lane alone has no evidence to verify" "$(prove_with success '["eval"]')" "pass 0"
