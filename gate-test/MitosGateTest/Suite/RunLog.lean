@@ -565,6 +565,60 @@ def hostile (ctx : Context) (tmp : FilePath) : CheckM Unit := do
     s!"a line that is not an annotation: {out}"
   noRaw "ioerror: no raw U+FFFD in the output" "U+FFFD" out "�"
 
+def pilotEvidence (ctx : Context) (tmp : FilePath) : CheckM Unit := do
+  let (b, h) ← fresh tmp "pilot"
+  let changes := tmp / "changes"
+  let check := expectRunlog ctx tmp
+  let flags := #["--changes", changes.toString, "--base", b.toString, "--head", h.toString]
+  IO.FS.writeFile changes "run/Main.lean\n"
+  discard <| check "ordinary CLI" 0 (holds ["run log OK"]) flags
+  let closeout := #["--expect-pilot", "P3-013", "1", "--head", h.toString]
+  discard <| check "no plugin and no attempt" 1 (holds ["consecutive"]) closeout
+  IO.FS.writeFile changes "reports/phase-3-pilot.md\n"
+  discard <| check "incomplete pilot report" 1 (holds ["missing P3-013"]) flags
+  let day := "2026-12-12"
+  IO.FS.createDirAll (h / day)
+  IO.FS.createDirAll (b / day)
+  for (task, path) in [("P3-013", "Plugins/GoImport.lean"), ("P3-014", "accepted/GhaUses.json"),
+      ("P3-015", "Plugins/GoEnv.lean")] do
+    IO.FS.writeFile changes s!"examples/acme/{path}\n"
+    let missing := holds [s!"missing new {task}"]
+    discard <| check s!"missing {task}" 1 missing flags
+    let file := s!"{task}-builder-1.json"
+    let write := IO.FS.writeFile (h / day / file)
+    let measured := (record task 1).replace "null" "500"
+    write (record task 1)
+    discard <| check s!"unmetered {task}" 1 (holds ["positive pilot token"]) flags
+    write measured
+    discard <| check s!"no gates {task}" 1 (holds ["accept_gates"]) flags
+    let attempt := measured.replace "500" "500,\"accept_gates\":[7]"
+    write (attempt.replace "[7]" "[7,2]")
+    discard <| check s!"extra gate {task}" 1 (holds ["accept_gates"]) flags
+    write (attempt.replace "[7]" "[8]")
+    discard <| check s!"bad gate {task}" 1 (holds ["accept_gates"]) flags
+    write (attempt.replace "in-review" "stuck")
+    discard <| check s!"measured {task}" 0 (holds ["run log OK"]) flags
+    IO.FS.writeFile (b / day / file) (attempt.replace "in-review" "stuck")
+    discard <| check s!"stale {task}" 1 missing flags
+  IO.FS.writeFile changes "reports/phase-3-pilot.md\n"
+  discard <| check "report with three attempts" 0 (holds ["run log OK"]) flags
+  discard <| check "stuck without plugin" 0 (holds ["run log OK"]) closeout
+  let two := #["--expect-pilot", "P3-013", "2", "--head", h.toString]
+  discard <| check "missing second attempt" 1 (holds ["consecutive"]) two
+  let write := IO.FS.writeFile (h / day / "P3-013-builder-2.json")
+  let counter := ((record "P3-013" 2).replace "in-review" "counterexample").replace
+    "null" "null,\"accept_gates\":[7]"
+  write counter
+  discard <| check "unmetered counterexample" 1 (holds ["positive pilot token"]) two
+  write (counter.replace "null" "125")
+  discard <| check "counterexample without plugin" 0 (holds ["run log OK"]) two
+  IO.FS.removeFile (h / day / "P3-013-builder-1.json")
+  discard <| check "missing first attempt" 1 (holds ["consecutive"]) closeout
+  IO.FS.removeFile (h / day / "P3-013-builder-2.json")
+  IO.FS.writeFile (h / day / "P3-013-reviewer-1.json")
+    ((record "P3-013" 1).replace "builder" "reviewer")
+  discard <| check "a reviewer is not an author" 1 (holds ["consecutive"]) closeout
+
 /-- The command line: a missing or unknown argument, and a missing directory. -/
 def args (ctx : Context) (tmp : FilePath) : CheckM Unit := do
   let run := expectRunlog ctx tmp
@@ -916,6 +970,7 @@ so `IO.FS.withTempDir` could not remove them: they are removed by their bytes fi
 def run (ctx : Context) : CheckM Unit :=
   IO.FS.withTempDir fun tmp => do
     try
+      pilotEvidence ctx tmp
       dayFiles ctx tmp
       recordFiles ctx tmp
       hostile ctx tmp

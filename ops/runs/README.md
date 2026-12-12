@@ -1,13 +1,33 @@
 # Run logs
 
-One JSON record per agent task attempt, each in its own file:
-`ops/runs/<YYYY-MM-DD>/<task>-<role>-<attempt>.json`, such as
-`ops/runs/2026-11-09/runlog-per-attempt-builder-1.json`. The file holds the record on one line.
+Routine changes use CI timing and revisions. Keep historical records unchanged.
+For #677, record every Phase 3 author attempt, including unsuccessful ones, in
+`ops/runs/<YYYY-MM-DD>/<task>-<role>-<attempt>.json`. Use P3-013 for GoImport,
+P3-014 for GhaUses and P3-015 for GoEnv, with role `builder` or `author`, a nonblank
+model and a positive attempt number. Count sandboxed `accept` runs in `iterations`
+(zero only if stuck or a counterexample before the first run). Use the positive output plus cache-read token total from
+`.claude/scripts/usage-sum.sh` and the measured wall time. Include `accept_gates`
+in run order, one failing gate number (0–7) or `null` for each success. For example,
+`[2,7,null]` records two failures and a success in three iterations.
+
+At the end of each attempt, even with no plugin diff, check against the author’s
+actual attempt count. For example, after GoImport’s second attempt run
+`lake exe mitos-gate runlog --expect-pilot P3-013 2 --head ops/runs`.
+Use one sequence starting at 1 per task. A gap, duplicate number or wrong total fails.
+Before writing #677 repeat this with the totals from all three authors. CI requires
+evidence for all three when the report changes.
+
+Until the report lands, `prove` passes `--changes` (the merge-base diff from `git diff --no-renames
+--name-only`) before `--base` and `--head`. Each affected pilot under
+`examples/acme/Plugins/<name>.lean` or `examples/acme/accepted/<name>.json` needs
+a new matching attempt. Once the merge base includes the report, CI still checks
+all three histories but maintenance such as toolchain re-recording needs no new attempt.
+Review the reported values against the actual runs.
 
 | Field | Type | Meaning |
 |---|---|---|
 | `task` | string | task id, e.g. `P1-007` |
-| `role` | string | `planner`, `builder`, `red-team`, `reviewer` |
+| `role` | string | `planner`, `builder`, `author`, `red-team`, `reviewer` |
 | `model` | string | model that ran the attempt |
 | `attempt` | int | attempt number for this task |
 | `iterations` | int | edit-check cycles in the inner loop |
@@ -28,7 +48,7 @@ statement is wrong.
   it (UTC), named from the record's own `task`, `role` and `attempt`. The `task` starts with a
   letter or a digit, and the `task` and `role` hold only letters, digits, `.`, `_` and `-`,
   because they name the file.
-- Each round of a PR is an attempt and adds its own file. Until the PR merges, it may rewrite its
+- Each author attempt adds its own file. Until the PR merges, it may rewrite its
   own files. A file on `main` never changes: put an update or a correction to an earlier record in
   the `note` of the next attempt's record.
 - Before each push,
@@ -71,7 +91,7 @@ the gate binary that the build job linked. It fails, with a `file:line` annotati
 - a record is not a JSON object with the fields above, or a field has the wrong type. `outcome`
   must be one of the five values, `errors_by_kind` must map to counts, and `lint_hits` and
   `escalations` must hold strings. The integers must be natural numbers, and `tokens` may also be
-  `null`, as on every record so far, since no session meters tokens yet. Other fields are allowed.
+  `null`, except for pilot author records. Other fields are allowed.
   A blank line in a day file fails;
 - on a pull request, against the merge base: a record file is missing or has other text; a day
   file differs from the merge base (an appended, edited, deleted or reordered line, or a deleted

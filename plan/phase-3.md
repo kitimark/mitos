@@ -327,8 +327,8 @@ accept time against exit criterion 7 (#953).
 | P3-M1 | The judging directory gets the pinned packages, so a judged plugin or model that imports a library builds (#919). The comparator's sandbox sees core's built packages read-only, the author sandbox binds `core/.lake/packages` read-only, and the accepted record hashes `core/lake-manifest.json`, so a library bump on the same toolchain moves every record. An honest plugin that imports a library is accepted, and a cheat case that imports one is rejected at the gate its `expect` names (owner-gated: `gate/`, `eval/cheats/`) | gate | none: #919 covers it |
 
 Each open row gets an issue in the Phase 3 milestone once this plan merges, and its status lives in
-that issue and its PRs. Before a row starts, the Architect writes its task file. P3-007 gets a
-contract at plan time, completed after P3-005 merges.
+that issue and its PRs. Follow [Ordinary changes](../docs/process.md#ordinary-changes)
+for routine work and the pilot requirements above for P3-013 through P3-015.
 
 **The corpus format.** This plan fixes it, so P3-002, P3-006 and the model rows build in parallel.
 
@@ -411,8 +411,8 @@ ends in W4, and the authors start in W7. The chain P3-002, P3-010 and P3-012 end
 one wave. W4 had one free slot, since #282's PR left it, and #658 took it. So no model row moves
 into W4, and the authors still wait for P3-M1.
 
-**Paths.** A row writes only its Owns cell, its tests (Scope decisions, Tests), its task file
-`tasks/<row>-<slug>.md` and its own run-log file. It writes a path the owner keeps (`CLAUDE.md`,
+**Paths.** A row writes only its Owns cell, its tests (Scope decisions, Tests), and any required
+pilot evidence. It writes a path the owner keeps (`CLAUDE.md`,
 "What stays with the user") only for its cell or its tests, and then the owner merges. "Shared
 files" orders a path that two cells name.
 
@@ -469,7 +469,7 @@ files" orders a path that two cells name.
    deletes the second copy.
 8. **`.github/`, `ops/runs/`, `tasks/`.** Only P3-001 and P3-016 write
    `.github/`, and `gate/` is the owner's, so a new dependency of the runner, or a `run/lakefile.toml` key outside P3-001's
-   schema, is the owner's merge. Run-log and task files carry the row id
+   schema, is the owner's merge. Pilot records carry the row id
    (`ops/runs/<UTC date>/<row>-builder-<attempt>.json`).
 
 **Who decides.**
@@ -487,13 +487,13 @@ files" orders a path that two cells name.
   every triage line; each model fix after a counterexample; the scale trigger, if P3-007's numbers
   pass it; an unclear licence of a corpus file or a pinned repository.
 
-**Brief template.** The root fills one per row from that row's cells.
+**Optional delegation brief.** Use the row’s scope and dependencies.
 
 ```text
 Goal: <Phase 3's goal, one line>. Task: <row>, issue #<n>: <the row's text>.
-Role: PR owner; opus, xhigh for Lean proofs, a spec or a trust path, else sonnet, high.
+Role: responsible implementer.
 Start: worktree at main <sha>, after <the rows it waits for> merged.
-Owns: <Owns cell>, its tests, tasks/<row>-<slug>.md,
+Owns: <Owns cell>, its tests and, for pilot authors only,
   ops/runs/<UTC date>/<row>-builder-<attempt>.json.
 Reads: <Reads cell>. Writes nothing else. Never adds spec-approved.
 Libraries: any pinned library, in any file, with all its tactics and notation (ruling F,
@@ -511,13 +511,16 @@ Done when: <observable result>; generated files regenerated at the head; PR says
 Stop and report when: an edit falls outside Owns; a statement or a model looks false
   (counterexample, model issue); a theorem, gate, cheat case or expect line would weaken.
 Budget: <iterations> iterations, <hours> h wall; when it runs out, a stuck report.
-Report: PR, head, each check and result, resolved conflicts, post ids. No session link or ID.
+PR: linked issue, runnable command, result and failure case. No session link or ID.
 Author rows also: you did not write <M>; do not read eval/cheats/ or other plugins. Run as a
   normal user; P3-013's design says how the author session gets one. Each iteration is one
   lake exe mitos-gate sandbox author accept --workspace examples/acme --plugin <P> --model <M> --keep;
   --paranoid at the end, --record last. A key mismatch at gate 7 is a model gap: open
   a model issue with the case, the key and a golden file, and stop (counterexample). Budget 40
   accept runs and 6 h (no prior number). Report failures by gate and tokens.
+  Close every attempt, including stuck and counterexample without a plugin change, with
+  lake exe mitos-gate runlog --expect-pilot <row> <attempt count> --head ops/runs.
+  P3-017 repeats this check against each author's total before reporting (#677).
 ```
 
 ## Deferred

@@ -148,7 +148,11 @@ runlog() {
     if git cat-file -e "$base:ops/runs" 2>/dev/null; then
       git archive "$base" ops/runs | tar -x -C "$dir"
     fi
-    gate-bin/mitos-gate runlog --base "$dir/ops/runs" --head ops/runs
+    git ls-tree --name-only "$base" -- reports/phase-3-pilot.md >"$dir/changes"
+    if [ ! -s "$dir/changes" ]; then
+      git diff --no-renames --name-only "$base" HEAD -- examples/acme reports/phase-3-pilot.md >"$dir/changes"
+    fi
+    gate-bin/mitos-gate runlog --changes "$dir/changes" --base "$dir/ops/runs" --head ops/runs
   else
     gate-bin/mitos-gate runlog --head ops/runs
   fi
@@ -224,7 +228,6 @@ rules() {
   step "pr-state.sh, watch-github.sh and the files they source run gh only as gh api, and never name GraphQL" .claude/scripts/gh-api-rest.test.sh
   need_shellcheck
   step "hook-state.sh and origin-repo.sh name bash with a shebang" .claude/scripts/sourced-bash.test.sh
-  step "Every plan row that links an issue has a task file with a design, or is listed as pending" .claude/scripts/plan-tasks.test.sh
   step "The pre-PR check reports each kind on its replayed past finding and stays quiet on the near miss" .claude/scripts/pre-pr-check.test.sh
   step "Vendor checks reject changed bytes, imports and unsafe metadata" .github/scripts/vendor-provenance.test.sh
   step "Changed vendor bytes match their pinned upstream revision" .github/scripts/vendor-provenance.sh --if-changed

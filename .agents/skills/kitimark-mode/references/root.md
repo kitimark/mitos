@@ -1,14 +1,7 @@
 # kitimark mode: the root's rules
 
-The root reads this file. A watcher reads its Watchers section and its Needs you bullet, and an
-architect reads its Plan-time designs and Needs you bullets (the table under the opening of
-`SKILL.md`). A section named without a file is in this file or in `SKILL.md`.
-
-## Workflow scripts, resumes and usage limits
-
-- **Workflow scripts.** Each spawn inside a workflow script, such as an `agent()` call in a Claude Code Workflow, is a spawn, so the Roles section of `SKILL.md` applies to it. The script's shared prompt section carries every Briefs field, `pr-state.sh`'s rule-change note when there is one, and the machine limits (see Working rules). Each spawn uses the agent type and the isolation that the routed skill names for the role, such as a read-only judge for arena. Each agent writes only to its own folder.
-- **Workflow resumes.** Where a resumed workflow run reuses cached results, it reuses those of the longest unchanged prefix of spawns, in the order the spawns started. Before you resume an edited script, read the start order in the run's journal. Edit only spawns that start after the last result you want to keep, and leave every other prompt byte-identical. Right after the relaunch, read the journal again, and stop the run if a spawn that had finished starts again (#183).
-- **Usage limits.** On a usage-limit error, probe the preferred model before any fallback, with a foreground agent whose whole prompt is `probe`. Probe it again before each later spawn that wants that model. A reset time says when the limit lifts at the latest, not when to try again. Only a routine row falls back, and its brief and posts say so. A hard row waits, or the root re-sequences the work. Once a probe answers, correct each post that named the limit. The spawn hook records each such probe's answer. It warns about a brief that says a model is at its limit, or that drops a role to another model, when there was no probe of that model in the last hour (#221).
+For optional coordination across PRs, the root is the session coordinating them.
+Ordinary work follows `docs/process.md` without a monitor, handoff or status posts.
 
 ## Watchers
 
@@ -68,7 +61,6 @@ architect reads its Plan-time designs and Needs you bullets (the table under the
   loop on the user's merges ended at that cap, nothing replaced it, and the root missed the merge
   of #63 at 03:18 UTC. Where `Monitor` shows only as a deferred tool's name, the root loads it
   with ToolSearch.
-- A PR owner's own wait on its CI is in `references/pr-owner.md`, Watchers for a PR owner.
 - A watcher agent runs only for a condition the script cannot report. It polls the REST routes in
   **Forge** (`.agents/skills/mitos-poteto-mode/references/forge.md`) in a foreground loop that
   ends within the Bash timeout, `timeout 590 bash -c 'until <check>; do sleep 60; done'`. It
@@ -107,24 +99,9 @@ architect reads its Plan-time designs and Needs you bullets (the table under the
 
 ## Catching the user up
 
-This is the root's main job between spawns. The user catches up on GitHub, not in chat. In chat,
-the root sends answers to the user's questions and at most one line that points to the item
-that changed. This rule overrides the chat catch-ups in other skills and playbooks. Where one of
-them says to catch the user up per the **mitos-ketchup** skill, such as an Autopilot-full tick or its
-Reply, the catch-up goes on the item instead. `/mitos-ketchup` still answers in chat when the user
-types it, because then it answers their question. The repository is public, so no post contains
-IDs of any kind (session, agent, request, environment or other), a key, a token, a code, an email
-or a private URL. `check-no-session-link.sh` refuses a session link (CLAUDE.md, Attribution).
-Issue and PR numbers, commit SHAs and links to public GitHub comments are fine. The comment ids
-an agent lists go in its report to the root, not in a post. The routes are in **Forge**.
+Reserve catch-ups for decisions the owner must make. Keep private links, identifiers,
+tokens and keys out of every public post.
 
-- **Catch-ups go on the item.** No single issue collects the state. When something changes for
-  the user (a PR becomes merge-ready, merges or starts waiting on them, a call needs them), the root writes it in a comment on that issue or PR. Read each state over REST
-  before writing it. Each kind of state has one place:
-  - What needs the user is assigned to them and has a `## Catch-up:` comment (see Needs you).
-  - A PR's head and its `gate` result are in the PR's catch-up. A PR that merged gets a merged
-    line in a comment on it, with its merge time.
-  - What comes next and the open follow-ups are in the milestones (see Milestones and issues).
 - **Needs you means assigned to the user.** Assign `kitimark` to each issue or PR that waits on
   the user, and unassign them when their part is done. Before each assignment, re-assignment or
   move of the queue, test each call on the item again against What stays with the user, or
@@ -137,21 +114,7 @@ an agent lists go in its report to the root, not in a post. The routes are in **
   from the user's account, `.github/workflows/owner-ping.yml` comments as `github-actions[bot]` with
   `@kitimark this needs you:` and a line. The line is the first line of the item's latest
   catch-up, in a code span, with every `@` and every invisible character removed. So it mentions
-  nobody, links nothing and hides no text. A hand-over runs in this order: the PR owner reports
-  its head, the root runs the `/mitos-no-comments` pass, a PR owner pushes what the pass accepts, and
-  then the catch-up follows. The pass
-  applies `.agents/skills/mitos-no-comments/SKILL.md` to the head's diff against `main`. The root runs
-  the pass, because the pass spawns Comment Sicko and a PR owner may have no Agent tool. A PR
-  owner never runs the pass itself, no brief asks it to, and there is no fallback. The PR owner
-  pushes the accepted deletions and fixes. Comment Sicko already
-  ran in the pre-PR review (`references/pr-owner.md`, PR owners carry their PR, step 3), so the pass should find nothing,
-  and it still runs. A PR whose diff adds
-  no comments, such as a pure deletion, plan-row links or a run-log-only change, needs no pass.
-  Its catch-up says "mitos-no-comments: no new comments". A head that only rebases a passed head keeps
-  the pass when both heads have one content id (`SKILL.md`, Round budget). Its catch-up names the
-  pass and the head it ran at. A PR from an outside agent that the root only observes needs no pass unless the
-  user asks. The catch-up's Status names the pass, its result (deletions, flags fixed, and any
-  flag left open, including a failed pass) and the head it ran at. Before each
+  nobody, links nothing and hides no text. Before each
   assignment of an issue or a PR, post a comment on it whose first line is
   `## Catch-up: <what the user must do>`. When the action needed from the user changes on an item
   already assigned to them, post a new catch-up. Then unassign and assign them again, so the ping
@@ -177,27 +140,14 @@ an agent lists go in its report to the root, not in a post. The routes are in **
   short `Next up` line that the root keeps current. A phase's goal and exit criteria are its
   plan's. The root marks each criterion `(met in #n)` once #n reads merged over REST. It changes
   the criteria text only to match the plan on `main`, which the user keeps. The user's own queue
-  stays the search `is:open assignee:kitimark`. Work found during a task becomes an issue
-  labelled `follow-up`. A finding about agent rules (`.claude/`, `.cursor/`, `CLAUDE.md`,
-  `docs/process.md`) gets the `process` label. A tracker issue's steps become rows in the current
-  plan, each with its own issue. The tracker body lists those issue links instead of checkboxes.
+  stays the search `is:open assignee:kitimark`. File follow-ups only for specific outstanding risks.
   When a merge, a plan or a close replaces an open proposal, an agent closes or re-scopes that
   proposal with a link to what replaced it. The root unassigns the user only when nothing left on
   the item needs them, and otherwise posts a new catch-up for what is left. An item may hold a call
   left to the user, whether the user is assigned or the call waits in its milestone's `Next up`
   line. A merge or close counts as replacing such an item only when it settles that call.
-- **Plan-time designs.** When a plan or a tracker lands, the Architect (see Roles) writes a task
-  file from `tasks/TEMPLATE.md` for each open row, Design block included. The row's issue links
-  that file. The design stays in that file or the issue body (`.agents/skills/mitos-architect/SKILL.md`,
-  Outputs). Its `modules:` field maps each file to the one topic it owns. A build that outgrows
-  that map reports it as a deviation and does not split silently. A row that depends on a row not
-  yet merged gets a contract at plan time. The contract gives the row's inputs, outputs and
-  statements, with `revisit_when` set to "re-check after #N merges". The Architect completes it
-  when #N merges. An issue links a design only when the design covers the row at build depth,
-  which means a sketch that type-checks plus named fixtures. Otherwise, the issue says "contract
-  only". Each row's design, a contract included, goes in its own PR, which opens after the
-  attack pass in the **mitos-architect** skill's Outputs. So a finding in one design holds no other
-  row, and each design has its own round budget (#709).
+- **Plan-time designs.** When useful, capture design decisions and dependencies in the issue.
+  Keep separate owner approval for trusted meaning and enforcement.
 - A notification that changes nothing for the user gets no update. This covers an agent's
   interim status, a monitor expiring or a watcher re-arming, a monitor line that echoes the
   root's own write or shows a check still running, and every event a watcher drops. Such a turn
@@ -222,13 +172,6 @@ an agent lists go in its report to the root, not in a post. The routes are in **
   catch-up as "hold the merge until N fixes land". Until they land, that merge waits on other work
   (see Needs you). When the state changes, post a new catch-up rather than editing an old one, and
   reassign as Needs you says.
-- The root's monitor (see Watchers) runs from the moment the first PR opens, not only after a
-  catch-up, and covers every open PR. After every catch-up that waits on a user action, the root
-  checks that the monitor reports that exact condition (a label, a merge, an assignment or a
-  comment). It spawns a watcher agent only for a condition the monitor does not report. When an
-  event arrives, check the condition yourself over REST, unassign the user if their part is done,
-  and continue without waiting to be told. A merge the root did not expect is a state change.
-  Give the PR its merged line (see Catch-ups go on the item) and tell the user once, in one line.
 - The root reports the exact head and outstanding checks when a PR waits on the owner's merge.
   `pr-state.sh` displays GitHub status for up to 30 rows, says when more PRs are open, and does not decide eligibility or order.
   The owner can request landing on GitHub with plain `/land`. Never post that command on the owner's
@@ -242,11 +185,6 @@ an agent lists go in its report to the root, not in a post. The routes are in **
   goes to a PR owner, who rebases by hand. Any other stop goes in the PR's catch-up. When the
   head moves or a check changes, update the catch-up with the new head and the condition the
   owner needs to inspect.
-- A PR that merged without its `/mitos-no-comments` pass gets the pass over
-  what it merged. That is the diff from the `main` commit it landed on to its last merged commit.
-  A follow-up PR carries the edits that the pass accepts. The root finds such PRs by reading their
-  catch-ups over REST.
-
 ## Research
 
 - Run researchers in parallel for research and broad investigation. The user asked for this.

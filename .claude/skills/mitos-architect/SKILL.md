@@ -25,7 +25,7 @@ A plan row that already carries an accepted build-depth design skips this skill 
 
 ## Build depth
 
-A plan row's design reaches build depth at plan time, or at its upgrade from a contract once the row it waits on merges (the **kitimark-mode** skill, `kitimark-mode/references/root.md`, Plan-time designs). Build depth is a sketch that type-checks plus named fixtures. At build depth, and again at each upgrade, also pin the threat model of the row's PR:
+When a separate design is requested, it reaches build depth at plan time, or at its upgrade from a contract once the row it waits on merges (the **kitimark-mode** skill, `kitimark-mode/references/root.md`, Plan-time designs). Build depth is a sketch that type-checks plus named fixtures. At build depth, and again at each upgrade, also pin the threat model of the row's PR:
 
 1. List each function that the threat model puts in scope.
 2. Give each one a characterization: a plain theorem or a named statement that states its result on every input, as an `iff` or one equation per constructor. Write it in the sketch, so it type-checks with the rest. A fixture pins one input, not the function. With fixtures alone, each verifier can write one more wrong version that no case reaches, as on #756 (#759). Fixtures stay as the cheap check.
