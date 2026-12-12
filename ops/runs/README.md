@@ -17,10 +17,12 @@ Use one sequence starting at 1 per task. A gap, duplicate number or wrong total 
 Before writing #677 repeat this with the totals from all three authors. CI requires
 evidence for all three when the report changes.
 
-On a PR, `prove` passes `--changes` (the merge-base diff from `git diff --no-renames
+Until the report lands, `prove` passes `--changes` (the merge-base diff from `git diff --no-renames
 --name-only`) before `--base` and `--head`. Each affected pilot under
 `examples/acme/Plugins/<name>.lean` or `examples/acme/accepted/<name>.json` needs
-a new matching attempt. Review the reported values against the actual runs.
+a new matching attempt. Once the merge base includes the report, CI still checks
+all three histories but maintenance such as toolchain re-recording needs no new attempt.
+Review the reported values against the actual runs.
 
 | Field | Type | Meaning |
 |---|---|---|

@@ -15,7 +15,7 @@ on `origin/main`. Never enable auto-merge, and never post a merge command.
 
 Choose help for a specific risk. Give helpers the scope, starting revision and checks, isolate
 concurrent edits and share a build budget. Keep the responsible implementer on failures.
-Independent review of models remains required. Never review your own PR as a verifier.
+Use Fable only by explicit owner request. Independent review of models remains required. Never review your own PR as a verifier.
 
 ## Rounds
 

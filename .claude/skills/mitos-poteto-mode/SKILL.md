@@ -1,6 +1,6 @@
 ---
 name: mitos-poteto-mode
-description: "poteto's agent style, the pstack poteto-mode skill, run with this repository's changes: the kitimark-mode role table for models, mitos-poteto-agent, GitHub through Forge, the Orchestrate playbook, and merges per docs/process.md. Use for /mitos-poteto-mode, poteto, or requests to work in poteto's style here."
+description: "poteto's agent style, the pstack poteto-mode skill, run with this repository's changes: mitos-poteto-agent, GitHub through Forge, the Orchestrate playbook, and merges per docs/process.md. Use for /mitos-poteto-mode, poteto, or requests to work in poteto's style here."
 disable-model-invocation: true
 ---
 
@@ -32,7 +32,7 @@ Reversible work proceeds without asking, except what the **kitimark-mode** skill
 
 - Spawn the `mitos-poteto-agent` subagent type where pstack names `poteto-agent`. It carries no model, so pass `model` and `effort` on every Agent call that spawns it. When the Agent tool says the type is not found, as it does for a type added during the session, spawn `general-purpose` with `.claude/agents/mitos-poteto-agent.md`'s body inlined verbatim, and say so.
 - Every Agent call runs in the background with `run_in_background: true` (a steer or resume of a running agent too), on a writing agent type such as `mitos-poteto-agent` or `general-purpose` rather than `Explore`, which cannot edit and does not reach every MCP tool.
-- Models come from the **kitimark-mode** skill's role table and the **mitos-pstack** skill, not from pstack's defaults or the model rule: `sonnet` for code delegates and trivial mechanical edits, `opus` for prose, judgment and the hardest changes, and `opus` with `sonnet` for a diverse panel. The role table wins where the two differ. Fable runs only where the owner asked for it on that task (the **kitimark-mode** skill, Roles). Verification runs on the verifier row's model and level.
+- Models come from the **mitos-pstack** skill, not from pstack's defaults or the model rule: `sonnet` for code delegates and trivial mechanical edits, `opus` for prose, judgment and the hardest changes, and `opus` with `sonnet` for a diverse panel. Fable runs only where the owner asked for it on that task (the **kitimark-mode** skill, Roles).
 - **Ownership.** Follow Ordinary changes in `docs/process.md` for delegation and fixes.
 
 ## Playbooks
@@ -43,7 +43,6 @@ Reversible work proceeds without asking, except what the **kitimark-mode** skill
 - **Autopilot-full and Autopilot-stack.** The operator's gates include the **kitimark-mode** skill's: a PR that needs `spec-approved` or touches a path its **What stays with the user** section names stops at merge-ready with its catch-up comment. Pick the GitHub path once, per **Forge**. The full swarm and the per-head verifier run only where the root judges them useful, and every new head, a restack included, needs its own green CI. Return failures to the implementer. The audit tick waits per the Watchers section, and catch-ups go on GitHub per the **kitimark-mode** skill.
 - **Pause safely.** Step 2 also turns off any auto-merge you or this run's subagents armed (**Forge**, Auto-merge), and takes any PR they queued out of the merge queue, then reads each back.
 - **Feature.** For a plan row with an accepted build-depth design (the **kitimark-mode** skill, `kitimark-mode/references/root.md`, Plan-time designs), step 1 is one grounder that checks that design against `main`, and step 2 is skipped when it finds no drift.
-- **Autonomous run.** A wait on a GitHub event (CI, a merge, a ref) follows the **kitimark-mode** Watchers: the root's `Monitor` on `.claude/scripts/watch-github.sh` first, then a PR owner's two bounded waits, and a watcher subagent only for an event that script cannot report.
 - **Multi-phase plan.** Unless the operator names a path, write the plan under a `plans/` directory outside the repository. A standing program runs the Orchestrate playbook next to this file.
 - **Session pickup.** A prior trail can also be a Claude Code session, read with the session tools (`list_sessions`, `list_events`) when you have them.
 - **Orchestrate.** pstack no longer ships it; upstream moved it to a separate plugin built on the Cursor SDK, which this repository does not use. A standing program follows `playbooks/orchestrate.md` next to this file.

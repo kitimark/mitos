@@ -15,7 +15,7 @@ on `origin/main`. Never enable auto-merge, and never post a merge command.
 
 Choose help for a specific risk. Give helpers the scope, starting revision and checks, isolate
 concurrent edits and share a build budget. Keep the responsible implementer on failures.
-Independent review of models remains required. Never review your own PR as a verifier.
+Use Fable only by explicit owner request. Independent review of models remains required. Never review your own PR as a verifier.
 
 ## Rounds
 
@@ -101,9 +101,7 @@ This section is in `references/stacks.md`.
   stated as a theorem.
 - A decision (a verdict, a plan, a schedule, a partition, a merge, a parse) in `gate/`, `eval/`,
   `run/` or a model is a pure function with a theorem about it, proved against a library's model
-  where one fits (`docs/process.md`, Libraries). The IO driver around it stays thin. A task row's
-  Done-when lists the theorem about the shipped code beside its `reuse:` lemmas, in a `verified:`
-  line.
+  where one fits (`docs/process.md`, Libraries). The IO driver around it stays thin.
 - When you are stuck on a proof, follow the escalation order in `docs/process.md`. If the statement looks
   false, write the counterexample and open a spec PR. Do not bend the implementation.
 - A file under `eval/cheats/` may contain `sorry` or `admit` when that is the attack its `expect`

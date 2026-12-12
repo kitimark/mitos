@@ -329,8 +329,7 @@ scored against its `labels.tsv`. The nightly records every fixture's numbers and
 
 Only decisions reserved to the owner need a catch-up. Such work is assigned to them
 (`is:open assignee:kitimark`) with a `## Catch-up:` comment, and the milestones hold what comes
-next. Only the orchestrator writes the milestone descriptions and assigns the owner. An Implementor
-reports its head and evidence in its PR body or a PR comment. The rules are in
+next. Only the orchestrator writes the milestone descriptions and assigns the owner. The rules are in
 `.claude/skills/kitimark-mode/references/root.md`, Catching the user up.
 
 ### Tripwires: stop and fix first

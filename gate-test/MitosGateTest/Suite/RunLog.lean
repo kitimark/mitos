@@ -592,6 +592,8 @@ def pilotEvidence (ctx : Context) (tmp : FilePath) : CheckM Unit := do
     write measured
     discard <| check s!"no gates {task}" 1 (holds ["accept_gates"]) flags
     let attempt := measured.replace "500" "500,\"accept_gates\":[7]"
+    write (attempt.replace "[7]" "[7,2]")
+    discard <| check s!"extra gate {task}" 1 (holds ["accept_gates"]) flags
     write (attempt.replace "[7]" "[8]")
     discard <| check s!"bad gate {task}" 1 (holds ["accept_gates"]) flags
     write (attempt.replace "in-review" "stuck")
@@ -610,6 +612,12 @@ def pilotEvidence (ctx : Context) (tmp : FilePath) : CheckM Unit := do
   discard <| check "unmetered counterexample" 1 (holds ["positive pilot token"]) two
   write (counter.replace "null" "125")
   discard <| check "counterexample without plugin" 0 (holds ["run log OK"]) two
+  IO.FS.removeFile (h / day / "P3-013-builder-1.json")
+  discard <| check "missing first attempt" 1 (holds ["consecutive"]) closeout
+  IO.FS.removeFile (h / day / "P3-013-builder-2.json")
+  IO.FS.writeFile (h / day / "P3-013-reviewer-1.json")
+    ((record "P3-013" 1).replace "builder" "reviewer")
+  discard <| check "a reviewer is not an author" 1 (holds ["consecutive"]) closeout
 
 /-- The command line: a missing or unknown argument, and a missing directory. -/
 def args (ctx : Context) (tmp : FilePath) : CheckM Unit := do
