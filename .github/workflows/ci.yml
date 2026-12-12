@@ -211,15 +211,6 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
           overwrite: true
-      - name: Hand the run/ suites' record to prove
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: run-tests-0
-          path: ${{ runner.temp }}/run-out
-          if-no-files-found: ignore
-          retention-days: 7
-          overwrite: true
 
   # A warning, not a check: nothing needs it, so neither prove nor gate waits for it, and the
   # script exits 0 and warns in annotations and the job summary. It generates mutant candidates for each core/Mitos/Impl file the
