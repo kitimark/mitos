@@ -133,7 +133,7 @@ def proveMsg : String :=
 def proveStepMsg : String := "prove's step is not the exact env and the one script call"
 def laneMsg : String :=
   "lane must need build, carry no event rule of its own, and run only when build selected a lane"
-def laneCondMsg : String := "a lane step other than the two evidence uploads is conditional or hides a failure"
+def laneCondMsg : String := "a lane step other than the evidence upload is conditional or hides a failure"
 def gateStepMsg : String := "a gate step is conditional or hides a failure"
 def gateTestsMsg : String :=
   "prove does not validate the gate-tests records with mitos-gate suites verify, with the lane result and every shard"
@@ -368,7 +368,7 @@ def rules : List (String × List Step × Want) :=
       .problem laneCondMsg),
     ("an upload conditional on its dash line is accepted",
       [ed wf (uploadLane ++ "        if: always()\n") "      - if: always()\n        name: Hand the lane's evidence to prove\n"], .ok),
-    ("a third lane step runs always()", [inLane "          persist-credentials: false\n" "          persist-credentials: false\n        if: always()\n"],
+    ("a second lane step runs always()", [inLane "          persist-credentials: false\n" "          persist-credentials: false\n        if: always()\n"],
       .problem laneCondMsg),
     ("the lane step has an env, which the script did not read", [ed wf laneStep (laneStep ++ "        env:\n          X: y\n")],
       .problem "the lane step is not the bare, unconditional ci-lane.sh call"),
@@ -376,20 +376,20 @@ def rules : List (String × List Step × Want) :=
       [ed wf ("      - name: Lane ${{ matrix.lane }}\n" ++ laneStep) ("      - name: Lane ${{ matrix.lane }}\n" ++ laneStep ++ "      - name: Lane ${{ matrix.lane }}\n" ++ laneStep)],
       .problem "the lane step is not the bare, unconditional ci-lane.sh call"),
     ("an evidence upload that runs only on success", [ed wf (uploadLane ++ "        if: always()\n") (uploadLane ++ "        if: success()\n")],
-      .problem laneCondMsg),
+      .problem "a lane's evidence upload does not keep if: always()"),
     ("no lane step is named for the lane", [ed wf "      - name: Lane ${{ matrix.lane }}\n" "      - name: Lane\n"],
       .problem "the lane step is not the bare, unconditional ci-lane.sh call"),
     ("the lane evidence is named for another lane", [ed wf "          name: ${{ matrix.lane }}\n" "          name: lane-${{ matrix.lane }}\n"],
       .problem "a lane's evidence is not named after the lane"),
-    ("the run/ record is handed over as another shard", [ed wf "          name: run-tests-0\n" "          name: run-tests-1\n"],
-      .problem "the run/ record is not handed to prove as run-tests-0"),
-    ("the run/ record comes from the tree", [ed wf "path: ${{ runner.temp }}/run-out" "path: .lake/run-out"],
-      .problem "the run/ record can come from the tree, and so from a cache"),
+    ("the lane record comes from the tree", [ed wf "path: ${{ runner.temp }}/out" "path: .lake/out"],
+      .problem "lane evidence can come from the tree, and so from a cache"),
     ("two lean-tests shards", [ed ls "lean_test_shards=1" "lean_test_shards=2"], .problem "the lean-tests lanes are not one shard"),
-    ("lean-tests runs a third step", [inFunction "lean_tests" "  step \"Extra\" true"],
-      .problem "lean-tests runs other than lake test and the run/ suites"),
-    ("the run/ suites write another record", [ed ls "run test -- --record-dir \"$RUNNER_TEMP/run-out\"" "run test -- --record-dir \"$out\""],
-      .problem "lean-tests does not run the run/ suites into the record that prove reads"),
+    ("lean-tests runs a second step", [inFunction "lean_tests" "  step \"Extra\" true"],
+      .problem "lean-tests must run only lake test"),
+    ("run-tests repeats its step", [inFunction "run_tests" "  step \"Extra\" true"],
+      .problem "run-tests must run only the run/ suites"),
+    ("the run/ suites write another record", [ed ls "run test -- --record-dir \"$out\"" "run test -- --record-dir \"$RUNNER_TEMP/run-out\""],
+      .problem "run-tests does not run the run/ suites into the record that prove reads"),
     ("lake test runs on two jobs", [ed ls "lake test -- --jobs 4" "lake test -- --jobs 2"],
       .problem "lean-tests does not run lake test on its shard into the lane evidence"),
     ("a lane stops the others", [ed wf "      fail-fast: false\n" "      fail-fast: true\n"], .problem "a lane stops the other lanes"),
@@ -448,18 +448,18 @@ def judge (root dir : FilePath) (want : Want) : IO String := do
     return if out.exitCode == 1 && out.stderr == line then "" else s!"{seen}, want {repr line}"
 
 /-- The lane names of `ci-lane.sh --lanes` that begin `cheat-shard-`, and those that begin
-`gate-tests-` or `lean-tests-`, as the script compared them. -/
+`gate-tests-`, `lean-tests-` or `run-tests-`, as the script compared them. -/
 def laneFamilies (dir : FilePath) : IO (Except String (List String × List String)) := do
   let out ← Workspace.runProc "bash" #[(dir / ".github" / ls).toString, "--lanes"] (some dir) (timeoutMs := some 20000)
   if out.exitCode != 0 then return .error s!"exit {out.exitCode}, stderr {repr (clip out.stderr)}"
   let names := out.stdout.splitOn "\n"
   let starts (p : String) (n : String) := p.toList.isPrefixOf n.toList
-  return .ok (names.filter (starts "cheat-shard-"), names.filter fun n => starts "gate-tests-" n || starts "lean-tests-" n)
+  return .ok (names.filter (starts "cheat-shard-"), names.filter fun n => starts "gate-tests-" n || starts "lean-tests-" n || starts "run-tests-" n)
 
 def laneCases : List (String × List Step × Option String) :=
-  [ ("ci-lane.sh --lanes names cheat-shard 0 to 2, gate-tests 0 to 2 and lean-tests-0", [], none),
+  [ ("ci-lane.sh --lanes names cheat-shard 0 to 2, gate-tests 0 to 2, lean-tests-0 and run-tests-0", [], none),
     ("a fourth cheat lane", [ed ls "cheat-shard-{0..2}" "cheat-shard-{0..3}"], some "the cheat lanes are not cheat-shard 0, 1, 2"),
-    ("two gate-tests lanes", [ed ls "gate-tests-{0..2}" "gate-tests-{0..1}"], some "the gate-tests and lean-tests lanes changed") ]
+    ("two gate-tests lanes", [ed ls "gate-tests-{0..2}" "gate-tests-{0..1}"], some "the suite lanes changed") ]
 
 def run (ctx : Context) : CheckM Unit := do
   let root := ctx.root
@@ -485,8 +485,8 @@ def run (ctx : Context) : CheckM Unit := do
         | .ok (cheat, tests) =>
           let problem :=
             if cheat != ["cheat-shard-0", "cheat-shard-1", "cheat-shard-2"] then some "the cheat lanes are not cheat-shard 0, 1, 2"
-            else if tests != ["gate-tests-0", "gate-tests-1", "gate-tests-2", "lean-tests-0"] then
-              some "the gate-tests and lean-tests lanes changed"
+            else if tests != ["gate-tests-0", "gate-tests-1", "gate-tests-2", "lean-tests-0", "run-tests-0"] then
+              some "the suite lanes changed"
             else none
           expect name (problem == want) s!"got {repr problem}, want {repr want}: {repr cheat} {repr tests}"
     for (name, args) in [("no root", #[]), ("two roots", #[tmp.toString, tmp.toString])] do

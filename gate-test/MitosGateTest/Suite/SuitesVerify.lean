@@ -12,7 +12,7 @@ public import MitosGateTest.Workspace
 inventory that `prove` verifies the `lean-tests-0` lane against: the Lean suites of
 `gate-test/MitosGateTest/Suite/` in Git `HEAD`. The `gate-tests` inventory has its own cases in
 `Suite.SuitesVerifyGateTests`, and its executor's in `.github/scripts/gate-tests.test.py`; two cases
-here check that a `gate-tests` record still reads `gate/*-test.sh`, and two that a `run-tests`
+here check that a `gate-tests` record still reads `gate/*-test.sh`, and others that a `run-tests`
 record, the one `lake --dir run test` writes and `prove` verifies, reads `run/RunTest/Suite/`.
 -/
 
@@ -141,8 +141,17 @@ def run (ctx : Context) : CheckM Unit := do
     "gate-tests: verified 1 suites across 1 shards" (dirPrefix := "gate-tests")
   case ctx "a gate-tests record of the Lean suites is refused" good 1 "expected 1 suite rows, got 2"
     (dirPrefix := "gate-tests")
-  case ctx "a run-tests record of the run/ suites in HEAD is accepted" [{ path := s!"{runSuiteDir}/R.lean" }] 0
+  let runner : Row := { path := s!"{runSuiteDir}/R.lean" }
+  case ctx "a run-tests record of the run/ suites in HEAD is accepted" [runner] 0
     "run-tests: verified 1 suites across 1 shards" (dirPrefix := "run-tests")
+  case ctx "the runner row is missing" [] 1 "expected 1 suite rows, got 0" (dirPrefix := "run-tests")
+  case ctx "the runner row appears twice" [runner, runner] 1 "expected 1 suite rows, got 2"
+    (dirPrefix := "run-tests")
+  case ctx "the runner failed" [{ runner with exit := 1 }] 1 s!"suite {runner.path} exited 1"
+    (dirPrefix := "run-tests")
+  case ctx "a runner record from a previous commit is refused" [runner] 1 "different run/checkout identity"
+    (dirPrefix := "run-tests") (edit := fun repo => do
+      discard <| Workspace.git repo #["commit", "--allow-empty", "-qm", "next"])
   case ctx "a run-tests record of the gate-test Lean suites is refused" good 1 "expected 1 suite rows, got 2"
     (dirPrefix := "run-tests")
 

@@ -53,7 +53,7 @@ modules:
 - `run/MitosRun/Output.lean`: `graph.json` through derived `ToJson`/`FromJson` instances (no hand-written encoder), and `graph.md`. ~170 lines. Layout: `gate/MitosGate/Worker.lean`'s JSON section.
 - `run/MitosRun/Cli.lean`: arguments, the phases, `graphMain`. ~320 lines. Layout: the `Args`/`cli` part of `gate/MitosGate/Worker.lean`.
 - `run/Main.lean`: `main` calls `MitosRun.graphMain`. ~8 lines.
-- `run/repos.tsv`: header `# name<TAB>url<TAB>commit<TAB>licence (SPDX)` and 13 rows: name = the GoMod corpus case, url = its `repository`, commit = its `revision`, licence = its licence (cross-checked by hand with `eval/diff/licences.tsv`; no test reads `eval/`, which the lean-tests lane removes).
+- `run/repos.tsv`: header `# name<TAB>url<TAB>commit<TAB>licence (SPDX)` and 13 rows: name = the GoMod corpus case, url = its `repository`, commit = its `revision`, licence = its licence (cross-checked by hand with `eval/diff/licences.tsv`; the run-tests lane removes that licence table).
 - `run/pinned-pairs.tsv`: header `# requiring<TAB>providing` and exit criterion 3's 20 pairs, by `repos.tsv` names.
 - `run/check-evidence.sh`: ~130 lines. Layout: `eval/diff/check-pins.sh` as of 65d43630 (`git show 65d43630:eval/diff/check-pins.sh`), which #1020 replaced with `mitos-diff pins`.
 - `run/RunTest/Suite/Graph.lean`: the fixture git repositories end to end. ~320 lines. Layout: `gate-test/MitosGateTest/Suite/Extract.lean`.
@@ -339,5 +339,5 @@ PR 2 of the cut line, `MitosRun` and `run/`:
 - [x] each in-scope function of `threat_model` has its characterizing theorem, proved
 - [x] run-log record written (ops/runs/)
 - [x] exit criterion 3: exit 0 with `--pinned` and `--expect` on the 13 repositories, the 20 pinned pairs exact, `check-evidence.sh` 0 mismatches, and the measures above over 3 runs in the PR body
-- [x] the `run/RunTest` suites pass in CI (`lake --dir run test` in the lean-tests lane)
+- [ ] the `run/RunTest` suites pass in CI (`lake --dir run test` in the run-tests lane alongside lean-tests, #1121)
 - [x] the scorecard at the head equals the base's
