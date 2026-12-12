@@ -236,6 +236,8 @@ prove_with() {
     'set -euo pipefail; [ "$SELECTED" != "<unset>" ] || unset SELECTED; source ./funcs.sh; ( jobs_succeeded ); ( verify_selected )' > /dev/null 2>&1
   then echo "pass $(wc -l < calls)"; else echo "fail"; fi
 }
+expect "jobs_succeeded refuses an unset selection before unpacking the gate" \
+  "$(env -u SELECTED RULES=success BUILD=success LANES=skipped bash -c 'set -euo pipefail; source ./funcs.sh; jobs_succeeded' > /dev/null 2>&1 && echo pass || echo fail)" fail
 expect "no lane selected and none ran" "$(prove_with skipped '[]')" "pass 0"
 expect "no lane selected but the lane job ran" "$(prove_with success '[]')" "fail"
 expect "a selected lane was skipped" "$(prove_with skipped '["core"]')" "fail"
