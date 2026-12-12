@@ -1,6 +1,6 @@
 module
 
-public import MitosRun.Output
+public import MitosRun.Providers
 public import MitosRun.Git
 public import Std.Data.HashSet
 
@@ -46,7 +46,7 @@ def parseFlags : List String → List (String × String) → Except String (List
 
 def usage : String :=
   "usage: mitos-run graph --repos <tsv> --out <dir> [--workspace <dir>] [--mitos-root <dir>] \
-    [--gate <exe>] [--clones <dir>] [--pinned <corpus> [--expect <tsv>]]"
+    [--gate <exe>] [--clones <dir>] [--pinned <corpus> [--expect <tsv>]] | mitos-run providers <graph.json>"
 
 def parseArgs : List String → Except String Args
   | "graph" :: rest => do
@@ -428,6 +428,12 @@ where
 /-- `mitos-run graph`: the exit code is `Outcome.exitCode`; graph.json and graph.md are written
 only when the run finished. -/
 def graphMain (args : List String) : IO UInt32 := do
+  if let ["providers", file] := args then
+    match (← (readText file).run) >>= readProviders with
+    | .error why => IO.eprintln (printable why); return 2
+    | .ok lines =>
+      for line in lines do IO.println (printable line)
+      return 0
   match parseArgs args with
   | .error e => IO.eprintln (printable e); return 2
   | .ok a =>
