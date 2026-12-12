@@ -27,7 +27,27 @@ file; a rule change edits this file, in a PR the owner merges.
 
 ## 2. How to work
 
-### Two PRs per feature: statements first
+### Ordinary changes
+
+One implementer owns the issue through verification, on any host. Put the user outcome and
+acceptance cases in the issue. In one linked PR give a runnable command, its observed result
+and a failure case. Read revisions and elapsed time from the CI run's head SHA and job start
+and finish times. No separate design PR, task file, manual run log or routine status post is
+needed. This supersedes older plan and issue boilerplate about routine artifacts. Keep
+existing task files as references. Use delegation, specialist review or a comment
+pass when risk warrants it.
+
+Fix failing checks and blocking findings on the same PR. For example, if a CLI regression
+still fails on the third push, the implementer reproduces it and continues. A helper returns
+the failing command and output to that same implementer. Outside agents follow the same rule
+on their own branches. If scope grows, name the blocker and separate unrelated work. File a
+follow-up only for a concrete outstanding risk. Ask the owner for reserved decisions. No round
+count waives a check or forces a handoff.
+
+### Trusted changes
+
+Keep a separate owner decision for changes to meaning or enforcement. Preserve independent
+model review and the separation of model writer and sandboxed pilot author. For new statements:
 
 - **Spec PR** (small, the owner reviews it): statements as `Prop` definitions in
   `Mitos.Core.Spec`, such as `Mitos.Spec.Sound : Resolver → Prop`, never theorems with `sorry`;
@@ -35,7 +55,7 @@ file; a rule change edits this file, in a PR the owner merges.
   later edit that weakens a statement stops one of them proving; **the Challenge**
   (`core/Challenge/*.lean`), the exact theorems the implementation must prove, with `sorry` holes
   and outside the default build, so `lake check` never sees them; the regenerated
-  `statements.lock`; and task files with budgets.
+  `statements.lock`.
 - **Impl PR** (large, machine-checked): `Mitos.Impl.*` and `Mitos.Proofs.*`, outside the locked
   namespace, so it changes no spec file. `cd core && lake comparator` checks that the proofs state
   exactly what the Challenge states.
@@ -45,28 +65,14 @@ A spec path needs the owner's `spec-approved` label: `statements.lock`, a `model
 (see Libraries). CI cannot tell a spec PR from an impl PR, so keeping spec changes out of an impl
 PR is a review rule.
 
-### The task file
-
-Every unit of work is a file in `tasks/`, written from `tasks/TEMPLATE.md`. A plan row's task file
-also holds the row's design in the template's Design block, written once when the plan lands, in
-its own PR after an attack pass (`.claude/skills/kitimark-mode/references/root.md`, Plan-time
-designs).
-
 ### Roles
 
-| Role | Who | May write | May not write |
-|---|---|---|---|
-| Owner | person | statements, models, lock files, phase plans; merges trusted paths | — |
-| Orchestrator | agent, the session the owner talks to | task choice, agent briefs, merges of verified PRs, catch-ups on GitHub (section 4) | any repository file, which it hands to other agents |
-| Planner | agent | task files; draft statements, submitted as a spec PR | proofs, gate, eval |
-| Builder | agent (a few in parallel) | code and proofs inside the task's `touches` | statements, lock files, `gate/`, `gate-test/`, `eval/`, models, an outside agent's PR branch |
-| Implementor | outside agent (Codex, Cursor or another) building a task's issue | code and proofs inside the task's `touches`, its own PR's branch and body, replies on its PR's review threads, the task file, the run log, and its PR's one `follow-up` issue with that label (`pre-pr-review`) | a milestone description; the owner's assignment on any item; labels |
-| Red team | agent | new cases in `eval/cheats/`, counterexamples | anything merged into trusted code |
-| Verifier | agent that did not write the PR, spawned only when the orchestrator judges a second look useful | findings on one PR head, each blocking or minor | the code it checks |
-| Evaluator | CI and nightly job | scorecards, logs | — |
+The implementer works within the issue's scope and may edit their branch and PR. Leave labels,
+owner assignments and milestones to the authorized roles. Never push to another agent's branch.
+A verifier checks a head they did not write. Answer every review thread.
 
-Agents pick tasks, open PRs and merge implementation PRs on their own once CI is green on the
-PR's head: `gate` and every other required check. No verdict, PASS, reviewer of a given model or
+Agents may merge ordinary implementation PRs by rebase pinned to the green head once CI passes on the
+PR's head: `gate` and every other required check. For ordinary work no verdict, PASS, reviewer of a given model or
 effort, or claim of which model wrote the code is required. The owner merges every PR that needs
 `spec-approved` or touches a path the owner keeps (`.claude/skills/kitimark-mode/SKILL.md`, What
 stays with the user). `main` is protected: changes arrive by pull request with `gate` green, and
@@ -74,7 +80,7 @@ stays with the user). `main` is protected: changes arrive by pull request with `
 
 ### Rules for the inner loops (L0, L1)
 
-- **Budget.** Each task has an iteration, wall-clock and token budget. When it runs out, the
+- **Budget.** Respect explicit budgets, including pilot limits. When one runs out, the
   agent writes a stuck report (goal state, what it tried, best hypothesis) and stops. A `sorry`
   never reaches `main`.
 - **Escalation ladder.** Hint (a lemma or an approach) → automation (`grind`, `decide`, hammer)
@@ -154,13 +160,12 @@ cache is never merge evidence. Confirm cache-sensitive results (trust, cheats, s
 | `cd core && lake comparator --paranoid` | the implementation proves exactly the Challenge, on every kernel | any change under `core/` |
 | `lake exe mitos-gate accept --all --lint-only`, then `--record` | gates 0–7 with `--paranoid` on every plugin in `examples/acme/Plugins/`, and each `examples/acme/accepted/*.json` is what the gate writes | a change to the gate, a plugin, a model or `core/` |
 | `lake exe mitos-gate cheats [<case>…]` | every cheat case ends as its `expect` says (The cheat corpus) | a change under `gate/` or `eval/cheats/` |
-| `lake exe mitos-gate runlog --head ops/runs` | the run-log records (`ops/runs/README.md`) | a new run record |
+| `lake exe mitos-gate runlog --head ops/runs` | the run-log records (`ops/runs/README.md`) | a run record or pilot change (CI also checks fresh evidence against the merge base) |
 | `lake --dir eval/score exe mitos-score <fixture-dir>`, for each directory in `eval/fixtures/` | precision and recall per edge type against the hand labels; the numbers never fail | a change to the resolver, a plugin, a fixture or the scorer |
 | `lake --dir eval/diff build`, `lake --dir eval/diff exe mitos-diff pins eval/diff`, `lake --dir eval/diff test`, `eval/diff/selftest.sh`, `lake --dir eval/diff exe mitos-diff eval/diff` | the `GoMod` plugin against the vendored `go mod edit -json` outputs; a mismatch fails unless `eval/diff/triage.tsv` explains it | a change to `GoMod` or `eval/diff/` |
 | `lake --dir eval/mutants exe mitos-mutants --prepare <dir>` | every case in `eval/mutants/cases/` prepares as it says, and a case breaks each Challenge theorem | a change to the Challenge, the proofs or `eval/mutants/` |
 | `gate/*-test.sh` | the shell suite of one gate area, for code that is not Lean (Git, workflows, an oracle, a script) and, until its move PR lands, a suite of Lean code that needs Git or Lake packages; a new test of Lean code goes in `lake test` even then (`plan/phase-3.md`, Tests). The gate-tests lanes run every `gate/*-test.sh` suite, sharded by `.github/scripts/gate-tests.py` | a change to the area the suite names |
 | `python3 .agents/scripts/agents-skills.py check` | the neutral tree under `.agents/` matches its roster, and the root `AGENTS.md` stays a short pointer | any change under `.claude/skills/`, `.claude/agents/` or `.agents/`, or to `AGENTS.md` |
-| `.claude/scripts/plan-tasks.test.sh` | every plan row that links an issue has a task file with a Design block, or is on `.claude/scripts/plan-tasks.pending`, a list that only shrinks | a change to `plan/` or `tasks/` |
 | `.claude/scripts/*.test.sh`, `.claude/hooks/*.test.sh` | the script or hook of the same name; one that `.github/scripts/ci-lane.sh` does not run is local only | a change to the script tested |
 | `.claude/scripts/pre-pr-check.sh [--task <file>] [--body-file <file>]` | advisory, on the committed head before the PR opens; local only | every PR |
 
@@ -309,7 +314,7 @@ the cheat shards.
 
 ### Run log
 
-One JSON record per agent task attempt, in `ops/runs/<date>/<task>-<role>-<attempt>.json`, on one
+For Phase 3 pilot authors (#677), keep one JSON record per attempt, in `ops/runs/<date>/<task>-<role>-<attempt>.json`, on one
 line. `ops/runs/README.md` has the schema and the rules, and `lake exe mitos-gate runlog` checks
 them. `outcome` is one of `in-review`, `merged`, `stuck`, `counterexample`, `abandoned`.
 
@@ -322,7 +327,7 @@ scored against its `labels.tsv`. The nightly records every fixture's numbers and
 
 ### Owner catch-up on GitHub
 
-The owner catches up on GitHub, not in chat. What needs the owner is assigned to them
+Only decisions reserved to the owner need a catch-up. Such work is assigned to them
 (`is:open assignee:kitimark`) with a `## Catch-up:` comment, and the milestones hold what comes
 next. Only the orchestrator writes the milestone descriptions and assigns the owner. An Implementor
 reports its head and evidence in its PR body or a PR comment. The rules are in

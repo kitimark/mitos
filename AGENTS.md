@@ -17,18 +17,11 @@ PR. Find the head's latest CI run whose cheat shards ran (a run that selected no
 evidence step passed. Report each finding to the root, marked
 blocking or minor (kitimark-mode's Rounds and Ready to merge).
 
-## When you build a task
+## When you build
 
-You are an Implementor (`docs/process.md`, section 2, Roles). You write code and proofs inside
-the task's `touches`, your own PR's branch and body, replies on its review threads, the task
-file, the run log, and your PR's one `follow-up` issue with that label. You never write a
-milestone description, the owner's assignment on any item, or any other label. The owner keeps the paths that kitimark-mode lists
-under "What stays with the user", this file among them.
-
-Run the `pre-pr-review` skill (`.agents/skills/pre-pr-review/SKILL.md`) on your committed head
-and draft body before you open a PR, and its Later rounds section at each later round head. Run
-the `mitos-no-comments` skill (`.agents/skills/mitos-no-comments/SKILL.md`) on your diff before you ask for a
-review.
+Follow [Ordinary changes](docs/process.md#ordinary-changes) on every host. One implementer
+owns the issue and PR. For pilot work or a trusted change, also follow the evidence and
+owner rules there and in kitimark-mode, including What stays with the user.
 
 ## Commits and posts
 

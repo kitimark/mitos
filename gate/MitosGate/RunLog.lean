@@ -661,6 +661,30 @@ private def isNatObject : Json → Bool
   | .obj kvs => kvs.all fun _ v => isNat v
   | _ => false
 
+def pilots : List (String × String) :=
+  [("P3-013", "GoImport"), ("P3-014", "GhaUses"), ("P3-015", "GoEnv")]
+
+def requiredPilots (paths : List String) : List String :=
+  (pilots.filter fun (_, name) =>
+    paths.contains s!"examples/acme/Plugins/{name}.lean" ||
+      paths.contains s!"examples/acme/accepted/{name}.json").map Prod.fst
+
+theorem requiredPilots_iff {paths : List String} {t : String} :
+    t ∈ requiredPilots paths ↔ ∃ name, (t, name) ∈ pilots ∧
+      (s!"examples/acme/Plugins/{name}.lean" ∈ paths ∨
+       s!"examples/acme/accepted/{name}.json" ∈ paths) := by
+  simp [requiredPilots, List.mem_map, Prod.exists, and_comm]
+
+def author (role : String) : Bool := role == "builder" || role == "author"
+
+def freshAttempt (task : String) (base head : List Record) : Bool :=
+  head.any fun r => r.task == task && author r.role && !(base.map Record.key).contains r.key
+
+theorem freshAttempt_iff {t : String} {b h : List Record} :
+    freshAttempt t b h = true ↔ ∃ r ∈ h, r.task = t ∧ author r.role = true ∧
+      r.key ∉ b.map Record.key := by
+  simp [freshAttempt, and_assoc]
+
 def parseRecord (line : String) : Except Message Record := do
   let j ← match Lean.Json.parse line with
     | .ok j => pure j
@@ -678,7 +702,7 @@ def parseRecord (line : String) : Except Message Record := do
     | _ => throw (m "field " ++ quote k ++ m " must be a string")
   let task ← str "task"
   let role ← str "role"
-  let _ ← str "model"
+  let model ← str "model"
   let attempt ← match (← get "attempt").getNat? with
     | .ok n => pure n
     | .error _ => throw (m "field " ++ quote "attempt" ++ m " must be a natural number")
@@ -694,6 +718,16 @@ def parseRecord (line : String) : Except Message Record := do
       m s!", not one of {", ".intercalate outcomes}")
   if let .ok v := j.getObjVal? "note" then
     unless isStr v do throw (m "field " ++ quote "note" ++ m " must be a string")
+  if (pilots.lookup task).isSome && author role then
+    unless attempt > 0 && !model.trimAscii.isEmpty do
+      throw (m "pilot needs a positive attempt and a model")
+    want "tokens" "a positive pilot token count" fun v => (v.getNat?.toOption.getD 0) > 0
+    let n := (← get "iterations").getNat?.toOption.getD 0
+    want "accept_gates" "one gate (0–7) or null for each pilot iteration" fun v =>
+      match v with
+      | .arr a => n > 0 && a.size == n && a.all fun g =>
+        g.isNull || (g.getNat?.toOption.getD 8) < 8
+      | _ => false
   return { task, role, attempt }
 
 def readText (path : System.FilePath) : IO (Except String String) := do
@@ -741,7 +775,8 @@ def readTree (dir shown : System.FilePath) (isBase : Bool) :
         "<date>.ndjson and the folders <date>/ of record files (ops/runs/README.md)")⟩
   return ({ days := days.toList, files := files.toList }, ps, bad)
 
-def check (base : Option System.FilePath) (head : System.FilePath) : IO UInt32 := do
+def check (base : Option System.FilePath) (head : System.FilePath)
+    (paths : List String := []) : IO UInt32 := do
   for d in base.toList ++ [head] do
     let isDir ← try pure ((← d.symlinkMetadata).type == .dir) catch _ => pure false
     unless isDir do
@@ -758,6 +793,11 @@ def check (base : Option System.FilePath) (head : System.FilePath) : IO UInt32 :
     b? := some b
   ps := ps ++ ((problems parseRecord head b? h).filter fun p => !hbad.contains p.file).toArray
   if ps.isEmpty then
+    if let some b := b? then
+      for task in requiredPilots paths do
+        unless freshAttempt task (records parseRecord b) (records parseRecord h) do
+          IO.println s!"::error::missing new {task} pilot author attempt in ops/runs"
+          return 1
     let vs := match b? with
       | some b => s!", every day file matches the merge base and every record file is kept " ++
           s!"({b.days.length + b.files.length} file(s) compared)"
@@ -777,9 +817,19 @@ def parseArgs : List String → Option String → Option String →
   | a :: _, _, _ => .error (m "unknown or incomplete argument " ++ quote a)
 
 def cli (args : List String) (usage : String) : IO UInt32 := do
-  match parseArgs args none none with
+  let (changes, rest) := match args with
+    | "--changes" :: file :: xs => (some file, xs)
+    | _ => (none, args)
+  match parseArgs rest none none with
   | .ok (b, some h) =>
-    try check (b.map System.FilePath.mk) h
+    if changes.isSome && b.isNone then
+      IO.eprintln "--changes needs --base"
+      return 2
+    try
+      let paths ← match changes with
+        | some file => pure ((← IO.FS.readFile file).splitOn "\n")
+        | none => pure []
+      check (b.map System.FilePath.mk) h paths
     catch e =>
       let msg := s!"the run-log check stopped on an I/O error: {e}"
       IO.println s!"::error::{escapeData (oneLine msg)}"

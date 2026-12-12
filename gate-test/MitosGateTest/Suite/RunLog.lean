@@ -565,6 +565,34 @@ def hostile (ctx : Context) (tmp : FilePath) : CheckM Unit := do
     s!"a line that is not an annotation: {out}"
   noRaw "ioerror: no raw U+FFFD in the output" "U+FFFD" out "�"
 
+def pilotEvidence (ctx : Context) (tmp : FilePath) : CheckM Unit := do
+  let (b, h) ← fresh tmp "pilot"
+  let changes := tmp / "changes"
+  let check := expectRunlog ctx tmp
+  let flags := #["--changes", changes.toString, "--base", b.toString, "--head", h.toString]
+  IO.FS.writeFile changes "run/Main.lean\n"
+  discard <| check "ordinary CLI" 0 (holds ["run log OK"]) flags
+  let day := "2026-12-12"
+  IO.FS.createDirAll (h / day)
+  IO.FS.createDirAll (b / day)
+  for (task, path) in [("P3-013", "Plugins/GoImport.lean"), ("P3-014", "accepted/GhaUses.json"),
+      ("P3-015", "Plugins/GoEnv.lean")] do
+    IO.FS.writeFile changes s!"examples/acme/{path}\n"
+    let missing := holds [s!"missing new {task}"]
+    discard <| check s!"missing {task}" 1 missing flags
+    let file := s!"{task}-builder-1.json"
+    let write := IO.FS.writeFile (h / day / file)
+    let measured := (record task 1).replace "null" "500"
+    write (record task 1)
+    discard <| check s!"unmetered {task}" 1 (holds ["positive pilot token"]) flags
+    write measured
+    discard <| check s!"no gates {task}" 1 (holds ["accept_gates"]) flags
+    let attempt := measured.replace "500" "500,\"accept_gates\":[7]"
+    write attempt
+    discard <| check s!"measured {task}" 0 (holds ["run log OK"]) flags
+    IO.FS.writeFile (b / day / file) attempt
+    discard <| check s!"stale {task}" 1 missing flags
+
 /-- The command line: a missing or unknown argument, and a missing directory. -/
 def args (ctx : Context) (tmp : FilePath) : CheckM Unit := do
   let run := expectRunlog ctx tmp
@@ -916,6 +944,7 @@ so `IO.FS.withTempDir` could not remove them: they are removed by their bytes fi
 def run (ctx : Context) : CheckM Unit :=
   IO.FS.withTempDir fun tmp => do
     try
+      pilotEvidence ctx tmp
       dayFiles ctx tmp
       recordFiles ctx tmp
       hostile ctx tmp

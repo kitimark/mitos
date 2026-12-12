@@ -349,8 +349,11 @@ printf 'ok   ci-lane.sh prove verifies what build selected, runs the log check, 
 scratch
 mkdir -p ops/runs/2026-12-09 && echo '{}' > ops/runs/2026-12-09/a-pr-owner-1.json && git add -A && git commit -qm base
 git update-ref refs/remotes/origin/main HEAD
+mkdir -p examples/acme/Plugins
+touch examples/acme/Plugins/GoEnv.lean
 echo '{}' > ops/runs/2026-12-09/b-pr-owner-1.json && git add -A && git commit -qm head
 expect "prove passes on a pull request" "$(prove_run EVENT_NAME=pull_request)" pass
-expect "the log check gets the merge base's ops/runs as --base" "$(sed -n 1p calls | sed "s|$work/e/tmp|TMP|")" "runlog --base TMP/runlog-base/ops/runs --head ops/runs"
+expect "the log check gets the merge base's ops/runs as --base" "$(sed -n 1p calls | sed "s|$work/e/tmp|TMP|g")" "runlog --changes TMP/runlog-base/changes --base TMP/runlog-base/ops/runs --head ops/runs"
+expect "prove supplies pilot changes even without a matching run record" "$(cat "$work/e/tmp/runlog-base/changes")" "examples/acme/Plugins/GoEnv.lean"
 expect "and that folder holds the base's records, not the head's" "$(cat base-files)" "./2026-12-09/a-pr-owner-1.json"
 printf 'ok   prove checks the run log against the merge base on a pull request\n'
