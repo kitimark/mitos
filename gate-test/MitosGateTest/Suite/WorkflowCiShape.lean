@@ -376,7 +376,7 @@ def rules : List (String × List Step × Want) :=
       [ed wf ("      - name: Lane ${{ matrix.lane }}\n" ++ laneStep) ("      - name: Lane ${{ matrix.lane }}\n" ++ laneStep ++ "      - name: Lane ${{ matrix.lane }}\n" ++ laneStep)],
       .problem "the lane step is not the bare, unconditional ci-lane.sh call"),
     ("an evidence upload that runs only on success", [ed wf (uploadLane ++ "        if: always()\n") (uploadLane ++ "        if: success()\n")],
-      .problem laneCondMsg),
+      .problem "a lane's evidence upload does not keep if: always()"),
     ("no lane step is named for the lane", [ed wf "      - name: Lane ${{ matrix.lane }}\n" "      - name: Lane\n"],
       .problem "the lane step is not the bare, unconditional ci-lane.sh call"),
     ("the lane evidence is named for another lane", [ed wf "          name: ${{ matrix.lane }}\n" "          name: lane-${{ matrix.lane }}\n"],
