@@ -348,6 +348,7 @@ def backRules (ciText : String) (ci : Doc) (lanes : String) : List (Bool × Stri
   let verify := body ls "verify_selected"
   let proveFn := body ls "prove"
   let leanTests := body ls "lean_tests"
+  let runTests := body ls "run_tests"
   let gateTests := body ls "gate_tests"
   let svLine := holds (lit "gate-bin/mitos-gate suites verify")
   let aggLine := holds (lit "gate-bin/mitos-gate cheats aggregate")
@@ -399,20 +400,18 @@ def backRules (ciText : String) (ci : Doc) (lanes : String) : List (Bool × Stri
       !anyLine (lit "Cheat corpus is rejected") ls, "a shard step is named like the corpus step"),
     ((stepsOf ci "lane").any (textIn · [.key "if"] == some "always()"),
       "a lane's evidence upload does not keep if: always()"),
-    (stepConds ci "lane" == [("if", some "always()"), ("if", some "always()")],
-      "a lane step other than the two evidence uploads is conditional or hides a failure"),
+    (stepConds ci "lane" == [("if", some "always()")],
+      "a lane step other than the evidence upload is conditional or hides a failure"),
     (laneStepBare ci, "the lane step is not the bare, unconditional ci-lane.sh call"),
     (stepWith ci "lane" "name" "${{ matrix.lane }}", "a lane's evidence is not named after the lane"),
     (stepWith ci "lane" "path" "${{ runner.temp }}/out",
       "lane evidence can come from the tree, and so from a cache"),
-    (stepWith ci "lane" "name" "run-tests-0", "the run/ record is not handed to prove as run-tests-0"),
-    (stepWith ci "lane" "path" "${{ runner.temp }}/run-out",
-      "the run/ record can come from the tree, and so from a cache"),
     (stepWith ci "lane" "retention-days" "7", "the lane evidence lost short retention-days"),
     (hasLine "lean_test_shards=1" ls, "the lean-tests lanes are not one shard"),
-    (countLines (lit "step ") leanTests == 2, "lean-tests runs other than lake test and the run/ suites"),
-    (hasLine "  step \"The run/ suites (lake --dir run test)\" lake --dir run test -- --record-dir \"$RUNNER_TEMP/run-out\"" leanTests,
-      "lean-tests does not run the run/ suites into the record that prove reads"),
+    (countLines (lit "step ") leanTests == 1, "lean-tests must run only lake test"),
+    (countLines (lit "step ") runTests == 1, "run-tests must run only the run/ suites"),
+    (hasLine "  step \"The run/ suites (lake --dir run test)\" lake --dir run test -- --record-dir \"$out\"" runTests,
+      "run-tests does not run the run/ suites into the record that prove reads"),
     (hasLine "  step \"Lean test shard $1 of $lean_test_shards (lake test)\" lake test -- --jobs 4 --shard \"$1/$lean_test_shards\" --record-dir \"$out\"" leanTests,
       "lean-tests does not run lake test on its shard into the lane evidence"),
     (textAt? ci (CiPins.lanePath ++ [.key "strategy", .key "fail-fast"]) == some "false",

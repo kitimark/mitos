@@ -1,0 +1,1 @@
+{"task":"1121","role":"pr-owner","model":"GPT-6","attempt":1,"iterations":2,"wall_min":6,"tokens":null,"errors_by_kind":{},"lint_hits":[],"escalations":[],"outcome":"in-review","note":"Split the graph runner into one parallel matrix lane, paired its selection with the root tests, and pinned the fixture Git readers. Time estimated."}

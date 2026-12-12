@@ -1,8 +1,5 @@
 module
 
-import Mitos.Core.Spec
-import Mitos.Impl.Resolve
+import MitosRun
 
-public def main : IO UInt32 := do
-  IO.eprintln "mitos-run is not implemented yet"
-  return 1
+public def main (args : List String) : IO UInt32 := MitosRun.graphMain args

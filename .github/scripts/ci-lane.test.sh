@@ -5,7 +5,7 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")/../.." && pwd)
 fail() { printf 'FAIL %s\n' "$*" >&2; exit 1; }
 
-listed='rules build core eval_lane gate_tests lean_tests cheat_shard accept prove'
+listed='rules build core eval_lane gate_tests lean_tests run_tests cheat_shard accept prove'
 helpers='classify select_lanes project selected_lanes jobs_succeeded unpack_gate shard_dirs verify_selected runlog diff_runner mutants_prepare mutants_generate_test scorecard cheat_run'
 
 inventory=$(cat <<'LIST'
@@ -48,7 +48,7 @@ eval_lane|mutants_generate_test
 eval_lane|scorecard
 gate_tests|python3 -I .github/scripts/gate-tests.py run --shard "$1/$gate_test_shards" --out "$out"
 lean_tests|lake test -- --jobs 4 --shard "$1/$lean_test_shards" --record-dir "$out"
-lean_tests|lake --dir run test -- --record-dir "$RUNNER_TEMP/run-out"
+run_tests|lake --dir run test -- --record-dir "$out"
 cheat_shard|cheat_run "$1"
 accept|lake exe mitos-gate accept --all --lint-only
 accept|lake exe mitos-gate accept --all --record
@@ -67,7 +67,7 @@ targets=(mitos-gate mitos-test +MitosGate.LandCloses.Fixtures MitosGateSuites)
 gate_test_shards=3
 lean_test_shards=1
 cheat_shards=3
-lanes() { printf '%s\n' core eval gate-tests-{0..2} lean-tests-0 cheat-shard-{0..2} accept; }
+lanes() { printf '%s\n' core eval gate-tests-{0..2} lean-tests-0 run-tests-0 cheat-shard-{0..2} accept; }
 step() { printf '::group::%s\n' "$1"; shift; ( "$@" ); printf '::endgroup::\n'; }
 need_shellcheck() { command -v shellcheck >/dev/null 2>&1 || { sudo apt-get update -q && sudo apt-get install -y -q shellcheck; }; }
 standalone_gate() {
@@ -103,6 +103,7 @@ case $lane in
       eval) eval_lane ;;
       gate-tests-*) gate_tests "${lane#gate-tests-}" ;;
       lean-tests-*) lean_tests "${lane#lean-tests-}" ;;
+      run-tests-0) run_tests ;;
       cheat-shard-*) cheat_shard "${lane#cheat-shard-}" ;;
       accept) accept ;;
       *) usage ;;
@@ -130,7 +131,7 @@ check() {
   defs=$(sed -nE 's/^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*)[[:space:]]*\(\).*/\1/p' "$lane" | sort)
   [ -z "$(uniq -d <<<"$defs")" ] || fail "ci-lane.sh defines $(uniq -d <<<"$defs" | head -1) twice, and bash runs the later one"
 
-  want='core eval gate-tests-0 gate-tests-1 gate-tests-2 lean-tests-0 cheat-shard-0 cheat-shard-1 cheat-shard-2 accept'
+  want='core eval gate-tests-0 gate-tests-1 gate-tests-2 lean-tests-0 run-tests-0 cheat-shard-0 cheat-shard-1 cheat-shard-2 accept'
   got=$(bash "$lane" --lanes | tr '\n' ' ')
   [ "${got% }" = "$want" ] || fail "ci-lane.sh --lanes is [${got% }], pinned [$want]"
   [ "$(job lane | grep -cE '^        lane: ')" = 1 ] && job lane | grep -qFx '        lane: ${{ fromJSON(needs.build.outputs.lanes) }}' \
@@ -170,6 +171,9 @@ check() {
   body prove | grep -q SELECTED && fail "prove sets its own selection, so the lanes that build selected are not the ones it verifies"
   [ "$(job lane | grep -cE '^(      - |        )run: ')" = 1 ] && job lane | grep -qFx '        run: .github/scripts/ci-lane.sh "$LANE"' \
     || fail "the lane job does not run exactly ci-lane.sh \"\$LANE\""
+
+  [ "$(job lane | grep -c 'uses: actions/upload-artifact@')" = 1 ] \
+    || fail "each lane must upload evidence through the single matrix upload"
 
   flat="^  step \"[^\"]*\" ([^|;&']|'[^']*')+\$|^  need_shellcheck\$|^  # |^\$"
   nonflat() { body "$1" | grep -vE "$flat" || true; }
@@ -233,7 +237,7 @@ mutate lint-after-build "$sh" \
   $'  step "Judged files pass gate 1 before any build" lake exe mitos-gate accept --all --lint-only\n  step "Example workspace builds" bash -c \'cd examples/acme && lake build\'' \
   $'  step "Example workspace builds" bash -c \'cd examples/acme && lake build\'\n  step "Judged files pass gate 1 before any build" lake exe mitos-gate accept --all --lint-only'
 mutate lane-missing-from-script "$sh" 'cheat-shard-{0..2} accept;' 'cheat-shard-{0..2};'
-mutate matrix-is-a-list "$wf" '        lane: ${{ fromJSON(needs.build.outputs.lanes) }}' '        lane: [core, eval, gate-tests-0, gate-tests-1, gate-tests-2, lean-tests-0, cheat-shard-0, cheat-shard-1, cheat-shard-2, accept]'
+mutate matrix-is-a-list "$wf" '        lane: ${{ fromJSON(needs.build.outputs.lanes) }}' '        lane: [core, eval, gate-tests-0, gate-tests-1, gate-tests-2, lean-tests-0, run-tests-0, cheat-shard-0, cheat-shard-1, cheat-shard-2, accept]'
 mutate matrix-from-another-output "$wf" 'fromJSON(needs.build.outputs.lanes)' 'fromJSON(needs.build.outputs.other)'
 mutate fewer-shards "$sh" 'cheat_shards=3' 'cheat_shards=2'
 mutate lean-tests-missing-from-script "$sh" 'gate-tests-{0..2} lean-tests-0 ' 'gate-tests-{0..2} '
@@ -241,8 +245,11 @@ mutate lean-tests-not-verified "$sh" 'shard_dirs lean-test-logs lean-tests "$lea
 mutate lean-tests-no-record "$sh" ' --record-dir "$out"' ''
 mutate lean-tests-swallowed "$sh" '--record-dir "$out"' '--record-dir "$out" || true'
 mutate lean-tests-dispatch-noop "$sh" '      lean-tests-*) lean_tests "${lane#lean-tests-}" ;;' '      lean-tests-*) : ;;'
+mutate duplicate-evidence-upload "$wf" '        run: .github/scripts/ci-lane.sh "$LANE"' $'        run: .github/scripts/ci-lane.sh "$LANE"\n      - uses: actions/upload-artifact@v4'
 mutate run-tests-not-verified "$sh" '--shards 1 run-test-logs/run-tests-0' '--shards 1 run-test-logs/run-tests-x'
-mutate run-tests-no-record "$sh" ' --record-dir "$RUNNER_TEMP/run-out"' ''
+mutate run-tests-no-record "$sh" 'run test -- --record-dir "$out"' 'run test'
+mutate run-tests-noop "$sh" 'run-tests-0) run_tests ;;' 'run-tests-0) : ;;'
+mutate run-tests-twice "$sh" 'run-tests-0) run_tests ;;' 'run-tests-0) run_tests; run_tests ;;'
 mutate test-driver-not-built "$sh" 'mitos-gate mitos-test +MitosGate' 'mitos-gate +MitosGate'
 mutate suites-not-built "$sh" ' +MitosGate.LandCloses.Fixtures MitosGateSuites)' ' +MitosGate.LandCloses.Fixtures)'
 mutate rules-builds "$sh" '  step "No tracked file lies under a .lake directory"' $'  step "Build" lake build\n  step "No tracked file lies under a .lake directory"'
