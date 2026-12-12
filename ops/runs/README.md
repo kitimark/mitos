@@ -5,10 +5,17 @@ For #677, record every Phase 3 author attempt, including unsuccessful ones, in
 `ops/runs/<YYYY-MM-DD>/<task>-<role>-<attempt>.json`. Use P3-013 for GoImport,
 P3-014 for GhaUses and P3-015 for GoEnv, with role `builder` or `author`, a nonblank
 model and a positive attempt number. Count sandboxed `accept` runs in `iterations`
-(at least one). Use the positive output plus cache-read token total from
+(zero only if stuck or a counterexample before the first run). Use the positive output plus cache-read token total from
 `.claude/scripts/usage-sum.sh` and the measured wall time. Include `accept_gates`
 in run order, one failing gate number (0–7) or `null` for each success. For example,
 `[2,7,null]` records two failures and a success in three iterations.
+
+At the end of each attempt, even with no plugin diff, check against the author’s
+actual attempt count. For example, after GoImport’s second attempt run
+`lake exe mitos-gate runlog --expect-pilot P3-013 2 --head ops/runs`.
+Use one sequence starting at 1 per task. A gap, duplicate number or wrong total fails.
+Before writing #677 repeat this with the totals from all three authors. CI requires
+evidence for all three when the report changes.
 
 On a PR, `prove` passes `--changes` (the merge-base diff from `git diff --no-renames
 --name-only`) before `--base` and `--head`. Each affected pilot under
@@ -18,7 +25,7 @@ a new matching attempt. Review the reported values against the actual runs.
 | Field | Type | Meaning |
 |---|---|---|
 | `task` | string | task id, e.g. `P1-007` |
-| `role` | string | `planner`, `builder`, `red-team`, `reviewer` |
+| `role` | string | `planner`, `builder`, `author`, `red-team`, `reviewer` |
 | `model` | string | model that ran the attempt |
 | `attempt` | int | attempt number for this task |
 | `iterations` | int | edit-check cycles in the inner loop |

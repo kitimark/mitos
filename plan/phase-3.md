@@ -518,6 +518,9 @@ Author rows also: you did not write <M>; do not read eval/cheats/ or other plugi
   --paranoid at the end, --record last. A key mismatch at gate 7 is a model gap: open
   a model issue with the case, the key and a golden file, and stop (counterexample). Budget 40
   accept runs and 6 h (no prior number). Report failures by gate and tokens.
+  Close every attempt, including stuck and counterexample without a plugin change, with
+  lake exe mitos-gate runlog --expect-pilot <row> <attempt count> --head ops/runs.
+  P3-017 repeats this check against each author's total before reporting (#677).
 ```
 
 ## Deferred

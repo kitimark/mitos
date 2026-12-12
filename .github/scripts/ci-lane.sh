@@ -148,7 +148,7 @@ runlog() {
     if git cat-file -e "$base:ops/runs" 2>/dev/null; then
       git archive "$base" ops/runs | tar -x -C "$dir"
     fi
-    git diff --no-renames --name-only "$base" HEAD -- examples/acme >"$dir/changes"
+    git diff --no-renames --name-only "$base" HEAD -- examples/acme reports/phase-3-pilot.md >"$dir/changes"
     gate-bin/mitos-gate runlog --changes "$dir/changes" --base "$dir/ops/runs" --head ops/runs
   else
     gate-bin/mitos-gate runlog --head ops/runs

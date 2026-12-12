@@ -70,7 +70,7 @@ def usage : String := s!"usage:
                                                  build, each lean_exe root's C file defines _lean_main.
                                                  .github/scripts/run-boundary.sh runs both around the
                                                  build with examples/ moved aside
-  mitos-gate runlog [--changes <git-name-only-file>] [--base <dir>] --head <dir>
+  mitos-gate runlog [--expect-pilot <task> <count>] [--changes <git-name-only-file>] [--base <dir>] --head <dir>
                                                  run-log records parse, one per (task, role, attempt),
                                                  each record file named by its key; with --base, every
                                                  day file equals the base and every base record file

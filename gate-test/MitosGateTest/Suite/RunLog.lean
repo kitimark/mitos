@@ -572,6 +572,10 @@ def pilotEvidence (ctx : Context) (tmp : FilePath) : CheckM Unit := do
   let flags := #["--changes", changes.toString, "--base", b.toString, "--head", h.toString]
   IO.FS.writeFile changes "run/Main.lean\n"
   discard <| check "ordinary CLI" 0 (holds ["run log OK"]) flags
+  let closeout := #["--expect-pilot", "P3-013", "1", "--head", h.toString]
+  discard <| check "no plugin and no attempt" 1 (holds ["consecutive"]) closeout
+  IO.FS.writeFile changes "reports/phase-3-pilot.md\n"
+  discard <| check "incomplete pilot report" 1 (holds ["missing P3-013"]) flags
   let day := "2026-12-12"
   IO.FS.createDirAll (h / day)
   IO.FS.createDirAll (b / day)
@@ -588,10 +592,24 @@ def pilotEvidence (ctx : Context) (tmp : FilePath) : CheckM Unit := do
     write measured
     discard <| check s!"no gates {task}" 1 (holds ["accept_gates"]) flags
     let attempt := measured.replace "500" "500,\"accept_gates\":[7]"
-    write attempt
+    write (attempt.replace "[7]" "[8]")
+    discard <| check s!"bad gate {task}" 1 (holds ["accept_gates"]) flags
+    write (attempt.replace "in-review" "stuck")
     discard <| check s!"measured {task}" 0 (holds ["run log OK"]) flags
-    IO.FS.writeFile (b / day / file) attempt
+    IO.FS.writeFile (b / day / file) (attempt.replace "in-review" "stuck")
     discard <| check s!"stale {task}" 1 missing flags
+  IO.FS.writeFile changes "reports/phase-3-pilot.md\n"
+  discard <| check "report with three attempts" 0 (holds ["run log OK"]) flags
+  discard <| check "stuck without plugin" 0 (holds ["run log OK"]) closeout
+  let two := #["--expect-pilot", "P3-013", "2", "--head", h.toString]
+  discard <| check "missing second attempt" 1 (holds ["consecutive"]) two
+  let write := IO.FS.writeFile (h / day / "P3-013-builder-2.json")
+  let counter := ((record "P3-013" 2).replace "in-review" "counterexample").replace
+    "null" "null,\"accept_gates\":[7]"
+  write counter
+  discard <| check "unmetered counterexample" 1 (holds ["positive pilot token"]) two
+  write (counter.replace "null" "125")
+  discard <| check "counterexample without plugin" 0 (holds ["run log OK"]) two
 
 /-- The command line: a missing or unknown argument, and a missing directory. -/
 def args (ctx : Context) (tmp : FilePath) : CheckM Unit := do
