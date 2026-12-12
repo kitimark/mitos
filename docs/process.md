@@ -154,7 +154,7 @@ cache is never merge evidence. Confirm cache-sensitive results (trust, cheats, s
 | `lake exe mitos-gate lock --check` | `statements.lock` matches the compiled spec, and the root and core `lake-manifest.json` list the same git packages | any change under `core/` or to a pin |
 | `lake exe mitos-gate lock-models --workspace examples/acme --check` | `examples/acme/models.lock` pins every file under `Models/` | any change under `examples/acme/Models/` |
 | `git diff --no-renames --name-only -z origin/main...HEAD \| .github/scripts/ci-trust.sh spec-paths` | whether the diff touches a spec path (section 2), which needs `spec-approved` | every PR |
-| `lake test`, or one suite with `lake test -- --suite <Name>` | the Lean suites that `gate-test/MitosGateTest/Registry.lean` lists; a new test of Lean code is a suite there | any change under `gate/` or `gate-test/` |
+| `lake test`, or one suite with `lake test -- --suite <Name>` | the Lean suites, one per file in `gate-test/MitosGateTest/Suite/`, each declaring its `suite` (`gate-test/MitosGateTest/Discover.lean`); a new test of Lean code is a suite there | any change under `gate/` or `gate-test/` |
 | `lake --dir run test` | the Lean suites that `run/RunTest.lean` lists | any change under `run/` |
 | `cd core && lake check` | the core has no `sorry` and uses only `propext`, `Quot.sound` and `Classical.choice` | any change under `core/` |
 | `cd core && lake comparator --paranoid` | the implementation proves exactly the Challenge, on every kernel | any change under `core/` |

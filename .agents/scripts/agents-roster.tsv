@@ -18,5 +18,5 @@ mitos-show-me-your-work	mirror	claude	explicit	vendored	-	-
 mitos-swarm	mirror	claude	explicit	vendored	-	-
 mitos-teach	mirror	claude	explicit	vendored	-	-
 mitos-why	mirror	claude	explicit	vendored	-	-
-pre-pr-review	rewrite	none	explicit	kept	b84bfac6725a899e1d75e96354a8b3bb0f44a25e81206fb63c1726a0aa94f26d	73d20c59fe8eb80f5f0cc33e8e5f75630ebbb9416061e417c2ed2e0cfeced3df
+pre-pr-review	rewrite	none	explicit	kept	3a56390734613f1992eb8ef2582483d9e669cfa040de7aedd4dfd4124fa2529f	ea2867435036336ef6bfa7491f66814625b4c195b4c674d036a33415ea5a2a32
 principle-split-by-topic	mirror	claude	explicit	vendored	-	-

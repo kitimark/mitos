@@ -54,7 +54,7 @@ threat_model:
   - `MitosGate.Imports.Layer.allowed`: `gate_never_imports_test` (no layer but `gateTest` has a root whose first component is `MitosGateTest`, so no file under `gate/` or `core/` may import the test library), `gateTest_never_imports_core` (no root of `gateTest` starts with `Mitos`), `gateTest_never_imports_vendor` (none is the vendored parser), with `open_on_libraries` and `closed_never_package` unchanged.
   - `MitosGate.SuitesVerify.inventoryFor`: `inventoryFor_eq_some_iff` (`gate-tests` reads `gate/*-test.sh`, `lean-tests` reads `gate-test/MitosGateTest/Suite/*.lean`, nothing else has an inventory). `verdict`, `verifyAccepts` and `verifyAccepts_covers_all_zero_exit` are unchanged and judge the `lean-tests` record as they judge the `gate-tests` ones.
   - `MitosGateTest.Plan.selectSuites`: `selectSuites_shard_partition`.
-  - `MitosGateTest.Registry.all`: `all_modules_nodup`.
+  - `MitosGateTest.Registry.all`: `all_modules_nodup`. #1102 removed the registry; `MitosGateTest.Discover.select_ok_nodup` states it of discovery.
   - The reachability decision: `Lock.unreached` with `mem_unreached` and `unreached_eq_nil_iff`.
 - Out of scope:
   - IO adapters, which cannot get kernel theorems: `SuitesCli.discoverInventory` (filesystem and Git; 18 end-to-end cases in `Suite.SuitesVerify`), `Suite.Reachability.reach` and `findings` (the source-header walk; 13 fixture trees), and the driver `MitosGateTest.Driver` (processes and files; 20 cases in `Suite.Driver`, and `prove` checks the record it writes with `suites verify`).

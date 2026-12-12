@@ -185,7 +185,7 @@ No other PR is a prerequisite. An open PR that touches no core file can merge du
   `core/Mitos/Impl/Resolve.lean`, not measured), so P3-007 measures it.
 - **Tests: a theorem first, then the two layers of milestone 14 (#893).** What a theorem can state
   is a theorem (`CLAUDE.md`, Lean first). A test of Lean code goes in a `lake test` suite, in
-  `gate-test/MitosGateTest/Suite/` and `Registry.all`, or under `run/`'s driver (#933), even when
+  `gate-test/MitosGateTest/Suite/`, or under `run/`'s driver (#933), even when
   its fixture needs Git, Lake or `bwrap`: the suite starts those programs from Lean, and a `bwrap`
   case goes through the sandbox's launcher (`Sandbox.spawn`). A case reaches Lean code through a
   function or through `mitos-gate` or `mitos-run`. Shell or Python is only for testing non-Lean
@@ -194,8 +194,8 @@ No other PR is a prerequisite. An open PR that touches no core file can merge du
   must not hide in both: the oracles of `eval/oracle/` and `run/check-evidence.sh`. A check of
   the shape of a workflow moves onto the Lean reader (`workflow pins`) and runs after the build,
   not before it. A row's tests are the cases that test what its Owns cell holds, with each new
-  suite registered as above, not named in `docs/process.md`. Subtract before you add: a dead script
-  goes in its own PR before the moves, and a row that moves a case deletes the old copy, and
+  suite a file in that folder, not named in `docs/process.md`. Subtract before you add: a dead
+  script goes in its own PR before the moves, and a row that moves a case deletes the old copy, and
   what only it used, in the same PR (#893, owner decision 4). The owner decided the rule on 9 Dec
   in the project thread ("Yes, all recommended calls" on the sandbox design and the Phase 3
   survey). Cheat cases stay in `eval/cheats/`.

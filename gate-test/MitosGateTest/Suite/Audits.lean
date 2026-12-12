@@ -10,11 +10,13 @@ public import MitosGateTest.Workspace
 @[expose] public section
 
 /-!
-The gate's audits (`MitosGate.AuditRun`). Discovery imports `Main` and `MitosGateTest.Main` in the
-driver's own process, without extensions, so no gate code runs: the audits it finds there must be
-exactly `MitosGate.AuditRun.table`, and no gate module may hold an initializer. Then each audit runs
-in a probe, a scratch file with no module header, which the toolchain's `lean` elaborates with every
-private declaration, proof and body of its imports; and the guards of the YAML audit run from
+The gate's audits (`MitosGate.AuditRun`). Discovery reads `Main` and `MitosGateTest.Main` with
+every suite the driver loaded, imported in the driver's own process without extensions, so no gate
+code runs: the audits it finds there must be exactly `MitosGate.AuditRun.table`, and no gate module
+may hold an initializer. It imports `Main`, and reads the test driver's closure in the environment
+the driver loaded its suites from (`Context.program`). Then each audit runs in a probe, a scratch
+file with no module header, which the toolchain's `lean` elaborates with every private declaration,
+proof and body of its imports; and the guards of the YAML audit run from
 `gate-test/probes/YamlGuards.lean`.
 
 The planted cases compile small modules into a scratch folder with `lean -o` and run a probe with
@@ -32,7 +34,8 @@ open Lean MitosGate.AuditRun
 open MitosGateTest.Suite.WatchAudit (elaborate failsWithOne leanTimeoutMs)
 open System (FilePath)
 
-/-- The programs whose closures discovery reads. Both declare `main`, so each is imported alone. -/
+/-- The programs whose closures discovery reads. Both declare `main`, so each is imported alone.
+The test driver's closure includes the suites it loads (`MitosGateTest.Discover`). -/
 def discoveryRoots : List Name := [`Main, `MitosGateTest.Main]
 
 /-- The audits that each program's closure holds, with their modules. An import change that moves
@@ -45,7 +48,9 @@ def expectedAudits : List (Name × List (Name × Name)) :=
         (`MitosGate.CheatsFixture.audit, `MitosGate.CheatsFixture),
         (`MitosGate.LandCloses.Fixtures.audit, `MitosGate.LandCloses.Fixtures)]),
     (`MitosGateTest.Main,
-      [(`MitosGate.Sandbox.audit, `MitosGate.Sandbox), (`MitosGate.CheatsRun.audit, `MitosGate.CheatsRun),
+      [(`MitosGate.WatchAudit.auditedStatements, `MitosGate.Watch),
+        (`MitosGate.SuitesAudit.audit, `MitosGate.SuitesAudit), (`MitosGate.Yaml.audit, `MitosGate.Yaml),
+        (`MitosGate.Sandbox.audit, `MitosGate.Sandbox), (`MitosGate.CheatsRun.audit, `MitosGate.CheatsRun),
         (`MitosGate.CheatsFixture.audit, `MitosGate.CheatsFixture),
         (`MitosGate.LandCloses.Fixtures.audit, `MitosGate.LandCloses.Fixtures)])]
 
@@ -180,18 +185,35 @@ def tagged (tag : String) (stdout : String) : List String :=
 
 def outText (out : IO.Process.Output) : String := s!"exit {out.exitCode}: {out.stdout}{out.stderr}"
 
-/-- Discovery over one program, in this process. -/
-def discover (root : Name) : IO (List Entry) := do
-  entries gateRoots (← MitosGate.Lock.importRoot root).env
+/-- The environment of one program, imported at the private level without extensions. The test
+driver's is the one it imported to load its suites (`Context.program`), since Lean keeps every
+import in memory until the process ends; `Main` is imported here. -/
+def programEnv (ctx : Context) (root : Name) : IO Environment :=
+  if root == `MitosGateTest.Main then
+    match ctx.program with
+    | some env => pure env
+    | none => throw <| IO.userError "the driver gave no environment of MitosGateTest.Main"
+  else return (← ctx.importing (MitosGate.Lock.importRoot root)).env
+
+/-- The modules that `env` holds of `mods`. -/
+def holds (env : Environment) (mods : List Name) : List Name :=
+  mods.filter env.header.moduleNames.contains
 
 def run (ctx : Context) : CheckM Unit := do
   let root := ctx.root
-  let discovered ← try
-      pure (some (← discoveryRoots.mapM fun r => return (r, ← ctx.importing (discover r))))
+  let envs ← try
+      pure (some (← discoveryRoots.mapM fun r => do
+        let env ← programEnv ctx r
+        return (r, env, ← entries gateRoots env)))
     catch e => do
       expect "discovery imports Main and MitosGateTest.Main" false (toString e)
       pure none
-  let some discovered := discovered | return
+  let some envs := envs | return
+  let want := `MitosGateTest.Main :: ctx.discovered
+  let held := envs.find? (·.1 == `MitosGateTest.Main) |>.map fun (_, env, _) => holds env want
+  expect "the test driver's environment holds MitosGateTest.Main and every suite it loaded"
+    (!ctx.discovered.isEmpty && held == some want) s!"holds {held} of {want}"
+  let discovered := envs.map fun (r, _, es) => (r, es)
   let perRoot := discovered.map fun (r, es) => (r, auditsOf es)
   let found := (perRoot.flatMap (·.2)).eraseDups
   let names := found.map (·.1)
