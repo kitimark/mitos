@@ -24,6 +24,10 @@ P3-001 path list and dependency. The shared setup action owns the remaining cach
 and `mitos-gate workflow cache-key` (`gate/MitosGate/Workflow/CacheKey.lean`) checks that only `main-cache.yml` saves the tree and that its key hashes every toolchain and manifest.
 P3-001 still owns its `LAKE_NO_CACHE` check change (now `gate/MitosGate/Workflow/NoCache.lean`) and retains its gate-lane dependency.
 
+**Approval update (#1124).** The label no longer gates CI. The Phase 3 owner model review,
+independent model authorship and sandboxed author evidence remain part of the experiment.
+Historical decisions below that name the label describe the policy at the time.
+
 **Exit criteria**
 
 1. **Gates 0 to 7.** `lake exe mitos-gate accept --all --record` accepts every record in
@@ -48,7 +52,7 @@ P3-001 still owns its `LAKE_NO_CACHE` check change (now `gate/MitosGate/Workflow
    (`lake --dir run test`, #933 replaced `run/test.sh`): on a fixture git repository it prints the
    expected graph, and with one byte changed in an accepted plugin `mitos-run` exits 2 and names
    the plugin.
-4. **The pilot.** The models `GoImport`, `GhaUses` and `GoEnv` *(new)* merged with `spec-approved`.
+4. **The pilot.** The models `GoImport`, `GhaUses` and `GoEnv` *(new)* merged after owner review.
    At least two of their plugins are on `main` and pass gates 0 to 7, and the third ends in a run
    log as `merged`, `stuck` or `counterexample`. Each author did not write its model, started
    after it merged, and built only through `lake exe mitos-gate sandbox author` *(new)*, as its
@@ -146,9 +150,9 @@ No other PR is a prerequisite. An open PR that touches no core file can merge du
   (`docs/process.md`, "What gate 6 does not show"), compiled code that differs from the proved
   term, and a plugin past its budget. A model written to fit the public corpus passes, and the
   owner's review of `Holds` carries that case.
-- **Gate 8 needs no new code.** It is the owner's `spec-approved` on the model and its corpus
-  (`.github/scripts/ci-trust.sh:15`). No reviewer's reading of plugin code decides acceptance, so
-  the roadmap's comment stripping before an LLM review is not built.
+- **Gate 8 is human review.** It is the owner's review of the model and its corpus, not a label or a CI step.
+  No reviewer's reading of plugin code decides acceptance, so the roadmap's comment stripping
+  before an LLM review is not built.
 - **One way to run a plugin, and it never names a key.** After gates 0 to 6 pass, the gate builds a
   worker program in the judging directory and runs it under the `worker` policy of
   `gate/MitosGate/Sandbox.lean` *(new)*. `mitos-run` calls the same worker through

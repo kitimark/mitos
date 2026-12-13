@@ -430,6 +430,35 @@ def mdChecks : List (String × Bool) :=
       renderMd (assemble cannedGathered) ==
         "# mitos-run graph\n\nrepositories: 2\nplugins: 1\nreadings: 3\nfacts: 3\nrefused: 0\nedges: 1\nunresolved: 0\nfiles: 2\nskipped: 0\nnotUtf8: 0\npinned: 0\npairs: 0\n\n## plugins\n- P 0123456789abcdef0123456789abcdef012345670123456789abcdef01234567\n\n## repository pairs\n- web -> sdk: 1\n\n## pinned files\n\n## pinned pairs\n") ]
 
+def providerChecks : List (String × Bool) :=
+  let report := GraphJson.ofReport (assemble cannedGathered)
+  let view (g : GraphJson) := String.intercalate "\n" (providerLines g)
+  let empty := GraphJson.ofReport (assemble { cannedGathered with judged := cannedGathered.judged.drop 1 })
+  let missing := GraphJson.ofReport (assemble { cannedGathered with judged := cannedGathered.judged.take 1 })
+  let refused := GraphJson.ofReport (assemble { cannedGathered with
+    judged := [(fileRow webSrc 1, some (webSrc, [badMark]))] })
+  let gap (g : GraphJson) := (view g).contains "Incomplete" && !(view g).contains "No matches"
+  [ ("providers: read the emitted JSON with both spans and assumptions",
+      let result := readProviders (Lean.toJson report).compress
+      let out := String.intercalate "\n" (result.toOption.getD [])
+      out.contains "web -> sdk  example.com/sdk" &&
+        out.contains s!"web@{oid1}:go.mod bytes 31+15" &&
+        out.contains s!"sdk@{oid2}:go.mod bytes 7+15" && out.contains "extractor"),
+    ("providers: count distinct consumers across edges",
+      (view { report with edges := report.edges ++ report.edges }).contains "Provider sdk | consumers (1): web"),
+    ("providers: the pair alone cannot select a different file",
+      let pins := [PinRow.mk "web" "web" "nested/go.mod" true, PinRow.mk "sdk" "sdk" "go.mod" true]
+      !(view { report with pinned := pins, pinnedPairs := [("web", "sdk")] }).contains "web -> sdk"),
+    ("providers: removing sdk leaves an unresolved requirement",
+      (view missing).contains "Unresolved example.com/sdk" && !(view missing).contains "No matches"),
+    ("providers: only complete empty results say no matches",
+      (view empty).contains "No matches" && gap refused && gap { empty with notUtf8Paths := 1 } &&
+        gap { empty with skipped := oddReport.skipped } &&
+        gap { empty with files := [{ fileRow sdkSrc 0 with ends := .refused .binds }] } &&
+        gap { empty with files := [{ fileRow sdkSrc 0 with ends := .ended "timeout" }] }),
+    ("providers: reject malformed and unsupported reports",
+      isErr (readProviders "{}") && isErr (readProviders (Lean.toJson { report with version := 2 }).compress)) ]
+
 /-! ### Arguments -/
 
 def argChecks : List (String × Bool) :=
@@ -454,6 +483,6 @@ def askChecks : List (String × Bool) :=
 
 def checks : IO (List (String × Bool)) :=
   return validators ++ tables ++ trees ++ selects ++ marks ++ runs ++ marksProblems ++ chunkChecks ++
-    calls ++ settles ++ assembles ++ mdChecks ++ argChecks ++ askChecks
+    calls ++ settles ++ assembles ++ mdChecks ++ providerChecks ++ argChecks ++ askChecks
 
 end RunTest.Suite.Readers

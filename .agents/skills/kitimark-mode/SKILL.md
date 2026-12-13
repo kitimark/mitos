@@ -50,7 +50,7 @@ Use Fable only by explicit owner request. Independent review of models remains r
   review thread answered. Ordinary work never asks for a verdict, a PASS, a reviewer of a given model
   or effort, or a claim of which model wrote the code. The machine checks stay in CI: the kernel,
   no `sorry`, the standard axioms, the comparator, the lint and the sandbox, the imports table,
-  the locks, `spec-approved` and the cheat corpus (`docs/process.md`, What runs where). Who
+  the locks and the cheat corpus (`docs/process.md`, What runs where). Who
   merges is in What stays with the user.
 - The root may spawn a verifier (see Roles) when it judges a second look useful, such as on a
   subtle proof or a security fix. Nothing waits on it. The verifier reads the diff and the CI
@@ -104,23 +104,19 @@ This section is in `references/stacks.md`.
 
 ## What stays with the user
 
-For the paths in the first three bullets, the user keeps the approval: the `spec-approved` label
-where one is needed, and the merge, except the issue-link PRs the merge bullet below names. Agents
-start, build and verify work on those paths without asking first, except a step that Outside the
-repo keeps.
+Agents may start, build and verify changes to these paths, but hand the green PR to the
+owner instead of merging it themselves. This is a rule for agents, not an extra GitHub approval gate.
 
-- **Spec approval.** The `spec-approved` label stays with the user. PRs that change
-  `statements.lock`, `models.lock`, `core/Mitos/Core.lean`, `core/Mitos/Core/`, `core/Challenge/`
-  or `core/comparator.json` need it. Everything in `core/Mitos/Core/` is spec, even a change the
-  lock does not show. Never add the label, and never route around it (moving statements out of
-  the lock, editing the CI check).
+- **Spec paths.** `statements.lock`, any `models.lock`, `core/Mitos/Core.lean`,
+  `core/Mitos/Core/`, `core/Challenge/` and `core/comparator.json`. Everything in
+  `core/Mitos/Core/` is spec, even a change the lock does not show.
 - **Trust infrastructure.** `gate/`, `gate-test/`, `eval/cheats/`, `.github/`, the root
   `lean-toolchain` and `lakefile.toml`, `core/lakefile.toml`, the root `lake-manifest.json`, and
   `core/lake-manifest.json`, which pin what the root build and `lake check` resolve. They decide
   what CI checks and what the gate trusts.
 - **Agent rules and plans.** `docs/process.md`, `CLAUDE.md`, `AGENTS.md`, `.claude/`, `.cursor/`
   and `plan/`.
-- The user merges every PR that needs `spec-approved` or touches a path in the first three
+- The user merges every PR that touches a path in the first three
   bullets above. The exception is a PR whose only change to those paths is issue links in the
   Issue column of a `plan/phase-N.md`, such as `[#31](https://github.com/kitimark/mitos/issues/31)`.
   Status updates to a task's own row were the exception in the same way before that column
@@ -128,8 +124,8 @@ repo keeps.
   PRs the user merges stop at green, assigned to the user, with a catch-up. Agents
   merge the exception PRs. This is the one list of paths the user keeps. Other files point here.
 - `.github/CODEOWNERS` is wider on purpose. It also names all of `core/` and
-  `examples/acme/Models/`, so GitHub shows the user those PRs. The spec inside them needs
-  `spec-approved`, and agents merge the rest. `plan/` has no trusted code, so CODEOWNERS leaves it
+  `examples/acme/Models/`, so GitHub shows the user those PRs. Agents hand over changes to
+  the spec paths above and may merge the rest after required CI passes. `plan/` has no trusted code, so CODEOWNERS leaves it
   out.
 - **Outside the repo.** GitHub settings, branch protection, environment network access, pinning
   an issue, anything that sends messages or costs money. Automation that multiplies pushes, such

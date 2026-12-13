@@ -189,7 +189,7 @@ class OwnerCommand(unittest.TestCase):
         elif path == "pulls/29":
             response = {"number":29, "state":"open", "merged":False, "merged_at":None, "merge_commit_sha":None, "draft":False, "base":{"ref":"main","repo":self.event["repository"],"sha":self.base},
                         "head":{"ref":SOURCE,"repo":self.event["repository"],"sha":head},
-                        "labels":[{"name":"spec-approved"}], "title":"Implement feature", "body":"Closes #25", "stack": None}
+                        "labels":[], "title":"Implement feature", "body":"Closes #25", "stack": None}
             if self.merged_sha:
                 response.update(state="closed", merged=True, merged_at=self.comment["created_at"], merge_commit_sha=self.merged_sha)
         else:

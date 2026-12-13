@@ -249,11 +249,11 @@ def rules : List (String × List Step × Want) :=
       [ed nightly "on:\n" "on:\n  workflow_run:\n    workflows: Land\n    types: [completed]\n"],
       .problem "a workflow other than main-cache follows Land"),
     ("ci.yml starts on a list of events that has workflow_run",
-      [ed wf "on:\n  push:\n    branches: [main]\n  pull_request:\n    types: [opened, synchronize, reopened, labeled, unlabeled]\n  workflow_dispatch:\n"
+      [ed wf "on:\n  push:\n    branches: [main]\n  pull_request:\n    types: [opened, synchronize, reopened]\n  workflow_dispatch:\n"
         "on: [push, workflow_run]\n"],
       .problem "ci.yml follows another workflow"),
     ("ci.yml starts on one event, workflow_run",
-      [ed wf "on:\n  push:\n    branches: [main]\n  pull_request:\n    types: [opened, synchronize, reopened, labeled, unlabeled]\n  workflow_dispatch:\n"
+      [ed wf "on:\n  push:\n    branches: [main]\n  pull_request:\n    types: [opened, synchronize, reopened]\n  workflow_dispatch:\n"
         "on: workflow_run\n"],
       .problem "ci.yml follows another workflow"),
     ("a .yaml workflow is read",
