@@ -26,7 +26,7 @@ timeouts are the agreed ones. This replaces `.github/scripts/cheat-shard.test.sh
 line of a job by its indentation: jobs, `needs`, `if`, timeouts, permissions, the strategy and the
 steps are looked up by key, and a rule on a job's text reads the keys and the text values of its
 leaves. Where the script searched the whole file's text, the check searches the text too: the counts
-of checkouts, of `persist-credentials: false` and of the event rule, and the strings no line may hold.
+of checkouts and of `persist-credentials: false`, and the strings no line may hold.
 A `ci.yml` that the reader refuses is a problem.
 
 `ci-lane.sh` is bash, and the check reads it as text, as the script did and as
@@ -235,10 +235,24 @@ def jobNames (ci : Doc) : List String :=
 def expectedTimeouts : List (String × String) :=
   [("cancel-superseded", "5"), ("rules", "10"), ("build", "30"), ("lane", "30"), ("mutants-warn", "30"),
     ("prove", "10"),
-    ("gate", "45"), ("scorecard-comment", "5")]
+    ("gate", "5"), ("scorecard-comment", "5")]
 
 def proveStepName : String :=
   "Every job succeeded, the run log holds, and every lane family build selected has its evidence"
+
+/-- The required check reads only the proof result from this run. -/
+def gateStep : Node :=
+  .map [("name", .text "Require proof from this run"),
+    ("env", .map [("PROVE", .text "${{ needs.prove.result }}")]),
+    ("run", .text "test \"$PROVE\" = success")]
+
+def gateStepExact (ci : Doc) : Bool :=
+  let path := [.key "jobs", .key "gate"]
+  keysAt ci path ["needs", "if", "runs-on", "timeout-minutes", "permissions", "steps"] &&
+  nodeAt ci (path ++ [.key "permissions"]) (.map []) &&
+  match stepsOf ci "gate" with
+  | [s] => same s gateStep
+  | _ => false
 
 /-- The step that runs `ci-lane.sh prove`, with the job results that `prove` checks taken from
 `needs`. -/
@@ -306,6 +320,7 @@ def graphRules (ci : Doc) : List (Bool × String) :=
   [ (gateRuns ci,
       "gate must need exactly prove and run always(), so no path skips it and a skip would count as passed"),
     (!gateHides ci, "a gate step is conditional or hides a failure"),
+    (gateStepExact ci, "gate must have one step requiring actual proof success from this run"),
     (proveRuns ci,
       "prove must need rules, build and lane, run after a failed or cancelled one, and skip only with build") ]
 
@@ -334,7 +349,7 @@ def frontRules (ciText : String) (ci : Doc) (lanes : String) : List (Bool × Str
     (hasLine "  tar -I zstd -xf \"$RUNNER_TEMP/lake-tree.tar.zst\" -C gate-bin --strip-components=3 .lake/build/bin/mitos-gate" unpackGate,
       "prove is not given the build job's binary"),
     (anyLine (lit "/\\.elan/") ls, "the ldd guard does not refuse a toolchain library"),
-    (co == 6 && pc == 6, s!"checkout={co} persist-credentials={pc}, want 6 and 6"),
+    (co == 5 && pc == 5, s!"checkout={co} persist-credentials={pc}, want 5 and 5"),
     (!(keysOf ci.root).contains "concurrency", "ci.yml has a top-level concurrency group"),
     (timeouts ci == expectedTimeouts,
       "timeouts are [" ++ ", ".intercalate ((timeouts ci).map fun (j, m) => s!"{j} {m}") ++ "]"),
@@ -441,8 +456,7 @@ def backRules (ciText : String) (ci : Doc) (lanes : String) : List (Bool × Stri
         (fun t => (conjuncts t.toList).contains scorecardTerm.toList),
       "the scorecard comment is not posted only by a run that selected the eval lane"),
     (runsAfter ci "rules" (.seq [.text "build"]) "${{ !cancelled() && needs.build.result != 'skipped' }}",
-      "rules must follow build: run after a red build too, and be skipped with it on a label event"),
-    (countLines (bre "github.event.action != 'labeled' &&") wf == 1, "the event rule was copied to another job") ]
+      "rules must follow build: run after a red build too and be skipped only with it") ]
 
 /-- Every rule, in the script's order. -/
 def rules (ciText : String) (ci : Doc) (lanes : String) : List (Bool × String) :=
@@ -484,7 +498,7 @@ theorem check_accepts (h : check ciText ci lanes partition = none) :
 and has no conditional step, and `prove` needs `rules`, `build` and `lane` and runs after any of them
 failed or was cancelled, so no red job leaves `gate` green. -/
 theorem check_graph (h : check ciText (.ok ci) lanes partition = none) :
-    gateRuns ci = true ∧ gateHides ci = false ∧ proveRuns ci = true := by
+    gateRuns ci = true ∧ gateHides ci = false ∧ gateStepExact ci = true ∧ proveRuns ci = true := by
   obtain ⟨_, doc, hd, hr⟩ := check_accepts h
   cases hd
   have hg : ∀ r ∈ graphRules ci, r.1 = true := fun r hm => hr r (by

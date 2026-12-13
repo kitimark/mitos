@@ -40,7 +40,7 @@ carry their PR** in `git -C <worktree> show origin/main:.agents/skills/kitimark-
    until a page holds fewer than 100. For each gap the body leaves out of scope or defers, and
    each finding it names, report the open issue that already tracks it, so the PR links it and
    does not file it again.
-5. **Owner paths.** When the diff touches a path that needs `spec-approved` or that the user keeps
+5. **Owner paths.** When the diff touches a path that the user keeps
    (**What stays with the user**), check that the body says so.
 
 ## Report

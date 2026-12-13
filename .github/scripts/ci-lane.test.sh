@@ -23,7 +23,6 @@ rules|.github/scripts/bump-lean.test.sh
 rules|.github/scripts/ci-select.test.sh
 rules|python3 -I .github/scripts/ci-select-mutants.test.py
 rules|.github/scripts/ci-lane.test.sh
-rules|.github/scripts/ci-trust.test.sh
 rules|.github/scripts/no-tracked-lake.sh
 rules|.github/scripts/no-tracked-lake.test.sh
 build|project build
