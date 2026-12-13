@@ -46,7 +46,7 @@ cp "$here/.claude/scripts/sync-pstack.sh" "$here/.claude/scripts/check-pstack.sh
 cp "$here/.agents/scripts/agents-skills.py" "$clean/.agents/scripts/"
 printf 'name\tclass\tsource\tinvocation\tcursor\tcursor_sha256\tclaude_sha256\nkitimark-mode\trewrite\tnone\tnamed\tkept\t-\t-\n' \
   > "$clean/.agents/scripts/agents-roster.tsv"
-merge='Follow docs/process.md and AGENTS.md over shipping.md, autopilot-full.md, autopilot-stack.md, babysit.md and pause-safely.md. Never add the label spec-approved. The owner merges, and agents never post a merge command.'
+merge='Follow docs/process.md and AGENTS.md over shipping.md, autopilot-full.md, autopilot-stack.md, babysit.md and pause-safely.md. Spec paths go to the owner. The owner merges, and agents never post a merge command.'
 printf -- '---\nname: kitimark-mode\ndescription: The fixture rules.\n---\n\n%s\n' "$merge" \
   > "$clean/.agents/skills/kitimark-mode/SKILL.md"
 for name in mitos-poteto-mode mitos-pstack; do

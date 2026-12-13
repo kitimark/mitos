@@ -76,7 +76,8 @@ PR's head: `gate` and every other required check. For ordinary work no verdict, 
 effort, or claim of which model wrote the code is required. Agents hand off PRs touching the paths
 the owner keeps (`.claude/skills/kitimark-mode/SKILL.md`, What stays with the user). `main` is protected: changes arrive by pull request with `gate` green, and
 `.github/CODEOWNERS` shows the owner each PR on a trusted path. Required CI and normal GitHub
-merge permissions are sufficient; the former `spec-approved` label is not consulted.
+merge permissions are sufficient; the former `spec-approved` label is not consulted. The old
+label wording in the generated statement lock header is historical, not a merge requirement.
 
 ### Rules for the inner loops (L0, L1)
 
