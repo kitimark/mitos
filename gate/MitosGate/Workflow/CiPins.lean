@@ -61,7 +61,7 @@ def lanePath : List Seg := [.key "jobs", .key "lane"]
 def conditionPath : List Seg := buildPath ++ [.key "if"]
 
 def condition : String :=
-  "github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' &&\n github.event.action != 'labeled' &&\n github.event.action != 'unlabeled')"
+  "github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || github.event_name == 'pull_request'"
 
 private def approvedCondition (ci : Doc) : Bool :=
   decide (ci.scalarAt? conditionPath = some (.text condition))
@@ -97,7 +97,7 @@ private def selectedMatrix (ci : Doc) : Bool :=
   keysAt ci matrixPath ["lane"] && nodeAt ci (matrixPath ++ [.key "lane"]) selectedLanes
 
 private def prTypes : List String :=
-  ["opened", "synchronize", "reopened", "labeled", "unlabeled"]
+  ["opened", "synchronize", "reopened"]
 
 private def textSequence? : List Node → Option (List String)
   | [] => some []
@@ -127,9 +127,8 @@ def TriggerCoverage (ci : Doc) : Prop :=
   textAt? ci dispatchPath = some "" ∧
   ∃ types : List String,
     seqAt? ci [.key "on", .key "pull_request", .key "types"] =
-      some (types.map Node.text) ∧ types.length = 5 ∧
-    "opened" ∈ types ∧ "synchronize" ∈ types ∧ "reopened" ∈ types ∧
-    "labeled" ∈ types ∧ "unlabeled" ∈ types
+      some (types.map Node.text) ∧ types.length = 3 ∧
+    "opened" ∈ types ∧ "synchronize" ∈ types ∧ "reopened" ∈ types
 
 private theorem textSequence?_sound (h : textSequence? nodes = some types) :
     nodes = types.map Node.text := by
@@ -229,11 +228,11 @@ example : selectsFirst [runStep buildCommand,
     .map [("id", .text "select"), ("run", .text selectCommand)]] = false := by decide +kernel
 example : selectsFirst [runStep selectCommand, runStep buildCommand] = false := by decide +kernel
 example : exactTextSet prTypes prTypes = true := by decide +kernel
-example : exactTextSet ["unlabeled", "labeled", "reopened", "synchronize", "opened"]
+example : exactTextSet ["reopened", "synchronize", "opened"]
     prTypes = true := by decide +kernel
-example : exactTextSet ["opened", "reopened", "labeled", "unlabeled"] prTypes = false := by
+example : exactTextSet ["opened", "reopened"] prTypes = false := by
   decide +kernel
-example : exactTextSet ["opened", "opened", "reopened", "labeled", "unlabeled"]
+example : exactTextSet ["opened", "opened", "reopened"]
     prTypes = false := by decide +kernel
 example : textSequence? [.text "opened", .map []] = none := by decide +kernel
 

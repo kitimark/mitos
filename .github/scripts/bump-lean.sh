@@ -306,7 +306,7 @@ check_lock() {
     return 0
   fi
   n=$(printf '%s\n' "$out" | grep -cE '^[+-] ' || true)
-  printf 'lock: %s lines change (needs spec-approved)\n' "$n"
+  printf 'lock: %s lines change (review the lock diff)\n' "$n"
   return 1
 }
 

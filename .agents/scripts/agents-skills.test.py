@@ -57,7 +57,7 @@ FANOUT = (
 KITIMARK = f"""\
 # kitimark mode
 
-The process lives in `docs/process.md`. Never add the label `spec-approved`. The owner merges a PR that needs that label or that touches a path the owner keeps. Never enable auto-merge, and never post a merge command. The root `AGENTS.md` only points to this skill and `docs/process.md`.
+The process lives in `docs/process.md`. Spec paths are among the paths the owner keeps. The owner merges changes to those paths. Never enable auto-merge, and never post a merge command. The root `AGENTS.md` only points to this skill and `docs/process.md`.
 
 {FANOUT}
 

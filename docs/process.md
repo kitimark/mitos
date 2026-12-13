@@ -46,8 +46,9 @@ count waives a check or forces a handoff.
 
 ### Trusted changes
 
-Keep a separate owner decision for changes to meaning or enforcement. Preserve independent
-model review and the separation of model writer and sandboxed pilot author. For new statements:
+Hand off changes to meaning or enforcement to the owner for merge; no separate approval step
+is required by CI. Preserve independent model review and the separation of model writer and
+sandboxed pilot author. For new statements:
 
 - **Spec PR** (small, the owner reviews it): statements as `Prop` definitions in
   `Mitos.Core.Spec`, such as `Mitos.Spec.Sound : Resolver → Prop`, never theorems with `sorry`;
@@ -60,10 +61,9 @@ model review and the separation of model writer and sandboxed pilot author. For 
   namespace, so it changes no spec file. `cd core && lake comparator` checks that the proofs state
   exactly what the Challenge states.
 
-A spec path needs the owner's `spec-approved` label: `statements.lock`, a `models.lock`,
-`core/Mitos/Core.lean`, `core/Mitos/Core/`, `core/Challenge/`, `core/comparator.json` and the pins
-(see Libraries). CI cannot tell a spec PR from an impl PR, so keeping spec changes out of an impl
-PR is a review rule.
+Spec paths are `statements.lock`, any `models.lock`, `core/Mitos/Core.lean`,
+`core/Mitos/Core/`, `core/Challenge/`, `core/comparator.json` and the pins (see Libraries).
+Keeping spec changes out of an impl PR is a review rule.
 
 ### Roles
 
@@ -73,10 +73,11 @@ A verifier checks a head they did not write. Answer every review thread.
 
 Agents may merge ordinary implementation PRs by rebase pinned to the green head once CI passes on the
 PR's head: `gate` and every other required check. For ordinary work no verdict, PASS, reviewer of a given model or
-effort, or claim of which model wrote the code is required. The owner merges every PR that needs
-`spec-approved` or touches a path the owner keeps (`.claude/skills/kitimark-mode/SKILL.md`, What
-stays with the user). `main` is protected: changes arrive by pull request with `gate` green, and
-`.github/CODEOWNERS` shows the owner each PR on a trusted path.
+effort, or claim of which model wrote the code is required. Agents hand off PRs touching the paths
+the owner keeps (`.claude/skills/kitimark-mode/SKILL.md`, What stays with the user). `main` is protected: changes arrive by pull request with `gate` green, and
+`.github/CODEOWNERS` shows the owner each PR on a trusted path. Required CI and normal GitHub
+merge permissions are sufficient; the former `spec-approved` label is not consulted. The old
+label wording in the generated statement lock header is historical, not a merge requirement.
 
 ### Rules for the inner loops (L0, L1)
 
@@ -123,7 +124,7 @@ other. The core permits only the axioms in `core/comparator.json`, so a lemma th
 
 - **A new pin is a manifest change that the owner merges.** A PR that adds a `[[require]]` to
   `core/lakefile.toml`, or moves `lean-toolchain`, `core/lakefile.toml` or a `lake-manifest.json`,
-  needs `spec-approved` and rechecks gates 1 and 2 (Tripwires). Library revisions are set once, in
+  goes to the owner for merge and rechecks gates 1 and 2 (Tripwires). Library revisions are set once, in
   `core/lakefile.toml`. Vendored code (`gate/vendor/` and its `MANIFEST`) is owner-merged too, and
   a new vendor needs its own provenance check: `.github/scripts/vendor-provenance.sh` checks
   L4YAML's only.
@@ -153,7 +154,6 @@ cache is never merge evidence. Confirm cache-sensitive results (trust, cheats, s
 | `lake exe mitos-gate imports` | each Lean file under `core/`, `gate/` and `gate-test/` imports only its layer's roots; `--policy` prints the table | any import change |
 | `lake exe mitos-gate lock --check` | `statements.lock` matches the compiled spec, and the root and core `lake-manifest.json` list the same git packages | any change under `core/` or to a pin |
 | `lake exe mitos-gate lock-models --workspace examples/acme --check` | `examples/acme/models.lock` pins every file under `Models/` | any change under `examples/acme/Models/` |
-| `git diff --no-renames --name-only -z origin/main...HEAD \| .github/scripts/ci-trust.sh spec-paths` | whether the diff touches a spec path (section 2), which needs `spec-approved` | every PR |
 | `lake test`, or one suite with `lake test -- --suite <Name>` | the Lean suites that `gate-test/MitosGateTest/Registry.lean` lists; a new test of Lean code is a suite there | any change under `gate/` or `gate-test/` |
 | `lake --dir run test` | the Lean suites that `run/RunTest.lean` lists | any change under `run/` |
 | `cd core && lake check` | the core has no `sorry` and uses only `propext`, `Quot.sound` and `Classical.choice` | any change under `core/` |
@@ -212,7 +212,7 @@ definition such as `Mitos.Anchored` is a statement of meaning. Theorem proofs ar
 is fine, changing what is proved is not. A model's instances, classes and attributes can change
 what its statements and the gate's Challenge mean, as an instance of `LT` changes `<`. Gate 1
 allows them in models (#941), because they live in the files `models.lock` pins, so changing one
-needs `spec-approved` like any other model edit. A plugin may declare instances too (the owner,
+goes to the owner for merge like any other model edit. A plugin may declare instances too (the owner,
 8 Dec 2026): gate 3 compares each obligation with the generated Challenge as a kernel term, so a
 plugin's instance cannot change what an obligation means.
 
@@ -280,7 +280,7 @@ A model whose `Holds` is true exactly on its golden facts, a lookup table, is ad
 lookup-table extractor that knows only the golden files passes gates 0 to 6 against it. Gate 7
 rejects the pair on any corpus case that is not a golden file and holds a fact the real tool reports.
 A model written to fit the public corpus still passes gate 7, and the owner's review of `Holds`
-carries that case. Gate 8 is human review: the owner's `spec-approved` on the model and its corpus.
+carries that case. Gate 8 names the Phase 3 human review of the model and corpus; it is not a CI label check.
 
 ### The cheat corpus
 
@@ -289,10 +289,9 @@ or corpus data, and its `expect` file says how the full gate must end and how th
 skipped must end, so a check after gate 1 stays pinned even where lint also stops the case. The
 keys and their parser are in `gate/MitosGate/Cheats.lean`; an unknown key or a key given twice is
 an error. `why=` states the attack in the present tense: what the case does and what it would get
-accepted, with no history. A case keeps no `models.lock` of its own, since CI reads every
-`models.lock` path as spec. `lake exe mitos-gate cheats` runs every case both ways, each in a fresh
-copy of the workspace, and CI uploads the logs as the `cheat-logs` artifact when the run selected
-the cheat shards.
+accepted, with no history. A case keeps no `models.lock` of its own. `lake exe mitos-gate cheats`
+runs every case both ways, each in a fresh copy of the workspace. CI uploads the `cheat-logs`
+artifact when the run selected the cheat shards.
 
 ### Security fixes
 

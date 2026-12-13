@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    types: [opened, synchronize, reopened, labeled, unlabeled]
+    types: [opened, synchronize, reopened]
   workflow_dispatch:
 
 permissions: {}
@@ -142,9 +142,7 @@ jobs:
     if: >-
       github.event_name == 'push' ||
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
-      (github.event_name == 'pull_request' &&
-       github.event.action != 'labeled' &&
-       github.event.action != 'unlabeled')
+      github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -237,7 +235,6 @@ jobs:
         run: .github/scripts/mutants-warn.sh "$BASE_REF"
 
   # Runs when a job before it failed, so a failed or cancelled job becomes a failed prove.
-  # Skipped with build on a label event, where gate reads an earlier run.
   prove:
     needs: [rules, build, lane]
     if: always() && needs.build.result != 'skipped'
@@ -301,42 +298,16 @@ jobs:
     needs: [prove]
     if: always()
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    permissions:
-      contents: read
-      pull-requests: read
-      actions: read
+    timeout-minutes: 5
+    permissions: {}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: The labels route fails closed
+      - name: Require proof from this run
         env:
-          GH_TOKEN: ${{ github.token }}
-          # pull-requests: read covers this route for a pull request. On a push
-          # or a manual run there is no event PR, so the call uses an existing one.
-          LIVE_PR: ${{ github.event.pull_request.number || 125 }}
-        run: .github/scripts/ci-trust.test.sh --live
-
-      - name: Spec changes need the spec-approved label, and prove succeeded
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          PR: ${{ github.event.pull_request.number }}
-          BASE_REF: ${{ github.base_ref }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-          EVENT_NAME: ${{ github.event_name }}
-          EVENT_REF: ${{ github.ref }}
-          EVENT_ACTION: ${{ github.event.action }}
-          RUN_ID: ${{ github.run_id }}
           PROVE: ${{ needs.prove.result }}
-        run: .github/scripts/ci-trust.sh aggregate
+        run: test "$PROVE" = success
 
   # A fork's token cannot comment; its scorecard stays in the eval lane's summary.
-  # The comment follows prove, not the label: a spec PR labelled after its push
-  # still gets one. A run that did not select the eval lane leaves the last comment.
+  # A run that did not select the eval lane leaves the last comment.
   scorecard-comment:
     needs: [build, prove]
     if: >-

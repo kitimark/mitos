@@ -67,8 +67,7 @@ DIALECT_STAMP_EXTRAS = {
 
 KITIMARK_PHRASES = (
     "docs/process.md",
-    "Never add the label",
-    "spec-approved",
+    "Spec paths",
     "The owner merges",
     "AGENTS.md",
     "never post a merge command",

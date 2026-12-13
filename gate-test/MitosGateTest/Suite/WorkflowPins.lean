@@ -193,17 +193,18 @@ def landPublish : List (String × String × String) :=
 
 /-! ## The CI workflow -/
 
-def ciTypes : String := "[opened, synchronize, reopened, labeled, unlabeled]"
+def ciTypes : String := "[opened, synchronize, reopened]"
 def ciPush : String := "  push:\n    branches: [main]\n"
 def ciPr : String := "  pull_request:\n    types: " ++ ciTypes ++ "\n"
 def ciDispatch : String := "  workflow_dispatch:\n"
 def ciOn : String := "on:\n" ++ ciPush ++ ciPr ++ ciDispatch
 
-def activities : List String := ["opened", "synchronize", "reopened", "labeled", "unlabeled"]
+def activities : List String := ["opened", "synchronize", "reopened"]
 
 /-- Each change of the `on:` block that `ci.trigger` refuses. -/
 def triggerMutations : List (String × String) :=
   [ ("label-only", ciOn.replace ciTypes "[labeled, unlabeled]"),
+    ("labels-restored", ciOn.replace ciTypes "[opened, synchronize, reopened, labeled, unlabeled]"),
     ("on-absent", ""), ("on-empty", "on: {}\n"),
     ("on-scalar", "on: push\n"), ("on-sequence", "on: [push, pull_request]\n"),
     ("on-sequence-dispatch", "on: [push, pull_request, workflow_dispatch]\n"),
@@ -230,9 +231,9 @@ def triggerMutations : List (String × String) :=
     ("types-scalar", ciOn.replace ciTypes "opened"),
     ("types-map", ciOn.replace ciTypes "{}"),
     ("types-nontext", ciOn.replace ciTypes
-      "\n      - opened\n      - synchronize\n      - reopened\n      - labeled\n      - other: value"),
-    ("types-duplicate", ciOn.replace ciTypes "[opened, opened, reopened, labeled, unlabeled]"),
-    ("types-extra", ciOn.replace ciTypes "[opened, synchronize, reopened, labeled, unlabeled, edited]") ]
+      "\n      - opened\n      - synchronize\n      - reopened\n      - other: value"),
+    ("types-duplicate", ciOn.replace ciTypes "[opened, opened, reopened]"),
+    ("types-extra", ciOn.replace ciTypes "[opened, synchronize, reopened, edited]") ]
 
 /-- The filter keys that the `push` and `pull_request` triggers must not carry. -/
 def triggerFilters : List (String × List String) :=
@@ -250,8 +251,7 @@ def selectStep : String :=
 def mainDispatch : String := "(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')"
 def ciIf : String :=
   "    if: >-\n      github.event_name == 'push' ||\n      " ++ mainDispatch ++ " ||\n" ++
-  "      (github.event_name == 'pull_request' &&\n       github.event.action != 'labeled' &&\n" ++
-  "       github.event.action != 'unlabeled')\n"
+  "      github.event_name == 'pull_request'\n"
 
 def buildEnv : String := "    env:\n      LAKE_NO_CACHE: '1'\n    outputs:\n"
 def laneEnv : String :=
@@ -320,7 +320,7 @@ def ciCases (root tmp : FilePath) : CheckM Unit := do
         (change · ciOn (change ciOn head (head ++ "    " ++ key ++ ": [never-match]\n")).get!)
         (refused "ci.trigger")
   k "safe-ci-trigger-activity-order" "ci.yml"
-    (change · ciTypes "[unlabeled, labeled, reopened, synchronize, opened]")
+    (change · ciTypes "[reopened, synchronize, opened]")
   k "safe-ci-trigger-map-order" "ci.yml" (change · ciOn ("on:\n" ++ ciDispatch ++ ciPr ++ ciPush))
 
   for (stepName, step) in [("build", buildStep), ("lane", laneStep), ("select", selectStep)] do
@@ -346,7 +346,7 @@ def ciCases (root tmp : FilePath) : CheckM Unit := do
     (change · selectStep "      - run: .github/scripts/ci-lane.sh select\n        id: select\n        name: A harmless name\n")
   for (name, replacement) in
       [ ("false", "    if: false\n"), ("absent", ""), ("map", "    if:\n      nested: false\n"),
-        ("or", ciIf.replace "github.event.action != 'labeled' &&" "github.event.action != 'labeled' ||"),
+        ("or", ciIf.replace "github.event_name == 'pull_request'" "github.event_name == 'pull_request' || true"),
         ("dispatch-any-ref", ciIf.replace mainDispatch "github.event_name == 'workflow_dispatch'"),
         ("dispatch-other-ref", ciIf.replace "'refs/heads/main'" "'refs/heads/other'"),
         ("dispatch-ref-or", ciIf.replace "'workflow_dispatch' &&" "'workflow_dispatch' ||"),
