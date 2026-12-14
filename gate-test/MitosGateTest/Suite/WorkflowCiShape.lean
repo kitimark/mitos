@@ -324,7 +324,7 @@ def rules : List (String × List Step × Want) :=
       .problem "a prove step is conditional or hides a failure"),
     ("lean-tests is verified on a fixed shard count",
       [ed ls "--prefix lean-tests --job \"lane=$LANES\" --shards \"$lean_test_shards\"" "--prefix lean-tests --job \"lane=$LANES\" --shards 1"],
-      .problem "prove does not verify the one lean-tests shard with mitos-gate suites verify --prefix lean-tests"),
+      .problem "prove does not verify every lean-tests shard with mitos-gate suites verify --prefix lean-tests"),
     ("prove reads a fixed count of lean-tests artifacts",
       [ed ls "shard_dirs lean-test-logs lean-tests \"$lean_test_shards\")" "shard_dirs lean-test-logs lean-tests 1)"],
       .problem "prove does not read the lean-tests artifacts it verifies"),
@@ -390,7 +390,7 @@ def rules : List (String × List Step × Want) :=
       .problem "a lane's evidence is not named after the lane"),
     ("the lane record comes from the tree", [ed wf "path: ${{ runner.temp }}/out" "path: .lake/out"],
       .problem "lane evidence can come from the tree, and so from a cache"),
-    ("two lean-tests shards", [ed ls "lean_test_shards=1" "lean_test_shards=2"], .problem "the lean-tests lanes are not one shard"),
+    ("three lean-tests shards", [ed ls "lean_test_shards=4" "lean_test_shards=3"], .problem "the lean-tests lanes are not four shards"),
     ("lean-tests runs a second step", [inFunction "lean_tests" "  step \"Extra\" true"],
       .problem "lean-tests must run only lake test"),
     ("run-tests repeats its step", [inFunction "run_tests" "  step \"Extra\" true"],
@@ -468,7 +468,7 @@ def laneFamilies (dir : FilePath) : IO (Except String (List String × List Strin
   return .ok (names.filter (starts "cheat-shard-"), names.filter fun n => starts "gate-tests-" n || starts "lean-tests-" n || starts "run-tests-" n)
 
 def laneCases : List (String × List Step × Option String) :=
-  [ ("ci-lane.sh --lanes names cheat-shard 0 to 2, gate-tests 0 to 2, lean-tests-0 and run-tests-0", [], none),
+  [ ("ci-lane.sh --lanes names cheat-shard 0 to 2, gate-tests 0 to 2, lean-tests 0 to 3 and run-tests-0", [], none),
     ("a fourth cheat lane", [ed ls "cheat-shard-{0..2}" "cheat-shard-{0..3}"], some "the cheat lanes are not cheat-shard 0, 1, 2"),
     ("two gate-tests lanes", [ed ls "gate-tests-{0..2}" "gate-tests-{0..1}"], some "the suite lanes changed") ]
 
@@ -496,7 +496,8 @@ def run (ctx : Context) : CheckM Unit := do
         | .ok (cheat, tests) =>
           let problem :=
             if cheat != ["cheat-shard-0", "cheat-shard-1", "cheat-shard-2"] then some "the cheat lanes are not cheat-shard 0, 1, 2"
-            else if tests != ["gate-tests-0", "gate-tests-1", "gate-tests-2", "lean-tests-0", "run-tests-0"] then
+            else if tests != ["gate-tests-0", "gate-tests-1", "gate-tests-2", "lean-tests-0", "lean-tests-1", "lean-tests-2",
+                "lean-tests-3", "run-tests-0"] then
               some "the suite lanes changed"
             else none
           expect name (problem == want) s!"got {repr problem}, want {repr want}: {repr cheat} {repr tests}"

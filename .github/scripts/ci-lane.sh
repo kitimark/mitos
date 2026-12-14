@@ -13,10 +13,10 @@ cd "$(dirname "$0")/../.."
 
 targets=(mitos-gate mitos-test MitosGateSuites)
 gate_test_shards=3
-lean_test_shards=1
+lean_test_shards=4
 cheat_shards=3
 
-lanes() { printf '%s\n' core eval gate-tests-{0..2} lean-tests-0 run-tests-0 cheat-shard-{0..2} accept; }
+lanes() { printf '%s\n' core eval gate-tests-{0..2} lean-tests-{0..3} run-tests-0 cheat-shard-{0..2} accept; }
 step() { printf '::group::%s\n' "$1"; shift; ( "$@" ); printf '::endgroup::\n'; }
 
 # --- helpers that a step calls ---------------------------------------------------------------
@@ -88,7 +88,7 @@ selected_lanes() {
     then .[0] else empty end |
     select(length == ([.[]] | unique | length) and
       (map(select(test("^(lean|run)-tests(-|$)"))) | sort |
-        . == [] or . == ["lean-tests-0", "run-tests-0"]))'
+        . == [] or . == ["lean-tests-0", "lean-tests-1", "lean-tests-2", "lean-tests-3", "run-tests-0"]))'
 }
 
 jobs_succeeded() {

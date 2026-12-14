@@ -45,6 +45,8 @@ select_with() {  # EVENT RESULT NOISE EXIT [nofile]: the job output `lanes`
 repo with-selector
 expect "the selector's choice is the output" "$(select_with pull_request '[]' '' 0)" '[]'
 expect "a subset of the lanes is kept" "$(select_with pull_request '["eval"]\n' '' 0)" '["eval"]'
+expect "the whole test set is kept, in any order" "$(select_with pull_request '["run-tests-0","lean-tests-3","core","lean-tests-0","lean-tests-2","lean-tests-1"]' '' 0)" \
+  '["run-tests-0","lean-tests-3","core","lean-tests-0","lean-tests-2","lean-tests-1"]'
 expect "the selector runs under the base commit's toolchain, outside the checkout" "$(cat "$work/seen")" base-tc
 expect "and it is the base commit's table, not the one the pull request edits" "$(cat "$work/seen-table")" '-- selector of the base'
 expect "the changed paths are NUL-terminated (a path may hold a newline)" \
@@ -54,8 +56,11 @@ expect "a rename lists the old path and the new one, not only the new one" \
 expect "no changed path reaches the log or the output (a path may be spelled as a workflow command)" \
   "$(select_with pull_request '[]' '' 0 >/dev/null; grep -c 'boom' "$work/log" "$work/out" | tr '\n' ' ')" \
   "$work/log:0 $work/out:0 "
-for bad in '["core","core"]' '["lean-tests-0"]' '["run-tests-0"]' '["lean-tests-0","run-tests-0","run-tests-0"]'; do
-  expect "an incomplete or repeated test pair selects every lane" "$(select_with pull_request "$bad" '' 0)" "$all"
+for bad in '["core","core"]' '["lean-tests-0"]' '["run-tests-0"]' '["lean-tests-0","run-tests-0"]' \
+  '["lean-tests-0","lean-tests-1","lean-tests-2","run-tests-0"]' \
+  '["lean-tests-0","lean-tests-1","lean-tests-2","lean-tests-3","run-tests-0","run-tests-0"]' \
+  '["lean-tests-0","lean-tests-1","lean-tests-2","lean-tests-3","lean-tests-4","run-tests-0"]'; do
+  expect "an incomplete or repeated test set selects every lane" "$(select_with pull_request "$bad" '' 0)" "$all"
 done
 expect "a push runs every lane" "$(select_with push '[]' '' 0)" "$all"
 expect "a failing selector runs every lane" "$(select_with pull_request '[]' '' 1)" "$all"
@@ -240,15 +245,20 @@ expect "a selected lane was skipped" "$(prove_with skipped '["core"]')" "fail"
 expect "every lane: gate-tests, lean-tests, run-tests and cheats are verified" "$(prove_with success "$all")" "pass 4"
 expect "the shell records are verified, each over every shard, before the native aggregate" "$(cat calls)" \
 "suites verify --job lane=success --shards 3 gate-test-logs/gate-tests-0 gate-test-logs/gate-tests-1 gate-test-logs/gate-tests-2
-suites verify --prefix lean-tests --job lane=success --shards 1 lean-test-logs/lean-tests-0
+suites verify --prefix lean-tests --job lane=success --shards 4 lean-test-logs/lean-tests-0 lean-test-logs/lean-tests-1 lean-test-logs/lean-tests-2 lean-test-logs/lean-tests-3
 suites verify --prefix run-tests --job lane=success --shards 1 run-test-logs/run-tests-0
 cheats aggregate --checks success --shards success --merged merged shards/cheat-shard-0 shards/cheat-shard-1 shards/cheat-shard-2"
-pair='["lean-tests-0","run-tests-0"]'
+pair='["lean-tests-0","lean-tests-1","lean-tests-2","lean-tests-3","run-tests-0"]'
 expect "both inventories are required together" "$(prove_with success "$pair")" "pass 2"
 for prefix in lean-tests run-tests; do
   expect "a failed $prefix verification fails prove" "$(FAIL_PREFIX=$prefix prove_with success "$pair")" fail
 done
-for bad in '["core","core"]' '["lean-tests-0"]' '["run-tests-0"]' '["lean-tests-0","run-tests-0","run-tests-0"]' '["lean-tests-0","run-tests-1"]' '["lean-tests-0","run-tests-0","run-tests-1"]'; do
+for bad in '["core","core"]' '["lean-tests-0"]' '["run-tests-0"]' '["lean-tests-0","run-tests-0"]' \
+  '["lean-tests-0","lean-tests-1","lean-tests-2","run-tests-0"]' \
+  '["lean-tests-0","lean-tests-1","lean-tests-2","lean-tests-3","run-tests-0","run-tests-0"]' \
+  '["lean-tests-0","lean-tests-1","lean-tests-2","lean-tests-3","run-tests-1"]' \
+  '["lean-tests-0","lean-tests-1","lean-tests-2","lean-tests-3","run-tests-0","run-tests-1"]' \
+  '["lean-tests-0","lean-tests-1","lean-tests-2","lean-tests-4","run-tests-0"]'; do
   expect "prove rejects a partial or repeated test pair" "$(prove_with success "$bad")" fail
 done
 expect "the eval lane alone has no evidence to verify" "$(prove_with success '["eval"]')" "pass 0"
@@ -273,7 +283,7 @@ expect "a lane ended 'skipped' while every lane is selected" "$(prove_with skipp
 expect "every verify call gets the lane result and the aggregate both results, not a constant" \
   "$(: > calls; rm -rf merged; LANES=cancelled BUILD=timed_out SELECTED=$all bash -c 'set -euo pipefail; source ./funcs.sh; ( verify_selected )' > /dev/null 2>&1; cat calls)" \
 "suites verify --job lane=cancelled --shards 3 gate-test-logs/gate-tests-0 gate-test-logs/gate-tests-1 gate-test-logs/gate-tests-2
-suites verify --prefix lean-tests --job lane=cancelled --shards 1 lean-test-logs/lean-tests-0
+suites verify --prefix lean-tests --job lane=cancelled --shards 4 lean-test-logs/lean-tests-0 lean-test-logs/lean-tests-1 lean-test-logs/lean-tests-2 lean-test-logs/lean-tests-3
 suites verify --prefix run-tests --job lane=cancelled --shards 1 run-test-logs/run-tests-0
 cheats aggregate --checks timed_out --shards cancelled --merged merged shards/cheat-shard-0 shards/cheat-shard-1 shards/cheat-shard-2"
 expect "verify_selected needs the lane result" \
@@ -310,7 +320,7 @@ expect "prove passes on a push with every lane selected, and runs the log check 
 expect "the calls, in order" "$(cat calls)" \
 "runlog --head ops/runs
 suites verify --job lane=success --shards 3 gate-test-logs/gate-tests-0 gate-test-logs/gate-tests-1 gate-test-logs/gate-tests-2
-suites verify --prefix lean-tests --job lane=success --shards 1 lean-test-logs/lean-tests-0
+suites verify --prefix lean-tests --job lane=success --shards 4 lean-test-logs/lean-tests-0 lean-test-logs/lean-tests-1 lean-test-logs/lean-tests-2 lean-test-logs/lean-tests-3
 suites verify --prefix run-tests --job lane=success --shards 1 run-test-logs/run-tests-0
 cheats aggregate --checks success --shards success --merged merged shards/cheat-shard-0 shards/cheat-shard-1 shards/cheat-shard-2"
 for sel in '' '{}' '[["core"]]' '[] []' null nope; do
