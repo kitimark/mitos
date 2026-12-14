@@ -278,12 +278,12 @@ def fetchAll (clones : System.FilePath) (repos : List Repo) : RunM (List Tree) :
     return { repo := r, dir, listing }
 
 /-- The paths of `paths` that `plugin`'s model reads, by `extract select` over chunks of at most
-`argBudget` bytes of arguments. A refused call aborts the run and names the plugin. -/
+`listBudget` bytes of paths, each given in a list file. A refused call aborts the run and names the
+plugin. -/
 def selectAll (s : Setting) (plugin : String) (paths : List String) : RunM (List String) := do
-  let budget ← argBudget
   let mut sel : Array String := #[]
-  for c in chunks budget argCost paths do
-    let called ← select s.gate s.ws s.root plugin c
+  for c in chunks listBudget listCost paths do
+    let called ← select s.gate s.ws s.root plugin (s.work / s!"{plugin}.select") c
     sel := sel ++ (← orAbort "" (selectStep plugin c called)).toArray
   return sel.toList
 
@@ -317,13 +317,13 @@ def gatherPlugin (s : Setting) (plugin : String) (sel : Std.HashSet String) (ts 
             srcs := srcs.push { repo := t.repo, path := e.path, text, work := file }
   return (srcs.toList, skips.toList)
 
-/-- `extract run` over one plugin's files, in chunks; each answer goes through `settle`. -/
+/-- `extract run` over one plugin's files, in chunks of at most `listBudget` bytes of paths, each
+given in a list file; each answer goes through `settle`. -/
 def runAll (s : Setting) (plugin : String) (srcs : List Source) :
     RunM (List (FileRow × Option (Source × List Run.Mark))) := do
-  let budget ← argBudget
   let mut out : Array (FileRow × Option (Source × List Run.Mark)) := #[]
-  for c in chunks budget (fun (x : Source) => argCost x.work) srcs do
-    let called ← extractRun s.gate s.ws s.root plugin (c.map (·.work))
+  for c in chunks listBudget (fun (x : Source) => listCost x.work) srcs do
+    let called ← extractRun s.gate s.ws s.root plugin (s.work / s!"{plugin}.run") (c.map (·.work))
     out := out ++ (← orAbort "" (settle plugin c called)).toArray
   return out.toList
 

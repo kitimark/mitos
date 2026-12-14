@@ -268,6 +268,12 @@ def oneByte (ctx : Context) : CheckM Unit := do
     let go := runExtract ctx #["run", "--workspace", ws.toString, "--plugin", "GoMod", case]
     let before ← go
     expectEq "an untouched copy of the workspace runs" before.exitCode 0
+    let list := tmp / "files"
+    IO.FS.writeFile list (case ++ "\x00")
+    let viaList ← runExtract ctx
+      #["run", "--workspace", ws.toString, "--plugin", "GoMod", "--paths-from", list.toString]
+    expectEq "extract run --paths-from prints what the same file as an argument prints"
+      viaList.stdout before.stdout
     let plugin := ws / "Plugins" / "GoMod.lean"
     IO.FS.writeFile plugin ((← IO.FS.readFile plugin) ++ " ")
     let r ← go
@@ -347,6 +353,29 @@ def selecting (ctx : Context) : CheckM Unit := do
     (#["select", "--workspace", (acme ctx).toString, "--plugin", "GoMod", "--"] ++ paths)
   expectEq "extract select --plugin asks only that plugin"
     ((r.stdout.splitOn "\n").filter (!·.isEmpty)) ["go.mod\tGoMod", "tools/cmd/go.mod\tGoMod"]
+  IO.FS.withTempDir fun tmp => do
+    let list := tmp / "paths"
+    let viaList := #["select", "--workspace", (acme ctx).toString, "--plugin", "GoMod",
+      "--paths-from", list.toString]
+    IO.FS.writeFile list (String.join ((paths.toList ++ ["a b/go.mod"]).map (· ++ "\x00")))
+    let r ← runExtract ctx viaList
+    expectEq "extract select --paths-from exits 0" r.exitCode 0
+    expectEq "extract select --paths-from answers as the same paths given as arguments, a space kept"
+      ((r.stdout.splitOn "\n").filter (!·.isEmpty))
+      ["go.mod\tGoMod", "tools/cmd/go.mod\tGoMod", "a b/go.mod\tGoMod"]
+    IO.FS.writeFile list "go.mod\x00tools/cmd/go.mod"
+    let r ← runExtract ctx viaList
+    expectEq "extract select exits 2 for a list whose last path has no NUL" r.exitCode 2
+    expectContains "it names the list" r.stderr "--paths-from"
+    IO.FS.writeFile list "go.mod\x00\x00"
+    let r ← runExtract ctx viaList
+    expectEq "extract select exits 2 for a list with an empty path" r.exitCode 2
+    IO.FS.writeFile list "go.mod\x00"
+    let r ← runExtract ctx (viaList ++ #["--", "go.mod"])
+    expectEq "extract select exits 2 for paths given both as arguments and in a list" r.exitCode 2
+    IO.FS.writeBinFile list (ByteArray.mk #[0x67, 0xff, 0x00])
+    let r ← runExtract ctx viaList
+    expectEq "extract select exits 2 for a list that is not UTF-8" r.exitCode 2
 
 def run (ctx : Context) : CheckM Unit := do
   grammar
