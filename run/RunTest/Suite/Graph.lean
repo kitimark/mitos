@@ -6,8 +6,11 @@ public import Lean.Data.Json
 /-!
 `mitos-run graph` end to end on fixture git repositories (`RunTest/mkfixtures.sh`): the real
 worker pipeline runs in the first run and the plugin-record run, and every other case reads the
-first run's outputs or fails before a worker is called. The suite needs `bwrap`, unprivileged
-user namespaces, a non-root user and the built `mitos-gate`, as the worker does.
+first run's outputs or fails before a worker is called. The `tampered-` cases edit a copy of the
+first run's graph.json (a wrong commit, a changed key, a displaced byte span, an edge chain that
+names no fact) and expect `run/check-evidence.sh` to refuse it; an untampered copy is the control.
+The suite needs `bwrap`, unprivileged user namespaces, a non-root user and the built `mitos-gate`,
+as the worker does.
 -/
 
 public section
@@ -67,6 +70,35 @@ def checks : IO (List (String × Bool)) := do
     | .error _ => 0
   let (ec, evid) ← sh (root / "run" / "check-evidence.sh").toString
     #[reposFile.toString, clones.toString, (out1 / "graph.json").toString]
+  -- Tampered copies of the first run's graph.json, read back by check-evidence.sh. They reuse
+  -- that run's worker output, so no case builds a worker. Each copy changes one thing, and a
+  -- change to a fact is made in `facts` and in every edge chain that carries the fact, so only
+  -- the check under test can catch it.
+  let tampered (name prog : String) (args : Array String) : IO (UInt32 × String) := do
+    let dir := tmp / s!"tampered-{name}"
+    IO.FS.createDirAll dir
+    let o ← IO.Process.output
+      { cmd := "jq", args := args ++ #[prog, (out1 / "graph.json").toString] }
+    if o.exitCode != 0 then return (255, s!"jq: {o.stderr}")
+    IO.FS.writeFile (dir / "graph.json") o.stdout
+    sh (root / "run" / "check-evidence.sh").toString
+      #[reposFile.toString, clones.toString, (dir / "graph.json").toString]
+  let onReqFact (f : String) : String :=
+    "def onFact($id; f): def fix: if type == \"object\" and .id == $id then f else . end; " ++
+    ".facts |= map(fix) | .edges |= map(.chain.requirement |= fix | .chain.provision |= fix | " ++
+    ".chain.via |= (if type == \"array\" then map(fix) else . end)); " ++
+    ".edges[0].chain.requirement.id as $id | onFact($id; " ++ f ++ ")"
+  let has (out s : String) : Bool := (out.splitOn s).length ≥ 2
+  let spanMsg := "the key is not the bytes of its span"
+  let chainMsg := "an edge's chain names a fact that the file does not hold"
+  let (tCopy, oCopy) ← tampered "copy" "." #[]
+  let (tRev, oRev) ← tampered "wrong-commit" (onReqFact ".rev = $rev")
+    #["--arg", "rev", commit "sdk"]
+  let (tKey, oKey) ← tampered "changed-key"
+    (onReqFact ".fact.ident.key |= .[0:-1] + (if .[-1:] == \"x\" then \"y\" else \"x\" end)") #[]
+  let (tSpan, oSpan) ← tampered "displaced-span" (onReqFact ".fact.span.start += 1") #[]
+  let (tChain, oChain) ← tampered "bad-chain"
+    ".edges[0].chain.provision.id = ([.facts[].id] | max + 1)" #[]
   -- the same run again into a new folder: the same bytes
   let out2 := tmp / "out2"
   let c2 ← graphMain (base reposFile out2)
@@ -124,6 +156,16 @@ def checks : IO (List (String × Bool)) := do
       ("fixture-graph: graph.json holds facts", arr "facts" ≥ 2),
       ("fixture-graph: graph.md names the counts", md1.startsWith "# mitos-run graph\n\nrepositories: 2\nplugins: 2\n"),
       ("fixture-evidence: check-evidence.sh finds no mismatch", ec == 0 && (evid.splitOn " 0 mismatches").length == 2),
+      ("tampered-copy: an untampered copy of graph.json passes check-evidence.sh",
+        tCopy == 0 && has oCopy " 0 mismatches"),
+      ("tampered-commit: a fact with another repository's commit gives exit 1",
+        tRev == 1 && has oRev "carries another commit" && !has oRev chainMsg),
+      ("tampered-key: a key changed by a byte gives exit 1",
+        tKey == 1 && has oKey spanMsg && has oKey " 1 mismatches" && !has oKey chainMsg),
+      ("tampered-span: a span moved by a byte gives exit 1",
+        tSpan == 1 && has oSpan spanMsg && has oSpan " 1 mismatches" && !has oSpan chainMsg),
+      ("tampered-chain: an edge's chain naming no fact of the file gives exit 1",
+        tChain == 1 && has oChain chainMsg && has oChain " 1 mismatches"),
       ("rerun-same-bytes: a second run writes the same graph.json", c2 == 0 && json1 != "" && json1 == json2),
       ("out-exists: an existing --out aborts, exit 2", cExists == 2),
       ("bad-repos-row: a row with no URL aborts with no graph", cBad == 2 && !(← exists' (outBad / "graph.json"))),
