@@ -2,6 +2,7 @@ module
 
 public import Mitos.Proofs.Run
 public import Mitos.Impl.ResolveIndexed
+public import MitosRun.Admit
 public import Mathlib.Data.List.Dedup
 public import MitosRun.Extract
 meta import Lean.Util.CollectAxioms
@@ -9,8 +10,9 @@ meta import Lean.Util.CollectAxioms
 @[expose] public section
 
 /-!
-`run/MitosRun/Graph.lean`: the readings, the one call of `Run.admit` and of
-`Impl.resolve`, the graph with its chains, the pinned pairs and the run's outcome. Importing
+`run/MitosRun/Graph.lean`: the readings, the one call of `Run.admit` (by byte position,
+`MitosRun.admitSplit`) and of `Impl.resolve`, the graph with its chains, the pinned pairs and the
+run's outcome. Importing
 `Mitos.Impl.ResolveIndexed` makes the compiled call `Impl.resolveIndexed` (its `@[csimp]` theorem).
 -/
 
@@ -117,9 +119,12 @@ structure RefusedRow where
   mark : Run.Mark
   deriving DecidableEq, Repr
 
+/-- The refused row of the reading `r` at position `i`. -/
+def rowOf (r : Run.Reading) (i : Nat) : RefusedRow :=
+  { id := i, repo := r.repo, rev := r.rev, path := r.path, origin := r.origin, mark := r.mark }
+
 def refusedRow (rs : List Run.Reading) (i : Nat) : Option RefusedRow :=
-  rs[i]?.map fun r =>
-    { id := i, repo := r.repo, rev := r.rev, path := r.path, origin := r.origin, mark := r.mark }
+  rs[i]?.map fun r => rowOf r i
 
 structure Graph where
   facts : List Located
@@ -128,42 +133,62 @@ structure Graph where
   unresolved : List Nat
 
 /-- One call of `Impl.resolve`, whose result gives both the edges, through `Run.graph`, and the
-unresolved requirements. -/
+unresolved requirements. The facts and the refused readings come from one pass of `admitSplit`,
+which reads each span by byte position. -/
 def build (rs : List Run.Reading) : Graph :=
-  let fs := Run.admit rs
+  let (fs, bad) := admitSplit rs
   let res := Impl.resolve fs
-  { facts := fs, refused := (refusedIds rs).filterMap (refusedRow rs),
+  { facts := fs, refused := bad.map fun (r, i) => rowOf r i,
     evidence := Run.graph (fun _ => res) fs,
     unresolved := res.unresolved }
 
-theorem build_facts (rs : List Run.Reading) : (build rs).facts = Run.admit rs := rfl
+theorem build_facts (rs : List Run.Reading) : (build rs).facts = Run.admit rs :=
+  admitSplit_facts rs
+
+/-- graph.json's refused rows are those of the positions `refusedIds` lists, as `refusedRow`
+reads them by position. -/
+theorem build_refused_eq (rs : List Run.Reading) :
+    (build rs).refused = (refusedIds rs).filterMap (refusedRow rs) := by
+  show (admitSplit rs).2.map (fun (r, i) => rowOf r i) = _
+  rw [admitSplit_refused, refusedIds, List.filterMap_map, ← List.filterMap_eq_map]
+  refine List.filterMap_congr fun x hx => ?_
+  obtain ⟨r, i⟩ := x
+  have := List.mk_mem_zipIdx_iff_getElem?.1 (List.mem_filter.1 hx).1
+  simp [refusedRow, this]
 
 /-- graph.json's refused readings are the positions `admit` left out, each once. -/
 theorem build_refused (rs : List Run.Reading) :
     (build rs).refused.map (·.id) = refusedIds rs := by
+  rw [build_refused_eq]
   have h : ∀ i ∈ refusedIds rs, (refusedRow rs i).map (·.id) = some i := by
     intro i hi
     have := (mem_refusedIds.1 hi).1
-    simp [refusedRow, List.getElem?_eq_getElem this]
-  show ((refusedIds rs).filterMap (refusedRow rs)).map (·.id) = refusedIds rs
+    simp [refusedRow, rowOf, List.getElem?_eq_getElem this]
   rw [List.map_filterMap]
   conv_rhs => rw [← List.filterMap_some (l := refusedIds rs)]
   exact List.filterMap_congr h
 
 /-- The graph is `Run.graph Impl.resolve (Run.admit rs)`, so P3-004's statements apply to it. -/
 theorem build_evidence (rs : List Run.Reading) :
-    (build rs).evidence = Run.graph Impl.resolve (Run.admit rs) := rfl
+    (build rs).evidence = Run.graph Impl.resolve (Run.admit rs) := by
+  show Run.graph (fun _ => Impl.resolve (admitSplit rs).1) (admitSplit rs).1 = _
+  rw [admitSplit_facts]
+  rfl
 
 theorem build_evidenced (rs : List Run.Reading) :
-    Run.EveryEdgeEvidenced rs (build rs).facts (build rs).evidence :=
-  Proofs.graph_evidenced_impl rs
+    Run.EveryEdgeEvidenced rs (build rs).facts (build rs).evidence := by
+  rw [build_facts, build_evidence]
+  exact Proofs.graph_evidenced_impl rs
 
 theorem build_edges (rs : List Run.Reading) :
-    (build rs).evidence.map (·.edge) = (Impl.resolve (Run.admit rs)).edges :=
-  Proofs.graph_keeps_edges_impl rs
+    (build rs).evidence.map (·.edge) = (Impl.resolve (Run.admit rs)).edges := by
+  rw [build_evidence]
+  exact Proofs.graph_keeps_edges_impl rs
 
 theorem build_unresolved (rs : List Run.Reading) :
-    (build rs).unresolved = (Impl.resolve (Run.admit rs)).unresolved := rfl
+    (build rs).unresolved = (Impl.resolve (Run.admit rs)).unresolved := by
+  show (Impl.resolve (admitSplit rs).1).unresolved = _
+  rw [admitSplit_facts]
 
 /-! ## Pinned pairs -/
 

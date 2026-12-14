@@ -368,6 +368,36 @@ def cannedGathered : Gathered :=
 
 def badMark : Run.Mark := { kind := .requires, identKind := "go-module", span := ⟨900, 3⟩, scope := .runtime }
 
+/-- A text with a 2-byte `é` at bytes 1-2 and a 4-byte emoji at bytes 5-8, 10 bytes in all. -/
+def mbText : String := "aé b😀c"
+
+def mbReading (start len : Nat) : Run.Reading :=
+  { repo := "r", rev := "c", path := "p", text := mbText, origin := .extractor "P",
+    mark := { kind := .requires, identKind := "k", span := ⟨start, len⟩, scope := .runtime } }
+
+/-- Every span of `mbText` from each start to each end, one byte past its end included. -/
+def mbReadings : List Run.Reading :=
+  (List.range (mbText.utf8ByteSize + 2)).flatMap fun i =>
+    (List.range (mbText.utf8ByteSize + 2 - i)).map fun l => mbReading i l
+
+def admits : List (String × Bool) :=
+  [("spanText: the bytes of `é` read as `é`", spanText ⟨1, 2⟩ mbText == some "é"),
+   ("spanText: the emoji and the next byte", spanText ⟨5, 5⟩ mbText == some "😀c"),
+   ("spanText: a span that starts inside `é` is refused", spanText ⟨2, 2⟩ mbText == none),
+   ("spanText: a span that ends inside the emoji is refused", spanText ⟨3, 3⟩ mbText == none),
+   ("spanText: a span past the end is refused", spanText ⟨9, 2⟩ mbText == none),
+   ("spanText: an empty span at the end reads as empty",
+      spanText ⟨mbText.utf8ByteSize, 0⟩ mbText == some ""),
+   ("spanText reads what Span.text reads, on every span of a multi-byte text",
+      mbReadings.all fun r =>
+        spanText r.mark.span r.text == (r.mark.span.text r.text.toList).map String.ofList),
+   ("admitSplit: the facts are Run.admit's, on every span of a multi-byte text",
+      (admitSplit mbReadings).1 == Run.admit mbReadings),
+   ("admitSplit: some spans of the multi-byte text are refused, some read",
+      !(admitSplit mbReadings).2.isEmpty && !(admitSplit mbReadings).1.isEmpty),
+   ("build: the refused rows are refusedIds' rows, on every span of a multi-byte text",
+      (build mbReadings).refused == (refusedIds mbReadings).filterMap (refusedRow mbReadings))]
+
 def assembles : List (String × Bool) :=
   [ ("assemble: the canned run is clean, with one edge web to sdk",
       (assemble cannedGathered).clean &&
@@ -492,6 +522,6 @@ def askChecks : List (String × Bool) :=
 
 def checks : IO (List (String × Bool)) :=
   return validators ++ tables ++ trees ++ selects ++ marks ++ runs ++ marksProblems ++ chunkChecks ++
-    calls ++ settles ++ assembles ++ mdChecks ++ providerChecks ++ argChecks ++ askChecks
+    calls ++ settles ++ admits ++ assembles ++ mdChecks ++ providerChecks ++ argChecks ++ askChecks
 
 end RunTest.Suite.Readers
