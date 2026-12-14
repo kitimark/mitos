@@ -53,8 +53,7 @@ private theorem entry_within {mode : Mode} {o : Nat} {line : List Char} {e : Ent
   | gives kind start path =>
     rw [hr] at h
     cases h
-    obtain ⟨token, hm, ht⟩ := Mode.read_path hr
-    obtain ⟨pre, post, rfl, rfl⟩ := tokens_anchor hm ht
+    obtain ⟨pre, post, rfl, rfl⟩ := tokens_anchor (Mode.read_word hr)
     simp only [utf8Len_append]
     omega
   | _ => rw [hr] at h; cases h
