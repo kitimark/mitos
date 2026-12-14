@@ -7,8 +7,7 @@ disable-model-invocation: true
 # Pre-PR review
 
 Read the governing rules on `origin/main`. Compare the committed head to its merge base.
-Run `.claude/scripts/pre-pr-check.sh --base origin/main --body-file <draft>` with the draft
-outside the worktree. Supply `--task` only to check an existing scope list.
+Draft the PR body outside the worktree, and check it against the rules in `CLAUDE.md`.
 
 Check the issue's acceptance cases, run the command and reproduce the failure. Look for
 drift, missing tests and unrelated changes. Ask a specialist when risk warrants it.

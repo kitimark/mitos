@@ -13,15 +13,6 @@ version 0.15.51):
   above. `.agents/skills/<name>/agents/openai.yaml` is added to an explicit-only skill that ships
   none.
 
-Adapted from pstack 0.15.36 (`.claude/README.md`, Old ports):
-
-- `.claude/skills/mitos-poteto-mode/playbooks/orchestrate.md` and its `.agents` copy: upstream's
-  `poteto-mode/playbooks/orchestrate.md`, which upstream later moved out of pstack, with Claude
-  Code tool names, models and paths.
-- Passages of the other `mitos-*` skills and agents under `.claude/skills/`, `.claude/agents/`,
-  `.agents/skills/` and `.agents/agents/`, such as `mitos-architect`'s Build depth and Outputs.
-  The rest of those files is mitos's own text about how to run the pstack skills here.
-
 ---
 
 MIT License
