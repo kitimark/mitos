@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func copyCorpus(t *testing.T, model string) string {
@@ -45,12 +46,34 @@ func TestFixtureCorpora(t *testing.T) {
 			if !bytes.Equal(got, want) {
 				t.Fatalf("expected.tsv differs from the golden\ngot:\n%s\nwant:\n%s", got, want)
 			}
+			path := filepath.Join(dir, "expected.tsv")
+			old := time.Date(2000, 1, 2, 3, 4, 5, 0, time.UTC)
+			must(t, os.Chtimes(path, old, old))
 			line, _, err = refresh(dir, false)
 			if err != nil || !strings.Contains(line, ", unchanged (") {
 				t.Fatalf("second run: %q, %v", line, err)
 			}
+			if fi, err := os.Stat(path); err != nil || !fi.ModTime().Equal(old) {
+				t.Fatalf("the unchanged run touched expected.tsv: %v, %v", fi.ModTime(), err)
+			}
 			names := dirNames(t, dir)
 			if !slices.Equal(names, []string{"cases", "expected.tsv", "pins.tsv"}) {
+				t.Fatalf("the corpus holds %v", names)
+			}
+
+			// A hard link outside the corpus sees the new bytes only when the file is
+			// rewritten in place, not replaced by a renamed new file.
+			outside := filepath.Join(t.TempDir(), "link")
+			must(t, os.Link(path, outside))
+			must(t, os.WriteFile(path, []byte("# stale\n"), 0o644))
+			line, _, err = refresh(dir, false)
+			if err != nil || !strings.Contains(line, ", written (") {
+				t.Fatalf("stale run: %q, %v", line, err)
+			}
+			if got := read(t, outside); !bytes.Equal(got, want) {
+				t.Fatalf("expected.tsv was not written in place: the link holds %q", got)
+			}
+			if names := dirNames(t, dir); !slices.Equal(names, []string{"cases", "expected.tsv", "pins.tsv"}) {
 				t.Fatalf("the corpus holds %v", names)
 			}
 		})
@@ -110,6 +133,7 @@ var refusals = []struct{ model, file, needle string }{
 	{"GoImport", "tab-key", "a key with a control character"},
 	{"GoImport", "not-utf8-key", "a key that is not UTF-8"},
 	{"GoImport", "empty-key", "an empty key"},
+	{"GoImport", "del-key", "a key with a control character"},
 	{"GoEnv", "syntax", "go/parser refuses it"},
 	{"GhaUses", "two-docs", "expected a single document"},
 	{"GhaUses", "jobs-list", "jobs is not a mapping"},
@@ -121,6 +145,9 @@ var refusals = []struct{ model, file, needle string }{
 	{"GhaUses", "empty-uses", "an empty key"},
 	{"GhaUses", "not-utf8", "UnicodeDecodeError"},
 	{"GhaUses", "repeated-key", "the key 'uses' is repeated"},
+	{"GhaUses", "repeated-jobs", "the key 'jobs' is repeated"},
+	{"GhaUses", "repeated-job", "the key 'a' is repeated"},
+	{"GhaUses", "repeated-steps", "the key 'steps' is repeated"},
 }
 
 func TestRefusedCaseWritesNothing(t *testing.T) {
@@ -180,6 +207,73 @@ func TestCorpusShape(t *testing.T) {
 			}
 		})
 	}
+	for _, r := range []struct {
+		name, needle string
+		edit         func(t *testing.T, dir string)
+	}{
+		{"linked case file", "cases/plain is not a regular file", func(t *testing.T, dir string) {
+			outside := filepath.Join(t.TempDir(), "plain")
+			must(t, os.Rename(filepath.Join(dir, "cases", "plain"), outside))
+			must(t, os.Symlink(outside, filepath.Join(dir, "cases", "plain")))
+		}},
+		{"case directory", "cases/plain is not a regular file", func(t *testing.T, dir string) {
+			must(t, os.Remove(filepath.Join(dir, "cases", "plain")))
+			must(t, os.Mkdir(filepath.Join(dir, "cases", "plain"), 0o755))
+		}},
+		{"linked cases", "cases is not a directory", func(t *testing.T, dir string) {
+			outside := filepath.Join(t.TempDir(), "cases")
+			must(t, os.Rename(filepath.Join(dir, "cases"), outside))
+			must(t, os.Symlink(outside, filepath.Join(dir, "cases")))
+		}},
+		{"linked pins.tsv", "pins.tsv is not a regular file", func(t *testing.T, dir string) {
+			outside := filepath.Join(t.TempDir(), "pins.tsv")
+			must(t, os.Rename(filepath.Join(dir, "pins.tsv"), outside))
+			must(t, os.Symlink(outside, filepath.Join(dir, "pins.tsv")))
+		}},
+		{"expected.tsv directory", "expected.tsv is not a regular file", func(t *testing.T, dir string) {
+			must(t, os.Mkdir(filepath.Join(dir, "expected.tsv"), 0o755))
+		}},
+	} {
+		t.Run(r.name, func(t *testing.T) {
+			dir := copyCorpus(t, "GoImport")
+			r.edit(t, dir)
+			for _, check := range []bool{false, true} {
+				if _, _, err := refresh(dir, check); err == nil || !strings.Contains(err.Error(), r.needle) {
+					t.Fatalf("check %v: want %q, got %v", check, r.needle, err)
+				}
+			}
+			if fi, err := os.Lstat(filepath.Join(dir, "expected.tsv")); err == nil && fi.Mode().IsRegular() {
+				t.Fatalf("expected.tsv was written")
+			}
+		})
+	}
+	t.Run("linked expected.tsv", func(t *testing.T) {
+		dir := copyCorpus(t, "GoImport")
+		outside := filepath.Join(t.TempDir(), "expected.tsv")
+		sentinel := []byte("left as it was\n")
+		must(t, os.WriteFile(outside, sentinel, 0o644))
+		must(t, os.Symlink(outside, filepath.Join(dir, "expected.tsv")))
+		for _, check := range []bool{false, true} {
+			if _, differs, err := refresh(dir, check); err == nil || differs || !strings.Contains(err.Error(), "GoImport: expected.tsv is not a regular file") {
+				t.Fatalf("check %v: %v, %v", check, differs, err)
+			}
+		}
+		if got := read(t, outside); !bytes.Equal(got, sentinel) {
+			t.Fatalf("the file outside the corpus changed to %q", got)
+		}
+	})
+	t.Run("linked corpus", func(t *testing.T) {
+		dir := copyCorpus(t, "GoImport")
+		link := filepath.Join(t.TempDir(), "GoImport", "Corpus")
+		must(t, os.MkdirAll(filepath.Dir(link), 0o755))
+		must(t, os.Symlink(dir, link))
+		if _, _, err := refresh(link, false); err == nil || !strings.Contains(err.Error(), "the corpus directory is not a directory") {
+			t.Fatalf("got %v", err)
+		}
+		if _, err := os.Lstat(filepath.Join(dir, "expected.tsv")); !os.IsNotExist(err) {
+			t.Fatalf("expected.tsv was written through the link")
+		}
+	})
 	t.Run("dotfile in cases", func(t *testing.T) {
 		dir := copyCorpus(t, "GoImport")
 		must(t, os.WriteFile(filepath.Join(dir, "cases", ".gitattributes"), []byte("* -text\n"), 0o644))
@@ -217,6 +311,31 @@ func TestCorpusShape(t *testing.T) {
 				t.Fatalf("%q, %v, %v", got, differs, err)
 			}
 		})
+	}
+}
+
+func TestParseArgs(t *testing.T) {
+	for _, c := range []struct {
+		args  []string
+		check bool
+		dirs  []string
+		ok    bool
+	}{
+		{nil, false, nil, false},
+		{[]string{"--check"}, false, nil, false},
+		{[]string{"a"}, false, []string{"a"}, true},
+		{[]string{"a", "b"}, false, []string{"a", "b"}, true},
+		{[]string{"--check", "a", "b"}, true, []string{"a", "b"}, true},
+		{[]string{"-x"}, false, nil, false},
+		{[]string{"a", "--check"}, false, nil, false},
+		{[]string{"a", "b", "-"}, false, nil, false},
+		{[]string{"--check", "a", "--check"}, false, nil, false},
+		{[]string{"--check", "--check", "a"}, false, nil, false},
+	} {
+		check, dirs, ok := parseArgs(c.args)
+		if check != c.check || !slices.Equal(dirs, c.dirs) || ok != c.ok {
+			t.Errorf("parseArgs(%q) = %v, %q, %v; want %v, %q, %v", c.args, check, dirs, ok, c.check, c.dirs, c.ok)
+		}
 	}
 }
 

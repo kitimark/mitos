@@ -24,6 +24,15 @@ mutants = [
     ("ghauses reads the last repeated key", "ghauses.py", "                if key.value in seen:", "                if False:"),
     ("check mode writes", "refresh.go", "\t\tif check {\n\t\t\tstate = \"differs\"\n\t\t}\n", ""),
     ("the summary drops the tool", "refresh.go", "state, tool)", "state, \"\")"),
+    ("goenv ignores shadowing of a dot import", "goenv.go", "return imp.dot && !declaredInFile(fun) && envReaders[fun.Name]", "return imp.dot && envReaders[fun.Name]"),
+    ("the control-character rule lets DEL pass", "expected.go", "\t\t\tif r < 0x20 || r == 0x7f {", "\t\t\tif r < 0x20 {"),
+    ("ghauses refuses only a repeated uses", "ghauses.py", "                if key.value in seen:", "                if key.value == \"uses\" and key.value in seen:"),
+    ("refresh writes a new file and renames it", "refresh.go", "\t\tif err := os.WriteFile(path, want, 0o644); err != nil {", "\t\tif err := errors.Join(os.WriteFile(path+\".new\", want, 0o644), os.Rename(path+\".new\", path)); err != nil {"),
+    ("refresh rewrites an unchanged file", "refresh.go", "\tcase \"written\":", "\tcase \"written\", \"unchanged\":"),
+    ("refresh follows links", "refresh.go", "\tif !dir && !fi.Mode().IsRegular() {", "\tif !dir && fi.IsDir() {"),
+    ("a linked directory passes", "refresh.go", "\tif dir && !fi.IsDir() {", "\tif false {"),
+    ("non-regular case files pass", "refresh.go", "\t\tif !e.Type().IsRegular() {", "\t\tif false {"),
+    ("a later argument may start with -", "refresh.go", "\t\tif strings.HasPrefix(a, \"-\") {", "\t\tif false {"),
 ]
 
 env = dict(os.environ, GOTOOLCHAIN="local", GOWORK="off", GOENV="off", GOFLAGS="", GOPROXY="off", CGO_ENABLED="0")

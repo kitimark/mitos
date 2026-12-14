@@ -3,6 +3,7 @@ alias	alias.go	-	-	-
 blank	blank.go	-	-	-
 crlf	crlf.go	-	-	-
 dot	dot.go	-	-	-
+dotshadow	dotshadow.go	-	-	-
 duplicate	duplicate.go	-	-	-
 escape	escape.go	-	-	-
 nonliteral	nonliteral.go	-	-	-
