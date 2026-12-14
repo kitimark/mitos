@@ -79,6 +79,9 @@ pack_tree() {
   tar -I 'zstd -T0 -3' -cf "$RUNNER_TEMP/lake-tree.tar.zst" \
     --exclude=.lake/cheats --exclude=.lake/mutants .lake core/.lake
   ls -l "$RUNNER_TEMP/lake-tree.tar.zst"
+  if [ -f "$RUNNER_TEMP/selected-lanes.json" ] && jq -e 'index("run-tests-0") != null' "$RUNNER_TEMP/selected-lanes.json" >/dev/null; then
+    .github/scripts/runner-inputs.sh pack
+  fi
 }
 handover_is_complete() { lake build --no-build "${targets[@]}"; }
 selector=gate/MitosGate/Workflow/CiSelect.lean
@@ -94,8 +97,12 @@ case $lane in
   *)
     lanes | grep -qxF -- "$lane" || usage
     out=${RUNNER_TEMP:?}/out
-    step "On a pull request, delete the files this lane does not read" project "$lane"
-    step "The handed-over tree is complete, so this lane compiles none of it" handover_is_complete
+    if [ "$lane" = run-tests-0 ]; then
+      step "Check the runner inputs and absence of a source checkout" .github/scripts/runner-inputs.sh check
+    else
+      step "On a pull request, delete the files this lane does not read" project "$lane"
+      step "The handed-over tree is complete, so this lane compiles none of it" handover_is_complete
+    fi
     case $lane in
       core) core ;;
       eval) eval_lane ;;
@@ -167,8 +174,9 @@ check() {
     "$(job build | grep -nFx '        run: .github/scripts/ci-lane.sh build' | cut -d: -f1)" ] \
     || fail "the build job selects the lanes after it builds"
   body prove | grep -q SELECTED && fail "prove sets its own selection, so the lanes that build selected are not the ones it verifies"
-  [ "$(job lane | grep -cE '^(      - |        )run: ')" = 1 ] && job lane | grep -qFx '        run: .github/scripts/ci-lane.sh "$LANE"' \
-    || fail "the lane job does not run exactly ci-lane.sh \"\$LANE\""
+  [ "$(job lane | grep -cE '^(      - |        )run: ')" = 2 ] && job lane | grep -qFx '        run: tar -xf "$RUNNER_TEMP/runner-inputs.tar"' \
+    && job lane | grep -qFx '        run: .github/scripts/ci-lane.sh "$LANE"' \
+    || fail "the lane job must unpack runner inputs and call ci-lane.sh \"\$LANE\""
 
   [ "$(job lane | grep -c 'uses: actions/upload-artifact@')" = 1 ] \
     || fail "each lane must upload evidence through the single matrix upload"
@@ -204,6 +212,39 @@ check "$here"
 printf 'ok   the lanes, the inventory, the glue and the step shape hold\n'
 
 scratch=$(mktemp -d); trap 'rm -rf "$scratch"' EXIT
+(
+  cd "$here"
+  GITHUB_SHA=$(git rev-parse HEAD)
+  export GITHUB_SHA RUNNER_TEMP="$scratch"
+  .github/scripts/runner-inputs.sh pack
+  mkdir "$scratch/work"
+  cd "$scratch/work"
+  tar xf "$scratch/runner-inputs.tar"
+  mkdir -p .lake/build/bin core/.lake/packages
+  cp /bin/true .lake/build/bin/mitos-gate
+  inputs=.github/scripts/runner-inputs.sh
+  "$inputs" check
+  bash run/RunTest/mkfixtures.sh "$scratch/fixtures" >/dev/null
+  grep -q 'module example.com/web' "$scratch/fixtures/web/go.mod"
+  reject() {
+    if "$inputs" check 2>/dev/null; then fail "runner accepted $1"; fi
+  }
+  GITHUB_SHA=wrong reject 'another commit'
+  mv run/RunTest/mkfixtures.sh "$scratch/fixture"
+  reject 'a missing fixture script'
+  ln -s "$scratch/fixture" run/RunTest/mkfixtures.sh
+  reject 'a symlink in place of the fixture script'
+  mv -Tf "$scratch/fixture" run/RunTest/mkfixtures.sh
+  mkdir docs
+  touch docs/process.md
+  reject 'an omitted input'
+  mv docs/process.md "$scratch/extra"
+  "$inputs" check
+  git init -q "$scratch"
+  reject 'history in a parent directory'
+  git init -q
+  reject 'a checkout'
+)
 mutate() {  # name file old new
   local copy=$scratch/$1
   mkdir -p "$copy" && cp -r "$here/.github" "$copy/"
@@ -226,8 +267,9 @@ mutate lake-cache-on "$sh" 'cd "$(dirname "$0")/../.."' $'export LAKE_NO_CACHE=0
 mutate env-i-in-scorecard "$sh" $'  lake --dir eval/score build\n' $'  env -i HOME="$HOME" PATH="$PATH" lake --dir eval/score build\n'
 mutate sudo-lake-in-scorecard "$sh" $'  lake --dir eval/score build\n' $'  sudo lake --dir eval/score build\n'
 mutate empty-env-in-mutants "$sh" 'sys.argv[1]])' 'sys.argv[1]], env={})'
-mutate handover-after-lane "$sh" $'    step "The handed-over tree is complete, so this lane compiles none of it" handover_is_complete\n    case $lane in\n' \
-  $'    case $lane in\n'
+mutate handover-after-lane "$sh" $'    step "The handed-over tree is complete, so this lane compiles none of it" handover_is_complete\n    fi\n    case $lane in\n' \
+  $'    fi\n    case $lane in\n'
+mutate skip-runner-check "$sh" '.github/scripts/runner-inputs.sh check' 'true'
 mutate handover-fewer-targets "$sh" 'lake build --no-build "${targets[@]}";' 'lake build --no-build;'
 mutate impl-in-build "$sh" '  step "The gate binary does not need the toolchain at runtime" standalone_gate' \
   $'  step "Build core\'s implementation and proofs" bash -c \'cd core && lake build\'\n  step "The gate binary does not need the toolchain at runtime" standalone_gate'
@@ -281,7 +323,7 @@ mutate select-dispatch-noop "$sh" '  select) select_lanes ;;' '  select) : ;;'
 mutate project-dropped-from-build "$sh" $'  step "On a pull request, delete the files no lane reads, so the tree every lane takes cannot depend on them" project build\n' ''
 mutate project-dropped-from-lanes "$sh" $'    step "On a pull request, delete the files this lane does not read" project "$lane"\n' ''
 mutate project-of-another-job "$sh" 'project "$lane"' 'project eval'
-mutate project-after-handover "$sh" $'    step "On a pull request, delete the files this lane does not read" project "$lane"\n    step "The handed-over tree is complete, so this lane compiles none of it" handover_is_complete\n' \
+mutate project-after-handover "$sh" $'    step "On a pull request, delete the files this lane does not read" project "$lane"\n      step "The handed-over tree is complete, so this lane compiles none of it" handover_is_complete\n' \
   $'    step "The handed-over tree is complete, so this lane compiles none of it" handover_is_complete\n    step "On a pull request, delete the files this lane does not read" project "$lane"\n'
 mutate project-after-build "$sh" $'  step "On a pull request, delete the files no lane reads, so the tree every lane takes cannot depend on them" project build\n  step "Build the gate, its test driver and fixtures" lake build "${targets[@]}"\n' \
   $'  step "Build the gate, its test driver and fixtures" lake build "${targets[@]}"\n  step "On a pull request, delete the files no lane reads, so the tree every lane takes cannot depend on them" project build\n'
