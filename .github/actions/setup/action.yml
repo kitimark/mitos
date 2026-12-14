@@ -1,7 +1,7 @@
 name: setup
 description: >-
   Give a Lake job the Lean toolchain, bubblewrap and a Lean build tree. tree "cache" restores
-  main's newest tree (ci's build job, main-cache, nightly, record). tree "artifact" unpacks the
+  main's newest tree (ci's build job, main-cache, nightly). tree "artifact" unpacks the
   tree this run's build job packed (ci's lanes). tree "none" gives no tree. This action never
   saves a tree: only main-cache.yml does, on main.
 

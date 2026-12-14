@@ -50,21 +50,6 @@ BANNED_TOKENS = (
     "Bugbot",
 )
 
-DIALECT_STAMP_EXTRAS = {
-    "pre-pr-review": {
-        "agents": (
-            ".agents/agents/drift-reviewer.md",
-            ".agents/agents/pin-reviewer.md",
-            ".agents/agents/scope-reviewer.md",
-        ),
-        "claude": (
-            ".claude/agents/drift-reviewer.md",
-            ".claude/agents/pin-reviewer.md",
-            ".claude/agents/scope-reviewer.md",
-        ),
-    },
-}
-
 KITIMARK_PHRASES = (
     "docs/process.md",
     "Spec paths",
@@ -581,16 +566,7 @@ def dialect_payload(root: Path, name: str, side: str) -> tuple[tuple[tuple[str, 
     files, faults = _walk(directory)
     if directory.is_symlink():
         return None, faults
-    payload = [(entry.rel, entry.data) for entry in files]
-    for rel in DIALECT_STAMP_EXTRAS.get(name, {}).get(side, ()):
-        path = root / rel
-        if path.is_symlink() or not path.is_file():
-            faults.append(
-                Fault(FaultKind.StampMismatch, rel, "dialect stamp file is missing")
-            )
-            continue
-        payload.append((rel, path.read_bytes()))
-    return tuple(payload), faults
+    return tuple((entry.rel, entry.data) for entry in files), faults
 
 
 def neutral_skill_names(root: Path) -> tuple[list[str], list[Fault]]:
@@ -892,21 +868,6 @@ def _agents_shape(root: Path, roster: Roster, vendored: set[str]) -> list[Fault]
     return faults
 
 
-def _extra_payload(root: Path, name: str, side: str) -> tuple[tuple[tuple[str, bytes], ...] | None, list[Fault]]:
-    rels = DIALECT_STAMP_EXTRAS.get(name, {}).get(side, ())
-    if not rels:
-        return None, []
-    payload: list[tuple[str, bytes]] = []
-    faults: list[Fault] = []
-    for rel in rels:
-        path = root / rel
-        if path.is_symlink() or not path.is_file():
-            faults.append(Fault(FaultKind.StampMismatch, rel, "dialect stamp file is missing"))
-            continue
-        payload.append((rel, path.read_bytes()))
-    return tuple(payload), faults
-
-
 def _row_tree(root: Path, row: RosterRow, excluded: set[str]) -> list[Fault]:
     faults: list[Fault] = []
     if row.klass is Class.exclude:
@@ -920,9 +881,7 @@ def _row_tree(root: Path, row: RosterRow, excluded: set[str]) -> list[Fault]:
             faults.extend(_retag(cursor_faults, root))
         faults.extend(_mirror_source(root, row, cursor_payload, claude_payload))
     elif row.klass is Class.rewrite:
-        agents_payload, agents_faults = _extra_payload(root, row.name, "agents")
-        faults.extend(_retag(agents_faults, root))
-        faults.extend(_stamp(row, agents_payload, claude_payload))
+        faults.extend(_stamp(row, claude_payload))
     neutral = root / ".agents" / "skills" / row.name
     if row.klass is Class.mirror and row.source is not Source.agents:
         faults.extend(_mirror_dest(root, row, neutral))
@@ -1001,32 +960,16 @@ def _body_map(payload: tuple[tuple[str, bytes], ...] | None) -> dict[str, bytes]
     return {rel: data for rel, data in payload if not rel.startswith(".cursor/") and not rel.startswith(".claude/")}
 
 
-def _stamp(
-    row: RosterRow,
-    agents_payload: tuple[tuple[str, bytes], ...] | None,
-    claude_payload: tuple[tuple[str, bytes], ...] | None,
-) -> list[Fault]:
+def _stamp(row: RosterRow, claude_payload: tuple[tuple[str, bytes], ...] | None) -> list[Fault]:
     faults: list[Fault] = []
-    if agents_payload is None:
-        if row.cursor_sha256 is not None:
-            faults.append(
-                Fault(
-                    FaultKind.StampMismatch,
-                    f".agents/skills/{row.name}",
-                    "cursor stamp is set but the skill has no agents extra",
-                )
+    if row.cursor_sha256 is not None:
+        faults.append(
+            Fault(
+                FaultKind.StampMismatch,
+                f".agents/skills/{row.name}",
+                "cursor stamp is set but no rewrite stamps agents files",
             )
-    else:
-        digest = tree_sha256(agents_payload)
-        if digest != row.cursor_sha256:
-            names = ", ".join(rel for rel, _data in agents_payload)
-            faults.append(
-                Fault(
-                    FaultKind.StampMismatch,
-                    f".agents/skills/{row.name}",
-                    f"agents stamp does not match {names}",
-                )
-            )
+        )
     if claude_payload is None:
         if row.claude_sha256 is not None:
             faults.append(
@@ -1611,12 +1554,10 @@ def stamp_roster(root: Path, roster: Roster) -> Roster:
         if row.klass is not Class.rewrite:
             stamped.append(row)
             continue
-        agents_payload, agents_faults = _extra_payload(root, row.name, "agents")
         claude_payload, claude_faults = dialect_payload(root, row.name, "claude")
-        if agents_faults or claude_faults:
-            missing = agents_faults or claude_faults
-            raise SystemExit(f"StampMismatch: {missing[0].path}: {missing[0].detail}")
-        cursor_hash = tree_sha256(agents_payload) if agents_payload else None
+        if claude_faults:
+            raise SystemExit(f"StampMismatch: {claude_faults[0].path}: {claude_faults[0].detail}")
+        cursor_hash = None
         claude_hash = tree_sha256(claude_payload) if claude_payload is not None else None
         stamped.append(
             RosterRow(

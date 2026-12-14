@@ -256,8 +256,7 @@ def ciIf : String :=
 
 def buildEnv : String := "    env:\n      LAKE_NO_CACHE: '1'\n    outputs:\n"
 def laneEnv : String :=
-  "    env:\n      LAKE_NO_CACHE: '1'\n      LANE: ${{ matrix.lane }}\n" ++
-  "      EVENT_NAME: ${{ github.event_name }}\n      BASE_REF: ${{ github.base_ref }}\n"
+  "    env:\n      LAKE_NO_CACHE: '1'\n      LANE: ${{ matrix.lane }}\n"
 
 /-- The name, the key and the value of each change to an environment or a step's control. -/
 def envChanges (indent : String) : List (String × String × String) :=

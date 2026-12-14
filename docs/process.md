@@ -7,8 +7,8 @@ agents alike. One rule sits under everything else:
 
 Agents write code and proofs; people approve what those proofs mean. Most rules here are enforced
 by a check: section 3 names the command that runs each one, so run the command rather than reread
-the rule. Which agent does what, on which model, and what stays with the owner (spec approval,
-trust infrastructure, plans) are in `.claude/skills/kitimark-mode/SKILL.md`
+the rule. How agents work and what stays with the owner (spec paths, trust infrastructure,
+agent rules and plans) are in `.claude/skills/kitimark-mode/SKILL.md`
 (`.agents/skills/kitimark-mode/SKILL.md` on other hosts), which `CLAUDE.md` loads in every session.
 
 This file holds rules only. It does not list suites, probes, fixtures, files or failure output.
@@ -171,7 +171,7 @@ cache is never merge evidence. Confirm cache-sensitive results (trust, cheats, s
 | `gate/*-test.sh` | the shell suite of one gate area, for code that is not Lean (Git, workflows, an oracle, a script) and, until its move PR lands, a suite of Lean code that needs Git or Lake packages; a new test of Lean code goes in `lake test` even then (`plan/phase-3.md`, Tests). The gate-tests lanes run every `gate/*-test.sh` suite, sharded by `.github/scripts/gate-tests.py` | a change to the area the suite names |
 | `python3 .agents/scripts/agents-skills.py check` | the neutral tree under `.agents/` matches its roster, and the root `AGENTS.md` stays a short pointer | any change under `.claude/skills/`, `.claude/agents/` or `.agents/`, or to `AGENTS.md` |
 | `.claude/scripts/*.test.sh`, `.claude/hooks/*.test.sh` | the script or hook of the same name; one that `.github/scripts/ci-lane.sh` does not run is local only | a change to the script tested |
-| `.claude/scripts/pre-pr-check.sh [--task <file>] [--body-file <file>]` | advisory, on the committed head before the PR opens; local only | every PR |
+| `.claude/scripts/pre-pr-check.sh [--task <file>] [--body-file <file>]` | advisory, on the committed head before the PR opens; local only | optional, before a PR opens |
 
 The table is not the full list of what CI runs: `.github/scripts/ci-lane.sh`, the one script
 `.github/workflows/ci.yml` runs, holds every command, including the script tests under

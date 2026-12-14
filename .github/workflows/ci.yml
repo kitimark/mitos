@@ -197,8 +197,6 @@ jobs:
     env:
       LAKE_NO_CACHE: '1'
       LANE: ${{ matrix.lane }}
-      EVENT_NAME: ${{ github.event_name }}
-      BASE_REF: ${{ github.base_ref }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         if: matrix.lane != 'run-tests-0'

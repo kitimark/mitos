@@ -145,9 +145,8 @@ def isScript (f : String) : Bool := scriptExts.any (hasSuffix · f)
 def fixtureDirs : List String := ["watch-fixtures", "workflow-fixtures"]
 
 /-- The table. A folder row needs a file below the folder; the last row makes every path that no
-other row names shared. The first two rows keep shared the agent scripts that lanes run: core's
-land-retirement.test.sh and gate-tests' test_land_view.py run land.sh, which runs land-queue.py,
-and land-retirement.test.sh checks that a retired file under lib/ stays absent. -/
+other row names shared. The first two rows keep shared the retired Land files that core's
+land-retirement.test.sh checks stay absent: land.sh, land-queue.py and a file under lib/. -/
 def narrow : List String → Area
   | ".claude" :: "scripts" :: "lib" :: _ :: _ => .shared
   | [".claude", "scripts", "land.sh"] | [".claude", "scripts", "land-queue.py"] => .shared
@@ -339,7 +338,7 @@ theorem cheats_shared (hs : segments path = "eval" :: "cheats" :: rest) :
   rw [hs]
   cases rest <;> simp [narrow, evalWorkDirs]
 
-/-- The agent scripts that lanes run are shared. -/
+/-- The retired Land scripts that core's guard reads are shared. -/
 theorem land_shared (hs : segments path = [".claude", "scripts", n])
     (h : n = "land.sh" ∨ n = "land-queue.py") : areaOf path = .shared := by
   apply shared_of_narrow
