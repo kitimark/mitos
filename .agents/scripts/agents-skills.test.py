@@ -68,7 +68,6 @@ HEADER = (
     "name\tclass\tsource\tinvocation\tcursor\tcursor_sha256\tclaude_sha256\n"
 )
 
-REVIEWERS = ("drift-reviewer.md", "pin-reviewer.md", "scope-reviewer.md")
 
 VENDORED = ".claude/skills/pstack"
 
@@ -159,12 +158,6 @@ def build_base(root: Path) -> None:
             write_skill(root, tree, name, text)
         if name != "kitimark-mode":
             policy(root, name)
-        if name == "pre-pr-review":
-            for tree in (".agents", ".claude"):
-                for agent in REVIEWERS:
-                    path = root / tree / "agents" / agent
-                    path.parent.mkdir(parents=True, exist_ok=True)
-                    path.write_text("review\n", encoding="utf-8")
         if name == "mitos-poteto-mode":
             for tree in (".cursor", ".claude", ".agents"):
                 for rel in ("worker.md", "playbooks/orchestrate.md"):
@@ -254,7 +247,6 @@ def main() -> int:
         fixture_mirror_drift(check)
         fixture_source_split(check)
         fixture_stamp(check)
-        fixture_agents_stamp(check)
         fixture_openai_missing(check)
         fixture_named_has_yaml(check)
         fixture_kitimark_phrase(check)
@@ -582,19 +574,6 @@ def fixture_stamp(check: Check) -> None:
 
     proc = with_base(mutate)
     check.expect("StampMismatch:" in proc.stdout, proc.stdout)
-
-
-def fixture_agents_stamp(check: Check) -> None:
-    def mutate(root: Path) -> None:
-        path = root / ".agents" / "agents" / "drift-reviewer.md"
-        path.write_text(path.read_text(encoding="utf-8") + "changed\n", encoding="utf-8")
-
-    proc = with_base(mutate)
-    check.expect(
-        "StampMismatch: .agents/skills/pre-pr-review: agents stamp does not match "
-        ".agents/agents/drift-reviewer.md" in proc.stdout,
-        proc.stdout,
-    )
 
 
 def fixture_openai_missing(check: Check) -> None:

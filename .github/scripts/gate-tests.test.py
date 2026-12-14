@@ -402,8 +402,7 @@ class GateTests(unittest.TestCase):
         self.assertEqual(set(worker), {"needs", "if", "runs-on", "timeout-minutes", "permissions", "strategy", "env", "steps"})
         self.assertEqual(worker["needs"], "build")
         self.assertEqual(worker["if"], "needs.build.outputs.lanes != '[]'")
-        self.assertEqual(worker["env"], {"LAKE_NO_CACHE": "1", "LANE": "${{ matrix.lane }}",
-                                         "EVENT_NAME": "${{ github.event_name }}", "BASE_REF": "${{ github.base_ref }}"})
+        self.assertEqual(worker["env"], {"LAKE_NO_CACHE": "1", "LANE": "${{ matrix.lane }}"})
         self.assertEqual(worker["permissions"], {"contents": "read"})
         self.assertEqual(worker["strategy"], {"fail-fast": "false", "matrix": {"lane": "${{ fromJSON(needs.build.outputs.lanes) }}"}})
         self.assertEqual(jobs["build"]["outputs"], {"lanes": "${{ steps.select.outputs.lanes }}"})

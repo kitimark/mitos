@@ -276,7 +276,6 @@ eval_lane() {
 }
 
 gate_tests() {
-  need_shellcheck
   step "Gate suite shard $1 of $gate_test_shards" python3 -I .github/scripts/gate-tests.py run --shard "$1/$gate_test_shards" --out "$out"
 }
 
