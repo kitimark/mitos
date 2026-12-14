@@ -34,15 +34,18 @@ acceptance cases in the issue. In one linked PR give a runnable command, its obs
 and a failure case. Read revisions and elapsed time from the CI run's head SHA and job start
 and finish times. No separate design PR, task file, manual run log or routine status post is
 needed. This supersedes older plan and issue boilerplate about routine artifacts. Keep
-existing task files as references. Use delegation, specialist review or a comment
-pass when risk warrants it.
+existing task files as historical references. Their old label and review instructions no
+longer apply. Review the committed diff and draft PR against the issue and run the relevant
+local checks. Choose help for a concrete risk. No roster, model choice,
+comment pass, watcher or coordinator handoff is required for ordinary work.
 
 Fix failing checks and blocking findings on the same PR. For example, if a CLI regression
 still fails on the third push, the implementer reproduces it and continues. A helper returns
 the failing command and output to that same implementer. Outside agents follow the same rule
-on their own branches. If scope grows, name the blocker and separate unrelated work. File a
-follow-up only for a concrete outstanding risk. Ask the owner for reserved decisions. No round
-count waives a check or forces a handoff.
+on their own branches (#514). If scope grows, name the blocker and separate unrelated work. File a
+follow-up only for a concrete outstanding risk. Ask the owner for reserved decisions.
+A third iteration needs no new assignment or paperwork. No round count waives a check or
+forces a handoff.
 
 ### Trusted changes
 
@@ -78,8 +81,9 @@ behind `main`; the replayed head must pass required CI before merging. For ordin
 effort, or claim of which model wrote the code is required. Agents hand off PRs touching the paths
 the owner keeps (`.claude/skills/kitimark-mode/SKILL.md`, What stays with the user). `main` is protected: changes arrive by pull request with `gate` green, and
 `.github/CODEOWNERS` shows the owner each PR on a trusted path. Required CI and normal GitHub
-merge permissions are sufficient; the former `spec-approved` label is not consulted. The old
-label wording in the generated statement lock header is historical, not a merge requirement.
+merge permissions are sufficient. The required `gate` checks that `prove` succeeded in the
+same run. Label changes do not start CI. The approval label in the generated statement lock
+header is historical (#1131).
 
 ### Rules for the inner loops (L0, L1)
 
@@ -112,17 +116,14 @@ theorem that states its behaviour, proved against a library's model where one fi
 uniqueness, CSLib `LTS` and simulation for traces and refinement, `Std.Do` (`mvcgen`) for monadic
 code, Plausible for a property not yet proved, Aesop for routine closure. The IO driver around it
 stays thin: argv, files, processes and exit codes, covered by tests. A new or changed decision
-function with no stated property, and no line saying it is glue, blocks its PR. No check asks which
-library a file uses (#1050 tracks a report-only one, parked until a verified-core row has
-shipped), so the PR owner applies the reuse and coverage lens before its PR opens: for each new
-`theorem` or `lemma` under `core/Mitos/Proofs/` and `core/Mitos/Core/`, it runs `exact?`, `apply?`
-and `rw?` on the statement and on each `have`, and the PR body records the library lemma used, or
-one line on why none fits. For each new or changed decision function it also records the theorem
-or property test that pins it and the library model used, or one line on why the function is glue. A finding blocks only when a one-line `exact?` closes a goal that the
-PR proves by hand in more than a few lines (#1048). A library's tactics run while a file
-elaborates, and the kernel, axiom and comparator checks apply to the proofs they produce as to any
-other. The core permits only the axioms in `core/comparator.json`, so a lemma that needs
-`native_decide` fails there.
+function without a theorem or property test blocks its PR unless identified as IO glue.
+Keep the decision and its coverage clear. Prefer existing lemmas from Lean,
+Mathlib, CSLib and Batteries. Search where useful and flag obvious reinventions in review.
+Explain a non-obvious proof or tradeoff when it helps the reader. No search diary is required.
+
+A library's tactics run while a file elaborates. The kernel, axiom and comparator checks
+apply to the proofs they produce as to any other. The core permits only the axioms in
+`core/comparator.json`, so a lemma that needs `native_decide` fails there.
 
 - **A new pin is a manifest change that the owner merges.** A PR that adds a `[[require]]` to
   `core/lakefile.toml`, or moves `lean-toolchain`, `core/lakefile.toml` or a `lake-manifest.json`,
@@ -329,9 +330,9 @@ scored against its `labels.tsv`. The nightly records every fixture's numbers and
 
 ### Owner catch-up on GitHub
 
-Only decisions reserved to the owner need a catch-up. Such work is assigned to them
-(`is:open assignee:kitimark`) with a `## Catch-up:` comment, and the milestones hold what comes
-next. Only the orchestrator writes the milestone descriptions and assigns the owner. The rules are in
+Keep the current blocker and next action on the issue or PR. Milestones hold goals and
+exit criteria. Give summaries on request. Only the coordinator assigns the owner or edits
+milestone descriptions. Request an owner decision once it is actionable, following
 `.claude/skills/kitimark-mode/references/root.md`, Catching the user up.
 
 ### Tripwires: stop and fix first

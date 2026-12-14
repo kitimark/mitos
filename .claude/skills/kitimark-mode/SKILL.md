@@ -53,12 +53,12 @@ Use Fable only by explicit owner request. Independent review of models remains r
   no `sorry`, the standard axioms, the comparator, the lint and the sandbox, the imports table,
   the locks and the cheat corpus (`docs/process.md`, What runs where). Who
   merges is in What stays with the user.
-- The root may spawn a verifier (see Roles) when it judges a second look useful, such as on a
-  subtle proof or a security fix. Nothing waits on it. The verifier reads the diff and the CI
-  evidence at the head and reports each finding to the root, marked blocking or minor (see
-  Rounds). It does not rerun the whole cheat corpus: it reads the `cheat-logs` artifact of the
-  latest `ci` run at the head whose cheat shards ran, and runs only the cases the change adds or
-  edits (`lake exe mitos-gate cheats <case>...`). Return blocking findings to the implementer.
+- The implementer or coordinator may ask a verifier for a second look, such as on a
+  subtle proof or a security fix. The verifier reads the diff and CI evidence at the head
+  and reports findings to the implementer as blocking or minor (see Rounds). Instead of rerunning
+  the whole cheat corpus, read the `cheat-logs` artifact of the latest `ci` run at the head
+  whose cheat shards ran. Run only the cases the change adds or edits
+  (`lake exe mitos-gate cheats <case>...`). Return blocking findings to the implementer.
 - The owner merges the PRs that What stays with the user keeps for them, on GitHub, by hand or
   with a plain `/land` comment. Never enable auto-merge, and never post a merge command. Follow
   `docs/process.md` for the merge method and checked head. Otherwise the root stops at merge-ready.
@@ -126,8 +126,8 @@ owner instead of merging it themselves. This is a rule for agents, not an extra 
   Issue column of a `plan/phase-N.md`, such as `[#31](https://github.com/kitimark/mitos/issues/31)`.
   Status updates to a task's own row were the exception in the same way before that column
   replaced Status. Any other text in a cell, or any other column, is outside the exception. The
-  PRs the user merges stop at green, assigned to the user, with a catch-up. Agents
-  merge the exception PRs. This is the one list of paths the user keeps. Other files point here.
+  PRs the user merges stop at green, with one actionable owner handoff (see `references/root.md`).
+  Agents merge the exception PRs. This is the one list of paths the user keeps. Other files point here.
 - `.github/CODEOWNERS` is wider on purpose. It also names all of `core/` and
   `examples/acme/Models/`, so GitHub shows the user those PRs. Agents hand over changes to
   the spec paths above and may merge the rest after required CI passes. `plan/` has no trusted code, so CODEOWNERS leaves it

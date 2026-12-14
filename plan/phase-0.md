@@ -44,4 +44,4 @@ Honest toy plugin with `--paranoid`: accepted in about 32 s (5 independent kerne
 - Gate 6 (model adequacy: examples, vacuity, mutation, counterexample search).
 - Statement mutation testing for the core's own theorems.
 - Scorer, PR scorecard comment, nightly job, next-toolchain canary.
-- Turn on branch protection with code-owner review and create the `spec-approved` label.
+- Historical setup included the `spec-approved` label. #1131 retired the label check.
