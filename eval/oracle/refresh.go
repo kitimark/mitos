@@ -39,17 +39,13 @@ const usage = `usage: eval/oracle/refresh.sh [--check] <corpus dir>...
   --check finds a corpus that differs, 2 for anything else (a refusal wins over a difference).`
 
 func main() {
-	args := os.Args[1:]
-	check := len(args) > 0 && args[0] == "--check"
-	if check {
-		args = args[1:]
-	}
-	if len(args) == 0 || strings.HasPrefix(args[0], "-") {
+	check, dirs, ok := parseArgs(os.Args[1:])
+	if !ok {
 		fmt.Fprintln(os.Stderr, usage)
 		os.Exit(2)
 	}
 	failed, differs := false, false
-	for _, dir := range args {
+	for _, dir := range dirs {
 		out, d, err := refresh(dir, check)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
@@ -67,6 +63,44 @@ func main() {
 	}
 }
 
+// parseArgs reads an optional leading --check and then at least one corpus directory. Any
+// directory argument that starts with "-" is refused, so a flag in a later position is never
+// taken as a corpus or ignored after the earlier corpora were written.
+func parseArgs(args []string) (check bool, dirs []string, ok bool) {
+	check = len(args) > 0 && args[0] == "--check"
+	if check {
+		args = args[1:]
+	}
+	if len(args) == 0 {
+		return false, nil, false
+	}
+	for _, a := range args {
+		if strings.HasPrefix(a, "-") {
+			return false, nil, false
+		}
+	}
+	return check, args, true
+}
+
+// notLinked refuses a path that exists and is a symbolic link or another kind than want, so a
+// corpus is never read or written through a link to a file outside it.
+func notLinked(path, name string, dir bool) error {
+	fi, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if dir && !fi.IsDir() {
+		return fmt.Errorf("%s is not a directory", name)
+	}
+	if !dir && !fi.Mode().IsRegular() {
+		return fmt.Errorf("%s is not a regular file", name)
+	}
+	return nil
+}
+
 func refresh(dir string, check bool) (out string, differs bool, err error) {
 	model, err := modelOf(dir)
 	if err != nil {
@@ -78,6 +112,14 @@ func refresh(dir string, check bool) (out string, differs bool, err error) {
 	o, ok := oracles[model]
 	if !ok {
 		return "", false, fmt.Errorf("%s: no oracle for model %s, and it is not listed as not refreshed", dir, model)
+	}
+	if err := errors.Join(
+		notLinked(dir, "the corpus directory", true),
+		notLinked(filepath.Join(dir, "cases"), "cases", true),
+		notLinked(filepath.Join(dir, "pins.tsv"), "pins.tsv", false),
+		notLinked(filepath.Join(dir, "expected.tsv"), "expected.tsv", false),
+	); err != nil {
+		return "", false, fmt.Errorf("%s: %w", model, err)
 	}
 	tool, err := o.tool()
 	if err != nil {
