@@ -1,6 +1,7 @@
 module
 
 public import MitosGateTest.Suite
+meta import MitosGateTest.Suite
 public import MitosGateTest.Workspace
 
 @[expose] public section
@@ -190,6 +191,6 @@ def run (_ : Context) : CheckM Unit := do
   expectEq "judgment real-build: the excerpt is the whole short log"
     (printed lines "real-build") realBuild
 
-def suite : Suite := { module := this_module%, run }
+@[mitos_suite] def suite : Suite := { module := this_module%, run }
 
 end MitosGateTest.Suite.Judgment

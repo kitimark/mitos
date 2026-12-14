@@ -1,6 +1,7 @@
 module
 
 public import MitosGateTest.Suite
+meta import MitosGateTest.Suite
 public import MitosGateTest.Workspace
 
 @[expose] public section
@@ -306,6 +307,6 @@ def run (ctx : Context) : CheckM Unit := do
 
   check root root "the repository reports no import violation" 0 zero
 
-def suite : Suite := { module := this_module%, run }
+@[mitos_suite] def suite : Suite := { module := this_module%, run }
 
 end MitosGateTest.Suite.Imports

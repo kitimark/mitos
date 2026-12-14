@@ -4,6 +4,7 @@ public import Lean.Data.Json
 public import MitosGate.Sandbox
 public import MitosGate.Worker
 public import MitosGateTest.Suite
+meta import MitosGateTest.Suite
 public import MitosGateTest.Suite.SandboxProbes
 public import MitosGateTest.Workspace
 
@@ -359,6 +360,6 @@ def run (ctx : Context) : CheckM Unit := do
     oneByte ctx
     selecting ctx
 
-def suite : Suite := { module := this_module%, run }
+@[mitos_suite] def suite : Suite := { module := this_module%, run }
 
 end MitosGateTest.Suite.Extract

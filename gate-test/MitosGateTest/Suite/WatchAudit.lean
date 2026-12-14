@@ -1,6 +1,7 @@
 module
 
 public import MitosGateTest.Suite
+meta import MitosGateTest.Suite
 public import MitosGateTest.Workspace
 
 @[expose] public section
@@ -214,6 +215,6 @@ def run (ctx : Context) : CheckM Unit := do
       let out ← elaborate root file
       expect p.name (failsWithOne out p.parts p.stop) s!"exit {out.exitCode}: {out.stdout}{out.stderr}"
 
-def suite : Suite := { module := this_module%, run }
+@[mitos_suite] def suite : Suite := { module := this_module%, run }
 
 end MitosGateTest.Suite.WatchAudit

@@ -1,6 +1,7 @@
 module
 
 public import MitosGateTest.Suite
+meta import MitosGateTest.Suite
 public import MitosGateTest.Workspace
 
 @[expose] public section
@@ -140,6 +141,6 @@ def runChecks (root : FilePath) (tmp : FilePath) : CheckM Unit := do
 def run (ctx : Context) : CheckM Unit :=
   IO.FS.withTempDir fun tmp => runChecks ctx.root tmp
 
-def suite : Suite := { module := this_module%, run }
+@[mitos_suite] def suite : Suite := { module := this_module%, run }
 
 end MitosGateTest.Suite.WorkflowSelect

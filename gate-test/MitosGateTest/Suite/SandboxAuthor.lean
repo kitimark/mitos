@@ -2,6 +2,7 @@ module
 
 public import MitosGate.SandboxCli
 public import MitosGateTest.Suite
+meta import MitosGateTest.Suite
 public import MitosGateTest.Suite.SandboxProbes
 public import MitosGateTest.Workspace
 meta import MitosGate.Util
@@ -402,6 +403,6 @@ def run (ctx : Context) : CheckM Unit := do
     fx.toolCases
     endToEnd root base
 
-def suite : Suite := { module := this_module%, run }
+@[mitos_suite] def suite : Suite := { module := this_module%, run }
 
 end MitosGateTest.Suite.SandboxAuthor

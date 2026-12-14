@@ -2,6 +2,7 @@ module
 
 public import MitosGate.Sandbox
 public import MitosGateTest.Suite
+meta import MitosGateTest.Suite
 public import MitosGateTest.Workspace
 
 @[expose] public section
@@ -230,6 +231,6 @@ def run (_ : Context) : CheckM Unit := IO.FS.withTempDir fun temp => do
   | .ok _ => expect "reused scratch" true
   | .error e => expect "reused scratch" false e.toString
 
-def suite : Suite := { module := this_module%, run }
+@[mitos_suite] def suite : Suite := { module := this_module%, run }
 
 end MitosGateTest.Suite.SandboxArgv

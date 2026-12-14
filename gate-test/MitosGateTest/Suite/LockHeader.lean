@@ -1,6 +1,7 @@
 module
 
 public import MitosGateTest.Suite
+meta import MitosGateTest.Suite
 public import MitosGateTest.Workspace
 
 @[expose] public section
@@ -102,6 +103,6 @@ def run (ctx : Context) : CheckM Unit := do
     checkOnly root "lock --check --check-header does not write" (tmp / "swap")
       #["lock", "--check", "--check-header"]
 
-def suite : Suite := { module := this_module%, run }
+@[mitos_suite] def suite : Suite := { module := this_module%, run }
 
 end MitosGateTest.Suite.LockHeader

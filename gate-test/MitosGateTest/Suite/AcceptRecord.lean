@@ -2,6 +2,7 @@ module
 
 public import MitosGate.Accept
 public import MitosGateTest.Suite
+meta import MitosGateTest.Suite
 
 @[expose] public section
 
@@ -78,6 +79,6 @@ def run (_ : Context) : CheckM Unit := do
   expect "record temp: a path this run did not create stays, and one it created is removed when the rename fails"
     rw.isEmpty ("; ".intercalate rw)
 
-def suite : Suite := { module := this_module%, run }
+@[mitos_suite] def suite : Suite := { module := this_module%, run }
 
 end MitosGateTest.Suite.AcceptRecord

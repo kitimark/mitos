@@ -3,6 +3,7 @@ module
 public import MitosGate.Accept
 public import MitosGate.CheatsRun
 public import MitosGateTest.Suite
+meta import MitosGateTest.Suite
 public import MitosGateTest.Workspace
 
 @[expose] public section
@@ -125,6 +126,6 @@ def run (ctx : Context) : CheckM Unit := do
     let empty ← if ← lock.pathExists then pure (← IO.FS.readBinFile lock).isEmpty else pure false
     expect "lock-models writes an empty models.lock when Models is absent" empty
 
-def suite : Suite := { module := this_module%, run }
+@[mitos_suite] def suite : Suite := { module := this_module%, run }
 
 end MitosGateTest.Suite.ModelFiles

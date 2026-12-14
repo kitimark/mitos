@@ -37,9 +37,8 @@ Run `git -C <worktree> fetch origin main`. Then read **Rounds** in
    run, not what you mutate. Prose has no guard for you, except a check that reads it, such as
    `.agents/scripts/agents-skills.py`.
 2. For each one, find the test that should hold it: a touched `*.test.sh`, `*-test.sh` or
-   `*.test.py`, a `gate/*-test.sh` suite, or a Lean suite that
-   `gate-test/MitosGateTest/Registry.lean` lists, and the CI step that runs it. A guard that no
-   test runs is a finding.
+   `*.test.py`, a `gate/*-test.sh` suite, or a Lean suite in `gate-test/MitosGateTest/Suite/`,
+   and the CI step that runs it. A guard that no test runs is a finding.
 3. Write the smallest mutant that turns it off or turns it around: delete the line, flip the
    condition, widen the pattern, drop one entry from a list, move a bound by one. Write one mutant
    for each guard, or two when the guard has two sides.

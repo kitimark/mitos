@@ -1,6 +1,7 @@
 module
 
 public import MitosGateTest.Suite
+meta import MitosGateTest.Suite
 public import MitosGateTest.Workspace
 
 @[expose] public section
@@ -312,6 +313,6 @@ def run (ctx : Context) : CheckM Unit := do
   expect "the repository's core sources and statements.lock are as they were before the suite"
     (before == after)
 
-def suite : Suite := { module := this_module%, run }
+@[mitos_suite] def suite : Suite := { module := this_module%, run }
 
 end MitosGateTest.Suite.LockMeaning

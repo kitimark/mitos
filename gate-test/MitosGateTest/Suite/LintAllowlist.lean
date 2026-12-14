@@ -4,6 +4,7 @@ public import MitosGate.Accept
 public import MitosGate.ImportsCli
 public import MitosGate.Lint
 public import MitosGateTest.Suite
+meta import MitosGateTest.Suite
 
 @[expose] public section
 
@@ -753,6 +754,6 @@ def run (ctx : Context) : CheckM Unit := do
         (priv.contains w && !gate.contains w)
         s!"a private import holds `{w}`: {priv.contains w}; gate 1's state holds it: {gate.contains w}"
 
-def suite : Suite := { module := this_module%, run }
+@[mitos_suite] def suite : Suite := { module := this_module%, run }
 
 end MitosGateTest.Suite.LintAllowlist

@@ -1,6 +1,7 @@
 module
 
 public import MitosGateTest.Suite
+meta import MitosGateTest.Suite
 public import MitosGateTest.Workspace
 
 @[expose] public section
@@ -340,6 +341,6 @@ def run (ctx : Context) : CheckM Unit := do
       (out.exitCode == 2 && out.stdout.isEmpty && Workspace.has out.stderr "lane script IO error" && noPanic out)
       s!"exit {out.exitCode}, stdout {repr (clip out.stdout)}, stderr {repr (clip out.stderr)}"
 
-def suite : Suite := { module := this_module%, run }
+@[mitos_suite] def suite : Suite := { module := this_module%, run }
 
 end MitosGateTest.Suite.WorkflowNoCache

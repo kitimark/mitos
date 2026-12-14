@@ -4,6 +4,7 @@ public import MitosGate.Built
 public import MitosGate.BuiltScan
 public import MitosGate.Sandbox
 public import MitosGateTest.Suite
+meta import MitosGateTest.Suite
 public import MitosGateTest.Workspace
 
 @[expose] public section
@@ -388,6 +389,6 @@ def run (ctx : Context) : CheckM Unit := do
     ((BuiltScan.parse #[priv.name] (BuiltScan.factsToJson priv).compress).toOption == some #[priv])
     "a private name did not round-trip"
 
-def suite : Suite := { module := this_module%, run }
+@[mitos_suite] def suite : Suite := { module := this_module%, run }
 
 end MitosGateTest.Suite.BuiltCheck

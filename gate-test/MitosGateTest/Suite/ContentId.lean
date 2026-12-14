@@ -2,6 +2,7 @@ module
 
 public import MitosGate.Util
 public import MitosGateTest.Suite
+meta import MitosGateTest.Suite
 public import MitosGateTest.Workspace
 
 @[expose] public section
@@ -569,6 +570,6 @@ def run (ctx : Context) : CheckM Unit := do
     configs fx
     made fx
 
-def suite : Suite := { module := this_module%, run }
+@[mitos_suite] def suite : Suite := { module := this_module%, run }
 
 end MitosGateTest.Suite.ContentId

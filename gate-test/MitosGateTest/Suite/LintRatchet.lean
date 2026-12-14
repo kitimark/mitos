@@ -3,6 +3,7 @@ module
 public import MitosGate.Built
 public import MitosGate.Lint
 public import MitosGateTest.Suite
+meta import MitosGateTest.Suite
 
 @[expose] public section
 
@@ -167,6 +168,6 @@ def run (ctx : Context) : CheckM Unit := do
   expect s!"ratchet: dropping guards={includeId} is reported" (dropped.any (· == includeStrGuardError))
     s!"the ratchet without guards={includeId} reports {dropped}"
 
-def suite : Suite := { module := this_module%, run }
+@[mitos_suite] def suite : Suite := { module := this_module%, run }
 
 end MitosGateTest.Suite.LintRatchet

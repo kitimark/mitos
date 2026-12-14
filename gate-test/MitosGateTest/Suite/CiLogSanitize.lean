@@ -3,6 +3,7 @@ module
 public import MitosGate.CheatsRun
 public import MitosGate.Excerpt
 public import MitosGateTest.Suite
+meta import MitosGateTest.Suite
 public import MitosGateTest.Workspace
 
 @[expose] public section
@@ -113,6 +114,6 @@ def run (ctx : Context) : CheckM Unit := do
     let why ← failure ctx.root c
     expect s!"ci-log {c.name}" why.isNone (why.getD "")
 
-def suite : Suite := { module := this_module%, run }
+@[mitos_suite] def suite : Suite := { module := this_module%, run }
 
 end MitosGateTest.Suite.CiLogSanitize

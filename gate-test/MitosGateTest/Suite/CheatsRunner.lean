@@ -2,6 +2,7 @@ module
 
 public import MitosGate.CheatsRun
 public import MitosGateTest.Suite
+meta import MitosGateTest.Suite
 
 @[expose] public section
 
@@ -149,6 +150,6 @@ def run (ctx : Context) : CheckM Unit := do
   expect "cheat runner log: a log on disk keeps the verdict, and one that cannot be written fails its row"
     lw.isEmpty ("; ".intercalate lw)
 
-def suite : Suite := { module := this_module%, run }
+@[mitos_suite] def suite : Suite := { module := this_module%, run }
 
 end MitosGateTest.Suite.CheatsRunner

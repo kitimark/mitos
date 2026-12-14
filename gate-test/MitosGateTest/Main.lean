@@ -1,17 +1,32 @@
 module
 
+public import MitosGate
+public import MitosGate.Parallel
+public import MitosGateTest.Discover
 public import MitosGateTest.Driver
 public import MitosGateTest.Fixtures
-public import MitosGateTest.Registry
 
 /-!
 The `lake test` driver (`testDriver = "«mitos-test»"` in `lakefile.toml`): `MitosGateTest.Driver`
-on the suites of `MitosGateTest.Registry.all`, from the directory `lake test` runs it in, the
-repository root. It also imports `MitosGateTest.Fixtures`, so `lake test` compiles every fixture
-module of the gate.
+on the suites that `MitosGateTest.Discover.find` loads, after `Discover.buildSuites` builds them,
+from the directory `lake test` runs it in, the repository root. It imports the gate (`MitosGate`), so the suites call the gate's compiled code,
+and `MitosGateTest.Fixtures`, so `lake test` compiles every fixture module of the gate. It imports
+`MitosGate.Parallel`, which `mitos-mutants` links and `mitos-gate` does not, so that `Suite.Parallel`
+calls it compiled.
 -/
 
 public def main (args : List String) : IO UInt32 := do
-  MitosGateTest.Driver.run
-    { root := ← IO.currentDir, registry := MitosGateTest.Registry.all,
-      runId := ← IO.getEnv "GITHUB_RUN_ID" } args
+  let root ← IO.currentDir
+  let found ← try
+      match ← MitosGateTest.Discover.buildSuites root with
+      | some e => pure (.error [e])
+      | none => MitosGateTest.Discover.find root
+    catch e => pure (.error [s!"the suites do not load: {e}"])
+  match found with
+  | .error ps =>
+    for p in ps do IO.eprintln (MitosGate.ciLine s!"mitos-test: {p}")
+    IO.eprintln "mitos-test: no suite ran"
+    return 1
+  | .ok l =>
+    MitosGateTest.Driver.run
+      { root, suites := l.suites, program := some l.env, runId := ← IO.getEnv "GITHUB_RUN_ID" } args
