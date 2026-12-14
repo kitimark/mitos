@@ -3,8 +3,8 @@ module
 public import MitosRun
 
 /-!
-How the runner reads blobs (#1161): `parseBatch` on what `git cat-file --batch` prints, and its
-refusals; `readBlobs` against `git cat-file blob` on a fixture repository; and `gatherAll`, which
+How the runner reads blobs (#1161): `parseBatch` on what git's batch reader prints, and its
+refusals; `readBlobs` against `readAt`, one git call for each blob, on a fixture repository; and `gatherAll`, which
 reads each tree's blobs once, by one call of its reader, however many plugins select them.
 `parseBatch_renderBatch` proves the round trip; the checks here are what a theorem cannot state.
 -/
@@ -100,10 +100,10 @@ def ioChecks : IO (List (String × Bool)) := do
   let oids := regular.map (·.oid)
   let batch ← readBlobs dir oids
   let mut one : List ByteArray := []
-  for o in oids do
-    match ← gitBytes dir #["cat-file", "blob", o] with
-    | .ok b => one := one ++ [b]
-    | .error e => throw (IO.userError e)
+  for e in regular do
+    match ← readAt dir commit e.path with
+    | some b => one := one ++ [b]
+    | none => throw (IO.userError s!"readAt {e.path}")
   let missing := "0123456789012345678901234567890123456789"
   let treeOid := (← sh dir "git" #["rev-parse", "HEAD^{tree}"]).trimAscii.toString
   let rMissing ← readBlobs dir [oids.head!, missing]
@@ -136,7 +136,7 @@ def ioChecks : IO (List (String × Bool)) := do
   IO.FS.removeDirAll tmp
   return [
     ("readBlobs: the fixture lists six regular files", regular.length == 6),
-    ("readBlobs: each blob byte for byte what git cat-file blob gives",
+    ("readBlobs: each blob byte for byte what readAt gives, one git call each",
       match batch with
       | .ok bs => sameBytes bs one
       | .error _ => false),

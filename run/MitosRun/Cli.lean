@@ -310,7 +310,7 @@ theorem mem_wanted {sels : List (Std.HashSet String)} {es : List TreeEntry} {e :
 /-- Each plugin's files: each selected regular blob of each tree, its bytes written under
 `s.work` for the worker, and the links, submodules and blobs that are over `maxBlobBytes` or not
 UTF-8, which the model reads, as skips. The blobs of a tree that any plugin selects are read once,
-by one `git cat-file --batch` (`readBlobs`); a missing object aborts the run and names the
+by one batch call of git (`readBlobs`); a missing object aborts the run and names the
 repository. `read` is `readBlobs`; a test passes one that counts its calls. -/
 def gatherAll (s : Setting) (sels : List (String × Std.HashSet String)) (ts : List Tree)
     (read : System.FilePath → List String → IO (Except String (List ByteArray)) := readBlobs) :

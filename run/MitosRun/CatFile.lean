@@ -3,7 +3,7 @@ module
 @[expose] public section
 
 /-!
-`run/MitosRun/CatFile.lean`: what `git cat-file --batch` prints, read back. For each object ID it
+`run/MitosRun/CatFile.lean`: what git's batch reader of objects prints (`readBlobs`), read back. For each object ID it
 reads on its standard input, git prints a record `<oid> blob <size>\n<bytes>\n`, or a line that
 says the object is missing or names another type. `parseBatch` reads the records of the object IDs
 it was asked for, in order, and refuses anything else. `parseBatch_renderBatch` proves it reads
@@ -33,7 +33,7 @@ def headPrefix (oid : String) : ByteArray := (oid ++ " blob ").toUTF8
 def renderRecord (oid : String) (body : ByteArray) : ByteArray :=
   headPrefix oid ++ decBytes body.size ++ [lf].toByteArray ++ body ++ [lf].toByteArray
 
-/-- The records of `rs`, in order: what `git cat-file --batch` prints for their object IDs. -/
+/-- The records of `rs`, in order: what git's batch reader prints for their object IDs. -/
 def renderBatch : List (String × ByteArray) → ByteArray
   | [] => ByteArray.empty
   | r :: rs => renderRecord r.1 r.2 ++ renderBatch rs
@@ -76,7 +76,7 @@ def parseBatchFrom (buf : ByteArray) : List String → Nat → Array ByteArray �
     | .ok (b, next) => parseBatchFrom buf os next (acc.push b)
     | .error e => .error e
 
-/-- The bytes of the blobs `oids`, in order, from what `git cat-file --batch` printed for them. -/
+/-- The bytes of the blobs `oids`, in order, from what git's batch reader printed for them. -/
 def parseBatch (oids : List String) (buf : ByteArray) : Except String (List ByteArray) :=
   parseBatchFrom buf oids 0 #[]
 
