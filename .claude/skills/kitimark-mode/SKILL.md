@@ -60,9 +60,9 @@ Use Fable only by explicit owner request. Independent review of models remains r
   latest `ci` run at the head whose cheat shards ran, and runs only the cases the change adds or
   edits (`lake exe mitos-gate cheats <case>...`). Return blocking findings to the implementer.
 - The owner merges the PRs that What stays with the user keeps for them, on GitHub, by hand or
-  with a plain `/land` comment. Never enable auto-merge, and never post a merge command. A PR
-  owner that `docs/process.md` lets merge a PR uses a rebase merge pinned to the head that CI
-  passed. Otherwise the root stops at merge-ready. Stacked PRs also follow **Stacks**
+  with a plain `/land` comment. Never enable auto-merge, and never post a merge command. Follow
+  `docs/process.md` for the merge method and checked head. Otherwise the root stops at merge-ready.
+  Stacked PRs also follow **Stacks**
   (`references/stacks.md`).
 
 ## Stacks
