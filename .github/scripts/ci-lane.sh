@@ -176,6 +176,17 @@ diff_runner() {
   esac
 }
 
+oracle_test() {
+  local venv=$RUNNER_TEMP/oracle-venv go_bin
+  go_bin=$RUNNER_TEMP/go-$(tr -d '[:space:]' < eval/diff/.go-version)/go/bin
+  .github/scripts/install-go.sh
+  rm -rf "$venv"
+  python3 -m venv "$venv"
+  "$venv/bin/pip" install --quiet --disable-pip-version-check --no-deps --only-binary :all: --require-hashes \
+    -r <(printf '%s\n' 'PyYAML==6.0.1 --hash=sha256:6c22bec3fbe2524cde73d7ada88f6566758a8f7227bfbf93a408a9d86bcc12a0')
+  PATH="$go_bin:$venv/bin:$PATH" eval/oracle/test.sh
+}
+
 mutants_prepare() {
   lake --dir eval/mutants build
   python3 -I - "$RUNNER_TEMP/mutants" <<'PYMEM'
@@ -264,6 +275,7 @@ eval_lane() {
   step "Judged files pass gate 1 before any build" lake exe mitos-gate accept --all --lint-only
   step "Example workspace builds" bash -c 'cd examples/acme && lake build'
   step "The go.mod differential runner builds, its pins, lake test and selftest pass, and its report is in the summary" diff_runner
+  step "The Go and Python oracles pass eval/oracle/test.sh with the pinned Go and PyYAML: refresh.sh writes and checks a corpus, and every planted mutant is caught" oracle_test
   step "Every mutant case prepares as its manifest says, and a case claims every Challenge theorem" mutants_prepare
   step "The mutant runner reuses core's packages without changing or fetching them and stops when one is missing, and its generator is deterministic, shards its candidates and refuses what it must (lake test)" mutants_test
   step "Scorecard on every fixture (precision and recall per edge type against hand labels)" scorecard
