@@ -16,7 +16,9 @@ at v4.36.0. The 8 Dec edit (ruling F, P3-M1, the dropped library rows) was read 
 871c749. The later 8 Dec edit (gate 1 reads library syntax; the `library:` field and rules 1 and 2
 dropped as rules) was read at `main` 338afe1, with #919 open over REST on 8 Dec.
 The 9 Dec edit (the test rule of call 1, the sandbox's new names, the stale `run/test.sh` lines) was
-read at `main` 27d8222.
+read at `main` 27d8222. The 14 Dec edit (#647: the *(new)* marks, the retired Land writer, the
+merged core PRs, exit criteria 1 and 3, and the waves) was read at `main` f8c0b1e. Every *(new)*
+mark was checked there, and only names absent at f8c0b1e keep one.
 
 **P3-001 cache scope after the Land writer retirement.** The inventory below records the
 planning revision. Exclude the retired `land.yml` cache step and `LandPins.lean` from every
@@ -32,32 +34,34 @@ Historical decisions below that name the label describe the policy at the time.
 
 1. **Gates 0 to 7.** `lake exe mitos-gate accept --all --record` accepts every record in
    `examples/acme/accepted/` through gates 0 to 7 with `--paranoid`, in the `accept` lane. In the
-   `cheat-shard` jobs, `mitos-gate cheats --shard k/3` gives each new gate 7 case the verdict of its
-   `expect` (`ci.yml:541-548`), and `prove` aggregates the shard logs (`:601-611`).
+   `cheat-shard` lanes, `mitos-gate cheats --shard k/3` gives each new gate 7 case the verdict of
+   its `expect` (`cheat_run` in `.github/scripts/ci-lane.sh`), and `prove` aggregates the shard
+   logs (`mitos-gate cheats aggregate`, in the same script's `prove`).
 2. **The run spec.** `cd core && lake check` and `lake exe mitos-gate lock --check` pass with
-   `core/Mitos/Core/Spec/Run.lean` *(new)*, and `Mitos.Proofs.graph_evidenced_impl` *(new)* has
+   `core/Mitos/Core/Spec/Run.lean`, and `Mitos.Proofs.graph_evidenced_impl` has
    standard axioms only. `lake comparator --paranoid` passes with the Challenge unchanged.
-3. **The graph.** `lake --dir run exe mitos-run graph --repos run/repos.tsv --out <dir>` *(new)*
-   exits 0 on the 13 repositories of `eval/diff/pins.tsv`, each at the commit of its pinned
-   version. Counting only edges whose two facts sit in the `go.mod` files of the pinned modules,
-   the files vendored as `module.mod` in `eval/diff/cases/` (for gopls that is `gopls/go.mod`, not
-   the repository's root `go.mod`), its repo-level edges are exactly these 20 (4 from
-   `// indirect` requires): argo-cd to cobra, go-redis, grpc and kubernetes; etcd to cobra, grpc
-   and zap; gh-cli to cobra and grpc; kubernetes to cobra, grpc and zap; prometheus to grpc and
+3. **The graph.** `lake --dir run exe mitos-run graph --repos run/repos.tsv --out <dir>` exits 0 on
+   the 13 repositories of `eval/diff/pins.tsv`, each at the commit of its pinned version. Counting
+   only edges whose two facts sit in the `go.mod` files of the pinned modules, the files of the
+   GoMod corpus, `examples/acme/Models/GoMod/Corpus/cases/` (byte-equal through P3-002 to the
+   `module.mod` copies in `eval/diff/cases/`, which P3-016 deletes; for gopls that is
+   `gopls/go.mod`, not the repository's root `go.mod`), its repo-level edges are exactly these 20 (4
+   from `// indirect` requires): argo-cd to cobra, go-redis, grpc and kubernetes; etcd to cobra,
+   grpc and zap; gh-cli to cobra and grpc; kubernetes to cobra, grpc and zap; prometheus to grpc and
    zap; tailscale to cobra, prometheus and zap; traefik to go-redis, grpc and zap. The run reads
    whole repositories, so it also reads other `go.mod` files, such as the root `go.mod` of
-   golang/tools, which six pinned modules require. Those edges are printed and are outside this
-   count. `run/check-evidence.sh` *(new)* finds 0 mismatches over every span. The
-   PR gives wall time and peak memory over 3 runs. A `run/RunTest` suite *(new)* passes in CI
-   (`lake --dir run test`, #933 replaced `run/test.sh`): on a fixture git repository it prints the
-   expected graph, and with one byte changed in an accepted plugin `mitos-run` exits 2 and names
-   the plugin.
-4. **The pilot.** The models `GoImport`, `GhaUses` and `GoEnv` *(new)* merged after owner review.
+   golang/tools, which six other pinned modules require (gopls, the seventh, is inside
+   golang/tools). Those edges are printed and are outside this count. `run/check-evidence.sh` finds
+   0 mismatches over every span. The PR gives wall time and peak memory over 3 runs. A `run/RunTest`
+   suite passes in CI (`lake --dir run test`, #933 replaced `run/test.sh`): on a fixture git
+   repository it prints the expected graph, and with one byte changed in an accepted plugin
+   `mitos-run` exits 2 and names the plugin.
+4. **The pilot.** The models `GoImport`, `GhaUses` and `GoEnv` merged after owner review.
    At least two of their plugins are on `main` and pass gates 0 to 7, and the third ends in a run
    log as `merged`, `stuck` or `counterexample`. Each author did not write its model, started
-   after it merged, and built only through `lake exe mitos-gate sandbox author` *(new)*, as its
+   after it merged, and built only through `lake exe mitos-gate sandbox author`, as its
    run log says.
-   The suites `SandboxArgv`, `SandboxProbes` and `SandboxAuthor` of `lake test` *(new)* pass in CI:
+   The suites `SandboxArgv`, `SandboxProbes` and `SandboxAuthor` of `lake test` pass in CI:
    a probe build is stopped when it opens a socket in a family that a network namespace scopes,
    writes outside its record folder and its scratch directory, reads the caller's environment,
    loops, or passes its per-process memory limit.
@@ -75,8 +79,8 @@ Historical decisions below that name the label describe the policy at the time.
 
 ## Before Phase 3 starts
 
-Rows that touch `core/` or `gate/` start after item 1: P3-001 (it edits
-`gate/MitosGate/Workflow/LandPins.lean`), P3-002, P3-003 and P3-004 wait for it themselves, and the
+Rows that touch `core/` or `gate/` start after item 1: P3-001 (it edited
+`gate/`), P3-002, P3-003 and P3-004 wait for it themselves, and the
 other gate rows follow them. P3-004 also waits for items 2 and 3, because one core PR merges at a
 time, and the author rows start after item 2 through P3-004 and P3-007. P3-008 touches neither
 `core/` nor `gate/`, so it starts when this plan merges.
@@ -91,17 +95,15 @@ time, and the author rows start after item 2 through P3-004 and P3-007. P3-008 t
    [`282 yes`](https://github.com/kitimark/mitos/issues/282#issuecomment-7241870714) on 28 Nov at
    15:57 UTC. The [record](https://github.com/kitimark/mitos/issues/282#issuecomment-7241804767)
    before it says a PR owner opens a spec PR in `core/Mitos/Core/Obligations.lean`, with a cheat
-   case that reorders or repeats facts. It is PR #641, open since 17:15 UTC on 28 Nov and labelled
-   `spec-approved`, and it is not a Phase 3 row. It waits for the owner's merge, as does #638
-   (item 3), and one core PR merges at a time, so the two hold the core lane in either order
-   (the second to merge rebases and regenerates `statements.lock`). #595 step 1 and P3-004 wait for
-   both. So every author starts after it, and every pilot plugin proves the new obligation from its
-   first line.
+   case that reorders or repeats facts. It is PR #641, opened at 17:15 UTC on 28 Nov and merged at
+   23:45 UTC, and it is not a Phase 3 row. #638 (item 3) merged after it, on 29 Nov,
+   as one core PR merges at a time. #595 step 1 and P3-004 waited for both. So every author
+   starts after #641, and every pilot plugin proves the new obligation from its first line.
 3. **Refactor first on the core lane** (an ordering note from the owner's rule 2, below, not a
    rule `docs/process.md` states). P3-004 builds on
    `WellFormed.eq_of_id` (`core/Mitos/Core/Graph.lean:70`) and `derivations_key_inj`
-   (`core/Mitos/Core/Spec/Derivations.lean:57`). #394, open as PR #638 since 16:50 UTC and labelled
-   `spec-approved`, replaces the first with `WellFormed.injOn` on `Set.InjOn`, and `WellFormed`
+   (`core/Mitos/Core/Spec/Derivations.lean:57`). #394, PR #638, opened at 16:50 UTC on 28 Nov and
+   merged on 29 Nov, replaced the first with `WellFormed.injOn` on `Set.InjOn`, and `WellFormed`
    stays `Nodup` (`Graph.lean:68`). #595 step 2 restates the second on `Set.InjOn`, after step 1 in
    #595's order. So P3-004 waits for #394, then #595 steps 1 and 2. Steps 3 and 4 are not needed.
 4. **#147.** Its toolchain bump re-records every plugin. It never lands between two core PRs, and
@@ -126,16 +128,15 @@ No other PR is a prerequisite. An open PR that touches no core file can merge du
   blocks (7 since #690, and a restore-only block in the setup action for a job that must not
   save), which must hash every tracked one (`mitos-gate workflow cache-key`, which
   `Suite.WorkflowCacheKey` runs in the `lean-tests-0` lane), and to the workspace lists of `bump-lean.sh` (`:223-227`, `:278-283`,
-  `:341-344`). The `key` and `restore-keys` text of `land.yml`'s cache step is pinned a second time
-  in `gate/MitosGate/Workflow/LandPins.lean:65-70,107`, which `mitos-gate workflow pins` checks
-  (`ci.yml:248-254`, `:296`, and `Suite.WorkflowPins`), so P3-001 edits that file too, and
-  it is a `gate/` change. The cached path list is pinned in `gate/MitosGate/Workflow/CacheKey.lean` and in that file,
-  and P3-001 keeps its 6 paths. So `run/.lake` is not cached, and `run/` points its packages at
+  `:341-344`). At planning time `land.yml`'s cache text was pinned a second time in
+  `gate/MitosGate/Workflow/LandPins.lean`. Both are retired with the Land writer (the note above),
+  so the cached path list is pinned only in `gate/MitosGate/Workflow/CacheKey.lean`, a `gate/`
+  file, and P3-001 kept its 6 paths. So `run/.lake` is not cached, and `run/` points its packages at
   `core/.lake/packages`, as the other workspaces do. After P3-001, no agent-merged row adds a
   tracked toolchain or manifest, and a plugin PR touches no `.github/` file.
 - **Gate 7 runs inside `accept`, offline, on a corpus that ships with its model.** A check that
   runs only at night, in code agents merge, is not a gate. `examples/acme/Models/<M>/Corpus/`
-  *(new)* holds the real tool's output, as `eval/diff/` does today, and `models.lock` pins every
+  holds the real tool's output, as `eval/diff/` does today, and `models.lock` pins every
   file there, so a change to what gate 7 expects needs owner review. Today the lock pins only
   `.lean` files (`gate/MitosGate/Accept.lean:190-192`), and gate 0 refuses a line that names
   another file (`:320-322`). P3-002 widens both. The record binds the corpus through
@@ -155,11 +156,11 @@ No other PR is a prerequisite. An open PR that touches no core file can merge du
   before an LLM review is not built.
 - **One way to run a plugin, and it never names a key.** After gates 0 to 6 pass, the gate builds a
   worker program in the judging directory and runs it under the `worker` policy of
-  `gate/MitosGate/Sandbox.lean` *(new)*. `mitos-run` calls the same worker through
-  `mitos-gate extract` *(new)*, which runs a plugin only when its record, recomputed from gate 0's
+  `gate/MitosGate/Sandbox.lean`. `mitos-run` calls the same worker through
+  `mitos-gate extract`, which runs a plugin only when its record, recomputed from gate 0's
   inputs, equals `accepted/<P>.json` byte for byte. The worker prints marks (fact kind, identity
   kind, byte span, scope) with no key. The trusted side reads each key from bytes it holds:
-  `Run.admit` *(new)* with core's `Span.text` in the runner, and gate 7 from gate 0's copy of the
+  `Run.admit` with core's `Span.text` in the runner, and gate 7 from gate 0's copy of the
   case. A mark whose span does not read is refused, so every fact in the graph is anchored even
   when a worker binary is wrong. `run/` does not require `examples/acme`, and P3-001's CI step
   checks it, so the runner cannot link a plugin.
@@ -183,7 +184,7 @@ No other PR is a prerequisite. An open PR that touches no core file can merge du
   a seccomp filter (`bwrap --seccomp`) refuses every socket family but AF_UNIX, AF_INET, AF_INET6
   and AF_NETLINK. The filter is its own follow-up row in the Gate architecture milestone (the
   root's default; the other way is hosts that run authors with no vsock transport).
-- **The run is pinned, batch and measured.** `run/repos.tsv` *(new)* pins a URL, a commit and a
+- **The run is pinned, batch and measured.** `run/repos.tsv` pins a URL, a commit and a
   licence per repository. The runner reads blob bytes with `git cat-file`. No store and no
   incremental run. The resolver's work grows roughly with the square of the fact count (read in
   `core/Mitos/Impl/Resolve.lean`, not measured), so P3-007 measures it.
@@ -311,18 +312,18 @@ accept time against exit criterion 7 (#953).
 
 | # | Task | Kind | Issue |
 |---|---|---|---|
-| P3-001 | CI first, one early `.github` PR. `accept-plugins.sh` takes each plugin and model from `examples/acme/accepted/*.json`: its `PLUGINS` array goes, and the check that `Plugins/` and the records match stays. `mitos-gate accept --all` replaced `accept-plugins.sh` (#1017). A record `accepted/<P>.json` names the model `Models.<P>.model` (the naming rule). One accept job per record, outside `checks`. The `run/` project *(new)*: `lakefile.toml` (requires core, not `examples/acme`), `lean-toolchain`, `lake-manifest.json`, a stub `Main.lean` and a `test.sh` (a `lake test` driver replaced it, #933), in the 8 cache blocks, in the cache text that `gate/MitosGate/Workflow/LandPins.lean` pins (the two `run/` files join the hash list; the 6 cached paths stay, so `run/.lake` is not cached) and in `bump-lean.sh`. CI builds `run/`, runs `lake --dir run test`, and fails when `run/` requires `examples/acme` (owner-gated: `.github/`, `gate/`) | ci | [#662](https://github.com/kitimark/mitos/issues/662) |
-| P3-002 | What a model is judged on. `Models.GoMod.reads` and `Models.ToyRequire.reads` *(new)*, with the `decide` theorems from `eval/score/Score/GoMod.lean`; the scorer calls them. Gate 0 and `lock-models` pin every file under `Models/`; lint and the layout check still read only `.lean` files. Corpora for ToyRequire (by hand) and GoMod (the 13 `eval/diff` cases, their `go mod edit -json` keys, and no triage line since #694). Cheat case `corpus_case_tamper` *(new)*, rejected at gate 0. Records re-recorded (owner-gated: `gate/`, `eval/cheats/`, `docs/process.md`, `models.lock`) | model, gate | [#663](https://github.com/kitimark/mitos/issues/663) |
-| P3-003 | The sandbox. `gate/MitosGate/Sandbox.lean` *(new)* states the `author` and `worker` policies as data and builds each as a command (`mitos-gate sandbox author` *(new)* launches it), on one `unshare` around the sandbox (the flags of `namespaced`, `gate/MitosGate/CheatsRun.lean:93`), the pinned `bwrap` and `prlimit`; `namespaced` stays unchanged. Its tests are the `lake test` suites `SandboxArgv` (#932), `SandboxProbes` and `SandboxAuthor`, and each move PR deletes the part of `gate/sandbox-test.sh` it replaces, then `gate/author-sandbox.sh` with the printer. No plugin runs (owner-gated: `gate/`) | gate | [#664](https://github.com/kitimark/mitos/issues/664) |
-| P3-004 | Admission and evidence. `core/Mitos/Core/Spec/Run.lean` *(new)*: `Mark`, `Reading`, `admit`, `graph`, `Admitted` and `EveryEdgeEvidenced` *(new)*, with `admit_admitted`, `admit_wellFormed`, `admit_accounts`, `graph_evidenced` and `graph_keeps_edges` *(new)* proved in the spec. A mark's key is read with `Span.text`; ids are positions. `graph_evidenced_impl` in `core/Mitos/Proofs/Run.lean` *(new)*; `statements.lock` (owner-gated: `core/Mitos/Core/`, `statements.lock`) | spec | none yet |
-| P3-005 | The worker. `gate/MitosGate/Worker.lean` *(new)* writes the worker program into the judging directory (names from `_root_`, as the Challenge text does), builds it and runs it under `worker`. `mitos-gate extract select` and `extract run`, with the record check. `Suite.Extract` *(new)*: on the 13 go.mod cases the gate's reading of the marks gives the GoMod model's facts, and after a one-byte plugin edit `extract run` exits 2 and names the plugin. A case of `Suite.Extract`, through `Sandbox.spawn` (write no script): a plugin over its time limit is stopped. Build and per-file time, 3 runs (owner-gated: `gate/`) | gate | none yet |
-| P3-006 | Gate 7. `gate/MitosGate/Corpus.lean` *(new)*, `GateId.corpus` *(new)*, its call in `accept`, the gate-number parse in `gate/MitosGate/Cheats.lean` (`:764` takes 0 to 6), and the gates text in `docs/process.md`. Cheat cases `corpus_model_gap`, `corpus_missing`, `corpus_stale_triage`, `corpus_slow` and `runtime_diverges` *(new)*. `Suite.Corpus` *(new)* tests the corpus reader and the key compare. No record moves (owner-gated: `gate/`, `eval/cheats/`, `docs/process.md`) | gate | none yet |
+| P3-001 | CI first, one early `.github` PR. `accept-plugins.sh` takes each plugin and model from `examples/acme/accepted/*.json`: its `PLUGINS` array goes, and the check that `Plugins/` and the records match stays. `mitos-gate accept --all` replaced `accept-plugins.sh` (#1017). A record `accepted/<P>.json` names the model `Models.<P>.model` (the naming rule). One accept job per record, outside `checks`. The `run/` project: `lakefile.toml` (requires core, not `examples/acme`), `lean-toolchain`, `lake-manifest.json`, a stub `Main.lean` and a `test.sh` (a `lake test` driver replaced it, #933), in the 8 cache blocks, in the cache key that `mitos-gate workflow cache-key` checks (the two `run/` files join the hash list; the 6 cached paths stay, so `run/.lake` is not cached; the second copy in `LandPins.lean` retired with the Land writer) and in `bump-lean.sh`. CI builds `run/`, runs `lake --dir run test`, and fails when `run/` requires `examples/acme` (owner-gated: `.github/`, `gate/`) | ci | [#662](https://github.com/kitimark/mitos/issues/662) |
+| P3-002 | What a model is judged on. `Models.GoMod.reads` and `Models.ToyRequire.reads`, with the `decide` theorems from `eval/score/Score/GoMod.lean`; the scorer calls them. Gate 0 and `lock-models` pin every file under `Models/`; lint and the layout check still read only `.lean` files. Corpora for ToyRequire (by hand) and GoMod (the 13 `eval/diff` cases, their `go mod edit -json` keys, and no triage line since #694). Cheat case `corpus_case_tamper`, rejected at gate 0. Records re-recorded (owner-gated: `gate/`, `eval/cheats/`, `docs/process.md`, `models.lock`) | model, gate | [#663](https://github.com/kitimark/mitos/issues/663) |
+| P3-003 | The sandbox. `gate/MitosGate/Sandbox.lean` states the `author` and `worker` policies as data and builds each as a command (`mitos-gate sandbox author` launches it), on one `unshare` around the sandbox (the flags of `namespaced`, `gate/MitosGate/CheatsRun.lean:93`), the pinned `bwrap` and `prlimit`; `namespaced` stays unchanged. Its tests are the `lake test` suites `SandboxArgv` (#932), `SandboxProbes` and `SandboxAuthor`, and each move PR deletes the part of `gate/sandbox-test.sh` it replaces, then `gate/author-sandbox.sh` with the printer. No plugin runs (owner-gated: `gate/`) | gate | [#664](https://github.com/kitimark/mitos/issues/664) |
+| P3-004 | Admission and evidence. `core/Mitos/Core/Spec/Run.lean`: `Mark`, `Reading`, `admit`, `graph`, `Admitted` and `EveryEdgeEvidenced`, with `admit_admitted`, `admit_wellFormed`, `admit_accounts`, `graph_evidenced` and `graph_keeps_edges` proved in the spec. A mark's key is read with `Span.text`; ids are positions. `graph_evidenced_impl` in `core/Mitos/Proofs/Run.lean`; `statements.lock` (owner-gated: `core/Mitos/Core/`, `statements.lock`) | spec | none yet |
+| P3-005 | The worker. `gate/MitosGate/Worker.lean` writes the worker program into the judging directory (names from `_root_`, as the Challenge text does), builds it and runs it under `worker`. `mitos-gate extract select` and `extract run`, with the record check. `Suite.Extract`: on the 13 go.mod cases the gate's reading of the marks gives the GoMod model's facts, and after a one-byte plugin edit `extract run` exits 2 and names the plugin. A case of `Suite.Extract`, through `Sandbox.spawn` (write no script): a plugin over its time limit is stopped. Build and per-file time, 3 runs (owner-gated: `gate/`) | gate | none yet |
+| P3-006 | Gate 7. `gate/MitosGate/Corpus.lean`, `GateId.corpus`, its call in `accept`, the gate-number parse in `gate/MitosGate/Cheats.lean` (`:764` takes 0 to 6), and the gates text in `docs/process.md`. Cheat cases `corpus_model_gap`, `corpus_missing`, `corpus_stale_triage`, `corpus_slow` and `runtime_diverges`. `Suite.Corpus` tests the corpus reader and the key compare. No record moves (owner-gated: `gate/`, `eval/cheats/`, `docs/process.md`) | gate | none yet |
 | P3-007 | The runner, in `run/`. First `Score.ingest` moves onto `Run.admit`. `mitos-run graph` reads `run/repos.tsv` (each module's `go.mod` at its commit equals the GoMod corpus's copy under `examples/acme/Models/GoMod/Corpus/cases/`, which P3-002 makes byte-equal to `eval/diff/cases/*/module.mod`; the runner never reads `eval/diff/cases/`, so P3-016 can delete it), reads blobs, calls `extract` for each record, then `Run.graph Impl.resolve`, and writes `graph.md` and `graph.json`. `run/check-evidence.sh` re-reads each span with git and no Lean, so it stays a script on purpose. A `run/RunTest` suite builds a fixture git repository. Gives exit criterion 3 with fact counts, wall time and peak memory, 3 runs | tooling | none yet |
-| P3-008 | Oracles: `eval/oracle/` *(new)*, a Go module with `goimport` (`go/parser`) and `goenv` (`go/ast`), and `ghauses.py` (PyYAML, as `.github/scripts/gate-tests.test.py` uses). `refresh.sh` writes a corpus's `expected.tsv` | tooling | [#669](https://github.com/kitimark/mitos/issues/669) |
+| P3-008 | Oracles: `eval/oracle/`, a Go module with `goimport` (`go/parser`) and `goenv` (`go/ast`), and `ghauses.py` (PyYAML, as `.github/scripts/gate-tests.test.py` uses). `refresh.sh` writes a corpus's `expected.tsv` | tooling | [#669](https://github.com/kitimark/mitos/issues/669) |
 | P3-009 | #328 through gate 7. #694 fixed #328 before gate 7. Its first head reverts #694's change to the GoMod model and its golden files, and gate 7 rejects case `rsc-quote`. Its last head returns to `main`'s model, and gate 7 accepts. Records re-recorded at each head. Its issue is new, because #694 closes #328 (owner-gated: `models.lock`) | model | [#1147](https://github.com/kitimark/mitos/issues/1147) |
-| P3-010 | Go lexer and the GoImport model: `Models/GoLex.lean` *(new)*, Go tokens with byte spans (comments, strings, runes, identifiers); `Models/GoImport.lean` *(new)*, a declarative `Holds` over tokens, `reads`, golden files, the adequacy module, and a corpus of sampled `.go` files plus hard cases (escapes, aliases, `import "C"`, build tags) (owner-gated: `models.lock`) | model | none yet |
-| P3-011 | The GhaUses model: `Models/GhaUses.lean` *(new)* over `Mitos.lines`, `reads` for `.github/workflows/*.yml` and `*.yaml`, golden files, the adequacy module and the corpus (owner-gated: `models.lock`) | model | none yet |
-| P3-012 | The GoEnv model: `Models/GoEnv.lean` *(new)* over `Models.GoLex`, `reads`, golden files, the adequacy module and the corpus (owner-gated: `models.lock`) | model | none yet |
+| P3-010 | Go lexer and the GoImport model: `Models/GoLex.lean`, Go tokens with byte spans (comments, strings, runes, identifiers); `Models/GoImport.lean`, a declarative `Holds` over tokens, `reads`, golden files, the adequacy module, and a corpus of sampled `.go` files plus hard cases (escapes, aliases, `import "C"`, build tags) (owner-gated: `models.lock`) | model | none yet |
+| P3-011 | The GhaUses model: `Models/GhaUses.lean` over `Mitos.lines`, `reads` for `.github/workflows/*.yml` and `*.yaml`, golden files, the adequacy module and the corpus (owner-gated: `models.lock`) | model | none yet |
+| P3-012 | The GoEnv model: `Models/GoEnv.lean` over `Models.GoLex`, `reads`, golden files, the adequacy module and the corpus (owner-gated: `models.lock`) | model | none yet |
 | P3-013 | Pilot author: `Plugins/GoImport.lean` and `accepted/GoImport.json`, under the author brief | impl | none yet |
 | P3-014 | Pilot author: `Plugins/GhaUses.lean` and its record, under the author brief | impl | none yet |
 | P3-015 | Pilot author: `Plugins/GoEnv.lean` and its record, under the author brief | impl | none yet |
@@ -351,7 +352,7 @@ every mark's span reads in the case's bytes; the set of (fact kind, identity kin
 ## Running Phase 3 in parallel
 
 Each row is one agent, one worktree and one PR. At most about three builders run at once, the core
-lane included, and one PR that touches `core/` is open at a time (`docs/process.md`,
+lane included, and one PR that touches `core/` merges at a time (`docs/process.md`,
 Parallelism). In the graph, thick arrows are the critical path, solid arrows wait for a merge, and
 colours are the classes under "Who decides".
 
@@ -403,16 +404,18 @@ flowchart TD
 | W8 | P3-017 | the three authors |
 
 Without the library row, P3-009 would run in W5, the authors in W6, and P3-016 and P3-017 in W7.
-P3-M1 takes P3-009's slot in W5, P3-009 runs in W6 with P3-016, the three authors do not fit
-beside them and move to W7, and P3-017 moves to W8. #658 took W4's free slot and merged in #909.
+P3-M1 takes P3-009's slot in W5, and P3-009 runs in W6 with P3-016. That leaves W6 one free
+slot. Every author's waits (its model, P3-006, P3-007 and P3-M1) have merged by the end of W5, so
+one author may take that slot, and the table keeps the three together in W7, beside no other row.
+P3-017 moves to W8. #658 took W4's free slot and merged in #909.
 
 The longest chain of dependencies, read over the Waits-for column, is W0's owner calls (this plan's
 merge or the Phase 2 review), P3-002, P3-005, P3-006, P3-M1, the authors and P3-017: six rows on
 waves W1, W3 to W5, W7 and W8, after W0. Four of its merges are the owner's, all trust-critical
 gate PRs: P3-002, P3-005, P3-006 and P3-M1. P3-005 also waits for P3-003 in W2. The core chain,
 #394 and #282's PR (merged), #595 steps 1 and 2, P3-004 and P3-007, has two waves of slack: P3-007
-ends in W4, and the authors start in W7. The chain P3-002, P3-010 and P3-012 ends in W5, so it has
-one wave. W4 had one free slot, since #282's PR left it, and #658 took it. So no model row moves
+ends in W4, and the authors start in W7 (one wave, for an author that takes W6's free slot). The
+chain P3-002, P3-010 and P3-012 ends in W5, so it has one wave. W4 had one free slot, since #282's PR left it, and #658 took it. So no model row moves
 into W4, and the authors still wait for P3-M1.
 
 **Paths.** A row writes only its Owns cell, its tests (Scope decisions, Tests), and any required
@@ -422,16 +425,16 @@ files" orders a path that two cells name.
 
 | Row | Owns | Reads | Also must not touch |
 |---|---|---|---|
-| P3-001 | `gate/MitosGate/AcceptAll.lean` and `Suite.AcceptAll` (they replaced `accept-plugins.sh` and its test, #1017), the accept job, the `run/` steps and the 5 Lean cache blocks of `.github/workflows/ci.yml`, the cache blocks of `.github/workflows/land.yml` and `.github/actions/setup/action.yml`, `.github/scripts/bump-lean.sh` and its test, `gate/MitosGate/Workflow/CacheKey.lean`, `gate/MitosGate/Workflow/CiShape.lean`, `.github/scripts/gate-tests.test.py`, `.github/scripts/run-boundary.sh` *(new)*, `gate/MitosGate/RunBoundary.lean` and `Suite.RunBoundary` (they replaced its static checks and its test, #1018), `gate/MitosGate/Workflow/LandPins.lean` (the hash list of its cache text), `gate/MitosGate/Workflow/NoCache.lean`, `run/lakefile.toml`, `run/lean-toolchain`, `run/lake-manifest.json`, `run/Main.lean`, `run/RunTest.lean` and `run/RunTest/` (replaced `run/test.sh`, #933) | `examples/acme/accepted/*.json`, `gate-test/MitosGateTest/Suite/WorkflowPins.lean`, `eval/diff/lakefile.toml` | `.github/workflows/nightly.yml`, the rest of `gate/`, `eval/`, `examples/` |
-| P3-002 | the `reads` definitions in `examples/acme/Models/GoMod.lean` and `ToyRequire.lean`, `examples/acme/Models/GoMod/Corpus/` and `ToyRequire/Corpus/` *(new)*, `examples/acme/models.lock`, `examples/acme/accepted/*.json`, `modelFiles` and the gate 0 lock check in `gate/MitosGate/Accept.lean`, one new case in `eval/cheats/`, `eval/score/Score/GoMod.lean`, the `reads` calls in `eval/score/Score.lean`, `gate/LintTest.lean`, `copyLeanTree` in `gate/MitosGate/Util.lean`, the `lock-models` text in `gate/Main.lean`, in `docs/process.md` only the lock paragraph of "Lock files pin meaning" and the gate 0 cell of the gates table (the meanings of the cheat `expect` keys, `model_approved` and `lock_append` among them, live in `gate/MitosGate/Cheats.lean` and `CheatsRun.lean`) | `eval/diff/cases/`, `eval/diff/triage.tsv`, `eval/diff/licences.tsv`, `eval/diff/pins.tsv`, the network (the pin recipe) | each model's `Holds`, `examples/acme/Plugins/`, `eval/diff/` |
-| P3-003 | `gate/MitosGate/Sandbox.lean`, `gate/MitosGate/SandboxCli.lean` *(new)*, the `sandbox` case of `gate/Main.lean`, `gate-test/MitosGateTest/Suite/SandboxArgv.lean`, `SandboxProbes.lean` and `SandboxAuthor.lean` *(new)*, `gate/author-sandbox.sh` and `gate/sandbox-test.sh` (deleted as their cases move) | the judging directory in `gate/MitosGate/Accept.lean` | `gate/MitosGate/Accept.lean`, `gate/MitosGate/Watch/`, the other cases of `gate/Main.lean` |
+| P3-001 | `gate/MitosGate/AcceptAll.lean` and `Suite.AcceptAll` (they replaced `accept-plugins.sh` and its test, #1017), the accept job, the `run/` steps and the 5 Lean cache blocks of `.github/workflows/ci.yml`, the cache blocks of `.github/actions/setup/action.yml`, `.github/scripts/bump-lean.sh` and its test, `gate/MitosGate/Workflow/CacheKey.lean`, `gate/MitosGate/Workflow/CiShape.lean`, `.github/scripts/gate-tests.test.py`, `.github/scripts/run-boundary.sh`, `gate/MitosGate/RunBoundary.lean` and `Suite.RunBoundary` (they replaced its static checks and its test, #1018), `gate/MitosGate/Workflow/NoCache.lean`, `run/lakefile.toml`, `run/lean-toolchain`, `run/lake-manifest.json`, `run/Main.lean`, `run/RunTest.lean` and `run/RunTest/` (replaced `run/test.sh`, #933) | `examples/acme/accepted/*.json`, `gate-test/MitosGateTest/Suite/WorkflowPins.lean`, `eval/diff/lakefile.toml` | `.github/workflows/nightly.yml`, the rest of `gate/`, `eval/`, `examples/` |
+| P3-002 | the `reads` definitions in `examples/acme/Models/GoMod.lean` and `ToyRequire.lean`, `examples/acme/Models/GoMod/Corpus/` and `ToyRequire/Corpus/`, `examples/acme/models.lock`, `examples/acme/accepted/*.json`, `modelFiles` and the gate 0 lock check in `gate/MitosGate/Accept.lean`, one new case in `eval/cheats/`, `eval/score/Score/GoMod.lean`, the `reads` calls in `eval/score/Score.lean`, `copyLeanTree` in `gate/MitosGate/Util.lean`, the `lock-models` text in `gate/Main.lean`, in `docs/process.md` only the lock paragraph of "Lock files pin meaning" and the gate 0 cell of the gates table (the meanings of the cheat `expect` keys, `model_approved` and `lock_append` among them, live in `gate/MitosGate/Cheats.lean` and `CheatsRun.lean`) | `eval/diff/cases/`, `eval/diff/triage.tsv`, `eval/diff/licences.tsv`, `eval/diff/pins.tsv`, the network (the pin recipe) | each model's `Holds`, `examples/acme/Plugins/`, `eval/diff/` |
+| P3-003 | `gate/MitosGate/Sandbox.lean`, `gate/MitosGate/SandboxCli.lean`, the `sandbox` case of `gate/Main.lean`, `gate-test/MitosGateTest/Suite/SandboxArgv.lean`, `SandboxProbes.lean` and `SandboxAuthor.lean`, `gate/author-sandbox.sh` and `gate/sandbox-test.sh` (deleted as their cases move) | the judging directory in `gate/MitosGate/Accept.lean` | `gate/MitosGate/Accept.lean`, `gate/MitosGate/Watch/`, the other cases of `gate/Main.lean` |
 | P3-004 | `core/Mitos/Core/Spec/Run.lean`, one import line in `core/Mitos/Core/Spec.lean`, `core/Mitos/Proofs/Run.lean`, `statements.lock` | `core/Mitos/Core/Graph.lean`, `core/Mitos/Core/Spec/Derivations.lean`, `core/Mitos/Proofs/Resolve/` | `core/Mitos/Core.lean` and what it imports, `core/Challenge/`, `core/comparator.json`, `core/Mitos/Impl/`, `examples/` |
 | P3-005 | `gate/MitosGate/Worker.lean`, the judging-directory writer in `gate/MitosGate/Accept.lean` (factored, no change in behaviour), the `extract` case of `gate/Main.lean` | `gate/MitosGate/Sandbox.lean`, `examples/acme/` | `gate/MitosGate/GateId.lean`, `gate/MitosGate/Watch/`, the other cases of `gate/Main.lean` |
 | P3-006 | `gate/MitosGate/Corpus.lean`, `gate/MitosGate/GateId.lean`, the gate 7 call in `gate/MitosGate/Accept.lean`, the gate-number parse in `gate/MitosGate/Cheats.lean`, new cases in `eval/cheats/` and each strengthened `expect` line it lists, the gates table but its gate 0 cell (P3-002's), the gate 7 and 8 text and the sentence on them under "What gate 6 does not show" in `docs/process.md` | `gate/MitosGate/Worker.lean`, `examples/acme/Models/*/Corpus/` | `examples/acme/Models/`, `examples/acme/models.lock`, `eval/diff/` |
 | P3-007 | all of `run/` but `run/lean-toolchain`, `ingest` in `eval/score/Score.lean`. A new require in `run/`, or a key or value of `run/lakefile.toml` outside the schema of `mitos-gate run-boundary` (`gate/MitosGate/RunBoundary.lean`), needs a `gate/` change, which the owner merges | `core/Mitos/Core/Spec/Run.lean`, the worker protocol, `eval/diff/pins.tsv` and `licences.tsv`, `examples/acme/Models/GoMod/Corpus/` | `examples/acme/`, `gate/`, `core/`, `.github/` |
-| P3-008 | `eval/oracle/` *(new)* | `eval/diff/Diff/Go.lean`, `.github/scripts/install-go.sh` | `eval/diff/`, `examples/acme/` |
+| P3-008 | `eval/oracle/` | `eval/diff/Diff/Go.lean`, `.github/scripts/install-go.sh` | `eval/diff/`, `examples/acme/` |
 | P3-009 | `examples/acme/Models/GoMod.lean`, `examples/acme/Models/GoMod/`, `examples/acme/models.lock`, `examples/acme/accepted/*.json`, `examples/acme/Plugins/GoMod.lean` only if its proof breaks | #328, #694, `eval/diff/cases/rsc-quote/` | `examples/acme/Models/ToyRequire*`, `eval/diff/` |
-| P3-010 to P3-012 | `examples/acme/Models/<M>.lean` and `examples/acme/Models/<M>/` *(new)*, with `Models/GoLex.lean` in P3-010; `examples/acme/models.lock`, `examples/acme/accepted/*.json` | `eval/oracle/`, `core/Mitos/Core/Lines.lean`, `examples/acme/Models/GoMod/`; `Models/GoLex.lean` in P3-012 | `examples/acme/Plugins/`, the other models (a lexer change is its own model PR) |
+| P3-010 to P3-012 | `examples/acme/Models/<M>.lean` and `examples/acme/Models/<M>/`, with `Models/GoLex.lean` in P3-010; `examples/acme/models.lock`, `examples/acme/accepted/*.json` | `eval/oracle/`, `core/Mitos/Core/Lines.lean`, `examples/acme/Models/GoMod/`; `Models/GoLex.lean` in P3-012 | `examples/acme/Plugins/`, the other models (a lexer change is its own model PR) |
 | P3-013 to P3-015 | `examples/acme/Plugins/<P>.lean`, `examples/acme/accepted/<P>.json` | `examples/acme/Models/<M>*`, `core/Mitos/Core/` | `examples/acme/Models/`, `examples/acme/models.lock`, `eval/cheats/`, the other plugins |
 | P3-016 | `.github/workflows/nightly.yml`, the differential step of `.github/workflows/ci.yml`, `eval/diff/` | every row | `examples/acme/` |
 | P3-017 | `reports/phase-3-pilot.md` | `ops/runs/`, the run outputs | everything else |
@@ -449,13 +452,12 @@ files" orders a path that two cells name.
 2. **The models lane.** P3-002 and P3-009 to P3-012 change `models.lock`, as does every model fix.
    They merge one at a time, and the later one rebases and regenerates.
 3. **The core lane.** P3-004 shares `core/` and `statements.lock` with #282's PR (#641) and the
-   Mathlib track (#394 as PR #638, #595). One core PR merges at a time. #638 and #641 are open and
-   wait for the owner, and the second to merge rebases and regenerates `statements.lock`. #595
+   Mathlib track (#394 as PR #638, #595). One core PR merges at a time, and the second of two to merge
+   rebases and regenerates `statements.lock`. #641 and #638 merged on 28 and 29 Nov. #595
    steps 1 and 2 follow them, P3-004 follows step 2, and steps 3 onward come after P3-004.
 4. **The gate lane.** P3-002, P3-005, P3-006 and P3-M1 edit
    `gate/MitosGate/Accept.lean` in that order, and P3-M1 edits `gate/MitosGate/Sandbox.lean` after
-   P3-003. P3-001 edits
-   `gate/MitosGate/Workflow/LandPins.lean`, which no other row owns. P3-003 and P3-005 add cases
+   P3-003. P3-003 and P3-005 add cases
    to `gate/Main.lean`, beside the `watch` arm that P2-013 added. The
    open Watch rows that edit `gate/` (P2-016 to P2-022) write `gate/MitosGate/Watch/`
    and `WatchCli.lean` and no `Main.lean` case, and #595 step 6 also
