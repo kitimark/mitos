@@ -30,6 +30,10 @@ def isOk {α : Type} : Except String α → Bool
   | .ok _ => true
   | .error _ => false
 
+def errIs {α : Type} : Except String α → String → Bool
+  | .error e, m => e == m
+  | .ok _, _ => false
+
 def okEq {α : Type} [BEq α] : Except String α → α → Bool
   | .ok x, a => x == a
   | .error _, _ => false
@@ -151,9 +155,14 @@ def trees : List (String × Bool) :=
       isErr (parseTree "100644 blob 0123456789abcdef0123456789abcdef01234567\ta")),
     ("parseTree refuses an empty path", isErr (parseTree (entry "100644" "blob" oid1 ""))),
     ("parseTree refuses a path twice with the same id",
-      isErr (parseTree (entry "100644" "blob" oid1 "a" ++ entry "100644" "blob" oid1 "a"))),
+      errIs (parseTree (entry "100644" "blob" oid1 "a" ++ entry "100644" "blob" oid1 "a"))
+        "a path is listed twice"),
     ("parseTree refuses a path twice with two ids",
-      isErr (parseTree (entry "100644" "blob" oid1 "a" ++ entry "100644" "blob" oid2 "a"))),
+      errIs (parseTree (entry "100644" "blob" oid1 "a" ++ entry "100644" "blob" oid2 "a"))
+        "a path is listed twice"),
+    ("parseTree refuses a path repeated after another path",
+      errIs (parseTree (entry "100644" "blob" oid1 "a" ++ entry "100644" "blob" oid2 "b" ++
+        entry "100755" "blob" oid2 "a")) "a path is listed twice"),
     ("parseTree accepts a path that is another's prefix",
       isOk (parseTree (entry "100644" "blob" oid1 "a" ++ entry "100644" "blob" oid2 "a/b"))) ]
 
@@ -316,10 +325,6 @@ def twoLines (code : UInt32) (s1 s2 : String) : Called :=
 def isRowCount (n : Nat) : Except String (List (FileRow × Option (Source × List Run.Mark))) → Bool
   | .ok rows => rows.length == n
   | .error _ => false
-
-def errIs {α : Type} : Except String α → String → Bool
-  | .error e, m => e == m
-  | .ok _, _ => false
 
 def settles : List (String × Bool) :=
   [ ("settle: every line ok and exit 0 gives a row per file",

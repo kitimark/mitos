@@ -1,6 +1,7 @@
 module
 
 public import MitosRun.Tables
+public import Std.Data.HashSet
 
 @[expose] public section
 
@@ -142,13 +143,47 @@ theorem TreeEntry.ofLine_eq_ok_iff {s : String} {e : TreeEntry} :
   subst hs
   exact TreeEntry.ofLine_line hv
 
+/-- Whether no path of `ps` is in `seen` and no path of `ps` repeats, read once through a hash set
+(#1160): `decide ps.Nodup` compares every pair, 7 s on kubernetes's 31,268 paths. -/
+def nodupFrom (seen : Std.HashSet String) : List String → Bool
+  | [] => true
+  | p :: ps => if seen.contains p then false else nodupFrom (seen.insert p) ps
+
+theorem nodupFrom_eq_true_iff {seen : Std.HashSet String} {ps : List String} :
+    nodupFrom seen ps = true ↔ ps.Nodup ∧ ∀ p ∈ ps, p ∉ seen := by
+  induction ps generalizing seen with
+  | nil => simp [nodupFrom]
+  | cons p ps ih =>
+    unfold nodupFrom
+    split
+    · rename_i h
+      simp only [Bool.false_eq_true, false_iff, not_and, not_forall]
+      exact fun _ => ⟨p, List.mem_cons_self, by simpa using h⟩
+    · rename_i h
+      rw [ih]
+      simp only [Std.HashSet.mem_insert, beq_iff_eq, not_or, List.nodup_cons, List.mem_cons,
+        forall_eq_or_imp]
+      have hp : p ∉ seen := by simpa using h
+      constructor
+      · rintro ⟨hnd, hall⟩
+        exact ⟨⟨fun hm => (hall p hm).1 rfl, hnd⟩, hp, fun q hq => (hall q hq).2⟩
+      · rintro ⟨⟨hnm, hnd⟩, -, hall⟩
+        exact ⟨hnd, fun q hq => ⟨fun h => hnm (h ▸ hq), hall q hq⟩⟩
+
+/-- `decide ps.Nodup`, in linear expected time. -/
+def pathsNodup (ps : List String) : Bool := nodupFrom {} ps
+
+theorem pathsNodup_eq_decide (ps : List String) : pathsNodup ps = decide ps.Nodup := by
+  rw [Bool.eq_iff_iff, pathsNodup, nodupFrom_eq_true_iff, decide_eq_true_iff]
+  simp [Std.HashSet.not_mem_empty]
+
 /-- The entries of `git ls-tree -r -z --full-tree <commit>`, each followed by a NUL. A path listed
 twice is refused (a crafted tree: `git fsck` rejects it, a fetch without `transfer.fsckObjects`
 does not). -/
 def parseTree (out : String) : Except String (List TreeEntry) := do
   let es ← ((splitStr '\x00' out).dropLast).mapM TreeEntry.ofLine
   if String.join (es.map (·.line ++ "\x00")) != out then throw "the tree listing does not read back"
-  if !decide (es.map (·.path)).Nodup then throw "a path is listed twice"
+  if !pathsNodup (es.map (·.path)) then throw "a path is listed twice"
   return es
 
 theorem TreeEntry.line_no_nul_of_ofLine {s : String} {e : TreeEntry} (hs : s = e.line)
@@ -189,7 +224,8 @@ theorem parseTree_eq_ok_iff {out : String} {es : List TreeEntry} :
         · rename_i hnd
           cases h
           simp only [bne_iff_ne, ne_eq, Decidable.not_not] at hj
-          simp only [Bool.not_eq_true', decide_eq_false_iff_not, Decidable.not_not] at hnd
+          simp only [pathsNodup_eq_decide, Bool.not_eq_true', decide_eq_false_iff_not,
+            Decidable.not_not] at hnd
           refine ⟨hj.symm, fun e he => ?_, hnd⟩
           obtain ⟨piece, hpiece, hx⟩ := mem_of_mapM_ok hes e he
           obtain ⟨hs, hv⟩ := TreeEntry.ofLine_eq_ok_iff.1 hx
@@ -220,7 +256,7 @@ theorem parseTree_eq_ok_iff {out : String} {es : List TreeEntry} :
     unfold parseTree
     simp only [bind, Except.bind, pure, Except.pure, hdrop, hm]
     have h1 : (String.join (es.map (·.line ++ "\x00")) != out) = false := by simpa using hj.symm
-    simp [h1, hnd]
+    simp [h1, hnd, pathsNodup_eq_decide]
 
 theorem parseTree_paths_nodup {out : String} {es : List TreeEntry} (h : parseTree out = .ok es) :
     (es.map (·.path)).Nodup := (parseTree_eq_ok_iff.1 h).2.2
