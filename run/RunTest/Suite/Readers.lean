@@ -274,9 +274,10 @@ def chunkChecks : List (String × Bool) :=
     ("chunks keeps a path longer than the budget as a chunk of one",
       chunks 3 (fun (s : String) => s.length) ["aaaaaa", "b"] == [["aaaaaa"], ["b"]]),
     ("chunks of the empty list is empty", chunks 3 (fun (s : String) => s.length) [] == ([] : List (List String))),
-    ("the budget is at most 1 MiB and 128 KiB without a number",
-      budgetOf "2097152\n" == 1048576 && budgetOf "1000\n" == 500 && budgetOf "x" == 131072 &&
-        budgetOf "99999999999" == 1048576) ]
+    ("a list file is each path and its NUL, a space kept",
+      listText ["go.mod", "a b/go.mod"] == "go.mod\x00a b/go.mod\x00" && listText [] == ""),
+    ("a path costs its bytes and its NUL", listCost "go.mod" == 7 && listCost "é" == 3),
+    ("the list budget is half the worker's 64 MiB input cap", listBudget * 2 == 64 * 1024 * 1024) ]
 
 /-! ### Exit codes -/
 

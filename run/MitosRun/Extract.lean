@@ -10,7 +10,8 @@ import all Lean.Data.Json.FromToJson.Basic
 
 /-!
 `run/MitosRun/Extract.lean`: the runner's side of `mitos-gate extract` (P3-005's
-protocol). `select` and `run` are called once per plugin per chunk of arguments; every line they
+protocol). `select` and `run` are called once per plugin per chunk of paths, which a run of the
+pinned repositories fits in one, so each builds the plugin's worker once; every line they
 print is read back against what was asked. A worker's marks pass the runner only when they are
 what an `Anchored` extractor prints: no `binds`, each once, in file order, at most `maxMarks`.
 -/
@@ -20,26 +21,18 @@ namespace MitosRun
 open Lean (Json)
 open Mitos
 
-/-! ## Arguments in chunks -/
+/-! ## Paths in chunks -/
 
-/-- The most bytes of arguments one call takes: 1 MiB. -/
-def maxArgBudget : Nat := 1024 * 1024
+/-- The most bytes of paths one call takes in its `--paths-from` list: 32 MiB, half the worker's
+64 MiB input cap (`MitosGate.Worker.Caps`), since `extract select` hands the worker the same
+paths, each followed by a NUL. -/
+def listBudget : Nat := 32 * 1024 * 1024
 
-/-- The bytes `extract` may take in arguments per call, from what `getconf ARG_MAX` printed: half
-of it, which the environment shares, and at most 1 MiB; 128 KiB when it printed no number. -/
-def budgetOf (printed : String) : Nat :=
-  match printed.trimAscii.toString.toNat? with
-  | some n => min maxArgBudget (n / 2)
-  | none => 128 * 1024
+/-- What one path costs in a list: its bytes and its NUL. -/
+def listCost (s : String) : Nat := s.utf8ByteSize + 1
 
-theorem budgetOf_le (printed : String) : budgetOf printed ≤ maxArgBudget := by
-  unfold budgetOf
-  split
-  · exact Nat.min_le_left _ _
-  · decide
-
-/-- What one argument costs in `ARG_MAX`: its bytes, its NUL and its pointer. -/
-def argCost (s : String) : Nat := s.utf8ByteSize + 9
+/-- The text of a `--paths-from` list: each path followed by a NUL, which no git path holds. -/
+def listText (paths : List String) : String := String.join (paths.map (· ++ "\x00"))
 
 def chunksAux {α : Type} (budget : Nat) (cost : α → Nat) : List α → List α → Nat → List (List α)
   | [], acc, _ => if acc.isEmpty then [] else [acc.reverse]
@@ -739,31 +732,28 @@ def callProcess (cmd : String) (args : Array String) : IO (UInt32 × String × S
   let err ← IO.ofExcept (← IO.wait err)
   return (code, out, err)
 
-/-- `getconf ARG_MAX`, as `budgetOf` reads it. -/
-def argBudget : IO Nat := do
-  try
-    let (code, out, _) ← callProcess "getconf" #["ARG_MAX"]
-    return budgetOf (if code == 0 then out else "")
-  catch _ => return budgetOf ""
-
-/-- One call of `mitos-gate extract <command> --plugin <plugin> -- <args>`. -/
+/-- One call of `mitos-gate extract <command> --plugin <plugin> --paths-from <list>`, with `args`
+written to `list` first. One call builds the plugin's worker once, however many paths it takes. -/
 def extractCall (cmd : Cmd) (gate : String) (ws root : System.FilePath) (plugin : String)
-    (args : List String) : IO Called := do
+    (list : System.FilePath) (args : List String) : IO Called := do
   let name := match cmd with | .select => "select" | .run => "run"
+  if let some dir := list.parent then IO.FS.createDirAll dir
+  IO.FS.writeFile list (listText args)
   let (code, out, err) ← callProcess gate
-    (#["extract", name, "--workspace", ws.toString, "--mitos-root", root.toString,
-      "--plugin", plugin, "--"] ++ args.toArray)
+    #["extract", name, "--workspace", ws.toString, "--mitos-root", root.toString,
+      "--plugin", plugin, "--paths-from", list.toString]
   return calledOfExit cmd code out err
 
-/-- `extract select` for one plugin over one chunk of paths. -/
-def select (gate : String) (ws root : System.FilePath) (plugin : String) (paths : List String) :
-    IO Called :=
-  extractCall .select gate ws root plugin paths
+/-- `extract select` for one plugin over one chunk of paths, through the list file `list`. -/
+def select (gate : String) (ws root : System.FilePath) (plugin : String) (list : System.FilePath)
+    (paths : List String) : IO Called :=
+  extractCall .select gate ws root plugin list paths
 
-/-- `extract run` for one plugin over one chunk of files, each the path of a blob's bytes. -/
+/-- `extract run` for one plugin over one chunk of files, each the path of a blob's bytes, through
+the list file `list`. -/
 def extractRun (gate : String) (ws root : System.FilePath) (plugin : String)
-    (files : List String) : IO Called :=
-  extractCall .run gate ws root plugin files
+    (list : System.FilePath) (files : List String) : IO Called :=
+  extractCall .run gate ws root plugin list files
 
 /-- The plugins with a record in `<workspace>/accepted/`, in byte order, as `extract select` lists
 them; a missing folder, or a record whose name is not a plain identifier, is refused. -/

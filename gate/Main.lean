@@ -75,6 +75,10 @@ def usage : String := s!"usage:
   mitos-gate extract select --workspace <dir> [--plugin <P>]... [--mitos-root <dir>] [--seconds N] [--keep] -- <path>...
                                                  <path><TAB><plugin> for each path that an accepted
                                                  plugin's model reads (default: every record in accepted/)
+  mitos-gate extract run|select ... --paths-from <list>
+                                                 the same, with the files or paths read from <list>, each
+                                                 followed by a NUL, in place of arguments: one worker
+                                                 build serves any number of paths
   mitos-gate cheats [--jobs N] [--timeout S] [case]...
                                                  run the cheat corpus (eval/cheats/), N runs at a time
                                                  (default 4), each stopped after S seconds (default 600)

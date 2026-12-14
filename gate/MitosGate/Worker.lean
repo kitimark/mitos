@@ -410,6 +410,47 @@ def withWorker (c : Accept.Config) (i : Accept.Inputs) (keep : Bool)
     if keep then IO.println (ciLine s!"  (judging directory kept: {dir})")
     else IO.FS.removeDirAll dir
 
+/-! ## A list of paths in a file -/
+
+/-- The most bytes `--paths-from` reads: the worker's input cap, which `extract select` gives the
+worker the same paths under. -/
+def maxListBytes : Nat := ({} : Caps).input
+
+/-- The pieces of a list's text before each NUL, and the empty piece after the last. -/
+def listPieces (text : String) : List String := (text.splitOn "\x00").dropLast
+
+/-- The paths of a `--paths-from` list: each path followed by one NUL, as `runReads` writes them to
+the worker, so no path is cut at a space or a newline. Refused unless the text is exactly its
+paths, each non-empty and followed by a NUL. -/
+def readList (text : String) : Except String (List String) :=
+  if (listPieces text).contains "" then .error "a path is empty"
+  else if String.join ((listPieces text).map (· ++ "\x00")) != text then
+    .error "the list does not end in a NUL"
+  else .ok (listPieces text)
+
+/-- A list `readList` accepts is its paths, each followed by a NUL, and none of them is empty. -/
+theorem readList_eq_ok {text : String} {ps : List String} (h : readList text = .ok ps) :
+    String.join (ps.map (· ++ "\x00")) = text ∧ ∀ p ∈ ps, p ≠ "" := by
+  unfold readList at h
+  split at h
+  · cases h
+  · rename_i hne
+    split at h
+    · cases h
+    · rename_i hj
+      cases h
+      simp only [bne_iff_ne, ne_eq, Decidable.not_not] at hj
+      refine ⟨hj, ?_⟩
+      intro p hp hpe
+      subst hpe
+      exact hne (by simpa using hp)
+
+#guard (readList "go.mod\x00a b/go.mod\x00").toOption == some ["go.mod", "a b/go.mod"]
+#guard (readList "").toOption == some []
+#guard (readList "go.mod").toOption.isNone
+#guard (readList "go.mod\x00\x00").toOption.isNone
+#guard (readList "\x00").toOption.isNone
+
 /-! ## The command line -/
 
 structure Args where
@@ -418,6 +459,7 @@ structure Args where
   plugins : List String := []
   seconds : Nat := defaultSeconds
   keep : Bool := false
+  pathsFrom : Option String := none
   rest : List String := []
 
 def parseArgs : List String → Args → Except String Args
@@ -429,6 +471,7 @@ def parseArgs : List String → Args → Except String Args
     | some n => parseArgs rest { a with seconds := n }
     | none => .error s!"--seconds {v} is not a number"
   | "--keep" :: rest, a => parseArgs rest { a with keep := true }
+  | "--paths-from" :: v :: rest, a => parseArgs rest { a with pathsFrom := some v }
   | f :: rest, a =>
     if f.startsWith "--" then .error s!"unknown or incomplete option {f}"
     else parseArgs rest { a with rest := a.rest ++ [f] }
@@ -450,6 +493,19 @@ def refuse (usage msg : String) : IO UInt32 := do
   IO.eprintln (ciLine s!"extract: {msg}")
   IO.eprintln usage
   return 2
+
+/-- The paths of a call: its file arguments, or the paths of its `--paths-from` list, never both.
+The list's size is checked before it is read. -/
+def pathsOf (a : Args) : IO (Except String (List String)) := do
+  let some f := a.pathsFrom | return .ok a.rest
+  if !a.rest.isEmpty then
+    return .error "give the paths as arguments or with --paths-from, not both"
+  let size := (← (FilePath.mk f).metadata).byteSize.toNat
+  if maxListBytes < size then
+    return .error s!"--paths-from {f} holds {size} bytes, more than {maxListBytes}"
+  let some text := String.fromUTF8? (← IO.FS.readBinFile f)
+    | return .error s!"--paths-from {f} is not UTF-8"
+  return (readList text).mapError (s!"--paths-from {f}: " ++ ·)
 
 /-- `extract run`: one JSON line per file, in order. 0 when every file ended `ok`, 1 when one did
 not, 2 when nothing ran. -/
@@ -512,10 +568,14 @@ def cli (args : List String) (usage : String) : IO UInt32 := do
       match parseArgs rest {} with
       | .error e => refuse usage e
       | .ok a =>
-        match cmd with
-        | "run" => runCommand a usage
-        | "select" => selectCommand a usage
-        | _ => refuse usage s!"there is no command {cmd}: run or select"
+        match ← pathsOf a with
+        | .error e => refuse usage e
+        | .ok paths =>
+          let a := { a with rest := paths }
+          match cmd with
+          | "run" => runCommand a usage
+          | "select" => selectCommand a usage
+          | _ => refuse usage s!"there is no command {cmd}: run or select"
     | [] => refuse usage "expected run or select"
   catch e =>
     IO.eprintln (ciLine s!"extract: {e}")
