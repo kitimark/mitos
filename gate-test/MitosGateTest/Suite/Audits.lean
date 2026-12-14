@@ -5,7 +5,6 @@ public import MitosGate.AuditView
 public import MitosGate.Lock
 public import MitosGateTest.Suite
 meta import MitosGateTest.Suite
-public import MitosGateTest.Suite.WatchAudit
 public import MitosGateTest.Workspace
 
 @[expose] public section
@@ -33,8 +32,42 @@ initializer, an audit that throws.
 namespace MitosGateTest.Suite.Audits
 
 open Lean MitosGate.AuditRun
-open MitosGateTest.Suite.WatchAudit (elaborate failsWithOne leanTimeoutMs)
 open System (FilePath)
+
+/-- How long one elaboration may take. -/
+def leanTimeoutMs : Nat := 600000
+
+/-- Elaborate `file` with `lean` in `root`, as `lake env lean` did. -/
+def elaborate (root file : FilePath) : IO IO.Process.Output :=
+  Workspace.runProc "lean" #[file.toString] (some root) (timeoutMs := some leanTimeoutMs)
+
+/-- The rest of `s` after the first occurrence of `p`. -/
+def dropThrough (p : List Char) : List Char → Option (List Char)
+  | [] => if p.isEmpty then some [] else none
+  | c :: cs => if p.isPrefixOf (c :: cs) then some ((c :: cs).drop p.length) else dropThrough p cs
+
+/-- `line` matches the extended regular expression `: error: p₀.*p₁…`, with a `$` when `stop`, as
+`grep -E` read it: the parts hold no other regular expression syntax. -/
+def errorMatches (parts : List String) (stop : Bool) (line : String) : Bool :=
+  match ((": error: " ++ parts.headD "") :: parts.drop 1) with
+  | [] => true
+  | first :: more =>
+    match dropThrough first.toList line.toList with
+    | none => false
+    | some rest =>
+      let inOrder (qs : List String) (r : List Char) : Bool :=
+        (qs.foldlM (fun r q => dropThrough q.toList r) r).isSome
+      if !stop then inOrder more rest
+      else match more.getLast? with
+        | none => rest.isEmpty
+        | some last =>
+          rest.length ≥ last.length && last.toList.isSuffixOf rest &&
+            inOrder more.dropLast (rest.take (rest.length - last.length))
+
+/-- The output fails, with exactly one `: error: ` line, and that line matches the pattern. -/
+def failsWithOne (out : IO.Process.Output) (parts : List String) (stop : Bool) : Bool :=
+  let errors := (out.stdout.splitOn "\n").filter (fun l => (l.splitOn ": error: ").length > 1)
+  out.exitCode != 0 && errors.length == 1 && errors.any (errorMatches parts stop)
 
 /-- The programs whose closures discovery reads. Both declare `main`, so each is imported alone.
 The test driver's closure includes the suites it loads (`MitosGateTest.Discover`). -/
@@ -44,17 +77,13 @@ def discoveryRoots : List Name := [`Main, `MitosGateTest.Main]
 an audit updates this list. -/
 def expectedAudits : List (Name × List (Name × Name)) :=
   [(`Main,
-      [(`MitosGate.WatchAudit.auditedStatements, `MitosGate.Watch),
-        (`MitosGate.SuitesAudit.audit, `MitosGate.SuitesAudit), (`MitosGate.Yaml.audit, `MitosGate.Yaml),
+      [(`MitosGate.SuitesAudit.audit, `MitosGate.SuitesAudit), (`MitosGate.Yaml.audit, `MitosGate.Yaml),
         (`MitosGate.Sandbox.audit, `MitosGate.Sandbox), (`MitosGate.CheatsRun.audit, `MitosGate.CheatsRun),
-        (`MitosGate.CheatsFixture.audit, `MitosGate.CheatsFixture),
-        (`MitosGate.LandCloses.Fixtures.audit, `MitosGate.LandCloses.Fixtures)]),
+        (`MitosGate.CheatsFixture.audit, `MitosGate.CheatsFixture)]),
     (`MitosGateTest.Main,
-      [(`MitosGate.WatchAudit.auditedStatements, `MitosGate.Watch),
-        (`MitosGate.SuitesAudit.audit, `MitosGate.SuitesAudit), (`MitosGate.Yaml.audit, `MitosGate.Yaml),
+      [(`MitosGate.SuitesAudit.audit, `MitosGate.SuitesAudit), (`MitosGate.Yaml.audit, `MitosGate.Yaml),
         (`MitosGate.Sandbox.audit, `MitosGate.Sandbox), (`MitosGate.CheatsRun.audit, `MitosGate.CheatsRun),
-        (`MitosGate.CheatsFixture.audit, `MitosGate.CheatsFixture),
-        (`MitosGate.LandCloses.Fixtures.audit, `MitosGate.LandCloses.Fixtures)])]
+        (`MitosGate.CheatsFixture.audit, `MitosGate.CheatsFixture)])]
 
 /-- The same elements, each once, in any order. -/
 def sameSet [BEq α] (xs ys : List α) : Bool :=
@@ -70,38 +99,38 @@ structure Planted where
   text : String
 
 /-- Seven modules, each holding what a module's view of its imports lacks, under
-`MitosGate.Watch`, which the Watch audit scans. -/
+`MitosGate.DecideList`, one of the roots that the suites audit (`MitosGate.SuitesAudit`) scans. -/
 def k1 : Planted := ⟨`PlantedK1, plantedHeader [`Init] ++ "private def k1Impl (_ : Nat) : Nat := 0
 @[implemented_by k1Impl] private def k1Helper (n : Nat) : Nat := n
-public def MitosGate.Watch.plantedK1 (n : Nat) : Nat := k1Helper n
+public def MitosGate.DecideList.plantedK1 (n : Nat) : Nat := k1Helper n
 "⟩
 
 def k2 : Planted := ⟨`PlantedK2, plantedHeader [`Init] ++
-  "private theorem MitosGate.Watch.plantedK2 : (2 : Nat) = 2 := sorry\n"⟩
+  "private theorem MitosGate.DecideList.plantedK2 : (2 : Nat) = 2 := sorry\n"⟩
 
 def k3 : Planted := ⟨`PlantedK3, plantedHeader [`Init] ++ "@[extern \"mitos_k3\"] public def k3Ext (n : Nat) : Nat := n
-public def MitosGate.Watch.plantedK3 (n : Nat) : Nat := k3Ext n
+public def MitosGate.DecideList.plantedK3 (n : Nat) : Nat := k3Ext n
 "⟩
 
-def k4 : Planted := ⟨`PlantedK4, plantedHeader [`Init] ++ "public def MitosGate.Watch.plantedK4Init : IO Nat := pure 1
-@[init MitosGate.Watch.plantedK4Init] public opaque MitosGate.Watch.plantedK4 : Nat
+def k4 : Planted := ⟨`PlantedK4, plantedHeader [`Init] ++ "public def MitosGate.DecideList.plantedK4Init : IO Nat := pure 1
+@[init MitosGate.DecideList.plantedK4Init] public opaque MitosGate.DecideList.plantedK4 : Nat
 "⟩
 
 def k5 : Planted := ⟨`PlantedK5, plantedHeader [`Init] ++
-  "public theorem MitosGate.Watch.plantedK5 : (5 : Nat) = 5 := sorry\n"⟩
+  "public theorem MitosGate.DecideList.plantedK5 : (5 : Nat) = 5 := sorry\n"⟩
 
 def k6 : Planted := ⟨`PlantedK6, plantedHeader [`Init] ++ "private def k6Impl (_ : Nat) : Nat := 0
 @[implemented_by k6Impl] private def k6Inner (n : Nat) : Nat := n
 public def k6Fast (n : Nat) : Nat := k6Inner n
-public def MitosGate.Watch.plantedK6 (n : Nat) : Nat := n
-@[csimp] public theorem k6Swap : @MitosGate.Watch.plantedK6 = @k6Fast := by
+public def MitosGate.DecideList.plantedK6 (n : Nat) : Nat := n
+@[csimp] public theorem k6Swap : @MitosGate.DecideList.plantedK6 = @k6Fast := by
   funext n
   rfl
 "⟩
 
 def k7 : Planted := ⟨`PlantedK7, plantedHeader [`Init] ++
-  "private partial def MitosGate.Watch.plantedK7 (n : Nat) : Nat := MitosGate.Watch.plantedK7 n
-public def MitosGate.Watch.useK7 (n : Nat) : Nat := MitosGate.Watch.plantedK7 n
+  "private partial def MitosGate.DecideList.plantedK7 (n : Nat) : Nat := MitosGate.DecideList.plantedK7 n
+public def MitosGate.DecideList.useK7 (n : Nat) : Nat := MitosGate.DecideList.plantedK7 n
 "⟩
 
 /-- An audit that `table` does not list. -/
@@ -141,7 +170,7 @@ def throws : Planted := ⟨`PlantedThrows, plantedHeader [`MitosGate.AuditView] 
 def plantedModules : List Planted := [k1, k2, k3, k4, k5, k6, k7, extra, forms, initializer, throws]
 
 /-- A planted case of an audit: the case's name, the planted module, the audit and its module, and
-the one error line it must give (`WatchAudit.errorMatches`, with its `$`). -/
+the one error line it must give (`errorMatches`, with its `$`). -/
 structure Case where
   name : String
   planted : Name
@@ -149,25 +178,25 @@ structure Case where
   auditModule : Name
   parts : List String
 
-def watch : Name := `MitosGate.WatchAudit.auditedStatements
+def suites : Name := `MitosGate.SuitesAudit.audit
 
 def mayRun (who what : String) : List String :=
-  [s!"{who} may run other code than its definition: [{what}]"]
+  [s!"SuitesAudit: {who} may run other code than its definition: [{what}]"]
 
 def cases : List Case :=
-  [ ⟨"privateImplementedBy", `PlantedK1, watch, `MitosGate.Watch,
+  [ ⟨"privateImplementedBy", `PlantedK1, suites, `MitosGate.SuitesAudit,
       mayRun "_private.PlantedK1.0.k1Helper" "implemented_by _private.PlantedK1.0.k1Impl"⟩,
-    ⟨"privateSorryTheorem", `PlantedK2, watch, `MitosGate.Watch,
-      ["_private.PlantedK2.0.MitosGate.Watch.plantedK2 depends on the axiom sorryAx"]⟩,
-    ⟨"externBehindAHiddenBody", `PlantedK3, watch, `MitosGate.Watch, mayRun "k3Ext" "extern"⟩,
-    ⟨"anInitOnAPublicOpaque", `PlantedK4, watch, `MitosGate.Watch,
-      mayRun "MitosGate.Watch.plantedK4" "init"⟩,
+    ⟨"privateSorryTheorem", `PlantedK2, suites, `MitosGate.SuitesAudit,
+      ["SuitesAudit: _private.PlantedK2.0.MitosGate.DecideList.plantedK2 depends on non-standard axiom sorryAx"]⟩,
+    ⟨"externBehindAHiddenBody", `PlantedK3, suites, `MitosGate.SuitesAudit, mayRun "k3Ext" "extern"⟩,
+    ⟨"anInitOnAPublicOpaque", `PlantedK4, suites, `MitosGate.SuitesAudit,
+      mayRun "MitosGate.DecideList.plantedK4" "init"⟩,
     ⟨"anImportedSorryTheoremUnderAKindScan", `PlantedK5, `MitosGate.CheatsFixture.audit,
-      `MitosGate.CheatsFixture, ["MitosGate.Watch.plantedK5 depends on the axiom sorryAx"]⟩,
-    ⟨"csimpTargetWithAPrivateCallee", `PlantedK6, watch, `MitosGate.Watch,
+      `MitosGate.CheatsFixture, ["MitosGate.DecideList.plantedK5 depends on the axiom sorryAx"]⟩,
+    ⟨"csimpTargetWithAPrivateCallee", `PlantedK6, suites, `MitosGate.SuitesAudit,
       mayRun "_private.PlantedK6.0.k6Inner" "implemented_by _private.PlantedK6.0.k6Impl"⟩,
-    ⟨"privatePartialCallee", `PlantedK7, watch, `MitosGate.Watch,
-      mayRun "_private.PlantedK7.0.MitosGate.Watch.plantedK7._unsafe_rec"
+    ⟨"privatePartialCallee", `PlantedK7, suites, `MitosGate.SuitesAudit,
+      mayRun "_private.PlantedK7.0.MitosGate.DecideList.plantedK7._unsafe_rec"
         "the body of a partial definition"⟩ ]
 
 /-- The text of a child that runs discovery on a planted module, as the suite runs it on the gate,
@@ -243,14 +272,14 @@ def run (ctx : Context) : CheckM Unit := do
         expect s!"everyTableAuditPassesOnTheGate: {fn}" (judge fn out.exitCode out.stdout) (outText out)
     let out ← elaborate root (root / "gate-test" / "probes" / "YamlGuards.lean")
     expect "yamlGuardsPass" (out.exitCode == 0 && out.stdout == "yaml guards passed\n") (outText out)
-    IO.FS.writeFile file ("\n".intercalate (["module", "", s!"meta import MitosGate.Watch"] ++
-      probeLines [] watch) ++ "\n")
+    IO.FS.writeFile file ("\n".intercalate (["module", "", s!"meta import MitosGate.SuitesAudit"] ++
+      probeLines [] suites) ++ "\n")
     let out ← elaborate root file
     expect "aModuleTriggerIsRefused"
       (failsWithOne out [MitosGate.AuditView.Refusal.render .moduleHeader] true) (outText out)
-    IO.FS.writeFile file ("import MitosGate.Watch\n\n#eval show Lean.CoreM Unit from do\n" ++
-      "  Lean.setEnv (← Lean.importModules #[{ module := `MitosGate.Watch }] {})\n" ++
-      s!"  discard <| {watch} (← MitosGate.AuditView.PrivateView.current)\n")
+    IO.FS.writeFile file ("import MitosGate.SuitesAudit\n\n#eval show Lean.CoreM Unit from do\n" ++
+      "  Lean.setEnv (← Lean.importModules #[{ module := `MitosGate.SuitesAudit }] {})\n" ++
+      s!"  discard <| {suites} (← MitosGate.AuditView.PrivateView.current)\n")
     let out ← elaborate root file
     expect "anEnvironmentWithoutExtensionsIsRefused"
       (failsWithOne out [MitosGate.AuditView.Refusal.render .noExtensions] true) (outText out)

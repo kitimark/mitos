@@ -22,9 +22,8 @@ open Lean
 /-- Every audit of the gate, a closed list. The names are spelled with single backticks, so this
 module imports no audit. -/
 public def table : List Name :=
-  [`MitosGate.WatchAudit.auditedStatements, `MitosGate.SuitesAudit.audit, `MitosGate.Yaml.audit,
-    `MitosGate.Sandbox.audit, `MitosGate.CheatsRun.audit, `MitosGate.CheatsFixture.audit,
-    `MitosGate.LandCloses.Fixtures.audit]
+  [`MitosGate.SuitesAudit.audit, `MitosGate.Yaml.audit, `MitosGate.Sandbox.audit,
+    `MitosGate.CheatsRun.audit, `MitosGate.CheatsFixture.audit]
 
 /-- The line a probe prints after its audit returned. -/
 @[expose] public def marker (fn : Name) : String := s!"audit passed: {fn}"
@@ -175,7 +174,7 @@ theorem aSecondLineFails (fn : Name) :
 
 #guard !inRoots gateRoots `Lean.Elab.Command && !inRoots gateRoots `PlantedK1
 #guard inRoots gateRoots `MitosGateTest.Main && inRoots gateRoots `Main &&
-  inRoots gateRoots `MitosGate.Watch
+  inRoots gateRoots `MitosGate.SuitesAudit
 #guard judge `MitosGate.Yaml.audit 0 "audit passed: MitosGate.Yaml.audit\n"
 #guard !judge `MitosGate.Yaml.audit 0 "audit passed: MitosGate.Yaml.audit"
 #guard takesView [mkConst ``Nat, mkConst ``MitosGate.AuditView.PrivateView]

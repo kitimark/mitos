@@ -87,18 +87,9 @@ def usage : String := s!"usage:
                                                  accept the shard records only when both jobs
                                                  succeeded and the records are the partition of the
                                                  case directory; publish the logs into <dir>
-  mitos-gate land-closes <repo> <pull.json> [<issues-dir>]
-                                                 the issues a land merge of the pull request closes:
-                                                 those its body names, and with the issue reads in
-                                                 <issues-dir>, those that are open issues of <repo>
   mitos-gate suites verify [--prefix <name>] [--root <dir>] --job <name>=<status>... --shards <n> <dir>...
                                                  verify gate suite shard records against Git HEAD and
-                                                 job conclusions, failing closed on any gap or mismatch
-  mitos-gate watch unanswered --owner <login> [--issue-comments <file>] [--review-comments <file>]
-                    [--reviews <file>]           the words of <login> that no later answer follows, per
-                                                 thread, as one line of JSON; each file is one route's
-                                                 answer read with gh api --paginate --slurp. Exit 1: a
-                                                 file, an answer or one of <login>'s items is refused"
+                                                 job conclusions, failing closed on any gap or mismatch"
 
 partial def parseAccept (args : List String) (c : Accept.Config) : Except String Accept.Config :=
   match args with
@@ -251,10 +242,8 @@ def cli (args : List String) : IO UInt32 := do
   | "sandbox" :: rest => SandboxCli.run rest
   | "extract" :: rest => Worker.cli rest usage
   | "cheats" :: rest => CheatsRun.cli rest usage
-  | "land-closes" :: rest => LandClosesCli.cli rest usage
   | "workflow" :: rest => WorkflowCli.cli rest usage
   | "suites" :: rest => SuitesCli.cli rest usage
-  | "watch" :: rest => WatchCli.cli rest usage
   | _ => IO.eprintln usage; return 2
 
 public def main (args : List String) : IO UInt32 := do
