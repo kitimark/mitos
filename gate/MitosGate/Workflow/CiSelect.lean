@@ -141,8 +141,8 @@ def hasSuffix (ext f : String) : Bool := ext.toList.reverse.isPrefixOf f.toList.
 
 def isScript (f : String) : Bool := scriptExts.any (hasSuffix · f)
 
-/-- The two folders of captured inputs below `gate/` (read by the gate suites, never compiled). -/
-def fixtureDirs : List String := ["watch-fixtures", "workflow-fixtures"]
+/-- The folders of captured inputs below `gate/` (read by the gate suites, never compiled). -/
+def fixtureDirs : List String := ["workflow-fixtures"]
 
 /-- The table. A folder row needs a file below the folder; the last row makes every path that no
 other row names shared. The first two rows keep shared the retired Land files that core's
@@ -418,16 +418,16 @@ from the working tree. Projection is what keeps such a reader honest: the gate-t
 #guard select ciLanes ["gate/workflow-tree-check.py", "plan/phase-3.md"] ==
   ["core", "gate-tests-0", "gate-tests-1", "gate-tests-2", "lean-tests-0", "run-tests-0"]
 #guard select ciLanes ["gate/land_capture.py", "gate/test_land_capture.py",
-  "gate/watch-fixtures/routes/runs.json", "gate/workflow-fixtures/placement-land-336.yml",
+  "gate/workflow-fixtures/placement-land-336.yml",
   "gate/app-token-input-contract.test.cjs", "ops/runs/2026-12-09/x.json"] ==
   ["core", "gate-tests-0", "gate-tests-1", "gate-tests-2", "lean-tests-0", "run-tests-0"]
 /- A gate Lean module, `Main.lean`, the vendored parser, an unknown folder or a script in a folder
 no row names: every lane. #988 is the PR whose Sandbox.lean an import-closure rule would have missed. -/
 #guard [["gate/MitosGate/Sandbox.lean", "gate/MitosGate/SandboxCli.lean"],
     ["gate/Main.lean"], ["gate/vendor/l4yaml/Parser.lean"], ["gate/new-folder/x.sh"],
-    ["gate/watch-fixtures"], ["gate/x.lean"], ["gate/lakefile.toml"], ["gate/sub/lakefile.toml"],
+    ["gate/workflow-fixtures"], ["gate/x.lean"], ["gate/lakefile.toml"], ["gate/sub/lakefile.toml"],
     ["gate/MitosGate/Workflow/CiSelect.lean", "docs/process.md"], ["gate/run.bash"],
-    ["gate/watch-fixtures/../Main.lean"], ["gate/watch-fixtures//x.json"], ["gate"]].all
+    ["gate/workflow-fixtures/../Main.lean"], ["gate/workflow-fixtures//x.yml"], ["gate"]].all
   (select ciLanes · == ciLanes)
 /- Every trust path, every lakefile or pin name anywhere, and every unknown path: every lane. -/
 #guard [["gate/Main.lean"], ["docs/process.md", "gate/MitosGate/Lint.lean"],
@@ -448,9 +448,9 @@ no row names: every lane. #988 is the PR whose Sandbox.lean an import-closure ru
 #guard drop "core" ["docs/a.md", "run/Main.lean", ".claude/scripts/land.sh",
   ".claude/scripts/pre-pr-check.sh", "eval/score/S.lean", "gate/land_capture.py"] ==
   ["docs/a.md", ".claude/scripts/pre-pr-check.sh", "eval/score/S.lean"]
-#guard drop "cheat-shard" ["gate/land_capture.py", "gate/watch-fixtures/routes/runs.json",
+#guard drop "cheat-shard" ["gate/land_capture.py", "gate/workflow-fixtures/alias.yml",
   "gate/MitosGate/Lint.lean", "docs/a.md", "eval/score/S.lean"] ==
-  ["gate/land_capture.py", "gate/watch-fixtures/routes/runs.json", "docs/a.md", "eval/score/S.lean"]
+  ["gate/land_capture.py", "gate/workflow-fixtures/alias.yml", "docs/a.md", "eval/score/S.lean"]
 #guard drop "build" ["gate/Main.lean", "eval/score/S.lean", "ops/runs/x.json", "README.md",
   "gate/land_capture.py"] ==
   ["eval/score/S.lean", "ops/runs/x.json", "README.md", "gate/land_capture.py"]

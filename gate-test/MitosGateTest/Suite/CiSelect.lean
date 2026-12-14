@@ -59,7 +59,7 @@ def run (ctx : Context) : CheckM Unit := do
       (code == 0 && out.isEmpty && err.isEmpty && result == some "[\"eval\"]\n")
       s!"exit {code}, stdout {repr out}, stderr {repr err}, result {repr result}"
     let (code, out, err, result) ← runVerb tmp "select"
-      (paths ["gate/land_capture.py", "gate/watch-fixtures/routes/runs.json"])
+      (paths ["gate/land_capture.py", "gate/workflow-fixtures/alias.yml"])
       ["core", "eval", "gate-tests-0", "lean-tests-0", "cheat-shard-0", "accept"]
     expect "select: a change of gate scripts selects the lanes that read them"
       (code == 0 && out.isEmpty && err.isEmpty && result == some "[\"core\",\"gate-tests-0\",\"lean-tests-0\"]\n")
@@ -84,9 +84,9 @@ def run (ctx : Context) : CheckM Unit := do
       (code == 0 && out.isEmpty && err.isEmpty && result == some "eval/score/Score.lean\x00docs/a.md\x00")
       s!"exit {code}, stdout {repr out}, stderr {repr err}, result {repr result}"
     let (code, out, err, result) ← runVerb tmp "drop"
-      (paths ["gate/land_capture.py", "gate/MitosGate/Lint.lean", "gate/watch-fixtures/a.json"]) ["accept"]
+      (paths ["gate/land_capture.py", "gate/MitosGate/Lint.lean", "gate/workflow-fixtures/a.yml"]) ["accept"]
     expect "drop: gate scripts and fixtures go, the Lean modules stay"
-      (code == 0 && out.isEmpty && err.isEmpty && result == some "gate/land_capture.py\x00gate/watch-fixtures/a.json\x00")
+      (code == 0 && out.isEmpty && err.isEmpty && result == some "gate/land_capture.py\x00gate/workflow-fixtures/a.yml\x00")
       s!"exit {code}, stdout {repr out}, stderr {repr err}, result {repr result}"
     for args in [[], ["select"], ["drop", "a", "b"], ["drop", "a", "b", "c", "d"], ["other", "a", "b", "c"]] do
       let (code, out, err) ← call args

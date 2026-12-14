@@ -98,8 +98,8 @@ def run (ctx : Context) : CheckM Unit := do
     let chk (name : String) (code : UInt32) (dir pat : String) (count : Option Nat := none) :=
       check root (tmp / dir) name code pat count
 
-    put "bad/gate/MitosGate/Base/Bad.lean" "import MitosGate.Land\n"
-    chk "a Base file importing MitosGate.Land fails and names the file and line" 1 "bad"
+    put "bad/gate/MitosGate/Base/Bad.lean" "import MitosGate.Lint\n"
+    chk "a Base file importing MitosGate.Lint fails and names the file and line" 1 "bad"
       "gate/MitosGate/Base/Bad.lean:1:"
     put "good/gate/MitosGate/Base/Good.lean" "import Std\nimport Lean.Data.Json\n"
     chk "a Base file importing Std and Lean.Data.Json passes" 0 "good" zero
