@@ -1,6 +1,7 @@
 module
 
 public import MitosGateTest.Suite
+meta import MitosGateTest.Suite
 public import MitosGateTest.Workspace
 public import Lean.Data.Json
 
@@ -587,6 +588,6 @@ def run (ctx : Context) : CheckM Unit := do
         (out.exitCode == 2 && out.stdout.isEmpty && Workspace.has out.stderr "usage:")
         s!"exit {out.exitCode}, stdout {clip out.stdout}, stderr {clip out.stderr}"
 
-def suite : Suite := { module := this_module%, run }
+@[mitos_suite] def suite : Suite := { module := this_module%, run }
 
 end MitosGateTest.Suite.WorkflowCli

@@ -1,6 +1,7 @@
 module
 
 public import MitosGateTest.Suite
+meta import MitosGateTest.Suite
 public import MitosGateTest.Workspace
 
 @[expose] public section
@@ -598,6 +599,6 @@ def run (ctx : Context) : CheckM Unit := do
       expect s!"history-84 {seq}: each noRun follows a second look that found no run at its head"
         (noRunAfterLook out.stdout) out.stdout
 
-def suite : Suite := { module := this_module%, run }
+@[mitos_suite] def suite : Suite := { module := this_module%, run }
 
 end MitosGateTest.Suite.WatchCli

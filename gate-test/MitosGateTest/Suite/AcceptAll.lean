@@ -2,6 +2,7 @@ module
 
 public import MitosGate.Base.Text
 public import MitosGateTest.Suite
+meta import MitosGateTest.Suite
 public import MitosGateTest.Suite.WorkflowNoCache
 public import MitosGateTest.Workspace
 
@@ -1041,6 +1042,6 @@ def run (ctx : Context) : CheckM Unit := do
     scriptCases fx live source plugins
     newCases fx
 
-def suite : Suite := { module := this_module%, run }
+@[mitos_suite] def suite : Suite := { module := this_module%, run }
 
 end MitosGateTest.Suite.AcceptAll

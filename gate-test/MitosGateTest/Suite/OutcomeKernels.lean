@@ -3,6 +3,7 @@ module
 public import Lean.Util.Path
 public import MitosGate.Outcome
 public import MitosGateTest.Suite
+meta import MitosGateTest.Suite
 
 @[expose] public section
 
@@ -64,6 +65,6 @@ def run (_ : Context) : CheckM Unit := do
   expect s!"every kernel Lake can run is in Outcome.kernels (missing: {if missing.isEmpty then "none" else ", ".intercalate missing})"
     missing.isEmpty
 
-def suite : Suite := { module := this_module%, run }
+@[mitos_suite] def suite : Suite := { module := this_module%, run }
 
 end MitosGateTest.Suite.OutcomeKernels

@@ -3,6 +3,7 @@ module
 public import MitosGate.Sandbox
 public import MitosGate.Util
 public import MitosGateTest.Suite
+meta import MitosGateTest.Suite
 public import MitosGateTest.Workspace
 meta import MitosGate.Sandbox
 meta import MitosGateTest.Workspace
@@ -1128,7 +1129,7 @@ def run (ctx : Context) : CheckM Unit := do
     finally
       reap fx.unique
 
-@[expose] def suite : Suite := { module := this_module%, run }
+@[expose, mitos_suite] def suite : Suite := { module := this_module%, run }
 
 -- Every mutant but `std_fds` applies to the author's or the worker's command and changes it: #988's
 -- "all 24 mutants applied", checked when the suite builds. `std_fds` edits the start, not the

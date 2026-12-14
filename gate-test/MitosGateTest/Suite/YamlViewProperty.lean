@@ -2,6 +2,7 @@ module
 
 public import MitosGate.Yaml.View
 public import MitosGateTest.Suite
+meta import MitosGateTest.Suite
 
 @[expose] public section
 
@@ -124,6 +125,6 @@ def run (_ : Context) : CheckM Unit := do
     expect s!"yaml-view: Doc.ofNode refuses {what}" (Doc.ofNode n matches .error _)
       s!"accepted {repr n}"
 
-def suite : Suite := { module := this_module%, run }
+@[mitos_suite] def suite : Suite := { module := this_module%, run }
 
 end MitosGateTest.Suite.YamlViewProperty

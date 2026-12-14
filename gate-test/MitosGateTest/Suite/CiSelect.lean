@@ -1,6 +1,7 @@
 module
 
 public import MitosGateTest.Suite
+meta import MitosGateTest.Suite
 public import MitosGateTest.Workspace
 public import MitosGate.Workflow.CiSelect
 
@@ -103,6 +104,6 @@ def run (ctx : Context) : CheckM Unit := do
       (lanes.exitCode == 0 && lanes.stdout.splitOn "\n" == ciLanes ++ [""])
       s!"exit {lanes.exitCode}, stdout {repr lanes.stdout}, stderr {repr lanes.stderr}"
 
-def suite : Suite := { module := this_module%, run }
+@[mitos_suite] def suite : Suite := { module := this_module%, run }
 
 end MitosGateTest.Suite.CiSelect

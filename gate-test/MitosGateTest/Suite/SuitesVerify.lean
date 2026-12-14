@@ -3,6 +3,7 @@ module
 public import MitosGate.ContentId
 public import MitosGate.SuitesRecord
 public import MitosGateTest.Suite
+meta import MitosGateTest.Suite
 public import MitosGateTest.Workspace
 
 @[expose] public section
@@ -155,6 +156,6 @@ def run (ctx : Context) : CheckM Unit := do
   case ctx "a run-tests record of the gate-test Lean suites is refused" good 1 "expected 1 suite rows, got 2"
     (dirPrefix := "run-tests")
 
-def suite : Suite := { module := this_module%, run }
+@[mitos_suite] def suite : Suite := { module := this_module%, run }
 
 end MitosGateTest.Suite.SuitesVerify

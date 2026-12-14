@@ -1,6 +1,7 @@
 module
 
 public import MitosGateTest.Suite
+meta import MitosGateTest.Suite
 public import MitosGateTest.Workspace
 
 @[expose] public section
@@ -592,6 +593,6 @@ def run (ctx : Context) : CheckM Unit := do
     for i in [0:25] do
       check root root s!"the live workflows are accepted again, call {i + 2}"
 
-def suite : Suite := { module := this_module%, run }
+@[mitos_suite] def suite : Suite := { module := this_module%, run }
 
 end MitosGateTest.Suite.WorkflowPins

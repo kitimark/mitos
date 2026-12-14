@@ -1,6 +1,7 @@
 module
 
 public import MitosGateTest.Suite
+meta import MitosGateTest.Suite
 public import MitosGateTest.Suite.WorkflowNoCache
 public import MitosGateTest.Workspace
 
@@ -507,6 +508,6 @@ def run (ctx : Context) : CheckM Unit := do
           out.stderr == "workflow ci-shape: workflow or lane script IO error\n" && noPanic out)
         s!"exit {out.exitCode}, stdout {repr (clip out.stdout)}, stderr {repr (clip out.stderr)}"
 
-def suite : Suite := { module := this_module%, run }
+@[mitos_suite] def suite : Suite := { module := this_module%, run }
 
 end MitosGateTest.Suite.WorkflowCiShape

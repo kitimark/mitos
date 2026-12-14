@@ -432,7 +432,7 @@ no row names: every lane. #988 is the PR whose Sandbox.lean an import-closure ru
   (select ciLanes · == ciLanes)
 /- Every trust path, every lakefile or pin name anywhere, and every unknown path: every lane. -/
 #guard [["gate/Main.lean"], ["docs/process.md", "gate/MitosGate/Lint.lean"],
-    ["gate-test/MitosGateTest/Registry.lean"], ["eval/cheats/lib_trace_term/expect"],
+    ["gate-test/MitosGateTest/Discover.lean"], ["eval/cheats/lib_trace_term/expect"],
     ["examples/acme/Models/GoLex.lean"], ["core/Mitos/Core/Spec.lean"], ["statements.lock"],
     [".github/workflows/ci.yml"], ["gate/MitosGate/Workflow/CiSelect.lean"], ["run/RunTest.lean"],
     [".claude/scripts/land.sh"], [".claude/scripts/lib/land-snapshot.sh"], ["lean-toolchain"],

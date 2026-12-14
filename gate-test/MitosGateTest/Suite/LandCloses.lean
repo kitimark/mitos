@@ -2,6 +2,7 @@ module
 
 public import Lean.Data.Json
 public import MitosGateTest.Suite
+meta import MitosGateTest.Suite
 public import MitosGateTest.Workspace
 
 @[expose] public section
@@ -109,6 +110,6 @@ def run (ctx : Context) : CheckM Unit := do
     IO.FS.writeFile pullFile (pull 11 "Closes #4\na\r\r    Closes #5")
     expectRun root "a-lone-carriage-return-stops-reading" #[repo, pullFile] 0 "{\"named\":[4],\"pr\":11}"
 
-def suite : Suite := { module := this_module%, run }
+@[mitos_suite] def suite : Suite := { module := this_module%, run }
 
 end MitosGateTest.Suite.LandCloses

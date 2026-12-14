@@ -1,6 +1,7 @@
 module
 
 public import MitosGateTest.Suite
+meta import MitosGateTest.Suite
 public import MitosGateTest.Workspace
 
 @[expose] public section
@@ -204,6 +205,6 @@ def run (ctx : Context) : CheckM Unit := do
     IO.FS.removeDir (tiny / "four")
     expect "a case the records omit fails" w.isNone (w.getD "")
 
-def suite : Suite := { module := this_module%, run }
+@[mitos_suite] def suite : Suite := { module := this_module%, run }
 
 end MitosGateTest.Suite.CheatsShard

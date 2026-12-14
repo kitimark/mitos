@@ -4,6 +4,7 @@ public import MitosGate.Accept
 public import MitosGate.Corpus
 public import MitosGate.Worker
 public import MitosGateTest.Suite
+meta import MitosGateTest.Suite
 
 @[expose] public section
 
@@ -191,6 +192,6 @@ def run (ctx : Context) : CheckM Unit := do
   stops
   acme ctx
 
-def suite : Suite := { module := this_module%, run }
+@[mitos_suite] def suite : Suite := { module := this_module%, run }
 
 end MitosGateTest.Suite.Corpus

@@ -1,6 +1,7 @@
 module
 
 public import MitosGateTest.Suite
+meta import MitosGateTest.Suite
 public import MitosGateTest.Suite.CheatsRunner
 public import MitosGateTest.Workspace
 
@@ -45,6 +46,6 @@ def run (_ : Context) : CheckM Unit := do
   expectEq "runProc keeps the exit code and output of a child that ends in time"
     (out.exitCode, out.stdout, out.stderr) (3, "out\n", "err\n")
 
-def suite : Suite := { module := this_module%, run }
+@[mitos_suite] def suite : Suite := { module := this_module%, run }
 
 end MitosGateTest.Suite.ChildTimeout
