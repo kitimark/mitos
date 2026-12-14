@@ -516,8 +516,8 @@ Stop and report when: an edit falls outside Owns; a statement or a model looks f
   (counterexample, model issue); a theorem, gate, cheat case or expect line would weaken.
 Budget: <iterations> iterations, <hours> h wall; when it runs out, a stuck report.
 PR: linked issue, runnable command, result and failure case. No session link or ID.
-Author rows also: you did not write <M>; do not read eval/cheats/ or other plugins. Run as a
-  normal user; P3-013's design says how the author session gets one. Each iteration is one
+Author rows also: you did not write <M>; do not read eval/cheats/ or other plugins. Run every
+  lake command as a normal user ("The author's normal user", below). Each iteration is one
   lake exe mitos-gate sandbox author accept --workspace examples/acme --plugin <P> --model <M> --keep;
   --paranoid at the end, --record last. A key mismatch at gate 7 is a model gap: open
   a model issue with the case, the key and a golden file, and stop (counterexample). Budget 40
@@ -526,6 +526,54 @@ Author rows also: you did not write <M>; do not read eval/cheats/ or other plugi
   lake exe mitos-gate runlog --expect-pilot <row> <attempt count> --head ops/runs.
   P3-017 repeats this check against each author's total before reporting (#677).
 ```
+
+**The author's normal user (P3-013's design, #673; P3-014 and P3-015 reuse it).**
+`mitos-gate sandbox author`, `Sandbox.spawn` and `Worker.launch` refuse root, so `accept`,
+`cheats` and `lake test` need a normal user, and the agent containers run the session as root
+(`tasks/P3-003-sandbox.md`, contract items 7 and 8). The session keeps its own user, its
+credentials and its transcript, as question 8's default says, and runs Lean as a second user
+with an empty environment. Only the Lean code is confined: the rule not to read `eval/cheats/` or
+other plugins stays an instruction.
+
+1. **A session that is not root** (`id -u` is not 0), such as an owner's machine or a CI runner,
+   runs every command itself, and items 2 to 4 do not apply.
+2. **Setup, once per host and before attempt 1, as the session's user.** Setup is not an attempt
+   and has no run record; a host where a step fails is a blocked report, not a `stuck` attempt.
+   - Install the pinned `bwrap` (`.github/scripts/install-bubblewrap.sh`), and add the user:
+     `useradd --create-home --shell /bin/bash mitos-author`. It has no password, no group of
+     the session's and no credential.
+   - Install elan where both users read it, `ELAN_HOME=/opt/elan .github/scripts/install-elan.sh`,
+     then the pinned toolchain, `ELAN_HOME=/opt/elan /opt/elan/bin/elan toolchain install
+     "$(cat lean-toolchain)"`, and set `TC` to that toolchain's `lean --print-prefix`. The author
+     user runs `$TC/bin`'s `lean` and `lake` directly, with no elan and no write under `/opt/elan`.
+   - Clone the repository at the row's start commit into `W=/home/mitos-author/mitos`, and let
+     git work there as the session's user: `git config --global --add safe.directory "$W"`.
+   - Fetch what Lake needs from the network while the session's user still has it: `lake env
+     true` in `$W` and in `$W/core` loads each workspace, which clones the pinned packages.
+   - Check the host: `as_author unshare --user --map-current-user true` exits 0 (item 3).
+3. **Every `lake` command runs as the author user,** through one shell function. It first gives
+   back what the session's user wrote in `$W` (edits, commits, the run record), then runs the
+   command from `$W` with only `HOME`, `PATH` and `TMPDIR` set, so no token, proxy or other
+   variable of the session reaches a build:
+
+   ```bash
+   as_author() {
+     find "$W" ! -user mitos-author -exec chown -h mitos-author: {} +
+     runuser -u mitos-author -- env -i HOME=/home/mitos-author PATH="$TC/bin:/usr/bin:/bin" \
+       TMPDIR=/tmp bash -c 'cd "$1" && shift && exec "$@"' as_author "$W" "$@"
+   }
+   as_author lake exe mitos-gate sandbox author accept --workspace examples/acme \
+     --plugin <P> --model <M> --keep
+   ```
+
+   The first `as_author lake exe mitos-gate ...` builds the gate and core outside the sandbox,
+   as `lake exe` does for every caller. The scratch directory goes under `/tmp`, which overlaps
+   neither the repository nor a fixed bind. A build that needs to fetch means setup missed a
+   package: repeat the fetch of item 2 as the session's user, then the command.
+4. **The session's user does the rest:** it edits the plugin, writes the run record, runs git and
+   opens the PR, with its own credentials. After setup it runs no `lake` in `$W`, because a file
+   it builds there stays its own until the next `as_author`. Its transcript stays its own, so the
+   run record's tokens come from it as for any other session (`.claude/scripts/usage-sum.sh`).
 
 ## Deferred
 
