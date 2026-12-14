@@ -465,7 +465,10 @@ def providerChecks : List (String × Bool) :=
 def argChecks : List (String × Bool) :=
   [ ("parseArgs: the defaults",
       (parseArgs ["graph", "--repos", "r.tsv", "--out", "o"]).toOption.map (fun a =>
-        (a.workspace.toString, a.mitosRoot.toString)) == some ("examples/acme", ".")),
+        (a.workspace.toString, a.mitosRoot.toString, a.workerCache)) == some ("examples/acme", ".", none)),
+    ("parseArgs reads --worker-cache",
+      (parseArgs ["graph", "--repos", "r", "--out", "o", "--worker-cache", "c"]).toOption.map
+        (·.workerCache.map (·.toString)) == some (some "c")),
     ("parseArgs refuses a flag twice", isErr (parseArgs ["graph", "--repos", "r", "--repos", "s", "--out", "o"])),
     ("parseArgs refuses a flag with no value", isErr (parseArgs ["graph", "--repos", "r", "--out"])),
     ("parseArgs refuses a flag whose value is a flag", isErr (parseArgs ["graph", "--repos", "r", "--out", "--clones", "c"])),

@@ -29,9 +29,11 @@ structure Args where
   clones : Option System.FilePath := none
   pinned : Option System.FilePath := none
   expect : Option System.FilePath := none
+  workerCache : Option System.FilePath := none
 
 def flagNames : List String :=
-  ["--repos", "--out", "--workspace", "--mitos-root", "--gate", "--clones", "--pinned", "--expect"]
+  ["--repos", "--out", "--workspace", "--mitos-root", "--gate", "--clones", "--pinned", "--expect",
+    "--worker-cache"]
 
 /-- `--flag value` pairs: each flag one of `flagNames`, each at most once, each with a value that
 is not empty and does not start with `--`. -/
@@ -46,7 +48,8 @@ def parseFlags : List String → List (String × String) → Except String (List
 
 def usage : String :=
   "usage: mitos-run graph --repos <tsv> --out <dir> [--workspace <dir>] [--mitos-root <dir>] \
-    [--gate <exe>] [--clones <dir>] [--pinned <corpus> [--expect <tsv>]] | mitos-run providers <graph.json>"
+    [--gate <exe>] [--clones <dir>] [--pinned <corpus> [--expect <tsv>]] [--worker-cache <dir>] \
+    | mitos-run providers <graph.json>"
 
 def parseArgs : List String → Except String Args
   | "graph" :: rest => do
@@ -57,7 +60,8 @@ def parseArgs : List String → Except String Args
     if (get "--expect").isSome && (get "--pinned").isNone then throw "--expect needs --pinned"
     return { repos, out, workspace := (get "--workspace").getD "examples/acme",
              mitosRoot := (get "--mitos-root").getD ".", gate := get "--gate",
-             clones := get "--clones", pinned := get "--pinned", expect := get "--expect" }
+             clones := get "--clones", pinned := get "--pinned", expect := get "--expect",
+             workerCache := get "--worker-cache" }
   | _ => .error usage
 
 /-! ## The run -/
@@ -264,6 +268,9 @@ structure Setting where
   ws : System.FilePath
   root : System.FilePath
   work : System.FilePath
+  /-- `extract`'s `--cache`: each plugin's worker is built once for `select` and `run`, and not at
+  all when a cache that outlives the run already holds it. -/
+  cache : System.FilePath
 
 /-- One repository, fetched and listed. -/
 structure Tree where
@@ -283,7 +290,7 @@ plugin. -/
 def selectAll (s : Setting) (plugin : String) (paths : List String) : RunM (List String) := do
   let mut sel : Array String := #[]
   for c in chunks listBudget listCost paths do
-    let called ← select s.gate s.ws s.root plugin (s.work / s!"{plugin}.select") c
+    let called ← select s.gate s.ws s.root s.cache plugin (s.work / s!"{plugin}.select") c
     sel := sel ++ (← orAbort "" (selectStep plugin c called)).toArray
   return sel.toList
 
@@ -323,7 +330,8 @@ def runAll (s : Setting) (plugin : String) (srcs : List Source) :
     RunM (List (FileRow × Option (Source × List Run.Mark))) := do
   let mut out : Array (FileRow × Option (Source × List Run.Mark)) := #[]
   for c in chunks listBudget (fun (x : Source) => listCost x.work) srcs do
-    let called ← extractRun s.gate s.ws s.root plugin (s.work / s!"{plugin}.run") (c.map (·.work))
+    let called ← extractRun s.gate s.ws s.root s.cache plugin (s.work / s!"{plugin}.run")
+      (c.map (·.work))
     out := out ++ (← orAbort "" (settle plugin c called)).toArray
   return out.toList
 
@@ -361,7 +369,8 @@ def gather (a : Args) : RunM Gathered := do
   IO.FS.createDirAll a.out
   let s : Setting :=
     { gate := (a.gate.getD (a.mitosRoot / ".lake" / "build" / "bin" / "mitos-gate")).toString,
-      ws := a.workspace, root := a.mitosRoot, work := a.out / "work" }
+      ws := a.workspace, root := a.mitosRoot, work := a.out / "work",
+      cache := a.workerCache.getD (a.out / "work" / "worker-cache") }
   let names ← step "accepted/" (acceptedPlugins a.workspace)
   let plugins ← names.mapM fun p => do return (p, ← recordDigest a.workspace p)
   let ts ← timed "fetch" (fetchAll (a.clones.getD (a.out / "clones")) repos)
