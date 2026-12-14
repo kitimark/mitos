@@ -14,7 +14,8 @@ public import MitosGateTest.Workspace
 The gate's audits (`MitosGate.AuditRun`). Discovery reads `Main` and `MitosGateTest.Main` with
 every suite the driver loaded, imported in the driver's own process without extensions, so no gate
 code runs: the audits it finds there must be exactly `MitosGate.AuditRun.table`, and no gate module
-may hold an initializer. It imports `Main`, and reads the test driver's closure in the environment
+may hold an initializer. Only the test driver's closure contains the suite tag registration. The
+suite imports `Main`, and reads the test driver's closure in the environment
 the driver loaded its suites from (`Context.program`). Then each audit runs in a probe, a scratch
 file with no module header, which the toolchain's `lean` elaborates with every private declaration,
 proof and body of its imports; and the guards of the YAML audit run from
@@ -223,8 +224,11 @@ def run (ctx : Context) : CheckM Unit := do
   expect "discoveryFindsExactlyTheTable"
     ((names.removeAll table).isEmpty && (table.removeAll names).isEmpty && rootsMatch)
     s!"not in table: {names.removeAll table}; in table, not found: {table.removeAll names}; per program: {perRoot}"
-  let inits := discovered.map fun (r, es) => (r, initializersOf es)
-  expect "noGateInitializer" (inits.all (·.2.isEmpty)) s!"{inits}"
+  let inits := discovered.map fun (r, es) =>
+    (r, (es.filter (·.runsAtImport)).map fun e => (e.module, e.name))
+  let expected : List (Name × List (Name × Name)) :=
+    [(`Main, []), (`MitosGateTest.Main, [(`MitosGateTest.Suite, ``MitosGateTest.suiteTag)])]
+  expect "noGateInitializer" (inits == expected) s!"got {inits}; expected {expected}"
   expect "aMissingAuditFails"
     ((table ++ [`MitosGate.Planted.Gone.audit]).removeAll names == [`MitosGate.Planted.Gone.audit])
     s!"{(table ++ [`MitosGate.Planted.Gone.audit]).removeAll names}"
