@@ -21,7 +21,9 @@ untrusted: `Mark.parse` reads each line as a closed grammar, and the consumer re
 bytes it holds (`readFacts`), so a mark whose span does not read gives no fact.
 
 `mitos-gate extract run` and `extract select` run a plugin only when its record, recomputed from
-gate 0's inputs, equals `accepted/<P>.json` byte for byte (`checkRecord`).
+gate 0's inputs, equals `accepted/<P>.json` byte for byte (`checkRecord`). With `--cache <dir>` they keep each built worker
+in `<dir>`, and a later call whose record check passed runs the kept one when everything its build
+reads is the same (`cacheHit`). Gate 7 builds its own and keeps none.
 -/
 
 namespace MitosGate.Worker
@@ -383,12 +385,106 @@ def checkRecord (c : Accept.Config) : IO (Except String Accept.Inputs) := do
       if !paranoid then off := differingFields want text
     return .error s!"{c.plugin}: accepted/{c.plugin}.json differs from the record recomputed from the plugin, the models, core and the toolchain, in {", ".intercalate off}"
 
+/-! ## A cache of built workers -/
+
+/-- The layout of a cache entry and of `cacheInputs`. A change to either changes it, so an entry of
+an older gate is never read as one of this gate. -/
+def cacheFormat : String := "mitos-worker-cache 1"
+
+/-- What a worker's build reads that the gate writes or pins, in a fixed order: the cache's format,
+the commit of the Lean that built the gate, the toolchain pin and core's Lake manifest, then each
+file of the judging directory, core's files first, by its path. `withWorker` writes exactly these
+files, so two calls with equal inputs build the same worker. -/
+def cacheInputs (githash : String) (i : Accept.Inputs) (files : List (FilePath × String)) :
+    List (String × String) :=
+  [("format", cacheFormat), ("gate-lean-githash", githash), ("lean-toolchain", i.toolchain),
+    ("core-lake-manifest", i.lake.core)] ++ i.core.toList ++ files.map fun (p, t) => (p.toString, t)
+
+/-- The text of a cache entry's `inputs.json`. -/
+def entryText (inputs : List (String × String)) : String := (Lean.toJson inputs).compress
+
+/-- The inputs an entry's `inputs.json` holds, when it reads as a list of pairs of strings. -/
+def storedInputs (text : String) : Except String (List (String × String)) :=
+  Json.parse text >>= Lean.fromJson?
+
+/-- Whether an entry whose `inputs.json` is `stored` holds the worker built from `inputs`. The
+entry's name, a SHA-256 of its text, only finds it: the decision compares the whole inputs, so
+neither a collision nor an entry written for other inputs serves a worker. -/
+def cacheHit (stored : String) (inputs : List (String × String)) : Bool :=
+  match storedInputs stored with
+  | .ok xs => xs == inputs
+  | .error _ => false
+
+/-- A cached worker serves a call only when its entry reads back as exactly the call's inputs. -/
+theorem cacheHit_eq_true_iff {stored : String} {inputs : List (String × String)} :
+    cacheHit stored inputs = true ↔ storedInputs stored = .ok inputs := by
+  unfold cacheHit
+  split
+  · rename_i xs h
+    rw [h, beq_iff_eq]
+    exact ⟨fun e => e ▸ rfl, fun e => by cases e; rfl⟩
+  · rename_i e h
+    rw [h]
+    exact ⟨fun h => (nomatch h), fun h => (nomatch h)⟩
+
+#guard cacheHit (entryText [("a", "x\x00\"\n"), ("b/c.lean", "é")]) [("a", "x\x00\"\n"), ("b/c.lean", "é")]
+#guard !cacheHit (entryText [("a", "x")]) [("a", "y")]
+#guard !cacheHit (entryText [("a", "x")]) [("a", "x"), ("b", "")]
+#guard !cacheHit (entryText [("a", "x"), ("b", "y")]) [("b", "y"), ("a", "x")]
+#guard !cacheHit "" [] && !cacheHit "{}" [] && cacheHit "[]" []
+
+/-- The entry of `inputs` in `cache`: a directory named by the SHA-256 of its `inputs.json`. -/
+def cacheEntry (cache : FilePath) (inputs : List (String × String)) : IO FilePath := do
+  return cache / (← sha256 (entryText inputs))
+
+/-- The worker of `inputs` in `cache`, when its entry is complete and `cacheHit` holds. Anything
+else, an unreadable entry too, is a miss. -/
+def cachedWorker (cache : FilePath) (inputs : List (String × String)) : IO (Option FilePath) := do
+  let entry ← cacheEntry cache inputs
+  try
+    let program := entry / "worker"
+    unless ← program.pathExists do return none
+    if cacheHit (← IO.FS.readFile (entry / "inputs.json")) inputs then
+      return some (← IO.FS.realPath program)
+    return none
+  catch _ => return none
+
+/-- `bytes` written to the new file `file` and flushed, so a failed write raises. -/
+def writeNewBin (file : FilePath) (bytes : ByteArray) : IO Unit :=
+  IO.FS.withFile file .writeNew fun h => do h.write bytes; h.flush
+
+/-- Stores the worker `program` built from `inputs` in `cache`. The entry is written under a new
+name in `cache`, checked by reading the copy back, and renamed into place, so a reader sees a whole
+entry or none. An entry already at the name is left as it is: when it holds other inputs, every
+call builds its own worker. A failure to store is reported and does not stop the call. -/
+def storeWorker (cache program : FilePath) (inputs : List (String × String)) : IO Unit := do
+  try
+    IO.FS.createDirAll cache
+    let entry ← cacheEntry cache inputs
+    if ← entry.pathExists then return
+    let tmp := cache / s!".new-{← IO.Process.getPID}-{← IO.monoNanosNow}"
+    IO.FS.createDir tmp
+    try
+      let bytes ← IO.FS.readBinFile program
+      writeNewBin (tmp / "worker") bytes
+      unless (← IO.FS.readBinFile (tmp / "worker")) == bytes do
+        throw (IO.userError "the copy of the worker differs from the build")
+      IO.setAccessRights (tmp / "worker")
+        { user := { read := true, write := true, execution := true },
+          group := { read := true, execution := true }, other := { read := true, execution := true } }
+      writeNewBin (tmp / "inputs.json") (entryText inputs).toUTF8
+      IO.FS.rename tmp entry
+    finally
+      if ← tmp.pathExists then IO.FS.removeDirAll tmp
+  catch e => IO.eprintln (ciLine s!"extract: the worker was not cached: {e}")
+
 /-! ## Making a worker for an accepted plugin -/
 
-/-- Writes the judging directory of `plugin`, resolves it and builds its worker. The directory is
-removed afterwards, unless `keep`. -/
-def withWorker (c : Accept.Config) (i : Accept.Inputs) (keep : Bool)
-    (act : FilePath → FilePath → IO α) : IO (Except String α) := do
+/-- Runs `act` on the worker of `plugin`. With a `cache` that holds the worker of these inputs
+(`cacheHit`), that worker; otherwise it writes the judging directory, resolves it, builds the worker,
+stores it in `cache` when there is one, and removes the directory afterwards, unless `keep`. -/
+def withWorker (c : Accept.Config) (i : Accept.Inputs) (keep : Bool) (cache : Option FilePath)
+    (act : FilePath → IO α) : IO (Except String α) := do
   let base := i.lake.lakefile
   let own : List (FilePath × String) :=
     [("Plugins" / s!"{c.plugin}.lean", i.pluginSrc),
@@ -397,6 +493,11 @@ def withWorker (c : Accept.Config) (i : Accept.Inputs) (keep : Bool)
   let files := Accept.asPaths i.models.files ++ own
   if let some r := Accept.pathClash (files.map (·.1.toString)) then
     return .error s!"two files of the judging directory would share the path {r}"
+  let inputs := cacheInputs Lean.githash i files
+  if let some cache := cache then
+    if let some program ← cachedWorker cache inputs then
+      IO.eprintln (ciLine s!"extract: {c.plugin}: the worker from the cache")
+      return .ok (← act program)
   let packages ← IO.FS.realPath (c.mitosRoot / "core" / ".lake" / "packages")
   let dir ← IO.FS.realPath (← IO.FS.createTempDir)
   try
@@ -405,7 +506,10 @@ def withWorker (c : Accept.Config) (i : Accept.Inputs) (keep : Bool)
       return .error s!"the judging workspace does not resolve with core's pins: {oneLine (trim out)}"
     match ← build dir packages with
     | .error out => return .error s!"the worker does not build: {oneLine (trim out)}"
-    | .ok program => return .ok (← act dir program)
+    | .ok program =>
+      IO.eprintln (ciLine s!"extract: {c.plugin}: the worker built")
+      if let some cache := cache then storeWorker cache program inputs
+      return .ok (← act program)
   finally
     if keep then IO.println (ciLine s!"  (judging directory kept: {dir})")
     else IO.FS.removeDirAll dir
@@ -460,6 +564,7 @@ structure Args where
   seconds : Nat := defaultSeconds
   keep : Bool := false
   pathsFrom : Option String := none
+  cache : Option String := none
   rest : List String := []
 
 def parseArgs : List String → Args → Except String Args
@@ -472,6 +577,7 @@ def parseArgs : List String → Args → Except String Args
     | none => .error s!"--seconds {v} is not a number"
   | "--keep" :: rest, a => parseArgs rest { a with keep := true }
   | "--paths-from" :: v :: rest, a => parseArgs rest { a with pathsFrom := some v }
+  | "--cache" :: v :: rest, a => parseArgs rest { a with cache := some v }
   | f :: rest, a =>
     if f.startsWith "--" then .error s!"unknown or incomplete option {f}"
     else parseArgs rest { a with rest := a.rest ++ [f] }
@@ -518,7 +624,7 @@ def runCommand (a : Args) (usage : String) : IO UInt32 := do
   match ← checkRecord c with
   | .error e => refuse usage e
   | .ok i =>
-    let run := fun (_ program : FilePath) => do
+    let run := fun (program : FilePath) => do
       let policy ← policyFor program a.seconds
       let mut bad := false
       for f in a.rest do
@@ -526,7 +632,7 @@ def runCommand (a : Args) (usage : String) : IO UInt32 := do
         IO.println (FileResult.toJson f r).compress
         if r.status != .ok then bad := true
       return bad
-    match ← withWorker c i a.keep run with
+    match ← withWorker c i a.keep (a.cache.map FilePath.mk) run with
     | .error e => refuse usage s!"{plugin}: {e}"
     | .ok bad => return if bad then 1 else 0
 
@@ -550,9 +656,9 @@ def selectCommand (a : Args) (usage : String) : IO UInt32 := do
     match ← checkRecord c with
     | .error e => return ← refuse usage e
     | .ok i =>
-      let ask := fun (_ program : FilePath) => do
+      let ask := fun (program : FilePath) => do
         runReads (← policyFor program a.seconds) program.toString a.rest.toArray
-      match ← withWorker c i a.keep ask with
+      match ← withWorker c i a.keep (a.cache.map FilePath.mk) ask with
       | .error e => return ← refuse usage s!"{plugin}: {e}"
       | .ok (.error e) => return ← refuse usage s!"{plugin}: {e}"
       | .ok (.ok answers) =>

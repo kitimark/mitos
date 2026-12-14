@@ -32,6 +32,14 @@ def sh (cmd : String) (args : Array String) : IO (UInt32 × String) := do
 
 def exists' (p : System.FilePath) : IO Bool := p.pathExists
 
+/-- The entries of a worker cache, less any `.new-` directory a store left; 0 when it is missing. -/
+def countEntries (d : System.FilePath) : IO Nat := do
+  try return ((← d.readDir).filter fun e => !e.fileName.startsWith ".").size catch _ => return 0
+
+/-- When `d` was last changed, as its metadata says, if it exists. -/
+def stampOf (d : System.FilePath) : IO (Option IO.FS.SystemTime) := do
+  try return some (← d.metadata).modified catch _ => return none
+
 def reposTsv (rows : List (String × String)) : String :=
   "# name\turl\tcommit\tlicence (SPDX)\n" ++
     String.join (rows.map fun (n, c) => s!"{n}\tfile://{c}\tMIT\n")
@@ -99,10 +107,19 @@ def checks : IO (List (String × Bool)) := do
   let (tSpan, oSpan) ← tampered "displaced-span" (onReqFact ".fact.span.start += 1") #[]
   let (tChain, oChain) ← tampered "bad-chain"
     ".edges[0].chain.provision.id = ([.facts[].id] | max + 1)" #[]
-  -- the same run again into a new folder: the same bytes
+  -- the same run again into a new folder, keeping the workers in a cache that outlives it: the
+  -- same bytes; then once more with that cache full, which builds no worker: the same bytes
   let out2 := tmp / "out2"
-  let c2 ← graphMain (base reposFile out2)
+  let wc := tmp / "worker-cache"
+  let c2 ← graphMain (base reposFile out2 ++ ["--worker-cache", wc.toString])
   let json2 ← try IO.FS.readFile (out2 / "graph.json") catch _ => pure ""
+  let entries ← countEntries wc
+  let stamp ← stampOf wc
+  let out3 := tmp / "out3"
+  let c3 ← graphMain (base reposFile out3 ++ ["--worker-cache", wc.toString])
+  let json3 ← try IO.FS.readFile (out3 / "graph.json") catch _ => pure ""
+  let stamp3 ← stampOf wc
+  let entries3 ← countEntries wc
   -- --out exists
   let cExists ← graphMain (base reposFile out1)
   -- a bad repos row
@@ -167,6 +184,10 @@ def checks : IO (List (String × Bool)) := do
       ("tampered-chain: an edge's chain naming no fact of the file gives exit 1",
         tChain == 1 && has oChain chainMsg && has oChain " 1 mismatches"),
       ("rerun-same-bytes: a second run writes the same graph.json", c2 == 0 && json1 != "" && json1 == json2),
+      ("worker-cache: --worker-cache keeps one worker per plugin, and the default cache goes with work/",
+        entries == 2 && !(← exists' (out1 / "work"))),
+      ("worker-cache-warm: a run with the cache full writes the same graph.json and adds no entry",
+        c3 == 0 && json3 == json1 && entries3 == 2 && stamp.isSome && stamp3 == stamp),
       ("out-exists: an existing --out aborts, exit 2", cExists == 2),
       ("bad-repos-row: a row with no URL aborts with no graph", cBad == 2 && !(← exists' (outBad / "graph.json"))),
       ("dup-path-tree: a tree with a path twice aborts with no graph", cDup == 2 && !(← exists' (outDup / "graph.json"))),

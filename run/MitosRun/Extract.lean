@@ -732,28 +732,29 @@ def callProcess (cmd : String) (args : Array String) : IO (UInt32 × String × S
   let err ← IO.ofExcept (← IO.wait err)
   return (code, out, err)
 
-/-- One call of `mitos-gate extract <command> --plugin <plugin> --paths-from <list>`, with `args`
-written to `list` first. One call builds the plugin's worker once, however many paths it takes. -/
-def extractCall (cmd : Cmd) (gate : String) (ws root : System.FilePath) (plugin : String)
+/-- One call of `mitos-gate extract <command> --plugin <plugin> --paths-from <list> --cache <cache>`,
+with `args` written to `list` first. One call builds the plugin's worker at most once, however many
+paths it takes, and not at all when `cache` holds it. -/
+def extractCall (cmd : Cmd) (gate : String) (ws root cache : System.FilePath) (plugin : String)
     (list : System.FilePath) (args : List String) : IO Called := do
   let name := match cmd with | .select => "select" | .run => "run"
   if let some dir := list.parent then IO.FS.createDirAll dir
   IO.FS.writeFile list (listText args)
   let (code, out, err) ← callProcess gate
     #["extract", name, "--workspace", ws.toString, "--mitos-root", root.toString,
-      "--plugin", plugin, "--paths-from", list.toString]
+      "--plugin", plugin, "--paths-from", list.toString, "--cache", cache.toString]
   return calledOfExit cmd code out err
 
 /-- `extract select` for one plugin over one chunk of paths, through the list file `list`. -/
-def select (gate : String) (ws root : System.FilePath) (plugin : String) (list : System.FilePath)
-    (paths : List String) : IO Called :=
-  extractCall .select gate ws root plugin list paths
+def select (gate : String) (ws root cache : System.FilePath) (plugin : String)
+    (list : System.FilePath) (paths : List String) : IO Called :=
+  extractCall .select gate ws root cache plugin list paths
 
 /-- `extract run` for one plugin over one chunk of files, each the path of a blob's bytes, through
 the list file `list`. -/
-def extractRun (gate : String) (ws root : System.FilePath) (plugin : String)
+def extractRun (gate : String) (ws root cache : System.FilePath) (plugin : String)
     (list : System.FilePath) (files : List String) : IO Called :=
-  extractCall .run gate ws root plugin list files
+  extractCall .run gate ws root cache plugin list files
 
 /-- The plugins with a record in `<workspace>/accepted/`, in byte order, as `extract select` lists
 them; a missing folder, or a record whose name is not a plain identifier, is refused. -/

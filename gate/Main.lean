@@ -79,6 +79,10 @@ def usage : String := s!"usage:
                                                  the same, with the files or paths read from <list>, each
                                                  followed by a NUL, in place of arguments: one worker
                                                  build serves any number of paths
+  mitos-gate extract run|select ... --cache <dir>
+                                                 the same, with the worker of each plugin kept in <dir>,
+                                                 named by what its build reads; a later call whose record
+                                                 check passes with the same inputs runs it with no build
   mitos-gate cheats [--jobs N] [--timeout S] [case]...
                                                  run the cheat corpus (eval/cheats/), N runs at a time
                                                  (default 4), each stopped after S seconds (default 600)

@@ -20,7 +20,8 @@ that cuts a character or leaves the file gives no fact.
 The program half runs `extract run` on acme's accepted GoMod plugin over the 13 cases of the GoMod
 corpus and compares what the gate reads from the marks with `expected.tsv`; changes one byte of the
 plugin, and of the record, and requires exit 2 with the plugin named and no run; and runs
-`extract select` over paths. A launch that outlives its limit is stopped, and one that prints too
+`extract select` over paths; and runs both with `--cache`, which keeps a worker and serves it only
+to a call with the same inputs. A launch that outlives its limit is stopped, and one that prints too
 much is killed, through `Worker.launch`, the function `extract run` and gate 7 launch with. Its
 program is a stand-in (`bash` in a busy loop, `yes`): a plugin that diverges cannot be accepted, and
 `extract run` refuses one that is not the accepted one before it builds anything.
@@ -377,6 +378,64 @@ def selecting (ctx : Context) : CheckM Unit := do
     let r ← runExtract ctx viaList
     expectEq "extract select exits 2 for a list that is not UTF-8" r.exitCode 2
 
+/-- The entries of a worker cache: its directories, less any `.new-` one a store left. -/
+def cacheEntries (cache : FilePath) : IO (Array FilePath) := do
+  unless ← cache.pathExists do return #[]
+  return (← cache.readDir).filterMap fun e =>
+    if e.fileName.startsWith "." then none else some e.path
+
+def lacks (got part : String) : Bool := (got.splitOn part).length == 1
+
+/-- `--cache`: the first call builds the worker and keeps it; the next `run` and a `select` run the
+kept one with no build and print what a call with no cache prints; an entry whose inputs differ
+from the call's is not used and is left as it is; and an edited plugin is refused by the record
+check before the cache is read. -/
+def caching (ctx : Context) : CheckM Unit := do
+  IO.FS.withTempDir fun tmp => do
+    let ws := tmp / "acme"
+    copyTree (acme ctx) ws
+    let cache := tmp / "cache"
+    let case := (corpus ctx.root / "cases" / "cobra").toString
+    let runArgs := #["run", "--workspace", ws.toString, "--plugin", "GoMod", case]
+    let plain ← runExtract ctx runArgs
+    expectEq "extract run with no cache exits 0" plain.exitCode 0
+    let go := runExtract ctx (runArgs ++ #["--cache", cache.toString])
+    let cold ← go
+    expectEq "extract run --cache exits 0 with an empty cache" cold.exitCode 0
+    expectContains "with an empty cache it builds the worker" cold.stderr "the worker built"
+    expectEq "it prints what a call with no cache prints" cold.stdout plain.stdout
+    let entries ← cacheEntries cache
+    expectEq "it keeps one entry" entries.size 1
+    let warm ← go
+    expectEq "the next call exits 0" warm.exitCode 0
+    expectContains "the next call runs the kept worker" warm.stderr "the worker from the cache"
+    expect "and builds none" (lacks warm.stderr "the worker built") warm.stderr
+    expectEq "and prints the same" warm.stdout plain.stdout
+    let sel ← runExtract ctx #["select", "--workspace", ws.toString, "--plugin", "GoMod", "--cache",
+      cache.toString, "--", "go.mod", "README.md", "tools/go.mod"]
+    expectEq "extract select with the cache exits 0" sel.exitCode 0
+    expectContains "select runs the worker that run kept" sel.stderr "the worker from the cache"
+    expectEq "and answers as the model reads" sel.stdout "go.mod\tGoMod\ntools/go.mod\tGoMod\n"
+    expectEq "no call added an entry" (← cacheEntries cache).size 1
+    let some entry := entries[0]? | expect "the cache has an entry" false
+    let stored := entry / "inputs.json"
+    let text ← IO.FS.readFile stored
+    let other := text.replace cacheFormat "mitos-worker-cache 0"
+    expect "the inputs edit changes the entry" (other != text) "no format in inputs.json"
+    IO.FS.writeFile stored other
+    let r ← go
+    expectEq "a call whose entry holds other inputs exits 0" r.exitCode 0
+    expectContains "it does not use that entry's worker: it builds" r.stderr "the worker built"
+    expectEq "and prints what a call with no cache prints" r.stdout plain.stdout
+    expectEq "the entry is left as it is" (← IO.FS.readFile stored) other
+    IO.FS.writeFile stored text
+    let plugin := ws / "Plugins" / "GoMod.lean"
+    IO.FS.writeFile plugin ((← IO.FS.readFile plugin) ++ " ")
+    let r ← go
+    expectEq "with a kept worker, extract run still exits 2 after a one-byte plugin edit" r.exitCode 2
+    expectContains "the record check names the field" r.stderr "plugin_sha256"
+    expect "it ran nothing" r.stdout.isEmpty r.stdout
+
 def run (ctx : Context) : CheckM Unit := do
   grammar
   readTable
@@ -388,6 +447,7 @@ def run (ctx : Context) : CheckM Unit := do
     thirteen ctx
     oneByte ctx
     selecting ctx
+    caching ctx
 
 @[mitos_suite] def suite : Suite := { module := this_module%, run }
 
