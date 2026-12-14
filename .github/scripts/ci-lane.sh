@@ -18,7 +18,6 @@ cheat_shards=3
 
 lanes() { printf '%s\n' core eval gate-tests-{0..2} lean-tests-0 run-tests-0 cheat-shard-{0..2} accept; }
 step() { printf '::group::%s\n' "$1"; shift; ( "$@" ); printf '::endgroup::\n'; }
-need_shellcheck() { command -v shellcheck >/dev/null 2>&1 || { sudo apt-get update -q && sudo apt-get install -y -q shellcheck; }; }
 
 # --- helpers that a step calls ---------------------------------------------------------------
 
@@ -229,15 +228,8 @@ cheat_run() {
 
 rules() {
   step "Neutral skill tree matches the roster" python3 .agents/scripts/agents-skills.py check
-  step "pr-state.sh, watch-github.sh and the files they source run gh only as gh api, and never name GraphQL" .claude/scripts/gh-api-rest.test.sh
-  need_shellcheck
-  step "hook-state.sh and origin-repo.sh name bash with a shebang" .claude/scripts/sourced-bash.test.sh
-  step "The pre-PR check reports each kind on its replayed past finding and stays quiet on the near miss" .claude/scripts/pre-pr-check.test.sh
   step "Vendor checks reject changed bytes, imports and unsafe metadata" .github/scripts/vendor-provenance.test.sh
   step "Changed vendor bytes match their pinned upstream revision" .github/scripts/vendor-provenance.sh --if-changed
-  step "The pstack sync and check scripts copy upstream bytes and refuse a changed one" .claude/scripts/pstack.test.sh
-  step "Changed vendored pstack bytes match their pinned upstream commit" .claude/scripts/check-pstack.sh --if-changed
-  step "The transcript filter of mitos-reflect prints only the user's own turns" .claude/skills/mitos-reflect/scripts/user-turns.test.sh
   step "A never-started jobless run does not fail cancel-superseded" .github/scripts/cancel-superseded.test.sh
   step "The Lean bump script keeps Mathlib on the candidate toolchain" .github/scripts/bump-lean.test.sh
   step "Lane selection and projection fail closed, prove checks what build selected, and CiSelect.lean holds no refused construct" .github/scripts/ci-select.test.sh

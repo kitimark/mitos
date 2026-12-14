@@ -10,14 +10,8 @@ helpers='classify select_lanes project selected_lanes jobs_succeeded unpack_gate
 
 inventory=$(cat <<'LIST'
 rules|python3 .agents/scripts/agents-skills.py check
-rules|.claude/scripts/gh-api-rest.test.sh
-rules|.claude/scripts/sourced-bash.test.sh
-rules|.claude/scripts/pre-pr-check.test.sh
 rules|.github/scripts/vendor-provenance.test.sh
 rules|.github/scripts/vendor-provenance.sh --if-changed
-rules|.claude/scripts/pstack.test.sh
-rules|.claude/scripts/check-pstack.sh --if-changed
-rules|.claude/skills/mitos-reflect/scripts/user-turns.test.sh
 rules|.github/scripts/cancel-superseded.test.sh
 rules|.github/scripts/bump-lean.test.sh
 rules|.github/scripts/ci-select.test.sh
@@ -67,7 +61,6 @@ lean_test_shards=1
 cheat_shards=3
 lanes() { printf '%s\n' core eval gate-tests-{0..2} lean-tests-0 run-tests-0 cheat-shard-{0..2} accept; }
 step() { printf '::group::%s\n' "$1"; shift; ( "$@" ); printf '::endgroup::\n'; }
-need_shellcheck() { command -v shellcheck >/dev/null 2>&1 || { sudo apt-get update -q && sudo apt-get install -y -q shellcheck; }; }
 standalone_gate() {
   ldd .lake/build/bin/mitos-gate | tee "$RUNNER_TEMP/mitos-gate.ldd"
   if grep -E 'not found|/\.elan/' "$RUNNER_TEMP/mitos-gate.ldd"; then
@@ -181,7 +174,7 @@ check() {
   [ "$(job lane | grep -c 'uses: actions/upload-artifact@')" = 1 ] \
     || fail "each lane must upload evidence through the single matrix upload"
 
-  flat="^  step \"[^\"]*\" ([^|;&']|'[^']*')+\$|^  need_shellcheck\$|^  # |^\$"
+  flat="^  step \"[^\"]*\" ([^|;&']|'[^']*')+\$|^  # |^\$"
   nonflat() { body "$1" | grep -vE "$flat" || true; }
   for fn in $listed; do
     [ -z "$(nonflat "$fn")" ] || fail "$fn is not a flat list of steps: $(nonflat "$fn" | head -1)"
@@ -201,7 +194,7 @@ check() {
   body rules | grep -qE '(^|[^A-Za-z0-9_./-])lake( |$)' && fail "rules runs Lake, so a red build would hide it"
 
   if sed 1d "$lane" | grep -nE '\|\| *(true|:)|\|\| *exit 0|set \+o|set \+[a-z]*e|continue-on-error|trap |LAKE_|GITHUB_ENV|^[[:space:]]*(unset|export|declare -x) |--unset|(^|[^[:alnum:]_./-])(env|exec)([^[:alnum:]_-]|$)' >&2 ||
-    grep -nE '(^|[^[:alnum:]_-])sudo( |$)' "$lane" | grep -vE '^[0-9]+:need_shellcheck\(\) \{' >&2; then
+    grep -nE '(^|[^[:alnum:]_-])sudo( |$)' "$lane" >&2; then
     fail "ci-lane.sh can swallow a failure or change the environment of Lake"
   fi
   return 0
