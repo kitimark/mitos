@@ -3,6 +3,7 @@ module
 public import MitosRun.Providers
 public import MitosRun.Git
 public import Std.Data.HashSet
+public import Std.Data.HashMap
 
 @[expose] public section
 
@@ -294,35 +295,57 @@ def selectAll (s : Setting) (plugin : String) (paths : List String) : RunM (List
     sel := sel ++ (← orAbort "" (selectStep plugin c called)).toArray
   return sel.toList
 
-/-- One plugin's files: each selected regular blob of each tree, its bytes written under
+/-- Whether git lists `e` as a regular file, whose blob the runner reads. -/
+def isRegular (e : TreeEntry) : Bool := e.mode = .file || e.mode = .exec
+
+/-- The entries of a tree whose blobs the runner reads: the regular files that some plugin
+selects, in the tree's order. -/
+def wanted (sels : List (Std.HashSet String)) (es : List TreeEntry) : List TreeEntry :=
+  es.filter fun e => isRegular e && sels.any (·.contains e.path)
+
+theorem mem_wanted {sels : List (Std.HashSet String)} {es : List TreeEntry} {e : TreeEntry} :
+    e ∈ wanted sels es ↔ e ∈ es ∧ isRegular e ∧ ∃ sel ∈ sels, e.path ∈ sel := by
+  simp [wanted, List.any_eq_true]
+
+/-- Each plugin's files: each selected regular blob of each tree, its bytes written under
 `s.work` for the worker, and the links, submodules and blobs that are over `maxBlobBytes` or not
-UTF-8, which the model reads, as skips. -/
-def gatherPlugin (s : Setting) (plugin : String) (sel : Std.HashSet String) (ts : List Tree) :
-    RunM (List Source × List SkipRow) := do
-  let mut srcs : Array Source := #[]
-  let mut skips : Array SkipRow := #[]
-  let dir := s.work / plugin
-  IO.FS.createDirAll dir
+UTF-8, which the model reads, as skips. The blobs of a tree that any plugin selects are read once,
+by one `git cat-file --batch` (`readBlobs`); a missing object aborts the run and names the
+repository. `read` is `readBlobs`; a test passes one that counts its calls. -/
+def gatherAll (s : Setting) (sels : List (String × Std.HashSet String)) (ts : List Tree)
+    (read : System.FilePath → List String → IO (Except String (List ByteArray)) := readBlobs) :
+    RunM (List (List Source × List SkipRow)) := do
+  let mut acc : Array (Array Source × Array SkipRow) := sels.toArray.map fun _ => (#[], #[])
+  for (plugin, _) in sels do IO.FS.createDirAll (s.work / plugin)
   for t in ts do
-    for e in t.listing.entries do
-      if !sel.contains e.path then continue
-      let skip (why : Skip) : SkipRow :=
-        { plugin := some plugin, repo := t.repo.name, path := e.path, why }
-      match e.mode with
-      | .link => skips := skips.push (skip .link)
-      | .submodule => skips := skips.push (skip .submodule)
-      | .file | .exec =>
-        let bytes ← step t.repo.name (readBlob t.dir e.oid)
-        if maxBlobBytes < bytes.size then
-          skips := skips.push (skip .tooLarge)
-        else
-          match String.fromUTF8? bytes with
-          | none => skips := skips.push (skip .notUtf8)
-          | some text =>
-            let file := (dir / toString srcs.size).toString
-            IO.FS.writeBinFile file bytes
-            srcs := srcs.push { repo := t.repo, path := e.path, text, work := file }
-  return (srcs.toList, skips.toList)
+    let want := wanted (sels.map (·.2)) t.listing.entries
+    let blobs ← step t.repo.name (read t.dir (want.map (·.oid)))
+    let bytesOf : Std.HashMap String ByteArray := .ofList (want.map (·.path) |>.zip blobs)
+    for h : k in [0:sels.length] do
+      let (plugin, sel) := sels[k]
+      let (srcs, skips) := acc[k]!
+      let mut srcs := srcs
+      let mut skips := skips
+      for e in t.listing.entries do
+        if !sel.contains e.path then continue
+        let skip (why : Skip) : SkipRow :=
+          { plugin := some plugin, repo := t.repo.name, path := e.path, why }
+        match e.mode with
+        | .link => skips := skips.push (skip .link)
+        | .submodule => skips := skips.push (skip .submodule)
+        | .file | .exec =>
+          let some bytes := bytesOf[e.path]? | throw s!"{t.repo.name}: {e.path} was not read"
+          if maxBlobBytes < bytes.size then
+            skips := skips.push (skip .tooLarge)
+          else
+            match String.fromUTF8? bytes with
+            | none => skips := skips.push (skip .notUtf8)
+            | some text =>
+              let file := (s.work / plugin / toString srcs.size).toString
+              IO.FS.writeBinFile file bytes
+              srcs := srcs.push { repo := t.repo, path := e.path, text, work := file }
+      acc := acc.set! k (srcs, skips)
+  return acc.toList.map fun (srcs, skips) => (srcs.toList, skips.toList)
 
 /-- `extract run` over one plugin's files, in chunks of at most `listBudget` bytes of paths, each
 given in a list file; each answer goes through `settle`. -/
@@ -380,9 +403,10 @@ def gather (a : Args) : RunM Gathered := do
     { plugin := none, repo, path, why := .unaskable }
   let mut judged : Array (FileRow × Option (Source × List Run.Mark)) := #[]
   let mut skipped : Array SkipRow := unaskable.toArray
-  for (plugin, _) in plugins do
-    let sel ← timed s!"select {plugin}" (selectAll s plugin paths)
-    let (srcs, skips) ← gatherPlugin s plugin (Std.HashSet.ofList sel) ts
+  let sels ← plugins.mapM fun (plugin, _) => do
+    return (plugin, Std.HashSet.ofList (← timed s!"select {plugin}" (selectAll s plugin paths)))
+  let files ← timed "read blobs" (gatherAll s sels ts)
+  for ((plugin, _), (srcs, skips)) in sels.zip files do
     let rows ← timed s!"run {plugin}" (runAll s plugin srcs)
     judged := judged ++ rows.toArray
     skipped := skipped ++ skips.toArray
