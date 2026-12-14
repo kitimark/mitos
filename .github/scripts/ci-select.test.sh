@@ -121,7 +121,7 @@ git_read_re='HEAD:|\b(cat-file|ls-tree|read-tree)\b|(^|[^/A-Za-z0-9_-])git(["'"'
 # This test and ci-select-mutants.test.py, which mutates the checks above, hold the verbs as text.
 git_reads() {  # REPO: one "file=lines" per file of lane code with a matching line, sorted
   { git -C "$1" grep -nE "$git_read_re" -- gate gate-test run examples eval .github/scripts .github/actions core \
-      ':!eval/cheats' ':!gate/vendor' ':!.github/scripts/ci-select.test.sh' ':!.github/scripts/ci-select-mutants.test.py' || true; } |
+      ':!eval/cheats' ':!gate/vendor' ':!run/MitosRun/Git.lean' ':!run/RunTest/Suite/Graph.lean' ':!run/check-evidence.sh' ':!.github/scripts/ci-select.test.sh' ':!.github/scripts/ci-select-mutants.test.py' || true; } |
     { grep -E '^[^:]+\.(sh|py|cjs|lean):[0-9]+:' || true; } |
     { grep -vE '^[^:]+:[0-9]+:[[:space:]]*(#|--)' || true; } |
     cut -d: -f1 | sort | uniq -c | awk '{ print $2 "=" $1 }'
@@ -144,12 +144,8 @@ allowed=(
   gate/MitosGate/SuitesCli.lean=5
   # Suite.RunLog: two scratch repositories.
   gate-test/MitosGateTest/Suite/RunLog.lean=3
-  # Suite.Graph creates web, sdk and dup in a fresh temp directory. Its two git show calls
-  # read go.mod from web and sdk. Git.lean fetches fixture pins into bare clones there,
-  # and check-evidence reads their blobs. None reads the checkout's Git objects.
-  run/MitosRun/Git.lean=9
-  run/RunTest/Suite/Graph.lean=2
-  run/check-evidence.sh=2
+  # The isolated runner refuses both of these in-namespace negative probes.
+  .github/scripts/run-tests-isolated.sh=2
 )
 printf '%s\n' "${allowed[@]}" | grep -v '^ *#' | sort > "$work/allowed"
 git_reads "$here" > "$work/found"

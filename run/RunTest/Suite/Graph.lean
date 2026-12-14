@@ -67,6 +67,9 @@ def checks : IO (List (String × Bool)) := do
     | .error _ => 0
   let (ec, evid) ← sh (root / "run" / "check-evidence.sh").toString
     #[reposFile.toString, clones.toString, (out1 / "graph.json").toString]
+  let evidenceOk := ec == 0 && (evid.splitOn " 0 mismatches").length == 2
+  unless evidenceOk do
+    IO.eprintln s!"fixture-evidence: checker exited {ec}: {evid}"
   -- the same run again into a new folder: the same bytes
   let out2 := tmp / "out2"
   let c2 ← graphMain (base reposFile out2)
@@ -123,7 +126,7 @@ def checks : IO (List (String × Bool)) := do
       ("fixture-graph: graph.json is JSON with an edge web to sdk", arr "edges" == 1),
       ("fixture-graph: graph.json holds facts", arr "facts" ≥ 2),
       ("fixture-graph: graph.md names the counts", md1.startsWith "# mitos-run graph\n\nrepositories: 2\nplugins: 2\n"),
-      ("fixture-evidence: check-evidence.sh finds no mismatch", ec == 0 && (evid.splitOn " 0 mismatches").length == 2),
+      ("fixture-evidence: check-evidence.sh finds no mismatch", evidenceOk),
       ("rerun-same-bytes: a second run writes the same graph.json", c2 == 0 && json1 != "" && json1 == json2),
       ("out-exists: an existing --out aborts, exit 2", cExists == 2),
       ("bad-repos-row: a row with no URL aborts with no graph", cBad == 2 && !(← exists' (outBad / "graph.json"))),

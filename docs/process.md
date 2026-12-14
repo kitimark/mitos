@@ -200,7 +200,10 @@ theorems and fixtures, and `.github/scripts/ci-lane.sh` runs it.
   that reads one by path fails in the pull request that adds the read. Projection does not stop a
   read through Git's objects or a restore of the deleted files; `.github/scripts/ci-select.test.sh`
   refuses those in lane code, and the daily run covers a walk. The `rules`, `prove` and `gate`
-  jobs delete nothing.
+  jobs delete nothing. The runner test driver is built before entering an isolated namespace.
+  Its execution sees declared fixtures, pinned dependencies and toolchain, the test and gate
+  binaries, and disposable outputs, but no checkout history or omitted paths. The Graph
+  suite still runs its workers inside their own sandbox; prove still checks records independently.
 - **A change to the table** is a change under `gate/`: every lane runs, and the owner merges it.
 
 ### Lock files pin meaning

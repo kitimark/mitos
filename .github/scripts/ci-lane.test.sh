@@ -46,7 +46,8 @@ eval_lane|mutants_test
 eval_lane|scorecard
 gate_tests|python3 -I .github/scripts/gate-tests.py run --shard "$1/$gate_test_shards" --out "$out"
 lean_tests|lake test -- --jobs 4 --shard "$1/$lean_test_shards" --record-dir "$out"
-run_tests|lake --dir run test -- --record-dir "$out"
+run_tests|lake --dir run build mitos-run-test
+run_tests|bash .github/scripts/run-tests-isolated.sh "$out"
 cheat_shard|cheat_run "$1"
 accept|lake exe mitos-gate accept --all --lint-only
 accept|lake exe mitos-gate accept --all --record
@@ -245,7 +246,7 @@ mutate lean-tests-swallowed "$sh" '--record-dir "$out"' '--record-dir "$out" || 
 mutate lean-tests-dispatch-noop "$sh" '      lean-tests-*) lean_tests "${lane#lean-tests-}" ;;' '      lean-tests-*) : ;;'
 mutate duplicate-evidence-upload "$wf" '        run: .github/scripts/ci-lane.sh "$LANE"' $'        run: .github/scripts/ci-lane.sh "$LANE"\n      - uses: actions/upload-artifact@v4'
 mutate run-tests-not-verified "$sh" '--shards 1 run-test-logs/run-tests-0' '--shards 1 run-test-logs/run-tests-x'
-mutate run-tests-no-record "$sh" 'run test -- --record-dir "$out"' 'run test'
+mutate run-tests-no-record "$sh" 'bash .github/scripts/run-tests-isolated.sh "$out"' 'bash .github/scripts/run-tests-isolated.sh'
 mutate run-tests-noop "$sh" 'run-tests-0) run_tests ;;' 'run-tests-0) : ;;'
 mutate run-tests-twice "$sh" 'run-tests-0) run_tests ;;' 'run-tests-0) run_tests; run_tests ;;'
 mutate test-driver-not-built "$sh" 'mitos-gate mitos-test +MitosGate' 'mitos-gate +MitosGate'

@@ -281,7 +281,8 @@ lean_tests() {
 }
 
 run_tests() {
-  step "The run/ suites (lake --dir run test)" lake --dir run test -- --record-dir "$out"
+  step "Build the run/ test driver" lake --dir run build mitos-run-test
+  step "The run/ suites with isolated inputs" bash .github/scripts/run-tests-isolated.sh "$out"
 }
 
 cheat_shard() {

@@ -31,12 +31,25 @@ def logName (pos : Nat) : String :=
 /-- Make `dir`, which must not exist yet, and write the log of each suite and `record.tsv`. A
 suite is its file relative to the repository root, whether every check passed, and its log. -/
 def write (dir : System.FilePath) (suites : List (String × Bool × String)) : IO Unit := do
-  let line (args : Array String) : IO String := do
-    return String.ofList ((← output "git" args).toList.filter (· != '\n'))
-  let root ← line #["rev-parse", "--show-toplevel"]
   let run := (← IO.getEnv "GITHUB_RUN_ID").getD ""
-  let commit ← line #["-C", root, "rev-parse", "HEAD"]
-  let tree ← line #["-C", root, "rev-parse", "HEAD^{tree}"]
+  -- CI passes checkout identity across the boundary, not the checkout's Git objects.
+  -- The suite sources in that namespace are read-only mounts; prove still verifies their hashes.
+  let (root, commit, tree) ← match ← IO.getEnv "MITOS_RUN_TEST_COMMIT",
+      ← IO.getEnv "MITOS_RUN_TEST_TREE" with
+    | some commit, some tree =>
+      let valid (sha : String) : Bool :=
+        sha.length == 40 && sha.toList.all (fun c =>
+          ('0' ≤ c && c ≤ '9') || ('a' ≤ c && c ≤ 'f'))
+      unless valid commit && valid tree do
+        throw <| IO.userError "invalid isolated runner checkout identity"
+      pure ((← IO.currentDir).toString, commit, tree)
+    | none, none =>
+      let line (args : Array String) : IO String := do
+        return String.ofList ((← output "git" args).toList.filter (· != '\n'))
+      let root ← line #["rev-parse", "--show-toplevel"]
+      pure (root, ← line #["-C", root, "rev-parse", "HEAD"],
+        ← line #["-C", root, "rev-parse", "HEAD^{tree}"])
+    | _, _ => throw <| IO.userError "incomplete isolated runner checkout identity"
   IO.FS.createDir dir
   let mut rows := #[]
   for ((path, ok, log), pos) in suites.zipIdx do
