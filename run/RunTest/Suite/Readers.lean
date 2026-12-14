@@ -398,6 +398,20 @@ def admits : List (String × Bool) :=
    ("build: the refused rows are refusedIds' rows, on every span of a multi-byte text",
       (build mbReadings).refused == (refusedIds mbReadings).filterMap (refusedRow mbReadings))]
 
+def graphs : List (String × Bool) :=
+  let fs := Run.admit (readingsAll cannedGathered)
+  let res := Impl.resolve fs
+  -- the same facts twice: ids repeat, so a lookup must give the first, as `List.find?` does
+  let twice := fs ++ fs.map fun l => { l with repo := l.repo ++ "-copy" }
+  [("graphFast: the canned run's evidence is Run.graph's",
+      graphFast (fun _ => res) fs == Run.graph (fun _ => res) fs &&
+        !(Run.graph (fun _ => res) fs).isEmpty),
+   ("graphFast: with repeated ids, the first fact of each id, as Run.graph finds it",
+      graphFast (fun _ => res) twice == Run.graph (fun _ => res) twice),
+   ("graphFast: an edge that names a missing fact gives no evidence, as in Run.graph",
+      graphFast (fun _ => res) [] == Run.graph (fun _ => res) [] &&
+        (graphFast (fun _ => res) []).isEmpty)]
+
 def assembles : List (String × Bool) :=
   [ ("assemble: the canned run is clean, with one edge web to sdk",
       (assemble cannedGathered).clean &&
@@ -522,6 +536,6 @@ def askChecks : List (String × Bool) :=
 
 def checks : IO (List (String × Bool)) :=
   return validators ++ tables ++ trees ++ selects ++ marks ++ runs ++ marksProblems ++ chunkChecks ++
-    calls ++ settles ++ admits ++ assembles ++ mdChecks ++ providerChecks ++ argChecks ++ askChecks
+    calls ++ settles ++ admits ++ graphs ++ assembles ++ mdChecks ++ providerChecks ++ argChecks ++ askChecks
 
 end RunTest.Suite.Readers
