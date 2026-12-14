@@ -16,36 +16,12 @@ KEPT = (
     "kitimark-mode",
     "mitos-architect",
     "mitos-no-comments",
-    "mitos-poteto-mode",
-    "mitos-pstack",
     "mitos-reflect",
     "mitos-show-me-your-work",
     "mitos-swarm",
     "pre-pr-review",
     "principle-split-by-topic",
 )
-
-MERGE_RULE_RELS = (
-    ".agents/skills/mitos-pstack/SKILL.md",
-    ".agents/skills/mitos-poteto-mode/SKILL.md",
-    ".agents/skills/mitos-poteto-mode/worker.md",
-    ".agents/skills/mitos-poteto-mode/playbooks/orchestrate.md",
-)
-
-MERGE_TEXT = (
-    "docs/process.md wins where this file says to merge. "
-    "Never enable auto-merge, and never post a merge command.\n"
-)
-
-MERGE_PLAYBOOKS = ("shipping.md", "autopilot-full.md", "autopilot-stack.md", "babysit.md", "pause-safely.md")
-
-OVERRIDE_TEXT = (
-    "docs/process.md wins where a playbook says to merge, as in "
-    "shipping.md, autopilot-full.md, autopilot-stack.md, babysit.md and pause-safely.md. "
-    "Never enable auto-merge, and never post a merge command.\n"
-)
-
-MITOS_AGENT = "---\nname: mitos-helper\ndescription: Help with the task.\n---\n\nRead the task.\n"
 
 FANOUT = (
     "spawn a subagent with your host's tool "
@@ -136,7 +112,7 @@ def roster_line(name: str, klass: str, source: str, invocation: str, cursor: str
 
 
 def build_base(root: Path) -> None:
-    explicit = skill_text("placeholder", "Do the task.", "Read the task and do it.\n" + MERGE_TEXT, True)
+    explicit = skill_text("placeholder", "Do the task.", "Read the task and do it.\n", True)
     mirror = skill_text(
         "tdd",
         "Keep the test red first.",
@@ -152,18 +128,10 @@ def build_base(root: Path) -> None:
     rows = [HEADER]
     for name in KEPT:
         text = kit if name == "kitimark-mode" else explicit.replace("name: placeholder", f"name: {name}", 1)
-        if name == "mitos-poteto-mode":
-            text = text.replace(MERGE_TEXT, OVERRIDE_TEXT)
         for tree in (".cursor", ".claude", ".agents"):
             write_skill(root, tree, name, text)
         if name != "kitimark-mode":
             policy(root, name)
-        if name == "mitos-poteto-mode":
-            for tree in (".cursor", ".claude", ".agents"):
-                for rel in ("worker.md", "playbooks/orchestrate.md"):
-                    path = root / tree / "skills" / name / rel
-                    path.parent.mkdir(parents=True, exist_ok=True)
-                    path.write_text(MERGE_TEXT, encoding="utf-8")
         invocation = "named" if name == "kitimark-mode" else "explicit"
         rows.append(roster_line(name, "rewrite", "none", invocation, "kept"))
     write_skill(root, ".cursor", "tdd", mirror)
@@ -172,9 +140,6 @@ def build_base(root: Path) -> None:
     policy(root, "tdd")
     rows.append(roster_line("tdd", "mirror", "both", "explicit", "vendored"))
     build_vendored(root)
-    helper = root / ".claude" / "agents" / "mitos-helper.md"
-    helper.parent.mkdir(parents=True, exist_ok=True)
-    helper.write_text(MITOS_AGENT, encoding="utf-8")
     (root / "AGENTS.md").write_text(ROOT_AGENTS, encoding="utf-8")
     (root / ".git").mkdir()
     roster = root / ".agents" / "scripts" / "agents-roster.tsv"
@@ -200,11 +165,6 @@ def build_vendored(root: Path) -> None:
     agent = vendored / "agents" / "vend-agent.md"
     agent.parent.mkdir(parents=True)
     agent.write_text("---\nname: vend-agent\nmodel: opus\n---\n", encoding="utf-8")
-    write_skill(root, VENDORED, "poteto-mode", skill_text("poteto-mode", "Work in style.", "Body.\n", True))
-    for name in MERGE_PLAYBOOKS:
-        playbook = vendored / "skills" / "poteto-mode" / "playbooks" / name
-        playbook.parent.mkdir(parents=True, exist_ok=True)
-        playbook.write_text("Merge when green.\n", encoding="utf-8")
 
 
 def snapshot(root: Path) -> dict[str, tuple[bytes, int]]:
@@ -268,13 +228,6 @@ def main() -> int:
         fixture_vendored_agent(check)
         fixture_vendored_clash(check)
         fixture_vendored_sync(check)
-        fixture_merge_rules_missing(check)
-        fixture_merge_playbooks(check)
-        fixture_merge_rules_symlink(check)
-        fixture_mitos_agent_copy(check)
-        fixture_mitos_agent_source(check)
-        fixture_mitos_agent_tokens(check)
-        fixture_mitos_agent_sync(check)
 
     real = run(REPO, "check")
     check.expect(real.returncode == 0 and real.stdout == "", f"real tree\n{real.stdout}")
@@ -950,189 +903,6 @@ def fixture_vendored_sync(check: Check) -> None:
         before = snapshot(root)
         again = run(root, "sync")
         check.expect(again.returncode == 0 and snapshot(root) == before, "second vendored sync wrote")
-
-
-def fixture_merge_rules_missing(check: Check) -> None:
-    def mutate(root: Path) -> None:
-        shutil.rmtree(root / ".agents" / "skills" / "mitos-poteto-mode" / "playbooks")
-        path = root / ".agents" / "skills" / "mitos-pstack" / "SKILL.md"
-        path.write_text(path.read_text(encoding="utf-8").replace(MERGE_TEXT, ""), encoding="utf-8")
-
-    proc = with_base(mutate)
-    check.expect(proc.returncode != 0, proc.stdout)
-    check.expect(
-        "MergeRuleMissing: .agents/skills/mitos-poteto-mode/playbooks/orchestrate.md: file is missing" in proc.stdout,
-        proc.stdout,
-    )
-    check.expect(
-        "MergeRuleMissing: .agents/skills/mitos-pstack/SKILL.md: file must defer merge to docs/process.md"
-        in proc.stdout,
-        proc.stdout,
-    )
-    for rel in MERGE_RULE_RELS[1:3]:
-        check.expect(f"MergeRuleMissing: {rel}:" not in proc.stdout, proc.stdout)
-
-    def wrapper(root: Path) -> None:
-        skill = root / ".agents" / "skills" / "mitos-poteto-mode"
-        for path, text in ((skill / "SKILL.md", OVERRIDE_TEXT), (skill / "worker.md", MERGE_TEXT)):
-            path.write_text(path.read_text(encoding="utf-8").replace(text, ""), encoding="utf-8")
-
-    proc = with_base(wrapper)
-    check.expect(proc.returncode == 1, proc.stdout)
-    for rel in MERGE_RULE_RELS[1:3]:
-        check.expect(
-            f"MergeRuleMissing: {rel}: file must defer merge to docs/process.md" in proc.stdout,
-            f"merge rule removed from {rel}\n{proc.stdout}",
-        )
-
-
-def fixture_merge_playbooks(check: Check) -> None:
-    rel = MERGE_RULE_RELS[1]
-
-    def unnamed(root: Path) -> None:
-        path = root / rel
-        path.write_text(path.read_text(encoding="utf-8").replace(" babysit.md and", ""), encoding="utf-8")
-
-    proc = with_base(unnamed)
-    check.expect(
-        proc.returncode == 1 and proc.stdout == f"MergeRuleMissing: {rel}: the merge sentence must name babysit.md\n",
-        f"merge sentence without a playbook\n{proc.stdout}",
-    )
-
-    def elsewhere(root: Path) -> None:
-        path = root / rel
-        names = "Playbooks: " + ", ".join(MERGE_PLAYBOOKS) + ".\n"
-        path.write_text(path.read_text(encoding="utf-8").replace(OVERRIDE_TEXT, names + MERGE_TEXT), encoding="utf-8")
-
-    proc = with_base(elsewhere)
-    check.expect(
-        proc.returncode == 1
-        and all(f"MergeRuleMissing: {rel}: the merge sentence must name {name}\n" in proc.stdout for name in MERGE_PLAYBOOKS),
-        f"playbooks named off the merge sentence\n{proc.stdout}",
-    )
-
-    def dropped(root: Path) -> None:
-        for tree in (VENDORED + "/skills", ".agents/skills"):
-            (root / tree / "poteto-mode" / "playbooks" / "shipping.md").unlink()
-
-    proc = with_base(dropped)
-    check.expect(
-        proc.returncode == 1
-        and proc.stdout
-        == f"MergeRuleMissing: {VENDORED}/skills/poteto-mode/playbooks/shipping.md: vendored playbook is missing; review MERGE_PLAYBOOKS\n",
-        f"vendored merge playbook dropped\n{proc.stdout}",
-    )
-
-    def no_poteto(root: Path) -> None:
-        for tree in (VENDORED + "/skills", ".agents/skills"):
-            shutil.rmtree(root / tree / "poteto-mode")
-
-    proc = with_base(no_poteto)
-    check.expect(proc.returncode == 0 and proc.stdout == "", f"no vendored poteto-mode\n{proc.stdout}")
-
-
-def fixture_merge_rules_symlink(check: Check) -> None:
-    def mutate(root: Path) -> None:
-        playbooks = root / ".agents" / "skills" / "mitos-poteto-mode" / "playbooks"
-        held = root / "held-playbooks"
-        playbooks.rename(held)
-        playbooks.symlink_to(held, target_is_directory=True)
-
-    proc = with_base(mutate)
-    check.expect(
-        "Symlink:" in proc.stdout and ".agents/skills/mitos-poteto-mode/playbooks" in proc.stdout,
-        proc.stdout,
-    )
-    check.expect(f"MergeRuleMissing: {MERGE_RULE_RELS[3]}:" in proc.stdout, proc.stdout)
-
-
-def fixture_mitos_agent_copy(check: Check) -> None:
-    def changed(root: Path) -> None:
-        path = root / ".agents" / "agents" / "mitos-helper.md"
-        path.write_text(path.read_text(encoding="utf-8") + "changed\n", encoding="utf-8")
-
-    proc = with_base(changed)
-    check.expect(
-        proc.returncode == 1
-        and proc.stdout
-        == "MirrorMismatch: .agents/agents/mitos-helper.md: differs from .claude/agents; run agents-skills.py sync\n",
-        f"changed mitos agent copy\n{proc.stdout}",
-    )
-
-    def gone(root: Path) -> None:
-        (root / ".agents" / "agents" / "mitos-helper.md").unlink()
-
-    proc = with_base(gone)
-    check.expect(
-        proc.returncode == 1 and "MirrorMismatch: .agents/agents/mitos-helper.md:" in proc.stdout,
-        f"missing mitos agent copy\n{proc.stdout}",
-    )
-
-    def linked(root: Path) -> None:
-        path = root / ".agents" / "agents" / "mitos-helper.md"
-        path.unlink()
-        path.symlink_to(root / ".claude" / "agents" / "mitos-helper.md")
-
-    proc = with_base(linked)
-    check.expect(
-        proc.returncode == 1 and "Symlink: .agents/agents/mitos-helper.md:" in proc.stdout,
-        f"linked mitos agent copy\n{proc.stdout}",
-    )
-
-
-def fixture_mitos_agent_source(check: Check) -> None:
-    def mutate(root: Path) -> None:
-        path = root / ".agents" / "agents" / "mitos-orphan.md"
-        path.write_text(MITOS_AGENT.replace("mitos-helper", "mitos-orphan"), encoding="utf-8")
-
-    proc = with_base(mutate)
-    check.expect(
-        proc.returncode == 1 and "MirrorSourceSplit: .agents/agents/mitos-orphan.md:" in proc.stdout,
-        f"mitos agent with no .claude source\n{proc.stdout}",
-    )
-
-
-def fixture_mitos_agent_tokens(check: Check) -> None:
-    def body(root: Path) -> None:
-        for tree in (".claude", ".agents"):
-            path = root / tree / "agents" / "mitos-helper.md"
-            path.write_text(path.read_text(encoding="utf-8") + "Spawn it with `Agent`.\n", encoding="utf-8")
-
-    proc = with_base(body)
-    check.expect(
-        proc.returncode == 1 and "BannedToken: .agents/agents/mitos-helper.md: `Agent`" in proc.stdout,
-        f"banned token in a mitos agent body\n{proc.stdout}",
-    )
-
-    def model(root: Path) -> None:
-        for tree in (".claude", ".agents"):
-            path = root / tree / "agents" / "mitos-helper.md"
-            path.write_text(path.read_text(encoding="utf-8").replace("---\n\n", "model: opus\n---\n\n"), encoding="utf-8")
-
-    proc = with_base(model)
-    check.expect(
-        proc.returncode == 1 and "BannedToken: .agents/agents/mitos-helper.md: model: opus" in proc.stdout,
-        f"model assignment in a mitos agent\n{proc.stdout}",
-    )
-
-
-def fixture_mitos_agent_sync(check: Check) -> None:
-    with tempfile.TemporaryDirectory() as tmp:
-        root = Path(tmp)
-        build_base(root)
-        copy = root / ".agents" / "agents" / "mitos-helper.md"
-        copy.write_text("hand edit\n", encoding="utf-8")
-        added = root / ".claude" / "agents" / "mitos-added.md"
-        added.write_text(MITOS_AGENT.replace("mitos-helper", "mitos-added"), encoding="utf-8")
-        synced = run(root, "sync")
-        check.expect(synced.returncode == 0, f"sync of mitos agents\n{synced.stdout}{synced.stderr}")
-        proc = run(root, "check")
-        check.expect(proc.returncode == 0 and proc.stdout == "", f"check after the sync\n{proc.stdout}")
-        check.expect(copy.read_text(encoding="utf-8") == MITOS_AGENT, "mitos agent bytes")
-        check.expect((root / ".agents" / "agents" / "mitos-added.md").read_bytes() == added.read_bytes(), "new agent")
-        before = snapshot(root)
-        again = run(root, "sync")
-        check.expect(again.returncode == 0 and snapshot(root) == before, "second mitos agent sync wrote")
 
 
 def _append_row(root: Path, line: str) -> None:

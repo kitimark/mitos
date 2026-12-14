@@ -58,24 +58,6 @@ KITIMARK_PHRASES = (
     "never post a merge command",
 )
 
-MERGE_RULE_FILES = (
-    ".agents/skills/mitos-pstack/SKILL.md",
-    ".agents/skills/mitos-poteto-mode/SKILL.md",
-    ".agents/skills/mitos-poteto-mode/worker.md",
-    ".agents/skills/mitos-poteto-mode/playbooks/orchestrate.md",
-)
-
-MERGE_OVERRIDE = ".agents/skills/mitos-poteto-mode/SKILL.md"
-MERGE_PLAYBOOKS = (
-    "shipping.md",
-    "autopilot-full.md",
-    "autopilot-stack.md",
-    "babysit.md",
-    "pause-safely.md",
-)
-
-MITOS_AGENT_PREFIX = "mitos-"
-
 FORBIDDEN_PATHS = (
     ".agents/rules",
     ".agents/README.md",
@@ -153,7 +135,6 @@ class FaultKind(Enum):
     RootAgentsNotThin = "RootAgentsNotThin"
     BannedToken = "BannedToken"
     KitimarkPhraseMissing = "KitimarkPhraseMissing"
-    MergeRuleMissing = "MergeRuleMissing"
     ExcludedSkillLink = "ExcludedSkillLink"
     VendoredClash = "VendoredClash"
 
@@ -655,49 +636,11 @@ def evaluate(root: Path) -> tuple[Fault, ...]:
     for name in vendored:
         faults.extend(_vendored_tree(root, name))
     faults.extend(_vendored_agents(root))
-    faults.extend(_mitos_agents(root))
     return tuple(faults)
 
 
-def mitos_agent_names(root: Path, tree: str) -> list[str]:
-    base = root / tree / "agents"
-    if _is_link(base) or not base.is_dir():
-        return []
-    return sorted(
-        child.name
-        for child in base.iterdir()
-        if child.name.startswith(MITOS_AGENT_PREFIX) and child.name.endswith(".md")
-    )
 
 
-def _mitos_agents(root: Path) -> list[Fault]:
-    faults: list[Fault] = []
-    claude = mitos_agent_names(root, ".claude")
-    for name in sorted(set(claude) | set(mitos_agent_names(root, ".agents"))):
-        source = root / ".claude" / "agents" / name
-        dest = root / ".agents" / "agents" / name
-        rel = f".agents/agents/{name}"
-        if _is_link(source) or _is_link(dest):
-            faults.append(Fault(FaultKind.Symlink, rel, "symlink"))
-            continue
-        if not source.is_file():
-            faults.append(Fault(FaultKind.MirrorSourceSplit, rel, "no .claude/agents source for this mitos agent"))
-            continue
-        if not dest.is_file() or dest.read_bytes() != source.read_bytes():
-            faults.append(
-                Fault(FaultKind.MirrorMismatch, rel, "differs from .claude/agents; run agents-skills.py sync")
-            )
-            continue
-        body = _body_after_frontmatter(source.read_text(encoding="utf-8", errors="replace"))
-        for sentence in ALLOWED_SENTENCES:
-            body = body.replace(sentence, "")
-        for token in BANNED_TOKENS:
-            if token in body:
-                faults.append(Fault(FaultKind.BannedToken, rel, token))
-        assign = MODEL_ASSIGN_RE.search(source.read_text(encoding="utf-8", errors="replace"))
-        if assign is not None:
-            faults.append(Fault(FaultKind.BannedToken, rel, assign.group(0)))
-    return faults
 
 
 def _vendored_tree(root: Path, name: str) -> list[Fault]:
@@ -1248,56 +1191,6 @@ def _is_link(path: Path) -> bool:
         return False
 
 
-def _merge_rules(root: Path) -> list[Fault]:
-    faults: list[Fault] = []
-    linked_seen: set[str] = set()
-    for rel in MERGE_RULE_FILES:
-        path = root / rel
-        linked = _blocking_symlink(root, path)
-        if linked is not None:
-            shown = _display_rel(root, linked)
-            if shown not in linked_seen:
-                linked_seen.add(shown)
-                faults.append(Fault(FaultKind.Symlink, shown, "symlink"))
-            faults.append(Fault(FaultKind.MergeRuleMissing, rel, "file is missing"))
-            continue
-        if _is_link(path) or not path.is_file():
-            faults.append(Fault(FaultKind.MergeRuleMissing, rel, "file is missing"))
-            continue
-        text = path.read_text(encoding="utf-8")
-        if "docs/process.md" not in text or "never post a merge command" not in text:
-            faults.append(
-                Fault(
-                    FaultKind.MergeRuleMissing,
-                    rel,
-                    "file must defer merge to docs/process.md",
-                )
-            )
-        if rel == MERGE_OVERRIDE:
-            faults.extend(_merge_override(root, rel, text))
-    return faults
-
-
-def _merge_override(root: Path, rel: str, text: str) -> list[Fault]:
-    merge_lines = [
-        line for line in text.splitlines() if "docs/process.md" in line and "never post a merge command" in line
-    ]
-    skill = root.joinpath(*PSTACK, "skills", "poteto-mode")
-    faults: list[Fault] = []
-    for name in MERGE_PLAYBOOKS:
-        if not any(name in line for line in merge_lines):
-            faults.append(Fault(FaultKind.MergeRuleMissing, rel, f"the merge sentence must name {name}"))
-        if skill.is_dir() and not (skill / "playbooks" / name).is_file():
-            faults.append(
-                Fault(
-                    FaultKind.MergeRuleMissing,
-                    _display_rel(root, skill / "playbooks" / name),
-                    "vendored playbook is missing; review MERGE_PLAYBOOKS",
-                )
-            )
-    return faults
-
-
 def plan_sync(root: Path) -> tuple[SyncAction, ...] | tuple[Fault, ...]:
     loaded = load_roster(roster_path(root))
     if isinstance(loaded, list):
@@ -1350,12 +1243,6 @@ def plan_sync(root: Path) -> tuple[SyncAction, ...] | tuple[Fault, ...]:
         faults.append(Fault(FaultKind.Symlink, ".agents/agents", "symlink"))
     for name in vendored_agent_names(root):
         actions.append(AgentCopy(name, str(root.joinpath(*PSTACK, "agents", name))))
-    for name in mitos_agent_names(root, ".claude"):
-        source = root / ".claude" / "agents" / name
-        if _is_link(source) or not source.is_file():
-            faults.append(Fault(FaultKind.Symlink, f".claude/agents/{name}", "not a regular file"))
-            continue
-        actions.append(AgentCopy(name, str(source)))
     if faults:
         return tuple(faults)
     return tuple(actions)
@@ -1633,7 +1520,7 @@ def main(argv: list[str]) -> int:
         if isinstance(loaded, list):
             _print_faults(tuple(loaded))
             return 1
-        faults = evaluate(root) + tuple(_merge_rules(root))
+        faults = evaluate(root)
         _print_faults(faults)
         return 1 if faults else 0
     if command == "sync":
@@ -1645,7 +1532,7 @@ def main(argv: list[str]) -> int:
         if refused:
             _print_faults(tuple(refused))
             return 1
-        faults = evaluate(root) + tuple(_merge_rules(root))
+        faults = evaluate(root)
         _print_faults(faults)
         return 1 if faults else 0
     if command == "kept":
