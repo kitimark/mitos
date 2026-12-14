@@ -4,13 +4,18 @@ set -u
 say() { printf 'usage-sum: %s\n' "$1"; }
 die() { say "$1" >&2; exit 1; }
 
-[ $# -ge 1 ] || { say "usage: usage-sum.sh <file.jsonl | directory>..." >&2; exit 2; }
+usage="usage: usage-sum.sh [--tokens] <file.jsonl | directory>..."
+tokens_only=0
+if [ "${1-}" = "--tokens" ]; then tokens_only=1; shift; fi
+[ $# -ge 1 ] || { say "$usage" >&2; exit 2; }
 command -v jq >/dev/null 2>&1 || die "jq is not installed"
 
 files=()
 for arg in "$@"; do
   if [ -d "$arg" ]; then
-    while IFS= read -r f; do files+=("$f"); done < <(find "$arg" -type f -name '*.jsonl' | sort)
+    # A failed find (an unreadable folder) would give a partial total, so it stops the sum.
+    found=$(find "$arg" -type f -name '*.jsonl') || die "could not list every journal under $arg"
+    while IFS= read -r f; do [ -n "$f" ] && files+=("$f"); done < <(printf '%s\n' "$found" | sort)
   elif [ -f "$arg" ]; then
     files+=("$arg")
   else
@@ -50,9 +55,16 @@ for f in "${files[@]}"; do
 done
 [ -s "$rows" ] || die "no usage found"
 
+# The run record's tokens (ops/runs/README.md): output plus cache-read over every journal.
+if [ "$tokens_only" = 1 ]; then
+  awk 'BEGIN { FS = "\t" } { t += $5 + $6 } END { printf "%.0f\n", t }' "$rows"
+  exit 0
+fi
+
+# %.0f, not %d: a long session's cache-read total passes 2^31 - 1, where some awks clip %d.
 awk '
   function out(label, c, i, o, r, w) {
-    printf "%-60s %6d %10d %10d %14d %14d\n", label, c, i, o, r, w
+    printf "%-60s %6.0f %10.0f %10.0f %14.0f %14.0f\n", label, c, i, o, r, w
   }
   BEGIN {
     FS = "\t"

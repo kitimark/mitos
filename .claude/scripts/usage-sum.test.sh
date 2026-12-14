@@ -69,4 +69,33 @@ check "no usage anywhere exits 1" "$?" "1"
 "$script" >/dev/null 2>&1
 check "no argument exits 2" "$?" "2"
 
+out=$("$script" --tokens "$work/plain/solo.jsonl")
+check "--tokens prints the run record's tokens, output plus cache-read" "$out" "320"
+out=$("$script" --tokens "$work/wf_demo-1a2" "$work/plain")
+check "--tokens sums every journal it is given" "$out" "3470"
+out=$("$script" --tokens "$work/fallback.jsonl")
+check "--tokens counts every attempt of a refusal fallback" "$out" "425"
+"$script" --tokens >/dev/null 2>&1
+check "--tokens with no path exits 2" "$?" "2"
+"$script" --tokens "$work/wf_demo-1a2/journal.jsonl" >/dev/null 2>&1
+check "--tokens with no usage anywhere exits 1" "$?" "1"
+
+mkdir -p "$work/big"
+{
+  msg msg_G 1 1 3000000000 0
+  msg msg_H 1 1 3000000000 0
+} >"$work/big/long.jsonl"
+out=$("$script" "$work/big/long.jsonl")
+check "a total above 2^31 - 1 prints exactly" "$(row "$out" total)" "2 2 2 6000000000 0"
+out=$("$script" --tokens "$work/big/long.jsonl")
+check "--tokens above 2^31 - 1 prints exactly" "$out" "6000000002"
+
+mkdir -p "$work/bin"
+printf '#!/bin/sh\necho "%s"\nexit 1\n' "$work/plain/solo.jsonl" >"$work/bin/find"
+chmod +x "$work/bin/find"
+PATH="$work/bin:$PATH" "$script" "$work/plain" >"$work/out" 2>"$work/err"
+check "a folder that find cannot list whole exits 1" "$?" "1"
+check "it prints no partial total" "$(grep -c total "$work/out")" "0"
+check "it names the folder" "$(grep -c "could not list every journal under $work/plain" "$work/err")" "1"
+
 exit "$failed"
