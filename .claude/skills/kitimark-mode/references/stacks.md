@@ -57,7 +57,7 @@ the opening of `SKILL.md`). A section named without a file is in this file or in
   its turn, as for any PR.
 - An agent merges a stacked PR with the asynchronous endpoint, because the legacy `/merge` route
   cannot merge a stack. The command is `gh api -X PUT repos/{owner}/{repo}/pulls/<pr>/merge-async
-  -H "X-GitHub-Api-Version: 2026-03-10" -f merge_method=rebase -f merge_action=direct_merge
+  -H "X-GitHub-Api-Version: 2026-03-10" -f merge_method=squash -f merge_action=direct_merge
   -f sha=<head>`. `direct_merge` keeps a merge queue out of the merge. The endpoint answers `202`
   for a new request, and `409` when a request is already pending. On a `409`, `gh` exits 1 but
   still prints the body. It answers `200` when the PR has already merged or is already queued, and

@@ -71,8 +71,10 @@ The implementer works within the issue's scope and may edit their branch and PR.
 owner assignments and milestones to the authorized roles. Never push to another agent's branch.
 A verifier checks a head they did not write. Answer every review thread.
 
-Agents may merge ordinary implementation PRs by rebase pinned to the green head once CI passes on the
-PR's head: `gate` and every other required check. For ordinary work no verdict, PASS, reviewer of a given model or
+Use GitHub's native squash merge by default for a current PR with `gate` and every other required
+check green at its head. Agents may squash-merge ordinary implementation PRs, pinned to the
+checked head. The owner can optionally comment `/land` to catch up and merge a clean branch
+behind `main`; the replayed head must pass required CI before merging. For ordinary work no verdict, PASS, reviewer of a given model or
 effort, or claim of which model wrote the code is required. Agents hand off PRs touching the paths
 the owner keeps (`.claude/skills/kitimark-mode/SKILL.md`, What stays with the user). `main` is protected: changes arrive by pull request with `gate` green, and
 `.github/CODEOWNERS` shows the owner each PR on a trusted path. Required CI and normal GitHub
