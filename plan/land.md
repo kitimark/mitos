@@ -1,5 +1,8 @@
 # Land track: merges on the owner's /land
 
+This track records the old Land design, including its retired approval label and commands.
+For current merges follow [the project rules](../docs/process.md#roles).
+
 **Goal:** replace the updater that rebases every open PR with a `land` workflow that merges only
 the planned PR, on the owner's typed `/land`. The tracker is
 [#179](https://github.com/kitimark/mitos/issues/179) and the design is

@@ -42,16 +42,15 @@ them.
    `eval/mutants` and `eval/score` can run alongside.
 2. **#137, the Span flag of #135.** A spec PR that adds to `Span` in
    `core/Mitos/Core/Fact.lean` and edits `Spec/Adequacy.lean` and `statements.lock`, which the
-   #101 spec PR and P2-001b rewrite too. It merges, or closes, before the #101 PRs. It needs
-   `spec-approved`.
+   #101 spec PR and P2-001b rewrite too. It merges, or closes, before the #101 PRs. The owner merges it.
 3. **#101 option (a), first PR: the `impact` fix.** `Mitos.Impl.impact`
    (`core/Mitos/Impl/Impact.lean`) adds a repo once per edge that fires, so it can list a repo
    twice. Under D1 option C (see Scope decisions) a repeated record would read as a second
    derivation. Agents merge it.
 4. **#101, second PR: no-duplicates in the spec** for the edges, `assumes`, the unresolved list
    and impact. It adds the statements, the Challenge lines, the `core/comparator.json` names and
-   the `statements.lock` entries, with the proofs from `core/Mitos/Proofs/Resolve/Nodup.lean`. It
-   needs `spec-approved`.
+   the `statements.lock` entries, with the proofs from `core/Mitos/Proofs/Resolve/Nodup.lean`. The
+   owner merges it.
 5. **#30, Phase 1 exit criterion 3.** The #101 spec PR flips the known gaps `edges_duplicated`
    and `assumptions_dedupe_dropped` (`eval/mutants/cases/`) from `survives=` to `breaks=`. Phase 1
    then exits before P2-005a migrates the mutants.
@@ -140,7 +139,7 @@ The owner's decisions on the draft are in
 | P2-001b | Chains: `FactKind.binds` *(new)* and the `bound` rule; `Edge.through` and `Affects.through` *(new)*; chain adequacy theorems; resolver, impact and proofs in the same PR; `examples/acme/accepted/ToyRequire.json` re-accepted (owner-gated: `core/Mitos/Core/`, `statements.lock`) | spec, impl | [#204](https://github.com/kitimark/mitos/issues/204) |
 | P2-005a | Phase 1 mutants migrated to keyed edges: the `Edge` literals in the `Refute.lean` files, the `find=` anchors in `eval/mutants/cases/`, and `eval/mutants/Mutants/Implied.lean`, which proves `Total` from `Complete` and `UnresolvedExact` through `Edge.key`, `e.req` and `e.prov`. Lands in P2-001a's PR, so no mutant is dropped and the nightly run stays green | tooling | [#205](https://github.com/kitimark/mitos/issues/205) |
 | P2-005b | Chain mutants in `eval/mutants/`, each breaking at least one theorem | tooling | [#206](https://github.com/kitimark/mitos/issues/206) |
-| P2-006 | go.mod model `examples/acme/Models/GoMod.lean` *(new)*, its golden files and adequacy module, and `examples/acme/models.lock` (owner-gated: reviewed model, `spec-approved`) | spec | [#207](https://github.com/kitimark/mitos/issues/207) |
+| P2-006 | go.mod model `examples/acme/Models/GoMod.lean` *(new)*, its golden files and adequacy module, and `examples/acme/models.lock` (owner-gated: reviewed model) | spec | [#207](https://github.com/kitimark/mitos/issues/207) |
 | P2-007 | go.mod plugin `examples/acme/Plugins/GoMod.lean` *(new)*, a fold over `Mitos.lines`; proves anchored, sound and complete; accepted by gates 0 to 6 with `--paranoid`; `examples/acme/accepted/GoMod.json` *(new)* written last | impl | [#208](https://github.com/kitimark/mitos/issues/208) |
 | P2-008 | Differential runner: plugin facts against the vendored `go mod edit -json` outputs of the pinned repos; mismatches and lines outside the model's subset listed per repo | tooling | [#209](https://github.com/kitimark/mitos/issues/209) |
 | P2-009a | Chain fixture and hand labels, with a requirement that has two derivations; scorer edge types for chain edges; the union view's status rule | tooling | [#210](https://github.com/kitimark/mitos/issues/210) |
@@ -257,12 +256,12 @@ where its cell names it, and then the owner merges. "Shared files" orders a path
 - **A, an agent carries and merges it:** item 3, P2-005b, P2-007 (once P2-006, its stack base,
   merges), P2-008, P2-009a, P2-009b, P2-010.
 - **B, the owner merges it, and its agent stops at verified and green:** items 4 and 5,
-  P2-001a, P2-001b and P2-006 (`spec-approved`); P2-000, P2-011 and P2-012 (owner paths).
+  P2-001a, P2-001b and P2-006 (spec); P2-000, P2-011 and P2-012 (owner paths).
 - **C, an owner decision comes first:** the D1 threshold (before this plan merges), item 1
   (before item 3), the self-binding choice in P2-001b (#160 item 1), any `survives=` case after
   P2-005b (criterion 3), an unclear licence of a pinned repo (P2-008, #160 item 2; inference).
 
-**Brief template.** The root fills one per row from that row's cells.
+**Historical brief template.** For current work follow [Ordinary changes](../docs/process.md#ordinary-changes).
 
 ```text
 Goal: <Phase 2's goal, one line>. Task: <row>, issue #<n>: <the row's text>.
@@ -286,9 +285,10 @@ Report: PR, head, each check and result, resolved conflicts, post ids. No sessio
 
 ## Watch track (#502, milestone 6)
 
+This is a proposed migration. Monitoring remains optional for ordinary work.
+
 One Lean waiter, `.claude/scripts/watch.sh wait`, backed by `mitos-gate`, replaces the bash
-watcher `.claude/scripts/watch-github.sh` under `Monitor`. Every agent waits through it: the root,
-PR owners and Codex. It decides who wrote a post from the app GitHub names or from an id the agent
+watcher `.claude/scripts/watch-github.sh` under `Monitor`. Coordinators and PR owners could use it when requested. It decides who wrote a post from the app GitHub names or from an id the agent
 recorded, never from the footer (#501), and it lets Codex and the root hear each other (#336). The
 tracker is [#502](https://github.com/kitimark/mitos/issues/502). The design is
 `tasks/502-watch.md` (the Design block) and `tasks/502-watch/`: `DESIGN.md` (why, usage and the

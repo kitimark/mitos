@@ -14,7 +14,7 @@ Read and follow both rule files. When reviewing a PR, read them and their refere
 A PR is ready when CI is green at its head. No verdict or PASS is required. Never review your own
 PR. Find the head's latest CI run whose cheat shards ran (a run that selected none has no
 `cheat-logs` artifact). Read its `cheat-logs` artifact only if the cheat corpus check in `prove`'s
-evidence step passed. Report each finding to the root, marked
+evidence step passed. Report each finding to the implementer, marked
 blocking or minor (kitimark-mode's Rounds and Ready to merge).
 
 ## When you build
