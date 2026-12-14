@@ -6,7 +6,7 @@ here=$(cd "$(dirname "$0")/../.." && pwd)
 fail() { printf 'FAIL %s\n' "$*" >&2; exit 1; }
 
 listed='rules build core eval_lane gate_tests lean_tests run_tests cheat_shard accept prove'
-helpers='classify select_lanes project selected_lanes jobs_succeeded unpack_gate shard_dirs verify_selected runlog diff_runner mutants_prepare mutants_test scorecard cheat_run'
+helpers='classify select_lanes project selected_lanes jobs_succeeded unpack_gate shard_dirs verify_selected runlog diff_runner oracle_test mutants_prepare mutants_test scorecard cheat_run'
 
 inventory=$(cat <<'LIST'
 rules|python3 .agents/scripts/agents-skills.py check
@@ -37,6 +37,7 @@ core|.github/scripts/run-boundary.sh
 eval_lane|lake exe mitos-gate accept --all --lint-only
 eval_lane|bash -c 'cd examples/acme && lake build'
 eval_lane|diff_runner
+eval_lane|oracle_test
 eval_lane|mutants_prepare
 eval_lane|mutants_test
 eval_lane|scorecard
@@ -255,6 +256,7 @@ mutate suite-swallowed "$sh" "$suite" "$suite || true"
 mutate suite-conditional "$sh" "$suite" "  if false; then"$'\n'"$suite"$'\n'"  fi"
 mutate suite-twice "$sh" "$suite" "$suite"$'\n'"$suite"
 mutate suite-or-else "$sh" "$suite" "$suite || echo skipped"
+mutate oracle-test-dropped "$sh" $'  step "The Go and Python oracles pass eval/oracle/test.sh with the pinned Go and PyYAML: refresh.sh writes and checks a corpus, and every planted mutant is caught" oracle_test\n' ''
 mutate comparator-not-paranoid "$sh" "lake comparator --paranoid'" "lake comparator'"
 mutate set-plus-e "$sh" 'cd "$(dirname "$0")/../.."' $'set +e\ncd "$(dirname "$0")/../.."'
 mutate set-o-errexit "$sh" $'cd "$(dirname "$0")/../.."\n' $'cd "$(dirname "$0")/../.."\nset +o errexit\n'
