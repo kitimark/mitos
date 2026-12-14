@@ -388,8 +388,9 @@ theorem gateScript_selects_only_readers (hk : ∀ l ∈ lanes, family l ∈ know
 /-! ## Fixtures, from real pull requests -/
 
 def ciLanes : List String :=
-  ["core", "eval", "gate-tests-0", "gate-tests-1", "gate-tests-2", "lean-tests-0", "run-tests-0",
-   "cheat-shard-0", "cheat-shard-1", "cheat-shard-2", "accept"]
+  ["core", "eval", "gate-tests-0", "gate-tests-1", "gate-tests-2", "lean-tests-0", "lean-tests-1",
+   "lean-tests-2", "lean-tests-3", "run-tests-0", "cheat-shard-0", "cheat-shard-1", "cheat-shard-2",
+   "accept"]
 
 /-- Every lane of `ci-lane.sh --lanes` is in a family that the table names, so the three
 `*_selects_*` theorems above apply to the real lane list. -/
@@ -416,11 +417,13 @@ from the working tree. Projection is what keeps such a reader honest: the gate-t
   "docs/process.md"] == ["eval"]
 /- #1000, #858, #848: gate helper scripts and fixtures: the four families that read them. -/
 #guard select ciLanes ["gate/workflow-tree-check.py", "plan/phase-3.md"] ==
-  ["core", "gate-tests-0", "gate-tests-1", "gate-tests-2", "lean-tests-0", "run-tests-0"]
+  ["core", "gate-tests-0", "gate-tests-1", "gate-tests-2", "lean-tests-0", "lean-tests-1",
+   "lean-tests-2", "lean-tests-3", "run-tests-0"]
 #guard select ciLanes ["gate/land_capture.py", "gate/test_land_capture.py",
   "gate/workflow-fixtures/placement-land-336.yml",
   "gate/app-token-input-contract.test.cjs", "ops/runs/2026-12-09/x.json"] ==
-  ["core", "gate-tests-0", "gate-tests-1", "gate-tests-2", "lean-tests-0", "run-tests-0"]
+  ["core", "gate-tests-0", "gate-tests-1", "gate-tests-2", "lean-tests-0", "lean-tests-1",
+   "lean-tests-2", "lean-tests-3", "run-tests-0"]
 /- A gate Lean module, `Main.lean`, the vendored parser, an unknown folder or a script in a folder
 no row names: every lane. #988 is the PR whose Sandbox.lean an import-closure rule would have missed. -/
 #guard [["gate/MitosGate/Sandbox.lean", "gate/MitosGate/SandboxCli.lean"],
@@ -456,8 +459,8 @@ no row names: every lane. #988 is the PR whose Sandbox.lean an import-closure ru
   ["eval/score/S.lean", "ops/runs/x.json", "README.md", "gate/land_capture.py"]
 #guard ["gate-tests-12", "cheat-shard-0", "core", "lean-tests-"].map family ==
   ["gate-tests", "cheat-shard", "core", "lean-tests-"]
-#guard ciLanes.map family == ["core", "eval", "gate-tests", "gate-tests", "gate-tests", "lean-tests", "run-tests",
-  "cheat-shard", "cheat-shard", "cheat-shard", "accept"]
+#guard ciLanes.map family == ["core", "eval", "gate-tests", "gate-tests", "gate-tests", "lean-tests",
+  "lean-tests", "lean-tests", "lean-tests", "run-tests", "cheat-shard", "cheat-shard", "cheat-shard", "accept"]
 
 /-! ## The command line that ci-lane.sh calls -/
 

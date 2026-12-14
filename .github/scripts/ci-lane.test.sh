@@ -59,9 +59,9 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 targets=(mitos-gate mitos-test MitosGateSuites)
 gate_test_shards=3
-lean_test_shards=1
+lean_test_shards=4
 cheat_shards=3
-lanes() { printf '%s\n' core eval gate-tests-{0..2} lean-tests-0 run-tests-0 cheat-shard-{0..2} accept; }
+lanes() { printf '%s\n' core eval gate-tests-{0..2} lean-tests-{0..3} run-tests-0 cheat-shard-{0..2} accept; }
 step() { printf '::group::%s\n' "$1"; shift; ( "$@" ); printf '::endgroup::\n'; }
 standalone_gate() {
   ldd .lake/build/bin/mitos-gate | tee "$RUNNER_TEMP/mitos-gate.ldd"
@@ -131,7 +131,7 @@ check() {
   defs=$(sed -nE 's/^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*)[[:space:]]*\(\).*/\1/p' "$lane" | sort)
   [ -z "$(uniq -d <<<"$defs")" ] || fail "ci-lane.sh defines $(uniq -d <<<"$defs" | head -1) twice, and bash runs the later one"
 
-  want='core eval gate-tests-0 gate-tests-1 gate-tests-2 lean-tests-0 run-tests-0 cheat-shard-0 cheat-shard-1 cheat-shard-2 accept'
+  want='core eval gate-tests-0 gate-tests-1 gate-tests-2 lean-tests-0 lean-tests-1 lean-tests-2 lean-tests-3 run-tests-0 cheat-shard-0 cheat-shard-1 cheat-shard-2 accept'
   got=$(bash "$lane" --lanes | tr '\n' ' ')
   [ "${got% }" = "$want" ] || fail "ci-lane.sh --lanes is [${got% }], pinned [$want]"
   [ "$(job lane | grep -cE '^        lane: ')" = 1 ] && job lane | grep -qFx '        lane: ${{ fromJSON(needs.build.outputs.lanes) }}' \
@@ -272,10 +272,11 @@ mutate lint-after-build "$sh" \
   $'  step "Judged files pass gate 1 before any build" lake exe mitos-gate accept --all --lint-only\n  step "Example workspace builds" bash -c \'cd examples/acme && lake build\'' \
   $'  step "Example workspace builds" bash -c \'cd examples/acme && lake build\'\n  step "Judged files pass gate 1 before any build" lake exe mitos-gate accept --all --lint-only'
 mutate lane-missing-from-script "$sh" 'cheat-shard-{0..2} accept;' 'cheat-shard-{0..2};'
-mutate matrix-is-a-list "$wf" '        lane: ${{ fromJSON(needs.build.outputs.lanes) }}' '        lane: [core, eval, gate-tests-0, gate-tests-1, gate-tests-2, lean-tests-0, run-tests-0, cheat-shard-0, cheat-shard-1, cheat-shard-2, accept]'
+mutate matrix-is-a-list "$wf" '        lane: ${{ fromJSON(needs.build.outputs.lanes) }}' '        lane: [core, eval, gate-tests-0, gate-tests-1, gate-tests-2, lean-tests-0, lean-tests-1, lean-tests-2, lean-tests-3, run-tests-0, cheat-shard-0, cheat-shard-1, cheat-shard-2, accept]'
 mutate matrix-from-another-output "$wf" 'fromJSON(needs.build.outputs.lanes)' 'fromJSON(needs.build.outputs.other)'
 mutate fewer-shards "$sh" 'cheat_shards=3' 'cheat_shards=2'
-mutate lean-tests-missing-from-script "$sh" 'gate-tests-{0..2} lean-tests-0 ' 'gate-tests-{0..2} '
+mutate lean-tests-missing-from-script "$sh" 'gate-tests-{0..2} lean-tests-{0..3} ' 'gate-tests-{0..2} '
+mutate lean-tests-lane-dropped "$sh" 'gate-tests-{0..2} lean-tests-{0..3} ' 'gate-tests-{0..2} lean-tests-{0..2} '
 mutate lean-tests-not-verified "$sh" 'shard_dirs lean-test-logs lean-tests "$lean_test_shards"' 'shard_dirs lean-test-logs lean-tests-x "$lean_test_shards"'
 mutate lean-tests-no-record "$sh" ' --record-dir "$out"' ''
 mutate lean-tests-swallowed "$sh" '--record-dir "$out"' '--record-dir "$out" || true'

@@ -11,7 +11,7 @@ public import MitosGateTest.Workspace
 The driver of `lake test`, run in this process on suites of its own in a scratch checkout: what it
 counts as a failure, its exit codes, the order it runs in, the record it writes, and the records it
 refuses to write. The record it writes is then checked with `mitos-gate suites verify`, as `prove`
-checks the `lean-tests-0` lane's.
+checks the records of the `lean-tests` lanes.
 -/
 
 namespace MitosGateTest.Suite.Driver
