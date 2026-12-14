@@ -1,19 +1,33 @@
 module
 
 public import Mitos.Proofs.Run
+public import Mitos.Impl.ResolveIndexed
 public import Mathlib.Data.List.Dedup
 public import MitosRun.Extract
+meta import Lean.Util.CollectAxioms
 
 @[expose] public section
 
 /-!
 `run/MitosRun/Graph.lean`: the readings, the one call of `Run.admit` and of
-`Impl.resolve`, the graph with its chains, the pinned pairs and the run's outcome.
+`Impl.resolve`, the graph with its chains, the pinned pairs and the run's outcome. Importing
+`Mitos.Impl.ResolveIndexed` makes the compiled call `Impl.resolveIndexed` (its `@[csimp]` theorem).
 -/
 
 namespace MitosRun
 
 open Mitos
+
+/- The `@[csimp]` swap that this module imports changes what the compiled `Impl.resolve` runs. `lake
+check` replays only the comparator's solution, which does not import it (a mutant of `resolve` must
+break the spec's theorems, not this one), so its axioms are checked here: a `sorry` in
+`resolve_eq_resolveIndexed` fails this build. -/
+open Lean Elab Command in
+run_cmd do
+  let axs ← liftCoreM (collectAxioms ``Mitos.Impl.resolve_eq_resolveIndexed)
+  let other := axs.filter fun a => ![``propext, ``Classical.choice, ``Quot.sound].contains a
+  unless other.isEmpty do
+    throwError "Mitos.Impl.resolve_eq_resolveIndexed depends on {other.toList}"
 
 /-! ## Readings -/
 
