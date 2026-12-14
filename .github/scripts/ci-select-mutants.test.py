@@ -159,8 +159,17 @@ class SelectionMutations(unittest.TestCase):
         create("a new reader of Git objects", "gate/new-reader.sh", "git show HEAD:docs/process.md\n")
         create("a new restore of the checkout", "eval/diff/new-restore.py", 'subprocess.run(["git", "checkout", "--", "."])\n')
         append("a second reader in a listed file", "gate-test/MitosGateTest/Suite/RunLog.lean", "git show HEAD:docs/process.md\n")
-        for reader in ("run/MitosRun/Git.lean", "run/RunTest/Suite/Graph.lean", "run/check-evidence.sh"):
-            append(f"an extra Git read in {reader}", reader, "git show HEAD:docs/process.md\n")
+        def comments(root):
+            for reader in ("run/MitosRun/Git.lean", "run/RunTest/Suite/Graph.lean", "run/check-evidence.sh"):
+                source = (root / reader).read_text()
+                if reader.endswith(".sh"):
+                    source = source.replace("set -u", "set -u # git show HEAD:go.mod", 1)
+                else:
+                    source += "/- git show HEAD:go.mod -/\n"
+                write(root, reader, source)
+        self.good(run(comments))
+        create("another runner reader", "run/new-reader.lean", "git show HEAD:docs/process.md\n")
+        append("another read in the packer", ".github/scripts/runner-inputs.sh", "git show HEAD:docs/process.md\n")
         append("a reader added to the lane script", lane_rel, "reader() { git cat-file -p HEAD:docs/process.md; }\n")
         edit("a listed reader gone", ".github/scripts/vendor-provenance.sh", 'git -C "$work/upstream" ls-tree "$rev" -- "$path"', 'true "$rev" -- "$path"')
 

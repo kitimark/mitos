@@ -34,6 +34,9 @@ pack_tree() {
   tar -I 'zstd -T0 -3' -cf "$RUNNER_TEMP/lake-tree.tar.zst" \
     --exclude=.lake/cheats --exclude=.lake/mutants .lake core/.lake
   ls -l "$RUNNER_TEMP/lake-tree.tar.zst"
+  if [ -f "$RUNNER_TEMP/selected-lanes.json" ] && jq -e 'index("run-tests-0") != null' "$RUNNER_TEMP/selected-lanes.json" >/dev/null; then
+    .github/scripts/runner-inputs.sh pack
+  fi
 }
 
 handover_is_complete() { lake build --no-build "${targets[@]}"; }
@@ -69,6 +72,7 @@ select_lanes() {
     chosen=$all
     echo "Every lane runs: this is not a pull request, or the selection failed."
   fi
+  printf '%s\n' "$chosen" > "$RUNNER_TEMP/selected-lanes.json"
   printf 'lanes=%s\n' "$chosen" >> "$GITHUB_OUTPUT"
 }
 
@@ -314,8 +318,12 @@ case $lane in
   *)
     lanes | grep -qxF -- "$lane" || usage
     out=${RUNNER_TEMP:?}/out
-    step "On a pull request, delete the files this lane does not read" project "$lane"
-    step "The handed-over tree is complete, so this lane compiles none of it" handover_is_complete
+    if [ "$lane" = run-tests-0 ]; then
+      step "Check the runner inputs and absence of a source checkout" .github/scripts/runner-inputs.sh check
+    else
+      step "On a pull request, delete the files this lane does not read" project "$lane"
+      step "The handed-over tree is complete, so this lane compiles none of it" handover_is_complete
+    fi
     case $lane in
       core) core ;;
       eval) eval_lane ;;

@@ -290,6 +290,27 @@ def stepConds (ci : Doc) (job : String) : List (String × Option String) :=
       | (k, _) => (k, none)
     | _ => []
 
+/-- Only the runner substitutes a same-run input archive for the checkout. Neither the
+setup action nor the lane executor may be skipped, even when a condition moves between steps. -/
+def laneInputs (ci : Doc) : Bool :=
+  let runner := "matrix.lane == 'run-tests-0'"
+  let others := "matrix.lane != 'run-tests-0'"
+  match stepsOf ci "lane" with
+  | checkout :: download :: unpack :: setup :: _ =>
+    textIn checkout [.key "if"] == some others &&
+    (textIn checkout [.key "uses"]).any (·.startsWith "actions/checkout@") &&
+    textIn download [.key "if"] == some runner &&
+    (textIn download [.key "uses"]).any (·.startsWith "actions/download-artifact@") &&
+    same (download.get? [.key "with"] |>.getD (.map []))
+      (.map [("name", .text "runner-inputs"), ("path", .text "${{ runner.temp }}")]) &&
+    textIn unpack [.key "if"] == some runner &&
+    textIn unpack [.key "run"] == some "tar -xf \"$RUNNER_TEMP/runner-inputs.tar\"" &&
+    textIn setup [.key "uses"] == some "./.github/actions/setup" &&
+    textIn setup [.key "with", .key "tree"] == some "artifact" &&
+    stepConds ci "lane" == [("if", some others), ("if", some runner), ("if", some runner),
+      ("if", some "always()")]
+  | _ => false
+
 def scorecardTerm : String := "contains(fromJSON(needs.build.outputs.lanes), 'eval')"
 
 /-- The ERE `uses: actions/checkout@(v4|11d5960a326750d5838078e36cf38b85af677262 # v4\.4\.0)$`. -/
@@ -415,8 +436,8 @@ def backRules (ciText : String) (ci : Doc) (lanes : String) : List (Bool × Stri
       !anyLine (lit "Cheat corpus is rejected") ls, "a shard step is named like the corpus step"),
     ((stepsOf ci "lane").any (textIn · [.key "if"] == some "always()"),
       "a lane's evidence upload does not keep if: always()"),
-    (stepConds ci "lane" == [("if", some "always()")],
-      "a lane step other than the evidence upload is conditional or hides a failure"),
+    (laneInputs ci,
+      "lane inputs must replace checkout only for the runner, with unconditional setup and execution"),
     (laneStepBare ci, "the lane step is not the bare, unconditional ci-lane.sh call"),
     (stepWith ci "lane" "name" "${{ matrix.lane }}", "a lane's evidence is not named after the lane"),
     (stepWith ci "lane" "path" "${{ runner.temp }}/out",

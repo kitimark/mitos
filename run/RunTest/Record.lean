@@ -33,10 +33,20 @@ suite is its file relative to the repository root, whether every check passed, a
 def write (dir : System.FilePath) (suites : List (String × Bool × String)) : IO Unit := do
   let line (args : Array String) : IO String := do
     return String.ofList ((← output "git" args).toList.filter (· != '\n'))
-  let root ← line #["rev-parse", "--show-toplevel"]
   let run := (← IO.getEnv "GITHUB_RUN_ID").getD ""
-  let commit ← line #["-C", root, "rev-parse", "HEAD"]
-  let tree ← line #["-C", root, "rev-parse", "HEAD^{tree}"]
+  let (root, commit, tree) ← match ← IO.getEnv "GITHUB_WORKSPACE" with
+    | some root =>
+      let revision ← IO.FS.readFile (System.FilePath.mk root / "runner-revision")
+      let [commit, tree] := revision.trimAscii.toString.splitOn " "
+        | throw <| IO.userError "malformed runner revision"
+      unless (← IO.getEnv "GITHUB_SHA") == some commit && !run.isEmpty do
+        throw <| IO.userError "runner inputs do not match this run"
+      pure (root, commit, tree)
+    | none =>
+      let root ← line #["rev-parse", "--show-toplevel"]
+      let commit ← line #["-C", root, "rev-parse", "HEAD"]
+      let tree ← line #["-C", root, "rev-parse", "HEAD^{tree}"]
+      pure (root, commit, tree)
   IO.FS.createDir dir
   let mut rows := #[]
   for ((path, ok, log), pos) in suites.zipIdx do

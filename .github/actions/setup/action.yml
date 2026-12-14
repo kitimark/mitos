@@ -60,7 +60,11 @@ runs:
         set -euo pipefail
         file="$RUNNER_TEMP/lake-tree.tar.zst"
         if [ -f "$file" ]; then
-          tar -I zstd -xf "$file" -C "$GITHUB_WORKSPACE"
+          if [ "${LANE:-}" = run-tests-0 ] && [ "$TREE" = artifact ]; then
+            tar -I zstd -xf "$file" -C "$GITHUB_WORKSPACE" .lake/build/bin/mitos-gate core/.lake
+          else
+            tar -I zstd -xf "$file" -C "$GITHUB_WORKSPACE"
+          fi
           rm -f "$file"
         elif [ "$TREE" = artifact ]; then
           echo "::error::this run's build job handed over no tree"; exit 1

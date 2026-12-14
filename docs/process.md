@@ -197,11 +197,17 @@ theorems and fixtures, and `.github/scripts/ci-lane.sh` runs it.
 - **Shared paths.** The Lean modules of `gate/` are shared: every lane runs one linked binary, and
   no projection can tell which of its modules a lane uses. A pull request that changes only paths
   no lane reads (docs, plans, tasks, run records, agent rules) selects no lane; `gate` still runs.
-- **Projection.** Each lane deletes the tracked files of the areas it does not read, so a check
-  that reads one by path fails in the pull request that adds the read. Projection does not stop a
-  read through Git's objects or a restore of the deleted files; `.github/scripts/ci-select.test.sh`
-  refuses those in lane code, and the daily run covers a walk. The `rules`, `prove` and `gate`
-  jobs delete nothing.
+- **Runner inputs.** When selected, `run-tests-0` starts on a fresh hosted runner without a
+  checkout. Build packs the tracked paths in `.github/scripts/runner-inputs.sh` and the commit
+  and tree IDs. Setup extracts the gate binary and core dependencies from this run's build.
+  The suite can use Git in its temporary fixture repositories. The job checks that an omitted
+  file cannot be read or restored from the checkout. In its own checkout, `prove` verifies the
+  run, revision, suite inventory, source hashes and results. This separates local inputs. It
+  does not prevent network access or replace the plugin sandbox.
+- **Projection.** Other matrix lanes delete tracked files outside their areas on pull requests.
+  Git objects remain available there, so `.github/scripts/ci-select.test.sh` still checks Git
+  readers except the three runner fixture readers. The daily run covers every lane. The `rules`,
+  `prove` and `gate` jobs delete nothing.
 - **A change to the table** is a change under `gate/`: every lane runs, and the owner merges it.
 
 ### Lock files pin meaning

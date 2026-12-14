@@ -134,7 +134,7 @@ def proveMsg : String :=
 def proveStepMsg : String := "prove's step is not the exact env and the one script call"
 def laneMsg : String :=
   "lane must need build, carry no event rule of its own, and run only when build selected a lane"
-def laneCondMsg : String := "a lane step other than the evidence upload is conditional or hides a failure"
+def laneCondMsg : String := "lane inputs must replace checkout only for the runner, with unconditional setup and execution"
 def gateStepMsg : String := "a gate step is conditional or hides a failure"
 def gateTestsMsg : String :=
   "prove does not validate the gate-tests records with mitos-gate suites verify, with the lane result and every shard"
@@ -369,8 +369,14 @@ def rules : List (String × List Step × Want) :=
       .problem laneCondMsg),
     ("an upload conditional on its dash line is accepted",
       [ed wf (uploadLane ++ "        if: always()\n") "      - if: always()\n        name: Hand the lane's evidence to prove\n"], .ok),
-    ("a second lane step runs always()", [inLane "          persist-credentials: false\n" "          persist-credentials: false\n        if: always()\n"],
+    ("a second lane step runs always()", [inLane "          tree: artifact\n" "          tree: artifact\n        if: always()\n"],
       .problem laneCondMsg),
+    ("runner gets the checkout", [inLane "matrix.lane != 'run-tests-0'" "true"], .problem laneCondMsg),
+    ("runner inputs missing", [inLane "matrix.lane == 'run-tests-0'" "false"], .problem laneCondMsg),
+    ("runner downloads another artifact", [inLane "name: runner-inputs" "name: other"], .problem laneCondMsg),
+    ("runner pulls from another run", [inLane "name: runner-inputs" "name: runner-inputs\n          run-id: 1"],
+      .problem laneCondMsg),
+    ("runner unpacks another file", [inLane "runner-inputs.tar" "wrong.tar"], .problem laneCondMsg),
     ("the lane step has an env, which the script did not read", [ed wf laneStep (laneStep ++ "        env:\n          X: y\n")],
       .problem "the lane step is not the bare, unconditional ci-lane.sh call"),
     ("two lane steps are named for the lane",
