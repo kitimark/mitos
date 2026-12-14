@@ -5,8 +5,11 @@ For #677, record every Phase 3 author attempt, including unsuccessful ones, in
 `ops/runs/<YYYY-MM-DD>/<task>-<role>-<attempt>.json`. Use P3-013 for GoImport,
 P3-014 for GhaUses and P3-015 for GoEnv, with role `builder` or `author`, a nonblank
 model and a positive attempt number. Count sandboxed `accept` runs in `iterations`
-(zero only if stuck or a counterexample before the first run). Use the positive output plus cache-read token total from
-`.claude/scripts/usage-sum.sh` and the measured wall time. Include `accept_gates`
+(zero only if stuck or a counterexample before the first run). For `tokens`, run
+`.claude/scripts/usage-sum.sh --tokens <journal or folder>...` over every journal of the attempt,
+the session's own and its subagents' (Claude Code keeps them as `*.jsonl` under
+`~/.claude/projects/`), and record the number it prints: the output plus cache-read total, which
+must be positive. Record the measured wall time. Include `accept_gates`
 in run order, one failing gate number (0–7) or `null` for each success. For example,
 `[2,7,null]` records two failures and a success in three iterations.
 
