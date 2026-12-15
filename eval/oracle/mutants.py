@@ -1,3 +1,4 @@
+import concurrent.futures
 import os
 import pathlib
 import shutil
@@ -36,18 +37,31 @@ mutants = [
 ]
 
 env = dict(os.environ, GOTOOLCHAIN="local", GOWORK="off", GOENV="off", GOFLAGS="", GOPROXY="off", CGO_ENABLED="0")
-caught = 0
-for name, file, old, new in mutants:
-    if work.exists():
-        shutil.rmtree(work)
-    shutil.copytree(src, work)
-    p = work / file
+# Four at a time, each in a folder of its own: go test -count=1 runs serially 175 s, 4 at a time 68 s.
+JOBS = 4
+
+
+def run(i, mutant):
+    name, file, old, new = mutant
+    dir = work / str(i)
+    shutil.copytree(src, dir)
+    p = dir / file
     text = p.read_text()
     assert text.count(old) == 1, (name, old)
     p.write_text(text.replace(old, new))
-    r = subprocess.run(["go", "test", "-count=1", "./..."], cwd=work, env=env, capture_output=True, text=True)
-    verdict = "caught" if r.returncode != 0 else "MISSED"
-    caught += r.returncode != 0
-    print(f"{verdict}: {name}")
+    r = subprocess.run(["go", "test", "-count=1", "./..."], cwd=dir, env=env, capture_output=True, text=True)
+    shutil.rmtree(dir)
+    return r.returncode != 0
+
+
+if work.exists():
+    shutil.rmtree(work)
+work.mkdir(parents=True)
+with concurrent.futures.ThreadPoolExecutor(JOBS) as pool:
+    killed = list(pool.map(run, range(len(mutants)), mutants))
+caught = 0
+for (name, _, _, _), k in zip(mutants, killed):
+    caught += k
+    print(f"{'caught' if k else 'MISSED'}: {name}")
 print(f"{caught} of {len(mutants)} mutants caught")
 sys.exit(0 if caught == len(mutants) else 1)
