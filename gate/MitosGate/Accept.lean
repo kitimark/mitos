@@ -187,13 +187,23 @@ def examplesLayout (m : LockedModels) : IO (Except String Unit) := do
         return .error s!"{rel} imports {adq}; no model module may"
   return .ok ()
 
+/-- The Lean arguments of every module a judgment builds, the judged ones and core's (#673): a
+thread stack of 64 MiB in place of Lean's 1 GiB. An address-space limit counts each thread's stack,
+and `Models.GoLex` alone starts 26 threads, so with 1 GiB stacks it reached 27.7 GB and Lean could
+not start a thread under the author policy's 16 GiB (`Sandbox.author`). At 64 MiB the same build
+peaks at 5.7 GB, and 16 GiB has room for about 190 threads. `-j` would not help: most of those
+threads are Lean's dedicated tasks, which `-j1` does not count. Package-level, so the worker's root
+and the comparator's builds get it too; `lake comparator` clears the environment, so a variable
+could not carry it. -/
+def leanArgs : String := "moreLeanArgs = [\"--tstack=65536\"]\n"
+
 /-- The judging directory's `lakefile.toml` and `lake-manifest.json`, from `core/lake-manifest.json`:
 the lakefile requires the packages core requires, at the revisions core names, and the manifest is
 core's, so a judgment builds with core's pins only. Both put the packages in `packages/`, where
 `runComparator` mounts core's built packages read-only, outside the `.lake/` a judged build writes.
 The lakefile also requires core's modules as the package `judge_core` at `core/`, where the gate
 mounts the shared build of core read-only (`CoreBuild`); that package's Lake files require the same
-packages and globs only `Mitos.Core` and the modules under it. -/
+packages and globs only `Mitos.Core` and the modules under it. Both lakefiles set `leanArgs`. -/
 def judgeLake (core : String) : Except String JudgeLake := do
   let j ← Lean.Json.parse core
   let quoted (p : Lean.Json) (k : String) : Except String String :=
@@ -205,7 +215,7 @@ def judgeLake (core : String) : Except String JudgeLake := do
         s!"\n[[require]]\nname = {← quoted p "name"}\ngit = {← quoted p "url"}\nrev = {← quoted p "inputRev"}\n"
   let pkgs ← (← j.getObjVal? "packages").getArr?
   let coreName := CoreBuild.packageName
-  let lakefile := "name = \"judge\"\npackagesDir = \"packages\"\n" ++ requires ++
+  let lakefile := "name = \"judge\"\npackagesDir = \"packages\"\n" ++ leanArgs ++ requires ++
     s!"\n[[require]]\nname = \"{coreName}\"\npath = \"{CoreBuild.mountDir}\"\n" ++
     "\n[[lean_lib]]\nname = \"Judge\"\n" ++
     "globs = [\"Models.+\", \"Plugins.+\", \"Challenge.+\"]\n"
@@ -214,7 +224,8 @@ def judgeLake (core : String) : Except String JudgeLake := do
      ("inherited", false), ("dir", s!"./{CoreBuild.mountDir}"), ("configFile", "lakefile.toml")]
   let manifest := ((j.setObjVal! "packagesDir" (.str "packages")).setObjVal! "name" (.str "judge")).setObjVal!
     "packages" (.arr (#[coreEntry] ++ pkgs))
-  let coreLakefile := s!"name = \"{coreName}\"\npackagesDir = \"packages\"\n" ++ requires ++
+  let coreLakefile :=
+    s!"name = \"{coreName}\"\npackagesDir = \"packages\"\n" ++ leanArgs ++ requires ++
     s!"\n[[lean_lib]]\nname = \"{CoreBuild.libName}\"\n" ++
     "globs = [\"Mitos.Core\", \"Mitos.Core.+\"]\n"
   let coreManifest := (j.setObjVal! "packagesDir" (.str "packages")).setObjVal! "name" (.str coreName)
@@ -241,6 +252,15 @@ def judgeLake (core : String) : Except String JudgeLake := do
       (Lean.Json.parse l.coreManifest).toOption.map (fun j => (j.getObjValD "packagesDir",
         j.getObjValD "name", (j.getObjValD "packages").getArr?.toOption.map (·.size))) ==
         some (.str "packages", .str "judge_core", some 1)) == some true
+
+-- Both lakefiles set `leanArgs` once, as a key of the package, before the first table.
+#guard (judgeLake "{\"name\": \"c\", \"packagesDir\": \".lake/packages\", \"packages\": [
+    {\"name\": \"m\", \"url\": \"https://m\", \"inputRev\": \"v1\", \"rev\": \"a1\", \"inherited\": false}]}").toOption.map
+    (fun l => [l.lakefile, l.coreLakefile].all fun f =>
+      (f.splitOn "moreLeanArgs").length == 2 &&
+        ((f.splitOn "[[").headD "").endsWith
+          "packagesDir = \"packages\"\nmoreLeanArgs = [\"--tstack=65536\"]\n\n") ==
+    some true
 
 #guard ["{}", "[]", "{\"packages\": [{\"name\": \"m\", \"inherited\": false}]}"].all
   fun s => (judgeLake s).toOption.isNone
