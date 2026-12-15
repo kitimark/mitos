@@ -1,7 +1,7 @@
 module
 
 public import Mitos.Proofs.Run
-public import Mitos.Impl.ResolveIndexed
+public import MitosRun.ResolveIndexed
 public import MitosRun.Admit
 public import MitosRun.GraphFast
 public import Mathlib.Data.List.Dedup
@@ -14,7 +14,7 @@ meta import Lean.Util.CollectAxioms
 `run/MitosRun/Graph.lean`: the readings, the one call of `Run.admit` (by byte position,
 `MitosRun.admitSplit`) and of `Impl.resolve`, the graph with its chains (by lookup,
 `MitosRun.graphFast`), the pinned pairs and the run's outcome. Importing
-`Mitos.Impl.ResolveIndexed` makes the compiled call `Impl.resolveIndexed` (its `@[csimp]` theorem).
+`MitosRun.ResolveIndexed` makes the compiled call `Impl.resolveIndexed` (its `@[csimp]` theorem).
 -/
 
 namespace MitosRun
@@ -22,9 +22,9 @@ namespace MitosRun
 open Mitos
 
 /- The `@[csimp]` swap that this module imports changes what the compiled `Impl.resolve` runs. `lake
-check` replays only the comparator's solution, which does not import it (a mutant of `resolve` must
-break the spec's theorems, not this one), so its axioms are checked here: a `sorry` in
-`resolve_eq_resolveIndexed` fails this build. -/
+check` replays only the comparator's solution, and the module is outside `core/` (a mutant of
+`resolve` must break the spec's theorems, not this one, #1184), so its axioms are checked here: a
+`sorry` in `resolve_eq_resolveIndexed` fails this build. -/
 open Lean Elab Command in
 run_cmd do
   let axs ← liftCoreM (collectAxioms ``Mitos.Impl.resolve_eq_resolveIndexed)
