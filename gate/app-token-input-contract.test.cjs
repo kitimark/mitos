@@ -31,7 +31,7 @@ assert(entry.includes('getPermissionsFromInputs(process.env)'), 'entrypoint bypa
 assert(entry.includes('main('), 'entrypoint bypasses main');
 
 const callers = [
-  ['land-command.yml', 'land', 2, { contents: 'write' }],
+  ['land-command.yml', 'land', 2, { contents: 'write', workflows: 'write' }],
 ];
 async function checkCaller([file, job, index, expected], inherited = {}) {
   const leaves = execFileSync(bin, ['workflow', 'leaves', path.join(root, '.github/workflows', file)],
