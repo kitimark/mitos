@@ -9,10 +9,10 @@ public import MitosGateTest.Workspace
 /-!
 `mitos-gate imports` on the gate binary, run in scratch trees that each plant a few Lean files:
 every layer's allowed and forbidden roots (Base, the YAML seam and the vendor, the core scopes,
-the plugin surface, `gate-test/` and the test-library firewall, and `Lake.Toml`, the one part of
+the plugin surface, the shared table reader, `gate-test/` and the test-library firewall, and `Lake.Toml`, the one part of
 Lake that `gate/` may import), that `core/.lake` is skipped but a
 nested `.lake` or a lookalike is not, one diagnostic per file for the vendor's name, and that the
-last line names every scope with the count. `imports --policy` prints the twelve rows, every
+last line names every scope with the count. `imports --policy` prints the thirteen rows, every
 package the root `lake-manifest.json` pins is a library root of the last row, an unknown option is
 a usage error, and the repository itself has no violation.
 -/
@@ -56,10 +56,11 @@ def expectedPolicy : String :=
 core/Mitos/Impl and other core/: Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Mitos.Core, Mitos.Impl
 core/Mitos/Proofs: Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Mitos.Core, Mitos.Impl, Mitos.Proofs
 core/Challenge: Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Mitos.Core
+core/MitosTable.lean and core/MitosTable/ (the shared table reader): Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli
 gate/MitosGate/Base.lean and gate/MitosGate/Base/: Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Lean.Data.Json, MitosGate.Base
 gate/MitosGate/Yaml.lean: Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Lean, MitosGate, {vendor}
 gate/vendor/l4yaml: Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Lean, {vendor}
-other gate/: Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Lean, MitosGate, Lake.Toml
+other gate/: Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Lean, MitosGate, Lake.Toml, MitosTable
 gate-test/ (lake test): Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Lean, MitosGate, MitosGateTest
 a judged plugin or model module: Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Mitos.Core, Models
 a model's examples module: Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Mitos.Core
@@ -229,6 +230,31 @@ def run (ctx : Context) : CheckM Unit := do
         chk s!"{file} may not import {m}" 1 "gate-imports" s!"gate/{file}:1:" (some 1)
       rm s!"gate-imports/gate/{file}"
 
+    for file in ["MitosTable.lean", "MitosTable/Row.lean"] do
+      put s!"table/core/{file}" "import Mathlib.Data.List.Nodup\nimport Init.Data.List.SplitOn.Basic\n"
+      chk s!"core/{file} may import the libraries" 0 "table" zero (some 0)
+      for m in ["Mitos.Core", "Mitos.Impl.Resolve", "MitosGate.Util", "Lean", "Lean.Data.Json"] do
+        put s!"table/core/{file}" s!"import {m}\n"
+        chk s!"core/{file} may not import {m}" 1 "table" s!"core/{file}:1:" (some 1)
+      rm s!"table/core/{file}"
+    put "table/core/MitosTableX.lean" "import Mitos.Impl.Resolve\n"
+    chk "a MitosTable lookalike is an implementation file" 0 "table" zero (some 0)
+    rm "table/core/MitosTableX.lean"
+    for scope in ["Mitos/Core", "Mitos/Impl", "Mitos/Proofs", "Challenge"] do
+      put s!"table/core/{scope}/A.lean" "import MitosTable\n"
+      chk s!"core/{scope} may not import the shared table reader" 1 "table" s!"core/{scope}/A.lean:1:" (some 1)
+      rm s!"table/core/{scope}/A.lean"
+    put "table/gate/MitosGate/Corpus.lean" "import MitosTable\n"
+    chk "the gate may import the shared table reader" 0 "table" zero (some 0)
+    put "table/gate/MitosGate/Corpus.lean" "import MitosTableX\n"
+    chk "the gate may not import a lookalike of the shared table reader" 1 "table"
+      "gate/MitosGate/Corpus.lean:1:" (some 1)
+    rm "table/gate/MitosGate/Corpus.lean"
+    for file in ["gate/MitosGate/Base/X.lean", "gate/vendor/l4yaml/X.lean", "gate-test/MitosGateTest/Suite/X.lean"] do
+      put s!"table/{file}" "import MitosTable\n"
+      chk s!"{file} may not import the shared table reader" 1 "table" s!"{file}:1:" (some 1)
+      rm s!"table/{file}"
+
     put "lake-prefix/core/.lakex/Bad.lean" "import Lean\n"
     chk "a core/.lake prefix lookalike is still checked" 1 "lake-prefix" "core/.lakex/Bad.lean:1:" (some 1)
 
@@ -290,7 +316,7 @@ def run (ctx : Context) : CheckM Unit := do
       rm s!"test-seam/gate-test/{file}"
 
   let policy ← Workspace.runGate root #["imports", "--policy"] (some root) (timeoutMs := some 120000)
-  expect "imports --policy prints all 12 rows" (policy.exitCode == 0 && policy.stdout == expectedPolicy)
+  expect "imports --policy prints all 13 rows" (policy.exitCode == 0 && policy.stdout == expectedPolicy)
     s!"imports --policy changed (exit {policy.exitCode}): {policy.stdout}"
   let roots := otherPathRoots policy.stdout
   let pins := pinnedNames (← IO.FS.readFile (root / "lake-manifest.json"))

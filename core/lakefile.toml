@@ -1,5 +1,5 @@
 name = "mitos-core"
-defaultTargets = ["MitosCore", "MitosImpl"]
+defaultTargets = ["MitosCore", "MitosImpl", "MitosTable"]
 requiresModuleSystem = true
 
 [[require]]
@@ -19,6 +19,12 @@ globs = ["Mitos.Core", "Mitos.Core.+"]
 [[lean_lib]]
 name = "MitosImpl"
 globs = ["Mitos.Impl.+", "Mitos.Proofs.+"]
+
+# The table reader that the gate (`MitosGate.Corpus`) and the runner (`MitosRun.Tables`) share. Not
+# spec: no `Mitos.*` module imports it, and it imports only the libraries.
+[[lean_lib]]
+name = "MitosTable"
+roots = ["MitosTable"]
 
 [[lean_lib]]
 name = "MitosChallenge"
