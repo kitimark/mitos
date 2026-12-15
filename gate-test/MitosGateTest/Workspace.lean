@@ -20,6 +20,27 @@ open System (FilePath)
 def gateBin (root : FilePath) : FilePath :=
   root / ".lake" / "build" / "bin" / "mitos-gate"
 
+/-- The longest pause between two polls of a child in `runProc`, in milliseconds. -/
+def pollCapMs : Nat := 20
+
+/-- The pause after one of `ms`: twice as long, at most `pollCapMs`. -/
+def nextPause (ms : Nat) : Nat := min (2 * ms) pollCapMs
+
+theorem nextPause_le (ms : Nat) : nextPause ms ≤ pollCapMs := Nat.min_le_right _ _
+
+/-- The `k`-th pause of `runProc`'s poll, from a first pause of 1 ms. -/
+def pauseAt : Nat → Nat
+  | 0 => 1
+  | k + 1 => nextPause (pauseAt k)
+
+/-- The pauses double until they reach the cap, and stay there. -/
+theorem pauseAt_eq (k : Nat) : pauseAt k = min (2 ^ k) pollCapMs := by
+  induction k with
+  | zero => decide
+  | succ k ih =>
+    rw [pauseAt, ih, nextPause, pollCapMs, Nat.pow_succ]
+    omega
+
 /-- Run `cmd` with no stdin and the given environment changes, and return its exit code and
 output.
 
@@ -27,7 +48,11 @@ With `timeoutMs`, the child starts a session of its own. When it has not exited 
 streams in that time, its whole process group gets SIGKILL, once: `Child.kill` on a child spawned
 with `setsid`, which `MitosGate.CheatsRun.runChild` documents and `Suite.CheatsRunner` pins on
 Lean v4.36.0. The exit code is then the killed child's, and `stderr` ends with a line that names
-the timeout. -/
+the timeout.
+
+It polls the child, first after 1 ms and then twice as long each time up to `pollCapMs`, so a child
+that exits at once costs a few milliseconds rather than a fixed 100 ms sleep (#1168). It reaps the
+child only with `tryWait`, so the process group it kills is never one whose leader was reaped. -/
 def runProc (cmd : String) (args : Array String) (cwd : Option FilePath := none)
     (env : Array (String × Option String) := #[]) (timeoutMs : Option Nat := none) :
     IO IO.Process.Output := do
@@ -40,6 +65,7 @@ def runProc (cmd : String) (args : Array String) (cwd : Option FilePath := none)
   let start ← IO.monoMsNow
   let mut timedOut := false
   let mut code : UInt32 := 0
+  let mut pause := 1
   repeat
     if (← IO.hasFinished out) && (← IO.hasFinished err) then
       if let some c ← child.tryWait then
@@ -48,7 +74,8 @@ def runProc (cmd : String) (args : Array String) (cwd : Option FilePath := none)
     if !timedOut && (← IO.monoMsNow) - start ≥ limit then
       timedOut := true
       child.kill
-    IO.sleep 100
+    IO.sleep pause.toUInt32
+    pause := nextPause pause
   let stdout ← IO.ofExcept (← IO.wait out)
   let stderr ← IO.ofExcept (← IO.wait err)
   let note := if timedOut then s!"\n{cmd} timed out after {limit} ms; its process group was killed\n" else ""
