@@ -97,6 +97,96 @@ AWK
   }
 }
 
+# The other git requires of core/lakefile.toml that follow Lean's release tags: a [[require]] with
+# one `git = "<url>"`, one `rev = "<ver>"` and a name other than mathlib. CSLib is one (#1194): its
+# tag must move with Mathlib's, or `check_packages` finds it still on the old toolchain.
+# mode=list prints `<name>\t<url>` for each one; mode=rewrite sets its rev to `new`.
+followers_program() {
+  { toml_body; cat <<'AWK'
+function flush(    i, text, name, url, revs, gits, rev_at, v) {
+  if (n == 0) return
+  name = ""; url = ""; revs = 0; gits = 0; rev_at = 0
+  for (i = 1; i <= n; i++) {
+    text = body(row[i])
+    if (text ~ /^name[[:space:]]*=[[:space:]]*"[^"]*"$/) {
+      name = text
+      sub(/^name[[:space:]]*=[[:space:]]*"/, "", name)
+      sub(/"$/, "", name)
+    }
+    if (text ~ /^git[[:space:]]*=[[:space:]]*"[^"]*"$/) {
+      gits++
+      url = text
+      sub(/^git[[:space:]]*=[[:space:]]*"/, "", url)
+      sub(/"$/, "", url)
+    }
+    if (text ~ /^rev[[:space:]]*=/) {
+      revs++
+      v = text
+      if (v ~ /^rev[[:space:]]*=[[:space:]]*"[^"]*"$/) {
+        sub(/^rev[[:space:]]*=[[:space:]]*"/, "", v)
+        sub(/"$/, "", v)
+        if (v == ver) rev_at = i
+      }
+    }
+  }
+  follow = in_req && name != "" && name != "mathlib" && gits == 1 && revs == 1 && rev_at > 0
+  if (mode == "list" && follow) print name "\t" url
+  if (mode == "rewrite") {
+    for (i = 1; i <= n; i++) {
+      if (follow && i == rev_at) {
+        match(row[i], /^[[:space:]]*/)
+        print substr(row[i], 1, RLENGTH) "rev = \"" new "\""
+      } else print row[i]
+    }
+  }
+  n = 0
+  in_req = 0
+}
+/^\[\[/ {
+  flush()
+  in_req = (body($0) == "[[require]]")
+  if (mode == "rewrite") print
+  next
+}
+{
+  n++
+  row[n] = $0
+}
+END { flush() }
+AWK
+  }
+}
+
+# The followers pinned at tag $1, one `<name>\t<url>` per line.
+followers() {
+  local src=core/lakefile.toml
+  version_ok "$1" || return 0
+  followers_program | awk -v mode=list -v ver="$1" -f - "$src"
+}
+
+set_follower_revs() {
+  local from=$1 to=$2 src=core/lakefile.toml tmp status
+  tmp=$(mktemp "$src.XXXXXX")
+  set +e
+  followers_program | awk -v mode=rewrite -v ver="$from" -v new="$to" -f - "$src" >"$tmp"
+  status=$?
+  set -e
+  if [ "$status" -ne 0 ]; then
+    rm -f "$tmp"
+    die "core/lakefile.toml follower revs cannot be set"
+  fi
+  mv "$tmp" "$src"
+}
+
+pinned_version() {
+  local tc
+  if [ -L lean-toolchain ] || [ ! -f lean-toolchain ]; then
+    die "lean-toolchain is missing"
+  fi
+  tc=$(tr -d '\r' <lean-toolchain)
+  printf '%s\n' "${tc#leanprover/lean4:}"
+}
+
 mathlib_state() {
   local src=core/lakefile.toml
   if [ ! -e "$src" ]; then
@@ -115,12 +205,12 @@ version_ok() {
 }
 
 tag_present() {
-  local version=$1 listing ref
+  local version=$1 name=${2:-mathlib} url=${3:-https://github.com/leanprover-community/mathlib4}
+  local listing ref
   ref=refs/tags/$version
-  printf 'mathlib tag check: https://github.com/leanprover-community/mathlib4 %s\n' "$ref"
-  if ! listing=$(GIT_TERMINAL_PROMPT=0 git ls-remote --tags \
-      https://github.com/leanprover-community/mathlib4 "$ref"); then
-    die "git ls-remote failed for $ref"
+  printf '%s tag check: %s %s\n' "$name" "$url" "$ref"
+  if ! listing=$(GIT_TERMINAL_PROMPT=0 git ls-remote --tags "$url" "$ref"); then
+    die "git ls-remote failed for $url $ref"
   fi
   printf '%s\n' "$listing"
   printf '%s\n' "$listing" | awk -v ref="$ref" '
@@ -160,7 +250,7 @@ set_mathlib_rev() {
 }
 
 phase_bump() {
-  local version=$1 state status=0
+  local version=$1 state status=0 pinned="" list name url
   version_ok "$version" || die "bad version: $version"
   load_predicate
   state=$(mathlib_state) || die "core/lakefile.toml mathlib require cannot be read"
@@ -171,6 +261,15 @@ phase_bump() {
         printf 'mathlib has no tag %s yet\n' "$version"
         exit 3
       fi
+      pinned=$(pinned_version)
+      list=$(followers "$pinned") || die "core/lakefile.toml requires cannot be read"
+      while IFS=$'\t' read -r name url; do
+        [ -n "$name" ] || continue
+        if ! tag_present "$version" "$name" "$url"; then
+          printf '%s has no tag %s yet\n' "$name" "$version"
+          exit 3
+        fi
+      done <<<"$list"
       ;;
     *) die "core/lakefile.toml mathlib state is $state" ;;
   esac
@@ -184,6 +283,9 @@ phase_bump() {
   write_toolchains "$version"
   if [ "$state" = required ]; then
     set_mathlib_rev "$version"
+    if version_ok "$pinned" && [ "$pinned" != "$version" ]; then
+      set_follower_revs "$pinned" "$version"
+    fi
   fi
 }
 
@@ -311,7 +413,8 @@ check_lock() {
 }
 
 phase_lock() {
-  local state had=0 ws
+  local state had=0 ws list name url
+  local -a pkgs=(mathlib)
   state=$(mathlib_state) || die "core/lakefile.toml mathlib require cannot be read"
   case $state in
     required) ;;
@@ -322,7 +425,16 @@ phase_lock() {
   if [ -e core/lean-toolchain ] || [ -L core/lean-toolchain ]; then
     had=1
   fi
-  lake_update core update mathlib
+  list=$(pinned_version) || exit 1
+  list=$(followers "$list") || die "core/lakefile.toml requires cannot be read"
+  while IFS=$'\t' read -r name url; do
+    [ -n "$name" ] || continue
+    case $name in
+      *[!A-Za-z0-9._-]*) die "bad package name $name" ;;
+    esac
+    pkgs+=("$name")
+  done <<<"$list"
+  lake_update core update "${pkgs[@]}"
   for ws in "${workspaces[@]}"; do
     lake_update "$ws" update
   done

@@ -113,7 +113,7 @@ install_stubs() {
 #!/usr/bin/env bash
 printf '%s\\n' "\$*" >> "\$GIT_LOG"
 if [ "\$1" = ls-remote ] && [ "\$2" = --tags ]; then
-  if [ "\$GIT_TAG_PRESENT" = 1 ]; then
+  if [ "\$GIT_TAG_PRESENT" = 1 ] && [ "\$3" != "\${GIT_TAG_ABSENT_URL-}" ]; then
     printf '0123456789abcdef0123456789abcdef01234567\\t%s\\n' "\$4"
   fi
   exit 0
@@ -128,8 +128,10 @@ if [ "\$1" = update ] && [ "\${2:-}" = mathlib ]; then
   case $mode in
     agree)
       printf '%s\\n' 'leanprover/lean4:from-lake' > lean-toolchain
-      mkdir -p .lake/packages/mathlib
-      printf '%s\\n' "$candidate" > .lake/packages/mathlib/lean-toolchain
+      for p in "\${@:2}"; do
+        mkdir -p ".lake/packages/\$p"
+        printf '%s\\n' "$candidate" > ".lake/packages/\$p/lean-toolchain"
+      done
       ;;
     mismatch)
       printf '%s\\n' 'leanprover/lean4:from-lake' > lean-toolchain
@@ -151,6 +153,7 @@ exit 99
 EOF
   chmod +x "$stubs/git" "$stubs/lake"
   export GIT_TAG_PRESENT=$present
+  export GIT_TAG_ABSENT_URL=
 }
 
 snapshot() {
@@ -375,6 +378,95 @@ EOF
   assert_mismatch
 }
 
+# Adds the libraries next to mathlib in core/lakefile.toml: cslib follows the toolchain's tag,
+# `stays` is a git pin on an older tag and `branch` tracks a branch, so neither of those follows.
+add_followers() {
+  local fx=$1
+  cat >>"$fx/core/lakefile.toml" <<'EOF'
+
+[[require]]
+name = "cslib"
+git = "https://github.com/leanprover/cslib"
+rev = "v4.35.0" # follows mathlib
+
+[[require]]
+name = "stays"
+git = "https://example.invalid/stays"
+rev = "v4.34.0"
+
+[[require]]
+name = "branch"
+git = "https://example.invalid/branch"
+rev = "main"
+EOF
+  mkdir -p "$fx/core/.lake/packages/cslib" "$fx/core/.lake/packages/stays" "$fx/core/.lake/packages/branch"
+  printf '%s\n' "$old" >"$fx/core/.lake/packages/cslib/lean-toolchain"
+  printf '%s\n' "$candidate" >"$fx/core/.lake/packages/stays/lean-toolchain"
+  printf '%s\n' "$candidate" >"$fx/core/.lake/packages/branch/lean-toolchain"
+}
+
+case_follower_moves() {
+  local out code
+  prepare yes "$rev_old" agree 1
+  add_followers "$fx"
+  set +e
+  out=$(run_bump "$fx" "$stubs" "$version" 2>&1)
+  code=$?
+  set -e
+  [ "$code" -eq 0 ] || { printf '%s\n' "$out" >&2; return 1; }
+  [ "$(sed -n '/^name = "cslib"/,/^rev/{/^rev/p;}' "$fx/core/lakefile.toml")" = 'rev = "v4.36.0-rc2"' ] \
+    || { printf 'cslib rev did not move\n' >&2; return 1; }
+  grep -qxF 'rev = "v4.34.0"' "$fx/core/lakefile.toml"
+  grep -qxF 'rev = "main"' "$fx/core/lakefile.toml"
+  grep -qF 'ls-remote --tags https://github.com/leanprover/cslib refs/tags/v4.36.0-rc2' "$GIT_LOG"
+  ! grep -q 'example.invalid' "$GIT_LOG"
+  [ ! -s "$LAKE_LOG" ]
+  set +e
+  out=$(run_bump "$fx" "$stubs" --lock 2>&1)
+  code=$?
+  set -e
+  [ "$code" -eq 0 ] || { printf '%s\n' "$out" >&2; return 1; }
+  printf '%s\n' "$out" | grep -qx 'update core: lake update mathlib cslib'
+  printf '%s\n' "$out" | grep -qx 'lock: unchanged'
+  [ "$(cat "$fx/core/.lake/packages/cslib/lean-toolchain")" = "$candidate" ]
+}
+
+case_follower_tag_missing() {
+  local out code before after
+  prepare yes "$rev_old" agree 1
+  add_followers "$fx"
+  export GIT_TAG_ABSENT_URL=https://github.com/leanprover/cslib
+  before=$stubs/before
+  after=$stubs/after
+  snapshot "$fx" "$before"
+  set +e
+  out=$(run_bump "$fx" "$stubs" "$version" 2>&1)
+  code=$?
+  set -e
+  snapshot "$fx" "$after"
+  [ "$code" -eq 3 ] || { printf 'exit %s\n%s\n' "$code" "$out" >&2; return 1; }
+  printf '%s\n' "$out" | grep -qx "cslib has no tag $version yet"
+  cmp -s "$before" "$after"
+  [ ! -s "$LAKE_LOG" ]
+}
+
+# What the nightly canary hit from 8 Dec 2026: lake updated mathlib alone, so cslib stayed on the
+# old toolchain. check_packages must still catch a library that lake left behind.
+case_follower_left_behind() {
+  local out code
+  prepare yes "$rev_old" agree 1
+  add_followers "$fx"
+  run_bump "$fx" "$stubs" "$version" >/dev/null
+  sed -i '/^name = "cslib"/,/^rev/s/^rev = .*/rev = "v4.35.0"/' "$fx/core/lakefile.toml"
+  set +e
+  out=$(run_bump "$fx" "$stubs" --lock 2>&1)
+  code=$?
+  set -e
+  [ "$code" -eq 1 ] || { printf 'exit %s\n%s\n' "$code" "$out" >&2; return 1; }
+  printf '%s\n' "$out" | grep -qx 'update core: lake update mathlib'
+  printf '%s\n' "$out" | grep -qxF "cslib: lean-toolchain is $old, candidate is $candidate"
+}
+
 check_workflow() {
   local nightly=$root/.github/workflows/nightly.yml
   local lanes=$root/.github/scripts/ci-lane.sh
@@ -442,5 +534,8 @@ run_case "runner manifest disagrees" case_manifest_disagrees run
 run_case "phase 1 never calls lake" case_phase1_never_calls_lake
 run_case "predicate selects yaml-oracle" case_predicate_selects_yaml_oracle
 run_case "package toolchain mismatch" case_package_mismatch
+run_case "a library on the toolchain's tag moves with mathlib" case_follower_moves
+run_case "a library with no candidate tag waits" case_follower_tag_missing
+run_case "a library left on the old toolchain fails" case_follower_left_behind
 printf '%s passed, %s failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
