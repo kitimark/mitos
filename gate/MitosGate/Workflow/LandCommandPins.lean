@@ -21,7 +21,8 @@ private def steps : Node := .seq [
   .map [("name", .text "Mint the Mitos source-push token"), ("id", .text "app"), ("if", .text needsPush),
     ("uses", .text "actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510"),
     ("with", .map [("app-id", .text "${{ vars.PR_UPDATER_APP_ID }}"),
-      ("private-key", .text "${{ secrets.PR_UPDATER_APP_KEY }}"), ("permission-contents", .text "write")])],
+      ("private-key", .text "${{ secrets.PR_UPDATER_APP_KEY }}"), ("permission-contents", .text "write"),
+      ("permission-workflows", .text "write")])],
   runStep "Publish the leased source" "publish" [("if", .text needsPush)]
     [("LAND_PUSH_TOKEN", .text "${{ steps.app.outputs.token }}")],
   runStep "Wait for required checks and land" "merge" [] [],

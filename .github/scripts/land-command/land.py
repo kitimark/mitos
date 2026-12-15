@@ -248,6 +248,24 @@ def fetch(local, number):
                 "refs/heads/main:refs/heads/main", f"refs/pull/{number}/head:refs/heads/source")
 
 
+GIT_ERROR_LIMIT = 500
+GITHUB_TOKEN = re.compile(r"\b(?:gh[opsur]_|github_pat_)[A-Za-z0-9_]+")
+
+
+def git_error(stderr, token):
+    """Git's standard error as one line for the log: the push token and any other GitHub token
+    redacted, every control character a space, its lines joined with " | ", at most
+    GIT_ERROR_LIMIT characters. One line that a caller prefixes never starts with "::", so remote
+    text cannot issue a workflow command."""
+    text = stderr or ""
+    if token:
+        text = text.replace(token, "***")
+    text = GITHUB_TOKEN.sub("***", text)
+    lines = ["".join(c if c.isprintable() else " " for c in line).strip() for line in text.splitlines()]
+    joined = " | ".join(line for line in lines if line)
+    return (joined[:GIT_ERROR_LIMIT] + "...") if len(joined) > GIT_ERROR_LIMIT else joined
+
+
 def publish(local, req, candidate, token):
     require(token, "Mitos App push token is missing")
     require(req.repository == REPO and req.source != "main" and candidate != req.head,
@@ -263,7 +281,9 @@ def publish(local, req, candidate, token):
         now = read_ref(req.source, req.repository)
         if now != req.head:
             raise Stop(f"the PR branch moved to {now} before Land's push, and the lease kept it", "moved") from error
-        raise Stop(f"Mitos App push failed (Git exit {error.returncode}). Inspect the source before another command") from error
+        said = git_error(error.stderr, token) or "no message"
+        raise Stop(f"Mitos App push failed (Git exit {error.returncode}: {said}). "
+                   "Inspect the source before another command") from error
     rows = [line.split("\t") for line in output.splitlines() if "\t" in line]
     require(len(rows) == 1 and len(rows[0]) == 3 and rows[0][:2] == ["+", refspec],
             "Git did not report a forced update to the PR source")

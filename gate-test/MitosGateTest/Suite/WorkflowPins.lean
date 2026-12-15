@@ -172,8 +172,9 @@ def closedMints : List (String × String) :=
 
 /-- The landing workflow: one change each, every one refused as `mint.land`. -/
 def landPublish : List (String × String × String) :=
-  [ ("scope", "permission-contents: write",
-      "permission-contents: write\n          permission-workflows: write"),
+  [ ("scope", "permission-workflows: write",
+      "permission-workflows: write\n          permission-pull-requests: write"),
+    ("contents-only", "permission-contents: write\n          permission-workflows: write", "permission-contents: write"),
     ("repository", "permission-contents: write", "permission-contents: write\n          owner: kitimark"),
     ("unguarded-mint", "if: steps.prepare.outputs.push == 'true'", "if: always()"),
     ("trust", "environment: trusted", "environment: untrusted"),

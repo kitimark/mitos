@@ -356,6 +356,38 @@ class OwnerCommand(unittest.TestCase):
         self.assertEqual(len(self.pushes), 1)
         self.assertEqual(self.requests, [])
 
+    def test_refused_push_logs_gits_own_error_without_a_token_or_a_workflow_command(self):
+        self.advance_main()
+        refusal = ("To https://github.com/kitimark/mitos.git\n"
+                   " ! [remote rejected] candidate -> refs/heads/spec/topic#15 (refusing to allow a GitHub App to "
+                   "create or update workflow `.github/workflows/nightly.yml` without `workflows` permission)\n"
+                   "error: failed to push some refs\n::add-mask::offline-app-push ghs_abcDEF123 \x1b[31m\n")
+        def refuse(local, refspec):
+            raise subprocess.CalledProcessError(1, "git", stderr=refusal)
+        self.before_push = refuse
+        log = self.root / "summary"
+        out = io.StringIO()
+        with patch.dict(os.environ, GITHUB_STEP_SUMMARY=str(log)), patch.object(report, "post"), \
+                redirect_stdout(out), self.assertRaises(SystemExit):
+            self.invoke(workflow=True)
+        for text in (out.getvalue(), log.read_text()):
+            self.assertIn("Mitos App push failed (Git exit 1: To https://github.com/kitimark/mitos.git | ! [remote rejected]", text)
+            self.assertIn("without `workflows` permission) | error: failed to push some refs | ::add-mask::*** ***", text)
+            for fragment in ("offline-app-push", "ghs_abc", "\x1b"):
+                self.assertNotIn(fragment, text)
+            self.assertFalse([line for line in text.splitlines() if line.startswith("::")], text)
+        self.assertEqual(len(self.pushes), 1)
+        self.assertEqual(self.requests, [])
+
+    def test_git_error_is_one_bounded_redacted_line(self):
+        self.assertEqual(land.git_error(None, "t0k"), "")
+        self.assertEqual(land.git_error("\n  \n", "t0k"), "")
+        self.assertEqual(land.git_error("a t0k b\r\n\tc github_pat_X1_y\n", "t0k"), "a *** b | c ***")
+        self.assertEqual(land.git_error("gho_A ghu_B ghr_C ghp_D", ""), "*** *** *** ***")
+        long = land.git_error("x" * 2000, "t0k")
+        self.assertEqual(len(long), land.GIT_ERROR_LIMIT + 3)
+        self.assertNotIn("\n", land.git_error("a\nb\u2028c", "t0k"))
+
     def test_token_required_only_for_behind_source(self):
         self.invoke(app_token="")
         self.advance_main()
@@ -963,7 +995,7 @@ class OwnerCommand(unittest.TestCase):
         self.assertEqual(job["steps"][1]["run"], "python3 -IB .github/scripts/land-command/land.py prepare")
         app = next(step["with"] for step in job["steps"] if step.get("id") == "app")
         self.assertEqual({key: value for key, value in app.items() if key.startswith("permission-")},
-                         {"permission-contents": "write"})
+                         {"permission-contents": "write", "permission-workflows": "write"})
 
 
 class LocalGitGuards(unittest.TestCase):

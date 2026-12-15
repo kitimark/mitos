@@ -42,6 +42,7 @@ jobs:
           app-id: ${{ vars.PR_UPDATER_APP_ID }}
           private-key: ${{ secrets.PR_UPDATER_APP_KEY }}
           permission-contents: write
+          permission-workflows: write
       - name: Publish the leased source
         if: steps.prepare.outputs.push == 'true'
         env:
