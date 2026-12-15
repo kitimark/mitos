@@ -102,10 +102,12 @@ def layout : CheckM Unit := do
     (!ok (read dir shifted))
   expectEq "corpusDir of Models.ToyRequire" (corpusDir "Models.ToyRequire") "Models/ToyRequire/Corpus/"
   expectEq "corpusDir of Models.A.B" (corpusDir "Models.A.B") "Models/A/B/Corpus/"
-  expectEq "the worker build binds each ir copy writable after core's read-only packages"
-    (buildArgv "/d" "/p" [("mathlib", "/s/mathlib")])
+  expectEq ("the worker build binds each ir copy writable after core's read-only packages, " ++
+      "and the shared build of core read-only")
+    (buildArgv "/d" ⟨"/p", "/k"⟩ [("mathlib", "/s/mathlib")])
     #["--dev-bind", "/", "/", "--ro-bind", "/p", "/d/packages",
       "--bind", "/s/mathlib", "/d/packages/mathlib/.lake/build/ir",
+      "--ro-bind", "/k", "/d/core", "--ro-bind", "/k", "/k",
       "--ro-bind", "/d/.lake/package-overrides.json", "/d/.lake/package-overrides.json",
       "--ro-bind", "/d/.lake/config", "/d/.lake/config", "--unshare-net", "--",
       "lake", "build", "worker"]

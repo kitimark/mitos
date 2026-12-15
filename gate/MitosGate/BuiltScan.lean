@@ -3,6 +3,7 @@ module
 public import Lean
 public import MitosGate.Built
 public import MitosGate.Cheats
+public import MitosGate.CoreBuild
 public import MitosGate.CtorIdx
 public import MitosGate.Sandbox
 import all Lean.Data.Json.Basic
@@ -265,18 +266,19 @@ theorem parse_names {asked : Array Name} {out : String} {ms : Array Facts}
 /-- The most bytes of reader output the caller reads. -/
 def outputCap : Nat := 64 * 1024 * 1024
 
-/-- `Sandbox.reader` over the judging directory: `LEAN_PATH` is the judged build, then each of
-core's packages, then the toolchain. -/
-def readerPolicy (dir packages : System.FilePath) : IO Sandbox.Policy := do
+/-- `Sandbox.reader` over the judging directory: `LEAN_PATH` is the judged build, then the shared
+build of core, then each of core's packages, then the toolchain. -/
+def readerPolicy (dir : System.FilePath) (b : Builds) : IO Sandbox.Policy := do
   let sysroot ← findSysroot
   let abs (p : System.FilePath) : IO Sandbox.AbsPath := do
     IO.ofExcept (Sandbox.AbsPath.parse (← IO.FS.realPath p).toString)
   let dir ← IO.FS.realPath dir
-  let packages ← IO.FS.realPath packages
+  let packages ← IO.FS.realPath b.packages
+  let core ← IO.FS.realPath b.core
   let pkgs := (← packages.readDir).qsort (·.fileName < ·.fileName)
-  let libs := #[dir / ".lake" / "build" / "lib" / "lean"] ++
+  let libs := #[dir / ".lake" / "build" / "lib" / "lean", core / ".lake" / "build" / "lib" / "lean"] ++
     pkgs.map (fun p => p.path / ".lake" / "build" / "lib" / "lean") ++ #[sysroot / "lib" / "lean"]
-  let reads ← [sysroot, dir, packages].mapM abs
+  let reads ← [sysroot, dir, core, packages].mapM abs
   return Sandbox.reader (← abs (← IO.appPath)) reads
     [("LEAN_PATH", ":".intercalate (libs.toList.map toString)), ("LEAN_SYSROOT", sysroot.toString)]
 
@@ -317,9 +319,9 @@ def readOne (policy : Sandbox.Policy) (exe : String) (mod : Name) : IO (Except S
 
 /-- The built check for `Accept.builtGate`: every violation of every judged module, or `.error`
 (no judgment) when a reader failed. -/
-def check (dir packages : System.FilePath) (mods : Array Name) :
+def check (dir : System.FilePath) (b : Builds) (mods : Array Name) :
     IO (Except String (Array Violation)) := do
-  let policy ← readerPolicy dir packages
+  let policy ← readerPolicy dir b
   let exe := (← IO.appPath).toString
   let mut vs := #[]
   for mod in mods do
