@@ -793,9 +793,10 @@ def packageIrs (packages : FilePath) : IO (List (String × FilePath)) := do
   return (out.qsort (·.1 < ·.1)).toList
 
 /-- `bwrap`'s arguments for the worker build: those of `Accept.lakeArgv`, with each `(name, copy)`
-of `irs` bound writable at `packages/<name>/.lake/build/ir`, over core's read-only packages. -/
-def buildArgv (dir packages : FilePath) (irs : List (String × FilePath)) : Array String :=
-  let v := Accept.lakeArgv dir packages Accept.lakeState #["build", "worker"]
+of `irs` bound writable at `packages/<name>/.lake/build/ir`, over core's read-only packages. The
+shared build of core stays read-only: it holds the native objects of core's modules. -/
+def buildArgv (dir : FilePath) (b : Builds) (irs : List (String × FilePath)) : Array String :=
+  let v := Accept.lakeArgv dir b Accept.lakeState #["build", "worker"]
   let binds := irs.foldl (fun a (n, copy) =>
     a ++ #["--bind", copy.toString, (dir / "packages" / n / ".lake" / "build" / "ir").toString]) #[]
   v.extract 0 6 ++ binds ++ v.extract 6 v.size
@@ -804,17 +805,17 @@ def buildArgv (dir packages : FilePath) (irs : List (String × FilePath)) : Arra
 writable copy of each package's `ir` folder is bound over core's read-only packages. A plugin that
 imports a library module outside the closure that core's build compiled needs that module's native
 object, which Lake then compiles from its C file into the copy. -/
-def build (dir packages : FilePath) : IO (Except String FilePath) := do
+def build (dir : FilePath) (b : Builds) : IO (Except String FilePath) := do
   let scratch ← IO.FS.createTempDir
   try
     let mut irs := #[]
-    for (n, ir) in ← packageIrs packages do
+    for (n, ir) in ← packageIrs b.packages do
       let copy := scratch / n
       let (code, out) ← run "cp" #["-a", "--", ir.toString, copy.toString]
       unless code == 0 do throw <| IO.userError s!"could not copy {ir}: {oneLine out}"
       irs := irs.push (n, copy)
     let argv := #["--kill-after=10", toString Worker.buildSeconds, "bwrap"] ++
-      buildArgv dir packages irs.toList
+      buildArgv dir b irs.toList
     let r ← runOutput "timeout" argv dir
     if r.exitCode != 0 then return .error (Worker.failureText (r.stdout ++ r.stderr))
     return .ok (← IO.FS.realPath (dir / ".lake" / "build" / "bin" / "worker"))
@@ -824,13 +825,13 @@ def build (dir packages : FilePath) : IO (Except String FilePath) := do
 /-- Writes the worker into the judging directory and builds it there, against the build that
 gates 2 to 6 judged: the hashes of `.lake/build/lib/lean` before and after the build must agree on
 every file that existed before. -/
-def buildWorker (c : Accept.Config) (i : Accept.Inputs) (dir packages : FilePath) :
+def buildWorker (c : Accept.Config) (i : Accept.Inputs) (dir : FilePath) (b : Builds) :
     GateM FilePath := do
   let before ← atGate .corpus (Accept.buildOutputs dir).run
   atGate .corpus do
     IO.FS.writeFile (dir / "WorkerMain.lean") (Worker.source c.plugin i.models.model)
     IO.FS.writeFile (dir / "lakefile.toml") (Worker.lakefile i.lake.lakefile)
-  match ← atGate .corpus (build dir packages) with
+  match ← atGate .corpus (build dir b) with
   | .error out =>
     let judged := buildJudged out
     report .corpus false
@@ -850,13 +851,13 @@ def buildWorker (c : Accept.Config) (i : Accept.Inputs) (dir packages : FilePath
       report .corpus false s!"no judgment: {e}"
       throw (.corpus, .noJudgment)
 
-def gate : Accept.CorpusCheck := fun c i dir packages => do
+def gate : Accept.CorpusCheck := fun c i dir b => do
   let cases ← match read (corpusDir (Accept.modelModule i.models.model)) i.models.data.toList with
     | .ok cs => pure cs
     | .error why => do
       report .corpus false why
       throw (.corpus, .judged)
-  let program ← buildWorker c i dir packages
+  let program ← buildWorker c i dir b
   let prog := program.toString
   let policy ← atGate .corpus (Worker.policyFor program Worker.defaultSeconds)
   if let rs@(_ :: _) ← atGate .corpus (Sandbox.refusals prog (Sandbox.argv policy prog #["run"])) then

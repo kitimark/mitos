@@ -3,6 +3,8 @@ module
 public import Mathlib.Data.List.Nodup
 public import MitosGate.Base.Lookup
 public import MitosGate.Built
+public import MitosGate.CoreBuild
+meta import MitosGate.CoreBuild
 public import MitosGate.Cheats
 public import MitosGate.Excerpt
 public import MitosGate.GateId
@@ -52,13 +54,16 @@ structure LockedModels where
   data  : Array (String × String)
   lock  : String
 
-/-- The judging directory's Lake files, which `judgeLake` derives from `core`, the text of
-`core/lake-manifest.json` that the accepted record hashes. -/
+/-- The judging directory's Lake files, and those of the shared build of core it requires
+(`CoreBuild`), which `judgeLake` derives from `core`, the text of `core/lake-manifest.json` that the
+accepted record hashes. -/
 structure JudgeLake where
   private mk ::
-  core     : String
-  lakefile : String
-  manifest : String
+  core         : String
+  lakefile     : String
+  manifest     : String
+  coreLakefile : String
+  coreManifest : String
 
 structure Inputs where
   private mk ::
@@ -185,7 +190,10 @@ def examplesLayout (m : LockedModels) : IO (Except String Unit) := do
 /-- The judging directory's `lakefile.toml` and `lake-manifest.json`, from `core/lake-manifest.json`:
 the lakefile requires the packages core requires, at the revisions core names, and the manifest is
 core's, so a judgment builds with core's pins only. Both put the packages in `packages/`, where
-`runComparator` mounts core's built packages read-only, outside the `.lake/` a judged build writes. -/
+`runComparator` mounts core's built packages read-only, outside the `.lake/` a judged build writes.
+The lakefile also requires core's modules as the package `judge_core` at `core/`, where the gate
+mounts the shared build of core read-only (`CoreBuild`); that package's Lake files require the same
+packages and globs only `Mitos.Core` and the modules under it. -/
 def judgeLake (core : String) : Except String JudgeLake := do
   let j ← Lean.Json.parse core
   let quoted (p : Lean.Json) (k : String) : Except String String :=
@@ -195,20 +203,44 @@ def judgeLake (core : String) : Except String JudgeLake := do
     unless ← p.getObjValAs? Bool "inherited" do
       requires := requires ++
         s!"\n[[require]]\nname = {← quoted p "name"}\ngit = {← quoted p "url"}\nrev = {← quoted p "inputRev"}\n"
+  let pkgs ← (← j.getObjVal? "packages").getArr?
+  let coreName := CoreBuild.packageName
   let lakefile := "name = \"judge\"\npackagesDir = \"packages\"\n" ++ requires ++
+    s!"\n[[require]]\nname = \"{coreName}\"\npath = \"{CoreBuild.mountDir}\"\n" ++
     "\n[[lean_lib]]\nname = \"Judge\"\n" ++
-    "globs = [\"Mitos.Core\", \"Mitos.Core.+\", \"Models.+\", \"Plugins.+\", \"Challenge.+\"]\n"
-  let manifest := (j.setObjVal! "packagesDir" (.str "packages")).setObjVal! "name" (.str "judge")
-  return ⟨core, lakefile, manifest.pretty ++ "\n"⟩
+    "globs = [\"Models.+\", \"Plugins.+\", \"Challenge.+\"]\n"
+  let coreEntry : Lean.Json := Lean.Json.mkObj
+    [("type", "path"), ("scope", ""), ("name", coreName), ("manifestFile", "lake-manifest.json"),
+     ("inherited", false), ("dir", s!"./{CoreBuild.mountDir}"), ("configFile", "lakefile.toml")]
+  let manifest := ((j.setObjVal! "packagesDir" (.str "packages")).setObjVal! "name" (.str "judge")).setObjVal!
+    "packages" (.arr (#[coreEntry] ++ pkgs))
+  let coreLakefile := s!"name = \"{coreName}\"\npackagesDir = \"packages\"\n" ++ requires ++
+    s!"\n[[lean_lib]]\nname = \"{CoreBuild.libName}\"\n" ++
+    "globs = [\"Mitos.Core\", \"Mitos.Core.+\"]\n"
+  let coreManifest := (j.setObjVal! "packagesDir" (.str "packages")).setObjVal! "name" (.str coreName)
+  return ⟨core, lakefile, manifest.pretty ++ "\n", coreLakefile, coreManifest.pretty ++ "\n"⟩
 
 #guard (judgeLake "{\"name\": \"c\", \"packagesDir\": \".lake/packages\", \"packages\": [
     {\"name\": \"m\", \"url\": \"https://m\", \"inputRev\": \"v1\", \"rev\": \"a1\", \"inherited\": false},
     {\"name\": \"b\", \"url\": \"https://b\", \"inputRev\": \"main\", \"rev\": \"b2\", \"inherited\": true}]}").toOption.map
-    (fun l => (l.lakefile.splitOn "[[require]]").length - 1 == 1 &&
+    (fun l => (l.lakefile.splitOn "[[require]]").length - 1 == 2 &&
       (l.lakefile.splitOn "\n[[require]]\nname = \"m\"\ngit = \"https://m\"\nrev = \"v1\"\n").length == 2 &&
       (Lean.Json.parse l.manifest).toOption.map (fun j => (j.getObjValD "packagesDir", j.getObjValD "name",
         (j.getObjValD "packages").getArr?.toOption.map (·.size))) ==
-        some (.str "packages", .str "judge", some 2)) == some true
+        some (.str "packages", .str "judge", some 3)) == some true
+
+#guard (judgeLake "{\"name\": \"c\", \"packagesDir\": \".lake/packages\", \"packages\": [
+    {\"name\": \"m\", \"url\": \"https://m\", \"inputRev\": \"v1\", \"rev\": \"a1\", \"inherited\": false}]}").toOption.map
+    (fun l => (l.lakefile.splitOn "\n[[require]]\nname = \"judge_core\"\npath = \"core\"\n").length == 2 &&
+      (l.lakefile.splitOn "Mitos.Core").length == 1 &&
+      (l.coreLakefile.splitOn "\n[[require]]\nname = \"m\"\ngit = \"https://m\"\nrev = \"v1\"\n").length == 2 &&
+      (l.coreLakefile.splitOn "globs = [\"Mitos.Core\", \"Mitos.Core.+\"]\n").length == 2 &&
+      (Lean.Json.parse l.manifest).toOption.map (fun j => (j.getObjValD "packages").getArr?.toOption.map
+        fun ps => ps.map (fun p => (p.getObjValD "name", p.getObjValD "dir"))) ==
+        some (some #[(.str "judge_core", .str "./core"), (.str "m", .null)]) &&
+      (Lean.Json.parse l.coreManifest).toOption.map (fun j => (j.getObjValD "packagesDir",
+        j.getObjValD "name", (j.getObjValD "packages").getArr?.toOption.map (·.size))) ==
+        some (.str "packages", .str "judge_core", some 1)) == some true
 
 #guard ["{}", "[]", "{\"packages\": [{\"name\": \"m\", \"inherited\": false}]}"].all
   fun s => (judgeLake s).toOption.isNone
@@ -467,20 +499,27 @@ def lakeState : List System.FilePath :=
 
 /-- `bwrap`'s arguments to run `lake` with `args` in the judging directory `dir` with no network,
 with core's built `packages` mounted read-only at `dir/packages`, where the judging manifest puts
-them, and with each path of `locked` mounted read-only in place. Lake's own sandbox binds `dir`
-read-only but for `.lake/`, and binds `.lake/` with these mounts in it, so they stay read-only. -/
-def lakeArgv (dir packages : System.FilePath) (locked : List System.FilePath) (args : Array String) :
-    Array String :=
-  #["--dev-bind", "/", "/", "--ro-bind", packages.toString, (dir / "packages").toString] ++
+them, the shared build of core mounted read-only at `dir/core`, where the judging lakefile requires
+it, and at its own path, and with each path of `locked` mounted read-only in place. Lake's own
+sandbox binds `dir` read-only but for `.lake/`, and binds `.lake/` with these mounts in it, so they
+stay read-only. A run outside Lake's sandbox, such as the worker's build, sees the whole file
+system, so the shared build is also read-only at its own path there. -/
+def lakeArgv (dir : System.FilePath) (b : Builds) (locked : List System.FilePath)
+    (args : Array String) : Array String :=
+  #["--dev-bind", "/", "/", "--ro-bind", b.packages.toString, (dir / "packages").toString,
+    "--ro-bind", b.core.toString, (dir / CoreBuild.mountDir).toString,
+    "--ro-bind", b.core.toString, b.core.toString] ++
     locked.foldl (fun a p => a ++ #["--ro-bind", (dir / p).toString, (dir / p).toString]) #[] ++
     #["--unshare-net", "--", "lake"] ++ args
 
-def comparatorArgv (c : Config) (dir packages : System.FilePath) (config : String) : Array String :=
-  lakeArgv dir packages lakeState
+def comparatorArgv (c : Config) (dir : System.FilePath) (b : Builds) (config : String) :
+    Array String :=
+  lakeArgv dir b lakeState
     (#["comparator", s!"--config={config}"] ++ if c.paranoid then #["--paranoid"] else #[])
 
-#guard comparatorArgv { workspace := "w", plugin := "P", model := "M", paranoid := true } "/d" "/p"
-    "c.json" == #["--dev-bind", "/", "/", "--ro-bind", "/p", "/d/packages",
+#guard comparatorArgv { workspace := "w", plugin := "P", model := "M", paranoid := true } "/d"
+    ⟨"/p", "/k"⟩ "c.json" == #["--dev-bind", "/", "/", "--ro-bind", "/p", "/d/packages",
+      "--ro-bind", "/k", "/d/core", "--ro-bind", "/k", "/k",
       "--ro-bind", "/d/.lake/package-overrides.json", "/d/.lake/package-overrides.json",
       "--ro-bind", "/d/.lake/config", "/d/.lake/config", "--unshare-net", "--",
       "lake", "comparator", "--config=c.json", "--paranoid"]
@@ -497,14 +536,15 @@ workspace once (`lake resolve-deps`), with only the gate's lakefile and the pinn
 configurations to run, and compiles those configurations into `.lake/config/`. Returns Lake's
 output when the workspace does not resolve, as when a package is checked out at another revision
 than core's pin. -/
-def resolveJudgeLake (dir packages : System.FilePath) : IO (Option String) := do
+def resolveJudgeLake (dir : System.FilePath) (b : Builds) : IO (Option String) := do
   initLakeState dir
-  let r ← runOutput "bwrap" (lakeArgv dir packages [] #["resolve-deps"]) dir
+  let r ← runOutput "bwrap" (lakeArgv dir b [] #["resolve-deps"]) dir
   return if r.exitCode == 0 then none else some (r.stdout ++ r.stderr)
 
-def runComparator (c : Config) (dir packages : System.FilePath) (config : String) : IO Judgment := do
+def runComparator (c : Config) (dir : System.FilePath) (b : Builds) (config : String) :
+    IO Judgment := do
   try
-    let r ← runOutput "bwrap" (comparatorArgv c dir packages config) dir
+    let r ← runOutput "bwrap" (comparatorArgv c dir b config) dir
     return { outcome := .parse r.exitCode ⟨r.stdout, r.stderr⟩, streams := ⟨r.stdout, r.stderr⟩,
              code := some r.exitCode }
   catch e =>
@@ -692,15 +732,15 @@ structure ModelFailure where
   output : String
   cause : Cause
 
-def judgeModel (c : Config) (m : LockedModels) (dir packages : System.FilePath) :
+def judgeModel (c : Config) (m : LockedModels) (dir : System.FilePath) (b : Builds) :
     IO (Except ModelFailure Unit) := do
   if let .error reason := ← examplesLayout m then
     return .error { reason, output := "", cause := .judged }
-  let ex ← runComparator c dir packages "examples.json"
+  let ex ← runComparator c dir b "examples.json"
   if let .failed f := ex.outcome then
     let cause := ex.cause f
     return .error { reason := examplesFailure m.model cause f, output := ex.output, cause }
-  let ad ← runComparator c dir packages "adequacy.json"
+  let ad ← runComparator c dir b "adequacy.json"
   if let .failed f := ad.outcome then
     let cause := ad.cause f
     return .error { reason := adequacyFailure m.model cause f, output := ad.output, cause }
@@ -709,17 +749,17 @@ def judgeModel (c : Config) (m : LockedModels) (dir packages : System.FilePath) 
 def showExcerpt (out : String) : IO Unit := do
   for l in Excerpt.ofLog out do IO.println l
 
-/-- Gate 2's built check: given the judging directory, core's packages and the judged modules,
+/-- Gate 2's built check: given the judging directory, the builds it reads and the judged modules,
 every violation, or `.error` when it could not read the build (no judgment). `Main` passes
 `BuiltScan.check`, which reads each module in a sandbox of its own. -/
 abbrev BuiltCheck :=
-  System.FilePath → System.FilePath → Array Lean.Name → IO (Except String (Array Built.Violation))
+  System.FilePath → Builds → Array Lean.Name → IO (Except String (Array Built.Violation))
 
 /-- Gate 7, the corpus check: given the configuration, gate 0's inputs, the judging directory and
-core's packages, it runs after gate 6 passed, before the judging directory is removed. It is a
+the builds it reads, it runs after gate 6 passed, before the judging directory is removed. It is a
 parameter, as `BuiltCheck` is, because `MitosGate.Corpus` imports `MitosGate.Worker`, which imports
 this module. `Main` passes `Corpus.gate`. -/
-abbrev CorpusCheck := Config → Inputs → System.FilePath → System.FilePath → GateM Unit
+abbrev CorpusCheck := Config → Inputs → System.FilePath → Builds → GateM Unit
 
 /-- The module a judged file under the judging directory builds, as Lake names it. -/
 def fileModule (rel : String) : Option Lean.Name :=
@@ -741,10 +781,10 @@ def judgedModules (dir : System.FilePath) (plugin : String) (modelFiles : Array 
 
 /-- Gate 2's built check, after the comparator passed gates 2 to 5 and before any of them is
 reported as passed. Returns what gate 2's pass line says about it. -/
-def builtGate (built : BuiltCheck) (dir packages : System.FilePath) (mods : Array Lean.Name) :
+def builtGate (built : BuiltCheck) (dir : System.FilePath) (b : Builds) (mods : Array Lean.Name) :
     GateM String := do
   let t0 ← IO.monoMsNow
-  match ← atGate .sandbox (built dir packages mods) with
+  match ← atGate .sandbox (built dir b mods) with
   | .error why =>
     report .sandbox false s!"no judgment: the built check could not read the build: {why}"
     throw (.sandbox, .noJudgment)
@@ -810,20 +850,55 @@ def BuildCompare.detail : BuildCompare → Option String
 def asPaths (fs : Array (String × String)) : List (System.FilePath × String) :=
   fs.toList.map fun (r, t) => (⟨r⟩, t)
 
-/-- The first path that a judging directory cannot take: one under core's `Mitos/`, or one two files
-share. -/
+/-- The first path that a judging directory cannot take: one under core's `Mitos/`, one under
+`core/`, where the gate mounts the shared build of core, or one two files share. -/
 def pathClash (rels : List String) : Option String :=
-  rels.find? fun r => r.startsWith "Mitos/" || (rels.filter (· == r)).length > 1
+  rels.find? fun r => r.startsWith "Mitos/" || r.startsWith s!"{CoreBuild.mountDir}/" ||
+    (rels.filter (· == r)).length > 1
 
-/-- Writes a judging directory: the toolchain pin, an empty `packages/`, then core's files and
-`files`, each at its path under `dir`. -/
+#guard pathClash ["Models/A.lean", "Plugins/P.lean"] == none
+#guard pathClash ["Models/A.lean", "core/x"] == some "core/x"
+#guard pathClash ["Mitos/Core.lean"] == some "Mitos/Core.lean"
+#guard pathClash ["a", "b", "a"] == some "a"
+
+/-- Writes a judging directory: the toolchain pin, an empty `packages/` and `core/`, where the gate
+mounts core's packages and the shared build of core, then `files`, each at its path under `dir`.
+Core's files are not written here: the shared build holds them. -/
 def writeJudging (dir : System.FilePath) (i : Inputs) (files : List (System.FilePath × String)) :
     IO Unit := do
   IO.FS.writeFile (dir / "lean-toolchain") i.toolchain
   IO.FS.createDir (dir / "packages")
-  for (rel, txt) in asPaths i.core ++ files do
+  IO.FS.createDir (dir / CoreBuild.mountDir)
+  for (rel, txt) in files do
     if let some p := (dir / rel).parent then IO.FS.createDirAll p
     IO.FS.writeFile (dir / rel) txt
+
+/-- Where the shared builds of core are kept: `.lake/judge-core` under the Mitos root, one entry
+for each set of `CoreBuild.inputs`, so every gate run of a checkout shares them. A gate that cannot
+write there, as in `sandbox author`, where the repository is read-only, gets a new temporary
+directory of its own, which it removes (`true`). Glue: the choice is whether a write succeeds. -/
+def coreBuildRoot (c : Config) : IO (System.FilePath × Bool) := do
+  let root := c.mitosRoot / ".lake" / "judge-core"
+  try
+    IO.FS.createDirAll root
+    let probe := root / s!".probe-{← IO.Process.getPID}"
+    IO.FS.writeFile probe ""
+    IO.FS.removeFile probe
+    return (root, false)
+  catch _ =>
+    return (← IO.FS.realPath (← IO.FS.createTempDir), true)
+
+/-- The builds a judging directory of `i` reads: core's packages, and the shared build of core's
+files in `i`, which `CoreBuild.ensure` makes when no entry holds it yet. Also returns the temporary
+root to remove after the judgment, when `coreBuildRoot` gave one. -/
+def builds (c : Config) (i : Inputs) : IO (Except String Builds × Option System.FilePath) := do
+  let packages ← IO.FS.realPath (c.mitosRoot / "core" / ".lake" / "packages")
+  let inputs := CoreBuild.inputs Lean.githash i.toolchain i.lake.core i.lake.coreLakefile
+    i.lake.coreManifest i.core
+  let files := CoreBuild.files i.toolchain i.lake.coreLakefile i.lake.coreManifest i.core
+  let (root, temporary) ← coreBuildRoot c
+  let r ← CoreBuild.ensure root packages inputs files
+  return (r.map (⟨packages, ·⟩), if temporary then some root else none)
 
 def judge (c : Config) (built : BuiltCheck) (corpus : CorpusCheck) (i : Inputs)
     (chal adequacyChal : String) : GateM Unit := do
@@ -837,11 +912,19 @@ def judge (c : Config) (built : BuiltCheck) (corpus : CorpusCheck) (i : Inputs)
       ("lakefile.toml", i.lake.lakefile), ("lake-manifest.json", i.lake.manifest) ]
   let files := asPaths m.files ++ generated
   let rels := files.map (·.1.toString)
-  let (packages, dir) ← atGate .sandbox do
+  atGate .sandbox do
     if let some r := pathClash rels then
       throwThe IO.Error <| IO.userError s!"two files of the judging directory would share the path {r}"
-    let packages ← IO.FS.realPath (c.mitosRoot / "core" / ".lake" / "packages")
-    return (packages, ← IO.FS.realPath (← IO.FS.createTempDir))
+  let (built?, tempRoot) ← atGate .sandbox (builds c i)
+  let removeTemp : IO Unit := if let some t := tempRoot then IO.FS.removeDirAll t else pure ()
+  let b ← match built? with
+    | .ok b => pure b
+    | .error why =>
+      atGate .sandbox removeTemp
+      report .sandbox false "no judgment: the shared build of core failed"
+      showExcerpt why
+      throw (.sandbox, .noJudgment)
+  let dir ← atGate .sandbox do IO.FS.realPath (← IO.FS.createTempDir)
   let gates : GateM Unit := do
     atGate .sandbox (writeJudging dir i files)
     atGate .adequacy do
@@ -850,25 +933,25 @@ def judge (c : Config) (built : BuiltCheck) (corpus : CorpusCheck) (i : Inputs)
         report .adequacy false reason
         throw (.adequacy, .judged)
       | .ok () => pure ()
-    if let some out ← atGate .sandbox (resolveJudgeLake dir packages) then
+    if let some out ← atGate .sandbox (resolveJudgeLake dir b) then
       report .sandbox false "no judgment: the judging workspace does not resolve with core's pins"
       showExcerpt out
       throw (.sandbox, .noJudgment)
-    let model ← atGate .adequacy (judgeModel c m dir packages)
+    let model ← atGate .adequacy (judgeModel c m dir b)
     let before ← atGate .adequacy (buildOutputs dir).run
-    let comparator ← runComparator c dir packages "comparator.json"
+    let comparator ← runComparator c dir b "comparator.json"
     pluginGates c comparator do
-      builtGate built dir packages (← atGate .sandbox (judgedModules dir c.plugin m.files))
+      builtGate built dir b (← atGate .sandbox (judgedModules dir c.plugin m.files))
     let after ← atGate .adequacy (buildOutputs dir).run
     let modelOlean := "/".intercalate ((modelModule m.model).splitOn ".") ++ ".olean"
     let modelAccepted := match model with | .ok _ => true | .error _ => false
     let rebuilt := (compareBuildOutputs modelAccepted modelOlean before after).detail
     adequacyGate m model rebuilt
-    corpus c i dir packages
+    corpus c i dir b
   let ((), ()) ← tryFinally' gates fun passed? => do
     let close : IO Unit :=
       if c.keep then IO.println (ciLine s!"  (judging directory kept: {dir})")
-      else IO.FS.removeDirAll dir
+      else do IO.FS.removeDirAll dir; removeTemp
     if passed?.isSome then atGate .sandbox close
     else tryCatchThe IO.Error close fun e => report .sandbox false s!"I/O error: {e}"
 

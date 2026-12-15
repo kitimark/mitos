@@ -6,6 +6,7 @@ public import Lean.Util.CollectAxioms
 public import MitosGate.Accept
 public import MitosGate.AuditView
 public import MitosGate.BuiltScan
+public import MitosGate.CacheEntry
 public import MitosGate.Sandbox
 public import MitosGate.Util
 import all Lean.Data.Json.Basic
@@ -33,6 +34,7 @@ namespace MitosGate.Worker
 
 open Lean (Json)
 open System (FilePath)
+open CacheEntry
 
 /-! ## Marks -/
 
@@ -277,11 +279,11 @@ def failureText (out : String) : String :=
   String.ofList (("\n".intercalate keep).toList.take 2000)
 
 /-- Builds the worker in the judging directory `dir`, whose workspace already resolved, with core's
-`packages` read-only, as the comparator's run does, and no network. Returns the program's real
-path, or what Lake printed. -/
-def build (dir packages : FilePath) : IO (Except String FilePath) := do
+packages and the shared build of core read-only, as the comparator's run does, and no network.
+Returns the program's real path, or what Lake printed. -/
+def build (dir : FilePath) (b : Builds) : IO (Except String FilePath) := do
   let argv := #["--kill-after=10", toString buildSeconds, "bwrap"] ++
-    Accept.lakeArgv dir packages Accept.lakeState #["build", "worker"]
+    Accept.lakeArgv dir b Accept.lakeState #["build", "worker"]
   let r ← runOutput "timeout" argv dir
   if r.exitCode != 0 then return .error (failureText (r.stdout ++ r.stderr))
   return .ok (← IO.FS.realPath (dir / ".lake" / "build" / "bin" / "worker"))
@@ -515,46 +517,14 @@ an older gate is never read as one of this gate. -/
 def cacheFormat : String := "mitos-worker-cache 1"
 
 /-- What a worker's build reads that the gate writes or pins, in a fixed order: the cache's format,
-the commit of the Lean that built the gate, the toolchain pin and core's Lake manifest, then each
-file of the judging directory, core's files first, by its path. `withWorker` writes exactly these
-files, so two calls with equal inputs build the same worker. -/
+the commit of the Lean that built the gate, the toolchain pin and core's Lake manifest, then core's
+files, which the shared build of core holds (`CoreBuild`), then each file of the judging directory,
+by its path. The shared build and `withWorker` write exactly these files, so two calls with equal
+inputs build the same worker. -/
 def cacheInputs (githash : String) (i : Accept.Inputs) (files : List (FilePath × String)) :
     List (String × String) :=
   [("format", cacheFormat), ("gate-lean-githash", githash), ("lean-toolchain", i.toolchain),
     ("core-lake-manifest", i.lake.core)] ++ i.core.toList ++ files.map fun (p, t) => (p.toString, t)
-
-/-- The text of a cache entry's `inputs.json`. -/
-def entryText (inputs : List (String × String)) : String := (Lean.toJson inputs).compress
-
-/-- The inputs an entry's `inputs.json` holds, when it reads as a list of pairs of strings. -/
-def storedInputs (text : String) : Except String (List (String × String)) :=
-  Json.parse text >>= Lean.fromJson?
-
-/-- Whether an entry whose `inputs.json` is `stored` holds the worker built from `inputs`. The
-entry's name, a SHA-256 of its text, only finds it: the decision compares the whole inputs, so
-neither a collision nor an entry written for other inputs serves a worker. -/
-def cacheHit (stored : String) (inputs : List (String × String)) : Bool :=
-  match storedInputs stored with
-  | .ok xs => xs == inputs
-  | .error _ => false
-
-/-- A cached worker serves a call only when its entry reads back as exactly the call's inputs. -/
-theorem cacheHit_eq_true_iff {stored : String} {inputs : List (String × String)} :
-    cacheHit stored inputs = true ↔ storedInputs stored = .ok inputs := by
-  unfold cacheHit
-  split
-  · rename_i xs h
-    rw [h, beq_iff_eq]
-    exact ⟨fun e => e ▸ rfl, fun e => by cases e; rfl⟩
-  · rename_i e h
-    rw [h]
-    exact ⟨fun h => (nomatch h), fun h => (nomatch h)⟩
-
-#guard cacheHit (entryText [("a", "x\x00\"\n"), ("b/c.lean", "é")]) [("a", "x\x00\"\n"), ("b/c.lean", "é")]
-#guard !cacheHit (entryText [("a", "x")]) [("a", "y")]
-#guard !cacheHit (entryText [("a", "x")]) [("a", "x"), ("b", "")]
-#guard !cacheHit (entryText [("a", "x"), ("b", "y")]) [("b", "y"), ("a", "x")]
-#guard !cacheHit "" [] && !cacheHit "{}" [] && cacheHit "[]" []
 
 /-- The entry of `inputs` in `cache`: a directory named by the SHA-256 of its `inputs.json`. -/
 def cacheEntry (cache : FilePath) (inputs : List (String × String)) : IO FilePath := do
@@ -621,13 +591,19 @@ def withWorker (c : Accept.Config) (i : Accept.Inputs) (keep : Bool) (cache : Op
     if let some program ← cachedWorker cache inputs then
       IO.eprintln (ciLine s!"extract: {c.plugin}: the worker from the cache")
       return .ok (← act program)
-  let packages ← IO.FS.realPath (c.mitosRoot / "core" / ".lake" / "packages")
+  let (built?, tempRoot) ← Accept.builds c i
+  let removeTemp : IO Unit := if let some t := tempRoot then IO.FS.removeDirAll t else pure ()
+  let b ← match built? with
+    | .ok b => pure b
+    | .error why =>
+      removeTemp
+      return .error s!"the shared build of core failed: {oneLine (trim why)}"
   let dir ← IO.FS.realPath (← IO.FS.createTempDir)
   try
     Accept.writeJudging dir i files
-    if let some out ← Accept.resolveJudgeLake dir packages then
+    if let some out ← Accept.resolveJudgeLake dir b then
       return .error s!"the judging workspace does not resolve with core's pins: {oneLine (trim out)}"
-    match ← build dir packages with
+    match ← build dir b with
     | .error out => return .error s!"the worker does not build: {oneLine (trim out)}"
     | .ok program =>
       IO.eprintln (ciLine s!"extract: {c.plugin}: the worker built")
@@ -636,6 +612,7 @@ def withWorker (c : Accept.Config) (i : Accept.Inputs) (keep : Bool) (cache : Op
   finally
     if keep then IO.println (ciLine s!"  (judging directory kept: {dir})")
     else IO.FS.removeDirAll dir
+    removeTemp
 
 /-! ## A list of paths in a file -/
 
@@ -842,12 +819,13 @@ def cli (args : List String) (usage : String) : IO UInt32 := do
   statusOfExit 1 0 20 == .exited 1
 
 open Lean in
-/-- Every theorem of `MitosGate.Worker` depends on the standard axioms only, and the decisions'
-theorems are there. -/
+/-- Every theorem of `MitosGate.Worker` and of `MitosGate.CacheEntry`, whose cache check the worker
+uses, depends on the standard axioms only, and the decisions' theorems are there. -/
 def audit (_ : AuditView.PrivateView) : CoreM Unit := do
   let standard := [``propext, ``Classical.choice, ``Quot.sound]
   let theorems := (← getEnv).constants.fold (fun acc n c =>
-    if c.isTheorem && (`MitosGate.Worker).isPrefixOf n then acc.push n else acc) #[]
+    if c.isTheorem && ((`MitosGate.Worker).isPrefixOf n || (`MitosGate.CacheEntry).isPrefixOf n)
+    then acc.push n else acc) #[]
   for required in [``Scope.ofTag?_tag, ``Mark.parseShape_toJson, ``Mark.parse_toJson,
       ``Mark.textOk_of_parse, ``readSlice_eq_some_iff, ``statusOfExit_ok_iff, ``statusOfExit_killed,
       ``differingFields_self, ``refusedFields_mem, ``cacheHit_eq_true_iff, ``readList_eq_ok,

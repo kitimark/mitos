@@ -111,7 +111,7 @@ open MitosGate MitosGate.Accept
 
 def judgeCase (c : Config) (dir : System.FilePath) (name : String) (failure : Failure)
     (gate : GateId) (cause : Cause) (passes : Bool) : IO (Option String) := do
-  let j ← runComparator c dir (dir / \"packages\") name
+  let j ← runComparator c dir ⟨dir / \"packages\", dir / \"core\"⟩ name
   unless j.outcome == .failed failure do return some \"wrong comparator outcome\"
   let result ← (pluginGates c j (pure \"\")).run
   match result with
@@ -131,6 +131,7 @@ def main : IO Unit := do
   let c : Config := { workspace := \".\", plugin := \"P\", model := \"Models.P.model\" }
   let dir ← IO.currentDir
   IO.FS.createDirAll (dir / \"packages\")
+  IO.FS.createDirAll (dir / \"core\")
   initLakeState dir
   let cases : List (String × Failure × GateId × Cause × Bool) :=
     [" ++ rows ++ "]
@@ -139,7 +140,7 @@ def main : IO Unit := do
     match ← judgeCase c dir name failure gate cause passes with
     | none => IO.println s!\"PASS {name}\"
     | some why => IO.println s!\"FAIL {name}: {why}\"
-  match ← resolveJudgeLake dir (dir / \"packages\") with
+  match ← resolveJudgeLake dir ⟨dir / \"packages\", dir / \"core\"⟩ with
   | none => IO.println \"FAIL resolve-fails: a directory with no lakefile resolved\"
   | some \"\" => IO.println \"FAIL resolve-fails: no output from Lake\"
   | some _ => IO.println \"PASS resolve-fails\"
