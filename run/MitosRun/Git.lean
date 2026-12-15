@@ -1,6 +1,7 @@
 module
 
 public import MitosRun.Tables
+public import MitosRun.CatFile
 public import Std.Data.HashSet
 
 @[expose] public section
@@ -8,7 +9,8 @@ public import Std.Data.HashSet
 /-!
 `run/MitosRun/Git.lean`: what the runner asks git. A bare clone per repository row,
 fetched at its pinned commit; the tree of that commit as `git ls-tree -r -z --full-tree` prints
-it; and a blob's bytes. The tree reader checks that its entries render back to git's output.
+it; and the bytes of blobs, read through one `git cat-file --batch` (`MitosRun.CatFile`). The
+tree reader checks that its entries render back to git's output.
 -/
 
 namespace MitosRun
@@ -263,8 +265,29 @@ theorem parseTree_paths_nodup {out : String} {es : List TreeEntry} (h : parseTre
 
 /-! ## Git, as a program -/
 
-/-- `git` with no system or global configuration, no hooks and no prompt, in `dir`; its standard
-output as bytes, or why it failed. -/
+/-- `git` with no system or global configuration, no hooks and no prompt, in `dir`, with `input`
+on its standard input; its standard output as bytes, or why it failed. The input is written from
+its own thread, so that git can print while it reads. -/
+def gitBytesIn (dir : Option System.FilePath) (args : Array String) (input : ByteArray) :
+    IO (Except String ByteArray) := do
+  let child ← IO.Process.spawn
+    { cmd := "git", args := #["-c", "core.hooksPath=/dev/null"] ++ args, cwd := dir,
+      env := #[("GIT_CONFIG_NOSYSTEM", some "1"), ("GIT_CONFIG_GLOBAL", some "/dev/null"),
+        ("GIT_TERMINAL_PROMPT", some "0")],
+      stdin := .piped, stdout := .piped, stderr := .piped }
+  let (stdin, child) ← child.takeStdin
+  let feed ← IO.asTask (do stdin.write input; stdin.flush) .dedicated
+  let err ← IO.asTask child.stderr.readToEnd .dedicated
+  let out ← child.stdout.readBinToEnd
+  let code ← child.wait
+  let fed ← IO.wait feed
+  let err ← IO.ofExcept (← IO.wait err)
+  if code != 0 then return .error s!"git {args.toList.take 2} exited {code}: {err}"
+  if let .error e := fed then return .error s!"git {args.toList.take 2}: writing its input: {e}"
+  return .ok out
+
+/-- `git` as `gitBytesIn` runs it, with no standard input; its standard output as bytes, or why it
+failed. -/
 def gitBytes (dir : Option System.FilePath) (args : Array String) : IO (Except String ByteArray) := do
   let child ← IO.Process.spawn
     { cmd := "git", args := #["-c", "core.hooksPath=/dev/null"] ++ args, cwd := dir,
@@ -329,9 +352,12 @@ def listTree (dir : System.FilePath) (r : Repo) : IO (Except String Listing) := 
     return (parseTree (String.join (texts.map (· ++ "\x00")))).map fun es =>
       { entries := es, notUtf8 := pieces.length - texts.length }
 
-/-- The bytes of the blob `oid` in the clone `dir`. -/
-def readBlob (dir : System.FilePath) (oid : String) : IO (Except String ByteArray) :=
-  gitBytes dir #["cat-file", "blob", oid]
+/-- The bytes of the blobs `oids` in the clone `dir`, in order, from one `git cat-file --batch`.
+A missing object, or one that is not a blob, is refused (`readRecord`). -/
+def readBlobs (dir : System.FilePath) (oids : List String) : IO (Except String (List ByteArray)) := do
+  if oids.isEmpty then return .ok []
+  let input := (String.join (oids.map (· ++ "\n"))).toUTF8
+  return (← gitBytesIn dir #["cat-file", "--batch"] input).bind (parseBatch oids)
 
 /-- The bytes at `<commit>:<path>`, for the pinned check; `none` when the path is not there. -/
 def readAt (dir : System.FilePath) (commit path : String) : IO (Option ByteArray) := do
