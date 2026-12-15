@@ -145,15 +145,15 @@ private def timer := "/usr/bin/timeout"
 private def bwrap := "/usr/bin/bwrap"
 private def prlimit := "/usr/bin/prlimit"
 
-/-- The programs of the launch, in the order they run. `spawn` and `Worker.launch` refuse to start
-unless each is a regular file. -/
+/-- The programs of the launch, in the order they run. `spawn` refuses to start unless each is a
+regular file. -/
 def tools : List String := [shell, unshare, timer, bwrap, prlimit]
 
 /-- The one step of the launch that is not Lean: bash closes every descriptor above 2, then starts
 `unshare` with an empty environment. Lean v4.36.0 has no call that closes a descriptor the process
 did not open, and `IO.Process.spawn` hands the child every descriptor without close-on-exec, the
 `/dev/null` that its own `.null` opens included. Descriptors 0 to 2 need no check here: `spawnArgs`
-gives the launch `/dev/null` and two new pipes, whatever the caller holds. -/
+gives the launch `/dev/null` or a new pipe and two new pipes, whatever the caller holds. -/
 def closer := r#"[[ -d /proc/self/fd && -r /proc/self/fd && -x /proc/self/fd ]] || exit 125
 for f in /proc/self/fd/*; do
   n=${f##*/}
@@ -191,9 +191,8 @@ where
      limitArg "as" l.memory, limitArg "fsize" l.fileBytes, "--core=0:0"]
 
 /-- The launch's argument vector: `launchPrefix p`, the command, its arguments. Public for the
-goldens of `Suite.SandboxArgv` and the mutants of `Suite.SandboxProbes`, and for `Worker.launch`,
-which starts it with its own `IO.Process.spawn` (#1071 moves it onto `spawn`). `spawn` and
-`Worker.launch` start it only when `refusals` finds no reason not to. -/
+goldens of `Suite.SandboxArgv` and the mutants of `Suite.SandboxProbes`. `spawn` starts it only
+when `refusals` finds no reason not to. -/
 def argv (p : Policy) (cmd : String) (args : Array String) : Array String :=
   (launchPrefix p ++ [cmd]).toArray ++ args
 
@@ -318,21 +317,41 @@ theorem root_mem_preflight (euid : Option Nat) (regular : String → Bool) (cmd 
   unfold preflight
   rcases euid with _ | _ | n <;> simp_all
 
-/-- How every launch starts: `/dev/null` on 0 and a new pipe on 1 and on 2. -/
-abbrev Stdio : IO.Process.StdioConfig :=
-  { stdin := .null, stdout := .piped, stderr := .piped }
+/-- What a launch reads on standard input: `/dev/null`, or a new pipe that the caller writes and
+closes (`Worker.launch` feeds a file to a worker this way). Neither is a descriptor of the caller. -/
+inductive Input where
+  | null | piped
+  deriving BEq, Repr
 
-/-- What `spawn` starts the vector `v` with: no variable of the caller, `Stdio`, and the caller's
-process group. An interrupt at the caller's terminal does not stop the sandbox: `unshare --fork`
-blocks SIGINT and SIGTERM while it waits, and `timeout` moves to a process group of its own, so the
-sandbox runs on to its time limit. Only a SIGKILL of `unshare` makes `--kill-child` end it. -/
-def spawnArgs (v : Array String) : IO.Process.SpawnArgs :=
+abbrev Input.stdio : Input → IO.Process.Stdio
+  | .null => .null
+  | .piped => .piped
+
+/-- How a launch starts: `input` on 0 and a new pipe on 1 and on 2. -/
+abbrev StdioOf (input : Input) : IO.Process.StdioConfig :=
+  { stdin := input.stdio, stdout := .piped, stderr := .piped }
+
+/-- How a launch with no input starts: `/dev/null` on 0 and a new pipe on 1 and on 2. -/
+abbrev Stdio : IO.Process.StdioConfig := StdioOf .null
+
+/-- What `spawn` starts the vector `v` with: no variable of the caller, `StdioOf input`, and the
+caller's process group. An interrupt at the caller's terminal does not stop the sandbox: `unshare
+--fork` blocks SIGINT and SIGTERM while it waits, and `timeout` moves to a process group of its own,
+so the sandbox runs on to its time limit. Only a SIGKILL of `unshare` makes `--kill-child` end it. -/
+def spawnArgs (v : Array String) (input : Input := .null) : IO.Process.SpawnArgs :=
   { cmd := v[0]!, args := v.extract 1 v.size, inheritEnv := false, env := #[],
-    stdin := .null, stdout := .piped, stderr := .piped, setsid := false }
+    stdin := input.stdio, stdout := .piped, stderr := .piped, setsid := false }
 
-theorem spawnArgs_env (v : Array String) :
-    (spawnArgs v).inheritEnv = false ∧ (spawnArgs v).env = #[] ∧
-      (spawnArgs v).toStdioConfig = Stdio ∧ (spawnArgs v).setsid = false := ⟨rfl, rfl, rfl, rfl⟩
+theorem spawnArgs_env (v : Array String) (input : Input) :
+    (spawnArgs v input).inheritEnv = false ∧ (spawnArgs v input).env = #[] ∧
+      (spawnArgs v input).toStdioConfig = StdioOf input ∧ (spawnArgs v input).setsid = false :=
+  ⟨rfl, rfl, rfl, rfl⟩
+
+/-- No launch inherits a descriptor 0 to 2 of the caller: each is `/dev/null` or a new pipe. -/
+theorem spawnArgs_stdio (v : Array String) (input : Input) :
+    (spawnArgs v input).stdin ≠ .inherit ∧ (spawnArgs v input).stdout = .piped ∧
+      (spawnArgs v input).stderr = .piped := by
+  cases input <;> simp [spawnArgs, Input.stdio]
 
 /-- `path` names a regular file, links followed. An error is a no. -/
 private def regularFile (path : String) : IO Bool := do
@@ -345,22 +364,20 @@ private def readStatus (path : System.FilePath) : IO String :=
   try IO.FS.readFile path catch _ => pure ""
 
 /-- Every reason `preflight` finds not to start `cmd` in the vector `v` from this process, in its
-`/proc/self/status` and in `tools` on disk. `spawn` and `Worker.launch` start nothing unless it is
-empty. -/
+`/proc/self/status` and in `tools` on disk. `spawn` starts nothing unless it is empty. -/
 def refusals (cmd : String) (v : Array String) : IO (List Refusal) := do
   let status ← readStatus "/proc/self/status"
   let regular ← tools.mapM fun t => return (t, ← regularFile t)
   return preflight (euidOf status) (fun t => (regular.lookup t).getD false) cmd v
 
-/-- Start `cmd args` under `p`. It refuses, starting nothing, for every reason of `refusals`. The
-caller reads the two pipes and waits for the child. The other start of a policy is `Worker.launch`,
-which checks the same `refusals` and then starts `argv` itself, with a pipe on standard input
-(#1071 moves it onto `spawn`). -/
-def spawn (p : Policy) (cmd : String) (args : Array String) :
-    IO (Except (List Refusal) (IO.Process.Child Stdio)) := do
+/-- Start `cmd args` under `p`, the one start of a policy. It refuses, starting nothing, for every
+reason of `refusals`. The caller reads the two pipes and waits for the child; with `.piped` input
+it also writes standard input and closes it (`IO.Process.Child.takeStdin`). -/
+def spawn (p : Policy) (cmd : String) (args : Array String) (input : Input := .null) :
+    IO (Except (List Refusal) (IO.Process.Child (StdioOf input))) := do
   let v := argv p cmd args
   match ← refusals cmd v with
-  | [] => return .ok (← IO.Process.spawn (spawnArgs v))
+  | [] => return .ok (← IO.Process.spawn (spawnArgs v input))
   | rs => return .error rs
 
 private def requirePath (p : AbsPath) (kind : IO.FS.FileType) : IO Unit := do
@@ -420,6 +437,9 @@ def authorPolicy (repo toolchain workspace scratch : String) : IO Policy := do
   ["the command is empty", "an argument holds a NUL byte",
    "cannot read the effective user id from /proc/self/status"]
 #guard let a := spawnArgs #["/bin/bash", "-p", "-c"]; a.cmd == "/bin/bash" && a.args == #["-p", "-c"]
+#guard (match (spawnArgs #["/bin/bash"]).stdin, (spawnArgs #["/bin/bash"] .piped).stdin with
+  | .null, .piped => true
+  | _, _ => false)
 
 #eval show IO Unit from do
   IO.FS.withTempDir fun dir => do
@@ -439,7 +459,7 @@ def audit (_ : AuditView.PrivateView) : CoreM Unit := do
     if c.isTheorem && (`MitosGate.Sandbox).isPrefixOf n then acc.push n else acc) #[]
   for required in [``AuthorPaths.make_scratch_apart, ``argv_eq, ``launchPrefix_head,
       ``launchPrefix_last, ``nested_limits_le, ``euidOf_kernel, ``preflight_eq_nil_iff,
-      ``root_mem_preflight, ``spawnArgs_env] do
+      ``root_mem_preflight, ``spawnArgs_env, ``spawnArgs_stdio] do
     unless theorems.contains required do throwError "missing sandbox theorem {required}"
   for n in theorems do
     for a in ← collectAxioms n do

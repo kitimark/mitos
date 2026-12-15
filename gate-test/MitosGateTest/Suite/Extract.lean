@@ -40,6 +40,10 @@ open System (FilePath)
 
 /-! ### The grammar -/
 
+/-- `got` does not hold `part`. -/
+def lacks (got part : String) : Bool := (got.splitOn part).length == 1
+
+
 def parseLine (s : String) : Except String Mark := Json.parse s >>= Mark.parse
 
 def ok (s : String) : Bool := (parseLine s).isOk
@@ -69,6 +73,16 @@ def refused : List (String × String) :=
     ("a missing identKind", "{\"kind\":\"requires\",\"start\":0,\"len\":1,\"scope\":\"dev\"}"),
     ("a binds target with no key",
       "{\"kind\":\"binds\",\"identKind\":\"x\",\"start\":0,\"len\":1,\"scope\":\"dev\",\"target\":{\"kind\":\"a\"}}"),
+    ("an empty identKind",
+      "{\"kind\":\"requires\",\"identKind\":\"\",\"start\":0,\"len\":1,\"scope\":\"dev\"}"),
+    ("an identKind with a tab",
+      "{\"kind\":\"requires\",\"identKind\":\"go\\tmodule\",\"start\":0,\"len\":1,\"scope\":\"dev\"}"),
+    ("an identKind with a C1 control",
+      "{\"kind\":\"requires\",\"identKind\":\"go\\u0085\",\"start\":0,\"len\":1,\"scope\":\"dev\"}"),
+    ("a binds target key with a newline",
+      "{\"kind\":\"binds\",\"identKind\":\"x\",\"start\":0,\"len\":1,\"scope\":\"dev\",\"target\":{\"kind\":\"a\",\"key\":\"b\\nc\"}}"),
+    ("a binds target with an empty kind",
+      "{\"kind\":\"binds\",\"identKind\":\"x\",\"start\":0,\"len\":1,\"scope\":\"dev\",\"target\":{\"kind\":\"\",\"key\":\"b\"}}"),
     ("a line that is not an object", "[1,2]"),
     ("a line that is not JSON", "requires go-module 7 13") ]
 
@@ -88,6 +102,65 @@ def grammar : CheckM Unit := do
     expect s!"Mark.parse refuses {what}" (!ok line) s!"{line} is read"
   let m : Mark := { kind := .binds "svc" "db", identKind := "env", start := 3, len := 4, scope := .build }
   expectEq "Mark.parse reads what Mark.toJson writes" (Mark.parse m.toJson |>.toOption) (some m)
+  expect "Mark.parse keeps text that is not ASCII"
+    (ok "{\"kind\":\"requires\",\"identKind\":\"módulo\",\"start\":0,\"len\":1,\"scope\":\"dev\"}")
+    "an identKind that is not ASCII is refused"
+  let line := good ++ "\n"
+  expect "parseMarks reads lines that each end in a newline" (parseMarks line.toUTF8).isOk line
+  expect "parseMarks refuses output that ends inside a line"
+    (match parseMarks good.toUTF8 with
+     | .error e => (e.splitOn "ends inside a line").length > 1
+     | .ok _ => false) good
+
+/-- Marks of every kind and scope, whose numbers run up to 19 digits and whose text fields are full
+of digits, quotes and backslashes: what `longNumber` must not take for a long number. -/
+def generatedMarks : List Mark := Id.run do
+  let texts := ["k", "1234567890123456789012345", "\"12345678901234567890123\"", "a\\",
+    "\\\"0000000000000000000000", "módulo/ä€𝄞", "{\"start\":99999999999999999999999}"]
+  let nums := [0, 7, 67108864, 9999999999999999999]
+  let mut out := #[]
+  for t in texts do
+    for k in [Kind.provides, .requires, .binds t "x", .binds "svc" t] do
+      for sc in Scope.all do
+        for n in nums do
+          let m : Mark :=
+            { kind := k, identKind := t, start := n, len := 9999999999999999999 - n, scope := sc }
+          out := out.push m
+  return out.toList
+
+def numberGuard : CheckM Unit := do
+  let lines := generatedMarks.map (·.toJson.compress)
+  expect s!"longNumber passes the {lines.length} lines of generated marks"
+    (lines.all (!longNumber ·)) (toString (lines.find? longNumber))
+  expectEq "parseMarks reads back every generated mark"
+    ((parseMarks (String.join (lines.map (· ++ "\n"))).toUTF8).toOption.map (·.toList))
+    (some generatedMarks)
+  let digits := fun (n : Nat) => String.ofList (List.replicate n '9')
+  let at20 := s!"\{\"kind\":\"requires\",\"identKind\":\"x\",\"start\":{digits 20},\"len\":1,\"scope\":\"dev\"}\n"
+  expect "parseMarks reads a number of 20 digits" (parseMarks at20.toUTF8).isOk at20
+  let at21 := at20.replace (digits 20) (digits 21)
+  expect "parseMarks refuses a number of 21 digits" (!(parseMarks at21.toUTF8).isOk) at21
+  let huge := s!"\{\"kind\":\"requires\",\"identKind\":\"x\",\"start\":0,\"len\":{digits 4000000},\"scope\":\"dev\"}\n"
+  let t0 ← IO.monoMsNow
+  let r := parseMarks huge.toUTF8
+  let refused := !r.isOk
+  let ms := (← IO.monoMsNow) - t0
+  expect "parseMarks refuses a number of 4000000 digits in linear time" (refused && ms < 5000)
+    s!"refused {refused} in {ms} ms"
+
+/-! ### The record check's message -/
+
+def recordMessage : CheckM Unit := do
+  let rec_ := fun (sha : String) (paranoid : Bool) =>
+    s!"\{\n  \"plugin\": \"P\",\n  \"challenge_sha256\": \"{sha}\",\n  \"paranoid\": {paranoid}\n}\n"
+  expectEq "a paranoid record that differs in one field is told that field alone, unquoted"
+    (refusedFields (rec_ "aa" false) (rec_ "aa" true) (rec_ "ba" true)) ["challenge_sha256"]
+  expectEq "so is a record that is not paranoid"
+    (refusedFields (rec_ "aa" false) (rec_ "aa" true) (rec_ "ba" false)) ["challenge_sha256"]
+  expectEq "a record of another shape is told so"
+    (refusedFields (rec_ "aa" false) (rec_ "aa" true) "{}") ["the record's shape"]
+  expectEq "a stray record whose name is not an identifier names no plugin"
+    (pluginNames ["ToyRequire", "not a plugin", "GoMod", "../GoMod", "GoMod.bak"]) ["GoMod", "ToyRequire"]
 
 /-! ### Reading keys -/
 
@@ -103,6 +176,7 @@ def readTable : CheckM Unit := do
   expectEq "readSlice refuses a start past the end" (at_ (bytes.size + 1) 0) none
   expectEq "readSlice reads the empty span at the end" (at_ bytes.size 0) (some "")
   expectEq "readSlice reads the empty span at the start" (at_ 0 0) (some "")
+  expectEq "readSlice refuses an empty span that starts inside a character" (at_ 2 0) none
   let mark := fun (s l : Nat) =>
     ({ kind := .requires, identKind := "k", start := s, len := l, scope := .runtime } : Mark)
   expectEq "readFacts keys each mark by its span"
@@ -134,6 +208,12 @@ def launchChecks (unique : String) : CheckM Unit := do
   let left ← SandboxProbes.live marker
   SandboxProbes.reap marker
   expect "nothing of a program that was stopped is left running" left.isEmpty (toString left)
+  -- it is killed before its limit, as by the kernel at the memory limit
+  let t0 ← IO.monoMsNow
+  let r ← launch (← policy bash 10) bash #["-c", "kill -KILL $$"] .empty
+  let ms := (← IO.monoMsNow) - t0
+  expect "a program killed before its time limit is killed, not a timeout"
+    (r.status == .killed && ms < 10000) s!"{repr r.status |>.pretty} after {ms} ms"
   -- it prints more than its cap
   let yes ← usrBin "yes"
   let r ← launch (← policy yes 10) yes #[] .empty { output := 4096 }
@@ -285,14 +365,20 @@ def oneByte (ctx : Context) : CheckM Unit := do
     IO.FS.writeFile plugin ((← IO.FS.readFile (acme ctx / "Plugins" / "GoMod.lean")))
     let record := ws / "accepted" / "GoMod.json"
     let text ← IO.FS.readFile record
-    let flipped := text.replace "\"challenge_sha256\": \"f" "\"challenge_sha256\": \"e"
+    let key := "\"challenge_sha256\": \""
+    let first := ((text.splitOn key)[1]?.bind (·.toList.head?)).getD 'x'
+    let other := if first == '0' then '1' else '0'
+    let flipped := text.replace (key.push first) (key.push other)
     expect "the record edit changes one byte" (flipped != text && flipped.length == text.length)
-      "the record has no challenge_sha256 starting with f"
+      "the record has no challenge_sha256"
     IO.FS.writeFile record flipped
     let r ← go
     expectEq "extract run exits 2 after a one-byte record edit" r.exitCode 2
     expectContains "it names the plugin for the record too" r.stderr "GoMod"
-    expectContains "it names the field of the record that differs" r.stderr "challenge_sha256"
+    expectContains "it names the field of the record that differs" r.stderr "in challenge_sha256"
+    let message := (r.stderr.splitOn "\n").headD ""
+    expect "it names that field alone and unquoted, the record being paranoid"
+      (lacks message "paranoid" && lacks message "\"challenge_sha256") message
     IO.FS.writeFile record text
     let asFalse := text.replace "\"paranoid\": true" "\"paranoid\": false"
     expect "the record edit to paranoid false changes one line" (asFalse != text) "no paranoid: true line"
@@ -306,8 +392,16 @@ def oneByte (ctx : Context) : CheckM Unit := do
     IO.FS.removeFile record
     let r ← go
     expectEq "extract run exits 2 with no record" r.exitCode 2
+    IO.FS.writeFile record text
+    IO.FS.writeFile (ws / "GoMod.json") text
+    IO.FS.writeFile (ws / "GoMod.lean") (← IO.FS.readFile plugin)
     let r ← runExtract ctx #["run", "--workspace", ws.toString, "--plugin", "../GoMod", case]
     expectEq "extract run exits 2 for a plugin name that is not an identifier" r.exitCode 2
+    expectContains "it refuses the name itself, though accepted/../GoMod.json is a record"
+      r.stderr "is not a plain identifier"
+    IO.FS.removeFile (ws / "GoMod.json")
+    IO.FS.removeFile (ws / "GoMod.lean")
+    IO.FS.removeFile record
     let r ← runExtract ctx #["run", "--workspace", ws.toString, "--plugin", "GoMod"]
     expectEq "extract run exits 2 with no file" r.exitCode 2
     IO.FS.writeFile record text
@@ -330,17 +424,36 @@ def oneByte (ctx : Context) : CheckM Unit := do
       let r ← runExtract ctx #["run", "--workspace", ws.toString, "--plugin", "GoMod", "--seconds", secs, case]
       expectEq s!"extract run exits 2 for --seconds {secs}" r.exitCode 2
       expect s!"it refuses --seconds {secs} before it builds" ((← IO.monoMsNow) - t0 < 5000) "it took 5 s"
+    let missing := tmp / "missing"
+    let t0 ← IO.monoMsNow
+    let r ← runExtract ctx #["run", "--workspace", ws.toString, "--plugin", "GoMod", case, missing.toString]
+    expectEq "extract run exits 2 when a file after a good one cannot be read" r.exitCode 2
+    expect "it prints no line and says which file" (r.stdout.isEmpty && !lacks r.stderr missing.toString)
+      s!"{r.stdout}{r.stderr}"
+    expect "it refuses before it builds" ((← IO.monoMsNow) - t0 < 5000) "it took 5 s"
     let notUtf8 := tmp / "not-utf8"
     IO.FS.writeBinFile notUtf8 (ByteArray.mk #[0x67, 0xff, 0x6f])
-    let r ← runExtract ctx #["run", "--workspace", ws.toString, "--plugin", "GoMod", notUtf8.toString, case]
+    let big := tmp / "big"
+    IO.FS.withFile big .write fun h => do
+      let chunk := ByteArray.mk (Array.replicate (1024 * 1024) 0x61)
+      for _ in [0:64] do h.write chunk
+      h.write (ByteArray.mk #[0x0a])
+    let r ← runExtract ctx
+      #["run", "--workspace", ws.toString, "--plugin", "GoMod", notUtf8.toString, big.toString, case]
     expectEq "extract run exits 1 when one file does not end ok" r.exitCode 1
     let lines := (r.stdout.splitOn "\n").filter (!·.isEmpty)
-    expectEq "it still prints a line for each file" lines.length 2
+    expectEq "it still prints a line for each file" lines.length 3
     expect "the file that is not UTF-8 has status exit 3 and no marks"
       (lines.head?.any fun l => (l.splitOn "\"status\":\"exit 3\"").length > 1 &&
         (l.splitOn "\"marks\":[]").length > 1) (toString lines.head?)
+    expect "a file one byte past the input cap is input-too-large"
+      (lines[1]?.any fun l => (l.splitOn "\"status\":\"input-too-large\"").length > 1) (toString lines[1]?)
     expect "the file after it is still run" (lines.getLast?.any fun l => (l.splitOn "\"status\":\"ok\"").length > 1)
       (toString lines.getLast?)
+    IO.FS.writeFile (ws / "accepted" / "not a plugin.json") "{}"
+    let r ← runExtract ctx #["select", "--workspace", ws.toString, "--", "go.mod", "deps.toy"]
+    expectEq "extract select with no --plugin exits 0 beside a stray record" r.exitCode 0
+    expectEq "it asks the accepted plugins alone" r.stdout "go.mod\tGoMod\ndeps.toy\tToyRequire\n"
 
 def selecting (ctx : Context) : CheckM Unit := do
   let paths := #["go.mod", "tools/cmd/go.mod", "notgo.mod", "deps.toy", "README.md", "go.mod.orig"]
@@ -383,8 +496,6 @@ def cacheEntries (cache : FilePath) : IO (Array FilePath) := do
   unless ← cache.pathExists do return #[]
   return (← cache.readDir).filterMap fun e =>
     if e.fileName.startsWith "." then none else some e.path
-
-def lacks (got part : String) : Bool := (got.splitOn part).length == 1
 
 /-- `--cache`: the first call builds the worker and keeps it; the next `run` and a `select` run the
 kept one with no build and print what a call with no cache prints; an entry whose inputs differ
@@ -436,9 +547,52 @@ def caching (ctx : Context) : CheckM Unit := do
     expectContains "the record check names the field" r.stderr "plugin_sha256"
     expect "it ran nothing" r.stdout.isEmpty r.stdout
 
+/-! ### `readSlice` and core's `Span.text` -/
+
+/-- A probe that imports core and the gate, which no module of `gate-test/` may import together, and
+compares `Worker.readSlice` with core's `Span.text` on every span, past the end too, of every string
+of at most 4 characters over an alphabet with a character of each UTF-8 length. -/
+def bridgeProbe : String := "import Mitos.Core
+import MitosGate.Worker
+
+def alphabet : List Char := ['a', '\\n', 'é', '€', '𝄞']
+
+def strings : Nat → List (List Char)
+  | 0 => [[]]
+  | n + 1 => [] :: (strings n).flatMap fun cs => alphabet.map (· :: cs)
+
+#eval show IO Unit from do
+  let mut n := 0
+  for cs in (strings 4).eraseDups do
+    let bytes := (String.ofList cs).toUTF8
+    for start in List.range (bytes.size + 2) do
+      for len in List.range (bytes.size + 2) do
+        let core := (Mitos.Span.text ⟨start, len⟩ cs).map String.ofList
+        let gate := MitosGate.Worker.readSlice bytes start len
+        unless core == gate do
+          throw (IO.userError s!\"bridge: {repr cs} at {start}+{len}: core {repr core}, gate {repr gate}\")
+        n := n + 1
+  IO.println s!\"bridge: {n} spans agree\"
+"
+
+/-- The bridge of #1071: `readSlice` agrees with `Span.text` on the probe's inputs. -/
+def bridge : CheckM Unit := do
+  let leanPath := (← IO.getEnv "LEAN_PATH").getD ""
+  IO.FS.withTempDir fun tmp => do
+    let file := tmp / "ReadSliceBridge.lean"
+    IO.FS.writeFile file bridgeProbe
+    let r ← Workspace.runProc "lean" #[file.toString] (some tmp) #[("LEAN_PATH", some leanPath)]
+      (some 600000)
+    expect "readSlice agrees with core's Span.text on every span of the generated strings"
+      (r.exitCode == 0 && (r.stdout.splitOn " spans agree").length > 1) s!"exit {r.exitCode}: {r.stdout}{r.stderr}"
+    IO.eprintln (trim r.stdout)
+
 def run (ctx : Context) : CheckM Unit := do
   grammar
+  numberGuard
+  recordMessage
   readTable
+  bridge
   rootCase ctx
   match ← SandboxProbes.Host.check (refuser := "Worker.launch") with
   | .error e => expect "the host can run a worker" false e

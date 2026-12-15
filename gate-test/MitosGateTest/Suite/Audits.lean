@@ -79,11 +79,13 @@ def expectedAudits : List (Name × List (Name × Name)) :=
   [(`Main,
       [(`MitosGate.SuitesAudit.audit, `MitosGate.SuitesAudit), (`MitosGate.Yaml.audit, `MitosGate.Yaml),
         (`MitosGate.Sandbox.audit, `MitosGate.Sandbox), (`MitosGate.CheatsRun.audit, `MitosGate.CheatsRun),
-        (`MitosGate.CheatsFixture.audit, `MitosGate.CheatsFixture)]),
+        (`MitosGate.CheatsFixture.audit, `MitosGate.CheatsFixture),
+        (`MitosGate.Worker.audit, `MitosGate.Worker)]),
     (`MitosGateTest.Main,
       [(`MitosGate.SuitesAudit.audit, `MitosGate.SuitesAudit), (`MitosGate.Yaml.audit, `MitosGate.Yaml),
         (`MitosGate.Sandbox.audit, `MitosGate.Sandbox), (`MitosGate.CheatsRun.audit, `MitosGate.CheatsRun),
-        (`MitosGate.CheatsFixture.audit, `MitosGate.CheatsFixture)])]
+        (`MitosGate.CheatsFixture.audit, `MitosGate.CheatsFixture),
+        (`MitosGate.Worker.audit, `MitosGate.Worker)])]
 
 /-- The same elements, each once, in any order. -/
 def sameSet [BEq α] (xs ys : List α) : Bool :=

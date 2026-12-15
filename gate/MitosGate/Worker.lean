@@ -1,7 +1,10 @@
 module
 
+public import Lean.CoreM
 public import Lean.Data.Json
+public import Lean.Util.CollectAxioms
 public import MitosGate.Accept
+public import MitosGate.AuditView
 public import MitosGate.BuiltScan
 public import MitosGate.Sandbox
 public import MitosGate.Util
@@ -73,10 +76,22 @@ def Mark.toJson (m : Mark) : Json :=
     ("start", Lean.toJson m.start), ("len", Lean.toJson m.len), ("scope", Lean.toJson m.scope.tag)] ++
     target)
 
-/-- One mark from one line's JSON. The keys are read by name and a key a worker adds is ignored; the
-values are a closed grammar: the three kinds, the four scopes, natural numbers, and a `target` on a
-`binds` and on no other kind. -/
-def Mark.parse (j : Json) : Except String Mark := do
+/-- A text field of a mark that the gate passes on: an identity kind, a `binds` target's kind or
+key. It is not empty and holds no control character, so it cannot end a line or a column of the
+lines the runner writes from it. What the text names is the plugin's: the gate cannot read an
+identity kind or a target from the file's bytes (#1071, "The anchoring of a `binds` target"). -/
+def fieldText (s : String) : Bool := !s.isEmpty && !s.any fun c => c.toNat < 32 || (127 ≤ c.toNat && c.toNat ≤ 159)
+
+/-- Every text field of `m` is a `fieldText`. -/
+def Mark.textOk (m : Mark) : Bool :=
+  fieldText m.identKind && match m.kind with
+    | .binds k v => fieldText k && fieldText v
+    | _ => true
+
+/-- The shape of one mark from one line's JSON. The keys are read by name and a key a worker adds is
+ignored; the values are a closed grammar: the three kinds, the four scopes, natural numbers, and a
+`target` on a `binds` and on no other kind. -/
+def Mark.parseShape (j : Json) : Except String Mark := do
   let kind ← j.getObjValAs? String "kind"
   let identKind ← j.getObjValAs? String "identKind"
   let start ← j.getObjValAs? Nat "start"
@@ -93,11 +108,18 @@ def Mark.parse (j : Json) : Except String Mark := do
     | k, _ => throw s!"unknown kind {k}"
   return { kind, identKind, start, len, scope }
 
+/-- One mark from one line's JSON: its shape (`parseShape`) with text fields the gate passes on
+(`Mark.textOk`). -/
+def Mark.parse (j : Json) : Except String Mark := do
+  let m ← Mark.parseShape j
+  unless m.textOk do throw "an identity kind or a target is empty or holds a control character"
+  return m
+
 theorem bind_ok {α β : Type} (a : α) (f : α → Except String β) :
     (Except.ok a >>= f) = f a := rfl
 
-/-- The grammar reads back what `toJson` writes. -/
-theorem Mark.parse_toJson (m : Mark) : Mark.parse m.toJson = .ok m := by
+/-- The grammar's shape reads back what `toJson` writes. -/
+theorem Mark.parseShape_toJson (m : Mark) : Mark.parseShape m.toJson = .ok m := by
   obtain ⟨kind, ik, st, ln, sc⟩ := m
   have hsc : Scope.ofTag? sc.tag = some sc := Scope.ofTag?_tag sc
   cases kind with
@@ -109,7 +131,7 @@ theorem Mark.parse_toJson (m : Mark) : Mark.parse m.toJson = .ok m := by
     have g5 : (Mark.toJson ⟨.provides, ik, st, ln, sc⟩).getObjValAs? String "scope" = .ok sc.tag := rfl
     have g6 : ∃ e, (Mark.toJson ⟨.provides, ik, st, ln, sc⟩).getObjVal? "target" = .error e := ⟨_, rfl⟩
     obtain ⟨e, g6⟩ := g6
-    simp only [Mark.parse, g1, g2, g3, g4, g5, g6, hsc, bind_ok]
+    simp only [Mark.parseShape, g1, g2, g3, g4, g5, g6, hsc, bind_ok]
     rfl
   | requires =>
     have g1 : (Mark.toJson ⟨.requires, ik, st, ln, sc⟩).getObjValAs? String "kind" = .ok "requires" := rfl
@@ -119,7 +141,7 @@ theorem Mark.parse_toJson (m : Mark) : Mark.parse m.toJson = .ok m := by
     have g5 : (Mark.toJson ⟨.requires, ik, st, ln, sc⟩).getObjValAs? String "scope" = .ok sc.tag := rfl
     have g6 : ∃ e, (Mark.toJson ⟨.requires, ik, st, ln, sc⟩).getObjVal? "target" = .error e := ⟨_, rfl⟩
     obtain ⟨e, g6⟩ := g6
-    simp only [Mark.parse, g1, g2, g3, g4, g5, g6, hsc, bind_ok]
+    simp only [Mark.parseShape, g1, g2, g3, g4, g5, g6, hsc, bind_ok]
     rfl
   | binds k v =>
     have g1 : (Mark.toJson ⟨.binds k v, ik, st, ln, sc⟩).getObjValAs? String "kind" = .ok "binds" := rfl
@@ -131,21 +153,52 @@ theorem Mark.parse_toJson (m : Mark) : Mark.parse m.toJson = .ok m := by
         .ok (Json.mkObj [("kind", Lean.toJson k), ("key", Lean.toJson v)]) := rfl
     have g7 : (Json.mkObj [("kind", Lean.toJson k), ("key", Lean.toJson v)]).getObjValAs? String "kind" = .ok k := rfl
     have g8 : (Json.mkObj [("kind", Lean.toJson k), ("key", Lean.toJson v)]).getObjValAs? String "key" = .ok v := rfl
-    simp only [Mark.parse, g1, g2, g3, g4, g5, g6, g7, g8, hsc, bind_ok]
+    simp only [Mark.parseShape, g1, g2, g3, g4, g5, g6, g7, g8, hsc, bind_ok]
     rfl
+
+/-- The grammar reads back what `toJson` writes for every mark whose text fields it passes on. -/
+theorem Mark.parse_toJson {m : Mark} (h : m.textOk = true) : Mark.parse m.toJson = .ok m := by
+  simp [Mark.parse, Mark.parseShape_toJson, bind_ok, h]
+  rfl
+
+/-- A mark the grammar reads has text fields the gate passes on. -/
+theorem Mark.textOk_of_parse {j : Json} {m : Mark} (h : Mark.parse j = .ok m) : m.textOk = true := by
+  unfold Mark.parse at h
+  cases hs : Mark.parseShape j with
+  | error e => rw [hs] at h; cases h
+  | ok m' =>
+    rw [hs] at h
+    by_cases ht : m'.textOk = true
+    · simp [bind_ok, ht] at h
+      cases h; exact ht
+    · simp [bind_ok, ht] at h
 
 /-! ## Reading keys from bytes the consumer holds -/
 
-/-- The text of `bytes` at `len` bytes from `start`, when that is within `bytes` and is itself
-UTF-8. A slice of UTF-8 text that is UTF-8 starts and ends on character boundaries, so a span that
-cuts a character reads as nothing, as core's `Span.text` does. -/
+/-- Whether byte `i` of `bytes` starts a character: it is the end, or a byte that is not a UTF-8
+continuation byte (`10xxxxxx`). In UTF-8 text that is exactly a character boundary. -/
+def startsChar (bytes : ByteArray) (i : Nat) : Bool :=
+  if h : i < bytes.size then bytes[i] &&& 0xC0 != 0x80 else i == bytes.size
+
+/-- The text of `bytes` at `len` bytes from `start`, when that is within `bytes`, starts a
+character and is itself UTF-8. A slice of UTF-8 text that is UTF-8 starts and ends on character
+boundaries, so a span that cuts a character reads as nothing, as core's `Span.text` does; the check
+at `start` is for an empty span, which is UTF-8 wherever it starts. The fixture of
+`Suite.Extract` (`readSlice and core's Span.text`) compares the two. -/
 def readSlice (bytes : ByteArray) (start len : Nat) : Option String :=
-  if start + len ≤ bytes.size then String.fromUTF8? (bytes.extract start (start + len)) else none
+  if start + len ≤ bytes.size && startsChar bytes start then
+    String.fromUTF8? (bytes.extract start (start + len))
+  else none
 
 theorem readSlice_eq_some_iff {bytes : ByteArray} {start len : Nat} {k : String} :
     readSlice bytes start len = some k ↔
-      start + len ≤ bytes.size ∧ String.fromUTF8? (bytes.extract start (start + len)) = some k := by
-  by_cases h : start + len ≤ bytes.size <;> simp [readSlice, h]
+      start + len ≤ bytes.size ∧ startsChar bytes start = true ∧
+        String.fromUTF8? (bytes.extract start (start + len)) = some k := by
+  by_cases h : start + len ≤ bytes.size <;> by_cases hs : startsChar bytes start = true <;>
+    simp_all [readSlice]
+
+#guard readSlice "é".toUTF8 1 0 == none && readSlice "é".toUTF8 0 0 == some "" &&
+  readSlice "é".toUTF8 2 0 == some "" && readSlice "é".toUTF8 3 0 == none
 
 /-- One fact the consumer holds: a mark and the key its span reads. -/
 structure Fact where
@@ -239,6 +292,8 @@ def build (dir packages : FilePath) : IO (Except String FilePath) := do
 inductive Status where
   | ok
   | timeout
+  /-- Ended by SIGKILL before its time limit, such as by the kernel at the memory limit. -/
+  | killed
   | exited (code : UInt32)
   | inputTooLarge
   | outputTooLarge
@@ -248,17 +303,32 @@ inductive Status where
   deriving BEq, Repr
 
 def Status.tag : Status → String
-  | .ok => "ok" | .timeout => "timeout" | .exited n => s!"exit {n}"
+  | .ok => "ok" | .timeout => "timeout" | .killed => "killed" | .exited n => s!"exit {n}"
   | .inputTooLarge => "input-too-large" | .outputTooLarge => "output-too-large"
   | .badOutput why => s!"bad-output: {why}"
   | .refused rs => s!"refused: {Sandbox.Refusal.describe rs}"
 
-/-- `timeout(1)` exits 124 when it stopped the command and 137 when it had to kill it. -/
-def statusOfExit : UInt32 → Status
+/-- How a launch that exited `code` after `elapsedMs` under a limit of `limitSeconds` ended.
+`timeout(1)` exits 124 when its TERM stopped the command, and 137 when it had to kill it after
+that; a command killed by SIGKILL for another reason, such as memory, also gives 137, but before
+the limit. So 137 is a timeout only once the limit has passed. -/
+def statusOfExit (code : UInt32) (elapsedMs limitSeconds : Nat) : Status :=
+  match code with
   | 0 => .ok
   | 124 => .timeout
-  | 137 => .timeout
+  | 137 => if limitSeconds * 1000 ≤ elapsedMs then .timeout else .killed
   | n => .exited n
+
+/-- A launch is `ok` exactly when it exited 0. -/
+theorem statusOfExit_ok_iff {code : UInt32} {elapsedMs limitSeconds : Nat} :
+    statusOfExit code elapsedMs limitSeconds = .ok ↔ code = 0 := by
+  unfold statusOfExit
+  split <;> (try split) <;> simp_all
+
+/-- A kill is a timeout only after the limit: 137 before it is `killed`. -/
+theorem statusOfExit_killed {elapsedMs limitSeconds : Nat} (h : elapsedMs < limitSeconds * 1000) :
+    statusOfExit 137 elapsedMs limitSeconds = .killed := by
+  simp [statusOfExit, Nat.not_le.mpr h]
 
 /-- The most a launch takes in, prints and says on standard error. -/
 structure Caps where
@@ -275,23 +345,26 @@ structure Ran where
   err : String
 
 /-- Runs `program args` under `policy` with `input` on standard input and a pipe on standard output
-and standard error. It refuses, starting nothing, for every reason of `Sandbox.refusals`, a root
-caller among them, as `Sandbox.spawn` does. It starts `Sandbox.argv` with its own
-`IO.Process.spawn`, not through `Sandbox.spawn`, because it feeds standard input (#1071 moves it
-onto `Sandbox.spawn`). A launch that prints more than `caps.output` bytes is killed. -/
+and standard error, started by `Sandbox.spawn` with a piped input. It refuses, starting nothing, for
+every reason of `Sandbox.refusals`, a root caller among them. A launch that prints more than
+`caps.output` bytes is killed, and so is one whose output cannot be read: the error is raised once
+the child has ended. -/
 def launch (policy : Sandbox.Policy) (program : String) (args : Array String) (input : ByteArray)
     (caps : Caps := {}) : IO Ran := do
   if input.size > caps.input then return ⟨.inputTooLarge, .empty, ""⟩
-  let argv := Sandbox.argv policy program args
-  if let rs@(_ :: _) ← Sandbox.refusals program argv then return ⟨.refused rs, .empty, ""⟩
   flushParentStdoutBeforeChild
-  let child ← IO.Process.spawn
-    { cmd := argv[0]!, args := argv.extract 1 argv.size, stdin := .piped, stdout := .piped,
-      stderr := .piped }
+  let t0 ← IO.monoMsNow
+  let child ← match ← Sandbox.spawn policy program args Sandbox.Input.piped with
+    | .ok child => pure child
+    | .error rs => return ⟨.refused rs, .empty, ""⟩
   let (stdin, child) ← child.takeStdin
+  let stdin : IO.FS.Handle := stdin
   let feed ← IO.asTask (do try stdin.write input; stdin.flush catch _ => pure ()) .dedicated
   let err ← IO.asTask (BuiltScan.drainKeep child.stderr caps.stderr) .dedicated
-  let out ← BuiltScan.readCapped child.stdout caps.output
+  let out ← try BuiltScan.readCapped child.stdout caps.output catch e =>
+    child.kill
+    let _ ← child.wait
+    throw e
   let stderr := fun () => do
     match ← IO.wait err with
     | .ok b => pure ((String.fromUTF8? b).getD "(stderr is not UTF-8)")
@@ -302,15 +375,41 @@ def launch (policy : Sandbox.Policy) (program : String) (args : Array String) (i
     discard <| IO.wait feed
     return ⟨.outputTooLarge, .empty, ← stderr ()⟩
   let code ← child.wait
+  let ms := (← IO.monoMsNow) - t0
   discard <| IO.wait feed
-  return ⟨statusOfExit code, out, ← stderr ()⟩
+  return ⟨statusOfExit code ms policy.limits.seconds, out, ← stderr ()⟩
 
-/-- The marks of a worker's output: one line of JSON each, and no line but those. -/
+/-- The most digits of a number in a worker's output. A span's start and length are at most the
+input cap, which has 8 digits; a longer number is refused before `Json.parse` reads it, which takes
+time quadratic in its digits. -/
+def maxDigits : Nat := 20
+
+/-- Whether `line` holds a run of more than `maxDigits` ASCII digits outside its JSON strings, as
+a number. A string is from an unescaped `"` to the next; a digit run inside one is text, which
+`Json.parse` reads in linear time. -/
+def longNumber (line : String) : Bool :=
+  go line.toList false false 0
+where
+  /-- `inStr`: inside a string; `esc`: the last character was a `\` in a string; `run`: the digits
+  just before, outside strings. -/
+  go : List Char → Bool → Bool → Nat → Bool
+    | [], _, _, _ => false
+    | _ :: cs, true, true, _ => go cs true false 0
+    | c :: cs, true, false, _ =>
+      if c == '\\' then go cs true true 0 else go cs (c != '"') false 0
+    | c :: cs, false, _, run =>
+      if c.isDigit then (maxDigits ≤ run) || go cs false false (run + 1)
+      else go cs (c == '"') false 0
+
+/-- The marks of a worker's output: one line of JSON each, and no line but those. A line with a
+number longer than `maxDigits` digits is refused before it is parsed. -/
 def parseMarks (out : ByteArray) : Except String (Array Mark) := do
   let some text := String.fromUTF8? out | throw "the output is not UTF-8"
   let lines := (text.splitOn "\n").filter (!·.isEmpty)
   if text.length > 0 && !text.endsWith "\n" then throw "the output ends inside a line"
-  lines.toArray.mapM fun l => do Mark.parse (← Json.parse l)
+  lines.toArray.mapM fun l => do
+    if longNumber l then throw s!"a number has more than {maxDigits} digits"
+    Mark.parse (← Json.parse l)
 
 structure FileResult where
   status : Status
@@ -343,15 +442,40 @@ def runReads (policy : Sandbox.Policy) (program : String) (paths : Array String)
 
 /-! ## The record check -/
 
+/-- A record field's name from the text before its line's first `:`, its quotes dropped. -/
+def fieldName (key : String) : String :=
+  let k := trim key
+  if k.length ≥ 2 && k.startsWith "\"" && k.endsWith "\"" then ((k.drop 1).dropEnd 1).toString
+  else k
+
 /-- The fields of a record, as `(name, line)` pairs. -/
 def recordLines (text : String) : List (String × String) :=
-  (text.splitOn "\n").map fun l => ((l.splitOn ":").headD "", l)
+  (text.splitOn "\n").map fun l => (fieldName ((l.splitOn ":").headD ""), l)
 
-/-- The names of the lines of `want` that differ from those of `have_`, or `["length"]`. -/
+/-- The names of the lines of `want` that differ from those of `have_`, or `["the record's shape"]`. -/
 def differingFields (want have_ : String) : List String :=
   let (w, h) := (recordLines want, recordLines have_)
   if w.length != h.length then ["the record's shape"]
-  else (w.zip h).filterMap fun (a, b) => if a.2 != b.2 then some (trim a.1) else none
+  else (w.zip h).filterMap fun (a, b) => if a.2 != b.2 then some a.1 else none
+
+theorem differingFields_self (t : String) : differingFields t t = [] := by
+  simp only [differingFields, bne_self_eq_false, Bool.false_eq_true, ite_false]
+  rw [List.filterMap_eq_nil_iff]
+  intro p hp
+  obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem hp
+  simp
+
+/-- The fields a refusal names: those of the recomputed record, with `paranoid` false or true,
+closer to the file's, so a file recorded with `--paranoid` is not told its `paranoid` differs. -/
+def refusedFields (wantFalse wantTrue have_ : String) : List String :=
+  let (f, t) := (differingFields wantFalse have_, differingFields wantTrue have_)
+  if t.length < f.length then t else f
+
+theorem refusedFields_mem (wantFalse wantTrue have_ : String) :
+    refusedFields wantFalse wantTrue have_ = differingFields wantFalse have_ ∨
+      refusedFields wantFalse wantTrue have_ = differingFields wantTrue have_ := by
+  unfold refusedFields; dsimp only; split <;> simp
+
 
 /-- Gate 0's inputs for `plugin` when `accepted/<plugin>.json` is the record they give, byte for
 byte, or why not. The record's `model` names the model to read, and then the whole record is
@@ -378,11 +502,10 @@ def checkRecord (c : Accept.Config) : IO (Except String Accept.Inputs) := do
       return .error s!"{c.plugin}: gate 1 refused it: {oneLine (trim log)}"
     let chal := Accept.challenge c.plugin i.models.model
     let adequacy := Accept.adequacyChallenge i.models
-    let mut off : List String := []
-    for paranoid in [false, true] do
-      let want ← Accept.recordText { c with paranoid } i chal adequacy
-      if want == text then return .ok i
-      if !paranoid then off := differingFields want text
+    let wantFalse ← Accept.recordText { c with paranoid := false } i chal adequacy
+    let wantTrue ← Accept.recordText { c with paranoid := true } i chal adequacy
+    if wantFalse == text || wantTrue == text then return .ok i
+    let off := refusedFields wantFalse wantTrue text
     return .error s!"{c.plugin}: accepted/{c.plugin}.json differs from the record recomputed from the plugin, the models, core and the toolchain, in {", ".intercalate off}"
 
 /-! ## A cache of built workers -/
@@ -613,22 +736,37 @@ def pathsOf (a : Args) : IO (Except String (List String)) := do
     | return .error s!"--paths-from {f} is not UTF-8"
   return (readList text).mapError (s!"--paths-from {f}: " ++ ·)
 
+/-- The bytes of `file`, or `none` when it holds more than `cap`: at most `cap + 1` bytes are
+read, whatever its size. -/
+def readInput (file : FilePath) (cap : Nat) : IO (Option ByteArray) := do
+  let bytes ← IO.FS.withFile file .read fun h => BuiltScan.readCapped h cap
+  return if bytes.size > cap then none else some bytes
+
 /-- `extract run`: one JSON line per file, in order. 0 when every file ended `ok`, 1 when one did
-not, 2 when nothing ran. -/
+not, 2 when nothing ran. Every file is read before the worker is built, so one that cannot be read
+stops the call before anything runs; a file past the input cap is `input-too-large` and is read no
+further. -/
 def runCommand (a : Args) (usage : String) : IO UInt32 := do
   let [plugin] := a.plugins | refuse usage "run takes one --plugin"
   if let some e := secondsError a.seconds then return ← refuse usage e
   let some ws := a.workspace | refuse usage "run needs --workspace"
   if a.rest.isEmpty then return ← refuse usage "run needs at least one file"
   let c : Accept.Config := { workspace := ws, mitosRoot := a.mitosRoot, plugin, model := "" }
+  let mut inputs : Array (String × Option ByteArray) := #[]
+  for f in a.rest do
+    match ← (readInput f ({} : Caps).input).toBaseIO with
+    | .ok b => inputs := inputs.push (f, b)
+    | .error e => return ← refuse usage s!"cannot read {f}: {e}"
   match ← checkRecord c with
   | .error e => refuse usage e
   | .ok i =>
     let run := fun (program : FilePath) => do
       let policy ← policyFor program a.seconds
       let mut bad := false
-      for f in a.rest do
-        let r ← runFile policy program.toString (← IO.FS.readBinFile f)
+      for (f, bytes) in inputs do
+        let r ← match bytes with
+          | some b => runFile policy program.toString b
+          | none => pure ⟨.inputTooLarge, #[]⟩
         IO.println (FileResult.toJson f r).compress
         if r.status != .ok then bad := true
       return bad
@@ -636,13 +774,22 @@ def runCommand (a : Args) (usage : String) : IO UInt32 := do
     | .error e => refuse usage s!"{plugin}: {e}"
     | .ok bad => return if bad then 1 else 0
 
-/-- The plugins with a record in `<workspace>/accepted`, by name. -/
+/-- The plugins among the stems of the `.json` files in `accepted/`: each that is a plain
+identifier, as a plugin's name is, sorted. A stray file named otherwise names no plugin. -/
+def pluginNames (stems : List String) : List String :=
+  (stems.filter Accept.validIdent).mergeSort (· ≤ ·)
+
+theorem mem_pluginNames {stems : List String} {p : String} :
+    p ∈ pluginNames stems ↔ p ∈ stems ∧ Accept.validIdent p = true := by
+  simp [pluginNames, List.mem_mergeSort]
+
+/-- The plugins with a record in `<workspace>/accepted`, by name (`pluginNames`). -/
 def acceptedPlugins (ws : FilePath) : IO (List String) := do
   let dir := ws / "accepted"
   unless ← dir.pathExists do return []
-  let names := (← dir.readDir).filterMap fun e =>
-    if e.path.extension == some "json" then some e.path.fileStem.get! else none
-  return names.toList.mergeSort (· ≤ ·)
+  let stems := (← dir.readDir).filterMap fun e =>
+    if e.path.extension == some "json" then e.path.fileStem else none
+  return pluginNames stems.toList
 
 /-- `extract select`: `<path><TAB><plugin>` for each path a plugin's model reads. -/
 def selectCommand (a : Args) (usage : String) : IO UInt32 := do
@@ -687,7 +834,27 @@ def cli (args : List String) (usage : String) : IO UInt32 := do
     IO.eprintln (ciLine s!"extract: {e}")
     return 2
 
-#guard statusOfExit 0 == .ok && statusOfExit 124 == .timeout && statusOfExit 137 == .timeout &&
-  statusOfExit 1 == .exited 1
+#guard !longNumber "{\"start\":12345678901234567890,\"identKind\":\"123456789012345678901\"}"
+#guard longNumber "{\"start\":123456789012345678901}"
+#guard !longNumber "{\"k\":\"a\\\"123456789012345678901\"}" && longNumber "{\"k\":\"\\\\\"123456789012345678901}"
+#guard statusOfExit 0 0 20 == .ok && statusOfExit 124 0 20 == .timeout &&
+  statusOfExit 137 20000 20 == .timeout && statusOfExit 137 19999 20 == .killed &&
+  statusOfExit 1 0 20 == .exited 1
+
+open Lean in
+/-- Every theorem of `MitosGate.Worker` depends on the standard axioms only, and the decisions'
+theorems are there. -/
+def audit (_ : AuditView.PrivateView) : CoreM Unit := do
+  let standard := [``propext, ``Classical.choice, ``Quot.sound]
+  let theorems := (← getEnv).constants.fold (fun acc n c =>
+    if c.isTheorem && (`MitosGate.Worker).isPrefixOf n then acc.push n else acc) #[]
+  for required in [``Scope.ofTag?_tag, ``Mark.parseShape_toJson, ``Mark.parse_toJson,
+      ``Mark.textOk_of_parse, ``readSlice_eq_some_iff, ``statusOfExit_ok_iff, ``statusOfExit_killed,
+      ``differingFields_self, ``refusedFields_mem, ``cacheHit_eq_true_iff, ``readList_eq_ok,
+      ``mem_pluginNames] do
+    unless theorems.contains required do throwError "missing worker theorem {required}"
+  for n in theorems do
+    for a in ← collectAxioms n do
+      unless standard.contains a do throwError "{n} depends on the axiom {a}"
 
 end MitosGate.Worker
