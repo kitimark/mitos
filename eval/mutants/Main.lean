@@ -56,7 +56,9 @@ def usage : String := "usage: mitos-mutants [--paranoid] [--keep] [--jobs N] [--
   Before anything else, it builds the approved Challenge and compares what Lean declares in it
   and how Lean's parser reads it with what its line reader read, and it builds every Challenge it
   will generate for the cases and compares what Lean declares in each with what it must state; any
-  difference stops it (exit 2)."
+  difference stops it (exit 2). It also stops (exit 2) when a module under core/Mitos/Impl/ has a
+  theorem that names a constant of those modules: a mutant of that constant would break it and read
+  UNBOUND. Such facts go under core/Mitos/Proofs/, which no hole run builds."
 
 structure Config where
   paranoid : Bool := false
@@ -548,6 +550,9 @@ structure Checked where
   decls    : Nat
   commands : Nat
   gens     : Nat
+  /-- How many constants the implementation modules declare, and the facts among them
+  (`ImplFacts.facts`), as messages. -/
+  impl     : Nat × List String := (0, [])
 
 class Detach (α : Type) where
   detach : α → α
@@ -559,6 +564,7 @@ instance : Detach Unit := ⟨fun _ => ()⟩
 instance : Detach Nat := ⟨fun n => n.repr.toNat!⟩
 instance {α β : Type} [Detach α] [Detach β] : Detach (α × β) :=
   ⟨fun (a, b) => (Detach.detach a, Detach.detach b)⟩
+instance {α : Type} [Detach α] : Detach (List α) := ⟨fun l => l.map Detach.detach⟩
 
 def resetFindOLeanCache : IO Unit := do
   let sp ← searchPathRef.get
@@ -592,9 +598,11 @@ def leanCheck (a : Approved) (gens : List Output.Gen) (log : System.FilePath)
     | .ok g => pure (p, g, s!"{moduleOf p.path |>.replace "." "/"}Gen.lean")
     | .error e => throw s!"{p.path}: {e}"
   let first := CrossCheck.probes.map fun p => (p.path, p.source)
+  -- What a hole run imports: every implementation module of the approved core.
+  let holes := ("Mitos/Proofs/Holes.lean", holesSolution (a.files.map (·.1)))
   let second := numbered.map (fun (k, g) => (genPath k, g.text)) ++
     outProbes.flatMap fun (p, g, gp) => [(p.path, p.source), (gp, g.text)]
-  for (p, _) in first ++ second do
+  for (p, _) in holes :: first ++ second do
     if a.files.any (·.1 == p) then throw s!"core/{p} exists; the runner writes that path"
   let chalPath := "/".intercalate (a.chalModule.splitOn ".") ++ ".lean"
   let some chalSrc := a.files.lookup chalPath | throw s!"core/{chalPath} not found"
@@ -612,9 +620,12 @@ def leanCheck (a : Approved) (gens : List Output.Gen) (log : System.FilePath)
       unless out.exitCode == 0 do
         let err := ((text.splitOn "\n").find? (·.startsWith "error:")).getD ""
         throw s!"lake build of {what} failed: {err} ({log})"
-    build "the Challenge module and the cross-check's probes" (a.files ++ first)
-      (a.chalModule :: first.map (moduleOf ·.1))
+    build "the Challenge module, the implementation modules and the cross-check's probes"
+      (a.files ++ holes :: first) (a.chalModule :: moduleOf holes.1 :: first.map (moduleOf ·.1))
     initSearchPath (← findSysroot) (searchPath dir reuse)
+    let impl ← withImport (moduleOf holes.1) fun env => do
+      let ds := ImplFacts.decls env a.impls
+      return (ds.length, (ImplFacts.facts ds).map (ImplFacts.text ds))
     let load {α : Type} [Detach α] (m : String)
         (act : Environment → List String → List CrossCheck.Decl → ExceptT String IO α) :
         ExceptT String IO α :=
@@ -666,7 +677,7 @@ def leanCheck (a : Approved) (gens : List Output.Gen) (log : System.FilePath)
         let found := ps.map (·.key)
         unless p.expect.all found.contains do
           throw s!"the output check missed a known misread in {p.path}: expected {p.expect}, found {found}"
-    return { decls, commands, gens := gens.length }
+    return { decls, commands, gens := gens.length, impl }
   finally
     IO.FS.removeDirAll dir
 
@@ -913,6 +924,13 @@ def main (args : List String) : IO UInt32 := do
       s!"{Output.parseProbes.length} probes caught")
     IO.println (s!"generated Challenges (as Lean built them): {c.gens} state what they must, " ++
       s!"{Output.outProbes.length} probes caught ({secs / 10}.{secs % 10}s)")
+    let (implDecls, facts) := c.impl
+    unless facts.isEmpty do
+      (← IO.getStdout).flush
+      for f in facts do IO.eprintln s!"mitos-mutants: {clean f}"
+      return 2
+    IO.println (s!"implementation modules (what a hole run builds): {a.impls.length} modules, " ++
+      s!"{implDecls} constants, no written theorem names them")
     pure { a with checked := gens.map (·.text) }
   | .error e =>
     IO.eprintln s!"mitos-mutants: core/{"/".intercalate (a.chalModule.splitOn ".")}.lean: {clean e}"

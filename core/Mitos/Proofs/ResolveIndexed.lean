@@ -13,6 +13,13 @@ order of the facts, so a requirement reads only its own matches. `resolve_eq_res
 proves the two equal, and `@[csimp]` makes compiled code that imports this module call
 `resolveIndexed`. No statement and no proof about `resolve` changes, and the kernel still reduces
 `resolve` itself.
+
+The module is under `Mitos/Proofs/`, not `Mitos/Impl/`, because its theorems are facts about
+`resolve` and its helpers (#1184). A mutant in `eval/mutants/` edits `Mitos/Impl/`, and its hole
+run builds every `Mitos/Impl/` module but no `Mitos/Proofs/` one. Here, a mutant of `resolveOne`
+would break `resolve_eq_resolveIndexed` and read UNBOUND, not be judged against the Challenge. The
+declarations keep their `Mitos.Impl` names, so the `csimp` entry is still
+`Mitos.Impl.resolve_eq_resolveIndexed`. No module of the comparator's solution imports this one.
 -/
 
 namespace Mitos.Impl

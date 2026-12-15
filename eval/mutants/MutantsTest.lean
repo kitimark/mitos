@@ -5,9 +5,9 @@ public import Mutants
 
 /-!
 The `lake test` driver of `eval/mutants/`, `testDriver` in `eval/mutants/lakefile.toml`. Run it from
-the repository root: `lake --dir eval/mutants test` runs the four suites, `packages` first, while
-the driver holds little memory, and `-- gen`, `-- packages`, `-- aggregate` or `-- refute` runs
-one. It exits 0 only when every suite it ran passed.
+the repository root: `lake --dir eval/mutants test` runs the five suites, `packages` first, while
+the driver holds little memory, and `-- gen`, `-- packages`, `-- aggregate`, `-- refute` or
+`-- impl` runs one. It exits 0 only when every suite it ran passed.
 
 `gen`: `mitos-mutants --generate` writes the same candidates on a second run, a fixed `--seed` and
 `--limit` pick the same subset, three shards partition the candidates, and it refuses a Proofs file
@@ -34,6 +34,11 @@ packages) clones the packages from their URLs, and `lake build` builds core ther
 verdict and summary must be the first's, the run must leave the copy's packages tree byte for byte
 as it was and fetch nothing, and with the scratch package deleted the run must stop with exit 2
 before it judges anything. Each check prints `ok   <name>`; the suite stops at its first failure.
+
+`impl` (I1 to I7, #1184): in a scratch copy of core that reuses core's packages, a module under
+`core/Mitos/Impl/` that proves facts about `resolve`, one of them `private`, makes
+`mitos-mutants --prepare` exit 2, name both theorems and write no workspace. The same module under
+`core/Mitos/Proofs/`, which no hole run builds, prepares the case. The suite judges nothing.
 -/
 
 open System (FilePath)
@@ -534,19 +539,79 @@ def run : IO Unit := do
 
 end RefuteSuite
 
+namespace ImplSuite
+
+open PackagesSuite (Ran check exec has lines copyTree copyFile)
+
+/-- The case the suite prepares. -/
+def case : String := "src_dst_swapped"
+
+/-- An implementation module that states facts about `resolve`, as `Mitos.Impl.ResolveIndexed`
+did from #1171 to #1184: a mutant of `resolve` would break them, and its case would read UNBOUND. -/
+def facts : String :=
+  "module\n\npublic import Mitos.Impl.Resolve\n\n@[expose] public section\n\nnamespace Mitos.Impl\n\n" ++
+    "theorem resolve_nil_edges : (resolve []).edges = [] := rfl\n\n" ++
+    "private theorem resolve_nil_unresolved : (resolve []).unresolved = [] := rfl\n\n" ++
+    "end Mitos.Impl\n"
+
+def factLine (name : String) : String :=
+  s!"mitos-mutants: core/Mitos/Impl/Facts.lean: theorem {name} uses Mitos.Impl.resolve, which a mutant may edit"
+
+def suite (root exe tmp : FilePath) : IO Unit := do
+  let wt := tmp / "wt"
+  copyTree (root / "core") (wt / "core")
+  IO.FS.createDirAll (wt / "core" / ".lake")
+  discard <| exec "ln" #["-s", (root / "core" / ".lake" / "packages").toString,
+    (wt / "core" / ".lake" / "packages").toString] tmp
+  copyFile (root / "lean-toolchain") (wt / "lean-toolchain")
+  copyTree (root / "eval" / "mutants" / "cases" / case) (wt / "eval" / "mutants" / "cases" / case)
+  let impl := wt / "core" / "Mitos" / "Impl" / "Facts.lean"
+  IO.FS.writeFile impl facts
+  let prepare (out : String) : IO Ran := exec exe.toString #["--prepare", (tmp / out).toString, case] wt
+  let a ← prepare "a"
+  check "I1 with a theorem about resolve in core/Mitos/Impl/, --prepare exits 2" (a.code == 2)
+    s!"exit {a.code}: {a.out}{a.err}"
+  check "I2 it names the theorem and the definition it uses"
+    (has a.err (factLine "Mitos.Impl.resolve_nil_edges")) a.err
+  check "I3 it names a private theorem too"
+    (has a.err (factLine "_private.Mitos.Impl.Facts.0.Mitos.Impl.resolve_nil_unresolved")) a.err
+  check "I4 it writes no workspace" (!(← (tmp / "a").pathExists))
+  let proofs := wt / "core" / "Mitos" / "Proofs" / "Facts.lean"
+  IO.FS.rename impl proofs
+  let b ← prepare "b"
+  check "I5 with the module under core/Mitos/Proofs/, --prepare exits 0" (b.code == 0)
+    s!"exit {b.code}: {b.out}{b.err}"
+  check "I6 it reports no written theorem that names the implementation modules"
+    ((lines b.out).any (·.startsWith "implementation modules (what a hole run builds): ")) b.out
+  check "I7 it writes the case's workspace, with the module"
+    (← (tmp / "b" / case / "Mitos" / "Proofs" / "Facts.lean").pathExists)
+  IO.println "impl-test: a theorem about resolve under core/Mitos/Impl/ stops the run; under Proofs/ it does not"
+
+def run : IO Unit := do
+  let root ← IO.FS.realPath "."
+  let some bin := (← IO.appPath).parent | throw <| IO.userError "no folder for the test binary"
+  let exe := bin / "mitos-mutants"
+  unless ← exe.pathExists do throw <| IO.userError s!"no {exe}: build eval/mutants first"
+  let tmp ← IO.FS.createTempDir
+  try suite root exe tmp finally IO.FS.removeDirAll tmp
+
+end ImplSuite
+
 /-- The suites to run, by name, or `none` for arguments the driver does not take. -/
 def select : List String → Option (List String)
-  | [] => some ["packages", "gen", "aggregate", "refute"]
+  | [] => some ["packages", "gen", "aggregate", "refute", "impl"]
   | ["gen"] => some ["gen"]
   | ["packages"] => some ["packages"]
   | ["aggregate"] => some ["aggregate"]
   | ["refute"] => some ["refute"]
+  | ["impl"] => some ["impl"]
   | _ => none
 
 theorem select_takes :
-    select [] = some ["packages", "gen", "aggregate", "refute"] ∧ select ["gen"] = some ["gen"] ∧
-      select ["packages"] = some ["packages"] ∧ select ["aggregate"] = some ["aggregate"] ∧
-      select ["refute"] = some ["refute"] := by
+    select [] = some ["packages", "gen", "aggregate", "refute", "impl"] ∧
+      select ["gen"] = some ["gen"] ∧ select ["packages"] = some ["packages"] ∧
+      select ["aggregate"] = some ["aggregate"] ∧ select ["refute"] = some ["refute"] ∧
+      select ["impl"] = some ["impl"] := by
   decide
 
 theorem select_refuses :
@@ -559,13 +624,14 @@ end MutantsTest
 open MutantsTest in
 public def main (args : List String) : IO UInt32 := do
   let some names := select args
-    | IO.eprintln "usage: lake --dir eval/mutants test [-- gen | -- packages | -- aggregate | -- refute]"
+    | IO.eprintln "usage: lake --dir eval/mutants test [-- gen | -- packages | -- aggregate | -- refute | -- impl]"
       return 2
   let mut failed : List String := []
   for n in names do
     let suite :=
       if n == "gen" then GenSuite.run else if n == "aggregate" then AggregateSuite.run
-      else if n == "refute" then RefuteSuite.run else PackagesSuite.run
+      else if n == "refute" then RefuteSuite.run else if n == "impl" then ImplSuite.run
+      else PackagesSuite.run
     try suite
     catch e =>
       IO.eprintln (toString e)

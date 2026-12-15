@@ -1,7 +1,7 @@
 module
 
 public import Mitos.Proofs.Run
-public import Mitos.Impl.ResolveIndexed
+public import Mitos.Proofs.ResolveIndexed
 public import MitosRun.Admit
 public import MitosRun.GraphFast
 public import Mathlib.Data.List.Dedup
@@ -14,7 +14,7 @@ meta import Lean.Util.CollectAxioms
 `run/MitosRun/Graph.lean`: the readings, the one call of `Run.admit` (by byte position,
 `MitosRun.admitSplit`) and of `Impl.resolve`, the graph with its chains (by lookup,
 `MitosRun.graphFast`), the pinned pairs and the run's outcome. Importing
-`Mitos.Impl.ResolveIndexed` makes the compiled call `Impl.resolveIndexed` (its `@[csimp]` theorem).
+`Mitos.Proofs.ResolveIndexed` makes the compiled call `Impl.resolveIndexed` (its `@[csimp]` theorem).
 -/
 
 namespace MitosRun

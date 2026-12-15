@@ -1,1 +1,1 @@
-Proofs that Mitos.Impl meets Challenge/Resolver.lean, and in Run.lean that the run's admission and evidence hold for Impl.resolve (not locked).
+Proofs that Mitos.Impl meets Challenge/Resolver.lean, and in Run.lean that the run's admission and evidence hold for Impl.resolve (not locked). ResolveIndexed.lean holds `resolveIndexed` and the `@[csimp]` proof that it equals Impl.resolve, which compiled code that imports it runs. It is here, not under Impl/, because a mutant of Impl/Resolve.lean would break that proof (#1184).
