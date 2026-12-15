@@ -191,7 +191,7 @@ is not: Lean reads the name back with U+FFFD, and no file has that name. -/
 def lockModels (workspace : System.FilePath) (check : Bool) : IO UInt32 := do
   try
     let files ← Accept.modelFiles workspace
-    let es ← files.toList.mapM fun (rel, txt) => return (rel, ← sha256 txt)
+    let es := (files.toList.map (·.1)).zip (← sha256Many (files.toList.map (·.2)))
     writeOrCheck (workspace / "models.lock") (Accept.renderLock es) check s!"{es.length} files"
       "it does not match the files under Models/"
   catch e =>

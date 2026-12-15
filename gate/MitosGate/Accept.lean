@@ -414,7 +414,7 @@ def provenance (c : Config) (pluginFile : System.FilePath) : GateM Inputs := do
     errs := errs.push s!"model module file {c.workspace / modelFile} not found"
   let lockFile := c.workspace / "models.lock"
   let lock ← if ← lockFile.pathExists then IO.FS.readFile lockFile else pure ""
-  let actual ← files.toList.mapM fun (path, txt) => return (path, ← sha256 txt)
+  let actual := (files.toList.map (·.1)).zip (← sha256Many (files.toList.map (·.2)))
   errs := errs ++ files.filterMap (corpusLeanError ·.1) ++ (lockCheck lock actual).toArray
   report .provenance errs.isEmpty (String.intercalate "; " errs.toList)
   unless errs.isEmpty do throw (.provenance, .judged)

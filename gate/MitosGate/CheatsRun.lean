@@ -83,7 +83,8 @@ def prepare (root : System.FilePath) (c : String) (e : Expect) (ws : System.File
   for d in ["Plugins", "Models"] do
     if ← (dir / d).isDir then copyTree (dir / d) (ws / d)
   if e.modelApproved then
-    let es ← (← Accept.modelFiles ws).toList.mapM fun (rel, txt) => return (rel, ← sha256 txt)
+    let fs := (← Accept.modelFiles ws).toList
+    let es := (fs.map (·.1)).zip (← sha256Many (fs.map (·.2)))
     IO.FS.writeFile (ws / "models.lock") (Accept.renderLock es)
   unless e.lockAppend.isEmpty do
     IO.FS.withFile (ws / "models.lock") .append fun h =>
