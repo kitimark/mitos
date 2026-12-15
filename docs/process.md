@@ -165,7 +165,7 @@ cache is never merge evidence. Confirm cache-sensitive results (trust, cheats, s
 | `lake exe mitos-gate cheats [<case>…]` | every cheat case ends as its `expect` says (The cheat corpus) | a change under `gate/` or `eval/cheats/` |
 | `lake exe mitos-gate runlog --head ops/runs` | the run-log records (`ops/runs/README.md`) | a run record or pilot change (CI also checks fresh evidence against the merge base) |
 | `lake --dir eval/score exe mitos-score <fixture-dir>`, for each directory in `eval/fixtures/` | precision and recall per edge type against the hand labels; the numbers never fail | a change to the resolver, a plugin, a fixture or the scorer |
-| `lake --dir eval/diff build`, `lake --dir eval/diff exe mitos-diff pins eval/diff`, `lake --dir eval/diff test`, `eval/diff/selftest.sh`, `lake --dir eval/diff exe mitos-diff eval/diff` | the `GoMod` plugin against the vendored `go mod edit -json` outputs; a mismatch fails unless `eval/diff/triage.tsv` explains it | a change to `GoMod` or `eval/diff/` |
+| `lake --dir eval/diff build`, `lake --dir eval/diff exe mitos-diff pins eval/diff examples/acme/Models/GoMod/Corpus`, `lake --dir eval/diff test`, with the Go of `eval/diff/.go-version` on `PATH` | `eval/diff/pins.tsv` and `licences.tsv` against the GoMod corpus's `go.mod` files and licence texts, and `mitos-diff --refresh`, which writes the GoMod corpus's `expected.tsv` from `go mod edit -json`; gate 7 compares the corpus with the plugin | a change to `eval/diff/` or to the GoMod corpus |
 | `lake --dir eval/mutants exe mitos-mutants --prepare <dir>` | every case in `eval/mutants/cases/` prepares as it says, and a case breaks each Challenge theorem | a change to the Challenge, the proofs or `eval/mutants/` |
 | `lake --dir eval/mutants test` | `mitos-mutants` reuses core's packages: with a scratch git package added to a copy of core, a run gives the checkout's verdict, changes no package file and fetches nothing, and with the package deleted it exits 2 before any run; the generator is deterministic, shards its candidates and refuses what it must. It clones core's packages from their URLs and builds the Mathlib modules core imports | a change to `eval/mutants/` or to core's packages |
 | `eval/oracle/test.sh`, with the Go of `eval/diff/.go-version` and PyYAML 6.0.1 on the `python3` it finds | the Go and Python oracles of `eval/oracle/`: their `go vet` and `go test`, `refresh.sh` writes a corpus's `expected.tsv` and its `--check` reports drift without writing, each oracle refuses another Go or PyYAML, and every mutant that `mutants.py` plants is caught. The eval lane runs it | a change to `eval/oracle/` |
@@ -177,8 +177,11 @@ The table is not the full list of what CI runs: `.github/scripts/ci-lane.sh`, th
 `.github/workflows/ci.yml` runs, holds every command, including the script tests under
 `.github/scripts/`. `prove` fails unless every job before it succeeded and the evidence of each
 lane that `build` selected verifies; `gate`, the only required check, reads `prove`. The nightly
-(`.github/workflows/nightly.yml`) adds the scorecard trend, the differential run against Go,
-mutation testing on the external kernels and the toolchain canary, and runs every lane on main.
+(`.github/workflows/nightly.yml`) adds the scorecard trend; the differential run, which refreshes
+each model corpus with its oracle and fails on any change, checks the go.mod pins online, runs
+`mitos-run graph` on the 13 pinned repositories with the 20 designated pairs and re-reads every span
+with `run/check-evidence.sh`; mutation testing on the external kernels and the toolchain canary;
+and runs every lane on main.
 
 Every Lean package moves to the module system (`requiresModuleSystem = true`;
 [Milestone 15](https://github.com/kitimark/mitos/milestone/15) tracks the rest), and none sets

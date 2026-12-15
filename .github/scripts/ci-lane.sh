@@ -162,18 +162,12 @@ runlog() {
 }
 
 diff_runner() {
+  local go_bin
+  go_bin=$RUNNER_TEMP/go-$(tr -d '[:space:]' < eval/diff/.go-version)/go/bin
+  .github/scripts/install-go.sh
   lake --dir eval/diff build
-  lake --dir eval/diff exe mitos-diff pins eval/diff
-  lake --dir eval/diff test
-  eval/diff/selftest.sh
-  local status=0
-  lake --dir eval/diff exe mitos-diff eval/diff > "$RUNNER_TEMP/diff.md" || status=$?
-  { echo '### Differential run (go.mod, vendored outputs)'; cat "$RUNNER_TEMP/diff.md"; } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
-  case $status in
-    0) ;;
-    1) echo "::warning::untriaged mismatch or stale line in eval/diff/triage.tsv; the nightly diff job fails on it" ;;
-    *) cat "$RUNNER_TEMP/diff.md"; echo "::error::mitos-diff could not read eval/diff (exit $status)"; return "$status" ;;
-  esac
+  lake --dir eval/diff exe mitos-diff pins eval/diff examples/acme/Models/GoMod/Corpus
+  PATH="$go_bin:$PATH" lake --dir eval/diff test
 }
 
 oracle_test() {
@@ -275,7 +269,7 @@ core() {
 eval_lane() {
   step "Judged files pass gate 1 before any build" lake exe mitos-gate accept --all --lint-only
   step "Example workspace builds" bash -c 'cd examples/acme && lake build'
-  step "The go.mod differential runner builds, its pins, lake test and selftest pass, and its report is in the summary" diff_runner
+  step "eval/diff builds, its go.mod pins match the GoMod corpus, and its lake test passes, with mitos-diff --refresh on the pinned Go" diff_runner
   step "The Go and Python oracles pass eval/oracle/test.sh with the pinned Go and PyYAML: refresh.sh writes and checks a corpus, and every planted mutant is caught" oracle_test
   step "Every mutant case prepares as its manifest says, and a case claims every Challenge theorem" mutants_prepare
   step "The mutant runner reuses core's packages without changing or fetching them and stops when one is missing, and its generator is deterministic, shards its candidates and refuses what it must (lake test)" mutants_test
