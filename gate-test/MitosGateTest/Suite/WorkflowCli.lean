@@ -1,5 +1,6 @@
 module
 
+public import MitosGateTest.Cases
 public import MitosGateTest.Suite
 meta import MitosGateTest.Suite
 public import MitosGateTest.Workspace
@@ -273,6 +274,10 @@ def replaceFirst (s pat new : String) : String :=
   | (a, some b) => a ++ new ++ b
   | (a, none) => a
 
+def expectDistinct (group : String) (names : List String) : CheckM Unit :=
+  expect s!"{group}: the names of the cases run at once are distinct" (names.eraseDups.length == names.length)
+    s!"{names.filter fun n => (names.filter (· == n)).length > 1}"
+
 def run (ctx : Context) : CheckM Unit := do
   let root := ctx.root
   let fixtures := root / "gate" / "workflow-fixtures"
@@ -294,7 +299,7 @@ def run (ctx : Context) : CheckM Unit := do
         ((parseLeaves s).size > 0 && (treeFailure (parseLeaves s)).isNone) s
 
     -- the fixtures
-    for c in cases do
+    let fixtureCases ← cases.toList.mapM fun c => do
       let name ← IO.ofExcept (c.getObjValAs? String "name")
       let want : Want ←
         match c.getObjVal? "leaves" with
@@ -304,9 +309,13 @@ def run (ctx : Context) : CheckM Unit := do
           | _, .ok s => pure (.refusalContains s)
           | _, _ => throw <| IO.userError s!"case {name} has no leaves or refusal"
       match c.getObjValAs? String "file", c.getObjValAs? String "source" with
-      | .ok file, _ => caseOn root s!"cases.json: {name}" (fixtures / file) want
-      | _, .ok source => caseOf root tmp s!"cases.json: {name}" source want (file := name ++ ".yml")
+      | .ok file, _ => pure (caseOn root s!"cases.json: {name}" (fixtures / file) want)
+      | _, .ok source =>
+        pure (caseOf root tmp s!"cases.json: {name}" source want (file := name ++ ".yml"))
       | _, _ => throw <| IO.userError s!"case {name} has no file or source"
+    let fixtureNames ← cases.toList.mapM fun c => IO.ofExcept (c.getObjValAs? String "name")
+    expectDistinct "cases.json" fixtureNames
+    runCases ctx ctx.jobs fixtureCases
 
     -- a copy of ci.yml with one change
     for (code, char) in [("U+000D", "\r"), ("U+0009", "\t"), ("U+0085", "\x85"),
@@ -392,7 +401,8 @@ def run (ctx : Context) : CheckM Unit := do
           fun (label, pre, post) => (s!"raw-punctuation-data {m} in a {label}", pre ++ rep m 2048 ++ post, budget))
         ++ [(s!"quoted-punctuation-at-budget {m}", "a: \"" ++ rep m 2047 ++ "\"\n",
           textLeaf [jk "a"] (rep m 2047))])
-    for (name, source, want) in structCases do
+    expectDistinct "structure" (structCases.map (·.1))
+    runCases ctx ctx.jobs <| structCases.map fun (name, source, want) =>
       caseOf root tmp s!"structure: {name}" source want (file := name ++ ".yml")
 
     -- the line-prefix work budget
@@ -455,7 +465,8 @@ def run (ctx : Context) : CheckM Unit := do
           .refusal ": refused: expression count differs (text 0, leaves 1)"),
         ("work-within-preserved-expression", "a: ${{ x }}\n" ++ rep "\n" 1024,
           textLeaf [jk "a"] "${{ x }}") ]
-    for (name, source, want) in workCases do
+    expectDistinct "line work" (workCases.map (·.1))
+    runCases ctx ctx.jobs <| workCases.map fun (name, source, want) =>
       caseOf root tmp s!"line work: {name}" source want (file := name ++ ".yml")
 
     -- the live workflows and the setup action

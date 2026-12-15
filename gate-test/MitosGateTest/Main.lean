@@ -2,6 +2,7 @@ module
 
 public import MitosGate
 public import MitosGate.Parallel
+public import MitosGateTest.Cases
 public import MitosGateTest.Discover
 public import MitosGateTest.Driver
 public import MitosGateTest.Fixtures

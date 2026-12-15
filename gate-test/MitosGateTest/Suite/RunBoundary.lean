@@ -1,6 +1,7 @@
 module
 
 public import Lean.Data.Json
+public import MitosGateTest.Cases
 public import MitosGateTest.Suite
 meta import MitosGateTest.Suite
 public import MitosGateTest.Workspace
@@ -57,11 +58,12 @@ structure Fx where
   /-- `PATH` as the suite found it. -/
   path : String
   toolchain : String
+  treeSuffix : String := ""
 
 namespace Fx
 
 def base (fx : Fx) : FilePath := fx.work / "base"
-def tree (fx : Fx) : FilePath := fx.work / "tree"
+def tree (fx : Fx) : FilePath := fx.work / s!"tree{fx.treeSuffix}"
 def script (fx : Fx) : FilePath := fx.root / ".github" / "scripts" / "run-boundary.sh"
 def lakefile (fx : Fx) : FilePath := fx.tree / "run" / "lakefile.toml"
 def manifest (fx : Fx) : FilePath := fx.tree / "run" / "lake-manifest.json"
@@ -965,18 +967,12 @@ def run (ctx : Context) : CheckM Unit := do
     let dep := Json.mkObj [("type", "git"), ("name", "dep"), ("url", depDir.toString), ("rev", rev),
       ("subDir", Json.null), ("scope", ""), ("manifestFile", "lake-manifest.json"),
       ("inputRev", "main"), ("configFile", "lakefile.toml")]
-    scriptCases fx dep
-    scriptCases2 fx
-    scriptCases3 fx dep
-    scriptCases4 fx
-    scriptCases5 fx
-    scriptCases6 fx
-    newCases fx
-    newCases2 fx
-    newCases3 fx
-    newCases4 fx
-    newCases5 fx dep
-    newCases6 fx
+    let ownTree (n : Nat) : Fx := { fx with treeSuffix := s!"-{n}" }
+    runCases ctx ctx.jobs
+      [scriptCases (ownTree 1) dep, scriptCases2 (ownTree 2), scriptCases3 (ownTree 3) dep,
+        scriptCases4 (ownTree 4), scriptCases5 (ownTree 5), scriptCases6 (ownTree 6),
+        newCases (ownTree 7), newCases2 (ownTree 8), newCases3 (ownTree 9), newCases4 (ownTree 10),
+        newCases5 (ownTree 11) dep, newCases6 (ownTree 12)]
 
 @[mitos_suite] def suite : Suite := { module := this_module%, run }
 
