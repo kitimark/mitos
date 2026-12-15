@@ -579,6 +579,55 @@ other plugins stays an instruction.
    it builds there stays its own until the next `as_author`. Its transcript stays its own, so the
    run record's tokens come from it as for any other session (`.claude/scripts/usage-sum.sh`).
 
+**The GhaUses and GoEnv authors (P3-014's design, #674, and P3-015's, #675).** Each row runs the
+author brief with `<P>` and `<M>` as below, and the normal user above. Facts were read at `main`
+b07a1fb, with issue states over REST on 15 Dec: every row both wait for is closed (#665, #667,
+#668, #671, #672, #678, #679, #1010, #1011, #1016, #1017 and #147). Neither design says how to
+write the plugin or its proofs, because that work is what the pilot measures.
+
+1. **Shared setup.** Items 2 to 4 above apply once per host. When two authors run on one host at
+   once, each clones into its own `W=/home/mitos-author/mitos-<row>` (such as
+   `mitos-P3-014`) and fetches Lake's packages there, and only one of them runs an `as_author`
+   build at a time (`CLAUDE.md`, Working rules). Each attempt's record is
+   `ops/runs/<UTC date>/<row>-builder-<attempt>.json`, with one attempt sequence per row.
+2. **P3-014, GhaUses.** `<P>` is `GhaUses` and `<M>` is `Models.GhaUses.model`, read over
+   `.github/workflows/*.yml` and `*.yaml`. The model states `Holds` as `Reads`, an inductive
+   relation over its own line reader `step`, and it exports `facts` with `reads_iff`
+   (`Reads st ls f ↔ f ∈ factsFrom st ls`) and `facts_anchored`. So a plugin may take its facts
+   from the model, which the import table allows (a plugin imports `Mitos.Core` and `Models`).
+   That is the case the plan's scope decision "Three declarative pilots" says measures nothing.
+   This row runs on the model as merged, with no rule against using its definitions, since no
+   gate would check one. The run record's `note` and the PR say whether `run` uses the model's
+   `facts`, `factsFrom` or `step`, and P3-017 reports GhaUses as the case of a model that
+   computes its facts. If the owner wants a declarative GhaUses first, that is a model PR on the
+   models lane before attempt 1, and it moves every record.
+   Gate 7 judges the 28 cases of `Models/GhaUses/Corpus/` (13 real workflow files, 15 hand-made),
+   101 expected keys and 5 `missing` triage lines of #985 (anchor, block scalar, folded value and
+   flow collection). Every triage line must be used, so a plugin that reads one of those forms
+   fails gate 7 as well as soundness. #985's two gaps outside the corpus (a double-quoted escape or
+   `''`, and a plain scalar over more lines, where the model's fact is wrong) are not in any case,
+   so gate 7 does not see them. #985 already tracks them, and the author opens no issue for them.
+   The PR reports corpus agreement (cases equal to `expected.tsv` with no triage line, and the 5
+   triaged keys), input coverage (the `uses:` forms the plugin reads and the #985 forms it does
+   not), and graph coverage on its own line: no model provides `gha-uses`, so `mitos-run graph`
+   prints its facts on the pinned repositories and no edge from them.
+3. **P3-015, GoEnv.** `<P>` is `GoEnv` and `<M>` is `Models.GoEnv.model`, read over `*.go`.
+   The model states `Holds` as an `EnvCall` at a position of `Models.GoLex.tokens`, with no list of
+   facts, so the author finds the positions itself. `GoLex` proves where each token sits
+   (`mem_tokens_anchor`, `plain?_anchor`) but has no lemma that token starts increase, which
+   `InFileOrder` needs in some form. A lemma the plugin needs about the lexer goes in the plugin's
+   own file. Moving it into `GoLex` is a model PR, not this row's, and a plugin cannot import
+   another plugin, so P3-013's own lemmas are not shared. P3-017 lists that duplication as a
+   requirement for the rule DSL. Gate 7 judges the 23 cases of `Models/GoEnv/Corpus/` (6 real
+   Go files, 17 hand-made), 38 expected keys and 6 triage lines of #997: 4 `missing` (an escape,
+   a parenthesised argument or callee) and 2 `extra` (a shadowed `os`). A plugin equal to the
+   model passes with them. The PR reports facts per case, the #997 differences as the triage
+   lines they use, and the author's effort (iterations, wall time, tokens, the failing gate of
+   each `accept`), each apart from resolved relationships: no model provides `env`, so the graph
+   gains facts and no edge.
+4. **Neither row blocks #1122** (closed) or the other authors. Each feeds #677 through its run
+   records, and its outcome (`merged`, `stuck` or `counterexample`) counts toward exit criterion 4.
+
 ## Deferred
 
 - **The resolver at scale:** a sorted or hashed resolver with an equivalence proof to
