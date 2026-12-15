@@ -11,6 +11,7 @@ open Mutants Lean
 def usage : String := "usage: mitos-mutants [--paranoid] [--keep] [--jobs N] [--shard I/N] [<case>...]
        mitos-mutants --prepare <dir> [<case>...]
        mitos-mutants --generate <file> [--seed N] [--shard I/N] [--limit K] [--out <dir>]
+       mitos-mutants --aggregate <record>...
        mitos-mutants --cases-dir <dir> [...]
   Run from the repository root. Lints each case's Lean text, then judges every case in
   eval/mutants/cases/, or the named ones, with the sandboxed lake comparator. --paranoid also runs
@@ -24,7 +25,14 @@ def usage : String := "usage: mitos-mutants [--paranoid] [--keep] [--jobs N] [--
   still run.
   --shard I/N judges the cases at the positions I mod N of the sorted case list: the N shards
   together judge every case once. A shard has no say on whether every Challenge theorem is broken,
-  so it skips that check. It cannot be combined with named cases, and it refuses an empty share.
+  so it skips that check, and it writes what it judged to the shard record .lake/mutants/shard.tsv.
+  It cannot be combined with named cases, and it refuses an empty share. Every judging run first
+  deletes the shard record that an earlier run left.
+  --aggregate <record>... reads the shard records of the N shards of one run, in any order. When
+  they are one record per shard, each judged its share of the same case list with the same
+  Challenge theorems and flags, it prints the case lines, in case-list order, and the report of the
+  unsharded run, the check that every Challenge theorem is broken included, and exits as that run
+  does, 0 or 1. Its time is the slowest shard's. Exit 2 when the records are not such a set.
   --generate writes candidate cases for one implementation file, Mitos/Impl/*.lean, to <dir>
   (default .lake/mutants-gen/), never to eval/mutants/cases/. Each is a folder with a mutant file
   that expects survives=unjudged, so nothing it writes is a verdict. The same file and flags give
@@ -733,6 +741,98 @@ def rejectionEvidence (logDir : System.FilePath) (r : Result) : IO (List String)
         break
   return out
 
+def controlLine (control : Run) : String :=
+  let text := match control with
+    | .accepted => "ACCEPTED" | .rejected => "REJECTED  <-- FAIL" | .failed => "NO JUDGMENT  <-- FAIL"
+  s!"control (unmutated core, approved Challenge and proofs): {text}"
+
+/-- The width of the case column. -/
+def caseWidth (cases : List String) : Nat := (cases.map (·.length)).foldl max 4 + 2
+
+def headerLine (w : Nat) : String := s!"\n{pad "CASE" w}{pad "RESULT" 23}{pad "TIME" 8}EXPECT"
+
+/-- The lines one case prints: the workspaces it kept, its result line, and under it the evidence
+from its logs. `w` is the width of the case column. -/
+def caseLines (w : Nat) (c : Aggregate.CaseRecord) : List String :=
+  let r := c.result
+  let secs := (c.ms + 50) / 100
+  let mark := if r.ok then "" else "  <-- FAIL"
+  let why := match r.judged with | .invalid msg => s!" ({clean msg})" | _ => ""
+  c.kept ++
+    [s!"{pad (clean r.name) w}{pad (outcomeText r.outcome) 23}{pad s!"{secs / 10}.{secs % 10}s" 8}{expectText r.judged}{why}{mark}"] ++
+    c.evidence.map fun l => s!"{pad "" w}{l}"
+
+/-- The report after the case lines, which ends in the summary line, and whether the run passes.
+`secs` is the run's time. -/
+def reportLines (scope : Scope) (control : Run) (cases : List String) (rs : List Result)
+    (theorems : List String) (secs : Nat) : List String × Bool :=
+  let table := theorems.map fun t =>
+    let bs := breakers rs t
+    s!"{pad t 32}{if bs.isEmpty then "none" else s!"{bs.length}: " ++ ", ".intercalate bs}"
+  let survivors (known : Bool) := rs.filterMap fun r =>
+    match r.judged with
+    | .ran e c x =>
+      let gap := (e matches .survives _) && c.isNone
+      if outcome x == .survived && gap == known then some (r.name, e) else none
+    | .invalid _ => none
+  let gaps := survivors true
+  let gapLines := gaps.filterMap fun (n, e) =>
+    match e with
+    | .survives g => some s!"{clean n}: {clean g}"
+    | .breaks _ => none
+  let unexpected := survivors false
+  let unbrokenNow := scope.gaps (unbroken theorems rs)
+  let refuted := (rs.filter (·.outcome == .refuted)).length
+  let cheats := (rs.filter fun r => r.ok && r.judged matches .ran _ (some _) _).length
+  let pass := runPasses scope control cases rs theorems
+  let titled (title : String) (ls : List String) : List String := if ls.isEmpty then [] else title :: ls
+  ("\nCHALLENGE THEOREM               BROKEN BY (refuted)" :: table ++
+    titled "\nKNOWN GAPS (the approved Challenge still accepts the mutant)" gapLines ++
+    titled ("\nUNEXPECTED SURVIVORS (the approved Challenge still accepts the mutant: a theorem is " ++
+      "too weak, or the mutant changes nothing the theorems state)") (unexpected.map (clean ·.1)) ++
+    titled "\nUNBROKEN THEOREMS (no case refutes them: add a mutant case that breaks each)"
+      (unbrokenNow.map clean) ++
+    [if pass then
+      s!"\nmutants: all {rs.length} cases as expected, {refuted} refuted, {gaps.length} known gap(s), {cheats} cheat case(s) rejected ({secs}s)"
+    else s!"\nmutants: FAILURES (logs in .lake/mutants/) ({secs}s)"], pass)
+
+/-- The exit of a run is its verdict, `runPasses`, whatever it prints. -/
+theorem reportLines_pass (scope : Scope) (control : Run) (cases : List String) (rs : List Result)
+    (theorems : List String) (secs : Nat) :
+    (reportLines scope control cases rs theorems secs).2 = runPasses scope control cases rs theorems :=
+  rfl
+
+/-- `mitos-mutants --aggregate <record>...`: the report of the run whose shards wrote the records
+(`Mutants.Aggregate.aggregate`, and its theorems `aggregate_honest` and `aggregate_sound`). -/
+def runAggregate (files : List String) : IO UInt32 := do
+  if files.isEmpty || files.any (·.startsWith "-") then
+    IO.eprintln "mitos-mutants: --aggregate takes the shard records, and nothing else"
+    IO.eprintln usage
+    return 2
+  let mut recs : Array Aggregate.ShardRecord := #[]
+  for f in files do
+    let text ← try IO.FS.readFile f catch e =>
+      IO.eprintln s!"mitos-mutants: {clean f}: {clean (toString e)}"
+      return 2
+    let some r := Aggregate.decode text
+      | IO.eprintln s!"mitos-mutants: {clean f} is not a shard record"; return 2
+    recs := recs.push r
+  match Aggregate.aggregate recs.toList with
+  | .error e =>
+    IO.eprintln s!"mitos-mutants: the shard records do not make one run: {clean e}"
+    return 2
+  | .ok a =>
+    IO.println s!"aggregate: {recs.size} shards, {a.cases.length} case(s){if a.paranoid then ", --paranoid" else ""}"
+    IO.println (controlLine a.control)
+    let w := caseWidth a.cases
+    IO.println (headerLine w)
+    for c in a.results do
+      for l in caseLines w c do IO.println l
+    let secs := recs.foldl (fun m r => max m r.secs) 0
+    for l in (reportLines .corpus a.control a.cases (a.results.map (·.result)) a.theorems secs).1 do
+      IO.println l
+    return if a.pass then 0 else 1
+
 def readApproved (root : System.FilePath) (skip : List String := []) : ExceptT String IO Approved := do
   let core := root / "core"
   let toolchain ← IO.FS.readFile (root / "lean-toolchain")
@@ -757,6 +857,7 @@ def readApproved (root : System.FilePath) (skip : List String := []) : ExceptT S
            impls := implModules (files.map (·.1)) }
 
 def main (args : List String) : IO UInt32 := do
+  if let "--aggregate" :: files := args then return ← runAggregate files
   let cfg ← match parseArgs args {} with
     | .ok c => pure c
     | .error e => IO.eprintln e; IO.eprintln usage; return 2
@@ -766,6 +867,8 @@ def main (args : List String) : IO UInt32 := do
     return 2
   if let some f := cfg.generate then
     return ← Gen.run cfg.casesDir cfg.out f { seed := cfg.seed, shard := cfg.shard, limit := cfg.limit }
+  let recordFile := root / ".lake" / "mutants" / "shard.tsv"
+  if cfg.prepare.isNone && (← recordFile.pathExists) then IO.FS.removeFile recordFile
   let prepared ← try (prepareReuse (root / "core")).run catch e => pure (.error (toString e))
   let reuse ← match prepared with
     | .ok r => pure r
@@ -827,11 +930,9 @@ def main (args : List String) : IO UInt32 := do
   let controlKept ← IO.mkRef []
   let control ← judge cfg a.toolchain a.files none (logDir / "control.log") reuse controlKept
   for l in ← controlKept.get do IO.println l
-  let controlText := match control with
-    | .accepted => "ACCEPTED" | .rejected => "REJECTED  <-- FAIL" | .failed => "NO JUDGMENT  <-- FAIL"
-  IO.println s!"control (unmutated core, approved Challenge and proofs): {controlText}"
-  let w := (cases.map (·.length)).foldl max 4 + 2
-  IO.println s!"\n{pad "CASE" w}{pad "RESULT" 23}{pad "TIME" 8}EXPECT"
+  IO.println (controlLine control)
+  let w := caseWidth cases
+  IO.println (headerLine w)
   let preps ← cases.mapM fun name => do
     removeLogs logDir name
     pure (name, ← (prepare env a casesDir name).run)
@@ -839,54 +940,28 @@ def main (args : List String) : IO UInt32 := do
     match r with
     | .ok c => c
     | .error e => { judged := .invalid s!"uncaught exception: {e}", ms := 0, kept := [] }
-  let line (name : String) (c : CaseRun) : IO Unit := do
-    let r : Result := { name, judged := c.judged }
-    for l in c.kept do IO.println l
-    let secs := (c.ms + 50) / 100
-    let mark := if r.ok then "" else "  <-- FAIL"
-    let why := match c.judged with | .invalid w => s!" ({clean w})" | _ => ""
-    IO.println s!"{pad (clean name) w}{pad (outcomeText r.outcome) 23}{pad s!"{secs / 10}.{secs % 10}s" 8}{expectText c.judged}{why}{mark}"
-    for l in ← rejectionEvidence logDir r do
-      IO.println s!"{pad "" w}{l}"
+  let recorded ← IO.mkRef (#[] : Array Aggregate.CaseRecord)
   let ran ← MitosGate.Parallel.runJobs cfg.jobs preps
     (fun (np : String × Except String Prepared) => judgeCase cfg a logDir reuse np.1 np.2)
     (hooks := { onReady := fun i r => do
-      if let some (name, _) := preps[i]? then line name (ranOf r) })
+      if let some (name, _) := preps[i]? then
+        let c := ranOf r
+        let result : Result := { name, judged := c.judged }
+        let cr : Aggregate.CaseRecord :=
+          { result, ms := c.ms, kept := c.kept, evidence := ← rejectionEvidence logDir result }
+        for l in caseLines w cr do IO.println l
+        recorded.modify (·.push cr) })
   let results : Array Result := (preps.zip ran.toList).toArray.map fun ((name, _), r) =>
     { name, judged := (ranOf r).judged }
   let rs := results.toList
-  IO.println "\nCHALLENGE THEOREM               BROKEN BY (refuted)"
-  for t in a.theorems do
-    let bs := breakers rs t
-    IO.println s!"{pad t 32}{if bs.isEmpty then "none" else s!"{bs.length}: " ++ ", ".intercalate bs}"
-  let survivors (known : Bool) := rs.filterMap fun r =>
-    match r.judged with
-    | .ran e c x =>
-      let gap := (e matches .survives _) && c.isNone
-      if outcome x == .survived && gap == known then some (r.name, e) else none
-    | .invalid _ => none
-  let gaps := survivors true
-  unless gaps.isEmpty do
-    IO.println "\nKNOWN GAPS (the approved Challenge still accepts the mutant)"
-    for (n, e) in gaps do
-      if let .survives g := e then IO.println s!"{clean n}: {clean g}"
-  let unexpected := survivors false
-  unless unexpected.isEmpty do
-    IO.println "\nUNEXPECTED SURVIVORS (the approved Challenge still accepts the mutant: a theorem is too weak, or the mutant changes nothing the theorems state)"
-    for (n, _) in unexpected do IO.println (clean n)
-  let unbrokenNow := scope.gaps (unbroken a.theorems rs)
-  unless unbrokenNow.isEmpty do
-    IO.println "\nUNBROKEN THEOREMS (no case refutes them: add a mutant case that breaks each)"
-    for t in unbrokenNow do IO.println (clean t)
   let total := ((← IO.monoMsNow) - start) / 1000
-  let refuted := (rs.filter (·.outcome == .refuted)).length
-  let cheats := (rs.filter fun r => r.ok && r.judged matches .ran _ (some _) _).length
-  if runPasses scope control cases rs a.theorems then
-    IO.println s!"\nmutants: all {rs.length} cases as expected, {refuted} refuted, {gaps.length} known gap(s), {cheats} cheat case(s) rejected ({total}s)"
-    return 0
-  else
-    IO.println s!"\nmutants: FAILURES (logs in .lake/mutants/) ({total}s)"
-    return 1
+  let (report, pass) := reportLines scope control cases rs a.theorems total
+  for l in report do IO.println l
+  if let some shard := cfg.shard then
+    IO.FS.writeFile recordFile <| Aggregate.encode
+      { shard, paranoid := cfg.paranoid, secs := total, control, theorems := a.theorems,
+        cases := allCases, results := (← recorded.get).toList }
+  return if pass then 0 else 1
 
 open Lean Elab Command in
 run_cmd do
