@@ -13,6 +13,11 @@ order of the facts, so a requirement reads only its own matches. `resolve_eq_res
 proves the two equal, and `@[csimp]` makes compiled code that imports this module call
 `resolveIndexed`. No statement and no proof about `resolve` changes, and the kernel still reduces
 `resolve` itself.
+
+It lives in `run/`, its one user, and not in `core/Mitos/Impl/` (#1184). The mutant workspace builds
+every module of `core/Mitos/Impl/`, and its holes check imports them all, so a mutant of
+`Impl/Resolve.lean` broke the proofs here and read UNBOUND instead of being judged against the
+Challenge. The declarations keep their `Mitos.Impl` names.
 -/
 
 namespace Mitos.Impl
