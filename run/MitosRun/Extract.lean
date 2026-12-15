@@ -20,6 +20,7 @@ namespace MitosRun
 
 open Lean (Json)
 open Mitos
+open MitosTable
 
 /-! ## Paths in chunks -/
 

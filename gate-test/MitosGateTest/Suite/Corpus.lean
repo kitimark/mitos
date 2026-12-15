@@ -44,7 +44,7 @@ def good : List (String × String) :=
 def why (r : Except String α) : String := match r with | .error e => e | .ok _ => ""
 
 def tables : CheckM Unit := do
-  let t := fun (n : Nat) (s : String) => table expectedHeader n s
+  let t := fun (n : Nat) (s : String) => MitosTable.table expectedHeader n s
   expectEq "table: a header-only file has no row" (t 4 (expectedHeader ++ "\n")).toOption (some [])
   expectEq "table: one row" (t 4 (expectedText ["a\trequires\ttoy\tk"])).toOption
     (some [["a", "requires", "toy", "k"]])

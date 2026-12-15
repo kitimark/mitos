@@ -15,6 +15,8 @@ tree reader checks that its entries render back to git's output.
 
 namespace MitosRun
 
+open MitosTable
+
 /-- The modes `git ls-tree -r` prints: a file, an executable file, a symbolic link, a submodule. -/
 inductive Mode where
   | file

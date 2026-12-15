@@ -17,6 +17,11 @@ The gate reads `run/lakefile.toml` with it (`MitosGate.RunBoundary`). Only this 
 root: `Lake.Load` and the rest, which can elaborate a `lakefile.lean`, stay out of `gate/`. -/
 def lakeToml : String := "Lake.Toml"
 
+/-- The table reader the gate and the runner share (`core/MitosTable.lean`, its own library in
+core's package). `run/` requires only `mitos-core`, and the gate imports no `Mitos.*` module, so it
+lives in core's package under a root that is not `Mitos`. -/
+def tableRoot : String := "MitosTable"
+
 /-- The library of `lake test` (`gate-test/`), which `mitos-gate` never links. -/
 def testRoot : String := "MitosGateTest"
 
@@ -25,6 +30,7 @@ inductive Layer where
   | impl
   | proofs
   | challenge
+  | table
   | base
   | seam
   | vendor
@@ -40,10 +46,11 @@ def Layer.own : Layer → List String
   | .impl => ["Mitos.Core", "Mitos.Impl"]
   | .proofs => ["Mitos.Core", "Mitos.Impl", "Mitos.Proofs"]
   | .challenge => ["Mitos.Core"]
+  | .table => []
   | .base => ["Lean.Data.Json", "MitosGate.Base"]
   | .seam => ["Lean", "MitosGate", vendorName]
   | .vendor => ["Lean", vendorName]
-  | .gate => ["Lean", "MitosGate", lakeToml]
+  | .gate => ["Lean", "MitosGate", lakeToml, tableRoot]
   | .gateTest => ["Lean", "MitosGate", testRoot]
   | .plugin => ["Mitos.Core", "Models"]
   | .examples => ["Mitos.Core"]
@@ -52,7 +59,7 @@ def Layer.own : Layer → List String
 def Layer.allowed (l : Layer) : List String := libraryRoots ++ l.own
 
 def Layer.all : List Layer :=
-  [.spec, .impl, .proofs, .challenge, .base, .seam, .vendor, .gate, .gateTest, .plugin,
+  [.spec, .impl, .proofs, .challenge, .table, .base, .seam, .vendor, .gate, .gateTest, .plugin,
     .examples, .outside]
 
 theorem Layer.mem_all (l : Layer) : l ∈ Layer.all := by
@@ -84,6 +91,16 @@ theorem gateTest_never_imports_vendor :
     ∀ r ∈ Layer.gateTest.allowed, rootHead r ≠ vendorName.toList := by
   decide
 
+/-- The shared table reader imports only the libraries: no core module, no gate module. -/
+theorem table_imports_only_libraries : Layer.table.allowed = libraryRoots := by
+  simp [Layer.allowed, Layer.own]
+
+/-- Only the gate's own layer may import the shared table reader; core's layers never do, so the
+spec does not depend on it. -/
+theorem table_only_in_gate (l : Layer) (hl : l ≠ .gate) :
+    ∀ r ∈ l.allowed, rootHead r ≠ tableRoot.toList := by
+  cases l <;> first | exact absurd rfl hl | decide
+
 theorem dependencies_everywhere (l : Layer) :
     ∀ r ∈ ["Aesop", "Qq", "Plausible", "ProofWidgets", "ImportGraph", "LeanSearchClient", "Cli"],
       r ∈ l.allowed :=
@@ -102,6 +119,7 @@ def rows : List Row := [
   ⟨"core/Mitos/Core", .tree, .spec⟩,
   ⟨"core/Mitos/Proofs", .tree, .proofs⟩,
   ⟨"core/Challenge", .tree, .challenge⟩,
+  ⟨"core/MitosTable", .tree, .table⟩,
   ⟨"core", .tree, .impl⟩,
   ⟨"gate/MitosGate/Base", .tree, .base⟩,
   ⟨"gate/vendor/l4yaml", .tree, .vendor⟩,
@@ -129,6 +147,7 @@ def Layer.place : Layer → String
   | .impl => "core/Mitos/Impl and other core/"
   | .proofs => "core/Mitos/Proofs"
   | .challenge => "core/Challenge"
+  | .table => "core/MitosTable.lean and core/MitosTable/ (the shared table reader)"
   | .base => "gate/MitosGate/Base.lean and gate/MitosGate/Base/"
   | .seam => seamFile.toString
   | .vendor => "gate/vendor/l4yaml"
@@ -158,7 +177,10 @@ def sayRoots : List String → String
 #guard allowedFor "core/Mitos/Core.lean" == Layer.spec.allowed
 #guard allowedFor "core/Challenge/Resolver.lean" == Layer.challenge.allowed
 #guard allowedFor "gate/MitosGate/RunLog.lean" ==
-  libraryRoots ++ ["Lean", "MitosGate", "Lake.Toml"]
+  libraryRoots ++ ["Lean", "MitosGate", "Lake.Toml", "MitosTable"]
+#guard allowedFor "core/MitosTable.lean" == libraryRoots
+#guard allowedFor "core/MitosTable/X.lean" == libraryRoots
+#guard allowedFor "core/MitosTableX.lean" == Layer.impl.allowed
 #guard allowedFor "gate/MitosGate/Base/Text.lean" == Layer.base.allowed
 #guard allowedFor "gate/MitosGate/Base.lean" == Layer.base.allowed
 #guard allowedFor "gate/vendor/l4yaml/Parser.lean" == Layer.vendor.allowed

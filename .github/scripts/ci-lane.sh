@@ -250,6 +250,7 @@ rules() {
   step "Every check is in a lane, in order, and no lane hides a failure" .github/scripts/ci-lane.test.sh
   step "No tracked file lies under a .lake directory" .github/scripts/no-tracked-lake.sh
   step "A force-added file under .lake fails that check" .github/scripts/no-tracked-lake.test.sh
+  step "shellcheck over the shell scripts under run/" .github/scripts/run-shellcheck.sh
 }
 
 build() {

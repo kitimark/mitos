@@ -297,8 +297,9 @@ accept time against exit criterion 7 (#953).
    (`Mathlib/Data/Set/Operations.lean:308`), and `List.inj_on_of_nodup_map` and
    `List.Nodup.map_on` (`Mathlib/Data/List/Nodup.lean:199`, `:195`).
 3. From rule 2, outside Lean proofs: P3-002 moves `Score.GoMod.reads` and `readsToy` into the models
-   before any new `reads` exists. P3-007 moves `Score.ingest` (`eval/score/Score.lean:73`, an
-   unproved check that throws) onto `Run.admit` before `run/` adds code. P3-016 deletes the
+   before any new `reads` exists. P3-007 moves `Score.ingest` (once an unproved
+   check that throws) onto `Run.admit` behind its anchoring check `Score.anchoredAt`
+   (`ingest_eq_ok_iff`) before `run/` adds code. P3-016 deletes the
    hand-written key compare in `eval/diff/` once gate 7 compares keys.
 4. From rule 1 and rulings B to F, in the gate and in plugins: the gate links Mathlib through #658
    (ML-C6, merged in #909). The refactors of existing gate proofs to the libraries are #912

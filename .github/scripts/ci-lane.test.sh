@@ -21,6 +21,7 @@ rules|python3 -I .github/scripts/ci-select-mutants.test.py
 rules|.github/scripts/ci-lane.test.sh
 rules|.github/scripts/no-tracked-lake.sh
 rules|.github/scripts/no-tracked-lake.test.sh
+rules|.github/scripts/run-shellcheck.sh
 build|project build
 build|lake build "${targets[@]}"
 build|standalone_gate
