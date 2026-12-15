@@ -41,7 +41,7 @@ check fails. -/
 def runSuite (ctx : Context) (s : Suite) : IO Ran := do
   let startMs ← IO.monoMsNow
   let act : CheckM Unit := do
-    try s.run ctx
+    try ctx.withSlot (s.run ctx)
     catch e => expect "the suite runs to its end" false s!"uncaught exception: {e}"
   let ((), rs) ← act.run #[]
   let endMs ← IO.monoMsNow
@@ -268,7 +268,8 @@ def run (cfg : Config) (args : List String) : IO UInt32 := do
       return 1
     let ctx : Context :=
       { root := cfg.root, discovered := cfg.suites.map (·.module), program := cfg.program,
-        imports := ← Std.Mutex.new () }
+        imports := ← Std.Mutex.new (), jobs := o.jobs.getD 1,
+        slots := some (← Std.Semaphore.new (max 1 (o.jobs.getD 1))) }
     try execute ctx cfg.runId o selected
     catch e =>
       IO.eprintln (ciLine s!"mitos-test: {e}")

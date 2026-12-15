@@ -1,6 +1,7 @@
 module
 
 public import MitosGateTest.Driver
+public import MitosGateTest.Cases
 public import MitosGateTest.Suite
 meta import MitosGateTest.Suite
 public import MitosGateTest.Workspace
@@ -106,7 +107,46 @@ def verify (ctx : Context) (repo dir : FilePath) : IO IO.Process.Output :=
     "--job", "lane=success", "--shards", "1", dir.toString] (some repo)
     #[("GITHUB_RUN_ID", some runId)]
 
+def casesCase : CheckM Unit := do
+  let mk (n : Nat) : CheckM Unit := do
+    IO.sleep (UInt32.ofNat ((4 - n) * 150))
+    expect s!"case {n}" true
+  let t0 ← IO.monoMsNow
+  let ((), rs) ← (runCases { root := ".", discovered := [], jobs := 4 } 4 ((List.range 4).map mk)).run #[]
+  let ms := (← IO.monoMsNow) - t0
+  expectEq "runCases records the cases in their order, though the last ends first"
+    (rs.toList.map (·.name)) ["case 0", "case 1", "case 2", "case 3"]
+  expect "runCases runs the cases at once: 600 ms of sleep each, 1500 ms in all, ends under 1200 ms"
+    (ms < 1200) s!"{ms} ms"
+  let ref ← IO.mkRef #[]
+  let stops : List (CheckM Unit) :=
+    [expect "first" true, do expect "second" true; throw (IO.userError "stop"),
+      do IO.sleep 100; expect "third" true]
+  let r ← (ReaderT.run (runCases { root := ".", discovered := [], jobs := 3 } 3 stops) ref).toBaseIO
+  let names := (← ref.get).toList.map (·.name)
+  expect "runCases stops where a serial run stops: the throwing case's checks, its error, no later case"
+    (names == ["first", "second"] && match r with | .error e => toString e == "stop" | .ok _ => false)
+    s!"{names}"
+
+def slotsCase : CheckM Unit := do
+  let sem ← Std.Semaphore.new 2
+  let ctx : Context := { root := ".", discovered := [], jobs := 4, slots := some sem }
+  let active ← IO.mkRef 0
+  let peak ← IO.mkRef 0
+  let probe : CheckM Unit := do
+    let n ← active.modifyGet fun n => (n + 1, n + 1)
+    peak.modify (max · n)
+    IO.sleep 100
+    active.modify (· - 1)
+    expect "probe" true
+  let ((), rs) ← (ctx.withSlot (runCases ctx 4 (List.replicate 6 probe))).run #[]
+  let p ← peak.get
+  expect "runCases keeps to the run's slots: 6 cases, a limit of 4, 2 slots, 2 at once at most and at least"
+    (p == 2 && rs.size == 6 && (← sem.availablePermits) == 2) s!"peak {p}, {rs.size} checks"
+
 def run (ctx : Context) : CheckM Unit := do
+  casesCase
+  slotsCase
   runSuiteCase "a suite whose checks pass passes" passing [("passes", .pass)]
   runSuiteCase "a failed check fails the suite" failing [("fails", .fail)]
   runSuiteCase "a suite that records no check fails" empty [("the suite records a check", .fail)]

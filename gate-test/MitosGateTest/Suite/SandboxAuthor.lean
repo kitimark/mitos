@@ -1,6 +1,7 @@
 module
 
 public import MitosGate.SandboxCli
+public import MitosGateTest.Cases
 public import MitosGateTest.Suite
 meta import MitosGateTest.Suite
 public import MitosGateTest.Suite.SandboxProbes
@@ -355,38 +356,34 @@ def Peaks.note (p : Peaks) : String :=
   (if shown.isEmpty then "no process read" else ", ".intercalate shown) ++
     s!"; largest file in the scratch tmp {p.largest} bytes"
 
-/-- ToyRequire through `sandbox author`, under the author policy: accepted with the Lean kernel
-only and again with `--paranoid`, the judging directory kept under the scratch directory, and no
-record of `examples/acme` changed. -/
-def endToEnd (root base : FilePath) : CheckM Unit := do
+def endToEnd (root base : FilePath) (paranoid : Bool) : CheckM Unit := do
   let status : IO String := do
     let out ← Workspace.runProc "git" #["status", "--porcelain", "--", "examples/acme"] (cwd := some root)
       (timeoutMs := some 60000)
     unless out.exitCode == 0 do throw <| IO.userError s!"git status failed: {out.stderr}"
     return out.stdout
   let before ← status
-  for paranoid in [false, true] do
-    let label := if paranoid then "--paranoid" else "default"
-    let keep := base / s!"e2e-scratch-{if paranoid then "paranoid" else "default"}"
-    IO.FS.createDir keep
-    let args := #["sandbox", "author", "--scratch", keep.toString, "accept", "--workspace",
-      "examples/acme", "--plugin", "ToyRequire", "--model", "Models.ToyRequire.model", "--keep"] ++
-      (if paranoid then #["--paranoid"] else #[])
-    let run ← IO.asTask (Workspace.runGate root args (cwd := some root) (timeoutMs := some 1500000))
-      .dedicated
-    let mut peaks : Peaks := {}
-    repeat
-      if ← IO.hasFinished run then break
-      peaks ← sample (keep / "tmp") peaks
-      IO.sleep 200
-    let out ← IO.ofExcept (← IO.wait run)
-    let kept := (keptDir (out.stdout ++ out.stderr)).getD ""
-    let good := accepted out.exitCode out.stdout out.stderr keep && (← (FilePath.mk kept).isDir)
-    expect s!"end to end ToyRequire {label}" good
-      s!"exit {out.exitCode}: {String.ofList ((out.stdout ++ out.stderr).toList.reverse.take 600).reverse}"
-    expect s!"note peak address space {label}: {peaks.note}" true
-    let now ← status
-    expect s!"end to end ToyRequire {label}: no record changed" (now == before) now
+  let label := if paranoid then "--paranoid" else "default"
+  let keep := base / s!"e2e-scratch-{if paranoid then "paranoid" else "default"}"
+  IO.FS.createDir keep
+  let args := #["sandbox", "author", "--scratch", keep.toString, "accept", "--workspace",
+    "examples/acme", "--plugin", "ToyRequire", "--model", "Models.ToyRequire.model", "--keep"] ++
+    (if paranoid then #["--paranoid"] else #[])
+  let run ← IO.asTask (Workspace.runGate root args (cwd := some root) (timeoutMs := some 1500000))
+    .dedicated
+  let mut peaks : Peaks := {}
+  repeat
+    if ← IO.hasFinished run then break
+    peaks ← sample (keep / "tmp") peaks
+    IO.sleep 200
+  let out ← IO.ofExcept (← IO.wait run)
+  let kept := (keptDir (out.stdout ++ out.stderr)).getD ""
+  let good := accepted out.exitCode out.stdout out.stderr keep && (← (FilePath.mk kept).isDir)
+  expect s!"end to end ToyRequire {label}" good
+    s!"exit {out.exitCode}: {String.ofList ((out.stdout ++ out.stderr).toList.reverse.take 600).reverse}"
+  expect s!"note peak address space {label}: {peaks.note}" true
+  let now ← status
+  expect s!"end to end ToyRequire {label}: no record changed" (now == before) now
 
 def run (ctx : Context) : CheckM Unit := do
   let root ← IO.FS.realPath ctx.root
@@ -398,10 +395,9 @@ def run (ctx : Context) : CheckM Unit := do
       expect "the author cases run as a normal user" false
         "a root caller is refused by sandbox author; run the suite as a normal user"
       return
-    fx.cases
-    fx.pipesCase
-    fx.toolCases
-    endToEnd root base
+    let casesSharingScratch : CheckM Unit := do fx.cases; fx.pipesCase; fx.toolCases
+    runCases ctx ctx.jobs
+      [casesSharingScratch, endToEnd root base false, endToEnd root base true]
 
 @[mitos_suite] def suite : Suite := { module := this_module%, run }
 

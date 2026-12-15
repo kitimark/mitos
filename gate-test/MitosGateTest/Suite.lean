@@ -5,6 +5,7 @@ public import Lean.Elab.Term
 public import Lean.Util.Path
 public import MitosGate.Util
 public import Std.Sync.Mutex
+public import Std.Sync.Semaphore
 meta import Lean.Elab.Term
 
 @[expose] public section
@@ -42,6 +43,8 @@ structure Context where
   /-- Held while a suite imports modules in the driver's process (`Context.importing`). The
   driver sets it; a context without it does not lock. -/
   imports : Option (Std.Mutex Unit) := none
+  jobs : Nat := 1
+  slots : Option Std.Semaphore := none
 
 /-- Run `act`, which imports modules in the driver's process, while no other suite does. Lean's
 `importModules` sets and clears flags of the whole process (`Lean.withImporting`), so an import
@@ -51,6 +54,25 @@ def Context.importing (ctx : Context) (act : IO α) : IO α :=
   match ctx.imports with
   | some m => m.atomically act
   | none => act
+
+def Context.withSlot [Monad m] [MonadLiftT BaseIO m] [MonadFinally m] (ctx : Context) (act : m α) :
+    m α :=
+  match ctx.slots with
+  | none => act
+  | some sem => do
+    let p ← (sem.acquire : BaseIO _)
+    discard <| (IO.wait p.result? : BaseIO _)
+    try act finally (sem.release : BaseIO _)
+
+def Context.lendSlot [Monad m] [MonadLiftT BaseIO m] [MonadFinally m] (ctx : Context) (act : m α) :
+    m α :=
+  match ctx.slots with
+  | none => act
+  | some sem => do
+    (sem.release : BaseIO _)
+    try act finally do
+      let p ← (sem.acquire : BaseIO _)
+      discard <| (IO.wait p.result? : BaseIO _)
 
 inductive CheckStatus where
   | pass
