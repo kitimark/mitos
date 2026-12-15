@@ -40,6 +40,113 @@ def sha256 (s : String) : IO String := do
   if code != 0 then throw <| IO.userError s!"sha256sum failed: {out}"
   return (out.splitOn " ").head!
 
+/-! ### Many digests from one `sha256sum` -/
+
+/-- A SHA-256 digest as `sha256sum` prints it: 64 lowercase hexadecimal digits. -/
+def isDigest (h : List Char) : Bool :=
+  h.length == 64 && h.all fun c => c.isDigit || ('a' ≤ c && c ≤ 'f')
+
+/-- `sha256sum`'s line for the file `name` with the digest `h`, in text mode. -/
+def sumLine (h name : String) : String := h ++ "  " ++ name ++ "\n"
+
+/-- What `sha256sum -- names...` prints: one `sumLine` for each name, in order. -/
+def renderSums (hs names : List String) : String :=
+  String.join ((hs.zip names).map fun (h, n) => sumLine h n)
+
+/-- The digests that `sha256sum -- names...` printed, one for each name, in order: each line must
+be a digest, two spaces, that name and a line feed, and nothing may follow the last. -/
+def parseSums : List String → List Char → Except String (List String)
+  | [], [] => .ok []
+  | [], _ => .error "sha256sum printed more lines than files"
+  | n :: ns, cs =>
+    let tail := ("  " ++ n ++ "\n").toList
+    let rest := cs.drop 64
+    if isDigest (cs.take 64) && rest.take tail.length == tail then
+      (String.ofList (cs.take 64) :: ·) <$> parseSums ns (rest.drop tail.length)
+    else .error s!"sha256sum's line for {n} is not a digest and the file's name"
+
+theorem toList_renderSums_cons (h n : String) (hs ns : List String) :
+    (renderSums (h :: hs) (n :: ns)).toList =
+      h.toList ++ ("  " ++ n ++ "\n").toList ++ (renderSums hs ns).toList := by
+  simp [renderSums, sumLine, String.join_cons, String.toList_append, List.append_assoc]
+
+/-- `parseSums` reads back the digests that `renderSums` writes. -/
+theorem parseSums_renderSums {hs names : List String} (hlen : hs.length = names.length)
+    (hd : ∀ h ∈ hs, isDigest h.toList = true) :
+    parseSums names (renderSums hs names).toList = .ok hs := by
+  induction names generalizing hs with
+  | nil =>
+    cases hs with
+    | nil => simp [renderSums, parseSums]
+    | cons _ _ => simp at hlen
+  | cons n ns ih =>
+    cases hs with
+    | nil => simp at hlen
+    | cons h hs =>
+      have h64 : h.toList.length = 64 := by
+        have := hd h (List.mem_cons_self ..)
+        simp only [isDigest, Bool.and_eq_true, beq_iff_eq] at this
+        exact this.1
+      rw [toList_renderSums_cons, parseSums]
+      simp only [List.append_assoc]
+      rw [List.take_left' h64, List.drop_left' h64, List.take_left' rfl, List.drop_left' rfl,
+        hd h (List.mem_cons_self ..)]
+      simp only [beq_self_eq_true, Bool.and_self, ↓reduceIte, String.ofList_toList]
+      rw [ih (by simpa using hlen) (fun x hx => hd x (List.mem_cons_of_mem _ hx))]
+      rfl
+
+/-- What `parseSums` reads is what `renderSums` writes for it: a digest for each name. -/
+theorem parseSums_eq_ok {names : List String} {cs : List Char} {hs : List String}
+    (h : parseSums names cs = .ok hs) :
+    cs = (renderSums hs names).toList ∧ hs.length = names.length ∧
+      ∀ x ∈ hs, isDigest x.toList = true := by
+  induction names generalizing cs hs with
+  | nil =>
+    cases cs with
+    | nil => simp [parseSums] at h; subst h; simp [renderSums]
+    | cons _ _ => simp [parseSums] at h
+  | cons n ns ih =>
+    simp only [parseSums] at h
+    split at h
+    · rename_i hok
+      simp only [Bool.and_eq_true, beq_iff_eq] at hok
+      obtain ⟨hdig, htail⟩ := hok
+      cases hr : parseSums ns ((cs.drop 64).drop ("  " ++ n ++ "\n").toList.length) with
+      | error e => rw [hr] at h; cases h
+      | ok rs =>
+        rw [hr] at h
+        simp only [Functor.map, Except.map, Except.ok.injEq] at h
+        subst h
+        obtain ⟨hcs, hl, hall⟩ := ih hr
+        refine ⟨?_, by simp [hl], ?_⟩
+        · rw [toList_renderSums_cons, String.toList_ofList, ← hcs]
+          generalize ("  " ++ n ++ "\n").toList = T at htail ⊢
+          calc cs = cs.take 64 ++ cs.drop 64 := (List.take_append_drop _ _).symm
+            _ = cs.take 64 ++ ((cs.drop 64).take T.length ++ (cs.drop 64).drop T.length) :=
+              congrArg (cs.take 64 ++ ·) (List.take_append_drop _ _).symm
+            _ = _ := by rw [htail, List.append_assoc]
+        · intro x hx
+          simp only [List.mem_cons] at hx
+          rcases hx with rfl | hx
+          · simpa using hdig
+          · exact hall x hx
+    · cases h
+
+/-- The digests of `texts`, in order, from one `sha256sum` over a scratch file for each. -/
+def sha256Many (texts : List String) : IO (List String) := do
+  if texts.isEmpty then return []
+  let dir ← IO.FS.createTempDir
+  try
+    let names := (List.range texts.length).map toString
+    for (n, t) in names.zip texts do IO.FS.writeFile (dir / n) t
+    let out ← runOutput "sha256sum" (#["--"] ++ names.toArray) (some dir)
+    if out.exitCode != 0 then throw <| IO.userError s!"sha256sum failed: {out.stderr}"
+    match parseSums names out.stdout.toList with
+    | .ok hs => return hs
+    | .error e => throw <| IO.userError e
+  finally
+    IO.FS.removeDirAll dir
+
 def trim (s : String) : String := (s.trimAscii).toString
 
 /-- Code point ranges, beyond printable ASCII, that print as themselves on one line: letters,

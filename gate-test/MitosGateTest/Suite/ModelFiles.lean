@@ -14,7 +14,9 @@ workspace, `Accept.provenance` captures model modules and corpus data apart, wit
 it read and not what the file holds later, and `mitos-gate accept` refuses at gate 0 a file the
 lock does not list, a lock line with no file, a FIFO, a non-UTF-8 file, a symlinked file or corpus
 directory, and a symlinked or dangling `Models`. `mitos-gate lock-models` writes an empty lock
-when `Models` is absent.
+when `Models` is absent. With a `sha256sum` on `PATH` that counts its runs, gate 0 and
+`lock-models` each hash all the model files with one process (#1165), and `lock-models` writes the
+example's `models.lock` byte for byte.
 -/
 
 namespace MitosGateTest.Suite.ModelFiles
@@ -70,6 +72,24 @@ def sh (cmd : String) (args : Array String) : IO Unit := do
   unless out.exitCode == 0 do
     throw <| IO.userError s!"{cmd} {args} failed (exit {out.exitCode}): {out.stderr}"
 
+/-- A `sha256sum` first on `PATH` that adds a line to `count` for each run, then runs the real one,
+and the `PATH` to give a gate run. -/
+def countingSha (tmp : FilePath) (count : FilePath) : IO String := do
+  let real := (← Workspace.runProc "sh" #["-c", "command -v sha256sum"]).stdout.trimAscii.toString
+  let bin := tmp / "bin"
+  IO.FS.createDirAll bin
+  IO.FS.writeFile (bin / "sha256sum") s!"#!/bin/sh\necho run >> '{count}'\nexec '{real}' \"$@\"\n"
+  sh "chmod" #["+x", (bin / "sha256sum").toString]
+  return s!"{bin}:{(← IO.getEnv "PATH").getD ""}"
+
+/-- A gate run with `path` as its `PATH`, and how many times `sha256sum` ran in it. -/
+def countedGate (root : FilePath) (path : String) (count : FilePath) (args : Array String) :
+    IO (IO.Process.Output × Nat) := do
+  IO.FS.writeFile count ""
+  let out ← Workspace.runGate root args (some root) (env := #[("PATH", some path)])
+    (timeoutMs := some gateTimeoutMs)
+  return (out, ((← IO.FS.readFile count).splitOn "\n").length - 1)
+
 def refused (name : String) (why : Option String) : CheckM Unit :=
   expect s!"gate 0 refuses {name}" why.isNone (why.getD "")
 
@@ -85,7 +105,21 @@ def run (ctx : Context) : CheckM Unit := do
       captured.isNone (captured.getD "")
     copyFile (acme / casePath) (ws / casePath)
 
+    let count := tmp / "sha256sum.runs"
+    let path ← countingSha tmp count
+    let nFiles := (← Accept.modelFiles ws).size
+    let (lk, lkRuns) ← countedGate root path count #["lock-models", "--workspace", ws.toString]
+    let same := (← IO.FS.readBinFile (ws / "models.lock")).data == (← IO.FS.readBinFile (acme / "models.lock")).data
+    expect s!"lock-models hashes the {nFiles} model files with one sha256sum and writes the example's models.lock"
+      (lk.exitCode == 0 && lkRuns == 1 && same && nFiles > 1)
+      s!"exit {lk.exitCode}, {lkRuns} sha256sum runs, same lock: {same}"
     IO.FS.writeFile (ws / extra) "fixture\n"
+    let (acc, accRuns) ← countedGate root path count #["accept", "--workspace", ws.toString,
+      "--plugin", "ToyRequire", "--model", "Models.ToyRequire.model"]
+    expect s!"gate 0 hashes the {nFiles + 1} model files with one sha256sum"
+      (acc.exitCode == 1 && accRuns == 1)
+      s!"exit {acc.exitCode}, {accRuns} sha256sum runs; output: {acc.stdout}{acc.stderr}"
+
     refused s!"{extra}, which models.lock does not list" (← refusal root ws s!"{extra} is not in models.lock")
     lockModels root ws
     IO.FS.removeFile (ws / extra)
