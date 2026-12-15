@@ -194,7 +194,7 @@ owner_decisions:
   defaults" below. An owner answer replaces a default.
 
 ## Done when
-- [ ] all `checks` pass locally (the full legacy cheat executions are left to CI; local coverage below)
+- [x] all `checks` pass locally (the full legacy cheat executions are left to CI; local coverage below)
 - [x] no new `sorry` or axioms
 - [x] run-log record written (ops/runs/)
 
@@ -410,7 +410,9 @@ The records first change in commit 5. The local verification and CI record check
   and 1 PASS; a non-UTF-8 case exits 1; the cheat case was NO-JUDGMENT@2 before the gate change
   and REJECTED@0 after; `model_tamper` and `lock_duplicate_path` REJECTED@0; `mitos-lint-test` 269
   cases (1 fails without the LintTest line); `runlog-test.sh` 76 passed; the scorer byte-equal on
-  three fixtures; `check-corpora.sh --online` 7 ok; `model-vs-expected.sh` as above.
+  three fixtures; the sketch's one-off corpus checks 7 ok and the model comparison as above. The
+  builder's versions of these checks are `check-corpora.py --online` and `model-vs-expected.lean`
+  (Design, above).
 - Not run on the sketch, because they need `bwrap`: `lake check`, `lake comparator --paranoid`,
   gates 2 to 6, `accept --record`, and the full cheat corpus. CI shows them at the head.
 - Unchanged from f966e9b to c452243: `gate/MitosGate/Accept.lean`, `gate/MitosGate/Util.lean`,
@@ -490,6 +492,9 @@ These are the root's calls. No rule leaves them to the owner, and none is an own
 The build follows the merged Phase 3 plan at bf4ccf8. The owner handoff adds two regression
 pins to the original paths: `corpus_lean_file` exercises a re-pinned, harmless Lean example at
 gate 0, and `gate/model-files-test.sh` exercises file handling through the actual acceptance gate.
+The flip for `corpus_lean_file` (docs/process.md, Security fixes) comes from the independent
+verifier on #797 at 72fce59: with `corpusLeanError` dropped from `provenance`, the case is
+ACCEPTED in both modes, and the head rejects it at gate 0 (#810).
 P3-006 has a plan row and issue #667 but no task file at this base. Its worker and Gate 7 stay
 with their respective rows.
 

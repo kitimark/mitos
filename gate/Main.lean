@@ -183,11 +183,7 @@ def lockStatements (check : Bool) : IO UInt32 := do
     IO.println (ciLine s!"{e}")
     return 1
 
-/-- An I/O error is printed as one `::error::`
-line through `oneLine`, with exit 1, as `RunLog.cli` prints one. The Lean runtime would print an
-uncaught one raw, and the error names the path it failed on: a model file's name, which can hold a
-newline and a workflow command. A model file that is not UTF-8 throws one, and so does a name that
-is not: Lean reads the name back with U+FFFD, and no file has that name. -/
+/-- The I/O error names a model file, and a file name can hold a newline and a workflow command. -/
 def lockModels (workspace : System.FilePath) (check : Bool) : IO UInt32 := do
   try
     let files ← Accept.modelFiles workspace
