@@ -3,6 +3,7 @@ module
 public import Mitos.Proofs.Run
 public import Mitos.Impl.ResolveIndexed
 public import MitosRun.Admit
+public import MitosRun.GraphFast
 public import Mathlib.Data.List.Dedup
 public import MitosRun.Extract
 meta import Lean.Util.CollectAxioms
@@ -11,8 +12,8 @@ meta import Lean.Util.CollectAxioms
 
 /-!
 `run/MitosRun/Graph.lean`: the readings, the one call of `Run.admit` (by byte position,
-`MitosRun.admitSplit`) and of `Impl.resolve`, the graph with its chains, the pinned pairs and the
-run's outcome. Importing
+`MitosRun.admitSplit`) and of `Impl.resolve`, the graph with its chains (by lookup,
+`MitosRun.graphFast`), the pinned pairs and the run's outcome. Importing
 `Mitos.Impl.ResolveIndexed` makes the compiled call `Impl.resolveIndexed` (its `@[csimp]` theorem).
 -/
 
@@ -139,7 +140,7 @@ def build (rs : List Run.Reading) : Graph :=
   let (fs, bad) := admitSplit rs
   let res := Impl.resolve fs
   { facts := fs, refused := bad.map fun (r, i) => rowOf r i,
-    evidence := Run.graph (fun _ => res) fs,
+    evidence := graphFast (fun _ => res) fs,
     unresolved := res.unresolved }
 
 theorem build_facts (rs : List Run.Reading) : (build rs).facts = Run.admit rs :=
@@ -171,8 +172,8 @@ theorem build_refused (rs : List Run.Reading) :
 /-- The graph is `Run.graph Impl.resolve (Run.admit rs)`, so P3-004's statements apply to it. -/
 theorem build_evidence (rs : List Run.Reading) :
     (build rs).evidence = Run.graph Impl.resolve (Run.admit rs) := by
-  show Run.graph (fun _ => Impl.resolve (admitSplit rs).1) (admitSplit rs).1 = _
-  rw [admitSplit_facts]
+  show graphFast (fun _ => Impl.resolve (admitSplit rs).1) (admitSplit rs).1 = _
+  rw [graphFast_eq, admitSplit_facts]
   rfl
 
 theorem build_evidenced (rs : List Run.Reading) :
