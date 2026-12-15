@@ -259,7 +259,7 @@ jobs:
           set -euo pipefail
           git diff
           if [ "$code" -eq 3 ]; then
-            printf '### canary %s: waiting for Mathlib'\''s %s tag\n' "$VERSION" "$VERSION" >> "$GITHUB_STEP_SUMMARY"
+            printf '### canary %s: waiting for Mathlib'\''s or CSLib'\''s %s tag (the step log names which)\n' "$VERSION" "$VERSION" >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
           if [ "$code" -ne 0 ]; then
