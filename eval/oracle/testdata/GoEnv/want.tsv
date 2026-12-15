@@ -3,6 +3,7 @@ alias	requires	env	TMPDIR
 crlf	requires	env	CRLF_A
 crlf	requires	env	CRLF_B
 dot	requires	env	USER
+dotshadow	requires	env	REAL_DOT
 duplicate	requires	env	HOME
 escape	requires	env	ESCAPED
 escape	requires	env	OCT

@@ -52,7 +52,19 @@ got=0
 "$here/refresh.sh" 2> "$tmp/err" > /dev/null || got=$?
 [ "$got" = 2 ] || fail "refresh.sh with no corpus exited $got, wanted 2"
 grep -q '^usage: ' "$tmp/err" || fail "no usage message"
-echo "ok: refresh.sh without --check needs a corpus"
+printf 'left as it was\n' > "$tmp/sentinel"
+cp "$tmp/sentinel" "$tmp/Models/GhaUses/Corpus/expected.tsv"
+for args in "$tmp/Models/GhaUses/Corpus --check" "$tmp/Models/GhaUses/Corpus -x" "--check $tmp/Models/GhaUses/Corpus --check"; do
+  got=0
+  # shellcheck disable=SC2086 # each case is split into its arguments on purpose
+  "$here/refresh.sh" $args 2> "$tmp/err" > "$tmp/out" || got=$?
+  [ "$got" = 2 ] || fail "refresh.sh $args exited $got, wanted 2"
+  grep -q '^usage: ' "$tmp/err" || fail "refresh.sh $args printed no usage message"
+  [ ! -s "$tmp/out" ] || fail "refresh.sh $args printed a summary"
+  cmp "$tmp/Models/GhaUses/Corpus/expected.tsv" "$tmp/sentinel" || fail "refresh.sh $args wrote the corpus"
+done
+"$here/refresh.sh" "$tmp/Models/GhaUses/Corpus" > /dev/null
+echo "ok: refresh.sh without --check needs a corpus, and refuses a later argument that starts with -"
 
 tree="$tmp/tree"
 mkdir -p "$tree/eval/diff" "$tree/eval/oracle" "$tree/examples/acme/Models/GoImport" "$tree/examples/acme/Models/GoMod/Corpus" "$tree/examples/acme/Models/ToyRequire/Corpus"
@@ -73,11 +85,19 @@ got=0
 [ "$got" = 1 ] || fail "--check with no corpus on a drifted tree exited $got, wanted 1"
 grep -Eq '^GoImport: .* differs \(' "$tmp/out" || fail "--check with no corpus did not report the drifted GoImport"
 grep -Eq '^GhaUses: .* unchanged \(' "$tmp/out" || fail "--check with no corpus did not report GhaUses"
+snapshot() { find "$tree/examples" -exec stat -c '%n %F %s %Y' {} + | LC_ALL=C sort; find "$tree/examples" -type f -exec sha256sum {} + | LC_ALL=C sort; }
+snapshot > "$tmp/before"
+got=0
+"$tree/eval/oracle/refresh.sh" 2> "$tmp/err" > "$tmp/out" || got=$?
+[ "$got" = 2 ] || fail "a plain run with no corpus in a tree with corpora exited $got, wanted 2"
+grep -q '^usage: ' "$tmp/err" || fail "a plain run with no corpus printed no usage message"
+snapshot > "$tmp/after"
+cmp "$tmp/before" "$tmp/after" || fail "a plain run with no corpus changed the tree's corpora"
 rm -r "${tree:?}/examples/acme/Models"/*
 got=0
 "$tree/eval/oracle/refresh.sh" --check 2> "$tmp/err" > /dev/null || got=$?
 [ "$got" = 2 ] || fail "--check with no corpus anywhere exited $got, wanted 2"
-echo "ok: refresh.sh --check with no corpus covers every examples/acme/Models/*/Corpus"
+echo "ok: refresh.sh --check with no corpus covers every examples/acme/Models/*/Corpus, and a plain run with no corpus writes none of them"
 
 mkdir -p "$tmp/bin"
 REAL_GO=$(command -v go)
