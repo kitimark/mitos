@@ -23,7 +23,7 @@ open Lean
 module imports no audit. -/
 public def table : List Name :=
   [`MitosGate.SuitesAudit.audit, `MitosGate.Yaml.audit, `MitosGate.Sandbox.audit,
-    `MitosGate.CheatsRun.audit, `MitosGate.CheatsFixture.audit]
+    `MitosGate.CheatsRun.audit, `MitosGate.CheatsFixture.audit, `MitosGate.Worker.audit]
 
 /-- The line a probe prints after its audit returned. -/
 @[expose] public def marker (fn : Name) : String := s!"audit passed: {fn}"
