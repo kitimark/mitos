@@ -180,16 +180,18 @@ def linesGoBody (text : String) : Except String String := do
   return takeChars text start ++ linesGoAnchorSorry ++ dropChars text stop
 
 def injOnStatement : String :=
-  "    Set.InjOn Located.id {a | a ∈ fs} :=\n" ++
-  "  fun _ ha _ hb hid => List.inj_on_of_nodup_map wf ha hb hid\n"
+  "    Set.InjOn Located.id {a | a ∈ fs} :=\n"
 
-def injOnConj : String :=
-  "    Set.InjOn Located.id {a | a ∈ fs} ∧ ∀ a b : Located, a = b → a = b :=\n" ++
-  "  ⟨fun _ ha _ hb hid => List.inj_on_of_nodup_map wf ha hb hid, fun _ _ h => h⟩\n"
+/-- A new statement of `WellFormed.injOn` that is definitionally equal to the old one, so every use
+of the theorem anywhere in the core still type-checks unchanged: the list is `fs` taken through a
+subtype whose property is an equality, and the projection of the anonymous constructor reduces to
+`fs`. Its expression differs, so its lock line must move. -/
+def injOnEq : String :=
+  "    Set.InjOn Located.id {a | a ∈ (⟨fs, rfl⟩ : {l : List Located // l = fs}).val} :=\n"
 
+/-- `injOnEq` with the sides of its equality swapped. -/
 def injOnSwapped : String :=
-  "    Set.InjOn Located.id {a | a ∈ fs} ∧ ∀ a b : Located, a = b → b = a :=\n" ++
-  "  ⟨fun _ ha _ hb hid => List.inj_on_of_nodup_map wf ha hb hid, fun _ _ h => h.symm⟩\n"
+  "    Set.InjOn Located.id {a | a ∈ (⟨fs, rfl⟩ : {l : List Located // fs = l}).val} :=\n"
 
 def ns : String := "namespace Mitos\n"
 
@@ -261,14 +263,11 @@ def run (ctx : Context) : CheckM Unit := do
       return some (render got)
 
     lockCase root "an injOn statement change moves its line, and so does swapping the sides of an equality in it" fun c => do
-      edit c graph (replaceFirst "missing injOn statement" · injOnStatement injOnConj)
-      edit c derivations fun src =>
-        if occurrences src "wf.injOn " == 7 then .ok ("wf.injOn.1 ".intercalate (src.splitOn "wf.injOn "))
-        else .error "expected seven injOn uses"
-      let conj ← writeLock c (← rebuild c)
-      let got := changedIds base.canon conj
-      edit c graph (replaceFirst "missing injOn equality" · injOnConj injOnSwapped)
-      let swapped := changedIds conj (← writeLock c (← rebuild c))
+      edit c graph (replaceFirst "missing injOn statement" · injOnStatement injOnEq)
+      let moved ← writeLock c (← rebuild c)
+      let got := changedIds base.canon moved
+      edit c graph (replaceFirst "missing injOn equality" · injOnEq injOnSwapped)
+      let swapped := changedIds moved (← writeLock c (← rebuild c))
       let want := ["theorem Mitos.WellFormed.injOn"]
       if got == want && swapped == want then return none
       return some s!"statement: {render got}; swapped sides: {render swapped}"
