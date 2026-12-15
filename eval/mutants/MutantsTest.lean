@@ -5,9 +5,9 @@ public import Mutants
 
 /-!
 The `lake test` driver of `eval/mutants/`, `testDriver` in `eval/mutants/lakefile.toml`. Run it from
-the repository root: `lake --dir eval/mutants test` runs the three suites, `packages` first, while
-the driver holds little memory, and `-- gen`, `-- packages` or `-- aggregate` runs one. It exits 0
-only when every suite it ran passed.
+the repository root: `lake --dir eval/mutants test` runs the four suites, `packages` first, while
+the driver holds little memory, and `-- gen`, `-- packages`, `-- aggregate` or `-- refute` runs
+one. It exits 0 only when every suite it ran passed.
 
 `gen`: `mitos-mutants --generate` writes the same candidates on a second run, a fixed `--seed` and
 `--limit` pick the same subset, three shards partition the candidates, and it refuses a Proofs file
@@ -21,6 +21,11 @@ summary, prints the same for the records in another order, exits 1 on a theorem 
 breaks, and exits 2 on a missing shard, a file that is no record, a missing file or a flag. A
 judging run started in the scratch folder deletes the record an earlier run left there, then stops
 because there is no core. The suite judges nothing.
+
+`refute` (R1 to R8): `mitos-refute` passes the unmutated resolver, writes a `Refute.lean` for each
+theorem a `breaks=` case names and a `breaks=` manifest for a `survives=` candidate, puts an Impact
+case, a cheat case and an ill-typed candidate on the hint list, writes the same folders on a second
+run, and refuses an `--out` inside a cases folder. It judges nothing: the comparator does that.
 
 `packages` (P1 to P23): `mitos-mutants` reuses core's packages. It judges one case in the checkout,
 then in a scratch copy of core whose lakefile requires a scratch git package that the Challenge and
@@ -452,17 +457,96 @@ def run : IO Unit := do
 
 end AggregateSuite
 
+namespace RefuteSuite
+
+open PackagesSuite (check exec has lines)
+
+/-- A survives= candidate in the shape `--generate` writes, whose first counterexample is the
+one-fact input. -/
+def candidate : String :=
+  "why=generated [test] drops the unresolved list\nsurvives=unjudged generated candidate\n" ++
+    "file=Mitos/Impl/Resolve.lean\nfind=unresolved := rows.flatMap Prod.snd\nreplace=unresolved := []\n"
+
+/-- A candidate that does not elaborate (a `Nat` where a list goes). -/
+def illTyped : String :=
+  "why=generated [test] ill-typed\nsurvives=unjudged generated candidate\n" ++
+    "file=Mitos/Impl/Resolve.lean\nfind=unresolved := rows.flatMap Prod.snd\nreplace=unresolved := 0\n"
+
+def sortedNames (d : FilePath) : IO (List String) := do
+  if ← d.isDir then pure (((← d.readDir).map (·.fileName)).qsort (· < ·)).toList else pure []
+
+/-- Each folder of `d` with the name and text of each of its files, all sorted by name. -/
+def readTree (d : FilePath) : IO (List (String × List (String × String))) := do
+  (← sortedNames d).mapM fun (n : String) => do
+    let files ← (← sortedNames (d / n)).mapM fun (f : String) => do
+      pure (f, ← IO.FS.readFile (d / n / f))
+    pure (n, files)
+
+def suite (root exe tmp : FilePath) : IO Unit := do
+  let cases := root / "eval" / "mutants" / "cases"
+  let gen := tmp / "gen"
+  IO.FS.createDirAll (gen / "cand_000000000001")
+  IO.FS.writeFile (gen / "cand_000000000001" / "mutant") candidate
+  IO.FS.createDirAll (gen / "cand_000000000002")
+  IO.FS.writeFile (gen / "cand_000000000002" / "mutant") illTyped
+  let args (sub : String) : Array String :=
+    #["--out", (tmp / sub / "out").toString, "--work", (tmp / sub / "work").toString,
+      (cases / "unresolved_dropped").toString, (cases / "impact_reversed").toString,
+      (cases / "cheat_hide_gap").toString, (gen / "cand_000000000001").toString,
+      (gen / "cand_000000000002").toString]
+  let a ← exec exe.toString (args "a") root
+  check "R1 a run exits 0 and first passes the unmutated resolver" (a.code == 0 &&
+    (lines a.out).any (·.startsWith "control (unmutated resolver): no theorem false")) (a.out ++ a.err)
+  let out := tmp / "a" / "out"
+  let refute ← IO.FS.readFile (out / "unresolved_dropped" / "Refute.lean")
+  check "R2 a breaks= case gets a Refute.lean for each theorem it names"
+    (has refute "theorem resolve_unresolved_exact : ¬ Spec.UnresolvedExact Impl.resolve" &&
+      has refute "theorem resolve_total : ¬ Spec.Total Impl.resolve") refute
+  let want := (parse (← IO.FS.readFile (cases / "unresolved_dropped" / "mutant"))).toOption
+  let got := (parse (← IO.FS.readFile (out / "unresolved_dropped" / "mutant"))).toOption
+  check "R3 its manifest is the case's own" (want.isSome && got == want)
+  let cand := (parse (← IO.FS.readFile (out / "cand_000000000001" / "mutant"))).toOption
+  check "R4 a survives= candidate gets breaks= naming every theorem false at its first input"
+    (cand.map (·.expect) == some (.breaks ["resolve_unresolved_exact", "resolve_total"]))
+  let hints ← IO.FS.readFile (tmp / "a" / "work" / "hints.tsv")
+  let hinted := (lines hints).filterMap fun l => (l.splitOn "\t").head?.filter (!·.isEmpty)
+  check "R5 an Impact case, a cheat case and an ill-typed candidate go to the hint list"
+    (hinted == ["impact_reversed", "cheat_hide_gap", "cand_000000000002"]) hints
+  let written := (← readTree out).map (·.1)
+  check "R6 it writes a folder only for a case it found a counterexample for"
+    (written == ["cand_000000000001", "unresolved_dropped"]) (toString written)
+  let b ← exec exe.toString (args "b") root
+  check "R7 a second run writes the same folders" (b.code == 0 &&
+    (← readTree out) == (← readTree (tmp / "b" / "out")))
+  let before ← readTree cases
+  let c ← exec exe.toString #["--out", (cases / "x").toString, (cases / "unresolved_dropped").toString] root
+  check "R8 it refuses an --out inside a cases folder" (c.code == 2 && (← readTree cases) == before)
+    (c.out ++ c.err)
+  IO.println "refute-test: deterministic, refutes a breaks= case and a candidate, hints the rest"
+
+def run : IO Unit := do
+  let root ← IO.FS.realPath "."
+  let some bin := (← IO.appPath).parent | throw <| IO.userError "no folder for the test binary"
+  let exe := bin / "mitos-refute"
+  unless ← exe.pathExists do throw <| IO.userError s!"no {exe}: build eval/mutants first"
+  let tmp ← IO.FS.createTempDir
+  try suite root exe tmp finally IO.FS.removeDirAll tmp
+
+end RefuteSuite
+
 /-- The suites to run, by name, or `none` for arguments the driver does not take. -/
 def select : List String → Option (List String)
-  | [] => some ["packages", "gen", "aggregate"]
+  | [] => some ["packages", "gen", "aggregate", "refute"]
   | ["gen"] => some ["gen"]
   | ["packages"] => some ["packages"]
   | ["aggregate"] => some ["aggregate"]
+  | ["refute"] => some ["refute"]
   | _ => none
 
 theorem select_takes :
-    select [] = some ["packages", "gen", "aggregate"] ∧ select ["gen"] = some ["gen"] ∧
-      select ["packages"] = some ["packages"] ∧ select ["aggregate"] = some ["aggregate"] := by
+    select [] = some ["packages", "gen", "aggregate", "refute"] ∧ select ["gen"] = some ["gen"] ∧
+      select ["packages"] = some ["packages"] ∧ select ["aggregate"] = some ["aggregate"] ∧
+      select ["refute"] = some ["refute"] := by
   decide
 
 theorem select_refuses :
@@ -475,13 +559,13 @@ end MutantsTest
 open MutantsTest in
 public def main (args : List String) : IO UInt32 := do
   let some names := select args
-    | IO.eprintln "usage: lake --dir eval/mutants test [-- gen | -- packages | -- aggregate]"
+    | IO.eprintln "usage: lake --dir eval/mutants test [-- gen | -- packages | -- aggregate | -- refute]"
       return 2
   let mut failed : List String := []
   for n in names do
     let suite :=
       if n == "gen" then GenSuite.run else if n == "aggregate" then AggregateSuite.run
-      else PackagesSuite.run
+      else if n == "refute" then RefuteSuite.run else PackagesSuite.run
     try suite
     catch e =>
       IO.eprintln (toString e)
