@@ -2,8 +2,10 @@ namespace Diff
 
 /-!
 `pins.tsv` and `licences.tsv`, and `mitos-diff pins`, which checks them against the vendored files
-of `cases/` and, with `--online`, against sum.golang.org and the reviewed licence sources. It
-replaced `check-pins.sh`. `sha256sum` and `curl` stay external programs.
+of the GoMod corpus (`examples/acme/Models/GoMod/Corpus/`: each case's `go.mod` at `cases/<case>`,
+its licence texts under `licences/<case>/`) and, with `--online`, against sum.golang.org and the
+reviewed licence sources. It replaced `check-pins.sh`. `sha256sum` and `curl` stay external
+programs.
 -/
 
 structure Pin where
@@ -30,7 +32,7 @@ def caseChar (ch : Char) : Bool :=
   ('a' ≤ ch && ch ≤ 'z') || ('A' ≤ ch && ch ≤ 'Z') || ('0' ≤ ch && ch ≤ '9') || ch == '_' ||
     ch == '-'
 
-/-- A case name, which `cases/<case>/` reads as one directory. -/
+/-- A case name, which `cases/<case>` and `licences/<case>/` read as one path component. -/
 def caseName (c : String) : Bool := !c.toList.isEmpty && c.toList.all caseChar
 
 theorem caseChar_safe {ch : Char} (h : caseChar ch = true) : ch ≠ '/' ∧ ch ≠ '.' := by
@@ -102,7 +104,7 @@ theorem parseRows_go_ok {file : String} {width n : Nat} {lines : List String}
               · exact hacc r hr
 
 /-- Every row of a file that parses has `width` fields, none empty, and a case name first, which
-`caseName_safe` makes one path component below `cases/`. -/
+`caseName_safe` makes one path component below `cases/` and `licences/`. -/
 theorem parseRows_ok {file : String} {width : Nat} {text : String} {rows : List (List String)}
     (h : parseRows file width text = .ok rows) : ∀ r ∈ rows, RowOk width r :=
   parseRows_go_ok (by simp) h
@@ -280,10 +282,10 @@ def isFile (p : System.FilePath) : IO Bool := do
 def sizeOf (p : System.FilePath) : IO (Option UInt64) := do
   try return some (← p.metadata).byteSize catch _ => return none
 
-/-- `mitos-diff pins` on `dir`: the exit code and the lines for standard error. 0 when every pin
-matches its bytes and its reviewed licence row, 1 with a line per problem, 2 on bad input or a
-missing tool. -/
-def checkPins (dir : System.FilePath) (online : Bool) (tools : Tools := {}) :
+/-- `mitos-diff pins` on `dir` and the GoMod corpus `corpus`: the exit code and the lines for
+standard error. 0 when every pin matches its bytes and its reviewed licence row, 1 with a line per
+problem, 2 on bad input or a missing tool. -/
+def checkPins (dir corpus : System.FilePath) (online : Bool) (tools : Tools := {}) :
     IO (UInt32 × Array String) := do
   let lines ← IO.mkRef (#[] : Array String)
   let status ← IO.mkRef (0 : UInt32)
@@ -293,7 +295,7 @@ def checkPins (dir : System.FilePath) (online : Bool) (tools : Tools := {}) :
   let failedFetch (err : String) : IO Unit :=
     unless err.isEmpty do lines.modify (·.push err)
   let checkSource (c name url hash : String) : IO Unit := do
-    let file := dir / "cases" / c / name
+    let file := corpus / "licences" / c / name
     if (← sizeOf file).getD 0 == 0 then
       problem c s!"no {name}"
       return
@@ -326,13 +328,13 @@ def checkPins (dir : System.FilePath) (online : Bool) (tools : Tools := {}) :
           continue
       if p.module != r.module || p.version != r.version || p.licence != r.licence then
         problem p.case "pin does not match reviewed licence metadata"
-      let modFile := dir / "cases" / p.case / "module.mod"
+      let modFile := corpus / "cases" / p.case
       unless ← isFile modFile do
-        problem p.case "no module.mod"
+        problem p.case s!"no go.mod at cases/{p.case} in the corpus"
         continue
       let got ← goModHash tools (← try some <$> IO.FS.readBinFile modFile catch _ => pure none)
       unless got == p.goModHash do
-        problem p.case s!"pins.tsv says {p.goModHash}, module.mod hashes to {got}"
+        problem p.case s!"pins.tsv says {p.goModHash}, cases/{p.case} hashes to {got}"
       if online then
         let url := s!"https://sum.golang.org/lookup/{p.module}@{p.version}"
         match ← fetch tools url with
@@ -360,39 +362,44 @@ def checkPins (dir : System.FilePath) (online : Bool) (tools : Tools := {}) :
   catch e =>
     return (2, (← lines.get).push s!"mitos-diff pins: {e}")
 
-def pinsUsage : String := "usage: mitos-diff pins <dir> [--online]
-  <dir>/pins.tsv                 case, module, version, go.mod hash, repository, licence
-  <dir>/licences.tsv             case, module, version, licence, LICENSE URL and SHA-256, NOTICE
-                                 URL and SHA-256 (- if none)
-  <dir>/cases/<case>/module.mod  hashes to the pin's go.mod hash
-  <dir>/cases/<case>/LICENSE     and NOTICE where licences.tsv names one: the reviewed bytes
+def pinsUsage : String := "usage: mitos-diff pins <dir> <corpus> [--online]
+  <dir>/pins.tsv                     case, module, version, go.mod hash, repository, licence
+  <dir>/licences.tsv                 case, module, version, licence, LICENSE URL and SHA-256,
+                                     NOTICE URL and SHA-256 (- if none)
+  <corpus>/cases/<case>              the go.mod: hashes to the pin's go.mod hash
+  <corpus>/licences/<case>/LICENSE   and NOTICE where licences.tsv names one: the reviewed bytes
+<corpus> is the GoMod corpus, examples/acme/Models/GoMod/Corpus.
 Each pin must match its licence row, and its licence must be Apache-2.0, BSD-2-Clause,
 BSD-3-Clause or MIT. --online also fetches each go.mod hash from sum.golang.org and each licence
 source with curl. Prints one line per problem on standard error. Exit 0 when there is none, 1 when
 there is one, 2 on bad input or a missing tool."
 
-/-- The directory and whether `--online` is set, or `none` for arguments the command does not take. -/
-def parsePinsArgs : List String → Option (String × Bool)
-  | [dir] => if dir.startsWith "-" then none else some (dir, false)
-  | [dir, "--online"] => if dir.startsWith "-" then none else some (dir, true)
+/-- The directory, the corpus and whether `--online` is set, or `none` for arguments the command
+does not take. -/
+def parsePinsArgs : List String → Option (String × String × Bool)
+  | [dir, corpus] =>
+    if dir.startsWith "-" || corpus.startsWith "-" then none else some (dir, corpus, false)
+  | [dir, corpus, "--online"] =>
+    if dir.startsWith "-" || corpus.startsWith "-" then none else some (dir, corpus, true)
   | _ => none
 
 theorem parsePinsArgs_takes :
-    parsePinsArgs ["eval/diff"] = some ("eval/diff", false) ∧
-      parsePinsArgs ["eval/diff", "--online"] = some ("eval/diff", true) := by
+    parsePinsArgs ["eval/diff", "c"] = some ("eval/diff", "c", false) ∧
+      parsePinsArgs ["eval/diff", "c", "--online"] = some ("eval/diff", "c", true) := by
   decide +kernel
 
 theorem parsePinsArgs_refuses :
-    parsePinsArgs [] = none ∧ parsePinsArgs ["--online"] = none ∧
-      parsePinsArgs ["--online", "eval/diff"] = none ∧ parsePinsArgs ["d", "--refresh"] = none ∧
-      parsePinsArgs ["d", "--online", "x"] = none := by
+    parsePinsArgs [] = none ∧ parsePinsArgs ["--online"] = none ∧ parsePinsArgs ["eval/diff"] = none ∧
+      parsePinsArgs ["eval/diff", "--online"] = none ∧
+      parsePinsArgs ["--online", "eval/diff", "c"] = none ∧
+      parsePinsArgs ["d", "c", "--refresh"] = none ∧ parsePinsArgs ["d", "c", "--online", "x"] = none := by
   decide +kernel
 
 def pinsMain (args : List String) : IO UInt32 := do
-  let some (dir, online) := parsePinsArgs args
+  let some (dir, corpus, online) := parsePinsArgs args
     | IO.eprintln pinsUsage
       return 2
-  let (code, lines) ← checkPins dir online
+  let (code, lines) ← checkPins dir corpus online
   for l in lines do IO.eprintln l
   return code
 

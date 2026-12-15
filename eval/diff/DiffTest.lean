@@ -1,12 +1,15 @@
+import Diff.Go
 import Diff.Pins
 
 /-!
 The `lake test` driver of `eval/diff/`, `testDriver` in `eval/diff/lakefile.toml`:
 `lake --dir eval/diff test`. It runs `mitos-diff pins` (`Diff.checkPins`) on the live `pins.tsv`
-and `licences.tsv`, and on scratch copies of the `cobra` and `grpc` cases: every case of the
-`check-pins.sh` part of `selftest.sh`, which moved here, as S1 to S14 in its order, then the cases of
-what the script did that the selftest did not test, and of what the Lean command does beyond it
-(N1 to N19, O1 to O11), and of the command line (C1 to C4).
+and `licences.tsv` with the GoMod corpus, and on scratch copies of the `cobra` and `grpc` rows and
+of their corpus files (`cases/<case>`, `licences/<case>/`): every case of the `check-pins.sh` part
+of the old `selftest.sh`, as S1 to S14 in its order, then the cases of what the script did that the
+selftest did not test, and of what the Lean command does beyond it (N1 to N19, O1 to O11), and of
+the command line (C1 to C4). Then `mitos-diff --refresh` (`Diff.refresh`) on a scratch copy of the
+GoMod corpus, with the real `go` on `PATH` (R1 to R8): a missing or other Go fails the suite.
 
 `--online` runs only against a stand-in `curl` that serves files from the scratch folder and logs
 its arguments, so the suite needs no network. It proves the logic around the fetch, not the fetch:
@@ -19,9 +22,11 @@ open Diff
 
 namespace DiffTest
 
-/-- The scratch folders of one run, and `eval/diff`, whose cases and rows the copies take. -/
+/-- The scratch folders of one run, `eval/diff`, whose rows the copies take, and the GoMod corpus,
+whose files they take. -/
 structure Fx where
   src : FilePath
+  corpus : FilePath
   tmp : FilePath
 
 def lookupUrl (m v : String) : String := s!"https://sum.golang.org/lookup/{m}@{v}"
@@ -34,6 +39,8 @@ def lookupBody (m v : String) (goMod : List String) : String :=
 namespace Fx
 
 def dir (fx : Fx) : FilePath := fx.tmp / "d"
+/-- The scratch corpus of `mitos-diff pins`: `cases/<case>` and `licences/<case>/`. -/
+def cor (fx : Fx) : FilePath := fx.tmp / "c"
 def web (fx : Fx) : FilePath := fx.tmp / "web"
 def log (fx : Fx) : FilePath := fx.tmp / "curl.log"
 def curl (fx : Fx) : FilePath := fx.tmp / "bin" / "curl"
@@ -57,19 +64,22 @@ def field (fx : Fx) (file c : String) (k : Nat) : IO String := do
     if fs.headD "" == c then return fs.getD k ""
   throw <| IO.userError s!"eval/diff/{file} has no row for {c}"
 
-/-- A scratch copy of `cases`: their folders, and their rows of `pins.tsv` and `licences.tsv`, in
-the files' order. -/
+/-- A scratch copy of `cases`: their rows of `pins.tsv` and `licences.tsv`, in the files' order,
+and their corpus files, each case's `go.mod` and its licence folder. -/
 def fresh (fx : Fx) (cases : List String) : IO Unit := do
-  if ← fx.dir.pathExists then IO.FS.removeDirAll fx.dir
-  IO.FS.createDirAll (fx.dir / "cases")
+  for d in [fx.dir, fx.cor] do
+    if ← d.pathExists then IO.FS.removeDirAll d
+  IO.FS.createDirAll fx.dir
+  IO.FS.createDirAll (fx.cor / "cases")
   for file in ["pins.tsv", "licences.tsv"] do
     let rows := ((← IO.FS.readFile (fx.src / file)).splitOn "\n").filter fun l =>
       cases.contains ((l.splitOn "\t").headD "")
     IO.FS.writeFile (fx.dir / file) (String.join (rows.map (· ++ "\n")))
   for c in cases do
-    IO.FS.createDirAll (fx.dir / "cases" / c)
-    for e in ← (fx.src / "cases" / c).readDir do
-      IO.FS.writeBinFile (fx.dir / "cases" / c / e.fileName) (← IO.FS.readBinFile e.path)
+    IO.FS.writeBinFile (fx.cor / "cases" / c) (← IO.FS.readBinFile (fx.corpus / "cases" / c))
+    IO.FS.createDirAll (fx.cor / "licences" / c)
+    for e in ← (fx.corpus / "licences" / c).readDir do
+      IO.FS.writeBinFile (fx.cor / "licences" / c / e.fileName) (← IO.FS.readBinFile e.path)
 
 def edit (fx : Fx) (file : String) (f : String → String) : IO Unit := do
   let p := fx.dir / file
@@ -86,7 +96,11 @@ def eachLine (fx : Fx) (file : String) (f : String → String) : IO Unit :=
   fx.edit file fun text => "\n".intercalate ((text.splitOn "\n").map fun l =>
     if l.isEmpty then l else f l)
 
-def caseFile (fx : Fx) (c name : String) : FilePath := fx.dir / "cases" / c / name
+/-- The copy's `go.mod` of case `c`. -/
+def modFile (fx : Fx) (c : String) : FilePath := fx.cor / "cases" / c
+
+/-- The copy's licence text `name` of case `c`. -/
+def licFile (fx : Fx) (c name : String) : FilePath := fx.cor / "licences" / c / name
 
 /-- Where the stand-in keeps the file it serves at `url`. -/
 def served (fx : Fx) (url : String) : FilePath :=
@@ -105,9 +119,10 @@ def webOk (fx : Fx) : IO Unit := do
     let m ← fx.field "pins.tsv" c 1
     let v ← fx.field "pins.tsv" c 2
     fx.serve (lookupUrl m v) (lookupBody m v [← fx.field "pins.tsv" c 3]).toUTF8
-    fx.serve (← fx.field "licences.tsv" c 4) (← IO.FS.readBinFile (fx.src / "cases" / c / "LICENSE"))
+    fx.serve (← fx.field "licences.tsv" c 4)
+      (← IO.FS.readBinFile (fx.corpus / "licences" / c / "LICENSE"))
   fx.serve (← fx.field "licences.tsv" "grpc" 6)
-    (← IO.FS.readBinFile (fx.src / "cases" / "grpc" / "NOTICE"))
+    (← IO.FS.readBinFile (fx.corpus / "licences" / "grpc" / "NOTICE"))
 
 def clearLog (fx : Fx) : IO Unit := do
   if ← fx.log.pathExists then IO.FS.removeFile fx.log
@@ -130,7 +145,7 @@ def expect (name : String) (ok : Bool) (detail : String) : CheckM Unit := do
 /-- `mitos-diff pins` on the copy exits `code` and prints exactly `want`. -/
 def check (fx : Fx) (name : String) (code : UInt32) (want : List String) (online : Bool := false)
     (tools : Option Tools := none) : CheckM Unit := do
-  let (got, lines) ← checkPins fx.dir online (tools.getD fx.tools)
+  let (got, lines) ← checkPins fx.dir fx.cor online (tools.getD fx.tools)
   expect name (got == code && lines.toList == want)
     s!"exit {got}, lines {repr lines}; want exit {code}, lines {repr want}"
 
@@ -139,13 +154,13 @@ def tool (msg : String) : String := s!"mitos-diff pins: {msg}"
 def allowMsg (c l : String) : String :=
   s!"{c}: licence {l} is not one of the four the design allows; the owner decides"
 
-/-- The `h1:` of cobra's `module.mod` with one more newline, as `check-pins.sh`'s `openssl` and
+/-- The `h1:` of cobra's `go.mod` with one more newline, as `check-pins.sh`'s `openssl` and
 `base64` pipeline printed it on main. -/
 def cobraChangedH1 : String := "h1:dw3yR0xAKj9QB09K7Id2O+BE6WzRl9UoRTiG//mMNjY="
 
 /-! ## The cases -/
 
-/-- The `check-pins.sh` cases of `selftest.sh`, in its order, as S1 to S14, each named after its
+/-- The `check-pins.sh` cases of the old `selftest.sh`, in its order, as S1 to S14, each named after its
 `ok:` line. S7 starts from a fresh copy, where the selftest ran it with S6's changed LICENSE still
 in place. -/
 def selftestCases (fx : Fx) : CheckM Unit := do
@@ -155,10 +170,10 @@ def selftestCases (fx : Fx) : CheckM Unit := do
   fx.fresh ["cobra"]
   check fx "S1 accepts a pin as committed" 0 []
   fx.fresh ["cobra"]
-  IO.FS.writeBinFile (fx.caseFile "cobra" "module.mod")
-    ((← IO.FS.readBinFile (fx.caseFile "cobra" "module.mod")) ++ "\n".toUTF8)
-  check fx "S2 refuses a changed module.mod" 1
-    [s!"cobra: pins.tsv says {cobraH1}, module.mod hashes to {cobraChangedH1}"]
+  IO.FS.writeBinFile (fx.modFile "cobra")
+    ((← IO.FS.readBinFile (fx.modFile "cobra")) ++ "\n".toUTF8)
+  check fx "S2 refuses a changed go.mod" 1
+    [s!"cobra: pins.tsv says {cobraH1}, cases/cobra hashes to {cobraChangedH1}"]
   fx.fresh ["cobra"]
   fx.setField "pins.tsv" "cobra" 5 "GPL-3.0"
   let gpl := ["cobra: pin does not match reviewed licence metadata", allowMsg "cobra" "GPL-3.0"]
@@ -170,7 +185,7 @@ def selftestCases (fx : Fx) : CheckM Unit := do
   fx.edit "pins.tsv" fun t => String.ofList (t.toList.reverse.dropWhile (· == '\n')).reverse
   check fx "S5 checks a last row with no newline" 1 gpl
   fx.fresh ["cobra"]
-  IO.FS.writeFile (fx.caseFile "cobra" "LICENSE") "GNU GENERAL PUBLIC LICENSE\nVersion 3, 29 June 2007\n"
+  IO.FS.writeFile (fx.licFile "cobra" "LICENSE") "GNU GENERAL PUBLIC LICENSE\nVersion 3, 29 June 2007\n"
   check fx "S6 LICENSE differs from reviewed source" 1
     [s!"cobra: LICENSE differs from reviewed source {cobraLicence}"]
   fx.fresh ["cobra"]
@@ -178,9 +193,9 @@ def selftestCases (fx : Fx) : CheckM Unit := do
   check fx "S7 pin does not match reviewed licence metadata" 1
     ["cobra: pin does not match reviewed licence metadata"]
   fx.fresh ["grpc"]
-  IO.FS.removeFile (fx.caseFile "grpc" "NOTICE")
+  IO.FS.removeFile (fx.licFile "grpc" "NOTICE")
   check fx "S8 no NOTICE" 1 ["grpc: no NOTICE"]
-  IO.FS.writeFile (fx.caseFile "grpc" "NOTICE") "changed notice\n"
+  IO.FS.writeFile (fx.licFile "grpc" "NOTICE") "changed notice\n"
   check fx "S9 NOTICE differs from reviewed source" 1
     [s!"grpc: NOTICE differs from reviewed source {grpcNotice}"]
   fx.fresh ["grpc"]
@@ -202,7 +217,7 @@ def newCases (fx : Fx) : CheckM Unit := do
   let cobraH1 ← fx.field "pins.tsv" "cobra" 3
   let cobraLicence ← fx.field "licences.tsv" "cobra" 4
   -- N1: the live files, which check-pins.sh passed on main
-  let (code, lines) ← checkPins fx.src false fx.tools
+  let (code, lines) ← checkPins fx.src fx.corpus false fx.tools
   let live ← IO.ofExcept (parsePins (← IO.FS.readFile (fx.src / "pins.tsv")))
   expect "N1 the live pins.tsv and licences.tsv pass, as check-pins.sh passed them on main"
     (code == 0 && lines.isEmpty && live.length ≥ 13) s!"exit {code}, lines {repr lines}, {live.length} pins"
@@ -210,8 +225,8 @@ def newCases (fx : Fx) : CheckM Unit := do
   fx.fresh ["cobra"]
   let grpcH1 ← fx.field "pins.tsv" "grpc" 3
   fx.setField "pins.tsv" "cobra" 3 grpcH1
-  check fx "N2 another h1: in pins.tsv, and module.mod hashes to the committed one" 1
-    [s!"cobra: pins.tsv says {grpcH1}, module.mod hashes to {cobraH1}"]
+  check fx "N2 another h1: in pins.tsv, and the go.mod hashes to the committed one" 1
+    [s!"cobra: pins.tsv says {grpcH1}, cases/cobra hashes to {cobraH1}"]
   for l in allowedLicences do
     fx.fresh ["cobra"]
     fx.setField "pins.tsv" "cobra" 5 l
@@ -231,24 +246,24 @@ def newCases (fx : Fx) : CheckM Unit := do
   fx.setField "licences.tsv" "cobra" 7 "abc"
   check fx "N6 a NOTICE hash without a source URL" 1 ["cobra: NOTICE hash without a source URL"]
   fx.fresh ["cobra"]
-  IO.FS.removeFile (fx.caseFile "cobra" "module.mod")
+  IO.FS.removeFile (fx.modFile "cobra")
   fx.setField "pins.tsv" "cobra" 5 "GPL-3.0"
-  check fx "N7 no module.mod, and the pin's later checks are skipped" 1
-    ["cobra: pin does not match reviewed licence metadata", "cobra: no module.mod"]
-  IO.FS.createDir (fx.caseFile "cobra" "module.mod")
-  check fx "N8 module.mod is a directory" 1
-    ["cobra: pin does not match reviewed licence metadata", "cobra: no module.mod"]
+  check fx "N7 no go.mod, and the pin's later checks are skipped" 1
+    ["cobra: pin does not match reviewed licence metadata", "cobra: no go.mod at cases/cobra in the corpus"]
+  IO.FS.createDir (fx.modFile "cobra")
+  check fx "N8 the go.mod is a directory" 1
+    ["cobra: pin does not match reviewed licence metadata", "cobra: no go.mod at cases/cobra in the corpus"]
   fx.fresh ["cobra"]
-  IO.FS.writeFile (fx.caseFile "cobra" "LICENSE") ""
+  IO.FS.writeFile (fx.licFile "cobra" "LICENSE") ""
   check fx "N9 an empty LICENSE" 1 ["cobra: no LICENSE"]
-  IO.FS.removeFile (fx.caseFile "cobra" "LICENSE")
+  IO.FS.removeFile (fx.licFile "cobra" "LICENSE")
   check fx "N9 no LICENSE" 1 ["cobra: no LICENSE"]
-  IO.FS.createDir (fx.caseFile "cobra" "LICENSE")
+  IO.FS.createDir (fx.licFile "cobra" "LICENSE")
   check fx "N10 LICENSE is a directory" 1
     [s!"cobra: LICENSE differs from reviewed source {cobraLicence}"]
   fx.fresh ["cobra"]
   IO.FS.writeFile (fx.dir / "licences.tsv") ""
-  IO.FS.removeFile (fx.caseFile "cobra" "module.mod")
+  IO.FS.removeFile (fx.modFile "cobra")
   check fx "N11 no reviewed licence row, and the pin's later checks are skipped" 1
     ["cobra: no reviewed licence row"]
   fx.fresh ["cobra"]
@@ -266,7 +281,8 @@ def newCases (fx : Fx) : CheckM Unit := do
   let every := "Az09_-"
   fx.setField "pins.tsv" "cobra" 0 every
   fx.setField "licences.tsv" "cobra" 0 every
-  IO.FS.rename (fx.dir / "cases" / "cobra") (fx.dir / "cases" / every)
+  IO.FS.rename (fx.cor / "cases" / "cobra") (fx.cor / "cases" / every)
+  IO.FS.rename (fx.cor / "licences" / "cobra") (fx.cor / "licences" / every)
   check fx "N13 a case name of letters, digits, _ and - passes" 0 []
   fx.fresh ["cobra"]
   fx.setField "pins.tsv" "cobra" 4 ""
@@ -363,7 +379,7 @@ def onlineCases (fx : Fx) : CheckM Unit := do
     [s!"grpc: NOTICE source differs from reviewed hash: {grpcNotice}"] true
   fx.webOk
   fx.fresh ["cobra"]
-  IO.FS.writeFile (fx.caseFile "cobra" "LICENSE") "changed\n"
+  IO.FS.writeFile (fx.licFile "cobra" "LICENSE") "changed\n"
   check fx "O10 a matching source does not hide a changed vendored LICENSE" 1
     [s!"cobra: LICENSE differs from reviewed source {cobraLicence}"] true
   fx.fresh ["cobra"]
@@ -383,23 +399,121 @@ def cliCases (fx : Fx) : CheckM Unit := do
   let seen := fun (o : String × String × UInt32) =>
     s!"exit {o.2.2}, stdout {repr o.1}, stderr {repr o.2.1}"
   fx.fresh ["cobra"]
-  let o ← run [fx.dir.toString]
+  let o ← run [fx.dir.toString, fx.cor.toString]
   expect "C1 mitos-diff pins on a clean copy prints nothing and exits 0"
     (o == ("", "", 0)) (seen o)
   fx.setField "pins.tsv" "cobra" 5 "GPL-3.0"
-  let o ← run [fx.dir.toString]
+  let o ← run [fx.dir.toString, fx.cor.toString]
   let want := "cobra: pin does not match reviewed licence metadata\n" ++ allowMsg "cobra" "GPL-3.0" ++ "\n"
   expect "C2 mitos-diff pins prints each problem on standard error and exits 1"
     (o == ("", want, 1)) (seen o)
   IO.FS.removeFile (fx.dir / "pins.tsv")
-  let o ← run [fx.dir.toString]
+  let o ← run [fx.dir.toString, fx.cor.toString]
   expect "C3 mitos-diff pins prints bad input on standard error and exits 2"
     (o == ("", tool "cannot read pins.tsv" ++ "\n", 2)) (seen o)
   for (what, args) in [("no argument", []), ("--online alone", ["--online"]),
-      ("<dir> --refresh", [fx.dir.toString, "--refresh"])] do
+      ("<dir> alone", [fx.dir.toString]), ("<dir> --online", [fx.dir.toString, "--online"]),
+      ("<dir> <corpus> --refresh", [fx.dir.toString, fx.cor.toString, "--refresh"])] do
     let o ← run args
     expect s!"C4 mitos-diff pins with {what} prints its usage on standard error and exits 2"
       (o.1 == "" && o.2.1 == pinsUsage ++ "\n" && o.2.2 == 2) (seen o)
+
+/-- A scratch copy of the GoMod corpus at `<tmp>/r/Models/GoMod/Corpus`: its `cases/`, `pins.tsv`
+and `expected.tsv`. -/
+def Fx.freshCorpus (fx : Fx) : IO FilePath := do
+  let root := fx.tmp / "r"
+  if ← root.pathExists then IO.FS.removeDirAll root
+  let c := root / "Models" / "GoMod" / "Corpus"
+  IO.FS.createDirAll (c / "cases")
+  for e in ← (fx.corpus / "cases").readDir do
+    IO.FS.writeBinFile (c / "cases" / e.fileName) (← IO.FS.readBinFile e.path)
+  for f in ["pins.tsv", "expected.tsv"] do
+    IO.FS.writeBinFile (c / f) (← IO.FS.readBinFile (fx.corpus / f))
+  return c
+
+/-- `mitos-diff --refresh` (`Diff.refresh`) on a scratch copy of the GoMod corpus, with the `go` on
+`PATH` and the release of `eval/diff/.go-version`. -/
+def refreshCases (fx : Fx) : CheckM Unit := do
+  let go := "go" ++ (← IO.FS.readFile (fx.src / ".go-version")).trimAscii.toString
+  let golden ← IO.FS.readFile (fx.corpus / "expected.tsv")
+  let rows := ((golden.splitOn "\n").filter fun l => !l.isEmpty && !l.startsWith "#").length
+  let pinned := ((← IO.FS.readFile (fx.corpus / "pins.tsv")).splitOn "\n").filter
+    fun l => !l.isEmpty && !l.startsWith "#"
+  let summary := fun (n : Nat) (state : String) =>
+    s!"GoMod: {pinned.length} cases, {n} rows, {state} ({go})"
+  let run (c : FilePath) (v : String := go) : IO (Except String String) := (refresh c v).run
+  let isOk := fun (r : Except String String) (want : String) => match r with
+    | .ok l => l == want
+    | .error _ => false
+  let seen := fun (r : Except String String) => match r with
+    | .ok l => s!"ok {repr l}"
+    | .error e => s!"error {repr e}"
+  -- R1: the committed corpus is what Go prints
+  let c ← fx.freshCorpus
+  let r ← run c
+  let now ← IO.FS.readFile (c / "expected.tsv")
+  expect "R1 the committed GoMod expected.tsv is what go mod edit -json prints: unchanged"
+    (isOk r (summary rows "unchanged") && now == golden) (seen r)
+  -- R2: a row taken out is written back
+  let lines := golden.splitOn "\n"
+  IO.FS.writeFile (c / "expected.tsv") ("\n".intercalate (lines.eraseIdx 3))
+  let r ← run c
+  let now ← IO.FS.readFile (c / "expected.tsv")
+  expect "R2 a deleted row is written back, byte for byte" (isOk r (summary rows "written") && now == golden)
+    (seen r)
+  -- R3: a new require in a case changes expected.tsv, which the nightly fails on
+  let zap := c / "cases" / "zap"
+  IO.FS.writeFile zap ((← IO.FS.readFile zap) ++ "\nrequire example.com/new v1.0.0\n")
+  let r ← run c
+  let now ← IO.FS.readFile (c / "expected.tsv")
+  expect "R3 a require added to a case adds its row, so the corpus changes"
+    (isOk r (summary (rows + 1) "written") && now != golden &&
+      (now.splitOn "\n").contains "zap\trequires\tgo-module\texample.com/new") (seen r)
+  -- R4: a case that pins.tsv does not list
+  let c ← fx.freshCorpus
+  IO.FS.writeFile (c / "cases" / "extra") "module example.com/extra\n"
+  IO.FS.writeFile (c / "expected.tsv") "left as it was\n"
+  let r ← run c
+  let now ← IO.FS.readFile (c / "expected.tsv")
+  expect "R4 a case that pins.tsv does not list is refused, and nothing is written"
+    (match r with | .error e => e.startsWith "cases/ holds [" | .ok _ => false) (seen r)
+  expect "R4: expected.tsv is as it was" (now == "left as it was\n") now
+  -- R5: another Go
+  let c ← fx.freshCorpus
+  IO.FS.writeFile (c / "expected.tsv") "left as it was\n"
+  let r ← run c "go1.99.0"
+  let now ← IO.FS.readFile (c / "expected.tsv")
+  expect "R5 another Go release is refused, and nothing is written"
+    ((match r with | .error e => e.startsWith "--refresh needs go1.99.0;" | .ok _ => false) &&
+      now == "left as it was\n") (seen r)
+  -- R6: a go.mod that Go rejects
+  let c ← fx.freshCorpus
+  IO.FS.writeFile (c / "cases" / "zap") "module (\n"
+  IO.FS.writeFile (c / "expected.tsv") "left as it was\n"
+  let r ← run c
+  let now ← IO.FS.readFile (c / "expected.tsv")
+  expect "R6 a case that Go rejects is refused, and nothing is written"
+    ((match r with | .error e => e.startsWith s!"GoMod/zap: {go} rejects it:" | .ok _ => false) &&
+      now == "left as it was\n") (seen r)
+  -- R7: expected.tsv is a link
+  let c ← fx.freshCorpus
+  let target := fx.tmp / "r" / "elsewhere"
+  IO.FS.writeFile target "left as it was\n"
+  IO.FS.removeFile (c / "expected.tsv")
+  let ln ← IO.Process.output { cmd := "ln", args := #["-s", target.toString, (c / "expected.tsv").toString] }
+  let r ← run c
+  let now ← IO.FS.readFile target
+  expect "R7 an expected.tsv that is a link is refused, and nothing is written through it"
+    (ln.exitCode == 0 && now == "left as it was\n" &&
+      match r with | .error e => e == "GoMod: expected.tsv is not a regular file" | .ok _ => false)
+    (seen r)
+  -- R8: a corpus that is not GoMod's
+  let other := fx.tmp / "r" / "Models" / "GoImport" / "Corpus"
+  IO.FS.createDirAll other
+  let r ← run other
+  expect "R8 a corpus that is not .../Models/GoMod/Corpus is refused"
+    (match r with | .error e => e.endsWith "--refresh writes only a .../Models/GoMod/Corpus" | .ok _ => false)
+    (seen r)
 
 /-- One check's line of the log, on one line whatever its name holds. -/
 def logLine (name : String) (ok : Bool) (detail : String) : String :=
@@ -420,6 +534,7 @@ def runAll (fx : Fx) : IO (Array (String × Bool × String)) := do
   part "new" (newCases fx)
   part "online" (onlineCases fx)
   part "command line" (cliCases fx)
+  part "refresh" (refreshCases fx)
   results.get
 
 end DiffTest
@@ -434,8 +549,9 @@ def main (args : List String) : IO UInt32 := do
   let some src := bin.parent >>= (·.parent) >>= (·.parent) >>= (·.parent)
     | IO.eprintln s!"mitos-diff-test: cannot find eval/diff from {bin}"
       return 2
+  let corpus := src / ".." / ".." / "examples" / "acme" / "Models" / "GoMod" / "Corpus"
   let tmp ← IO.FS.createTempDir
-  let results ← tryFinally (runAll ({ src, tmp } : Fx)) (IO.FS.removeDirAll tmp)
+  let results ← tryFinally (runAll ({ src, corpus, tmp } : Fx)) (IO.FS.removeDirAll tmp)
   for (name, ok, detail) in results do IO.println (logLine name ok detail)
   let failed := results.filter (!·.2.1)
   IO.println s!"mitos-diff-test: {results.size} checks, {failed.size} failed"

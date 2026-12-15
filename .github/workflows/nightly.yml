@@ -142,11 +142,16 @@ jobs:
           path: .lake/mutants/
           if-no-files-found: ignore
 
+  # The differential run, on gate 7's corpora: each corpus refreshed with its oracle, where any
+  # change fails; the go.mod pins against sum.golang.org and the reviewed licence sources; and the
+  # graph on the 13 pinned repositories, with exactly the 20 designated GoMod pairs, every span of
+  # which check-evidence.sh re-reads with git. Gate 7 compares each corpus with its plugin on every
+  # run of ci.yml's accept lane.
   diff:
     runs-on: ubuntu-24.04
     env:
       LAKE_NO_CACHE: '1'
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -158,47 +163,94 @@ jobs:
       - name: Go from eval/diff/.go-version (SHA256 pinned in install-go.sh, retried)
         run: .github/scripts/install-go.sh
 
+      - name: PyYAML 6.0.1 by hash, for the GhaUses oracle
+        shell: bash
+        run: |
+          python3 -m venv "$RUNNER_TEMP/oracle-venv"
+          "$RUNNER_TEMP/oracle-venv/bin/pip" install --quiet --disable-pip-version-check --no-deps --only-binary :all: --require-hashes \
+            -r <(printf '%s\n' 'PyYAML==6.0.1 --hash=sha256:6c22bec3fbe2524cde73d7ada88f6566758a8f7227bfbf93a408a9d86bcc12a0')
+
       - name: Judged files pass gate 1 before any build
         id: judged
         run: lake exe mitos-gate accept --all --lint-only
 
-      - name: Build eval/diff and run its lake test and selftest
+      - name: Build eval/diff and run its lake test, which runs mitos-diff --refresh with the pinned Go
         if: ${{ success() && steps.judged.outcome == 'success' }}
         run: |
           lake --dir eval/diff build
           lake --dir eval/diff test
-          eval/diff/selftest.sh
 
-      - name: The pins match their bytes, sum.golang.org and the reviewed licence sources
-        if: ${{ success() && steps.judged.outcome == 'success' }}
-        run: lake --dir eval/diff exe mitos-diff pins eval/diff --online
+      - name: The pins match the GoMod corpus's bytes, sum.golang.org and the reviewed licence sources
+        if: ${{ !cancelled() && steps.judged.outcome == 'success' }}
+        run: lake --dir eval/diff exe mitos-diff pins eval/diff examples/acme/Models/GoMod/Corpus --online
 
-      - name: Go rewrites the vendored outputs, then the differential run compares them with the plugin
-        if: ${{ success() && steps.judged.outcome == 'success' }}
+      - name: Refresh each corpus with its oracle (eval/oracle for GoImport, GoEnv and GhaUses, Go for GoMod)
+        id: refresh
+        if: ${{ !cancelled() && steps.judged.outcome == 'success' }}
         shell: bash
         run: |
           status=0
-          lake --dir eval/diff exe mitos-diff eval/diff --refresh > "$RUNNER_TEMP/diff.md" || status=$?
-          { echo '### Differential run (go.mod, refreshed with Go)'; cat "$RUNNER_TEMP/diff.md"; } >> "$GITHUB_STEP_SUMMARY"
+          {
+            PATH="$RUNNER_TEMP/oracle-venv/bin:$PATH" eval/oracle/refresh.sh examples/acme/Models/*/Corpus &&
+              lake --dir eval/diff exe mitos-diff --refresh examples/acme/Models/GoMod/Corpus
+          } > "$RUNNER_TEMP/refresh.txt" || status=$?
+          cat "$RUNNER_TEMP/refresh.txt"
+          { echo '### Corpus refresh'; echo '```'; cat "$RUNNER_TEMP/refresh.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           exit "$status"
 
-      - name: Go printed the vendored bytes (the refresh left the tree clean)
-        if: ${{ !cancelled() }}
+      - name: The refresh changed no corpus
+        if: ${{ !cancelled() && steps.refresh.outcome != 'skipped' }}
         run: |
-          moved=$(git status --porcelain --untracked-files=all -- eval/diff)
+          moved=$(git status --porcelain --untracked-files=all -- examples/acme/Models)
           if [ -n "$moved" ]; then
             printf '%s\n' "$moved"
-            git diff --stat -- eval/diff
-            echo "::error::Go $(cat eval/diff/.go-version) does not print the vendored module.json bytes"
+            git diff -- examples/acme/Models
+            echo "::error::an oracle no longer prints a committed corpus table (examples/acme/Models/*/Corpus); refresh it in a PR, which gate 7 then judges"
             exit 1
           fi
 
-      - if: ${{ !cancelled() }}
+      - name: Build the gate and the runner
+        id: runner
+        if: ${{ !cancelled() && steps.judged.outcome == 'success' }}
+        run: |
+          lake build mitos-gate
+          lake --dir run build mitos-run
+
+      - name: The graph on the 13 pinned repositories, with exactly the 20 designated GoMod pairs
+        id: graph
+        if: ${{ !cancelled() && steps.runner.outcome == 'success' }}
+        shell: bash
+        run: |
+          status=0
+          start=$(date +%s)
+          run/.lake/build/bin/mitos-run graph --repos run/repos.tsv --out "$RUNNER_TEMP/graph" \
+            --pinned examples/acme/Models/GoMod/Corpus --expect run/pinned-pairs.tsv || status=$?
+          {
+            echo "### Graph on the pinned repositories: mitos-run exit $status, $(( $(date +%s) - start )) s"
+            if [ -f "$RUNNER_TEMP/graph/graph.md" ]; then cat "$RUNNER_TEMP/graph/graph.md"; else echo 'No graph.md: the run wrote no result.'; fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+
+      - name: Every span of the graph reads its key at its pinned commit (check-evidence.sh)
+        if: ${{ !cancelled() && steps.graph.outcome != 'skipped' }}
+        shell: bash
+        run: |
+          if [ ! -f "$RUNNER_TEMP/graph/graph.json" ]; then
+            echo "::error::mitos-run wrote no graph.json, so no span was re-read"
+            exit 1
+          fi
+          run/check-evidence.sh run/repos.tsv "$RUNNER_TEMP/graph/clones" "$RUNNER_TEMP/graph/graph.json" \
+            | tee "$RUNNER_TEMP/evidence.txt"
+          { echo '### check-evidence.sh'; cat "$RUNNER_TEMP/evidence.txt"; } >> "$GITHUB_STEP_SUMMARY"
+
+      - if: ${{ !cancelled() && steps.graph.outcome != 'skipped' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: diff-report
-          path: ${{ runner.temp }}/diff.md
-          if-no-files-found: ignore
+          name: graph
+          path: |
+            ${{ runner.temp }}/graph/graph.md
+            ${{ runner.temp }}/graph/graph.json
+          if-no-files-found: error
 
   resolve:
     runs-on: ubuntu-24.04
