@@ -7,6 +7,7 @@ public import Mutants.CommentProbe
 public import Mutants.CrossCheck
 public import Mutants.Output
 public import Mutants.Verdict
+public import Mutants.Aggregate
 public import Mutants.Implied
 public import Mutants.Lint
 public import Mutants.CaseModule

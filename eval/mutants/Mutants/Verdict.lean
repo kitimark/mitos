@@ -277,6 +277,37 @@ theorem runPasses_shard {control : Run} {cases ts : List String} {rs : List Resu
     runPasses .shard control cases rs ts = passes control cases rs := by
   simp [runPasses, Scope.gaps]
 
+/-- `passes` reads the results as a multiset: the order they come in does not change it. -/
+theorem passes_perm {control : Run} {cases : List String} {rs rs' : List Result}
+    (h : rs.Perm rs') : passes control cases rs = passes control cases rs' := by
+  have hc : (fun c => rs.countP (·.name == c) == 1) = (fun c => rs'.countP (·.name == c) == 1) :=
+    funext fun c => by rw [h.countP_eq]
+  have ha : rs.all (fun r => cases.contains r.name && r.ok) =
+      rs'.all (fun r => cases.contains r.name && r.ok) := by
+    rw [Bool.eq_iff_iff]
+    simp only [List.all_eq_true]
+    exact ⟨fun H r hr => H r (h.mem_iff.2 hr), fun H r hr => H r (h.mem_iff.1 hr)⟩
+  simp only [passes, hc, ha]
+
+theorem breakers_perm {rs rs' : List Result} (h : rs.Perm rs') (t : String) :
+    (breakers rs t).Perm (breakers rs' t) :=
+  h.filterMap _
+
+/-- Which Challenge theorems no refuted case breaks depends on the results as a multiset only. -/
+theorem unbroken_perm {theorems : List String} {rs rs' : List Result} (h : rs.Perm rs') :
+    unbroken theorems rs = unbroken theorems rs' := by
+  unfold unbroken
+  congr 1
+  funext t
+  rw [(breakers_perm h t).isEmpty_eq]
+
+/-- The verdict of a run depends on its results as a multiset only: not on the order in which the
+cases finished, nor on the order in which shards hand their results over. -/
+theorem runPasses_perm {scope : Scope} {control : Run} {cases ts : List String}
+    {rs rs' : List Result} (h : rs.Perm rs') :
+    runPasses scope control cases rs ts = runPasses scope control cases rs' ts := by
+  simp only [runPasses, passes_perm h, unbroken_perm h]
+
 inductive Prep where
   | written
   | refusedAsExpected
