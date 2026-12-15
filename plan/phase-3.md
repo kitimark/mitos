@@ -101,11 +101,12 @@ time, and the author rows start after item 2 through P3-004 and P3-007. P3-008 t
    starts after #641, and every pilot plugin proves the new obligation from its first line.
 3. **Refactor first on the core lane** (an ordering note from the owner's rule 2, below, not a
    rule `docs/process.md` states). P3-004 builds on
-   `WellFormed.eq_of_id` (`core/Mitos/Core/Graph.lean:70`) and `derivations_key_inj`
-   (`core/Mitos/Core/Spec/Derivations.lean:57`). #394, PR #638, opened at 16:50 UTC on 28 Nov and
-   merged on 29 Nov, replaced the first with `WellFormed.injOn` on `Set.InjOn`, and `WellFormed`
-   stays `Nodup` (`Graph.lean:68`). #595 step 2 restates the second on `Set.InjOn`, after step 1 in
-   #595's order. So P3-004 waits for #394, then #595 steps 1 and 2. Steps 3 and 4 are not needed.
+   `WellFormed.injOn` (`core/Mitos/Core/Graph.lean:75`) and `derivations_key_inj` on `Set.InjOn`
+   (`core/Mitos/Core/Spec/Derivations.lean:62`). When this plan was written they were
+   `WellFormed.eq_of_id` and `derivations_key_inj` on ids. #394, PR #638, opened at 16:50 UTC on
+   28 Nov and merged on 29 Nov, replaced the first with `WellFormed.injOn`, and `WellFormed`
+   stays `Nodup` (`Graph.lean:73`). #595 step 2 restated the second on `Set.InjOn`, after step 1
+   in #595's order. So P3-004 waits for #394, then #595 steps 1 and 2. Steps 3 and 4 are not needed.
 4. **#147.** Its toolchain bump re-records every plugin. It never lands between two core PRs, and
    never between a model row and its author row.
 
@@ -291,9 +292,9 @@ accept time against exit criterion 7 (#953).
 
 1. From rule 2: #394 and #595 steps 1 and 2 come before P3-004 (item 3 above), which proves from their
    `Set.InjOn` forms, so nothing is proved twice.
-2. From rule 1: P3-004's executable definitions sit in the spec. Its proofs use lemmas read in
-   Mathlib's source at v4.36.0 (rev fc4f59e, as `core/lake-manifest.json` pins):
-   `List.nodup_zipIdx_map_snd` (`Mathlib/Data/List/Sigma.lean:143`) for ids that are positions, `Set.InjOn`
+2. From rule 1: P3-004's executable definitions sit in the spec. Its proofs use Init's
+   `List.zipIdx_map_snd` and `List.nodup_range'` for ids that are positions, and lemmas read in
+   Mathlib's source at v4.36.0 (rev fc4f59e, as `core/lake-manifest.json` pins): `Set.InjOn`
    (`Mathlib/Data/Set/Operations.lean:308`), and `List.inj_on_of_nodup_map` and
    `List.Nodup.map_on` (`Mathlib/Data/List/Nodup.lean:199`, `:195`).
 3. From rule 2, outside Lean proofs: P3-002 moves `Score.GoMod.reads` and `readsToy` into the models
@@ -429,7 +430,7 @@ files" orders a path that two cells name.
 | P3-001 | `gate/MitosGate/AcceptAll.lean` and `Suite.AcceptAll` (they replaced `accept-plugins.sh` and its test, #1017), the accept job, the `run/` steps and the 5 Lean cache blocks of `.github/workflows/ci.yml`, the cache blocks of `.github/actions/setup/action.yml`, `.github/scripts/bump-lean.sh` and its test, `gate/MitosGate/Workflow/CacheKey.lean`, `gate/MitosGate/Workflow/CiShape.lean`, `.github/scripts/gate-tests.test.py`, `.github/scripts/run-boundary.sh`, `gate/MitosGate/RunBoundary.lean` and `Suite.RunBoundary` (they replaced its static checks and its test, #1018), `gate/MitosGate/Workflow/NoCache.lean`, `run/lakefile.toml`, `run/lean-toolchain`, `run/lake-manifest.json`, `run/Main.lean`, `run/RunTest.lean` and `run/RunTest/` (replaced `run/test.sh`, #933) | `examples/acme/accepted/*.json`, `gate-test/MitosGateTest/Suite/WorkflowPins.lean`, `eval/diff/lakefile.toml` | `.github/workflows/nightly.yml`, the rest of `gate/`, `eval/`, `examples/` |
 | P3-002 | the `reads` definitions in `examples/acme/Models/GoMod.lean` and `ToyRequire.lean`, `examples/acme/Models/GoMod/Corpus/` and `ToyRequire/Corpus/`, `examples/acme/models.lock`, `examples/acme/accepted/*.json`, `modelFiles` and the gate 0 lock check in `gate/MitosGate/Accept.lean`, one new case in `eval/cheats/`, `eval/score/Score/GoMod.lean`, the `reads` calls in `eval/score/Score.lean`, `copyLeanTree` in `gate/MitosGate/Util.lean`, the `lock-models` text in `gate/Main.lean`, in `docs/process.md` only the lock paragraph of "Lock files pin meaning" and the gate 0 cell of the gates table (the meanings of the cheat `expect` keys, `model_approved` and `lock_append` among them, live in `gate/MitosGate/Cheats.lean` and `CheatsRun.lean`) | `eval/diff/cases/`, `eval/diff/triage.tsv`, `eval/diff/licences.tsv`, `eval/diff/pins.tsv`, the network (the pin recipe) | each model's `Holds`, `examples/acme/Plugins/`, `eval/diff/` |
 | P3-003 | `gate/MitosGate/Sandbox.lean`, `gate/MitosGate/SandboxCli.lean`, the `sandbox` case of `gate/Main.lean`, `gate-test/MitosGateTest/Suite/SandboxArgv.lean`, `SandboxProbes.lean` and `SandboxAuthor.lean`, `gate/author-sandbox.sh` and `gate/sandbox-test.sh` (deleted as their cases move) | the judging directory in `gate/MitosGate/Accept.lean` | `gate/MitosGate/Accept.lean`, `gate/MitosGate/Watch/`, the other cases of `gate/Main.lean` |
-| P3-004 | `core/Mitos/Core/Spec/Run.lean`, one import line in `core/Mitos/Core/Spec.lean`, `core/Mitos/Proofs/Run.lean`, `statements.lock` | `core/Mitos/Core/Graph.lean`, `core/Mitos/Core/Spec/Derivations.lean`, `core/Mitos/Proofs/Resolve/` | `core/Mitos/Core.lean` and what it imports, `core/Challenge/`, `core/comparator.json`, `core/Mitos/Impl/`, `examples/` |
+| P3-004 | `core/Mitos/Core/Spec/Run.lean`, one import line in `core/Mitos/Core/Spec.lean`, `core/Mitos/Proofs/Run.lean`, one line of `core/Mitos/Proofs/README.md`, `statements.lock` | `core/Mitos/Core/Graph.lean`, `core/Mitos/Core/Spec/Derivations.lean`, `core/Mitos/Proofs/Resolve/` | `core/Mitos/Core.lean` and what it imports, `core/Challenge/`, `core/comparator.json`, `core/Mitos/Impl/`, `examples/` |
 | P3-005 | `gate/MitosGate/Worker.lean`, the judging-directory writer in `gate/MitosGate/Accept.lean` (factored, no change in behaviour), the `extract` case of `gate/Main.lean` | `gate/MitosGate/Sandbox.lean`, `examples/acme/` | `gate/MitosGate/GateId.lean`, `gate/MitosGate/Watch/`, the other cases of `gate/Main.lean` |
 | P3-006 | `gate/MitosGate/Corpus.lean`, `gate/MitosGate/GateId.lean`, the gate 7 call in `gate/MitosGate/Accept.lean`, the gate-number parse in `gate/MitosGate/Cheats.lean`, new cases in `eval/cheats/` and each strengthened `expect` line it lists, the gates table but its gate 0 cell (P3-002's), the gate 7 and 8 text and the sentence on them under "What gate 6 does not show" in `docs/process.md` | `gate/MitosGate/Worker.lean`, `examples/acme/Models/*/Corpus/` | `examples/acme/Models/`, `examples/acme/models.lock`, `eval/diff/` |
 | P3-007 | all of `run/` but `run/lean-toolchain`, `ingest` in `eval/score/Score.lean`. A new require in `run/`, or a key or value of `run/lakefile.toml` outside the schema of `mitos-gate run-boundary` (`gate/MitosGate/RunBoundary.lean`), needs a `gate/` change, which the owner merges | `core/Mitos/Core/Spec/Run.lean`, the worker protocol, `eval/diff/pins.tsv` and `licences.tsv`, `examples/acme/Models/GoMod/Corpus/` | `examples/acme/`, `gate/`, `core/`, `.github/` |
