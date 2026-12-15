@@ -56,9 +56,9 @@ def usage : String := "usage: mitos-mutants [--paranoid] [--keep] [--jobs N] [--
   Before anything else, it builds the approved Challenge and compares what Lean declares in it
   and how Lean's parser reads it with what its line reader read, and it builds every Challenge it
   will generate for the cases and compares what Lean declares in each with what it must state; any
-  difference stops it (exit 2). It also stops (exit 2) when a module under core/Mitos/Impl/ has a
-  theorem that names a constant of those modules: a mutant of that constant would break it and read
-  UNBOUND. Such facts go under core/Mitos/Proofs/, which no hole run builds."
+  difference stops it (exit 2). It also stops (exit 2) when a theorem written in a module under
+  core/Mitos/Impl/ names a constant of those modules: a mutant of that constant would break it and
+  read UNBOUND. Such facts go under core/Mitos/Proofs/, which no hole run builds."
 
 structure Config where
   paranoid : Bool := false
