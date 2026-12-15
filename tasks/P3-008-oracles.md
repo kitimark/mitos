@@ -11,7 +11,7 @@ escalation: hint → automation → stronger model → pair → split → revisi
 
 ## Context
 - Plan row P3-008 in `plan/phase-3.md` (wave W1, class A, an agent merges it), issue #669. This PR
-  leaves `plan/` alone: the row's Issue link lands in a separate plan PR (#698). Owns
+  leaves `plan/` alone: the row's Issue link lands separately (see #698). Owns
   `eval/oracle/` (new). Reads `eval/diff/Diff/Go.lean` and `.github/scripts/install-go.sh`. Must
   not touch `eval/diff/` or `examples/acme/`. P3-010, P3-011, P3-012 and P3-016 build on it. P3-002
   runs beside it and writes the first two corpora.
@@ -28,7 +28,8 @@ escalation: hint → automation → stronger model → pair → split → revisi
 ## Design
 depth: build. The files under `modules` build with Go 1.24.7. `go vet` is clean, `gofmt -l` lists
 nothing, and `eval/oracle/test.sh` passes: 5 Go tests and 32 subtests, 9 shell checks and 16 of 16
-planted mutants caught. Fixtures F1 to F3 and R1 to R15.
+planted mutants caught. Fixtures F1 to F3 and R1 to R15. The follow-ups of #697 make it 6 Go
+tests, 43 subtests, 25 mutants, F2 13 cases and R1 to R19.
 
 revisit_when: none. It waits for no row. P3-002 writes the GoMod and ToyRequire corpora in
 parallel, and `eval/oracle` does not refresh either of them (`notRefreshed`).
@@ -103,28 +104,34 @@ statements: named behaviours, each pinned where it says.
 - S2 idempotent, and nothing else is written: a second run prints `unchanged` and writes nothing,
   and after a run the corpus holds only `cases/`, `expected.tsv` and `pins.tsv`, so there is no
   temporary file for `models.lock` to pin (`TestFixtureCorpora`, `TestCheckMode`, `test.sh`).
-  `expected.tsv` is written in place, and only when its bytes differ.
+  `expected.tsv` is written in place, and only when its bytes differ (`TestFixtureCorpora`: a hard
+  link outside the corpus holds the new bytes, and an unchanged run keeps the modification time).
 - S3 all or nothing: any refused case leaves `expected.tsv` byte for byte as it was, and the error
   names `<M>/<case>` and says `expected.tsv not written`; every case is read before any write
-  (`TestRefusedCaseWritesNothing`, R1 to R15).
+  (`TestRefusedCaseWritesNothing`, R1 to R19).
 - S4 case set: the case column of `pins.tsv` equals the regular non-dot files of `cases/`. There is
   at least one case, none is listed twice, and each name matches `[A-Za-z0-9_-][A-Za-z0-9._-]*`
-  (`TestCorpusShape`).
+  (`TestCorpusShape`). The corpus directory and `cases/` are directories, and `pins.tsv`,
+  `expected.tsv` when it exists and each case are regular files, not symbolic links; anything else
+  is refused in either mode before any read or write (`TestCorpusShape`).
 - S5 pinned tools: another Go is refused before the build, with `go env GOVERSION` asked from `/`
   so a `go.mod` in the caller's directory cannot change the answer (`test.sh`, a fake `go1.99.0`
   and a fake `go` that answers wrongly outside `/`), and another PyYAML is refused on every GhaUses
   case (`test.sh`, a fake `yaml` 5.4.1).
 - S6 key rule: a key is non-empty, valid UTF-8, and has no character U+0000 to U+001F or U+007F
-  (R2 to R4, R10, R11, R13).
+  (R2 to R4, R10, R11, R13, R16).
 - S7 truth: each oracle gives the rows of its fixture corpus F1 to F3.
 - S8 no self-written golden: `refresh.sh testdata/GhaUses` exits 2 and writes nothing (`test.sh`).
 - S9 check mode: `--check` writes nothing (not even a temporary file in the corpus), prints a
   unified diff and exits 1 when a corpus differs, exits 0 when none does, and exits 2 on a refusal.
   With no corpus named it covers every `examples/acme/Models/*/Corpus`, and exits 2 when there is
-  none. A run without `--check` that names no corpus exits 2 with the usage (`TestCheckMode`,
-  `test.sh`).
-- S10 the tests bite: 16 planted mutants, one per rule above, each make `go test` fail
-  (`mutants.py`, run by `test.sh`).
+  none. A run without `--check` that names no corpus exits 2 with the usage and writes nothing,
+  also in a tree that holds corpora. Every argument after an optional leading `--check` is a
+  corpus, and one that starts with `-` is refused before any corpus is read (`TestCheckMode`,
+  `TestParseArgs`, `test.sh`).
+- S10 the tests bite: 25 planted mutants each make `go test` fail (`mutants.py`, run by
+  `test.sh`). They cover the Go and Python rules; S5 and S8 live in `refresh.sh` and `test.sh`,
+  so no planted mutant covers them.
 - S11 the summary line names the tools: `<M>: <n> cases, <r> rows, <state> (<tool>)`, with `<state>`
   `written`, `unchanged` or `differs` and `<tool>` `go1.24.7` or `python 3.13.18, PyYAML 6.0.1`
   (`TestSummaryNamesTheTools`). No version goes into `expected.tsv`.
@@ -146,7 +153,8 @@ file.
   does), `nonliteral` (a variable, a constant, `"A" + "B"` and a call give no row), `paren`
   (`(("X"))` and `(os.Getenv)("Y")`), `escape` (hex and octal escapes), `notos` (another package
   imported as `os`, and `syscall.Getenv`), `blank` (`import _ "os"`, and a field named `os`),
-  `setenv` (`Setenv`, `Unsetenv` and `ExpandEnv` give no row), `duplicate`, `crlf`. 12 cases, 13
+  `setenv` (`Setenv`, `Unsetenv` and `ExpandEnv` give no row), `duplicate`, `crlf`, `dotshadow` (a
+  local `Getenv` under `import . "os"` gives no row, and `LookupEnv` does). 13 cases, 14
   rows.
 - F3 `testdata/GhaUses/`: `steps`, `reusable` (`jobs.<id>.uses`), `quoted` (double and single
   quotes, `docker://`, `./`), `anchor` (an alias is read), `flow`, `block-scalar`, `not-uses`
@@ -157,7 +165,9 @@ file.
 - R1 to R15 `testdata/refuse/<M>/`: GoImport R1 `syntax`, R2 `tab-key`, R3 `not-utf8-key`, R4
   `empty-key`; GoEnv R5 `syntax`; GhaUses R6 `two-docs`, R7 `jobs-list`, R8 `no-jobs`, R9
   `uses-mapping`, R10 `surrogate`, R11 `newline-key`, R12 `bad-yaml`, R13 `empty-uses`, R14
-  `not-utf8`, R15 `repeated-key` (`uses` twice in one step). Each is added to a copy of its model's
+  `not-utf8`, R15 `repeated-key` (`uses` twice in one step); from #697, GoImport R16 `del-key`
+  (`import "a\x7fb"`), GhaUses R17 `repeated-jobs`, R18 `repeated-job` (a job id twice), R19
+  `repeated-steps`. Each is added to a copy of its model's
   fixture corpus, beside the good cases, so each also tests all or nothing.
 
 cut_line: ships `eval/oracle/` with three oracles (GoImport, GoEnv, GhaUses), `refresh.sh` with
@@ -287,7 +297,9 @@ them.
   strings read). This holds whatever the import's name is (`_`, `.` or an alias), and includes
   `"C"`. Build constraints are ignored, so a `//go:build ignore` file still imports. CRLF line ends
   change nothing. A case that go/parser rejects is refused, and so is a case with invalid UTF-8,
-  since the scanner rejects it.
+  since the scanner rejects it. go/parser is the truth, not `go list`: go/parser accepts import
+  paths that `go list` rejects, such as `"a b"`, `"a\\b"`, `"fmt "` and a path with U+0085, and
+  the oracle writes a row for each.
 - **GoEnv** (`goenv.go`): the same parse. It gives one `requires` row for each call, anywhere in the
   file, of package os's `Getenv` or `LookupEnv` with exactly one argument that is a string literal
   once its parentheses are removed. The key is the literal's value. The file's `import "os"` specs
@@ -313,7 +325,8 @@ them.
 as YAML reads it, unchanged: the oracle runs no expression, reads no matrix and resolves no input.
 The same goes for a `.` path or a `docker://` reference: the key is the string.
 
-**The corpus that refresh accepts.** The directory is `.../Models/<M>/Corpus`. `<M>` has an oracle,
+**The corpus that refresh accepts.** The directory is `.../Models/<M>/Corpus`. Refresh checks only
+the `<M>/Corpus` part: the name of the directory above `<M>` is not read. `<M>` has an oracle,
 or is listed as not refreshed (GoMod, ToyRequire). `pins.tsv` lists at least one case, none twice,
 in its first column, and refresh reads no other column. Lines that are empty or start with `#` are
 skipped. The regular files of `cases/` whose names do not start with `.` are exactly those cases.
