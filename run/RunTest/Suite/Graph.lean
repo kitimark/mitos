@@ -59,6 +59,10 @@ def checks : IO (List (String × Bool)) := do
   let reposFile := tmp / "repos.tsv"
   IO.FS.writeFile reposFile (head ++ repoLine "web" ++ repoLine "sdk")
   let ws := (root / "examples" / "acme").toString
+  -- one plugin, and one cached worker, for each accepted record: a pilot that adds a record
+  -- moves the count, not the test
+  let records := ((← (root / "examples" / "acme" / "accepted").readDir).filter
+    fun e => e.fileName.endsWith ".json").size
   let gate := (root / ".lake" / "build" / "bin" / "mitos-gate").toString
   let clones := tmp / "clones"
   let baseWith (w g : String) (repos out : System.FilePath) : List String :=
@@ -171,7 +175,7 @@ def checks : IO (List (String × Bool)) := do
     [ ("fixture-graph: the run is clean, exit 0", c1 == 0),
       ("fixture-graph: graph.json is JSON with an edge web to sdk", arr "edges" == 1),
       ("fixture-graph: graph.json holds facts", arr "facts" ≥ 2),
-      ("fixture-graph: graph.md names the counts", md1.startsWith "# mitos-run graph\n\nrepositories: 2\nplugins: 2\n"),
+      ("fixture-graph: graph.md names the counts", 2 ≤ records && md1.startsWith s!"# mitos-run graph\n\nrepositories: 2\nplugins: {records}\n"),
       ("fixture-evidence: check-evidence.sh finds no mismatch", ec == 0 && (evid.splitOn " 0 mismatches").length == 2),
       ("tampered-copy: an untampered copy of graph.json passes check-evidence.sh",
         tCopy == 0 && has oCopy " 0 mismatches"),
@@ -185,9 +189,9 @@ def checks : IO (List (String × Bool)) := do
         tChain == 1 && has oChain chainMsg && has oChain " 1 mismatches"),
       ("rerun-same-bytes: a second run writes the same graph.json", c2 == 0 && json1 != "" && json1 == json2),
       ("worker-cache: --worker-cache keeps one worker per plugin, and the default cache goes with work/",
-        entries == 2 && !(← exists' (out1 / "work"))),
+        2 ≤ records && entries == records && !(← exists' (out1 / "work"))),
       ("worker-cache-warm: a run with the cache full writes the same graph.json and adds no entry",
-        c3 == 0 && json3 == json1 && entries3 == 2 && stamp.isSome && stamp3 == stamp),
+        c3 == 0 && json3 == json1 && entries3 == records && stamp.isSome && stamp3 == stamp),
       ("out-exists: an existing --out aborts, exit 2", cExists == 2),
       ("bad-repos-row: a row with no URL aborts with no graph", cBad == 2 && !(← exists' (outBad / "graph.json"))),
       ("dup-path-tree: a tree with a path twice aborts with no graph", cDup == 2 && !(← exists' (outDup / "graph.json"))),
