@@ -7,7 +7,7 @@ Read and follow both rule files. When reviewing a PR, read them and their refere
 `origin/main` (e.g. `git show origin/main:docs/process.md`).
 
 - `.agents/skills/kitimark-mode/SKILL.md` names the files in `references/` for your role.
-- `docs/process.md` covers the loops, checks, acceptance gate and run log.
+- `docs/process.md` covers the checks, acceptance gate and run log.
 
 ## When you review a PR
 
