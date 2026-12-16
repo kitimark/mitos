@@ -10,15 +10,10 @@ public import Std.Data.String.ToNat
 import all Init.Data.Repr
 import all Init.Data.String.Defs
 
-@[expose] public section
+-- `Message` keeps its text private, so its section exposes no bodies.
+public section
 
 namespace MitosGate.ContentId
-
-def splitLines (s : String) : List String :=
-  if s.isEmpty then []
-  else
-    let ls := s.splitOn "\n"
-    if s.endsWith "\n" then ls.dropLast else ls
 
 /-- An error of `content-id`, built from fixed text and `quote`d values. -/
 structure Message where
@@ -45,6 +40,20 @@ def quote (s : String) (max : Nat := 60) : Message :=
     else if c == '\\' then acc ++ "\\\\"
     else acc.push c
   Message.ofString ("\"" ++ (cs.take max).foldl esc "" ++ (if cs.length > max then "\"..." else "\""))
+
+end MitosGate.ContentId
+
+end
+
+@[expose] public section
+
+namespace MitosGate.ContentId
+
+def splitLines (s : String) : List String :=
+  if s.isEmpty then []
+  else
+    let ls := s.splitOn "\n"
+    if s.endsWith "\n" then ls.dropLast else ls
 
 def modeHeaders : List String := ["old mode ", "new mode ", "deleted file mode ", "new file mode "]
 
