@@ -10,15 +10,15 @@ are accepted only with machine-checked proofs of Mitos-owned obligations.
 ## Status
 
 As of 28 Nov 2026, with the Land update below from 3 Dec and the Phase 3 and Watch updates from 14 Dec. The live view is the [milestones](https://github.com/kitimark/mitos/milestones):
-each open plan row is an issue in its milestone.
+each piece of work is an issue in its milestone.
 
 | Track | State | Plan |
 |---|---|---|
-| Phase 0 and Phase 1 | Complete. | `plan/phase-0.md`, `plan/phase-1.md` |
-| Phase 2: chains and the first real extractor | Closing. Every task is merged except P2-011's toolchain bump ([#147](https://github.com/kitimark/mitos/issues/147)): the chain resolver with its proofs, the chain mutants, the go.mod model and plugin, the differential run against `go mod edit -json`, and the nightly scorecard. The nightly has been green since 21 Nov. The milestone stays open for #147, the follow-up issues and the owner's phase review. | `plan/phase-2.md` |
+| Phase 0 and Phase 1 | Complete. | [Milestone 1](https://github.com/kitimark/mitos/milestone/1?closed=1) |
+| Phase 2: chains and the first real extractor | Closing. Every task is merged except P2-011's toolchain bump ([#147](https://github.com/kitimark/mitos/issues/147)): the chain resolver with its proofs, the chain mutants, the go.mod model and plugin, the differential run against `go mod edit -json`, and the nightly scorecard. The nightly has been green since 21 Nov. The milestone stays open for #147, the follow-up issues and the owner's phase review. | [Milestone 2](https://github.com/kitimark/mitos/milestone/2?closed=1) |
 | Phase 3: agent-written extractors on real repos | In progress. The runner, P3-007, merged on 12 Dec ([#1116](https://github.com/kitimark/mitos/pull/1116)). | `plan/phase-3.md` |
-| Land | A fresh native owner `/land` requests a normal rebase merge after required checks. [Use the Land workflow](tasks/land-command-workflow.md) | `plan/land.md` (historical track) |
-| Watch: one Lean waiter for GitHub ([#502](https://github.com/kitimark/mitos/issues/502)) | Dropped on 14 Dec. The pure Lean modules under `gate/MitosGate/Watch/` were removed unused, and the IO shell and the switch-over, P2-022 to P2-029, will not be built. The design stays in `tasks/502-watch/` as history. | `plan/phase-2.md` |
+| Land | An owner `/land` squash-merges the PR once its required checks pass. [How Land works](docs/land.md) | [Milestone 5](https://github.com/kitimark/mitos/milestone/5) |
+| Watch: one Lean waiter for GitHub ([#502](https://github.com/kitimark/mitos/issues/502)) | Dropped on 14 Dec. The pure Lean modules under `gate/MitosGate/Watch/` were removed unused, and the IO shell and the switch-over, P2-022 to P2-029, will not be built. Its design is in git history and on #502. | [Milestone 6](https://github.com/kitimark/mitos/milestone/6?closed=1) (closed) |
 | Mathlib adoption | In progress. Mathlib v4.36.0, Batteries and CSLib v4.36.0 are pinned in `core/`. Every Lean file, `gate-test/` included, may import them (`lake exe mitos-gate imports --policy`), and `mitos-gate` links them. Open: the first spec statement on a Mathlib definition ([#394](https://github.com/kitimark/mitos/issues/394)) and more Mathlib in the spec and proofs ([#595](https://github.com/kitimark/mitos/issues/595)). | Gate architecture milestone |
 
 | Path | What it is |
@@ -29,7 +29,7 @@ each open plan row is an issue in its milestone.
 | `examples/acme/` | an example user workspace: a reviewed model and an agent-written plugin |
 | `eval/cheats/` | cheat corpus the gate must reject |
 | `docs/process.md` | how work is done, verified and observed |
-| `plan/`, `tasks/` | phase plans, task files |
+| `plan/` | each open phase's goal, exit criteria, scope rulings and pilot brief; the work itself is in issues |
 | `reports/`, `research_notes/` | the research behind the design |
 
 Quick start: see `docs/process.md`, section 4, Local setup.

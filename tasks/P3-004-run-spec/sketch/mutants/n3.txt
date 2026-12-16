@@ -1,7 +1,0 @@
-  | .direct r p => do
-    let fr ← fs.find? (·.id == r)
-    let fp ← fs.find? (·.id == p)
-====
-  | .direct r p => do
-    let fr ← fs[r]?
-    let fp ← fs[p]?

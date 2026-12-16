@@ -171,7 +171,7 @@ def summary (rs : List Result) (base : Option (List String)) : String := Id.run 
     out := out ++ s!"\nMost derivations any repo-level edge has: {top}, {"; ".intercalate tops}. " ++
       s!"D1 reopens above {d1Threshold}.\n"
     if top > d1Threshold then
-      out := out ++ s!"\n**Above {d1Threshold}: D1 reopens (`plan/phase-2.md`, Scope decisions).**\n"
+      out := out ++ s!"\n**Above {d1Threshold}: D1 reopens (`docs/process.md`, Tripwires).**\n"
   out := out ++ "\n### Against the baseline\n\n"
   match base with
   | none => out := out ++ "No baseline given, so nothing was compared.\n"

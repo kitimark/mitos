@@ -1,3 +1,0 @@
-    pure (Chain.bound fr fb fp)
-====
-    pure (Chain.bound fr fp fb)

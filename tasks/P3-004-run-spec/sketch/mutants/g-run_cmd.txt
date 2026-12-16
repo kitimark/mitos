@@ -1,5 +1,0 @@
-end Mitos.Run
-====
-run_cmd pure ()
-
-end Mitos.Run
