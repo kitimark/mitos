@@ -13,7 +13,7 @@ file.
 One implementer owns the issue through verification, on any host. Put the user outcome and
 acceptance cases in the issue. In one linked PR give a runnable command, its observed result
 and a failure case. Read revisions and elapsed time from the CI run's head SHA and job start
-and finish times. No separate design PR, task file, manual run log or routine status post is
+and finish times. No separate design PR, task file, manual run record or routine status post is
 needed. This supersedes older plan and issue boilerplate about routine artifacts. Keep
 existing task files as historical references. Their old label and review instructions no
 longer apply. Review the committed diff and draft PR against the issue and run the relevant
@@ -144,7 +144,6 @@ cache is never merge evidence. Confirm cache-sensitive results (trust, cheats, s
 | `cd core && lake comparator --paranoid` | the implementation proves exactly the Challenge, on every kernel | any change under `core/` |
 | `lake exe mitos-gate accept --all --lint-only`, then `--record` | gates 0–7 with `--paranoid` on every plugin in `examples/acme/Plugins/`, and each `examples/acme/accepted/*.json` is what the gate writes | a change to the gate, a plugin, a model or `core/` |
 | `lake exe mitos-gate cheats [<case>…]` | every cheat case ends as its `expect` says (The cheat corpus) | a change under `gate/` or `eval/cheats/` |
-| `lake exe mitos-gate runlog --head ops/runs` | the run-log records (`ops/runs/README.md`) | a run record or pilot change (CI also checks fresh evidence against the merge base) |
 | `lake --dir eval/score exe mitos-score <fixture-dir>`, for each directory in `eval/fixtures/` | precision and recall per edge type against the hand labels; the numbers never fail | a change to the resolver, a plugin, a fixture or the scorer |
 | `lake --dir eval/diff build`, `lake --dir eval/diff exe mitos-diff pins eval/diff examples/acme/Models/GoMod/Corpus`, `lake --dir eval/diff test`, with the Go of `eval/diff/.go-version` on `PATH` | `eval/diff/pins.tsv` and `licences.tsv` against the GoMod corpus's `go.mod` files and licence texts, and `mitos-diff --refresh`, which writes the GoMod corpus's `expected.tsv` from `go mod edit -json`; gate 7 compares the corpus with the plugin | a change to `eval/diff/` or to the GoMod corpus |
 | `lake --dir eval/mutants exe mitos-mutants --prepare <dir>` | every case in `eval/mutants/cases/` prepares as it says, and a case breaks each Challenge theorem | a change to the Challenge, the proofs or `eval/mutants/` |
@@ -180,7 +179,7 @@ theorems and fixtures, and `.github/scripts/ci-lane.sh` runs it.
   fails or its result is not a list of known lanes, every lane runs.
 - **Shared paths.** The Lean modules of `gate/` are shared: every lane runs one linked binary, and
   no projection can tell which of its modules a lane uses. A pull request that changes only paths
-  no lane reads (docs, plans, tasks, run records, agent rules) selects no lane; `gate` still runs.
+  no lane reads (docs, plans, tasks, agent rules) selects no lane; `gate` still runs.
 - **Runner inputs.** When selected, `run-tests-0` starts on a fresh hosted runner without a
   checkout. Build packs the tracked paths in `.github/scripts/runner-inputs.sh` and the commit
   and tree IDs. Setup extracts the gate binary and core dependencies from this run's build.
@@ -305,11 +304,11 @@ artifact when the run selected the cheat shards.
 
 ## 3. How to observe
 
-### Run log
+### Pilot attempts
 
-For Phase 3 pilot authors (#677), keep one JSON record per attempt, in `ops/runs/<date>/<task>-<role>-<attempt>.json`, on one
-line. `ops/runs/README.md` has the schema and the rules, and `lake exe mitos-gate runlog` checks
-them. `outcome` is one of `in-review`, `merged`, `stuck`, `counterexample`, `abandoned`.
+Phase 3 pilot attempts (#677) keep no separate run record. Each attempt's PR says its outcome,
+and the pilot report gives each attempt's iterations, wall time and tokens
+(`.claude/scripts/usage-sum.sh --tokens` over the attempt's journals).
 
 ### Tripwires: stop and fix first
 

@@ -39,4 +39,4 @@ owner_decisions: <the owner decisions the plan PR settles>
 - [ ] all `checks` pass locally
 - [ ] no `sorry`, no new axioms
 - [ ] each in-scope function of `threat_model` has its characterizing theorem, proved
-- [ ] For pilot authors, record each attempt per ops/runs/README.md
+- [ ] For pilot authors, the PR gives each attempt's iterations, wall time and tokens for the pilot report

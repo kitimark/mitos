@@ -54,11 +54,6 @@ def usage : String := s!"usage:
                                                  build, each lean_exe root's C file defines _lean_main.
                                                  .github/scripts/run-boundary.sh runs both around the
                                                  build with examples/ moved aside
-  mitos-gate runlog [--expect-pilot <task> <count>] [--changes <git-name-only-file>] [--base <dir>] --head <dir>
-                                                 run-log records parse, one per (task, role, attempt),
-                                                 each record file named by its key; with --base, every
-                                                 day file equals the base and every base record file
-                                                 is kept; --changes requires fresh pilot evidence
   mitos-gate content-id <base> <head> [--verbose]
                                                  the id of the diff from the merge-base, whitespace
                                                  and where each hunk applies included
@@ -241,7 +236,6 @@ def cli (args : List String) : IO UInt32 := do
       Accept.runAccept c BuiltScan.check Corpus.gate
   | "built-scan" :: rest => BuiltScan.readerMain rest
   | "run-boundary" :: rest => RunBoundary.cli rest usage
-  | "runlog" :: rest => RunLog.cli rest usage
   | "content-id" :: rest => ContentId.cli rest usage
   | "sandbox" :: rest => SandboxCli.run rest
   | "extract" :: rest => Worker.cli rest usage

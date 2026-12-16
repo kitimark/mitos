@@ -101,12 +101,11 @@ def apply (steps : List Step) (t : Tree) : Except String Tree := steps.foldlM (f
 
 def laneStep : String := "        run: .github/scripts/ci-lane.sh \"$LANE\"\n"
 def proveName : String :=
-  "      - name: Every job succeeded, the run log holds, and every lane family build selected has its evidence\n"
+  "      - name: Every job succeeded, and every lane family build selected has its evidence\n"
 
 def proveCalls : List String :=
   [ "  step \"Every job before prove succeeded, and the lanes ran exactly when build selected some\" jobs_succeeded\n",
     "  step \"The gate binary that the build job linked and checked\" unpack_gate\n",
-    "  step \"Run-log day files match the base, one record per (task, role, attempt)\" runlog\n",
     "  step \"The evidence of every lane family that build selected\" verify_selected\n" ]
 
 def reorder (order : List Nat) : Step :=
@@ -178,9 +177,6 @@ def oldMutations : List (String × Step × String) :=
     ("prove step hidden", edAll wf proveName (proveName ++ "        continue-on-error: true\n"), proveStepMsg),
     ("prove step skip", edAll wf proveName (proveName ++ "        if: false\n"), proveStepMsg),
     ("prove step other call", edAll wf "        run: .github/scripts/ci-lane.sh prove\n" "        run: .github/scripts/ci-lane.sh rules\n", proveStepMsg),
-    ("prove lost history",
-      ed wf "          fetch-depth: 0\n          persist-credentials: false\n\n      - uses: actions/download-artifact" "          persist-credentials: false\n\n      - uses: actions/download-artifact",
-      "prove lost full history, so the run log cannot find its merge base"),
     ("rules on label events",
       edAll wf "  rules:\n    needs: [build]\n    if: ${{ !cancelled() && needs.build.result != 'skipped' }}\n" "  rules:\n",
       "rules must follow build: run after a red build too and be skipped only with it"),
@@ -211,8 +207,8 @@ def oldMutations : List (String × Step × String) :=
       "unpack_gate builds or packs Lean, and prove has no toolchain"),
     ("evidence swallowed", edAll ls "shard_dirs gate-test-logs gate-tests \"$gate_test_shards\")\n" "shard_dirs gate-test-logs gate-tests \"$gate_test_shards\") || true\n",
       "prove does not validate all three gate-tests artifacts"),
-    ("results after the evidence", reorder [3, 1, 2, 0], "prove checks the job results after aggregation"),
-    ("binary unpacked after the evidence", reorder [0, 3, 1, 2], "prove marks mitos-gate executable after suites verify"),
+    ("results after the evidence", reorder [2, 1, 0], "prove checks the job results after aggregation"),
+    ("binary unpacked after the evidence", reorder [0, 2, 1], "prove marks mitos-gate executable after suites verify"),
     ("gate suites skip", ed ls "--out \"$out\"\n" "--out \"$out\" || true\n", "gate-tests executor changed or can skip"),
     ("shard status dropped", ed ls "  return \"$status\"\n" "  return 0\n",
       "the shard step does not end with its kept status after it hands over its logs"),
@@ -292,8 +288,8 @@ def rules : List (String × List Step × Want) :=
       .problem gateStepMsg),
     -- prove
     ("a comment inside prove's step is accepted",
-      [ed wf "          BASE_REF: ${{ github.base_ref }}\n        run: .github/scripts/ci-lane.sh prove\n"
-        "          BASE_REF: ${{ github.base_ref }}\n        # the one call\n        run: .github/scripts/ci-lane.sh prove\n"], .ok),
+      [ed wf "          SELECTED: ${{ needs.build.outputs.lanes }}\n        run: .github/scripts/ci-lane.sh prove\n"
+        "          SELECTED: ${{ needs.build.outputs.lanes }}\n        # the one call\n        run: .github/scripts/ci-lane.sh prove\n"], .ok),
     ("another step of prove sets a job result", [ed wf downloadCheats (downloadCheats ++ "        env:\n          BUILD: success\n")],
       .problem "prove sets a job result variable other than from needs"),
     ("prove sets a job result for the whole job, which the script did not read",
@@ -348,11 +344,9 @@ def rules : List (String × List Step × Want) :=
       .problem "shard_dirs builds or packs Lean, and prove has no toolchain"),
     ("verify_selected runs lake", [inFunction "verify_selected" "  lake env true"],
       .problem "verify_selected builds or packs Lean, and prove has no toolchain"),
-    ("runlog runs lake", [inFunction "runlog" "  lake env true"],
-      .problem "runlog builds or packs Lean, and prove has no toolchain"),
     ("prove runs lake", [inFunction "prove" "  # lake build"],
       .problem "prove builds or packs Lean, and prove has no toolchain"),
-    ("a word that holds ldd is not ldd", [inFunction "runlog" "  # sudo_ldd lddx"], .ok),
+    ("a word that holds ldd is not ldd", [inFunction "shard_dirs" "  # sudo_ldd lddx"], .ok),
     ("the prove job names lake", [ed wf "      - name: Upload the merged cheat logs" "      - name: Upload what lake made, the merged cheat logs"],
       .problem "prove builds or packs Lean"),
     ("the prove job sets LD_LIBRARY_PATH", [ed wf downloadCheats (downloadCheats ++ "        env:\n          LD_LIBRARY_PATH: x\n")],

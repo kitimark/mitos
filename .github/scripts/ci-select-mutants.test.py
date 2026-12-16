@@ -90,11 +90,6 @@ class SelectionMutations(unittest.TestCase):
             "an unknown family passes": ('      *) echo "::error::prove verifies no evidence of the lane family $fam"; return 1 ;;', "      *) ;;"),
             "merged logs unchecked": ('    [ -n "$(ls -A merged 2>/dev/null)" ] ||', "    true ||"),
             "prove selects every lane itself": ("prove() {\n", "prove() {\n  SELECTED=$(lanes | jq -Rnc '[inputs]')\n"),
-            "run log without the merge base": ('base=$(git merge-base "origin/$BASE_REF" HEAD)', "base=$(git rev-parse HEAD)"),
-            "run log without --base": (' --base "$dir/ops/runs"', ""),
-            "run log without pilot diff": (' --changes "$dir/changes"', ""),
-            "pilot changes compared to head": ('--name-only "$base" HEAD -- examples/acme', '--name-only HEAD HEAD -- examples/acme'),
-            "run log not run": ("    gate-bin/mitos-gate runlog --head ops/runs", "    : runlog --head ops/runs"),
             "binary not marked executable": ("  chmod +x gate-bin/mitos-gate\n", ""),
             "fewer gate-tests shards": ("gate_test_shards=3", "gate_test_shards=2"),
             "shard numbers of two digits": ("s/-[0-9]+$//", "s/-[0-9]$//"),
@@ -158,7 +153,7 @@ class SelectionMutations(unittest.TestCase):
         edit("a reader is allowed without a count", test_rel, "cut -d: -f1 | sort | uniq -c | awk '{ print $2 \"=\" $1 }'", "cut -d: -f1 | sort -u | awk '{ print $1 \"=1\" }'")
         create("a new reader of Git objects", "gate/new-reader.sh", "git show HEAD:docs/process.md\n")
         create("a new restore of the checkout", "eval/diff/new-restore.py", 'subprocess.run(["git", "checkout", "--", "."])\n')
-        append("a second reader in a listed file", "gate-test/MitosGateTest/Suite/RunLog.lean", "git show HEAD:docs/process.md\n")
+        append("a second reader in a listed file", "gate/MitosGate/ContentId.lean", "git show HEAD:docs/process.md\n")
         def comments(root):
             for reader in ("run/MitosRun/Git.lean", "run/RunTest/Suite/Graph.lean", "run/check-evidence.sh"):
                 source = (root / reader).read_text()

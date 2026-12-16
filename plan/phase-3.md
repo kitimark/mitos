@@ -57,10 +57,10 @@ Historical decisions below that name the label describe the policy at the time.
    repository it prints the expected graph, and with one byte changed in an accepted plugin
    `mitos-run` exits 2 and names the plugin.
 4. **The pilot.** The models `GoImport`, `GhaUses` and `GoEnv` merged after owner review.
-   At least two of their plugins are on `main` and pass gates 0 to 7, and the third ends in a run
-   log as `merged`, `stuck` or `counterexample`. Each author did not write its model, started
-   after it merged, and built only through `lake exe mitos-gate sandbox author`, as its
-   run log says.
+   At least two of their plugins are on `main` and pass gates 0 to 7, and the third ends, as the
+   pilot report says, `merged`, `stuck` or `counterexample`. Each author did not write its model,
+   started after it merged, and built only through `lake exe mitos-gate sandbox author`, as its
+   attempt's PR says.
    The suites `SandboxArgv`, `SandboxProbes` and `SandboxAuthor` of `lake test` pass in CI:
    a probe build is stopped when it opens a socket in a family that a network namespace scopes,
    writes outside its record folder and its scratch directory, reads the caller's environment,
@@ -68,14 +68,16 @@ Historical decisions below that name the label describe the policy at the time.
 5. **A model bug through gate 7.** With #694's change to the GoMod model reverted and no triage
    line, gate 7 rejects GoMod on case `rsc-quote` (#328). With `main`'s model, gate 7 accepts it.
    Both CI runs are linked in P3-009's issue. Each gap a pilot finds is a model issue.
-6. **Run logs.** `ops/runs/` holds one record per author attempt, at least 3, with `iterations`
-   (its `accept` runs), `wall_min`, an `outcome`, and a `tokens` that is not `null`: the output
-   plus cache-read total of `.claude/scripts/usage-sum.sh` over its journals.
+6. **Attempt numbers.** The pilot report gives every author attempt, at least 3, with its
+   iterations (its `accept` runs), its wall time in minutes, its outcome (`merged`, `stuck`,
+   `counterexample` or `abandoned`) and its tokens: the output plus cache-read total of
+   `.claude/scripts/usage-sum.sh --tokens` over its journals. Each number links the attempt's PR
+   or CI run it comes from. There is no separate run record.
 7. **CI time.** `checks` and each accept job finish within their `timeout-minutes` on 5
    consecutive runs of `main` (`gh run list --workflow ci.yml --branch main --limit 5`).
-8. **The pilot report.** `reports/phase-3-pilot.md` *(new)* gives per convention the iterations,
-   wall time, tokens and the gate of each failed `accept` run, and ends with the requirement list
-   for the rule DSL.
+8. **The pilot report.** `reports/phase-3-pilot.md` *(new)* gives, for each attempt of each
+   convention, the iterations, wall time and tokens of item 6 and the gate of each failed `accept`
+   run, and ends with the requirement list for the rule DSL.
 
 ## Before Phase 3 starts
 
@@ -439,7 +441,7 @@ files" orders a path that two cells name.
 | P3-010 to P3-012 | `examples/acme/Models/<M>.lean` and `examples/acme/Models/<M>/`, with `Models/GoLex.lean` in P3-010; `examples/acme/models.lock`, `examples/acme/accepted/*.json` | `eval/oracle/`, `core/Mitos/Core/Lines.lean`, `examples/acme/Models/GoMod/`; `Models/GoLex.lean` in P3-012 | `examples/acme/Plugins/`, the other models (a lexer change is its own model PR) |
 | P3-013 to P3-015 | `examples/acme/Plugins/<P>.lean`, `examples/acme/accepted/<P>.json` | `examples/acme/Models/<M>*`, `core/Mitos/Core/` | `examples/acme/Models/`, `examples/acme/models.lock`, `eval/cheats/`, the other plugins |
 | P3-016 | `.github/workflows/nightly.yml`, the differential step of `.github/workflows/ci.yml`, `eval/diff/` | every row | `examples/acme/` |
-| P3-017 | `reports/phase-3-pilot.md` | `ops/runs/`, the run outputs | everything else |
+| P3-017 | `reports/phase-3-pilot.md` | the author attempts' PRs, CI runs and journals, the run outputs | everything else |
 | P3-M1 | the judging-directory writer, `runComparator` and the record writer in `gate/MitosGate/Accept.lean`, `AuthorPaths.fixedBinds` in `gate/MitosGate/Sandbox.lean`, new cases in `eval/cheats/`, `examples/acme/accepted/*.json`, the gate 2 cell of `docs/process.md` and its Libraries line on the judging directory's Lake files (#919; `Accept.judgeManifest` has since become `Accept.judgeLake`) | `core/lake-manifest.json`, `core/lakefile.toml` | `core/`, `.github/`, `gate/MitosGate/Lint.lean` |
 
 **Shared files.** These rules keep parallel rows apart with no change outside `plan/`.
@@ -475,10 +477,10 @@ files" orders a path that two cells name.
 7. **Two copies of the go.mod cases and their triage** live from P3-002 to P3-016: the GoMod corpus
    and `eval/diff/`. #694 removes the #328 lines before P3-002 makes the first copy, and P3-016
    deletes the second copy.
-8. **`.github/`, `ops/runs/`, `tasks/`.** Only P3-001 and P3-016 write
+8. **`.github/`, `tasks/`.** Only P3-001 and P3-016 write
    `.github/`, and `gate/` is the owner's, so a new dependency of the runner, or a `run/lakefile.toml` key outside P3-001's
-   schema, is the owner's merge. Pilot records carry the row id
-   (`ops/runs/<UTC date>/<row>-builder-<attempt>.json`).
+   schema, is the owner's merge. Pilot attempts write no shared file: each attempt's numbers go
+   in its PR and the pilot report.
 
 **Who decides.**
 
@@ -501,8 +503,7 @@ files" orders a path that two cells name.
 Goal: <Phase 3's goal, one line>. Task: <row>, issue #<n>: <the row's text>.
 Role: responsible implementer.
 Start: worktree at main <sha>, after <the rows it waits for> merged.
-Owns: <Owns cell>, its tests and, for pilot authors only,
-  ops/runs/<UTC date>/<row>-builder-<attempt>.json.
+Owns: <Owns cell> and its tests.
 Reads: <Reads cell>. Writes nothing else.
 Libraries: any pinned library, in any file, with all its tactics and notation (ruling F,
   docs/process.md, Libraries). Prefer a library's lemma to your own proof (rulings D and E).
@@ -526,9 +527,10 @@ Author rows also: you did not write <M>; do not read eval/cheats/ or other plugi
   --paranoid at the end, --record last. A key mismatch at gate 7 is a model gap: open
   a model issue with the case, the key and a golden file, and stop (counterexample). Budget 40
   accept runs and 6 h (no prior number). Report failures by gate and tokens.
-  Close every attempt, including stuck and counterexample without a plugin change, with
-  lake exe mitos-gate runlog --expect-pilot <row> <attempt count> --head ops/runs.
-  P3-017 repeats this check against each author's total before reporting (#677).
+  Close every attempt, including stuck and counterexample without a plugin change, with its
+  iterations, wall time, outcome and tokens (.claude/scripts/usage-sum.sh --tokens over its
+  journals) in the PR, or in the issue when there is no PR. P3-017 copies them into the pilot
+  report (#677).
 ```
 
 **The author's normal user (P3-013's design, #673; P3-014 and P3-015 reuse it).**
@@ -542,7 +544,7 @@ other plugins stays an instruction.
 1. **A session that is not root** (`id -u` is not 0), such as an owner's machine or a CI runner,
    runs every command itself, and items 2 to 4 do not apply.
 2. **Setup, once per host and before attempt 1, as the session's user.** Setup is not an attempt
-   and has no run record; a host where a step fails is a blocked report, not a `stuck` attempt.
+   and counts toward no attempt's numbers; a host where a step fails is a blocked report, not a `stuck` attempt.
    - Install the pinned `bwrap` (`.github/scripts/install-bubblewrap.sh`), and add the user:
      `useradd --create-home --shell /bin/bash mitos-author`. It has no password, no group of
      the session's and no credential.
@@ -556,7 +558,7 @@ other plugins stays an instruction.
      true` in `$W` and in `$W/core` loads each workspace, which clones the pinned packages.
    - Check the host: `as_author unshare --user --map-current-user true` exits 0 (item 3).
 3. **Every `lake` command runs as the author user,** through one shell function. It first gives
-   back what the session's user wrote in `$W` (edits, commits, the run record), then runs the
+   back what the session's user wrote in `$W` (edits and commits), then runs the
    command from `$W` with only `HOME`, `PATH` and `TMPDIR` set, so no token, proxy or other
    variable of the session reaches a build:
 
@@ -574,10 +576,10 @@ other plugins stays an instruction.
    as `lake exe` does for every caller. The scratch directory goes under `/tmp`, which overlaps
    neither the repository nor a fixed bind. A build that needs to fetch means setup missed a
    package: repeat the fetch of item 2 as the session's user, then the command.
-4. **The session's user does the rest:** it edits the plugin, writes the run record, runs git and
-   opens the PR, with its own credentials. After setup it runs no `lake` in `$W`, because a file
-   it builds there stays its own until the next `as_author`. Its transcript stays its own, so the
-   run record's tokens come from it as for any other session (`.claude/scripts/usage-sum.sh`).
+4. **The session's user does the rest:** it edits the plugin, runs git and opens the PR, with its
+   own credentials. After setup it runs no `lake` in `$W`, because a file it builds there stays
+   its own until the next `as_author`. Its transcript stays its own, so the attempt's tokens come
+   from it as for any other session (`.claude/scripts/usage-sum.sh --tokens`).
 
 **The GhaUses and GoEnv authors (P3-014's design, #674, and P3-015's, #675).** Each row runs the
 author brief with `<P>` and `<M>` as below, and the normal user above. Facts were read at `main`
@@ -588,8 +590,7 @@ write the plugin or its proofs, because that work is what the pilot measures.
 1. **Shared setup.** Items 2 to 4 above apply once per host. When two authors run on one host at
    once, each clones into its own `W=/home/mitos-author/mitos-<row>` (such as
    `mitos-P3-014`) and fetches Lake's packages there, and only one of them runs an `as_author`
-   build at a time (`CLAUDE.md`, Working rules). Each attempt's record is
-   `ops/runs/<UTC date>/<row>-builder-<attempt>.json`, with one attempt sequence per row.
+   build at a time (`CLAUDE.md`, Working rules). Each row numbers its own attempts from 1.
 2. **P3-014, GhaUses.** `<P>` is `GhaUses` and `<M>` is `Models.GhaUses.model`, read over
    `.github/workflows/*.yml` and `*.yaml`. The model states `Holds` as `Reads`, an inductive
    relation over its own line reader `step`, and it exports `facts` with `reads_iff`
@@ -597,10 +598,10 @@ write the plugin or its proofs, because that work is what the pilot measures.
    from the model, which the import table allows (a plugin imports `Mitos.Core` and `Models`).
    That is the case the plan's scope decision "Three declarative pilots" says measures nothing.
    This row runs on the model as merged, with no rule against using its definitions, since no
-   gate would check one. The run record's `note` and the PR say whether `run` uses the model's
+   gate would check one. The PR says whether `run` uses the model's
    `facts`, `factsFrom` or `step`, and P3-017 reports GhaUses as the case of a model that
    computes its facts. If the owner wants a declarative GhaUses first, that is a model PR on the
-   models lane before attempt 1, and it moves every record.
+   models lane before attempt 1, and every attempt starts after it.
    Gate 7 judges the 28 cases of `Models/GhaUses/Corpus/` (13 real workflow files, 15 hand-made),
    101 expected keys and 5 `missing` triage lines of #985 (anchor, block scalar, folded value and
    flow collection). Every triage line must be used, so a plugin that reads one of those forms
@@ -625,8 +626,8 @@ write the plugin or its proofs, because that work is what the pilot measures.
    lines they use, and the author's effort (iterations, wall time, tokens, the failing gate of
    each `accept`), each apart from resolved relationships: no model provides `env`, so the graph
    gains facts and no edge.
-4. **Neither row blocks #1122** (closed) or the other authors. Each feeds #677 through its run
-   records, and its outcome (`merged`, `stuck` or `counterexample`) counts toward exit criterion 4.
+4. **Neither row blocks #1122** (closed) or the other authors. Each feeds #677 through its
+   attempts' numbers, and its outcome (`merged`, `stuck` or `counterexample`) counts toward exit criterion 4.
 
 ## Deferred
 

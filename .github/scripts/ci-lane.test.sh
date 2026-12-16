@@ -6,7 +6,7 @@ here=$(cd "$(dirname "$0")/../.." && pwd)
 fail() { printf 'FAIL %s\n' "$*" >&2; exit 1; }
 
 listed='rules build core eval_lane gate_tests lean_tests run_tests cheat_shard accept prove'
-helpers='classify select_lanes project selected_lanes jobs_succeeded unpack_gate shard_dirs verify_selected runlog diff_runner oracle_test mutants_prepare mutants_test scorecard cheat_run'
+helpers='classify select_lanes project selected_lanes jobs_succeeded unpack_gate shard_dirs verify_selected diff_runner oracle_test mutants_prepare mutants_test scorecard cheat_run'
 
 inventory=$(cat <<'LIST'
 rules|python3 .agents/scripts/agents-skills.py check
@@ -50,7 +50,6 @@ accept|lake exe mitos-gate accept --all --lint-only
 accept|lake exe mitos-gate accept --all --record
 prove|jobs_succeeded
 prove|unpack_gate
-prove|runlog
 prove|verify_selected
 LIST
 )
@@ -311,11 +310,10 @@ mutate lean-tests-fewer-shards "$sh" '--prefix lean-tests --job "lane=$LANES" --
 mutate gate-tests-constant-status "$sh" '--job "lane=$LANES" --shards "$gate_test_shards"' '--job "lane=success" --shards "$gate_test_shards"'
 mutate prove-not-run "$wf" '        run: .github/scripts/ci-lane.sh prove' '        run: .github/scripts/ci-lane.sh rules'
 mutate prove-folder-moved "$wf" '          path: gate-test-logs' '          path: gate-test-logs-x'
-mutate prove-run-log-dropped "$sh" $'  step "Run-log day files match the base, one record per (task, role, attempt)" runlog\n' ''
 mutate prove-evidence-dropped "$sh" $'  step "The evidence of every lane family that build selected" verify_selected\n' ''
 mutate prove-results-unchecked "$sh" $'  step "Every job before prove succeeded, and the lanes ran exactly when build selected some" jobs_succeeded\n' ''
-mutate prove-gate-unpacked-late "$sh" $'  step "The gate binary that the build job linked and checked" unpack_gate\n  step "Run-log day files match the base, one record per (task, role, attempt)" runlog\n' \
-  $'  step "Run-log day files match the base, one record per (task, role, attempt)" runlog\n  step "The gate binary that the build job linked and checked" unpack_gate\n'
+mutate prove-gate-unpacked-late "$sh" $'  step "The gate binary that the build job linked and checked" unpack_gate\n  step "The evidence of every lane family that build selected" verify_selected\n' \
+  $'  step "The evidence of every lane family that build selected" verify_selected\n  step "The gate binary that the build job linked and checked" unpack_gate\n'
 mutate prove-selects-one-lane "$sh" $'prove() {\n' $'prove() {\n  SELECTED=\'["core"]\'\n'
 mutate prove-selects-every-lane "$sh" $'prove() {\n' $'prove() {\n  SELECTED=$(lanes | jq -Rnc \'[inputs]\')\n'
 mutate select-dispatch-noop "$sh" '  select) select_lanes ;;' '  select) : ;;'

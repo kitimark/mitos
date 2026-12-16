@@ -176,7 +176,7 @@ def sayRoots : List String → String
 #guard allowedFor "core/Mitos/Core/Graph.lean" == Layer.spec.allowed
 #guard allowedFor "core/Mitos/Core.lean" == Layer.spec.allowed
 #guard allowedFor "core/Challenge/Resolver.lean" == Layer.challenge.allowed
-#guard allowedFor "gate/MitosGate/RunLog.lean" ==
+#guard allowedFor "gate/MitosGate/ContentId.lean" ==
   libraryRoots ++ ["Lean", "MitosGate", "Lake.Toml", "MitosTable"]
 #guard allowedFor "core/MitosTable.lean" == libraryRoots
 #guard allowedFor "core/MitosTable/X.lean" == libraryRoots

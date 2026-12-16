@@ -276,7 +276,7 @@ class GateTests(unittest.TestCase):
 
     def run_prove(self, f, env):
         return subprocess.run(["bash", ".github/scripts/ci-lane.sh", "prove"], cwd=f.root,
-                              env={**f.env, "EVENT_NAME": "push", "BASE_REF": "main",
+                              env={**f.env,
                                    "NATIVE_MARKER": str(f.base / "native-called"), "CALLS": str(f.base / "calls"),
                                    "SELECTED": json.dumps(ALL_LANES), **env},
                               capture_output=True, text=True, timeout=60)
@@ -287,10 +287,9 @@ class GateTests(unittest.TestCase):
         step = next(s for s in prove["steps"] if s.get("run") == ".github/scripts/ci-lane.sh prove")
         self.assertEqual(set(step), {"name", "env", "run"})
         self.assertEqual(step["env"], {"RULES": "${{ needs.rules.result }}", "BUILD": "${{ needs.build.result }}",
-                                       "LANES": "${{ needs.lane.result }}", "SELECTED": "${{ needs.build.outputs.lanes }}",
-                                       "EVENT_NAME": "${{ github.event_name }}", "BASE_REF": "${{ github.base_ref }}"})
+                                       "LANES": "${{ needs.lane.result }}", "SELECTED": "${{ needs.build.outputs.lanes }}"})
         self.assertEqual(prove["env"], {"LAKE_NO_CACHE": "1"})
-        self.assertEqual(prove_steps(LANES.read_text()), ["jobs_succeeded", "unpack_gate", "runlog", "verify_selected"])
+        self.assertEqual(prove_steps(LANES.read_text()), ["jobs_succeeded", "unpack_gate", "verify_selected"])
         f = self.fixture()
         f.all()
         shutil.copytree(f.output, f.root / "gate-test-logs")
