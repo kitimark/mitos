@@ -238,7 +238,7 @@ def expectedTimeouts : List (String × String) :=
     ("gate", "5"), ("scorecard-comment", "5")]
 
 def proveStepName : String :=
-  "Every job succeeded, the run log holds, and every lane family build selected has its evidence"
+  "Every job succeeded, and every lane family build selected has its evidence"
 
 /-- The required check reads only the proof result from this run. -/
 def gateStep : Node :=
@@ -260,8 +260,7 @@ def proveStep : Node :=
   .map [("name", .text proveStepName),
     ("env", .map [("RULES", .text "${{ needs.rules.result }}"),
       ("BUILD", .text "${{ needs.build.result }}"), ("LANES", .text "${{ needs.lane.result }}"),
-      ("SELECTED", .text "${{ needs.build.outputs.lanes }}"),
-      ("EVENT_NAME", .text "${{ github.event_name }}"), ("BASE_REF", .text "${{ github.base_ref }}")]),
+      ("SELECTED", .text "${{ needs.build.outputs.lanes }}")]),
     ("run", .text ".github/scripts/ci-lane.sh prove")]
 
 /-- The first step of `prove` named `proveStepName` is exactly `proveStep`. -/
@@ -328,8 +327,7 @@ def resultLines : List String :=
 
 /-- The functions that `prove` runs or reads, none of which may build or pack Lean. -/
 def proveFunctions : List String :=
-  ["selected_lanes", "jobs_succeeded", "unpack_gate", "shard_dirs", "verify_selected", "runlog",
-    "prove"]
+  ["selected_lanes", "jobs_succeeded", "unpack_gate", "shard_dirs", "verify_selected", "prove"]
 
 def tablePat : Pat := bre "cat .lake/cheats/table.txt"
 
@@ -426,8 +424,6 @@ def backRules (ciText : String) (ci : Doc) (lanes : String) : List (Bool × Stri
       "prove does not verify the run/ record with mitos-gate suites verify --prefix run-tests"),
     (stepWith ci "prove" "pattern" "run-tests-*", "prove does not download the run/ record"),
     (stepWith ci "prove" "path" "run-test-logs", "prove does not keep the run/ record apart"),
-    (stepWith ci "prove" "fetch-depth" "0",
-      "prove lost full history, so the run log cannot find its merge base"),
     (stepWith ci "prove" "name" "cheat-logs", "prove does not upload cheat-logs") ] ++
   proveFunctions.map (fun f =>
     (!(body ls f).any buildsLean, s!"{f} builds or packs Lean, and prove has no toolchain")) ++

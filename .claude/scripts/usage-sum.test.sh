@@ -70,7 +70,7 @@ check "no usage anywhere exits 1" "$?" "1"
 check "no argument exits 2" "$?" "2"
 
 out=$("$script" --tokens "$work/plain/solo.jsonl")
-check "--tokens prints the run record's tokens, output plus cache-read" "$out" "320"
+check "--tokens prints an attempt's tokens, output plus cache-read" "$out" "320"
 out=$("$script" --tokens "$work/wf_demo-1a2" "$work/plain")
 check "--tokens sums every journal it is given" "$out" "3470"
 out=$("$script" --tokens "$work/fallback.jsonl")

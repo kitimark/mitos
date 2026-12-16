@@ -7,7 +7,6 @@ public import MitosGate.Accept
 public import MitosGate.AcceptAll
 public import MitosGate.BuiltScan
 public import MitosGate.Corpus
-public import MitosGate.RunLog
 public import MitosGate.RunBoundary
 public import MitosGate.ContentId
 public import MitosGate.CheatsRun

@@ -55,7 +55,7 @@ for f in "${files[@]}"; do
 done
 [ -s "$rows" ] || die "no usage found"
 
-# The run record's tokens (ops/runs/README.md): output plus cache-read over every journal.
+# An attempt's tokens for the pilot report: output plus cache-read over every journal.
 if [ "$tokens_only" = 1 ]; then
   awk 'BEGIN { FS = "\t" } { t += $5 + $6 } END { printf "%.0f\n", t }' "$rows"
   exit 0

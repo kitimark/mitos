@@ -151,8 +151,7 @@ def narrow : List String → Area
   | ".claude" :: "scripts" :: "lib" :: _ :: _ => .shared
   | [".claude", "scripts", "land.sh"] | [".claude", "scripts", "land-queue.py"] => .shared
   | "docs" :: _ :: _ | "plan" :: _ :: _ | "tasks" :: _ :: _ | "reports" :: _ :: _
-  | "research_notes" :: _ :: _ | ".agents" :: _ :: _ | ".cursor" :: _ :: _ | ".claude" :: _ :: _
-  | "ops" :: "runs" :: _ :: _ => .noLane
+  | "research_notes" :: _ :: _ | ".agents" :: _ :: _ | ".cursor" :: _ :: _ | ".claude" :: _ :: _ => .noLane
   | ["README.md"] | ["CLAUDE.md"] | ["AGENTS.md"] => .noLane
   | "eval" :: d :: _ :: _ => if evalWorkDirs.contains d then .evalWork else .shared
   | ["gate", f] => if isScript f then .gateScript else .shared
@@ -396,9 +395,8 @@ def ciLanes : List String :=
 `*_selects_*` theorems above apply to the real lane list. -/
 theorem ciLanes_known : ∀ l ∈ ciLanes, family l ∈ knownFamilies := by decide
 
-/- #1002, the plan PR of the owner's ask: no lane; rules, prove (the run log) and gate run. -/
-#guard select ciLanes ["docs/process.md",
-  "ops/runs/2026-12-09/p3-lean-test-rule-builder-1.json", "plan/phase-3.md"] == []
+/- #1002, the plan PR of the owner's ask: no lane; rules, prove and gate run. -/
+#guard select ciLanes ["docs/process.md", "plan/phase-3.md"] == []
 /- #922 and #786: hooks, skills, the roster, the pre-PR check, plan-tasks.pending: no lane. -/
 #guard select ciLanes [".agents/scripts/agents-roster.tsv", ".claude/hooks/pr-state.sh",
   ".claude/skills/kitimark-mode/SKILL.md", ".claude/scripts/pre-pr-check.sh",
@@ -421,7 +419,7 @@ from the working tree. Projection is what keeps such a reader honest: the gate-t
    "lean-tests-2", "lean-tests-3", "run-tests-0"]
 #guard select ciLanes ["gate/land_capture.py", "gate/test_land_capture.py",
   "gate/workflow-fixtures/placement-land-336.yml",
-  "gate/app-token-input-contract.test.cjs", "ops/runs/2026-12-09/x.json"] ==
+  "gate/app-token-input-contract.test.cjs", "tasks/x.md"] ==
   ["core", "gate-tests-0", "gate-tests-1", "gate-tests-2", "lean-tests-0", "lean-tests-1",
    "lean-tests-2", "lean-tests-3", "run-tests-0"]
 /- A gate Lean module, `Main.lean`, the vendored parser, an unknown folder or a script in a folder
@@ -454,9 +452,9 @@ no row names: every lane. #988 is the PR whose Sandbox.lean an import-closure ru
 #guard drop "cheat-shard" ["gate/land_capture.py", "gate/workflow-fixtures/alias.yml",
   "gate/MitosGate/Lint.lean", "docs/a.md", "eval/score/S.lean"] ==
   ["gate/land_capture.py", "gate/workflow-fixtures/alias.yml", "docs/a.md", "eval/score/S.lean"]
-#guard drop "build" ["gate/Main.lean", "eval/score/S.lean", "ops/runs/x.json", "README.md",
+#guard drop "build" ["gate/Main.lean", "eval/score/S.lean", "tasks/x.md", "README.md",
   "gate/land_capture.py"] ==
-  ["eval/score/S.lean", "ops/runs/x.json", "README.md", "gate/land_capture.py"]
+  ["eval/score/S.lean", "tasks/x.md", "README.md", "gate/land_capture.py"]
 #guard ["gate-tests-12", "cheat-shard-0", "core", "lean-tests-"].map family ==
   ["gate-tests", "cheat-shard", "core", "lean-tests-"]
 #guard ciLanes.map family == ["core", "eval", "gate-tests", "gate-tests", "gate-tests", "lean-tests",

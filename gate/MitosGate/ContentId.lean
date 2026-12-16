@@ -1,15 +1,59 @@
 module
 
-public import MitosGate.RunLog
+-- `MitosGate.RunLog` brought in the Batteries and Mathlib modules below until it was deleted with the
+-- run log. The proofs of this file were checked with them in scope, so they stay.
+public import Batteries.Data.List.Perm
+public import Mathlib.Data.List.Nodup
+public import Mathlib.Data.List.Perm.Subperm
+public import MitosGate.Util
 public import Std.Data.String.ToNat
+import all Init.Data.Repr
 import all Init.Data.String.Defs
-import all MitosGate.RunLog
+
+-- `Message` keeps its text private, so its section exposes no bodies.
+public section
+
+namespace MitosGate.ContentId
+
+/-- An error of `content-id`, built from fixed text and `quote`d values. -/
+structure Message where
+  private text : String
+  deriving Repr, Inhabited, DecidableEq
+
+namespace Message
+
+def ofString (s : String) : Message := ⟨s⟩
+
+@[no_expose]
+instance : Append Message where
+  append a b := ⟨a.text ++ b.text⟩
+
+def ciLine (m : Message) : String := MitosGate.ciLine m.text
+
+end Message
+
+/-- `s` in double quotes, with `"` and `\` escaped and at most `max` characters of `s`. -/
+def quote (s : String) (max : Nat := 60) : Message :=
+  let cs := s.toList
+  let esc (acc : String) (c : Char) : String :=
+    if c == '"' then acc ++ "\\\""
+    else if c == '\\' then acc ++ "\\\\"
+    else acc.push c
+  Message.ofString ("\"" ++ (cs.take max).foldl esc "" ++ (if cs.length > max then "\"..." else "\""))
+
+end MitosGate.ContentId
+
+end
 
 @[expose] public section
 
 namespace MitosGate.ContentId
 
-open RunLog (quote splitLines Message)
+def splitLines (s : String) : List String :=
+  if s.isEmpty then []
+  else
+    let ls := s.splitOn "\n"
+    if s.endsWith "\n" then ls.dropLast else ls
 
 def modeHeaders : List String := ["old mode ", "new mode ", "deleted file mode ", "new file mode "]
 
@@ -415,25 +459,12 @@ example : diffHeader "n\xC3\xA9w\tt\"q\\.txt" =
 example : diffHeader "sp ace.txt" = "diff --git a/sp ace.txt b/sp ace.txt" := by decide
 example : diffHeader "d\x7f\x01" = "diff --git \"a/d\\177\\001\" \"b/d\\177\\001\"" := by decide
 
-structure RunFile where
-  path : String
-  lines : List String
-  noEol : Bool
+/-- What the id hashes: the `rest` hash and a `runs` line. The id once listed run-log files after
+`runs`, and that list was always empty; the line stays so that an id is the one it was before. -/
+def preimage (rest : String) : String :=
+  "rest " ++ rest ++ "\nruns\n"
 
-def runsText (runs : List RunFile) : String :=
-  String.join <| runs.map fun f =>
-    s!"file {f.path.length}:{f.path}\n" ++ String.join (f.lines.map fun l => s!"+{l.length}:{l}\n") ++
-      (if f.noEol then "noeol\n" else "")
-
-def preimage (rest : String) (runs : List RunFile) : String :=
-  "rest " ++ rest ++ "\nruns\n" ++ runsText runs
-
-example : preimage "e3b0" [⟨"ops/runs/d.ndjson", ["{\"a\":1}", "x"], false⟩] =
-    "rest e3b0\nruns\nfile 17:ops/runs/d.ndjson\n+7:{\"a\":1}\n+1:x\n" := by
-  decide
-example : preimage "e3b0" [⟨"ops/runs/d.ndjson", ["{\"b\":2}"], true⟩] =
-    "rest e3b0\nruns\nfile 17:ops/runs/d.ndjson\n+7:{\"b\":2}\nnoeol\n" := by
-  decide
+example : preimage "e3b0" = "rest e3b0\nruns\n" := by decide
 
 def latin1 (b : ByteArray) : String :=
   b.foldl (fun s x => s.push (Char.ofNat x.toNat)) ""
@@ -558,7 +589,6 @@ structure Result where
   mergeBase : String
   rest : String
   restFiles : Nat
-  runs : List RunFile
   id : String
 
 @[no_expose]
@@ -598,8 +628,8 @@ def compute (base head : String) (objects : Option System.FilePath := none) : M 
   unless left.isEmpty do
     throw (msg "the diff has a file block that the --raw listing does not have")
   let restHex ← sha256Hex (latin1Bytes (String.join (rest.toList.map (· ++ "\n"))))
-  let id ← sha256Hex (latin1Bytes (preimage restHex []))
-  return { mergeBase := mb, rest := restHex, restFiles, runs := [], id }
+  let id ← sha256Hex (latin1Bytes (preimage restHex))
+  return { mergeBase := mb, rest := restHex, restFiles, id }
 
 def logLine (s : String) : String := ciLine s
 

@@ -5,8 +5,8 @@
 #   ci-lane.sh build     Compile the gate and core's spec once, check the gate binary, pack the tree for the
 #                        lanes and prove (and, in main-cache.yml, for main's cache).
 #   ci-lane.sh <lane>    One lane of the `lane` matrix, on the tree that the build job packed.
-#   ci-lane.sh prove     The prove job: every job succeeded, the run log holds, and the evidence of every lane
-#                        family that build selected, with the gate binary from the build job's tree.
+#   ci-lane.sh prove     The prove job: every job succeeded, and the evidence of every lane family that build
+#                        selected verifies, with the gate binary from the build job's tree.
 #   ci-lane.sh --lanes   The lane names, one per line: the only list of them. ci.yml's matrix is select's output.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -139,25 +139,6 @@ verify_selected() {
     mapfile -t dirs < <(shard_dirs shards cheat-shard "$cheat_shards")
     gate-bin/mitos-gate cheats aggregate --checks "$BUILD" --shards "$LANES" --merged merged "${dirs[@]}"
     [ -n "$(ls -A merged 2>/dev/null)" ] || { echo "::error::the cheat aggregate wrote no merged logs"; return 1; }
-  fi
-}
-
-runlog() {
-  if [ "$EVENT_NAME" = pull_request ]; then
-    local base dir
-    base=$(git merge-base "origin/$BASE_REF" HEAD)
-    dir="$RUNNER_TEMP/runlog-base"
-    rm -rf "$dir" && mkdir -p "$dir/ops/runs"
-    if git cat-file -e "$base:ops/runs" 2>/dev/null; then
-      git archive "$base" ops/runs | tar -x -C "$dir"
-    fi
-    git ls-tree --name-only "$base" -- reports/phase-3-pilot.md >"$dir/changes"
-    if [ ! -s "$dir/changes" ]; then
-      git diff --no-renames --name-only "$base" HEAD -- examples/acme reports/phase-3-pilot.md >"$dir/changes"
-    fi
-    gate-bin/mitos-gate runlog --changes "$dir/changes" --base "$dir/ops/runs" --head ops/runs
-  else
-    gate-bin/mitos-gate runlog --head ops/runs
   fi
 }
 
@@ -300,7 +281,6 @@ accept() {
 prove() {
   step "Every job before prove succeeded, and the lanes ran exactly when build selected some" jobs_succeeded
   step "The gate binary that the build job linked and checked" unpack_gate
-  step "Run-log day files match the base, one record per (task, role, attempt)" runlog
   step "The evidence of every lane family that build selected" verify_selected
 }
 

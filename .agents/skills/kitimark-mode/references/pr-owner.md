@@ -41,7 +41,7 @@ and replies, including on outside PRs. Never call your own work independently re
    run that `gate`'s message names, not the latest run.
 6. Check each review comment against the code. Answer every thread and leave security
    findings open for the owner. Keep `Closes #n` for finished work or `Part of #n` otherwise.
-   Follow `ops/runs/README.md` for pilot attempts. Check every required result on the exact head.
+   Check every required result on the exact head.
 
 ## Conflicts and outside branches
 

@@ -29,7 +29,7 @@ each open plan row is an issue in its milestone.
 | `examples/acme/` | an example user workspace: a reviewed model and an agent-written plugin |
 | `eval/cheats/` | cheat corpus the gate must reject |
 | `docs/process.md` | how work is done, verified and observed |
-| `plan/`, `tasks/`, `ops/` | phase plans, task files, run logs |
+| `plan/`, `tasks/` | phase plans, task files |
 | `reports/`, `research_notes/` | the research behind the design |
 
 Quick start: see `docs/process.md`, section 4, Local setup.

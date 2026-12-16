@@ -133,9 +133,8 @@ git_reads() {  # REPO: one "file=lines" per file of lane code with a matching li
     cut -d: -f1 | sort | uniq -c | awk '{ print $2 "=" $1 }'
 }
 allowed=(
-  # select reads the base's table and toolchain, and runlog the base's ops/runs and pilot report
-  # before projection in build or in the unprojected prove job.
-  .github/scripts/ci-lane.sh=5
+  # select reads the base's table and toolchain before projection in build.
+  .github/scripts/ci-lane.sh=2
   # the gate-tests lane lists and reads the suites below gate/ by object: the area it reads.
   .github/scripts/gate-tests.py=3
   # the scratch repositories of Land's tests.
@@ -148,8 +147,6 @@ allowed=(
   # suites verify: the suite folders gate/, gate-test/MitosGateTest/Suite and run/RunTest/Suite by object,
   # in prove and the test lanes; shared or gate-script paths.
   gate/MitosGate/SuitesCli.lean=5
-  # Suite.RunLog: two scratch repositories.
-  gate-test/MitosGateTest/Suite/RunLog.lean=3
   # Only the three fixture readers above run without a checkout. The handover probes
   # that both object lookup and restore fail. Keep the count for all other readers.
   .github/scripts/runner-inputs.sh=2
@@ -222,7 +219,6 @@ stub_gate() {
     '[ "$1" != "${STUB_FAIL:-}" ] || exit 1' \
     '[ "${4:-}" != "${FAIL_PREFIX:-none}" ] || exit 1' \
     'case "$1 $2" in "cheats aggregate") [ -n "${NO_MERGED:-}" ] || { mkdir -p merged; : > merged/x.log; } ;; esac' \
-    'case "$1" in runlog) while [ $# -gt 0 ]; do [ "$1" != --base ] || { (cd "$2" && find . -type f | sort) >> base-files; }; shift; done ;; esac' \
     > "$1"
   chmod +x "$1"
 }
@@ -304,22 +300,20 @@ scratch() {
   stub_gate "$work/e/stage/.lake/build/bin/mitos-gate"
   chmod -x "$work/e/stage/.lake/build/bin/mitos-gate"
   tar -I zstd -cf "$work/e/tmp/lake-tree.tar.zst" -C "$work/e/stage" .lake/build/bin/mitos-gate
-  mkdir -p "$work/e/ops/runs"
-  cd "$work/e" && git init -q -b main && git config user.email t@t && git config user.name t
+  cd "$work/e"
 }
 prove_run() {
-  rm -rf calls base-files merged
+  rm -rf calls merged
   local selection=(SELECTED="$all")
   [ -z "${NO_SELECTED:-}" ] || selection=()
-  if env -u SELECTED RUNNER_TEMP="$work/e/tmp" RULES=success BUILD=success LANES=success "${selection[@]}" EVENT_NAME=push BASE_REF=main "$@" \
+  if env -u SELECTED RUNNER_TEMP="$work/e/tmp" RULES=success BUILD=success LANES=success "${selection[@]}" "$@" \
     bash .github/scripts/ci-lane.sh prove > "$work/e/log" 2>&1
   then echo pass; else echo fail; fi
 }
 scratch
-expect "prove passes on a push with every lane selected, and runs the log check then every family's evidence" "$(prove_run)" pass
+expect "prove passes on a push with every lane selected, and verifies every family's evidence" "$(prove_run)" pass
 expect "the calls, in order" "$(cat calls)" \
-"runlog --head ops/runs
-suites verify --job lane=success --shards 3 gate-test-logs/gate-tests-0 gate-test-logs/gate-tests-1 gate-test-logs/gate-tests-2
+"suites verify --job lane=success --shards 3 gate-test-logs/gate-tests-0 gate-test-logs/gate-tests-1 gate-test-logs/gate-tests-2
 suites verify --prefix lean-tests --job lane=success --shards 4 lean-test-logs/lean-tests-0 lean-test-logs/lean-tests-1 lean-test-logs/lean-tests-2 lean-test-logs/lean-tests-3
 suites verify --prefix run-tests --job lane=success --shards 1 run-test-logs/run-tests-0
 cheats aggregate --checks success --shards success --merged merged shards/cheat-shard-0 shards/cheat-shard-1 shards/cheat-shard-2"
@@ -329,12 +323,12 @@ for sel in '' '{}' '[["core"]]' '[] []' null nope; do
 done
 expect "a selection that is not set fails prove" "$(NO_SELECTED=1 prove_run)" fail
 expect "and nothing ran" "$(wc -l 2>/dev/null < calls || echo 0)" 0
-expect "a selection of the eval lane alone passes prove, with the run log and no evidence" "$(prove_run SELECTED='["eval"]')" pass
-expect "and only the run log ran" "$(wc -l < calls)" 1
+expect "a selection of the eval lane alone passes prove, with no evidence" "$(prove_run SELECTED='["eval"]')" pass
+expect "and nothing ran" "$(wc -l 2>/dev/null < calls || echo 0)" 0
 expect "a selection of one gate-tests lane verifies that family over every shard" "$(prove_run SELECTED='["gate-tests-1"]')" pass
-expect "and the run log and one suites verify ran" "$(wc -l < calls)" 2
+expect "and one suites verify ran" "$(wc -l < calls)" 1
 expect "no lane selected and the lane job skipped passes prove" "$(prove_run SELECTED='[]' LANES=skipped)" pass
-expect "and only the run log ran" "$(wc -l < calls)" 1
+expect "and nothing ran" "$(wc -l 2>/dev/null < calls || echo 0)" 0
 expect "no lane selected but the lane job ran fails prove" "$(prove_run SELECTED='[]')" fail
 expect "a selected lane that was skipped fails prove" "$(prove_run SELECTED='["core"]' LANES=skipped)" fail
 expect "a lane that failed fails prove before anything runs" "$(prove_run LANES=failure)" fail
@@ -343,29 +337,10 @@ expect "a lane that was skipped fails prove" "$(prove_run LANES=skipped)" fail
 expect "a build that failed fails prove" "$(prove_run BUILD=failure)" fail
 expect "rules that failed fail prove" "$(prove_run RULES=failure)" fail
 expect "a cancelled lane fails prove" "$(prove_run LANES=cancelled)" fail
-expect "the run-log check fails prove" "$(prove_run STUB_FAIL=runlog)" fail
-expect "and no evidence is verified after it" "$(wc -l < calls)" 1
 expect "a failed suites verify fails prove" "$(prove_run STUB_FAIL=suites)" fail
 expect "a failed corpus fails prove" "$(prove_run STUB_FAIL=cheats)" fail
 expect "an aggregate that wrote no merged logs fails prove" "$(prove_run NO_MERGED=1)" fail
 rm -f "$work/e/tmp/lake-tree.tar.zst"
 expect "a run without the build job's tree fails prove" "$(prove_run)" fail
-printf 'ok   ci-lane.sh prove verifies what build selected, runs the log check, and fails closed\n'
+printf 'ok   ci-lane.sh prove verifies what build selected and fails closed\n'
 
-scratch
-mkdir -p ops/runs/2026-12-09 && echo '{}' > ops/runs/2026-12-09/a-pr-owner-1.json && git add -A && git commit -qm base
-git update-ref refs/remotes/origin/main HEAD
-mkdir -p examples/acme/Plugins reports
-touch examples/acme/Plugins/GoEnv.lean reports/phase-3-pilot.md
-echo '{}' > ops/runs/2026-12-09/b-pr-owner-1.json && git add -A && git commit -qm head
-expect "prove passes on a pull request" "$(prove_run EVENT_NAME=pull_request)" pass
-expect "the log check gets the merge base's ops/runs as --base" "$(sed -n 1p calls | sed "s|$work/e/tmp|TMP|g")" "runlog --changes TMP/runlog-base/changes --base TMP/runlog-base/ops/runs --head ops/runs"
-expect "prove supplies pilot changes even without a matching run record" "$(cat "$work/e/tmp/runlog-base/changes")" "examples/acme/Plugins/GoEnv.lean
-reports/phase-3-pilot.md"
-expect "and that folder holds the base's records, not the head's" "$(cat base-files)" "./2026-12-09/a-pr-owner-1.json"
-git update-ref refs/remotes/origin/main HEAD
-echo change >> examples/acme/Plugins/GoEnv.lean
-git commit -qam maintenance
-expect "post-pilot maintenance passes" "$(prove_run EVENT_NAME=pull_request)" pass
-expect "after the report keep checking evidence without a fresh attempt" "$(cat "$work/e/tmp/runlog-base/changes")" "reports/phase-3-pilot.md"
-printf 'ok   prove checks the run log against the merge base on a pull request\n'
