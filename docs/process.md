@@ -1,31 +1,12 @@
-# How Mitos is built: loops, checks and observation
-
-This document is how work on Mitos is planned, done, checked and observed, for people and AI
-agents alike. One rule sits under everything else:
+# How Mitos is built: checks and observation
 
 > **People review statements. Machines check proofs. Metrics decide when a phase is done.**
 
-Agents write code and proofs; people approve what those proofs mean. Most rules here are enforced
-by a check: section 3 names the command that runs each one, so run the command rather than reread
-the rule. How agents work and what stays with the owner (spec paths, trust infrastructure,
-agent rules and plans) are in `.claude/skills/kitimark-mode/SKILL.md`
-(`.agents/skills/kitimark-mode/SKILL.md` on other hosts), which `CLAUDE.md` loads in every session.
-
 This file holds rules only. It does not list suites, probes, fixtures, files or failure output.
 A PR that adds or changes a check, suite, probe or fixture edits the source and its tests, not this
-file; a rule change edits this file, in a PR the owner merges.
+file.
 
-## 1. Five loops
-
-| Loop | Speed | Driven by | Done when |
-|---|---|---|---|
-| L0 Inner | seconds | builder agent with lean-lsp-mcp | Lean reports no errors and no `sorry` |
-| L1 Task | hours | one builder agent | the local checks in What runs where pass, within the task budget |
-| L2 Integration | per PR | CI, plus the owner on trusted paths | `gate` green at the head, review threads answered |
-| L3 Nightly | daily | `.github/workflows/nightly.yml` | scorecard shows no regression and no tripwire |
-| L4 Phase | weeks | owner | the phase's exit criteria are met on the scorecard |
-
-## 2. How to work
+## 1. How to work
 
 ### Ordinary changes
 
@@ -85,7 +66,7 @@ merge permissions are sufficient. The required `gate` checks that `prove` succee
 same run. Label changes do not start CI. The approval label in the generated statement lock
 header is historical (#1131).
 
-### Rules for the inner loops (L0, L1)
+### Rules for builders
 
 - **Budget.** Respect explicit budgets, including pilot limits. When one runs out, the
   agent writes a stuck report (goal state, what it tried, best hypothesis) and stops. A `sorry`
@@ -138,7 +119,7 @@ apply to the proofs they produce as to any other. The core permits only the axio
   throwaway writable copy of each package's `.lake/build/ir` over it and removes the copies after
   the build (`gate/MitosGate/Corpus.lean`).
 
-## 3. How to verify
+## 2. How to verify
 
 ### What runs where
 
@@ -322,27 +303,13 @@ artifact when the run selected the cheat shards.
   failed fixes that rest on one premise, write the premise down and test it directly before a
   third fix.
 
-## 4. How to observe
+## 3. How to observe
 
 ### Run log
 
 For Phase 3 pilot authors (#677), keep one JSON record per attempt, in `ops/runs/<date>/<task>-<role>-<attempt>.json`, on one
 line. `ops/runs/README.md` has the schema and the rules, and `lake exe mitos-gate runlog` checks
 them. `outcome` is one of `in-review`, `merged`, `stuck`, `counterexample`, `abandoned`.
-
-### Scorecard
-
-PRs get the fixture scorecard as a comment, one card for each directory in `eval/fixtures/`,
-scored against its `labels.tsv`. The nightly records every fixture's numbers and their diff against
-`main`'s, and warns when a repo-level edge has more derivations than D1's threshold
-(`plan/phase-2.md`, Scope decisions). The numbers never fail a run; a scorer error does.
-
-### Owner catch-up on GitHub
-
-Keep the current blocker and next action on the issue or PR. Milestones hold goals and
-exit criteria. Give summaries on request. Only the coordinator assigns the owner or edits
-milestone descriptions. Request an owner decision once it is actionable, following
-`.claude/skills/kitimark-mode/references/root.md`, Catching the user up.
 
 ### Tripwires: stop and fix first
 
@@ -366,12 +333,7 @@ environment extensions, the compiler's lookup of `f._unsafe_rec`, the `partial` 
 `ctorIdx` pairs Lean writes, and what a module's `.olean` and `.ir` hold. `lake test` and `accept`
 on acme's plugins must still pass.
 
-### Phase review (L4)
-
-At the end of each phase the owner reviews the scorecard trend and the run logs: exit criteria
-(met or not, by the numbers), cost per task, where bugs were found, then re-plans the next phase.
-
-## 5. Local setup
+## 4. Local setup
 
 ```bash
 curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none

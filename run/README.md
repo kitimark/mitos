@@ -1,6 +1,6 @@
 # Who depends on this repository?
 
-Run from the Mitos root after [local setup](../docs/process.md#5-local-setup).
+Run from the Mitos root after [local setup](../docs/process.md#4-local-setup).
 Use Linux with Git, jq and working unprivileged bubblewrap. If you already have
 a graph report, just build `mitos-run` and run `mitos-run providers PATH/graph.json`.
 

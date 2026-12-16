@@ -85,7 +85,7 @@ other gate rows follow them. P3-004 also waits for items 2 and 3, because one co
 time, and the author rows start after item 2 through P3-004 and P3-007. P3-008 touches neither
 `core/` nor `gate/`, so it starts when this plan merges.
 
-1. **The Phase 2 review and close** (`docs/process.md`, Phase review). The nightly of 28 Nov passed
+1. **The Phase 2 review and close**. The nightly of 28 Nov passed
    (run at 00fae4d). Of P2-000 to P2-012 the only open row is P2-011 (#147), which sits in the CI
    and toolchain milestone. P2-014 to P2-029 (#563 to #578) are open rows of `plan/phase-2.md` too:
    the Watch track, in its own milestone with no Phase 2 exit criteria (P2-013, #562, is closed).
