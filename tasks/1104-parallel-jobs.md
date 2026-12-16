@@ -3,9 +3,9 @@
 phase: n/a (process issue #1104; first user is #1103)
 goal: `mitos-mutants` judges up to `--jobs N` cases at once and judges one `--shard I/N` share of the case directory, through one scheduler (`MitosGate.Parallel`) whose control flow is proved for every answer the IO layer could give; `--generate --shard` uses the same `byMod` shards; `lake test` and `mitos-gate cheats` are unchanged
 statement: none (tooling task)
-touches: gate/MitosGate/Parallel.lean, gate/MitosGate/Parallel/, gate/MitosGate/Cheats.lean (the `Sched` block moves out, `runner_done` stays), gate/MitosGate/SuitesAudit.lean (roots), gate-test/MitosGateTest/Suite/Parallel.lean, gate-test/MitosGateTest/Registry.lean (one line), eval/mutants/Main.lean, eval/mutants/GenTest.lean, eval/mutants/Mutants/Gen.lean, eval/mutants/Mutants/Verdict.lean, tasks/1104-parallel-jobs.md, ops/runs/
+touches: gate/MitosGate/Parallel.lean, gate/MitosGate/Parallel/, gate/MitosGate/Cheats.lean (the `Sched` block moves out, `runner_done` stays), gate/MitosGate/SuitesAudit.lean (roots), gate-test/MitosGateTest/Suite/Parallel.lean, gate-test/MitosGateTest/Registry.lean (one line), eval/mutants/Main.lean, eval/mutants/GenTest.lean, eval/mutants/Mutants/Gen.lean, eval/mutants/Mutants/Verdict.lean, tasks/1104-parallel-jobs.md
 must_not_touch: statements.lock, models.lock, core/, eval/cheats/, .github/, the root lakefile.toml, lean-toolchain and lake-manifest.json, `gate-test/MitosGateTest/Driver.lean` (PR 2), `gate/MitosGate/CheatsRun.lean` (PR 3), plan/, models
-checks: build, imports, lock, cheats (the corpus is untouched, `CheatsRun` compiles unchanged), `lake test`, `lake --dir eval/mutants test`, `lake --dir eval/mutants exe mitos-mutants --prepare <dir>`, runlog, pre-pr-check
+checks: build, imports, lock, cheats (the corpus is untouched, `CheatsRun` compiles unchanged), `lake test`, `lake --dir eval/mutants test`, `lake --dir eval/mutants exe mitos-mutants --prepare <dir>`, pre-pr-check
 budget: 8 iterations · tokens not metered. Build budget: one heavy build at a time; no full cheat corpus outside CI; no `--paranoid` mutants run (the container has no sandbox).
 escalation: hint → automation → stronger model → pair → split → revisit statement
 
@@ -41,3 +41,4 @@ owner_decisions: none in this PR; merging `gate/` and `gate-test/` stays with th
 - [x] no `sorry`, no new axioms
 - [x] each in-scope function of `threat_model` has its characterizing theorem, proved
 - [x] run-log record written (ops/runs/)
+- PRs 2 and 3 write no run record, because #1214 removed the run log. Their numbers go in their PR bodies.
