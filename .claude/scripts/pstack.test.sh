@@ -44,7 +44,7 @@ clean=$work/clean
 mkdir -p "$clean/.claude/scripts" "$clean/.agents/scripts" "$clean/.agents/skills/kitimark-mode"
 cp "$here/.claude/scripts/sync-pstack.sh" "$here/.claude/scripts/check-pstack.sh" "$clean/.claude/scripts/"
 cp "$here/.agents/scripts/agents-skills.py" "$clean/.agents/scripts/"
-printf 'name\tclass\tsource\tinvocation\tcursor\tcursor_sha256\tclaude_sha256\nkitimark-mode\trewrite\tnone\tnamed\tkept\t-\t-\n' \
+printf 'name\tclass\tsource\tinvocation\tcursor\tagents_sha256\tclaude_sha256\nkitimark-mode\trewrite\tnone\tnamed\tkept\t-\t-\n' \
   > "$clean/.agents/scripts/agents-roster.tsv"
 kitimark='Follow docs/process.md and AGENTS.md. Spec paths go to the owner. The owner merges, and agents never post a merge command.'
 printf -- '---\nname: kitimark-mode\ndescription: The fixture rules.\n---\n\n%s\n' "$kitimark" \

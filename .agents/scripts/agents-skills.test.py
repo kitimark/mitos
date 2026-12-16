@@ -41,7 +41,7 @@ Inherit the parent model, or the host's default.
 """
 
 HEADER = (
-    "name\tclass\tsource\tinvocation\tcursor\tcursor_sha256\tclaude_sha256\n"
+    "name\tclass\tsource\tinvocation\tcursor\tagents_sha256\tclaude_sha256\n"
 )
 
 
@@ -207,6 +207,8 @@ def main() -> int:
         fixture_mirror_drift(check)
         fixture_source_split(check)
         fixture_stamp(check)
+        fixture_agents_stamp(check)
+        fixture_one_sided_stamp(check)
         fixture_openai_missing(check)
         fixture_named_has_yaml(check)
         fixture_kitimark_phrase(check)
@@ -529,6 +531,49 @@ def fixture_stamp(check: Check) -> None:
     check.expect("StampMismatch:" in proc.stdout, proc.stdout)
 
 
+def fixture_agents_stamp(check: Check) -> None:
+    def mutate(root: Path) -> None:
+        path = root / ".agents" / "skills" / "mitos-architect" / "SKILL.md"
+        path.write_text(path.read_text(encoding="utf-8") + "\nchanged\n", encoding="utf-8")
+
+    proc = with_base(mutate)
+    check.expect(
+        "StampMismatch: .agents/skills/mitos-architect: agents stamp" in proc.stdout, proc.stdout
+    )
+
+
+def fixture_one_sided_stamp(check: Check) -> None:
+    """#1106 edited the .claude copy of a rewrite, restamped, and left the .agents copy behind."""
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        build_base(root)
+        roster = root / ".agents" / "scripts" / "agents-roster.tsv"
+        before = roster.read_bytes()
+        claude = root / ".claude" / "skills" / "kitimark-mode" / "SKILL.md"
+        claude.write_text(claude.read_text(encoding="utf-8") + "\nA new rule.\n", encoding="utf-8")
+        refused = run(root, "stamp")
+        check.expect(
+            refused.returncode == 1
+            and "OneSidedStamp: .claude/skills/kitimark-mode changed" in refused.stderr
+            and ".agents/skills/kitimark-mode did not" in refused.stderr,
+            f"claude-only stamp\n{refused.stderr}",
+        )
+        check.expect(roster.read_bytes() == before, "a refused stamp wrote the roster")
+        unknown = run(root, "stamp", "--one-side", "no-such-skill")
+        check.expect(unknown.returncode == 2 and roster.read_bytes() == before, unknown.stderr)
+        neutral = root / ".agents" / "skills" / "kitimark-mode" / "SKILL.md"
+        neutral.write_text(neutral.read_text(encoding="utf-8") + "\nA new rule.\n", encoding="utf-8")
+        both = run(root, "stamp")
+        check.expect(both.returncode == 0, f"two-sided stamp\n{both.stderr}")
+        clean = run(root, "check")
+        check.expect(clean.returncode == 0 and clean.stdout == "", clean.stdout)
+        claude.write_text(claude.read_text(encoding="utf-8") + "\nA Claude-only rule.\n", encoding="utf-8")
+        allowed = run(root, "stamp", "--one-side", "kitimark-mode")
+        check.expect(allowed.returncode == 0, f"--one-side stamp\n{allowed.stderr}")
+        clean = run(root, "check")
+        check.expect(clean.returncode == 0 and clean.stdout == "", clean.stdout)
+
+
 def fixture_openai_missing(check: Check) -> None:
     def mutate(root: Path) -> None:
         (root / ".agents" / "skills" / "tdd" / "agents" / "openai.yaml").unlink()
@@ -567,6 +612,8 @@ def fixture_allowed_sentence(check: Check) -> None:
     def mutate(root: Path) -> None:
         path = root / ".agents" / "skills" / "mitos-architect" / "SKILL.md"
         path.write_text(path.read_text(encoding="utf-8") + "\n" + FANOUT + "\n", encoding="utf-8")
+        stamped = run(root, "stamp", "--one-side", "mitos-architect")
+        check.expect(stamped.returncode == 0, stamped.stderr)
 
     proc = with_base(mutate)
     check.expect(proc.returncode == 0 and proc.stdout == "", proc.stdout)
@@ -601,6 +648,8 @@ def fixture_sync_preserves_rewrite(check: Check) -> None:
         note = root / ".agents" / "skills" / "mitos-architect" / "references" / "note.md"
         note.parent.mkdir()
         note.write_text("DIRTY-NOTE\n", encoding="utf-8")
+        stamped = run(root, "stamp", "--one-side", "mitos-architect")
+        check.expect(stamped.returncode == 0, stamped.stderr)
         first = run(root, "sync")
         check.expect("DIRTY-REWRITE" in skill.read_text(encoding="utf-8"), "rewrite body was overwritten")
         check.expect(note.read_text(encoding="utf-8") == "DIRTY-NOTE\n", "companion was overwritten")

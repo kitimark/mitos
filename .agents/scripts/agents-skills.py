@@ -16,7 +16,7 @@ from pathlib import Path
 NAME_RE = re.compile(r"^[a-z0-9-]{1,64}$")
 DESCRIPTION_MAX = 1024
 HEADER = (
-    "name\tclass\tsource\tinvocation\tcursor\tcursor_sha256\tclaude_sha256"
+    "name\tclass\tsource\tinvocation\tcursor\tagents_sha256\tclaude_sha256"
 )
 
 FANOUT = (
@@ -153,7 +153,7 @@ class RosterRow:
     source: Source
     invocation: Invocation
     cursor: CursorKeep
-    cursor_sha256: str | None
+    agents_sha256: str | None
     claude_sha256: str | None
 
 
@@ -251,7 +251,7 @@ def load_roster(path: Path) -> Roster | list[Fault]:
                 )
             )
             continue
-        name, klass, source, invocation, cursor, cursor_hash, claude_hash = parts
+        name, klass, source, invocation, cursor, agents_hash, claude_hash = parts
         if NAME_RE.fullmatch(name) is None:
             faults.append(
                 Fault(
@@ -281,17 +281,17 @@ def load_roster(path: Path) -> Roster | list[Fault]:
                 )
             )
             continue
-        cursor_sha = _hash_cell(cursor_hash)
+        agents_sha = _hash_cell(agents_hash)
         claude_sha = _hash_cell(claude_hash)
-        if isinstance(cursor_sha, Fault) or isinstance(claude_sha, Fault):
-            bad = cursor_sha if isinstance(cursor_sha, Fault) else claude_sha
+        if isinstance(agents_sha, Fault) or isinstance(claude_sha, Fault):
+            bad = agents_sha if isinstance(agents_sha, Fault) else claude_sha
             assert isinstance(bad, Fault)
             faults.append(
                 Fault(bad.kind, _rel(path), f"line {lineno}: {bad.detail}")
             )
             continue
         row = RosterRow(
-            name, klass_e, source_e, invocation_e, cursor_e, cursor_sha, claude_sha
+            name, klass_e, source_e, invocation_e, cursor_e, agents_sha, claude_sha
         )
         shape = _row_shape(row)
         if shape is not None:
@@ -341,7 +341,7 @@ def _kept_from_rows(rows: list[RosterRow] | tuple[RosterRow, ...]) -> tuple[str,
 
 
 def _row_shape(row: RosterRow) -> str | None:
-    empty = row.cursor_sha256 is None and row.claude_sha256 is None
+    empty = row.agents_sha256 is None and row.claude_sha256 is None
     if row.klass is Class.mirror:
         if row.source not in (Source.both, Source.cursor, Source.claude, Source.agents):
             return "mirror source must be both, cursor, claude, or agents"
@@ -548,6 +548,16 @@ def dialect_payload(root: Path, name: str, side: str) -> tuple[tuple[tuple[str, 
     if directory.is_symlink():
         return None, faults
     return tuple((entry.rel, entry.data) for entry in files), faults
+
+
+def neutral_payload(root: Path, name: str) -> tuple[tuple[tuple[str, bytes], ...] | None, list[Fault]]:
+    directory = root / ".agents" / "skills" / name
+    if not directory.exists() and not directory.is_symlink():
+        return None, []
+    files, faults = _walk(directory)
+    if directory.is_symlink():
+        return None, faults
+    return tuple((entry.rel, entry.data) for entry in files if entry.rel != POLICY_REL), faults
 
 
 def neutral_skill_names(root: Path) -> tuple[list[str], list[Fault]]:
@@ -824,7 +834,8 @@ def _row_tree(root: Path, row: RosterRow, excluded: set[str]) -> list[Fault]:
             faults.extend(_retag(cursor_faults, root))
         faults.extend(_mirror_source(root, row, cursor_payload, claude_payload))
     elif row.klass is Class.rewrite:
-        faults.extend(_stamp(row, claude_payload))
+        agents_payload, _ = neutral_payload(root, row.name)
+        faults.extend(_stamp(row, claude_payload, agents_payload))
     neutral = root / ".agents" / "skills" / row.name
     if row.klass is Class.mirror and row.source is not Source.agents:
         faults.extend(_mirror_dest(root, row, neutral))
@@ -903,14 +914,19 @@ def _body_map(payload: tuple[tuple[str, bytes], ...] | None) -> dict[str, bytes]
     return {rel: data for rel, data in payload if not rel.startswith(".cursor/") and not rel.startswith(".claude/")}
 
 
-def _stamp(row: RosterRow, claude_payload: tuple[tuple[str, bytes], ...] | None) -> list[Fault]:
+def _stamp(
+    row: RosterRow,
+    claude_payload: tuple[tuple[str, bytes], ...] | None,
+    agents_payload: tuple[tuple[str, bytes], ...] | None,
+) -> list[Fault]:
     faults: list[Fault] = []
-    if row.cursor_sha256 is not None:
+    agents_digest = paired_hash(claude_payload, agents_payload)
+    if agents_digest != row.agents_sha256:
         faults.append(
             Fault(
                 FaultKind.StampMismatch,
                 f".agents/skills/{row.name}",
-                "cursor stamp is set but no rewrite stamps agents files",
+                "agents stamp does not match the neutral bytes; match the other copy, then run agents-skills.py stamp",
             )
         )
     if claude_payload is None:
@@ -929,7 +945,7 @@ def _stamp(row: RosterRow, claude_payload: tuple[tuple[str, bytes], ...] | None)
                 Fault(
                     FaultKind.StampMismatch,
                     f".claude/skills/{row.name}",
-                    "claude stamp does not match the dialect bytes",
+                    "claude stamp does not match the dialect bytes; match the other copy, then run agents-skills.py stamp",
                 )
             )
     return faults
@@ -1435,17 +1451,22 @@ def kept_names(roster: Roster) -> tuple[str, ...]:
     return _kept_from_rows(roster.rows)
 
 
-def stamp_roster(root: Path, roster: Roster) -> Roster:
+def stamp_roster(root: Path, roster: Roster, one_side: frozenset[str] = frozenset()) -> Roster:
     stamped: list[RosterRow] = []
     for row in roster.rows:
         if row.klass is not Class.rewrite:
             stamped.append(row)
             continue
         claude_payload, claude_faults = dialect_payload(root, row.name, "claude")
-        if claude_faults:
-            raise SystemExit(f"StampMismatch: {claude_faults[0].path}: {claude_faults[0].detail}")
-        cursor_hash = None
+        agents_payload, agents_faults = neutral_payload(root, row.name)
+        faults = claude_faults + agents_faults
+        if faults:
+            raise SystemExit(f"StampMismatch: {faults[0].path}: {faults[0].detail}")
+        agents_hash = paired_hash(claude_payload, agents_payload)
         claude_hash = tree_sha256(claude_payload) if claude_payload is not None else None
+        stale = one_sided(row, claude_hash, agents_hash)
+        if stale is not None and row.name not in one_side:
+            raise SystemExit(stale)
         stamped.append(
             RosterRow(
                 row.name,
@@ -1453,11 +1474,41 @@ def stamp_roster(root: Path, roster: Roster) -> Roster:
                 row.source,
                 row.invocation,
                 row.cursor,
-                cursor_hash,
+                agents_hash,
                 claude_hash,
             )
         )
     return Roster(tuple(stamped))
+
+
+def paired_hash(
+    claude_payload: tuple[tuple[str, bytes], ...] | None,
+    agents_payload: tuple[tuple[str, bytes], ...] | None,
+) -> str | None:
+    """The neutral copy's stamp. A rewrite with no Claude dialect has no pair, so it has no stamp."""
+    if claude_payload is None or agents_payload is None:
+        return None
+    return tree_sha256(agents_payload)
+
+
+def one_sided(row: RosterRow, claude_hash: str | None, agents_hash: str | None) -> str | None:
+    """The refusal for a rewrite whose one copy moved since its last stamp while the other stayed.
+
+    A row with no previous stamp on a side has no baseline, so it is never one-sided.
+    """
+    if row.claude_sha256 is None or row.agents_sha256 is None:
+        return None
+    claude_moved = claude_hash != row.claude_sha256
+    agents_moved = agents_hash != row.agents_sha256
+    if claude_moved == agents_moved:
+        return None
+    moved, still = (".claude", ".agents") if claude_moved else (".agents", ".claude")
+    return (
+        f"OneSidedStamp: {moved}/skills/{row.name} changed since its last stamp but "
+        f"{still}/skills/{row.name} did not. Carry the change into {still}/skills/{row.name}, "
+        f"then stamp again. If the change belongs to one host only, run "
+        f"stamp --one-side {row.name}."
+    )
 
 
 def render_roster(roster: Roster) -> str:
@@ -1471,7 +1522,7 @@ def render_roster(roster: Roster) -> str:
                     row.source.value,
                     row.invocation.value,
                     row.cursor.value,
-                    row.cursor_sha256 or "-",
+                    row.agents_sha256 or "-",
                     row.claude_sha256 or "-",
                 )
             )
@@ -1509,7 +1560,12 @@ def main(argv: list[str]) -> int:
     if not argv or argv[0] not in {"check", "sync", "kept", "stamp"}:
         return 2
     command = argv[0]
-    parsed = _root_from(argv[1:])
+    args = argv[1:]
+    one_side: set[str] = set()
+    while command == "stamp" and len(args) >= 2 and args[0] == "--one-side":
+        one_side.add(args[1])
+        args = args[2:]
+    parsed = _root_from(args)
     if parsed is None:
         return 2
     root, rest = parsed
@@ -1548,7 +1604,11 @@ def main(argv: list[str]) -> int:
         _print_faults(tuple(loaded))
         return 1
     try:
-        stamped = stamp_roster(root, loaded)
+        unknown = one_side - {row.name for row in loaded.rows if row.klass is Class.rewrite}
+        if unknown:
+            print(f"--one-side names no rewrite row: {', '.join(sorted(unknown))}", file=sys.stderr)
+            return 2
+        stamped = stamp_roster(root, loaded, frozenset(one_side))
     except SystemExit as exc:
         print(exc, file=sys.stderr)
         return 1
