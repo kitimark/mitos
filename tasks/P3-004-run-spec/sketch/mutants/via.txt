@@ -1,3 +1,0 @@
-    Admitted rs (x.chain.requirement :: x.chain.via ++ [x.chain.provision])
-====
-    Admitted rs [x.chain.requirement, x.chain.provision]

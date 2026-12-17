@@ -103,7 +103,7 @@ jobs:
           if [ -n "$n" ]; then
             echo "Most derivations any repo-level edge has: $n"
             if grep -q '^\*\*Above [0-9][0-9]*: D1 reopens ' "$RUNNER_TEMP/scorecard.md"; then
-              echo "::warning::a repo-level edge has $n derivations, above D1's threshold, so D1 is the owner's to reopen (plan/phase-2.md, Scope decisions)"
+              echo "::warning::a repo-level edge has $n derivations, above D1's threshold, so D1 is the owner's to reopen (docs/process.md, Tripwires)"
             fi
           elif ! grep -Fqx 'No fixture has a repo-level edge, so no derivations were counted.' "$RUNNER_TEMP/scorecard.md"; then
             echo "::error::the scorecard has no line that starts 'Most derivations any repo-level edge has: <n>, ', so this step and mitos-score --all disagree on its format"

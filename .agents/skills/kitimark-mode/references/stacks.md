@@ -30,8 +30,7 @@ The root, and a PR owner or an Implementor whose PR is in a stack, read this fil
   with `main` and that PR's `gate` is green, and never a PR above it. When `main` moves ahead of a
   stack, its owner rebases the whole stack, or the root gives the stack to a PR owner, as it would
   a PR whose Land run stopped on a conflict. It is not yet known whether GitHub starts CI on the
-  next PR when Land, not a person, merged the bottom one (issue #970's task file, its
-  `revisit_when`). If that PR shows no `gate` run at its new head, say so in its catch-up.
+  next PR when Land, not a person, merged the bottom one (#970's open question). If that PR shows no `gate` run at its new head, say so in its catch-up.
   A stack that holds an outside agent's PR never goes to a Claude PR owner, because the push
   below names every branch. A stack of only that agent's PRs goes back to that agent, and a
   mixed one waits on the user. Claude never stacks a PR with an outside agent's PR.

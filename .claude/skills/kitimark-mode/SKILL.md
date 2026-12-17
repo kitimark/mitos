@@ -36,9 +36,9 @@ Use Fable only by explicit owner request. Independent review of models remains r
   other kind of blocking finding above still blocks, such as a cheat that `main` rejects and the
   head accepts. #153 ran 30 commits because each bot round found one more bash spelling of the
   same call, and each one was fixed as blocking.
-- A line of a design, such as a task file's Design block, blocks when it would make the builder
-  ship a red check, a wrong result, a hole inside the in-scope list of the file's own
-  `threat_model:`, or a check, cheat case, theorem or `expect` line removed or weakened. It also
+- A line of a design, such as one in an issue or a PR body, blocks when it would make the builder
+  ship a red check, a wrong result, a hole inside the in-scope list of the design's own threat
+  model, or a check, cheat case, theorem or `expect` line removed or weakened. It also
   blocks when it is a doc line the PR made wrong or holds a confidential key, token or ID. Every
   other finding on a design is minor. A threat model written or changed after a finding turns up
   does not count for that finding.
@@ -121,13 +121,9 @@ owner instead of merging it themselves. This is a rule for agents, not an extra 
   what CI checks and what the gate trusts.
 - **Agent rules and plans.** `docs/process.md`, `CLAUDE.md`, `AGENTS.md`, `.claude/`, `.cursor/`
   and `plan/`.
-- The user merges every PR that touches a path in the first three
-  bullets above. The exception is a PR whose only change to those paths is issue links in the
-  Issue column of a `plan/phase-N.md`, such as `[#31](https://github.com/kitimark/mitos/issues/31)`.
-  Status updates to a task's own row were the exception in the same way before that column
-  replaced Status. Any other text in a cell, or any other column, is outside the exception. The
-  PRs the user merges stop at green, with one actionable owner handoff (see `references/root.md`).
-  Agents merge the exception PRs. This is the one list of paths the user keeps. Other files point here.
+- The user merges every PR that touches a path in the first three bullets above. Those PRs stop
+  at green, with one actionable owner handoff (see `references/root.md`). This is the one list of
+  paths the user keeps. Other files point here.
 - `.github/CODEOWNERS` is wider on purpose. It also names all of `core/` and
   `examples/acme/Models/`, so GitHub shows the user those PRs. Agents hand over changes to
   the spec paths above and may merge the rest after required CI passes. `plan/` has no trusted code, so CODEOWNERS leaves it

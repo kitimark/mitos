@@ -1,5 +1,0 @@
-end Mitos.Run
-====
-syntax "s" : term
-
-end Mitos.Run
