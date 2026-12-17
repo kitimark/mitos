@@ -80,6 +80,18 @@ check "--tokens with no path exits 2" "$?" "2"
 "$script" --tokens "$work/wf_demo-1a2/journal.jsonl" >/dev/null 2>&1
 check "--tokens with no usage anywhere exits 1" "$?" "1"
 
+msg msg_zero 4 0 0 0 >"$work/zero.jsonl"
+check "measured zero is valid" "$("$script" --tokens "$work/zero.jsonl")" "0"
+for change in 'del(.message.usage)' 'del(.message.usage.iterations, .message.usage.output_tokens)' \
+    'del(.message.usage.iterations) | .message.usage.cache_read_input_tokens = null' \
+    'del(.message.usage.iterations) | .message.usage.output_tokens = -1' \
+    'del(.message.usage.iterations[0].cache_read_input_tokens)'; do
+  jq -c "$change" "$work/fallback.jsonl" >"$work/incomplete.jsonl"
+  "$script" --tokens "$work/plain" "$work/incomplete.jsonl" >"$work/out" 2>"$work/err"
+  check "incomplete usage exits 1: $change" "$?" "1"
+  check "no partial count: $change" "$(cat "$work/out")" ""
+done
+
 mkdir -p "$work/big"
 {
   msg msg_G 1 1 3000000000 0
