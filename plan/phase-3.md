@@ -57,9 +57,10 @@ Historical decisions below that name the label describe the policy at the time.
    Both CI runs are linked in P3-009's issue. Each gap a pilot finds is a model issue.
 6. **Attempt numbers.** The pilot report gives every author attempt, at least 3, with its
    iterations (its `accept` runs), its wall time in minutes, its outcome (`merged`, `stuck`,
-   `counterexample` or `abandoned`) and its tokens: the output plus cache-read total of
-   `.claude/scripts/usage-sum.sh --tokens` over its journals. Each number links the attempt's PR
-   or CI run it comes from. There is no separate run record.
+   `counterexample` or `abandoned`) and its token measurement under
+   [Pilot attempts](../docs/process.md#pilot-attempts). Any provider qualifies. Record output
+   plus cache-read tokens when measured, or `unavailable` and the reason. Link each attempt's
+   PR or issue and relevant CI run. There is no separate run record.
 7. **CI time.** Every job of `ci.yml`, the `accept` lane included, finishes within its
    `timeout-minutes` on 5 consecutive runs of `main` (`gh run list --workflow ci.yml --branch main
    --limit 5`). #902 replaced the `checks` job and the per-record accept jobs that this line
@@ -291,8 +292,8 @@ Author rows also: you did not write <M>; do not read eval/cheats/ or other plugi
   a model issue with the case, the key and a golden file, and stop (counterexample). Budget 40
   accept runs and 6 h (no prior number). Report failures by gate and tokens.
   Close every attempt, including stuck and counterexample without a plugin change, with its
-  iterations, wall time, outcome and tokens (.claude/scripts/usage-sum.sh --tokens over its
-  journals) in the PR, or in the issue when there is no PR. P3-017 copies them into the pilot
+  iterations, wall time, outcome and token measurement (docs/process.md, Pilot attempts)
+  in the PR, or in the issue when there is no PR. P3-017 copies them into the pilot
   report (#677).
 ```
 
@@ -341,8 +342,8 @@ other plugins stays an instruction.
    package: repeat the fetch of item 2 as the session's user, then the command.
 4. **The session's user does the rest:** it edits the plugin, runs git and opens the PR, with its
    own credentials. After setup it runs no `lake` in `$W`, because a file it builds there stays
-   its own until the next `as_author`. Its transcript stays its own, so the attempt's tokens come
-   from it as for any other session (`.claude/scripts/usage-sum.sh --tokens`).
+   its own until the next `as_author`. The session keeps any usage data outside the sandbox
+   and reports it under [Pilot attempts](../docs/process.md#pilot-attempts).
 
 **The GhaUses and GoEnv authors (P3-014's design, #674, and P3-015's, #675).** Each row runs the
 author brief with `<P>` and `<M>` as below, and the normal user above. Facts were read at `main`

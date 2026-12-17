@@ -151,6 +151,7 @@ cache is never merge evidence. Confirm cache-sensitive results (trust, cheats, s
 | `eval/oracle/test.sh`, with the Go of `eval/diff/.go-version` and PyYAML 6.0.1 on the `python3` it finds | the Go and Python oracles of `eval/oracle/`: their `go vet` and `go test`, `refresh.sh` writes a corpus's `expected.tsv` and its `--check` reports drift without writing, each oracle refuses another Go or PyYAML, and every mutant that `mutants.py` plants is caught. The eval lane runs it | a change to `eval/oracle/` |
 | `gate/*-test.sh` | the shell suite of one gate area, for code that is not Lean (Git, workflows, an oracle, a script) and, until its move PR lands, a suite of Lean code that needs Git or Lake packages; a new test of Lean code goes in `lake test` even then (`plan/phase-3.md`, Tests). The gate-tests lanes run every `gate/*-test.sh` suite, sharded by `.github/scripts/gate-tests.py` | a change to the area the suite names |
 | `python3 .agents/scripts/agents-skills.py check` | the neutral tree under `.agents/` matches its roster, and the root `AGENTS.md` stays a short pointer | any change under `.claude/skills/`, `.claude/agents/` or `.agents/`, or to `AGENTS.md` |
+| `python3 .agents/scripts/pilot-usage.test.py` | totals, missing counters and invalid rows, local only | changes to the pilot usage helper |
 | `.claude/scripts/*.test.sh`, `.claude/hooks/*.test.sh` | the script or hook of the same name; one that `.github/scripts/ci-lane.sh` does not run is local only | a change to the script tested |
 
 The table is not the full list of what CI runs: `.github/scripts/ci-lane.sh`, the one script
@@ -306,9 +307,41 @@ artifact when the run selected the cheat shards.
 
 ### Pilot attempts
 
-Phase 3 pilot attempts (#677) keep no separate run record. Each attempt's PR says its outcome,
-and the pilot report gives each attempt's iterations, wall time and tokens
-(`.claude/scripts/usage-sum.sh --tokens` over the attempt's journals).
+Any model provider can run a Phase 3 pilot. In the attempt's PR (or issue if there is no PR),
+give the convention, attempt number, provider and model when known, wall time, number of
+`accept` runs, each failed gate or stop without a verdict, and outcome. Link this evidence
+from [the pilot report](https://github.com/kitimark/mitos/issues/677). No separate run record
+is required. All authors follow the same independence, sandbox, budget and acceptance rules.
+
+Report **output tokens + cached input tokens read** for the author's calls during the attempt.
+Include retries once each. Exclude setup, coordination, uncached input and cache writes. Use
+the provider's final usage counters, a scoped usage export or a journal. Give the source and
+the two components when available. Count a cumulative total once, never alongside its deltas.
+Tokenizers and caching policies differ, so these counts do not establish relative cost.
+
+If either counter is missing for any call, report the available component and mark the combined
+count **unavailable** with a reason. A measured zero is valid. Never estimate a missing value
+or substitute all input tokens. Missing telemetry alone does not disqualify an attempt.
+Keep historical totals with their original sources. Publish aggregates only, never raw journals,
+request IDs or private links.
+
+For example, a provider reporting 40 output and 12 cached input tokens gives 52. A provider
+reporting only 40 output gives `output 40, cache-read unavailable, total unavailable`.
+For a local sum, pipe one JSON object per completed call to the optional helper. Map the
+provider's counters to these names, using `null` for an unknown value. A `null` result means
+unavailable. Supply each call once. An attempt-wide summary can be reported directly.
+
+```sh
+printf '%s\n' '{"output_tokens":40,"cache_read_tokens":12}' | python3 .agents/scripts/pilot-usage.py
+```
+
+For example, an API may label these fields `completion_tokens` and
+`prompt_tokens_details.cached_tokens` or `output_tokens` and
+`input_tokens_details.cached_tokens`. Use the corresponding fields for the API version
+that served the call. Do not add a reasoning subtotal already included in output.
+For compatible Claude journals, `.claude/scripts/usage-sum.sh --tokens <journal>` handles
+repeated content blocks and fallback iterations. Neither helper needs to run inside the
+author sandbox.
 
 ### Tripwires: stop and fix first
 

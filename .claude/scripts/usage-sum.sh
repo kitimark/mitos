@@ -30,8 +30,12 @@ sums='
   def attempts: .message.usage
     | if (.iterations | type) == "array" and (.iterations | length) > 0 then .iterations else [.] end;
   def total(f): [attempts[] | .[f] // 0] | add;
+  def count: type == "number" and . >= 0 and . == floor;
   [ inputs | fromjson? | select(type == "object" and .type == "assistant")
-    | select((.message.usage | type) == "object" and .message.model != "<synthetic>")
+    | select(.message.model != "<synthetic>")
+    | if $tokens_only == 1 and (all(attempts[]; (.output_tokens | count) and (.cache_read_input_tokens | count)) | not)
+      then error("pilot tokens unavailable: missing or invalid output or cache-read count") else . end
+    | select((.message.usage | type) == "object")
     | {id: (.message.id // ("line" + (input_line_number | tostring))), u: {input_tokens: total("input_tokens"), output_tokens: total("output_tokens"),
                       cache_read_input_tokens: total("cache_read_input_tokens"),
                       cache_creation_input_tokens: total("cache_creation_input_tokens")}} ]
@@ -47,7 +51,7 @@ sums='
 rows=$(mktemp) || die "mktemp failed"
 trap 'rm -f "$rows"' EXIT
 for f in "${files[@]}"; do
-  line=$(jq -R -n -r "$sums" <"$f") || die "jq failed on $f"
+  line=$(jq -R -n -r --argjson tokens_only "$tokens_only" "$sums" <"$f") || die "jq failed on $f"
   [ -n "$line" ] || continue
   dir=$(basename "$(dirname "$f")")
   case $dir in wf_*) wf=$dir ;; *) wf=- ;; esac
