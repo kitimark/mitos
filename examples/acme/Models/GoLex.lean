@@ -170,61 +170,90 @@ section Proofs
 
 theorem blockComment_append (cs : List Char) :
     (blockComment cs).1 ++ (blockComment cs).2 = cs := by
-  fun_induction blockComment cs <;> first | rfl | (simp only [List.cons_append]; congr 1)
+  induction cs with
+  | nil => rfl
+  | cons c rest ih =>
+    unfold blockComment
+    split <;> simp_all
 
+/-- `quoted`'s recursion skips two characters after a backslash, so the proof inducts on a bound
+of the input's length. -/
 theorem quoted_append (q : Char) (cs : List Char) {r : List Char × List Char}
     (h : quoted q cs = some r) : r.1 ++ r.2 = cs := by
-  fun_induction quoted q cs generalizing r <;>
-    simp only [Option.map_eq_some_iff, reduceCtorEq, Option.some.injEq] at h
-  · obtain ⟨a, ha, rfl⟩ := h
-    simp only [List.cons_append]
-    congr 1
-    solve_by_elim
-  · subst h; rfl
-  · obtain ⟨a, ha, rfl⟩ := h
-    simp only [List.cons_append]
-    congr 1
-    solve_by_elim
+  suffices ∀ n (cs : List Char), cs.length < n → ∀ r, quoted q cs = some r → r.1 ++ r.2 = cs from
+    this _ cs (Nat.lt_succ_self _) r h
+  intro n
+  induction n with
+  | zero => intro cs hl; omega
+  | succ n ih =>
+    intro cs hl r h
+    unfold quoted at h
+    split at h
+    · simp at h
+    · obtain ⟨a, ha, rfl⟩ := Option.map_eq_some_iff.1 h
+      simp only [List.length_cons] at hl
+      simp only [List.cons_append, ih _ (by omega) a ha]
+    · split at h
+      · cases h; rename_i hc; subst hc; rfl
+      · split at h
+        · simp at h
+        · obtain ⟨a, ha, rfl⟩ := Option.map_eq_some_iff.1 h
+          simp only [List.length_cons] at hl
+          simp only [List.cons_append, ih _ (by omega) a ha]
 
 theorem rawString_append (cs : List Char) {r : List Char × List Char}
     (h : rawString cs = some r) : r.1 ++ r.2 = cs := by
-  fun_induction rawString cs generalizing r <;>
-    simp only [Option.map_eq_some_iff, reduceCtorEq, Option.some.injEq] at h
-  · subst h; rfl
-  · obtain ⟨a, ha, rfl⟩ := h
-    simp only [List.cons_append]
-    congr 1
-    solve_by_elim
+  induction cs generalizing r with
+  | nil => simp [rawString] at h
+  | cons c rest ih =>
+    unfold rawString at h
+    split at h
+    · cases h; rename_i hc; subst hc; rfl
+    · obtain ⟨a, ha, rfl⟩ := Option.map_eq_some_iff.1 h
+      simp only [List.cons_append, ih ha]
 
 theorem digitsTail_append (exps : List Char) (prev : Char) (cs : List Char) :
     (digitsTail exps prev cs).1 ++ (digitsTail exps prev cs).2 = cs := by
-  fun_induction digitsTail exps prev cs <;> first | rfl | (simp only [List.cons_append]; congr 1)
+  induction cs generalizing prev with
+  | nil => rfl
+  | cons c rest ih =>
+    unfold digitsTail
+    split
+    · simp only [List.cons_append, ih]
+    · rfl
 
 theorem step_spec (cs : List Char) (h : cs ≠ []) :
     (step cs).2.1 ++ (step cs).2.2 = cs ∧ (step cs).2.1 ≠ [] := by
-  fun_cases step cs
+  unfold step
+  split
   · exact absurd rfl h
   · simp
   · refine ⟨?_, by simp⟩
     simp only [List.cons_append]
     congr 2
     exact blockComment_append _
-  · rename_i r hr
-    exact ⟨by simpa using quoted_append _ _ hr, by simp⟩
-  · exact ⟨rfl, by simp⟩
-  · rename_i r hr
-    exact ⟨by simpa using quoted_append _ _ hr, by simp⟩
-  · exact ⟨rfl, by simp⟩
-  · rename_i r hr
-    exact ⟨by simpa using rawString_append _ hr, by simp⟩
-  · exact ⟨rfl, by simp⟩
-  · exact ⟨rfl, by simp⟩
-  · exact ⟨by simp, by simp⟩
-  · refine ⟨?_, by simp⟩
-    simp only [List.cons_append]
-    congr 1
-    exact digitsTail_append _ _ _
-  · exact ⟨rfl, by simp⟩
+  · split
+    · rename_i r hr
+      exact ⟨by simpa using quoted_append _ _ hr, by simp⟩
+    · exact ⟨rfl, by simp⟩
+  · split
+    · rename_i r hr
+      exact ⟨by simpa using quoted_append _ _ hr, by simp⟩
+    · exact ⟨rfl, by simp⟩
+  · split
+    · rename_i r hr
+      exact ⟨by simpa using rawString_append _ hr, by simp⟩
+    · exact ⟨rfl, by simp⟩
+  · split
+    · exact ⟨rfl, by simp⟩
+    · split
+      · exact ⟨by simp, by simp⟩
+      · split
+        · refine ⟨?_, by simp⟩
+          simp only [List.cons_append]
+          congr 1
+          exact digitsTail_append _ _ _
+        · exact ⟨rfl, by simp⟩
 
 /-- Any fuel beyond the input's length gives the same tokens, so `lex` drops none for lack of
 fuel. -/
