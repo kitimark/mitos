@@ -52,7 +52,24 @@ def entry? (ts : List Token) (imports : Imports ts)
   else none
 
 def entries (ts : List Token) : List Entry :=
-  ts.zipIdx.filterMap (entry? ts ⟨osImports ts, rfl⟩)
+  -- A generated table can contain "os" as data and no reader identifiers.
+  if ts.any Token.isReader then
+    ts.zipIdx.filterMap (entry? ts ⟨osImports ts, rfl⟩)
+  else []
+
+theorem entries_eq (ts : List Token) :
+    entries ts = ts.zipIdx.filterMap (entry? ts ⟨osImports ts, rfl⟩) := by
+  unfold entries
+  split
+  · rfl
+  · rename_i h
+    symm
+    apply List.filterMap_eq_nil_iff.mpr
+    rintro ⟨t, i⟩ hm
+    have ht : t ∈ ts := List.mem_of_getElem? (List.mk_mem_zipIdx_iff_getElem?.mp hm)
+    have hr : ¬ Token.isReader t = true := fun hr => h (List.any_eq_true.mpr ⟨t, ht, hr⟩)
+    unfold entry?
+    exact if_neg hr
 
 def extractor : Mitos.Extractor where
   run s := (entries (tokens s.toList)).map fact
@@ -72,7 +89,7 @@ theorem entry?_eq_some {ts : List Token} {imports : Imports ts}
 
 theorem mem_entries {cs : List Char} {e : Entry} :
     e ∈ entries (tokens cs) ↔ Reads cs e := by
-  rw [entries, List.mem_filterMap]
+  rw [entries_eq, List.mem_filterMap]
   constructor
   · rintro ⟨⟨t, m⟩, hm, he⟩
     exact ⟨m, (List.mem_zipIdx' hm).1, (entry?_eq_some.mp he).2⟩
@@ -136,7 +153,7 @@ theorem entries_order (cs : List Char) :
     (entries (tokens cs)).Pairwise fun a b => a.1 < b.1 := by
   have hts : (tokens cs).Pairwise fun a b => a.start < b.start :=
     (lex_order (cs.length + 1) cs 0).filter _
-  rw [entries, List.pairwise_filterMap, List.pairwise_iff_getElem]
+  rw [entries_eq, List.pairwise_filterMap, List.pairwise_iff_getElem]
   intro i j hi hj hij a ha b hb
   simp only [List.getElem_zipIdx, Nat.zero_add] at ha hb
   obtain ⟨ta, hta, hpa⟩ := Option.bind_eq_some_iff.mp (entry?_eq_some.mp ha).2.2

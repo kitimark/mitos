@@ -2,7 +2,7 @@
   "plugin": "GoEnv",
   "model": "Models.GoEnv.model",
   "toolchain": "leanprover/lean4:v4.36.0",
-  "plugin_sha256": "11e7e4c6cf69852ac7b7cc4dd0b9d40df7285ece0389abe10495e2e324dba796",
+  "plugin_sha256": "14bb7e14ac33479b9843ba1e3bd440b518cb47168a9d0a726790b76c1c5bc693",
   "models_lock_sha256": "e4d588c6e22b30b8e3bd074d0f66e2cf45093d1ec6bd5d21f3c9ccef9de709f2",
   "core_sha256": "8086d46b5c49285c9e707d004ac2d6dcb087f4eab5b4d6564a10ec3d73d1256b",
   "core_manifest_sha256": "7b55c37c293a69816025829aa869ae0db01706ccd9d2c81453026d8d438bd9f6",
