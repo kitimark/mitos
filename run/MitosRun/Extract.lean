@@ -10,8 +10,8 @@ import all Lean.Data.Json.FromToJson.Basic
 
 /-!
 `run/MitosRun/Extract.lean`: the runner's side of `mitos-gate extract` (P3-005's
-protocol). `select` and `run` are called once per plugin per chunk of paths, which a run of the
-pinned repositories fits in one, so each builds the plugin's worker once; every line they
+protocol). The runner calls `select` on path lists and `run` on one or more independent
+groups per list. Calls share the compiled worker cache. Every line they
 print is read back against what was asked. A worker's marks pass the runner only when they are
 what an `Anchored` extractor prints: no `binds`, each once, in file order, at most `maxMarks`.
 -/

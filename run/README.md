@@ -46,6 +46,34 @@ head -n 2 "$d/repos.tsv" > "$d/web.tsv"
 mitos-run graph --repos "$d/web.tsv" --out "$d/one" && mitos-run providers "$d/one/graph.json"
 ```
 
+## How a scan runs
+
+`mitos-run graph` runs every accepted plugin. It can start up to four concurrent
+`mitos-gate extract run` calls for one plugin at a time. Use `--jobs 1` for serial
+execution on a constrained host. The supported limits are 1, 2, 3 and 4. The choice
+affects throughput and peak resource use. Each file still gets a fresh sandbox.
+
+```sh
+mitos-run graph --repos "$d/repos.tsv" --out "$d/serial" --jobs 1
+cmp "$d/both/graph.json" "$d/serial/graph.json"
+```
+
+For a fixed set of inputs and worker outcomes, the order of files, marks and fact IDs
+is the same at every job count. The scheduler divides each path list into contiguous
+groups. It adds a gate call only when each group will contain at least 48 files.
+The first split is at 96 files. Small scans still make one call per nonempty list.
+Every call has a separate path list and shares the compiled worker cache. The runner
+waits for all calls in the group before reporting a failure or cleaning up.
+
+| Module | Responsibility |
+|---|---|
+| [Cli](MitosRun/Cli.lean) | Parse commands and write reports. |
+| [Pipeline](MitosRun/Pipeline.lean) | Plan the scan, read pinned Git objects, gather results and check pins. |
+| [Execution](MitosRun/Execution.lean) | Partition work, bound concurrency and restore input order. |
+| [Extract](MitosRun/Extract.lean) | Call the gate and decode its protocol. |
+| [WorkerResponse](MitosRun/WorkerResponse.lean) | Check the response against the requested files and classify failures. |
+| [Graph](MitosRun/Graph.lean) | Admit readings, resolve identities and build evidence. |
+
 ## Read the real sample by provider
 
 Use a saved report from this command or fetch the 13 repositories yourself.
