@@ -3,6 +3,7 @@ module
 import RunTest.Record
 import RunTest.Suite.Blobs
 import RunTest.Suite.Digest
+import RunTest.Suite.Execution
 import RunTest.Suite.Graph
 import RunTest.Suite.Readers
 import RunTest.Suite.Repos
@@ -22,6 +23,7 @@ whether it passed. -/
 def suites : List (String × IO (List (String × Bool))) :=
   [("run/RunTest/Suite/Blobs.lean", Suite.Blobs.checks),
    ("run/RunTest/Suite/Digest.lean", Suite.Digest.checks),
+   ("run/RunTest/Suite/Execution.lean", Suite.Execution.checks),
    ("run/RunTest/Suite/Graph.lean", Suite.Graph.checks),
    ("run/RunTest/Suite/Readers.lean", Suite.Readers.checks),
    ("run/RunTest/Suite/Repos.lean", Suite.Repos.checks)]
