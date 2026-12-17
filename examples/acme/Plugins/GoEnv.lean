@@ -9,21 +9,57 @@ namespace GoEnv
 
 open Models.GoLex Models.GoEnv
 
+/-- Check import syntax only for literals that can name the os package.
+    Share these positions across all reader calls in this file. -/
+def osImports (ts : List Token) : List Nat :=
+  (ts.zipIdx.filter fun p =>
+    p.1.plain?.any (fun k => decide (k.2 = "os".toList)) &&
+      decide (ImportPath ts p.2)).map Prod.snd
+
+def hasName (ts : List Token) (js : List Nat) (n : Option (List Char)) : Bool :=
+  js.any fun j => decide
+    ((n = some "os".toList ∧ ts[j - 1]?.any Token.isAlias = false) ∨
+     (ts[j - 1]?.any Token.isAlias = true ∧ ts[j - 1]?.map Token.text = n))
+
+theorem hasName_iff (ts : List Token) (n : Option (List Char)) :
+    hasName ts (osImports ts) n = true ↔ OsName ts n := by
+  simp only [hasName, List.any_eq_true, decide_eq_true_eq, osImports, List.mem_map,
+    List.mem_filter, Bool.and_eq_true]
+  constructor
+  · rintro ⟨_, ⟨⟨t, j⟩, ⟨hm, hp, hi⟩, rfl⟩, hn⟩
+    refine ⟨j, (List.mem_zipIdx' hm).1, hi, ?_, hn⟩
+    rw [List.mk_mem_zipIdx_iff_getElem?.1 hm]
+    exact hp
+  · rintro ⟨j, hj, hi, hp, hn⟩
+    have ht := List.getElem?_eq_getElem hj
+    refine ⟨j, ⟨(ts[j], j), ⟨List.mk_mem_zipIdx_iff_getElem?.2 ht, ?_, hi⟩, rfl⟩, hn⟩
+    rw [ht] at hp
+    exact hp
+
+/-- The precomputed positions for this particular token stream. -/
+abbrev Imports (ts : List Token) := { js : List Nat // js = osImports ts }
+
 /-- Check the indexed token before doing any list lookups. Only a reader name
 can start a call, and its sole argument is two tokens later. -/
-def entry? (ts : List Token) (p : Token × Nat) : Option Entry :=
+def entry? (ts : List Token) (imports : Imports ts)
+    (p : Token × Nat) : Option Entry :=
+  letI : ∀ n, Decidable (OsName ts n) := fun n =>
+    decidable_of_iff (hasName ts imports.val n = true) (by
+      rw [imports.property]
+      exact hasName_iff ts n)
   if Token.isReader p.1 then
     if EnvCall ts p.2 then ts[p.2 + 2]?.bind Token.path? else none
   else none
 
 def entries (ts : List Token) : List Entry :=
-  ts.zipIdx.filterMap (entry? ts)
+  ts.zipIdx.filterMap (entry? ts ⟨osImports ts, rfl⟩)
 
 def extractor : Mitos.Extractor where
   run s := (entries (tokens s.toList)).map fact
 
-theorem entry?_eq_some {ts : List Token} {p : Token × Nat} {e : Entry} :
-    entry? ts p = some e ↔ Token.isReader p.1 = true ∧ EnvCall ts p.2 ∧
+theorem entry?_eq_some {ts : List Token} {imports : Imports ts}
+    {p : Token × Nat} {e : Entry} :
+    entry? ts imports p = some e ↔ Token.isReader p.1 = true ∧ EnvCall ts p.2 ∧
       ts[p.2 + 2]?.bind Token.path? = some e := by
   unfold entry?
   split
