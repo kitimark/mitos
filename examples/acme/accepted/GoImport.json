@@ -1,0 +1,12 @@
+{
+  "plugin": "GoImport",
+  "model": "Models.GoImport.model",
+  "toolchain": "leanprover/lean4:v4.36.0",
+  "plugin_sha256": "b513586ae2fc78a3604b88181adaae24cc4ce71f5db167d9cc9c95f4936cb2c8",
+  "models_lock_sha256": "9b7b275e299912a516bb5efb6ea518af91c755b15000ff805f4d8e4cb428f4e5",
+  "core_sha256": "8086d46b5c49285c9e707d004ac2d6dcb087f4eab5b4d6564a10ec3d73d1256b",
+  "core_manifest_sha256": "7b55c37c293a69816025829aa869ae0db01706ccd9d2c81453026d8d438bd9f6",
+  "challenge_sha256": "1340bdca8d30fcd25a47a5f73d11840009e4b69f1a5e365889bd1c49ebb3d451",
+  "adequacy_challenge_sha256": "bc5c419b43739254908c4f43cdfb632c462db3c3d98791eb4ac99e0c804b275a",
+  "paranoid": true
+}
