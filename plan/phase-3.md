@@ -60,8 +60,10 @@ Historical decisions below that name the label describe the policy at the time.
    `counterexample` or `abandoned`) and its tokens: the output plus cache-read total of
    `.claude/scripts/usage-sum.sh --tokens` over its journals. Each number links the attempt's PR
    or CI run it comes from. There is no separate run record.
-7. **CI time.** `checks` and each accept job finish within their `timeout-minutes` on 5
-   consecutive runs of `main` (`gh run list --workflow ci.yml --branch main --limit 5`).
+7. **CI time.** Every job of `ci.yml`, the `accept` lane included, finishes within its
+   `timeout-minutes` on 5 consecutive runs of `main` (`gh run list --workflow ci.yml --branch main
+   --limit 5`). #902 replaced the `checks` job and the per-record accept jobs that this line
+   first named with `build` and one `lane` job per lane.
 8. **The pilot report.** `reports/phase-3-pilot.md` *(new)* gives, for each attempt of each
    convention, the iterations, wall time and tokens of item 6 and the gate of each failed `accept`
    run, and ends with the requirement list for the rule DSL.
