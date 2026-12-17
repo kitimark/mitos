@@ -389,7 +389,9 @@ def run (ctx : Context) : CheckM Unit := do
   let root ← IO.FS.realPath ctx.root
   IO.FS.withTempDir fun tmp => do
     let base ← IO.FS.realPath tmp
-    let fx ← Fx.make root base
+    -- The refusal cases count new entries in fx.base while the parallel
+    -- end-to-end cases create their scratch directories directly under base.
+    let fx ← Fx.make root (base / "fixture")
     fx.rootCase
     if (← effectiveUid) == some 0 then
       expect "the author cases run as a normal user" false
