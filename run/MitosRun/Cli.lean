@@ -16,7 +16,7 @@ open Mitos
 
 def flagNames : List String :=
   ["--repos", "--out", "--workspace", "--mitos-root", "--gate", "--clones", "--pinned", "--expect",
-    "--worker-cache", "--jobs"]
+    "--worker-cache", "--result-cache", "--jobs"]
 
 /-- `--flag value` pairs: each flag one of `flagNames`, each at most once, each with a value that
 is not empty and does not start with `--`. -/
@@ -31,7 +31,7 @@ def parseFlags : List String → List (String × String) → Except String (List
 
 def usage : String :=
   "usage: mitos-run graph --repos <tsv> --out <dir> [--workspace <dir>] [--mitos-root <dir>] \
-    [--gate <exe>] [--clones <dir>] [--pinned <corpus> [--expect <tsv>]] [--worker-cache <dir>] [--jobs <1..4>] \
+    [--gate <exe>] [--clones <dir>] [--pinned <corpus> [--expect <tsv>]] [--worker-cache <dir>] [--result-cache <dir>] [--jobs <1..4>] \
     | mitos-run providers <graph.json>"
 
 def parseArgs : List String → Except String Args
@@ -41,6 +41,8 @@ def parseArgs : List String → Except String Args
     let some repos := get "--repos" | throw "--repos is required"
     let some out := get "--out" | throw "--out is required"
     if (get "--expect").isSome && (get "--pinned").isNone then throw "--expect needs --pinned"
+    if (get "--result-cache").isSome && (get "--gate").isSome then
+      throw "--result-cache requires the built-in gate path"
     let jobs ← match kv.lookup "--jobs" with
       | none | some "4" => pure 4
       | some "1" => pure 1
@@ -50,7 +52,7 @@ def parseArgs : List String → Except String Args
     return { repos, out, jobs, workspace := (get "--workspace").getD "examples/acme",
              mitosRoot := (get "--mitos-root").getD ".", gate := get "--gate",
              clones := get "--clones", pinned := get "--pinned", expect := get "--expect",
-             workerCache := get "--worker-cache" }
+             workerCache := get "--worker-cache", resultCache := get "--result-cache" }
   | _ => .error usage
 
 /-- The text of a message with every character outside printable ASCII replaced by `?`, so that no

@@ -1,0 +1,161 @@
+module
+
+public import MitosRun.Execution
+public import Std.Data.HashMap
+
+@[expose] public section
+
+/-!
+A private, local snapshot per accepted plugin. A worker sees only file bytes. Cache its
+successful marks by those bytes, never the caller's repository, path, revision or fact IDs.
+Selection still runs through the gate on every scan. Only misses reach extract run.
+-/
+
+namespace MitosRun.ResultCache
+
+open Mitos
+open Lean (Json)
+open System (FilePath)
+
+abbrev Row := FileRow × Option (Source × List Run.Mark)
+abbrev Index := Std.HashMap String (List Run.Mark)
+
+/-- Fill the holes with fresh answers in order. Reject too few or too many answers. -/
+def fill {α : Type} (slots : List (Option α)) (fresh : List α) (acc : List α := []) :
+    Option (List α) :=
+  match slots, fresh with
+  | [], [] => some acc.reverse
+  | [], _ | none :: _, [] => none
+  | some x :: xs, ys => fill xs ys (x :: acc)
+  | none :: xs, y :: ys => fill xs ys (y :: acc)
+
+/-- For any mix of hits and misses, retaining the hits and computing only the misses
+gives exactly the original traversal, including repeated inputs. -/
+theorem fill_partition {α β : Type} (hit : α → Bool) (f : α → β) (xs : List α) (acc : List β) :
+    fill (xs.map fun x => if hit x then some (f x) else none)
+      ((xs.filter fun x => !hit x).map f) acc = some (acc.reverse ++ xs.map f) := by
+  induction xs generalizing acc with
+  | nil => simp [fill]
+  | cons x xs ih =>
+    cases hx : hit x <;> simp [hx, fill, ih]
+
+def validDigest (s : String) : Bool := s.length == 64 && s.all hexChar
+
+/-- Check the complete NUL-delimited coreutils output including the echoed path. -/
+def digestOf (path line : String) : Option String :=
+  let d := (line.take 64).toString
+  if validDigest d && line == d ++ "  " ++ path then some d else none
+
+theorem digestOf_ok {path line d : String} (h : digestOf path line = some d) :
+    validDigest d ∧ line = d ++ "  " ++ path := by
+  simp only [digestOf] at h
+  split at h
+  · rename_i he
+    cases h
+    simpa using he
+  · contradiction
+
+/-- Hash the runner's numbered work files in bounded argument lists. -/
+def hashes (paths : List String) : IO (List String) := do
+  let mut result := #[]
+  for group in chunks 65536 listCost paths do
+    let (code, out, err) ← callProcess "sha256sum" (#["--zero", "--"] ++ group.toArray)
+    let lines := out.splitOn "\x00"
+    unless code == 0 && lines.length == group.length + 1 && lines.getLast? == some "" do
+      throw (IO.userError s!"sha256sum failed: {err}")
+    for path in group, line in lines do
+      let some d := digestOf path line | throw (IO.userError "unexpected sha256sum output")
+      result := result.push d
+  return result.toList
+
+def digest (path : FilePath) : IO String := do
+  let [d] ← hashes [path.toString] | throw (IO.userError "expected one digest")
+  return d
+
+/-- The record binds the plugin, model lock, toolchain and core. The gate binary also
+covers the worker harness. Change the version when the snapshot semantics change. -/
+def header (plugin record gate : String) : String :=
+  s!"mitos-results-v1 {plugin} {record} {gate}"
+
+def decode (expected text : String) : Except String Index := do
+  let first :: lines := text.splitOn "\n" | throw "empty snapshot"
+  unless first == expected do throw "different inputs"
+  let mut index : Index := {}
+  for line in lines do
+    let key := (line.take 64).toString
+    unless validDigest key do throw "bad content digest"
+    let json ← Json.parse (line.drop 64).toString
+    let ms ← (← json.getArr?).toList.mapM parseMark
+    if (marksProblem ms).isSome then throw "invalid marks"
+    index := index.insert key ms
+  return index
+
+/-- Only store successful responses with readable spans, including empty successes. -/
+def reusable (src : Source) (ms : List Run.Mark) : Bool :=
+  (marksProblem ms).isNone && ms.all fun m => (spanText m.span src.text).isSome
+
+theorem reusable_iff (src : Source) (ms : List Run.Mark) :
+    reusable src ms ↔ marksProblem ms = none ∧ ∀ m ∈ ms, (spanText m.span src.text).isSome := by
+  simp [reusable, List.all_eq_true]
+
+def encode (context : String) (keys : List String) (rows : List Row) : String := Id.run do
+  let mut parts := #[context]
+  for key in keys, row in rows do
+    if let some (src, ms) := row.2 then
+      if reusable src ms then
+        parts := parts.push ("\n" ++ key ++ (Json.arr (ms.toArray.map markJson)).compress)
+  return String.join parts.toList
+
+/-- Check a private copy so a concurrent publication cannot change bytes between hashing
+and parsing. The checksum detects damage. The directory must be trusted by the caller. -/
+def load (dir work : FilePath) (plugin context : String) : IO Index := do
+  let file := dir / (plugin ++ ".marks")
+  try
+    let copy := work / (plugin ++ ".snapshot")
+    let bytes ← IO.FS.readBinFile file
+    IO.FS.writeBinFile copy bytes
+    unless (← digest copy) == (← IO.FS.readFile (dir / (plugin ++ ".sha256"))) do
+      throw (IO.userError "checksum mismatch")
+    let some text := String.fromUTF8? bytes | throw (IO.userError "bad encoding")
+    return (decode context text).toOption.getD {}
+  catch e =>
+    if ← file.pathExists then IO.eprintln s!"mitos-run: ignoring {plugin} snapshot: {e}"
+    return {}
+
+def save (dir : FilePath) (plugin text : String) : IO Unit := do
+  IO.FS.createDirAll dir
+  let tmp := dir / s!".{plugin}-{← IO.Process.getPID}-{← IO.monoNanosNow}"
+  IO.FS.createDir tmp
+  try
+    IO.FS.writeFile (tmp / "marks") text
+    IO.FS.writeFile (tmp / "digest") (← digest (tmp / "marks"))
+    IO.FS.rename (tmp / "marks") (dir / (plugin ++ ".marks"))
+    IO.FS.rename (tmp / "digest") (dir / (plugin ++ ".sha256"))
+  finally
+    IO.FS.removeDirAll tmp
+
+def lookup (plugin : String) (index : Index) (src : Source) (key : String) : Option Row := do
+  let ms ← index[key]?
+  guard (reusable src ms)
+  return judgeOne plugin src ⟨src.work, "ok", ms⟩
+
+/-- IO glue. Keep selection and admission on both paths. Cache failures never catch an
+extraction error. Publish only when there were misses. -/
+def run (dir work : FilePath) (plugin record gate : String) (srcs : List Source)
+    (extract : List Source → RunM (List Row)) : RunM (List Row) := do
+  if srcs.isEmpty then return []
+  let context := header plugin record gate
+  let keys ← hashes (srcs.map (·.work))
+  let index ← load dir work plugin context
+  let slots := List.zipWith (lookup plugin index) srcs keys
+  let missing := (srcs.zip slots).filterMap fun (src, slot) =>
+    if slot.isNone then some src else none
+  IO.eprintln s!"mitos-run: {plugin}: {srcs.length - missing.length} reused, {missing.length} fresh"
+  let fresh ← extract missing
+  let some rows := fill slots fresh | throw s!"{plugin}: inconsistent result count"
+  unless missing.isEmpty do
+    try save dir plugin (encode context keys rows)
+    catch e => IO.eprintln s!"mitos-run: could not save {plugin} results: {e}"
+  return rows
+
+end MitosRun.ResultCache

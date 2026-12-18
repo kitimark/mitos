@@ -5,6 +5,7 @@ import MitosRun.Cli
 /-!
 Scheduling across gate calls. The pure bounds and flattening theorems live in Execution.
 These checks exercise command-line limits and actual task overlap, order and failure cleanup.
+The snapshot tests use real files with a counting worker to distinguish hits from fresh calls.
 -/
 
 namespace RunTest.Suite.Execution
@@ -40,9 +41,106 @@ private def drained : IO Bool := do
   catch e =>
     return (← done.isResolved) && e.toString == "first failed"
 
+/-- A worker stand-in records exactly which inputs reached it. Change only the middle
+blob, then move and repeat a successful blob. Each hit must use its current source. -/
+private def snapshots (dir : System.FilePath) : IO (List (String × Bool)) := do
+  let file := fun (path text : String) => do
+    let work := dir / path
+    IO.FS.writeFile work text
+    return ({ repo := ⟨"r", "url", "revision", "MIT"⟩, path, text, work := work.toString } : Source)
+  let a ← file "a.go" "abc"
+  let b ← file "b.go" "xyz"
+  let c ← file "renamed.go" "abc"
+  let seen ← IO.mkRef ([] : List String)
+  let mark : Mitos.Run.Mark := ⟨.requires, "env", ⟨0, 1⟩, .runtime⟩
+  let worker := fun (srcs : List Source) => do
+    seen.set (srcs.map (·.path))
+    return srcs.map fun src =>
+      judgeOne "Test" src <| match src.text with
+        | "fail" => ⟨src.work, "timeout", []⟩
+        | "bad" => ⟨src.work, "ok", [mark, mark]⟩
+        | "short" => ⟨src.work, "ok", [{ mark with span := ⟨0, 99⟩ }]⟩
+        | "" => ⟨src.work, "ok", []⟩
+        | _ => ⟨src.work, "ok", [mark]⟩
+  let scan := fun (srcs : List Source) (record gate : String) => do
+    let result ← (ResultCache.run dir dir "Test" record gate srcs worker).run
+    let .ok rows := result | throw (IO.userError "test scan failed")
+    return (← seen.get, rows)
+  let (cold, _) ← scan [a,b] "rec" "gate"
+  let key ← ResultCache.digest a.work
+  let ctx := ResultCache.header "Test" "rec" "gate"
+  let emptyIndex := (ResultCache.decode ctx ctx).toOption
+  let roundTrip := [[], [mark], [mark, { mark with span := ⟨1, 2⟩ }]].all fun ms =>
+    let row := judgeOne "Test" a ⟨a.work,"ok",ms⟩
+    let payload := ResultCache.encode ctx [key] [row]
+    match ResultCache.decode ctx payload with
+    | .ok index => index[key]? == some ms &&
+        (ResultCache.decode (ResultCache.header "Other" "rec" "gate") payload).toOption.isNone
+    | .error _ => false
+  let changed ← file "b.go" "ABC"
+  let (mixed, rows) ← scan [c,changed,a] "rec" "gate"
+  let (warm, _) ← scan [a,c,changed] "rec" "gate"
+  let (recordMiss, _) ← scan [a] "new" "gate"
+  let (gateMiss, _) ← scan [a] "new" "gate2"
+  IO.FS.writeFile (dir / "Test.marks") (ResultCache.header "Test" "new" "gate2" ++ "\n" ++
+    (← ResultCache.digest a.work) ++ "[]")
+  let (damaged, restored) ← scan [a] "new" "gate2"
+  IO.FS.removeFile (dir / "Test.sha256")
+  let (partialHit, _) ← scan [a] "new" "gate2"
+  let bad ← file "bad.go" "bad"
+  let fail ← file "fail.go" "fail"
+  let short ← file "short.go" "short"
+  let empty ← file "empty.go" ""
+  let inputs := [bad,fail,short,empty]
+  let _ ← scan inputs "rec" "gate"
+  let (retry, attempts) ← scan inputs "rec" "gate"
+  let aborted ← (ResultCache.run dir dir "Test" "rec" "gate" [a,empty]
+    (fun _ => throw "extract failed")).run
+  let gone ← file "gone.go" "abc"
+  IO.FS.removeFile gone.work
+  let missing ← try
+    let _ ← scan [gone] "rec" "gate"
+    pure false
+  catch _ => pure true
+  return [
+    ("successful snapshots round-trip and never cross plugins", roundTrip && emptyIndex.isSome),
+    ("malformed payloads miss even with the expected header",
+      ["", "bad[]", key ++ "{}", key ++ "[{}]", key ++ "["].all fun line =>
+        (ResultCache.decode ctx (ctx ++ "\n" ++ line)).toOption.isNone),
+    ("digest parser checks the whole hash and original file name",
+      ResultCache.digestOf "abc" (key ++ "  abc") == some key &&
+      (ResultCache.digestOf "abc" (key ++ "  xyz")).isNone &&
+      (ResultCache.digestOf "abc" ("z" ++ (key.drop 1).toString ++ "  abc")).isNone),
+    ("cache cold scan sends all inputs", cold == ["a.go","b.go"]),
+    ("only a changed file runs, even between two hits", mixed == ["b.go"] && warm.isEmpty),
+    ("reused marks have current paths, text, order and multiplicity",
+      rows.map (·.1.path) == ["renamed.go","b.go","a.go"] &&
+      rows.filterMap (fun row => row.2.map fun (src, ms) => (src.path,src.text,ms)) ==
+        [("renamed.go","abc",[mark]), ("b.go","ABC",[mark]), ("a.go","abc",[mark])]),
+    ("different acceptance records or binaries miss", recordMiss == ["a.go"] && gateMiss == ["a.go"]),
+    ("a modified payload or missing checksum cannot suppress results",
+      damaged == ["a.go"] && partialHit == ["a.go"] && restored.map (·.1.ends) == [.read 1]),
+    ("retry failures and invalid spans, keep empty successes",
+      retry == ["bad.go","fail.go","short.go"] &&
+      (attempts.map (·.1.ends)).drop 1 == [.ended "timeout", .read 1, .read 0]),
+    ("a failed extraction next to a hit still aborts", aborted.toOption.isNone),
+    ("a missing work file cannot hit", missing)]
+
+private def cacheChecks : IO (List (String × Bool)) := do
+  let dir ← IO.FS.createTempDir
+  try snapshots dir finally IO.FS.removeDirAll dir
+
 public def checks : IO (List (String × Bool)) := do
   let sizes := fun jobs n => (jobGroups jobs (List.range n)).map List.length
-  return [
+  let caching := fun (args : List String) =>
+    (MitosRun.parseArgs (["graph", "--repos", "r", "--out", "o"] ++ args)).toOption.map (·.resultCache)
+  return (← cacheChecks) ++ [
+    ("result reuse requires a directory and the standard gate",
+      caching [] == some none && caching ["--result-cache", "local"] == some (some (System.FilePath.mk "local")) &&
+      (caching ["--result-cache"]).isNone && (caching ["--result-cache", "d", "--gate", "g"]).isNone &&
+      (caching ["--result-cache", "d", "--result-cache", "e"]).isNone),
+    ("cache rejects short and surplus replies",
+      (ResultCache.fill [none, some 3] []).isNone && (ResultCache.fill [some 3] [1]).isNone),
     ("graph defaults to four jobs", jobsFor [] == some 4),
     ("graph accepts each supported job count",
       [1, 2, 3, 4].all fun n => jobsFor ["--jobs", toString n] == some n),
