@@ -72,6 +72,57 @@ def digest (path : FilePath) : IO String := do
   let [d] ← hashes [path.toString] | throw (IO.userError "expected one digest")
   return d
 
+/-- Adapter to the standard SHA-256 implementation for a stream of buffers.
+Each decimal byte length is followed by LF and exactly that many bytes. No source
+text goes in argv or in the response. The interpreter ignores user imports. -/
+def hashStream := r#"import hashlib, sys
+f = sys.stdin.buffer
+while line := f.readline():
+    size = int(line)
+    data = f.read(size)
+    if len(data) != size:
+        sys.exit(1)
+    print(hashlib.sha256(data).hexdigest())
+"#
+
+/-- Check every digest and the response count before associating any with an input. -/
+def readDigests (count : Nat) (out : String) : Option (List String) :=
+  let ds := (out.splitOn "\n").dropLast
+  if ds.length == count && ds.all validDigest && out.endsWith "\n" then some ds else none
+
+theorem readDigests_ok {n : Nat} {out : String} {ds : List String}
+    (h : readDigests n out = some ds) :
+    ds.length = n ∧ ∀ d ∈ ds, validDigest d := by
+  simp only [readDigests] at h
+  split at h
+  · rename_i ok
+    cases h
+    simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at ok
+    exact ok.1
+  · contradiction
+
+/-- IO glue. Feed and drain concurrently so output larger than a pipe cannot
+block a writer. On hosts without this adapter the caller hashes staged files. -/
+def streamHashes (sources : List Source) : IO (List String) := do
+  if sources.isEmpty then return []
+  let child ← IO.Process.spawn
+    { cmd := "python3", args := #["-I", "-S", "-c", hashStream],
+      stdin := .piped, stdout := .piped, stderr := .piped }
+  let (stdin, child) ← child.takeStdin
+  let feed ← IO.asTask (do
+    for src in sources do
+      stdin.putStr (toString src.text.utf8ByteSize ++ "\n")
+      stdin.write src.text.toUTF8
+    stdin.flush) .dedicated
+  let err ← IO.asTask child.stderr.readToEnd .dedicated
+  let out ← child.stdout.readToEnd
+  let code ← child.wait
+  let fed ← IO.wait feed
+  let _ ← IO.wait err
+  let some ds := readDigests sources.length out | throw (IO.userError "invalid digest stream")
+  unless code == 0 && fed.isOk do throw (IO.userError "SHA-256 stream failed")
+  return ds
+
 /-- The record binds the plugin, model lock, toolchain and core. The gate binary also
 covers the worker harness. Change the version when the snapshot semantics change. -/
 def header (plugin record gate : String) : String :=
@@ -142,10 +193,13 @@ def lookup (plugin : String) (index : Index) (src : Source) (key : String) : Opt
 /-- IO glue. Keep selection and admission on both paths. Cache failures never catch an
 extraction error. Publish only when there were misses. -/
 def run (dir work : FilePath) (plugin record gate : String) (srcs : List Source)
-    (extract : List Source → RunM (List Row)) : RunM (List Row) := do
+    (extract : List Source → RunM (List Row))
+    (keysFor : List Source → IO (List String) := fun xs => hashes (xs.map (·.work))) :
+    RunM (List Row) := do
   if srcs.isEmpty then return []
   let context := header plugin record gate
-  let keys ← hashes (srcs.map (·.work))
+  let keys ← keysFor srcs
+  unless keys.length == srcs.length do throw s!"{plugin}: inconsistent digest count"
   let index ← load dir work plugin context
   let slots := List.zipWith (lookup plugin index) srcs keys
   let missing := (srcs.zip slots).filterMap fun (src, slot) =>

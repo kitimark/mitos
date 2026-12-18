@@ -66,6 +66,16 @@ private def snapshots (dir : System.FilePath) : IO (List (String × Bool)) := do
     let result ← (ResultCache.run dir dir "Test" record gate srcs worker).run
     let .ok rows := result | throw (IO.userError "test scan failed")
     return (← seen.get, rows)
+  let moved := { c with repo := { c.repo with name := "other", commit := "next" } }
+  let distinct ← (runDistinct "Test" [a,b,moved] worker).run
+  let runs ← seen.get
+  let freshSources := (distinct.toOption.getD []).filterMap fun row => row.2.map fun (src, ms) =>
+    (src.repo.name, src.repo.commit, src.path, ms)
+  let framed ← file "binary.go" "λ\n\x00🦊"
+  let blank ← file "zero.go" ""
+  let batch := [a, framed, blank, b, framed]
+  let streamed ← ResultCache.streamHashes batch
+  let fromDisk ← ResultCache.hashes (batch.map (·.work))
   let (cold, _) ← scan [a,b] "rec" "gate"
   let key ← ResultCache.digest a.work
   let ctx := ResultCache.header "Test" "rec" "gate"
@@ -91,6 +101,12 @@ private def snapshots (dir : System.FilePath) : IO (List (String × Bool)) := do
   let fail ← file "fail.go" "fail"
   let short ← file "short.go" "short"
   let empty ← file "empty.go" ""
+  let later := fun (x : Source) => { x with path := x.path ++ ".copy", work := x.work ++ ".copy" }
+  let first := [bad,fail,short,empty]
+  let copies := first.map later
+  let retried ← (runDistinct "Test" (first ++ copies) worker).run
+  let reruns ← seen.get
+  let results := (retried.toOption.getD []).map (·.1.ends)
   let inputs := [bad,fail,short,empty]
   let _ ← scan inputs "rec" "gate"
   let (retry, attempts) ← scan inputs "rec" "gate"
@@ -103,6 +119,19 @@ private def snapshots (dir : System.FilePath) : IO (List (String × Bool)) := do
     pure false
   catch _ => pure true
   return [
+    ("one fresh call per distinct text, with the second repository and revision restored",
+      runs == ["a.go","b.go"] && freshSources ==
+        [("r","revision","a.go",[mark]), ("r","revision","b.go",[mark]),
+         ("other","next","renamed.go",[mark])]),
+    ("retry every failed duplicate independently, sharing only the empty success",
+      reruns == ["bad.go.copy","fail.go.copy","short.go.copy"] && results.length == 8 &&
+      results.take 4 == results.drop 4 && results[1]? == some (.ended "timeout")),
+    ("streaming digests match sha256sum for UTF-8, newlines, NUL, empty and duplicate bytes",
+      streamed == fromDisk && streamed.length == 5),
+    ("digest response rejects missing, short, extra and unterminated hashes",
+      (ResultCache.readDigests 1 "").isNone && (ResultCache.readDigests 1 "abc\n").isNone &&
+      (ResultCache.readDigests 1 (key ++ "\n" ++ key ++ "\n")).isNone &&
+      (ResultCache.readDigests 1 key).isNone),
     ("successful snapshots round-trip and never cross plugins", roundTrip && emptyIndex.isSome),
     ("malformed payloads miss even with the expected header",
       ["", "bad[]", key ++ "{}", key ++ "[{}]", key ++ "["].all fun line =>
