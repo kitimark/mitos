@@ -2,9 +2,21 @@
 
 **Report for [#677](https://github.com/kitimark/mitos/issues/677) · 17 December 2026 · Graph at [e081d11](https://github.com/kitimark/mitos/commit/e081d1169d1e63b70c573198bf40e0419f566197)**
 
-Two of the three new pilot plugins merged with paranoid records. [GhaUses](https://github.com/kitimark/mitos/pull/1218) finds workflow references and [GoImport](https://github.com/kitimark/mitos/pull/1225) connects exact Go imports to module declarations. [GoEnv](https://github.com/kitimark/mitos/pull/1224) ended stuck while verifying its locked model. The [plan](https://github.com/kitimark/mitos/blob/e081d1169d1e63b70c573198bf40e0419f566197/plan/phase-3.md) counts a documented stuck outcome for the third pilot. GoMod and ToyRequire are baseline plugins.
+At the original cutoff, two of the three new pilot plugins had merged with paranoid records. [GhaUses](https://github.com/kitimark/mitos/pull/1218) finds workflow references and [GoImport](https://github.com/kitimark/mitos/pull/1225) connects exact Go imports to module declarations. [GoEnv](https://github.com/kitimark/mitos/pull/1224) stalled while verifying its locked model and [merged on a later attempt](#goenv-follow-up). The [plan](https://github.com/kitimark/mitos/blob/e081d1169d1e63b70c573198bf40e0419f566197/plan/phase-3.md) counts a documented stuck outcome for the third pilot. GoMod and ToyRequire are baseline plugins.
 
 **What changed in the graph?** Across 13 pinned repositories, GoImport added 1,396 source references to 17 existing cross-repository pairs. It added no new cross-repository pair. The two new pairs were self-references. The strongest reason to keep imports in this sample is to help a maintainer find the source behind a dependency.
+
+## GoEnv follow-up
+
+**18 December 2026** · [Merged tree](https://github.com/kitimark/mitos/commit/12d416bf0073929f6c8863ee402d2920d1099af6) · [Acceptance record](../examples/acme/accepted/GoEnv.json) · [CI](https://github.com/kitimark/mitos/actions/runs/50177116494)
+
+All three pilots now have paranoid acceptance records. After a second timeout, an independent author simplified the locked model’s adequacy proof in [#1230](https://github.com/kitimark/mitos/pull/1230). [#1231](https://github.com/kitimark/mitos/pull/1231) then verified GoEnv and fixed three real-file timeouts by sharing import positions and skipping the import search when no reader name occurs. The final non-root author run passed all eight gates with `--paranoid --record` in 222 seconds including startup. The limit stayed at 540 seconds.
+
+**Graph impact.** GoEnv found 891 reads of 478 distinct keys in 420 files. All 891 are unresolved because the graph has no `env` provider. The five-plugin scan retained all 201,397 previous facts and 2,715 derivations after accounting for renumbered facts. All 202,288 spans matched the pinned Git blobs and all 20 designated pairs matched. All 57,959 worker inputs completed with no timeouts or refusals. Each Go extractor skipped the same 11 symlinks and five oversized files.
+
+**Cost.** One local run on the same 13 repositories with cached workers and clones took 1,088.66 seconds. GoEnv took 522.76 seconds and GoImport took 529.32 seconds, including sandbox launches over 28,856 files each. To repeat it, use the [graph commands below](#reproduction-and-cost) at the merged tree with `--jobs 4`. The earlier four-plugin graph and timings below describe the original cutoff.
+
+**Oracle comparison.** The final plugin emitted 37 facts for 36 distinct case-key pairs across 23 cases. Twenty cases matched before triage. The [six differences](https://github.com/kitimark/mitos/issues/997) remain open. Gate 7 used the existing triage rows.
 
 ## Author attempts
 
@@ -19,6 +31,10 @@ unavailable. Historical Claude results retain their original measurement and sou
 | GoImport | [2](https://github.com/kitimark/mitos/pull/1225) · [CI](https://github.com/kitimark/mitos/actions/runs/50085655714) | Merged | 3 | 44m 50s | Unavailable | Two timeouts during gate 7, then a paranoid pass with a record |
 | GhaUses | [1](https://github.com/kitimark/mitos/pull/1218) · [CI](https://github.com/kitimark/mitos/actions/runs/49829169561) | Merged | 4 | 32 min | 2,100,568 | Pass, no verdict at 540 seconds after gate 1, paranoid pass in 517 seconds, paranoid record pass in 533 seconds |
 | GoEnv | [1](https://github.com/kitimark/mitos/pull/1224) · [CI](https://github.com/kitimark/mitos/actions/runs/50062174941) | Stuck | 4 | 53m 56s | Unavailable | Two gate 2 errors, Lean kernel pass, timeout during the independent model check |
+| GoEnv | [2](https://github.com/kitimark/mitos/pull/1231) after [#1229](https://github.com/kitimark/mitos/pull/1229) | Stuck | 2 | 13m 38s | Unavailable | Paranoid model timeout, then a Lean-only diagnostic pass |
+| GoEnv | [3](https://github.com/kitimark/mitos/pull/1231) after [#1230](https://github.com/kitimark/mitos/pull/1230) | Merged | 8 | 102m 52s | Unavailable | Paranoid pass, three gate 2 rejections, Lean pass, paranoid pass, Lean pass, final paranoid record |
+
+Attempt 3 includes the graph scans that exposed the per-file timeouts. The independent model author’s diagnostics are separate from the plugin attempts.
 
 [#1206](https://github.com/kitimark/mitos/pull/1206) addressed the address-space problem. [#1222](https://github.com/kitimark/mitos/pull/1222) then changed the GoLex proofs without widening gate 2. Its model author reported a paranoid pass of the recovered GoImport draft in 265 seconds. That diagnostic did not add a plugin or a record. It does not count as an independent second author attempt.
 
@@ -121,7 +137,7 @@ A separate local fixture used three repositories declaring `example.com/api`, `e
 
 - **GhaUses.** The implementation calls the model’s own fact computation and uses its equivalence theorem. The author proved ordering. This measures a different task from deriving an extractor for a declarative relation. Gate 7 accepted 96 of 101 expected keys plus five documented omissions in [#985](https://github.com/kitimark/mitos/issues/985). The [triage table](https://github.com/kitimark/mitos/blob/a5aa0480dc71a23bf33857de1b7bbefc92d95d48/examples/acme/Models/GhaUses/Corpus/triage.tsv) names four distinct cases, including two omissions in `anchor`. That leaves 24 of 28 cases with no triage row. The PR reports 23, apparently subtracting keys rather than distinct cases.
 - **GoImport.** Run 3 emitted 104 facts including both occurrences in `hard-duplicate`. The corpus has 20 cases, 106 expected keys and three missing escaped imports under [#983](https://github.com/kitimark/mitos/issues/983). Comparing the 103 remaining case-key pairs to the 13 designated GoMod providers gives one exact match and 35 longer paths under module roots. The synthetic `hard-plain` case imports `github.com/spf13/cobra`, matching cobra’s module declaration exactly. The `gopls-main` import `golang.org/x/tools/gopls/internal/cmd` must not match the shorter module path. The seven real GoImport cases have the same repository revisions as the nightly graph. None of their 79 expected case-key pairs matches any of the graph’s 122 distinct provider keys. The synthetic cobra import is still the only exact match when all 124 provider facts are considered. That comparison covers seven files. The full checkout includes many additional files outside this corpus.
-- **GoEnv.** The corpus has 23 cases and 38 expected keys. [#997](https://github.com/kitimark/mitos/issues/997) records four missing keys in escaped or parenthesized expressions and two extra keys when a local name shadows `os`. There is no `env` provider. The third run emitted 37 facts and 36 distinct case-key pairs. Twenty of 23 cases agreed with the oracle without triage. The integrated graph count remains open.
+- **GoEnv.** The corpus has 23 cases and 38 expected keys. [#997](https://github.com/kitimark/mitos/issues/997) records four missing keys in escaped or parenthesized expressions and two extra keys when a local name shadows `os`. There is no `env` provider. The third run emitted 37 facts and 36 distinct case-key pairs. Twenty of 23 cases agreed with the oracle without triage. The [follow-up scan](#goenv-follow-up) measured the integrated graph.
 
 Gate 7 checks sets of keys per case. An occurrence count can be larger when a key appears at two source offsets. GoEnv run 3 returned 34 of the oracle’s 38 case-key pairs and two extras. The fact count equals the number of distinct keys for every case except `k8s-kubelet`, where two reads of `DISABLE_HTTP2` at different offsets give five facts for four keys.
 
@@ -135,7 +151,7 @@ Gate 7 checks sets of keys per case. An occurrence count can be larger when a ke
 
 ## Gate and CI evidence
 
-The GoEnv draft fails [accept](https://github.com/kitimark/mitos/actions/runs/50062174941/job/154336195561) and [eval](https://github.com/kitimark/mitos/actions/runs/50062174941/job/154336195342) at record discovery. These failures follow from the absent paranoid record. The branch is evidence of the attempt and cannot ship.
+The original [GoEnv draft](https://github.com/kitimark/mitos/pull/1224) failed [accept](https://github.com/kitimark/mitos/actions/runs/50062174941/job/154336195561) and [eval](https://github.com/kitimark/mitos/actions/runs/50062174941/job/154336195342) at record discovery. That attempt produced no paranoid record. The successful retry shipped separately in [#1231](https://github.com/kitimark/mitos/pull/1231).
 
 At a5aa048, the [acceptance job](https://github.com/kitimark/mitos/actions/runs/50045610833/job/154279260523) passed the three existing records. The [core job](https://github.com/kitimark/mitos/actions/runs/50045610833/job/154279260399) passed with 320 locked declarations. [#1147](https://github.com/kitimark/mitos/issues/1147) records both the [gate 7 failure on rsc-quote](https://github.com/kitimark/mitos/actions/runs/49313539847/job/151738073539) and the [restored run](https://github.com/kitimark/mitos/actions/runs/49107342426/job/151059238276).
 
