@@ -51,7 +51,7 @@ mitos-run graph --repos "$d/web.tsv" --out "$d/one" && mitos-run providers "$d/o
 `mitos-run graph` runs every accepted plugin. It can start up to four concurrent
 `mitos-gate extract run` calls for one plugin at a time. Use `--jobs 1` for serial
 execution on a constrained host. The supported limits are 1, 2, 3 and 4. The choice
-affects throughput and peak resource use. Each file still gets a fresh sandbox.
+affects throughput and peak resource use. Each fresh extraction gets its own sandbox.
 
 ```sh
 mitos-run graph --repos "$d/repos.tsv" --out "$d/serial" --jobs 1
@@ -70,9 +70,45 @@ waits for all calls in the group before reporting a failure or cleaning up.
 | [Cli](MitosRun/Cli.lean) | Parse commands and write reports. |
 | [Pipeline](MitosRun/Pipeline.lean) | Plan the scan, read pinned Git objects, gather results and check pins. |
 | [Execution](MitosRun/Execution.lean) | Partition work, bound concurrency and restore input order. |
+| [ResultCache](MitosRun/ResultCache.lean) | Reuse successful marks by file content and restore scan order. |
 | [Extract](MitosRun/Extract.lean) | Call the gate and decode its protocol. |
 | [WorkerResponse](MitosRun/WorkerResponse.lean) | Check the response against the requested files and classify failures. |
 | [Graph](MitosRun/Graph.lean) | Admit readings, resolve identities and build evidence. |
+
+## Repeat a scan
+
+Use a private directory outside the repositories. The worker cache saves compiled
+executables. The result cache saves one snapshot of successful marks per plugin.
+Either flag works on its own. With no result cache the runner extracts every input.
+
+```sh
+for pass in first second; do
+  mitos-run graph --repos "$d/repos.tsv" --clones "$d/clones" --out "$d/$pass" \
+    --worker-cache "$d/workers" --result-cache "$d/results" --jobs 4
+done
+cmp "$d/first/graph.json" "$d/second/graph.json"
+cmp "$d/first/graph.md" "$d/second/graph.md"
+```
+
+Check stderr for the reused and fresh counts for each plugin with inputs. Every scan
+selects paths through the gate, checks acceptance records, reads pinned blobs and
+rebuilds the graph. A worker sees only file contents. Identical bytes can reuse marks
+even after a rename. The current repository, commit and path always come from Git.
+The runner rechecks mark order, uniqueness and spans against the current input.
+Empty successes can hit. Failed workers and refused readings have to run again.
+
+The snapshot matches the SHA-256 digests of the input bytes, acceptance record,
+runner and gate. A changed record or binary invalidates that plugin’s snapshot.
+A missing or damaged snapshot falls back to extraction. A refresh replaces the
+snapshot with successful results from the current scan. The cache stays bounded
+to one snapshot per plugin. Concurrent writers can cause misses.
+
+**Trust the cache directory as you would the local build.** Checksums detect
+accidental corruption. Anyone who can replace both files can forge a result.
+Keep it private, avoid caches supplied by a repository or an untrusted CI job,
+and omit `--result-cache` for an independent replay. The runner rejects combining
+it with a custom `--gate`. The on-disk data under `mitos-results-v1/` contains
+digests and mark metadata, including source positions.
 
 ## Read the real sample by provider
 

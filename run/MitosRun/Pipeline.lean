@@ -1,6 +1,6 @@
 module
 
-public import MitosRun.Execution
+public import MitosRun.ResultCache
 public import MitosRun.Git
 public import Std.Data.HashSet
 public import Std.Data.HashMap
@@ -26,6 +26,7 @@ structure Args where
   pinned : Option System.FilePath := none
   expect : Option System.FilePath := none
   workerCache : Option System.FilePath := none
+  resultCache : Option System.FilePath := none
   jobs : Nat := 4
 
 /-- An IO step that can fail: its failure aborts the run, with `ctx` in front. -/
@@ -183,8 +184,15 @@ def gather (a : Args) : RunM Gathered := do
   let sels ← plugins.mapM fun (plugin, _) => do
     return (plugin, Std.HashSet.ofList (← timed s!"select {plugin}" (selectAll s plugin paths)))
   let files ← timed "read blobs" (gatherAll s sels ts)
-  for ((plugin, _), (srcs, skips)) in sels.zip files do
-    let rows ← timed s!"run {plugin}" (runAll s plugin srcs a.jobs)
+  let reuse ← a.resultCache.mapM fun dir => do
+    let gate ← ResultCache.digest s.gate
+    let runner ← ResultCache.digest (← IO.appPath)
+    return (dir / "mitos-results-v1", gate ++ " " ++ runner)
+  for ((plugin, record), (srcs, skips)) in plugins.zip files do
+    let extract := fun inputs => runAll s plugin inputs a.jobs
+    let rows ← timed s!"run {plugin}" <| match reuse with
+      | none => extract srcs
+      | some (dir, binaries) => ResultCache.run dir s.work plugin record binaries srcs extract
     judged := judged ++ rows.toArray
     skipped := skipped ++ skips.toArray
   let pins ← match a.pinned with
