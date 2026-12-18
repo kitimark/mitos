@@ -1,5 +1,6 @@
 module
 
+public import MitosProtocol.Identifier
 public import Lean.Data.Json
 public import MitosGate.Base.Text
 public import MitosGate.Util
@@ -41,12 +42,8 @@ open Lean (Json)
 
 /-! ## The naming rule -/
 
-/-- `[A-Za-z][A-Za-z0-9_]*`, the names the script's `find -regex` took under `LC_ALL=C`.
-`Char.isAlpha` and `Char.isAlphanum` hold only for ASCII letters and digits. -/
-def isIdent (s : String) : Bool :=
-  match s.toList with
-  | [] => false
-  | c :: cs => c.isAlpha && cs.all fun c => c.isAlphanum || c == '_'
+/-- The same name check for record and plugin files as for command-line arguments. -/
+abbrev isIdent := MitosProtocol.validIdent
 
 /-- The `P` of a file named `<P><ext>`, when `P` is an identifier. -/
 def stem (ext name : String) : Option String :=

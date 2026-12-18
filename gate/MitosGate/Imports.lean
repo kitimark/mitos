@@ -22,6 +22,9 @@ core's package). `run/` requires only `mitos-core`, and the gate imports no `Mit
 lives in core's package under a root that is not `Mitos`. -/
 def tableRoot : String := "MitosTable"
 
+/-- The one module the gate needs from the neutral protocol library. -/
+def identifierRoot : String := "MitosProtocol.Identifier"
+
 /-- The library of `lake test` (`gate-test/`), which `mitos-gate` never links. -/
 def testRoot : String := "MitosGateTest"
 
@@ -31,6 +34,7 @@ inductive Layer where
   | proofs
   | challenge
   | table
+  | protocol
   | base
   | seam
   | vendor
@@ -46,11 +50,11 @@ def Layer.own : Layer → List String
   | .impl => ["Mitos.Core", "Mitos.Impl"]
   | .proofs => ["Mitos.Core", "Mitos.Impl", "Mitos.Proofs"]
   | .challenge => ["Mitos.Core"]
-  | .table => []
+  | .table | .protocol => []
   | .base => ["Lean.Data.Json", "MitosGate.Base"]
   | .seam => ["Lean", "MitosGate", vendorName]
   | .vendor => ["Lean", vendorName]
-  | .gate => ["Lean", "MitosGate", lakeToml, tableRoot]
+  | .gate => ["Lean", "MitosGate", lakeToml, tableRoot, identifierRoot]
   | .gateTest => ["Lean", "MitosGate", testRoot]
   | .plugin => ["Mitos.Core", "Models"]
   | .examples => ["Mitos.Core"]
@@ -59,7 +63,7 @@ def Layer.own : Layer → List String
 def Layer.allowed (l : Layer) : List String := libraryRoots ++ l.own
 
 def Layer.all : List Layer :=
-  [.spec, .impl, .proofs, .challenge, .table, .base, .seam, .vendor, .gate, .gateTest, .plugin,
+  [.spec, .impl, .proofs, .challenge, .table, .protocol, .base, .seam, .vendor, .gate, .gateTest, .plugin,
     .examples, .outside]
 
 theorem Layer.mem_all (l : Layer) : l ∈ Layer.all := by
@@ -101,6 +105,15 @@ theorem table_only_in_gate (l : Layer) (hl : l ≠ .gate) :
     ∀ r ∈ l.allowed, rootHead r ≠ tableRoot.toList := by
   cases l <;> first | exact absurd rfl hl | decide
 
+/-- The protocol can depend on the pinned libraries alone. -/
+theorem protocol_imports_only_libraries : Layer.protocol.allowed = libraryRoots := by
+  simp [Layer.allowed, Layer.own]
+
+/-- Among the layers checked here, only the gate may consume the protocol. -/
+theorem protocol_only_in_gate (l : Layer) (hl : l ≠ .gate) :
+    ∀ r ∈ l.allowed, rootHead r ≠ "MitosProtocol".toList := by
+  cases l <;> first | exact absurd rfl hl | decide
+
 theorem dependencies_everywhere (l : Layer) :
     ∀ r ∈ ["Aesop", "Qq", "Plausible", "ProofWidgets", "ImportGraph", "LeanSearchClient", "Cli"],
       r ∈ l.allowed :=
@@ -120,6 +133,7 @@ def rows : List Row := [
   ⟨"core/Mitos/Proofs", .tree, .proofs⟩,
   ⟨"core/Challenge", .tree, .challenge⟩,
   ⟨"core/MitosTable", .tree, .table⟩,
+  ⟨"core/MitosProtocol", .tree, .protocol⟩,
   ⟨"core", .tree, .impl⟩,
   ⟨"gate/MitosGate/Base", .tree, .base⟩,
   ⟨"gate/vendor/l4yaml", .tree, .vendor⟩,
@@ -148,6 +162,7 @@ def Layer.place : Layer → String
   | .proofs => "core/Mitos/Proofs"
   | .challenge => "core/Challenge"
   | .table => "core/MitosTable.lean and core/MitosTable/ (the shared table reader)"
+  | .protocol => "core/MitosProtocol.lean and core/MitosProtocol/ (shared protocol)"
   | .base => "gate/MitosGate/Base.lean and gate/MitosGate/Base/"
   | .seam => seamFile.toString
   | .vendor => "gate/vendor/l4yaml"
@@ -177,7 +192,10 @@ def sayRoots : List String → String
 #guard allowedFor "core/Mitos/Core.lean" == Layer.spec.allowed
 #guard allowedFor "core/Challenge/Resolver.lean" == Layer.challenge.allowed
 #guard allowedFor "gate/MitosGate/ContentId.lean" ==
-  libraryRoots ++ ["Lean", "MitosGate", "Lake.Toml", "MitosTable"]
+  libraryRoots ++ ["Lean", "MitosGate", "Lake.Toml", "MitosTable", "MitosProtocol.Identifier"]
+#guard allowedFor "core/MitosProtocol.lean" == libraryRoots
+#guard allowedFor "core/MitosProtocol/Identifier.lean" == libraryRoots
+#guard allowedFor "core/MitosProtocolX.lean" == Layer.impl.allowed
 #guard allowedFor "core/MitosTable.lean" == libraryRoots
 #guard allowedFor "core/MitosTable/X.lean" == libraryRoots
 #guard allowedFor "core/MitosTableX.lean" == Layer.impl.allowed

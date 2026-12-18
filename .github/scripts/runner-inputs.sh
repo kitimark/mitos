@@ -5,7 +5,7 @@ fail() { echo "::error::runner inputs: $*" >&2; exit 1; }
 
 files=(
   .github/actions/setup/action.yml .github/scripts/{ci-lane,runner-inputs,install-elan,install-bubblewrap,install-toolchains}.sh
-  lean-toolchain lake-manifest.json core/{lakefile.toml,lake-manifest.json,MitosTable.lean}
+  lean-toolchain lake-manifest.json core/{lakefile.toml,lake-manifest.json,MitosTable.lean,MitosProtocol/Identifier.lean}
   run/{lakefile.toml,lake-manifest.json,lean-toolchain,MitosRun.lean,RunTest.lean}
   run/{repos.tsv,pinned-pairs.tsv,check-evidence.sh} run/RunTest/{Record.lean,mkfixtures.sh}
 )

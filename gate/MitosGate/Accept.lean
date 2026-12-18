@@ -1,5 +1,6 @@
 module
 
+public import MitosProtocol.Identifier
 public import Mathlib.Data.List.Nodup
 public import MitosGate.Base.Lookup
 public import MitosGate.Built
@@ -269,8 +270,7 @@ def report (g : GateId) (ok : Bool) (detail : String := "") : IO Unit := do
   let status := if ok then "PASS" else "FAIL"
   IO.println (ciLine s!"{g.label}: {status}{if detail.isEmpty then "" else " — " ++ detail}")
 
-def validIdent (s : String) : Bool :=
-  !s.isEmpty && s.toList.all (fun c => c.isAlphanum || c == '_') && (s.toList.head!).isAlpha
+export MitosProtocol (validIdent)
 
 abbrev GateM := ExceptT (GateId × Cause) IO
 
