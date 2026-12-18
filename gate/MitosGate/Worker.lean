@@ -704,7 +704,7 @@ def parseArgs : List String → Args → Except String Args
   | [], a => .ok a
 
 def policyFor (program : FilePath) (seconds : Nat) : IO Sandbox.Policy := do
-  let p ← Sandbox.workerPolicy program.toString
+  let p ← Sandbox.workerPolicy program.toString (← Sandbox.systemLinks "/")
   IO.ofExcept (p.tighten seconds)
 
 /-- Why the worker policy refuses `--seconds`, before anything is built. -/

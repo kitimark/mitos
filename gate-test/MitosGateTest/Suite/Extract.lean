@@ -196,6 +196,15 @@ def launchChecks (unique : String) : CheckM Unit := do
   let policy := fun (program : String) (seconds : Nat) => do
     IO.ofExcept ((← Sandbox.workerPolicy program).tighten seconds)
   let bash ← usrBin "bash"
+  -- Exercise the same host detection and launch as extract run, including the loader.
+  let actual ← policyFor bash 10
+  let check := r#"[[ ! -w / && ! -w /usr && ! -w /dev && ! -e /etc/passwd ]] || exit 1
+for p in "$@"; do
+  [[ -L $p && $p -ef /usr$p && ! -w $p ]] || exit 2
+done"#
+  let aliases ← Sandbox.systemLinks "/"
+  let r ← launch actual bash (#["-c", check, "worker"] ++ aliases.toArray) .empty
+  expectEq "worker system paths are read-only inside the sandbox" r.status Status.ok
   -- a plugin over its time limit: busy, not asleep
   let marker := s!"extract-busy-{unique}"
   let t0 ← IO.monoMsNow

@@ -36,7 +36,7 @@ def AbsPath.parse (s : String) : Except String AbsPath := do
 private def AbsPath.child (p : AbsPath) (part : String) : AbsPath := ⟨p.parts ++ [part]⟩
 
 inductive Access where
-  | read | readIfThere | write
+  | read | readIfThere | write | usrLink
   deriving BEq, Repr
 
 structure Bind where
@@ -71,8 +71,13 @@ structure AuthorPaths where
   workspace : AbsPath
   scratch : AbsPath
 
-private def systemBinds : List Bind :=
-  ⟨⟨["usr"]⟩, .read⟩ :: ["bin", "lib", "lib64", "sbin"].map (fun p => ⟨⟨[p]⟩, .readIfThere⟩)
+private def systemNames := ["bin", "lib", "lib64", "sbin"]
+
+private def systemBindsFor (links : List String) : List Bind :=
+  ⟨⟨["usr"]⟩, .read⟩ :: systemNames.map fun name =>
+    ⟨⟨[name]⟩, if links.contains ("/" ++ name) then .usrLink else .readIfThere⟩
+
+private def systemBinds := systemBindsFor []
 
 private def AuthorPaths.core (p : AuthorPaths) := (p.repo.child "core").child "Mitos"
 private def AuthorPaths.pin (p : AuthorPaths) := p.repo.child "lean-toolchain"
@@ -127,6 +132,24 @@ def author (p : AuthorPaths) : Policy :=
 def worker (program : AbsPath) : Policy :=
   ⟨systemBinds ++ [⟨program, .read⟩], [], [], none, ⟨300, 64, 6 * 1024^3, 0⟩, .refused⟩
 
+/-- Only the optional system binds can become links into the read-only /usr mount.
+The worker program is bound separately even if it lives under /usr. -/
+def workerWithLinks (program : AbsPath) (links : List String) : Policy :=
+  { worker program with binds := systemBindsFor links ++ [⟨program, .read⟩] }
+
+theorem workerWithLinks_spec (program : AbsPath) (links : List String) :
+    let p := workerWithLinks program links
+    p.limits = (worker program).limits ∧ p.nesting = .refused ∧
+    p.env = [] ∧ p.dirs = [] ∧ p.cwd = none ∧
+    p.binds.map (fun b => (b.path.parts, b.access)) = [(["usr"], .read)] ++
+      (["bin", "lib", "lib64", "sbin"].map fun name =>
+        ([name], if links.contains ("/" ++ name) then .usrLink else .readIfThere)) ++
+      [(program.parts, .read)] :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+theorem workerWithLinks_none (program : AbsPath) :
+    workerWithLinks program [] = worker program := by rfl
+
 /-- The built check's reader (`MitosGate.BuiltScan`): it reads the toolchain, the judging
 directory and core's packages, writes nothing, has no network and starts no nested sandbox. The
 address-space limit covers one import of a plugin's closure. -/
@@ -163,11 +186,12 @@ done
 exec -c "$@""#
 
 private def Bind.args (b : Bind) : List String :=
-  let flag := match b.access with
-    | .read => "--ro-bind"
-    | .readIfThere => "--ro-bind-try"
-    | .write => "--bind"
-  [flag, b.path.path, b.path.path]
+  let path := b.path.path
+  match b.access with
+  | .read => ["--ro-bind", path, path]
+  | .readIfThere => ["--ro-bind-try", path, path]
+  | .write => ["--bind", path, path]
+  | .usrLink => ["--symlink", "usr" ++ path, path]
 
 private def limitArg (name : String) (n : Nat) := s!"--{name}={n}:{n}"
 
@@ -393,12 +417,30 @@ private def checkScratchChild (p : AbsPath) : IO Unit := do
   unless metadata.type == .dir do throw <| IO.userError s!"{p.path} must be a directory"
   requirePath p .dir
 
+/-- Probe once per worker policy. On a merged /usr host, Bubblewrap can recreate the
+standard links without another recursive bind and read-only remount per alias per file.
+A missing path, a real directory or any other target keeps the original optional bind.
+Only fixed names reach the launch vector. The root parameter is for filesystem fixtures. -/
+def systemLinks (root : System.FilePath) : IO (List String) := do
+  -- FilePath.join "/" "usr" yields "//usr", which cannot match realPath's "/usr".
+  let under := fun (name : String) =>
+    if root == "/" then System.FilePath.mk ("/" ++ name) else root / name
+  let mut links := []
+  for name in systemNames do
+    let path := under name
+    try
+      if (← path.symlinkMetadata).type == .symlink &&
+          (← IO.FS.realPath path) == under "usr" / name && (← path.metadata).type == .dir then
+        links := ("/" ++ name) :: links
+    catch _ => pure ()
+  return links.reverse
+
 /-- The worker policy over its program, which must be a regular file at its own real path. Public so
 that `Suite.SandboxArgv` checks the path refusals on fixture directories. -/
-def workerPolicy (program : String) : IO Policy := do
+def workerPolicy (program : String) (links : List String := []) : IO Policy := do
   let p ← IO.ofExcept (AbsPath.parse program)
   requirePath p .file
-  return worker p
+  return workerWithLinks p links
 
 /-- The author policy over its four paths, each parsed and then checked on disk: the paths of
 `AuthorPaths.make`, the directories and files that the policy mounts, and the scratch children
@@ -457,7 +499,8 @@ def audit (_ : AuditView.PrivateView) : CoreM Unit := do
   let standard := [``propext, ``Classical.choice, ``Quot.sound]
   let theorems := (← getEnv).constants.fold (fun acc n c =>
     if c.isTheorem && (`MitosGate.Sandbox).isPrefixOf n then acc.push n else acc) #[]
-  for required in [``AuthorPaths.make_scratch_apart, ``argv_eq, ``launchPrefix_head,
+  for required in [``AuthorPaths.make_scratch_apart, ``workerWithLinks_spec,
+      ``workerWithLinks_none, ``argv_eq, ``launchPrefix_head,
       ``launchPrefix_last, ``nested_limits_le, ``euidOf_kernel, ``preflight_eq_nil_iff,
       ``root_mem_preflight, ``spawnArgs_env, ``spawnArgs_stdio] do
     unless theorems.contains required do throwError "missing sandbox theorem {required}"
