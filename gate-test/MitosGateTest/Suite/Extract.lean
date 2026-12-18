@@ -547,6 +547,31 @@ def caching (ctx : Context) : CheckM Unit := do
     expectContains "the record check names the field" r.stderr "plugin_sha256"
     expect "it ran nothing" r.stdout.isEmpty r.stdout
 
+/-- Execute the exact encoder embedded in WorkerMain. Compare with the gate's
+library printer even for rejected fields, so no escape can change line framing
+or turn a control character into an accepted identity. -/
+def encoderProbe : String := Worker.encoder ++ r#"
+open MitosGate.Worker in
+#eval show IO Unit from do
+  let controls := (List.range 32 ++ List.range' 127 33).map (fun n => String.singleton (Char.ofNat n))
+  let extra := ("" :: controls).map fun s =>
+    Mark.mk (.binds ("left" ++ s) (s ++ "right")) s 0 1 .runtime
+  let marks := MitosGateTest.Suite.Extract.generatedMarks ++ extra
+  for m in marks do
+    let kind : Mitos.FactKind := match m.kind with
+      | .provides => .provides
+      | .requires => .requires
+      | .binds k v => .binds ⟨k, v⟩
+    let scope : Mitos.Scope := match m.scope with
+      | .runtime => .runtime | .dev => .dev | .test => .test | .build => .build
+    let line := markLine ⟨kind, ⟨m.identKind, "never emitted"⟩, ⟨m.start, m.len⟩, scope⟩
+    unless line == m.toJson.compress do
+      throw (IO.userError s!"expected {m.toJson.compress}, got {repr line}")
+    unless (parseMarks (line ++ "\n").toUTF8).isOk == m.textOk do
+      throw (IO.userError s!"wrong verdict for {repr line}")
+  IO.println s!"encoder: {marks.length} marks agree"
+"#
+
 /-! ### `readSlice` and core's `Span.text` -/
 
 /-- A probe that imports core and the gate, which no module of `gate-test/` may import together, and
@@ -554,6 +579,7 @@ compares `Worker.readSlice` with core's `Span.text` on every span, past the end 
 of at most 4 characters over an alphabet with a character of each UTF-8 length. -/
 def bridgeProbe : String := "import Mitos.Core
 import MitosGate.Worker
+import MitosGateTest.Suite.Extract
 
 def alphabet : List Char := ['a', '\\n', 'é', '€', '𝄞']
 
@@ -580,11 +606,13 @@ def bridge : CheckM Unit := do
   let leanPath := (← IO.getEnv "LEAN_PATH").getD ""
   IO.FS.withTempDir fun tmp => do
     let file := tmp / "ReadSliceBridge.lean"
-    IO.FS.writeFile file bridgeProbe
+    IO.FS.writeFile file (bridgeProbe ++ encoderProbe)
     let r ← Workspace.runProc "lean" #[file.toString] (some tmp) #[("LEAN_PATH", some leanPath)]
       (some 600000)
     expect "readSlice agrees with core's Span.text on every span of the generated strings"
       (r.exitCode == 0 && (r.stdout.splitOn " spans agree").length > 1) s!"exit {r.exitCode}: {r.stdout}{r.stderr}"
+    expect "worker encoder agrees with the gate printer and parser"
+      (r.exitCode == 0 && r.stdout.contains " marks agree") s!"exit {r.exitCode}: {r.stdout}{r.stderr}"
     IO.eprintln (trim r.stdout)
 
 def run (ctx : Context) : CheckM Unit := do
