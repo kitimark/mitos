@@ -61,15 +61,16 @@ exec -c "$@""#
 /-- The argument vector of a policy, written out in the order the policy fixes. -/
 def golden (seconds : String) (nest : List String) (mounts : List (String × String))
     (dirs : List String) (env : List (String × String)) (cwd : String) (limits : List String)
-    (command : List String) : Array String :=
-  let system := [("--ro-bind", "/usr")] ++
-    ["/bin", "/lib", "/lib64", "/sbin"].map ("--ro-bind-try", ·)
+    (command : List String) (links : List String := []) : Array String :=
+  let system := ["--ro-bind", "/usr", "/usr"] ++
+    ["/bin", "/lib", "/lib64", "/sbin"].flatMap fun p =>
+      if links.contains p then ["--symlink", "usr" ++ p, p] else ["--ro-bind-try", p, p]
   ( ["/bin/bash", "-p", "-c", closerText, "sandbox", "/usr/bin/unshare", "--user", "--map-current-user",
      "--pid", "--fork", "--mount-proc", "--kill-child", "--", "/usr/bin/timeout", "--signal=TERM",
      "--kill-after=5", seconds, "/usr/bin/bwrap", "--unshare-user", "--unshare-ipc",
      "--unshare-pid", "--unshare-net", "--unshare-uts", "--unshare-cgroup-try"] ++ nest ++
     ["--die-with-parent", "--new-session", "--cap-drop", "ALL", "--clearenv", "--proc", "/proc",
-     "--dev", "/dev"] ++ (system ++ mounts).flatMap (fun (flag, path) => [flag, path, path]) ++
+     "--dev", "/dev"] ++ system ++ mounts.flatMap (fun (flag, path) => [flag, path, path]) ++
     dirs.flatMap (fun d => ["--dir", d]) ++
     ["--remount-ro", "/", "--remount-ro", "/dev"] ++
     env.flatMap (fun (k, v) => ["--setenv", k, v]) ++
@@ -149,10 +150,43 @@ def run (_ : Context) : CheckM Unit := IO.FS.withTempDir fun temp => do
   -- The golden vectors of `argv`.
   let workerP ← workerPolicy program
   let workerV := argv workerP program tail.toArray
-  expectEq "worker argv" workerV
-    (golden "300" ["--disable-userns"] [("--ro-bind", program)] [] [] "/"
+  let workerGolden := fun links =>
+    golden "300" ["--disable-userns"] [("--ro-bind", program)] [] [] "/"
       ["--nproc=64:64", "--as=6442450944:6442450944", "--fsize=0:0", "--core=0:0"]
-      (program :: tail)) 
+      (program :: tail) links
+  expectEq "worker argv" workerV (workerGolden [])
+  -- Exercise discovery on both layouts independently of the test host.
+  let root := base / "layout"
+  let aliases := ["/bin", "/lib", "/lib64", "/sbin"]
+  for path in aliases do
+    IO.FS.createDirAll (root / ("usr" ++ path))
+    Workspace.runOk "ln" #["-s", "usr" ++ path, root.toString ++ path]
+  let links ← systemLinks root
+  expectEq "merged /usr" links aliases
+  let linked ← workerPolicy program (links ++ [program, "/usr", "/etc"])
+  expectEq "only standard aliases can become links" (argv linked program tail.toArray)
+    (workerGolden aliases)
+  spawnRefused "linked worker NUL" linked program #["a\x00b"] .nul
+  for name in ["lib", "lib64", "sbin"] do IO.FS.removeFile (root / name)
+  IO.FS.createDir (root / "lib")
+  Workspace.runOk "ln" #["-s", "usr/lib", (root / "lib64").toString]
+  let mixed ← systemLinks root
+  expectEq "real directory, different target and missing path" mixed ["/bin"]
+  expectEq "mixed worker argv" (argv (← workerPolicy program mixed) program tail.toArray)
+    (workerGolden ["/bin"])
+  IO.FS.removeDir (root / "usr" / "bin")
+  expectEq "dangling link" (← systemLinks root) []
+  touch (root / "usr" / "bin")
+  expectEq "link to a regular file" (← systemLinks root) []
+  -- The root directory is a special case for FilePath.join. Check absolute paths directly.
+  let host ← systemLinks "/"
+  for p in aliases do
+    let path := FilePath.mk p
+    let standard ← try
+      pure ((← path.symlinkMetadata).type == .symlink && (← path.metadata).type == .dir &&
+        (← IO.FS.realPath path).toString == "/usr" ++ p)
+    catch _ => pure false
+    expectEq ("worker host alias " ++ p) (host.contains p) standard
   let authorP ← fx.author
   let authorV := argv authorP gate ("accept" :: tail).toArray
   let scratchS := scratch.toString
