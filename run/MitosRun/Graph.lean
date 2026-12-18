@@ -34,8 +34,8 @@ run_cmd do
 
 /-! ## Readings -/
 
-/-- A file a plugin's worker read: its repository row, its path in the tree, its text, and the
-path of the file that holds its bytes, which is what `extract run` is given and names back. -/
+/-- A selected input, with its repository row, tree path, text and numbered work path.
+The work file is written only when needed by `extract run`, which echoes that path. -/
 structure Source where
   repo : Repo
   path : String
@@ -332,7 +332,7 @@ theorem Report.clean_iff {r : Report} :
 structure Gathered where
   repos : List Repo
   plugins : List (String × String)
-  /-- One row per file given to a worker, in run order (plugins, repositories, paths), with the
+  /-- One row per selected input, in run order (plugins, repositories, paths), with the
   file and its marks when the worker ended ok and the marks passed. -/
   judged : List (FileRow × Option (Source × List Run.Mark))
   skipped : List SkipRow

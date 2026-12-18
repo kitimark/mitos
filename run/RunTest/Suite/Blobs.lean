@@ -133,8 +133,34 @@ def ioChecks : IO (List (String × Bool)) := do
   let written ← match got with
     | .ok [(ps, _), _] => ps.mapM fun x => do return (← IO.FS.readFile x.work) == x.text
     | _ => pure [false]
+  let delayed := { s with work := tmp / "delayed" }
+  let lazyFiles ← (gatherAll delayed sels [t1] (stage := false)).run
+  let (shared, unstaged, onDemand, fallback) ← match lazyFiles with
+    | .ok [(p :: _, _), (q :: b :: _, _)] => do
+      let staged ← IO.mkRef ({} : Std.HashSet String)
+      let keys ← contentKeys staged [p,q,b]
+      let untouched := (← staged.get).isEmpty && !(← System.FilePath.pathExists p.work)
+      stageOnce staged [q]
+      stageOnce staged [p]
+      let once := (← staged.get).size == 1 && (← IO.FS.readFile p.work) == p.text &&
+        !(← System.FilePath.pathExists b.work)
+      let fallbackKeys ← contentKeys staged [p,q,b] fun _ => throw (IO.userError "no adapter")
+      pure (p.work == q.work && keys.size == 2 && keys[p.work]? == keys[b.work]?, untouched, once,
+        (← staged.get).size == 2 && fallbackKeys[p.work]? == keys[p.work]? &&
+        fallbackKeys[b.work]? == keys[b.work]?)
+    | _ => pure (false, false, false, false)
+  let incomplete ← (gatherAll delayed sels [t1] (fun _ _ => pure (.ok [])) false).run
   IO.FS.removeDirAll tmp
   return [
+    ("firstBy: keep the first occurrence in order, including a repeated empty string",
+      firstBy id ["b","a","b","","a","c",""] == ["b","a","","c"] &&
+      (firstBy id oids).length == 5),
+    ("gatherAll: overlapping plugins share a work file and digest", shared),
+    ("gatherAll: computing keys leaves the staging directory empty", unstaged),
+    ("stageOnce: only inputs requested by workers are materialized", onDemand),
+    ("without streaming, sha256sum gives the same keys and stages each source once", fallback),
+    ("gatherAll refuses a truncated response before staging", errHas incomplete "wrong number"),
+
     ("readBlobs: the fixture lists six regular files", regular.length == 6),
     ("readBlobs: each blob byte for byte what readAt gives, one git call each",
       match batch with

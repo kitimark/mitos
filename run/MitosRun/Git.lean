@@ -3,6 +3,7 @@ module
 public import MitosRun.Tables
 public import MitosRun.CatFile
 public import Std.Data.HashSet
+public import Std.Data.HashMap
 
 @[expose] public section
 
@@ -354,12 +355,45 @@ def listTree (dir : System.FilePath) (r : Repo) : IO (Except String Listing) := 
     return (parseTree (String.join (texts.map (· ++ "\x00")))).map fun es =>
       { entries := es, notUtf8 := pieces.length - texts.length }
 
-/-- The bytes of the blobs `oids` in the clone `dir`, in order, from one `git cat-file --batch`.
-A missing object, or one that is not a blob, is refused (`readRecord`). -/
+/-- Keep the first occurrence of each key. Ordering matters for the first error. -/
+def firstByAux {α : Type} (key : α → String) (seen : Std.HashSet String) (acc : List α) :
+    List α → List α
+  | [] => acc.reverse
+  | x :: xs =>
+    if key x ∈ seen then firstByAux key seen acc xs
+    else firstByAux key (seen.insert (key x)) (x :: acc) xs
+
+def firstBy {α : Type} (key : α → String) (xs : List α) : List α :=
+  firstByAux key {} [] xs
+
+theorem firstByAux_keys {α : Type} (key : α → String) (k : String)
+    (seen : Std.HashSet String) (acc xs : List α) :
+    k ∈ (firstByAux key seen acc xs).map key ↔
+      k ∈ acc.map key ∨ (k ∈ xs.map key ∧ k ∉ seen) := by
+  induction xs generalizing seen acc with
+  | nil => simp [firstByAux]
+  | cons x xs ih =>
+    simp only [firstByAux]
+    split <;> simp [ih] <;> grind
+
+theorem firstBy_keys {α : Type} (key : α → String) (k : String) (xs : List α) :
+    k ∈ (firstBy key xs).map key ↔ k ∈ xs.map key := by
+  simp [firstBy, firstByAux_keys]
+
+/-- Ask Git for each object once per tree, then restore all requested occurrences.
+The existing batch parser checks object names, types, sizes and framing. -/
 def readBlobs (dir : System.FilePath) (oids : List String) : IO (Except String (List ByteArray)) := do
   if oids.isEmpty then return .ok []
-  let input := (String.join (oids.map (· ++ "\n"))).toUTF8
-  return (← gitBytesIn dir #["cat-file", "--batch"] input).bind (parseBatch oids)
+  let ids := firstBy id oids
+  let input := (String.join (ids.map (· ++ "\n"))).toUTF8
+  let output ← gitBytesIn dir #["cat-file", "--batch", "--buffer"] input
+  return do
+    let blobs ← output.bind (parseBatch ids)
+    if ids.length == oids.length then return blobs
+    let byId : Std.HashMap String ByteArray := .ofList (ids.zip blobs)
+    oids.mapM fun oid => do
+      let some bytes := byId[oid]? | throw s!"no response for {oid}"
+      return bytes
 
 /-- The bytes at `<commit>:<path>`, for the pinned check; `none` when the path is not there. -/
 def readAt (dir : System.FilePath) (commit path : String) : IO (Option ByteArray) := do

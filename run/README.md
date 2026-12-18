@@ -58,6 +58,17 @@ mitos-run graph --repos "$d/repos.tsv" --out "$d/serial" --jobs 1
 cmp "$d/both/graph.json" "$d/serial/graph.json"
 ```
 
+The runner requests each selected object ID once per repository through a buffered
+Git batch. It decodes each selected regular file once. Plugins selecting the same
+path use the same numbered work file, written only if a worker needs it.
+
+On a first scan, the standard gate runs once per distinct file content within
+each plugin. Workers see only bytes. After a successful extraction the runner
+rechecks the marks for each copy and attaches its own repository, commit and path.
+If the first worker fails or returns invalid marks or spans, its result remains
+visible and each other copy runs independently. A custom `--gate` receives every
+file. Separate plugins never share extraction results.
+
 For a fixed set of inputs and worker outcomes, the order of files, marks and fact IDs
 is the same at every job count. The scheduler divides each path list into contiguous
 groups. It adds a gate call only when each group will contain at least 48 files.
@@ -79,7 +90,7 @@ waits for all calls in the group before reporting a failure or cleaning up.
 
 Use a private directory outside the repositories. The worker cache saves compiled
 executables. The result cache saves one snapshot of successful marks per plugin.
-Either flag works on its own. With no result cache the runner extracts every input.
+Either flag works on its own. Omit the result cache to extract from scratch.
 
 ```sh
 for pass in first second; do
@@ -90,7 +101,13 @@ cmp "$d/first/graph.json" "$d/second/graph.json"
 cmp "$d/first/graph.md" "$d/second/graph.md"
 ```
 
-Check stderr for the reused and fresh counts for each plugin with inputs. Every scan
+With `--result-cache`, the runner streams the selected bytes to Python 3.8+
+(`-I -S`, standard library `hashlib`) for SHA-256 before staging. An all-hit
+scan needs no worker input files. If the helper is unavailable, the runner stages
+the inputs and uses `sha256sum`. Both paths check the current bytes.
+
+Stderr reports the number of inputs served from the snapshot, fresh inputs
+before sharing, duplicate calls avoided and the total number of staged files. Every scan
 selects paths through the gate, checks acceptance records, reads pinned blobs and
 rebuilds the graph. A worker sees only file contents. Identical bytes can reuse marks
 even after a rename. The current repository, commit and path always come from Git.

@@ -96,20 +96,54 @@ theorem mem_wanted {sels : List (Std.HashSet String)} {es : List TreeEntry} {e :
     e ∈ wanted sels es ↔ e ∈ es ∧ isRegular e ∧ ∃ sel ∈ sels, e.path ∈ sel := by
   simp [wanted, List.any_eq_true]
 
-/-- Each plugin's files: each selected regular blob of each tree, its bytes written under
-`s.work` for the worker, and the links, submodules and blobs that are over `maxBlobBytes` or not
-UTF-8, which the model reads, as skips. The blobs of a tree that any plugin selects are read once,
-by one batch call of git (`readBlobs`); a missing object aborts the run and names the
-repository. `read` is `readBlobs`; a test passes one that counts its calls. -/
+/-- Decode the selected bytes once even when several plugins need this path. -/
+def decodeBlob (bytes : ByteArray) : Except Skip String :=
+  if maxBlobBytes < bytes.size then .error .tooLarge
+  else match String.fromUTF8? bytes with
+    | none => .error .notUtf8
+    | some text => .ok text
+
+theorem decodeBlob_ok {bytes : ByteArray} {text : String} :
+    decodeBlob bytes = .ok text ↔ bytes.size ≤ maxBlobBytes ∧ String.fromUTF8? bytes = some text := by
+  unfold decodeBlob
+  split
+  · simp [show ¬ bytes.size ≤ maxBlobBytes by omega]
+  · cases String.fromUTF8? bytes <;> simp [show bytes.size ≤ maxBlobBytes by omega]
+
+/-- Staging the decoded source preserves the exact bytes returned by Git. -/
+theorem decodeBlob_bytes (b : ByteArray) (t : String) (h : decodeBlob b = .ok t) :
+    t.toUTF8 = b := by
+  have he := (decodeBlob_ok.mp h).2
+  unfold String.fromUTF8? at he
+  split at he
+  · cases he
+    rfl
+  · contradiction
+
+/-- One numbered path per selected regular input, shared by all plugins. The graph
+driver delays writes until a worker needs the bytes. Direct callers can request the
+materialized inputs as before. A missing Git object still aborts before extraction. -/
 def gatherAll (s : Setting) (sels : List (String × Std.HashSet String)) (ts : List Tree)
-    (read : System.FilePath → List String → IO (Except String (List ByteArray)) := readBlobs) :
-    RunM (List (List Source × List SkipRow)) := do
+    (read : System.FilePath → List String → IO (Except String (List ByteArray)) := readBlobs)
+    (stage : Bool := true) : RunM (List (List Source × List SkipRow)) := do
   let mut acc : Array (Array Source × Array SkipRow) := sels.toArray.map fun _ => (#[], #[])
-  for (plugin, _) in sels do IO.FS.createDirAll (s.work / plugin)
+  let dir := s.work / "blobs"
+  IO.FS.createDirAll dir
+  let mut next := 0
   for t in ts do
     let want := wanted (sels.map (·.2)) t.listing.entries
     let blobs ← step t.repo.name (read t.dir (want.map (·.oid)))
-    let bytesOf : Std.HashMap String ByteArray := .ofList (want.map (·.path) |>.zip blobs)
+    unless want.length == blobs.length do throw s!"{t.repo.name}: wrong number of Git blobs"
+    let mut byPath : Std.HashMap String (Except Skip Source) := {}
+    for e in want, bytes in blobs do
+      match decodeBlob bytes with
+      | .error why => byPath := byPath.insert e.path (.error why)
+      | .ok text =>
+        let file := dir / toString next
+        next := next + 1
+        if stage then IO.FS.writeBinFile file bytes
+        let src : Source := { repo := t.repo, path := e.path, text, work := file.toString }
+        byPath := byPath.insert e.path (.ok src)
     for h : k in [0:sels.length] do
       let (plugin, sel) := sels[k]
       let (srcs, skips) := acc[k]!
@@ -117,24 +151,88 @@ def gatherAll (s : Setting) (sels : List (String × Std.HashSet String)) (ts : L
       let mut skips := skips
       for e in t.listing.entries do
         if !sel.contains e.path then continue
-        let skip (why : Skip) : SkipRow :=
-          { plugin := some plugin, repo := t.repo.name, path := e.path, why }
-        match e.mode with
-        | .link => skips := skips.push (skip .link)
-        | .submodule => skips := skips.push (skip .submodule)
-        | .file | .exec =>
-          let some bytes := bytesOf[e.path]? | throw s!"{t.repo.name}: {e.path} was not read"
-          if maxBlobBytes < bytes.size then
-            skips := skips.push (skip .tooLarge)
-          else
-            match String.fromUTF8? bytes with
-            | none => skips := skips.push (skip .notUtf8)
-            | some text =>
-              let file := (s.work / plugin / toString srcs.size).toString
-              IO.FS.writeBinFile file bytes
-              srcs := srcs.push { repo := t.repo, path := e.path, text, work := file }
+        let row ← match e.mode with
+          | .link => pure (.error Skip.link)
+          | .submodule => pure (.error Skip.submodule)
+          | .file | .exec => do
+            let some row := byPath[e.path]? | throw s!"{t.repo.name}: {e.path} was not read"
+            pure row
+        match row with
+        | .ok src => srcs := srcs.push src
+        | .error why => skips := skips.push { plugin := some plugin, repo := t.repo.name, path := e.path, why }
       acc := acc.set! k (srcs, skips)
   return acc.toList.map fun (srcs, skips) => (srcs.toList, skips.toList)
+
+/-- A work name belongs to one numbered blob. Plugin execution is sequential, so
+the next plugin can use the same immutable file. The gate runs only after staging. -/
+def stageOnce (written : IO.Ref (Std.HashSet String)) (sources : List Source) : IO Unit := do
+  let mut seen ← written.get
+  for src in sources do
+    unless seen.contains src.work do
+      IO.FS.writeBinFile src.work src.text.toUTF8
+      seen := seen.insert src.work
+  written.set seen
+
+/-- Hash each selected input once before deciding which ones need files. -/
+def contentKeys (written : IO.Ref (Std.HashSet String)) (inputs : List Source)
+    (stream : List Source → IO (List String) := ResultCache.streamHashes) :
+    IO (Std.HashMap String String) := do
+  let srcs := firstBy (·.work) inputs
+  let ds ← try stream srcs catch _ =>
+    IO.eprintln "mitos-run: streaming SHA-256 unavailable, hashing staged files"
+    stageOnce written srcs
+    ResultCache.hashes (srcs.map (·.work))
+  return .ofList ((srcs.map (·.work)).zip ds)
+
+/-- Only successful marks from the same bytes may be shared. Reattach them to
+the current source. Keep a failed first row and send its duplicates to the gate. -/
+def duplicateSlot (plugin : String) (src : Source) (rep : Source) (row : ResultCache.Row) :
+    Option ResultCache.Row := do
+  guard (src.text == rep.text)
+  if src.work == rep.work then return row
+  let some (_, ms) := row.2 | none
+  guard (ResultCache.reusable src ms)
+  return judgeOne plugin src ⟨src.work, "ok", ms⟩
+
+theorem duplicateSlot_same_bytes {plugin : String} {src rep : Source} {row got : ResultCache.Row}
+    (h : duplicateSlot plugin src rep row = some got) : src.text = rep.text := by
+  by_contra ne
+  simp [duplicateSlot, ne] at h
+
+/-- A different path receives only reusable marks, judged against its own source. -/
+theorem duplicateSlot_copy {plugin : String} {src rep : Source} {row got : ResultCache.Row}
+    (ne : src.work ≠ rep.work) (h : duplicateSlot plugin src rep row = some got) :
+    ∃ original ms, row.2 = some (original, ms) ∧ ResultCache.reusable src ms ∧
+      got = judgeOne plugin src ⟨src.work, "ok", ms⟩ := by
+  have eq := duplicateSlot_same_bytes h
+  cases hx : row.2 with
+  | none => simp [duplicateSlot, eq, ne, hx] at h
+  | some x =>
+    obtain ⟨orig, ms⟩ := x
+    by_cases ok : ResultCache.reusable src ms
+    · simp [duplicateSlot, eq, ne, hx, ok] at h
+      exact ⟨orig, ms, rfl, ok, h.symm⟩
+    · simp [duplicateSlot, eq, ne, hx, ok] at h
+
+/-- One worker per distinct text within this plugin. Restore all file occurrences,
+including a fresh response for every duplicate whose representative failed. -/
+def runDistinct (plugin : String) (inputs : List Source)
+    (extract : List Source → RunM (List ResultCache.Row)) : RunM (List ResultCache.Row) := do
+  let reps := firstBy (·.text) inputs
+  let rows ← extract reps
+  unless rows.length == reps.length do throw s!"{plugin}: inconsistent worker count"
+  if reps.length == inputs.length then return rows
+  let index : Std.HashMap String (Source × ResultCache.Row) :=
+    .ofList ((reps.zip rows).map fun p => (p.1.text, p))
+  let slots := inputs.map fun src => do
+    let (rep, row) ← index[src.text]?
+    duplicateSlot plugin src rep row
+  let retry := (inputs.zip slots).filterMap fun (src, slot) =>
+    if slot.isNone then some src else none
+  let extra ← if retry.isEmpty then pure [] else extract retry
+  let some all := ResultCache.fill slots extra | throw s!"{plugin}: inconsistent retry count"
+  IO.eprintln s!"mitos-run: {plugin}: {inputs.length - reps.length - retry.length} duplicate inputs shared"
+  return all
 
 /-- Each pinned file: whether the blob at its path, at its repository's commit, is byte for byte
 the corpus's `cases/<case>`. -/
@@ -183,18 +281,30 @@ def gather (a : Args) : RunM Gathered := do
   let mut skipped : Array SkipRow := unaskable.toArray
   let sels ← plugins.mapM fun (plugin, _) => do
     return (plugin, Std.HashSet.ofList (← timed s!"select {plugin}" (selectAll s plugin paths)))
-  let files ← timed "read blobs" (gatherAll s sels ts)
+  let files ← timed "read blobs" (gatherAll s sels ts (stage := false))
+  let written ← IO.mkRef ({} : Std.HashSet String)
   let reuse ← a.resultCache.mapM fun dir => do
     let gate ← ResultCache.digest s.gate
     let runner ← ResultCache.digest (← IO.appPath)
-    return (dir / "mitos-results-v1", gate ++ " " ++ runner)
+    let keys ← timed "hash blobs" (contentKeys written (files.flatMap (·.1)))
+    return (dir / "mitos-results-v1", gate ++ " " ++ runner, keys)
   for ((plugin, record), (srcs, skips)) in plugins.zip files do
-    let extract := fun inputs => runAll s plugin inputs a.jobs
+    let fresh := fun (inputs : List Source) => do
+      if !inputs.isEmpty then
+        timed s!"stage {plugin}" (stageOnce written inputs)
+      runAll s plugin inputs a.jobs
+    let extract := fun inputs =>
+      if a.gate.isSome then fresh inputs else runDistinct plugin inputs fresh
     let rows ← timed s!"run {plugin}" <| match reuse with
       | none => extract srcs
-      | some (dir, binaries) => ResultCache.run dir s.work plugin record binaries srcs extract
+      | some (dir, binaries, keys) =>
+        ResultCache.run dir s.work plugin record binaries srcs extract fun xs =>
+          xs.mapM fun src => do
+            let some key := keys[src.work]? | throw (IO.userError "missing input digest")
+            return key
     judged := judged ++ rows.toArray
     skipped := skipped ++ skips.toArray
+  IO.eprintln s!"mitos-run: staged {(← written.get).size} blobs"
   let pins ← match a.pinned with
     | none => pure []
     | some c => checkPins c ts pinned
