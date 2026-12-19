@@ -214,7 +214,7 @@ jobs:
         if: ${{ !cancelled() && steps.judged.outcome == 'success' }}
         run: |
           lake build mitos-gate
-          lake --dir run build mitos-run
+          lake --dir run build mitos
 
       - name: The graph on the 13 pinned repositories, with exactly the 20 designated GoMod pairs
         id: graph
@@ -223,10 +223,10 @@ jobs:
         run: |
           status=0
           start=$(date +%s)
-          run/.lake/build/bin/mitos-run graph --repos run/repos.tsv --out "$RUNNER_TEMP/graph" \
+          run/.lake/build/bin/mitos scan --repos run/repos.tsv --out "$RUNNER_TEMP/graph" \
             --pinned examples/acme/Models/GoMod/Corpus --expect run/pinned-pairs.tsv || status=$?
           {
-            echo "### Graph on the pinned repositories: mitos-run exit $status, $(( $(date +%s) - start )) s"
+            echo "### Graph on the pinned repositories: mitos scan exit $status, $(( $(date +%s) - start )) s"
             if [ -f "$RUNNER_TEMP/graph/graph.md" ]; then cat "$RUNNER_TEMP/graph/graph.md"; else echo 'No graph.md: the run wrote no result.'; fi
           } >> "$GITHUB_STEP_SUMMARY"
           exit "$status"
@@ -236,7 +236,7 @@ jobs:
         shell: bash
         run: |
           if [ ! -f "$RUNNER_TEMP/graph/graph.json" ]; then
-            echo "::error::mitos-run wrote no graph.json, so no span was re-read"
+            echo "::error::mitos scan wrote no graph.json, so no span was re-read"
             exit 1
           fi
           run/check-evidence.sh run/repos.tsv "$RUNNER_TEMP/graph/clones" "$RUNNER_TEMP/graph/graph.json" \

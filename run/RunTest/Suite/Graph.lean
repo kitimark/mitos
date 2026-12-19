@@ -4,7 +4,7 @@ public import MitosRun
 public import Lean.Data.Json
 
 /-!
-`mitos-run graph` end to end on fixture git repositories (`RunTest/mkfixtures.sh`): the real
+`mitos scan` and the compatibility CLI end to end on fixture git repositories (`RunTest/mkfixtures.sh`): the real
 worker pipeline runs through the Lean driver and the built CLI, with private caches. The `tampered-` cases edit a copy of the
 first run's graph.json (a wrong commit, a changed key, a displaced byte span, an edge chain that
 names no fact) and expect `run/check-evidence.sh` to refuse it; an untampered copy is the control.
@@ -73,16 +73,55 @@ private def contracts (root : System.FilePath) : IO (List (String × Bool)) := d
     ("shared replies in the wrong order fail", !(parseRun files.reverse replies).isOk),
     ("shared negative offset fails", !(parseMark mark).isOk) ]
 
+/-- Both viewers run outside the checkout with no home, credentials or tool search path. -/
+private def compareView (bin file : System.FilePath) (expected : UInt32) : IO Bool := do
+  IO.FS.withTempDir fun empty => do
+    let view (name : String) := IO.Process.output {
+      cmd := "env", cwd := some empty,
+      args := #["-i", "PATH=/nonexistent", (bin / name).toString, "providers", file.toString] }
+    let old ← view "mitos-run"
+    let new ← view "mitos"
+    return old.exitCode == expected && new.exitCode == expected &&
+      new.stdout == old.stdout && new.stderr == old.stderr &&
+      (if expected == 0 then new.stdout.contains "Full scan" else !new.stderr.isEmpty)
+
+/-- Keep every diagnostic and phase in order, ignoring only elapsed time. -/
+private def stableLines (err : String) : List String :=
+  (err.splitOn "\n").map fun line =>
+    if line.startsWith "mitos-run: phase " && line.endsWith " ms" then
+      String.intercalate ": " (line.splitOn ": ").dropLast
+    else line
+
+/-- Compare both executables on the same inputs. Exit 1 publishes both reports.
+Exit 2 must leave neither report nor an unfinished JSON file. -/
+private def compareScan (bin out : System.FilePath) (flags : List String) (expected : UInt32)
+    (diagnostic : String := "") : IO (UInt32 × Bool) := do
+  let other := System.FilePath.mk (out.toString ++ "-legacy")
+  let scan (exe verb : String) (dest : System.FilePath) := IO.Process.output {
+    cmd := (bin / exe).toString, args := #[verb, "--out", dest.toString] ++ flags.toArray }
+  let old ← scan "mitos-run" "graph" other
+  let new ← scan "mitos" "scan" out
+  let mut same := old.exitCode == expected && new.exitCode == expected &&
+    new.stdout == old.stdout && stableLines new.stderr == stableLines old.stderr &&
+    (diagnostic.isEmpty || new.stderr.contains diagnostic)
+  for name in ["graph.json", "graph.md", "graph.json.tmp"] do
+    if expected == 2 || name == "graph.json.tmp" then
+      if (← (out / name).pathExists) || (← (other / name).pathExists) then same := false
+    else
+      unless (← IO.FS.readBinFile (out / name)) == (← IO.FS.readBinFile (other / name)) do same := false
+  -- An absent report exits 1 in the original viewer. Malformed report bytes exit 2.
+  let view ← compareView bin (out / "graph.json") (if expected == 2 then 1 else 0)
+  return (new.exitCode, same && view)
+
 /-- Exercise the installed entry point with its built-in gate, including reuse across
 two commits at the same URL. All caches, clones and fault injection stay in tmp. -/
 private def replay (root tmp : System.FilePath) (webRow header json md : String) :
     IO (List (String × Bool)) := do
   let run := root / "run"
-  let (build, log) ← sh "lake" #["--dir", run.toString, "build", "mitos-run"]
-  unless build == 0 do throw (IO.userError log)
-  let cli := (run / ".lake" / "build" / "bin" / "mitos-run").toString
+  let bin := run / ".lake" / "build" / "bin"
+  let cli := (bin / "mitos").toString
   let workers := tmp / "worker-cache"
-  let args (repos out : System.FilePath) := #["graph", "--repos", repos.toString, "--out", out.toString,
+  let args (repos out : System.FilePath) := #["scan", "--repos", repos.toString, "--out", out.toString,
     "--mitos-root", root.toString, "--workspace", (root / "examples" / "acme").toString,
     "--clones", (tmp / "clones").toString, "--worker-cache", workers.toString]
   let cached (repos out : System.FilePath) (jobs : String) :=
@@ -96,6 +135,10 @@ private def replay (root tmp : System.FilePath) (webRow header json md : String)
   let (c1, l1) ← cached repos cold "1"
   let (c4, l4) ← cached repos warm "4"
   let (view, lines) ← providers warm
+  let viewed ← compareView bin (warm / "graph.json") 0
+  IO.FS.writeFile (tmp / "results" / "mitos-results-v1" / "GoMod.marks") "damaged"
+  let repaired := tmp / "repaired"
+  let (cr, lr) ← cached repos repaired "1"
   let sdk := tmp / "sdk"
   IO.FS.writeFile (sdk / "go.mod") "module example.com/tools\n\ngo 1.15\n"
   let (code, msg) ← sh "git" #["-C", sdk.toString, "-c", "user.name=fixture",
@@ -117,6 +160,7 @@ private def replay (root tmp : System.FilePath) (webRow header json md : String)
   IO.FS.writeFile alone (header ++ webRow)
   let (cm, lm) ← cached alone missing "1"
   let (vm, unresolved) ← providers missing
+  let gap ← compareView bin (missing / "graph.json") 0
   -- A dead process *after* a successful selection must abort the CLI. Keep the
   -- original test of a dead process during selection below as a separate control.
   let stop := tmp / "stop-run.sh"
@@ -131,6 +175,10 @@ private def replay (root tmp : System.FilePath) (webRow header json md : String)
       c1 == 0 && l1.contains "GoMod: 0 reused, 2 fresh" && (← same cold)),
     ("warm private results at four jobs match both ordered reports",
       c4 == 0 && l4.contains "GoMod: 2 reused, 0 fresh" && l4.contains "staged 0 blobs" && (← same warm)),
+    ("both offline viewers preserve gaps and evidence", viewed && gap && lines.contains "Incomplete coverage"),
+    ("a damaged private snapshot forces fresh extraction and both reports still agree",
+      cr == 0 && lr.contains "ignoring GoMod snapshot" && lr.contains "GoMod: 0 reused, 2 fresh" &&
+      (← same repaired)),
     ("providers shows the two sides of the pinned edge", view == 0 &&
       lines.contains "web -> sdk  example.com/sdk" && lines.contains "bytes 41+15" && lines.contains "bytes 7+15"),
     ("changed bytes replace the provider and replay against Git",
@@ -145,6 +193,10 @@ private def replay (root tmp : System.FilePath) (webRow header json md : String)
 def checks : IO (List (String × Bool)) := do
   let root ← findRoot (← IO.currentDir)
   let shared ← contracts root
+  let (build, log) ← sh "lake" #["--dir", (root / "run").toString, "build", "mitos", "mitos-run"]
+  unless build == 0 do throw (IO.userError log)
+  let bin := root / "run" / ".lake" / "build" / "bin"
+  let help ← IO.Process.output { cmd := (bin / "mitos").toString, args := #["graph"] }
   let tmp ← IO.FS.createTempDir
   let (code, listing) ← sh (root / "run" / "RunTest" / "mkfixtures.sh").toString #[tmp.toString]
   if code != 0 then throw (IO.userError s!"mkfixtures.sh: {listing}")
@@ -164,12 +216,15 @@ def checks : IO (List (String × Bool)) := do
     fun e => e.fileName.endsWith ".json").size
   let gate := (root / ".lake" / "build" / "bin" / "mitos-gate").toString
   let clones := tmp / "clones"
-  let baseWith (w g : String) (repos out : System.FilePath) : List String :=
-    ["graph", "--repos", repos.toString, "--out", out.toString, "--workspace", w,
-     "--mitos-root", root.toString, "--gate", g, "--clones", clones.toString]
+  let flags (w g : String) (repos : System.FilePath) : List String :=
+    ["--repos", repos.toString, "--workspace", w, "--mitos-root", root.toString,
+      "--gate", g, "--clones", clones.toString]
+  let baseWith (w g : String) (repos out : System.FilePath) :=
+    ["scan", "--out", out.toString] ++ flags w g repos
   let base := baseWith ws gate
   let out1 := tmp / "out1"
-  let c1 ← graphMain (base reposFile out1)
+  let (c1, _) ← sh (bin / "mitos-run").toString
+    (#["graph", "--out", out1.toString] ++ (flags ws gate reposFile).toArray)
   let json1 ← try IO.FS.readFile (out1 / "graph.json") catch _ => pure ""
   let md1 ← try IO.FS.readFile (out1 / "graph.md") catch _ => pure ""
   let parsed := Json.parse json1
@@ -214,35 +269,40 @@ def checks : IO (List (String × Bool)) := do
   -- same bytes; then once more with that cache full, which builds no worker: the same bytes
   let out2 := tmp / "out2"
   let wc := tmp / "worker-cache"
-  let c2 ← graphMain (base reposFile out2 ++ ["--worker-cache", wc.toString, "--jobs", "1"])
+  let c2 ← productMain (base reposFile out2 ++ ["--worker-cache", wc.toString, "--jobs", "1"])
   let md2 ← IO.FS.readFile (out2 / "graph.md")
   let json2 ← try IO.FS.readFile (out2 / "graph.json") catch _ => pure ""
   let entries ← countEntries wc
   let stamp ← stampOf wc
   let out3 := tmp / "out3"
-  let c3 ← graphMain (base reposFile out3 ++ ["--worker-cache", wc.toString, "--jobs", "4"])
+  let c3 ← productMain (base reposFile out3 ++ ["--worker-cache", wc.toString, "--jobs", "4"])
   let md3 ← IO.FS.readFile (out3 / "graph.md")
   let json3 ← try IO.FS.readFile (out3 / "graph.json") catch _ => pure ""
   let stamp3 ← stampOf wc
   let entries3 ← countEntries wc
   -- --out exists
-  let cExists ← graphMain (base reposFile out1)
+  let cExists ← productMain (base reposFile out1)
   -- a bad repos row
   let badRepos := tmp / "bad.tsv"
   IO.FS.writeFile badRepos (head ++ "web\tnot a url\t" ++ commit "web" ++ "\tMIT\n")
   let outBad := tmp / "outBad"
-  let cBad ← graphMain (base badRepos outBad)
+  let (cBad, badParity) ← compareScan bin outBad (flags ws gate badRepos) 2 "not an https:// or file:// URL"
+  let (_, cacheParity) ← compareScan bin (tmp / "custom") (flags ws gate reposFile ++
+    ["--result-cache", (tmp / "cache").toString]) 2 "--result-cache requires the built-in gate path"
+  let invalid := tmp / "malformed.json"
+  IO.FS.writeFile invalid "{"
+  let badView ← compareView bin invalid 2
   -- a path listed twice in a tree
   let dupRepos := tmp / "dup.tsv"
   IO.FS.writeFile dupRepos (head ++ repoLine "dup")
   let outDup := tmp / "outDup"
-  let cDup ← graphMain (base dupRepos outDup)
+  let cDup ← productMain (base dupRepos outDup)
   -- the worker is killed
   let killer := tmp / "killer.sh"
   IO.FS.writeFile killer "#!/bin/sh\nkill -9 $$\n"
   discard <| sh "chmod" #["+x", killer.toString]
   let outKill := tmp / "outKill"
-  let cKill ← graphMain (baseWith ws killer.toString reposFile outKill)
+  let cKill ← productMain (baseWith ws killer.toString reposFile outKill)
   -- --expect differs from the pinned pairs, and a pin differs from its case
   let corpus := tmp / "corpus"
   IO.FS.createDirAll (corpus / "cases")
@@ -259,19 +319,22 @@ def checks : IO (List (String × Bool)) := do
   let expectOk := tmp / "expectOk.tsv"
   IO.FS.writeFile expectOk "# requiring\tproviding\nweb\tsdk\n"
   let outPin := tmp / "outPin"
-  let cPin ← graphMain (base reposFile outPin ++ ["--pinned", corpus.toString, "--expect", expectOk.toString])
+  let workers := ["--worker-cache", wc.toString]
+  let pinned := flags ws gate reposFile ++ workers ++ ["--pinned", corpus.toString]
+  let (cPin, pinParity) ← compareScan bin outPin (pinned ++ ["--expect", expectOk.toString]) 0
   let outExp := tmp / "outExp"
-  let cExp ← graphMain (base reposFile outExp ++ ["--pinned", corpus.toString, "--expect", expectBad.toString])
+  let (cExp, expParity) ← compareScan bin outExp (pinned ++ ["--expect", expectBad.toString]) 1
   IO.FS.writeFile (corpus / "cases" / "web") (webMod ++ "x")
   let outDiff := tmp / "outDiff"
-  let cDiff ← graphMain (base reposFile outDiff ++ ["--pinned", corpus.toString])
+  let (cDiff, diffParity) ← compareScan bin outDiff pinned 1
   -- a plugin's record changed by a byte
   let ws2 := tmp / "ws2"
   discard <| sh "cp" #["-r", ws, ws2.toString]
   let rec1 := ws2 / "accepted" / "GoMod.json"
   IO.FS.writeFile rec1 ((← IO.FS.readFile rec1) ++ " ")
   let outRec := tmp / "outRec"
-  let cRec ← graphMain (baseWith ws2.toString gate reposFile outRec)
+  let (cRec, recParity) ← compareScan bin outRec (flags ws2.toString gate reposFile ++ workers) 2
+    "accepted/GoMod.json differs"
   -- Check discovery itself before a worker is called. Use real filenames and a private workspace.
   let names := tmp / "plugin-names"
   let dir := names / "accepted"
@@ -290,7 +353,10 @@ def checks : IO (List (String × Bool)) := do
     IO.FS.removeFile file
   let scans ← replay root tmp (repoLine "web") head json1 md1
   let tests : List (String × Bool) :=
-    [ ("the fixture pins have the reviewed bytes",
+    [ ("the product usage names only scan and providers", help.exitCode == 2 &&
+        help.stdout.isEmpty && help.stderr.startsWith "usage: mitos scan " &&
+        help.stderr.contains "| mitos providers <graph.json>" && !help.stderr.contains "mitos-run"),
+      ("the fixture pins have the reviewed bytes",
         commit "web" == "40828f5b815dbe8e19e27c121c7ee1393e0d4d83" &&
         commit "sdk" == "5428f3ae9c5843c736d200a967f0666b451c3534"),
       ("plugin identifiers reject an empty name or NUL", !validIdent "" && !validIdent "a\x00b"),
@@ -323,6 +389,10 @@ def checks : IO (List (String × Bool)) := do
       ("worker-killed: a worker that dies aborts with no graph", cKill == 2 && !(← exists' (outKill / "graph.json"))),
       ("plugin-byte-changed: a record changed by a byte aborts with no graph",
         cRec == 2 && !(← exists' (outRec / "graph.json"))),
+      ("the two CLIs agree on bad repositories and malformed reports", badParity && badView),
+      ("neither CLI allows a result cache with a custom gate", cacheParity),
+      ("a changed record aborts both scans even with a warm worker cache", recParity),
+      ("pinned reports, output and provider views agree on exits 0 and 1", pinParity && expParity && diffParity),
       ("pin-matches: --pinned and --expect that hold give exit 0", cPin == 0),
       ("expect-differs: pairs unlike --expect give exit 1, graph written",
         cExp == 1 && (← exists' (outExp / "graph.json"))),

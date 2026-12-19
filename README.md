@@ -25,7 +25,7 @@ each piece of work is an issue in its milestone.
 |---|---|
 | `core/` | trusted core (Lean): facts, the line layer, extractor obligations; every file may use the pinned libraries |
 | `gate/` | `mitos-gate`: lint, import rule, `statements.lock`, the acceptance pipeline |
-| [`run/`](run/README.md#how-a-scan-runs) | `mitos-run` scans pinned repositories with all accepted plugins and writes dependency evidence |
+| [`run/`](run/README.md#how-a-scan-runs) | `mitos scan` scans pinned repositories with all accepted plugins and writes dependency evidence |
 | `gate-test/` | `lake test`: the test driver `mitos-test` and its Lean suites, which `mitos-gate` never imports |
 | `examples/acme/` | an example user workspace: a reviewed model and an agent-written plugin |
 | `eval/cheats/` | cheat corpus the gate must reject |
@@ -33,8 +33,21 @@ each piece of work is an issue in its milestone.
 | `plan/` | each open phase's goal, exit criteria, scope rulings and pilot brief; the work itself is in issues |
 | `reports/`, `research_notes/` | the research behind the design |
 
-Quick start: see `docs/process.md`, section 4, Local setup.
-[Find consumers and verify a dependency with the graph CLI](run/README.md).
+## Scan repositories
+
+From the repository root after [Linux setup](docs/process.md#4-local-setup),
+scan the pinned sample into a new directory and read the result.
+
+```sh
+lake build mitos-gate
+lake --dir run build mitos
+export PATH="$PWD/run/.lake/build/bin:$PATH"
+mitos scan --repos run/repos.tsv --out results
+mitos providers results/graph.json
+```
+
+The viewer also works offline with just the binary and a saved report.
+[Try two local repositories and verify a dependency against Git](run/README.md#local-example).
 
 ## Read the PR-state hook
 
