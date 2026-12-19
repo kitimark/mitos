@@ -74,3 +74,13 @@ srcDir = "gate/vendor/l4yaml"
 roots = ["L4YAML.Parser.Composition"]
 globs = ["L4YAML.+"]
 leanOptions = { autoImplicit = false }
+
+[[lean_lib]]
+name = "PR"
+srcDir = "tools"
+globs = ["PR.Commands", "PR.Client"]
+
+[[lean_exe]]
+name = "mitos-pr"
+srcDir = "tools"
+root = "PR.Main"
