@@ -18,7 +18,7 @@ and the tokens at `j - 1` and `j` (`open_succ`), so the pass is linear in the to
 
 namespace GoImport
 
-open Models.GoLex (Token tokens lex step step_spec)
+open Models.GoLex (Token tokens lex)
 
 abbrev Entry : Type := Models.GoImport.Entry
 
@@ -182,9 +182,9 @@ theorem mem_scan (ts : List Token) (j : Nat) (op : Bool) (hop : op = true ↔ Op
         Models.GoImport.ImportPath ts j ∧ ts[j]?.bind Models.GoImport.Token.path? = some e := by
       rw [path_iff ts j hj' op hop, hb]
       by_cases hc : (ts[j].isString && (direct ts.toArray j || aliased ts.toArray j || op)) = true
-      · rw [if_pos hc]
+      · rw [ite_eq_left hc]
         cases Models.GoImport.Token.path? ts[j] <;> simp [hc, eq_comm]
-      · rw [if_neg hc]
+      · rw [ite_eq_right hc]
         simp [hc]
     rw [hhere]
     constructor
@@ -263,47 +263,17 @@ theorem scan_sorted (a : Array Token)
   · simp
 termination_by a.size - j
 
-theorem utf8Len_pos {cs : List Char} (h : cs ≠ []) : 0 < Mitos.utf8Len cs := by
-  cases cs with
-  | nil => exact absurd rfl h
-  | cons c cs =>
-    rw [Mitos.utf8Len_cons]
-    have := c.utf8Size_pos
-    omega
+theorem utf8Len_pos {cs : List Char} (h : cs ≠ []) : 0 < Mitos.utf8Len cs :=
+  Models.GoLex.utf8Len_pos h
 
 theorem lex_go_sorted (n : Nat) (cs : List Char) (start : Nat) :
     (∀ t ∈ lex.go n cs start, start ≤ t.start) ∧
-      (lex.go n cs start).Pairwise (fun t u => t.start < u.start) := by
-  induction n generalizing cs start with
-  | zero => simp [lex.go]
-  | succ n ih =>
-    cases cs with
-    | nil => simp [lex.go]
-    | cons c cs =>
-      have hs := step_spec (c :: cs) (by simp)
-      rcases hstep : step (c :: cs) with ⟨k, text, rest⟩
-      rw [hstep] at hs
-      have hne : text ≠ [] := hs.2
-      have hpos := utf8Len_pos hne
-      obtain ⟨h1, h2⟩ := ih rest (start + Mitos.utf8Len text)
-      rw [lex.go, hstep]
-      cases k with
-      | none =>
-        exact ⟨fun t ht => by have := h1 t ht; omega, h2⟩
-      | some kind =>
-        refine ⟨fun t ht => ?_, List.Pairwise.cons (fun t ht => ?_) h2⟩
-        · rcases List.mem_cons.1 ht with rfl | ht
-          · exact Nat.le_refl _
-          · have := h1 t ht
-            omega
-        · have := h1 t ht
-          show start < t.start
-          omega
+      (lex.go n cs start).Pairwise (fun t u => t.start < u.start) :=
+  Models.GoLex.lex_go_sorted n cs start
 
 theorem tokens_sorted (cs : List Char) :
-    (tokens cs).Pairwise (fun t u => t.start < u.start) := by
-  unfold tokens lex
-  exact List.Pairwise.sublist List.filter_sublist (lex_go_sorted _ cs 0).2
+    (tokens cs).Pairwise (fun t u => t.start < u.start) :=
+  Models.GoLex.tokens_sorted cs
 
 theorem sound : Mitos.SoundWrt Models.GoImport.model extractor := by
   intro s f hf

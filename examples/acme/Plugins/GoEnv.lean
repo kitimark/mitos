@@ -69,7 +69,7 @@ theorem entries_eq (ts : List Token) :
     have ht : t ∈ ts := List.mem_of_getElem? (List.mk_mem_zipIdx_iff_getElem?.mp hm)
     have hr : ¬ Token.isReader t = true := fun hr => h (List.any_eq_true.mpr ⟨t, ht, hr⟩)
     unfold entry?
-    exact if_neg hr
+    exact ite_eq_right hr
 
 def extractor : Mitos.Extractor where
   run s := (entries (tokens s.toList)).map fact
@@ -106,32 +106,8 @@ theorem mem_run {s : String} {f : Mitos.Fact} :
 /-- Each lexer step consumes a nonempty piece of text. Every subsequent token
 starts at or beyond the end of that piece, even when comments are skipped. -/
 theorem lex_order (n : Nat) (cs : List Char) (start : Nat) :
-    (lex.go n cs start).Pairwise fun a b => a.start < b.start := by
-  induction n generalizing cs start with
-  | zero => simp [lex.go]
-  | succ n ih =>
-    cases cs with
-    | nil => simp [lex.go]
-    | cons c cs =>
-      have hs := (step_spec (c :: cs) (by simp)).2
-      rcases hstep : step (c :: cs) with ⟨k, text, rest⟩
-      rw [hstep] at hs
-      rw [lex.go, hstep]
-      cases k with
-      | none => exact ih rest _
-      | some kind =>
-        refine List.pairwise_cons.2 ⟨?_, ih rest _⟩
-        intro t ht
-        obtain ⟨pre, _, _, h⟩ := lex.go_anchor _ _ _ t ht
-        have hpos : 0 < Mitos.utf8Len text := by
-          cases text with
-          | nil => exact (hs rfl).elim
-          | cons d ds =>
-            rw [Mitos.utf8Len_cons]
-            exact Nat.add_pos_left d.utf8Size_pos _
-        change start < t.start
-        rw [h]
-        omega
+    (lex.go n cs start).Pairwise fun a b => a.start < b.start :=
+  (Models.GoLex.lex_go_sorted n cs start).2
 
 /-- A key starts one byte after its opening quote or backquote. -/
 theorem path_start {t : Token} {e : Entry} (h : Token.path? t = some e) :
@@ -152,7 +128,7 @@ theorem path_start {t : Token} {e : Entry} (h : Token.path? t = some e) :
 theorem entries_order (cs : List Char) :
     (entries (tokens cs)).Pairwise fun a b => a.1 < b.1 := by
   have hts : (tokens cs).Pairwise fun a b => a.start < b.start :=
-    (lex_order (cs.length + 1) cs 0).filter _
+    Models.GoLex.tokens_sorted cs
   rw [entries_eq, List.pairwise_filterMap, List.pairwise_iff_getElem]
   intro i j hi hj hij a ha b hb
   simp only [List.getElem_zipIdx, Nat.zero_add] at ha hb

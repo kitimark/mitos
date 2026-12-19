@@ -3,7 +3,7 @@
   "model": "Models.GhaUses.model",
   "toolchain": "leanprover/lean4:v4.36.0",
   "plugin_sha256": "b8b706d88d65ef5b1d3112a98813140257198cfcae663b5f92f5208b83016254",
-  "models_lock_sha256": "e4d588c6e22b30b8e3bd074d0f66e2cf45093d1ec6bd5d21f3c9ccef9de709f2",
+  "models_lock_sha256": "21fc38b6487e7f6121898677a90a3f0c0f6a0794a40d5ad0f5b5e2ee8c271494",
   "core_sha256": "8086d46b5c49285c9e707d004ac2d6dcb087f4eab5b4d6564a10ec3d73d1256b",
   "core_manifest_sha256": "7b55c37c293a69816025829aa869ae0db01706ccd9d2c81453026d8d438bd9f6",
   "challenge_sha256": "30e930421d0f0f2a22d32fb3e1345b98ea68bd39444b6932c17665fba0155152",
