@@ -7,6 +7,7 @@ public import MitosGate.Workflow.Select
 public import MitosGate.Workflow.Pins
 public import MitosGate.Workflow.NoCache
 public import MitosGate.Workflow.CiSelect
+public import MitosGate.Workflow.Evidence
 public import MitosGate.Workflow.CacheKey
 public import MitosGate.Workflow.CiShape
 public import Lean.Data.Json
@@ -78,6 +79,7 @@ private def request (args : List String) (usage : String) :
 
 def cli (args : List String) (usage : String) : IO UInt32 := do
   setExitOnPanic true
+  if let "evidence" :: rest := args then return ← Workflow.Evidence.cli rest usage
   if let ["pins", root] := args then return ← Workflow.Pins.run root
   if let ["no-cache", root] := args then return ← Workflow.NoCache.run root
   if let ["cache-key", root] := args then return ← Workflow.CacheKey.run root

@@ -38,15 +38,18 @@ def prove_steps(source):
     return re.findall(r'(?m)^  step "[^"]*" (\S+)$', found.group(1))
 
 
+# Only the evidence producers are simulated. Always dispatch both phases to the compiled gate.
+PLAN_GATE = f'if [ "$1" = workflow ]; then exec "{GATE_BIN}" "$@"; fi\n'
+
 STUB_GATE = (
-    '#!/bin/sh\nprintf "%s\\n" "$*" >> "$CALLS"\n'
+    '#!/bin/sh\n' + PLAN_GATE + 'printf "%s\\n" "$*" >> "$CALLS"\n'
     'if [ "$1" = cheats ]; then printf "%s\\n" "$*" > "$NATIVE_MARKER"; mkdir -p merged; : > merged/x.log; fi\n'
 )
 
 
 def real_suites_gate():
     return (
-        '#!/bin/sh\n'
+        '#!/bin/sh\n' + PLAN_GATE +
         f'if [ "$1" = suites ] && [ "$3" != --prefix ]; then exec "{GATE_BIN}" "$@"; fi\n'
         'if [ "$1" = cheats ]; then printf "%s\\n" "$*" > "$NATIVE_MARKER"; mkdir -p merged; : > merged/x.log; fi\n'
     )
@@ -336,6 +339,33 @@ class GateTests(unittest.TestCase):
         self.bad(self.run_prove(f, ok))
         self.assertFalse(marker.exists())
         self.assertFalse((f.root / "merged").exists())
+
+    def test_compiled_evidence_plan_in_prove(self):
+        f = self.fixture()
+        self.prove_root(f, STUB_GATE)
+        ok = {"RULES": "success", "BUILD": "success", "LANES": "success"}
+        calls = f.base / "calls"
+        gates = ["gate-tests-0", "gate-tests-1", "gate-tests-2"]
+        cheats = ["cheat-shard-0", "cheat-shard-1", "cheat-shard-2"]
+        for lanes in (gates[:1], gates * 2, gates + ["gate-tests-10"], cheats[:-1],
+                      ["run-tests-0"], ["lean-tests-0", "run-tests-0"], ["core-0"], ["other"]):
+            with self.subTest(lanes=lanes):
+                self.bad(self.run_prove(f, {**ok, "SELECTED": json.dumps(lanes)}))
+                self.assertFalse(calls.exists())
+        self.good(self.run_prove(f, {**ok, "SELECTED": "[ ]", "LANES": "skipped"}))
+        self.assertFalse(calls.exists())
+        self.good(self.run_prove(f, {**ok, "SELECTED": json.dumps(cheats + gates)}))
+        self.assertEqual(calls.read_text().splitlines(), [
+            "suites verify --job lane=success --shards 3 gate-test-logs/gate-tests-0 "
+            "gate-test-logs/gate-tests-1 gate-test-logs/gate-tests-2",
+            "cheats aggregate --checks success --shards success --merged merged "
+            "shards/cheat-shard-0 shards/cheat-shard-1 shards/cheat-shard-2",
+        ])
+        # Preserve the selection but simulate losing a successful receipt in transit.
+        script = f.root / ".github/scripts/ci-lane.sh"
+        script.write_text(script.read_text().replace("verified+=(gate-tests)", ":"))
+        self.bad(self.run_prove(f, {**ok, "SELECTED": json.dumps(gates)}),
+                 "successful verifications do not match")
 
     def test_prove_fails_unless_every_job_succeeded(self):
         f = self.fixture()
