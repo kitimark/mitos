@@ -87,12 +87,16 @@ class SelectionMutations(unittest.TestCase):
             "any selection accepted": ('if length == 1 and (.[0] | type == "array" and all(.[]; type == "string"))', 'if true'),
             "an unset selection is empty": ('<<< "${SELECTED?}"', '<<< "${SELECTED:-[]}"'),
             "an empty selection compared as text": ("if jq -e 'length == 0' <<< \"$sel\" > /dev/null; then", "if [ \"${SELECTED}\" = '[]' ]; then"),
-            "an unknown family passes": ('      *) echo "::error::prove verifies no evidence of the lane family $fam"; return 1 ;;', "      *) ;;"),
+            "the plan ignores the selection": ('workflow evidence plan "${jobs[@]}"', 'workflow evidence plan success success skipped "[]"'),
+            "missing confirmation": ('  gate-bin/mitos-gate workflow evidence confirm', '  true'),
+            "missing runner verification": ('  if grep -qxF run-tests', '  if false && grep -qxF run-tests'),
+            "omitted successful family": ('    verified+=(run-tests)', '    :'),
+            "a failed plan is ignored": ('workflow evidence plan "${jobs[@]}")', 'workflow evidence plan "${jobs[@]}") || true'),
             "merged logs unchecked": ('    [ -n "$(ls -A merged 2>/dev/null)" ] ||', "    true ||"),
             "prove selects every lane itself": ("prove() {\n", "prove() {\n  SELECTED=$(lanes | jq -Rnc '[inputs]')\n"),
             "binary not marked executable": ("  chmod +x gate-bin/mitos-gate\n", ""),
             "fewer gate-tests shards": ("gate_test_shards=3", "gate_test_shards=2"),
-            "shard numbers of two digits": ("s/-[0-9]+$//", "s/-[0-9]$//"),
+            "stale results": ('workflow evidence confirm "${jobs[@]}"', 'workflow evidence confirm success success success "[]"'),
         }.items():
             edit(name, lane_rel, old, new)
         for name, (old, new) in {

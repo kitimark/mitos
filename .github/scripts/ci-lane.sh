@@ -7,7 +7,7 @@
 #   ci-lane.sh <lane>    One lane of the `lane` matrix, on the tree that the build job packed.
 #   ci-lane.sh prove     The prove job: every job succeeded, and the evidence of every lane family that build
 #                        selected verifies, with the gate binary from the build job's tree.
-#   ci-lane.sh --lanes   The lane names, one per line: the only list of them. ci.yml's matrix is select's output.
+#   ci-lane.sh --lanes   The lane names, one per line: the matrix inventory. ci.yml's matrix is select's output.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -91,6 +91,7 @@ selected_lanes() {
         . == [] or . == ["lean-tests-0", "lean-tests-1", "lean-tests-2", "lean-tests-3", "run-tests-0"]))'
 }
 
+# Independent preflight. A failed or missing job must stop prove before it unpacks a binary.
 jobs_succeeded() {
   local sel
   [ "$RULES" = success ] || { echo "::error::rules ended $RULES"; return 1; }
@@ -116,30 +117,32 @@ shard_dirs() {
   done
 }
 
+# Only successful verifier calls produce receipts. The gate checks their exact order and set.
 verify_selected() {
-  local sel fams fam dirs
-  sel=$(selected_lanes <<< "${SELECTED?}") || { echo "::error::the selection is not one JSON list of lane names"; return 1; }
-  fams=$(jq -r '.[]' <<< "$sel" | sed -E 's/-[0-9]+$//' | sort -u)
-  for fam in $fams; do
-    case $fam in
-      core|eval|accept|gate-tests|lean-tests|run-tests|cheat-shard) ;;
-      *) echo "::error::prove verifies no evidence of the lane family $fam"; return 1 ;;
-    esac
-  done
+  local fams dirs
+  local -a jobs=("$RULES" "$BUILD" "$LANES" "$SELECTED") verified=()
+  fams=$(gate-bin/mitos-gate workflow evidence plan "${jobs[@]}")
   if grep -qxF gate-tests <<< "$fams"; then
     mapfile -t dirs < <(shard_dirs gate-test-logs gate-tests "$gate_test_shards")
     gate-bin/mitos-gate suites verify --job "lane=$LANES" --shards "$gate_test_shards" "${dirs[@]}"
+    verified+=(gate-tests)
   fi
   if grep -qxF lean-tests <<< "$fams"; then
     mapfile -t dirs < <(shard_dirs lean-test-logs lean-tests "$lean_test_shards")
     gate-bin/mitos-gate suites verify --prefix lean-tests --job "lane=$LANES" --shards "$lean_test_shards" "${dirs[@]}"
+    verified+=(lean-tests)
+  fi
+  if grep -qxF run-tests <<< "$fams"; then
     gate-bin/mitos-gate suites verify --prefix run-tests --job "lane=$LANES" --shards 1 run-test-logs/run-tests-0
+    verified+=(run-tests)
   fi
   if grep -qxF cheat-shard <<< "$fams"; then
     mapfile -t dirs < <(shard_dirs shards cheat-shard "$cheat_shards")
     gate-bin/mitos-gate cheats aggregate --checks "$BUILD" --shards "$LANES" --merged merged "${dirs[@]}"
     [ -n "$(ls -A merged 2>/dev/null)" ] || { echo "::error::the cheat aggregate wrote no merged logs"; return 1; }
+    verified+=(cheat-shard)
   fi
+  gate-bin/mitos-gate workflow evidence confirm "${jobs[@]}" "${verified[@]}"
 }
 
 diff_runner() {

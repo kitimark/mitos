@@ -7,6 +7,8 @@ public import MitosGate
 open MitosGate
 
 def usage : String := s!"usage:
+  mitos-gate workflow evidence plan|confirm <rules> <build> <matrix> <selection-json> [verified-family ...]
+                                                 check job results, complete lane groups and verified evidence
   mitos-gate workflow pins <repo-root>          check the decoded landing workflow authority pins
   mitos-gate workflow no-cache <repo-root>      check that every Lake step sets LAKE_NO_CACHE
   mitos-gate workflow cache-key <repo-root>     check that only main-cache.yml saves the Lean tree

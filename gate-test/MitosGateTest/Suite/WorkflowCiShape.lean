@@ -116,6 +116,7 @@ def cheatBlock : String :=
   "    mapfile -t dirs < <(shard_dirs shards cheat-shard \"$cheat_shards\")\n" ++
   "    gate-bin/mitos-gate cheats aggregate --checks \"$BUILD\" --shards \"$LANES\" --merged merged \"${dirs[@]}\"\n" ++
   "    [ -n \"$(ls -A merged 2>/dev/null)\" ] || { echo \"::error::the cheat aggregate wrote no merged logs\"; return 1; }\n" ++
+  "    verified+=(cheat-shard)\n" ++
   "  fi\n"
 
 /-- The cheat block of `verify_selected` moved before the gate-tests block, as the test's
@@ -224,6 +225,12 @@ def uploadLane : String := "      - name: Hand the lane's evidence to prove\n"
 the script's text. -/
 def rules : List (String × List Step × Want) :=
   [ -- the partition script and the reader
+    ("plan skipped", [ed ls "workflow evidence plan " "workflow evidence skip "],
+      .problem "prove must plan and confirm the successful checks against the same job results and selection"),
+    ("evidence receipt check skipped", [ed ls "workflow evidence confirm " "workflow evidence skip "],
+      .problem "prove must plan and confirm the successful checks against the same job results and selection"),
+    ("unrelated selection", [ed ls " \"$SELECTED\") verified=()" " \"[]\") verified=()"],
+      .problem "prove must plan and confirm the successful checks against the same job results and selection"),
     ("the partition script is in the tree", [add "scripts/cheat-partition.sh" "#!/bin/sh\n"],
       .problem "cheat-partition.sh is still in the tree"),
     ("a ci.yml the reader refuses", [ed wf "  rules:\n" "  rules: &rules\n"],

@@ -214,12 +214,41 @@ expect "the #783 suite passes without projection (push)" "$(suite_result push)" 
 expect "the #783 suite fails once projection deletes the hook's test (pull request)" "$(suite_result pull_request)" fails
 printf 'ok   ci-lane.sh project deletes only on a pull request and fails closed\n'
 
+# Build-free transport test. These are canned responses for the fixtures below.
+# gate-tests.test.py runs the same adapter with the compiled planner and checker.
+export ALL_FIXTURE="$all"
 stub_gate() {
-  printf '%s\n' '#!/bin/sh' 'echo "$*" >> calls' \
-    '[ "$1" != "${STUB_FAIL:-}" ] || exit 1' \
-    '[ "${4:-}" != "${FAIL_PREFIX:-none}" ] || exit 1' \
-    'case "$1 $2" in "cheats aggregate") [ -n "${NO_MERGED:-}" ] || { mkdir -p merged; : > merged/x.log; } ;; esac' \
-    > "$1"
+  cat > "$1" <<'STUB'
+#!/bin/sh
+set -eu
+if [ "$1" = workflow ]; then
+  [ "$2" = evidence ] && [ "$4" = "$RULES" ] && [ "$5" = "$BUILD" ] &&
+    [ "$6" = "$LANES" ] && [ "$7" = "$SELECTED" ] || exit 1
+  [ "$3" != "${STUB_FAIL:-}" ] || exit 1
+  case "$SELECTED" in
+    "$ALL_FIXTURE") want='gate-tests lean-tests run-tests cheat-shard' ;;
+    '["lean-tests-0","lean-tests-1","lean-tests-2","lean-tests-3","run-tests-0"]') want='lean-tests run-tests' ;;
+    '["gate-tests-0","gate-tests-1","gate-tests-2"]') want=gate-tests ;;
+    '["cheat-shard-0","cheat-shard-1","cheat-shard-2"]') want=cheat-shard ;;
+    '["core"]'|'["eval"]'|'[]'|'[ ]') want='' ;;
+    *) exit 1 ;;
+  esac
+  mode=$3
+  shift 7
+  case "$mode" in
+    plan)
+      [ "$#" = 0 ] || exit 1
+      [ -n "${EMPTY_PLAN:-}" ] || printf '%s\n' $want ;;
+    confirm) [ "$*" = "$want" ] || exit 1 ;;
+    *) exit 1 ;;
+  esac
+  exit 0
+fi
+echo "$*" >> calls
+[ "$1" != "${STUB_FAIL:-}" ] || exit 1
+[ "${4:-}" != "${FAIL_PREFIX:-none}" ] || exit 1
+case "$1 $2" in "cheats aggregate") [ -n "${NO_MERGED:-}" ] || { mkdir -p merged; : > merged/x.log; } ;; esac
+STUB
   chmod +x "$1"
 }
 
@@ -258,10 +287,13 @@ for bad in '["core","core"]' '["lean-tests-0"]' '["run-tests-0"]' '["lean-tests-
   expect "prove rejects a partial or repeated test pair" "$(prove_with success "$bad")" fail
 done
 expect "the eval lane alone has no evidence to verify" "$(prove_with success '["eval"]')" "pass 0"
-expect "one gate-tests lane is enough to verify the family over every shard" "$(prove_with success '["gate-tests-1"]')" "pass 1"
+expect "a complete gate-tests selection verifies every shard" "$(prove_with success '["gate-tests-0","gate-tests-1","gate-tests-2"]')" "pass 1"
 expect "and it is called over every shard" "$(cat calls)" \
 "suites verify --job lane=success --shards 3 gate-test-logs/gate-tests-0 gate-test-logs/gate-tests-1 gate-test-logs/gate-tests-2"
-expect "a shard number of two digits belongs to its family" "$(prove_with success '["gate-tests-10"]')" "pass 1"
+for bad in '["gate-tests-1"]' '["gate-tests-10"]' '["gate-tests"]' '["cheat-shard-0"]' '["core-0"]'; do
+  expect "a partial group or unknown shard fails" "$(prove_with success "$bad")" fail
+done
+expect "even an empty plan cannot skip confirmation" "$(EMPTY_PLAN=1 prove_with success "$all")" fail
 expect "a family prove does not know fails" "$(prove_with success '["new-lane-0"]')" "fail"
 for bad in '' '{}' '[ ]' '[["core"]]' '[] []' 'null' '"core"' 'nope' '<unset>'; do
   expect "lane job ran, selection '$bad'" "$(prove_with success "$bad")" "fail"
@@ -277,21 +309,22 @@ for status in failure cancelled skipped timed_out '' unknown Success; do
 done
 expect "a lane ended 'skipped' while every lane is selected" "$(prove_with skipped "$all")" "fail"
 expect "every verify call gets the lane result and the aggregate both results, not a constant" \
-  "$(: > calls; rm -rf merged; LANES=cancelled BUILD=timed_out SELECTED=$all bash -c 'set -euo pipefail; source ./funcs.sh; ( verify_selected )' > /dev/null 2>&1; cat calls)" \
+  "$(: > calls; rm -rf merged; RULES=success LANES=cancelled BUILD=timed_out SELECTED=$all bash -c 'set -euo pipefail; source ./funcs.sh; ( verify_selected )' > /dev/null 2>&1; cat calls)" \
 "suites verify --job lane=cancelled --shards 3 gate-test-logs/gate-tests-0 gate-test-logs/gate-tests-1 gate-test-logs/gate-tests-2
 suites verify --prefix lean-tests --job lane=cancelled --shards 4 lean-test-logs/lean-tests-0 lean-test-logs/lean-tests-1 lean-test-logs/lean-tests-2 lean-test-logs/lean-tests-3
 suites verify --prefix run-tests --job lane=cancelled --shards 1 run-test-logs/run-tests-0
 cheats aggregate --checks timed_out --shards cancelled --merged merged shards/cheat-shard-0 shards/cheat-shard-1 shards/cheat-shard-2"
 expect "verify_selected needs the lane result" \
-  "$(env -u LANES SELECTED='["core"]' BUILD=success bash -c 'set -euo pipefail; source ./funcs.sh; ( verify_selected )' > /dev/null 2>&1 && echo pass || echo fail)" "pass"
+  "$(env -u LANES RULES=success SELECTED='["core"]' BUILD=success bash -c 'set -euo pipefail; source ./funcs.sh; ( verify_selected )' > /dev/null 2>&1 && echo pass || echo fail)" "fail"
 expect "verify_selected needs the lane result when a family has evidence" \
-  "$(env -u LANES SELECTED='["gate-tests-0"]' BUILD=success bash -c 'set -euo pipefail; source ./funcs.sh; ( verify_selected )' > /dev/null 2>&1 && echo pass || echo fail)" "fail"
-for verb in suites cheats; do
+  "$(env -u LANES RULES=success SELECTED='["gate-tests-0"]' BUILD=success bash -c 'set -euo pipefail; source ./funcs.sh; ( verify_selected )' > /dev/null 2>&1 && echo pass || echo fail)" "fail"
+expect "failed planning stops even an empty selection" "$(STUB_FAIL=plan prove_with skipped '[]')" fail
+for verb in plan confirm suites cheats; do
   expect "a failing $verb call fails the helper" \
     "$(STUB_FAIL=$verb prove_with success "$all")" "fail"
 done
-expect "cheat shards selected and the aggregate wrote no merged logs" "$(prove_with success '["cheat-shard-0"]' 1)" "fail"
-expect "cheat shards selected and the aggregate wrote its merged logs" "$(prove_with success '["cheat-shard-0"]')" "pass 1"
+expect "cheat shards selected and the aggregate wrote no merged logs" "$(prove_with success '["cheat-shard-0","cheat-shard-1","cheat-shard-2"]' 1)" "fail"
+expect "cheat shards selected and the aggregate wrote its merged logs" "$(prove_with success '["cheat-shard-0","cheat-shard-1","cheat-shard-2"]')" "pass 1"
 printf 'ok   prove verifies each selected family and fails closed on a bad selection or a bad job result\n'
 
 scratch() {
@@ -325,7 +358,8 @@ expect "a selection that is not set fails prove" "$(NO_SELECTED=1 prove_run)" fa
 expect "and nothing ran" "$(wc -l 2>/dev/null < calls || echo 0)" 0
 expect "a selection of the eval lane alone passes prove, with no evidence" "$(prove_run SELECTED='["eval"]')" pass
 expect "and nothing ran" "$(wc -l 2>/dev/null < calls || echo 0)" 0
-expect "a selection of one gate-tests lane verifies that family over every shard" "$(prove_run SELECTED='["gate-tests-1"]')" pass
+expect "a partial gate-tests selection fails" "$(prove_run SELECTED='["gate-tests-1"]')" fail
+expect "a complete selection verifies every gate-tests shard" "$(prove_run SELECTED='["gate-tests-0","gate-tests-1","gate-tests-2"]')" pass
 expect "and one suites verify ran" "$(wc -l < calls)" 1
 expect "no lane selected and the lane job skipped passes prove" "$(prove_run SELECTED='[]' LANES=skipped)" pass
 expect "and nothing ran" "$(wc -l 2>/dev/null < calls || echo 0)" 0

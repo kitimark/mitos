@@ -178,6 +178,12 @@ theorems and fixtures, and `.github/scripts/ci-lane.sh` runs it.
 - **The base selects.** The base commit's table selects, before any code of the pull request
   runs, so a pull request cannot pick its own lanes. Selection fails closed: when the selector
   fails or its result is not a list of known lanes, every lane runs.
+- **Prove checks the selected lanes.** Before unpacking the gate, the shell checks the job
+  results independently. The built gate's `workflow evidence plan` then requires unique names
+  from the selector inventory, complete shard groups, and the Lean and runner tests together.
+  Only an explicit empty list permits a skipped matrix. The adapter records each family after
+  its verifier succeeds. `workflow evidence confirm` checks that list against the same job
+  results and selection. A bad selection at this stage fails the run.
 - **Shared paths.** The Lean modules of `gate/` are shared: every lane runs one linked binary, and
   no projection can tell which of its modules a lane uses. A pull request that changes only paths
   no lane reads (docs, plans, tasks, agent rules) selects no lane; `gate` still runs.

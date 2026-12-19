@@ -6,7 +6,7 @@ here=$(cd "$(dirname "$0")/../.." && pwd)
 fail() { printf 'FAIL %s\n' "$*" >&2; exit 1; }
 
 listed='rules build core eval_lane gate_tests lean_tests run_tests cheat_shard accept prove'
-helpers='classify select_lanes project selected_lanes jobs_succeeded unpack_gate shard_dirs verify_selected diff_runner oracle_test mutants_prepare mutants_test scorecard cheat_run'
+helpers='classify select_lanes project selected_lanes diff_runner oracle_test mutants_prepare mutants_test scorecard cheat_run'
 
 inventory=$(cat <<'LIST'
 rules|python3 .agents/scripts/agents-skills.py check
@@ -81,6 +81,54 @@ pack_tree() {
 }
 handover_is_complete() { lake build --no-build "${targets[@]}"; }
 selector=gate/MitosGate/Workflow/CiSelect.lean
+jobs_succeeded() {
+  local sel
+  [ "$RULES" = success ] || { echo "::error::rules ended $RULES"; return 1; }
+  [ "$BUILD" = success ] || { echo "::error::build ended $BUILD"; return 1; }
+  sel=$(selected_lanes <<< "${SELECTED?}") || { echo "::error::the selection is not one JSON list of lane names"; return 1; }
+  if jq -e 'length == 0' <<< "$sel" > /dev/null; then
+    [ "$LANES" = skipped ] || { echo "::error::no lane is selected, and the lane job ended $LANES"; return 1; }
+  else
+    [ "$LANES" = success ] || { echo "::error::a lane ended $LANES"; return 1; }
+  fi
+}
+unpack_gate() {
+  mkdir -p gate-bin
+  tar -I zstd -xf "$RUNNER_TEMP/lake-tree.tar.zst" -C gate-bin --strip-components=3 .lake/build/bin/mitos-gate
+  chmod +x gate-bin/mitos-gate
+}
+shard_dirs() {
+  local i
+  for ((i = 0; i < $3; i++)); do
+    printf '%s\n' "$1/$2-$i"
+  done
+}
+verify_selected() {
+  local fams dirs
+  local -a jobs=("$RULES" "$BUILD" "$LANES" "$SELECTED") verified=()
+  fams=$(gate-bin/mitos-gate workflow evidence plan "${jobs[@]}")
+  if grep -qxF gate-tests <<< "$fams"; then
+    mapfile -t dirs < <(shard_dirs gate-test-logs gate-tests "$gate_test_shards")
+    gate-bin/mitos-gate suites verify --job "lane=$LANES" --shards "$gate_test_shards" "${dirs[@]}"
+    verified+=(gate-tests)
+  fi
+  if grep -qxF lean-tests <<< "$fams"; then
+    mapfile -t dirs < <(shard_dirs lean-test-logs lean-tests "$lean_test_shards")
+    gate-bin/mitos-gate suites verify --prefix lean-tests --job "lane=$LANES" --shards "$lean_test_shards" "${dirs[@]}"
+    verified+=(lean-tests)
+  fi
+  if grep -qxF run-tests <<< "$fams"; then
+    gate-bin/mitos-gate suites verify --prefix run-tests --job "lane=$LANES" --shards 1 run-test-logs/run-tests-0
+    verified+=(run-tests)
+  fi
+  if grep -qxF cheat-shard <<< "$fams"; then
+    mapfile -t dirs < <(shard_dirs shards cheat-shard "$cheat_shards")
+    gate-bin/mitos-gate cheats aggregate --checks "$BUILD" --shards "$LANES" --merged merged "${dirs[@]}"
+    [ -n "$(ls -A merged 2>/dev/null)" ] || { echo "::error::the cheat aggregate wrote no merged logs"; return 1; }
+    verified+=(cheat-shard)
+  fi
+  gate-bin/mitos-gate workflow evidence confirm "${jobs[@]}" "${verified[@]}"
+}
 usage() { echo "usage: ci-lane.sh rules | select | build | prove | --lanes | <lane>" >&2; exit 2; }
 lane=${1:-}
 [ $# -eq 1 ] || usage
@@ -314,6 +362,11 @@ mutate cheat-shards-not-read "$sh" 'shard_dirs shards cheat-shard "$cheat_shards
 mutate gate-tests-fewer-shards "$sh" '--job "lane=$LANES" --shards "$gate_test_shards" "${dirs[@]}"' '--job "lane=$LANES" --shards 2 "${dirs[@]}"'
 mutate lean-tests-fewer-shards "$sh" '--prefix lean-tests --job "lane=$LANES" --shards "$lean_test_shards"' '--prefix lean-tests --job "lane=$LANES" --shards 2'
 mutate gate-tests-constant-status "$sh" '--job "lane=$LANES" --shards "$gate_test_shards"' '--job "lane=success" --shards "$gate_test_shards"'
+mutate prove-plan-early-success "$sh" $'verify_selected() {\n' $'verify_selected() {\n  return 0\n'
+mutate prove-preflight-early-success "$sh" $'jobs_succeeded() {\n' $'jobs_succeeded() {\n  return 0\n'
+mutate prove-stale-input "$sh" 'workflow evidence plan "${jobs[@]}"' 'workflow evidence plan success success skipped "[]"'
+mutate prove-missing-confirmation "$sh" 'gate-bin/mitos-gate workflow evidence confirm' 'true'
+mutate prove-ignored-failure "$sh" '    verified+=(run-tests)' '    true'
 mutate prove-not-run "$wf" '        run: .github/scripts/ci-lane.sh prove' '        run: .github/scripts/ci-lane.sh rules'
 mutate prove-folder-moved "$wf" '          path: gate-test-logs' '          path: gate-test-logs-x'
 mutate prove-evidence-dropped "$sh" $'  step "The evidence of every lane family that build selected" verify_selected\n' ''

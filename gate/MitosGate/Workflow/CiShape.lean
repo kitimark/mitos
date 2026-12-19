@@ -424,6 +424,12 @@ def backRules (ciText : String) (ci : Doc) (lanes : String) : List (Bool × Stri
       "prove does not verify the run/ record with mitos-gate suites verify --prefix run-tests"),
     (stepWith ci "prove" "pattern" "run-tests-*", "prove does not download the run/ record"),
     (stepWith ci "prove" "path" "run-test-logs", "prove does not keep the run/ record apart"),
+    (hasLine "  local -a jobs=(\"$RULES\" \"$BUILD\" \"$LANES\" \"$SELECTED\") verified=()" verify &&
+      hasLine "  fams=$(gate-bin/mitos-gate workflow evidence plan \"${jobs[@]}\")" verify &&
+      hasLine "  gate-bin/mitos-gate workflow evidence confirm \"${jobs[@]}\" \"${verified[@]}\"" verify &&
+      before (holds (lit "workflow evidence plan ")) (holds (lit "verified+=(gate-tests)")) verify &&
+      before (holds (lit "verified+=(cheat-shard)")) (holds (lit "workflow evidence confirm ")) verify,
+      "prove must plan and confirm the successful checks against the same job results and selection"),
     (stepWith ci "prove" "name" "cheat-logs", "prove does not upload cheat-logs") ] ++
   proveFunctions.map (fun f =>
     (!(body ls f).any buildsLean, s!"{f} builds or packs Lean, and prove has no toolchain")) ++
