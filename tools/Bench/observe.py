@@ -124,7 +124,11 @@ def measure(command, limit):
 
 
 def sources(folder, rev, harness):
-    if git("rev-parse", "--verify", rev + "^{commit}").strip().decode() != rev:
+    try:
+        found = git("rev-parse", "--quiet", "--verify", rev + "^{commit}").strip().decode()
+    except subprocess.CalledProcessError:
+        raise ValueError(f"{rev} is not a local commit. Fetch it before comparing.") from None
+    if found != rev:
         raise ValueError("expected a commit object")
     src = folder / "src"
     # The operator supplies the measured gate and runner revisions, never the
@@ -348,4 +352,7 @@ def run(plan, toolchain, dest):
 
 
 if __name__ == "__main__":
-    run(json.loads(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3]))
+    try:
+        run(json.loads(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3]))
+    except (OSError, RuntimeError, ValueError, subprocess.CalledProcessError) as error:
+        sys.exit(f"mitos-bench: {error}")

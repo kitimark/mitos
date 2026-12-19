@@ -175,6 +175,7 @@ class SelectionMutations(unittest.TestCase):
                 write(root, reader, source)
         self.good(run(comments))
         create("a tool reading an omitted input", "tools/Bench/Reader.lean", "git show HEAD:docs/process.md\n")
+        append("another read in the benchmark observer", "tools/Bench/observe.py", "git show HEAD:docs/process.md\n")
         append("an omitted input via the usage helper", ".agents/scripts/pilot-usage.py", "git show HEAD:docs/process.md\n")
         create("another runner reader", "run/new-reader.lean", "git show HEAD:docs/process.md\n")
         append("another read in the packer", ".github/scripts/runner-inputs.sh", "git show HEAD:docs/process.md\n")
