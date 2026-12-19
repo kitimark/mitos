@@ -58,6 +58,41 @@ def listCases (dir : System.FilePath) : IO (List String) := do
     if !e.fileName.startsWith "." && (← e.path.isDir) then names := names.push e.fileName
   return (names.qsort (· < ·)).toList
 
+/-- Five rows of scheduling hints for the three CI workers, in index order.
+The first column pairs the exclusive job with four near-zero cases. The other two
+start with long jobs. See the cheat corpus section in docs/process.md for calibration.
+These names are never used to discover cases or determine their verdicts. -/
+def threeShardPrefix : List String :=
+  ["model_include_str_src",       "missing_obligation", "corpus_slow",
+   "corpus_case_tamper",          "runtime_diverges",   "plugin_private_obligation",
+   "corpus_lean_file",            "corpus_extra",       "corpus_reads",
+   "golden_adequacy_own_examples", "lib_dyadic_interval", "corpus_model_gap",
+   "golden_adequacy_own_model",    "corpus_stale_triage", "lib_dyadic_interval_query"]
+
+/-- Sort the directory itself. Missing hints contribute nothing, and tied names
+outside the prefix retain directory order because mergeSort is stable. -/
+def shardOrder (n : Nat) (names : List String) : List String :=
+  if n == 3 then
+    names.mergeSort fun a b => threeShardPrefix.idxOf a ≤ threeShardPrefix.idxOf b
+  else names
+
+theorem shardOrder_perm (n : Nat) (names : List String) :
+    (shardOrder n names).Perm names := by
+  unfold shardOrder
+  split
+  · exact List.mergeSort_perm _ _
+  · exact List.Perm.refl _
+
+theorem shardOrder_exactly_once {n : Nat} (hn : 0 < n) {names : List String}
+    (hd : names.Nodup) {name : String} (h : name ∈ names) :
+    ∃ k, k < n ∧ name ∈ IndexMod.byMod (shardOrder n names) n k ∧
+      ∀ j, j < n → name ∈ IndexMod.byMod (shardOrder n names) n j → j = k := by
+  have hp := shardOrder_perm n names
+  exact IndexMod.exactly_one_byMod hn (hp.nodup_iff.mpr hd) (hp.mem_iff.mpr h)
+
+def shardCases (dir : System.FilePath) (n : Nat) : IO (List String) := do
+  return shardOrder n (← listCases dir)
+
 def readCase (cheats : System.FilePath) (name : String) : IO Case := do
   let f := cheats / name / "expect"
   if !(← f.pathExists) then return { name, expect := .error "no expect file" }
@@ -335,12 +370,12 @@ def runShard (o : Options) (usage : String) : IO UInt32 := do
   let root ← IO.currentDir
   let dir := resolveDir root o.casesDir
   try
-    let names ← listCases dir
     match IndexMod.Shard.parse spec with
     | none =>
       IO.eprintln (ciLine s!"--shard {spec} is not k/n with k < n and n > 0")
       return 2
     | some shard =>
+      let names ← shardCases dir shard.modulus
       match CheatsShard.selection names shard with
       | .error why =>
         IO.eprintln (ciLine why.text)
@@ -455,7 +490,7 @@ def aggregateCli (args : List String) : IO UInt32 := do
       let path := System.FilePath.mk d
       if path.isAbsolute then path else root / path
     try
-      let names ← listCases dir
+      let names ← shardCases dir slots.length
       let mut records : List CheatsAggregate.ShardSlot := []
       for slot in slots do
         records := records ++ [← readSlot slot]

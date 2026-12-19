@@ -699,11 +699,12 @@ check_workflow() {
   local lanes=$root/.github/scripts/ci-lane.sh
   local canary phase1 setup lockstep
   canary=$(awk 'BEGIN { p = 0 } /^  canary:/ { p = 1 } p' "$nightly")
-  printf '%s\n' "$canary" | grep -q 'for f in lean-toolchain examples/acme/lean-toolchain eval/mutants/lean-toolchain' \
+  # grep -q and awk can exit on the first match. A piped writer can then fail under pipefail.
+  grep -q 'for f in lean-toolchain examples/acme/lean-toolchain eval/mutants/lean-toolchain' <<<"$canary" \
     && { printf 'canary still rewrites three toolchain files\n' >&2; return 1; }
-  phase1=$(printf '%s\n' "$canary" | awk '/bump-lean\.sh "\$VERSION"/ { print NR; exit }')
-  setup=$(printf '%s\n' "$canary" | awk '/\.\/\.github\/actions\/setup/ { print NR; exit }')
-  lockstep=$(printf '%s\n' "$canary" | awk '/bump-lean\.sh --lock/ { print NR; exit }')
+  phase1=$(awk '/bump-lean\.sh "\$VERSION"/ { print NR; exit }' <<<"$canary")
+  setup=$(awk '/\.\/\.github\/actions\/setup/ { print NR; exit }' <<<"$canary")
+  lockstep=$(awk '/bump-lean\.sh --lock/ { print NR; exit }' <<<"$canary")
   if [ -z "$phase1" ] || [ -z "$setup" ] || [ -z "$lockstep" ]; then
     printf 'canary is missing a bump phase\n' >&2
     return 1
@@ -712,11 +713,11 @@ check_workflow() {
     printf 'canary phases are out of order\n' >&2
     return 1
   fi
-  printf '%s\n' "$canary" | grep -q 'waiting for Mathlib' \
+  grep -q 'waiting for Mathlib' <<<"$canary" \
     || { printf 'canary has no waiting summary\n' >&2; return 1; }
-  printf '%s\n' "$canary" | grep -q 'Early warning, not a failure of main' \
+  grep -q 'Early warning, not a failure of main' <<<"$canary" \
     || { printf 'canary dropped the FAILED summary\n' >&2; return 1; }
-  printf '%s\n' "$canary" | grep -Fxq '          lake build' \
+  grep -Fxq '          lake build' <<<"$canary" \
     || { printf 'canary dropped lake build\n' >&2; return 1; }
   [[ $canary == *$'\n          lake build LintLibraries\n          lake exe mitos-gate cheats --jobs 4\n'* ]] \
     || { printf 'canary must build the lint libraries before judging cheats\n' >&2; return 1; }
