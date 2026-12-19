@@ -1,0 +1,8 @@
+{
+  "accept": ["GoMod", "X", "a9_B"],
+  "reject": ["", "9bad", "_x", "a.b", "a\u0000b", "é", "xβ"],
+  "asked": ["é a/go.mod", "notes", "go.mod", "é a/go.mod"],
+  "wire": "é a/go.mod\u0000notes\u0000go.mod\u0000é a/go.mod\u0000",
+  "selected": "é a/go.mod\tGoMod\ngo.mod\tGoMod\né a/go.mod\tGoMod\n",
+  "badMark": {"kind":"requires","identKind":"go-module","scope":"runtime","start":-1,"len":15}
+}

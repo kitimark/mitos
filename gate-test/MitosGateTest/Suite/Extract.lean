@@ -528,6 +528,31 @@ def cacheEntries (cache : FilePath) : IO (Array FilePath) := do
   return (← cache.readDir).filterMap fun e =>
     if e.fileName.startsWith "." then none else some e.path
 
+/-- Extract owns the gate side of the reviewed examples. Graph feeds the same files
+to the runner. No gate encoder or runner parser computes the expected replies. -/
+def contracts (ctx : Context) (ws cache list : FilePath) : CheckM Unit := do
+  let dir := ctx.root / "tests" / "contracts"
+  let f ← IO.ofExcept (Json.parse (← IO.FS.readFile (dir / "extract.json")))
+  let good ← IO.ofExcept (f.getObjValAs? (List String) "accept")
+  let bad ← IO.ofExcept (f.getObjValAs? (List String) "reject")
+  expectEq "discovery keeps exactly the accepted names" (pluginNames (bad ++ good)) good
+  let mark ← IO.ofExcept (f.getObjVal? "badMark")
+  expect "the gate refuses a negative mark offset" (!(Mark.parse mark).isOk) mark.compress
+  let wire ← IO.ofExcept (f.getObjValAs? String "wire")
+  let asked ← IO.ofExcept (f.getObjValAs? (List String) "asked")
+  let selected ← IO.ofExcept (f.getObjValAs? String "selected")
+  IO.FS.writeFile list wire
+  let decoded ← pathsOf { pathsFrom := some list.toString }
+  expectEq "the gate decodes the reviewed list in order" decoded.toOption (some asked)
+  let flags := #["--workspace", ws.toString, "--plugin", "GoMod", "--cache", cache.toString]
+  let sel ← runExtract ctx (#["select"] ++ flags ++ #["--paths-from", list.toString])
+  expectEq "the shared list is selectable" sel.exitCode 0
+  expectEq "select prints the reviewed lines" sel.stdout selected
+  let r ← runExtract ctx (#["run"] ++ flags ++
+    #["--", "tests/contracts/web/go.mod", "tests/contracts/sdk/go.mod"])
+  expectEq "both shared modules run" r.exitCode 0
+  expectEq "run prints the reviewed marks in file order" r.stdout (← IO.FS.readFile (dir / "run.jsonl"))
+
 /-- `--cache`: the first call builds the worker and keeps it; the next `run` and a `select` run the
 kept one with no build and print what a call with no cache prints; an entry whose inputs differ
 from the call's is not used and is left as it is; and an edited plugin is refused by the record
@@ -570,6 +595,7 @@ def caching (ctx : Context) : CheckM Unit := do
     let r ← byFile "run"
     expectEq "run accepts two identical paths" r.exitCode 0
     expectEq "run returns a result for each occurrence" r.stdout (plain.stdout ++ plain.stdout)
+    contracts ctx ws cache list
     expectEq "no call added an entry" (← cacheEntries cache).size 1
     let some entry := entries[0]? | expect "the cache has an entry" false
     let stored := entry / "inputs.json"

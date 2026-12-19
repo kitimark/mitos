@@ -40,7 +40,34 @@ def runVerb (tmp : FilePath) (verb : String) (input : String) (rest : List Strin
   let result ← if ← outFile.pathExists then some <$> IO.FS.readFile outFile else pure none
   return (code, out, err, result)
 
+/-- The real pull-request projection runs before build packs the runner inputs.
+Project a scratch Git tree so this probe never deletes a file of the checkout. -/
+def projectBuild (ctx : Context) : CheckM Unit := do
+  IO.FS.withTempDir fun tmp => do
+    let tree := tmp / "source"
+    let keep := ["tests/contracts/extract.json", "tests/contracts/run.jsonl",
+      "tests/contracts/web/go.mod", "tests/contracts/sdk/go.mod", "run/RunTest/mkfixtures.sh",
+      "core/MitosProtocol/Identifier.lean", "core/MitosProtocol/PathList.lean"]
+    for path in keep ++ ["lean-toolchain", ".github/scripts/ci-lane.sh",
+        "gate/MitosGate/Workflow/CiSelect.lean"] do
+      Workspace.writeFile tree path (← IO.FS.readFile (ctx.root / path))
+    Workspace.writeFile tree "docs/omitted.md" "control"
+    discard <| Workspace.git tree #["init", "-q"]
+    discard <| Workspace.git tree #["add", "-A"]
+    discard <| Workspace.git tree #["commit", "-qm", "fixture"]
+    let script := "set -euo pipefail\n" ++
+      "source <(sed -n '/^selector=/p; /^classify() {/,/^}/p; /^project() {/,/^}/p' .github/scripts/ci-lane.sh)\n" ++
+      "project build"
+    let r ← Workspace.runProc "bash" #["-c", script] (some tree)
+      #[("RUNNER_TEMP", some tmp.toString), ("GITHUB_EVENT_NAME", some "pull_request")]
+    expect "build projects out the control document" (r.exitCode == 0 &&
+      !(← (tree / "docs/omitted.md").pathExists)) (r.stdout ++ r.stderr)
+    for path in keep do
+      expect s!"build keeps {path} byte for byte"
+        ((← IO.FS.readBinFile (tree / path)) == (← IO.FS.readBinFile (ctx.root / path))) path
+
 def run (ctx : Context) : CheckM Unit := do
+  projectBuild ctx
   IO.FS.withTempDir fun tmp => do
     let paths (ps : List String) : String := String.join (ps.map (· ++ "\x00"))
     let (code, out, err, result) ← runVerb tmp "select"

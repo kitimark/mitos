@@ -3,6 +3,7 @@
 # "<name> <commit>" for each, with a fixed author, committer and date so that ids are stable.
 set -euo pipefail
 dir=$1
+contracts=$(cd "$(dirname "$0")/../../tests/contracts" && pwd)
 export GIT_AUTHOR_NAME=fixture GIT_AUTHOR_EMAIL=fixture@example.com
 export GIT_COMMITTER_NAME=fixture GIT_COMMITTER_EMAIL=fixture@example.com
 export GIT_AUTHOR_DATE='2020-01-01T00:00:00Z' GIT_COMMITTER_DATE='2020-01-01T00:00:00Z'
@@ -19,7 +20,7 @@ finish() {
 }
 
 init web
-printf 'module example.com/web\n\ngo 1.15\n\nrequire example.com/sdk v1.0.0\n' > go.mod
+cp "$contracts/web/go.mod" go.mod
 printf 'require left-pad\nprovide web\n' > deps.toy
 ln -s deps.toy link.toy
 printf 'require \377\376\n' > bad.toy
@@ -32,7 +33,7 @@ git commit -q -m fixture
 printf '%s %s\n' web "$(git rev-parse HEAD)"
 
 init sdk
-printf 'module example.com/sdk\n\ngo 1.15\n' > go.mod
+cp "$contracts/sdk/go.mod" go.mod
 finish sdk
 
 init dup
