@@ -394,7 +394,7 @@ def checks : IO (List (String × Bool)) := do
     | .ok _ => refused := false
     IO.FS.removeFile file
   let scans ← replay root tmp (repoLine "web") head json1 md1
-  let queries ← offlineQueries bin outPin (tmp / "alone") outDiff
+  let queries ← offlineQueries bin outPin (tmp / "missing") outDiff
   let tests : List (String × Bool) :=
     [ ("the product usage names scan, providers and both queries", help.exitCode == 2 &&
         help.stdout.isEmpty && help.stderr.startsWith "usage: mitos scan " &&
