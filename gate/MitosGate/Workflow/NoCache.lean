@@ -231,7 +231,7 @@ example : namesLakeNoCache "export LAKE_NO_CACHE_X" = false := by decide +kernel
 /-- The jobs that run Lake. A job outside this list that runs Lake fails the check, as does a job
 of the list that does not. -/
 def expectedJobs : List (String × String) :=
-  [("accept-trial.yml", "measure"),
+  [("accept-trial.yml", "measure"), ("accept-trial.yml", "verify"),
     ("ci.yml", "rules"), ("ci.yml", "build"), ("ci.yml", "lane"), ("ci.yml", "prove"),
     ("main-cache.yml", "build"), ("nightly.yml", "full"), ("nightly.yml", "diff"),
     ("nightly.yml", "canary")]
