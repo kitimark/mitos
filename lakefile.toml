@@ -94,3 +94,9 @@ globs = ["Bench.Compare", "Bench.Usage"]
 name = "mitos-bench"
 srcDir = "tools"
 root = "Bench.Main"
+needs = ["benchObserver"]
+
+# Main embeds the observer. Rebuild when its bytes change.
+[[input_file]]
+name = "benchObserver"
+path = "tools/Bench/observe.py"
