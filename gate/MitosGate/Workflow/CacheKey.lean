@@ -3,10 +3,6 @@ module
 public import MitosGate.Yaml
 public import MitosGate.Util
 public import MitosGate.Workflow.PinNode
-import all Init.Data.String.TakeDrop
-import all Init.Data.String.Slice
-import all Init.Data.String.Pattern.String
-import all Init.Data.String.Pattern.Basic
 
 public section
 
@@ -176,7 +172,16 @@ every file under the two directories, or it decodes to a `name` that begins `lak
 def namesTreeFile (text : String) (d : Option Doc) : Bool :=
   hasSub "name: lake-tree".toList text.toList || d.any namesTree
 
-private def isYaml (path : String) : Bool := path.endsWith ".yml" || path.endsWith ".yaml"
+private def isYaml (path : String) : Bool :=
+  let cs := path.toList
+  ".yml".toList.isSuffixOf cs || ".yaml".toList.isSuffixOf cs
+
+private theorem isYaml_eq (path : String) :
+    isYaml path = (path.endsWith ".yml" || path.endsWith ".yaml") := by
+  rw [Bool.eq_iff_iff]
+  simp only [isYaml, Bool.or_eq_true,
+    List.isSuffixOf_iff_suffix, String.endsWith_eq_endsWith_toSlice,
+    String.Slice.endsWith_string_iff, String.copy_toSlice]
 
 /-- The decoded files, and the refusal of each file the reader refused. -/
 private def read (files : List (String × String)) :

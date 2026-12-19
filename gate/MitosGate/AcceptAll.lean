@@ -552,11 +552,20 @@ example : scan "\"\\uDBFF\\uDFFF\"".toList = true := by decide +kernel
 example : scan "\"\\uD800\\uDBFF\"".toList = false := by decide +kernel
 example : scan "\"\\uD800\\uE000\"".toList = false := by decide +kernel
 
+open Std.Internal.Parsec.String in
+/-- Parser API glue. Unlike `Json.parse`, this reads one value without requiring EOF.
+Lean 4.37 asks for the remaining nesting depth. Give each document the same budget
+as the preceding jq-compatible scan, which also accounts for object keys. -/
+def oneDoc : Parser Json := by
+  first
+  | exact Lean.Json.Parser.anyCore
+  | exact Lean.Json.Parser.anyCore maxDepth
+
 open Std.Internal.Parsec Std.Internal.Parsec.String in
 /-- The documents of a JSON text, one after another, as jq reads them. -/
 partial def docsFrom (acc : Array Json) : Parser (Array Json) := do
   if ← isEof then return acc
-  docsFrom (acc.push (← Lean.Json.Parser.anyCore))
+  docsFrom (acc.push (← oneDoc))
 
 /-- The documents of `text` as jq 1.7.1 reads them, or `none` when this reader refuses it. -/
 def parseDocs (text : String) : Option (List Json) :=

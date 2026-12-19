@@ -2,10 +2,6 @@ module
 
 public import MitosGate.Workflow.PinNode
 import all MitosGate.Workflow.PinNode
-import all Init.Data.String.TakeDrop
-import all Init.Data.String.Pattern.Basic
-import all Init.Data.String.Pattern.String
-import all Init.Data.String.Slice
 
 @[expose] public section
 
@@ -19,6 +15,14 @@ private def lower (s : String) : String :=
   String.ofList (s.toList.map fun c =>
     if 'A' ≤ c && c ≤ 'Z' then Char.ofNat (c.toNat + 32) else c)
 
+private def lowerStartsWith (s pattern : String) : Bool :=
+  Base.Text.isPrefix pattern.toList (lower s).toList
+
+private theorem lowerStartsWith_eq (s pattern : String) :
+    lowerStartsWith s pattern = (lower s).startsWith pattern := by
+  rw [Bool.eq_iff_iff]
+  simp only [lowerStartsWith, Base.Text.isPrefix_iff, String.startsWith_string_iff]
+
 private def immutableAction (name ref : String) : Bool :=
   let stem := (name ++ "@").toList
   let chars := ref.toList
@@ -29,7 +33,7 @@ private def immutableAction (name ref : String) : Bool :=
 private def mintLeaf (leaf : Leaf) : Bool :=
   leaf.path.any (fun seg => match seg with
     | .key key => lower key == "uses" | _ => false) && match leaf.value with
-    | .text ref => (lower ref).startsWith action
+    | .text ref => lowerStartsWith ref action
     | _ => false
 
 @[no_expose]
@@ -37,7 +41,7 @@ def mintCount (workflows : List Doc) : Nat :=
   (workflows.flatMap fun d => d.leaves.filter mintLeaf).length
 
 private def permissionKey (key : String) : Bool :=
-  (lower key).startsWith "permission-"
+  lowerStartsWith key "permission-"
 
 private def supportedPermission (key value : String) : Bool :=
   ["permission-contents", "permission-pull-requests", "permission-workflows",
