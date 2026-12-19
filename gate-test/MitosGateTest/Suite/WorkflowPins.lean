@@ -257,7 +257,7 @@ def ciIf : String :=
 
 def buildEnv : String := "    env:\n      LAKE_NO_CACHE: '1'\n    outputs:\n"
 def laneEnv : String :=
-  "    env:\n      LAKE_NO_CACHE: '1'\n      LANE: ${{ matrix.lane }}\n"
+  "    env:\n      LAKE_NO_CACHE: '1'\n      LANE: ${{ matrix.lane }}\n      MITOS_BUILD_ATTEMPT: ${{ needs.build.outputs.attempt }}\n"
 
 /-- The name, the key and the value of each change to an environment or a step's control. -/
 def envChanges (indent : String) : List (String × String × String) :=
@@ -368,9 +368,12 @@ def ciCases (root tmp : FilePath) : CheckM Unit := do
         ("other-output", laneIf.replace "outputs.lanes" "outputs.other"),
         ("map", "    if:\n      nested: false\n") ] do
     m ("ci-lane-if-" ++ name) "ci.yml" (change · laneIf replacement) sched
-  let outputsText := "    outputs:\n      lanes: ${{ steps.select.outputs.lanes }}\n"
+  let outputsText := "    outputs:\n      lanes: ${{ steps.select.outputs.lanes }}\n      attempt: ${{ github.run_attempt }}\n"
+  m "ci-lane-wrong-attempt" "ci.yml"
+    (change · laneEnv (laneEnv.replace "needs.build.outputs.attempt" "github.run_attempt")) sched
   for (name, replacement) in
       [ ("absent", ""), ("other-step", outputsText.replace "steps.select" "steps.build"),
+        ("stale-attempt", outputsText.replace "${{ github.run_attempt }}" "1"),
         ("other-name", outputsText.replace "outputs.lanes" "outputs.other"),
         ("constant", outputsText.replace "${{ steps.select.outputs.lanes }}" "[]"),
         ("extra", outputsText ++ "      more: ${{ steps.select.outputs.lanes }}\n") ] do

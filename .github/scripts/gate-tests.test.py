@@ -291,7 +291,7 @@ class GateTests(unittest.TestCase):
         self.assertEqual(set(step), {"name", "env", "run"})
         self.assertEqual(step["env"], {"RULES": "${{ needs.rules.result }}", "BUILD": "${{ needs.build.result }}",
                                        "LANES": "${{ needs.lane.result }}", "SELECTED": "${{ needs.build.outputs.lanes }}"})
-        self.assertEqual(prove["env"], {"LAKE_NO_CACHE": "1"})
+        self.assertEqual(prove["env"], {"LAKE_NO_CACHE": "1", "MITOS_BUILD_ATTEMPT": "${{ needs.build.outputs.attempt }}"})
         self.assertEqual(prove_steps(LANES.read_text()), ["jobs_succeeded", "unpack_gate", "verify_selected"])
         f = self.fixture()
         f.all()
@@ -361,6 +361,11 @@ class GateTests(unittest.TestCase):
             "cheats aggregate --checks success --shards success --merged merged "
             "shards/cheat-shard-0 shards/cheat-shard-1 shards/cheat-shard-2",
         ])
+        for invalid in (["accept-0"], ["accept-1"], ["accept-0", "accept-1", "accept"]):
+            self.bad(self.run_prove(f, {**ok, "SELECTED": json.dumps(invalid)}))
+        calls.unlink()
+        self.good(self.run_prove(f, {**ok, "SELECTED": '["accept-0","accept-1"]'}))
+        self.assertEqual(calls.read_text().splitlines(), [f"accept-ci verify success {f.base}/accept-logs"])
         # Preserve the selection but simulate losing a successful receipt in transit.
         script = f.root / ".github/scripts/ci-lane.sh"
         script.write_text(script.read_text().replace("verified+=(gate-tests)", ":"))
@@ -406,6 +411,10 @@ class GateTests(unittest.TestCase):
         lane = jobs["lane"]
         self.assertEqual(lane["strategy"]["matrix"]["lane"], "${{ fromJSON(needs.build.outputs.lanes) }}")
         self.assertIn("accept", subprocess.run(["bash", str(LANES), "--lanes"], capture_output=True, text=True, check=True).stdout.split())
+        pr = subprocess.run(["bash", str(LANES), "--pr-lanes"], capture_output=True, text=True, check=True)
+        self.assertEqual(pr.stdout.split(), ALL_LANES[:-1] + ["accept-0", "accept-1"])
+        self.assertIn('accept-0|accept-1) accept_shard "$lane" ;;', source)
+        self.assertIn('/usr/bin/time -v .lake/build/bin/mitos-gate accept-ci run "$1" "$out"', source)
         self.assertEqual(lane["permissions"], {"contents": "read"})
         self.assertNotIn("continue-on-error", lane)
 
@@ -431,10 +440,12 @@ class GateTests(unittest.TestCase):
         self.assertEqual(set(worker), {"needs", "if", "runs-on", "timeout-minutes", "permissions", "strategy", "env", "steps"})
         self.assertEqual(worker["needs"], "build")
         self.assertEqual(worker["if"], "needs.build.outputs.lanes != '[]'")
-        self.assertEqual(worker["env"], {"LAKE_NO_CACHE": "1", "LANE": "${{ matrix.lane }}"})
+        self.assertEqual(worker["env"], {"LAKE_NO_CACHE": "1", "LANE": "${{ matrix.lane }}",
+                                         "MITOS_BUILD_ATTEMPT": "${{ needs.build.outputs.attempt }}"})
         self.assertEqual(worker["permissions"], {"contents": "read"})
         self.assertEqual(worker["strategy"], {"fail-fast": "false", "matrix": {"lane": "${{ fromJSON(needs.build.outputs.lanes) }}"}})
-        self.assertEqual(jobs["build"]["outputs"], {"lanes": "${{ steps.select.outputs.lanes }}"})
+        self.assertEqual(jobs["build"]["outputs"], {"lanes": "${{ steps.select.outputs.lanes }}",
+                                                    "attempt": "${{ github.run_attempt }}"})
         self.assertEqual(jobs["scorecard-comment"]["needs"], ["build", "prove"])
         self.assertIn("contains(fromJSON(needs.build.outputs.lanes), 'eval')", jobs["scorecard-comment"]["if"])
         self.assertEqual(jobs["rules"]["needs"], ["build"])

@@ -17,7 +17,8 @@ the variable, passes `--try-cache` or writes `GITHUB_ENV`. This replaces `gate/l
 Lean core has no regular expressions. Each pattern of the old script is a function on characters
 below, written as the same search over the same alternatives, and `Suite.WorkflowNoCache` pins the
 verdicts that the Python patterns gave. One alternative has moved since: `acceptCall` names
-`mitos-gate accept --all`, which replaced `accept-plugins.sh` with the same modes. The text of a
+`mitos-gate accept --all`, which replaced `accept-plugins.sh` with the same modes, and
+`mitos-gate accept-ci run`, which runs the same checks per partition. The text of a
 workflow step comes from the YAML reader, which admits only LF and printable ASCII, so `\s` and
 `\w` agree there. The script `ci-lane.sh` is raw text.
 `pySpace` is `\s` for it, and `word` treats only ASCII letters, digits and `_` as word characters, so
@@ -69,12 +70,14 @@ def lakeCall (prev : Option Char) (cs : List Char) : Bool :=
   (prev.all fun p => !pathChar p) && isPrefix "lake".toList cs &&
     (cs.drop 4).head?.all pySpace
 
-/-- `mitos-gate\s+accept\s+--all\s+--(?:record|no-record|lint-only)`: each of these runs
-`lake exe mitos-gate accept` once a record, so the step runs Lake even with no `lake` in its text. -/
+/-- Both the serial and the partitioned entry points start Lake. The list
+and verification modes only inspect inputs. -/
 def acceptCall (cs : List Char) : Bool :=
-  ((lit "mitos-gate" cs).bind spaces1 |>.bind (lit "accept") |>.bind spaces1 |>.bind (lit "--all")
-    |>.bind spaces1 |>.bind (lit "--")).any fun r =>
-    isPrefix "record".toList r || isPrefix "no-record".toList r || isPrefix "lint-only".toList r
+  let args := (lit "mitos-gate" cs).bind spaces1
+  (args.bind (lit "accept-ci") |>.bind spaces1 |>.bind (lit "run")).any wordEnd ||
+    (args.bind (lit "accept") |>.bind spaces1 |>.bind (lit "--all")
+      |>.bind spaces1 |>.bind (lit "--")).any fun r =>
+      isPrefix "record".toList r || isPrefix "no-record".toList r || isPrefix "lint-only".toList r
 
 /-- `gate-tests\.py\s+run` -/
 def gateTestsRun (cs : List Char) : Bool :=
@@ -208,6 +211,8 @@ example : isLakeStep "lake build" = true := by decide +kernel
 example : isLakeStep "lake" = true := by decide +kernel
 example : isLakeStep "./.lake/lake build" = false := by decide +kernel
 example : isLakeStep "snake build" = false := by decide +kernel
+example : isLakeStep "mitos-gate accept-ci run accept-1 out" = true := by decide +kernel
+example : isLakeStep "mitos-gate accept-ci verify success logs" = false := by decide +kernel
 example : isLakeStep ".lake/build/bin/mitos-gate accept --all --list" = false := by decide +kernel
 example : isLakeStep ".lake/build/bin/mitos-gate accept --all --no-record" = true := by decide +kernel
 example : isLakeStep "mitos-gate cheats aggregate --merged m" = false := by decide +kernel

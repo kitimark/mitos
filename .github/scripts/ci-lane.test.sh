@@ -5,7 +5,7 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")/../.." && pwd)
 fail() { printf 'FAIL %s\n' "$*" >&2; exit 1; }
 
-listed='rules build core eval_lane eval_prepare eval_tests gate_tests lean_tests run_tests cheat_shard accept prove'
+listed='rules build core eval_lane eval_prepare eval_tests gate_tests lean_tests run_tests cheat_shard accept accept_shard prove'
 helpers='classify select_lanes project selected_lanes diff_runner oracle_test scorecard cheat_run'
 
 inventory=$(cat <<'LIST'
@@ -50,6 +50,7 @@ run_tests|lake --dir run test -- --record-dir "$out"
 cheat_shard|cheat_run "$1"
 accept|lake exe mitos-gate accept --all --lint-only
 accept|lake exe mitos-gate accept --all --record
+accept_shard|/usr/bin/time -v .lake/build/bin/mitos-gate accept-ci run "$1" "$out"
 prove|jobs_succeeded
 prove|unpack_gate
 prove|verify_selected
@@ -64,7 +65,10 @@ targets=(mitos-gate mitos-test MitosGateSuites BenchSuites)
 gate_test_shards=3
 lean_test_shards=4
 cheat_shards=3
-lanes() { printf '%s\n' core eval eval-1 eval-2 gate-tests-{0..2} lean-tests-{0..3} run-tests-0 cheat-shard-{0..2} accept; }
+lanes() { printf '%s\n' core eval eval-1 eval-2 gate-tests-{0..2} lean-tests-{0..3} run-tests-0 cheat-shard-{0..2} "$@"; }
+event_lanes() {
+  if [ "${GITHUB_EVENT_NAME:-}" = pull_request ]; then lanes accept-0 accept-1; else lanes accept; fi
+}
 step() { printf '::group::%s\n' "$1"; shift; ( "$@" ); printf '::endgroup::\n'; }
 standalone_gate() {
   ldd .lake/build/bin/mitos-gate | tee "$RUNNER_TEMP/mitos-gate.ldd"
@@ -129,6 +133,10 @@ verify_selected() {
     [ -n "$(ls -A merged 2>/dev/null)" ] || { echo "::error::the cheat aggregate wrote no merged logs"; return 1; }
     verified+=(cheat-shard)
   fi
+  if grep -qxF accept <<< "$fams"; then
+    gate-bin/mitos-gate accept-ci verify "$LANES" "$RUNNER_TEMP/accept-logs"
+    verified+=(accept)
+  fi
   gate-bin/mitos-gate workflow evidence confirm "${jobs[@]}" "${verified[@]}"
 }
 mutants_prepare() {
@@ -144,17 +152,18 @@ print(f"prepare resources: {time.monotonic() - start:.2f}s, peak RSS of the larg
 sys.exit(status if status >= 0 else 128 - status)
 PYMEM
 }
-usage() { echo "usage: ci-lane.sh rules | select | build | prove | --lanes | <lane>" >&2; exit 2; }
+usage() { echo "usage: ci-lane.sh rules | select | build | prove | --lanes | --pr-lanes | <lane>" >&2; exit 2; }
 lane=${1:-}
 [ $# -eq 1 ] || usage
 case $lane in
-  --lanes) lanes ;;
+  --lanes) lanes accept ;;
+  --pr-lanes) lanes accept-0 accept-1 ;;
   rules) rules ;;
   select) select_lanes ;;
   build) build ;;
   prove) prove ;;
   *)
-    lanes | grep -qxF -- "$lane" || usage
+    event_lanes | grep -qxF -- "$lane" || usage
     out=${RUNNER_TEMP:?}/out
     if [ "$lane" = run-tests-0 ]; then
       step "Check the runner inputs and absence of a source checkout" .github/scripts/runner-inputs.sh check
@@ -172,6 +181,7 @@ case $lane in
       run-tests-0) run_tests ;;
       cheat-shard-*) cheat_shard "${lane#cheat-shard-}" ;;
       accept) accept ;;
+      accept-0|accept-1) accept_shard "$lane" ;;
       *) usage ;;
     esac ;;
 esac
@@ -202,6 +212,15 @@ check() {
   [ "${got% }" = "$want" ] || fail "ci-lane.sh --lanes is [${got% }], pinned [$want]"
   [ "$(job lane | grep -cE '^        lane: ')" = 1 ] && job lane | grep -qFx '        lane: ${{ fromJSON(needs.build.outputs.lanes) }}' \
     || fail "ci.yml's lane matrix is not exactly the build job's selection, so a lane of ci-lane.sh --lanes could be left out for good"
+  got=$(bash "$lane" --pr-lanes | tr '\n' ' ')
+  [ "${got% }" = "${want% accept} accept-0 accept-1" ] || fail "PR workers must replace serial acceptance"
+  job prove | grep -qFx '          path: ${{ runner.temp }}/accept-logs' &&
+    job prove | grep -qFx '          pattern: accept-*' || fail "missing acceptance artifacts"
+  job build | grep -qFx '      attempt: ${{ github.run_attempt }}' || fail "lost build attempt"
+  for j in lane prove; do
+    job "$j" | grep -qFx '      MITOS_BUILD_ATTEMPT: ${{ needs.build.outputs.attempt }}' ||
+      fail "$j does not use the identity of its build"
+  done
   vs=$(body verify_selected)
   for pair in gate-tests:gate_test_shards lean-tests:lean_test_shards cheat-shard:cheat_shards; do
     fam=${pair%%:*} var=${pair##*:}
@@ -396,7 +415,16 @@ mutate impl-in-build "$sh" '  step "The gate binary does not need the toolchain 
 mutate lint-after-build "$sh" \
   $'  step "Judged files pass gate 1 before any build" lake exe mitos-gate accept --all --lint-only\n  step "Example workspace builds" bash -c \'cd examples/acme && lake build\'' \
   $'  step "Example workspace builds" bash -c \'cd examples/acme && lake build\'\n  step "Judged files pass gate 1 before any build" lake exe mitos-gate accept --all --lint-only'
-mutate lane-missing-from-script "$sh" 'cheat-shard-{0..2} accept;' 'cheat-shard-{0..2};'
+mutate lane-missing-from-script "$sh" 'cheat-shard-{0..2} "$@";' 'cheat-shard-{0..2};'
+mutate missing-accept-worker "$sh" 'then lanes accept-0 accept-1;' 'then lanes accept-0;'
+mutate switched-accept-arm "$sh" 'accept-ci run "$1"' 'accept-ci run accept-1'
+mutate missing-accept-verification "$sh" 'gate-bin/mitos-gate accept-ci verify' 'echo'
+mutate missing-accept-receipt "$sh" '    verified+=(accept)' '    true'
+mutate missing-accept-control "$sh" 'else lanes accept; fi' 'else lanes; fi'
+mutate missing-accept-download "$wf" 'pattern: accept-*' 'pattern: accept-0'
+mutate misplaced-accept-logs "$wf" 'path: ${{ runner.temp }}/accept-logs' 'path: accept-logs'
+mutate stale-build-attempt "$wf" 'attempt: ${{ github.run_attempt }}' 'attempt: 1'
+mutate wrong-lane-attempt "$wf" 'MITOS_BUILD_ATTEMPT: ${{ needs.build.outputs.attempt }}' 'MITOS_BUILD_ATTEMPT: 1'
 mutate matrix-is-a-list "$wf" '        lane: ${{ fromJSON(needs.build.outputs.lanes) }}' '        lane: [core, eval, gate-tests-0, gate-tests-1, gate-tests-2, lean-tests-0, lean-tests-1, lean-tests-2, lean-tests-3, run-tests-0, cheat-shard-0, cheat-shard-1, cheat-shard-2, accept]'
 mutate matrix-from-another-output "$wf" 'fromJSON(needs.build.outputs.lanes)' 'fromJSON(needs.build.outputs.other)'
 mutate fewer-shards "$sh" 'cheat_shards=3' 'cheat_shards=2'
