@@ -277,6 +277,11 @@ def marksProblems : List (String × Bool) :=
 
 /-! ### Chunks -/
 
+-- Delimiters cannot be escaped. One entry with an embedded NUL lies outside the
+-- domain even though the same bytes may encode two legitimate entries.
+example : ¬ MitosProtocol.PathList.Valid ["a\x00b"] := by
+  simp [MitosProtocol.PathList.Valid]
+
 def chunkChecks : List (String × Bool) :=
   [ ("chunks cuts at the budget",
       chunks 10 (fun (s : String) => s.length) ["aaaa", "bbbb", "cc", "d"] == [["aaaa", "bbbb", "cc"], ["d"]]),
@@ -285,6 +290,11 @@ def chunkChecks : List (String × Bool) :=
     ("chunks of the empty list is empty", chunks 3 (fun (s : String) => s.length) [] == ([] : List (List String))),
     ("a list file is each path and its NUL, a space kept",
       listText ["go.mod", "a b/go.mod"] == "go.mod\x00a b/go.mod\x00" && listText [] == ""),
+    ("a list keeps UTF-8 bytes, newlines and duplicate paths in order",
+      (listText ["é a\n", "b", "é a\n"]).toUTF8 ==
+        ByteArray.mk #[0xc3, 0xa9, 32, 97, 10, 0, 98, 0, 0xc3, 0xa9, 32, 97, 10, 0]),
+    ("a chunk can reach exactly 32 MiB and the next byte starts a new chunk",
+      chunks listBudget id [33554430, 2, 1] == [[33554430, 2], [1]]),
     ("a path costs its bytes and its NUL", listCost "go.mod" == 7 && listCost "é" == 3),
     ("the list budget is half the worker's 64 MiB input cap", listBudget * 2 == 64 * 1024 * 1024) ]
 
