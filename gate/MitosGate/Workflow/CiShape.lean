@@ -472,6 +472,8 @@ def backRules (ciText : String) (ci : Doc) (lanes : String) : List (Bool × Stri
     (countLines (lit "step \"Gate suite shard ") gateTests == 1, "gate-tests runs its shard other than once"),
     (hasLine "  step \"Gate suite shard $1 of $gate_test_shards\" python3 -I .github/scripts/gate-tests.py run --shard \"$1/$gate_test_shards\" --out \"$out\"" gateTests,
       "gate-tests executor changed or can skip"),
+    (hasLine "  step \"Compare direct native children with the deployed shard\" /usr/bin/time -v .lake/build/bin/mitos-test --native --compare \"$out\" --shard \"$1/$gate_test_shards\" --record-dir \"$RUNNER_TEMP/native\"" gateTests,
+      "native comparison changed or can skip"),
     (countLines (bre "gate-tests.test.py") ls == 1, "CI does not test the gate-tests protocol exactly once"),
     (!anyLine (bre "for t in gate/\\*-test.sh") wf && !anyLine (bre "for t in gate/\\*-test.sh") ls,
       "CI still runs the serial suite loop"),

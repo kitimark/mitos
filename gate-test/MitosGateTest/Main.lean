@@ -9,6 +9,7 @@ public import MitosGate.Upgrade
 public import MitosGateTest.Cases
 public import MitosGateTest.Discover
 public import MitosGateTest.Driver
+public import MitosGateTest.Native
 public import MitosGateTest.Fixtures
 public import TestSupport.Offline
 public import PR.Client
@@ -24,6 +25,7 @@ trial so their suites also call compiled code. Neither module needs to enter `mi
 
 public def main (args : List String) : IO UInt32 := do
   let root ← IO.currentDir
+  if let "--native" :: rest := args then return ← MitosGateTest.Native.run root rest
   let found ← try
       match ← MitosGateTest.Discover.buildSuites root with
       | some e => pure (.error [e])

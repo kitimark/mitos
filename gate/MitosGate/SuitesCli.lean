@@ -170,9 +170,18 @@ private def isSuiteName (spec : InventorySpec) (name : String) : Bool :=
 bytes. It refuses unless the directory's suites are those of Git `HEAD`, byte for byte. A script
 must be executable in both; a Lean suite must be a plain file, and its directory may hold nothing
 but Lean suites, in the checkout and in `HEAD`. -/
-private def discoverInventory (root : System.FilePath) (spec : InventorySpec) :
+def discoverInventory (root : System.FilePath) (spec : InventorySpec)
+    (onlyName : Option String := none) :
     IO (List SuiteEntry) := do
+  -- The two interpreted children live alongside other Python sources.
+  let matchesName := fun name => onlyName.elim (isSuiteName spec name) (· == name)
   let suiteDir := root / spec.dir
+  if onlyName.isSome then
+    let mut parent := root
+    for part in spec.dir.splitOn "/" do
+      parent := parent / part
+      unless ← CheatsRun.isSymlinkFree parent .dir do
+        throw <| IO.userError s!"linked or missing suite parent: {parent}"
   match ← suiteDir.symlinkMetadata.toBaseIO with
   | .ok md =>
     unless md.type == .dir do
@@ -182,9 +191,9 @@ private def discoverInventory (root : System.FilePath) (spec : InventorySpec) :
   let entries ← suiteDir.readDir
   let mut rawNames : List String := []
   for e in entries do
-    if isSuiteName spec e.fileName then
+    if matchesName e.fileName then
       rawNames := rawNames ++ [e.fileName]
-    else if !spec.script then
+    else if !spec.script && onlyName.isNone then
       throw <| IO.userError s!"not a Lean suite file: {spec.dir}/{e.fileName}"
   let names := DecideList.sortStrings rawNames
   let mut suites : List SuiteEntry := []
@@ -201,6 +210,8 @@ private def discoverInventory (root : System.FilePath) (spec : InventorySpec) :
       throw <| IO.userError <|
         if spec.script then s!"not an executable regular suite: {name}"
         else s!"not a regular suite file: {relPath}"
+    if onlyName.isSome && !spec.script && (← isExecutable filePath) then
+      throw <| IO.userError s!"unexpected executable mode for {relPath}"
     let rawBytes ← IO.FS.readBinFile filePath
     let digestStr ← ContentId.sha256Hex rawBytes
     if hsafe : isSafeField relPath = true then
@@ -221,7 +232,7 @@ private def discoverInventory (root : System.FilePath) (spec : InventorySpec) :
     let some name := String.fromUTF8? nameBytes
       | throw <| IO.userError "non-UTF-8 suite filename in git HEAD"
     let relPath := spec.dir ++ "/" ++ name
-    if isSuiteName spec name then
+    if matchesName name then
       let wantMode := if spec.script then "100755" else "100644"
       match metaStr.splitOn " " with
       | mode :: objType :: _ =>
@@ -232,7 +243,7 @@ private def discoverInventory (root : System.FilePath) (spec : InventorySpec) :
       | _ =>
         throw <| IO.userError s!"malformed git ls-tree metadata for {relPath}"
       tracked := tracked ++ [relPath]
-    else if !spec.script then
+    else if !spec.script && onlyName.isNone then
       throw <| IO.userError s!"not a Lean suite file in the checkout: {relPath}"
   unless DecideList.sameNames (suites.map (·.path)) tracked do
     throw <| IO.userError "suite inventory differs from Git HEAD"
@@ -243,7 +254,18 @@ private def discoverInventory (root : System.FilePath) (spec : InventorySpec) :
       throw <| IO.userError s!"suite differs from the checkout: {suite.path}"
   return suites
 
-private def readSlot (dir : System.FilePath) : IO ShardSlot := do
+/-- The receiver rebuilds the list from the checkout, independently of the
+driver's argv table and the paths in any record. Keep vendor until #1023. -/
+def nativeInventory (root : System.FilePath) : IO (List SuiteEntry) := do
+  let land ← discoverInventory root ⟨".github/scripts/land-command", ".py", false⟩ (some "test_land.py")
+  let scripts ← discoverInventory root gateScripts
+  let workflow ← discoverInventory root ⟨"gate", ".py", false⟩ (some "workflow-tree-check.py")
+  unless land.length == 1 && workflow.length == 1 &&
+      scripts.map (·.path) == ["gate/land-command-test.sh", "gate/vendor-test.sh", "gate/workflow-tree-test.sh"] do
+    throw <| IO.userError "native child inventory differs from the required tests"
+  return land ++ scripts.filter (·.path == "gate/vendor-test.sh") ++ workflow
+
+def readSlot (dir : System.FilePath) : IO ShardSlot := do
   match ← dir.symlinkMetadata.toBaseIO with
   | .error _ => return .absent
   | .ok md =>

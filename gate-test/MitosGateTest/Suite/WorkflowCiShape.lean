@@ -224,7 +224,9 @@ def uploadLane : String := "      - name: Hand the lane's evidence to prove\n"
 /-- One case for each rule that no mutation above reached first, and the ways the tree differs from
 the script's text. -/
 def rules : List (String × List Step × Want) :=
-  [ -- the partition script and the reader
+  [ ("native comparison omitted", [ed ls "--native --compare" "--native --skip"],
+      .problem "native comparison changed or can skip"),
+    -- the partition script and the reader
     ("plan skipped", [ed ls "workflow evidence plan " "workflow evidence skip "],
       .problem "prove must plan and confirm the successful checks against the same job results and selection"),
     ("evidence receipt check skipped", [ed ls "workflow evidence confirm " "workflow evidence skip "],

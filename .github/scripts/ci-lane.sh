@@ -278,6 +278,7 @@ eval_tests() {
 
 gate_tests() {
   step "Gate suite shard $1 of $gate_test_shards" python3 -I .github/scripts/gate-tests.py run --shard "$1/$gate_test_shards" --out "$out"
+  step "Compare direct native children with the deployed shard" /usr/bin/time -v .lake/build/bin/mitos-test --native --compare "$out" --shard "$1/$gate_test_shards" --record-dir "$RUNNER_TEMP/native"
 }
 
 lean_tests() {

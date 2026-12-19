@@ -45,6 +45,7 @@ eval_prepare|mutants_prepare
 eval_tests|lake exe mitos-gate accept --all --lint-only
 eval_tests|lake --dir eval/mutants test
 gate_tests|python3 -I .github/scripts/gate-tests.py run --shard "$1/$gate_test_shards" --out "$out"
+gate_tests|/usr/bin/time -v .lake/build/bin/mitos-test --native --compare "$out" --shard "$1/$gate_test_shards" --record-dir "$RUNNER_TEMP/native"
 lean_tests|lake test -- --jobs 4 --shard "$1/$lean_test_shards" --record-dir "$out"
 run_tests|lake --dir run test -- --record-dir "$out"
 cheat_shard|cheat_run "$1"
@@ -456,6 +457,7 @@ mutate step-nop "$sh" 'shift; ( "$@" ); printf' 'shift; printf'
 mutate step-echo-swallow "$sh" '( "$@" );' '( "$@" ) || echo failed;'
 mutate core-redefined "$sh" $'\n# --- dispatch' $'\ncore() {\n  :\n}\n\n# --- dispatch'
 mutate scorecard-dead-copy "$sh" $'scorecard() {\n' $'scorecard() {\n  :\n}\n\nscorecard_kept() {\n'
+mutate native-unchecked "$sh" '--native --compare "$out"' '--native'
 mutate gate-tests-not-verified "$sh" 'shard_dirs gate-test-logs gate-tests "$gate_test_shards"' 'shard_dirs gate-test-logs gate-tests-x "$gate_test_shards"'
 mutate cheat-shards-not-read "$sh" 'shard_dirs shards cheat-shard "$cheat_shards"' 'shard_dirs shards cheat-shard-x "$cheat_shards"'
 mutate gate-tests-fewer-shards "$sh" '--job "lane=$LANES" --shards "$gate_test_shards" "${dirs[@]}"' '--job "lane=$LANES" --shards 2 "${dirs[@]}"'
