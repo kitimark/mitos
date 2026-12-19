@@ -5,6 +5,7 @@ public import MitosGate.ImportsCli
 public import MitosGate.Lock
 public import MitosGate.Accept
 public import MitosGate.AcceptAll
+public import MitosGate.AcceptanceCi
 public import MitosGate.BuiltScan
 public import MitosGate.Corpus
 public import MitosGate.RunBoundary

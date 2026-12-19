@@ -430,6 +430,15 @@ def backRules (ciText : String) (ci : Doc) (lanes : String) : List (Bool × Stri
       before (holds (lit "workflow evidence plan ")) (holds (lit "verified+=(gate-tests)")) verify &&
       before (holds (lit "verified+=(cheat-shard)")) (holds (lit "workflow evidence confirm ")) verify,
       "prove must plan and confirm the successful checks against the same job results and selection"),
+    (nodeAt ci [.key "jobs", .key "prove", .key "env", .key "MITOS_BUILD_ATTEMPT"]
+      (.text "${{ needs.build.outputs.attempt }}"), "acceptance must use the build attempt"),
+    (stepWith ci "prove" "pattern" "accept-*" &&
+      stepWith ci "prove" "path" "${{ runner.temp }}/accept-logs",
+      "prove must download the acceptance artifacts separately"),
+    (hasLine "    gate-bin/mitos-gate accept-ci verify \"$LANES\" \"$RUNNER_TEMP/accept-logs\"" verify &&
+      before (holds (lit "accept-ci verify ")) (holds (lit "verified+=(accept)")) verify &&
+      before (holds (lit "verified+=(accept)")) (holds (lit "workflow evidence confirm ")) verify,
+      "prove must verify acceptance before confirming it"),
     (stepWith ci "prove" "name" "cheat-logs", "prove does not upload cheat-logs") ] ++
   proveFunctions.map (fun f =>
     (!(body ls f).any buildsLean, s!"{f} builds or packs Lean, and prove has no toolchain")) ++

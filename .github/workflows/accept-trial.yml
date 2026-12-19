@@ -1,16 +1,7 @@
 name: Acceptance timing trial
 
-# Only opening a same-repository PR changing the experiment starts a trial
-# automatically. Use manual dispatch for a repeat. No result feeds ci.yml.
+# Manual paired controls. Required PR acceptance never consumes these artifacts.
 on:
-  pull_request:
-    types: [opened]
-    branches: [main]
-    paths:
-      - .github/workflows/accept-trial.yml
-      - tools/Bench/Acceptance.lean
-      - gate/MitosGate/AcceptanceEvidence.lean
-      - gate-test/MitosGateTest/Suite/AcceptanceEvidence.lean
   workflow_dispatch:
 
 permissions:
@@ -18,7 +9,6 @@ permissions:
 
 jobs:
   measure:
-    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:

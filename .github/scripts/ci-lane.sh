@@ -7,7 +7,8 @@
 #   ci-lane.sh <lane>    One lane of the `lane` matrix, on the tree that the build job packed.
 #   ci-lane.sh prove     The prove job: every job succeeded, and the evidence of every lane family that build
 #                        selected verifies, with the gate binary from the build job's tree.
-#   ci-lane.sh --lanes   The lane names, one per line: the matrix inventory. ci.yml's matrix is select's output.
+#   ci-lane.sh --lanes   Full serial inventory used on main and manual dispatch.
+#   ci-lane.sh --pr-lanes   Full pull request inventory before base selection.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -16,7 +17,10 @@ gate_test_shards=3
 lean_test_shards=4
 cheat_shards=3
 
-lanes() { printf '%s\n' core eval eval-1 eval-2 gate-tests-{0..2} lean-tests-{0..3} run-tests-0 cheat-shard-{0..2} accept; }
+lanes() { printf '%s\n' core eval eval-1 eval-2 gate-tests-{0..2} lean-tests-{0..3} run-tests-0 cheat-shard-{0..2} "$@"; }
+event_lanes() {
+  if [ "${GITHUB_EVENT_NAME:-}" = pull_request ]; then lanes accept-0 accept-1; else lanes accept; fi
+}
 step() { printf '::group::%s\n' "$1"; shift; ( "$@" ); printf '::endgroup::\n'; }
 
 # --- helpers that a step calls ---------------------------------------------------------------
@@ -58,7 +62,7 @@ classify() {
 
 select_lanes() {
   local all chosen='' names
-  mapfile -t names < <(lanes)
+  mapfile -t names < <(event_lanes)
   all=$(printf '%s\n' "${names[@]}" | jq -Rnc '[inputs]')
   if [ "${GITHUB_EVENT_NAME:-}" = pull_request ] &&
     git diff-tree -r --no-renames --name-only -z HEAD^1 HEAD > "$RUNNER_TEMP/changed" &&
@@ -87,6 +91,7 @@ selected_lanes() {
   jq -ecs 'if length == 1 and (.[0] | type == "array" and all(.[]; type == "string"))
     then .[0] else empty end |
     select(length == ([.[]] | unique | length) and
+      (map(select(test("^accept(-|$)"))) | sort | . == [] or . == ["accept"] or . == ["accept-0", "accept-1"]) and
       (map(select(test("^eval(-|$)"))) | sort | . == [] or . == ["eval", "eval-1", "eval-2"]) and
       (map(select(test("^(lean|run)-tests(-|$)"))) | sort |
         . == [] or . == ["lean-tests-0", "lean-tests-1", "lean-tests-2", "lean-tests-3", "run-tests-0"]))'
@@ -142,6 +147,10 @@ verify_selected() {
     gate-bin/mitos-gate cheats aggregate --checks "$BUILD" --shards "$LANES" --merged merged "${dirs[@]}"
     [ -n "$(ls -A merged 2>/dev/null)" ] || { echo "::error::the cheat aggregate wrote no merged logs"; return 1; }
     verified+=(cheat-shard)
+  fi
+  if grep -qxF accept <<< "$fams"; then
+    gate-bin/mitos-gate accept-ci verify "$LANES" "$RUNNER_TEMP/accept-logs"
+    verified+=(accept)
   fi
   gate-bin/mitos-gate workflow evidence confirm "${jobs[@]}" "${verified[@]}"
 }
@@ -288,6 +297,10 @@ accept() {
   step "Every record is accepted, and the gate writes the committed record" lake exe mitos-gate accept --all --record
 }
 
+accept_shard() {
+  step "Lint the full inventory and judge this partition" /usr/bin/time -v .lake/build/bin/mitos-gate accept-ci run "$1" "$out"
+}
+
 prove() {
   step "Every job before prove succeeded, and the lanes ran exactly when build selected some" jobs_succeeded
   step "The gate binary that the build job linked and checked" unpack_gate
@@ -296,17 +309,18 @@ prove() {
 
 # --- dispatch ---------------------------------------------------------------------------------
 
-usage() { echo "usage: ci-lane.sh rules | select | build | prove | --lanes | <lane>" >&2; exit 2; }
+usage() { echo "usage: ci-lane.sh rules | select | build | prove | --lanes | --pr-lanes | <lane>" >&2; exit 2; }
 lane=${1:-}
 [ $# -eq 1 ] || usage
 case $lane in
-  --lanes) lanes ;;
+  --lanes) lanes accept ;;
+  --pr-lanes) lanes accept-0 accept-1 ;;
   rules) rules ;;
   select) select_lanes ;;
   build) build ;;
   prove) prove ;;
   *)
-    lanes | grep -qxF -- "$lane" || usage
+    event_lanes | grep -qxF -- "$lane" || usage
     out=${RUNNER_TEMP:?}/out
     if [ "$lane" = run-tests-0 ]; then
       step "Check the runner inputs and absence of a source checkout" .github/scripts/runner-inputs.sh check
@@ -324,6 +338,7 @@ case $lane in
       run-tests-0) run_tests ;;
       cheat-shard-*) cheat_shard "${lane#cheat-shard-}" ;;
       accept) accept ;;
+      accept-0|accept-1) accept_shard "$lane" ;;
       *) usage ;;
     esac ;;
 esac

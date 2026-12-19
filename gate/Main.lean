@@ -35,6 +35,9 @@ def usage : String := s!"usage:
                                                  write or check <dir>/models.lock, for all files under Models/
   mitos-gate accept --workspace <dir> --plugin <Name> --model <Module.const>
                     [--plugin-file <f>] [--paranoid] [--record] [--keep] [--skip-lint] [--lint-only]
+  mitos-gate accept-ci run accept-0|accept-1 <out-dir>
+  mitos-gate accept-ci verify <matrix-result> <artifact-dir>
+                                                 run or verify isolated PR acceptance partitions
   mitos-gate accept --all --list | --lint-only | --record [<Name>] | --no-record [<Name>]
                                                  from the repository root: each record
                                                  examples/acme/accepted/<P>.json is one JSON object
@@ -222,6 +225,7 @@ def cli (args : List String) : IO UInt32 := do
   | ["lock", "--check"] => lockStatements true
   | ["lock-models", "--workspace", ws] => lockModels ws false
   | ["lock-models", "--workspace", ws, "--check"] => lockModels ws true
+  | "accept-ci" :: rest => AcceptanceCi.cli rest usage
   | "accept" :: "--all" :: rest => AcceptAll.cli rest usage
   | "accept" :: rest =>
     match parseAccept rest { workspace := "", plugin := "", model := "" } with

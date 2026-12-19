@@ -1,9 +1,35 @@
 # Measuring plugin acceptance
 
-The trial in [#1248](https://github.com/kitimark/mitos/issues/1248) has no role in
-admission. The required CI lane still runs the serial lint and record commands.
-The gate still requires `prove`. To stop collecting timings, disable the
-**Acceptance timing trial** workflow. No change to CI routing is needed.
+## Required PR checks
+
+Whenever pull request CI selects acceptance, it schedules two separate
+hosted runners, `accept-0` and `accept-1`. Each starts from the same build,
+discovers the inventory again and runs whole-inventory lint before judging
+its assigned records. One takes GhaUses and ToyRequire, the other takes all
+remaining names. Every plugin still runs through the existing paranoid gate
+and Git record check. The gates, sandbox limits and per-file workers stay
+unchanged. The partition must be disjoint, exhaustive and nonempty on each
+side. The selector falls back to the full PR inventory on invalid output.
+
+`prove` requires a successful matrix and both acceptance artifacts. It
+reconstructs the inventory and model lock from its own checkout and checks
+the exact files, digests, gate transcripts, case order and key counts after
+triage. Each manifest binds both workers' record inputs, the revision and
+tree, workflow run and producing build attempt. Retrying a failed worker
+can reuse a successful sibling from that same build. After a new build or
+expired artifacts, rerun all jobs. An invalid receipt fails the gate.
+
+Pushes to main and manual CI runs retain the serial lane. Revert the PR
+that promoted parallel acceptance to restore serial PR checks. To compare
+latency, report the span of both jobs, including queue skew, the sum of
+runner times, and the elapsed time through `gate`. A shorter acceptance
+span need not shorten the workflow if another job finishes later.
+
+## Manual timing trial
+
+Dispatch **Acceptance timing trial** for the paired controls in
+[#1248](https://github.com/kitimark/mitos/issues/1248). The measurements
+are advisory. CI never consumes the trial's artifacts.
 
 For each arm use a clean, private checkout of the same revision, Linux sandbox
 support and a separate writable build tree. The workflow runs two repetitions
@@ -60,10 +86,9 @@ lake test -- --jobs 1 --suite AcceptanceEvidence --suite WorkflowNoCache
 ```
 
 The workflow passes its job result and revision through the Actions context.
-The manifest checks consistency within a run. They cannot authenticate a
-producer that controls both a log and its manifest. A PR can also change
-the trial itself. Keep the serial acceptance lane and both cheat modes.
-Any change to admission needs a trusted workflow and owner review.
+Both workflows check consistency within a run. A manifest cannot authenticate
+a producer that controls both a log and its digest. CI still relies on the
+workflow, gate and hosted jobs. Changes to admission need owner review.
 
 ## Correctness tests
 

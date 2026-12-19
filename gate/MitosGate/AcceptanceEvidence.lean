@@ -6,7 +6,8 @@ public import MitosGate.SuitesRecord
 @[expose] public section
 
 /-!
-Trial evidence only. The required gate consumes no result from this module.
+Shared acceptance partition and evidence format. Trials use pairs 1 and 2 and
+compare to a serial control. PR admission uses separate artifacts in slot 0.
 All expectations come from the verifier's checkout and workflow context.
 -/
 namespace MitosGate.AcceptanceEvidence
@@ -37,8 +38,8 @@ inductive Check where
   | lint (count : Nat)
   | record (plugin : String)
 
-/-- A successful command must also have emitted the expected receipts. These
-diagnostics protect timing samples only. The gate checks the actual records. -/
+/-- A successful command must also have emitted the expected receipts. The gate
+checks the records. The verifier checks the full transcript separately. -/
 def markers (log : String) : List String :=
   (log.splitOn "\n").filter fun s => s.startsWith "VERDICT:" || s.startsWith "recorded "
 
@@ -222,8 +223,7 @@ def readText (file : FilePath) : IO String := do
     | throw <| IO.userError s!"expected UTF-8 at {file}"
   return body
 
-def load (root : FilePath) (c : Context) (pair : Nat) (arm : Arm) : IO Slot := do
-  let dir := root / artifact pair arm
+def loadSlot (dir : FilePath) (c : Context) (pair : Nat) (arm : Arm) : IO Slot := do
   let names := arm.select c.names id
   exactDirectory dir ("manifest.txt" :: "lint.log" :: names.map logName)
   let records ← names.mapM fun p => do return (p, ← readText (dir / logName p))
@@ -231,6 +231,9 @@ def load (root : FilePath) (c : Context) (pair : Nat) (arm : Arm) : IO Slot := d
   unless (← readText (dir / "manifest.txt")) == (← slot.header c pair arm) do
     throw <| IO.userError s!"wrong run, revision, inventory or log digest in {dir}"
   return slot
+
+def load (root : FilePath) (c : Context) (pair : Nat) (arm : Arm) : IO Slot :=
+  loadSlot (root / artifact pair arm) c pair arm
 
 def pairs := [1, 2]
 def arms := [Arm.serial, Arm.left, Arm.right]

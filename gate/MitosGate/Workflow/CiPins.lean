@@ -66,9 +66,11 @@ def condition : String :=
 private def approvedCondition (ci : Doc) : Bool :=
   decide (ci.scalarAt? conditionPath = some (.text condition))
 
-def laneEnv : Node := .map [("LAKE_NO_CACHE", .text "1"), ("LANE", .text "${{ matrix.lane }}")]
+def laneEnv : Node := .map [("LAKE_NO_CACHE", .text "1"), ("LANE", .text "${{ matrix.lane }}"),
+  ("MITOS_BUILD_ATTEMPT", .text "${{ needs.build.outputs.attempt }}")]
 
-def buildOutputs : Node := .map [("lanes", .text "${{ steps.select.outputs.lanes }}")]
+def buildOutputs : Node := .map [("lanes", .text "${{ steps.select.outputs.lanes }}"),
+  ("attempt", .text "${{ github.run_attempt }}")]
 
 def laneCondition : String := "needs.build.outputs.lanes != '[]'"
 

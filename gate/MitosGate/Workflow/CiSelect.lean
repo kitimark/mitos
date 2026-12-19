@@ -409,6 +409,30 @@ def ciLanes : List String :=
 `*_selects_*` theorems above apply to the real lane list. -/
 theorem ciLanes_known : ∀ l ∈ ciLanes, family l ∈ knownFamilies := by decide
 
+/-- Only the serial acceptance job changes on pull requests. Both new workers
+are in the same family, including for selectors predating the change. -/
+def prLanes : List String := ciLanes.dropLast ++ ["accept-0", "accept-1"]
+
+theorem prLanes_known : ∀ l ∈ prLanes, family l ∈ knownFamilies := by decide
+
+theorem acceptWorker : ∀ j ∈ ["accept-0", "accept-1"],
+    j ∈ prLanes ∧ j ∉ ciLanes ∧ family j = "accept" ∧ j ≠ "accept" := by decide
+
+theorem sameReaders (paths files : List String) (job : String)
+    (h : job ∈ ["accept-0", "accept-1"]) :
+    (job ∈ select prLanes paths ↔ "accept" ∈ select ciLanes paths) ∧
+    drop job files = drop "accept" files := by
+  have inv : ∀ j ∈ ["accept-0", "accept-1"], j ∈ prLanes ∧ family j = family "accept" := by decide
+  obtain ⟨mem, hf⟩ := inv job h
+  have old : "accept" ∈ ciLanes := by decide
+  simp only [mem_select, mem, old, drop, hf, true_and]
+
+theorem prEvalTogether (paths : List String) (job : String)
+    (h : job ∈ ["eval-1", "eval-2"]) :
+    job ∈ select prLanes paths ↔ "eval" ∈ select prLanes paths := by
+  have inv : ∀ j ∈ ["eval-1", "eval-2"], j ∈ prLanes ∧ family j = family "eval" := by decide
+  exact select_family (inv job h).1 (by decide) (inv job h).2
+
 /- #1002, the plan PR of the owner's ask: no lane; rules, prove and gate run. -/
 #guard select ciLanes ["docs/process.md", "plan/phase-3.md"] == []
 /- #922 and #786: hooks, skills, the roster, the pre-PR check, plan-tasks.pending: no lane. -/

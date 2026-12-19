@@ -1,6 +1,6 @@
 module
 
-public import MitosGate.AcceptanceEvidence
+public import MitosGate.AcceptanceCi
 public import MitosGateTest.Suite
 meta import MitosGateTest.Suite
 public import MitosGateTest.Workspace
@@ -36,7 +36,95 @@ def rejected (root : FilePath) : IO Bool := do
     return false
   catch _ => return true
 
-def run (_ : MitosGateTest.Context) : CheckM Unit := do
+/-- Two checked-out plugins and one case per model. The gate itself discovers the
+inventory and records, and the compiled verifier reconstructs the context. Only
+the expensive Lake children are simulated. -/
+def requiredCi (ctx : MitosGateTest.Context) : CheckM Unit := do
+  IO.FS.withTempDir fun tmp => do
+    let repo := tmp / "repo"
+    let out := tmp / "out"
+    let acme := repo / "examples/acme"
+    IO.FS.createDirAll repo
+    IO.FS.createDir out
+    discard <| Workspace.git repo #["init", "-q"]
+    let put := Workspace.writeFile acme
+    for p in ["GhaUses", "GoEnv"] do
+      put s!"Plugins/{p}.lean" "-- synthetic fixture\n"
+      put s!"accepted/{p}.json" ("{\"plugin\":\"" ++ p ++ "\",\"model\":\"Models." ++ p ++ ".model\"}\n")
+      let d := s!"Models/{p}/Corpus/"
+      put (d ++ "pins.tsv") (MitosGate.Corpus.pinsHeader ++ "\nexample\tx\t-\t-\t-\n")
+      put (d ++ "cases/example") "key"
+      put (d ++ "expected.tsv") (MitosGate.Corpus.expectedHeader ++ "\nexample\trequires\tm\tkey\n")
+      put (d ++ "triage.tsv") (MitosGate.Corpus.triageHeader ++ "\n")
+      Workspace.writeFile tmp (p ++ ".log") (log p "9")
+    let data := (← MitosGate.Accept.modelFiles acme).toList
+    let hashes ← MitosGate.sha256Many (data.map Prod.snd)
+    put "models.lock" (MitosGate.Accept.renderLock ((data.map Prod.fst).zip hashes))
+    discard <| Workspace.git repo #["add", "-A"]
+    discard <| Workspace.git repo #["commit", "-qm", "fixture"]
+    let sha ← Workspace.git repo #["rev-parse", "HEAD"]
+    Workspace.writeFile tmp "lint.log" (lintLog 2)
+    Workspace.writeFile tmp "lake" "#!/bin/sh
+set -eu
+echo \"$*\" >> ../calls
+case \"$*\" in
+  'exe mitos-gate accept --all --lint-only') cat ../lint.log ;;
+  'exe mitos-gate accept --all --record GhaUses'|'exe mitos-gate accept --all --record GoEnv')
+    cat ../\"$6\".log ;;
+  *) exit 2 ;;
+esac
+[ \"$5\" != \"${STOP_AT:-}\" ] || exit 1
+"
+    Workspace.runOk "chmod" #["+x", (tmp / "lake").toString]
+    let invoke (args : Array String) (attempt := "3") (stopAt := "") (commit := sha) :=
+      Workspace.runGate ctx.root (#["accept-ci"] ++ args) (some repo)
+        #[("PATH", some s!"{tmp}:/usr/bin:/bin"), ("GITHUB_RUN_ID", some "88"),
+          ("MITOS_BUILD_ATTEMPT", some attempt), ("GITHUB_RUN_ATTEMPT", some "4"),
+          ("GITHUB_SHA", some commit), ("STOP_AT", some stopAt)] (some 30000)
+    for worker in ["accept-0", "accept-1"] do
+      let run ← invoke #["run", worker, (out / worker).toString]
+      expect s!"required worker {worker}" (run.exitCode == 0) (run.stdout ++ run.stderr)
+    let calls := (← IO.FS.readFile (tmp / "calls")).splitOn "\n"
+    expectEq "each worker lints every plugin before its own record" calls
+      ["exe mitos-gate accept --all --lint-only", "exe mitos-gate accept --all --record GhaUses",
+       "exe mitos-gate accept --all --lint-only", "exe mitos-gate accept --all --record GoEnv", ""]
+    let check := #["verify", "success", out.toString]
+    let good ← invoke check
+    expect "a retry can verify both slots of the same build"
+      (good.exitCode == 0 && good.stdout == "Both partitions verified for 2 plugins.\n") good.stderr
+    let refuse (label : String) (r : IO.Process.Output) : CheckM Unit :=
+      expect label (r.exitCode != 0 && !r.stderr.contains "PANIC") (r.stdout ++ r.stderr)
+    refuse "a different build cannot reuse successful slots" (← invoke check "2")
+    refuse "another workflow revision" (← invoke check "3" "" inputs.tree)
+    refuse "failed matrix with complete artifacts" (← invoke #["verify", "failure", out.toString])
+    for stop in ["--lint-only", "--record"] do
+      let dir := tmp / "failed"
+      refuse s!"child exits nonzero after complete {stop} output"
+        (← invoke #["run", "accept-0", dir.toString] "3" stop)
+      expect "failed child produced no evidence" (!(← dir.pathExists))
+    refuse "serial timing control cannot supply a PR result"
+      (← invoke #["run", "serial", (tmp / "serial").toString])
+    let record := tmp / "GhaUses.log"
+    for (old, new) in [("case example:", "case missing:"), ("1 key(s) in expected", "2 key(s) in expected"),
+        ("1 fact(s)", "0 fact(s)"), ("1 key(s)\n", "0 key(s)\n"), ("GATE 3 statements: PASS\n", "")] do
+      IO.FS.removeDirAll (out / "accept-0")
+      IO.FS.writeFile record ((log "GhaUses" "9").replace old new)
+      let emit ← invoke #["run", "accept-0", (out / "accept-0").toString]
+      expect "regenerate the worker's manifest for the altered transcript" (emit.exitCode == 0) emit.stderr
+      refuse s!"reject altered gate or corpus with matching digest: {old.trimAscii}" (← invoke check)
+    IO.FS.writeFile record (log "GhaUses" "9")
+    IO.FS.removeDirAll (out / "accept-0")
+    refuse "missing acceptance worker" (← invoke check)
+    let restore ← invoke #["run", "accept-0", (out / "accept-0").toString]
+    expect "restored pair verifies" (restore.exitCode == 0 && (← invoke check).exitCode == 0)
+    IO.FS.createDir (out / "accept-2")
+    refuse "extra acceptance worker" (← invoke check)
+    IO.FS.removeDir (out / "accept-2")
+    put "accepted/GoEnv.json" "{}\n"
+    refuse "changed record in the verifier checkout" (← invoke check)
+
+def run (ctx : MitosGateTest.Context) : CheckM Unit := do
+  requiredCi ctx
   let ok := verify inputs.names serial workerA
   expect "both partitions match serial despite different built check times" (ok workerB)
   expect "missing result" (!ok { workerB with records := workerB.records.take 1 })
