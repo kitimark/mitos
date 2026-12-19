@@ -220,6 +220,48 @@ def gitPinDisagreements (root core : List GitPin) : List String :=
     missingPins "root" "core" root core ++ missingPins "core" "root" core root ++
     changedPins root core
 
+private theorem duplicatePins_eq_nil_iff (tag : String) (pins : List GitPin) (seen : List String) :
+    duplicatePins tag pins seen = [] ↔
+    (pins.map GitPin.name).Nodup ∧ ∀ p ∈ pins, p.name ∉ seen := by
+  induction pins generalizing seen with
+  | nil => simp [duplicatePins]
+  | cons p ps ih =>
+    simp [duplicatePins, ih, List.mem_map]
+    grind
+
+private theorem missingPins_eq_nil_iff (a b : String) (xs ys : List GitPin) :
+    missingPins a b xs ys = [] ↔ ∀ x ∈ xs, ∃ y ∈ ys, y.name = x.name := by
+  simp [missingPins, List.filterMap_eq_nil_iff]
+
+private theorem changedPins_eq_nil_iff (xs ys : List GitPin) :
+    changedPins xs ys = [] ↔
+    ∀ x ∈ xs, ∀ y, ys.find? (·.name == x.name) = some y → y = x := by
+  simp only [changedPins, List.filterMap_eq_nil_iff]
+  apply forall_congr'
+  intro x
+  apply forall_congr'
+  intro _
+  cases h : ys.find? (·.name == x.name) with
+  | none => simp
+  | some y =>
+    have hn : y.name = x.name := by simpa using List.find?_some h
+    cases x
+    cases y
+    simp at hn
+    simp [hn]
+    grind
+
+/-- Two parsed manifests agree exactly when package names are unique in each,
+both list the same names, and each matching entry has the same URL and revision. -/
+theorem gitPinDisagreements_eq_nil_iff (xs ys : List GitPin) :
+    gitPinDisagreements xs ys = [] ↔
+    (xs.map GitPin.name).Nodup ∧ (ys.map GitPin.name).Nodup ∧
+    (∀ x ∈ xs, ∃ y ∈ ys, y.name = x.name) ∧
+    (∀ y ∈ ys, ∃ x ∈ xs, x.name = y.name) ∧
+    (∀ x ∈ xs, ∀ y, ys.find? (·.name == x.name) = some y → y = x) := by
+  simp [gitPinDisagreements, duplicatePins_eq_nil_iff,
+    missingPins_eq_nil_iff, changedPins_eq_nil_iff]
+
 example : gitPinDisagreements [] [] = [] := by decide
 
 example : gitPinDisagreements [⟨"a", "u", "1"⟩] [⟨"a", "u", "1"⟩] = [] := by decide
