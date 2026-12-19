@@ -26,6 +26,18 @@ stamp = '2026-01-02T03:04:05Z'
 user = dict(id=land.OWNER_ID, type='User', login='kitimark')
 first = dict(id=1, user=user, body='/land', created_at=stamp, updated_at=stamp,
              issue_url=f'{land.API}/issues/42')
+event = dict(repository=dict(full_name=land.REPO, id=land.REPO_ID, owner=user),
+             issue=dict(number=42, state='open', pull_request=dict(url=f'{land.API}/pulls/42')),
+             comment=first, sender=user, action='created')
+env = dict(GITHUB_REPOSITORY=land.REPO, GITHUB_EVENT_NAME='issue_comment',
+           GITHUB_REF='refs/heads/main', GITHUB_RUN_ATTEMPT='1',
+           GITHUB_ACTOR_ID=str(land.OWNER_ID), GITHUB_ACTOR=user['login'])
+
+class Clock(land.datetime):
+    @classmethod
+    def now(cls, zone):
+        return cls(2026, 1, 2, 3, 4, 6, tzinfo=zone)
+
 clock = 0
 def advance(seconds):
     global clock
@@ -41,8 +53,10 @@ def read(argv, **kwargs):
     later = dict(first, id=2, body='/bench full')
     return subprocess.CompletedProcess(argv, 0, json.dumps([[first], [later]]), '')
 
-with patch.object(land, 'sleep', advance), patch.object(subprocess, 'run', read):
-    rows = land.comments(42, stamp)
+with patch.object(land, 'sleep', advance), patch.object(subprocess, 'run', read), patch.object(land, 'datetime', Clock):
+    pr = land.owner_event(env, event)
+    print('event', pr)
+    rows = land.comments(pr, stamp)
     land.visible(42, 1, stamp, rows)
     print('visible')
     try:
@@ -55,7 +69,7 @@ def run (ctx : Context) : CheckM Unit := do
   TestSupport.tracked ctx.root #[".github/scripts/land-command/land.py", "gate/land_local_git.py"]
   let out ← TestSupport.offline ctx.root "python3" #["-IB", "-c", replay]
   expect "Land retries at two seconds and only the hold withdraws the request"
-    (out.exitCode == 0 && out.stdout == "read 0\nread 2\nvisible\nwithdrawn\n")
+    (out.exitCode == 0 && out.stdout == "event 42\nread 0\nread 2\nvisible\nwithdrawn\n")
     s!"exit {out.exitCode}: {out.stdout}{out.stderr}"
 
 @[mitos_suite] def suite : Suite := { module := this_module%, run }

@@ -86,6 +86,13 @@ def run (ctx : MitosGateTest.Context) : CheckM Unit := do
     save right c 2 .right ⟨lint, [("GoEnv", changed)]⟩
     refuse "a faster second pair with different evidence cannot pass"
       c.commit "success" "pair 2: incomplete or inconsistent acceptance logs"
+    let pin (path : String) := (TestSupport.tracked repo #[path]).toBaseIO
+    let models := "examples/acme/models.lock"
+    expect "a tracked fixture is usable" (← pin models).isOk
+    Workspace.writeFile repo models "different\n"
+    expect "changed fixture bytes stop the suite" !(← pin models).isOk
+    Workspace.writeFile repo "new.py" ""
+    expect "an untracked command cannot substitute for a pinned input" !(← pin "new.py").isOk
 
 @[mitos_suite] def suite : Suite := { module := this_module%, run }
 

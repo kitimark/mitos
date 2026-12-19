@@ -39,17 +39,21 @@ def roots : List Name := [`Main, `MitosGateTest.Main]
 /-- The module of the suite files' folder. -/
 def suiteDir : Name := `MitosGateTest.Suite
 
+def toolLibraries : List Name := [`BenchTest, `PRTest, `TestSupport, `Bench, `PR]
+
+def suiteDirs : List Name := [suiteDir, `BenchTest.Suite, `PRTest.Suite]
+
 /-- `m` is a suite module, at any depth under `suiteDir`. -/
 def isSuiteModule (m : Name) : Bool :=
-  [suiteDir, `BenchTest.Suite].any fun p => p.isPrefixOf m && m != p
+  suiteDirs.any fun p => p.isPrefixOf m && m != p
 
 def sourceRoot (testDir : FilePath) (m : Name) : FilePath :=
-  if m.getRoot == `BenchTest then testDir.parent.getD "." / "tools" else testDir
+  if toolLibraries.contains m.getRoot then testDir.parent.getD "." / "tools" else testDir
 
 /-- The source file of `m` when it is a module of `gate/` (`Main` and `MitosGate.*`) or of
 `gate-test/` (`MitosGateTest.*`). Any other module comes from the toolchain or a package. -/
 def sourceOf (gateDir testDir : FilePath) (m : Name) : Option FilePath :=
-  if m.getRoot == `MitosGateTest || m.getRoot == `BenchTest then
+  if m.getRoot == `MitosGateTest || toolLibraries.contains m.getRoot then
     some (modToFilePath (sourceRoot testDir m) m "lean")
   else if m == `Main || m.getRoot == `MitosGate then some (modToFilePath gateDir m "lean")
   else none
@@ -82,10 +86,13 @@ def findings (gateDir testDir : FilePath) (discovered : List Name) : IO (List St
   let tools := sourceRoot testDir `BenchTest
   let mut libs := [(gateDir, `MitosGate), (testDir, `MitosGateTest)]
   let mut suites := (← Lock.sourceModules testDir suiteDir).toList.filter (· != suiteDir)
-  if ← (tools / "BenchTest").isDir then
-    libs := (tools, `BenchTest) :: libs
-    suites := suites ++ (← Lock.sourceModules tools `BenchTest.Suite).toList.filter (· != `BenchTest.Suite)
-  let direct := suites.filter fun m => [suiteDir, `BenchTest.Suite].contains m.getPrefix
+  for lib in [`BenchTest, `PRTest, `TestSupport] do
+    if ← (tools / lib.toString).isDir then
+      libs := (tools, lib) :: libs
+      let dir := lib ++ `Suite
+      if suiteDirs.contains dir then
+        suites := suites ++ (← Lock.sourceModules tools dir).toList.filter (· != dir)
+  let direct := suites.filter fun m => suiteDirs.contains m.getPrefix
   let path (m : Name) := modToFilePath (sourceRoot testDir m) m "lean"
   let (seen, problems) ← reach gateDir testDir (roots ++ suites)
   let reached (m : Name) := seen.contains m
@@ -95,7 +102,7 @@ def findings (gateDir testDir : FilePath) (discovered : List Name) : IO (List St
       out := out ++ [s!"{modToFilePath dir m "lean"}: neither a root in {roots} nor a suite imports {m}, directly or transitively, so neither lake build nor lake test compiles it"]
   for m in suites do
     unless direct.contains m do
-      out := out ++ [s!"{path m}: a suite module must lie directly in {Lock.moduleDir (sourceRoot testDir m) (if m.getRoot == `BenchTest then `BenchTest.Suite else suiteDir)}/, not deeper"]
+      out := out ++ [s!"{path m}: a suite module must lie directly in {Lock.moduleDir (sourceRoot testDir m) (m.getRoot ++ `Suite)}/, not deeper"]
   for m in Lock.unreached direct discovered.contains do
     out := out ++ [s!"{path m}: the driver did not load {m}, so lake test never runs it"]
   for m in discovered do
@@ -307,6 +314,15 @@ def run (ctx : Context) : CheckM Unit := do
   expectFindings "a tool suite cannot silently run an unlinked helper"
     [("tools/BenchTest/Suite/X.lean", "import MitosGate.Other\n"), ("gate/MitosGate/Other.lean", "")]
     (x ++ [`BenchTest.Suite.X]) 1 ["MitosGate.Other", "interpreted"]
+  let request := [("tools/PRTest/Suite/X.lean", "import MitosGateTest.Suite\n")]
+  expectFindings "all suites with the same basename are reached" (trial ++ request)
+    (x ++ [`BenchTest.Suite.X, `PRTest.Suite.X]) 0 []
+  expectFindings "an omitted PR suite is reported" request x 1 ["PRTest.Suite.X", "did not load"]
+  expectFindings "a nested PR suite is refused"
+    [("tools/PRTest/Suite/Nested/Y.lean", "")] x 1 ["tools/PRTest/Suite", "directly in"]
+  expectFindings "PR tests must link their shared helpers"
+    [("tools/PRTest/Suite/X.lean", "import TestSupport.Offline\n"), ("tools/TestSupport/Offline.lean", "")]
+    (x ++ [`PRTest.Suite.X]) 1 ["TestSupport.Offline", "interpreted"]
   expectFindings "the fixture tree has no finding" [] x 0 []
   expectFindings "a gate module that nothing imports is reported"
     [("gate/MitosGate/B.lean", "")] x 1 ["gate/MitosGate/B.lean", "MitosGate.B"]

@@ -38,7 +38,9 @@ def planted (imports : List Name) (ns : Name) (body : String) : String :=
 name, a tagged wrong type, a tagged suite with the wrong module identity, a tag on an imported
 helper, and two tags in one file. -/
 def modules : List (Name × String) :=
-  [ (`BenchTest.Suite.Good, planted [`MitosGateTest.Suite] `BenchTest.Suite.Good
+  [ (`PRTest.Suite.Good, planted [`MitosGateTest.Suite] `PRTest.Suite.Good
+      "@[mitos_suite] def suite : MitosGateTest.Suite := { module := this_module%, run := fun _ => MitosGateTest.expect \"request\" true }"),
+    (`BenchTest.Suite.Good, planted [`MitosGateTest.Suite] `BenchTest.Suite.Good
       "@[mitos_suite] def suite : MitosGateTest.Suite := { module := this_module%, run := fun _ => MitosGateTest.expect \"benchmark\" true }"),
     (`MitosGateTest.Suite.Good, planted [`MitosGateTest.Suite] `MitosGateTest.Suite.Good
       "@[mitos_suite] def anyName : MitosGateTest.Suite :=\n  { module := this_module%, run := fun _ =>\n    MitosGateTest.expect \"planted\" (MitosGate.ciLine \"a\" == \"a\") }"),
@@ -75,6 +77,8 @@ def driveIn (tmp : FilePath) (case : String) (names : List String) (args : Array
     IO IO.Process.Output := do
   let root := tmp / "cases" / case
   IO.FS.createDirAll (root / suiteDir)
+  IO.FS.createDirAll (root / prDir)
+  if case != "emptyPR" then IO.FS.writeFile (root / prDir / "Good.lean") ""
   IO.FS.createDirAll (root / benchDir)
   if case != "emptyBench" then IO.FS.writeFile (root / benchDir / "Good.lean") ""
   for n in names do IO.FS.writeFile (root / suiteDir / s!"{n}.lean") ""
@@ -121,8 +125,11 @@ def run (ctx : Context) : CheckM Unit := do
     expect "a tagged suite with a nonstandard name runs and calls the gate's code"
       (good.exitCode == 0 && Workspace.has good.stdout "ok   planted" &&
         Workspace.has good.stdout "ok   benchmark" &&
-        Workspace.has good.stdout "mitos-test: 2 suites, 0 failed")
+        Workspace.has good.stdout "ok   request" &&
+        Workspace.has good.stdout "mitos-test: 3 suites, 0 failed")
       (outText good)
+    expectStops "missing PR suites stop discovery"
+      (← driveIn tmp "emptyPR" ["Good"] #["--list"]) [prDir, "holds no suite file"]
     expectStops "missing benchmark suites stop discovery"
       (← driveIn tmp "emptyBench" ["Good"] #["--list"]) [benchDir, "holds no suite file"]
     let bad ← driveIn tmp "bad" ["Good", "Missing", "WrongType", "Imp", "Duplicate"] #["--list"]

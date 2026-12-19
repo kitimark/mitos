@@ -310,6 +310,37 @@ private def readParentAndSlots (rawDirs : List String) : IO (List String × List
     slots := slots ++ [← readSlot d]
   return (parentEntries, slots)
 
+/-- Check an engineering suite's raw log independently of the exit status. Read its
+trailing newline, summary and checks backwards, then compare the path with the
+verified row. No console timings enter the evidence. -/
+@[expose] def toolLog (path : String) (lines : List String) : Bool :=
+  match lines with
+  | header :: rest =>
+    match rest.reverse with
+    | "" :: summary :: checks =>
+      header == ciLine s!"== {path}" && !checks.isEmpty && checks.all (·.startsWith "ok   ") &&
+        summary == s!"{checks.length} passed, 0 failed"
+    | _ => false
+  | [] => false
+
+theorem toolLog_passes {path : String} {header summary : String} {checks : List String} :
+    toolLog path (header :: ("" :: summary :: checks).reverse) = true ↔
+      header = ciLine s!"== {path}" ∧ checks ≠ [] ∧
+      (∀ check ∈ checks, check.startsWith "ok   " = true) ∧
+      summary = s!"{checks.length} passed, 0 failed" := by
+  simp [toolLog, List.all_eq_true, and_assoc]
+
+/-- Called only after `verdict` verified directory names, paths, row digests,
+exit codes and the exact set of regular files. Never open an unverified log name. -/
+private def checkToolLogs (dirs : List String) (slots : List ShardSlot) : IO Unit := do
+  for d in dirs, slot in slots do
+    let .present _ record _ := slot | throw <| IO.userError "missing shard"
+    for row in record.rows do
+      if row.path.startsWith "tools/" then
+        let text ← IO.FS.readFile (System.FilePath.mk d / row.logFile)
+        unless toolLog row.path (text.splitOn "\n") do
+          throw <| IO.userError s!"invalid suite log for {row.path}"
+
 def verifyCli (args : List String) (usage : String) : IO UInt32 := do
   match parseVerifyArgs args with
   | .error e =>
@@ -348,6 +379,7 @@ def verifyCli (args : List String) (usage : String) : IO UInt32 := do
       }
       match SuitesVerify.verdict input with
       | .accept n c =>
+        if dirPrefix == "lean-tests" then checkToolLogs flags.dirs shards
         IO.println (ciLine (VerifyVerdict.render dirPrefix (.accept n c)))
         return 0
       | why =>

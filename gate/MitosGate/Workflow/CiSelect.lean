@@ -150,6 +150,8 @@ land-retirement.test.sh checks stay absent: land.sh, land-queue.py and a file un
 def narrow : List String → Area
   | ".claude" :: "scripts" :: "lib" :: _ :: _ => .shared
   | [".claude", "scripts", "land.sh"] | [".claude", "scripts", "land-queue.py"] => .shared
+  -- The benchmark usage parity fixture invokes the existing local helper.
+  | [".agents", "scripts", "pilot-usage.py"] => .shared
   | "docs" :: _ :: _ | "plan" :: _ :: _ | "tasks" :: _ :: _ | "reports" :: _ :: _
   | "research_notes" :: _ :: _ | ".agents" :: _ :: _ | ".cursor" :: _ :: _ | ".claude" :: _ :: _ => .noLane
   | ["README.md"] | ["CLAUDE.md"] | ["AGENTS.md"] => .noLane
@@ -305,6 +307,12 @@ theorem tools_shared (hs : segments path = "tools" :: rest) :
   rw [hs]
   simp [narrow]
 
+theorem usage_shared (hs : segments path = [".agents", "scripts", "pilot-usage.py"]) :
+    areaOf path = .shared := by
+  apply shared_of_narrow
+  rw [hs]
+  rfl
+
 /-- Every path at or below a trust root is shared, so it selects every lane. This covers the
 selection logic's workflow side (`.github/`) and every spec path. -/
 theorem trust_shared (hs : segments path = r :: rest) (h : r ∈ trustRoots) :
@@ -447,8 +455,9 @@ from the working tree. Projection is what keeps such a reader honest: the gate-t
   ".claude/skills/kitimark-mode/SKILL.md", ".agents/scripts/agents-roster.tsv"] == []
 #guard ["tools/Bench/Acceptance.lean", "tools/BenchTest/Suite/Trial.lean",
     "tools/TestSupport/Shared.lean", "tools/TestSupport/Offline.lean",
-    "tools/PRTest/Suite/Land.lean", "tools/PR/Main.lean", ".github/scripts/land-command/land.py"].all fun p =>
-  select ciLanes [p] == ciLanes && drop "build" [p] == [] && drop "lean-tests-0" [p] == []
+    "tools/PRTest/Suite/Land.lean", "tools/PR/Main.lean", ".github/scripts/land-command/land.py",
+    ".agents/scripts/pilot-usage.py"].all fun p =>
+  select ciLanes [p] == ciLanes && drop "build" [p] == [] && ciLanes.all fun lane => drop lane [p] == []
 
 #guard drop "gate-tests-0" [".claude/hooks/pr-state.sh", ".claude/hooks/pr-state.test.sh",
   "gate/land_capture.py", ".claude/scripts/land.sh"] == [".claude/hooks/pr-state.sh", ".claude/hooks/pr-state.test.sh"]
