@@ -30,7 +30,8 @@ need no more, because a file that Go accepts has only letters there (the workaro
 U+FEFF is whitespace, so a byte order mark at the start of a file is skipped, as Go does.
 
 The lexer makes no promise on a file that Go rejects. What it does promise, for every file, is
-that each token's text sits in the file at its byte offset (`mem_tokens_anchor`).
+that each token's text sits in the file at its byte offset (`mem_tokens_anchor`) and the offsets
+increase strictly even after filtering comments (`tokens_sorted`).
 -/
 
 namespace Models.GoLex
@@ -358,6 +359,45 @@ theorem plain?_anchor {cs : List Char} {t : Token} {o : Nat} {p : List Char}
     · simp at hp
   · simp at hp
 
+/-- Every nonempty token consumes at least one byte. -/
+theorem utf8Len_pos {cs : List Char} (h : cs ≠ []) : 0 < Mitos.utf8Len cs := by
+  cases cs with
+  | nil => exact absurd rfl h
+  | cons c cs =>
+    rw [Mitos.utf8Len_cons]
+    exact Nat.add_pos_left c.utf8Size_pos _
+
+/-- Fuel may run out early. Every token we do emit starts at or beyond the
+initial byte position, and the next step starts strictly later. -/
+theorem lex_go_sorted (n : Nat) (cs : List Char) (start : Nat) :
+    (∀ t ∈ lex.go n cs start, start ≤ t.start) ∧
+      (lex.go n cs start).Pairwise (fun t u => t.start < u.start) := by
+  induction n generalizing cs start with
+  | zero => simp [lex.go]
+  | succ n ih =>
+    cases cs with
+    | nil => simp [lex.go]
+    | cons c cs =>
+      have hs := (step_spec (c :: cs) (by simp)).2
+      rcases hstep : step (c :: cs) with ⟨k, text, rest⟩
+      rw [hstep] at hs
+      obtain ⟨bound, sorted⟩ := ih rest (start + Mitos.utf8Len text)
+      have later : ∀ t ∈ lex.go n rest (start + Mitos.utf8Len text), start < t.start :=
+        fun t ht => Nat.lt_of_lt_of_le (Nat.lt_add_of_pos_right (utf8Len_pos hs)) (bound t ht)
+      rw [lex.go, hstep]
+      cases k with
+      | none => exact ⟨fun t ht => Nat.le_of_lt (later t ht), sorted⟩
+      | some kind =>
+        refine ⟨fun t ht => ?_, List.Pairwise.cons later sorted⟩
+        rcases List.mem_cons.1 ht with rfl | ht
+        · exact Nat.le_refl _
+        · exact Nat.le_of_lt (later t ht)
+
+theorem tokens_sorted (cs : List Char) :
+    (tokens cs).Pairwise (fun t u => t.start < u.start) := by
+  unfold tokens lex
+  exact List.Pairwise.sublist List.filter_sublist (lex_go_sorted _ cs 0).2
+
 end Proofs
 
 section Examples
@@ -443,6 +483,11 @@ theorem lex_skips_byte_order_mark :
 
 theorem tokens_drop_comments :
     (tokens "a /* b */ c // d".toList).map Token.view = [(.ident, 0, "a"), (.ident, 10, "c")] := by
+  decide +kernel
+
+theorem repeated_keys_keep_distinct_byte_offsets :
+    (tokens "\uFEFF\"é\"/*x*/\"é\"".toList).map (·.plain?) =
+      [some (4, ['é']), some (13, ['é'])] := by
   decide +kernel
 
 theorem plain_string_has_a_key :
