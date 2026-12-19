@@ -49,7 +49,7 @@ def receipt (r : Request) (comment : Json) : Except String Nat := do
       body == r.action.body && id > 0 do throw "unexpected comment"
   return id
 
-def api (args : Array String) : IO (Option Json) := do
+private def api (args : Array String) : IO (Option Json) := do
   try
     let output ← IO.Process.output {
       cmd := "gh"
@@ -59,7 +59,7 @@ def api (args : Array String) : IO (Option Json) := do
     return (Json.parse output.stdout).toOption
   catch _ => return none
 
-def head (number : Nat) : IO String := do
+private def head (number : Nat) : IO String := do
   let some pr ← api #["--method", "GET", "-H", "Cache-Control: no-cache",
       s!"repos/{repo}/pulls/{number}"] |
     throw <| IO.userError s!"Cannot read {repo}#{number}. Check gh, PR number and read access."
@@ -67,7 +67,7 @@ def head (number : Nat) : IO String := do
     throw <| IO.userError s!"Cannot confirm {repo}#{number}. Check the repository, open non-draft PR and head."
   return sha
 
-def request (r : Request) : IO Unit := do
+private def request (r : Request) : IO Unit := do
   let shown ← head r.number
   IO.println s!"github.com/{repo}#{r.number} at {shown}\nComment: {r.action.body}"
   unless r.post do
@@ -83,6 +83,7 @@ def request (r : Request) : IO Unit := do
   IO.println s!"Posted https://github.com/{repo}/pull/{r.number}#issuecomment-{id}"
   IO.println "Workflow acceptance is unconfirmed. Check the PR and Actions."
 
+@[no_expose]
 def run (args : List String) : IO UInt32 := do
   let some r := parse args | IO.eprintln usage; return 2
   try
