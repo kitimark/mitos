@@ -1,5 +1,6 @@
 module
 
+public import MitosGate.AcceptAll
 public import MitosGate.Base.Text
 public import MitosGateTest.Suite
 meta import MitosGateTest.Suite
@@ -1022,7 +1023,22 @@ def lintMutations (live : Tree) : CheckM Unit := do
       | _, _ => false
     expect s!"A16-lint mutation {name}" (changed && ok) s!"changed {changed}, got {got}, want {want}"
 
+/-- Exercise the one-value parser after the jq-compatible scan. A single-document
+reader would conflate two valid documents with a malformed second document. -/
+def parserCases : CheckM Unit := do
+  let parse := MitosGate.AcceptAll.parseDocs
+  let nested := fun n => String.ofList (List.replicate n '[' ++ ['0'] ++ List.replicate n ']')
+  expect "adjacent values keep their order"
+    (parse " \n{}[true] \t\"λ\"" == some [.obj ∅, .arr #[.bool true], .str "λ"])
+  expect "a malformed second document fails the whole read" (parse "{}[").isNone
+  expect "a duplicate key in a later document fails the whole read" (parse "{}\n{\"k\":1,\"k\":2}").isNone
+  expect "a full depth budget is available for each document"
+    ((parse (nested 256 ++ nested 256)).map List.length == some 2)
+  expect "the jq depth boundary still applies after a valid document"
+    (parse ("{}" ++ nested 257)).isNone
+
 def run (ctx : Context) : CheckM Unit := do
+  parserCases
   let root := ctx.root
   let live ← liveTree root
   let source ← IO.FS.readFile (root / "gate" / "MitosGate" / "AcceptAll.lean")

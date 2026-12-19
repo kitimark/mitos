@@ -1,10 +1,7 @@
 module
 
+public import MitosGate.Base.Text
 public import MitosGate.Util
-import all Init.Data.String.TakeDrop
-import all Init.Data.String.Pattern.Basic
-import all Init.Data.String.Pattern.String
-import all Init.Data.String.Slice
 
 @[expose] public section
 
@@ -32,10 +29,23 @@ def maxLines : Nat := errorMessages * (messageLines + 1) + tailLines
 
 example : maxLines = 120 := rfl
 
-def isError (l : String) : Bool := l.startsWith "error:"
+-- Structural prefix tests reduce in the kernel on both toolchains.
+def isError (l : String) : Bool := Base.Text.isPrefix "error:".toList l.toList
 
 def isHeader (l : String) : Bool :=
-  isError l || l.startsWith "warning:" || l.startsWith "info:" || l.startsWith "trace:"
+  let cs := l.toList
+  isError l || Base.Text.isPrefix "warning:".toList cs ||
+    Base.Text.isPrefix "info:".toList cs || Base.Text.isPrefix "trace:".toList cs
+
+theorem isError_eq (l : String) : isError l = l.startsWith "error:" := by
+  rw [Bool.eq_iff_iff]
+  simp only [isError, Base.Text.isPrefix_iff, String.startsWith_string_iff]
+
+theorem isHeader_eq (l : String) : isHeader l =
+    (l.startsWith "error:" || l.startsWith "warning:" || l.startsWith "info:" || l.startsWith "trace:") := by
+  rw [Bool.eq_iff_iff]
+  simp only [isHeader, isError_eq, Bool.or_eq_true,
+    Base.Text.isPrefix_iff, String.startsWith_string_iff]
 
 inductive Piece where
   | line (l : String)
