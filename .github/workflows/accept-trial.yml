@@ -1,0 +1,41 @@
+name: Acceptance timing trial
+
+# Only opening a same-repository PR changing the experiment starts a trial
+# automatically. Use manual dispatch for a repeat. No result feeds ci.yml.
+on:
+  pull_request:
+    types: [opened]
+    branches: [main]
+    paths:
+      - .github/workflows/accept-trial.yml
+      - tools/Bench/Acceptance.lean
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        pair: [1, 2]
+        arm: [serial, left, right]
+    env:
+      LAKE_NO_CACHE: '1'
+      ARM: ${{ matrix.arm }}
+      PAIR: ${{ matrix.pair }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Build the gate
+        run: lake build mitos-gate
+      - name: Measure isolated acceptance
+        run: |
+          printf 'run=%s attempt=%s pair=%s arm=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$PAIR" "$ARM"
+          /usr/bin/time -v lake env lean -DwarningAsError=true --run tools/Bench/Acceptance.lean "$ARM"
