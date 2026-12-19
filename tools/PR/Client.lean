@@ -36,7 +36,8 @@ def readHead (number : Nat) (pr : Json) : Except String String := do
   let sha ← (← pr.getObjVal? "head").getObjValAs? String "sha"
   unless n == number && repoName == repo && state == "open" && !draft do
     throw "unexpected target"
-  unless sha.length == 40 && sha.toList.all (fun c => c.isDigit || ('a' ≤ c && c ≤ 'f')) do
+  unless sha.length == 40 && sha.toList.any (· != '0') &&
+      sha.toList.all (fun c => c.isDigit || ('a' ≤ c && c ≤ 'f')) do
     throw "invalid head"
   return sha
 

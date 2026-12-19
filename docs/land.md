@@ -11,6 +11,38 @@ trusted default branch. Jobs queue in the concurrency group `land-owner-commands
 GitHub receives them, and concurrent deliveries can arrive out of comment order. A later owner
 `/hold` or `/land` on the same PR stops the earlier request at its next read of the command.
 
+### Preview a comment in the terminal
+
+Use a trusted checkout of `main` and an authenticated GitHub CLI. Build with
+`lake build mitos-pr` and put `.lake/build/bin` on your PATH. The client always addresses
+`github.com/kitimark/mitos`. It accepts one positive decimal PR number. The following
+commands read the PR and show its current head and exact comment without posting.
+
+| Preview | Equivalent GitHub comment |
+|---|---|
+| `mitos-pr land 42` | `/land` |
+| `mitos-pr hold 42` | `/hold` |
+| `mitos-pr bench 42` | `/bench` (sample) |
+| `mitos-pr bench 42 --profile full` | `/bench full` |
+
+Append `--post` once to submit one new comment. Each invocation takes its own preview.
+Posting requires two matching reads of an open, non-draft PR within that invocation.
+A head can move between invocations or after the final read. If posting is unconfirmed,
+inspect the PR before trying again. The client never retries a write. Repeating a
+successful invocation with `--post` creates another request, so a second owner
+`/land` supersedes the first.
+
+The client uses only PR reads and comment creation through `gh api`. Give it PR read
+and issue comment access only. Never give it the updater App token. The receipt confirms
+posting only. Check Actions for acceptance and completion. All authority, branch checks,
+Git operations and merge decisions stay with trusted Land on `main`.
+
+You can always type the comment directly in GitHub. Use a new comment containing the
+exact command alone. Surrounding spaces, tabs, CR and LF are allowed. Benchmark requests
+neither start nor withdraw Land. The benchmark workflow is separate work in #1252.
+Land requires no Lean installation. Its offline reference in `tools/PR/Commands.lean`
+and the trusted Python adapter share the cases in `tools/PRTest/grammar.json`.
+
 ## What a job does
 
 1. It reads the command, the PR, its branch and `main`. The PR must be open, not a draft, and
