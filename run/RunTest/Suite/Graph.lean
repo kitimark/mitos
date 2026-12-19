@@ -236,6 +236,89 @@ private def replay (root tmp : System.FilePath) (webRow header json md : String)
       r.exitCode == 2 && r.stderr.contains "extract run: exited 137" &&
       !(← exists' (lost / "graph.json")) && !(← exists' (lost / "graph.md"))) ]
 
+/-- Compare both verifier verdicts against independent jq edits, including the
+external checker's existing tampering cases. One trusted selection suffices for all
+edits. A real rescan below checks the reference and the coordinated omission. -/
+private def verification (root tmp : System.FilePath) (onReqFact : String → String) :
+    IO (List (String × Bool)) := do
+  let report := tmp / "out1" / "graph.json"
+  let cli := root / "run" / ".lake" / "build" / "bin" / "mitos"
+  let flags := ["--repos", (tmp / "repos.tsv").toString, "--mitos-root", root.toString,
+    "--workspace", (root / "examples" / "acme").toString, "--clones", (tmp / "clones").toString,
+    "--worker-cache", (tmp / "worker-cache").toString]
+  let verify (file : System.FilePath) (args : List String) :=
+    sh cli.toString (["verify", file.toString] ++ flags ++ args).toArray
+  let parse (text : String) := IO.ofExcept ((Json.parse text).bind Verify.decode)
+  let edit (program : String) : IO String := do
+    let (code, out) ← sh "jq" #[program, report.toString]
+    unless code == 0 do throw (IO.userError out)
+    return out
+  let (a, _) ← IO.ofExcept (verifyArgs (tmp / "prepare") flags)
+  let p ← IO.ofExcept (← (prepare a).run)
+  let inputs := Verify.inputs p
+  let supplied (g : GraphJson) :=
+    assemble { p.base with judged := Verify.rows inputs g.files g.facts [] }
+  let control ← parse (← IO.FS.readFile report)
+  let reference := supplied control
+  let rejects (g : GraphJson) :=
+    !Verify.accepts g (supplied g) && !Verify.accepts g reference
+  let mut tests := [("verify rebuilds the complete fixture from the supplied claims",
+    Verify.accepts control reference && control.edges.length == 1)]
+  for name in ["wrong-commit", "changed-key", "displaced-span", "bad-chain"] do
+    let g ← parse (← IO.FS.readFile (tmp / s!"tampered-{name}" / "graph.json"))
+    tests := (s!"both modes reject {name}", rejects g) :: tests
+  for (name, program) in [
+      ("missing edge", ".edges = []"),
+      ("relabeled endpoint", ".edges[0].edge.providingRepo = \"web\""),
+      ("incorrect pin", ".repos[0].commit = .repos[1].commit"),
+      ("untrusted repository URL", ".repos[0].url = \"file:///missing\""),
+      ("incorrect record", ".plugins[0][1] = .plugins[1][1]"),
+      ("unknown kind", onReqFact ".fact.ident.kind = \"env\""),
+      ("wrong scope", onReqFact ".fact.scope = \"build\""),
+      -- Keep all relationships unchanged. Only the v1 kind check can reject this edit.
+      ("a relabeled toy requirement", ".facts |= map(if .fact.ident.kind == \"toy\" then .fact.ident.kind = \"env\" else . end)"),
+      ("altered assumption", ".edges[0].edge.assumes = []"),
+      ("forged designated pair", ".pinnedPairs = [[\"web\", \"sdk\"]]"),
+      ("hidden gap", ".skipped = []"),
+      ("hidden unresolved requirement", ".unresolved = []"),
+      ("missing file", ".files |= .[1:]"),
+      ("incomplete worker", ".files[0].ends = {\"ended\":{\"status\":\"timeout\"}}")] do
+    tests := (s!"both modes reject {name}", rejects (← parse (← edit program))) :: tests
+  -- Drop the requirement and edge, adjust both counts and renumber all later
+  -- facts and unresolved ids. Nothing in the retained facts implies the omission.
+  let removed := tmp / "subset.json"
+  IO.FS.writeFile removed (← edit (
+    ".edges[0].chain.requirement.id as $id | .edges = [] | .readings -= 1 | " ++
+    ".facts |= map(select(.id != $id) | if .id > $id then .id -= 1 else . end) | " ++
+    ".files |= map(if .plugin == \"GoMod\" and .repo == \"web\" then " ++
+    ".ends.read.readings -= 1 else . end) | " ++
+    ".unresolved |= map(if . > $id then . - 1 else . end)"))
+  let (c, summary) ← verify report ["--rescan"]
+  let (s, subset) ← verify removed []
+  let (d, different) ← verify removed ["--rescan"]
+  let (m, missing) ← verify (tmp / "missing-report") ["--rescan"]
+  let (f, failed) ← verify report ["--rescan", "--pinned", (tmp / "missing-pins").toString]
+  let unknown ← edit ".extra = 1"
+  let noVersion ← edit "del(.version)"
+  let duplicate := "{\"version\":1," ++ ((← IO.FS.readFile report).drop 1).toString
+  return tests.reverse ++ [
+    ("verify requires exact JSON fields and unique keys",
+      [unknown, noVersion, duplicate].all fun text => !((Json.parse text).bind Verify.decode).isOk),
+    ("verify cannot substitute a gate, result cache or output directory",
+      [["--gate", "other"], ["--result-cache", "old"], ["--out", "here"],
+        ["--rescan", "--rescan"]].all fun extra => !(verifyArgs tmp (flags ++ extra)).isOk),
+    ("verify rescan re-extracts through the built-in gate and displays policy skips",
+      c == 0 && summary.contains "Full rescan matched" && summary.contains "Incomplete coverage" &&
+        summary.contains "phase run GoMod" && !summary.contains "reused,"),
+    ("verify supplied facts accepts a consistent subset and disclaims completeness",
+      s == 0 && subset.contains "Verified supplied facts only" && subset.contains "0 edges" &&
+        subset.contains "Completeness requires --rescan" && !subset.contains "phase run GoMod"),
+    ("verify rescan catches coordinated omission of a requirement and all its consequences",
+      d == 1 && different.contains "rescan: facts differ" && different.contains "phase run GoMod"),
+    ("verify refuses missing inputs without publishing success",
+      m == 2 && missing.contains "missing-report" && f == 2 && failed.contains "missing-pins" &&
+        !failed.contains "Full rescan matched") ]
+
 def checks : IO (List (String × Bool)) := do
   let root ← findRoot (← IO.currentDir)
   let shared ← contracts root
@@ -397,12 +480,14 @@ def checks : IO (List (String × Bool)) := do
     | .error msg => unless has msg "not a plain identifier" do refused := false
     | .ok _ => refused := false
     IO.FS.removeFile file
+  let verified ← verification root tmp onReqFact
   let scans ← replay root tmp (repoLine "web") head json1 md1
   let queries ← offlineQueries bin outPin (tmp / "missing") outDiff
   let tests : List (String × Bool) :=
-    [ ("the product usage names scan, providers and both queries", help.exitCode == 2 &&
+    [ ("the product usage names scan, providers, verify and both queries", help.exitCode == 2 &&
         help.stdout.isEmpty && help.stderr.startsWith "usage: mitos scan " &&
         help.stderr.contains "| mitos providers <graph.json>" && !help.stderr.contains "mitos-run" &&
+        help.stderr.contains "| mitos verify <graph.json>" && help.stderr.contains "--rescan" &&
         help.stderr.contains "| mitos consumers <key>" && help.stderr.contains "| mitos explain <consumer> <provider>"),
       ("the fixture pins have the reviewed bytes",
         commit "web" == "40828f5b815dbe8e19e27c121c7ee1393e0d4d83" &&
@@ -447,6 +532,6 @@ def checks : IO (List (String × Bool)) := do
       ("pin-differs: a pinned file unlike its case gives exit 1, graph written",
         cDiff == 1 && (← exists' (outDiff / "graph.json"))) ]
   try IO.FS.removeDirAll tmp catch _ => pure ()
-  return shared ++ tests ++ scans ++ queries
+  return shared ++ tests ++ scans ++ queries ++ verified
 
 end RunTest.Suite.Graph

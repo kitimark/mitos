@@ -74,10 +74,23 @@ def providerLines (g : GraphJson) : List String := Id.run do
   return lines ++ groups ++ g.viewUnresolved.map fun f =>
     s!"Unresolved {f.fact.ident.key} at {factLocation f}"
 
-def readGraphJson (text : String) : Except String GraphJson := do
-  let g : GraphJson ← Lean.fromJson? (← Lean.Json.parse text)
+def decodeGraphJson (j : Lean.Json) : Except String GraphJson := do
+  let g : GraphJson ← Lean.fromJson? j
   if g.version != 1 then throw "unsupported graph.json version"
   return g
+
+theorem decodeGraphJson_version {j : Lean.Json} {g : GraphJson} (h : decodeGraphJson j = .ok g) :
+    g.version = 1 := by
+  simp only [decodeGraphJson, bind, Except.bind, pure, Except.pure] at h
+  split at h
+  · cases h
+  · split at h
+    · cases h
+    · cases h
+      simp_all
+
+def readGraphJson (text : String) : Except String GraphJson :=
+  (Lean.Json.parse text).bind decodeGraphJson
 
 def readProviders (text : String) : Except String (List String) :=
   (readGraphJson text).map providerLines

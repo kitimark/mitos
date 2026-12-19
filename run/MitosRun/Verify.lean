@@ -41,8 +41,7 @@ theorem supported_iff {f : Located} :
 /-- Lean's parser rejects duplicate keys. Round-trip the parsed JSON so that the
 derived decoder cannot silently default missing fields or discard extra ones. -/
 def decode (j : Lean.Json) : Except String GraphJson := do
-  let g : GraphJson ← Lean.fromJson? j
-  if g.version != 1 then throw "unsupported graph.json version"
+  let g ← decodeGraphJson j
   if !(Lean.toJson g == j) then throw "missing, extra or invalid graph.json fields"
   return g
 
@@ -51,12 +50,11 @@ theorem decode_exact {j : Lean.Json} {g : GraphJson} (h : decode j = .ok g) :
   simp only [decode, bind, Except.bind, pure, Except.pure] at h
   split at h
   · cases h
-  · split at h
+  · rename_i _ hd
+    split at h
     · cases h
-    · split at h
-      · cases h
-      · cases h
-        simp_all
+    · cases h
+      exact ⟨decodeGraphJson_version hd, by simp_all⟩
 
 /-- Replay the supplied marks in scan order. The counts only split the proposed
 facts into groups. Every selected (plugin, source) gets one row even for a short
@@ -73,6 +71,32 @@ def rows : List (String × Source) → List FileRow → List Located → List Re
     let row := judgeOne plugin src ⟨src.work, "ok", marks⟩
     rows rest files.tail (fs.drop n) (row :: acc)
 
+theorem judged_plugin (plugin : String) (src : Source) (r : Ran) :
+    (judgeOne plugin src r).1.plugin = plugin := by
+  unfold judgeOne
+  split <;> try split
+  all_goals rfl
+
+theorem mem_rows {trusted : List (String × Source)} {files : List FileRow}
+    {fs : List Located} {acc : List ResultCache.Row} {file : FileRow} {src : Source}
+    {marks : List Run.Mark} (h : (file, some (src, marks)) ∈ rows trusted files fs acc) :
+    (file, some (src, marks)) ∈ acc ∨
+      (file.plugin, src) ∈ trusted ∧ marksProblem marks = none := by
+  induction trusted generalizing files fs acc with
+  | nil => exact Or.inl (by simpa [rows] using h)
+  | cons head tail ih =>
+    obtain ⟨plugin, original⟩ := head
+    rw [rows] at h
+    rcases ih h with newly | ⟨hm, ok⟩
+    · rcases List.mem_cons.mp newly with eq | existing
+      · have hs := judgeOne_snd_eq_some_iff.mp (congrArg Prod.snd eq.symm)
+        obtain ⟨rfl, rfl, _, ok⟩ := hs
+        have hp := congrArg (fun x : ResultCache.Row => x.1.plugin) eq
+        simp only [judged_plugin] at hp
+        exact .inr ⟨List.mem_cons.mpr (.inl (by rw [hp])), ok⟩
+      · exact .inl existing
+    · exact .inr ⟨List.mem_cons_of_mem _ hm, ok⟩
+
 theorem rows_sources (trusted : List (String × Source)) (files : List FileRow)
     (fs : List Located) (acc : List ResultCache.Row) :
     let names := fun (r : ResultCache.Row) => (r.1.plugin, r.1.repo, r.1.path)
@@ -82,13 +106,18 @@ theorem rows_sources (trusted : List (String × Source)) (files : List FileRow)
   | nil => simp [rows]
   | cons head tail ih =>
     obtain ⟨plugin, src⟩ := head
-    have same (r : Ran) :
-        (judgeOne plugin src r).1.plugin = plugin := by
-      unfold judgeOne
-      split <;> try split
-      all_goals rfl
     simp only [rows, ih, List.reverse_cons, List.map_append, List.map_cons, List.map_nil,
-      same, judgeOne_fst_file, List.append_assoc, List.cons_append, List.nil_append]
+      judged_plugin, judgeOne_fst_file, List.append_assoc, List.cons_append, List.nil_append]
+
+/-- The flat list preserves plugin and Git source order. -/
+def inputs (p : Prepared) : List (String × Source) :=
+  (p.base.plugins.zip p.files).flatMap fun ((plugin, _), srcs, _) =>
+    srcs.map (plugin, ·)
+
+theorem inputs_mem {p : Prepared} {plugin : String} {s : Source} :
+    (plugin, s) ∈ inputs p ↔ ∃ digest srcs skipped,
+      ((plugin, digest), srcs, skipped) ∈ p.base.plugins.zip p.files ∧ s ∈ srcs := by
+  simp [inputs, List.mem_flatMap]
 
 /-- Only trusted command-line inputs enter the scan. A rescan uses a fresh output
 directory, the built-in gate and no result cache. Explicit gate selection also
@@ -107,9 +136,7 @@ theorem replayArgs_fresh (a : Args) :
 def expected (a : Args) (rescan : Bool) (g : GraphJson) : RunM Report := do
   if rescan then return ← graphPhases (replayArgs a)
   let p ← prepare (replayArgs a)
-  let selected := (p.base.plugins.zip p.files).flatMap fun ((plugin, _), srcs, _) =>
-    srcs.map (plugin, ·)
-  let data ← p.finish a (rows selected g.files g.facts [])
+  let data ← p.finish a (rows (inputs p) g.files g.facts [])
   return assemble data
 
 theorem rescan_independent (a : Args) (g : GraphJson) :
@@ -142,6 +169,23 @@ theorem accepts_evidence {g : GraphJson} {data : Gathered} (h : accepts g (assem
     Run.EveryEdgeEvidenced rs (build rs).facts (build rs).evidence
   exact ⟨build_facts rs, by rw [build_evidence, build_facts],
     by rw [build_unresolved, build_facts], build_evidenced rs⟩
+
+/-- Even an unresolved claim has a concrete source in the trusted selection.
+The report never supplies the text used to check the key. -/
+theorem supplied_anchored {trusted : List (String × Source)} {g : GraphJson} {data : Gathered}
+    (h : accepts g (assemble data)) (hr : data.judged = rows trusted g.files g.facts []) :
+    ∀ f ∈ g.facts, ∃ plugin src, (plugin, src) ∈ trusted ∧
+      f.repo = src.repo.name ∧ f.rev = src.repo.commit ∧ f.path = src.path ∧
+      f.origin = .extractor plugin ∧ f.fact.span.text src.text.toList = some f.fact.ident.key.toList := by
+  intro f hf
+  rw [(accepts_evidence h).1] at hf
+  obtain ⟨r, hi, repo, rev, path, origin, _, _, _, _, key⟩ :=
+    Run.admit_admitted (readingsAll data) f hf
+  obtain ⟨file, src, marks, hm, _, _, rfl⟩ :=
+    mem_readingsAll.mp (List.mem_of_getElem? hi)
+  rw [hr] at hm
+  have valid := (mem_rows hm).resolve_left (List.not_mem_nil)
+  exact ⟨file.plugin, src, valid.1, repo, rev, path, origin, key⟩
 
 /-- Diagnostic glue after a rejection. Never chooses the verdict. -/
 def diagnosis (g : GraphJson) (r : Report) : String :=

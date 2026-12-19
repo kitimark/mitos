@@ -135,8 +135,11 @@ theorem verifyArgs_safe {out : System.FilePath} {args : List String} {a : Args} 
     · cases h
       simp_all
 
-/-- IO glue. The temporary scan never writes, reads through or replaces the report. -/
+/-- IO glue. Read the report once and put temporary scan output in a fresh directory. -/
 def verifyMain (file : String) (args : List String) : IO UInt32 := do
+  if file.isEmpty || file.startsWith "--" then
+    IO.eprintln verifyUsage
+    return 2
   try
     IO.FS.withTempDir fun tmp => do
       let input : RunM (Bool × GraphJson × Report) := do

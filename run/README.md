@@ -3,14 +3,15 @@
 `mitos scan` checks pinned Git repositories and writes `graph.json` and
 `graph.md`. `mitos providers` reads the saved JSON and shows the consumers,
 source positions and unresolved requirements. Use `mitos consumers` to find
-a specific key or `mitos explain` to inspect one directed pair.
+a specific key or `mitos explain` to inspect one directed pair. Check the
+saved claims against trusted inputs with `mitos verify`.
 
 ## What you need
 
 - **Read a report.** The built `mitos` executable and the report are enough.
   `providers`, `consumers` and `explain` run offline, without a checkout,
   Lean, Git, GitHub credentials or a running service.
-- **Scan.** Run from the Mitos root on Linux as a non-root user with Git,
+- **Scan or verify.** Run from the Mitos root on Linux as a non-root user with Git,
   Bash, GNU coreutils and bubblewrap with unprivileged user namespaces.
   Keep the pinned Lean toolchain, Lake, core packages, built `mitos-gate` and
   the accepted plugin workspace available. The gate checks acceptance records
@@ -104,6 +105,51 @@ mitos explain web sdk --report "$d/both/graph.json"
   versions exit 2. These queries trust the supplied report. Keep the scan
   status and check gaps before drawing conclusions from an empty answer.
 
+## Verify a saved report
+
+Use the same trusted inputs and accepted workspace as the scan. The report
+supplies no Git URL, commit to fetch, executable or cache location. Both modes
+need the scan prerequisites. They read pinned Git blobs and call the built-in
+gate to check current records and select files. Each runs in a temporary
+directory and leaves the saved report untouched.
+
+```sh
+mitos verify "$d/both/graph.json" --repos "$d/repos.tsv" --clones "$d/both/clones"
+mitos verify "$d/both/graph.json" --repos "$d/repos.tsv" --clones "$d/both/clones" --rescan
+```
+
+- **Supplied facts** checks the reported marks against selected files in
+  scan order. It rechecks mark limits, order and uniqueness, reads keys from
+  their UTF-8 byte spans, and regenerates facts, ids, endpoints, chains,
+  assumptions, unresolved requirements and designated pairs. The entire
+  report must match, including the plugin record digests, counts and skips.
+  A consistent subset can pass. An author could delete a requirement, its
+  edge and the corresponding counts or propose a different admissible mark.
+- **Full rescan** independently extracts marks from every selected input
+  with every accepted plugin. Even duplicate contents go through separate
+  per-file sandboxes. A requirement omitted from the saved report now causes
+  a mismatch. This verifies the scan under the current extraction policies.
+  Both modes display the remaining coverage gaps for policy skips such as
+  oversized blobs or unreadable paths.
+- **Kinds** follow the current [v1 combinations](MitosRun/Verify.lean) of
+  extractor, identity, role and scope. A new combination requires review.
+  This compatibility check can move to model declarations once
+  [#1118](https://github.com/kitimark/mitos/issues/1118) lands. Use
+  `--rescan` to establish which marks the plugins actually emitted.
+
+Supply trusted `--pinned` and `--expect` inputs when verifying a designated
+corpus and its expected pairs. The expected pairs are an external check and
+are absent from graph.json. A private `--worker-cache` can reuse compiled
+workers. Both modes refuse `--result-cache`, `--gate` and `--out`.
+Use the [independent Git checker](check-evidence.sh) for a separate span
+and chain check.
+
+| Exit | Meaning |
+|---|---|
+| 0 | The named mode succeeded. The summary identifies its scope and any policy skips. |
+| 1 | The report differs from the trusted inputs or reconstruction, or a file, reading, pin or expectation failed. Check the named mismatch, such as `edges, endpoints or evidence chains differ`. |
+| 2 | Verification could not run to completion. Check arguments, report format, available Git objects, workspace and gate diagnostics. |
+
 ## How a scan runs
 
 `mitos scan` runs every accepted plugin. It can start up to four concurrent
@@ -138,6 +184,7 @@ waits for all calls in the group before reporting a failure or cleaning up.
 |---|---|
 | [Cli](MitosRun/Cli.lean) | Parse commands and write reports. |
 | [Queries](MitosRun/Queries.lean) | Select consumers and explain evidence from a saved report. |
+| [Verify](MitosRun/Verify.lean) | Reconstruct supplied claims or replay from trusted inputs and require a clean, exact report. |
 | [Pipeline](MitosRun/Pipeline.lean) | Plan the scan, read pinned Git objects, gather results and check pins. |
 | [Execution](MitosRun/Execution.lean) | Partition work, bound concurrency and restore input order. |
 | [ResultCache](MitosRun/ResultCache.lean) | Reuse successful marks by file content and restore scan order. |
