@@ -1,7 +1,7 @@
 module
 
 public import MitosRun.Pipeline
-public import MitosRun.Providers
+public import MitosRun.Queries
 
 @[expose] public section
 
@@ -111,14 +111,34 @@ def graphMain (args : List String) : IO UInt32 := do
     | .finished rep => IO.println (printable s!"mitos-run: {rep.graph.facts.length} facts, {rep.graph.evidence.length} edges, exit {o.exitCode}")
     return o.exitCode
 
-/-- Only the public command names change. One parser owns all scan options, including
-cache restrictions. Providers continues to read just the named report. -/
+def productUsage : IO UInt32 := do
+  IO.eprintln (usageFor "mitos" "scan" ++
+    " | mitos consumers <key> --report <graph.json>" ++
+    " | mitos explain <consumer> <provider> --report <graph.json>")
+  return 2
+
+/-- File and terminal glue. No repository or worker is needed for a query. -/
+def queryMain (q : Query.Request) (file : String) : IO UInt32 := do
+  if file.isEmpty || file.startsWith "--" then return ← productUsage
+  match ← (readText file).run with
+  | .error why => IO.eprintln (printable why); return 1
+  | .ok text =>
+    match readGraphJson text with
+    | .error why => IO.eprintln (printable why); return 2
+    | .ok g =>
+      for line in Query.lines q g do IO.println (printable line)
+      return 0
+
+/-- One parser owns all scan options, including cache restrictions. Report
+commands read just the named file. -/
 def productMain : List String → IO UInt32
   | "scan" :: args => graphMain ("graph" :: args)
   | ["providers", file] => graphMain ["providers", file]
-  | _ => do
-    IO.eprintln (usageFor "mitos" "scan")
-    return 2
+  | ["consumers", key, "--report", file] =>
+    if key.isEmpty || key.startsWith "--" then productUsage else queryMain (.consumers key) file
+  | ["explain", c, p, "--report", file] =>
+    if validName c && validName p then queryMain (.explain c p) file else productUsage
+  | _ => productUsage
 
 /-- All flag lists, including invalid ones, select exactly the existing IO action. -/
 theorem productMain_scan (args : List String) :
@@ -126,5 +146,14 @@ theorem productMain_scan (args : List String) :
 
 theorem productMain_providers (file : String) :
     productMain ["providers", file] = graphMain ["providers", file] := rfl
+
+theorem productMain_consumers (key file : String) (h : key.isEmpty = false)
+    (hf : key.startsWith "--" = false) :
+    productMain ["consumers", key, "--report", file] = queryMain (.consumers key) file := by
+  simp [productMain, h, hf]
+
+theorem productMain_explain (c p file : String) (hc : validName c = true) (hp : validName p = true) :
+    productMain ["explain", c, p, "--report", file] = queryMain (.explain c p) file := by
+  simp [productMain, hc, hp]
 
 end MitosRun

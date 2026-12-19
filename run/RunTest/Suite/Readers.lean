@@ -519,6 +519,57 @@ def providerChecks : List (String × Bool) :=
     ("providers: reject malformed and unsupported reports",
       isErr (readProviders "{}") && isErr (readProviders (Lean.toJson { report with version := 2 }).compress)) ]
 
+/-- Multiple origins, repeated consumers and ambiguous providers. Expected
+names and observations below are independent of the query implementation. -/
+def queryChecks : List (String × Bool) :=
+  let key := "example.com/sdk"
+  let byKey := Query.Request.consumers key
+  let pair := Query.Request.explain "web" "sdk"
+  let report := GraphJson.ofReport (assemble cannedGathered)
+  let fact (id : Nat) (repo plugin path kind : String) (role : FactKind) : Located :=
+    { id, repo, path, rev := oid1, origin := .extractor plugin,
+      fact := { kind := role, ident := ⟨kind, key⟩, span := ⟨0, 15⟩ } }
+  let p := fact 1 "sdk" "GoMod" "go.mod" "go-module" .provides
+  let other := { p with id := 2, repo := "also" }
+  let r := fact 3 "web" "GoMod" "go.mod" "go-module" .requires
+  let fs := [p, other, r, fact 4 "web" "GoImport" "a.go" "go-module" .requires,
+    fact 5 "web" "GoEnv" "env.go" "env" .requires,
+    fact 6 "web" "GhaUses" "test.yml" "gha-uses" .requires]
+  let g := { report with
+    facts := fs, edges := Run.graph Impl.resolve fs,
+    unresolved := (Impl.resolve fs).unresolved }
+  let view (q : Query.Request) (j : GraphJson) := String.intercalate "\n" (Query.lines q j)
+  let all := view byKey g
+  let why := view pair g
+  let pinned := view byKey { g with pinned := [⟨"web", "web", "go.mod", true⟩, ⟨"sdk", "sdk", "go.mod", true⟩] }
+  let gap (j : GraphJson) :=
+    let s := view (.consumers "unknown") j
+    s.contains "Incomplete coverage" && !s.contains "No matches"
+  [ ("consumers: show both providers and count a repeated consumer once",
+      all.contains "Ambiguous provider" && all.contains "web -> also" && all.contains "web -> sdk" &&
+        all.contains "Consumers (1): web"),
+    ("consumers: ambiguity requires distinct providers for one typed identity",
+      !Query.ambiguous [p, p, fact 7 "elsewhere" "P" "a" "other" .provides]),
+    ("explain: only the requested direction and provider, distinguish declaration from source",
+      why.contains "web -> sdk" && !why.contains "web -> also" &&
+        why.contains "Go module declaration [go-module]" && why.contains "Go source import [go-module]" &&
+        !(view (.explain "sdk" "web") g).contains "web -> sdk"),
+    ("explain: missing references have their own types and no claimed provider",
+      why.contains "unassigned to any provider (2 of 2)" && why.contains "environment read [env]" &&
+        why.contains "workflow reference [gha-uses]"),
+    ("consumers: both endpoints and unresolved references respect pins",
+      pinned.contains "web -> sdk" && !pinned.contains "web -> also" && !pinned.contains "Ambiguous" &&
+        !pinned.contains "source import" && !pinned.contains "Unresolved for this key"),
+    ("consumers: literal keys, no prefix matching",
+      (view (.consumers "example.com/s") g).contains "No matches in this view."),
+    ("consumers: a declared provider without matches is present",
+      let s := view (.consumers "example.com/web") report
+      s.contains "Provider " && s.contains "No matches" && !s.contains "No provider"),
+    ("consumers: gaps never become a clean negative",
+      gap { g with plugins := [] } && gap { g with skipped := oddReport.skipped } &&
+        gap { g with notUtf8Paths := 1 } && gap { g with files := [{ fileRow webSrc 0 with ends := .ended "failed" }] } &&
+        gap { g with pinned := [⟨"sdk", "sdk", "go.mod", false⟩] }) ]
+
 /-! ### Arguments -/
 
 def argChecks : List (String × Bool) :=
@@ -546,6 +597,6 @@ def askChecks : List (String × Bool) :=
 
 def checks : IO (List (String × Bool)) :=
   return validators ++ tables ++ trees ++ selects ++ marks ++ runs ++ marksProblems ++ chunkChecks ++
-    calls ++ settles ++ admits ++ graphs ++ assembles ++ mdChecks ++ providerChecks ++ argChecks ++ askChecks
+    calls ++ settles ++ admits ++ graphs ++ assembles ++ mdChecks ++ providerChecks ++ queryChecks ++ argChecks ++ askChecks
 
 end RunTest.Suite.Readers
