@@ -1042,77 +1042,12 @@ if (cd "$cleanws/core" && lake update >"$tmp/lake.out" 2>&1) \
 else
   cat "$tmp/lake.out" >"$out"
 fi
-if [ "$lock_ec" = 0 ] && grep -q '^def Mitos.Core.Spec.cleanSpec ' "$cleanws/statements.lock" \
-    && ! grep -q '^ext ' "$cleanws/statements.lock"; then
-  ok "a toy spec that reaches no package builds and locks with no ext line"
-else
-  bad "a toy spec that reaches no package builds and locks with no ext line"
+# The clean lock is still input to the LEAN_PATH cases below. LockPackageManifest
+# checks its content and the root/core manifest diagnostics in lake test.
+if [ "$lock_ec" != 0 ] || [ ! -f "$cleanws/statements.lock" ]; then
+  bad "could not prepare the clean lock for the LEAN_PATH cases"
   echo "$pass passed, $fail failed"
   exit 1
-fi
-
-mandir="$tmp/manifests"
-mkdir -p "$mandir/core/Mitos"
-pin aaa >"$mandir/lake-manifest.json"
-pin bbb >"$mandir/core/lake-manifest.json"
-cp "$cleanws/statements.lock" "$mandir/statements.lock"
-cp -R "$cleanws/core/Mitos/Core" "$mandir/core/Mitos/Core"
-clean_env
-lock_ec=0
-(cd "$mandir" && "$bin" lock --check >"$out" 2>&1) || lock_ec=$?
-if [ "$lock_ec" = 1 ] && grep -q 'toyext' "$out" && grep -q 'disagree' "$out" \
-    && grep -q 'statements.lock up to date' "$out" \
-    && grep -q 'every spec module is reached' "$out"; then
-  ok "root and core manifests that differ exit 1"
-else
-  bad "root and core manifests that differ exit 1"
-fi
-
-pin aaa >"$mandir/core/lake-manifest.json"
-lock_ec=0
-(cd "$mandir" && "$bin" lock --check >"$out" 2>&1) || lock_ec=$?
-if [ "$lock_ec" = 0 ] && grep -q 'statements.lock up to date' "$out"; then
-  ok "identical git pins agree"
-else
-  bad "identical git pins agree"
-fi
-
-printf '{not json' >"$mandir/lake-manifest.json"
-lock_ec=0
-(cd "$mandir" && "$bin" lock --check >"$out" 2>&1) || lock_ec=$?
-if [ "$lock_ec" = 1 ] && grep -q 'not JSON' "$out" \
-    && grep -q 'statements.lock up to date' "$out" \
-    && grep -q 'every spec module is reached' "$out"; then
-  ok "a manifest that is not JSON is refused"
-else
-  bad "a manifest that is not JSON is refused"
-fi
-
-pin aaa >"$mandir/lake-manifest.json"
-rm "$mandir/core/lake-manifest.json"
-lock_ec=0
-(cd "$mandir" && "$bin" lock --check >"$out" 2>&1) || lock_ec=$?
-if [ "$lock_ec" = 1 ] && grep -q 'cannot be read' "$out"; then
-  ok "a missing manifest is refused"
-else
-  bad "a missing manifest is refused"
-fi
-
-mkdir -p "$mandir/core"
-python3 - "$mandir/lake-manifest.json" <<'PY'
-import json, sys
-p = sys.argv[1]
-j = json.load(open(p))
-del j["packages"][0]["rev"]
-json.dump(j, open(p, "w"))
-PY
-pin aaa >"$mandir/core/lake-manifest.json"
-lock_ec=0
-(cd "$mandir" && "$bin" lock --check >"$out" 2>&1) || lock_ec=$?
-if [ "$lock_ec" = 1 ] && grep -q 'toyext' "$out"; then
-  ok "a git package without a rev is refused"
-else
-  bad "a git package without a rev is refused"
 fi
 
 repo_env
