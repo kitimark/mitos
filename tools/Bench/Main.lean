@@ -1,6 +1,7 @@
 module
 
 import Bench.Compare
+meta import Bench.Compare
 
 /-! Run only from a trusted harness checkout. The observation subprocess receives
 the compiled plan and writes partial measurements. Only Lean publishes a verdict. -/
