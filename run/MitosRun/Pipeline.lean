@@ -255,8 +255,15 @@ def recordDigest (ws : System.FilePath) (plugin : String) : RunM String := do
     throw s!"sha256sum of the record of {plugin}: {err}"
   return hex
 
-/-- The IO phases of the run, up to what `assemble` takes; a thrown string aborts the run. -/
-def gather (a : Args) : RunM Gathered := do
+/-- The trusted inputs shared by scan and verification. Only the accepted workspace
+selects paths and only pinned Git trees supply bytes. -/
+structure Prepared where
+  setting : Setting
+  trees : List Tree
+  files : List (List Source × List SkipRow)
+  base : Gathered
+
+def prepare (a : Args) : RunM Prepared := do
   let repos ← orAbort a.repos.toString (readRepos (← readText a.repos))
   let pinned ← match a.pinned with
     | none => pure []
@@ -277,18 +284,34 @@ def gather (a : Args) : RunM Gathered := do
   let paths := askPaths (all.map (·.2))
   let unaskable : List SkipRow := (all.filter fun x => !askable x.2).map fun (repo, path) =>
     { plugin := none, repo, path, why := .unaskable }
-  let mut judged : Array (FileRow × Option (Source × List Run.Mark)) := #[]
-  let mut skipped : Array SkipRow := unaskable.toArray
   let sels ← plugins.mapM fun (plugin, _) => do
     return (plugin, Std.HashSet.ofList (← timed s!"select {plugin}" (selectAll s plugin paths)))
   let files ← timed "read blobs" (gatherAll s sels ts (stage := false))
+  let base : Gathered :=
+    { repos, plugins, judged := [], skipped := unaskable ++ files.flatMap Prod.snd,
+      notUtf8Paths := (ts.map (·.listing.notUtf8)).sum, pins := [], expected, pinned }
+  return ⟨s, ts, files, base⟩
+
+def Prepared.finish (p : Prepared) (a : Args) (judged : List ResultCache.Row) : RunM Gathered := do
+  let pins ← match a.pinned with
+    | none => pure []
+    | some c => checkPins c p.trees p.base.pinned
+  if ← p.setting.work.pathExists then IO.FS.removeDirAll p.setting.work
+  return { p.base with judged, pins }
+
+/-- The IO phases of the run, up to what `assemble` takes. A thrown string aborts the run. -/
+def gather (a : Args) : RunM Gathered := do
+  let p ← prepare a
+  let s := p.setting
+  let files := p.files
+  let mut judged : Array ResultCache.Row := #[]
   let written ← IO.mkRef ({} : Std.HashSet String)
   let reuse ← a.resultCache.mapM fun dir => do
     let gate ← ResultCache.digest s.gate
     let runner ← ResultCache.digest (← IO.appPath)
     let keys ← timed "hash blobs" (contentKeys written (files.flatMap (·.1)))
     return (dir / "mitos-results-v1", gate ++ " " ++ runner, keys)
-  for ((plugin, record), (srcs, skips)) in plugins.zip files do
+  for ((plugin, record), (srcs, _)) in p.base.plugins.zip files do
     let fresh := fun (inputs : List Source) => do
       if !inputs.isEmpty then
         timed s!"stage {plugin}" (stageOnce written inputs)
@@ -303,14 +326,8 @@ def gather (a : Args) : RunM Gathered := do
             let some key := keys[src.work]? | throw (IO.userError "missing input digest")
             return key
     judged := judged ++ rows.toArray
-    skipped := skipped ++ skips.toArray
   IO.eprintln s!"mitos-run: staged {(← written.get).size} blobs"
-  let pins ← match a.pinned with
-    | none => pure []
-    | some c => checkPins c ts pinned
-  if ← s.work.pathExists then IO.FS.removeDirAll s.work
-  return { repos, plugins, judged := judged.toList, skipped := skipped.toList,
-           notUtf8Paths := (ts.map (·.listing.notUtf8)).sum, pins, expected, pinned }
+  p.finish a judged.toList
 
 /-- The phases of the run, up to the report. -/
 def graphPhases (a : Args) : RunM Report := do
