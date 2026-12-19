@@ -12,7 +12,7 @@ For one arm locally, set `arm` to `serial`, `left` or `right` and run
 
 ```sh
 export LAKE_NO_CACHE=1
-lake build mitos-gate
+lake build mitos-gate MitosGate.AcceptanceEvidence
 /usr/bin/time -v lake env lean -DwarningAsError=true --run tools/Bench/Acceptance.lean "$arm"
 ```
 
@@ -38,6 +38,29 @@ For each repetition, use the job logs and GitHub start and finish times.
    process peak, not simultaneous memory across two machines. Discard failed
    pairs and report the reason. Report queue skew and cache differences.
 
-These are diagnostic logs. Any future change to admission needs a separate,
-fail-closed evidence verifier and owner review. Keep both cheat modes and
-the current sandbox limits.
+## Checking trial evidence
+
+Each measurement job uploads its raw gate stdout for whole-inventory lint
+and for each selected plugin, plus a manifest. A seventh job reads the
+artifacts from this run in separate directories. It builds the gate on a
+clean checkout, obtains the plugin list again, and computes the expected
+manifest for each arm. This binds each output to the run, attempt, pair,
+arm, commit, Git tree, model lock, every committed record and the SHA-256
+of each log. The only variable field allowed when comparing validated gate
+output with its serial control is the built-check duration in milliseconds.
+The raw digest still covers that field.
+
+A failed job, a stale attempt, any missing or extra partition, an unexpected
+file or a changed verdict invalidates the comparison. Logs and manifests must
+be regular UTF-8 files no larger than 1 MiB each. If retrying, rerun **all**
+jobs together. To reproduce the checks locally run
+
+```sh
+lake test -- --jobs 1 --suite AcceptanceEvidence --suite WorkflowNoCache
+```
+
+The workflow passes its job result and revision through the Actions context.
+The manifest checks consistency within a run. They cannot authenticate a
+producer that controls both a log and its manifest. A PR can also change
+the trial itself. Keep the serial acceptance lane and both cheat modes.
+Any change to admission needs a trusted workflow and owner review.
