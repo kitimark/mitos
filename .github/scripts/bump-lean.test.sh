@@ -716,8 +716,10 @@ check_workflow() {
     || { printf 'canary has no waiting summary\n' >&2; return 1; }
   printf '%s\n' "$canary" | grep -q 'Early warning, not a failure of main' \
     || { printf 'canary dropped the FAILED summary\n' >&2; return 1; }
-  printf '%s\n' "$canary" | grep -q 'lake build' \
+  printf '%s\n' "$canary" | grep -Fxq '          lake build' \
     || { printf 'canary dropped lake build\n' >&2; return 1; }
+  [[ $canary == *$'\n          lake build LintLibraries\n          lake exe mitos-gate cheats --jobs 4\n'* ]] \
+    || { printf 'canary must build the lint libraries before judging cheats\n' >&2; return 1; }
   grep -qE '^  step "[^"]*" \.github/scripts/bump-lean\.test\.sh$' "$lanes" \
     || { printf 'CI does not run the bump test (ci-lane.sh rules)\n' >&2; return 1; }
 }

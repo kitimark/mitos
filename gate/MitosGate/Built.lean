@@ -105,10 +105,10 @@ doc comments writes at Lean v4.36.0. None of them changes which code runs for a 
 constant. `implementedByAttr` is listed only for the pairs `implementedByViolations` accepts.
 Every other extension (`externAttr`, `exportAttr`, `regularInitAttr`, `builtinInitAttr`,
 `Compiler.CSimp.ext`, `neverExtractAttr`, the parser, macro and elaborator tables, and any
-extension a later Lean adds) is a violation. `Suite.BuiltCheck` reads an honest probe file and
-`accept` reads acme's build against this list, so a toolchain bump shows each new extension
-honest code writes. -/
-def allowedExtensions : List String :=
+extension a later Lean adds outside the versioned exceptions below) is a violation.
+`Suite.BuiltCheck` reads an honest probe file and `accept` reads acme's build against this
+list, so a toolchain bump shows each new extension honest code writes. -/
+def baseExtensions : List String :=
   [ -- names, scopes, ranges, docs
     "_private.Lean.Namespace.0.Lean.namespacesExt", "Lean.protectedExt", "Lean.declRangeExt",
     "Lean.docStringExt", "_private.Lean.DocString.Extension.0.Lean.moduleDocExt",
@@ -138,6 +138,32 @@ def allowedExtensions : List String :=
     "_private.Lean.Compiler.LCNF.Specialize.0.Lean.Compiler.LCNF.Specialize.specCacheExt",
     "Lean.Compiler.LCNF.UnreachableBranches.functionSummariesExt", "Lean.Compiler.inlineAttrs",
     "Lean.Compiler.implementedByAttr" ]
+
+/-- Additional metadata in Lean 4.37.0, selected by the gate's own toolchain.
+
+* `Elab.Structural.registerEqnsInfo` also records the recursive argument position.
+  `Meta.WHNF` reads that index to decide whether to unfold a term.
+* `registerSimpleScopedEnvExtensionWithSummaries` indexes exported global entries.
+  `InstanceModuleSummary.addImported` and `SimpModuleSummary.addImported` use those
+  indices for instance search and simplification, respectively.
+
+These are elaborator data for the already admitted equation, instance and simp tables.
+None redirects a compiled declaration. Other summaries, including compiler extensions,
+need their own review. -/
+def additionalExtensions (version : String) : List String :=
+  if version = "4.37.0" then
+    ["Lean.Meta.structuralRecArgPosExt", "Lean.Meta.instanceExtension.moduleSummary",
+     "Lean.Meta.simpExtension.moduleSummary"]
+  else []
+
+def allowedExtensions : List String := baseExtensions ++ additionalExtensions Lean.versionString
+
+theorem mem_additionalExtensions_iff {version name : String} :
+    name ∈ additionalExtensions version ↔
+      version = "4.37.0" ∧ (name = "Lean.Meta.structuralRecArgPosExt" ∨
+        name = "Lean.Meta.instanceExtension.moduleSummary" ∨
+        name = "Lean.Meta.simpExtension.moduleSummary") := by
+  by_cases h : version = "4.37.0" <;> simp [additionalExtensions, h]
 
 def extensionViolations (m : Facts) : Array Violation :=
   m.extensions.filterMap fun e =>

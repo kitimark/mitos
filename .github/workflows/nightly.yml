@@ -352,6 +352,8 @@ jobs:
           (cd core && lake check)
           (cd core && lake comparator)
           lake exe mitos-gate accept --all --no-record
+          # Fresh candidates lack the test-only syntax imports normally built by mitos-test.
+          lake build LintLibraries
           lake exe mitos-gate cheats --jobs 4
           lake --dir eval/mutants build
           lake --dir eval/mutants exe mitos-mutants

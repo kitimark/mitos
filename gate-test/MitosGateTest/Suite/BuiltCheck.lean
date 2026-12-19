@@ -342,6 +342,21 @@ def compiledNames (vs : Array Violation) : List String :=
 def run (ctx : Context) : CheckM Unit := do
   for (n, m, want) in pure do
     expectEq s!"built rules: {n}" (sorted (ids m)) (sorted want)
+  let metadata := ["Lean.Meta.structuralRecArgPosExt", "Lean.Meta.instanceExtension.moduleSummary",
+    "Lean.Meta.simpExtension.moduleSummary"]
+  expectEq "built extensions: exact additions on 4.37.0" (additionalExtensions "4.37.0") metadata
+  for v in ["4.36.0", "4.37.0-rc2", "4.37.1", "4.38.0", ""] do
+    expectEq s!"built extensions: no additions on '{v}'" (additionalExtensions v) []
+  let withEntry (m : Facts) (name : String) :=
+    { m with extensions := m.extensions.push ⟨name, 1⟩ }
+  for name in metadata do
+    expectEq s!"built extensions: {name} only on the audited toolchain"
+      (ids (withEntry honest name)) (if Lean.versionString == "4.37.0" then [] else ["built:extension"])
+  let withMetadata := metadata.foldl withEntry honest
+  for name in ["Lean.Compiler.CSimp.ext.moduleSummary", "Lean.Meta.simpExtension.moduleSummary.extra",
+      "Lean.Meta.structuralRecArgPosExt2", "Lean.externAttr", "Lean.Compiler.CSimp.ext"] do
+    expect s!"built extensions: metadata cannot conceal {name}"
+      ((violations (withEntry withMetadata name)).any fun v => v.rule == .extension && v.subject == name)
   let leanPath := (← IO.getEnv "LEAN_PATH").getD ""
   let root ← IO.FS.realPath ctx.root
   let (results, twin, twinModule) ← IO.FS.withTempDir fun tmp => do
@@ -352,7 +367,12 @@ def run (ctx : Context) : CheckM Unit := do
       ← readProbe root tmp leanPath "ProbeImportedTwinModule" probeImportedTwinModule)
   for (n, want, got) in results do
     match got with
-    | .ok m => expectEq s!"built reader: {n}" (sorted (ids m)) (sorted want)
+    | .ok m =>
+      expectEq s!"built reader: {n}" (sorted (ids m)) (sorted want)
+      if n == "ProbeHonest" && Lean.versionString == "4.37.0" then
+        for name in metadata do
+          expect s!"built reader: honest probe writes {name}"
+            (m.extensions.any fun e => e.name == name && e.entries > 0)
     | .error e => expect s!"built reader: {n}" false e
   match twin, twinModule with
   | .ok p, .ok m =>
