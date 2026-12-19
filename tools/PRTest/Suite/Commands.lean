@@ -82,6 +82,9 @@ def run (ctx : Context) : CheckM Unit := do
         ["land", "0"], ["land", "042"], ["land", "owner/repo#42"], ["merge", "42"]] do
       expectEq s!"reject {bad}" (PR.parse bad) none
     check "duplicate flag" (args ++ ["--post"]) [] 2 "usage:"
+    check "another explicit request is one fresh comment" args (post "/land") 0
+      "Posted https://github.com/kitimark/mitos/pull/42#issuecomment-8"
+      "ok" pr ((receipt "/land").replace "id\":7" "id\":8")
     check "ambiguous PR" ["hold", "42", "43", "--post"] [] 2 "usage:"
     check "read failed" args get 1 "Cannot read" "read-error"
     for (label, bad) in [("repo", pr.replace "kitimark" "other"), ("number", pr.replace "42" "43"),
