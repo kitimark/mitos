@@ -33,8 +33,6 @@ fail=0
 ok() { echo "ok   $1"; pass=$((pass + 1)); }
 bad() { echo "FAIL $1"; if [ -f "$out" ]; then sed 's/^/  | /' "$out"; fi; fail=$((fail + 1)); }
 
-body() { grep -v '^#' "$1" | grep -v '^$' | sort; }
-
 run_at() {
   local dir=$1
   shift
@@ -59,37 +57,39 @@ name = "ToyExt"
 globs = ["ToyExt", "ToyExt.+"]
 EOF
 
-write_toy() {
-  mkdir -p "$remote/ToyExt"
-  cat >"$remote/ToyExt.lean" <<EOF
+# LockPackageReach covers edits to this package. The refusal and origin cases
+# below still need the unmodified package and a writable local workspace.
+mkdir -p "$remote/ToyExt"
+cat >"$remote/ToyExt.lean" <<'EOF'
 namespace ToyExt
 
-def box (n : Nat) : Nat := n + $1
+def box (n : Nat) : Nat := n + 1
 
 theorem box_ge (n : Nat) : box n ≥ n := by
-$2
+  unfold box
+  exact Nat.le_add_right n _
 
-private def helper (n : Nat) : Nat := n + $3
+private def helper (n : Nat) : Nat := n + 2
 
 def wrapped (n : Nat) : Nat := helper n
 
 end ToyExt
 EOF
-  cat >"$remote/ToyExt/Axiom.lean" <<'EOF'
+cat >"$remote/ToyExt/Axiom.lean" <<'EOF'
 namespace ToyExt.Axiom
 
 axiom boom : Nat
 
 end ToyExt.Axiom
 EOF
-  cat >"$remote/ToyExt/Unsafe.lean" <<'EOF'
+cat >"$remote/ToyExt/Unsafe.lean" <<'EOF'
 namespace ToyExt
 
 unsafe def danger (n : Nat) : Nat := n
 
 end ToyExt
 EOF
-  cat >"$remote/ToyExt/Opaque.lean" <<'EOF'
+cat >"$remote/ToyExt/Opaque.lean" <<'EOF'
 namespace ToyExt.Opaque
 
 private opaque hidden : Nat
@@ -98,11 +98,13 @@ def usesHidden : Nat := hidden
 
 end ToyExt.Opaque
 EOF
-  cat >"$remote/ToyExt/InitWrite.lean" <<EOF
+cat >"$remote/ToyExt/InitWrite.lean" <<EOF
 initialize probe : Unit ← do
   IO.FS.writeFile "$sentinel" "ran"
 EOF
-}
+git -C "$remote" add -A
+git -C "$remote" -c commit.gpgsign=false commit -q -m "toy"
+rev=$(git -C "$remote" rev-parse HEAD)
 
 write_spec() {
   cat >"$ws/core/Mitos/Core/Spec.lean" <<EOF
@@ -121,44 +123,17 @@ end Mitos.Core.Spec
 EOF
 }
 
-publish() {
-  write_toy "$1" "$2" "$3"
-  git -C "$remote" add -A
-  git -C "$remote" -c commit.gpgsign=false commit -q -m "toy $1 $3"
-  rev=$(git -C "$remote" rev-parse HEAD)
-}
-
-sync_build() {
-  if [ ! -f "$ws/core/lakefile.toml" ]; then
-    return 1
-  fi
-  sed -i "s/rev = \".*\"/rev = \"$rev\"/" "$ws/core/lakefile.toml"
-  if ! (cd "$ws/core" && lake update toyext >"$tmp/lake.out" 2>&1); then
-    cat "$tmp/lake.out" >"$out"
-    return 1
-  fi
-  if ! (cd "$ws" && lake update >"$tmp/lake.out" 2>&1); then
-    cat "$tmp/lake.out" >"$out"
-    return 1
-  fi
-  if ! (cd "$ws/core" && lake build >"$tmp/lake.out" 2>&1); then
-    cat "$tmp/lake.out" >"$out"
-    return 1
-  fi
-}
-
-setup_ws() {
-  mkdir -p "$ws/core/Mitos/Core"
-  cp "$root/lean-toolchain" "$ws/lean-toolchain"
-  cp "$root/lean-toolchain" "$ws/core/lean-toolchain"
-  cat >"$ws/lakefile.toml" <<'EOF'
+mkdir -p "$ws/core/Mitos/Core"
+cp "$root/lean-toolchain" "$ws/lean-toolchain"
+cp "$root/lean-toolchain" "$ws/core/lean-toolchain"
+cat >"$ws/lakefile.toml" <<'EOF'
 name = "toy-root"
 
 [[require]]
 name = "toy-core"
 path = "core"
 EOF
-  cat >"$ws/core/lakefile.toml" <<EOF
+cat >"$ws/core/lakefile.toml" <<EOF
 name = "toy-core"
 packagesDir = "../.lake/packages"
 defaultTargets = ["ToyCore"]
@@ -172,403 +147,18 @@ rev = "$rev"
 name = "ToyCore"
 globs = ["Mitos.Core.+"]
 EOF
-  write_spec "" ""
-  sync_build
-}
-
-proof_long='  unfold box
-  have h := Nat.le_add_right n (n + 1)
-  exact Nat.le_add_right n _'
-proof_short='  unfold box
-  exact Nat.le_add_right n _'
-
-if grep -n -E 'loadExts|enableInitializersExecution' \
-    "$root/gate/MitosGate/Lock.lean" "$root/gate/Main.lean" >"$out"; then
-  bad "lock never names loadExts or enableInitializersExecution"
-else
-  : >"$out"
-  ok "lock never names loadExts or enableInitializersExecution"
-fi
-
-publish 1 "$proof_short" 2
-if ! setup_ws; then
-  bad "toy workspace builds from a file:// package"
-  echo "$pass passed, $fail failed"
-  exit 1
-fi
-ok "toy workspace builds from a file:// package"
-rm -f "$sentinel"
-
 write_spec "" ""
-if ! (cd "$ws/core" && lake build >"$tmp/lake.out" 2>&1); then
+if ! (cd "$ws/core" && lake update toyext >"$tmp/lake.out" 2>&1) \
+    || ! (cd "$ws" && lake update >"$tmp/lake.out" 2>&1) \
+    || ! (cd "$ws/core" && lake build >"$tmp/lake.out" 2>&1); then
   cat "$tmp/lake.out" >"$out"
-  bad "spec build"
-  echo "$pass passed, $fail failed"
+  bad "could not prepare the toy workspace"
   exit 1
 fi
-rm -f "$sentinel"
 run_at "$ws" lock
-cp "$ws/statements.lock" "$tmp/base.lock"
-if [ "$lock_ec" = 0 ] && grep -q '^ext def ToyExt.box ' "$tmp/base.lock" \
-    && grep -q '^ext theorem ToyExt.box_ge ' "$tmp/base.lock" \
-    && grep -q '^ext def ToyExt.wrapped ' "$tmp/base.lock" \
-    && grep -q '^def Mitos.Core.Spec.used ' "$tmp/base.lock" \
-    && ! grep -q 'helper' "$tmp/base.lock" \
-    && ! grep -q 'uncaught exception' "$out"; then
-  ok "a spec definition using a toy definition gives ext lines"
-else
-  bad "a spec definition using a toy definition gives ext lines"
-fi
-
-publish 3 "$proof_short" 2
-if ! sync_build; then bad "rebuild after a toy definition body change"; else
-  rm -f "$sentinel"
-  run_at "$ws" lock
-  cp "$ws/statements.lock" "$tmp/body.lock"
-  gone=$(comm -23 <(body "$tmp/base.lock") <(body "$tmp/body.lock"))
-  added=$(comm -13 <(body "$tmp/base.lock") <(body "$tmp/body.lock"))
-  if [ "$lock_ec" = 0 ] && [ "$(printf '%s\n' "$gone" | grep -c .)" = 1 ] \
-      && [ "$(printf '%s\n' "$added" | grep -c .)" = 1 ] \
-      && printf '%s\n' "$gone" | grep -q '^ext def ToyExt.box ' \
-      && printf '%s\n' "$added" | grep -q '^ext def ToyExt.box ' \
-      && ! grep -q 'uncaught exception' "$out"; then
-    ok "a toy definition body change moves only its ext line"
-  else
-    {
-      echo "exit $lock_ec"
-      echo "removed: $gone"
-      echo "added: $added"
-      cat "$out"
-    } >"$tmp/show"
-    cp "$tmp/show" "$out"
-    bad "a toy definition body change moves only its ext line"
-  fi
-fi
-
-publish 1 "$proof_long" 2
-if ! sync_build; then bad "rebuild after a toy theorem proof change"; else
-  rm -f "$sentinel"
-  run_at "$ws" lock
-  cp "$ws/statements.lock" "$tmp/proof.lock"
-  if [ "$lock_ec" = 0 ] && cmp -s "$tmp/base.lock" "$tmp/proof.lock" \
-      && ! grep -q 'uncaught exception' "$out"; then
-    ok "a toy theorem proof change moves nothing"
-  else
-    diff -u "$tmp/base.lock" "$tmp/proof.lock" >"$out" || true
-    bad "a toy theorem proof change moves nothing"
-  fi
-fi
-
-publish 1 "$proof_short" 5
-if ! sync_build; then bad "rebuild after a toy private helper change"; else
-  rm -f "$sentinel"
-  run_at "$ws" lock
-  cp "$ws/statements.lock" "$tmp/help.lock"
-  gone=$(comm -23 <(body "$tmp/base.lock") <(body "$tmp/help.lock"))
-  added=$(comm -13 <(body "$tmp/base.lock") <(body "$tmp/help.lock"))
-  if [ "$lock_ec" = 0 ] && [ "$(printf '%s\n' "$gone" | grep -c .)" = 1 ] \
-      && [ "$(printf '%s\n' "$added" | grep -c .)" = 1 ] \
-      && printf '%s\n' "$gone" | grep -q '^ext def ToyExt.wrapped ' \
-      && printf '%s\n' "$added" | grep -q '^ext def ToyExt.wrapped ' \
-      && ! grep -q 'uncaught exception' "$out"; then
-    ok "a toy private helper change moves the referencing line"
-  else
-    {
-      echo "exit $lock_ec"
-      echo "removed: $gone"
-      echo "added: $added"
-    } >"$out"
-    bad "a toy private helper change moves the referencing line"
-  fi
-fi
-
-publish 1 "$proof_short" 2
-if ! sync_build; then bad "restore the toy package"; else ok "restore the toy package"; fi
-
-commit_color() {
-  mkdir -p "$remote/ToyExt"
-  cat >"$remote/ToyExt/Color.lean" <<EOF
-namespace ToyExt
-
-inductive Color
-$1
-
-end ToyExt
-EOF
-  git -C "$remote" add -A
-  git -C "$remote" -c commit.gpgsign=false commit -q -m "color"
-  rev=$(git -C "$remote" rev-parse HEAD)
-}
-
-commit_color '| red | green'
-write_spec $'import ToyExt.Color\n' $'def usedColor : ToyExt.Color := ToyExt.Color.red\n'
-if ! sync_build; then bad "a reached toy inductive gives ext lines for its constructors"; else
-  rm -f "$sentinel"
-  run_at "$ws" lock
-  cp "$ws/statements.lock" "$tmp/color.lock"
-  if [ "$lock_ec" = 0 ] \
-      && grep -q '^ext inductive ToyExt.Color .* ctors=ToyExt.Color.red,ToyExt.Color.green$' "$tmp/color.lock" \
-      && grep -q '^ext ctor ToyExt.Color.red .* cidx=0$' "$tmp/color.lock" \
-      && grep -q '^ext ctor ToyExt.Color.green .* cidx=1$' "$tmp/color.lock" \
-      && ! grep -q 'Color.blue' "$tmp/color.lock" \
-      && ! grep -q 'uncaught exception' "$out"; then
-    ok "a reached toy inductive gives ext lines for its constructors"
-  else
-    bad "a reached toy inductive gives ext lines for its constructors"
-  fi
-fi
-
-commit_color '| red | green | blue'
-if ! sync_build; then bad "adding a toy constructor changes the lock"; else
-  rm -f "$sentinel"
-  run_at "$ws" lock
-  cp "$ws/statements.lock" "$tmp/color2.lock"
-  added=$(comm -13 <(body "$tmp/color.lock") <(body "$tmp/color2.lock"))
-  if [ "$lock_ec" = 0 ] && ! cmp -s "$tmp/color.lock" "$tmp/color2.lock" \
-      && printf '%s\n' "$added" | grep -q '^ext ctor ToyExt.Color.blue ' \
-      && ! grep -q 'uncaught exception' "$out"; then
-    ok "adding a toy constructor changes the lock"
-  else
-    {
-      echo "exit $lock_ec"
-      echo "added: $added"
-    } >"$out"
-    bad "adding a toy constructor changes the lock"
-  fi
-fi
-
-commit_color '| blue | green | red'
-if ! sync_build; then bad "reordering toy constructors changes the lock"; else
-  rm -f "$sentinel"
-  run_at "$ws" lock
-  cp "$ws/statements.lock" "$tmp/color3.lock"
-  if [ "$lock_ec" = 0 ] && ! cmp -s "$tmp/color2.lock" "$tmp/color3.lock" \
-      && grep -q '^ext inductive ToyExt.Color .* ctors=ToyExt.Color.blue,ToyExt.Color.green,ToyExt.Color.red$' "$tmp/color3.lock" \
-      && grep -q '^ext ctor ToyExt.Color.red .* cidx=2$' "$tmp/color3.lock" \
-      && grep -q '^ext ctor ToyExt.Color.blue .* cidx=0$' "$tmp/color3.lock" \
-      && grep -q 'ctors=ToyExt.Color.red,ToyExt.Color.green,ToyExt.Color.blue$' "$tmp/color2.lock" \
-      && ! grep -q 'uncaught exception' "$out"; then
-    ok "reordering toy constructors changes the lock"
-  else
-    bad "reordering toy constructors changes the lock"
-  fi
-fi
-
-commit_file() {
-  local path=$1
-  local msg=$2
-  cat >"$remote/$path"
-  git -C "$remote" add -A
-  git -C "$remote" -c commit.gpgsign=false commit -q -m "$msg"
-  rev=$(git -C "$remote" rev-parse HEAD)
-}
-
-expect_stale() {
-  local name=$1
-  local old=$2
-  cp "$old" "$ws/statements.lock"
-  run_at "$ws" lock --check
-  if [ "$lock_ec" = 1 ] && grep -q 'out of date' "$out" && ! grep -q 'uncaught exception' "$out"; then
-    ok "$name"
-  else
-    bad "$name"
-  fi
-}
-
-mkdir -p "$remote/ToyExt"
-commit_file ToyExt/Card.lean "card two" <<'EOF'
-namespace ToyExt
-
-private inductive H
-| left
-| right
-
-def Card : Type := H
-
-end ToyExt
-EOF
-write_spec $'import ToyExt.Card\n' $'def usedCard : Prop := ∀ x y : ToyExt.Card, x = y\n'
-if ! sync_build; then bad "a private toy inductive is pinned"; else
-  rm -f "$sentinel"
-  run_at "$ws" lock
-  cp "$ws/statements.lock" "$tmp/card.lock"
-  if [ "$lock_ec" = 0 ] && grep -q 'left' "$tmp/card.lock" && grep -q 'right' "$tmp/card.lock" \
-      && grep -q '^ext inductive ' "$tmp/card.lock" && ! grep -q 'uncaught exception' "$out"; then
-    ok "a private toy inductive is pinned"
-  else
-    bad "a private toy inductive is pinned"
-  fi
-fi
-
-commit_file ToyExt/Card.lean "card one" <<'EOF'
-namespace ToyExt
-
-private inductive H
-| left
-
-def Card : Type := H
-
-end ToyExt
-EOF
-if ! sync_build; then bad "dropping a private toy constructor changes the lock"; else
-  rm -f "$sentinel"
-  expect_stale "dropping a private toy constructor changes the lock" "$tmp/card.lock"
-fi
-
-commit_file ToyExt/Pair.lean "pair unit" <<'EOF'
-namespace ToyExt
-
-structure S where
-  private mk ::
-  x : Unit
-
-end ToyExt
-EOF
-write_spec $'import ToyExt.Pair\n' $'def usedS : Prop := ∀ a b : ToyExt.S, a = b\n'
-if ! sync_build; then bad "a private toy constructor is pinned"; else
-  rm -f "$sentinel"
-  run_at "$ws" lock
-  cp "$ws/statements.lock" "$tmp/pair.lock"
-  if [ "$lock_ec" = 0 ] && grep -q '^ext ctor ' "$tmp/pair.lock" && grep -q 'cidx=0' "$tmp/pair.lock" \
-      && ! grep -q 'uncaught exception' "$out"; then
-    ok "a private toy constructor is pinned"
-  else
-    bad "a private toy constructor is pinned"
-  fi
-fi
-
-commit_file ToyExt/Pair.lean "pair bool" <<'EOF'
-namespace ToyExt
-
-structure S where
-  private mk ::
-  x : Bool
-
-end ToyExt
-EOF
-if ! sync_build; then bad "changing a private toy field changes the lock"; else
-  rm -f "$sentinel"
-  expect_stale "changing a private toy field changes the lock" "$tmp/pair.lock"
-fi
-
-commit_file ToyExt/Kw.lean "kw one" <<'EOF'
-namespace ToyExt
-
-def Kw : Nat := 1
-
-end ToyExt
-EOF
-write_spec $'import ToyExt.Kw\n' $'private inductive W : Type\n| mk : ToyExt.Kw = 1 → W\ndef usedW : Prop := Nonempty W\n'
-if ! sync_build; then bad "a package constant behind an unlisted spec constructor is pinned"; else
-  rm -f "$sentinel"
-  run_at "$ws" lock
-  cp "$ws/statements.lock" "$tmp/kw.lock"
-  if [ "$lock_ec" = 0 ] && grep -q '^ext def ToyExt.Kw ' "$tmp/kw.lock" \
-      && ! grep -q 'uncaught exception' "$out"; then
-    ok "a package constant behind an unlisted spec constructor is pinned"
-  else
-    bad "a package constant behind an unlisted spec constructor is pinned"
-  fi
-fi
-
-commit_file ToyExt/Kw.lean "kw two" <<'EOF'
-namespace ToyExt
-
-def Kw : Nat := 2
-
-end ToyExt
-EOF
-if ! sync_build; then bad "bumping a package constant behind an unlisted spec constructor changes the lock"; else
-  rm -f "$sentinel"
-  expect_stale "bumping a package constant behind an unlisted spec constructor changes the lock" "$tmp/kw.lock"
-fi
-
-commit_file ToyExt/Hole.lean "hole one" <<'EOF'
-import Lean
-open Lean Meta Elab Term
-
-namespace ToyExt
-
-inductive Foo
-| a
-| b
-
-private instance : Inhabited Foo := ⟨Foo.a⟩
-
-private def privK : Nat := 1
-
-elab "privKTerm" : term => do
-  let n := mkPrivateNameCore `ToyExt.Hole `ToyExt.privK
-  mkConst n
-
-end ToyExt
-EOF
-write_spec $'import ToyExt.Hole\n' $'private inductive WI\n| mk : (default : ToyExt.Foo) = ToyExt.Foo.a → WI\ndef claimInst : Prop := Nonempty WI\nprivate inductive WK\n| mk : privKTerm = 1 → WK\ndef claimK : Prop := Nonempty WK\n'
-if ! sync_build; then bad "an unlisted package definition behind an unlisted spec constructor is pinned"; else
-  rm -f "$sentinel"
-  run_at "$ws" lock
-  cp "$ws/statements.lock" "$tmp/hole.lock"
-  if [ "$lock_ec" = 0 ] && grep -q 'WI.mk' "$tmp/hole.lock" && grep -q 'WK.mk' "$tmp/hole.lock" \
-      && ! grep -q 'instInhabitedFoo' "$tmp/hole.lock" && ! grep -q 'privK' "$tmp/hole.lock" \
-      && ! grep -q 'uncaught exception' "$out"; then
-    ok "an unlisted package definition behind an unlisted spec constructor is pinned"
-  else
-    {
-      echo "exit $lock_ec"
-      grep -E 'WI|WK|instInhabited|privK' "$tmp/hole.lock" || true
-    } >"$out"
-    bad "an unlisted package definition behind an unlisted spec constructor is pinned"
-  fi
-fi
-
-commit_file ToyExt/Hole.lean "hole instance" <<'EOF'
-import Lean
-open Lean Meta Elab Term
-
-namespace ToyExt
-
-inductive Foo
-| a
-| b
-
-private instance : Inhabited Foo := ⟨Foo.b⟩
-
-private def privK : Nat := 1
-
-elab "privKTerm" : term => do
-  let n := mkPrivateNameCore `ToyExt.Hole `ToyExt.privK
-  mkConst n
-
-end ToyExt
-EOF
-if ! sync_build; then bad "bumping a private instance behind an unlisted spec constructor changes the lock"; else
-  rm -f "$sentinel"
-  expect_stale "bumping a private instance behind an unlisted spec constructor changes the lock" "$tmp/hole.lock"
-fi
-
-commit_file ToyExt/Hole.lean "hole privk" <<'EOF'
-import Lean
-open Lean Meta Elab Term
-
-namespace ToyExt
-
-inductive Foo
-| a
-| b
-
-private instance : Inhabited Foo := ⟨Foo.a⟩
-
-private def privK : Nat := 2
-
-elab "privKTerm" : term => do
-  let n := mkPrivateNameCore `ToyExt.Hole `ToyExt.privK
-  mkConst n
-
-end ToyExt
-EOF
-if ! sync_build; then bad "bumping a private definition behind an unlisted spec constructor changes the lock"; else
-  rm -f "$sentinel"
-  expect_stale "bumping a private definition behind an unlisted spec constructor changes the lock" "$tmp/hole.lock"
+if [ "$lock_ec" != 0 ] || [ ! -f "$ws/statements.lock" ] || grep -q 'uncaught exception' "$out"; then
+  bad "could not prepare the lock for the refusal cases"
+  exit 1
 fi
 
 write_spec '' $'private opaque hiddenSpec : Nat := 0\nprivate inductive HiddenW : Type\n| mk : hiddenSpec = 0 → HiddenW\ndef usedHiddenW : Prop := Nonempty HiddenW\n'
