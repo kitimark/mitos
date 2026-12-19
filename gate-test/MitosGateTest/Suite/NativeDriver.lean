@@ -20,21 +20,21 @@ open System (FilePath)
 
 def fixture (count : Nat) (act : Fix → IO α) : IO α :=
   IO.FS.withTempDir fun dir => do
-    let f ← makeFix (← IO.FS.realPath dir) (max count 1)
+    let f ← makeFix (← IO.FS.realPath dir) (max count 1) (localMarker := true)
     if count == 0 then
       IO.FS.removeFile (f.root / suiteName 0)
       Workspace.writeFile f.root "gate/unrelated" ""
       commit f.root "no scripts"
       return ← act { f with names := [] }
     IO.FS.createDir f.output
-    for name in f.names do
-      let file := f.root / name
-      IO.FS.writeFile file ((← IO.FS.readFile file).replace "\"$MARKER\"" "markers")
-    commit f.root "use local marker"
     act f
 
-def execute (f : Fix) (s : Shard) (out : Option FilePath := none) : IO (UInt32 × String) := do
-  let action := Native.execute f.root (SuitesCli.discoverInventory f.root gateScripts)
+def execute (f : Fix) (s : Shard) (out : Option FilePath := none)
+    (inventory : Option (List SuiteEntry) := none) : IO (UInt32 × String) := do
+  let discover := match inventory with
+    | some entries => pure entries
+    | none => SuitesCli.discoverInventory f.root gateScripts
+  let action := Native.execute f.root discover
     f.names s f.base.toString (out.getD (f.shard s.residue)) (some runId)
   try
     let (text, code) ← IO.FS.withIsolatedStreams action
@@ -46,9 +46,20 @@ def shard (k n : Nat) : IO Shard := do
   return sh
 
 def roundTrip (ctx : Context) (f : Fix) (count : Nat) : IO (Option String) := do
+  -- The successful partition fixtures have a known, immutable script list.
+  -- Build it once per checkout. The real executor still rechecks identity,
+  -- paths, modes and bytes at each boundary, and the compiled receiver
+  -- independently rediscovers every script from Git. The production and
+  -- mutation cases below always use full discovery on both sides.
+  let entries ← f.names.mapM fun (path : String) => do
+    let digest ← ContentId.sha256Hex (← IO.FS.readBinFile (f.root / path))
+    if safe : isSafeField path then
+      if valid : isLowerHex 64 digest then
+        return (⟨path, ⟨digest, valid⟩, safe⟩ : SuiteEntry)
+    throw <| IO.userError "unsafe partition fixture"
   let mut order := []
   for k in List.range count do
-    let (code, text) ← execute f (← shard k count)
+    let (code, text) ← execute f (← shard k count) (inventory := some entries)
     if code != 0 then return some text
     let expected := (f.names.zipIdx.filter (·.2 % count == k)).map Prod.fst
     order := order ++ expected
@@ -79,6 +90,8 @@ def executorCases (ctx : Context) : CheckM Unit := do
     commit f.root "hidden suite"
     let glob ← Workspace.runProc "bash" #["-c", "printf '%s\\n' gate/*-test.sh"] (some f.root) #[("LC_ALL", some "C")]
     if glob.exitCode != 0 || (glob.stdout.splitOn "\n").dropLast != f.names then return some "glob differs"
+    if (← SuitesCli.discoverInventory f.root gateScripts).map (·.path) != f.names then
+      return some "driver discovery differs from shell glob"
     roundTrip ctx f 3
   expectNone "hidden scripts are outside the original shell glob" why
   for (body, code) in [("#!/bin/sh\nexit 9\n", 9), ("#!/not-a-real-interpreter\n", 127), ("exit 0\n", 127),
@@ -134,6 +147,7 @@ def tamperCases (ctx : Context) : CheckM Unit := do
       let (code, text) ← execute f (← shard 0 3)
       if code == 0 || (← (f.shard 0 / "record.tsv").pathExists) then return some text
       if edit == "empty" && !text.contains "inventory is empty" then return some text
+      if edit == "before-next" && !text.contains "changed during execution" then return some text
       if edit == "before-next" && (← (f.root / "markers").pathExists) then return some "ran changed suite"
       return none
     expectNone s!"{edit} refuses a complete record" why
@@ -185,13 +199,14 @@ def plans : CheckM Unit := do
   expect "240 residue selections and 80 capacity decisions agree with strided indices" ok
 
 /-- Use the installed executable and production file names, including the
-real Python command lines. A dirty child must be caught with intact wrappers. -/
+real Python command lines. Exercise the actual files that the production driver must cover. -/
 def children (ctx : Context) : CheckM Unit := do
-  for edit in ["clean", "deleted", "mode", "dirty", "linked", "failed", "before", "after"] do
+  for edit in ["clean", "deleted", "mode", "git-mode", "dirty", "linked", "parent-link", "extra", "failed", "before", "after"] do
     let why ← IO.FS.withTempDir fun tmp => do
       let base ← IO.FS.realPath tmp
       let root := base / "repo"
-      let out := base / "out"
+      IO.FS.createDir (base / "logs")
+      let out := base / "logs/gate-tests-0"
       let land := ".github/scripts/land-command/test_land.py"
       let workflow := "gate/workflow-tree-check.py"
       Workspace.writeFile root land ("import os, sys\nassert sys.flags.isolated and sys.dont_write_bytecode\n" ++
@@ -202,14 +217,23 @@ def children (ctx : Context) : CheckM Unit := do
       Workspace.writeFile root workflow ("import os, sys\n" ++
         "assert sys.argv == ['gate/workflow-tree-check.py', os.getcwd()+'/.lake/build/bin/mitos-gate']\n" ++
         "print('tree')\n" ++ (if edit == "after" then "open(__file__,'a').write('# changed')\n" else ""))
-      for name in ["gate/land-command-test.sh", "gate/vendor-test.sh", "gate/workflow-tree-test.sh"] do
-        Workspace.writeFile root name "#!/bin/sh\necho vendor\n"
-        Workspace.runOk "chmod" #["755", (root / name).toString]
+      Workspace.writeFile root "gate/vendor-test.sh" "#!/bin/sh\necho vendor\n"
+      Workspace.runOk "chmod" #["755", (root / "gate/vendor-test.sh").toString]
       discard <| Workspace.git root #["init", "-q"]
       commit root "native"
       match edit with
       | "deleted" => IO.FS.removeFile (root / land)
       | "mode" => Workspace.runOk "chmod" #["755", (root / land).toString]
+      | "git-mode" =>
+        discard <| Workspace.git root #["update-index", "--chmod=+x", land]
+        discard <| Workspace.git root #["commit", "-qm", "mode"]
+      | "parent-link" =>
+        IO.FS.rename (root / ".github/scripts") (root / "other")
+        Workspace.runOk "ln" #["-s", (root / "other").toString, (root / ".github/scripts").toString]
+      | "extra" =>
+        Workspace.writeFile root "gate/other-test.sh" "#!/bin/sh\nexit 0\n"
+        Workspace.runOk "chmod" #["755", (root / "gate/other-test.sh").toString]
+        commit root "extra"
       | "dirty" => Workspace.writeFile root workflow "print('forged')\n"
       | "linked" =>
         IO.FS.rename (root / land) (root / "copy")
@@ -229,15 +253,29 @@ def children (ctx : Context) : CheckM Unit := do
           result.exitCode != (if edit == "failed" then 1 else 0) then return some (result.stdout ++ result.stderr)
       for (text, i) in ["land\n", "vendor\n", "tree\n"].zipIdx do
         unless (← IO.FS.readFile (out / logFileName i)) == text do return some s!"unexpected log {i}"
-      return none
+      let verifyNative := Workspace.runGate ctx.root
+        #["suites", "verify", "--native", "--job", "lane=success", "--shards", "1", out.toString]
+        (some root) #[("GITHUB_RUN_ID", some runId)] (some 20000)
+      if edit == "failed" then return bad (← verifyNative) "exited 9"
+      if let some e := good (← verifyNative) then return some e
+      let wrongPrefix ← Workspace.runGate ctx.root
+        #["suites", "verify", "--native", "--prefix", "lean-tests", "--job", "lane=success",
+          "--shards", "1", out.toString] (some root) #[("GITHUB_RUN_ID", some runId)] (some 20000)
+      if let some e := bad wrongPrefix "--native requires the gate-tests prefix" then return some e
+      let file := out / "record.tsv"
+      let raw ← IO.FS.readFile file
+      let first :: second :: _ := record.rows | return some "short native record"
+      for (label, rows) in [("missing", record.rows.tail), ("duplicate", record.rows.set 1 first),
+          ("wrong digest", record.rows.set 0 { first with digest := second.digest }),
+          ("failed", record.rows.set 1 { second with exitCode := 1 })] do
+        IO.FS.writeFile file (renderRecord { record with rows })
+        if let some e := bad (← verifyNative) then return some s!"{label}: {e}"
+      IO.FS.writeFile file raw
+      Workspace.writeFile root workflow "print('changed after execution')\n"
+      return bad (← verifyNative) "differs from the checkout"
     expectNone s!"direct native child {edit}" why
 
 def run (ctx : Context) : CheckM Unit := do
-  expectEq "Land fixture hashes alone may vary"
-    (Native.comparable "Merge request 2/3 for PR 29 at 9012345678901234567890123456789012345678: HTTP 409, pending\nRan 62 tests in 0.333s\n")
-    "Merge request 2/3 for PR 29 at <commit>: HTTP 409, pending\nRan 62 tests\n"
-  let unrelated := "unrelated 9012345678901234567890123456789012345678"
-  expectEq "other hashes are compared verbatim" (Native.comparable unrelated) unrelated
   plans
   children ctx
   expectEq "the console times passing cases" (Native.timed "ok   a case\n" 123) "ok   a case  [123 ms]\n"
@@ -247,6 +285,8 @@ def run (ctx : Context) : CheckM Unit := do
   for arg in ["3/3", "0/0", "-1/3", "a/3", "00/1", "00/3", "0/01"] do
     let (_, code) ← IO.FS.withIsolatedStreams (Native.run ctx.root ["--shard", arg])
     expectEq s!"invalid shard {arg}" code 2
+  let (_, rc) ← IO.FS.withIsolatedStreams (Native.run ctx.root ["verify", "--job", "success", "--shards", "3", "out"])
+  expectEq "the execution route cannot verify its own evidence" rc 2
   executorCases ctx
   tamperCases ctx
 

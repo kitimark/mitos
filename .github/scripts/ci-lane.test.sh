@@ -29,7 +29,7 @@ build|pack_tree
 core|.github/scripts/land-retirement.test.sh
 core|.github/scripts/app-token.test.sh
 core|.github/scripts/nightly-baseline.test.sh
-core|python3 -I .github/scripts/gate-tests.test.py
+core|python3 -I .github/scripts/prove.test.py
 core|lake exe mitos-gate imports
 core|lake exe mitos-gate lock --check
 core|bash -c 'cd core && lake check'
@@ -44,8 +44,7 @@ eval_prepare|lake exe mitos-gate accept --all --lint-only
 eval_prepare|mutants_prepare
 eval_tests|lake exe mitos-gate accept --all --lint-only
 eval_tests|lake --dir eval/mutants test
-gate_tests|python3 -I .github/scripts/gate-tests.py run --shard "$1/$gate_test_shards" --out "$out"
-gate_tests|/usr/bin/time -v .lake/build/bin/mitos-test --native --compare "$out" --shard "$1/$gate_test_shards" --record-dir "$RUNNER_TEMP/native"
+gate_tests|/usr/bin/time -v .lake/build/bin/mitos-test --native --shard "$1/$gate_test_shards" --record-dir "$out"
 lean_tests|lake test -- --jobs 4 --shard "$1/$lean_test_shards" --record-dir "$out"
 run_tests|lake --dir run test -- --record-dir "$out"
 cheat_shard|cheat_run "$1"
@@ -63,10 +62,10 @@ glue_pinned=$(cat <<'GLUE'
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 targets=(mitos-gate mitos-test MitosGateSuites BenchSuites PRSuites)
-gate_test_shards=3
+gate_test_shards=1
 lean_test_shards=4
 cheat_shards=3
-lanes() { printf '%s\n' core eval eval-1 eval-2 gate-tests-{0..2} lean-tests-{0..3} run-tests-0 cheat-shard-{0..2} "$@"; }
+lanes() { printf '%s\n' core eval eval-1 eval-2 gate-tests-0 lean-tests-{0..3} run-tests-0 cheat-shard-{0..2} "$@"; }
 event_lanes() {
   if [ "${GITHUB_EVENT_NAME:-}" = pull_request ]; then lanes accept-0 accept-1; else lanes accept; fi
 }
@@ -116,7 +115,7 @@ verify_selected() {
   fams=$(gate-bin/mitos-gate workflow evidence plan "${jobs[@]}")
   if grep -qxF gate-tests <<< "$fams"; then
     mapfile -t dirs < <(shard_dirs gate-test-logs gate-tests "$gate_test_shards")
-    gate-bin/mitos-gate suites verify --job "lane=$LANES" --shards "$gate_test_shards" "${dirs[@]}"
+    gate-bin/mitos-gate suites verify --native --job "lane=$LANES" --shards "$gate_test_shards" "${dirs[@]}"
     verified+=(gate-tests)
   fi
   if grep -qxF lean-tests <<< "$fams"; then
@@ -208,7 +207,7 @@ check() {
   defs=$(sed -nE 's/^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*)[[:space:]]*\(\).*/\1/p' "$lane" | sort)
   [ -z "$(uniq -d <<<"$defs")" ] || fail "ci-lane.sh defines $(uniq -d <<<"$defs" | head -1) twice, and bash runs the later one"
 
-  want='core eval eval-1 eval-2 gate-tests-0 gate-tests-1 gate-tests-2 lean-tests-0 lean-tests-1 lean-tests-2 lean-tests-3 run-tests-0 cheat-shard-0 cheat-shard-1 cheat-shard-2 accept'
+  want='core eval eval-1 eval-2 gate-tests-0 lean-tests-0 lean-tests-1 lean-tests-2 lean-tests-3 run-tests-0 cheat-shard-0 cheat-shard-1 cheat-shard-2 accept'
   got=$(bash "$lane" --lanes | tr '\n' ' ')
   [ "${got% }" = "$want" ] || fail "ci-lane.sh --lanes is [${got% }], pinned [$want]"
   [ "$(job lane | grep -cE '^        lane: ')" = 1 ] && job lane | grep -qFx '        lane: ${{ fromJSON(needs.build.outputs.lanes) }}' \
@@ -217,6 +216,8 @@ check() {
   [ "${got% }" = "${want% accept} accept-0 accept-1" ] || fail "PR workers must replace serial acceptance"
   job prove | grep -qFx '          path: ${{ runner.temp }}/accept-logs' &&
     job prove | grep -qFx '          pattern: accept-*' || fail "missing acceptance artifacts"
+  job prove | grep -qFx '          pattern: gate-tests-*' &&
+    job prove | grep -qFx '          merge-multiple: false' || fail "missing or merged native artifacts"
   job build | grep -qFx '      attempt: ${{ github.run_attempt }}' || fail "lost build attempt"
   for j in lane prove; do
     job "$j" | grep -qFx '      MITOS_BUILD_ATTEMPT: ${{ needs.build.outputs.attempt }}' ||
@@ -228,7 +229,7 @@ check() {
     [ "$(bash "$lane" --lanes | grep -cE "^$fam-[0-9]+\$")" = "$(sed -n "s/^$var=//p" "$lane")" ] \
       || fail "the number of $fam lanes is not $var, so prove verifies a different number of shards"
   done
-  grep -qFx '    gate-bin/mitos-gate suites verify --job "lane=$LANES" --shards "$gate_test_shards" "${dirs[@]}"' <<<"$vs" \
+  grep -qFx '    gate-bin/mitos-gate suites verify --native --job "lane=$LANES" --shards "$gate_test_shards" "${dirs[@]}"' <<<"$vs" \
     || fail "prove does not verify the gate-test shards with the lane result"
   grep -qFx '    mapfile -t dirs < <(shard_dirs gate-test-logs gate-tests "$gate_test_shards")' <<<"$vs" \
     || fail "prove does not read every gate-tests lane"
@@ -422,18 +423,24 @@ mutate switched-accept-arm "$sh" 'accept-ci run "$1"' 'accept-ci run accept-1'
 mutate missing-accept-verification "$sh" 'gate-bin/mitos-gate accept-ci verify' 'echo'
 mutate missing-accept-receipt "$sh" '    verified+=(accept)' '    true'
 mutate missing-accept-control "$sh" 'else lanes accept; fi' 'else lanes; fi'
+mutate native-merge-artifacts "$wf" 'merge-multiple: false' 'merge-multiple: true'
+mutate native-drop-surplus "$wf" 'pattern: gate-tests-*' 'pattern: gate-tests-0'
 mutate missing-accept-download "$wf" 'pattern: accept-*' 'pattern: accept-0'
 mutate misplaced-accept-logs "$wf" 'path: ${{ runner.temp }}/accept-logs' 'path: accept-logs'
 mutate stale-build-attempt "$wf" 'attempt: ${{ github.run_attempt }}' 'attempt: 1'
 mutate wrong-lane-attempt "$wf" 'MITOS_BUILD_ATTEMPT: ${{ needs.build.outputs.attempt }}' 'MITOS_BUILD_ATTEMPT: 1'
-mutate matrix-is-a-list "$wf" '        lane: ${{ fromJSON(needs.build.outputs.lanes) }}' '        lane: [core, eval, gate-tests-0, gate-tests-1, gate-tests-2, lean-tests-0, lean-tests-1, lean-tests-2, lean-tests-3, run-tests-0, cheat-shard-0, cheat-shard-1, cheat-shard-2, accept]'
+mutate matrix-is-a-list "$wf" '        lane: ${{ fromJSON(needs.build.outputs.lanes) }}' '        lane: [core, eval, gate-tests-0, lean-tests-0, lean-tests-1, lean-tests-2, lean-tests-3, run-tests-0, cheat-shard-0, cheat-shard-1, cheat-shard-2, accept]'
 mutate matrix-from-another-output "$wf" 'fromJSON(needs.build.outputs.lanes)' 'fromJSON(needs.build.outputs.other)'
 mutate fewer-shards "$sh" 'cheat_shards=3' 'cheat_shards=2'
-mutate lean-tests-missing-from-script "$sh" 'gate-tests-{0..2} lean-tests-{0..3} ' 'gate-tests-{0..2} '
-mutate lean-tests-lane-dropped "$sh" 'gate-tests-{0..2} lean-tests-{0..3} ' 'gate-tests-{0..2} lean-tests-{0..2} '
+mutate lean-tests-missing-from-script "$sh" 'gate-tests-0 lean-tests-{0..3} ' 'gate-tests-0 '
+mutate lean-tests-lane-dropped "$sh" 'gate-tests-0 lean-tests-{0..3} ' 'gate-tests-0 lean-tests-{0..2} '
 mutate lean-tests-not-verified "$sh" 'shard_dirs lean-test-logs lean-tests "$lean_test_shards"' 'shard_dirs lean-test-logs lean-tests-x "$lean_test_shards"'
-mutate lean-tests-no-record "$sh" ' --record-dir "$out"' ''
-mutate lean-tests-swallowed "$sh" '--record-dir "$out"' '--record-dir "$out" || true'
+mutate native-executor-omitted "$sh" 'mitos-test --native' 'mitos-test'
+mutate native-verification-omitted "$sh" 'suites verify --native' 'suites verify'
+mutate native-no-record "$sh" ' --record-dir "$out"' ''
+mutate lean-tests-no-record "$sh" '$1/$lean_test_shards" --record-dir "$out"' '$1/$lean_test_shards"'
+mutate lean-tests-swallowed "$sh" '$1/$lean_test_shards" --record-dir "$out"' '$1/$lean_test_shards" --record-dir "$out" || true'
+mutate native-swallowed "$sh" '--record-dir "$out"' '--record-dir "$out" || true'
 mutate lean-tests-dispatch-noop "$sh" '      lean-tests-*) lean_tests "${lane#lean-tests-}" ;;' '      lean-tests-*) : ;;'
 mutate duplicate-evidence-upload "$wf" '        run: .github/scripts/ci-lane.sh "$LANE"' $'        run: .github/scripts/ci-lane.sh "$LANE"\n      - uses: actions/upload-artifact@v4'
 mutate run-tests-not-verified "$sh" '--shards 1 run-test-logs/run-tests-0' '--shards 1 run-test-logs/run-tests-x'
@@ -457,10 +464,9 @@ mutate step-nop "$sh" 'shift; ( "$@" ); printf' 'shift; printf'
 mutate step-echo-swallow "$sh" '( "$@" );' '( "$@" ) || echo failed;'
 mutate core-redefined "$sh" $'\n# --- dispatch' $'\ncore() {\n  :\n}\n\n# --- dispatch'
 mutate scorecard-dead-copy "$sh" $'scorecard() {\n' $'scorecard() {\n  :\n}\n\nscorecard_kept() {\n'
-mutate native-unchecked "$sh" '--native --compare "$out"' '--native'
 mutate gate-tests-not-verified "$sh" 'shard_dirs gate-test-logs gate-tests "$gate_test_shards"' 'shard_dirs gate-test-logs gate-tests-x "$gate_test_shards"'
 mutate cheat-shards-not-read "$sh" 'shard_dirs shards cheat-shard "$cheat_shards"' 'shard_dirs shards cheat-shard-x "$cheat_shards"'
-mutate gate-tests-fewer-shards "$sh" '--job "lane=$LANES" --shards "$gate_test_shards" "${dirs[@]}"' '--job "lane=$LANES" --shards 2 "${dirs[@]}"'
+mutate gate-tests-wrong-count "$sh" '--job "lane=$LANES" --shards "$gate_test_shards" "${dirs[@]}"' '--job "lane=$LANES" --shards 2 "${dirs[@]}"'
 mutate lean-tests-fewer-shards "$sh" '--prefix lean-tests --job "lane=$LANES" --shards "$lean_test_shards"' '--prefix lean-tests --job "lane=$LANES" --shards 2'
 mutate gate-tests-constant-status "$sh" '--job "lane=$LANES" --shards "$gate_test_shards"' '--job "lane=success" --shards "$gate_test_shards"'
 mutate prove-plan-early-success "$sh" $'verify_selected() {\n' $'verify_selected() {\n  return 0\n'

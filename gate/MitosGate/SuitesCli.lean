@@ -24,6 +24,7 @@ open MitosGate.SuitesVerify
 
 structure VerifyFlags where
   dirPrefix : Option String := none
+  native : Bool := false
   rootDir : Option String := none
   jobs : List JobStatus := []
   shards : Option Nat := none
@@ -45,6 +46,9 @@ structure VerifyFlags where
 @[expose] def parseVerifyGo (rest : List String) (a : VerifyFlags) : Except String VerifyFlags :=
   match rest with
   | [] => .ok a
+  | "--native" :: more =>
+    if a.native then .error "--native is given twice"
+    else parseVerifyGo more { a with native := true }
   | "--prefix" :: v :: more =>
     if a.dirPrefix.isSome then .error "--prefix is given twice"
     else if v.isEmpty then .error "--prefix must be non-empty"
@@ -97,6 +101,15 @@ theorem parseVerifyAcceptsEmptyJobStatus :
         shards := some 3
         dirs := ["d0"]
       } := by
+  decide
+
+theorem parseVerifyNative :
+    parseVerifyArgs ["--native", "--shards", "1", "gate-tests-0"] =
+      .ok { native := true, shards := some 1, dirs := ["gate-tests-0"] } := by
+  decide
+
+theorem parseVerifyRejectsDuplicateNative :
+    parseVerifyArgs ["--native", "--native"] = .error "--native is given twice" := by
   decide
 
 theorem parseVerifyRejectsZeroShards :
@@ -261,9 +274,9 @@ def nativeInventory (root : System.FilePath) : IO (List SuiteEntry) := do
   let scripts ← discoverInventory root gateScripts
   let workflow ← discoverInventory root ⟨"gate", ".py", false⟩ (some "workflow-tree-check.py")
   unless land.length == 1 && workflow.length == 1 &&
-      scripts.map (·.path) == ["gate/land-command-test.sh", "gate/vendor-test.sh", "gate/workflow-tree-test.sh"] do
+      scripts.map (·.path) == ["gate/vendor-test.sh"] do
     throw <| IO.userError "native child inventory differs from the required tests"
-  return land ++ scripts.filter (·.path == "gate/vendor-test.sh") ++ workflow
+  return land ++ scripts ++ workflow
 
 def readSlot (dir : System.FilePath) : IO ShardSlot := do
   match ← dir.symlinkMetadata.toBaseIO with
@@ -379,6 +392,9 @@ def verifyCli (args : List String) (usage : String) : IO UInt32 := do
       IO.eprintln (ciLine "suites verify needs one directory per shard")
       return 2
     let dirPrefix := flags.dirPrefix.getD "gate-tests"
+    if flags.native && dirPrefix != "gate-tests" then
+      IO.eprintln "--native requires the gate-tests prefix"
+      return 2
     let some specs := inventoryFor dirPrefix
       | IO.eprintln (ciLine s!"suites verify has no inventory for --prefix {dirPrefix}: it knows gate-tests, lean-tests and run-tests")
         return 2
@@ -392,7 +408,9 @@ def verifyCli (args : List String) (usage : String) : IO UInt32 := do
       let expectedId ← readIdentity root
       -- Verify each directory against HEAD separately, then partition the combined
       -- inventory once. Restarting the shard numbering at a root would lose coverage.
-      let groups ← specs.mapM (discoverInventory root)
+      let groups ← if flags.native then do
+          pure [← nativeInventory root]
+        else specs.mapM (discoverInventory root)
       if groups.any List.isEmpty then throw <| IO.userError "empty suite directory"
       let inventory := groups.flatten
       let (parentEntries, shards) ← readParentAndSlots flags.dirs

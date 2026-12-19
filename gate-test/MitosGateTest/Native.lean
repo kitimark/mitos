@@ -28,6 +28,8 @@ def partitions (paths : List String) : Option Nat → List (List String)
   | none => []
   | some n => if 0 < n then (List.range n).map (byMod paths n) else []
 
+theorem native_cutover : covers required [] required none (some 1) = true := by decide +kernel
+
 theorem capacity_spec {paths : List String} {n : Option Nat} (h : capacity paths n) :
     (partitions paths n).flatten.Perm paths ∧ ∀ shard ∈ partitions paths n, shard ≠ [] := by
   cases n with
@@ -184,69 +186,10 @@ def execute (root : FilePath) (discover : IO (List SuiteEntry)) (obligations : L
     if r.exitCode != 0 then IO.eprintln (ciLine s!"native: {r.path} exited {r.exitCode}")
   return if rows.all (·.exitCode == 0) then 0 else 1
 
-/-- Land creates real scratch Git commits. Their timestamps vary, so compare
-the messages with just those object IDs and unittest seconds elided. The actual
-checkout SHA is checked separately in each record. Keep both raw files intact. -/
-def fixtureMessage (line : String) : String :=
-  let sha (s : String) := if isLowerHex 40 s then "<commit>" else s
-  match line.splitOn " " with
-  | "Merge" :: "request" :: attempt :: "for" :: "PR" :: "29" :: "at" :: hash :: "HTTP" :: status =>
-    if hash.endsWith ":" then
-      s!"Merge request {attempt} for PR 29 at {sha (hash.dropEnd 1).toString}: HTTP " ++ " ".intercalate status
-    else line
-  | ["Merge", "request", id, "is", "pending", "for", "PR", "29", "at", hash] =>
-    s!"Merge request {id} is pending for PR 29 at {sha hash}"
-  | ["GitHub", "confirms", "PR", "29", "merged", "at", hash] =>
-    s!"GitHub confirms PR 29 merged at {sha hash}"
-  | ["Published", "PR", "29", "from", old, "to", new, "on", "base", base] =>
-    s!"Published PR 29 from {sha old} to {sha new} on base {sha base}"
-  | "Land" :: "publish" :: "stopped:" :: "the" :: "PR" :: "branch" :: "moved" :: "to" :: hash ::
-      "before" :: "Land's" :: "push," :: rest =>
-    s!"Land publish stopped: the PR branch moved to {sha hash} before Land's push, " ++ " ".intercalate rest
-  | ["Ran", n, "tests", "in", secs] =>
-    if secs.endsWith "s" && (secs.dropEnd 1).toString.all (fun c => c.isDigit || c == '.') then
-      s!"Ran {n} tests" else line
-  | _ => line
-
-def comparable (text : String) : String :=
-  "\n".intercalate ((text.splitOn "\n").map fun line =>
-    match line.splitOn " ... " with
-    | [name, message] => name ++ " ... " ++ fixtureMessage message
-    | _ => fixtureMessage line)
-
-/-- Shadow execution only. Compare the two independently checked records,
-including the one-to-one mapping from wrappers to actual children. -/
-def compareRun (root before after : FilePath) (sh : Shard) (runId : Option String) : IO Unit := do
-  let id ← Driver.identity root runId
-  let read (dir : FilePath) (inventory : List SuiteEntry) := do
-    let .present _ record files ← SuitesCli.readSlot dir | throw <| IO.userError "missing native evidence"
-    let slot := ShardSlot.present (expectedDirName "gate-tests" sh.residue) record files
-    let .ok paths := checkSlot "gate-tests" id (byMod inventory sh.modulus sh.residue) sh.residue sh.modulus slot
-      | throw <| IO.userError "invalid native evidence"
-    pure paths
-  let old ← read before (← SuitesCli.discoverInventory root gateScripts)
-  let new ← read after (← SuitesCli.nativeInventory root)
-  let mapped := old.map fun path =>
-    if path == "gate/land-command-test.sh" then ".github/scripts/land-command/test_land.py"
-    else if path == "gate/workflow-tree-test.sh" then "gate/workflow-tree-check.py"
-    else path
-  unless mapped == new do throw <| IO.userError "native assignment mismatch"
-  for (path, pos) in new.zipIdx do
-    let a ← IO.FS.readBinFile (before / logFileName pos)
-    let b ← IO.FS.readBinFile (after / logFileName pos)
-    if a != b then
-      unless path == ".github/scripts/land-command/test_land.py" &&
-          comparable (← IO.FS.readFile (before / logFileName pos)) ==
-          comparable (← IO.FS.readFile (after / logFileName pos)) do
-        throw <| IO.userError s!"different raw logs for {path}"
-    IO.println s!"native parity: {path} (assignment, records and logs)"
-
 def run (root : FilePath) (args : List String) : IO UInt32 := do
-  let (compareDir, rest) := match args with
-    | "--compare" :: d :: rest => (some d, rest)
-    | _ => (none, args)
-  let .ok opts := Plan.parseArgs rest | IO.eprintln Plan.usage; return 2
-  unless opts.suites.isEmpty && opts.jobs.isNone do IO.eprintln Plan.usage; return 2
+  let usage := "usage: lake test -- --native [--shard k/n] (--list | --record-dir DIR)"
+  let .ok opts := Plan.parseArgs args | IO.eprintln usage; return 2
+  unless opts.suites.isEmpty && opts.jobs.isNone do IO.eprintln usage; return 2
   let sh := opts.shard.getD Plan.allShard
   try
     let discover := SuitesCli.nativeInventory root
@@ -260,10 +203,7 @@ def run (root : FilePath) (args : List String) : IO UInt32 := do
       | IO.eprintln "mitos-test --native needs --record-dir"; return 2
     let runId ← IO.getEnv "GITHUB_RUN_ID"
     let some temp ← IO.getEnv "RUNNER_TEMP" | throw <| IO.userError "missing RUNNER_TEMP"
-    let code ← execute root discover required sh temp dir runId
-    if code == 0 then
-      if let some old := compareDir then compareRun root old dir sh runId
-    return code
+    return ← execute root discover required sh temp dir runId
   catch e =>
     IO.eprintln (ciLine s!"native: {e}")
     return 1

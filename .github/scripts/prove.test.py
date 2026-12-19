@@ -12,7 +12,7 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[2]
-HELPER = ROOT / ".github/scripts/gate-tests.py"
+TEST_BIN = ROOT / ".lake/build/bin/mitos-test"
 GATE_BIN = ROOT / ".lake/build/bin/mitos-gate"
 CI = ROOT / ".github/workflows/ci.yml"
 LANES = ROOT / ".github/scripts/ci-lane.sh"
@@ -55,25 +55,8 @@ def real_suites_gate():
     )
 
 
-
-def parse_record_tsv(text):
-    assert text.endswith("\n"), "record.tsv must end with LF"
-    lines = text.splitlines()
-    assert len(lines) >= 5
-    headers = {}
-    for line in lines[:5]:
-        key, sep, value = line.partition("=")
-        assert sep == "="
-        headers[key] = value
-    rows = []
-    for line in lines[5:]:
-        path, digest, exit_code, log = line.split("\t")
-        rows.append({"path": path, "digest": digest, "exit": int(exit_code), "log": log})
-    return headers, rows
-
-
 class Fixture:
-    def __init__(self, count=7, first=None):
+    def __init__(self):
         self.temp = tempfile.TemporaryDirectory(prefix="gate-suite-fixture-")
         self.base = Path(self.temp.name)
         self.root = self.base / "repo"
@@ -81,17 +64,13 @@ class Fixture:
         scripts = self.root / ".github/scripts"
         scripts.mkdir(parents=True)
         (self.root / "gate").mkdir()
-        self.helper = scripts / "gate-tests.py"
-        shutil.copyfile(HELPER, self.helper)
-        self.names = [f"gate/{i:02d}{' space' if i == 1 else ''}-test.sh" for i in range(count)]
-        for i, name in enumerate(self.names):
-            body = f'#!/bin/sh\nprintf "%s\\n" "{name}" >> "$MARKER"\nprintf "ran {i}\\n"\n'
-            if i == 0 and first is not None:
-                body = first
-            (self.root / name).write_text(body)
-            (self.root / name).chmod(0o755)
-        self.env = {**os.environ, "GITHUB_RUN_ID": "12345", "RUNNER_TEMP": str(self.base),
-                    "MARKER": str(self.base / "markers")}
+        (scripts / "land-command").mkdir()
+        (scripts / "land-command/test_land.py").write_text("print('land')\n")
+        (self.root / "gate/workflow-tree-check.py").write_text("print('tree')\n")
+        vendor = self.root / "gate/vendor-test.sh"
+        vendor.write_text("#!/bin/sh\necho vendor\n")
+        vendor.chmod(0o755)
+        self.env = {**os.environ, "GITHUB_RUN_ID": "12345", "RUNNER_TEMP": str(self.base)}
         self.git("init", "-q")
         self.git("add", ".")
         self.git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
@@ -100,48 +79,16 @@ class Fixture:
     def git(self, *args):
         subprocess.run(["git", "-C", str(self.root), *args], check=True, capture_output=True)
 
-    def cli(self, *args, env=None):
-        return subprocess.run([sys.executable, "-I", str(self.helper), *map(str, args)],
-                              cwd=self.root, env=env or self.env, capture_output=True, text=True, timeout=20)
-
-    def execute(self, index, shards=3):
-        return self.cli("run", "--shard", f"{index}/{shards}", "--out", self.output / f"gate-tests-{index}")
-
-    def all(self, shards=3):
-        for index in range(shards):
-            result = self.execute(index, shards=shards)
-            if result.returncode:
-                raise AssertionError(result.stderr + result.stdout)
-
-    def verify(self, shards=3):
-        shard_dirs = [str(self.output / f"gate-tests-{i}") for i in range(shards)]
-        return subprocess.run(
-            [
-                str(GATE_BIN),
-                "suites",
-                "verify",
-                "--root",
-                str(self.root),
-                "--job",
-                "checks-eval=success",
-                "--job",
-                "gate-tests=success",
-                "--shards",
-                str(shards),
-                *shard_dirs,
-            ],
-            cwd=self.root,
-            env=self.env,
-            capture_output=True,
-            text=True,
-            timeout=20,
-        )
+    def all(self):
+        self.output.mkdir()
+        subprocess.run([str(TEST_BIN), "--native", "--shard", "0/1", "--record-dir", str(self.output / "gate-tests-0")],
+                       cwd=self.root, env=self.env, check=True, capture_output=True, timeout=20)
 
     def close(self):
         self.temp.cleanup()
 
 
-class GateTests(unittest.TestCase):
+class ProveTests(unittest.TestCase):
     def fixture(self, *args, **kwargs):
         fixture = Fixture(*args, **kwargs)
         self.addCleanup(fixture.close)
@@ -155,118 +102,6 @@ class GateTests(unittest.TestCase):
         self.assertNotIn("gate-tests: verified", result.stdout)
         if reason:
             self.assertIn(reason, result.stderr)
-
-    def test_complete_current_and_changed_inventories(self):
-        for count in (3, 4, 7, 27, 28):
-            with self.subTest(count=count, shards=3):
-                f = self.fixture(count)
-                f.all(shards=3)
-                self.good(f.verify(shards=3))
-                actual = (f.base / "markers").read_text().splitlines()
-                self.assertCountEqual(actual, f.names)
-                for index in range(3):
-                    _, rows = parse_record_tsv((f.output / f"gate-tests-{index}/record.tsv").read_text())
-                    self.assertEqual([r["path"] for r in rows], f.names[index::3])
-        for count in (1, 2):
-            with self.subTest(count=count, shards=count):
-                f = self.fixture(count)
-                f.all(shards=count)
-                self.good(f.verify(shards=count))
-                self.assertCountEqual((f.base / "markers").read_text().splitlines(), f.names)
-            with self.subTest(count=count, shards=3, expect="empty-shard-refusal"):
-                f = self.fixture(count)
-                self.bad(f.execute(0, shards=3), "would be empty")
-        f = self.fixture(4)
-        (f.root / f.names[0]).unlink()
-        (f.root / "gate/00-added-test.sh").write_text('#!/bin/sh\nprintf "%s\\n" gate/00-added-test.sh >> "$MARKER"\n')
-        (f.root / "gate/00-added-test.sh").chmod(0o755)
-        f.git("add", ".")
-        f.git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "replace suite")
-        f.all()
-        self.good(f.verify())
-        self.assertCountEqual((f.base / "markers").read_text().splitlines(),
-                              ["gate/00-added-test.sh", *f.names[1:]])
-
-    def test_empty_dirty_and_nonexecutable_sources_refuse(self):
-        self.bad(self.fixture(0).execute(0), "inventory is empty")
-        for mutation in ("dirty", "unexecutable", "symlink", "untracked", "deleted"):
-            with self.subTest(mutation=mutation):
-                f = self.fixture()
-                file = f.root / f.names[0]
-                if mutation == "dirty":
-                    file.write_text(file.read_text() + "echo changed\n")
-                elif mutation == "unexecutable":
-                    file.chmod(0o644)
-                elif mutation == "symlink":
-                    file.unlink()
-                    file.symlink_to(f.root / f.names[1])
-                elif mutation == "deleted":
-                    file.unlink()
-                else:
-                    (f.root / "gate/new-test.sh").write_text("#!/bin/sh\ntrue\n")
-                    (f.root / "gate/new-test.sh").chmod(0o755)
-                self.bad(f.execute(0))
-
-    def test_hidden_files_match_original_bash_glob(self):
-        f = self.fixture()
-        hidden = f.root / "gate/.hidden-test.sh"
-        hidden.write_text("#!/bin/sh\nexit 99\n")
-        hidden.chmod(0o755)
-        f.git("add", ".")
-        f.git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
-              "commit", "-qm", "hidden file")
-        oracle = subprocess.run(["bash", "-c", 'printf "%s\\n" gate/*-test.sh'], cwd=f.root,
-                                env={**f.env, "LC_ALL": "C"}, capture_output=True, text=True, check=True)
-        self.assertEqual(oracle.stdout.splitlines(), f.names)
-        f.all()
-        self.good(f.verify())
-        self.assertCountEqual((f.base / "markers").read_text().splitlines(), f.names)
-
-    def test_failed_suite_still_runs_later_suites(self):
-        for first, status in (("#!/bin/sh\nexit 9\n", 9), ("#!/not-a-real-interpreter\n", 127)):
-            with self.subTest(status=status):
-                f = self.fixture(first=first)
-                self.bad(f.execute(0))
-                _, rows = parse_record_tsv((f.output / "gate-tests-0/record.tsv").read_text())
-                self.assertEqual([r["exit"] for r in rows], [status, 0, 0])
-                self.assertEqual((f.base / "markers").read_text().splitlines(), [f.names[3], f.names[6]])
-
-    def test_output_and_source_changes_refuse_completion(self):
-        f = self.fixture()
-        self.good(f.execute(0))
-        self.bad(f.execute(0))
-        self.bad(f.cli("run", "--shard", "0/3", "--out", f.root.parent.parent / "outside"))
-        self.bad(f.cli("verify", "--job", "success", "--shards", "3", f.output / "gate-tests-0"))
-        for division in ("3/3", "0/0", "-1/3", "a/3", "00/1", "00/3", "0/01"):
-            with self.subTest(division=division):
-                result = f.cli("run", "--shard", division, "--out", f.base / "unused")
-                self.assertEqual(result.returncode, 2, result.stderr + result.stdout)
-        for bad_char in ("\t", "\n", "\r"):
-            with self.subTest(bad_char=repr(bad_char)):
-                f_bad = self.fixture(1)
-                bad_suite = f_bad.root / f"gate/00{bad_char}bad-test.sh"
-                bad_suite.write_text("#!/bin/sh\nexit 0\n")
-                bad_suite.chmod(0o755)
-                f_bad.git("add", ".")
-                f_bad.git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
-                          "commit", "-qm", "unsafe suite name")
-                result = f_bad.execute(0, shards=1)
-                self.assertEqual(result.returncode, 1, result.stderr + result.stdout)
-                self.assertIn("unsafe suite path", result.stderr)
-                self.assertFalse((f_bad.output / "gate-tests-0/record.tsv").exists())
-        f = self.fixture(first='#!/bin/sh\nprintf "changed\\n" >> gate/03-test.sh\n')
-        self.bad(f.execute(0), "changed during execution")
-        self.assertFalse((f.output / "gate-tests-0/record.tsv").exists())
-
-    def test_shared_selector_omission_is_rejected_by_union(self):
-        f = self.fixture()
-        source = f.helper.read_text()
-        source = source.replace("if position % count == index)",
-                                "if position % count == index and position != len(suites) - 1)")
-        self.assertNotEqual(source, f.helper.read_text())
-        f.helper.write_text(source)
-        f.all()
-        self.bad(f.verify())
 
     def prove_root(self, f, gate_script):
         shutil.copyfile(LANES, f.root / ".github/scripts/ci-lane.sh")
@@ -345,9 +180,9 @@ class GateTests(unittest.TestCase):
         self.prove_root(f, STUB_GATE)
         ok = {"RULES": "success", "BUILD": "success", "LANES": "success"}
         calls = f.base / "calls"
-        gates = ["gate-tests-0", "gate-tests-1", "gate-tests-2"]
+        gates = ["gate-tests-0"]
         cheats = ["cheat-shard-0", "cheat-shard-1", "cheat-shard-2"]
-        for lanes in (gates[:1], gates * 2, gates + ["gate-tests-10"], cheats[:-1],
+        for lanes in (["gate-tests-1"], gates * 2, gates + ["gate-tests-10"], cheats[:-1],
                       ["run-tests-0"], ["lean-tests-0", "run-tests-0"], ["core-0"], ["other"]):
             with self.subTest(lanes=lanes):
                 self.bad(self.run_prove(f, {**ok, "SELECTED": json.dumps(lanes)}))
@@ -356,8 +191,7 @@ class GateTests(unittest.TestCase):
         self.assertFalse(calls.exists())
         self.good(self.run_prove(f, {**ok, "SELECTED": json.dumps(cheats + gates)}))
         self.assertEqual(calls.read_text().splitlines(), [
-            "suites verify --job lane=success --shards 3 gate-test-logs/gate-tests-0 "
-            "gate-test-logs/gate-tests-1 gate-test-logs/gate-tests-2",
+            "suites verify --native --job lane=success --shards 1 gate-test-logs/gate-tests-0",
             "cheats aggregate --checks success --shards success --merged merged "
             "shards/cheat-shard-0 shards/cheat-shard-1 shards/cheat-shard-2",
         ])
@@ -462,25 +296,6 @@ class GateTests(unittest.TestCase):
         self.assertEqual(jobs["gate"]["if"], "always()")
         for step in jobs["gate"]["steps"]:
             self.assertFalse({"if", "continue-on-error"} & set(step), step)
-
-
-class TimingTests(unittest.TestCase):
-    """The console copy of a suite's output carries each case's time; nothing else changes."""
-
-    @classmethod
-    def setUpClass(cls):
-        import importlib.util
-        spec = importlib.util.spec_from_file_location("gate_tests_helper", HELPER)
-        cls.helper = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(cls.helper)
-
-    def test_case_lines_get_a_time(self):
-        self.assertEqual(self.helper.timed(b"ok   a case\n", 0.1234), b"ok   a case  [123 ms]\n")
-        self.assertEqual(self.helper.timed(b"FAIL a case: why\n", 2), b"FAIL a case: why  [2000 ms]\n")
-
-    def test_other_lines_are_unchanged(self):
-        for line in (b"== gate/x-test.sh\n", b"  | detail\n", b"3 passed\n", b"no newline"):
-            self.assertEqual(self.helper.timed(line, 5), line)
 
 
 if __name__ == "__main__":

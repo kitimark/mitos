@@ -188,8 +188,8 @@ def oldMutations : List (String × Step × String) :=
     ("gate no if", edAll wf "  gate:\n    needs: [prove]\n    if: always()\n" "  gate:\n    needs: [prove]\n", gateMsg),
     ("gate step skip", edAll wf "        run: test \"$PROVE\" = success\n" "        if: success()\n        run: test \"$PROVE\" = success\n", gateStepMsg),
     ("gate step hidden", edAll wf "        run: test \"$PROVE\" = success\n" "        continue-on-error: true\n        run: test \"$PROVE\" = success\n", gateStepMsg),
-    ("missing protocol test", edAll ls "gate-tests.test.py" "omitted.test.py", "CI does not test the gate-tests protocol exactly once"),
-    ("count", edAll ls "gate_test_shards=3" "gate_test_shards=2", "the gate-tests lanes are not three shards"),
+    ("missing protocol test", edAll ls "prove.test.py" "omitted.test.py", "CI does not test the gate-tests protocol exactly once"),
+    ("count", edAll ls "gate_test_shards=1" "gate_test_shards=2", "gate-tests must have one shard"),
     ("unchecked lane result", edAll ls "    [ \"$LANES\" = success ] ||" "    true ||",
       resultMsg "    [ \"$LANES\" = success ] || { echo \"::error::a lane ended $LANES\"; return 1; }"),
     ("unchecked rules result", edAll ls "  [ \"$RULES\" = success ] ||" "  true ||",
@@ -207,10 +207,10 @@ def oldMutations : List (String × Step × String) :=
     ("prove builds Lean", edAll ls "  mkdir -p gate-bin\n" "  mkdir -p gate-bin\n  lake build mitos-gate\n",
       "unpack_gate builds or packs Lean, and prove has no toolchain"),
     ("evidence swallowed", edAll ls "shard_dirs gate-test-logs gate-tests \"$gate_test_shards\")\n" "shard_dirs gate-test-logs gate-tests \"$gate_test_shards\") || true\n",
-      "prove does not validate all three gate-tests artifacts"),
+      "prove does not validate the native test artifact"),
     ("results after the evidence", reorder [2, 1, 0], "prove checks the job results after aggregation"),
     ("binary unpacked after the evidence", reorder [0, 2, 1], "prove marks mitos-gate executable after suites verify"),
-    ("gate suites skip", ed ls "--out \"$out\"\n" "--out \"$out\" || true\n", "gate-tests executor changed or can skip"),
+    ("gate suites skip", ed ls "--record-dir \"$out\"\n" "--record-dir \"$out\" || true\n", "gate-tests executor changed or can skip"),
     ("shard status dropped", ed ls "  return \"$status\"\n" "  return 0\n",
       "the shard step does not end with its kept status after it hands over its logs"),
     ("late verification", lateVerification, "prove validates gate-tests or lean-tests after aggregation") ]
@@ -224,8 +224,10 @@ def uploadLane : String := "      - name: Hand the lane's evidence to prove\n"
 /-- One case for each rule that no mutation above reached first, and the ways the tree differs from
 the script's text. -/
 def rules : List (String × List Step × Want) :=
-  [ ("native comparison omitted", [ed ls "--native --compare" "--native --skip"],
-      .problem "native comparison changed or can skip"),
+  [ ("native verification omitted", [ed ls "suites verify --native" "suites verify"], .problem gateTestsMsg),
+    ("native execution omitted", [ed ls "mitos-test --native" "mitos-test"], .problem "gate-tests executor changed or can skip"),
+    ("native artifacts merged", [ed wf "merge-multiple: false" "merge-multiple: true"],
+      .problem "prove must keep every native artifact in its own directory"),
     -- the partition script and the reader
     ("plan skipped", [ed ls "workflow evidence plan " "workflow evidence skip "],
       .problem "prove must plan and confirm the successful checks against the same job results and selection"),
@@ -421,7 +423,7 @@ def rules : List (String × List Step × Want) :=
     ("gate-tests runs its shard twice",
       [ed ls "  step \"Gate suite shard $1 of $gate_test_shards\"" "  step \"Gate suite shard $1 again\" true\n  step \"Gate suite shard $1 of $gate_test_shards\""],
       .problem "gate-tests runs its shard other than once"),
-    ("the lane script names the protocol test twice", [inFunction "rules" "  # gate-tests.test.py runs in core"],
+    ("the lane script names the protocol test twice", [inFunction "rules" "  # prove.test.py runs in core"],
       .problem "CI does not test the gate-tests protocol exactly once"),
     ("ci.yml runs the serial suite loop", [ed wf "name: ci\n" "# for t in gate/*-test.sh; do\nname: ci\n"],
       .problem "CI still runs the serial suite loop"),
@@ -483,9 +485,9 @@ def laneFamilies (dir : FilePath) : IO (Except String (List String × List Strin
   return .ok (names.filter (starts "cheat-shard-"), names.filter fun n => starts "gate-tests-" n || starts "lean-tests-" n || starts "run-tests-" n)
 
 def laneCases : List (String × List Step × Option String) :=
-  [ ("ci-lane.sh --lanes names cheat-shard 0 to 2, gate-tests 0 to 2, lean-tests 0 to 3 and run-tests-0", [], none),
+  [ ("ci-lane.sh --lanes names cheat-shard 0 to 2, gate-tests-0, lean-tests 0 to 3 and run-tests-0", [], none),
     ("a fourth cheat lane", [ed ls "cheat-shard-{0..2}" "cheat-shard-{0..3}"], some "the cheat lanes are not cheat-shard 0, 1, 2"),
-    ("two gate-tests lanes", [ed ls "gate-tests-{0..2}" "gate-tests-{0..1}"], some "the suite lanes changed") ]
+    ("two gate-tests lanes", [ed ls "gate-tests-0" "gate-tests-{0..1}"], some "the suite lanes changed") ]
 
 def run (ctx : Context) : CheckM Unit := do
   let root := ctx.root
@@ -511,7 +513,7 @@ def run (ctx : Context) : CheckM Unit := do
         | .ok (cheat, tests) =>
           let problem :=
             if cheat != ["cheat-shard-0", "cheat-shard-1", "cheat-shard-2"] then some "the cheat lanes are not cheat-shard 0, 1, 2"
-            else if tests != ["gate-tests-0", "gate-tests-1", "gate-tests-2", "lean-tests-0", "lean-tests-1", "lean-tests-2",
+            else if tests != ["gate-tests-0", "lean-tests-0", "lean-tests-1", "lean-tests-2",
                 "lean-tests-3", "run-tests-0"] then
               some "the suite lanes changed"
             else none

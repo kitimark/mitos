@@ -98,7 +98,8 @@ class SelectionMutations(unittest.TestCase):
             "merged logs unchecked": ('    [ -n "$(ls -A merged 2>/dev/null)" ] ||', "    true ||"),
             "prove selects every lane itself": ("prove() {\n", "prove() {\n  SELECTED=$(lanes | jq -Rnc '[inputs]')\n"),
             "binary not marked executable": ("  chmod +x gate-bin/mitos-gate\n", ""),
-            "fewer gate-tests shards": ("gate_test_shards=3", "gate_test_shards=2"),
+            "native verification omitted": ("suites verify --native", "suites verify"),
+            "wrong gate-tests count": ("gate_test_shards=1", "gate_test_shards=2"),
             "stale results": ('workflow evidence confirm "${jobs[@]}"', 'workflow evidence confirm success success success "[]"'),
         }.items():
             edit(name, lane_rel, old, new)

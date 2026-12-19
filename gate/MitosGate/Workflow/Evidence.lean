@@ -2,6 +2,7 @@ module
 
 public import Lean.Data.Json
 public import MitosGate.Workflow.CiSelect
+import all MitosGate.Workflow.CiSelect
 
 @[expose] public section
 
@@ -80,6 +81,24 @@ theorem confirmed_families {jobs : Jobs} {xs done : List String}
     done.Nodup ∧ ∀ f, f ∈ done ↔ f ∈ families ∧ ∃ x ∈ xs, receiptFamily x = f := by
   obtain ⟨_, _, _, _, _, rfl⟩ := (confirm_iff ..).mp h
   exact ⟨List.Pairwise.filter _ (show families.Nodup by decide), by simp [required]⟩
+
+/-- The native receipt is required exactly when its sole lane was selected.
+Both the push and pull request inventories exclude retired residues. -/
+theorem confirmed_native {jobs : Jobs} {xs done : List String}
+    (h : confirm jobs xs done) : "gate-tests" ∈ done ↔ "gate-tests-0" ∈ xs := by
+  rw [(confirmed_families h).2]
+  constructor
+  · rintro ⟨_, x, hx, hf⟩
+    have one : ∀ lane ∈ ciLanes ++ prLanes, receiptFamily lane = "gate-tests" →
+        lane = "gate-tests-0" := by decide
+    have mem := (((confirm_iff ..).mp h).2.2.2.2.1 x hx).1
+    have both : x ∈ ciLanes ++ prLanes := by
+      unfold inventory at mem
+      split at mem
+      · exact List.mem_append_left _ mem
+      · exact List.mem_append_right _ mem
+    rwa [← one x both hf]
+  · exact fun hx => ⟨by decide, "gate-tests-0", hx, by decide⟩
 
 theorem confirmed_accept {jobs : Jobs} {xs done : List String}
     (h : confirm jobs xs done) (x : String) (hx : x ∈ xs) (hw : x ∈ ["accept-0", "accept-1"]) :

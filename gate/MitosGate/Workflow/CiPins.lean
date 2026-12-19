@@ -74,7 +74,38 @@ def buildOutputs : Node := .map [("lanes", .text "${{ steps.select.outputs.lanes
 
 def laneCondition : String := "needs.build.outputs.lanes != '[]'"
 
+/-- Keep the wildcard so a surplus shard reaches the verifier instead of being
+silently left behind. Download each matching artifact to its own directory. -/
+def nativeDownload : Node :=
+  .map [("uses", .text "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093"),
+    ("with", .map [("pattern", .text "gate-tests-*"), ("merge-multiple", .text "false"),
+      ("path", .text "gate-test-logs")])]
+
+def nativeSteps (ci : Doc) : List Node :=
+  let steps := (seqAt? ci [.key "jobs", .key "prove", .key "steps"]).getD []
+  steps.filter fun step =>
+    (match step.get? [.key "with", .key "pattern"] with
+      | some (.text "gate-tests-*") => true
+      | _ => false) ||
+    (match step.get? [.key "with", .key "path"] with
+      | some (.text "gate-test-logs") => true
+      | _ => false)
+
+def nativeEvidence (ci : Doc) : Bool :=
+  match nativeSteps ci with
+  | [step] => same step nativeDownload
+  | _ => false
+
+theorem nativeEvidence_iff (ci : Doc) :
+    nativeEvidence ci = true ↔
+      ∃ step, nativeSteps ci = [step] ∧ same step nativeDownload = true := by
+  unfold nativeEvidence
+  cases nativeSteps ci with
+  | nil => simp
+  | cons s rest => cases rest <;> simp
+
 private def jobControls (ci : Doc) : Bool :=
+  nativeEvidence ci &&
   keysAt ci buildPath
     ["if", "runs-on", "timeout-minutes", "permissions", "env", "outputs", "steps"] &&
   nodeAt ci (buildPath ++ [.key "env"]) (.map [("LAKE_NO_CACHE", .text "1")]) &&

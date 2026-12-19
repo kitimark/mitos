@@ -8,15 +8,15 @@ public import MitosGateTest.Workspace
 @[expose] public section
 
 /-!
-`mitos-gate suites verify` on the `gate-tests` inventory, as `prove` runs it on the three
-`gate-tests` lanes: the receiver's refusals of a checkout, a job status, a run id, a record, the
+`mitos-gate suites verify` on the `gate-tests` inventory, for historical three-shard
+records and synthetic inventories: the receiver's refusals of a checkout, a job status, a run id, a record, the
 shard evidence and the shard directories it is given. Each case starts from a scratch Git checkout
 of executable `gate/NN-test.sh` scripts, one named with a space, and a complete record of every
 shard written here by hand, which `suites verify` accepts, and changes one thing.
 
 These cases were the receiver tests of `.github/scripts/gate-tests.test.py`, which made the first
-record with `gate-tests.py run`. That file keeps the tests of the executor, of the executor and the
-receiver together, and of the workflow.
+record with `gate-tests.py run`. Suite.NativeDriver exercises the executor and the receiver together.
+The workflow composition checks live in .github/scripts/prove.test.py.
 -/
 
 namespace MitosGateTest.Suite.SuitesVerifyGateTests
@@ -46,19 +46,21 @@ def commit (repo : FilePath) (msg : String) : IO Unit := do
   discard <| Workspace.git repo #["commit", "-qm", msg]
 
 /-- `count` executable suites in a fresh checkout, committed. -/
-def makeFix (base : FilePath) (count : Nat) : IO Fix := do
+def makeFix (base : FilePath) (count : Nat) (localMarker := false) : IO Fix := do
   let root := base / "repo"
   IO.FS.createDirAll (root / "gate")
   discard <| Workspace.git root #["init", "-q"]
   let names := (List.range count).map suiteName
+  let marker := if localMarker then "markers" else "\"$MARKER\""
   for (name, i) in names.zip (List.range count) do
-    Workspace.writeFile root name s!"#!/bin/sh\nprintf \"%s\\n\" \"{name}\" >> \"$MARKER\"\nprintf \"ran {i}\\n\"\n"
-    Workspace.runOk "chmod" #["755", (root / name).toString]
+    Workspace.writeFile root name s!"#!/bin/sh\nprintf \"%s\\n\" \"{name}\" >> {marker}\nprintf \"ran {i}\\n\"\n"
+  unless names.isEmpty do
+    Workspace.runOk "chmod" (#["755"] ++ (names.map fun name => (root / name).toString).toArray)
   commit root "fixture"
   return { base, names }
 
 /-- The record of every shard `k/shards`: the suites at the positions `k` modulo `shards`, each
-passed with its log, as `gate-tests.py run` writes them. -/
+passed with its log, in the original shell format. -/
 def writeShards (f : Fix) (shards : Nat) : IO Unit := do
   let commitId ← Workspace.git f.root #["rev-parse", "HEAD"]
   let tree ← Workspace.git f.root #["rev-parse", "HEAD^{tree}"]
@@ -76,7 +78,7 @@ def writeShards (f : Fix) (shards : Nat) : IO Unit := do
       pos := pos + 1
     IO.FS.writeFile (dir / "record.tsv") (String.intercalate "\n" lines.toList ++ "\n")
 
-/-- Run `suites verify` as `prove` runs it, with the shard directories `dirs` or every shard's. -/
+/-- Run `suites verify` on a shell fixture, with the shard directories `dirs` or every shard's. -/
 def verify (ctx : Context) (f : Fix) (status := "success") (checksEval := "success") (shards := 3)
     (dirs : Option (List String) := none) (cwd : Option FilePath := none)
     (env : Array (String × Option String) := #[("GITHUB_RUN_ID", some runId)]) : IO IO.Process.Output :=

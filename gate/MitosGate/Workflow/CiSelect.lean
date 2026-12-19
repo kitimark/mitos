@@ -165,7 +165,7 @@ def areaOf (path : String) : Area :=
   if (segments path).any badSegment || (segments path).any pinNames.contains then .shared
   else narrow (segments path)
 
-/-- `gate-tests-2` is in the family `gate-tests`; `core` is its own family. -/
+/-- `gate-tests-0` is in the family `gate-tests`; `core` is its own family. -/
 def family (lane : String) : String :=
   let r := lane.toList.reverse
   match r.takeWhile Char.isDigit, r.dropWhile Char.isDigit with
@@ -409,7 +409,7 @@ theorem gateScript_selects_only_readers (hk : ∀ l ∈ lanes, family l ∈ know
 /-! ## Fixtures, from real pull requests -/
 
 def ciLanes : List String :=
-  ["core", "eval", "eval-1", "eval-2", "gate-tests-0", "gate-tests-1", "gate-tests-2",
+  ["core", "eval", "eval-1", "eval-2", "gate-tests-0",
    "lean-tests-0", "lean-tests-1", "lean-tests-2", "lean-tests-3", "run-tests-0", "cheat-shard-0", "cheat-shard-1", "cheat-shard-2",
    "accept"]
 
@@ -461,6 +461,10 @@ from the working tree. Projection is what keeps such a reader honest: the gate-t
 
 #guard drop "gate-tests-0" [".claude/hooks/pr-state.sh", ".claude/hooks/pr-state.test.sh",
   "gate/land_capture.py", ".claude/scripts/land.sh"] == [".claude/hooks/pr-state.sh", ".claude/hooks/pr-state.test.sh"]
+#guard [".github/scripts/land-command/test_land.py", "gate/workflow-tree-check.py",
+    "gate/vendor-test.sh", "gate/workflow-fixtures/cases.json"].all fun path =>
+  (select ciLanes [path]).contains "gate-tests-0" && drop "gate-tests-0" [path] == []
+
 /-- Whatever the diff and checkout, both mutant jobs run exactly with the scorecard
 and keep the same inputs. Each still has its own checkout and writable build tree. -/
 theorem evalTogether (paths files : List String) (job : String)
@@ -477,12 +481,12 @@ theorem evalTogether (paths files : List String) (job : String)
   "docs/process.md"] == ["eval", "eval-1", "eval-2"]
 /- #1000, #858, #848: gate helper scripts and fixtures: the four families that read them. -/
 #guard select ciLanes ["gate/workflow-tree-check.py", "plan/phase-3.md"] ==
-  ["core", "gate-tests-0", "gate-tests-1", "gate-tests-2", "lean-tests-0", "lean-tests-1",
+  ["core", "gate-tests-0", "lean-tests-0", "lean-tests-1",
    "lean-tests-2", "lean-tests-3", "run-tests-0"]
 #guard select ciLanes ["gate/land_capture.py", "gate/test_land_capture.py",
   "gate/workflow-fixtures/placement-land-336.yml",
   "gate/app-token-input-contract.test.cjs", "tasks/x.md"] ==
-  ["core", "gate-tests-0", "gate-tests-1", "gate-tests-2", "lean-tests-0", "lean-tests-1",
+  ["core", "gate-tests-0", "lean-tests-0", "lean-tests-1",
    "lean-tests-2", "lean-tests-3", "run-tests-0"]
 /- A gate Lean module, `Main.lean`, the vendored parser, an unknown folder or a script in a folder
 no row names: every lane. #988 is the PR whose Sandbox.lean an import-closure rule would have missed. -/
@@ -525,7 +529,7 @@ no row names: every lane. #988 is the PR whose Sandbox.lean an import-closure ru
   ["eval/score/S.lean", "tasks/x.md", "README.md", "gate/land_capture.py"]
 #guard ["gate-tests-12", "cheat-shard-0", "core", "lean-tests-"].map family ==
   ["gate-tests", "cheat-shard", "core", "lean-tests-"]
-#guard ciLanes.map family == ["core", "eval", "eval", "eval", "gate-tests", "gate-tests", "gate-tests", "lean-tests",
+#guard ciLanes.map family == ["core", "eval", "eval", "eval", "gate-tests", "lean-tests",
   "lean-tests", "lean-tests", "lean-tests", "run-tests", "cheat-shard", "cheat-shard", "cheat-shard", "accept"]
 
 /-! ## The command line that ci-lane.sh calls -/

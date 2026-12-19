@@ -13,11 +13,11 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 targets=(mitos-gate mitos-test MitosGateSuites BenchSuites PRSuites)
-gate_test_shards=3
+gate_test_shards=1
 lean_test_shards=4
 cheat_shards=3
 
-lanes() { printf '%s\n' core eval eval-1 eval-2 gate-tests-{0..2} lean-tests-{0..3} run-tests-0 cheat-shard-{0..2} "$@"; }
+lanes() { printf '%s\n' core eval eval-1 eval-2 gate-tests-0 lean-tests-{0..3} run-tests-0 cheat-shard-{0..2} "$@"; }
 event_lanes() {
   if [ "${GITHUB_EVENT_NAME:-}" = pull_request ]; then lanes accept-0 accept-1; else lanes accept; fi
 }
@@ -130,7 +130,7 @@ verify_selected() {
   fams=$(gate-bin/mitos-gate workflow evidence plan "${jobs[@]}")
   if grep -qxF gate-tests <<< "$fams"; then
     mapfile -t dirs < <(shard_dirs gate-test-logs gate-tests "$gate_test_shards")
-    gate-bin/mitos-gate suites verify --job "lane=$LANES" --shards "$gate_test_shards" "${dirs[@]}"
+    gate-bin/mitos-gate suites verify --native --job "lane=$LANES" --shards "$gate_test_shards" "${dirs[@]}"
     verified+=(gate-tests)
   fi
   if grep -qxF lean-tests <<< "$fams"; then
@@ -248,7 +248,7 @@ core() {
   step "Retired Land writers have no executable path" .github/scripts/land-retirement.test.sh
   step "Every app token is narrowed in trusted" .github/scripts/app-token.test.sh
   step "Nightly baselines select only this repository's main nightly and fail on API errors" .github/scripts/nightly-baseline.test.sh
-  step "Gate suite execution records require complete current-tree coverage" python3 -I .github/scripts/gate-tests.test.py
+  step "Gate suite execution records require complete current-tree coverage" python3 -I .github/scripts/prove.test.py
   step "Import rule (every layer imports the pinned libraries and its own roots; the spec never imports implementations)" lake exe mitos-gate imports
   step "statements.lock matches the compiled core" lake exe mitos-gate lock --check
   step "Core has no sorry and only standard axioms (sandboxed kernel replay)" bash -c 'cd core && lake check'
@@ -277,8 +277,7 @@ eval_tests() {
 }
 
 gate_tests() {
-  step "Gate suite shard $1 of $gate_test_shards" python3 -I .github/scripts/gate-tests.py run --shard "$1/$gate_test_shards" --out "$out"
-  step "Compare direct native children with the deployed shard" /usr/bin/time -v .lake/build/bin/mitos-test --native --compare "$out" --shard "$1/$gate_test_shards" --record-dir "$RUNNER_TEMP/native"
+  step "Gate suite shard $1 of $gate_test_shards" /usr/bin/time -v .lake/build/bin/mitos-test --native --shard "$1/$gate_test_shards" --record-dir "$out"
 }
 
 lean_tests() {
