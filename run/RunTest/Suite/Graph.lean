@@ -85,6 +85,52 @@ private def compareView (bin file : System.FilePath) (expected : UInt32) : IO Bo
       new.stdout == old.stdout && new.stderr == old.stderr &&
       (if expected == 0 then new.stdout.contains "Full scan" else !new.stderr.isEmpty)
 
+/-- The product queries read a real report with the checkout, Git, Lean and
+credentials absent from the working directory and environment. -/
+private def offlineQueries (bin pin missing bad : System.FilePath) :
+    IO (List (String × Bool)) :=
+  IO.FS.withTempDir fun empty => do
+    let run (args : Array String) := IO.Process.output {
+      cmd := "env", cwd := some empty,
+      args := #["-i", "PATH=/nonexistent", (bin / "mitos").toString] ++ args }
+    let view (args : Array String) (dir : System.FilePath) :=
+      run (args ++ #["--report", (dir / "graph.json").toString])
+    let byKey := #["consumers", "example.com/sdk"]
+    let pair := #["explain", "web", "sdk"]
+    let first ← view byKey pin
+    let again ← view byKey pin
+    let why ← view pair pin
+    let alone ← view byKey missing
+    let diff ← view pair bad
+    let absent ← view pair empty
+    let unsafePath ← run (byKey ++ #["--report", "bad\n\x1b[31m.json"])
+    IO.FS.writeFile (empty / "graph.json") "{"
+    let malformed ← view byKey empty
+    let usage ← run (pair ++ #["--report", "x", "--report", "y"])
+    let evidence (r : IO.Process.Output) := r.exitCode == 0 && r.stderr.isEmpty &&
+      r.stdout.contains "web -> sdk | direct" &&
+      r.stdout.contains "Go module declaration [go-module] example.com/sdk" &&
+      r.stdout.contains "web@40828f5b815dbe8e19e27c121c7ee1393e0d4d83:go.mod bytes 41+15" &&
+      r.stdout.contains "sdk@5428f3ae9c5843c736d200a967f0666b451c3534:go.mod bytes 7+15" &&
+      r.stdout.contains "Deployment and deployed versions are unknown"
+    return [
+      ("offline consumers lists the declaration once and repeats byte for byte",
+        evidence first && evidence again && first.stdout.contains "Consumers (1): web" &&
+          first.stdout == again.stdout),
+      ("offline explain includes scope, both locations and gaps", evidence why &&
+        why.stdout.contains "2 designated files" && why.stdout.contains "Incomplete coverage"),
+      ("missing provider leaves the actual unresolved reference", alone.exitCode == 0 &&
+        alone.stdout.contains "No provider recorded" && alone.stdout.contains "Unresolved for this key" &&
+        alone.stdout.contains "go.mod bytes 41+15" && !alone.stdout.contains "web -> sdk"),
+      ("offline explain names a differing pin count", diff.exitCode == 0 &&
+        diff.stdout.contains "differing pins 1" && diff.stdout.contains "Incomplete coverage"),
+      ("a missing report exits 1", absent.exitCode == 1 && absent.stdout.isEmpty && !absent.stderr.isEmpty),
+      ("unreadable paths cannot inject a new line or control sequence", unsafePath.exitCode == 1 &&
+        unsafePath.stdout.isEmpty && unsafePath.stderr.startsWith "cannot read report bad??[31m.json" &&
+        !unsafePath.stderr.contains "\x1b" && (unsafePath.stderr.splitOn "\n").length == 2),
+      ("malformed JSON exits 2", malformed.exitCode == 2 && malformed.stdout.isEmpty && !malformed.stderr.isEmpty),
+      ("a repeated --report exits 2", usage.exitCode == 2 && usage.stderr.startsWith "usage: mitos scan") ]
+
 /-- Keep every diagnostic and phase in order, ignoring only elapsed time. -/
 private def stableLines (err : String) : List String :=
   (err.splitOn "\n").map fun line =>
@@ -352,10 +398,12 @@ def checks : IO (List (String × Bool)) := do
     | .ok _ => refused := false
     IO.FS.removeFile file
   let scans ← replay root tmp (repoLine "web") head json1 md1
+  let queries ← offlineQueries bin outPin (tmp / "missing") outDiff
   let tests : List (String × Bool) :=
-    [ ("the product usage names only scan and providers", help.exitCode == 2 &&
+    [ ("the product usage names scan, providers and both queries", help.exitCode == 2 &&
         help.stdout.isEmpty && help.stderr.startsWith "usage: mitos scan " &&
-        help.stderr.contains "| mitos providers <graph.json>" && !help.stderr.contains "mitos-run"),
+        help.stderr.contains "| mitos providers <graph.json>" && !help.stderr.contains "mitos-run" &&
+        help.stderr.contains "| mitos consumers <key>" && help.stderr.contains "| mitos explain <consumer> <provider>"),
       ("the fixture pins have the reviewed bytes",
         commit "web" == "40828f5b815dbe8e19e27c121c7ee1393e0d4d83" &&
         commit "sdk" == "5428f3ae9c5843c736d200a967f0666b451c3534"),
@@ -399,6 +447,6 @@ def checks : IO (List (String × Bool)) := do
       ("pin-differs: a pinned file unlike its case gives exit 1, graph written",
         cDiff == 1 && (← exists' (outDiff / "graph.json"))) ]
   try IO.FS.removeDirAll tmp catch _ => pure ()
-  return shared ++ tests ++ scans
+  return shared ++ tests ++ scans ++ queries
 
 end RunTest.Suite.Graph

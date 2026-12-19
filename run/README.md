@@ -2,12 +2,13 @@
 
 `mitos scan` checks pinned Git repositories and writes `graph.json` and
 `graph.md`. `mitos providers` reads the saved JSON and shows the consumers,
-source positions and unresolved requirements.
+source positions and unresolved requirements. Use `mitos consumers` to find
+a specific key or `mitos explain` to inspect one directed pair.
 
 ## What you need
 
 - **Read a report.** The built `mitos` executable and the report are enough.
-  `mitos providers results/graph.json` runs offline, without a checkout,
+  `providers`, `consumers` and `explain` run offline, without a checkout,
   Lean, Git, GitHub credentials or a running service.
 - **Scan.** Run from the Mitos root on Linux as a non-root user with Git,
   Bash, GNU coreutils and bubblewrap with unprivileged user namespaces.
@@ -69,6 +70,40 @@ head -n 2 "$d/repos.tsv" > "$d/web.tsv"
 mitos scan --repos "$d/web.tsv" --out "$d/one" && mitos providers "$d/one/graph.json"
 ```
 
+## Query a saved report
+
+Use the JSON from the two-repository scan. No query runs a new extraction.
+
+```sh
+mitos consumers example.com/sdk --report "$d/both/graph.json"
+mitos explain web sdk --report "$d/both/graph.json"
+```
+
+- **Consumers** matches the exact provider identity key. The output lists
+  distinct consumer repositories in sorted order and keeps every matching
+  edge in report order. If several repositories provide the same kind and
+  key, it flags the ambiguity and shows all matches. A declaration with
+  zero consumers is different from a missing provider.
+- **Explain** takes the consumer repository name first and the provider
+  name second. It shows every recorded edge for that pair. Each edge
+  distinguishes a direct match from one through a binding and lists
+  the requirement, any intermediate facts, the provision and assumptions.
+- **Scope** follows `providers`. Both endpoints must be in the designated
+  files if the report lists pins. Otherwise the view spans all files.
+  The header gives counts and coverage warnings for the whole scan.
+  `consumers` shows unresolved references with the requested key.
+  `explain` shows up to five unresolved references from the consumer
+  and gives the total in scope. They have no assigned provider.
+- **Interpretation** depends on the extractor. A `go-module` identity can
+  come from a declaration in a manifest or an import in Go source.
+  A workflow reference (`gha-uses`) and an environment read (`env`)
+  describe source text. None proves what was built, run or deployed.
+- **Exit status** is 0 for a displayed report, including missing or
+  ambiguous providers, no matches and incomplete coverage. An unreadable
+  file exits 1. Invalid arguments, malformed JSON and unsupported report
+  versions exit 2. These queries trust the supplied report. Keep the scan
+  status and check gaps before drawing conclusions from an empty answer.
+
 ## How a scan runs
 
 `mitos scan` runs every accepted plugin. It can start up to four concurrent
@@ -102,6 +137,7 @@ waits for all calls in the group before reporting a failure or cleaning up.
 | Module | Responsibility |
 |---|---|
 | [Cli](MitosRun/Cli.lean) | Parse commands and write reports. |
+| [Queries](MitosRun/Queries.lean) | Select consumers and explain evidence from a saved report. |
 | [Pipeline](MitosRun/Pipeline.lean) | Plan the scan, read pinned Git objects, gather results and check pins. |
 | [Execution](MitosRun/Execution.lean) | Partition work, bound concurrency and restore input order. |
 | [ResultCache](MitosRun/ResultCache.lean) | Reuse successful marks by file content and restore scan order. |
@@ -158,10 +194,18 @@ Set `d=$(mktemp -d)` if you skipped the local example.
 ```sh
 mitos scan --repos run/repos.tsv --out "$d/sample" \
   --pinned examples/acme/Models/GoMod/Corpus --expect run/pinned-pairs.tsv
+mitos consumers google.golang.org/grpc --report "$d/sample/graph.json"
+mitos explain argo-cd grpc --report "$d/sample/graph.json"
 mitos providers "$d/sample/graph.json" | less
 ```
 
-Search for `Provider grpc`. The view groups edges whose **two endpoints**
+The first command lists six consumers. In the second, read
+`argo-cd -> grpc` as a declaration match. The identity is
+`[go-module] google.golang.org/grpc` on both sides. Check the byte
+offsets in the two pinned `go.mod` files and the coverage warning
+before using this as evidence of a relationship.
+
+In the full provider listing, search for `Provider grpc`. The view groups edges whose **two endpoints**
 are in the designated manifests. The 20 distinct pairs in
 [the expected subset](pinned-pairs.tsv) exclude other files in the full graph.
 Each consumer counts once per provider, even with multiple declarations.
