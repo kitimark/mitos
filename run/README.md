@@ -1,8 +1,31 @@
 # Who depends on this repository?
 
-Run from the Mitos root after [local setup](../docs/process.md#4-local-setup).
-Use Linux with Git, jq and working unprivileged bubblewrap. If you already have
-a graph report, just build `mitos-run` and run `mitos-run providers PATH/graph.json`.
+`mitos scan` checks pinned Git repositories and writes `graph.json` and
+`graph.md`. `mitos providers` reads the saved JSON and shows the consumers,
+source positions and unresolved requirements.
+
+## What you need
+
+- **Read a report.** The built `mitos` executable and the report are enough.
+  `mitos providers results/graph.json` runs offline, without a checkout,
+  Lean, Git, GitHub credentials or a running service.
+- **Scan.** Run from the Mitos root on Linux as a non-root user with Git,
+  Bash, GNU coreutils and bubblewrap with unprivileged user namespaces.
+  Keep the pinned Lean toolchain, Lake, core packages, built `mitos-gate` and
+  the accepted plugin workspace available. The gate checks acceptance records
+  and builds workers on demand. Fetching remote pins needs network access
+  unless the local clones already contain them.
+- **Build or contribute.** Follow [local setup](../docs/process.md#4-local-setup)
+  to install the toolchain and enable the sandbox. The commands below build
+  both executables. The [acceptance process](../docs/process.md) and proof
+  checks are for authors. The optional independent evidence replay uses
+  Git, jq and the standard Unix tools listed in [check-evidence.sh](check-evidence.sh).
+
+Existing scripts can still build `lake --dir run build mitos-run` and call
+`mitos-run graph` or `mitos-run providers`. Switch to `mitos scan` or
+`mitos providers` with the same arguments. The reports, diagnostic prefix
+and exit codes stay compatible. Changing executables can cause a result-cache
+miss because snapshots include a digest of the executable.
 
 ## Local example
 
@@ -10,7 +33,7 @@ Build once and make two local Git repositories using the runner's fixtures.
 
 ```sh
 lake build mitos-gate
-lake --dir run build mitos-run
+lake --dir run build mitos
 export PATH="$PWD/run/.lake/build/bin:$PATH"
 d=$(mktemp -d)
 head -n 1 run/repos.tsv > "$d/repos.tsv"
@@ -21,7 +44,7 @@ run/RunTest/mkfixtures.sh "$d" |
 Scan and read the result with one command. Each scan needs a new output directory.
 
 ```sh
-mitos-run graph --repos "$d/repos.tsv" --out "$d/both" && mitos-run providers "$d/both/graph.json"
+mitos scan --repos "$d/repos.tsv" --out "$d/both" && mitos providers "$d/both/graph.json"
 ```
 
 Read `web -> sdk` from consumer to provider. The requirement in web's
@@ -43,18 +66,18 @@ paths and an unrelated toy requirement.
 
 ```sh
 head -n 2 "$d/repos.tsv" > "$d/web.tsv"
-mitos-run graph --repos "$d/web.tsv" --out "$d/one" && mitos-run providers "$d/one/graph.json"
+mitos scan --repos "$d/web.tsv" --out "$d/one" && mitos providers "$d/one/graph.json"
 ```
 
 ## How a scan runs
 
-`mitos-run graph` runs every accepted plugin. It can start up to four concurrent
+`mitos scan` runs every accepted plugin. It can start up to four concurrent
 `mitos-gate extract run` calls for one plugin at a time. Use `--jobs 1` for serial
 execution on a constrained host. The supported limits are 1, 2, 3 and 4. The choice
 affects throughput and peak resource use. Each fresh extraction gets its own sandbox.
 
 ```sh
-mitos-run graph --repos "$d/repos.tsv" --out "$d/serial" --jobs 1
+mitos scan --repos "$d/repos.tsv" --out "$d/serial" --jobs 1
 cmp "$d/both/graph.json" "$d/serial/graph.json"
 ```
 
@@ -94,7 +117,7 @@ Either flag works on its own. Omit the result cache to extract from scratch.
 
 ```sh
 for pass in first second; do
-  mitos-run graph --repos "$d/repos.tsv" --clones "$d/clones" --out "$d/$pass" \
+  mitos scan --repos "$d/repos.tsv" --clones "$d/clones" --out "$d/$pass" \
     --worker-cache "$d/workers" --result-cache "$d/results" --jobs 4
 done
 cmp "$d/first/graph.json" "$d/second/graph.json"
@@ -133,9 +156,9 @@ Use a saved report from this command or fetch the 13 repositories yourself.
 Set `d=$(mktemp -d)` if you skipped the local example.
 
 ```sh
-mitos-run graph --repos run/repos.tsv --out "$d/sample" \
+mitos scan --repos run/repos.tsv --out "$d/sample" \
   --pinned examples/acme/Models/GoMod/Corpus --expect run/pinned-pairs.tsv
-mitos-run providers "$d/sample/graph.json" | less
+mitos providers "$d/sample/graph.json" | less
 ```
 
 Search for `Provider grpc`. The view groups edges whose **two endpoints**
@@ -171,3 +194,5 @@ Keep the original scan exit status. Skips and unresolved requirements can
 occur even on exit 0. Exit 1 writes a report but signals a failure, including
 a possible `--expect` difference. Exit 2 aborts the scan. The viewer reads
 the report as supplied and cannot recheck expectations or authenticate it.
+The viewer exits 0 after displaying a valid report, 1 for a missing file
+and 2 for malformed JSON.

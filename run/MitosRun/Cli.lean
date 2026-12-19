@@ -6,7 +6,7 @@ public import MitosRun.Providers
 @[expose] public section
 
 /-!
-Arguments, report files and terminal output for mitos-run. A pipeline abort exits 2.
+Arguments, report files and terminal output for mitos and mitos-run. A pipeline abort exits 2.
 A finished report with failed files, refused readings or unmet expectations exits 1.
 -/
 
@@ -29,10 +29,12 @@ def parseFlags : List String → List (String × String) → Except String (List
     else if v.isEmpty || v.startsWith "--" then .error s!"{f} needs a value"
     else parseFlags rest ((f, v) :: acc)
 
-def usage : String :=
-  "usage: mitos-run graph --repos <tsv> --out <dir> [--workspace <dir>] [--mitos-root <dir>] \
+def usageFor (program scan : String) : String :=
+  s!"usage: {program} {scan} --repos <tsv> --out <dir> [--workspace <dir>] [--mitos-root <dir>] \
     [--gate <exe>] [--clones <dir>] [--pinned <corpus> [--expect <tsv>]] [--worker-cache <dir>] [--result-cache <dir>] [--jobs <1..4>] \
-    | mitos-run providers <graph.json>"
+    | {program} providers <graph.json>"
+
+def usage : String := usageFor "mitos-run" "graph"
 
 def parseArgs : List String → Except String Args
   | "graph" :: rest => do
@@ -108,5 +110,21 @@ def graphMain (args : List String) : IO UInt32 := do
     | .aborted why => IO.eprintln s!"mitos-run: {printable why}"
     | .finished rep => IO.println (printable s!"mitos-run: {rep.graph.facts.length} facts, {rep.graph.evidence.length} edges, exit {o.exitCode}")
     return o.exitCode
+
+/-- Only the public command names change. One parser owns all scan options, including
+cache restrictions. Providers continues to read just the named report. -/
+def productMain : List String → IO UInt32
+  | "scan" :: args => graphMain ("graph" :: args)
+  | ["providers", file] => graphMain ["providers", file]
+  | _ => do
+    IO.eprintln (usageFor "mitos" "scan")
+    return 2
+
+/-- All flag lists, including invalid ones, select exactly the existing IO action. -/
+theorem productMain_scan (args : List String) :
+    productMain ("scan" :: args) = graphMain ("graph" :: args) := rfl
+
+theorem productMain_providers (file : String) :
+    productMain ["providers", file] = graphMain ["providers", file] := rfl
 
 end MitosRun

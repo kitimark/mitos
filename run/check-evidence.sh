@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # check-evidence.sh <repos.tsv> <clones-dir> <graph.json>
 #
-# Re-reads every fact of a graph.json that `mitos-run graph` wrote, with git and no Lean: for each
+# Re-reads every fact of a graph.json that `mitos scan` wrote, with git and no Lean: for each
 # fact, its `rev` is the commit that repos.tsv pins for its repository, `<rev>:<path>` is a blob
 # whose bytes are UTF-8, and the bytes of the blob at the fact's span are the bytes of its key.
 # Spans are UTF-8 byte offsets and byte lengths (core's `Span`).
