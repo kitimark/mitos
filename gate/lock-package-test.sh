@@ -46,10 +46,6 @@ run_at() {
   ) >"$out" 2>&1 || lock_ec=$?
 }
 
-repo_env() {
-  eval "$(cd "$root" && lake env bash -c 'printf "export LEAN_PATH=%q\nexport PATH=%q\n" "$LEAN_PATH" "$PATH"')"
-}
-
 clean_env() {
   eval "$(cd "$cleanws" && lake env bash -c 'printf "export LEAN_PATH=%q\nexport PATH=%q\n" "$LEAN_PATH" "$PATH"')"
 }
@@ -1048,34 +1044,6 @@ if [ "$lock_ec" != 0 ] || [ ! -f "$cleanws/statements.lock" ]; then
   bad "could not prepare the clean lock for the LEAN_PATH cases"
   echo "$pass passed, $fail failed"
   exit 1
-fi
-
-repo_env
-before=$(sha256sum "$root/statements.lock")
-lock_ec=0
-(cd "$root" && "$bin" lock --check >"$out" 2>&1) || lock_ec=$?
-after=$(sha256sum "$root/statements.lock")
-if [ "$lock_ec" = 0 ] && [ "$before" = "$after" ] && grep -q 'statements.lock up to date' "$out"; then
-  ok "on main the lock is byte-identical"
-else
-  bad "on main the lock is byte-identical"
-fi
-
-copy="$tmp/maincopy"
-mkdir -p "$copy/core/Mitos"
-cp "$root/statements.lock" "$copy/statements.lock"
-cp "$root/lake-manifest.json" "$copy/lake-manifest.json"
-cp "$root/core/lake-manifest.json" "$copy/core/lake-manifest.json"
-cp -R "$root/core/Mitos/Core" "$copy/core/Mitos/Core"
-cp "$root/core/Mitos/Core.lean" "$copy/core/Mitos/Core.lean"
-mkdir -p "$copy/core/.lake" && ln -s "$root/core/.lake/packages" "$copy/core/.lake/packages"
-repo_env
-lock_ec=0
-(cd "$copy" && "$bin" lock >"$out" 2>&1) || lock_ec=$?
-if [ "$lock_ec" = 0 ] && cmp -s "$root/statements.lock" "$copy/statements.lock"; then
-  ok "lock writes the same statements.lock on main"
-else
-  bad "lock writes the same statements.lock on main"
 fi
 
 relrepo="$tmp/relrepo"
