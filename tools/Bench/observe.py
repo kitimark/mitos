@@ -305,7 +305,8 @@ def run(plan, toolchain, dest):
            "lakefile.toml", "lake-manifest.json"):
         raise ValueError("use a clean trusted benchmark checkout")
     data = dict(schema="mitos-bench/1", harness=harness, plan=plan,
-                host=dict(kernel=platform.release(), machine=platform.machine(), cpus=os.cpu_count()),
+                host=dict(kernel=platform.release(), machine=platform.machine(),
+                          cpus=os.cpu_count(), affinityCpus=len(os.sched_getaffinity(0))),
                 steps=[], rows=[])
     dest.mkdir(mode=0o700)
 
@@ -334,6 +335,7 @@ def run(plan, toolchain, dest):
         request = plan["request"]
         full = request["full"]
         arms = {side: sources(folder / side, request[side], harness) for side in ["base", "head"]}
+        data["toolchain"] = (folder / "base/src/lean-toolchain").read_text().strip()
         start = time.monotonic_ns()
         data["inputs"] = prepare(folder, harness, full, os.getenv("MITOS_BENCH_MIRROR"), record)
         data["prepareMs"] = (time.monotonic_ns() - start) // 10**6

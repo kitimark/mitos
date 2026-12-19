@@ -12,7 +12,8 @@ open Lean (Json toJson)
 private def manifest (p : Plan) : Json :=
   let repos := "1229065d1cbb9cb09fbce1960a50118e6b5b655b18e428e0255ca3511e9ea3a0"
   let sample := "4ce7e09c01e922d4dac10cbc6b30a74e013a423ea293161bf4f482498d4aa774"
-  Json.mkObj [("request", toJson p), ("schedule", toJson (schedule p)),
+  Json.mkObj [("profile", toJson (if p.full then "full" else "sample")),
+    ("request", toJson p), ("schedule", toJson (schedule p)),
     ("jobs", toJson 4), ("plugins", toJson plugins), ("compiler", toJson Lean.githash),
     ("repos", toJson repos), ("reference", toJson (reference p.full)),
     ("pins", toJson "dc5c1d37e576734c8d1196bf1ad35f03f7f4f0be064bb083c936a1a86955eade"),
