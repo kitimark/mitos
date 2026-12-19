@@ -307,6 +307,13 @@ theorem trust_shared (hs : segments path = r :: rest) (h : r ∈ trustRoots) :
   simp only [trustRoots, List.mem_cons, List.not_mem_nil, or_false] at h
   rcases h with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> simp [narrow]
 
+/-- Both test drivers use the same data. Build must keep it for the runner archive. -/
+theorem contracts_shared (hs : segments path = "tests" :: "contracts" :: rest) :
+    areaOf path = .shared := by
+  apply shared_of_narrow
+  rw [hs]
+  simp [narrow]
+
 /-- Below `gate/`, a file that is not a script directly below it is shared: `Main.lean`, every
 lakefile, every other file of the folder itself. -/
 theorem gate_file_shared (hs : segments path = ["gate", f]) (h : isScript f = false) :
@@ -442,6 +449,12 @@ no row names: every lane. #988 is the PR whose Sandbox.lean an import-closure ru
     ["eval/diff"], ["eval/oracle"], ["eval/mutants/.gitignore"],
     ["Makefile"], ["ops/other.json"], ["Docs/process.md"], ["docs"], ["docs/../gate/Main.lean"],
     ["docs//x.md"], ["eval/new-thing/x"], []].all (select ciLanes · == ciLanes)
+#guard
+  let inputs := ["tests/contracts/extract.json", "tests/contracts/run.jsonl",
+    "tests/contracts/web/go.mod", "tests/contracts/sdk/go.mod", "run/RunTest/mkfixtures.sh",
+    "core/MitosProtocol/Identifier.lean", "core/MitosProtocol/PathList.lean"]
+  (inputs.all fun p => select ciLanes [p] == ciLanes) &&
+    ("build" :: ciLanes).all fun job => drop job inputs == []
 /- A lane this table does not know runs on any change. -/
 #guard select ["core", "new-lane-0"] ["docs/process.md"] == ["new-lane-0"]
 #guard drop "eval" ["gate/Main.lean", "eval/diff/x", "docs/a.md", ".claude/scripts/land.sh",

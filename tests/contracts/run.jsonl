@@ -1,0 +1,2 @@
+{"file":"tests/contracts/web/go.mod","marks":[{"identKind":"go-module","kind":"provides","len":15,"scope":"runtime","start":7},{"identKind":"go-module","kind":"requires","len":15,"scope":"runtime","start":41}],"status":"ok"}
+{"file":"tests/contracts/sdk/go.mod","marks":[{"identKind":"go-module","kind":"provides","len":15,"scope":"runtime","start":7}],"status":"ok"}

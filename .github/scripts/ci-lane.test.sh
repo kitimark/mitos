@@ -261,9 +261,41 @@ scratch=$(mktemp -d); trap 'rm -rf "$scratch"' EXIT
   GITHUB_SHA=$(git rev-parse HEAD)
   export GITHUB_SHA RUNNER_TEMP="$scratch"
   .github/scripts/runner-inputs.sh pack
+  # Independent of the packer's lists. The whole protocol and the executable
+  # sources are required. No gate sources, checkout, docs or unrelated tests.
+  {
+    git ls-files -z -- .github/actions/setup/action.yml \
+      .github/scripts/{ci-lane,runner-inputs,install-elan,install-bubblewrap,install-toolchains}.sh \
+      lean-toolchain lake-manifest.json core/{lakefile.toml,lake-manifest.json,MitosTable.lean,Mitos,MitosProtocol} \
+      examples/acme tests/contracts/{extract.json,run.jsonl,web/go.mod,sdk/go.mod} run ':!run/README.md'
+    printf '%s\0' runner-revision runner-digests
+  } | LC_ALL=C sort -z > "$scratch/expected"
   mkdir "$scratch/work"
   cd "$scratch/work"
   tar xf "$scratch/runner-inputs.tar"
+  find . ! -type d -printf '%P\0' | LC_ALL=C sort -z | cmp - "$scratch/expected" \
+    || fail 'runner archive differs from the reviewed input contract'
+  # Exercise source drift in an isolated copy. The packer must refuse the
+  # same edit both before and after staging, even though it is a tracked path.
+  (
+    cp -R . "$scratch/pack"
+    cd "$scratch/pack"
+    export RUNNER_TEMP="$scratch/repack"
+    mkdir "$RUNNER_TEMP"
+    git init -q
+    git add -A
+    git -c user.name=fixture -c user.email=fixture@example.invalid -c commit.gpgsign=false \
+      -c core.hooksPath=/dev/null commit -qm fixture
+    .github/scripts/runner-inputs.sh pack
+    reject_drift() {
+      if .github/scripts/runner-inputs.sh pack > "$scratch/rejected" 2>&1; then fail "packed $1 contract drift"; fi
+      grep -qF 'contract fixtures differ from the revision' "$scratch/rejected" || fail "wrong refusal for $1 drift"
+    }
+    printf ' ' >> tests/contracts/extract.json
+    reject_drift unstaged
+    git add tests/contracts/extract.json
+    reject_drift staged
+  )
   mkdir -p .lake/build/bin core/.lake/packages
   cp /bin/true .lake/build/bin/mitos-gate
   inputs=.github/scripts/runner-inputs.sh
@@ -274,6 +306,22 @@ scratch=$(mktemp -d); trap 'rm -rf "$scratch"' EXIT
     if "$inputs" check 2>/dev/null; then fail "runner accepted $1"; fi
   }
   GITHUB_SHA=wrong reject 'another commit'
+  for file in tests/contracts/{extract.json,run.jsonl,web/go.mod,sdk/go.mod} run/Main.lean run/RunTest/Suite/Graph.lean; do
+    mv "$file" "$scratch/omitted"
+    reject "an omitted $file"
+    mv "$scratch/omitted" "$file"
+  done
+  cp tests/contracts/run.jsonl "$scratch/replies"
+  printf ' ' >> tests/contracts/run.jsonl
+  reject 'stale worker replies'
+  mv "$scratch/replies" tests/contracts/run.jsonl
+  mv run/MitosRun/Git.lean "$scratch/nested"
+  ln -s "$scratch/nested" run/MitosRun/Git.lean
+  reject 'a symlink to identical bytes inside a source tree'
+  mv -Tf "$scratch/nested" run/MitosRun/Git.lean
+  touch tests/contracts/unreviewed
+  reject 'an undeclared fixture'
+  mv tests/contracts/unreviewed "$scratch/extra-fixture"
   mv core/MitosProtocol/Identifier.lean "$scratch/identifier"
   reject 'a missing shared identifier module'
   mv "$scratch/identifier" core/MitosProtocol/Identifier.lean
