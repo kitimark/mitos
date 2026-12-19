@@ -125,17 +125,31 @@ EOF
   cat >"$stubs/lake" <<EOF
 #!/usr/bin/env bash
 printf '%s\\t%s\\t%s\\n' "\$PWD" "\${MATHLIB_NO_CACHE_ON_UPDATE-}" "\$*" >> "\$LAKE_LOG"
+if [ "\$1" = update ]; then
+  if [ "$mode" = failed ]; then exit 9; fi
+  if [ "$mode" != leave ]; then
+    jq --arg ver "$version" '
+      (.packages[] | select(.name == "mathlib" or .name == "cslib")) |=
+      (.inputRev = \$ver | .rev = "0123456789abcdef0123456789abcdef01234567")
+    ' lake-manifest.json >out && mv out lake-manifest.json || exit 1
+    case $mode in
+      moved) sed -i "s/0123456789abcdef0123456789abcdef01234567/$rev_bad/g" lake-manifest.json ;;
+      duplicate) jq '.packages += [.packages[] | select(.name == "mathlib")]' lake-manifest.json >out && mv out lake-manifest.json ;;
+    esac
+  fi
+fi
 if [ "\$1" = update ] && [ "\${2:-}" = mathlib ]; then
   case $mode in
-    agree)
-      printf '%s\\n' 'leanprover/lean4:from-lake' > lean-toolchain
+    agree|stale|drift|lockfail|moved|duplicate)
+      printf '%s\\n' "$candidate" > lean-toolchain
       for p in "\${@:2}"; do
+        if [[ $mode == stale && \$p == cslib ]]; then continue; fi
         mkdir -p ".lake/packages/\$p"
         printf '%s\\n' "$candidate" > ".lake/packages/\$p/lean-toolchain"
       done
       ;;
     mismatch)
-      printf '%s\\n' 'leanprover/lean4:from-lake' > lean-toolchain
+      printf '%s\\n' "$candidate" > lean-toolchain
       mkdir -p .lake/packages/mathlib
       printf '%s\\n' 'leanprover/lean4:v4.0.0' > .lake/packages/mathlib/lean-toolchain
       ;;
@@ -144,9 +158,11 @@ if [ "\$1" = update ] && [ "\${2:-}" = mathlib ]; then
 fi
 if [ "\$1" = update ] && [ "\$#" -eq 1 ]; then
   if [ -f next-manifest ]; then cp next-manifest lake-manifest.json; fi
+  if [[ $mode == drift && -d core ]]; then echo "$old" >lean-toolchain; fi
   exit 0
 fi
 if [ "\$1" = exe ] && [ "\$2" = mitos-gate ] && [ "\$3" = lock ] && [ "\$4" = --check ]; then
+  if [ "$mode" = lockfail ]; then echo '- Some.Import'; exit 1; fi
   printf '%s\\n' 'statements.lock up to date (1 declarations)'
   exit 0
 fi
@@ -172,7 +188,18 @@ snapshot() {
 run_bump() {
   local fx=$1 stubs=$2
   shift 2
-  ( cd "$fx" && PATH="$stubs:$PATH" "$script" "$@" )
+  if [[ ${full_bootstrap:-} == yes ]]; then
+    ( cd "$fx" && PATH="$stubs:$PATH" "$script" "$@" )
+  else
+    # Replay the same CLI from the compiled gate module for the remaining fixtures.
+    # Calling Lean's binary directly keeps elan from shadowing the stub Lake.
+    ( cd "$fx"
+      "$root/.github/scripts/install-toolchains.sh" --list >"$stubs/paths"
+      mapfile -d '' -t paths <"$stubs/paths"
+      PATH="$stubs:$PATH" ELAN_TOOLCHAIN="$(cat "$root/lean-toolchain")" LEAN_PATH="$lib" "$prefix/bin/lean" \
+        --load-dynlib="$prefix/lib/lean/libLake_shared.so" --run "$stubs/Main.lean" \
+        "$@" "$stubs/inventory" "${paths[@]}" )
+  fi
 }
 
 prepare() {
@@ -183,6 +210,7 @@ prepare() {
   export LAKE_LOG=$stubs/lake.log GIT_LOG=$stubs/git.log
   : >"$LAKE_LOG"
   : >"$GIT_LOG"
+  printf '%s\n' 'import MitosGate.Upgrade' 'def main := MitosGate.Upgrade.cli' >"$stubs/Main.lean"
   seed "$fx" "$mathlib" "$acme_rev"
   install_stubs "$stubs" "$mode" "$present"
 }
@@ -220,7 +248,9 @@ assert_update_order() {
 case_all_workspaces() {
   local file
   prepare yes "$rev_old" agree 1
-  # Exercise the checkout's actual dependency layout even in this build-free lane.
+  # Exercise the checkout's actual dependency layout through both bootstrap steps.
+  full_bootstrap=yes
+  export GITHUB_ENV=$stubs/workflow-env
   git -C "$root" ls-files '*lake-manifest.json' >"$stubs/tracked"
   while IFS= read -r file; do
     cp "$root/$file" "$fx/$file"
@@ -382,6 +412,7 @@ case_package_mismatch() {
   local out code
   assert_mismatch() {
     : >"$LAKE_LOG"
+    rm -f "$fx/.lake/mitos-upgrade.json"
     set +e
     out=$( { run_bump "$fx" "$stubs" "$version" && run_bump "$fx" "$stubs" --lock; } 2>&1 )
     code=$?
@@ -417,7 +448,15 @@ EOF
 # Adds the libraries next to mathlib in core/lakefile.toml: cslib follows the toolchain's tag,
 # `stays` is a git pin on an older tag and `branch` tracks a branch, so neither of those follows.
 add_followers() {
-  local fx=$1
+  local fx=$1 ws
+  for ws in core . examples/acme eval/score eval/mutants run; do
+    jq --arg rev "$rev_old" '.packages += [
+      {name:"cslib", type:"git", inherited:false, url:"https://github.com/leanprover/cslib", rev:$rev, inputRev:"v4.35.0"},
+      {name:"stays", type:"git", inherited:false, url:"https://example.invalid/stays", rev:$rev, inputRev:"v4.34.0"},
+      {name:"branch", type:"git", inherited:false, url:"https://example.invalid/branch", rev:$rev, inputRev:"main"}
+    ]' "$fx/$ws/lake-manifest.json" >"$stubs/m"
+    cp "$stubs/m" "$fx/$ws/lake-manifest.json"
+  done
   cat >>"$fx/core/lakefile.toml" <<'EOF'
 
 [[require]]
@@ -450,7 +489,7 @@ case_follower_moves() {
   code=$?
   set -e
   [ "$code" -eq 0 ] || { printf '%s\n' "$out" >&2; return 1; }
-  [ "$(sed -n '/^name = "cslib"/,/^rev/{/^rev/p;}' "$fx/core/lakefile.toml")" = 'rev = "v4.36.0-rc2"' ] \
+  [ "$(sed -n '/^name = "cslib"/,/^rev/{/^rev/p;}' "$fx/core/lakefile.toml")" = 'rev = "v4.36.0-rc2" # follows mathlib' ] \
     || { printf 'cslib rev did not move\n' >&2; return 1; }
   grep -qxF 'rev = "v4.34.0"' "$fx/core/lakefile.toml"
   grep -qxF 'rev = "main"' "$fx/core/lakefile.toml"
@@ -490,17 +529,169 @@ case_follower_tag_missing() {
 # old toolchain. check_packages must still catch a library that lake left behind.
 case_follower_left_behind() {
   local out code
-  prepare yes "$rev_old" agree 1
+  prepare yes "$rev_old" stale 1
   add_followers "$fx"
   run_bump "$fx" "$stubs" "$version" >/dev/null
-  sed -i '/^name = "cslib"/,/^rev/s/^rev = .*/rev = "v4.35.0"/' "$fx/core/lakefile.toml"
   set +e
   out=$(run_bump "$fx" "$stubs" --lock 2>&1)
   code=$?
   set -e
   [ "$code" -eq 1 ] || { printf 'exit %s\n%s\n' "$code" "$out" >&2; return 1; }
-  printf '%s\n' "$out" | grep -qx 'update core: lake update mathlib'
+  printf '%s\n' "$out" | grep -qx 'update core: lake update mathlib cslib'
   printf '%s\n' "$out" | grep -qxF "cslib: lean-toolchain is $old, candidate is $candidate"
+}
+
+case_discovery() {
+  local installer=$root/.github/scripts/install-toolchains.sh
+  prepare yes "$rev_old" agree 1
+  cd "$fx"
+  "$installer" --list >"$stubs/paths"
+  tr '\0' '\n' <"$stubs/paths" | sort >"$stubs/got"
+  printf '%s\n' lean-toolchain {examples/acme,eval/{score,mutants,diff,extra,yaml-oracle},run}/lean-toolchain |
+    sort >"$stubs/want"
+  cmp "$stubs/want" "$stubs/got"
+  # The installer remains usable without a Lean compiler.
+  cat >"$stubs/elan" <<'STUB'
+#!/bin/sh
+printf '%s\n' "$*" >> "$GIT_LOG"
+STUB
+  chmod +x "$stubs/elan"
+  HOME="$stubs/home" PATH="$stubs:$PATH" "$installer"
+  printf '%s\n' 'toolchain install leanprover/lean4:v4.32.0' "toolchain install $old" >"$stubs/want"
+  cmp "$stubs/want" "$GIT_LOG"
+  mkdir unsafe
+  ln -s ../lean-toolchain unsafe/lean-toolchain
+  if "$installer" --list >/dev/null 2>&1; then return 1; fi
+  rm unsafe/lean-toolchain
+  ln lean-toolchain unsafe/lean-toolchain
+  if "$installer" --list >/dev/null 2>&1; then return 1; fi
+  rm unsafe/lean-toolchain
+  mkdir 'two words'
+  cp lean-toolchain 'two words/lean-toolchain'
+  if "$installer" --list >/dev/null 2>&1; then return 1; fi
+}
+
+case_bootstrap() {
+  local bin name
+  prepare yes "$rev_old" agree 1
+  # Empty home and an explicit PATH without Lean. The first step must reach
+  # the installer, use the original pin and carry its seal across setup.
+  bin=$stubs/bin
+  mkdir -p "$bin" "$fx/.github/scripts" "$fx/gate/MitosGate"
+  cp "$script" "$root/.github/scripts/install-toolchains.sh" "$fx/.github/scripts/"
+  cp "$root/gate/MitosGate/Upgrade.lean" "$fx/gate/MitosGate/"
+  for name in bash dirname cat mktemp rm cp mkdir chmod stat find sed sort cut sha256sum; do
+    ln -s "$(command -v "$name")" "$bin/$name"
+  done
+  cat >"$fx/.github/scripts/install-elan.sh" <<'BOOT'
+#!/bin/bash
+set -eu
+mkdir -p "$HOME/.elan/bin"
+cat >"$HOME/.elan/bin/elan" <<'ELAN'
+#!/bin/bash
+echo "$*" >>"$GIT_LOG"
+ELAN
+cat >"$HOME/.elan/bin/lean" <<'LEAN'
+#!/bin/bash
+set -eu
+[[ $ELAN_TOOLCHAIN == leanprover/lean4:v4.35.0 ]]
+if [[ $1 == --print-prefix ]]; then
+  echo "$HOME/.elan"
+else
+  [[ $3 == --run && $5 == v4.36.0-rc2 ]]
+  echo '{}' >.lake/mitos-upgrade.json
+fi
+LEAN
+chmod +x "$HOME/.elan/bin/"*
+BOOT
+  chmod +x "$fx/.github/scripts/install-elan.sh"
+  cd "$fx"
+  export PATH=$bin HOME=$stubs/home GITHUB_ENV=$stubs/workflow-env
+  .github/scripts/bump-lean.sh "$version"
+  [[ -s $GIT_LOG && -s $GITHUB_ENV ]]
+  echo '{"resolved":[]}' >.lake/mitos-upgrade.json
+  if .github/scripts/bump-lean.sh --lock 2>"$stubs/refusal"; then return 1; fi
+  [[ $(<"$stubs/refusal") == 'upgrade plan changed after preparation' ]]
+  rm .lake/mitos-upgrade.{json,sha256}
+  "$stubs/bin/cp" lean-toolchain "$stubs/victim"
+  /bin/ln -s "$stubs/victim" .lake/mitos-upgrade.json
+  if .github/scripts/bump-lean.sh "$version" 2>/dev/null; then return 1; fi
+  [[ $(<"$stubs/victim") == "$old" ]]
+}
+
+case_failed_find() {
+  prepare yes "$rev_old" agree 1
+  cat >"$stubs/find" <<'STUB'
+#!/bin/bash
+printf './lean-toolchain\0'
+exit 7
+STUB
+  chmod +x "$stubs/find"
+  snapshot "$fx" "$stubs/before"
+  if (cd "$fx" && PATH="$stubs:$PATH" "$script" "$version"); then return 1; fi
+  if (cd "$fx" && PATH="$stubs:$PATH" "$root/.github/scripts/install-toolchains.sh"); then return 1; fi
+  snapshot "$fx" "$stubs/after"
+  cmp "$stubs/before" "$stubs/after"
+}
+
+case_missing_direct() {
+  local omit=$1 code=0 out
+  prepare yes "$rev_old" agree 1
+  add_followers "$fx"
+  if [[ $omit == all ]]; then
+    printf 'name = "mitos-core"\n' >"$fx/core/lakefile.toml"
+  else
+    sed -i '/^name = "cslib"/,/^rev/c name = "other-path"\npath = "../other-path"' "$fx/core/lakefile.toml"
+  fi
+  # Model the tracked inventory sent by the Git checkout adapter.
+  (cd "$fx" && find . -name .lake -prune -o \
+    \( -name lean-toolchain -o -name lakefile.toml -o -name lake-manifest.json \) -printf '%P\0') >"$stubs/inventory"
+  out=$(run_bump "$fx" "$stubs" "$version" 2>&1) || code=$?
+  [[ $code == 1 && $out == *'core declarations omit or disagree'* ]] || { printf '%s\n' "$out" >&2; return 1; }
+  [[ ! -s $GIT_LOG && ! -s $LAKE_LOG && $(<"$fx/lean-toolchain") == "$old" ]]
+}
+
+case_bad_toml() {
+  local malformed=$1
+  prepare yes "$rev_old" agree 1
+  printf '\n%s\n' "$malformed" >>"$fx/core/lakefile.toml"
+  snapshot "$fx" "$stubs/before"
+  if run_bump "$fx" "$stubs" "$version" >"$stubs/out" 2>&1; then return 1; fi
+  grep -Eq 'malformed TOML|duplicate or invalid package|ambiguous|unsupported|missing or invalid rev' "$stubs/out"
+  snapshot "$fx" "$stubs/after"
+  cmp "$stubs/before" "$stubs/after"
+  [[ ! -s $GIT_LOG && ! -s $LAKE_LOG ]]
+}
+
+case_toml_forms() {
+  prepare yes "$rev_old" agree 1
+  add_followers "$fx"
+  local file=$fx/core/lakefile.toml
+  sed -i -e 's/^\[\[require\]\] # mathlib/  [[ require ]] # mathlib 漢字 🧵/' \
+    -e "s/^name = \"mathlib\"/    \"name\" = 'mathlib'/" \
+    -e "s/^rev = \"v4.35.0\"/  \"rev\" = 'v4.35.0'/" \
+    -e 's/# pin/# naïve λ/' -e 's/$/\r/' "$file"
+  truncate -s -2 "$file"
+  sed "s/'v4.35.0'/\"$version\"/" "$file" >"$stubs/expected"
+  run_bump "$fx" "$stubs" "$version" >/dev/null
+  cmp "$file" "$stubs/expected"
+  grep -qF 'ls-remote --tags' "$GIT_LOG"
+}
+
+case_lock_failure() {
+  local mode=$1 msg=$2 out code=0
+  prepare yes "$rev_old" "$mode" 1
+  add_followers "$fx"
+  run_bump "$fx" "$stubs" "$version" >/dev/null
+  case "$mode" in
+    edited) sed -i '/^name = "cslib"/,/^rev/s/^rev = .*/rev = "v4.35.0"/' "$fx/core/lakefile.toml" ;;
+    stripped) jq '.resolved = []' "$fx/.lake/mitos-upgrade.json" >"$stubs/p"
+              cp "$stubs/p" "$fx/.lake/mitos-upgrade.json" ;;
+  esac
+  out=$(run_bump "$fx" "$stubs" --lock 2>&1) || code=$?
+  [[ $code == 1 && $out == *"$msg"* ]] || { printf '%s\n' "$out" >&2; return 1; }
+  if [[ $mode == edited || $mode == stripped ]]; then [[ ! -s $LAKE_LOG ]]; fi
+  if [[ $mode != lockfail ]]; then ! grep -q $'\texe ' "$LAKE_LOG"; fi
 }
 
 check_workflow() {
@@ -561,6 +752,16 @@ assert_harness_fails_closed() {
 
 check_workflow
 assert_harness_fails_closed
+if [[ $# == 0 ]]; then
+  run_case "read-only discovery and installation without Lean" case_discovery
+  run_case "canary bootstraps the original pin and rejects a changed plan" case_bootstrap
+  run_case "failed discovery never installs or rewrites a partial list" case_failed_find
+  exit "$fail"
+fi
+[[ $# == 1 && $1 == --planner ]]
+unset VERSION MITOS_UPGRADE_SEAL
+prefix=$(lean --print-prefix)
+lib=$root/.lake/build/lib/lean
 run_case "every tracked workspace is updated" case_all_workspaces
 run_case "tag exists" case_tag_exists
 run_case "tag missing" case_tag_missing
@@ -580,5 +781,20 @@ run_case "package toolchain mismatch" case_package_mismatch
 run_case "a library on the toolchain's tag moves with mathlib" case_follower_moves
 run_case "a library with no candidate tag waits" case_follower_tag_missing
 run_case "a library left on the old toolchain fails" case_follower_left_behind
+run_case "an empty Git declaration list cannot skip a tracked upgrade" case_missing_direct all
+run_case "a missing direct follower stops a tracked upgrade" case_missing_direct cslib
+run_case "unterminated table" case_bad_toml '[[require]'
+run_case "missing revision" case_bad_toml $'[[require]]\nname = "extra"\ngit = "https://example.invalid"'
+run_case "duplicate revision" case_bad_toml 'rev = "again"'
+run_case "duplicate mathlib" case_bad_toml $'[[require]]\nname = "mathlib"'
+run_case "ambiguous dependency source" case_bad_toml $'git = "https://example.invalid"'
+run_case "valid TOML variants" case_toml_forms
+run_case "a follower edited between phases fails before Lake" case_lock_failure edited 'differs from upgrade plan'
+run_case "an empty tag plan cannot bypass updates" case_lock_failure stripped 'incomplete or ambiguous'
+run_case "an update failure stops the checks" case_lock_failure failed 'lake update failed'
+run_case "a candidate rewritten by Lake fails" case_lock_failure drift 'differs from upgrade plan'
+run_case "identically wrong manifest revisions fail" case_lock_failure moved 'differs from resolved tags'
+run_case "duplicate manifest entries fail" case_lock_failure duplicate 'duplicate package'
+run_case "a failed lock build fails the upgrade" case_lock_failure lockfail 'lock: build or verification failed'
 printf '%s passed, %s failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
