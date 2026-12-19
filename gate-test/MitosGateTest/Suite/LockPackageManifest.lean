@@ -41,10 +41,27 @@ def writeSpec (dir : FilePath) : IO Unit :=
   writeFile dir "core/Mitos/Core/Spec.lean"
     "namespace Mitos.Core.Spec\n\ndef cleanSpec : Nat := 1\n\nend Mitos.Core.Spec\n"
 
-def run (ctx : Context) : CheckM Unit := do
+/-- Each suite has its own compiled spec. A case can prepend search paths while keeping
+the same importable spec and toolchain, even when its own manifest is invalid. -/
+structure CleanSpec where
+  tmp : FilePath
+  lock : String
+  runCheck : FilePath → List String → IO IO.Process.Output
+
+def CleanSpec.check (spec : CleanSpec) (dir : FilePath) (name : String) (code : UInt32)
+    (terms : List String) (entries : List String := []) : CheckM Unit := do
+  let out ← spec.runCheck dir entries
+  let text := out.stdout ++ "\n" ++ out.stderr
+  expect s!"{name} exits {code}" (out.exitCode == code) s!"exit {out.exitCode}\n{text}"
+  expect s!"{name} handles the input without an exception"
+    (!Workspace.has text "uncaught exception") text
+  for term in terms do expectContains s!"{name} reports {term}" text term
+
+def withCleanSpec (ctx : Context) (act : CleanSpec → CheckM Unit) : CheckM Unit := do
   IO.FS.withTempDir fun tmp => do
     let root ← IO.FS.realPath ctx.root
-    let clean := (← IO.FS.realPath tmp) / "clean"
+    let tmp ← IO.FS.realPath tmp
+    let clean := tmp / "clean"
     let toolchain ← IO.FS.readFile (root / "lean-toolchain")
     writeSpec clean
     for dir in [clean, clean / "core"] do writeFile dir "lean-toolchain" toolchain
@@ -58,8 +75,9 @@ def run (ctx : Context) : CheckM Unit := do
     let workspace : Workspace.IsolatedCore := { root, dir := clean }
     let lp ← IO.ofExcept (workspace.checkLeanPath (← lake clean #["env", "printenv", "LEAN_PATH"]))
     let path ← lake clean #["env", "printenv", "PATH"]
-    let env := #[("LEAN_PATH", some lp), ("PATH", some path), ("LAKE_NO_CACHE", some "1")]
-    let first ← runGate root #["lock"] (some clean) env (some isolatedTimeoutMs)
+    let env (lp : String) :=
+      #[("LEAN_PATH", some lp), ("PATH", some path), ("LAKE_NO_CACHE", some "1")]
+    let first ← runGate root #["lock"] (some clean) (env lp) (some isolatedTimeoutMs)
     expect "clean lock exits 0" (first.exitCode == 0) (first.stdout ++ first.stderr)
     unless first.exitCode == 0 do return
     let lock ← IO.FS.readFile (clean / "statements.lock")
@@ -67,17 +85,21 @@ def run (ctx : Context) : CheckM Unit := do
     expect "the toy spec has its own definition and no external entries"
       (lines.any (·.startsWith "def Mitos.Core.Spec.cleanSpec ") && !lines.any (·.startsWith "ext ")) lock
 
+    let runCheck (dir : FilePath) (entries : List String) :=
+      runGate root #["lock", "--check"] (some dir) (env (String.intercalate ":" (entries ++ [lp])))
+        (some isolatedTimeoutMs)
+    act { tmp, lock, runCheck }
+
+def run (ctx : Context) : CheckM Unit :=
+  withCleanSpec ctx fun spec => do
     let check (name base : String) (core : Option String) (code : UInt32)
         (terms : List String) : CheckM Unit := do
-      let dir := tmp / name
+      let dir := spec.tmp / name
       writeSpec dir
-      writeFile dir "statements.lock" lock
+      writeFile dir "statements.lock" spec.lock
       writeFile dir "lake-manifest.json" base
       if let some content := core then writeFile dir "core/lake-manifest.json" content
-      let out ← runGate root #["lock", "--check"] (some dir) env (some isolatedTimeoutMs)
-      let text := out.stdout ++ "\n" ++ out.stderr
-      expect s!"{name} exits {code}" (out.exitCode == code) s!"exit {out.exitCode}\n{text}"
-      for term in terms do expectContains s!"{name} reports {term}" text term
+      spec.check dir name code terms
 
     let same := manifest (some "aaa")
     let valid := "statements.lock up to date"

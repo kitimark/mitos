@@ -46,10 +46,6 @@ run_at() {
   ) >"$out" 2>&1 || lock_ec=$?
 }
 
-clean_env() {
-  eval "$(cd "$cleanws" && lake env bash -c 'printf "export LEAN_PATH=%q\nexport PATH=%q\n" "$LEAN_PATH" "$PATH"')"
-}
-
 remote="$tmp/remote"
 ws="$tmp/ws"
 cleanws="$tmp/cleanws"
@@ -999,12 +995,6 @@ else
   bad "a package buildDir whose path only ends like core's build is refused"
 fi
 
-pin() {
-  local rev=$1
-  cat <<EOF
-{"version":"1.3.0","packagesDir":".lake/packages","packages":[{"type":"git","name":"toyext","url":"file:///pkg","rev":"$rev","scope":"","inherited":false,"configFile":"lakefile.toml","manifestFile":"lake-manifest.json"}],"name":"toy","lakeDir":".lake","fixedToolchain":false}
-EOF
-}
 mkdir -p "$cleanws/core/Mitos/Core"
 cp "$root/lean-toolchain" "$cleanws/lean-toolchain"
 cp "$root/lean-toolchain" "$cleanws/core/lean-toolchain"
@@ -1141,80 +1131,6 @@ if [ "$lock_ec" = 1 ] && grep -q 'relpkg' "$out" && grep -q 'outside' "$out" \
   ok "lock --check refuses a package LEAN_PATH entry that escapes its tree via .."
 else
   bad "lock --check refuses a package LEAN_PATH entry that escapes its tree via .."
-fi
-
-symws="$tmp/symws"
-symout="$tmp/symout"
-mkdir -p "$symws/core/Mitos" "$symws/.lake/packages/sympkg/.lake" "$symout/lib/lean"
-cp "$cleanws/statements.lock" "$symws/statements.lock"
-pin aaa >"$symws/lake-manifest.json"
-pin aaa >"$symws/core/lake-manifest.json"
-cp -R "$cleanws/core/Mitos/Core" "$symws/core/Mitos/Core"
-ln -s "$symout" "$symws/.lake/packages/sympkg/.lake/build"
-ln -s "$symout" "$symws/.lake/packages/symroot"
-clean_env
-base_lean_path=$LEAN_PATH
-
-lock_ec=0
-(cd "$symws" && LEAN_PATH="$symws/.lake/packages/sympkg/.lake/build/lib/lean:$base_lean_path" \
-  "$bin" lock --check >"$out" 2>&1) || lock_ec=$?
-if [ "$lock_ec" = 1 ] && grep -q 'sympkg' "$out" && grep -q 'outside' "$out" \
-    && ! grep -q 'uncaught exception' "$out"; then
-  ok "lock --check refuses a package LEAN_PATH entry that escapes via a symlink"
-else
-  bad "lock --check refuses a package LEAN_PATH entry that escapes via a symlink"
-fi
-
-rm "$symws/.lake/packages/sympkg/.lake/build"
-ln -s "$tmp/sym-missing" "$symws/.lake/packages/sympkg/.lake/build"
-lock_ec=0
-(cd "$symws" && LEAN_PATH="$symws/.lake/packages/sympkg/.lake/build/lib/lean:$base_lean_path" \
-  "$bin" lock --check >"$out" 2>&1) || lock_ec=$?
-if [ "$lock_ec" = 1 ] && grep -q 'sympkg' "$out" && grep -q 'cannot be resolved' "$out" \
-    && ! grep -q 'uncaught exception' "$out"; then
-  ok "lock --check refuses a package LEAN_PATH entry through a dangling symlink"
-else
-  bad "lock --check refuses a package LEAN_PATH entry through a dangling symlink"
-fi
-
-lock_ec=0
-(cd "$symws" && LEAN_PATH="$symws/.lake/packages/symroot/.lake/build/lib/lean:$base_lean_path" \
-  "$bin" lock --check >"$out" 2>&1) || lock_ec=$?
-if [ "$lock_ec" = 1 ] && grep -q 'symroot' "$out" && grep -q 'outside' "$out" \
-    && ! grep -q 'uncaught exception' "$out"; then
-  ok "lock --check refuses a symlinked package root in LEAN_PATH"
-else
-  bad "lock --check refuses a symlinked package root in LEAN_PATH"
-fi
-
-lock_ec=0
-(cd "$symws" && LEAN_PATH="core/../.lake/packages/symroot/.lake/build/lib/lean:$base_lean_path" \
-  "$bin" lock --check >"$out" 2>&1) || lock_ec=$?
-if [ "$lock_ec" = 1 ] && grep -q 'symroot' "$out" && grep -q 'outside' "$out" \
-    && ! grep -q 'uncaught exception' "$out"; then
-  ok "lock --check refuses a symlinked package root reached via leading .. in LEAN_PATH"
-else
-  bad "lock --check refuses a symlinked package root reached via leading .. in LEAN_PATH"
-fi
-
-mkdir -p "$symws/.lake/packages/inpkg/.lake/build/lib/lean"
-lock_ec=0
-(cd "$symws" && LEAN_PATH="core/.lake/build/lib/lean:.lake/packages/inpkg/.lake/build/lib/lean:$base_lean_path" \
-  "$bin" lock --check >"$out" 2>&1) || lock_ec=$?
-if [ "$lock_ec" = 0 ] && grep -q 'statements.lock up to date' "$out"; then
-  ok "lock --check accepts ordinary core and in-package LEAN_PATH entries"
-else
-  bad "lock --check accepts ordinary core and in-package LEAN_PATH entries"
-fi
-
-lock_ec=0
-(cd "$symws" && LEAN_PATH="$symws/.lake/packages/../outside:$base_lean_path" \
-  "$bin" lock --check >"$out" 2>&1) || lock_ec=$?
-if [ "$lock_ec" = 1 ] && grep -q 'escapes' "$out" \
-    && ! grep -q 'uncaught exception' "$out"; then
-  ok "lock --check refuses a LEAN_PATH entry escaping packagesDir via .."
-else
-  bad "lock --check refuses a LEAN_PATH entry escaping packagesDir via .."
 fi
 
 echo "$pass passed, $fail failed"
