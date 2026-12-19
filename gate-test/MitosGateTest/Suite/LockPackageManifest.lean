@@ -30,12 +30,26 @@ def manifest (rev : Option String) (packagesDir : String := ".lake/packages") : 
     ("name", "toy"), ("lakeDir", ".lake"), ("fixedToolchain", false)
   ]).compress ++ "\n"
 
-def lake (dir : FilePath) (args : Array String) : IO String := do
-  let out ← runProc "lake" args (some dir) #[("LEAN_PATH", none), ("LAKE_NO_CACHE", some "1")]
+/-- Only the local release fixture opts into Lake's cache, per child process. -/
+def lake (dir : FilePath) (args : Array String) (allowCache := false) : IO String := do
+  let out ← runProc "lake" args (some dir)
+    #[("LEAN_PATH", none), ("LAKE_NO_CACHE", if allowCache then none else some "1")]
     (some isolatedTimeoutMs)
   unless out.exitCode == 0 do
     throw <| IO.userError s!"lake {args} failed (exit {out.exitCode}): {out.stdout}{out.stderr}"
   return Workspace.chomp out.stdout
+
+/-- Read the search paths from the workspace whose spec we built, without normalizing
+package entries that the gate needs to check. -/
+def lakePaths (root dir : FilePath) : IO (String × String) := do
+  let workspace : Workspace.IsolatedCore := { root, dir }
+  let lp ← IO.ofExcept (workspace.checkLeanPath (← lake dir #["env", "printenv", "LEAN_PATH"]))
+  return (lp, ← lake dir #["env", "printenv", "PATH"])
+
+def runLock (root dir : FilePath) (lp path : String) (args : Array String) : IO IO.Process.Output :=
+  runGate root (#["lock"] ++ args) (some dir)
+    #[("LEAN_PATH", some lp), ("PATH", some path), ("LAKE_NO_CACHE", some "1")]
+    (some isolatedTimeoutMs)
 
 def writeSpec (dir : FilePath) : IO Unit :=
   writeFile dir "core/Mitos/Core/Spec.lean"
@@ -48,14 +62,17 @@ structure CleanSpec where
   lock : String
   runCheck : FilePath → List String → IO IO.Process.Output
 
-def CleanSpec.check (spec : CleanSpec) (dir : FilePath) (name : String) (code : UInt32)
-    (terms : List String) (entries : List String := []) : CheckM Unit := do
-  let out ← spec.runCheck dir entries
+def expectLock (name : String) (out : IO.Process.Output) (code : UInt32)
+    (terms : List String) : CheckM Unit := do
   let text := out.stdout ++ "\n" ++ out.stderr
   expect s!"{name} exits {code}" (out.exitCode == code) s!"exit {out.exitCode}\n{text}"
   expect s!"{name} handles the input without an exception"
     (!Workspace.has text "uncaught exception") text
   for term in terms do expectContains s!"{name} reports {term}" text term
+
+def CleanSpec.check (spec : CleanSpec) (dir : FilePath) (name : String) (code : UInt32)
+    (terms : List String) (entries : List String := []) : CheckM Unit := do
+  expectLock name (← spec.runCheck dir entries) code terms
 
 def withCleanSpec (ctx : Context) (act : CleanSpec → CheckM Unit) : CheckM Unit := do
   IO.FS.withTempDir fun tmp => do
@@ -72,12 +89,8 @@ def withCleanSpec (ctx : Context) (act : CleanSpec → CheckM Unit) : CheckM Uni
        "[[lean_lib]]\nname = \"CleanCore\"\nroots = [\"Mitos.Core.Spec\"]\n")
     for dir in [clean / "core", clean] do discard <| lake dir #["update"]
     discard <| lake (clean / "core") #["build"]
-    let workspace : Workspace.IsolatedCore := { root, dir := clean }
-    let lp ← IO.ofExcept (workspace.checkLeanPath (← lake clean #["env", "printenv", "LEAN_PATH"]))
-    let path ← lake clean #["env", "printenv", "PATH"]
-    let env (lp : String) :=
-      #[("LEAN_PATH", some lp), ("PATH", some path), ("LAKE_NO_CACHE", some "1")]
-    let first ← runGate root #["lock"] (some clean) (env lp) (some isolatedTimeoutMs)
+    let (lp, path) ← lakePaths root clean
+    let first ← runLock root clean lp path #[]
     expect "clean lock exits 0" (first.exitCode == 0) (first.stdout ++ first.stderr)
     unless first.exitCode == 0 do return
     let lock ← IO.FS.readFile (clean / "statements.lock")
@@ -86,8 +99,7 @@ def withCleanSpec (ctx : Context) (act : CleanSpec → CheckM Unit) : CheckM Uni
       (lines.any (·.startsWith "def Mitos.Core.Spec.cleanSpec ") && !lines.any (·.startsWith "ext ")) lock
 
     let runCheck (dir : FilePath) (entries : List String) :=
-      runGate root #["lock", "--check"] (some dir) (env (String.intercalate ":" (entries ++ [lp])))
-        (some isolatedTimeoutMs)
+      runLock root dir (String.intercalate ":" (entries ++ [lp])) path #["--check"]
     act { tmp, lock, runCheck }
 
 def run (ctx : Context) : CheckM Unit :=
