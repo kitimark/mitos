@@ -239,7 +239,8 @@ def report(out):
     finally:
         os.close(directory)
     graph = json.loads(data)
-    return dict(jsonSha256=sha(data), markdownSha256=sha(markdown),
+    return {row["plugin"] for row in graph["files"]}, dict(
+                jsonSha256=sha(data), markdownSha256=sha(markdown),
                 failed=len(graph["refused"]) + sum("read" not in row["ends"] for row in graph["files"]),
                 **{k: len(graph[k]) for k in ["files", "facts", "edges", "unresolved", "skipped"]})
 
@@ -262,7 +263,7 @@ def scan(toolchain, mounts, folder, job, full, plugins, record):
         box.append((tmp, "/out", True))
         label = f"{mode}-{job['pair']}-{job['side']}"
         metrics, raw = record(label, sandbox(toolchain, box) + cmd, 7200 if full else 600)
-        evidence = report(Path(tmp))
+        selected, evidence = report(Path(tmp))
     text = raw.decode()
     phases = [(name, int(ms)) for name, ms in re.findall(r"^mitos-run: phase (.+): (\d+) ms$", text, re.M)]
     required = ["fetch", "read blobs", "assemble", "write"] + [
@@ -270,7 +271,10 @@ def scan(toolchain, mounts, folder, job, full, plugins, record):
     if any(sum(key == name for key, _ in phases) != 1 for name in required):
         raise ValueError("incomplete phase log")
     cache = re.findall(r"^mitos-run: (\w+): (\d+) reused, (\d+) fresh$", text, re.M)
-    if [name for name, _, _ in cache] != ([] if mode == "first" else plugins):
+    # ResultCache.run returns immediately on an empty selection. Full has no
+    # ToyRequire inputs, but must still contain its select and run phases.
+    expected = [] if mode == "first" else [name for name in plugins if name in selected]
+    if [name for name, _, _ in cache] != expected:
         raise ValueError("incomplete cache log")
     if cache and sum(int(h) + int(m) for _, h, m in cache) != evidence["files"]:
         raise ValueError("cache size mismatch")
