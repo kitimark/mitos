@@ -61,7 +61,7 @@ glue_pinned=$(cat <<'GLUE'
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-targets=(mitos-gate mitos-test MitosGateSuites BenchSuites)
+targets=(mitos-gate mitos-test MitosGateSuites BenchSuites PRSuites)
 gate_test_shards=3
 lean_test_shards=4
 cheat_shards=3
@@ -441,7 +441,8 @@ mutate run-tests-noop "$sh" 'run-tests-0) run_tests ;;' 'run-tests-0) : ;;'
 mutate run-tests-twice "$sh" 'run-tests-0) run_tests ;;' 'run-tests-0) run_tests; run_tests ;;'
 mutate test-driver-not-built "$sh" 'mitos-gate mitos-test MitosGateSuites' 'mitos-gate MitosGateSuites'
 mutate suites-not-built "$sh" ' mitos-test MitosGateSuites ' ' mitos-test '
-mutate bench-suites-not-built "$sh" ' MitosGateSuites BenchSuites)' ' MitosGateSuites)'
+mutate bench-suites-not-built "$sh" ' MitosGateSuites BenchSuites PRSuites)' ' MitosGateSuites PRSuites)'
+mutate pr-suites-not-built "$sh" ' BenchSuites PRSuites)' ' BenchSuites)'
 mutate rules-builds "$sh" '  step "No tracked file lies under a .lake directory"' $'  step "Build" lake build\n  step "No tracked file lies under a .lake directory"'
 mutate run-not-last "$sh" '  step "run/ requires only core, it builds with examples/ moved aside, and each executable root has a public main" .github/scripts/run-boundary.sh' \
   $'  step "run/ requires only core, it builds with examples/ moved aside, and each executable root has a public main" .github/scripts/run-boundary.sh\n  step "Import rule again" lake exe mitos-gate imports'

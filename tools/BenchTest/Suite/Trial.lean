@@ -6,6 +6,7 @@ public import MitosGateTest.Suite
 meta import MitosGateTest.Suite
 public import MitosGateTest.TrialFixture
 public import MitosGateTest.Workspace
+public import TestSupport.Offline
 
 @[expose] public section
 
@@ -43,15 +44,16 @@ def repoInputs (root repo : FilePath) : IO MitosGate.AcceptanceEvidence.Context 
 
 def trial (ctx : MitosGateTest.Context) (repo dir : FilePath) (sha status : String) :
     IO IO.Process.Output :=
-  Workspace.runProc "lean" #["-DwarningAsError=true", "--run",
-    (ctx.root / "tools/Bench/Acceptance.lean").toString, "verify", dir.toString] (some repo)
-    #[("GITHUB_RUN_ID", some "17"), ("GITHUB_RUN_ATTEMPT", some "2"),
-      ("GITHUB_SHA", some sha), ("MEASURE_RESULT", some status)] (some 120000)
+  TestSupport.offline repo "lean" #["-DwarningAsError=true", "--run",
+    (ctx.root / "tools/Bench/Acceptance.lean").toString, "verify", dir.toString]
+    #["GITHUB_RUN_ID=17", "GITHUB_RUN_ATTEMPT=2", s!"GITHUB_SHA={sha}", s!"MEASURE_RESULT={status}"]
 
 def run (ctx : MitosGateTest.Context) : CheckM Unit := do
-  let diff ← Workspace.runProc "git" #["diff", "--exit-code", "HEAD", "--",
-    "tools/Bench/Acceptance.lean"] (some ctx.root)
-  expect "use the tracked benchmark command" (diff.exitCode == 0) diff.stderr
+  match ← (TestSupport.tracked ctx.root #["tools/Bench/Acceptance.lean"]).toBaseIO with
+  | .error e =>
+    expect "use the tracked benchmark command" false (toString e)
+    return
+  | .ok () => expect "use the tracked benchmark command" true
   IO.FS.withTempDir fun tmp => do
     let repo := tmp / "repo"
     let evidence := tmp / "evidence"

@@ -298,7 +298,7 @@ def trustRoots : List String :=
 #guard ["gate-test", "core", "examples", ".github", "statements.lock", "lean-toolchain",
   "lakefile.toml", "lake-manifest.json"].all trustRoots.contains
 
-/-- Production tools, their test sources and future shared helpers always select all lanes. -/
+/-- Production tools, their test sources and shared helpers always select all lanes. -/
 theorem tools_shared (hs : segments path = "tools" :: rest) :
     areaOf path = .shared := by
   apply shared_of_narrow
@@ -446,7 +446,8 @@ from the working tree. Projection is what keeps such a reader honest: the gate-t
 #guard select ciLanes [".claude/hooks/pr-state.sh", ".claude/hooks/pr-state.test.sh",
   ".claude/skills/kitimark-mode/SKILL.md", ".agents/scripts/agents-roster.tsv"] == []
 #guard ["tools/Bench/Acceptance.lean", "tools/BenchTest/Suite/Trial.lean",
-    "tools/TestSupport/Shared.lean"].all fun p =>
+    "tools/TestSupport/Shared.lean", "tools/TestSupport/Offline.lean",
+    "tools/PRTest/Suite/Land.lean", "tools/PR/Main.lean", ".github/scripts/land-command/land.py"].all fun p =>
   select ciLanes [p] == ciLanes && drop "build" [p] == [] && drop "lean-tests-0" [p] == []
 
 #guard drop "gate-tests-0" [".claude/hooks/pr-state.sh", ".claude/hooks/pr-state.test.sh",

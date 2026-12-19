@@ -8,6 +8,7 @@ public import MitosGateTest.Cases
 public import MitosGateTest.Discover
 public import MitosGateTest.Driver
 public import MitosGateTest.Fixtures
+public import TestSupport.Offline
 
 /-!
 The `lake test` driver (`testDriver = "«mitos-test»"` in `lakefile.toml`): `MitosGateTest.Driver`

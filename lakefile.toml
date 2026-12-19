@@ -39,6 +39,16 @@ name = "BenchSuites"
 srcDir = "tools"
 globs = ["BenchTest.Suite.+"]
 
+[[lean_lib]]
+name = "PRSuites"
+srcDir = "tools"
+globs = ["PRTest.Suite.+"]
+
+[[lean_lib]]
+name = "TestSupport"
+srcDir = "tools"
+globs = ["TestSupport.+"]
+
 [[lean_exe]]
 name = "mitos-test"
 srcDir = "gate-test"
