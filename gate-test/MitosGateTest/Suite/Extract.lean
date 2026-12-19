@@ -161,6 +161,8 @@ def recordMessage : CheckM Unit := do
     (refusedFields (rec_ "aa" false) (rec_ "aa" true) "{}") ["the record's shape"]
   expectEq "a stray record whose name is not an identifier names no plugin"
     (pluginNames ["ToyRequire", "not a plugin", "GoMod", "../GoMod", "GoMod.bak"]) ["GoMod", "ToyRequire"]
+  expectEq "plugin names begin with an ASCII letter and then allow digits and underscores"
+    (pluginNames ["", "_A", "9b", "a9_B", "a\x00b", "a\nb", "é", "xβ", "Z"]) ["Z", "a9_B"]
 
 /-! ### Reading keys -/
 

@@ -57,10 +57,11 @@ core/Mitos/Impl and other core/: Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq
 core/Mitos/Proofs: Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Mitos.Core, Mitos.Impl, Mitos.Proofs
 core/Challenge: Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Mitos.Core
 core/MitosTable.lean and core/MitosTable/ (the shared table reader): Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli
+core/MitosProtocol.lean and core/MitosProtocol/ (shared protocol): Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli
 gate/MitosGate/Base.lean and gate/MitosGate/Base/: Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Lean.Data.Json, MitosGate.Base
 gate/MitosGate/Yaml.lean: Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Lean, MitosGate, {vendor}
 gate/vendor/l4yaml: Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Lean, {vendor}
-other gate/: Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Lean, MitosGate, Lake.Toml, MitosTable
+other gate/: Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Lean, MitosGate, Lake.Toml, MitosTable, MitosProtocol.Identifier
 gate-test/ (lake test): Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Lean, MitosGate, MitosGateTest
 a judged plugin or model module: Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Mitos.Core, Models
 a model's examples module: Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Mitos.Core
@@ -255,6 +256,27 @@ def run (ctx : Context) : CheckM Unit := do
       chk s!"{file} may not import the shared table reader" 1 "table" s!"{file}:1:" (some 1)
       rm s!"table/{file}"
 
+    let source := "protocol/core/MitosProtocol/Identifier.lean"
+    put source "import Std\n"
+    chk "the protocol may import libraries" 0 "protocol" zero (some 0)
+    for m in ["Mitos.Core", "Mitos.Impl.Resolve", "MitosTable", "MitosGate.Accept", "MitosRun.Extract"] do
+      put source s!"import {m}\n"
+      chk s!"the protocol may not import {m}" 1 "protocol" "core/MitosProtocol/Identifier.lean:1:" (some 1)
+    rm source
+    let consumer := "protocol/gate/MitosGate/Accept.lean"
+    put consumer "import MitosProtocol.Identifier\n"
+    chk "the gate may import the identifier rule" 0 "protocol" zero (some 0)
+    for m in ["MitosProtocol", "MitosProtocol.Other", "MitosProtocol.IdentifierX"] do
+      put consumer s!"import {m}\n"
+      chk s!"the gate may not import {m}" 1 "protocol" "gate/MitosGate/Accept.lean:1:" (some 1)
+    rm consumer
+    for file in ["core/Mitos/Core/A.lean", "core/Mitos/Impl/A.lean", "core/Mitos/Proofs/A.lean",
+        "core/Challenge/A.lean", "gate/MitosGate/Base/A.lean", "gate/MitosGate/Yaml.lean",
+        "gate/vendor/l4yaml/A.lean", "gate-test/A.lean"] do
+      put s!"protocol/{file}" "import MitosProtocol.Identifier\n"
+      chk s!"{file} may not import the identifier rule" 1 "protocol" s!"{file}:1:" (some 1)
+      rm s!"protocol/{file}"
+
     put "lake-prefix/core/.lakex/Bad.lean" "import Lean\n"
     chk "a core/.lake prefix lookalike is still checked" 1 "lake-prefix" "core/.lakex/Bad.lean:1:" (some 1)
 
@@ -316,7 +338,7 @@ def run (ctx : Context) : CheckM Unit := do
       rm s!"test-seam/gate-test/{file}"
 
   let policy ← Workspace.runGate root #["imports", "--policy"] (some root) (timeoutMs := some 120000)
-  expect "imports --policy prints all 13 rows" (policy.exitCode == 0 && policy.stdout == expectedPolicy)
+  expect "imports --policy prints all 14 rows" (policy.exitCode == 0 && policy.stdout == expectedPolicy)
     s!"imports --policy changed (exit {policy.exitCode}): {policy.stdout}"
   let roots := otherPathRoots policy.stdout
   let pins := pinnedNames (← IO.FS.readFile (root / "lake-manifest.json"))

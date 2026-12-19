@@ -171,8 +171,27 @@ def checks : IO (List (String × Bool)) := do
   IO.FS.writeFile rec1 ((← IO.FS.readFile rec1) ++ " ")
   let outRec := tmp / "outRec"
   let cRec ← graphMain (baseWith ws2.toString gate reposFile outRec)
+  -- Check discovery itself before a worker is called. Use real filenames and a private workspace.
+  let names := tmp / "plugin-names"
+  let dir := names / "accepted"
+  IO.FS.createDirAll dir
+  IO.FS.writeFile (dir / "a9_B.json") "{}"
+  IO.FS.writeFile (dir / "Z.json") "{}"
+  let valid ← acceptedPlugins names
+  let mut refused := true
+  for stem in ["_A", "9b", "a\nb", "é", "xβ"] do
+    let file := dir / (stem ++ ".json")
+    IO.FS.writeFile file "{}"
+    let result ← acceptedPlugins names
+    match result with
+    | .error msg => unless has msg "not a plain identifier" do refused := false
+    | .ok _ => refused := false
+    IO.FS.removeFile file
   let tests : List (String × Bool) :=
-    [ ("fixture-graph: the run is clean, exit 0", c1 == 0),
+    [ ("plugin identifiers reject an empty name or NUL", !validIdent "" && !validIdent "a\x00b"),
+      ("plugin discovery accepts inner digits and underscores", valid.toOption == some ["Z", "a9_B"]),
+      ("plugin discovery refuses a bad first character, control or Unicode", refused),
+      ("fixture-graph: the run is clean, exit 0", c1 == 0),
       ("fixture-graph: graph.json is JSON with an edge web to sdk", arr "edges" == 1),
       ("fixture-graph: graph.json holds facts", arr "facts" ≥ 2),
       ("fixture-graph: graph.md names the counts", 2 ≤ records && md1.startsWith s!"# mitos-run graph\n\nrepositories: 2\nplugins: {records}\n"),

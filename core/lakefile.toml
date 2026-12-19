@@ -1,5 +1,5 @@
 name = "mitos-core"
-defaultTargets = ["MitosCore", "MitosImpl", "MitosTable"]
+defaultTargets = ["MitosCore", "MitosImpl", "MitosTable", "MitosProtocol"]
 requiresModuleSystem = true
 
 [[require]]
@@ -25,6 +25,11 @@ globs = ["Mitos.Impl.+", "Mitos.Proofs.+"]
 [[lean_lib]]
 name = "MitosTable"
 roots = ["MitosTable"]
+
+# Shared by the gate and runner, outside the locked spec.
+[[lean_lib]]
+name = "MitosProtocol"
+globs = ["MitosProtocol.+"]
 
 [[lean_lib]]
 name = "MitosChallenge"

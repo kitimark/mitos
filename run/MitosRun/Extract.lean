@@ -1,5 +1,6 @@
 module
 
+public import MitosProtocol.Identifier
 public import Lean.Data.Json
 public import Mitos.Core.Spec.Run
 public import MitosRun.Tables
@@ -717,11 +718,7 @@ theorem runExit_consistent {code : UInt32} {rans : List Ran} :
   cases hb : rans.all (·.status == "ok") <;> rw [hb] at h <;> by_cases hc : code = 0 <;>
     simp [hc] <;> grind
 
-/-- A plain Lean identifier, the rule of `Accept.validIdent` (`gate/MitosGate/Accept.lean`). -/
-def validIdent (s : String) : Bool :=
-  match s.toList with
-  | [] => false
-  | c :: cs => c.isAlpha && (c :: cs).all fun c => c.isAlphanum || c == '_'
+export MitosProtocol (validIdent)
 
 /-- The output of one process: its exit code, its standard output and its standard error. -/
 def callProcess (cmd : String) (args : Array String) : IO (UInt32 × String × String) := do

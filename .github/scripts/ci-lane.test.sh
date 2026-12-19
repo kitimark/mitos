@@ -226,6 +226,9 @@ scratch=$(mktemp -d); trap 'rm -rf "$scratch"' EXIT
     if "$inputs" check 2>/dev/null; then fail "runner accepted $1"; fi
   }
   GITHUB_SHA=wrong reject 'another commit'
+  mv core/MitosProtocol/Identifier.lean "$scratch/identifier"
+  reject 'a missing shared identifier module'
+  mv "$scratch/identifier" core/MitosProtocol/Identifier.lean
   mv run/RunTest/mkfixtures.sh "$scratch/fixture"
   reject 'a missing fixture script'
   ln -s "$scratch/fixture" run/RunTest/mkfixtures.sh
