@@ -20,7 +20,7 @@ def fixture (p : Plan) (ts : List Times) : List Row :=
     let ms := if job.side == "base" then t.baseMs else t.headMs
     let e := reference p.full
     let warm := job.mode == "warm"
-    ⟨job, 0, e, ms, if warm then e.files else 0,
+    ⟨job, 0, job.side, e, ms, if warm then e.files else 0,
       if warm then 0 else if p.full then 55930 else 390⟩
 
 def replay (p : Plan) (ts : List Times) : Json := summary p (fixture p ts)
@@ -44,7 +44,11 @@ def cases : CheckM Unit := do
      gain sample rows && gain swapped (fixture swapped times) && !gain swapped rows) ""
   expect "identical builds cannot establish a gain"
     (!gain {sample with head := sample.base} rows && !gain sample (fixture sample (List.replicate 5 ⟨1, 1⟩))) ""
+  expect "different revisions with identical program text cannot establish a gain"
+    (!gain sample (rows.map fun r => {r with programSha256 := "same"})) ""
   let r :: rest := rows | throw <| IO.userError "empty fixture"
+  expect "a changed fingerprint between repetitions invalidates a gain"
+    (!gain sample ({r with programSha256 := "drift"} :: rest)) ""
   for (name, bad) in [
     ("lost pair", rest.drop 1), ("interrupted warm scan", rows.dropLast),
     ("duplicate", r :: rows), ("crash", {r with status := -9} :: rest),

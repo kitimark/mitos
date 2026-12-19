@@ -85,6 +85,7 @@ def reference (full : Bool) : Evidence :=
 structure Row where
   job : Job
   status : Int
+  programSha256 : String
   evidence : Evidence
   wallMs : Nat
   cacheHits : Nat
@@ -112,16 +113,24 @@ def pairs (rows : List Row) : List Times :=
 def repeatable (ts : List Times) : Bool :=
   ts.length > 1 && ts.all fun t => t.headMs < t.baseMs
 
+/-- Commits can differ only in documentation or the harness. The first pair
+must have two distinct program fingerprints, stable throughout the experiment. -/
+def differentPrograms : List Row → Bool
+  | a :: b :: rest =>
+    a.programSha256 != b.programSha256 && rest.all fun r =>
+      r.programSha256 == if r.job.side == a.job.side then a.programSha256 else b.programSha256
+  | _ => false
+
 /-- The only path to a speedup. Even a perfect single full pair is inconclusive. -/
 def gain (p : Plan) (rows : List Row) : Bool :=
-  complete p rows && p.base != p.head && repeatable (pairs rows)
+  complete p rows && (p.base != p.head && differentPrograms rows) && repeatable (pairs rows)
 
 theorem gain_requires_evidence {p : Plan} {rows : List Row} (h : gain p rows) :
-    rows.map (·.job) = schedule p ∧ 1 < (pairs rows).length ∧
+    rows.map (·.job) = schedule p ∧ differentPrograms rows ∧ 1 < (pairs rows).length ∧
     ∀ r ∈ rows, r.status = 0 ∧ r.evidence = reference p.full ∧ r.evidence.failed = 0 := by
   simp only [gain, complete, repeatable, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq,
     List.all_eq_true] at h
-  refine ⟨h.1.1.1, h.2.1, ?_⟩
+  refine ⟨h.1.1.1, h.1.2.2, h.2.1, ?_⟩
   intro r mem
   have ok := h.1.1.2 r mem
   simp only [valid, Bool.and_eq_true, beq_iff_eq] at ok

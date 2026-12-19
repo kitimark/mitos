@@ -62,4 +62,4 @@ for phase in ["fetch", "read blobs", "assemble", "write"] + [
         pass
     else:
         raise AssertionError("followed a linked report directory")
-    print(json.dumps(row))
+    print(json.dumps(dict(**row, programSha256="fixture")))

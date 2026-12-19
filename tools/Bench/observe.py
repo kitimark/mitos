@@ -30,6 +30,7 @@ def sha(data):
 
 def snapshot(dest, rev, paths):
     """Only ordinary blobs. No checkout filters, .git, export rules, links or submodules."""
+    digest = hashlib.sha256()
     files = git("ls-tree", "-rz", rev, "--", *paths).split(b"\0")[:-1]
     with subprocess.Popen(["git", "cat-file", "--batch"], stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE, env=ENV) as proc:
@@ -47,13 +48,17 @@ def snapshot(dest, rev, paths):
                 raise ValueError("bad source blob")
             target = dest / path
             target.parent.mkdir(parents=True, exist_ok=True)
+            contents = proc.stdout.read(int(size))
             with target.open("xb") as stream:
-                stream.write(proc.stdout.read(int(size)))
+                stream.write(contents)
+            if path.suffix == ".lean":
+                digest.update(name + b"\0" + hashlib.sha256(contents).digest())
             if proc.stdout.read(1) != b"\n":
                 raise ValueError("short source blob")
         proc.stdin.close()
         if proc.wait():
             raise ValueError("source export failed")
+    return digest.hexdigest()
 
 
 # Reap orphaned worker launchers in the sandbox so wait4 sees their CPU and
@@ -139,7 +144,7 @@ def sources(folder, rev, harness):
     if git("diff-tree", "--no-commit-id", "-r", "--name-only", harness, rev, "--", *pins):
         raise ValueError("revision changes pinned inputs")
     snapshot(src, harness, [*pins, "lakefile.toml", "run/lakefile.toml"])
-    snapshot(src, rev, ["gate", "run/Main.lean", "run/MitosRun", "run/MitosRun.lean"])
+    program = snapshot(src, rev, ["gate", "run/Main.lean", "run/MitosRun", "run/MitosRun.lean"])
     mounts = [(src, "/src", False)]
     for subdir in [".lake", "core/.lake/build", "core/.lake/config", "run/.lake", "workers"]:
         path = folder / subdir
@@ -158,7 +163,7 @@ def sources(folder, rev, harness):
         config = folder / (name + ".config")
         config.write_text('[remote "origin"]\n  url = ' + package["url"] + '\n')
         mounts.append((config, f"/src/core/.lake/packages/{name}/.git/config", False))
-    return mounts
+    return mounts, program
 
 
 def build(toolchain, mounts, plugins, record):
@@ -334,7 +339,7 @@ def run(plan, toolchain, dest):
         data["prepareMs"] = (time.monotonic_ns() - start) // 10**6
         if data["inputs"]["workload"] != plan["workload"]:
             raise ValueError("unexpected constructed workload")
-        for side, mounts in arms.items():
+        for side, (mounts, _) in arms.items():
             build(toolchain, mounts, plan["plugins"],
                   lambda name, *args: record(side + "-" + name, *args))
             # A cache publication failure is normally non-fatal to extraction.
@@ -345,7 +350,9 @@ def run(plan, toolchain, dest):
                 raise ValueError("missing compiled worker cache entries")
             data.setdefault("workerInputs", {})[side] = entries
         for job in plan["schedule"]:
-            row = scan(toolchain, arms[job["side"]], folder, job, full, plan["plugins"], record)
+            mounts, program = arms[job["side"]]
+            row = scan(toolchain, mounts, folder, job, full, plan["plugins"], record)
+            row["programSha256"] = program
             data["rows"].append(row)
             save()
     print(json.dumps(data))

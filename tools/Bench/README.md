@@ -177,7 +177,9 @@ independent verification of a new workload.
 
 The summary reports fresh pairs in base/head order, medians and ranges
 in milliseconds. Only uniformly faster, replicated pairs between
-distinct commits can show a repeatable gain. One full pair always
+distinct commits with different gate or runner Lean sources can show
+a repeatable gain. The fingerprint covers the exported Lean paths and
+bytes in Git tree order, so even a comment can change it. One full pair always
 leaves speedup inconclusive. A bad comparison exits nonzero. A crash,
 timeout or interruption can leave partial observations without a verdict.
 Timing remains advisory. A producer can fabricate logs or replay known
