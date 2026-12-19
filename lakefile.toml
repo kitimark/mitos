@@ -84,3 +84,13 @@ globs = ["PR.Commands", "PR.Client"]
 name = "mitos-pr"
 srcDir = "tools"
 root = "PR.Main"
+
+[[lean_lib]]
+name = "Bench"
+srcDir = "tools"
+globs = ["Bench.Compare", "Bench.Usage"]
+
+[[lean_exe]]
+name = "mitos-bench"
+srcDir = "tools"
+root = "Bench.Main"
