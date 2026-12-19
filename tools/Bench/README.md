@@ -64,3 +64,17 @@ The manifest checks consistency within a run. They cannot authenticate a
 producer that controls both a log and its manifest. A PR can also change
 the trial itself. Keep the serial acceptance lane and both cheat modes.
 Any change to admission needs a trusted workflow and owner review.
+
+## Correctness tests
+
+Run `lake test -- --suite BenchTest.Suite.Trial` from the repository root. This
+uses the built gate and the real verification command on a temporary checkout.
+Two synthetic pairs vary elapsed time. One control gives a faster worker a
+different result and a matching manifest. The command must reject it. No GitHub
+access, credentials, live acceptance run or timing threshold is involved.
+
+Add a benchmark suite as a direct child of `tools/BenchTest/Suite/` with one
+`@[mitos_suite]` declaration. The Lean driver sorts the gate and benchmark paths
+together before assigning shards. Each file has its own digest, result and log.
+The gate checks both directories against Git independently before verifying
+those records. Changes under `tools/` select all lanes. Timing remains advisory.

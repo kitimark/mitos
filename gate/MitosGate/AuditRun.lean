@@ -86,8 +86,8 @@ public def domainsOf (type : Expr) : MetaM (List Expr) :=
     instantiateMVars (← Meta.whnf (← Meta.inferType x))
 
 /-- The roots of the gate's modules: `gate/Main.lean`, `gate/MitosGate/` and
-`gate-test/MitosGateTest/`. -/
-public def gateRoots : List Name := [`Main, `MitosGate, `MitosGateTest]
+`gate-test/MitosGateTest/` plus `tools/BenchTest/`. -/
+public def gateRoots : List Name := [`Main, `MitosGate, `MitosGateTest, `BenchTest]
 
 @[expose] public def inRoots (roots : List Name) (m : Name) : Bool := roots.contains m.getRoot
 
@@ -173,6 +173,7 @@ theorem aSecondLineFails (fn : Name) :
   simp [judge]
 
 #guard !inRoots gateRoots `Lean.Elab.Command && !inRoots gateRoots `PlantedK1
+#guard inRoots gateRoots `BenchTest.Suite.Trial
 #guard inRoots gateRoots `MitosGateTest.Main && inRoots gateRoots `Main &&
   inRoots gateRoots `MitosGate.SuitesAudit
 #guard judge `MitosGate.Yaml.audit 0 "audit passed: MitosGate.Yaml.audit\n"

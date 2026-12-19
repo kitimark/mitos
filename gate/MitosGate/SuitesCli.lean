@@ -326,7 +326,7 @@ def verifyCli (args : List String) (usage : String) : IO UInt32 := do
       IO.eprintln (ciLine "suites verify needs one directory per shard")
       return 2
     let dirPrefix := flags.dirPrefix.getD "gate-tests"
-    let some spec := inventoryFor dirPrefix
+    let some specs := inventoryFor dirPrefix
       | IO.eprintln (ciLine s!"suites verify has no inventory for --prefix {dirPrefix}: it knows gate-tests, lean-tests and run-tests")
         return 2
     let cwd ← IO.currentDir
@@ -337,7 +337,11 @@ def verifyCli (args : List String) (usage : String) : IO UInt32 := do
         if p.isAbsolute then p else cwd / p
     try
       let expectedId ← readIdentity root
-      let inventory ← discoverInventory root spec
+      -- Verify each directory against HEAD separately, then partition the combined
+      -- inventory once. Restarting the shard numbering at a root would lose coverage.
+      let groups ← specs.mapM (discoverInventory root)
+      if groups.any List.isEmpty then throw <| IO.userError "empty suite directory"
+      let inventory := groups.flatten
       let (parentEntries, shards) ← readParentAndSlots flags.dirs
       let input : VerifyInput := {
         dirPrefix, jobs := flags.jobs, expectedId, count, parentEntries, inventory, shards

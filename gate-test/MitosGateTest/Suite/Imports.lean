@@ -25,7 +25,7 @@ open System (FilePath)
 refuses a file under `gate-test/` that names it. -/
 def vendor : String := "L4" ++ "YAML"
 
-def summary : String := "import violation(s) in core/, gate/ and gate-test/"
+def summary : String := "import violation(s) in core/, gate/, gate-test/ and tools/"
 
 def zero : String := s!"0 {summary}"
 
@@ -61,8 +61,8 @@ core/MitosProtocol.lean and core/MitosProtocol/ (shared protocol): Init, Std, Ba
 gate/MitosGate/Base.lean and gate/MitosGate/Base/: Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Lean.Data.Json, MitosGate.Base
 gate/MitosGate/Yaml.lean: Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Lean, MitosGate, {vendor}
 gate/vendor/l4yaml: Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Lean, {vendor}
-other gate/: Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Lean, MitosGate, Lake.Toml, MitosTable, MitosProtocol.Identifier, MitosProtocol.PathList
-gate-test/ (lake test): Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Lean, MitosGate, MitosGateTest
+other gate/ and tools/Bench/: Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Lean, MitosGate, Lake.Toml, MitosTable, MitosProtocol.Identifier, MitosProtocol.PathList
+gate-test/ and tools/BenchTest/ (lake test): Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Lean, MitosGate, MitosGateTest
 a judged plugin or model module: Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Mitos.Core, Models
 a model's examples module: Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Mitos.Core
 any other path: Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli
@@ -313,6 +313,14 @@ def run (ctx : Context) : CheckM Unit := do
       chk s!"the gate may not import {m}" 1 "c0b" "gate/MitosGate/Source.lean:1:" (some 1)
     rm "c0b/gate/MitosGate/Source.lean"
 
+    put "bench/tools/BenchTest/Suite/Trial.lean" "import MitosGateTest.Suite\n"
+    put "bench/tools/Bench/Acceptance.lean" "import MitosGate.AcceptanceEvidence\n"
+    chk "benchmark and test dependencies" 0 "bench" zero (some 0)
+    for m in ["MitosGateTest.Suite", "BenchTest.Suite.Trial"] do
+      for p in ["tools/Bench/Acceptance.lean", "gate/MitosGate/Something.lean"] do
+        put s!"bench/{p}" s!"import {m}\n"
+        chk s!"{p} cannot import {m}" 1 "bench" s!"{p}:1:" (some 1)
+        rm s!"bench/{p}"
     let suiteA := "gate-test/gate-test/MitosGateTest/Suite/A.lean"
     for m in ["Init", "Std", "Lean.Elab.Command", "MitosGate.SuitesCli", "MitosGateTest.Suite",
         "Mathlib.Data.List.Nodup", "Batteries.Data.List.Perm"] do

@@ -40,12 +40,17 @@ def roots : List Name := [`Main, `MitosGateTest.Main]
 def suiteDir : Name := `MitosGateTest.Suite
 
 /-- `m` is a suite module, at any depth under `suiteDir`. -/
-def isSuiteModule (m : Name) : Bool := suiteDir.isPrefixOf m && m != suiteDir
+def isSuiteModule (m : Name) : Bool :=
+  [suiteDir, `BenchTest.Suite].any fun p => p.isPrefixOf m && m != p
+
+def sourceRoot (testDir : FilePath) (m : Name) : FilePath :=
+  if m.getRoot == `BenchTest then testDir.parent.getD "." / "tools" else testDir
 
 /-- The source file of `m` when it is a module of `gate/` (`Main` and `MitosGate.*`) or of
 `gate-test/` (`MitosGateTest.*`). Any other module comes from the toolchain or a package. -/
 def sourceOf (gateDir testDir : FilePath) (m : Name) : Option FilePath :=
-  if m.getRoot == `MitosGateTest then some (modToFilePath testDir m "lean")
+  if m.getRoot == `MitosGateTest || m.getRoot == `BenchTest then
+    some (modToFilePath (sourceRoot testDir m) m "lean")
   else if m == `Main || m.getRoot == `MitosGate then some (modToFilePath gateDir m "lean")
   else none
 
@@ -74,22 +79,28 @@ def reach (gateDir testDir : FilePath) (starts : List Name) : IO (NameSet × Arr
 empty list means that every module there is compiled, every suite file is loaded, and
 `MitosGateTest.Main` imports every module that a suite reaches, other than a suite. -/
 def findings (gateDir testDir : FilePath) (discovered : List Name) : IO (List String) := do
-  let suites := (← Lock.sourceModules testDir suiteDir).toList.filter (· != suiteDir)
-  let direct := suites.filter (·.getPrefix == suiteDir)
+  let tools := sourceRoot testDir `BenchTest
+  let mut libs := [(gateDir, `MitosGate), (testDir, `MitosGateTest)]
+  let mut suites := (← Lock.sourceModules testDir suiteDir).toList.filter (· != suiteDir)
+  if ← (tools / "BenchTest").isDir then
+    libs := (tools, `BenchTest) :: libs
+    suites := suites ++ (← Lock.sourceModules tools `BenchTest.Suite).toList.filter (· != `BenchTest.Suite)
+  let direct := suites.filter fun m => [suiteDir, `BenchTest.Suite].contains m.getPrefix
+  let path (m : Name) := modToFilePath (sourceRoot testDir m) m "lean"
   let (seen, problems) ← reach gateDir testDir (roots ++ suites)
   let reached (m : Name) := seen.contains m
   let mut out := problems.toList
-  for (dir, lib) in [(gateDir, `MitosGate), (testDir, `MitosGateTest)] do
+  for (dir, lib) in libs do
     for m in Lock.unreached (← Lock.sourceModules dir lib).toList reached do
       out := out ++ [s!"{modToFilePath dir m "lean"}: neither a root in {roots} nor a suite imports {m}, directly or transitively, so neither lake build nor lake test compiles it"]
   for m in suites do
-    unless m.getPrefix == suiteDir do
-      out := out ++ [s!"{modToFilePath testDir m "lean"}: a suite module must lie directly in {Lock.moduleDir testDir suiteDir}/, not deeper"]
+    unless direct.contains m do
+      out := out ++ [s!"{path m}: a suite module must lie directly in {Lock.moduleDir (sourceRoot testDir m) (if m.getRoot == `BenchTest then `BenchTest.Suite else suiteDir)}/, not deeper"]
   for m in Lock.unreached direct discovered.contains do
-    out := out ++ [s!"{modToFilePath testDir m "lean"}: the driver did not load {m}, so lake test never runs it"]
+    out := out ++ [s!"{path m}: the driver did not load {m}, so lake test never runs it"]
   for m in discovered do
     unless direct.contains m do
-      out := out ++ [s!"the driver loaded {m}, but {modToFilePath testDir m "lean"} is not a suite file"]
+      out := out ++ [s!"the driver loaded {m}, but {path m} is not a suite file"]
   let (linked, _) ← reach gateDir testDir [`MitosGateTest.Main]
   let (fromSuites, _) ← reach gateDir testDir direct
   for m in fromSuites.toList do
@@ -290,6 +301,12 @@ def run (ctx : Context) : CheckM Unit := do
   expectHygiene "a hidden script, which the gate-tests lanes do not run, is not checked"
     [(".a-test.sh", "lake env lean --run a.lean\n")] 0 []
   let x := [`MitosGateTest.Suite.X]
+  let trial := [("tools/BenchTest/Suite/X.lean", "import MitosGateTest.Suite\n")]
+  expectFindings "both suites with basename X are reached" trial (x ++ [`BenchTest.Suite.X]) 0 []
+  expectFindings "an omitted tool suite is reported" trial x 1 ["BenchTest.Suite.X", "did not load"]
+  expectFindings "a tool suite cannot silently run an unlinked helper"
+    [("tools/BenchTest/Suite/X.lean", "import MitosGate.Other\n"), ("gate/MitosGate/Other.lean", "")]
+    (x ++ [`BenchTest.Suite.X]) 1 ["MitosGate.Other", "interpreted"]
   expectFindings "the fixture tree has no finding" [] x 0 []
   expectFindings "a gate module that nothing imports is reported"
     [("gate/MitosGate/B.lean", "")] x 1 ["gate/MitosGate/B.lean", "MitosGate.B"]
