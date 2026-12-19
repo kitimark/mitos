@@ -103,6 +103,7 @@ private def offlineQueries (bin pin missing bad : System.FilePath) :
     let alone ← view byKey missing
     let diff ← view pair bad
     let absent ← view pair empty
+    let unsafePath ← run (byKey ++ #["--report", "bad\n\x1b[31m.json"])
     IO.FS.writeFile (empty / "graph.json") "{"
     let malformed ← view byKey empty
     let usage ← run (pair ++ #["--report", "x", "--report", "y"])
@@ -124,6 +125,9 @@ private def offlineQueries (bin pin missing bad : System.FilePath) :
       ("offline explain names a differing pin count", diff.exitCode == 0 &&
         diff.stdout.contains "differing pins 1" && diff.stdout.contains "Incomplete coverage"),
       ("a missing report exits 1", absent.exitCode == 1 && absent.stdout.isEmpty && !absent.stderr.isEmpty),
+      ("unreadable paths cannot inject a new line or control sequence", unsafePath.exitCode == 1 &&
+        unsafePath.stdout.isEmpty && unsafePath.stderr.startsWith "cannot read report bad??[31m.json" &&
+        !unsafePath.stderr.contains "\x1b" && (unsafePath.stderr.splitOn "\n").length == 2),
       ("malformed JSON exits 2", malformed.exitCode == 2 && malformed.stdout.isEmpty && !malformed.stderr.isEmpty),
       ("a repeated --report exits 2", usage.exitCode == 2 && usage.stderr.startsWith "usage: mitos scan") ]
 

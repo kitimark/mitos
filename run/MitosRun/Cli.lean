@@ -120,8 +120,8 @@ def productUsage : IO UInt32 := do
 /-- File and terminal glue. No repository or worker is needed for a query. -/
 def queryMain (q : Query.Request) (file : String) : IO UInt32 := do
   if file.isEmpty || file.startsWith "--" then return ← productUsage
-  match ← (readText file).run with
-  | .error why => IO.eprintln (printable why); return 1
+  match ← (IO.FS.readFile file).toBaseIO with
+  | .error why => IO.eprintln (printable s!"cannot read report {file}: {why}"); return 1
   | .ok text =>
     match readGraphJson text with
     | .error why => IO.eprintln (printable why); return 2
