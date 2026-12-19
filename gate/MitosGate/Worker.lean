@@ -1,5 +1,6 @@
 module
 
+public import MitosProtocol.PathList
 public import Lean.CoreM
 public import Lean.Data.Json
 public import Lean.Util.CollectAxioms
@@ -11,6 +12,7 @@ public import MitosGate.Sandbox
 public import MitosGate.Util
 import all Lean.Data.Json.Basic
 import all Lean.Data.Json.FromToJson.Basic
+meta import MitosProtocol.PathList
 
 @[expose] public section
 
@@ -453,7 +455,7 @@ def FileResult.toJson (file : String) (r : FileResult) : Json :=
 /-- The answers of `reads` over `paths`: one launch for all of them. -/
 def runReads (policy : Sandbox.Policy) (program : String) (paths : Array String) (caps : Caps := {}) :
     IO (Except String (Array Bool)) := do
-  let input := (String.join (paths.toList.map (· ++ "\x00"))).toUTF8
+  let input := (MitosProtocol.PathList.encode paths.toList).toUTF8
   let r ← launch policy program #["reads"] input caps
   if r.status != .ok then return .error s!"the worker ended: {r.status.tag}: {oneLine r.err}"
   let some text := String.fromUTF8? r.out | return .error "the worker's answers are not UTF-8"
@@ -640,34 +642,17 @@ def withWorker (c : Accept.Config) (i : Accept.Inputs) (keep : Bool) (cache : Op
 worker the same paths under. -/
 def maxListBytes : Nat := ({} : Caps).input
 
-/-- The pieces of a list's text before each NUL, and the empty piece after the last. -/
-def listPieces (text : String) : List String := (text.splitOn "\x00").dropLast
+/-- Complete entries before NUL delimiters in the shared wire format. -/
+abbrev listPieces := MitosProtocol.PathList.pieces
 
-/-- The paths of a `--paths-from` list: each path followed by one NUL, as `runReads` writes them to
-the worker, so no path is cut at a space or a newline. Refused unless the text is exactly its
-paths, each non-empty and followed by a NUL. -/
-def readList (text : String) : Except String (List String) :=
-  if (listPieces text).contains "" then .error "a path is empty"
-  else if String.join ((listPieces text).map (· ++ "\x00")) != text then
-    .error "the list does not end in a NUL"
-  else .ok (listPieces text)
+/-- The paths of a `--paths-from` list, preserving duplicates and order. -/
+abbrev readList := MitosProtocol.PathList.parse
 
 /-- A list `readList` accepts is its paths, each followed by a NUL, and none of them is empty. -/
 theorem readList_eq_ok {text : String} {ps : List String} (h : readList text = .ok ps) :
     String.join (ps.map (· ++ "\x00")) = text ∧ ∀ p ∈ ps, p ≠ "" := by
-  unfold readList at h
-  split at h
-  · cases h
-  · rename_i hne
-    split at h
-    · cases h
-    · rename_i hj
-      cases h
-      simp only [bne_iff_ne, ne_eq, Decidable.not_not] at hj
-      refine ⟨hj, ?_⟩
-      intro p hp hpe
-      subst hpe
-      exact hne (by simpa using hp)
+  obtain ⟨valid, encoded⟩ := MitosProtocol.PathList.parse_eq_ok_iff.mp h
+  exact ⟨encoded, fun p hp => (valid p hp).1⟩
 
 #guard (readList "go.mod\x00a b/go.mod\x00").toOption == some ["go.mod", "a b/go.mod"]
 #guard (readList "").toOption == some []
@@ -729,9 +714,9 @@ def pathsOf (a : Args) : IO (Except String (List String)) := do
   let size := (← (FilePath.mk f).metadata).byteSize.toNat
   if maxListBytes < size then
     return .error s!"--paths-from {f} holds {size} bytes, more than {maxListBytes}"
-  let some text := String.fromUTF8? (← IO.FS.readBinFile f)
+  let some paths := MitosProtocol.PathList.decode (← IO.FS.readBinFile f)
     | return .error s!"--paths-from {f} is not UTF-8"
-  return (readList text).mapError (s!"--paths-from {f}: " ++ ·)
+  return paths.mapError (s!"--paths-from {f}: " ++ ·)
 
 /-- The bytes of `file`, or `none` when it holds more than `cap`: at most `cap + 1` bytes are
 read, whatever its size. -/
@@ -839,16 +824,17 @@ def cli (args : List String) (usage : String) : IO UInt32 := do
   statusOfExit 1 0 20 == .exited 1
 
 open Lean in
-/-- Every theorem of `MitosGate.Worker` and of `MitosGate.CacheEntry`, whose cache check the worker
-uses, depends on the standard axioms only, and the decisions' theorems are there. -/
+/-- Audit the worker, cache and shared path-list theorems and require the decisions' proofs. -/
 def audit (_ : AuditView.PrivateView) : CoreM Unit := do
   let standard := [``propext, ``Classical.choice, ``Quot.sound]
   let theorems := (← getEnv).constants.fold (fun acc n c =>
-    if c.isTheorem && ((`MitosGate.Worker).isPrefixOf n || (`MitosGate.CacheEntry).isPrefixOf n)
+    if c.isTheorem && ((`MitosGate.Worker).isPrefixOf n || (`MitosGate.CacheEntry).isPrefixOf n ||
+        (`MitosProtocol.PathList).isPrefixOf n)
     then acc.push n else acc) #[]
   for required in [``Scope.ofTag?_tag, ``Mark.parseShape_toJson, ``Mark.parse_toJson,
       ``Mark.textOk_of_parse, ``readSlice_eq_some_iff, ``statusOfExit_ok_iff, ``statusOfExit_killed,
       ``differingFields_self, ``refusedFields_mem, ``cacheHit_eq_true_iff, ``readList_eq_ok,
+      ``MitosProtocol.PathList.parse_eq_ok_iff, ``MitosProtocol.PathList.decode_eq_some_ok_iff,
       ``mem_pluginNames] do
     unless theorems.contains required do throwError "missing worker theorem {required}"
   for n in theorems do

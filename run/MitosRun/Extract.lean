@@ -1,6 +1,7 @@
 module
 
 public import MitosProtocol.Identifier
+public import MitosProtocol.PathList
 public import Lean.Data.Json
 public import Mitos.Core.Spec.Run
 public import MitosRun.Tables
@@ -34,7 +35,18 @@ def listBudget : Nat := 32 * 1024 * 1024
 def listCost (s : String) : Nat := s.utf8ByteSize + 1
 
 /-- The text of a `--paths-from` list: each path followed by a NUL, which no git path holds. -/
-def listText (paths : List String) : String := String.join (paths.map (· ++ "\x00"))
+abbrev listText := MitosProtocol.PathList.encode
+
+/-- The scheduler charges exactly the number of bytes the encoder writes. -/
+theorem listText_size (paths : List String) :
+    (listText paths).utf8ByteSize = (paths.map listCost).sum := by
+  induction paths with
+  | nil => simp [listText, MitosProtocol.PathList.encode]
+  | cons p ps ih =>
+    rw [List.map_cons, List.sum_cons]
+    unfold listText MitosProtocol.PathList.encode at *
+    rw [List.map_cons, String.join_cons, String.utf8ByteSize_append, ih, String.utf8ByteSize_append]
+    rfl
 
 def chunksAux {α : Type} (budget : Nat) (cost : α → Nat) : List α → List α → Nat → List (List α)
   | [], acc, _ => if acc.isEmpty then [] else [acc.reverse]

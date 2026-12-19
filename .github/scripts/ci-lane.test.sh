@@ -229,6 +229,9 @@ scratch=$(mktemp -d); trap 'rm -rf "$scratch"' EXIT
   mv core/MitosProtocol/Identifier.lean "$scratch/identifier"
   reject 'a missing shared identifier module'
   mv "$scratch/identifier" core/MitosProtocol/Identifier.lean
+  mv core/MitosProtocol/PathList.lean "$scratch/path-list"
+  reject 'a missing shared path-list module'
+  mv "$scratch/path-list" core/MitosProtocol/PathList.lean
   mv run/RunTest/mkfixtures.sh "$scratch/fixture"
   reject 'a missing fixture script'
   ln -s "$scratch/fixture" run/RunTest/mkfixtures.sh

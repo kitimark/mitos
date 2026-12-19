@@ -492,15 +492,35 @@ def selecting (ctx : Context) : CheckM Unit := do
     let r ← runExtract ctx viaList
     expectEq "extract select exits 2 for a list whose last path has no NUL" r.exitCode 2
     expectContains "it names the list" r.stderr "--paths-from"
+    expectContains "it diagnoses the incomplete final entry" r.stderr "the list does not end in a NUL"
     IO.FS.writeFile list "go.mod\x00\x00"
     let r ← runExtract ctx viaList
     expectEq "extract select exits 2 for a list with an empty path" r.exitCode 2
+    expectContains "it diagnoses the empty path" r.stderr "a path is empty"
     IO.FS.writeFile list "go.mod\x00"
     let r ← runExtract ctx (viaList ++ #["--", "go.mod"])
     expectEq "extract select exits 2 for paths given both as arguments and in a list" r.exitCode 2
     IO.FS.writeBinFile list (ByteArray.mk #[0x67, 0xff, 0x00])
     let r ← runExtract ctx viaList
     expectEq "extract select exits 2 for a list that is not UTF-8" r.exitCode 2
+    expectContains "it diagnoses the malformed bytes" r.stderr "is not UTF-8"
+    IO.FS.writeFile list ""
+    let ps ← pathsOf { pathsFrom := some list.toString }
+    expectEq "the empty file is a valid list of zero paths" ps.toOption (some [])
+    let r ← runExtract ctx viaList
+    expectEq "select still requires at least one path" r.exitCode 2
+    expectContains "it diagnoses an empty request" r.stderr "select needs at least one path"
+    -- Invalid UTF-8 distinguishes passing the size check from passing the parser.
+    IO.FS.withFile list .write fun h => do
+      let chunk := ByteArray.mk (Array.replicate (1024 * 1024) 0xff)
+      for _ in [0:64] do h.write chunk
+    let r ← runExtract ctx viaList
+    expectEq "an invalid list at 64 MiB exits 2" r.exitCode 2
+    expectContains "exactly 64 MiB reaches UTF-8 validation" r.stderr "is not UTF-8"
+    IO.FS.withFile list .append fun h => h.write (ByteArray.mk #[0])
+    let r ← runExtract ctx viaList
+    expectEq "a list one byte past 64 MiB exits 2" r.exitCode 2
+    expectContains "the cap applies before UTF-8 validation" r.stderr "67108865 bytes, more than 67108864"
 
 /-- The entries of a worker cache: its directories, less any `.new-` one a store left. -/
 def cacheEntries (cache : FilePath) : IO (Array FilePath) := do
@@ -538,6 +558,18 @@ def caching (ctx : Context) : CheckM Unit := do
     expectEq "extract select with the cache exits 0" sel.exitCode 0
     expectContains "select runs the worker that run kept" sel.stderr "the worker from the cache"
     expectEq "and answers as the model reads" sel.stdout "go.mod\tGoMod\ntools/go.mod\tGoMod\n"
+    let list := tmp / "paths"
+    let byFile (cmd : String) := runExtract ctx #[cmd, "--workspace", ws.toString, "--plugin",
+      "GoMod", "--cache", cache.toString, "--paths-from", list.toString]
+    IO.FS.writeFile list "é a\nb/go.mod\x00go.mod\x00é a\nb/go.mod\x00"
+    let r ← byFile "select"
+    expectEq "select reads spaces, newlines and UTF-8" r.exitCode 0
+    expectEq "select keeps order and duplicates" r.stdout
+      "é a\nb/go.mod\tGoMod\ngo.mod\tGoMod\né a\nb/go.mod\tGoMod\n"
+    IO.FS.writeFile list (case ++ "\x00" ++ case ++ "\x00")
+    let r ← byFile "run"
+    expectEq "run accepts two identical paths" r.exitCode 0
+    expectEq "run returns a result for each occurrence" r.stdout (plain.stdout ++ plain.stdout)
     expectEq "no call added an entry" (← cacheEntries cache).size 1
     let some entry := entries[0]? | expect "the cache has an entry" false
     let stored := entry / "inputs.json"
