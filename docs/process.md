@@ -293,6 +293,18 @@ accepted, with no history. A case keeps no `models.lock` of its own. `lake exe m
 runs every case both ways, each in a fresh copy of the workspace. CI uploads the `cheat-logs`
 artifact when the run selected the cheat shards.
 
+For three shards, `CheatsRun.shardOrder` puts five rows of measured cases first. Each column
+goes to one worker by index modulo three. In 14 full PR runs the exclusive comparator job took
+a median 144 seconds alone. Its column starts with that case and four cases taking at most a
+second per mode. The other columns start with five long cases each. All remaining names keep
+alphabetical order. With other shard counts the entire list stays alphabetical.
+
+To recalibrate, compare both modes in `timing.tsv` across several successful runs. Count a
+second of exclusive work as four worker-seconds at `--jobs 4`. Check the slowest shard and the
+time through `gate`, including queue delays. The hints are compiled into the gate. Neither
+the worker nor the verifier reads prior timings. Both derive the partition from the live
+directory. Inspect it with `lake exe mitos-gate cheats --list --shard 0/3` and residues 1 and 2.
+
 ### Security fixes
 
 - **Input property first.** State what a fix protects as a property of the gate's inputs, such as

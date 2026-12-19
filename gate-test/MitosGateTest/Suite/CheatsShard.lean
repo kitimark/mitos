@@ -101,6 +101,34 @@ def run (ctx : Context) : CheckM Unit := do
   expect "the real corpus is one stable partition" why.isEmpty why
 
   IO.FS.withTempDir fun work => do
+    let dir := work / "cases"
+    let heavy := "model_include_str_src"
+    let slow := "missing_obligation"
+    let other := "corpus_slow"
+    let listing (s : String) := gate #["cheats", "--list", "--shard", s, "--cases", dir.toString]
+    for name in [other, slow, heavy] do IO.FS.createDirAll (dir / name)
+    let agg := aggregate root work dir "success" "success" ""
+    for (k, name) in [(0, other), (1, slow), (2, heavy)] do fillShard work k name
+    let w := aggregateWrong "stale order" (some "case list is not the partition") (← agg)
+    expect "the old alphabetic partition fails even with complete evidence" w.isNone (w.getD "")
+    removeAll (work / "shards")
+    for (k, name) in [(0, heavy), (1, slow), (2, other)] do
+      fillShard work k name
+      let out ← listing s!"{k}/3"
+      expectEq s!"planned shard {k}" (out.exitCode, lines out.stdout) (0, [name])
+    let w := aggregateWrong "planned order" none (← agg)
+    expect "aggregate independently derives the three-way order" w.isNone (w.getD "")
+    let out ← listing "0/2"
+    expectEq "other shard counts retain alphabetical order" (out.exitCode, lines out.stdout)
+      (0, [other, heavy])
+    IO.FS.createDirAll (dir / "z-new")
+    IO.FS.createDirAll (dir / "a-new")
+    IO.FS.createDirAll (dir / "corpus_lean_file")
+    for (k, want) in [(0, [heavy, "corpus_lean_file"]), (1, [slow, "a-new"]), (2, [other, "z-new"])] do
+      let out ← listing s!"{k}/3"
+      expectEq s!"missing hints and new cases on shard {k}" (out.exitCode, lines out.stdout) (0, want)
+
+  IO.FS.withTempDir fun work => do
     let tiny := work / "tiny"
     IO.FS.createDirAll (tiny / "one")
     IO.FS.createDirAll (tiny / "two")
