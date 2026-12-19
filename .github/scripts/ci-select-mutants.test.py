@@ -112,6 +112,7 @@ class SelectionMutations(unittest.TestCase):
             "a push is selected": ('[ "${GITHUB_EVENT_NAME:-}" = pull_request ] &&\n    git diff-tree', 'true &&\n    git diff-tree'),
             "a lane of no known name": (". as $l | $all | index($l) != null", "true"),
             "repeated lane": ("length == ([.[]] | unique | length)", "true"),
+            "incomplete eval family": ('^eval(-|$)', '^eval-other$'),
             "unpaired test lane": ('^(lean|run)-tests(-|$)', '^(lean|run)-tests-0$'),
             "more than one list": ("if length == 1 and (.[0]", "if (.[0]"),
             "an object": ('(.[0] | type == "array" and all(.[]; type == "string"', '(.[0] | all(.[]; type == "string"'),

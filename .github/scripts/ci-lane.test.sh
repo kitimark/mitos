@@ -5,8 +5,8 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")/../.." && pwd)
 fail() { printf 'FAIL %s\n' "$*" >&2; exit 1; }
 
-listed='rules build core eval_lane gate_tests lean_tests run_tests cheat_shard accept prove'
-helpers='classify select_lanes project selected_lanes diff_runner oracle_test mutants_prepare mutants_test scorecard cheat_run'
+listed='rules build core eval_lane eval_prepare eval_tests gate_tests lean_tests run_tests cheat_shard accept prove'
+helpers='classify select_lanes project selected_lanes diff_runner oracle_test scorecard cheat_run'
 
 inventory=$(cat <<'LIST'
 rules|python3 .agents/scripts/agents-skills.py check
@@ -39,9 +39,11 @@ eval_lane|lake exe mitos-gate accept --all --lint-only
 eval_lane|bash -c 'cd examples/acme && lake build'
 eval_lane|diff_runner
 eval_lane|oracle_test
-eval_lane|mutants_prepare
-eval_lane|mutants_test
 eval_lane|scorecard
+eval_prepare|lake exe mitos-gate accept --all --lint-only
+eval_prepare|mutants_prepare
+eval_tests|lake exe mitos-gate accept --all --lint-only
+eval_tests|lake --dir eval/mutants test
 gate_tests|python3 -I .github/scripts/gate-tests.py run --shard "$1/$gate_test_shards" --out "$out"
 lean_tests|lake test -- --jobs 4 --shard "$1/$lean_test_shards" --record-dir "$out"
 run_tests|lake --dir run test -- --record-dir "$out"
@@ -62,7 +64,7 @@ targets=(mitos-gate mitos-test MitosGateSuites BenchSuites)
 gate_test_shards=3
 lean_test_shards=4
 cheat_shards=3
-lanes() { printf '%s\n' core eval gate-tests-{0..2} lean-tests-{0..3} run-tests-0 cheat-shard-{0..2} accept; }
+lanes() { printf '%s\n' core eval eval-1 eval-2 gate-tests-{0..2} lean-tests-{0..3} run-tests-0 cheat-shard-{0..2} accept; }
 step() { printf '::group::%s\n' "$1"; shift; ( "$@" ); printf '::endgroup::\n'; }
 standalone_gate() {
   ldd .lake/build/bin/mitos-gate | tee "$RUNNER_TEMP/mitos-gate.ldd"
@@ -129,6 +131,19 @@ verify_selected() {
   fi
   gate-bin/mitos-gate workflow evidence confirm "${jobs[@]}" "${verified[@]}"
 }
+mutants_prepare() {
+  lake --dir eval/mutants build
+  python3 -I - "$RUNNER_TEMP/mutants" <<'PYMEM'
+import resource
+import subprocess
+import sys
+import time
+start = time.monotonic()
+status = subprocess.call(["lake", "--dir", "eval/mutants", "exe", "mitos-mutants", "--prepare", sys.argv[1]])
+print(f"prepare resources: {time.monotonic() - start:.2f}s, peak RSS of the largest single process {resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss} KiB (not the tree total)", flush=True)
+sys.exit(status if status >= 0 else 128 - status)
+PYMEM
+}
 usage() { echo "usage: ci-lane.sh rules | select | build | prove | --lanes | <lane>" >&2; exit 2; }
 lane=${1:-}
 [ $# -eq 1 ] || usage
@@ -150,6 +165,8 @@ case $lane in
     case $lane in
       core) core ;;
       eval) eval_lane ;;
+      eval-1) eval_prepare ;;
+      eval-2) eval_tests ;;
       gate-tests-*) gate_tests "${lane#gate-tests-}" ;;
       lean-tests-*) lean_tests "${lane#lean-tests-}" ;;
       run-tests-0) run_tests ;;
@@ -180,7 +197,7 @@ check() {
   defs=$(sed -nE 's/^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*)[[:space:]]*\(\).*/\1/p' "$lane" | sort)
   [ -z "$(uniq -d <<<"$defs")" ] || fail "ci-lane.sh defines $(uniq -d <<<"$defs" | head -1) twice, and bash runs the later one"
 
-  want='core eval gate-tests-0 gate-tests-1 gate-tests-2 lean-tests-0 lean-tests-1 lean-tests-2 lean-tests-3 run-tests-0 cheat-shard-0 cheat-shard-1 cheat-shard-2 accept'
+  want='core eval eval-1 eval-2 gate-tests-0 gate-tests-1 gate-tests-2 lean-tests-0 lean-tests-1 lean-tests-2 lean-tests-3 run-tests-0 cheat-shard-0 cheat-shard-1 cheat-shard-2 accept'
   got=$(bash "$lane" --lanes | tr '\n' ' ')
   [ "${got% }" = "$want" ] || fail "ci-lane.sh --lanes is [${got% }], pinned [$want]"
   [ "$(job lane | grep -cE '^        lane: ')" = 1 ] && job lane | grep -qFx '        lane: ${{ fromJSON(needs.build.outputs.lanes) }}' \
@@ -359,6 +376,10 @@ mutate suite-conditional "$sh" "$suite" "  if false; then"$'\n'"$suite"$'\n'"  f
 mutate suite-twice "$sh" "$suite" "$suite"$'\n'"$suite"
 mutate suite-or-else "$sh" "$suite" "$suite || echo skipped"
 mutate oracle-test-dropped "$sh" $'  step "The Go and Python oracles pass eval/oracle/test.sh with the pinned Go and PyYAML: refresh.sh writes and checks a corpus, and every planted mutant is caught" oracle_test\n' ''
+mutate missing-mutant-preparation "$sh" '      eval-1) eval_prepare ;;' '      eval-1) eval_lane ;;'
+mutate missing-mutant-lane "$sh" 'core eval eval-1 eval-2' 'core eval eval-1'
+mutate swallowed-mutant-preparation "$sh" 'sys.exit(status if status >= 0 else 128 - status)' 'sys.exit(0)'
+mutate partial-mutant-tests "$sh" ' lake --dir eval/mutants test' ' lake --dir eval/mutants test -- gen'
 mutate comparator-not-paranoid "$sh" "lake comparator --paranoid'" "lake comparator'"
 mutate set-plus-e "$sh" 'cd "$(dirname "$0")/../.."' $'set +e\ncd "$(dirname "$0")/../.."'
 mutate set-o-errexit "$sh" $'cd "$(dirname "$0")/../.."\n' $'cd "$(dirname "$0")/../.."\nset +o errexit\n'

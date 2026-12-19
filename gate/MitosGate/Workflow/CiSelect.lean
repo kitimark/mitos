@@ -28,7 +28,7 @@ namespace MitosGate.Workflow.CiSelect
 inductive Area where
   /-- Read by no lane. The rules, prove and gate jobs, which run on every pull request, read some. -/
   | noLane
-  /-- `eval/{diff,mutants,score,fixtures,oracle}/`: read by the eval lane only. -/
+  /-- `eval/{diff,mutants,score,fixtures,oracle}/`: read by the eval family only. -/
   | evalWork
   /-- The non-Lean files of `gate/`: the helper scripts directly below it and the two fixture
   folders. Read by `core`, `gate-tests`, `lean-tests` and `run-tests` only. -/
@@ -204,7 +204,7 @@ theorem select_nil : select lanes [] = lanes := by simp [select, needed]
 
 theorem reads_shared : reads f .shared = true := by unfold reads; split <;> simp_all
 
-/-- Which areas a job reads, on every input: the shared area always, the eval lane's own area, the
+/-- Which areas a job reads, on every input: the shared area always, the eval family's own area, the
 `gate/` scripts for the four families that read them, and everything for a family the table does
 not name. -/
 theorem reads_iff : reads f a = true ↔ a = .shared ∨ (f = "eval" ∧ a = .evalWork) ∨
@@ -401,8 +401,8 @@ theorem gateScript_selects_only_readers (hk : ∀ l ∈ lanes, family l ∈ know
 /-! ## Fixtures, from real pull requests -/
 
 def ciLanes : List String :=
-  ["core", "eval", "gate-tests-0", "gate-tests-1", "gate-tests-2", "lean-tests-0", "lean-tests-1",
-   "lean-tests-2", "lean-tests-3", "run-tests-0", "cheat-shard-0", "cheat-shard-1", "cheat-shard-2",
+  ["core", "eval", "eval-1", "eval-2", "gate-tests-0", "gate-tests-1", "gate-tests-2",
+   "lean-tests-0", "lean-tests-1", "lean-tests-2", "lean-tests-3", "run-tests-0", "cheat-shard-0", "cheat-shard-1", "cheat-shard-2",
    "accept"]
 
 /-- Every lane of `ci-lane.sh --lanes` is in a family that the table names, so the three
@@ -427,10 +427,20 @@ from the working tree. Projection is what keeps such a reader honest: the gate-t
 
 #guard drop "gate-tests-0" [".claude/hooks/pr-state.sh", ".claude/hooks/pr-state.test.sh",
   "gate/land_capture.py", ".claude/scripts/land.sh"] == [".claude/hooks/pr-state.sh", ".claude/hooks/pr-state.test.sh"]
-/- #311 and #547: mutants and scorecard work runs the eval lane only. -/
+/-- Whatever the diff and checkout, both mutant jobs run exactly with the scorecard
+and keep the same inputs. Each still has its own checkout and writable build tree. -/
+theorem evalTogether (paths files : List String) (job : String)
+    (h : job ∈ ["eval-1", "eval-2"]) :
+    (job ∈ select ciLanes paths ↔ "eval" ∈ select ciLanes paths) ∧
+    drop job files = drop "eval" files := by
+  have inventory : ∀ j ∈ ["eval-1", "eval-2"], j ∈ ciLanes ∧ family j = family "eval" := by decide
+  obtain ⟨mem, hf⟩ := inventory job h
+  exact ⟨select_family mem (by decide) hf, by simp only [drop, hf]⟩
+
+/- #311 and #547: mutants and scorecard work runs the eval family only. -/
 #guard select ciLanes ["eval/mutants/Mutants/Output.lean", "eval/score/Score/Nightly.lean",
   "eval/diff/cases/x/module.json", "eval/fixtures/a/labels.tsv", "eval/oracle/refresh.sh",
-  "docs/process.md"] == ["eval"]
+  "docs/process.md"] == ["eval", "eval-1", "eval-2"]
 /- #1000, #858, #848: gate helper scripts and fixtures: the four families that read them. -/
 #guard select ciLanes ["gate/workflow-tree-check.py", "plan/phase-3.md"] ==
   ["core", "gate-tests-0", "gate-tests-1", "gate-tests-2", "lean-tests-0", "lean-tests-1",
@@ -481,7 +491,7 @@ no row names: every lane. #988 is the PR whose Sandbox.lean an import-closure ru
   ["eval/score/S.lean", "tasks/x.md", "README.md", "gate/land_capture.py"]
 #guard ["gate-tests-12", "cheat-shard-0", "core", "lean-tests-"].map family ==
   ["gate-tests", "cheat-shard", "core", "lean-tests-"]
-#guard ciLanes.map family == ["core", "eval", "gate-tests", "gate-tests", "gate-tests", "lean-tests",
+#guard ciLanes.map family == ["core", "eval", "eval", "eval", "gate-tests", "gate-tests", "gate-tests", "lean-tests",
   "lean-tests", "lean-tests", "lean-tests", "run-tests", "cheat-shard", "cheat-shard", "cheat-shard", "accept"]
 
 /-! ## The command line that ci-lane.sh calls -/
