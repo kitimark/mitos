@@ -2,6 +2,7 @@ module
 
 public import MitosRun.Pipeline
 public import MitosRun.Queries
+public import MitosRun.Verify
 
 @[expose] public section
 
@@ -111,10 +112,65 @@ def graphMain (args : List String) : IO UInt32 := do
     | .finished rep => IO.println (printable s!"mitos-run: {rep.graph.facts.length} facts, {rep.graph.evidence.length} edges, exit {o.exitCode}")
     return o.exitCode
 
+def verifyUsage : String :=
+  "mitos verify <graph.json> --repos <tsv> [--rescan] [--clones <dir>] [--worker-cache <dir>] " ++
+  "[--workspace <dir>] [--mitos-root <dir>] [--pinned <corpus> [--expect <tsv>]] [--jobs <1..4>]"
+
+/-- Reuse scan's flag checks. Only the fresh temporary directory is an output.
+No user-supplied result cache or alternate gate may enter verification. -/
+def verifyArgs (out : System.FilePath) (args : List String) : Except String (Args × Bool) := do
+  let a ← parseArgs (["graph", "--out", out.toString] ++ args.erase "--rescan")
+  if a.gate.isSome || a.resultCache.isSome then
+    throw "verify does not accept --gate or --result-cache"
+  return (a, args.contains "--rescan")
+
+theorem verifyArgs_safe {out : System.FilePath} {args : List String} {a : Args} {mode : Bool}
+    (h : verifyArgs out args = .ok (a, mode)) :
+    a.gate = none ∧ a.resultCache = none ∧ mode = args.contains "--rescan" := by
+  simp only [verifyArgs, bind, Except.bind, pure, Except.pure] at h
+  split at h
+  · cases h
+  · split at h
+    · cases h
+    · cases h
+      simp_all
+
+/-- IO glue. Read the report once and put temporary scan output in a fresh directory. -/
+def verifyMain (file : String) (args : List String) : IO UInt32 := do
+  if file.isEmpty || file.startsWith "--" then
+    IO.eprintln verifyUsage
+    return 2
+  try
+    IO.FS.withTempDir fun tmp => do
+      let input : RunM (Bool × GraphJson × Report) := do
+        let (a, replay) ← orAbort "arguments" (verifyArgs (tmp / "scan") args)
+        let some text := String.fromUTF8? (← IO.FS.readBinFile file)
+          | throw "graph.json is not UTF-8"
+        let g ← orAbort "graph.json" ((Lean.Json.parse text).bind Verify.decode)
+        let checked ← Verify.expected a replay g
+        return (replay, g, checked)
+      match ← input.run with
+      | .error msg => IO.eprintln s!"mitos verify: {printable msg}"; return 2
+      | .ok (replay, g, checked) =>
+        unless Verify.accepts g checked do
+          IO.eprintln s!"mitos verify: {if replay then "rescan" else "supplied facts"}: {Verify.diagnosis g checked}"
+          return 1
+        if replay then
+          IO.println "Full rescan matched all selected inputs with the result cache disabled."
+        else
+          IO.println "Verified supplied facts only. Completeness requires --rescan."
+        IO.println s!"{g.facts.length} facts, {g.edges.length} edges, {g.unresolved.length} unresolved"
+        if !g.skipped.isEmpty || g.notUtf8Paths != 0 then
+          IO.println s!"Incomplete coverage: {g.skipped.length} skipped, {g.notUtf8Paths} non-UTF8 paths."
+        return 0
+  catch e =>
+    IO.eprintln s!"mitos verify: {printable e.toString}"
+    return 2
+
 def productUsage : IO UInt32 := do
   IO.eprintln (usageFor "mitos" "scan" ++
     " | mitos consumers <key> --report <graph.json>" ++
-    " | mitos explain <consumer> <provider> --report <graph.json>")
+    " | mitos explain <consumer> <provider> --report <graph.json> | " ++ verifyUsage)
   return 2
 
 /-- File and terminal glue. No repository or worker is needed for a query. -/
@@ -129,9 +185,10 @@ def queryMain (q : Query.Request) (file : String) : IO UInt32 := do
       for line in Query.lines q g do IO.println (printable line)
       return 0
 
-/-- One parser owns all scan options, including cache restrictions. Report
-commands read just the named file. -/
+/-- One parser owns all scan options, including cache restrictions. Offline
+queries read just the named file. Verification requires trusted inputs. -/
 def productMain : List String → IO UInt32
+  | "verify" :: file :: args => verifyMain file args
   | "scan" :: args => graphMain ("graph" :: args)
   | ["providers", file] => graphMain ["providers", file]
   | ["consumers", key, "--report", file] =>
@@ -139,6 +196,9 @@ def productMain : List String → IO UInt32
   | ["explain", c, p, "--report", file] =>
     if validName c && validName p then queryMain (.explain c p) file else productUsage
   | _ => productUsage
+
+theorem productMain_verify (file : String) (args : List String) :
+    productMain ("verify" :: file :: args) = verifyMain file args := rfl
 
 /-- All flag lists, including invalid ones, select exactly the existing IO action. -/
 theorem productMain_scan (args : List String) :
