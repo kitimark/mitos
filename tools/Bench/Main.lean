@@ -23,9 +23,13 @@ public def main (args : List String) : IO UInt32 := do
   let some (p, dest) := parse args
     | IO.eprintln "usage: mitos-bench compare --base SHA --head SHA --profile sample|full --out NEW_DIR"
       return 2
+  let observer := include_str "observe.py"
+  unless (← IO.FS.readFile "tools/Bench/observe.py") == observer &&
+      (← IO.FS.readFile "tools/Bench/Compare.lean") == (include_str "Compare.lean") do
+    throw <| IO.userError "rebuild mitos-bench from the trusted checkout"
   let compiler ← IO.Process.run { cmd := "lean", args := #["--print-prefix"] }
   let command ← IO.Process.output { cmd := "/usr/bin/python3", args := #["-I", "-c",
-    include_str "observe.py", (manifest p).compress, compiler.trimAscii.toString, dest] }
+    observer, (manifest p).compress, compiler.trimAscii.toString, dest] }
   if command.exitCode != 0 then
     IO.eprintln command.stderr
     IO.eprintln "Benchmark interrupted or failed. No verdict."

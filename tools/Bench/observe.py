@@ -240,9 +240,9 @@ def report(out):
         os.close(directory)
     graph = json.loads(data)
     return {row["plugin"] for row in graph["files"]}, dict(
-                jsonSha256=sha(data), markdownSha256=sha(markdown),
-                failed=len(graph["refused"]) + sum("read" not in row["ends"] for row in graph["files"]),
-                **{k: len(graph[k]) for k in ["files", "facts", "edges", "unresolved", "skipped"]})
+        jsonSha256=sha(data), markdownSha256=sha(markdown),
+        failed=len(graph["refused"]) + sum("read" not in row["ends"] for row in graph["files"]),
+        **{k: len(graph[k]) for k in ["files", "facts", "edges", "unresolved", "skipped"]})
 
 
 def scan(toolchain, mounts, folder, job, full, plugins, record):
@@ -281,6 +281,7 @@ def scan(toolchain, mounts, folder, job, full, plugins, record):
     hits = sum(int(h) for _, h, _ in cache)
     shared = sum(map(int, re.findall(r"^mitos-run: \w+: (\d+) duplicate inputs shared$", text, re.M)))
     return dict(**metrics, job=job, evidence=evidence, phasesMs=phases, cacheHits=hits,
+                cacheByPlugin={k: dict(reused=int(h), fresh=int(m)) for k, h, m in cache},
                 duplicateInputs=shared, launches=evidence["files"] - hits - shared)
 
 
@@ -323,17 +324,22 @@ def run(plan, toolchain, dest):
                 raise ValueError("unexpected benchmark inputs")
         request = plan["request"]
         full = request["full"]
+        arms = {side: sources(folder / side, request[side], harness) for side in ["base", "head"]}
         start = time.monotonic_ns()
         data["inputs"] = prepare(folder, harness, full, os.getenv("MITOS_BENCH_MIRROR"), record)
         data["prepareMs"] = (time.monotonic_ns() - start) // 10**6
         if data["inputs"]["workload"] != plan["workload"]:
             raise ValueError("unexpected constructed workload")
-        arms = {}
-        for side in ["base", "head"]:
-            mounts = sources(folder / side, request[side], harness)
+        for side, mounts in arms.items():
             build(toolchain, mounts, plan["plugins"],
                   lambda name, *args: record(side + "-" + name, *args))
-            arms[side] = mounts
+            # A cache publication failure is normally non-fatal to extraction.
+            # Do not silently charge a worker build to the first scan.
+            entries = sorted(item.name for item in (folder / side / "workers").iterdir()
+                             if re.fullmatch("[0-9a-f]{64}", item.name))
+            if len(entries) != len(plan["plugins"]):
+                raise ValueError("missing compiled worker cache entries")
+            data.setdefault("workerInputs", {})[side] = entries
         for job in plan["schedule"]:
             row = scan(toolchain, arms[job["side"]], folder, job, full, plan["plugins"], record)
             data["rows"].append(row)

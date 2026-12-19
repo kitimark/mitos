@@ -34,7 +34,8 @@ def cases : CheckM Unit := do
   expect "explicit profiles and complete commit IDs"
     ((parse (argv "sample")).isSome && (parse (argv "full")).any (·.1.full) &&
      (parse (argv "other")).isNone && (parse (argv "sample" ++ ["--post"])).isNone &&
-     !revision "HEAD" && !revision (sample.base ++ "^")) ""
+     !revision "HEAD" && !revision (String.ofList (List.replicate 40 '0')) &&
+     (parse ((argv "sample").dropLast ++ ["--skip-lint"])).isNone && !revision (sample.base ++ "^")) ""
   let orders := fun p => ((schedule p).take 10).map (·.side)
   let first := ["base", "head", "head", "base", "base", "head", "head", "base", "base", "head"]
   let swapped := {sample with headFirst := true}
@@ -76,6 +77,11 @@ def run (ctx : Context) : CheckM Unit := do
   TestSupport.tracked ctx.root #["tools/Bench/Compare.lean", "tools/Bench/Main.lean",
     "tools/Bench/observe.py", "tools/Bench/sample.tsv", "run/repos.tsv", "run/pinned-pairs.tsv",
     "tools/BenchTest/observer.py"]
+  let lean := (← Lean.findSysroot) / "bin" / "lean"
+  let invalid ← TestSupport.offline ctx.root lean.toString
+    #["-DwarningAsError=true", "--run", "tools/Bench/Main.lean", "compare", "--skip-lint"]
+  expect "the real CLI refuses an unrecognized argument before touching any revision"
+    (invalid.exitCode == 2 && invalid.stderr.startsWith "usage: mitos-bench compare") invalid.stderr
   let result ← TestSupport.offline ctx.root "/usr/bin/python3" #["-IB", "tools/BenchTest/observer.py"]
     #["OUTSIDE=test"]
   let observed := (Json.parse result.stdout >>= Lean.fromJson? (α := Row)).toOption

@@ -18,11 +18,11 @@ structure Plan where
   deriving ToJson
 
 def revision (s : String) : Bool :=
-  s.length == 40 && s.toList.all fun c => c.isDigit || ('a' ≤ c && c ≤ 'f')
+  s.length == 40 && s.toList.any (· != '0') && s.toList.all fun c => c.isDigit || ('a' ≤ c && c ≤ 'f')
 
 def parse : List String → Option (Plan × String)
   | ["compare", "--base", b, "--head", h, "--profile", p, "--out", dest] =>
-    if revision b && revision h && (p == "sample" || p == "full") && !dest.isEmpty then
+    if revision b && revision h && (p == "sample" || p == "full") && !dest.isEmpty && !dest.startsWith "--" then
       some (⟨b, h, p == "full", false⟩, dest)
     else none
   | _ => none
@@ -146,6 +146,7 @@ def summary (p : Plan) (rows : List Row) : Json :=
   else
     let ts := pairs rows
     Json.mkObj [("outcome", toJson "equivalent"), ("firstScans", toJson (trend ts)),
+      ("matchingEvidence", toJson (reference p.full)),
       ("speedup", toJson (if gain p rows then "repeatable" else "inconclusive")),
       ("pairs", toJson ts), ("base", stats (ts.map (·.baseMs))), ("head", stats (ts.map (·.headMs)))]
 
