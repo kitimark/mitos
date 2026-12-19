@@ -24,6 +24,8 @@ open System (FilePath)
 
 def suiteDir : String := "gate-test/MitosGateTest/Suite"
 
+def bench := "tools/BenchTest/Suite/A.lean"
+
 def runSuiteDir : String := "run/RunTest/Suite"
 
 def runId : String := "4242"
@@ -34,6 +36,7 @@ def makeRepo (repo : FilePath) : IO Unit := do
   discard <| Workspace.git repo #["init", "-q"]
   Workspace.writeFile repo s!"{suiteDir}/A.lean" "-- suite A\n"
   Workspace.writeFile repo s!"{suiteDir}/B.lean" "-- suite B\n"
+  Workspace.writeFile repo bench "-- benchmark suite A\n"
   Workspace.writeFile repo s!"{runSuiteDir}/R.lean" "-- run suite R\n"
   Workspace.writeFile repo "gate/x-test.sh" "#!/bin/sh\n"
   discard <| Workspace.runProc "chmod" #["755", (repo / "gate" / "x-test.sh").toString]
@@ -78,13 +81,13 @@ def good : List Row := [{ path := s!"{suiteDir}/A.lean" }, { path := s!"{suiteDi
 /-- One case: a fresh checkout and record, an `edit` to either, and the expected exit code and
 message. -/
 def case (ctx : Context) (name : String) (rows : List Row) (code : UInt32) (part : String)
-    (edit : FilePath → IO Unit := fun _ => pure ()) (dirPrefix := "lean-tests") (lane := "success") :
+    (edit : FilePath → IO Unit := fun _ => pure ()) (dirPrefix := "lean-tests") (lane := "success") (addBench := true) :
     CheckM Unit := do
   let out ← IO.FS.withTempDir fun tmp => do
     let repo := tmp / "repo"
     makeRepo repo
     let shard := tmp / "logs" / s!"{dirPrefix}-0"
-    writeRecord repo shard rows
+    writeRecord repo shard (if dirPrefix == "lean-tests" && addBench then rows ++ [{ path := bench }] else rows)
     edit repo
     verify ctx repo shard dirPrefix lane
   let text := out.stdout ++ out.stderr
@@ -95,9 +98,27 @@ def run (ctx : Context) : CheckM Unit := do
   expect "the gate binary that lake test builds first is there"
     (← (Workspace.gateBin ctx.root).pathExists) (Workspace.gateBin ctx.root).toString
   case ctx "a complete lean-tests record of the Lean suites in HEAD is accepted" good 0
-    "lean-tests: verified 2 suites across 1 shards"
+    "lean-tests: verified 3 suites across 1 shards"
   case ctx "a record that omits a suite is refused" [{ path := s!"{suiteDir}/A.lean" }] 1
-    "expected 2 suite rows, got 1"
+    "expected 3 suite rows, got 2"
+  case ctx "passing gate suites cannot hide an omitted tool" good 1
+    "expected 3 suite rows, got 2" (addBench := false)
+  case ctx "a failed tool still fails a successful lane" (good ++ [{ path := bench, exit := 1 }]) 1
+    s!"suite {bench} exited 1" (addBench := false)
+  case ctx "a repeated tool is rejected" (good ++ [{ path := bench }]) 1
+    "expected 3 suite rows, got 4"
+  case ctx "a stale tool source is rejected" good 1 s!"suite differs from the checkout: {bench}"
+    (edit := fun repo => Workspace.writeFile repo bench "-- mutation\n")
+  case ctx "a missing benchmark log cannot pass" good 1 "extra or incomplete shard evidence files"
+    (edit := fun repo => IO.FS.removeFile (repo / ".." / "logs" / "lean-tests-0" / "002.log"))
+  case ctx "an unexpected benchmark row is rejected"
+    (good ++ [{ path := s!"{suiteDir}/A.lean" }]) 1 "suite row 2 does not match" (addBench := false)
+  case ctx "a missing tool directory cannot pass" good 1
+    "tools/BenchTest/Suite directory is not a regular directory"
+    (edit := fun repo => IO.FS.removeDirAll (repo / "tools/BenchTest/Suite"))
+  case ctx "a forged tool row is rejected"
+    (good ++ [{ path := bench, digestOf := some (String.ofList (List.replicate 64 '0')) }]) 1
+    "suite row 2 does not match" (addBench := false)
   case ctx "a suite that failed is refused"
     [{ path := s!"{suiteDir}/A.lean" }, { path := s!"{suiteDir}/B.lean", exit := 1 }] 1
     s!"suite {suiteDir}/B.lean exited 1"

@@ -1,6 +1,7 @@
 module
 
 public import MitosGate.CheatsFixture
+public import MitosGateTest.TrialFixture
 
 /-!
 The fixture modules of `gate/`, imported so that `lake test` compiles them and so checks their

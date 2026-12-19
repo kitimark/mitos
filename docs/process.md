@@ -135,10 +135,10 @@ cache is never merge evidence. Confirm cache-sensitive results (trust, cheats, s
 | Command | Checks | Run it on |
 |---|---|---|
 | `lake build` | the gate and the core spec compile | any Lean change |
-| `lake exe mitos-gate imports` | each Lean file under `core/`, `gate/` and `gate-test/` imports only its layer's roots; `--policy` prints the table | any import change |
+| `lake exe mitos-gate imports` | checks import roots under `core/`, `gate/`, `gate-test/` and `tools/`. See `--policy` for the table | any import change |
 | `lake exe mitos-gate lock --check` | `statements.lock` matches the compiled spec, and the root and core `lake-manifest.json` list the same git packages | any change under `core/` or to a pin |
 | `lake exe mitos-gate lock-models --workspace examples/acme --check` | `examples/acme/models.lock` pins every file under `Models/` | any change under `examples/acme/Models/` |
-| `lake test`, or one suite with `lake test -- --suite <Name>` | the Lean suites, one per file in `gate-test/MitosGateTest/Suite/`, each with one `@[mitos_suite]` declaration (`gate-test/MitosGateTest/Discover.lean`); a new test of Lean code is a suite there | any change under `gate/` or `gate-test/` |
+| `lake test`, or one suite with `lake test -- --suite <Name>` | the Lean suites in `gate-test/MitosGateTest/Suite/` and `tools/BenchTest/Suite/`. Each file declares one `@[mitos_suite]` and receives its own log and record row | changes under `gate/`, `gate-test/` or `tools/` |
 | `lake --dir run test` | the Lean suites that `run/RunTest.lean` lists | any change under `run/` |
 | `cd core && lake check` | the core has no `sorry` and uses only `propext`, `Quot.sound` and `Classical.choice` | any change under `core/` |
 | `cd core && lake comparator --paranoid` | the implementation proves exactly the Challenge, on every kernel | any change under `core/` |

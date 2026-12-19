@@ -27,7 +27,7 @@ class SelectionMutations(unittest.TestCase):
         base = Path(tempfile.mkdtemp(prefix="select-mutations-"))
         self.addCleanup(shutil.rmtree, base, ignore_errors=True)
         listed = subprocess.run(
-            ["git", "-C", str(ROOT), "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "gate", "gate-test", "run",
+            ["git", "-C", str(ROOT), "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "gate", "gate-test", "tools", "run",
              "examples", "eval", ".github/scripts", ".github/actions", "core", ":!eval/cheats", ":!gate/vendor"],
             capture_output=True, check=True).stdout.split(b"\0")
         for name in filter(None, (item.decode() for item in listed)):
@@ -167,6 +167,7 @@ class SelectionMutations(unittest.TestCase):
                     source += "/- git show HEAD:go.mod -/\n"
                 write(root, reader, source)
         self.good(run(comments))
+        create("a tool reading an omitted input", "tools/Bench/Reader.lean", "git show HEAD:docs/process.md\n")
         create("another runner reader", "run/new-reader.lean", "git show HEAD:docs/process.md\n")
         append("another read in the packer", ".github/scripts/runner-inputs.sh", "git show HEAD:docs/process.md\n")
         append("a reader added to the lane script", lane_rel, "reader() { git cat-file -p HEAD:docs/process.md; }\n")

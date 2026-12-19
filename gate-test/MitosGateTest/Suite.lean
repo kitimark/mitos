@@ -11,7 +11,7 @@ meta import Lean.Elab.Term
 @[expose] public section
 
 /-!
-The shape of a `lake test` suite. A suite is one module under `gate-test/MitosGateTest/Suite/`. Its
+The shape of a `lake test` suite. A suite is one module under `gate-test/MitosGateTest/Suite/` or `tools/BenchTest/Suite/`. Its
 checks record results and print nothing, so suites can run in parallel and each gets its own log.
 -/
 
@@ -27,7 +27,8 @@ abbrev SuiteId := Lean.Name
 
 /-- The suite's source file, relative to the repository root. -/
 def SuiteId.path (id : SuiteId) : String :=
-  (Lean.modToFilePath "gate-test" id "lean").toString
+  let base := if id.getRoot == `BenchTest then "tools" else "gate-test"
+  (Lean.modToFilePath base id "lean").toString
 
 /-- What the driver gives every suite. -/
 structure Context where

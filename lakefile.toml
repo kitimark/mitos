@@ -33,6 +33,12 @@ name = "MitosGateSuites"
 srcDir = "gate-test"
 globs = ["MitosGateTest.Suite.+"]
 
+# Test-only engineering suites, loaded by the same driver and recorded individually.
+[[lean_lib]]
+name = "BenchSuites"
+srcDir = "tools"
+globs = ["BenchTest.Suite.+"]
+
 [[lean_exe]]
 name = "mitos-test"
 srcDir = "gate-test"

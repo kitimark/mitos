@@ -67,8 +67,12 @@ def cli (args : List String) (usage : String) : IO UInt32 := do
     let vs := vs ++ (← checkSeam "gate")
     let vs := vs ++ (← check "gate-test")
     let vs := vs ++ (← checkTestSeam "gate-test")
+    let vs := vs ++ (← check "tools")
+    let vs ← if ← (System.FilePath.mk "tools").isDir then do
+      pure (vs ++ (← checkTestSeam "tools"))
+    else pure vs
     for v in vs do IO.println (ciLine v)
-    IO.println s!"{vs.size} import violation(s) in core/, gate/ and gate-test/"
+    IO.println s!"{vs.size} import violation(s) in core/, gate/, gate-test/ and tools/"
     return if vs.isEmpty then 0 else 1
   | ["--policy"] =>
     for line in Imports.describe do IO.println line

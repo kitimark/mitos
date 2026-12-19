@@ -26,7 +26,7 @@ def tableRoot : String := "MitosTable"
 def identifierRoot : String := "MitosProtocol.Identifier"
 def pathListRoot : String := "MitosProtocol.PathList"
 
-/-- The library of `lake test` (`gate-test/`), which `mitos-gate` never links. -/
+/-- The library of `lake test` (`gate-test/` and `tools/BenchTest/`), which `mitos-gate` never links. -/
 def testRoot : String := "MitosGateTest"
 
 inductive Layer where
@@ -79,7 +79,7 @@ component by component, so an import is allowed by a root only when their first 
 equal. -/
 def rootHead (r : String) : List Char := r.toList.takeWhile (· != '.')
 
-/-- Only `gate-test/` may import the test library: no other layer, those of `gate/` included, has a
+/-- Only the test layer may import the test library: no other layer, those of `gate/` included, has a
 root whose first component is `MitosGateTest`. So nothing `mitos-gate` links imports a test
 module. -/
 theorem gate_never_imports_test (l : Layer) (hl : l ≠ .gateTest) :
@@ -140,7 +140,9 @@ def rows : List Row := [
   ⟨"gate/vendor/l4yaml", .tree, .vendor⟩,
   ⟨seamFile, .file, .seam⟩,
   ⟨"gate", .tree, .gate⟩,
-  ⟨"gate-test", .tree, .gateTest⟩]
+  ⟨"gate-test", .tree, .gateTest⟩,
+  ⟨"tools/Bench", .tree, .gate⟩,
+  ⟨"tools/BenchTest", .tree, .gateTest⟩]
 
 def Row.matches (r : Row) (file : System.FilePath) : Bool :=
   match r.reach with
@@ -167,8 +169,8 @@ def Layer.place : Layer → String
   | .base => "gate/MitosGate/Base.lean and gate/MitosGate/Base/"
   | .seam => seamFile.toString
   | .vendor => "gate/vendor/l4yaml"
-  | .gate => "other gate/"
-  | .gateTest => "gate-test/ (lake test)"
+  | .gate => "other gate/ and tools/Bench/"
+  | .gateTest => "gate-test/ and tools/BenchTest/ (lake test)"
   | .plugin => "a judged plugin or model module"
   | .examples => "a model's examples module"
   | .outside => "any other path"
@@ -212,6 +214,12 @@ def sayRoots : List String → String
   libraryRoots ++ ["Lean", "MitosGate", "MitosGateTest"]
 #guard allowedFor "gate-tests/X.lean" == libraryRoots
 #guard allowedFor "gate/MitosGateTest/X.lean" == Layer.gate.allowed
-#guard (rows.filter (·.layer == .gateTest)).map (·.path.toString) == ["gate-test"]
+#guard (rows.filter (·.layer == .gateTest)).map (·.path.toString) == ["gate-test", "tools/BenchTest"]
+#guard allowedFor "tools/Bench/Acceptance.lean" == Layer.gate.allowed
+#guard allowedFor "tools/BenchTest/Suite/Trial.lean" == Layer.gateTest.allowed
+
+theorem no_bench_test_import (l : Layer) :
+    ∀ r ∈ l.allowed, rootHead r ≠ "BenchTest".toList := by
+  cases l <;> decide
 
 end MitosGate.Imports
