@@ -76,7 +76,7 @@ name = "mitos"
 name = "mitos-core"
 path = "core"
 EOF
-  for ws in examples/acme eval/score eval/mutants eval/diff; do
+  for ws in examples/acme eval/score eval/mutants; do
     cat >"$fx/$ws/lakefile.toml" <<'EOF'
 name = "workspace"
 
@@ -103,8 +103,9 @@ EOF
     '{"type":"path","name":"acme","dir":"../../examples/acme"}'
   write_manifest "$fx/eval/mutants/lake-manifest.json" "$rev_old" true "../../core/.lake/packages" \
     '{"type":"path","name":"mitos","dir":"../.."}'
-  write_manifest "$fx/eval/diff/lake-manifest.json" "$rev_old" true "../../core/.lake/packages" \
-    '{"type":"path","name":"acme","dir":"../../examples/acme"}'
+  printf 'name = "mitos-diff"\n' >"$fx/eval/diff/lakefile.toml"
+  printf '%s\n' '{"version":"1.3.0","packagesDir":".lake/packages","packages":[],"name":"«mitos-diff»"}' \
+    >"$fx/eval/diff/lake-manifest.json"
 }
 
 install_stubs() {
@@ -142,6 +143,7 @@ if [ "\$1" = update ] && [ "\${2:-}" = mathlib ]; then
   exit 0
 fi
 if [ "\$1" = update ] && [ "\$#" -eq 1 ]; then
+  if [ -f next-manifest ]; then cp next-manifest lake-manifest.json; fi
   exit 0
 fi
 if [ "\$1" = exe ] && [ "\$2" = mitos-gate ] && [ "\$3" = lock ] && [ "\$4" = --check ]; then
@@ -216,10 +218,15 @@ assert_update_order() {
 }
 
 case_all_workspaces() {
+  local file
   prepare yes "$rev_old" agree 1
+  # Exercise the checkout's actual dependency layout even in this build-free lane.
+  git -C "$root" ls-files '*lake-manifest.json' >"$stubs/tracked"
+  while IFS= read -r file; do
+    cp "$root/$file" "$fx/$file"
+  done <"$stubs/tracked"
   run_bump "$fx" "$stubs" "$version" >/dev/null
   run_bump "$fx" "$stubs" --lock >/dev/null
-  git -C "$root" ls-files '*lake-manifest.json' >"$stubs/tracked"
   awk -F '\t' -v root="$fx" '
     $3 ~ /^update( |$)/ {
       dir = substr($1, length(root) + 1)
@@ -306,7 +313,11 @@ case_no_mathlib() {
 case_manifest_disagrees() {
   local manifest=$1/lake-manifest.json out code
   prepare yes "$rev_old" leave 1
-  sed -i "s/$rev_old/$rev_bad/g" "$fx/$manifest"
+  if [ "${2:-}" = empty ]; then
+    cp "$fx/eval/diff/lake-manifest.json" "$fx/$1/next-manifest"
+  else
+    sed -i "s/$rev_old/$rev_bad/g" "$fx/$manifest"
+  fi
   set +e
   out=$( { run_bump "$fx" "$stubs" "$version" && run_bump "$fx" "$stubs" --lock; } 2>&1 )
   code=$?
@@ -314,6 +325,31 @@ case_manifest_disagrees() {
   [ "$code" -eq 1 ] || { printf 'exit %s\n%s\n' "$code" "$out" >&2; return 1; }
   printf '%s\n' "$out" | grep -Fxq "$manifest git entries differ from core/lake-manifest.json"
   ! grep $'\t'"exe " "$LAKE_LOG" >/dev/null
+}
+
+case_diff_manifest() {
+  local file=$1 change=$2 dir out code=0
+  prepare yes "$rev_old" agree 1
+  dir=$fx/eval/diff
+  case "$change" in
+    git) cp "$fx/core/lake-manifest.json" "$dir/$file" ;;
+    path) jq '.packages = [{"type":"path","name":"acme","dir":"../../examples/acme"}]' \
+            "$dir/lake-manifest.json" >"$dir/$file" ;;
+    shared) jq '.packagesDir = "../../core/.lake/packages"' "$dir/lake-manifest.json" >"$dir/$file" ;;
+    malformed) printf '{broken' >"$dir/$file" ;;
+    extra) cat "$dir/lake-manifest.json" "$dir/lake-manifest.json" >"$dir/$file" ;;
+    *) return 1 ;;
+  esac
+  run_bump "$fx" "$stubs" "$version" >/dev/null
+  out=$(run_bump "$fx" "$stubs" --lock 2>&1) || code=$?
+  [ "$code" -eq 1 ]
+  grep -Fxq 'eval/diff/lake-manifest.json must list no packages and use .lake/packages' <<<"$out"
+  if [ "$file" = lake-manifest.json ]; then
+    [ ! -s "$LAKE_LOG" ]
+  else
+    grep -qF "$dir"$'\t1\tupdate' "$LAKE_LOG"
+  fi
+  ! grep -q $'\t'"exe " "$LAKE_LOG"
 }
 
 case_phase1_never_calls_lake() {
@@ -531,6 +567,13 @@ run_case "tag missing" case_tag_missing
 run_case "no mathlib require" case_no_mathlib
 run_case "example manifest disagrees" case_manifest_disagrees examples/acme
 run_case "runner manifest disagrees" case_manifest_disagrees run
+run_case "a shared workspace cannot drop core packages" case_manifest_disagrees eval/score empty
+run_case "eval/diff refuses a checked-in core manifest" case_diff_manifest lake-manifest.json git
+run_case "eval/diff refuses core's exact Git pins after update" case_diff_manifest next-manifest git
+run_case "eval/diff refuses an acme path dependency" case_diff_manifest next-manifest path
+run_case "eval/diff refuses core's packages directory" case_diff_manifest next-manifest shared
+run_case "eval/diff refuses invalid JSON" case_diff_manifest next-manifest malformed
+run_case "eval/diff refuses multiple JSON documents" case_diff_manifest next-manifest extra
 run_case "phase 1 never calls lake" case_phase1_never_calls_lake
 run_case "predicate selects yaml-oracle" case_predicate_selects_yaml_oracle
 run_case "package toolchain mismatch" case_package_mismatch

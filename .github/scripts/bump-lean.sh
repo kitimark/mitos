@@ -318,11 +318,26 @@ git_entries() {
   ' "$1"
 }
 
+# Since #1200, mitos-diff depends only on Lean and has its own packages directory.
+# Check the committed manifest and Lake's output, even if a leaked pin matches core.
+check_diff_manifest() {
+  local f=eval/diff/lake-manifest.json
+  if [ -L "$f" ] || [ ! -f "$f" ]; then
+    die "$f is missing"
+  fi
+  jq -se 'length == 1 and .[0].packages == [] and .[0].packagesDir == ".lake/packages"' "$f" >/dev/null \
+    || die "$f must list no packages and use .lake/packages"
+}
+
 check_manifests() {
   local core_entries got bad=0 ws f
   core_entries=$(git_entries core/lake-manifest.json) \
     || die "core/lake-manifest.json git entries are unreadable"
   for ws in "${workspaces[@]}"; do
+    if [ "$ws" = eval/diff ]; then
+      check_diff_manifest
+      continue
+    fi
     f=$ws/lake-manifest.json
     if [ -L "$f" ] || [ ! -f "$f" ]; then
       die "$f is missing"
@@ -422,6 +437,7 @@ phase_lock() {
     *) die "core/lakefile.toml mathlib state is $state" ;;
   esac
   command -v jq >/dev/null 2>&1 || die "jq is not installed"
+  check_diff_manifest
   if [ -e core/lean-toolchain ] || [ -L core/lean-toolchain ]; then
     had=1
   fi
