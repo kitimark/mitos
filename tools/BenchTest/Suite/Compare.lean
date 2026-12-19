@@ -74,7 +74,15 @@ def cases : CheckM Unit := do
 def run (ctx : Context) : CheckM Unit := do
   cases
   TestSupport.tracked ctx.root #["tools/Bench/Compare.lean", "tools/Bench/Main.lean",
-    "tools/Bench/observe.py", "tools/Bench/sample.tsv", "run/repos.tsv", "run/pinned-pairs.tsv"]
+    "tools/Bench/observe.py", "tools/Bench/sample.tsv", "run/repos.tsv", "run/pinned-pairs.tsv",
+    "tools/BenchTest/observer.py"]
+  let result ← TestSupport.offline ctx.root "/usr/bin/python3" #["-IB", "tools/BenchTest/observer.py"]
+    #["OUTSIDE=test"]
+  let observed := (Json.parse result.stdout >>= Lean.fromJson? (α := Row)).toOption
+  expect "a sandboxed executable emits an incomplete graph, exits and links are checked"
+    (result.exitCode == 0 && observed.any fun r => r.status == 0 && r.evidence.files == 0 &&
+      !complete sample (r :: (fixture sample (List.replicate 5 ⟨900, 1⟩)).drop 1))
+    (result.stderr ++ result.stdout)
 
 @[mitos_suite] def suite : Suite := { module := this_module%, run }
 
