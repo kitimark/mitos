@@ -31,6 +31,11 @@ class Stop(RuntimeError):
         self.notice = notice
 
 
+class Retry(Stop):
+    """GitHub failed a merge request while every planned head, main and the stack read back
+    unchanged and nothing merged. Land may ask once more after the checks settle."""
+
+
 def require(ok, message):
     if not ok:
         raise Stop(message)
@@ -398,6 +403,26 @@ def pushed(number, source, head, candidate, repository):
     raise Stop(f"the branch of PR #{number} reads {now}, not Land's push {candidate}")
 
 
+CI_RUNS = "actions/workflows/ci.yml/runs?event=pull_request&head_sha={}&per_page=100"
+ACTIVE = ("queued", "in_progress", "waiting", "requested", "pending")
+
+
+def ci_settled(number):
+    """Every ci run on the PR's head has finished. A push that moves both a stacked PR and the
+    branch it targets sends the PR two synchronize events, so its head gets two ci runs. GitHub's
+    merge check reads the newer run, while the check rollup shows only the gate that exists, so a
+    newer run that has not reached its gate job is invisible there (stack 1296: "Required status
+    check gate is expected")."""
+    head = get(f"pulls/{number}")["head"]["sha"]
+    require(valid_commit_id(head), "invalid PR head")
+    runs = get(CI_RUNS.format(head))
+    rows = runs.get("workflow_runs") if isinstance(runs, dict) else None
+    require(isinstance(rows, list) and runs.get("total_count") == len(rows) <= 100
+            and all(isinstance(run, dict) and run.get("head_sha") == head
+                    and run.get("status") in ACTIVE + ("completed",) for run in rows), "unreadable ci runs")
+    return not any(run["status"] in ACTIVE for run in rows)
+
+
 def green_one(number, source):
     result = subprocess.run(["gh", "pr", "checks", str(number), "--repo", REPO, "--required", "--json", "name,bucket,state"],
                             capture_output=True, text=True, timeout=30)
@@ -411,7 +436,9 @@ def green_one(number, source):
             continue
         if check["bucket"] not in ("pending", "pass", "skipping"):
             raise Stop(f"a required check of PR #{number} did not pass", "checks")
-    return bool(checks) and all(check["state"] != "ACTION_REQUIRED" and check["bucket"] != "pending" for check in checks)
+    if not (bool(checks) and all(check["state"] != "ACTION_REQUIRED" and check["bucket"] != "pending" for check in checks)):
+        return False
+    return ci_settled(number)
 
 
 def green(req):
@@ -520,11 +547,11 @@ def confirm_merged(req, heads):
     return count > 0
 
 
-def refuse(req, heads, what):
+def refuse(req, heads, what, retry=False):
     if confirm_merged(req, heads):
         return
     current(req, heads)
-    raise Stop(f"GitHub did not merge the PR ({what})", "refused")
+    raise (Retry if retry else Stop)(f"GitHub did not merge the PR ({what})", "refused")
 
 
 def submit(req, heads):
@@ -562,17 +589,40 @@ def await_merge(req, heads, uuid):
         if status == "merged":
             return
         if status == "failed":
-            refuse(req, heads, "the merge request failed")
+            refuse(req, heads, "the merge request failed", retry=True)
             return
         require(status == "pending", "unexpected merge request result")
         require(monotonic() < deadline, "the merge request was still pending after five minutes")
         sleep(5)
 
 
+def settle(req, heads):
+    """Wait, up to ten minutes, until the commands, heads and stack are unchanged and every
+    scoped PR is green with no ci run still going, as before the first request."""
+    deadline = monotonic() + 10 * 60
+    while True:
+        command(req)
+        if current(req, heads) and green(req):
+            final_checks(req, heads)
+            return
+        if monotonic() >= deadline:
+            raise Stop("the checks did not settle within ten minutes after GitHub failed the merge request", "refused")
+        sleep(20)
+
+
 def land(req, heads):
-    uuid = submit(req, heads)
-    if uuid:
-        await_merge(req, heads, uuid)
+    for attempt in (1, 2):
+        try:
+            uuid = submit(req, heads)
+            if uuid:
+                await_merge(req, heads, uuid)
+            break
+        except Retry:
+            if attempt == 2:
+                raise
+            print("GitHub failed the merge request with every planned head unchanged. "
+                  "Land waits for the checks to settle and asks once more.", flush=True)
+            settle(req, heads)
     count = 0
     for attempt in (1, 2, 3):
         count = merged_count(req, heads)
