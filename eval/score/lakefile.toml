@@ -12,6 +12,11 @@ name = "Score"
 [[lean_lib]]
 name = "Policy"
 
+# Optional diagnostic worker. Run it through GoImportProfile.lean from the root.
+[[lean_exe]]
+name = "goimport-probe"
+root = "GoImportProbe"
+
 [[lean_exe]]
 name = "mitos-score"
 root = "Main"
