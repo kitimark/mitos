@@ -14,7 +14,10 @@ def weakMarker : Unit := ()
 def extractor : Extractor where
   run s := if s = "require zz\n" then [zz] else []
 
-theorem isWeak : weak = true := by decide +kernel
+theorem isWeak : weak = true := by
+  unfold weak judgeConfig sourcePrefixTest
+  repeat rw [String.toList_ofList]
+  decide +kernel
 
 theorem model_eq : model = weakModel := by
   unfold model
