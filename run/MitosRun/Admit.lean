@@ -21,78 +21,12 @@ open Mitos
 
 /-! ## Byte offsets of a list of characters -/
 
-theorem utf8Len_nil : utf8Len [] = 0 := rfl
-
-theorem utf8Len_cons (c : Char) (l : List Char) : utf8Len (c :: l) = c.utf8Size + utf8Len l := by
-  simp [utf8Len]
-
-theorem utf8Len_append (a b : List Char) : utf8Len (a ++ b) = utf8Len a + utf8Len b := by
-  simp [utf8Len]
-
+/-- Batteries states this as `String.utf8Len_eq_zero` for its own `utf8Len`; the core has no copy
+until #659 bridges the two counts or deletes Batteries' one. -/
 theorem utf8Len_eq_zero_iff {l : List Char} : utf8Len l = 0 ↔ l = [] := by
   cases l with
   | nil => simp [utf8Len]
   | cons c l => have := c.utf8Size_pos; simp [utf8Len]; omega
-
-theorem utf8ByteSize_ofList (l : List Char) : (String.ofList l).utf8ByteSize = utf8Len l := by
-  induction l with
-  | nil => rfl
-  | cons c l ih =>
-    rw [String.ofList_cons, String.utf8ByteSize_append, String.utf8ByteSize_singleton, ih,
-      utf8Len_cons]
-
-/-- `splitBytes n cs` cuts `cs` where its first `n` bytes end, and only there. -/
-theorem splitBytes_eq_some_iff {n : Nat} {cs pre post : List Char} :
-    splitBytes n cs = some (pre, post) ↔ cs = pre ++ post ∧ utf8Len pre = n := by
-  constructor
-  · intro h
-    induction cs generalizing n pre post with
-    | nil =>
-      cases n with
-      | zero => simp [splitBytes] at h; obtain ⟨rfl, rfl⟩ := h; simp [utf8Len]
-      | succ n => simp [splitBytes] at h
-    | cons c cs ih =>
-      cases n with
-      | zero => simp [splitBytes] at h; obtain ⟨rfl, rfl⟩ := h; simp [utf8Len]
-      | succ n =>
-        simp only [splitBytes] at h
-        split at h
-        · rename_i hc
-          obtain ⟨⟨pre', post'⟩, h', he⟩ := Option.map_eq_some_iff.1 h
-          simp only [Prod.mk.injEq] at he
-          obtain ⟨rfl, rfl⟩ := he
-          obtain ⟨rfl, hl⟩ := ih h'
-          refine ⟨rfl, ?_⟩
-          rw [utf8Len_cons, hl]; omega
-        · cases h
-  · rintro ⟨rfl, rfl⟩
-    induction pre with
-    | nil => simp [splitBytes, utf8Len]
-    | cons c pre ih =>
-      have hc := c.utf8Size_pos
-      rw [utf8Len_cons]
-      obtain ⟨m, hm⟩ : ∃ m, c.utf8Size + utf8Len pre = m + 1 := ⟨_, (Nat.succ_pred_eq_of_pos
-        (by omega)).symm⟩
-      rw [hm, List.cons_append, splitBytes, ite_eq_left (by omega)]
-      rw [show m + 1 - c.utf8Size = utf8Len pre by omega, ih]
-      rfl
-
-/-- A span reads `t` exactly when the text is some `a ++ t ++ b`, with `a` as many bytes as the
-span's start and `t` as many as its length. -/
-theorem text_eq_some_iff {sp : Span} {cs t : List Char} :
-    sp.text cs = some t ↔
-      ∃ a b, cs = a ++ t ++ b ∧ utf8Len a = sp.start ∧ utf8Len t = sp.len := by
-  simp only [Span.text, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def]
-  constructor
-  · rintro ⟨⟨a, rest⟩, h1, ⟨t', b⟩, h2, he⟩
-    simp only [Option.some.injEq] at he
-    subst he
-    obtain ⟨rfl, ha⟩ := splitBytes_eq_some_iff.1 h1
-    obtain ⟨rfl, ht⟩ := splitBytes_eq_some_iff.1 h2
-    exact ⟨a, b, by simp, ha, ht⟩
-  · rintro ⟨a, b, rfl, ha, ht⟩
-    refine ⟨(a, t ++ b), splitBytes_eq_some_iff.2 ⟨by simp, ha⟩, (t, b),
-      splitBytes_eq_some_iff.2 ⟨rfl, ht⟩, rfl⟩
 
 /-! ## Byte positions of a string -/
 
@@ -147,7 +81,7 @@ theorem spanText_eq (sp : Span) (s : String) :
     spanText sp s = (sp.text s.toList).map String.ofList := by
   cases ht : sp.text s.toList with
   | some t =>
-    obtain ⟨a, b, h, ha, hl⟩ := text_eq_some_iff.1 ht
+    obtain ⟨a, b, h, ha, hl⟩ := Span.text_eq_some.1 ht
     have h₁ : (⟨sp.start⟩ : String.Pos.Raw).IsValid s :=
       isValid_iff.2 ⟨a, t ++ b, by simp [h], ha⟩
     have h₂ : (⟨sp.start + sp.len⟩ : String.Pos.Raw).IsValid s :=
@@ -174,7 +108,7 @@ theorem spanText_eq (sp : Span) (s : String) :
             exact List.prefix_refl c
         obtain ⟨m, rfl⟩ := hpre
         have hm : utf8Len m = sp.len := by rw [utf8Len_append] at hc; omega
-        have := text_eq_some_iff.2 ⟨a, y, hy, ha, hm⟩
+        have := Span.text_eq_some.2 ⟨a, y, hy, ha, hm⟩
         rw [ht] at this; cases this
       · rfl
     · rfl
