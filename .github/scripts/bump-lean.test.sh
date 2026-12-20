@@ -353,7 +353,7 @@ case_manifest_disagrees() {
   code=$?
   set -e
   [ "$code" -eq 1 ] || { printf 'exit %s\n%s\n' "$code" "$out" >&2; return 1; }
-  printf '%s\n' "$out" | grep -Fxq "$manifest git entries differ from core/lake-manifest.json"
+  grep -Fxq "$manifest git entries differ from core/lake-manifest.json" <<<"$out"
   ! grep $'\t'"exe " "$LAKE_LOG" >/dev/null
 }
 

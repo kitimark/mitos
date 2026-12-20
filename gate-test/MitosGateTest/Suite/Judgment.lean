@@ -155,6 +155,32 @@ def main : IO Unit := do
   if result.isSome && before == \"original\" && (← IO.FS.readFile (seed / file)) == \"original\" then
     IO.println \"PASS seeded\"
   else IO.println \"FAIL seeded: resolved without a lakefile or shared writable state\"
+  let core := dir / \"core\"
+  let ex := core / \".lake\" / \"examples.json.export\"
+  let ad := core / \".lake\" / \"adequacy.json.export\"
+  let stamp := core / \".lake\" / \"challenge.sha256\"
+  IO.FS.writeFile ex \"examples\"
+  IO.FS.writeFile ad \"adequacy\"
+  let missing ← exportsReady core
+  IO.FS.writeFile stamp (← exportStamp core)
+  let intact ← exportsReady core
+  let args (cfg : String) :=
+    comparatorArgv c dir ⟨dir / \"packages\", core⟩ cfg intact
+  let fresh := comparatorArgv c dir ⟨dir / \"packages\", core⟩ \"comparator.json\"
+  let routed := (args \"examples.json\").back? == some s!\"--challenge-from-export={ex}\" &&
+    (args \"adequacy.json\").back? == some s!\"--challenge-from-export={ad}\" &&
+    args \"comparator.json\" == fresh
+  IO.FS.writeFile ex \"adequacy\"
+  IO.FS.writeFile ad \"examples\"
+  let swapped ← exportsReady core
+  IO.FS.writeFile ex \"examples\"
+  IO.FS.writeFile ad \"\"
+  let truncated ← exportsReady core
+  IO.FS.removeFile ad
+  let incomplete ← exportsReady core
+  if !missing && intact && routed && !swapped && !truncated && !incomplete then
+    IO.println \"PASS exports\"
+  else IO.println \"FAIL exports: invalid pair reused or wrong comparator arguments\"
 "
 
 /-- The probe's result line for `name`: `PASS <name>` or `FAIL <name>: <why>`. -/
@@ -201,6 +227,9 @@ def run (_ : Context) : CheckM Unit := do
   let seeded := resultLine lines "seeded"
   expect "judgment: a private copy of the compiled configs still requires Lake resolution"
     (seeded == some "PASS seeded") (seeded.getD noResult)
+  let exports := resultLine lines "exports"
+  expect "judgment: only a complete, intact challenge pair is routed to the two gate 6 checks"
+    (exports == some "PASS exports") (exports.getD noResult)
   expectEq "judgment far-error: the excerpt keeps the first error and the tail"
     (printed lines "far-error") farError
   expectEq "judgment real-build: the excerpt is the whole short log"
