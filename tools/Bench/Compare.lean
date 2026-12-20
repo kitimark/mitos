@@ -37,7 +37,19 @@ theorem parsed_revisions {args : List String} {p : Plan} {dest : String}
     · contradiction
   · contradiction
 
-def plugins := ["GhaUses", "GoEnv", "GoImport", "GoMod", "ToyRequire"]
+/-- Both reports contain these accepted-record digests. Refresh them together
+with both profiles' whole-file hashes after independently checking the reports. -/
+def accepted : List (String × String) := [
+  ("GhaUses", "2bd6195b4d59e08c6a15c66131d2bcfd636eda5f80b782f9929344cdf398641e"),
+  ("GoEnv", "427e6ec1de02ebca9b5b27f859e99a6172509162a6ab532d20b1fe0ad0b015f6"),
+  ("GoImport", "f5d1211e51747e31350c4001b0918a0d0b9ad386aa53b261ad2f7ac086834e03"),
+  ("GoMod", "ef81bc23371ab3c1377eda260824e9362e78d45f945f1f7fceac80a6ee4c6254"),
+  ("ToyRequire", "42a15acefea49d4b0c3b58b68a33c3a824ff36b8dd76eda8717db3f31001ea92")]
+
+def plugins := accepted.map Prod.fst
+
+theorem mem_plugins {p : String} : p ∈ plugins ↔ ∃ digest, (p, digest) ∈ accepted := by
+  simp [plugins]
 
 structure Job where
   pair : Nat
@@ -74,12 +86,12 @@ structure Evidence where
 
 def reference (full : Bool) : Evidence :=
   if full then
-    ⟨"827354ed89e7b4ae48949882ca54e6eb49aab4577166cd105805f0c4772c37f2",
-     "af8b0c08a5fae06c8f420736f1710b6781339def3328cda8bd554f20269c51d1",
+    ⟨"d0d88f3fc8cbdc47274d6bb21840e8e60b3872432698b4db110e7465b209914f",
+     "669285ff146f2d0ab9c4313c0ca04f1a1db687287b884b7548826affdb1fde65",
      57959, 202288, 2715, 199449, 32, 0⟩
   else
-    ⟨"8de2b8cc8b56c2d88afbb96173dae467d4fec3d2794c160a17c8bfae429e92b0",
-     "abb3d4336f2a15d05c26295b24eba95103dc2075b7894bdcfa141574152d1fb1",
+    ⟨"7c96b22f19939d852184b88834563e4d423d56e2c398d2092403f050175d50e8",
+     "5f796a21bb4d8fa234aa9d58182f7db68beab1a9f34466e1e5585e48157f82a8",
      390, 1370, 2, 1366, 0, 0⟩
 
 structure Row where

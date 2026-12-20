@@ -172,8 +172,23 @@ scans. Both report hashes must match the trusted reference on every
 scan. This covers all ordered facts, identities, spans, unresolved
 rows, skips, failures and edges. The full v1 reference derives from
 the two matching #1240 reports with just the five accepted-record
-digests replaced by those at `7a09234a`. Refresh references only after
-independent verification of a new workload.
+digests replaced by those at `16867593` (#1293). Both formats include
+the SHA-256 of every record, so even a model lock update changes both
+profiles' report hashes.
+
+Before fetching repositories or building workers, the observer checks
+both exported inventories against the names and digests pinned in
+`Bench.Compare.accepted`. The offline comparison suite checks the same
+pins against the checkout. On drift, verify the accepted records and
+independently check fresh sample and full reports. For a record-only
+change, check that replacing each old digest once in each prior report
+reproduces the new bytes exactly. Update the pins, both references,
+the offline fixture and [sample provenance](Sample.md) together. The
+fixture pins the SHA-256 of compact JSON `[records,[sample,full]]` with
+sorted object keys and no trailing newline. Use ordered name and digest
+pairs for the records and the independently verified `Evidence` fields
+for each report pair. Never derive expected hashes from a candidate's
+output.
 
 The summary reports fresh pairs in base/head order, medians and ranges
 in milliseconds. Only uniformly faster, replicated pairs between
