@@ -115,6 +115,7 @@ class Publisher(unittest.TestCase):
         [(method, body)] = self.writes
         self.assertEqual(method, "POST")
         self.assertIn("https://github.com/kitimark/mitos/actions/runs/42", body)
+        self.assertIn(f"Requested commits · Base `{REQUEST['base']}` · Head `{REQUEST['head']}`", body)
         self.assertIn("Base 900 ms (900–900)", body)
         self.assertIn("Head 600 ms (600–600)", body)
         self.assertIn("Speedup is repeatable.", body)
@@ -139,6 +140,12 @@ class Publisher(unittest.TestCase):
         self.pages = [[]]
         self.check.side_effect = [REQUEST, dict(REQUEST, head="c" * 40)]
         with self.assertRaises(ValueError):
+            publish.publish()
+        self.assertFalse(self.writes)
+
+    def test_closed_before_write(self):
+        self.check.side_effect = [REQUEST, ValueError("PR closed")]
+        with self.assertRaisesRegex(ValueError, "PR closed"):
             publish.publish()
         self.assertFalse(self.writes)
 
