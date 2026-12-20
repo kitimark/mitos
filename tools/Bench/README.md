@@ -6,9 +6,10 @@ Whenever pull request CI selects acceptance, it schedules two separate
 hosted runners, `accept-0` and `accept-1`. Each starts from the same build,
 discovers the inventory again and runs whole-inventory lint before judging
 its assigned records. `accept-0` takes GhaUses and GoImport.
-`accept-1` takes all remaining names, including new plugins.
-Every plugin still runs through the existing paranoid gate
-and Git record check. The gates, sandbox limits and per-file workers stay
+`accept-1` takes all remaining names, including new plugins. Each worker
+runs up to two record commands at once, in inventory order. Each command
+has a private copy of the records, runs the existing paranoid gate and
+checks the records against Git. The gates, sandbox limits and per-file workers stay
 unchanged. The partition must be disjoint, exhaustive and nonempty on each
 side. The selector falls back to the full PR inventory on invalid output.
 
@@ -26,12 +27,13 @@ latency, report the span of both jobs, including queue skew, the sum of
 runner times, and the elapsed time through `gate`. A shorter acceptance
 span need not shorten the workflow if another job finishes later.
 
-To recalibrate after a proof cost changes, compare the `accept-ci` plugin
-times across several full PR runs. After #1287, swapping GoImport and
-ToyRequire kept each worker's first plugin and plugin count in place.
-Add the net time moved to one job's finish and subtract it from the
-other's, holding both starts fixed. Check the estimated span against live
-jobs since runner speeds vary. Both workers use `onLeft` in
+To recalibrate, compare several full PR runs with a serial control.
+Plugin times overlap. With three plugins, the third starts as soon as
+either of the first two finishes. GoMod and ToyRequire were the shortest
+in the serial control after #1293, so GoMod can free a slot for ToyRequire
+while GoEnv runs. Estimate each worker's finish by assigning each plugin
+to its first free slot. Check against live jobs since concurrency, runner
+speed and start times affect the result. Both workers use `onLeft` in
 `gate/MitosGate/AcceptanceEvidence.lean`. No job reads past timings.
 
 ## Manual timing trial
@@ -55,7 +57,8 @@ The program discovers all names from the gate and lints **all** of them before
 judging the selected ones. A common per-plugin command makes timings comparable.
 It repeats Lake startup and the record checks for each plugin, so compare with
 the paired serial control. The first plugin can pay shared build costs on each
-runner. Both trial workers use the same partition as the PR checks.
+runner. Both trial workers use the same partition and concurrency as the
+PR checks. The serial control runs one command at a time.
 
 For each repetition, use the job logs and GitHub start and finish times.
 
@@ -64,8 +67,10 @@ For each repetition, use the job logs and GitHub start and finish times.
    incomplete or ambiguous log. Each selected plugin must have one successful
    gate run with the same verdict and record digest as serial. The gate checks
    regenerated records against Git. No result is reusable by a different run.
-2. Report plugin and lint times. The in-process overhead is the total minus
-   lint and selected plugin times. Job duration also includes setup and build.
+2. Report plugin and lint times. For the serial control, subtract lint and
+   plugin times from the total to find the in-process overhead. For a
+   parallel worker, report the measured total separately since the
+   plugin times overlap. Job duration also includes setup and build.
    Parallel elapsed time spans the earlier start to the later finish. Total
    runner time is the sum of both job durations. Report medians and ranges.
 3. Record maximum resident set size from GNU time per arm in KiB. This is a
