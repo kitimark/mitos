@@ -62,6 +62,40 @@ class Request:
     base: str
     created: str
     comment: int
+    stack: int = 0
+    below: tuple = ()
+    above: tuple = ()
+
+
+def scope(req):
+    """The PRs one /land merges, bottom-up: the open PRs below the commanded PR in its GitHub stack,
+    then the commanded PR. Each is (number, branch, head at the command)."""
+    return [tuple(member) for member in req.below] + [(req.pr, req.source, req.head)]
+
+
+def members(req):
+    """Every open PR of the stack, bottom-up: the scope, then the open PRs above it."""
+    return scope(req) + [tuple(member) for member in req.above]
+
+
+def bases(req):
+    """The base branch each open PR must target: main for the lowest, else the branch of the open
+    PR below it."""
+    out, below = {}, "main"
+    for number, source, _ in members(req):
+        out[number] = below
+        below = source
+    return out
+
+
+def merged_prefix(flags):
+    """How many PRs of a scope GitHub merged, given whether each reads merged, bottom-up. A stack
+    merge lands a prefix, so a merged PR above an unmerged one is no outcome Land accepts."""
+    count = 0
+    while count < len(flags) and flags[count]:
+        count += 1
+    require(not any(flags[count:]), "GitHub reports a stack PR merged above an unmerged one")
+    return count
 
 
 def owner_event(env, event):
@@ -80,25 +114,57 @@ def owner_event(env, event):
     return pr
 
 
-def authorization(env, event):
-    pr = owner_event(env, event)
-    comment = event["comment"]
-    pull = read_pr(pr)
+def source_of(pull):
     repository = pull["head"]["repo"]["full_name"]
     require(re.fullmatch(r"[a-zA-Z0-9_-]+/[a-zA-Z0-9_.-]+", repository) and repository.split("/")[1] not in (".", ".."), "invalid GitHub source repository")
     source = pull["head"]["ref"]
-    ref = branch_ref(source)
+    branch_ref(source)
     require((repository.casefold(), source) != (REPO, "main"), "Mitos main cannot be a source")
-    head = pull["head"]["sha"]
-    base = read_ref("main")
-    require(valid_commit_id(head), "invalid PR head")
+    require(valid_commit_id(pull["head"]["sha"]), "invalid PR head")
+    return repository, source, pull["head"]["sha"]
+
+
+def unchanged_since(repository, source, head, created):
+    ref = branch_ref(source)
     activity_rows = get(f"activity?ref={quote(ref, safe='')}&direction=desc&per_page=1", repository)
     require(len(activity_rows) == 1, "GitHub did not identify the last update of the source branch")
     activity = activity_rows[0]
     if not (activity["ref"] == ref and activity["after"] == head
-            and timestamp(activity["timestamp"]) < timestamp(comment["created_at"])):
+            and timestamp(activity["timestamp"]) < timestamp(created)):
         raise Stop("the PR branch changed at or after /land", "moved")
-    return Request(pr, repository, source, head, base, comment["created_at"], comment["id"])
+
+
+def authorization(env, event):
+    pr = owner_event(env, event)
+    comment = event["comment"]
+    pull = read_pr(pr, None)
+    repository, source, head = source_of(pull)
+    base = read_ref("main")
+    number, below, above = 0, [], []
+    stack = stack_of(pr)
+    if pull.get("stack") and stack is None:
+        raise Stop("GitHub marks the PR as stacked but lists no stack for it", "stack")
+    if stack:
+        number, below, above = stack.number, stack.open_below, stack.open_above
+    chain = [read_pr(n, None) if n != pr else pull for n in below + [pr] + above]
+    rows = [(n, *source_of(p)) for n, p in zip(below + [pr] + above, chain)]
+    if len(rows) > 1 and any(row[1] != REPO for row in rows):
+        raise Stop("a stack with a PR from another repository cannot be merged by Land", "stack")
+    expected = "main"
+    for (n, _, branch, _), p in zip(rows, chain):
+        if len(rows) == 1:
+            require(target(p, n), "expected an open PR targeting kitimark/mitos main")
+        elif p["base"]["ref"] != expected:
+            raise Stop(f"PR #{n} targets {p['base']['ref']}, not {expected}, in stack {number}", "stack")
+        expected = branch
+    for n, repo, branch, sha in rows[:len(below) + 1]:
+        unchanged_since(repo, branch, sha, comment["created_at"])
+    for n, p in zip(below, chain):
+        if any(DROPPED_LINE.search(line) for line in str(p["body"] or "").splitlines()):
+            raise Stop(f"PR #{n} has a session or project link in its body", "message")
+    member = lambda row: (row[0], row[2], row[3])
+    return Request(pr, repository, source, head, base, comment["created_at"], comment["id"], number,
+                   tuple(member(row) for row in rows[:len(below)]), tuple(member(row) for row in rows[len(below) + 1:]))
 
 
 def get(path, repository=REPO, *, pages=False):
@@ -123,7 +189,7 @@ def get(path, repository=REPO, *, pages=False):
     return [row for page in data for row in page] if pages else data
 
 
-def check_transitions(req):
+def check_transitions(pr, since):
     query = """query($pr: Int!, $since: DateTime!) {
       repository(owner:"kitimark", name:"mitos") {
         pullRequest(number:$pr) {
@@ -133,10 +199,10 @@ def check_transitions(req):
         }
       }
     }"""
-    result = subprocess.run(["gh", "api", "graphql", "-f", f"query={query}", "-F", f"pr={req.pr}", "-f", f"since={req.created}"],
+    result = subprocess.run(["gh", "api", "graphql", "-f", f"query={query}", "-F", f"pr={pr}", "-f", f"since={since}"],
                             capture_output=True, text=True, check=True, timeout=30)
     rows = json.loads(result.stdout)["data"]["repository"]["pullRequest"]["timelineItems"]["nodes"]
-    require(rows == [], "PR target or open state changed since /land")
+    require(rows == [], f"PR #{pr} target or open state changed since /land")
 
 
 def comments(pr, created):
@@ -144,8 +210,8 @@ def comments(pr, created):
     return get(f"issues/{pr}/comments?since={since}&per_page=100", pages=True)
 
 
-def visible(pr, comment, created, rows):
-    found = False
+def visible(pr, comment, created, rows, own=True):
+    found = not own
     withdrawn = False
     for row in rows:
         if row["id"] < comment or row["user"]["id"] != OWNER_ID or row.get("performed_via_github_app"):
@@ -162,8 +228,10 @@ def visible(pr, comment, created, rows):
 
 
 def command(req):
-    visible(req.pr, req.comment, req.created, comments(req.pr, req.created))
-    check_transitions(req)
+    for number, _, _ in scope(req):
+        visible(number, req.comment, req.created, comments(number, req.created), own=number == req.pr)
+    for number, _, _ in scope(req):
+        check_transitions(number, req.created)
 
 
 def read_ref(ref, repository=REPO):
@@ -177,33 +245,47 @@ def expect_ref(ref, oid, repository=REPO):
     require(read_ref(ref, repository) == oid, "branch moved")
 
 
-def target(pr, number):
-    return (pr["number"] == number and pr["base"]["ref"] == "main"
+def target(pr, number, base="main"):
+    return (pr["number"] == number and (base is None or pr["base"]["ref"] == base)
             and pr["base"]["repo"]["id"] == REPO_ID and pr["base"]["repo"]["full_name"] == REPO)
 
 
-def read_pr(number):
+def read_pr(number, base="main"):
+    """An open, non-draft PR of this repository. With a base, it must target that branch: main, or
+    the branch of the open PR below it in its stack."""
     pr = get(f"pulls/{number}")
-    if pr.get("stack") and pr["base"]["ref"] != "main":
-        raise Stop("the PR is not the lowest open PR of its GitHub stack", "stack")
-    require(target(pr, number) and pr["state"] == "open",
-            "expected an open PR targeting kitimark/mitos main")
+    if base is not None and pr["base"]["ref"] != base and pr.get("stack"):
+        raise Stop(f"PR #{number} now targets {pr['base']['ref']}, not {base}", "stack")
+    require(target(pr, number, base) and pr["state"] == "open",
+            f"expected PR #{number} open and targeting kitimark/mitos {base or 'main or a stack branch'}")
     require(pr["draft"] is False, "GitHub cannot merge a draft PR")
     require(pr["head"]["repo"], "GitHub reports the PR source repository is unavailable")
     return pr
 
 
-def current(req, head, previous=None):
-    pr = read_pr(req.pr)
-    require(pr["head"]["repo"]["full_name"] == req.repository and pr["head"]["ref"] == req.source, "PR source changed")
-    expect_ref("main", req.base)
-    if read_ref(req.source, req.repository) != head:
-        raise Stop("the PR branch moved", "moved")
-    if previous and pr["head"]["sha"] == previous != head:
-        return False
-    if pr["head"]["sha"] != head:
-        raise Stop("the PR head moved", "moved")
-    return True
+def current(req, heads, previous=False):
+    """Every PR named in heads is open, targets its planned base, and its branch and PR head are at
+    heads[n], with main still at the planned base. With previous, a PR whose head still reads as the
+    head at the command while its branch is at heads[n] is not yet current: GitHub has not caught up
+    with Land's push."""
+    caught_up = True
+    target_of = bases(req)
+    for number, source, old in members(req):
+        if number not in heads:
+            continue
+        pr = read_pr(number, target_of[number])
+        require(pr["head"]["repo"]["full_name"] == req.repository and pr["head"]["ref"] == source, "PR source changed")
+        if number == req.pr:
+            expect_ref("main", req.base)
+        head = heads[number]
+        if read_ref(source, req.repository) != head:
+            raise Stop("the PR branch moved", "moved")
+        if previous and pr["head"]["sha"] == old != head:
+            caught_up = False
+            continue
+        if pr["head"]["sha"] != head:
+            raise Stop("the PR head moved", "moved")
+    return caught_up
 
 
 class Stack(NamedTuple):
@@ -219,7 +301,8 @@ def stack_of(pr):
         return None
     rows = stacks[0]["pull_requests"]
     numbers = [row["number"] for row in rows]
-    require(numbers.count(pr) == 1, "unreadable PR stack")
+    require(numbers.count(pr) == 1 and len(set(numbers)) == len(numbers) and all(positive(n) for n in numbers),
+            "unreadable PR stack")
     at = numbers.index(pr)
     require(all(row["state"] in ("open", "closed") for row in rows), "unreadable PR stack")
     def still_open(part):
@@ -227,12 +310,15 @@ def stack_of(pr):
     return Stack(stacks[0]["number"], still_open(rows[:at]), still_open(rows[at + 1:]))
 
 
-def final_checks(req, head):
+def final_checks(req, heads):
     command(req)
-    current(req, head)
+    current(req, heads)
     stack = stack_of(req.pr)
-    if stack and stack.open_below:
-        raise Stop(f"PR #{stack.open_below[0]} below this PR in stack {stack.number} is still open", "stack")
+    below = stack.open_below if stack else []
+    planned = [number for number, _, _ in req.below]
+    if below != planned or (req.stack and (stack is None or stack.number != req.stack)):
+        named = ", ".join(f"#{n}" for n in below) or "none"
+        raise Stop(f"the open PRs below this PR in its stack changed since /land (now {named})", "stack")
 
 
 def network_git(local, token, *args):
@@ -243,9 +329,9 @@ def network_git(local, token, *args):
                           env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, check=True, timeout=120).stdout
 
 
-def fetch(local, number):
+def fetch(local, numbers):
     network_git(local, os.environ["GH_TOKEN"], "fetch", "--no-tags", "--no-recurse-submodules", WEB + ".git",
-                "refs/heads/main:refs/heads/main", f"refs/pull/{number}/head:refs/heads/source")
+                "refs/heads/main:refs/heads/main", *(f"refs/pull/{n}/head:refs/heads/source-{n}" for n in numbers))
 
 
 GIT_ERROR_LIMIT = 500
@@ -266,36 +352,42 @@ def git_error(stderr, token):
     return (joined[:GIT_ERROR_LIMIT] + "...") if len(joined) > GIT_ERROR_LIMIT else joined
 
 
-def publish(local, req, candidate, token):
+def publish(local, req, candidates, token):
+    """Push every replayed branch of the stack in one atomic push, each leased to its head at the
+    command, then read each one back."""
     require(token, "Mitos App push token is missing")
-    require(req.repository == REPO and req.source != "main" and candidate != req.head,
+    changed = [(n, source, head, candidates[n]) for n, source, head in members(req) if candidates.get(n, head) != head]
+    require(req.repository == REPO and changed and all(source != "main" for _, source, _, _ in changed),
             "expected a rebased source in the Mitos App token's repository")
-    current(req, req.head)
+    current(req, {n: head for n, _, head in members(req)})
     command(req)
-    ref = branch_ref(req.source)
-    refspec = f"{candidate}:{ref}"
+    leases = [f"--force-with-lease={branch_ref(source)}:{head}" for _, source, head, _ in changed]
+    refspecs = [f"{candidate}:{branch_ref(source)}" for _, source, _, candidate in changed]
     try:
-        output = network_git(local, token, "push", "--porcelain", "--no-follow-tags", f"--force-with-lease={ref}:{req.head}",
-                             WEB + ".git", refspec)
+        output = network_git(local, token, "push", "--porcelain", "--no-follow-tags", "--atomic", *leases,
+                             WEB + ".git", *refspecs)
     except subprocess.CalledProcessError as error:
-        now = read_ref(req.source, req.repository)
-        if now != req.head:
-            raise Stop(f"the PR branch moved to {now} before Land's push, and the lease kept it", "moved") from error
+        for n, source, head, _ in changed:
+            now = read_ref(source, req.repository)
+            if now != head:
+                raise Stop(f"the branch of PR #{n} moved to {now} before Land's push, and the lease kept it", "moved") from error
         said = git_error(error.stderr, token) or "no message"
         raise Stop(f"Mitos App push failed (Git exit {error.returncode}: {said}). "
                    "Inspect the source before another command") from error
     rows = [line.split("\t") for line in output.splitlines() if "\t" in line]
-    require(len(rows) == 1 and len(rows[0]) == 3 and rows[0][:2] == ["+", refspec],
+    require(len(rows) == len(refspecs) and all(len(row) == 3 and row[0] == "+" for row in rows)
+            and sorted(row[1] for row in rows) == sorted(refspecs),
             "Git did not report a forced update to the PR source")
-    expect_ref(req.source, candidate, req.repository)
-    print(f"Published PR {req.pr} from {req.head} to {candidate} on base {req.base}", flush=True)
+    for n, source, head, candidate in changed:
+        expect_ref(source, candidate, req.repository)
+        print(f"Published PR {n} from {head} to {candidate} on base {req.base}", flush=True)
 
 
-def green(req):
-    result = subprocess.run(["gh", "pr", "checks", str(req.pr), "--repo", REPO, "--required", "--json", "name,bucket,state"],
+def green_one(number, source):
+    result = subprocess.run(["gh", "pr", "checks", str(number), "--repo", REPO, "--required", "--json", "name,bucket,state"],
                             capture_output=True, text=True, timeout=30)
     if result.returncode and result.stderr.strip() in (
-            f"no checks reported on the '{req.source}' branch", f"no required checks reported on the '{req.source}' branch"):
+            f"no checks reported on the '{source}' branch", f"no required checks reported on the '{source}' branch"):
         return False
     result.check_returncode()
     checks = json.loads(result.stdout)
@@ -303,8 +395,13 @@ def green(req):
         if check["state"] == "ACTION_REQUIRED":
             continue
         if check["bucket"] not in ("pending", "pass", "skipping"):
-            raise Stop("required check did not pass", "checks")
+            raise Stop(f"a required check of PR #{number} did not pass", "checks")
     return bool(checks) and all(check["state"] != "ACTION_REQUIRED" and check["bucket"] != "pending" for check in checks)
+
+
+def green(req):
+    """Required checks pass at the current head of every PR the command merges."""
+    return all([green_one(number, source) for number, source, _ in scope(req)])
 
 
 MERGE_BODY_LIMIT = 4096
@@ -357,41 +454,74 @@ def ours(details, head):
             and details.get("bypass_rules", False) is False)
 
 
-def confirm_merged(req, head):
-    pr = get(f"pulls/{req.pr}")
-    require(target(pr, req.pr) and pr["head"]["repo"]["full_name"] == req.repository
-            and pr["head"]["ref"] == req.source, "merge readback identity changed")
+def merged_commit(req, number, source, head, single):
+    """The merge commit of one scoped PR, or None while it reads open."""
+    pr = get(f"pulls/{number}")
+    require(target(pr, number, "main" if single else None) and pr["head"]["repo"]["full_name"] == req.repository
+            and pr["head"]["ref"] == source, "merge readback identity changed")
     if pr["state"] == "open" and pr["merged"] is False and pr["merged_at"] is None:
-        return False
+        return None
     sha = pr["merge_commit_sha"]
     require(pr["head"]["sha"] == head and pr["state"] == "closed" and pr["merged"] is True
             and timestamp(pr["merged_at"]) >= timestamp(req.created)
-            and pr["base"]["sha"] == req.base and valid_commit_id(sha) and sha != req.base, "unconfirmed merged PR")
-    main = read_ref("main")
-    if sha != main:
-        comparison = get(f"compare/{sha}...{main}?per_page=1")
-        require(comparison["status"] == "ahead" and comparison["merge_base_commit"]["sha"] == sha,
-                "merged commit not confirmed on main")
-    print(f"GitHub confirms PR {req.pr} merged at {sha}", flush=True)
-    return True
+            and (not single or pr["base"]["sha"] == req.base) and valid_commit_id(sha) and sha != req.base,
+            "unconfirmed merged PR")
+    return sha
 
 
-def refuse(req, head, what):
-    if confirm_merged(req, head):
+def on_main(older, newer):
+    comparison = get(f"compare/{older}...{newer}?per_page=1")
+    require(comparison["status"] == "ahead" and comparison["merge_base_commit"]["sha"] == older,
+            "merged commit not confirmed on main")
+
+
+def merged_count(req, heads):
+    """How many PRs of the scope GitHub reads as merged, bottom-up, each at its planned head, with
+    their merge commits on main in stack order."""
+    planned = scope(req)
+    shas = [merged_commit(req, n, source, heads[n], len(planned) == 1) for n, source, _ in planned]
+    count = merged_prefix([sha is not None for sha in shas])
+    if count:
+        main = read_ref("main")
+        for older, newer in zip(shas[:count], shas[1:count] + [main]):
+            if older != newer:
+                on_main(older, newer)
+    for (n, _, _), sha in zip(planned[:count], shas):
+        print(f"GitHub confirms PR {n} merged at {sha}", flush=True)
+    return count
+
+
+def partial(req, count):
+    planned = [n for n, _, _ in scope(req)]
+    merged = ", ".join(f"#{n}" for n in planned[:count])
+    rest = ", ".join(f"#{n}" for n in planned[count:])
+    return Stop(f"GitHub merged {merged} but not {rest}", "partial")
+
+
+def confirm_merged(req, heads):
+    count = merged_count(req, heads)
+    if 0 < count < len(scope(req)):
+        raise partial(req, count)
+    return count > 0
+
+
+def refuse(req, heads, what):
+    if confirm_merged(req, heads):
         return
-    current(req, head)
+    current(req, heads)
     raise Stop(f"GitHub did not merge the PR ({what})", "refused")
 
 
-def submit(req, head):
+def submit(req, heads):
+    head = heads[req.pr]
     for attempt in (1, 2, 3):
         if attempt > 1:
             sleep(2 * (attempt - 1))
-            if confirm_merged(req, head):
+            if confirm_merged(req, heads):
                 return None
             if not green(req):
                 raise Stop("required checks are no longer green", "checks")
-            final_checks(req, head)
+            final_checks(req, heads)
         (Path(os.environ["RUNNER_TEMP"]) / "land-command" / "submitted").touch()
         status, body = put_merge(req, head)
         result = body.get("status") if body.get("status") in RESULTS else None
@@ -403,13 +533,13 @@ def submit(req, head):
         if status == 200 and result == "merged":
             return None
         if status is not None and status < 500:
-            refuse(req, head, f"HTTP {status}")
+            refuse(req, heads, f"HTTP {status}")
             return None
     raise Stop("GitHub did not answer three merge requests")
 
 
-def await_merge(req, head, uuid):
-    print(f"Merge request {uuid} is pending for PR {req.pr} at {head}", flush=True)
+def await_merge(req, heads, uuid):
+    print(f"Merge request {uuid} is pending for PR {req.pr} at {heads[req.pr]}", flush=True)
     deadline = monotonic() + 5 * 60
     while True:
         result = get(f"pulls/{req.pr}/merge-async/{uuid}")
@@ -417,22 +547,26 @@ def await_merge(req, head, uuid):
         if status == "merged":
             return
         if status == "failed":
-            refuse(req, head, "the merge request failed")
+            refuse(req, heads, "the merge request failed")
             return
         require(status == "pending", "unexpected merge request result")
         require(monotonic() < deadline, "the merge request was still pending after five minutes")
         sleep(5)
 
 
-def land(req, head):
-    uuid = submit(req, head)
+def land(req, heads):
+    uuid = submit(req, heads)
     if uuid:
-        await_merge(req, head, uuid)
+        await_merge(req, heads, uuid)
+    count = 0
     for attempt in (1, 2, 3):
-        if confirm_merged(req, head):
+        count = merged_count(req, heads)
+        if count == len(scope(req)):
             return
         if attempt < 3:
             sleep(5)
+    if count:
+        raise partial(req, count)
     raise Stop("GitHub reported the merge, but the PR still reads open")
 
 
@@ -497,40 +631,53 @@ def close_linked(pr, numbers):
 
 
 def prepare(req, local):
+    """The head Land merges for each open PR of the stack. A PR keeps its head while the PR below it
+    keeps its own and its branch already contains that PR's head (main for the lowest). From the
+    first PR that does not, Land replays each PR's own changes, its diff from where it left the PR
+    below, as one commit on the replayed PR below, as GitHub's Rebase stack would."""
     command(req)
-    current(req, req.head)
-    fetch(local, req.pr)
-    require((local.tip("main"), local.tip("source")) == (req.base, req.head), "fetched tips changed")
-    fork = git(local.git_dir, "merge-base", "--all", req.base, req.head)
-    require(fork != req.head, "PR has no commits to land")
-    head = req.head
-    if fork != req.base:
-        require(req.repository == REPO, "the Mitos installation token cannot publish a rebase to a fork")
-        stack = stack_of(req.pr)
-        if stack and (stack.open_below or stack.open_above):
-            others = ", ".join(f"#{n}" for n in stack.open_below + stack.open_above)
-            raise Stop(f"the PR is behind main and shares stack {stack.number} with open PR {others}", "stack")
-        try:
-            tree = git(local.git_dir, "merge-tree", "--write-tree", "--no-messages", req.base, req.head)
-        except GitError:
-            raise Stop("local Git merge of the PR into main conflicts", "rebase") from None
-        require(re.fullmatch("[0-9a-f]{40}", tree) is not None, "unreadable merge tree")
-        title, message = squash_text(get(f"pulls/{req.pr}"))
-        head = git(local.git_dir, "commit-tree", tree, "-p", req.base, "-F", "-", input_text=f"{title}\n\n{message}\n")
-    require(head != req.base and git(local.git_dir, "rev-parse", f"{head}^{{tree}}") != git(local.git_dir, "rev-parse", f"{req.base}^{{tree}}"),
-            "the PR changes nothing against main")
-    return head
+    current(req, {n: head for n, _, head in members(req)})
+    fetch(local, [n for n, _, _ in members(req)])
+    require(local.tip("main") == req.base and all(local.tip(f"source-{n}") == head for n, _, head in members(req)),
+            "fetched tips changed")
+    candidates = {}
+    old_below, new_below = req.base, req.base
+    for n, _, head in members(req):
+        fork = git(local.git_dir, "merge-base", old_below, head)
+        require(fork != head, f"PR #{n} has no commits to land")
+        if new_below == old_below and fork == old_below:
+            candidate = head
+        else:
+            require(req.repository == REPO, "the Mitos installation token cannot publish a rebase to a fork")
+            explicit = [] if old_below == req.base else [f"--merge-base={fork}"]
+            try:
+                tree = git(local.git_dir, "merge-tree", "--write-tree", "--no-messages", *explicit, new_below, head)
+            except GitError:
+                raise Stop("local Git merge of the PR into main conflicts" if len(members(req)) == 1
+                           else f"local Git merge of PR #{n} onto its new base conflicts", "rebase") from None
+            require(re.fullmatch("[0-9a-f]{40}", tree) is not None, "unreadable merge tree")
+            title, message = squash_text(get(f"pulls/{n}"))
+            candidate = git(local.git_dir, "commit-tree", tree, "-p", new_below, "-F", "-", input_text=f"{title}\n\n{message}\n")
+        require(git(local.git_dir, "rev-parse", f"{candidate}^{{tree}}") != git(local.git_dir, "rev-parse", f"{new_below}^{{tree}}"),
+                "the PR changes nothing against main" if n == members(req)[0][0] else f"PR #{n} changes nothing against the PR below it")
+        candidates[n] = candidate
+        old_below, new_below = head, candidate
+    return candidates
 
 
-def merge(req, head):
+def merge(req, candidates):
+    heads = {n: candidates[n] for n, _, _ in scope(req)}
     deadline = monotonic() + 35 * 60
     while monotonic() < deadline:
         command(req)
-        if current(req, head, previous=req.head) and green(req):
-            issues = closing_issues(req.pr)
-            final_checks(req, head)
-            land(req, head)
-            close_linked(req.pr, issues)
+        if current(req, heads, previous=True) and green(req):
+            issues = {n: closing_issues(n) for n in heads}
+            final_checks(req, heads)
+            land(req, heads)
+            for n in heads:
+                close_linked(n, issues[n])
+            if len(heads) > 1:
+                summary(f"Land merged stack {req.stack} up to PR {req.pr}: " + ", ".join(f"#{n}" for n in heads))
             return
         sleep(20)
     raise Stop("timed out waiting for exact PR CI", "checks")
@@ -547,19 +694,23 @@ def main(phase):
         state.mkdir(mode=0o700)
         git("init", "--bare", "--quiet", "--template=", repo)
         local = LocalGit(repo)
-        head = prepare(req, local)
-        git(local.git_dir, "update-ref", "refs/heads/candidate", head)
+        if len(members(req)) > 1:
+            summary(f"Land PR {req.pr} of stack {req.stack}: merges " + ", ".join(f"#{n}" for n, _, _ in scope(req))
+                    + (", replays " + ", ".join(f"#{n}" for n, _, _ in req.above) if req.above else ""))
+        candidates = prepare(req, local)
+        for n, candidate in candidates.items():
+            git(local.git_dir, "update-ref", f"refs/heads/candidate-{n}", candidate)
         request.write_text(json.dumps(asdict(req)))
         with open(os.environ["GITHUB_OUTPUT"], "a") as out:
-            print("push=" + ("true" if head != req.head else "false"), file=out)
+            print("push=" + ("true" if any(candidates[n] != head for n, _, head in members(req)) else "false"), file=out)
         return
     req = Request(**json.loads(request.read_text()))
     local = LocalGit(repo)
-    head = local.tip("candidate")
+    candidates = {n: local.tip(f"candidate-{n}") for n, _, _ in members(req)}
     if phase == "publish":
-        publish(local, req, head, token)
+        publish(local, req, candidates, token)
     elif phase == "merge":
-        merge(req, head)
+        merge(req, candidates)
     else:
         raise Stop("unknown Land phase")
 

@@ -11,14 +11,16 @@ import land
 
 ADVICE = {
     "prepare": "Candidate preparation failed. Check the source branch and PR target before trying again.",
-    "rebase": "The PR could not be merged into main locally. Resolve the conflicts with main and try again.",
+    "rebase": "The PR could not be merged into main locally. Resolve the conflicts with main and try again. For a stack, rebase the whole stack, for example with the Rebase stack button.",
     "mint": "GitHub could not mint the source-push token. Check the trusted updater configuration.",
     "publish": "Land could not confirm the source push. Inspect the branch and run before trying again.",
     "checks": "Required checks failed or did not finish. Inspect the checks on the current PR head.",
     "merge": "Land could not verify the merge conditions. Check the PR state, branch tips and required checks.",
     "refused": "GitHub did not merge the PR. The PR page shows what blocks it. If it shows nothing, the Actions run has GitHub's answer to Land.",
     "moved": "The PR's branch changed after /land, so Land did not merge it. Check the new head, then post /land again.",
-    "stack": "This PR is in a GitHub stack with other open PRs. Land lands a stack one PR at a time from the bottom, and it cannot rebase a stack. Post /land on the lowest open PR. If main has moved ahead of the stack, rebase the whole stack first, for example with the Rebase stack button.",
+    "stack": "Land merges this PR together with the open PRs below it in its GitHub stack, and it stopped because the stack is not in a shape it can merge: each open PR must target the open PR below it (main for the lowest), come from this repository, and keep the same PRs below it until the merge. Check the stack, then post /land again.",
+    "message": "A PR below this one in its stack has a session or project link in its body, and a stack merge could copy it into main. Remove the line from that PR's body, then post /land again.",
+    "partial": "GitHub merged only the lower PRs of the stack. The Actions run names which. Check them on main, then post /land again on the same PR to merge the rest.",
     "unknown": "The merge outcome could not be confirmed. Check the PR and main before taking further action.",
 }
 
@@ -45,7 +47,7 @@ def report():
         reason = failure.read_text()
     if reason == "withdrawn" and not attempted:
         return
-    if attempted and reason not in ("moved", "refused"):
+    if attempted and reason not in ("moved", "refused", "partial"):
         reason = "unknown"
     advice = ADVICE[reason]
     url = f"{land.WEB}/actions/runs/{run}/attempts/1"

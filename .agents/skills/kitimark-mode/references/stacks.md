@@ -5,7 +5,7 @@ The root, and a PR owner or an Implementor whose PR is in a stack, read this fil
 
 - PRs that build on each other form a GitHub stack, not a base-branch chain retargeted by hand.
   A chain that exists anyway, such as #73 on #62's branch, gets no replay from Land, because Land
-  takes only PRs based on `main`. When its base merges, the root
+  takes only PRs based on `main` or in a GitHub stack. When its base merges, the root
   gives it to a PR owner, except an outside agent's PR, which goes back to that agent (`references/pr-owner.md`,
   Outside branches). The owner retargets it to `main`. Then the owner
   rebases and pushes it the way the next bullet does for a stack's bottom branch. So the push
@@ -20,17 +20,14 @@ The root, and a PR owner or an Implementor whose PR is in a stack, read this fil
   -F 'pull_requests[]=<bottom>' -F 'pull_requests[]=<next>'`, one `-F` per PR, bottom to top. That
   sends the body field `pull_requests`, a list of 2 to 100 PR numbers.
 - When a stack's bottom PR merges, GitHub rebases the rest of the stack and retargets the next PR
-  to `main`. So nobody retargets or force-pushes a stacked PR to follow its parent. GitHub does
-  not rebase a stack when `main` moves ahead, and neither does Land. Land merges a stack one PR at
-  a time from the bottom, and it squash-merges each one. A squash leaves GitHub to replay the
-  remaining PRs' own commits onto the new `main`. If that replay conflicts, the next PR's owner
-  rebases it. It takes only the stack's lowest open PR, and it replays that PR only
-  when no other PR of the stack is open, because a replay of one branch would split the stack. So
-  a catch-up may ask the user to `/land` a stack's lowest open PR once the stack is up to date
-  with `main` and that PR's `gate` is green, and never a PR above it. When `main` moves ahead of a
-  stack, its owner rebases the whole stack, or the root gives the stack to a PR owner, as it would
-  a PR whose Land run stopped on a conflict. It is not yet known whether GitHub starts CI on the
-  next PR when Land, not a person, merged the bottom one (#970's open question). If that PR shows no `gate` run at its new head, say so in its catch-up.
+  to `main`. So nobody retargets or force-pushes a stacked PR to follow its parent. An owner
+  `/land` on a stacked PR merges that PR and every open PR below it with one asynchronous merge
+  request, one squash commit each (`docs/land.md`).
+  If the stack is behind `main`, Land first replays the whole stack and pushes every branch in one atomic, leased push, so nobody rebases a stack only so
+  that it can land. A catch-up may ask the user to `/land` the highest PR of a stack whose PRs all
+  have a green `gate`, or a lower one to land only the PRs up to it. A conflict stops Land before
+  it pushes. Then the stack's owner rebases the whole stack, or the root gives it to a PR owner,
+  as it would a PR whose Land run stopped on a conflict.
   A stack that holds an outside agent's PR never goes to a Claude PR owner, because the push
   below names every branch. A stack of only that agent's PRs goes back to that agent, and a
   mixed one waits on the user. Claude never stacks a PR with an outside agent's PR.
@@ -52,12 +49,12 @@ The root, and a PR owner or an Implementor whose PR is in a stack, read this fil
   so its leases are not the noted tips. Also, gh-stack v0.0.8 does not push atomically. The
   **Rebase stack** button does this on the server, but only in the browser. The REST API has no
   route that rebases a stack.
-- Merge a stack bottom-up, one PR at a time. Each PR needs its own green `gate` at its head before
-  its turn, as for any PR.
+- Land merges a stack bottom-up in one request. Each PR it merges needs its own green `gate` at its
+  head, as for any PR, and Land waits for all of them.
 - An agent merges a stacked PR only when `docs/process.md` says that agent may merge it. The
   legacy `/merge` route cannot merge a stack. The merge procedure is in `docs/process.md`. Never
   enable auto-merge, and never post a merge command. Merging a stacked PR also merges every open
   PR below it. Read the PR back and check for `merged` before you call it landed.
-- Never merge a mid-stack PR to land the ones below it. Merging a stacked PR merges every open PR
-  below it too, whether or not they are ready. So a PR above one that waits for the user (a
-  label or a merge) waits as well.
+- An agent never merges a mid-stack PR to land the ones below it. Merging a stacked PR merges every
+  open PR below it too, whether or not they are ready. So a PR above one that waits for the user (a
+  label or a merge) waits as well. Only the owner's `/land` merges a downstack.

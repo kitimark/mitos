@@ -46,26 +46,40 @@ and the trusted Python adapter share the cases in `tools/PRTest/grammar.json`.
 ## What a job does
 
 1. It reads the command, the PR, its branch and `main`. The PR must be open, not a draft, and
-   based on `main`. A PR in a GitHub stack lands only as the stack's lowest open PR.
-2. If the PR is behind `main`, Land writes one commit on top of `main` with the PR's changes and
-   pushes it to the PR branch with the Mitos updater App, leased to the source SHA the command
-   saw. That push starts ordinary PR CI. A conflict, a fork, a PR behind `main` that shares its
-   stack with another open PR, a missing App token or a refused push stops the job. An
-   up-to-date PR needs no push.
-3. It waits up to 35 minutes for the required checks at that head, reading the command and the
-   PR again each time. A failed check, a moved branch or a moved `main` stops the job.
-4. It requests a squash merge with `PUT /pulls/{n}/merge-async` (`direct_merge`, `bypass_rules`
-   false, `sha` set to the head). GitHub applies branch protection when it runs the request and
-   cancels it if the head moves. An unreadable answer or a 5xx gets the same request again after
-   two and then four seconds, three requests in all, and each repeat first reads the PR back and
-   checks the required checks and the stack again. Land polls a pending request every 5 seconds
-   for up to 5 minutes.
-5. It counts a merge only after it reads the PR back as merged at that head. A retarget, a `main`
-   update or a hold after the final reads can still race the merge.
+   based on `main`, unless it is in a GitHub stack. Then its scope is the PR and every open PR
+   below it in the stack, bottom-up, and the PRs above it are left unmerged. Each open PR of the
+   stack must come from this repository and target the open PR below it, the lowest one `main`.
+   Each PR in the scope must have its branch unchanged since the command, and each PR below the
+   commanded one must have no session or project link in its body, because a stack merge may not
+   use the message Land writes for it. A later owner `/hold` or `/land` on any PR in the scope
+   stops the job at its next read.
+2. If the stack is behind `main`, Land replays it as **Rebase stack** would. Going up from the
+   lowest open PR, a PR keeps its head while the PR below kept its own and its branch contains that
+   head (`main` for the lowest). From the first PR that does not, each PR becomes one commit with
+   its own changes, its diff from where it left the PR below, on top of the replayed PR below. The
+   PRs above the scope are replayed too, so the stack stays linear. Land pushes every replayed
+   branch in one `git push --atomic` with the Mitos updater App, each leased to the head the
+   command saw. That push starts ordinary PR CI. A conflict, a fork, a missing App token or a
+   refused push stops the job before any branch changes. A stack that is up to date needs no push.
+   A standalone PR is a stack of one.
+3. It waits up to 35 minutes for the required checks at the head of every PR in the scope, reading
+   the commands and the PRs again each time. A failed check, a moved branch, a retargeted PR or a
+   moved `main` stops the job.
+4. It requests a squash merge of the commanded PR with `PUT /pulls/{n}/merge-async`
+   (`direct_merge`, `bypass_rules` false, `sha` set to the head). For a stacked PR GitHub merges it
+   and every open PR below it, bottom-up, one squash commit each, and applies branch protection to
+   each. GitHub cancels the request if the head moves. An unreadable answer or a 5xx gets the same
+   request again after two and then four seconds, three requests in all, and each repeat first
+   reads the PRs back and checks the required checks and the PRs below again. Land polls a pending
+   request every 5 seconds for up to 5 minutes.
+5. It counts a merge only after it reads every PR in the scope back as merged at its head, with the
+   merge commits on `main` in stack order. If GitHub merged only the lower PRs, the job stops and
+   names them, and a new `/land` on the same PR merges the rest. A retarget, a `main` update or a
+   hold after the final reads can still race the merge.
 6. GitHub does not close the issues a PR links when the job's token merges it, so Land closes each
-   open issue of this repository that GitHub lists as closed by the PR, as completed. If it cannot
-   read that list or close an issue, the run still succeeds, and a warning in its log and summary
-   names what to close by hand.
+   open issue of this repository that GitHub lists as closed by a merged PR, as completed. If it
+   cannot read that list or close an issue, the run still succeeds, and a warning in its log and
+   summary names what to close by hand.
 
 The log and the PR comment hold no text from GitHub's answers, only the HTTP status, the result
 name and the request's UUID.

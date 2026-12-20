@@ -14,6 +14,7 @@ import unittest
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from urllib.parse import quote
 from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -58,11 +59,13 @@ class OwnerCommand(unittest.TestCase):
         self.buckets = ["pass"]
         self.cli = self.root / "gh"
         self.cli.write_text("#!/bin/sh\ntest -z \"${LAND_PUSH_TOKEN+x}\" && test \"$GH_TOKEN\" = offline-placeholder || exit 91\n"
-                            "if [ \"$1 $2\" = 'api graphql' ]; then case \"$*\" in *'closingIssuesReferences(first:100) {'*'pageInfo { hasNextPage }'*'nodes { number state repository { databaseId nameWithOwner } }'*' -F pr=29') "
+                            "if [ \"$1 $2\" = 'api graphql' ]; then case \"$*\" in *'closingIssuesReferences(first:100) {'*'pageInfo { hasNextPage }'*'nodes { number state repository { databaseId nameWithOwner } }'*' -F pr='[0-9]*) "
                             "echo read >> \"$ISSUE_LOG\"; cat \"$LINKED\" && test ! -e \"$LINKED.fail\";; *) cat \"$TRANSITIONS\";; esac; exit; fi\n"
                             "n=${8##*/}\nif [ \"$*\" = \"api --hostname github.com --method PATCH -H X-GitHub-Api-Version: 2026-03-10 repos/kitimark/mitos/issues/$n --input -\" ]; then "
                             "printf 'close %s %s\\n' \"$n\" \"$(cat)\" >> \"$ISSUE_LOG\"; cat \"$CLOSES/$n\" && test ! -e \"$CLOSES/$n.fail\"; exit; fi\n"
-                            "test \"$*\" = 'pr checks 29 --repo kitimark/mitos --required --json name,bucket,state' || exit 90\ncat \"$CHECKS\"\n")
+                            "case \"$3\" in ''|*[!0-9]*) exit 90;; esac\n"
+                            "test \"$1 $2 $4 $5 $6 $7 $8\" = 'pr checks --repo kitimark/mitos --required --json name,bucket,state' || exit 90\n"
+                            "f=\"$CHECKS.$3\"; test -e \"$f\" || f=\"$CHECKS\"; cat \"$f\"\n")
         self.cli.chmod(0o755)
         self.env = {"PATH": os.environ["PATH"], "GH_TOKEN": "offline-placeholder", "GITHUB_REPOSITORY": land.REPO,
                     "GITHUB_EVENT_NAME": "issue_comment", "GITHUB_REF": "refs/heads/main", "GITHUB_SHA": self.base,
@@ -326,7 +329,7 @@ class OwnerCommand(unittest.TestCase):
         for request, candidate in [(replace(req, repository="contributor/mitos"), self.base),
                                    (replace(req, source="main"), self.base), (req, self.head)]:
             with self.subTest(request=request, candidate=candidate), self.assertRaisesRegex(land.Stop, "rebased source"):
-                land.publish(None, request, candidate, "offline-app-push")
+                land.publish(None, request, {29: candidate}, "offline-app-push")
         self.assertEqual((self.calls, self.pushes), ([], []))
 
         self.advance_main()
@@ -517,12 +520,12 @@ class OwnerCommand(unittest.TestCase):
                              ("base",dict(pr["base"], ref="release")), ("head",dict(pr["head"], sha=self.base)),
                              ("head",dict(pr["head"], ref="other")), ("head",dict(pr["head"], repo={"full_name":"fork/mitos"}))):
             with self.subTest(field=field), patch.object(land, "get", return_value=dict(pr, **{field:value})), self.assertRaises(land.Stop):
-                land.confirm_merged(req, self.head)
+                land.confirm_merged(req, {29: self.head})
         for outcome in (dict(comparison, status="diverged"), dict(comparison, merge_base_commit={"sha":self.base})):
             with patch.object(land, "get", side_effect=[pr, main, outcome]), self.assertRaises(land.Stop):
-                land.confirm_merged(req, self.head)
+                land.confirm_merged(req, {29: self.head})
         with patch.object(land, "get", side_effect=[pr, main, comparison]) as api:
-            self.assertTrue(land.confirm_merged(req, self.head))
+            self.assertTrue(land.confirm_merged(req, {29: self.head}))
             self.assertEqual(api.call_args.args, ("compare/" + "c"*40 + "..." + "d"*40 + "?per_page=1",))
 
     def test_response_reconciled_again_after_backoff(self):
@@ -875,28 +878,6 @@ class OwnerCommand(unittest.TestCase):
         self.invoke()
         self.assertEqual([c.args[0] for c in self.wait.call_args_list], [5])
 
-    def test_stack_bottom_merges_through_merge_async(self):
-        self.stack((29, "open"), (30, "open"))
-        def bottom(path, data):
-            if path == "pulls/29":
-                data["stack"] = {"base": {"ref": "main", "sha": None}, "id": 1, "number": 969, "position": 1, "size": 2}
-            return data
-        self.transform = bottom
-        self.invoke()
-        self.assertEqual(len(self.requests), 1)
-        self.assertEqual(self.pushes, [])
-
-    def test_behind_stacked_pr_with_another_open_pr_stops_before_replay(self):
-        self.advance_main()
-        for rows, other in ((((29, "open"), (30, "open")), "#30"), (((27, "open"), (29, "open")), "#27")):
-            with self.subTest(other=other):
-                self.stack(*rows)
-                body, log = self.stopped()
-                self.assertIn("GitHub stack", body)
-                self.assertIn(f"shares stack 969 with open PR {other}", log)
-                self.assertEqual((self.pushes, self.requests), ([], []))
-                self.assertEqual(self.tip(SOURCE), self.head)
-
     def test_last_open_pr_of_a_stack_is_replayed_and_merged(self):
         self.advance_main()
         self.stack((27, "closed"), (29, "open"), (30, "closed"))
@@ -905,24 +886,6 @@ class OwnerCommand(unittest.TestCase):
         self.invoke()
         self.assertEqual(len(self.pushes), 1)
         self.assertEqual(self.requests[0][2]["sha"], self.tip(SOURCE))
-
-    def test_open_pr_below_stops_before_the_merge_request(self):
-        self.stack((27, "open"), (29, "open"))
-        body, log = self.stopped()
-        self.assertIn("GitHub stack", body)
-        self.assertIn("PR #27 below this PR in stack 969", log)
-        self.assertEqual(self.requests, [])
-
-    def test_mid_stack_land_names_the_stack(self):
-        def mid(path, data):
-            if path == "pulls/29":
-                data["base"]["ref"] = "spec/below"
-                data["stack"] = {"base": {"ref": "main", "sha": None}, "id": 1, "number": 969, "position": 2, "size": 2}
-            return data
-        self.transform = mid
-        body, _ = self.stopped()
-        self.assertIn("GitHub stack", body)
-        self.assertEqual((self.pushes, self.requests), ([], []))
 
     def test_unreadable_stack_stops(self):
         for stacks in ([{"number": 1, "pull_requests": [{"number": 28, "state": "open"}]}],
@@ -996,6 +959,268 @@ class OwnerCommand(unittest.TestCase):
         app = next(step["with"] for step in job["steps"] if step.get("id") == "app")
         self.assertEqual({key: value for key, value in app.items() if key.startswith("permission-")},
                          {"permission-contents": "write", "permission-workflows": "write"})
+
+
+class StackCommand(OwnerCommand):
+    """/land on PR 29 of stack 969, whose open PRs are 27 (spec/low, on main), 29 (SOURCE, on 27)
+    and 30 (spec/high, on 29), all of this repository."""
+
+    BRANCHES = {27: "spec/low", 29: SOURCE, 30: "spec/high"}
+
+    def setUp(self):
+        super().setUp()
+        for number, below, name in ((27, self.base, "low.txt"), (29, "spec/low", "src.py"), (30, SOURCE, "high.txt")):
+            self.git("checkout", "-qB", self.BRANCHES[number], below)
+            (self.repo / name).write_text(f"PR {number}\n")
+            self.git("add", ".")
+            self.git("commit", "-qm", f"Work of PR {number}")
+        self.git("checkout", "-q", "main")
+        self.head = self.tip(SOURCE)
+        self.order = [27, 29, 30]
+        self.stack(*((n, "open") for n in self.order))
+        self.bodies = {27: "Closes #21", 29: "Closes #25", 30: ""}
+        self.other_rows = {}
+        self.merged = {}
+        self.merge_only = None
+
+    def heads(self):
+        return {n: self.tip(branch) for n, branch in self.BRANCHES.items()}
+
+    def local_transport(self, local, token, *args):
+        if args[0] == "fetch":
+            for number, branch in self.BRANCHES.items():
+                self.git("update-ref", f"refs/pull/{number}/head", self.tip(branch))
+        return super().local_transport(local, token, *args)
+
+    def github_merges(self):
+        scope = self.order[:self.order.index(29) + 1]
+        for number in scope[:self.merge_only or len(scope)]:
+            tree = self.tip(self.BRANCHES[number] + "^{tree}")
+            sha = self.git("commit-tree", tree, "-p", self.tip("main"), "-m", f"PR {number} (#{number})")
+            self.git("update-ref", "refs/heads/main", sha)
+            self.merged[number] = sha
+
+    def get(self, path, repository=land.REPO, *, pages=False):
+        branch_of = {quote(branch, safe="/"): branch for branch in self.BRANCHES.values()}
+        if (m := re.fullmatch(r"pulls/([0-9]+)", path)) and int(m[1]) in self.BRANCHES:
+            self.calls.append((repository, path))
+            number = int(m[1])
+            at = self.order.index(number) if number in self.order else 0
+            data = {"number": number, "state": "open", "merged": False, "merged_at": None, "merge_commit_sha": None,
+                    "draft": False, "title": "Implement feature" if number == 29 else f"PR {number}", "body": self.bodies[number],
+                    "base": {"ref": "main" if at == 0 else self.BRANCHES[self.order[at - 1]], "repo": self.event["repository"], "sha": self.base},
+                    "head": {"ref": self.BRANCHES[number], "repo": self.event["repository"], "sha": self.tip(self.BRANCHES[number])},
+                    "labels": [], "stack": {"number": 969}}
+            if number in self.merged:
+                data.update(state="closed", merged=True, merged_at=self.comment["created_at"], merge_commit_sha=self.merged[number])
+            return self.transform(path, data)
+        if (m := re.fullmatch(r"activity\?ref=refs%2Fheads%2F(.+)&direction=desc&per_page=1", path)) and m[1] != "spec%2Ftopic%2315":
+            self.calls.append((repository, path))
+            branch = m[1].replace("%2F", "/")
+            return self.transform(path, [{"ref": "refs/heads/" + branch, "after": self.tip(branch), "timestamp": self.after}])
+        if (m := re.fullmatch(r"git/ref/heads/(.+)", path)) and m[1] in branch_of and branch_of[m[1]] != SOURCE:
+            self.calls.append((repository, path))
+            return self.transform(path, {"ref": "refs/heads/" + branch_of[m[1]], "object": {"type": "commit", "sha": self.tip(branch_of[m[1]])}})
+        if (m := re.fullmatch(r"issues/([0-9]+)/comments\?since=.*", path)) and int(m[1]) != 29:
+            self.calls.append((repository, path))
+            return self.transform(path, self.other_rows.get(int(m[1]), []))
+        if path == f"pulls/29/merge-async/{UUID}":
+            self.calls.append((repository, path))
+            response = self.results.pop(0) if self.results else {"status": "merged", "details": {"message": "m", "sha": self.requests[-1][2]["sha"]}}
+            if response["status"] == "merged":
+                self.github_merges()
+            return self.transform(path, response)
+        if m := re.fullmatch(r"compare/([0-9a-f]{40})\.\.\.([0-9a-f]{40})\?per_page=1", path):
+            self.calls.append((repository, path))
+            older, newer = m[1], m[2]
+            ahead = subprocess.run(["git", "-C", self.repo, "merge-base", "--is-ancestor", older, newer]).returncode == 0
+            return {"status": "ahead" if ahead and older != newer else "diverged",
+                    "merge_base_commit": {"sha": self.git("merge-base", older, newer)}}
+        return super().get(path, repository, pages=pages)
+
+    def test_top_of_an_up_to_date_stack_merges_its_downstack_with_one_request(self):
+        self.order = [27, 29]
+        self.stack((27, "open"), (29, "open"))
+        heads = self.heads()
+        self.invoke()
+        self.assertEqual(self.pushes, [])
+        self.assertEqual(self.requests, [("PUT", f"/repos/{land.REPO}/pulls/29/merge-async",
+                                          {"sha": heads[29], "merge_method": "squash", "merge_action": "direct_merge", "bypass_rules": False,
+                                           "commit_title": "Implement feature (#29)", "commit_message": "Closes #25"})])
+        self.assertEqual(list(self.merged), [27, 29])
+        self.assertTrue(any(path.startswith("issues/27/comments") for _, path in self.calls))
+
+    def test_middle_of_a_stack_merges_the_prs_below_it_and_leaves_the_one_above(self):
+        heads = self.heads()
+        self.invoke()
+        self.assertEqual(self.pushes, [])
+        self.assertEqual([r[2]["sha"] for r in self.requests], [heads[29]])
+        self.assertEqual(list(self.merged), [27, 29])
+        self.assertEqual(self.tip("spec/high"), heads[30])
+
+    def test_bottom_of_a_stack_merges_alone(self):
+        self.order = [29, 30]
+        self.stack((29, "open"), (30, "open"))
+        self.git("update-ref", f"refs/heads/{SOURCE}", self.git("commit-tree", self.tip(SOURCE + "^{tree}"), "-p", self.base, "-m", "PR 29"))
+        self.git("update-ref", "refs/heads/spec/high", self.git("commit-tree", self.tip("spec/high^{tree}"), "-p", self.tip(SOURCE), "-m", "PR 30"))
+        self.invoke()
+        self.assertEqual((len(self.requests), self.pushes), (1, []))
+        self.assertEqual(list(self.merged), [29])
+
+    def test_behind_stack_is_replayed_whole_with_one_atomic_leased_push(self):
+        old = self.heads()
+        self.advance_main()
+        self.invoke()
+        new = self.heads()
+        self.assertEqual(len(self.pushes), 1)
+        push = self.pushes[0]
+        self.assertIn("--atomic", push)
+        for number, branch in self.BRANCHES.items():
+            self.assertIn(f"--force-with-lease=refs/heads/{branch}:{old[number]}", push)
+            self.assertIn(f"{new[number]}:refs/heads/{branch}", push)
+        self.assertEqual(self.tip(new[27] + "^"), self.base)
+        self.assertEqual(self.tip(new[29] + "^"), new[27])
+        self.assertEqual(self.tip(new[30] + "^"), new[29])
+        for number, below, name in ((27, self.base, "low.txt"), (29, new[27], "src.py"), (30, new[29], "high.txt")):
+            self.assertEqual(self.git("diff", "--name-only", below, new[number]), name)
+        self.assertEqual(self.git("log", "-1", "--format=%s", new[27]), "PR 27 (#27)")
+        self.assertEqual([r[2]["sha"] for r in self.requests], [new[29]])
+        self.assertEqual(list(self.merged), [27, 29])
+
+    def test_stack_whose_pr_below_moved_replays_only_from_there(self):
+        old = self.heads()
+        self.git("checkout", "-q", "spec/low")
+        (self.repo / "low.txt").write_text("PR 27, fixed\n")
+        self.git("commit", "-qam", "Fix PR 27")
+        self.git("checkout", "-q", "main")
+        moved = self.tip("spec/low")
+        self.invoke()
+        new = self.heads()
+        self.assertEqual(new[27], moved)
+        self.assertEqual(self.tip(new[29] + "^"), moved)
+        self.assertEqual(self.tip(new[30] + "^"), new[29])
+        self.assertEqual(self.git("show", f"{new[30]}:low.txt"), "PR 27, fixed")
+        self.assertNotIn(f"--force-with-lease=refs/heads/spec/low:{old[27]}", self.pushes[0])
+
+    def test_conflict_in_the_middle_pushes_nothing(self):
+        old = self.heads()
+        (self.repo / "src.py").write_text("main's own\n")
+        self.advance_main()
+        body, log = self.stopped()
+        self.assertIn("PR #29 onto its new base conflicts", log)
+        self.assertIn("Rebase stack", body)
+        self.assertEqual((self.pushes, self.requests, self.heads()), ([], [], old))
+
+    def test_push_to_one_branch_keeps_every_branch(self):
+        old = self.heads()
+        self.advance_main()
+        def race(*_):
+            self.git("update-ref", "refs/heads/spec/high", self.base)
+        self.before_push = race
+        body, log = self.stopped()
+        self.assertIn("PR #30 moved", log)
+        self.assertIn("branch changed after /land", body)
+        self.assertEqual({n: self.tip(b) for n, b in self.BRANCHES.items() if n != 30}, {n: old[n] for n in (27, 29)})
+        self.assertEqual(self.requests, [])
+
+    def test_hold_on_a_pr_below_stops_the_merge(self):
+        hold = dict(self.comment, id=17, body="/hold", issue_url=land.API + "/issues/27")
+        with patch.object(land, "green", side_effect=lambda _: self.other_rows.update({27: [hold]}) or True):
+            with self.assertRaisesRegex(land.Stop, "withdrew"):
+                self.invoke()
+        self.assertEqual(self.requests, [])
+
+    def test_earlier_owner_comment_on_a_pr_below_does_not_stop(self):
+        self.other_rows = {27: [dict(self.comment, id=15, body="/hold", issue_url=land.API + "/issues/27")]}
+        self.invoke()
+        self.assertEqual(len(self.requests), 1)
+
+    def test_failed_check_on_a_pr_below_stops(self):
+        Path(str(self.root / "checks") + ".27").write_text('[{"name":"gate","bucket":"fail","state":"COMPLETED"}]')
+        with self.assertRaisesRegex(land.Stop, "PR #27 did not pass"):
+            self.invoke()
+        self.assertEqual(self.requests, [])
+
+    def test_session_link_below_stops_before_any_write(self):
+        self.bodies[27] = "Work\nhttps://claude.ai/code/session_01x\n"
+        body, log = self.stopped()
+        self.assertIn("PR #27 has a session or project link", log)
+        self.assertIn("session or project link", body)
+        self.assertEqual((self.pushes, self.requests), ([], []))
+
+    def test_partial_stack_merge_names_what_merged(self):
+        self.wait.side_effect = None
+        self.merge_only = 1
+        body, log = self.stopped()
+        self.assertIn("GitHub merged #27 but not #29", log)
+        self.assertIn("merged only the lower PRs", body)
+        self.assertEqual(len(self.requests), 1)
+
+    def test_broken_chain_or_fork_stops(self):
+        def retarget(path, data):
+            if path == "pulls/29":
+                data["base"]["ref"] = "main"
+            return data
+        def fork(path, data):
+            if path == "pulls/30":
+                data["head"]["repo"] = {"id": 94, "full_name": "contributor/mitos"}
+            return data
+        for change, said in ((retarget, "PR #29 targets main, not spec/low"), (fork, "another repository")):
+            with self.subTest(said=said):
+                self.transform = change
+                with self.assertRaisesRegex(land.Stop, said):
+                    self.invoke()
+        self.assertEqual((self.pushes, self.requests), ([], []))
+
+    def test_push_to_a_pr_below_at_or_after_land_reports_moved(self):
+        def late(path, data):
+            if path.startswith("activity?ref=refs%2Fheads%2Fspec%2Flow&"):
+                data[0]["timestamp"] = self.comment["created_at"]
+            return data
+        self.transform = late
+        body, _ = self.stopped()
+        self.assertIn("branch changed after /land", body)
+        self.assertEqual((self.pushes, self.requests), ([], []))
+
+    def test_pr_below_retargeted_during_the_wait_stops(self):
+        self.buckets = ["pending"]
+        def retarget(_):
+            def change(path, data):
+                if path == "pulls/27":
+                    data["base"]["ref"] = "release"
+                return data
+            self.transform = change
+        self.wait.side_effect = retarget
+        with self.assertRaisesRegex(land.Stop, "PR #27 now targets release, not main"):
+            self.invoke()
+        self.assertEqual(self.requests, [])
+
+    def test_merge_commits_off_main_are_not_confirmed(self):
+        self.wait.side_effect = None
+        merges = self.github_merges
+        def off_main():
+            before = self.tip("main")
+            merges()
+            self.git("update-ref", "refs/heads/main", before)
+        self.github_merges = off_main
+        with self.assertRaisesRegex(land.Stop, "not confirmed on main"):
+            self.invoke()
+
+    def test_merged_prefix_is_the_bottom_run_or_stops(self):
+        for size in range(7):
+            for bits in range(2 ** size):
+                flags = [bool(bits >> i & 1) for i in range(size)]
+                count = flags.index(False) if False in flags else size
+                if any(flags[count:]):
+                    with self.assertRaises(land.Stop):
+                        land.merged_prefix(flags)
+                else:
+                    self.assertEqual(land.merged_prefix(flags), count)
+                    self.assertTrue(all(flags[:count]))
+
+
+for _name in [n for n in vars(OwnerCommand) if n.startswith("test") and n not in vars(StackCommand)]:
+    setattr(StackCommand, _name, None)
 
 
 class LocalGitGuards(unittest.TestCase):
