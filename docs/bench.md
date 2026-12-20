@@ -51,12 +51,69 @@ reads these results.
   advisory. GitHub provides no atomic check-and-comment operation. A new
   push or comment racing the last read can leave a result for the old pair.
 
+## Check one hosted sample
+
+Use a PR that changes no [pinned inputs](../tools/Bench/README.md#comparing-first-scans-locally).
+For a control, pick one with identical gate and runner sources. It should
+report inconclusive speedup even if all five first scans are faster. Wait
+until both branches are stable, then have the owner request one sample.
+Keep both branches unchanged through publication.
+
+1. Save the PR number, new comment number (the digits after
+   `#issuecomment-` in its link), full main and PR head SHAs and the
+   run ID from the Actions **URL**. The title must read
+   `Sample PR <pr> request <comment>`. On this event, GitHub's
+   `head_sha` is **main**. Compare the PR head separately.
+2. Check that attempt 1 ran both jobs. In `measure`, confirm the revision check,
+   sample comparison and upload steps actually ran. Before expiry, check
+   the run has one `bench-sample` artifact of at most 16 KiB and its SHA-256
+   matches the upload log. The publisher checks the receipt before reporting a comparison.
+3. Find the single Actions bot result on the PR. Check the run link, both
+   full SHAs, 14 matching scans, two first-scan medians and ranges, and
+   the speedup verdict. Verify both live tips again before using the
+   result. A stale pair, missing result or failure notice gives no
+   comparison even if the workflow is green. Record unsuccessful attempts
+   and their consumed job time separately. Never publish a retry by
+   rerunning a job.
+
+### Measure runner use
+
+With `PR`, `COMMENT`, `RUN` and `BASE` from step 1, run these read-only
+queries from a trusted checkout with GitHub CLI and the pinned Lean.
+Keep the raw responses local.
+
+```sh
+evidence=$(mktemp -d)
+attempt="repos/kitimark/mitos/actions/runs/$RUN/attempts/1"
+gh api --method GET "$attempt" > "$evidence/run.json"
+gh api --method GET "$attempt/jobs" > "$evidence/jobs.json"
+lean --run tools/Bench/Hosted.lean "$PR" "$COMMENT" "$RUN" "$BASE" \
+  "$evidence/run.json" "$evidence/jobs.json"
+```
+
+The offline command accepts only a successful first attempt for that
+request and base, with exactly two successful matching jobs. It trusts
+the saved responses. It cannot check a live PR, authenticate the files or
+verify a result. Elapsed time runs from workflow creation through the
+publisher's finish. The gaps before and between jobs include queue and
+scheduling delays. Runner seconds sum only the two job durations. The
+minute estimate rounds each job up separately. For example, 61 and 1
+seconds give 62 runner seconds and 3 estimated minutes. This estimates
+capacity use only. Check GitHub billing separately for actual charges.
+
+Report run count, profile, job times, gaps, runner seconds and estimated
+minutes. For repeated runs of the same pair give medians and ranges.
+Identify a single observation as such. The 90 and 10 minute job limits
+include the bounded comparison within measurement. A sample cannot
+establish full-profile cost.
+
 ## Offline verification
 
 Run from a clean committed checkout with the normal test dependencies.
 
 ```sh
-lake test -- --jobs 1 --suite BenchTest.Suite.Dispatch --suite WorkflowPins --suite WorkflowNoCache
+lake test -- --jobs 1 --suite BenchTest.Suite.Hosted --suite BenchTest.Suite.Dispatch \
+  --suite WorkflowPins --suite WorkflowNoCache
 ```
 
 The replays use synthetic requests and artifacts. The pin tests mutate
