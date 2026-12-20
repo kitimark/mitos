@@ -80,13 +80,15 @@ def run (ctx : Context) : CheckM Unit := do
   cases
   TestSupport.tracked ctx.root #["tools/Bench/Compare.lean", "tools/Bench/Main.lean",
     "tools/Bench/observe.py", "tools/Bench/sample.tsv", "run/repos.tsv", "run/pinned-pairs.tsv",
-    "tools/BenchTest/observer.py"]
+    "tools/BenchTest/observer.py", "examples/acme/accepted"]
   let lean := (← Lean.findSysroot) / "bin" / "lean"
   let invalid ← TestSupport.offline ctx.root lean.toString
     #["-DwarningAsError=true", "--run", "tools/Bench/Main.lean", "compare", "--skip-lint"]
   expect "the real CLI refuses an unrecognized argument before touching any revision"
     (invalid.exitCode == 2 && invalid.stderr.startsWith "usage: mitos-bench compare") invalid.stderr
-  let result ← TestSupport.offline ctx.root "/usr/bin/python3" #["-IB", "tools/BenchTest/observer.py"]
+  let pins := (toJson (accepted, [reference false, reference true])).compress
+  let result ← TestSupport.offline ctx.root "/usr/bin/python3"
+    #["-IB", "tools/BenchTest/observer.py", pins]
     #["OUTSIDE=test"]
   let observed := (Json.parse result.stdout >>= Lean.fromJson? (α := Row)).toOption
   expect "a sandboxed executable emits an incomplete graph, exits and links are checked"

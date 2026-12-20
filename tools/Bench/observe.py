@@ -166,6 +166,14 @@ def sources(folder, rev, harness):
     return mounts, program
 
 
+def check_accepted(root, expected):
+    """Hash the exported harness records, before fetching inputs or running either arm."""
+    records = root / "examples/acme/accepted"
+    actual = sorted([file.stem, sha(file.read_bytes())] for file in records.glob("*.json"))
+    if actual != expected:
+        raise ValueError("accepted records changed: verify and refresh both benchmark references")
+
+
 def build(toolchain, mounts, plugins, record):
     box = sandbox(toolchain, mounts)
     record("gate", box + ["lake", "build", "mitos-gate"], 1800)
@@ -335,6 +343,8 @@ def run(plan, toolchain, dest):
         request = plan["request"]
         full = request["full"]
         arms = {side: sources(folder / side, request[side], harness) for side in ["base", "head"]}
+        for side in arms:
+            check_accepted(folder / side / "src", plan["accepted"])
         data["toolchain"] = (folder / "base/src/lean-toolchain").read_text().strip()
         start = time.monotonic_ns()
         data["inputs"] = prepare(folder, harness, full, os.getenv("MITOS_BENCH_MIRROR"), record)
