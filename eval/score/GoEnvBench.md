@@ -81,3 +81,84 @@ a production change, the owner must review exact parity and repeatable
 end-to-end gains and decide what operational evidence could replace an
 omitted launch while preserving failures. A proof about extractor output
 alone cannot satisfy that requirement.
+
+## First scans on all 13 repositories after #1309
+
+[Issue #1253](https://github.com/kitimark/mitos/issues/1253) asks whether
+the worker launches saved by a literal test reduce first-scan time while
+preserving the results. After [#1309](https://github.com/kitimark/mitos/pull/1309)
+required a successful empty control row for each omitted text, we ran
+both orders at [`a31e8326`](https://github.com/kitimark/mitos/commit/a31e832671245b7c076a16d913e93e2075bcd2e8).
+
+Each row below is one pair on the same Linux x86-64 host with a four-CPU quota,
+four jobs, all 13 [pinned repositories](../../run/repos.tsv) already
+cloned, five prebuilt workers and no result cache. Both arms ran under the same
+networkless outer sandbox. Worker hashes and timestamps stayed fixed.
+The intervals include both output writes. The last column measures the
+whole command, including the independent comparison.
+
+| First arm | Full (s) | Projection (s) | Time saved (s) | Reduction | Whole command (s) |
+|---|---:|---:|---:|---:|---:|
+| Full | 619.212 | 321.597 | 297.615 | 48.1% | 962.456 |
+| Projection | 613.322 | 352.444 | 260.878 | 42.5% | 992.087 |
+
+The median paired reduction was **45.3%** (279 s). The GoEnv phase
+fell from 295.019 to 21.948 s in the first pair and from 275.221 to
+19.910 s in the second. GoImport ran the same work in both arms, yet
+its times also changed (295.536 to 270.855 s and 308.672 to 302.587 s).
+Two pairs on one host give a range for this experiment. Some of the
+difference comes from timing variation in other phases.
+
+Each pair exited 0 and confirmed the same 27,302 omissions against
+27,842 distinct successful GoEnv inputs. The projection still ran 540
+GoEnv launches and retained all 891 readings. Ordered readings and both
+reports matched exactly within each pair. Both full scans matched the
+pinned hashes. Each had 57,959 file and plugin rows, 202,288 facts,
+2,715 edges, 199,449 unresolved entries, 32 skips, no failures and no refusals.
+
+To check the retained full reports, compare them across the two orders
+and match their SHA-256 values against the full profile in
+[`reference`](../../tools/Bench/Compare.lean). An exit of
+zero alone also allows a run with no applicable projection. Check the
+confirmed omission count in each log.
+
+```sh
+for file in graph.json graph.md; do
+  cmp "$work/first/$file" "$work/second/$file" || exit 1
+  sha256sum "$work/first/$file"
+done
+```
+
+### Repeat scans on a smaller workload
+
+Before the pairs, observation on [Sample v1](../../tools/Bench/Sample.md)
+ran all workers and found 193 distinct successful GoEnv inputs, 187
+absences and 11 readings. Each full arm above also ran the observation
+check on all 13 repositories.
+
+For a separate cache check, the regular runner took 20.900 s to populate
+an empty result cache on Sample v1. Three repeats took 8.208, 8.706 and
+7.240 s (median 8.208 s). All 390 rows were fresh on the first run and
+reused on each repeat. Both reports matched the sample reference on
+every run. These times include process startup and apply only to the
+sample. To reproduce, set `sample` to the prepared fixture directory with
+`repos.tsv` and `clones`, then use a new result directory.
+
+```bash
+lake --dir run build mitos-run
+repeat=$(mktemp -d)
+mkdir "$repeat/cache"
+for pass in prime one two three; do
+  time run/.lake/build/bin/mitos-run graph --repos "$sample/repos.tsv" \
+    --clones "$sample/clones" --worker-cache "$work/workers" --jobs 4 \
+    --result-cache "$repeat/cache" --out "$repeat/$pass" || exit 1
+done
+```
+
+### Decision for production
+
+The two arms use the same benchmark executable. The projection estimates
+how much time a different execution policy could save. The full scan
+establishes that the workers omitted in the projection succeeded. An ordinary scan
+would have no such evidence for a launch it skipped. Keep full execution
+until a reviewed design can preserve failure reporting.
