@@ -8,10 +8,12 @@ Whenever pull request CI selects acceptance, it schedules two separate
 hosted runners, `accept-0` and `accept-1`. Each starts from the same build,
 discovers the inventory again and runs whole-inventory lint before judging
 its assigned records. One takes GhaUses and ToyRequire, the other takes all
-remaining names. Every plugin still runs through the existing paranoid gate
-and Git record check. The gates, sandbox limits and per-file workers stay
-unchanged. The partition must be disjoint, exhaustive and nonempty on each
-side. The selector falls back to the full PR inventory on invalid output.
+remaining names. Each runner executes up to two record commands at once,
+each with a private writable copy of the accepted records. Every plugin
+goes through the paranoid gate and Git record check. The gates, sandbox
+limits and per-file workers stay unchanged. Both partitions must be nonempty
+and together cover every plugin exactly once. The selector falls back to the
+full PR inventory on invalid output.
 
 `prove` requires a successful matrix and both acceptance artifacts. It
 reconstructs the inventory and model lock from its own checkout and checks
@@ -21,11 +23,32 @@ tree, workflow run and producing build attempt. Retrying a failed worker
 can reuse a successful sibling from that same build. After a new build or
 expired artifacts, rerun all jobs. An invalid receipt fails the gate.
 
-Pushes to main and manual CI runs retain the serial lane. Revert the PR
-that promoted parallel acceptance to restore serial PR checks. To compare
-latency, report the span of both jobs, including queue skew, the sum of
-runner times, and the elapsed time through `gate`. A shorter acceptance
-span need not shorten the workflow if another job finishes later.
+### Serial control and recovery
+
+Pushes to main and manual [CI runs](../../.github/workflows/ci.yml) retain
+the serial lane. Use it to investigate discrepancies. A serial success cannot stand
+in for either required PR worker. Check both routes from the repository root.
+
+```sh
+.github/scripts/ci-lane.sh --lanes | grep '^accept'
+.github/scripts/ci-lane.sh --pr-lanes | grep '^accept'
+.github/scripts/ci-select.test.sh
+.github/scripts/ci-lane.test.sh
+```
+
+Expect `accept` for the control and both `accept-0` and `accept-1` for PRs.
+The script tests check routing and failure propagation. The
+[evidence suite](../../gate-test/MitosGateTest/Suite/AcceptanceEvidence.lean)
+also exercises a failed child, a changed record and stale or missing evidence.
+
+Both rollback options need owner review. If the problem is concurrency
+within workers, restore sequential collection as it ran before
+[#1299](https://github.com/kitimark/mitos/pull/1299). Keep both partitions,
+their verification and the checks for failed children and changed records.
+Returning PRs to one serial lane is a separate change. Reversing
+[#1273](https://github.com/kitimark/mitos/pull/1273) alone conflicts with
+later changes. Update the selector, job inventory, evidence checks and
+routing tests together and preserve the required `prove` → `gate` dependency.
 
 ## Manual timing trial
 
@@ -58,13 +81,25 @@ For each repetition, use the job logs and GitHub start and finish times.
    incomplete or ambiguous log. Each selected plugin must have one successful
    gate run with the same verdict and record digest as serial. The gate checks
    regenerated records against Git. No result is reusable by a different run.
-2. Report plugin and lint times. The in-process overhead is the total minus
-   lint and selected plugin times. Job duration also includes setup and build.
+2. Report plugin and lint times. For the serial control, subtract lint and
+   plugin times from `accept-trial total` to estimate other command overhead.
+   On each parallel worker the plugin times overlap. Use its measured total.
+   Logs print in inventory order after the children finish, so their print
+   times cannot recover start times. Job duration also includes setup and build.
    Parallel elapsed time spans the earlier start to the later finish. Total
    runner time is the sum of both job durations. Report medians and ranges.
 3. Record maximum resident set size from GNU time per arm in KiB. This is a
    process peak, not simultaneous memory across two machines. Discard failed
    pairs and report the reason. Report queue skew and cache differences.
+
+In [six paired trials](https://github.com/kitimark/mitos/pull/1273), all
+five paranoid judgments and records agreed with serial execution. Median
+elapsed time was 18m26s serial (15m35s–23m18s) and 11m23s parallel
+(8m27s–13m50s). The median paired change in runner time was +6.6%
+(−11.1% to +44.7%). These measurements predate concurrency **within**
+each worker. A [later trial](https://github.com/kitimark/mitos/issues/1248#issuecomment-7886036771)
+found no reliable benefit from swapping GoImport and ToyRequire. Compare
+time through `gate` separately since another lane can finish last.
 
 ## Checking trial evidence
 
