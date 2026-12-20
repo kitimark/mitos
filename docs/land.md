@@ -39,7 +39,7 @@ Git operations and merge decisions stay with trusted Land on `main`.
 
 You can always type the comment directly in GitHub. Use a new comment containing the
 exact command alone. Surrounding spaces, tabs, CR and LF are allowed. Benchmark requests
-neither start nor withdraw Land. The benchmark workflow is separate work in #1252.
+neither start nor withdraw Land. Only the [sample benchmark](bench.md) can run on GitHub.
 Land requires no Lean installation. Its offline reference in `tools/PR/Commands.lean`
 and the trusted Python adapter share the cases in `tools/PRTest/grammar.json`.
 
