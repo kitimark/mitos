@@ -176,9 +176,11 @@ Each arm builds in its own networkless Bubblewrap sandbox with fresh
 build directories, a read-only source tree and read-only prebuilt public
 package dependencies. Use a clean dependency store without private data.
 The launcher passes an empty environment except for fixed local paths
-and build settings. Each arm compiles its workers through the regular
-gate. Measured scans mount those workers, the binaries and input clones
-read-only. The normal record checks, plugin selection and per-file
+and build settings. In both private exports, the gate, core and runner
+use the same 64 MiB Lean thread stacks as the acceptance builds. This
+keeps dedicated compiler threads within the 16 GiB address-space limit.
+Each arm compiles its workers through the regular gate. Measured scans
+mount those workers, the binaries and input clones read-only. The normal record checks, plugin selection and per-file
 sandboxes stay in place. The benchmark has no role in acceptance or merge
 decisions and cannot write back to the checkout or publish a record.
 

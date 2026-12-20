@@ -26,6 +26,17 @@ request or a failed API read can leave an earlier comment in place.
 Check the SHAs and the linked run. Neither Land nor any required check
 reads these results.
 
+### When a run fails
+
+In **measure**, the comparison step reports its exit status and the last
+checkpoint written outside the sandbox. For example, `base-gate exited 1`
+means the baseline gate build failed. An exit of 0 at a checkpoint means
+that command finished successfully before the comparison stopped. A timeout
+can leave just the name of the active command. The pack step runs separately
+after a successful comparison. Raw build logs, candidate output and exception
+text stay out of Actions. The publisher logs its own progress through request
+checks, receipt validation and comment publication.
+
 ## Which commits are measured?
 
 ```mermaid
@@ -68,8 +79,9 @@ the check stops. A missing commit never falls back to a newer one.
   Only the trusted checkout drives Lake outside Bubblewrap. The comparison
   sandboxes have no credentials or network, with private writable build
   and result directories. The normal per-file workers remain isolated.
-- Only the publisher can write issue comments. It reads at most 16 KiB of
-  benchmark archive and checks the digest from the worker. Only a single
+- Only the publisher has PR write permission, for the result comment.
+  It reads at most 16 KiB of benchmark archive and checks the digest
+  from the worker. Only a single
   bounded receipt is allowed. Lean checks the exact request, schedule,
   metrics and report hashes and recomputes the result. The artifact expires
   after one day. No downloaded code or artifact prose is executed or posted.
@@ -83,9 +95,8 @@ the check stops. A missing commit never falls back to a newer one.
 
 Use a PR that changes no [pinned inputs](../tools/Bench/README.md#comparing-first-scans-locally).
 For a control, pick one with identical gate and runner sources. It should
-report inconclusive speedup even if all five first scans are faster. Wait
-until both branches are stable, then have the owner request one sample.
-Keep both branches unchanged through publication.
+report inconclusive speedup even if all five first scans are faster.
+Have the owner request one sample. Neither branch needs to stay still.
 
 1. Save the PR number, new comment number (the digits after
    `#issuecomment-` in its link), full main and PR head SHAs and the
@@ -98,11 +109,11 @@ Keep both branches unchanged through publication.
    matches the upload log. The publisher checks the receipt before reporting a comparison.
 3. Find the single Actions bot result on the PR. Check the run link, both
    full SHAs, 14 matching scans, two first-scan medians and ranges, and
-   the speedup verdict. Verify both live tips again before using the
-   result. A stale pair, missing result or failure notice gives no
-   comparison even if the workflow is green. Record unsuccessful attempts
-   and their consumed job time separately. Never publish a retry by
-   rerunning a job.
+   the speedup verdict. Check the pair against the commits at request time.
+   Later pushes do not invalidate that result. A different pair, missing
+   result or failure notice gives no comparison for this request.
+   Record unsuccessful attempts and their consumed job time separately.
+   Never publish a retry by rerunning a job.
 
 ### Measure runner use
 

@@ -6,6 +6,7 @@ import runpy
 import shutil
 import sys
 import tempfile
+import tomllib
 
 observe = runpy.run_path("tools/Bench/observe.py")
 measure, sandbox, scan = [observe[k] for k in ("measure", "sandbox", "scan")]
@@ -38,6 +39,22 @@ def refuse_drift(root):
 
 with tempfile.TemporaryDirectory() as temp:
     root = Path(temp)
+    for package in [root, root / "core", root / "run"]:
+        package.mkdir(exist_ok=True)
+        (package / "lakefile.toml").write_text('name = "fixture"\n[leanOptions]\nwarningAsError = true\n')
+    observe["configure_build"](root)
+    for config in root.rglob("lakefile.toml"):
+        assert tomllib.loads(config.read_text()) == dict(
+            name="fixture", moreLeanArgs=["--tstack=65536"], leanOptions=dict(warningAsError=True))
+    observe["checkpoint"](root, "base-gate exited 1")
+    for forged in ["bad\n::error::forged", "@mention", "x" * 97]:
+        try:
+            observe["checkpoint"](root, forged)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("unsafe stage")
+    assert (root / "stage").read_bytes() == b"base-gate exited 1\n"
     records = Path("examples/acme/accepted")
     shutil.copytree(records, root / records)
     changed = root / records / "GoMod.json"
@@ -81,6 +98,7 @@ for phase in ["fetch", "read blobs", "assemble", "write"] + [
     row = scan(Path("/usr"), mounts, root, job, False, plugins, record)
     assert len(row["phasesMs"]) == 14
     box = sandbox(Path("/usr"), mounts)
+    assert "--as=17179869184:17179869184" in box
     result, _ = measure(box + ["sh", "-c", "exit 17"], 10)
     assert result["status"] == 17
     (root / "graph").symlink_to("src")

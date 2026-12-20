@@ -98,8 +98,9 @@ class Publisher(unittest.TestCase):
                 return
             else:
                 self.assertEqual(path, comments + "?per_page=100")
-                self.assertEqual(args[9:], ["--paginate", "--slurp"])
-                data = self.pages
+                self.assertEqual(args[9:], ["--paginate", "--jq", "@json"])
+                return subprocess.CompletedProcess(args, 0, stdout=b"".join(
+                    json.dumps(page).encode() + b"\n" for page in self.pages))
         else:
             self.assertIn((method, path), [("POST", comments), ("PATCH", repo + "issues/comments/11")])
             self.assertEqual(args[9:], ["--input", "-"])
@@ -141,6 +142,25 @@ class Publisher(unittest.TestCase):
         self.check.side_effect = [REQUEST, dict(REQUEST, head="c" * 40)]
         with self.assertRaises(ValueError):
             publish.publish()
+        self.assertFalse(self.writes)
+
+    def test_failed_measurement_new_comment(self):
+        os.environ["BENCH_RESULT"] = "failure"
+        self.pages = [[dict(prior(2), body="<!-- mitos-scorecard -->\nsecond line")], []]
+        self.assertFalse(publish.publish())
+        self.assertEqual(self.check.call_count, 2)
+        [(method, body)] = self.writes
+        self.assertEqual(method, "POST")
+        self.assertIn("Measurement failed", body)
+        self.assertNotIn("speedup", body.lower())
+        self.assertNotIn("scorecard", body)
+
+    def test_incomplete_comment_read(self):
+        os.environ["BENCH_RESULT"] = "failure"
+        for pages in ([], [{}], [[], None]):
+            self.pages = pages
+            with self.assertRaises(ValueError):
+                publish.publish()
         self.assertFalse(self.writes)
 
     def test_closed_before_write(self):
