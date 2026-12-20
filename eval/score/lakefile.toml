@@ -1,5 +1,5 @@
 name = "mitos-score"
-defaultTargets = ["mitos-score", "Policy"]
+defaultTargets = ["mitos-score", "Policy", "GoEnvBench"]
 packagesDir = "../../core/.lake/packages"
 
 [[require]]
@@ -15,3 +15,16 @@ name = "Policy"
 [[lean_exe]]
 name = "mitos-score"
 root = "Main"
+
+# Opt-in experiment. Only the evaluation package sees both the runner and acme.
+# CI elaborates the driver, proofs and guards. Link only on explicit request.
+[[lean_lib]]
+name = "MitosRun"
+srcDir = "../../run"
+
+[[lean_lib]]
+name = "GoEnvBench"
+
+[[lean_exe]]
+name = "goenv-bench"
+root = "GoEnvBench"
