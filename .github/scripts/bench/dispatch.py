@@ -6,7 +6,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
-from urllib.parse import quote, urlencode
+from urllib.parse import urlencode
 
 REPO = "kitimark/mitos"
 ID = 1448527965
@@ -92,17 +92,19 @@ def transitions(pr, created):
             result["data"]["repository"]["pullRequest"]["timelineItems"]["nodes"] == [])
 
 
-def branch(side, created):
-    name = side["ref"]
-    require(side["repo"]["full_name"] == REPO and side["repo"]["id"] == ID
-            and name and all(part not in ("", ".", "..") for part in name.split("/")))
+def requested_head(name, created):
+    # issue_comment pins main, but omits the PR SHA. Read the newest update
+    # before the comment, even if a push overtook the queued job.
     ref = "refs/heads/" + name
-    # The PR API can lag. Also reject a force-push away and back after the request.
-    tip = get("git/ref/heads/" + quote(name, safe="/"))
-    require(tip["ref"] == ref and tip["object"]["type"] == "commit" and tip["object"]["sha"] == side["sha"])
-    activity, = get("activity", ref=ref, direction="desc", per_page=1)
-    require(activity["ref"] == ref and activity["after"] == side["sha"]
-            and timestamp(activity["timestamp"]) < timestamp(created))
+    rows = get("activity", ref=ref, direction="desc", per_page=100)
+    at = timestamp(created)
+    for row in rows:
+        require(row["ref"] == ref)
+        when = timestamp(row["timestamp"])
+        require(when != at)  # GitHub supplies only whole seconds.
+        if when < at:
+            return row["after"]
+    raise ValueError("no unambiguous PR commit for this request")
 
 
 def deliveries(pr, comment, run, base):
@@ -150,7 +152,7 @@ def compile_policy(folder):
     return env
 
 
-def authorize(expected):
+def authorize(expected=None):
     pr, comment = event()
     run = positive(int(os.environ["GITHUB_RUN_ID"]))
     base = os.environ["GITHUB_SHA"]
@@ -158,16 +160,18 @@ def authorize(expected):
         env = compile_policy(folder)
         ids = deliveries(pr, comment, run, base)
         pull = get(f"pulls/{pr}")
-        require(pull["number"] == pr and pull["head"]["ref"] != "main" and pull["base"]["ref"] == "main")
+        name = pull["head"]["ref"]
+        require(pull["number"] == pr and name and name != "main" and pull["base"]["ref"] == "main"
+                and all(part not in ("", ".", "..") for part in name.split("/"))
+                and all(pull[k]["repo"]["full_name"] == REPO and pull[k]["repo"]["id"] == ID
+                        for k in ("base", "head")))
         transitions(pr, comment["created_at"])
-        for side in ("base", "head"):
-            branch(pull[side], comment["created_at"])
-        head = pull["head"]["sha"]
+        head = requested_head(name, comment["created_at"])
+        pinned_base, pinned_head = (base, head) if expected is None else expected
         snapshot = dict(body=comment["body"], request=comment["id"], run=run, deliveries=ids,
                         state=pull["state"], draft=pull["draft"], target=pull["base"]["ref"],
                         baseRepo=pull["base"]["repo"]["id"], headRepo=pull["head"]["repo"]["id"],
-                        base=pull["base"]["sha"], head=head, expectedBase=base,
-                        expectedHead=head if expected is None else expected,
+                        base=base, head=head, expectedBase=pinned_base, expectedHead=pinned_head,
                         comments=history(pr, comment))
         subprocess.run(["lean", "-DwarningAsError=true", "--run", ".github/scripts/bench/Dispatch.lean"],
                        input=json.dumps(snapshot) + "\n", text=True, env=env, timeout=60, check=True)
@@ -175,8 +179,7 @@ def authorize(expected):
 
 
 def recheck():
-    require(os.environ["BENCH_BASE"] == os.environ["GITHUB_SHA"])
-    return authorize(os.environ["BENCH_HEAD_SHA"])
+    return authorize((os.environ["BENCH_BASE"], os.environ["BENCH_HEAD_SHA"]))
 
 
 def main(mode):
@@ -186,7 +189,7 @@ def main(mode):
             return
         value = "sample=true"
     elif mode == "request":
-        value = "head=" + authorize(None)["head"]
+        value = "head=" + authorize()["head"]
     elif mode == "recheck":
         recheck()
         return

@@ -50,7 +50,7 @@ class Dispatch(unittest.TestCase):
                          head=dict(repo=REPO, ref="test/pr", sha=HEAD))
         self.runs = [dict(id=77, display_title="Sample PR 42 request 9", actor=OWNER,
                           repository=REPO, head_sha=BASE, path=d.WORKFLOW, run_attempt=1, event="issue_comment")]
-        self.activity = BEFORE
+        self.activity = [dict(ref="refs/heads/test/pr", after=HEAD, timestamp=BEFORE)]
         self.changes = []
         self.enterContext(patch.object(subprocess, "check_output", self.fake))
         self.save()
@@ -71,15 +71,11 @@ class Dispatch(unittest.TestCase):
                                      "GET", "-H", "Cache-Control: no-cache"])
         reads = {
             "pulls/42": self.pull,
+            "activity?ref=refs%2Fheads%2Ftest%2Fpr&direction=desc&per_page=100": self.activity,
             "actions/workflows/bench.yml/runs?actor=kitimark&event=issue_comment&created=%3E%3D2026-01-02T03%3A04%3A05Z&per_page=100":
                 dict(total_count=len(self.runs), workflow_runs=self.runs),
             "issues/42/comments?since=2026-01-02T03%3A04%3A04Z&per_page=100": self.comments,
         }
-        for name, rev in (("test/pr", HEAD), ("main", BASE)):
-            ref = "refs/heads/" + name
-            reads["git/ref/heads/" + name] = dict(ref=ref, object=dict(type="commit", sha=rev))
-            reads["activity?ref=" + ref.replace("/", "%2F") + "&direction=desc&per_page=1"] = [
-                dict(ref=ref, after=rev, timestamp=self.activity)]
         table = {"repos/kitimark/mitos/" + k: v for k, v in reads.items()}
         self.assertIn(args[-1], table)
         return json.dumps(table[args[-1]]).encode()
@@ -103,10 +99,45 @@ class Dispatch(unittest.TestCase):
         with self.assertRaises(subprocess.CalledProcessError):
             d.recheck()
 
+    def test_snapshot(self):
+        # Neither a stale PR base nor a push while queued can replace a requested SHA.
+        self.pull["base"]["sha"] = "c" * 40
+        self.push("d" * 40)
+        d.main("request")
+        self.assertEqual(Path(os.environ["GITHUB_OUTPUT"]).read_text(), f"head={HEAD}\n")
+        for base, head in [(HEAD, BASE), ("e" * 40, "f" * 40)]:
+            self.pull["base"]["sha"] = base
+            self.push(head)
+            self.assertEqual(d.recheck(), dict(pr=42, run=77, comment=9, base=BASE, head=HEAD))
+
+    def push(self, sha):
+        self.pull["head"]["sha"] = sha
+        self.activity.insert(0, dict(ref="refs/heads/test/pr", after=sha, timestamp="2026-01-02T03:04:06Z"))
+
+    def test_request_time(self):
+        # Any prefix of later pushes leaves the selected commit unchanged.
+        for n in range(100):
+            self.assertEqual(d.requested_head("test/pr", STAMP), HEAD)
+            self.push(f"{n+1:040x}")
+        self.activity = self.activity[:100]
+        with self.assertRaises(ValueError):
+            d.requested_head("test/pr", STAMP)
+
+    def test_missing_or_substituted_snapshot(self):
+        for rows in [[], [dict(self.activity[0], ref="refs/heads/other")]]:
+            with patch.object(self, "activity", rows), self.assertRaises(ValueError):
+                d.main("request")
+        for sha in ["0" * 40, "invalid"]:
+            with patch.dict(self.activity[0], after=sha), self.assertRaises(subprocess.CalledProcessError):
+                d.main("request")
+        self.assertFalse(Path(os.environ["GITHUB_OUTPUT"]).exists())
+        with patch.dict(self.activity[0], after="c" * 40), self.assertRaises(subprocess.CalledProcessError):
+            d.recheck()
+
     def test_identity(self):
         for target, change in [
                 (os.environ, dict(GITHUB_RUN_ATTEMPT="2")), (os.environ, dict(GITHUB_WORKFLOW_SHA=HEAD)),
-                (os.environ, dict(GITHUB_ACTOR_ID="8")), (os.environ, dict(BENCH_BASE=HEAD)),
+                (os.environ, dict(GITHUB_ACTOR_ID="8")),
                 (self.event, dict(action="edited")), (self.event["comment"], dict(updated_at=BEFORE)),
                 (self.event["comment"], dict(user=dict(OWNER, type="Bot"))),
                 (self.event["comment"], dict(performed_via_github_app={"id": 1})),
@@ -114,7 +145,8 @@ class Dispatch(unittest.TestCase):
                 (self.event["issue"], dict(pull_request={})), (self.pull["base"], dict(ref="dev")),
                 (self.pull["head"], dict(repo=dict(REPO, id=43))),
                 (self.pull["head"], dict(repo=dict(REPO, full_name="fork/mitos"))),
-                (self.pull["head"], dict(sha=BASE)), (self.pull["base"], dict(sha=HEAD)),
+                (self.pull["base"], dict(repo=dict(REPO, full_name="fork/mitos"))),
+                (self.pull["head"], dict(ref="main")),
                 (self.runs[0], dict(head_sha=HEAD)), (self.comments[0], dict(updated_at=BEFORE)),
                 (self.comments[0], dict(body=" /bench"))]:
             with self.subTest(change=change), patch.dict(target, change):
@@ -125,13 +157,13 @@ class Dispatch(unittest.TestCase):
         with self.assertRaises(ValueError):
             d.recheck()
         self.changes.clear()
-        self.activity = STAMP
+        self.activity[0]["timestamp"] = STAMP
         with self.assertRaises(ValueError):
             d.recheck()
 
     def test_decision(self):
         for target, change in [(self.pull, dict(draft=True)), (self.pull, dict(state="closed")),
-                               (os.environ, dict(BENCH_HEAD_SHA=BASE))]:
+                               (os.environ, dict(BENCH_BASE=HEAD)), (os.environ, dict(BENCH_HEAD_SHA=BASE))]:
             with patch.dict(target, change), self.assertRaises(subprocess.CalledProcessError):
                 d.recheck()
         self.comments.append(dict(self.comments[0], id=10))

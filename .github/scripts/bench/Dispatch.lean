@@ -6,8 +6,9 @@ meta import PR.Commands
 meta import Bench.Compare
 
 /- The adapter authenticates the event and API, projects only human owner
-comments and checks branch activity against the event time. Apply the same
-decision before setup, before measurement and in the trusted publisher. -/
+comments and resolves the head at the comment time. Bind the event's
+main and the requested head throughout measurement and publication.
+The live PR still determines eligibility, never the measured revisions. -/
 namespace Dispatch
 
 open Lean (FromJson Json fromJson?)

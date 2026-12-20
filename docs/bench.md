@@ -5,12 +5,15 @@ can post a new comment containing only `/bench`. Surrounding spaces,
 tabs, CR and LF are allowed. Preview with `mitos-pr bench 42`. See
 [the command client](land.md#preview-a-comment-in-the-terminal).
 
-A run compares the current `main` with that PR head using the
+A run compares the two commits at the time of the comment using the
 [trusted sample harness](../tools/Bench/README.md#comparing-first-scans-locally).
-The request must be newer than both branch tips, even at one-second
-resolution. A branch update, edit or deletion invalidates the request.
-A new owner benchmark command supersedes it. Use a new comment for a
-retry. Re-running an Actions job cannot repeat the measurement.
+**No rebase is required.** Later pushes to either branch leave the pair
+unchanged. If the PR is behind, the comparison can include unrelated
+changes from `main`. Read the two SHAs in the result before interpreting it.
+
+Post a new `/bench` to measure a new pair. A newer owner benchmark
+command supersedes the old one. Editing or deleting the request invalidates
+it. Re-running an Actions job cannot repeat the measurement.
 `/bench full` cannot start a measurement. Enabling full needs a separate
 owner-reviewed change with hosted cost evidence.
 
@@ -18,18 +21,43 @@ Look for **Sample benchmark** in Actions. After authorization, the
 publisher updates one bot comment on the PR with the two revisions, a
 run link and either a comparison or a failure notice. A missing or
 invalid artifact fails publication and gets a fixed notice when the
-request is still current. Cancellation, lost job outputs, a stale
+request is still authorized. Cancellation, lost job outputs, a revoked
 request or a failed API read can leave an earlier comment in place.
 Check the SHAs and the linked run. Neither Land nor any required check
 reads these results.
 
+## Which commits are measured?
+
+```mermaid
+stateDiagram-v2
+    [*] --> Authorize : Owner posts /bench
+    Authorize --> Snapshot : Eligible PR and known commits
+    Snapshot --> Measure : Build and check authorization
+    Measure --> Verify : Same pair even after pushes
+    Verify --> Publish : Valid evidence and still authorized
+    Verify --> Notice : Failed sample and still authorized
+    Authorize --> Stop : Invalid or ambiguous request
+    Snapshot --> Stop : Authorization lost
+    Verify --> Stop : PR closed or request revoked
+    Publish --> [*]
+    Notice --> [*]
+    Stop --> [*]
+```
+
+GitHub pins `main` in the comment event. The event omits the PR head,
+so the dispatcher reads the most recent update to the PR branch before
+the comment. This also covers a push while the job was queued. GitHub
+timestamps have one-second resolution. If a push shares that second with
+the comment, or the last 100 branch events cannot establish the commit,
+the check stops. A missing commit never falls back to a newer one.
+
 ## Trust and cost
 
 - Both jobs check out the event's default-branch SHA without persisting
-  credentials. The dispatcher checks the live PR, both refs, repository
-  activity, PR transitions, owner comment history and workflow deliveries
-  before setup, again before comparison and on the publisher before
-  reporting. Only the first run ID for a comment qualifies. An incomplete
+  credentials. Before setup, comparison and publication the dispatcher
+  checks the request-time pair, live PR eligibility, PR transitions,
+  owner comment history and workflow deliveries. Closing the PR stops
+  publication. Only the first run ID for a comment qualifies. An incomplete
   read fails closed. This includes 100 or more recent comments, more than
   100 matching owner runs since the request, or a request three hours old.
 - Measurement and publication each have one queue, with one concurrent
@@ -49,7 +77,7 @@ reads these results.
   harness on main, and the system isolation and pinned build dependencies.
   A candidate can replay known results or run slowly. Measurements remain
   advisory. GitHub provides no atomic check-and-comment operation. A new
-  push or comment racing the last read can leave a result for the old pair.
+  command or PR closure racing the last read can leave the old result visible.
 
 ## Check one hosted sample
 
