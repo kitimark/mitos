@@ -12,7 +12,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-targets=(mitos-gate mitos-test MitosGateSuites BenchSuites)
+targets=(mitos-gate mitos-test MitosGateSuites BenchSuites PRSuites)
 gate_test_shards=3
 lean_test_shards=4
 cheat_shards=3

@@ -454,6 +454,8 @@ def backRules (ciText : String) (ci : Doc) (lanes : String) : List (Bool × Stri
     (stepWith ci "lane" "path" "${{ runner.temp }}/out",
       "lane evidence can come from the tree, and so from a cache"),
     (stepWith ci "lane" "retention-days" "7", "the lane evidence lost short retention-days"),
+    (hasLine "targets=(mitos-gate mitos-test MitosGateSuites BenchSuites PRSuites)" ls,
+      "build must include the test driver and all three suite libraries"),
     (hasLine "lean_test_shards=4" ls, "the lean-tests lanes are not four shards"),
     (countLines (lit "step ") leanTests == 1, "lean-tests must run only lake test"),
     (countLines (lit "step ") runTests == 1, "run-tests must run only the run/ suites"),

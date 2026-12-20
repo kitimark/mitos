@@ -134,7 +134,7 @@ printf 'ok   CiSelect.lean holds no refused construct and no import (self-test: 
 git_read_re='HEAD:|\b(cat-file|ls-tree|read-tree)\b|(^|[^/A-Za-z0-9_-])git(["'"'"',( ]|$).*\b(show|archive|grep|checkout|stash|restore|reset|worktree|clone|switch)\b'
 # This test and ci-select-mutants.test.py, which mutates the checks above, hold the verbs as text.
 git_reads() {  # REPO: one "file=lines" per file of lane code with a matching line, sorted
-  { git -C "$1" grep -nE "$git_read_re" -- gate gate-test tools run examples eval .github/scripts .github/actions core \
+  { git -C "$1" grep -nE "$git_read_re" -- gate gate-test tools .agents/scripts/pilot-usage.py run examples eval .github/scripts .github/actions core \
       ':!run/MitosRun/Git.lean' ':!run/RunTest/Suite/Graph.lean' ':!run/check-evidence.sh' \
       ':!eval/cheats' ':!gate/vendor' ':!.github/scripts/ci-select.test.sh' ':!.github/scripts/ci-select-mutants.test.py' || true; } |
     { grep -E '^[^:]+\.(sh|py|cjs|lean):[0-9]+:' || true; } |
@@ -153,7 +153,7 @@ allowed=(
   .github/scripts/vendor-provenance.test.sh=2
   # content-id reads the objects of the commits it is given; its tests build scratch repositories.
   gate/MitosGate/ContentId.lean=1
-  # suites verify: the suite folders gate/, gate-test/MitosGateTest/Suite, tools/BenchTest/Suite and run/RunTest/Suite by object,
+  # suites verify: the suite folders gate/, gate-test/MitosGateTest/Suite, tools/BenchTest/Suite, tools/PRTest/Suite and run/RunTest/Suite by object,
   # in prove and the test lanes; shared or gate-script paths.
   gate/MitosGate/SuitesCli.lean=5
   # Only the three fixture readers above run without a checkout. The handover probes

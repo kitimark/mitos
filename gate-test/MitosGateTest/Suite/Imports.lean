@@ -12,7 +12,7 @@ every layer's allowed and forbidden roots (Base, the YAML seam and the vendor, t
 the plugin surface, the shared table reader, `gate-test/` and the test-library firewall, and `Lake.Toml`, the one part of
 Lake that `gate/` may import), that `core/.lake` is skipped but a
 nested `.lake` or a lookalike is not, one diagnostic per file for the vendor's name, and that the
-last line names every scope with the count. `imports --policy` prints the thirteen rows, every
+last line names every scope with the count. `imports --policy` prints all rows, every
 package the root `lake-manifest.json` pins is a library root of the last row, an unknown option is
 a usage error, and the repository itself has no violation.
 -/
@@ -61,8 +61,9 @@ core/MitosProtocol.lean and core/MitosProtocol/ (shared protocol): Init, Std, Ba
 gate/MitosGate/Base.lean and gate/MitosGate/Base/: Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Lean.Data.Json, MitosGate.Base
 gate/MitosGate/Yaml.lean: Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Lean, MitosGate, {vendor}
 gate/vendor/l4yaml: Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Lean, {vendor}
-other gate/ and tools/Bench/: Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Lean, MitosGate, Lake.Toml, MitosTable, MitosProtocol.Identifier, MitosProtocol.PathList
-gate-test/ and tools/BenchTest/ (lake test): Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Lean, MitosGate, MitosGateTest
+other gate/: Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Lean, MitosGate, Lake.Toml, MitosTable, MitosProtocol.Identifier, MitosProtocol.PathList
+tools/Bench/ and tools/PR/: Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Lean, MitosGate, Bench, PR
+gate-test/, tools/BenchTest/, tools/PRTest/ and tools/TestSupport/ (lake test): Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Lean, MitosGate, MitosGateTest, Bench, PR, TestSupport
 a judged plugin or model module: Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Mitos.Core, Models
 a model's examples module: Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Mitos.Core
 any other path: Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli
@@ -315,9 +316,12 @@ def run (ctx : Context) : CheckM Unit := do
 
     put "bench/tools/BenchTest/Suite/Trial.lean" "import MitosGateTest.Suite\n"
     put "bench/tools/Bench/Acceptance.lean" "import MitosGate.AcceptanceEvidence\n"
+    put "bench/tools/PRTest/Suite/Land.lean" "import PR.Client\nimport TestSupport.Offline\n"
+    put "bench/tools/TestSupport/Offline.lean" "import MitosGateTest.Workspace\n"
+    put "bench/tools/PR/Main.lean" "import PR.Client\n"
     chk "benchmark and test dependencies" 0 "bench" zero (some 0)
-    for m in ["MitosGateTest.Suite", "BenchTest.Suite.Trial"] do
-      for p in ["tools/Bench/Acceptance.lean", "gate/MitosGate/Something.lean"] do
+    for m in ["MitosGateTest.Suite", "BenchTest.Suite.Trial", "PRTest.Suite.Land", "TestSupport.Offline"] do
+      for p in ["tools/Bench/Acceptance.lean", "tools/PR/Main.lean", "gate/MitosGate/Something.lean"] do
         put s!"bench/{p}" s!"import {m}\n"
         chk s!"{p} cannot import {m}" 1 "bench" s!"{p}:1:" (some 1)
         rm s!"bench/{p}"
@@ -350,7 +354,7 @@ def run (ctx : Context) : CheckM Unit := do
       rm s!"test-seam/gate-test/{file}"
 
   let policy ← Workspace.runGate root #["imports", "--policy"] (some root) (timeoutMs := some 120000)
-  expect "imports --policy prints all 14 rows" (policy.exitCode == 0 && policy.stdout == expectedPolicy)
+  expect "imports --policy prints all 15 rows" (policy.exitCode == 0 && policy.stdout == expectedPolicy)
     s!"imports --policy changed (exit {policy.exitCode}): {policy.stdout}"
   let roots := otherPathRoots policy.stdout
   let pins := pinnedNames (← IO.FS.readFile (root / "lake-manifest.json"))

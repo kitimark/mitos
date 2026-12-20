@@ -47,7 +47,9 @@ def projectBuild (ctx : Context) : CheckM Unit := do
     let tree := tmp / "source"
     let keep := ["tests/contracts/extract.json", "tests/contracts/run.jsonl",
       "tests/contracts/web/go.mod", "tests/contracts/sdk/go.mod", "run/RunTest/mkfixtures.sh",
-      "core/MitosProtocol/Identifier.lean", "core/MitosProtocol/PathList.lean"]
+      "core/MitosProtocol/Identifier.lean", "core/MitosProtocol/PathList.lean",
+      "tools/BenchTest/Suite/Trial.lean", "tools/PRTest/Suite/Land.lean",
+      "tools/TestSupport/Offline.lean", ".agents/scripts/pilot-usage.py"]
     for path in keep ++ ["lean-toolchain", ".github/scripts/ci-lane.sh",
         "gate/MitosGate/Workflow/CiSelect.lean"] do
       Workspace.writeFile tree path (← IO.FS.readFile (ctx.root / path))
@@ -70,6 +72,13 @@ def run (ctx : Context) : CheckM Unit := do
   projectBuild ctx
   IO.FS.withTempDir fun tmp => do
     let paths (ps : List String) : String := String.join (ps.map (· ++ "\x00"))
+    let shards := ["lean-tests-0", "lean-tests-1", "lean-tests-2", "lean-tests-3", "run-tests-0"]
+    for input in ["tools/TestSupport/Offline.lean", ".agents/scripts/pilot-usage.py"] do
+      let (code, out, err, result) ← runVerb tmp "select" (paths [input]) shards
+      expect s!"changing {input} reaches every test shard"
+        (code == 0 && out.isEmpty && err.isEmpty &&
+          result == some "[\"lean-tests-0\",\"lean-tests-1\",\"lean-tests-2\",\"lean-tests-3\",\"run-tests-0\"]\n")
+        s!"exit {code}, stdout {repr out}, stderr {repr err}, result {repr result}"
     let (code, out, err, result) ← runVerb tmp "select"
       (paths ["docs/process.md", "plan/phase-3.md"]) ["core", "eval", "gate-tests-0"]
     expect "select: a change of no-lane paths selects none of the lanes it is given"

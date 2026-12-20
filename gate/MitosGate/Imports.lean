@@ -26,7 +26,7 @@ def tableRoot : String := "MitosTable"
 def identifierRoot : String := "MitosProtocol.Identifier"
 def pathListRoot : String := "MitosProtocol.PathList"
 
-/-- The library of `lake test` (`gate-test/` and `tools/BenchTest/`), which `mitos-gate` never links. -/
+/-- The library of `lake test` (gate and engineering-tool tests), which `mitos-gate` never links. -/
 def testRoot : String := "MitosGateTest"
 
 inductive Layer where
@@ -40,6 +40,7 @@ inductive Layer where
   | seam
   | vendor
   | gate
+  | tool
   | gateTest
   | plugin
   | examples
@@ -56,7 +57,8 @@ def Layer.own : Layer → List String
   | .seam => ["Lean", "MitosGate", vendorName]
   | .vendor => ["Lean", vendorName]
   | .gate => ["Lean", "MitosGate", lakeToml, tableRoot, identifierRoot, pathListRoot]
-  | .gateTest => ["Lean", "MitosGate", testRoot]
+  | .tool => ["Lean", "MitosGate", "Bench", "PR"]
+  | .gateTest => ["Lean", "MitosGate", testRoot, "Bench", "PR", "TestSupport"]
   | .plugin => ["Mitos.Core", "Models"]
   | .examples => ["Mitos.Core"]
   | .outside => []
@@ -64,7 +66,7 @@ def Layer.own : Layer → List String
 def Layer.allowed (l : Layer) : List String := libraryRoots ++ l.own
 
 def Layer.all : List Layer :=
-  [.spec, .impl, .proofs, .challenge, .table, .protocol, .base, .seam, .vendor, .gate, .gateTest, .plugin,
+  [.spec, .impl, .proofs, .challenge, .table, .protocol, .base, .seam, .vendor, .gate, .tool, .gateTest, .plugin,
     .examples, .outside]
 
 theorem Layer.mem_all (l : Layer) : l ∈ Layer.all := by
@@ -141,7 +143,10 @@ def rows : List Row := [
   ⟨seamFile, .file, .seam⟩,
   ⟨"gate", .tree, .gate⟩,
   ⟨"gate-test", .tree, .gateTest⟩,
-  ⟨"tools/Bench", .tree, .gate⟩,
+  ⟨"tools/Bench", .tree, .tool⟩,
+  ⟨"tools/PR", .tree, .tool⟩,
+  ⟨"tools/PRTest", .tree, .gateTest⟩,
+  ⟨"tools/TestSupport", .tree, .gateTest⟩,
   ⟨"tools/BenchTest", .tree, .gateTest⟩]
 
 def Row.matches (r : Row) (file : System.FilePath) : Bool :=
@@ -169,8 +174,9 @@ def Layer.place : Layer → String
   | .base => "gate/MitosGate/Base.lean and gate/MitosGate/Base/"
   | .seam => seamFile.toString
   | .vendor => "gate/vendor/l4yaml"
-  | .gate => "other gate/ and tools/Bench/"
-  | .gateTest => "gate-test/ and tools/BenchTest/ (lake test)"
+  | .gate => "other gate/"
+  | .tool => "tools/Bench/ and tools/PR/"
+  | .gateTest => "gate-test/, tools/BenchTest/, tools/PRTest/ and tools/TestSupport/ (lake test)"
   | .plugin => "a judged plugin or model module"
   | .examples => "a model's examples module"
   | .outside => "any other path"
@@ -211,15 +217,24 @@ def sayRoots : List String → String
 #guard allowedFor "eval/score/Score.lean" == libraryRoots
 #guard allowedFor "core/Mitos/CoreX.lean" == Layer.impl.allowed
 #guard allowedFor "gate-test/MitosGateTest/Main.lean" ==
-  libraryRoots ++ ["Lean", "MitosGate", "MitosGateTest"]
+  libraryRoots ++ ["Lean", "MitosGate", "MitosGateTest", "Bench", "PR", "TestSupport"]
 #guard allowedFor "gate-tests/X.lean" == libraryRoots
 #guard allowedFor "gate/MitosGateTest/X.lean" == Layer.gate.allowed
-#guard (rows.filter (·.layer == .gateTest)).map (·.path.toString) == ["gate-test", "tools/BenchTest"]
-#guard allowedFor "tools/Bench/Acceptance.lean" == Layer.gate.allowed
+#guard (rows.filter (·.layer == .gateTest)).map (·.path.toString) ==
+  ["gate-test", "tools/PRTest", "tools/TestSupport", "tools/BenchTest"]
+#guard allowedFor "tools/Bench/Acceptance.lean" == Layer.tool.allowed
 #guard allowedFor "tools/BenchTest/Suite/Trial.lean" == Layer.gateTest.allowed
 
 theorem no_bench_test_import (l : Layer) :
     ∀ r ∈ l.allowed, rootHead r ≠ "BenchTest".toList := by
   cases l <;> decide
+
+theorem no_pr_test_import (l : Layer) :
+    ∀ r ∈ l.allowed, rootHead r ≠ "PRTest".toList := by
+  cases l <;> decide
+
+theorem no_production_test_support (l : Layer) (hl : l ≠ .gateTest) :
+    ∀ r ∈ l.allowed, rootHead r ≠ "TestSupport".toList := by
+  cases l <;> first | exact absurd rfl hl | decide
 
 end MitosGate.Imports

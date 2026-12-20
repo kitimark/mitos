@@ -182,26 +182,33 @@ def run (ctx : Context) : CheckM Unit := do
   exitCase "an empty selection: exit 1" [passing] ["--shard", "1/2"] 1 "the selection holds no suite"
   exitCase "--list prints the selection in path order" [failing, passing] ["--list"] 0
     s!"{passing.path}\n{failing.path}\n"
+  let pr := { passing with module := `PRTest.Suite.APass }
   let bench := { passing with module := `BenchTest.Suite.APass }
-  let (code, out, (recFiles, verifyOut)) ← drive [passing, failing, bench] ["--record-dir", "@rec"]
+  let (code, out, (recFiles, verifyOut)) ← drive [passing, failing, bench, pr] ["--record-dir", "@rec"]
     fun tmp => do
       let dir := recDir tmp
       let files := (← dir.readDir).map (·.fileName)
       return (files.qsort (· < ·) |>.toList, ← verify ctx (tmp / "repo") dir)
   expect "with --record-dir, a failed suite still exits 1" (code == 1) s!"exit {code}; {out}"
   expectEq "the record directory holds record.tsv and one log per suite" recFiles
-    ["000.log", "001.log", "002.log", "record.tsv"]
+    ["000.log", "001.log", "002.log", "003.log", "record.tsv"]
   let (_, _, saved) ← drive [passing] ["--record-dir", "@rec"] fun tmp =>
     IO.FS.readFile (recDir tmp / "000.log")
   expectEq "a saved log holds no time" saved (MitosGateTest.Driver.logText passing #[{ name := "passes", status := .pass }])
   expect "suites verify refuses the record of a failed suite" (verifyOut.exitCode == 1 &&
     ((verifyOut.stdout ++ verifyOut.stderr).splitOn s!"suite {failing.path} exited 1").length > 1)
     s!"exit {verifyOut.exitCode}: {verifyOut.stdout}{verifyOut.stderr}"
-  let (code, out, verifyOut) ← drive [passing, bench] ["--record-dir", "@rec"] fun tmp =>
+  let (code, out, verifyOut) ← drive [passing, bench, pr] ["--record-dir", "@rec"] fun tmp =>
     verify ctx (tmp / "repo") (recDir tmp)
   expect "suites verify accepts the record of a run that passed" (code == 0 &&
-    verifyOut.exitCode == 0 && (verifyOut.stdout.splitOn "verified 2 suites").length > 1)
+    verifyOut.exitCode == 0 && (verifyOut.stdout.splitOn "verified 3 suites").length > 1)
     s!"driver exit {code}: {out}; verify exit {verifyOut.exitCode}: {verifyOut.stdout}{verifyOut.stderr}"
+  let badTool := { failing with module := `PRTest.Suite.APass }
+  let (code, out, rejected) ← drive [passing, bench, badTool] ["--record-dir", "@rec"] fun tmp =>
+    verify ctx (tmp / "repo") (recDir tmp)
+  expect "a failed PR suite with the same basename as two passing suites fails verification"
+    (code == 1 && rejected.exitCode == 1 && (rejected.stdout ++ rejected.stderr).contains
+      s!"suite {badTool.path} exited 1") s!"{out}{rejected.stdout}{rejected.stderr}"
   let (code, out, written) ← drive [passing] ["--record-dir", "@rec"] (runIdEnv := none) fun tmp =>
     (recDir tmp).pathExists
   expect "no GITHUB_RUN_ID: exit 1 and no record" (code == 1 && !written &&
