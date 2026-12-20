@@ -36,18 +36,43 @@ each piece of work is an issue in its milestone.
 ## Scan repositories
 
 From the repository root after [Linux setup](docs/process.md#4-local-setup),
-scan the pinned sample into a new directory and read the result.
+scan the sample into a new directory. The last two flags designate 13 Go
+manifests for the report views and check the 20 expected repository pairs.
 
 ```sh
 lake build mitos-gate
 lake --dir run build mitos
 export PATH="$PWD/run/.lake/build/bin:$PATH"
-mitos scan --repos run/repos.tsv --out results
+mitos scan --repos run/repos.tsv --out results \
+  --pinned examples/acme/Models/GoMod/Corpus --expect run/pinned-pairs.tsv
+```
+
+### Who declares a dependency on gRPC?
+
+With just the executable and the saved report, try this five-minute exercise
+offline. Find the consumers, locate both ends of one match and identify a
+limit on what the evidence proves.
+
+```sh
+mitos consumers google.golang.org/grpc --report results/graph.json
+mitos explain argo-cd grpc --report results/graph.json
 mitos providers results/graph.json
 ```
 
-The viewer also works offline with just the binary and a saved report.
-[Try two local repositories and verify a dependency against Git](run/README.md#local-example).
+Use the **module path** for `consumers` and the **repository names** for
+`explain`, consumer first. Check that the view says `13 designated files`.
+Without `--pinned` the view also includes other files, such as Go imports.
+
+The [six declaring consumers](run/pinned-pairs.tsv) are argo-cd, etcd, gh-cli, kubernetes,
+prometheus and traefik. In `argo-cd -> grpc`, the same 22 bytes start at
+offset 5428 in Argo CD's `go.mod` and 7 in gRPC's. These offsets start at
+zero. A module path match leaves the deployed version unknown. The scan
+also reports 32 skips across all repositories. The unresolved references
+shown for Argo CD have no assigned provider.
+
+[Check the source lines at both commits](run/README.md#read-the-real-sample-by-provider)
+or [verify a saved report](run/README.md#verify-a-saved-report).
+For a smaller example, [try two local repositories](run/README.md#local-example).
 
 ## Read the PR-state hook
 
