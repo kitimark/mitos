@@ -27,13 +27,14 @@ theorem a `breaks=` case names and a `breaks=` manifest for a `survives=` candid
 case, a cheat case and an ill-typed candidate on the hint list, writes the same folders on a second
 run, and refuses an `--out` inside a cases folder. It judges nothing: the comparator does that.
 
-`packages` (P1 to P23): `mitos-mutants` reuses core's packages. It judges one case in the checkout,
-then in a scratch copy of core whose lakefile requires a scratch git package that the Challenge and
-a proof import. `lake update` (in the copy's core, root and `eval/mutants`, which share core's
-packages) clones the packages from their URLs, and `lake build` builds core there. The second
-verdict and summary must be the first's, the run must leave the copy's packages tree byte for byte
-as it was and fetch nothing, and with the scratch package deleted the run must stop with exit 2
-before it judges anything. Each check prints `ok   <name>`; the suite stops at its first failure.
+`packages` (P1 to P23): `mitos-mutants` reuses core's packages. While judging one case in the checkout,
+it prepares a scratch copy of core, then judges the case there. The copy requires a scratch git
+package that the Challenge and a proof import. `lake update` (in the copy's core, root and
+`eval/mutants`, which share core's packages) clones the packages from their URLs. `lake build`
+builds core there. The second verdict and summary must match the first. The run must leave the
+copy's packages tree byte for byte as it was and fetch nothing. With the scratch package deleted,
+the run must stop with exit 2 before it judges anything. Each check prints `ok   <name>`. The
+suite reports the first failure in check order.
 -/
 
 open System (FilePath)
@@ -237,19 +238,7 @@ def git (dir : FilePath) (args : Array String) : IO String := do
     throw <| IO.userError s!"git {" ".intercalate args.toList} in {dir} exit {r.code}: {r.err}"
   return r.out
 
-def suite (root exe tmp : FilePath) : IO Unit := do
-  let judge (cwd : FilePath) : IO Ran := exec exe.toString #[case] cwd
-  let plain ← judge root
-  check "P1 the run in the checkout exits 0" (plain.code == 0) s!"exit {plain.code}: {plain.err}"
-  check "P2 the run in the checkout prints its report" (!plain.out.isEmpty)
-  let errLines := (lines plain.err).filter (!·.isEmpty)
-  if ← listsPackages (root / "core" / "lake-manifest.json") then
-    check "P3 core lists packages, and the run's standard error is one packages line"
-      (errLines.length == 1 && errLines.all linkLine) plain.err
-  else
-    check "P3 core lists no packages, and the run's standard error is empty" plain.err.isEmpty plain.err
-  let first := verdict plain.out
-  check s!"P4 the run in the checkout has a verdict for {case}" (!first.isEmpty) plain.out
+def prepareCopy (root tmp : FilePath) : IO FilePath := do
   let toy := tmp / "toy"
   IO.FS.createDirAll toy
   discard <| git tmp #["init", "-q", "-b", "main", "toy"]
@@ -277,6 +266,28 @@ def suite (root exe tmp : FilePath) : IO Unit := do
     let log ← lake s!"P{n} lake update in the copy's {w} exits 0" d #["update"] noHook
     check s!"P{n + 1} lake update in the copy's {w} runs no Mathlib cache hook" (!has log "cache get") log
   discard <| lake "P11 lake build in the copy's core exits 0" (wt / "core") #["build"]
+  return wt
+
+def suite (root exe tmp : FilePath) : IO Unit := do
+  let judge (cwd : FilePath) : IO Ran := exec exe.toString #[case] cwd
+  -- The checkout writes its own logs. The copy reads sources only and has its own
+  -- packages and build tree. Collect setup errors as data so we always join the
+  -- checkout task before cleanup, and replay the checks in their original order.
+  let checkout ← IO.asTask (judge root) .dedicated
+  let (log, prepared) ← IO.FS.withIsolatedStreams (prepareCopy root tmp).toBaseIO
+  let plain ← IO.ofExcept (← IO.wait checkout)
+  check "P1 the run in the checkout exits 0" (plain.code == 0) s!"exit {plain.code}: {plain.err}"
+  check "P2 the run in the checkout prints its report" (!plain.out.isEmpty)
+  let errLines := (lines plain.err).filter (!·.isEmpty)
+  if ← listsPackages (root / "core" / "lake-manifest.json") then
+    check "P3 core lists packages, and the run's standard error is one packages line"
+      (errLines.length == 1 && errLines.all linkLine) plain.err
+  else
+    check "P3 core lists no packages, and the run's standard error is empty" plain.err.isEmpty plain.err
+  let first := verdict plain.out
+  check s!"P4 the run in the checkout has a verdict for {case}" (!first.isEmpty) plain.out
+  IO.print log
+  let wt ← IO.ofExcept prepared
   let pkgs := wt / "core" / ".lake" / "packages"
   check "P12 the scratch package is in the copy's core/.lake/packages" (← (pkgs / "toypkg").isDir)
   let before ← treeHash pkgs
