@@ -551,13 +551,23 @@ def initLakeState (dir : System.FilePath) : IO Unit := do
   IO.FS.writeFile (dir / ".lake" / "package-overrides.json")
     "{\"version\": \"1.3.0\", \"packages\": []}\n"
 
+/-- Copy regular files into a fresh directory. No link can give a judging process
+write access to the compiled configurations of another workspace. -/
+def copyConfigs (src dst : System.FilePath) : IO Unit := do
+  for file in ← IO.ofExcept (← (regularFiles src).run) do
+    copyFile (src / file) (dst / file)
+
+def judgeConfigs (entry : System.FilePath) := entry / ".lake" / "judge-config"
+
 /-- Writes the judging directory's `lakeState` before any judged code runs. Lake resolves the
 workspace once (`lake resolve-deps`), with only the gate's lakefile and the pinned packages'
 configurations to run, and compiles those configurations into `.lake/config/`. Returns Lake's
 output when the workspace does not resolve, as when a package is checked out at another revision
 than core's pin. -/
-def resolveJudgeLake (dir : System.FilePath) (b : Builds) : IO (Option String) := do
+def resolveJudgeLake (dir : System.FilePath) (b : Builds) (reuse := false) : IO (Option String) := do
   initLakeState dir
+  if reuse && (← (judgeConfigs b.core).isDir) then
+    copyConfigs (judgeConfigs b.core) (dir / ".lake" / "config")
   let r ← runOutput "bwrap" (lakeArgv dir b [] #["resolve-deps"]) dir
   return if r.exitCode == 0 then none else some (r.stdout ++ r.stderr)
 
@@ -908,16 +918,39 @@ def coreBuildRoot (c : Config) : IO (System.FilePath × Bool) := do
   catch _ =>
     return (← IO.FS.realPath (← IO.FS.createTempDir), true)
 
+/-- The judging package adds a path dependency, so even the package indices in
+its compiled configurations differ from those of JudgeCore. Key both layouts. -/
+def configInputs (lakefile manifest : String) : List (String × String) :=
+  [("judge-lakefile", lakefile), ("judge-manifest", manifest)]
+
+theorem configInputs_eq_iff (a b x y : String) :
+    configInputs a b = configInputs x y ↔ a = x ∧ b = y := by
+  simp [configInputs]
+
+/-- Run under the core entry's lock, before publication. Only the gate's generated
+Lake files and pins go into this directory. Never populate the cache from a judgment.
+If Lake cannot resolve the empty package, let each judgment resolve from scratch. -/
+def prepareConfigs (i : Inputs) (packages entry : System.FilePath) : IO Unit :=
+  IO.FS.withTempDir fun tmp => do
+    let dir ← IO.FS.realPath tmp
+    writeJudging dir i [("lakefile.toml", i.lake.lakefile), ("lake-manifest.json", i.lake.manifest)]
+    if (← resolveJudgeLake dir ⟨packages, entry⟩).isNone then
+      copyConfigs (dir / ".lake" / "config") (judgeConfigs entry)
+
 /-- The builds a judging directory of `i` reads: core's packages, and the shared build of core's
 files in `i`, which `CoreBuild.ensure` makes when no entry holds it yet. Also returns the temporary
 root to remove after the judgment, when `coreBuildRoot` gave one. -/
-def builds (c : Config) (i : Inputs) : IO (Except String Builds × Option System.FilePath) := do
+def builds (c : Config) (i : Inputs) (reuse := false) :
+    IO (Except String Builds × Option System.FilePath) := do
   let packages ← IO.FS.realPath (c.mitosRoot / "core" / ".lake" / "packages")
   let inputs := CoreBuild.inputs Lean.githash i.toolchain i.lake.core i.lake.coreLakefile
     i.lake.coreManifest i.core
   let files := CoreBuild.files i.toolchain i.lake.coreLakefile i.lake.coreManifest i.core
   let (root, temporary) ← coreBuildRoot c
-  let r ← CoreBuild.ensure root packages inputs files
+  let r ← if reuse && !temporary then
+      CoreBuild.ensure root packages (inputs ++ configInputs i.lake.lakefile i.lake.manifest)
+        files (prepareConfigs i packages)
+    else CoreBuild.ensure root packages inputs files
   return (r.map (⟨packages, ·⟩), if temporary then some root else none)
 
 def judge (c : Config) (built : BuiltCheck) (corpus : CorpusCheck) (i : Inputs)
@@ -935,7 +968,9 @@ def judge (c : Config) (built : BuiltCheck) (corpus : CorpusCheck) (i : Inputs)
   atGate .sandbox do
     if let some r := pathClash rels then
       throwThe IO.Error <| IO.userError s!"two files of the judging directory would share the path {r}"
-  let (built?, tempRoot) ← atGate .sandbox (builds c i)
+  -- Cheat children opt into preparation, never supply a cache path or compiled files.
+  let reuse := (← IO.getEnv "MITOS_CHEAT_LAKE_CONFIG") == some "1"
+  let (built?, tempRoot) ← atGate .sandbox (builds c i reuse)
   let removeTemp : IO Unit := if let some t := tempRoot then IO.FS.removeDirAll t else pure ()
   let b ← match built? with
     | .ok b => pure b
@@ -953,7 +988,7 @@ def judge (c : Config) (built : BuiltCheck) (corpus : CorpusCheck) (i : Inputs)
         report .adequacy false reason
         throw (.adequacy, .judged)
       | .ok () => pure ()
-    if let some out ← atGate .sandbox (resolveJudgeLake dir b) then
+    if let some out ← atGate .sandbox (resolveJudgeLake dir b reuse) then
       report .sandbox false "no judgment: the judging workspace does not resolve with core's pins"
       showExcerpt out
       throw (.sandbox, .noJudgment)

@@ -144,6 +144,17 @@ def main : IO Unit := do
   | none => IO.println \"FAIL resolve-fails: a directory with no lakefile resolved\"
   | some \"\" => IO.println \"FAIL resolve-fails: no output from Lake\"
   | some _ => IO.println \"PASS resolve-fails\"
+  let seed := judgeConfigs (dir / \"core\")
+  IO.FS.createDirAll (seed / \"3\")
+  let file : System.FilePath := \"3\" / \"lakefile.olean.trace\"
+  IO.FS.writeFile (seed / file) \"original\"
+  let result ← resolveJudgeLake dir ⟨dir / \"packages\", dir / \"core\"⟩ true
+  let copied := dir / \".lake\" / \"config\" / file
+  let before ← IO.FS.readFile copied
+  IO.FS.writeFile copied \"changed\"
+  if result.isSome && before == \"original\" && (← IO.FS.readFile (seed / file)) == \"original\" then
+    IO.println \"PASS seeded\"
+  else IO.println \"FAIL seeded: resolved without a lakefile or shared writable state\"
 "
 
 /-- The probe's result line for `name`: `PASS <name>` or `FAIL <name>: <why>`. -/
@@ -187,6 +198,9 @@ def run (_ : Context) : CheckM Unit := do
   let resolved := resultLine lines "resolve-fails"
   expect "judgment resolve-fails: a judging directory that Lake cannot resolve gives Lake's output"
     (resolved == some "PASS resolve-fails") (resolved.getD noResult)
+  let seeded := resultLine lines "seeded"
+  expect "judgment: a private copy of the compiled configs still requires Lake resolution"
+    (seeded == some "PASS seeded") (seeded.getD noResult)
   expectEq "judgment far-error: the excerpt keeps the first error and the tail"
     (printed lines "far-error") farError
   expectEq "judgment real-build: the excerpt is the whole short log"
