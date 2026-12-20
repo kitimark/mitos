@@ -9,8 +9,8 @@ meta import MitosGateTest.Suite
 /-!
 `MitosGate.Parallel.runJobs` against the world its theorems cannot see: real tasks. The proofs hold
 for every answer `IO.waitAny'` could give, and leave to these checks that the handler launches
-`run items[i]` and tags it with `i`. Sleeps are 100 ms or more apart, so a loaded machine can slow
-a check but not reorder what it observes.
+`run items[i]` and tags it with `i`. The reverse-order check releases each job only when the
+next job has been observed, so scheduler delays cannot swap two completions.
 -/
 
 namespace MitosGateTest.Suite.Parallel
@@ -29,8 +29,18 @@ def run (_ : Context) : CheckM Unit := do
   -- Results come back in input order, although the jobs end in reverse order.
   let ended ← IO.mkRef ([] : List Nat)
   let ready ← IO.mkRef ([] : List Nat)
-  let rs ← runJobs 4 [0, 1, 2, 3] (fun i => do IO.sleep (UInt32.ofNat (150 * (3 - i))); pure i)
-    (hooks := { onDone := fun i _ => ended.modify (· ++ [i]),
+  let done ← (List.range 4).mapM fun _ => (IO.Promise.new : BaseIO (IO.Promise Unit))
+  let job (i : Nat) : IO Nat := do
+    let some next := done[i + 1]? | return i
+    -- Bound the wait so a missing callback fails the test instead of hanging it.
+    for _ in [:1000] do
+      if ← next.isResolved then return i
+      IO.sleep 5
+    throw <| IO.userError s!"job {i} timed out waiting for onDone {i + 1}"
+  let rs ← runJobs 4 [0, 1, 2, 3] job
+    (hooks := { onDone := fun i _ => do
+                  ended.modify (· ++ [i])
+                  if let some signal := done[i]? then signal.resolve (),
                 onReady := fun i v => do
                   if ok? v != some i then throw (IO.userError "onReady got another job's result")
                   ready.modify (· ++ [i]) })
