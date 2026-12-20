@@ -70,17 +70,18 @@ def check():
     tip = dict(type="commit", sha=head)
     fake = {"pulls/42": pull, "git/ref/heads/main": dict(ref="refs/heads/main", object=dict(type="commit", sha=base)),
             "git/ref/heads/topic": dict(ref="refs/heads/topic", object=tip),
-            "activity?ref=refs%2Fheads%2Ftopic&direction=desc&per_page=1": [activity]}
+            "activity?ref=refs%2Fheads%2Ftopic&direction=desc&per_page=1": [activity],
+            "stacks?pull_request=42&per_page=100": []}
     with patch.object(land, "get", lambda path, repository=None: fake[path]):
         req = land.authorization(env, event(first))
-        assert land.current(req, head)
+        assert land.current(req, {42: head})
         activity["timestamp"] = stamp
         refuses(lambda: land.authorization(env, event(first)), "changed at or after")
         tip["sha"] = "c" * 40
-        refuses(lambda: land.current(req, head), "branch moved")
+        refuses(lambda: land.current(req, {42: head}), "branch moved")
         tip["sha"] = head
         pull["head"]["sha"] = "d" * 40
-        refuses(lambda: land.current(req, head), "head moved")
+        refuses(lambda: land.current(req, {42: head}), "head moved")
     print("changed heads")
 
 

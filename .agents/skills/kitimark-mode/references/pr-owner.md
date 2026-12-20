@@ -14,9 +14,9 @@ and replies, including on outside PRs. Never call your own work independently re
    before it pushes: the run fails with `local Git rebase failed`, and the branch stays as it was.
    The PR then gets a PR owner (see `references/root.md`, Catching the user up), who rebases by
    hand, resolves, reruns the checks and force-pushes with a lease. An outside agent's PR goes
-   back to that agent instead (see Outside branches). Land replays no fork's PR, and it replays a
-   PR in a GitHub stack only when no other PR of the stack is open. Otherwise the stack is
-   rebased as a whole (see `references/stacks.md`, **Stacks**).
+   back to that agent instead (see Outside branches). Land replays no fork's PR. For a PR in a GitHub stack, Land
+   replays the whole stack and merges the PR with every open PR below it (see
+   `references/stacks.md`, **Stacks**).
 2. Before pushing, run locally every check in the `docs/process.md` check matrix that the change
    can affect. For Lean work, that includes `cd core && lake check` and
    `lake comparator --paranoid`.
