@@ -379,8 +379,23 @@ def publish(local, req, candidates, token):
             and sorted(row[1] for row in rows) == sorted(refspecs),
             "Git did not report a forced update to the PR source")
     for n, source, head, candidate in changed:
-        expect_ref(source, candidate, req.repository)
+        pushed(n, source, head, candidate, req.repository)
         print(f"Published PR {n} from {head} to {candidate} on base {req.base}", flush=True)
+
+
+def pushed(number, source, head, candidate, repository):
+    """Git reported the forced update, but GitHub's ref API can still answer with the head before
+    it for a moment (#1302's first /land). Read the branch again while it shows that old head, and
+    stop on any other commit."""
+    for attempt in range(READ_ATTEMPTS):
+        if attempt:
+            sleep(READ_BACKOFF * 2 ** (attempt - 1))
+        now = read_ref(source, repository)
+        if now == candidate:
+            return
+        if now != head:
+            break
+    raise Stop(f"the branch of PR #{number} reads {now}, not Land's push {candidate}")
 
 
 def green_one(number, source):

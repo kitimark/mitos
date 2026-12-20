@@ -346,7 +346,7 @@ class OwnerCommand(unittest.TestCase):
             self.invoke()
         self.assertEqual((self.pushes, self.requests), ([], []))
 
-    def test_publish_verifies_the_source_immediately_after_the_push(self):
+    def test_publish_verifies_the_source_after_the_push(self):
         self.advance_main()
         def stale_readback(path, data):
             if self.pushes:
@@ -354,10 +354,42 @@ class OwnerCommand(unittest.TestCase):
                 data["object"]["sha"] = self.head
             return data
         self.transform = stale_readback
-        with self.assertRaisesRegex(land.Stop, "branch moved"):
+        self.wait.side_effect = None
+        with self.assertRaisesRegex(land.Stop, "not Land's push"):
             self.invoke()
         self.assertEqual(len(self.pushes), 1)
         self.assertEqual(self.requests, [])
+
+    def test_push_readback_lag_reads_the_branch_again(self):
+        self.advance_main()
+        lag = []
+        def stale(path, data):
+            if path == "git/ref/heads/spec/topic%2315" and self.pushes and len(lag) < 2:
+                lag.append(path)
+                data["object"]["sha"] = self.head
+            return data
+        self.transform = stale
+        self.wait.side_effect = None
+        self.invoke()
+        self.assertEqual(len(lag), 2)
+        self.assertEqual(self.wait.call_args_list[:2], [((2,),), ((4,),)])
+        self.assertEqual(self.requests[0][2]["sha"], self.tip(SOURCE))
+
+    def test_push_readback_that_stays_old_or_shows_another_commit_stops(self):
+        for name, sha in (("old", lambda: self.head), ("other", lambda: self.base)):
+            with self.subTest(name=name):
+                self.setUp()
+                self.advance_main()
+                def stale(path, data):
+                    if path == "git/ref/heads/spec/topic%2315" and self.pushes:
+                        data["object"]["sha"] = sha()
+                    return data
+                self.transform = stale
+                self.wait.side_effect = None
+                with self.assertRaisesRegex(land.Stop, "not Land's push"):
+                    self.invoke()
+                self.assertEqual(self.wait.call_count, 3 if name == "old" else 0)
+                self.assertEqual(self.requests, [])
 
     def test_refused_push_logs_gits_own_error_without_a_token_or_a_workflow_command(self):
         self.advance_main()
