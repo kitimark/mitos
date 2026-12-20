@@ -159,6 +159,10 @@ allowed=(
   # Only the three fixture readers above run without a checkout. The handover probes
   # that both object lookup and restore fail. Keep the count for all other readers.
   .github/scripts/runner-inputs.sh=2
+  # Local comparison only. Read the committed gate and runner plus pinned inputs,
+  # then clone the synthetic repositories. CI exercises scan with disposable
+  # fixtures only. It never calls snapshot, prepare, sample or run.
+  tools/Bench/observe.py=8
 )
 printf '%s\n' "${allowed[@]}" | grep -v '^ *#' | sort > "$work/allowed"
 git_reads "$here" > "$work/found"
