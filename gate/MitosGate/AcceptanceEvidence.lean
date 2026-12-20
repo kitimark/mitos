@@ -12,9 +12,14 @@ All expectations come from the verifier's checkout and workflow context.
 -/
 namespace MitosGate.AcceptanceEvidence
 
-/-- Keep the slowest and shortest observations from #1240 together. New plugins
-automatically participate on the other runner. Neither name is an inventory. -/
-def onLeft (name : String) : Bool := name == "GhaUses" || name == "ToyRequire"
+/-- After #1287 the GhaUses worker has room for GoImport. New names still go
+to the other worker. Both workers and verifiers use the live inventory. -/
+def onLeft (name : String) : Bool :=
+  name == "GhaUses" || name == "GoImport"
+
+theorem onLeft_iff (name : String) :
+    onLeft name = true ↔ name ∈ ["GhaUses", "GoImport"] := by
+  simp [onLeft]
 
 def left (xs : List String) := xs.filter onLeft
 def right (xs : List String) := xs.filter fun name => !onLeft name

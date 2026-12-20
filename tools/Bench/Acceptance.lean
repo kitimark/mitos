@@ -13,8 +13,8 @@ namespace Bench.Acceptance
 
 def sample := ["GhaUses", "GoEnv", "GoImport", "GoMod", "ToyRequire"]
 #guard valid sample
-#guard left sample == ["GhaUses", "ToyRequire"]
-#guard right sample == ["GoEnv", "GoImport", "GoMod"]
+#guard left sample == ["GhaUses", "GoImport"]
+#guard right sample == ["GoEnv", "GoMod", "ToyRequire"]
 #guard right (sample ++ ["Another"]) == right sample ++ ["Another"]
 #guard !valid (sample ++ ["GoEnv"])
 #guard !valid (sample ++ ["--list"])

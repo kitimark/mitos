@@ -5,8 +5,9 @@
 Whenever pull request CI selects acceptance, it schedules two separate
 hosted runners, `accept-0` and `accept-1`. Each starts from the same build,
 discovers the inventory again and runs whole-inventory lint before judging
-its assigned records. One takes GhaUses and ToyRequire, the other takes all
-remaining names. Every plugin still runs through the existing paranoid gate
+its assigned records. `accept-0` takes GhaUses and GoImport.
+`accept-1` takes all remaining names, including new plugins.
+Every plugin still runs through the existing paranoid gate
 and Git record check. The gates, sandbox limits and per-file workers stay
 unchanged. The partition must be disjoint, exhaustive and nonempty on each
 side. The selector falls back to the full PR inventory on invalid output.
@@ -24,6 +25,14 @@ that promoted parallel acceptance to restore serial PR checks. To compare
 latency, report the span of both jobs, including queue skew, the sum of
 runner times, and the elapsed time through `gate`. A shorter acceptance
 span need not shorten the workflow if another job finishes later.
+
+To recalibrate after a proof cost changes, compare the `accept-ci` plugin
+times across several full PR runs. After #1287, swapping GoImport and
+ToyRequire kept each worker's first plugin and plugin count in place.
+Add the net time moved to one job's finish and subtract it from the
+other's, holding both starts fixed. Check the estimated span against live
+jobs since runner speeds vary. Both workers use `onLeft` in
+`gate/MitosGate/AcceptanceEvidence.lean`. No job reads past timings.
 
 ## Manual timing trial
 
@@ -46,8 +55,7 @@ The program discovers all names from the gate and lints **all** of them before
 judging the selected ones. A common per-plugin command makes timings comparable.
 It repeats Lake startup and the record checks for each plugin, so compare with
 the paired serial control. The first plugin can pay shared build costs on each
-runner. Seven earlier serial runs suggested trying GhaUses and ToyRequire
-together, with all remaining names on the other runner.
+runner. Both trial workers use the same partition as the PR checks.
 
 For each repetition, use the job logs and GitHub start and finish times.
 

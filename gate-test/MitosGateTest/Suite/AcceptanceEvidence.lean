@@ -159,6 +159,15 @@ esac
 
 def run (ctx : MitosGateTest.Context) : CheckM Unit := do
   requiredCi ctx
+  -- Same successful records in both pairs. GoImport and ToyRequire swap workers.
+  let names := ["GhaUses", "GoEnv", "GoImport", "GoMod", "ToyRequire"]
+  let slot (ps : List String) : Slot :=
+    ⟨lintLog names.length, ps.map fun p => (p, log p "1")⟩
+  let agreesWithSerial := verify names (slot names)
+  expect "the new split covers every serial result"
+    (agreesWithSerial (slot ["GhaUses", "GoImport"]) (slot ["GoEnv", "GoMod", "ToyRequire"]))
+  expect "the old split fails even with all five results"
+    (!agreesWithSerial (slot ["GhaUses", "ToyRequire"]) (slot ["GoEnv", "GoImport", "GoMod"]))
   let ok := verify inputs.names serial workerA
   expect "both partitions match serial despite different built check times" (ok workerB)
   expect "missing result" (!ok { workerB with records := workerB.records.take 1 })
