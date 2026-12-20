@@ -128,6 +128,15 @@ def measure(command, limit):
     return metrics, data
 
 
+def configure_build(src):
+    # Match the gate's compiler stack budget (Accept.lean, #673). Dedicated
+    # tasks reserve a stack each even with LEAN_NUM_THREADS=2. Only these
+    # private copies of the trusted package configurations change.
+    for name in ("lakefile.toml", "core/lakefile.toml", "run/lakefile.toml"):
+        config = src / name
+        config.write_bytes(b'moreLeanArgs = ["--tstack=65536"]\n' + config.read_bytes())
+
+
 def sources(folder, rev, harness):
     try:
         found = git("rev-parse", "--quiet", "--verify", rev + "^{commit}").strip().decode()
@@ -144,6 +153,7 @@ def sources(folder, rev, harness):
     if git("diff-tree", "--no-commit-id", "-r", "--name-only", harness, rev, "--", *pins):
         raise ValueError("revision changes pinned inputs")
     snapshot(src, harness, [*pins, "lakefile.toml", "run/lakefile.toml"])
+    configure_build(src)
     program = snapshot(src, rev, ["gate", "run/Main.lean", "run/MitosRun", "run/MitosRun.lean"])
     mounts = [(src, "/src", False)]
     for subdir in [".lake", "core/.lake/build", "core/.lake/config", "run/.lake", "workers"]:
@@ -302,6 +312,16 @@ def scan(toolchain, mounts, folder, job, full, plugins, record):
                 duplicateInputs=shared, launches=evidence["files"] - hits - shared)
 
 
+def checkpoint(dest, stage):
+    # The sandbox never mounts dest. Only harness labels and integer statuses
+    # go into this single line, never subprocess output or exception messages.
+    if not re.fullmatch(r"[A-Za-z0-9 -]{1,96}", stage):
+        raise ValueError("invalid benchmark stage")
+    tmp = dest / "stage.tmp"
+    tmp.write_text(stage + "\n")
+    tmp.replace(dest / "stage")
+
+
 def run(plan, toolchain, dest):
     if os.getuid() == 0:
         raise ValueError("use an unprivileged account")
@@ -325,7 +345,13 @@ def run(plan, toolchain, dest):
 
     def record(stage, command, limit):
         print(stage, file=sys.stderr, flush=True)
-        metrics, log = measure(command, limit)
+        checkpoint(dest, stage)
+        try:
+            metrics, log = measure(command, limit)
+        except TimeoutError:
+            checkpoint(dest, f"{stage} timed out after {limit} seconds")
+            raise
+        checkpoint(dest, f"{stage} exited {metrics['status']}")
         data["steps"].append(dict(stage=stage, limitSeconds=limit, **metrics))
         save()
         if metrics["status"]:
@@ -333,6 +359,7 @@ def run(plan, toolchain, dest):
             raise RuntimeError(f"{stage} failed ({metrics['status']})")
         return metrics, log
 
+    checkpoint(dest, "verify pinned inputs and export sources")
     save()
     with tempfile.TemporaryDirectory() as temp:
         folder = Path(temp).resolve()
@@ -367,6 +394,7 @@ def run(plan, toolchain, dest):
             row["programSha256"] = program
             data["rows"].append(row)
             save()
+    checkpoint(dest, "check scan evidence in Lean")
     print(json.dumps(data))
 
 
