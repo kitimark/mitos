@@ -12,7 +12,7 @@ public import MitosGateTest.Workspace
 `mitos-gate suites verify` end to end, on the binary `lake test` built, for the `lean-tests`
 inventory that `prove` verifies the `lean-tests` lanes against: the Lean suites of
 the gate, benchmark and PR suite directories in Git `HEAD`. The `gate-tests` inventory has its own cases in
-`Suite.SuitesVerifyGateTests`, and its executor's in `.github/scripts/gate-tests.test.py`; two cases
+`Suite.SuitesVerifyGateTests`, and its executor's in `Suite.NativeDriver`; two cases
 here check that a `gate-tests` record still reads `gate/*-test.sh`, and others that a `run-tests`
 record, the one `lake --dir run test` writes and `prove` verifies, reads `run/RunTest/Suite/`.
 -/

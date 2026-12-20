@@ -270,6 +270,7 @@ def run (ctx : Context) : CheckM Unit := do
     -- new: each pattern of the old `LAKE_STEP_RE`, and what it must not match
     for (name, command) in [("step-bump-lean", "bump-lean.sh --dry"),
         ("step-app-token-test", ".github/scripts/app-token.test.sh"),
+        ("step-native-run", ".lake/build/bin/mitos-test --native --shard 0/1"),
         ("step-gate-tests-run", "python3 -I .github/scripts/gate-tests.py run --shard 0/3 --out out"),
         ("step-cheats", ".lake/build/bin/mitos-gate cheats --jobs 4"), ("step-bare-lake", "lake"),
         ("step-lake-after-paren", "(lake build)")] do

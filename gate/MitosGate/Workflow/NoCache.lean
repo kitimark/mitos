@@ -79,9 +79,10 @@ def acceptCall (cs : List Char) : Bool :=
       |>.bind spaces1 |>.bind (lit "--")).any fun r =>
       isPrefix "record".toList r || isPrefix "no-record".toList r || isPrefix "lint-only".toList r
 
-/-- `gate-tests\.py\s+run` -/
+/-- The native mode starts the vendor build. Keep recognizing the retired spelling too. -/
 def gateTestsRun (cs : List Char) : Bool :=
-  ((lit "gate-tests.py" cs).bind spaces1).any (isPrefix "run".toList)
+  ((lit "gate-tests.py" cs).bind spaces1).any (isPrefix "run".toList) ||
+    ((lit "mitos-test" cs).bind spaces1).any (isPrefix "--native".toList)
 
 /-- `mitos-gate\s+cheats(?!\s+aggregate\b)` -/
 def cheatsCall (cs : List Char) : Bool :=
@@ -207,6 +208,7 @@ theorem isLakeStep_of_lake {pre rest : List Char} {c : Char}
   unfold isLakeStep
   simp only [String.toList_ofList, this, Bool.true_or]
 
+example : isLakeStep ".lake/build/bin/mitos-test --native --shard 0/1" = true := by decide +kernel
 example : isLakeStep "lake build" = true := by decide +kernel
 example : isLakeStep "lake" = true := by decide +kernel
 example : isLakeStep "./.lake/lake build" = false := by decide +kernel

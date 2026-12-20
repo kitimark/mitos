@@ -16,7 +16,7 @@ namespace MitosGateTest.Suite.WorkflowEvidence
 
 open MitosGate.Workflow.Evidence
 
-def gates := ["gate-tests-0", "gate-tests-1", "gate-tests-2"]
+def gates := ["gate-tests-0"]
 def tests := ["lean-tests-0", "lean-tests-1", "lean-tests-2", "lean-tests-3", "run-tests-0"]
 def cheats := ["cheat-shard-0", "cheat-shard-1", "cheat-shard-2"]
 

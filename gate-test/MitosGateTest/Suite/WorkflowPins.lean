@@ -334,6 +334,11 @@ def ciCases (root tmp : FilePath) : CheckM Unit := do
     m s!"ci-{stepName}-masked" "ci.yml" (change · step (dropEnd step 1 ++ " || true\n")) sched
     m s!"ci-{stepName}-continue" "ci.yml" (change · step (step ++ "        continue-on-error: true\n")) sched
   let sched := refused "ci.schedule"
+  m "native-shadow-download" "ci.yml"
+    (change · "path: lean-test-logs" "path: gate-test-logs") sched
+  m "native-merged" "ci.yml" (change · "merge-multiple: false" "merge-multiple: true") sched
+  m "native-artifact-skipped" "ci.yml" (change · "pattern: gate-tests-*" "pattern: gate-tests-0") sched
+  m "native-wrong-destination" "ci.yml" (change · "path: gate-test-logs" "path: other-logs") sched
   m "ci-lane-other-lane" "ci.yml" (change · laneStep (laneStep.replace "\"$LANE\"" "core")) sched
   m "ci-select-after-build" "ci.yml" (change · (selectStep ++ buildStep) (buildStep ++ selectStep)) sched
   m "ci-select-other-id" "ci.yml" (change · selectStep (selectStep.replace "id: select" "id: choose")) sched

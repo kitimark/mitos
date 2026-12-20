@@ -24,6 +24,7 @@ open MitosGate.SuitesVerify
 
 structure VerifyFlags where
   dirPrefix : Option String := none
+  native : Bool := false
   rootDir : Option String := none
   jobs : List JobStatus := []
   shards : Option Nat := none
@@ -45,6 +46,9 @@ structure VerifyFlags where
 @[expose] def parseVerifyGo (rest : List String) (a : VerifyFlags) : Except String VerifyFlags :=
   match rest with
   | [] => .ok a
+  | "--native" :: more =>
+    if a.native then .error "--native is given twice"
+    else parseVerifyGo more { a with native := true }
   | "--prefix" :: v :: more =>
     if a.dirPrefix.isSome then .error "--prefix is given twice"
     else if v.isEmpty then .error "--prefix must be non-empty"
@@ -97,6 +101,15 @@ theorem parseVerifyAcceptsEmptyJobStatus :
         shards := some 3
         dirs := ["d0"]
       } := by
+  decide
+
+theorem parseVerifyNative :
+    parseVerifyArgs ["--native", "--shards", "1", "gate-tests-0"] =
+      .ok { native := true, shards := some 1, dirs := ["gate-tests-0"] } := by
+  decide
+
+theorem parseVerifyRejectsDuplicateNative :
+    parseVerifyArgs ["--native", "--native"] = .error "--native is given twice" := by
   decide
 
 theorem parseVerifyRejectsZeroShards :
@@ -170,9 +183,18 @@ private def isSuiteName (spec : InventorySpec) (name : String) : Bool :=
 bytes. It refuses unless the directory's suites are those of Git `HEAD`, byte for byte. A script
 must be executable in both; a Lean suite must be a plain file, and its directory may hold nothing
 but Lean suites, in the checkout and in `HEAD`. -/
-private def discoverInventory (root : System.FilePath) (spec : InventorySpec) :
+def discoverInventory (root : System.FilePath) (spec : InventorySpec)
+    (onlyName : Option String := none) :
     IO (List SuiteEntry) := do
+  -- The two interpreted children live alongside other Python sources.
+  let matchesName := fun name => onlyName.elim (isSuiteName spec name) (· == name)
   let suiteDir := root / spec.dir
+  if onlyName.isSome then
+    let mut parent := root
+    for part in spec.dir.splitOn "/" do
+      parent := parent / part
+      unless ← CheatsRun.isSymlinkFree parent .dir do
+        throw <| IO.userError s!"linked or missing suite parent: {parent}"
   match ← suiteDir.symlinkMetadata.toBaseIO with
   | .ok md =>
     unless md.type == .dir do
@@ -182,9 +204,9 @@ private def discoverInventory (root : System.FilePath) (spec : InventorySpec) :
   let entries ← suiteDir.readDir
   let mut rawNames : List String := []
   for e in entries do
-    if isSuiteName spec e.fileName then
+    if matchesName e.fileName then
       rawNames := rawNames ++ [e.fileName]
-    else if !spec.script then
+    else if !spec.script && onlyName.isNone then
       throw <| IO.userError s!"not a Lean suite file: {spec.dir}/{e.fileName}"
   let names := DecideList.sortStrings rawNames
   let mut suites : List SuiteEntry := []
@@ -201,6 +223,8 @@ private def discoverInventory (root : System.FilePath) (spec : InventorySpec) :
       throw <| IO.userError <|
         if spec.script then s!"not an executable regular suite: {name}"
         else s!"not a regular suite file: {relPath}"
+    if onlyName.isSome && !spec.script && (← isExecutable filePath) then
+      throw <| IO.userError s!"unexpected executable mode for {relPath}"
     let rawBytes ← IO.FS.readBinFile filePath
     let digestStr ← ContentId.sha256Hex rawBytes
     if hsafe : isSafeField relPath = true then
@@ -221,7 +245,7 @@ private def discoverInventory (root : System.FilePath) (spec : InventorySpec) :
     let some name := String.fromUTF8? nameBytes
       | throw <| IO.userError "non-UTF-8 suite filename in git HEAD"
     let relPath := spec.dir ++ "/" ++ name
-    if isSuiteName spec name then
+    if matchesName name then
       let wantMode := if spec.script then "100755" else "100644"
       match metaStr.splitOn " " with
       | mode :: objType :: _ =>
@@ -232,7 +256,7 @@ private def discoverInventory (root : System.FilePath) (spec : InventorySpec) :
       | _ =>
         throw <| IO.userError s!"malformed git ls-tree metadata for {relPath}"
       tracked := tracked ++ [relPath]
-    else if !spec.script then
+    else if !spec.script && onlyName.isNone then
       throw <| IO.userError s!"not a Lean suite file in the checkout: {relPath}"
   unless DecideList.sameNames (suites.map (·.path)) tracked do
     throw <| IO.userError "suite inventory differs from Git HEAD"
@@ -243,7 +267,18 @@ private def discoverInventory (root : System.FilePath) (spec : InventorySpec) :
       throw <| IO.userError s!"suite differs from the checkout: {suite.path}"
   return suites
 
-private def readSlot (dir : System.FilePath) : IO ShardSlot := do
+/-- The receiver rebuilds the list from the checkout, independently of the
+driver's argv table and the paths in any record. Keep vendor until #1023. -/
+def nativeInventory (root : System.FilePath) : IO (List SuiteEntry) := do
+  let land ← discoverInventory root ⟨".github/scripts/land-command", ".py", false⟩ (some "test_land.py")
+  let scripts ← discoverInventory root gateScripts
+  let workflow ← discoverInventory root ⟨"gate", ".py", false⟩ (some "workflow-tree-check.py")
+  unless land.length == 1 && workflow.length == 1 &&
+      scripts.map (·.path) == ["gate/vendor-test.sh"] do
+    throw <| IO.userError "native child inventory differs from the required tests"
+  return land ++ scripts ++ workflow
+
+def readSlot (dir : System.FilePath) : IO ShardSlot := do
   match ← dir.symlinkMetadata.toBaseIO with
   | .error _ => return .absent
   | .ok md =>
@@ -357,6 +392,9 @@ def verifyCli (args : List String) (usage : String) : IO UInt32 := do
       IO.eprintln (ciLine "suites verify needs one directory per shard")
       return 2
     let dirPrefix := flags.dirPrefix.getD "gate-tests"
+    if flags.native && dirPrefix != "gate-tests" then
+      IO.eprintln "--native requires the gate-tests prefix"
+      return 2
     let some specs := inventoryFor dirPrefix
       | IO.eprintln (ciLine s!"suites verify has no inventory for --prefix {dirPrefix}: it knows gate-tests, lean-tests and run-tests")
         return 2
@@ -370,7 +408,9 @@ def verifyCli (args : List String) (usage : String) : IO UInt32 := do
       let expectedId ← readIdentity root
       -- Verify each directory against HEAD separately, then partition the combined
       -- inventory once. Restarting the shard numbering at a root would lose coverage.
-      let groups ← specs.mapM (discoverInventory root)
+      let groups ← if flags.native then do
+          pure [← nativeInventory root]
+        else specs.mapM (discoverInventory root)
       if groups.any List.isEmpty then throw <| IO.userError "empty suite directory"
       let inventory := groups.flatten
       let (parentEntries, shards) ← readParentAndSlots flags.dirs

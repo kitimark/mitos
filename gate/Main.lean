@@ -95,7 +95,7 @@ def usage : String := s!"usage:
                                                  accept the shard records only when both jobs
                                                  succeeded and the records are the partition of the
                                                  case directory; publish the logs into <dir>
-  mitos-gate suites verify [--prefix <name>] [--root <dir>] --job <name>=<status>... --shards <n> <dir>...
+  mitos-gate suites verify [--native] [--prefix <name>] [--root <dir>] --job <name>=<status>... --shards <n> <dir>...
                                                  verify gate suite shard records against Git HEAD and
                                                  job conclusions, failing closed on any gap or mismatch"
 
