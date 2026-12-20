@@ -59,7 +59,7 @@ def listCases (dir : System.FilePath) : IO (List String) := do
   return (names.qsort (· < ·)).toList
 
 /-- Five rows of scheduling hints for the three CI workers, in index order.
-The first column pairs the exclusive job with four near-zero cases. The other two
+The first column keeps the formerly exclusive case with four near-zero cases. The other two
 start with long jobs. See the cheat corpus section in docs/process.md for calibration.
 These names are never used to discover cases or determine their verdicts. -/
 def threeShardPrefix : List String :=
