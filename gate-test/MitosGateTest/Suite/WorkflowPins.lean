@@ -457,6 +457,25 @@ def otherCases (root tmp : FilePath) : CheckM Unit := do
     (refused "owner-ping.steps")
   m "owner-ping-anchor" "owner-ping.yml"
     (change · "      - name: Comment" "      - &ping\n        name: Comment") (some "reader-refusal")
+  k "bench-comment" "bench.yml" (fun s => some ("# harmless comment\n" ++ s))
+  for (name, before, after) in [
+      ("event", "[created]", "[created, edited]"),
+      ("owner", "31288625", "31288626"),
+      ("source", "ref: ${{ github.sha }}", "ref: ${{ github.event.issue.number }}"),
+      ("persist", "persist-credentials: false", "persist-credentials: true"),
+      ("worker-write", "contents: read", "contents: write"),
+      ("publisher-write", "issues: write", "issues: write\n      checks: write"),
+      ("publisher-branch", "BENCH_BASE: ${{ github.sha }}", "BENCH_BASE: ${{ github.ref }}"),
+      ("app-key", "GH_TOKEN: ${{ github.token }}", "GH_TOKEN: ${{ secrets.PR_UPDATER_APP_KEY }}"),
+      ("retry", "github.run_attempt == 1", "github.run_attempt >= 1"),
+      ("queue", "group: bench-sample", "group: land-owner-commands"),
+      ("limit", "timeout-minutes: 90", "timeout-minutes: 91"),
+      ("recheck", "dispatch.py recheck", "dispatch.py filter"),
+      ("workload", "--profile sample", "--profile full"),
+      ("bundle", "/bench.json", "/**"),
+      ("digest", "needs.measure.outputs.digest", "needs.measure.outputs.head"),
+      ("mutable-upload", "ea165f8d65b6e75b540449e92b4886f43607fa02", "v4")] do
+    m ("bench-" ++ name) "bench.yml" (change · before after) (refused "bench")
   k "safe-comment" "land-command.yml" (fun s => some ("# harmless comment\n" ++ s))
   k "safe-quoted-value" "land-command.yml" (change · "    timeout-minutes: 45" "    timeout-minutes: '45'")
   let sentinel := tmp / "must-not-execute"
@@ -580,7 +599,7 @@ def run (ctx : Context) : CheckM Unit := do
     ciCases root tmp
     otherCases root tmp
     -- a required workflow that is missing, a directory where a file is expected, no directory
-    for name in ["land-command.yml", "ci.yml", "owner-ping.yml", "nightly.yml"] do
+    for name in ["land-command.yml", "ci.yml", "owner-ping.yml", "nightly.yml", "bench.yml"] do
       let dir ← bundle root tmp ("missing-" ++ name)
       IO.FS.removeFile (dir / ".github" / "workflows" / name)
       check root dir ("missing-" ++ name) (some "required workflow missing") 2

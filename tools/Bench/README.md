@@ -1,5 +1,7 @@
 # Measuring plugin acceptance
 
+For the separate advisory `/bench` workflow, see [Requesting a sample benchmark](../../docs/bench.md).
+
 ## Required PR checks
 
 Whenever pull request CI selects acceptance, it schedules two separate

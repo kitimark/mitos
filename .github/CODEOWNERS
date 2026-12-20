@@ -14,3 +14,5 @@
 /AGENTS.md                  @kitimark
 /.claude/                   @kitimark
 /.cursor/                   @kitimark
+/tools/Bench/               @kitimark
+/tools/PR/Commands.lean     @kitimark
