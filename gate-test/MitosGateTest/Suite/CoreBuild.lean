@@ -73,14 +73,19 @@ def olean (entry : FilePath) : IO ByteArray :=
 
 def builds (root packages : FilePath) : CheckM Unit := do
   let (i1, f1) := of 1
-  let r ← ensure root packages i1 f1
+  let prepare (entry : FilePath) : IO Unit := do
+    if ← (entry / "inputs.json").pathExists then throw <| IO.userError "already published"
+    IO.FS.writeFile (entry / "prepared") "ready"
+  let r ← ensure root packages i1 f1 prepare
   let .ok a := r
     | expect "core build: a small core builds" false (match r with | .error w => w | .ok _ => "")
   expect "core build: the entry holds the build's object files"
     (← (a / ".lake" / "build" / "ir" / "Mitos" / "Core.c.o.export").pathExists)
   let stamp ← (a / "inputs.json").metadata
   let first ← olean a
-  match ← ensure root packages i1 f1 with
+  expectEq "core build: preparation finished before publication"
+    (← IO.FS.readFile (a / "prepared")) "ready"
+  match ← ensure root packages i1 f1 prepare with
   | .ok a' =>
     expect "core build: a second call serves the same entry" (a' == a)
     expect "core build: a second call does not build again"
@@ -100,8 +105,14 @@ def builds (root packages : FilePath) : CheckM Unit := do
   -- A build that did not finish leaves an entry with no `inputs.json`.
   let (i3, f3) := of 3
   let unfinished := root / (← entryName i3)
-  IO.FS.createDirAll unfinished
-  IO.FS.writeFile (unfinished / "junk") ""
+  let failed ← try
+    discard <| ensure root packages i3 f3 fun entry => do
+      IO.FS.writeFile (entry / "junk") ""
+      throw <| IO.userError "interrupted preparation"
+    pure false
+  catch _ => pure true
+  expect "core build: failed preparation leaves no publication marker"
+    (failed && (← (unfinished / "junk").pathExists) && !(← (unfinished / "inputs.json").pathExists))
   match ← ensure root packages i3 f3 with
   | .ok e =>
     expect "core build: an entry whose build did not finish is built again"

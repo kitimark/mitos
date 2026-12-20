@@ -152,7 +152,8 @@ def runChild (cmd : String) (args : Array String) (cwd tmp : System.FilePath) (t
     IO Run := do
   let (cmd, args) := namespaced cmd args
   let child ← IO.Process.spawn
-    { cmd, args, cwd := some cwd, env := #[("TMPDIR", some tmp.toString)],
+    { cmd, args, cwd := some cwd,
+      env := #[("TMPDIR", some tmp.toString), ("MITOS_CHEAT_LAKE_CONFIG", some "1")],
       stdin := .null, stdout := .piped, stderr := .piped, setsid := true }
   let out ← IO.asTask child.stdout.readToEnd .dedicated
   let err ← IO.asTask child.stderr.readToEnd .dedicated

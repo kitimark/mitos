@@ -82,11 +82,13 @@ def writeNew (file : FilePath) (text : String) : IO Unit :=
 
 /-- The build of `inputs` under `root`, made from `files` when no entry serves it. An exclusive
 lock on `root/<name>.lock` makes concurrent gates wait for one build. The entry's `inputs.json` is
-written last, after the build succeeded, so an entry without one is a build that did not finish,
+written last, after the build and any preparation of the judging package's configurations.
+The caller includes the preparation inputs in the key. An entry without a marker did not finish,
 and it is removed and built again. An entry whose `inputs.json` holds other inputs is not used.
 Returns the entry's real path, or what went wrong. -/
 def ensure (root packages : FilePath) (inputs : List (String × String))
-    (files : List (String × String)) : IO (Except String FilePath) := do
+    (files : List (String × String)) (prepare : FilePath → IO Unit := fun _ => pure ()) :
+    IO (Except String FilePath) := do
   IO.FS.createDirAll root
   -- bwrap reads a relative mount target against the sandbox's root, not the working directory.
   let root ← IO.FS.realPath root
@@ -111,6 +113,7 @@ def ensure (root packages : FilePath) (inputs : List (String × String))
       let r ← runOutput "timeout" argv entry
       unless r.exitCode == 0 do
         return .error s!"core does not build (exit {r.exitCode}): {r.stdout ++ r.stderr}"
+      prepare entry
       writeNew stored (entryText inputs)
       return .ok (← IO.FS.realPath entry)
     finally
