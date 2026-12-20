@@ -7,6 +7,8 @@ tabs, CR and LF are allowed. Preview with `mitos-pr bench 42`. See
 
 A run compares the current `main` with that PR head using the
 [trusted sample harness](../tools/Bench/README.md#comparing-first-scans-locally).
+The PR must include the current tip of `main`. Otherwise missing changes
+from `main` could affect the comparison.
 The request must be newer than both branch tips, even at one-second
 resolution. A branch update, edit or deletion invalidates the request.
 A new owner benchmark command supersedes it. Use a new comment for a
@@ -22,6 +24,44 @@ request is still current. Cancellation, lost job outputs, a stale
 request or a failed API read can leave an earlier comment in place.
 Check the SHAs and the linked run. Neither Land nor any required check
 reads these results.
+
+## When to rebase and retry
+
+If the PR is behind, rebase it onto the latest `main` and push the updated
+branch. Wait until both tips are stable, then post a **new** `/bench`
+comment. Keep both branches unchanged until the bot reports. A new comment
+alone cannot bring a branch up to date. The workflow never rebases, pushes
+or retries on your behalf.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Check : New owner /bench
+    Check --> Retry : Tip moved or head lacks current main
+    Check --> Build : Authorized and current
+    Build --> Recheck : Tools ready
+    Build --> PublishCheck : Setup failed after authorization
+    Recheck --> Measure : Same request and revisions
+    Measure --> PublishCheck : Result or failure
+    PublishCheck --> Report : Current and verified
+    PublishCheck --> Notice : Current but no valid measurement
+    Recheck --> Retry : A tip moved
+    PublishCheck --> Retry : A tip moved
+    Retry --> Check : Rebase if needed and post a new /bench
+    Check --> Stop : Cannot verify request
+    Recheck --> Stop : Request invalidated
+    PublishCheck --> Stop : Request invalidated
+    Stop --> [*]
+    Report --> [*]
+    Notice --> [*]
+```
+
+The dispatcher asks GitHub for the merge base of the two commit IDs.
+It must equal the requested `main` SHA. This works with a shallow checkout
+and with multiple commits on the PR. A branch already behind stops before
+the expensive build. If a tip moves during a build or scan, the next check
+stops the request. Look in the Actions summary for retry instructions.
+The publisher checks again immediately before writing. If it detects a
+stale request, it leaves any earlier result in place.
 
 ## Trust and cost
 

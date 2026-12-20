@@ -3,6 +3,7 @@ from datetime import datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -92,6 +93,17 @@ def transitions(pr, created):
             result["data"]["repository"]["pullRequest"]["timelineItems"]["nodes"] == [])
 
 
+def stale(reason):
+    # Only fixed messages go to Actions. A stale request cannot write on the PR.
+    message = (reason + " Rebase the PR onto the latest `main` if needed, wait for both tips "
+               "to settle, then post a new `/bench` comment. Do not rerun this job.")
+    print("::error::" + message, file=sys.stderr)
+    if path := os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(path, "a", encoding="utf-8") as summary:
+            print("**Sample benchmark stopped.**", message, file=summary)
+    raise ValueError(message)
+
+
 def branch(side, created):
     name = side["ref"]
     require(side["repo"]["full_name"] == REPO and side["repo"]["id"] == ID
@@ -99,10 +111,25 @@ def branch(side, created):
     ref = "refs/heads/" + name
     # The PR API can lag. Also reject a force-push away and back after the request.
     tip = get("git/ref/heads/" + quote(name, safe="/"))
-    require(tip["ref"] == ref and tip["object"]["type"] == "commit" and tip["object"]["sha"] == side["sha"])
+    require(tip["ref"] == ref and tip["object"]["type"] == "commit")
+    if tip["object"]["sha"] != side["sha"]:
+        stale("The PR base differs from the live main tip." if name == "main" else
+              "The PR head differs from its live branch tip.")
     activity, = get("activity", ref=ref, direction="desc", per_page=1)
-    require(activity["ref"] == ref and activity["after"] == side["sha"]
-            and timestamp(activity["timestamp"]) < timestamp(created))
+    require(activity["ref"] == ref)
+    if activity["after"] != side["sha"] or timestamp(activity["timestamp"]) >= timestamp(created):
+        stale("The main tip changed or is too recent." if name == "main" else
+              "The PR tip changed or is too recent.")
+
+
+def merge_base(base, head):
+    # IO glue. Compare immutable commit IDs even when the runner has a shallow checkout.
+    require(all(re.fullmatch("[0-9a-f]{40}", sha) for sha in (base, head)))
+    comparison = get(f"compare/{base}...{head}", per_page=1)
+    require(comparison["base_commit"]["sha"] == base)
+    common = comparison["merge_base_commit"]["sha"]
+    require(re.fullmatch("[0-9a-f]{40}", common))
+    return common
 
 
 def deliveries(pr, comment, run, base):
@@ -163,14 +190,20 @@ def authorize(expected):
         for side in ("base", "head"):
             branch(pull[side], comment["created_at"])
         head = pull["head"]["sha"]
+        if pull["base"]["sha"] != base:
+            stale("The main tip changed after this request.")
         snapshot = dict(body=comment["body"], request=comment["id"], run=run, deliveries=ids,
                         state=pull["state"], draft=pull["draft"], target=pull["base"]["ref"],
                         baseRepo=pull["base"]["repo"]["id"], headRepo=pull["head"]["repo"]["id"],
                         base=pull["base"]["sha"], head=head, expectedBase=base,
+                        mergeBase=merge_base(base, head),
                         expectedHead=head if expected is None else expected,
                         comments=history(pr, comment))
-        subprocess.run(["lean", "-DwarningAsError=true", "--run", ".github/scripts/bench/Dispatch.lean"],
-                       input=json.dumps(snapshot) + "\n", text=True, env=env, timeout=60, check=True)
+        result = subprocess.run(["lean", "-DwarningAsError=true", "--run", ".github/scripts/bench/Dispatch.lean"],
+                                input=json.dumps(snapshot) + "\n", text=True, env=env, timeout=60)
+        if result.returncode == 3:
+            stale("The PR does not include the current main tip.")
+        result.check_returncode()
     return dict(pr=pr, comment=comment["id"], base=base, head=head, run=run)
 
 

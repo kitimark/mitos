@@ -26,6 +26,7 @@ structure Snapshot where
   comments : List Comment
   base : String
   head : String
+  mergeBase : String
   expectedBase : String
   expectedHead : String
   target : String
@@ -50,7 +51,8 @@ def allow (s : Snapshot) : Bool :=
     s.baseRepo == 1448527965 && s.headRepo == 1448527965 &&
     Bench.Compare.revision s.base && Bench.Compare.revision s.head &&
     s.base == s.expectedBase && s.head == s.expectedHead &&
-    s.deliveries.contains s.run && s.deliveries.all (s.run ≤ ·)
+    s.deliveries.contains s.run && s.deliveries.all (s.run ≤ ·) &&
+    s.mergeBase == s.base
 
 theorem bound {s : Snapshot} (h : allow s) :
     PR.benchWord s.body = some .sample ∧ s.baseRepo = s.headRepo ∧
@@ -61,11 +63,27 @@ theorem bound {s : Snapshot} (h : allow s) :
   have sample := (current_sample visible).1
   grind
 
-def decideRequest (text : String) : Except String Bool := do
-  return allow (← fromJson? (← Json.parse text))
+/-- GitHub compares the two immutable SHAs. Only a common ancestor equal
+to the requested main tip witnesses that the head includes that tip. -/
+theorem includes_base {s : Snapshot} (h : allow s) :
+    s.mergeBase = s.expectedBase := by
+  simp only [allow, Bool.and_eq_true, beq_iff_eq] at h
+  grind
+
+/-- Exit 3 gives the adapter a fixed rebase hint. No refusal can start a scan. -/
+def exitCode (s : Snapshot) : UInt32 :=
+  if allow s then 0 else if s.mergeBase != s.base then 3 else 1
+
+theorem exitCode_zero (s : Snapshot) : exitCode s = 0 ↔ allow s := by
+  unfold exitCode
+  split <;> simp_all
+  split <;> decide
+
+def decideRequest (text : String) : Except String UInt32 := do
+  return exitCode (← fromJson? (← Json.parse text))
 
 end Dispatch
 
 public def main : IO UInt32 := do
   let line ← (← IO.getStdin).getLine
-  return if let .ok true := Dispatch.decideRequest line then 0 else 1
+  return (Dispatch.decideRequest line).toOption.getD 1
