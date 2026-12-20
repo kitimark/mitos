@@ -62,16 +62,22 @@ and the trusted Python adapter share the cases in `tools/PRTest/grammar.json`.
    command saw. That push starts ordinary PR CI. A conflict, a fork, a missing App token or a
    refused push stops the job before any branch changes. A stack that is up to date needs no push.
    A standalone PR is a stack of one.
-3. It waits up to 35 minutes for the required checks at the head of every PR in the scope, reading
-   the commands and the PRs again each time. A failed check, a moved branch, a retargeted PR or a
-   moved `main` stops the job.
+3. It waits up to 35 minutes for the required checks at the head of every PR in the scope, and for
+   every `ci` run on each of those heads to finish, reading the commands and the PRs again each
+   time. A push that moves a stacked PR and the branch it targets starts two `ci` runs on its head,
+   and GitHub's merge check reads the newer one while the check rollup shows only the `gate` that
+   already exists (stack 1296). A failed check, a moved branch, a retargeted PR or a moved `main`
+   stops the job.
 4. It requests a squash merge of the commanded PR with `PUT /pulls/{n}/merge-async`
    (`direct_merge`, `bypass_rules` false, `sha` set to the head). For a stacked PR GitHub merges it
    and every open PR below it, bottom-up, one squash commit each, and applies branch protection to
    each. GitHub cancels the request if the head moves. An unreadable answer or a 5xx gets the same
    request again after two and then four seconds, three requests in all, and each repeat first
    reads the PRs back and checks the required checks and the PRs below again. Land polls a pending
-   request every 5 seconds for up to 5 minutes.
+   request every 5 seconds for up to 5 minutes. If GitHub fails the request while every planned
+   head, `main` and the stack still read back unchanged and nothing merged, Land waits up to ten
+   minutes for the commands, heads, stack and checks to pass the same reads as before the first
+   request, then asks once more. A second failure stops the job.
 5. It counts a merge only after it reads every PR in the scope back as merged at its head, with the
    merge commits on `main` in stack order. If GitHub merged only the lower PRs, the job stops and
    names them, and a new `/land` on the same PR merges the rest. A retarget, a `main` update or a

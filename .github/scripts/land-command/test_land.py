@@ -87,6 +87,7 @@ class OwnerCommand(unittest.TestCase):
         self.merged_sha = None
         self.results = []
         self.stacks = []
+        self.active = set()
         def answer():
             return self.reply(202, json.dumps({"status": "pending", "details": {
                 "message": "Merge request enqueued.", "uuid": UUID, "merge_method": "squash", "merge_action": "direct_merge",
@@ -185,6 +186,10 @@ class OwnerCommand(unittest.TestCase):
             response = self.results.pop(0) if self.results else {"status": "merged", "details": {"message": "Pull request was merged.", "sha": self.requests[-1][2]["sha"]}}
             if response["status"] == "merged":
                 self.merged_sha = self.requests[-1][2]["sha"]
+        elif path.startswith("actions/workflows/ci.yml/runs?event=pull_request&head_sha="):
+            sha = path.split("head_sha=")[1].split("&")[0]
+            rows = [{"head_sha": sha, "status": "completed"}] + [{"head_sha": sha, "status": "in_progress"}] * (sha in self.active)
+            response = {"total_count": len(rows), "workflow_runs": rows}
         elif path == "stacks?pull_request=29&per_page=100":
             response = self.stacks
         elif re.fullmatch(r"issues/[0-9]+", path):
@@ -700,7 +705,7 @@ class OwnerCommand(unittest.TestCase):
         for name, replies, buckets in (
                 ("refused", [self.reply(403, b'{"message":"Resource not accessible by integration"}')], ["pass"]),
                 ("unknown", [http.client.RemoteDisconnected() for _ in range(3)], ["pass"]),
-                ("failed", [self.reply(202, json.dumps(self.pending(self.head)).encode())], ["pass"]),
+                ("failed", [self.reply(202, json.dumps(self.pending(self.head)).encode()) for _ in range(2)], ["pass"]),
                 ("three 5xx", [self.reply(503, b"{}") for _ in range(3)], ["pass"]),
                 ("unconfirmed", [self.reply(503, b"{}")], ["pass"]),
                 ("checks", [], ["fail"])):
@@ -708,7 +713,7 @@ class OwnerCommand(unittest.TestCase):
                 self.requests.clear()
                 self.calls.clear()
                 self.conn.getresponse.side_effect = replies
-                self.results = [{"status": "failed", "details": {"message": "Merge failed."}}] if name == "failed" else []
+                self.results = [{"status": "failed", "details": {"message": "Merge failed."}}] * 2 if name == "failed" else []
                 self.buckets = buckets
                 self.transform = unconfirmed if name == "unconfirmed" else lambda path, data: data
                 with self.assertRaises(land.Stop):
@@ -816,6 +821,81 @@ class OwnerCommand(unittest.TestCase):
                     self.invoke()
                 self.assertFalse([p for _, p in self.calls if "merge-async" in p])
 
+    def test_a_ci_run_still_going_on_the_head_keeps_land_waiting(self):
+        self.active = {self.head}
+        def finish(_):
+            self.assertEqual(self.requests, [])
+            self.active.clear()
+        self.wait.side_effect = finish
+        self.invoke()
+        self.assertEqual(len(self.requests), 1)
+        self.wait.assert_called_once_with(20)
+
+    def test_unreadable_ci_runs_stop(self):
+        for runs in ({"total_count": 2, "workflow_runs": [{"head_sha": "x", "status": "completed"}]},
+                     {"total_count": 1, "workflow_runs": [{"head_sha": "f" * 40, "status": "completed"}]},
+                     {"total_count": 1, "workflow_runs": [{"status": "unknown"}]}, {"message": "x"}):
+            with self.subTest(runs=runs):
+                self.requests.clear()
+                self.transform = lambda path, data, runs=runs: runs if path.startswith("actions/workflows/ci.yml/runs?") else data
+                with self.assertRaisesRegex(land.Stop, "unreadable ci runs"):
+                    self.invoke()
+                self.assertEqual(self.requests, [])
+
+    def test_failed_request_with_nothing_changed_is_asked_once_more(self):
+        self.wait.side_effect = None
+        self.results = [{"status": "failed", "details": {"message": "Required status check \"gate\" is expected."}}]
+        self.invoke()
+        self.assertEqual(len(self.requests), 2)
+        self.assertEqual(self.requests[0], self.requests[1])
+
+    def test_retry_waits_for_a_ci_run_to_settle_and_rechecks_everything(self):
+        self.results = [{"status": "failed", "details": {"message": "m"}}]
+        def run_goes_on(path, data):
+            if path == f"pulls/29/merge-async/{UUID}" and data["status"] == "failed":
+                self.active = {self.head}
+            return data
+        self.transform = run_goes_on
+        waits = []
+        def wait(seconds):
+            waits.append(seconds)
+            if seconds == 20:
+                self.active.clear()
+        self.wait.side_effect = wait
+        self.invoke()
+        self.assertEqual(len(self.requests), 2)
+        self.assertIn(20, waits)
+        for name, change in (("hold", lambda: self.rows.append(dict(self.comment, id=17, body="/hold"))),
+                             ("main", self.advance_main),
+                             ("ci", lambda: Path(os.environ["CHECKS"]).write_text('[{"name":"gate","bucket":"fail","state":"COMPLETED"}]'))):
+            with self.subTest(change=name):
+                self.setUp()
+                self.results = [{"status": "failed", "details": {"message": "m"}}]
+                self.active = set()
+                def changed(path, data, change=change):
+                    if path == f"pulls/29/merge-async/{UUID}" and data["status"] == "failed":
+                        change()
+                    return data
+                self.transform = changed
+                self.wait.side_effect = None
+                with self.assertRaises(land.Stop):
+                    self.invoke()
+                self.assertEqual(len(self.requests), 1)
+
+    def test_checks_that_never_settle_after_a_refusal_stop(self):
+        self.results = [{"status": "failed", "details": {"message": "m"}}]
+        def run_goes_on(path, data):
+            if path == f"pulls/29/merge-async/{UUID}":
+                self.active = {self.head}
+            return data
+        self.transform = run_goes_on
+        self.wait.side_effect = None
+        clock = iter(range(0, 100000, 100))
+        with patch.object(land, "monotonic", lambda: next(clock)):
+            with self.assertRaisesRegex(land.Stop, "did not settle within ten minutes"):
+                self.invoke()
+        self.assertEqual(len(self.requests), 1)
+
     def test_already_merged_answer_still_needs_the_readback(self):
         self.wait.side_effect = None
         self.conn.getresponse.side_effect = [self.reply(200, json.dumps({"status": "merged", "details": {"message": "m", "sha": self.head}}).encode())]
@@ -867,8 +947,9 @@ class OwnerCommand(unittest.TestCase):
             self.assertNotIn(fragment, log + body + out.getvalue())
 
     def test_failed_request_reports_refused(self):
-        self.results = [{"status": "failed", "details": {"message": "::error::x ghs_y https://example.test"}}]
+        self.results = [{"status": "failed", "details": {"message": "::error::x ghs_y https://example.test"}}] * 2
         body, log = self.stopped()
+        self.assertEqual(len(self.requests), 2)
         self.assertIn("GitHub did not merge the PR", body)
         for fragment in ("::error", "ghs_", "example.test"):
             self.assertNotIn(fragment, body + log)
@@ -1237,6 +1318,20 @@ class StackCommand(OwnerCommand):
         self.github_merges = off_main
         with self.assertRaisesRegex(land.Stop, "not confirmed on main"):
             self.invoke()
+
+    def test_a_second_ci_run_on_the_top_pr_keeps_land_waiting(self):
+        """Stack 1296: Land's push moved #1295's branch and the branch it targets, so #1295's head
+        had a second ci run. Its gate did not exist yet when the first run's gate passed."""
+        self.order = [27, 29]
+        self.stack((27, "open"), (29, "open"))
+        self.active = {self.tip(SOURCE)}
+        def finish(_):
+            self.assertEqual(self.requests, [])
+            self.active.clear()
+        self.wait.side_effect = finish
+        self.invoke()
+        self.assertEqual(len(self.requests), 1)
+        self.assertEqual(list(self.merged), [27, 29])
 
     def test_merged_prefix_is_the_bottom_run_or_stops(self):
         for size in range(7):
