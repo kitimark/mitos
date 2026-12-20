@@ -49,26 +49,35 @@ mitos scan --repos run/repos.tsv --out results \
 
 ### Who declares a dependency on gRPC?
 
-With just the executable and the saved report, try this five-minute exercise
-offline. Find the consumers, locate both ends of one match and identify a
-limit on what the evidence proves.
+In five minutes, find the consumers, trace one match to both manifests
+and decide whether the evidence shows Argo CD deployed gRPC. You can
+work offline with just `mitos` and the saved report. If you only know the
+repository name, [find the module path](run/README.md#read-the-real-sample-by-provider)
+with `mitos providers`.
 
 ```sh
 mitos consumers google.golang.org/grpc --report results/graph.json
 mitos explain argo-cd grpc --report results/graph.json
-mitos providers results/graph.json
 ```
 
-Use the **module path** for `consumers` and the **repository names** for
-`explain`, consumer first. Check that the view says `13 designated files`.
-Without `--pinned` the view also includes other files, such as Go imports.
+Check the view says `13 designated files`. Without `--pinned` the view
+can also include Go imports. Use the module path for `consumers` and
+the two repository names in arrow order for `explain`.
 
-The [six declaring consumers](run/pinned-pairs.tsv) are argo-cd, etcd, gh-cli, kubernetes,
-prometheus and traefik. In `argo-cd -> grpc`, the same 22 bytes start at
-offset 5428 in Argo CD's `go.mod` and 7 in gRPC's. These offsets start at
-zero. A module path match leaves the deployed version unknown. The scan
-also reports 32 skips across all repositories. The unresolved references
-shown for Argo CD have no assigned provider.
+<details>
+<summary>Check your answer and the limits of the evidence</summary>
+
+The [six declaring consumers](run/pinned-pairs.tsv) are argo-cd, etcd,
+gh-cli, kubernetes, prometheus and traefik. In `argo-cd -> grpc`, the
+same 22 bytes start at offset 5428 in Argo CD's `go.mod` and 7 in
+gRPC's. Offsets start at zero. The declarations match. Whether Argo CD
+deployed gRPC and which version it used remain unknown.
+
+The 32 skipped paths concern the full scan. The five unresolved
+references shown for Argo CD are a sample of 290 with no assigned
+provider in that view.
+
+</details>
 
 [Check the source lines at both commits](run/README.md#read-the-real-sample-by-provider)
 or [verify a saved report](run/README.md#verify-a-saved-report).

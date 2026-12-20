@@ -235,42 +235,82 @@ digests and mark metadata, including source positions.
 
 ## Read the real sample by provider
 
-Use a saved report from this command or fetch the 13 repositories yourself.
-Set `d=$(mktemp -d)` if you skipped the local example.
+If you followed the [quickstart](../README.md#scan-repositories), reuse
+the saved report. Only the optional source check needs the clones.
 
 ```sh
-mitos scan --repos run/repos.tsv --out "$d/sample" \
-  --pinned examples/acme/Models/GoMod/Corpus --expect run/pinned-pairs.tsv
-mitos consumers google.golang.org/grpc --report "$d/sample/graph.json"
-mitos explain argo-cd grpc --report "$d/sample/graph.json"
-mitos providers "$d/sample/graph.json" | less
+report=results/graph.json
+clones=results/clones
 ```
 
-The first command lists six consumers. In the second, read
-`argo-cd -> grpc` as a declaration match. The identity is
-`[go-module] google.golang.org/grpc` on both sides. Check the byte
-offsets in the two pinned `go.mod` files and the coverage warning
-before using this as evidence of a relationship.
-
-In the full provider listing, search for `Provider grpc`. The view groups edges whose **two endpoints**
-are in the designated manifests. The 20 distinct pairs in
-[the expected subset](pinned-pairs.tsv) exclude other files in the full graph.
-Each consumer counts once per provider, even with multiple declarations.
-The six consumers of grpc are argo-cd, etcd, gh-cli, kubernetes, prometheus and traefik.
-
-Verify both source lines against the commits printed in the view.
+To produce a fresh sample instead, run these commands from the Mitos
+root after building the CLI and gate.
 
 ```sh
-git -C "$d/sample/clones/argo-cd.git" grep -nF 'google.golang.org/grpc ' 94037c4d4e1af4bd0651d37a179fbd9e347e668c -- go.mod
-git -C "$d/sample/clones/grpc.git" grep -nF 'module google.golang.org/grpc' c9ab42cdb0a2b3e7b9d5510ebbc999638ee41eb7 -- go.mod
-git ls-remote https://github.com/grpc/grpc-go refs/tags/v1.85.0
+d=$(mktemp -d)
+mitos scan --repos run/repos.tsv --out "$d/sample" \
+  --pinned examples/acme/Models/GoMod/Corpus --expect run/pinned-pairs.tsv
+report="$d/sample/graph.json"
+clones="$d/sample/clones"
+```
+
+### From a repository name to a module path
+
+Suppose you know the repository as `grpc`. In the offline listing, find
+`Provider grpc` and read the first edge beneath it. Here `grep` narrows
+the long listing to those two lines.
+
+```sh
+mitos providers "$report" | grep -A1 '^Provider grpc '
+```
+
+```text
+Provider grpc | consumers (6): argo-cd, etcd, gh-cli, kubernetes, prometheus, traefik
+  argo-cd -> grpc  google.golang.org/grpc
+```
+
+The **last field** on the arrow line is the key for `consumers`.
+The **two names** on that line are the arguments for `explain`, in order.
+
+```sh
+mitos consumers google.golang.org/grpc --report "$report"
+mitos explain argo-cd grpc --report "$report"
+```
+
+Check for `13 designated files` in the query header. Both endpoints
+must be in those manifests. The six consumers above count once each,
+even with multiple declarations. The [20 expected pairs](pinned-pairs.tsv)
+concern this view. The full graph also includes other files.
+
+| If you see this in the sample | What to check |
+|---|---|
+| `No provider recorded in this view.` for `consumers grpc` | Use the full module path. A repository name can differ from its key. |
+| `No matching edge recorded in this view.` for `explain grpc argo-cd` | This asks the reverse question. Put the consumer first. |
+| `Incomplete coverage.` | Check the scan exit status and the skipped paths. Both empty answers above can exit 0. |
+
+### What the match establishes
+
+In `explain`, both `requires` and `provides` say `Go module declaration`.
+The GoMod extractor assigns the `runtime` scope to these facts. The
+`confirmed` status describes the match in the graph. Establishing use
+in a deployed binary requires separate evidence, such as build metadata.
+
+The saved report gives the commits, paths and byte spans. To check
+the surrounding text offline, use the local clones from the sample scan.
+
+```sh
+git -C "$clones/argo-cd.git" grep -nF 'google.golang.org/grpc ' 94037c4d4e1af4bd0651d37a179fbd9e347e668c -- go.mod
+git -C "$clones/grpc.git" grep -nF 'module google.golang.org/grpc' c9ab42cdb0a2b3e7b9d5510ebbc999638ee41eb7 -- go.mod
 ```
 
 [Argo CD line 119](https://github.com/argoproj/argo-cd/blob/94037c4d4e1af4bd0651d37a179fbd9e347e668c/go.mod#L119)
 requests v1.84.0. [gRPC line 1](https://github.com/grpc/grpc-go/blob/c9ab42cdb0a2b3e7b9d5510ebbc999638ee41eb7/go.mod#L1)
-declares the module path. The tag ties the sampled commit to v1.85.0.
-This edge records a module path match. Establishing a deployed version
-requires separate evidence such as build metadata from the deployed binary.
+declares the module path. The version lies outside the 22-byte match.
+An optional online check connects the sampled gRPC commit to v1.85.0.
+
+```sh
+git ls-remote https://github.com/grpc/grpc-go refs/tags/v1.85.0
+```
 
 ## When a provider is missing
 
