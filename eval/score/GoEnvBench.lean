@@ -101,12 +101,53 @@ theorem projection_exact {plugin digest version : String} (h : covered plugin di
   obtain ⟨rfl, rfl, rfl⟩ := covered_iff.mp h
   exact ⟨rfl, rfl, rfl, restore xs _ fun _ yes => absent_row yes⟩
 
+/-- Bind the omitted launches to the actual plan. The final reports alone need
+not identify the text of a file with zero readings. -/
+def omitted (ps : List (Source × Bool)) : List String :=
+  (ps.filter Prod.snd).map (·.1.text)
+
+theorem omitted_plan (xs : List Source) :
+    omitted (plan xs) = (xs.filter absent).map (·.text) := by
+  simp [omitted, plan, List.filter_map, Function.comp_def]
+
+/-- Evidence from the independent full scan, in first-occurrence order, like
+`runDistinct`. Count only successful, empty results covered by the proof. -/
+def confirmed (plugins : List (String × String)) (version : String)
+    (rows : List ResultCache.Row) : List String :=
+  if plugins.any (fun (p, d) => covered p d version) then
+    firstBy id (rows.filterMap fun
+      | (fr, some (s, [])) =>
+        if fr == (emptyRow s).1 && absent s then some s.text else none
+      | _ => none)
+  else []
+
+theorem confirmed_sound {plugins version rows text} (h : text ∈ confirmed plugins version rows) :
+    ("GoEnv", record) ∈ plugins ∧ version = "4.36.0" ∧
+    (∃ s, emptyRow s ∈ rows ∧ s.text = text ∧ absent s) ∧ GoEnv.extractor.run text = [] := by
+  unfold confirmed at h
+  split at h
+  · rename_i hc
+    obtain ⟨⟨p, d⟩, hp, hd⟩ := List.any_eq_true.mp hc
+    obtain ⟨rfl, rfl, rfl⟩ := covered_iff.mp hd
+    have keys (xs : List String) : text ∈ firstBy id xs ↔ text ∈ xs := by
+      simpa using firstBy_keys id text xs
+    rw [keys, List.mem_filterMap] at h
+    obtain ⟨⟨fr, row⟩, hr, hm⟩ := h
+    match row with
+    | none | some (_, _ :: _) => contradiction
+    | some (s, []) =>
+      simp only [Option.ite_some_none_eq_some, Bool.and_eq_true, beq_iff_eq] at hm
+      obtain ⟨⟨rfl, ha⟩, rfl⟩ := hm
+      exact ⟨hp, rfl, ⟨s, hr, rfl, ha⟩, run_empty (absent_iff.mp ha).2⟩
+  · contradiction
+
 /-- IO glue for one independent scan, with no alternate gate or result cache.
 Use the runner's ordinary selection, staging, duplicate retries and file checks. -/
-def projection (a : Args) : RunM Gathered := do
+def projection (a : Args) : RunM (Gathered × List String) := do
   let p ← prepare a
   let mut judged := #[]
   let written ← IO.mkRef ({} : Std.HashSet String)
+  let trace ← IO.mkRef ([] : List String)
   for ((plugin, digest), (srcs, _)) in p.base.plugins.zip p.files do
     let fresh := fun (xs : List Source) => do
       stageOnce written xs
@@ -116,18 +157,19 @@ def projection (a : Args) : RunM Gathered := do
         let pending := jobs ps
         let rows ← runAll p.setting plugin pending a.jobs
         let some result := ResultCache.fill (slots ps) rows | throw "GoEnv projection count mismatch"
+        trace.modify (· ++ omitted ps)
         IO.eprintln s!"goenv-bench: projected {xs.length - pending.length} of {xs.length} launches"
         pure result
     let rows ← timed s!"run {plugin}" (runDistinct plugin srcs fresh)
     judged := judged ++ rows.toArray
-  p.finish a judged.toList
+  return (← p.finish a judged.toList, ← trace.get)
 
 /-- IO glue. The observation examines full rows only, after timing. No failure
 or refusal supplies a source for a prediction. -/
-def observe (g : Gathered) : RunM Unit := do
+def observe (g : Gathered) : RunM (List String) := do
   unless g.plugins.any (fun (p, d) => covered p d Lean.versionString) do
     IO.eprintln "goenv-bench: no matching proof coverage, full execution only"
-    return
+    return []
   let mut sources : Array Source := #[]
   let mut marks := 0
   for (fr, row) in g.judged do
@@ -137,14 +179,16 @@ def observe (g : Gathered) : RunM Unit := do
       sources := sources.push s
       marks := marks + ms.length
   let distinct := firstBy (·.text) sources.toList
-  let n := (distinct.filter absent).length
-  IO.eprintln s!"goenv-bench: observed {distinct.length} distinct successes, {n} absences, {marks} readings"
+  let texts := confirmed g.plugins Lean.versionString g.judged
+  IO.eprintln s!"goenv-bench: observed {distinct.length} distinct successes, {texts.length} absences, {marks} readings"
+  return texts
 
 structure Sample where
   readings : List Run.Reading
   code : UInt32
   json : ByteArray
   md : ByteArray
+  texts : List String
 
 def same (a b : Sample) : Bool :=
   a.code == b.code && a.readings == b.readings && a.json.data == b.json.data &&
@@ -159,14 +203,14 @@ theorem same_iff {a b : Sample} :
 Re-reading and comparing the reports is outside the measured intervals. -/
 def measure (a : Args) (project : Bool) : RunM Sample := do
   let start ← IO.monoMsNow
-  let g ← if project then projection a else gather a
+  let (g, trace) ← if project then projection a else do pure (← gather a, [])
   let r ← timed "assemble" (pure (assemble g))
   writeOutputs a.out r
   let elapsed := (← IO.monoMsNow) - start
   IO.eprintln s!"goenv-bench: {if project then "projection" else "full"} {elapsed} ms"
-  unless project do observe g
+  let texts ← if project then pure trace else observe g
   return ⟨readingsAll g, (Outcome.finished r).exitCode, ← IO.FS.readBinFile (a.out / "graph.json"),
-    ← IO.FS.readBinFile (a.out / "graph.md")⟩
+    ← IO.FS.readBinFile (a.out / "graph.md"), texts⟩
 
 /-- Catch either scan's IO errors independently so both controls run on failure too. -/
 def sample (a : Args) (project : Bool) : IO (Except String Sample) := do
@@ -180,6 +224,45 @@ theorem compareSamples_ok {full trial : Sample} {code : UInt32} :
     compareSamples full trial = .ok code ↔ same full trial ∧ full.code = code := by
   unfold compareSamples
   split <;> simp_all
+
+/-- Keep the full exit code. The flag means evidence for review only. Two
+identical failures or two full runs cannot qualify a projection. -/
+def assess (full trial : Sample) : Except String (UInt32 × Bool) := do
+  let code ← compareSamples full trial
+  if code != 0 then return (code, false)
+  if full.texts != trial.texts then throw "projected inputs differ from confirmed empty results"
+  return (code, !trial.texts.isEmpty)
+
+theorem assess_iff {full trial : Sample} {code : UInt32} {review : Bool} :
+    assess full trial = .ok (code, review) ↔
+      same full trial ∧ full.code = code ∧ (code = 0 → full.texts = trial.texts) ∧
+      review = (code == 0 && !trial.texts.isEmpty) := by
+  by_cases h : same full trial
+  · by_cases hc : full.code = 0
+    · by_cases ht : full.texts = trial.texts <;>
+        simp [assess, compareSamples, h, hc, ht, Except.bind, bind, pure, Except.pure] <;> grind
+    · simp [assess, compareSamples, h, hc, Except.bind, bind, pure, Except.pure]
+      grind
+  · simp [assess, compareSamples, h, Except.bind, bind]
+
+/-- With the control fields supplied by `measure`, a qualifying pair has no
+failed or refused file, and every omitted text has an actual empty control row. -/
+theorem review_control {full trial : Sample} {code : UInt32} {g : Gathered} {version : String}
+    (hc : full.code = (Outcome.finished (assemble g)).exitCode)
+    (ht : full.texts = confirmed g.plugins version g.judged)
+    (h : assess full trial = .ok (code, true)) :
+    (∀ fr ∈ g.judged.map Prod.fst, ∃ n, fr.ends = .read n) ∧
+    (∀ text ∈ trial.texts, (∃ s, emptyRow s ∈ g.judged ∧ s.text = text ∧ absent s) ∧
+      GoEnv.extractor.run text = []) := by
+  obtain ⟨_, he, heq, ok⟩ := assess_iff.mp h
+  have zero : code = 0 := by
+    by_contra ne
+    simp [ne] at ok
+  obtain ⟨_, eq, clean⟩ := Outcome.exitCode_eq_zero_iff.mp (hc.symm.trans (he.trans zero))
+  cases eq
+  refine ⟨(assemble_clean_iff.mp clean).2.1, ?_⟩
+  rw [← heq zero, ht]
+  exact fun _ hm => (confirmed_sound hm).2.2
 
 /-- Argument and process glue. No cache of results or alternate gate in either arm. -/
 def bench (mode : String) (args : List String) : RunM UInt32 := do
@@ -214,8 +297,13 @@ def bench (mode : String) (args : List String) : RunM UInt32 := do
   IO.FS.writeBinFile (a.out / "graph.json.tmp") base.json
   IO.FS.rename (a.out / "graph.json.tmp") (a.out / "graph.json")
   let trial ← orAbort "projection" trial
-  let code ← orAbort "comparison" (compareSamples base trial)
+  let (code, review) ← orAbort "comparison" (assess base trial)
   IO.eprintln "goenv-bench: identical ordered readings, exit codes, graph.json and graph.md"
+  if review then
+    IO.eprintln s!"goenv-bench: {trial.texts.length} confirmed omissions for review only"
+  else
+    IO.eprintln "goenv-bench: no qualifying projection"
+  IO.eprintln "goenv-bench: production requires full execution"
   return code
 
 -- Regression fixtures run at elaboration in the evaluation lane.
@@ -231,6 +319,39 @@ def bench (mode : String) (args : List String) : RunM UInt32 := do
 #guard candidate "import . \"os\"; LookupEnv(\"Ω\")"
 #guard (decodeBlob ⟨#[0xff]⟩).toOption.isNone
 #guard (decodeBlob (ByteArray.mk (Array.replicate (maxBlobBytes + 1) 0))).toOption.isNone
+
+namespace Regression
+
+def src : Source := ⟨⟨"repo", "", "rev", ""⟩, "f.go", "package p", "0"⟩
+def duplicate := { src with path := "other.go", work := "1" }
+def pins := [("GoEnv", record)]
+def timedOut := judgeOne "GoEnv" src ⟨src.work, "timeout", []⟩
+def refused : ResultCache.Row := ({ (emptyRow src).1 with ends := .refused .repeated }, none)
+
+#guard confirmed pins "4.36.0" [emptyRow src, emptyRow duplicate] == omitted (plan [src])
+#guard confirmed pins "4.36.0" [emptyRow src, emptyRow duplicate] == [src.text]
+#guard confirmed [] "4.36.0" [emptyRow src] == []
+#guard confirmed [("GoEnv", record ++ "0")] "4.36.0" [emptyRow src] == []
+#guard confirmed pins "4.36.1" [emptyRow src] == []
+#guard confirmed pins "4.36.0" [timedOut, refused] == []
+#guard confirmed pins "4.36.0" [emptyRow {src with text := "/* Getenv */"}] == []
+
+def clean : Sample := ⟨[], 0, ⟨#[]⟩, ⟨#[]⟩, [src.text]⟩
+def unclean := { clean with code := 1 }
+def noProjection := { clean with texts := [] }
+
+#guard (assess clean clean).toOption == some (0, true)
+#guard (assess unclean unclean).toOption == some (1, false)
+#guard (assess noProjection noProjection).toOption == some (0, false)
+#guard (assess unclean clean).toOption.isNone
+#guard (assess clean noProjection).toOption.isNone
+#guard (assess clean { clean with texts := ["package q"] }).toOption.isNone
+#guard (assess clean { clean with texts := [src.text, src.text] }).toOption.isNone
+#guard (assess { clean with texts := ["p", "q"] } { clean with texts := ["q", "p"] }).toOption.isNone
+#guard (assess clean { clean with json := ⟨#[0]⟩ }).toOption.isNone
+#guard (assess clean { clean with md := ⟨#[0]⟩ }).toOption.isNone
+
+end Regression
 
 end GoEnvBench
 
