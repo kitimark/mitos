@@ -127,7 +127,87 @@ No positive key can appear for the first time on withdrawal. This is why ranking
 belongs in presentation. Reverse impact follows both providers and intermediate
 repositories in the chosen dependency view.
 
-### Product and verification
+## Shared query contract
+
+In Phase 4, a maintainer at a terminal and a script reading JSON ask the same
+question of the same snapshot. The Lean core computes one typed result. Only
+the rendering changes. A local query needs no running service or Git checkout.
+
+```text
+snapshot + typed request → Lean query → typed result ┬→ CLI text
+                                                    └→ CLI --json
+```
+
+### Request and result
+
+A request selects a snapshot, query, subject and scope. A trace locates a site by
+repository, path and zero-based UTF-8 byte offset at the snapshot's revision.
+Pass the environment explicitly to ask about routing. Without it, show candidates
+and explain why no environment was selected. Never silently choose production.
+If the position overlaps several sites, return the choices with their spans.
+
+| Part of a successful result | What every reader can recover |
+|---|---|
+| Context | Contract version, snapshot identity, verification state, query, subject and effective scope |
+| Questions | Each question's distinct answers, status, unresolved reasons and coverage gaps, even when some answers exist |
+| Support | Every alternative witness for each answer, its rule, ordered premises and exact assumptions |
+| Evidence | Referenced observations with repository, revision, path, named byte spans, text and origin |
+
+For a trace, return separate questions for operation, registrations, configured
+targets and source. Keep source candidates distinct from selected paths. In the
+North and West example, both outputs must report the target conflict alongside
+the one path to North. A renderer may group witnesses under an answer. It cannot
+choose a winner, recompute status or drop an alternative. Reference IDs resolve
+within the result and identify their originating snapshot.
+
+### CLI and JSON
+
+The planned interface uses `--json` on each offline query. For example, these two
+requests differ only in presentation.
+
+```sh
+mitos trace --snapshot scan.json --repo checkout --path client.go --byte 42 --env production
+mitos trace --snapshot scan.json --repo checkout --path client.go --byte 42 --env production --json
+```
+
+| Operation | Subject |
+|---|---|
+| `trace` | Pinned source position and optional environment |
+| `providers` | Declarations in scope, including those with no consumers |
+| `consumers` | Exact provider key |
+| `explain` | Directed consumer and provider pair |
+| Graph export | Dependency view with support for each edge |
+
+In JSON mode write one versioned document to stdout, with diagnostics on stderr.
+Keep ordering deterministic. Preserve exact source strings and byte offsets.
+The top level carries a query contract `version` and exactly one of `result` or
+`error`. An empty, ambiguous or incomplete answer is a successful `result` with exit
+status zero. Invalid input, unsupported versions and unreadable snapshots fail
+with nonzero status. Scripts can branch on a stable error code. For example, a
+query against an old graph would return the following response.
+
+```json
+{
+  "version": 1,
+  "error": {
+    "code": "unsupported_snapshot_version",
+    "message": "Rebuild the snapshot from the pinned repositories."
+  }
+}
+```
+
+`scan` produces the snapshot and `verify` checks it. A query response describes
+one selection and has its own schema version. It cannot substitute for the snapshot
+in replay. Neither a request nor a saved flag can confer verified status.
+
+### Next interface
+
+After Phase 4, a Model Context Protocol (MCP) adapter maps tool arguments to the
+same requests and exposes structured results. Test it against the same CLI and JSON
+cases, including conflicts, incomplete coverage and errors. Keep the adapter free
+of resolution and trust decisions. See the [interface roadmap](../plan/goal.md#application-interfaces).
+
+## Product and verification
 
 Keep one `mitos` executable for scans, offline queries and verification. Keep providers,
 consumers, explanations, unresolved references and graph export. A provider may have
