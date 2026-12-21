@@ -30,7 +30,7 @@ each piece of work is an issue in its milestone.
 | `examples/acme/` | an example user workspace: a reviewed model and an agent-written plugin |
 | `eval/cheats/` | cheat corpus the gate must reject |
 | `docs/process.md` | how work is done, verified and observed |
-| `plan/` | the project's end goal and where each piece stands (`goal.md`), and each open phase's goal, exit criteria, scope rulings and pilot brief; the work itself is in issues |
+| [`plan/`](plan/goal.md) | The [client-to-server tracing roadmap](plan/goal.md#client-to-server-tracing), current capabilities and phase plans. Issues track the work. |
 | `reports/`, `research_notes/` | the research behind the design |
 
 ## Scan repositories
