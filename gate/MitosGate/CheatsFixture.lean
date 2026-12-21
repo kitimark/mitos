@@ -11,6 +11,8 @@ import all MitosGate.Base.Text
 import all Init.Data.Repr
 import all Init.Data.String.Defs
 import all Init.Data.ByteArray.Lex
+import all Init.Data.List.Basic
+import all Mathlib.Data.List.Sort
 
 @[expose] public section
 

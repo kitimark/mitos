@@ -2,15 +2,14 @@ module
 
 public import MitosGate.CheatsRecord
 public import MitosGate.CheatsShard
-public import MitosGate.DecideList
 public import MitosGate.Base.Text
+public import Mathlib.Data.List.Sort
 
 @[expose] public section
 
 namespace MitosGate.CheatsAggregate
 
 open MitosGate.CheatsShard
-open MitosGate.DecideList
 open MitosGate.Base.Text
 
 def dataLines (text : String) (k : Nat) : List String :=
@@ -24,8 +23,10 @@ def timingOfSlot (s : ShardSlot) (k : Nat) : List String :=
     | some t => dataLines t k
     | none => []
 
+/-- Sorted with `List.insertionSort`: `List.mergeSort` does not reduce under `decide`, which
+`CheatsFixture` runs on this text. -/
 def timingText (i : AggregateInput) : String :=
-  let lines := sortStrings <| (List.range i.count).flatMap fun k =>
+  let lines := List.insertionSort (· ≤ ·) <| (List.range i.count).flatMap fun k =>
     match i.shards[k]? with
     | none => []
     | some s => timingOfSlot s k

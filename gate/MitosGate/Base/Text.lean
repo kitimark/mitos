@@ -85,23 +85,10 @@ example : parseNatStr "1 " = none := by decide +kernel
 example : parseNatStr "1\n" = none := by decide +kernel
 example : parseNatStr "١" = none := by decide +kernel
 
-def isPrefix : List Char → List Char → Bool
-  | [], _ => true
-  | _, [] => false
-  | a :: as, b :: bs => a == b && isPrefix as bs
-
-theorem isPrefix_iff (p s : List Char) : isPrefix p s = true ↔ p <+: s := by
-  induction p generalizing s with
-  | nil => simp [isPrefix]
-  | cons a as ih =>
-    cases s with
-    | nil => simp [isPrefix]
-    | cons b bs => simp [isPrefix, ih, List.cons_prefix_cons]
-
 def hasSub : List Char → List Char → Bool
   | [], _ => true
   | _, [] => false
-  | pat, b :: bs => isPrefix pat (b :: bs) || hasSub pat bs
+  | pat, b :: bs => List.isPrefixOf pat (b :: bs) || hasSub pat bs
 
 theorem hasSub_iff (p s : List Char) : hasSub p s = true ↔ p <:+: s := by
   induction s generalizing p with
@@ -109,11 +96,11 @@ theorem hasSub_iff (p s : List Char) : hasSub p s = true ↔ p <:+: s := by
   | cons b bs ih =>
     cases p with
     | nil => simp [hasSub]
-    | cons a as => simp [hasSub, isPrefix_iff, ih, List.infix_cons_iff]
+    | cons a as => simp [hasSub, List.isPrefixOf_iff_prefix, ih, List.infix_cons_iff]
 
 def count (p : List Char) : List Char → Nat
   | [] => 0
-  | c :: cs => (if isPrefix p (c :: cs) then 1 else 0) + count p cs
+  | c :: cs => (if List.isPrefixOf p (c :: cs) then 1 else 0) + count p cs
 
 theorem count_eq_zero_iff {p s : List Char} (hp : p ≠ []) :
     count p s = 0 ↔ hasSub p s = false := by
@@ -125,15 +112,15 @@ theorem count_eq_zero_iff {p s : List Char} (hp : p ≠ []) :
     | cons a as =>
       simp only [count, Nat.add_eq_zero_iff, hasSub, Bool.or_eq_false_iff]
       rw [← ih]
-      cases isPrefix (a :: as) (c :: cs) <;> simp
+      cases List.isPrefixOf (a :: as) (c :: cs) <;> simp
 
 example : count "aa".toList "aaa".toList = 2 := by decide +kernel
 example : count "${{".toList "${{x}}${{y}}".toList = 2 := by decide +kernel
 example : count "a".toList [] = 0 := by decide +kernel
 example : count "ab".toList "acb".toList = 0 := by decide +kernel
 
-example : isPrefix [] ['a'] = true := by decide +kernel
-example : isPrefix ['a'] [] = false := by decide +kernel
+example : List.isPrefixOf [] ['a'] = true := by decide +kernel
+example : List.isPrefixOf ['a'] [] = false := by decide +kernel
 example : hasSub [] [] = true := by decide +kernel
 example : hasSub "ab".toList "zab".toList = true := by decide +kernel
 example : hasSub "ab".toList "acb".toList = false := by decide +kernel

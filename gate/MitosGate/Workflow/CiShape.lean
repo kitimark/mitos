@@ -68,14 +68,14 @@ def holds (p : Pat) : List Char → Bool
   | [] => startsWith p []
   | c :: cs => startsWith p (c :: cs) || holds p cs
 
-theorem startsWith_lit (p cs : List Char) : startsWith (p.map some) cs = isPrefix p cs := by
+theorem startsWith_lit (p cs : List Char) : startsWith (p.map some) cs = List.isPrefixOf p cs := by
   induction p generalizing cs with
   | nil => cases cs <;> rfl
   | cons a as ih =>
     cases cs with
     | nil => rfl
     | cons b bs =>
-      simp only [List.map_cons, startsWith, Option.all_some, isPrefix, ih]
+      simp only [List.map_cons, startsWith, Option.all_some, List.isPrefixOf, ih]
 
 /-- A fixed pattern matches exactly where `Base.Text.hasSub` finds it. -/
 theorem holds_lit (p cs : List Char) : holds (p.map some) cs = hasSub p cs := by
@@ -105,7 +105,7 @@ def countLines (p : Pat) (ls : List (List Char)) : Nat := (ls.filter (holds p)).
 def hasLine (l : String) (ls : List (List Char)) : Bool := ls.contains l.toList
 
 /-- The line ends with `s`, as a basic regular expression `s$` reads it. -/
-def endsWith (s : String) (l : List Char) : Bool := isPrefix s.toList.reverse l.reverse
+def endsWith (s : String) (l : List Char) : Bool := List.isPrefixOf s.toList.reverse l.reverse
 
 /-- `grep -n | cut -d: -f1`: the numbers, from 1, of the lines that `q` accepts. -/
 def lineNos (q : List Char → Bool) (ls : List (List Char)) : List Nat :=
@@ -130,7 +130,7 @@ letters, digits and `_` as word characters (`NoCache.word`), so a non-ASCII lett
 adds a report. -/
 def buildsLean (l : List Char) : Bool :=
   hasSub "lake ".toList l || hasSub "elan ".toList l || hasSub "LD_LIBRARY_PATH".toList l ||
-    NoCache.search (fun prev r => prev.all (!NoCache.word ·) && isPrefix "ldd".toList r &&
+    NoCache.search (fun prev r => prev.all (!NoCache.word ·) && List.isPrefixOf "ldd".toList r &&
       (r.drop 3).head?.all (!NoCache.word ·)) l
 
 /-- The parts of a condition between its `&&`, without the blanks around them. -/

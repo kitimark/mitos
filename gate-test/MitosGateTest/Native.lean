@@ -150,7 +150,7 @@ def snapshot (root : FilePath) (inventory : List SuiteEntry) : IO (List String �
     unless (← IO.FS.realPath path) == path && (← CheatsRun.isSymlinkFree path .file) do
       throw <| IO.userError s!"linked or nonregular native child: {path}"
     IO.FS.readBinFile path
-  return (DecideList.sortStrings scripts, contents)
+  return (scripts.insertionSort (· ≤ ·), contents)
 
 def execute (root : FilePath) (discover : IO (List SuiteEntry)) (obligations : List String) (shard : Shard)
     (temp : String) (out : FilePath) (runId : Option String) : IO UInt32 := do

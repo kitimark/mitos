@@ -116,14 +116,9 @@ theorem occ_append_left (x base o : List String) (p : Nat) :
 
 theorem isPrefixOf_append {o l y : List String} (h : o.length ≤ l.length) :
     o.isPrefixOf (l ++ y) = o.isPrefixOf l := by
-  induction o generalizing l with
-  | nil => simp [List.isPrefixOf]
-  | cons a o ih =>
-    cases l with
-    | nil => simp at h
-    | cons b l =>
-      simp only [List.cons_append, List.isPrefixOf]
-      rw [ih (by simp at h; omega)]
+  rw [Bool.eq_iff_iff, List.isPrefixOf_iff_prefix, List.isPrefixOf_iff_prefix]
+  exact ⟨fun ho => List.prefix_of_prefix_length_le ho (List.prefix_append l y) h,
+    fun ho => ho.trans (List.prefix_append l y)⟩
 
 theorem occ_append_right (base y o : List String) {p : Nat} (h : p + o.length ≤ base.length) :
     occ (base ++ y) o p = occ base o p := by

@@ -2,6 +2,7 @@ module
 
 public import MitosGate.IndexMod
 import all MitosGate.IndexMod
+import Mathlib.Data.List.Basic
 
 @[expose] public section
 
@@ -68,7 +69,7 @@ theorem selectSuites_shard_partition {α : Type} (xs : List α) (pick : α → B
   have h : ((List.range n).flatMap fun k =>
         if hk : k < n then selectSuites xs pick ⟨n, k, hn, hk⟩ else []) =
       (List.range n).flatMap (byMod (xs.filter pick) n) :=
-    flatMap_range_congr fun k hk => by simp [hk, selectSuites]
+    List.flatMap_congr fun k hk => by simp [List.mem_range.mp hk, selectSuites]
   rw [h]
   exact byMod_join_perm (xs.filter pick) hn
 

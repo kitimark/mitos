@@ -3,6 +3,7 @@ module
 public import MitosGate.Base.Text
 import all MitosGate.Base.Text
 import all Init.Data.Repr
+import Mathlib.Data.List.Basic
 
 @[expose] public section
 
@@ -162,24 +163,6 @@ theorem byMod_cons_succ {α : Type} (x : α) (xs : List α) {n k : Nat} (hk : k 
     rfl
   simp [hfst]
 
-theorem flatMap_range_nil {α : Type} (n : Nat) (f : Nat → List α) (h : ∀ k, f k = []) :
-    (List.range n).flatMap f = [] := by
-  induction n with
-  | zero => simp
-  | succ n ih =>
-    simp [List.range_succ, List.flatMap_append, List.flatMap_cons, List.flatMap_nil, h, ih]
-
-theorem flatMap_range_congr {α : Type} {n : Nat} {f g : Nat → List α}
-    (h : ∀ k, k < n → f k = g k) :
-    (List.range n).flatMap f = (List.range n).flatMap g := by
-  induction n with
-  | zero => simp
-  | succ n ih =>
-    simp only [List.range_succ, List.flatMap_append, List.flatMap_cons, List.flatMap_nil,
-      List.append_nil]
-    rw [ih fun k hk => h k (Nat.lt_trans hk (Nat.lt_succ_self n)),
-      h n (Nat.lt_succ_self n)]
-
 theorem flatMap_range_cons {α : Type} (n : Nat) (f : Nat → List α) :
     (List.range (n + 1)).flatMap f = f 0 ++ (List.range n).flatMap (fun k => f (k + 1)) := by
   simp only [List.range_succ_eq_map, List.flatMap_cons, List.flatMap_map, Nat.succ_eq_add_one]
@@ -188,7 +171,7 @@ theorem byMod_join_perm {α : Type} (xs : List α) {n : Nat} (hn : 0 < n) :
     ((List.range n).flatMap (byMod xs n)).Perm xs := by
   induction xs generalizing n with
   | nil =>
-    exact List.Perm.of_eq (flatMap_range_nil n (byMod [] n) fun _ => by simp [byMod])
+    exact List.Perm.of_eq (List.flatMap_eq_nil_iff.mpr fun _ _ => by simp [byMod])
   | cons x xs ih =>
     cases n with
     | zero => exact absurd hn (Nat.not_lt_zero 0)
@@ -196,7 +179,7 @@ theorem byMod_join_perm {α : Type} (xs : List α) {n : Nat} (hn : 0 < n) :
       have htail :
           (List.range m).flatMap (fun k => byMod (x :: xs) (m + 1) (k + 1)) =
             (List.range m).flatMap (byMod xs (m + 1)) :=
-        flatMap_range_congr fun k hk => byMod_cons_succ x xs (Nat.succ_lt_succ hk)
+        List.flatMap_congr fun k hk => byMod_cons_succ x xs (Nat.succ_lt_succ (List.mem_range.mp hk))
       have hjoin :
           (List.range (m + 1)).flatMap (byMod (x :: xs) (m + 1)) =
             x :: (byMod xs (m + 1) m ++ (List.range m).flatMap (byMod xs (m + 1))) := by
