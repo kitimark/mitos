@@ -290,8 +290,8 @@ case_tag_exists() {
   set -e
   [ "$code" -eq 0 ] || { printf '%s\n' "$out" >&2; return 1; }
   assert_update_order "$LAKE_LOG" "$fx"
-  printf '%s\n' "$out" | grep -qx 'update core: lake update mathlib'
-  printf '%s\n' "$out" | grep -qx 'lock: unchanged'
+  grep -qx 'update core: lake update mathlib' <<<"$out"
+  grep -qx 'lock: unchanged' <<<"$out"
   [ ! -e "$fx/core/lean-toolchain" ]
   [ "$(cat "$fx/core/.lake/packages/mathlib/lean-toolchain")" = "$candidate" ]
   ! grep -E 'exe mitos-gate lock($| [^-])' "$LAKE_LOG" >/dev/null
@@ -309,7 +309,7 @@ case_tag_missing() {
   set -e
   snapshot "$fx" "$after"
   [ "$code" -eq 3 ] || { printf 'exit %s\n%s\n' "$code" "$out" >&2; return 1; }
-  printf '%s\n' "$out" | grep -qx "mathlib has no tag $version yet"
+  grep -qx "mathlib has no tag $version yet" <<<"$out"
   cmp -s "$before" "$after"
   [ ! -s "$LAKE_LOG" ]
 }
@@ -337,7 +337,7 @@ case_no_mathlib() {
   [ ! -s "$LAKE_LOG" ]
   snapshot "$fx" "$stubs/after-lock"
   cmp -s "$before_lake" "$stubs/after-lock"
-  ! printf '%s\n' "$out" | grep -q 'git entries differ'
+  ! grep -q 'git entries differ' <<<"$out"
 }
 
 case_manifest_disagrees() {
@@ -418,7 +418,9 @@ case_package_mismatch() {
     code=$?
     set -e
     [ "$code" -eq 1 ] || { printf 'exit %s\n%s\n' "$code" "$out" >&2; return 1; }
-    printf '%s\n' "$out" | grep -q '^mathlib: lean-toolchain is leanprover/lean4:v4.0.0, candidate is leanprover/lean4:v4.36.0-rc2$'
+    # Leave 1 MiB after the diagnostic so a piped writer would still be writing when grep -q exits.
+    printf -v out '%s\n%1048576s' "$out" ''
+    grep -q '^mathlib: lean-toolchain is leanprover/lean4:v4.0.0, candidate is leanprover/lean4:v4.36.0-rc2$' <<<"$out"
     if grep $'\t'"exe " "$LAKE_LOG" >/dev/null; then
       return 1
     fi
@@ -501,8 +503,8 @@ case_follower_moves() {
   code=$?
   set -e
   [ "$code" -eq 0 ] || { printf '%s\n' "$out" >&2; return 1; }
-  printf '%s\n' "$out" | grep -qx 'update core: lake update mathlib cslib'
-  printf '%s\n' "$out" | grep -qx 'lock: unchanged'
+  grep -qx 'update core: lake update mathlib cslib' <<<"$out"
+  grep -qx 'lock: unchanged' <<<"$out"
   [ "$(cat "$fx/core/.lake/packages/cslib/lean-toolchain")" = "$candidate" ]
 }
 
@@ -520,7 +522,7 @@ case_follower_tag_missing() {
   set -e
   snapshot "$fx" "$after"
   [ "$code" -eq 3 ] || { printf 'exit %s\n%s\n' "$code" "$out" >&2; return 1; }
-  printf '%s\n' "$out" | grep -qx "cslib has no tag $version yet"
+  grep -qx "cslib has no tag $version yet" <<<"$out"
   cmp -s "$before" "$after"
   [ ! -s "$LAKE_LOG" ]
 }
@@ -537,8 +539,8 @@ case_follower_left_behind() {
   code=$?
   set -e
   [ "$code" -eq 1 ] || { printf 'exit %s\n%s\n' "$code" "$out" >&2; return 1; }
-  printf '%s\n' "$out" | grep -qx 'update core: lake update mathlib cslib'
-  printf '%s\n' "$out" | grep -qxF "cslib: lean-toolchain is $old, candidate is $candidate"
+  grep -qx 'update core: lake update mathlib cslib' <<<"$out"
+  grep -qxF "cslib: lean-toolchain is $old, candidate is $candidate" <<<"$out"
 }
 
 case_discovery() {
