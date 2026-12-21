@@ -187,6 +187,9 @@ private def replay (root tmp : System.FilePath) (webRow header json md : String)
   let (cr, lr) ← cached repos repaired "1"
   let sdk := tmp / "sdk"
   IO.FS.writeFile (sdk / "go.mod") "module example.com/tools\n\ngo 1.15\n"
+  IO.FS.writeFile (sdk / "empty.go") "package main\n"
+  let (added, err) ← sh "git" #["-C", sdk.toString, "add", "empty.go"]
+  unless added == 0 do throw (IO.userError err)
   let (code, msg) ← sh "git" #["-C", sdk.toString, "-c", "user.name=fixture",
     "-c", "user.email=fixture@example.com", "commit", "-qam", "rename module"]
   unless code == 0 do throw (IO.userError msg)
@@ -196,6 +199,9 @@ private def replay (root tmp : System.FilePath) (webRow header json md : String)
   let next := tmp / "changed.tsv"
   IO.FS.writeFile next (header ++ webRow ++ s!"sdk\tfile://{sdk}\t{rev.trimAscii}\tMIT\n")
   let (cc, lc) ← cached next changed "4"
+  let (empty, _) ← sh "jq" #["-e",
+    "[.files[] | select(.plugin == \"GoEnv\" and .repo == \"sdk\" and .path == \"empty.go\") | .ends] == [{read:{readings:0}}]",
+    (changed / "graph.json").toString]
   let (fact, _) ← sh "jq" #["-e",
     ".edges == [] and any(.facts[]; .repo == \"sdk\" and .fact.kind == \"provides\" and .fact.ident.key == \"example.com/tools\" and .fact.span.len == 17)",
     (changed / "graph.json").toString]
@@ -229,6 +235,8 @@ private def replay (root tmp : System.FilePath) (webRow header json md : String)
       lines.contains "web -> sdk  example.com/sdk" && lines.contains "bytes 41+15" && lines.contains "bytes 7+15"),
     ("changed bytes replace the provider and replay against Git",
       cc == 0 && lc.contains "GoMod: 1 reused, 1 fresh" && fact == 0 && evidence == 0),
+    ("a fresh Go file without environment lookups has one successful empty GoEnv row",
+      cc == 0 && lc.contains "GoEnv: 0 reused, 1 fresh" && empty == 0),
     ("a missing provider leaves a successful graph and an unresolved requirement",
       cm == 0 && lm.contains "GoMod: 1 reused, 0 fresh" && vm == 0 &&
       unresolved.contains "Unresolved example.com/sdk at web@" && !unresolved.contains "web -> sdk"),

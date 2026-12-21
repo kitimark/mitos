@@ -376,6 +376,26 @@ def cannedGathered : Gathered :=
     judged := [(fileRow webSrc 2, some (webSrc, webMarks)), (fileRow sdkSrc 1, some (sdkSrc, sdkMarks))],
     skipped := [], notUtf8Paths := 0, pins := [], expected := none, pinned := [] }
 
+/-- The same valid Go input with no environment lookup can still time out.
+Exercise the worker protocol and the finished report together. -/
+def goEnvOutcomes : List (String × Bool) :=
+  let src := srcOf webRepo "main.go" "package main\n" "w0"
+  let observe := fun call =>
+    match settle "GoEnv" [src] call with
+    | .error why => ((Outcome.aborted why).exitCode, [])
+    | .ok rows =>
+      let report := assemble { cannedGathered with plugins := [("GoEnv", pluginRow.2)], judged := rows }
+      ((Outcome.finished report).exitCode, report.files.map (·.ends))
+  [ ("GoEnv accepts a confirmed empty reply",
+      observe (.ok (runLine "w0" "ok") 0) == (0, [.read 0])),
+    ("GoEnv preserves a timeout even with no marks",
+      observe (.ok (runLine "w0" "timeout") 1) == (1, [.ended "timeout"])),
+    ("GoEnv preserves refused marks",
+      observe (.ok (runLine "w0" "ok" [m1, m1]) 0) == (1, [.refused .repeated])),
+    ("GoEnv aborts on a refusal, a missing reply, a wrong path or an inconsistent exit",
+      [Called.refused "record changed", .ok "" 0, .ok (runLine "w1" "ok") 0,
+        .ok (runLine "w0" "timeout") 0].all fun call => observe call == (2, [])) ]
+
 def badMark : Run.Mark := { kind := .requires, identKind := "go-module", span := ⟨900, 3⟩, scope := .runtime }
 
 /-- A text with a 2-byte `é` at bytes 1-2 and a 4-byte emoji at bytes 5-8, 10 bytes in all. -/
@@ -597,6 +617,6 @@ def askChecks : List (String × Bool) :=
 
 def checks : IO (List (String × Bool)) :=
   return validators ++ tables ++ trees ++ selects ++ marks ++ runs ++ marksProblems ++ chunkChecks ++
-    calls ++ settles ++ admits ++ graphs ++ assembles ++ mdChecks ++ providerChecks ++ queryChecks ++ argChecks ++ askChecks
+    calls ++ settles ++ goEnvOutcomes ++ admits ++ graphs ++ assembles ++ mdChecks ++ providerChecks ++ queryChecks ++ argChecks ++ askChecks
 
 end RunTest.Suite.Readers
