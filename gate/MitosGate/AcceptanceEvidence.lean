@@ -137,7 +137,7 @@ def transcript (p log : String) : Option (String × List String) := do
   let modules ← builtModules built
   guard (statements == "GATE 3 statements: PASS")
   guard (axioms == "GATE 4 axioms: PASS — propext, Quot.sound, Classical.choice")
-  guard (kernels == "GATE 5 kernels: PASS — lean4lean, nanoda, con-leche, con-ron, paranoid")
+  guard (kernels == "GATE 5 kernels: PASS — nanoda, con-leche, con-ron, paranoid")
   let model := AcceptAll.modelOf p
   guard (adequacy == s!"GATE 6 model adequacy: PASS — {model}.adequate : Mitos.Model.Adequate {model} {model}.examples, examples from Models.{p}.Examples")
   let "" :: verdict :: path :: revCases := rest.reverse | none

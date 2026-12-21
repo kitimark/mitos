@@ -111,7 +111,7 @@ open MitosGate MitosGate.Accept
 
 def judgeCase (c : Config) (dir : System.FilePath) (name : String) (failure : Failure)
     (gate : GateId) (cause : Cause) (passes : Bool) : IO (Option String) := do
-  let j ← runComparator c dir ⟨dir / \"packages\", dir / \"core\"⟩ name
+  let j ← runComparator dir ⟨dir / \"packages\", dir / \"core\"⟩ name
   unless j.outcome == .failed failure do return some \"wrong comparator outcome\"
   let result ← (pluginGates c j (pure \"\")).run
   match result with
@@ -165,8 +165,8 @@ def main : IO Unit := do
   IO.FS.writeFile stamp (← exportStamp core)
   let intact ← exportsReady core
   let args (cfg : String) :=
-    comparatorArgv c dir ⟨dir / \"packages\", core⟩ cfg intact
-  let fresh := comparatorArgv c dir ⟨dir / \"packages\", core⟩ \"comparator.json\"
+    comparatorArgv dir ⟨dir / \"packages\", core⟩ cfg intact
+  let fresh := comparatorArgv dir ⟨dir / \"packages\", core⟩ \"comparator.json\"
   let routed := (args \"examples.json\").back? == some s!\"--challenge-from-export={ex}\" &&
     (args \"adequacy.json\").back? == some s!\"--challenge-from-export={ad}\" &&
     args \"comparator.json\" == fresh
