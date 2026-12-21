@@ -168,4 +168,67 @@ theorem settle_files {plugin : String} {srcs : List Source} {c : Called}
     simpa using this.symm
   exact zipWith_judgeOne_files plugin srcs rans hlen
 
+/-- Even when the extractor is known to return no marks, an empty success
+also claims that this worker finished successfully. -/
+theorem judgeOne_empty_iff (plugin : String) (src : Source) (r : Ran) :
+    judgeOne plugin src ⟨src.work, "ok", []⟩ = judgeOne plugin src r ↔
+      r.status = "ok" ∧ r.marks = [] := by
+  constructor
+  · intro h
+    have reply : (judgeOne plugin src r).2 = some (src, []) := by rw [← h]; rfl
+    obtain ⟨_, ms, ok, _⟩ := judgeOne_snd_eq_some_iff.mp reply
+    exact ⟨ok, ms.symm⟩
+  · rintro ⟨ok, ms⟩
+    simp [judgeOne, ok, ms]
+
+/-- For a whole batch of predicted absences, the runner reports those empty
+rows exactly when the gate returned zero and supplied a successful empty
+reply for every requested file, in order. This includes repeated inputs. -/
+theorem settle_empty_iff (plugin : String) (srcs : List Source) (c : Called) :
+    settle plugin srcs c =
+      .ok (srcs.map fun s => judgeOne plugin s ⟨s.work, "ok", []⟩) ↔
+      ∃ out rs, c = .ok out 0 ∧ parseRun (srcs.map (·.work)) out = .ok rs ∧
+        ∀ r ∈ rs, r.status = "ok" ∧ r.marks = [] := by
+  have rows (rs : List Ran) (files : rs.map (·.file) = srcs.map (·.work)) :
+      (srcs.map fun s => judgeOne plugin s ⟨s.work, "ok", []⟩) =
+        List.zipWith (judgeOne plugin) srcs rs ↔
+        ∀ r ∈ rs, r.status = "ok" ∧ r.marks = [] := by
+    induction srcs generalizing rs with
+    | nil => cases rs <;> simp_all
+    | cons s ss ih =>
+      cases rs with
+      | nil => simp at files
+      | cons r rs =>
+        have tail := (List.cons.inj files).2
+        simp only [List.map_cons, List.zipWith_cons_cons, List.cons.injEq,
+          judgeOne_empty_iff, ih rs tail, List.forall_mem_cons]
+  rw [settle_eq_ok_iff]
+  constructor
+  · rintro ⟨out, code, rs, rfl, hp, hc, same⟩
+    have ok := (rows rs (parseRun_files hp)).mp same
+    have zero := (runExit_consistent.mp hc).mpr fun r hr => (ok r hr).1
+    exact ⟨out, rs, by rw [zero], hp, ok⟩
+  · rintro ⟨out, rs, rfl, hp, ok⟩
+    exact ⟨out, 0, rs, rfl, hp,
+      runExit_consistent.mpr ⟨fun _ r hr => (ok r hr).1, fun _ => rfl⟩,
+      (rows rs (parseRun_files hp)).mpr ok⟩
+
+/-- The position of a failed or refused worker in a finished scan does not
+matter. Its row alone forces exit 1, even if no readings reach the graph. -/
+theorem worker_failure_exit {plugin : String} {src : Source} {r : Ran} {g : Gathered}
+    (row : judgeOne plugin src r ∈ g.judged)
+    (bad : r.status ≠ "ok" ∨ marksProblem r.marks ≠ none) :
+    (Outcome.finished (assemble g)).exitCode = 1 := by
+  have dirty : (assemble g).clean ≠ true := by
+    intro clean
+    obtain ⟨n, hn⟩ := (assemble_clean_iff.mp clean).2.1 _ (List.mem_map_of_mem row)
+    rw [judgeOne_fst_ends] at hn
+    split at hn
+    · contradiction
+    · rename_i ok
+      cases h : marksProblem r.marks with
+      | none => exact (bad.resolve_left ok) h
+      | some p => simp [h] at hn
+  simp [Outcome.exitCode, dirty]
+
 end MitosRun

@@ -173,6 +173,14 @@ If the first worker fails or returns invalid marks or spans, its result remains
 visible and each other copy runs independently. A custom `--gate` receives every
 file. Separate plugins never share extraction results.
 
+For example, a Go file without `Getenv` or `LookupEnv` cannot produce a
+GoEnv reading. A fresh scan still asks the worker. A successful empty
+reply records `read` with zero readings. A timeout records `ended` and
+makes the scan exit 1. A missing reply or a gate refusal aborts the scan
+with exit 2. Inferring success from the bytes would hide these failures.
+The [GoEnv experiment](../eval/score/GoEnvBench.md) measures the cost of
+those launches separately.
+
 For a fixed set of inputs and worker outcomes, the order of files, marks and fact IDs
 is the same at every job count. The scheduler divides each path list into contiguous
 groups. It adds a gate call only when each group will contain at least 48 files.

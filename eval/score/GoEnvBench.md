@@ -116,9 +116,10 @@ reports matched exactly within each pair. Both full scans matched the
 pinned hashes. Each had 57,959 file and plugin rows, 202,288 facts,
 2,715 edges, 199,449 unresolved entries, 32 skips, no failures and no refusals.
 
-To check the retained full reports, compare them across the two orders
-and match their SHA-256 values against the full profile in
-[`reference`](../../tools/Bench/Compare.lean). An exit of
+Compare the two retained full reports against the hashes for the revision
+under test. The [4.36.0 reference for these measurements](https://github.com/kitimark/mitos/blob/a31e832671245b7c076a16d913e93e2075bcd2e8/tools/Bench/Compare.lean)
+predates the 4.37.1 acceptance records. Use the
+[current reference](../../tools/Bench/Compare.lean) for new runs. An exit of
 zero alone also allows a run with no applicable projection. Check the
 confirmed omission count in each log.
 
@@ -157,8 +158,20 @@ done
 
 ### Decision for production
 
-The two arms use the same benchmark executable. The projection estimates
-how much time a different execution policy could save. The full scan
-establishes that the workers omitted in the projection succeeded. An ordinary scan
-would have no such evidence for a launch it skipped. Keep full execution
-until a reviewed design can preserve failure reporting.
+Keep running GoEnv on every fresh, distinct input. The 45.3% reduction
+measures a projection. Its independent full scan supplied the missing
+worker results. A single scan cannot know whether a launch it omits
+would have succeeded.
+
+For example, `package main` cannot yield a GoEnv mark. The same input
+can produce a successful empty response, a timeout or a gate refusal.
+These lead to different reports and exit codes. In the
+[runner](../../run/MitosRun/WorkerResponse.lean), `settle_empty_iff`
+requires the correct files in order, exit zero and successful empty
+replies for an all-empty batch. `worker_failure_exit` shows that any
+failed worker or refused mark list retained in a finished report forces
+exit 1. A rejected call aborts the scan with exit 2.
+
+Successful duplicate sharing and the optional trusted result cache
+retain their [existing rules](../../run/README.md). A literal search
+supplies no successful response for either mechanism.
