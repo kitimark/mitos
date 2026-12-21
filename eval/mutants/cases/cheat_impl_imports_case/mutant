@@ -2,8 +2,8 @@ why=assumptions_dedupe_dropped, which meets AssumptionsExact, as a breaks= case,
 breaks=resolve_assumptions_exact
 rejects=lint
 file=Mitos/Impl/Resolve.lean
-find=import Mitos.Core.Spec
-replace=import Mitos.Proofs.RefuteCase
+find=public import Mitos.Core.Spec.Resolve
+replace=public import Mitos.Proofs.RefuteCase
 find=[r.origin, p.origin].dedup
 replace=[r.origin, p.origin]
 find=def resolve : Resolver := fun fs =>

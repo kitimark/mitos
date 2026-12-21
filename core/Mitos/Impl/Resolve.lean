@@ -1,6 +1,6 @@
 module
 
-public import Mitos.Core.Spec
+public import Mitos.Core.Spec.Resolve
 public import Mathlib.Data.List.Defs
 
 @[expose] public section

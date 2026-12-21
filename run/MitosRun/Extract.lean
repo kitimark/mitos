@@ -3,6 +3,7 @@ module
 public import MitosProtocol.Identifier
 public import MitosProtocol.PathList
 public import Lean.Data.Json
+public import Mitos.Core.Obligations
 public import Mitos.Core.Spec.Run
 public import MitosRun.Tables
 import all Lean.Data.Json.Basic
