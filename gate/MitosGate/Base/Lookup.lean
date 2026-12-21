@@ -15,20 +15,10 @@ theorem mem_of_lookup_eq_some {α β : Type _} [BEq α] [LawfulBEq α] {xs : Lis
 
 theorem lookup_eq_some_iff_mem {α β : Type _} [BEq α] [LawfulBEq α] {xs : List (α × β)}
     (h : (xs.map (·.1)).Nodup) {k : α} {v : β} : xs.lookup k = some v ↔ (k, v) ∈ xs := by
-  induction xs with
-  | nil => simp
-  | cons e xs ih =>
-    obtain ⟨a, b⟩ := e
-    simp only [List.map_cons, List.nodup_cons, List.mem_map] at h
-    simp only [List.lookup_cons, List.mem_cons]
-    by_cases hk : k = a
-    · subst hk
-      simp only [beq_self_eq_true, Option.some.injEq, Prod.mk.injEq, true_and]
-      refine ⟨fun e => Or.inl e.symm, ?_⟩
-      rintro (e | hm)
-      · exact e.symm
-      · exact absurd ⟨(k, v), hm, rfl⟩ h.1
-    · have : (k == a) = false := by simpa using hk
-      simp [this, hk, ih h.2]
+  refine ⟨mem_of_lookup_eq_some, fun hm => ?_⟩
+  obtain ⟨l₁, l₂, rfl⟩ := List.append_of_mem hm
+  refine List.lookup_eq_some_iff.2 ⟨l₁, l₂, rfl, fun p hp => ?_⟩
+  simp only [List.map_append, List.map_cons, List.nodup_append, List.nodup_cons] at h
+  simpa using fun e => h.2.2 _ (List.mem_map_of_mem hp) _ List.mem_cons_self e.symm
 
 end MitosGate.Base.Lookup

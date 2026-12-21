@@ -8,6 +8,7 @@ public import MitosGate.Util
 public import MitosGate.Worker
 public import MitosTable
 import all Init.Data.List.SplitOn.Basic
+import Batteries.Data.List.Lemmas
 
 @[expose] public section
 
@@ -345,33 +346,17 @@ theorem bind_eq_ok {ε α β : Type} {x : Except ε α} {f : α → Except ε β
   cases x <;> simp [bind, Except.bind]
 
 theorem mapM_ok_map {ε α β : Type} {f : α → Except ε β} {g : β → α}
-    (hf : ∀ a b, f a = .ok b → g b = a) :
-    ∀ {l : List α} {ys : List β}, l.mapM f = .ok ys → ys.map g = l
-  | [], ys, h => by
-    simp [pure, Except.pure] at h; subst h; rfl
-  | a :: l, ys, h => by
-    rw [List.mapM_cons, bind_eq_ok] at h
-    obtain ⟨b, hb, h⟩ := h
-    rw [bind_eq_ok] at h
-    obtain ⟨bs, hbs, h⟩ := h
-    simp [pure, Except.pure] at h; subst h
-    simp [hf a b hb, mapM_ok_map hf hbs]
+    (hf : ∀ a b, f a = .ok b → g b = a) {l : List α} {ys : List β}
+    (h : l.mapM f = .ok ys) : ys.map g = l := by
+  replace h := List.mapM_eq_ok_iff_forall₂.1 h
+  induction h with
+  | nil => rfl
+  | cons hab _ ih => simp [hf _ _ hab, ih]
 
-theorem mapM_ok_mem {ε α β : Type} {f : α → Except ε β} :
-    ∀ {l : List α} {ys : List β}, l.mapM f = .ok ys → ∀ b ∈ ys, ∃ a ∈ l, f a = .ok b
-  | [], ys, h => by
-    simp [pure, Except.pure] at h; subst h; simp
-  | a :: l, ys, h => by
-    rw [List.mapM_cons, bind_eq_ok] at h
-    obtain ⟨b, hb, h⟩ := h
-    rw [bind_eq_ok] at h
-    obtain ⟨bs, hbs, h⟩ := h
-    simp [pure, Except.pure] at h; subst h
-    intro y hy
-    rcases List.mem_cons.mp hy with rfl | hy
-    · exact ⟨a, by simp, hb⟩
-    · obtain ⟨a', ha', h'⟩ := mapM_ok_mem hbs y hy
-      exact ⟨a', by simp [ha'], h'⟩
+theorem mapM_ok_mem {ε α β : Type} {f : α → Except ε β} {l : List α} {ys : List β}
+    (h : l.mapM f = .ok ys) : ∀ b ∈ ys, ∃ a ∈ l, f a = .ok b := by
+  replace h := List.mapM_eq_ok_iff_forall₂.1 h
+  induction h <;> grind
 
 def getFile (dir : String) (files : List (String × String)) (name : String) : Except String String :=
   match files.lookup name with
