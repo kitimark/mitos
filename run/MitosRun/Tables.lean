@@ -2,6 +2,7 @@ module
 
 public import Mathlib.Data.List.Basic
 public import Mathlib.Data.List.Nodup
+public import Mathlib.Data.List.Forall2
 public import MitosTable
 import all Init.Data.List.SplitOn.Basic
 
@@ -164,50 +165,22 @@ example : (table pairsHeader 2 "# requiring\tproviding\nweb\tsdk\tx\n").toOption
 example : (table pairsHeader 2 "# requiring\tproviding\n").toOption = some [] := by decide
 example : (table pairsHeader 2 "#requiring\tproviding\n").toOption = none := by decide
 
-theorem mapM_ofCells {α : Type} {f : List String → Except String α} {cells : α → List String}
-    {P : α → Prop} (hf : ∀ cs a, f cs = .ok a → cs = cells a ∧ P a) :
-    ∀ {rows : List (List String)} {as : List α}, rows.mapM f = .ok as →
-      rows = as.map cells ∧ ∀ a ∈ as, P a
-  | [], as, h => by
-    simp only [List.mapM_nil, pure, Except.pure] at h
-    cases h; simp
-  | r :: rows, as, h => by
-    simp only [List.mapM_cons, bind, Except.bind, pure, Except.pure] at h
-    split at h
-    · cases h
-    · rename_i a ha
-      split at h
-      · cases h
-      · rename_i as' has
-        cases h
-        obtain ⟨h1, h2⟩ := hf r a ha
-        obtain ⟨h3, h4⟩ := mapM_ofCells hf has
-        refine ⟨by simp [h1, h3], ?_⟩
-        intro b hb
-        rcases List.mem_cons.1 hb with rfl | hb
-        · exact h2
-        · exact h4 b hb
-
 /-- Each result of an `Except` `mapM` that succeeded is the result of one input. -/
-theorem mem_of_mapM_ok {α β : Type} {f : α → Except String β} :
-    ∀ {xs : List α} {ys : List β}, xs.mapM f = .ok ys → ∀ y ∈ ys, ∃ x ∈ xs, f x = .ok y
-  | [], ys, h => by
-    simp only [List.mapM_nil, pure, Except.pure] at h
-    cases h; simp
-  | x :: xs, ys, h => by
-    simp only [List.mapM_cons, bind, Except.bind, pure, Except.pure] at h
-    split at h
-    · cases h
-    · rename_i a ha
-      split at h
-      · cases h
-      · rename_i as' has
-        cases h
-        intro y hy
-        rcases List.mem_cons.1 hy with rfl | hy
-        · exact ⟨x, List.mem_cons_self .., ha⟩
-        · obtain ⟨x', hx', hf⟩ := mem_of_mapM_ok has y hy
-          exact ⟨x', List.mem_cons_of_mem _ hx', hf⟩
+theorem mem_of_mapM_ok {α β : Type} {f : α → Except String β} {xs : List α} {ys : List β}
+    (h : xs.mapM f = .ok ys) : ∀ y ∈ ys, ∃ x ∈ xs, f x = .ok y := by
+  obtain ⟨hl, hg⟩ := List.forall₂_iff_get.1 (List.mapM_eq_ok_iff_forall₂.1 h)
+  intro y hy
+  obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.1 hy
+  exact ⟨xs[i], List.getElem_mem _, hg i (hl ▸ hi) hi⟩
+
+theorem mapM_ofCells {α : Type} {f : List String → Except String α} {cells : α → List String}
+    {P : α → Prop} (hf : ∀ cs a, f cs = .ok a → cs = cells a ∧ P a)
+    {rows : List (List String)} {as : List α} (h : rows.mapM f = .ok as) :
+    rows = as.map cells ∧ ∀ a ∈ as, P a := by
+  have h2 := (List.mapM_eq_ok_iff_forall₂.1 h).imp fun r a h => (hf r a h).1
+  refine ⟨List.forall₂_eq_eq_eq ▸ List.forall₂_map_right_iff.2 h2, fun a ha => ?_⟩
+  obtain ⟨r, -, hr⟩ := mem_of_mapM_ok h a ha
+  exact (hf r a hr).2
 
 /-- A cell `table` can carry: no tab and no newline. -/
 def CleanCells (cs : List String) : Prop := ∀ c ∈ cs, '\t' ∉ c.toList ∧ '\n' ∉ c.toList
@@ -241,13 +214,8 @@ theorem Repo.cells_clean {r : Repo} (h : r.Valid) : CleanCells r.cells := by
 
 /-- The rows of a table that `mapM f` read from their cells came from those cells. -/
 theorem mapM_cells {α β : Type} {f : β → Except String α} {cells : α → β}
-    {as : List α} (h : ∀ a ∈ as, f (cells a) = .ok a) : (as.map cells).mapM f = .ok as := by
-  induction as with
-  | nil => rfl
-  | cons a as ih =>
-    simp only [List.map_cons, List.mapM_cons, h a (List.mem_cons_self ..), bind, Except.bind,
-      pure, Except.pure]
-    rw [ih fun b hb => h b (List.mem_cons_of_mem _ hb)]
+    {as : List α} (h : ∀ a ∈ as, f (cells a) = .ok a) : (as.map cells).mapM f = .ok as :=
+  List.mapM_eq_ok_iff_forall₂.2 (List.forall₂_map_left_iff.2 (List.forall₂_same.2 h))
 
 /-- `run/repos.tsv`: the rows, each valid, with no name and no URL twice. -/
 def readRepos (text : String) : Except String (List Repo) := do
@@ -393,13 +361,6 @@ theorem readPairs_eq_ok_iff {text : String} {ps : List (String × String)} :
     unfold readPairs
     simp only [bind, Except.bind, htab]
     exact mapM_cells fun a ha => pairOfCells_eq_ok_iff.2 ⟨rfl, hv a ha⟩
-
-theorem splitOn_of_not_mem {sep : Char} : ∀ l : List Char, sep ∉ l → l.splitOn sep = [l]
-  | [], _ => List.splitOn_nil _
-  | c :: cs, h => by
-    have hc : c ≠ sep := fun e => h (e ▸ List.mem_cons_self ..)
-    rw [List.splitOn_cons_eq_ite_modifyHead, splitOn_of_not_mem cs (fun hm => h (List.mem_cons_of_mem _ hm))]
-    simp [hc]
 
 theorem splitStr_append {sep : Char} {a b s : String} (hs : s.toList = [sep])
     (h : sep ∉ a.toList) : splitStr sep (a ++ s ++ b) = a :: splitStr sep b := by

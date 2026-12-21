@@ -120,7 +120,7 @@ theorem TreeEntry.head_split {e : TreeEntry} (hv : validOid e.oid = true) :
   have e2 : e.mode.objType ++ " " ++ e.oid = e.mode.objType ++ " " ++ e.oid := rfl
   rw [splitStr_append rfl h2.1]
   unfold splitStr
-  rw [splitOn_of_not_mem _ h3.1]
+  rw [List.splitOn_eq_singleton h3.1]
   simp [String.ofList_toList]
 
 theorem TreeEntry.head_no_tab {e : TreeEntry} (hv : validOid e.oid = true) :

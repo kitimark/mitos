@@ -1,6 +1,7 @@
 module
 
 public import Mitos.Core.Spec.Run
+public import MitosRun.Bytes
 
 @[expose] public section
 
@@ -41,13 +42,6 @@ theorem isValid_iff {s : String} {n : Nat} :
     refine ⟨String.ofList a, String.ofList b, ?_, ?_⟩
     · rw [← String.ofList_append, ← h, String.ofList_toList]
     · ext; simp [String.byteIdx_rawEndPos, utf8ByteSize_ofList]
-
-private theorem extract_mid {a b c : ByteArray} :
-    (a ++ b ++ c).extract a.size (a.size + b.size) = b := by
-  have := ByteArray.extract_append_size_add (a := a) (b := b ++ c) (i := 0) (j := b.size)
-  rw [Nat.add_zero] at this
-  rw [ByteArray.append_assoc, this]
-  exact ByteArray.extract_append_eq_left rfl
 
 private theorem size_utf8Encode (l : List Char) : l.utf8Encode.size = utf8Len l := by
   rw [← String.toByteArray_ofList, String.size_toByteArray, utf8ByteSize_ofList]

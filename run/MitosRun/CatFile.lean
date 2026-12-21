@@ -1,5 +1,7 @@
 module
 
+public import MitosRun.Bytes
+
 @[expose] public section
 
 /-!
@@ -138,13 +140,6 @@ private theorem get_mid {a b c : ByteArray} (i : Nat) (h : i < (a ++ b ++ c).siz
     (h1 : a.size ≤ i) (h2 : i < a.size + b.size) : (a ++ b ++ c)[i] = b[i - a.size] := by
   rw [ByteArray.getElem_append_left (by simp [ByteArray.size_append]; omega),
     ByteArray.getElem_append_right h1]
-
-private theorem extract_mid {a b c : ByteArray} :
-    (a ++ b ++ c).extract a.size (a.size + b.size) = b := by
-  have := ByteArray.extract_append_size_add (a := a) (b := b ++ c) (i := 0) (j := b.size)
-  rw [Nat.add_zero] at this
-  rw [ByteArray.append_assoc, this]
-  exact ByteArray.extract_append_eq_left rfl
 
 private theorem mem_decBytes {n : Nat} {j : Nat} (h : j < (decBytes n).size) :
     isDigitByte (decBytes n)[j] = true := by
