@@ -1,6 +1,7 @@
 module
 
 public import MitosGate.Accept
+public import MitosGate.CheatsRun
 public import MitosGateTest.Suite
 meta import MitosGateTest.Suite
 public import MitosGateTest.Workspace
@@ -225,6 +226,8 @@ def checkResolution (ctx : Context) : CheckM Unit := do
                   entry.setObjVal! "type" "path"] do
       expect "judgment leaves unsupported package layouts unchanged" (resolvedPackage? other).isNone
         other.compress
+      expect "one unsupported dependency keeps the whole manifest on ordinary resolution"
+        (MitosGate.CheatsRun.localManifest? (Json.mkObj []) #[entry, other]).isNone other.compress
     for rev in ["0000000000000000000000000000000000000000", head] do
       let pin := entry.setObjVal! "rev" (.str rev)
       let manifest := Json.mkObj [("version", "1.3.0"), ("name", "fixtureCore"),
@@ -253,6 +256,40 @@ def checkResolution (ctx : Context) : CheckM Unit := do
         let again ← MitosGate.runOutput "bwrap" args dir
         expect "Lake can load the resolved workspace without manifest warnings"
           (again.exitCode == 0 && !again.stderr.contains "manifest out of date") again.stderr
+
+    -- Reuse the same real Git fixture in the layout read by the shard parent.
+    let packages := core / ".lake" / "packages"
+    IO.FS.createDirAll (core / ".lake")
+    IO.FS.rename (dir / "packages") packages
+    let pkg := packages / "Fixture"
+    let pins := core / "lake-manifest.json"
+    let original ← IO.FS.readFile pins
+    let tc ← IO.FS.readFile (dir / "lean-toolchain")
+    if usePackageOverrides true false false cheatModel Lean.githash tc.trimAscii.toString then
+      let snapshot ← MitosGate.CheatsRun.withPackages dir 4 fun mounts => do
+        -- An independent writer advances the host checkout after verification.
+        IO.FS.writeFile (pkg / "lakefile.toml") "name = \"Changed\"\n"
+        discard <| Workspace.git pkg #["commit", "-qam", "change checkout"]
+        let probe := "set -eu\n" ++
+          "grep -q Fixture core/.lake/packages/Fixture/lakefile.toml\n" ++
+          "if touch core/.lake/packages/Fixture/marker; then exit 1; fi\n" ++
+          "if touch core/lake-manifest.json; then exit 1; fi\n" ++
+          "cat core/lake-manifest.json"
+        MitosGate.runOutput "bwrap" (mounts ++ #["sh", "-c", probe]) dir
+      expect "workers see the verified checkout and cannot write its packages or manifest"
+        (snapshot.exitCode == 0) snapshot.stderr
+      let localLake ← IO.ofExcept (judgeLake snapshot.stdout)
+      expect "the local lakefile and manifest agree on the verified path and keep the pin"
+        (localLake.lakefile.contains "path = \"packages/Fixture\"" &&
+          localLake.manifest.contains head && (← IO.FS.readFile pins) == original) snapshot.stdout
+      let launched ← IO.mkRef false
+      let refused ← try
+        MitosGate.CheatsRun.withPackages dir 4 fun _ => do
+          launched.set true
+          return false
+        catch e => pure (toString e |>.contains "cheat package verification failed")
+      expect "a new run rechecks the changed revision and stops before launching any worker"
+        (refused && !(← launched.get)) "the previous verification was reused"
 
 def run (ctx : Context) : CheckM Unit := do
   checkResolution ctx

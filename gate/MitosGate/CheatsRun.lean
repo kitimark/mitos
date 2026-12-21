@@ -125,6 +125,79 @@ def prepare (root : System.FilePath) (c : String) (e : Expect) (ws : System.File
     IO.FS.withFile (ws / "models.lock") .append fun h =>
       for l in e.lockAppend do h.putStr (l ++ "\n")
 
+/-- Publish a local manifest only when the whole package set has the layout checked
+by `Accept.resolvedPackage?`. Mixed layouts keep the ordinary per-judgment resolution. -/
+def localManifest? (manifest : Lean.Json) (packages : Array Lean.Json) : Option Lean.Json :=
+  let paths := packages.filterMap Accept.resolvedPackage?
+  if paths.size == packages.size then some (manifest.setObjVal! "packages" (.arr paths))
+  else none
+
+theorem localManifest_some (manifest : Lean.Json) (packages : Array Lean.Json) :
+    (localManifest? manifest packages).isSome = true ↔
+      ∀ p ∈ packages, (Accept.resolvedPackage? p).isSome = true := by
+  rw [← Array.filterMap_size_eq_size]
+  simp only [localManifest?]
+  split <;> simp_all
+
+/-- A private copy, including Git metadata. A read-only bind of the checkout alone
+would still see a checkout or a build started on the host during the run. -/
+def snapshotPackages (src dst : System.FilePath) : IO Unit := do
+  let copied ← runOutput "cp" #["-a", "--reflink=auto", "--", src.toString, dst.toString]
+  unless copied.exitCode == 0 do throw <| IO.userError copied.stderr
+  let links ← runOutput "find" #[dst.toString, "-type", "l", "-print0"]
+  unless links.exitCode == 0 do throw <| IO.userError links.stderr
+  for link in links.stdout.splitOn "\x00" do
+    unless link.isEmpty do
+      let target ← IO.FS.realPath link
+      unless target.toString.startsWith (dst.toString ++ "/") do
+        throw <| IO.userError s!"package link leaves the private copy: {link}"
+
+/-- Resolve the actual Git pins once, in the same judging layout, before launching
+any case. Only the generated Lake files are needed here. No model, plugin, or cached
+judgment participates. A failure aborts the shard before there is a local manifest. -/
+def verifyPackages (lake : Accept.JudgeLake) (toolchain : String) (packages : System.FilePath) :
+    IO Unit := IO.FS.withTempDir fun tmp => do
+  let dir ← IO.FS.realPath tmp
+  let core := dir / CoreBuild.mountDir
+  IO.FS.createDir core
+  IO.FS.createDir (dir / "packages")
+  IO.FS.writeFile (dir / "lean-toolchain") toolchain
+  IO.FS.writeFile (dir / "lakefile.toml") lake.lakefile
+  IO.FS.writeFile (dir / "lake-manifest.json") lake.manifest
+  IO.FS.writeFile (core / "lakefile.toml") lake.coreLakefile
+  IO.FS.writeFile (core / "lake-manifest.json") lake.coreManifest
+  if let some out ← Accept.resolveJudgeLake dir ⟨packages, core⟩ then
+    throw <| IO.userError s!"cheat package verification failed: {out}"
+
+/-- The scheduler owns the snapshot until all jobs have been reaped. Mount it
+read-only both at its own path and where the gate and lint read packages. The
+checkout is untouched. No flag or cached marker can authorize skipping a check. -/
+def withPackages {α : Type} (root : System.FilePath) (jobs : Nat)
+    (act : Array String → IO α) : IO α := do
+  if jobs == 1 then return ← act #[]
+  let tc ← IO.FS.readFile (root / "lean-toolchain")
+  unless Accept.usePackageOverrides true false false Accept.cheatModel Lean.githash tc.trimAscii.toString do
+    return ← act #[]
+  let pins := root / "core" / "lake-manifest.json"
+  let text ← IO.FS.readFile pins
+  let lake ← IO.ofExcept (Accept.judgeLake text)
+  let json ← IO.ofExcept (Lean.Json.parse text)
+  let pkgs ← IO.ofExcept (json.getObjValD "packages").getArr?
+  let some manifest := localManifest? json pkgs | return ← act #[]
+  IO.FS.withTempDir fun tmp => do
+    let dir ← IO.FS.realPath tmp
+    let src ← IO.FS.realPath (root / "core" / ".lake" / "packages")
+    let packages := dir / "packages"
+    snapshotPackages src packages
+    verifyPackages lake tc packages
+    IO.FS.writeFile (dir / "lake-manifest.json") (manifest.pretty ++ "\n")
+    IO.FS.writeFile (dir / "lean-toolchain") tc
+    act #["--dev-bind", "/", "/", "--ro-bind", dir.toString, dir.toString,
+      "--ro-bind", packages.toString, src.toString,
+      "--ro-bind", (dir / "lake-manifest.json").toString, pins.toString,
+      "--ro-bind", (dir / "lean-toolchain").toString, (root / "lean-toolchain").toString,
+      "--unshare-net", "--"]
+
 /-- `cmd args` as the first process of a PID namespace of its own, through `unshare` with a user
 namespace, so it needs no privilege, as `bwrap` needs none. When that process ends, by itself or at
 the timeout, the kernel kills every process left in the namespace, one that started a session of
@@ -173,12 +246,13 @@ def runChild (cmd : String) (args : Array String) (cwd tmp : System.FilePath) (t
   let err ← IO.ofExcept (← IO.wait err)
   return { exitCode := code, stdout := out, stderr := err, timedOut }
 
-def runGate (gate : String) (root ws tmp : System.FilePath) (m : Mode) (timeout : Nat) :
-    IO Run :=
-  runChild gate (#["accept", "--workspace", ws.toString, "--plugin", "ToyRequire",
+def runGate (gate : String) (root ws tmp : System.FilePath) (m : Mode) (timeout : Nat)
+    (mounts : Array String := #[]) : IO Run := do
+  let args := #["accept", "--workspace", ws.toString, "--plugin", "ToyRequire",
       "--model", "Models.ToyRequire.model", "--mitos-root", root.toString] ++
-      (match m with | .full => #[] | .comparatorOnly => #["--skip-lint"]))
-    root tmp (timeout * 1000)
+      (match m with | .full => #[] | .comparatorOnly => #["--skip-lint"])
+  if mounts.isEmpty then runChild gate args root tmp (timeout * 1000)
+  else runChild "bwrap" (mounts ++ #[gate] ++ args) root tmp (timeout * 1000)
 
 def inRunDir (act : System.FilePath → IO Run) : IO Run := do
   let dir ← IO.FS.createTempDir
@@ -212,11 +286,11 @@ def writeLog (c : String) (file : System.FilePath) (text : String) : IO Bool := 
     return false
 
 def runJob (gate : String) (root logs : System.FilePath) (t0 : Nat) (timeout : Nat) (c : String)
-    (e : Expect) (m : Mode) : IO Done := do
+    (e : Expect) (m : Mode) (mounts : Array String := #[]) : IO Done := do
   let startMs := (← IO.monoMsNow) - t0
   let run ← inRunDir fun dir => do
     prepare root c e (dir / "ws")
-    runGate gate root (dir / "ws") (dir / "tmp") m timeout
+    runGate gate root (dir / "ws") (dir / "tmp") m timeout mounts
   let logged ← writeLog c (logs / s!"{c}.{m.logName}.log") run.log
   return { run, logged, startMs, endMs := (← IO.monoMsNow) - t0 }
 
@@ -259,10 +333,10 @@ def runCorpus (o : Options) : IO UInt32 := do
     match cases[j.case]? with
     | some { expect := .ok e, .. } => some e
     | _ => none
-  let launch (j : Job) : IO Pending := do
+  let launch (mounts : Array String) (j : Job) : IO Pending := do
     let some e := expectOf j | return Task.pure (j, .error (IO.userError "no expect"))
     let c := names[j.case]!
-    let t ← IO.asTask (runJob gate root logs t0 o.timeout c e j.mode) .dedicated
+    let t ← IO.asTask (runJob gate root logs t0 o.timeout c e j.mode mounts) .dedicated
     return t.map (j, ·)
   let finished ← IO.mkRef 0
   let progress (jd : Job × Done) : IO Unit := do
@@ -271,7 +345,8 @@ def runCorpus (o : Options) : IO UInt32 := do
     let secs := (d.endMs - d.startMs) / 1000
     IO.eprintln (ciLine (s!"[{← finished.get}/{js.length}] {names[j.case]!} {j.mode.logName}: " ++
       s!"{d.shown} ({secs} s)"))
-  let done ← schedule o.jobs launch progress (.init js) [] #[]
+  let done ← withPackages root o.jobs fun mounts =>
+    schedule o.jobs (launch mounts) progress (.init js) [] #[]
   let res (i : Nat) (m : Mode) : Option Logged :=
     (done.find? fun (j, _) => j.case == i && j.mode == m).map (·.2.toLogged)
   let rows := table res cases

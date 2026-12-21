@@ -274,6 +274,26 @@ theorem resolvedPackage_isSome (p : Lean.Json) :
   simp only [resolvedPackage?]
   split <;> simp_all [and_assoc]
 
+/-- The shard's private manifest retains the Git metadata and changes just the source
+to a checked directory. Only emit a path requirement for that exact layout. -/
+def packageSource (p : Lean.Json) (git : String) : String :=
+  let name := (p.getObjValAs? String "name").toOption.getD ""
+  if p.getObjValD "type" == .str "path" && MitosProtocol.validIdent name &&
+      p.getObjValD "dir" == .str s!"packages/{name}" && p.getObjValD "copy" == .bool false then
+    s!"path = \"packages/{name}\""
+  else git
+
+theorem packageSource_changed (p : Lean.Json) (git : String) (h : packageSource p git ≠ git) :
+    let name := (p.getObjValAs? String "name").toOption.getD ""
+    MitosProtocol.validIdent name = true ∧ (p.getObjValD "dir" == .str s!"packages/{name}") = true ∧
+      (p.getObjValD "copy" == .bool false) = true := by
+  simp only [packageSource] at h
+  split at h
+  · rename_i ok
+    simp only [Bool.and_eq_true, and_assoc] at ok
+    exact ok.2
+  · contradiction
+
 /-- The judging directory's `lakefile.toml` and `lake-manifest.json`, from `core/lake-manifest.json`:
 the lakefile requires the packages core requires, at the revisions core names, and the manifest is
 core's, so a judgment builds with core's pins only. Both put the packages in `packages/`, where
@@ -288,8 +308,8 @@ def judgeLake (core : String) : Except String JudgeLake := do
   let mut requires := ""
   for p in ← (← j.getObjVal? "packages").getArr? do
     unless ← p.getObjValAs? Bool "inherited" do
-      requires := requires ++
-        s!"\n[[require]]\nname = {← quoted p "name"}\ngit = {← quoted p "url"}\nrev = {← quoted p "inputRev"}\n"
+      let git := s!"git = {← quoted p "url"}\nrev = {← quoted p "inputRev"}"
+      requires := requires ++ s!"\n[[require]]\nname = {← quoted p "name"}\n{packageSource p git}\n"
   let pkgs ← (← j.getObjVal? "packages").getArr?
   let coreName := CoreBuild.packageName
   let lakefile := "name = \"judge\"\npackagesDir = \"packages\"\n" ++ leanArgs ++ requires ++
