@@ -113,10 +113,6 @@ def inPackage (dirName : String) (names : List String) (path : String) : Bool :=
     let dir := ((dirName : System.FilePath) / n).toString
     path == dir || (dir ++ System.FilePath.pathSeparator.toString).isPrefixOf path
 
-def sourcesOnly (dirName : String) (names : List String) (files : List (String × String)) :
-    List (String × String) :=
-  files.filter fun (path, _) => !inPackage dirName names path
-
 theorem inPackage_iff (dirName : String) (names : List String) (path : String) :
     inPackage dirName names path = true ↔
       ∃ n, n ∈ names ∧
@@ -125,30 +121,37 @@ theorem inPackage_iff (dirName : String) (names : List String) (path : String) :
               System.FilePath.pathSeparator.toString).isPrefixOf path = true) := by
   simp only [inPackage, List.any_eq_true, Bool.or_eq_true_iff, beq_iff_eq]
 
-theorem sourcesOnly_excludes {dirName : String} {names : List String}
-    {files : List (String × String)} {path body : String}
-    (h : inPackage dirName names path = true) :
-    (path, body) ∉ sourcesOnly dirName names files := by
-  simp [sourcesOnly, List.mem_filter, h]
-
-theorem sourcesOnly_keeps {dirName : String} {names : List String}
-    {files : List (String × String)} {path body : String}
-    (hmem : (path, body) ∈ files) (h : inPackage dirName names path = false) :
-    (path, body) ∈ sourcesOnly dirName names files := by
-  simp [sourcesOnly, List.mem_filter, hmem, h]
-
-def coreFiles (core : System.FilePath) (skip : List String := []) : IO (List (String × String)) := do
+/-- Core's files with their text, by their paths under `core`: none below a `.lake` folder, and none
+for which `skip` holds of the path or of a folder above it. -/
+def coreFiles (core : System.FilePath) (skip : String → Bool := fun _ => false) : IO (List (String × String)) := do
   let paths ← core.walkDir fun p => do
     if p.fileName == some ".lake" then return false
     let rel := if p.toString.length ≤ core.toString.length then ""
       else (p.toString.drop (core.toString.length + 1)).toString
-    return !(skip.any fun dir => rel == dir || (dir ++ System.FilePath.pathSeparator.toString).isPrefixOf rel)
+    return !skip rel
   let mut out := #[]
   for p in paths do
     if ← p.isDir then continue
     let rel := (p.toString.drop (core.toString.length + 1)).toString
     out := out.push (rel, ← IO.FS.readFile p)
   return (out.qsort (·.1 < ·.1)).toList
+
+/-- The parts of a relative path that stays inside its folder, without its `.` parts, so that two
+spellings of one path compare equal. `none` for any other path. -/
+def insideParts (path : System.FilePath) : Option (List String) :=
+  let parts := path.components.filter fun c => c != "." && !c.isEmpty
+  if path.isAbsolute || parts.isEmpty || parts.contains ".." then none else some parts
+
+theorem insideParts_plain {path : System.FilePath} {parts : List String}
+    (h : insideParts path = some parts) :
+    parts ≠ [] ∧ ∀ c ∈ parts, c ≠ "" ∧ c ≠ "." ∧ c ≠ ".." := by
+  simp only [insideParts, Option.ite_none_left_eq_some, Option.some.injEq] at h
+  obtain ⟨hc, rfl⟩ := h
+  simp only [Bool.or_eq_true, not_or, List.isEmpty_iff, List.contains_iff_mem] at hc
+  refine ⟨hc.1.2, fun c hm => ⟨?_, ?_, fun he => hc.2 (he ▸ hm)⟩⟩ <;>
+    · have := (List.mem_filter.mp hm).2
+      rintro rfl
+      simp at this
 
 def readPackageSpec (manifest : Json) : Except String (Option (String × List String)) := do
   let arr ← match manifest.getObjVal? "packages" with
@@ -160,16 +163,15 @@ def readPackageSpec (manifest : Json) : Except String (Option (String × List St
     | .ok (.str s) => pure s
     | .ok _ => throw "packagesDir is not a string"
     | .error _ => pure ".lake/packages"
-  let p : System.FilePath := dirName
-  let comps := p.components.filter fun c => c != "." && !c.isEmpty
-  if p.isAbsolute || comps.isEmpty || comps.any (· == "..") then
-    throw "packagesDir must be a relative path inside the workspace"
+  let some parts := insideParts dirName
+    | throw "packagesDir must be a relative path inside the workspace"
   let mut names : Array String := #[]
   for p in arr do
-    match p.getObjValAs? String "name" with
-    | .ok n => names := names.push n
-    | .error _ => throw "a package has no string name"
-  return some (dirName, names.toList)
+    let .ok n := p.getObjValAs? String "name" | throw "a package has no string name"
+    if p.getObjValAs? String "type" matches .ok "path" then
+      throw s!"{n} is a path package, and the runner gives a workspace only the packages in packagesDir"
+    names := names.push n
+  return some ("/".intercalate parts, names.toList)
 
 private def specOf (s : String) : Except String (Option (String × List String)) := do
   readPackageSpec (← Json.parse s)
@@ -188,6 +190,8 @@ private def specBad (s : String) : Bool :=
 #guard specNone "{\"packagesDir\":\".lake/packages\",\"packages\":[]}"
 #guard specSome "{\"packages\":[{\"name\":\"batteries\"}]}" ".lake/packages" ["batteries"]
 #guard specSome "{\"packagesDir\":\"deps\",\"packages\":[{\"name\":\"a\"}]}" "deps" ["a"]
+#guard specSome "{\"packagesDir\":\"./deps//x/\",\"packages\":[{\"type\":\"git\",\"name\":\"a\"}]}" "deps/x" ["a"]
+#guard specBad "{\"packages\":[{\"name\":\"a\"},{\"type\":\"path\",\"name\":\"b\",\"dir\":\"vendor/b\"}]}"
 #guard specBad "{\"packagesDir\":\"/opt/pkgs\",\"packages\":[{\"name\":\"a\"},{\"name\":\"b\"}]}"
 #guard specBad "{\"packagesDir\":\"..\",\"packages\":[{\"name\":\"a\"}]}"
 #guard specBad "{\"packagesDir\":\"../x\",\"packages\":[{\"name\":\"a\"}]}"
@@ -213,9 +217,8 @@ def overlapsSources (rel : System.FilePath) (files : List (String × String)) : 
 #guard inPackage "deps" ["batteries"] "deps/batteries/Foo.lean"
 #guard inPackage "deps" ["batteries"] "deps/Extra.lean" == false
 #guard inPackage "deps" ["batteries"] "deps/batteries-extra/Foo.lean" == false
-#guard overlapsSources "deps" (sourcesOnly "deps" ["batteries"] [("deps/batteries/Foo.lean", "")]) == false
-#guard overlapsSources "deps" (sourcesOnly "deps" ["batteries"]
-  [("deps/batteries/Foo.lean", ""), ("deps/Extra.lean", "")])
+#guard inPackage "deps" ["batteries"] "deps/batteries"
+#guard overlapsSources "deps" [("deps/Extra.lean", "")]
 
 def packagesMissing : String :=
   "core's packages are not resolved: run cd core && lake build first"
@@ -739,7 +742,7 @@ def runAggregate (files : List String) : IO UInt32 := do
       IO.println l
     return if a.pass then 0 else 1
 
-def readApproved (root : System.FilePath) (skip : List String := []) : ExceptT String IO Approved := do
+def readApproved (root : System.FilePath) (skip : String → Bool := fun _ => false) : ExceptT String IO Approved := do
   let core := root / "core"
   let toolchain ← IO.FS.readFile (root / "lean-toolchain")
   let files ← coreFiles core skip
@@ -784,15 +787,13 @@ def main (args : List String) : IO UInt32 := do
   let logDir := root / ".lake" / "mutants"
   IO.FS.createDirAll logDir
   let skip := match packages with
-    | some r => r.names.map fun (n : String) =>
-      ((r.rel / (n : System.FilePath)).toString)
-    | none => []
+    | some r => inPackage r.rel.toString r.names
+    | none => fun _ => false
   let a ← match ← (readApproved root skip).run with
     | .ok a => pure a
     | .error e => IO.eprintln s!"mitos-mutants: {clean e}"; return 2
   if let some r := packages then
-    let sources := sourcesOnly r.rel.toString r.names a.files
-    if overlapsSources r.rel sources then
+    if overlapsSources r.rel a.files then
       IO.eprintln "packagesDir overlaps the workspace sources"
       return 2
   let allCases ← if cfg.cases.isEmpty then do
