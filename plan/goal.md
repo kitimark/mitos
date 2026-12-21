@@ -16,6 +16,8 @@ This file keeps the project's end goal and tracks how far Mitos is from it. Each
   hints or test fixtures.
 - **[Owner]** Adopt the [evidence snapshot architecture](../docs/architecture.md).
   Keep existing capabilities and formal guarantees. Backward compatibility is unnecessary.
+- **[Owner]** Deliver the [shared query contract, CLI and JSON](#application-interfaces)
+  in Phase 4. Add MCP next and a local web explorer later.
 - **[Repo]** "Mitos maps how repositories relate (package dependencies, API calls, deployment
   wiring) as a graph in which every edge carries its evidence and the assumptions it rests on"
   (`README.md`). Extractors, including ones AI agents write for a team's own conventions, are
@@ -35,6 +37,16 @@ This file keeps the project's end goal and tracks how far Mitos is from it. Each
 6. **[Proposal]** Which other repositories may this pull request affect?
 
 Every answer names the repository, commit, path and byte span of each fact it rests on.
+
+## Application interfaces
+
+**[Owner]** People and tools should get the same answers from the same evidence.
+
+| Order | Interface | Outcome |
+|---|---|---|
+| [Phase 4](phase-4.md#shared-query-contract-cli-and-json) | [Shared query contract](../docs/architecture.md#shared-query-contract), CLI and JSON | Read a trace or dependency query at the terminal or consume its versioned result with `--json`. Both expose the same evidence and uncertainty. |
+| Next | Model Context Protocol (MCP) | Let agents query the same snapshot and follow evidence through structured tool results. Reuse Phase 4's semantics and test cases. |
+| Later | Local web explorer | Browse repositories, follow a trace and inspect the source spans, assumptions and gaps behind each relationship using the same contract. |
 
 ## Where each piece stands
 
@@ -65,7 +77,7 @@ one shared definition and two conflicting targets must remain distinguishable.
 The [exit criteria](phase-4.md#exit-criteria) cover the first complete trace, missing
 evidence, conflicting bindings, occurrence coverage and exact retraction.
 
-### Proposed order after Phase 4
+### Proposed tracing extensions after Phase 4
 
 **[Proposal]** Expand the supported cases while retaining the same evidence requirements.
 
@@ -79,8 +91,8 @@ evidence, conflicting bindings, occurrence coverage and exact retraction.
    Review each model and its independent cases before widening claims.
 
 Broader Go and proto import linking, reusable rule libraries, additional GhaUses YAML
-forms, JSON, TOML, Maven and other languages remain future work. Incremental runs
-must agree with a full scan before replacing it.
+forms, extraction from JSON and TOML files, Maven and other languages remain future work.
+Incremental runs must agree with a full scan before replacing it.
 
 ### What the proofs must preserve
 

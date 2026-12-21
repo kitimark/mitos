@@ -3,7 +3,8 @@
 **Goal.** Starting at a pinned Go call site, a maintainer can open a saved snapshot
 offline, identify the gRPC operation, inspect compatible handlers, follow one named
 environment's configuration and reach the selected source when the evidence permits.
-The same snapshot answers today's repository dependency questions.
+The same snapshot answers today's repository dependency questions. One shared query
+contract serves both the human-readable CLI and machine-readable JSON.
 
 The [architecture](../docs/architecture.md) defines the evidence and answer contracts.
 This plan replaces the defaults in [the original draft](https://github.com/kitimark/mitos/issues/1310).
@@ -33,6 +34,27 @@ implementations. Keep same-repository links and repeated occurrences. Preserve i
 with dotless first components. Such a name alone cannot establish standard-library status.
 
 ## Exit criteria
+
+### Shared query contract, CLI and JSON
+
+Define the [request and result types](../docs/architecture.md#shared-query-contract)
+in Lean before implementing either renderer. Keep resolution, assumptions, status,
+coverage and verification claims in the shared result. Preserve the distinction
+between a full snapshot and a response to one query.
+
+- Run `trace`, `providers`, `consumers`, `explain` and graph export offline in text
+  and `--json` modes. Publish the versioned response schema and examples. JSON mode
+  emits one document on stdout and sends diagnostics to stderr.
+- Prove that decoding the JSON encoding recovers the typed result. Check that every
+  evidence reference resolves. Test both renderers against the independent labels
+  for the same request and snapshot. Compare distinct values, all alternative
+  witnesses, source spans, assumptions, status, coverage and unresolved reasons.
+- Repeat queries to check deterministic output. Include an unused provider, an
+  absent key, overlapping call sites, a missing environment and a conflicting target
+  without source. Require the same conclusions and exit status in both modes.
+- A valid empty or partial answer succeeds. Malformed arguments, an unreadable
+  snapshot and unsupported versions fail. Check nonzero exits and structured JSON
+  errors separately from unresolved answers.
 
 ### Existing capabilities
 
@@ -97,11 +119,15 @@ and [resolver](../core/Mitos/Core/Spec/Resolve.lean) contracts in Lean. Preserve
 
 Publish matched, missed and extra occurrences per model, resolved and unresolved
 answers per question, alternative supports, conflicts, false unique answers and input
-gaps. Separate designated module pairs from all-file results. Include pinned replay,
+gaps. Report any difference between the shared result, CLI text and decoded JSON.
+Separate designated module pairs from all-file results. Include pinned replay,
 elapsed time and peak memory with the run conditions. Update the CLI examples, nightly
 run, benchmarks and independent checker for the same release.
 
 ## Beyond this phase
+
+The next interface is [MCP](goal.md#application-interfaces). It will use the
+tested query contract. Phase 4 ships without an MCP server or a web application.
 
 Keep typed Lean rules and factor shared lemmas from working examples. Defer a general
 rule language, broad module-prefix matching, general proto import resolution, extra
