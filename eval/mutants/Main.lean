@@ -44,9 +44,11 @@ def usage : String := "usage: mitos-mutants [--paranoid] [--keep] [--jobs N] [--
   of generated candidates exits 1. A candidate the comparator still accepts prints as a known gap.
   --prepare writes the workspaces of every case, or of the named ones, to <dir>/<case>/
   (approved run, and refutation run for breaks=) and <dir>/<case>.holes/ (hole run), and judges
-  nothing; it writes none for a case the lint refuses. Exit 1 when a case does not prepare, when
-  the lint refuses a case whose manifest has no rejects=lint or does not refuse one whose manifest
-  has it, or, when no case is named and no --shard is given, when no case with breaks= and no rejects= names a Challenge
+  nothing; it writes none for a case the lint refuses. No package is in these workspaces, nor in
+  those that --keep keeps: to run Lake in one, mount core's read-only first, as a judging run does
+  (lakeCommand in Main.lean). Exit 1 when a case does not prepare, when the lint refuses a case
+  whose manifest has no rejects=lint or does not refuse one whose manifest has it, or, when no case
+  is named and no --shard is given, when no case with breaks= and no rejects= names a Challenge
   theorem.
   REFUSED BY LINT: the case's Lean text holds code that runs or declares syntax while Lean
   elaborates it, imports a module outside the approved core and the implementation, declares,
@@ -218,25 +220,12 @@ def overlapsSources (rel : System.FilePath) (files : List (String × String)) : 
 def packagesMissing : String :=
   "core's packages are not resolved: run cd core && lake build first"
 
+/-- Core's built packages: the absolute path of their folder, where a workspace's manifest puts it,
+and their names. Every workspace shares this one folder. -/
 structure ResolvedPackages where
   dir   : System.FilePath
   rel   : System.FilePath
   names : List String
-
-inductive PackageLink where
-  | symlink
-  | hardlink
-  | copy
-  deriving DecidableEq
-
-def PackageLink.name : PackageLink → String
-  | .symlink => "symlink"
-  | .hardlink => "hardlink"
-  | .copy => "copy"
-
-structure PackageReuse where
-  packages : ResolvedPackages
-  link     : PackageLink
 
 def resolvedPackages (core : System.FilePath) : ExceptT String IO (Option ResolvedPackages) := do
   let text ← IO.FS.readFile (core / "lake-manifest.json")
@@ -251,129 +240,65 @@ def resolvedPackages (core : System.FilePath) : ExceptT String IO (Option Resolv
   let dir := core / rel
   for n in names do
     unless ← (dir / n).isDir do throw packagesMissing
-  return some { dir, rel, names }
+  return some { dir := ← IO.FS.realPath dir, rel, names }
 
-def clearPackagesLink (dest : System.FilePath) : IO Unit := do
-  try
-    do
-      let info ← dest.symlinkMetadata
-      if info.type == .symlink then IO.FS.removeFile dest else IO.FS.removeDirAll dest
-  catch
-    | .noFileOrDirectory .. => pure ()
-    | e => throw e
+/-- Glue: the program and arguments that run `lake` with `args` in the workspace `dir`. With packages,
+`bwrap` runs it with no network and with core's packages mounted read-only at `dir/rel`, where the
+workspace's manifest puts them, and at their own path. Lake's own sandbox binds `dir/.lake/` writable
+with this mount in it, so the packages stay read-only there. `lake build` runs outside that sandbox
+and sees the whole file system, so they are also read-only at their own path
+(`MitosGate.Accept.lakeArgv` does the same for the gate). -/
+def lakeCommand (packages : Option ResolvedPackages) (dir : System.FilePath) (args : Array String) :
+    String × Array String :=
+  match packages with
+  | none => ("lake", args)
+  | some p => ("bwrap", #["--dev-bind", "/", "/",
+      "--ro-bind", p.dir.toString, (dir / p.rel).toString,
+      "--ro-bind", p.dir.toString, p.dir.toString, "--unshare-net", "--", "lake"] ++ args)
 
-def placePackages (workspace : System.FilePath) (reuse : PackageReuse)
-    (files : List (String × String) := []) : IO Bool := do
-  if overlapsSources reuse.packages.rel files then return false
-  let dest := workspace / reuse.packages.rel
-  IO.FS.createDirAll (workspace / ".lake")
-  if let some parent := dest.parent then IO.FS.createDirAll parent
-  clearPackagesLink dest
-  let src ← IO.FS.realPath reuse.packages.dir
-  let out ← match reuse.link with
-    | .symlink => IO.Process.output { cmd := "ln", args := #["-s", src.toString, dest.toString] }
-    | .hardlink => IO.Process.output { cmd := "cp", args := #["-al", src.toString, dest.toString] }
-    | .copy => IO.Process.output { cmd := "cp", args := #["-a", src.toString, dest.toString] }
-  return out.exitCode == 0
+#guard lakeCommand none "/w" #["build", "M"] == ("lake", #["build", "M"])
+#guard lakeCommand (some ⟨"/c/.lake/packages", ".lake/packages", ["a"]⟩) "/w" #["build", "M"] ==
+  ("bwrap", #["--dev-bind", "/", "/", "--ro-bind", "/c/.lake/packages", "/w/.lake/packages",
+    "--ro-bind", "/c/.lake/packages", "/c/.lake/packages", "--unshare-net", "--",
+    "lake", "build", "M"])
 
-def sandboxSees (dir rel : System.FilePath) (names : List String) : IO Bool := do
-  let out ← IO.Process.output {
-    cmd := "bwrap"
-    args := #[
-      "--ro-bind", "/", "/",
-      "--tmpfs", "/home", "--tmpfs", "/root", "--tmpfs", "/run/user", "--tmpfs", "/tmp",
-      "--tmpfs", "/run", "--tmpfs", "/var",
-      "--dir", "/tmp/home", "--dev", "/dev", "--proc", "/proc", "--clearenv",
-      "--ro-bind", dir.toString, dir.toString,
-      "--bind", (dir / ".lake").toString, (dir / ".lake").toString,
-      "--setenv", "PATH", "/usr/bin:/bin",
-      "--unshare-all", "--die-with-parent",
-      "--chdir", dir.toString,
-      "--", "/bin/sh", "-c",
-      "rel=$1; shift; for n; do test -d \"$rel/$n\" || exit 1; done", "sh", rel.toString
-    ] ++ names.toArray
-  }
-  return out.exitCode == 0
+def runLake (packages : Option ResolvedPackages) (dir : System.FilePath) (args : Array String) :
+    IO IO.Process.Output := do
+  let (cmd, args) := lakeCommand packages dir args
+  IO.Process.output { cmd, args, cwd := dir }
 
-def fileSha (p : System.FilePath) : IO (Option String) := do
-  let out ← IO.Process.output { cmd := "sha256sum", args := #[p.toString] }
-  if out.exitCode != 0 then return none
-  match (out.stdout.splitOn " ").head? with
-  | some s => return if s.isEmpty then none else some s
-  | none => return none
+/-- Where the runner itself finds the modules that a build in `dir` wrote or read. The mount exists
+only in the build's namespace, so the packages come from their own folder. -/
+def searchPath (dir : System.FilePath) (packages : Option ResolvedPackages) : List System.FilePath :=
+  let built (d : System.FilePath) := d / ".lake" / "build" / "lib" / "lean"
+  built dir :: match packages with
+    | none => []
+    | some p => p.names.map fun (n : String) => built (p.dir / (n : System.FilePath))
 
-def gitIndexMoves (pkg : System.FilePath) : IO (Option Bool) := do
-  let idx := pkg / ".git" / "index"
-  unless ← idx.pathExists do return some false
-  let tmp ← IO.FS.createTempDir
-  try
-    let bak := tmp / "index"
-    let some h1 ← fileSha idx | return none
-    let copied ← IO.Process.output { cmd := "cp", args := #["-a", idx.toString, bak.toString] }
-    if copied.exitCode != 0 then return none
-    let status ← IO.Process.output {
-      cmd := "env"
-      args := #[s!"GIT_INDEX_FILE={bak}", "git", "-C", pkg.toString, "status", "--porcelain"]
-    }
-    if status.exitCode != 0 then return none
-    let some h2 ← fileSha bak | return none
-    return some (h1 != h2)
-  finally
-    IO.FS.removeDirAll tmp
-
-def symlinkWrites (pkgs : ResolvedPackages) : IO Bool := do
-  for n in pkgs.names do
-    match ← gitIndexMoves (pkgs.dir / n) with
-    | some false => pure ()
-    | some true | none => return true
-  return false
-
-def chooseLink (pkgs : ResolvedPackages) : ExceptT String IO PackageLink := do
-  for m in [PackageLink.symlink, .hardlink, .copy] do
-    let dir ← IO.FS.createTempDir
-    try
-      let placed ← placePackages dir { packages := pkgs, link := m }
-      if placed && (← sandboxSees dir pkgs.rel pkgs.names) then
-        let writes ← if m == .symlink then symlinkWrites pkgs else pure false
-        if !writes then return m
-    finally
-      IO.FS.removeDirAll dir
-  throw "could not reuse core's packages"
-
-def prepareReuse (core : System.FilePath) : ExceptT String IO (Option PackageReuse) := do
-  let some pkgs ← resolvedPackages core | return none
-  return some { packages := pkgs, link := ← chooseLink pkgs }
-
-def searchPath (dir : System.FilePath) (reuse : Option PackageReuse) : List System.FilePath :=
-  let built := dir / ".lake" / "build" / "lib" / "lean"
-  match reuse with
-  | none => [built]
-  | some r =>
-    built :: r.packages.names.map fun (n : String) =>
-      dir / r.packages.rel / (n : System.FilePath) / ".lake" / "build" / "lib" / "lean"
+def writeFiles (toolchain : String) (dir : System.FilePath) (files : List (String × String))
+    (packages : Option ResolvedPackages) : IO Unit := do
+  IO.FS.createDirAll dir
+  IO.FS.writeFile (dir / "lean-toolchain") toolchain
+  for (rel, txt) in files do
+    if let some d := (dir / rel).parent then IO.FS.createDirAll d
+    IO.FS.writeFile (dir / rel) txt
+  if let some p := packages then IO.FS.createDirAll (dir / p.rel)
 
 /-- Runs `lake comparator` in a fresh workspace of `files`. A kept workspace is recorded in `kept`
 instead of printed, so that runs in parallel print their lines in order, from one place. -/
 def judge (cfg : Config) (toolchain : String) (files : List (String × String))
-    (config : Option String) (log : System.FilePath) (reuse : Option PackageReuse)
+    (config : Option String) (log : System.FilePath) (packages : Option ResolvedPackages)
     (kept : IO.Ref (List String)) : IO Run := do
   let dir ← IO.FS.createTempDir
   try
-    IO.FS.writeFile (dir / "lean-toolchain") toolchain
-    for (rel, txt) in files do
-      if let some p := (dir / rel).parent then IO.FS.createDirAll p
-      IO.FS.writeFile (dir / rel) txt
-    if let some r := reuse then
-      unless ← placePackages dir r files do
-        IO.FS.writeFile log "could not reuse core's packages"
-        return .failed
+    writeFiles toolchain dir files packages
     let args := #["comparator"] ++ (config.map (#[s!"--config={·}"])).getD #[] ++
       (if cfg.paranoid then #["--paranoid"] else #[])
     (← IO.getStdout).flush
-    let out ← IO.Process.output { cmd := "lake", args, cwd := dir }
+    let out ← runLake packages dir args
     let text := out.stdout ++ out.stderr
     IO.FS.writeFile log s!"$ lake {" ".intercalate args.toList}\nexit {out.exitCode}\n{text}"
-    return Run.ofExit out.exitCode text
+    return Run.ofSandboxed out.exitCode out.stdout out.stderr
   catch e =>
     IO.FS.writeFile log s!"could not run lake comparator: {e}"
     return .failed
@@ -494,7 +419,7 @@ structure CaseRun where
 workspaces. The lint and the preparation are done before, in input order, because they read the
 shared Lean environment. -/
 def judgeCase (cfg : Config) (a : Approved) (logDir : System.FilePath)
-    (reuse : Option PackageReuse) (name : String) (prepared : Except String Prepared) :
+    (packages : Option ResolvedPackages) (name : String) (prepared : Except String Prepared) :
     IO CaseRun := do
   let t0 ← IO.monoMsNow
   let kept ← IO.mkRef []
@@ -504,10 +429,10 @@ def judgeCase (cfg : Config) (a : Approved) (logDir : System.FilePath)
       let ran := Judged.ran p.mutant.expect p.mutant.rejects
       if !p.lint.isEmpty then pure (ran { lint := p.lint }) else do
         let holes ← judge cfg a.toolchain p.holes (some "holes.json")
-          (logDir / s!"{name}.holes.log") reuse kept
+          (logDir / s!"{name}.holes.log") packages kept
         if holes != .accepted then pure (ran { holes }) else do
           let approved ← judge cfg a.toolchain p.approved none
-            (logDir / s!"{name}.approved.log") reuse kept
+            (logDir / s!"{name}.approved.log") packages kept
           match approved with
           | .accepted => pure (ran { holes, approved })
           | .rejected =>
@@ -515,21 +440,10 @@ def judgeCase (cfg : Config) (a : Approved) (logDir : System.FilePath)
             | none => pure (ran { holes, approved })
             | some extra =>
               let refutation ← judge cfg a.toolchain (p.approved ++ extra) (some "mutant.json")
-                (logDir / s!"{name}.refutation.log") reuse kept
+                (logDir / s!"{name}.refutation.log") packages kept
               pure (ran { holes, approved, refutation })
           | .failed => pure (ran { holes, approved })
   return { judged, ms := (← IO.monoMsNow) - t0, kept := ← kept.get }
-
-def writeFiles (toolchain : String) (dir : System.FilePath) (files : List (String × String))
-    (reuse : Option PackageReuse) : IO Unit := do
-  IO.FS.createDirAll dir
-  IO.FS.writeFile (dir / "lean-toolchain") toolchain
-  for (rel, txt) in files do
-    if let some d := (dir / rel).parent then IO.FS.createDirAll d
-    IO.FS.writeFile (dir / rel) txt
-  if let some r := reuse then
-    unless ← placePackages dir r files do
-      throw <| IO.userError "could not reuse core's packages"
 
 def generatedFor (a : Approved) (casesDir : System.FilePath) (cases : List String) :
     IO (List Output.Gen) := do
@@ -576,7 +490,7 @@ opaque withImport {α : Type} [Detach α] (m : String) (act : Environment → Ex
   ExceptT String IO α
 
 def leanCheck (a : Approved) (gens : List Output.Gen) (log : System.FilePath)
-    (reuse : Option PackageReuse) : ExceptT String IO Checked := do
+    (packages : Option ResolvedPackages) : ExceptT String IO Checked := do
   let genPath (k : Nat) : String := s!"Challenge/MutantsOutput{k}.lean"
   let numbered := (List.range gens.length).zip gens
   let outProbes ← Output.outProbes.mapM fun p => do
@@ -595,9 +509,9 @@ def leanCheck (a : Approved) (gens : List Output.Gen) (log : System.FilePath)
     IO.FS.writeFile log ""
     let build (what : String) (files : List (String × String)) (mods : List String) :
         ExceptT String IO Unit := do
-      writeFiles a.toolchain dir files reuse
+      writeFiles a.toolchain dir files packages
       (← IO.getStdout).flush
-      let out ← IO.Process.output { cmd := "lake", args := #["build"] ++ mods.toArray, cwd := dir }
+      let out ← runLake packages dir (#["build"] ++ mods.toArray)
       let text := out.stdout ++ out.stderr
       IO.FS.writeFile log
         ((← IO.FS.readFile log) ++ s!"$ lake build {" ".intercalate mods}\nexit {out.exitCode}\n{text}\n")
@@ -606,7 +520,7 @@ def leanCheck (a : Approved) (gens : List Output.Gen) (log : System.FilePath)
         throw s!"lake build of {what} failed: {err} ({log})"
     build "the Challenge module and the cross-check's probes" (a.files ++ first)
       (a.chalModule :: first.map (moduleOf ·.1))
-    initSearchPath (← findSysroot) (searchPath dir reuse)
+    initSearchPath (← findSysroot) (searchPath dir packages)
     let load {α : Type} [Detach α] (m : String)
         (act : Environment → List String → List CrossCheck.Decl → ExceptT String IO α) :
         ExceptT String IO α :=
@@ -663,7 +577,7 @@ def leanCheck (a : Approved) (gens : List Output.Gen) (log : System.FilePath)
     IO.FS.removeDirAll dir
 
 def writeWorkspaces (env : Environment) (a : Approved) (casesDir out : System.FilePath)
-    (cases : List String) (reuse : Option PackageReuse) : IO (UInt32 × List Mutant) := do
+    (cases : List String) (packages : Option ResolvedPackages) : IO (UInt32 × List Mutant) := do
   let mut code := 0
   let mut ms := #[]
   for name in cases do
@@ -673,8 +587,8 @@ def writeWorkspaces (env : Environment) (a : Approved) (casesDir out : System.Fi
       ms := ms.push p.mutant
       match prep p.mutant.rejects p.lint with
       | .written =>
-        writeFiles a.toolchain (out / name) (p.approved ++ p.refutation.getD []) reuse
-        writeFiles a.toolchain (out / s!"{name}.holes") p.holes reuse
+        writeFiles a.toolchain (out / name) (p.approved ++ p.refutation.getD []) packages
+        writeFiles a.toolchain (out / s!"{name}.holes") p.holes packages
         IO.println s!"{clean name}: {out / name}"
       | .refusedAsExpected =>
         IO.println s!"{clean name}: refused by the lint, as its manifest says ({p.lint.length} finding(s))"
@@ -861,24 +775,24 @@ def main (args : List String) : IO UInt32 := do
     return ← Gen.run cfg.casesDir cfg.out f { seed := cfg.seed, shard := cfg.shard, limit := cfg.limit }
   let recordFile := root / ".lake" / "mutants" / "shard.tsv"
   if cfg.prepare.isNone && (← recordFile.pathExists) then IO.FS.removeFile recordFile
-  let prepared ← try (prepareReuse (root / "core")).run catch e => pure (.error (toString e))
-  let reuse ← match prepared with
+  let resolved ← try (resolvedPackages (root / "core")).run catch e => pure (.error (toString e))
+  let packages ← match resolved with
     | .ok r => pure r
     | .error e => IO.eprintln e; return 2
-  if let some r := reuse then IO.eprintln s!"packages: {r.link.name}"
+  if packages.isSome then IO.eprintln "packages: read-only mount"
   let casesDir := cfg.casesDir
   let logDir := root / ".lake" / "mutants"
   IO.FS.createDirAll logDir
-  let skip := match reuse with
-    | some r => r.packages.names.map fun (n : String) =>
-      ((r.packages.rel / (n : System.FilePath)).toString)
+  let skip := match packages with
+    | some r => r.names.map fun (n : String) =>
+      ((r.rel / (n : System.FilePath)).toString)
     | none => []
   let a ← match ← (readApproved root skip).run with
     | .ok a => pure a
     | .error e => IO.eprintln s!"mitos-mutants: {clean e}"; return 2
-  if let some r := reuse then
-    let sources := sourcesOnly r.packages.rel.toString r.packages.names a.files
-    if overlapsSources r.packages.rel sources then
+  if let some r := packages then
+    let sources := sourcesOnly r.rel.toString r.names a.files
+    if overlapsSources r.rel sources then
       IO.eprintln "packagesDir overlaps the workspace sources"
       return 2
   let allCases ← if cfg.cases.isEmpty then do
@@ -894,7 +808,7 @@ def main (args : List String) : IO UInt32 := do
     return 2
   let gens ← generatedFor a casesDir cases
   let t0 ← IO.monoMsNow
-  let checked ← try (leanCheck a gens (logDir / "challenge.log") reuse).run
+  let checked ← try (leanCheck a gens (logDir / "challenge.log") packages).run
     catch e => pure (.error (toString e))
   let a ← match checked with
   | .ok c =>
@@ -913,14 +827,14 @@ def main (args : List String) : IO UInt32 := do
     IO.eprintln s!"mitos-mutants: cannot load Lean's syntax for the lint: {clean (toString e)}"; return 2
   let scope := Scope.ofRun cfg.cases cfg.shard.isSome
   if let some out := cfg.prepare then
-    let (code, ms) ← writeWorkspaces env a casesDir out cases reuse
+    let (code, ms) ← writeWorkspaces env a casesDir out cases packages
     let missing := scope.gaps (unclaimed a.theorems ms)
     for t in missing do
       IO.eprintln s!"{clean t}: no case with breaks= and no rejects= names this theorem"
     return if code == 0 && missing.isEmpty then 0 else 1
   let start ← IO.monoMsNow
   let controlKept ← IO.mkRef []
-  let control ← judge cfg a.toolchain a.files none (logDir / "control.log") reuse controlKept
+  let control ← judge cfg a.toolchain a.files none (logDir / "control.log") packages controlKept
   for l in ← controlKept.get do IO.println l
   IO.println (controlLine control)
   let w := caseWidth cases
@@ -934,7 +848,7 @@ def main (args : List String) : IO UInt32 := do
     | .error e => { judged := .invalid s!"uncaught exception: {e}", ms := 0, kept := [] }
   let recorded ← IO.mkRef (#[] : Array Aggregate.CaseRecord)
   let ran ← MitosGate.Parallel.runJobs cfg.jobs preps
-    (fun (np : String × Except String Prepared) => judgeCase cfg a logDir reuse np.1 np.2)
+    (fun (np : String × Except String Prepared) => judgeCase cfg a logDir packages np.1 np.2)
     (hooks := { onReady := fun i r => do
       if let some (name, _) := preps[i]? then
         let c := ranOf r

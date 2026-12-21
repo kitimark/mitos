@@ -30,6 +30,23 @@ theorem Run.ofExit_accepted {code : UInt32} {output : String} (h : Run.ofExit co
     exact ⟨hc.1, pre, post, (splitFirst_some hs).1⟩
   · split at h <;> simp at h
 
+/-- The run of `lake comparator` under the runner's `bwrap`. A `bwrap` that cannot start its program
+exits 1, as a rejection does, so a standard error that starts with its name is no judgment. -/
+def Run.ofSandboxed (code : UInt32) (stdout stderr : String) : Run :=
+  if "bwrap: ".toList.isPrefixOf stderr.toList then .failed else .ofExit code (stdout ++ stderr)
+
+theorem Run.ofSandboxed_unstarted {code : UInt32} {stdout stderr : String}
+    (h : "bwrap: ".toList <+: stderr.toList) : Run.ofSandboxed code stdout stderr = .failed := by
+  simp only [ofSandboxed, List.isPrefixOf_iff_prefix.mpr h, ite_true]
+
+theorem Run.ofSandboxed_started {code : UInt32} {stdout stderr : String}
+    (h : ¬ "bwrap: ".toList <+: stderr.toList) :
+    Run.ofSandboxed code stdout stderr = .ofExit code (stdout ++ stderr) := by
+  rw [ofSandboxed, ite_eq_right (mt List.isPrefixOf_iff_prefix.mp h)]
+
+#guard Run.ofSandboxed 1 "" "bwrap: Can't mkdir /w: Read-only file system\n" == .failed
+#guard Run.ofSandboxed 1 "" "error: build failed\n" == .rejected
+
 structure Runs where
   lint       : List String := []
   holes      : Option Run := none
