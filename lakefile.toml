@@ -61,6 +61,9 @@ needs = ["mitos-gate", "LintLibraries", "LockFixtures"]
 name = "LintLibraries"
 srcDir = "gate-test"
 roots = ["LintLibraries"]
+# Both dyadic cheat cases build a fresh worker. Prepare the pinned tactic's native objects
+# once so the two private worker builds can reuse them from the read-only package tree.
+needs = ["mathlib/+Mathlib.Tactic.Inclusion.Extension.IntervalDyadicReal.Tactic:linkInfoNoExport"]
 
 # The lock's fixtures, which the suite `LockCases` loads (see `gate-test/MitosGateTest/Suite/LockCases.lean`).
 [[lean_lib]]
