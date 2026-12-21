@@ -220,6 +220,30 @@ def runJob (gate : String) (root logs : System.FilePath) (t0 : Nat) (timeout : N
   let logged ← writeLog c (logs / s!"{c}.{m.logName}.log") run.log
   return { run, logged, startMs, endMs := (← IO.monoMsNow) - t0 }
 
+/-- The reporting specification uses the first finished job for each case and mode. -/
+def finishedRows (done : Array (Job × Done)) (cases : List Case) : List Row :=
+  table (fun i m =>
+    (done.find? fun (j, _) => j.case == i && j.mode == m).map (·.2.toLogged)) cases
+
+def indexedRows (done : Array (Job × Done)) (cases : List Case) : List Row :=
+  let index := Base.Lookup.firstIndex (done.toList.map fun (j, d) =>
+    ((j.case, j.mode), d.toLogged))
+  table (fun i m => index[(i, m)]?) cases
+
+@[csimp] theorem finishedRows_eq_indexedRows : @finishedRows = @indexedRows := by
+  funext done cases
+  unfold finishedRows indexedRows
+  apply congrArg (fun lookup => table lookup cases)
+  funext i m
+  rw [Base.Lookup.getElem?_firstIndex, ← Array.find?_toList]
+  generalize done.toList = xs
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    obtain ⟨⟨j, mode, h, l⟩, d⟩ := x
+    by_cases hj : i = j <;> by_cases hm : m = mode <;>
+      simp_all [List.lookup_cons, BEq.beq, eq_comm]
+
 abbrev Pending := Task (Job × Except IO.Error Done)
 
 partial def schedule (n : Nat) (launch : Job → IO Pending) (report : Job × Done → IO Unit)
@@ -255,8 +279,10 @@ def runCorpus (o : Options) : IO UInt32 := do
   IO.FS.createDirAll logs
   let t0 ← IO.monoMsNow
   let js := order (jobs cases)
+  let casesById := cases.toArray
+  let names := names.toArray
   let expectOf (j : Job) : Option Expect :=
-    match cases[j.case]? with
+    match casesById[j.case]? with
     | some { expect := .ok e, .. } => some e
     | _ => none
   let launch (j : Job) : IO Pending := do
@@ -272,9 +298,7 @@ def runCorpus (o : Options) : IO UInt32 := do
     IO.eprintln (ciLine (s!"[{← finished.get}/{js.length}] {names[j.case]!} {j.mode.logName}: " ++
       s!"{d.shown} ({secs} s)"))
   let done ← schedule o.jobs launch progress (.init js) [] #[]
-  let res (i : Nat) (m : Mode) : Option Logged :=
-    (done.find? fun (j, _) => j.case == i && j.mode == m).map (·.2.toLogged)
-  let rows := table res cases
+  let rows := finishedRows done cases
   let tsv := done.toList.map fun (j, d) =>
     s!"{oneLine names[j.case]!}\t{j.mode.logName}\t{d.startMs}\t{d.endMs}\t{d.run.exitCode}\t" ++
       s!"{d.run.timedOut}\n"

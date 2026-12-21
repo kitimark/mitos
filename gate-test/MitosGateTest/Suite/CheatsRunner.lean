@@ -139,6 +139,23 @@ def logWrite (root : FilePath) : IO (List String) := do
   return errs.toList
 
 def run (ctx : Context) : CheckM Unit := do
+  let accepted := "VERDICT: ACCEPTED\n"
+  expect "verdict parsing keeps Unicode lines and rejects repeated or unterminated verdicts"
+    (Cheats.readVerdict ("λ → β\n" ++ accepted) == some .accepted &&
+      (Cheats.readVerdict ("VERDICT: malformed\n" ++ accepted)).isNone &&
+      (Cheats.readVerdict "VERDICT: ACCEPTED").isNone)
+  let good : CheatsRun.Done := { run := Cheats.exited Cheats.statementsLine "", logged := true,
+                                 startMs := 0, endMs := 1 }
+  let lost := { good with logged := false }
+  let full : Cheats.Job := ⟨0, .full, false, true⟩
+  let comp := { full with mode := .comparatorOnly }
+  let cases : List Cheats.Case :=
+    [⟨"test", .ok { full := .statements, comparatorOnly := .rejectAt .statements }⟩]
+  let passes := fun ds => Cheats.exitCode (CheatsRun.finishedRows ds cases) == 0
+  expect "a later duplicate cannot hide a missing log, and modes are independent"
+    (passes #[(comp, good), (full, good), (comp, lost)] &&
+     !passes #[(comp, lost), (full, good), (comp, good)] &&
+     !passes #[(full, good), (full, good)])
   let pid ← IO.Process.getPID
   for (c, i) in timeoutCases.zipIdx do
     let errs ← timeoutCase c s!"{pid}{i}"

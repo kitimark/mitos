@@ -221,6 +221,41 @@ def readVerdict (out : String) : Option Verdict :=
   | [] :: l :: earlier => if earlier.any isVerdictLine then none else Verdict.parseChars l
   | _ => none
 
+/-- Split into slices. Only the final verdict line needs a character list.
+Earlier lines still have to be checked for a second verdict. -/
+def readVerdictSlices (out : String) : Option Verdict :=
+  match (out.split '\n').toList.reverse with
+  | last :: line :: earlier =>
+    if !last.isEmpty || earlier.any (fun l => l.startsWith "VERDICT:") then none
+    else Verdict.parseChars line.copy.toList
+  | _ => none
+
+@[csimp] theorem readVerdict_eq_readVerdictSlices : @readVerdict = @readVerdictSlices := by
+  funext out
+  have splitLines : (out.toList.splitOn '\n').reverse =
+      (out.split '\n').toList.reverse.map (fun l => l.copy.toList) := by
+    rw [List.map_reverse]
+    have h := congrArg (List.map String.toList) (String.toList_split_char (s := out) (c := '\n'))
+    simpa [List.map_map, Function.comp_def] using congrArg List.reverse h.symm
+  unfold readVerdict readVerdictSlices
+  rw [splitLines]
+  generalize (out.split '\n').toList.reverse = ls
+  match ls with
+  | [] => rfl
+  | [_] => simp
+  | last :: line :: earlier =>
+    have h (l : String.Slice) : isVerdictLine l.copy.toList = l.startsWith "VERDICT:" := by
+      apply Bool.eq_iff_iff.mpr
+      simp [isVerdictLine, String.Slice.startsWith_string_iff]
+    have e : last.isEmpty = true ↔ last.copy.toList = [] := by simp
+    cases hl : last.copy.toList with
+    | nil =>
+      have he := e.mpr hl
+      simp [he, hl, List.any_map, Function.comp_def, h]
+    | cons a as =>
+      simp [hl] at e
+      simp [hl, e]
+
 theorem intercalate_append_nil (ls : List (List Char)) :
     ['\n'].intercalate (ls ++ [[]]) = printedLines ls := by
   induction ls with
@@ -1201,7 +1236,7 @@ structure Case where
 
 inductive Mode
   | full | comparatorOnly
-  deriving DecidableEq, Repr
+  deriving DecidableEq, Repr, Hashable
 
 def Mode.logName : Mode → String
   | .full => MitosGate.CheatsShard.modeFull
