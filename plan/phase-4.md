@@ -1,0 +1,110 @@
+# Phase 4 — Evidence snapshots and a Go client-to-server trace
+
+**Goal.** Starting at a pinned Go call site, a maintainer can open a saved snapshot
+offline, identify the gRPC operation, inspect compatible handlers, follow one named
+environment's configuration and reach the selected source when the evidence permits.
+The same snapshot answers today's repository dependency questions.
+
+The [architecture](../docs/architecture.md) defines the evidence and answer contracts.
+This plan replaces the defaults in [the original draft](https://github.com/kitimark/mitos/issues/1310).
+The [Phase 4 milestone](https://github.com/kitimark/mitos/milestone/20) tracks work and status.
+These are release criteria. The [current runner](../run/README.md) still uses the Phase 3 graph.
+
+## Scope
+
+Use one end-to-end case to set the boundaries of the new core. Start with independently
+labelled pinned repositories containing a direct Go gRPC call, a generated client,
+proto declarations, explicit server registrations and concrete handler definitions.
+Support one reviewed YAML form mapping a workload's environment key to a service in
+a named environment. Show where the client uses the key. Both ends of the mapping
+must be anchored. Keep the implementation, examples and labels independent of CodeGraph.
+Do not use its code, indexes, hints or fixtures.
+
+**One breaking release.** Replace the worker marks, fact types, resolver, saved format
+and CLI together from the user's perspective. Rescan the original pins. Keep no v1
+reader, conversion path or second resolver. Follow the [trusted change process](../docs/process.md#trusted-changes)
+for separate reviewed statements and implementation proofs. Breaking the interface
+does not waive an obligation, weaken a test or make an old record valid.
+
+**File policy.** Classify files at selection and admission. For Go, distinguish runtime,
+test and example scope, exclude vendored, testdata and ignored directories from the
+production view and account for exclusions. Distinguish generated clients from registered
+implementations. Keep same-repository links and repeated occurrences. Preserve imports
+with dotless first components. Such a name alone cannot establish standard-library status.
+
+## Exit criteria
+
+### Existing capabilities
+
+| Capability | Required regression |
+|---|---|
+| GoMod | Recover module declarations and requirements. The designated manifests on the [13 pins](../run/repos.tsv) yield exactly the [20 directed pairs](../run/pinned-pairs.tsv). Keep the independent Go oracle. |
+| GoImport | Retain import occurrences, grouped and escaped-path cases, spans, existing exact module matches and unresolved imports under the declared file policy. Keep package and module identities distinct. |
+| GoEnv | Retain supported reads, including repeated reads. With no binding they remain visible and unresolved. A same-named key in another workload cannot satisfy a read. |
+| GhaUses | Retain supported workflow references, source spans, unmatched references and reviewed exceptions. |
+| Queries | Scan pinned trees, then find providers including unused declarations, list consumers, explain a pair, inspect unresolved references and export the graph offline. Preserve direct and through-repository dependencies and the reverse impact theorem. |
+| Verification | Check source spans independently against Git. Full replay detects an omitted observation even if all remaining bytes agree. Reject stale schemas, changed targets and mismatched records. |
+
+Compare semantic results on the same pins with the [pilot](../reports/phase-3-pilot.md).
+Account for every difference by source occurrence and policy, including excluded files.
+Keep ToyRequire as an acceptance and test fixture. Preserve the existing independent
+corpora, triage, sandbox limits and failure cases. Reaccept all affected plugins.
+
+### Tracing
+
+The independent oracle labels each question and each supporting occurrence. Require
+exact agreement on the supported fixtures and **zero false unique answers**. Every step
+opens the right repository, commit, path, UTF-8 byte spans and assumptions.
+
+| Change to the case | Required result |
+|---|---|
+| Call the same RPC twice in one function | Two sites with distinct spans. A generated stub and a test double cannot stand in for a production registration. |
+| Register two services in one repository with the same handler | Two registrations. Switching environments changes the selected service even if the definition stays the same. |
+| Remove the binding | Both candidates and the operation remain. The destination becomes unresolved. |
+| Keep the connection but lose the operation | Report the known target and the missing operation separately. |
+| Add a second target with no source | Report the conflict even when only one complete source path remains. |
+| Remove the selected registration | Keep the configured target and the other candidate. Never substitute that candidate. |
+| Withdraw one of two supports for the same target | The surviving witness keeps its original key. Removing the final support leaves no selected target. |
+| Skip a relevant file or encounter unsupported syntax | Show the coverage gap. A partial scan cannot establish uniqueness. |
+| Splice fields from different calls or supply a target without its span | Reject the invalid evidence. |
+
+Exercise a real pinned health probe for `/grpc.health.v1.Health/Check`. Leave the
+destination open without evidence tying the pod and port to a service. Record the
+revision and evidence gaps independently of the complete fixture.
+
+### Formal guarantees
+
+Extend the [extractor](../core/Mitos/Core/Obligations.lean), [admission](../core/Mitos/Core/Spec/Run.lean)
+and [resolver](../core/Mitos/Core/Spec/Resolve.lean) contracts in Lean. Preserve every property of the
+[resolver Challenge](../core/Challenge/Resolver.lean) under the new semantics.
+
+- Prove anchoring of every field, grouping, file order, uniqueness, model soundness and
+  completeness at occurrence granularity. Prove admission accounts for inputs, preserves
+  scope and provenance and supplies unique IDs. Every answer must trace to admitted bytes.
+- Prove soundness and completeness for every witness, totality and exact unresolved
+  answers for each eligible question, exact assumptions, honest status and exact
+  retraction. Preserve alternative witnesses without duplicates. Prove reverse impact
+  equals reachability, with no duplicates in impact, unresolved keys or assumptions.
+- Prove any optimized path equivalent to its reference, including order where required.
+  Preserve the accepted GoEnv and GoImport absence proofs or reprove their guarantees
+  for the new representation. Keep independent full-scan comparisons.
+- Require adequacy counterexamples, updated mutants, locks and acceptance records.
+  Pass the [check matrix](../docs/process.md#what-runs-where), including paranoid
+  acceptance and comparison, standard axioms only, and the cheat corpus. Retain
+  independent model review and separation between model and plugin authors.
+
+### Evidence for completion
+
+Publish matched, missed and extra occurrences per model, resolved and unresolved
+answers per question, alternative supports, conflicts, false unique answers and input
+gaps. Separate designated module pairs from all-file results. Include pinned replay,
+elapsed time and peak memory with the run conditions. Update the CLI examples, nightly
+run, benchmarks and independent checker for the same release.
+
+## Beyond this phase
+
+Keep typed Lean rules and factor shared lemmas from working examples. Defer a general
+rule language, broad module-prefix matching, general proto import resolution, extra
+workflow YAML forms and persistent indexes. The next trace follows the Kubernetes
+`KV.Get` wrapper to etcd. HTTP routes, wider deployment formats and incremental
+storage follow the [longer roadmap](goal.md#client-to-server-tracing).

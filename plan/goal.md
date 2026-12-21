@@ -14,12 +14,15 @@ This file keeps the project's end goal and tracks how far Mitos is from it. Each
 - **[Owner]** Design and implement [client-to-server tracing](#client-to-server-tracing)
   independently in Mitos. Keep the formal guarantees. Do not reuse CodeGraph code, indexes,
   hints or test fixtures.
+- **[Owner]** Adopt the [evidence snapshot architecture](../docs/architecture.md).
+  Keep existing capabilities and formal guarantees. Backward compatibility is unnecessary.
 - **[Repo]** "Mitos maps how repositories relate (package dependencies, API calls, deployment
   wiring) as a graph in which every edge carries its evidence and the assumptions it rests on"
   (`README.md`). Extractors, including ones AI agents write for a team's own conventions, are
   accepted only with machine-checked proofs.
-- **[Repo]** The resolver joins requirements to provisions, and chains such as "config key →
-  deployment → service → repo → HTTP operation" (`reports/Lean first Mitos architecture.md`).
+- **[Repo]** The [current resolver](../core/Mitos/Core/Spec/Derivations.lean) matches a requirement
+  to a provision directly or through one binding. The [binding example](../core/Mitos/Core/Spec/Chains.lean)
+  is hand-written. No accepted extractor emits `binds` today.
 
 ## Questions a maintainer should be able to answer
 
@@ -35,55 +38,49 @@ Every answer names the repository, commit, path and byte span of each fact it re
 
 ## Where each piece stands
 
-Implementation status as of 21 December 2026 at `d7a4c7b1`. Roadmap entries describe future work.
+The baseline is [5b4bcb62](https://github.com/kitimark/mitos/tree/5b4bcb6217ac9a82fdfb0c3626667870ec097433).
+[Phase 4](phase-4.md) describes planned behavior. Its [milestone](https://github.com/kitimark/mitos/milestone/20)
+tracks implementation.
 
-| Piece | State | Tracked in |
+| Capability | Baseline | Phase 4 |
 |---|---|---|
-| Scan pinned repositories into an evidence graph (`mitos scan`, `mitos providers`) | Exists | — |
-| Check a saved graph against Git (`mitos verify`) | Exists | #1247 (closed) |
-| One-hop consumers and explanation (`mitos consumers`, `mitos explain`) | Exists | #1246 (closed) |
-| Agent-written extractors behind proofs: GhaUses, GoImport, GoEnv | Exists | `plan/phase-3.md` |
-| Go imports linked to the module that holds them | Phase 4 | #1311, #1312, #1316 to #1318 |
-| File role: skip vendored and ignored files, test scope for tests | Phase 4 | #1315 |
-| Rule library with generic theorems; GoEnv and GoImport ported | Phase 4 | #1319 to #1321 |
-| Proto imports; more YAML forms for GhaUses | Phase 4 | #1322, #1323 |
-| Matched, missed and extra keys per model; resolution per rule | Phase 4 | #1314 |
-| Client calls, API declarations and handler registrations | Roadmap | [Tracing](#client-to-server-tracing) |
-| Deployment configuration (environment, Kubernetes, Helm, Compose, Dockerfile) | Deferred by D1 of #1310 | [Tracing](#client-to-server-tracing) |
-| Service bindings | The [binding example](../core/Mitos/Core/Spec/Chains.lean) is hand-written. No accepted extractor emits `binds`. | [Tracing](#client-to-server-tracing) |
-| HTTP methods, path templates and router mounts | Roadmap | [Tracing](#client-to-server-tracing) |
-| A query that walks client → API → service → source file | Roadmap | [Tracing](#client-to-server-tracing) |
-| A command for `Affects` (question 5) | Not tracked | — |
-| A pull-request check (question 6) | Not tracked | — |
-| JSON and `package.json`, TOML, Maven, other source languages | Roadmap only (`reports/Lean first Mitos architecture.md`) | — |
-| Incremental runs equal to a full run, and a store | Roadmap only (`plan/phase-3.md`, Deferred) | — |
+| Pinned scan and offline queries | `scan`, `providers`, `consumers`, `explain` and `verify` on saved graphs | Retain the questions, graph view and Git verification over one evidence snapshot |
+| GoMod, GoImport, GoEnv and GhaUses | [Accepted plugins](../examples/acme/accepted) | Reprove affected contracts and check all four on the pinned regression corpus |
+| Go import links | Exact matches to module declarations | Preserve exact matches and distinguish packages from modules. Broader prefix resolution follows later. |
+| File role and coverage | File selection and recorded skips | Classify roles, isolate tests and disclose gaps per question |
+| Call, contract, registration and definition | No end-to-end query | Direct Go gRPC trace, including candidate source locations |
+| Deployment | No extracted service bindings | One scoped, anchored YAML binding form |
+| Reverse impact | `Affects` in the [core](../core/Mitos/Core/Graph.lean) | Retain reachability guarantees. A dedicated command and PR checks remain future work. |
 
 ## Client-to-server tracing
 
-**[Proposal]** Start at a call site. Show the operation it requests, the compatible handlers
-in the scanned sources and which service the selected environment's configuration points to.
-If several services implement the same health check, the RPC name alone cannot identify the
-destination. Let the reader follow each step to source and see where the evidence ends.
+**[Repo]** The [trace design](../docs/architecture.md) starts at a call site. Show the operation, compatible handlers, the selected
+environment's configured target and the source that supports each answer. Keep the
+candidates visible when the destination is unknown. Configuration cannot prove what ran.
+
+### Phase 4
+
+**[Repo]** The [architecture](../docs/architecture.md) explains why two registrations,
+one shared definition and two conflicting targets must remain distinguishable.
+The [exit criteria](phase-4.md#exit-criteria) cover the first complete trace, missing
+evidence, conflicting bindings, occurrence coverage and exact retraction.
 
 ### Proposed order after Phase 4
 
-**[Proposal]** Start with gRPC because several [pinned repositories](../run/repos.tsv) use it.
-Phase 4's [proto work](https://github.com/kitimark/mitos/issues/1322) covers imports and
-`go_package`. The following steps build on that work without expanding Phase 4.
+**[Proposal]** Expand the supported cases while retaining the same evidence requirements.
 
-1. **Go and gRPC.** Connect the client call to its full RPC name, the proto `service` and
-   `rpc` declarations, the server registration and the handler definition. Distinguish a
-   generated stub, a test double and a registered implementation.
-2. **Deployment bindings.** Follow a client's configuration key through a small YAML subset
-   to a service in a named environment. Anchor both ends of each binding in source and
-   check them in the acceptance corpus and saved-report verification. Keep missing and
-   conflicting bindings visible. Configuration alone cannot establish what ran.
-3. **Trace a saved report.** From a client file and call site, show the candidate handlers,
-   any configured destination, and the repository, revision, path, byte spans and assumptions
-   for each step. Distinguish skipped inputs from a search that found no matches.
-4. **HTTP.** Start with literal methods and paths. Add route templates, router mounts and
-   OpenAPI declarations with separate evidence for each part. A matching path on two hosts
-   leaves the destination open until the client's URL or configuration selects one.
+1. Follow wrappers from Kubernetes storage to etcd. Pin matching client sources
+   separately when vendored files are excluded. Extend feature and component queries
+   by establishing which call sites each includes.
+2. Add HTTP literal methods, paths and hosts, then templates, router mounts and
+   OpenAPI declarations. Two hosts serving the same path remain alternatives until
+   URL or configuration evidence selects one.
+3. Expand deployment support to Kubernetes, Helm, Compose and Dockerfile conventions.
+   Review each model and its independent cases before widening claims.
+
+Broader Go and proto import linking, reusable rule libraries, additional GhaUses YAML
+forms, JSON, TOML, Maven and other languages remain future work. Incremental runs
+must agree with a full scan before replacing it.
 
 ### What the proofs must preserve
 
@@ -91,14 +88,14 @@ Phase 4's [proto work](https://github.com/kitimark/mitos/issues/1322) covers imp
 source span. `CompleteWrt` covers kind and identity. The [resolver specification](../core/Mitos/Core/Spec/Resolve.lean)
 also governs unresolved requirements, assumptions, status and retraction.
 
-**[Proposal]** Give each step its own plan, an owner-reviewed model, independently authored
-cases and pinned repositories that exercise it. Prove new link rules in Lean.
+**[Repo]** The [Phase 4 plan](phase-4.md#formal-guarantees) requires reviewed models, independently authored
+cases and pinned repositories that exercise those models. Prove new link rules in Lean.
 Prove that the parts of a composite name belong together before deriving it. Keep the
 original spans. Prove coverage of each supported occurrence before claiming to list every
 call. Preserve all supported derivations, even when two handlers live in one repository.
 The display may group or rank results. Retracting an assumption must never create an edge key.
 
-### Proposed acceptance cases
+### Acceptance cases across phases
 
 | Case | Expected result |
 |---|---|
