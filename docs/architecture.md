@@ -127,6 +127,26 @@ No positive key can appear for the first time on withdrawal. This is why ranking
 belongs in presentation. Reverse impact follows both providers and intermediate
 repositories in the chosen dependency view.
 
+## Library boundaries
+
+Start with the [pinned libraries](../core/lake-manifest.json) and the
+[existing proofs](../reports/phase-4-libraries.md). Prefer a library definition
+when it expresses the reviewed relation. When it forgets information, use it
+only for the view that can safely forget it. For example, two bindings to North
+give one distinct target but still require two witnesses.
+
+| Boundary | Reuse | Preserve in Mitos |
+|---|---|---|
+| Extraction | GoLex, line and UTF-8 span lemmas, existing plugin witnesses | Prove occurrence coverage and grouping. A read alone cannot establish which client consumes a key. Keep L4YAML behind the gate. |
+| Resolution | Lean lists, Batteries and Mathlib product, filter and uniqueness lemmas | Join scoped occurrences. Deduplicate values and assumptions only after preserving ordered supports. Prove exact retraction, including alternate supports. |
+| Indexing | Std `List.groupByKey` and `HashMap` for equality joins | Prove bucket lookup equals the ordered reference filter. Build the index once. Keep canonical output independent of hash iteration. |
+| Impact | Mathlib `Relation.TransGen` over the existing dependency step | Preserve positive-length reachability through intermediate repositories. A zero-step CSLib path can help with future wrappers but would change impact for an isolated root. |
+| Interfaces | Pinned Cli for syntax and help where its behavior fits, existing query and replay proofs | Keep subject and scope validation, error classification, verification and all answer decisions in Mitos. |
+
+Reuse the [check matrix](process.md#what-runs-where) for every affected component.
+The same statement, axiom and acceptance requirements apply when a proof uses
+a library. A measured optimization must also preserve the reference semantics.
+
 ## Shared query contract
 
 In Phase 4, a maintainer at a terminal and a script reading JSON ask the same
@@ -199,6 +219,38 @@ query against an old graph would return the following response.
 `scan` produces the snapshot and `verify` checks it. A query response describes
 one selection and has its own schema version. It cannot substitute for the snapshot
 in replay. Neither a request nor a saved flag can confer verified status.
+
+### Mitos-owned JSON codec
+
+Mitos owns the versioned response schema, the implementation that writes it and
+the Lean statements that specify it. Implement only the JSON forms needed by
+the query contract. Keep library-specific types out of the public result.
+Use the existing pins for string, UTF-8, number, collection and proof support.
+Leave snapshot admission, worker messages and model acceptance separate.
+
+```text
+typed response → schema encoder → JSON value → UTF-8 writer → stdout
+typed response ← schema decoder ← JSON value ← byte reader
+```
+
+Specify the supported grammar and a deterministic encoding for each version.
+Keep witness references flat so trace length need not increase JSON nesting.
+Define the field order accepted by the reader and how consumers represent exact
+IDs and large offsets. Keep any decoder used only to check the writer out of the
+public command surface. The decoder need not be a general-purpose JSON parser.
+
+Prove that each typed response survives the schema encoding and decoding, then
+compose that proof with the round trip for the **actual byte printer and parser**.
+Prove the encoder meets any depth or numeric bounds. Separately check that the
+reader rejects unsupported versions, mixed variants, duplicate decoded field
+names and invalid references. Two spellings of the same key must be detected
+before conversion to a map. An encoder round trip alone cannot establish this.
+Prove the writer produces valid JSON in the specified subset. A reader and
+writer that share a mistake can agree with each other.
+
+Keep the [release criteria](../plan/phase-4.md#mitos-owned-json-codec) tied to
+the exact Mitos functions the CLI uses. Do not fall back to a different writer
+if the proofs are incomplete.
 
 ### Next interface
 

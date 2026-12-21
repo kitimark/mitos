@@ -33,6 +33,11 @@ production view and account for exclusions. Distinguish generated clients from r
 implementations. Keep same-repository links and repeated occurrences. Preserve imports
 with dotless first components. Such a name alone cannot establish standard-library status.
 
+**Reuse first.** Follow the [library boundaries](../docs/architecture.md#library-boundaries).
+Begin with the current pins and Mitos's occurrence, admission and replay proofs.
+Use a new dependency only for a demonstrated gap. The [Phase 4 audit](../reports/phase-4-libraries.md)
+records what the existing proofs cover and what must still be established.
+
 ## Exit criteria
 
 ### Shared query contract, CLI and JSON
@@ -55,6 +60,23 @@ between a full snapshot and a response to one query.
 - A valid empty or partial answer succeeds. Malformed arguments, an unreadable
   snapshot and unsupported versions fail. Check nonzero exits and structured JSON
   errors separately from unresolved answers.
+
+### Mitos-owned JSON codec
+
+Implement the [response codec](../docs/architecture.md#mitos-owned-json-codec)
+independently using the existing pins. Scope it to versioned query responses.
+
+- Prove the full typed and byte round trips for successes and errors, valid
+  JSON output and all bounds using the actual Mitos functions. Review the grammar
+  against RFC 8259. Compare CLI output against independent labels. Check Unicode,
+  exact large offsets, empty and conflicting answers, multiple supports and
+  malformed input. Keep the [decoder requirements](../docs/architecture.md#mitos-owned-json-codec)
+  independent of round-trip tests.
+- Check stdout framing and exit codes with an independent reader. Reject a
+  mutant that drops one witness even if the surviving answer stays the same.
+  Exercise exact escaping, invalid UTF-8 and duplicate keys after unescaping.
+- Require the proofs for the exact functions used by the CLI before release.
+  Apply the [library review process](../docs/process.md#libraries).
 
 ### Existing capabilities
 
