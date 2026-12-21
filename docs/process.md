@@ -220,7 +220,10 @@ plugin's instance cannot change what an obligation means.
 
 `lake exe mitos-gate accept --workspace <dir> --plugin <Name> --model <Models.X.model>` runs gates
 0–7 on one plugin, its model and the model's corpus, and its last line is the verdict; `--paranoid`
-adds the independent kernels.
+adds the independent kernels. They are the toolchain's bundled ones, but lean4lean is the pinned
+build at `.lake/kernels/lean4lean` that `.github/scripts/lean4lean/build.sh` makes: the copy Lean
+v4.37.1 bundles rejects valid exports with `unknown constant 'Char.ofNat'` (#1343). The gate names
+all five as the comparator's `external_kernels` and runs `lake comparator` without `--paranoid`.
 
 | Gate | Rejects | Implemented by |
 |---|---|---|
@@ -229,7 +232,7 @@ adds the independent kernels.
 | 2 sandbox build | a plugin that does not build in the sandbox, with no network and core's packages read-only; a judging workspace that does not resolve with core's pins; then, once the comparator passed, a built judged module whose compiled code can differ from its kernel-checked definitions | `lake comparator`, `gate/MitosGate/Accept.lean`, `gate/MitosGate/Built.lean`, `gate/MitosGate/BuiltScan.lean` |
 | 3 statements | theorems or an extractor definition that differ from the generated Challenge as kernel terms | `lake comparator` |
 | 4 axioms | any axiom but `propext`, `Quot.sound` and `Classical.choice` | `lake comparator` |
-| 5 kernels | with `--paranoid`, a proof that an independent kernel or the paranoid Lean kernel refuses | `lake comparator --paranoid` |
+| 5 kernels | with `--paranoid`, a proof that an independent kernel or the paranoid Lean kernel refuses | `lake comparator` with the kernels of `paranoidKernels` (`gate/MitosGate/Accept.lean`) |
 | 6 model adequacy | a model whose adequacy module does not prove `Mitos.Model.Adequate`, or a model layout outside the rules below; judged before the plugin is built | `gate/MitosGate/Accept.lean`, `lake comparator` |
 | 7 corpus | in the model's corpus (`Models/<M>/Corpus/`): a malformed table, a file outside its layout, or a pinned case it does not hold; a plugin whose worker does not build from the judged build; a case whose path the model's `reads` refuses; a case on which the plugin's compiled code does not end well within its time; a mark whose span does not read in the case's bytes; a case on which the plugin emits a `binds` fact, which stops the gate because gate 7 compares no `binds` target yet; a case whose set of (fact kind, identity kind, key) differs from `expected.tsv` after the triage lines, or a triage line that is not used. A worker that the sandbox refuses to start, or a case it refuses to run, is no judgment | `mitos-gate accept`, which runs the plugin as `mitos-gate extract` does |
 
@@ -393,6 +396,7 @@ sudo apt-get install -y bubblewrap
 sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 # Run the gate as a normal user: gate 2's built check starts its reader through `Sandbox.spawn`, which refuses root.
 lake build && lake exe mitos-gate imports && lake exe mitos-gate lock --check
+.github/scripts/lean4lean/build.sh   # the lean4lean that --paranoid runs
 lake test
 lake exe mitos-gate accept --workspace examples/acme --plugin ToyRequire --model Models.ToyRequire.model --paranoid
 lake exe mitos-gate cheats

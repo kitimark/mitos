@@ -36,6 +36,7 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           tree: cache
+          lean4lean: true
 
       - name: Resources before the heavy steps
         run: .github/scripts/sample-resources.sh before
@@ -322,6 +323,7 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           tree: cache
+          lean4lean: true
 
       - name: Update manifests for the candidate toolchain
         shell: bash

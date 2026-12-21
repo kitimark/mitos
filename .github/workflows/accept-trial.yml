@@ -25,6 +25,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
+        with:
+          lean4lean: true
       - name: Build the gate
         run: lake build mitos-gate MitosGate.AcceptanceEvidence
       - name: Measure isolated acceptance

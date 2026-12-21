@@ -193,8 +193,9 @@ def run (_ : Context) : CheckM Unit := IO.FS.withTempDir fun temp => do
   expectEq "author argv" authorV
     (golden "540" []
       ((["/etc", tool.toString, fx.core.toString, fx.pin.toString] ++
-        (fx.manifests ++ [fx.packages, fx.gate, ws]).map (·.toString)).map ("--ro-bind", ·) ++
-        [("--bind", fx.accepted.toString), ("--bind", scratchS)])
+        (fx.manifests ++ [fx.packages, fx.gate]).map (·.toString)).map ("--ro-bind", ·) ++
+        [("--ro-bind-try", (repo / ".lake" / "kernels" / "lean4lean").toString),
+         ("--ro-bind", ws.toString), ("--bind", fx.accepted.toString), ("--bind", scratchS)])
       ["/home", "/root", "/run/user", "/tmp", "/var", scratchS ++ "/home", scratchS ++ "/tmp"]
       [("PATH", tool.toString ++ "/bin:/usr/bin:/bin"), ("HOME", scratchS ++ "/home"),
        ("TMPDIR", scratchS ++ "/tmp"), ("LAKE_NO_CACHE", "1")] repo.toString

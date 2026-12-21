@@ -90,11 +90,16 @@ private def AuthorPaths.packages (p : AuthorPaths) :=
 private def AuthorPaths.gate (p : AuthorPaths) :=
   (((p.repo.child ".lake").child "build").child "bin").child "mitos-gate"
 private def AuthorPaths.accepted (p : AuthorPaths) := p.workspace.child "accepted"
+/-- The pinned lean4lean that `accept --paranoid` runs (`Accept.lean4leanPath`), read-only and only
+when it is built: a run without `--paranoid` does not need it. -/
+private def AuthorPaths.lean4lean (p : AuthorPaths) :=
+  ((p.repo.child ".lake").child "kernels").child "lean4lean"
 
 def AuthorPaths.fixedBinds (p : AuthorPaths) : List Bind :=
   systemBinds ++ [⟨⟨["etc"]⟩, .read⟩, ⟨p.toolchain, .read⟩, ⟨p.core, .read⟩, ⟨p.pin, .read⟩] ++
     p.manifests.map (⟨·, .read⟩) ++
-    [⟨p.packages, .read⟩, ⟨p.gate, .read⟩, ⟨p.workspace, .read⟩, ⟨p.accepted, .write⟩]
+    [⟨p.packages, .read⟩, ⟨p.gate, .read⟩, ⟨p.lean4lean, .readIfThere⟩, ⟨p.workspace, .read⟩,
+      ⟨p.accepted, .write⟩]
 
 def AuthorPaths.make (repo toolchain workspace scratch : AbsPath) : Except String AuthorPaths :=
   let p : AuthorPaths := ⟨repo, toolchain, workspace, scratch⟩

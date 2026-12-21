@@ -215,6 +215,7 @@ jobs:
         run: tar -xf "$RUNNER_TEMP/runner-inputs.tar"
       - uses: ./.github/actions/setup
         with:
+          lean4lean: ${{ startsWith(matrix.lane, 'accept') || startsWith(matrix.lane, 'gate-tests') }}
           tree: artifact
       - name: Lane ${{ matrix.lane }}
         run: .github/scripts/ci-lane.sh "$LANE"

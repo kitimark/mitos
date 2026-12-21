@@ -9,6 +9,11 @@ inputs:
   tree:
     description: cache, artifact or none.
     default: cache
+  lean4lean:
+    description: >-
+      true for a job that runs `mitos-gate accept --paranoid`: build the pinned lean4lean that its
+      kernels run (.github/scripts/lean4lean/build.sh).
+    default: 'false'
 
 outputs:
   key:
@@ -102,3 +107,20 @@ runs:
     - name: Install the Lean toolchains from lean-toolchain (retried)
       shell: bash
       run: ${{ github.action_path }}/../../scripts/install-toolchains.sh
+
+    - name: Validate the lean4lean input
+      shell: bash
+      env:
+        LEAN4LEAN: ${{ inputs.lean4lean }}
+      run: |
+        case "$LEAN4LEAN" in
+          true|false) ;;
+          *) echo "::error::lean4lean must be true or false"; exit 1 ;;
+        esac
+
+    # Built in each job that asks for it, about a minute: the gate trusts this binary, and no cache
+    # but the bubblewrap .deb's and main's tree may restore a file (`mitos-gate workflow cache-key`).
+    - name: Build the pinned lean4lean that --paranoid runs
+      if: inputs.lean4lean == 'true'
+      shell: bash
+      run: ${{ github.action_path }}/../../scripts/lean4lean/build.sh
