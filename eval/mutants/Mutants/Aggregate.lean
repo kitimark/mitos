@@ -7,6 +7,7 @@ public import MitosGate.IndexMod
 public import MitosGate.ShardAggregate
 public import MitosGate.Util
 public import Mathlib.Data.List.Nodup
+public import MitosTable
 
 @[expose] public section
 
@@ -104,23 +105,6 @@ def listField (xs : List String) : String := joinEnded listSep (xs.map field)
 
 def unlistField (s : String) : Option (List String) := (splitEnded listSep s).map (·.map unfield)
 
-theorem mem_of_mem_intercalate {sep : List Char} {ls : List (List Char)} {c : Char}
-    (h : c ∈ sep.intercalate ls) : c ∈ sep ∨ ∃ l ∈ ls, c ∈ l := by
-  induction ls with
-  | nil => simp [List.intercalate_nil] at h
-  | cons l tl ih =>
-    cases tl with
-    | nil => exact .inr ⟨l, by simp, by simpa [List.intercalate_singleton] using h⟩
-    | cons l' tl' =>
-      rw [List.intercalate_cons_cons] at h
-      simp only [List.mem_append] at h
-      rcases h with (h | h) | h
-      · exact .inr ⟨l, by simp, h⟩
-      · exact .inl h
-      · rcases ih h with h | ⟨m, hm, hc⟩
-        · exact .inl h
-        · exact .inr ⟨m, List.mem_cons_of_mem _ hm, hc⟩
-
 theorem splitStr_intercalate {sep : Char} {ls : List String} (hne : ls ≠ [])
     (h : ∀ l ∈ ls, sep ∉ l.toList) : splitStr sep ((String.singleton sep).intercalate ls) = ls := by
   unfold splitStr
@@ -154,15 +138,14 @@ theorem unlistField_listField (xs : List String) : unlistField (listField xs) = 
 /-- A character that a list field never holds: one that no text field holds, other than
 `listSep`. -/
 theorem not_mem_listField {c : Char} (hp : MitosGate.printable c = false) (hb : c ≠ '\\')
-    (hs : c ≠ listSep) (xs : List String) : c ∉ (listField xs).toList := fun hc => by
-  simp only [listField, joinEnded, String.toList_intercalate, String.toList_singleton] at hc
-  rcases mem_of_mem_intercalate hc with h | ⟨l, hl, h⟩
-  · exact hs (List.mem_singleton.1 h)
-  · simp only [List.map_append, List.map_map, List.map_cons, List.map_nil, List.mem_append,
-      List.mem_map, Function.comp_apply, List.mem_singleton] at hl
-    rcases hl with ⟨y, -, rfl⟩ | rfl
-    · exact not_mem_field hp hb y h
-    · simp at h
+    (hs : c ≠ listSep) (xs : List String) : c ∉ (listField xs).toList := by
+  simp only [listField, joinEnded, String.toList_intercalate, String.toList_singleton]
+  refine MitosTable.not_mem_intercalate (by simpa using hs) fun l hl => ?_
+  simp only [List.map_append, List.map_map, List.map_cons, List.map_nil, List.mem_append,
+    List.mem_map, Function.comp_apply, List.mem_singleton] at hl
+  rcases hl with ⟨y, -, rfl⟩ | rfl
+  · exact not_mem_field hp hb y
+  · simp
 
 /-- A field that may sit in a line: it holds no tab and no newline. -/
 def Fits (f : String) : Prop := '\t' ∉ f.toList ∧ '\n' ∉ f.toList
@@ -198,12 +181,10 @@ theorem rowsOf_text {rows : List (List String)} (hne : ∀ r ∈ rows, r ≠ [])
   have hl : ∀ x ∈ rows.map line, '\n' ∉ x.toList := by
     intro x hx
     obtain ⟨r, hr, rfl⟩ := List.mem_map.1 hx
-    intro hc
-    simp only [line, String.toList_intercalate, String.toList_singleton] at hc
-    rcases mem_of_mem_intercalate hc with h | ⟨l, hl, h⟩
-    · simp at h
-    · obtain ⟨f, hf', rfl⟩ := List.mem_map.1 hl
-      exact (hf r hr f hf').2 h
+    simp only [line, String.toList_intercalate, String.toList_singleton]
+    refine MitosTable.not_mem_intercalate (by simp) fun l hl => ?_
+    obtain ⟨f, hf', rfl⟩ := List.mem_map.1 hl
+    exact (hf r hr f hf').2
   simp only [rowsOf, text, splitEnded_joinEnded hl, Option.map_some, List.map_map]
   congr 1
   conv => rhs; rw [← List.map_id rows]
@@ -389,12 +370,6 @@ theorem fits_headerFields (r : ShardRecord) : ∀ f ∈ headerFields r, Fits f :
   · exact fits_listField _
   · exact fits_listField _
 
-theorem mapM_ofCaseFields (cs : List CaseRecord) :
-    cs.mapM (ofCaseFields ∘ caseFields) = some cs := by
-  induction cs with
-  | nil => rfl
-  | cons c cs ih => simp [ofCaseFields_caseFields, ih]
-
 /-- A record reads back as it was written. -/
 theorem decode_encode (r : ShardRecord) : decode (encode r) = some r := by
   have hrows : rowsOf (encode r) = some (headerFields r :: r.results.map caseFields) := by
@@ -410,9 +385,11 @@ theorem decode_encode (r : ShardRecord) : decode (encode r) = some r := by
       · exact fits_headerFields r
       · exact fits_caseFields c
   obtain ⟨shard, paranoid, secs, control, theorems, cases, results⟩ := r
+  have hcases : results.mapM (ofCaseFields ∘ caseFields) = some results :=
+    List.mapM_eq_some_iff_forall₂.2 (List.forall₂_same.2 fun c _ => ofCaseFields_caseFields c)
   simp only [decode, hrows, headerFields]
   simp [Shard.parse_render, ofBoolTag?_boolTag, parseCanonNat_repr, runOfTag?_runTag,
-    unlistField_listField, mapM_ofCaseFields]
+    unlistField_listField, hcases]
 
 /-! ## The aggregate -/
 
@@ -459,19 +436,12 @@ theorem find?_eq_of_unique {α : Type} {l : List α} {p : α → Bool} {b : α} 
   | none => exact absurd hp (by simpa using List.find?_eq_none.1 h b hb)
   | some a => rw [hu a (List.mem_of_find?_eq_some h) (List.find?_some h)]
 
-theorem filterMap_eq_map_of {α β : Type} {f : α → Option β} {g : α → β} :
-    ∀ {l : List α}, (∀ a ∈ l, f a = some (g a)) → l.filterMap f = l.map g
-  | [], _ => rfl
-  | a :: l, h => by
-    rw [List.filterMap_cons, h a (by simp), List.map_cons,
-      filterMap_eq_map_of fun x hx => h x (List.mem_cons_of_mem _ hx)]
-
 /-- `arrange` puts back the records of a list that holds, in any order, one record for each case,
 each from `g`. -/
 theorem arrange_eq_map {cases : List String} {xs : List CaseRecord} {g : String → CaseRecord}
     (hg : ∀ c ∈ cases, (g c).name = c) (h : xs.Perm (cases.map g)) :
     arrange cases xs = cases.map g := by
-  apply filterMap_eq_map_of
+  apply List.filterMap_eq_map_iff_forall_eq_some.2
   intro c hc
   apply find?_eq_of_unique (h.mem_iff.2 (List.mem_map_of_mem hc)) (by simp [hg c hc])
   intro a ha hp
@@ -603,7 +573,7 @@ theorem allShards_residues (n : Nat) : (allShards n).map Shard.residue = List.ra
     intro k hk
     have hk' := List.mem_range.1 hk
     simp [Shard.mk?, hk', Nat.lt_of_le_of_lt (Nat.zero_le k) hk']
-  rw [allShards, List.map_filterMap, filterMap_eq_map_of h, List.map_id]
+  rw [allShards, List.map_filterMap, List.filterMap_eq_map_iff_forall_eq_some.2 h, List.map_id]
 
 /-- The records of an honest run cut into `n` shards: every shard ran as the others did, read the
 same Challenge theorems and the same case list, judged its `byMod` share, and each case judged as
