@@ -256,6 +256,26 @@ def checkResolution (ctx : Context) : CheckM Unit := do
 
 def run (ctx : Context) : CheckM Unit := do
   checkResolution ctx
+  let reuses := MitosGate.Accept.useExports true false false MitosGate.Accept.cheatModel
+  let tc := "leanprover/lean4:v4.37.1"
+  expect "only the audited Lean revision and matching toolchain may reuse challenge exports"
+    (reuses MitosGate.Accept.exportRevision tc &&
+      !reuses "other" tc && !reuses MitosGate.Accept.exportRevision "leanprover/lean4:v4.36.0")
+  let rev := MitosGate.Accept.exportRevision
+  let model := MitosGate.Accept.cheatModel
+  expect "cached challenges still require explicit resolution before package overrides"
+    (MitosGate.Accept.usePackageOverrides true false false model rev tc &&
+      !MitosGate.Accept.comparatorMayResolve true true true)
+  expect "record and paranoid runs build their own challenges"
+    (!MitosGate.Accept.useExports true false true model rev tc &&
+     !MitosGate.Accept.useExports true true false model rev tc)
+  expect "duplicate paths are reported in first occurrence order"
+    (MitosGate.Accept.listedTwice ["a", "b", "b", "a"] == some "a")
+  expectEq "lock checks preserve the first hash and the order of all errors"
+    (MitosGate.Accept.lockErrors [("a", "1"), ("b", "2")]
+      [("a", "0"), ("a", "1"), ("c", "3")])
+    ["models.lock does not match the models: a: FAILED", "b is not in models.lock",
+     "models.lock lists c, which is not a file under Models/"]
   let confirmed := MitosGate.Accept.resolvedExamples MitosGate.Accept.cheatModel
   let first := "Resolving dependencies\nBuilding Models.ToyRequire.Examples\n"
   expect "the pinned comparator reached the examples build after resolving dependencies"

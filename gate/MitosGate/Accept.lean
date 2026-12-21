@@ -418,6 +418,31 @@ def listedTwice : List String → Option String
   | [] => none
   | p :: ps => if ps.contains p then some p else listedTwice ps
 
+/-- Traversing from the end keeps the earliest repeated path, even when the
+second occurrence of another path comes first. -/
+def duplicates (ps : List String) : Std.HashSet String × Option String :=
+  ps.foldr (fun p (seen, dup) =>
+    let (found, next) := seen.containsThenInsert p
+    (next, if found then some p else dup)) (∅, none)
+
+def indexedTwice (ps : List String) := (duplicates ps).2
+
+@[csimp] theorem listedTwice_eq_indexedTwice : @listedTwice = @indexedTwice := by
+  funext ps
+  suffices (∀ k, (duplicates ps).1.contains k = ps.contains k) ∧
+      listedTwice ps = (duplicates ps).2 from this.2
+  induction ps with
+  | nil => simp [listedTwice, duplicates]
+  | cons p ps ih =>
+    have step : duplicates (p :: ps) =
+        ((duplicates ps).1.insert p, if (duplicates ps).1.contains p then some p else (duplicates ps).2) := by
+      simp [duplicates, Std.HashSet.containsThenInsert_fst, Std.HashSet.containsThenInsert_snd]
+    simp [listedTwice, step, ih.1, ih.2]
+    intro k
+    apply Bool.eq_iff_iff.mpr
+    simp only [Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq]
+    rw [eq_comm (a := p)]
+
 def lockEntries (lock : String) : Except String (List (String × String)) := do
   let entries ← ((lock.toList.splitOn '\n').filter (!·.isEmpty)).mapM lockLine
   if let some p := listedTwice (entries.map (·.1)) then throw s!"models.lock lists {p} twice"
@@ -484,18 +509,45 @@ theorem lockEntries_renderLock {es : List (String × String)}
   simp [kept, parsed es hashes spaces, bind, Except.bind, listedTwice_eq_none.mpr distinct]
   rfl
 
-def fileError (listed : List (String × String)) (file : String × String) : Option String :=
-  match listed.lookup file.1 with
+private def fileErrorWith (get : String → Option String) (file : String × String) : Option String :=
+  match get file.1 with
   | none => some s!"{file.1} is not in models.lock"
   | some hash =>
     if hash == file.2 then none else some s!"models.lock does not match the models: {file.1}: FAILED"
 
-def entryError (actual : List (String × String)) (entry : String × String) : Option String :=
-  if actual.any (·.1 == entry.1) then none
+private def entryErrorWith (has : String → Bool) (entry : String × String) : Option String :=
+  if has entry.1 then none
   else some s!"models.lock lists {entry.1}, which is not a file under Models/"
+
+def fileError (listed : List (String × String)) (file : String × String) : Option String :=
+  fileErrorWith (fun p => listed.lookup p) file
+
+def entryError (actual : List (String × String)) (entry : String × String) : Option String :=
+  entryErrorWith (fun p => actual.any (·.1 == p)) entry
 
 def lockErrors (actual listed : List (String × String)) : List String :=
   actual.filterMap (fileError listed) ++ listed.filterMap (entryError actual)
+
+def indexedLockErrors (actual listed : List (String × String)) : List String :=
+  let hashes := Base.Lookup.firstIndex listed
+  let paths := Base.Lookup.firstIndex actual
+  actual.filterMap (fun f => fileErrorWith (fun p => hashes[p]?) f) ++
+    listed.filterMap (fun e => entryErrorWith (fun p => paths[p]?.isSome) e)
+
+@[csimp] theorem lockErrors_eq_indexedLockErrors : @lockErrors = @indexedLockErrors := by
+  funext actual listed
+  have h (p : String) : (actual.lookup p).isSome = actual.any (·.1 == p) := by
+    apply Bool.eq_iff_iff.mpr
+    simp only [List.lookup_isSome_iff, List.any_eq_true, beq_iff_eq]
+    simp only [@eq_comm _ p]
+  have h₁ : (fun p => (Base.Lookup.firstIndex listed)[p]?) = (fun p => listed.lookup p) :=
+    funext fun p => Base.Lookup.getElem?_firstIndex listed p
+  have h₂ : (fun p => (Base.Lookup.firstIndex actual)[p]?.isSome) = (fun p => actual.any (·.1 == p)) :=
+    funext fun p => (congrArg Option.isSome (Base.Lookup.getElem?_firstIndex actual p)).trans (h p)
+  unfold indexedLockErrors
+  dsimp only
+  rw [h₁, h₂]
+  rfl
 
 def lockCheck (lock : String) (actual : List (String × String)) : List String :=
   if lock.isEmpty then ["workspace has no models.lock"] else
@@ -1030,7 +1082,7 @@ theorem configInputs_eq_iff (a b x y : String) :
     configInputs a b = configInputs x y ↔ a = x ∧ b = y := by
   simp [configInputs]
 
-/-- Lake 4.36.0's private `builtinTargets` (Quot.sound is permitted) and
+/-- Lake 4.37.1's private `builtinTargets` (Quot.sound is permitted) and
 `primitiveTargets` from Lake/CLI/Check.lean, in `compareIt` order. Other Lean
 revisions take the ordinary comparator path until their target lists are checked. -/
 def ModelTargets.exportArgs (t : ModelTargets) : List String :=
@@ -1059,15 +1111,15 @@ def exportPlan : List (String × List String) :=
   [("examples.json.export", (examplesTargets cheatModel).exportArgs),
    ("adequacy.json.export", (adequacyTargets cheatModel).exportArgs)]
 
-def exportRevision := "611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9"
+def exportRevision := "6be762c4573d467cf3159beda61a8e74cc269a36"
 
-def useExports (reuse paranoid : Bool) (model revision toolchain : String) : Bool :=
-  reuse && !paranoid && model == cheatModel && revision == exportRevision &&
-    toolchain == "leanprover/lean4:v4.36.0"
+def useExports (reuse paranoid record : Bool) (model revision toolchain : String) : Bool :=
+  reuse && !paranoid && !record && model == cheatModel && revision == exportRevision &&
+    toolchain == "leanprover/lean4:v4.37.1"
 
-theorem useExports_iff (r p : Bool) (m rev tc : String) :
-    useExports r p m rev tc = true ↔ r = true ∧ p = false ∧ m = cheatModel ∧
-      rev = exportRevision ∧ tc = "leanprover/lean4:v4.36.0" := by
+theorem useExports_iff (r p w : Bool) (m rev tc : String) :
+    useExports r p w m rev tc = true ↔ r = true ∧ p = false ∧ w = false ∧ m = cheatModel ∧
+      rev = exportRevision ∧ tc = "leanprover/lean4:v4.37.1" := by
   simp [useExports, and_assoc]
 
 def exportInputs (m : LockedModels) : List (String × String) :=
@@ -1143,6 +1195,15 @@ def builds (c : Config) (i : Inputs) (reuse := false) (cacheChallenges := false)
     else CoreBuild.ensure root packages inputs files
   return (r.map (⟨packages, ·⟩), if temporary then some root else none)
 
+/-- Package overrides require a successful resolve with the original Git pins.
+A cached challenge never substitutes for that check. -/
+def comparatorMayResolve (localPackages seeded cached : Bool) : Bool :=
+  !localPackages && seeded && cached
+
+theorem comparatorMayResolve_iff (p s c : Bool) :
+    comparatorMayResolve p s c = true ↔ p = false ∧ s = true ∧ c = true := by
+  simp [comparatorMayResolve, and_assoc]
+
 /-- On the revision pinned by `useExports`, both `lake resolve-deps` and `lake env`
 call `loadWorkspace` for a project with a lakefile. The comparator's `safeResolveWorkspace`
 runs `lake env` inside the sandbox before any solution build. With the challenge export
@@ -1183,7 +1244,7 @@ def judge (c : Config) (built : BuiltCheck) (corpus : CorpusCheck) (i : Inputs)
   let reuse := (← IO.getEnv "MITOS_CHEAT_LAKE_CONFIG") == some "1"
   let toolchain := i.toolchain.trimAscii.toString
   let localPackages := usePackageOverrides reuse c.paranoid c.record m.model Lean.githash toolchain
-  let cacheChallenges := useExports reuse c.paranoid m.model Lean.githash toolchain &&
+  let cacheChallenges := useExports reuse c.paranoid c.record m.model Lean.githash toolchain &&
     adequacyChal == adequacyChallenge m
   let (built?, tempRoot) ← atGate .sandbox (builds c i reuse cacheChallenges)
   let removeTemp : IO Unit := if let some t := tempRoot then IO.FS.removeDirAll t else pure ()
@@ -1206,7 +1267,8 @@ def judge (c : Config) (built : BuiltCheck) (corpus : CorpusCheck) (i : Inputs)
     let seeded ← atGate .sandbox (seedJudgeLake dir b reuse)
     let cached ← if cacheChallenges then atGate .sandbox (exportsReady b.core) else pure false
     -- Without a lakefile, `lake env` prints the toolchain environment without loading a project.
-    let resolveInComparator := seeded && cached && (← atGate .sandbox (dir / "lakefile.toml").pathExists)
+    let resolveInComparator := comparatorMayResolve localPackages seeded cached &&
+      (← atGate .sandbox (dir / "lakefile.toml").pathExists)
     unless resolveInComparator do
       let cheat := if localPackages then some i.lake else none
       if let some out ← atGate .sandbox (resolvePins dir b cheat) then
@@ -1328,10 +1390,10 @@ theorem lockCheck_eq_nil_iff {lock : String} {actual : List (String × String)} 
       have key := fun {p v : String} =>
         Base.Lookup.lookup_eq_some_iff_mem (lockEntries_nodup hle) (k := p) (v := v)
       have file : ∀ p v, fileError listed (p, v) = none ↔ (p, v) ∈ listed := fun p v => by
-        rw [← key, fileError]
+        rw [← key, fileError, fileErrorWith]
         cases listed.lookup p <;> simp
       simp only [he, Bool.false_eq_true, ite_false, lockErrors, List.append_eq_nil_iff,
-        List.filterMap_eq_nil_iff, Prod.forall, file, entryError, ite_eq_left_iff,
+        List.filterMap_eq_nil_iff, Prod.forall, file, entryError, entryErrorWith, ite_eq_left_iff,
         reduceCtorEq, imp_false, Classical.not_not, List.any_eq_true, beq_iff_eq, ne_eq, hl,
         not_false_eq_true, Except.ok.injEq, exists_eq_left', true_and]
       constructor
