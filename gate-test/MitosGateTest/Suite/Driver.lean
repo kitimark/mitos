@@ -198,10 +198,16 @@ def run (ctx : Context) : CheckM Unit := do
   expect "suites verify refuses the record of a failed suite" (verifyOut.exitCode == 1 &&
     ((verifyOut.stdout ++ verifyOut.stderr).splitOn s!"suite {failing.path} exited 1").length > 1)
     s!"exit {verifyOut.exitCode}: {verifyOut.stdout}{verifyOut.stderr}"
-  let (code, out, verifyOut) ← drive [passing, bench, pr] ["--record-dir", "@rec"] fun tmp =>
+  let (code, out, omitted) ← drive [passing, bench, pr] ["--record-dir", "@rec"] fun tmp =>
+    verify ctx (tmp / "repo") (recDir tmp)
+  expect "a committed deletion of the vendor suite cannot shrink the required inventory"
+    (code == 0 && omitted.exitCode == 1 && omitted.stderr.contains "missing required suite")
+    s!"{out}{omitted.stdout}{omitted.stderr}"
+  let vendor := { passing with module := fake "Vendor" }
+  let (code, out, verifyOut) ← drive [passing, vendor, bench, pr] ["--record-dir", "@rec"] fun tmp =>
     verify ctx (tmp / "repo") (recDir tmp)
   expect "suites verify accepts the record of a run that passed" (code == 0 &&
-    verifyOut.exitCode == 0 && (verifyOut.stdout.splitOn "verified 3 suites").length > 1)
+    verifyOut.exitCode == 0 && (verifyOut.stdout.splitOn "verified 4 suites").length > 1)
     s!"driver exit {code}: {out}; verify exit {verifyOut.exitCode}: {verifyOut.stdout}{verifyOut.stderr}"
   let badTool := { failing with module := `PRTest.Suite.APass }
   let (code, out, rejected) ← drive [passing, bench, badTool] ["--record-dir", "@rec"] fun tmp =>

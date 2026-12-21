@@ -113,7 +113,12 @@ apply to the proofs they produce as to any other. The core permits only the axio
   a new vendor needs its own provenance check: `.github/scripts/vendor-provenance.sh` checks
   L4YAML's only. L4YAML's `PIN` names the upstream commit's own toolchain, which may be older than
   mitos's (#1329): the provenance check compares the bytes with that commit, and
-  `gate/vendor-test.sh` builds the vendored modules with mitos's toolchain.
+  `lake test -- --suite Vendor` runs `mitos-gate vendor check`, builds the vendored modules with
+  mitos's toolchain and exercises the offline mutations. The independent, Lean-free rules job
+  checks the local files against the manifest and pins the manifest's SHA-256 because its mock
+  upstream starts from those files. For a vendor update, review the imports and startup forms,
+  update `MitosGate.Vendor.reviewed` where needed and copy the reviewed result of
+  `sha256sum gate/vendor/l4yaml/MANIFEST` into `.github/scripts/vendor-provenance.test.sh`.
 - **Judged plugins and models** may use the libraries under gate 1's bans and closed lists (The
   acceptance gate). A judgment builds with core's pins: the judging directory requires core's
   packages at core's revisions, read-only, so no workspace's Lake files reach it
@@ -151,7 +156,7 @@ cache is never merge evidence. Confirm cache-sensitive results (trust, cheats, s
 | `lake --dir eval/mutants exe mitos-mutants --prepare <dir>` | every case in `eval/mutants/cases/` prepares as it says, and a case breaks each Challenge theorem | a change to the Challenge, the proofs or `eval/mutants/` |
 | `lake --dir eval/mutants test` | `mitos-mutants` reuses core's packages: with a scratch git package added to a copy of core, a run gives the checkout's verdict, changes no package file and fetches nothing, and with the package deleted it exits 2 before any run; the generator is deterministic, shards its candidates and refuses what it must. It clones core's packages from their URLs and builds the Mathlib modules core imports | a change to `eval/mutants/` or to core's packages |
 | `eval/oracle/test.sh`, with the Go of `eval/diff/.go-version` and PyYAML 6.0.1 on the `python3` it finds | the Go and Python oracles of `eval/oracle/`: their `go vet` and `go test`, `refresh.sh` writes a corpus's `expected.tsv` and its `--check` reports drift without writing, each oracle refuses another Go or PyYAML, and every mutant that `mutants.py` plants is caught. The eval lane runs it | a change to `eval/oracle/` |
-| `t=$(mktemp -d) && RUNNER_TEMP="$t" GITHUB_RUN_ID=1 lake test -- --native --record-dir "$t/gate-tests-0"` | The `gate-tests-0` lane runs Land, the vendor check and workflow-tree. Each program has its own process, log and record row. The `prove` job checks each child with `suites verify --native`. A new test of Lean code goes in `lake test` even when it runs Git or Lake (`plan/phase-3.md`, Tests) | a change to one of those areas |
+| `t=$(mktemp -d) && RUNNER_TEMP="$t" GITHUB_RUN_ID=1 lake test -- --native --record-dir "$t/gate-tests-0"` | The `gate-tests-0` lane runs Land and workflow-tree. Each program has its own process, log and record row. The `prove` job checks each child with `suites verify --native`. A new test of Lean code goes in `lake test` even when it runs Git or Lake (`plan/phase-3.md`, Tests) | a change to one of those areas |
 | `python3 .agents/scripts/agents-skills.py check` | the neutral tree under `.agents/` matches its roster, and the root `AGENTS.md` stays a short pointer | any change under `.claude/skills/`, `.claude/agents/` or `.agents/`, or to `AGENTS.md` |
 | `python3 .agents/scripts/pilot-usage.test.py` | totals, missing counters and invalid rows, local only | changes to the pilot usage helper |
 | `.claude/scripts/*.test.sh`, `.claude/hooks/*.test.sh` | the script or hook of the same name; one that `.github/scripts/ci-lane.sh` does not run is local only | a change to the script tested |

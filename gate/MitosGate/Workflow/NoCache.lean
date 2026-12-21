@@ -79,7 +79,7 @@ def acceptCall (cs : List Char) : Bool :=
       |>.bind spaces1 |>.bind (lit "--")).any fun r =>
       List.isPrefixOf "record".toList r || List.isPrefixOf "no-record".toList r || List.isPrefixOf "lint-only".toList r
 
-/-- The native mode starts the vendor build. Keep recognizing the retired spelling too. -/
+/-- Keep both historical spellings guarded after the vendor build moved to the Lean suites. -/
 def gateTestsRun (cs : List Char) : Bool :=
   ((lit "gate-tests.py" cs).bind spaces1).any (List.isPrefixOf "run".toList) ||
     ((lit "mitos-test" cs).bind spaces1).any (List.isPrefixOf "--native".toList)

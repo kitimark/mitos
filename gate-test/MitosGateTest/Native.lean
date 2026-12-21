@@ -12,7 +12,7 @@ open System (FilePath)
 
 /-- This is the launch table. The verifier has no access to the table. -/
 def required : List String :=
-  [".github/scripts/land-command/test_land.py", "gate/vendor-test.sh", "gate/workflow-tree-check.py"]
+  [".github/scripts/land-command/test_land.py", "gate/workflow-tree-check.py"]
 
 /-- Each obligation belongs to exactly one driver. An absent family has no
 shards. An active family must have enough obligations for every residue. -/

@@ -183,7 +183,9 @@ def plans : CheckM Unit := do
   expect "a cutover is complete" (Native.covers required [] required none (some 1))
   expect "zero capacity cannot stand for retirement" (!Native.covers required [] required (some 0) (some 1))
   expect "both drivers together may cover the inventory" (Native.covers required
-    (required.take 1) (required.drop 1) (some 1) (some 2))
+    (required.take 1) (required.drop 1) (some 1) (some 1))
+  expect "the two remaining children cannot fill three shards"
+    (!Native.covers required [] required none (some 3))
   expect "neither driver may omit a child" (!Native.covers required [] required.tail none (some 1))
   expect "the two drivers cannot claim the same child" (!Native.covers required
     (required.take 1) required (some 1) (some 1))
@@ -201,7 +203,7 @@ def plans : CheckM Unit := do
 /-- Use the installed executable and production file names, including the
 real Python command lines. Exercise the actual files that the production driver must cover. -/
 def children (ctx : Context) : CheckM Unit := do
-  for edit in ["clean", "deleted", "mode", "git-mode", "dirty", "linked", "parent-link", "extra", "failed", "before", "after"] do
+  for edit in ["clean", "deleted", "mode", "git-mode", "dirty", "linked", "parent-link", "extra", "retired", "failed", "before", "after"] do
     let why ← IO.FS.withTempDir fun tmp => do
       let base ← IO.FS.realPath tmp
       let root := base / "repo"
@@ -217,8 +219,6 @@ def children (ctx : Context) : CheckM Unit := do
       Workspace.writeFile root workflow ("import os, sys\n" ++
         "assert sys.argv == ['gate/workflow-tree-check.py', os.getcwd()+'/.lake/build/bin/mitos-gate']\n" ++
         "print('tree')\n" ++ (if edit == "after" then "open(__file__,'a').write('# changed')\n" else ""))
-      Workspace.writeFile root "gate/vendor-test.sh" "#!/bin/sh\necho vendor\n"
-      Workspace.runOk "chmod" #["755", (root / "gate/vendor-test.sh").toString]
       discard <| Workspace.git root #["init", "-q"]
       commit root "native"
       match edit with
@@ -230,10 +230,11 @@ def children (ctx : Context) : CheckM Unit := do
       | "parent-link" =>
         IO.FS.rename (root / ".github/scripts") (root / "other")
         Workspace.runOk "ln" #["-s", (root / "other").toString, (root / ".github/scripts").toString]
-      | "extra" =>
-        Workspace.writeFile root "gate/other-test.sh" "#!/bin/sh\nexit 0\n"
-        Workspace.runOk "chmod" #["755", (root / "gate/other-test.sh").toString]
-        commit root "extra"
+      | "extra" | "retired" =>
+        let name := if edit == "retired" then "gate/vendor-test.sh" else "gate/other-test.sh"
+        Workspace.writeFile root name "#!/bin/sh\nexit 0\n"
+        Workspace.runOk "chmod" #["755", (root / name).toString]
+        commit root edit
       | "dirty" => Workspace.writeFile root workflow "print('forged')\n"
       | "linked" =>
         IO.FS.rename (root / land) (root / "copy")
@@ -245,13 +246,13 @@ def children (ctx : Context) : CheckM Unit := do
         (some 20000)
       if edit != "clean" && edit != "failed" then
         if result.exitCode == 0 || (← (out / "record.tsv").pathExists) then return some "accepted mutation"
-        if edit == "before" && (← (out / "001.log").pathExists) then return some "started vendor"
+        if edit == "before" && (← (out / "001.log").pathExists) then return some "started workflow"
         return none
       let .present _ record _ ← SuitesCli.readSlot out | return some result.stderr
-      if record.rows.map (·.path) != [land, "gate/vendor-test.sh", workflow] ||
-          record.rows.map (·.exitCode) != [if edit == "failed" then 9 else 0, 0, 0] ||
+      if record.rows.map (·.path) != [land, workflow] ||
+          record.rows.map (·.exitCode) != [if edit == "failed" then 9 else 0, 0] ||
           result.exitCode != (if edit == "failed" then 1 else 0) then return some (result.stdout ++ result.stderr)
-      for (text, i) in ["land\n", "vendor\n", "tree\n"].zipIdx do
+      for (text, i) in ["land\n", "tree\n"].zipIdx do
         unless (← IO.FS.readFile (out / logFileName i)) == text do return some s!"unexpected log {i}"
       let verifyNative := Workspace.runGate ctx.root
         #["suites", "verify", "--native", "--job", "lane=success", "--shards", "1", out.toString]
@@ -266,6 +267,7 @@ def children (ctx : Context) : CheckM Unit := do
       let raw ← IO.FS.readFile file
       let first :: second :: _ := record.rows | return some "short native record"
       for (label, rows) in [("missing", record.rows.tail), ("duplicate", record.rows.set 1 first),
+          ("retired record", [first, { second with path := "gate/vendor-test.sh", safePath := by decide }, second]),
           ("wrong digest", record.rows.set 0 { first with digest := second.digest }),
           ("failed", record.rows.set 1 { second with exitCode := 1 })] do
         IO.FS.writeFile file (renderRecord { record with rows })
