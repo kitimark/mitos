@@ -28,7 +28,10 @@ def usage : String := s!"usage:
                                                  transitively, core/Mitos/Core.lean or a module under
                                                  core/Mitos/Core/, when the root and core git
                                                  dependencies disagree, or when a LEAN_PATH entry under
-                                                 <packagesDir>/<name>/ resolves outside that package
+                                                 <packagesDir>/<name>/ resolves outside that package;
+                                                 --check also fails when the git dependencies of
+                                                 examples/acme, eval/score or eval/mutants are not
+                                                 core's, or when eval/diff lists a package
   mitos-gate lock --check-header                 statements.lock starts with MitosGate.Lock.header,
                                                  the newline after its format line included
   mitos-gate lock --text                         print pre-canonical toString digest lines
@@ -170,6 +173,7 @@ def lockReach (core : Lock.ImportedRoot) : IO UInt32 := do
 
 def lockStatements (check : Bool) : IO UInt32 := do
   let man ← Lock.manifestStatus
+  let deps ← if check then Lock.dependentStatus else pure 0
   let lp ← Lock.leanPathStatus
   if (man != 0 || lp != 0) && !check then return 1
   try
@@ -179,7 +183,7 @@ def lockStatements (check : Bool) : IO UInt32 := do
     let code ← writeOrCheck "statements.lock" (Lock.render es) check s!"{es.size} declarations"
       "the meaning of the trusted core changed"
     let reachCode ← lockReach core
-    return if man != 0 || lp != 0 || headerCode != 0 || code != 0 || reachCode != 0 then 1 else 0
+    return if man != 0 || deps != 0 || lp != 0 || headerCode != 0 || code != 0 || reachCode != 0 then 1 else 0
   catch e =>
     IO.println (ciLine s!"{e}")
     return 1

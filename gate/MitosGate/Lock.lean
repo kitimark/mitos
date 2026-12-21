@@ -1,6 +1,7 @@
 module
 
 public import Lean
+public import MitosGate.Upgrade
 public import MitosGate.Util
 public import MitosGate.Lock.Canon
 
@@ -207,18 +208,18 @@ def missingPins (from_ to_ : String) (have_ lack : List GitPin) : List String :=
     if lack.any (·.name == p.name) then none
     else some s!"package {p.name} is in the {from_} lake-manifest.json and missing from the {to_} lake-manifest.json"
 
-def changedPins (root core : List GitPin) : List String :=
-  root.filterMap fun p =>
-    match core.find? (·.name == p.name) with
+def changedPins (a b : String) (xs ys : List GitPin) : List String :=
+  xs.filterMap fun p =>
+    match ys.find? (·.name == p.name) with
     | none => none
     | some q =>
       if p.url == q.url && p.rev == q.rev then none
-      else some s!"package {p.name} differs between the root and core lake-manifest.json"
+      else some s!"package {p.name} differs between the {a} and {b} lake-manifest.json"
 
-def gitPinDisagreements (root core : List GitPin) : List String :=
-  duplicatePins "root" root [] ++ duplicatePins "core" core [] ++
-    missingPins "root" "core" root core ++ missingPins "core" "root" core root ++
-    changedPins root core
+/-- How the Git pins `xs` of the manifest called `a` differ from the pins `ys` of the one called `b`. -/
+def gitPinDisagreements (a b : String) (xs ys : List GitPin) : List String :=
+  duplicatePins a xs [] ++ duplicatePins b ys [] ++
+    missingPins a b xs ys ++ missingPins b a ys xs ++ changedPins a b xs ys
 
 private theorem duplicatePins_eq_nil_iff (tag : String) (pins : List GitPin) (seen : List String) :
     duplicatePins tag pins seen = [] ↔
@@ -233,8 +234,8 @@ private theorem missingPins_eq_nil_iff (a b : String) (xs ys : List GitPin) :
     missingPins a b xs ys = [] ↔ ∀ x ∈ xs, ∃ y ∈ ys, y.name = x.name := by
   simp [missingPins, List.filterMap_eq_nil_iff]
 
-private theorem changedPins_eq_nil_iff (xs ys : List GitPin) :
-    changedPins xs ys = [] ↔
+private theorem changedPins_eq_nil_iff (a b : String) (xs ys : List GitPin) :
+    changedPins a b xs ys = [] ↔
     ∀ x ∈ xs, ∀ y, ys.find? (·.name == x.name) = some y → y = x := by
   simp only [changedPins, List.filterMap_eq_nil_iff]
   apply forall_congr'
@@ -253,8 +254,8 @@ private theorem changedPins_eq_nil_iff (xs ys : List GitPin) :
 
 /-- Two parsed manifests agree exactly when package names are unique in each,
 both list the same names, and each matching entry has the same URL and revision. -/
-theorem gitPinDisagreements_eq_nil_iff (xs ys : List GitPin) :
-    gitPinDisagreements xs ys = [] ↔
+theorem gitPinDisagreements_eq_nil_iff (a b : String) (xs ys : List GitPin) :
+    gitPinDisagreements a b xs ys = [] ↔
     (xs.map GitPin.name).Nodup ∧ (ys.map GitPin.name).Nodup ∧
     (∀ x ∈ xs, ∃ y ∈ ys, y.name = x.name) ∧
     (∀ y ∈ ys, ∃ x ∈ xs, x.name = y.name) ∧
@@ -262,22 +263,88 @@ theorem gitPinDisagreements_eq_nil_iff (xs ys : List GitPin) :
   simp [gitPinDisagreements, duplicatePins_eq_nil_iff,
     missingPins_eq_nil_iff, changedPins_eq_nil_iff]
 
-example : gitPinDisagreements [] [] = [] := by decide
+/-- The same agreement as sets: names are unique in each manifest, and a pin (name, URL and
+revision) is in one exactly when it is in the other. -/
+theorem gitPinDisagreements_eq_nil_iff_mem (a b : String) (xs ys : List GitPin) :
+    gitPinDisagreements a b xs ys = [] ↔
+    (xs.map GitPin.name).Nodup ∧ (ys.map GitPin.name).Nodup ∧ ∀ p, p ∈ xs ↔ p ∈ ys := by
+  have uniq : ∀ {zs : List GitPin}, (zs.map GitPin.name).Nodup →
+      ∀ p ∈ zs, ∀ q ∈ zs, p.name = q.name → p = q := by
+    intro zs h
+    induction zs with
+    | nil => simp
+    | cons z zs ih =>
+      simp only [List.map_cons, List.nodup_cons, List.mem_map, not_exists, not_and] at h
+      grind
+  rw [gitPinDisagreements_eq_nil_iff]
+  constructor
+  · rintro ⟨hx, hy, hxy, hyx, hsame⟩
+    have sub : ∀ p ∈ xs, p ∈ ys := fun p hp => by
+      cases hf : ys.find? (·.name == p.name) with
+      | none =>
+        obtain ⟨y, hy, hn⟩ := hxy p hp
+        simpa [hn] using List.find?_eq_none.1 hf y hy
+      | some q => exact hsame p hp q hf ▸ List.mem_of_find?_eq_some hf
+    refine ⟨hx, hy, fun p => ⟨sub p, fun hp => ?_⟩⟩
+    obtain ⟨x, hx', hn⟩ := hyx p hp
+    exact uniq hy x (sub x hx') p hp hn ▸ hx'
+  · rintro ⟨hx, hy, h⟩
+    refine ⟨hx, hy, fun x hx' => ⟨x, (h x).1 hx', rfl⟩, fun y hy' => ⟨y, (h y).2 hy', rfl⟩, ?_⟩
+    intro x hx' y hf
+    exact uniq hy y (List.mem_of_find?_eq_some hf) x ((h x).1 hx') (by simpa using List.find?_some hf)
 
-example : gitPinDisagreements [⟨"a", "u", "1"⟩] [⟨"a", "u", "1"⟩] = [] := by decide
+/-- `eval/diff`, the workspace that requires no package. -/
+def standalone : String := "eval/diff"
 
-example : gitPinDisagreements [⟨"a", "u", "1"⟩] [⟨"a", "u", "2"⟩] =
+/-- The workspaces whose Git pins `lock --check` compares with core's. They come from the upgrade
+planner's list, which `bump-lean.sh` holds to the tracked manifests, so a workspace added there is
+compared here too. `manifestStatus` compares the root, and `mitos-gate run-boundary` compares `run`,
+with every other field of its entries. -/
+def dependents : List String :=
+  Upgrade.workspaces.filter (!["core", ".", "run", standalone].contains ·)
+
+/-- One line for each dependent manifest whose Git pins cannot be read or are not core's. -/
+def dependentProblems (core : List GitPin) (deps : List (String × Except String (List GitPin))) :
+    List String :=
+  deps.filterMap fun (ws, read) =>
+    match read with
+    | .error e => some e
+    | .ok pins =>
+      match gitPinDisagreements ws "core" pins core with
+      | [] => none
+      | ds => some s!"{ws} and core manifests disagree: {"; ".intercalate ds}"
+
+/-- No line means that every dependent manifest was read and holds exactly core's Git pins. -/
+theorem dependentProblems_eq_nil_iff (core : List GitPin)
+    (deps : List (String × Except String (List GitPin))) :
+    dependentProblems core deps = [] ↔
+    ∀ d ∈ deps, ∃ pins, d.2 = .ok pins ∧
+      (pins.map GitPin.name).Nodup ∧ (core.map GitPin.name).Nodup ∧ ∀ p, p ∈ pins ↔ p ∈ core := by
+  simp only [dependentProblems, List.filterMap_eq_nil_iff]
+  refine forall₂_congr fun d _ => ?_
+  obtain ⟨ws, read⟩ := d
+  cases read with
+  | error e => simp
+  | ok pins =>
+    simp only [Except.ok.injEq, exists_eq_left', ← gitPinDisagreements_eq_nil_iff_mem ws "core"]
+    split <;> simp_all
+
+example : gitPinDisagreements "root" "core" [] [] = [] := by decide
+
+example : gitPinDisagreements "root" "core" [⟨"a", "u", "1"⟩] [⟨"a", "u", "1"⟩] = [] := by decide
+
+example : gitPinDisagreements "root" "core" [⟨"a", "u", "1"⟩] [⟨"a", "u", "2"⟩] =
     ["package a differs between the root and core lake-manifest.json"] := by decide
 
-example : gitPinDisagreements [⟨"a", "u", "1"⟩] [] =
+example : gitPinDisagreements "root" "core" [⟨"a", "u", "1"⟩] [] =
     ["package a is in the root lake-manifest.json and missing from the core lake-manifest.json"] := by
   decide
 
-example : gitPinDisagreements [] [⟨"a", "u", "1"⟩] =
+example : gitPinDisagreements "root" "core" [] [⟨"a", "u", "1"⟩] =
     ["package a is in the core lake-manifest.json and missing from the root lake-manifest.json"] := by
   decide
 
-example : gitPinDisagreements [⟨"a", "u", "1"⟩, ⟨"a", "u", "1"⟩] [⟨"a", "u", "1"⟩] =
+example : gitPinDisagreements "root" "core" [⟨"a", "u", "1"⟩, ⟨"a", "u", "1"⟩] [⟨"a", "u", "1"⟩] =
     ["package a is duplicated in the root lake-manifest.json"] := by decide
 
 def specModule (env : Environment) (prefixes : List Name) (n : Name) : Bool :=
@@ -360,16 +427,19 @@ private def liftExcept (r : Except String α) : IO α :=
   | .ok a => pure a
   | .error e => throw <| IO.userError e
 
+/-- The Git pins of a parsed manifest, once every package name in it is a unique path component. -/
+def gitPinsOf (which : String) (j : Json) : Except String (List GitPin) := do
+  discard <| packageNames which j
+  parseGitPins which j
+
 def manifestStatus : IO UInt32 := do
   try
     let root ← readManifest "lake-manifest.json" "root"
     let core ← readManifest "core/lake-manifest.json" "core"
     discard <| liftExcept (parsePackagesDir root)
-    discard <| liftExcept (packageNames "root" root)
-    discard <| liftExcept (packageNames "core" core)
-    let rootPins ← liftExcept (parseGitPins "root" root)
-    let corePins ← liftExcept (parseGitPins "core" core)
-    let diff := gitPinDisagreements rootPins corePins
+    let rootPins ← liftExcept (gitPinsOf "root" root)
+    let corePins ← liftExcept (gitPinsOf "core" core)
+    let diff := gitPinDisagreements "root" "core" rootPins corePins
     if diff.isEmpty then
       return 0
     IO.println (ciLine ("root and core manifests disagree: " ++ "; ".intercalate diff))
@@ -377,6 +447,30 @@ def manifestStatus : IO UInt32 := do
   catch e =>
     IO.println (ciLine s!"{e}")
     return 1
+
+private def readGitPins (dir : String) : IO (Except String (List GitPin)) := do
+  try
+    return gitPinsOf dir (← readManifest (Upgrade.file dir "lake-manifest.json") dir)
+  catch e => return .error s!"{e}"
+
+private def standaloneProblem : IO (List String) := do
+  let path := Upgrade.file standalone "lake-manifest.json"
+  try
+    match Upgrade.parseManifest true (← IO.FS.readFile path) with
+    | .ok _ => return []
+    | .error e => return [s!"{path} must list no packages and use .lake/packages: {e}"]
+  catch e => return [s!"{path} cannot be read: {e}"]
+
+/-- Compare the other workspaces' manifests with core's. These workspaces check their packages out
+into core's folder, so another pin there would move the packages that the trusted build reads.
+`manifestStatus` prints why core's own manifest cannot be read. -/
+def dependentStatus : IO UInt32 := do
+  let .ok core ← readGitPins "core" | return 1
+  let read ← dependents.mapM fun ws => return (ws, ← readGitPins ws)
+  let problems := dependentProblems core read ++ (← standaloneProblem)
+  for p in problems do
+    IO.println (ciLine p)
+  return if problems.isEmpty then 0 else 1
 
 def moduleOLeanSuffix (mod : Name) : Except String (List String) :=
   let rec go : Name → Except String (List String)
@@ -760,6 +854,21 @@ def extOrder (ci : ConstantInfo) : String :=
 def extLine (ci : ConstantInfo) (n : Name) (typeDig : String) (valueDig : Option String) : String :=
   s!"ext {declLine ci n typeDig valueDig}{extOrder ci}"
 
+/-- `refOf` on the origins and digests that `p` holds now. Call it once `warm` and `ensure` have
+filled them for the expressions to encode. -/
+def refNow (p : Place) : IO (Name → Except String Canon.Ref) := do
+  let origins ← p.consts.get
+  let memo ← p.memo.get
+  let specListedOf := fun m => specModule p.env p.prefixes m && nameListed p.env m &&
+    match origins.find? m with
+    | some .spec => true
+    | _ => false
+  let packageListedOf := fun m => nameListed p.env m &&
+    match origins.find? m with
+    | some (.package _) => true
+    | _ => false
+  return refOf p.env origins specListedOf packageListedOf memo
+
 partial def ensure (p : Place) (n : Name) (stack : List Name) : IO Unit := do
   if (← p.memo.get).contains n then return
   if stack.contains n then
@@ -770,17 +879,7 @@ partial def ensure (p : Place) (n : Name) (stack : List Name) : IO Unit := do
     for d in e.getUsedConstants do
       if ← folds p d then
         ensure p d (n :: stack)
-  let origins ← p.consts.get
-  let memoNow ← p.memo.get
-  let specOf := fun m => specModule p.env p.prefixes m && nameListed p.env m &&
-    match origins.find? m with
-    | some .spec => true
-    | _ => false
-  let pkgOf := fun m => nameListed p.env m &&
-    match origins.find? m with
-    | some (.package _) => true
-    | _ => false
-  let ref := refOf p.env origins specOf pkgOf memoNow
+  let ref ← refNow p
   let levels := ci.levelParams
   let ty ← fromCanon n (Canon.canon levels ref ci.type)
   let valueEnc ← match ci with
@@ -797,17 +896,7 @@ def lineOf (p : Place) (n : Name) (ci : ConstantInfo) (ext : Bool) : IO String :
     for d in e.getUsedConstants do
       if ← folds p d then
         ensure p d []
-  let origins ← p.consts.get
-  let memoNow ← p.memo.get
-  let specOf := fun m => specModule p.env p.prefixes m && nameListed p.env m &&
-    match origins.find? m with
-    | some .spec => true
-    | _ => false
-  let pkgOf := fun m => nameListed p.env m &&
-    match origins.find? m with
-    | some (.package _) => true
-    | _ => false
-  let ref := refOf p.env origins specOf pkgOf memoNow
+  let ref ← refNow p
   let levels := ci.levelParams
   let ty ← fromCanon n (Canon.canon levels ref ci.type)
   let valueDig ← match ci with

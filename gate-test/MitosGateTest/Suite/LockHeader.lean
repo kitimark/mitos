@@ -70,8 +70,8 @@ def run (ctx : Context) : CheckM Unit := do
     for d in ["good", "line1"] do
       IO.FS.createDirAll (tmp / d / "core" / "Mitos")
       Workspace.runOk "cp" #["-R", (root / "core/Mitos/Core").toString, (tmp / d / "core/Mitos/Core").toString]
-      MitosGate.copyFile (root / "lake-manifest.json") (tmp / d / "lake-manifest.json")
-      MitosGate.copyFile (root / "core/lake-manifest.json") (tmp / d / "core/lake-manifest.json")
+      for rel in ["lake-manifest.json", "core/lake-manifest.json"] ++ Workspace.dependentManifests do
+        MitosGate.copyFile (root / rel) (tmp / d / rel)
       IO.FS.createDirAll (tmp / d / "core" / ".lake")
       Workspace.runOk "ln" #["-s", (root / "core/.lake/packages").toString, (tmp / d / "core/.lake/packages").toString]
 

@@ -211,8 +211,13 @@ def IsolatedCore.runGate (c : IsolatedCore) (leanPath : String) (args : Array St
   Workspace.runGate c.root args (some c.dir) #[("LEAN_PATH", some leanPath)]
     (some isolatedTimeoutMs)
 
+/-- The manifests that `lock --check` reads beside the root's and core's. `Suite.LockPackageManifest`
+holds this list to the gate's. -/
+def dependentManifests : List String :=
+  ["examples/acme", "eval/score", "eval/mutants", "eval/diff"].map (· ++ "/lake-manifest.json")
+
 /-- Run `act` on a fresh copy of `root`'s core in a scratch directory, removed afterwards. The copy
-holds the root and core `lakefile.toml` and `lake-manifest.json`, `lean-toolchain`,
+holds the root and core `lakefile.toml` and `lake-manifest.json`, `dependentManifests`, `lean-toolchain`,
 `statements.lock`, `core/Mitos/` and core's build, copied with their times, and
 `core/.lake/packages` as a link to `root`'s packages, which every workspace shares. Lake in the
 copy finds those packages built and writes only under the copy; the lock resolves the link to
@@ -228,6 +233,7 @@ def withIsolatedCore (root : FilePath) (act : IsolatedCore → IO α) : IO α :=
       let out ← runProc "cp" #["-a", (root / rel).toString, (dir / rel).toString]
       unless out.exitCode == 0 do
         throw <| IO.userError s!"could not copy {rel} into the isolated core: {out.stderr}"
+    for rel in dependentManifests do MitosGate.copyFile (root / rel) (dir / rel)
     let packages := root / "core" / ".lake" / "packages"
     let link := dir / "core" / ".lake" / "packages"
     let linked ← runProc "ln" #["-s", packages.toString, link.toString]

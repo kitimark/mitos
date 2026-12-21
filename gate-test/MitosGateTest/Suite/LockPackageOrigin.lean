@@ -17,7 +17,7 @@ namespace MitosGateTest.Suite.LockPackageOrigin
 open System (FilePath)
 open Workspace (writeFile git runOk)
 open LockPackageReach (Toy setup toy)
-open LockPackageManifest (lake lakePaths runLock expectLock)
+open LockPackageManifest (lake lakePaths runLock expectLock writeDependents)
 
 def build (t : Toy) (name : String) : IO Unit := do
   discard <| lake (t.dir / "core") #["update", name]
@@ -119,7 +119,7 @@ def packageRoot (t : Toy) (name dir label : String) : CheckM Unit := do
   let base := t.dir / ".lake/packages" / name
   let dest := if dir.isEmpty then ".lake/build" else dir
   expect s!"{name} builds X in its package" (← (base / dest / "lib/lean/Mitos/Core/X.olean").pathExists)
-  refuse t label ["Mitos.Core.X", name]
+  refuse t label [s!"module Mitos.Core.X is Mitos.Core.* but its .olean is in package {name}"]
 
 def coreRoot (t : Toy) (name dir label : String) : CheckM Unit := do
   writeFile t.repo "Mitos/Core/Plant.lean" "def planted : Nat := 1\n"
@@ -175,19 +175,23 @@ end Mitos.Core.Spec
     if f.fileName.startsWith "Prelude." then
       runOk "cp" #[f.path.toString, (lib / "Init").toString]
   expect "Lake built ToolSpoof in the disposable toolchain" (← (lib / "ToolSpoof.olean").pathExists)
-  let sidecar ← ["ToolSpoof.olean.hash", "ToolSpoof.trace"].anyM fun (file : String) => do
-    let p := lib / file
-    if ← p.pathExists then return (← p.metadata).type == .file
-    return false
-  expect "Lake left a sidecar next to ToolSpoof" sidecar
+  let sidecars : List FilePath := [lib / "ToolSpoof.olean.hash", lib / "ToolSpoof.trace"]
+  expect "Lake left both sidecars next to ToolSpoof" (← sidecars.allM (·.pathExists))
   let before ← IO.FS.readFile (t.root / "statements.lock")
   writeFile t.dir "statements.lock" before
   let (lp, path) ← lakePaths t.root t.dir
-  let out ← Workspace.runGate t.root #["lock", "--check"] (some t.dir)
+  writeDependents t.dir
+  let check := Workspace.runGate t.root #["lock", "--check"] (some t.dir)
     #[("LEAN_PATH", some lp), ("PATH", some path), ("LAKE_NO_CACHE", some "1"),
       ("LEAN_SYSROOT", some sysroot.toString)] (some Workspace.isolatedTimeoutMs)
-  expectLock "a package buildDir aimed at the toolchain is refused" out 1
-    ["ToolSpoof", "Lake .trace or .olean.hash"]
+  let refused := ["ToolSpoof", "Lake .trace or .olean.hash"]
+  expectLock "a package buildDir aimed at the toolchain is refused" (← check) 1 refused
+  -- Lake writes both files, so each must also be enough alone.
+  for p in sidecars do
+    let saved ← IO.FS.readBinFile p
+    IO.FS.removeFile p
+    expectLock s!"the toolchain refusal needs no {p.fileName.getD ""}" (← check) 1 refused
+    IO.FS.writeBinFile p saved
   expect "refusing ToolSpoof preserves the lock" ((← IO.FS.readFile (t.dir / "statements.lock")) == before)
 
 def run (ctx : Context) : CheckM Unit :=
