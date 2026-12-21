@@ -10,7 +10,8 @@ meta import MitosGateTest.Suite
 /-!
 `MitosGate.Accept.Outcome.kernels` names every kernel the pinned toolchain's `lake comparator` can
 run: the bundled kernels of `bundledKernels` in Lake's `CLI/Check.lean`, read from the toolchain's
-own source, and each kernel that file passes to `runExternalKernel` by name.
+own source, each kernel that file passes to `runExternalKernel` by name, and the name of Lean's own
+kernel, which Lake v4.37 holds in `builtinKernelName`.
 -/
 
 namespace MitosGateTest.Suite.OutcomeKernels
@@ -42,6 +43,20 @@ def externalKernels (line : String) : List String :=
     let name := piece.toList.takeWhile (· != '"')
     if !name.isEmpty && name.length < piece.length then some (String.ofList name) else none
 
+/-- The name a line gives Lean's own kernel when it is exactly
+`def builtinKernelName : String := "name"`, the name non-empty and holding no `"`. -/
+def builtinKernel (line : String) : Option String :=
+  let lead := "def builtinKernelName : String := \"".toList
+  if lead.isPrefixOf line.toList then
+    let rest := line.toList.drop lead.length
+    let name := rest.takeWhile (· != '"')
+    if !name.isEmpty && rest.drop name.length == ['"'] then some (String.ofList name) else none
+  else none
+
+#guard builtinKernel "def builtinKernelName : String := \"Lean default\"" == some "Lean default"
+#guard builtinKernel "def builtinKernelName : String := \"\"" == none
+#guard builtinKernel "def builtinKernelName : String := \"a\" ++ b" == none
+
 def sortedUnique (xs : List String) : List String :=
   (xs.mergeSort fun a b => decide (a ≤ b)).eraseDups
 
@@ -54,7 +69,8 @@ def run (_ : Context) : CheckM Unit := do
   let bundled := bundledBlock lines
   let entries := (bundled.filter fun l => (l.splitOn "(exe \"").length > 1).length
   let named := bundled.filterMap namedKernel
-  let lakeKernels := sortedUnique (named ++ lines.flatMap externalKernels)
+  let lakeKernels :=
+    sortedUnique (named ++ lines.flatMap externalKernels ++ lines.filterMap builtinKernel)
   let gateKernels := sortedUnique Accept.Outcome.kernels
   expect "Lake's source names Lean's own kernel" (lakeKernels.contains "Lean default")
     s!"Lake's kernels: {lakeKernels}"

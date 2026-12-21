@@ -44,13 +44,13 @@ header from `run/repos.tsv`, then rows in the order below with fixture label
 On revision `a1f0e8d4` with four jobs and five accepted plugins, the sample
 produced 390 file and plugin combinations, 1,370 facts, 2 edges, 1,366
 unresolved rows and zero skips or refusals. The hashes below cover those
-reports with only the five accepted-record digests updated to `16867593`
-(#1293). Timing comparisons require matching reports from both arms on
+reports with only the five accepted-record digests updated to the Lean v4.37.1
+records (#1329). Timing comparisons require matching reports from both arms on
 every pair.
 
 | File | SHA-256 |
 | --- | --- |
 | sample.tsv | `0bee1fdff5b9a60505c217bcefb923dd85cb8d8a51b281e12a9246f346846fd3` |
 | Synthetic repos.tsv | `4ce7e09c01e922d4dac10cbc6b30a74e013a423ea293161bf4f482498d4aa774` |
-| graph.json | `7c96b22f19939d852184b88834563e4d423d56e2c398d2092403f050175d50e8` |
-| graph.md | `5f796a21bb4d8fa234aa9d58182f7db68beab1a9f34466e1e5585e48157f82a8` |
+| graph.json | `7e25b5e3c7a86771babba0628080375cd8976cabb301c8ba258d1c7b7c2e8266` |
+| graph.md | `334b3847898007f371030d31c8e3160314b99feca5473c055fffd6e3cedcd888` |

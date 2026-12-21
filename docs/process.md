@@ -111,7 +111,9 @@ apply to the proofs they produce as to any other. The core permits only the axio
   goes to the owner for merge and rechecks gates 1 and 2 (Tripwires). Library revisions are set once, in
   `core/lakefile.toml`. Vendored code (`gate/vendor/` and its `MANIFEST`) is owner-merged too, and
   a new vendor needs its own provenance check: `.github/scripts/vendor-provenance.sh` checks
-  L4YAML's only.
+  L4YAML's only. L4YAML's `PIN` names the upstream commit's own toolchain, which may be older than
+  mitos's (#1329): the provenance check compares the bytes with that commit, and
+  `gate/vendor-test.sh` builds the vendored modules with mitos's toolchain.
 - **Judged plugins and models** may use the libraries under gate 1's bans and closed lists (The
   acceptance gate). A judgment builds with core's pins: the judging directory requires core's
   packages at core's revisions, read-only, so no workspace's Lake files reach it

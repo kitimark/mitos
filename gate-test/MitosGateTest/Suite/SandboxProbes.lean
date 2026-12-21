@@ -570,12 +570,13 @@ def Fx.descriptors (fx : Fx) : CheckM Unit := do
     fx.probe { name := "inherited descriptor", who := who, kind := "inherited", args := ["9", "33"],
                want := .line "blocked 9", caller := .bash s!"exec 9<'{secret}' 33<'{secret}'",
                mutants := [(.fds, opens), (.fdsLoop, opens)] }
-  -- The `/dev/null` that `IO.Process.spawn` opens for `.null` and leaves open in the child: the
-  -- payload reads every descriptor from 3 to 255, and without the closer it reads that one.
+  -- Every descriptor from 3 to 255 is blocked. Up to Lean v4.36, `IO.Process.spawn` left the
+  -- `/dev/null` it opens for `.null` open in the child, and without the closer the payload read it;
+  -- v4.37 leaves none open, so the `fds` and `fds_loop` mutants no longer change this probe, and
+  -- the probe above, with descriptors 9 and 33 open, is the one that shows the closer works.
   for who in [Who.author, .worker] do
     fx.probe { name := "Lean's leftover descriptor", who := who, kind := "inherited",
-               args := (List.range 253).map (toString <| · + 3), want := .line "blocked 9",
-               mutants := [(.fds, opens), (.fdsLoop, opens)] }
+               args := (List.range 253).map (toString <| · + 3), want := .line "blocked 9" }
   for who in [Who.author, .worker] do
     let name := who.name
     let cmd := fx.payloadCmd "std"
