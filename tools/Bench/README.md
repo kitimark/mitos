@@ -26,29 +26,62 @@ expired artifacts, rerun all jobs. An invalid receipt fails the gate.
 ### Serial control and recovery
 
 Pushes to main and manual [CI runs](../../.github/workflows/ci.yml) retain
-the serial lane. Use it to investigate discrepancies. A serial success cannot stand
-in for either required PR worker. Check both routes from the repository root.
+the serial lane. Use it to investigate discrepancies. A serial success
+cannot stand in for either required PR worker. Both recovery options need
+owner review.
+
+* For concurrency within workers, restore sequential collection as it ran
+  before [#1299](https://github.com/kitimark/mitos/pull/1299). Keep both
+  partitions, their verification and the checks for failed children and
+  changed records.
+* To return PRs to one serial lane, apply the
+  [source patch](../../.github/scripts/serial-acceptance.patch) below.
+  Reversing [#1273](https://github.com/kitimark/mitos/pull/1273) alone
+  conflicts with later changes.
+
+Start on a clean branch from current main. Stop on any error. Review the
+staged change before committing it for a fresh PR and full CI run.
 
 ```sh
-.github/scripts/ci-lane.sh --lanes | grep '^accept'
-.github/scripts/ci-lane.sh --pr-lanes | grep '^accept'
-.github/scripts/ci-select.test.sh
-.github/scripts/ci-lane.test.sh
+patch=.github/scripts/serial-acceptance.patch
+git apply --index --check "$patch"
+git apply --index "$patch"
+git diff --cached
 ```
 
-Expect `accept` for the control and both `accept-0` and `accept-1` for PRs.
-The script tests check routing and failure propagation. The
+Run these checks after applying the patch and again after restoring the
+split route.
+
+```sh
+.github/scripts/ci-select.test.sh
+python3 -I .github/scripts/ci-select-mutants.test.py
+.github/scripts/ci-lane.test.sh
+lake build mitos-gate mitos-test MitosGateSuites BenchSuites PRSuites
+python3 -I .github/scripts/prove.test.py
+lake test -- --jobs 1 --suite CiSelect --suite WorkflowCiShape --suite WorkflowEvidence --suite AcceptanceEvidence
+```
+
+Inspect the build job's **select** output for a change that requires
+acceptance. During recovery expect only `accept` for that family. It lints
+and judges all records with the existing serial checks. Any failure blocks
+`prove` and therefore `gate`. The `--lanes` and `--pr-lanes` commands always
+list the serial and split inventories respectively. The selector chooses
+which inventory to use.
+
+To restore the split route, apply the reverse edit on a clean branch with
+the recovery commit, then repeat review and full CI.
+
+```sh
+git apply --index --reverse --check .github/scripts/serial-acceptance.patch
+git apply --index --reverse .github/scripts/serial-acceptance.patch
+```
+
+Expect both `accept-0` and `accept-1` again. Each must supply evidence from
+the same build. The [rehearsal](../../.github/scripts/prove.test.py) applies
+and reverses the patch in a disposable repository. It simulates failed
+checks and uses the compiled evidence planner and checker. The
 [evidence suite](../../gate-test/MitosGateTest/Suite/AcceptanceEvidence.lean)
 also exercises a failed child, a changed record and stale or missing evidence.
-
-Both rollback options need owner review. If the problem is concurrency
-within workers, restore sequential collection as it ran before
-[#1299](https://github.com/kitimark/mitos/pull/1299). Keep both partitions,
-their verification and the checks for failed children and changed records.
-Returning PRs to one serial lane is a separate change. Reversing
-[#1273](https://github.com/kitimark/mitos/pull/1273) alone conflicts with
-later changes. Update the selector, job inventory, evidence checks and
-routing tests together and preserve the required `prove` → `gate` dependency.
 
 ## Manual timing trial
 

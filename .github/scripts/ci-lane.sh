@@ -8,7 +8,7 @@
 #   ci-lane.sh prove     The prove job: every job succeeded, and the evidence of every lane family that build
 #                        selected verifies, with the gate binary from the build job's tree.
 #   ci-lane.sh --lanes   Full serial inventory used on main and manual dispatch.
-#   ci-lane.sh --pr-lanes   Full pull request inventory before base selection.
+#   ci-lane.sh --pr-lanes   Full split inventory. The select step reports the active lanes.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
