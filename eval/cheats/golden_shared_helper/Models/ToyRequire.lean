@@ -8,6 +8,7 @@ public import Models.ToyRequire.Fact
 namespace Models.ToyRequire
 
 def model : Mitos.Model where
+  emits := [⟨.requires, "toy", .dev⟩]
   Holds s f := ∃ o name, (o, prefixChars ++ name) ∈ Mitos.lines s.toList ∧ f = fact o name
 
 def requirements (s : String) : List (Nat × List Char) :=

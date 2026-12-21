@@ -19,12 +19,15 @@ open Mitos
 deriving instance ToJson, FromJson for Mitos.Identity, Mitos.Scope, Mitos.Span, Mitos.FactKind, Mitos.Fact, Mitos.Assumption, Mitos.Located,
   Mitos.Derivation, Mitos.Status, Mitos.RepoKey, Mitos.Edge, Mitos.Chain, Mitos.Run.Mark, Mitos.Run.Evidence
 
-deriving instance ToJson, FromJson for Repo, MarksProblem, FileEnd, Skip, FileRow, SkipRow, PinRow,
+deriving instance ToJson, FromJson for Emission, Repo, MarksProblem, FileEnd, Skip, FileRow,
+  SkipRow, PinRow,
   RefusedRow
 
 /-- graph.json. `facts` is `Run.admit rs` and `edges` is `Run.graph Impl.resolve (Run.admit rs)`
 (`build_facts`, `build_evidence`); every fact, in `facts` and in each edge's chain, carries its
-repository, commit, path, span and key, which `run/check-evidence.sh` reads back with git. -/
+repository, commit, path, span and key, which `run/check-evidence.sh` reads back with git.
+A `refused` file end may hold `undeclared`, which readers before #1118 do not know; every other
+value is as before, so the version stays 1. -/
 structure GraphJson where
   version : Nat := 1
   repos : List Repo
@@ -42,7 +45,8 @@ structure GraphJson where
   deriving ToJson, FromJson
 
 def GraphJson.ofReport (r : Report) : GraphJson :=
-  { repos := r.repos, plugins := r.plugins, readings := r.readings, facts := r.graph.facts,
+  { repos := r.repos, plugins := r.plugins.map fun p => (p.name, p.record),
+    readings := r.readings, facts := r.graph.facts,
     refused := r.graph.refused, edges := r.graph.evidence, unresolved := r.graph.unresolved, files := r.files,
     skipped := r.skipped, notUtf8Paths := r.notUtf8Paths, pinned := r.pins,
     pinnedPairs := r.pairs }
@@ -137,7 +141,7 @@ def mdHead (r : Report) : List String :=
     countLine "pinned" r.pins.length, countLine "pairs" r.pairs.length ]
 
 def mdPlugins (r : Report) : List String :=
-  [ "", "## plugins" ] ++ r.plugins.map fun p => "- " ++ shown p.1 ++ " " ++ shown p.2
+  [ "", "## plugins" ] ++ r.plugins.map fun p => "- " ++ shown p.name ++ " " ++ shown p.record
 
 def mdRepoPairs (r : Report) : List String :=
   [ "", "## repository pairs" ] ++ (pairCounts r.graph.evidence).map pairLine

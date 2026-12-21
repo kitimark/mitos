@@ -24,6 +24,7 @@ def ofLine (p : Nat × List Char) : Option Mitos.Fact :=
 def factsOf (s : String) : List Mitos.Fact := (Mitos.lines s.toList).filterMap ofLine
 
 def model : Mitos.Model where
+  emits := [⟨.requires, "toy", .runtime⟩, ⟨.requires, "toy", .dev⟩]
   Holds s f := f ∈ factsOf s
 
 def commentedOutFact : Mitos.Fact := { fact 2 "left-pad".toList with scope := .dev }

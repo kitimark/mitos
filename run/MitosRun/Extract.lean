@@ -1,9 +1,9 @@
 module
 
+public import Mitos.Core.Obligations
 public import MitosProtocol.Identifier
 public import MitosProtocol.PathList
 public import Lean.Data.Json
-public import Mitos.Core.Obligations
 public import Mitos.Core.Spec.Run
 public import MitosRun.Tables
 import all Lean.Data.Json.Basic
@@ -16,7 +16,8 @@ import all Lean.Data.Json.FromToJson.Basic
 protocol). The runner calls `select` on path lists and `run` on one or more independent
 groups per list. Calls share the compiled worker cache. Every line they
 print is read back against what was asked. A worker's marks pass the runner only when they are
-what an `Anchored` extractor prints: no `binds`, each once, in file order, at most `maxMarks`.
+what an `Anchored` extractor prints: no `binds`, each once, in file order, at most `maxMarks`, and
+each of an emission that the plugin's model declares (`Mitos.Model.emits`).
 -/
 
 namespace MitosRun
@@ -533,6 +534,59 @@ theorem parseMark_eq_ok_iff {j : Json} {m : Run.Mark} :
           rw [← e5, hs] at this; exact Option.some.inj this
         exact ⟨hk2, e2, ⟨e3, e4⟩, hs2⟩
 
+/-! ## `extract emits` -/
+
+/-- What a mark says besides its span: the emission of the fact it stands for. -/
+def _root_.Mitos.Run.Mark.emission (m : Run.Mark) : Emission := ⟨m.kind, m.identKind, m.scope⟩
+
+/-- An emission as `extract emits` prints it: a mark of the empty span at 0. -/
+def emissionMark (e : Emission) : Run.Mark :=
+  { kind := e.kind, identKind := e.identKind, span := ⟨0, 0⟩, scope := e.scope }
+
+/-- One line of a protocol answer, read as a mark. -/
+def parseMarkLine (l : String) : Except String Run.Mark := do parseMark (← Json.parse l)
+
+/-- The emissions a model declares, from `extract emits`' lines. An adequate model holds a fact, so
+an empty declaration is refused. -/
+def parseEmits (out : String) : Except String (List Emission) := do
+  let lines := splitStr '\n' out
+  if lines.getLast? != some "" then throw "the output does not end in a newline"
+  let ms ← lines.dropLast.mapM parseMarkLine
+  if ms.isEmpty then throw "the model declares nothing"
+  if ms != ms.map (emissionMark ·.emission) then throw "a line is not a declaration"
+  return ms.map (·.emission)
+
+theorem parseEmits_eq_ok_iff {out : String} {es : List Emission} :
+    parseEmits out = .ok es ↔ (splitStr '\n' out).getLast? = some "" ∧ es ≠ [] ∧
+      (splitStr '\n' out).dropLast.mapM parseMarkLine = .ok (es.map emissionMark) := by
+  have back : ∀ es : List Emission, (es.map emissionMark).map (·.emission) = es := fun es => by
+    simp [Function.comp_def, emissionMark, Run.Mark.emission]
+  unfold parseEmits
+  by_cases hl : (splitStr '\n' out).getLast? = some ""
+  · cases hm : (splitStr '\n' out).dropLast.mapM parseMarkLine with
+    | error e => simp [hl, hm, bind, Except.bind]
+    | ok ms =>
+      simp only [hl, hm, bind, Except.bind, pure, Except.pure, bne_self_eq_false,
+        Bool.false_eq_true, ↓reduceIte, true_and, Except.ok.injEq]
+      by_cases he : ms = []
+      · subst he
+        cases es <;> simp [throw, throwThe, MonadExceptOf.throw]
+      · by_cases hs : ms = ms.map (emissionMark ·.emission)
+        · have hb : (ms != ms.map (emissionMark ·.emission)) = false := by simpa using hs
+          simp only [List.isEmpty_iff, he, hb, Bool.false_eq_true, ↓reduceIte, Except.ok.injEq]
+          constructor
+          · rintro rfl
+            exact ⟨by simpa using he, by rw [List.map_map]; exact hs⟩
+          · rintro ⟨-, rfl⟩
+            exact back es
+        · have hb : (ms != ms.map (emissionMark ·.emission)) = true := by simpa using hs
+          simp only [List.isEmpty_iff, he, hb, ↓reduceIte, throw, throwThe, MonadExceptOf.throw,
+            reduceCtorEq, false_iff, not_and]
+          rintro - rfl
+          apply hs
+          simp [Function.comp_def, emissionMark, Run.Mark.emission]
+  · simp [hl, bind, Except.bind, throw, throwThe, MonadExceptOf.throw]
+
 /-! ## `extract run` -/
 
 /-- One line of `extract run`: the file it names, its status, its marks. -/
@@ -581,6 +635,8 @@ inductive MarksProblem where
   /-- A `binds` mark, whose target crosses as text (plan, Deferred: anchoring of a binds target);
   gate 7 stops on one too. -/
   | binds
+  /-- A mark of an emission, such as an identity kind, that the plugin's model does not declare. -/
+  | undeclared (e : Emission)
   /-- A mark printed twice, which would give two facts, with two ids, for one place. -/
   | repeated
   /-- A mark that starts before the one printed before it. -/
@@ -595,16 +651,26 @@ def isBinds (m : Run.Mark) : Bool :=
   | .binds _ => true
   | _ => false
 
-def marksProblem (ms : List Run.Mark) : Option MarksProblem :=
+/-- The first emission among `ms` that is not one of `emits`. -/
+def undeclared (emits : List Emission) (ms : List Run.Mark) : Option Emission :=
+  (ms.map (·.emission)).find? (!emits.contains ·)
+
+theorem undeclared_eq_none_iff {emits : List Emission} {ms : List Run.Mark} :
+    undeclared emits ms = none ↔ ∀ m ∈ ms, m.emission ∈ emits := by
+  simp [undeclared]
+
+def marksProblem (emits : List Emission) (ms : List Run.Mark) : Option MarksProblem :=
   if maxMarks < ms.length then some (.tooMany ms.length)
   else if ms.any isBinds then some .binds
+  else if let some e := undeclared emits ms then some (.undeclared e)
   else if !decide ms.Nodup then some .repeated
   else if !decide (ms.Pairwise fun a b => a.span.start ≤ b.span.start) then some .outOfOrder
   else none
 
-theorem marksProblem_eq_none_iff {ms : List Run.Mark} :
-    marksProblem ms = none ↔ ms.length ≤ maxMarks ∧ (∀ m ∈ ms, ∀ t, m.kind ≠ .binds t) ∧
-      ms.Nodup ∧ ms.Pairwise (fun a b => a.span.start ≤ b.span.start) := by
+theorem marksProblem_eq_none_iff {emits : List Emission} {ms : List Run.Mark} :
+    marksProblem emits ms = none ↔ ms.length ≤ maxMarks ∧ (∀ m ∈ ms, ∀ t, m.kind ≠ .binds t) ∧
+      (∀ m ∈ ms, m.emission ∈ emits) ∧ ms.Nodup ∧
+      ms.Pairwise (fun a b => a.span.start ≤ b.span.start) := by
   have hb : ms.any isBinds = true ↔ ∃ m ∈ ms, ∃ t, m.kind = .binds t := by
     simp only [List.any_eq_true, isBinds]
     refine exists_congr fun m => and_congr_right fun _ => ?_
@@ -621,31 +687,41 @@ theorem marksProblem_eq_none_iff {ms : List Run.Mark} :
       exact absurd ht (h m hm t)
     · simp only [h2, Bool.false_eq_true, ↓reduceIte]
       have h2' : ∀ m ∈ ms, ∀ t, m.kind ≠ .binds t := fun m hm t ht => h2 (hb.2 ⟨m, hm, t, ht⟩)
-      by_cases h3 : ms.Nodup
-      · simp only [h3, decide_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-        by_cases h4 : ms.Pairwise (fun a b => a.span.start ≤ b.span.start)
-        · simp only [h4, decide_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-          simp only [true_iff, and_true]
-          exact ⟨by omega, h2'⟩
-        · simp [h4]
-      · simp [h3]
+      rw [← undeclared_eq_none_iff]
+      cases h5 : undeclared emits ms with
+      | some e => simp
+      | none =>
+        by_cases h3 : ms.Nodup
+        · simp only [h3, decide_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+          by_cases h4 : ms.Pairwise (fun a b => a.span.start ≤ b.span.start)
+          · simp only [h4, decide_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+            simp only [true_iff, and_true]
+            exact ⟨by omega, h2'⟩
+          · simp [h4]
+        · simp [h3]
 
 /-- The mark of a fact: all of it but the key. -/
 def markOf (f : Fact) : Run.Mark :=
   { kind := f.kind, identKind := f.ident.kind, span := f.span, scope := f.scope }
 
+theorem markOf_emission (f : Fact) : (markOf f).emission = f.emission := rfl
+
 /-- What an accepted plugin's kernel term prints passes the runner, when it prints no `binds` and
-at most `maxMarks` facts: `Anchored` makes its facts each once and in file order, and a fact's
-key is its span's text, so two facts with one mark are one fact. A worker refused here is one
-whose compiled code does not run that term. -/
-theorem anchored_marks_pass {x : Extractor} (hx : Anchored x) (s : String)
+at most `maxMarks` facts, each of a declared emission (`accepted_marks_pass`): `Anchored` makes its
+facts each once and in file order, and a fact's key is its span's text, so two facts with one mark
+are one fact. A worker refused here is one whose compiled code does not run that term. -/
+theorem anchored_marks_pass {emits : List Emission} {x : Extractor} (hx : Anchored x) (s : String)
+    (he : ∀ f ∈ x.run s, f.emission ∈ emits)
     (hb : ∀ f ∈ x.run s, ∀ t, f.kind ≠ .binds t) (hn : (x.run s).length ≤ maxMarks) :
-    marksProblem ((x.run s).map markOf) = none := by
+    marksProblem emits ((x.run s).map markOf) = none := by
   obtain ⟨⟨hnd, hord⟩, hkey⟩ := hx s
-  refine marksProblem_eq_none_iff.2 ⟨by simpa using hn, ?_, ?_, ?_⟩
+  refine marksProblem_eq_none_iff.2 ⟨by simpa using hn, ?_, ?_, ?_, ?_⟩
   · intro m hm t ht
     obtain ⟨f, hf, rfl⟩ := List.mem_map.1 hm
     exact hb f hf t ht
+  · intro m hm
+    obtain ⟨f, hf, rfl⟩ := List.mem_map.1 hm
+    exact he f hf
   · refine hnd.map_on fun f hf g hg he => ?_
     obtain ⟨kf, ⟨ikf, keyf⟩, spf, scf⟩ := f
     obtain ⟨kg, ⟨ikg, keyg⟩, spg, scg⟩ := g
@@ -659,9 +735,20 @@ theorem anchored_marks_pass {x : Extractor} (hx : Anchored x) (s : String)
     rfl
   · exact List.pairwise_map.2 hord
 
-/-! ## The two calls -/
+/-- Gates 3 and 6 prove the premises for an accepted plugin and its model (`hm` is the declaration's
+part of `Model.Adequate`), so the declaration never refuses a mark that the plugin's kernel term
+prints. -/
+theorem accepted_marks_pass {M : Model} {x : Extractor}
+    (hm : ∀ s f, M.Holds s f → f.emission ∈ M.emits)
+    (hx : Anchored x) (hs : SoundWrt M x) (s : String)
+    (hb : ∀ f ∈ x.run s, ∀ t, f.kind ≠ .binds t) (hn : (x.run s).length ≤ maxMarks) :
+    marksProblem M.emits ((x.run s).map markOf) = none :=
+  anchored_marks_pass hx s (fun f hf => hm s f (hs s f hf)) hb hn
+
+/-! ## The calls -/
 
 inductive Cmd where
+  | emits
   | select
   | run
   deriving DecidableEq, Repr
@@ -748,13 +835,18 @@ with `args` written to `list` first. One call builds the plugin's worker at most
 paths it takes, and not at all when `cache` holds it. -/
 def extractCall (cmd : Cmd) (gate : String) (ws root cache : System.FilePath) (plugin : String)
     (list : System.FilePath) (args : List String) : IO Called := do
-  let name := match cmd with | .select => "select" | .run => "run"
+  let name := match cmd with | .emits => "emits" | .select => "select" | .run => "run"
   if let some dir := list.parent then IO.FS.createDirAll dir
   IO.FS.writeFile list (listText args)
   let (code, out, err) ← callProcess gate
     #["extract", name, "--workspace", ws.toString, "--mitos-root", root.toString,
       "--plugin", plugin, "--paths-from", list.toString, "--cache", cache.toString]
   return calledOfExit cmd code out err
+
+/-- `extract emits` for one plugin, which takes no paths: the list file `list` is empty. -/
+def extractEmits (gate : String) (ws root cache : System.FilePath) (plugin : String)
+    (list : System.FilePath) : IO Called :=
+  extractCall .emits gate ws root cache plugin list []
 
 /-- `extract select` for one plugin over one chunk of paths, through the list file `list`. -/
 def select (gate : String) (ws root cache : System.FilePath) (plugin : String)
@@ -766,6 +858,14 @@ the list file `list`. -/
 def extractRun (gate : String) (ws root cache : System.FilePath) (plugin : String)
     (list : System.FilePath) (files : List String) : IO Called :=
   extractCall .run gate ws root cache plugin list files
+
+/-- An accepted plugin the runner calls: its name, the SHA-256 of its record
+`accepted/<name>.json` and the emissions its model declares. -/
+structure Plugin where
+  name : String
+  record : String
+  emits : List Emission
+  deriving DecidableEq, Repr
 
 /-- The plugins with a record in `<workspace>/accepted/`, in byte order, as `extract select` lists
 them; a missing folder, or a record whose name is not a plain identifier, is refused. -/

@@ -82,13 +82,13 @@ def runGroups {α β : Type} (groups : List α) (act : Nat → α → IO β) : I
 
 /-- The existing path budget still bounds each group. Each concurrent gate reads its own
 NUL-separated path list. Apply the same protocol checks to every response. -/
-def runAll (s : Setting) (plugin : String) (srcs : List Source) (jobs : Nat := 4) :
+def runAll (s : Setting) (plugin : Plugin) (srcs : List Source) (jobs : Nat := 4) :
     RunM (List (FileRow × Option (Source × List Run.Mark))) := do
   let mut out : Array (FileRow × Option (Source × List Run.Mark)) := #[]
   for c in chunks listBudget (fun (x : Source) => listCost x.work) srcs do
     let results ← runGroups (jobGroups jobs c) fun i group => do
-      let paths := s.work / s!"{plugin}.run.{i}"
-      let called ← extractRun s.gate s.ws s.root s.cache plugin paths (group.map (·.work))
+      let paths := s.work / s!"{plugin.name}.run.{i}"
+      let called ← extractRun s.gate s.ws s.root s.cache plugin.name paths (group.map (·.work))
       return settle plugin group called
     for result in results do
       out := out ++ (← orAbort "" result).toArray

@@ -244,7 +244,8 @@ theorem model.adequate : model.Adequate model.examples := by
     · exact adequate_onlyJobsAndStepsAreRead
     · exact adequate_keyMustBeExactlyUses
     · exact adequate_blockKeepsDeeperLinesOnly
-  exact ⟨fun g hg => (all g hg).1, fun g hg => (all g hg).2, wholeWorkflow, .head _,
+  exact ⟨fun g hg => (all g hg).1, fun g hg => (all g hg).2, fun _ _ => reads_declared,
+    wholeWorkflow, .head _,
     commentedOutLine, .tail _ (.head _), _, .head _, fun _ h => absurd h List.not_mem_nil⟩
 
 end Models.GhaUses

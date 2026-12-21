@@ -44,23 +44,25 @@ theorem absent_iff {s : Source} :
     absent t s ↔ s.text.utf8ByteSize ≤ maxBlobBytes ∧ t.candidate s.text = false := by
   simp [absent]
 
-def emptyRow (s : Source) : ResultCache.Row := judgeOne t.plugin s ⟨s.work, "ok", []⟩
+/-- The row does not depend on the declaration: an empty reply has no mark to refuse. -/
+def emptyRow (s : Source) : ResultCache.Row :=
+  judgeOne ⟨t.plugin, t.record, []⟩ s ⟨s.work, "ok", []⟩
 
 /-- This equality is about the extractor's mathematical output. It cannot prove a
 worker will start, exit successfully or meet its timeout. Always run the control. -/
-theorem absent_row {s : Source} (h : absent t s) :
-    judgeOne t.plugin s ⟨s.work, "ok", (t.extractor.run s.text).map markOf⟩ =
+theorem absent_row {p : Plugin} (hp : p.name = t.plugin) {s : Source} (h : absent t s) :
+    judgeOne p s ⟨s.work, "ok", (t.extractor.run s.text).map markOf⟩ =
       emptyRow t s := by
-  rw [t.run_empty ((absent_iff t).mp h).2]
+  rw [t.run_empty ((absent_iff t).mp h).2, emptyRow, ← hp]
   rfl
 
 /-- Negative predictions apply only to a successful kernel result. An actual
 failed worker cannot produce the predicted row, including a timeout. -/
-theorem failed_distinct (s : Source) (r : Ran) (h : r.status ≠ "ok") :
-    judgeOne t.plugin s r ≠ emptyRow t s := by
+theorem failed_distinct (p : Plugin) (s : Source) (r : Ran) (h : r.status ≠ "ok") :
+    judgeOne p s r ≠ emptyRow t s := by
   intro eq
   have sameEnd := congrArg (fun row : ResultCache.Row => row.1.ends) eq
-  simp [emptyRow, judgeOne_fst_ends, h, marksProblem] at sameEnd
+  simp [emptyRow, judgeOne_fst_ends, h, marksProblem, undeclared] at sameEnd
 
 def plan (xs : List Source) := xs.map fun s => (s, absent t s)
 
@@ -90,14 +92,15 @@ theorem restore (xs : List Source) (f : Source → ResultCache.Row)
 
 /-- For the pinned implementation and model, supplying the successful extractor
 results at just the remaining positions reconstructs the entire list of rows. -/
-theorem projection_exact {plugin digest version : String} (h : covered t plugin digest version)
+theorem projection_exact {plugin : Plugin} {version : String}
+    (h : covered t plugin.name plugin.record version)
     (xs : List Source) :
     let run := fun s : Source =>
       judgeOne plugin s ⟨s.work, "ok", (t.extractor.run s.text).map markOf⟩
-    plugin = t.plugin ∧ digest = t.record ∧ version = t.version ∧
+    plugin.name = t.plugin ∧ plugin.record = t.record ∧ version = t.version ∧
       ResultCache.fill (slots t (plan t xs)) ((jobs (plan t xs)).map run) = some (xs.map run) := by
-  obtain ⟨rfl, rfl, rfl⟩ := (covered_iff t).mp h
-  exact ⟨rfl, rfl, rfl, restore t xs _ fun _ yes => absent_row t yes⟩
+  obtain ⟨name, record, version⟩ := (covered_iff t).mp h
+  exact ⟨name, record, version, restore t xs _ fun _ yes => absent_row t name yes⟩
 
 /-- Bind the omitted launches to the actual plan. The final reports alone need
 not identify the text of a file with zero readings. -/
@@ -110,9 +113,9 @@ theorem omitted_plan (xs : List Source) :
 
 /-- Evidence from the independent full scan, in first-occurrence order, like
 `runDistinct`. Count only successful, empty results covered by the proof. -/
-def confirmed (plugins : List (String × String)) (version : String)
+def confirmed (plugins : List Plugin) (version : String)
     (rows : List ResultCache.Row) : List String :=
-  if plugins.any (fun (p, d) => covered t p d version) then
+  if plugins.any (fun p => covered t p.name p.record version) then
     firstBy id (rows.filterMap fun
       | (fr, some (s, [])) =>
         if fr == (emptyRow t s).1 && absent t s then some s.text else none
@@ -120,13 +123,13 @@ def confirmed (plugins : List (String × String)) (version : String)
   else []
 
 theorem confirmed_sound {plugins version rows text} (h : text ∈ confirmed t plugins version rows) :
-    (t.plugin, t.record) ∈ plugins ∧ version = t.version ∧
+    (∃ p ∈ plugins, p.name = t.plugin ∧ p.record = t.record) ∧ version = t.version ∧
     (∃ s, emptyRow t s ∈ rows ∧ s.text = text ∧ absent t s) ∧ t.extractor.run text = [] := by
   unfold confirmed at h
   split at h
   · rename_i hc
-    obtain ⟨⟨p, d⟩, hp, hd⟩ := List.any_eq_true.mp hc
-    obtain ⟨rfl, rfl, rfl⟩ := (covered_iff t).mp hd
+    obtain ⟨p, hp, hd⟩ := List.any_eq_true.mp hc
+    obtain ⟨name, record, rfl⟩ := (covered_iff t).mp hd
     have keys (xs : List String) : text ∈ firstBy id xs ↔ text ∈ xs := by
       simpa using firstBy_keys id text xs
     rw [keys, List.mem_filterMap] at h
@@ -136,7 +139,7 @@ theorem confirmed_sound {plugins version rows text} (h : text ∈ confirmed t pl
     | some (s, []) =>
       simp only [Option.ite_some_none_eq_some, Bool.and_eq_true, beq_iff_eq] at hm
       obtain ⟨⟨rfl, ha⟩, rfl⟩ := hm
-      exact ⟨hp, rfl, ⟨s, hr, rfl, ha⟩, t.run_empty ((absent_iff t).mp ha).2⟩
+      exact ⟨⟨p, hp, name, record⟩, rfl, ⟨s, hr, rfl, ha⟩, t.run_empty ((absent_iff t).mp ha).2⟩
   · contradiction
 
 /-- Only this separate program emits timing and observation lines. -/
@@ -150,10 +153,10 @@ def projection (a : Args) : RunM (Gathered × List String) := do
   let mut judged := #[]
   let written ← IO.mkRef ({} : Std.HashSet String)
   let trace ← IO.mkRef ([] : List String)
-  for ((plugin, digest), (srcs, _)) in p.base.plugins.zip p.files do
+  for (plugin, (srcs, _)) in p.base.plugins.zip p.files do
     let fresh := fun (xs : List Source) => do
       stageOnce written xs
-      if !covered t plugin digest Lean.versionString then runAll p.setting plugin xs a.jobs
+      if !covered t plugin.name plugin.record Lean.versionString then runAll p.setting plugin xs a.jobs
       else
         let ps := plan t xs
         let pending := jobs ps
@@ -163,14 +166,14 @@ def projection (a : Args) : RunM (Gathered × List String) := do
         trace.modify (· ++ omitted ps)
         note t s!"projected {xs.length - pending.length} of {xs.length} launches"
         pure result
-    let rows ← timed s!"run {plugin}" (runDistinct plugin srcs fresh)
+    let rows ← timed s!"run {plugin.name}" (runDistinct plugin srcs fresh)
     judged := judged ++ rows.toArray
   return (← p.finish a judged.toList, ← trace.get)
 
 /-- IO glue. The observation examines full rows only, after timing. No failure
 or refusal supplies a source for a prediction. -/
 def observe (g : Gathered) : RunM (List String) := do
-  unless g.plugins.any (fun (p, d) => covered t p d Lean.versionString) do
+  unless g.plugins.any (fun p => covered t p.name p.record Lean.versionString) do
     note t "no matching proof coverage, full execution only"
     return []
   let mut sources : Array Source := #[]
@@ -345,16 +348,17 @@ def duplicate := { src with path := "other.go", work := "1" }
 
 /-- Each target exercises the same controls with a different plugin and literal. -/
 def controlCases (target : Target) (other literal : String) : Bool :=
-  let pins := [(target.plugin, target.record)]
+  let pin : Plugin := ⟨target.plugin, target.record, []⟩
+  let pins := [pin]
   let row := emptyRow target
-  let timedOut := judgeOne target.plugin src ⟨src.work, "timeout", []⟩
+  let timedOut := judgeOne pin src ⟨src.work, "timeout", []⟩
   let refused : ResultCache.Row := ({ (row src).1 with ends := .refused .repeated }, none)
-  let wrong := judgeOne other src ⟨src.work, "ok", []⟩
+  let wrong := judgeOne { pin with name := other } src ⟨src.work, "ok", []⟩
   let texts := confirmed target pins target.version
   texts [row src, row duplicate] == omitted (plan target [src]) &&
   texts [row src, row duplicate] == [src.text] &&
   confirmed target [] target.version [row src] == [] &&
-  confirmed target [(target.plugin, target.record ++ "0")] target.version [row src] == [] &&
+  confirmed target [{ pin with record := target.record ++ "0" }] target.version [row src] == [] &&
   confirmed target pins "4.36.0" [row src] == [] &&
   texts [timedOut, refused, wrong] == [] &&
   texts [row {src with text := literal}] == []

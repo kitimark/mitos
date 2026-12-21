@@ -15,6 +15,7 @@ def fact (o : Nat) (name : List Char) : Mitos.Fact :=
     span := { start := o + String.utf8Len prefixChars, len := String.utf8Len name } }
 
 def model : Mitos.Model where
+  emits := [⟨.requires, "toy", .runtime⟩]
   Holds s f := ∃ o name, (o, prefixChars ++ name) ∈ Mitos.lines s.toList ∧ f = fact o name
 
 def requirements (s : String) : List (Nat × List Char) :=
@@ -63,7 +64,7 @@ theorem model.adequate : model.Adequate model.examples := by
     [(0, "é".toList), (11, "left-pad".toList)] (by decide)
     (by simp [charOffsetNotByteOffset, fact] <;> decide)
   have h3 := golden_of_requirements (g := commentedOutLine) [] (by decide) rfl
-  refine ⟨?_, ?_, wholeLineAsPackage, .head _, commentedOutLine, .tail _ (.tail _ (.head _)),
+  refine ⟨?_, ?_, ?_, wholeLineAsPackage, .head _, commentedOutLine, .tail _ (.tail _ (.head _)),
     _, .head _, fun _ h => absurd h List.not_mem_nil⟩
   · intro g hg
     simp only [model.examples, List.mem_cons, List.not_mem_nil, or_false] at hg
@@ -77,5 +78,7 @@ theorem model.adequate : model.Adequate model.examples := by
     · exact h1.2
     · exact h2.2
     · exact h3.2
+  · rintro s f ⟨o, name, -, rfl⟩
+    exact .head _
 
 end Models.ToyRequire

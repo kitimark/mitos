@@ -222,7 +222,28 @@ private def replay (root tmp : System.FilePath) (webRow header json md : String)
   let r ← IO.Process.output {
     cmd := cli, args := args alone lost ++ #["--gate", stop.toString],
     env := #[("GATE", some (root / ".lake" / "build" / "bin" / "mitos-gate").toString)] }
+  -- A worker whose every line is well formed, but whose toy marks name another model's identity
+  -- kind. The control passes the same lines through unchanged.
+  let relabel := tmp / "relabel.sh"
+  IO.FS.writeFile relabel r#"#!/bin/sh
+if [ "$2" != run ]; then exec "$GATE" "$@"; fi
+out=$("$GATE" "$@"); code=$?
+[ -z "$out" ] || printf '%s\n' "$out" | sed "s/\"identKind\":\"toy\"/\"identKind\":\"$KIND\"/g"
+exit $code
+"#
+  discard <| sh "chmod" #["+x", relabel.toString]
+  let relabeled (kind : String) (out : System.FilePath) := IO.Process.output {
+    cmd := cli, args := args repos out ++ #["--gate", relabel.toString],
+    env := #[("GATE", some (root / ".lake" / "build" / "bin" / "mitos-gate").toString),
+      ("KIND", some kind)] }
+  let kept ← relabeled "toy" (tmp / "kept")
+  let mismatch ← relabeled "env" (tmp / "mismatch")
+  let (refusal, _) ← sh "jq" #["-e",
+    "([.files[] | select(.plugin == \"ToyRequire\") | .ends.refused.p.undeclared.e.identKind] | length > 0 and all(. == \"env\")) and all(.facts[]; .origin.extractor.name != \"ToyRequire\") and .edges != []",
+    (tmp / "mismatch" / "graph.json").toString]
   return [
+    ("a worker's undeclared identity kind is refused, and the same lines unchanged are admitted",
+      kept.exitCode == 0 && mismatch.exitCode == 1 && refusal == 0),
     ("cold private results at one job match both ordered reports",
       c1 == 0 && l1.contains "GoMod: 0 reused, 2 fresh" && (← same cold)),
     ("warm private results at four jobs match both ordered reports",
@@ -243,6 +264,49 @@ private def replay (root tmp : System.FilePath) (webRow header json md : String)
     ("a failed extraction exits 2 and leaves neither report",
       r.exitCode == 2 && r.stderr.contains "extract run: exited 137" &&
       !(← exists' (lost / "graph.json")) && !(← exists' (lost / "graph.md"))) ]
+
+/-- What a person reviewed in each accepted model, written again here. A model that joins acme or
+changes its declaration changes this table too. -/
+private def reviewed : List (String × List Mitos.Emission) :=
+  [("GhaUses", [⟨.requires, "gha-uses", .build⟩]),
+   ("GoEnv", [⟨.requires, "env", .runtime⟩]),
+   ("GoImport", [⟨.requires, "go-module", .runtime⟩]),
+   ("GoMod", [⟨.provides, "go-module", .runtime⟩, ⟨.requires, "go-module", .runtime⟩]),
+   ("ToyRequire", [⟨.requires, "toy", .runtime⟩])]
+
+/-- For each accepted plugin, with the declaration its built worker printed: a mark of each declared
+emission is admitted and its report verifies; a well-formed mark that differs in the identity kind,
+the role or the scope is refused, and so is a report written as if it had been admitted. -/
+private def declarationChecks (base : Gathered) : List (String × Bool) :=
+  ("each accepted model declares what was reviewed",
+    base.plugins.map (fun p => (p.name, p.emits)) == reviewed) ::
+  base.plugins.flatMap fun plugin =>
+    let src : Source := ⟨⟨"r", "url", "rev", "MIT"⟩, "file", "abc", "0"⟩
+    let gathered (judged : List ResultCache.Row) : Gathered :=
+      { repos := [src.repo], plugins := [plugin], judged, skipped := [], notUtf8Paths := 0,
+        pins := [], expected := none, pinned := [] }
+    let mark (e : Mitos.Emission) : Mitos.Run.Mark := ⟨e.kind, e.identKind, ⟨0, 1⟩, e.scope⟩
+    let judge (e : Mitos.Emission) := judgeOne plugin src ⟨src.work, "ok", [mark e]⟩
+    -- A report whose writer skipped the declaration.
+    let report (e : Mitos.Emission) := GraphJson.ofReport (assemble (gathered
+      [(⟨plugin.name, src.repo.name, src.path, .read 1⟩, some (src, [mark e]))]))
+    let verifies (g : GraphJson) := Verify.accepts g
+      (assemble (gathered (Verify.rows [(plugin, src)] g.files g.facts [])))
+    let located (e : Mitos.Emission) : Mitos.Located :=
+      { id := 0, repo := "r", rev := "rev", path := "file", origin := .extractor plugin.name
+        fact := ⟨e.kind, ⟨e.identKind, "a"⟩, ⟨0, 1⟩, e.scope⟩ }
+    let kinds := "unregistered" :: (reviewed.flatMap (·.2)).map (·.identKind)
+    let others : List Mitos.Emission :=
+      (kinds.flatMap fun k => [Mitos.FactKind.provides, .requires].flatMap fun r =>
+        [Mitos.Scope.runtime, .dev, .test, .build].map fun s => ⟨r, k, s⟩).filter
+          (!plugin.emits.contains ·)
+    [(s!"{plugin.name}: each declared emission is admitted and verifies",
+        !plugin.emits.isEmpty && plugin.emits.all fun e =>
+          (judge e).1.ends == .read 1 && verifies (report e)),
+     (s!"{plugin.name}: every other identity kind, role or scope is refused and does not verify",
+        others.any (fun e => plugin.emits.any fun d => { e with identKind := d.identKind } == d) &&
+        others.all fun e => (judge e).1.ends == .refused (.undeclared e) && (judge e).2.isNone &&
+          !verifies (report e) && !Verify.supported [plugin] (located e))]
 
 /-- Compare both verifier verdicts against independent jq edits, including the
 external checker's existing tampering cases. One trusted selection suffices for all
@@ -283,7 +347,7 @@ private def verification (root tmp : System.FilePath) (onReqFact : String → St
       ("incorrect record", ".plugins[0][1] = .plugins[1][1]"),
       ("unknown kind", onReqFact ".fact.ident.kind = \"env\""),
       ("wrong scope", onReqFact ".fact.scope = \"build\""),
-      -- Keep all relationships unchanged. Only the v1 kind check can reject this edit.
+      -- Keep all relationships unchanged. Only the model's declaration can reject this edit.
       ("a relabeled toy requirement", ".facts |= map(if .fact.ident.kind == \"toy\" then .fact.ident.kind = \"env\" else . end)"),
       ("altered assumption", ".edges[0].edge.assumes = []"),
       ("forged designated pair", ".pinnedPairs = [[\"web\", \"sdk\"]]"),
@@ -309,7 +373,7 @@ private def verification (root tmp : System.FilePath) (onReqFact : String → St
   let unknown ← edit ".extra = 1"
   let noVersion ← edit "del(.version)"
   let duplicate := "{\"version\":1," ++ ((← IO.FS.readFile report).drop 1).toString
-  return tests.reverse ++ [
+  return tests.reverse ++ declarationChecks p.base ++ [
     ("verify requires exact JSON fields and unique keys",
       [unknown, noVersion, duplicate].all fun text => !((Json.parse text).bind Verify.decode).isOk),
     ("verify cannot substitute a gate, result cache or output directory",

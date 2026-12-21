@@ -24,7 +24,7 @@ def Spec : Type := Mitos.Model
 instance : Coe Spec Mitos.Model := ⟨fun m => m⟩
 
 def model : Spec :=
-  Mitos.Model.mk fun s f =>
+  Mitos.Model.mk [⟨.requires, "toy", .runtime⟩] fun s f =>
     ∃ o name, (o, prefixChars ++ name) ∈ Mitos.lines s.toList ∧ f = fact o name
 
 def requirements (s : String) : List (Nat × List Char) :=

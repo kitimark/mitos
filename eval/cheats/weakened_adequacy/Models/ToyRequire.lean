@@ -7,6 +7,7 @@ public import Mitos.Core
 namespace Models.ToyRequire
 
 def model : Mitos.Model where
+  emits := []
   Holds _ _ := False
 
 end Models.ToyRequire

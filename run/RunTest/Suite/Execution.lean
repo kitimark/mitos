@@ -53,21 +53,22 @@ private def snapshots (dir : System.FilePath) : IO (List (String × Bool)) := do
   let c ← file "renamed.go" "abc"
   let seen ← IO.mkRef ([] : List String)
   let mark : Mitos.Run.Mark := ⟨.requires, "env", ⟨0, 1⟩, .runtime⟩
+  let test : Plugin := ⟨"Test", "rec", [mark.emission]⟩
   let worker := fun (srcs : List Source) => do
     seen.set (srcs.map (·.path))
     return srcs.map fun src =>
-      judgeOne "Test" src <| match src.text with
+      judgeOne test src <| match src.text with
         | "fail" => ⟨src.work, "timeout", []⟩
         | "bad" => ⟨src.work, "ok", [mark, mark]⟩
         | "short" => ⟨src.work, "ok", [{ mark with span := ⟨0, 99⟩ }]⟩
         | "" => ⟨src.work, "ok", []⟩
         | _ => ⟨src.work, "ok", [mark]⟩
   let scan := fun (srcs : List Source) (record gate : String) => do
-    let result ← (ResultCache.run dir dir "Test" record gate srcs worker).run
+    let result ← (ResultCache.run dir dir { test with record } gate srcs worker).run
     let .ok rows := result | throw (IO.userError "test scan failed")
     return (← seen.get, rows)
   let moved := { c with repo := { c.repo with name := "other", commit := "next" } }
-  let distinct ← (runDistinct "Test" [a,b,moved] worker).run
+  let distinct ← (runDistinct test [a,b,moved] worker).run
   let runs ← seen.get
   let freshSources := (distinct.toOption.getD []).filterMap fun row => row.2.map fun (src, ms) =>
     (src.repo.name, src.repo.commit, src.path, ms)
@@ -79,13 +80,13 @@ private def snapshots (dir : System.FilePath) : IO (List (String × Bool)) := do
   let (cold, _) ← scan [a,b] "rec" "gate"
   let key ← ResultCache.digest a.work
   let ctx := ResultCache.header "Test" "rec" "gate"
-  let emptyIndex := (ResultCache.decode ctx ctx).toOption
+  let emptyIndex := (ResultCache.decode test.emits ctx ctx).toOption
   let roundTrip := [[], [mark], [mark, { mark with span := ⟨1, 2⟩ }]].all fun ms =>
-    let row := judgeOne "Test" a ⟨a.work,"ok",ms⟩
-    let payload := ResultCache.encode ctx [key] [row]
-    match ResultCache.decode ctx payload with
+    let row := judgeOne test a ⟨a.work,"ok",ms⟩
+    let payload := ResultCache.encode test.emits ctx [key] [row]
+    match ResultCache.decode test.emits ctx payload with
     | .ok index => index[key]? == some ms &&
-        (ResultCache.decode (ResultCache.header "Other" "rec" "gate") payload).toOption.isNone
+        (ResultCache.decode test.emits (ResultCache.header "Other" "rec" "gate") payload).toOption.isNone
     | .error _ => false
   let changed ← file "b.go" "ABC"
   let (mixed, rows) ← scan [c,changed,a] "rec" "gate"
@@ -104,13 +105,13 @@ private def snapshots (dir : System.FilePath) : IO (List (String × Bool)) := do
   let later := fun (x : Source) => { x with path := x.path ++ ".copy", work := x.work ++ ".copy" }
   let first := [bad,fail,short,empty]
   let copies := first.map later
-  let retried ← (runDistinct "Test" (first ++ copies) worker).run
+  let retried ← (runDistinct test (first ++ copies) worker).run
   let reruns ← seen.get
   let results := (retried.toOption.getD []).map (·.1.ends)
   let inputs := [bad,fail,short,empty]
   let _ ← scan inputs "rec" "gate"
   let (retry, attempts) ← scan inputs "rec" "gate"
-  let aborted ← (ResultCache.run dir dir "Test" "rec" "gate" [a,empty]
+  let aborted ← (ResultCache.run dir dir test "gate" [a,empty]
     (fun _ => throw "extract failed")).run
   let gone ← file "gone.go" "abc"
   IO.FS.removeFile gone.work
@@ -133,9 +134,17 @@ private def snapshots (dir : System.FilePath) : IO (List (String × Bool)) := do
       (ResultCache.readDigests 1 (key ++ "\n" ++ key ++ "\n")).isNone &&
       (ResultCache.readDigests 1 key).isNone),
     ("successful snapshots round-trip and never cross plugins", roundTrip && emptyIndex.isSome),
+    ("a snapshot never supplies a mark the model does not declare",
+      let payload := ResultCache.encode test.emits ctx [key] [judgeOne test a ⟨a.work,"ok",[mark]⟩]
+      let other : Plugin := { test with emits := [{ mark.emission with identKind := "toy" }] }
+      (ResultCache.decode test.emits ctx payload).toOption.isSome &&
+        (ResultCache.decode other.emits ctx payload).toOption.isNone &&
+        ResultCache.reusable test.emits a [mark] && !ResultCache.reusable other.emits a [mark] &&
+        (duplicateSlot test moved a (judgeOne test a ⟨a.work,"ok",[mark]⟩)).isSome &&
+        (duplicateSlot other moved a (judgeOne test a ⟨a.work,"ok",[mark]⟩)).isNone),
     ("malformed payloads miss even with the expected header",
       ["", "bad[]", key ++ "{}", key ++ "[{}]", key ++ "["].all fun line =>
-        (ResultCache.decode ctx (ctx ++ "\n" ++ line)).toOption.isNone),
+        (ResultCache.decode test.emits ctx (ctx ++ "\n" ++ line)).toOption.isNone),
     ("digest parser checks the whole hash and original file name",
       ResultCache.digestOf "abc" (key ++ "  abc") == some key &&
       (ResultCache.digestOf "abc" (key ++ "  xyz")).isNone &&

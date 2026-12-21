@@ -72,6 +72,7 @@ def fact (e : Entry) : Mitos.Fact :=
     scope := .runtime }
 
 def model : Mitos.Model where
+  emits := [⟨.requires, "go-module", .runtime⟩]
   Holds s f := ∃ e, Imports s.toList e ∧ f = fact e
 
 theorem imports_anchored {s : List Char} {e : Entry} (h : Imports s e) :
