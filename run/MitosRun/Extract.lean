@@ -169,7 +169,7 @@ theorem selectCells_line {plugin p : String} (hp : askable p = true) (hq : askab
   unfold selectCells
   rw [splitStr_append rfl h1.1]
   unfold splitStr
-  rw [splitOn_of_not_mem _ h2.1]
+  rw [List.splitOn_eq_singleton h2.1]
   simp [String.ofList_toList]
 
 theorem selectCells_eq_ok {plugin l p : String} (h : selectCells plugin l = .ok p) :

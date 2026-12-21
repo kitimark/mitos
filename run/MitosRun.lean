@@ -1,5 +1,6 @@
 module
 
+public import MitosRun.Bytes
 public import MitosRun.Tables
 public import MitosRun.CatFile
 public import MitosRun.Git
