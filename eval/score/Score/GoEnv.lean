@@ -1,6 +1,7 @@
 module
 
 public import Plugins.GoEnv
+import Score.Literal
 
 @[expose] public section
 
@@ -34,23 +35,16 @@ theorem holds_candidate {s : String} {f : Mitos.Fact} (h : model.Holds s f) :
 theorem candidate_bytes {s : String} (h : candidate s = true) :
     ∃ pre post : ByteArray, s.toUTF8 = pre ++ "Getenv".toUTF8 ++ post ∨
       s.toUTF8 = pre ++ "LookupEnv".toUTF8 ++ post := by
-  simp only [candidate, Bool.or_eq_true, String.contains_string_iff] at h
-  have bytes {t : String} {a b : List Char} (he : a ++ t.toList ++ b = s.toList) :
-      s.toUTF8 = a.utf8Encode ++ t.toUTF8 ++ b.utf8Encode := by
-    have he' := congrArg String.ofList he
-    simp only [String.ofList_append, String.ofList_toList] at he'
-    rw [← he']
-    simp
-  rcases h with ⟨a, b, he⟩ | ⟨a, b, he⟩
-  · exact ⟨_, _, .inl (bytes he)⟩
-  · exact ⟨_, _, .inr (bytes he)⟩
+  simp only [candidate, Bool.or_eq_true] at h
+  rcases h with hg | hl
+  · obtain ⟨a, b, he⟩ := Literal.contains_bytes hg
+    exact ⟨a, b, .inl he⟩
+  · obtain ⟨a, b, he⟩ := Literal.contains_bytes hl
+    exact ⟨a, b, .inr he⟩
 
 /-- No fact means no mark, regardless of which fields the worker serializes. -/
 theorem run_empty {s : String} (h : candidate s = false) :
-    _root_.GoEnv.extractor.run s = [] := by
-  apply List.eq_nil_iff_forall_not_mem.mpr
-  intro f hf
-  have := holds_candidate (_root_.GoEnv.mem_run.mp hf)
-  simp [h] at this
+    _root_.GoEnv.extractor.run s = [] :=
+  Literal.run_empty (candidate := candidate) _root_.GoEnv.sound (@holds_candidate) h
 
 end Score.GoEnv

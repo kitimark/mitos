@@ -1,5 +1,5 @@
 name = "mitos-score"
-defaultTargets = ["mitos-score", "Policy", "GoEnvBench"]
+defaultTargets = ["mitos-score", "Policy", "GoEnvBench", "GoImportBench"]
 packagesDir = "../../core/.lake/packages"
 
 [[require]]
@@ -33,3 +33,10 @@ name = "GoEnvBench"
 [[lean_exe]]
 name = "goenv-bench"
 root = "GoEnvBench"
+
+[[lean_lib]]
+name = "GoImportBench"
+
+[[lean_exe]]
+name = "goimport-bench"
+root = "GoImportBench"
