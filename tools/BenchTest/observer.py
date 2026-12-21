@@ -14,9 +14,9 @@ plugins = ["GhaUses", "GoEnv", "GoImport", "GoMod", "ToyRequire"]
 accepted, _ = json.loads(sys.argv[1])
 assert [name for name, _ in accepted] == plugins
 observe["check_accepted"](Path.cwd(), accepted)
-# Independent fixture from both pre-#1293 scans with the five #1293 record digests.
+# Independent fixture from both pre-#1293 scans with the five Lean v4.37.1 record digests (#1329).
 # Bind the inputs and outputs together so updating only the record pins fails.
-assert hashlib.sha256(sys.argv[1].encode()).hexdigest() == "7723d84b08ce82c6f213bce95aafa5edc7ab1207b21e778718692409cb17ef1f"
+assert hashlib.sha256(sys.argv[1].encode()).hexdigest() == "c863980da723786f04047ab423ed1c5f2e8adacb6df7a8e5ead5ee000436a931"
 manifest = Path("tools/Bench/sample.tsv").read_bytes()
 assert len(manifest.splitlines()) == 192
 assert hashlib.sha256(manifest).hexdigest() == "0bee1fdff5b9a60505c217bcefb923dd85cb8d8a51b281e12a9246f346846fd3"

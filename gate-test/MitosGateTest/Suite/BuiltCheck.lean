@@ -344,14 +344,16 @@ def run (ctx : Context) : CheckM Unit := do
     expectEq s!"built rules: {n}" (sorted (ids m)) (sorted want)
   let metadata := ["Lean.Meta.structuralRecArgPosExt", "Lean.Meta.instanceExtension.moduleSummary",
     "Lean.Meta.simpExtension.moduleSummary"]
-  expectEq "built extensions: exact additions on 4.37.0" (additionalExtensions "4.37.0") metadata
-  for v in ["4.36.0", "4.37.0-rc2", "4.37.1", "4.38.0", ""] do
+  for v in ["4.37.0", "4.37.1", "4.37.12"] do
+    expectEq s!"built extensions: exact additions on {v}" (additionalExtensions v) metadata
+  for v in ["4.36.0", "4.37.0-rc2", "4.37.1-rc1", "4.37", "4.37.", "4.37.x", "4.37.1.0", "4.370.0",
+      "14.37.1", "v4.37.1", " 4.37.1", "4.38.0", ""] do
     expectEq s!"built extensions: no additions on '{v}'" (additionalExtensions v) []
   let withEntry (m : Facts) (name : String) :=
     { m with extensions := m.extensions.push ⟨name, 1⟩ }
   for name in metadata do
     expectEq s!"built extensions: {name} only on the audited toolchain"
-      (ids (withEntry honest name)) (if Lean.versionString == "4.37.0" then [] else ["built:extension"])
+      (ids (withEntry honest name)) (if v437 Lean.versionString then [] else ["built:extension"])
   let withMetadata := metadata.foldl withEntry honest
   for name in ["Lean.Compiler.CSimp.ext.moduleSummary", "Lean.Meta.simpExtension.moduleSummary.extra",
       "Lean.Meta.structuralRecArgPosExt2", "Lean.externAttr", "Lean.Compiler.CSimp.ext"] do
@@ -369,7 +371,7 @@ def run (ctx : Context) : CheckM Unit := do
     match got with
     | .ok m =>
       expectEq s!"built reader: {n}" (sorted (ids m)) (sorted want)
-      if n == "ProbeHonest" && Lean.versionString == "4.37.0" then
+      if n == "ProbeHonest" && v437 Lean.versionString then
         for name in metadata do
           expect s!"built reader: honest probe writes {name}"
             (m.extensions.any fun e => e.name == name && e.entries > 0)

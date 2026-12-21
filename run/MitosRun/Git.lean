@@ -269,15 +269,19 @@ theorem parseTree_paths_nodup {out : String} {es : List TreeEntry} (h : parseTre
 /-! ## Git, as a program -/
 
 /-- `git` with no system or global configuration, no hooks and no prompt, in `dir`, with `input`
-on its standard input; its standard output as bytes, or why it failed. The input is written from
-its own thread, so that git can print while it reads. -/
+on its standard input; its standard output as bytes, or why it failed. A `dir` that is not there
+is a failure too: since Lean v4.37 the spawn throws there, where git used to exit 255. The input
+is written from its own thread, so that git can print while it reads. -/
 def gitBytesIn (dir : Option System.FilePath) (args : Array String) (input : ByteArray) :
     IO (Except String ByteArray) := do
-  let child ← IO.Process.spawn
+  let spawned ← (IO.Process.spawn
     { cmd := "git", args := #["-c", "core.hooksPath=/dev/null"] ++ args, cwd := dir,
       env := #[("GIT_CONFIG_NOSYSTEM", some "1"), ("GIT_CONFIG_GLOBAL", some "/dev/null"),
         ("GIT_TERMINAL_PROMPT", some "0")],
-      stdin := .piped, stdout := .piped, stderr := .piped }
+      stdin := .piped, stdout := .piped, stderr := .piped }).toBaseIO
+  let child ← match spawned with
+    | .ok child => pure child
+    | .error e => return .error s!"git {args.toList.take 2}: {e}"
   let (stdin, child) ← child.takeStdin
   let feed ← IO.asTask (do stdin.write input; stdin.flush) .dedicated
   let err ← IO.asTask child.stderr.readToEnd .dedicated
@@ -292,11 +296,14 @@ def gitBytesIn (dir : Option System.FilePath) (args : Array String) (input : Byt
 /-- `git` as `gitBytesIn` runs it, with no standard input; its standard output as bytes, or why it
 failed. -/
 def gitBytes (dir : Option System.FilePath) (args : Array String) : IO (Except String ByteArray) := do
-  let child ← IO.Process.spawn
+  let spawned ← (IO.Process.spawn
     { cmd := "git", args := #["-c", "core.hooksPath=/dev/null"] ++ args, cwd := dir,
       env := #[("GIT_CONFIG_NOSYSTEM", some "1"), ("GIT_CONFIG_GLOBAL", some "/dev/null"),
         ("GIT_TERMINAL_PROMPT", some "0")],
-      stdin := .null, stdout := .piped, stderr := .piped }
+      stdin := .null, stdout := .piped, stderr := .piped }).toBaseIO
+  let child ← match spawned with
+    | .ok child => pure child
+    | .error e => return .error s!"git {args.toList.take 2}: {e}"
   let err ← IO.asTask child.stderr.readToEnd .dedicated
   let out ← child.stdout.readBinToEnd
   let code ← child.wait

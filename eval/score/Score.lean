@@ -95,7 +95,7 @@ theorem admit_anchored {cs : List (SourceFile × Fact × Assumption)}
     Run.admit (cs.map toReading) = cs.zipIdx.map located := by
   unfold Run.admit
   rw [List.zipIdx_map, List.filterMap_map, ← List.filterMap_eq_map]
-  apply List.filterMap_congr
+  refine List.filterMap_congr rfl ?_
   rintro ⟨⟨f, fact, origin⟩, i⟩ hm
   have ha := h _ (List.fst_mem_of_mem_zipIdx hm)
   simp only [anchoredAt, beq_iff_eq] at ha

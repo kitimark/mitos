@@ -139,7 +139,15 @@ def baseExtensions : List String :=
     "Lean.Compiler.LCNF.UnreachableBranches.functionSummariesExt", "Lean.Compiler.inlineAttrs",
     "Lean.Compiler.implementedByAttr" ]
 
-/-- Additional metadata in Lean 4.37.0, selected by the gate's own toolchain.
+/-- A final release of the Lean 4.37 line, `4.37.N`. Release candidates, other lines and longer
+or empty patch numbers are excluded: 4.37.0 and 4.37.1 were audited (#1276, #1329), and a later
+patch release of the same line keeps the same extension set. -/
+def v437 (version : String) : Bool :=
+  match version.splitOn "." with
+  | ["4", "37", patch] => !patch.isEmpty && patch.all Char.isDigit
+  | _ => false
+
+/-- Additional metadata in the Lean 4.37 line, selected by the gate's own toolchain.
 
 * `Elab.Structural.registerEqnsInfo` also records the recursive argument position.
   `Meta.WHNF` reads that index to decide whether to unfold a term.
@@ -151,7 +159,7 @@ These are elaborator data for the already admitted equation, instance and simp t
 None redirects a compiled declaration. Other summaries, including compiler extensions,
 need their own review. -/
 def additionalExtensions (version : String) : List String :=
-  if version = "4.37.0" then
+  if v437 version then
     ["Lean.Meta.structuralRecArgPosExt", "Lean.Meta.instanceExtension.moduleSummary",
      "Lean.Meta.simpExtension.moduleSummary"]
   else []
@@ -160,10 +168,22 @@ def allowedExtensions : List String := baseExtensions ++ additionalExtensions Le
 
 theorem mem_additionalExtensions_iff {version name : String} :
     name ∈ additionalExtensions version ↔
-      version = "4.37.0" ∧ (name = "Lean.Meta.structuralRecArgPosExt" ∨
+      v437 version ∧ (name = "Lean.Meta.structuralRecArgPosExt" ∨
         name = "Lean.Meta.instanceExtension.moduleSummary" ∨
         name = "Lean.Meta.simpExtension.moduleSummary") := by
-  by_cases h : version = "4.37.0" <;> simp [additionalExtensions, h]
+  by_cases h : v437 version <;> simp [additionalExtensions, h]
+
+theorem v437_iff {version : String} :
+    v437 version ↔ ∃ patch, version.splitOn "." = ["4", "37", patch] ∧ !patch.isEmpty ∧
+      patch.all Char.isDigit := by
+  unfold v437
+  split
+  · rename_i patch h
+    simp [h]
+  · rename_i h
+    simp only [Bool.false_eq_true, false_iff, not_exists, not_and]
+    intro patch eq
+    exact absurd eq (h patch)
 
 def extensionViolations (m : Facts) : Array Violation :=
   m.extensions.filterMap fun e =>

@@ -247,9 +247,11 @@ def runBytes (cmd : String) (args : Array String) (input : ByteArray := .empty) 
   let code ← child.wait
   return (code, ← IO.ofExcept out.get, err)
 
-/-- Whether `cmd --version` exits 0. A program that is not there exits 255. -/
+/-- Whether `cmd --version` exits 0. A program that is not there is false: since Lean v4.37 its
+spawn throws, where it used to exit 255. -/
 def works (cmd : String) : IO Bool := do
-  return (← IO.Process.output { cmd, args := #["--version"] }).exitCode == 0
+  try return (← IO.Process.output { cmd, args := #["--version"] }).exitCode == 0
+  catch _ => return false
 
 /-- The SHA-256 of `bytes`, in hexadecimal, from `sha256sum`. -/
 def sha256Hex (tools : Tools) (bytes : ByteArray) : IO String := do

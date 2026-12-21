@@ -152,7 +152,7 @@ theorem build_refused_eq (rs : List Run.Reading) :
     (build rs).refused = (refusedIds rs).filterMap (refusedRow rs) := by
   show (admitSplit rs).2.map (fun (r, i) => rowOf r i) = _
   rw [admitSplit_refused, refusedIds, List.filterMap_map, ← List.filterMap_eq_map]
-  refine List.filterMap_congr fun x hx => ?_
+  refine List.filterMap_congr rfl fun x hx => ?_
   obtain ⟨r, i⟩ := x
   have := List.mk_mem_zipIdx_iff_getElem?.1 (List.mem_filter.1 hx).1
   simp [refusedRow, this]
@@ -167,7 +167,7 @@ theorem build_refused (rs : List Run.Reading) :
     simp [refusedRow, rowOf, List.getElem?_eq_getElem this]
   rw [List.map_filterMap]
   conv_rhs => rw [← List.filterMap_some (l := refusedIds rs)]
-  exact List.filterMap_congr h
+  exact List.filterMap_congr rfl h
 
 /-- The graph is `Run.graph Impl.resolve (Run.admit rs)`, so P3-004's statements apply to it. -/
 theorem build_evidence (rs : List Run.Reading) :

@@ -19,7 +19,7 @@ done
 mapfile -t pin < "$vendor/PIN"
 [ "${#pin[@]}" -eq 5 ] || fail "$vendor/PIN must have five lines"
 [[ ${pin[0]} == url=https://github.com/nasa-jpl/L4YAML && ${pin[1]} =~ ^rev=[0-9a-f]{40}$ &&
-   ${pin[2]} =~ ^branch=[A-Za-z0-9._/-]+$ && ${pin[3]} == toolchain="$(cat lean-toolchain)" &&
+   ${pin[2]} =~ ^branch=[A-Za-z0-9._/-]+$ && ${pin[3]} =~ ^toolchain=leanprover/lean4:v[0-9]+\.[0-9]+\.[0-9]+$ &&
    ${pin[4]} == entry=L4YAML.Parser.Composition ]] || fail "$vendor/PIN has invalid fields"
 entry=${pin[4]#entry=}
 [ -f "$vendor/LICENSE" ] || fail "$vendor/LICENSE is missing"

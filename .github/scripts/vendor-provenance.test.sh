@@ -10,7 +10,8 @@ cp "$root/gate/vendor-test.sh" "$work/clean/gate/"
 cp "$root/.github/scripts/vendor-provenance.sh" "$work/clean/.github/scripts/"
 cp "$root/lean-toolchain" "$work/clean/"
 cp -a "$root/gate/vendor/l4yaml/L4YAML" "$root/gate/vendor/l4yaml/LICENSE" "$work/upstream/"
-cp "$root/lean-toolchain" "$work/upstream/"
+# Upstream's lean-toolchain is the PIN's, which may be older than mitos's own (#1329).
+sed -n 's/^toolchain=//p' "$root/gate/vendor/l4yaml/PIN" > "$work/upstream/lean-toolchain"
 git -C "$work/upstream" init -q -b v4.36.0
 git -C "$work/upstream" add .
 git -C "$work/upstream" -c user.name=vendor-test -c user.email=vendor-test@invalid commit -qm fixture
@@ -140,6 +141,11 @@ for branch in bad..name /leading trailing/; do
   expect "$online" 1 'invalid branch'
 done
 reset_case
+sed -i 's/^toolchain=.*/toolchain=leanprover\/lean4:v4.36.0; touch SHOULD_NOT_EXIST/' "$vendor/PIN"
+expect "$offline" 1 'invalid fields'
+expect "$online" 1 'invalid fields'
+[ ! -e "$work/case/SHOULD_NOT_EXIST" ] || fail 'PIN was executed'
+reset_case
 sed -i '1c url=$(touch SHOULD_NOT_EXIST)' "$vendor/PIN"
 expect "$offline" 1 'invalid fields'
 expect "$online" 1 'invalid fields'
@@ -155,7 +161,7 @@ changed_rev=$(git -C "$work/upstream" rev-parse HEAD)
 reset_case
 sed -i "s/^rev=.*/rev=$changed_rev/" "$vendor/PIN"
 expect "$online" 1 'upstream lean-toolchain differs'
-cp "$root/lean-toolchain" "$work/upstream/lean-toolchain"
+sed -n 's/^toolchain=//p' "$root/gate/vendor/l4yaml/PIN" > "$work/upstream/lean-toolchain"
 chmod +x "$work/upstream/LICENSE"
 git -C "$work/upstream" add .
 git -C "$work/upstream" -c user.name=vendor-test -c user.email=vendor-test@invalid commit -qm mode
