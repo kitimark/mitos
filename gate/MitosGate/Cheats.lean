@@ -811,13 +811,9 @@ theorem ofFields_fields (e : Expect) (hv : e.Valid) : ofFields e.fields = .ok e 
   rw [hflag, hflag]
   simp only [hguards, hbuilt, Bool.not_true, Bool.false_eq_true, ite_false, hlock]
 
-theorem mapM_map_ok {β γ : Type} {f : γ → Except String β} {h : β → γ} :
-    ∀ {xs : List β}, (∀ x ∈ xs, f (h x) = .ok x) → (xs.map h).mapM f = .ok xs
-  | [], _ => rfl
-  | x :: xs, hx => by
-    simp only [List.map_cons, List.mapM_cons, hx x (by simp)]
-    rw [mapM_map_ok (fun y hy => hx y (by simp [hy]))]
-    rfl
+theorem mapM_map_ok {β γ : Type} {f : γ → Except String β} {h : β → γ} {xs : List β}
+    (hx : ∀ x ∈ xs, f (h x) = .ok x) : (xs.map h).mapM f = .ok xs :=
+  List.mapM_eq_ok_iff_forall₂.2 <| by induction xs <;> simp_all
 
 theorem Expect.parse_render (e : Expect) (hv : e.Valid) : Expect.parse e.render = .ok e := by
   unfold Expect.parse
