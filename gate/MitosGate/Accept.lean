@@ -6,6 +6,7 @@ public import MitosGate.Base.Lookup
 public import MitosGate.Built
 public import MitosGate.CoreBuild
 meta import MitosGate.CoreBuild
+meta import MitosGate.Outcome
 public import MitosGate.Cheats
 public import MitosGate.Excerpt
 public import MitosGate.GateId
@@ -98,13 +99,39 @@ theorem _root_.{p}.complete : _root_.Mitos.CompleteWrt _root_.{model} _root_.{p}
 
 def quote (s : String) : String := "\"" ++ s ++ "\""
 
-def comparatorJson (p : String) : String :=
+/-- The kernels `--paranoid` adds to Lean's own, as each comparator configuration's
+`external_kernels`: the toolchain's bundled ones, by their commands and names in Lake's
+`bundledKernels`, but not lean4lean. The lean4lean that Lean v4.36.0 and v4.37.1 bundle rejects
+valid exports with `unknown constant 'Char.ofNat'`, depending only on the names of the
+declarations (the Replay fix of digama0/lean4lean#69 is not in it), and GoEnv's adequacy export is
+one (#1343). Lean v4.38.0-rc2 drops lean4lean from `--paranoid` too. Lake's own `--paranoid` runs
+every bundled kernel, so the gate runs `lake comparator` without it and names these four here. -/
+def paranoidKernels (bin : System.FilePath) : List (String × List String) :=
+  [("Lean paranoid", [(bin / "leanchecker-paranoid").toString, "--silent", "--from-export"]),
+   ("nanoda", [(bin / "nanoda_bin").toString]),
+   ("con-leche", [(bin / "con-leche").toString]),
+   ("con-ron", [(bin / "con-ron").toString])]
+
+-- Lake reports a rejection as `<name> exited with 1`, and `Outcome` reads a kernel rejection by
+-- the names in `Outcome.kernels`, so each kernel keeps the name Lake gives the bundled one.
+#guard (paranoidKernels "/t/bin").all fun k => Outcome.kernels.contains k.1
+#guard (paranoidKernels "/t/bin").map (·.1) == ["Lean paranoid", "nanoda", "con-leche", "con-ron"]
+
+/-- The `external_kernels` entry of a configuration, after its last key: none without kernels, so
+a configuration without them is the text it was before. -/
+def kernelsField : Option (List (String × List String)) → String
+  | none => ""
+  | some ks =>
+    ",\n \"external_kernels\": " ++
+      (Lean.Json.mkObj (ks.map fun (n, cmd) => (n, Lean.toJson cmd))).compress
+
+def comparatorJson (p : String) (kernels : Option (List (String × List String)) := none) : String :=
   let thms := String.intercalate ", " ((obligationNames p).map quote)
   let axs := String.intercalate ", " (permittedAxioms.map quote)
   s!"\{\"challenge_module\": \"Challenge.{p}\", \"solution_module\": \"Plugins.{p}\",
  \"theorem_names\": [{thms}],
  \"definition_names\": [\"{p}.extractor\"],
- \"permitted_axioms\": [{axs}]}
+ \"permitted_axioms\": [{axs}]{kernelsField kernels}}
 "
 
 def adequacyChallenge (m : LockedModels) : String :=
@@ -120,13 +147,14 @@ theorem _root_.{m.model}.adequate :
 
 def adequacyChallengeModule : String := "Challenge.Mitos.ModelAdequacy"
 
-def gate6ComparatorJson (solution : String) (theorems definitions : List String) : String :=
+def gate6ComparatorJson (solution : String) (theorems definitions : List String)
+    (kernels : Option (List (String × List String)) := none) : String :=
   let axs := String.intercalate ", " (permittedAxioms.map quote)
   let names (xs : List String) := String.intercalate ", " (xs.map quote)
   s!"\{\"challenge_module\": \"{adequacyChallengeModule}\", \"solution_module\": \"{solution}\",
  \"theorem_names\": [{names theorems}],
  \"definition_names\": [{names definitions}],
- \"permitted_axioms\": [{axs}]}
+ \"permitted_axioms\": [{axs}]{kernelsField kernels}}
 "
 
 /-- The gate 6 comparator and its challenge exporter use the same declaration lists. -/
@@ -139,13 +167,15 @@ def examplesTargets (model : String) : ModelTargets := ⟨[], [s!"{model}.exampl
 def adequacyTargets (model : String) : ModelTargets :=
   ⟨[s!"{model}.adequate"], [model, s!"{model}.examples"]⟩
 
-def examplesComparatorJson (m : LockedModels) : String :=
+def examplesComparatorJson (m : LockedModels)
+    (kernels : Option (List (String × List String)) := none) : String :=
   let t := examplesTargets m.model
-  gate6ComparatorJson (examplesModule m.model) t.theorems t.definitions
+  gate6ComparatorJson (examplesModule m.model) t.theorems t.definitions kernels
 
-def adequacyComparatorJson (m : LockedModels) : String :=
+def adequacyComparatorJson (m : LockedModels)
+    (kernels : Option (List (String × List String)) := none) : String :=
   let t := adequacyTargets m.model
-  gate6ComparatorJson (adequacyModule m.model) t.theorems t.definitions
+  gate6ComparatorJson (adequacyModule m.model) t.theorems t.definitions kernels
 
 private def configKeys (json : String) : List String :=
   match Lean.Json.parse json with
@@ -157,6 +187,21 @@ private def configKeys (json : String) : List String :=
 #guard [comparatorJson "P", gate6ComparatorJson "M" ["M.t"] ["M.d"]].all fun json =>
   configKeys json ==
     ["challenge_module", "definition_names", "permitted_axioms", "solution_module", "theorem_names"]
+
+private def configKernels (json : String) : Option (List (String × Array String)) := do
+  let j ← (Lean.Json.parse json).toOption
+  let ks ← (j.getObjValAs? (Std.TreeMap String (Array String)) "external_kernels").toOption
+  return ks.toList
+
+-- With kernels, the configuration adds exactly `external_kernels`, each kernel by its name.
+#guard let ks := paranoidKernels "/t/bin"
+  [comparatorJson "P" ks, gate6ComparatorJson "M" ["M.t"] ["M.d"] ks].all fun json =>
+    configKeys json == ["challenge_module", "definition_names", "external_kernels",
+      "permitted_axioms", "solution_module", "theorem_names"] &&
+    configKernels json ==
+      some [("Lean paranoid", #["/t/bin/leanchecker-paranoid", "--silent", "--from-export"]),
+        ("con-leche", #["/t/bin/con-leche"]), ("con-ron", #["/t/bin/con-ron"]),
+        ("nanoda", #["/t/bin/nanoda_bin"])]
 
 def headerImports (src : String) : IO (Except String (Array Lean.Name)) := do
   let (imports, _, msgs) ← Lean.Elab.parseImports src
@@ -555,18 +600,17 @@ theorem challengeArgs_empty (entry : System.FilePath) (config : String) (cached 
       cached = false ∨ (config ≠ "examples.json" ∧ config ≠ "adequacy.json") := by
   cases cached <;> simp [challengeArgs]
 
-def comparatorArgv (c : Config) (dir : System.FilePath) (b : Builds) (config : String)
+/-- `--paranoid`'s kernels are in the configuration (`paranoidKernels`), not Lake's flag. -/
+def comparatorArgv (dir : System.FilePath) (b : Builds) (config : String)
     (cached := false) : Array String :=
   lakeArgv dir b lakeState
-    (#["comparator", s!"--config={config}"] ++ challengeArgs b.core config cached ++
-      if c.paranoid then #["--paranoid"] else #[])
+    (#["comparator", s!"--config={config}"] ++ challengeArgs b.core config cached)
 
-#guard comparatorArgv { workspace := "w", plugin := "P", model := "M", paranoid := true } "/d"
-    ⟨"/p", "/k"⟩ "c.json" == #["--dev-bind", "/", "/", "--ro-bind", "/p", "/d/packages",
+#guard comparatorArgv "/d" ⟨"/p", "/k"⟩ "c.json" == #["--dev-bind", "/", "/", "--ro-bind", "/p", "/d/packages",
       "--ro-bind", "/k", "/d/core", "--ro-bind", "/k", "/k",
       "--ro-bind", "/d/.lake/package-overrides.json", "/d/.lake/package-overrides.json",
       "--ro-bind", "/d/.lake/config", "/d/.lake/config", "--unshare-net", "--",
-      "lake", "comparator", "--config=c.json", "--paranoid"]
+      "lake", "comparator", "--config=c.json"]
 
 /-- Creates the judging directory's `lakeState`: Lake's overrides file, with no entries, and an
 empty directory for the compiled configurations. -/
@@ -595,11 +639,11 @@ def resolveJudgeLake (dir : System.FilePath) (b : Builds) (reuse := false) : IO 
   let r ← runOutput "bwrap" (lakeArgv dir b [] #["resolve-deps"]) dir
   return if r.exitCode == 0 then none else some (r.stdout ++ r.stderr)
 
-def runComparator (c : Config) (dir : System.FilePath) (b : Builds) (config : String)
+def runComparator (dir : System.FilePath) (b : Builds) (config : String)
     (cached := false) :
     IO Judgment := do
   try
-    let r ← runOutput "bwrap" (comparatorArgv c dir b config cached) dir
+    let r ← runOutput "bwrap" (comparatorArgv dir b config cached) dir
     return { outcome := .parse r.exitCode ⟨r.stdout, r.stderr⟩, streams := ⟨r.stdout, r.stderr⟩,
              code := some r.exitCode }
   catch e =>
@@ -787,16 +831,16 @@ structure ModelFailure where
   output : String
   cause : Cause
 
-def judgeModel (c : Config) (m : LockedModels) (dir : System.FilePath) (b : Builds)
+def judgeModel (m : LockedModels) (dir : System.FilePath) (b : Builds)
     (cached := false) :
     IO (Except ModelFailure Unit) := do
   if let .error reason := ← examplesLayout m then
     return .error { reason, output := "", cause := .judged }
-  let ex ← runComparator c dir b "examples.json" cached
+  let ex ← runComparator dir b "examples.json" cached
   if let .failed f := ex.outcome then
     let cause := ex.cause f
     return .error { reason := examplesFailure m.model cause f, output := ex.output, cause }
-  let ad ← runComparator c dir b "adequacy.json" cached
+  let ad ← runComparator dir b "adequacy.json" cached
   if let .failed f := ad.outcome then
     let cause := ad.cause f
     return .error { reason := adequacyFailure m.model cause f, output := ad.output, cause }
@@ -865,7 +909,7 @@ def pluginGates (c : Config) (j : Judgment) (built : GateM String) : GateM Unit 
   report .sandbox true (← built)
   report .statements true
   report .axioms true (String.intercalate ", " permittedAxioms)
-  report .kernels true (if c.paranoid then "lean4lean, nanoda, con-leche, con-ron, paranoid" else "Lean kernel only (use --paranoid for independent kernels)")
+  report .kernels true (if c.paranoid then "nanoda, con-leche, con-ron, paranoid" else "Lean kernel only (use --paranoid for independent kernels)")
 
 def adequacyGate (m : LockedModels) (j : Except ModelFailure Unit)
     (rebuilt : Option String) : GateM Unit := do
@@ -1057,12 +1101,15 @@ def builds (c : Config) (i : Inputs) (reuse := false) (cacheChallenges := false)
 def judge (c : Config) (built : BuiltCheck) (corpus : CorpusCheck) (i : Inputs)
     (chal adequacyChal : String) : GateM Unit := do
   let m := i.models
+  let kernels ← if c.paranoid then
+      some <$> atGate .sandbox (do return paranoidKernels ((← Lean.findSysroot) / "bin"))
+    else pure none
   let generated : List (System.FilePath × String) :=
     [ ("Plugins" / s!"{c.plugin}.lean", i.pluginSrc), ("Challenge" / s!"{c.plugin}.lean", chal),
-      ("comparator.json", comparatorJson c.plugin),
+      ("comparator.json", comparatorJson c.plugin kernels),
       (System.FilePath.mk (moduleFile adequacyChallengeModule), adequacyChal),
-      ("examples.json", examplesComparatorJson m),
-      ("adequacy.json", adequacyComparatorJson m),
+      ("examples.json", examplesComparatorJson m kernels),
+      ("adequacy.json", adequacyComparatorJson m kernels),
       ("lakefile.toml", i.lake.lakefile), ("lake-manifest.json", i.lake.manifest) ]
   let files := asPaths m.files ++ generated
   let rels := files.map (·.1.toString)
@@ -1096,9 +1143,9 @@ def judge (c : Config) (built : BuiltCheck) (corpus : CorpusCheck) (i : Inputs)
       showExcerpt out
       throw (.sandbox, .noJudgment)
     let cached ← if cacheChallenges then atGate .sandbox (exportsReady b.core) else pure false
-    let model ← atGate .adequacy (judgeModel c m dir b cached)
+    let model ← atGate .adequacy (judgeModel m dir b cached)
     let before ← atGate .adequacy (buildOutputs dir).run
-    let comparator ← runComparator c dir b "comparator.json"
+    let comparator ← runComparator dir b "comparator.json"
     pluginGates c comparator do
       builtGate built dir b (← atGate .sandbox (judgedModules dir c.plugin m.files))
     let after ← atGate .adequacy (buildOutputs dir).run
