@@ -294,10 +294,8 @@ runs every case both ways, each in a fresh copy of the workspace. CI uploads the
 artifact when the run selected the cheat shards.
 
 For three shards, `CheatsRun.shardOrder` puts five rows of measured cases first. Each column
-goes to one worker by index modulo three. In 14 full PR runs the exclusive comparator job took
-a median 144 seconds alone. Its column starts with that case and four cases taking at most a
-second per mode. The other columns start with five long cases each. All remaining names keep
-alphabetical order. With other shard counts the entire list stays alphabetical.
+goes to one worker by index modulo three. Keep the remaining names in alphabetical order.
+With other shard counts the entire list stays alphabetical.
 
 To recalibrate, compare both modes in `timing.tsv` across several successful runs. Count a
 second of exclusive work as four worker-seconds at `--jobs 4`. Check the slowest shard and the

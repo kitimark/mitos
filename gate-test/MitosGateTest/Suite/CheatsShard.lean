@@ -128,6 +128,24 @@ def run (ctx : Context) : CheckM Unit := do
       let out ← listing s!"{k}/3"
       expectEq s!"missing hints and new cases on shard {k}" (out.exitCode, lines out.stdout) (0, want)
 
+  -- The old three-worker plan has complete evidence for both modes but
+  -- assigns these cases to the wrong workers. Exercise each exchanged row.
+  for (costly, short, third) in
+      [("lib_dyadic_interval", "corpus_case_tamper", "corpus_model_gap"),
+       ("corpus_stale_triage", "corpus_lean_file", "lib_dyadic_interval_query")] do
+    IO.FS.withTempDir fun work => do
+      let dir := work / "cases"
+      let agg := aggregate root work dir "success" "success" ""
+      for (k, name) in [(0, short), (1, costly), (2, third)] do
+        IO.FS.createDirAll (dir / name)
+        fillShard work k name
+      let w := aggregateWrong "previous hints" (some "case list is not the partition") (← agg)
+      expect s!"previous worker for {costly} fails" w.isNone (w.getD "")
+      removeAll (work / "shards")
+      for (k, name) in [(0, costly), (1, short), (2, third)] do fillShard work k name
+      let w := aggregateWrong "rebalanced hints" none (← agg)
+      expect s!"rebalanced evidence for {costly} passes" w.isNone (w.getD "")
+
   IO.FS.withTempDir fun work => do
     let tiny := work / "tiny"
     IO.FS.createDirAll (tiny / "one")

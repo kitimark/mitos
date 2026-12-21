@@ -59,15 +59,15 @@ def listCases (dir : System.FilePath) : IO (List String) := do
   return (names.qsort (· < ·)).toList
 
 /-- Five rows of scheduling hints for the three CI workers, in index order.
-The first column keeps the formerly exclusive case with four near-zero cases. The other two
-start with long jobs. See the cheat corpus section in docs/process.md for calibration.
-These names are never used to discover cases or determine their verdicts. -/
+Since #1300 the self-reading case can share a worker. Give that column
+two more long cases after its initial jobs. Keep the third column intact.
+These names never determine discovery or verdicts. -/
 def threeShardPrefix : List String :=
-  ["model_include_str_src",       "missing_obligation", "corpus_slow",
-   "corpus_case_tamper",          "runtime_diverges",   "plugin_private_obligation",
-   "corpus_lean_file",            "corpus_extra",       "corpus_reads",
-   "golden_adequacy_own_examples", "lib_dyadic_interval", "corpus_model_gap",
-   "golden_adequacy_own_model",    "corpus_stale_triage", "lib_dyadic_interval_query"]
+  ["model_include_str_src",        "missing_obligation", "corpus_slow",
+   "golden_adequacy_own_examples", "runtime_diverges",   "plugin_private_obligation",
+   "golden_adequacy_own_model",    "corpus_extra",       "corpus_reads",
+   "lib_dyadic_interval",          "corpus_case_tamper", "corpus_model_gap",
+   "corpus_stale_triage",          "corpus_lean_file",   "lib_dyadic_interval_query"]
 
 /-- Sort the directory itself. Missing hints contribute nothing, and tied names
 outside the prefix retain directory order because mergeSort is stable. -/
