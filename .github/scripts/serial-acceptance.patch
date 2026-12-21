@@ -1,0 +1,57 @@
+diff --git a/.github/scripts/ci-lane.sh b/.github/scripts/ci-lane.sh
+index 48af1d1..7cd9897 100755
+--- a/.github/scripts/ci-lane.sh
++++ b/.github/scripts/ci-lane.sh
+@@ -21,3 +21,3 @@ lanes() { printf '%s\n' core eval eval-1 eval-2 gate-tests-0 lean-tests-{0..3} r
+ event_lanes() {
+-  if [ "${GITHUB_EVENT_NAME:-}" = pull_request ]; then lanes accept-0 accept-1; else lanes accept; fi
++  lanes accept
+ }
+diff --git a/.github/scripts/ci-lane.test.sh b/.github/scripts/ci-lane.test.sh
+index f8b5686..c9e9e00 100755
+--- a/.github/scripts/ci-lane.test.sh
++++ b/.github/scripts/ci-lane.test.sh
+@@ -69,3 +69,3 @@ lanes() { printf '%s\n' core eval eval-1 eval-2 gate-tests-0 lean-tests-{0..3} r
+ event_lanes() {
+-  if [ "${GITHUB_EVENT_NAME:-}" = pull_request ]; then lanes accept-0 accept-1; else lanes accept; fi
++  lanes accept
+ }
+@@ -420,3 +420,3 @@ mutate lint-after-build "$sh" \
+ mutate lane-missing-from-script "$sh" 'cheat-shard-{0..2} "$@";' 'cheat-shard-{0..2};'
+-mutate missing-accept-worker "$sh" 'then lanes accept-0 accept-1;' 'then lanes accept-0;'
++mutate missing-accept-worker "$sh" '--pr-lanes) lanes accept-0 accept-1 ;;' '--pr-lanes) lanes accept-0 ;;'
+ mutate switched-accept-arm "$sh" 'accept-ci run "$1"' 'accept-ci run accept-1'
+@@ -424,3 +424,3 @@ mutate missing-accept-verification "$sh" 'gate-bin/mitos-gate accept-ci verify'
+ mutate missing-accept-receipt "$sh" '    verified+=(accept)' '    true'
+-mutate missing-accept-control "$sh" 'else lanes accept; fi' 'else lanes; fi'
++mutate missing-accept-control "$sh" '  lanes accept' '  lanes'
+ mutate native-merge-artifacts "$wf" 'merge-multiple: false' 'merge-multiple: true'
+diff --git a/.github/scripts/ci-select-mutants.test.py b/.github/scripts/ci-select-mutants.test.py
+index 546dbb8..f6fd816 100644
+--- a/.github/scripts/ci-select-mutants.test.py
++++ b/.github/scripts/ci-select-mutants.test.py
+@@ -120,4 +120,4 @@ class SelectionMutations(unittest.TestCase):
+             "unpaired acceptance workers": ('^accept(-|$)', '^accept-9$'),
+-            "PR runs serial": ('then lanes accept-0 accept-1;', 'then lanes accept;'),
+-            "control missing": ('else lanes accept; fi', 'else lanes accept-0 accept-1; fi'),
++            "PR runs split": ('  lanes accept', '  lanes accept-0 accept-1'),
++            "control missing": ('  lanes accept', '  lanes'),
+             "unpaired test lane": ('^(lean|run)-tests(-|$)', '^(lean|run)-tests-0$'),
+diff --git a/.github/scripts/ci-select.test.sh b/.github/scripts/ci-select.test.sh
+index 2ef015c..f06208c 100755
+--- a/.github/scripts/ci-select.test.sh
++++ b/.github/scripts/ci-select.test.sh
+@@ -10,3 +10,3 @@ all=$(bash "$here/.github/scripts/ci-lane.sh" --lanes | jq -Rnc '[inputs]')
+ split=$(bash "$here/.github/scripts/ci-lane.sh" --pr-lanes | jq -Rnc '[inputs]')
+-pr=$split
++pr=$all
+ expect() { [ "$2" = "$3" ] || fail "$1: got $2, expected $3"; }
+@@ -71,5 +71,5 @@ expect "a push runs every lane" "$(select_with push '[]' '' 0)" "$all"
+ expect "manual dispatch runs the serial control" "$(select_with workflow_dispatch '[]' '' 0)" "$all"
+-expect "both PR workers in any order" "$(select_with pull_request '["accept-1","accept-0"]' '' 0)" '["accept-1","accept-0"]'
+-for bad in '["accept"]' '["accept-0"]' '["accept-1"]' '["accept-0","accept-1","accept"]' '["accept-0","accept-0"]'; do
+-  expect "missing, repeated or serial worker selects the complete PR inventory" "$(select_with pull_request "$bad" '' 0)" "$pr"
++expect "PRs select serial acceptance" "$(select_with pull_request '["accept"]' '' 0)" '["accept"]'
++for bad in '["accept-1","accept-0"]' '["accept","accept"]' '["accept-0"]' '["accept-1"]' '["accept-0","accept-1","accept"]' '["accept-0","accept-0"]'; do
++  expect "missing, repeated or split worker selects the complete PR inventory" "$(select_with pull_request "$bad" '' 0)" "$pr"
+ done

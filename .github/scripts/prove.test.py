@@ -206,6 +206,77 @@ class ProveTests(unittest.TestCase):
         self.bad(self.run_prove(f, {**ok, "SELECTED": json.dumps(gates)}),
                  "successful verifications do not match")
 
+    def test_serial_acceptance_recovery(self):
+        # Rehearse the source edit in an isolated checkout. A missing base selector
+        # exercises the full inventory even if no paths normally select acceptance.
+        f = self.fixture()
+        self.prove_root(f, STUB_GATE + 'if [ "$1" = accept-ci ]; then exit 42; fi\n')
+        scripts = f.root / ".github/scripts"
+        for name in ("ci-lane.sh", "ci-lane.test.sh", "ci-select.test.sh", "ci-select-mutants.test.py"):
+            shutil.copy2(LANES.parent / name, scripts / name)
+        patch = str(LANES.with_name("serial-acceptance.patch"))
+        selector = f.root / "gate/MitosGate/Workflow/CiSelect.lean"
+        selector.parent.mkdir(parents=True)
+        selector.touch()
+        (f.root / "lean-toolchain").touch()
+        f.git("add", ".")
+        f.git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "lanes")
+        # Projection drops nothing. Record Lake's calls and fail either serial check on demand.
+        lean, lake = f.base / "lean", f.base / "lake"
+        lean.write_text('#!/bin/sh\n[ "$4" = drop ] && : > "$6"\n')
+        lake.write_text('#!/bin/sh\necho "$*" >> "$RUNNER_TEMP/commands"\n[ "$5" != "$FAIL" ]\n')
+        lean.chmod(0o755)
+        lake.chmod(0o755)
+        f.env.update(PATH=f"{f.base}:{f.env['PATH']}", GITHUB_EVENT_NAME="pull_request",
+                     GITHUB_OUTPUT=str(f.base / "output"))
+        ok = {"RULES": "success", "BUILD": "success", "LANES": "success"}
+
+        def run(lane, fail="none"):
+            return subprocess.run(["bash", ".github/scripts/ci-lane.sh", lane], cwd=f.root,
+                                  env={**f.env, "FAIL": fail}, text=True, capture_output=True, timeout=20)
+
+        def select(expected):
+            output = f.base / "output"
+            output.write_text("")
+            self.good(run("select"))
+            selected = output.read_text().strip().removeprefix("lanes=")
+            self.assertEqual(json.loads(selected), expected)
+            return {**ok, "SELECTED": selected}
+
+        # This same test must work on an owner-reviewed rollback and after restoration.
+        serial = "  lanes accept\n" in LANES.read_text()
+        dispatch = scripts / "ci-lane.sh"
+        if serial:
+            f.git("apply", "--index", "-R", patch)
+        normal = dispatch.read_text()
+        split = select(ALL_LANES[:-1] + ["accept-0", "accept-1"])
+        self.assertEqual(run("accept").returncode, 2)
+        self.bad(self.run_prove(f, split))
+        self.assertIn("accept-ci verify success", (f.base / "calls").read_text())
+        f.git("apply", "--index", patch)
+        # Only the inventory changes in production. All steps, including prove, stay identical.
+        self.assertEqual(dispatch.read_text(), normal.replace(
+            '  if [ "${GITHUB_EVENT_NAME:-}" = pull_request ]; then lanes accept-0 accept-1; else lanes accept; fi',
+            '  lanes accept'))
+        control = select(ALL_LANES)
+        for worker in ("accept-0", "accept-1"):
+            self.assertEqual(run(worker).returncode, 2)
+        commands = f.base / "commands"
+        checks = ["exe mitos-gate accept --all --lint-only", "exe mitos-gate accept --all --record"]
+        for fail in ("--lint-only", "--record", "none"):
+            commands.write_text("")
+            result = run("accept", fail)
+            expected = checks[:1] if fail == "--lint-only" else checks
+            self.assertEqual(commands.read_text().splitlines(),
+                             ["build --no-build mitos-gate mitos-test MitosGateSuites BenchSuites PRSuites", *expected])
+            check = self.good if fail == "none" else self.bad
+            check(result)
+            status = "failure" if result.returncode else "success"
+            check(self.run_prove(f, {**control, "LANES": status}))
+        if not serial:
+            f.git("apply", "--index", "-R", patch)
+        f.git("diff", "--exit-code", "HEAD")
+
     def test_prove_fails_unless_every_job_succeeded(self):
         f = self.fixture()
         self.prove_root(f, STUB_GATE)
