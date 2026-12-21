@@ -203,7 +203,59 @@ def realBuild : List String :=
   ["GATE 2 sandbox build: FAIL", "  | error: Plugins.P.lean:1:0: Type mismatch",
    "  | error: build failed", "  | error: Child exited with 1", "  | "]
 
-def run (_ : Context) : CheckM Unit := do
+open MitosGate.Accept Lean in
+/-- A local package whose configured remote is absent. The checked-out revision resolves
+offline. A different pin must fail even though the package is usable by path. -/
+def checkResolution (ctx : Context) : CheckM Unit := do
+  IO.FS.withTempDir fun tmp => do
+    let dir ← IO.FS.realPath tmp
+    let pkg := dir / "packages" / "Fixture"
+    let core := dir / "core"
+    let url := s!"file://{dir}/absent"
+    Workspace.writeFile pkg "lakefile.toml" "name = \"Fixture\"\n"
+    discard <| Workspace.git pkg #["init", "-q"]
+    discard <| Workspace.git pkg #["remote", "add", "origin", url]
+    discard <| Workspace.git pkg #["add", "lakefile.toml"]
+    discard <| Workspace.git pkg #["commit", "-q", "-m", "fixture"]
+    let head ← Workspace.git pkg #["rev-parse", "HEAD"]
+    IO.FS.writeFile (dir / "lean-toolchain") (← IO.FS.readFile (ctx.root / "lean-toolchain"))
+    let entry := Json.mkObj [("name", "Fixture"), ("type", "git"), ("url", url),
+      ("inputRev", head), ("inherited", false), ("subDir", .null), ("configFile", "lakefile.toml")]
+    for other in [entry.setObjVal! "subDir" "nested", entry.setObjVal! "name" "../escape",
+                  entry.setObjVal! "type" "path"] do
+      expect "judgment leaves unsupported package layouts unchanged" (resolvedPackage? other).isNone
+        other.compress
+    for rev in ["0000000000000000000000000000000000000000", head] do
+      let pin := entry.setObjVal! "rev" (.str rev)
+      let manifest := Json.mkObj [("version", "1.3.0"), ("name", "fixtureCore"),
+        ("lakeDir", ".lake"), ("packages", .arr #[pin])]
+      let lake ← IO.ofExcept (judgeLake manifest.compress)
+      Workspace.writeFile core "lakefile.toml" lake.coreLakefile
+      Workspace.writeFile core "lake-manifest.json" lake.coreManifest
+      IO.FS.writeFile (dir / "lakefile.toml") lake.lakefile
+      let file := dir / "lake-manifest.json"
+      IO.FS.writeFile file lake.manifest
+      let builds : MitosGate.Builds := ⟨dir / "packages", core⟩
+      discard <| seedJudgeLake dir builds true
+      let result ← resolvePins dir builds (some lake)
+      let actual ← IO.FS.readFile (dir / ".lake" / "package-overrides.json")
+      let json ← IO.ofExcept (Json.parse actual)
+      let pkgs ← IO.ofExcept (json.getObjValD "packages").getArr?
+      expect "judgment retains the original manifest" ((← IO.FS.readFile file) == lake.manifest) actual
+      if rev != head then
+        expect "judgment installs no overrides on a wrong pin" (result.isSome && pkgs.isEmpty) actual
+      else
+        let localPkg := ((pin.setObjVal! "type" "path").setObjVal! "dir" "packages/Fixture").setObjVal!
+          "copy" (.bool false)
+        expect "judgment uses the checked directory after successful resolution"
+          (result.isNone && pkgs == #[localPkg]) (result.getD actual)
+        let args := lakeArgv dir builds lakeState #["resolve-deps"]
+        let again ← MitosGate.runOutput "bwrap" args dir
+        expect "Lake can load the resolved workspace without manifest warnings"
+          (again.exitCode == 0 && !again.stderr.contains "manifest out of date") again.stderr
+
+def run (ctx : Context) : CheckM Unit := do
+  checkResolution ctx
   let confirmed := MitosGate.Accept.resolvedExamples MitosGate.Accept.cheatModel
   let first := "Resolving dependencies\nBuilding Models.ToyRequire.Examples\n"
   expect "the pinned comparator reached the examples build after resolving dependencies"

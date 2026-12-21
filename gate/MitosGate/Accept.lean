@@ -64,6 +64,7 @@ structure JudgeLake where
   core         : String
   lakefile     : String
   manifest     : String
+  overrides    : Array Lean.Json
   coreLakefile : String
   coreManifest : String
 
@@ -254,6 +255,25 @@ and the comparator's builds get it too; `lake comparator` clears the environment
 could not carry it. -/
 def leanArgs : String := "moreLeanArgs = [\"--tstack=65536\"]\n"
 
+/-- After Lake has checked a Git pin, reuse the same read-only directory for this judgment.
+For a plain name with no subdirectory, Lake's `PackageEntry.materialize` uses exactly
+`packages/<name>`. Leave other entries as they are. Never take a path or copy flag from Git
+metadata. The gate still uses the original manifest to resolve and to key shared builds. -/
+def resolvedPackage? (p : Lean.Json) : Option Lean.Json :=
+  let name := (p.getObjValAs? String "name").toOption.getD ""
+  if p.getObjValD "type" == .str "git" && p.getObjValD "subDir" == .null &&
+      MitosProtocol.validIdent name then
+    some <| ((p.setObjVal! "type" (.str "path")).setObjVal! "dir" (.str s!"packages/{name}")).setObjVal!
+      "copy" (.bool false)
+  else none
+
+theorem resolvedPackage_isSome (p : Lean.Json) :
+    (resolvedPackage? p).isSome = true ↔
+    (p.getObjValD "type" == .str "git") = true ∧ (p.getObjValD "subDir" == .null) = true ∧
+    MitosProtocol.validIdent ((p.getObjValAs? String "name").toOption.getD "") = true := by
+  simp only [resolvedPackage?]
+  split <;> simp_all [and_assoc]
+
 /-- The judging directory's `lakefile.toml` and `lake-manifest.json`, from `core/lake-manifest.json`:
 the lakefile requires the packages core requires, at the revisions core names, and the manifest is
 core's, so a judgment builds with core's pins only. Both put the packages in `packages/`, where
@@ -286,7 +306,8 @@ def judgeLake (core : String) : Except String JudgeLake := do
     s!"\n[[lean_lib]]\nname = \"{CoreBuild.libName}\"\n" ++
     "globs = [\"Mitos.Core\", \"Mitos.Core.+\"]\n"
   let coreManifest := (j.setObjVal! "packagesDir" (.str "packages")).setObjVal! "name" (.str coreName)
-  return ⟨core, lakefile, manifest.pretty ++ "\n", coreLakefile, coreManifest.pretty ++ "\n"⟩
+  return ⟨core, lakefile, manifest.pretty ++ "\n", pkgs.filterMap resolvedPackage?,
+    coreLakefile, coreManifest.pretty ++ "\n"⟩
 
 #guard (judgeLake "{\"name\": \"c\", \"packagesDir\": \".lake/packages\", \"packages\": [
     {\"name\": \"m\", \"url\": \"https://m\", \"inputRev\": \"v1\", \"rev\": \"a1\", \"inherited\": false},
@@ -636,9 +657,17 @@ def seedJudgeLake (dir : System.FilePath) (b : Builds) (reuse : Bool) : IO Bool 
     return true
   return false
 
-def resolvePins (dir : System.FilePath) (b : Builds) : IO (Option String) := do
+/-- Only after the original pins resolve can a cheat judgment populate the read-only
+overrides with these same directories. Nested Lake commands still validate the original
+manifest and lakefile, but need not run Git for each package on every load. -/
+def resolvePins (dir : System.FilePath) (b : Builds) (cheat : Option JudgeLake := none) :
+    IO (Option String) := do
   let r ← runOutput "bwrap" (lakeArgv dir b [] #["resolve-deps"]) dir
-  return if r.exitCode == 0 then none else some (r.stdout ++ r.stderr)
+  unless r.exitCode == 0 do return some (r.stdout ++ r.stderr)
+  if let some lake := cheat then
+    let overrides := Lean.Json.mkObj [("version", "1.3.0"), ("packages", .arr lake.overrides)]
+    IO.FS.writeFile (dir / ".lake" / "package-overrides.json") (overrides.compress ++ "\n")
+  return none
 
 /-- Resolve before any judged source runs, compiling the pinned package configurations
 into the private state. Return the diagnostic when the workspace does not resolve. -/
@@ -1014,6 +1043,18 @@ def ModelTargets.exportArgs (t : ModelTargets) : List String :=
 
 def cheatModel := "Models.ToyRequire.model"
 
+/-- Recheck Lake's `PackageEntry.dirName`, `materialize` and `Workspace.materializeDeps`
+before enabling overrides on another toolchain. This does not enable challenge export reuse,
+which depends separately on Lake's list of primitive targets. -/
+def usePackageOverrides (reuse paranoid record : Bool) (model revision toolchain : String) : Bool :=
+  reuse && !paranoid && !record && model == cheatModel &&
+    revision == "6be762c4573d467cf3159beda61a8e74cc269a36" && toolchain == "leanprover/lean4:v4.37.1"
+
+theorem usePackageOverrides_iff (r p w : Bool) (m rev tc : String) :
+    usePackageOverrides r p w m rev tc = true ↔ r = true ∧ p = false ∧ w = false ∧ m = cheatModel ∧
+      rev = "6be762c4573d467cf3159beda61a8e74cc269a36" ∧ tc = "leanprover/lean4:v4.37.1" := by
+  simp [usePackageOverrides, and_assoc]
+
 def exportPlan : List (String × List String) :=
   [("examples.json.export", (examplesTargets cheatModel).exportArgs),
    ("adequacy.json.export", (adequacyTargets cheatModel).exportArgs)]
@@ -1140,7 +1181,9 @@ def judge (c : Config) (built : BuiltCheck) (corpus : CorpusCheck) (i : Inputs)
       throwThe IO.Error <| IO.userError s!"two files of the judging directory would share the path {r}"
   -- Cheat children opt into preparation, never supply a cache path or compiled files.
   let reuse := (← IO.getEnv "MITOS_CHEAT_LAKE_CONFIG") == some "1"
-  let cacheChallenges := useExports reuse c.paranoid m.model Lean.githash i.toolchain.trimAscii.toString &&
+  let toolchain := i.toolchain.trimAscii.toString
+  let localPackages := usePackageOverrides reuse c.paranoid c.record m.model Lean.githash toolchain
+  let cacheChallenges := useExports reuse c.paranoid m.model Lean.githash toolchain &&
     adequacyChal == adequacyChallenge m
   let (built?, tempRoot) ← atGate .sandbox (builds c i reuse cacheChallenges)
   let removeTemp : IO Unit := if let some t := tempRoot then IO.FS.removeDirAll t else pure ()
@@ -1165,7 +1208,8 @@ def judge (c : Config) (built : BuiltCheck) (corpus : CorpusCheck) (i : Inputs)
     -- Without a lakefile, `lake env` prints the toolchain environment without loading a project.
     let resolveInComparator := seeded && cached && (← atGate .sandbox (dir / "lakefile.toml").pathExists)
     unless resolveInComparator do
-      if let some out ← atGate .sandbox (resolvePins dir b) then
+      let cheat := if localPackages then some i.lake else none
+      if let some out ← atGate .sandbox (resolvePins dir b cheat) then
         report .sandbox false "no judgment: the judging workspace does not resolve with core's pins"
         showExcerpt out
         throw (.sandbox, .noJudgment)
