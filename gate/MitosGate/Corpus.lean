@@ -604,35 +604,48 @@ def packageIrs (packages : FilePath) : IO (List (String × FilePath)) := do
     if ← ir.isDir then out := out.push (e.fileName, ir)
   return (out.qsort (·.1 < ·.1)).toList
 
-/-- `bwrap`'s arguments for the worker build: those of `Accept.lakeArgv`, with each `(name, copy)`
-of `irs` bound writable at `packages/<name>/.lake/build/ir`, over core's read-only packages. The
-shared build of core stays read-only: it holds the native objects of core's modules. -/
-def buildArgv (dir : FilePath) (b : Builds) (irs : List (String × FilePath)) : Array String :=
-  let v := Accept.lakeArgv dir b Accept.lakeState #["build", "worker"]
-  let binds := irs.foldl (fun a (n, copy) =>
-    a ++ #["--bind", copy.toString, (dir / "packages" / n / ".lake" / "build" / "ir").toString]) #[]
-  v.extract 0 6 ++ binds ++ v.extract 6 v.size
+/-- An overlay reads the original IR tree and directs all writes into private tmpfs.
+On older hosts we bind a writable, fully copied tree instead. -/
+def irMounts (dir : FilePath) (irs : List (String × FilePath)) (overlay : Bool) : Array String :=
+  irs.foldl (fun a (n, src) =>
+    let dst := (dir / "packages" / n / ".lake" / "build" / "ir").toString
+    if overlay then a ++ #["--overlay-src", src.toString, "--tmp-overlay", dst]
+    else a ++ #["--bind", src.toString, dst]) #[]
 
-/-- Builds the worker in the judging directory `dir` as `Worker.build` does, except that a
-writable copy of each package's `ir` folder is bound over core's read-only packages. A plugin that
-imports a library module outside the closure that core's build compiled needs that module's native
-object, which Lake then compiles from its C file into the copy. -/
+/-- Keep the mounts under the read-only packages mount, before the read-only core mounts. -/
+def buildArgv (dir : FilePath) (b : Builds) (irs : List (String × FilePath))
+    (overlay := false) : Array String :=
+  let v := Accept.lakeArgv dir b Accept.lakeState #["build", "worker"]
+  v.extract 0 6 ++ irMounts dir irs overlay ++ v.extract 6 v.size
+
+/-- Probe only the mounts with a trusted command. Neither an unsupported Bubblewrap flag
+nor a kernel without unprivileged overlayfs should stop a build. Never retry judged code. -/
+def canOverlay (dir : FilePath) (b : Builds) (irs : List (String × FilePath)) : IO Bool := do
+  if (← IO.getEnv "MITOS_CHEAT_LAKE_CONFIG") != some "1" || irs.isEmpty then return false
+  let args := #["--ro-bind", "/", "/", "--ro-bind", b.packages.toString,
+                (dir / "packages").toString] ++ irMounts dir irs true ++
+              #["--unshare-net", "--", "/bin/true"]
+  return (← runOutput "bwrap" args dir).exitCode == 0
+
+/-- Gate 7 needs private writable IR even for a library outside core's native build.
+Only the cheat runner opts into copy-on-write. Both paths build and link a fresh worker. -/
 def build (dir : FilePath) (b : Builds) : IO (Except String FilePath) := do
-  let scratch ← IO.FS.createTempDir
-  try
-    let mut irs := #[]
-    for (n, ir) in ← packageIrs b.packages do
-      let copy := scratch / n
-      let (code, out) ← run "cp" #["-a", "--", ir.toString, copy.toString]
-      unless code == 0 do throw <| IO.userError s!"could not copy {ir}: {oneLine out}"
-      irs := irs.push (n, copy)
+  let launch (irs : List (String × FilePath)) (overlay : Bool) : IO (Except String FilePath) := do
     let argv := #["--kill-after=10", toString Worker.buildSeconds, "bwrap"] ++
-      buildArgv dir b irs.toList
+      buildArgv dir b irs overlay
     let r ← runOutput "timeout" argv dir
     if r.exitCode != 0 then return .error (Worker.failureText (r.stdout ++ r.stderr))
     return .ok (← IO.FS.realPath (dir / ".lake" / "build" / "bin" / "worker"))
-  finally
-    IO.FS.removeDirAll scratch
+  let sources ← packageIrs b.packages
+  if ← canOverlay dir b sources then return ← launch sources true
+  IO.FS.withTempDir fun scratch => do
+    let mut copies := #[]
+    for (n, ir) in sources do
+      let copy := scratch / n
+      let (code, out) ← run "cp" #["-a", "--", ir.toString, copy.toString]
+      unless code == 0 do throw <| IO.userError s!"could not copy {ir}: {oneLine out}"
+      copies := copies.push (n, copy)
+    launch copies.toList false
 
 /-- Writes the worker into the judging directory and builds it there, against the build that
 gates 2 to 6 judged: the hashes of `.lake/build/lib/lean` before and after the build must agree on

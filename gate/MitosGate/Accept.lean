@@ -627,17 +627,24 @@ def copyConfigs (src dst : System.FilePath) : IO Unit := do
 
 def judgeConfigs (entry : System.FilePath) := entry / ".lake" / "judge-config"
 
-/-- Writes the judging directory's `lakeState` before any judged code runs. Lake resolves the
-workspace once (`lake resolve-deps`), with only the gate's lakefile and the pinned packages'
-configurations to run, and compiles those configurations into `.lake/config/`. Returns Lake's
-output when the workspace does not resolve, as when a package is checked out at another revision
-than core's pin. -/
-def resolveJudgeLake (dir : System.FilePath) (b : Builds) (reuse := false) : IO (Option String) := do
+/-- Prepare fresh, private Lake state. A seed only contains compiled configurations
+from the gate's own resolution under the core build lock. -/
+def seedJudgeLake (dir : System.FilePath) (b : Builds) (reuse : Bool) : IO Bool := do
   initLakeState dir
   if reuse && (← (judgeConfigs b.core).isDir) then
     copyConfigs (judgeConfigs b.core) (dir / ".lake" / "config")
+    return true
+  return false
+
+def resolvePins (dir : System.FilePath) (b : Builds) : IO (Option String) := do
   let r ← runOutput "bwrap" (lakeArgv dir b [] #["resolve-deps"]) dir
   return if r.exitCode == 0 then none else some (r.stdout ++ r.stderr)
+
+/-- Resolve before any judged source runs, compiling the pinned package configurations
+into the private state. Return the diagnostic when the workspace does not resolve. -/
+def resolveJudgeLake (dir : System.FilePath) (b : Builds) (reuse := false) : IO (Option String) := do
+  discard <| seedJudgeLake dir b reuse
+  resolvePins dir b
 
 def runComparator (dir : System.FilePath) (b : Builds) (config : String)
     (cached := false) :
@@ -831,12 +838,9 @@ structure ModelFailure where
   output : String
   cause : Cause
 
-def judgeModel (m : LockedModels) (dir : System.FilePath) (b : Builds)
-    (cached := false) :
-    IO (Except ModelFailure Unit) := do
-  if let .error reason := ← examplesLayout m then
-    return .error { reason, output := "", cause := .judged }
-  let ex ← runComparator dir b "examples.json" cached
+-- The caller checks examplesLayout once on the same immutable inputs before resolving Lake.
+private def judgeModel (m : LockedModels) (dir : System.FilePath) (b : Builds)
+    (ex : Judgment) (cached : Bool) : IO (Except ModelFailure Unit) := do
   if let .failed f := ex.outcome then
     let cause := ex.cause f
     return .error { reason := examplesFailure m.model cause f, output := ex.output, cause }
@@ -1098,6 +1102,24 @@ def builds (c : Config) (i : Inputs) (reuse := false) (cacheChallenges := false)
     else CoreBuild.ensure root packages inputs files
   return (r.map (⟨packages, ·⟩), if temporary then some root else none)
 
+/-- On the revision pinned by `useExports`, both `lake resolve-deps` and `lake env`
+call `loadWorkspace` for a project with a lakefile. The comparator's `safeResolveWorkspace`
+runs `lake env` inside the sandbox before any solution build. With the challenge export
+already present, its first build is the examples module. Fail closed unless Lake reached
+that build. No judged code runs before this prefix is produced. -/
+def resolvedExamples (model stdout : String) : Bool :=
+  stdout.startsWith ("Resolving dependencies\nBuilding " ++ examplesModule model ++ "\n")
+
+theorem resolvedExamples_iff (model stdout : String) :
+    resolvedExamples model stdout = true ↔
+      ∃ rest, stdout = "Resolving dependencies\nBuilding " ++ examplesModule model ++ "\n" ++ rest := by
+  simp only [resolvedExamples, String.startsWith_string_iff]
+  constructor
+  · rintro ⟨t, ht⟩
+    exact ⟨String.ofList t, String.toList_injective (by simp [← ht])⟩
+  · rintro ⟨rest, rfl⟩
+    exact ⟨rest.toList, by simp⟩
+
 def judge (c : Config) (built : BuiltCheck) (corpus : CorpusCheck) (i : Inputs)
     (chal adequacyChal : String) : GateM Unit := do
   let m := i.models
@@ -1138,12 +1160,21 @@ def judge (c : Config) (built : BuiltCheck) (corpus : CorpusCheck) (i : Inputs)
         report .adequacy false reason
         throw (.adequacy, .judged)
       | .ok () => pure ()
-    if let some out ← atGate .sandbox (resolveJudgeLake dir b reuse) then
-      report .sandbox false "no judgment: the judging workspace does not resolve with core's pins"
-      showExcerpt out
-      throw (.sandbox, .noJudgment)
+    let seeded ← atGate .sandbox (seedJudgeLake dir b reuse)
     let cached ← if cacheChallenges then atGate .sandbox (exportsReady b.core) else pure false
-    let model ← atGate .adequacy (judgeModel m dir b cached)
+    -- Without a lakefile, `lake env` prints the toolchain environment without loading a project.
+    let resolveInComparator := seeded && cached && (← atGate .sandbox (dir / "lakefile.toml").pathExists)
+    unless resolveInComparator do
+      if let some out ← atGate .sandbox (resolvePins dir b) then
+        report .sandbox false "no judgment: the judging workspace does not resolve with core's pins"
+        showExcerpt out
+        throw (.sandbox, .noJudgment)
+    let ex ← atGate .adequacy (runComparator dir b "examples.json" cached)
+    if resolveInComparator && !resolvedExamples m.model ex.streams.stdout then
+      report .sandbox false "no judgment: the examples comparator did not confirm workspace resolution"
+      showExcerpt ex.output
+      throw (.sandbox, .noJudgment)
+    let model ← atGate .adequacy (judgeModel m dir b ex cached)
     let before ← atGate .adequacy (buildOutputs dir).run
     let comparator ← runComparator dir b "comparator.json"
     pluginGates c comparator do
