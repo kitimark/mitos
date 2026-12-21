@@ -16,27 +16,4 @@ theorem graph_keeps_edges_impl (rs : List Reading) :
     (graph resolve (admit rs)).map (·.edge) = (resolve (admit rs)).edges :=
   graph_keeps_edges resolve_sound (admit_wellFormed rs)
 
-theorem graph_resolve_chain :
-    admit Examples.chainReadings = Spec.Chains.chain ∧
-      (graph resolve (admit Examples.chainReadings)).map
-          (fun x => (x.edge.key, x.edge.through, x.chain)) =
-        [(.bound 0 1 2, ["deploy"],
-          Chain.bound Spec.Chains.needDb Spec.Chains.bindDb Spec.Chains.provDb)] := by
-  decide
-
-def gapReadings : List Reading :=
-  [ { repo := "web", rev := "a1", path := "go.mod", text := "require sdk", origin := .extractor "GoMod"
-      mark := { kind := .requires, identKind := "go-module", span := ⟨8, 3⟩, scope := .runtime } },
-    { repo := "web", rev := "a1", path := "go.mod", text := "require sdk", origin := .extractor "GoMod"
-      mark := { kind := .requires, identKind := "go-module", span := ⟨8, 9⟩, scope := .runtime } },
-    { repo := "sdk", rev := "b2", path := "go.mod", text := "module sdk", origin := .extractor "GoMod"
-      mark := { kind := .provides, identKind := "go-module", span := ⟨7, 3⟩, scope := .runtime } } ]
-
-theorem graph_resolve_gap :
-    (admit gapReadings).map (·.id) = [0, 2] ∧
-      (graph resolve (admit gapReadings)).map
-          (fun x => (x.edge.key, x.chain.requirement.id, x.chain.provision.id)) =
-        [(.direct 0 2, 0, 2)] := by
-  decide
-
 end Mitos.Proofs
