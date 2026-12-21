@@ -4,6 +4,7 @@ public import MitosGate.DecideList
 public import MitosGate.ShardAggregate
 public import MitosGate.SuitesRecord
 import all Init.Data.Repr
+import Mathlib.Data.List.Basic
 
 @[expose] public section
 
@@ -350,12 +351,6 @@ theorem checkSlot_ok_iff (dirPrefix : String) (expectedId : CheckoutIdentity)
       rw [hlen] at hev
       simp [checkSlot, hver, hid, hmod, hres, hlen, hrm, hev, rowsMatch_map_path hrm]
 
-private theorem flatten_map_eq_flatMap {α β : Type} (l : List α) (f : α → List β) :
-    (l.map f).flatten = l.flatMap f := by
-  induction l with
-  | nil => rfl
-  | cons x xs ih => simp [ih]
-
 private theorem verdict_eq_accept_length {i : VerifyInput} {n c : Nat}
     (h : verdict i = .accept n c) :
     n = i.inventory.length ∧ c = i.count := by
@@ -436,8 +431,8 @@ theorem verifyAccepts (i : VerifyInput) :
       (List.range i.count).map fun k => (byMod i.inventory i.count k).map (·.path)
     have hrecLen : recByShard.length = i.count := by simp [recByShard]
     have hflat : recByShard.flatten = (List.range i.count).flatMap (byMod (i.inventory.map (·.path)) i.count) := by
-      simp only [recByShard, flatten_map_eq_flatMap]
-      apply IndexMod.flatMap_range_congr
+      simp only [recByShard, ← List.flatMap_def]
+      apply List.flatMap_congr
       intro k _
       exact (IndexMod.byMod_map (·.path) i.inventory i.count k).symm
     have hperm : recByShard.flatten.Perm (i.inventory.map (·.path)) := by

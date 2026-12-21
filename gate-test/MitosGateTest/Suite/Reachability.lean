@@ -1,11 +1,11 @@
 module
 
-public import MitosGate.DecideList
 public import MitosGate.ImportsCli
 public import MitosGate.Lock
 public import MitosGateTest.Suite
 meta import MitosGateTest.Suite
 public import MitosGateTest.Workspace
+public import Mathlib.Data.List.Sort
 
 @[expose] public section
 
@@ -255,7 +255,7 @@ def hygieneFindings (gateDir : FilePath) : IO (List String) := do
   for e in ← gateDir.readDir do
     if e.fileName.endsWith "-test.sh" && !e.fileName.startsWith "." then names := e.fileName :: names
   let mut out := []
-  for name in DecideList.sortStrings names do
+  for name in names.insertionSort (· ≤ ·) do
     for (n, line) in logicalLines (← IO.FS.readFile (gateDir / name)) do
       if (commands line).any runsProbe then
         out := out ++ [s!"gate/{name}:{n}: runs a Lean probe; a Lean check is a suite of lake test, not a step of a gate/*-test.sh script"]

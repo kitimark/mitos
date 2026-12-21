@@ -2,6 +2,7 @@ module
 
 public import MitosGate.Base.Text
 public import MitosGate.Util
+import Mathlib.Data.List.TakeWhile
 
 @[expose] public section
 
@@ -30,22 +31,22 @@ def maxLines : Nat := errorMessages * (messageLines + 1) + tailLines
 example : maxLines = 120 := rfl
 
 -- Structural prefix tests reduce in the kernel on both toolchains.
-def isError (l : String) : Bool := Base.Text.isPrefix "error:".toList l.toList
+def isError (l : String) : Bool := List.isPrefixOf "error:".toList l.toList
 
 def isHeader (l : String) : Bool :=
   let cs := l.toList
-  isError l || Base.Text.isPrefix "warning:".toList cs ||
-    Base.Text.isPrefix "info:".toList cs || Base.Text.isPrefix "trace:".toList cs
+  isError l || List.isPrefixOf "warning:".toList cs ||
+    List.isPrefixOf "info:".toList cs || List.isPrefixOf "trace:".toList cs
 
 theorem isError_eq (l : String) : isError l = l.startsWith "error:" := by
   rw [Bool.eq_iff_iff]
-  simp only [isError, Base.Text.isPrefix_iff, String.startsWith_string_iff]
+  simp only [isError, List.isPrefixOf_iff_prefix, String.startsWith_string_iff]
 
 theorem isHeader_eq (l : String) : isHeader l =
     (l.startsWith "error:" || l.startsWith "warning:" || l.startsWith "info:" || l.startsWith "trace:") := by
   rw [Bool.eq_iff_iff]
   simp only [isHeader, isError_eq, Bool.or_eq_true,
-    Base.Text.isPrefix_iff, String.startsWith_string_iff]
+    List.isPrefixOf_iff_prefix, String.startsWith_string_iff]
 
 inductive Piece where
   | line (l : String)
@@ -95,26 +96,6 @@ example : selection (["error: a", "goal", "warning: w"] ++ List.replicate 17 "x"
     [.line "error: a", .line "goal", .gap 3] ++ (List.replicate 15 "x").map .line := by
   decide +kernel
 
-theorem mem_takeWhile_imp {α : Type} {p : α → Bool} {ls : List α} {l : α}
-    (h : l ∈ ls.takeWhile p) : p l = true := by
-  induction ls with
-  | nil => simp at h
-  | cons a ls ih =>
-    rw [List.takeWhile_cons] at h
-    split at h
-    · rcases List.mem_cons.mp h with rfl | h
-      · assumption
-      · exact ih h
-    · simp at h
-
-theorem dropWhile_eq_nil_iff {α : Type} {p : α → Bool} {ls : List α} :
-    ls.dropWhile p = [] ↔ ∀ l ∈ ls, p l = true := by
-  induction ls with
-  | nil => simp
-  | cons a ls ih =>
-    rw [List.dropWhile_cons]
-    split <;> simp_all
-
 theorem isHeader_of_isError {l : String} (h : isError l = true) : isHeader l = true := by
   simp [isHeader, h]
 
@@ -147,7 +128,7 @@ theorem messageBody_append_drop (rest : List String) :
 theorem messageBody_no_error (rest : List String) : (messageBody rest).filter isError = [] := by
   rw [List.filter_eq_nil_iff]
   intro l hl he
-  have hm := mem_takeWhile_imp (List.mem_of_mem_take hl)
+  have hm := List.mem_takeWhile_imp (List.mem_of_mem_take hl)
   simp [isHeader_of_isError he] at hm
 
 theorem split_at_error {ls rest : List String} {e : String}
@@ -165,7 +146,7 @@ theorem errors_at_error {ls rest : List String} {e : String}
   have ht : (ls.takeWhile (!isError ·)).filter isError = [] := by
     rw [List.filter_eq_nil_iff]
     intro l hl hl'
-    have := mem_takeWhile_imp hl
+    have := List.mem_takeWhile_imp hl
     simp [hl'] at this
   conv => lhs; rw [split_at_error h]
   rw [List.filter_append, ht, List.nil_append, List.filter_cons_of_pos he, List.filter_append,
@@ -177,7 +158,7 @@ theorem pieces_of_no_error {ls : List String} (h : ∀ l ∈ ls, isError l = fal
   | zero => rfl
   | succ n =>
     have : ls.dropWhile (!isError ·) = [] := by
-      rw [dropWhile_eq_nil_iff]
+      rw [List.dropWhile_eq_nil_iff]
       intro l hl
       simp [h l hl]
     simp only [pieces, this]
@@ -242,7 +223,7 @@ theorem pieces_shows_errors (n : Nat) (ls tail : List String) :
     rw [pieces]
     split
     · rename_i h
-      rw [dropWhile_eq_nil_iff] at h
+      rw [List.dropWhile_eq_nil_iff] at h
       have : ls.filter isError = [] := by
         rw [List.filter_eq_nil_iff]
         intro l hl hl'

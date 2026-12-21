@@ -16,12 +16,12 @@ private def lower (s : String) : String :=
     if 'A' ≤ c && c ≤ 'Z' then Char.ofNat (c.toNat + 32) else c)
 
 private def lowerStartsWith (s pattern : String) : Bool :=
-  Base.Text.isPrefix pattern.toList (lower s).toList
+  List.isPrefixOf pattern.toList (lower s).toList
 
 private theorem lowerStartsWith_eq (s pattern : String) :
     lowerStartsWith s pattern = (lower s).startsWith pattern := by
   rw [Bool.eq_iff_iff]
-  simp only [lowerStartsWith, Base.Text.isPrefix_iff, String.startsWith_string_iff]
+  simp only [lowerStartsWith, List.isPrefixOf_iff_prefix, String.startsWith_string_iff]
 
 private def immutableAction (name ref : String) : Bool :=
   let stem := (name ++ "@").toList

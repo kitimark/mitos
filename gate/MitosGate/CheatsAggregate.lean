@@ -69,11 +69,7 @@ private theorem flatten_eq_flatMap_of_get {α : Type} (xs : List (List α)) (n :
     · intro k hk1 hk2
       have hkn : k < n := by simpa [List.length_range] using hk2
       simpa [List.getElem_range] using hget k hkn
-  rw [hmap]
-  clear hmap hlen hget xs
-  induction List.range n with
-  | nil => rfl
-  | cons a as ih => simp [ih]
+  rw [hmap, List.flatMap_def]
 
 def AggregateAccepts : Prop :=
   ∀ i, (∃ plan, verdict i = .accept plan) ↔

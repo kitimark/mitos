@@ -9,6 +9,8 @@ public import MitosGate.CheatsShard
 import all Init.Data.Repr
 import all Init.Data.String.Defs
 import all Init.Data.List.SplitOn.Basic
+public import Batteries.Data.List.Basic
+import Batteries.Data.List.Lemmas
 
 @[expose] public section
 
@@ -18,26 +20,8 @@ export MitosGate.Parallel (Sched mayStart Reach Inv start?_isSome start?_measure
 
 open Accept (GateId Cause)
 
-def stripPrefix? : List Char → List Char → Option (List Char)
-  | [], cs => some cs
-  | _ :: _, [] => none
-  | p :: ps, c :: cs => if p = c then stripPrefix? ps cs else none
-
-theorem stripPrefix?_eq_some_iff {p cs r : List Char} :
-    stripPrefix? p cs = some r ↔ cs = p ++ r := by
-  induction p generalizing cs with
-  | nil => simp [stripPrefix?, eq_comm]
-  | cons a p ih =>
-    cases cs with
-    | nil => simp [stripPrefix?]
-    | cons c cs =>
-      simp only [stripPrefix?, List.cons_append, List.cons.injEq]
-      split
-      · rename_i h; subst h; simp [ih]
-      · rename_i h; simp only [reduceCtorEq, false_iff, not_and]; intro h'; exact absurd h'.symm h
-
-theorem stripPrefix?_append (p r : List Char) : stripPrefix? p (p ++ r) = some r :=
-  stripPrefix?_eq_some_iff.mpr rfl
+theorem eq_of_dropPrefix? {p cs r : List Char} (h : cs.dropPrefix? p = some r) : cs = p ++ r := by
+  simpa using List.dropPrefix?_eq_some_iff.mp h
 
 def printed (ls : List String) : List Char := ls.flatMap fun l => l.toList ++ ['\n']
 
@@ -122,7 +106,7 @@ example : toString (Verdict.rejected .lint .judged).render =
     "VERDICT: REJECTED (gate 1: lint)" := by decide
 
 def gateOf? (cs : List Char) : Option (GateId × List Char) :=
-  GateId.all.findSome? fun g => (stripPrefix? (toString g.num ++ ": " ++ g.name).toList cs).map (g, ·)
+  GateId.all.findSome? fun g => (cs.dropPrefix? (toString g.num ++ ": " ++ g.name).toList).map (g, ·)
 
 def Cause.all : List Cause := [.judged, .ioError, .noJudgment]
 
@@ -130,13 +114,13 @@ def causeOf? (cs : List Char) : Option Cause := Cause.all.find? (causeBytes · =
 
 def Verdict.parseChars (cs : List Char) : Option Verdict :=
   if cs = acceptedLine then some .accepted
-  else match stripPrefix? gateTag cs with
+  else match cs.dropPrefix? gateTag with
     | some rest =>
       match gateOf? rest with
       | some (g, tail) => (causeOf? tail).map (.rejected g)
       | none => none
     | none =>
-      match stripPrefix? recordTag cs with
+      match cs.dropPrefix? recordTag with
       | some rest => if rest.getLast? = some ')' then some (.unrecorded (String.ofList rest.dropLast)) else none
       | none => none
 
@@ -144,7 +128,7 @@ def Verdict.parse (l : String) : Option Verdict := Verdict.parseChars l.toList
 
 theorem gateOf?_render (g : GateId) (tail : List Char) :
     gateOf? ((toString g.num ++ ": " ++ g.name).toList ++ tail) = some (g, tail) := by
-  cases g <;> simp [gateOf?, GateId.all, GateId.num, GateId.name, stripPrefix?, List.findSome?,
+  cases g <;> simp [gateOf?, GateId.all, GateId.num, GateId.name, List.dropPrefix?, List.findSome?,
     Nat.toDigits_of_lt_base, Nat.digitChar]
 
 theorem gateOf?_eq_some {cs : List Char} {g : GateId} {tail : List Char}
@@ -152,19 +136,7 @@ theorem gateOf?_eq_some {cs : List Char} {g : GateId} {tail : List Char}
   obtain ⟨g', -, hg'⟩ := List.exists_of_findSome?_eq_some h
   obtain ⟨t, ht, he⟩ := Option.map_eq_some_iff.mp hg'
   cases he
-  exact stripPrefix?_eq_some_iff.mp ht
-
-theorem eq_dropLast_append {l : List Char} {a : Char} (h : l.getLast? = some a) :
-    l = l.dropLast ++ [a] := by
-  cases hr : l.reverse with
-  | nil => simp at hr; subst hr; simp at h
-  | cons b rest =>
-    have hl : l = rest.reverse ++ [b] := by
-      rw [← List.reverse_reverse l, hr]; simp
-    subst hl
-    simp only [List.getLast?_concat, Option.some.injEq] at h
-    subst h
-    simp
+  exact eq_of_dropPrefix? ht
 
 theorem causeOf?_eq_some_iff {cs : List Char} {c : Cause} :
     causeOf? cs = some c ↔ cs = causeBytes c := by
@@ -189,8 +161,8 @@ theorem recordTag_ne_accepted (x : List Char) : recordTag ++ x ≠ acceptedLine 
   have := congrArg List.length e
   simp [recordTag, acceptedLine] at this
 
-theorem stripPrefix?_gateTag_recordTag (x : List Char) : stripPrefix? gateTag (recordTag ++ x) = none := by
-  simp [gateTag, recordTag, stripPrefix?]
+theorem dropPrefix?_recordTag_gateTag (x : List Char) : (recordTag ++ x).dropPrefix? gateTag = none := by
+  simp [gateTag, recordTag, List.dropPrefix?]
 
 theorem Verdict.parse_eq_some_iff {l : String} {v : Verdict} :
     Verdict.parse l = some v ↔ l.toList = v.render.bytes := by
@@ -205,7 +177,7 @@ theorem Verdict.parse_eq_some_iff {l : String} {v : Verdict} :
         split at h
         · rename_i g tail hg
           obtain ⟨c, hc, rfl⟩ := Option.map_eq_some_iff.mp h
-          rw [stripPrefix?_eq_some_iff.mp hrest, gateOf?_eq_some hg, causeOf?_eq_some_iff.mp hc]
+          rw [eq_of_dropPrefix? hrest, gateOf?_eq_some hg, causeOf?_eq_some_iff.mp hc]
           simp
         · cases h
       · split at h
@@ -213,8 +185,9 @@ theorem Verdict.parse_eq_some_iff {l : String} {v : Verdict} :
           split at h
           · rename_i hl
             cases h
-            rw [stripPrefix?_eq_some_iff.mp hrest]
-            simpa using eq_dropLast_append hl
+            rw [eq_of_dropPrefix? hrest]
+            obtain ⟨ys, rfl⟩ := List.getLast?_eq_some_iff.mp hl
+            simp
           · cases h
         · cases h
   · intro h
@@ -222,12 +195,12 @@ theorem Verdict.parse_eq_some_iff {l : String} {v : Verdict} :
     cases v with
     | accepted => simp
     | rejected g c =>
-      simp only [List.append_assoc, gateTag_ne_accepted, ↓reduceIte, stripPrefix?_append,
-        gateOf?_render]
+      simp only [List.append_assoc, gateTag_ne_accepted, ↓reduceIte,
+        List.dropPrefix?_append_of_beq, BEq.rfl, gateOf?_render]
       simp [causeOf?_eq_some_iff.mpr rfl]
     | unrecorded why =>
-      simp only [List.append_assoc, recordTag_ne_accepted, ↓reduceIte, stripPrefix?_gateTag_recordTag,
-        stripPrefix?_append]
+      simp only [List.append_assoc, recordTag_ne_accepted, ↓reduceIte, dropPrefix?_recordTag_gateTag,
+        List.dropPrefix?_append_of_beq, BEq.rfl]
       simp
 
 theorem Verdict.parse_render (v : Verdict) : Verdict.parse (toString v.render) = some v :=
@@ -876,8 +849,8 @@ example : ((Expect.parse "full=0\ncomparator_only=reject@0\nlock_append=a\nlock_
 def failTag : List Char := (GateId.lint.label ++ ": FAIL").toList
 
 def violationCount (l : List Char) : Option Nat := do
-  let r ← stripPrefix? (failTag ++ " — ".toList) l
-  let d ← (stripPrefix? " violation(s)".toList.reverse r.reverse).map List.reverse
+  let r ← l.dropPrefix? (failTag ++ " — ".toList)
+  let d ← (r.reverse.dropPrefix? " violation(s)".toList.reverse).map List.reverse
   if d ≠ [] ∧ d.all Char.isDigit then some (d.foldl (fun n c => 10 * n + (c.toNat - '0'.toNat)) 0)
   else none
 

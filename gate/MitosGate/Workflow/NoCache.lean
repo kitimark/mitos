@@ -50,7 +50,7 @@ where
     | c :: rest => m prev (c :: rest) || go (some c) rest
 
 private def lit (s : String) (cs : List Char) : Option (List Char) :=
-  if isPrefix s.toList cs then some (cs.drop s.length) else none
+  if List.isPrefixOf s.toList cs then some (cs.drop s.length) else none
 
 /-- `\s+`, greedy. -/
 private def spaces1 : List Char → Option (List Char)
@@ -67,7 +67,7 @@ private def nameEnd (cs : List Char) : Bool := (lit "LAKE_NO_CACHE" cs).any word
 
 /-- `lake` as a word of its own: not after a path character, and then a space or the end. -/
 def lakeCall (prev : Option Char) (cs : List Char) : Bool :=
-  (prev.all fun p => !pathChar p) && isPrefix "lake".toList cs &&
+  (prev.all fun p => !pathChar p) && List.isPrefixOf "lake".toList cs &&
     (cs.drop 4).head?.all pySpace
 
 /-- Both the serial and the partitioned entry points start Lake. The list
@@ -77,12 +77,12 @@ def acceptCall (cs : List Char) : Bool :=
   (args.bind (lit "accept-ci") |>.bind spaces1 |>.bind (lit "run")).any wordEnd ||
     (args.bind (lit "accept") |>.bind spaces1 |>.bind (lit "--all")
       |>.bind spaces1 |>.bind (lit "--")).any fun r =>
-      isPrefix "record".toList r || isPrefix "no-record".toList r || isPrefix "lint-only".toList r
+      List.isPrefixOf "record".toList r || List.isPrefixOf "no-record".toList r || List.isPrefixOf "lint-only".toList r
 
 /-- The native mode starts the vendor build. Keep recognizing the retired spelling too. -/
 def gateTestsRun (cs : List Char) : Bool :=
-  ((lit "gate-tests.py" cs).bind spaces1).any (isPrefix "run".toList) ||
-    ((lit "mitos-test" cs).bind spaces1).any (isPrefix "--native".toList)
+  ((lit "gate-tests.py" cs).bind spaces1).any (List.isPrefixOf "run".toList) ||
+    ((lit "mitos-test" cs).bind spaces1).any (List.isPrefixOf "--native".toList)
 
 /-- `mitos-gate\s+cheats(?!\s+aggregate\b)` -/
 def cheatsCall (cs : List Char) : Bool :=
@@ -132,7 +132,7 @@ private def valueOne : List Char → Bool
 def unsets (s : String) : Bool :=
   search (fun prev r =>
     ((lit "unset" r).bind spaces1).any (unsetFlags r.length) || envUnset r ||
-    ((prev.all fun p => !(word p || p == '-')) && isPrefix "--try-cache".toList r &&
+    ((prev.all fun p => !(word p || p == '-')) && List.isPrefixOf "--try-cache".toList r &&
       wordEnd (r.drop 11)) ||
     (wordStart prev && (lit "LAKE_NO_CACHE=" r).any fun v => !valueOne v)) s.toList
 
@@ -204,7 +204,7 @@ theorem isLakeStep_of_lake {pre rest : List Char} {c : Char}
   have : search (fun prev r => lakeCall prev r) (pre ++ "lake".toList ++ c :: rest) = true := by
     rw [search_iff]
     refine ⟨pre, "lake".toList ++ c :: rest, by simp, ?_⟩
-    simp [lakeCall, hpre, hc, isPrefix_iff]
+    simp [lakeCall, hpre, hc]
   unfold isLakeStep
   simp only [String.toList_ofList, this, Bool.true_or]
 

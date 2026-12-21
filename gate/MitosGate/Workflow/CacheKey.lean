@@ -125,7 +125,7 @@ private def setupStep (s : Node) (tree : String) : Bool :=
 /-- The index of the last step whose name begins with `name`. -/
 private def lastNamed (steps : List Node) (name : String) : Option Nat :=
   ((steps.zipIdx.filter fun (s, _) =>
-    (textAt s [.key "name"]).any fun t => isPrefix name.toList t.toList).map Prod.snd).getLast?
+    (textAt s [.key "name"]).any fun t => List.isPrefixOf name.toList t.toList).map Prod.snd).getLast?
 
 /-- The workflow starts on the completion of the workflow named `Land`. -/
 def followsLand (d : Doc) : Bool :=
@@ -150,7 +150,7 @@ private def lastTwo (l : Leaf) : Option (String × String) :=
 /-- A decoded `name` that begins `lake-tree`, at any depth. -/
 def namesTree (d : Doc) : Bool :=
   d.leaves.any fun l => match l.path.getLast?, l.value with
-    | some (.key "name"), .text v => isPrefix "lake-tree".toList v.toList
+    | some (.key "name"), .text v => List.isPrefixOf "lake-tree".toList v.toList
     | _, _ => false
 
 /-- The `with: name: lake-tree` entries of the steps of `job`, or of every job. -/
@@ -208,7 +208,7 @@ def rules (files : List (String × String)) (docs : List (String × Doc)) (expec
   let build := (ci.map (jobSteps · "build")).getD []
   let steps := (su.map actionSteps).getD []
   let ciText := (files.lookup ciPath).getD ""
-  let followers := (docs.filter fun (p, d) => isPrefix ".github/workflows/".toList p.toList &&
+  let followers := (docs.filter fun (p, d) => List.isPrefixOf ".github/workflows/".toList p.toList &&
     followsLand d).map Prod.fst
   let namers := (files.filter fun (p, text) => namesTreeFile text (docs.lookup p)).map Prod.fst
   let namers := namers.toArray.qsort (· < ·) |>.toList
@@ -238,7 +238,7 @@ def rules (files : List (String × String)) (docs : List (String × Doc)) (expec
     (namers == [setupPath, ciPath], "a workflow other than ci reads or writes lake-tree"),
     ((ci.map (treeNames · none)) == some 2, "ci names lake-tree outside build and prove"),
     ((ci.map (treeNames · (some "prove"))).getD 0 != 0, "prove does not read the build job's tree"),
-    (!(docs.any fun (p, d) => isPrefix ".github/workflows/".toList p.toList && retiredInput d),
+    (!(docs.any fun (p, d) => List.isPrefixOf ".github/workflows/".toList p.toList && retiredInput d),
       "a workflow passes a retired setup input"),
     (((ci.map (jobSteps · "lane")).getD []).any (setupStep · "artifact"),
       "the lanes do not take this run's tree") ]

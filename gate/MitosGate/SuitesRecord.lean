@@ -88,15 +88,15 @@ def logFileName (pos : Nat) : String :=
   pad ++ s ++ ".log"
 
 def stripPrefix (pre s : String) : Option String :=
-  if isPrefix pre.toList s.toList then
+  if List.isPrefixOf pre.toList s.toList then
     some (String.ofList (s.toList.drop pre.toList.length))
   else
     none
 
 theorem stripPrefix_append (pre s : String) :
     stripPrefix pre (pre ++ s) = some s := by
-  have hp : isPrefix pre.toList (pre.toList ++ s.toList) = true := by
-    rw [isPrefix_iff]
+  have hp : List.isPrefixOf pre.toList (pre.toList ++ s.toList) = true := by
+    rw [List.isPrefixOf_iff_prefix]
     exact List.prefix_append pre.toList s.toList
   simp only [stripPrefix, String.toList_append, hp, ↓reduceIte, List.drop_left, String.ofList_toList]
 

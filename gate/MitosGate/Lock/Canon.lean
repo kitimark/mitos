@@ -2,6 +2,7 @@ module
 
 public import Lean
 import all Init.Prelude
+import Std.Data.String.ToNat
 
 @[expose] public section
 
@@ -75,12 +76,6 @@ theorem semi_not_in_toString (n : Nat) : ';' ∉ (toString n).toList := by
     (by simpa [Nat.toString_eq_repr, Nat.toList_repr] using h)
   simp [Char.isDigit] at hd
 
-theorem toString_nat_injective {a b : Nat} (h : toString a = toString b) : a = b := by
-  have hdigits : Nat.toDigits 10 a = Nat.toDigits 10 b := by
-    simpa [Nat.toString_eq_repr, Nat.toList_repr] using congrArg String.toList h
-  have := congrArg (Nat.ofDigitChars 10 · 0) hdigits
-  simpa [Nat.ofDigitChars_ten_toDigits] using this
-
 theorem append_term_splits {a b r1 r2 : List Char}
     (ha : ';' ∉ a) (hb : ';' ∉ b)
     (h : a ++ ';' :: r1 = b ++ ';' :: r2) : a = b ∧ r1 = r2 := by
@@ -121,7 +116,7 @@ theorem splits_nat : Splits encNat := by
   have h' : (toString a).toList ++ ';' :: r1 = (toString b).toList ++ ';' :: r2 := by
     simpa [encNat] using h
   have ⟨hd, hr⟩ := append_term_splits (semi_not_in_toString a) (semi_not_in_toString b) h'
-  exact ⟨toString_nat_injective (String.toList_injective hd), hr⟩
+  exact ⟨Nat.repr_injective (String.toList_injective hd), hr⟩
 
 def encStr (s : String) : List Char := encNat s.length ++ s.toList
 

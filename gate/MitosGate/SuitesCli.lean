@@ -9,6 +9,7 @@ public import MitosGate.SuitesAudit
 public import MitosGate.SuitesRecord
 public import MitosGate.SuitesVerify
 public import MitosGate.Util
+public import Mathlib.Data.List.Sort
 import all MitosGate.Base.Text
 import all Init.Data.Repr
 
@@ -208,7 +209,7 @@ def discoverInventory (root : System.FilePath) (spec : InventorySpec)
       rawNames := rawNames ++ [e.fileName]
     else if !spec.script && onlyName.isNone then
       throw <| IO.userError s!"not a Lean suite file: {spec.dir}/{e.fileName}"
-  let names := DecideList.sortStrings rawNames
+  let names := rawNames.insertionSort (· ≤ ·)
   let mut suites : List SuiteEntry := []
   for name in names do
     let filePath := suiteDir / name

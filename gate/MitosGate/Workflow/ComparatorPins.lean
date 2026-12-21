@@ -30,7 +30,7 @@ def canaryPrefix : String := canaryLead ++ canaryLine ++ "\n"
 def isCommand (script : String) : Bool := script == command
 
 def startsCanary (script : String) : Bool :=
-  Base.Text.isPrefix canaryPrefix.toList script.toList
+  List.isPrefixOf canaryPrefix.toList script.toList
 
 private def entryOk (accepts : String → Bool) (entry : String × Node) : Bool :=
   match entry.2 with

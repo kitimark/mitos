@@ -6,19 +6,10 @@ public import Batteries.Data.List.Perm
 
 namespace MitosGate.DecideList
 
-def insertLine (x : String) : List String → List String
-  | [] => [x]
-  | y :: ys => if y < x then y :: insertLine x ys else x :: y :: ys
-
-/-- `List.mergeSort` does not reduce under `decide`. -/
-def sortStrings : List String → List String
-  | [] => []
-  | x :: xs => insertLine x (sortStrings xs)
-
 def nodupList (xs : List String) : Bool :=
   decide (xs.Nodup)
 
-/-- Coverage is membership, not a sorted spelling. `sortStrings` stays for the timing table. -/
+/-- Coverage is membership, not a sorted spelling. The timing table sorts with `List.insertionSort`. -/
 def sameNames (a b : List String) : Bool :=
   nodupList a && nodupList b && a.length == b.length && a.all (b.contains)
 
