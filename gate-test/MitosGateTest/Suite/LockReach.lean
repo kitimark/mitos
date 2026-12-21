@@ -3,6 +3,7 @@ module
 public import MitosGate.Util
 public import MitosGateTest.Suite
 meta import MitosGateTest.Suite
+public import MitosGateTest.Suite.LockPackageManifest
 public import MitosGateTest.Workspace
 
 @[expose] public section
@@ -111,7 +112,8 @@ packages linked. -/
 def tree (fx : Fx) (name : String) : IO FilePath := do
   let d := fx.tmp / name
   IO.FS.createDirAll (d / "core" / "Mitos")
-  for rel in ["statements.lock", "lake-manifest.json", "core/lake-manifest.json", "core/Mitos/Core.lean"] do
+  for rel in ["statements.lock", "lake-manifest.json", "core/lake-manifest.json", "core/Mitos/Core.lean"] ++
+      Workspace.dependentManifests do
     MitosGate.copyFile (fx.root / rel) (d / rel)
   Workspace.runOk "cp" #["-R", (fx.root / "core/Mitos/Core").toString, (d / "core/Mitos/Core").toString]
   packages fx d
@@ -179,7 +181,8 @@ def copies (fx : Fx) : CheckM Unit := do
 
   let nocore := fx.tmp / "nocore"
   IO.FS.createDirAll (nocore / "core")
-  for rel in ["statements.lock", "lake-manifest.json", "core/lake-manifest.json"] do
+  for rel in ["statements.lock", "lake-manifest.json", "core/lake-manifest.json"] ++
+      Workspace.dependentManifests do
     MitosGate.copyFile (fx.root / rel) (nocore / rel)
   tree.packages fx nocore
   judge "lock --check fails where core/Mitos/Core is not a folder" (← fx.gate nocore check) 1
@@ -214,6 +217,7 @@ def toyBuild (toy : FilePath) (header : String) : IO (Bool × String) := do
     let o ← proc "lake" args dir
     log := log ++ o.stdout ++ o.stderr
     unless o.exitCode == 0 do return (false, log)
+  LockPackageManifest.writeDependents toy
   return (true, log)
 
 def toyCases (fx : Fx) : CheckM Unit := do
