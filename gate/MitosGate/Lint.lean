@@ -705,6 +705,47 @@ def componentRulesFor (allowed : List String) : List Rule :=
 def wordRule? (rules : List Rule) (c : String) : Option Rule :=
   rules.find? fun r => r.tokenComponent == some c || r.tokenComponent.map (· ++ "%") == some c
 
+/-- Build one lookup per token scan. The specification retains the first matching
+rule, including when one rule's percent spelling is another rule's literal spelling. -/
+structure WordLookup where
+  find? : String → Option Rule
+
+def wordLookup (rules : List Rule) : WordLookup :=
+  ⟨wordRule? rules⟩
+
+def wordIndex : List Rule → Std.HashMap String Rule
+  | [] => {}
+  | r :: rs =>
+    let index := wordIndex rs
+    match r.tokenComponent with
+    | none => index
+    | some t => (index.insert t r).insert (t ++ "%") r
+
+def indexedLookup (rules : List Rule) : WordLookup :=
+  let index := wordIndex rules
+  ⟨fun c => index[c]?⟩
+
+theorem wordIndex_find (rules : List Rule) (c : String) :
+    (wordIndex rules)[c]? = wordRule? rules c := by
+  induction rules with
+  | nil => simp [wordIndex, wordRule?]
+  | cons r rs ih =>
+    unfold wordRule? at *
+    cases h : r.tokenComponent with
+    | none => simp [wordIndex, h, ih]
+    | some t =>
+      simp only [wordIndex, h, Std.HashMap.getElem?_insert, ih, List.find?_cons,
+        Option.map_some, beq_iff_eq]
+      by_cases ht : t = c
+      · simp [ht]
+      · by_cases hp : t ++ "%" = c
+        · simp [hp]
+        · simp [ht, hp, beq_eq_false_iff_ne.mpr ht, beq_eq_false_iff_ne.mpr hp]
+
+@[csimp] theorem wordLookup_eq_indexedLookup : @wordLookup = @indexedLookup := by
+  funext rules
+  exact congrArg WordLookup.mk (funext fun c => (wordIndex_find rules c).symm)
+
 /-- The syntax kinds that set an option: the toolchain's `set_option` command, term and tactic,
 and `grind`'s. The option's name is the node's second child. -/
 def setOptionKinds : List SyntaxNodeKind :=
@@ -746,10 +787,11 @@ judges by its kind. Elsewhere it begins a term or a tactic, such as `#[` or Lean
 def tokenRules (toks : Array Token) (what := "plugins") (allowed : List String := [])
     (optionTokens : Array (Nat × Nat) := #[]) (commandHeads : Array (Nat × Nat) := #[]) :
     Array Violation := Id.run do
-  let componentRules := componentRulesFor allowed
+  let words := wordLookup (componentRulesFor allowed)
   let mut vs : Array Violation := #[]
   for t in toks do
-    if parserOptions.any (·.isPrefixOf (components t.text)) then
+    let parts := components t.text
+    if parserOptions.any (·.isPrefixOf parts) then
       vs := vs.push { line := t.line, col := t.col, rule := .setOption,
                       msg := s!"`{t.text}` names an option that changes how Lean parses the file, which gate 1 cannot follow, so it may not be set" }
     else if optionTokens.contains (t.line, t.col) then continue
@@ -758,8 +800,8 @@ def tokenRules (toks : Array Token) (what := "plugins") (allowed : List String :
         vs := vs.push { line := t.line, col := t.col, rule := .hash,
                         msg := s!"`{t.text}` is not allowed in {what}; a token that starts with `#` may only begin a command, and the closed list of commands judges that" }
     else
-      for c in components t.text do
-        if let some rule := wordRule? componentRules c then
+      for c in parts do
+        if let some rule := words.find? c then
           vs := vs.push { line := t.line, col := t.col, rule,
                           msg := s!"`{c}` is not allowed in {what}" }
   return vs
@@ -1060,9 +1102,10 @@ private def checkReadings (c : Context) (src : String)
 /-- The token and syntax rules that plugins and models share. -/
 private def sharedRules (fm : FileMap) (header : Syntax) (cmds : Array Syntax) (what : String)
     (allowed : List String) : Array Violation :=
+  let words := componentRulesFor allowed
   tokenRules (allTokens fm header cmds) what allowed
       (cmds.foldl (fun a cmd => optionNames fm cmd a) #[]) (commandHeads fm cmds) ++
-    cmds.foldl (fun a cmd => syntaxRules fm what (componentRulesFor allowed) cmd a) #[]
+    cmds.foldl (fun a cmd => syntaxRules fm what words cmd a) #[]
 
 @[no_expose]
 def check (c : Context) (allowedImports : List String) (src : String) : IO (Array Violation) :=

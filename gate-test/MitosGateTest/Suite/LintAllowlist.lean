@@ -715,6 +715,12 @@ def libraryPairs : List (Array Lean.Name × Option String) :=
 def ruleIds (rs : List Lint.Rule) : String := ", ".intercalate (rs.map (·.id))
 
 def run (ctx : Context) : CheckM Unit := do
+  let first : Lint.Rule := .banned "term"
+  let second : Lint.Rule := .banned "term%"
+  let words := Lint.wordLookup [.parse, first, second]
+  expectEq "indexed word rules keep the first match even for percent collisions"
+    (["term", "term%", "term%%", "term%%%", "parse"].map words.find?)
+    [some first, some first, some second, none, none]
   let cs ← cases ctx.root
   let models := (← Accept.modelFiles (ctx.root / "examples" / "acme")).filter (Accept.isModule ·.1)
   let judged := cs.toArray.map (·.src) ++ ruleCases.toArray.map (·.2.1) ++ #["import Std\n"]

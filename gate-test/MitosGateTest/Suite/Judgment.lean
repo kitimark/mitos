@@ -1,5 +1,6 @@
 module
 
+public import MitosGate.Accept
 public import MitosGateTest.Suite
 meta import MitosGateTest.Suite
 public import MitosGateTest.Workspace
@@ -203,6 +204,14 @@ def realBuild : List String :=
    "  | error: build failed", "  | error: Child exited with 1", "  | "]
 
 def run (_ : Context) : CheckM Unit := do
+  let confirmed := MitosGate.Accept.resolvedExamples MitosGate.Accept.cheatModel
+  let first := "Resolving dependencies\nBuilding Models.ToyRequire.Examples\n"
+  expect "the pinned comparator reached the examples build after resolving dependencies"
+    (confirmed (first ++ "error: build failed\n"))
+  expect "missing, displaced or wrong-module build lines do not confirm resolution"
+    (!["", "Resolving dependencies\n", "Resolving dependencies\nBuilding Models.ToyRequire\n",
+       "diagnostic\n" ++ first, "Resolving dependencies\nBuilding Models.ToyRequire.Examples.Other\n"
+      ].any confirmed)
   let some realLake ← Workspace.findOnPath "lake"
     | throw <| IO.userError "no lake on PATH"
   let out ← IO.FS.withTempDir fun tmp => do

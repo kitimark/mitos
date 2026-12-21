@@ -112,6 +112,16 @@ def layout : CheckM Unit := do
       "--ro-bind", "/d/.lake/config", "/d/.lake/config", "--unshare-net", "--",
       "lake", "build", "worker"]
 
+  expectEq "the copy-on-write build only overlays package IR, keeping core and Lake state read-only"
+    (buildArgv "/d" ⟨"/p", "/k"⟩ [("a", "/p/a/.lake/build/ir"), ("b", "/p/b/.lake/build/ir")] true)
+    #["--dev-bind", "/", "/", "--ro-bind", "/p", "/d/packages",
+      "--overlay-src", "/p/a/.lake/build/ir", "--tmp-overlay", "/d/packages/a/.lake/build/ir",
+      "--overlay-src", "/p/b/.lake/build/ir", "--tmp-overlay", "/d/packages/b/.lake/build/ir",
+      "--ro-bind", "/k", "/d/core", "--ro-bind", "/k", "/k",
+      "--ro-bind", "/d/.lake/package-overrides.json", "/d/.lake/package-overrides.json",
+      "--ro-bind", "/d/.lake/config", "/d/.lake/config", "--unshare-net", "--",
+      "lake", "build", "worker"]
+
 def kp (s : String) : Key := ⟨.requires, "toy", s⟩
 def sample : Case :=
   { pin := ⟨"deps", "deps.toy", "-", "-", "-"⟩, text := "",

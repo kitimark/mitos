@@ -122,9 +122,10 @@ apply to the proofs they produce as to any other. The core permits only the axio
 - **Judged plugins and models** may use the libraries under gate 1's bans and closed lists (The
   acceptance gate). A judgment builds with core's pins: the judging directory requires core's
   packages at core's revisions, read-only, so no workspace's Lake files reach it
-  (`gate/MitosGate/Accept.lean`). The one exception is gate 7's worker build, which binds a
-  throwaway writable copy of each package's `.lake/build/ir` over it and removes the copies after
-  the build (`gate/MitosGate/Corpus.lean`).
+  (`gate/MitosGate/Accept.lean`). Gate 7 gives each worker build a private writable view of
+  each package's `.lake/build/ir`. Cheat jobs use temporary copy-on-write overlays when a
+  Bubblewrap mount probe succeeds. All other builds use temporary copies. Both paths discard
+  the writes after the build (`gate/MitosGate/Corpus.lean`).
 
 ## 2. How to verify
 
