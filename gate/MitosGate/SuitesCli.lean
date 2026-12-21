@@ -269,15 +269,15 @@ def discoverInventory (root : System.FilePath) (spec : InventorySpec)
   return suites
 
 /-- The receiver rebuilds the list from the checkout, independently of the
-driver's argv table and the paths in any record. Keep vendor until #1023. -/
+driver's argv table and the paths in any record. Keep checking for stray
+shell children after the last such suite moved to the Lean inventory. -/
 def nativeInventory (root : System.FilePath) : IO (List SuiteEntry) := do
   let land ← discoverInventory root ⟨".github/scripts/land-command", ".py", false⟩ (some "test_land.py")
   let scripts ← discoverInventory root gateScripts
   let workflow ← discoverInventory root ⟨"gate", ".py", false⟩ (some "workflow-tree-check.py")
-  unless land.length == 1 && workflow.length == 1 &&
-      scripts.map (·.path) == ["gate/vendor-test.sh"] do
+  unless land.length == 1 && workflow.length == 1 && scripts.isEmpty do
     throw <| IO.userError "native child inventory differs from the required tests"
-  return land ++ scripts ++ workflow
+  return land ++ workflow
 
 def readSlot (dir : System.FilePath) : IO ShardSlot := do
   match ← dir.symlinkMetadata.toBaseIO with
@@ -366,16 +366,21 @@ theorem toolLog_passes {path : String} {header summary : String} {checks : List 
       summary = s!"{checks.length} passed, 0 failed" := by
   simp [toolLog, List.all_eq_true, and_assoc]
 
-/-- Called only after `verdict` verified directory names, paths, row digests,
-exit codes and the exact set of regular files. Never open an unverified log name. -/
-private def checkToolLogs (dirs : List String) (slots : List ShardSlot) : IO Unit := do
+/-- The retired native vendor child was mandatory. Deleting its replacement
+from Git and omitting the row must still fail even if discovery agrees.
+Only open logs after `verdict` verified paths, digests, exits and coverage. -/
+private def checkLeanLogs (dirs : List String) (slots : List ShardSlot) : IO Unit := do
+  let vendor := "gate-test/MitosGateTest/Suite/Vendor.lean"
+  let mut seen := false
   for d in dirs, slot in slots do
     let .present _ record _ := slot | throw <| IO.userError "missing shard"
     for row in record.rows do
-      if row.path.startsWith "tools/" then
+      if row.path == vendor then seen := true
+      if row.path == vendor || row.path.startsWith "tools/" then
         let text ← IO.FS.readFile (System.FilePath.mk d / row.logFile)
         unless toolLog row.path (text.splitOn "\n") do
           throw <| IO.userError s!"invalid suite log for {row.path}"
+  unless seen do throw <| IO.userError s!"missing required suite {vendor}"
 
 def verifyCli (args : List String) (usage : String) : IO UInt32 := do
   match parseVerifyArgs args with
@@ -420,7 +425,7 @@ def verifyCli (args : List String) (usage : String) : IO UInt32 := do
       }
       match SuitesVerify.verdict input with
       | .accept n c =>
-        if dirPrefix == "lean-tests" then checkToolLogs flags.dirs shards
+        if dirPrefix == "lean-tests" then checkLeanLogs flags.dirs shards
         IO.println (ciLine (VerifyVerdict.render dirPrefix (.accept n c)))
         return 0
       | why =>

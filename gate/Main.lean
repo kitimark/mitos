@@ -22,6 +22,7 @@ def usage : String := s!"usage:
                                                  a core import is followed to the libraries it
                                                  loads, a model import is not
   mitos-gate imports [--policy]                  check repository imports or print the policy
+  mitos-gate vendor check                       verify the pinned vendor tree offline
   mitos-gate lock [--check]                      write or check statements.lock; either fails when
                                                  Mitos.Core.Spec does not import, directly or
                                                  transitively, core/Mitos/Core.lean or a module under
@@ -208,6 +209,7 @@ def cli (args : List String) : IO UInt32 := do
     IO.println s!"{bad} violation(s)"
     return if bad == 0 then 0 else 1
   | "imports" :: rest => ImportsCli.cli rest usage
+  | ["vendor", "check"] => Vendor.cli
   | ["lock", "--check-header"] => lockHeaderStatus
   | ["lock", "--text"] =>
     let man ← Lock.manifestStatus

@@ -2,6 +2,7 @@ module
 
 public import MitosGate.Lint
 public import MitosGate.ImportsCli
+public import MitosGate.VendorCli
 public import MitosGate.Lock
 public import MitosGate.Accept
 public import MitosGate.AcceptAll

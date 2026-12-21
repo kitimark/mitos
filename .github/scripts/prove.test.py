@@ -67,9 +67,6 @@ class Fixture:
         (scripts / "land-command").mkdir()
         (scripts / "land-command/test_land.py").write_text("print('land')\n")
         (self.root / "gate/workflow-tree-check.py").write_text("print('tree')\n")
-        vendor = self.root / "gate/vendor-test.sh"
-        vendor.write_text("#!/bin/sh\necho vendor\n")
-        vendor.chmod(0o755)
         self.env = {**os.environ, "GITHUB_RUN_ID": "12345", "RUNNER_TEMP": str(self.base)}
         self.git("init", "-q")
         self.git("add", ".")
