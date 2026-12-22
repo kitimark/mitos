@@ -1,0 +1,23 @@
+name = "app"
+
+[[require]]
+name = "right"
+path = "../right"
+
+[[require]]
+name = "left"
+path = "../left"
+
+[[lean_lib]]
+name = "App"
+
+[[lean_lib]]
+name = "AppTwice"
+roots = ["App.Twice"]
+
+[[lean_lib]]
+name = "Loop"
+
+[[lean_exe]]
+name = "app"
+root = "Main"

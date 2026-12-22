@@ -2,23 +2,26 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 export GOTOOLCHAIN=local GOWORK=off GOENV=off GOFLAGS='' GOPROXY=off CGO_ENABLED=0
+"$here/trace/fetch-pins.sh" "$here/leanimpact/testdata/mitos" > /dev/null &
+impact_pins=$!
 "$here/trace/fetch-pins.sh"
 echo "ok: the pinned Kubernetes and grpc files of trace/ are here"
 "$here/trace/fetch-pins.sh" "$here/leanimport/testdata/mitos"
 echo "ok: the pinned Mitos, Mathlib and Batteries files of leanimport/ are here"
 "$here/trace/fetch-pins.sh" "$here/leandecl/testdata/mitos"
 echo "ok: the pinned Mitos and Batteries files of leandecl/ are here"
+wait "$impact_pins"
+echo "ok: the pinned Mitos, Mathlib and Batteries files of leanimpact/ are here"
 (cd "$here" && go vet ./... && go test -count=1 ./...)
 if command -v lean > /dev/null; then
-  (cd "$here/leanimport" && LEAN_COMPARE=1 go test -count=1 -run '^TestLean$' .)
-  echo "ok: the labels of leanimport/ agree with the header parsers of $(cd "$here" && lean --version)"
-  (cd "$here/leandecl" && LEAN_COMPARE=1 go test -count=1 -run '^TestLean$' .)
+  (cd "$here" && LEAN_COMPARE=1 go test -count=1 -run '^TestLean$' ./leanimport ./leanimpact ./leandecl)
+  echo "ok: the labels of leanimport/ and leanimpact/ agree with the header parsers of $(cd "$here" && lean --version)"
   echo "ok: the labels of leandecl/ agree with what that Lean records for the cases fixture"
 elif [ -n "${CI:-}" ]; then
-  echo "FAIL: CI has no lean to compare the labels of leanimport/ and leandecl/ with" >&2
+  echo "FAIL: CI has no lean to compare the labels of leanimport/, leanimpact/ and leandecl/ with" >&2
   exit 1
 else
-  echo "skip: lean is not installed, so the labels of leanimport/ and leandecl/ are not compared with it"
+  echo "skip: lean is not installed, so the labels of leanimport/, leanimpact/ and leandecl/ are not compared with it"
 fi
 if command -v shellcheck > /dev/null; then
   shellcheck "$here/refresh.sh" "$here/test.sh" "$here/trace/fetch-pins.sh"

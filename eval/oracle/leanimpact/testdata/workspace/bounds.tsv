@@ -1,0 +1,8 @@
+# context	view	of	from	bound	listed	more
+app	base	left/Left/Base.lean	app/App.lean	1	0	yes
+app	base	left/Left/Base.lean	app/App.lean	2	2	yes
+app	base	left/Left/Base.lean	app/App.lean	3	4	yes
+app	base	left/Left/Base.lean	app/App.lean	4	4	yes
+app	base	left/Left/Base.lean	app/App.lean	5	6	no
+app	one-copy	left/Left/Base.lean	app/App.lean	3	2	yes
+app	one-copy	left/Left/Base.lean	app/App.lean	5	4	no

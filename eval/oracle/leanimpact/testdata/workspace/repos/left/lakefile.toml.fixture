@@ -1,0 +1,11 @@
+name = "left"
+
+[[lean_lib]]
+name = "Left"
+
+[[lean_lib]]
+name = "Shared"
+
+[[lean_exe]]
+name = "left"
+root = "Main"

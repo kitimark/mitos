@@ -1,0 +1,27 @@
+# target	repository	config	kind	source	holds
+mitos-core/MitosCore	mitos	core/lakefile.toml	lib	core	Mitos.Core,Mitos.Core.+
+mitos-core/MitosImpl	mitos	core/lakefile.toml	lib	core	Mitos.Impl.+,Mitos.Proofs.+
+mitos-core/MitosTable	mitos	core/lakefile.toml	lib	core	MitosTable.*
+mitos-core/MitosProtocol	mitos	core/lakefile.toml	lib	core	MitosProtocol.+
+mitos-core/MitosChallenge	mitos	core/lakefile.toml	lib	core	Challenge.+
+mitos-run/MitosRun	mitos	run/lakefile.toml	lib	run	MitosRun.*
+mitos-run/mitos	mitos	run/lakefile.toml	exe	run	Product
+mitos-run/mitos-run	mitos	run/lakefile.toml	exe	run	Main
+mitos-run/RunTest	mitos	run/lakefile.toml	lib	run	RunTest.*
+mitos-run/mitos-run-test	mitos	run/lakefile.toml	exe	run	RunTest
+mitos-score/Score	mitos	eval/score/lakefile.toml	lib	eval/score	Score.*
+mitos-score/Policy	mitos	eval/score/lakefile.toml	lib	eval/score	Policy.*
+mitos-score/goimport-probe	mitos	eval/score/lakefile.toml	exe	eval/score	GoImportProbe
+mitos-score/mitos-score	mitos	eval/score/lakefile.toml	exe	eval/score	Main
+mitos-score/MitosRun	mitos	eval/score/lakefile.toml	lib	run	MitosRun.*
+mitos-score/GoEnvBench	mitos	eval/score/lakefile.toml	lib	eval/score	GoEnvBench.*
+mitos-score/goenv-bench	mitos	eval/score/lakefile.toml	exe	eval/score	GoEnvBench
+mitos-score/GoImportBench	mitos	eval/score/lakefile.toml	lib	eval/score	GoImportBench.*
+mitos-score/goimport-bench	mitos	eval/score/lakefile.toml	exe	eval/score	GoImportBench
+acme/Models	mitos	examples/acme/lakefile.toml	lib	examples/acme	Models.+
+acme/Plugins	mitos	examples/acme/lakefile.toml	lib	examples/acme	Plugins.+
+mathlib/Mathlib	mathlib	lakefile.lean	lib	.	Mathlib.*
+batteries/Batteries	batteries	lakefile.toml	lib	.	Batteries.*
+batteries/BatteriesTest	batteries	lakefile.toml	lib	.	BatteriesTest.+
+batteries/runLinter	batteries	lakefile.toml	exe	scripts	runLinter
+batteries/test	batteries	lakefile.toml	exe	scripts	test
