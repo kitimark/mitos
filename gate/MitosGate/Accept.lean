@@ -493,8 +493,8 @@ def lakeArgv (dir : System.FilePath) (b : Builds) (locked : List System.FilePath
     locked.foldl (fun a p => a ++ #["--ro-bind", (dir / p).toString, (dir / p).toString]) #[] ++
     options ++ #["--unshare-net", "--", "lake"] ++ args
 
-/-- Only gate 6 has a challenge independent of the judged code. In particular,
-the plugin comparator must always build its challenge against this judgment's model. -/
+/-- Only gate 6 has a challenge independent of the judged code. A cached core
+alone cannot supply a plugin challenge. -/
 def challengeArgs (entry : System.FilePath) (config : String) (cached : Bool) : Array String :=
   if cached && (config == "examples.json" || config == "adequacy.json") then
     #[s!"--challenge-from-export={entry / ".lake" / (config ++ ".export")}"]
@@ -517,12 +517,25 @@ theorem modelArgs_empty (entry : System.FilePath) (config : String) (cached matc
       cached = false ∨ matched = false ∨ (config ≠ "examples.json" ∧ config ≠ "adequacy.json") := by
   cases cached <;> cases matched <;> simp [modelArgs]
 
+def pluginExport := "plugin.challenge.export"
+
+/-- Only a challenge freshly built against this judgment's model and matched
+to the reference can use this argument. Never supply a plugin solution. -/
+def pluginChallengeArgs (entry : System.FilePath) (config : String) (verified : Bool) : Array String :=
+  if verified && config == "comparator.json" then
+    #[s!"--challenge-from-export={entry / ".lake" / pluginExport}"]
+  else #[]
+
+theorem pluginChallengeArgs_empty (entry : System.FilePath) (config : String) (v : Bool) :
+    pluginChallengeArgs entry config v = #[] ↔ v = false ∨ config ≠ "comparator.json" := by
+  cases v <;> simp [pluginChallengeArgs]
+
 /-- `--paranoid`'s kernels are in the configuration (`paranoidKernels`), not Lake's flag. -/
 def comparatorArgv (dir : System.FilePath) (b : Builds) (config : String)
-    (cached := false) (matched := false) : Array String :=
+    (cached := false) (matched := false) (verifiedChallenge := false) : Array String :=
   lakeArgv dir b lakeState
     (#["comparator", s!"--config={config}"] ++ challengeArgs b.core config cached ++
-      modelArgs b.core config cached matched)
+      modelArgs b.core config cached matched ++ pluginChallengeArgs b.core config verifiedChallenge)
 
 #guard comparatorArgv "/d" ⟨"/p", "/k"⟩ "c.json" == #["--dev-bind", "/", "/", "--ro-bind", "/p", "/d/packages",
       "--ro-bind", "/k", "/d/core", "--ro-bind", "/k", "/k",
@@ -573,10 +586,10 @@ def resolveJudgeLake (dir : System.FilePath) (b : Builds) (reuse := false) : IO 
   resolvePins dir b
 
 def runComparator (dir : System.FilePath) (b : Builds) (config : String)
-    (cached := false) (matched := false) :
+    (cached := false) (matched := false) (verifiedChallenge := false) :
     IO Judgment := do
   try
-    let r ← runOutput "bwrap" (comparatorArgv dir b config cached matched) dir
+    let r ← runOutput "bwrap" (comparatorArgv dir b config cached matched verifiedChallenge) dir
     return { outcome := .parse r.exitCode ⟨r.stdout, r.stderr⟩, streams := ⟨r.stdout, r.stderr⟩,
              code := some r.exitCode }
   catch e =>
@@ -1014,15 +1027,24 @@ It reads no workspace data. Edits, including a new import or include_str, must
 fall back to fresh exports until the closure has been checked again. These are
 optimization inputs only: they accept nothing, and `matchModelExports` compares what it built. -/
 def modelPins : List (String × String) :=
-  [("Models/ToyRequire.lean", "050881fcaf3888e0647f6aefdaab1a64ed3519e130a456d57f4f5744670b8848"),
+  [("Models/ToyRequire.lean", "284bce455ead9e1f3c3f5736288ec036f07c8b13201896a79b636d88a53e95ea"),
    ("Models/ToyRequire/Examples.lean",
     "f0b6bfcb9588c9f3e69f4cbb3be1cf0f0e853ffefa2e391697160c186e573ae8"),
    ("Models/ToyRequire/Adequacy.lean",
     "899fbeae2261553feda76b7a05f550b7b1f9bc2eb0e111d59b565b96f652419c")]
 
+def referencePlugin := "ToyRequire"
+def referenceModule := "Challenge." ++ referencePlugin
+def referenceChallenge := challenge referencePlugin cheatModel
+
+def referenceBuild : Array String :=
+  #["build", adequacyModule cheatModel, referenceModule]
+
 def modelPlan : List (String × List String) :=
   [("examples.json.model.export", (examplesTargets cheatModel).exportArgs (examplesModule cheatModel)),
-   ("adequacy.json.model.export", (adequacyTargets cheatModel).exportArgs (adequacyModule cheatModel))]
+   ("adequacy.json.model.export", (adequacyTargets cheatModel).exportArgs (adequacyModule cheatModel)),
+   (pluginExport, ModelTargets.exportArgs
+     ⟨obligationNames referencePlugin, [referencePlugin ++ ".extractor"]⟩ referenceModule)]
 
 def modelEligible (cached resolved : Bool) (actual : List (String × String)) : Bool :=
   cached && resolved && modelPins.all actual.contains
@@ -1031,9 +1053,17 @@ theorem modelEligible_iff (c r : Bool) (actual : List (String × String)) :
     modelEligible c r actual = true ↔ c = true ∧ r = true ∧ ∀ p ∈ modelPins, p ∈ actual := by
   simp [modelEligible, and_assoc]
 
+def matchesChallenge (plugin source : String) : Bool :=
+  plugin == referencePlugin && source == referenceChallenge
+
+theorem matchesChallenge_iff (plugin source : String) :
+    matchesChallenge plugin source = true ↔
+      plugin = referencePlugin ∧ source = challenge referencePlugin cheatModel := by
+  simp [matchesChallenge, referenceChallenge]
+
 def exportInputs (m : ModelInputs) : List (String × String) :=
   [("model-challenge", adequacyChallenge m), ("examples.json", examplesComparatorJson m),
-   ("adequacy.json", adequacyComparatorJson m)] ++
+   ("adequacy.json", adequacyComparatorJson m), ("plugin-challenge", referenceChallenge)] ++
     modelPins ++ (exportPlan ++ modelPlan).map fun (file, args) => (file, (Lean.toJson args).compress)
 
 theorem exportInputs_bind_challenge (m n : ModelInputs) (h : exportInputs m = exportInputs n) :
@@ -1074,12 +1104,14 @@ def prepareExports (dir : System.FilePath) (b : Builds) : IO Unit := do
     CoreBuild.writeNew (b.core / ".lake" / file) r.stdout
   CoreBuild.writeNew (b.core / ".lake" / "challenge.sha256") (← exportStamp b.core)
 
-/-- The two stock exports and all module binaries in the local import closure.
-The read-only core and package mounts are the same for both builds. -/
+/-- Both model exports, the generated challenge export and every local binary
+they depend on. The generated non-module challenge has a single olean on this
+Lean revision. Both builds mount the same read-only core and packages. -/
 def modelArtifacts : List String :=
-  [modelModule cheatModel, examplesModule cheatModel, adequacyModule cheatModel].flatMap fun mod =>
-    let base := "/".intercalate (mod.splitOn ".")
-    [".olean", ".olean.private", ".olean.server", ".ir", ".ir.sig"].map (base ++ ·)
+  "Challenge/ToyRequire.olean" ::
+    [modelModule cheatModel, examplesModule cheatModel, adequacyModule cheatModel].flatMap fun mod =>
+      let base := "/".intercalate (mod.splitOn ".")
+      [".olean", ".olean.private", ".olean.server", ".ir", ".ir.sig"].map (base ++ ·)
 
 def modelStamp (entry dir : System.FilePath) : IO String := do
   let lib := dir / ".lake" / "build" / "lib" / "lean"
@@ -1104,7 +1136,8 @@ def prepareModelExports (root dir : System.FilePath) (b : Builds) : IO Unit := d
   for (name, _) in modelPins, src in sources do IO.FS.writeFile (dir / name) src
   let options ← CoreBuild.lakeOptions
   let lake := fun args => runOutput "bwrap" (lakeArgv dir b lakeState args options) dir
-  unless (← lake #["build", adequacyModule cheatModel]).exitCode == 0 do return
+  IO.FS.writeFile (dir / moduleFile referenceModule) referenceChallenge
+  unless (← lake referenceBuild).exitCode == 0 do return
   let exporter := (← Lean.findSysroot) / "bin" / "leanexport"
   for (file, args) in modelPlan do
     let out ← lake (#["env", exporter.toString] ++ args.toArray)
@@ -1173,9 +1206,9 @@ theorem resolvedExamples_iff (model stdout : String) :
     exact ⟨rest.toList, by simp⟩
 
 /-- One fresh sandboxed Lake build in the judging directory. Adequacy imports
-both the model and Examples. Mirror the pinned safeLakeBuild environment and
-mounts. A match saves only the export and extra Lake startups. Both comparator
-invocations still compare declarations, check axioms and replay the kernel. -/
+both the model and Examples. Build the generated challenge alongside it,
+before any plugin code runs. A match saves export and Lake startup work.
+All three comparators still run with the original declarations and checks. -/
 def matchModelExports (dir : System.FilePath) (b : Builds) : IO Bool := do
   try
     let stamp ← IO.FS.readFile (b.core / ".lake" / "model.sha256")
@@ -1195,7 +1228,7 @@ def matchModelExports (dir : System.FilePath) (b : Builds) : IO Bool := do
       bind b.packages (dir / "packages") ++ bind b.core (dir / CoreBuild.mountDir) ++
       lakeState.foldl (fun a p => a ++ bind (dir / p) (dir / p)) #[] ++
       #["--unshare-all", "--die-with-parent", "--new-session", "--chdir", dir.toString,
-        "--", (lean / "bin" / "lake").toString, "build", adequacyModule cheatModel]
+        "--", (lean / "bin" / "lake").toString] ++ referenceBuild
     unless (← runOutput "bwrap" args dir).exitCode == 0 do return false
     return stamp == (← modelStamp b.core dir)
   catch _ => return false
@@ -1253,7 +1286,8 @@ def judge (c : Config) (built : BuiltCheck) (corpus : CorpusCheck) (i : Inputs)
         report .sandbox false "no judgment: the judging workspace does not resolve with core's pins"
         showExcerpt out
         throw (.sandbox, .noJudgment)
-    let matched ← if modelEligible cached (localPackages && !resolveInComparator) m.digests then
+    let matched ← if modelEligible cached (localPackages && !resolveInComparator) m.digests &&
+        matchesChallenge c.plugin chal then
         atGate .adequacy (matchModelExports dir b)
       else pure false
     let ex ← atGate .adequacy (runComparator dir b "examples.json" cached matched)
@@ -1263,7 +1297,7 @@ def judge (c : Config) (built : BuiltCheck) (corpus : CorpusCheck) (i : Inputs)
       throw (.sandbox, .noJudgment)
     let model ← atGate .adequacy (judgeModel m dir b ex cached matched)
     let before ← atGate .adequacy (buildOutputs dir).run
-    let comparator ← runComparator dir b "comparator.json"
+    let comparator ← runComparator dir b "comparator.json" (verifiedChallenge := matched)
     pluginGates c comparator do
       builtGate built dir b (← atGate .sandbox (judgedModules dir c.plugin m.files))
     let after ← atGate .adequacy (buildOutputs dir).run
