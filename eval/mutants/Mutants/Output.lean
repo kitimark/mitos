@@ -267,13 +267,30 @@ def normLevels (e : Expr) : Expr :=
 
 def sameType (a b : Expr) : Bool := Expr.eqv (normLevels a) (normLevels b)
 
-def builtTheorems (env : Environment) (m : Name) : Option (List String × List (String × Option Expr)) := do
-  let i ← env.header.moduleNames.idxOf? m
-  let md ← env.header.moduleData[i]?
-  return (md.imports.toList.map (·.module.toString), md.constants.toList.map fun c =>
+/-- What a module's own record imports and declares, each theorem with its type. -/
+def theoremsOf (md : ModuleData) : List String × List (String × Option Expr) :=
+  (md.imports.toList.map (·.module.toString), md.constants.toList.map fun c =>
     (c.name.toString, match c with
       | .thmInfo t => if t.levelParams.isEmpty then some t.type else none
       | _ => none))
+
+def builtTheorems (env : Environment) (m : Name) : Option (List String × List (String × Option Expr)) := do
+  let i ← env.header.moduleNames.idxOf? m
+  let md ← env.header.moduleData[i]?
+  return theoremsOf md
+
+/-- The record that `importModules #[m]` puts in `header.moduleData` for `m`, read without importing
+what `m` imports: the private part of a module-system file, else the only part. The mapped region is
+never freed, so the result may outlive the call. Only the small generated modules are read this way. -/
+def readOwnData (m : Name) : IO ModuleData := do
+  let file ← findOLean m
+  let priv := OLeanLevel.private.adjustFileName file
+  let files := if ← priv.pathExists then #[file, OLeanLevel.server.adjustFileName file, priv] else #[file]
+  let parts ← readModuleDataParts files
+  let some (md, _) := parts.back? | throw <| IO.userError s!"{m}: no module data"
+  unless md.isModule == (files.size == 3) do
+    throw <| IO.userError s!"{m}: its .olean parts do not fit its header"
+  return md
 
 def approvedType (env : Environment) (m : Name) (n : String) : Except String Expr := do
   let some (_, cs) := builtTheorems env m | throw s!"{m} is not in its own environment"

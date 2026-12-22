@@ -86,7 +86,8 @@ def run(i, mutant):
     assert text.count(old) == 1, (name, old)
     p.write_text(text.replace(old, new))
     package = "./" + file.split("/")[0] if "/" in file else "."
-    r = subprocess.run(["go", "test", "-count=1", package], cwd=dir, env=env, capture_output=True, text=True)
+    # One failing test catches the mutant, so -failfast skips only tests that cannot change the verdict.
+    r = subprocess.run(["go", "test", "-count=1", "-failfast", package], cwd=dir, env=env, capture_output=True, text=True)
     shutil.rmtree(dir)
     return r.returncode != 0
 

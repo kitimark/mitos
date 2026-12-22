@@ -153,6 +153,7 @@ var refusals = []struct{ model, file, needle string }{
 func TestRefusedCaseWritesNothing(t *testing.T) {
 	for _, r := range refusals {
 		t.Run(r.model+"/"+r.file, func(t *testing.T) {
+			t.Parallel()
 			dir := copyCorpus(t, r.model)
 			addCase(t, dir, "refused", read(t, filepath.Join("testdata", "refuse", r.model, r.file)))
 			sentinel := []byte("left as it was\n")
