@@ -1,5 +1,7 @@
 module
 
+public import Batteries.Data.String.Lemmas
+
 @[expose] public section
 
 namespace Mitos
@@ -15,9 +17,6 @@ inductive Scope where
   | test
   | build
   deriving DecidableEq, Repr
-
-def utf8Len (cs : List Char) : Nat :=
-  (cs.map Char.utf8Size).sum
 
 def splitBytes : Nat → List Char → Option (List Char × List Char)
   | 0, cs => some ([], cs)
@@ -39,7 +38,7 @@ def Span.text (sp : Span) (src : List Char) : Option (List Char) := do
   pure t
 
 def Span.after (pre key : String) : Span :=
-  ⟨utf8Len pre.toList, utf8Len key.toList⟩
+  ⟨String.utf8Len pre.toList, String.utf8Len key.toList⟩
 
 inductive FactKind where
   | provides
@@ -54,21 +53,8 @@ structure Fact where
   scope : Scope := .runtime
   deriving DecidableEq, Repr
 
-@[simp] theorem utf8Len_nil : utf8Len [] = 0 := rfl
-
-@[simp] theorem utf8Len_cons (c : Char) (cs : List Char) :
-    utf8Len (c :: cs) = c.utf8Size + utf8Len cs := by
-  simp [utf8Len]
-
-@[simp] theorem utf8Len_append (as bs : List Char) :
-    utf8Len (as ++ bs) = utf8Len as + utf8Len bs := by
-  simp [utf8Len]
-
-@[simp] theorem utf8Len_reverse (cs : List Char) : utf8Len cs.reverse = utf8Len cs := by
-  simp [utf8Len, List.sum_reverse]
-
 theorem splitBytes_eq_some {n : Nat} {cs pre post : List Char} :
-    splitBytes n cs = some (pre, post) ↔ pre ++ post = cs ∧ utf8Len pre = n := by
+    splitBytes n cs = some (pre, post) ↔ pre ++ post = cs ∧ String.utf8Len pre = n := by
   induction cs generalizing n pre with
   | nil =>
     cases n <;> cases pre <;> simp [splitBytes, eq_comm, Char.utf8Size_pos, Nat.ne_of_gt]
@@ -82,7 +68,7 @@ theorem splitBytes_eq_some {n : Nat} {cs pre post : List Char} :
       cases pre with
       | nil => simp [splitBytes]
       | cons d pre =>
-        simp only [splitBytes, List.cons_append, List.cons.injEq, utf8Len_cons]
+        simp only [splitBytes, List.cons_append, List.cons.injEq, String.utf8Len_cons]
         constructor
         · intro h
           split at h
@@ -99,7 +85,8 @@ theorem splitBytes_eq_some {n : Nat} {cs pre post : List Char} :
 
 theorem Span.text_eq_some {sp : Span} {src t : List Char} :
     sp.text src = some t ↔
-      ∃ pre post, src = pre ++ t ++ post ∧ utf8Len pre = sp.start ∧ utf8Len t = sp.len := by
+      ∃ pre post, src = pre ++ t ++ post ∧
+        String.utf8Len pre = sp.start ∧ String.utf8Len t = sp.len := by
   constructor
   · intro h
     simp only [Span.text, Option.pure_def, Option.bind_eq_bind] at h
@@ -118,11 +105,6 @@ theorem Span.text_after (pre key post : String) :
   refine Span.text_eq_some.2 ⟨pre.toList, post.toList, ?_, rfl, rfl⟩
   simp [String.toList_append]
 
-theorem utf8ByteSize_ofList (cs : List Char) : (String.ofList cs).utf8ByteSize = utf8Len cs := by
-  induction cs with
-  | nil => rfl
-  | cons c cs ih => simp [String.utf8ByteSize_append, String.utf8ByteSize_singleton, ih]
-
 theorem Span.text_toByteArray {sp : Span} {s : String} {t : List Char}
     (h : sp.text s.toList = some t) :
     s.toByteArray.extract sp.start (sp.start + sp.len) = (String.ofList t).toByteArray := by
@@ -131,9 +113,9 @@ theorem Span.text_toByteArray {sp : Span} {s : String} {t : List Char}
     rw [← String.ofList_toList (s := s), hs]; simp [String.ofList_append, String.append_assoc]
   subst hs'
   have hA : (String.ofList pre).toByteArray.size = sp.start := by
-    rw [String.size_toByteArray, utf8ByteSize_ofList, hpre]
+    rw [String.size_toByteArray, String.utf8ByteSize_ofList, hpre]
   have hB : (String.ofList t).toByteArray.size = sp.len := by
-    rw [String.size_toByteArray, utf8ByteSize_ofList, ht]
+    rw [String.size_toByteArray, String.utf8ByteSize_ofList, ht]
   have e := ByteArray.extract_append_size_add' (i := 0) (j := sp.len)
     (b := (String.ofList t).toByteArray ++ (String.ofList post).toByteArray) hA.symm
   rw [Nat.add_zero, ByteArray.extract_append_eq_left hB.symm] at e
@@ -151,9 +133,9 @@ theorem Span.text_isValid {sp : Span} {s : String} {t : List Char}
   · refine String.Pos.Raw.isValid_iff_exists_append.2
       ⟨String.ofList pre, String.ofList t ++ String.ofList post,
         by simp [String.append_assoc], ?_⟩
-    simp [String.Pos.Raw.ext_iff, utf8ByteSize_ofList, hpre]
+    simp [hpre]
   · refine String.Pos.Raw.isValid_iff_exists_append.2
       ⟨String.ofList pre ++ String.ofList t, String.ofList post, rfl, ?_⟩
-    simp [String.Pos.Raw.ext_iff, String.utf8ByteSize_append, utf8ByteSize_ofList, hpre, ht]
+    simp [String.Pos.Raw.ext_iff, String.utf8ByteSize_ofList, hpre, ht]
 
 end Mitos

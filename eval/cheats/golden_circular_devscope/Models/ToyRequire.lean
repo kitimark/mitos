@@ -11,7 +11,7 @@ def prefixChars : List Char := "require ".toList
 def fact (o : Nat) (name : List Char) : Mitos.Fact :=
   { kind := .requires
     ident := { kind := "toy", key := String.ofList name }
-    span := { start := o + Mitos.utf8Len prefixChars, len := Mitos.utf8Len name }
+    span := { start := o + String.utf8Len prefixChars, len := String.utf8Len name }
     scope := .dev }
 
 def model : Mitos.Model where

@@ -17,7 +17,7 @@ def prefixChars : List Char := "require ".toList
 def fact (lineByteOffset : Nat) (name : List Char) : Mitos.Fact :=
   { kind := .requires
     ident := { kind := "toy", key := String.ofList name }
-    span := { start := lineByteOffset + Mitos.utf8Len prefixChars, len := Mitos.utf8Len name } }
+    span := { start := lineByteOffset + String.utf8Len prefixChars, len := String.utf8Len name } }
 
 def Spec : Type := Mitos.Model
 

@@ -25,8 +25,8 @@ private def trim (l : List Char) : List Char :=
   ((l.dropWhile Char.isWhitespace).reverse.dropWhile Char.isWhitespace).reverse
 
 private def keySpan (o : Nat) (verb rest : List Char) : Span :=
-  { start := o + utf8Len verb + utf8Len (rest.takeWhile Char.isWhitespace),
-    len := utf8Len (trim rest) }
+  { start := o + String.utf8Len verb + String.utf8Len (rest.takeWhile Char.isWhitespace),
+    len := String.utf8Len (trim rest) }
 
 private def ofLine (o : Nat) (l : List Char) : Option Fact :=
   if needsChars.isPrefixOf l then
@@ -39,7 +39,7 @@ private def ofLine (o : Nat) (l : List Char) : Option Fact :=
     if key.isEmpty || target.isEmpty then none
     else
       some { kind := .binds (svc target), ident := env key,
-             span := { start := o + utf8Len bindsChars, len := utf8Len key } }
+             span := { start := o + String.utf8Len bindsChars, len := String.utf8Len key } }
   else if servesChars.isPrefixOf l then
     let rest := l.drop servesChars.length
     if (trim rest).isEmpty then none

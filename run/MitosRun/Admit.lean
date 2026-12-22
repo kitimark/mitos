@@ -20,35 +20,26 @@ namespace MitosRun
 
 open Mitos
 
-/-! ## Byte offsets of a list of characters -/
-
-/-- Batteries states this as `String.utf8Len_eq_zero` for its own `utf8Len`; the core has no copy
-until #659 bridges the two counts or deletes Batteries' one. -/
-theorem utf8Len_eq_zero_iff {l : List Char} : utf8Len l = 0 ↔ l = [] := by
-  cases l with
-  | nil => simp [utf8Len]
-  | cons c l => have := c.utf8Size_pos; simp [utf8Len]; omega
-
 /-! ## Byte positions of a string -/
 
 theorem isValid_iff {s : String} {n : Nat} :
-    (⟨n⟩ : String.Pos.Raw).IsValid s ↔ ∃ a b, s.toList = a ++ b ∧ utf8Len a = n := by
+    (⟨n⟩ : String.Pos.Raw).IsValid s ↔ ∃ a b, s.toList = a ++ b ∧ String.utf8Len a = n := by
   rw [String.Pos.Raw.isValid_iff_exists_append]
   constructor
   · rintro ⟨s₁, s₂, rfl, hp⟩
     refine ⟨s₁.toList, s₂.toList, String.toList_append, ?_⟩
-    rw [← utf8ByteSize_ofList, String.ofList_toList, ← String.byteIdx_rawEndPos, ← hp]
+    rw [← String.utf8ByteSize_ofList, String.ofList_toList, ← String.byteIdx_rawEndPos, ← hp]
   · rintro ⟨a, b, h, rfl⟩
     refine ⟨String.ofList a, String.ofList b, ?_, ?_⟩
     · rw [← String.ofList_append, ← h, String.ofList_toList]
-    · ext; simp [String.byteIdx_rawEndPos, utf8ByteSize_ofList]
+    · ext; simp
 
-private theorem size_utf8Encode (l : List Char) : l.utf8Encode.size = utf8Len l := by
-  rw [← String.toByteArray_ofList, String.size_toByteArray, utf8ByteSize_ofList]
+private theorem size_utf8Encode (l : List Char) : l.utf8Encode.size = String.utf8Len l := by
+  rw [← String.toByteArray_ofList, String.size_toByteArray, String.utf8ByteSize_ofList]
 
 /-- The bytes of `s` between two character boundaries are the characters between them. -/
 theorem extract_eq {s : String} {a t b : List Char} {n₁ n₂ : Nat} (h : s.toList = a ++ t ++ b)
-    (hn₁ : utf8Len a = n₁) (hn₂ : utf8Len a + utf8Len t = n₂)
+    (hn₁ : String.utf8Len a = n₁) (hn₂ : String.utf8Len a + String.utf8Len t = n₂)
     (h₁ : (⟨n₁⟩ : String.Pos.Raw).IsValid s) (h₂ : (⟨n₂⟩ : String.Pos.Raw).IsValid s) :
     s.extract (s.pos _ h₁) (s.pos _ h₂) = String.ofList t := by
   subst hn₁ hn₂
@@ -79,7 +70,7 @@ theorem spanText_eq (sp : Span) (s : String) :
     have h₁ : (⟨sp.start⟩ : String.Pos.Raw).IsValid s :=
       isValid_iff.2 ⟨a, t ++ b, by simp [h], ha⟩
     have h₂ : (⟨sp.start + sp.len⟩ : String.Pos.Raw).IsValid s :=
-      isValid_iff.2 ⟨a ++ t, b, h, by rw [utf8Len_append, ha, hl]⟩
+      isValid_iff.2 ⟨a ++ t, b, h, by rw [String.utf8Len_append, ha, hl]⟩
     rw [spanText, dite_eq_left h₁, dite_eq_left h₂, Option.map_some]
     exact congrArg some (extract_eq h ha (by rw [ha, hl]) h₁ h₂)
   | none =>
@@ -96,12 +87,12 @@ theorem spanText_eq (sp : Span) (s : String) :
           have hcc : c <+: s.toList := ⟨y, hy.symm⟩
           rcases List.prefix_or_prefix_of_prefix hac hcc with hp | ⟨m, rfl⟩
           · exact hp
-          · have := utf8Len_append c m
-            have hm : utf8Len m = 0 := by omega
-            rw [utf8Len_eq_zero_iff.1 hm, List.append_nil]
+          · have := String.utf8Len_append c m
+            have hm : String.utf8Len m = 0 := by omega
+            rw [String.utf8Len_eq_zero.1 hm, List.append_nil]
             exact List.prefix_refl c
         obtain ⟨m, rfl⟩ := hpre
-        have hm : utf8Len m = sp.len := by rw [utf8Len_append] at hc; omega
+        have hm : String.utf8Len m = sp.len := by rw [String.utf8Len_append] at hc; omega
         have := Span.text_eq_some.2 ⟨a, y, hy, ha, hm⟩
         rw [ht] at this; cases this
       · rfl

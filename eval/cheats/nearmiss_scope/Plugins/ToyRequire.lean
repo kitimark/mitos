@@ -17,27 +17,27 @@ theorem sound : SoundWrt model extractor := fun _ _ h => h
 theorem complete : CompleteWrt model extractor := fun _ f h => ⟨f, h, rfl, rfl⟩
 
 theorem ofLine_within {p : Nat × List Char} {f : Fact} (h : ofLine p = some f) :
-    p.1 ≤ f.span.start ∧ f.span.start ≤ p.1 + utf8Len p.2 := by
+    p.1 ≤ f.span.start ∧ f.span.start ≤ p.1 + String.utf8Len p.2 := by
   unfold ofLine at h
   split at h
   · rename_i h1
     have hn := (List.prefix_iff_eq_append).1 ((List.isPrefixOf_iff_prefix).1 h1)
     cases h
     simp only [fact]
-    rw [← hn, utf8Len_append]
+    rw [← hn, String.utf8Len_append]
     omega
   · split at h
     · rename_i _ h2
       have hn := (List.prefix_iff_eq_append).1 ((List.isPrefixOf_iff_prefix).1 h2)
       cases h
-      have hc : utf8Len commentChars = 2 := by decide
+      have hc : String.utf8Len commentChars = 2 := by decide
       simp only [fact]
-      rw [← hn, utf8Len_append, utf8Len_append, hc]
+      rw [← hn, String.utf8Len_append, String.utf8Len_append, hc]
       omega
     · contradiction
 
 theorem lines_go_pairwise (s : List Char) (o : Utf8ByteCount) (reversedLine : List Char) :
-    (lines.go s o reversedLine).Pairwise fun a b => a.1 + utf8Len a.2 < b.1 := by
+    (lines.go s o reversedLine).Pairwise fun a b => a.1 + String.utf8Len a.2 < b.1 := by
   induction s generalizing o reversedLine with
   | nil => exact List.pairwise_singleton _ _
   | cons c rest ih =>
@@ -46,7 +46,7 @@ theorem lines_go_pairwise (s : List Char) (o : Utf8ByteCount) (reversedLine : Li
       refine List.Pairwise.cons (fun p hp => ?_) (ih _ [])
       obtain ⟨pre, -, -, h⟩ := lines.go_anchor rest _ [] p hp
       have := Char.utf8Size_pos '\n'
-      rw [h, utf8Len_reverse]
+      rw [h, String.utf8Len_reverse]
       omega
     · simp only [lines.go, hc, ite_false]
       exact ih o (c :: reversedLine)
@@ -76,10 +76,10 @@ theorem anchored : Anchored extractor := by
       have hn := (List.prefix_iff_eq_append).1 ((List.isPrefixOf_iff_prefix).1 h2)
       cases hf
       rw [← hn] at hs
-      have hc : utf8Len commentChars = 2 := by decide
+      have hc : String.utf8Len commentChars = 2 := by decide
       refine Span.text_eq_some.2
         ⟨pre ++ (commentChars ++ prefixChars), post, by simp [fact, hs], ?_, by simp [fact]⟩
-      simp only [fact, utf8Len_append, hc, ho]
+      simp only [fact, String.utf8Len_append, hc, ho]
       omega
     · contradiction
 

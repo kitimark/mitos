@@ -12,7 +12,7 @@ theorem model.adequate : model.Adequate model.examples := by
   have h1 := golden_of_requirements (g := wholeLineAsPackage) [(0, "left-pad".toList)]
     (by decide) rfl
   have h2 := golden_of_requirements (g := charOffsetNotByteOffset)
-    [(0, "é".toList), (Mitos.utf8Len "require é\n".toList, "left-pad".toList)] (by decide) rfl
+    [(0, "é".toList), (String.utf8Len "require é\n".toList, "left-pad".toList)] (by decide) rfl
   have h3 := golden_of_requirements (g := commentedOutLine) [] (by decide) rfl
   refine ⟨?_, ?_, wholeLineAsPackage, .head _, commentedOutLine, .tail _ (.tail _ (.head _)),
     _, .head _, fun _ h => absurd h List.not_mem_nil⟩

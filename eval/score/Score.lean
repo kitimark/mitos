@@ -39,7 +39,7 @@ def declared (src : String) : List Fact :=
     if provideChars.isPrefixOf l then
       let name := l.drop provideChars.length
       some { kind := .provides, ident := { kind := "toy", key := String.ofList name },
-             span := { start := o + utf8Len provideChars, len := utf8Len name } }
+             span := { start := o + String.utf8Len provideChars, len := String.utf8Len name } }
     else none
 
 def factsOf (f : SourceFile) : List (Fact × Assumption) :=
