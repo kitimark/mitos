@@ -23,7 +23,8 @@ and replies, including on outside PRs. Never call your own work independently re
    Prefer existing lemmas. Check coverage of changed decisions as described in
    `docs/process.md`, Libraries. No proof-search report is needed.
 3. Review the committed diff and draft PR body. Use **pre-pr-review** or specialist
-   help where useful. Keep required independent model review.
+   help where useful. Keep required independent model review, by another agent in the same
+   session (`docs/process.md`, Trusted changes).
 4. Open the PR without asking, with `.claude/scripts/open-pr.sh --head <branch> --title <title>
    --body-file <file>`. The session proxy adds a session link to the body of every PR create. The
    script reads the body back and cleans it. `check-no-session-link.sh` refuses any other command
