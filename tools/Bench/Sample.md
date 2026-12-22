@@ -41,17 +41,14 @@ header from `run/repos.tsv`, then rows in the order below with fixture label
 
 ## Reference scan
 
-On revision `a1f0e8d4` with four jobs and five accepted plugins, the sample
+On revision `a1f0e8d4` with four jobs and five plugins, the sample
 produced 390 file and plugin combinations, 1,370 facts, 2 edges, 1,366
-unresolved rows and zero skips or refusals. The hashes below cover those
-reports with only the five accepted-record digests updated through the #1118
-records. A fresh scan of those records, with each new digest replaced once
-by the old one, reproduced the previous reports byte for byte. Timing
-comparisons require matching reports from both arms on every pair.
+unresolved rows and zero skips or refusals. Comparisons require these
+counts, and matching reports from both arms on every scan. The report
+hashes are not kept here, because a report holds each plugin's inputs
+digest.
 
 | File | SHA-256 |
 | --- | --- |
 | sample.tsv | `0bee1fdff5b9a60505c217bcefb923dd85cb8d8a51b281e12a9246f346846fd3` |
 | Synthetic repos.tsv | `4ce7e09c01e922d4dac10cbc6b30a74e013a423ea293161bf4f482498d4aa774` |
-| graph.json | `579041aee86d52d5ef0aae666d466eb9c35dd260a33b3edd99e57b3416701e93` |
-| graph.md | `ef59380d3d5fb3167d95bf27942e94e0ac42223ac2ed0a84538370ec820825ba` |

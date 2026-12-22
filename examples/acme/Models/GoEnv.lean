@@ -6,7 +6,7 @@ public import Models.GoLex
 @[expose] public section
 
 /-!
-# The GoEnv model  (pinned in models.lock)
+# The GoEnv model
 
 A call of `os.Getenv` or `os.LookupEnv` with one string literal reads an environment variable, so
 the file requires it: a fact of kind `requires`, with the identity kind `env` and the literal's

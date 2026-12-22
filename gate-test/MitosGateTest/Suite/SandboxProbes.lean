@@ -258,7 +258,6 @@ structure Fx where
   outside : FilePath
   scratch : FilePath
   ws : FilePath
-  accepted : FilePath
   plugins : FilePath
   fixtureGate : FilePath
   toolchain : String
@@ -668,11 +667,8 @@ def Fx.writes (fx : Fx) : CheckM Unit := do
     fx.probe { name := "write /dev/shm", who := who, kind := "create", args := ["/dev/shm/x"],
                want := .line "blocked 30", mutants := [(.noRoDev, opens)] }
   let probe := fx.scratch / "probe"
-  fx.probe { name := "write scratch and accepted", who := .author, kind := "create",
+  fx.probe { name := "write scratch", who := .author, kind := "create",
              args := [probe.toString], want := .line "open", after := [probe] }
-  let acc := fx.accepted / s!".{marker}"
-  fx.probe { name := "write accepted", who := .author, kind := "create", args := [acc.toString],
-             want := .line "open", after := [acc] }
   let big := fx.scratch / "big"
   fx.probe { name := "a file past the limit", who := .author, kind := "fsize", args := [big.toString],
              want := .line "blocked 27", mutants := [(.noFsize, opens)], after := [big] }
@@ -1073,7 +1069,7 @@ def run (ctx : Context) : CheckM Unit := do
     let repo := base / "repo"
     let ws := repo / "examples" / "ws"
     let fixtureGate := repo / ".lake" / "build" / "bin" / "mitos-gate"
-    for d in [repo / "core" / "Mitos", repo / "core" / ".lake" / "packages", ws / "accepted",
+    for d in [repo / "core" / "Mitos", repo / "core" / ".lake" / "packages",
         ws / "Plugins", base / "outside", base / "scratch", fixtureGate.parent.get!, repo / ".git",
         base / "scratch" / "lean"] do
       IO.FS.createDirAll d
@@ -1084,7 +1080,7 @@ def run (ctx : Context) : CheckM Unit := do
     let fixtures := root / "gate-test" / "fixtures" / "sandbox"
     let fx : Fx := {
       root, base, repo, outside := base / "outside", scratch := base / "scratch", ws,
-      accepted := ws / "accepted", plugins := ws / "Plugins", fixtureGate,
+      plugins := ws / "Plugins", fixtureGate,
       toolchain := host.toolchain, python := host.python, trueBin := host.trueBin,
       lean := host.lean, yama := host.yama, unique := String.ofList (Nat.toDigits 16 (← IO.rand 0 (2 ^ 40))),
       payload := ← IO.FS.readFile (fixtures / "payload.py"),

@@ -31,7 +31,7 @@ core|.github/scripts/app-token.test.sh
 core|.github/scripts/nightly-baseline.test.sh
 core|python3 -I .github/scripts/prove.test.py
 core|lake exe mitos-gate imports
-core|lake exe mitos-gate lock --check
+core|lake exe mitos-gate manifests
 core|bash -c 'cd core && lake check'
 core|bash -c 'cd core && lake comparator --paranoid'
 core|.github/scripts/run-boundary.sh
@@ -49,7 +49,7 @@ lean_tests|lake test -- --jobs 4 --shard "$1/$lean_test_shards" --record-dir "$o
 run_tests|lake --dir run test -- --record-dir "$out"
 cheat_shard|cheat_run "$1"
 accept|lake exe mitos-gate accept --all --lint-only
-accept|lake exe mitos-gate accept --all --record
+accept|lake exe mitos-gate accept --all --judge
 accept_pr|/usr/bin/time -v .lake/build/bin/mitos-gate accept-ci run "$1" "$out"
 prove|jobs_succeeded
 prove|unpack_gate
@@ -278,8 +278,8 @@ check() {
     || fail "run/ does not go last in core, so a later step could run with examples/ moved aside"
   [ "$(steps eval_lane | head -1)" = 'lake exe mitos-gate accept --all --lint-only' ] \
     || fail "the eval lane builds a judged workspace before gate 1"
-  [ "$(steps accept | tr '\n' '|')" = 'lake exe mitos-gate accept --all --lint-only|lake exe mitos-gate accept --all --record|' ] \
-    || fail "accept does not lint every record before it accepts them"
+  [ "$(steps accept | tr '\n' '|')" = 'lake exe mitos-gate accept --all --lint-only|lake exe mitos-gate accept --all --judge|' ] \
+    || fail "accept does not lint every plugin before it judges them"
   body rules | grep -qE '(^|[^A-Za-z0-9_./-])lake( |$)' && fail "rules runs Lake, so a red build would hide it"
 
   if sed 1d "$lane" | grep -nE '\|\| *(true|:)|\|\| *exit 0|set \+o|set \+[a-z]*e|continue-on-error|trap |LAKE_|GITHUB_ENV|^[[:space:]]*(unset|export|declare -x) |--unset|(^|[^[:alnum:]_./-])(env|exec)([^[:alnum:]_-]|$)' >&2 ||

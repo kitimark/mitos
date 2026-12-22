@@ -3,6 +3,7 @@ module
 import Score.GoImport
 import Score.Literal
 import Score.LiteralBench
+import Score.SourcesElab
 meta import Score.GoImport
 meta import Score.LiteralBench
 meta import Plugins.GoImport
@@ -13,7 +14,7 @@ open Mitos MitosRun Score.GoImport Score.LiteralBench
 
 def target : Target where
   plugin := "GoImport"
-  record := "46882c16f9dc957840caff355dd1e793e5e36315eba3a14f029c33db162a127b"
+  sources := extractor_sources% "GoImport"
   version := "4.37.1"
   candidate := candidate
   extractor := GoImport.extractor
@@ -27,10 +28,10 @@ theorem mark_bytes {b : ByteArray} {s : String} {m : Run.Mark}
   rw [← decodeBlob_bytes _ _ hb]
   exact Score.Literal.contains_bytes (holds_candidate (GoImport.sound s f hf))
 
-#guard covered target "GoImport" target.record "4.37.1"
-#guard !covered target "GoImport" target.record "4.36.0"
-#guard !covered target "GoImport" (target.record ++ "0") "4.37.1"
-#guard !covered target "GoEnv" target.record "4.37.1"
+#guard covered target "GoImport" target.sources "4.37.1"
+#guard !covered target "GoImport" target.sources "4.36.0"
+#guard !covered target "GoImport" (target.sources ++ "0") "4.37.1"
+#guard !covered target "GoEnv" target.sources "4.37.1"
 #guard !covered target "GoImport" "" "4.37.1"
 #guard Regression.controlCases target "GoEnv" "/* import */"
 #guard !candidate "package p; /* unclosed"

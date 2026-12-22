@@ -3,7 +3,7 @@
 `goimport-bench` compares two ways to scan the same inputs. The full scan
 runs all the workers. In the experimental scan, GoImport can omit an
 extraction only for a selected, decoded input with no `import` substring,
-under the pinned acceptance record and Lean version. Both scans stage
+when the benchmark was built from the checkout's plugin sources and Lean version. Both scans stage
 the files, run all other plugins normally and write both reports. Only
 the full scan's reports reach the requested directory.
 
@@ -41,7 +41,8 @@ for mode in observe full-first project-first; do
 done
 ```
 
-`check` tests the live record digest and Lean version. On a scan with
+`check` compares the digest of the plugin's sources from the build with the checkout, and the Lean
+version. On a scan with
 missing coverage, the ordinary gate and full execution still apply.
 `observe` checks predictions after a full scan. Alternate gate paths,
 a different Mitos root and result caches are refused in the experiment.

@@ -259,8 +259,8 @@ class ProveTests(unittest.TestCase):
         for worker in ("accept-0", "accept-1"):
             self.assertEqual(run(worker).returncode, 2)
         commands = f.base / "commands"
-        checks = ["exe mitos-gate accept --all --lint-only", "exe mitos-gate accept --all --record"]
-        for fail in ("--lint-only", "--record", "none"):
+        checks = ["exe mitos-gate accept --all --lint-only", "exe mitos-gate accept --all --judge"]
+        for fail in ("--lint-only", "--judge", "none"):
             commands.write_text("")
             result = run("accept", fail)
             expected = checks[:1] if fail == "--lint-only" else checks
@@ -307,8 +307,8 @@ class ProveTests(unittest.TestCase):
         body = source[source.index("\naccept() {\n") + len("\naccept() {\n"):]
         body = body[:body.index("\n}\n")].splitlines()
         self.assertEqual(body, [
-            '  step "Lint all committed records" lake exe mitos-gate accept --all --lint-only',
-            '  step "Every record is accepted, and the gate writes the committed record" lake exe mitos-gate accept --all --record',
+            '  step "Lint every plugin and its model" lake exe mitos-gate accept --all --lint-only',
+            '  step "Every plugin is accepted" lake exe mitos-gate accept --all --judge',
         ])
         lane = jobs["lane"]
         self.assertEqual(lane["strategy"]["matrix"]["lane"], "${{ fromJSON(needs.build.outputs.lanes) }}")

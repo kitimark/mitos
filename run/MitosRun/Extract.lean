@@ -754,8 +754,8 @@ inductive Cmd where
   deriving DecidableEq, Repr
 
 /-- What one call of `mitos-gate extract` ended as. `ok` is exit 0 (and, for `run`, exit 1: a file
-did not end ok); `refused` is its exit 2: nothing ran, such as a record that is not the one
-recomputed from the plugin, or a worker that does not build. Every other exit code, such as 137
+did not end ok); `refused` is its exit 2: nothing ran, such as a plugin whose inputs no
+longer have the digest the run began with, or a worker that does not build. Every other exit code, such as 137
 (killed), 124 (`timeout`), 126, 127 or 139 (a signal), is `unexpected`. -/
 inductive Called where
   | ok (out : String) (code : UInt32)
@@ -831,53 +831,128 @@ def callProcess (cmd : String) (args : Array String) : IO (UInt32 × String × S
   return (code, out, err)
 
 /-- One call of `mitos-gate extract <command> --plugin <plugin> --paths-from <list> --cache <cache>`,
-with `args` written to `list` first. One call builds the plugin's worker at most once, however many
+with `args` written to `list` first, and `--expect <digest>`, so the gate refuses a plugin whose
+inputs changed after `pluginDigests` listed them. One call builds the plugin's worker at most once, however many
 paths it takes, and not at all when `cache` holds it. -/
-def extractCall (cmd : Cmd) (gate : String) (ws root cache : System.FilePath) (plugin : String)
+def extractCall (cmd : Cmd) (gate : String) (ws root cache : System.FilePath) (plugin digest : String)
     (list : System.FilePath) (args : List String) : IO Called := do
   let name := match cmd with | .emits => "emits" | .select => "select" | .run => "run"
   if let some dir := list.parent then IO.FS.createDirAll dir
   IO.FS.writeFile list (listText args)
   let (code, out, err) ← callProcess gate
     #["extract", name, "--workspace", ws.toString, "--mitos-root", root.toString,
-      "--plugin", plugin, "--paths-from", list.toString, "--cache", cache.toString]
+      "--plugin", plugin, "--expect", digest, "--paths-from", list.toString,
+      "--cache", cache.toString]
   return calledOfExit cmd code out err
 
 /-- `extract emits` for one plugin, which takes no paths: the list file `list` is empty. -/
-def extractEmits (gate : String) (ws root cache : System.FilePath) (plugin : String)
+def extractEmits (gate : String) (ws root cache : System.FilePath) (plugin digest : String)
     (list : System.FilePath) : IO Called :=
-  extractCall .emits gate ws root cache plugin list []
+  extractCall .emits gate ws root cache plugin digest list []
 
 /-- `extract select` for one plugin over one chunk of paths, through the list file `list`. -/
-def select (gate : String) (ws root cache : System.FilePath) (plugin : String)
+def select (gate : String) (ws root cache : System.FilePath) (plugin digest : String)
     (list : System.FilePath) (paths : List String) : IO Called :=
-  extractCall .select gate ws root cache plugin list paths
+  extractCall .select gate ws root cache plugin digest list paths
 
 /-- `extract run` for one plugin over one chunk of files, each the path of a blob's bytes, through
 the list file `list`. -/
-def extractRun (gate : String) (ws root cache : System.FilePath) (plugin : String)
+def extractRun (gate : String) (ws root cache : System.FilePath) (plugin digest : String)
     (list : System.FilePath) (files : List String) : IO Called :=
-  extractCall .run gate ws root cache plugin list files
+  extractCall .run gate ws root cache plugin digest list files
 
-/-- An accepted plugin the runner calls: its name, the SHA-256 of its record
-`accepted/<name>.json` and the emissions its model declares. -/
+/-! ## The plugins of the workspace -/
+
+/-- A plugin the runner calls: its name, the digest of its inputs that the gate computed for this run
+(`mitos-gate extract digest`) and the emissions its model declares. -/
 structure Plugin where
   name : String
-  record : String
+  digest : String
   emits : List Emission
   deriving DecidableEq, Repr
 
-/-- The plugins with a record in `<workspace>/accepted/`, in byte order, as `extract select` lists
-them; a missing folder, or a record whose name is not a plain identifier, is refused. -/
-def acceptedPlugins (ws : System.FilePath) : IO (Except String (List String)) := do
-  let dir := ws / "accepted"
-  if !(← dir.pathExists) then return .error s!"{dir} does not exist"
-  let mut names : Array String := #[]
-  for ent in ← dir.readDir do
-    if ent.path.extension == some "json" then
-      let stem := ent.path.fileStem.getD ""
-      if !validIdent stem then return .error s!"{ent.path}: its name is not a plain identifier"
-      names := names.push stem
-  return .ok (names.toList.mergeSort fun a b => decide (a ≤ b))
+/-- A digest as the gate prints one: 64 lowercase hex digits. -/
+def validDigest (s : String) : Bool := s.length == 64 && s.all hexChar
+
+/-- One line of `extract digest`: the digest of a plugin's inputs, a tab and the plugin. -/
+def parseDigestLine (l : String) : Except String (String × String) :=
+  match l.splitOn "\t" with
+  | [digest, plugin] =>
+    if validDigest digest && validIdent plugin then .ok (plugin, digest)
+    else .error s!"not a digest and a plugin: {l}"
+  | _ => .error s!"not a digest and a plugin: {l}"
+
+/-- What `extract digest` printed: each plugin once, in byte order, with the digest of its inputs. -/
+def parseDigests (out : String) : Except String (List (String × String)) := do
+  unless out.endsWith "\n" do throw "the output does not end in a newline"
+  let ps ← (out.splitOn "\n").dropLast.mapM parseDigestLine
+  unless decide ((ps.map (·.1)).Pairwise (· < ·)) do throw "the plugins are not in order, each once"
+  return ps
+
+theorem parseDigestLine_eq_ok {l plugin digest : String}
+    (h : parseDigestLine l = .ok (plugin, digest)) :
+    l.splitOn "\t" = [digest, plugin] ∧ validDigest digest = true ∧ validIdent plugin = true := by
+  unfold parseDigestLine at h
+  split at h
+  · rename_i hs
+    split at h
+    · rename_i hv
+      cases h
+      simp only [Bool.and_eq_true] at hv
+      exact ⟨hs, hv⟩
+    · cases h
+  · cases h
+
+private theorem mapM_ok_mem {α β : Type} {f : α → Except String β} :
+    ∀ {xs : List α} {ys : List β}, xs.mapM f = .ok ys → ∀ y ∈ ys, ∃ x ∈ xs, f x = .ok y
+  | [], ys, h => by
+    simp only [List.mapM_nil, pure, Except.pure, Except.ok.injEq] at h
+    simp [← h]
+  | x :: xs, ys, h => by
+    simp only [List.mapM_cons, bind, Except.bind, pure, Except.pure] at h
+    split at h
+    · cases h
+    · rename_i y hy
+      split at h
+      · cases h
+      · rename_i zs hz
+        cases h
+        intro w hw
+        rcases List.mem_cons.mp hw with rfl | hw
+        · exact ⟨x, by simp, hy⟩
+        · obtain ⟨v, hv, e⟩ := mapM_ok_mem hz w hw
+          exact ⟨v, by simp [hv], e⟩
+
+/-- Every plugin the runner calls is an identifier that comes with a digest, and none comes twice,
+so a report never holds two digests for one plugin. -/
+theorem parseDigests_ok {out : String} {ps : List (String × String)} (h : parseDigests out = .ok ps) :
+    (∀ p ∈ ps, validIdent p.1 = true ∧ validDigest p.2 = true) ∧ (ps.map (·.1)).Nodup := by
+  unfold parseDigests at h
+  simp only [bind, Except.bind, pure, Except.pure, throw, throwThe, MonadExceptOf.throw] at h
+  split at h
+  · cases hq : (out.splitOn "\n").dropLast.mapM parseDigestLine with
+    | error e => simp [hq] at h
+    | ok qs =>
+      simp only [hq] at h
+      split at h
+      · rename_i hp
+        cases h
+        refine ⟨fun p hm => ?_, (of_decide_eq_true hp).imp fun {a b} h (e : a = b) => ?_⟩
+        · obtain ⟨l, -, hl⟩ := mapM_ok_mem hq p hm
+          exact (parseDigestLine_eq_ok hl).2.symm
+        · subst e
+          exact Std.lt_irrefl h
+      · cases h
+  · cases h
+
+/-- The plugins of `<workspace>/Plugins/`, each with the digest of the inputs its worker is built
+from, as `extract digest` lists them. The gate refuses a missing folder, a stray entry, a name that
+is not an identifier, and a plugin that gate 0 rejects. Gate 1 comes with `select` and `run`. -/
+def pluginDigests (gate : String) (ws root : System.FilePath) :
+    IO (Except String (List (String × String))) := do
+  let (code, out, err) ← callProcess gate
+    #["extract", "digest", "--workspace", ws.toString, "--mitos-root", root.toString]
+  if code != 0 then return .error s!"extract digest: exit {code}: {err}"
+  return (parseDigests out).mapError (s!"extract digest: " ++ ·)
 
 end MitosRun

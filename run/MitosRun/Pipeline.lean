@@ -8,7 +8,7 @@ public import Std.Data.HashMap
 @[expose] public section
 
 /-!
-Graph construction from pinned repositories. Gather all accepted plugins' inputs, run them,
+Graph construction from pinned repositories. Gather all plugins' inputs, run them,
 check the pins, then assemble the graph with the pure definitions in MitosRun.Graph.
 -/
 
@@ -77,17 +77,17 @@ def fetchAll (clones : System.FilePath) (repos : List Repo) : RunM (List Tree) :
 /-- The paths of `paths` that `plugin`'s model reads, by `extract select` over chunks of at most
 `listBudget` bytes of paths, each given in a list file. A refused call aborts the run and names the
 plugin. -/
-def selectAll (s : Setting) (plugin : String) (paths : List String) : RunM (List String) := do
+def selectAll (s : Setting) (plugin digest : String) (paths : List String) : RunM (List String) := do
   let mut sel : Array String := #[]
   for c in chunks listBudget listCost paths do
-    let called ← select s.gate s.ws s.root s.cache plugin (s.work / s!"{plugin}.select") c
+    let called ← select s.gate s.ws s.root s.cache plugin digest (s.work / s!"{plugin}.select") c
     sel := sel ++ (← orAbort "" (selectStep plugin c called)).toArray
   return sel.toList
 
 /-- The emissions the model of `plugin` declares, by one call of `extract emits`. -/
-def declared (s : Setting) (plugin : String) : RunM (List Emission) := do
+def declared (s : Setting) (plugin digest : String) : RunM (List Emission) := do
   orAbort "" (emitsStep plugin
-    (← extractEmits s.gate s.ws s.root s.cache plugin (s.work / s!"{plugin}.emits")))
+    (← extractEmits s.gate s.ws s.root s.cache plugin digest (s.work / s!"{plugin}.emits")))
 
 /-- Whether git lists `e` as a regular file, whose blob the runner reads. -/
 def isRegular (e : TreeEntry) : Bool := e.mode = .file || e.mode = .exec
@@ -251,17 +251,8 @@ def checkPins (corpus : System.FilePath) (ts : List Tree) (pins : List Pinned) :
 def readText (p : System.FilePath) : RunM String := do
   try IO.FS.readFile p catch e => throw s!"{p}: {e}"
 
-/-- The SHA-256 of a plugin's record, in lowercase hex. -/
-def recordDigest (ws : System.FilePath) (plugin : String) : RunM String := do
-  let file := (ws / "accepted" / (plugin ++ ".json")).toString
-  let (code, out, err) ← callProcess "sha256sum" #["--", file]
-  let hex := String.ofList (out.toList.take 64)
-  if code != 0 || !validOid (String.ofList (hex.toList.take 40)) || hex.length != 64 then
-    throw s!"sha256sum of the record of {plugin}: {err}"
-  return hex
-
-/-- The trusted inputs shared by scan and verification. Only the accepted workspace
-selects paths and only pinned Git trees supply bytes. -/
+/-- The trusted inputs shared by scan and verification. Only the workspace's plugins
+select paths and only pinned Git trees supply bytes. -/
 structure Prepared where
   setting : Setting
   trees : List Tree
@@ -282,18 +273,17 @@ def prepare (a : Args) : RunM Prepared := do
     { gate := (a.gate.getD (a.mitosRoot / ".lake" / "build" / "bin" / "mitos-gate")).toString,
       ws := a.workspace, root := a.mitosRoot, work := a.out / "work",
       cache := a.workerCache.getD (a.out / "work" / "worker-cache") }
-  let names ← step "accepted/" (acceptedPlugins a.workspace)
-  let records ← names.mapM fun p => do return (p, ← recordDigest a.workspace p)
+  let digests ← timed "digest" (step "Plugins/" (pluginDigests s.gate s.ws s.root))
   let ts ← timed "fetch" (fetchAll (a.clones.getD (a.out / "clones")) repos)
   let all := ts.flatMap fun t => t.listing.entries.map fun e => (t.repo.name, e.path)
   let paths := askPaths (all.map (·.2))
   let unaskable : List SkipRow := (all.filter fun x => !askable x.2).map fun (repo, path) =>
     { plugin := none, repo, path, why := .unaskable }
-  -- The first gate call for a plugin checks its record and builds its worker, so both calls
-  -- belong to its one `select` phase.
-  let asked ← records.mapM fun (name, record) => timed s!"select {name}" do
-    let sel ← selectAll s name paths
-    return (({ name, record, emits := ← declared s name } : Plugin), Std.HashSet.ofList sel)
+  -- The first `select` or `emits` call for a plugin checks its inputs and builds its worker, so both
+  -- calls belong to its one `select` phase.
+  let asked ← digests.mapM fun (name, digest) => timed s!"select {name}" do
+    let sel ← selectAll s name digest paths
+    return (({ name, digest, emits := ← declared s name digest } : Plugin), Std.HashSet.ofList sel)
   let plugins := asked.map (·.1)
   let sels := asked.map fun (p, sel) => (p.name, sel)
   let files ← timed "read blobs" (gatherAll s sels ts (stage := false))

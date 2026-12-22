@@ -5,6 +5,7 @@ public import Lean.CoreM
 public import Lean.Data.Json
 public import Lean.Util.CollectAxioms
 public import MitosGate.Accept
+public import MitosGate.AcceptAll
 public import MitosGate.AuditView
 public import MitosGate.BuiltScan
 public import MitosGate.CacheEntry
@@ -26,11 +27,13 @@ the `worker` policy of `MitosGate.Sandbox`, one process per file. Whatever the p
 untrusted: `Mark.parse` reads each line as a closed grammar, and the consumer reads each key from
 bytes it holds (`readFacts`), so a mark whose span does not read gives no fact.
 
-`mitos-gate extract run`, `extract select` and `extract emits` run a plugin only when its record,
-recomputed from gate 0's inputs, equals `accepted/<P>.json` byte for byte (`checkRecord`). With
-`--cache <dir>` they keep each built worker in `<dir>`, and a later call whose record check passed
-runs the kept one when everything its build reads is the same (`cacheHit`). Gate 7 builds its own
-and keeps none.
+`mitos-gate extract run`, `extract select` and `extract emits` run a plugin only when gates 0 and 1
+pass on it and on its model `Models.<P>.model` (`checkInputs`). They do not run gates 2 to 7:
+`mitos-gate accept` does, on every plugin of `Plugins/` in CI. With `--expect <digest>` they also
+refuse inputs whose digest (`Accept.inputsDigest`, which `extract digest` prints) is another one.
+With `--cache <dir>` they keep each built worker in `<dir>`, and a later call whose input check passed
+runs the kept one when everything its build reads is the same (`cacheHit`). Gate 7 builds its own and
+keeps none.
 -/
 
 namespace MitosGate.Worker
@@ -176,7 +179,8 @@ theorem Mark.textOk_of_parse {j : Json} {m : Mark} (h : Mark.parse j = .ok m) : 
     by_cases ht : m'.textOk = true
     · simp [bind_ok, ht] at h
       cases h; exact ht
-    · simp [bind_ok, ht] at h
+    · simp only [bind_ok, ht] at h
+      cases h
 
 /-! ## Reading keys from bytes the consumer holds -/
 
@@ -475,73 +479,52 @@ def runEmits (policy : Sandbox.Policy) (program : String) : IO (Except String (A
   if r.status != .ok then return .error s!"the worker ended: {r.status.tag}: {oneLine r.err}"
   return parseMarks r.out
 
-/-! ## The record check -/
+/-! ## The input check -/
 
-/-- A record field's name from the text before its line's first `:`, its quotes dropped. -/
-def fieldName (key : String) : String :=
-  let k := trim key
-  if k.length ≥ 2 && k.startsWith "\"" && k.endsWith "\"" then ((k.drop 1).dropEnd 1).toString
-  else k
+/-- Why inputs whose digest is `got` are not the ones the caller expects, if it said which. -/
+def digestError (expect : Option String) (got : String) : Option String :=
+  match expect with
+  | none => none
+  | some want =>
+    if want = got then none
+    else some s!"its inputs have the digest {got}, not {want}: they changed since the digest was taken"
 
-/-- The fields of a record, as `(name, line)` pairs. -/
-def recordLines (text : String) : List (String × String) :=
-  (text.splitOn "\n").map fun l => (fieldName ((l.splitOn ":").headD ""), l)
+theorem digestError_eq_none_iff {expect : Option String} {got : String} :
+    digestError expect got = none ↔ ∀ want ∈ expect, want = got := by
+  cases expect with
+  | none => simp [digestError]
+  | some want => by_cases h : want = got <;> simp [digestError, h]
 
-/-- The names of the lines of `want` that differ from those of `have_`, or `["the record's shape"]`. -/
-def differingFields (want have_ : String) : List String :=
-  let (w, h) := (recordLines want, recordLines have_)
-  if w.length != h.length then ["the record's shape"]
-  else (w.zip h).filterMap fun (a, b) => if a.2 != b.2 then some a.1 else none
+/-- Where the workspace holds the source of `c.plugin`. -/
+def pluginFile (c : Accept.Config) : FilePath := c.workspace / "Plugins" / s!"{c.plugin}.lean"
 
-theorem differingFields_self (t : String) : differingFields t t = [] := by
-  simp only [differingFields, bne_self_eq_false, Bool.false_eq_true, ite_false]
-  rw [List.filterMap_eq_nil_iff]
-  intro p hp
-  obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem hp
-  simp
-
-/-- The fields a refusal names: those of the recomputed record, with `paranoid` false or true,
-closer to the file's, so a file recorded with `--paranoid` is not told its `paranoid` differs. -/
-def refusedFields (wantFalse wantTrue have_ : String) : List String :=
-  let (f, t) := (differingFields wantFalse have_, differingFields wantTrue have_)
-  if t.length < f.length then t else f
-
-theorem refusedFields_mem (wantFalse wantTrue have_ : String) :
-    refusedFields wantFalse wantTrue have_ = differingFields wantFalse have_ ∨
-      refusedFields wantFalse wantTrue have_ = differingFields wantTrue have_ := by
-  unfold refusedFields; dsimp only; split <;> simp
-
-
-/-- Gate 0's inputs for `plugin` when `accepted/<plugin>.json` is the record they give, byte for
-byte, or why not. The record's `model` names the model to read, and then the whole record is
-recomputed, with `paranoid` false and with it true, and compared: no other field of the file is
-believed. Gate 0's report is captured, so standard output stays the caller's. -/
-def checkRecord (c : Accept.Config) : IO (Except String Accept.Inputs) := do
+/-- The inputs of `c.plugin` as gate 0 reads them, when they have the digest `expect`, or why not.
+The gate's report is captured, so standard output holds only what the caller prints. -/
+def readInputs (c : Accept.Config) (expect : Option String := none) :
+    IO (Except String (Accept.Inputs × Accept.Config)) := do
   unless Accept.validIdent c.plugin do return .error s!"`{c.plugin}` is not a plain identifier"
-  let file := c.workspace / "accepted" / s!"{c.plugin}.json"
-  unless ← file.pathExists do return .error s!"{c.plugin}: there is no record {file}"
-  let bytes ← IO.FS.readBinFile file
-  let some text := String.fromUTF8? bytes | return .error s!"{c.plugin}: the record is not UTF-8"
-  let some model := (Json.parse text >>= fun j => j.getObjValAs? String "model").toOption
-    | return .error s!"{c.plugin}: the record names no model"
-  let c := { c with model }
-  let pluginFile := c.workspace / "Plugins" / s!"{c.plugin}.lean"
-  let (log, r) ← IO.FS.withIsolatedStreams (Accept.provenance c pluginFile).run
+  let c := { c with model := AcceptAll.modelOf c.plugin }
+  let (log, r) ← IO.FS.withIsolatedStreams (Accept.provenance c (pluginFile c)).run
   match r with
   | .error _ => return .error s!"{c.plugin}: gate 0 refused it: {oneLine (trim log)}"
   | .ok i =>
-    -- A record is only hashes of public inputs, so it does not show that gate 1 passed, and the
-    -- build below runs whatever a `#eval` or an `initialize` in the plugin says.
-    let (log, r) ← IO.FS.withIsolatedStreams (Accept.lint c pluginFile i).run
+    if expect.isSome then
+      if let some why := digestError expect (← Accept.inputsDigest c.plugin i) then
+        return .error s!"{c.plugin}: {why}"
+    return .ok (i, c)
+
+/-- `readInputs`, and gate 1 on what it read: what every call that builds or runs a worker takes.
+Lint comes before any build, because the build runs whatever a `#eval` or an `initialize` in the
+plugin says. -/
+def checkInputs (c : Accept.Config) (expect : Option String := none) :
+    IO (Except String Accept.Inputs) := do
+  match ← readInputs c expect with
+  | .error e => return .error e
+  | .ok (i, c) =>
+    let (log, r) ← IO.FS.withIsolatedStreams (Accept.lint c (pluginFile c) i).run
     if let .error _ := r then
       return .error s!"{c.plugin}: gate 1 refused it: {oneLine (trim log)}"
-    let chal := Accept.challenge c.plugin i.models.model
-    let adequacy := Accept.adequacyChallenge i.models
-    let wantFalse ← Accept.recordText { c with paranoid := false } i chal adequacy
-    let wantTrue ← Accept.recordText { c with paranoid := true } i chal adequacy
-    if wantFalse == text || wantTrue == text then return .ok i
-    let off := refusedFields wantFalse wantTrue text
-    return .error s!"{c.plugin}: accepted/{c.plugin}.json differs from the record recomputed from the plugin, the models, core and the toolchain, in {", ".intercalate off}"
+    return .ok i
 
 /-! ## A cache of built workers -/
 
@@ -604,7 +587,7 @@ def storeWorker (cache program : FilePath) (inputs : List (String × String)) : 
       if ← tmp.pathExists then IO.FS.removeDirAll tmp
   catch e => IO.eprintln (ciLine s!"extract: the worker was not cached: {e}")
 
-/-! ## Making a worker for an accepted plugin -/
+/-! ## Making a worker for a plugin -/
 
 /-- Runs `act` on the worker of `plugin`. With a `cache` that holds the worker of these inputs
 (`cacheHit`), that worker; otherwise it writes the judging directory, resolves it, builds the worker,
@@ -681,6 +664,7 @@ structure Args where
   keep : Bool := false
   pathsFrom : Option String := none
   cache : Option String := none
+  expect : Option String := none
   rest : List String := []
 
 def parseArgs : List String → Args → Except String Args
@@ -694,6 +678,7 @@ def parseArgs : List String → Args → Except String Args
   | "--keep" :: rest, a => parseArgs rest { a with keep := true }
   | "--paths-from" :: v :: rest, a => parseArgs rest { a with pathsFrom := some v }
   | "--cache" :: v :: rest, a => parseArgs rest { a with cache := some v }
+  | "--expect" :: v :: rest, a => parseArgs rest { a with expect := some v }
   | f :: rest, a =>
     if f.startsWith "--" then .error s!"unknown or incomplete option {f}"
     else parseArgs rest { a with rest := a.rest ++ [f] }
@@ -750,7 +735,7 @@ def runCommand (a : Args) (usage : String) : IO UInt32 := do
     match ← (readInput f ({} : Caps).input).toBaseIO with
     | .ok b => inputs := inputs.push (f, b)
     | .error e => return ← refuse usage s!"cannot read {f}: {e}"
-  match ← checkRecord c with
+  match ← checkInputs c a.expect with
   | .error e => refuse usage e
   | .ok i =>
     let run := fun (program : FilePath) => do
@@ -767,33 +752,38 @@ def runCommand (a : Args) (usage : String) : IO UInt32 := do
     | .error e => refuse usage s!"{plugin}: {e}"
     | .ok bad => return if bad then 1 else 0
 
-/-- The plugins among the stems of the `.json` files in `accepted/`: each that is a plain
-identifier, as a plugin's name is, sorted. A stray file named otherwise names no plugin. -/
-def pluginNames (stems : List String) : List String :=
-  (stems.filter Accept.validIdent).mergeSort (· ≤ ·)
+/-- The plugins of a workspace, by name: `AcceptAll.discover` on its `Plugins/`. -/
+def workspacePlugins (ws : FilePath) : IO (Except String (List String)) := do
+  return AcceptAll.discover (← AcceptAll.folder (ws / "Plugins").toString)
 
-theorem mem_pluginNames {stems : List String} {p : String} :
-    p ∈ pluginNames stems ↔ p ∈ stems ∧ Accept.validIdent p = true := by
-  simp [pluginNames, List.mem_mergeSort]
-
-/-- The plugins with a record in `<workspace>/accepted`, by name (`pluginNames`). -/
-def acceptedPlugins (ws : FilePath) : IO (List String) := do
-  let dir := ws / "accepted"
-  unless ← dir.pathExists do return []
-  let stems := (← dir.readDir).filterMap fun e =>
-    if e.path.extension == some "json" then e.path.fileStem else none
-  return pluginNames stems.toList
+/-- `extract digest`: `<digest><TAB><plugin>` for each plugin, once gate 0 passed on it. -/
+def digestCommand (a : Args) (usage : String) : IO UInt32 := do
+  let some ws := a.workspace | refuse usage "digest needs --workspace"
+  if !a.rest.isEmpty then return ← refuse usage "digest takes no path"
+  let plugins ← match ← if a.plugins.isEmpty then workspacePlugins ws else pure (.ok a.plugins) with
+    | .ok ps => pure ps
+    | .error e => return ← refuse usage e
+  let mut lines : Array String := #[]
+  for plugin in plugins do
+    let c : Accept.Config := { workspace := ws, mitosRoot := a.mitosRoot, plugin, model := "" }
+    match ← readInputs c a.expect with
+    | .error e => return ← refuse usage e
+    | .ok (i, _) => lines := lines.push s!"{← Accept.inputsDigest plugin i}\t{plugin}"
+  for l in lines do IO.println l
+  return 0
 
 /-- `extract select`: `<path><TAB><plugin>` for each path a plugin's model reads. -/
 def selectCommand (a : Args) (usage : String) : IO UInt32 := do
   let some ws := a.workspace | refuse usage "select needs --workspace"
   if let some e := secondsError a.seconds then return ← refuse usage e
   if a.rest.isEmpty then return ← refuse usage "select needs at least one path"
-  let plugins ← if a.plugins.isEmpty then acceptedPlugins ws else pure a.plugins
+  let plugins ← match ← if a.plugins.isEmpty then workspacePlugins ws else pure (.ok a.plugins) with
+    | .ok ps => pure ps
+    | .error e => return ← refuse usage e
   let mut hits : Array (String × String) := #[]
   for plugin in plugins do
     let c : Accept.Config := { workspace := ws, mitosRoot := a.mitosRoot, plugin, model := "" }
-    match ← checkRecord c with
+    match ← checkInputs c a.expect with
     | .error e => return ← refuse usage e
     | .ok i =>
       let ask := fun (program : FilePath) => do
@@ -807,7 +797,7 @@ def selectCommand (a : Args) (usage : String) : IO UInt32 := do
   for (path, plugin) in hits do IO.println s!"{path}\t{plugin}"
   return 0
 
-/-- `extract emits`: one line of JSON per emission that an accepted plugin's model declares, each a
+/-- `extract emits`: one line of JSON per emission that a plugin's model declares, each a
 mark of the empty span at 0. The runner checks the span and admits no other mark. -/
 def emitsCommand (a : Args) (usage : String) : IO UInt32 := do
   let [plugin] := a.plugins | refuse usage "emits takes one --plugin"
@@ -815,7 +805,7 @@ def emitsCommand (a : Args) (usage : String) : IO UInt32 := do
   if let some e := secondsError a.seconds then return ← refuse usage e
   unless a.rest.isEmpty do return ← refuse usage "emits takes no paths"
   let c : Accept.Config := { workspace := ws, mitosRoot := a.mitosRoot, plugin, model := "" }
-  match ← checkRecord c with
+  match ← checkInputs c a.expect with
   | .error e => refuse usage e
   | .ok i =>
     let ask := fun (program : FilePath) => do
@@ -841,8 +831,9 @@ def cli (args : List String) (usage : String) : IO UInt32 := do
           | "run" => runCommand a usage
           | "select" => selectCommand a usage
           | "emits" => emitsCommand a usage
-          | _ => refuse usage s!"there is no command {cmd}: run, select or emits"
-    | [] => refuse usage "expected run, select or emits"
+          | "digest" => digestCommand a usage
+          | _ => refuse usage s!"there is no command {cmd}: run, select, emits or digest"
+    | [] => refuse usage "expected run, select, emits or digest"
   catch e =>
     IO.eprintln (ciLine s!"extract: {e}")
     return 2
@@ -864,9 +855,8 @@ def audit (_ : AuditView.PrivateView) : CoreM Unit := do
     then acc.push n else acc) #[]
   for required in [``Scope.ofTag?_tag, ``Mark.parseShape_toJson, ``Mark.parse_toJson,
       ``Mark.textOk_of_parse, ``readSlice_eq_some_iff, ``statusOfExit_ok_iff, ``statusOfExit_killed,
-      ``differingFields_self, ``refusedFields_mem, ``cacheHit_eq_true_iff, ``readList_eq_ok,
-      ``MitosProtocol.PathList.parse_eq_ok_iff, ``MitosProtocol.PathList.decode_eq_some_ok_iff,
-      ``mem_pluginNames] do
+      ``digestError_eq_none_iff, ``cacheHit_eq_true_iff, ``readList_eq_ok,
+      ``MitosProtocol.PathList.parse_eq_ok_iff, ``MitosProtocol.PathList.decode_eq_some_ok_iff] do
     unless theorems.contains required do throwError "missing worker theorem {required}"
   for n in theorems do
     for a in ← collectAxioms n do

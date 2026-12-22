@@ -77,7 +77,7 @@ def acceptCall (cs : List Char) : Bool :=
   (args.bind (lit "accept-ci") |>.bind spaces1 |>.bind (lit "run")).any wordEnd ||
     (args.bind (lit "accept") |>.bind spaces1 |>.bind (lit "--all")
       |>.bind spaces1 |>.bind (lit "--")).any fun r =>
-      List.isPrefixOf "record".toList r || List.isPrefixOf "no-record".toList r || List.isPrefixOf "lint-only".toList r
+      List.isPrefixOf "judge".toList r || List.isPrefixOf "lint-only".toList r
 
 /-- Keep both historical spellings guarded after the vendor build moved to the Lean suites. -/
 def gateTestsRun (cs : List Char) : Bool :=
@@ -216,7 +216,7 @@ example : isLakeStep "snake build" = false := by decide +kernel
 example : isLakeStep "mitos-gate accept-ci run accept-0 out" = true := by decide +kernel
 example : isLakeStep "mitos-gate accept-ci verify success logs" = false := by decide +kernel
 example : isLakeStep ".lake/build/bin/mitos-gate accept --all --list" = false := by decide +kernel
-example : isLakeStep ".lake/build/bin/mitos-gate accept --all --no-record" = true := by decide +kernel
+example : isLakeStep ".lake/build/bin/mitos-gate accept --all --judge" = true := by decide +kernel
 example : isLakeStep "mitos-gate cheats aggregate --merged m" = false := by decide +kernel
 example : isLakeStep "mitos-gate cheats aggregated" = true := by decide +kernel
 example : unsets "unset -f -v LAKE_NO_CACHE" = true := by decide +kernel

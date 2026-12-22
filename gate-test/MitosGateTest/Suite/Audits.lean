@@ -2,7 +2,7 @@ module
 
 public import MitosGate.AuditRun
 public import MitosGate.AuditView
-public import MitosGate.Lock
+public import MitosGate.Manifests
 public import MitosGateTest.Suite
 meta import MitosGateTest.Suite
 public import MitosGateTest.Workspace
@@ -204,9 +204,9 @@ def cases : List Case :=
 /-- The text of a child that runs discovery on a planted module, as the suite runs it on the gate,
 and prints each audit that `table` does not list and each initializer. -/
 def discoveryProbe (planted : Name) : String :=
-  "import MitosGate.AuditRun\nimport MitosGate.Lock\n\n#eval show IO Unit from do\n" ++
+  "import MitosGate.AuditRun\nimport MitosGate.Manifests\n\n#eval show IO Unit from do\n" ++
     s!"  let es ← MitosGate.AuditRun.entries (MitosGate.AuditRun.gateRoots ++ [`{planted}])\n" ++
-    s!"    (← MitosGate.Lock.importRoot `{planted}).env\n" ++
+    s!"    (← MitosGate.Manifests.importRoot `{planted}).env\n" ++
     "  for n in ((MitosGate.AuditRun.auditsOf es).map (·.1)).removeAll MitosGate.AuditRun.table do\n" ++
     "    IO.println s!\"audit {n}\"\n" ++
     "  for n in MitosGate.AuditRun.initializersOf es do IO.println s!\"init {n}\"\n"
@@ -226,7 +226,7 @@ def programEnv (ctx : Context) (root : Name) : IO Environment :=
     match ctx.program with
     | some env => pure env
     | none => throw <| IO.userError "the driver gave no environment of MitosGateTest.Main"
-  else return (← ctx.importing (MitosGate.Lock.importRoot root)).env
+  else return (← ctx.importing (MitosGate.Manifests.importRoot root)).env
 
 /-- The modules that `env` holds of `mods`. -/
 def holds (env : Environment) (mods : List Name) : List Name :=

@@ -89,12 +89,11 @@ private def AuthorPaths.packages (p : AuthorPaths) :=
   ((p.repo.child "core").child ".lake").child "packages"
 private def AuthorPaths.gate (p : AuthorPaths) :=
   (((p.repo.child ".lake").child "build").child "bin").child "mitos-gate"
-private def AuthorPaths.accepted (p : AuthorPaths) := p.workspace.child "accepted"
 
 def AuthorPaths.fixedBinds (p : AuthorPaths) : List Bind :=
   systemBinds ++ [⟨⟨["etc"]⟩, .read⟩, ⟨p.toolchain, .read⟩, ⟨p.core, .read⟩, ⟨p.pin, .read⟩] ++
     p.manifests.map (⟨·, .read⟩) ++
-    [⟨p.packages, .read⟩, ⟨p.gate, .read⟩, ⟨p.workspace, .read⟩, ⟨p.accepted, .write⟩]
+    [⟨p.packages, .read⟩, ⟨p.gate, .read⟩, ⟨p.workspace, .read⟩]
 
 def AuthorPaths.make (repo toolchain workspace scratch : AbsPath) : Except String AuthorPaths :=
   let p : AuthorPaths := ⟨repo, toolchain, workspace, scratch⟩
@@ -128,6 +127,10 @@ def author (p : AuthorPaths) : Policy :=
    [("PATH", p.toolchain.path ++ "/bin:/usr/bin:/bin"), ("HOME", home.path),
     ("TMPDIR", tmp.path), ("LAKE_NO_CACHE", "1")], some p.repo,
    ⟨540, 512, 16 * 1024^3, 4 * 1024^3⟩, .sandboxes⟩
+
+/-- The scratch directory is the only path of the host that the author can write. -/
+theorem author_writes (p : AuthorPaths) :
+    (author p).binds.filter (·.access == .write) = [⟨p.scratch, .write⟩] := by rfl
 
 def worker (program : AbsPath) : Policy :=
   ⟨systemBinds ++ [⟨program, .read⟩], [], [], none, ⟨300, 64, 6 * 1024^3, 0⟩, .refused⟩
@@ -449,7 +452,7 @@ def authorPolicy (repo toolchain workspace scratch : String) : IO Policy := do
   let parse := fun s => IO.ofExcept (AbsPath.parse s)
   let p ← IO.ofExcept (AuthorPaths.make (← parse repo) (← parse toolchain) (← parse workspace)
     (← parse scratch))
-  for d in [p.repo, p.toolchain, p.workspace, p.scratch, p.core, p.packages, p.accepted] do
+  for d in [p.repo, p.toolchain, p.workspace, p.scratch, p.core, p.packages] do
     requirePath d .dir
   for f in [p.pin, p.gate] ++ p.manifests do requirePath f .file
   for name in ["home", "tmp"] do checkScratchChild (p.scratch.child name)

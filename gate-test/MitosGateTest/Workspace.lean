@@ -132,55 +132,39 @@ def runLean (file : FilePath) (timeoutMs : Nat) (args : Array String := #[])
     IO IO.Process.Output :=
   runProc "lean" (#["--run", file.toString] ++ args) cwd env (some timeoutMs)
 
-/-- Give the scratch tree `dir` the core build of `src` as its own, by a link. The lock takes a
-module for spec only from the core build of the tree it runs in. -/
+/-- Give the scratch tree `dir` the core build of `src` as its own, by a link. `mitos-gate manifests`
+takes a module for spec only from the core build of the tree it runs in. -/
 def linkCoreBuild (src dir : FilePath) : IO Unit := do
   IO.FS.createDirAll (dir / "core/.lake")
   runOk "ln" #["-s", (src / "core/.lake/build").toString, (dir / "core/.lake/build").toString]
 
-/-- A copy of the repository's core in a scratch directory (`withIsolatedCore`). -/
+/-- A scratch tree with a core of its own. -/
 structure IsolatedCore where
-  /-- The copy's root, which holds what `mitos-gate lock` reads from the repository root. -/
   dir : FilePath
-  /-- The repository the copy was made from, as a real path. -/
+  /-- The repository whose gate binary runs on it, as a real path. -/
   root : FilePath
 
-/-- How long one Lake or lock command on the copy may run. -/
+/-- How long one Lake or gate command on a scratch tree may run. -/
 def isolatedTimeoutMs : Nat := 1200000
 
-/-- Run Lake in the copy's `core/`, the `mitos-core` workspace, with `LAKE_NO_CACHE=1` and no
-inherited `LEAN_PATH`, so it reads and writes the copy's build and fetches nothing. -/
-def IsolatedCore.lake (c : IsolatedCore) (args : Array String) : IO IO.Process.Output :=
-  runProc "lake" args (some (c.dir / "core"))
-    #[("LAKE_NO_CACHE", some "1"), ("LEAN_PATH", none)] (some isolatedTimeoutMs)
-
-/-- Build `Mitos.Core.Spec`'s `.olean` in the copy, as `mitos-gate`'s `needs` builds it in the
-repository, and fail with the end of Lake's output when the build fails. -/
-def IsolatedCore.buildSpec (c : IsolatedCore) : IO Unit := do
-  let out ← c.lake #["build", "+Mitos.Core.Spec:olean"]
-  unless out.exitCode == 0 do
-    let lines := (out.stdout ++ out.stderr).splitOn "\n"
-    let tail := "\n".intercalate (lines.drop (lines.length - 40))
-    throw <| IO.userError s!"lake build in the isolated core failed (exit {out.exitCode}):\n{tail}"
-
-/-- `entry` lies in the repository's own core build, which a lock run on the copy must not read. -/
+/-- `entry` lies in the repository's own core build, which a gate run on the scratch tree must not read. -/
 def IsolatedCore.namesLiveBuild (c : IsolatedCore) (entry : String) : Bool :=
   let live := (c.root / "core" / ".lake" / "build").toString
   entry == live || entry.startsWith (live ++ "/")
 
-/-- The copy's core build, where a lock run on the copy reads the spec's `.olean` files. -/
+/-- The scratch tree's core build, where a gate run on it reads the spec's `.olean` files. -/
 def IsolatedCore.ownBuild (c : IsolatedCore) : String :=
   (c.dir / "core" / ".lake" / "build" / "lib" / "lean").toString
 
-/-- `lp` when it may serve a lock run on the copy: no entry names the repository's own core build,
-and one names the copy's (`checkLeanPath_eq_ok`). -/
+/-- `lp` when it may serve a gate run on the scratch tree: no entry names the repository's own core build,
+and one names the tree's own (`checkLeanPath_eq_ok`). -/
 def IsolatedCore.checkLeanPath (c : IsolatedCore) (lp : String) : Except String String :=
   let entries := System.SearchPath.parse lp
   match entries.find? (c.namesLiveBuild ·.toString) with
   | some bad => .error s!"the isolated LEAN_PATH names the repository's core build: {bad}"
   | none =>
     if entries.any (·.toString == c.ownBuild) then .ok lp
-    else .error s!"the isolated LEAN_PATH does not name the copy's core build {c.ownBuild}: {lp}"
+    else .error s!"the isolated LEAN_PATH does not name the scratch tree's core build {c.ownBuild}: {lp}"
 
 theorem IsolatedCore.checkLeanPath_eq_ok {c : IsolatedCore} {lp r : String} :
     c.checkLeanPath lp = .ok r ↔ r = lp ∧
@@ -202,49 +186,9 @@ theorem IsolatedCore.checkLeanPath_eq_ok {c : IsolatedCore} {lp r : String} :
       exact ⟨fun h => ⟨h.symm, hf⟩, fun h => h.1.symm⟩
     · simp [ha]
 
-/-- The `LEAN_PATH` that `lake env` gives in the copy's `core/`: the copy's core build, the shared
-packages and the toolchain, refused as `checkLeanPath` says. -/
-def IsolatedCore.leanPath (c : IsolatedCore) : IO String := do
-  let out ← c.lake #["env", "printenv", "LEAN_PATH"]
-  unless out.exitCode == 0 do
-    throw <| IO.userError s!"lake env in the isolated core failed (exit {out.exitCode}): {out.stderr}"
-  IO.ofExcept <| (c.checkLeanPath (MitosGate.trim out.stdout)).mapError IO.userError
-
-/-- Run the repository's gate binary in the copy's root with the copy's `LEAN_PATH`, as
-`mitos-gate lock` runs from the repository root. -/
-def IsolatedCore.runGate (c : IsolatedCore) (leanPath : String) (args : Array String) :
-    IO IO.Process.Output :=
-  Workspace.runGate c.root args (some c.dir) #[("LEAN_PATH", some leanPath)]
-    (some isolatedTimeoutMs)
-
-/-- The manifests that `lock --check` reads beside the root's and core's. `Suite.LockPackageManifest`
+/-- The manifests that `mitos-gate manifests` reads beside the root's and core's. `Suite.Manifests`
 holds this list to the gate's. -/
 def dependentManifests : List String :=
   ["examples/acme", "eval/score", "eval/mutants", "eval/diff"].map (· ++ "/lake-manifest.json")
-
-/-- Run `act` on a fresh copy of `root`'s core in a scratch directory, removed afterwards. The copy
-holds the root and core `lakefile.toml` and `lake-manifest.json`, `dependentManifests`, `lean-toolchain`,
-`statements.lock`, `core/Mitos/` and core's build, copied with their times, and
-`core/.lake/packages` as a link to `root`'s packages, which every workspace shares. Lake in the
-copy finds those packages built and writes only under the copy; the lock resolves the link to
-the real package directories (`MitosGate.Lock.checkLeanPathEntries`). Nothing under `root` is
-written. -/
-def withIsolatedCore (root : FilePath) (act : IsolatedCore → IO α) : IO α := do
-  let root ← IO.FS.realPath root
-  IO.FS.withTempDir fun tmp => do
-    let dir ← IO.FS.realPath tmp
-    IO.FS.createDirAll (dir / "core" / ".lake")
-    for rel in ["lakefile.toml", "lake-manifest.json", "lean-toolchain", "statements.lock",
-        "core/lakefile.toml", "core/lake-manifest.json", "core/Mitos", "core/.lake/build"] do
-      let out ← runProc "cp" #["-a", (root / rel).toString, (dir / rel).toString]
-      unless out.exitCode == 0 do
-        throw <| IO.userError s!"could not copy {rel} into the isolated core: {out.stderr}"
-    for rel in dependentManifests do MitosGate.copyFile (root / rel) (dir / rel)
-    let packages := root / "core" / ".lake" / "packages"
-    let link := dir / "core" / ".lake" / "packages"
-    let linked ← runProc "ln" #["-s", packages.toString, link.toString]
-    unless linked.exitCode == 0 do
-      throw <| IO.userError s!"could not link {packages}: {linked.stderr}"
-    act { dir, root }
 
 end MitosGateTest.Workspace

@@ -155,7 +155,7 @@ and [resolver](../core/Mitos/Core/Spec/Resolve.lean) contracts in Lean. Preserve
 - Prove any optimized path equivalent to its reference, including order where required.
   Preserve the accepted GoEnv and GoImport absence proofs or reprove their guarantees
   for the new representation. Keep independent full-scan comparisons.
-- Require adequacy counterexamples, updated mutants, locks and acceptance records.
+- Require adequacy counterexamples, updated mutants and acceptance of every plugin.
   Pass the [check matrix](../docs/process.md#what-runs-where), including paranoid
   acceptance and comparison, standard axioms only, and the cheat corpus. Retain
   independent model review and separation between model and plugin authors.

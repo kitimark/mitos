@@ -2,22 +2,97 @@ module
 
 public import MitosGateTest.Suite
 meta import MitosGateTest.Suite
-public import MitosGateTest.Suite.LockPackageReach
+public import MitosGateTest.Suite.Manifests
+public import MitosGateTest.Workspace
 
 @[expose] public section
 
 /-!
-The refusal, initializer and module origin cases of the former lock package shell suite.
-Build real local packages and require the diagnostic for each planted declaration.
-All build destinations, even the toolchain prefix seen by the lock, are disposable.
+The initializer and module origin cases of `mitos-gate manifests`. Build real local packages and
+require the diagnostic for each planted module. All build destinations, even the toolchain prefix
+seen by the gate, are disposable.
 -/
 
-namespace MitosGateTest.Suite.LockPackageOrigin
+namespace MitosGateTest.Suite.ManifestsOrigin
 
 open System (FilePath)
 open Workspace (writeFile git runOk)
-open LockPackageReach (Toy setup toy)
-open LockPackageManifest (lake lakePaths runLock expectLock writeDependents)
+open Manifests (lake lakePaths runManifests expectRun writeDependents)
+
+structure Toy where
+  root : FilePath
+  repo : FilePath
+  dir : FilePath
+
+def setup (root tmp : FilePath) : IO Toy := do
+  let repo := tmp / "remote"
+  let dir := tmp / "ws"
+  let toolchain ← IO.FS.readFile (root / "lean-toolchain")
+  for d in [repo, dir, dir / "core"] do writeFile d "lean-toolchain" toolchain
+  discard <| git repo #["init", "-q"]
+  writeFile repo "lakefile.toml" "name = \"toyext\"
+defaultTargets = [\"ToyExt\"]
+
+[[lean_lib]]
+name = \"ToyExt\"
+globs = [\"ToyExt\", \"ToyExt.+\"]
+"
+  writeFile dir "lakefile.toml"
+    "name = \"toy-root\"\n\n[[require]]\nname = \"toy-core\"\npath = \"core\"\n"
+  return { root, repo, dir }
+
+def Toy.spec (t : Toy) (modName extra : String) : IO Unit := do
+  let more := if modName.isEmpty then "" else s!"import ToyExt.{modName}\n"
+  writeFile t.dir "core/Mitos/Core/Spec.lean" s!"import ToyExt
+{more}
+namespace Mitos.Core.Spec
+
+def used : Nat := ToyExt.box 0
+def usedThm : ToyExt.box 0 ≥ 0 := ToyExt.box_ge 0
+def usedWrap : Nat := ToyExt.wrapped 0
+{extra}
+end Mitos.Core.Spec
+"
+
+def Toy.publish (t : Toy) (file source : String) : IO Unit := do
+  writeFile t.repo file source
+  discard <| git t.repo #["add", "-A"]
+  discard <| git t.repo #["commit", "-q", "-m", file]
+  let rev ← git t.repo #["rev-parse", "HEAD"]
+  let core := t.dir / "core"
+  writeFile core "lakefile.toml" s!"name = \"toy-core\"
+packagesDir = \"../.lake/packages\"
+defaultTargets = [\"ToyCore\"]
+
+[[require]]
+name = \"toyext\"
+git = \"file://{t.repo}\"
+rev = \"{rev}\"
+
+[[lean_lib]]
+name = \"ToyCore\"
+globs = [\"Mitos.Core.+\"]
+"
+  discard <| lake core #["update", "toyext"]
+  discard <| lake t.dir #["update"]
+  discard <| lake core #["build"]
+  unless (← git (t.dir / ".lake/packages/toyext") #["rev-parse", "HEAD"]) == rev do
+    throw <| IO.userError s!"Lake did not check out {file} at {rev}"
+
+def toy (box helper : Nat) (extra : String := "") : String := s!"namespace ToyExt
+
+def box (n : Nat) : Nat := n + {box}
+
+theorem box_ge (n : Nat) : box n ≥ n := by
+  unfold box
+{extra}  exact Nat.le_add_right n _
+
+private def helper (n : Nat) : Nat := n + {helper}
+
+def wrapped (n : Nat) : Nat := helper n
+
+end ToyExt
+"
 
 def build (t : Toy) (name : String) : IO Unit := do
   discard <| lake (t.dir / "core") #["update", name]
@@ -25,42 +100,17 @@ def build (t : Toy) (name : String) : IO Unit := do
   discard <| lake (t.dir / "core") #["build"]
 
 def refuseWith (t : Toy) (lp path label : String) (terms : List String) : CheckM Unit := do
-  let before ← IO.FS.readFile (t.dir / "statements.lock")
-  expectLock label (← runLock t.root t.dir lp path #["--check"]) 1 terms
-  expect s!"{label} without rewriting the lock" ((← IO.FS.readFile (t.dir / "statements.lock")) == before)
+  expectRun label (← runManifests t.root t.dir lp path) 1 terms
 
 def refuse (t : Toy) (label : String) (terms : List String) : CheckM Unit := do
   let (lp, path) ← lakePaths t.root t.dir
   refuseWith t lp path label terms
 
 def refusals (t : Toy) (sentinel : FilePath) : CheckM Unit := do
-  writeFile t.repo "ToyExt/Axiom.lean" "namespace ToyExt.Axiom\naxiom boom : Nat\nend ToyExt.Axiom\n"
-  writeFile t.repo "ToyExt/Unsafe.lean" "unsafe def ToyExt.danger (n : Nat) : Nat := n\n"
-  writeFile t.repo "ToyExt/Opaque.lean" "namespace ToyExt.Opaque
-private opaque hidden : Nat
-def usesHidden : Nat := hidden
-end ToyExt.Opaque
-"
   writeFile t.repo "ToyExt/InitWrite.lean"
     s!"initialize probe : Unit ← do\n  IO.FS.writeFile {repr sentinel.toString} \"ran\"\n"
   t.spec "" ""
   t.publish "ToyExt.lean" (toy 1 2)
-  discard <| t.lock "prepare clean lock for refusal cases"
-
-  let reached (label modName extra : String) (terms : List String) : CheckM Unit := do
-    t.spec modName extra
-    discard <| lake (t.dir / "core") #["build"]
-    refuse t label terms
-  reached "a reached unlisted spec opaque is refused" "" "private opaque hiddenSpec : Nat := 0
-private inductive HiddenW : Type
-| mk : hiddenSpec = 0 → HiddenW
-def usedHiddenW : Prop := Nonempty HiddenW" ["opaque", "hiddenSpec"]
-  reached "a reached toy axiom is refused" "Axiom"
-    "noncomputable def usedBoom : Nat := ToyExt.Axiom.boom" ["axiom", "boom"]
-  reached "a reached toy unsafe definition is refused" "Unsafe"
-    "unsafe def usedDanger : Nat := ToyExt.danger 0" ["unsafe", "danger"]
-  reached "a reached unlisted toy opaque is refused" "Opaque"
-    "def usedHidden : Nat := ToyExt.Opaque.usesHidden" ["opaque", "hidden"]
 
   t.spec "InitWrite" ""
   discard <| lake (t.dir / "core") #["build"]
@@ -68,9 +118,9 @@ def usedHiddenW : Prop := Nonempty HiddenW" ["opaque", "hiddenSpec"]
     (← IO.FS.readFile sentinel) "ran"
   IO.FS.removeFile sentinel
   let (lp, path) ← lakePaths t.root t.dir
-  expectLock "lock a spec importing the toy initializer" (← runLock t.root t.dir lp path #[])
-    0 ["wrote statements.lock"]
-  expect "a toy initialize that writes a file leaves no file after lock" (!(← sentinel.pathExists))
+  expectRun "a spec importing the toy initializer passes" (← runManifests t.root t.dir lp path)
+    0 ["every spec module is reached"]
+  expect "a toy initialize that writes a file leaves no file after manifests" (!(← sentinel.pathExists))
 
   writeFile t.dir "odd/lakefile.toml"
     "name = \"odd\"\ndefaultTargets = [\"Stray\"]\n\n[[lean_lib]]\nname = \"Stray\"\n"
@@ -111,7 +161,6 @@ name = \"{target}\"
   build t name
   unless (← git (t.dir / ".lake/packages" / name) #["rev-parse", "HEAD"]) == rev do
     throw <| IO.userError s!"Lake did not check out {name} at {rev}"
-  writeFile t.dir "statements.lock" (← IO.FS.readFile (t.root / "statements.lock"))
 
 def packageRoot (t : Toy) (name dir label : String) : CheckM Unit := do
   writeFile t.repo "Mitos/Core/X.lean" "def planted : Nat := 1\n"
@@ -141,12 +190,11 @@ end Mitos.Core.Spec
       (modules / "Spec.olean").toString]
   refuse t label ("Mitos.Core.Plant" :: terms)
 
-/-- The compiled file is in no build that the lock reads. -/
+/-- The compiled file is in no build that a spec module may come from. -/
 def outside : String := "is not the toolchain, core's build, or a package in the root manifest"
 
 /-- A second spec in the checkout, compiled and with its source at `other/core`, so that its path ends
-as core's does (#448). Its meaning differs from core's, and the lock of either must not pass for
-the other's. -/
+as core's does (#448). Its meaning differs from core's, so the gate must not take it for core's. -/
 def otherCore (t : Toy) : CheckM Unit := do
   let library := "\ndefaultTargets = [\"Spec\"]\n\n[[lean_lib]]\nname = \"Spec\"\nroots = [\"Mitos.Core.Spec\"]\n"
   let require (name dir : String) := s!"\n[[require]]\nname = \"{name}\"\npath = \"{dir}\"\n"
@@ -166,7 +214,9 @@ def otherCore (t : Toy) : CheckM Unit := do
   let root := "name = \"toy-root\"\n" ++ require "mitos-core" "core"
   writeFile t.dir "lakefile.toml" root
   discard <| lake t.dir #["update"]
-  discard <| t.lock "lock the checkout's core"
+  let (lp, path) ← lakePaths t.root t.dir
+  expectRun "the checkout's own core passes" (← runManifests t.root t.dir lp path) 0
+    ["every spec module is reached"]
 
   -- The root lakefile still names core. Lake builds what the manifest names.
   let manifest := t.dir / "lake-manifest.json"
@@ -223,22 +273,19 @@ end Mitos.Core.Spec
   expect "Lake built ToolSpoof in the disposable toolchain" (← (lib / "ToolSpoof.olean").pathExists)
   let sidecars : List FilePath := [lib / "ToolSpoof.olean.hash", lib / "ToolSpoof.trace"]
   expect "Lake left both sidecars next to ToolSpoof" (← sidecars.allM (·.pathExists))
-  let before ← IO.FS.readFile (t.root / "statements.lock")
-  writeFile t.dir "statements.lock" before
   let (lp, path) ← lakePaths t.root t.dir
   writeDependents t.dir
-  let check := Workspace.runGate t.root #["lock", "--check"] (some t.dir)
+  let check := Workspace.runGate t.root #["manifests"] (some t.dir)
     #[("LEAN_PATH", some lp), ("PATH", some path), ("LAKE_NO_CACHE", some "1"),
       ("LEAN_SYSROOT", some sysroot.toString)] (some Workspace.isolatedTimeoutMs)
   let refused := ["ToolSpoof", "Lake .trace or .olean.hash"]
-  expectLock "a package buildDir aimed at the toolchain is refused" (← check) 1 refused
+  expectRun "a package buildDir aimed at the toolchain is refused" (← check) 1 refused
   -- Lake writes both files, so each must also be enough alone.
   for p in sidecars do
     let saved ← IO.FS.readBinFile p
     IO.FS.removeFile p
-    expectLock s!"the toolchain refusal needs no {p.fileName.getD ""}" (← check) 1 refused
+    expectRun s!"the toolchain refusal needs no {p.fileName.getD ""}" (← check) 1 refused
     IO.FS.writeBinFile p saved
-  expect "refusing ToolSpoof preserves the lock" ((← IO.FS.readFile (t.dir / "statements.lock")) == before)
 
 def run (ctx : Context) : CheckM Unit :=
   IO.FS.withTempDir fun tmp => do
@@ -259,4 +306,4 @@ def run (ctx : Context) : CheckM Unit :=
 
 @[mitos_suite] def suite : Suite := { module := this_module%, run }
 
-end MitosGateTest.Suite.LockPackageOrigin
+end MitosGateTest.Suite.ManifestsOrigin

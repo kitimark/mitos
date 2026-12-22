@@ -265,7 +265,7 @@ exit $code
       r.exitCode == 2 && r.stderr.contains "extract run: exited 137" &&
       !(← exists' (lost / "graph.json")) && !(← exists' (lost / "graph.md"))) ]
 
-/-- What a person reviewed in each accepted model, written again here. A model that joins acme or
+/-- What a person reviewed in each model, written again here. A model that joins acme or
 changes its declaration changes this table too. -/
 private def reviewed : List (String × List Mitos.Emission) :=
   [("GhaUses", [⟨.requires, "gha-uses", .build⟩]),
@@ -274,11 +274,11 @@ private def reviewed : List (String × List Mitos.Emission) :=
    ("GoMod", [⟨.provides, "go-module", .runtime⟩, ⟨.requires, "go-module", .runtime⟩]),
    ("ToyRequire", [⟨.requires, "toy", .runtime⟩])]
 
-/-- For each accepted plugin, with the declaration its built worker printed: a mark of each declared
+/-- For each plugin, with the declaration its built worker printed: a mark of each declared
 emission is admitted and its report verifies; a well-formed mark that differs in the identity kind,
 the role or the scope is refused, and so is a report written as if it had been admitted. -/
 private def declarationChecks (base : Gathered) : List (String × Bool) :=
-  ("each accepted model declares what was reviewed",
+  ("each model declares what was reviewed",
     base.plugins.map (fun p => (p.name, p.emits)) == reviewed) ::
   base.plugins.flatMap fun plugin =>
     let src : Source := ⟨⟨"r", "url", "rev", "MIT"⟩, "file", "abc", "0"⟩
@@ -344,7 +344,7 @@ private def verification (root tmp : System.FilePath) (onReqFact : String → St
       ("relabeled endpoint", ".edges[0].edge.providingRepo = \"web\""),
       ("incorrect pin", ".repos[0].commit = .repos[1].commit"),
       ("untrusted repository URL", ".repos[0].url = \"file:///missing\""),
-      ("incorrect record", ".plugins[0][1] = .plugins[1][1]"),
+      ("incorrect digest", ".plugins[0][1] = .plugins[1][1]"),
       ("unknown kind", onReqFact ".fact.ident.kind = \"env\""),
       ("wrong scope", onReqFact ".fact.scope = \"build\""),
       -- Keep all relationships unchanged. Only the model's declaration can reject this edit.
@@ -411,10 +411,9 @@ def checks : IO (List (String × Bool)) := do
   let reposFile := tmp / "repos.tsv"
   IO.FS.writeFile reposFile (head ++ repoLine "web" ++ repoLine "sdk")
   let ws := (root / "examples" / "acme").toString
-  -- one plugin, and one cached worker, for each accepted record: a pilot that adds a record
-  -- moves the count, not the test
-  let records := ((← (root / "examples" / "acme" / "accepted").readDir).filter
-    fun e => e.fileName.endsWith ".json").size
+  -- one cached worker for each plugin: a pilot that adds a plugin moves the count, not the test
+  let plugins := ((← (root / "examples" / "acme" / "Plugins").readDir).filter
+    fun e => e.fileName.endsWith ".lean").size
   let gate := (root / ".lake" / "build" / "bin" / "mitos-gate").toString
   let clones := tmp / "clones"
   let flags (w g : String) (repos : System.FilePath) : List String :=
@@ -500,7 +499,8 @@ def checks : IO (List (String × Bool)) := do
   let cDup ← productMain (base dupRepos outDup)
   -- the worker is killed
   let killer := tmp / "killer.sh"
-  IO.FS.writeFile killer "#!/bin/sh\nkill -9 $$\n"
+  IO.FS.writeFile killer
+    s!"#!/bin/sh\ncase \"$2\" in digest) exec '{gate}' \"$@\" ;; esac\nkill -9 $$\n"
   discard <| sh "chmod" #["+x", killer.toString]
   let outKill := tmp / "outKill"
   let cKill ← productMain (baseWith ws killer.toString reposFile outKill)
@@ -528,30 +528,41 @@ def checks : IO (List (String × Bool)) := do
   IO.FS.writeFile (corpus / "cases" / "web") (webMod ++ "x")
   let outDiff := tmp / "outDiff"
   let (cDiff, diffParity) ← compareScan bin outDiff pinned 1
-  -- a plugin's record changed by a byte
+  -- One plugin, then one corpus file, changed by a byte. A plugin's digest covers its own source and
+  -- every model's files, as its worker is built from both.
   let ws2 := tmp / "ws2"
   discard <| sh "cp" #["-r", ws, ws2.toString]
-  let rec1 := ws2 / "accepted" / "GoMod.json"
-  IO.FS.writeFile rec1 ((← IO.FS.readFile rec1) ++ " ")
-  let outRec := tmp / "outRec"
-  let (cRec, recParity) ← compareScan bin outRec (flags ws2.toString gate reposFile ++ workers) 2
-    "accepted/GoMod.json differs"
-  -- Check discovery itself before a worker is called. Use real filenames and a private workspace.
-  let names := tmp / "plugin-names"
-  let dir := names / "accepted"
-  IO.FS.createDirAll dir
-  IO.FS.writeFile (dir / "a9_B.json") "{}"
-  IO.FS.writeFile (dir / "Z.json") "{}"
-  let valid ← acceptedPlugins names
-  let mut refused := true
-  for stem in ["_A", "9b", "a\nb", "é", "xβ"] do
-    let file := dir / (stem ++ ".json")
-    IO.FS.writeFile file "{}"
-    let result ← acceptedPlugins names
-    match result with
-    | .error msg => unless has msg "not a plain identifier" do refused := false
-    | .ok _ => refused := false
-    IO.FS.removeFile file
+  let digests (w : System.FilePath) := do
+    return (← pluginDigests gate w root).toOption.getD []
+  let names := (← digests ws).map (·.1)
+  let d0 ← digests ws2
+  let goMod := ws2 / "Plugins" / "GoMod.lean"
+  let goModText ← IO.FS.readFile goMod
+  IO.FS.writeFile goMod (goModText ++ " ")
+  let d1 ← digests ws2
+  let changed (a b : List (String × String)) := (a.zip b).filterMap fun (x, y) =>
+    if x.2 != y.2 then some x.1 else none
+  -- the plugin changes after the digests were taken: a gate that edits it before `select`
+  let editor := tmp / "editor.sh"
+  let kept := tmp / "GoMod.lean"
+  IO.FS.writeFile kept goModText
+  IO.FS.writeFile editor (s!"#!/bin/sh\ncp '{kept}' '{goMod}'\n" ++
+    s!"[ \"$2\" = digest ] || printf ' ' >> '{goMod}'\nexec '{gate}' \"$@\"\n")
+  discard <| sh "chmod" #["+x", editor.toString]
+  let outEdit := tmp / "outEdit"
+  let (cEdit, editParity) ← compareScan bin outEdit
+    (flags ws2.toString editor.toString reposFile ++ workers) 2 "its inputs have the digest"
+  IO.FS.writeFile goMod goModText
+  let pins := ws2 / "Models" / "GoMod" / "Corpus" / "pins.tsv"
+  IO.FS.writeFile pins ((← IO.FS.readFile pins) ++ " ")
+  let d2 ← digests ws2
+  -- The gate lists the plugins. A name that is no identifier stops the run.
+  let stray := ws2 / "Plugins" / "9b.lean"
+  IO.FS.writeFile stray ""
+  let (_, strayParity) ← compareScan bin (tmp / "outStray") (flags ws2.toString gate reposFile) 2
+    "Plugins/9b.lean"
+  let hex := String.ofList (List.replicate 64 'a')
+  let digestError (out : String) := (parseDigests out).toOption.isNone
   let verified ← verification root tmp onReqFact
   let scans ← replay root tmp (repoLine "web") head json1 md1
   let queries ← offlineQueries bin outPin (tmp / "missing") outDiff
@@ -565,12 +576,23 @@ def checks : IO (List (String × Bool)) := do
         commit "web" == "40828f5b815dbe8e19e27c121c7ee1393e0d4d83" &&
         commit "sdk" == "5428f3ae9c5843c736d200a967f0666b451c3534"),
       ("plugin identifiers reject an empty name or NUL", !validIdent "" && !validIdent "a\x00b"),
-      ("plugin discovery accepts inner digits and underscores", valid.toOption == some ["Z", "a9_B"]),
-      ("plugin discovery refuses a bad first character, control or Unicode", refused),
+      ("extract digest lists every plugin, in order", names.length == plugins && 2 ≤ plugins),
+      ("digest lines keep inner digits and underscores",
+        (parseDigests s!"{hex}\tZ\n{hex}\ta9_B\n").toOption == some [("Z", hex), ("a9_B", hex)]),
+      ("digest lines refuse a bad name", ["_A", "9b", "é", "xβ", ""].all fun p =>
+        digestError s!"{hex}\t{p}\n"),
+      ("digest lines refuse a bad digest, a repeat, disorder and a cut line",
+        digestError s!"{hex}a\tZ\n" && digestError s!"{hex.replace "a" "A"}\tZ\n" &&
+        digestError s!"{hex}\tZ\n{hex}\tZ\n" && digestError s!"{hex}\tb\n{hex}\ta\n" &&
+        digestError s!"{hex}\tZ" && digestError s!"{hex} Z\n" && digestError ""),
+      ("a plugin changed by a byte has another digest, and no other plugin has",
+        d0.length == plugins && d1.length == plugins && changed d0 d1 == ["GoMod"]),
+      ("a corpus file changed by a byte gives every plugin another digest",
+        d2.length == plugins && changed d0 d2 == names),
       ("fixture-graph: the run is clean, exit 0", c1 == 0),
       ("fixture-graph: graph.json is JSON with an edge web to sdk", arr "edges" == 1),
       ("fixture-graph: graph.json holds facts", arr "facts" ≥ 2),
-      ("fixture-graph: graph.md names the counts", 2 ≤ records && md1.startsWith s!"# mitos-run graph\n\nrepositories: 2\nplugins: {records}\n"),
+      ("fixture-graph: graph.md names the counts", 2 ≤ plugins && md1.startsWith s!"# mitos-run graph\n\nrepositories: 2\nplugins: {plugins}\n"),
       ("fixture-evidence: check-evidence.sh finds no mismatch", ec == 0 && (evid.splitOn " 0 mismatches").length == 2),
       ("tampered-copy: an untampered copy of graph.json passes check-evidence.sh",
         tCopy == 0 && has oCopy " 0 mismatches"),
@@ -585,18 +607,19 @@ def checks : IO (List (String × Bool)) := do
       ("rerun-same-bytes: a second run writes the same graph.json", c2 == 0 && json1 != "" && json1 == json2),
       ("one and four jobs without result reuse preserve Markdown too", md1 != "" && md2 == md1 && md3 == md1),
       ("worker-cache: --worker-cache keeps one worker per plugin, and the default cache goes with work/",
-        2 ≤ records && entries == records && !(← exists' (out1 / "work"))),
+        2 ≤ plugins && entries == plugins && !(← exists' (out1 / "work"))),
       ("worker-cache-warm: a run with the cache full writes the same graph.json and adds no entry",
-        c3 == 0 && json3 == json1 && entries3 == records && stamp.isSome && stamp3 == stamp),
+        c3 == 0 && json3 == json1 && entries3 == plugins && stamp.isSome && stamp3 == stamp),
       ("out-exists: an existing --out aborts, exit 2", cExists == 2),
       ("bad-repos-row: a row with no URL aborts with no graph", cBad == 2 && !(← exists' (outBad / "graph.json"))),
       ("dup-path-tree: a tree with a path twice aborts with no graph", cDup == 2 && !(← exists' (outDup / "graph.json"))),
       ("worker-killed: a worker that dies aborts with no graph", cKill == 2 && !(← exists' (outKill / "graph.json"))),
-      ("plugin-byte-changed: a record changed by a byte aborts with no graph",
-        cRec == 2 && !(← exists' (outRec / "graph.json"))),
+      ("plugin-byte-changed: a plugin changed during the run aborts with no graph",
+        cEdit == 2 && !(← exists' (outEdit / "graph.json"))),
       ("the two CLIs agree on bad repositories and malformed reports", badParity && badView),
       ("neither CLI allows a result cache with a custom gate", cacheParity),
-      ("a changed record aborts both scans even with a warm worker cache", recParity),
+      ("a plugin changed during the run aborts both scans even with a warm worker cache", editParity),
+      ("a stray plugin name aborts both scans", strayParity),
       ("pinned reports, output and provider views agree on exits 0 and 1", pinParity && expParity && diffParity),
       ("pin-matches: --pinned and --expect that hold give exit 0", cPin == 0),
       ("expect-differs: pairs unlike --expect give exit 1, graph written",

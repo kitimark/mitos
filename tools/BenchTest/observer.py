@@ -10,13 +10,8 @@ import tomllib
 
 observe = runpy.run_path("tools/Bench/observe.py")
 measure, sandbox, scan = [observe[k] for k in ("measure", "sandbox", "scan")]
-plugins = ["GhaUses", "GoEnv", "GoImport", "GoMod", "ToyRequire"]
-accepted, _ = json.loads(sys.argv[1])
-assert [name for name, _ in accepted] == plugins
-observe["check_accepted"](Path.cwd(), accepted)
-# Fresh reports with the five #1118 record digests.
-# Bind the inputs and outputs together so updating only the record pins fails.
-assert hashlib.sha256(sys.argv[1].encode()).hexdigest() == "661d97b4b8a5271fbb0a7280d993ebc11c1ed5ff9b30504c8e07a250f92fa3a4"
+plugins = json.loads(sys.argv[1])
+observe["check_plugins"](Path.cwd(), plugins)
 manifest = Path("tools/Bench/sample.tsv").read_bytes()
 assert len(manifest.splitlines()) == 192
 assert hashlib.sha256(manifest).hexdigest() == "0bee1fdff5b9a60505c217bcefb923dd85cb8d8a51b281e12a9246f346846fd3"
@@ -30,11 +25,11 @@ def record(name, cmd, limit):
 
 def refuse_drift(root):
     try:
-        observe["check_accepted"](root, accepted)
+        observe["check_plugins"](root, plugins)
     except ValueError as error:
-        assert "accepted records changed" in str(error)
+        assert "plugins changed" in str(error)
     else:
-        raise AssertionError("missed accepted-record drift")
+        raise AssertionError("missed a changed plugin list")
 
 
 with tempfile.TemporaryDirectory() as temp:
@@ -55,15 +50,14 @@ with tempfile.TemporaryDirectory() as temp:
         else:
             raise AssertionError("unsafe stage")
     assert (root / "stage").read_bytes() == b"base-gate exited 1\n"
-    records = Path("examples/acme/accepted")
-    shutil.copytree(records, root / records)
-    changed = root / records / "GoMod.json"
-    changed.write_bytes(changed.read_bytes() + b"\n")
-    refuse_drift(root)
+    source = Path("examples/acme/Plugins")
+    shutil.copytree(source, root / source)
+    observe["check_plugins"](root, plugins)
+    changed = root / source / "GoMod.lean"
     changed.unlink()
     refuse_drift(root)
-    shutil.copy(records / "GoMod.json", changed)
-    shutil.copy(changed, root / records / "Extra.json")
+    shutil.copy(source / "GoMod.lean", changed)
+    shutil.copy(changed, root / source / "Extra.lean")
     refuse_drift(root)
 
     (root / "clones").mkdir()

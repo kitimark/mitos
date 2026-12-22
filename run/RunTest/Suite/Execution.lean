@@ -63,8 +63,8 @@ private def snapshots (dir : System.FilePath) : IO (List (String × Bool)) := do
         | "short" => ⟨src.work, "ok", [{ mark with span := ⟨0, 99⟩ }]⟩
         | "" => ⟨src.work, "ok", []⟩
         | _ => ⟨src.work, "ok", [mark]⟩
-  let scan := fun (srcs : List Source) (record gate : String) => do
-    let result ← (ResultCache.run dir dir { test with record } gate srcs worker).run
+  let scan := fun (srcs : List Source) (inputs gate : String) => do
+    let result ← (ResultCache.run dir dir { test with digest := inputs } gate srcs worker).run
     let .ok rows := result | throw (IO.userError "test scan failed")
     return (← seen.get, rows)
   let moved := { c with repo := { c.repo with name := "other", commit := "next" } }
@@ -91,7 +91,7 @@ private def snapshots (dir : System.FilePath) : IO (List (String × Bool)) := do
   let changed ← file "b.go" "ABC"
   let (mixed, rows) ← scan [c,changed,a] "rec" "gate"
   let (warm, _) ← scan [a,c,changed] "rec" "gate"
-  let (recordMiss, _) ← scan [a] "new" "gate"
+  let (inputsMiss, _) ← scan [a] "new" "gate"
   let (gateMiss, _) ← scan [a] "new" "gate2"
   IO.FS.writeFile (dir / "Test.marks") (ResultCache.header "Test" "new" "gate2" ++ "\n" ++
     (← ResultCache.digest a.work) ++ "[]")
@@ -155,7 +155,7 @@ private def snapshots (dir : System.FilePath) : IO (List (String × Bool)) := do
       rows.map (·.1.path) == ["renamed.go","b.go","a.go"] &&
       rows.filterMap (fun row => row.2.map fun (src, ms) => (src.path,src.text,ms)) ==
         [("renamed.go","abc",[mark]), ("b.go","ABC",[mark]), ("a.go","abc",[mark])]),
-    ("different acceptance records or binaries miss", recordMiss == ["a.go"] && gateMiss == ["a.go"]),
+    ("different input digests or binaries miss", inputsMiss == ["a.go"] && gateMiss == ["a.go"]),
     ("a modified payload or missing checksum cannot suppress results",
       damaged == ["a.go"] && partialHit == ["a.go"] && restored.map (·.1.ends) == [.read 1]),
     ("retry failures and invalid spans, keep empty successes",

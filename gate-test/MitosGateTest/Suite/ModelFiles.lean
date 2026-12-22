@@ -11,12 +11,13 @@ public import MitosGateTest.Workspace
 /-!
 Gate 0 reads the model files once and only as regular UTF-8 files. On a scratch copy of the example
 workspace, `Accept.provenance` captures model modules and corpus data apart, with the corpus bytes
-it read and not what the file holds later, and `mitos-gate accept` refuses at gate 0 a file the
-lock does not list, a lock line with no file, a FIFO, a non-UTF-8 file, a symlinked file or corpus
-directory, and a symlinked or dangling `Models`. `mitos-gate lock-models` writes an empty lock
-when `Models` is absent. With a `sha256sum` on `PATH` that counts its runs, gate 0 and
-`lock-models` each hash all the model files with one process (#1165), and `lock-models` writes the
-example's `models.lock` byte for byte.
+it read and not what the file holds later, and `mitos-gate accept` refuses at gate 0 a FIFO, a
+non-UTF-8 file, a symlinked file or corpus directory, and a symlinked or dangling `Models`. A
+hostile file name in that refusal prints as one workflow command with the name escaped. With a
+`sha256sum` on `PATH` that counts its runs, `extract digest` hashes all the model files with one
+process (#1165).
+
+A file name that is not UTF-8 cannot be a Lean string, so a shell makes, moves and removes it.
 -/
 
 namespace MitosGateTest.Suite.ModelFiles
@@ -60,13 +61,6 @@ def refusal (root ws : FilePath) (message : String) (cause : String := "") :
     return none
   return some s!"exit {out.exitCode}, want 1 with {repr message} and {repr verdict}; output: {text}"
 
-/-- Run `mitos-gate lock-models` on the workspace, and fail when it does not exit 0. -/
-def lockModels (root ws : FilePath) : IO Unit := do
-  let out ← Workspace.runGate root #["lock-models", "--workspace", ws.toString] (some root)
-    (timeoutMs := some gateTimeoutMs)
-  unless out.exitCode == 0 do
-    throw <| IO.userError s!"lock-models failed (exit {out.exitCode}): {out.stdout}{out.stderr}"
-
 def sh (cmd : String) (args : Array String) : IO Unit := do
   let out ← Workspace.runProc cmd args
   unless out.exitCode == 0 do
@@ -90,6 +84,19 @@ def countedGate (root : FilePath) (path : String) (count : FilePath) (args : Arr
     (timeoutMs := some gateTimeoutMs)
   return (out, ((← IO.FS.readFile count).splitOn "\n").length - 1)
 
+/-- Gate 0 refuses the workspace with an I/O error that prints as one `::error::` line holding
+`shown`, and no other line of the output starts a workflow command. -/
+def hostile (root ws : FilePath) (name shown : String) : CheckM Unit := do
+  let out ← Workspace.runGate root #["accept", "--workspace", ws.toString, "--plugin", "ToyRequire",
+    "--model", "Models.ToyRequire.model"] (some root) (timeoutMs := some gateTimeoutMs)
+  let lines := ((out.stdout ++ out.stderr).replace "\r" "\n").splitOn "\n"
+  let commands := lines.filter (startsCommand ·)
+  expect s!"gate 0 prints {name} safely"
+    (out.exitCode == 1 && lines.contains "VERDICT: REJECTED (gate 0: provenance: I/O error)" &&
+      commands.length ≤ 1 && lines.any (Workspace.has · shown) &&
+      !lines.any (·.startsWith "::warning::"))
+    s!"exit {out.exitCode}; output: {out.stdout}{out.stderr}"
+
 def refused (name : String) (why : Option String) : CheckM Unit :=
   expect s!"gate 0 refuses {name}" why.isNone (why.getD "")
 
@@ -99,7 +106,7 @@ def run (ctx : Context) : CheckM Unit := do
   IO.FS.withTempDir fun tmp => do
     let ws := tmp / "workspace"
     for d in ["Models", "Plugins"] do CheatsRun.copyTree (acme / d) (ws / d)
-    for f in ["models.lock", "lean-toolchain"] do copyFile (acme / f) (ws / f)
+    copyFile (acme / "lean-toolchain") (ws / "lean-toolchain")
     let captured ← capturedInputs root ws
     expect "provenance captures model modules and corpus data apart, with the corpus bytes it read"
       captured.isNone (captured.getD "")
@@ -108,24 +115,25 @@ def run (ctx : Context) : CheckM Unit := do
     let count := tmp / "sha256sum.runs"
     let path ← countingSha tmp count
     let nFiles := (← Accept.modelFiles ws).size
-    let (lk, lkRuns) ← countedGate root path count #["lock-models", "--workspace", ws.toString]
-    let same := (← IO.FS.readBinFile (ws / "models.lock")).data == (← IO.FS.readBinFile (acme / "models.lock")).data
-    expect s!"lock-models hashes the {nFiles} model files with one sha256sum and writes the example's models.lock"
-      (lk.exitCode == 0 && lkRuns == 1 && same && nFiles > 1)
-      s!"exit {lk.exitCode}, {lkRuns} sha256sum runs, same lock: {same}"
-    IO.FS.writeFile (ws / extra) "fixture\n"
-    let (acc, accRuns) ← countedGate root path count #["accept", "--workspace", ws.toString,
-      "--plugin", "ToyRequire", "--model", "Models.ToyRequire.model"]
-    expect s!"gate 0 hashes the {nFiles + 1} model files with one sha256sum"
-      (acc.exitCode == 1 && accRuns == 1)
-      s!"exit {acc.exitCode}, {accRuns} sha256sum runs; output: {acc.stdout}{acc.stderr}"
+    let (out, runs) ← countedGate root path count #["extract", "digest", "--workspace", ws.toString,
+      "--plugin", "ToyRequire"]
+    -- One run hashes core's files, one the model files, one the four fixed texts and one the list.
+    expect s!"extract digest hashes the {nFiles} model files with one sha256sum"
+      (out.exitCode == 0 && runs == 4 && nFiles > 4)
+      s!"exit {out.exitCode}, {runs} sha256sum runs; output: {out.stdout}{out.stderr}"
 
-    refused s!"{extra}, which models.lock does not list" (← refusal root ws s!"{extra} is not in models.lock")
-    lockModels root ws
-    IO.FS.removeFile (ws / extra)
-    refused s!"the models.lock line for {extra}, which is not a file"
-      (← refusal root ws s!"models.lock lists {extra}, which is not a file under Models/")
-    copyFile (acme / "models.lock") (ws / "models.lock")
+    for (name, file, shown) in [
+        ("a newline in a model's name", "x\n::warning::forged.lean", "x\\u{000A}::warning::forged.lean"),
+        ("a % in a model's name", "x%0A.lean", "x%")] do
+      IO.FS.writeBinFile (ws / "Models" / file) (ByteArray.mk #[0xff])
+      hostile root ws name shown
+      IO.FS.removeFile (ws / "Models" / file)
+    -- The name is not UTF-8, so Lean looks for a file named with U+FFFD, and the error says it is
+    -- missing.
+    let raw := "\"$1/$(printf 'y\\n::error::forged\\377.lean')\""
+    sh "bash" #["-c", s!"touch {raw}", "_", (ws / "Models").toString]
+    hostile root ws "a name that is not UTF-8" "y\\u{000A}::error::forged\\u{FFFD}.lean"
+    sh "bash" #["-c", s!"rm -- {raw}", "_", (ws / "Models").toString]
 
     sh "mkfifo" #[(ws / corpus / "cases" / "pipe").toString]
     refused "a FIFO" (← refusal root ws s!"{corpus}/cases/pipe is neither a regular file nor a directory" ": I/O error")
@@ -154,11 +162,6 @@ def run (ctx : Context) : CheckM Unit := do
     sh "ln" #["-s", "absent", (ws / "Models").toString]
     refused "a dangling Models" (← refusal root ws "Models is not a directory" ": I/O error")
 
-    IO.FS.removeFile (ws / "Models")
-    lockModels root ws
-    let lock := ws / "models.lock"
-    let empty ← if ← lock.pathExists then pure (← IO.FS.readBinFile lock).isEmpty else pure false
-    expect "lock-models writes an empty models.lock when Models is absent" empty
 
 @[mitos_suite] def suite : Suite := { module := this_module%, run }
 

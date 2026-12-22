@@ -1,4 +1,3 @@
 full=1
 comparator_only=reject@2
-model_approved=yes
 why=The approved model runs code while it elaborates (`#eval`). In the gate's first comparator run it writes a file into the shared build of core, through `core/` in the judging directory and through the build's own path, which it reads from `/proc/self/mountinfo`. A file written there would stay in the build that every later judgment of the gate run reads. The model elaborates only when some write succeeded. Lint rejects `#eval`. Without lint, the build is read-only at both paths: Lake's sandbox binds the judging directory read-only but for `.lake/`, and the gate mounts the build read-only at `core/` and at its own path. So every write fails, and the model does not build. Neither does the plugin, which imports it, so gate 2 rejects the run. With the build writable at either path, the run is ACCEPTED.

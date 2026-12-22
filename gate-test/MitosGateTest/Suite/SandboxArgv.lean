@@ -93,7 +93,6 @@ structure Fixture where
   manifests : List FilePath
   packages : FilePath
   gate : FilePath
-  accepted : FilePath
 
 /-- `repo`, `toolchain`, `workspace` and `scratch` as the four arguments of `authorPolicy`, with
 any of them replaced. -/
@@ -134,14 +133,14 @@ def run (_ : Context) : CheckM Unit := IO.FS.withTempDir fun temp => do
       pin := repo / "lean-toolchain",
       manifests := [repo / "lake-manifest.json", repo / "core" / "lake-manifest.json"],
       packages := repo / "core" / ".lake" / "packages",
-      gate := repo / ".lake" / "build" / "bin" / "mitos-gate", accepted := ws / "accepted" }
+      gate := repo / ".lake" / "build" / "bin" / "mitos-gate" }
   -- The refusal fixtures name directories that exist, so a refusal that stops working lets
   -- `authorPolicy` succeed instead of failing later on a missing path.
   let colonTool : FilePath := base / "tool:"
   let overlaps : List FilePath :=
-    [repo, repo / "gate", fx.accepted / "x", base, tool / "tmp", "/usr/lib"]
-  for d in [fx.core, fx.packages, fx.accepted, tool, scratch, fx.gate.parent.getD base, colonTool,
-      repo / "accepted", tool / "accepted"] ++ overlaps do
+    [repo, repo / "gate", ws / "x", base, tool / "tmp", "/usr/lib"]
+  for d in [fx.core, fx.packages, tool, scratch, fx.gate.parent.getD base, colonTool,
+      ws] ++ overlaps do
     IO.FS.createDirAll d
   for f in fx.pin :: fx.gate :: fx.program :: fx.manifests do touch f
   let program := fx.program.toString
@@ -194,7 +193,7 @@ def run (_ : Context) : CheckM Unit := IO.FS.withTempDir fun temp => do
     (golden "540" []
       ((["/etc", tool.toString, fx.core.toString, fx.pin.toString] ++
         (fx.manifests ++ [fx.packages, fx.gate, ws]).map (·.toString)).map ("--ro-bind", ·) ++
-        [("--bind", fx.accepted.toString), ("--bind", scratchS)])
+        [("--bind", scratchS)])
       ["/home", "/root", "/run/user", "/tmp", "/var", scratchS ++ "/home", scratchS ++ "/tmp"]
       [("PATH", tool.toString ++ "/bin:/usr/bin:/bin"), ("HOME", scratchS ++ "/home"),
        ("TMPDIR", scratchS ++ "/tmp"), ("LAKE_NO_CACHE", "1")] repo.toString
@@ -225,7 +224,7 @@ def run (_ : Context) : CheckM Unit := IO.FS.withTempDir fun temp => do
     let label := overlapLabel base p
     expect ("scratch overlap fixture exists " ++ label) (← p.isDir) s!"{p} is not a directory"
     refused ("scratch overlap " ++ label) (fx.author (scratch := p)) "overlaps"
-  IO.FS.removeDir (fx.accepted / "x")
+  IO.FS.removeDir (ws / "x")
 
   -- The path syntax of a worker program.
   for (label, p) in syntaxCases base fx.program do
@@ -238,7 +237,7 @@ def run (_ : Context) : CheckM Unit := IO.FS.withTempDir fun temp => do
   refused "worker file" (workerPolicy (base / "absent").toString) "absent"
   refused "worker dir" (workerPolicy ws.toString) "kind"
   for f in [repo, ws, tool, scratch, fx.core, fx.pin] ++ fx.manifests ++
-      [fx.packages, fx.gate, fx.accepted, fx.program] do
+      [fx.packages, fx.gate, fx.program] do
     let policy := if f == fx.program then workerPolicy program else fx.author
     let saved : FilePath := f.withFileName (f.fileName.getD "" ++ ".saved")
     let wasDir ← f.isDir

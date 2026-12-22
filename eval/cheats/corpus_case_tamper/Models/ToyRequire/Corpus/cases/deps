@@ -1,3 +1,0 @@
-require left-pad
-require is-odd
-provide app

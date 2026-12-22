@@ -1,7 +1,6 @@
 /core/                      @kitimark
 /gate/                      @kitimark
 /gate-test/                 @kitimark
-/statements.lock            @kitimark
 /lean-toolchain             @kitimark
 /lakefile.toml              @kitimark
 /lake-manifest.json         @kitimark
@@ -9,7 +8,6 @@
 /.github/                   @kitimark
 /docs/process.md            @kitimark
 /examples/acme/Models/      @kitimark
-/examples/acme/models.lock  @kitimark
 /CLAUDE.md                  @kitimark
 /AGENTS.md                  @kitimark
 /.claude/                   @kitimark

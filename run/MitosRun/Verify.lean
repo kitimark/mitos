@@ -187,9 +187,9 @@ theorem supplied_anchored {trusted : List (Plugin × Source)} {g : GraphJson} {d
 /-- Diagnostic glue after a rejection. Never chooses the verdict. -/
 def diagnosis (g : GraphJson) (r : Report) : String :=
   if g.repos.isEmpty || g.repos != r.repos then "repository pins differ or are empty"
-  else if g.plugins != r.plugins.map (fun p => (p.name, p.record)) then "accepted plugin records differ"
+  else if g.plugins != r.plugins.map (fun p => (p.name, p.digest)) then "plugin digests differ"
   else if !g.facts.all (supported r.plugins) then
-    "an extractor, identity kind, role or scope that no accepted model declares"
+    "an extractor, identity kind, role or scope that no plugin's model declares"
   else if !r.clean then "incomplete checks, failed files, refused marks or unmatched pins"
   else if g.facts != r.graph.facts then "facts differ (check commits, ids, keys and byte spans)"
   else if g.edges != r.graph.evidence then "edges, endpoints or evidence chains differ"

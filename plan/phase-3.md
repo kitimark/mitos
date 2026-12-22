@@ -19,12 +19,12 @@ Historical decisions below that name the label describe the policy at the time.
 
 **Exit criteria**
 
-1. **Gates 0 to 7.** `lake exe mitos-gate accept --all --record` accepts every record in
-   `examples/acme/accepted/` through gates 0 to 7 with `--paranoid`, in the `accept` lane. In the
+1. **Gates 0 to 7.** `lake exe mitos-gate accept --all --judge` accepts every plugin in
+   `examples/acme/Plugins/` through gates 0 to 7 with `--paranoid`, in the `accept` lane. In the
    `cheat-shard` lanes, `mitos-gate cheats --shard k/3` gives each new gate 7 case the verdict of
    its `expect` (`cheat_run` in `.github/scripts/ci-lane.sh`), and `prove` aggregates the shard
    logs (`mitos-gate cheats aggregate`, in the same script's `prove`).
-2. **The run spec.** `cd core && lake check` and `lake exe mitos-gate lock --check` pass with
+2. **The run spec.** `cd core && lake check` and `lake exe mitos-gate manifests` pass with
    `core/Mitos/Core/Spec/Run.lean`, and `Mitos.Proofs.graph_evidenced_impl` has
    standard axioms only. `lake comparator --paranoid` passes with the Challenge unchanged.
 3. **The graph.** `lake --dir run exe mitos-run graph --repos run/repos.tsv --out <dir>` exits 0 on
@@ -115,8 +115,8 @@ Historical decisions below that name the label describe the policy at the time.
 - **One way to run a plugin, and it never names a key.** After gates 0 to 6 pass, the gate builds a
   worker program in the judging directory and runs it under the `worker` policy of
   `gate/MitosGate/Sandbox.lean`. `mitos-run` calls the same worker through
-  `mitos-gate extract`, which runs a plugin only when its record, recomputed from gate 0's
-  inputs, equals `accepted/<P>.json` byte for byte. The worker prints marks (fact kind, identity
+  `mitos-gate extract`, which runs a plugin only when gates 0 and 1 pass on it. (Until the acceptance records left
+  Git, it also compared a record of gate 0's inputs with `accepted/<P>.json`.) The worker prints marks (fact kind, identity
   kind, byte span, scope) with no key. The trusted side reads each key from bytes it holds:
   `Run.admit` with core's `Span.text` in the runner, and gate 7 from gate 0's copy of the
   case. A mark whose span does not read is refused, so every fact in the graph is anchored even
@@ -171,7 +171,8 @@ Historical decisions below that name the label describe the policy at the time.
 3. May models import Mathlib? Yes, ruled on 7 Dec, in the same words (ruling A), and widened on
    8 Dec (ruling F).
 4. Is gate 8 the owner’s review on the model and corpus, with no new code? Yes.
-5. Does `models.lock` pin the corpus and its triage, so each change needs owner review? Yes.
+5. Does `models.lock` pin the corpus and its triage, so each change needs owner review? Yes. The
+   lock was later removed. The owner still merges a change to them (`docs/process.md`).
 6. Which refactors come before P3-004? Default: #394 and #595 steps 1 and 2, which it builds on.
 7. Does #595 step 7 (`String.utf8Len` from the library) wait for the pilot? Default: after P3-015.
 8. Do author sessions run with no credentials? Default: no, only the Lean code is confined.
@@ -274,9 +275,9 @@ Libraries: any pinned library, in any file, with all its tactics and notation (r
   Never add an import of a Mitos root that the import table forbids. A new pin is a manifest
   change that the owner merges.
 Gate before each push, the lines the change can affect (docs/process.md, "What runs where"):
-  lake build && lake test && lake exe mitos-gate imports && lake exe mitos-gate lock --check
+  lake build && lake test && lake exe mitos-gate imports && lake exe mitos-gate manifests
   cd core && lake check && lake comparator --paranoid
-  lake exe mitos-gate accept --all --record
+  lake exe mitos-gate accept --all --judge
   lake exe mitos-gate cheats <new or edited cases>
   lake --dir run build && lake --dir run test && .github/scripts/run-boundary.sh
 Done when: <observable result>; generated files regenerated at the head; PR says Closes #<n>;
@@ -288,7 +289,7 @@ PR: linked issue, runnable command, result and failure case. No session link or 
 Author rows also: you did not write <M>; do not read eval/cheats/ or other plugins. Run every
   lake command as a normal user ("The author's normal user", below). Each iteration is one
   lake exe mitos-gate sandbox author accept --workspace examples/acme --plugin <P> --model <M> --keep;
-  --paranoid at the end, --record last. A key mismatch at gate 7 is a model gap: open
+  --paranoid at the end. A key mismatch at gate 7 is a model gap: open
   a model issue with the case, the key and a golden file, and stop (counterexample). Budget 40
   accept runs and 6 h (no prior number). Report failures by gate and tokens.
   Close every attempt, including stuck and counterexample without a plugin change, with its

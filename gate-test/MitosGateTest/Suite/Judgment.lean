@@ -120,7 +120,7 @@ def judgeCase (c : Config) (dir : System.FilePath) (name : String) (failure : Fa
   | .ok _ => return some \"gate accepted a failed comparator\"
   | .error (gotGate, gotCause) =>
     unless gotGate == gate && gotCause == cause do return some \"wrong gate or judgment cause\"
-  let verdict := Cheats.Verdict.ofGate (result.map fun _ => none)
+  let verdict := Cheats.Verdict.ofGate result
   let run : Cheats.Run :=
     { exitCode := 1, stdout := toString verdict.render ++ \"\\n\", stderr := \"\", timedOut := false }
   let logged : Cheats.Logged := { run, logged := true }
@@ -336,7 +336,7 @@ def run (ctx : Context) : CheckM Unit := do
   checkCoreProbe
   checkResolution ctx
   checkModelExports
-  let reuses := MitosGate.Accept.useExports true false false MitosGate.Accept.cheatModel
+  let reuses := MitosGate.Accept.useExports true false MitosGate.Accept.cheatModel
   let tc := "leanprover/lean4:v4.37.1"
   expect "only the audited Lean revision and matching toolchain may reuse challenge exports"
     (reuses MitosGate.Accept.exportRevision tc &&
@@ -344,18 +344,10 @@ def run (ctx : Context) : CheckM Unit := do
   let rev := MitosGate.Accept.exportRevision
   let model := MitosGate.Accept.cheatModel
   expect "cached challenges still require explicit resolution before package overrides"
-    (MitosGate.Accept.usePackageOverrides true false false model rev tc &&
+    (MitosGate.Accept.usePackageOverrides true false model rev tc &&
       !MitosGate.Accept.comparatorMayResolve true true true)
-  expect "record and paranoid runs build their own challenges"
-    (!MitosGate.Accept.useExports true false true model rev tc &&
-     !MitosGate.Accept.useExports true true false model rev tc)
-  expect "duplicate paths are reported in first occurrence order"
-    (MitosGate.Accept.listedTwice ["a", "b", "b", "a"] == some "a")
-  expectEq "lock checks preserve the first hash and the order of all errors"
-    (MitosGate.Accept.lockErrors [("a", "1"), ("b", "2")]
-      [("a", "0"), ("a", "1"), ("c", "3")])
-    ["models.lock does not match the models: a: FAILED", "b is not in models.lock",
-     "models.lock lists c, which is not a file under Models/"]
+  expect "a paranoid run builds its own challenges"
+    (!MitosGate.Accept.useExports true true model rev tc)
   let confirmed := MitosGate.Accept.resolvedExamples MitosGate.Accept.cheatModel
   let first := "Resolving dependencies\nBuilding Models.ToyRequire.Examples\n"
   expect "the pinned comparator reached the examples build after resolving dependencies"

@@ -425,7 +425,7 @@ def read (dir : String) (data : List (String × String)) : Except String (List C
   pins.mapM (caseOf dir files expected triage)
 
 /-- The ok direction only: a refusal costs a false rejection, which the fixtures of `Suite.Corpus`
-on every acme corpus and the accepted records catch. -/
+on every acme corpus and the `accept` lanes catch. -/
 theorem read_ok {dir : String} {data : List (String × String)} {cs : List Case}
     (h : read dir data = .ok cs) :
     cs ≠ [] ∧ (cs.map (·.pin.case)).Nodup ∧

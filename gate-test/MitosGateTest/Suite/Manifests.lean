@@ -1,8 +1,8 @@
 module
 
 public import Lean.Data.Json
-public import MitosGate.Lock
-meta import MitosGate.Lock
+public import MitosGate.Manifests
+meta import MitosGate.Manifests
 public import MitosGateTest.Suite
 meta import MitosGateTest.Suite
 public import MitosGateTest.Workspace
@@ -11,19 +11,18 @@ meta import MitosGateTest.Workspace
 @[expose] public section
 
 /-!
-Run the real lock command against a package-free spec. Each manifest case reuses the
-same compiled spec and clean lock in a fresh directory. A bad manifest must not hide
-the independent lock and reachability diagnostics.
+Run the real `mitos-gate manifests` against a package-free spec. Each case reuses the same compiled
+spec in a fresh directory. A bad manifest must not hide the independent reachability diagnostics.
 -/
 
-namespace MitosGateTest.Suite.LockPackageManifest
+namespace MitosGateTest.Suite.Manifests
 
 open System (FilePath)
 open Workspace (writeFile runGate runProc isolatedTimeoutMs)
 
-#guard MitosGate.Lock.dependents == ["examples/acme", "eval/score", "eval/mutants"]
+#guard MitosGate.Manifests.dependents == ["examples/acme", "eval/score", "eval/mutants"]
 #guard Workspace.dependentManifests ==
-  (MitosGate.Lock.dependents ++ [MitosGate.Lock.standalone]).map (· ++ "/lake-manifest.json")
+  (MitosGate.Manifests.dependents ++ [MitosGate.Manifests.standalone]).map (· ++ "/lake-manifest.json")
 
 /-- A manifest entry. The package deliberately has no checkout. Only the manifests refer to it. -/
 def package (rev : Option String) (name : String := "toyext") (type : String := "git")
@@ -53,13 +52,13 @@ def manifest (rev : Option String) (packagesDir : String := ".lake/packages") : 
   manifestOf [package rev] packagesDir
 
 /-- Give the scratch tree `dir` the manifests of the other workspaces, in agreement with its core
-manifest, so that a case of `lock --check` fails only on the fault it plants. -/
+manifest, so that a case of `manifests` fails only on the fault it plants. -/
 def writeDependents (dir : FilePath) : IO Unit := do
   let core := dir / "core/lake-manifest.json"
   if ← core.pathExists then
-    for ws in MitosGate.Lock.dependents do
+    for ws in MitosGate.Manifests.dependents do
       MitosGate.copyFile core (dir / ws / "lake-manifest.json")
-  writeFile dir s!"{MitosGate.Lock.standalone}/lake-manifest.json" (manifestOf [])
+  writeFile dir s!"{MitosGate.Manifests.standalone}/lake-manifest.json" (manifestOf [])
 
 /-- Only the local release fixture opts into Lake's cache, per child process. -/
 def lake (dir : FilePath) (args : Array String) (allowCache := false) : IO String := do
@@ -77,10 +76,9 @@ def lakePaths (root dir : FilePath) : IO (String × String) := do
   let lp ← IO.ofExcept (workspace.checkLeanPath (← lake dir #["env", "printenv", "LEAN_PATH"]))
   return (lp, ← lake dir #["env", "printenv", "PATH"])
 
-def runLock (root dir : FilePath) (lp path : String) (args : Array String)
-    (dependents := true) : IO IO.Process.Output := do
+def runManifests (root dir : FilePath) (lp path : String) (dependents := true) : IO IO.Process.Output := do
   if dependents then writeDependents dir
-  runGate root (#["lock"] ++ args) (some dir)
+  runGate root #["manifests"] (some dir)
     #[("LEAN_PATH", some lp), ("PATH", some path), ("LAKE_NO_CACHE", some "1")]
     (some isolatedTimeoutMs)
 
@@ -92,12 +90,11 @@ def writeSpec (dir : FilePath) : IO Unit :=
 the same importable spec and toolchain, even when its own manifest is invalid. -/
 structure CleanSpec where
   tmp : FilePath
-  lock : String
   runCheck : FilePath → List String → IO IO.Process.Output
-  /-- Run `lock` with these arguments on the manifests as the case left them. -/
-  runAsIs : FilePath → Array String → IO IO.Process.Output
+  /-- Run `manifests` on the manifests as the case left them. -/
+  runAsIs : FilePath → IO IO.Process.Output
 
-def expectLock (name : String) (out : IO.Process.Output) (code : UInt32)
+def expectRun (name : String) (out : IO.Process.Output) (code : UInt32)
     (terms : List String) : CheckM Unit := do
   let text := out.stdout ++ "\n" ++ out.stderr
   expect s!"{name} exits {code}" (out.exitCode == code) s!"exit {out.exitCode}\n{text}"
@@ -107,7 +104,7 @@ def expectLock (name : String) (out : IO.Process.Output) (code : UInt32)
 
 def CleanSpec.check (spec : CleanSpec) (dir : FilePath) (name : String) (code : UInt32)
     (terms : List String) (entries : List String := []) : CheckM Unit := do
-  expectLock name (← spec.runCheck dir entries) code terms
+  expectRun name (← spec.runCheck dir entries) code terms
 
 def withCleanSpec (ctx : Context) (act : CleanSpec → CheckM Unit) : CheckM Unit := do
   IO.FS.withTempDir fun tmp => do
@@ -125,23 +122,19 @@ def withCleanSpec (ctx : Context) (act : CleanSpec → CheckM Unit) : CheckM Uni
     for dir in [clean / "core", clean] do discard <| lake dir #["update"]
     discard <| lake (clean / "core") #["build"]
     let (lp, path) ← lakePaths root clean
-    let first ← runLock root clean lp path #[]
-    expect "clean lock exits 0" (first.exitCode == 0) (first.stdout ++ first.stderr)
+    let first ← runManifests root clean lp path
+    expect "the clean tree exits 0" (first.exitCode == 0) (first.stdout ++ first.stderr)
     unless first.exitCode == 0 do return
-    let lock ← IO.FS.readFile (clean / "statements.lock")
-    let lines := lock.splitOn "\n"
-    expect "the toy spec has its own definition and no external entries"
-      (lines.any (·.startsWith "def Mitos.Core.Spec.cleanSpec ") && !lines.any (·.startsWith "ext ")) lock
 
     let ownBuild (dir : FilePath) : IO Unit := do
       unless ← (dir / "core/.lake/build").pathExists do Workspace.linkCoreBuild clean dir
     let runCheck (dir : FilePath) (entries : List String) := do
       ownBuild dir
-      runLock root dir (String.intercalate ":" (entries ++ [lp])) path #["--check"]
-    let runAsIs (dir : FilePath) (args : Array String) := do
+      runManifests root dir (String.intercalate ":" (entries ++ [lp])) path
+    let runAsIs (dir : FilePath) := do
       ownBuild dir
-      runLock root dir lp path args (dependents := false)
-    act { tmp, lock, runCheck, runAsIs }
+      runManifests root dir lp path (dependents := false)
+    act { tmp, runCheck, runAsIs }
 
 /-- The refusals of `packageNames` and `parseGitPins`, planted in the root and in core. The other
 side is the clean manifest, so each message can only come from the planted entry. The gate prints
@@ -163,30 +156,28 @@ def refusals : List (String × List Lean.Json × (String → String)) :=
 otherwise passes, and wants the line that names that workspace. -/
 def dependentCases (spec : CleanSpec) : CheckM Unit := do
   let same := manifest (some "aaa")
-  let valid := "statements.lock up to date"
   let reached := "every spec module is reached"
   let tree (name : String) : IO FilePath := do
     let dir := spec.tmp / name
     writeSpec dir
-    writeFile dir "statements.lock" spec.lock
     for ws in [dir, dir / "core"] do writeFile ws "lake-manifest.json" same
     writeDependents dir
     return dir
   let clean ← tree "dependents-clean"
-  expectLock "every workspace agrees with core" (← spec.runAsIs clean #["--check"]) 0 [valid, reached]
+  expectRun "every workspace agrees with core" (← spec.runAsIs clean) 0 [reached]
   let check (label ws : String) (content : Option String) (term : String) : CheckM Unit := do
     let dir ← tree s!"{ws.replace "/" "-"}-{label.replace " " "-"}"
     let file := dir / ws / "lake-manifest.json"
     match content with
     | some text => IO.FS.writeFile file text
     | none => IO.FS.removeFile file
-    let out ← spec.runAsIs dir #["--check"]
-    expectLock s!"{ws}: {label}" out 1 [term, valid, reached]
-    let others := (MitosGate.Lock.dependents ++ [MitosGate.Lock.standalone]).filter (· != ws)
+    let out ← spec.runAsIs dir
+    expectRun s!"{ws}: {label}" out 1 [term, reached]
+    let others := (MitosGate.Manifests.dependents ++ [MitosGate.Manifests.standalone]).filter (· != ws)
     expect s!"{ws}: {label} names no other workspace"
       (!others.any (Workspace.has out.stdout ·)) out.stdout
   let ok := package (some "aaa")
-  for ws in MitosGate.Lock.dependents do
+  for ws in MitosGate.Manifests.dependents do
     let differ := s!"{ws} and core manifests disagree: package "
     check "another revision" ws (some (manifest (some "bbb")))
       (differ ++ s!"toyext differs between the {ws} and core lake-manifest.json: rev")
@@ -200,7 +191,7 @@ def dependentCases (spec : CleanSpec) : CheckM Unit := do
       s!"{ws} lake-manifest.json duplicates package toyext"
     check "malformed JSON" ws (some "{not json") s!"{ws} manifest {ws}/lake-manifest.json is not JSON"
     check "no manifest" ws none s!"{ws} manifest {ws}/lake-manifest.json cannot be read"
-  let ws := MitosGate.Lock.standalone
+  let ws := MitosGate.Manifests.standalone
   let empty := s!"{ws}/lake-manifest.json must list no packages and use .lake/packages"
   check "core's git package" ws (some same) empty
   check "a path package" ws (some (manifestOf [package none "acme" "path"])) empty
@@ -208,11 +199,6 @@ def dependentCases (spec : CleanSpec) : CheckM Unit := do
   check "malformed JSON" ws (some "{not json") empty
   check "no manifest" ws none s!"{ws}/lake-manifest.json cannot be read"
 
-  -- The statement lock depends on no other workspace, so writing it does not read their manifests.
-  let dir ← tree "dependents-write"
-  for rel in Workspace.dependentManifests do IO.FS.removeFile (dir / rel)
-  expectLock "lock writes without the other workspaces" (← spec.runAsIs dir #[]) 0
-    ["wrote statements.lock"]
 
 /-- The path entries of the root and of the workspaces that require it (#448). Every manifest agrees
 on its Git packages, so only the planted path entry can fail a case. -/
@@ -222,14 +208,12 @@ def pathCases (spec : CleanSpec) : CheckM Unit := do
   let check (label ws : String) (entries : List Lean.Json) (term : Option String) : CheckM Unit := do
     let dir := spec.tmp / s!"path-{ws.replace "/" "-"}-{label.replace " " "-"}"
     writeSpec dir
-    writeFile dir "statements.lock" spec.lock
     for d in ["elsewhere/core", "core/copy", "examples/acme"] do IO.FS.createDirAll (dir / d)
     for d in [dir, dir / "core"] do writeFile d "lake-manifest.json" (manifest (some "aaa"))
     writeDependents dir
     writeFile (dir / ws) "lake-manifest.json" (manifestOf (ok :: entries))
-    let out ← spec.runAsIs dir #["--check"]
-    let passed := ["statements.lock up to date", "every spec module is reached"]
-    expectLock s!"{ws}: {label}" out (if term.isSome then 1 else 0) (term.toList ++ passed)
+    let out ← spec.runAsIs dir
+    expectRun s!"{ws}: {label}" out (if term.isSome then 1 else 0) (term.toList ++ ["every spec module is reached"])
   let which (ws : String) := if ws == "." then "root" else ws
   -- The spellings of the tracked manifests, which all name one folder.
   for (ws, name, dir) in [(".", core, "core"), ("examples/acme", core, "../../core"),
@@ -237,7 +221,7 @@ def pathCases (spec : CleanSpec) : CheckM Unit := do
       ("eval/mutants", "mitos", "../.."), ("eval/score", "acme", "../../examples/acme")] do
     check s!"{name} at {dir.replace "/" "_"}" ws [pathPackage name dir] none
   check "no copy field" "." [pathPackage core "core" []] none
-  for ws in "." :: MitosGate.Lock.dependents do
+  for ws in "." :: MitosGate.Manifests.dependents do
     let up := if ws == "." then "" else "../../"
     let entry := s!"path package mitos-core in the {which ws} lake-manifest.json is "
     check "another folder that ends in core" ws [pathPackage core (up ++ "elsewhere/core")]
@@ -265,35 +249,33 @@ def run (ctx : Context) : CheckM Unit :=
       let dir := spec.tmp / (name.map fun c => if c.isAlphanum then c else '-')
       if ← dir.pathExists then IO.FS.removeDirAll dir
       writeSpec dir
-      writeFile dir "statements.lock" spec.lock
       writeFile dir "lake-manifest.json" base
       if let some content := core then writeFile dir "core/lake-manifest.json" content
       spec.check dir name code terms
 
     let same := manifest (some "aaa")
-    let valid := "statements.lock up to date"
     let reached := "every spec module is reached"
-    check "different pins" same (some (manifest (some "bbb"))) 1 ["toyext", "disagree", valid, reached]
-    check "identical pins" same (some same) 0 [valid]
+    check "different pins" same (some (manifest (some "bbb"))) 1 ["toyext", "disagree", reached]
+    check "identical pins" same (some same) 0 [reached]
     let sub (v : Lean.Json) := manifestOf [package (some "aaa") (extra := [("subDir", v)])]
     let differ := "root and core manifests disagree: package toyext differs between the root and core lake-manifest.json: subDir"
-    check "a subDir only in the root" (sub "sub") (some same) 1 [differ, valid, reached]
-    check "a subDir only in core" same (some (sub "sub")) 1 [differ, valid, reached]
-    check "different subDirs" (sub "sub") (some (sub "other")) 1 [differ, valid, reached]
-    check "identical subDirs" (sub "sub") (some (sub "sub")) 0 [valid]
-    check "a null subDir and none" (sub .null) (some same) 0 [valid]
-    check "malformed JSON" "{not json" (some same) 1 ["not JSON", valid, reached]
+    check "a subDir only in the root" (sub "sub") (some same) 1 [differ, reached]
+    check "a subDir only in core" same (some (sub "sub")) 1 [differ, reached]
+    check "different subDirs" (sub "sub") (some (sub "other")) 1 [differ, reached]
+    check "identical subDirs" (sub "sub") (some (sub "sub")) 0 [reached]
+    check "a null subDir and none" (sub .null) (some same) 0 [reached]
+    check "malformed JSON" "{not json" (some same) 1 ["not JSON", reached]
     check "missing core manifest" same none 1 ["cannot be read"]
     check "missing git revision" (manifest none) (some same) 1 ["toyext", "lacks a name, url, or rev"]
     check "escaping packagesDir" (manifest (some "aaa") "../outside") (some same) 1
       ["packagesDir", "not a relative path inside the workspace"]
     for (label, packages, message) in refusals do
       let bad := manifestOf packages
-      check s!"root with {label}" bad (some same) 1 [MitosGate.ciLine (message "root"), valid, reached]
-      check s!"core with {label}" same (some bad) 1 [MitosGate.ciLine (message "core"), valid, reached]
+      check s!"root with {label}" bad (some same) 1 [MitosGate.ciLine (message "root"), reached]
+      check s!"core with {label}" same (some bad) 1 [MitosGate.ciLine (message "core"), reached]
     dependentCases spec
     pathCases spec
 
 @[mitos_suite] def suite : Suite := { module := this_module%, run }
 
-end MitosGateTest.Suite.LockPackageManifest
+end MitosGateTest.Suite.Manifests

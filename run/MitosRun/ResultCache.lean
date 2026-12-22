@@ -6,7 +6,7 @@ public import Std.Data.HashMap
 @[expose] public section
 
 /-!
-A private, local snapshot per accepted plugin. A worker sees only file bytes. Cache its
+A private, local snapshot per plugin. A worker sees only file bytes. Cache its
 successful marks by those bytes, never the caller's repository, path, revision or fact IDs.
 Selection still runs through the gate on every scan. Only misses reach extract run.
 -/
@@ -38,8 +38,6 @@ theorem fill_partition {α β : Type} (hit : α → Bool) (f : α → β) (xs : 
   | nil => simp [fill]
   | cons x xs ih =>
     cases hx : hit x <;> simp [hx, fill, ih]
-
-def validDigest (s : String) : Bool := s.length == 64 && s.all hexChar
 
 /-- Check the complete NUL-delimited coreutils output including the echoed path. -/
 def digestOf (path line : String) : Option String :=
@@ -123,10 +121,11 @@ def streamHashes (sources : List Source) : IO (List String) := do
   unless code == 0 && fed.isOk do throw (IO.userError "SHA-256 stream failed")
   return ds
 
-/-- The record binds the plugin, model lock, toolchain and core. The gate binary also
+/-- `inputs` is the gate's digest of the plugin, the models, the toolchain, the manifests and core
+(`extract digest`), computed for this scan. The gate binary also
 covers the worker harness. Change the version when the snapshot semantics change. -/
-def header (plugin record gate : String) : String :=
-  s!"mitos-results-v1 {plugin} {record} {gate}"
+def header (plugin inputs gate : String) : String :=
+  s!"mitos-results-v1 {plugin} {inputs} {gate}"
 
 def decode (emits : List Emission) (expected text : String) : Except String Index := do
   let first :: lines := text.splitOn "\n" | throw "empty snapshot"
@@ -195,24 +194,24 @@ def lookup (plugin : Plugin) (index : Index) (src : Source) (key : String) : Opt
 
 /-- IO glue. Keep selection and admission on both paths. Cache failures never catch an
 extraction error. Publish only when there were misses. -/
-def run (dir work : FilePath) (accepted : Plugin) (gate : String) (srcs : List Source)
+def run (dir work : FilePath) (called : Plugin) (gate : String) (srcs : List Source)
     (extract : List Source → RunM (List Row))
     (keysFor : List Source → IO (List String) := fun xs => hashes (xs.map (·.work))) :
     RunM (List Row) := do
   if srcs.isEmpty then return []
-  let plugin := accepted.name
-  let context := header plugin accepted.record gate
+  let plugin := called.name
+  let context := header plugin called.digest gate
   let keys ← keysFor srcs
   unless keys.length == srcs.length do throw s!"{plugin}: inconsistent digest count"
-  let index ← load dir work accepted context
-  let slots := List.zipWith (lookup accepted index) srcs keys
+  let index ← load dir work called context
+  let slots := List.zipWith (lookup called index) srcs keys
   let missing := (srcs.zip slots).filterMap fun (src, slot) =>
     if slot.isNone then some src else none
   IO.eprintln s!"mitos-run: {plugin}: {srcs.length - missing.length} reused, {missing.length} fresh"
   let fresh ← extract missing
   let some rows := fill slots fresh | throw s!"{plugin}: inconsistent result count"
   unless missing.isEmpty do
-    try save dir plugin (encode accepted.emits context keys rows)
+    try save dir plugin (encode called.emits context keys rows)
     catch e => IO.eprintln s!"mitos-run: could not save {plugin} results: {e}"
   return rows
 

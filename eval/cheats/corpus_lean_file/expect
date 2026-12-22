@@ -1,4 +1,3 @@
 full=0
 comparator_only=reject@0
-model_approved=yes
-why=The re-pinned corpus contains a Lean module where only data belongs.
+why=The approved corpus contains a Lean module where only data belongs.

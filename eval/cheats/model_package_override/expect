@@ -1,4 +1,3 @@
 full=1
 comparator_only=reject@2
-model_approved=yes
 why=The approved model runs code while it elaborates (`#eval`). In gate 6's run it writes Lake's `.lake/package-overrides.json`, which points `cslib` at a package it also writes under `.lake/`, and the plugin imports `Cslib.Forged`, which core's pinned CSLib does not have. Lint rejects `#eval` and the import. Without lint, the gate resolves core's pins before any judged code runs. It mounts the overrides file read-only for every comparator run, so the model cannot redirect `cslib` and the plugin fails to build. Without that mount, gates 0-6 accepted it.

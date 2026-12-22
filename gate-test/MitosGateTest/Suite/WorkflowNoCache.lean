@@ -235,8 +235,8 @@ def run (ctx : Context) : CheckM Unit := do
     caseOf root tmp "github-env-non-lake-job"
       (live.edit "ci.yml" fun s => replaceOnce s cancel
         ("      - name: Non-Lake GITHUB_ENV\n        run: echo 'OTHER_VAR=0' >> \"$GITHUB_ENV\"\n" ++ cancel)) .ok
-    for (name, command) in [("accept-record", ".lake/build/bin/mitos-gate accept --all --record ToyRequire"),
-        ("accept-no-record", ".lake/build/bin/mitos-gate accept --all --no-record"),
+    for (name, command) in [("accept-judge-one", ".lake/build/bin/mitos-gate accept --all --judge ToyRequire"),
+        ("accept-judge", ".lake/build/bin/mitos-gate accept --all --judge"),
         ("accept-ci-run", ".lake/build/bin/mitos-gate accept-ci run accept-0 out"),
         ("accept-lint-only", ".lake/build/bin/mitos-gate accept --all --lint-only"),
         ("run-boundary", ".github/scripts/run-boundary.sh"),

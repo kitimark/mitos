@@ -2,7 +2,7 @@ module
 
 public import MitosGateTest.Suite
 meta import MitosGateTest.Suite
-public import MitosGateTest.Suite.LockPackageManifest
+public import MitosGateTest.Suite.Manifests
 public import MitosGateTest.Workspace
 
 @[expose] public section
@@ -10,14 +10,14 @@ public import MitosGateTest.Workspace
 /-!
 Lake can unpack a local release into a package's configured build directory. Here the
 directory escapes the package but stays inside the disposable workspace. Test both cache
-settings, then use the actual search path from Lake for both lock commands.
+settings, then use the actual search path from Lake for `mitos-gate manifests`.
 -/
 
-namespace MitosGateTest.Suite.LockPackageCache
+namespace MitosGateTest.Suite.ManifestsCache
 
 open System (FilePath)
 open Workspace (writeFile git runOk)
-open LockPackageManifest (withCleanSpec writeSpec lake lakePaths runLock expectLock)
+open Manifests (withCleanSpec writeSpec lake lakePaths runManifests expectRun)
 
 /-- A tagged package with a source module and a release containing only a marker. -/
 def releasePackage (tmp : FilePath) (toolchain : String) : IO FilePath := do
@@ -94,16 +94,9 @@ def run (ctx : Context) : CheckM Unit :=
 
     let (lp, path) ← lakePaths root dir
     let terms := ["relpkg/../../../relout/lib/lean", "for package relpkg resolves to", "outside"]
-    let lock := dir / "statements.lock"
-    expect "the release workspace starts without a lock" (!(← lock.pathExists))
-    expectLock "lock with escaping buildDir" (← runLock root dir lp path #[]) 1 terms
-    expect "lock refuses to create statements.lock" (!(← lock.pathExists))
-
-    IO.FS.writeFile lock spec.lock
-    expectLock "lock --check with escaping buildDir" (← runLock root dir lp path #["--check"]) 1
-      (terms ++ ["statements.lock up to date", "every spec module is reached"])
-    expect "lock --check preserves the clean lock" ((← IO.FS.readFile lock) == spec.lock)
+    expectRun "manifests with escaping buildDir" (← runManifests root dir lp path) 1
+      (terms ++ ["every spec module is reached"])
 
 @[mitos_suite] def suite : Suite := { module := this_module%, run }
 
-end MitosGateTest.Suite.LockPackageCache
+end MitosGateTest.Suite.ManifestsCache

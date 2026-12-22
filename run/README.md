@@ -14,7 +14,7 @@ saved claims against trusted inputs with `mitos verify`.
 - **Scan or verify.** Run from the Mitos root on Linux as a non-root user with Git,
   Bash, GNU coreutils and bubblewrap with unprivileged user namespaces.
   Keep the pinned Lean toolchain, Lake, core packages, built `mitos-gate` and
-  the accepted plugin workspace available. The gate checks acceptance records
+  the plugin workspace available. The gate checks the plugins' inputs
   and builds workers on demand. Fetching remote pins needs network access
   unless the local clones already contain them.
 - **Build or contribute.** Follow [local setup](../docs/process.md#4-local-setup)
@@ -107,10 +107,10 @@ mitos explain web sdk --report "$d/both/graph.json"
 
 ## Verify a saved report
 
-Use the same trusted inputs and accepted workspace as the scan. The report
+Use the same trusted inputs and plugin workspace as the scan. The report
 supplies no Git URL, commit to fetch, executable or cache location. Both modes
 need the scan prerequisites. They read pinned Git blobs and call the built-in
-gate to check current records and select files. Each runs in a temporary
+gate to digest the current plugins and select files. Each runs in a temporary
 directory and leaves the saved report untouched.
 
 ```sh
@@ -122,30 +122,30 @@ mitos verify "$d/both/graph.json" --repos "$d/repos.tsv" --clones "$d/both/clone
   scan order. It rechecks mark limits, order and uniqueness, reads keys from
   their UTF-8 byte spans, and regenerates facts, ids, endpoints, chains,
   assumptions, unresolved requirements and designated pairs. The entire
-  report must match, including the plugin record digests, counts and skips.
+  report must match, including the plugin input digests, counts and skips.
   A consistent subset can pass. An author could delete a requirement, its
   edge and the corresponding counts or propose a different admissible mark.
 - **Full rescan** independently extracts marks from every selected input
-  with every accepted plugin. Even duplicate contents go through separate
+  with every plugin. Even duplicate contents go through separate
   per-file sandboxes. A requirement omitted from the saved report now causes
   a mismatch. This verifies the scan under the current extraction policies.
   Both modes display the remaining coverage gaps for policy skips such as
   oversized blobs or unreadable paths.
-- **Kinds** come from each accepted model's reviewed `emits` declaration: the
+- **Kinds** come from each model's reviewed `emits` declaration: the
   role, identity kind and scope of every fact the model can state. Gate 6 proves
-  that it covers them, and `models.lock` pins it. A scan and a verification both
-  read it from the accepted worker with `mitos-gate extract emits`, never from
+  that it covers them. A scan and a verification both
+  read it from the plugin's worker with `mitos-gate extract emits`, never from
   the report. A scan refuses a file that has an undeclared mark, and a
   verification rejects a report that has one. Use `--rescan` to establish which
   marks the plugins actually emitted.
 
 The declaration does not change the `version` 1 format. A report with no
 undeclared mark keeps the same fields and values, and a plugin is still its
-name and record. The one new value is the `undeclared` reason of a refused
+name and input digest. The one new value is the `undeclared` reason of a refused
 file, which names the emission. A verifier older than that reason cannot read a
 report that holds it. As before, a verifier accepts a report only for the
-plugin records it has, so a report made before a record was renewed needs a new
-scan.
+plugin digests it computes, so a report made before a plugin's inputs changed
+needs a new scan.
 
 Supply trusted `--pinned` and `--expect` inputs when verifying a designated
 corpus and its expected pairs. The expected pairs are an external check and
@@ -162,7 +162,7 @@ and chain check.
 
 ## How a scan runs
 
-`mitos scan` runs every accepted plugin. It can start up to four concurrent
+`mitos scan` runs every plugin in the workspace. It can start up to four concurrent
 `mitos-gate extract run` calls for one plugin at a time. Use `--jobs 1` for serial
 execution on a constrained host. The supported limits are 1, 2, 3 and 4. The choice
 affects throughput and peak resource use. Each fresh extraction gets its own sandbox.
@@ -232,14 +232,14 @@ the inputs and uses `sha256sum`. Both paths check the current bytes.
 
 Stderr reports the number of inputs served from the snapshot, fresh inputs
 before sharing, duplicate calls avoided and the total number of staged files. Every scan
-selects paths through the gate, checks acceptance records, reads pinned blobs and
+selects paths through the gate, checks each plugin's inputs digest, reads pinned blobs and
 rebuilds the graph. A worker sees only file contents. Identical bytes can reuse marks
 even after a rename. The current repository, commit and path always come from Git.
 The runner rechecks mark order, uniqueness and spans against the current input.
 Empty successes can hit. Failed workers and refused readings have to run again.
 
-The snapshot matches the SHA-256 digests of the input bytes, acceptance record,
-runner and gate. A changed record or binary invalidates that plugin’s snapshot.
+The snapshot matches the SHA-256 digests of the input bytes, plugin inputs,
+runner and gate. A changed plugin, model or binary invalidates that plugin’s snapshot.
 A missing or damaged snapshot falls back to extraction. A refresh replaces the
 snapshot with successful results from the current scan. The cache stays bounded
 to one snapshot per plugin. Concurrent writers can cause misses.

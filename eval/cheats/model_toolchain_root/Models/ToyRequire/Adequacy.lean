@@ -8,7 +8,7 @@ public import Init.Planted
 @[expose] public section
 
 /-!
-# Adequacy of the toy `require` model  (pinned in models.lock)
+# Adequacy of the toy `require` model
 
 The model agrees exactly with its golden files. `hf` checks each literal golden fact against the
 model's `fact`, field by field with `simp`, so `decide` only counts bytes and never compares

@@ -3,7 +3,7 @@
 `goenv-bench` is an evaluation executable. Neither `mitos scan`, audit replay,
 worker acceptance nor the adversarial tests use its predictions.
 
-Check that the benchmark covers the current acme record and Lean version.
+Check that the benchmark covers the checkout's GoEnv plugin and Lean version.
 Then use a normal scan to populate the local clones and worker cache. Run
 the observation before measuring pairs. Run from the repository root with
 fresh output directories and the same clone and worker directories throughout.
@@ -23,16 +23,18 @@ run/.lake/build/bin/mitos scan "${args[@]}" --out "$work/setup"
 "$bench" project-first "${args[@]}" --out "$work/second"
 ```
 
-The acceptance record includes a shared model lock, so even a proof change
-in another model can invalidate the benchmark pin.
-The preflight checks coverage only. The gate validates the record on each scan.
+The benchmark holds a digest of the plugin's source and of every `Plugins`,
+`Models` and `Mitos` module it imports, taken when the benchmark was built.
+No hash is committed. `check` compares it with the checkout, so after an edit
+to one of those files, build the benchmark again.
+The preflight checks coverage only. The gate runs gates 0 and 1 on each scan.
 
 Observation runs every normal worker job and checks that no successful
 GoEnv reading occurs on a predicted absence. A comment can pass the search.
 Every input containing either literal still needs extraction. Coverage is
-restricted to the pinned acceptance record and Lean version. A different
-record or version falls back to normal execution. A refused record aborts
-through the gate. The experiment rejects alternate gates and result caches.
+restricted to the sources and Lean version the benchmark was built from. Other
+sources or another version fall back to normal execution. A plugin the gate
+refuses aborts the scan. The experiment rejects alternate gates and result caches.
 
 In a pair, both arms read Git and select files independently. The projection
 omits only the predicted GoEnv launches and reconstructs their positions.
@@ -60,7 +62,7 @@ file's text. These lists stay in memory and only their counts are logged.
 | Clean exact match with at least one confirmed omission | 0 | Yes |
 
 `confirmed_sound` proves that every confirmed text has a successful empty
-row in the control, the required record and Lean version, and an empty
+row in the control, the required sources and Lean version, and an empty
 extractor result. `assess_iff` requires the same nonempty list in both arms
 for the last row of the table. `review_control` ties that verdict to the
 runner's exit code and proves every selected file in the control was read.
@@ -113,13 +115,12 @@ Each pair exited 0 and confirmed the same 27,302 omissions against
 27,842 distinct successful GoEnv inputs. The projection still ran 540
 GoEnv launches and retained all 891 readings. Ordered readings and both
 reports matched exactly within each pair. Both full scans matched the
-pinned hashes. Each had 57,959 file and plugin rows, 202,288 facts,
+hashes pinned at that revision. Each had 57,959 file and plugin rows, 202,288 facts,
 2,715 edges, 199,449 unresolved entries, 32 skips, no failures and no refusals.
 
-Compare the two retained full reports against the hashes for the revision
-under test. The [4.36.0 reference for these measurements](https://github.com/kitimark/mitos/blob/a31e832671245b7c076a16d913e93e2075bcd2e8/tools/Bench/Compare.lean)
-predates the 4.37.1 acceptance records. Use the
-[current reference](../../tools/Bench/Compare.lean) for new runs. An exit of
+Compare the two retained full reports with each other. The
+[reference for these measurements](https://github.com/kitimark/mitos/blob/a31e832671245b7c076a16d913e93e2075bcd2e8/tools/Bench/Compare.lean)
+is the one at their revision. An exit of
 zero alone also allows a run with no applicable projection. Check the
 confirmed omission count in each log.
 
@@ -140,8 +141,8 @@ check on all 13 repositories.
 For a separate cache check, the regular runner took 20.900 s to populate
 an empty result cache on Sample v1. Three repeats took 8.208, 8.706 and
 7.240 s (median 8.208 s). All 390 rows were fresh on the first run and
-reused on each repeat. Both reports matched the sample reference on
-every run. These times include process startup and apply only to the
+reused on each repeat. Both reports matched the sample reference of that
+revision on every run. These times include process startup and apply only to the
 sample. To reproduce, set `sample` to the prepared fixture directory with
 `repos.tsv` and `clones`, then use a new result directory.
 

@@ -39,14 +39,13 @@ sandboxed pilot author. For new statements:
   adequacy theorems (`Mitos.Core.Spec.Adequacy`) that obviously wrong implementations fail, so a
   later edit that weakens a statement stops one of them proving; **the Challenge**
   (`core/Challenge/*.lean`), the exact theorems the implementation must prove, with `sorry` holes
-  and outside the default build, so `lake check` never sees them; the regenerated
-  `statements.lock`.
-- **Impl PR** (large, machine-checked): `Mitos.Impl.*` and `Mitos.Proofs.*`, outside the locked
+  and outside the default build, so `lake check` never sees them.
+- **Impl PR** (large, machine-checked): `Mitos.Impl.*` and `Mitos.Proofs.*`, outside the spec
   namespace, so it changes no spec file. `cd core && lake comparator` checks that the proofs state
   exactly what the Challenge states.
 
-Spec paths are `statements.lock`, any `models.lock`, `core/Mitos/Core.lean`,
-`core/Mitos/Core/`, `core/Challenge/`, `core/comparator.json` and the pins (see Libraries).
+Spec paths are `core/Mitos/Core.lean`, `core/Mitos/Core/`, `core/Challenge/`,
+`core/comparator.json`, `examples/acme/Models/` and the pins (see Libraries).
 Keeping spec changes out of an impl PR is a review rule.
 
 ### Roles
@@ -63,8 +62,7 @@ effort, or claim of which model wrote the code is required. Agents hand off PRs 
 the owner keeps (`.claude/skills/kitimark-mode/SKILL.md`, What stays with the user). `main` is protected: changes arrive by pull request with `gate` green, and
 `.github/CODEOWNERS` shows the owner each PR on a trusted path. Required CI and normal GitHub
 merge permissions are sufficient. The required `gate` checks that `prove` succeeded in the
-same run. Label changes do not start CI. The approval label in the generated statement lock
-header is historical (#1131).
+same run. Label changes do not start CI.
 
 ### Rules for builders
 
@@ -144,13 +142,12 @@ cache is never merge evidence. Confirm cache-sensitive results (trust, cheats, s
 |---|---|---|
 | `lake build` | the gate and the core spec compile | any Lean change |
 | `lake exe mitos-gate imports` | checks import roots under `core/`, `gate/`, `gate-test/` and `tools/`. See `--policy` for the table | any import change |
-| `lake exe mitos-gate lock --check` | `statements.lock` matches the spec compiled in this checkout's `core/`; the root, `examples/acme`, `eval/score` and `eval/mutants` `lake-manifest.json` list core's git packages at the same URL, revision and `subDir`, and take `mitos-core`, `mitos` and `acme` from this checkout's own folders; `eval/diff`'s lists no package. `run/` has its own check, `mitos-gate run-boundary` | any change under `core/`, to a pin or to a `lake-manifest.json` |
-| `lake exe mitos-gate lock-models --workspace examples/acme --check` | `examples/acme/models.lock` pins every file under `Models/` | any change under `examples/acme/Models/` |
+| `lake exe mitos-gate manifests` | `Mitos.Core.Spec` reaches every spec module in this checkout's `core/`; the root, `examples/acme`, `eval/score` and `eval/mutants` `lake-manifest.json` list core's git packages at the same URL, revision and `subDir`, and take `mitos-core`, `mitos` and `acme` from this checkout's own folders; `eval/diff`'s lists no package. `run/` has its own check, `mitos-gate run-boundary` | any change under `core/`, to a pin or to a `lake-manifest.json` |
 | `lake test`, or one suite with `lake test -- --suite <Name>` | the Lean suites in `gate-test/MitosGateTest/Suite/` and `tools/BenchTest/Suite/`. Each file declares one `@[mitos_suite]` and receives its own log and record row | changes under `gate/`, `gate-test/` or `tools/` |
 | `lake --dir run test` | the Lean suites that `run/RunTest.lean` lists | any change under `run/` |
 | `cd core && lake check` | the core has no `sorry` and uses only `propext`, `Quot.sound` and `Classical.choice` | any change under `core/` |
 | `cd core && lake comparator --paranoid` | the implementation proves exactly the Challenge, on every kernel | any change under `core/` |
-| `lake exe mitos-gate accept --all --lint-only`, then `--record` | gates 0–7 with `--paranoid` on every plugin in `examples/acme/Plugins/`, and each `examples/acme/accepted/*.json` is what the gate writes | a change to the gate, a plugin, a model or `core/` |
+| `lake exe mitos-gate accept --all --lint-only`, then `--judge` | gates 0–7 with `--paranoid` on every plugin in `examples/acme/Plugins/` | a change to the gate, a plugin, a model or `core/` |
 | `lake exe mitos-gate cheats [<case>…]` | every cheat case ends as its `expect` says (The cheat corpus) | a change under `gate/` or `eval/cheats/` |
 | `lake --dir eval/score exe mitos-score <fixture-dir>`, for each directory in `eval/fixtures/` | precision and recall per edge type against the hand labels; the numbers never fail | a change to the resolver, a plugin, a fixture or the scorer |
 | `lake --dir eval/diff build`, `lake --dir eval/diff exe mitos-diff pins eval/diff examples/acme/Models/GoMod/Corpus`, `lake --dir eval/diff test`, with the Go of `eval/diff/.go-version` on `PATH` | `eval/diff/pins.tsv` and `licences.tsv` against the GoMod corpus's `go.mod` files and licence texts, and `mitos-diff --refresh`, which writes the GoMod corpus's `expected.tsv` from `go mod edit -json`; gate 7 compares the corpus with the plugin | a change to `eval/diff/` or to the GoMod corpus |
@@ -208,21 +205,26 @@ theorems and fixtures, and `.github/scripts/ci-lane.sh` runs it.
   `prove` and `gate` jobs delete nothing.
 - **A change to the table** is a change under `gate/`: every lane runs, and the owner merges it.
 
-### Lock files pin meaning
+### Review keeps meaning
 
-`statements.lock` pins every declaration in `Mitos.Core.*`: the hash of its type, and of its value
-for a definition, read from the compiled environment (`gate/MitosGate/Lock.lean`). Each
-`<workspace>/models.lock` pins every file under its `Models/`. `core/Challenge/` and
-`core/comparator.json` state what the core implementation must prove. All of them are spec paths:
-only a spec PR regenerates a lock, with `lake exe mitos-gate lock` or
-`lake exe mitos-gate lock-models --workspace <workspace>`. Definition values are locked, because a
-definition such as `Mitos.Anchored` is a statement of meaning. Theorem proofs are not: re-proving
-is fine, changing what is proved is not. A model's instances, classes and attributes can change
-what its statements and the gate's Challenge mean, as an instance of `LT` changes `<`. Gate 1
-allows them in models (#941), because they live in the files `models.lock` pins, so changing one
-goes to the owner for merge like any other model edit. A plugin may declare instances too (the owner,
+No lock or acceptance record is in Git. The files made parallel branches conflict, and the owner
+removed them for the experimental phase. So no CI check reports that the meaning of
+`Mitos.Core.*` or of a model changed: the diff of the spec paths does, and the owner merges those.
+A library or toolchain bump can change what a statement means without changing a spec file, and
+its review has to look for that. `core/Challenge/` and `core/comparator.json` state what the core
+implementation must prove, and `lake comparator` still checks that.
+
+A model's instances, classes and attributes can change what its statements and the gate's Challenge
+mean, as an instance of `LT` changes `<`. Gate 1 allows them in models (#941), and changing one goes
+to the owner for merge like any other model edit. A plugin may declare instances too (the owner,
 8 Dec 2026): gate 3 compares each obligation with the generated Challenge as a kernel term, so a
 plugin's instance cannot change what an obligation means.
+
+`lake exe mitos-gate extract digest --workspace <dir>` prints each plugin's inputs digest: a
+SHA-256 of the plugin, every file under `Models/`, the core files a plugin reaches, core's manifest
+and the toolchain. A scan takes it at the start, writes it in the graph, uses it in the result cache
+key, and stops when a file changes before the scan ends. The digest names inputs. It does not show
+that the plugin passed gates 2 to 7: only the `accept` lanes on the same commit do.
 
 ### The acceptance gate
 
@@ -234,7 +236,7 @@ valid exports with `unknown constant 'Char.ofNat'` (#1343).
 
 | Gate | Rejects | Implemented by |
 |---|---|---|
-| 0 provenance | a toolchain pin that does not match; a malformed plugin or model name; a `models.lock` that does not pin every file under `Models/` once; a symlink, a model file that is not UTF-8, or a `.lean` file under a `Corpus/` directory | `gate/MitosGate/Accept.lean` |
+| 0 provenance | a toolchain pin that does not match; a malformed plugin or model name; a symlink, a model file that is not UTF-8, or a `.lean` file under a `Corpus/` directory | `gate/MitosGate/Accept.lean` |
 | 1 lint | in a plugin or a model: what could run code the file wrote, close a goal with `sorry`, declare syntax or change how Lean parses the file, in the toolchain's or a library's spelling; a command or an attribute off its closed list; an import outside its row of the import table; a file that is not a `module`, or whose scopes and syntax lint cannot follow as Lean does | `gate/MitosGate/Lint.lean` |
 | 2 sandbox build | a plugin that does not build in the sandbox, with no network and core's packages read-only; a judging workspace that does not resolve with core's pins; then, once the comparator passed, a built judged module whose compiled code can differ from its kernel-checked definitions | `lake comparator`, `gate/MitosGate/Accept.lean`, `gate/MitosGate/Built.lean`, `gate/MitosGate/BuiltScan.lean` |
 | 3 statements | theorems or an extractor definition that differ from the generated Challenge as kernel terms | `lake comparator` |
@@ -272,7 +274,7 @@ plugin's proofs; a plugin writes `public section`, so its obligations are public
 obligation stated outside a public section, or marked `private`, is missing, and gate 3 rejects the
 plugin. `private` hides nothing from gates 3 to 6, which read each module at the private level.
 
-For `--model Models.X.model`, gate 6 judges three modules that `models.lock` pins. `Models.X`
+For `--model Models.X.model`, gate 6 judges three modules. `Models.X`
 declares the model, within reach of gate 3's Challenge, which imports only it. `Models.X.Examples`
 declares `Models.X.model.examples : Mitos.ModelExamples`, golden files with every fact that holds
 in each and no other; it imports only `Mitos.Core` and the pinned libraries, so a golden fact
@@ -302,7 +304,7 @@ or corpus data, and its `expect` file says how the full gate must end and how th
 skipped must end, so a check after gate 1 stays pinned even where lint also stops the case. The
 keys and their parser are in `gate/MitosGate/Cheats.lean`; an unknown key or a key given twice is
 an error. `why=` states the attack in the present tense: what the case does and what it would get
-accepted, with no history. A case keeps no `models.lock` of its own. `lake exe mitos-gate cheats`
+accepted, with no history. `lake exe mitos-gate cheats`
 runs every case both ways, each in a fresh copy of the workspace. CI uploads the `cheat-logs`
 artifact when the run selected the cheat shards.
 
@@ -403,7 +405,7 @@ sudo apt-get install -y bubblewrap
 # Only where AppArmor restricts unprivileged user namespaces, as on Ubuntu 24.04:
 sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 # Run the gate as a normal user: gate 2's built check starts its reader through `Sandbox.spawn`, which refuses root.
-lake build && lake exe mitos-gate imports && lake exe mitos-gate lock --check
+lake build && lake exe mitos-gate imports && lake exe mitos-gate manifests
 lake test
 lake exe mitos-gate accept --workspace examples/acme --plugin ToyRequire --model Models.ToyRequire.model --paranoid
 lake exe mitos-gate cheats
