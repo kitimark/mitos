@@ -357,6 +357,20 @@ class ProveTests(unittest.TestCase):
                 self.assertEqual(result.returncode, int(bool(expected)))
                 self.assertEqual(result.stdout.splitlines(), expected)
 
+    def test_setup_waits_for_the_background_toolchains(self):
+        steps = workflow_tree.load(ROOT / ".github/actions/setup/action.yml")["runs"]["steps"]
+        scripts = "${{ github.action_path }}/../../scripts/"
+        at = lambda run: [i for i, s in enumerate(steps) if s.get("run") == run]
+        elan = at(scripts + "install-elan.sh")
+        start = at(scripts + f'background.sh start lean-toolchains "{scripts}install-toolchains.sh"')
+        wait = at(scripts + "background.sh wait lean-toolchains")
+        trees = [i for i, s in enumerate(steps) if "tree" in s.get("if", "")]
+        self.assertEqual([len(elan), len(start), len(wait), len(trees)], [1, 1, 1, 3])
+        # The install overlaps every tree step, and no later step can pass a failed install.
+        self.assertTrue(elan[0] < start[0] < min(trees) and max(trees) < wait[0] == len(steps) - 1)
+        for i in (elan[0], start[0], wait[0]):
+            self.assertEqual(set(steps[i]), {"name", "shell", "run"})
+
     def test_workflow_shape(self):
         jobs = workflow_tree.load(CI)["jobs"]
         worker = jobs["lane"]

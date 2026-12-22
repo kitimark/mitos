@@ -4,7 +4,7 @@ set -euo pipefail
 fail() { echo "::error::runner inputs: $*" >&2; exit 1; }
 
 files=(
-  .github/actions/setup/action.yml .github/scripts/{ci-lane,runner-inputs,install-elan,install-bubblewrap,install-toolchains}.sh
+  .github/actions/setup/action.yml .github/scripts/{ci-lane,runner-inputs,background,install-elan,install-bubblewrap,install-toolchains}.sh
   lean-toolchain lake-manifest.json core/{lakefile.toml,lake-manifest.json,MitosTable.lean,MitosProtocol/{Identifier,PathClass,PathList}.lean}
   tests/contracts/{extract.json,run.jsonl,web/go.mod,sdk/go.mod}
   run/{lakefile.toml,lake-manifest.json,lean-toolchain,Product.lean,Main.lean,MitosRun.lean,RunTest.lean}

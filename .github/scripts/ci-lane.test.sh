@@ -16,6 +16,7 @@ rules|.claude/scripts/pstack.test.sh
 rules|.claude/scripts/check-pstack.sh --if-changed
 rules|.github/scripts/cancel-superseded.test.sh
 rules|.github/scripts/bump-lean.test.sh
+rules|.github/scripts/background.test.sh
 rules|.github/scripts/ci-select.test.sh
 rules|python3 -I .github/scripts/ci-select-mutants.test.py
 rules|.github/scripts/ci-lane.test.sh
@@ -301,7 +302,7 @@ scratch=$(mktemp -d); trap 'rm -rf "$scratch"' EXIT
   # sources are required. No gate sources, checkout, docs or unrelated tests.
   {
     git ls-files -z -- .github/actions/setup/action.yml \
-      .github/scripts/{ci-lane,runner-inputs,install-elan,install-bubblewrap,install-toolchains}.sh \
+      .github/scripts/{ci-lane,runner-inputs,background,install-elan,install-bubblewrap,install-toolchains}.sh \
       lean-toolchain lake-manifest.json core/{lakefile.toml,lake-manifest.json,MitosTable.lean,Mitos,MitosProtocol} \
       examples/acme tests/contracts/{extract.json,run.jsonl,web/go.mod,sdk/go.mod} run ':!run/README.md'
     printf '%s\0' runner-revision runner-digests
