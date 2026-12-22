@@ -3,7 +3,7 @@
   "model": "Models.GoImport.model",
   "toolchain": "leanprover/lean4:v4.37.1",
   "plugin_sha256": "97f3da88bb5498cdd1064b3deea4e2900ff411cfdf81b8598eec87315894db2e",
-  "models_lock_sha256": "13cebb68c93036ef45e5bac216e4278e928dae4a3f1dfa7f43308d19905ac665",
+  "models_lock_sha256": "08b97c20aa21a535206914ca3659f883e14290f3094beb1c71f5c90f99106315",
   "core_sha256": "2c774c555c1af996a74207697647ac55a02606c6a16e7d0693fb55cbc78d92d9",
   "core_manifest_sha256": "87b0b14af35f0e626103d565a6e3637a9ce5c68fa38200651e5981ecee697667",
   "challenge_sha256": "1340bdca8d30fcd25a47a5f73d11840009e4b69f1a5e365889bd1c49ebb3d451",

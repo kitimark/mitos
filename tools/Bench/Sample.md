@@ -44,13 +44,14 @@ header from `run/repos.tsv`, then rows in the order below with fixture label
 On revision `a1f0e8d4` with four jobs and five accepted plugins, the sample
 produced 390 file and plugin combinations, 1,370 facts, 2 edges, 1,366
 unresolved rows and zero skips or refusals. The hashes below cover those
-reports with only the five accepted-record digests updated to the #659
-records. Timing comparisons require matching reports from both arms on
-every pair.
+reports with only the five accepted-record digests updated through the
+ToyRequire proof change. A fresh scan on each side of that change
+confirmed the substitution byte for byte. Timing comparisons require
+matching reports from both arms on every pair.
 
 | File | SHA-256 |
 | --- | --- |
 | sample.tsv | `0bee1fdff5b9a60505c217bcefb923dd85cb8d8a51b281e12a9246f346846fd3` |
 | Synthetic repos.tsv | `4ce7e09c01e922d4dac10cbc6b30a74e013a423ea293161bf4f482498d4aa774` |
-| graph.json | `7f7d6650f7966370247eb732910b4e5c71d308168f4b6c7d0fb74b9023527875` |
-| graph.md | `4ed8359936c83642a4d63c715a7e00ab3897162b8ca024c63fd588bb264e424a` |
+| graph.json | `41aa70a7ff931b1589fc1b74c5f8dcb091fff521ff676cbc3d84d410cc4c989e` |
+| graph.md | `f5aa0f98469adbd28edd0c58def0176f7ebb105bab7b00db3b15e7f462c1075a` |

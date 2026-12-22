@@ -9,20 +9,17 @@ public import Models.ToyRequire.Examples
 /-!
 # Adequacy of the toy `require` model  (pinned in models.lock)
 
-The model agrees exactly with its golden files. `hf` checks each literal golden fact against the
-model's `fact`, field by field with `simp`, so `decide` only counts bytes and never compares
-`String`s.
+The concrete requirements and golden facts reduce definitionally to the three lists below.
+The non-ASCII example still checks both byte offsets.
 -/
 
 namespace Models.ToyRequire
 
 theorem model.adequate : model.Adequate model.examples := by
-  have h1 := golden_of_requirements (g := wholeLineAsPackage) [(0, "left-pad".toList)]
-    (by decide) (by simp [wholeLineAsPackage, fact] <;> decide)
+  have h1 := golden_of_requirements (g := wholeLineAsPackage) [(0, "left-pad".toList)] rfl rfl
   have h2 := golden_of_requirements (g := charOffsetNotByteOffset)
-    [(0, "é".toList), (11, "left-pad".toList)] (by decide)
-    (by simp [charOffsetNotByteOffset, fact] <;> decide)
-  have h3 := golden_of_requirements (g := commentedOutLine) [] (by decide) rfl
+    [(0, "é".toList), (11, "left-pad".toList)] rfl rfl
+  have h3 := golden_of_requirements (g := commentedOutLine) [] rfl rfl
   refine ⟨?_, ?_, wholeLineAsPackage, .head _, commentedOutLine, .tail _ (.tail _ (.head _)),
     _, .head _, fun _ h => absurd h List.not_mem_nil⟩
   · intro g hg

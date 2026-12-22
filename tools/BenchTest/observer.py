@@ -14,9 +14,9 @@ plugins = ["GhaUses", "GoEnv", "GoImport", "GoMod", "ToyRequire"]
 accepted, _ = json.loads(sys.argv[1])
 assert [name for name, _ in accepted] == plugins
 observe["check_accepted"](Path.cwd(), accepted)
-# Independent fixture from both pre-#1293 scans with the five #659 record digests.
+# Reports from b532d8d8 with the five digests updated for the ToyRequire proof.
 # Bind the inputs and outputs together so updating only the record pins fails.
-assert hashlib.sha256(sys.argv[1].encode()).hexdigest() == "858c1d2c514dfb32fa13fb1214137538a398772b615980833b7366819d3835e7"
+assert hashlib.sha256(sys.argv[1].encode()).hexdigest() == "b91756662ac90d6b0a61da640ffcd46f9698c33b4a93c36b1a17c8095330bd00"
 manifest = Path("tools/Bench/sample.tsv").read_bytes()
 assert len(manifest.splitlines()) == 192
 assert hashlib.sha256(manifest).hexdigest() == "0bee1fdff5b9a60505c217bcefb923dd85cb8d8a51b281e12a9246f346846fd3"

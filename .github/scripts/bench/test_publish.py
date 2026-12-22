@@ -20,8 +20,8 @@ RUN = subprocess.run
 
 def comparison():
     reference = dict(files=390, facts=1370, edges=2, unresolved=1366, failed=0, skipped=0,
-                     jsonSha256="7f7d6650f7966370247eb732910b4e5c71d308168f4b6c7d0fb74b9023527875",
-                     markdownSha256="4ed8359936c83642a4d63c715a7e00ab3897162b8ca024c63fd588bb264e424a")
+                     jsonSha256="41aa70a7ff931b1589fc1b74c5f8dcb091fff521ff676cbc3d84d410cc4c989e",
+                     markdownSha256="f5aa0f98469adbd28edd0c58def0176f7ebb105bab7b00db3b15e7f462c1075a")
     plan = dict(base=REQUEST["base"], head=REQUEST["head"], full=False, headFirst=False)
     rows = []
     for pair in range(1, 8):
