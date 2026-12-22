@@ -8,7 +8,7 @@
 #   ci-lane.sh prove     The prove job: every job succeeded, and the evidence of every lane family that build
 #                        selected verifies, with the gate binary from the build job's tree.
 #   ci-lane.sh --lanes   Full serial inventory used on main and manual dispatch.
-#   ci-lane.sh --pr-lanes   Full split inventory. The select step reports the active lanes.
+#   ci-lane.sh --pr-lanes   Full PR inventory. The select step reports the active lanes.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -19,7 +19,7 @@ cheat_shards=3
 
 lanes() { printf '%s\n' core eval eval-1 eval-2 gate-tests-0 lean-tests-{0..3} run-tests-0 cheat-shard-{0..2} "$@"; }
 event_lanes() {
-  if [ "${GITHUB_EVENT_NAME:-}" = pull_request ]; then lanes accept-0 accept-1; else lanes accept; fi
+  if [ "${GITHUB_EVENT_NAME:-}" = pull_request ]; then lanes accept-0; else lanes accept; fi
 }
 step() { printf '::group::%s\n' "$1"; shift; ( "$@" ); printf '::endgroup::\n'; }
 
@@ -91,7 +91,7 @@ selected_lanes() {
   jq -ecs 'if length == 1 and (.[0] | type == "array" and all(.[]; type == "string"))
     then .[0] else empty end |
     select(length == ([.[]] | unique | length) and
-      (map(select(test("^accept(-|$)"))) | sort | . == [] or . == ["accept"] or . == ["accept-0", "accept-1"]) and
+      (map(select(test("^accept(-|$)"))) | sort | . == [] or . == ["accept"] or . == ["accept-0"]) and
       (map(select(test("^eval(-|$)"))) | sort | . == [] or . == ["eval", "eval-1", "eval-2"]) and
       (map(select(test("^(lean|run)-tests(-|$)"))) | sort |
         . == [] or . == ["lean-tests-0", "lean-tests-1", "lean-tests-2", "lean-tests-3", "run-tests-0"]))'
@@ -297,8 +297,8 @@ accept() {
   step "Every record is accepted, and the gate writes the committed record" lake exe mitos-gate accept --all --record
 }
 
-accept_shard() {
-  step "Lint the full inventory and judge this partition" /usr/bin/time -v .lake/build/bin/mitos-gate accept-ci run "$1" "$out"
+accept_pr() {
+  step "Lint and judge the full inventory" /usr/bin/time -v .lake/build/bin/mitos-gate accept-ci run "$1" "$out"
 }
 
 prove() {
@@ -314,7 +314,7 @@ lane=${1:-}
 [ $# -eq 1 ] || usage
 case $lane in
   --lanes) lanes accept ;;
-  --pr-lanes) lanes accept-0 accept-1 ;;
+  --pr-lanes) lanes accept-0 ;;
   rules) rules ;;
   select) select_lanes ;;
   build) build ;;
@@ -338,7 +338,7 @@ case $lane in
       run-tests-0) run_tests ;;
       cheat-shard-*) cheat_shard "${lane#cheat-shard-}" ;;
       accept) accept ;;
-      accept-0|accept-1) accept_shard "$lane" ;;
+      accept-0) accept_pr "$lane" ;;
       *) usage ;;
     esac ;;
 esac

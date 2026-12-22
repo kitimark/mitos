@@ -7,7 +7,7 @@ public import MitosGate.SuitesRecord
 
 /-!
 Shared acceptance partition and evidence format. Trials use pairs 1 and 2 and
-compare to a serial control. PR admission uses separate artifacts in slot 0.
+compare to a serial control. PR admission uses one full-inventory artifact in slot 0.
 All expectations come from the verifier's checkout and workflow context.
 -/
 namespace MitosGate.AcceptanceEvidence
@@ -72,19 +72,24 @@ def Context.valid (c : Context) : Bool :=
   AcceptanceEvidence.valid c.names
 
 inductive Arm where
-  | serial | left | right
+  | serial | left | right | pr
   deriving DecidableEq, Repr
 
 def Arm.label : Arm → String
+  | .pr => "pr"
   | .serial => "serial"
   | .left => "left"
   | .right => "right"
 
 def Arm.select (arm : Arm) (xs : List α) (name : α → String) : List α :=
   match arm with
-  | .serial => xs
+  | .serial | .pr => xs
   | .left => xs.filter fun x => onLeft (name x)
   | .right => xs.filter fun x => !onLeft (name x)
+
+theorem pr_inventory (xs : List α) (name : α → String) :
+    Arm.pr.select xs name = xs ∧ Arm.pr ∉ [Arm.serial, Arm.left, Arm.right] :=
+  ⟨rfl, by decide⟩
 
 def artifact (pair : Nat) (arm : Arm) : String :=
   s!"accept-{pair}-{arm.label}"

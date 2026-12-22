@@ -56,21 +56,21 @@ def run (ctx : Context) : CheckM Unit := do
     for bad in [{ success with rules := job }, { success with build := job },
                 { success with matrix := job }] do
       expect s!"failed job {repr (bad.rules, bad.build, bad.matrix)}" (plan bad inventory).isNone
-  let pr := inventory.dropLast ++ ["accept-0", "accept-1"]
+  let pr := inventory.dropLast ++ ["accept-0"]
   let workers ← Workspace.runProc "bash" #[".github/scripts/ci-lane.sh", "--pr-lanes"]
     (some ctx.root) (timeoutMs := some 20000)
-  expect "PRs replace serial control with exactly two workers"
+  expect "PRs replace serial control with one worker"
     (workers.exitCode == 0 && workers.stdout == String.join (pr.map (· ++ "\n")))
   expectEq "PR selector inventory" MitosGate.Workflow.CiSelect.prLanes pr
   for (xs, fs) in combinations do
     if xs.contains "accept" then
       let prefixJobs := xs.erase "accept"
-      let splitJobs := prefixJobs ++ ["accept-0", "accept-1"]
+      let prJobs := prefixJobs ++ ["accept-0"]
       expect s!"the PR plan demands the acceptance logs {xs}"
-        (confirm success splitJobs (fs ++ ["accept"]) &&
-         confirm success splitJobs.reverse (fs ++ ["accept"]) &&
-         !confirm success splitJobs fs && !valid ("accept" :: splitJobs) &&
-         !valid ("accept-0" :: prefixJobs) && !valid ("accept-1" :: prefixJobs))
+        (confirm success prJobs (fs ++ ["accept"]) &&
+         confirm success prJobs.reverse (fs ++ ["accept"]) &&
+         !confirm success prJobs fs && !valid ("accept" :: prJobs) &&
+         !valid ("accept-0" :: prJobs) && !valid ("accept-1" :: prJobs) && !valid ("accept-1" :: prefixJobs))
   let all := (Lean.toJson inventory).compress
   let request := ["success", "success", "success", all]
   let results := ["gate-tests", "lean-tests", "run-tests", "cheat-shard"]
@@ -80,7 +80,7 @@ def run (ctx : Context) : CheckM Unit := do
   checkCli ctx "full PR receipts" ("plan" :: prRequest) 0
     "gate-tests\nlean-tests\nrun-tests\ncheat-shard\naccept\n"
   checkCli ctx "missing acceptance verification" ("confirm" :: prRequest ++ results) 1
-  checkCli ctx "both partitions verified" ("confirm" :: prRequest ++ results ++ ["accept"]) 0
+  checkCli ctx "full inventory verified" ("confirm" :: prRequest ++ results ++ ["accept"]) 0
   checkCli ctx "four successful calls" ("confirm" :: request ++ results) 0
   checkCli ctx "wrong order" ("confirm" :: request ++ results.reverse) 1
   checkCli ctx "extra verification" ("confirm" :: request ++ results ++ ["eval"]) 1
@@ -91,7 +91,7 @@ def run (ctx : Context) : CheckM Unit := do
   checkCli ctx "an empty selection cannot verify a shard"
     ["confirm", "success", "success", "skipped", "[]", "gate-tests"] 1
   for bad in ["", "[]", "[] []", "null", "{}", "[42]", "[[\"core\"]]", "[\"core\"] null",
-              "[\"accept-0\"]", "[\"accept-1\"]", "[\"accept-0\",\"accept-1\",\"accept\"]",
+              "[\"accept-0\",\"accept-1\"]", "[\"accept-1\"]", "[\"accept-0\",\"accept-1\",\"accept\"]",
               "[\"core\",\"core\"]", "[\"core-0\"]", "[\"gate-tests-10\"]",
               "[\"gate-tests-1\"]", "[\"cheat-shard-0\"]", "[\"lean-tests-0\",\"run-tests-0\"]",
               "[\"eval\"]", "[\"eval-1\",\"eval-2\"]", "[\"eval\",\"eval-1\"]", "[\"eval\",\"eval-2\"]",

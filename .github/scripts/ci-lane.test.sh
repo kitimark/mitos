@@ -5,7 +5,7 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")/../.." && pwd)
 fail() { printf 'FAIL %s\n' "$*" >&2; exit 1; }
 
-listed='rules build core eval_lane eval_prepare eval_tests gate_tests lean_tests run_tests cheat_shard accept accept_shard prove'
+listed='rules build core eval_lane eval_prepare eval_tests gate_tests lean_tests run_tests cheat_shard accept accept_pr prove'
 helpers='classify select_lanes project selected_lanes diff_runner oracle_test scorecard cheat_run'
 
 inventory=$(cat <<'LIST'
@@ -50,7 +50,7 @@ run_tests|lake --dir run test -- --record-dir "$out"
 cheat_shard|cheat_run "$1"
 accept|lake exe mitos-gate accept --all --lint-only
 accept|lake exe mitos-gate accept --all --record
-accept_shard|/usr/bin/time -v .lake/build/bin/mitos-gate accept-ci run "$1" "$out"
+accept_pr|/usr/bin/time -v .lake/build/bin/mitos-gate accept-ci run "$1" "$out"
 prove|jobs_succeeded
 prove|unpack_gate
 prove|verify_selected
@@ -67,7 +67,7 @@ lean_test_shards=4
 cheat_shards=3
 lanes() { printf '%s\n' core eval eval-1 eval-2 gate-tests-0 lean-tests-{0..3} run-tests-0 cheat-shard-{0..2} "$@"; }
 event_lanes() {
-  if [ "${GITHUB_EVENT_NAME:-}" = pull_request ]; then lanes accept-0 accept-1; else lanes accept; fi
+  if [ "${GITHUB_EVENT_NAME:-}" = pull_request ]; then lanes accept-0; else lanes accept; fi
 }
 step() { printf '::group::%s\n' "$1"; shift; ( "$@" ); printf '::endgroup::\n'; }
 standalone_gate() {
@@ -157,7 +157,7 @@ lane=${1:-}
 [ $# -eq 1 ] || usage
 case $lane in
   --lanes) lanes accept ;;
-  --pr-lanes) lanes accept-0 accept-1 ;;
+  --pr-lanes) lanes accept-0 ;;
   rules) rules ;;
   select) select_lanes ;;
   build) build ;;
@@ -181,7 +181,7 @@ case $lane in
       run-tests-0) run_tests ;;
       cheat-shard-*) cheat_shard "${lane#cheat-shard-}" ;;
       accept) accept ;;
-      accept-0|accept-1) accept_shard "$lane" ;;
+      accept-0) accept_pr "$lane" ;;
       *) usage ;;
     esac ;;
 esac
@@ -213,9 +213,9 @@ check() {
   [ "$(job lane | grep -cE '^        lane: ')" = 1 ] && job lane | grep -qFx '        lane: ${{ fromJSON(needs.build.outputs.lanes) }}' \
     || fail "ci.yml's lane matrix is not exactly the build job's selection, so a lane of ci-lane.sh --lanes could be left out for good"
   got=$(bash "$lane" --pr-lanes | tr '\n' ' ')
-  [ "${got% }" = "${want% accept} accept-0 accept-1" ] || fail "PR workers must replace serial acceptance"
+  [ "${got% }" = "${want% accept} accept-0" ] || fail "PR worker must replace serial acceptance"
   job prove | grep -qFx '          path: ${{ runner.temp }}/accept-logs' &&
-    job prove | grep -qFx '          pattern: accept-*' || fail "missing acceptance artifacts"
+    job prove | grep -qFx '          pattern: accept-*' || fail "missing acceptance evidence"
   job prove | grep -qFx '          pattern: gate-tests-*' &&
     job prove | grep -qFx '          merge-multiple: false' || fail "missing or merged native artifacts"
   job build | grep -qFx '      attempt: ${{ github.run_attempt }}' || fail "lost build attempt"
@@ -418,14 +418,14 @@ mutate lint-after-build "$sh" \
   $'  step "Judged files pass gate 1 before any build" lake exe mitos-gate accept --all --lint-only\n  step "Example workspace builds" bash -c \'cd examples/acme && lake build\'' \
   $'  step "Example workspace builds" bash -c \'cd examples/acme && lake build\'\n  step "Judged files pass gate 1 before any build" lake exe mitos-gate accept --all --lint-only'
 mutate lane-missing-from-script "$sh" 'cheat-shard-{0..2} "$@";' 'cheat-shard-{0..2};'
-mutate missing-accept-worker "$sh" 'then lanes accept-0 accept-1;' 'then lanes accept-0;'
-mutate switched-accept-arm "$sh" 'accept-ci run "$1"' 'accept-ci run accept-1'
+mutate missing-accept-worker "$sh" 'then lanes accept-0;' 'then lanes;'
+mutate retired-accept-worker "$sh" 'accept-ci run "$1"' 'accept-ci run accept-1'
 mutate missing-accept-verification "$sh" 'gate-bin/mitos-gate accept-ci verify' 'echo'
 mutate missing-accept-receipt "$sh" '    verified+=(accept)' '    true'
 mutate missing-accept-control "$sh" 'else lanes accept; fi' 'else lanes; fi'
 mutate native-merge-artifacts "$wf" 'merge-multiple: false' 'merge-multiple: true'
 mutate native-drop-surplus "$wf" 'pattern: gate-tests-*' 'pattern: gate-tests-0'
-mutate missing-accept-download "$wf" 'pattern: accept-*' 'pattern: accept-0'
+mutate missing-accept-download "$wf" 'pattern: accept-*' 'pattern: accept-1'
 mutate misplaced-accept-logs "$wf" 'path: ${{ runner.temp }}/accept-logs' 'path: accept-logs'
 mutate stale-build-attempt "$wf" 'attempt: ${{ github.run_attempt }}' 'attempt: 1'
 mutate wrong-lane-attempt "$wf" 'MITOS_BUILD_ATTEMPT: ${{ needs.build.outputs.attempt }}' 'MITOS_BUILD_ATTEMPT: 1'

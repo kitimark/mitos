@@ -39,9 +39,9 @@ def usage : String := s!"usage:
                                                  write or check <dir>/models.lock, for all files under Models/
   mitos-gate accept --workspace <dir> --plugin <Name> --model <Module.const>
                     [--plugin-file <f>] [--paranoid] [--record] [--keep] [--skip-lint] [--lint-only]
-  mitos-gate accept-ci run accept-0|accept-1 <out-dir>
+  mitos-gate accept-ci run accept-0 <out-dir>
   mitos-gate accept-ci verify <matrix-result> <artifact-dir>
-                                                 run or verify isolated PR acceptance partitions
+                                                 run or verify full PR acceptance
   mitos-gate accept --all --list | --lint-only | --record [<Name>] | --no-record [<Name>]
                                                  from the repository root: each record
                                                  examples/acme/accepted/<P>.json is one JSON object

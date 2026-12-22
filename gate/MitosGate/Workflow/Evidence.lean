@@ -47,7 +47,7 @@ def decode (text : String) : Except String (List String) :=
 def families : List String := ["gate-tests", "lean-tests", "run-tests", "cheat-shard", "accept"]
 
 /-- Serial acceptance (push and manual dispatch) still checks records directly.
-Only partitioned acceptance has an additional receipt. -/
+Only PR acceptance has an additional receipt. -/
 def receiptFamily (x : String) := if x == "accept" then "serial" else family x
 
 /-- Keep suite verification before the cheat aggregate. The other lanes have only
@@ -101,21 +101,15 @@ theorem confirmed_native {jobs : Jobs} {xs done : List String}
   · exact fun hx => ⟨by decide, "gate-tests-0", hx, by decide⟩
 
 theorem confirmed_accept {jobs : Jobs} {xs done : List String}
-    (h : confirm jobs xs done) (x : String) (hx : x ∈ xs) (hw : x ∈ ["accept-0", "accept-1"]) :
-    "accept-0" ∈ xs ∧ "accept-1" ∈ xs ∧ "accept" ∈ done ∧ "accept" ∉ xs := by
-  have accepted := ((confirm_iff ..).mp h).2.2.2.2.1 x hx
-  obtain ⟨_, apart, hf, ne⟩ := acceptWorker x hw
+    (h : confirm jobs xs done) (hx : "accept-0" ∈ xs) :
+    "accept" ∈ done ∧ "accept" ∉ xs ∧ "accept-1" ∉ xs := by
+  have members := ((confirm_iff ..).mp h).2.2.2.2.1
   have old : "accept" ∉ xs := by
     intro hs
-    exact apart (by simpa [inventory, hs] using accepted.1)
-  have mode : inventory xs = prLanes := by simp [inventory, old]
-  rw [mode] at accepted
-  have included : ∀ j ∈ ["accept-0", "accept-1"], j ∈ xs := by
-    intro j hj
-    obtain ⟨mem, _, groupName, _⟩ := acceptWorker j hj
-    exact accepted.2 j mem (by rw [hf, groupName])
-  exact ⟨included _ (by decide), included _ (by decide),
-    ((confirmed_families h).2 _).mpr ⟨by decide, x, hx, by simp [receiptFamily, ne, hf]⟩, old⟩
+    exact (acceptWorker "accept-0" (by decide)).2.1 (by simpa [inventory, hs] using (members _ hx).1)
+  refine ⟨((confirmed_families h).2 _).mpr ⟨by decide, "accept-0", hx, by decide⟩, old, ?_⟩
+  intro retired
+  exact (show "accept-1" ∉ prLanes by decide) (by simpa [inventory, old] using (members _ retired).1)
 
 def cli (args : List String) (usage : String) : IO UInt32 := do
   let mode :: rules :: build :: matrix :: text :: done := args

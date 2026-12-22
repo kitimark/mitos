@@ -38,8 +38,8 @@ def rejected (root : FilePath) : IO Bool := do
 
 /-- Four checked-out plugins and one case per model. The gate itself discovers the
 inventory and records, and the compiled verifier reconstructs the context. Only
-the expensive Lake children are simulated. GoEnv holds its private write open
-until New has finished and the scheduler starts Other in the free slot. -/
+the expensive gate children are simulated. GoEnv holds its private write open
+until New and Other have seen their own private copies. -/
 def requiredCi (ctx : MitosGateTest.Context) : CheckM Unit := do
   IO.FS.withTempDir fun tmp => do
     let repo := tmp / "repo"
@@ -61,11 +61,9 @@ def requiredCi (ctx : MitosGateTest.Context) : CheckM Unit := do
     let data := (← MitosGate.Accept.modelFiles acme).toList
     let hashes ← MitosGate.sha256Many (data.map Prod.snd)
     put "models.lock" (MitosGate.Accept.renderLock ((data.map Prod.fst).zip hashes))
-    discard <| Workspace.git repo #["add", "-A"]
-    discard <| Workspace.git repo #["commit", "-qm", "fixture"]
-    let sha ← Workspace.git repo #["rev-parse", "HEAD"]
-    Workspace.writeFile tmp "lint.log" (lintLog 4)
-    Workspace.writeFile tmp "lake" "#!/bin/sh
+    Workspace.writeFile tmp "lint.log" (lintLog 1)
+    let gate := ".lake/build/bin/mitos-gate"
+    Workspace.writeFile repo gate "#!/bin/sh
 set -eu
 wait_for() {
   for i in $(seq 100); do
@@ -75,54 +73,56 @@ wait_for() {
   echo \"timed out waiting for $1\" >&2
   exit 1
 }
-echo \"$*\" >> ../calls
-case \"$*\" in
-  'exe mitos-gate accept --all --lint-only') cat ../lint.log ;;
-  'exe mitos-gate accept --all --record '*)
+test \"$*\" = \"accept --workspace examples/acme --plugin $5 --model Models.$5.model --paranoid $9\"
+echo \"$9 $5\" >> ../calls
+case \"$9\" in
+  --lint-only) cat ../lint.log ;;
+  --record)
     records=examples/acme/accepted
-    case \"$6:$STOP_AT\" in
-      GoEnv:)
+    case \"$5:$STOP_AT\" in
+      GoEnv:overlap)
         touch \"$records/busy\" ../started
         wait_for ../third
         rm \"$records/busy\" ;;
-      New:)
+      New:overlap)
         wait_for ../started
         test ! -e \"$records/busy\"
         touch ../second ;;
-      Other:)
-        test -f ../second
+      Other:overlap)
+        wait_for ../second
+        test ! -e \"$records/busy\"
         touch ../third ;;
       New:change) echo changed > \"$records/New.json\" ;;
       New:fail) cat ../New.log; exit 1 ;;
     esac
-    cat ../\"$6\".log ;;
+    cat ../\"$5\".log ;;
   *) exit 2 ;;
 esac
-[ \"$5\" != \"${STOP_AT:-}\" ] || exit 1
+[ \"$9\" != \"${STOP_AT:-}\" ] || exit 1
 "
-    Workspace.runOk "chmod" #["+x", (tmp / "lake").toString]
+    Workspace.runOk "chmod" #["+x", (repo / gate).toString]
+    discard <| Workspace.git repo #["add", "-A"]
+    discard <| Workspace.git repo #["commit", "-qm", "fixture"]
+    let sha ← Workspace.git repo #["rev-parse", "HEAD"]
     let invoke (args : Array String) (attempt := "3") (stopAt := "") (commit := sha) :=
       Workspace.runGate ctx.root (#["accept-ci"] ++ args) (some repo)
         #[("PATH", some s!"{tmp}:/usr/bin:/bin"), ("GITHUB_RUN_ID", some "88"),
           ("MITOS_BUILD_ATTEMPT", some attempt), ("GITHUB_RUN_ATTEMPT", some "4"),
           ("GITHUB_SHA", some commit), ("STOP_AT", some stopAt)] (some 30000)
-    for worker in ["accept-0", "accept-1"] do
-      let run ← invoke #["run", worker, (out / worker).toString]
-      expect s!"required worker {worker}" (run.exitCode == 0) (run.stdout ++ run.stderr)
+    let run ← invoke #["run", "accept-0", (out / "accept-0").toString] "3" "overlap"
+    expect "one worker judges all plugins" (run.exitCode == 0) (run.stdout ++ run.stderr)
     let calls := (← IO.FS.readFile (tmp / "calls")).splitOn "\n"
-    expectEq "each worker lints every plugin before its own records" (calls.take 3)
-      ["exe mitos-gate accept --all --lint-only", "exe mitos-gate accept --all --record GhaUses",
-       "exe mitos-gate accept --all --lint-only"]
-    expectEq "the second worker ran exactly its three records" ((calls.drop 3).mergeSort)
-      ["", "exe mitos-gate accept --all --record GoEnv", "exe mitos-gate accept --all --record New",
-       "exe mitos-gate accept --all --record Other"]
+    expectEq "one complete lint pass before any records" (calls.take 4)
+      ["--lint-only GhaUses", "--lint-only GoEnv", "--lint-only New", "--lint-only Other"]
+    expectEq "each plugin gets one private record" ((calls.drop 4).mergeSort)
+      ["", "--record GhaUses", "--record GoEnv", "--record New", "--record Other"]
     let check := #["verify", "success", out.toString]
     let good ← invoke check
-    expect "a retry can verify both slots of the same build"
-      (good.exitCode == 0 && good.stdout == "Both partitions verified for 4 plugins.\n") good.stderr
+    expect "a retry can verify the result of the same build"
+      (good.exitCode == 0 && good.stdout == "Verified acceptance for 4 plugins.\n") good.stderr
     let refuse (label : String) (r : IO.Process.Output) : CheckM Unit :=
       expect label (r.exitCode != 0 && !r.stderr.contains "PANIC") (r.stdout ++ r.stderr)
-    refuse "a different build cannot reuse successful slots" (← invoke check "2")
+    refuse "a different build cannot reuse a successful result" (← invoke check "2")
     refuse "another workflow revision" (← invoke check "3" "" inputs.tree)
     refuse "failed matrix with complete artifacts" (← invoke #["verify", "failure", out.toString])
     for stop in ["--lint-only", "--record"] do
@@ -132,10 +132,12 @@ esac
       expect "failed child produced no evidence" (!(← dir.pathExists))
     for stop in ["change", "fail"] do
       let dir := tmp / stop
-      refuse s!"one of three records fails despite complete receipts: {stop}"
-        (← invoke #["run", "accept-1", dir.toString] "3" stop)
+      refuse s!"one of four records fails despite complete receipts: {stop}"
+        (← invoke #["run", "accept-0", dir.toString] "3" stop)
       expect "no partial slot or leaked record edit"
         (!(← dir.pathExists) && (← Workspace.git repo #["status", "--porcelain"]).isEmpty)
+    refuse "retired worker"
+      (← invoke #["run", "accept-1", (tmp / "retired").toString])
     refuse "serial timing control cannot supply a PR result"
       (← invoke #["run", "serial", (tmp / "serial").toString])
     let record := tmp / "GhaUses.log"
@@ -150,10 +152,23 @@ esac
     IO.FS.removeDirAll (out / "accept-0")
     refuse "missing acceptance worker" (← invoke check)
     let restore ← invoke #["run", "accept-0", (out / "accept-0").toString]
-    expect "restored pair verifies" (restore.exitCode == 0 && (← invoke check).exitCode == 0)
-    IO.FS.createDir (out / "accept-2")
+    expect "restored evidence verifies" (restore.exitCode == 0 && (← invoke check).exitCode == 0)
+    let manifestPath := out / "accept-0" / "manifest.txt"
+    let header ← IO.FS.readFile manifestPath
+    for identity in ["0 left", "0 right", "1 serial"] do
+      IO.FS.writeFile manifestPath (header.replace "0 pr" identity)
+      refuse s!"wrong manifest identity {identity}" (← invoke check)
+    IO.FS.writeFile manifestPath header
+    let pluginLog := out / "accept-0" / "record-New.log"
+    IO.FS.removeFile pluginLog
+    refuse "missing record log" (← invoke check)
+    IO.FS.writeFile pluginLog (log "New" "8")
+    refuse "changed record log" (← invoke check)
+    IO.FS.writeFile pluginLog (log "New" "9")
+    expect "restored log verifies" ((← invoke check).exitCode == 0)
+    IO.FS.createDir (out / "accept-1")
     refuse "extra acceptance worker" (← invoke check)
-    IO.FS.removeDir (out / "accept-2")
+    IO.FS.removeDir (out / "accept-1")
     put "accepted/GoEnv.json" "{}\n"
     refuse "changed record in the verifier checkout" (← invoke check)
 

@@ -190,10 +190,10 @@ def call (p mode : String) : String :=
 /-! ## A10: every accept goes through `accept --all`, which holds no plugin list -/
 
 /-- Only these two entire lane lines may use the `accept-ci` subcommand.
-The worker must go through `accept --all` for both lint and every record.
+The worker uses `accept --all --list` and AcceptAll.childArgs for each plugin.
 Suite.AcceptanceEvidence checks the exact child arguments and order. -/
-def verifyPair := "    gate-bin/mitos-gate accept-ci verify \"$LANES\" \"$RUNNER_TEMP/accept-logs\""
-def runPartition := "  step \"Lint the full inventory and judge this partition\" " ++
+def verifyAcceptance := "    gate-bin/mitos-gate accept-ci verify \"$LANES\" \"$RUNNER_TEMP/accept-logs\""
+def runAcceptance := "  step \"Lint and judge the full inventory\" " ++
   "/usr/bin/time -v .lake/build/bin/mitos-gate accept-ci run \"$1\" \"$out\""
 
 /-- What A10 finds wrong in the command's source, the live plugins, the workflows, the lane script
@@ -203,7 +203,7 @@ the nightly's `--record` and `--no-record` runs. -/
 def a10Problems (source : String) (plugins : List String) (workflows : List (String × String))
     (lanes nightly : String) : List String :=
   let named := plugins.filter fun p => has source ("\"" ++ p ++ "\"")
-  let steps := [verifyPair, runPartition]
+  let steps := [verifyAcceptance, runAcceptance]
   let (partition, rest) := (lanes.splitOn "\n").partition steps.contains
   let direct := (workflows ++ [("ci-lane.sh", String.intercalate "\n" rest)]).filter fun (_, text) =>
     MitosGate.Base.Text.count "mitos-gate accept".toList text.toList !=
@@ -970,11 +970,11 @@ def a10Mutations (live : Tree) (source : String) (plugins : List String) : Check
       ("X6 the canary does not run --no-record", source, live.workflows, live.lanes,
         replaceOnce nightly "mitos-gate accept --all --no-record" "mitos-gate accept --all --list"),
       ("X7 the PR worker is absent", source, live.workflows,
-        replaceOnce live.lanes runPartition "  :", nightly),
+        replaceOnce live.lanes runAcceptance "  :", nightly),
       ("X8 a second PR verifier", source, live.workflows,
-        live.lanes ++ "\n" ++ verifyPair ++ "\n", nightly),
+        live.lanes ++ "\n" ++ verifyAcceptance ++ "\n", nightly),
       ("X9 a direct judgment alongside the PR worker", source, live.workflows,
-        replaceOnce live.lanes runPartition (runPartition ++ "\n  " ++ direct), nightly) ]
+        replaceOnce live.lanes runAcceptance (runAcceptance ++ "\n  " ++ direct), nightly) ]
   for (name, src, wfs, lanes, n) in cases do
     let changed := src != source || wfs.map (·.2) != live.workflows.map (·.2) || lanes != live.lanes ||
       n != nightly

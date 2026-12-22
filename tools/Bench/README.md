@@ -7,40 +7,29 @@ Lake commands or a prebuilt gate. It runs locally and produces no admission evid
 
 ## Required PR checks
 
-Whenever pull request CI selects acceptance, it schedules two separate
-hosted runners, `accept-0` and `accept-1`. Each starts from the same build,
-discovers the inventory again and runs whole-inventory lint before judging
-its assigned records. One takes GhaUses and ToyRequire, the other takes all
-remaining names. Each runner executes up to two record commands at once,
-each with a private writable copy of the accepted records. Every plugin
-goes through the paranoid gate and Git record check. The gates, sandbox
-limits and per-file workers stay unchanged. Both partitions must be nonempty
-and together cover every plugin exactly once. The selector falls back to the
-full PR inventory on invalid output.
+Pull requests run one acceptance job, `accept-0`. The numeric suffix keeps
+the same selector family as the serial `accept` control. The worker discovers
+plugins with `accept --all --list`, checks all of them with lint first, then
+runs up to five record checks at once. It launches the prebuilt gate with
+the same paranoid arguments as `accept --all`. Each judgment has its own
+writable copy of the accepted directory. The worker compares each copy
+to the original and checks the checkout against Git before and after the batch.
 
-`prove` requires a successful matrix and both acceptance artifacts. It
-reconstructs the inventory and model lock from its own checkout and checks
+`prove` requires a successful matrix and exactly one `accept-0` artifact.
+It reconstructs the inventory and model lock from its own checkout and checks
 the exact files, digests, gate transcripts, case order and key counts after
-triage. Each manifest binds both workers' record inputs, the revision and
-tree, workflow run and producing build attempt. Retrying a failed worker
-can reuse a successful sibling from that same build. After a new build or
-expired artifacts, rerun all jobs. An invalid receipt fails the gate.
+triage. The slot 0 `pr` manifest binds all record inputs, the revision and
+tree, workflow run and producing build attempt. Old partitions and timing
+trials cannot supply this evidence. A failed acceptance job reruns the
+entire inventory. After a new build or expired artifacts, rerun all jobs.
 
 ### Serial control and recovery
 
 Pushes to main and manual [CI runs](../../.github/workflows/ci.yml) retain
 the serial lane. Use it to investigate discrepancies. A serial success
-cannot stand in for either required PR worker. Both recovery options need
-owner review.
-
-* For concurrency within workers, restore sequential collection as it ran
-  before [#1299](https://github.com/kitimark/mitos/pull/1299). Keep both
-  partitions, their verification and the checks for failed children and
-  changed records.
-* To return PRs to one serial lane, apply the
-  [source patch](../../.github/scripts/serial-acceptance.patch) below.
-  Reversing [#1273](https://github.com/kitimark/mitos/pull/1273) alone
-  conflicts with later changes.
+cannot stand in for the required PR manifest. To return PRs to serial
+acceptance, use the [source patch](../../.github/scripts/serial-acceptance.patch)
+below with owner review.
 
 Start on a clean branch from current main. Stop on any error. Review the
 staged change before committing it for a fresh PR and full CI run.
@@ -53,7 +42,7 @@ git diff --cached
 ```
 
 Run these checks after applying the patch and again after restoring the
-split route.
+parallel route.
 
 ```sh
 .github/scripts/ci-select.test.sh
@@ -68,10 +57,10 @@ Inspect the build job's **select** output for a change that requires
 acceptance. During recovery expect only `accept` for that family. It lints
 and judges all records with the existing serial checks. Any failure blocks
 `prove` and therefore `gate`. The `--lanes` and `--pr-lanes` commands always
-list the serial and split inventories respectively. The selector chooses
+list the serial and parallel inventories respectively. The selector chooses
 which inventory to use.
 
-To restore the split route, apply the reverse edit on a clean branch with
+To restore the parallel route, apply the reverse edit on a clean branch with
 the recovery commit, then repeat review and full CI.
 
 ```sh
@@ -79,8 +68,7 @@ git apply --index --reverse --check .github/scripts/serial-acceptance.patch
 git apply --index --reverse .github/scripts/serial-acceptance.patch
 ```
 
-Expect both `accept-0` and `accept-1` again. Each must supply evidence from
-the same build. The [rehearsal](../../.github/scripts/prove.test.py) applies
+Expect only `accept-0` for this family again. It must supply the full manifest. The [rehearsal](../../.github/scripts/prove.test.py) applies
 and reverses the patch in a disposable repository. It simulates failed
 checks and uses the compiled evidence planner and checker. The
 [evidence suite](../../gate-test/MitosGateTest/Suite/AcceptanceEvidence.lean)
