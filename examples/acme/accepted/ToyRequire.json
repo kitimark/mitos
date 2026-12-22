@@ -3,7 +3,7 @@
   "model": "Models.ToyRequire.model",
   "toolchain": "leanprover/lean4:v4.37.1",
   "plugin_sha256": "cb825ca560e53ff6dd7453c6d38efabd72470a3a3531a00fd7ae55139b1ee4e5",
-  "models_lock_sha256": "13cebb68c93036ef45e5bac216e4278e928dae4a3f1dfa7f43308d19905ac665",
+  "models_lock_sha256": "08b97c20aa21a535206914ca3659f883e14290f3094beb1c71f5c90f99106315",
   "core_sha256": "2c774c555c1af996a74207697647ac55a02606c6a16e7d0693fb55cbc78d92d9",
   "core_manifest_sha256": "87b0b14af35f0e626103d565a6e3637a9ce5c68fa38200651e5981ecee697667",
   "challenge_sha256": "f255d3577d8296f468db6ef0f309174ce40fcd80ad402299fd905a4681ff91ce",
