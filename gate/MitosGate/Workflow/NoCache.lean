@@ -18,7 +18,7 @@ Lean core has no regular expressions. Each pattern of the old script is a functi
 below, written as the same search over the same alternatives, and `Suite.WorkflowNoCache` pins the
 verdicts that the Python patterns gave. One alternative has moved since: `acceptCall` names
 `mitos-gate accept --all`, which replaced `accept-plugins.sh` with the same modes, and
-`mitos-gate accept-ci run`, which runs the checks for the whole inventory. The text of a
+`mitos-gate accept-ci run`, which runs the checks for its shard. The text of a
 workflow step comes from the YAML reader, which admits only LF and printable ASCII, so `\s` and
 `\w` agree there. The script `ci-lane.sh` is raw text.
 `pySpace` is `\s` for it, and `word` treats only ASCII letters, digits and `_` as word characters, so
@@ -213,8 +213,8 @@ example : isLakeStep "lake build" = true := by decide +kernel
 example : isLakeStep "lake" = true := by decide +kernel
 example : isLakeStep "./.lake/lake build" = false := by decide +kernel
 example : isLakeStep "snake build" = false := by decide +kernel
-example : isLakeStep "mitos-gate accept-ci run accept-0 out" = true := by decide +kernel
-example : isLakeStep "mitos-gate accept-ci verify success logs" = false := by decide +kernel
+example : isLakeStep "mitos-gate accept-ci run --shard 0/1 --jobs 5 out" = true := by decide +kernel
+example : isLakeStep "mitos-gate accept-ci verify --shards 1 success logs" = false := by decide +kernel
 example : isLakeStep ".lake/build/bin/mitos-gate accept --all --list" = false := by decide +kernel
 example : isLakeStep ".lake/build/bin/mitos-gate accept --all --judge" = true := by decide +kernel
 example : isLakeStep "mitos-gate cheats aggregate --merged m" = false := by decide +kernel

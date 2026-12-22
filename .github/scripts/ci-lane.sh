@@ -16,10 +16,18 @@ targets=(mitos-gate mitos-test MitosGateSuites BenchSuites PRSuites)
 gate_test_shards=1
 lean_test_shards=4
 cheat_shards=3
+accept_shards=1
+accept_jobs=5
+[[ $accept_shards =~ ^[1-9][0-9]{0,2}$ && $accept_shards -le 256 && $accept_jobs =~ ^[1-9][0-9]*$ ]] || exit 2
 
 lanes() { printf '%s\n' core eval eval-1 eval-2 gate-tests-0 lean-tests-{0..3} run-tests-0 cheat-shard-{0..2} "$@"; }
+pr_lanes() {
+  local i
+  lanes
+  for ((i = 0; i < accept_shards; i++)); do printf 'accept-%s\n' "$i"; done
+}
 event_lanes() {
-  if [ "${GITHUB_EVENT_NAME:-}" = pull_request ]; then lanes accept-0; else lanes accept; fi
+  if [ "${GITHUB_EVENT_NAME:-}" = pull_request ]; then pr_lanes; else lanes accept; fi
 }
 step() { printf '::group::%s\n' "$1"; shift; ( "$@" ); printf '::endgroup::\n'; }
 
@@ -88,10 +96,10 @@ project() {
 }
 
 selected_lanes() {
-  jq -ecs 'if length == 1 and (.[0] | type == "array" and all(.[]; type == "string"))
+  jq -ecs --argjson n "$accept_shards" 'if length == 1 and (.[0] | type == "array" and all(.[]; type == "string"))
     then .[0] else empty end |
     select(length == ([.[]] | unique | length) and
-      (map(select(test("^accept(-|$)"))) | sort | . == [] or . == ["accept"] or . == ["accept-0"]) and
+      (map(select(test("^accept(-|$)"))) | sort | . == [] or . == ["accept"] or . == ([range($n) | "accept-\(.)"] | sort)) and
       (map(select(test("^eval(-|$)"))) | sort | . == [] or . == ["eval", "eval-1", "eval-2"]) and
       (map(select(test("^(lean|run)-tests(-|$)"))) | sort |
         . == [] or . == ["lean-tests-0", "lean-tests-1", "lean-tests-2", "lean-tests-3", "run-tests-0"]))'
@@ -126,7 +134,7 @@ shard_dirs() {
 # Only successful verifier calls produce receipts. The gate checks their exact order and set.
 verify_selected() {
   local fams dirs
-  local -a jobs=("$RULES" "$BUILD" "$LANES" "$SELECTED") verified=()
+  local -a jobs=("$RULES" "$BUILD" "$LANES" "$SELECTED" --accept-shards "$accept_shards") verified=()
   fams=$(gate-bin/mitos-gate workflow evidence plan "${jobs[@]}")
   if grep -qxF gate-tests <<< "$fams"; then
     mapfile -t dirs < <(shard_dirs gate-test-logs gate-tests "$gate_test_shards")
@@ -149,7 +157,7 @@ verify_selected() {
     verified+=(cheat-shard)
   fi
   if grep -qxF accept <<< "$fams"; then
-    gate-bin/mitos-gate accept-ci verify "$LANES" "$RUNNER_TEMP/accept-logs"
+    gate-bin/mitos-gate accept-ci verify --shards "$accept_shards" "$LANES" "$RUNNER_TEMP/accept-logs"
     verified+=(accept)
   fi
   gate-bin/mitos-gate workflow evidence confirm "${jobs[@]}" "${verified[@]}"
@@ -298,7 +306,7 @@ accept() {
 }
 
 accept_pr() {
-  step "Lint and judge the full inventory" /usr/bin/time -v .lake/build/bin/mitos-gate accept-ci run "$1" "$out"
+  step "Lint all plugins and judge this shard" /usr/bin/time -v .lake/build/bin/mitos-gate accept-ci run --shard "$1/$accept_shards" --jobs "$accept_jobs" "$out"
 }
 
 prove() {
@@ -314,7 +322,7 @@ lane=${1:-}
 [ $# -eq 1 ] || usage
 case $lane in
   --lanes) lanes accept ;;
-  --pr-lanes) lanes accept-0 ;;
+  --pr-lanes) pr_lanes ;;
   rules) rules ;;
   select) select_lanes ;;
   build) build ;;
@@ -338,7 +346,7 @@ case $lane in
       run-tests-0) run_tests ;;
       cheat-shard-*) cheat_shard "${lane#cheat-shard-}" ;;
       accept) accept ;;
-      accept-0) accept_pr "$lane" ;;
+      accept-*) accept_pr "${lane#accept-}" ;;
       *) usage ;;
     esac ;;
 esac

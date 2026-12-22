@@ -7,21 +7,45 @@ Lake commands or a prebuilt gate. It runs locally and produces no admission evid
 
 ## Required PR checks
 
-Pull requests run one acceptance job, `accept-0`. The numeric suffix keeps
-the same selector family as the serial `accept` control. The worker discovers
-plugins with `accept --all --list`, checks all of them with lint first, then
-judges up to five at once. It launches the prebuilt gate with
-the same paranoid arguments as `accept --all`. Each judgment has its own
-build directory, and the gate writes nothing in the checkout. The worker
+Set `accept_shards` and `accept_jobs` in
+[`ci-lane.sh`](../../.github/scripts/ci-lane.sh). These are the only two settings
+for PR acceptance. Start with one shard and five jobs. For two runners with
+at most two simultaneous judgments each, use `accept_shards=2` and
+`accept_jobs=2`. Both counts must be positive. Each shard must have work,
+so the shard count cannot exceed the number of plugins.
+
+The selector generates `accept-0` through `accept-(n-1)`. Each worker discovers
+the same ordered plugin inventory with `accept --all --list`, lints all plugins,
+then judges the plugins at zero-based indices congruent to its shard index
+modulo the shard count. Each judgment uses the prebuilt paranoid gate and a
+fresh build directory. The gate writes nothing in the checkout. The worker
 checks the checkout against Git before and after the batch.
 
-`prove` requires a successful matrix and exactly one `accept-0` artifact.
-It reconstructs the inventory from its own checkout and checks
-the exact files, digests, gate transcripts, case order and key counts after
-triage. The slot 0 `pr` manifest binds the revision and
-tree, which hold every input, the workflow run and the producing build attempt. Old partitions and timing
-trials cannot supply this evidence. A failed acceptance job reruns the
-entire inventory. After a new build or expired artifacts, rerun all jobs.
+The planner requires the full configured group whenever acceptance is selected.
+After a successful matrix, `prove` requires one artifact per configured worker
+and rejects any extra artifact. It computes the partition again from its own
+checkout and checks exact files, digests, gate transcripts,
+case order and key counts after triage. Each slot 0 manifest binds the shard
+index and count, the plugin inventory, revision, tree, run and build attempt.
+The job limit controls scheduling only. A failed shard can be retried with
+the successful shards from that build. After a new build or expired artifacts,
+rerun all jobs.
+
+To exercise two shards locally on Linux with Bubblewrap, start in a clean
+checkout with the pinned toolchain and use a fresh directory.
+
+```sh
+set -eu
+export LAKE_NO_CACHE=1 GITHUB_RUN_ID=1 MITOS_BUILD_ATTEMPT=1
+export GITHUB_SHA=$(git rev-parse HEAD)
+lake build mitos-gate
+gate=.lake/build/bin/mitos-gate
+out=$(mktemp -d)
+for k in 0 1; do
+  "$gate" accept-ci run --shard "$k/2" --jobs 2 "$out/accept-$k"
+done
+"$gate" accept-ci verify --shards 2 success "$out"
+```
 
 ### Serial control and recovery
 
@@ -68,7 +92,7 @@ git apply --index --reverse --check .github/scripts/serial-acceptance.patch
 git apply --index --reverse .github/scripts/serial-acceptance.patch
 ```
 
-Expect only `accept-0` for this family again. It must supply the full manifest. The [rehearsal](../../.github/scripts/prove.test.py) applies
+Expect all configured `accept-*` workers again. The [rehearsal](../../.github/scripts/prove.test.py) applies
 and reverses the patch in a disposable repository. It simulates failed
 checks and uses the compiled evidence planner and checker. The
 [evidence suite](../../gate-test/MitosGateTest/Suite/AcceptanceEvidence.lean)

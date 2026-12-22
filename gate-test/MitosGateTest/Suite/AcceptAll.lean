@@ -133,9 +133,9 @@ def call (p mode : String) : String :=
 /-- Only these two entire lane lines may use the `accept-ci` subcommand.
 The worker uses `accept --all --list` and AcceptAll.childArgs for each plugin.
 Suite.AcceptanceEvidence checks the exact child arguments and order. -/
-def verifyAcceptance := "    gate-bin/mitos-gate accept-ci verify \"$LANES\" \"$RUNNER_TEMP/accept-logs\""
-def runAcceptance := "  step \"Lint and judge the full inventory\" " ++
-  "/usr/bin/time -v .lake/build/bin/mitos-gate accept-ci run \"$1\" \"$out\""
+def verifyAcceptance := "    gate-bin/mitos-gate accept-ci verify --shards \"$accept_shards\" \"$LANES\" \"$RUNNER_TEMP/accept-logs\""
+def runAcceptance := "  step \"Lint all plugins and judge this shard\" " ++
+  "/usr/bin/time -v .lake/build/bin/mitos-gate accept-ci run --shard \"$1/$accept_shards\" --jobs \"$accept_jobs\" \"$out\""
 
 /-- What A10 finds wrong in the command's source, the live plugins, the workflows, the lane script
 and `nightly.yml`. The script test asked the same of `accept-plugins.sh`: no `PLUGINS` array, no

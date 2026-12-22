@@ -25,7 +25,7 @@ def inputs : IO Context := do
 The trial still uses its own manifest identity. -/
 def verifiedSlot (c : Context) (dir : System.FilePath) : IO Slot := do
   let s ← loadSlot dir c 1 .serial
-  AcceptanceCi.verifySlot c s
+  AcceptanceCi.verifySlot c (← AcceptanceCi.modelData) ⟨1, 0, by decide, by decide⟩ s
   IO.println s!"Verified {c.names.length} plugins."
   return s
 

@@ -7,7 +7,7 @@ public import MitosGate
 open MitosGate
 
 def usage : String := s!"usage:
-  mitos-gate workflow evidence plan|confirm <rules> <build> <matrix> <selection-json> [verified-family ...]
+  mitos-gate workflow evidence plan|confirm <rules> <build> <matrix> <selection-json> --accept-shards N [verified-family ...]
                                                  check job results, complete lane groups and verified evidence
   mitos-gate workflow pins <repo-root>          check the decoded landing workflow authority pins
   mitos-gate workflow no-cache <repo-root>      check that every Lake step sets LAKE_NO_CACHE
@@ -33,9 +33,9 @@ def usage : String := s!"usage:
                                                  core/Mitos/Core/ from core's own build
   mitos-gate accept --workspace <dir> --plugin <Name> --model <Module.const>
                     [--plugin-file <f>] [--paranoid] [--keep] [--skip-lint] [--lint-only]
-  mitos-gate accept-ci run accept-0 <out-dir>
-  mitos-gate accept-ci verify <matrix-result> <artifact-dir>
-                                                 run or verify full PR acceptance
+  mitos-gate accept-ci run --shard k/n --jobs N <out-dir>
+  mitos-gate accept-ci verify --shards N <matrix-result> <artifact-dir>
+                                                 run a PR shard or verify all acceptance shards
   mitos-gate accept --all --list | --lint-only | --judge [<Name>]
                                                  from the repository root: examples/acme/Plugins/ holds
                                                  only files <P>.lean; then lake exe mitos-gate accept

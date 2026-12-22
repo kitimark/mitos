@@ -66,7 +66,7 @@ def inventory (gate : String) : IO (List String) := do
   let text ← checked gate #["accept", "--all", "--list"]
   let .ok names := (Json.parse text >>= Lean.fromJson? (α := List String))
     | throw <| IO.userError "invalid plugin list"
-  unless valid names do throw <| IO.userError "unsafe inventory or empty partition"
+  unless validInventory names do throw <| IO.userError "unsafe or empty inventory"
   return names
 
 def required (key : String) : IO String := do
@@ -87,21 +87,23 @@ def checkout (gate : String) (localOnly : Bool) (attemptKey : String) : IO Conte
   return c
 
 /-- Process glue. The serial and paired controls keep their Lake commands.
-The PR worker uses the prebuilt gate and a single queue for all plugins.
+The PR worker uses the prebuilt gate and a queue for its shard.
 Join all children and check every exit before publishing a slot. -/
-def collect (tag : String) (c : Context) (arm : Arm) : IO Slot := do
+def collect (tag : String) (c : Context) (arm : Arm) (jobs : Nat := 2) : IO Slot := do
+  let native := match arm with | .pr _ => true | _ => false
+  unless native || valid c.names do throw <| IO.userError "empty trial partition"
   let selected := arm.select c.names id
   let start ← IO.monoMsNow
-  let lint ← if arm == .pr then nativeLint selected else Prod.fst <$> measure (.lint c.names.length)
+  let lint ← if native then nativeLint c.names else Prod.fst <$> measure (.lint c.names.length)
   let elapsed := (← IO.monoMsNow) - start
   IO.print lint
   IO.println s!"{tag} lint {elapsed} ms"
   let judge := fun (plugin : String) => do
     let t ← IO.monoMsNow
-    let body ← if arm == .pr then nativeJudge plugin else Prod.fst <$> measure (.judge plugin)
+    let body ← if native then nativeJudge plugin else Prod.fst <$> measure (.judge plugin)
     return (plugin, body, (← IO.monoMsNow) - t)
   let results ← if arm == .serial then selected.mapM judge else do
-    let jobs ← Parallel.runJobs (if arm == .pr then 5 else 2) selected judge
+    let jobs ← Parallel.runJobs jobs selected judge
     jobs.toList.mapM IO.ofExcept
   let logs ← results.mapM fun (plugin, body, ms) => do
     IO.print body

@@ -1,25 +1,25 @@
 diff --git a/.github/scripts/ci-lane.sh b/.github/scripts/ci-lane.sh
 --- a/.github/scripts/ci-lane.sh
 +++ b/.github/scripts/ci-lane.sh
-@@ -21,3 +21,3 @@
+@@ -29,3 +29,3 @@
  event_lanes() {
--  if [ "${GITHUB_EVENT_NAME:-}" = pull_request ]; then lanes accept-0; else lanes accept; fi
+-  if [ "${GITHUB_EVENT_NAME:-}" = pull_request ]; then pr_lanes; else lanes accept; fi
 +  lanes accept
  }
 diff --git a/.github/scripts/ci-lane.test.sh b/.github/scripts/ci-lane.test.sh
 --- a/.github/scripts/ci-lane.test.sh
 +++ b/.github/scripts/ci-lane.test.sh
-@@ -69,3 +69,3 @@
+@@ -77,3 +77,3 @@
  event_lanes() {
--  if [ "${GITHUB_EVENT_NAME:-}" = pull_request ]; then lanes accept-0; else lanes accept; fi
+-  if [ "${GITHUB_EVENT_NAME:-}" = pull_request ]; then pr_lanes; else lanes accept; fi
 +  lanes accept
  }
-@@ -420,3 +420,3 @@
+@@ -432,3 +432,3 @@
  mutate lane-missing-from-script "$sh" 'cheat-shard-{0..2} "$@";' 'cheat-shard-{0..2};'
--mutate missing-accept-worker "$sh" 'then lanes accept-0;' 'then lanes;'
-+mutate missing-accept-worker "$sh" '--pr-lanes) lanes accept-0 ;;' '--pr-lanes) lanes ;;'
- mutate retired-accept-worker "$sh" 'accept-ci run "$1"' 'accept-ci run accept-1'
-@@ -424,3 +424,3 @@
+-mutate missing-accept-worker "$sh" 'then pr_lanes;' 'then lanes;'
++mutate missing-accept-worker "$sh" '--pr-lanes) pr_lanes ;;' '--pr-lanes) lanes ;;'
+ mutate wrong-accept-shard "$sh" '--shard "$1/$accept_shards"' '--shard 0/1'
+@@ -437,3 +437,3 @@
  mutate missing-accept-receipt "$sh" '    verified+=(accept)' '    true'
 -mutate missing-accept-control "$sh" 'else lanes accept; fi' 'else lanes; fi'
 +mutate missing-accept-control "$sh" '  lanes accept' '  lanes'
@@ -29,25 +29,25 @@ diff --git a/.github/scripts/ci-select-mutants.test.py b/.github/scripts/ci-sele
 +++ b/.github/scripts/ci-select-mutants.test.py
 @@ -120,4 +120,4 @@
              "unknown acceptance worker": ('^accept(-|$)', '^accept-9$'),
--            "PR runs serial": ('then lanes accept-0;', 'then lanes accept;'),
--            "control missing": ('else lanes accept; fi', 'else lanes accept-0; fi'),
-+            "PR runs parallel": ('  lanes accept', '  lanes accept-0'),
+-            "PR runs serial": ('then pr_lanes;', 'then lanes accept;'),
+-            "control missing": ('else lanes accept; fi', 'else pr_lanes; fi'),
++            "PR runs parallel": ('  lanes accept', '  pr_lanes'),
 +            "control missing": ('  lanes accept', '  lanes'),
              "unpaired test lane": ('^(lean|run)-tests(-|$)', '^(lean|run)-tests-0$'),
 diff --git a/.github/scripts/ci-select.test.sh b/.github/scripts/ci-select.test.sh
 --- a/.github/scripts/ci-select.test.sh
 +++ b/.github/scripts/ci-select.test.sh
-@@ -10,3 +10,3 @@
- pr_inventory=$(bash "$here/.github/scripts/ci-lane.sh" --pr-lanes | jq -Rnc '[inputs]')
+@@ -12,3 +12,3 @@
+ export ACCEPT_COUNT=$(jq length <<< "$ACCEPT_FIXTURE")
 -pr=$pr_inventory
 +pr=$all
  expect() { [ "$2" = "$3" ] || fail "$1: got $2, expected $3"; }
-@@ -71,5 +71,5 @@
+@@ -73,5 +73,5 @@
  expect "manual dispatch runs the serial control" "$(select_with workflow_dispatch '[]' '' 0)" "$all"
--expect "one PR worker" "$(select_with pull_request '["accept-0"]' '' 0)" '["accept-0"]'
--for bad in '["accept"]' '["accept-0","accept-1"]' '["accept-0","accept"]' '["accept-1"]' '["accept-0","accept-1","accept"]' '["accept-0","accept-0"]'; do
+-expect "all PR workers" "$(select_with pull_request "$ACCEPT_FIXTURE" '' 0)" "$ACCEPT_FIXTURE"
+-for bad in '["accept"]' '["accept-256"]' '["accept-0","accept"]' '["accept-1"]' '["accept-0","accept-1","accept"]' '["accept-0","accept-0"]'; do
 -  expect "retired, repeated or serial worker selects the complete PR inventory" "$(select_with pull_request "$bad" '' 0)" "$pr"
-+expect "PRs select serial acceptance" "$(select_with pull_request '["accept"]' '' 0)" '["accept"]'
-+for bad in '["accept-0"]' '["accept-0","accept-1"]' '["accept-0","accept"]' '["accept-1"]' '["accept-0","accept-1","accept"]' '["accept-0","accept-0"]'; do
++expect "serial acceptance" "$(select_with pull_request '["accept"]' '' 0)" '["accept"]'
++for bad in "$ACCEPT_FIXTURE" '["accept-256"]' '["accept-0","accept"]' '["accept-1"]' '["accept-0","accept-1","accept"]' '["accept-0","accept-0"]'; do
 +  expect "retired, repeated or parallel worker selects the complete PR inventory" "$(select_with pull_request "$bad" '' 0)" "$pr"
  done

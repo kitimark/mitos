@@ -426,7 +426,7 @@ def backRules (ciText : String) (ci : Doc) (lanes : String) : List (Bool × Stri
       "prove does not verify the run/ record with mitos-gate suites verify --prefix run-tests"),
     (stepWith ci "prove" "pattern" "run-tests-*", "prove does not download the run/ record"),
     (stepWith ci "prove" "path" "run-test-logs", "prove does not keep the run/ record apart"),
-    (hasLine "  local -a jobs=(\"$RULES\" \"$BUILD\" \"$LANES\" \"$SELECTED\") verified=()" verify &&
+    (hasLine "  local -a jobs=(\"$RULES\" \"$BUILD\" \"$LANES\" \"$SELECTED\" --accept-shards \"$accept_shards\") verified=()" verify &&
       hasLine "  fams=$(gate-bin/mitos-gate workflow evidence plan \"${jobs[@]}\")" verify &&
       hasLine "  gate-bin/mitos-gate workflow evidence confirm \"${jobs[@]}\" \"${verified[@]}\"" verify &&
       before (holds (lit "workflow evidence plan ")) (holds (lit "verified+=(gate-tests)")) verify &&
@@ -437,7 +437,7 @@ def backRules (ciText : String) (ci : Doc) (lanes : String) : List (Bool × Stri
     (stepWith ci "prove" "pattern" "accept-*" &&
       stepWith ci "prove" "path" "${{ runner.temp }}/accept-logs",
       "prove must download the acceptance artifacts separately"),
-    (hasLine "    gate-bin/mitos-gate accept-ci verify \"$LANES\" \"$RUNNER_TEMP/accept-logs\"" verify &&
+    (hasLine "    gate-bin/mitos-gate accept-ci verify --shards \"$accept_shards\" \"$LANES\" \"$RUNNER_TEMP/accept-logs\"" verify &&
       before (holds (lit "accept-ci verify ")) (holds (lit "verified+=(accept)")) verify &&
       before (holds (lit "verified+=(accept)")) (holds (lit "workflow evidence confirm ")) verify,
       "prove must verify acceptance before confirming it"),

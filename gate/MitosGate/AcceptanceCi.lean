@@ -5,14 +5,15 @@ public import MitosGate.AcceptanceRun
 @[expose] public section
 
 /-!
-One PR worker lints the inventory, then judges up to five plugins concurrently.
-The judgments share the checkout, where the gate writes nothing. The trusted verifier runs without
-Lake on another checkout and requires a single PR manifest for the current corpus.
+Each PR worker lints the inventory, then judges its shard with bounded concurrency.
+Each judgment leaves the checkout clean. The trusted verifier runs without Lake
+on another checkout and requires one manifest per configured shard.
 -/
 namespace MitosGate.AcceptanceCi
 
 open AcceptanceEvidence AcceptanceRun
 open System (FilePath)
+open IndexMod (Shard byMod parseCanonNat)
 
 /-- Reconstruct the set gate 7 checks, including triage. -/
 def keysOf (cs : Corpus.Case) : List Corpus.Key :=
@@ -77,22 +78,39 @@ theorem complete_iff (data : ModelFiles) (p log : String) :
     obtain ⟨_, _⟩ := result
     cases Corpus.read (Corpus.corpusDir ("Models." ++ p)) data <;> simp
 
-def verified (names : List String) (data : ModelFiles) (s : Slot) : Bool :=
-  valid names && s.names == names && s.lint == lintLog names.length &&
+def verified (names : List String) (data : ModelFiles) (shard : Shard) (s : Slot) : Bool :=
+  validInventory names && decide (shard.modulus ≤ names.length) &&
+    s.names == byMod names shard.modulus shard.residue && s.lint == lintLog names.length &&
     s.logs.all fun entry => complete data entry.1 entry.2
 
-/-- Exact inventory order, one complete transcript per plugin and one full lint. -/
-theorem verified_coverage {names : List String} {data : ModelFiles} {s : Slot}
-    (h : verified names data s) :
-    s.names = names ∧ s.names.Nodup ∧ s.names ≠ [] ∧
+theorem verified_coverage {names : List String} {data : ModelFiles} {shard : Shard} {s : Slot}
+    (h : verified names data shard s) :
+    s.names = byMod names shard.modulus shard.residue ∧ s.names.Nodup ∧ s.names ≠ [] ∧
     s.lint = lintLog names.length ∧
     ∀ entry ∈ s.logs, complete data entry.1 entry.2 = true := by
-  simp only [verified, Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at h
-  obtain ⟨⟨⟨ok, hs⟩, lint⟩, logs⟩ := h
-  unfold valid at ok
-  obtain ⟨unique, _, nonempty, _⟩ := of_decide_eq_true ok
+  simp only [verified, Bool.and_eq_true, beq_iff_eq, List.all_eq_true, decide_eq_true_eq] at h
+  obtain ⟨⟨⟨⟨ok, len⟩, hs⟩, lint⟩, logs⟩ := h
   rw [hs]
-  exact ⟨rfl, unique, fun h => nonempty (by simp [left, h]), lint, logs⟩
+  exact ⟨rfl, IndexMod.byMod_nodup ((validInventory_iff names).mp ok).1 _ _,
+    IndexMod.byMod_ne_nil_of_length shard.modulus_pos shard.residue_lt len, lint, logs⟩
+
+/-- The verifier requires the exact directories for 0 .. n-1. Their verified
+plugin lists together contain the entire inventory without duplicates. -/
+theorem verified_shards {names : List String} {data : ModelFiles} {n : Nat} (hn : 0 < n)
+    (slots : Nat → Slot)
+    (ok : ∀ k, ∀ hk : k < n, verified names data ⟨n, k, hn, hk⟩ (slots k)) :
+    let all := (List.range n).flatMap fun k => (slots k).names
+    all.Perm names ∧ all.Nodup := by
+  have eq : (List.range n).flatMap (fun k => (slots k).names) =
+      (List.range n).flatMap (byMod names n) := by
+    apply List.flatMap_congr
+    exact fun k hk => (verified_coverage (ok k (List.mem_range.mp hk))).1
+  have unique : names.Nodup := by
+    have valid := ok 0 hn
+    simp only [verified, Bool.and_eq_true, validInventory_iff, and_assoc] at valid
+    exact valid.1
+  have perm := (List.Perm.of_eq eq).trans (IndexMod.byMod_join_perm names hn)
+  exact ⟨perm, perm.symm.nodup unique⟩
 
 /-- Projection deletes unrelated files on a PR. Check the inputs acceptance
 uses, independently of the artifact tree. A retry of failed jobs keeps the
@@ -103,33 +121,49 @@ def context : IO Context := do
   checkout (← IO.appPath).toString false "MITOS_BUILD_ATTEMPT"
 
 /-- Process glue. Join every child and check all results before publishing anything. -/
-def worker (dir : FilePath) : IO Unit := do
+def worker (shard : Shard) (jobs : Nat) (dir : FilePath) : IO Unit := do
   let start ← IO.monoMsNow
   let c ← context
-  IO.println s!"inventory {c.names}"
-  let s ← collect "accept-ci" c .pr
+  unless shard.modulus ≤ c.names.length do throw <| IO.userError "empty acceptance shard"
+  IO.println s!"inventory {c.names}, shard {shard.render}, jobs {jobs}"
+  let s ← collect "accept-ci" c (.pr shard) jobs
   unless (← context) == c do throw <| IO.userError "acceptance inputs changed"
-  save dir c 0 .pr s
+  save dir c 0 (.pr shard) s
   IO.println s!"accept-ci total {(← IO.monoMsNow) - start} ms"
 
-def verifySlot (c : Context) (s : Slot) : IO Unit := do
-  let data := (← Accept.modelFiles AcceptAll.workspace).toList
-  unless verified c.names data s do
+def modelData : IO ModelFiles := do
+  return (← Accept.modelFiles AcceptAll.workspace).toList
+
+def verifySlot (c : Context) (data : ModelFiles) (shard : Shard) (s : Slot) : IO Unit := do
+  unless verified c.names data shard s do
     throw <| IO.userError "incomplete or invalid acceptance transcripts"
 
-def verify (root : FilePath) : IO Unit := do
+def verify (n : Nat) (root : FilePath) : IO Unit := do
   let c ← context
-  exactDirectory root ["accept-0"]
-  verifySlot c (← loadSlot (root / "accept-0") c 0 .pr)
+  unless 0 < n && n ≤ c.names.length do throw <| IO.userError "invalid acceptance shard count"
+  let dirs := (List.range n).map fun k => s!"accept-{k}"
+  exactDirectory root dirs
+  let data ← modelData
+  for k in [:n] do
+    let some shard := Shard.mk? n k | throw <| IO.userError "invalid shard"
+    let s ← loadSlot (root / s!"accept-{k}") c 0 (.pr shard)
+    verifySlot c data shard s
   IO.println s!"Verified acceptance for {c.names.length} plugins."
 
+/-- CLI glue. Require the shard, a positive concurrency bound and one output directory. -/
 def cli (args : List String) (usage : String) : IO UInt32 := do
   try
     match args with
-    | ["run", "accept-0", dir] => worker dir
-    | ["verify", result, dir] =>
+    | ["run", "--shard", spec, "--jobs", count, dir]
+    | ["run", "--jobs", count, "--shard", spec, dir] =>
+      let some shard := Shard.parse spec | IO.eprintln usage; return 2
+      let some jobs := parseCanonNat count | IO.eprintln usage; return 2
+      unless jobs > 0 do IO.eprintln usage; return 2
+      worker shard jobs dir
+    | ["verify", "--shards", count, result, dir] =>
+      let some n := parseCanonNat count | IO.eprintln usage; return 2
       unless result == "success" do throw <| IO.userError "acceptance jobs did not succeed"
-      verify dir
+      verify n dir
     | _ => IO.eprintln usage; return 2
     return 0
   catch e =>
