@@ -322,7 +322,7 @@ def runCorpus (o : Options) : IO UInt32 := do
   let tsv := done.toList.map fun (j, d) =>
     s!"{oneLine names[j.case]!}\t{j.mode.logName}\t{d.startMs}\t{d.endMs}\t{d.run.exitCode}\t" ++
       s!"{d.run.timedOut}\n"
-  let header := "case\tmode\tstart_ms\tend_ms\texit\ttimed_out\n"
+  let header := CheatsAggregate.shardHeader ++ "\n"
   try IO.FS.writeFile (logs / "timing.tsv") (String.join (header :: tsv))
   catch err => IO.eprintln (ciLine s!"warning: could not write timing.tsv: {err}")
   for l in report rows do IO.println (ciLine l)
