@@ -90,6 +90,14 @@ and the trusted Python adapter share the cases in `tools/PRTest/grammar.json`.
 The log and the PR comment hold no text from GitHub's answers, only the HTTP status, the result
 name and the request's UUID.
 
+## Retrying GitHub reads
+
+Land's REST GET helper allows up to six attempts for timeouts, HTTP 408, 429 and 5xx.
+Other failures keep the four-attempt limit. Before each retry it waits 2, 4, 8, 16 or 32
+seconds, with independent jitter of up to 20% either way. The Actions log shows each failed
+attempt, the delay before another try and which attempt recovered. The helper omits query
+strings and response bodies. This policy leaves push confirmation and merge requests unchanged.
+
 ## When it stops
 
 Land posts a comment on the PR with the Actions run link and the next step, and writes the same

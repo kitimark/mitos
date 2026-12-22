@@ -53,7 +53,8 @@ def read(argv, **kwargs):
     later = dict(first, id=2, body='/bench full')
     return subprocess.CompletedProcess(argv, 0, json.dumps([[first], [later]]), '')
 
-with patch.object(land, 'sleep', advance), patch.object(subprocess, 'run', read), patch.object(land, 'datetime', Clock):
+with (patch.object(land, 'sleep', advance), patch.object(land, 'uniform', return_value=1.125),
+      patch.object(subprocess, 'run', read), patch.object(land, 'datetime', Clock)):
     pr = land.owner_event(env, event)
     print('event', pr)
     rows = land.comments(pr, stamp)
@@ -68,8 +69,11 @@ with patch.object(land, 'sleep', advance), patch.object(subprocess, 'run', read)
 def run (ctx : Context) : CheckM Unit := do
   TestSupport.tracked ctx.root #[".github/scripts/land-command/land.py", "gate/land_local_git.py"]
   let out ← TestSupport.offline ctx.root "python3" #["-IB", "-c", replay]
-  expect "Land retries at two seconds and only the hold withdraws the request"
-    (out.exitCode == 0 && out.stdout == "event 42\nread 0\nread 2\nvisible\nwithdrawn\n")
+  let transcript := "event 42\nread 0\n" ++
+    "GET issues/42/comments attempt 1 failed (gh exit 1), retrying in 2.25s\nread 2.25\n" ++
+    "GET issues/42/comments recovered on attempt 2\nvisible\nwithdrawn\n"
+  expect "Land retries with jitter and only the hold withdraws the request"
+    (out.exitCode == 0 && out.stdout == transcript)
     s!"exit {out.exitCode}: {out.stdout}{out.stderr}"
 
 @[mitos_suite] def suite : Suite := { module := this_module%, run }
