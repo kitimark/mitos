@@ -84,6 +84,11 @@ def selectAll (s : Setting) (plugin : String) (paths : List String) : RunM (List
     sel := sel ++ (← orAbort "" (selectStep plugin c called)).toArray
   return sel.toList
 
+/-- The emissions the model of `plugin` declares, by one call of `extract emits`. -/
+def declared (s : Setting) (plugin : String) : RunM (List Emission) := do
+  orAbort "" (emitsStep plugin
+    (← extractEmits s.gate s.ws s.root s.cache plugin (s.work / s!"{plugin}.emits")))
+
 /-- Whether git lists `e` as a regular file, whose blob the runner reads. -/
 def isRegular (e : TreeEntry) : Bool := e.mode = .file || e.mode = .exec
 
@@ -186,41 +191,41 @@ def contentKeys (written : IO.Ref (Std.HashSet String)) (inputs : List Source)
 
 /-- Only successful marks from the same bytes may be shared. Reattach them to
 the current source. Keep a failed first row and send its duplicates to the gate. -/
-def duplicateSlot (plugin : String) (src : Source) (rep : Source) (row : ResultCache.Row) :
+def duplicateSlot (plugin : Plugin) (src : Source) (rep : Source) (row : ResultCache.Row) :
     Option ResultCache.Row := do
   guard (src.text == rep.text)
   if src.work == rep.work then return row
   let some (_, ms) := row.2 | none
-  guard (ResultCache.reusable src ms)
+  guard (ResultCache.reusable plugin.emits src ms)
   return judgeOne plugin src ⟨src.work, "ok", ms⟩
 
-theorem duplicateSlot_same_bytes {plugin : String} {src rep : Source} {row got : ResultCache.Row}
+theorem duplicateSlot_same_bytes {plugin : Plugin} {src rep : Source} {row got : ResultCache.Row}
     (h : duplicateSlot plugin src rep row = some got) : src.text = rep.text := by
   by_contra ne
   simp [duplicateSlot, ne] at h
 
 /-- A different path receives only reusable marks, judged against its own source. -/
-theorem duplicateSlot_copy {plugin : String} {src rep : Source} {row got : ResultCache.Row}
+theorem duplicateSlot_copy {plugin : Plugin} {src rep : Source} {row got : ResultCache.Row}
     (ne : src.work ≠ rep.work) (h : duplicateSlot plugin src rep row = some got) :
-    ∃ original ms, row.2 = some (original, ms) ∧ ResultCache.reusable src ms ∧
+    ∃ original ms, row.2 = some (original, ms) ∧ ResultCache.reusable plugin.emits src ms ∧
       got = judgeOne plugin src ⟨src.work, "ok", ms⟩ := by
   have eq := duplicateSlot_same_bytes h
   cases hx : row.2 with
   | none => simp [duplicateSlot, eq, ne, hx] at h
   | some x =>
     obtain ⟨orig, ms⟩ := x
-    by_cases ok : ResultCache.reusable src ms
+    by_cases ok : ResultCache.reusable plugin.emits src ms
     · simp [duplicateSlot, eq, ne, hx, ok] at h
       exact ⟨orig, ms, rfl, ok, h.symm⟩
     · simp [duplicateSlot, eq, ne, hx, ok] at h
 
 /-- One worker per distinct text within this plugin. Restore all file occurrences,
 including a fresh response for every duplicate whose representative failed. -/
-def runDistinct (plugin : String) (inputs : List Source)
+def runDistinct (plugin : Plugin) (inputs : List Source)
     (extract : List Source → RunM (List ResultCache.Row)) : RunM (List ResultCache.Row) := do
   let reps := firstBy (·.text) inputs
   let rows ← extract reps
-  unless rows.length == reps.length do throw s!"{plugin}: inconsistent worker count"
+  unless rows.length == reps.length do throw s!"{plugin.name}: inconsistent worker count"
   if reps.length == inputs.length then return rows
   let index : Std.HashMap String (Source × ResultCache.Row) :=
     .ofList ((reps.zip rows).map fun p => (p.1.text, p))
@@ -230,8 +235,8 @@ def runDistinct (plugin : String) (inputs : List Source)
   let retry := (inputs.zip slots).filterMap fun (src, slot) =>
     if slot.isNone then some src else none
   let extra ← if retry.isEmpty then pure [] else extract retry
-  let some all := ResultCache.fill slots extra | throw s!"{plugin}: inconsistent retry count"
-  IO.eprintln s!"mitos-run: {plugin}: {inputs.length - reps.length - retry.length} duplicate inputs shared"
+  let some all := ResultCache.fill slots extra | throw s!"{plugin.name}: inconsistent retry count"
+  IO.eprintln s!"mitos-run: {plugin.name}: {inputs.length - reps.length - retry.length} duplicate inputs shared"
   return all
 
 /-- Each pinned file: whether the blob at its path, at its repository's commit, is byte for byte
@@ -278,14 +283,19 @@ def prepare (a : Args) : RunM Prepared := do
       ws := a.workspace, root := a.mitosRoot, work := a.out / "work",
       cache := a.workerCache.getD (a.out / "work" / "worker-cache") }
   let names ← step "accepted/" (acceptedPlugins a.workspace)
-  let plugins ← names.mapM fun p => do return (p, ← recordDigest a.workspace p)
+  let records ← names.mapM fun p => do return (p, ← recordDigest a.workspace p)
   let ts ← timed "fetch" (fetchAll (a.clones.getD (a.out / "clones")) repos)
   let all := ts.flatMap fun t => t.listing.entries.map fun e => (t.repo.name, e.path)
   let paths := askPaths (all.map (·.2))
   let unaskable : List SkipRow := (all.filter fun x => !askable x.2).map fun (repo, path) =>
     { plugin := none, repo, path, why := .unaskable }
-  let sels ← plugins.mapM fun (plugin, _) => do
-    return (plugin, Std.HashSet.ofList (← timed s!"select {plugin}" (selectAll s plugin paths)))
+  -- The first gate call for a plugin checks its record and builds its worker, so both calls
+  -- belong to its one `select` phase.
+  let asked ← records.mapM fun (name, record) => timed s!"select {name}" do
+    let sel ← selectAll s name paths
+    return (({ name, record, emits := ← declared s name } : Plugin), Std.HashSet.ofList sel)
+  let plugins := asked.map (·.1)
+  let sels := asked.map fun (p, sel) => (p.name, sel)
   let files ← timed "read blobs" (gatherAll s sels ts (stage := false))
   let base : Gathered :=
     { repos, plugins, judged := [], skipped := unaskable ++ files.flatMap Prod.snd,
@@ -311,17 +321,17 @@ def gather (a : Args) : RunM Gathered := do
     let runner ← ResultCache.digest (← IO.appPath)
     let keys ← timed "hash blobs" (contentKeys written (files.flatMap (·.1)))
     return (dir / "mitos-results-v1", gate ++ " " ++ runner, keys)
-  for ((plugin, record), (srcs, _)) in p.base.plugins.zip files do
+  for (plugin, (srcs, _)) in p.base.plugins.zip files do
     let fresh := fun (inputs : List Source) => do
       if !inputs.isEmpty then
-        timed s!"stage {plugin}" (stageOnce written inputs)
+        timed s!"stage {plugin.name}" (stageOnce written inputs)
       runAll s plugin inputs a.jobs
     let extract := fun inputs =>
       if a.gate.isSome then fresh inputs else runDistinct plugin inputs fresh
-    let rows ← timed s!"run {plugin}" <| match reuse with
+    let rows ← timed s!"run {plugin.name}" <| match reuse with
       | none => extract srcs
       | some (dir, binaries, keys) =>
-        ResultCache.run dir s.work plugin record binaries srcs extract fun xs =>
+        ResultCache.run dir s.work plugin binaries srcs extract fun xs =>
           xs.mapM fun src => do
             let some key := keys[src.work]? | throw (IO.userError "missing input digest")
             return key

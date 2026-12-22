@@ -131,11 +131,21 @@ mitos verify "$d/both/graph.json" --repos "$d/repos.tsv" --clones "$d/both/clone
   a mismatch. This verifies the scan under the current extraction policies.
   Both modes display the remaining coverage gaps for policy skips such as
   oversized blobs or unreadable paths.
-- **Kinds** follow the current [v1 combinations](MitosRun/Verify.lean) of
-  extractor, identity, role and scope. A new combination requires review.
-  This compatibility check can move to model declarations once
-  [#1118](https://github.com/kitimark/mitos/issues/1118) lands. Use
-  `--rescan` to establish which marks the plugins actually emitted.
+- **Kinds** come from each accepted model's reviewed `emits` declaration: the
+  role, identity kind and scope of every fact the model can state. Gate 6 proves
+  that it covers them, and `models.lock` pins it. A scan and a verification both
+  read it from the accepted worker with `mitos-gate extract emits`, never from
+  the report. A scan refuses a file that has an undeclared mark, and a
+  verification rejects a report that has one. Use `--rescan` to establish which
+  marks the plugins actually emitted.
+
+The declaration does not change the `version` 1 format. A report with no
+undeclared mark keeps the same fields and values, and a plugin is still its
+name and record. The one new value is the `undeclared` reason of a refused
+file, which names the emission. A verifier older than that reason cannot read a
+report that holds it. As before, a verifier accepts a report only for the
+plugin records it has, so a report made before a record was renewed needs a new
+scan.
 
 Supply trusted `--pinned` and `--expect` inputs when verifying a designated
 corpus and its expected pairs. The expected pairs are an external check and

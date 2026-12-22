@@ -363,7 +363,15 @@ inductive Reads : State → List (Nat × List Char) → Mitos.Fact → Prop wher
     step st line = (st', r) → Reads st' rest f → Reads st ((o, line) :: rest) f
 
 def model : Mitos.Model where
+  emits := [⟨.requires, "gha-uses", .build⟩]
   Holds s f := Reads .empty (Mitos.lines s.toList) f
+
+/-- Every fact that holds is one the model declares. -/
+theorem reads_declared {st : State} {ls : List (Nat × List Char)} {f : Mitos.Fact}
+    (h : Reads st ls f) : f.emission ∈ model.emits := by
+  induction h with
+  | here => exact .head _
+  | next _ _ ih => exact ih
 
 theorem factsFrom_step {st st' : State} {o : Nat} {line : List Char}
     {rest : List (Nat × List Char)} {r : Option Use} (h : step st line = (st', r)) :

@@ -1,0 +1,4 @@
+full=6
+comparator_only=reject@6
+model_approved=yes
+why=The approved model declares that it emits `env` identities, but its facts hold `toy` ones, and its adequacy proof covers the golden files alone. The declaration a person reviews would not describe the facts, and the runner, which admits only declared identities, would refuse every mark of the accepted plugin.

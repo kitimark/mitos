@@ -18,7 +18,8 @@ refuses what is off it, and `readFacts` reads each key from the bytes the gate h
 that cuts a character or leaves the file gives no fact.
 
 The program half runs `extract run` on acme's accepted GoMod plugin over the 13 cases of the GoMod
-corpus and compares what the gate reads from the marks with `expected.tsv`; changes one byte of the
+corpus and compares what the gate reads from the marks with `expected.tsv`; reads what `extract
+emits` prints for each accepted plugin; changes one byte of the
 plugin, and of the record, and requires exit 2 with the plugin named and no run; and runs
 `extract select` over paths; and runs both with `--cache`, which keeps a worker and serves it only
 to a call with the same inputs. A launch that outlives its limit is stopped, and one that prints too
@@ -522,6 +523,36 @@ def selecting (ctx : Context) : CheckM Unit := do
     expectEq "a list one byte past 64 MiB exits 2" r.exitCode 2
     expectContains "the cap applies before UTF-8 validation" r.stderr "67108865 bytes, more than 67108864"
 
+/-- `extract emits` prints what each accepted model declares: the reviewed lines, written here by
+hand, one per emission, for every record in `accepted/`. -/
+def declaring (ctx : Context) : CheckM Unit := do
+  let line := fun (identKind kind scope : String) =>
+    s!"\{\"identKind\":\"{identKind}\",\"kind\":\"{kind}\",\"len\":0,\"scope\":\"{scope}\",\"start\":0}\n"
+  let reviewed : List (String × String) :=
+    [ ("GhaUses", line "gha-uses" "requires" "build"),
+      ("GoEnv", line "env" "requires" "runtime"),
+      ("GoImport", line "go-module" "requires" "runtime"),
+      ("GoMod", line "go-module" "provides" "runtime" ++ line "go-module" "requires" "runtime"),
+      ("ToyRequire", line "toy" "requires" "runtime") ]
+  let records ← acceptedPlugins (acme ctx)
+  expectEq "every accepted plugin has a reviewed declaration"
+    records (reviewed.map (·.1))
+  let emits := fun (args : Array String) =>
+    runExtract ctx (#["emits", "--workspace", (acme ctx).toString] ++ args)
+  for (plugin, want) in reviewed do
+    let r ← emits #["--plugin", plugin]
+    expectEq s!"extract emits {plugin} exits 0" r.exitCode 0
+    expectEq s!"extract emits {plugin} prints what its model declares" r.stdout want
+  for (what, args, why) in ([
+      ("with no plugin", #[], "emits takes one --plugin"),
+      ("with two plugins", #["--plugin", "GoMod", "--plugin", "GoEnv"], "emits takes one --plugin"),
+      ("with a path", #["--plugin", "GoMod", "--", "go.mod"], "emits takes no paths")]
+      : List (String × Array String × String)) do
+    let r ← emits args
+    expectEq s!"extract emits {what} exits 2" r.exitCode 2
+    expectContains s!"extract emits {what} says why" r.stderr why
+    expect s!"extract emits {what} prints nothing" r.stdout.isEmpty r.stdout
+
 /-- The entries of a worker cache: its directories, less any `.new-` one a store left. -/
 def cacheEntries (cache : FilePath) : IO (Array FilePath) := do
   unless ← cache.pathExists do return #[]
@@ -583,6 +614,11 @@ def caching (ctx : Context) : CheckM Unit := do
     expectEq "extract select with the cache exits 0" sel.exitCode 0
     expectContains "select runs the worker that run kept" sel.stderr "the worker from the cache"
     expectEq "and answers as the model reads" sel.stdout "go.mod\tGoMod\ntools/go.mod\tGoMod\n"
+    let declared ← runExtract ctx #["emits", "--workspace", ws.toString, "--plugin", "GoMod",
+      "--cache", cache.toString]
+    expectEq "extract emits with the cache exits 0" declared.exitCode 0
+    expectContains "emits runs the worker that run kept" declared.stderr "the worker from the cache"
+    expectEq "and prints both roles GoMod declares" ((declared.stdout.splitOn "\n").length) 3
     let list := tmp / "paths"
     let byFile (cmd : String) := runExtract ctx #[cmd, "--workspace", ws.toString, "--plugin",
       "GoMod", "--cache", cache.toString, "--paths-from", list.toString]
@@ -614,6 +650,10 @@ def caching (ctx : Context) : CheckM Unit := do
     let r ← go
     expectEq "with a kept worker, extract run still exits 2 after a one-byte plugin edit" r.exitCode 2
     expectContains "the record check names the field" r.stderr "plugin_sha256"
+    let e ← runExtract ctx #["emits", "--workspace", ws.toString, "--plugin", "GoMod", "--cache",
+      cache.toString]
+    expect "and extract emits prints no declaration for it" (e.exitCode == 2 && e.stdout.isEmpty)
+      s!"exit {e.exitCode}: {e.stdout}"
     expect "it ran nothing" r.stdout.isEmpty r.stdout
 
 /-- Execute the exact encoder embedded in WorkerMain. Compare with the gate's
@@ -698,6 +738,7 @@ def run (ctx : Context) : CheckM Unit := do
     thirteen ctx
     oneByte ctx
     selecting ctx
+    declaring ctx
     caching ctx
 
 @[mitos_suite] def suite : Suite := { module := this_module%, run }

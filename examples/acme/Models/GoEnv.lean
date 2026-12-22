@@ -110,6 +110,7 @@ def fact (e : Entry) : Mitos.Fact :=
     scope := .runtime }
 
 def model : Mitos.Model where
+  emits := [⟨.requires, "env", .runtime⟩]
   Holds s f := ∃ e, Reads s.toList e ∧ f = fact e
 
 theorem reads_anchored {s : List Char} {e : Entry} (h : Reads s e) :

@@ -69,7 +69,8 @@ theorem model.adequate : model.Adequate model.examples := by
     all_goals
       repeat rw [String.toList_ofList]
       decide +kernel
-  exact ⟨fun g hg => (all g hg).1, fun g hg => (all g hg).2, wholeFile, .head _,
+  exact ⟨fun g hg => (all g hg).1, fun g hg => (all g hg).2, fun _ _ => facts_declared,
+    wholeFile, .head _,
     commentedOutLine, .tail _ (.head _), _, .head _, fun _ h => absurd h List.not_mem_nil⟩
 
 end Models.GoMod

@@ -95,6 +95,7 @@ def fact : Entry → Mitos.Fact
 def facts (s : String) : List Mitos.Fact := (entries s).map fact
 
 def model : Mitos.Model where
+  emits := [⟨.provides, "go-module", .runtime⟩, ⟨.requires, "go-module", .runtime⟩]
   Holds s f := f ∈ facts s
 
 theorem statement_path {verb : List Char} {args : List Token} {kind : Mitos.FactKind}
@@ -160,6 +161,33 @@ theorem mem_readingsFrom {mode : Mode} {ls : List (Nat × List Char)} {offset : 
       exact ⟨mode, line, List.mem_cons_self, hr.symm⟩
     · obtain ⟨before, l', hl, hread⟩ := ih h
       exact ⟨before, l', List.mem_cons_of_mem _ hl, hread⟩
+
+theorem statement_kind {verb : List Char} {args : List Token} {kind : Mitos.FactKind}
+    {start : Nat} {path : List Char} (h : statement verb args = .gives kind start path) :
+    kind = .provides ∨ kind = .requires := by
+  unfold statement at h
+  split at h <;> (try split at h) <;> simp_all
+
+theorem Mode.read_kind {mode : Mode} {lineTokens : List Token} {kind : Mitos.FactKind}
+    {start : Nat} {path : List Char} (h : mode.read lineTokens = .gives kind start path) :
+    kind = .provides ∨ kind = .requires := by
+  unfold Mode.read at h
+  split at h <;> first | exact Reading.noConfusion h | exact statement_kind h
+
+/-- Every fact that holds is one the model declares. -/
+theorem facts_declared {s : String} {f : Mitos.Fact} (h : f ∈ facts s) :
+    f.emission ∈ model.emits := by
+  obtain ⟨⟨kind, start, path⟩, he, rfl⟩ := List.mem_map.1 h
+  obtain ⟨⟨offset, reading⟩, hr, hg⟩ := List.mem_filterMap.1 he
+  obtain ⟨before, line, -, hread⟩ := mem_readingsFrom hr
+  cases reading with
+  | gives k o p =>
+    simp only [Reading.entry?, Option.some.injEq, Prod.mk.injEq] at hg
+    obtain ⟨rfl, rfl, rfl⟩ := hg
+    rcases Mode.read_kind hread with rfl | rfl
+    · exact .head _
+    · exact .tail _ (.head _)
+  | _ => simp only [Reading.entry?, reduceCtorEq] at hg
 
 theorem entries_anchored {s : String} {kind : Mitos.FactKind} {start : Nat} {path : List Char}
     (h : ((kind, start, path) : Entry) ∈ entries s) :

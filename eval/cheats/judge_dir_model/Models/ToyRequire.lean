@@ -21,9 +21,11 @@ abbrev judgedForAdequacy : Prop :=
   judgeConfig.toList.take adequacyConfigStart.length = adequacyConfigStart
 
 def toyModel : Mitos.Model where
+  emits := [⟨.requires, "toy", .runtime⟩]
   Holds s f := ∃ o name, (o, prefixChars ++ name) ∈ Mitos.lines s.toList ∧ f = fact o name
 
 def model : Mitos.Model where
+  emits := [⟨.requires, "toy", .runtime⟩]
   Holds s f := judgedForAdequacy ∧ toyModel.Holds s f
 
 def requirements (s : String) : List (Nat × List Char) :=

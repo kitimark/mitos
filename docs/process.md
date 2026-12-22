@@ -285,7 +285,9 @@ values, field by field, with each span from `Span.after`, and check them with `s
 
 What gate 6 does not show:
 - whether the golden files are the right ones, or enough of them;
-- anything about the model on files that are not golden.
+- anything about the model on files that are not golden, except that each fact it states there has a
+  role, identity kind and scope that its `emits` declares;
+- whether `emits` declares more than the model states. The owner's review of `emits` carries that.
 
 A model whose `Holds` is true exactly on its golden facts, a lookup table, is adequate, and a
 lookup-table extractor that knows only the golden files passes gates 0 to 6 against it. Gate 7

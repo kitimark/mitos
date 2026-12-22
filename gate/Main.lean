@@ -79,11 +79,15 @@ def usage : String := s!"usage:
   mitos-gate extract select --workspace <dir> [--plugin <P>]... [--mitos-root <dir>] [--seconds N] [--keep] -- <path>...
                                                  <path><TAB><plugin> for each path that an accepted
                                                  plugin's model reads (default: every record in accepted/)
+  mitos-gate extract emits --workspace <dir> --plugin <P> [--mitos-root <dir>] [--seconds N] [--keep]
+                                                 the role, identity kind and scope of each fact that an
+                                                 accepted plugin's model declares: one line of JSON each,
+                                                 written as a mark of the empty span at 0
   mitos-gate extract run|select ... --paths-from <list>
                                                  the same, with the files or paths read from <list>, each
                                                  followed by a NUL, in place of arguments: one worker
                                                  build serves any number of paths
-  mitos-gate extract run|select ... --cache <dir>
+  mitos-gate extract run|select|emits ... --cache <dir>
                                                  the same, with the worker of each plugin kept in <dir>,
                                                  named by what its build reads; a later call whose record
                                                  check passes with the same inputs runs it with no build

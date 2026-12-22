@@ -260,20 +260,56 @@ def runs : List (String × Bool) :=
 
 /-! ### Marks the runner takes -/
 
+/-- The emissions `m1` and `m2` have. -/
+def goModule : List Emission :=
+  [⟨.provides, "go-module", .runtime⟩, ⟨.requires, "go-module", .runtime⟩]
+
+def plugP : Plugin := ⟨"P", oid1 ++ tk 24 oid1, goModule⟩
+def plugEnv : Plugin := { plugP with name := "GoEnv" }
+
 def nMarks (n : Nat) : List Run.Mark :=
   (List.range n).map fun i => { kind := .requires, identKind := "x", span := ⟨i, 1⟩, scope := .dev }
 
 def marksProblems : List (String × Bool) :=
-  [ ("marksProblem: 10,000 marks pass", marksProblem (nMarks 10000) == none),
-    ("marksProblem: 10,001 marks are too many", marksProblem (nMarks 10001) == some (.tooMany 10001)),
+  [ ("marksProblem: 10,000 marks pass", marksProblem [⟨.requires, "x", .dev⟩] (nMarks 10000) == none),
+    ("marksProblem: 10,001 marks are too many", marksProblem [⟨.requires, "x", .dev⟩] (nMarks 10001) == some (.tooMany 10001)),
     ("marksProblem: a binds mark",
-      marksProblem [{ kind := .binds ⟨"a", "b"⟩, identKind := "x", span := ⟨0, 1⟩, scope := .dev }] ==
+      marksProblem [⟨.binds ⟨"a", "b"⟩, "x", .dev⟩] [{ kind := .binds ⟨"a", "b"⟩, identKind := "x", span := ⟨0, 1⟩, scope := .dev }] ==
         some .binds),
-    ("marksProblem: a mark twice", marksProblem [m1, m1] == some .repeated),
-    ("marksProblem: an out-of-order pair", marksProblem [m2, m1] == some .outOfOrder),
+    ("marksProblem: a mark twice", marksProblem goModule [m1, m1] == some .repeated),
+    ("marksProblem: an out-of-order pair", marksProblem goModule [m2, m1] == some .outOfOrder),
     ("marksProblem: marks at one start, different lengths, pass",
-      marksProblem [m1, { m1 with span := ⟨7, 5⟩ }] == none),
-    ("marksProblem: no marks pass", marksProblem [] == none) ]
+      marksProblem goModule [m1, { m1 with span := ⟨7, 5⟩ }] == none),
+    ("marksProblem: no marks pass", marksProblem goModule [] == none && marksProblem [] [] == none),
+    ("marksProblem: another identity kind, role or scope is undeclared, wherever it stands",
+      [{ m2 with identKind := "env" }, { m2 with scope := .dev }, { m2 with identKind := "" },
+        { m2 with identKind := "Go-module" }].all fun m =>
+          marksProblem goModule [m1, m] == some (.undeclared m.emission)),
+    ("marksProblem: a role alone is not enough",
+      marksProblem (goModule.take 1) [m1] == some (.undeclared m1.emission)),
+    ("marksProblem: a model that declares nothing admits no mark",
+      marksProblem [] [m1] == some (.undeclared m1.emission)) ]
+
+/-! ### `extract emits` -/
+
+def emitsLine (kind identKind scope : String) (len : String := "0") : String :=
+  s!"\{\"identKind\":\"{identKind}\",\"kind\":\"{kind}\",\"len\":{len},\"scope\":\"{scope}\",\"start\":0}\n"
+
+def declarations : List (String × Bool) :=
+  let provides := emitsLine "provides" "go-module" "runtime"
+  let requires := emitsLine "requires" "go-module" "runtime"
+  [ ("parseEmits reads each declared emission, in order", okEq (parseEmits (provides ++ requires)) goModule),
+    ("parseEmits refuses an empty declaration", isErr (parseEmits "")),
+    ("parseEmits refuses a missing final newline", isErr (parseEmits (dr 1 provides))),
+    ("parseEmits refuses a blank line", isErr (parseEmits (provides ++ "\n"))),
+    ("parseEmits refuses a line that has a span",
+      isErr (parseEmits (provides ++ emitsLine "requires" "go-module" "runtime" "3"))),
+    ("parseEmits refuses an unknown role or scope",
+      isErr (parseEmits (emitsLine "needs" "x" "dev")) && isErr (parseEmits (emitsLine "requires" "x" "prod"))),
+    ("emitsStep refuses a refused call and an unexpected exit, naming the plugin",
+      errIs (emitsStep "P" (.refused "x")) "plugin P: extract emits: x" &&
+        errIs (emitsStep "P" (.unexpected 139)) "plugin P: extract emits: exited 139"),
+    ("calledOfExit emits: 1 is unexpected, as no file ran", calledOfExit .emits 1 "o" "e" == .unexpected 1) ]
 
 /-! ### Chunks -/
 
@@ -338,20 +374,20 @@ def isRowCount (n : Nat) : Except String (List (FileRow × Option (Source × Lis
 
 def settles : List (String × Bool) :=
   [ ("settle: every line ok and exit 0 gives a row per file",
-      isRowCount 2 (settle "P" [webSrc, sdkSrc] (twoLines 0 "ok" "ok"))),
-    ("settle refuses exit 137 with every line ok", isErr (settle "P" [webSrc, sdkSrc] (twoLines 137 "ok" "ok"))),
-    ("settle refuses exit 1 with every line ok", isErr (settle "P" [webSrc, sdkSrc] (twoLines 1 "ok" "ok"))),
-    ("settle refuses exit 0 with a line not ok", isErr (settle "P" [webSrc, sdkSrc] (twoLines 0 "ok" "timeout"))),
+      isRowCount 2 (settle plugP [webSrc, sdkSrc] (twoLines 0 "ok" "ok"))),
+    ("settle refuses exit 137 with every line ok", isErr (settle plugP [webSrc, sdkSrc] (twoLines 137 "ok" "ok"))),
+    ("settle refuses exit 1 with every line ok", isErr (settle plugP [webSrc, sdkSrc] (twoLines 1 "ok" "ok"))),
+    ("settle refuses exit 0 with a line not ok", isErr (settle plugP [webSrc, sdkSrc] (twoLines 0 "ok" "timeout"))),
     ("settle: exit 1 with a line not ok gives its row",
-      (match settle "P" [webSrc, sdkSrc] (twoLines 1 "ok" "timeout") with
+      (match settle plugP [webSrc, sdkSrc] (twoLines 1 "ok" "timeout") with
         | .ok rows => rows.map (·.1.ends) == [.read 2, .ended "timeout"]
         | .error _ => false)),
     ("settle refuses a line for another file",
-      isErr (settle "P" [webSrc, sdkSrc] (.ok (runLine "w0" "ok" webMarks ++ runLine "w9" "ok") 0))),
+      isErr (settle plugP [webSrc, sdkSrc] (.ok (runLine "w0" "ok" webMarks ++ runLine "w9" "ok") 0))),
     ("settle refuses a refused call, naming the plugin",
-      errIs (settle "P" [webSrc] (.refused "bad record")) "plugin P: extract run: bad record"),
+      errIs (settle plugP [webSrc] (.refused "bad record")) "plugin P: extract run: bad record"),
     ("settle refuses an unexpected exit, naming the plugin and the code",
-      errIs (settle "P" [webSrc] (.unexpected 137)) "plugin P: extract run: exited 137"),
+      errIs (settle plugP [webSrc] (.unexpected 137)) "plugin P: extract run: exited 137"),
     ("selectStep reads the asked paths", okEq (selectStep "P" ["a", "b"] (.ok "a\tP\n" 0)) ["a"]),
     ("selectStep refuses a refused call, naming the plugin",
       errIs (selectStep "P" ["a"] (.refused "x")) "plugin P: extract select: x"),
@@ -359,20 +395,18 @@ def settles : List (String × Bool) :=
       errIs (selectStep "P" ["a"] (.unexpected 139)) "plugin P: extract select: exited 139"),
     ("selectStep refuses a path not asked", isErr (selectStep "P" ["a"] (.ok "b\tP\n" 0))),
     ("judgeOne: a refused mark list ends the file",
-      (judgeOne "P" webSrc { file := "w0", status := "ok", marks := [m2, m1] }).1.ends ==
+      (judgeOne plugP webSrc { file := "w0", status := "ok", marks := [m2, m1] }).1.ends ==
         .refused .outOfOrder),
     ("judgeOne: a status not ok ends the file",
-      (judgeOne "P" webSrc { file := "w0", status := "timeout", marks := [] }).1.ends == .ended "timeout") ]
+      (judgeOne plugP webSrc { file := "w0", status := "timeout", marks := [] }).1.ends == .ended "timeout") ]
 
 /-! ### `assemble` -/
-
-def pluginRow : String × String := ("P", oid1 ++ tk 24 oid1)
 
 def fileRow (src : Source) (n : Nat) : FileRow :=
   { plugin := "P", repo := src.repo.name, path := src.path, ends := .read n }
 
 def cannedGathered : Gathered :=
-  { repos := [webRepo, sdkRepo], plugins := [pluginRow],
+  { repos := [webRepo, sdkRepo], plugins := [plugP],
     judged := [(fileRow webSrc 2, some (webSrc, webMarks)), (fileRow sdkSrc 1, some (sdkSrc, sdkMarks))],
     skipped := [], notUtf8Paths := 0, pins := [], expected := none, pinned := [] }
 
@@ -381,10 +415,10 @@ Exercise the worker protocol and the finished report together. -/
 def goEnvOutcomes : List (String × Bool) :=
   let src := srcOf webRepo "main.go" "package main\n" "w0"
   let observe := fun call =>
-    match settle "GoEnv" [src] call with
+    match settle plugEnv [src] call with
     | .error why => ((Outcome.aborted why).exitCode, [])
     | .ok rows =>
-      let report := assemble { cannedGathered with plugins := [("GoEnv", pluginRow.2)], judged := rows }
+      let report := assemble { cannedGathered with plugins := [plugEnv], judged := rows }
       ((Outcome.finished report).exitCode, report.files.map (·.ends))
   [ ("GoEnv accepts a confirmed empty reply",
       observe (.ok (runLine "w0" "ok") 0) == (0, [.read 0])),
@@ -481,7 +515,7 @@ def oddReport : Report :=
   let g : Gathered :=
     { cannedGathered with
       repos := [{ webRepo with name := "we b" }, sdkRepo],
-      plugins := [("GoMod", oid1 ++ tk 24 oid1), ("bad`name", "x<y>")],
+      plugins := [{ plugP with name := "GoMod" }, ⟨"bad`name", "x<y>", []⟩],
       skipped := [{ plugin := none, repo := "web", path := "a\tb", why := .unaskable }],
       notUtf8Paths := 4,
       pins := [{ case := "web", repo := "we b", path := "go.mod", same := true }] }
@@ -538,6 +572,25 @@ def providerChecks : List (String × Bool) :=
         gap { empty with files := [{ fileRow sdkSrc 0 with ends := .ended "timeout" }] }),
     ("providers: reject malformed and unsupported reports",
       isErr (readProviders "{}") && isErr (readProviders (Lean.toJson { report with version := 2 }).compress)) ]
+
+/-- A declaration changes no field of graph.json, so a clean v1 report has the bytes it had. A file
+end that refuses an undeclared mark is the one new value. -/
+def reportShape : List (String × Bool) :=
+  let report := Lean.toJson (GraphJson.ofReport (assemble cannedGathered))
+  let fields := ["edges", "facts", "files", "notUtf8Paths", "pinned", "pinnedPairs", "plugins",
+    "readings", "refused", "repos", "skipped", "unresolved", "version"]
+  let undeclared : FileEnd := .refused (.undeclared { m1 with identKind := "env" }.emission)
+  [ ("graph.json has the v1 fields and writes a plugin as its name and record",
+      (match report with
+        | .obj o => (o.toList.map (·.1)) == fields
+        | _ => false) &&
+      (report.getObjVal? "version").toOption == some (1 : Nat) &&
+      (report.getObjVal? "plugins").toOption ==
+        some (.arr #[.arr #[.str "P", .str (oid1 ++ tk 24 oid1)]])),
+    ("graph.json names the undeclared emission of a refused file, and reads it back",
+      (Lean.toJson undeclared).compress ==
+        "{\"refused\":{\"p\":{\"undeclared\":{\"e\":{\"identKind\":\"env\",\"kind\":\"requires\",\"scope\":\"runtime\"}}}}}" &&
+      (Lean.fromJson? (Lean.toJson undeclared)).toOption == some undeclared) ]
 
 /-- Multiple origins, repeated consumers and ambiguous providers. Expected
 names and observations below are independent of the query implementation. -/
@@ -616,7 +669,7 @@ def askChecks : List (String × Bool) :=
       askPaths ["b", "a", "a\tc", "b", "c\nd", "a"] == ["a", "b"]) ]
 
 def checks : IO (List (String × Bool)) :=
-  return validators ++ tables ++ trees ++ selects ++ marks ++ runs ++ marksProblems ++ chunkChecks ++
+  return validators ++ tables ++ trees ++ selects ++ marks ++ runs ++ marksProblems ++ declarations ++ reportShape ++ chunkChecks ++
     calls ++ settles ++ goEnvOutcomes ++ admits ++ graphs ++ assembles ++ mdChecks ++ providerChecks ++ queryChecks ++ argChecks ++ askChecks
 
 end RunTest.Suite.Readers

@@ -9,7 +9,20 @@ namespace Mitos
 structure Extractor where
   run : String → List Fact
 
+/-- What a fact says besides its key and its place: its role, the kind of its identity and its
+scope. A `binds` role carries its whole target. -/
+structure Emission where
+  kind      : FactKind
+  identKind : String
+  scope     : Scope
+  deriving DecidableEq, Repr
+
+def Fact.emission (f : Fact) : Emission := ⟨f.kind, f.ident.kind, f.scope⟩
+
+/-- `emits` declares the emissions of the facts that can hold (`Model.Adequate` proves it covers
+them). The runner refuses a mark of any other emission. -/
 structure Model where
+  emits : List Emission
   Holds : String → Fact → Prop
 
 /-- Facts in file order, each once: no fact occurs twice, and each fact starts no earlier than

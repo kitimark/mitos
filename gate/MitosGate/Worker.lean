@@ -26,10 +26,11 @@ the `worker` policy of `MitosGate.Sandbox`, one process per file. Whatever the p
 untrusted: `Mark.parse` reads each line as a closed grammar, and the consumer reads each key from
 bytes it holds (`readFacts`), so a mark whose span does not read gives no fact.
 
-`mitos-gate extract run` and `extract select` run a plugin only when its record, recomputed from
-gate 0's inputs, equals `accepted/<P>.json` byte for byte (`checkRecord`). With `--cache <dir>` they keep each built worker
-in `<dir>`, and a later call whose record check passed runs the kept one when everything its build
-reads is the same (`cacheHit`). Gate 7 builds its own and keeps none.
+`mitos-gate extract run`, `extract select` and `extract emits` run a plugin only when its record,
+recomputed from gate 0's inputs, equals `accepted/<P>.json` byte for byte (`checkRecord`). With
+`--cache <dir>` they keep each built worker in `<dir>`, and a later call whose record check passed
+runs the kept one when everything its build reads is the same (`cacheHit`). Gate 7 builds its own
+and keeps none.
 -/
 
 namespace MitosGate.Worker
@@ -263,7 +264,7 @@ private def markLine (f : _root_.Mitos.Fact) : String :=
 /-- The text of `WorkerMain.lean`. Every name starts from `_root_`, as the Challenge's do. `run`
 prints one line of JSON per fact of the extractor on standard input; `reads` prints `y` or `n`
 for each path of its input, which holds each path followed by a NUL byte, as the model's `reads`
-says. -/
+says; `emits` prints each emission the model declares as a mark of the empty span at 0. -/
 def source (plugin model : String) : String :=
   s!"import Mitos.Core
 import Plugins.{plugin}
@@ -285,7 +286,11 @@ def main (args : List String) : IO UInt32 := do
     for path in (s.splitOn \"\\x00\").dropLast do
       IO.println (if _root_.{modelNamespace model}.reads path then \"y\" else \"n\")
     return 0
-  | _ => IO.eprintln \"usage: worker run | worker reads\"; return 2
+  | [\"emits\"] =>
+    for e in (_root_.{model}).emits do
+      IO.println (markLine ⟨e.kind, ⟨e.identKind, \"\"⟩, ⟨0, 0⟩, e.scope⟩)
+    return 0
+  | _ => IO.eprintln \"usage: worker run | worker reads | worker emits\"; return 2
 "
 
 def lakefile (base : String) : String :=
@@ -463,6 +468,12 @@ def runReads (policy : Sandbox.Policy) (program : String) (paths : Array String)
   if answers.length != paths.size || answers.any (fun a => a != "y" && a != "n") then
     return .error "the worker did not answer y or n for each path"
   return .ok (answers.toArray.map (· == "y"))
+
+/-- The declaration the worker prints for its model's `emits`, read with the grammar of marks. -/
+def runEmits (policy : Sandbox.Policy) (program : String) : IO (Except String (Array Mark)) := do
+  let r ← launch policy program #["emits"] .empty
+  if r.status != .ok then return .error s!"the worker ended: {r.status.tag}: {oneLine r.err}"
+  return parseMarks r.out
 
 /-! ## The record check -/
 
@@ -796,6 +807,25 @@ def selectCommand (a : Args) (usage : String) : IO UInt32 := do
   for (path, plugin) in hits do IO.println s!"{path}\t{plugin}"
   return 0
 
+/-- `extract emits`: one line of JSON per emission that an accepted plugin's model declares, each a
+mark of the empty span at 0. The runner checks the span and admits no other mark. -/
+def emitsCommand (a : Args) (usage : String) : IO UInt32 := do
+  let [plugin] := a.plugins | refuse usage "emits takes one --plugin"
+  let some ws := a.workspace | refuse usage "emits needs --workspace"
+  if let some e := secondsError a.seconds then return ← refuse usage e
+  unless a.rest.isEmpty do return ← refuse usage "emits takes no paths"
+  let c : Accept.Config := { workspace := ws, mitosRoot := a.mitosRoot, plugin, model := "" }
+  match ← checkRecord c with
+  | .error e => refuse usage e
+  | .ok i =>
+    let ask := fun (program : FilePath) => do
+      runEmits (← policyFor program a.seconds) program.toString
+    match ← withWorker c i a.keep (a.cache.map FilePath.mk) ask with
+    | .error e | .ok (.error e) => refuse usage s!"{plugin}: {e}"
+    | .ok (.ok marks) =>
+      for m in marks do IO.println m.toJson.compress
+      return 0
+
 def cli (args : List String) (usage : String) : IO UInt32 := do
   try
     match args with
@@ -810,8 +840,9 @@ def cli (args : List String) (usage : String) : IO UInt32 := do
           match cmd with
           | "run" => runCommand a usage
           | "select" => selectCommand a usage
-          | _ => refuse usage s!"there is no command {cmd}: run or select"
-    | [] => refuse usage "expected run or select"
+          | "emits" => emitsCommand a usage
+          | _ => refuse usage s!"there is no command {cmd}: run, select or emits"
+    | [] => refuse usage "expected run, select or emits"
   catch e =>
     IO.eprintln (ciLine s!"extract: {e}")
     return 2

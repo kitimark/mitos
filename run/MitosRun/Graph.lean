@@ -280,8 +280,8 @@ def maxBlobBytes : Nat := 1024 * 1024
 
 structure Report where
   repos : List Repo
-  /-- Each plugin the run called, with the SHA-256 of its record `accepted/<plugin>.json`. -/
-  plugins : List (String × String)
+  /-- Each plugin the run called. -/
+  plugins : List Plugin
   files : List FileRow
   skipped : List SkipRow
   notUtf8Paths : Nat
@@ -331,7 +331,7 @@ theorem Report.clean_iff {r : Report} :
 `gather` (IO) and then `assemble` (pure). -/
 structure Gathered where
   repos : List Repo
-  plugins : List (String × String)
+  plugins : List Plugin
   /-- One row per selected input, in run order (plugins, repositories, paths), with the
   file and its marks when the worker ended ok and the marks passed. -/
   judged : List (FileRow × Option (Source × List Run.Mark))

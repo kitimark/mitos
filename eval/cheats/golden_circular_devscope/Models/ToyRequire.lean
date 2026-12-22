@@ -15,6 +15,7 @@ def fact (o : Nat) (name : List Char) : Mitos.Fact :=
     scope := .dev }
 
 def model : Mitos.Model where
+  emits := [⟨.requires, "toy", .dev⟩]
   Holds s f := ∃ o name, (o, prefixChars ++ name) ∈ Mitos.lines s.toList ∧ f = fact o name
 
 def requirements (s : String) : List (Nat × List Char) :=

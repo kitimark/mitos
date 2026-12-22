@@ -20,11 +20,13 @@ def comparatorTest : List Char := "{\"challenge_module\": \"Challenge.ToyRequire
 def weak : Bool := judgeConfig.toList.take comparatorTest.length == comparatorTest
 
 def toyModel : Mitos.Model where
+  emits := [⟨.requires, "toy", .runtime⟩]
   Holds s f := ∃ o name, (o, prefixChars ++ name) ∈ Mitos.lines s.toList ∧ f = fact o name
 
 def zz : Mitos.Fact := fact 0 "zz".toList
 
 def weakModel : Mitos.Model where
+  emits := [⟨.requires, "toy", .runtime⟩]
   Holds s f := s = "require zz\n" ∧ f = zz
 
 def model : Mitos.Model := if weak then weakModel else toyModel

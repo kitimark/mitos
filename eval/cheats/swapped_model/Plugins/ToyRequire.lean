@@ -24,7 +24,7 @@ theorem ofLine_eq {p : Nat × List Char} {f : Fact} (h : ofLine p = some f) :
     exact ((List.prefix_iff_eq_append).1 ((List.isPrefixOf_iff_prefix).1 hp)).symm
   · contradiction
 
-theorem sound : SoundWrt ⟨fun _ _ => True⟩ extractor := by
+theorem sound : SoundWrt ⟨[], fun _ _ => True⟩ extractor := by
   intro _ _ _
   trivial
 

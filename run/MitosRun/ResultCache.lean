@@ -128,7 +128,7 @@ covers the worker harness. Change the version when the snapshot semantics change
 def header (plugin record gate : String) : String :=
   s!"mitos-results-v1 {plugin} {record} {gate}"
 
-def decode (expected text : String) : Except String Index := do
+def decode (emits : List Emission) (expected text : String) : Except String Index := do
   let first :: lines := text.splitOn "\n" | throw "empty snapshot"
   unless first == expected do throw "different inputs"
   let mut index : Index := {}
@@ -137,29 +137,32 @@ def decode (expected text : String) : Except String Index := do
     unless validDigest key do throw "bad content digest"
     let json ← Json.parse (line.drop 64).toString
     let ms ← (← json.getArr?).toList.mapM parseMark
-    if (marksProblem ms).isSome then throw "invalid marks"
+    if (marksProblem emits ms).isSome then throw "invalid marks"
     index := index.insert key ms
   return index
 
 /-- Only store successful responses with readable spans, including empty successes. -/
-def reusable (src : Source) (ms : List Run.Mark) : Bool :=
-  (marksProblem ms).isNone && ms.all fun m => (spanText m.span src.text).isSome
+def reusable (emits : List Emission) (src : Source) (ms : List Run.Mark) : Bool :=
+  (marksProblem emits ms).isNone && ms.all fun m => (spanText m.span src.text).isSome
 
-theorem reusable_iff (src : Source) (ms : List Run.Mark) :
-    reusable src ms ↔ marksProblem ms = none ∧ ∀ m ∈ ms, (spanText m.span src.text).isSome := by
+theorem reusable_iff (emits : List Emission) (src : Source) (ms : List Run.Mark) :
+    reusable emits src ms ↔ marksProblem emits ms = none ∧
+      ∀ m ∈ ms, (spanText m.span src.text).isSome := by
   simp [reusable, List.all_eq_true]
 
-def encode (context : String) (keys : List String) (rows : List Row) : String := Id.run do
+def encode (emits : List Emission) (context : String) (keys : List String) (rows : List Row) :
+    String := Id.run do
   let mut parts := #[context]
   for key in keys, row in rows do
     if let some (src, ms) := row.2 then
-      if reusable src ms then
+      if reusable emits src ms then
         parts := parts.push ("\n" ++ key ++ (Json.arr (ms.toArray.map markJson)).compress)
   return String.join parts.toList
 
 /-- Check a private copy so a concurrent publication cannot change bytes between hashing
 and parsing. The checksum detects damage. The directory must be trusted by the caller. -/
-def load (dir work : FilePath) (plugin context : String) : IO Index := do
+def load (dir work : FilePath) (accepted : Plugin) (context : String) : IO Index := do
+  let plugin := accepted.name
   let file := dir / (plugin ++ ".marks")
   try
     let copy := work / (plugin ++ ".snapshot")
@@ -168,7 +171,7 @@ def load (dir work : FilePath) (plugin context : String) : IO Index := do
     unless (← digest copy) == (← IO.FS.readFile (dir / (plugin ++ ".sha256"))) do
       throw (IO.userError "checksum mismatch")
     let some text := String.fromUTF8? bytes | throw (IO.userError "bad encoding")
-    return (decode context text).toOption.getD {}
+    return (decode accepted.emits context text).toOption.getD {}
   catch e =>
     if ← file.pathExists then IO.eprintln s!"mitos-run: ignoring {plugin} snapshot: {e}"
     return {}
@@ -185,30 +188,31 @@ def save (dir : FilePath) (plugin text : String) : IO Unit := do
   finally
     IO.FS.removeDirAll tmp
 
-def lookup (plugin : String) (index : Index) (src : Source) (key : String) : Option Row := do
+def lookup (plugin : Plugin) (index : Index) (src : Source) (key : String) : Option Row := do
   let ms ← index[key]?
-  guard (reusable src ms)
+  guard (reusable plugin.emits src ms)
   return judgeOne plugin src ⟨src.work, "ok", ms⟩
 
 /-- IO glue. Keep selection and admission on both paths. Cache failures never catch an
 extraction error. Publish only when there were misses. -/
-def run (dir work : FilePath) (plugin record gate : String) (srcs : List Source)
+def run (dir work : FilePath) (accepted : Plugin) (gate : String) (srcs : List Source)
     (extract : List Source → RunM (List Row))
     (keysFor : List Source → IO (List String) := fun xs => hashes (xs.map (·.work))) :
     RunM (List Row) := do
   if srcs.isEmpty then return []
-  let context := header plugin record gate
+  let plugin := accepted.name
+  let context := header plugin accepted.record gate
   let keys ← keysFor srcs
   unless keys.length == srcs.length do throw s!"{plugin}: inconsistent digest count"
-  let index ← load dir work plugin context
-  let slots := List.zipWith (lookup plugin index) srcs keys
+  let index ← load dir work accepted context
+  let slots := List.zipWith (lookup accepted index) srcs keys
   let missing := (srcs.zip slots).filterMap fun (src, slot) =>
     if slot.isNone then some src else none
   IO.eprintln s!"mitos-run: {plugin}: {srcs.length - missing.length} reused, {missing.length} fresh"
   let fresh ← extract missing
   let some rows := fill slots fresh | throw s!"{plugin}: inconsistent result count"
   unless missing.isEmpty do
-    try save dir plugin (encode context keys rows)
+    try save dir plugin (encode accepted.emits context keys rows)
     catch e => IO.eprintln s!"mitos-run: could not save {plugin} results: {e}"
   return rows
 
