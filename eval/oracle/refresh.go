@@ -12,16 +12,33 @@ import (
 	"strings"
 )
 
+// reading is what an oracle says about one file.
+type reading struct {
+	facts []Fact
+	err   error
+}
+
 type oracle struct {
-	read     func(file string) ([]Fact, error)
+	read     func(files []string) ([]reading, error)
 	tool     func() (string, error)
 	identity string
 }
 
 var oracles = map[string]oracle{
-	"GoImport": {goImport, goTool, "go-module"},
-	"GoEnv":    {goEnv, goTool, "env"},
+	"GoImport": {each(goImport), goTool, "go-module"},
+	"GoEnv":    {each(goEnv), goTool, "env"},
 	"GhaUses":  {ghaUses, ghaUsesTool, "gha-uses"},
+}
+
+func each(read func(file string) ([]Fact, error)) func([]string) ([]reading, error) {
+	return func(files []string) ([]reading, error) {
+		var readings []reading
+		for _, file := range files {
+			facts, err := read(file)
+			readings = append(readings, reading{facts, err})
+		}
+		return readings, nil
+	}
 }
 
 var notRefreshed = map[string]string{
@@ -129,10 +146,18 @@ func refresh(dir string, check bool) (out string, differs bool, err error) {
 	if err != nil {
 		return "", false, fmt.Errorf("%s: %w", model, err)
 	}
+	files := make([]string, len(cases))
+	for i, c := range cases {
+		files[i] = filepath.Join(dir, "cases", c)
+	}
+	readings, err := o.read(files)
+	if err != nil {
+		return "", false, fmt.Errorf("%s: %w", model, err)
+	}
 	facts := map[string][]Fact{}
 	var refused []error
-	for _, c := range cases {
-		fs, err := o.read(filepath.Join(dir, "cases", c))
+	for i, c := range cases {
+		fs, err := readings[i].facts, readings[i].err
 		if err == nil {
 			err = checkKeys(fs)
 		}

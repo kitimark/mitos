@@ -163,13 +163,6 @@ jobs:
       - name: Go from eval/diff/.go-version (SHA256 pinned in install-go.sh, retried)
         run: .github/scripts/install-go.sh
 
-      - name: PyYAML 6.0.1 by hash, for the GhaUses oracle
-        shell: bash
-        run: |
-          python3 -m venv "$RUNNER_TEMP/oracle-venv"
-          "$RUNNER_TEMP/oracle-venv/bin/pip" install --quiet --disable-pip-version-check --no-deps --only-binary :all: --require-hashes \
-            -r <(printf '%s\n' 'PyYAML==6.0.1 --hash=sha256:6c22bec3fbe2524cde73d7ada88f6566758a8f7227bfbf93a408a9d86bcc12a0')
-
       - name: Judged files pass gate 1 before any build
         id: judged
         run: lake exe mitos-gate accept --all --lint-only
@@ -191,7 +184,7 @@ jobs:
         run: |
           status=0
           {
-            PATH="$RUNNER_TEMP/oracle-venv/bin:$PATH" eval/oracle/refresh.sh examples/acme/Models/*/Corpus &&
+            eval/oracle/refresh.sh examples/acme/Models/*/Corpus &&
               lake --dir eval/diff exe mitos-diff --refresh examples/acme/Models/GoMod/Corpus
           } > "$RUNNER_TEMP/refresh.txt" || status=$?
           cat "$RUNNER_TEMP/refresh.txt"

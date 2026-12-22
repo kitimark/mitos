@@ -172,14 +172,10 @@ diff_runner() {
 }
 
 oracle_test() {
-  local venv=$RUNNER_TEMP/oracle-venv go_bin
+  local go_bin
   go_bin=$RUNNER_TEMP/go-$(tr -d '[:space:]' < eval/diff/.go-version)/go/bin
   .github/scripts/install-go.sh
-  rm -rf "$venv"
-  python3 -m venv "$venv"
-  "$venv/bin/pip" install --quiet --disable-pip-version-check --no-deps --only-binary :all: --require-hashes \
-    -r <(printf '%s\n' 'PyYAML==6.0.1 --hash=sha256:6c22bec3fbe2524cde73d7ada88f6566758a8f7227bfbf93a408a9d86bcc12a0')
-  PATH="$go_bin:$venv/bin:$PATH" eval/oracle/test.sh
+  PATH="$go_bin:$PATH" eval/oracle/test.sh
 }
 
 scorecard() {
@@ -232,6 +228,7 @@ rules() {
   step "No tracked file lies under a .lake directory" .github/scripts/no-tracked-lake.sh
   step "A force-added file under .lake fails that check" .github/scripts/no-tracked-lake.test.sh
   step "shellcheck over the shell scripts under run/" .github/scripts/run-shellcheck.sh
+  step "actionlint over the workflow files" .github/scripts/actionlint.sh
 }
 
 build() {
@@ -259,7 +256,7 @@ eval_lane() {
   step "Judged files pass gate 1 before any build" lake exe mitos-gate accept --all --lint-only
   step "Example workspace builds" bash -c 'cd examples/acme && lake build'
   step "eval/diff builds, its go.mod pins match the GoMod corpus, and its lake test passes, with mitos-diff --refresh on the pinned Go" diff_runner
-  step "The Go and Python oracles pass eval/oracle/test.sh with the pinned Go and PyYAML: refresh.sh writes and checks a corpus, and every planted mutant is caught" oracle_test
+  step "The Go and Lean oracles pass eval/oracle/test.sh with the pinned Go and the vendored L4YAML: refresh.sh writes and checks a corpus, and every planted mutant is caught" oracle_test
   step "Scorecard on every fixture (precision and recall per edge type against hand labels)" scorecard
   step "The Lean import reader and its Lake provider rule match the hand labels of eval/oracle/leanimport" lean_imports
   step "The mutant suites: every case prepares as its manifest says and a case claims every Challenge theorem, the runner reuses core's packages without changing or fetching them and stops when one is missing, and its generator, aggregate and refuter do and refuse what they must (lake test)" lake --dir eval/mutants test -- --jobs 2 --record-dir "$out/mutants"

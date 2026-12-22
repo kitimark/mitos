@@ -20,14 +20,17 @@ mutants = [
     ("empty keys pass", "expected.go", '\t\tif f.Key == "" {', "\t\tif false {"),
     ("a refused case does not stop the write", "refresh.go", "\tif len(refused) > 0 {", "\tif false {"),
     ("stray case files pass", "refresh.go", "\tif !slices.Equal(files, pinned) {", "\tif false {"),
-    ("ghauses applies merge keys", "ghauses.py", "class Loader(yaml.BaseLoader):", "class Loader(yaml.SafeLoader):"),
-    ("ghauses skips job-level uses", "ghauses.py", '        if "uses" in job:\n            yield scalar(job["uses"], f"jobs.{job_id}.uses")\n', ""),
-    ("ghauses reads the last repeated key", "ghauses.py", "                if key.value in seen:", "                if False:"),
+    ("ghauses applies merge keys", "ghauses.lean", "if text? k = some key then", "if text? k = some key ∨ text? k = some \"<<\" then"),
+    ("ghauses skips job-level uses", "ghauses.lean", "return (← direct job v) ++ (← gather", "return (← gather"),
+    ("ghauses reads the last repeated key", "ghauses.lean", "  check doc.value\n", ""),
     ("check mode writes", "refresh.go", "\t\tif check {\n\t\t\tstate = \"differs\"\n\t\t}\n", ""),
     ("the summary drops the tool", "refresh.go", "state, tool)", "state, \"\")"),
     ("goenv ignores shadowing of a dot import", "goenv.go", "return imp.dot && !declaredInFile(fun) && envReaders[fun.Name]", "return imp.dot && envReaders[fun.Name]"),
     ("the control-character rule lets DEL pass", "expected.go", "\t\t\tif r < 0x20 || r == 0x7f {", "\t\t\tif r < 0x20 {"),
-    ("ghauses refuses only a repeated uses", "ghauses.py", "                if key.value in seen:", "                if key.value == \"uses\" and key.value in seen:"),
+    ("ghauses refuses only a repeated uses", "ghauses.lean", "    if t ∈ ts then", "    if t = \"uses\" ∧ t ∈ ts then"),
+    ("ghauses reads the first of two documents", "ghauses.lean", "  let #[doc] := docs | throw", "  let some doc := docs[0]? | throw"),
+    ("ghauses leaves aliases unresolved", "ghauses.lean", "TokenParser.parseYaml src", "TokenParser.parseYamlRaw src"),
+    ("a refusal of ghauses is lost", "ghauses.go", "reading{err: fmt.Errorf(\"ghauses.lean refuses it: %s\", *answer.Refused)}", "reading{}"),
     ("refresh writes a new file and renames it", "refresh.go", "\t\tif err := os.WriteFile(path, want, 0o644); err != nil {", "\t\tif err := errors.Join(os.WriteFile(path+\".new\", want, 0o644), os.Rename(path+\".new\", path)); err != nil {"),
     ("refresh rewrites an unchanged file", "refresh.go", "\tcase \"written\":", "\tcase \"written\", \"unchanged\":"),
     ("refresh follows links", "refresh.go", "\tif !dir && !fi.Mode().IsRegular() {", "\tif !dir && fi.IsDir() {"),
@@ -119,7 +122,8 @@ mutants = [
     ("a new import has no leanimpact label", "leanimpact/testdata/workspace/repos/app/App/Alone.lean", "def alone := 0", "import Left.Base\ndef alone := 0"),
 ]
 
-env = dict(os.environ, GOTOOLCHAIN="local", GOWORK="off", GOENV="off", GOFLAGS="", GOPROXY="off", CGO_ENABLED="0")
+env = dict(os.environ, GOTOOLCHAIN="local", GOWORK="off", GOENV="off", GOFLAGS="", GOPROXY="off", CGO_ENABLED="0",
+           MITOS_ROOT=str(src.resolve().parents[1]))
 # Four at a time, each in a folder of its own: go test -count=1 runs serially 175 s, 4 at a time 68 s.
 JOBS = 4
 
@@ -134,7 +138,9 @@ def run(i, mutant):
     p.write_text(text.replace(old, new))
     package = "./" + file.split("/")[0] if "/" in file else "."
     # One failing test catches the mutant, so -failfast skips only tests that cannot change the verdict.
-    r = subprocess.run(["go", "test", "-count=1", "-failfast", package], cwd=dir, env=env, capture_output=True, text=True)
+    # Each GhaUses subtest starts Lean. Without them, a mutant of another file must fail another test.
+    skip = [] if file.startswith("ghauses.") else ["-skip", "/^GhaUses$"]
+    r = subprocess.run(["go", "test", "-count=1", "-failfast", *skip, package], cwd=dir, env=env, capture_output=True, text=True)
     shutil.rmtree(dir)
     return r.returncode != 0
 

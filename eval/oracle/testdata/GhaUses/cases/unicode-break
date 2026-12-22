@@ -1,0 +1,7 @@
+on: push
+jobs:
+  a:
+    steps:
+      - run: a # c         uses: hidden/separator@v1
+      - run: b # c        uses: hidden/next-line@v1
+      - uses: octo/seen@v1

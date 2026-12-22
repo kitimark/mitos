@@ -84,7 +84,7 @@ func TestSummaryNamesTheTools(t *testing.T) {
 	for model, want := range map[string]*regexp.Regexp{
 		"GoImport": regexp.MustCompile(`^GoImport: [0-9]+ cases, \d+ rows, written \(go1\.\d+\.\d+\)$`),
 		"GoEnv":    regexp.MustCompile(`^GoEnv: [0-9]+ cases, \d+ rows, written \(go1\.\d+\.\d+\)$`),
-		"GhaUses":  regexp.MustCompile(`^GhaUses: [0-9]+ cases, \d+ rows, written \(python 3\.\d+\.\d+, PyYAML 6\.0\.1\)$`),
+		"GhaUses":  regexp.MustCompile(`^GhaUses: [0-9]+ cases, \d+ rows, written \(lean 4\.\d+\.\d+(-rc\d+)?, L4YAML [0-9a-f]{8}\)$`),
 	} {
 		t.Run(model, func(t *testing.T) {
 			line, _, err := refresh(copyCorpus(t, model), false)
@@ -135,36 +135,53 @@ var refusals = []struct{ model, file, needle string }{
 	{"GoImport", "empty-key", "an empty key"},
 	{"GoImport", "del-key", "a key with a control character"},
 	{"GoEnv", "syntax", "go/parser refuses it"},
-	{"GhaUses", "two-docs", "expected a single document"},
+	{"GhaUses", "two-docs", "expected a single document, found 2"},
 	{"GhaUses", "jobs-list", "jobs is not a mapping"},
 	{"GhaUses", "no-jobs", "the workflow has no jobs"},
-	{"GhaUses", "uses-mapping", "jobs.a.steps[0].uses is not a scalar"},
-	{"GhaUses", "surrogate", "UnicodeEncodeError"},
+	{"GhaUses", "uses-mapping", "the uses of a step of jobs.a is not a scalar"},
+	{"GhaUses", "surrogate", "unicode escape out of range"},
 	{"GhaUses", "newline-key", "a key with a control character"},
-	{"GhaUses", "bad-yaml", "ghauses.py refuses it"},
+	{"GhaUses", "bad-yaml", "L4YAML refuses it"},
 	{"GhaUses", "empty-uses", "an empty key"},
-	{"GhaUses", "not-utf8", "UnicodeDecodeError"},
+	{"GhaUses", "not-utf8", "the file is not UTF-8"},
 	{"GhaUses", "repeated-key", "the key 'uses' is repeated"},
 	{"GhaUses", "repeated-jobs", "the key 'jobs' is repeated"},
 	{"GhaUses", "repeated-job", "the key 'a' is repeated"},
 	{"GhaUses", "repeated-steps", "the key 'steps' is repeated"},
+	{"GhaUses", "nested-repeat", "the key 'k' is repeated"},
+	{"GhaUses", "complex-key", "a key is not a scalar"},
+	{"GhaUses", "own-alias", "the alias 'j' is not resolved"},
+	{"GhaUses", "no-document", "expected a single document, found 0"},
 }
 
+// One corpus holds every refused case of a model, because each GhaUses refresh starts Lean.
 func TestRefusedCaseWritesNothing(t *testing.T) {
-	for _, r := range refusals {
-		t.Run(r.model+"/"+r.file, func(t *testing.T) {
+	for model := range oracles {
+		t.Run(model, func(t *testing.T) {
 			t.Parallel()
-			dir := copyCorpus(t, r.model)
-			addCase(t, dir, "refused", read(t, filepath.Join("testdata", "refuse", r.model, r.file)))
+			dir := copyCorpus(t, model)
+			needles := map[string]string{}
+			for _, r := range refusals {
+				if r.model == model {
+					addCase(t, dir, "refused-"+r.file, read(t, filepath.Join("testdata", "refuse", model, r.file)))
+					needles[model+"/refused-"+r.file+": "] = r.needle
+				}
+			}
 			sentinel := []byte("left as it was\n")
 			must(t, os.WriteFile(filepath.Join(dir, "expected.tsv"), sentinel, 0o644))
 			_, _, err := refresh(dir, false)
 			if err == nil {
-				t.Fatal("refresh accepted the case")
+				t.Fatal("refresh accepted the cases")
 			}
-			for _, needle := range []string{r.model + "/refused: ", r.needle, r.model + ": expected.tsv not written"} {
-				if !strings.Contains(err.Error(), needle) {
-					t.Fatalf("no %q in %q", needle, err)
+			lines := strings.Split(err.Error(), "\n")
+			if last := lines[len(lines)-1]; last != model+": expected.tsv not written" {
+				t.Errorf("the last line is %q", last)
+			}
+			for name, needle := range needles {
+				if !slices.ContainsFunc(lines, func(l string) bool {
+					return strings.HasPrefix(l, name) && strings.Contains(l, needle)
+				}) {
+					t.Errorf("no line %q with %q in\n%s", name, needle, err)
 				}
 			}
 			if got := read(t, filepath.Join(dir, "expected.tsv")); !bytes.Equal(got, sentinel) {

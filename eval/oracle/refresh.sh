@@ -15,6 +15,7 @@ if [ "${1:-}" = --check ] && [ $# -eq 1 ]; then
   set -- --check "$root"/examples/acme/Models/*/Corpus
   [ $# -gt 1 ] || { echo "refresh.sh: no corpus under examples/acme/Models/*/Corpus" >&2; exit 2; }
 fi
+export MITOS_ROOT="$root"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 (cd "$here" && go build -trimpath -o "$work/oracle" .) || { echo "refresh.sh: eval/oracle does not build" >&2; exit 2; }
