@@ -1,0 +1,3 @@
+# environment	repository	path	helper	owner	part
+demo	demo	Demo/Proofs.lean	Demo.Impl.pick.eq_1	pick	type
+demo	demo	Demo/Proofs.lean	Demo.Impl.pick.eq_1	pick	value

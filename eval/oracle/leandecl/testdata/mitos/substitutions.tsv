@@ -1,0 +1,2 @@
+# id	repository	path	attribute	kind	from	to	theorem
+indexed	mitos	run/MitosRun/ResolveIndexed.lean	9317:csimp	csimp	resolve	indexed	csimp

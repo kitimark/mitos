@@ -1,0 +1,3 @@
+# id	repository	path	attribute	kind	from	to	theorem
+swap-1	demo	Demo/Swap.lean	114:csimp	csimp	pick	fast	swap
+swap-2	demo	Demo/Swap.lean	260:implemented_by	implemented_by	slow	unproved	-
