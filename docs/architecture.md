@@ -127,6 +127,60 @@ No positive key can appear for the first time on withdrawal. This is why ranking
 belongs in presentation. Reverse impact follows both providers and intermediate
 repositories in the chosen dependency view.
 
+## Lean source analysis
+
+The [Lean pilot](../plan/phase-4.md#lean-source-pilot) asks three different questions.
+Which modules can reach this one by imports? Which declarations refer to this
+constant? Which proofs or builds should a maintainer inspect? A route through
+imports can explain how a name became available. It cannot establish which
+declaration used it, whether an import is necessary or whether a build will fail.
+
+### Subjects and evidence
+
+A module belongs to a pinned repository and Lake package in a specific build
+context. Record the toolchain, dependency revisions, target, source roots and
+module name. A declaration adds its originating module, environment and qualified
+name. Keep the challenge and solution environments separate even when both declare
+`Mitos.Impl.resolve`. Preserve the source path, blob and file role on each occurrence.
+
+| Relation | Support and limits |
+|---|---|
+| Explicit import | Keep the original name span, order and public, meta and all modifiers. Distinguish implicit imports. Resolve the name separately against the visible module inventory. |
+| Module provider | Derive the name from the pinned path and reviewed Lake mapping. Retain the mapping and path as premises. A file can omit its own module name. Never invent a provider span. |
+| Module impact | Follow positive-length import steps in reverse within scope. Keep the original import witnesses. Derive repository summaries separately so two modules in Mitos stay distinguishable. |
+| Declaration reference | Tie each spelling and byte range to a declaration in its environment. Qualifiers and aliases can make the spelling differ from the declaration name. |
+| Type, body or proof dependency | Identify the referencing declaration and the part of its elaborated term that uses the constant. Preserve the distinction between a source occurrence and a generated helper. |
+| Implementation and optimization | Link a specification to its implementation through the reviewed obligation. Distinguish an equality theorem, its compiler registration and an observed execution. |
+
+For example, [Tables](../run/MitosRun/Tables.lean) can reach a Batteries module
+through several Mathlib import paths. Withdrawing one path removes its witness.
+Keep a value while another support survives. If the inventory is incomplete,
+report the gap even when one provider remains. Evaluate each path under the
+actual import flags before claiming visibility. A bounded path listing must
+disclose its bound separately from the reachability result.
+
+### Trust boundary
+
+Follow the [admission contract](#extraction-and-admission) for source occurrences
+and prove provider derivation separately. Before a relation can support a verified
+answer, specify its supported forms, prove occurrence coverage and the applicable
+[resolver properties](../plan/phase-4.md#formal-guarantees), and replay from
+independently trusted pins. Reading an import header with Lean is useful for
+comparison. It does not by itself satisfy the extractor obligations.
+
+Keep unaccepted findings in a separately labelled diagnostic part of the typed
+result. If retained for offline use, bind them to the snapshot, build inputs,
+toolchain and artifact digests. A matching digest establishes identity only.
+Ignore mismatched data and report affected coverage. Never load a project's code
+or execute its build to answer an offline query. Collect compiler data only in a
+separate, controlled build of trusted inputs.
+
+Diagnostics cannot become premises for admitted relations, change verified
+status or close an evidence gap. Removing them leaves every admitted answer,
+witness and assumption unchanged. Keep diagnostics about generated code, tests
+and missing metadata visible to readers even when a verified answer exists.
+A search that omits a module cannot establish absence there.
+
 ## Library boundaries
 
 Start with the [pinned libraries](../core/lake-manifest.json) and the
@@ -180,6 +234,13 @@ the one path to North. A renderer may group witnesses under an answer. It cannot
 choose a winner, recompute status or drop an alternative. Reference IDs resolve
 within the result and identify their originating snapshot.
 
+The [Lean pilot](#lean-source-analysis) adds scoped module and declaration
+subjects to this contract. Use the same typed answers for import paths, reverse
+impact and declaration uses. Include the relation, supporting locations, coverage
+and trust of each finding. Preserve that distinction in text, JSON and later MCP.
+A successful query may have only diagnostic findings. These findings are
+structured result data. Operational messages still go to stderr.
+
 ### CLI and JSON
 
 The planned interface uses `--json` on each offline query. For example, these two
@@ -198,7 +259,7 @@ mitos trace --snapshot scan.json --repo checkout --path client.go --byte 42 --en
 | `explain` | Directed consumer and provider pair |
 | Graph export | Dependency view with support for each edge |
 
-In JSON mode write one versioned document to stdout, with diagnostics on stderr.
+In JSON mode write one versioned document to stdout and send operational messages to stderr.
 Keep ordering deterministic. Preserve exact source strings and byte offsets.
 The top level carries a query contract `version` and exactly one of `result` or
 `error`. An empty, ambiguous or incomplete answer is a successful `result` with exit

@@ -9,12 +9,15 @@ contract serves both the human-readable CLI and machine-readable JSON.
 The [architecture](../docs/architecture.md) defines the evidence and answer contracts.
 This plan replaces the defaults in [the original draft](https://github.com/kitimark/mitos/issues/1310).
 The [Phase 4 milestone](https://github.com/kitimark/mitos/milestone/20) tracks work and status.
-These are release criteria. The [current runner](../run/README.md) still uses the Phase 3 graph.
+The release criteria below cover the Go trace and existing capabilities. The
+[Lean source pilot](#lean-source-pilot) runs in parallel. The
+[current runner](../run/README.md) still uses the Phase 3 graph.
 
 ## Scope
 
-Use one end-to-end case to set the boundaries of the new core. Start with independently
-labelled pinned repositories containing a direct Go gRPC call, a generated client,
+Use the [independently labelled Go trace](../eval/oracle/trace/README.md) to set the
+boundaries of the new core. Start with pinned repositories containing a
+direct Go gRPC call, a generated client,
 proto declarations, explicit server registrations and concrete handler definitions.
 Support one reviewed YAML form mapping a workload's environment key to a service in
 a named environment. Show where the client uses the key. Both ends of the mapping
@@ -37,6 +40,26 @@ with dotless first components. Such a name alone cannot establish standard-libra
 Begin with the current pins and Mitos's occurrence, admission and replay proofs.
 Use a new dependency only for a demonstrated gap. The [Phase 4 audit](../reports/phase-4-libraries.md)
 records what the existing proofs cover and what must still be established.
+
+## Lean source pilot
+
+Use Mitos to investigate its own Lean code. The pilot has separate success criteria
+and does not block the Go release. Start from the [pinned study](../reports/lean-source-study.md).
+Label expected occurrences, paths and gaps independently of the extractor. The study's
+counts describe one revision and sample. They are unsuitable as acceptance labels.
+
+| Stage | What a maintainer can check |
+|---|---|
+| 4A · Imports and Lake | Locate each explicit import by byte span and flags. Derive possible providers from the pinned package, target and source roots. Preserve ordinary and meta imports of the same name. Distinguish the gate and runner `Main` modules. Report missing or ambiguous providers. |
+| 4B · Module impact | Explain alternative paths from Mitos through Mathlib to Batteries and list downstream modules of `Mitos.Impl.Resolve`. Compare with an independent traversal. Check a cycle, an isolated root, missing pins and removal of one support followed by the last. Preserve the repository view. |
+| 4C · Declarations and proofs | Locate uses of `Mitos.Impl.resolve` and the Batteries lemma. Separate the challenge stub, implementation, proof references, compiler substitution, generated obligations and fixture text. Detect stale metadata and disclose any unexamined modules. |
+
+Use the [same query contract](../docs/architecture.md#shared-query-contract) for CLI text
+and versioned JSON. Compare scope, witness IDs, evidence, verification state and gaps
+in both outputs. In a control run, omit, corrupt or replace the compiler data. The
+[trusted answers](../docs/architecture.md#lean-source-analysis) must stay identical.
+Apply the [formal guarantees](#formal-guarantees) to every relation before accepting it.
+Keep the pilot results separate from the Go oracle and dependency regression totals.
 
 ## Exit criteria
 
@@ -150,6 +173,10 @@ run, benchmarks and independent checker for the same release.
 
 The next interface is [MCP](goal.md#application-interfaces). It will use the
 tested query contract. Phase 4 ships without an MCP server or a web application.
+Repeat the Lean cases through MCP. Compare runs with and without Mitos on the same
+pins and task prompts, keeping the editor and search tools available in both.
+Report correct locations, missed alternatives, unsupported claims, files inspected
+and time to the first correct answer, with run counts and spread.
 
 Keep typed Lean rules and factor shared lemmas from working examples. Defer a general
 rule language, broad module-prefix matching, general proto import resolution, extra
