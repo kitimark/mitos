@@ -18,6 +18,9 @@ This file keeps the project's end goal and tracks how far Mitos is from it. Each
   Keep existing capabilities and formal guarantees. Backward compatibility is unnecessary.
 - **[Owner]** Deliver the [shared query contract, CLI and JSON](#application-interfaces)
   in Phase 4. Add MCP next and a local web explorer later.
+- **[Owner]** Use [Mitos's own Lean sources](#lean-source-investigations) to test
+  dependency analysis during Phase 4. Learn which investigations help maintainers
+  and AI coding agents. Keep the Go trace and existing guarantees intact.
 - **[Repo]** "Mitos maps how repositories relate (package dependencies, API calls, deployment
   wiring) as a graph in which every edge carries its evidence and the assumptions it rests on"
   (`README.md`). Extractors, including ones AI agents write for a team's own conventions, are
@@ -35,6 +38,8 @@ This file keeps the project's end goal and tracks how far Mitos is from it. Each
 5. **[Proposal]** What could break, through every hop, if I change this? The core defines this
    as `Affects`, reverse reachability (`core/Mitos/Core/Graph.lean`).
 6. **[Proposal]** Which other repositories may this pull request affect?
+7. **[Owner]** Which Lean modules and proofs should I inspect before changing a
+   definition or upgrading a dependency? What evidence connects them?
 
 Every answer names the repository, commit, path and byte span of each fact it rests on.
 
@@ -63,6 +68,20 @@ tracks implementation.
 | Call, contract, registration and definition | No end-to-end query | Direct Go gRPC trace, including candidate source locations |
 | Deployment | No extracted service bindings | One scoped, anchored YAML binding form |
 | Reverse impact | `Affects` in the [core](../core/Mitos/Core/Graph.lean) | Retain reachability guarantees. A dedicated command and PR checks remain future work. |
+| Lean source analysis | No accepted Lean source extractor | [Parallel pilot](phase-4.md#lean-source-pilot) on Mitos, with module impact and declaration diagnostics |
+
+## Lean source investigations
+
+**[Owner]** Start with pinned Mitos, Mathlib and Batteries. Use the
+[three investigations](../reports/lean-source-study.md) to test how well the shared
+contract explains a resolver edit, a library upgrade and a change to an extractor
+obligation. Show the source behind each step and distinguish possible impact from
+a demonstrated failure.
+
+**[Repo]** The [architecture](../docs/architecture.md#lean-source-analysis) keeps
+compiler diagnostics separate from admitted evidence. Use CLI text and JSON first.
+After Phase 4, test the same questions through MCP and compare agents with and
+without Mitos. Measure answer quality before claiming a productivity gain.
 
 ## Client-to-server tracing
 
@@ -91,7 +110,8 @@ evidence, conflicting bindings, occurrence coverage and exact retraction.
    Review each model and its independent cases before widening claims.
 
 Broader Go and proto import linking, reusable rule libraries, additional GhaUses YAML
-forms, extraction from JSON and TOML files, Maven and other languages remain future work.
+forms, extraction from JSON and TOML files, Maven and languages beyond the Lean pilot
+remain future work.
 Incremental runs must agree with a full scan before replacing it.
 
 ### What the proofs must preserve

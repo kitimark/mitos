@@ -20,6 +20,18 @@ the correctness of its own public JSON responses.
 | Impact | [`Relation.TransGen`](../core/Mitos/Core/Graph.lean) and Mathlib `TransGen.mono` | Keep provider and through-repository steps. An isolated root must remain distinct from a real cycle. Revisit [CSLib bounded paths](https://github.com/leanprover/cslib/blob/96d264a41f1584f752bfc3f1542e13349eed8526/Cslib/Foundations/Relation/RelatesInSteps.lean) for later wrappers. |
 | CLI and replay | [Cli parsing](https://github.com/leanprover/lean4-cli/blob/34f029c3662d55f9d83b8231c636030769aaa555/Cli/Basic.lean#L1560-L1567), [Mitos argument handling](../run/MitosRun/Cli.lean) and [strict decoding and replay](../run/MitosRun/Verify.lean) | Retain required-field validation and machine-readable errors. Replay independently from trusted pins. No response can confer verification on itself. |
 
+## Lean source pilot
+
+Use [the pinned cases](lean-source-study.md) to test these choices. Keep compiler
+APIs outside trusted extraction until the [proof obligations](../docs/architecture.md#lean-source-analysis)
+for their claims are met.
+
+| Need | Reuse | Check separately |
+|---|---|---|
+| Import occurrence | [Gate header parsing](../gate/MitosGate/ImportsCli.lean) and [Lean's header syntax](https://github.com/leanprover/lean4/blob/v4.37.1/src/Lean/Elab/Import.lean#L29-L43) | A list of names loses spans and modifiers. Retain repeated imports and prove coverage for the supported grammar. |
+| Provider and impact | [Lake pin checks and module inventory](../gate/MitosGate/Lock.lean), [loaded modules](../gate/MitosGate/Loaded.lean) and the existing reachability proof | Check the source root and build context. Prove the typed module step and its projection. Keep the repository impact theorem. |
+| Declaration and proof navigation | [Lean reference metadata](https://github.com/leanprover/lean4/blob/v4.37.1/src/Lean/Server/References.lean#L206-L216), [constant traversal](../gate/MitosGate/SuitesAudit.lean) | Match artifacts to pinned inputs, convert editor ranges to checked UTF-8 spans and disclose omitted bodies, generated helpers and unresolved references. |
+
 ## Why own the response codec
 
 A round trip through a JSON value may still lose information in the printed bytes.
