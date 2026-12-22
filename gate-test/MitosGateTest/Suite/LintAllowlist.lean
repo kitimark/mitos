@@ -714,7 +714,27 @@ def libraryPairs : List (Array Lean.Name × Option String) :=
 
 def ruleIds (rs : List Lint.Rule) : String := ", ".intercalate (rs.map (·.id))
 
+/-- A multibyte prefix, two banned components at the same position, a hash command,
+a parser option and an ignored literal. Compare the actual diagnostics in order. -/
+def checkTokenPositions : CheckM Unit := do
+  let fm := Lean.FileMap.ofString "λ sorry.axiom\n#bad doc.verso"
+  let atom (p : Nat) (s : String) : Lean.Syntax :=
+    .atom (.synthetic ⟨p⟩ ⟨p + s.utf8ByteSize⟩ true) s
+  let header := atom 3 "sorry.axiom"
+  let cmd := Lean.Syntax.node .none `null #[atom 15 "#bad", atom 20 "doc.verso",
+    .node .none Lean.strLitKind #[atom 3 "unsafe"]]
+  let tokens := Lint.tokensOf fm cmd (Lint.tokensOf fm header #[])
+  for opts in [#[], #[(1, 3), (2, 6)]] do
+    for heads in [#[], #[(2, 1)]] do
+      let spec := Lint.tokenRules tokens "plugins" [] opts heads
+      let actual := Lint.checkTokensFast fm header #[cmd] "plugins" [] opts heads
+      let lines := fun (vs : Array Lint.Violation) => vs.map (·.render "sample")
+      expect "the token scan preserves positions, exemptions and diagnostic order"
+        (lines actual == lines spec && actual.size == (if opts.isEmpty then 3 else 1) +
+          (if heads.isEmpty then 1 else 0)) (toString (lines actual))
+
 def run (ctx : Context) : CheckM Unit := do
+  checkTokenPositions
   let first : Lint.Rule := .banned "term"
   let second : Lint.Rule := .banned "term%"
   let words := Lint.wordLookup [.parse, first, second]
