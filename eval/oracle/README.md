@@ -124,3 +124,6 @@ imports and their Lake providers. `refresh.sh` does not write them either.
 
 **The Lean declaration labels.** [`leandecl/`](leandecl/README.md) holds the hand labels of the uses
 of three Lean declarations, with their proof dependencies. `refresh.sh` does not write them either.
+
+**The Lean impact labels.** [`leanimpact/`](leanimpact/README.md) holds the hand labels of Lean import
+paths and module impact. `refresh.sh` does not write them either.

@@ -1,0 +1,26 @@
+name = "wild"
+
+[[require]]
+name = "right"
+path = "../right"
+
+[[require]]
+name = "left"
+path = "../left"
+
+[[require]]
+name = "kit"
+path = "kit"
+
+[[lean_lib]]
+name = "Wild"
+
+[[lean_lib]]
+name = "Shared"
+
+[[lean_exe]]
+name = "wild"
+root = "Main"
+
+[[lean_lib]]
+name = "Twin"

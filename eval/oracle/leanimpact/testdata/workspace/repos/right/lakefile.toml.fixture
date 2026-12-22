@@ -1,0 +1,12 @@
+name = "right"
+allowImportAll = true
+
+[[require]]
+name = "left"
+path = "../left"
+
+[[lean_lib]]
+name = "Right"
+
+[[lean_lib]]
+name = "Shared"

@@ -1,0 +1,4 @@
+# context	repository	dir	steps
+core	mitos	core	asked
+run	mitos	run	asked
+score	mitos	eval/score	asked

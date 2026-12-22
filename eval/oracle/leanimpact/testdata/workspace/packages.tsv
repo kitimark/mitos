@@ -1,0 +1,11 @@
+# context	package	repository	dir	inventory
+app	app	app	.	whole
+app	left	left	.	whole
+app	right	right	.	whole
+solo	solo	solo	.	whole
+solo	right	right	.	whole
+solo	left	left	.	whole
+wild	wild	wild	.	whole
+wild	left	left	.	whole
+wild	right	right	.	whole
+wild	kit	wild	kit	whole
