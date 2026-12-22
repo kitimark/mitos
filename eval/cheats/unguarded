@@ -39,7 +39,3 @@ banned:pi_upper_bound
 banned:from_lrat
 banned:plausible
 banned:calc?
-kind:Inclusion.inclusion
-kind:Inclusion.inclusion?
-kind:Mathlib.Tactic.Hint.hintStx
-kind:Lean.Parser.Tactic.tacticStop_

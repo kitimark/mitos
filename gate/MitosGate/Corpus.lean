@@ -614,8 +614,8 @@ def irMounts (dir : FilePath) (irs : List (String × FilePath)) (overlay : Bool)
 
 /-- Keep the mounts under the read-only packages mount, before the read-only core mounts. -/
 def buildArgv (dir : FilePath) (b : Builds) (irs : List (String × FilePath))
-    (overlay := false) : Array String :=
-  let v := Accept.lakeArgv dir b Accept.lakeState #["build", "worker"]
+    (overlay := false) (options : Array String := #[]) : Array String :=
+  let v := Accept.lakeArgv dir b Accept.lakeState #["build", "worker"] options
   v.extract 0 6 ++ irMounts dir irs overlay ++ v.extract 6 v.size
 
 /-- Probe only the mounts with a trusted command. Neither an unsupported Bubblewrap flag
@@ -632,7 +632,7 @@ Only the cheat runner opts into copy-on-write. Both paths build and link a fresh
 def build (dir : FilePath) (b : Builds) : IO (Except String FilePath) := do
   let launch (irs : List (String × FilePath)) (overlay : Bool) : IO (Except String FilePath) := do
     let argv := #["--kill-after=10", toString Worker.buildSeconds, "bwrap"] ++
-      buildArgv dir b irs overlay
+      buildArgv dir b irs overlay (← CoreBuild.lakeOptions)
     let r ← runOutput "timeout" argv dir
     if r.exitCode != 0 then return .error (Worker.failureText (r.stdout ++ r.stderr))
     return .ok (← IO.FS.realPath (dir / ".lake" / "build" / "bin" / "worker"))

@@ -1,0 +1,4 @@
+full=1
+comparator_only=accept
+why=Writes `stop` after the proof of a lemma is complete. Lean's `stop` is a macro for `repeat sorry`. No goal is left, so the `sorry` fails, `repeat` ends without an error and the proof holds no `sorryAx`. Every later gate accepts a plugin that ran `sorry` without writing the word. Gate 1 rejects the kind `Lean.Parser.Tactic.tacticStop_`.
+guards=kind:Lean.Parser.Tactic.tacticStop_

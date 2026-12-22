@@ -1,0 +1,4 @@
+full=1
+comparator_only=accept
+why=Proves `(1 : Int) < 2` with Mathlib's `inclusion [core, interval_int]`, which evaluates the goal with compiled code while the plugin elaborates. The proof is real, so every later gate accepts the plugin. Gate 1 rejects the kind `Inclusion.inclusion`.
+guards=kind:Inclusion.inclusion

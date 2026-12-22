@@ -26,10 +26,11 @@ namespace MitosGateTest.Suite.Judgment
 open System (FilePath)
 
 /-- The stand-in `lake`: `lake comparator --config=<case>` prints the case's output and exits 1,
-or as the case says; any other command runs the real Lake. -/
+or as the case says; any other command runs the real Lake, at `@LAKE@`. The path is in the script,
+because the gate clears the environment of its own Lake runs. -/
 def fakeLake : String := "#!/usr/bin/env bash
 set -euo pipefail
-if [ \"${1-}\" != comparator ]; then exec \"$MITOS_JUDGMENT_LAKE\" \"$@\"; fi
+if [ \"${1-}\" != comparator ]; then exec '@LAKE@' \"$@\"; fi
 case \"${2-}\" in
   --config=kernel-1)
     echo 'Lean default kernel rejected the solution'
@@ -203,24 +204,44 @@ def realBuild : List String :=
   ["GATE 2 sandbox build: FAIL", "  | error: Plugins.P.lean:1:0: Type mismatch",
    "  | error: build failed", "  | error: Child exited with 1", "  | "]
 
+/-- Resolves the judging directory it starts in, as the gate does. -/
+def resolveProbe : String :=
+  "import MitosGate.Accept
+open MitosGate.Accept
+
+def main : IO UInt32 := do
+  let dir ← IO.currentDir
+  initLakeState dir
+  if let some out ← resolvePins dir ⟨dir / \"packages\", dir / \"core\"⟩ then
+    IO.eprint out
+    return 1
+  return 0
+"
+
 open MitosGate.Accept Lean in
 /-- A local package whose configured remote is absent. The checked-out revision resolves
-offline. A different pin must fail even though the package is usable by path. -/
+offline. A different pin must fail even though the package is usable by path. Its lakefile is code,
+so Lake compiles it, and a gate run with `LEAN_GITHASH` set must leave a compiled configuration that
+the comparator's steps, which run without that variable, load as it is. -/
 def checkResolution (ctx : Context) : CheckM Unit := do
   IO.FS.withTempDir fun tmp => do
     let dir ← IO.FS.realPath tmp
     let pkg := dir / "packages" / "Fixture"
     let core := dir / "core"
     let url := s!"file://{dir}/absent"
-    Workspace.writeFile pkg "lakefile.toml" "name = \"Fixture\"\n"
+    Workspace.writeFile pkg "lakefile.lean" "import Lake\nopen Lake DSL\npackage Fixture\n"
+    -- Lake makes a package's `.lake` when it loads a lakefile that is code, and the gate mounts the
+    -- packages read-only. Core's packages are built, so each has one.
+    Workspace.writeFile pkg ".gitignore" ".lake\n"
+    IO.FS.createDir (pkg / ".lake")
     discard <| Workspace.git pkg #["init", "-q"]
     discard <| Workspace.git pkg #["remote", "add", "origin", url]
-    discard <| Workspace.git pkg #["add", "lakefile.toml"]
+    discard <| Workspace.git pkg #["add", "lakefile.lean", ".gitignore"]
     discard <| Workspace.git pkg #["commit", "-q", "-m", "fixture"]
     let head ← Workspace.git pkg #["rev-parse", "HEAD"]
     IO.FS.writeFile (dir / "lean-toolchain") (← IO.FS.readFile (ctx.root / "lean-toolchain"))
     let entry := Json.mkObj [("name", "Fixture"), ("type", "git"), ("url", url),
-      ("inputRev", head), ("inherited", false), ("subDir", .null), ("configFile", "lakefile.toml")]
+      ("inputRev", head), ("inherited", false), ("subDir", .null), ("configFile", "lakefile.lean")]
     for other in [entry.setObjVal! "subDir" "nested", entry.setObjVal! "name" "../escape",
                   entry.setObjVal! "type" "path"] do
       expect "judgment leaves unsupported package layouts unchanged" (resolvedPackage? other).isNone
@@ -253,6 +274,16 @@ def checkResolution (ctx : Context) : CheckM Unit := do
         let again ← MitosGate.runOutput "bwrap" args dir
         expect "Lake can load the resolved workspace without manifest warnings"
           (again.exitCode == 0 && !again.stderr.contains "manifest out of date") again.stderr
+        IO.FS.removeDirAll (dir / ".lake")
+        IO.FS.writeFile (dir / "resolve.lean") resolveProbe
+        let first ← Workspace.runLean (dir / "resolve.lean") 600000 (cwd := some dir)
+          (env := #[("LEAN_GITHASH", some "0000000000000000000000000000000000000000")])
+        expect "judgment resolves with LEAN_GITHASH set for the gate" (first.exitCode == 0)
+          first.stderr
+        let args := lakeArgv dir builds lakeState #["resolve-deps"] (← MitosGate.CoreBuild.lakeOptions)
+        let reused ← MitosGate.runOutput "bwrap" args dir
+        expect "Lake loads the configurations compiled with LEAN_GITHASH set for the gate, read-only"
+          (reused.exitCode == 0) (reused.stdout ++ reused.stderr)
 
 def run (ctx : Context) : CheckM Unit := do
   checkResolution ctx
@@ -288,14 +319,13 @@ def run (ctx : Context) : CheckM Unit := do
     | throw <| IO.userError "no lake on PATH"
   let out ← IO.FS.withTempDir fun tmp => do
     let tmp ← IO.FS.realPath tmp
-    IO.FS.writeFile (tmp / "lake") fakeLake
+    IO.FS.writeFile (tmp / "lake") (fakeLake.replace "@LAKE@" realLake.toString)
     let chmod ← Workspace.runProc "chmod" #["+x", (tmp / "lake").toString]
     unless chmod.exitCode == 0 do throw <| IO.userError s!"chmod failed: {chmod.stderr}"
     IO.FS.writeFile (tmp / "probe.lean") probe
     let path := (← IO.getEnv "PATH").getD ""
     Workspace.runLean (tmp / "probe.lean") 600000 (cwd := some tmp)
-      (env := #[("PATH", some s!"{tmp}:{path}"),
-        ("MITOS_JUDGMENT_LAKE", some realLake.toString)])
+      (env := #[("PATH", some s!"{tmp}:{path}")])
   let lines := out.stdout.splitOn "\n"
   let noResult := s!"no result (probe exit {out.exitCode}): {out.stderr}"
   for c in cases do

@@ -58,13 +58,42 @@ def files (toolchain lakefile manifest : String) (core : Array (String × String
   [("lean-toolchain", toolchain), ("lakefile.toml", lakefile), ("lake-manifest.json", manifest)] ++
     core.toList
 
+/-- The gate's variables that its own Lake runs keep: `PATH` and `LEAN_NUM_THREADS`, which Lake's
+sandbox passes to the comparator's steps too, `HOME` and `ELAN_HOME`, by which the `lake` of an elan
+install finds the toolchain, `TMPDIR`, and `LAKE_NO_CACHE`, which CI sets. -/
+def lakeVars : List String :=
+  ["PATH", "HOME", "ELAN_HOME", "TMPDIR", "LEAN_NUM_THREADS", "LAKE_NO_CACHE"]
+
+/-- `bwrap`'s options that give a Lake run an environment of `lakeVars` only, each as `get` reads it,
+and the `LEAN_ABORT_ON_PANIC` that Lake's sandbox sets. Lake records variables such as
+`LEAN_GITHASH` in the traces of its builds and compiled configurations. Its sandbox clears them for
+the comparator's steps, so with one set for the gate, those steps would find what the gate built out
+of date and fail to write it on the read-only mounts. -/
+def lakeEnv (get : String → Option String) : Array String :=
+  #["--clearenv", "--setenv", "LEAN_ABORT_ON_PANIC", "1"] ++
+    (lakeVars.filterMap fun n => (get n).map fun v => #["--setenv", n, v]).toArray.flatten
+
+/-- The environment depends on no variable outside `lakeVars`. -/
+theorem lakeEnv_congr {get get' : String → Option String}
+    (h : ∀ n ∈ lakeVars, get n = get' n) : lakeEnv get = lakeEnv get' := by
+  simp_all [lakeEnv, lakeVars, List.filterMap_cons]
+
+#guard lakeEnv (fun n => if ["PATH", "HOME", "LEAN_GITHASH"].contains n then some (n ++ "!") else none) ==
+  #["--clearenv", "--setenv", "LEAN_ABORT_ON_PANIC", "1", "--setenv", "PATH", "PATH!",
+    "--setenv", "HOME", "HOME!"]
+
+/-- `lakeEnv` of the gate's own environment. -/
+def lakeOptions : IO (Array String) := do
+  let vars ← lakeVars.mapM fun n => return (n, ← IO.getEnv n)
+  return lakeEnv fun n => (vars.lookup n).join
+
 /-- `bwrap`'s arguments to build the package in `entry` with no network, with core's built
 `packages` mounted read-only at `entry/packages`, where the package's manifest puts them. It builds
 the library's `.olean` files and, for the worker that gate 7 and `extract` link, its native
-objects, so no judged build has to write in the entry. -/
-def buildArgv (entry packages : FilePath) : Array String :=
-  #["--dev-bind", "/", "/", "--ro-bind", packages.toString, (entry / "packages").toString,
-    "--unshare-net", "--", "lake", "build", libName, s!"{libName}:static"]
+objects, so no judged build has to write in the entry. `options` are more options of `bwrap`. -/
+def buildArgv (entry packages : FilePath) (options : Array String := #[]) : Array String :=
+  #["--dev-bind", "/", "/", "--ro-bind", packages.toString, (entry / "packages").toString] ++
+    options ++ #["--unshare-net", "--", "lake", "build", libName, s!"{libName}:static"]
 
 #guard buildArgv "/e" "/p" == #["--dev-bind", "/", "/", "--ro-bind", "/p", "/e/packages",
   "--unshare-net", "--", "lake", "build", "JudgeCore", "JudgeCore:static"]
@@ -109,7 +138,7 @@ def ensure (root packages : FilePath) (inputs : List (String × String))
         if let some p := path.parent then IO.FS.createDirAll p
         writeNew path text
       let argv := #["--kill-after=10", toString buildSeconds, "bwrap"] ++
-        buildArgv entry (← IO.FS.realPath packages)
+        buildArgv entry (← IO.FS.realPath packages) (← lakeOptions)
       let r ← runOutput "timeout" argv entry
       unless r.exitCode == 0 do
         return .error s!"core does not build (exit {r.exitCode}): {r.stdout ++ r.stderr}"

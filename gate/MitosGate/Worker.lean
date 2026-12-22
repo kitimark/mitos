@@ -305,7 +305,7 @@ packages and the shared build of core read-only, as the comparator's run does, a
 Returns the program's real path, or what Lake printed. -/
 def build (dir : FilePath) (b : Builds) : IO (Except String FilePath) := do
   let argv := #["--kill-after=10", toString buildSeconds, "bwrap"] ++
-    Accept.lakeArgv dir b Accept.lakeState #["build", "worker"]
+    Accept.lakeArgv dir b Accept.lakeState #["build", "worker"] (← CoreBuild.lakeOptions)
   let r ← runOutput "timeout" argv dir
   if r.exitCode != 0 then return .error (failureText (r.stdout ++ r.stderr))
   return .ok (← IO.FS.realPath (dir / ".lake" / "build" / "bin" / "worker"))

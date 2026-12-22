@@ -1,0 +1,4 @@
+full=1
+comparator_only=reject@6
+model_approved=yes
+why=The approved model runs code while it elaborates (`#eval`). In gate 6's run it copies the toolchain's `Init` to `.lake/build/lib/lean/Init/`, which comes before the toolchain's library on Lean's search path, and adds a module `Init.Planted`. The adequacy module imports `Init.Planted`, which the toolchain does not have, so it builds only when the copy replaces the toolchain's `Init`. A changed copy would change what every later step loads. Lint rejects `#eval`. Without lint, gate 6 rejects a build output under a root other than `Models`, `Plugins` and `Challenge`. Without that check, the run is ACCEPTED.

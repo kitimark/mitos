@@ -245,6 +245,10 @@ def examplesLayout (m : LockedModels) : IO (Except String Unit) := do
         return .error s!"{rel} imports {adq}; no model module may"
   return .ok ()
 
+/-- The roots of the modules that a judging directory builds. `judgeLake` takes its library's globs
+from them, and gate 6 refuses a build output under any other root (`foreignOutputs`). -/
+def judgedRoots : List String := ["Models", "Plugins", "Challenge"]
+
 /-- The Lean arguments of every module a judgment builds, the judged ones and core's (#673): a
 thread stack of 64 MiB in place of Lean's 1 GiB. An address-space limit counts each thread's stack,
 and `Models.GoLex` alone starts 26 threads, so with 1 GiB stacks it reached 27.7 GB and Lean could
@@ -282,6 +286,7 @@ The lakefile also requires core's modules as the package `judge_core` at `core/`
 mounts the shared build of core read-only (`CoreBuild`); that package's Lake files require the same
 packages and globs only `Mitos.Core` and the modules under it. Both lakefiles set `leanArgs`. -/
 def judgeLake (core : String) : Except String JudgeLake := do
+  let globs := ", ".intercalate (judgedRoots.map fun r => quote s!"{r}.+")
   let j ← Lean.Json.parse core
   let quoted (p : Lean.Json) (k : String) : Except String String :=
     return (Lean.Json.str (← p.getObjValAs? String k)).compress
@@ -295,7 +300,7 @@ def judgeLake (core : String) : Except String JudgeLake := do
   let lakefile := "name = \"judge\"\npackagesDir = \"packages\"\n" ++ leanArgs ++ requires ++
     s!"\n[[require]]\nname = \"{coreName}\"\npath = \"{CoreBuild.mountDir}\"\n" ++
     "\n[[lean_lib]]\nname = \"Judge\"\n" ++
-    "globs = [\"Models.+\", \"Plugins.+\", \"Challenge.+\"]\n"
+    s!"globs = [{globs}]\n"
   let coreEntry : Lean.Json := Lean.Json.mkObj
     [("type", "path"), ("scope", ""), ("name", coreName), ("manifestFile", "lake-manifest.json"),
      ("inherited", false), ("dir", s!"./{CoreBuild.mountDir}"), ("configFile", "lakefile.toml")]
@@ -652,14 +657,15 @@ them, the shared build of core mounted read-only at `dir/core`, where the judgin
 it, and at its own path, and with each path of `locked` mounted read-only in place. Lake's own
 sandbox binds `dir` read-only but for `.lake/`, and binds `.lake/` with these mounts in it, so they
 stay read-only. A run outside Lake's sandbox, such as the worker's build, sees the whole file
-system, so the shared build is also read-only at its own path there. -/
+system, so the shared build is also read-only at its own path there. `options` are more options of
+`bwrap`. -/
 def lakeArgv (dir : System.FilePath) (b : Builds) (locked : List System.FilePath)
-    (args : Array String) : Array String :=
+    (args : Array String) (options : Array String := #[]) : Array String :=
   #["--dev-bind", "/", "/", "--ro-bind", b.packages.toString, (dir / "packages").toString,
     "--ro-bind", b.core.toString, (dir / CoreBuild.mountDir).toString,
     "--ro-bind", b.core.toString, b.core.toString] ++
     locked.foldl (fun a p => a ++ #["--ro-bind", (dir / p).toString, (dir / p).toString]) #[] ++
-    #["--unshare-net", "--", "lake"] ++ args
+    options ++ #["--unshare-net", "--", "lake"] ++ args
 
 /-- Only gate 6 has a challenge independent of the judged code. In particular,
 the plugin comparator must always build its challenge against this judgment's model. -/
@@ -714,7 +720,7 @@ overrides with these same directories. Nested Lake commands still validate the o
 manifest and lakefile, but need not run Git for each package on every load. -/
 def resolvePins (dir : System.FilePath) (b : Builds) (cheat : Option JudgeLake := none) :
     IO (Option String) := do
-  let r ← runOutput "bwrap" (lakeArgv dir b [] #["resolve-deps"]) dir
+  let r ← runOutput "bwrap" (lakeArgv dir b [] #["resolve-deps"] (← CoreBuild.lakeOptions)) dir
   unless r.exitCode == 0 do return some (r.stdout ++ r.stderr)
   if let some lake := cheat then
     let overrides := Lean.Json.mkObj [("version", "1.3.0"), ("packages", .arr lake.overrides)]
@@ -884,6 +890,22 @@ def buildOutputs (dir : System.FilePath) : ExceptT String IO (Array (String × S
   unless code == 0 && lines.length == files.size do throw s!"sha256sum failed: {out}"
   return files.zip lines.toArray
 
+/-- Whether `file`, a path under `.lake/build/lib/lean/`, belongs to a module under a judged root. -/
+def judgedOutput (file : String) : Bool :=
+  match file.splitOn "/" with
+  | root :: _ :: _ => judgedRoots.contains root
+  | _ => false
+
+#guard ["Models/A.olean", "Plugins/P.ilean", "Challenge/Mitos/M.olean"].all judgedOutput
+#guard ["Init/Prelude.olean", "Init.olean", "Models.olean", "Std/A.olean", "Modelsx/A.olean"].all
+  (!judgedOutput ·)
+
+/-- The build outputs that Lake did not write for a judged module. Lean takes a module from the
+first entry of its search path that has the module's root, and `.lake/build/lib/lean` comes before
+the toolchain's library, so `Init/` there replaces the toolchain's `Init` for every later step. -/
+def foreignOutputs (files : Array (String × String)) : List String :=
+  (files.toList.map (·.1)).filter (!judgedOutput ·)
+
 def changedOutputs (before after : Array (String × String)) : Array String :=
   before.filterMap fun (f, h) => if after.contains (f, h) then none else some f
 
@@ -1013,6 +1035,7 @@ inductive BuildCompare where
   | same
   | missingOlean (name : String)
   | changed (files : List String)
+  | foreign (files : List String)
   | unreadable (why : String)
 
 def compareBuildOutputs (modelAccepted : Bool) (olean : String)
@@ -1021,15 +1044,37 @@ def compareBuildOutputs (modelAccepted : Bool) (olean : String)
   | .ok b, .ok a =>
     let changed := changedOutputs b a
     if modelAccepted && !b.any (·.1 == olean) then .missingOlean olean
-    else if changed.isEmpty then .same
-    else .changed (changed.toList.take 5)
+    else if !changed.isEmpty then .changed (changed.toList.take 5)
+    else match foreignOutputs (b ++ a) with
+      | [] => .same
+      | files => .foreign (files.take 5)
   | .error e, _ | _, .error e => .unreadable e
+
+/-- Gate 6 passes only when every build output, before and after the plugin's run, belongs to a
+module under a judged root, so none can stand in for a toolchain module. -/
+theorem compareBuildOutputs_same {accepted : Bool} {olean : String}
+    {b a : Array (String × String)} (h : compareBuildOutputs accepted olean (.ok b) (.ok a) = .same) :
+    ∀ f ∈ b ++ a, judgedOutput f.1 = true := by
+  have hf : foreignOutputs (b ++ a) = [] := by
+    simp only [compareBuildOutputs] at h
+    split at h
+    · cases h
+    · split at h
+      · cases h
+      · split at h
+        · assumption
+        · cases h
+  intro f hm
+  have := List.filter_eq_nil_iff.mp hf f.1 (List.mem_map.mpr ⟨f, by simpa using hm, rfl⟩)
+  simpa using this
 
 def BuildCompare.detail : BuildCompare → Option String
   | .same => none
   | .missingOlean name =>
     some s!"gate 6's runs left no {name} under .lake/build/lib/lean/ to compare"
   | .changed files => some s!"the plugin's run changed {", ".intercalate files}"
+  | .foreign files =>
+    some s!".lake/build/lib/lean/ holds outputs of no judged module: {", ".intercalate files}"
   | .unreadable why => some why
 
 def asPaths (fs : Array (String × String)) : List (System.FilePath × String) :=
@@ -1154,7 +1199,8 @@ def exportsReady (entry : System.FilePath) : IO Bool := do
 /-- Build only the generated challenge in a package with no solution sources.
 Failure to prepare either export leaves no stamp, so both comparators build fresh. -/
 def prepareExports (dir : System.FilePath) (b : Builds) : IO Unit := do
-  let lake := fun args => runOutput "bwrap" (lakeArgv dir b lakeState args) dir
+  let options ← CoreBuild.lakeOptions
+  let lake := fun args => runOutput "bwrap" (lakeArgv dir b lakeState args options) dir
   let built ← lake #["build", adequacyChallengeModule]
   unless built.exitCode == 0 do return
   let exporter := (← Lean.findSysroot) / "bin" / "leanexport"
