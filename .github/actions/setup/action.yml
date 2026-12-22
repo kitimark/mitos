@@ -105,6 +105,15 @@ runs:
         # Ubuntu 24.04 restricts unprivileged user namespaces through AppArmor; bwrap needs them.
         sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
+    # Some cheat cases crash a Lean process on purpose. A reporter that reads its memory first makes
+    # the crash take most of a minute, so a worker's crash can end as a timeout. The kernel ignores
+    # `ulimit -c 0` when the pattern is a pipe, so the pipe goes to a program that reads nothing.
+    - name: Turn crash dumps off
+      shell: bash
+      run: |
+        echo "The image's crash reporter: $(cat /proc/sys/kernel/core_pattern)"
+        sudo sysctl -w kernel.core_pattern='|/bin/false'
+
     - name: Wait for the Lean toolchains
       shell: bash
       run: ${{ github.action_path }}/../../scripts/background.sh wait lean-toolchains
