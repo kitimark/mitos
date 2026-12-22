@@ -18,12 +18,13 @@ import Batteries.Data.List.Lemmas
 A model's corpus is its folder `Models/<M>/Corpus/`: `pins.tsv` names each case and the path it
 has in its repository, `expected.tsv` lists the facts the real tool reports in each case, by fact
 kind, identity kind and key, and `triage.tsv` lists the keys of a case that the model is known to
-miss or to add, each with its issue. `cases/<case>` holds a case's bytes, and `licences/<case>/`
+miss or to add, each with its issue. `paths.tsv` lists paths, some of files no case holds, with the
+class each must have. `cases/<case>` holds a case's bytes, and `licences/<case>/`
 its licence files.
 
 Gate 7 runs after gate 6, in the same judging directory. It reads the corpus from gate 0's copy of
 the model files, builds the worker of `MitosGate.Worker` there against the judged build, asks the
-model's `reads` about every pinned path, runs the plugin's compiled code on every case under the
+model's `classify` about every pinned path and every path of `paths.tsv`, runs the plugin's compiled code on every case under the
 worker policy, and compares the keys it emits with `expected.tsv` after the triage lines.
 -/
 
@@ -32,6 +33,7 @@ namespace MitosGate.Corpus
 open Base.Text (splitStr)
 open MitosTable (table render table_eq_ok_iff)
 open Worker (Fact Status FileResult)
+open MitosProtocol (PathClass)
 open System (FilePath)
 
 /-! ## Keys -/
@@ -115,7 +117,7 @@ def validIssue (s : String) : Bool :=
     | ds => ds
   !ds.isEmpty && ds.all Char.isDigit
 
-/-- A path that `reads` judges. `Worker.runReads` separates paths with NUL. -/
+/-- A path that `classify` judges. `Worker.runClassify` separates paths with NUL. -/
 def validPath (s : String) : Bool := !s.isEmpty && !s.toList.contains '\x00'
 
 example : ["deps", "no-final-newline", "a.b_c", ".hidden", "", "a/b", "..", "é"].map validCase =
@@ -248,10 +250,48 @@ theorem TriageRow.ofCells_eq_ok_iff {cs : List String} {r : TriageRow} :
     _ :: _ :: _ :: _ :: _ :: _ :: _ :: _ =>
     simp [TriageRow.ofCells, TriageRow.cells]
 
+structure PathRow where
+  path : String
+  cls : PathClass
+  deriving DecidableEq, Repr
+
+def PathRow.cells (r : PathRow) : List String := [r.path, r.cls.tag]
+
+def PathRow.ofCells : List String → Except String PathRow
+  | [p, c] =>
+    if !validPath p then .error s!"`{p}` is not a path"
+    else match PathClass.ofTag? c with
+      | none => .error s!"{p}: `{c}` is not a file class"
+      | some cls => .ok ⟨p, cls⟩
+  | cs => .error s!"{cs.length} cells, not 2"
+
+theorem PathRow.ofCells_eq_ok_iff {cs : List String} {r : PathRow} :
+    PathRow.ofCells cs = .ok r ↔ cs = r.cells ∧ validPath r.path = true := by
+  rcases r with ⟨p', cls'⟩
+  match cs with
+  | [p, c] =>
+    simp only [PathRow.ofCells, PathRow.cells, List.cons.injEq, and_true]
+    by_cases hp : validPath p
+    · cases hc : PathClass.ofTag? c with
+      | none =>
+        have : c ≠ cls'.tag := fun h => by simp [PathClass.ofTag?_eq_some_iff.mpr h] at hc
+        simp [hp, this]
+      | some cls =>
+        have := PathClass.ofTag?_eq_some_iff.mp hc
+        subst this
+        have inj : cls.tag = cls'.tag ↔ cls = cls' :=
+          ⟨fun h => by simpa [PathClass.ofTag?_tag] using congrArg PathClass.ofTag? h, (· ▸ rfl)⟩
+        simp only [hp, Bool.not_true, Bool.false_eq_true, ite_false, Except.ok.injEq,
+          PathRow.mk.injEq, inj]
+        grind
+    · simp [hp]; grind
+  | [] | [_] | _ :: _ :: _ :: _ => simp [PathRow.ofCells, PathRow.cells]
+
 /-! ## Tables -/
 
 def pinsHeader : String := "# case\tpath\trepository\trevision\tlicence (SPDX)"
 def expectedHeader : String := "# case\tfact kind\tidentity kind\tkey"
+def pathsHeader : String := "# path\tclass"
 def triageHeader : String := "# case\tmissing|extra\tfact kind\tidentity kind\tkey\tissue"
 
 /-! The rows of a table file are `MitosTable.table`'s, the reader the runner shares
@@ -295,7 +335,7 @@ theorem mem_under {dir r t : String} {data : List (String × String)} :
       simp [String.toList_append, ← String.length_toList]
 
 def allowed (cases : List String) (r : String) : Bool :=
-  ["pins.tsv", "expected.tsv", "triage.tsv", ".gitattributes"].contains r ||
+  ["pins.tsv", "expected.tsv", "triage.tsv", "paths.tsv", ".gitattributes"].contains r ||
     cases.any fun c => r == "cases/" ++ c || r == "licences/" ++ c ++ "/LICENSE" ||
       r == "licences/" ++ c ++ "/NOTICE"
 
@@ -465,6 +505,28 @@ theorem read_ok {dir : String} {data : List (String × String)} {cs : List Case}
     obtain ⟨cells, hcells, hpc'⟩ := mapM_ok_mem hpins p hp
     refine ⟨hpc ▸ (Pin.ofCells_eq_ok_iff.mp hpc').2, hpc ▸ hmem, hpc ▸ heq⟩
 
+/-- The rows of the corpus's `paths.tsv`. A corpus without the file, or with no row, is refused. -/
+def readPaths (dir : String) (data : List (String × String)) : Except String (List PathRow) := do
+  let rows ← (← table pathsHeader 2 (← getFile dir (under dir data) "paths.tsv")).mapM
+    PathRow.ofCells
+  need (!rows.isEmpty) s!"{dir}paths.tsv names no path"
+  return rows
+
+theorem readPaths_ok {dir : String} {data : List (String × String)} {rs : List PathRow}
+    (h : readPaths dir data = .ok rs) :
+    rs ≠ [] ∧ (∀ r ∈ rs, validPath r.path = true) ∧
+      ∃ s rows, (dir ++ "paths.tsv", s) ∈ data ∧ table pathsHeader 2 s = .ok rows ∧
+        rows.mapM PathRow.ofCells = .ok rs := by
+  unfold readPaths at h
+  simp only [bind_eq_ok, pure, Except.pure, Except.ok.injEq] at h
+  obtain ⟨s, hs, rows, hrows, rs', hrs, u, hu, rfl⟩ := h
+  refine ⟨?_, ?_, s, rows, getFile_ok hs, hrows, hrs⟩
+  · rintro rfl
+    simpa using need_ok hu
+  · intro r hr
+    obtain ⟨cells, -, hc⟩ := mapM_ok_mem hrs r hr
+    exact (PathRow.ofCells_eq_ok_iff.mp hc).2
+
 /-! ## The compare -/
 
 inductive Finding where
@@ -579,12 +641,29 @@ theorem emittedKeys_eq_ok_iff {text : String} {r : FileResult} {ks : List Key} :
     | none => simp [hm]
     | some ks' => simp [hm, eq_comm]
 
-def notRead (cases : List Case) (answers : List Bool) : List Case :=
-  (cases.zip answers).filterMap fun (c, b) => if b then none else some c
+/-- The cases whose path the model does not read: excluded by its policy, or `other`. -/
+def notRead (cases : List Case) (answers : List PathClass) : List Case :=
+  (cases.zip answers).filterMap fun (c, a) => if a.isRead then none else some c
 
-theorem notRead_eq_nil_iff {cases : List Case} {answers : List Bool} :
-    notRead cases answers = [] ↔ ∀ p ∈ cases.zip answers, p.2 = true := by
+theorem notRead_eq_nil_iff {cases : List Case} {answers : List PathClass} :
+    notRead cases answers = [] ↔ ∀ p ∈ cases.zip answers, p.2.isRead = true := by
   simp [notRead, List.filterMap_eq_nil_iff]
+
+/-- The rows of `paths.tsv` whose class the model does not give, with the class it gives. -/
+def misclassified (rows : List PathRow) (answers : List PathClass) : List (PathRow × PathClass) :=
+  (rows.zip answers).filter fun (r, a) => a != r.cls
+
+theorem misclassified_eq_nil_iff {rows : List PathRow} {answers : List PathClass}
+    (h : answers.length = rows.length) :
+    misclassified rows answers = [] ↔ answers = rows.map (·.cls) := by
+  induction rows generalizing answers with
+  | nil => simp_all [misclassified]
+  | cons r rows ih =>
+    cases answers with
+    | nil => simp at h
+    | cons a answers =>
+      have := ih (answers := answers) (by simpa using h)
+      by_cases ha : a = r.cls <;> simp_all [misclassified]
 
 /-- A failed worker build is judged when Lake reports an error in the generated `WorkerMain.lean`,
 in the first 2000 characters of its output that `Worker.failureText` keeps. -/
@@ -682,22 +761,34 @@ def gate : Accept.CorpusCheck := fun c i dir b => do
     | .error why => do
       report .corpus false why
       throw (.corpus, .judged)
+  let rows ← match readPaths (corpusDir (Accept.modelModule i.models.model)) i.models.data.toList with
+    | .ok rs => pure rs
+    | .error why => do
+      report .corpus false why
+      throw (.corpus, .judged)
   let program ← buildWorker c i dir b
   let prog := program.toString
   let policy ← atGate .corpus (Worker.policyFor program Worker.defaultSeconds)
   if let rs@(_ :: _) ← atGate .corpus (Sandbox.refusals prog (Sandbox.argv policy prog #["run"])) then
     report .corpus false s!"no judgment: the sandbox refuses the worker: {Sandbox.Refusal.describe rs}"
     throw (.corpus, .noJudgment)
-  match ← atGate .corpus (Worker.runReads policy prog (cases.map (·.pin.path)).toArray) with
+  let asked := cases.map (·.pin.path) ++ rows.map (·.path)
+  match ← atGate .corpus (Worker.runClassify policy prog asked.toArray) with
   | .error why =>
-    report .corpus false s!"the model's reads: {why}"
+    report .corpus false s!"the model's classify: {why}"
     throw (.corpus, .judged)
   | .ok answers =>
-    let refused := notRead cases answers.toList
+    let refused := notRead cases answers
     unless refused.isEmpty do
       let shown := (refused.take 5).map fun cs => s!"{cs.pin.case} ({cs.pin.path})"
       report .corpus false
-        s!"the model's reads refuses the path of {refused.length} case(s): {", ".intercalate shown}"
+        s!"the model does not read the path of {refused.length} case(s): {", ".intercalate shown}"
+      throw (.corpus, .judged)
+    let wrong := misclassified rows (answers.drop cases.length)
+    unless wrong.isEmpty do
+      let shown := (wrong.take 5).map fun (r, a) => s!"{r.path} is {a.tag}, not {r.cls.tag}"
+      report .corpus false
+        s!"the model's classify differs from paths.tsv on {wrong.length} path(s): {", ".intercalate shown}"
       throw (.corpus, .judged)
   let mut found : Array Finding := #[]
   let mut lines : Array String := #[]

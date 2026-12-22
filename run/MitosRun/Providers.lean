@@ -53,7 +53,7 @@ def GraphJson.viewHeader (g : GraphJson) (caveat : String) : List String × Bool
   let incomplete := g.plugins.isEmpty || !g.skipped.isEmpty || g.notUtf8Paths != 0 ||
     failed != 0 || !g.refused.isEmpty || different != 0
   let mut lines := [
-    s!"Full scan | edges {g.edges.length}, unresolved {g.unresolved.length}, skipped {g.skipped.length}, non-UTF8 paths {g.notUtf8Paths}",
+    s!"Full scan | edges {g.edges.length}, unresolved {g.unresolved.length}, skipped {g.skipped.length}, excluded by policy {g.excluded.length}, non-UTF8 paths {g.notUtf8Paths}",
     s!"Plugins {g.plugins.length}, failed/refused files {failed}, refused readings {g.refused.length}, differing pins {different}",
     s!"View | {scope}. {caveat}"]
   if incomplete then lines := lines ++ ["Incomplete coverage. Check graph.json for details."]
@@ -74,20 +74,20 @@ def providerLines (g : GraphJson) : List String := Id.run do
   return lines ++ groups ++ g.viewUnresolved.map fun f =>
     s!"Unresolved {f.fact.ident.key} at {factLocation f}"
 
+/-- The version is read first, so an older report is refused by its version and not by the first
+field it lacks. -/
 def decodeGraphJson (j : Lean.Json) : Except String GraphJson := do
+  if let .ok v := j.getObjValAs? Nat "version" then
+    if v != 2 then throw s!"unsupported graph.json version {v}, scan again to write version 2"
   let g : GraphJson ← Lean.fromJson? j
-  if g.version != 1 then throw "unsupported graph.json version"
+  if g.version != 2 then throw "unsupported graph.json version"
   return g
 
 theorem decodeGraphJson_version {j : Lean.Json} {g : GraphJson} (h : decodeGraphJson j = .ok g) :
-    g.version = 1 := by
-  simp only [decodeGraphJson, bind, Except.bind, pure, Except.pure] at h
-  split at h
-  · cases h
-  · split at h
-    · cases h
-    · cases h
-      simp_all
+    g.version = 2 := by
+  simp only [decodeGraphJson, bind, Except.bind, pure, Except.pure, throw, throwThe,
+    MonadExceptOf.throw] at h
+  grind
 
 def readGraphJson (text : String) : Except String GraphJson :=
   (Lean.Json.parse text).bind decodeGraphJson

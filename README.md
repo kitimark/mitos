@@ -75,7 +75,7 @@ same 22 bytes start at offset 5428 in Argo CD's `go.mod` and 7 in
 gRPC's. Offsets start at zero. The declarations match. Whether Argo CD
 deployed gRPC and which version it used remain unknown.
 
-The 32 skipped paths concern the full scan. The five unresolved
+The 30 skipped paths concern the full scan. The five unresolved
 references shown for Argo CD are a sample of 290 with no assigned
 provider in that view.
 

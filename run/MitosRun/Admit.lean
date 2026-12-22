@@ -106,9 +106,9 @@ def keyed (rs : List Run.Reading) : List (Run.Reading × Nat × Option String) :
 
 /-- The fact a keyed reading gives. -/
 def factOf (r : Run.Reading) (i : Nat) (key : String) : Located :=
-  { id := i, repo := r.repo, rev := r.rev, path := r.path, origin := r.origin
+  { id := i, repo := r.repo, rev := r.rev, path := r.path, origin := r.origin, role := r.role
     fact := { kind := r.mark.kind, ident := { kind := r.mark.identKind, key := key }
-              span := r.mark.span, scope := r.mark.scope } }
+              span := r.mark.span, scope := r.mark.scope.within r.role } }
 
 /-- `Run.admit` by byte position, and the positions of the readings it refuses, from one reading
 of each span. -/

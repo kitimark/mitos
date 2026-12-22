@@ -6,11 +6,12 @@ public import Mitos.Core
 
 namespace Models.ToyRequire
 
-def reads (path : String) : Bool := ".toy".toList.isSuffixOf path.toList
+def classify (path : String) : Mitos.FileClass :=
+  if ".toy".toList.isSuffixOf path.toList then .read .source else .other
 
-theorem reads_cases :
-    ["deps.toy", "src/main.toy", "PROVIDES", "mail.yaml", "deps.toy.bak", "toy"].map reads =
-      [true, true, false, false, false, false] := by decide
+theorem classify_cases :
+    ["deps.toy", "src/main.toy", "PROVIDES", "mail.yaml", "deps.toy.bak", "toy"].map classify =
+      [.read .source, .read .source, .other, .other, .other, .other] := by decide
 
 def prefixChars : List Char := "require ".toList
 

@@ -2,6 +2,7 @@ module
 
 public import Mitos.Core.Obligations
 public import MitosProtocol.Identifier
+public import MitosProtocol.PathClass
 public import MitosProtocol.PathList
 public import Lean.Data.Json
 public import Mitos.Core.Spec.Run
@@ -25,6 +26,7 @@ namespace MitosRun
 open Lean (Json)
 open Mitos
 open MitosTable
+open MitosProtocol (PathClass)
 
 /-! ## Paths in chunks -/
 
@@ -120,33 +122,62 @@ theorem chunks_bound {α : Type} (budget : Nat) (cost : α → Nat) (xs : List �
 
 /-! ## `extract select` -/
 
-/-- A path `extract select` can be asked about: its answer line, `<path><TAB><plugin>`, names it
-unambiguously. -/
+/-- A path `extract select` can be asked about: its answer line, `<path><TAB><plugin><TAB><class>`,
+names it unambiguously. -/
 def askable (p : String) : Bool := !p.toList.contains '\t' && !p.toList.contains '\n'
 
 theorem askable_iff {p : String} : askable p = true ↔ '\t' ∉ p.toList ∧ '\n' ∉ p.toList := by
   simp [askable]
 
-def selectLine (plugin path : String) : String := path ++ "\t" ++ plugin ++ "\n"
+/-- What a class says about a path, in core's words. -/
+def fileClass : PathClass → FileClass
+  | .source => .read .source
+  | .test => .read .test
+  | .example => .read .example
+  | .generated => .read .generated
+  | .vendored => .excluded .vendored
+  | .testdata => .excluded .testdata
+  | .ignored => .excluded .ignored
+  | .other => .other
 
-/-- One line of `extract select`'s answer, read to the path. -/
-def selectCells (plugin : String) (l : String) : Except String String :=
+theorem fileClass_injective {a b : PathClass} (h : fileClass a = fileClass b) : a = b := by
+  cases a <;> cases b <;> simp [fileClass] at h ⊢
+
+theorem fileClass_isRead (c : PathClass) : (fileClass c).isRead = c.isRead := by
+  cases c <;> rfl
+
+/-- A path and the class that the model's policy gives it. -/
+abbrev Pick := String × PathClass
+
+def selectCell (plugin : String) (x : Pick) : String := x.1 ++ "\t" ++ (plugin ++ "\t" ++ x.2.tag)
+
+def selectLine (plugin : String) (x : Pick) : String := selectCell plugin x ++ "\n"
+
+/-- One line of `extract select`'s answer, read to the path and its class. -/
+def selectCells (plugin : String) (l : String) : Except String Pick :=
   match splitStr '\t' l with
-  | [p, q] => if q == plugin then .ok p else .error "a line names another plugin"
-  | _ => .error "a line is not <path><TAB><plugin>"
+  | [p, q, t] =>
+    if q != plugin then .error "a line names another plugin"
+    else match PathClass.ofTag? t with
+      | none | some .other => .error "a line gives no file class"
+      | some c => .ok (p, c)
+  | _ => .error "a line is not <path><TAB><plugin><TAB><class>"
 
-/-- The paths of `asked` that `extract select --plugin <plugin> -- <asked>` printed. Accepted only
-when the output is exactly their lines, in the order asked, each at most once. -/
+/-- The paths of `asked` that `extract select --plugin <plugin> -- <asked>` printed, each with its
+class. Accepted only when the output is exactly their lines, in the order asked, each at most
+once. A line whose class is `other` is refused, since `select` prints no such path. The classes are
+the answers of the model's compiled `classify`, and are trusted as far as its worker is. -/
 def parseSelect (plugin : String) (asked : List String) (out : String) :
-    Except String (List String) := do
+    Except String (List Pick) := do
   let sel ← ((splitStr '\n' out).dropLast).mapM (selectCells plugin)
   if String.join (sel.map (selectLine plugin)) != out then throw "the output does not read back"
-  if !sel.isSublist asked then throw "the output names a path it was not asked about, or twice"
+  if !(sel.map Prod.fst).isSublist asked then
+    throw "the output names a path it was not asked about, or twice"
   return sel
 
-theorem parseSelect_eq_ok {plugin out : String} {asked sel : List String}
+theorem parseSelect_eq_ok {plugin out : String} {asked : List String} {sel : List Pick}
     (h : parseSelect plugin asked out = .ok sel) :
-    out = String.join (sel.map (selectLine plugin)) ∧ sel.Sublist asked := by
+    out = String.join (sel.map (selectLine plugin)) ∧ (sel.map Prod.fst).Sublist asked := by
   unfold parseSelect at h
   simp only [bind, Except.bind, pure, Except.pure] at h
   split at h
@@ -163,34 +194,55 @@ theorem parseSelect_eq_ok {plugin out : String} {asked sel : List String}
         simp only [Bool.not_eq_true', Bool.not_eq_false] at hs
         exact ⟨hj.symm, List.isSublist_iff_sublist.1 hs⟩
 
-theorem selectCells_line {plugin p : String} (hp : askable p = true) (hq : askable plugin = true) :
-    selectCells plugin (p ++ "\t" ++ plugin) = .ok p := by
+theorem tag_askable (c : PathClass) : askable c.tag = true := by cases c <;> decide
+
+theorem selectCells_line {plugin : String} {x : Pick} (hp : askable x.1 = true)
+    (hq : askable plugin = true) (hc : x.2 ≠ .other) :
+    selectCells plugin (selectCell plugin x) = .ok x := by
+  obtain ⟨p, c⟩ := x
   have h1 := askable_iff.1 hp
   have h2 := askable_iff.1 hq
-  unfold selectCells
-  rw [splitStr_append rfl h1.1]
+  have h3 := askable_iff.1 (tag_askable c)
+  unfold selectCells selectCell
+  rw [splitStr_append rfl h1.1, splitStr_append rfl h2.1]
   unfold splitStr
-  rw [List.splitOn_eq_singleton h2.1]
-  simp [String.ofList_toList]
+  rw [List.splitOn_eq_singleton h3.1]
+  simp only [List.map_cons, List.map_nil, String.ofList_toList, bne_self_eq_false,
+    Bool.false_eq_true, ite_false, PathClass.ofTag?_tag]
 
-theorem selectCells_eq_ok {plugin l p : String} (h : selectCells plugin l = .ok p) :
-    l = p ++ "\t" ++ plugin ∧ '\t' ∉ p.toList := by
+theorem selectCells_eq_ok {plugin l : String} {x : Pick} (h : selectCells plugin l = .ok x) :
+    l = selectCell plugin x ∧ '\t' ∉ x.1.toList ∧ x.2 ≠ .other := by
   unfold selectCells at h
   split at h
-  · rename_i p' q hs
+  · rename_i p q t hs
     split at h
+    · cases h
     · rename_i hq
-      cases h
       have hq : q = plugin := by simpa using hq
       subst hq
-      exact splitStr_two hs
-    · cases h
+      split at h
+      · cases h
+      · cases h
+      · rename_i c hother hc
+        cases h
+        have e := intercalate_splitStr l
+        rw [hs, String.intercalate_cons_cons, String.intercalate_cons_cons,
+          String.intercalate_singleton] at e
+        refine ⟨?_, ?_, hother⟩
+        · rw [selectCell, ← PathClass.ofTag?_eq_some_iff.1 hc]
+          simpa [String.append_assoc] using e.symm
+        · unfold splitStr at hs
+          have hm : p ∈ (l.toList.splitOn '\t').map String.ofList := by rw [hs]; simp
+          obtain ⟨y, hy, hye⟩ := List.mem_map.1 hm
+          have := sep_not_mem_split '\t' l.toList y hy
+          subst hye
+          simpa using this
   · cases h
 
-theorem parseSelect_eq_ok_iff {plugin out : String} {asked sel : List String}
+theorem parseSelect_eq_ok_iff {plugin out : String} {asked : List String} {sel : List Pick}
     (hp : askable plugin = true) :
     parseSelect plugin asked out = .ok sel ↔ out = String.join (sel.map (selectLine plugin)) ∧
-      sel.Sublist asked ∧ ∀ p ∈ sel, askable p = true := by
+      (sel.map Prod.fst).Sublist asked ∧ ∀ x ∈ sel, askable x.1 = true ∧ x.2 ≠ .other := by
   constructor
   · intro h
     obtain ⟨hj, hsub⟩ := parseSelect_eq_ok h
@@ -205,11 +257,11 @@ theorem parseSelect_eq_ok_iff {plugin out : String} {asked sel : List String}
       · split at h
         · cases h
         · cases h
-          intro p hpm
-          obtain ⟨l, hl, hx⟩ := mem_of_mapM_ok hsel p hpm
-          have hx' : selectCells plugin l = .ok p := hx
-          obtain ⟨hle, htab⟩ := selectCells_eq_ok hx'
-          refine askable_iff.2 ⟨htab, ?_⟩
+          intro x hxm
+          obtain ⟨l, hl, hx⟩ := mem_of_mapM_ok hsel x hxm
+          have hx' : selectCells plugin l = .ok x := hx
+          obtain ⟨hle, htab, hother⟩ := selectCells_eq_ok hx'
+          refine ⟨askable_iff.2 ⟨htab, ?_⟩, hother⟩
           have hdrop : l ∈ splitStr '\n' out := List.dropLast_subset _ hl
           unfold splitStr at hdrop
           obtain ⟨q, hq, rfl⟩ := List.mem_map.1 hdrop
@@ -217,33 +269,32 @@ theorem parseSelect_eq_ok_iff {plugin out : String} {asked sel : List String}
             simpa using sep_not_mem_split '\n' out.toList q hq
           intro hm
           apply hn
-          rw [hle]
+          rw [hle, selectCell]
           simp only [String.toList_append, List.mem_append]
           exact Or.inl (Or.inl hm)
   · rintro ⟨hj, hsub, hall⟩
-    have hline : ∀ l ∈ sel.map (fun p => (p ++ "\t" ++ plugin).toList), '\n' ∉ l := by
+    have hline : ∀ l ∈ sel.map (fun x => (selectCell plugin x).toList), '\n' ∉ l := by
       intro l hl
-      obtain ⟨p, hpm, rfl⟩ := List.mem_map.1 hl
-      have h1 := askable_iff.1 (hall p hpm)
+      obtain ⟨x, hxm, rfl⟩ := List.mem_map.1 hl
+      have h1 := askable_iff.1 (hall x hxm).1
       have h2 := askable_iff.1 hp
-      simp only [String.toList_append, List.mem_append, not_or]
-      exact ⟨⟨h1.2, by decide⟩, h2.2⟩
-    have hsplit : splitStr '\n' out = sel.map (fun p => p ++ "\t" ++ plugin) ++ [""] := by
+      have h3 := askable_iff.1 (tag_askable x.2)
+      simp only [selectCell, String.toList_append, List.mem_append, not_or]
+      exact ⟨⟨h1.2, by decide⟩, ⟨h2.2, by decide⟩, h3.2⟩
+    have hsplit : splitStr '\n' out = sel.map (selectCell plugin) ++ [""] := by
       unfold splitStr
-      have : out.toList = ((sel.map fun p => (p ++ "\t" ++ plugin).toList).flatMap (· ++ ['\n'])) := by
+      have : out.toList = ((sel.map fun x => (selectCell plugin x).toList).flatMap (· ++ ['\n'])) := by
         rw [hj]
         simp [String.toList_join, List.flatMap_map, selectLine]
       rw [this, splitOn_terminated hline]
       simp [Function.comp_def, String.ofList_toList]
-      intro a _
-      exact String.append_assoc.symm
-    have hdrop : (splitStr '\n' out).dropLast = sel.map (fun p => p ++ "\t" ++ plugin) := by
+    have hdrop : (splitStr '\n' out).dropLast = sel.map (selectCell plugin) := by
       rw [hsplit]; simp
-    have hm : (sel.map fun p => p ++ "\t" ++ plugin).mapM (selectCells plugin) = .ok sel :=
-      mapM_cells (cells := fun p => p ++ "\t" ++ plugin) fun p hpm =>
-        selectCells_line (hall p hpm) hp
+    have hm : (sel.map (selectCell plugin)).mapM (selectCells plugin) = .ok sel :=
+      mapM_cells (cells := selectCell plugin) fun x hxm =>
+        selectCells_line (hall x hxm).1 hp (hall x hxm).2
     have h1 : (String.join (sel.map (selectLine plugin)) != out) = false := by simpa using hj.symm
-    have h2 : (!sel.isSublist asked) = false := by
+    have h2 : (!(sel.map Prod.fst).isSublist asked) = false := by
       simpa using List.isSublist_iff_sublist.2 hsub
     unfold parseSelect
     simp only [bind, Except.bind, pure, Except.pure, hdrop, hm]

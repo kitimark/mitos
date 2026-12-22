@@ -1,0 +1,25 @@
+# path	class
+main.go	source
+cmd/server/server.go	source
+vendored/x.go	source
+test.go	source
+example.go	source
+health_pb.go	source
+server_test.go	test
+examples/helloworld/main_test.go	test
+examples/helloworld/main.go	example
+pkg/example/main.go	example
+api/health.pb.go	generated
+api/health.pb.gw.go	generated
+pkg/zz_generated.deepcopy.go	generated
+vendor/google.golang.org/grpc/server.go	vendored
+staging/vendor/x/x_test.go	vendored
+pkg/testdata/src/main.go	testdata
+testdata/vendor.go	testdata
+_examples/main.go	ignored
+.tools/main.go	ignored
+pkg/_draft.go	ignored
+go.mod	other
+vendor/modules.txt	other
+main.go.orig	other
+README	other

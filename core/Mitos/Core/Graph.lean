@@ -1,6 +1,6 @@
 module
 
-public import Mitos.Core.Fact
+public import Mitos.Core.Role
 public import Mathlib.Data.List.Nodup
 public import Mathlib.Data.Set.Operations
 
@@ -25,6 +25,7 @@ structure Located where
   path   : String
   fact   : Fact
   origin : Assumption
+  role   : Role := .source
   deriving DecidableEq, Repr
 
 inductive Status where

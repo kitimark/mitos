@@ -25,34 +25,37 @@ namespace Models.GhaUses
 
 def workflowDir : List Char := ".github/workflows/".toList
 
-def reads (path : String) : Bool :=
+def isWorkflow (path : String) : Bool :=
   match path.toList.dropPrefix? workflowDir with
   | none => false
   | some name =>
     !name.isEmpty && !name.contains '/' &&
       ((name.dropSuffix? ".yml".toList).isSome || (name.dropSuffix? ".yaml".toList).isSome)
 
-theorem reads_yml : reads ".github/workflows/ci.yml" = true := by decide
+/-- A workflow file. GitHub runs only the ones in this folder, so each is `source`. -/
+def classify (path : String) : Mitos.FileClass := if isWorkflow path then .read .source else .other
 
-theorem reads_yaml : reads ".github/workflows/release.yaml" = true := by decide
+theorem classify_yml : classify ".github/workflows/ci.yml" = .read .source := by decide
 
-theorem reads_dotted_name : reads ".github/workflows/ci.test.yml" = true := by decide
+theorem classify_yaml : classify ".github/workflows/release.yaml" = .read .source := by decide
 
-theorem not_reads_nested : reads ".github/workflows/sub/ci.yml" = false := by decide
+theorem classify_dotted_name : classify ".github/workflows/ci.test.yml" = .read .source := by decide
 
-theorem not_reads_monorepo_workflows : reads "pkg/.github/workflows/ci.yml" = false := by decide
+theorem classify_other_nested : classify ".github/workflows/sub/ci.yml" = .other := by decide
 
-theorem not_reads_backup : reads ".github/workflows/ci.yml.bak" = false := by decide
+theorem classify_other_monorepo_workflows : classify "pkg/.github/workflows/ci.yml" = .other := by decide
 
-theorem not_reads_other_extension : reads ".github/workflows/ci.json" = false := by decide
+theorem classify_other_backup : classify ".github/workflows/ci.yml.bak" = .other := by decide
 
-theorem not_reads_directory_itself : reads ".github/workflows/" = false := by decide
+theorem classify_other_other_extension : classify ".github/workflows/ci.json" = .other := by decide
 
-theorem not_reads_actions : reads ".github/actions/setup/action.yml" = false := by decide
+theorem classify_other_directory_itself : classify ".github/workflows/" = .other := by decide
 
-theorem not_reads_dependabot : reads ".github/dependabot.yml" = false := by decide
+theorem classify_other_actions : classify ".github/actions/setup/action.yml" = .other := by decide
 
-theorem not_reads_ymlx : reads ".github/workflows/ci.ymlx" = false := by decide
+theorem classify_other_dependabot : classify ".github/dependabot.yml" = .other := by decide
+
+theorem classify_other_ymlx : classify ".github/workflows/ci.ymlx" = .other := by decide
 
 def isBlank (c : Char) : Bool := c == ' ' || c == '\t' || c == '\r'
 

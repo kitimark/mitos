@@ -1,0 +1,6 @@
+# path	class
+deps.toy	source
+src/main.toy	source
+deps.toy.bak	other
+PROVIDES	other
+toy	other

@@ -38,8 +38,8 @@ private def profile (normal : FilePath) (files : List String) : IO Unit := do
   let probe ← IO.FS.realPath "eval/score/.lake/build/bin/goimport-probe"
   let normalPolicy ← policyFor normal defaultSeconds
   let probePolicy ← policyFor probe defaultSeconds
-  let selected ← IO.ofExcept (← runReads normalPolicy normal.toString files.toArray)
-  unless selected.all id do throw <| IO.userError "GoImport does not select every path"
+  let selected ← IO.ofExcept (← runClassify normalPolicy normal.toString files.toArray)
+  unless selected.all (·.isRead) do throw <| IO.userError "GoImport does not select every path"
   IO.println ("index\tbytes\tmarks\toutput_bytes\tworker_ns\tprobe_ns\tstartup_ns\tstdin_ns" ++
     "\tdecode_ns\ttokens_ns\textract_ns\tstdout_ns\texit_ns")
   for file in files, i in [:files.length] do

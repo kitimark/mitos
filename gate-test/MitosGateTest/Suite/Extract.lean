@@ -454,7 +454,7 @@ def oneByte (ctx : Context) : CheckM Unit := do
       (toString lines.getLast?)
     let r ← runExtract ctx #["select", "--workspace", ws.toString, "--", "go.mod", "deps.toy"]
     expectEq "extract select with no --plugin exits 0" r.exitCode 0
-    expectEq "it asks every plugin of Plugins/" r.stdout "go.mod\tGoMod\ndeps.toy\tToyRequire\n"
+    expectEq "it asks every plugin of Plugins/" r.stdout "go.mod\tGoMod\tsource\ndeps.toy\tToyRequire\tsource\n"
     IO.FS.writeFile (ws / "Plugins" / "not a plugin.lean") ""
     let r ← runExtract ctx #["select", "--workspace", ws.toString, "--", "go.mod"]
     expectEq "extract select with no --plugin exits 2 beside an invalid plugin name" r.exitCode 2
@@ -465,13 +465,20 @@ def selecting (ctx : Context) : CheckM Unit := do
   let r ← runExtract ctx
     (#["select", "--workspace", (acme ctx).toString, "--"] ++ paths)
   expectEq "extract select exits 0" r.exitCode 0
-  expectEq "extract select names each plugin whose model reads a path"
+  expectEq "extract select names each plugin with an interest in a path, and the class"
     ((r.stdout.splitOn "\n").filter (!·.isEmpty))
-    ["go.mod\tGoMod", "tools/cmd/go.mod\tGoMod", "deps.toy\tToyRequire"]
+    ["go.mod\tGoMod\tsource", "tools/cmd/go.mod\tGoMod\tsource", "deps.toy\tToyRequire\tsource"]
   let r ← runExtract ctx
     (#["select", "--workspace", (acme ctx).toString, "--plugin", "GoMod", "--"] ++ paths)
   expectEq "extract select --plugin asks only that plugin"
-    ((r.stdout.splitOn "\n").filter (!·.isEmpty)) ["go.mod\tGoMod", "tools/cmd/go.mod\tGoMod"]
+    ((r.stdout.splitOn "\n").filter (!·.isEmpty)) ["go.mod\tGoMod\tsource", "tools/cmd/go.mod\tGoMod\tsource"]
+  let r ← runExtract ctx #["select", "--workspace", (acme ctx).toString, "--plugin", "GoImport", "--",
+    "a.go", "a_test.go", "examples/a.go", "vendor/a.go", "testdata/a_test.go", "_x/a.go", "a.txt"]
+  expectEq "extract select prints the role a model reads a path in, or the reason it is excluded"
+    ((r.stdout.splitOn "\n").filter (!·.isEmpty))
+    ["a.go\tGoImport\tsource", "a_test.go\tGoImport\ttest", "examples/a.go\tGoImport\texample",
+     "vendor/a.go\tGoImport\tvendored", "testdata/a_test.go\tGoImport\ttestdata",
+     "_x/a.go\tGoImport\tignored"]
   IO.FS.withTempDir fun tmp => do
     let list := tmp / "paths"
     let viaList := #["select", "--workspace", (acme ctx).toString, "--plugin", "GoMod",
@@ -481,7 +488,7 @@ def selecting (ctx : Context) : CheckM Unit := do
     expectEq "extract select --paths-from exits 0" r.exitCode 0
     expectEq "extract select --paths-from answers as the same paths given as arguments, a space kept"
       ((r.stdout.splitOn "\n").filter (!·.isEmpty))
-      ["go.mod\tGoMod", "tools/cmd/go.mod\tGoMod", "a b/go.mod\tGoMod"]
+      ["go.mod\tGoMod\tsource", "tools/cmd/go.mod\tGoMod\tsource", "a b/go.mod\tGoMod\tsource"]
     IO.FS.writeFile list "go.mod\x00tools/cmd/go.mod"
     let r ← runExtract ctx viaList
     expectEq "extract select exits 2 for a list whose last path has no NUL" r.exitCode 2
@@ -606,7 +613,7 @@ def caching (ctx : Context) : CheckM Unit := do
       cache.toString, "--", "go.mod", "README.md", "tools/go.mod"]
     expectEq "extract select with the cache exits 0" sel.exitCode 0
     expectContains "select runs the worker that run kept" sel.stderr "the worker from the cache"
-    expectEq "and answers as the model reads" sel.stdout "go.mod\tGoMod\ntools/go.mod\tGoMod\n"
+    expectEq "and answers as the model reads" sel.stdout "go.mod\tGoMod\tsource\ntools/go.mod\tGoMod\tsource\n"
     let declared ← runExtract ctx #["emits", "--workspace", ws.toString, "--plugin", "GoMod",
       "--cache", cache.toString]
     expectEq "extract emits with the cache exits 0" declared.exitCode 0
@@ -619,7 +626,7 @@ def caching (ctx : Context) : CheckM Unit := do
     let r ← byFile "select"
     expectEq "select reads spaces, newlines and UTF-8" r.exitCode 0
     expectEq "select keeps order and duplicates" r.stdout
-      "é a\nb/go.mod\tGoMod\ngo.mod\tGoMod\né a\nb/go.mod\tGoMod\n"
+      "é a\nb/go.mod\tGoMod\tsource\ngo.mod\tGoMod\tsource\né a\nb/go.mod\tGoMod\tsource\n"
     IO.FS.writeFile list (case ++ "\x00" ++ case ++ "\x00")
     let r ← byFile "run"
     expectEq "run accepts two identical paths" r.exitCode 0

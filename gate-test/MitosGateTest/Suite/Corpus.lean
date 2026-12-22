@@ -153,6 +153,25 @@ def compare : CheckM Unit := do
   expectEq "findings: ToyRequire's twice case, two facts with one key"
     (findings { sample with expected := [kp "left-pad"] } [kp "left-pad", kp "left-pad"]) []
 
+/-- `paths.tsv`: the reader, and the compare of its rows with a model's answers. -/
+def paths : CheckM Unit := do
+  let at' := fun (t : String) => readPaths dir (good ++ [(dir ++ "paths.tsv", t)])
+  let text := fun (rows : List String) =>
+    pathsHeader ++ "\n" ++ String.join (rows.map (· ++ "\n"))
+  let two := text ["deps.toy\tsource", "vendor/deps.toy\tvendored"]
+  expectEq "readPaths reads the rows in order" (at' two).toOption
+    (some [⟨"deps.toy", .source⟩, ⟨"vendor/deps.toy", .vendored⟩])
+  expect "read accepts the table beside the cases" (ok (read dir (good ++ [(dir ++ "paths.tsv", two)])))
+  expect "readPaths refuses a corpus with no paths.tsv" (!ok (readPaths dir good))
+  for (what, rows) in [("no row", []), ("an unknown class", ["deps.toy\tvendor"]),
+      ("a row twice", ["deps.toy\tsource", "deps.toy\tsource"]), ("an empty path", ["\tsource"]),
+      ("a third cell", ["deps.toy\tsource\tx"])] do
+    expect s!"readPaths refuses {what}" (!ok (at' (text rows)))
+  let rows : List PathRow := [⟨"deps.toy", .source⟩, ⟨"vendor/deps.toy", .vendored⟩]
+  expectEq "misclassified: the honest answers" (misclassified rows [.source, .vendored]) []
+  expectEq "misclassified: an excluded path read as source" (misclassified rows [.source, .source])
+    [(⟨"vendor/deps.toy", .vendored⟩, .source)]
+
 def mark (kind : Worker.Kind) (s l : Nat) : Worker.Mark :=
   { kind, identKind := "toy", start := s, len := l, scope := .runtime }
 
@@ -173,10 +192,13 @@ def stops : CheckM Unit := do
   expect "a binds mark stops the case"
     (match emittedKeys text ⟨.ok, #[mark (.binds "a" "b") 8 8]⟩ with | .error .binds => true | _ => false)
   let cs := [Case.of ⟨"a", "a.toy", "-", "-", "-"⟩ "" [] [], Case.of ⟨"b", "b.txt", "-", "-", "-"⟩ "" [] []]
-  expectEq "notRead: every path read" ((notRead cs [true, true]).map (·.pin.case)) []
-  expectEq "notRead: one path refused" ((notRead cs [true, false]).map (·.pin.case)) ["b"]
+  expectEq "notRead: every path read" ((notRead cs [.source, .test]).map (·.pin.case)) []
+  expectEq "notRead: one path that is no kind of file the model reads"
+    ((notRead cs [.source, .other]).map (·.pin.case)) ["b"]
+  expectEq "notRead: one path the policy excludes"
+    ((notRead cs [.vendored, .generated]).map (·.pin.case)) ["a"]
   expect "buildJudged: an error in WorkerMain.lean"
-    (buildJudged "error: ./WorkerMain.lean:12:4: Unknown constant `Models.ToyRequire.reads`")
+    (buildJudged "error: ./WorkerMain.lean:12:4: Unknown constant `Models.ToyRequire.classify`")
   expect "buildJudged: a link error" (!buildJudged "ld.lld: error: undefined symbol: foo")
   expect "buildJudged: a bwrap failure" (!buildJudged "bwrap: Creating new namespace failed")
 
@@ -188,6 +210,8 @@ def acme (ctx : Context) : CheckM Unit := do
   let want : List (String × Nat) :=
     [("GhaUses", 28), ("GoEnv", 23), ("GoImport", 20), ("GoMod", 13), ("ToyRequire", 8)]
   for (m, n) in want do
+    let classes := readPaths (corpusDir s!"Models.{m}") data
+    expect s!"the {m} corpus has a paths.tsv that reads" (ok classes) (why classes)
     match read (corpusDir s!"Models.{m}") data with
     | .error e => expect s!"the {m} corpus reads" false e
     | .ok cs =>
@@ -200,6 +224,7 @@ def run (ctx : Context) : CheckM Unit := do
   tables
   decoders
   layout
+  paths
   compare
   stops
   acme ctx

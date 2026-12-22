@@ -34,19 +34,21 @@ run_cmd do
 
 /-! ## Readings -/
 
-/-- A selected input, with its repository row, tree path, text and numbered work path.
+/-- A selected input, with its repository row, tree path, text, numbered work path and role.
 The work file is written only when needed by `extract run`, which echoes that path. -/
 structure Source where
   repo : Repo
   path : String
   text : String
   work : String
+  /-- The role that the plugin's model gives the path, so two plugins may differ on one file. -/
+  role : Role
 
-/-- The reading of one mark: the repository, commit, path and text are the runner's, the origin
+/-- The reading of one mark: the repository, commit, path, text and role are the runner's, the origin
 names the plugin the runner called, and only the mark is the worker's. -/
 def reading (plugin : String) (f : Source) (m : Run.Mark) : Run.Reading :=
   { repo := f.repo.name, rev := f.repo.commit, path := f.path, text := f.text,
-    origin := .extractor plugin, mark := m }
+    origin := .extractor plugin, role := f.role, mark := m }
 
 /-- The readings of one plugin's files, in file order and then in the worker's order. -/
 def readingsOf (plugin : String) (fs : List (Source × List Run.Mark)) : List Run.Reading :=
@@ -266,6 +268,15 @@ structure SkipRow where
   why : Skip
   deriving DecidableEq, Repr
 
+/-- A path whose name `plugin`'s model reads and whose file its policy leaves out. The policy says
+so, so it is no gap in the coverage, and it is listed apart from `SkipRow`. -/
+structure ExcludedRow where
+  plugin : String
+  repo : String
+  path : String
+  why : Exclusion
+  deriving DecidableEq, Repr
+
 /-- A pinned file and whether the blob at its path, at its repository's commit, is byte for byte
 its corpus case. -/
 structure PinRow where
@@ -284,6 +295,7 @@ structure Report where
   plugins : List Plugin
   files : List FileRow
   skipped : List SkipRow
+  excluded : List ExcludedRow
   notUtf8Paths : Nat
   readings : Nat
   graph : Graph
@@ -336,6 +348,7 @@ structure Gathered where
   file and its marks when the worker ended ok and the marks passed. -/
   judged : List (FileRow × Option (Source × List Run.Mark))
   skipped : List SkipRow
+  excluded : List ExcludedRow
   notUtf8Paths : Nat
   pins : List PinRow
   expected : Option (List (String × String))
@@ -369,12 +382,14 @@ theorem mem_readingsAll {g : Gathered} {r : Run.Reading} :
 def assemble (g : Gathered) : Report :=
   let gr := build (readingsAll g)
   { repos := g.repos, plugins := g.plugins, files := g.judged.map (·.1), skipped := g.skipped,
-    notUtf8Paths := g.notUtf8Paths, readings := (readingsAll g).length, graph := gr,
+    excluded := g.excluded, notUtf8Paths := g.notUtf8Paths, readings := (readingsAll g).length, graph := gr,
     pins := g.pins, pairs := pinnedPairs g.pinned gr.evidence, expected := g.expected }
 
 theorem assemble_graph (g : Gathered) : (assemble g).graph = build (readingsAll g) := rfl
 
 theorem assemble_files (g : Gathered) : (assemble g).files = g.judged.map (·.1) := rfl
+
+theorem assemble_excluded (g : Gathered) : (assemble g).excluded = g.excluded := rfl
 
 theorem assemble_readings (g : Gathered) : (assemble g).readings = (readingsAll g).length := rfl
 

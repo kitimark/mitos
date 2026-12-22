@@ -64,7 +64,7 @@ private def contracts (root : System.FilePath) : IO (List (String × Bool)) := d
       good.all validIdent && bad.all (!validIdent ·)),
     ("shared paths encode byte for byte", (listText asked).toUTF8 == wire.toUTF8),
     ("shared select preserves the requested subsequence", (parseSelect "GoMod" asked selected).toOption ==
-      some ["é a/go.mod", "go.mod", "é a/go.mod"]),
+      some [("é a/go.mod", .source), ("go.mod", .source), ("é a/go.mod", .source)]),
     ("shared run preserves each file and its ordered marks",
       match parseRun files replies with
       | .ok [web, sdk] => [web.file, sdk.file] == files && web.status == "ok" && sdk.status == "ok" &&
@@ -276,15 +276,22 @@ private def reviewed : List (String × List Mitos.Emission) :=
 
 /-- For each plugin, with the declaration its built worker printed: a mark of each declared
 emission is admitted and its report verifies; a well-formed mark that differs in the identity kind,
-the role or the scope is refused, and so is a report written as if it had been admitted. -/
+the fact kind or the scope is refused. A report written as if it had been admitted is refused too,
+unless its fact is one that a declared emission gives: in a test or example file the role sets the
+scope, so another mark scope does not show. -/
 private def declarationChecks (base : Gathered) : List (String × Bool) :=
   ("each model declares what was reviewed",
     base.plugins.map (fun p => (p.name, p.emits)) == reviewed) ::
+  -- The condition of `Verify.markIn_admitted`, so every honest report of these models replays.
+  ("each model declares one scope for a fact kind and an identity kind",
+    base.plugins.all fun p => p.emits.all fun a => p.emits.all fun b =>
+      a.kind != b.kind || a.identKind != b.identKind || a.scope == b.scope) ::
   base.plugins.flatMap fun plugin =>
-    let src : Source := ⟨⟨"r", "url", "rev", "MIT"⟩, "file", "abc", "0"⟩
+  [Mitos.Role.source, .test, .example, .generated].flatMap fun role =>
+    let src : Source := ⟨⟨"r", "url", "rev", "MIT"⟩, "file", "abc", "0", role⟩
     let gathered (judged : List ResultCache.Row) : Gathered :=
-      { repos := [src.repo], plugins := [plugin], judged, skipped := [], notUtf8Paths := 0,
-        pins := [], expected := none, pinned := [] }
+      { repos := [src.repo], plugins := [plugin], judged, skipped := [], excluded := [],
+        notUtf8Paths := 0, pins := [], expected := none, pinned := [] }
     let mark (e : Mitos.Emission) : Mitos.Run.Mark := ⟨e.kind, e.identKind, ⟨0, 1⟩, e.scope⟩
     let judge (e : Mitos.Emission) := judgeOne plugin src ⟨src.work, "ok", [mark e]⟩
     -- A report whose writer skipped the declaration.
@@ -293,20 +300,25 @@ private def declarationChecks (base : Gathered) : List (String × Bool) :=
     let verifies (g : GraphJson) := Verify.accepts g
       (assemble (gathered (Verify.rows [(plugin, src)] g.files g.facts [])))
     let located (e : Mitos.Emission) : Mitos.Located :=
-      { id := 0, repo := "r", rev := "rev", path := "file", origin := .extractor plugin.name
-        fact := ⟨e.kind, ⟨e.identKind, "a"⟩, ⟨0, 1⟩, e.scope⟩ }
+      { id := 0, repo := "r", rev := "rev", path := "file", origin := .extractor plugin.name, role
+        fact := ⟨e.kind, ⟨e.identKind, "a"⟩, ⟨0, 1⟩, e.scope.within role⟩ }
+    -- In a test or example file, a fact shows its role's scope and not the mark's.
+    let shown (e : Mitos.Emission) := { e with scope := e.scope.within role }
     let kinds := "unregistered" :: (reviewed.flatMap (·.2)).map (·.identKind)
     let others : List Mitos.Emission :=
       (kinds.flatMap fun k => [Mitos.FactKind.provides, .requires].flatMap fun r =>
         [Mitos.Scope.runtime, .dev, .test, .build].map fun s => ⟨r, k, s⟩).filter
           (!plugin.emits.contains ·)
-    [(s!"{plugin.name}: each declared emission is admitted and verifies",
+    let alike (e : Mitos.Emission) := plugin.emits.any (shown · == shown e)
+    [(s!"{plugin.name}: each declared emission is admitted and verifies in role {repr role}",
         !plugin.emits.isEmpty && plugin.emits.all fun e =>
           (judge e).1.ends == .read 1 && verifies (report e)),
-     (s!"{plugin.name}: every other identity kind, role or scope is refused and does not verify",
+     (s!"{plugin.name}: every other identity kind, fact kind or scope is refused, and does not " ++
+        s!"verify where its fact differs, in role {repr role}",
         others.any (fun e => plugin.emits.any fun d => { e with identKind := d.identKind } == d) &&
-        others.all fun e => (judge e).1.ends == .refused (.undeclared e) && (judge e).2.isNone &&
-          !verifies (report e) && !Verify.supported [plugin] (located e))]
+        others.any (!alike ·) && others.all fun e =>
+          (judge e).1.ends == .refused (.undeclared e) && (judge e).2.isNone &&
+          verifies (report e) == alike e && Verify.supported [plugin] (located e) == alike e)]
 
 /-- Compare both verifier verdicts against independent jq edits, including the
 external checker's existing tampering cases. One trusted selection suffices for all
@@ -372,7 +384,7 @@ private def verification (root tmp : System.FilePath) (onReqFact : String → St
   let (f, failed) ← verify report ["--rescan", "--pinned", (tmp / "missing-pins").toString]
   let unknown ← edit ".extra = 1"
   let noVersion ← edit "del(.version)"
-  let duplicate := "{\"version\":1," ++ ((← IO.FS.readFile report).drop 1).toString
+  let duplicate := "{\"version\":2," ++ ((← IO.FS.readFile report).drop 1).toString
   return tests.reverse ++ declarationChecks p.base ++ [
     ("verify requires exact JSON fields and unique keys",
       [unknown, noVersion, duplicate].all fun text => !((Json.parse text).bind Verify.decode).isOk),
@@ -390,6 +402,68 @@ private def verification (root tmp : System.FilePath) (onReqFact : String → St
     ("verify refuses missing inputs without publishing success",
       m == 2 && missing.contains "missing-report" && f == 2 && failed.contains "missing-pins" &&
         !failed.contains "Full rescan matched") ]
+
+/-- One Go file's bytes at seven paths of one repository. Each path keeps its own facts, in its own
+role and scope, through the shared duplicate marks and the result cache alike, and the three
+excluded ones are listed and give no fact. No edit of the report can turn a test into source. -/
+private def roles (root tmp : System.FilePath) (repo : String) : IO (List (String × Bool)) := do
+  let cli := (root / "run" / ".lake" / "build" / "bin" / "mitos").toString
+  let repos := tmp / "roles.tsv"
+  IO.FS.writeFile repos ("# name\turl\tcommit\tlicence (SPDX)\n" ++ repo)
+  let flags := ["--repos", repos.toString, "--mitos-root", root.toString,
+    "--workspace", (root / "examples" / "acme").toString, "--clones", (tmp / "clones").toString,
+    "--worker-cache", (tmp / "worker-cache").toString]
+  let scan (out : String) := sh cli (["scan", "--out", (tmp / out).toString, "--result-cache",
+    (tmp / "roles-results").toString] ++ flags).toArray
+  let (cold, log) ← scan "roles-cold"
+  let (warm, again) ← scan "roles-warm"
+  let report := tmp / "roles-cold" / "graph.json"
+  let text ← IO.FS.readFile report
+  let jq (program : String) := sh "jq" #["-r", program, report.toString]
+  let (_, facts) ← jq ("[.facts[] | select(.origin.extractor.name == \"GoEnv\") | " ++
+    "\"\\(.path) \\(.role) \\(.fact.scope) \\(.fact.ident.key)\"] | join(\"\\n\")")
+  let (_, twice) ← jq "[.facts[] | .origin.extractor.name] | group_by(.) | map(\"\\(.[0]) \\(length)\") | join(\",\")"
+  let (_, left) ← jq "[.excluded[] | select(.plugin == \"GoImport\") | \"\\(.path) \\(.why)\"] | join(\"\\n\")"
+  let (_, sides) ← jq "\"\\(.excluded | length) \\(.skipped | length) \\(.files | length)\""
+  let (a, _) ← IO.ofExcept (verifyArgs (tmp / "roles-prepare") flags)
+  let p ← IO.ofExcept (← (prepare a).run)
+  let parse (t : String) := IO.ofExcept ((Json.parse t).bind Verify.decode)
+  let supplied (g : GraphJson) :=
+    assemble { p.base with judged := Verify.rows (Verify.inputs p) g.files g.facts [] }
+  let control ← parse text
+  let reference := supplied control
+  let mut tests := [
+    ("roles: equal bytes at four read paths keep four roles and scopes", cold == 0 &&
+      facts.trimAscii.toString == "examples/server.go example dev HOME\nhealth.pb.go generated runtime HOME\n" ++
+        "server.go source runtime HOME\nserver_test.go test test HOME"),
+    ("roles: each of the two Go plugins gives a fact for each read path",
+      twice.trimAscii.toString == "GoEnv 4,GoImport 4"),
+    ("roles: the policy's exclusions are listed with their reasons", left.trimAscii.toString ==
+      "_draft/server.go ignored\npkg/testdata/server.go testdata\nvendor/server.go vendored"),
+    ("roles: an exclusion is neither a gap nor a file given to a worker",
+      sides.trimAscii.toString == "6 0 8"),
+    ("roles: one worker call serves the four paths, and a warm cache changes nothing",
+      log.contains "GoEnv: 3 duplicate inputs shared" && again.contains "GoEnv: 4 reused, 0 fresh" &&
+        warm == 0 && (← IO.FS.readFile (tmp / "roles-warm" / "graph.json")) == text),
+    ("roles: verify rebuilds the same roles and scopes", Verify.accepts control reference)]
+  let onTest (f : String) := ".facts |= map(if .path == \"server_test.go\" then " ++ f ++ " else . end)"
+  for (name, program) in [
+      ("a test fact in runtime scope", onTest ".fact.scope = \"runtime\""),
+      ("a test fact with the source role", onTest ".role = \"source\""),
+      ("a test fact with the source role and runtime scope",
+        onTest ".role = \"source\" | .fact.scope = \"runtime\""),
+      ("a test fact at the source path", onTest ".path = \"server.go\" | .role = \"source\" | .fact.scope = \"runtime\""),
+      ("a fact at an excluded path", onTest ".path = \"vendor/server.go\""),
+      ("hidden exclusions", ".excluded = []"),
+      ("another reason for an exclusion", ".excluded[0].why = \"vendored\""),
+      ("an exclusion moved to the gaps",
+        ".skipped = [.excluded[0] | .why = \"link\"] | .excluded |= .[1:]")] do
+    let (code, out) ← jq program
+    unless code == 0 do throw (IO.userError out)
+    let g ← parse out
+    tests := tests ++ [(s!"roles: both verify modes reject {name}",
+      g != control && !Verify.accepts g (supplied g) && !Verify.accepts g reference)]
+  return tests
 
 def checks : IO (List (String × Bool)) := do
   let root ← findRoot (← IO.currentDir)
@@ -565,6 +639,7 @@ def checks : IO (List (String × Bool)) := do
   let digestError (out : String) := (parseDigests out).toOption.isNone
   let verified ← verification root tmp onReqFact
   let scans ← replay root tmp (repoLine "web") head json1 md1
+  let classed ← roles root tmp (repoLine "roles")
   let queries ← offlineQueries bin outPin (tmp / "missing") outDiff
   let tests : List (String × Bool) :=
     [ ("the product usage names scan, providers, verify and both queries", help.exitCode == 2 &&
@@ -627,6 +702,6 @@ def checks : IO (List (String × Bool)) := do
       ("pin-differs: a pinned file unlike its case gives exit 1, graph written",
         cDiff == 1 && (← exists' (outDiff / "graph.json"))) ]
   try IO.FS.removeDirAll tmp catch _ => pure ()
-  return shared ++ tests ++ scans ++ queries ++ verified
+  return shared ++ tests ++ scans ++ queries ++ verified ++ classed
 
 end RunTest.Suite.Graph

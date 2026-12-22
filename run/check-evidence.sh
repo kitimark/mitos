@@ -152,7 +152,7 @@ if [ -f "$md" ]; then
     "repositories \(.repos | length)", "plugins \(.plugins | length)", "readings \(.readings)",
     "facts \(.facts | length)", "refused \(.refused | length)", "edges \(.edges | length)",
     "unresolved \(.unresolved | length)", "files \(.files | length)",
-    "skipped \(.skipped | length)", "notUtf8 \(.notUtf8Paths)", "pinned \(.pinned | length)",
+    "skipped \(.skipped | length)", "excluded \(.excluded | length)", "notUtf8 \(.notUtf8Paths)", "pinned \(.pinned | length)",
     "pairs \(.pinnedPairs | length)"' "$graph" 2> /dev/null) || expected=
   if [ -z "$expected" ]; then
     problem "graph.json lacks a count that graph.md prints"

@@ -1,6 +1,7 @@
 module
 
 public import Mitos.Core
+public import Models.GoFiles
 public import Models.GoLex
 
 @[expose] public section
@@ -39,12 +40,26 @@ namespace Models.GoEnv
 
 open Models.GoLex
 
-def reads (path : String) : Bool := ".go".toList.isSuffixOf path.toList
+/-- A `.go` file, in the class the Go file policy gives its path. -/
+def classify (path : String) : Mitos.FileClass :=
+  if ".go".toList.isSuffixOf path.toList then GoFiles.policy path else .other
 
-theorem reads_cases :
-    ["main.go", "pkg/server_test.go", "internal/gen/x.go", "go.mod", "main.go.orig", "go",
-      "x.gox", "README"].map reads = [true, true, true, false, false, false, false, false] := by
+theorem classify_cases :
+    ["main.go", "pkg/server_test.go", "internal/gen/x.go", "examples/x.go", "api/x.pb.go",
+      "vendor/a/x.go", "testdata/x.go", "_x/x.go", "go.mod", "vendor/modules.txt", "main.go.orig",
+      "go", "x.gox", "README"].map classify =
+    [.read .source, .read .test, .read .source, .read .example, .read .generated,
+      .excluded .vendored, .excluded .testdata, .excluded .ignored, .other, .other, .other,
+      .other, .other, .other] := by
   decide
+
+/-- Every `.go` path is read or its exclusion is named. -/
+theorem classify_eq_other_iff {path : String} :
+    classify path = .other ↔ ".go".toList.isSuffixOf path.toList = false := by
+  unfold classify
+  cases ".go".toList.isSuffixOf path.toList
+  · simp only [Bool.false_eq_true, ite_false]
+  · simp only [ite_true, GoFiles.policy_ne_other, Bool.true_eq_false]
 
 /-- The text of the key and the byte offset where it starts. -/
 abbrev Entry : Type := Nat × List Char

@@ -44,13 +44,14 @@ private def drained : IO Bool := do
 /-- A worker stand-in records exactly which inputs reached it. Change only the middle
 blob, then move and repeat a successful blob. Each hit must use its current source. -/
 private def snapshots (dir : System.FilePath) : IO (List (String × Bool)) := do
-  let file := fun (path text : String) => do
+  let fileAs := fun (role : Mitos.Role) (path text : String) => do
     let work := dir / path
     IO.FS.writeFile work text
-    return ({ repo := ⟨"r", "url", "revision", "MIT"⟩, path, text, work := work.toString } : Source)
+    return ({ repo := ⟨"r", "url", "revision", "MIT"⟩, path, text, work := work.toString, role } : Source)
+  let file := fileAs .source
   let a ← file "a.go" "abc"
   let b ← file "b.go" "xyz"
-  let c ← file "renamed.go" "abc"
+  let c ← fileAs .test "renamed.go" "abc"
   let seen ← IO.mkRef ([] : List String)
   let mark : Mitos.Run.Mark := ⟨.requires, "env", ⟨0, 1⟩, .runtime⟩
   let test : Plugin := ⟨"Test", "rec", [mark.emission]⟩
@@ -71,7 +72,7 @@ private def snapshots (dir : System.FilePath) : IO (List (String × Bool)) := do
   let distinct ← (runDistinct test [a,b,moved] worker).run
   let runs ← seen.get
   let freshSources := (distinct.toOption.getD []).filterMap fun row => row.2.map fun (src, ms) =>
-    (src.repo.name, src.repo.commit, src.path, ms)
+    (src.repo.name, src.repo.commit, src.path, src.role, ms)
   let framed ← file "binary.go" "λ\n\x00🦊"
   let blank ← file "zero.go" ""
   let batch := [a, framed, blank, b, framed]
@@ -120,10 +121,10 @@ private def snapshots (dir : System.FilePath) : IO (List (String × Bool)) := do
     pure false
   catch _ => pure true
   return [
-    ("one fresh call per distinct text, with the second repository and revision restored",
+    ("one fresh call per distinct text, with the second repository, revision and role restored",
       runs == ["a.go","b.go"] && freshSources ==
-        [("r","revision","a.go",[mark]), ("r","revision","b.go",[mark]),
-         ("other","next","renamed.go",[mark])]),
+        [("r","revision","a.go",.source,[mark]), ("r","revision","b.go",.source,[mark]),
+         ("other","next","renamed.go",.test,[mark])]),
     ("retry every failed duplicate independently, sharing only the empty success",
       reruns == ["bad.go.copy","fail.go.copy","short.go.copy"] && results.length == 8 &&
       results.take 4 == results.drop 4 && results[1]? == some (.ended "timeout")),
@@ -151,10 +152,11 @@ private def snapshots (dir : System.FilePath) : IO (List (String × Bool)) := do
       (ResultCache.digestOf "abc" ("z" ++ (key.drop 1).toString ++ "  abc")).isNone),
     ("cache cold scan sends all inputs", cold == ["a.go","b.go"]),
     ("only a changed file runs, even between two hits", mixed == ["b.go"] && warm.isEmpty),
-    ("reused marks have current paths, text, order and multiplicity",
+    ("reused marks have current paths, roles, text, order and multiplicity",
       rows.map (·.1.path) == ["renamed.go","b.go","a.go"] &&
-      rows.filterMap (fun row => row.2.map fun (src, ms) => (src.path,src.text,ms)) ==
-        [("renamed.go","abc",[mark]), ("b.go","ABC",[mark]), ("a.go","abc",[mark])]),
+      rows.filterMap (fun row => row.2.map fun (src, ms) => (src.path,src.role,src.text,ms)) ==
+        [("renamed.go",.test,"abc",[mark]), ("b.go",.source,"ABC",[mark]),
+         ("a.go",.source,"abc",[mark])]),
     ("different input digests or binaries miss", inputsMiss == ["a.go"] && gateMiss == ["a.go"]),
     ("a modified payload or missing checksum cannot suppress results",
       damaged == ["a.go"] && partialHit == ["a.go"] && restored.map (·.1.ends) == [.read 1]),

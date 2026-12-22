@@ -43,22 +43,23 @@ def declared (src : String) : List Fact :=
     else none
 
 def factsOf (f : SourceFile) : List (Fact × Assumption) :=
-  if Models.GoMod.reads f.path then GoMod.facts f.text else
+  if (Models.GoMod.classify f.path).isRead then GoMod.facts f.text else
   if Chain.reads f.path then Chain.facts f.repo f.path f.text else
-  if Models.ToyRequire.reads f.path then (ToyRequire.extractor.run f.text).map (·, .extractor "ToyRequire") else
+  if (Models.ToyRequire.classify f.path).isRead then (ToyRequire.extractor.run f.text).map (·, .extractor "ToyRequire") else
   if f.path == "PROVIDES" then
     (declared f.text).map (·, .humanDeclaredOutsideSource s!"{f.repo}/PROVIDES")
   else []
 
 theorem factsOf_chain {f : SourceFile} (h : Chain.reads f.path = true) :
     factsOf f = Chain.facts f.repo f.path f.text := by
-  have hg : Models.GoMod.reads f.path = false := by
+  have hg : (Models.GoMod.classify f.path).isRead = false := by
     simp only [Chain.reads, Bool.or_eq_true, beq_iff_eq] at h
     rcases h with h | h <;> rw [h] <;> decide
   simp [factsOf, hg, h]
 
-theorem factsOf_unclaimed {f : SourceFile} (hg : Models.GoMod.reads f.path = false)
-    (hc : Chain.reads f.path = false) (ht : Models.ToyRequire.reads f.path = false) (hp : f.path ≠ "PROVIDES") :
+theorem factsOf_unclaimed {f : SourceFile} (hg : (Models.GoMod.classify f.path).isRead = false)
+    (hc : Chain.reads f.path = false) (ht : (Models.ToyRequire.classify f.path).isRead = false)
+    (hp : f.path ≠ "PROVIDES") :
     factsOf f = [] := by
   simp [factsOf, hg, hc, ht, hp]
 
@@ -70,9 +71,17 @@ def claims (files : List SourceFile) (read : SourceFile → List (Fact × Assump
     List (SourceFile × Fact × Assumption) :=
   files.flatMap fun f => (read f).map fun (fact, origin) => (f, fact, origin)
 
+/-- The role the models give a fixture's file. The hand-written `PROVIDES` and `CHAIN` files, which
+no model reads, are `source`. -/
+def roleOf (f : SourceFile) : Role :=
+  match Models.GoMod.classify f.path, Models.ToyRequire.classify f.path with
+  | .read r, _ | _, .read r => r
+  | _, _ => .source
+
 def toReading : SourceFile × Fact × Assumption → Run.Reading
   | (f, fact, origin) =>
     { repo := f.repo, rev := "fixture", path := f.path, text := f.text, origin,
+      role := roleOf f,
       mark := { kind := fact.kind, identKind := fact.ident.kind, span := fact.span,
                 scope := fact.scope } }
 
@@ -81,7 +90,8 @@ def anchoredAt : SourceFile × Fact × Assumption → Bool
 
 def located : (SourceFile × Fact × Assumption) × Nat → Located
   | ((f, fact, origin), i) =>
-    { id := i, repo := f.repo, rev := "fixture", path := f.path, fact, origin }
+    { id := i, repo := f.repo, rev := "fixture", path := f.path, origin, role := roleOf f,
+      fact := { fact with scope := fact.scope.within (roleOf f) } }
 
 def ingest (files : List SourceFile) (read : SourceFile → List (Fact × Assumption) := factsOf) :
     Except String (List Located) :=
