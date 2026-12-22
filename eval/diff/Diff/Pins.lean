@@ -1,3 +1,7 @@
+module
+
+public section
+
 namespace Diff
 
 /-!
@@ -71,7 +75,7 @@ where
 def RowOk (width : Nat) (r : List String) : Prop :=
   r.length = width ∧ (∀ f ∈ r, f ≠ "") ∧ caseName (r.headD "") = true
 
-theorem parseRows_go_ok {file : String} {width n : Nat} {lines : List String}
+private theorem parseRows_go_ok {file : String} {width n : Nat} {lines : List String}
     {acc rows : List (List String)} (hacc : ∀ r ∈ acc, RowOk width r)
     (h : parseRows.go file width n lines acc = .ok rows) : ∀ r ∈ rows, RowOk width r := by
   induction lines generalizing n acc with
@@ -388,14 +392,14 @@ def parsePinsArgs : List String → Option (String × String × Bool)
 theorem parsePinsArgs_takes :
     parsePinsArgs ["eval/diff", "c"] = some ("eval/diff", "c", false) ∧
       parsePinsArgs ["eval/diff", "c", "--online"] = some ("eval/diff", "c", true) := by
-  decide +kernel
+  simp [parsePinsArgs]
 
 theorem parsePinsArgs_refuses :
     parsePinsArgs [] = none ∧ parsePinsArgs ["--online"] = none ∧ parsePinsArgs ["eval/diff"] = none ∧
       parsePinsArgs ["eval/diff", "--online"] = none ∧
       parsePinsArgs ["--online", "eval/diff", "c"] = none ∧
       parsePinsArgs ["d", "c", "--refresh"] = none ∧ parsePinsArgs ["d", "c", "--online", "x"] = none := by
-  decide +kernel
+  simp [parsePinsArgs]
 
 def pinsMain (args : List String) : IO UInt32 := do
   let some (dir, corpus, online) := parsePinsArgs args

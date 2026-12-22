@@ -1,5 +1,10 @@
-import Mitos.Core.Spec
+module
+
+public import Mitos.Core.Spec
+public import Models.GoMod
 import Plugins.GoMod
+
+public section
 
 namespace Score.GoMod
 

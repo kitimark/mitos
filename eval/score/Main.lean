@@ -1,3 +1,5 @@
+module
+
 import Score
 import Score.Nightly
 
@@ -79,5 +81,5 @@ def run (args : List String) : IO UInt32 := do
       return if rs.all (·.card.isOk) then 0 else 1
   | _ => IO.eprintln usage; return 2
 
-def main (args : List String) : IO UInt32 :=
+public def main (args : List String) : IO UInt32 :=
   try run args catch e => do fail (toString e); return 1

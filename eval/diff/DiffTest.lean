@@ -1,3 +1,5 @@
+module
+
 import Diff.Go
 import Diff.Pins
 
@@ -540,7 +542,7 @@ def runAll (fx : Fx) : IO (Array (String × Bool × String)) := do
 end DiffTest
 
 open DiffTest in
-def main (args : List String) : IO UInt32 := do
+public def main (args : List String) : IO UInt32 := do
   unless args.isEmpty do
     IO.eprintln "usage: lake --dir eval/diff test"
     return 2

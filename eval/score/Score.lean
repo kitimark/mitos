@@ -1,10 +1,17 @@
-import Mitos.Core.Spec
+module
+
+public import Mitos.Core.Spec
+public import Models.GoMod
+public import Models.ToyRequire
+public import Score.Chain
 import Mitos.Impl.Resolve
-import Models.GoMod
-import Models.ToyRequire
 import Plugins.ToyRequire
-import Score.Chain
 import Score.GoMod
+import all Score.Chain
+import all Init.Data.Repr
+meta import Mitos.Core.Spec
+
+public section
 
 namespace Score
 
@@ -348,11 +355,11 @@ def collapse (es : List Edge) : List (RepoKey × Status) :=
       acc.map fun (k, s) => (k, if k == e.repoKey && e.status == .confirmed then .confirmed else s)
     else acc ++ [(e.repoKey, e.status)]
 
-private def unionKey (dst : String) : RepoKey :=
+def unionKey (dst : String) : RepoKey :=
   { requiringRepo := "web", providingRepo := dst, ident := { kind := "env", key := "K" },
     scope := .runtime }
 
-private def unionRecord (dst : String) (s : Status) : Edge :=
+def unionRecord (dst : String) (s : Status) : Edge :=
   { unionKey dst with key := .direct 0 0, assumes := [], status := s }
 
 theorem collapse_union :
@@ -465,7 +472,7 @@ def Scorecard.render (c : Scorecard) (name : String) : String := Id.run do
       out := out ++ s!"`\"{inert l.fact.ident.key}\"`\n"
   return out
 
-private def chainUnionFiles : List SourceFile :=
+def chainUnionFiles : List SourceFile :=
   [{ repo := "deploy", path := "CHAIN", text := "binds A db\n" },
    { repo := "deploy", path := "CHAIN.ai", text := "binds A db\n" },
    { repo := "orders", path := "CHAIN", text := "serves db\n" },
@@ -477,7 +484,7 @@ theorem chain_union_end_to_end :
                    scope := .runtime }, .confirmed)]) := by
   decide +kernel
 
-private def chainCrlfFiles : List SourceFile :=
+def chainCrlfFiles : List SourceFile :=
   [{ repo := "deploy", path := "CHAIN", text := "binds A db\r\n" },
    { repo := "orders", path := "CHAIN", text := "serves db \r\n" },
    { repo := "web", path := "CHAIN", text := "needs  A\r\n" }]

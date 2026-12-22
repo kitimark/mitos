@@ -1,5 +1,11 @@
-import Score
+module
+
+public import Score
+public import Mitos.Impl.Resolve
 import Lean.Data.Json
+meta import Score
+
+public section
 
 namespace Score.Nightly
 
