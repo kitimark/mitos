@@ -5,7 +5,7 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")/../.." && pwd)
 fail() { printf 'FAIL %s\n' "$*" >&2; exit 1; }
 
-listed='rules build core eval_lane eval_prepare eval_tests gate_tests lean_tests run_tests cheat_shard accept accept_pr prove'
+listed='rules build core eval_lane gate_tests lean_tests run_tests cheat_shard accept accept_pr prove'
 helpers='classify select_lanes project selected_lanes diff_runner oracle_test scorecard cheat_run'
 
 inventory=$(cat <<'LIST'
@@ -41,10 +41,7 @@ eval_lane|diff_runner
 eval_lane|oracle_test
 eval_lane|scorecard
 eval_lane|lean_imports
-eval_prepare|lake exe mitos-gate accept --all --lint-only
-eval_prepare|mutants_prepare
-eval_tests|lake exe mitos-gate accept --all --lint-only
-eval_tests|lake --dir eval/mutants test
+eval_lane|lake --dir eval/mutants test -- --jobs 2 --record-dir "$out/mutants"
 gate_tests|/usr/bin/time -v .lake/build/bin/mitos-test --native --shard "$1/$gate_test_shards" --record-dir "$out"
 lean_tests|lake test -- --jobs 4 --shard "$1/$lean_test_shards" --record-dir "$out"
 run_tests|lake --dir run test -- --record-dir "$out"
@@ -69,7 +66,7 @@ cheat_shards=3
 accept_shards=N
 accept_jobs=N
 [[ $accept_shards =~ ^[1-9][0-9]{0,2}$ && $accept_shards -le 256 && $accept_jobs =~ ^[1-9][0-9]*$ ]] || exit 2
-lanes() { printf '%s\n' core eval eval-1 eval-2 gate-tests-0 lean-tests-{0..3} run-tests-0 cheat-shard-{0..2} "$@"; }
+lanes() { printf '%s\n' core eval gate-tests-0 lean-tests-{0..3} run-tests-0 cheat-shard-{0..2} "$@"; }
 pr_lanes() {
   local i
   lanes
@@ -148,19 +145,6 @@ verify_selected() {
   fi
   gate-bin/mitos-gate workflow evidence confirm "${jobs[@]}" "${verified[@]}"
 }
-mutants_prepare() {
-  lake --dir eval/mutants build
-  python3 -I - "$RUNNER_TEMP/mutants" <<'PYMEM'
-import resource
-import subprocess
-import sys
-import time
-start = time.monotonic()
-status = subprocess.call(["lake", "--dir", "eval/mutants", "exe", "mitos-mutants", "--prepare", sys.argv[1]])
-print(f"prepare resources: {time.monotonic() - start:.2f}s, peak RSS of the largest single process {resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss} KiB (not the tree total)", flush=True)
-sys.exit(status if status >= 0 else 128 - status)
-PYMEM
-}
 lean_imports() {
   lake --dir eval/score exe lean-imports compare eval/oracle/leanimport/testdata/{headers,workspace,mitos}
 }
@@ -186,8 +170,6 @@ case $lane in
     case $lane in
       core) core ;;
       eval) eval_lane ;;
-      eval-1) eval_prepare ;;
-      eval-2) eval_tests ;;
       gate-tests-*) gate_tests "${lane#gate-tests-}" ;;
       lean-tests-*) lean_tests "${lane#lean-tests-}" ;;
       run-tests-0) run_tests ;;
@@ -220,7 +202,7 @@ check() {
   defs=$(sed -nE 's/^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*)[[:space:]]*\(\).*/\1/p' "$lane" | sort)
   [ -z "$(uniq -d <<<"$defs")" ] || fail "ci-lane.sh defines $(uniq -d <<<"$defs" | head -1) twice, and bash runs the later one"
 
-  want='core eval eval-1 eval-2 gate-tests-0 lean-tests-0 lean-tests-1 lean-tests-2 lean-tests-3 run-tests-0 cheat-shard-0 cheat-shard-1 cheat-shard-2 accept'
+  want='core eval gate-tests-0 lean-tests-0 lean-tests-1 lean-tests-2 lean-tests-3 run-tests-0 cheat-shard-0 cheat-shard-1 cheat-shard-2 accept'
   got=$(bash "$lane" --lanes | tr '\n' ' ')
   [ "${got% }" = "$want" ] || fail "ci-lane.sh --lanes is [${got% }], pinned [$want]"
   [ "$(job lane | grep -cE '^        lane: ')" = 1 ] && job lane | grep -qFx '        lane: ${{ fromJSON(needs.build.outputs.lanes) }}' \
@@ -416,17 +398,21 @@ mutate suite-conditional "$sh" "$suite" "  if false; then"$'\n'"$suite"$'\n'"  f
 mutate suite-twice "$sh" "$suite" "$suite"$'\n'"$suite"
 mutate suite-or-else "$sh" "$suite" "$suite || echo skipped"
 mutate oracle-test-dropped "$sh" $'  step "The Go and Python oracles pass eval/oracle/test.sh with the pinned Go and PyYAML: refresh.sh writes and checks a corpus, and every planted mutant is caught" oracle_test\n' ''
-mutate missing-mutant-preparation "$sh" '      eval-1) eval_prepare ;;' '      eval-1) eval_lane ;;'
-mutate missing-mutant-lane "$sh" 'core eval eval-1 eval-2' 'core eval eval-1'
-mutate swallowed-mutant-preparation "$sh" 'sys.exit(status if status >= 0 else 128 - status)' 'sys.exit(0)'
-mutate partial-mutant-tests "$sh" ' lake --dir eval/mutants test' ' lake --dir eval/mutants test -- gen'
+mutate missing-eval-lane "$sh" 'core eval gate-tests-0' 'core gate-tests-0'
+mutate split-eval-lane "$sh" 'core eval gate-tests-0' 'core eval eval-1 gate-tests-0'
+mutate eval-dispatch-noop "$sh" '      eval) eval_lane ;;' '      eval) : ;;'
+mutate missing-mutant-tests "$sh" ' lake --dir eval/mutants test -- --jobs 2' ' true -- --jobs 2'
+mutate swallowed-mutant-tests "$sh" '--record-dir "$out/mutants"' '--record-dir "$out/mutants" || true'
+mutate partial-mutant-tests "$sh" ' eval/mutants test -- ' ' eval/mutants test -- --suite Gen '
+mutate listed-mutant-tests "$sh" ' eval/mutants test -- ' ' eval/mutants test -- --list '
+mutate one-mutant-shard "$sh" ' eval/mutants test -- ' ' eval/mutants test -- --shard 0/2 '
 mutate comparator-not-paranoid "$sh" "lake comparator --paranoid'" "lake comparator'"
 mutate set-plus-e "$sh" 'cd "$(dirname "$0")/../.."' $'set +e\ncd "$(dirname "$0")/../.."'
 mutate set-o-errexit "$sh" $'cd "$(dirname "$0")/../.."\n' $'cd "$(dirname "$0")/../.."\nset +o errexit\n'
 mutate lake-cache-on "$sh" 'cd "$(dirname "$0")/../.."' $'export LAKE_NO_CACHE=0\ncd "$(dirname "$0")/../.."'
 mutate env-i-in-scorecard "$sh" $'  lake --dir eval/score build\n' $'  env -i HOME="$HOME" PATH="$PATH" lake --dir eval/score build\n'
 mutate sudo-lake-in-scorecard "$sh" $'  lake --dir eval/score build\n' $'  sudo lake --dir eval/score build\n'
-mutate empty-env-in-mutants "$sh" 'sys.argv[1]])' 'sys.argv[1]], env={})'
+mutate empty-env-in-mutants "$sh" ' lake --dir eval/mutants test' ' env -i lake --dir eval/mutants test'
 mutate handover-after-lane "$sh" $'    step "The handed-over tree is complete, so this lane compiles none of it" handover_is_complete\n    fi\n    case $lane in\n' \
   $'    fi\n    case $lane in\n'
 mutate skip-runner-check "$sh" '.github/scripts/runner-inputs.sh check' 'true'

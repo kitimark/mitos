@@ -20,7 +20,7 @@ accept_shards=1
 accept_jobs=5
 [[ $accept_shards =~ ^[1-9][0-9]{0,2}$ && $accept_shards -le 256 && $accept_jobs =~ ^[1-9][0-9]*$ ]] || exit 2
 
-lanes() { printf '%s\n' core eval eval-1 eval-2 gate-tests-0 lean-tests-{0..3} run-tests-0 cheat-shard-{0..2} "$@"; }
+lanes() { printf '%s\n' core eval gate-tests-0 lean-tests-{0..3} run-tests-0 cheat-shard-{0..2} "$@"; }
 pr_lanes() {
   local i
   lanes
@@ -100,7 +100,6 @@ selected_lanes() {
     then .[0] else empty end |
     select(length == ([.[]] | unique | length) and
       (map(select(test("^accept(-|$)"))) | sort | . == [] or . == ["accept"] or . == ([range($n) | "accept-\(.)"] | sort)) and
-      (map(select(test("^eval(-|$)"))) | sort | . == [] or . == ["eval", "eval-1", "eval-2"]) and
       (map(select(test("^(lean|run)-tests(-|$)"))) | sort |
         . == [] or . == ["lean-tests-0", "lean-tests-1", "lean-tests-2", "lean-tests-3", "run-tests-0"]))'
 }
@@ -183,21 +182,6 @@ oracle_test() {
   PATH="$go_bin:$venv/bin:$PATH" eval/oracle/test.sh
 }
 
-mutants_prepare() {
-  lake --dir eval/mutants build
-  python3 -I - "$RUNNER_TEMP/mutants" <<'PYMEM'
-import resource
-import subprocess
-import sys
-import time
-
-start = time.monotonic()
-status = subprocess.call(["lake", "--dir", "eval/mutants", "exe", "mitos-mutants", "--prepare", sys.argv[1]])
-print(f"prepare resources: {time.monotonic() - start:.2f}s, peak RSS of the largest single process {resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss} KiB (not the tree total)", flush=True)
-sys.exit(status if status >= 0 else 128 - status)
-PYMEM
-}
-
 scorecard() {
   lake --dir eval/score build
   mkdir -p "$out"
@@ -268,8 +252,8 @@ core() {
   step "run/ requires only core, it builds with examples/ moved aside, and each executable root has a public main" .github/scripts/run-boundary.sh
 }
 
-# Keep the scorecard at "eval" for the existing comment job. The numeric suffixes
-# select and project all three jobs as one family, even with the previous base selector.
+# The scorecard comment reads this lane's artifact. The scorecard makes "$out", and the mutant suites
+# write their logs in a folder of it. Prove takes this lane's result from the matrix, not from them.
 eval_lane() {
   step "Judged files pass gate 1 before any build" lake exe mitos-gate accept --all --lint-only
   step "Example workspace builds" bash -c 'cd examples/acme && lake build'
@@ -277,16 +261,7 @@ eval_lane() {
   step "The Go and Python oracles pass eval/oracle/test.sh with the pinned Go and PyYAML: refresh.sh writes and checks a corpus, and every planted mutant is caught" oracle_test
   step "Scorecard on every fixture (precision and recall per edge type against hand labels)" scorecard
   step "The Lean import reader and its Lake provider rule match the hand labels of eval/oracle/leanimport" lean_imports
-}
-
-eval_prepare() {
-  step "Lint every plugin and its model" lake exe mitos-gate accept --all --lint-only
-  step "Every mutant case prepares as its manifest says, and a case claims every Challenge theorem" mutants_prepare
-}
-
-eval_tests() {
-  step "Lint every plugin and its model" lake exe mitos-gate accept --all --lint-only
-  step "The mutant runner reuses core's packages without changing or fetching them and stops when one is missing, and its generator is deterministic, shards its candidates and refuses what it must (lake test)" lake --dir eval/mutants test
+  step "The mutant suites: every case prepares as its manifest says and a case claims every Challenge theorem, the runner reuses core's packages without changing or fetching them and stops when one is missing, and its generator, aggregate and refuter do and refuse what they must (lake test)" lake --dir eval/mutants test -- --jobs 2 --record-dir "$out/mutants"
 }
 
 gate_tests() {
@@ -344,8 +319,6 @@ case $lane in
     case $lane in
       core) core ;;
       eval) eval_lane ;;
-      eval-1) eval_prepare ;;
-      eval-2) eval_tests ;;
       gate-tests-*) gate_tests "${lane#gate-tests-}" ;;
       lean-tests-*) lean_tests "${lane#lean-tests-}" ;;
       run-tests-0) run_tests ;;

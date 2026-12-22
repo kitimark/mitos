@@ -94,9 +94,9 @@ def run (ctx : Context) : CheckM Unit := do
       s!"exit {code}, stdout {repr out}, stderr {repr err}, result {repr result}"
     let (code, out, err, result) ← runVerb tmp "select"
       (paths ["eval/mutants/Mutants/Output.lean", "docs/process.md"])
-      ["core", "eval", "eval-1", "eval-2", "gate-tests-0"]
-    expect "select: a change of eval tooling selects the entire eval family only"
-      (code == 0 && out.isEmpty && err.isEmpty && result == some "[\"eval\",\"eval-1\",\"eval-2\"]\n")
+      ["core", "eval", "gate-tests-0"]
+    expect "select: a change of eval tooling selects the eval lane only"
+      (code == 0 && out.isEmpty && err.isEmpty && result == some "[\"eval\"]\n")
       s!"exit {code}, stdout {repr out}, stderr {repr err}, result {repr result}"
     let (code, out, err, result) ← runVerb tmp "select"
       (paths ["gate/land_capture.py", "gate/workflow-fixtures/alias.yml"])

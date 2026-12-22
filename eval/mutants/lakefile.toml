@@ -36,6 +36,16 @@ root = "RefuteMain"
 supportInterpreter = true
 needs = ["MutantSearch"]
 
+[[lean_lib]]
+name = "MutantsTest"
+globs = ["MutantsTest.+"]
+
+# Every suite file. The test driver builds this library when it starts, then loads the suites, as
+# the root's MitosGateSuites (see `gate-test/MitosGateTest/Discover.lean`).
+[[lean_lib]]
+name = "MutantsSuites"
+globs = ["MutantsTest.Suite.+"]
+
 [[lean_exe]]
 name = "mitos-mutants-test"
 root = "MutantsTest"
