@@ -2,6 +2,9 @@
 
 For the separate advisory `/bench` workflow, see [Requesting a sample benchmark](../../docs/bench.md).
 
+See the [one-runner experiment](AcceptanceOne.md) to time a single queue with the existing
+Lake commands or a prebuilt gate. It runs locally and produces no admission evidence.
+
 ## Required PR checks
 
 Whenever pull request CI selects acceptance, it schedules two separate
