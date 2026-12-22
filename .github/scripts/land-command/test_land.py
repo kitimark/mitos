@@ -87,6 +87,7 @@ class OwnerCommand(unittest.TestCase):
         self.merged_sha = None
         self.results = []
         self.stacks = []
+        self.auto = None
         self.active = set()
         def answer():
             return self.reply(202, json.dumps({"status": "pending", "details": {
@@ -197,17 +198,193 @@ class OwnerCommand(unittest.TestCase):
         elif path == "pulls/29":
             response = {"number":29, "state":"open", "merged":False, "merged_at":None, "merge_commit_sha":None, "draft":False, "base":{"ref":"main","repo":self.event["repository"],"sha":self.base},
                         "head":{"ref":SOURCE,"repo":self.event["repository"],"sha":head},
-                        "labels":[], "title":"Implement feature", "body":"Closes #25", "stack": None}
+                        "labels":[], "title":"Implement feature", "body":"Closes #25", "stack": None, "auto_merge": self.auto, "node_id": "PR_id"}
             if self.merged_sha:
                 response.update(state="closed", merged=True, merged_at=self.comment["created_at"], merge_commit_sha=self.merged_sha)
         else:
             raise AssertionError("unexpected GET " + path)
         return self.transform(path, copy.deepcopy(response))
 
-    def test_stale_source_replays_with_exact_lease_waits_for_new_ci_and_submits(self):
+    def fake_auto(self):
+        self.buckets = ["pending"]
+        self.changes = []
+        def change(node, candidate=None):
+            self.assertEqual(node, "PR_id")
+            self.changes.append(candidate)
+            self.auto = None if candidate is None else {
+                "merge_method": "squash", "enabled_by": {"login": "github-actions[bot]", "id": 41898282}}
+        self.enterContext(patch.object(land, "change_auto_merge", side_effect=change))
+        return change
+
+    def test_auto_merge_transport_uses_expected_head_and_never_includes_a_stack(self):
+        pull = self.get("pulls/29")
+        pull["body"] = "Closes #25\nhttps://claude.ai/code/session_private"
+        for verb in ("enable", "disable"):
+            action = verb + "PullRequestAutoMerge"
+            response = {"data": {action: {"pullRequest": {"id": "PR_id"}}}}
+            with patch.object(land.subprocess, "run", return_value=subprocess.CompletedProcess(
+                    [], 0, json.dumps(response), "")) as run:
+                land.change_auto_merge("PR_id", pull if verb == "enable" else None)
+            self.assertEqual(run.call_args.args[0], ["gh", "api", "graphql", "--input", "-"])
+            payload = json.loads(run.call_args.kwargs["input"])
+            self.assertIn(action + "(input: $input)", payload["query"])
+            expected = {"pullRequestId": "PR_id", "includeStack": False}
+            if verb == "enable":
+                expected.update(mergeMethod="SQUASH", expectedHeadOid=self.head,
+                                commitHeadline="Implement feature (#29)", commitBody="Closes #25")
+            self.assertEqual(payload["variables"]["input"], expected)
+        for response in ({"errors": [{}]}, {"data": {action: {"pullRequest": {"id": "other"}}}}):
+            with patch.object(land.subprocess, "run", return_value=subprocess.CompletedProcess(
+                    [], 0, json.dumps(response), "")), self.assertRaises(land.Stop):
+                land.change_auto_merge("PR_id")
+
+    def test_auto_waits_for_merge_after_green_and_closes_linked_issue(self):
+        self.fake_auto()
+        self.linked["nodes"] = [self.node(25)]
+        self.issues, self.closes = {25: self.issue(25)}, {25: self.issue(25, "closed")}
+        def wait(seconds):
+            self.assertEqual(seconds, 30)
+            self.assertEqual(self.issue_log(), ["read"])
+            self.assertEqual(self.requests, [])
+            if self.wait.call_count == 1:
+                Path(os.environ["CHECKS"]).write_text('[{"name":"gate","bucket":"pass","state":"SUCCESS"}]')
+            else:
+                self.merged_sha = self.head
+        self.wait.side_effect = wait
+        self.invoke()
+        self.assertEqual(self.wait.call_count, 2)
+        self.assertEqual(self.issue_log(), ["read", "close 25 " + self.CLOSE])
+        self.assertEqual(len(self.changes), 1)
+
+    def test_auto_cancels_on_hold_replacement_failure_retarget_stack_or_timeout(self):
+        for reason in ("hold", "land", "failure", "retarget", "stack", "timeout", "main"):
+            with self.subTest(reason=reason):
+                self.fake_auto()
+                self.rows = [self.comment]
+                self.stacks = []
+                self.auto = None
+                self.transform = lambda path, data: data
+                def stop(seconds):
+                    self.assertEqual(seconds, 30)
+                    if reason in ("hold", "land"):
+                        self.rows.append(dict(self.comment, id=17, body="/" + reason))
+                    if reason == "failure":
+                        Path(os.environ["CHECKS"]).write_text('[{"name":"gate","bucket":"fail","state":"FAILURE"}]')
+                    if reason == "retarget":
+                        def change(path, data):
+                            if path == "pulls/29":
+                                data["base"]["ref"] = "elsewhere"
+                            return data
+                        self.transform = change
+                    if reason == "stack":
+                        self.stack((29, "open"), (30, "open"))
+                    if reason == "main":
+                        self.advance_main()
+                self.wait.side_effect = stop
+                with patch.object(land, "monotonic", side_effect=[0, 0, 0, 0, 2200]), self.assertRaises(land.Stop):
+                    self.invoke()
+                self.assertEqual(len(self.changes), 2)
+                self.assertIsNone(self.changes[-1])
+                self.assertIsNone(self.auto)
+                self.assertEqual((self.requests, self.issue_log()), ([], ["read"]))
+
+    def test_auto_never_adopts_or_disables_a_manual_request(self):
+        self.fake_auto()
+        manual = {"merge_method": "squash", "enabled_by": self.user}
+        self.auto = manual
+        with self.assertRaisesRegex(land.Stop, "already enabled"):
+            self.invoke()
+        self.assertEqual(self.changes, [])
+        self.auto = None
+        self.wait.side_effect = lambda _: setattr(self, "auto", manual)
+        body, _ = self.stopped()
+        self.assertIn("Auto-merge may still be enabled", body)
+        self.assertEqual(len(self.changes), 1)
+        self.assertEqual(self.auto, manual)
+
+    def test_auto_lost_enable_response_reads_back_without_resubmitting(self):
+        change = self.fake_auto()
+        def lost(node, candidate):
+            change(node, candidate)
+            raise subprocess.TimeoutExpired("gh", 30)
+        land.change_auto_merge.side_effect = lost
+        self.wait.side_effect = lambda _: setattr(self, "merged_sha", self.head)
+        self.invoke()
+        self.assertEqual((len(self.changes), self.requests), (1, []))
+
+    def test_auto_refusal_only_falls_back_when_checks_have_passed(self):
+        self.fake_auto()
+        land.change_auto_merge.side_effect = land.Stop("refused")
+        with self.assertRaisesRegex(land.Stop, "did not enable"):
+            self.invoke()
+        self.assertEqual(self.requests, [])
+        def now_green(*args):
+            Path(os.environ["CHECKS"]).write_text('[{"name":"gate","bucket":"pass","state":"SUCCESS"}]')
+            raise land.Stop("ready")
+        land.change_auto_merge.side_effect = now_green
+        self.invoke()
+        self.assertEqual([body["sha"] for _, _, body in self.requests], [self.head])
+
+    def test_auto_failed_cancellation_on_hold_reports_possible_live_request(self):
+        change = self.fake_auto()
+        def fail(node, candidate=None):
+            if candidate is None:
+                raise land.Stop("refused")
+            change(node, candidate)
+        land.change_auto_merge.side_effect = fail
+        self.wait.side_effect = lambda _: self.rows.append(dict(self.comment, id=17, body="/hold"))
+        body, _ = self.stopped()
+        self.assertIn("Auto-merge may still be enabled", body)
+        self.assertEqual(self.requests, [])
+
+    def test_auto_merge_can_win_the_race_with_cancellation(self):
+        change = self.fake_auto()
+        def race(node, candidate=None):
+            if candidate is None:
+                self.merged_sha = self.head
+                raise land.Stop("already merged")
+            change(node, candidate)
+        land.change_auto_merge.side_effect = race
+        self.wait.side_effect = lambda _: self.rows.append(dict(self.comment, id=17, body="/hold"))
+        with redirect_stdout(io.StringIO()) as log:
+            self.invoke()
+        self.assertIn("GitHub confirms PR 29 merged", log.getvalue())
+        self.assertEqual(self.requests, [])
+
+    def test_auto_unconfirmed_merge_cannot_close_issues(self):
+        self.fake_auto()
+        self.linked["nodes"] = [self.node(25)]
+        def unrelated(path, data):
+            if self.merged_sha and path == "pulls/29":
+                data["base"]["ref"] = "another"
+            return data
+        self.transform = unrelated
+        self.wait.side_effect = lambda _: setattr(self, "merged_sha", self.head)
+        with self.assertRaises(land.Stop):
+            self.invoke()
+        self.assertEqual(self.issue_log(), ["read"])
+
+    def test_auto_external_disable_stops_without_reenabling(self):
+        self.fake_auto()
+        self.wait.side_effect = lambda _: setattr(self, "auto", None)
+        with self.assertRaisesRegex(land.Stop, "disabled"):
+            self.invoke()
+        self.assertEqual((len(self.changes), self.requests), (1, []))
+
+    def test_auto_rechecks_stack_before_enabling(self):
+        self.fake_auto()
+        def join(_):
+            self.stack((29, "open"), (30, "open"))
+            return []
+        with patch.object(land, "closing_issues", join), self.assertRaises(land.Stop):
+            self.invoke()
+        self.assertEqual((self.changes, self.requests), ([], []))
+
+    def test_stale_source_replays_with_exact_lease_and_enables_auto_on_new_head(self):
         self.advance_main()
+        self.fake_auto()
         self.buckets = ["approval"]
-        self.wait.side_effect = lambda _: Path(os.environ["CHECKS"]).write_text('[{"name":"gate","bucket":"pass","state":"SUCCESS"}]')
+        self.wait.side_effect = lambda _: setattr(self, "merged_sha", self.tip(SOURCE))
         self.invoke()
         candidate = self.tip(SOURCE)
         self.assertNotEqual(candidate, self.head)
@@ -216,11 +393,9 @@ class OwnerCommand(unittest.TestCase):
         self.assertEqual(len(self.pushes), 1)
         self.assertIn(f"--force-with-lease=refs/heads/{SOURCE}:{self.head}", self.pushes[0])
         self.assertEqual(self.pushes[0][-1], f"{candidate}:refs/heads/{SOURCE}")
-        self.assertEqual(self.requests, [("PUT", f"/repos/{land.REPO}/pulls/29/merge-async",
-                                          {"sha": candidate, "merge_method": "squash", "merge_action": "direct_merge", "bypass_rules": False,
-                                           "commit_title": "Implement feature (#29)", "commit_message": "Closes #25"})])
-        self.assertEqual(self.conn.request.call_args.kwargs["headers"]["Authorization"], "Bearer offline-placeholder")
-        self.wait.assert_called_once()
+        self.assertEqual(self.requests, [])
+        self.assertEqual([pr["head"]["sha"] for pr in self.changes], [candidate])
+        self.wait.assert_called_once_with(30)
         self.assertEqual(self.tip("main"), self.base)
 
     def test_behind_pr_reports_old_base_through_push_ci_and_submission(self):
@@ -492,6 +667,7 @@ class OwnerCommand(unittest.TestCase):
         self.assertFalse(self.requests)
 
     def test_absent_checks_keep_waiting(self):
+        self.fake_auto()
         self.buckets = []
         with self.assertRaisesRegex(AssertionError, "unexpected wait"):
             self.invoke()
@@ -1051,12 +1227,26 @@ class OwnerCommand(unittest.TestCase):
         self.assertIn("branch changed after /land", body)
         self.assertEqual((self.pushes, self.requests), ([], []))
 
-    def test_head_moved_during_ci_wait_reports_moved(self):
-        self.buckets = ["pending"]
-        self.wait.side_effect = lambda _: self.git("update-ref", f"refs/heads/{SOURCE}", self.base)
-        body, _ = self.stopped()
-        self.assertIn("branch changed after /land", body)
+    def test_later_head_is_eligible_only_after_auto_merge_is_enabled(self):
+        self.fake_auto()
+        def push_and_merge(_):
+            later = self.git("commit-tree", self.tip(self.head + "^{tree}"), "-p", self.head, "-m", "later head")
+            self.git("update-ref", f"refs/heads/{SOURCE}", later, self.head)
+            self.merged_sha = later
+        self.wait.side_effect = push_and_merge
+        self.invoke()
+        self.assertNotEqual(self.merged_sha, self.head)
+        self.assertEqual([pr["head"]["sha"] for pr in self.changes], [self.head])
         self.assertEqual(self.requests, [])
+
+    def test_move_before_auto_enable_still_stops(self):
+        self.fake_auto()
+        def move(_):
+            self.git("update-ref", f"refs/heads/{SOURCE}", self.base)
+            return []
+        with patch.object(land, "closing_issues", move), self.assertRaises(land.Stop):
+            self.invoke()
+        self.assertEqual((self.changes, self.requests), ([], []))
 
     def test_every_stop_notice_has_advice(self):
         tree = ast.parse(Path(land.__file__).read_text())

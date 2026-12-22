@@ -9,8 +9,11 @@ and replies, including on outside PRs. Never call your own work independently re
    rebasing onto `main`, not by merging `main` in. A move of `main` rebases no PR (#596), and no
    agent rebases a PR only so that it can land. When the owner types `/land` on a PR that is
    behind `main`, Land (`.github/workflows/land-command.yml`) replays it: it rebases the PR onto
-   `main`, pushes the replay with a lease pinned to the head the owner commanded, waits for a
-   fresh green `gate` at the replayed head, and merges that exact head. A conflict stops Land
+   `main` and pushes the replay with a lease pinned to the head the owner commanded.
+   On a standalone PR with pending checks, Land enables GitHub squash auto-merge. A later push
+   can land under that command once its required checks pass. Check for active auto-merge
+   before pushing and tell the owner if it needs to stop. Stacked PRs keep their exact heads
+   through checks and submission. A conflict stops Land
    before it pushes: the run fails with `local Git rebase failed`, and the branch stays as it was.
    The PR then gets a PR owner (see `references/root.md`, Catching the user up), who rebases by
    hand, resolves, reruns the checks and force-pushes with a lease. An outside agent's PR goes

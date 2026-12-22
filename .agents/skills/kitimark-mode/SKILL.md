@@ -9,7 +9,8 @@ Follow [Ordinary changes](../../../docs/process.md#ordinary-changes) across host
 and `docs/process.md` take precedence over playbooks. One implementer may do the work directly.
 For PRs read `references/pr-owner.md`, for stacks also read `references/stacks.md`, and for
 coordinating multiple PRs or owner decisions see `references/root.md`. Review from the rules
-on `origin/main`. Never enable auto-merge, and never post a merge command.
+on `origin/main`. Agents must never enable auto-merge and never post a merge command. Only the trusted
+Land workflow may enable GitHub auto-merge, for a standalone PR after the owner's `/land`.
 
 ## Roles
 
@@ -61,7 +62,7 @@ agent in the same session (`docs/process.md`, Trusted changes). Never review you
   whose cheat shards ran. Run only the cases the change adds or edits
   (`lake exe mitos-gate cheats <case>...`). Return blocking findings to the implementer.
 - The owner merges the PRs that What stays with the user keeps for them, on GitHub, by hand or
-  with a plain `/land` comment. Never enable auto-merge, and never post a merge command. The merge
+  with a plain `/land` comment. Leave auto-merge to Land and merge commands to the owner. The merge
   procedure for any other PR is in `docs/process.md`. Otherwise the root stops at merge-ready.
   Stacked PRs also follow **Stacks** (`references/stacks.md`).
 

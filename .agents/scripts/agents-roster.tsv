@@ -1,5 +1,5 @@
 name	class	source	invocation	cursor	agents_sha256	claude_sha256
-kitimark-mode	rewrite	none	named	kept	12400396c5499a2ba19df5453953523182695060d00acce0cd504543177f9edf	89d38b21e6bdb5c2014d815cc1558bbe62fc4a4c4d7b533144a915396fb1954e
+kitimark-mode	rewrite	none	named	kept	b934289e41d531d4a119c6f92309eddfcbb9c5b43648d605e6cf5320449780d8	003620696d9e9b6e013d6d822c7b84814b395fad0b401fc582d419bd0e2ff9f3
 pre-pr-review	rewrite	none	explicit	kept	a43f9ae9742d7c7591bc091f5076956c0772ab3ad805d5e34880b67de32e8611	a43f9ae9742d7c7591bc091f5076956c0772ab3ad805d5e34880b67de32e8611
 principle-optimize-lean	mirror	claude	explicit	vendored	-	-
 principle-split-by-topic	mirror	claude	explicit	vendored	-	-
