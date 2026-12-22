@@ -258,6 +258,16 @@ def checkResolution (ctx : Context) : CheckM Unit := do
       IO.FS.writeFile file lake.manifest
       let builds : MitosGate.Builds := ⟨dir / "packages", core⟩
       discard <| seedJudgeLake dir builds true
+      -- A missed build must not leave a partial workspace for the explicit resolve.
+      let original ← IO.FS.readFile (dir / ".lake" / "package-overrides.json")
+      Workspace.writeFile (judgeConfigs core) "seed" "clean"
+      Workspace.writeFile dir ".lake/build/partial" "stale"
+      let matched ← resolveWithModel dir builds lake
+      let overrides ← IO.FS.readFile (dir / ".lake" / "package-overrides.json")
+      let seeded ← IO.FS.readFile (dir / ".lake" / "config" / "seed")
+      expect "a missing stamp restores the private Lake state without installing paths"
+        (!matched && seeded == "clean" && !(← (dir / ".lake" / "build").pathExists) &&
+          overrides == original) overrides
       let result ← resolvePins dir builds (some lake)
       let actual ← IO.FS.readFile (dir / ".lake" / "package-overrides.json")
       let json ← IO.ofExcept (Json.parse actual)
@@ -288,7 +298,7 @@ def checkResolution (ctx : Context) : CheckM Unit := do
 open MitosGate.Accept in
 def checkModelExports : CheckM Unit := do
   let eligible := modelEligible true true
-  expect "reuse requires challenge validation and explicit resolution"
+  expect "model build eligibility requires valid challenges and local package support"
     (eligible modelPins && !modelEligible false true modelPins && !modelEligible true false modelPins)
   for (path, hash) in modelPins do
     let rest := modelPins.erase (path, hash)
@@ -355,7 +365,7 @@ def run (ctx : Context) : CheckM Unit := do
       !reuses "other" tc && !reuses MitosGate.Accept.exportRevision "leanprover/lean4:v4.36.0")
   let rev := MitosGate.Accept.exportRevision
   let model := MitosGate.Accept.cheatModel
-  expect "cached challenges still require explicit resolution before package overrides"
+  expect "cached challenges cannot defer resolution to a comparator when installing overrides"
     (MitosGate.Accept.usePackageOverrides true false model rev tc &&
       !MitosGate.Accept.comparatorMayResolve true true true)
   expect "a paranoid run builds its own challenges"
