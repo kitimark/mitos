@@ -32,7 +32,14 @@ forces a handoff.
 
 Hand off changes to meaning or enforcement to the owner for merge; no separate approval step
 is required by CI. Preserve independent model review and the separation of model writer and
-sandboxed pilot author. For new statements:
+sandboxed pilot author.
+
+Independent model review means that another agent, one that did not write the model, reads it in
+the same working session and reports what it finds. That agent may come from any host or provider,
+such as Claude Code, Codex or Antigravity. A review from a separate session is not required. The
+agent that wrote a model never counts as its reviewer.
+
+For new statements:
 
 - **Spec PR** (small, the owner reviews it): statements as `Prop` definitions in
   `Mitos.Core.Spec`, such as `Mitos.Spec.Sound : Resolver → Prop`, never theorems with `sorry`;

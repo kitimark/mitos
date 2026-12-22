@@ -158,7 +158,8 @@ and [resolver](../core/Mitos/Core/Spec/Resolve.lean) contracts in Lean. Preserve
 - Require adequacy counterexamples, updated mutants and acceptance of every plugin.
   Pass the [check matrix](../docs/process.md#what-runs-where), including paranoid
   acceptance and comparison, standard axioms only, and the cheat corpus. Retain
-  independent model review and separation between model and plugin authors.
+  independent model review, as [Trusted changes](../docs/process.md#trusted-changes) defines it,
+  and separation between model and plugin authors.
 
 ### Evidence for completion
 
