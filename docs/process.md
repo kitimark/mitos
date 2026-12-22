@@ -44,9 +44,11 @@ For new statements:
 - **Spec PR** (small, the owner reviews it): statements as `Prop` definitions in
   `Mitos.Core.Spec`, such as `Mitos.Spec.Sound : Resolver → Prop`, never theorems with `sorry`;
   adequacy theorems (`Mitos.Core.Spec.Adequacy`) that obviously wrong implementations fail, so a
-  later edit that weakens a statement stops one of them proving; **the Challenge**
-  (`core/Challenge/*.lean`), the exact theorems the implementation must prove, with `sorry` holes
-  and outside the default build, so `lake check` never sees them.
+  later edit that weakens a statement stops one of them proving; a constructor of
+  `Mitos.Spec.Obligation` and its case in `Obligation.Holds` for each statement the implementation
+  must prove. **The Challenge** (`core/Challenge/Core.lean`) is the one theorem that all of them
+  hold, with `sorry` holes and outside the default build, so `lake check` never sees it.
+  `core/Challenge/Resolver.lean` is the list that the mutant runner reads, not the Challenge.
 - **Impl PR** (large, machine-checked): `Mitos.Impl.*` and `Mitos.Proofs.*`, outside the spec
   namespace, so it changes no spec file. `cd core && lake comparator` checks that the proofs state
   exactly what the Challenge states.
@@ -161,7 +163,7 @@ cache is never merge evidence. Confirm cache-sensitive results (trust, cheats, s
 | `lake exe mitos-gate cheats [<case>…]` | every cheat case ends as its `expect` says (The cheat corpus) | a change under `gate/` or `eval/cheats/` |
 | `lake --dir eval/score exe mitos-score <fixture-dir>`, for each directory in `eval/fixtures/` | precision and recall per edge type against the hand labels; the numbers never fail | a change to the resolver, a plugin, a fixture or the scorer |
 | `lake --dir eval/diff build`, `lake --dir eval/diff exe mitos-diff pins eval/diff examples/acme/Models/GoMod/Corpus`, `lake --dir eval/diff test`, with the Go of `eval/diff/.go-version` on `PATH` | `eval/diff/pins.tsv` and `licences.tsv` against the GoMod corpus's `go.mod` files and licence texts, and `mitos-diff --refresh`, which writes the GoMod corpus's `expected.tsv` from `go mod edit -json`; gate 7 compares the corpus with the plugin | a change to `eval/diff/` or to the GoMod corpus |
-| `lake --dir eval/mutants exe mitos-mutants --prepare <dir>` | every case in `eval/mutants/cases/` prepares as it says, and a case breaks each Challenge theorem | a change to the Challenge, the proofs or `eval/mutants/` |
+| `lake --dir eval/mutants exe mitos-mutants --prepare <dir>` | every case in `eval/mutants/cases/` prepares as it says, and a case breaks each theorem of `core/Challenge/Resolver.lean` | a change to the Challenge, the proofs or `eval/mutants/` |
 | `lake --dir eval/mutants test`, or one suite with `lake --dir eval/mutants test -- --suite <Name>` | the Lean suites in `eval/mutants/MutantsTest/Suite/`, on the driver of `lake test` and with its options: the `--prepare` row above; `mitos-mutants` reuses core's packages: with a scratch git package added to a copy of core, a run gives the checkout's verdict, changes no package file and fetches nothing, and with the package deleted it exits 2 before any run; the generator is deterministic, shards its candidates and refuses what it must. The copy of core starts with a copy of the checkout's built packages, so build core first | a change to `eval/mutants/` or to core's packages |
 | `eval/oracle/test.sh`, with the Go of `eval/diff/.go-version` on `PATH`, after `lake build L4YAML.Parser.Composition` | the Go and Lean oracles of `eval/oracle/`: their `go vet` and `go test`, `refresh.sh` writes a corpus's `expected.tsv` and its `--check` reports drift without writing, `refresh.sh` refuses another Go and an L4YAML that is not built from its sources, and every mutant that `mutants.py` plants is caught. The eval lane runs it | a change to `eval/oracle/` |
 | `t=$(mktemp -d) && RUNNER_TEMP="$t" GITHUB_RUN_ID=1 lake test -- --native --record-dir "$t/gate-tests-0"` | The `gate-tests-0` lane runs Land and workflow-tree. Each program has its own process, log and record row. The `prove` job checks each child with `suites verify --native`. A new test of Lean code goes in `lake test` even when it runs Git or Lake (`plan/phase-3.md`, Tests) | a change to one of those areas |
@@ -220,8 +222,8 @@ No lock or acceptance record is in Git. The files made parallel branches conflic
 removed them for the experimental phase. So no CI check reports that the meaning of
 `Mitos.Core.*` or of a model changed: the diff of the spec paths does, and the owner merges those.
 A library or toolchain bump can change what a statement means without changing a spec file, and
-its review has to look for that. `core/Challenge/` and `core/comparator.json` state what the core
-implementation must prove, and `lake comparator` still checks that.
+its review has to look for that. `core/Challenge/Core.lean` and `core/comparator.json` state what
+the core implementation must prove, and `lake comparator` still checks that.
 
 A model's instances, classes and attributes can change what its statements and the gate's Challenge
 mean, as an instance of `LT` changes `<`. Gate 1 allows them in models (#941), and changing one goes
