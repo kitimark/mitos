@@ -64,7 +64,7 @@ def check():
     print("edits, identities, holds and retries")
 
     head, base = "a" * 40, "b" * 40
-    pull = dict(number=42, state="open", draft=False, base=dict(ref="main", repo=repo),
+    pull = dict(number=42, state="open", draft=False, auto_merge=None, base=dict(ref="main", repo=repo),
                 head=dict(sha=head, ref="topic", repo=repo))
     activity = dict(ref="refs/heads/topic", after=head, timestamp="2026-01-02T03:04:04Z")
     tip = dict(type="commit", sha=head)
@@ -75,6 +75,8 @@ def check():
     with patch.object(land, "get", lambda path, repository=None: fake[path]):
         req = land.authorization(env, event(first))
         assert land.current(req, {42: head})
+        with patch.dict(pull, auto_merge={"enabled_by": owner}):
+            refuses(lambda: land.current(req, {42: head}), "already enabled")
         activity["timestamp"] = stamp
         refuses(lambda: land.authorization(env, event(first)), "changed at or after")
         tip["sha"] = "c" * 40

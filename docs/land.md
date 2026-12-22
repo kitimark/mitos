@@ -9,7 +9,8 @@ with the user.
 Post `/land` on a PR as the repository owner. A new, unedited owner comment starts one job on the
 trusted default branch. Jobs queue in the concurrency group `land-owner-commands` in the order
 GitHub receives them, and concurrent deliveries can arrive out of comment order. A later owner
-`/hold` or `/land` on the same PR stops the earlier request at its next read of the command.
+`/hold` or `/land` on the same PR withdraws the earlier command at its next read. For an
+immediate stop, disable auto-merge on GitHub too. A merge can beat the next poll.
 
 ### Preview a comment in the terminal
 
@@ -62,6 +63,33 @@ and the trusted Python adapter share the cases in `tools/PRTest/grammar.json`.
    command saw. That push starts ordinary PR CI. A conflict, a fork, a missing App token or a
    refused push stops the job before any branch changes. A stack that is up to date needs no push.
    A standalone PR is a stack of one.
+
+### Standalone PRs
+
+A standalone PR belongs to no GitHub stack. Only the trusted workflow acting on the owner's
+`/land` may enable auto-merge. Agents may neither post the command nor enable auto-merge.
+Land leaves an existing auto-merge request alone. If checks are pending or have not appeared,
+Land rechecks authorization, branch tips and stack membership, then requests GitHub squash
+auto-merge with the candidate head and stack inclusion off. It uses the same filtered squash
+message as a direct merge. A PR already green takes the direct path below. If the request
+fails because checks finished in the meantime, Land first checks for an existing request or
+merge and repeats the checks before submitting directly.
+
+**The owner authorizes the PR, including later pushes while auto-merge remains enabled.**
+GitHub enforces required checks on the head it merges. Land holds the queue and polls every
+30 seconds for up to 35 minutes. A green check or an accepted request alone cannot complete
+the job. Land verifies the merged PR, its source, target and actual head, and the merge commit
+on `main` before closing linked issues.
+
+Land tries to disable its own request on withdrawal, failed required checks, a changed target,
+stack membership or `main`, timeout or monitoring failure. If GitHub disables the request,
+Land stops. A stopped runner or an API outage can leave auto-merge active after the job exits.
+Check the PR on GitHub and disable it there if necessary before retrying.
+
+### Stacked PRs and direct merges
+
+Even a stack with one open PR follows this path. Standalone PRs already ready to merge use it too.
+
 3. It waits up to 35 minutes for the required checks at the head of every PR in the scope, and for
    every `ci` run on each of those heads to finish, reading the commands and the PRs again each
    time. A push that moves a stacked PR and the branch it targets starts two `ci` runs on its head,

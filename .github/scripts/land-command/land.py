@@ -293,6 +293,8 @@ def current(req, heads, previous=False):
         pr = read_pr(number, target_of[number])
         require(pr["head"]["repo"]["full_name"] == req.repository and pr["head"]["ref"] == source, "PR source changed")
         if number == req.pr:
+            if not req.stack and pr["auto_merge"] is not None:
+                raise Stop("auto-merge is already enabled on this PR", "auto")
             expect_ref("main", req.base)
         head = heads[number]
         if read_ref(source, req.repository) != head:
@@ -324,6 +326,7 @@ def stack_of(pr):
     require(all(row["state"] in ("open", "closed") for row in rows), "unreadable PR stack")
     def still_open(part):
         return [row["number"] for row in part if row["state"] == "open"]
+    require(positive(stacks[0]["number"]), "invalid stack number")
     return Stack(stacks[0]["number"], still_open(rows[:at]), still_open(rows[at + 1:]))
 
 
@@ -333,7 +336,7 @@ def final_checks(req, heads):
     stack = stack_of(req.pr)
     below = stack.open_below if stack else []
     planned = [number for number, _, _ in req.below]
-    if below != planned or (req.stack and (stack is None or stack.number != req.stack)):
+    if below != planned or (stack.number if stack else 0) != req.stack:
         named = ", ".join(f"#{n}" for n in below) or "none"
         raise Stop(f"the open PRs below this PR in its stack changed since /land (now {named})", "stack")
 
@@ -435,13 +438,16 @@ def ci_settled(number):
     return not any(run["status"] in ACTIVE for run in rows)
 
 
-def green_one(number, source):
+def checks_passed(number, source):
     result = subprocess.run(["gh", "pr", "checks", str(number), "--repo", REPO, "--required", "--json", "name,bucket,state"],
                             capture_output=True, text=True, timeout=30)
     if result.returncode and result.stderr.strip() in (
             f"no checks reported on the '{source}' branch", f"no required checks reported on the '{source}' branch"):
         return False
-    result.check_returncode()
+    if result.returncode == 8:  # gh pr checks has a distinct pending exit code.
+        return False
+    if result.returncode and (result.returncode != 1 or not result.stdout.strip()):
+        result.check_returncode()
     checks = json.loads(result.stdout)
     for check in checks:
         if check["state"] == "ACTION_REQUIRED":
@@ -450,7 +456,12 @@ def green_one(number, source):
             raise Stop(f"a required check of PR #{number} did not pass", "checks")
     if not (bool(checks) and all(check["state"] != "ACTION_REQUIRED" and check["bucket"] != "pending" for check in checks)):
         return False
-    return ci_settled(number)
+    result.check_returncode()
+    return True
+
+
+def green_one(number, source):
+    return checks_passed(number, source) and ci_settled(number)
 
 
 def green(req):
@@ -742,12 +753,132 @@ def prepare(req, local):
     return candidates
 
 
+def change_auto_merge(node, candidate=None):
+    """One mutation. The caller reconciles ambiguous outcomes with a fresh PR read."""
+    values = {"pullRequestId": node, "includeStack": False}
+    if candidate is None:
+        action = "disablePullRequestAutoMerge"
+        kind = "DisablePullRequestAutoMergeInput"
+    else:
+        action = "enablePullRequestAutoMerge"
+        kind = "EnablePullRequestAutoMergeInput"
+        title, message = squash_text(candidate)
+        values.update(expectedHeadOid=candidate["head"]["sha"], mergeMethod="SQUASH",
+                      commitHeadline=title, commitBody=message)
+    query = f"mutation($input: {kind}!) {{ {action}(input: $input) {{ pullRequest {{ id }} }} }}"
+    payload = {"query": query, "variables": {"input": values}}
+    result = subprocess.run(["gh", "api", "graphql", "--input", "-"], input=json.dumps(payload),
+                            capture_output=True, text=True, timeout=30)
+    require(result.returncode == 0, f"GitHub did not confirm {action}")
+    answer = json.loads(result.stdout)
+    require(not answer.get("errors") and answer["data"][action]["pullRequest"]["id"] == node,
+            f"unconfirmed {action}")
+
+
+def land_auto_request(pull, node):
+    require(pull["node_id"] == node, "auto-merge PR identity changed")
+    auto = pull["auto_merge"]
+    if auto is None:
+        return False
+    actor = auto["enabled_by"]
+    require(auto["merge_method"] == "squash" and actor["id"] == 41898282
+            and actor["login"] == "github-actions[bot]", "auto-merge was replaced")
+    return True
+
+
+def auto_merged(req, pull):
+    if not pull["merged"]:
+        return False
+    # Once enabled, the owner trusts GitHub's required checks on a later head of this PR too.
+    repository, source, head = source_of(pull)
+    require((repository, source) == (req.repository, req.source)
+            and confirm_merged(req, {req.pr: head}), "unconfirmed auto-merge")
+    summary(f"GitHub auto-merged PR #{req.pr} at head {head}")
+    return True
+
+
+def cancel_auto_merge(req, node):
+    """Do not disable a manual request. A merge may have won the race with cancellation."""
+    pull = get(f"pulls/{req.pr}")
+    if auto_merged(req, pull):
+        return True
+    if land_auto_request(pull, node):
+        try:
+            change_auto_merge(node)
+        except (Stop, subprocess.TimeoutExpired, ValueError, KeyError):
+            print("No confirmation of auto-merge cancellation, checking the PR", flush=True)
+        pull = get(f"pulls/{req.pr}")
+        if auto_merged(req, pull):
+            return True
+        require(not land_auto_request(pull, node), "auto-merge still enabled")
+        print(f"Disabled auto-merge on PR #{req.pr}", flush=True)
+    return False
+
+
+def auto_merge(req, heads, deadline):
+    """Hold the Land queue until GitHub merges or Land withdraws its standalone request."""
+    require(not req.stack and not req.below and not req.above, "expected a standalone PR")
+    pull = read_pr(req.pr)
+    node = pull["node_id"]
+    require(node and pull["auto_merge"] is None and not pull.get("stack")
+            and source_of(pull) == (req.repository, req.source, heads[req.pr]), "PR changed before auto-merge")
+    final_checks(req, heads)
+    if monotonic() >= deadline:
+        raise Stop("timed out before enabling auto-merge", "checks")
+    try:
+        try:
+            change_auto_merge(node, pull)
+        except (Stop, subprocess.TimeoutExpired, ValueError, KeyError):
+            # A lost response must not cause a second submission. CI can also finish between
+            # our checks and the mutation, making the PR immediately mergeable instead.
+            state = get(f"pulls/{req.pr}")
+            if auto_merged(req, state):
+                return
+            if not land_auto_request(state, node):
+                if green(req):
+                    final_checks(req, heads)
+                    land(req, heads)
+                    return
+                raise Stop("GitHub did not enable auto-merge", "refused") from None
+        print(f"Waiting for GitHub to auto-merge PR #{req.pr}", flush=True)
+        while True:
+            state = get(f"pulls/{req.pr}")
+            if auto_merged(req, state):
+                return
+            require(land_auto_request(state, node), "auto-merge was disabled")
+            require(target(state, req.pr) and state["state"] == "open" and state["draft"] is False
+                    and source_of(state)[:2] == (req.repository, req.source), "auto-merge PR changed")
+            command(req)
+            require(not state.get("stack") and stack_of(req.pr) is None, "PR joined a stack")
+            expect_ref("main", req.base)
+            checks_passed(req.pr, req.source)  # A failed required check raises, green still needs merge readback.
+            remaining = deadline - monotonic()
+            if remaining <= 0:
+                raise Stop("timed out waiting for GitHub auto-merge", "checks")
+            sleep(min(30, remaining))
+    except Exception:
+        try:
+            if cancel_auto_merge(req, node):
+                return
+        except Exception:
+            raise Stop("could not confirm cancellation, check auto-merge on the PR", "auto") from None
+        raise
+
+
 def merge(req, candidates):
     heads = {n: candidates[n] for n, _, _ in scope(req)}
     deadline = monotonic() + 35 * 60
     while monotonic() < deadline:
         command(req)
-        if current(req, heads, previous=True) and green(req):
+        if not current(req, heads, previous=True):
+            sleep(20)
+            continue
+        if not req.stack and not checks_passed(req.pr, req.source):
+            issues = closing_issues(req.pr)
+            auto_merge(req, heads, deadline)
+            close_linked(req.pr, issues)
+            return
+        if green(req):
             issues = {n: closing_issues(n) for n in heads}
             final_checks(req, heads)
             land(req, heads)

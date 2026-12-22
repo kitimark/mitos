@@ -21,6 +21,7 @@ ADVICE = {
     "stack": "Land merges this PR together with the open PRs below it in its GitHub stack, and it stopped because the stack is not in a shape it can merge: each open PR must target the open PR below it (main for the lowest), come from this repository, and keep the same PRs below it until the merge. Check the stack, then post /land again.",
     "message": "A PR below this one in its stack has a session or project link in its body, and a stack merge could copy it into main. Remove the line from that PR's body, then post /land again.",
     "partial": "GitHub merged only the lower PRs of the stack. The Actions run names which. Check them on main, then post /land again on the same PR to merge the rest.",
+    "auto": "Auto-merge may still be enabled. Check the PR and disable auto-merge manually if it should stop.",
     "unknown": "The merge outcome could not be confirmed. Check the PR and main before taking further action.",
 }
 
@@ -59,7 +60,7 @@ def report():
         try:
             land.visible(pr, comment["id"], comment["created_at"], rows)
         except land.Stop as error:
-            if error.notice != "withdrawn" or not attempted:
+            if error.notice != "withdrawn" or (not attempted and reason != "auto"):
                 return
         if any(row["user"]["id"] == 41898282 and row["user"]["type"] == "Bot"
                and row["user"]["login"] == "github-actions[bot]" and row["body"].endswith(marker) for row in rows):
