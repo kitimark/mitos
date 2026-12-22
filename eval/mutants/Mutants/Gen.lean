@@ -6,6 +6,8 @@ public import MitosGate.Lint
 public import Mutants.Edit
 public import Mutants.Manifest
 public import Mutants.Lint
+import Batteries.Data.List.Lemmas
+import Mathlib.Data.List.Nodup
 
 @[expose] public section
 
@@ -332,18 +334,109 @@ structure Sel where
 
 def key (seed : Nat) (id : String) : UInt64 := fnv (toString seed ++ ":" ++ id)
 
+/-- The order `select` sorts by: the key, then the id. -/
+def before (p q : UInt64 × Out) : Bool := p.1 < q.1 || (p.1 == q.1 && p.2.id ≤ q.2.id)
+
+def order (seed : Nat) (os : Array Out) : Array Out :=
+  ((os.map fun o => (key seed o.id, o)).mergeSort before).map (·.2)
+
 /-- The ids in the order of `key`, then the shard's share by position (`IndexMod.byMod`, which
-partitions the list: `exactly_one_byMod`), then the first `limit`. -/
+partitions the list: `select_shards_perm`), then the first `limit` (`select_limit`). -/
 def select (sel : Sel) (os : Array Out) : Array Out :=
-  let keyed : Array (UInt64 × Out) := os.map fun o => (key sel.seed o.id, o)
-  let sorted := keyed.qsort fun (p q : UInt64 × Out) => p.1 < q.1 || (p.1 == q.1 && p.2.id < q.2.id)
+  let sorted := order sel.seed os
   let sharded := match sel.shard with
     | some sh => (MitosGate.IndexMod.byMod sorted.toList sh.modulus sh.residue).toArray
     | none => sorted
-  let limited := match sel.limit with
+  match sel.limit with
     | some l => sharded.extract 0 l
     | none => sharded
-  limited.map (·.2)
+
+theorem order_perm (seed : Nat) (os : Array Out) : (order seed os).toList.Perm os.toList := by
+  have h := (Array.mergeSort_perm (xs := os.map fun o => (key seed o.id, o)) (le := before)).toList
+  simpa [order, List.map_map, Function.comp_def] using h.map (·.2)
+
+theorem before_trans (p q r : UInt64 × Out) (h₁ : before p q) (h₂ : before q r) : before p r := by
+  simp only [before, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at *
+  rcases h₁ with h₁ | ⟨e₁, h₁⟩ <;> rcases h₂ with h₂ | ⟨e₂, h₂⟩
+  · exact .inl (UInt64.lt_trans h₁ h₂)
+  · exact .inl (e₂ ▸ h₁)
+  · exact .inl (e₁ ▸ h₂)
+  · exact .inr ⟨e₁.trans e₂, Std.le_trans h₁ h₂⟩
+
+theorem before_total (p q : UInt64 × Out) : before p q || before q p := by
+  simp only [before, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq]
+  rcases Std.lt_trichotomy p.1 q.1 with h | h | h
+  · exact .inl (.inl h)
+  · rcases Std.le_total (a := p.2.id) (b := q.2.id) with h' | h'
+    · exact .inl (.inr ⟨h, h'⟩)
+    · exact .inr (.inr ⟨h.symm, h'⟩)
+  · exact .inr (.inl h)
+
+theorem before_antisymm {p q : UInt64 × Out} (h₁ : before p q) (h₂ : before q p) :
+    p.2.id = q.2.id := by
+  simp only [before, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at *
+  rcases h₁ with h₁ | ⟨e₁, h₁⟩ <;> rcases h₂ with h₂ | ⟨e₂, h₂⟩
+  · exact absurd h₂ (UInt64.lt_asymm h₁)
+  · exact absurd (e₂ ▸ h₁) (UInt64.lt_irrefl _)
+  · exact absurd (e₁ ▸ h₂) (UInt64.lt_irrefl _)
+  · exact Std.le_antisymm h₁ h₂
+
+/-- With distinct ids there is one sorted list, so which sort `order` calls does not matter. -/
+theorem order_unique {seed : Nat} {os : Array Out} (hid : (os.toList.map (·.id)).Nodup)
+    {xs : List Out} (hp : xs.Perm os.toList)
+    (hs : xs.Pairwise fun a b => before (key seed a.id, a) (key seed b.id, b)) :
+    (order seed os).toList = xs := by
+  have hsorted : (order seed os).toList.Pairwise
+      fun a b => before (key seed a.id, a) (key seed b.id, b) := by
+    have h := Array.pairwise_mergeSort before_trans before_total
+      (xs := os.map fun o => (key seed o.id, o))
+    simp only [order, Array.toList_map, List.pairwise_map]
+    refine h.imp_of_mem fun {a b} ha hb hab => ?_
+    simp only [Array.mem_toList_iff, Array.mem_mergeSort, Array.mem_map] at ha hb
+    obtain ⟨_, _, rfl⟩ := ha
+    obtain ⟨_, _, rfl⟩ := hb
+    exact hab
+  refine ((order_perm seed os).trans hp.symm).eq_of_pairwise ?_ hsorted hs
+  intro a b ha hb hab hba
+  exact List.inj_on_of_nodup_map hid ((order_perm seed os).mem_iff.1 ha) (hp.mem_iff.1 hb)
+    (before_antisymm hab hba)
+
+/-- The shards of one modulus and seed return every mutant exactly once, repeats included. -/
+theorem select_shards_perm (seed : Nat) (os : Array Out) {n : Nat} (hn : 0 < n) :
+    ((List.finRange n).flatMap fun k : Fin n =>
+      (select { seed, shard := some ⟨n, k, hn, k.isLt⟩ } os).toList).Perm os.toList := by
+  have h := MitosGate.IndexMod.byMod_join_perm (order seed os).toList hn
+  rw [← List.map_coe_finRange_eq_range, List.flatMap_map] at h
+  exact h.trans (order_perm seed os)
+
+theorem select_unsharded_perm (seed : Nat) (os : Array Out) :
+    (select { seed } os).toList.Perm os.toList := order_perm seed os
+
+/-- Among distinct mutants, each is in the share of exactly one shard. -/
+theorem select_exactly_one (seed : Nat) {os : Array Out} (hd : os.toList.Nodup) {n : Nat}
+    (hn : 0 < n) {o : Out} (ho : o ∈ os) :
+    ∃ k : Fin n, o ∈ select { seed, shard := some ⟨n, k, hn, k.isLt⟩ } os ∧
+      ∀ j : Fin n, o ∈ select { seed, shard := some ⟨n, j, hn, j.isLt⟩ } os → j = k := by
+  have hp := order_perm seed os
+  obtain ⟨k, hk, hmem, huniq⟩ := MitosGate.IndexMod.exactly_one_byMod hn (hp.nodup_iff.2 hd)
+    (hp.mem_iff.2 (Array.mem_toList_iff.2 ho))
+  exact ⟨⟨k, hk⟩, by simpa [select] using hmem,
+    fun j hj => Fin.ext (huniq j j.isLt (by simpa [select] using hj))⟩
+
+theorem select_limit (sel : Sel) (l : Nat) (os : Array Out) :
+    (select { sel with limit := some l } os).toList =
+      (select { sel with limit := none } os).toList.take l := by
+  simp [select]
+
+theorem select_limit_prefix (sel : Sel) (l : Nat) (os : Array Out) :
+    (select { sel with limit := some l } os).toList <+:
+      (select { sel with limit := none } os).toList :=
+  select_limit sel l os ▸ List.take_prefix _ _
+
+theorem select_limit_size (sel : Sel) (l : Nat) (os : Array Out) :
+    (select { sel with limit := some l } os).size ≤ l := by
+  rw [← Array.length_toList, select_limit]
+  exact List.length_take_le _ _
 
 structure Generated where
   outs    : Array Out
@@ -351,17 +444,109 @@ structure Generated where
   dropped : Nat
   dups    : Nat
 
+structure Kept where
+  outs  : Array Out := #[]
+  texts : Std.HashSet String := {}
+  ids   : Std.HashSet String := {}
+  dups  : Nat := 0
+
+def Kept.add (s : Kept) : Option Out → Kept
+  | none => s
+  | some o =>
+    if s.texts.contains o.text || s.ids.contains o.id then { s with dups := s.dups + 1 }
+    else { s with outs := s.outs.push o, texts := s.texts.insert o.text, ids := s.ids.insert o.id }
+
 def generateText (file src : String) (cmds : Array Syntax) : Generated :=
   let cs := candidates src cmds
-  let (outs, seenT, seenI, dups) := cs.foldl (init := (#[], ({} : Std.HashSet String), ({} : Std.HashSet String), 0))
-    fun (acc, seenT, seenI, dups) c =>
-      match toOut file src c with
-      | none => (acc, seenT, seenI, dups)
-      | some o =>
-        if seenT.contains o.text || seenI.contains o.id then (acc, seenT, seenI, dups + 1)
-        else (acc.push o, seenT.insert o.text, seenI.insert o.id, dups)
-  let _ := seenT; let _ := seenI
-  { outs, total := cs.size, dropped := cs.size - outs.size - dups, dups }
+  let s := cs.foldl (fun s c => s.add (toOut file src c)) ({} : Kept)
+  { outs := s.outs, total := cs.size, dropped := cs.size - s.outs.size - s.dups, dups := s.dups }
+
+/-- The two sets hold what `outs` holds, and nothing in `outs` repeats. -/
+structure Kept.Ok (s : Kept) : Prop where
+  texts : ∀ t, t ∈ s.texts ↔ t ∈ s.outs.toList.map (·.text)
+  ids   : ∀ i, i ∈ s.ids ↔ i ∈ s.outs.toList.map (·.id)
+  textsNodup : (s.outs.toList.map (·.text)).Nodup
+  idsNodup   : (s.outs.toList.map (·.id)).Nodup
+
+theorem Kept.Ok.add {s : Kept} (h : s.Ok) (o : Option Out) : (s.add o).Ok := by
+  cases o with
+  | none => exact h
+  | some o =>
+    unfold Kept.add
+    dsimp only
+    split
+    · exact ⟨h.texts, h.ids, h.textsNodup, h.idsNodup⟩
+    · rename_i hnew
+      simp only [Bool.or_eq_true, not_or, Std.HashSet.contains_iff_mem, h.texts, h.ids] at hnew
+      refine ⟨fun t => ?_, fun i => ?_, ?_, ?_⟩
+      · simp only [Std.HashSet.mem_insert, h.texts, beq_iff_eq, Array.toList_push, List.map_append,
+          List.map_cons, List.map_nil, List.mem_append, List.mem_singleton]
+        exact ⟨fun h => h.symm.imp_right Eq.symm, fun h => h.symm.imp_left Eq.symm⟩
+      · simp only [Std.HashSet.mem_insert, h.ids, beq_iff_eq, Array.toList_push, List.map_append,
+          List.map_cons, List.map_nil, List.mem_append, List.mem_singleton]
+        exact ⟨fun h => h.symm.imp_right Eq.symm, fun h => h.symm.imp_left Eq.symm⟩
+      · simpa [List.nodup_append, h.textsNodup] using fun a ha e => hnew.1 (by simpa using ⟨a, ha, e⟩)
+      · simpa [List.nodup_append, h.idsNodup] using fun a ha e => hnew.2 (by simpa using ⟨a, ha, e⟩)
+
+theorem Kept.foldl_ok {α : Type} (f : α → Option Out) (cs : List α) {s : Kept} (h : s.Ok) :
+    (cs.foldl (fun s c => s.add (f c)) s).Ok := by
+  induction cs generalizing s with
+  | nil => exact h
+  | cons c cs ih => exact ih (h.add (f c))
+
+theorem Kept.add_count (s : Kept) (o : Option Out) :
+    (s.add o).outs.size + (s.add o).dups + (if o.isNone then 1 else 0) =
+      s.outs.size + s.dups + 1 := by
+  cases o with
+  | none => rfl
+  | some o =>
+    unfold Kept.add
+    dsimp only
+    split <;> simp <;> omega
+
+theorem Kept.foldl_count {α : Type} (f : α → Option Out) (cs : List α) (s : Kept) :
+    (cs.foldl (fun s c => s.add (f c)) s).outs.size + (cs.foldl (fun s c => s.add (f c)) s).dups +
+      cs.countP (fun c => (f c).isNone) = s.outs.size + s.dups + cs.length := by
+  induction cs generalizing s with
+  | nil => simp
+  | cons c cs ih =>
+    have hc := ih (s.add (f c))
+    have ha := s.add_count (f c)
+    simp only [List.foldl_cons, List.countP_cons, List.length_cons]
+    omega
+
+theorem generateText_distinct (file src : String) (cmds : Array Syntax) :
+    ((generateText file src cmds).outs.toList.map (·.id)).Nodup ∧
+      ((generateText file src cmds).outs.toList.map (·.text)).Nodup := by
+  have h := Kept.foldl_ok (toOut file src) (candidates src cmds).toList (s := {})
+    ⟨by simp, by simp, by simp, by simp⟩
+  rw [Array.foldl_toList] at h
+  exact ⟨h.idsNodup, h.textsNodup⟩
+
+/-- `dropped` is a subtraction. It counts exactly the candidates that `toOut` refuses. -/
+theorem generateText_dropped (file src : String) (cmds : Array Syntax) :
+    (generateText file src cmds).dropped =
+      (candidates src cmds).countP fun c => (toOut file src c).isNone := by
+  have h := Kept.foldl_count (toOut file src) (candidates src cmds).toList {}
+  simp only [Array.foldl_toList, Array.countP_toList, Array.length_toList, Array.size_empty] at h
+  simp only [generateText]
+  omega
+
+theorem generateText_total (file src : String) (cmds : Array Syntax) :
+    let g := generateText file src cmds
+    g.total = g.outs.size + g.dropped + g.dups := by
+  have h := Kept.foldl_count (toOut file src) (candidates src cmds).toList {}
+  simp only [Array.foldl_toList, Array.countP_toList, Array.length_toList, Array.size_empty] at h
+  simp only [generateText]
+  omega
+
+/-- What `--generate --shard` writes: each kept mutant is in exactly one shard. -/
+theorem generated_exactly_one (file src : String) (cmds : Array Syntax) (seed : Nat) {n : Nat}
+    (hn : 0 < n) {o : Out} (ho : o ∈ (generateText file src cmds).outs) :
+    let outs := (generateText file src cmds).outs
+    ∃ k : Fin n, o ∈ select { seed, shard := some ⟨n, k, hn, k.isLt⟩ } outs ∧
+      ∀ j : Fin n, o ∈ select { seed, shard := some ⟨n, j, hn, j.isLt⟩ } outs → j = k :=
+  select_exactly_one seed (.of_map _ (generateText_distinct file src cmds).1) hn ho
 
 def parseIs (src : String) (file : String) : IO (Except String (Array Syntax)) := do
   let env ← Lint.syntaxEnv
