@@ -105,6 +105,9 @@ def run (ctx : Context) : CheckM Unit := do
     [s!"the @[mitos_suite] in {a} names the module {b}, not its own; write module := this_module%"]
   expectEq "each file with a problem is named"
     ((problems [found a false none, found b true (some a)]).length) 2
+  for dir in gate.dirs ++ mutants.dirs do
+    expectEq s!"the module of a suite file in {dir} names that file"
+      ((moduleOf s!"{dir}/X.lean").map SuiteId.path) (some s!"{dir}/X.lean")
   IO.FS.withTempDir fun tmp => do
     let lib := tmp / "lib" / "MitosGateTest"
     IO.FS.createDirAll (tmp / "lib")

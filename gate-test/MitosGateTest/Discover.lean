@@ -10,13 +10,14 @@ public import MitosGateTest.Suite
 
 /-!
 How `lake test` finds its suites, so that adding a suite touches only its own file. A suite is a
-file in the gate, benchmark or PR suite directory whose module declares
+file in a suite directory of the driver's `Layout` whose module declares
 `@[mitos_suite]` on exactly one `MitosGateTest.Suite` with `module := this_module%`. No module
-of the driver imports a suite: the driver builds them all when it starts (`buildSuites`, the library
-`MitosGateSuites`, `BenchSuites` and `PRSuites` of `lakefile.toml`), and `find` loads them.
+of the driver imports a suite: the driver builds them all when it starts (`buildSuites`), and `find`
+loads them. There are two layouts: `gate` is `lake test`'s, and `mutants` is that of
+`lake --dir eval/mutants test`, whose package requires this one and so can import the driver.
 
-`find` lists the folder, as `mitos-gate suites verify --prefix lean-tests` lists it, imports the
-driver's program (`MitosGateTest.Main`) with every suite module in the driver's own process
+`find` lists the folders, as `mitos-gate suites verify --prefix lean-tests` lists the gate's, imports the
+driver's program (such as `MitosGateTest.Main`) with every suite module in the driver's own process
 (`Lean.importModules` at the private level, which runs no initializer), reads each module’s persisted tag entries, and evaluates the tagged declaration
 with Lean's interpreter. The interpreter runs the suite's own code and calls the compiled code of
 what `mitos-test` links: the gate (`MitosGateTest.Main` imports `MitosGate`) and the test's helpers.
@@ -40,9 +41,6 @@ def suiteDir : String := MitosGate.SuitesVerify.leanSuites.dir
 /-- The module of the file `<suiteDir>/<Name>.lean` is `suitePrefix.<Name>`. -/
 def suitePrefix : Name := `MitosGateTest.Suite
 
-/-- The driver's program, which `find` imports with the suites. -/
-def program : Name := `MitosGateTest.Main
-
 /-- A file of the folder that is a suite file: not hidden, and a Lean source, as
 `suites verify --prefix lean-tests` takes it. -/
 def isSuiteFile (name : String) : Bool :=
@@ -50,12 +48,31 @@ def isSuiteFile (name : String) : Bool :=
 
 def benchDir := MitosGate.SuitesVerify.benchSuites.dir
 def prDir := MitosGate.SuitesVerify.prSuites.dir
+def mutantsDir : String := "eval/mutants/MutantsTest/Suite"
 
-/-- Gate entries are basenames. Tool entries include their directory so
-identical basenames never collapse in the path ordering. -/
+/-- One driver: its program, which `find` imports with the suites, the folders of its suite files,
+each of which must hold one, and the `lake` arguments that build the suites' libraries. -/
+structure Layout where
+  program : Name
+  dirs : List String
+  build : Array String
+
+/-- `lake test`, whose libraries the root `lakefile.toml` declares. -/
+def gate : Layout :=
+  { program := `MitosGateTest.Main, dirs := [suiteDir, benchDir, prDir],
+    build := #["build", "MitosGateSuites", "BenchSuites", "PRSuites"] }
+
+/-- `lake --dir eval/mutants test`, run from the repository root. -/
+def mutants : Layout :=
+  { program := `MutantsTest, dirs := [mutantsDir],
+    build := #["--dir", "eval/mutants", "build", "MutantsSuites"] }
+
+/-- The module of a suite file, named with its folder, so that identical basenames in two folders
+never collapse in the path ordering. -/
 def moduleOf (name : String) : Option Name :=
   let pre := if name.startsWith (benchDir ++ "/") then `BenchTest.Suite
-    else if name.startsWith (prDir ++ "/") then `PRTest.Suite else suitePrefix
+    else if name.startsWith (prDir ++ "/") then `PRTest.Suite
+    else if name.startsWith (mutantsDir ++ "/") then `MutantsTest.Suite else suitePrefix
   (FilePath.mk name).fileStem.map (.str pre ·)
 
 /-- `m` put into `ms`, whose paths increase strictly, unless a module with its path is there. -/
@@ -100,8 +117,8 @@ theorem problems_eq_nil_iff {found : List Found} :
   refine forall_congr' fun f => imp_congr_right fun _ => ?_
   by_cases hd : f.declared <;> by_cases hn : f.names = some f.module <;> simp [hd, hn]
 
-/-- The problem of a folder that holds no suite file. -/
-def noSuiteFile : String := s!"{suiteDir} holds no suite file"
+/-- The problem of a listing that holds no suite file. -/
+def noSuiteFile : String := "no folder holds a suite file"
 
 /-- What `find` read about module `m`, given the suite that `m` declares, if any. -/
 def foundOf (read : Name → Option Suite) (m : Name) : Found :=
@@ -264,39 +281,34 @@ def suiteDecl (env : Environment) (m : Name) : Except String Name := do
     return d
   | _ => throw s!"{m}: expected exactly one @[mitos_suite] declaration"
 
-/-- The library of every suite file, which `lakefile.toml` declares. -/
-def suiteLibrary : String := "MitosGateSuites"
-
-/-- Build `suiteLibrary` when `root` is a Lake workspace, and say why not when the build fails. Lake
-builds each suite module by its own trace; the driver's `needs` cannot hold the library, since Lake
+/-- Build the layout's suites when `root` is a Lake workspace, and say why not when the build fails. Lake
+builds each suite module by its own trace; the driver's `needs` cannot hold a suite library, since Lake
 would fold the suites into the driver's trace in the order of the folder's listing. A scratch root
 of `Suite.Discover` is no workspace, and its suites are built already. -/
-def buildSuites (root : FilePath) : IO (Option String) := do
+def buildSuites (layout : Layout) (root : FilePath) : IO (Option String) := do
   unless ← (root / "lakefile.toml").pathExists do return none
   let lake := (← IO.getEnv "LAKE").getD "lake"
-  let out ← IO.Process.output { cmd := lake, args := #["build", suiteLibrary, "BenchSuites", "PRSuites"], cwd := root }
+  let out ← IO.Process.output { cmd := lake, args := layout.build, cwd := root }
   IO.eprint out.stdout
   IO.eprint out.stderr
   return if out.exitCode == 0 then none
-    else some s!"lake build {suiteLibrary} BenchSuites PRSuites failed with exit {out.exitCode}"
+    else some s!"lake {" ".intercalate layout.build.toList} failed with exit {out.exitCode}"
 
-/-- What `find` loaded: the environment of `program` with every suite module, imported at the
+/-- What `find` loaded: the environment of the layout's program with every suite module, imported at the
 private level without extensions, and the suites in the order of their files. -/
 structure Loaded where
   env : Environment
   suites : List Suite
 
-unsafe def findUnsafe (root : FilePath) : IO (Except (List String) Loaded) := do
-  let gate := (← (root / suiteDir).readDir).toList.map (·.fileName)
-  if (modulesOf gate).isEmpty then return .error [noSuiteFile]
-  let mut names := gate
-  for dir in [benchDir, prDir] do
-    let tools := (← (root / dir).readDir).toList.map (·.fileName) |>.filter isSuiteFile
-    if tools.isEmpty then return .error [s!"{dir} holds no suite file"]
-    names := names ++ tools.map (dir ++ "/" ++ ·)
+unsafe def findUnsafe (layout : Layout) (root : FilePath) : IO (Except (List String) Loaded) := do
+  let mut names := []
+  for dir in layout.dirs do
+    let files := (← (root / dir).readDir).toList.map (·.fileName) |>.filter isSuiteFile
+    if files.isEmpty then return .error [s!"{dir} holds no suite file"]
+    names := names ++ files.map (dir ++ "/" ++ ·)
   let mods := modulesOf names
   initSearchPath (← findSysroot)
-  let env ← importModules ((program :: mods).toArray.map ({ module := · })) {} (trustLevel := 0) (loadExts := false)
+  let env ← importModules ((layout.program :: mods).toArray.map ({ module := · })) {} (trustLevel := 0) (loadExts := false)
     (level := .private)
   let tagged := mods.map fun m => (m, suiteDecl env m)
   let errors := tagged.filterMap fun (_, r) => match r with
@@ -310,9 +322,9 @@ unsafe def findUnsafe (root : FilePath) : IO (Except (List String) Loaded) := do
     loaded := (m, s) :: loaded
   return (select names fun m => loaded.lookup m).map ({ env, suites := · })
 
-/-- The suites of the checkout at `root`, with the environment they were loaded from, or the
+/-- The layout's suites of the checkout at `root`, with the environment they were loaded from, or the
 problems that stop the driver. -/
 @[implemented_by findUnsafe]
-opaque find (root : FilePath) : IO (Except (List String) Loaded)
+opaque find (layout : Layout) (root : FilePath) : IO (Except (List String) Loaded)
 
 end MitosGateTest.Discover

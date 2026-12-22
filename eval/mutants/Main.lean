@@ -830,7 +830,9 @@ def runMain (args : List String) (seed : System.FilePath) : IO UInt32 := do
     return 2
   let gens ← generatedFor a casesDir cases
   let t0 ← IO.monoMsNow
-  let checked ← try (leanCheck a gens (logDir / "challenge.log") packages seed).run
+  -- The test driver prepares beside a judging run in the same checkout, so each has its own log.
+  let logName := if cfg.prepare.isSome then "prepare.log" else "challenge.log"
+  let checked ← try (leanCheck a gens (logDir / logName) packages seed).run
     catch e => pure (.error (toString e))
   let a ← match checked with
   | .ok c =>

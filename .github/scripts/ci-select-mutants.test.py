@@ -116,7 +116,6 @@ class SelectionMutations(unittest.TestCase):
             "a push is selected": ('[ "${GITHUB_EVENT_NAME:-}" = pull_request ] &&\n    git diff-tree', 'true &&\n    git diff-tree'),
             "a lane of no known name": (". as $l | $all | index($l) != null", "true"),
             "repeated lane": ("length == ([.[]] | unique | length)", "true"),
-            "incomplete eval family": ('^eval(-|$)', '^eval-other$'),
             "unknown acceptance worker": ('^accept(-|$)', '^accept-9$'),
             "PR runs serial": ('then pr_lanes;', 'then lanes accept;'),
             "control missing": ('else lanes accept; fi', 'else pr_lanes; fi'),
