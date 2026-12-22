@@ -1,0 +1,26 @@
+# context	import	target	repository	path
+root	reach-3	mitos/MitosGateTest	mitos	gate-test/MitosGateTest/Suite/LockMeaning.lean
+root	reach-3	mitos/MitosGateSuites	mitos	gate-test/MitosGateTest/Suite/LockMeaning.lean
+root	reach-4	mitos/MitosGateTest	mitos	gate-test/MitosGateTest/Suite/LockMeaning.lean
+root	reach-4	mitos/MitosGateSuites	mitos	gate-test/MitosGateTest/Suite/LockMeaning.lean
+run	tables-1	mathlib/Mathlib	mathlib	Mathlib/Data/List/Basic.lean
+run	tables-2	mathlib/Mathlib	mathlib	Mathlib/Data/List/Nodup.lean
+run	tables-3	mathlib/Mathlib	mathlib	Mathlib/Data/List/Forall2.lean
+run	tables-4	mitos-core/MitosTable	mitos	core/MitosTable.lean
+run	mitostable-1	mathlib/Mathlib	mathlib	Mathlib/Data/List/Basic.lean
+run	mitostable-2	mathlib/Mathlib	mathlib	Mathlib/Data/List/Nodup.lean
+run	basic-1	batteries/Batteries	batteries	Batteries/Data/List/Lemmas.lean
+run	nodup-1	mathlib/Mathlib	mathlib	Mathlib/Data/List/Basic.lean
+run	nodup-2	mathlib/Mathlib	mathlib	Mathlib/Data/List/Forall2.lean
+score	bench-1	mitos-score/Score	mitos	eval/score/Score/GoImport.lean
+score	bench-2	mitos-score/Score	mitos	eval/score/Score/Literal.lean
+score	bench-3	mitos-score/Score	mitos	eval/score/Score/LiteralBench.lean
+score	bench-4	mitos-score/Score	mitos	eval/score/Score/GoImport.lean
+score	bench-5	mitos-score/Score	mitos	eval/score/Score/LiteralBench.lean
+score	bench-6	acme/Plugins	mitos	examples/acme/Plugins/GoImport.lean
+score	scoreimport-1	acme/Plugins	mitos	examples/acme/Plugins/GoImport.lean
+score	scoreimport-2	mitos-score/Score	mitos	eval/score/Score/Literal.lean
+score	tables-1	mathlib/Mathlib	mathlib	Mathlib/Data/List/Basic.lean
+score	tables-2	mathlib/Mathlib	mathlib	Mathlib/Data/List/Nodup.lean
+score	tables-3	mathlib/Mathlib	mathlib	Mathlib/Data/List/Forall2.lean
+score	tables-4	mitos-core/MitosTable	mitos	core/MitosTable.lean

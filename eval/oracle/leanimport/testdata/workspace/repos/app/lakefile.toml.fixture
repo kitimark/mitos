@@ -1,0 +1,27 @@
+name = "app"
+defaultTargets = ["App"]
+
+[[require]]
+name = "left"
+path = "../left"
+
+[[require]]
+name = "right"
+path = "../right"
+
+[[lean_lib]]
+name = "App"
+
+# One file can belong to two targets.
+[[lean_lib]]
+name = "AppLocal"
+globs = ["App.Local"]
+
+[[lean_lib]]
+name = "Extra"
+srcDir = "extra"
+globs = ["Extra.+"]
+
+[[lean_exe]]
+name = "app"
+root = "Main"

@@ -1,0 +1,4 @@
+# context	repository	dir	inventory	asks
+root	mitos	.	partial	mitos/gate/Main.lean,mitos/gate-test/MitosGateTest/Suite/LockMeaning.lean,mitos/gate-test/MitosGateTest/Suite/LockPackageReach.lean,mitos/gate/vendor/l4yaml/L4YAML/Scanner/State.lean
+run	mitos	run	partial	mitos/run/Main.lean,mitos/run/Product.lean,mitos/run/MitosRun/Tables.lean,mitos/core/MitosTable.lean,mathlib/Mathlib/Data/List/Basic.lean,mathlib/Mathlib/Data/List/Forall2.lean,mathlib/Mathlib/Data/List/Nodup.lean,batteries/Batteries/Data/List/Lemmas.lean
+score	mitos	eval/score	partial	mitos/eval/score/GoImportBench.lean,mitos/eval/score/Main.lean,mitos/eval/score/Score/GoImport.lean,mitos/eval/score/Score/Literal.lean,mitos/eval/score/Score/LiteralBench.lean,mitos/examples/acme/Plugins/GoImport.lean,mitos/run/MitosRun/Tables.lean

@@ -1,0 +1,13 @@
+name = "left"
+
+[[lean_lib]]
+name = "Common"
+globs = ["Common.+"]
+
+[[lean_exe]]
+name = "tool"
+root = "Tool"
+
+[[lean_exe]]
+name = "left"
+root = "Main"

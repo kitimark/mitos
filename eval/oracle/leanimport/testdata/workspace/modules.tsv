@@ -1,0 +1,17 @@
+# context	target	repository	path	module
+app	app/App	app	App.lean	App
+app	app/App	app	App/Generated.lean	App|Generated
+app	app/App	app	App/Local.lean	App|Local
+app	app/App	app	App/odd name.lean	App|odd name
+app	app/AppLocal	app	App/Local.lean	App|Local
+app	app/Extra	app	extra/Extra/Δelta.lean	Extra|Δelta
+app	app/app-exe	app	Main.lean	Main
+app	left/Common	left	Common/Both.lean	Common|Both
+app	left/Common	left	Common/OnlyLeft.lean	Common|OnlyLeft
+app	left/tool	left	Tool.lean	Tool
+app	left/left-exe	left	Main.lean	Main
+app	right/Common	right	Common/Both.lean	Common|Both
+left	left/Common	left	Common/Both.lean	Common|Both
+left	left/Common	left	Common/OnlyLeft.lean	Common|OnlyLeft
+left	left/tool	left	Tool.lean	Tool
+left	left/left-exe	left	Main.lean	Main

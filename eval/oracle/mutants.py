@@ -53,6 +53,23 @@ mutants = [
     ("a trace label closes the probe's destination", "trace/testdata/kubernetes/outcomes.tsv", "base\tcall-probe\t-\tdestination\tunresolved", "base\tcall-probe\t-\tdestination\tone"),
     ("a pinned Kubernetes file changes", "trace/testdata/kubernetes/repos/kubernetes/pkg/probe/grpc/grpc.go", "// New Prober for execute grpc probe", "// New prober for execute grpc probe"),
     ("a new call site has no label", "trace/testdata/status/repos/checkout/cmd/checkout/main.go", "\treturn nil\n}\n", "\tclient.Check(ctx, nil)\n\treturn nil\n}\n"),
+    ("leanimport reads one level of nested comments", "leanimport/check.go", "depth, j = depth+1, j+2", "depth, j = depth, j+2"),
+    ("leanimport ignores an import after the end", "leanimport/check.go", "\tif moreHeader.MatchString(src[i:]) {", "\tif false {"),
+    ("leanimport splits an escaped name at its dots", "leanimport/check.go", "case r == '.' && !escaped:", "case r == '.':"),
+    ("leanimport maps an executable root for importers", "leanimport/lake.go", "\t\t\tif t.kind == \"exe\" {\n\t\t\t\tadd(", "\t\t\tif false {\n\t\t\t\tadd("),
+    ("leanimport ignores srcDir", "leanimport/lake.go", "return path.Join(p.repo, p.dir, src)", "return path.Join(p.repo, p.dir)"),
+    ("leanimport lets A.+ hold A", "leanimport/lake.go", "isPrefix(root, module) && len(root) < len(module)", "isPrefix(root, module)"),
+    ("leanimport calls an answer with unexamined packages unique", "leanimport/lake.go", "complete = complete && p.mapping == \"toml\"", "complete = true"),
+    ("leanimport follows a .. component", "leanimport/lake.go", " && s != \"..\"", ""),
+    ("leanimport hides a target with no file", "leanimport/lake.go", "\t\t\t\tadd(&reasons, \"no-file:\"+name)\n", ""),
+    ("a leanimport label calls a cheat fixture source", "leanimport/testdata/mitos/files.tsv", "Plugins/ToyRequire.lean\tcheat", "Plugins/ToyRequire.lean\tsource"),
+    ("a leanimport label loses the meta import of a repeated name", "leanimport/testdata/mitos/imports.tsv", "bench-4\tmitos\teval/score/GoImportBench.lean\t-\t77:meta\t82:import\t-\t89:Score.GoImport\tScore|GoImport\n", ""),
+    ("a leanimport label calls a meta import ordinary", "leanimport/testdata/headers/imports.tsv", "repeated-2\tcases\trepeated.lean\t-\t22:meta\t", "repeated-2\tcases\trepeated.lean\t-\t-\t"),
+    ("a leanimport span counts characters", "leanimport/testdata/headers/imports.tsv", "38:import\t-\t45:Δelta.x₁", "32:import\t-\t39:Δelta.x₁"),
+    ("a leanimport label loses one of two providers", "leanimport/testdata/workspace/answers.tsv", "app\tapp-6\tright/Common\tright\tCommon/Both.lean\n", ""),
+    ("a leanimport label merges the two Main modules", "leanimport/testdata/mitos/modules.tsv", "run\tmitos-run/mitos-run\tmitos\trun/Main.lean\tMain", "run\tmitos-run/mitos-run\tmitos\tgate/Main.lean\tMain"),
+    ("a leanimport label closes the gap of the pinned packages", "leanimport/testdata/mitos/outcomes.tsv", "score\tbench-1\tone\tno", "score\tbench-1\tone\tyes"),
+    ("a new pinned import has no label", "leanimport/testdata/mitos/repos/mitos/run/Main.lean", "import MitosRun\n", "import MitosRun\nimport MitosRun.Tables\n"),
 ]
 
 env = dict(os.environ, GOTOOLCHAIN="local", GOWORK="off", GOENV="off", GOFLAGS="", GOPROXY="off", CGO_ENABLED="0")
@@ -68,7 +85,7 @@ def run(i, mutant):
     text = p.read_text()
     assert text.count(old) == 1, (name, old)
     p.write_text(text.replace(old, new))
-    package = "./trace" if file.startswith("trace/") else "."
+    package = "./" + file.split("/")[0] if "/" in file else "."
     r = subprocess.run(["go", "test", "-count=1", package], cwd=dir, env=env, capture_output=True, text=True)
     shutil.rmtree(dir)
     return r.returncode != 0
