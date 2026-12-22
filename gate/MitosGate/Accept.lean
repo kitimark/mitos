@@ -1009,16 +1009,16 @@ theorem useExports_iff (r p : Bool) (m rev tc : String) :
       rev = exportRevision ∧ tc = "leanprover/lean4:v4.37.1" := by
   simp [useExports, and_assoc]
 
-/-- This audited closure at #1389 imports only core and the other two modules.
+/-- This audited closure at #1400 imports only core and the other two modules.
 It reads no workspace data. Edits, including a new import or include_str, must
 fall back to fresh exports until the closure has been checked again. These are
 optimization inputs only: they accept nothing, and `matchModelExports` compares what it built. -/
 def modelPins : List (String × String) :=
-  [("Models/ToyRequire.lean", "bb39d1520a39f30d9747b7cbdb1b5d6102746eef771c81108263ef08a9be3b0a"),
+  [("Models/ToyRequire.lean", "050881fcaf3888e0647f6aefdaab1a64ed3519e130a456d57f4f5744670b8848"),
    ("Models/ToyRequire/Examples.lean",
     "f0b6bfcb9588c9f3e69f4cbb3be1cf0f0e853ffefa2e391697160c186e573ae8"),
    ("Models/ToyRequire/Adequacy.lean",
-    "bb0d377a2395f35cbe8e0e9a27e1df700341555cf7242b83a3955bd147634e34")]
+    "61a532121814fd8654733f2b031421d632c929903d212870686fddd3c8b23d22")]
 
 def modelPlan : List (String × List String) :=
   [("examples.json.model.export", (examplesTargets cheatModel).exportArgs (examplesModule cheatModel)),
