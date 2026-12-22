@@ -118,3 +118,6 @@ the source of `eval/oracle/`. A second run writes nothing.
 
 **The trace labels.** [`trace/`](trace/README.md) holds the hand labels of the first Go gRPC trace.
 `refresh.sh` does not write them.
+
+**The Lean import labels.** [`leanimport/`](leanimport/README.md) holds the hand labels of Lean
+imports and their Lake providers. `refresh.sh` does not write them either.

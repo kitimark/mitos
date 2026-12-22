@@ -1,0 +1,5 @@
+name = "right"
+
+[[lean_lib]]
+name = "Common"
+globs = ["Common.+"]

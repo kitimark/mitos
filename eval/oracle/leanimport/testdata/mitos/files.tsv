@@ -1,0 +1,22 @@
+# repository	path	role	state	module	prelude	implicit	end
+mitos	core/MitosTable.lean	source	ok	0:module	-	Init,meta Init	125
+mitos	eval/cheats/plugin_dotdot_import/Plugins/ToyRequire.lean	cheat	ok	0:module	-	Init,meta Init	113
+mitos	eval/mutants/cases/cheat_refute_prelude/Refute.lean	cheat	ok	-	0:prelude	-	60
+mitos	eval/score/GoImportBench.lean	source	ok	0:module	-	Init,meta Init	165
+mitos	eval/score/Main.lean	source	ok	-	-	Init,meta Init	35
+mitos	eval/score/Score/GoImport.lean	source	ok	0:module	-	Init,meta Init	61
+mitos	eval/score/Score/Literal.lean	source	ok	0:module	-	Init,meta Init	46
+mitos	eval/score/Score/LiteralBench.lean	source	ok	0:module	-	Init,meta Init	62
+mitos	examples/acme/Plugins/GoImport.lean	source	ok	0:module	-	Init,meta Init	64
+mitos	gate/Main.lean	source	ok	0:module	-	Init,meta Init	33
+mitos	gate-test/MitosGateTest/Suite/LockMeaning.lean	test	ok	0:module	-	Init,meta Init	113
+mitos	gate-test/MitosGateTest/Suite/LockPackageReach.lean	test	ok	0:module	-	Init,meta Init	257
+mitos	gate-test/probes/YamlGuards.lean	test	ok	-	-	Init,meta Init	23
+mitos	gate/vendor/l4yaml/L4YAML/Scanner/State.lean	vendored	ok	116:module	-	Init,meta Init	239
+mitos	run/Main.lean	source	ok	0:module	-	Init,meta Init	25
+mitos	run/MitosRun/Tables.lean	source	ok	0:module	-	Init,meta Init	190
+mitos	run/Product.lean	source	ok	0:module	-	Init,meta Init	25
+mathlib	Mathlib/Data/List/Basic.lean	source	ok	226:module	-	Init,meta Init	496
+mathlib	Mathlib/Data/List/Forall2.lean	source	ok	171:module	-	Init,meta Init	375
+mathlib	Mathlib/Data/List/Nodup.lean	source	ok	165:module	-	Init,meta Init	252
+batteries	Batteries/Data/List/Lemmas.lean	source	ok	226:module	-	Init,meta Init	400
