@@ -23,6 +23,13 @@ def exitOk (t : String) : Bool :=
 def tabFields (line : String) : List String :=
   splitStr '\t' line
 
+/-- The first line of the `timing.tsv` that one run or shard writes. -/
+def shardHeader : String := "case\tmode\tstart_ms\tend_ms\texit\ttimed_out"
+
+/-- The merge drops the first line of a shard's file, so that line must be the header, not a row. -/
+def timingHeaded (text : String) : Bool :=
+  (linesOf text).head? == some shardHeader
+
 def timingHas (text name mode : String) : Bool :=
   (linesOf text).any fun line =>
     match tabFields line with
@@ -84,6 +91,7 @@ inductive CorpusReject
   | noCaseList (k : Nat)
   | caseList (k : Nat)
   | noTiming (k : Nat)
+  | timingHeader (k : Nat)
   | noTable (k : Nat)
   | duplicate (name : String)
   | notTheDirectory
@@ -103,6 +111,7 @@ def CorpusReject.render : CorpusReject → String
   | .noCaseList k => s!"shard {k} recorded no case list"
   | .caseList k => s!"shard {k} case list is not the partition"
   | .noTiming k => s!"shard {k} has no timing.tsv"
+  | .timingHeader k => s!"shard {k} timing.tsv does not start with its header"
   | .noTable k => s!"shard {k} has no table"
   | .duplicate name => s!"a case ran in more than one shard: {name}"
   | .notTheDirectory => "shard case lists do not cover the case directory"

@@ -32,9 +32,6 @@ def shardLines (i : AggregateInput) : List String :=
     | none => []
     | some s => timingOfSlot s k
 
-/-- The first line of the `timing.tsv` that one run or shard writes. -/
-def shardHeader : String := "case\tmode\tstart_ms\tend_ms\texit\ttimed_out"
-
 def timingHeader : String := shardHeader ++ "\tshard"
 
 /-- Sorted with `List.insertionSort`: `List.mergeSort` does not reduce under `decide`, which
@@ -120,6 +117,10 @@ theorem linesOf_append_newline {l : String} (h : '\n' ∉ l.toList) (s : String)
   rw [show "\n".toList = ['\n'] from rfl, List.append_assoc, List.singleton_append,
     List.splitOn_append_cons_self_of_not_mem h]
   simp
+
+/-- A file written as the header, a newline and then rows is one that the merge takes. -/
+theorem timingHeaded_header (rows : String) : timingHeaded (shardHeader ++ "\n" ++ rows) = true := by
+  simp [timingHeaded, linesOf_append_newline (l := shardHeader) (by decide)]
 
 private theorem linesOf_empty : linesOf "" = [""] := by simp [linesOf, splitStr]
 

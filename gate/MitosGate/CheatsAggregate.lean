@@ -83,7 +83,7 @@ def AggregateAccepts : Prop :=
           i.shards[k]? = some (.present f) ∧
             f.exitText = some t ∧ exitOk t = true ∧
             f.casesText = some ct ∧ parseCaseList ct = byMod i.directory i.count k ∧
-            f.timingText = some timing ∧ f.tableText = some table ∧
+            f.timingText = some timing ∧ timingHeaded timing = true ∧ f.tableText = some table ∧
             (∀ name ∈ parseCaseList ct,
               timingHas timing name modeFull = true ∧
                 timingHas timing name modeComparator = true ∧
@@ -116,15 +116,15 @@ theorem aggregateAccepts : AggregateAccepts := by
       rcases hslots k hk with ⟨slot, hs, hchk⟩
       rcases (checkSlot_ok_iff i.directory i.count k slot _).1 hchk with ⟨hprob, heq⟩
       rcases (slotProblem_none_iff i.directory i.count slot k).1 hprob with
-        ⟨f, _, ct, _, _, rfl, _, _, hct, hlist, _, _, _⟩
+        ⟨f, _, ct, _, _, rfl, _, _, hct, hlist, _, _, _, _⟩
       simp [recorded, hs, hct, heq, hlist]
     refine ⟨hchecks, hshards, hpos, hslen, hdir, hemp, ?_, ?_, ?_⟩
     · intro k hk
       rcases hslots k hk with ⟨slot, hs, hchk⟩
       rcases (checkSlot_ok_iff i.directory i.count k slot _).1 hchk with ⟨hprob, _⟩
       rcases (slotProblem_none_iff i.directory i.count slot k).1 hprob with
-        ⟨f, t, ct, timing, table, rfl, ht, hok, hct, hlist, htiming, htable, hw⟩
-      refine ⟨f, t, ct, timing, table, hs, ht, hok, hct, hlist, htiming, htable, ?_⟩
+        ⟨f, t, ct, timing, table, rfl, ht, hok, hct, hlist, htiming, hhead, htable, hw⟩
+      refine ⟨f, t, ct, timing, table, hs, ht, hok, hct, hlist, htiming, hhead, htable, ?_⟩
       exact (witness_none_iff k f.regularFiles timing table (parseCaseList ct)).1 hw
     · simpa [hflat] using hdup
     · simpa [hflat] using hsame
@@ -147,14 +147,14 @@ theorem aggregateAccepts : AggregateAccepts := by
       simp [recordedByShard]
     refine ⟨hjobs, hpos, hslen, hdir, hnd, hemp, recordedByShard, hlen, ?_, ?_, ?_⟩
     · intro k hk
-      rcases hslots k hk with ⟨f, t, ct, timing, table, hs, ht, hok, hct, hlist, htiming, htable, hw⟩
+      rcases hslots k hk with ⟨f, t, ct, timing, table, hs, ht, hok, hct, hlist, htiming, hhead, htable, hw⟩
       refine ⟨.present f, hs, ?_⟩
       have hget : recordedByShard[k]'(hlen ▸ hk) = byMod i.directory i.count k := by
         simp [recordedByShard, recorded, hs, hct, hlist]
       rw [hget]
       apply (checkSlot_ok_iff i.directory i.count k (.present f) _).2
       refine ⟨(slotProblem_none_iff i.directory i.count (.present f) k).2 ?_, rfl⟩
-      exact ⟨f, t, ct, timing, table, rfl, ht, hok, hct, hlist, htiming, htable,
+      exact ⟨f, t, ct, timing, table, rfl, ht, hok, hct, hlist, htiming, hhead, htable,
         (witness_none_iff k f.regularFiles timing table (parseCaseList ct)).2 hw⟩
     · simpa [hflat] using hdup
     · simpa [hflat] using hsame
@@ -192,7 +192,7 @@ theorem accept_copies {i : AggregateInput} {p : MergePlan} (h : verdict i = .acc
       exact hab (logName_inj hn hm heq).1.symm
   · intro c hc
     obtain ⟨hk, name, hname, mode, hmode, hfile⟩ := (mem_plan_copies_iff i c).1 hc
-    obtain ⟨f, _, ct, _, _, hs, _, _, hct, _, _, _, hw⟩ := hslots c.shard hk
+    obtain ⟨f, _, ct, _, _, hs, _, _, hct, _, _, _, _, hw⟩ := hslots c.shard hk
     obtain ⟨_, _, hfull, hcomp, _⟩ := hw name (by simpa [recorded, hs, hct] using hname)
     refine ⟨f, hs, ?_⟩
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hmode
@@ -228,7 +228,7 @@ theorem accept_stdout {i : AggregateInput} {p : MergePlan} (h : verdict i = .acc
   have hget := List.mk_mem_zipIdx_iff_getElem?.1 hj
   obtain ⟨hlt, hname⟩ := List.getElem?_eq_some_iff.1 hget
   have hmod := Nat.mod_lt j hpos
-  obtain ⟨f, _, ct, _, table, hs, _, _, _, hlist, _, htable, hw⟩ := hslots (j % i.count) hmod
+  obtain ⟨f, _, ct, _, table, hs, _, _, _, hlist, _, _, htable, hw⟩ := hslots (j % i.count) hmod
   have hmem : name ∈ parseCaseList ct := by
     rw [hlist, ← hname]
     exact get_mem_byMod hlt
@@ -245,18 +245,16 @@ theorem accept_stdout {i : AggregateInput} {p : MergePlan} (h : verdict i = .acc
   refine ⟨found, by simpa only [htab, rowOf, Option.bind_some] using hfound, by simpa using hftok, hall _ hfmem hftok, f, table,
     hs, htable, hfmem⟩
 
-/-- The merged `timing.tsv` of an accepted corpus has a row for both runs of every case. The first
-line of each shard's file is dropped as its header, so the shards must have written one. -/
+/-- The merged `timing.tsv` of an accepted corpus has a row for both runs of every case. The merge
+drops the first line of each shard's file, and refuses a shard whose first line is not its header. -/
 theorem accept_timing {i : AggregateInput} {p : MergePlan} (h : verdict i = .accept p)
-    (hhead : ∀ (k : Nat) f t, i.shards[k]? = some (.present f) → f.timingText = some t →
-      (linesOf t).head? = some shardHeader)
     {name mode : String} (hname : name ∈ i.directory) (hmode : mode ∈ [modeFull, modeComparator]) :
     timingHas p.timing name mode = true := by
   obtain ⟨_, _, hpos, _, _, _, hslots, _, _⟩ := (aggregateAccepts i).1 ⟨p, h⟩
   obtain rfl := eq_plan_of_accept h
   obtain ⟨j, hlt, hj⟩ := List.mem_iff_getElem.1 hname
   have hk := Nat.mod_lt j hpos
-  obtain ⟨f, _, ct, timing, _, hs, _, _, _, hlist, htiming, _, hw⟩ := hslots (j % i.count) hk
+  obtain ⟨f, _, ct, timing, _, hs, _, _, _, hlist, htiming, hhead, _, hw⟩ := hslots (j % i.count) hk
   have hmem : name ∈ parseCaseList ct := by
     rw [hlist, ← hj]
     exact get_mem_byMod hlt
@@ -274,7 +272,7 @@ theorem accept_timing {i : AggregateInput} {p : MergePlan} (h : verdict i = .acc
     · cases hfields
   obtain ⟨rest, hcols⟩ := hcols
   have hdata : row ∈ (linesOf timing).drop 1 := by
-    have hhd := hhead _ f timing hs htiming
+    have hhd : (linesOf timing).head? = some shardHeader := by simpa [timingHeaded] using hhead
     cases hl : linesOf timing with
     | nil => simp [hl] at hhd
     | cons first others =>

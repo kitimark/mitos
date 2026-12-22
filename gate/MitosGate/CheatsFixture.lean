@@ -159,6 +159,19 @@ theorem timingDropsFull :
       some (.timingDrops 0 "one") := by
   decide
 
+/-- Both rows of `one` are here, but the merge would drop the first as the header. -/
+theorem timingWithoutHeaderRejects :
+    rejectOf (verdict (edit good 0 fun f =>
+      { f with timingText := some "one\tfull\t0\t1\t1\tfalse\none\tcomparator\t0\t1\t1\tfalse\n" })) =
+      some (.timingHeader 0) := by
+  decide
+
+theorem timingHeaderNotFirstRejects :
+    rejectOf (verdict (edit good 2 fun f =>
+      { f with timingText := f.timingText.map ("\n" ++ ·) })) =
+      some (.timingHeader 2) := by
+  decide
+
 theorem timingForOtherCaseRejects :
     rejectOf (verdict (edit good 0 fun f =>
       { f with timingText := some (timingTextOf "other" [modeFull, modeComparator]) })) =

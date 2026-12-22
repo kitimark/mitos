@@ -61,10 +61,13 @@ def slotFault (directory : List String) (count : Nat) (f : ShardFiles) (k : Nat)
           match f.timingText with
           | none => some (.noTiming k)
           | some timing =>
-            match f.tableText with
-            | none => some (.noTable k)
-            | some table =>
-              witnessProblem k f.regularFiles timing table (parseCaseList ct)
+            if !timingHeaded timing then
+              some (.timingHeader k)
+            else
+              match f.tableText with
+              | none => some (.noTable k)
+              | some table =>
+                witnessProblem k f.regularFiles timing table (parseCaseList ct)
         else
           some (.caseList k)
 
@@ -102,20 +105,29 @@ theorem slotFault_noTiming {directory : List String} {count : Nat} {f : ShardFil
     slotFault directory count f k = some (.noTiming k) := by
   simp [slotFault, he, hok, hc, hti, hlist]
 
+theorem slotFault_timingHeader {directory : List String} {count : Nat} {f : ShardFiles} {k : Nat}
+    {t ct timing : String} (he : f.exitText = some t) (hok : exitOk t = true)
+    (hc : f.casesText = some ct) (hlist : parseCaseList ct = byMod directory count k)
+    (hti : f.timingText = some timing) (hhd : timingHeaded timing = false) :
+    slotFault directory count f k = some (.timingHeader k) := by
+  simp [slotFault, he, hok, hc, hti, hhd, hlist]
+
 theorem slotFault_noTable {directory : List String} {count : Nat} {f : ShardFiles} {k : Nat}
     {t ct timing : String} (he : f.exitText = some t) (hok : exitOk t = true)
     (hc : f.casesText = some ct) (hlist : parseCaseList ct = byMod directory count k)
-    (hti : f.timingText = some timing) (hta : f.tableText = none) :
+    (hti : f.timingText = some timing) (hhd : timingHeaded timing = true)
+    (hta : f.tableText = none) :
     slotFault directory count f k = some (.noTable k) := by
-  simp [slotFault, he, hok, hc, hti, hta, hlist]
+  simp [slotFault, he, hok, hc, hti, hhd, hta, hlist]
 
 theorem slotFault_witness {directory : List String} {count : Nat} {f : ShardFiles} {k : Nat}
     {t ct timing table : String} (he : f.exitText = some t) (hok : exitOk t = true)
     (hc : f.casesText = some ct) (hlist : parseCaseList ct = byMod directory count k)
-    (hti : f.timingText = some timing) (hta : f.tableText = some table) :
+    (hti : f.timingText = some timing) (hhd : timingHeaded timing = true)
+    (hta : f.tableText = some table) :
     slotFault directory count f k =
       witnessProblem k f.regularFiles timing table (parseCaseList ct) := by
-  simp [slotFault, he, hok, hc, hti, hta, hlist]
+  simp [slotFault, he, hok, hc, hti, hhd, hta, hlist]
 
 theorem some_ne_none {α : Type} {a : α} {o : Option α} (hs : o = some a) (hn : o = none) :
     False := by
@@ -126,7 +138,7 @@ theorem slotFault_none_iff (directory : List String) (count : Nat) (f : ShardFil
       ∃ t ct timing table,
         f.exitText = some t ∧ exitOk t = true ∧
           f.casesText = some ct ∧ parseCaseList ct = byMod directory count k ∧
-          f.timingText = some timing ∧ f.tableText = some table ∧
+          f.timingText = some timing ∧ timingHeaded timing = true ∧ f.tableText = some table ∧
           witnessProblem k f.regularFiles timing table (parseCaseList ct) = none := by
   constructor
   · intro h
@@ -149,16 +161,21 @@ theorem slotFault_none_iff (directory : List String) (count : Nat) (f : ShardFil
               exact absurd h (fun hnone =>
                 some_ne_none (slotFault_noTiming he hok hc hlist hti) hnone)
             | some timing =>
-              cases hta : f.tableText with
-              | none =>
+              cases hhd : timingHeaded timing with
+              | false =>
                 exact absurd h (fun hnone =>
-                  some_ne_none (slotFault_noTable he hok hc hlist hti hta) hnone)
-              | some table =>
-                refine ⟨t, ct, timing, table, rfl, hok, rfl, hlist, rfl, rfl, ?_⟩
-                simpa [slotFault_witness he hok hc hlist hti hta] using h
+                  some_ne_none (slotFault_timingHeader he hok hc hlist hti hhd) hnone)
+              | true =>
+                cases hta : f.tableText with
+                | none =>
+                  exact absurd h (fun hnone =>
+                    some_ne_none (slotFault_noTable he hok hc hlist hti hhd hta) hnone)
+                | some table =>
+                  refine ⟨t, ct, timing, table, rfl, hok, rfl, hlist, rfl, hhd, rfl, ?_⟩
+                  simpa [slotFault_witness he hok hc hlist hti hhd hta] using h
   · intro hex
-    rcases hex with ⟨t, ct, timing, table, he, hok, hc, hlist, hti, hta, hw⟩
-    simpa [slotFault_witness he hok hc hlist hti hta] using hw
+    rcases hex with ⟨t, ct, timing, table, he, hok, hc, hlist, hti, hhd, hta, hw⟩
+    simpa [slotFault_witness he hok hc hlist hti hhd hta] using hw
 
 theorem witnessFault_none_iff (k : Nat) (files : List String) (timing table name : String) :
     witnessFault k files timing table name = none ↔
@@ -219,7 +236,7 @@ theorem slotProblem_none_iff (directory : List String) (count : Nat) (slot : Sha
         slot = .present f ∧
           f.exitText = some t ∧ exitOk t = true ∧
           f.casesText = some ct ∧ parseCaseList ct = byMod directory count k ∧
-          f.timingText = some timing ∧ f.tableText = some table ∧
+          f.timingText = some timing ∧ timingHeaded timing = true ∧ f.tableText = some table ∧
           witnessProblem k f.regularFiles timing table (parseCaseList ct) = none := by
   cases slot with
   | absent =>
@@ -245,12 +262,15 @@ def checkSlot (expected : List String) (k _count : Nat) (slot : ShardSlot) :
             match f.timingText with
             | none => .error (.noTiming k)
             | some timing =>
-              match f.tableText with
-              | none => .error (.noTable k)
-              | some table =>
-                match witnessProblem k f.regularFiles timing table (parseCaseList ct) with
-                | some r => .error r
-                | none => .ok (parseCaseList ct)
+              if !timingHeaded timing then
+                .error (.timingHeader k)
+              else
+                match f.tableText with
+                | none => .error (.noTable k)
+                | some table =>
+                  match witnessProblem k f.regularFiles timing table (parseCaseList ct) with
+                  | some r => .error r
+                  | none => .ok (parseCaseList ct)
           else
             .error (.caseList k)
 
@@ -285,23 +305,27 @@ theorem checkSlot_ok_iff (directory : List String) (count : Nat) (k : Nat) (slot
               | none => simp [hti] at h
               | some timing =>
                 simp only [hti] at h
-                cases hta : f.tableText with
-                | none => simp [hta] at h
-                | some table =>
-                  simp only [hta] at h
-                  cases hw : witnessProblem k f.regularFiles timing table (parseCaseList ct) with
-                  | some r => simp [hw] at h
-                  | none =>
-                    simp only [hw] at h
-                    injection h with hids
-                    refine ⟨(slotProblem_none_iff directory count (.present f) k).2 ?_, hids.symm.trans hlist⟩
-                    exact ⟨f, t, ct, timing, table, rfl, he, hok, hc, hlist, hti, hta, hw⟩
+                cases hhd : timingHeaded timing with
+                | false => simp [hhd] at h
+                | true =>
+                  simp only [hhd, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at h
+                  cases hta : f.tableText with
+                  | none => simp [hta] at h
+                  | some table =>
+                    simp only [hta] at h
+                    cases hw : witnessProblem k f.regularFiles timing table (parseCaseList ct) with
+                    | some r => simp [hw] at h
+                    | none =>
+                      simp only [hw] at h
+                      injection h with hids
+                      refine ⟨(slotProblem_none_iff directory count (.present f) k).2 ?_, hids.symm.trans hlist⟩
+                      exact ⟨f, t, ct, timing, table, rfl, he, hok, hc, hlist, hti, hhd, hta, hw⟩
     · rintro ⟨hprob, rfl⟩
       rcases (slotFault_none_iff directory count f k).1 hprob with
-        ⟨t, ct, timing, table, he, hok, hc, hlist, hti, hta, hw⟩
+        ⟨t, ct, timing, table, he, hok, hc, hlist, hti, hhd, hta, hw⟩
       have hbeq : (parseCaseList ct == byMod directory count k) = true := beq_iff_eq.2 hlist
       simp only [checkSlot, he, hok, Bool.not_true, Bool.false_eq_true, ↓reduceIte, hc, hbeq, hti,
-        hta, hw]
+        hhd, hta, hw]
       rw [hlist]
 
 end MitosGate.CheatsAggregate
