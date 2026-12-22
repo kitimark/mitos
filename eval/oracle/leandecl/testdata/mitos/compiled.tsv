@@ -1,0 +1,7 @@
+# environment	declaration	constant	runs	via
+run	build	resolve	indexed	indexed
+run	graphs	resolve	indexed	indexed
+run	query-checks	resolve	indexed	indexed
+score	build	resolve	indexed	indexed
+score	score	resolve	resolve	-
+score	derivations	resolve	resolve	-

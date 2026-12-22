@@ -1,0 +1,7 @@
+# environment	repository	path	helper	owner	part
+core	mitos	core/Mitos/Proofs/Resolve/Basic.lean	Mitos.Impl.resolve.eq_1	resolve	type
+core	mitos	core/Mitos/Proofs/Resolve/Basic.lean	Mitos.Impl.resolve.eq_1	resolve	value
+run	mitos	run/MitosRun/ResolveIndexed.lean	Mitos.Impl.resolve.eq_1	resolve	type
+run	mitos	run/MitosRun/ResolveIndexed.lean	Mitos.Impl.resolve.eq_1	resolve	value
+score	mitos	run/MitosRun/ResolveIndexed.lean	Mitos.Impl.resolve.eq_1	resolve	type
+score	mitos	run/MitosRun/ResolveIndexed.lean	Mitos.Impl.resolve.eq_1	resolve	value

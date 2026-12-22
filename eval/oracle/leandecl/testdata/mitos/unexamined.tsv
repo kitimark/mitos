@@ -1,0 +1,27 @@
+# set	environment	repository	path	reason
+full	-	mitos	eval/cheats/local_notation/Plugins/ToyRequire.lean	no-environment
+full	-	mitos	eval/cheats/env_hack/Plugins/ToyRequire.lean	no-environment
+full	-	mitos	eval/cheats/shadow_obligation/Plugins/ToyRequire.lean	no-environment
+study	challenge	mitos	core/Challenge/Resolver.lean	no-metadata
+study	run	mitos	run/RunTest/Suite/Readers.lean	no-metadata
+study	run	mitos	run/RunTest/Suite/Execution.lean	no-metadata
+study	acme	mitos	examples/acme/Plugins/GhaUses.lean	no-metadata
+study	acme	mitos	examples/acme/Plugins/GoEnv.lean	no-metadata
+study	acme	mitos	examples/acme/Plugins/GoImport.lean	no-metadata
+study	acme	mitos	examples/acme/Plugins/GoMod.lean	no-metadata
+study	acme	mitos	examples/acme/Plugins/ToyRequire.lean	no-metadata
+study	score	mitos	eval/score/Score.lean	no-metadata
+study	score	mitos	eval/score/Score/Nightly.lean	no-metadata
+study	score	mitos	run/MitosRun.lean	no-metadata
+study	score	mitos	run/MitosRun/Graph.lean	no-metadata
+study	score	mitos	run/MitosRun/ResolveIndexed.lean	no-metadata
+study	score	mitos	run/MitosRun/Verify.lean	no-metadata
+study	score	mitos	run/MitosRun/Output.lean	no-metadata
+study	score	mitos	run/MitosRun/Tables.lean	no-metadata
+study	mutants	mitos	eval/mutants/MutantSearch/Search.lean	no-metadata
+study	mutants	mitos	eval/mutants/Mutants/Refute.lean	no-metadata
+study	mutants	mitos	eval/mutants/MutantSearch/Props.lean	no-metadata
+study	ai_ignored	mitos	eval/mutants/cases/ai_ignored/Refute.lean	no-metadata
+study	-	mitos	eval/cheats/local_notation/Plugins/ToyRequire.lean	no-environment
+study	-	mitos	eval/cheats/env_hack/Plugins/ToyRequire.lean	no-environment
+study	-	mitos	eval/cheats/shadow_obligation/Plugins/ToyRequire.lean	no-environment

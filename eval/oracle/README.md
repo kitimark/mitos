@@ -121,3 +121,6 @@ the source of `eval/oracle/`. A second run writes nothing.
 
 **The Lean import labels.** [`leanimport/`](leanimport/README.md) holds the hand labels of Lean
 imports and their Lake providers. `refresh.sh` does not write them either.
+
+**The Lean declaration labels.** [`leandecl/`](leandecl/README.md) holds the hand labels of the uses
+of three Lean declarations, with their proof dependencies. `refresh.sh` does not write them either.
