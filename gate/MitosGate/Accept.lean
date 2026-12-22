@@ -55,6 +55,7 @@ structure LockedModels where
   files : Array (String × String)
   data  : Array (String × String)
   lock  : String
+  digests : List (String × String)
 
 /-- The judging directory's Lake files, and those of the shared build of core it requires
 (`CoreBuild`), which `judgeLake` derives from `core`, the text of `core/lake-manifest.json` that the
@@ -604,8 +605,8 @@ def provenance (c : Config) (pluginFile : System.FilePath) : GateM Inputs := do
   errs := errs ++ files.filterMap (corpusLeanError ·.1) ++ (lockCheck lock actual).toArray
   report .provenance errs.isEmpty (String.intercalate "; " errs.toList)
   unless errs.isEmpty do throw (.provenance, .judged)
-  return { toolchain := tc, core, lake, models := { model := c.model, files := modules, data, lock },
-           pluginSrc }
+  return { toolchain := tc, core, lake, pluginSrc,
+           models := { model := c.model, files := modules, data, lock, digests := actual } }
 
 def lint (c : Config) (pluginFile : System.FilePath) (i : Inputs) : GateM Unit := do
   if c.skipLint then
@@ -679,11 +680,24 @@ theorem challengeArgs_empty (entry : System.FilePath) (config : String) (cached 
       cached = false ∨ (config ≠ "examples.json" ∧ config ≠ "adequacy.json") := by
   cases cached <;> simp [challengeArgs]
 
+/-- The plugin solution and its challenge always build in the judging directory.
+Only the two gate 6 comparators may consume a matched model export. -/
+def modelArgs (entry : System.FilePath) (config : String) (cached matched : Bool) : Array String :=
+  if cached && matched && (config == "examples.json" || config == "adequacy.json") then
+    #[s!"--solution-from-export={entry / ".lake" / (config ++ ".model.export")}"]
+  else #[]
+
+theorem modelArgs_empty (entry : System.FilePath) (config : String) (cached matched : Bool) :
+    modelArgs entry config cached matched = #[] ↔
+      cached = false ∨ matched = false ∨ (config ≠ "examples.json" ∧ config ≠ "adequacy.json") := by
+  cases cached <;> cases matched <;> simp [modelArgs]
+
 /-- `--paranoid`'s kernels are in the configuration (`paranoidKernels`), not Lake's flag. -/
 def comparatorArgv (dir : System.FilePath) (b : Builds) (config : String)
-    (cached := false) : Array String :=
+    (cached := false) (matched := false) : Array String :=
   lakeArgv dir b lakeState
-    (#["comparator", s!"--config={config}"] ++ challengeArgs b.core config cached)
+    (#["comparator", s!"--config={config}"] ++ challengeArgs b.core config cached ++
+      modelArgs b.core config cached matched)
 
 #guard comparatorArgv "/d" ⟨"/p", "/k"⟩ "c.json" == #["--dev-bind", "/", "/", "--ro-bind", "/p", "/d/packages",
       "--ro-bind", "/k", "/d/core", "--ro-bind", "/k", "/k",
@@ -734,10 +748,10 @@ def resolveJudgeLake (dir : System.FilePath) (b : Builds) (reuse := false) : IO 
   resolvePins dir b
 
 def runComparator (dir : System.FilePath) (b : Builds) (config : String)
-    (cached := false) :
+    (cached := false) (matched := false) :
     IO Judgment := do
   try
-    let r ← runOutput "bwrap" (comparatorArgv dir b config cached) dir
+    let r ← runOutput "bwrap" (comparatorArgv dir b config cached matched) dir
     return { outcome := .parse r.exitCode ⟨r.stdout, r.stderr⟩, streams := ⟨r.stdout, r.stderr⟩,
              code := some r.exitCode }
   catch e =>
@@ -943,11 +957,11 @@ structure ModelFailure where
 
 -- The caller checks examplesLayout once on the same immutable inputs before resolving Lake.
 private def judgeModel (m : LockedModels) (dir : System.FilePath) (b : Builds)
-    (ex : Judgment) (cached : Bool) : IO (Except ModelFailure Unit) := do
+    (ex : Judgment) (cached matched : Bool) : IO (Except ModelFailure Unit) := do
   if let .failed f := ex.outcome then
     let cause := ex.cause f
     return .error { reason := examplesFailure m.model cause f, output := ex.output, cause }
-  let ad ← runComparator dir b "adequacy.json" cached
+  let ad ← runComparator dir b "adequacy.json" cached matched
   if let .failed f := ad.outcome then
     let cause := ad.cause f
     return .error { reason := adequacyFailure m.model cause f, output := ad.output, cause }
@@ -1111,8 +1125,11 @@ def coreBuildRoot (c : Config) : IO (System.FilePath × Bool) := do
   let root := c.mitosRoot / ".lake" / "judge-core"
   try
     IO.FS.createDirAll root
-    let probe := root / s!".probe-{← IO.Process.getPID}"
-    IO.FS.writeFile probe ""
+    -- Every cheat child is PID 1 in its own namespace. A PID-only probe lets one
+    -- child remove another's file and send it through a private rebuild of core.
+    let suffix := "-".intercalate ((← IO.getRandomBytes 16).data.toList.map toString)
+    let probe := root / (".probe-" ++ suffix)
+    CoreBuild.writeNew probe ""
     IO.FS.removeFile probe
     return (root, false)
   catch _ =>
@@ -1130,8 +1147,8 @@ theorem configInputs_eq_iff (a b x y : String) :
 /-- Lake 4.37.1's private `builtinTargets` (Quot.sound is permitted) and
 `primitiveTargets` from Lake/CLI/Check.lean, in `compareIt` order. Other Lean
 revisions take the ordinary comparator path until their target lists are checked. -/
-def ModelTargets.exportArgs (t : ModelTargets) : List String :=
-  [adequacyChallengeModule, "--", "Quot", "Quot.mk", "Quot.lift", "Quot.ind"] ++
+def ModelTargets.exportArgs (t : ModelTargets) (mod := adequacyChallengeModule) : List String :=
+  [mod, "--", "Quot", "Quot.mk", "Quot.lift", "Quot.ind"] ++
   t.theorems ++ permittedAxioms ++
   ["Nat.add", "Nat.sub", "Nat.mul", "Nat.pow", "Nat.gcd", "Nat.div", "Nat.mod", "Nat.beq",
    "Nat.ble", "Nat.land", "Nat.lor", "Nat.xor", "Nat.shiftLeft", "Nat.shiftRight",
@@ -1167,10 +1184,32 @@ theorem useExports_iff (r p w : Bool) (m rev tc : String) :
       rev = exportRevision ∧ tc = "leanprover/lean4:v4.37.1" := by
   simp [useExports, and_assoc]
 
+/-- This audited closure at #1389 imports only core and the other two modules.
+It reads no workspace data. Edits, including a new import or include_str, must
+fall back to fresh exports until the closure has been checked again. These are
+optimization inputs only. Gate 0 always checks the complete workspace lock. -/
+def modelPins : List (String × String) :=
+  [("Models/ToyRequire.lean", "bb39d1520a39f30d9747b7cbdb1b5d6102746eef771c81108263ef08a9be3b0a"),
+   ("Models/ToyRequire/Examples.lean",
+    "f0b6bfcb9588c9f3e69f4cbb3be1cf0f0e853ffefa2e391697160c186e573ae8"),
+   ("Models/ToyRequire/Adequacy.lean",
+    "bb0d377a2395f35cbe8e0e9a27e1df700341555cf7242b83a3955bd147634e34")]
+
+def modelPlan : List (String × List String) :=
+  [("examples.json.model.export", (examplesTargets cheatModel).exportArgs (examplesModule cheatModel)),
+   ("adequacy.json.model.export", (adequacyTargets cheatModel).exportArgs (adequacyModule cheatModel))]
+
+def modelEligible (cached resolved : Bool) (actual : List (String × String)) : Bool :=
+  cached && resolved && modelPins.all actual.contains
+
+theorem modelEligible_iff (c r : Bool) (actual : List (String × String)) :
+    modelEligible c r actual = true ↔ c = true ∧ r = true ∧ ∀ p ∈ modelPins, p ∈ actual := by
+  simp [modelEligible, and_assoc]
+
 def exportInputs (m : LockedModels) : List (String × String) :=
   [("model-challenge", adequacyChallenge m), ("examples.json", examplesComparatorJson m),
    ("adequacy.json", adequacyComparatorJson m)] ++
-    exportPlan.map fun (file, args) => (file, (Lean.toJson args).compress)
+    modelPins ++ (exportPlan ++ modelPlan).map fun (file, args) => (file, (Lean.toJson args).compress)
 
 theorem exportInputs_bind_challenge (m n : LockedModels) (h : exportInputs m = exportInputs n) :
     adequacyChallenge m = adequacyChallenge n := by
@@ -1210,9 +1249,47 @@ def prepareExports (dir : System.FilePath) (b : Builds) : IO Unit := do
     CoreBuild.writeNew (b.core / ".lake" / file) r.stdout
   CoreBuild.writeNew (b.core / ".lake" / "challenge.sha256") (← exportStamp b.core)
 
+/-- The two stock exports and all module binaries in the local import closure.
+The read-only core and package mounts are the same for both builds. -/
+def modelArtifacts : List String :=
+  [modelModule cheatModel, examplesModule cheatModel, adequacyModule cheatModel].flatMap fun mod =>
+    let base := "/".intercalate (mod.splitOn ".")
+    [".olean", ".olean.private", ".olean.server", ".ir", ".ir.sig"].map (base ++ ·)
+
+def modelStamp (entry dir : System.FilePath) : IO String := do
+  let lib := dir / ".lake" / "build" / "lib" / "lean"
+  let exports := modelPlan.map Prod.fst
+  let paths := exports.map (entry / ".lake" / ·) ++ modelArtifacts.map (lib / ·)
+  for path in paths do
+    unless (← path.symlinkMetadata).type == .file do
+      throw <| IO.userError s!"not a regular file: {path}"
+  let names := paths.map (·.toString)
+  let out ← runOutput "sha256sum" (#["--"] ++ names.toArray)
+  unless out.exitCode == 0 do throw <| IO.userError out.stderr
+  let sums ← IO.ofExcept (parseSums names out.stdout.toList)
+  return entry.fileName.getD "" ++ "\n" ++ renderSums sums (exports ++ modelArtifacts)
+
+/-- A disposable reference build under the entry lock. Only the three audited
+sources from the checkout are copied. No judged source or compiled file is
+published. A missing file, changed source or failed export leaves no stamp. -/
+def prepareModelExports (root dir : System.FilePath) (b : Builds) : IO Unit := do
+  let sources ← modelPins.mapM fun (name, _) => IO.FS.readFile (root / "examples" / "acme" / name)
+  unless (← sha256Many sources) == modelPins.map Prod.snd do return
+  IO.FS.createDirAll (dir / "Models" / "ToyRequire")
+  for (name, _) in modelPins, src in sources do IO.FS.writeFile (dir / name) src
+  let options ← CoreBuild.lakeOptions
+  let lake := fun args => runOutput "bwrap" (lakeArgv dir b lakeState args options) dir
+  unless (← lake #["build", adequacyModule cheatModel]).exitCode == 0 do return
+  let exporter := (← Lean.findSysroot) / "bin" / "leanexport"
+  for (file, args) in modelPlan do
+    let out ← lake (#["env", exporter.toString] ++ args.toArray)
+    unless out.exitCode == 0 && !out.stdout.isEmpty do return
+    CoreBuild.writeNew (b.core / ".lake" / file) out.stdout
+  CoreBuild.writeNew (b.core / ".lake" / "model.sha256") (← modelStamp b.core dir)
+
 /-- Run under the core entry's lock, before publication. Never populate the
 cache from a judgment. If resolution fails, each judgment resolves from scratch. -/
-def prepareConfigs (i : Inputs) (cacheChallenges : Bool) (packages entry : System.FilePath) : IO Unit :=
+def prepareConfigs (root : System.FilePath) (i : Inputs) (cacheChallenges : Bool) (packages entry : System.FilePath) : IO Unit :=
   IO.FS.withTempDir fun tmp => do
     let dir ← IO.FS.realPath tmp
     let files : List (System.FilePath × String) :=
@@ -1222,7 +1299,9 @@ def prepareConfigs (i : Inputs) (cacheChallenges : Bool) (packages entry : Syste
     let b : Builds := ⟨packages, entry⟩
     if (← resolveJudgeLake dir b).isNone then
       copyConfigs (dir / ".lake" / "config") (judgeConfigs entry)
-      if cacheChallenges then prepareExports dir b
+      if cacheChallenges then
+        prepareExports dir b
+        try prepareModelExports root dir b catch _ => pure ()
 
 /-- The builds a judging directory of `i` reads: core's packages, and the shared build of core's
 files in `i`, which `CoreBuild.ensure` makes when no entry holds it yet. Also returns the temporary
@@ -1237,7 +1316,7 @@ def builds (c : Config) (i : Inputs) (reuse := false) (cacheChallenges := false)
   let r ← if reuse && !temporary then
       let key := inputs ++ configInputs i.lake.lakefile i.lake.manifest
       CoreBuild.ensure root packages (key ++ if cacheChallenges then exportInputs i.models else [])
-        files (prepareConfigs i cacheChallenges packages)
+        files (prepareConfigs c.mitosRoot i cacheChallenges packages)
     else CoreBuild.ensure root packages inputs files
   return (r.map (⟨packages, ·⟩), if temporary then some root else none)
 
@@ -1267,6 +1346,34 @@ theorem resolvedExamples_iff (model stdout : String) :
     exact ⟨String.ofList t, String.toList_injective (by simp [← ht])⟩
   · rintro ⟨rest, rfl⟩
     exact ⟨rest.toList, by simp⟩
+
+/-- One fresh sandboxed Lake build in the judging directory. Adequacy imports
+both the model and Examples. Mirror the pinned safeLakeBuild environment and
+mounts. A match saves only the export and extra Lake startups. Both comparator
+invocations still compare declarations, check axioms and replay the kernel. -/
+def matchModelExports (dir : System.FilePath) (b : Builds) : IO Bool := do
+  try
+    let stamp ← IO.FS.readFile (b.core / ".lake" / "model.sha256")
+    let lean ← Lean.findSysroot
+    let path := (← IO.getEnv "PATH").getD ""
+    let threads ← IO.getEnv "LEAN_NUM_THREADS"
+    let env := CoreBuild.lakeEnv fun
+      | "PATH" => some path
+      | "HOME" => some "/tmp/home"
+      | "LEAN_NUM_THREADS" => threads
+      | _ => none
+    let bind := fun (src dst : System.FilePath) => #["--ro-bind", src.toString, dst.toString]
+    let args := #["--ro-bind", "/", "/", "--tmpfs", "/home", "--tmpfs", "/root",
+      "--tmpfs", "/tmp", "--dir", "/tmp/home", "--tmpfs", "/run", "--tmpfs", "/var",
+      "--dev", "/dev", "--proc", "/proc"] ++ env ++ bind dir dir ++ bind lean lean ++
+      #["--bind", (dir / ".lake").toString, (dir / ".lake").toString] ++
+      bind b.packages (dir / "packages") ++ bind b.core (dir / CoreBuild.mountDir) ++
+      lakeState.foldl (fun a p => a ++ bind (dir / p) (dir / p)) #[] ++
+      #["--unshare-all", "--die-with-parent", "--new-session", "--chdir", dir.toString,
+        "--", (lean / "bin" / "lake").toString, "build", adequacyModule cheatModel]
+    unless (← runOutput "bwrap" args dir).exitCode == 0 do return false
+    return stamp == (← modelStamp b.core dir)
+  catch _ => return false
 
 def judge (c : Config) (built : BuiltCheck) (corpus : CorpusCheck) (i : Inputs)
     (chal adequacyChal : String) : GateM Unit := do
@@ -1321,12 +1428,15 @@ def judge (c : Config) (built : BuiltCheck) (corpus : CorpusCheck) (i : Inputs)
         report .sandbox false "no judgment: the judging workspace does not resolve with core's pins"
         showExcerpt out
         throw (.sandbox, .noJudgment)
-    let ex ← atGate .adequacy (runComparator dir b "examples.json" cached)
+    let matched ← if modelEligible cached (localPackages && !resolveInComparator) m.digests then
+        atGate .adequacy (matchModelExports dir b)
+      else pure false
+    let ex ← atGate .adequacy (runComparator dir b "examples.json" cached matched)
     if resolveInComparator && !resolvedExamples m.model ex.streams.stdout then
       report .sandbox false "no judgment: the examples comparator did not confirm workspace resolution"
       showExcerpt ex.output
       throw (.sandbox, .noJudgment)
-    let model ← atGate .adequacy (judgeModel m dir b ex cached)
+    let model ← atGate .adequacy (judgeModel m dir b ex cached matched)
     let before ← atGate .adequacy (buildOutputs dir).run
     let comparator ← runComparator dir b "comparator.json"
     pluginGates c comparator do

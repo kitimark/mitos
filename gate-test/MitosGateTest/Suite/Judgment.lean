@@ -285,8 +285,57 @@ def checkResolution (ctx : Context) : CheckM Unit := do
         expect "Lake loads the configurations compiled with LEAN_GITHASH set for the gate, read-only"
           (reused.exitCode == 0) (reused.stdout ++ reused.stderr)
 
+open MitosGate.Accept in
+def checkModelExports : CheckM Unit := do
+  let eligible := modelEligible true true
+  expect "reuse requires challenge validation and explicit resolution"
+    (eligible modelPins && !modelEligible false true modelPins && !modelEligible true false modelPins)
+  for (path, hash) in modelPins do
+    let rest := modelPins.erase (path, hash)
+    expect s!"absent or changed {path} forces fresh exports"
+      (!eligible rest && !eligible ((path, "changed") :: rest))
+  let args := fun cfg c m => comparatorArgv "/d" ⟨"/p", "/k"⟩ cfg c m
+  for config in ["examples.json", "adequacy.json"] do
+    expect s!"{config} can use only its own pair of exports"
+      (args config true true == args config false false ++
+        #[s!"--challenge-from-export=/k/.lake/{config}.export",
+          s!"--solution-from-export=/k/.lake/{config}.model.export"] &&
+       args config false true == args config false false)
+  expect "a model match cannot supply a plugin challenge or plugin solution"
+    (args "comparator.json" true true == args "comparator.json" false false)
+  IO.FS.withTempDir fun dir => do
+    let entry := dir / "core"
+    let lib := dir / ".lake" / "build" / "lib" / "lean"
+    let exports := modelPlan.map Prod.fst
+    for name in exports do Workspace.writeFile entry (".lake/" ++ name) name
+    for name in modelArtifacts do Workspace.writeFile lib name name
+    let stamp ← modelStamp entry dir
+    for path in exports.map (entry / ".lake" / ·) ++ modelArtifacts.map (lib / ·) do
+      let old ← IO.FS.readFile path
+      IO.FS.writeFile path "changed"
+      expect s!"the model stamp binds {old}" ((← modelStamp entry dir) != stamp)
+      IO.FS.writeFile path old
+    IO.FS.removeFile (lib / "Models/ToyRequire.olean")
+    let missing ← (modelStamp entry dir).toBaseIO
+    expect "an incomplete model cannot supply a stamp" (!missing.isOk)
+
+open MitosGate.Accept in
+def checkCoreProbe : CheckM Unit := do
+  IO.FS.withTempDir fun tmp => do
+    let root := tmp / ".lake" / "judge-core"
+    let other := s!".probe-{← IO.Process.getPID}"
+    Workspace.writeFile root other "busy"
+    let (chosen, temporary) ← coreBuildRoot
+      { mitosRoot := tmp, workspace := tmp, plugin := "P", model := "Models.P.model" }
+    if temporary then IO.FS.removeDirAll chosen
+    expect "a worker with the same PID keeps its probe and both workers can use the shared build"
+      (!temporary && chosen == root && (← root.readDir).map (·.fileName) == #[other] &&
+        (← IO.FS.readFile (root / other)) == "busy")
+
 def run (ctx : Context) : CheckM Unit := do
+  checkCoreProbe
   checkResolution ctx
+  checkModelExports
   let reuses := MitosGate.Accept.useExports true false false MitosGate.Accept.cheatModel
   let tc := "leanprover/lean4:v4.37.1"
   expect "only the audited Lean revision and matching toolchain may reuse challenge exports"
