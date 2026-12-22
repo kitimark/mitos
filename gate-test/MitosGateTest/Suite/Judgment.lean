@@ -294,6 +294,11 @@ def checkModelExports : CheckM Unit := do
     let rest := modelPins.erase (path, hash)
     expect s!"absent or changed {path} forces fresh exports"
       (!eligible rest && !eligible ((path, "changed") :: rest))
+  let source := challenge "ToyRequire" cheatModel
+  expect "both the plugin and generated challenge must match"
+    (matchesChallenge "ToyRequire" source && !matchesChallenge "Other" source &&
+     !matchesChallenge "ToyRequire" (source ++ " ") &&
+     !matchesChallenge "ToyRequire" (challenge "ToyRequire" "Models.Other.model"))
   let args := fun cfg c m => comparatorArgv "/d" ⟨"/p", "/k"⟩ cfg c m
   for config in ["examples.json", "adequacy.json"] do
     expect s!"{config} can use only its own pair of exports"
@@ -303,10 +308,17 @@ def checkModelExports : CheckM Unit := do
        args config false true == args config false false)
   expect "a model match cannot supply a plugin challenge or plugin solution"
     (args "comparator.json" true true == args "comparator.json" false false)
+  let verified := fun cfg => comparatorArgv "/d" ⟨"/p", "/k"⟩ cfg (verifiedChallenge := true)
+  expect "a verified challenge supplies only the plugin challenge"
+    (verified "comparator.json" == args "comparator.json" false false ++
+      #["--challenge-from-export=/k/.lake/plugin.challenge.export"] &&
+     ["examples.json", "adequacy.json", "other"].all fun cfg => verified cfg == args cfg false false)
   IO.FS.withTempDir fun dir => do
     let entry := dir / "core"
     let lib := dir / ".lake" / "build" / "lib" / "lean"
     let exports := modelPlan.map Prod.fst
+    expect "the stamp covers the generated challenge and its export"
+      (exports.contains "plugin.challenge.export" && modelArtifacts.contains "Challenge/ToyRequire.olean")
     for name in exports do Workspace.writeFile entry (".lake/" ++ name) name
     for name in modelArtifacts do Workspace.writeFile lib name name
     let stamp ← modelStamp entry dir
