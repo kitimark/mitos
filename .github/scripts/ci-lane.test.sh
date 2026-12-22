@@ -23,6 +23,7 @@ rules|.github/scripts/ci-lane.test.sh
 rules|.github/scripts/no-tracked-lake.sh
 rules|.github/scripts/no-tracked-lake.test.sh
 rules|.github/scripts/run-shellcheck.sh
+rules|.github/scripts/actionlint.sh
 build|project build
 build|lake build "${targets[@]}"
 build|standalone_gate
@@ -398,7 +399,7 @@ mutate suite-swallowed "$sh" "$suite" "$suite || true"
 mutate suite-conditional "$sh" "$suite" "  if false; then"$'\n'"$suite"$'\n'"  fi"
 mutate suite-twice "$sh" "$suite" "$suite"$'\n'"$suite"
 mutate suite-or-else "$sh" "$suite" "$suite || echo skipped"
-mutate oracle-test-dropped "$sh" $'  step "The Go and Python oracles pass eval/oracle/test.sh with the pinned Go and PyYAML: refresh.sh writes and checks a corpus, and every planted mutant is caught" oracle_test\n' ''
+mutate oracle-test-dropped "$sh" $'  step "The Go and Lean oracles pass eval/oracle/test.sh with the pinned Go and the vendored L4YAML: refresh.sh writes and checks a corpus, and every planted mutant is caught" oracle_test\n' ''
 mutate missing-eval-lane "$sh" 'core eval gate-tests-0' 'core gate-tests-0'
 mutate split-eval-lane "$sh" 'core eval gate-tests-0' 'core eval eval-1 gate-tests-0'
 mutate eval-dispatch-noop "$sh" '      eval) eval_lane ;;' '      eval) : ;;'

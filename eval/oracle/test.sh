@@ -2,6 +2,8 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 export GOTOOLCHAIN=local GOWORK=off GOENV=off GOFLAGS='' GOPROXY=off CGO_ENABLED=0
+root=$(cd "$here/../.." && pwd)
+export MITOS_ROOT="$root"
 "$here/trace/fetch-pins.sh" "$here/leanimpact/testdata/mitos" > /dev/null &
 impact_pins=$!
 "$here/trace/fetch-pins.sh"
@@ -44,12 +46,12 @@ cp -r "$here/testdata/GhaUses" "$tmp/Models/GhaUses/Corpus"
 rm "$tmp/Models/GhaUses/Corpus/want.tsv"
 rows=$(($(wc -l < "$here/testdata/GhaUses/want.tsv") - 1))
 cases=$(find "$tmp/Models/GhaUses/Corpus/cases" -type f | wc -l)
-tool='python 3\.[0-9]+\.[0-9]+, PyYAML 6\.0\.1'
+tool="lean $(sed 's/.*:v//' "$root/lean-toolchain"), L4YAML $(sed -n 's/^rev=\(.\{8\}\).*/\1/p' "$root/gate/vendor/l4yaml/PIN")"
 "$here/refresh.sh" "$tmp/Models/GhaUses/Corpus" > "$tmp/out"
-grep -Eqx "GhaUses: $cases cases, $rows rows, written \($tool\)" "$tmp/out" || fail "refresh.sh did not write GhaUses"
+grep -Fqx "GhaUses: $cases cases, $rows rows, written ($tool)" "$tmp/out" || fail "refresh.sh did not write GhaUses"
 cmp "$tmp/Models/GhaUses/Corpus/expected.tsv" "$here/testdata/GhaUses/want.tsv" || fail "refresh.sh wrote other bytes"
 "$here/refresh.sh" "$tmp/Models/GhaUses/Corpus" > "$tmp/out"
-grep -Eqx "GhaUses: $cases cases, $rows rows, unchanged \($tool\)" "$tmp/out" || fail "a second run was not unchanged"
+grep -Fqx "GhaUses: $cases cases, $rows rows, unchanged ($tool)" "$tmp/out" || fail "a second run was not unchanged"
 [ "$(find "$tmp/Models/GhaUses/Corpus" -mindepth 1 -maxdepth 1 -printf '%f\n' | LC_ALL=C sort | tr '\n' ' ')" = 'cases expected.tsv pins.tsv ' ] || fail "refresh.sh left another file in the corpus"
 echo "ok: refresh.sh writes the golden, a second run changes nothing, and no other file is written"
 
@@ -89,7 +91,14 @@ echo "ok: refresh.sh without --check needs a corpus, and refuses a later argumen
 tree="$tmp/tree"
 mkdir -p "$tree/eval/diff" "$tree/eval/oracle" "$tree/examples/acme/Models/GoImport" "$tree/examples/acme/Models/GoMod/Corpus" "$tree/examples/acme/Models/ToyRequire/Corpus"
 cp "$here/../diff/.go-version" "$tree/eval/diff/"
-cp "$here/refresh.sh" "$here/go.mod" "$here"/*.go "$here/ghauses.py" "$tree/eval/oracle/"
+cp "$here/refresh.sh" "$here/go.mod" "$here"/*.go "$here/ghauses.lean" "$tree/eval/oracle/"
+# A Lake workspace that holds its own copy of the vendored parser, sources and build.
+mkdir -p "$tree/gate/vendor" "$tree/.lake/build/lib/lean" "$tree/.lake/build/ir"
+cp "$root/lakefile.toml" "$root/lake-manifest.json" "$root/lean-toolchain" "$tree/"
+ln -s "$root/core" "$tree/core"
+cp -r "$root/gate/vendor/l4yaml" "$tree/gate/vendor/"
+cp -r "$root/.lake/build/lib/lean/L4YAML" "$tree/.lake/build/lib/lean/"
+cp -r "$root/.lake/build/ir/L4YAML" "$tree/.lake/build/ir/"
 rm "$tree"/eval/oracle/*_test.go
 cp -r "$tmp/Models/GhaUses" "$tree/examples/acme/Models/GhaUses"
 cp -r "$here/testdata/GoImport" "$tree/examples/acme/Models/GoImport/Corpus"
@@ -105,6 +114,16 @@ got=0
 [ "$got" = 1 ] || fail "--check with no corpus on a drifted tree exited $got, wanted 1"
 grep -Eq '^GoImport: .* differs \(' "$tmp/out" || fail "--check with no corpus did not report the drifted GoImport"
 grep -Eq '^GhaUses: .* unchanged \(' "$tmp/out" || fail "--check with no corpus did not report GhaUses"
+scanner="$tree/gate/vendor/l4yaml/L4YAML/Scanner/Scanner.lean"
+cp "$scanner" "$tmp/scanner"
+echo '-- changed' >> "$scanner"
+got=0
+"$tree/eval/oracle/refresh.sh" "$tree/examples/acme/Models/GhaUses/Corpus" 2> "$tmp/err" > /dev/null || got=$?
+[ "$got" = 2 ] || fail "refresh.sh with an L4YAML that is not built from its sources exited $got, wanted 2"
+grep -qF 'the vendored L4YAML is not built from its sources' "$tmp/err" || fail "no L4YAML message"
+cp "$tmp/scanner" "$scanner"
+"$tree/eval/oracle/refresh.sh" "$tree/examples/acme/Models/GhaUses/Corpus" > /dev/null || fail "refresh.sh refused the L4YAML that is built from its sources"
+echo "ok: refresh.sh refuses an L4YAML that is not built from its sources"
 snapshot() { find "$tree/examples" -exec stat -c '%n %F %s %Y' {} + | LC_ALL=C sort; find "$tree/examples" -type f -exec sha256sum {} + | LC_ALL=C sort; }
 snapshot > "$tmp/before"
 got=0
@@ -148,15 +167,6 @@ PATH="$tmp/bin:$PATH" "$here/refresh.sh" "$tmp/Models/GhaUses/Corpus" 2> "$tmp/e
 grep -qF "needs go$(tr -d '[:space:]' < "$here/../diff/.go-version") (eval/diff/.go-version); go env GOVERSION printed go1.99.0" "$tmp/err" || fail "no Go version message"
 [ "$(cat "$tmp/Models/GhaUses/Corpus/expected.tsv")" = 'left as it was' ] || fail "refresh.sh wrote with the wrong Go"
 echo "ok: refresh.sh refuses another Go and writes nothing"
-
-mkdir -p "$tmp/fake"
-cp "$here/ghauses.py" "$tmp/fake/ghauses.py"
-printf '__version__ = "5.4.1"\nclass BaseLoader:\n    pass\n' > "$tmp/fake/yaml.py"
-got=0
-python3 "$tmp/fake/ghauses.py" "$here/testdata/GhaUses/cases/steps" 2> "$tmp/err" > /dev/null || got=$?
-[ "$got" = 2 ] || fail "ghauses.py with another PyYAML exited $got, wanted 2"
-grep -qF "PyYAML 5.4.1 is not the pinned 6.0.1" "$tmp/err" || fail "no PyYAML version message"
-echo "ok: ghauses.py refuses another PyYAML"
 
 got=0
 "$here/refresh.sh" "$here/testdata/GhaUses" 2> "$tmp/err" > /dev/null || got=$?

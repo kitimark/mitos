@@ -6,49 +6,95 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
-	"unicode/utf8"
+	"sync"
 )
 
-//go:embed ghauses.py
+//go:embed ghauses.lean
 var ghaUsesSource string
 
-func runGhaUses(arg string) ([]byte, error) {
-	out, err := exec.Command("python3", "-I", "-c", ghaUsesSource, arg).Output()
-	if exit := (*exec.ExitError)(nil); errors.As(err, &exit) {
-		return nil, fmt.Errorf("ghauses.py refuses it: %s", strings.TrimSpace(string(exit.Stderr)))
+// inMitos runs a Lean program in the checkout that MITOS_ROOT names, so elan picks its toolchain.
+func inMitos(stdin, name string, args ...string) (string, error) {
+	root := os.Getenv("MITOS_ROOT")
+	if !filepath.IsAbs(root) {
+		return "", fmt.Errorf("MITOS_ROOT is not the absolute path of a Mitos checkout; refresh.sh and test.sh set it")
 	}
-	return out, err
-}
-
-func ghaUsesTool() (string, error) {
-	out, err := runGhaUses("--version")
-	return strings.TrimSpace(string(out)), err
-}
-
-func ghaUses(file string) ([]Fact, error) {
-	out, err := runGhaUses(file)
+	cmd := exec.Command(name, args...)
+	cmd.Dir = root
+	cmd.Env = append(os.Environ(), "LEAN_PATH="+filepath.Join(root, ".lake", "build", "lib", "lean"))
+	cmd.Stdin = strings.NewReader(stdin)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
 	if err != nil {
-		return nil, err
+		// Lean and Lake print most errors on stdout.
+		return "", fmt.Errorf("%s: %w: %s", name, err, strings.TrimSpace(string(out)+stderr.String()))
 	}
-	if !utf8.Valid(out) {
-		return nil, fmt.Errorf("ghauses.py printed bytes that are not UTF-8")
+	return string(out), nil
+}
+
+// ghaUsesTool names the parser, and refuses one that is not built from the vendored sources.
+var ghaUsesTool = sync.OnceValues(func() (string, error) {
+	if _, err := inMitos("", "lake", "build", "--no-build", "L4YAML.Parser.Composition"); err != nil {
+		return "", fmt.Errorf("the vendored L4YAML is not built from its sources, run `lake build L4YAML.Parser.Composition`: %w", err)
 	}
-	var facts []Fact
-	dec := json.NewDecoder(bytes.NewReader(out))
-	for {
-		var pair []string
-		if err := dec.Decode(&pair); err == io.EOF {
-			return facts, nil
-		} else if err != nil || len(pair) != 2 {
-			return nil, fmt.Errorf("ghauses.py printed a line that is not [kind, key]: %v", err)
+	lean, err := inMitos("", "lean", "--short-version")
+	if err != nil {
+		return "", err
+	}
+	pin, err := os.ReadFile(filepath.Join(os.Getenv("MITOS_ROOT"), "gate", "vendor", "l4yaml", "PIN"))
+	if err != nil {
+		return "", err
+	}
+	for line := range strings.Lines(string(pin)) {
+		if rev, ok := strings.CutPrefix(line, "rev="); ok && len(rev) > 8 {
+			return fmt.Sprintf("lean %s, L4YAML %s", strings.TrimSpace(lean), rev[:8]), nil
 		}
-		kind, err := parseFactKind(pair[0])
+	}
+	return "", errors.New("gate/vendor/l4yaml/PIN has no rev")
+})
+
+// ghaUses reads all files in one process: a start of Lean takes about a second.
+func ghaUses(files []string) ([]reading, error) {
+	args := []string{"-DwarningAsError=true", "--stdin", "--run", "ghauses.lean"}
+	for _, file := range files {
+		abs, err := filepath.Abs(file)
 		if err != nil {
 			return nil, err
 		}
-		facts = append(facts, Fact{kind, pair[1]})
+		args = append(args, abs)
 	}
+	out, err := inMitos(ghaUsesSource, "lean", args...)
+	if err != nil {
+		return nil, fmt.Errorf("ghauses.lean: %w", err)
+	}
+	var readings []reading
+	for line := range strings.Lines(out) {
+		var answer struct {
+			Uses    []string
+			Refused *string
+		}
+		if err := json.Unmarshal([]byte(line), &answer); err != nil {
+			return nil, fmt.Errorf("ghauses.lean printed %q: %w", line, err)
+		}
+		if answer.Refused != nil {
+			readings = append(readings, reading{err: fmt.Errorf("ghauses.lean refuses it: %s", *answer.Refused)})
+			continue
+		}
+		if answer.Uses == nil {
+			return nil, fmt.Errorf("ghauses.lean printed neither uses nor refused: %q", line)
+		}
+		var facts []Fact
+		for _, key := range answer.Uses {
+			facts = append(facts, Fact{Requires, key})
+		}
+		readings = append(readings, reading{facts: facts})
+	}
+	if len(readings) != len(files) {
+		return nil, fmt.Errorf("ghauses.lean printed %d lines for %d files", len(readings), len(files))
+	}
+	return readings, nil
 }

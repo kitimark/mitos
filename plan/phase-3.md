@@ -149,9 +149,11 @@ Historical decisions below that name the label describe the policy at the time.
   its fixture needs Git, Lake or `bwrap`: the suite starts those programs from Lean, and a `bwrap`
   case goes through the sandbox's launcher (`Sandbox.spawn`). A case reaches Lean code through a
   function or through `mitos-gate` or `mitos-run`. Shell or Python is only for testing non-Lean
-  code: the Go and Python oracles, a JavaScript action, a shell script under test. An outside
+  code: the Go oracles, a JavaScript action, a shell script under test. An outside
   checker stays non-Lean on purpose, because it checks Lean's results from outside and one bug
-  must not hide in both: the oracles of `eval/oracle/` and `run/check-evidence.sh`. A check of
+  must not hide in both: the Go oracles of `eval/oracle/` and `run/check-evidence.sh`. GhaUses is
+  the exception, by the owner's decision: its oracle is the vendored L4YAML, so nothing outside Lean
+  checks it (`eval/oracle/README.md`, GhaUses). A check of
   the shape of a workflow moves onto the Lean reader (`workflow pins`) and runs after the build,
   not before it. An issue's tests are the cases that test what its scope holds, with each new
   gate suite tagged `@[mitos_suite]` in its own file, not named in `docs/process.md`. Subtract before you add: a dead

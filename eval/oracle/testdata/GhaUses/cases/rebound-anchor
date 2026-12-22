@@ -1,0 +1,8 @@
+on: push
+jobs:
+  a:
+    steps:
+      - uses: &a octo/one@v1
+      - uses: *a
+      - uses: &a octo/two@v1
+      - uses: *a

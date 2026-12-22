@@ -14,14 +14,6 @@ const (
 	Requires FactKind = "requires"
 )
 
-func parseFactKind(s string) (FactKind, error) {
-	switch FactKind(s) {
-	case Provides, Requires:
-		return FactKind(s), nil
-	}
-	return "", fmt.Errorf("fact kind %q is neither provides nor requires", s)
-}
-
 type Fact struct {
 	Kind FactKind
 	Key  string

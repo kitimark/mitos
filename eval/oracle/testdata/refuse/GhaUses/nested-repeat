@@ -1,0 +1,6 @@
+on: push
+jobs:
+  a:
+    steps:
+      - with: {x: [{k: 1, k: 2}]}
+        uses: a/b@v1

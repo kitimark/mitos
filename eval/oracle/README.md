@@ -17,10 +17,11 @@ eval/oracle/refresh.sh --check
 - `--check` alone covers every `examples/acme/Models/*/Corpus`. `--check` writes nothing: it
   prints a unified diff of what would change.
 - It needs Go at the release in `eval/diff/.go-version` (1.24.7) on `PATH`. For a GhaUses corpus,
-  it also needs `python3` with PyYAML 6.0.1. It uses no network.
+  it also needs Lean and a current `lake build L4YAML.Parser.Composition`, which `lake build`
+  includes. It uses no network.
 - It prints one line per corpus on stdout: `<M>: <n> cases, <r> rows, <state> (<tool>)`, with
   `<state>` `written`, `unchanged` or, under `--check`, `differs` (then the diff follows), and
-  `<tool>` `go1.24.7` or `python 3.13.18, PyYAML 6.0.1`. A corpus that is not refreshed prints
+  `<tool>` `go1.24.7` or `lean 4.37.1, L4YAML 37d8025e`. A corpus that is not refreshed prints
   `<M>: not refreshed, <reason>`. Each refused case goes on stderr, as `<M>/<case>: <reason>`.
 - Exit 0: every named corpus was written, unchanged, or not refreshed by design. Exit 1: `--check`
   found a corpus that differs, and no corpus was refused. Exit 2: anything else, a refusal first.
@@ -82,15 +83,24 @@ them.
   non-literal argument (a variable, a constant, a concatenation, a call), `syscall.Getenv`,
   `os.Setenv`, `os.Unsetenv`, `os.ExpandEnv`, another package imported as `os`, and a field named
   `os`.
-- **GhaUses** (`ghauses.py`): PyYAML 6.0.1's pure-Python `BaseLoader` reads the case as one YAML
-  document of UTF-8 text. Every scalar is a string, so `on:` stays `on`. Aliases are resolved.
-  Merge keys (`<<`) are not applied. It gives one `requires` row for each `jobs.<id>.uses` and each
-  `jobs.<id>.steps[n].uses`: the value as YAML reads it (quotes removed, block scalars folded, CRLF
-  read as a line end). `uses` anywhere else gives no row: under `with:` or `env:`, at the top level,
-  in a comment, or in `run:` text. It refuses: text that is not UTF-8, a YAML error, more than one
-  document, a mapping that repeats a key (at any depth, since the loader would keep only the last
-  value silently), a root that is not a mapping, a missing `jobs`, a `jobs`, job or step that is
-  not a mapping, `steps` that is not a sequence, and a `uses` that is not a scalar.
+- **GhaUses** (`ghauses.lean`): the L4YAML of `gate/vendor/l4yaml` reads the case as one YAML
+  document of UTF-8 text. Every scalar is a string, so `on:` stays `on`. An alias gives the nearest
+  earlier node with its anchor. Merge keys (`<<`) are not applied. It gives one `requires` row for
+  each `jobs.<id>.uses` and each `jobs.<id>.steps[n].uses`: the value as YAML reads it (quotes
+  removed, block scalars folded, CRLF read as a line end). `uses` anywhere else gives no row: under
+  `with:` or `env:`, at the top level, in a comment, or in `run:` text. `mem_usesValues` proves this
+  about the parsed document. It refuses: text that is not UTF-8, a YAML error, no document or more
+  than one, a mapping at any depth that repeats a key or has a key that is not a scalar, an alias
+  inside its own anchor, a root that is not a mapping, a missing `jobs`, a `jobs`, job or step that
+  is not a mapping, `steps` that is not a sequence, and a `uses` that is not a scalar.
+
+  Two limits, both the owner's decision:
+  - **No check from outside Lean.** The gate's workflow reader uses the same parser, and the GhaUses
+    model is Lean too. A parser bug shows here only where the model, which reads lines and does not
+    use L4YAML, differs.
+  - **A hidden `uses:`.** After U+2028 or U+0085 in a comment, L4YAML and the model read the rest of
+    the line as comment. YamlDotNet 5.3.0, which the source of GitHub's runner references, starts a
+    new line there and reads a `uses:` on it. The `unicode-break` fixture pins that no row is written.
 
 **What the oracle does not evaluate.** A `uses:` value that holds a `${{ }}` expression is a row
 as YAML reads it, unchanged: the oracle runs no expression, reads no matrix and resolves no input.
@@ -107,14 +117,14 @@ differ. It does not read the hand-written `paths.tsv`. It creates no other file 
 **Versions.** Go is the release in `eval/diff/.go-version` (1.24.7). `.github/scripts/install-go.sh` pins its
 archive's SHA256. `refresh.sh` checks `go env GOVERSION` with `GOTOOLCHAIN=local`, run from `/`, so
 a `go.mod` in the caller's directory cannot change the answer, and go/parser is compiled in from
-that release. PyYAML is 6.0.1 (`PYYAML` in `ghauses.py`), checked on every run, with the
-pure-Python loader, so whether libyaml is present does not matter. Python's own version is not
-pinned (3.12 on the ubuntu-24.04 runner, 3.13 where this was built; the summary line names it). There is no
+that release. L4YAML is the revision in `gate/vendor/l4yaml/PIN`, and Lean is the release in
+`lean-toolchain`. `lake build --no-build` checks on every run that the parser is built from the
+vendored sources with that Lean. There is no
 network: the module has no requirements, and `GOPROXY=off`. The versions are in the summary line
 and in no file, so a tool bump that changes no fact changes no corpus.
 
-**Determinism.** The bytes are a function of the case bytes, the Go release, the PyYAML release and
-the source of `eval/oracle/`. A second run writes nothing.
+**Determinism.** The bytes are a function of the case bytes, the Go release, the Lean release, L4YAML
+and the source of `eval/oracle/`. A second run writes nothing.
 
 **The trace labels.** [`trace/`](trace/README.md) holds the hand labels of the first Go gRPC trace.
 `refresh.sh` does not write them.
