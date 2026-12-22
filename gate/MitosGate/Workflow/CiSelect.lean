@@ -416,29 +416,58 @@ def ciLanes : List String :=
 `*_selects_*` theorems above apply to the real lane list. -/
 theorem ciLanes_known : ∀ l ∈ ciLanes, family l ∈ knownFamilies := by decide
 
-/-- Only the serial acceptance job changes on pull requests. The numeric suffix
-keeps the same family, including for selectors predating the change. -/
-def prLanes : List String := ciLanes.dropLast ++ ["accept-0"]
+/-- Each configured PR worker projects the same files as the serial control. -/
+def acceptWorkers (n : Nat) := (List.range n).map fun k => "accept-" ++ Nat.repr k
 
-theorem prLanes_known : ∀ l ∈ prLanes, family l ∈ knownFamilies := by decide
+def prLanes (n : Nat) := ciLanes.dropLast ++ acceptWorkers n
 
-theorem acceptWorker : ∀ j ∈ ["accept-0"],
-    j ∈ prLanes ∧ j ∉ ciLanes ∧ family j = "accept" ∧ j ≠ "accept" := by decide
+theorem workerFamily {n : Nat} {j : String} (h : j ∈ acceptWorkers n) :
+    family j = "accept" ∧ j ≠ "accept" := by
+  obtain ⟨k, _, rfl⟩ := List.mem_map.mp h
+  have digits : ∀ c ∈ (Nat.toDigits 10 k).reverse, Char.isDigit c = true :=
+    fun _ hc => Nat.isDigit_of_mem_toDigits (by decide) (by decide) (List.mem_reverse.mp hc)
+  constructor
+  · simp only [family]
+    rw [String.toList_append, Nat.toList_repr, List.reverse_append,
+      List.takeWhile_append_of_pos digits, List.dropWhile_append_of_pos digits]
+    cases h : (Nat.toDigits 10 k).reverse with
+    | nil => exact absurd h (List.reverse_ne_nil_iff.mpr Nat.toDigits_ne_nil)
+    | cons => rfl
+  · intro eq
+    have h := congrArg String.toList eq
+    rw [String.toList_append] at h
+    have len := congrArg List.length h
+    rw [List.length_append] at len
+    change 7 + _ = 6 at len
+    omega
 
-theorem sameReaders (paths files : List String) (job : String)
-    (h : job ∈ ["accept-0"]) :
-    (job ∈ select prLanes paths ↔ "accept" ∈ select ciLanes paths) ∧
+theorem prLanes_known (n : Nat) : ∀ l ∈ prLanes n, family l ∈ knownFamilies := by
+  intro l hl
+  rcases List.mem_append.mp hl with h | h
+  · exact (show ∀ j ∈ ciLanes.dropLast, family j ∈ knownFamilies by decide) l h
+  · rw [(workerFamily h).1]; decide
+
+theorem acceptWorker {n : Nat} {j : String} (h : j ∈ acceptWorkers n) :
+    j ∈ prLanes n ∧ j ∉ ciLanes ∧ family j = "accept" ∧ j ≠ "accept" := by
+  obtain ⟨hf, ne⟩ := workerFamily h
+  have only : ∀ l ∈ ciLanes, family l = "accept" → l = "accept" := by decide
+  exact ⟨List.mem_append_right _ h, fun hj => ne (only j hj hf), hf, ne⟩
+
+theorem sameReaders (paths files : List String) {n : Nat} {job : String}
+    (h : job ∈ acceptWorkers n) :
+    (job ∈ select (prLanes n) paths ↔ "accept" ∈ select ciLanes paths) ∧
     drop job files = drop "accept" files := by
-  have inv : ∀ j ∈ ["accept-0"], j ∈ prLanes ∧ family j = family "accept" := by decide
-  obtain ⟨mem, hf⟩ := inv job h
+  have mem := (acceptWorker h).1
+  have hf : family job = family "accept" := (workerFamily h).1
   have old : "accept" ∈ ciLanes := by decide
   simp only [mem_select, mem, old, drop, hf, true_and]
 
-theorem prEvalTogether (paths : List String) (job : String)
+theorem prEvalTogether (n : Nat) (paths : List String) (job : String)
     (h : job ∈ ["eval-1", "eval-2"]) :
-    job ∈ select prLanes paths ↔ "eval" ∈ select prLanes paths := by
-  have inv : ∀ j ∈ ["eval-1", "eval-2"], j ∈ prLanes ∧ family j = family "eval" := by decide
-  exact select_family (inv job h).1 (by decide) (inv job h).2
+    job ∈ select (prLanes n) paths ↔ "eval" ∈ select (prLanes n) paths := by
+  have inv : ∀ j ∈ ["eval-1", "eval-2"], j ∈ ciLanes.dropLast ∧ family j = family "eval" := by decide
+  exact select_family (List.mem_append_left _ (inv job h).1)
+    (List.mem_append_left _ (show "eval" ∈ ciLanes.dropLast by decide)) (inv job h).2
 
 /- #1002, the plan PR of the owner's ask: no lane; rules, prove and gate run. -/
 #guard select ciLanes ["docs/process.md", "plan/phase-3.md"] == []

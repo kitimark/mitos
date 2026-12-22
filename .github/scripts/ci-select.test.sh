@@ -8,6 +8,8 @@ fail() { printf 'FAIL %s\n' "$*" >&2; exit 1; }
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 all=$(bash "$here/.github/scripts/ci-lane.sh" --lanes | jq -Rnc '[inputs]')
 pr_inventory=$(bash "$here/.github/scripts/ci-lane.sh" --pr-lanes | jq -Rnc '[inputs]')
+export ACCEPT_FIXTURE=$(jq -c '[.[] | select(startswith("accept-"))]' <<< "$pr_inventory")
+export ACCEPT_COUNT=$(jq length <<< "$ACCEPT_FIXTURE")
 pr=$pr_inventory
 expect() { [ "$2" = "$3" ] || fail "$1: got $2, expected $3"; }
 
@@ -69,8 +71,8 @@ for bad in '["core","core"]' '["lean-tests-0"]' '["run-tests-0"]' '["lean-tests-
 done
 expect "a push runs every lane" "$(select_with push '[]' '' 0)" "$all"
 expect "manual dispatch runs the serial control" "$(select_with workflow_dispatch '[]' '' 0)" "$all"
-expect "one PR worker" "$(select_with pull_request '["accept-0"]' '' 0)" '["accept-0"]'
-for bad in '["accept"]' '["accept-0","accept-1"]' '["accept-0","accept"]' '["accept-1"]' '["accept-0","accept-1","accept"]' '["accept-0","accept-0"]'; do
+expect "all PR workers" "$(select_with pull_request "$ACCEPT_FIXTURE" '' 0)" "$ACCEPT_FIXTURE"
+for bad in '["accept"]' '["accept-256"]' '["accept-0","accept"]' '["accept-1"]' '["accept-0","accept-1","accept"]' '["accept-0","accept-0"]'; do
   expect "retired, repeated or serial worker selects the complete PR inventory" "$(select_with pull_request "$bad" '' 0)" "$pr"
 done
 expect "a failing selector runs every lane" "$(select_with pull_request '[]' '' 1)" "$pr"
@@ -243,7 +245,7 @@ if [ "$1" = workflow ]; then
   [ "$3" != "${STUB_FAIL:-}" ] || exit 1
   case "$SELECTED" in
     "$PR_FIXTURE") want='gate-tests lean-tests run-tests cheat-shard accept' ;;
-    '["accept-0"]') want=accept ;;
+    "$ACCEPT_FIXTURE") want=accept ;;
     "$ALL_FIXTURE") want='gate-tests lean-tests run-tests cheat-shard' ;;
     '["lean-tests-0","lean-tests-1","lean-tests-2","lean-tests-3","run-tests-0"]') want='lean-tests run-tests' ;;
     '["gate-tests-0"]') want=gate-tests ;;
@@ -252,7 +254,8 @@ if [ "$1" = workflow ]; then
     *) exit 1 ;;
   esac
   mode=$3
-  shift 7
+  [ "$8" = --accept-shards ] && [ "$9" = "$ACCEPT_COUNT" ] || exit 1
+  shift 9
   case "$mode" in
     plan)
       [ "$#" = 0 ] || exit 1
@@ -272,7 +275,7 @@ STUB
 
 mkdir -p "$work/p/gate-bin" && cd "$work/p"
 stub_gate gate-bin/mitos-gate
-sed -n '/^gate_test_shards=/p; /^lean_test_shards=/p; /^cheat_shards=/p; /^selected_lanes() {/,/^}/p; /^jobs_succeeded() {/,/^}/p;
+sed -n '/^gate_test_shards=/p; /^lean_test_shards=/p; /^cheat_shards=/p; /^accept_shards=/p; /^selected_lanes() {/,/^}/p; /^jobs_succeeded() {/,/^}/p;
   /^shard_dirs() {/,/^}/p; /^verify_selected() {/,/^}/p' "$here/.github/scripts/ci-lane.sh" > funcs.sh
 prove_with() {
   : > calls && rm -rf merged
@@ -281,10 +284,10 @@ prove_with() {
   then echo "pass $(wc -l < calls)"; else echo "fail"; fi
 }
 # Both inventories must remain valid even when only one is deployed for PRs.
-for valid in '["accept"]' '["accept-0"]'; do
+for valid in '["accept"]' "$ACCEPT_FIXTURE"; do
   expect "valid acceptance selection" "$(bash -c 'source ./funcs.sh; selected_lanes' <<< "$valid")" "$valid"
 done
-for bad in '["accept-0","accept-1"]' '["accept-0","accept"]' '["accept-1"]' '["accept-0","accept-1","accept"]' '["accept-0","accept-0"]' '["accept","accept"]'; do
+for bad in '["accept-256"]' '["accept-0","accept"]' '["accept-1"]' '["accept-0","accept-1","accept"]' '["accept-0","accept-0"]' '["accept","accept"]'; do
   expect "an invalid acceptance selection fails before the gate" \
     "$(bash -c 'source ./funcs.sh; selected_lanes' <<< "$bad" >/dev/null && echo pass || echo fail)" fail
 done
@@ -301,7 +304,7 @@ suites verify --prefix run-tests --job lane=success --shards 1 run-test-logs/run
 cheats aggregate --checks success --shards success --merged merged shards/cheat-shard-0 shards/cheat-shard-1 shards/cheat-shard-2"
 pair='["lean-tests-0","lean-tests-1","lean-tests-2","lean-tests-3","run-tests-0"]'
 expect "complete PR verifies every family including acceptance" "$(RUNNER_TEMP=/tmp/ci prove_with success "$pr_inventory")" "pass 5"
-expect "acceptance checks the real job result and reads the downloaded manifest" "$(tail -1 calls)" "accept-ci verify success /tmp/ci/accept-logs"
+expect "acceptance checks the real job result and reads the downloaded manifest" "$(tail -1 calls)" "accept-ci verify --shards $ACCEPT_COUNT success /tmp/ci/accept-logs"
 expect "failed acceptance verification stops prove" "$(STUB_FAIL=accept-ci RUNNER_TEMP=/tmp/ci prove_with success "$pr_inventory")" fail
 expect "both inventories are required together" "$(prove_with success "$pair")" "pass 2"
 for prefix in lean-tests run-tests; do
@@ -402,9 +405,9 @@ expect "a lane that was skipped fails prove" "$(prove_run LANES=skipped)" fail
 expect "a build that failed fails prove" "$(prove_run BUILD=failure)" fail
 expect "rules that failed fail prove" "$(prove_run RULES=failure)" fail
 expect "a cancelled lane fails prove" "$(prove_run LANES=cancelled)" fail
-expect "the PR worker requires verification" "$(prove_run SELECTED='["accept-0"]')" pass
-expect "acceptance is the only receipt" "$(cat calls)" "accept-ci verify success $work/e/tmp/accept-logs"
-expect "retired acceptance worker fails" "$(prove_run SELECTED='["accept-1"]')" fail
+expect "the PR worker requires verification" "$(prove_run SELECTED="$ACCEPT_FIXTURE")" pass
+expect "acceptance is the only receipt" "$(cat calls)" "accept-ci verify --shards $ACCEPT_COUNT success $work/e/tmp/accept-logs"
+expect "incomplete or unknown acceptance worker fails" "$(prove_run SELECTED='["accept-1"]')" fail
 expect "a failed verification cannot pass" "$(prove_run STUB_FAIL=accept-ci SELECTED="$pr_inventory")" fail
 expect "a failed suites verify fails prove" "$(prove_run STUB_FAIL=suites)" fail
 expect "a failed corpus fails prove" "$(prove_run STUB_FAIL=cheats)" fail

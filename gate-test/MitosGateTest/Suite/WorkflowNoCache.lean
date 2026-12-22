@@ -237,7 +237,7 @@ def run (ctx : Context) : CheckM Unit := do
         ("      - name: Non-Lake GITHUB_ENV\n        run: echo 'OTHER_VAR=0' >> \"$GITHUB_ENV\"\n" ++ cancel)) .ok
     for (name, command) in [("accept-judge-one", ".lake/build/bin/mitos-gate accept --all --judge ToyRequire"),
         ("accept-judge", ".lake/build/bin/mitos-gate accept --all --judge"),
-        ("accept-ci-run", ".lake/build/bin/mitos-gate accept-ci run accept-0 out"),
+        ("accept-ci-run", ".lake/build/bin/mitos-gate accept-ci run --shard 0/1 --jobs 5 out"),
         ("accept-lint-only", ".lake/build/bin/mitos-gate accept --all --lint-only"),
         ("run-boundary", ".github/scripts/run-boundary.sh"),
         ("test-boundary", ".github/scripts/run-boundary.test.sh"),
@@ -278,7 +278,7 @@ def run (ctx : Context) : CheckM Unit := do
         (.lines ["extra.yml/b/steps[0]: LAKE_NO_CACHE is None, want '1'"])
     for (name, command) in [("step-lake-tree", "echo lake-tree"), ("step-lake-in-path", "./.lake/lake build"),
         ("step-lakefile", "cat lakefile.toml"), ("step-snake", "snake build"),
-        ("step-accept-ci-verify", ".lake/build/bin/mitos-gate accept-ci verify success logs"),
+        ("step-accept-ci-verify", ".lake/build/bin/mitos-gate accept-ci verify --shards 1 success logs"),
         ("step-accept-list", ".lake/build/bin/mitos-gate accept --all --list"),
         ("step-cheats-aggregate", "mitos-gate cheats aggregate --merged merged")] do
       mutate root tmp live name "extra.yml" (pure' fun _ => extraJob command) .ok

@@ -23,8 +23,12 @@ import workflow_tree
 ALL_LANES = subprocess.run(["bash", str(LANES), "--lanes"], capture_output=True, text=True, check=True).stdout.split()
 
 
+ACCEPT_COUNT = int(re.search(r"(?m)^accept_shards=(\d+)$", LANES.read_text())[1])
+WORKERS = [f"accept-{k}" for k in range(ACCEPT_COUNT)]
+
+
 def lane_functions(source, *names):
-    parts = re.findall(r"(?m)^(?:gate_test_shards|lean_test_shards|cheat_shards)=\d+$", source)
+    parts = re.findall(r"(?m)^(?:gate_test_shards|lean_test_shards|cheat_shards|accept_shards)=\d+$", source)
     for name in names:
         found = re.search(rf"(?ms)^{name}\(\) \{{\n.*?^\}}$", source)
         assert found, name
@@ -192,16 +196,33 @@ class ProveTests(unittest.TestCase):
             "cheats aggregate --checks success --shards success --merged merged "
             "shards/cheat-shard-0 shards/cheat-shard-1 shards/cheat-shard-2",
         ])
-        for invalid in (["accept-0", "accept-1"], ["accept-0", "accept"], ["accept-1"], ["accept-0", "accept-1", "accept"]):
+        for invalid in (WORKERS + [WORKERS[0]], WORKERS + ["accept"], ["accept-1"], WORKERS + [f"accept-{ACCEPT_COUNT}"]):
             self.bad(self.run_prove(f, {**ok, "SELECTED": json.dumps(invalid)}))
         calls.unlink()
-        self.good(self.run_prove(f, {**ok, "SELECTED": '["accept-0"]'}))
-        self.assertEqual(calls.read_text().splitlines(), [f"accept-ci verify success {f.base}/accept-logs"])
+        self.good(self.run_prove(f, {**ok, "SELECTED": json.dumps(WORKERS)}))
+        self.assertEqual(calls.read_text().splitlines(), [f"accept-ci verify --shards {ACCEPT_COUNT} success {f.base}/accept-logs"])
         # Preserve the selection but simulate losing a successful receipt in transit.
         script = f.root / ".github/scripts/ci-lane.sh"
         script.write_text(script.read_text().replace("verified+=(gate-tests)", ":"))
         self.bad(self.run_prove(f, {**ok, "SELECTED": json.dumps(gates)}),
                  "successful verifications do not match")
+
+    def test_acceptance_count_controls_selection_and_prove(self):
+        f = self.fixture()
+        self.prove_root(f, STUB_GATE)
+        script = f.root / ".github/scripts/ci-lane.sh"
+        source = script.read_text()
+        ok = {"RULES": "success", "BUILD": "success", "LANES": "success"}
+        for n in (1, 2, 3):
+            script.write_text(source.replace(f"accept_shards={ACCEPT_COUNT}", f"accept_shards={n}"))
+            workers = [f"accept-{k}" for k in range(n)]
+            result = subprocess.run(["bash", str(script), "--pr-lanes"], check=True, text=True, capture_output=True)
+            self.assertEqual(result.stdout.split(), ALL_LANES[:-1] + workers)
+            self.good(self.run_prove(f, {**ok, "SELECTED": json.dumps(workers[::-1])}))
+            self.assertEqual((f.base / "calls").read_text().splitlines()[-1],
+                             f"accept-ci verify --shards {n} success {f.base}/accept-logs")
+            for invalid in (workers[:-1], workers + [f"accept-{n}"], workers + ["accept"]):
+                self.bad(self.run_prove(f, {**ok, "SELECTED": json.dumps(invalid)}))
 
     def test_serial_acceptance_recovery(self):
         # Rehearse the source edit in an isolated checkout. A missing base selector
@@ -246,17 +267,17 @@ class ProveTests(unittest.TestCase):
         if serial:
             f.git("apply", "--index", "-R", patch)
         normal = dispatch.read_text()
-        parallel = select(ALL_LANES[:-1] + ["accept-0"])
+        parallel = select(ALL_LANES[:-1] + WORKERS)
         self.assertEqual(run("accept").returncode, 2)
         self.bad(self.run_prove(f, parallel))
-        self.assertIn("accept-ci verify success", (f.base / "calls").read_text())
+        self.assertIn(f"accept-ci verify --shards {ACCEPT_COUNT} success", (f.base / "calls").read_text())
         f.git("apply", "--index", patch)
         # Only the inventory changes in production. All steps, including prove, stay identical.
         self.assertEqual(dispatch.read_text(), normal.replace(
-            '  if [ "${GITHUB_EVENT_NAME:-}" = pull_request ]; then lanes accept-0; else lanes accept; fi',
+            '  if [ "${GITHUB_EVENT_NAME:-}" = pull_request ]; then pr_lanes; else lanes accept; fi',
             '  lanes accept'))
         control = select(ALL_LANES)
-        for worker in ("accept-0", "accept-1"):
+        for worker in WORKERS:
             self.assertEqual(run(worker).returncode, 2)
         commands = f.base / "commands"
         checks = ["exe mitos-gate accept --all --lint-only", "exe mitos-gate accept --all --judge"]
@@ -314,9 +335,9 @@ class ProveTests(unittest.TestCase):
         self.assertEqual(lane["strategy"]["matrix"]["lane"], "${{ fromJSON(needs.build.outputs.lanes) }}")
         self.assertIn("accept", subprocess.run(["bash", str(LANES), "--lanes"], capture_output=True, text=True, check=True).stdout.split())
         pr = subprocess.run(["bash", str(LANES), "--pr-lanes"], capture_output=True, text=True, check=True)
-        self.assertEqual(pr.stdout.split(), ALL_LANES[:-1] + ["accept-0"])
-        self.assertIn('accept-0) accept_pr "$lane" ;;', source)
-        self.assertIn('/usr/bin/time -v .lake/build/bin/mitos-gate accept-ci run "$1" "$out"', source)
+        self.assertEqual(pr.stdout.split(), ALL_LANES[:-1] + WORKERS)
+        self.assertIn('accept-*) accept_pr "${lane#accept-}" ;;', source)
+        self.assertIn('/usr/bin/time -v .lake/build/bin/mitos-gate accept-ci run --shard "$1/$accept_shards" --jobs "$accept_jobs" "$out"', source)
         self.assertEqual(lane["permissions"], {"contents": "read"})
         self.assertNotIn("continue-on-error", lane)
 

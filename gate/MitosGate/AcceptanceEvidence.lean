@@ -7,7 +7,7 @@ public import MitosGate.SuitesRecord
 
 /-!
 Shared acceptance partition and evidence format. Trials use pairs 1 and 2 and
-compare to a serial control. PR admission uses one full-inventory artifact in slot 0.
+compare to a serial control. Each PR shard uses slot 0 with its own residue and modulus.
 All expectations come from the verifier's checkout and workflow context.
 -/
 namespace MitosGate.AcceptanceEvidence
@@ -18,6 +18,14 @@ def onLeft (name : String) : Bool := name == "GhaUses" || name == "ToyRequire"
 
 def left (xs : List String) := xs.filter onLeft
 def right (xs : List String) := xs.filter fun name => !onLeft name
+
+/-- PR inventories are independent of the historical timing split. -/
+def validInventory (xs : List String) : Bool :=
+  decide (xs.Nodup ∧ xs ≠ [] ∧ ∀ x ∈ xs, AcceptAll.isIdent x = true)
+
+theorem validInventory_iff (xs : List String) :
+    validInventory xs ↔ xs.Nodup ∧ xs ≠ [] ∧ ∀ x ∈ xs, AcceptAll.isIdent x = true := by
+  simp [validInventory]
 
 def valid (xs : List String) : Bool :=
   decide (xs.Nodup ∧ (∀ x ∈ xs, MitosGate.AcceptAll.isIdent x = true) ∧
@@ -65,27 +73,31 @@ structure Context where
 def Context.valid (c : Context) : Bool :=
   SuitesRecord.isPosDecimal c.run && SuitesRecord.isPosDecimal c.attempt &&
   SuitesRecord.isLowerHex 40 c.commit && SuitesRecord.isLowerHex 40 c.tree &&
-  AcceptanceEvidence.valid c.names
+  validInventory c.names
 
 inductive Arm where
-  | serial | left | right | pr
+  | serial | left | right | pr (shard : IndexMod.Shard)
   deriving DecidableEq, Repr
 
 def Arm.label : Arm → String
-  | .pr => "pr"
+  | .pr s => s!"pr-{s.residue}-of-{s.modulus}"
   | .serial => "serial"
   | .left => "left"
   | .right => "right"
 
 def Arm.select (arm : Arm) (xs : List α) (name : α → String) : List α :=
   match arm with
-  | .serial | .pr => xs
+  | .serial => xs
+  | .pr s => IndexMod.byMod xs s.modulus s.residue
   | .left => xs.filter fun x => onLeft (name x)
   | .right => xs.filter fun x => !onLeft (name x)
 
-theorem pr_inventory (xs : List α) (name : α → String) :
-    Arm.pr.select xs name = xs ∧ Arm.pr ∉ [Arm.serial, Arm.left, Arm.right] :=
-  ⟨rfl, by decide⟩
+/-- The shared partition covers the inventory exactly once, in order within
+each shard. Timing trials never use the PR identity. -/
+theorem pr_inventory (xs : List α) (name : α → String) (s : IndexMod.Shard) :
+    (Arm.pr s).select xs name = IndexMod.byMod xs s.modulus s.residue ∧
+    Arm.pr s ∉ [Arm.serial, Arm.left, Arm.right] := by
+  simp [Arm.select]
 
 def artifact (pair : Nat) (arm : Arm) : String :=
   s!"accept-{pair}-{arm.label}"

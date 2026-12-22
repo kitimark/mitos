@@ -84,6 +84,10 @@ case \"$mode\" in
       Other:overlap)
         wait_for ../second
         touch ../third ;;
+      *:serial)
+        mkdir ../exclusive
+        sleep 0.1
+        rmdir ../exclusive ;;
       New:change) echo changed > examples/acme/Plugins/New.lean ;;
       New:fail) cat ../New.log; exit 1 ;;
     esac
@@ -101,14 +105,14 @@ esac
         #[("PATH", some s!"{tmp}:/usr/bin:/bin"), ("GITHUB_RUN_ID", some "88"),
           ("MITOS_BUILD_ATTEMPT", some attempt), ("GITHUB_RUN_ATTEMPT", some "4"),
           ("GITHUB_SHA", some commit), ("STOP_AT", some stopAt)] (some 30000)
-    let run ← invoke #["run", "accept-0", (out / "accept-0").toString] "3" "overlap"
+    let run ← invoke #["run", "--shard", "0/1", "--jobs", "5", (out / "accept-0").toString] "3" "overlap"
     expect "one worker judges all plugins" (run.exitCode == 0) (run.stdout ++ run.stderr)
     let calls := (← IO.FS.readFile (tmp / "calls")).splitOn "\n"
     expectEq "one complete lint pass before any judgment" (calls.take 4)
       ["--lint-only GhaUses", "--lint-only GoEnv", "--lint-only New", "--lint-only Other"]
     expectEq "each plugin is judged once" ((calls.drop 4).mergeSort)
       ["", "--judge GhaUses", "--judge GoEnv", "--judge New", "--judge Other"]
-    let check := #["verify", "success", out.toString]
+    let check := #["verify", "--shards", "1", "success", out.toString]
     let good ← invoke check
     expect "a retry can verify the result of the same build"
       (good.exitCode == 0 && good.stdout == "Verified acceptance for 4 plugins.\n") good.stderr
@@ -116,18 +120,22 @@ esac
       expect label (r.exitCode != 0 && !r.stderr.contains "PANIC") (r.stdout ++ r.stderr)
     refuse "a different build cannot reuse a successful result" (← invoke check "2")
     refuse "another workflow revision" (← invoke check "3" "" inputs.tree)
-    refuse "failed matrix with complete artifacts" (← invoke #["verify", "failure", out.toString])
+    refuse "failed matrix with complete artifacts" (← invoke #["verify", "--shards", "1", "failure", out.toString])
     for stop in ["--lint-only", "--judge"] do
       let dir := tmp / "failed"
       refuse s!"child exits nonzero after complete {stop} output"
-        (← invoke #["run", "accept-0", dir.toString] "3" stop)
+        (← invoke #["run", "--shard", "0/1", "--jobs", "5", dir.toString] "3" stop)
       expect "failed child produced no evidence" (!(← dir.pathExists))
     for stop in ["change", "fail"] do
       let dir := tmp / stop
       refuse s!"one of four plugins fails despite complete receipts: {stop}"
-        (← invoke #["run", "accept-0", dir.toString] "3" stop)
+        (← invoke #["run", "--shard", "0/1", "--jobs", "5", dir.toString] "3" stop)
       expect "no partial slot" (!(← dir.pathExists))
       put "Plugins/New.lean" "-- synthetic fixture\n"
+    for (spec, jobs) in [("0/0", "1"), ("2/2", "1"), ("0/5", "1"), ("00/1", "1"),
+        ("0/1", "0"), ("0/1", "-1"), ("0/1", "01")] do
+      refuse s!"invalid shard {spec} or jobs {jobs}"
+        (← invoke #["run", "--shard", spec, "--jobs", jobs, (tmp / "invalid").toString])
     refuse "retired worker"
       (← invoke #["run", "accept-1", (tmp / "retired").toString])
     refuse "serial timing control cannot supply a PR result"
@@ -137,18 +145,18 @@ esac
         ("1 fact(s)", "0 fact(s)"), ("1 key(s)\n", "0 key(s)\n"), ("GATE 3 statements: PASS\n", "")] do
       IO.FS.removeDirAll (out / "accept-0")
       IO.FS.writeFile record ((log "GhaUses" "9").replace old new)
-      let emit ← invoke #["run", "accept-0", (out / "accept-0").toString]
+      let emit ← invoke #["run", "--shard", "0/1", "--jobs", "5", (out / "accept-0").toString]
       expect "regenerate the worker's manifest for the altered transcript" (emit.exitCode == 0) emit.stderr
       refuse s!"reject altered gate or corpus with matching digest: {old.trimAscii}" (← invoke check)
     IO.FS.writeFile record (log "GhaUses" "9")
     IO.FS.removeDirAll (out / "accept-0")
     refuse "missing acceptance worker" (← invoke check)
-    let restore ← invoke #["run", "accept-0", (out / "accept-0").toString]
+    let restore ← invoke #["run", "--shard", "0/1", "--jobs", "5", (out / "accept-0").toString]
     expect "restored evidence verifies" (restore.exitCode == 0 && (← invoke check).exitCode == 0)
     let manifestPath := out / "accept-0" / "manifest.txt"
     let header ← IO.FS.readFile manifestPath
-    for identity in ["0 left", "0 right", "1 serial"] do
-      IO.FS.writeFile manifestPath (header.replace "0 pr" identity)
+    for identity in ["0 left", "0 right", "1 serial", "0 pr", "0 pr-0-of-2"] do
+      IO.FS.writeFile manifestPath (header.replace "0 pr-0-of-1" identity)
       refuse s!"wrong manifest identity {identity}" (← invoke check)
     IO.FS.writeFile manifestPath header
     let pluginLog := out / "accept-0" / "judge-New.log"
@@ -161,6 +169,35 @@ esac
     IO.FS.createDir (out / "accept-1")
     refuse "extra acceptance worker" (← invoke check)
     IO.FS.removeDir (out / "accept-1")
+    let pair := tmp / "pair"
+    IO.FS.createDir pair
+    let verifyPair := #["verify", "--shards", "2", "success", pair.toString]
+    for k in [0, 1] do
+      let dir := pair / s!"accept-{k}"
+      let result ← invoke #["run", "--jobs", "1", "--shard", s!"{k}/2", dir.toString] "3" "serial"
+      expect s!"worker {k} of two" (result.exitCode == 0) result.stderr
+      let expected := if k == 0 then ["GhaUses", "New"] else ["GoEnv", "Other"]
+      exactDirectory dir ("manifest.txt" :: "lint.log" :: expected.map logName)
+      expectEq "each shard lints the full inventory" (← IO.FS.readFile (dir / "lint.log")) (lintLog 4)
+      if k == 0 then refuse "missing second shard" (← invoke verifyPair)
+    expect "both shards verified" ((← invoke verifyPair).exitCode == 0)
+    refuse "wrong configured count" (← invoke #["verify", "--shards", "1", "success", pair.toString])
+    refuse "zero shards" (← invoke #["verify", "--shards", "0", "success", pair.toString])
+    let l := pair / "accept-0"
+    let r := pair / "accept-1"
+    let swap : IO Unit := do
+      IO.FS.rename l (tmp / "swap")
+      IO.FS.rename r l
+      IO.FS.rename (tmp / "swap") r
+    swap
+    refuse "swapped shard artifacts" (← invoke verifyPair)
+    swap
+    let header ← IO.FS.readFile (r / "manifest.txt")
+    for wrong in ["pr-0-of-2", "pr-1-of-3"] do
+      IO.FS.writeFile (r / "manifest.txt") (header.replace "pr-1-of-2" wrong)
+      refuse s!"reject stale shard identity {wrong}" (← invoke verifyPair)
+    IO.FS.writeFile (r / "manifest.txt") header
+    expect "restored pair verifies" ((← invoke verifyPair).exitCode == 0)
     put "Plugins/GoEnv.lean" "-- changed\n"
     refuse "changed plugin in the verifier checkout" (← invoke check)
 

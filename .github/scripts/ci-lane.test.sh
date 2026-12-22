@@ -50,7 +50,7 @@ run_tests|lake --dir run test -- --record-dir "$out"
 cheat_shard|cheat_run "$1"
 accept|lake exe mitos-gate accept --all --lint-only
 accept|lake exe mitos-gate accept --all --judge
-accept_pr|/usr/bin/time -v .lake/build/bin/mitos-gate accept-ci run "$1" "$out"
+accept_pr|/usr/bin/time -v .lake/build/bin/mitos-gate accept-ci run --shard "$1/$accept_shards" --jobs "$accept_jobs" "$out"
 prove|jobs_succeeded
 prove|unpack_gate
 prove|verify_selected
@@ -65,9 +65,17 @@ targets=(mitos-gate mitos-test MitosGateSuites BenchSuites PRSuites)
 gate_test_shards=1
 lean_test_shards=4
 cheat_shards=3
+accept_shards=N
+accept_jobs=N
+[[ $accept_shards =~ ^[1-9][0-9]{0,2}$ && $accept_shards -le 256 && $accept_jobs =~ ^[1-9][0-9]*$ ]] || exit 2
 lanes() { printf '%s\n' core eval eval-1 eval-2 gate-tests-0 lean-tests-{0..3} run-tests-0 cheat-shard-{0..2} "$@"; }
+pr_lanes() {
+  local i
+  lanes
+  for ((i = 0; i < accept_shards; i++)); do printf 'accept-%s\n' "$i"; done
+}
 event_lanes() {
-  if [ "${GITHUB_EVENT_NAME:-}" = pull_request ]; then lanes accept-0; else lanes accept; fi
+  if [ "${GITHUB_EVENT_NAME:-}" = pull_request ]; then pr_lanes; else lanes accept; fi
 }
 step() { printf '::group::%s\n' "$1"; shift; ( "$@" ); printf '::endgroup::\n'; }
 standalone_gate() {
@@ -111,7 +119,7 @@ shard_dirs() {
 }
 verify_selected() {
   local fams dirs
-  local -a jobs=("$RULES" "$BUILD" "$LANES" "$SELECTED") verified=()
+  local -a jobs=("$RULES" "$BUILD" "$LANES" "$SELECTED" --accept-shards "$accept_shards") verified=()
   fams=$(gate-bin/mitos-gate workflow evidence plan "${jobs[@]}")
   if grep -qxF gate-tests <<< "$fams"; then
     mapfile -t dirs < <(shard_dirs gate-test-logs gate-tests "$gate_test_shards")
@@ -134,7 +142,7 @@ verify_selected() {
     verified+=(cheat-shard)
   fi
   if grep -qxF accept <<< "$fams"; then
-    gate-bin/mitos-gate accept-ci verify "$LANES" "$RUNNER_TEMP/accept-logs"
+    gate-bin/mitos-gate accept-ci verify --shards "$accept_shards" "$LANES" "$RUNNER_TEMP/accept-logs"
     verified+=(accept)
   fi
   gate-bin/mitos-gate workflow evidence confirm "${jobs[@]}" "${verified[@]}"
@@ -157,7 +165,7 @@ lane=${1:-}
 [ $# -eq 1 ] || usage
 case $lane in
   --lanes) lanes accept ;;
-  --pr-lanes) lanes accept-0 ;;
+  --pr-lanes) pr_lanes ;;
   rules) rules ;;
   select) select_lanes ;;
   build) build ;;
@@ -181,7 +189,7 @@ case $lane in
       run-tests-0) run_tests ;;
       cheat-shard-*) cheat_shard "${lane#cheat-shard-}" ;;
       accept) accept ;;
-      accept-0) accept_pr "$lane" ;;
+      accept-*) accept_pr "${lane#accept-}" ;;
       *) usage ;;
     esac ;;
 esac
@@ -196,6 +204,7 @@ check() {
   job() { awk -v t="  $1:" '/^  [a-z0-9-]+:$/ { in_ = ($0 == t) } in_' "$wf"; }
   glue() { awk -v free="$listed $helpers" '
       BEGIN { n = split(free, f, " "); for (i = 1; i <= n; i++) skip[f[i] "() {"] = 1 }
+      /^accept_(shards|jobs)=[1-9][0-9]*$/ { sub(/=[0-9]+$/, "=N") }
       NR == 1 { print; next }
       inbody { if ($0 == "}") inbody = 0; next }
       $0 in skip { inbody = 1; next }
@@ -213,7 +222,10 @@ check() {
   [ "$(job lane | grep -cE '^        lane: ')" = 1 ] && job lane | grep -qFx '        lane: ${{ fromJSON(needs.build.outputs.lanes) }}' \
     || fail "ci.yml's lane matrix is not exactly the build job's selection, so a lane of ci-lane.sh --lanes could be left out for good"
   got=$(bash "$lane" --pr-lanes | tr '\n' ' ')
-  [ "${got% }" = "${want% accept} accept-0" ] || fail "PR worker must replace serial acceptance"
+  local n expected
+  n=$(sed -n 's/^accept_shards=//p' "$lane")
+  expected=$(seq 0 "$((n - 1))" | sed 's/^/accept-/' | paste -sd ' ')
+  [ "${got% }" = "${want% accept} $expected" ] || fail "wrong PR acceptance shards"
   job prove | grep -qFx '          path: ${{ runner.temp }}/accept-logs' &&
     job prove | grep -qFx '          pattern: accept-*' || fail "missing acceptance evidence"
   job prove | grep -qFx '          pattern: gate-tests-*' &&
@@ -418,8 +430,9 @@ mutate lint-after-build "$sh" \
   $'  step "Judged files pass gate 1 before any build" lake exe mitos-gate accept --all --lint-only\n  step "Example workspace builds" bash -c \'cd examples/acme && lake build\'' \
   $'  step "Example workspace builds" bash -c \'cd examples/acme && lake build\'\n  step "Judged files pass gate 1 before any build" lake exe mitos-gate accept --all --lint-only'
 mutate lane-missing-from-script "$sh" 'cheat-shard-{0..2} "$@";' 'cheat-shard-{0..2};'
-mutate missing-accept-worker "$sh" 'then lanes accept-0;' 'then lanes;'
-mutate retired-accept-worker "$sh" 'accept-ci run "$1"' 'accept-ci run accept-1'
+mutate missing-accept-worker "$sh" 'then pr_lanes;' 'then lanes;'
+mutate wrong-accept-shard "$sh" '--shard "$1/$accept_shards"' '--shard 0/1'
+mutate wrong-accept-jobs "$sh" '--jobs "$accept_jobs"' '--jobs 1'
 mutate missing-accept-verification "$sh" 'gate-bin/mitos-gate accept-ci verify' 'echo'
 mutate missing-accept-receipt "$sh" '    verified+=(accept)' '    true'
 mutate missing-accept-control "$sh" 'else lanes accept; fi' 'else lanes; fi'
