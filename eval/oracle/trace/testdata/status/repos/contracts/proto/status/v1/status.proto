@@ -1,0 +1,17 @@
+syntax = "proto3";
+
+package mitos.status.v1;
+
+option go_package = "example.test/contracts/gen/statusv1";
+
+service Status {
+  rpc Check(CheckRequest) returns (CheckResponse);
+}
+
+message CheckRequest {
+  string component = 1;
+}
+
+message CheckResponse {
+  bool ready = 1;
+}

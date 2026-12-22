@@ -150,6 +150,10 @@ allowed=(
   # rules: a clone of upstream in a scratch folder, and the scratch repositories of its test.
   .github/scripts/vendor-provenance.sh=2
   .github/scripts/vendor-provenance.test.sh=2
+  # eval: a shallow fetch of the pinned upstream files into a scratch folder, and the scratch repository
+  # that tests it in eval/oracle/test.sh. Neither reads an object of this checkout.
+  eval/oracle/test.sh=1
+  eval/oracle/trace/fetch-pins.sh=5
   # content-id reads the objects of the commits it is given; its tests build scratch repositories.
   gate/MitosGate/ContentId.lean=1
   # suites verify: the suite folders gate/, gate-test/MitosGateTest/Suite, tools/BenchTest/Suite, tools/PRTest/Suite and run/RunTest/Suite by object,
