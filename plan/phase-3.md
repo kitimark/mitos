@@ -50,7 +50,7 @@ Historical decisions below that name the label describe the policy at the time.
    attempt's PR says.
    The suites `SandboxArgv`, `SandboxProbes` and `SandboxAuthor` of `lake test` pass in CI:
    a probe build is stopped when it opens a socket in a family that a network namespace scopes,
-   writes outside its record folder and its scratch directory, reads the caller's environment,
+   writes outside its scratch directory, reads the caller's environment,
    loops, or passes its per-process memory limit.
 5. **A model bug through gate 7.** With #694's change to the GoMod model reverted and no triage
    line, gate 7 rejects GoMod on case `rsc-quote` (#328). With `main`'s model, gate 7 accepts it.
@@ -94,13 +94,10 @@ Historical decisions below that name the label describe the policy at the time.
   tracked toolchain or manifest, and a plugin PR touches no `.github/` file.
 - **Gate 7 runs inside `accept`, offline, on a corpus that ships with its model.** A check that
   runs only at night, in code agents merge, is not a gate. `examples/acme/Models/<M>/Corpus/`
-  holds the real tool's output, as `eval/diff/` does today, and `models.lock` pins every
-  file there, so a change to what gate 7 expects needs owner review. Today the lock pins only
-  `.lean` files (`gate/MitosGate/Accept.lean:190-192`), and gate 0 refuses a line that names
-  another file (`:320-322`). P3-002 widens both. The record binds the corpus through
-  `models_lock_sha256` and gains no field. Each model also declares `reads : String → Bool`, which
-  the owner reviews with `Holds`. Today the rules are `Score.GoMod.reads`
-  (`eval/score/Score/GoMod.lean:10`) and `readsToy` (`eval/score/Score.lean:43`), outside the lock.
+  holds the real tool's output, as `eval/diff/` does today. The owner merges every change under
+  `examples/acme/Models/`, so a change to what gate 7 expects needs owner review. (Until #1399
+  removed it, `models.lock` also pinned every file there.) Each model also declares
+  `reads : String → Bool`, which the owner reviews with `Holds`.
 - **Gate 7 judges keys, so it tests the model.** After gates 0 to 6, `SoundWrt` and `CompleteWrt`
   (`core/Mitos/Core/Obligations.lean`) make a plugin's set of (fact kind, identity) pairs equal its
   model's on every input. So a key mismatch with the real tool is a model gap, and it ends as a
@@ -136,8 +133,8 @@ Historical decisions below that name the label describe the policy at the time.
 - **Authors build inside a sandbox.** An author did not write its model. It starts after its model,
   #282's PR and P3-007 merged, so the runner has printed the 20 known edges before a new plugin's
   facts reach it. It builds only with `lake exe mitos-gate sandbox author`: `accept --keep` under
-  the `author` policy, with no network, none of the caller's environment, writes only to its record folder and
-  a scratch directory, and per-process time and memory limits. That confines the Lean code, not
+  the `author` policy, with no network, none of the caller's environment, writes only to a scratch
+  directory, and per-process time and memory limits. That confines the Lean code, not
   the agent. A network namespace does not scope AF_VSOCK, so the policies do not stop vsock until
   a seccomp filter (`bwrap --seccomp`) refuses every socket family but AF_UNIX, AF_INET, AF_INET6
   and AF_NETLINK. The filter is its own follow-up row in the Gate architecture milestone (the

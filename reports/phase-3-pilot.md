@@ -8,7 +8,7 @@ At the original cutoff, two of the three new pilot plugins had merged with paran
 
 ## GoEnv follow-up
 
-**18 December 2026** · [Merged tree](https://github.com/kitimark/mitos/commit/12d416bf0073929f6c8863ee402d2920d1099af6) · [Acceptance record](../examples/acme/accepted/GoEnv.json) · [CI](https://github.com/kitimark/mitos/actions/runs/50177116494)
+**18 December 2026** · [Merged tree](https://github.com/kitimark/mitos/commit/12d416bf0073929f6c8863ee402d2920d1099af6) · [Acceptance record at that commit](https://github.com/kitimark/mitos/blob/12d416bf0073929f6c8863ee402d2920d1099af6/examples/acme/accepted/GoEnv.json) · [CI](https://github.com/kitimark/mitos/actions/runs/50177116494)
 
 All three pilots now have paranoid acceptance records. After a second timeout, an independent author simplified the locked model’s adequacy proof in [#1230](https://github.com/kitimark/mitos/pull/1230). [#1231](https://github.com/kitimark/mitos/pull/1231) then verified GoEnv and fixed three real-file timeouts by sharing import positions and skipping the import search when no reader name occurs. The final non-root author run passed all eight gates with `--paranoid --record` in 222 seconds including startup. The limit stayed at 540 seconds.
 
