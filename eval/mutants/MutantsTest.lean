@@ -5,8 +5,8 @@ public import Mutants
 
 /-!
 The `lake test` driver of `eval/mutants/`, `testDriver` in `eval/mutants/lakefile.toml`. Run it from
-the repository root: `lake --dir eval/mutants test` runs the four suites, `packages` first, while
-the driver holds little memory, and `-- gen`, `-- packages`, `-- aggregate` or `-- refute` runs
+the repository root: `lake --dir eval/mutants test` runs the four suites, `packages` beside the other
+three, and `-- gen`, `-- packages`, `-- aggregate` or `-- refute` runs
 one. It exits 0 only when every suite it ran passed.
 
 `gen`: `mitos-mutants --generate` writes the same candidates on a second run, a fixed `--seed` and
@@ -261,6 +261,16 @@ def git (dir : FilePath) (args : Array String) : IO String := do
     throw <| IO.userError s!"git {" ".intercalate args.toList} in {dir} exit {r.code}: {r.err}"
   return r.out
 
+/-- Give the copy the packages that core's build in the checkout resolved and built, so that `lake`
+in the copy replays them instead of building Mathlib again. This is a copy of the bytes, never a link,
+because the copy's build may write in its packages (P25). -/
+def seedPackages (root wt : FilePath) : IO Unit := do
+  let built := root / "core" / ".lake" / "packages"
+  unless ← built.isDir do return
+  let r ← exec "cp" #["-a", "--reflink=auto", built.toString,
+    (wt / "core" / ".lake" / "packages").toString] root
+  unless r.code == 0 do throw <| IO.userError s!"copying core's packages exit {r.code}: {r.err}"
+
 def prepareCopy (root tmp : FilePath) : IO FilePath := do
   let toy := tmp / "toy"
   IO.FS.createDirAll toy
@@ -274,6 +284,8 @@ def prepareCopy (root tmp : FilePath) : IO FilePath := do
   let rev := (← git toy #["rev-parse", "HEAD"]).trimAscii.toString
   let wt := tmp / "wt"
   copyTree (root / "core") (wt / "core")
+  IO.FS.createDirAll (wt / "core" / ".lake")
+  seedPackages root wt
   for f in ["lean-toolchain", "lakefile.toml", "lake-manifest.json",
       "eval/mutants/lean-toolchain", "eval/mutants/lakefile.toml", "eval/mutants/lake-manifest.json"] do
     copyFile (root / f) (wt / f)
@@ -293,13 +305,33 @@ def prepareCopy (root tmp : FilePath) : IO FilePath := do
   discard <| lake "P11 lake build in the copy's core exits 0" (wt / "core") #["build"]
   return wt
 
+/-- What the run in the copy showed, and the state of the copy's packages around it. -/
+structure CopyRun where
+  wt      : FilePath
+  hasToy  : Bool
+  probed  : Bool
+  before  : String
+  ran     : Ran
+  after   : String
+
+def runCopy (root tmp : FilePath) (judge : FilePath → IO Ran) : IO CopyRun := do
+  let wt ← prepareCopy root tmp
+  let pkgs := wt / "core" / ".lake" / "packages"
+  let hasToy ← (pkgs / "toypkg").isDir
+  let probed ← (pkgs / "toypkg" / ".lake" / "probe").pathExists
+  let before ← treeHash pkgs
+  let logs := wt / ".lake" / "mutants"
+  if ← logs.isDir then IO.FS.removeDirAll logs
+  let ran ← judge wt
+  return { wt, hasToy, probed, before, ran, after := ← treeHash pkgs }
+
 def suite (root exe tmp : FilePath) : IO Unit := do
   let judge (cwd : FilePath) : IO Ran := exec exe.toString #[case] cwd
-  -- The checkout writes its own logs. The copy reads sources only and has its own
-  -- packages and build tree. Collect setup errors as data so we always join the
-  -- checkout task before cleanup, and replay the checks in their original order.
+  -- The checkout writes its own logs. The copy reads sources and copies the packages, then has its
+  -- own packages and build tree, so the two runs overlap. Collect the copy's errors as data so we
+  -- always join the checkout task before cleanup, and replay the checks in their original order.
   let checkout ← IO.asTask (judge root) .dedicated
-  let (log, prepared) ← IO.FS.withIsolatedStreams (prepareCopy root tmp).toBaseIO
+  let (log, copied) ← IO.FS.withIsolatedStreams (runCopy root tmp judge).toBaseIO
   let plain ← IO.ofExcept (← IO.wait checkout)
   check "P1 the run in the checkout exits 0" (plain.code == 0) s!"exit {plain.code}: {plain.err}"
   check "P2 the run in the checkout prints its report" (!plain.out.isEmpty)
@@ -312,17 +344,13 @@ def suite (root exe tmp : FilePath) : IO Unit := do
   let first := verdict plain.out
   check s!"P4 the run in the checkout has a verdict for {case}" (!first.isEmpty) plain.out
   IO.print log
-  let wt ← IO.ofExcept prepared
+  let { wt, hasToy, probed, before, ran := with_, after } ← IO.ofExcept copied
   let pkgs := wt / "core" / ".lake" / "packages"
-  check "P12 the scratch package is in the copy's core/.lake/packages" (← (pkgs / "toypkg").isDir)
+  let logs := wt / ".lake" / "mutants"
+  check "P12 the scratch package is in the copy's core/.lake/packages" hasToy
   -- `lake build` in the copy's core has the packages writable, so there `toy_write` works.
   check "P25 the scratch package's command writes in a package that is writable"
-    (← (pkgs / "toypkg" / ".lake" / "probe").pathExists)
-  let before ← treeHash pkgs
-  let logs := wt / ".lake" / "mutants"
-  if ← logs.isDir then IO.FS.removeDirAll logs
-  let with_ ← judge wt
-  let after ← treeHash pkgs
+    probed
   check "P13 the run in the copy exits 0" (with_.code == 0) s!"exit {with_.code}: {with_.err}"
   check "P14 the run leaves the copy's core/.lake/packages as it was" (before == after)
     s!"{before} -> {after}"
@@ -597,6 +625,22 @@ theorem select_refuses :
       select ["aggregate", "gen"] = none := by
   decide
 
+def suiteOf : String → IO Unit
+  | "gen" => GenSuite.run
+  | "aggregate" => AggregateSuite.run
+  | "refute" => RefuteSuite.run
+  | _ => PackagesSuite.run
+
+/-- Glue: run the named suites in order, and return the names of those that failed. -/
+def runSuites (names : List String) : IO (List String) := do
+  let mut failed := []
+  for n in names do
+    try suiteOf n
+    catch e =>
+      IO.eprintln (toString e)
+      failed := failed ++ [n]
+  return failed
+
 end MutantsTest
 
 open MutantsTest in
@@ -604,14 +648,13 @@ public def main (args : List String) : IO UInt32 := do
   let some names := select args
     | IO.eprintln "usage: lake --dir eval/mutants test [-- gen | -- packages | -- aggregate | -- refute]"
       return 2
-  let mut failed : List String := []
-  for n in names do
-    let suite :=
-      if n == "gen" then GenSuite.run else if n == "aggregate" then AggregateSuite.run
-      else if n == "refute" then RefuteSuite.run else PackagesSuite.run
-    try suite
-    catch e =>
-      IO.eprintln (toString e)
-      failed := failed ++ [n]
+  -- `packages` waits for programs it started, so the other suites run beside it. Their output is
+  -- held back and printed after its own, in the order of `select`.
+  let rest := names.filter (· != "packages")
+  let others ← IO.asTask (IO.FS.withIsolatedStreams (runSuites rest)) .dedicated
+  let first ← runSuites (names.filter (· == "packages"))
+  let (log, later) ← IO.ofExcept (← IO.wait others)
+  IO.print log
+  let failed := first ++ later
   IO.println s!"mitos-mutants-test: {names.length} suite(s), {failed.length} failed {failed}"
   return if failed.isEmpty then 0 else 1

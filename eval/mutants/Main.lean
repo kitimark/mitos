@@ -287,14 +287,31 @@ def writeFiles (toolchain : String) (dir : System.FilePath) (files : List (Strin
     IO.FS.writeFile (dir / rel) txt
   if let some p := packages then IO.FS.createDirAll (dir / p.rel)
 
+/-- What `lake build` wrote for core's spec, `Mitos/Core*`, in the workspace that `leanCheck` builds
+from the approved files alone. Lake writes one tree under each of these folders. -/
+def specBuild : List System.FilePath :=
+  [".lake/build/lib/lean/Mitos", ".lake/build/ir/Mitos"]
+
+/-- Glue: copy the built spec of `src` into `dst`. No case may edit a spec file (`Lint.targets`), so
+the bytes fit every workspace, and Lake compares each module's trace with the workspace's sources
+before it uses one. They are copies, because a case's code may write in its own workspace. -/
+def copySpecBuild (src dst : System.FilePath) : IO Unit := do
+  for rel in specBuild do
+    if ← (src / rel).isDir then
+      if let some d := (dst / rel).parent then IO.FS.createDirAll d
+      let out ← IO.Process.output
+        { cmd := "cp", args := #["-R", "--reflink=auto", (src / rel).toString, (dst / rel).toString] }
+      unless out.exitCode == 0 do throw <| IO.userError s!"copying the built spec: {out.stderr}"
+
 /-- Runs `lake comparator` in a fresh workspace of `files`. A kept workspace is recorded in `kept`
 instead of printed, so that runs in parallel print their lines in order, from one place. -/
 def judge (cfg : Config) (toolchain : String) (files : List (String × String))
     (config : Option String) (log : System.FilePath) (packages : Option ResolvedPackages)
-    (kept : IO.Ref (List String)) : IO Run := do
+    (seed : System.FilePath) (kept : IO.Ref (List String)) : IO Run := do
   let dir ← IO.FS.createTempDir
   try
     writeFiles toolchain dir files packages
+    copySpecBuild seed dir
     let args := #["comparator"] ++ (config.map (#[s!"--config={·}"])).getD #[] ++
       (if cfg.paranoid then #["--paranoid"] else #[])
     (← IO.getStdout).flush
@@ -422,7 +439,8 @@ structure CaseRun where
 workspaces. The lint and the preparation are done before, in input order, because they read the
 shared Lean environment. -/
 def judgeCase (cfg : Config) (a : Approved) (logDir : System.FilePath)
-    (packages : Option ResolvedPackages) (name : String) (prepared : Except String Prepared) :
+    (packages : Option ResolvedPackages) (seed : System.FilePath) (name : String)
+    (prepared : Except String Prepared) :
     IO CaseRun := do
   let t0 ← IO.monoMsNow
   let kept ← IO.mkRef []
@@ -432,10 +450,10 @@ def judgeCase (cfg : Config) (a : Approved) (logDir : System.FilePath)
       let ran := Judged.ran p.mutant.expect p.mutant.rejects
       if !p.lint.isEmpty then pure (ran { lint := p.lint }) else do
         let holes ← judge cfg a.toolchain p.holes (some "holes.json")
-          (logDir / s!"{name}.holes.log") packages kept
+          (logDir / s!"{name}.holes.log") packages seed kept
         if holes != .accepted then pure (ran { holes }) else do
           let approved ← judge cfg a.toolchain p.approved none
-            (logDir / s!"{name}.approved.log") packages kept
+            (logDir / s!"{name}.approved.log") packages seed kept
           match approved with
           | .accepted => pure (ran { holes, approved })
           | .rejected =>
@@ -443,7 +461,7 @@ def judgeCase (cfg : Config) (a : Approved) (logDir : System.FilePath)
             | none => pure (ran { holes, approved })
             | some extra =>
               let refutation ← judge cfg a.toolchain (p.approved ++ extra) (some "mutant.json")
-                (logDir / s!"{name}.refutation.log") packages kept
+                (logDir / s!"{name}.refutation.log") packages seed kept
               pure (ran { holes, approved, refutation })
           | .failed => pure (ran { holes, approved })
   return { judged, ms := (← IO.monoMsNow) - t0, kept := ← kept.get }
@@ -493,7 +511,7 @@ opaque withImport {α : Type} [Detach α] (m : String) (act : Environment → Ex
   ExceptT String IO α
 
 def leanCheck (a : Approved) (gens : List Output.Gen) (log : System.FilePath)
-    (packages : Option ResolvedPackages) : ExceptT String IO Checked := do
+    (packages : Option ResolvedPackages) (seed : System.FilePath) : ExceptT String IO Checked := do
   let genPath (k : Nat) : String := s!"Challenge/MutantsOutput{k}.lean"
   let numbered := (List.range gens.length).zip gens
   let outProbes ← Output.outProbes.mapM fun p => do
@@ -523,6 +541,7 @@ def leanCheck (a : Approved) (gens : List Output.Gen) (log : System.FilePath)
         throw s!"lake build of {what} failed: {err} ({log})"
     build "the Challenge module and the cross-check's probes" (a.files ++ first)
       (a.chalModule :: first.map (moduleOf ·.1))
+    copySpecBuild dir seed
     initSearchPath (← findSysroot) (searchPath dir packages)
     let load {α : Type} [Detach α] (m : String)
         (act : Environment → List String → List CrossCheck.Decl → ExceptT String IO α) :
@@ -534,48 +553,50 @@ def leanCheck (a : Approved) (gens : List Output.Gen) (log : System.FilePath)
     let check (aenv : Environment) (am m : String) (g : Output.Gen)
         (judge : List Output.OutProblem → ExceptT String IO Unit) : ExceptT String IO Unit := do
       let want ← ExceptT.adapt (s!"{g.what}: {·}") (ExceptT.mk (Output.wantTypes aenv am.toName g.wants))
-      withImport m fun env => do
-        let some (imps, found) := Output.builtTheorems env m.toName
-          | throw s!"{m}: not in the environment that imports it"
-        judge (Output.outProblems Output.sameType want g.imports imps found)
-    let (decls, commands) ← load a.chalModule fun approvedEnv imps ds => do
+      let (imps, found) := Output.theoremsOf (← Output.readOwnData m.toName)
+      judge (Output.outProblems Output.sameType want g.imports imps found)
+    -- One environment at a time. Lean maps an `.olean` at the address it was written for, so an
+    -- import while another environment holds the same files reads and relocates all of Mathlib.
+    let decls ← load a.chalModule fun _ imps ds => do
       let ps := CrossCheck.problems a.challenge a.defs imps ds
       unless ps.isEmpty do
         throw ("the refutation reader read the Challenge otherwise than Lean built it: " ++
           "; ".intercalate (ps.map (·.text)).eraseDups)
-      for p in CrossCheck.probes do
-        load (moduleOf p.path) fun _ pi pd => do
-          unless p.caught pi pd do
-            let found := (CrossCheck.problems p.lines p.defs pi pd).map (·.text)
-            throw (s!"the cross-check missed a known misread in {p.path}: " ++
-              s!"expected {p.expect}, found {found}")
-      let penv ← Output.parseEnv (CrossCheck.importNames a.challenge)
-      let parsed (src : String) :
-          ExceptT String IO (List (Nat × String) × List String × List Output.Cmd) :=
-        ExceptT.adapt (s!"Lean's parser stops: {·}") (ExceptT.mk (Output.readParse penv src))
-      let (hdr, pimps, cmds) ← parsed chalSrc
-      let pps := Output.parseProblems a.challenge hdr pimps cmds
-      unless pps.isEmpty do
-        throw ("the refutation reader read the Challenge otherwise than Lean's parser: " ++
-          "; ".intercalate (pps.map (·.text)))
-      for p in Output.parseProbes do
-        let (h, i, c) ← parsed p.source
-        let found := (Output.parseProblems p.lines h i c).map (·.key)
-        unless p.expect.all found.contains do
-          throw s!"the parse check missed a known misread in probe {p.name}: expected {p.expect}, found {found}"
-      build "the generated Challenges and the output check's probes" second (second.map (moduleOf ·.1))
+      return ds.length
+    for p in CrossCheck.probes do
+      load (moduleOf p.path) fun _ pi pd => do
+        unless p.caught pi pd do
+          let found := (CrossCheck.problems p.lines p.defs pi pd).map (·.text)
+          throw (s!"the cross-check missed a known misread in {p.path}: " ++
+            s!"expected {p.expect}, found {found}")
+    build "the generated Challenges and the output check's probes" second (second.map (moduleOf ·.1))
+    withImport a.chalModule fun approvedEnv => do
       for (k, g) in numbered do
         check approvedEnv a.chalModule (moduleOf (genPath k)) g fun ps =>
           unless ps.isEmpty do
             throw (s!"{g.what}, as Lean built it, does not state what it must: " ++
               "; ".intercalate (ps.map (·.text)))
-      return (ds.length, cmds.length)
     for (p, g, gp) in outProbes do
       withImport (moduleOf p.path) fun aenv => check aenv (moduleOf p.path) (moduleOf gp) g fun ps => do
         let found := ps.map (·.key)
         unless p.expect.all found.contains do
           throw s!"the output check missed a known misread in {p.path}: expected {p.expect}, found {found}"
-    return { decls, commands, gens := gens.length }
+    -- Last, because an environment with its extensions loaded can never be freed.
+    let penv ← Output.parseEnv (CrossCheck.importNames a.challenge)
+    let parsed (src : String) :
+        ExceptT String IO (List (Nat × String) × List String × List Output.Cmd) :=
+      ExceptT.adapt (s!"Lean's parser stops: {·}") (ExceptT.mk (Output.readParse penv src))
+    let (hdr, pimps, cmds) ← parsed chalSrc
+    let pps := Output.parseProblems a.challenge hdr pimps cmds
+    unless pps.isEmpty do
+      throw ("the refutation reader read the Challenge otherwise than Lean's parser: " ++
+        "; ".intercalate (pps.map (·.text)))
+    for p in Output.parseProbes do
+      let (h, i, c) ← parsed p.source
+      let found := (Output.parseProblems p.lines h i c).map (·.key)
+      unless p.expect.all found.contains do
+        throw s!"the parse check missed a known misread in probe {p.name}: expected {p.expect}, found {found}"
+    return { decls, commands := cmds.length, gens := gens.length }
   finally
     IO.FS.removeDirAll dir
 
@@ -765,7 +786,7 @@ def readApproved (root : System.FilePath) (skip : String → Bool := fun _ => fa
   return { toolchain, files, config, chalModule, challenge, theorems, defs,
            impls := implModules (files.map (·.1)) }
 
-def main (args : List String) : IO UInt32 := do
+def runMain (args : List String) (seed : System.FilePath) : IO UInt32 := do
   if let "--aggregate" :: files := args then return ← runAggregate files
   let cfg ← match parseArgs args {} with
     | .ok c => pure c
@@ -809,7 +830,7 @@ def main (args : List String) : IO UInt32 := do
     return 2
   let gens ← generatedFor a casesDir cases
   let t0 ← IO.monoMsNow
-  let checked ← try (leanCheck a gens (logDir / "challenge.log") packages).run
+  let checked ← try (leanCheck a gens (logDir / "challenge.log") packages seed).run
     catch e => pure (.error (toString e))
   let a ← match checked with
   | .ok c =>
@@ -835,7 +856,7 @@ def main (args : List String) : IO UInt32 := do
     return if code == 0 && missing.isEmpty then 0 else 1
   let start ← IO.monoMsNow
   let controlKept ← IO.mkRef []
-  let control ← judge cfg a.toolchain a.files none (logDir / "control.log") packages controlKept
+  let control ← judge cfg a.toolchain a.files none (logDir / "control.log") packages seed controlKept
   for l in ← controlKept.get do IO.println l
   IO.println (controlLine control)
   let w := caseWidth cases
@@ -849,7 +870,7 @@ def main (args : List String) : IO UInt32 := do
     | .error e => { judged := .invalid s!"uncaught exception: {e}", ms := 0, kept := [] }
   let recorded ← IO.mkRef (#[] : Array Aggregate.CaseRecord)
   let ran ← MitosGate.Parallel.runJobs cfg.jobs preps
-    (fun (np : String × Except String Prepared) => judgeCase cfg a logDir packages np.1 np.2)
+    (fun (np : String × Except String Prepared) => judgeCase cfg a logDir packages seed np.1 np.2)
     (hooks := { onReady := fun i r => do
       if let some (name, _) := preps[i]? then
         let c := ranOf r
@@ -869,6 +890,10 @@ def main (args : List String) : IO UInt32 := do
       { shard, paranoid := cfg.paranoid, secs := total, control, theorems := a.theorems,
         cases := allCases, results := (← recorded.get).toList }
   return if pass then 0 else 1
+
+def main (args : List String) : IO UInt32 := do
+  let seed ← IO.FS.createTempDir
+  try runMain args seed finally IO.FS.removeDirAll seed
 
 open Lean Elab Command in
 run_cmd do

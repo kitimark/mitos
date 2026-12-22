@@ -12,6 +12,15 @@ url=https://go.dev/dl/$archive
 attempts=5
 delay="${INSTALL_RETRY_DELAY:-10}"
 dest=${RUNNER_TEMP:-/tmp}/go-$version
+stamp=$dest/archive.sha256
+
+# Two steps of one job need this Go. The stamp is written last, so it names a whole, checked install.
+if [ "$(cat "$stamp" 2> /dev/null)" = "$sha256" ] &&
+  [ "$(GOTOOLCHAIN=local "$dest/go/bin/go" env GOVERSION)" = "go$version" ]; then
+  echo "go$version is installed already."
+  echo "$dest/go/bin" >> "${GITHUB_PATH:-/dev/null}"
+  exit 0
+fi
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -31,4 +40,5 @@ mkdir -p "$dest"
 tar -xzf "$tmp/$archive" -C "$dest"
 got=$(GOTOOLCHAIN=local "$dest/go/bin/go" env GOVERSION)
 [ "$got" = "go$version" ] || { echo "::error::the archive holds $got, not go$version"; exit 1; }
+printf '%s\n' "$sha256" > "$stamp"
 echo "$dest/go/bin" >> "${GITHUB_PATH:-/dev/null}"
