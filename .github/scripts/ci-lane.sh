@@ -225,6 +225,7 @@ rules() {
   step "Changed vendored pstack bytes match their pinned upstream commit" .claude/scripts/check-pstack.sh --if-changed
   step "A never-started jobless run does not fail cancel-superseded" .github/scripts/cancel-superseded.test.sh
   step "The Lean bump script keeps Mathlib on the candidate toolchain" .github/scripts/bump-lean.test.sh
+  step "A command that setup starts in the background fails the step that waits for it, with its log" .github/scripts/background.test.sh
   step "Lane selection and projection fail closed, prove checks what build selected, and CiSelect.lean holds no refused construct" .github/scripts/ci-select.test.sh
   step "Each mutation of the selection code, and of the test that pins it, is caught" python3 -I .github/scripts/ci-select-mutants.test.py
   step "Every check is in a lane, in order, and no lane hides a failure" .github/scripts/ci-lane.test.sh
