@@ -1,5 +1,5 @@
 name = "mitos-score"
-defaultTargets = ["mitos-score", "Policy", "GoEnvBench", "GoImportBench"]
+defaultTargets = ["mitos-score", "Policy", "LeanImports", "lean-imports", "GoEnvBench", "GoImportBench"]
 packagesDir = "../../core/.lake/packages"
 
 [[require]]
@@ -20,6 +20,14 @@ root = "GoImportProbe"
 [[lean_exe]]
 name = "mitos-score"
 root = "Main"
+
+# The Lean import pilot (#1390) against the labels of eval/oracle/leanimport.
+[[lean_lib]]
+name = "LeanImports"
+
+[[lean_exe]]
+name = "lean-imports"
+root = "LeanImports.Main"
 
 # Opt-in experiment. Only the evaluation package sees both the runner and acme.
 # CI elaborates the driver, proofs and guards. Link only on explicit request.
