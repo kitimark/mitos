@@ -31,6 +31,9 @@ part about the search. The search itself is `CodeAudit.closure`.
 
 Glue, with no theorem: `declared` lists the environment's constants, `CodeAudit.unranged` reads the
 declaration ranges that `verdict_congr` says are enough, and `Refusal.throw` prints.
+
+`CodeAudit` is audited too, but by its own code. An override there that also makes the audit answer
+wrongly, such as one of `closure` that leaves names out, hides itself. This module is not audited.
 -/
 
 namespace MitosGate.SuitesAudit
@@ -40,7 +43,7 @@ open Lean CodeAudit
 def auditedRoots : List Name :=
   [`MitosGate.Base.Lookup, `MitosGate.Base.Text, `MitosGate.DecideList, `MitosGate.IndexMod,
     `MitosGate.Parallel, `MitosGate.ShardAggregate, `MitosGate.SuitesRecord, `MitosGate.SuitesVerify,
-    `MitosGate.Imports, `MitosGate.AuditView, `MitosGate.AuditRun]
+    `MitosGate.Imports, `MitosGate.AuditView, `MitosGate.AuditRun, `MitosGate.CodeAudit]
 
 def fixtureRoots : List Name :=
   [`MitosGate.IndexMod.Fixture, `MitosGate.Parallel.Fixture, `MitosGate.ShardAggregate.Fixture,
