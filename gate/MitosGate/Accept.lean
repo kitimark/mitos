@@ -570,13 +570,15 @@ def seedJudgeLake (dir : System.FilePath) (b : Builds) (reuse : Bool) : IO Bool 
 /-- Only after the original pins resolve can a cheat judgment populate the read-only
 overrides with these same directories. Nested Lake commands still validate the original
 manifest and lakefile, but need not run Git for each package on every load. -/
+private def installOverrides (dir : System.FilePath) (lake : JudgeLake) : IO Unit := do
+  let overrides := Lean.Json.mkObj [("version", "1.3.0"), ("packages", .arr lake.overrides)]
+  IO.FS.writeFile (dir / ".lake" / "package-overrides.json") (overrides.compress ++ "\n")
+
 def resolvePins (dir : System.FilePath) (b : Builds) (cheat : Option JudgeLake := none) :
     IO (Option String) := do
   let r ← runOutput "bwrap" (lakeArgv dir b [] #["resolve-deps"] (← CoreBuild.lakeOptions)) dir
   unless r.exitCode == 0 do return some (r.stdout ++ r.stderr)
-  if let some lake := cheat then
-    let overrides := Lean.Json.mkObj [("version", "1.3.0"), ("packages", .arr lake.overrides)]
-    IO.FS.writeFile (dir / ".lake" / "package-overrides.json") (overrides.compress ++ "\n")
+  if let some lake := cheat then installOverrides dir lake
   return none
 
 /-- Resolve before any judged source runs, compiling the pinned package configurations
@@ -995,7 +997,8 @@ def ModelTargets.exportArgs (t : ModelTargets) (mod := adequacyChallengeModule) 
 
 def cheatModel := "Models.ToyRequire.model"
 
-/-- Recheck Lake's `PackageEntry.dirName`, `materialize` and `Workspace.materializeDeps`
+/-- Recheck Lake's `build`, `resolve-deps`, `PackageEntry.dirName`, `materialize` and
+`Workspace.materializeDeps`
 before enabling overrides on another toolchain. This does not enable challenge export reuse,
 which depends separately on Lake's list of primitive targets. -/
 def usePackageOverrides (reuse paranoid : Bool) (model revision toolchain : String) : Bool :=
@@ -1046,8 +1049,8 @@ def modelPlan : List (String × List String) :=
    (pluginExport, ModelTargets.exportArgs
      ⟨obligationNames referencePlugin, [referencePlugin ++ ".extractor"]⟩ referenceModule)]
 
-def modelEligible (cached resolved : Bool) (actual : List (String × String)) : Bool :=
-  cached && resolved && modelPins.all actual.contains
+def modelEligible (cached localPackages : Bool) (actual : List (String × String)) : Bool :=
+  cached && localPackages && modelPins.all actual.contains
 
 theorem modelEligible_iff (c r : Bool) (actual : List (String × String)) :
     modelEligible c r actual = true ↔ c = true ∧ r = true ∧ ∀ p ∈ modelPins, p ∈ actual := by
@@ -1233,6 +1236,19 @@ def matchModelExports (dir : System.FilePath) (b : Builds) : IO Bool := do
     return stamp == (← modelStamp b.core dir)
   catch _ => return false
 
+/-- On the pinned Lake revision, both build and resolve-deps call loadWorkspace
+before handling targets. The private build sees the original Git pins and locked
+empty overrides. Install paths only after a successful build and stamp check.
+On a miss discard all partial outputs and restore the seeded Lake state before
+the ordinary resolution and build, including their diagnostics. -/
+def resolveWithModel (dir : System.FilePath) (b : Builds) (lake : JudgeLake) : IO Bool := do
+  if ← matchModelExports dir b then
+    installOverrides dir lake
+    return true
+  IO.FS.removeDirAll (dir / ".lake")
+  discard <| seedJudgeLake dir b true
+  return false
+
 def judge (c : Config) (built : BuiltCheck) (corpus : CorpusCheck) (i : Inputs)
     (chal adequacyChal : String) : GateM Unit := do
   let m := i.models
@@ -1280,14 +1296,18 @@ def judge (c : Config) (built : BuiltCheck) (corpus : CorpusCheck) (i : Inputs)
     -- Without a lakefile, `lake env` prints the toolchain environment without loading a project.
     let resolveInComparator := comparatorMayResolve localPackages seeded cached &&
       (← atGate .sandbox (dir / "lakefile.toml").pathExists)
-    unless resolveInComparator do
+    let eligible := modelEligible cached localPackages m.digests && matchesChallenge c.plugin chal
+    let resolvedByBuild ← if eligible && seeded then
+        atGate .sandbox (resolveWithModel dir b i.lake)
+      else pure false
+    unless resolvedByBuild || resolveInComparator do
       let cheat := if localPackages then some i.lake else none
       if let some out ← atGate .sandbox (resolvePins dir b cheat) then
         report .sandbox false "no judgment: the judging workspace does not resolve with core's pins"
         showExcerpt out
         throw (.sandbox, .noJudgment)
-    let matched ← if modelEligible cached (localPackages && !resolveInComparator) m.digests &&
-        matchesChallenge c.plugin chal then
+    let matched ← if resolvedByBuild then pure true
+      else if eligible then
         atGate .adequacy (matchModelExports dir b)
       else pure false
     let ex ← atGate .adequacy (runComparator dir b "examples.json" cached matched)
