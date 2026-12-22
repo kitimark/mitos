@@ -10,6 +10,7 @@ public import MitosGate.Cheats
 public import MitosGate.CheatsAggregate
 public import MitosGate.CheatsFixture
 public import MitosGate.CheatsShard
+public import MitosGate.Parallel.Lts
 public import MitosGate.Util
 
 @[expose] public section
@@ -282,6 +283,15 @@ partial def schedule (n : Nat) (launch : Job → IO Pending) (report : Job × Do
       report (j, d)
       schedule n launch report (st.finish j) rest (acc.push (j, d))
     else return acc
+
+/-- In the model that `schedule` follows, once nothing runs and nothing may start, every job has run
+once. -/
+theorem runner_done {n : Nat} {cases : List Case} {s : Sched Job} (hn : 1 ≤ n)
+    (h : (Parallel.Sched.lts n Job.heavy).CanReach (.init (order (jobs cases))) s)
+    (hr : s.running = []) (hs : s.start? n Job.heavy = none) :
+    s.done.Perm (jobs cases) ∧ s.done.Nodup := by
+  have hp := (Parallel.Sched.complete hn h hr hs).2.trans (order_perm _)
+  exact ⟨hp, hp.nodup_iff.mpr (jobs_nodup cases)⟩
 
 def runCorpus (o : Options) : IO UInt32 := do
   let root ← IO.currentDir

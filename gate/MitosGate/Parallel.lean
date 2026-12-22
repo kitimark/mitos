@@ -2,6 +2,7 @@ module
 
 public import Cslib.Foundations.Control.Monad.Free
 public import MitosGate.IndexMod
+public import MitosGate.Parallel.Lts
 public import MitosGate.Parallel.Reorder
 public import MitosGate.Parallel.Sched
 
@@ -164,24 +165,24 @@ inductive Trace {γ : Type} (n : Nat) (heavy : Nat → Bool) : Core γ → List 
 
 /-- What holds of every state the scheduler is in. -/
 structure CInv {γ : Type} (n : Nat) (heavy : Nat → Bool) (len : Nat) (c : Core γ) : Prop where
-  reach : Reach n heavy (List.range len) c.sched
+  reach : (Sched.lts n heavy).CanReach (.init (List.range len)) c.sched
   res : c.res.map Prod.fst = c.sched.done
   buf : Reorder.Good c.buf c.res
 
 theorem init_inv {γ : Type} (n : Nat) (heavy : Nat → Bool) (len : Nat) :
     CInv n heavy len (Core.init (γ := γ) len) :=
-  ⟨Reach.init, rfl, Reorder.good_init⟩
+  ⟨.refl _ _, rfl, Reorder.good_init⟩
 
 theorem launch_inv {γ : Type} {n : Nat} {heavy : Nat → Bool} {len : Nat} {c : Core γ} {i : Nat}
     {s : Sched Nat} (h : c.sched.start? n heavy = some (i, s)) (hc : CInv n heavy len c) :
     CInv n heavy len { c with sched := s } := by
   obtain ⟨rest, hp, hm, rfl⟩ := Sched.start?_eq_some h
-  exact ⟨Reach.start hc.reach h, hc.res, hc.buf⟩
+  exact ⟨canReach_step hc.reach (μ := .start i) h, hc.res, hc.buf⟩
 
 theorem not_mem_done {γ : Type} {n : Nat} {heavy : Nat → Bool} {len : Nat} (hn : 1 ≤ n)
     {c : Core γ} (hc : CInv n heavy len c) {i : Nat} (hi : i ∈ c.sched.running) :
     i ∉ c.res.map Prod.fst := by
-  obtain ⟨⟨k, -, hperm⟩, -, -⟩ := hc.reach.inv hn
+  obtain ⟨⟨k, -, hperm⟩, -, -⟩ := Sched.inv hn hc.reach
   have hnd : (c.sched.done ++ c.sched.running).Nodup :=
     hperm.nodup_iff.mpr ((List.nodup_range).sublist (List.take_sublist _ _))
   rw [hc.res]
@@ -198,7 +199,7 @@ theorem accept_inv {γ : Type} {n : Nat} {heavy : Nat → Bool} {len : Nat} (hn 
   · rename_i hi
     cases h
     obtain ⟨m, hm1, hm2, hm3, hm4⟩ := Reorder.push_spec hc.buf (not_mem_done hn hc hi) v
-    refine ⟨⟨Reach.finish hc.reach hi, ?_, hm4⟩, hm3, m, hm1, hm2⟩
+    refine ⟨⟨canReach_step hc.reach (μ := .finish i) ⟨hi, rfl⟩, ?_, hm4⟩, hm3, m, hm1, hm2⟩
     show (c.res ++ [(i, v)]).map Prod.fst = (c.sched.finish i).done
     simp [Sched.finish, hc.res]
   · cases h
@@ -309,7 +310,7 @@ theorem loop_spec {γ : Type} {n : Nat} {heavy : Nat → Bool} {len : Nat} (hn :
       split
       · rename_i hrun
         have hr : c.sched.running = [] := List.isEmpty_iff.mp hrun
-        have hp : c.sched.pending = [] := (hc.reach.complete hn hr hs).1
+        have hp : c.sched.pending = [] := (Sched.complete hn hc.reach hr hs).1
         refine ⟨[], c, by simp [model_pure, hp], ?_⟩
         simp only [model_pure, hp]
         exact ⟨Trace.nil c, rfl, hr, hp⟩
@@ -480,7 +481,7 @@ theorem ok_spec {γ : Type} {n : Nat} {heavy : Nat → Bool} {len : Nat} (hn : 1
   have hs : c'.sched.start? n heavy = none := by simp [Sched.start?, hpend]
   have hperm : (c'.res.map Prod.fst).Perm (List.range len) := by
     rw [hc.res]
-    exact (hc.reach.complete hn hrun hs).2
+    exact (Sched.complete hn hc.reach hrun hs).2
   have hnext := (Reorder.good_complete hc.buf hperm).1
   simp only [Core.init, Reorder.init] at hm1 hm2
   have hm : m = len := by omega

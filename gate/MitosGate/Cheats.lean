@@ -16,7 +16,7 @@ import Batteries.Data.List.Lemmas
 
 namespace MitosGate.Cheats
 
-export MitosGate.Parallel (Sched mayStart Reach Inv start?_isSome start?_measure finish_measure)
+export MitosGate.Parallel (Sched mayStart Inv start?_isSome start?_measure finish_measure)
 
 open Accept (GateId Cause)
 
@@ -1275,11 +1275,5 @@ def Job.rank (j : Job) : Nat := if j.heavy then 0 else if j.long then 1 else 2
 def order (js : List Job) : List Job := js.mergeSort fun a b => a.rank ≤ b.rank
 
 theorem order_perm (js : List Job) : (order js).Perm js := List.mergeSort_perm _ _
-
-theorem runner_done {n : Nat} {cases : List Case} {s : Sched Job} (hn : 1 ≤ n)
-    (h : Reach n Job.heavy (order (jobs cases)) s) (hr : s.running = [])
-    (hs : s.start? n Job.heavy = none) : s.done.Perm (jobs cases) ∧ s.done.Nodup := by
-  have hp := (h.complete hn hr hs).2.trans (order_perm _)
-  exact ⟨hp, hp.nodup_iff.mpr (jobs_nodup cases)⟩
 
 end MitosGate.Cheats
