@@ -519,7 +519,7 @@ theorem modelArgs_empty (entry : System.FilePath) (config : String) (cached matc
 
 def pluginExport := "plugin.challenge.export"
 
-/-- Only a challenge freshly built against this judgment's model and matched
+/-- Only a challenge built against this judgment's exact model and matched
 to the reference can use this argument. Never supply a plugin solution. -/
 def pluginChallengeArgs (entry : System.FilePath) (config : String) (verified : Bool) : Array String :=
   if verified && config == "comparator.json" then
@@ -1208,7 +1208,7 @@ theorem resolvedExamples_iff (model stdout : String) :
   · rintro ⟨rest, rfl⟩
     exact ⟨rest.toList, by simp⟩
 
-/-- One fresh sandboxed Lake build in the judging directory. Adequacy imports
+/-- One sandboxed Lake build in a private directory, possibly incremental. Adequacy imports
 both the model and Examples. Build the generated challenge alongside it,
 before any plugin code runs. A match saves export and Lake startup work.
 All three comparators still run with the original declarations and checks. -/
@@ -1235,6 +1235,81 @@ def matchModelExports (dir : System.FilePath) (b : Builds) : IO Bool := do
     unless (← runOutput "bwrap" args dir).exitCode == 0 do return false
     return stamp == (← modelStamp b.core dir)
   catch _ => return false
+
+/-- Lake's incremental inputs for just the audited modules and the generated challenge.
+Do not copy hash sidecars. Lake recomputes them from the private copies. -/
+def modelBuildFiles : List String :=
+  modelArtifacts.map ("lib/lean/" ++ ·) ++
+    [modelModule cheatModel, examplesModule cheatModel, adequacyModule cheatModel, referenceModule].flatMap
+      fun mod =>
+        let path := "/".intercalate (mod.splitOn ".")
+        ["lib/lean/" ++ path ++ ".ilean", "lib/lean/" ++ path ++ ".trace", "ir/" ++ path ++ ".c"]
+
+/-- Only a digest can name a build under the core entry. Both mounts of the
+entry are read-only for the comparator and worker builds. -/
+def modelRun (root : System.FilePath) (id : String) : Option System.FilePath :=
+  if isDigest id.toList then some (root / (".models-" ++ id)) else none
+
+theorem modelRun_eq_some_iff (root path : System.FilePath) (id : String) :
+    modelRun root id = some path ↔ isDigest id.toList ∧ root / (".models-" ++ id) = path := by
+  simp [modelRun]
+
+def modelBuildStamp (build : System.FilePath) : IO String := do
+  let out ← runOutput "sha256sum" (#["--"] ++ modelBuildFiles.toArray) build
+  unless out.exitCode == 0 do throw <| IO.userError out.stderr
+  discard <| IO.ofExcept (parseSums modelBuildFiles out.stdout.toList)
+  return out.stdout
+
+def copyModelBuild (src dst : System.FilePath) (stamp : String) : IO Unit := do
+  for f in modelBuildFiles do
+    unless (← (src / f).symlinkMetadata).type == .file do
+      throw <| IO.userError s!"not a regular build file: {f}"
+    copyFile (src / f) (dst / f)
+  unless (← modelBuildStamp dst) == stamp do
+    throw <| IO.userError "the private model build differs from its source"
+
+/-- Build from the audited checkout in a separate, empty workspace once per cheats
+invocation. Never take compiled files from a judgment. The reference stamp from
+the independent export build must match before publishing anything. -/
+private def prepareModelRun (root dest : System.FilePath) (i : Inputs) (b : Builds) : IO Unit :=
+  IO.FS.withTempDir fun tmp => do
+    let dir ← IO.FS.realPath tmp
+    let sources ← modelPins.mapM fun (file, _) => IO.FS.readFile (root / "examples" / "acme" / file)
+    unless (← sha256Many sources) == modelPins.map Prod.snd do return
+    writeJudging dir i [("lakefile.toml", i.lake.lakefile), ("lake-manifest.json", i.lake.manifest),
+      (moduleFile referenceModule, referenceChallenge)]
+    IO.FS.createDirAll (dir / "Models" / "ToyRequire")
+    for (file, _) in modelPins, source in sources do IO.FS.writeFile (dir / file) source
+    unless ← seedJudgeLake dir b true do return
+    unless ← matchModelExports dir b do return
+    let build := dir / ".lake" / "build"
+    let stamp ← modelBuildStamp build
+    copyModelBuild build dest stamp
+    CoreBuild.writeNew (dest / "pending") stamp
+    IO.FS.rename (dest / "pending") (dest / "ready")
+
+/-- Each invocation has its own random name. The core key partitions
+different toolchains, packages, source closures and export plans within it. On
+any miss the private Lake build starts empty, as for a single judgment. -/
+def seedModelBuild (root dir : System.FilePath) (b : Builds) (i : Inputs) : IO Unit := do
+  let some id ← IO.getEnv "MITOS_CHEAT_MODEL_RUN" | return
+  let some parent := b.core.parent | return
+  let some dest := modelRun b.core id | return
+  let some name := b.core.fileName | return
+  let build := dir / ".lake" / "build"
+  try
+    let ready := dest / "ready"
+    unless ← ready.pathExists do
+      IO.FS.withFile (parent / (name ++ ".lock")) .append fun lock => do
+        lock.lock
+        try
+          unless ← dest.pathExists do
+            IO.FS.createDir dest
+            prepareModelRun root dest i b
+        finally lock.unlock
+    copyModelBuild dest build (← IO.FS.readFile ready)
+  catch _ =>
+    if ← build.pathExists then IO.FS.removeDirAll build
 
 /-- On the pinned Lake revision, both build and resolve-deps call loadWorkspace
 before handling targets. The private build sees the original Git pins and locked
@@ -1298,7 +1373,9 @@ def judge (c : Config) (built : BuiltCheck) (corpus : CorpusCheck) (i : Inputs)
       (← atGate .sandbox (dir / "lakefile.toml").pathExists)
     let eligible := modelEligible cached localPackages m.digests && matchesChallenge c.plugin chal
     let resolvedByBuild ← if eligible && seeded then
-        atGate .sandbox (resolveWithModel dir b i.lake)
+        atGate .sandbox do
+          seedModelBuild c.mitosRoot dir b i
+          resolveWithModel dir b i.lake
       else pure false
     unless resolvedByBuild || resolveInComparator do
       let cheat := if localPackages then some i.lake else none

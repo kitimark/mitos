@@ -11,10 +11,11 @@ mounts a build of it read-only. `ensure` makes that build once for each set of i
 are the format of this cache, the commit of the Lean that built the gate, the toolchain pin, core's
 Lake manifest, the package's Lake files and every file of core that the judging directory used to
 hold. The build is an entry of `CacheEntry` under `root`, so a change to any byte of those inputs
-names another entry, and a lookup compares the whole inputs. Each judgment builds its own
-models and plugin. A model can read data files with `include_str`, so a shared build could be
-stale. For the pinned ToyRequire sources only, Accept can prepare two exports from a separate
-reference build. It discards the compiled modules and matches the fresh build before reuse.
+names another entry, and a lookup compares the whole inputs. Each judgment builds in a private
+directory. Models can read data with `include_str`, so only the audited, pinned ToyRequire
+closure and generated challenge can use an incremental build. For these the cheat runner
+prepares one independent build per invocation and checks it against the separate export
+build. Lake still checks each private copy against the workspace before any plugin runs.
 -/
 
 @[expose] public section
