@@ -16,7 +16,7 @@ names.
 
 Most cases run the binary in a copy of the spec's sources (`tree`): `statements.lock`, the root and
 core `lake-manifest.json`, `core/Mitos/Core.lean` and `core/Mitos/Core/`, with `core/.lake/packages`
-a link to the repository's. The binary reads the compiled spec from the `LEAN_PATH` that `lake test`
+and `core/.lake/build` links to the repository's. The binary reads the compiled spec from the `LEAN_PATH` that `lake test`
 gives the driver, as in `Suite.LockHeader`, so a source file that a case adds was never built. The
 toy cases build a small Lake workspace with `LEAN_PATH` unset: a root that requires a `core` package
 whose library has the globs of `core/lakefile.toml`. They run the binary there with the `LEAN_PATH`
@@ -108,7 +108,7 @@ def judge (name : String) (ran : UInt32 × String) (code : UInt32) (want : Pat)
   expect name problem.isNone s!"{problem.getD ""}; output: {text}"
 
 /-- The script's `tree`: a copy of the spec's sources and manifests at `tmp/name`, with core's
-packages linked. -/
+packages and build linked. -/
 def tree (fx : Fx) (name : String) : IO FilePath := do
   let d := fx.tmp / name
   IO.FS.createDirAll (d / "core" / "Mitos")
@@ -123,6 +123,7 @@ where
     IO.FS.createDirAll (d / "core" / ".lake")
     Workspace.runOk "ln" #["-s", (fx.root / "core/.lake/packages").toString,
       (d / "core/.lake/packages").toString]
+    Workspace.linkCoreBuild fx.root d
 
 /-! ## Copies of the repository's spec
 

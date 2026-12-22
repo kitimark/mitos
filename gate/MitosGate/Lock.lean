@@ -191,6 +191,8 @@ structure GitPin where
   name : String
   url : String
   rev : String
+  /-- Lake builds the package from this folder of its checkout, or from the root for `none`. -/
+  subDir : Option String
   deriving DecidableEq, Repr
 
 def duplicatePins (which : String) : List GitPin → List String → List String
@@ -208,13 +210,26 @@ def missingPins (from_ to_ : String) (have_ lack : List GitPin) : List String :=
     if lack.any (·.name == p.name) then none
     else some s!"package {p.name} is in the {from_} lake-manifest.json and missing from the {to_} lake-manifest.json"
 
+/-- The fields, `name` aside, in which two pins differ. -/
+def changedFields (p q : GitPin) : List String :=
+  (if p.url = q.url then [] else ["url"]) ++ (if p.rev = q.rev then [] else ["rev"]) ++
+    if p.subDir = q.subDir then [] else ["subDir"]
+
+theorem changedFields_eq_nil_iff {p q : GitPin} (h : p.name = q.name) :
+    changedFields p q = [] ↔ p = q := by
+  cases p
+  cases q
+  simp only at h
+  simp [changedFields, h]
+
 def changedPins (a b : String) (xs ys : List GitPin) : List String :=
   xs.filterMap fun p =>
     match ys.find? (·.name == p.name) with
     | none => none
     | some q =>
-      if p.url == q.url && p.rev == q.rev then none
-      else some s!"package {p.name} differs between the {a} and {b} lake-manifest.json"
+      match changedFields p q with
+      | [] => none
+      | fs => some s!"package {p.name} differs between the {a} and {b} lake-manifest.json: {", ".intercalate fs}"
 
 /-- How the Git pins `xs` of the manifest called `a` differ from the pins `ys` of the one called `b`. -/
 def gitPinDisagreements (a b : String) (xs ys : List GitPin) : List String :=
@@ -246,14 +261,12 @@ private theorem changedPins_eq_nil_iff (a b : String) (xs ys : List GitPin) :
   | none => simp
   | some y =>
     have hn : y.name = x.name := by simpa using List.find?_some h
-    cases x
-    cases y
-    simp at hn
-    simp [hn]
-    grind
+    have hc : changedFields x y = [] ↔ y = x := (changedFields_eq_nil_iff hn.symm).trans eq_comm
+    simp only [Option.some.injEq, forall_eq', ← hc]
+    split <;> simp_all
 
 /-- Two parsed manifests agree exactly when package names are unique in each,
-both list the same names, and each matching entry has the same URL and revision. -/
+both list the same names, and each matching entry has the same URL, revision and `subDir`. -/
 theorem gitPinDisagreements_eq_nil_iff (a b : String) (xs ys : List GitPin) :
     gitPinDisagreements a b xs ys = [] ↔
     (xs.map GitPin.name).Nodup ∧ (ys.map GitPin.name).Nodup ∧
@@ -263,8 +276,8 @@ theorem gitPinDisagreements_eq_nil_iff (a b : String) (xs ys : List GitPin) :
   simp [gitPinDisagreements, duplicatePins_eq_nil_iff,
     missingPins_eq_nil_iff, changedPins_eq_nil_iff]
 
-/-- The same agreement as sets: names are unique in each manifest, and a pin (name, URL and
-revision) is in one exactly when it is in the other. -/
+/-- The same agreement as sets: names are unique in each manifest, and a pin (name, URL,
+revision and `subDir`) is in one exactly when it is in the other. -/
 theorem gitPinDisagreements_eq_nil_iff_mem (a b : String) (xs ys : List GitPin) :
     gitPinDisagreements a b xs ys = [] ↔
     (xs.map GitPin.name).Nodup ∧ (ys.map GitPin.name).Nodup ∧ ∀ p, p ∈ xs ↔ p ∈ ys := by
@@ -293,58 +306,120 @@ theorem gitPinDisagreements_eq_nil_iff_mem (a b : String) (xs ys : List GitPin) 
     intro x hx' y hf
     exact uniq hy y (List.mem_of_find?_eq_some hf) x ((h x).1 hx') (by simpa using List.find?_some hf)
 
+/-- The packages of the workspaces that are folders of this checkout, each with its folder. Lake
+builds the folder that the manifest names, and gives no warning when the lakefile names another.
+`mitos-core` is the spec, `mitos` the gate that `eval/mutants` runs, and `acme` the plugins that
+`eval/score` scores. -/
+def checkoutPackages : List (Name × String) :=
+  [(.mkSimple "mitos-core", "core"), (.mkSimple "mitos", "."), (.mkSimple "acme", "examples/acme")]
+
+/-- A manifest's path entry for one of `checkoutPackages`. -/
+structure PathEntry where
+  name : Name
+  /-- The folder of this checkout that the package must be. -/
+  folder : String
+  /-- The folder that the manifest names, relative to the manifest's workspace. -/
+  dir : String
+  /-- Whether Lake builds a copy of `dir` that it keeps under `packagesDir`. -/
+  copy : Bool
+
+/-- A path entry with the real paths of `dir` and of `folder`. -/
+structure PathPin extends PathEntry where
+  found : Except String String
+  want : Except String String
+
+def PathPin.problem (which : String) (p : PathPin) : Option String :=
+  let start := s!"path package {p.name.toString (escape := false)} in the {which} lake-manifest.json"
+  if p.copy then some s!"{start} is a copy, not this checkout's {p.folder}"
+  else match p.found, p.want with
+    | .error e, _ => some s!"{start} is at {p.dir}, which cannot be resolved: {e}"
+    | _, .error e => some s!"{start} must be this checkout's {p.folder}, which cannot be resolved: {e}"
+    | .ok f, .ok w => if f = w then none else some s!"{start} is at {p.dir}, not this checkout's {p.folder}"
+
+/-- Lake builds the package from the checkout's own folder, not from a copy or another folder. -/
+def PathPin.Ok (p : PathPin) : Prop :=
+  p.copy = false ∧ ∃ real, p.found = .ok real ∧ p.want = .ok real
+
+theorem PathPin.problem_eq_none_iff (which : String) (p : PathPin) :
+    p.problem which = none ↔ p.Ok := by
+  obtain ⟨⟨name, folder, dir, copy⟩, found, want⟩ := p
+  cases copy <;> cases found <;> cases want <;> simp [PathPin.problem, PathPin.Ok, eq_comm]
+
+/-- What `lock --check` compares of one manifest. -/
+structure Pins where
+  git : List GitPin
+  paths : List PathPin
+
 /-- `eval/diff`, the workspace that requires no package. -/
 def standalone : String := "eval/diff"
 
-/-- The workspaces whose Git pins `lock --check` compares with core's. They come from the upgrade
+/-- The workspaces whose manifests `lock --check` compares with core's. They come from the upgrade
 planner's list, which `bump-lean.sh` holds to the tracked manifests, so a workspace added there is
 compared here too. `manifestStatus` compares the root, and `mitos-gate run-boundary` compares `run`,
 with every other field of its entries. -/
 def dependents : List String :=
   Upgrade.workspaces.filter (!["core", ".", "run", standalone].contains ·)
 
-/-- One line for each dependent manifest whose Git pins cannot be read or are not core's. -/
-def dependentProblems (core : List GitPin) (deps : List (String × Except String (List GitPin))) :
-    List String :=
-  deps.filterMap fun (ws, read) =>
-    match read with
-    | .error e => some e
-    | .ok pins =>
-      match gitPinDisagreements ws "core" pins core with
-      | [] => none
-      | ds => some s!"{ws} and core manifests disagree: {"; ".intercalate ds}"
+/-- How the manifest called `which` differs from core's Git pins and from the checkout's folders. -/
+def manifestProblems (which : String) (core : List GitPin) (pins : Pins) : List String :=
+  (match gitPinDisagreements which "core" pins.git core with
+    | [] => []
+    | ds => [s!"{which} and core manifests disagree: {"; ".intercalate ds}"]) ++
+  pins.paths.filterMap (·.problem which)
 
-/-- No line means that every dependent manifest was read and holds exactly core's Git pins. -/
+/-- No line means that the manifest holds exactly core's Git pins and that Lake builds each of its
+`checkoutPackages` from the checkout's own folder. -/
+theorem manifestProblems_eq_nil_iff (which : String) (core : List GitPin) (pins : Pins) :
+    manifestProblems which core pins = [] ↔
+    ((pins.git.map GitPin.name).Nodup ∧ (core.map GitPin.name).Nodup ∧
+      ∀ p, p ∈ pins.git ↔ p ∈ core) ∧ ∀ p ∈ pins.paths, p.Ok := by
+  simp only [manifestProblems, List.append_eq_nil_iff, List.filterMap_eq_nil_iff,
+    PathPin.problem_eq_none_iff, ← gitPinDisagreements_eq_nil_iff_mem which "core"]
+  refine and_congr_left fun _ => ?_
+  split <;> simp_all
+
+/-- The lines for the dependent manifests that cannot be read or have `manifestProblems`. -/
+def dependentProblems (core : List GitPin) (deps : List (String × Except String Pins)) :
+    List String :=
+  deps.flatMap fun (ws, read) =>
+    match read with
+    | .error e => [e]
+    | .ok pins => manifestProblems ws core pins
+
+/-- No line means that every dependent manifest was read, holds exactly core's Git pins, and has
+Lake build each of its `checkoutPackages` from the checkout's own folder. -/
 theorem dependentProblems_eq_nil_iff (core : List GitPin)
-    (deps : List (String × Except String (List GitPin))) :
+    (deps : List (String × Except String Pins)) :
     dependentProblems core deps = [] ↔
     ∀ d ∈ deps, ∃ pins, d.2 = .ok pins ∧
-      (pins.map GitPin.name).Nodup ∧ (core.map GitPin.name).Nodup ∧ ∀ p, p ∈ pins ↔ p ∈ core := by
-  simp only [dependentProblems, List.filterMap_eq_nil_iff]
+      ((pins.git.map GitPin.name).Nodup ∧ (core.map GitPin.name).Nodup ∧
+        ∀ p, p ∈ pins.git ↔ p ∈ core) ∧ ∀ p ∈ pins.paths, p.Ok := by
+  simp only [dependentProblems, List.flatMap_eq_nil_iff]
   refine forall₂_congr fun d _ => ?_
   obtain ⟨ws, read⟩ := d
   cases read with
   | error e => simp
-  | ok pins =>
-    simp only [Except.ok.injEq, exists_eq_left', ← gitPinDisagreements_eq_nil_iff_mem ws "core"]
-    split <;> simp_all
+  | ok pins => simp [manifestProblems_eq_nil_iff]
 
 example : gitPinDisagreements "root" "core" [] [] = [] := by decide
 
-example : gitPinDisagreements "root" "core" [⟨"a", "u", "1"⟩] [⟨"a", "u", "1"⟩] = [] := by decide
+example : gitPinDisagreements "root" "core" [⟨"a", "u", "1", none⟩] [⟨"a", "u", "1", none⟩] = [] := by decide
 
-example : gitPinDisagreements "root" "core" [⟨"a", "u", "1"⟩] [⟨"a", "u", "2"⟩] =
-    ["package a differs between the root and core lake-manifest.json"] := by decide
+#guard gitPinDisagreements "root" "core" [⟨"a", "u", "1", none⟩] [⟨"a", "u", "2", none⟩] ==
+  ["package a differs between the root and core lake-manifest.json: rev"]
 
-example : gitPinDisagreements "root" "core" [⟨"a", "u", "1"⟩] [] =
+#guard gitPinDisagreements "root" "core" [⟨"a", "u", "1", none⟩] [⟨"a", "u", "1", some "d"⟩] ==
+  ["package a differs between the root and core lake-manifest.json: subDir"]
+
+example : gitPinDisagreements "root" "core" [⟨"a", "u", "1", none⟩] [] =
     ["package a is in the root lake-manifest.json and missing from the core lake-manifest.json"] := by
   decide
 
-example : gitPinDisagreements "root" "core" [] [⟨"a", "u", "1"⟩] =
+example : gitPinDisagreements "root" "core" [] [⟨"a", "u", "1", none⟩] =
     ["package a is in the core lake-manifest.json and missing from the root lake-manifest.json"] := by
   decide
 
-example : gitPinDisagreements "root" "core" [⟨"a", "u", "1"⟩, ⟨"a", "u", "1"⟩] [⟨"a", "u", "1"⟩] =
+example : gitPinDisagreements "root" "core" [⟨"a", "u", "1", none⟩, ⟨"a", "u", "1", none⟩] [⟨"a", "u", "1", none⟩] =
     ["package a is duplicated in the root lake-manifest.json"] := by decide
 
 def specModule (env : Environment) (prefixes : List Name) (n : Name) : Bool :=
@@ -354,6 +429,8 @@ def specModule (env : Environment) (prefixes : List Name) (n : Name) : Bool :=
 
 structure Roots where
   sysroot : System.FilePath
+  /-- The real path of this checkout's core build, when it exists. -/
+  core : Option System.FilePath
   packages : Array (String × System.FilePath)
 
 private def jsonStr (j : Json) (k : String) : Except String String := do
@@ -408,10 +485,40 @@ def parseGitPins (which : String) (j : Json) : Except String (List GitPin) := do
       let rev ← field "rev"
       if badPackageName name then
         throw s!"{which} lake-manifest.json git package {name} lacks a name, url, or rev"
-      pins := pins ++ [⟨name, url, rev⟩]
+      let subDir ← match entry.getObjVal? "subDir" with
+        | .error _ | .ok .null => pure none
+        | .ok (.str s) => pure (some s)
+        | .ok _ => throw s!"{which} lake-manifest.json git package {name} has a subDir that is not a string"
+      pins := pins ++ [⟨name, url, rev, subDir⟩]
     | other =>
       throw s!"{which} lake-manifest.json has unknown package type {other}"
   return pins
+
+/-- The package name that Lake reads from a manifest: `«mitos-core»` is `mitos-core`. -/
+def packageName (s : String) : Name :=
+  match s.toName with
+  | .anonymous => .mkSimple s
+  | n => n
+
+#guard packageName "«mitos-core»" == .mkSimple "mitos-core"
+#guard packageName "mitos-core" == .mkSimple "mitos-core"
+#guard packageName "acme" == .mkSimple "acme"
+
+/-- The entries of `checkoutPackages` in a manifest. -/
+def parsePathEntries (which : String) (j : Json) : Except String (List PathEntry) := do
+  let arr ← (← j.getObjVal? "packages").getArr?
+  arr.toList.filterMapM fun entry => do
+    let name := packageName (← jsonStr entry "name")
+    let some folder := checkoutPackages.lookup name | return none
+    let start := s!"{which} lake-manifest.json package {name.toString (escape := false)}"
+    unless (← jsonStr entry "type") == "path" do
+      throw s!"{start} is not a path package"
+    let .ok dir := jsonStr entry "dir" | throw s!"{start} lacks a dir"
+    let copy ← match entry.getObjVal? "copy" with
+      | .error _ | .ok .null => pure false
+      | .ok (.bool b) => pure b
+      | .ok _ => throw s!"{start} has a copy field that is not a boolean"
+    return some { name, folder, dir, copy }
 
 def readManifest (path : System.FilePath) (which : String) : IO Json := do
   let txt ← try
@@ -432,25 +539,37 @@ def gitPinsOf (which : String) (j : Json) : Except String (List GitPin) := do
   discard <| packageNames which j
   parseGitPins which j
 
+private def realPathOf (p : System.FilePath) : IO (Except String String) := do
+  try return .ok (← realPathNormalized p).toString
+  catch e => return .error s!"{e}"
+
+/-- The pins of the parsed manifest of the workspace at `dir`, which its path entries start from. -/
+private def pinsOf (which : String) (dir : System.FilePath) (j : Json) : IO (Except String Pins) := do
+  match gitPinsOf which j, parsePathEntries which j with
+  | .error e, _ | _, .error e => return .error e
+  | .ok git, .ok entries =>
+    let paths ← entries.mapM fun entry => return { entry with
+      found := ← realPathOf (dir / entry.dir), want := ← realPathOf entry.folder }
+    return .ok { git, paths }
+
+/-- Compare the root manifest with core's and with this checkout's folders. -/
 def manifestStatus : IO UInt32 := do
   try
     let root ← readManifest "lake-manifest.json" "root"
     let core ← readManifest "core/lake-manifest.json" "core"
     discard <| liftExcept (parsePackagesDir root)
-    let rootPins ← liftExcept (gitPinsOf "root" root)
+    let rootPins ← liftExcept (← pinsOf "root" "." root)
     let corePins ← liftExcept (gitPinsOf "core" core)
-    let diff := gitPinDisagreements "root" "core" rootPins corePins
-    if diff.isEmpty then
-      return 0
-    IO.println (ciLine ("root and core manifests disagree: " ++ "; ".intercalate diff))
-    return 1
+    let problems := manifestProblems "root" corePins rootPins
+    for p in problems do
+      IO.println (ciLine p)
+    return if problems.isEmpty then 0 else 1
   catch e =>
     IO.println (ciLine s!"{e}")
     return 1
 
-private def readGitPins (dir : String) : IO (Except String (List GitPin)) := do
-  try
-    return gitPinsOf dir (← readManifest (Upgrade.file dir "lake-manifest.json") dir)
+private def readPins (dir : String) : IO (Except String Pins) := do
+  try pinsOf dir dir (← readManifest (Upgrade.file dir "lake-manifest.json") dir)
   catch e => return .error s!"{e}"
 
 private def standaloneProblem : IO (List String) := do
@@ -461,13 +580,14 @@ private def standaloneProblem : IO (List String) := do
     | .error e => return [s!"{path} must list no packages and use .lake/packages: {e}"]
   catch e => return [s!"{path} cannot be read: {e}"]
 
-/-- Compare the other workspaces' manifests with core's. These workspaces check their packages out
-into core's folder, so another pin there would move the packages that the trusted build reads.
+/-- Compare the other workspaces' manifests with core's and with this checkout's folders. These
+workspaces check their packages out into core's folder, so another pin there would move the packages
+that the trusted build reads.
 `manifestStatus` prints why core's own manifest cannot be read. -/
 def dependentStatus : IO UInt32 := do
-  let .ok core ← readGitPins "core" | return 1
-  let read ← dependents.mapM fun ws => return (ws, ← readGitPins ws)
-  let problems := dependentProblems core read ++ (← standaloneProblem)
+  let .ok core ← readPins "core" | return 1
+  let read ← dependents.mapM fun ws => return (ws, ← readPins ws)
+  let problems := dependentProblems core.git read ++ (← standaloneProblem)
   for p in problems do
     IO.println (ciLine p)
   return if problems.isEmpty then 0 else 1
@@ -515,6 +635,7 @@ def specSource (oleanRoot : System.FilePath) (mod : Name) : Option System.FilePa
 
 def loadRoots : IO Roots := do
   let sysroot ← realPathNormalized ((← findSysroot) / "lib" / "lean")
+  let core ← try some <$> realPathNormalized (System.mkFilePath coreBuildSuffix) catch _ => pure none
   let loaded : Option (System.FilePath × List String) ← try
     let j ← readManifest "lake-manifest.json" "root"
     pure (some (← liftExcept (parsePackagesDir j), ← liftExcept (packageNames "root" j)))
@@ -526,7 +647,7 @@ def loadRoots : IO Roots := do
       let pkgRoot := dir / name
       if ← pkgRoot.isDir then
         packages := packages.push (name, ← realPathNormalized pkgRoot)
-  return { sysroot, packages }
+  return { sysroot, core, packages }
 
 def underComponents (dir root : List String) : Bool :=
   !dir.isEmpty && dir.isPrefixOf root
@@ -541,8 +662,8 @@ def packageAtComponents (packages : List (String × List String)) (root : List S
       best
   best.map (·.1)
 
-def originOfComponents (sysroot : List String) (packages : List (String × List String))
-    (mod : Name) (root : List String) (shown : String) : Except String Origin :=
+def originOfComponents (sysroot : List String) (core : Option (List String))
+    (packages : List (String × List String)) (mod : Name) (root : List String) (shown : String) : Except String Origin :=
   match packageAtComponents packages root with
   | some name =>
     if (`Mitos.Core).isPrefixOf mod then
@@ -552,13 +673,27 @@ def originOfComponents (sysroot : List String) (packages : List (String × List 
   | none =>
     if root == sysroot then
       .ok .toolchain
-    else if coreBuildSuffix.isSuffixOf root && (`Mitos.Core).isPrefixOf mod then
+    else if core == some root && (`Mitos.Core).isPrefixOf mod then
       .ok .spec
     else
       .error s!"module {mod} .olean at {shown} is not the toolchain, core's build, or a package in the root manifest"
 
+/-- Only a `Mitos.Core` module that was compiled into this checkout's own core build is spec. -/
+theorem originOfComponents_spec {sysroot root : List String} {core : Option (List String)}
+    {packages : List (String × List String)} {mod : Name} {shown : String}
+    (h : originOfComponents sysroot core packages mod root shown = .ok .spec) :
+    core = some root ∧ (`Mitos.Core).isPrefixOf mod = true := by
+  unfold originOfComponents at h
+  split at h
+  · split at h <;> simp at h
+  · split at h
+    · simp at h
+    · split at h
+      · simp_all
+      · simp at h
+
 def originOf (roots : Roots) (mod : Name) (root : System.FilePath) : Except String Origin :=
-  originOfComponents roots.sysroot.components
+  originOfComponents roots.sysroot.components (roots.core.map (·.components))
     (roots.packages.toList.map fun (n, dir) => (n, dir.components)) mod root.components (toString root)
 
 example : underComponents [".lake", "packages", "badname"]

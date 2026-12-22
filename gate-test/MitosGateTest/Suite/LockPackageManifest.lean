@@ -26,12 +26,22 @@ open Workspace (writeFile runGate runProc isolatedTimeoutMs)
   (MitosGate.Lock.dependents ++ [MitosGate.Lock.standalone]).map (· ++ "/lake-manifest.json")
 
 /-- A manifest entry. The package deliberately has no checkout. Only the manifests refer to it. -/
-def package (rev : Option String) (name : String := "toyext") (type : String := "git") : Lean.Json :=
+def package (rev : Option String) (name : String := "toyext") (type : String := "git")
+    (extra : List (String × Lean.Json) := []) : Lean.Json :=
   let fields : List (String × Lean.Json) := [
     ("type", type), ("name", name), ("url", "file:///pkg"), ("scope", ""),
     ("inherited", false), ("configFile", "lakefile.toml"), ("manifestFile", "lake-manifest.json")
   ]
-  Lean.Json.mkObj (fields ++ rev.toList.map fun r => ("rev", Lean.Json.str r))
+  Lean.Json.mkObj (fields ++ rev.toList.map (fun r => ("rev", Lean.Json.str r)) ++ extra)
+
+/-- The entry Lake writes for a package that is a folder. Lake puts `mitos-core` in `«»`. -/
+def pathPackage (name dir : String) (extra : List (String × Lean.Json) := [("copy", false)]) :
+    Lean.Json :=
+  let fields : List (String × Lean.Json) := [
+    ("type", "path"), ("name", name), ("scope", ""), ("inherited", false), ("dir", dir),
+    ("configFile", "lakefile.toml"), ("manifestFile", "lake-manifest.json")
+  ]
+  Lean.Json.mkObj (fields ++ extra)
 
 def manifestOf (packages : List Lean.Json) (packagesDir : String := ".lake/packages") : String :=
   (Lean.Json.mkObj [
@@ -123,9 +133,13 @@ def withCleanSpec (ctx : Context) (act : CleanSpec → CheckM Unit) : CheckM Uni
     expect "the toy spec has its own definition and no external entries"
       (lines.any (·.startsWith "def Mitos.Core.Spec.cleanSpec ") && !lines.any (·.startsWith "ext ")) lock
 
-    let runCheck (dir : FilePath) (entries : List String) :=
+    let ownBuild (dir : FilePath) : IO Unit := do
+      unless ← (dir / "core/.lake/build").pathExists do Workspace.linkCoreBuild clean dir
+    let runCheck (dir : FilePath) (entries : List String) := do
+      ownBuild dir
       runLock root dir (String.intercalate ":" (entries ++ [lp])) path #["--check"]
-    let runAsIs (dir : FilePath) (args : Array String) :=
+    let runAsIs (dir : FilePath) (args : Array String) := do
+      ownBuild dir
       runLock root dir lp path args (dependents := false)
     act { tmp, lock, runCheck, runAsIs }
 
@@ -138,7 +152,9 @@ def refusals : List (String × List Lean.Json × (String → String)) :=
    ("a path package named like a git package", [ok, package none (type := "path")],
      (s!"{·} lake-manifest.json duplicates package toyext")),
    ("an unknown package type", [package (some "aaa") (type := "svn")],
-     (s!"{·} lake-manifest.json has unknown package type svn"))] ++
+     (s!"{·} lake-manifest.json has unknown package type svn")),
+   ("a subDir that is not a string", [package (some "aaa") (extra := [("subDir", 1)])],
+     (s!"{·} lake-manifest.json git package toyext has a subDir that is not a string"))] ++
   ["a/b", "a\\b", "..", ".", ""].map fun name =>
     (s!"a package named {repr name}", [package (some "aaa") name],
       (s!"{·} lake-manifest.json package name {name} is not a single path component"))
@@ -173,7 +189,9 @@ def dependentCases (spec : CleanSpec) : CheckM Unit := do
   for ws in MitosGate.Lock.dependents do
     let differ := s!"{ws} and core manifests disagree: package "
     check "another revision" ws (some (manifest (some "bbb")))
-      (differ ++ s!"toyext differs between the {ws} and core lake-manifest.json")
+      (differ ++ s!"toyext differs between the {ws} and core lake-manifest.json: rev")
+    check "another subDir" ws (some (manifestOf [package (some "aaa") (extra := [("subDir", "sub")])]))
+      (differ ++ s!"toyext differs between the {ws} and core lake-manifest.json: subDir")
     check "a package core lacks" ws (some (manifestOf [ok, package (some "aaa") "extra"]))
       (differ ++ s!"extra is in the {ws} lake-manifest.json and missing from the core lake-manifest.json")
     check "a missing package" ws (some (manifestOf []))
@@ -196,6 +214,50 @@ def dependentCases (spec : CleanSpec) : CheckM Unit := do
   expectLock "lock writes without the other workspaces" (← spec.runAsIs dir #[]) 0
     ["wrote statements.lock"]
 
+/-- The path entries of the root and of the workspaces that require it (#448). Every manifest agrees
+on its Git packages, so only the planted path entry can fail a case. -/
+def pathCases (spec : CleanSpec) : CheckM Unit := do
+  let ok := package (some "aaa")
+  let core := "«mitos-core»"
+  let check (label ws : String) (entries : List Lean.Json) (term : Option String) : CheckM Unit := do
+    let dir := spec.tmp / s!"path-{ws.replace "/" "-"}-{label.replace " " "-"}"
+    writeSpec dir
+    writeFile dir "statements.lock" spec.lock
+    for d in ["elsewhere/core", "core/copy", "examples/acme"] do IO.FS.createDirAll (dir / d)
+    for d in [dir, dir / "core"] do writeFile d "lake-manifest.json" (manifest (some "aaa"))
+    writeDependents dir
+    writeFile (dir / ws) "lake-manifest.json" (manifestOf (ok :: entries))
+    let out ← spec.runAsIs dir #["--check"]
+    let passed := ["statements.lock up to date", "every spec module is reached"]
+    expectLock s!"{ws}: {label}" out (if term.isSome then 1 else 0) (term.toList ++ passed)
+  let which (ws : String) := if ws == "." then "root" else ws
+  -- The spellings of the tracked manifests, which all name one folder.
+  for (ws, name, dir) in [(".", core, "core"), ("examples/acme", core, "../../core"),
+      ("eval/score", core, "../../examples/acme/../../core"), ("eval/mutants", core, "../../core"),
+      ("eval/mutants", "mitos", "../.."), ("eval/score", "acme", "../../examples/acme")] do
+    check s!"{name} at {dir.replace "/" "_"}" ws [pathPackage name dir] none
+  check "no copy field" "." [pathPackage core "core" []] none
+  for ws in "." :: MitosGate.Lock.dependents do
+    let up := if ws == "." then "" else "../../"
+    let entry := s!"path package mitos-core in the {which ws} lake-manifest.json is "
+    check "another folder that ends in core" ws [pathPackage core (up ++ "elsewhere/core")]
+      (entry ++ s!"at {up}elsewhere/core, not this checkout's core")
+    check "a folder under core" ws [pathPackage core (up ++ "core/copy")]
+      (entry ++ s!"at {up}core/copy, not this checkout's core")
+    check "a folder that is not there" ws [pathPackage core (up ++ "missing")]
+      (entry ++ s!"at {up}missing, which cannot be resolved")
+    check "a copy of core" ws [pathPackage core (up ++ "core") [("copy", true)]]
+      (entry ++ "a copy, not this checkout's core")
+    let bad := s!"{which ws} lake-manifest.json package mitos-core "
+    check "core without a dir" ws [package none core "path"] (bad ++ "lacks a dir")
+    check "a copy field that is not a boolean" ws [pathPackage core (up ++ "core") [("copy", "no")]]
+      (bad ++ "has a copy field that is not a boolean")
+    check "core from Git" ws [package (some "aaa") core] (bad ++ "is not a path package")
+  check "another gate" "eval/mutants" [pathPackage "mitos" "../../elsewhere"]
+    "path package mitos in the eval/mutants lake-manifest.json is at ../../elsewhere, not this checkout's ."
+  check "other plugins" "eval/score" [pathPackage "acme" "../../elsewhere"]
+    "path package acme in the eval/score lake-manifest.json is at ../../elsewhere, not this checkout's examples/acme"
+
 def run (ctx : Context) : CheckM Unit :=
   withCleanSpec ctx fun spec => do
     let check (name base : String) (core : Option String) (code : UInt32)
@@ -213,6 +275,13 @@ def run (ctx : Context) : CheckM Unit :=
     let reached := "every spec module is reached"
     check "different pins" same (some (manifest (some "bbb"))) 1 ["toyext", "disagree", valid, reached]
     check "identical pins" same (some same) 0 [valid]
+    let sub (v : Lean.Json) := manifestOf [package (some "aaa") (extra := [("subDir", v)])]
+    let differ := "root and core manifests disagree: package toyext differs between the root and core lake-manifest.json: subDir"
+    check "a subDir only in the root" (sub "sub") (some same) 1 [differ, valid, reached]
+    check "a subDir only in core" same (some (sub "sub")) 1 [differ, valid, reached]
+    check "different subDirs" (sub "sub") (some (sub "other")) 1 [differ, valid, reached]
+    check "identical subDirs" (sub "sub") (some (sub "sub")) 0 [valid]
+    check "a null subDir and none" (sub .null) (some same) 0 [valid]
     check "malformed JSON" "{not json" (some same) 1 ["not JSON", valid, reached]
     check "missing core manifest" same none 1 ["cannot be read"]
     check "missing git revision" (manifest none) (some same) 1 ["toyext", "lacks a name, url, or rev"]
@@ -223,6 +292,7 @@ def run (ctx : Context) : CheckM Unit :=
       check s!"root with {label}" bad (some same) 1 [MitosGate.ciLine (message "root"), valid, reached]
       check s!"core with {label}" same (some bad) 1 [MitosGate.ciLine (message "core"), valid, reached]
     dependentCases spec
+    pathCases spec
 
 @[mitos_suite] def suite : Suite := { module := this_module%, run }
 

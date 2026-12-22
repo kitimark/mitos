@@ -24,11 +24,14 @@ def build (t : Toy) (name : String) : IO Unit := do
   discard <| lake t.dir #["update"]
   discard <| lake (t.dir / "core") #["build"]
 
-def refuse (t : Toy) (label : String) (terms : List String) : CheckM Unit := do
-  let (lp, path) ← lakePaths t.root t.dir
+def refuseWith (t : Toy) (lp path label : String) (terms : List String) : CheckM Unit := do
   let before ← IO.FS.readFile (t.dir / "statements.lock")
   expectLock label (← runLock t.root t.dir lp path #["--check"]) 1 terms
   expect s!"{label} without rewriting the lock" ((← IO.FS.readFile (t.dir / "statements.lock")) == before)
+
+def refuse (t : Toy) (label : String) (terms : List String) : CheckM Unit := do
+  let (lp, path) ← lakePaths t.root t.dir
+  refuseWith t lp path label terms
 
 def refusals (t : Toy) (sentinel : FilePath) : CheckM Unit := do
   writeFile t.repo "ToyExt/Axiom.lean" "namespace ToyExt.Axiom\naxiom boom : Nat\nend ToyExt.Axiom\n"
@@ -121,7 +124,7 @@ def packageRoot (t : Toy) (name dir label : String) : CheckM Unit := do
   expect s!"{name} builds X in its package" (← (base / dest / "lib/lean/Mitos/Core/X.olean").pathExists)
   refuse t label [s!"module Mitos.Core.X is Mitos.Core.* but its .olean is in package {name}"]
 
-def coreRoot (t : Toy) (name dir label : String) : CheckM Unit := do
+def coreRoot (t : Toy) (name dir label : String) (terms : List String) : CheckM Unit := do
   writeFile t.repo "Mitos/Core/Plant.lean" "def planted : Nat := 1\n"
   writeFile t.dir "core/Mitos/Core/Spec.lean" "import Mitos.Core.Plant
 namespace Mitos.Core.Spec
@@ -136,7 +139,50 @@ end Mitos.Core.Spec
   if dir != "core/.lake/build" then
     runOk "cp" #[(t.dir / "core/.lake/build/lib/lean/Mitos/Core/Spec.olean").toString,
       (modules / "Spec.olean").toString]
-  refuse t label ["Mitos.Core.Plant", "does not exist"]
+  refuse t label ("Mitos.Core.Plant" :: terms)
+
+/-- The compiled file is in no build that the lock reads. -/
+def outside : String := "is not the toolchain, core's build, or a package in the root manifest"
+
+/-- A second spec in the checkout, compiled and with its source at `other/core`, so that its path ends
+as core's does (#448). Its meaning differs from core's, and the lock of either must not pass for
+the other's. -/
+def otherCore (t : Toy) : CheckM Unit := do
+  let library := "\ndefaultTargets = [\"Spec\"]\n\n[[lean_lib]]\nname = \"Spec\"\nroots = [\"Mitos.Core.Spec\"]\n"
+  let require (name dir : String) := s!"\n[[require]]\nname = \"{name}\"\npath = \"{dir}\"\n"
+  let write (dir name value : String) : IO Unit := do
+    writeFile t.dir s!"{dir}/lakefile.toml" (s!"name = \"{name}\"" ++ library)
+    writeFile t.dir s!"{dir}/Mitos/Core/Spec.lean"
+      s!"namespace Mitos.Core.Spec\ndef meaning : Nat := {value}\nend Mitos.Core.Spec\n"
+    for args in [#["update"], #["build"]] do discard <| lake (t.dir / dir) args
+  let refuseOther (label : String) (terms : List String) : CheckM Unit := do
+    let lp ← lake t.dir #["env", "printenv", "LEAN_PATH"]
+    expect s!"{label}: Lake puts other/core's build first"
+      (lp.startsWith (t.dir / "other/core/.lake/build/lib/lean").toString) lp
+    refuseWith t lp (← lake t.dir #["env", "printenv", "PATH"]) label ("Mitos.Core.Spec" :: outside :: terms)
+  writeFile t.dir "other/core/lean-toolchain" (← IO.FS.readFile (t.root / "lean-toolchain"))
+  write "core" "mitos-core" "1"
+  write "other/core" "mitos-core" "2"
+  let root := "name = \"toy-root\"\n" ++ require "mitos-core" "core"
+  writeFile t.dir "lakefile.toml" root
+  discard <| lake t.dir #["update"]
+  discard <| t.lock "lock the checkout's core"
+
+  -- The root lakefile still names core. Lake builds what the manifest names.
+  let manifest := t.dir / "lake-manifest.json"
+  let honest ← IO.FS.readFile manifest
+  let moved := honest.replace "\"dir\": \"core\"" "\"dir\": \"other/core\""
+  expect "the root manifest names core's folder once" ((honest.splitOn "\"dir\": \"core\"").length == 2) honest
+  IO.FS.writeFile manifest moved
+  refuseOther "a root manifest that moves mitos-core is refused"
+    ["path package mitos-core in the root lake-manifest.json is at other/core, not this checkout's core"]
+
+  -- Another package, listed first, with mitos-core where it belongs.
+  write "other/core" "stranger" "2"
+  writeFile t.dir "lakefile.toml"
+    ("name = \"toy-root\"\n" ++ require "stranger" "other/core" ++ require "mitos-core" "core")
+  discard <| lake t.dir #["update"]
+  refuseOther "another package's Mitos.Core.Spec in a folder named core is refused" []
 
 /-- Lake targets a writable scratch prefix. Only the gate sees it as LEAN_SYSROOT.
 Use Init.Prelude alone so that this prefix needs just one real toolchain module. -/
@@ -206,9 +252,10 @@ def run (ctx : Context) : CheckM Unit :=
     let tool := tmp / "tool"
     toolRoot (← setup root tool) (tool / "sysroot")
     coreRoot (← setup root (tmp / "core")) "outbuild" "core/.lake/build"
-      "a package buildDir at core's build is refused"
+      "a package buildDir at core's build is refused" ["does not exist"]
     coreRoot (← setup root (tmp / "suffix")) "suffixbuild" "x/core/.lake/build"
-      "a package buildDir whose path only ends like core's build is refused"
+      "a package buildDir whose path only ends like core's build is refused" [outside]
+    otherCore (← setup root (tmp / "other"))
 
 @[mitos_suite] def suite : Suite := { module := this_module%, run }
 
