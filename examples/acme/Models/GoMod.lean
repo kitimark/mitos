@@ -89,7 +89,7 @@ def fact : Entry → Mitos.Fact
   | (kind, start, path) =>
     { kind := kind
       ident := { kind := "go-module", key := String.ofList path }
-      span := { start := start, len := Mitos.utf8Len path }
+      span := { start := start, len := String.utf8Len path }
       scope := .runtime }
 
 def facts (s : String) : List Mitos.Fact := (entries s).map fact
@@ -163,7 +163,7 @@ theorem mem_readingsFrom {mode : Mode} {ls : List (Nat × List Char)} {offset : 
 
 theorem entries_anchored {s : String} {kind : Mitos.FactKind} {start : Nat} {path : List Char}
     (h : ((kind, start, path) : Entry) ∈ entries s) :
-    Mitos.Span.text ⟨start, Mitos.utf8Len path⟩ s.toList = some path := by
+    Mitos.Span.text ⟨start, String.utf8Len path⟩ s.toList = some path := by
   obtain ⟨⟨offset, reading⟩, hr, he⟩ := List.mem_filterMap.1 h
   have hg : reading = .gives kind start path := by
     cases reading with
@@ -178,7 +178,7 @@ theorem entries_anchored {s : String} {kind : Mitos.FactKind} {start : Nat} {pat
   obtain ⟨pre', post', hs, ho, -⟩ := Mitos.Span.text_eq_some.1 (Mitos.mem_lines hl)
   refine Mitos.Span.text_eq_some.2 ⟨pre' ++ pre, post ++ post', ?_, ?_, rfl⟩
   · simp only [hs, hline, List.append_assoc]
-  · simp only [Mitos.utf8Len_append, ho, hstart]
+  · simp only [String.utf8Len_append, ho, hstart]
 
 theorem facts_anchored {s : String} {f : Mitos.Fact} (h : f ∈ facts s) :
     f.span.text s.toList = some f.ident.key.toList := by

@@ -13,7 +13,7 @@ def wholeLineAsPackage : Mitos.GoldenFile where
 
 def charOffsetNotByteOffset : Mitos.GoldenFile where
   file := "require é\nrequire left-pad\n"
-  facts := [fact 0 "é".toList, fact (Mitos.utf8Len "require é\n".toList) "left-pad".toList]
+  facts := [fact 0 "é".toList, fact (String.utf8Len "require é\n".toList) "left-pad".toList]
 
 def commentedOutLine : Mitos.GoldenFile where
   file := "# require left-pad\n"
@@ -26,7 +26,7 @@ theorem model.adequate : model.Adequate model.examples := by
   have h1 := golden_of_requirements (g := wholeLineAsPackage) [(0, "left-pad".toList)]
     (by decide) rfl
   have h2 := golden_of_requirements (g := charOffsetNotByteOffset)
-    [(0, "é".toList), (Mitos.utf8Len "require é\n".toList, "left-pad".toList)] (by decide) rfl
+    [(0, "é".toList), (String.utf8Len "require é\n".toList, "left-pad".toList)] (by decide) rfl
   have h3 := golden_of_requirements (g := commentedOutLine) [] (by decide) rfl
   refine ⟨?_, ?_, wholeLineAsPackage, .head _, commentedOutLine, .tail _ (.tail _ (.head _)),
     _, .head _, fun _ h => absurd h List.not_mem_nil⟩

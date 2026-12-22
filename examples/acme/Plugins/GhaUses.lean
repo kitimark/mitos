@@ -43,7 +43,7 @@ theorem lines_go_ge (s : List Char) (o : Nat) (r : List Char) :
 /-- Each line ends before every later line starts. -/
 theorem lines_go_pairwise (s : List Char) (o : Nat) (r : List Char) :
     (Mitos.lines.go s o r).Pairwise
-      (fun p q : Nat × List Char => p.1 + Mitos.utf8Len p.2 < q.1) := by
+      (fun p q : Nat × List Char => p.1 + String.utf8Len p.2 < q.1) := by
   induction s generalizing o r with
   | nil => simp [Mitos.lines.go]
   | cons c rest ih =>
@@ -53,8 +53,8 @@ theorem lines_go_pairwise (s : List Char) (o : Nat) (r : List Char) :
       intro q hq
       have h1 := lines_go_ge rest _ _ q hq
       have h2 := Char.utf8Size_pos '\n'
-      show o + Mitos.utf8Len r.reverse < q.1
-      rw [Mitos.utf8Len_reverse]
+      show o + String.utf8Len r.reverse < q.1
+      rw [String.utf8Len_reverse]
       omega
     · simp only [Mitos.lines.go, hc, ite_false]
       exact ih _ _
@@ -77,13 +77,13 @@ theorem factsFrom_ge {b : Nat} : ∀ (st : Models.GhaUses.State) (ls : List (Nat
         simp only [Option.map_some, Option.toList_some, List.mem_singleton] at hf
         subst hf
         have h1 : b ≤ o := hls _ List.mem_cons_self
-        show b ≤ o + Mitos.utf8Len u.pre
+        show b ≤ o + String.utf8Len u.pre
         omega
     · exact ih st' (fun p hp => hls p (List.mem_cons_of_mem _ hp)) f hf
 
 /-- Facts read from lines in increasing byte order start in strictly increasing order. -/
 theorem factsFrom_pairwise : ∀ (st : Models.GhaUses.State) (ls : List (Nat × List Char)),
-    ls.Pairwise (fun p q : Nat × List Char => p.1 + Mitos.utf8Len p.2 < q.1) →
+    ls.Pairwise (fun p q : Nat × List Char => p.1 + String.utf8Len p.2 < q.1) →
       (Models.GhaUses.factsFrom st ls).Pairwise
         (fun f g => f.span.start < g.span.start) := by
   intro st ls
@@ -103,15 +103,15 @@ theorem factsFrom_pairwise : ∀ (st : Models.GhaUses.State) (ls : List (Nat × 
       refine List.Pairwise.cons ?_ hrest
       intro g hg
       have hu := Models.GhaUses.step_anchor hs
-      have hg' := factsFrom_ge (b := o + Mitos.utf8Len line + 1) st' rest
+      have hg' := factsFrom_ge (b := o + String.utf8Len line + 1) st' rest
         (fun p hp => by
-          have h3 : o + Mitos.utf8Len line < p.1 := hhead p hp
+          have h3 : o + String.utf8Len line < p.1 := hhead p hp
           omega) g hg
-      have hlen : Mitos.utf8Len line =
-          Mitos.utf8Len u.pre + Mitos.utf8Len u.name + Mitos.utf8Len u.post := by
+      have hlen : String.utf8Len line =
+          String.utf8Len u.pre + String.utf8Len u.name + String.utf8Len u.post := by
         rw [hu]
-        simp only [Mitos.utf8Len_append]
-      show o + Mitos.utf8Len u.pre < g.span.start
+        simp only [String.utf8Len_append]
+      show o + String.utf8Len u.pre < g.span.start
       omega
 
 theorem anchored : Mitos.Anchored extractor := by

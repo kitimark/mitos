@@ -138,9 +138,9 @@ def lex.go : Nat → List Char → Nat → List Token
   | _ + 1, [], _ => []
   | n + 1, c :: cs, start =>
     match step (c :: cs) with
-    | (none, text, rest) => lex.go n rest (start + Mitos.utf8Len text)
+    | (none, text, rest) => lex.go n rest (start + String.utf8Len text)
     | (some kind, text, rest) =>
-      ⟨kind, start, text⟩ :: lex.go n rest (start + Mitos.utf8Len text)
+      ⟨kind, start, text⟩ :: lex.go n rest (start + String.utf8Len text)
 
 def lex (cs : List Char) : List Token := lex.go (cs.length + 1) cs 0
 
@@ -278,14 +278,14 @@ theorem go_fuel (n m : Nat) (cs : List Char) (start : Nat)
           have := congrArg List.length hcat
           have : 0 < text.length := List.length_pos_iff.2 hne
           simp at *; omega
-        have e := ih (m := m) rest (start + Mitos.utf8Len text) (by simp at hn; omega)
+        have e := ih (m := m) rest (start + String.utf8Len text) (by simp at hn; omega)
           (by simp at hm; omega)
         rw [lex.go, lex.go, hstep]
         cases k <;> simp [e]
 
 theorem lex.go_anchor (n : Nat) (cs : List Char) (start : Nat) :
     ∀ t ∈ lex.go n cs start,
-      ∃ pre post, cs = pre ++ t.text ++ post ∧ t.start = start + Mitos.utf8Len pre := by
+      ∃ pre post, cs = pre ++ t.text ++ post ∧ t.start = start + String.utf8Len pre := by
   induction n generalizing cs start with
   | zero => simp [lex.go]
   | succ n ih =>
@@ -298,8 +298,8 @@ theorem lex.go_anchor (n : Nat) (cs : List Char) (start : Nat) :
       rw [hstep] at hs
       obtain ⟨hcat, -⟩ := hs
       simp only at hcat
-      have hrest : ∀ t ∈ lex.go n rest (start + Mitos.utf8Len text), ∃ pre post,
-          c :: cs = pre ++ t.text ++ post ∧ t.start = start + Mitos.utf8Len pre := by
+      have hrest : ∀ t ∈ lex.go n rest (start + String.utf8Len text), ∃ pre post,
+          c :: cs = pre ++ t.text ++ post ∧ t.start = start + String.utf8Len pre := by
         intro t ht'
         obtain ⟨pre, post, h1, h2⟩ := ih rest _ t ht'
         refine ⟨text ++ pre, post, ?_, ?_⟩
@@ -314,17 +314,17 @@ theorem lex.go_anchor (n : Nat) (cs : List Char) (start : Nat) :
         · exact hrest t ht
 
 theorem mem_lex_anchor {cs : List Char} {t : Token} (h : t ∈ lex cs) :
-    ∃ pre post, cs = pre ++ t.text ++ post ∧ t.start = Mitos.utf8Len pre := by
+    ∃ pre post, cs = pre ++ t.text ++ post ∧ t.start = String.utf8Len pre := by
   simpa using lex.go_anchor _ cs 0 t h
 
 theorem mem_tokens_anchor {cs : List Char} {t : Token} (h : t ∈ tokens cs) :
-    ∃ pre post, cs = pre ++ t.text ++ post ∧ t.start = Mitos.utf8Len pre :=
+    ∃ pre post, cs = pre ++ t.text ++ post ∧ t.start = String.utf8Len pre :=
   mem_lex_anchor (List.mem_filter.1 h).1
 
 theorem quote_split {pre post rest : List Char} {q : Char} (hq : q.utf8Size = 1)
     (hl : rest.getLast? = some q) :
     ∃ pre' post', pre ++ q :: rest ++ post = pre' ++ rest.dropLast ++ post' ∧
-      Mitos.utf8Len pre' = Mitos.utf8Len pre + 1 := by
+      String.utf8Len pre' = String.utf8Len pre + 1 := by
   obtain ⟨ys, rfl⟩ := List.getLast?_eq_some_iff.1 hl
   exact ⟨pre ++ [q], [q] ++ post, by simp, by simp [hq]⟩
 
@@ -332,7 +332,7 @@ theorem quote_split {pre post rest : List Char} {q : Char} (hq : q.utf8Size = 1)
 `plain?` gives. -/
 theorem plain?_anchor {cs : List Char} {t : Token} {o : Nat} {p : List Char}
     (h : t ∈ tokens cs) (hp : t.plain? = some (o, p)) :
-    ∃ pre post, cs = pre ++ p ++ post ∧ Mitos.utf8Len pre = o := by
+    ∃ pre post, cs = pre ++ p ++ post ∧ String.utf8Len pre = o := by
   obtain ⟨pre, post, hcs, hstart⟩ := mem_tokens_anchor h
   obtain ⟨kind, start, text⟩ := t
   simp only at hcs hstart
@@ -360,12 +360,12 @@ theorem plain?_anchor {cs : List Char} {t : Token} {o : Nat} {p : List Char}
   · simp at hp
 
 /-- Every nonempty token consumes at least one byte. -/
-theorem utf8Len_pos {cs : List Char} (h : cs ≠ []) : 0 < Mitos.utf8Len cs := by
+theorem utf8Len_pos {cs : List Char} (h : cs ≠ []) : 0 < String.utf8Len cs := by
   cases cs with
   | nil => exact absurd rfl h
   | cons c cs =>
-    rw [Mitos.utf8Len_cons]
-    exact Nat.add_pos_left c.utf8Size_pos _
+    rw [String.utf8Len_cons]
+    exact Nat.add_pos_right _ c.utf8Size_pos
 
 /-- Fuel may run out early. Every token we do emit starts at or beyond the
 initial byte position, and the next step starts strictly later. -/
@@ -381,8 +381,8 @@ theorem lex_go_sorted (n : Nat) (cs : List Char) (start : Nat) :
       have hs := (step_spec (c :: cs) (by simp)).2
       rcases hstep : step (c :: cs) with ⟨k, text, rest⟩
       rw [hstep] at hs
-      obtain ⟨bound, sorted⟩ := ih rest (start + Mitos.utf8Len text)
-      have later : ∀ t ∈ lex.go n rest (start + Mitos.utf8Len text), start < t.start :=
+      obtain ⟨bound, sorted⟩ := ih rest (start + String.utf8Len text)
+      have later : ∀ t ∈ lex.go n rest (start + String.utf8Len text), start < t.start :=
         fun t ht => Nat.lt_of_lt_of_le (Nat.lt_add_of_pos_right (utf8Len_pos hs)) (bound t ht)
       rw [lex.go, hstep]
       cases k with

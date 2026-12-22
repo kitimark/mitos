@@ -13,7 +13,7 @@ def commentChars : List Char := "# ".toList
 def fact (o : Nat) (name : List Char) : Mitos.Fact :=
   { kind := .requires
     ident := { kind := "toy", key := String.ofList name }
-    span := { start := o + Mitos.utf8Len prefixChars, len := Mitos.utf8Len name } }
+    span := { start := o + String.utf8Len prefixChars, len := String.utf8Len name } }
 
 def ofLine (p : Nat × List Char) : Option Mitos.Fact :=
   if prefixChars.isPrefixOf p.2 then some (fact p.1 (p.2.drop prefixChars.length))

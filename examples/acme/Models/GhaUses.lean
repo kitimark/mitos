@@ -321,10 +321,10 @@ abbrev Entry : Type := Nat × List Char
 def toFact (e : Entry) : Mitos.Fact :=
   { kind := .requires
     ident := { kind := "gha-uses", key := String.ofList e.2 }
-    span := { start := e.1, len := Mitos.utf8Len e.2 }
+    span := { start := e.1, len := String.utf8Len e.2 }
     scope := .build }
 
-def entry (o : Nat) (u : Use) : Entry := (o + Mitos.utf8Len u.pre, u.name)
+def entry (o : Nat) (u : Use) : Entry := (o + String.utf8Len u.pre, u.name)
 
 def fact (o : Nat) (u : Use) : Mitos.Fact := toFact (entry o u)
 
@@ -428,7 +428,7 @@ theorem facts_anchored {s : String} {f : Mitos.Fact} (h : f ∈ facts s) :
           have hu := step_anchor hs
           refine Mitos.Span.text_eq_some.2 ⟨pre ++ u.pre, u.post ++ post, ?_, ?_, ?_⟩
           · simp only [fact, toFact, entry, String.toList_ofList, hsrc, hu, List.append_assoc]
-          · simp only [fact, toFact, entry, Mitos.utf8Len_append, ho]
+          · simp only [fact, toFact, entry, String.utf8Len_append, ho]
           · simp [fact, toFact]
       · exact ih st' (fun p hp => hls p (List.mem_cons_of_mem _ hp)) f hf
   exact key .empty _ (fun _ hp => hp) f h

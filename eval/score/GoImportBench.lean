@@ -13,7 +13,7 @@ open Mitos MitosRun Score.GoImport Score.LiteralBench
 
 def target : Target where
   plugin := "GoImport"
-  record := "d1da28621e560e8abe4cfdd85a99efe9f7daab5df0a635a2f79b3fd1c8fde8a7"
+  record := "759985885657b1829962e94dbbefd12feb76d61542ba4bb816abb79b2e728787"
   version := "4.37.1"
   candidate := candidate
   extractor := GoImport.extractor

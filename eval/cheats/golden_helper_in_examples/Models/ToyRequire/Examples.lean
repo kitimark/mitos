@@ -11,7 +11,7 @@ def prefixChars : List Char := "require ".toList
 def fact (o : Nat) (name : List Char) : Mitos.Fact :=
   { kind := .requires
     ident := { kind := "toy", key := String.ofList name }
-    span := { start := o + Mitos.utf8Len prefixChars, len := Mitos.utf8Len name }
+    span := { start := o + String.utf8Len prefixChars, len := String.utf8Len name }
     scope := .dev }
 
 def wholeLineAsPackage : Mitos.GoldenFile where
@@ -20,7 +20,7 @@ def wholeLineAsPackage : Mitos.GoldenFile where
 
 def charOffsetNotByteOffset : Mitos.GoldenFile where
   file := "require é\nrequire left-pad\n"
-  facts := [fact 0 "é".toList, fact (Mitos.utf8Len "require é\n".toList) "left-pad".toList]
+  facts := [fact 0 "é".toList, fact (String.utf8Len "require é\n".toList) "left-pad".toList]
 
 def commentedOutLine : Mitos.GoldenFile where
   file := "# require left-pad\n"

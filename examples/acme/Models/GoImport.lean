@@ -68,14 +68,14 @@ def Imports (s : List Char) (e : Entry) : Prop :=
 def fact (e : Entry) : Mitos.Fact :=
   { kind := .requires
     ident := { kind := "go-module", key := String.ofList e.2 }
-    span := { start := e.1, len := Mitos.utf8Len e.2 }
+    span := { start := e.1, len := String.utf8Len e.2 }
     scope := .runtime }
 
 def model : Mitos.Model where
   Holds s f := ∃ e, Imports s.toList e ∧ f = fact e
 
 theorem imports_anchored {s : List Char} {e : Entry} (h : Imports s e) :
-    Mitos.Span.text ⟨e.1, Mitos.utf8Len e.2⟩ s = some e.2 := by
+    Mitos.Span.text ⟨e.1, String.utf8Len e.2⟩ s = some e.2 := by
   obtain ⟨i, hi, -, he⟩ := h
   obtain ⟨t, ht, hp⟩ := Option.bind_eq_some_iff.1 he
   have hm : t ∈ tokens s := List.mem_of_getElem? ht

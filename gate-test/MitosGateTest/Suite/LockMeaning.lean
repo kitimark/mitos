@@ -161,11 +161,11 @@ def sorryAiBinding (source : String) : Except String String := do
 def linesGoAnchorSorry : String :=
   "theorem lines.go_anchor (s : List Char) (o : Utf8ByteCount) (reversedLine : List Char) :
     ∀ p ∈ lines.go s o reversedLine, ∃ pre post,
-      reversedLine.reverse ++ s = pre ++ p.2 ++ post ∧ p.1 = o + utf8Len pre := by
+      reversedLine.reverse ++ s = pre ++ p.2 ++ post ∧ p.1 = o + String.utf8Len pre := by
   sorry
 
 theorem mem_lines {s : List Char} {o : Nat} {l : List Char} (h : (o, l) ∈ lines s) :
-    Span.text ⟨o, utf8Len l⟩ s = some l := by
+    Span.text ⟨o, String.utf8Len l⟩ s = some l := by
   sorry
 "
 

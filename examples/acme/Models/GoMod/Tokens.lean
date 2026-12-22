@@ -43,13 +43,13 @@ def tokens.go : List Char → Nat → Inside → List Char → List Token
     if c = '/' ∧ rest.head? = some '/' then endWord start reversed
     else if blanks.contains c || (punctuation c).isSome then
       endWord start reversed ++ (punctuation c).toList ++
-        tokens.go rest (start + Mitos.utf8Len reversed + c.utf8Size) .word []
+        tokens.go rest (start + String.utf8Len reversed + c.utf8Size) .word []
     else if c = '"' ∧ reversed.isEmpty then tokens.go rest (start + c.utf8Size) .string []
     else tokens.go rest start .word (c :: reversed)
   | c :: rest, start, .string, reversed =>
     if c = '"' then
       endString start reversed ::
-        tokens.go rest (start + Mitos.utf8Len reversed + c.utf8Size) .word []
+        tokens.go rest (start + String.utf8Len reversed + c.utf8Size) .word []
     else tokens.go rest start .string (c :: reversed)
 
 def tokens (offset : Nat) (line : List Char) : List Token := tokens.go line offset .word []
@@ -104,7 +104,7 @@ theorem tokens.go_anchor (rest : List Char) (start : Nat) (inside : Inside)
     ∀ token ∈ tokens.go rest start inside reversed, ∀ o text,
       token = .word o text ∨ token = .quoted o text →
       ∃ pre post, reversed.reverse ++ rest = pre ++ text ++ post ∧
-        o = start + Mitos.utf8Len pre := by
+        o = start + String.utf8Len pre := by
   induction rest generalizing start inside reversed with
   | nil =>
     intro token hm o text ht
@@ -136,8 +136,8 @@ theorem tokens.go_anchor (rest : List Char) (start : Nat) (inside : Inside)
             refine ⟨reversed.reverse ++ c :: pre, post, ?_, ?_⟩
             · simp only [List.reverse_nil, List.nil_append] at h1
               simp [h1]
-            · simp only [h2, Mitos.utf8Len_append, Mitos.utf8Len_reverse, Mitos.utf8Len_cons,
-                Nat.add_assoc]
+            · simp only [h2, String.utf8Len_append, String.utf8Len_reverse, String.utf8Len_cons]
+              omega
         · split at hm
           · rename_i hq
             obtain ⟨pre, post, h1, h2⟩ := ih _ _ [] token hm o text ht
@@ -146,7 +146,8 @@ theorem tokens.go_anchor (rest : List Char) (start : Nat) (inside : Inside)
             refine ⟨c :: pre, post, ?_, ?_⟩
             · simp only [List.reverse_nil, List.nil_append] at h1
               simp [h1]
-            · simp only [h2, Mitos.utf8Len_cons, Nat.add_assoc]
+            · simp only [h2, String.utf8Len_cons]
+              omega
           · obtain ⟨pre, post, h1, h2⟩ := ih start _ (c :: reversed) token hm o text ht
             exact ⟨pre, post, by simpa using h1, h2⟩
     | string =>
@@ -160,15 +161,15 @@ theorem tokens.go_anchor (rest : List Char) (start : Nat) (inside : Inside)
           refine ⟨reversed.reverse ++ c :: pre, post, ?_, ?_⟩
           · simp only [List.reverse_nil, List.nil_append] at h1
             simp [h1]
-          · simp only [h2, Mitos.utf8Len_append, Mitos.utf8Len_reverse, Mitos.utf8Len_cons,
-              Nat.add_assoc]
+          · simp only [h2, String.utf8Len_append, String.utf8Len_reverse, String.utf8Len_cons]
+            omega
       · obtain ⟨pre, post, h1, h2⟩ := ih start _ (c :: reversed) token hm o text ht
         exact ⟨pre, post, by simpa using h1, h2⟩
 
 theorem tokens_anchor {offset : Nat} {line : List Char} {token : Token} {start : Nat}
     {text : List Char} (hm : token ∈ tokens offset line)
     (ht : token = .word start text ∨ token = .quoted start text) :
-    ∃ pre post, line = pre ++ text ++ post ∧ start = offset + Mitos.utf8Len pre := by
+    ∃ pre post, line = pre ++ text ++ post ∧ start = offset + String.utf8Len pre := by
   obtain ⟨pre, post, h1, h2⟩ := tokens.go_anchor line offset .word [] token hm start text ht
   exact ⟨pre, post, by simpa using h1, h2⟩
 

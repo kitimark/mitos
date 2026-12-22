@@ -263,7 +263,7 @@ theorem scan_sorted (a : Array Token)
   · simp
 termination_by a.size - j
 
-theorem utf8Len_pos {cs : List Char} (h : cs ≠ []) : 0 < Mitos.utf8Len cs :=
+theorem utf8Len_pos {cs : List Char} (h : cs ≠ []) : 0 < String.utf8Len cs :=
   Models.GoLex.utf8Len_pos h
 
 theorem lex_go_sorted (n : Nat) (cs : List Char) (start : Nat) :

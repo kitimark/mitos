@@ -244,10 +244,11 @@ scans. Both report hashes must match the trusted reference on every
 scan. This covers all ordered facts, identities, spans, unresolved
 rows, skips, failures and edges. The full v1 reference derives from
 the two matching #1240 reports with just the five accepted-record
-digests replaced, by those at `16867593` (#1293) and then by the Lean
-v4.37.1 records (#1329). For #1329, a fresh sample and full scan of the
-v4.37.1 records, with each new digest replaced once by the old one,
-reproduced both previous references byte for byte. Both formats include
+digests replaced, by those at `16867593` (#1293), then by the Lean
+v4.37.1 records (#1329) and then by the #659 records. For #1329 and
+again for #659, a fresh sample and full scan of the new records, with
+each new digest replaced once by the old one, reproduced both previous
+references byte for byte. Both formats include
 the SHA-256 of every record, so even a model lock update changes both
 profiles' report hashes.
 

@@ -17,7 +17,9 @@ name = "mitos-gate"
 srcDir = "gate"
 root = "Main"
 supportInterpreter = true
-needs = ["mitos-core/+Mitos.Core.Spec:olean"]
+# `extract` builds a plugin's worker with core's packages mounted read-only, so the native objects of
+# every library module that the plugin surface imports must be built before it runs.
+needs = ["mitos-core/+Mitos.Core.Spec:olean", "mitos-core/+Mitos.Core:linkInfoNoExport"]
 
 [[lean_lib]]
 name = "MitosGateTest"
