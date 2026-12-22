@@ -448,6 +448,31 @@ def envEdges (env : Environment) (m : Name) : List Loaded.Edge :=
       d.imports.toList.map fun i => (⟨i.module, i.isExported⟩ : Loaded.Edge)).getD []
   | none => []
 
+/-- The search budget needs just the count. Avoid constructing the imports of
+every module as a list of edges before following any of them. -/
+private def importCount (env : Environment) (m : Name) : Nat :=
+  match env.getModuleIdx? m with
+  | none => 0
+  | some idx => (env.header.moduleData[idx.toNat]?.map fun d => d.imports.size).getD 0
+
+private theorem envEdges_length (env : Environment) (m : Name) :
+    (envEdges env m).length = importCount env m := by
+  unfold envEdges importCount
+  cases env.getModuleIdx? m with
+  | none => rfl
+  | some idx => cases h : env.header.moduleData[idx.toNat]? <;> simp [h]
+
+def parserPositions (env : Environment) (mods : Array Name) :=
+  Loaded.positions env.header.moduleNames (envEdges env) mods
+
+@[no_expose]
+def parserPositionsFast (env : Environment) (mods : Array Name) :=
+  Loaded.positionsWithCounts env.header.moduleNames (envEdges env) mods (importCount env)
+
+@[csimp] theorem parserPositions_eq_fast : @parserPositions = @parserPositionsFast := by
+  funext env mods
+  simp only [parserPositions, Loaded.positions_eq_positionsWithCounts, envEdges_length, parserPositionsFast]
+
 /-- Lean's own record of the namespaces each module declares. It is private to `Lean.Namespace`,
 so it is found among the registered extensions by its name. -/
 def namespacesExt? : IO (Option (PersistentEnvExtension EnvExtensionEntry EnvExtensionEntry EnvExtensionState)) := do
@@ -516,7 +541,7 @@ def Context.envFor (c : Context) (mods : Array Name) : IO (Except String Environ
         pure (.error s!"module {m}: {where_}")
       | none =>
         try
-          let some idxs := Loaded.positions env.header.moduleNames (envEdges env) mods
+          let some idxs := parserPositions env mods
             | throw <| IO.userError "the library modules nest deeper than gate 1 follows"
           let pEntries := idxs.map fun i => Parser.parserExtension.ext.getModuleEntries env i
           let pState ← (Parser.parserExtension.ext.addImportedFn pEntries).run { env, opts := {} }
@@ -1018,6 +1043,38 @@ parser interpret the parsers it runs inside a syntax quotation. Any token that n
 rejected, whichever command sets it: `set_option`, `grind`'s, or Mathlib's `sudo set_option`. -/
 def parserOptions : List (List String) := [["doc", "verso"], ["internal", "parseQuotWithCurrentStage"]]
 
+/-- Get the position only when a token can cause a violation. Parser options take
+precedence over the exemption for the names of other options. -/
+def inspectToken (what : String) (words : WordLookup) (optionTokens commandHeads : Array (Nat × Nat))
+    (before : Array Violation) (text : String) (get : Unit → Token) : Array Violation := Id.run do
+  let mut vs := before
+  let parts := components text
+  if parserOptions.any (·.isPrefixOf parts) then
+    let t := get ()
+    vs := vs.push { line := t.line, col := t.col, rule := .setOption,
+                    msg := s!"`{text}` names an option that changes how Lean parses the file, which gate 1 cannot follow, so it may not be set" }
+  else if text.startsWith "#" then
+    let t := get ()
+    unless optionTokens.contains (t.line, t.col) || commandHeads.contains (t.line, t.col) do
+      vs := vs.push { line := t.line, col := t.col, rule := .hash,
+                      msg := s!"`{text}` is not allowed in {what}; a token that starts with `#` may only begin a command, and the closed list of commands judges that" }
+  else
+    -- Several banned components of one identifier share a single position lookup.
+    let visible := Thunk.mk fun _ =>
+      let t := get ()
+      if optionTokens.contains (t.line, t.col) then none else some t
+    for c in parts do
+      if let some rule := words.find? c then
+        if let some t := visible.get then
+          vs := vs.push { line := t.line, col := t.col, rule,
+                          msg := s!"`{c}` is not allowed in {what}" }
+  return vs
+
+private abbrev TokenCheck := Array Violation → String → (Unit → Token) → Array Violation
+
+private def stepToken (f : TokenCheck) (a : Array Violation) (t : Token) :=
+  f a t.text (fun _ => t)
+
 /-- The bans on tokens. A token that names an option of `parserOptions` is rejected; any other
 token that starts at a position of `optionTokens` is part of an option's name (`optionNames`),
 which no word ban reads. A token that starts with `#` is rejected unless it starts at a position of
@@ -1026,25 +1083,77 @@ judges by its kind. Elsewhere it begins a term or a tactic, such as `#[` or Lean
 `#leansearch`, which no list judges. -/
 def tokenRules (toks : Array Token) (what := "plugins") (allowed : List String := [])
     (optionTokens : Array (Nat × Nat) := #[]) (commandHeads : Array (Nat × Nat) := #[]) :
-    Array Violation := Id.run do
+    Array Violation :=
   let words := wordLookup (componentRulesFor allowed)
-  let mut vs : Array Violation := #[]
-  for t in toks do
-    let parts := components t.text
-    if parserOptions.any (·.isPrefixOf parts) then
-      vs := vs.push { line := t.line, col := t.col, rule := .setOption,
-                      msg := s!"`{t.text}` names an option that changes how Lean parses the file, which gate 1 cannot follow, so it may not be set" }
-    else if optionTokens.contains (t.line, t.col) then continue
-    else if t.text.startsWith "#" then
-      unless commandHeads.contains (t.line, t.col) do
-        vs := vs.push { line := t.line, col := t.col, rule := .hash,
-                        msg := s!"`{t.text}` is not allowed in {what}; a token that starts with `#` may only begin a command, and the closed list of commands judges that" }
-    else
-      for c in parts do
-        if let some rule := words.find? c then
-          vs := vs.push { line := t.line, col := t.col, rule,
-                          msg := s!"`{c}` is not allowed in {what}" }
-  return vs
+  toks.foldl (fun vs t => inspectToken what words optionTokens commandHeads vs t.text (fun _ => t)) #[]
+
+/-- Check the tokens during the walk, in the same order as `tokensOf`. -/
+private def scanSyntaxTokens (f : TokenCheck) (fm : FileMap) (stx : Syntax) (a : Array Violation) :
+    Array Violation :=
+  let inspect := fun text => f a text (fun _ => tokenAt fm stx text)
+  match stx with
+  | .node _ k args => if isText k then a else args.foldl (fun v s => scanSyntaxTokens f fm s v) a
+  | .atom _ v => inspect v
+  | .ident _ _ n _ => inspect (deEscapeIdent n)
+  | .missing => a
+termination_by stx
+
+private theorem foldTokens (f : TokenCheck) (fm : FileMap) (xs : Array Syntax) (a : Array Token)
+    (ih : ∀ s ∈ xs, ∀ b, (tokensOf fm s b).foldl (stepToken f) #[] =
+        scanSyntaxTokens f fm s (b.foldl (stepToken f) #[])) :
+    (xs.foldl (fun b s => tokensOf fm s b) a).foldl (stepToken f) #[] =
+      xs.foldl (fun v s => scanSyntaxTokens f fm s v) (a.foldl (stepToken f) #[]) := by
+  rw [← Array.foldl_toList (xs := xs), ← Array.foldl_toList (xs := xs)]
+  replace ih : ∀ s ∈ xs.toList, ∀ b, (tokensOf fm s b).foldl (stepToken f) #[] =
+        scanSyntaxTokens f fm s (b.foldl (stepToken f) #[]) := by simpa using ih
+  generalize xs.toList = ys at *
+  induction ys generalizing a with
+  | nil => rfl
+  | cons s ys rec_ih =>
+    simp only [List.foldl_cons]
+    rw [rec_ih (tokensOf fm s a) (fun y hy => ih y (by simp [hy])), ih s (by simp)]
+
+private theorem scanSyntaxTokens_eq (f : TokenCheck) (fm : FileMap) (s : Syntax) (a : Array Token) :
+    (tokensOf fm s a).foldl (stepToken f) #[] = scanSyntaxTokens f fm s (a.foldl (stepToken f) #[]) := by
+  cases s with
+  | node info k args =>
+    rw [tokensOf, scanSyntaxTokens]
+    split
+    · rfl
+    · apply foldTokens
+      intro t ht b
+      exact scanSyntaxTokens_eq f fm t b
+  | missing => rw [tokensOf, scanSyntaxTokens]
+  | atom | ident =>
+    rw [tokensOf, scanSyntaxTokens, Array.foldl_push]
+    rfl
+termination_by s
+decreasing_by
+  have := Array.sizeOf_lt_of_mem ht
+  simp only [Syntax.node.sizeOf_spec]
+  omega
+
+/-- The reference check collects all positioned tokens before applying the rules. -/
+@[no_expose]
+def checkTokens (fm : FileMap) (header : Syntax) (cmds : Array Syntax) (what : String)
+    (allowed : List String) (optionTokens commandHeads : Array (Nat × Nat)) : Array Violation :=
+  tokenRules (allTokens fm header cmds) what allowed optionTokens commandHeads
+
+/-- Check tokens as we visit them. Computing every column from the start of a long
+line can take quadratic time, even when the line contains no violation. -/
+@[no_expose]
+def checkTokensFast (fm : FileMap) (header : Syntax) (cmds : Array Syntax) (what : String)
+    (allowed : List String) (optionTokens commandHeads : Array (Nat × Nat)) : Array Violation :=
+  let f := inspectToken what (wordLookup (componentRulesFor allowed)) optionTokens commandHeads
+  cmds.foldl (fun vs s => scanSyntaxTokens f fm s vs) (scanSyntaxTokens f fm header #[])
+
+@[csimp] theorem checkTokens_eq_fast : @checkTokens = @checkTokensFast := by
+  funext fm header cmds what allowed opts heads
+  let f := inspectToken what (wordLookup (componentRulesFor allowed)) opts heads
+  change (allTokens fm header cmds).foldl (stepToken f) #[] = _
+  unfold allTokens
+  rw [foldTokens f fm cmds _ (fun s _ b => scanSyntaxTokens_eq f fm s b), scanSyntaxTokens_eq]
+  rfl
 
 private def kindName (k : SyntaxNodeKind) : String :=
   match k with
@@ -1509,7 +1618,7 @@ private def checkReadings (c : Context) (src : String)
 private def sharedRules (fm : FileMap) (header : Syntax) (cmds : Array Syntax) (what : String)
     (allowed : List String) : Array Violation :=
   let words := componentRulesFor allowed
-  tokenRules (allTokens fm header cmds) what allowed
+  checkTokens fm header cmds what allowed
       (cmds.foldl (fun a cmd => optionNames fm cmd a) #[]) (commandHeads fm cmds) ++
     cmds.foldl (fun a cmd => syntaxRules fm what words cmd a) #[]
 

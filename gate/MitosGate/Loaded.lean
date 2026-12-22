@@ -185,6 +185,29 @@ theorem positions_iff {names : Array Name} {edges : Name → List Edge} {mods : 
     List.contains_iff_mem, loaded_iff hl]
   exact ⟨fun ⟨_, hw⟩ => hw, fun ⟨m, hn, hL⟩ => ⟨(Array.getElem?_eq_some_iff.mp hn).1, m, hn, hL⟩⟩
 
+/-- Compute the same search budget from import counts and keep the set returned by
+the search. No list of results or second index is needed to filter the positions. -/
+@[no_expose]
+def positionsWithCounts (names : Array Name) (edges : Name → List Edge) (mods : Array Name)
+    (count : Name → Nat) : Option (Array Nat) :=
+  let fuel := names.foldl (fun n m => n + count m) 0 + mods.size + 1
+  (search edges fuel mods.toList (.ofList mods.toList)).map fun want =>
+    (Array.range names.size).filter fun i => names[i]?.any want.contains
+
+theorem positions_eq_positionsWithCounts (names : Array Name) (edges : Name → List Edge)
+    (mods : Array Name) :
+    positions names edges mods = positionsWithCounts names edges mods (fun m => (edges m).length) := by
+  unfold positions loaded positionsWithCounts
+  dsimp only
+  cases search _ _ _ _ with
+  | none => rfl
+  | some seen =>
+    have h : (HashSet.ofList seen.toList).contains = seen.contains := by
+      funext m
+      apply Bool.eq_iff_iff.mpr
+      simp [HashSet.contains_ofList]
+    simp only [Option.map_some, h]
+
 /-! The fixtures: a chain `D → C → B → A` where `D` imports `C` and `B` imports `A` with
 `public import`, and `C` imports `B` without. -/
 
