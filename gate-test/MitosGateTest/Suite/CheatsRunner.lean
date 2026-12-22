@@ -156,6 +156,17 @@ def run (ctx : Context) : CheckM Unit := do
     (passes #[(comp, good), (full, good), (comp, lost)] &&
      !passes #[(comp, lost), (full, good), (comp, good)] &&
      !passes #[(full, good), (full, good)])
+  let closed ← CheatsRun.inRunDir fun dir =>
+    CheatsRun.runChild "bash" #["-c", "exec 1>&- 2>&-; sleep 0.1; exit 7"] (dir / "ws") (dir / "tmp") 5000
+  expect "closing both pipes before exit still waits for the exit code"
+    (!closed.timedOut && closed.exitCode == 7 && closed.stdout.isEmpty && closed.stderr.isEmpty)
+  let script := "printf '%131072s' a; printf '%131072s' b >&2"
+  let large ← CheatsRun.inRunDir fun dir =>
+    CheatsRun.runChild "bash" #["-c", script] (dir / "ws") (dir / "tmp") 5000
+  expect "both pipes drain past their buffer capacity before the child is reaped"
+    (!large.timedOut && large.exitCode == 0 &&
+      large.stdout.length == 131072 && large.stdout.endsWith "a" &&
+      large.stderr.length == 131072 && large.stderr.endsWith "b")
   let pid ← IO.Process.getPID
   for (c, i) in timeoutCases.zipIdx do
     let errs ← timeoutCase c s!"{pid}{i}"

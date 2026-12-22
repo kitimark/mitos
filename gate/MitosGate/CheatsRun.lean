@@ -1,6 +1,7 @@
 module
 
 public import Lean.CoreM
+public import Std.Async.Timer
 public import Lean.Util.CollectAxioms
 public import MitosGate.Accept
 public import MitosGate.AuditView
@@ -135,6 +136,20 @@ def namespaced (cmd : String) (args : Array String) : String × Array String :=
   ("unshare", #["--user", "--map-current-user", "--pid", "--fork", "--mount-proc", "--kill-child",
     "--", cmd] ++ args)
 
+/-- Wake the owner of the child when both pipes close or the deadline arrives.
+Stopping the timer on an early exit keeps long timeouts from accumulating.
+If the timer fails, the owner can still poll and enforce the timeout. -/
+def waitPipes (ready : Task Unit) (remaining : Nat) : IO Unit := do
+  try
+    let sleeper ← (Std.Async.Sleep.mk (.ofNat remaining)).block
+    try
+      let tick ← sleeper.wait.toIO
+      IO.waitAny [ready, Task.map (sync := true) (fun _ => ()) tick]
+    finally
+      sleeper.stop
+  catch _ =>
+    IO.sleep 100
+
 /-- Run `cmd args` in `cwd`, in a session of its own, with `TMPDIR` set to `tmp`, until it has
 exited and no process holds its stdout or stderr any more. If that takes `timeoutMs`, its whole
 process group gets SIGKILL, once, and the run is marked timed out. There is no SIGTERM step first:
@@ -158,6 +173,12 @@ def runChild (cmd : String) (args : Array String) (cwd tmp : System.FilePath) (t
   let out ← IO.asTask child.stdout.readToEnd .dedicated
   let err ← IO.asTask child.stderr.readToEnd .dedicated
   let start ← IO.monoMsNow
+  let deadline := start + timeoutMs
+  -- Only the owner calls tryWait or kill. The readers drain both streams concurrently.
+  if timeoutMs > 0 then
+    let ready := out.bind (sync := true) fun _ => err.map (sync := true) fun _ => ()
+    waitPipes ready (deadline - (← IO.monoMsNow))
+  let mut pause := 1
   let mut timedOut := false
   let mut code : UInt32 := 0
   repeat
@@ -165,10 +186,15 @@ def runChild (cmd : String) (args : Array String) (cwd tmp : System.FilePath) (t
       if let some c ← child.tryWait then
         code := c
         break
-    if !timedOut && (← IO.monoMsNow) - start ≥ timeoutMs then
+    if !timedOut && (← IO.monoMsNow) ≥ deadline then
       timedOut := true
       child.kill
-    IO.sleep 100
+    -- With closed pipes, unshare can still be exiting, or the child can still be running.
+    if timedOut then
+      IO.sleep 100
+    else
+      IO.sleep (min pause (deadline - (← IO.monoMsNow))).toUInt32
+      pause := min 100 (2 * pause)
   let out ← IO.ofExcept (← IO.wait out)
   let err ← IO.ofExcept (← IO.wait err)
   return { exitCode := code, stdout := out, stderr := err, timedOut }
