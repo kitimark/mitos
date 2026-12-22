@@ -115,3 +115,6 @@ and in no file, so a tool bump that changes no fact changes no corpus.
 
 **Determinism.** The bytes are a function of the case bytes, the Go release, the PyYAML release and
 the source of `eval/oracle/`. A second run writes nothing.
+
+**The trace labels.** [`trace/`](trace/README.md) holds the hand labels of the first Go gRPC trace.
+`refresh.sh` does not write them.

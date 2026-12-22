@@ -2,9 +2,11 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 export GOTOOLCHAIN=local GOWORK=off GOENV=off GOFLAGS='' GOPROXY=off CGO_ENABLED=0
+"$here/trace/fetch-pins.sh"
+echo "ok: the pinned Kubernetes and grpc files of trace/ are here"
 (cd "$here" && go vet ./... && go test -count=1 ./...)
 if command -v shellcheck > /dev/null; then
-  shellcheck "$here/refresh.sh" "$here/test.sh"
+  shellcheck "$here/refresh.sh" "$here/test.sh" "$here/trace/fetch-pins.sh"
   echo "ok: shellcheck"
 else
   echo "skip: shellcheck is not installed"
@@ -143,6 +145,37 @@ got=0
 [ "$got" = 2 ] || fail "refresh.sh on a fixture directory exited $got, wanted 2"
 [ ! -e "$here/testdata/GhaUses/expected.tsv" ] || fail "refresh.sh wrote into the fixtures"
 echo "ok: refresh.sh refuses a fixture directory, so no golden is written by the tool it tests"
+
+pin="$tmp/pin"
+mkdir -p "$pin/fixture"
+git init -q "$pin/up"
+printf 'pinned\n' > "$pin/up/a.go"
+git -C "$pin/up" add a.go
+git -C "$pin/up" -c user.name=t -c user.email=t@example.test commit -qm a
+commit=$(git -C "$pin/up" rev-parse HEAD)
+blob=$(git -C "$pin/up" rev-parse HEAD:a.go)
+pins() { printf '# header\nup\t%s\t%s\t%s\t%s\t-\n' "$1" "$commit" "$2" "$3" > "$pin/fixture/pins.tsv"; }
+fetch() { FETCH_RETRY_DELAY=0 "$here/trace/fetch-pins.sh" "$pin/fixture" > "$tmp/out" 2> "$tmp/err"; }
+refuses() {
+  if fetch; then fail "fetch-pins.sh accepted $1"; fi
+  grep -qF "$2" "$tmp/err" || fail "fetch-pins.sh gave no message for $1"
+  [ ! -e "$pin/fixture/repos" ] || fail "fetch-pins.sh wrote a file for $1"
+}
+pins "file://$pin/up" a.go 0000000000000000000000000000000000000000
+refuses "another blob" "and pins.tsv has 0000000000000000000000000000000000000000"
+pins "file://$pin/up" b.go "$blob"
+refuses "a missing path" "has no b.go at $commit"
+pins "file://$pin/none" a.go "$blob"
+refuses "an unreachable repository" "cannot fetch file://$pin/none at $commit after 3 attempts"
+pins "file://$pin/up" a.go "$blob"
+fetch || fail "fetch-pins.sh failed on a good pin"
+cmp "$pin/up/a.go" "$pin/fixture/repos/up/a.go" || fail "fetch-pins.sh wrote other bytes"
+echo changed > "$pin/fixture/repos/up/a.go"
+fetch || fail "fetch-pins.sh failed on a changed file"
+cmp "$pin/up/a.go" "$pin/fixture/repos/up/a.go" || fail "fetch-pins.sh kept a changed file"
+rm -rf "$pin/up"
+fetch || fail "fetch-pins.sh needs the network when every file is here"
+echo "ok: fetch-pins.sh refuses another blob, a missing path and an unreachable repository, restores a changed file, and reuses a good one"
 
 python3 "$here/mutants.py" "$here" "$tmp/mutants"
 echo "ok: every planted mutant is caught"

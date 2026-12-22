@@ -1,0 +1,2 @@
+# case	site	environment	question	value	support
+base	call-probe	-	operation	/grpc.health.v1.Health/Check	call-probe,client-probe,imp-probe,req-grpc,mod-grpc,wire-health

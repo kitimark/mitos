@@ -34,6 +34,25 @@ mutants = [
     ("a linked directory passes", "refresh.go", "\tif dir && !fi.IsDir() {", "\tif false {"),
     ("non-regular case files pass", "refresh.go", "\t\tif !e.Type().IsRegular() {", "\t\tif false {"),
     ("a later argument may start with -", "refresh.go", "\t\tif strings.HasPrefix(a, \"-\") {", "\t\tif false {"),
+    ("trace reads a conflict as one answer", "trace/derive.go", '\t\to.outcome = "conflict"\n', '\t\to.outcome = "one"\n'),
+    ("trace calls a provisional answer unique", "trace/derive.go", "len(reasons) == 0 && len(gaps) == 0", "len(reasons) == 0"),
+    ("trace binds a key of another workload", "trace/derive.go", 'o.text("workload") == w.text("workload") && ', ""),
+    ("trace binds across environments", "trace/derive.go", 'o.text("environment") == environment && o.text("workload") == w', 'o.text("workload") == w'),
+    ("trace binds another key", "trace/derive.go", ' && o.text("key") == key', ""),
+    ("trace counts a test double as a registration", "trace/derive.go", 'fs.pick("production", "registration"', 'fs.pick("", "registration"'),
+    ("trace selects a registration of another program", "trace/derive.go", 'program != w.text("program")', "false"),
+    ("trace ignores a withdrawal", "trace/derive.go", " && !slices.Contains(v.withdraw, o.id)", ""),
+    ("trace ignores a skip", "trace/derive.go", "\t\t\t!slices.Contains(v.skip, o.file()) && ", "\t\t\t"),
+    ("trace accepts a splice", "trace/labels.go", '\treturn "no-such-occurrence", nil', '\treturn "", nil'),
+    ("trace accepts a target with no span", "trace/labels.go", "\t\tcase !f.anchored:", "\t\tcase false:"),
+    ("trace accepts fields of two files", "trace/labels.go", "\t\tcase f.path != o.path:", "\t\tcase false:"),
+    ("trace accepts any role", "trace/labels.go", "\tif roleOf(o.path, src) != o.role {", "\tif false {"),
+    ("a trace label loses the conflicting target", "trace/testdata/status/answers.tsv", "conflicting-target\tcall-orders\tproduction\tdestination\tproduction/west\tcall-orders,client-ready,conn-ready,mod-checkout,production-checkout,bind-west\n", ""),
+    ("a trace label loses one of two supports", "trace/testdata/status/answers.tsv", "duplicate-binding\tcall-orders\tproduction\tdestination\tproduction/north\tcall-orders,client-ready,conn-ready,mod-checkout,production-checkout,bind-copy\n", ""),
+    ("a trace label calls the conflict's source unique", "trace/testdata/status/outcomes.tsv", "source\tone\tno\tdestination-conflict", "source\tone\tyes\tdestination-conflict"),
+    ("a trace label closes the probe's destination", "trace/testdata/kubernetes/outcomes.tsv", "base\tcall-probe\t-\tdestination\tunresolved", "base\tcall-probe\t-\tdestination\tone"),
+    ("a pinned Kubernetes file changes", "trace/testdata/kubernetes/repos/kubernetes/pkg/probe/grpc/grpc.go", "// New Prober for execute grpc probe", "// New prober for execute grpc probe"),
+    ("a new call site has no label", "trace/testdata/status/repos/checkout/cmd/checkout/main.go", "\treturn nil\n}\n", "\tclient.Check(ctx, nil)\n\treturn nil\n}\n"),
 ]
 
 env = dict(os.environ, GOTOOLCHAIN="local", GOWORK="off", GOENV="off", GOFLAGS="", GOPROXY="off", CGO_ENABLED="0")
@@ -49,7 +68,8 @@ def run(i, mutant):
     text = p.read_text()
     assert text.count(old) == 1, (name, old)
     p.write_text(text.replace(old, new))
-    r = subprocess.run(["go", "test", "-count=1", "./..."], cwd=dir, env=env, capture_output=True, text=True)
+    package = "./trace" if file.startswith("trace/") else "."
+    r = subprocess.run(["go", "test", "-count=1", package], cwd=dir, env=env, capture_output=True, text=True)
     shutil.rmtree(dir)
     return r.returncode != 0
 
