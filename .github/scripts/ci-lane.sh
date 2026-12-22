@@ -250,7 +250,7 @@ core() {
   step "Nightly baselines select only this repository's main nightly and fail on API errors" .github/scripts/nightly-baseline.test.sh
   step "Gate suite execution records require complete current-tree coverage" python3 -I .github/scripts/prove.test.py
   step "Import rule (every layer imports the pinned libraries and its own roots; the spec never imports implementations)" lake exe mitos-gate imports
-  step "statements.lock matches the compiled core" lake exe mitos-gate lock --check
+  step "Every workspace manifest holds core's pins, and Mitos.Core.Spec reaches every spec module" lake exe mitos-gate manifests
   step "Core has no sorry and only standard axioms (sandboxed kernel replay)" bash -c 'cd core && lake check'
   step "Core implementation proves the approved Challenge" bash -c 'cd core && lake comparator --paranoid'
   step "run/ requires only core, it builds with examples/ moved aside, and each executable root has a public main" .github/scripts/run-boundary.sh
@@ -267,12 +267,12 @@ eval_lane() {
 }
 
 eval_prepare() {
-  step "Lint all committed records" lake exe mitos-gate accept --all --lint-only
+  step "Lint every plugin and its model" lake exe mitos-gate accept --all --lint-only
   step "Every mutant case prepares as its manifest says, and a case claims every Challenge theorem" mutants_prepare
 }
 
 eval_tests() {
-  step "Lint all committed records" lake exe mitos-gate accept --all --lint-only
+  step "Lint every plugin and its model" lake exe mitos-gate accept --all --lint-only
   step "The mutant runner reuses core's packages without changing or fetching them and stops when one is missing, and its generator is deterministic, shards its candidates and refuses what it must (lake test)" lake --dir eval/mutants test
 }
 
@@ -293,8 +293,8 @@ cheat_shard() {
 }
 
 accept() {
-  step "Lint all committed records" lake exe mitos-gate accept --all --lint-only
-  step "Every record is accepted, and the gate writes the committed record" lake exe mitos-gate accept --all --record
+  step "Lint every plugin and its model" lake exe mitos-gate accept --all --lint-only
+  step "Every plugin is accepted" lake exe mitos-gate accept --all --judge
 }
 
 accept_pr() {

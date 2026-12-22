@@ -10,16 +10,16 @@ Lake commands or a prebuilt gate. It runs locally and produces no admission evid
 Pull requests run one acceptance job, `accept-0`. The numeric suffix keeps
 the same selector family as the serial `accept` control. The worker discovers
 plugins with `accept --all --list`, checks all of them with lint first, then
-runs up to five record checks at once. It launches the prebuilt gate with
+judges up to five at once. It launches the prebuilt gate with
 the same paranoid arguments as `accept --all`. Each judgment has its own
-writable copy of the accepted directory. The worker compares each copy
-to the original and checks the checkout against Git before and after the batch.
+build directory, and the gate writes nothing in the checkout. The worker
+checks the checkout against Git before and after the batch.
 
 `prove` requires a successful matrix and exactly one `accept-0` artifact.
-It reconstructs the inventory and model lock from its own checkout and checks
+It reconstructs the inventory from its own checkout and checks
 the exact files, digests, gate transcripts, case order and key counts after
-triage. The slot 0 `pr` manifest binds all record inputs, the revision and
-tree, workflow run and producing build attempt. Old partitions and timing
+triage. The slot 0 `pr` manifest binds the revision and
+tree, which hold every input, the workflow run and the producing build attempt. Old partitions and timing
 trials cannot supply this evidence. A failed acceptance job reruns the
 entire inventory. After a new build or expired artifacts, rerun all jobs.
 
@@ -55,7 +55,7 @@ lake test -- --jobs 1 --suite CiSelect --suite WorkflowCiShape --suite WorkflowE
 
 Inspect the build job's **select** output for a change that requires
 acceptance. During recovery expect only `accept` for that family. It lints
-and judges all records with the existing serial checks. Any failure blocks
+and judges all plugins with the existing serial checks. Any failure blocks
 `prove` and therefore `gate`. The `--lanes` and `--pr-lanes` commands always
 list the serial and parallel inventories respectively. The selector chooses
 which inventory to use.
@@ -93,7 +93,7 @@ lake build mitos-gate MitosGate.AcceptanceEvidence
 
 The program discovers all names from the gate and lints **all** of them before
 judging the selected ones. A common per-plugin command makes timings comparable.
-It repeats Lake startup and the record checks for each plugin, so compare with
+It repeats Lake startup for each plugin, so compare with
 the paired serial control. The first plugin can pay shared build costs on each
 runner. Seven earlier serial runs suggested trying GhaUses and ToyRequire
 together, with all remaining names on the other runner.
@@ -101,10 +101,9 @@ together, with all remaining names on the other runner.
 For each repetition, use the job logs and GitHub start and finish times.
 
 1. Require exactly one successful job for each arm. Check the same run, attempt,
-   pair, commit, tree, cache source, model lock and full inventory. Reject an
+   pair, commit, tree, cache source and full inventory. Reject an
    incomplete or ambiguous log. Each selected plugin must have one successful
-   gate run with the same verdict and record digest as serial. The gate checks
-   regenerated records against Git. No result is reusable by a different run.
+   gate run with the same verdict as serial. No result is reusable by a different run.
 2. Report plugin and lint times. For the serial control, subtract lint and
    plugin times from `accept-trial total` to estimate other command overhead.
    On each parallel worker the plugin times overlap. Use its measured total.
@@ -132,8 +131,7 @@ and for each selected plugin, plus a manifest. A seventh job reads the
 artifacts from this run in separate directories. It builds the gate on a
 clean checkout, obtains the plugin list again, and computes the expected
 manifest for each arm. This binds each output to the run, attempt, pair,
-arm, commit, Git tree, model lock, every committed record and the SHA-256
-of each log. The only variable field allowed when comparing validated gate
+arm, commit, Git tree, inventory and the SHA-256 of each log. The only variable field allowed when comparing validated gate
 output with its serial control is the built-check duration in milliseconds.
 The raw digest still covers that field.
 
@@ -187,7 +185,7 @@ The trusted operator chooses the harness revision and both inputs.
 Never start the command from the candidate's checkout.
 
 The harness exports ordinary Git blobs for the two gates and runners.
-It takes the Lake configuration, accepted records, locked models, core,
+It takes the Lake configuration, plugins, models, core,
 toolchain and repository lists from the trusted checkout. Both commits
 must agree with the pinned core, workspace, manifests and workload.
 Changes outside the gate and runner sources are not measured. The
@@ -204,9 +202,9 @@ and build settings. In both private exports, the gate, core and runner
 use the same 64 MiB Lean thread stacks as the acceptance builds. This
 keeps dedicated compiler threads within the 16 GiB address-space limit.
 Each arm compiles its workers through the regular gate. Measured scans
-mount those workers, the binaries and input clones read-only. The normal record checks, plugin selection and per-file
+mount those workers, the binaries and input clones read-only. The normal digest checks, plugin selection and per-file
 sandboxes stay in place. The benchmark has no role in acceptance or merge
-decisions and cannot write back to the checkout or publish a record.
+decisions and cannot write back to the checkout.
 
 ### Reading a comparison
 
@@ -215,7 +213,7 @@ then alternating the order. Each first scan has no result cache. Each
 arm then runs once to populate a private cache and once more warm.
 `--profile full` runs one first-scan pair over 13 repositories with
 the pinned GoMod corpus and expected pairs, followed by the same cache
-exercise. Both profiles use all five accepted plugins and four jobs.
+exercise. Both profiles use all five plugins and four jobs.
 Budget up to ten minutes per sample scan, two hours per full scan,
 30 minutes per build invocation and ten minutes per repository fetch.
 
@@ -231,34 +229,23 @@ from file rows minus reported cache hits and within-plugin duplicate
 sharing. Phase timings can overlap and exclude sandbox startup.
 
 The Lean decision requires the exact order and number of successful
-scans. Both report hashes must match the trusted reference on every
-scan. This covers all ordered facts, identities, spans, unresolved
-rows, skips, failures and edges. The full v1 reference derives from
-the two matching #1240 reports with just the five accepted-record
-digests replaced, by those at `16867593` (#1293), then by the Lean
-v4.37.1 records (#1329), the #659 records, the ToyRequire proof update, the
-paired Go proofs and the #1118 records. For the paired Go proofs, fresh
-sample and full scans at `d2a89df9` reproduced both previous references.
-Replacing each record digest once in each of those four reports reproduced
-the fresh reports for the updated lock byte for byte. For #1118, a fresh
-sample and full scan of the new records, with each new digest replaced once
-by the old one, reproduced both previous references. Both formats include
-the SHA-256 of every record, so even a model lock update changes both
-profiles' report hashes.
+scans. Both report hashes must be the same on every scan of both arms.
+This covers all ordered facts, identities, spans, unresolved rows,
+skips, failures and edges. The numbers of files, facts, edges,
+unresolved rows, skips and failures must match the counts pinned in
+`Bench.Compare.reference`. No report hash is pinned, because a report
+holds each plugin's inputs digest and any model edit changes it. A
+wrong result that both revisions give alike, with the reference
+counts, is therefore not detected here. The gate's own checks and the
+paired and pinned corpora cover correctness.
 
 Before fetching repositories or building workers, the observer checks
-both exported inventories against the names and digests pinned in
-`Bench.Compare.accepted`. The offline comparison suite checks the same
-pins against the checkout. On drift, verify the accepted records and
-independently check fresh sample and full reports. For a record-only
-change, check that replacing each old digest once in each prior report
-reproduces the new bytes exactly. Update the pins, both references,
-the offline fixture and [sample provenance](Sample.md) together. The
-fixture pins the SHA-256 of compact JSON `[records,[sample,full]]` with
-sorted object keys and no trailing newline. Use ordered name and digest
-pairs for the records and the independently verified `Evidence` fields
-for each report pair. Never derive expected hashes from a candidate's
-output.
+both exported workspaces against the names in `Bench.Compare.plugins`.
+After a change to the plugins or to what they extract, check fresh
+sample and full reports independently, then update the names, the
+counts and [sample provenance](Sample.md) together. Never derive the
+counts from a candidate's output. Both commits need a gate with
+`extract digest`, so a commit from before it cannot be an arm.
 
 The summary reports fresh pairs in base/head order, medians and ranges
 in milliseconds. Only uniformly faster, replicated pairs between

@@ -7,7 +7,7 @@ public import Models.ToyRequire.Examples
 @[expose] public section
 
 /-!
-# Adequacy of the toy `require` model  (pinned in models.lock)
+# Adequacy of the toy `require` model
 
 The concrete requirements and golden facts reduce definitionally to the three lists below.
 The non-ASCII example still checks both byte offsets.

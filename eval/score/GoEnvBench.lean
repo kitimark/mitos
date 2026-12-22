@@ -2,6 +2,7 @@ module
 
 import Score.GoEnv
 import Score.LiteralBench
+import Score.SourcesElab
 meta import Score.GoEnv
 meta import Score.LiteralBench
 
@@ -11,7 +12,7 @@ open Mitos MitosRun Score.GoEnv Score.LiteralBench
 
 def target : Target where
   plugin := "GoEnv"
-  record := "f685725293edab956d1d7baa92e4a6841c3d3756318c51586124b211b3a70b1a"
+  sources := extractor_sources% "GoEnv"
   version := "4.37.1"
   candidate := candidate
   extractor := GoEnv.extractor
@@ -27,10 +28,10 @@ theorem mark_bytes {b : ByteArray} {s : String} {m : Run.Mark}
   rw [← decodeBlob_bytes _ _ hb]
   exact candidate_bytes (holds_candidate (GoEnv.mem_run.mp hf))
 
-#guard covered target "GoEnv" target.record "4.37.1"
-#guard !covered target "GoEnv" target.record "4.36.0"
-#guard !covered target "GoEnv" (target.record ++ "0") "4.37.1"
-#guard !covered target "GoImport" target.record "4.37.1"
+#guard covered target "GoEnv" target.sources "4.37.1"
+#guard !covered target "GoEnv" target.sources "4.36.0"
+#guard !covered target "GoEnv" (target.sources ++ "0") "4.37.1"
+#guard !covered target "GoImport" target.sources "4.37.1"
 #guard !covered target "GoEnv" "" "4.37.1"
 #guard Regression.controlCases target "GoImport" "/* Getenv */"
 #guard !candidate "package p; /* unclosed"

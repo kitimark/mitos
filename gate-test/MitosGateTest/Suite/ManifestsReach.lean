@@ -3,21 +3,19 @@ module
 public import MitosGate.Util
 public import MitosGateTest.Suite
 meta import MitosGateTest.Suite
-public import MitosGateTest.Suite.LockPackageManifest
+public import MitosGateTest.Suite.Manifests
 public import MitosGateTest.Workspace
 
 @[expose] public section
 
 /-!
-The reach check of `mitos-gate lock` and `lock --check`: every module of `core/Mitos/Core.lean` and
+The reach check of `mitos-gate manifests`: every module of `core/Mitos/Core.lean` and
 `core/Mitos/Core/` is reached from `Mitos.Core.Spec`, or the run fails and names each module it
-missed. These are the cases of the retired `gate/lock-reach-test.sh`, in its order and under its
-names.
+missed. The cases began as those of a shell script, `gate/lock-reach-test.sh`.
 
-Most cases run the binary in a copy of the spec's sources (`tree`): `statements.lock`, the root and
-core `lake-manifest.json`, `core/Mitos/Core.lean` and `core/Mitos/Core/`, with `core/.lake/packages`
+Most cases run the binary in a copy of the spec's sources (`tree`): the root and core `lake-manifest.json`, `core/Mitos/Core.lean` and `core/Mitos/Core/`, with `core/.lake/packages`
 and `core/.lake/build` links to the repository's. The binary reads the compiled spec from the `LEAN_PATH` that `lake test`
-gives the driver, as in `Suite.LockHeader`, so a source file that a case adds was never built. The
+gives the driver, so a source file that a case adds was never built. The
 toy cases build a small Lake workspace with `LEAN_PATH` unset: a root that requires a `core` package
 whose library has the globs of `core/lakefile.toml`. They run the binary there with the `LEAN_PATH`
 that `lake env` gives in it. Nothing under the repository is written.
@@ -29,12 +27,12 @@ and runs of digits, with an optional `^` and `$`, so it reads a `.` of the scrip
 failure; here it is a check of its own.
 -/
 
-namespace MitosGateTest.Suite.LockReach
+namespace MitosGateTest.Suite.ManifestsReach
 
 open System (FilePath)
 open Workspace (has)
 
-/-- How long one gate or Lake call may run. A `lock --check` takes about ten seconds. -/
+/-- How long one gate or Lake call may run. A `manifests` run takes a few seconds. -/
 def childMs : Nat := 600000
 
 /-- A piece of a pattern: literal text, or one or more decimal digits. -/
@@ -112,7 +110,7 @@ packages and build linked. -/
 def tree (fx : Fx) (name : String) : IO FilePath := do
   let d := fx.tmp / name
   IO.FS.createDirAll (d / "core" / "Mitos")
-  for rel in ["statements.lock", "lake-manifest.json", "core/lake-manifest.json", "core/Mitos/Core.lean"] ++
+  for rel in ["lake-manifest.json", "core/lake-manifest.json", "core/Mitos/Core.lean"] ++
       Workspace.dependentManifests do
     MitosGate.copyFile (fx.root / rel) (d / rel)
   Workspace.runOk "cp" #["-R", (fx.root / "core/Mitos/Core").toString, (d / "core/Mitos/Core").toString]
@@ -132,9 +130,9 @@ on that run's output.
 -/
 
 def copies (fx : Fx) : CheckM Unit := do
-  let check := #["lock", "--check"]
+  let check := #["manifests"]
   let main ← tree fx "main"
-  judge "lock --check passes on a copy of the tree" (← fx.gate main check) 0
+  judge "manifests passes on a copy of the tree" (← fx.gate main check) 0
     (reachedIn "core/Mitos/Core.lean and core/Mitos/Core/") (lit missed)
 
   let noroot ← tree fx "noroot"
@@ -146,12 +144,10 @@ def copies (fx : Fx) : CheckM Unit := do
   IO.FS.writeFile (top / "core/Mitos/Core/Unreached.lean")
     "namespace Mitos\n\ndef unreachedSpec : Nat := 1\n\nend Mitos\n"
   let ran ← fx.gate top check
-  judge "lock --check fails on an unreached module" ran 1
+  judge "manifests fails on an unreached module" ran 1
     (line "core/Mitos/Core/Unreached.lean: Mitos.Core.Spec does not import Mitos.Core.Unreached" true false)
     (lit reached)
-  judge "the lock lines alone still match, so the reach check is what fails" ran 1
-    (lit "statements.lock up to date") (lit "statements.lock is out of date")
-  judge "lock --check names how many modules it missed" ran 1
+  judge "manifests names how many modules it missed" ran 1
     (line s!"1 spec module is not reached from Mitos.Core.Spec: import it from {spec}, which is a spec change, or delete it" true true)
     none
 
@@ -159,7 +155,7 @@ def copies (fx : Fx) : CheckM Unit := do
   Workspace.writeFile nested "core/Mitos/Core/Spec/Nested.lean" "def nestedSpec : Nat := 1\n"
   IO.FS.writeFile (nested / "core/Mitos/Core/Other.lean") "def otherSpec : Nat := 1\n"
   let ran ← fx.gate nested check
-  judge "lock --check fails on unreached modules in a subfolder and at the top" ran 1
+  judge "manifests fails on unreached modules in a subfolder and at the top" ran 1
     (line s!"2 spec modules are not reached from Mitos.Core.Spec: import each from {spec}, which is a spec change, or delete it" true true)
     (lit reached)
   judge "the nested module is named" ran 1
@@ -168,25 +164,16 @@ def copies (fx : Fx) : CheckM Unit := do
 
   let dotted ← tree fx "dotted"
   IO.FS.writeFile (dotted / "core/Mitos/Core/A.B.lean") "def dottedSpec : Nat := 1\n"
-  judge "lock --check fails on a module whose file name holds a dot" (← fx.gate dotted check) 1
+  judge "manifests fails on a module whose file name holds a dot" (← fx.gate dotted check) 1
     (line "core/Mitos/Core/A.B.lean: Mitos.Core.Spec does not import" true false) (lit reached)
-
-  let write ← tree fx "write"
-  IO.FS.writeFile (write / "core/Mitos/Core/Written.lean") "def writtenSpec : Nat := 1\n"
-  judge "lock fails on an unreached module when it writes the file too" (← fx.gate write #["lock"]) 1
-    (line "core/Mitos/Core/Written.lean: Mitos.Core.Spec does not import" true false) (lit reached)
-  let want ← IO.FS.readBinFile (fx.root / "statements.lock")
-  let got ← IO.FS.readBinFile (write / "statements.lock")
-  expect "lock writes the same statements.lock, so the unreached module has no line" (want == got)
-    "the written statements.lock differs"
 
   let nocore := fx.tmp / "nocore"
   IO.FS.createDirAll (nocore / "core")
-  for rel in ["statements.lock", "lake-manifest.json", "core/lake-manifest.json"] ++
+  for rel in ["lake-manifest.json", "core/lake-manifest.json"] ++
       Workspace.dependentManifests do
     MitosGate.copyFile (fx.root / rel) (nocore / rel)
   tree.packages fx nocore
-  judge "lock --check fails where core/Mitos/Core is not a folder" (← fx.gate nocore check) 1
+  judge "manifests fails where core/Mitos/Core is not a folder" (← fx.gate nocore check) 1
     (lit "core/Mitos/Core is not a folder here") (lit reached)
 
 /-- The library line that `core/lakefile.toml` gives `MitosCore`. -/
@@ -218,7 +205,7 @@ def toyBuild (toy : FilePath) (header : String) : IO (Bool × String) := do
     let o ← proc "lake" args dir
     log := log ++ o.stdout ++ o.stderr
     unless o.exitCode == 0 do return (false, log)
-  LockPackageManifest.writeDependents toy
+  Manifests.writeDependents toy
   return (true, log)
 
 def toyCases (fx : Fx) : CheckM Unit := do
@@ -240,38 +227,22 @@ def toyCases (fx : Fx) : CheckM Unit := do
   let lp := MitosGate.trim (← proc "lake" #["env", "printenv", "LEAN_PATH"] toy).stdout
   let env := #[("LEAN_PATH", some lp)]
   let rootLine := line "core/Mitos/Core.lean: Mitos.Core.Spec does not import Mitos.Core," true false
-  judge "lock fails when Mitos.Core.Spec does not import core/Mitos/Core.lean"
-    (← fx.gate toy #["lock"] env) 1 rootLine (lit reached)
-  let lock ← lockText toy
-  expect "the lock it wrote has a line for Spec's declaration and none for the root file's"
-    ((lock.splitOn "\n").any (·.startsWith "def Mitos.specOnly ") && !has lock "Mitos.rootOnly") lock
-  let ran ← fx.gate toy #["lock", "--check"] env
-  judge "lock --check fails on that lock too, and names the root file" ran 1 rootLine (lit reached)
-  judge "the lock lines match there, so the reach check is what fails" ran 1
-    (lit "statements.lock up to date") (lit "statements.lock is out of date")
+  let ran ← fx.gate toy #["manifests"] env
+  judge "manifests fails when Mitos.Core.Spec does not import core/Mitos/Core.lean" ran 1 rootLine (lit reached)
   judge "the hint for the root file alone does not offer to delete it" ran 1
     (line s!"1 spec module is not reached from Mitos.Core.Spec: import it from {spec}, which is a spec change" true true)
     (lit "delete")
   IO.FS.writeFile (toy / "core/Mitos/Core/Extra.lean") "def extraSpec : Nat := 1\n"
   judge "with a folder module unreached too, the hint offers to delete only a module under the folder"
-    (← fx.gate toy #["lock", "--check"] env) 1
+    (← fx.gate toy #["manifests"] env) 1
     (line s!"2 spec modules are not reached from Mitos.Core.Spec: import each from {spec}, which is a spec change, or delete it if it is under core/Mitos/Core/" true true)
     (line "delete it" false true)
   IO.FS.removeFile (toy / "core/Mitos/Core/Extra.lean")
   let (built, log) ← toyBuild toy "import Mitos.Core\n"
   expect "the toy core builds once Spec imports the root file" built log
   unless built do return
-  judge "lock passes on the same toy core once Spec imports the root file" (← fx.gate toy #["lock"] env)
-    0 (lit reached) (lit missed)
-  judge "lock --check passes there too" (← fx.gate toy #["lock", "--check"] env) 0 (lit reached)
-    (lit missed)
-  let lock ← lockText toy
-  expect "the root file's declaration then has a line"
-    ((lock.splitOn "\n").any (·.startsWith "def Mitos.rootOnly ")) lock
-where
-  lockText (toy : FilePath) : IO String := do
-    let p := toy / "statements.lock"
-    if ← p.pathExists then IO.FS.readFile p else pure ""
+  judge "manifests passes on the same toy core once Spec imports the root file"
+    (← fx.gate toy #["manifests"] env) 0 (lit reached) (lit missed)
 
 def run (ctx : Context) : CheckM Unit := do
   IO.FS.withTempDir fun tmp => do
@@ -284,4 +255,4 @@ def run (ctx : Context) : CheckM Unit := do
 
 @[mitos_suite] def suite : Suite := { module := this_module%, run }
 
-end MitosGateTest.Suite.LockReach
+end MitosGateTest.Suite.ManifestsReach

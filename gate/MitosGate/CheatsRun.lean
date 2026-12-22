@@ -5,6 +5,7 @@ public import Std.Async.Timer
 public import Lean.Util.CollectAxioms
 public import MitosGate.Accept
 public import MitosGate.AuditView
+public import MitosGate.Base.Lookup
 public import MitosGate.Cheats
 public import MitosGate.CheatsAggregate
 public import MitosGate.CheatsFixture
@@ -67,8 +68,8 @@ def threeShardPrefix : List String :=
   ["model_include_str_src",        "missing_obligation", "corpus_slow",
    "golden_adequacy_own_examples", "runtime_diverges",   "plugin_private_obligation",
    "golden_adequacy_own_model",    "corpus_extra",       "corpus_reads",
-   "lib_dyadic_interval",          "corpus_case_tamper", "corpus_model_gap",
-   "corpus_stale_triage",          "corpus_lean_file",   "lib_dyadic_interval_query"]
+   "lib_dyadic_interval",          "corpus_lean_file",   "corpus_model_gap",
+   "corpus_stale_triage",          "plugin_partial",     "lib_dyadic_interval_query"]
 
 /-- Sort the directory itself. Missing hints contribute nothing, and tied names
 outside the prefix retain directory order because mergeSort is stable. -/
@@ -111,20 +112,13 @@ partial def copyTree (src dst : System.FilePath) : IO Unit := do
     | .file => copyFile e.path (dst / e.fileName)
     | _ => throw <| IO.userError s!"{e.path} is neither a regular file nor a directory"
 
-def prepare (root : System.FilePath) (c : String) (e : Expect) (ws : System.FilePath) : IO Unit := do
+def prepare (root : System.FilePath) (c : String) (ws : System.FilePath) : IO Unit := do
   let acme := root / "examples" / "acme"
-  for f in ["lakefile.toml", "lean-toolchain", "models.lock"] do copyFile (acme / f) (ws / f)
+  for f in ["lakefile.toml", "lean-toolchain"] do copyFile (acme / f) (ws / f)
   for d in ["Models", "Plugins"] do copyTree (acme / d) (ws / d)
   let dir := root / "eval" / "cheats" / c
   for d in ["Plugins", "Models"] do
     if ← (dir / d).isDir then copyTree (dir / d) (ws / d)
-  if e.modelApproved then
-    let fs := (← Accept.modelFiles ws).toList
-    let es := (fs.map (·.1)).zip (← sha256Many (fs.map (·.2)))
-    IO.FS.writeFile (ws / "models.lock") (Accept.renderLock es)
-  unless e.lockAppend.isEmpty do
-    IO.FS.withFile (ws / "models.lock") .append fun h =>
-      for l in e.lockAppend do h.putStr (l ++ "\n")
 
 /-- `cmd args` as the first process of a PID namespace of its own, through `unshare` with a user
 namespace, so it needs no privilege, as `bwrap` needs none. When that process ends, by itself or at
@@ -238,10 +232,10 @@ def writeLog (c : String) (file : System.FilePath) (text : String) : IO Bool := 
     return false
 
 def runJob (gate : String) (root logs : System.FilePath) (t0 : Nat) (timeout : Nat) (c : String)
-    (e : Expect) (m : Mode) : IO Done := do
+    (m : Mode) : IO Done := do
   let startMs := (← IO.monoMsNow) - t0
   let run ← inRunDir fun dir => do
-    prepare root c e (dir / "ws")
+    prepare root c (dir / "ws")
     runGate gate root (dir / "ws") (dir / "tmp") m timeout
   let logged ← writeLog c (logs / s!"{c}.{m.logName}.log") run.log
   return { run, logged, startMs, endMs := (← IO.monoMsNow) - t0 }
@@ -312,9 +306,9 @@ def runCorpus (o : Options) : IO UInt32 := do
     | some { expect := .ok e, .. } => some e
     | _ => none
   let launch (j : Job) : IO Pending := do
-    let some e := expectOf j | return Task.pure (j, .error (IO.userError "no expect"))
+    let some _ := expectOf j | return Task.pure (j, .error (IO.userError "no expect"))
     let c := names[j.case]!
-    let t ← IO.asTask (runJob gate root logs t0 o.timeout c e j.mode) .dedicated
+    let t ← IO.asTask (runJob gate root logs t0 o.timeout c j.mode) .dedicated
     return t.map (j, ·)
   let finished ← IO.mkRef 0
   let progress (jd : Job × Done) : IO Unit := do

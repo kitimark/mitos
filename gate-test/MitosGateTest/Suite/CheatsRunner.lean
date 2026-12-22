@@ -117,18 +117,17 @@ def logWrite (root : FilePath) : IO (List String) := do
     let stub := dir / "gate"
     IO.FS.writeFile stub "#!/bin/sh\necho 'VERDICT: REJECTED (gate 0: provenance)'\nexit 1\n"
     IO.setAccessRights stub { user := { read := true, write := true, execution := true } }
-    let e : Cheats.Expect := { full := .provenance, comparatorOnly := .rejectAt .provenance }
     let ok := dir / "ok"
     let lost := dir / "lost"
     IO.FS.createDirAll ok
     IO.FS.createDirAll (lost / "stub.full.log")
     let mut errs : Array String := #[]
-    let kept ← CheatsRun.runJob stub.toString root ok 0 60 "stub" e .full
+    let kept ← CheatsRun.runJob stub.toString root ok 0 60 "stub" .full
     unless kept.verdict == some (.rejected .provenance .judged) do
       errs := errs.push s!"a written log: the row would show {kept.shown}"
     unless (← IO.FS.readFile (ok / "stub.full.log")) == kept.run.log do
       errs := errs.push "the log does not hold the run's output"
-    let gone ← CheatsRun.runJob stub.toString root lost 0 60 "stub" e .full
+    let gone ← CheatsRun.runJob stub.toString root lost 0 60 "stub" .full
     unless gone.verdict == none && gone.shown == "NO-LOG" do
       errs := errs.push s!"a log that could not be written: the row would show {gone.shown}"
     pure errs

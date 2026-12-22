@@ -10,7 +10,7 @@ public import MitosGateTest.Workspace
 
 /-!
 The CI log stays free of workflow commands: the gate binary that `lake test` built runs on hostile
-file names, lock lines and arguments, the cheat runner on hostile case names and options, and the
+file names, manifests and arguments, the cheat runner on hostile case names and options, and the
 excerpt of a failed comparator log on hostile output, and no line of what they print starts a
 command that GitHub's runner reads, while the hostile text still shows.
 -/
@@ -29,6 +29,11 @@ structure CiCase where
   /-- Lines checked in place of a `mitos-gate` run. The comparator excerpt is this case. -/
   direct : Option (List String) := none
 
+/-- A manifest whose package name holds workflow commands, after a line break of each kind. -/
+def hostileManifest : String :=
+  "{\"version\": \"1.3.0\", \"packagesDir\": \".lake/packages\", \"packages\": [{\"type\": \"git\", " ++
+    "\"name\": \"x##[warning]forged\\r::warning::forged\\n::error::forged\", \"url\": \"u\", \"rev\": \"r\"}]}"
+
 def ciCases (root : String) : List CiCase :=
   let plugin := "import Mitos.Core\n\ntheorem t : True := sorry\n"
   [ { name := "lint, a file argument that starts with ::"
@@ -39,14 +44,13 @@ def ciCases (root : String) : List CiCase :=
       args := ["lint", "##[warning]forged.lean"] },
     { name := "imports, the legacy form in a core file name"
       args := ["imports"], files := [("core/Mitos/x##[warning]forged.lean", "import Lean\n")] },
-    { name := "lock --check, the legacy form and a CR in statements.lock"
-      args := ["lock", "--check"],
-      files := [("statements.lock", "x##[warning]forged\nx\r::warning::forged\n")],
+    { name := "manifests, the legacy form and a CR in a package name"
+      args := ["manifests"],
+      files := [("examples/acme/lake-manifest.json", hostileManifest)],
       linkPackages := true },
-    { name := "lock-models --check, a workspace named ::, the legacy form in a model and its lock"
-      args := ["lock-models", "--workspace", "::warning::forged", "--check"],
-      files := [("::warning::forged/models.lock", "x##[warning]forged\n"),
-        ("::warning::forged/Models/x##[warning]forged.lean", "def x : Nat := 1\n")] },
+    { name := "extract digest, the legacy form in a plugin's file name"
+      args := ["extract", "digest", "--workspace", "::warning::forged"],
+      files := [("::warning::forged/Plugins/x##[warning]forged.lean", plugin)] },
     { name := "accept, a CR in an unknown argument"
       args := ["accept", "x\r::warning::forged"] },
     { name := "content-id, the legacy form in a revision that is not a commit"
@@ -90,7 +94,6 @@ def failure (root : FilePath) (c : CiCase) : IO (Option String) := do
         if c.toy then
           let acme := root / "examples" / "acme"
           copyFile (acme / "lean-toolchain") (dir / "lean-toolchain")
-          copyFile (acme / "models.lock") (dir / "models.lock")
           CheatsRun.copyTree (acme / "Models") (dir / "Models")
         if c.linkPackages then
           IO.FS.createDirAll (dir / "core" / ".lake")

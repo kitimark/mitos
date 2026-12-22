@@ -42,7 +42,7 @@ jobs:
 
       - run: lake build
       - run: lake exe mitos-gate imports
-      - run: lake exe mitos-gate lock --check
+      - run: lake exe mitos-gate manifests
       - run: cd core && lake check
 
       - name: Core implementation proves the approved Challenge (paranoid)
@@ -54,10 +54,10 @@ jobs:
       - name: Example workspace builds
         if: ${{ success() && steps.judged.outcome == 'success' }}
         run: cd examples/acme && lake build
-      - name: Every plugin in examples/acme/Plugins is accepted, and its committed record is the one the gate writes
+      - name: Every plugin in examples/acme/Plugins is accepted
         id: accept
         if: ${{ success() && steps.judged.outcome == 'success' }}
-        run: lake exe mitos-gate accept --all --record
+        run: lake exe mitos-gate accept --all --judge
       - if: ${{ !cancelled() && (success() || steps.accept.outcome == 'failure' || steps.judged.outcome == 'failure') }}
         run: lake exe mitos-gate cheats --jobs 4
 
@@ -351,7 +351,7 @@ jobs:
           lake build
           (cd core && lake check)
           (cd core && lake comparator)
-          lake exe mitos-gate accept --all --no-record
+          lake exe mitos-gate accept --all --judge
           # Fresh candidates lack the test-only syntax imports normally built by mitos-test.
           lake build LintLibraries
           lake exe mitos-gate cheats --jobs 4

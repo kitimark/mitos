@@ -114,9 +114,9 @@ This section is in `references/stacks.md`.
 Agents may start, build and verify changes to these paths, but hand the green PR to the
 owner instead of merging it themselves. This is a rule for agents, not an extra GitHub approval gate.
 
-- **Spec paths.** `statements.lock`, any `models.lock`, `core/Mitos/Core.lean`,
-  `core/Mitos/Core/`, `core/Challenge/` and `core/comparator.json`. Everything in
-  `core/Mitos/Core/` is spec, even a change the lock does not show.
+- **Spec paths.** `core/Mitos/Core.lean`, `core/Mitos/Core/`, `core/Challenge/`,
+  `core/comparator.json` and `examples/acme/Models/`. Everything in `core/Mitos/Core/` is spec,
+  and so is every model file and corpus.
 - **Trust infrastructure.** `gate/`, `gate-test/`, `eval/cheats/`, `.github/`, the root
   `lean-toolchain` and `lakefile.toml`, `core/lakefile.toml`, the root `lake-manifest.json`, and
   `core/lake-manifest.json`, which pin what the root build and `lake check` resolve. They decide
@@ -126,10 +126,9 @@ owner instead of merging it themselves. This is a rule for agents, not an extra 
 - The user merges every PR that touches a path in the first three bullets above. Those PRs stop
   at green, with one actionable owner handoff (see `references/root.md`). This is the one list of
   paths the user keeps. Other files point here.
-- `.github/CODEOWNERS` is wider on purpose. It also names all of `core/` and
-  `examples/acme/Models/`, so GitHub shows the user those PRs. Agents hand over changes to
-  the spec paths above and may merge the rest after required CI passes. `plan/` has no trusted code, so CODEOWNERS leaves it
-  out.
+- `.github/CODEOWNERS` is wider on purpose. It also names all of `core/`, so GitHub
+  shows the user those PRs. Agents hand over changes to the spec paths above and may merge the
+  rest after required CI passes. `plan/` has no trusted code, so CODEOWNERS leaves it out.
 - **Outside the repo.** GitHub settings, branch protection, environment network access, pinning
   an issue, anything that sends messages or costs money. Automation that multiplies pushes, such
   as a bot that rebases every open PR on each merge, costs money too. Each push starts CI, so a

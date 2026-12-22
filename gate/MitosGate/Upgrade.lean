@@ -121,7 +121,7 @@ theorem unrelated (v path : String) (paths : List String) (ws : List Workspace)
   simp [edits, toolchains]
   grind
 
-/-- Stronger than the root/core lock check. The canary additionally compares
+/-- Stronger than `mitos-gate manifests` on the root and core. The canary additionally compares
 inputRev and every other Git field except the workspace-specific inherited bit.
 Extra transitive dependencies are allowed, but must agree across workspaces. -/
 def pinsOK (requested actual : List Pin) : Bool :=
@@ -278,14 +278,6 @@ theorem needed_once (old : String) (ws : List Workspace)
     (h : ((ws.flatMap Workspace.deps).map Dependency.name).Nodup) :
     ((needed old ws).map Dependency.name).Nodup :=
   h.sublist ((List.filter_sublist ..).map _)
-
-/-- Lake also prints "- Module.Name" for failed builds. Only the gate's
-out-of-date diagnostic identifies a statement difference. -/
-def lockDifference (stdout : String) : Option Nat :=
-  let lines := stdout.splitOn "\n"
-  if lines.any (·.startsWith "statements.lock is out of date:") then
-    some (lines.countP (fun l => l.startsWith "+ " || l.startsWith "- "))
-  else none
 
 /- IO glue. Read the actual files, use Lake's parser and its UTF-8 positions,
 resolve the exact refs, execute the plan, and propagate any failed process. -/
@@ -449,16 +441,14 @@ private def lock (paths : List String) : IO Unit := do
       throw (IO.userError "Lake wrote a different core toolchain")
     IO.FS.removeFile generated
   checkUpdated req
-  let out ← lake v "." ["exe", "mitos-gate", "lock", "--check"]
+  let out ← lake v "." ["exe", "mitos-gate", "manifests"]
   IO.print out.stdout
   IO.eprint out.stderr
   unless out.exitCode == 0 do
-    match lockDifference out.stdout with
-    | none => IO.println "lock: build or verification failed"
-    | some n => IO.println s!"lock: {n} lines change (review the lock diff)"
-    throw (IO.userError "lock check failed")
+    IO.println "lock: build or verification failed"
+    throw (IO.userError "manifest check failed")
   checkUpdated req
-  IO.println "lock: unchanged"
+  IO.println "lock: the manifests agree"
 
 def cli (args : List String) : IO UInt32 := do
   try

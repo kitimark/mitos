@@ -6,7 +6,7 @@ public import Models.GoLex
 @[expose] public section
 
 /-!
-# The GoImport model  (pinned in models.lock)
+# The GoImport model
 
 An import path of a Go file is a requirement on the module that holds the package, with the
 identity kind `go-module` and the path as written as its key. The model states which string

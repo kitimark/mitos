@@ -146,7 +146,7 @@ def sources(folder, rev, harness):
         raise ValueError("expected a commit object")
     src = folder / "src"
     # The operator supplies the measured gate and runner revisions, never the
-    # toolchain, accepted workspace, packages, benchmark code or workload.
+    # toolchain, workspace, packages, benchmark code or workload.
     pins = ["core", "examples/acme", "lean-toolchain", "lake-manifest.json",
             "run/lean-toolchain", "run/lake-manifest.json", "run/repos.tsv",
             "run/pinned-pairs.tsv"]
@@ -176,12 +176,11 @@ def sources(folder, rev, harness):
     return mounts, program
 
 
-def check_accepted(root, expected):
-    """Hash the exported harness records, before fetching inputs or running either arm."""
-    records = root / "examples/acme/accepted"
-    actual = sorted([file.stem, sha(file.read_bytes())] for file in records.glob("*.json"))
-    if actual != expected:
-        raise ValueError("accepted records changed: verify and refresh both benchmark references")
+def check_plugins(root, expected):
+    """List the exported harness plugins, before fetching inputs or running either arm."""
+    if sorted(file.name for file in (root / "examples/acme/Plugins").iterdir()) != [
+            name + ".lean" for name in expected]:
+        raise ValueError("the workspace's plugins changed: refresh the benchmark's list and counts")
 
 
 def build(toolchain, mounts, plugins, record):
@@ -371,7 +370,7 @@ def run(plan, toolchain, dest):
         full = request["full"]
         arms = {side: sources(folder / side, request[side], harness) for side in ["base", "head"]}
         for side in arms:
-            check_accepted(folder / side / "src", plan["accepted"])
+            check_plugins(folder / side / "src", plan["plugins"])
         data["toolchain"] = (folder / "base/src/lean-toolchain").read_text().strip()
         start = time.monotonic_ns()
         data["inputs"] = prepare(folder, harness, full, os.getenv("MITOS_BENCH_MIRROR"), record)

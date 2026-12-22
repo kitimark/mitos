@@ -6,8 +6,8 @@ public import MitosGate.AcceptanceRun
 
 /-!
 One PR worker lints the inventory, then judges up to five plugins concurrently.
-Each judgment writes private records. The trusted verifier runs without Lake
-on another checkout and requires a single PR manifest for the current corpus.
+The judgments share the checkout, where the gate writes nothing. The trusted verifier runs without
+Lake on another checkout and requires a single PR manifest for the current corpus.
 -/
 namespace MitosGate.AcceptanceCi
 
@@ -79,14 +79,14 @@ theorem complete_iff (data : ModelFiles) (p log : String) :
 
 def verified (names : List String) (data : ModelFiles) (s : Slot) : Bool :=
   valid names && s.names == names && s.lint == lintLog names.length &&
-    s.records.all fun entry => complete data entry.1 entry.2
+    s.logs.all fun entry => complete data entry.1 entry.2
 
 /-- Exact inventory order, one complete transcript per plugin and one full lint. -/
 theorem verified_coverage {names : List String} {data : ModelFiles} {s : Slot}
     (h : verified names data s) :
     s.names = names ∧ s.names.Nodup ∧ s.names ≠ [] ∧
     s.lint = lintLog names.length ∧
-    ∀ entry ∈ s.records, complete data entry.1 entry.2 = true := by
+    ∀ entry ∈ s.logs, complete data entry.1 entry.2 = true := by
   simp only [verified, Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at h
   obtain ⟨⟨⟨ok, hs⟩, lint⟩, logs⟩ := h
   unfold valid at ok
@@ -100,7 +100,6 @@ successful build's identity. A rebuild changes the attempt. -/
 def context : IO Context := do
   let status ← checked "git" #["status", "--porcelain", "--untracked-files=all", "--", "examples/acme"]
   unless status.isEmpty do throw <| IO.userError "acceptance workspace changed"
-  unless (← AcceptAll.recordsCommitted) == 0 do throw <| IO.userError "dirty records"
   checkout (← IO.appPath).toString false "MITOS_BUILD_ATTEMPT"
 
 /-- Process glue. Join every child and check all results before publishing anything. -/
@@ -115,10 +114,6 @@ def worker (dir : FilePath) : IO Unit := do
 
 def verifySlot (c : Context) (s : Slot) : IO Unit := do
   let data := (← Accept.modelFiles AcceptAll.workspace).toList
-  let hashes ← sha256Many (data.map Prod.snd)
-  let lock ← IO.FS.readFile "examples/acme/models.lock"
-  unless (Accept.lockCheck lock ((data.map Prod.fst).zip hashes)).isEmpty do
-    throw <| IO.userError "models.lock does not match the checkout"
   unless verified c.names data s do
     throw <| IO.userError "incomplete or invalid acceptance transcripts"
 

@@ -28,7 +28,6 @@ def printed (ls : List String) : List Char := ls.flatMap fun l => l.toList ++ ['
 inductive Verdict
   | accepted
   | rejected (g : GateId) (cause : Cause)
-  | unrecorded (why : String)
   deriving DecidableEq, Repr
 
 structure VerdictLine where
@@ -46,7 +45,6 @@ def Verdict.exitCode : Verdict → UInt32
 
 def acceptedLine : List Char := "VERDICT: ACCEPTED".toList
 def gateTag : List Char := "VERDICT: REJECTED (gate ".toList
-def recordTag : List Char := "VERDICT: REJECTED (record: ".toList
 
 def causeBytes : Cause → List Char
   | .judged => [')']
@@ -68,12 +66,10 @@ def Verdict.render : Verdict → VerdictLine
         | .judged => ""
         | .ioError => ": " ++ ciLine "I/O error"
         | .noJudgment => ": " ++ ciLine "no judgment") ++ ")"
-  | .unrecorded why => .mk <| "VERDICT: REJECTED (record: " ++ why ++ ")"
 
 theorem Verdict.render_bytes (v : Verdict) : v.render.bytes = match v with
     | .accepted => acceptedLine
-    | .rejected g c => gateTag ++ (toString g.num ++ ": " ++ g.name).toList ++ causeBytes c
-    | .unrecorded why => recordTag ++ why.toList ++ [')'] := by
+    | .rejected g c => gateTag ++ (toString g.num ++ ": " ++ g.name).toList ++ causeBytes c := by
   cases v with
   | accepted => simp [Verdict.render, VerdictLine.bytes, acceptedLine]
   | rejected g c =>
@@ -87,8 +83,6 @@ theorem Verdict.render_bytes (v : Verdict) : v.render.bytes = match v with
     | noJudgment =>
       simp [Verdict.render, VerdictLine.bytes, gateTag, causeBytes, ciLine_noJudgment,
         String.toList_append, List.append_assoc]
-  | unrecorded why =>
-    simp [Verdict.render, VerdictLine.bytes, recordTag, String.toList_append]
 
 example : (Verdict.rejected .adequacy .ioError).render.bytes =
     "VERDICT: REJECTED (gate 6: model adequacy: I/O error)".toList := by
@@ -119,10 +113,7 @@ def Verdict.parseChars (cs : List Char) : Option Verdict :=
       match gateOf? rest with
       | some (g, tail) => (causeOf? tail).map (.rejected g)
       | none => none
-    | none =>
-      match cs.dropPrefix? recordTag with
-      | some rest => if rest.getLast? = some ')' then some (.unrecorded (String.ofList rest.dropLast)) else none
-      | none => none
+    | none => none
 
 def Verdict.parse (l : String) : Option Verdict := Verdict.parseChars l.toList
 
@@ -156,14 +147,6 @@ theorem gateTag_ne_accepted (x : List Char) : gateTag ++ x ≠ acceptedLine := b
   have := congrArg List.length e
   simp [gateTag, acceptedLine] at this
 
-theorem recordTag_ne_accepted (x : List Char) : recordTag ++ x ≠ acceptedLine := by
-  intro e
-  have := congrArg List.length e
-  simp [recordTag, acceptedLine] at this
-
-theorem dropPrefix?_recordTag_gateTag (x : List Char) : (recordTag ++ x).dropPrefix? gateTag = none := by
-  simp [gateTag, recordTag, List.dropPrefix?]
-
 theorem Verdict.parse_eq_some_iff {l : String} {v : Verdict} :
     Verdict.parse l = some v ↔ l.toList = v.render.bytes := by
   constructor
@@ -180,16 +163,7 @@ theorem Verdict.parse_eq_some_iff {l : String} {v : Verdict} :
           rw [eq_of_dropPrefix? hrest, gateOf?_eq_some hg, causeOf?_eq_some_iff.mp hc]
           simp
         · cases h
-      · split at h
-        · rename_i rest hrest
-          split at h
-          · rename_i hl
-            cases h
-            rw [eq_of_dropPrefix? hrest]
-            obtain ⟨ys, rfl⟩ := List.getLast?_eq_some_iff.mp hl
-            simp
-          · cases h
-        · cases h
+      · cases h
   · intro h
     simp only [Verdict.parse, Verdict.parseChars, h, render_bytes]
     cases v with
@@ -198,10 +172,6 @@ theorem Verdict.parse_eq_some_iff {l : String} {v : Verdict} :
       simp only [List.append_assoc, gateTag_ne_accepted, ↓reduceIte,
         List.dropPrefix?_append_of_beq, BEq.rfl, gateOf?_render]
       simp [causeOf?_eq_some_iff.mpr rfl]
-    | unrecorded why =>
-      simp only [List.append_assoc, recordTag_ne_accepted, ↓reduceIte, dropPrefix?_recordTag_gateTag,
-        List.dropPrefix?_append_of_beq, BEq.rfl]
-      simp
 
 theorem Verdict.parse_render (v : Verdict) : Verdict.parse (toString v.render) = some v :=
   Verdict.parse_eq_some_iff.mpr (VerdictLine.toString_bytes v.render)
@@ -327,7 +297,6 @@ theorem isVerdictLine_render (v : Verdict) : isVerdictLine v.render.bytes = true
   | accepted => simp [isVerdictLine, acceptedLine, List.isPrefixOf]
   | rejected g c =>
     cases c <;> simp [isVerdictLine, gateTag, causeBytes, List.isPrefixOf]
-  | unrecorded _ => simp [isVerdictLine, recordTag, List.isPrefixOf]
 
 theorem verdictLines_of_readVerdict {out : String} {v : Verdict} (h : readVerdict out = some v) :
     verdictLines out = [v.render.bytes] := by
@@ -366,9 +335,8 @@ theorem readVerdict_printed {pre : List String} {v : Verdict}
     exact hpre s hs
   · simp [printed, printedLines, List.flatMap_map, VerdictLine.toString_bytes]
 
-def Verdict.ofGate : Except (GateId × Cause) (Option String) → Verdict
-  | .ok none => .accepted
-  | .ok (some e) => .unrecorded (ciLine e)
+def Verdict.ofGate : Except (GateId × Cause) Unit → Verdict
+  | .ok () => .accepted
   | .error (g, cause) => .rejected g cause
 
 theorem hasLegacy_append_singleton {c : Char} (hc : c ≠ '[') (l : List Char) :
@@ -380,11 +348,11 @@ theorem hasLegacy_append_singleton {c : Char} (hc : c ≠ '[') (l : List Char) :
       rcases l with _ | ⟨x, _ | ⟨y, r⟩⟩ <;> simp [hc]
     rw [List.cons_append, hasLegacy, hasLegacy, ih, this]
 
-theorem Verdict.ofGate_render_bytes (o : Except (GateId × Cause) (Option String)) :
+theorem Verdict.ofGate_render_bytes (o : Except (GateId × Cause) Unit) :
     (Verdict.ofGate o).render.bytes = acceptedLine ∨
       ∃ pre s, (Verdict.ofGate o).render.bytes = pre ++ (ciLine s).toList ++ [')'] ∧
         pre.head? = some 'V' ∧ (∀ x ∈ pre, x ≠ '#' ∧ printable x = true) := by
-  rcases o with ⟨g, c⟩ | _ | e
+  rcases o with ⟨g, c⟩ | _
   · right
     rw [Verdict.ofGate, render_bytes]
     cases c with
@@ -407,11 +375,8 @@ theorem Verdict.ofGate_render_bytes (o : Except (GateId × Cause) (Option String
       · cases g <;> decide
   · left
     rw [Verdict.ofGate, render_bytes]
-  · right
-    refine ⟨recordTag, e, ?_, by decide, by decide⟩
-    rw [Verdict.ofGate, render_bytes]
 
-theorem Verdict.ofGate_not_startsCommand (o : Except (GateId × Cause) (Option String)) :
+theorem Verdict.ofGate_not_startsCommand (o : Except (GateId × Cause) Unit) :
     ¬ startsCommand (toString (Verdict.ofGate o).render) := by
   unfold startsCommand
   rw [VerdictLine.toString_bytes]
@@ -430,7 +395,7 @@ theorem Verdict.ofGate_not_startsCommand (o : Except (GateId × Cause) (Option S
         hasLegacy_append_singleton (by decide), ciLine, String.toList_ofList, ciChars_legacy] at hl
       exact Bool.false_ne_true hl
 
-theorem Verdict.ofGate_printable (o : Except (GateId × Cause) (Option String)) :
+theorem Verdict.ofGate_printable (o : Except (GateId × Cause) Unit) :
     ∀ x ∈ (Verdict.ofGate o).render.bytes, printable x = true ∨ x = '\\' := by
   rcases Verdict.ofGate_render_bytes o with h | ⟨pre, s, h, -, hpre⟩
   · rw [h]; decide
@@ -442,7 +407,7 @@ theorem Verdict.ofGate_printable (o : Except (GateId × Cause) (Option String)) 
     · exact ciLine_printable s x hx
     · exact .inl (by decide)
 
-theorem Verdict.ofGate_no_break (o : Except (GateId × Cause) (Option String)) :
+theorem Verdict.ofGate_no_break (o : Except (GateId × Cause) Unit) :
     ∀ c ∈ ['\n', '\x0b', '\x0c', '\r', '\u0085', ' ', ' '],
       c ∉ (Verdict.ofGate o).render.bytes := by
   have key : ∀ c ∈ ['\n', '\x0b', '\x0c', '\r', '\u0085', ' ', ' '],
@@ -457,20 +422,6 @@ example : (Verdict.ofGate (.error (.adequacy, .ioError))).render.bytes =
 example : (Verdict.ofGate (.error (.lint, .judged))).render.bytes =
     "VERDICT: REJECTED (gate 1: lint)".toList := by
   rw [Verdict.ofGate, Verdict.render_bytes]; decide
-
-/-- A hostile record error: the legacy form and a newline before a command are escaped. The record
-line stays `VERDICT: REJECTED (record: <escaped error>)`. -/
-example : (Verdict.ofGate (.ok (some "##[warning]x\n::error::y"))).render.bytes =
-    "VERDICT: REJECTED (record: ##\\u{005B}warning]x\\u{000A}::error::y)".toList := by
-  rw [Verdict.ofGate, Verdict.render_bytes]; decide
-
-example :
-    let v := Verdict.ofGate (.ok (some "a\nb"))
-    let line := String.ofList v.render.bytes
-    ciLine line ≠ line ∧
-      Verdict.parse (ciLine line) = some (.unrecorded (ciLine (ciLine "a\nb"))) ∧
-      Verdict.parse (ciLine line) ≠ some v := by
-  decide
 
 structure Run where
   exitCode : UInt32
@@ -550,7 +501,6 @@ def Run.shown (r : Run) : String :=
   | some (.rejected g .judged) => s!"REJECTED@{g.num}"
   | some (.rejected g .ioError) => s!"IO-ERROR@{g.num}"
   | some (.rejected g .noJudgment) => s!"NO-JUDGMENT@{g.num}"
-  | some (.unrecorded _) => "REJECTED@record"
   | none => if r.timedOut then "TIMEOUT" else "NO-VERDICT"
 
 def Logged.shown (l : Logged) : String := if l.logged then l.run.shown else "NO-LOG"
@@ -582,16 +532,15 @@ theorem gateOfNum?_num (g : GateId) : gateOfNum? (toString g.num) = some g := by
   cases g <;> decide
 
 inductive Key
-  | full | comparatorOnly | modelApproved | heavy | lockAppend | why | guards | built
+  | full | comparatorOnly | heavy | why | guards | built
   deriving DecidableEq, Repr
 
 def Key.name : Key → String
-  | .full => "full" | .comparatorOnly => "comparator_only" | .modelApproved => "model_approved"
-  | .heavy => "heavy" | .lockAppend => "lock_append" | .why => "why" | .guards => "guards"
-  | .built => "built"
+  | .full => "full" | .comparatorOnly => "comparator_only" | .heavy => "heavy"
+  | .why => "why" | .guards => "guards" | .built => "built"
 
 def Key.all : List Key :=
-  [.full, .comparatorOnly, .modelApproved, .heavy, .lockAppend, .why, .guards, .built]
+  [.full, .comparatorOnly, .heavy, .why, .guards, .built]
 
 def Key.ofName? (s : String) : Option Key := Key.all.find? (·.name == s)
 
@@ -599,8 +548,6 @@ theorem Key.ofName?_name (k : Key) : Key.ofName? k.name = some k := by cases k <
 
 theorem Key.eq_not_mem_name (k : Key) : '=' ∉ k.name.toList ∧ '\n' ∉ k.name.toList := by
   cases k <;> decide
-
-def Key.single (k : Key) : Bool := k != .lockAppend
 
 def guardIds : List String :=
   ((Lint.Rule.fixed ++ Lint.bannedRules).filter Lint.Rule.guardable).map Lint.Rule.id
@@ -618,9 +565,7 @@ def builtValid (v : String) : Bool := (builtList v).all builtIds.contains && '\n
 structure Expect where
   full : GateId
   comparatorOnly : CompExpect
-  modelApproved : Bool := false
   heavy : Bool := false
-  lockAppend : List String := []
   why : Option String := none
   guards : Option String := none
   built : Option String := none
@@ -630,8 +575,7 @@ def tagged (k : Key) (vs : List String) : List (Key × String) := vs.map (k, ·)
 
 def Expect.fields (e : Expect) : List (Key × String) :=
   tagged .full [toString e.full.num] ++ tagged .comparatorOnly [e.comparatorOnly.render] ++
-    tagged .modelApproved (if e.modelApproved then ["yes"] else []) ++
-    tagged .heavy (if e.heavy then ["yes"] else []) ++ tagged .lockAppend e.lockAppend ++
+    tagged .heavy (if e.heavy then ["yes"] else []) ++
     tagged .why e.why.toList ++ tagged .guards e.guards.toList ++ tagged .built e.built.toList
 
 def fieldLine (f : Key × String) : String := f.1.name ++ "=" ++ f.2
@@ -678,11 +622,8 @@ def flag (fs : List (Key × String)) (k : Key) : Except String Bool :=
   | some "yes" => .ok true
   | some v => .error s!"{k.name}={v}: the only value is yes"
 
-def lockLines (fs : List (Key × String)) : List String :=
-  fs.filterMap fun f => if f.1 = .lockAppend then some f.2 else none
-
 def ofFields (fs : List (Key × String)) : Except String Expect :=
-  match Key.all.find? fun k => k.single && 1 < fs.countP (·.1 == k) with
+  match Key.all.find? fun k => 1 < fs.countP (·.1 == k) with
   | some k => .error s!"{k.name}= is given more than once"
   | none =>
     match get fs .full, get fs .comparatorOnly with
@@ -693,9 +634,9 @@ def ofFields (fs : List (Key × String)) : Except String Expect :=
       | none, _ => .error s!"full={f} is not a gate number 0-{GateId.all.length - 1}"
       | _, none => .error s!"comparator_only={c} is not accept, reject or reject@N"
       | some full, some comparatorOnly =>
-        match flag fs .modelApproved, flag fs .heavy with
-        | .error e, _ | _, .error e => .error e
-        | .ok modelApproved, .ok heavy =>
+        match flag fs .heavy with
+        | .error e => .error e
+        | .ok heavy =>
           let guards := get fs .guards
           let built := get fs .built
           if !guards.all guardIds.contains then
@@ -703,8 +644,7 @@ def ofFields (fs : List (Key × String)) : Except String Expect :=
           else if !built.all builtValid then
             .error s!"built={built.getD ""} names an id that is not one of {", ".intercalate builtIds}"
           else
-            .ok { full, comparatorOnly, modelApproved, heavy, guards, built,
-                  lockAppend := lockLines fs, why := get fs .why }
+            .ok { full, comparatorOnly, heavy, guards, built, why := get fs .why }
 
 def Expect.parse (txt : String) : Except String Expect :=
   match (fileLines txt).mapM parseLine with
@@ -712,7 +652,6 @@ def Expect.parse (txt : String) : Except String Expect :=
   | .error e => .error e
 
 structure Expect.Valid (e : Expect) : Prop where
-  lockAppend : ∀ s ∈ e.lockAppend, '\n' ∉ s.toList
   why : ∀ s ∈ e.why, '\n' ∉ s.toList
   guards : ∀ r ∈ e.guards, r ∈ guardIds
   built : ∀ v ∈ e.built, builtValid v = true
@@ -736,22 +675,10 @@ theorem countP_tagged (k k' : Key) (vs : List String) :
   · subst h; simp [tagged, Key.beq_eq, List.countP_map, Function.comp_def]
   · simp [tagged, Key.beq_eq, List.countP_map, Function.comp_def, h]
 
-theorem lockLines_tagged (k : Key) (vs : List String) :
-    lockLines (tagged k vs) = if k = .lockAppend then vs else [] := by
-  by_cases h : k = .lockAppend
-  · subst h; simp [lockLines, tagged, List.filterMap_map, Function.comp_def]
-  · simp [lockLines, tagged, List.filterMap_map, Function.comp_def, h]
-
-theorem lockLines_append (a b : List (Key × String)) :
-    lockLines (a ++ b) = lockLines a ++ lockLines b := by
-  simp [lockLines, List.filterMap_append]
-
 theorem Expect.get_fields (e : Expect) (k : Key) : get e.fields k = match k with
     | .full => some (toString e.full.num)
     | .comparatorOnly => some e.comparatorOnly.render
-    | .modelApproved => if e.modelApproved then some "yes" else none
     | .heavy => if e.heavy then some "yes" else none
-    | .lockAppend => e.lockAppend.head?
     | .why => e.why
     | .guards => e.guards
     | .built => e.built := by
@@ -763,11 +690,10 @@ theorem Expect.get_fields (e : Expect) (k : Key) : get e.fields k = match k with
     | (cases e.why <;> rfl)
     | (cases e.guards <;> rfl)
     | (cases e.built <;> rfl)
-    | (cases e.lockAppend <;> rfl)
 
-theorem Expect.countP_fields (e : Expect) (k : Key) (hk : k.single = true) :
+theorem Expect.countP_fields (e : Expect) (k : Key) :
     e.fields.countP (·.1 == k) ≤ 1 := by
-  cases k <;> simp only [Key.single, bne_self_eq_false, Bool.false_eq_true] at hk <;>
+  cases k <;>
     simp only [Expect.fields, List.countP_append, countP_tagged, reduceCtorEq, ite_false, ite_true] <;>
     simp only [List.length_cons, List.length_nil, Nat.zero_add, Nat.add_zero] <;>
     first
@@ -789,13 +715,11 @@ theorem Expect.newline_not_mem_fields (e : Expect) (hv : e.Valid) :
     intro b s hs; cases b <;> simp at hs; subst hs; decide
   intro f hf
   simp only [Expect.fields, tagged, List.mem_append, List.mem_map] at hf
-  rcases hf with (((((((⟨s, hs, rfl⟩ | ⟨s, hs, rfl⟩) | ⟨s, hs, rfl⟩) | ⟨s, hs, rfl⟩) | ⟨s, hs, rfl⟩) |
-    ⟨s, hs, rfl⟩) | ⟨s, hs, rfl⟩) | ⟨s, hs, rfl⟩)
+  rcases hf with (((((⟨s, hs, rfl⟩ | ⟨s, hs, rfl⟩) | ⟨s, hs, rfl⟩) | ⟨s, hs, rfl⟩) |
+    ⟨s, hs, rfl⟩) | ⟨s, hs, rfl⟩)
   · simp at hs; subst hs; exact h1
   · simp at hs; subst hs; exact h2
   · exact h3 _ s hs
-  · exact h3 _ s hs
-  · exact hv.lockAppend s hs
   · exact hv.why s (by simpa using hs)
   · exact newline_not_mem_guardIds s (hv.guards s (by simpa using hs))
   · have := hv.built s (by simpa using hs)
@@ -817,21 +741,14 @@ theorem Expect.fileLines_render (e : Expect) (hv : e.Valid) :
   simp only [this, List.getLast?_concat, ite_true, List.dropLast_concat]
 
 theorem ofFields_fields (e : Expect) (hv : e.Valid) : ofFields e.fields = .ok e := by
-  have hdup : Key.all.find? (fun k => k.single && 1 < e.fields.countP (·.1 == k)) = none := by
+  have hdup : Key.all.find? (fun k => 1 < e.fields.countP (·.1 == k)) = none := by
     rw [List.find?_eq_none]
     intro k _
-    cases hk : k.single
-    · simp
-    · have := e.countP_fields k hk
-      simp only [Bool.true_and, decide_eq_true_eq, Nat.not_lt]
-      exact this
+    simpa using e.countP_fields k
   have hflag : ∀ (b : Bool) (k : Key), (match (if b then some "yes" else none) with
       | none => Except.ok false | some "yes" => .ok true
       | some v => .error s!"{k.name}={v}: the only value is yes" : Except String Bool) = .ok b := by
     intro b k; cases b <;> rfl
-  have hlock : lockLines e.fields = e.lockAppend := by
-    simp only [Expect.fields, lockLines_append, lockLines_tagged, reduceCtorEq, ite_false, ite_true,
-      List.nil_append, List.append_nil]
   have hguards : (e.guards.all guardIds.contains) = true := by
     cases h : e.guards with
     | none => rfl
@@ -843,8 +760,8 @@ theorem ofFields_fields (e : Expect) (hv : e.Valid) : ofFields e.fields = .ok e 
   unfold ofFields
   rw [hdup]
   simp only [e.get_fields, gateOfNum?_num, CompExpect.parse_render, flag]
-  rw [hflag, hflag]
-  simp only [hguards, hbuilt, Bool.not_true, Bool.false_eq_true, ite_false, hlock]
+  rw [hflag]
+  simp only [hguards, hbuilt, Bool.not_true, Bool.false_eq_true, ite_false]
 
 theorem mapM_map_ok {β γ : Type} {f : γ → Except String β} {h : β → γ} {xs : List β}
     (hx : ∀ x ∈ xs, f (h x) = .ok x) : (xs.map h).mapM f = .ok xs :=
@@ -874,8 +791,8 @@ example : (Expect.parse "full=1\ncomparator_only=reject@2\nbuilt=built:nope\n").
   decide +kernel
 example : (Expect.parse "full=1\ncomparator_only=reject@2\nbuilt=\n").toBool = false := by
   decide +kernel
-example : ((Expect.parse "full=0\ncomparator_only=reject@0\nlock_append=a\nlock_append=b\n").toOption.map
-    (·.lockAppend)) = some ["a", "b"] := by decide +kernel
+example : (Expect.parse "full=1\ncomparator_only=accept\nmodel_approved=yes\n").toBool = false := by
+  decide +kernel
 
 def failTag : List Char := (GateId.lint.label ++ ": FAIL").toList
 
@@ -1173,18 +1090,16 @@ theorem judge_pass_iff {case : String} {e : Expect} {full comp : Logged} :
   simp only [judge, Bool.and_eq_true, and_assoc]
   apply and_congr
   · generalize full.verdict = v
-    rcases v with _ | _ | ⟨g, c⟩ | _
+    rcases v with _ | _ | ⟨g, c⟩
     · simp [fullOk]
     · simp [fullOk]
     · cases c <;> simp [fullOk, beq_iff_eq]
-    · simp [fullOk]
   · apply and_congr
     · generalize comp.verdict = v
-      rcases v with _ | _ | ⟨g, c⟩ | _
+      rcases v with _ | _ | ⟨g, c⟩
       · cases e.comparatorOnly <;> simp [CompExpect.ok, CompExpect.Holds]
       · cases e.comparatorOnly <;> simp [CompExpect.ok, CompExpect.Holds]
       · cases c <;> cases e.comparatorOnly <;> simp [CompExpect.ok, CompExpect.Holds, beq_iff_eq]
-      · cases e.comparatorOnly <;> simp [CompExpect.ok, CompExpect.Holds]
     · apply and_congr
       · unfold guardsOk
         split <;> simp_all

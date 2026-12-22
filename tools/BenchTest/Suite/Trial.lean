@@ -1,7 +1,6 @@
 module
 
 public import MitosGate.AcceptanceEvidence
-public import MitosGate.ContentId
 public import MitosGateTest.Suite
 meta import MitosGateTest.Suite
 public import MitosGateTest.TrialFixture
@@ -29,18 +28,12 @@ def repoInputs (root repo : FilePath) : IO MitosGate.AcceptanceEvidence.Context 
   IO.FS.createDirAll (repo / ".lake" / "build" / "bin")
   let link ← Workspace.runProc "ln" #["-s", (Workspace.gateBin root).toString, bin.toString]
   unless link.exitCode == 0 do throw <| IO.userError link.stderr
-  let models := "examples/acme/models.lock"
-  put models "fixture\n"
-  let digest (path : String) := do MitosGate.ContentId.sha256Hex (← IO.FS.readBinFile (repo / path))
-  let records ← ["GhaUses", "GoEnv"].mapM fun p => do
-    put s!"examples/acme/Plugins/{p}.lean" "-- inventory only\n"
-    let file := s!"examples/acme/accepted/{p}.json"
-    put file ("{\"plugin\":\"" ++ p ++ "\",\"model\":\"Models." ++ p ++ ".model\"}\n")
-    return (p, ← digest file)
+  let names := ["GhaUses", "GoEnv"]
+  for p in names do put s!"examples/acme/Plugins/{p}.lean" "-- inventory only\n"
   discard <| Workspace.git repo #["add", "-A"]
   discard <| Workspace.git repo #["commit", "-qm", "fixture"]
   return ⟨"17", "2", ← Workspace.git repo #["rev-parse", "HEAD"],
-    ← Workspace.git repo #["rev-parse", "HEAD^{tree}"], ← digest models, records⟩
+    ← Workspace.git repo #["rev-parse", "HEAD^{tree}"], names⟩
 
 def trial (ctx : MitosGateTest.Context) (repo dir : FilePath) (sha status : String) :
     IO IO.Process.Output :=
@@ -61,12 +54,12 @@ def run (ctx : MitosGateTest.Context) : CheckM Unit := do
     let c ← repoInputs ctx.root repo
     let lint := String.join (List.replicate 2
       "GATE 0 provenance: PASS\nGATE 1 lint: PASS — 0 violation(s)\nVERDICT: ACCEPTED\n")
-    let record := TrialFixture.log
+    let judged := TrialFixture.log
     for i in [1, 2] do
       save (evidence / s!"accept-{i}-serial") c i .serial
-        ⟨lint, [("GhaUses", record "GhaUses" "50"), ("GoEnv", record "GoEnv" "90")]⟩
-      save (evidence / s!"accept-{i}-left") c i .left ⟨lint, [("GhaUses", record "GhaUses" "8")]⟩
-      save (evidence / s!"accept-{i}-right") c i .right ⟨lint, [("GoEnv", record "GoEnv" "3")]⟩
+        ⟨lint, [("GhaUses", judged "GhaUses" "50"), ("GoEnv", judged "GoEnv" "90")]⟩
+      save (evidence / s!"accept-{i}-left") c i .left ⟨lint, [("GhaUses", judged "GhaUses" "8")]⟩
+      save (evidence / s!"accept-{i}-right") c i .right ⟨lint, [("GoEnv", judged "GoEnv" "3")]⟩
     let invoke := trial ctx repo evidence
     let verdict := "Both trial pairs match serial acceptance for 2 plugins."
     let good ← invoke c.commit "success"
@@ -82,15 +75,15 @@ def run (ctx : MitosGateTest.Context) : CheckM Unit := do
     -- would miss this faster worker returning a different answer.
     let right := evidence / "accept-2-right"
     IO.FS.removeDirAll right
-    let changed := (record "GoEnv" "1").replace "case example:" "case different:"
+    let changed := (judged "GoEnv" "1").replace "case example:" "case different:"
     save right c 2 .right ⟨lint, [("GoEnv", changed)]⟩
     refuse "a faster second pair with different evidence cannot pass"
       c.commit "success" "pair 2: incomplete or inconsistent acceptance logs"
     let pin (path : String) := (TestSupport.tracked repo #[path]).toBaseIO
-    let models := "examples/acme/models.lock"
-    expect "a tracked fixture is usable" (← pin models).isOk
-    Workspace.writeFile repo models "different\n"
-    expect "changed fixture bytes stop the suite" !(← pin models).isOk
+    let pinned := "examples/acme/Plugins/GoEnv.lean"
+    expect "a tracked fixture is usable" (← pin pinned).isOk
+    Workspace.writeFile repo pinned "different\n"
+    expect "changed fixture bytes stop the suite" !(← pin pinned).isOk
     Workspace.writeFile repo "new.py" ""
     expect "an untracked command cannot substitute for a pinned input" !(← pin "new.py").isOk
 

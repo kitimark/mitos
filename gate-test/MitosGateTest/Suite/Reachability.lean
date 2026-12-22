@@ -1,7 +1,7 @@
 module
 
 public import MitosGate.ImportsCli
-public import MitosGate.Lock
+public import MitosGate.Manifests
 public import MitosGateTest.Suite
 meta import MitosGateTest.Suite
 public import MitosGateTest.Workspace
@@ -18,7 +18,7 @@ compiled, and its `decide` fixtures and `#guard`s are never checked (#243, item 
 that the driver did not load (`MitosGateTest.Discover`) never runs. The driver evaluates the suites
 with Lean's interpreter, which calls compiled code only for what `mitos-test` links, so a module
 that a suite reaches and `MitosGateTest.Main` does not would run interpreted. The modules on disk
-are those Lake's globs name (`Lock.sourceModules`), and the decision is `Lock.unreached`.
+are those Lake's globs name (`Manifests.sourceModules`), and the decision is `Manifests.unreached`.
 
 The suite also keeps the two layers apart. A Lean check is a suite of `lake test` (Layer 1); a
 `gate/*-test.sh` script, which the `gate-tests` lanes run (Layer 2), tests what lies outside Lean:
@@ -85,25 +85,25 @@ empty list means that every module there is compiled, every suite file is loaded
 def findings (gateDir testDir : FilePath) (discovered : List Name) : IO (List String) := do
   let tools := sourceRoot testDir `BenchTest
   let mut libs := [(gateDir, `MitosGate), (testDir, `MitosGateTest)]
-  let mut suites := (← Lock.sourceModules testDir suiteDir).toList.filter (· != suiteDir)
+  let mut suites := (← Manifests.sourceModules testDir suiteDir).toList.filter (· != suiteDir)
   for lib in [`BenchTest, `PRTest, `TestSupport] do
     if ← (tools / lib.toString).isDir then
       libs := (tools, lib) :: libs
       let dir := lib ++ `Suite
       if suiteDirs.contains dir then
-        suites := suites ++ (← Lock.sourceModules tools dir).toList.filter (· != dir)
+        suites := suites ++ (← Manifests.sourceModules tools dir).toList.filter (· != dir)
   let direct := suites.filter fun m => suiteDirs.contains m.getPrefix
   let path (m : Name) := modToFilePath (sourceRoot testDir m) m "lean"
   let (seen, problems) ← reach gateDir testDir (roots ++ suites)
   let reached (m : Name) := seen.contains m
   let mut out := problems.toList
   for (dir, lib) in libs do
-    for m in Lock.unreached (← Lock.sourceModules dir lib).toList reached do
+    for m in Manifests.unreached (← Manifests.sourceModules dir lib).toList reached do
       out := out ++ [s!"{modToFilePath dir m "lean"}: neither a root in {roots} nor a suite imports {m}, directly or transitively, so neither lake build nor lake test compiles it"]
   for m in suites do
     unless direct.contains m do
-      out := out ++ [s!"{path m}: a suite module must lie directly in {Lock.moduleDir (sourceRoot testDir m) (m.getRoot ++ `Suite)}/, not deeper"]
-  for m in Lock.unreached direct discovered.contains do
+      out := out ++ [s!"{path m}: a suite module must lie directly in {Manifests.moduleDir (sourceRoot testDir m) (m.getRoot ++ `Suite)}/, not deeper"]
+  for m in Manifests.unreached direct discovered.contains do
     out := out ++ [s!"{path m}: the driver did not load {m}, so lake test never runs it"]
   for m in discovered do
     unless direct.contains m do
@@ -278,7 +278,7 @@ def run (ctx : Context) : CheckM Unit := do
   let hs ← hygieneFindings (ctx.root / "gate")
   expect "no gate/*-test.sh runs a Lean probe or builds a MitosGate module" hs.isEmpty
     (String.intercalate "; " hs)
-  let ok := "#!/bin/sh\nset -eu\nlake build mitos-gate >/dev/null\n\"$bin\" lock --check\nlean --print-prefix\n"
+  let ok := "#!/bin/sh\nset -eu\nlake build mitos-gate >/dev/null\n\"$bin\" manifests\nlean --print-prefix\n"
   expectHygiene "a script that builds mitos-gate and runs it has no finding" [("a-test.sh", ok)] 0 []
   for (case, line) in [
       ("lake env lean --run", "lake env lean --run \"$tmp/Probe.lean\""),

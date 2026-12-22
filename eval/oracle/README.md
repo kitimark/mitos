@@ -102,7 +102,7 @@ or is listed as not refreshed (GoMod, ToyRequire). `pins.tsv` lists at least one
 in its first column, and refresh reads no other column. Lines that are empty or start with `#` are
 skipped. The regular files of `cases/` whose names do not start with `.` are exactly those cases.
 Refresh reads `cases/<case>` and writes only `expected.tsv`, in place and only when its bytes
-differ. It creates no other file in the corpus, because `models.lock` pins every file there.
+differ. It creates no other file in the corpus, because gate 7 refuses a file outside the layout.
 
 **Versions.** Go is the release in `eval/diff/.go-version` (1.24.7). `.github/scripts/install-go.sh` pins its
 archive's SHA256. `refresh.sh` checks `go env GOVERSION` with `GOTOOLCHAIN=local`, run from `/`, so

@@ -4,7 +4,7 @@ Run this local diagnostic from a trusted checkout on Linux with the normal gate
 prerequisites. It has no role in acceptance, scanning, scoring or cache selection.
 It runs **two isolated processes per file** in order, first the accepted GoImport
 worker, then a native probe. Both use the gate's worker policy, input and output
-caps, and default per-file timeout. The driver recomputes the acceptance record,
+caps, and default per-file timeout. The driver has the gate check the plugin,
 uses the ordinary worker cache only for the accepted executable, requires
 GoImport to select every path, checks the returned marks and their spans,
 and requires identical ordered stdout bytes from the probe. Discard the entire run on any error.

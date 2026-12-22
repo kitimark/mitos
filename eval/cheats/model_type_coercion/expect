@@ -1,4 +1,3 @@
 full=6
 comparator_only=reject@6
-model_approved=yes
 why=The approved model declares `model` with its own type `Spec`, a synonym of `Mitos.Model`, and a coercion from `Spec` to `Mitos.Model`. The plugin's obligations and `model.adequate` elaborate through the coercion to the very terms the gate states, so gates 1-5 pass and the adequacy statement matches. Gate 6 compares the type of the `--model` constant with `Mitos.Model` and rejects it; without that, the gate would accept a `--model` constant that is not declared as a `Mitos.Model`.

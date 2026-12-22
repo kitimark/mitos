@@ -131,8 +131,8 @@ def run (ctx : Context) : CheckM Unit := do
   -- The old three-worker plan has complete evidence for both modes but
   -- assigns these cases to the wrong workers. Exercise each exchanged row.
   for (costly, short, third) in
-      [("lib_dyadic_interval", "corpus_case_tamper", "corpus_model_gap"),
-       ("corpus_stale_triage", "corpus_lean_file", "lib_dyadic_interval_query")] do
+      [("lib_dyadic_interval", "corpus_lean_file", "corpus_model_gap"),
+       ("corpus_stale_triage", "plugin_partial", "lib_dyadic_interval_query")] do
     IO.FS.withTempDir fun work => do
       let dir := work / "cases"
       let agg := aggregate root work dir "success" "success" ""

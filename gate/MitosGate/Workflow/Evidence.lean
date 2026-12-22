@@ -46,7 +46,7 @@ def decode (text : String) : Except String (List String) :=
 
 def families : List String := ["gate-tests", "lean-tests", "run-tests", "cheat-shard", "accept"]
 
-/-- Serial acceptance (push and manual dispatch) still checks records directly.
+/-- Serial acceptance (push and manual dispatch) still judges every plugin directly.
 Only PR acceptance has an additional receipt. -/
 def receiptFamily (x : String) := if x == "accept" then "serial" else family x
 

@@ -5,7 +5,7 @@ public import Mitos.Core
 @[expose] public section
 
 /-!
-# A lexer for Go source  (pinned in models.lock)
+# A lexer for Go source
 
 The lexer is what the Go models read a file through: `GoImport` (P3-010) and `GoEnv` (P3-012)
 state their `Holds` over the token positions of `tokens`. A token carries the byte offset of its

@@ -5,9 +5,9 @@ open MitosGate.AcceptanceEvidence
 
 /-!
 A measurement, with no role in CI admission. Each invocation runs on a fresh runner.
-All three arms lint the whole inventory and invoke the existing paranoid record check
+All three arms lint the whole inventory and invoke the existing paranoid judgment
 once per selected plugin. The serial arm uses the same per-plugin command as the split
-arms, so each measurement includes the same inventory, Lake and record checks.
+arms, so each measurement includes the same inventory and Lake checks.
 -/
 namespace Bench.Acceptance
 
@@ -25,11 +25,9 @@ def sample := ["GhaUses", "GoEnv", "GoImport", "GoMod", "ToyRequire"]
 #guard receipts (.lint 2) "VERDICT: ACCEPTED\nVERDICT: ACCEPTED"
 #guard !receipts (.lint 2) "VERDICT: ACCEPTED"
 #guard !receipts (.lint 1) "VERDICT: REJECTED"
-#guard receipts (.record "A") "recorded examples/acme/accepted/A.json\nVERDICT: ACCEPTED"
-#guard !receipts (.record "B") "recorded examples/acme/accepted/A.json\nVERDICT: ACCEPTED"
-#guard !receipts (.record "A") "VERDICT: ACCEPTED"
-#guard !receipts (.record "A")
-  "recorded examples/acme/accepted/A.json\nVERDICT: ACCEPTED\nVERDICT: ACCEPTED"
+#guard receipts (.judge "A") "VERDICT: ACCEPTED"
+#guard !receipts (.judge "A") ""
+#guard !receipts (.judge "A") "VERDICT: ACCEPTED\nVERDICT: ACCEPTED"
 
 def clean : IO Unit := do
   let status ← checked "git" #["status", "--porcelain", "--untracked-files=all"]
@@ -46,7 +44,6 @@ def run (arm : Arm) (out : Option System.FilePath) : IO Unit := do
   let selected := arm.select c.names id
   IO.println s!"{c.commit}\n{c.tree}"
   IO.println s!"inventory {c.names}, selected {selected}"
-  IO.println s!"{c.models}  examples/acme/models.lock"
   let slot ← collect "accept-trial" c arm
   unless (← context out.isNone) == c do throw <| IO.userError "acceptance inputs changed"
   if let some dir := out then

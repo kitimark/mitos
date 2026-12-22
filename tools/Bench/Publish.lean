@@ -25,7 +25,7 @@ def receipt (q : Request) (rows : List Row) : String :=
   (Json.mkObj [("schema", toJson "mitos-bench-result/1"), ("repository", toJson "kitimark/mitos"),
     ("pr", toJson q.pr), ("comment", toJson q.comment), ("run", toJson q.run),
     ("attempt", toJson 1), ("profile", toJson "sample"), ("request", toJson q.plan),
-    ("accepted", toJson accepted), ("rows", toJson rows)]).compress
+    ("plugins", toJson plugins), ("rows", toJson rows)]).compress
 
 def bounded (r : Row) : Bool :=
   r.wallMs ≤ 600000 && r.programSha256.length == 64 &&
@@ -44,6 +44,7 @@ theorem unpack_sound {q : Request} {raw : String} {rows : List Row}
     (h : unpack q raw = some rows) :
     raw = receipt q rows ∧ rows.map (·.job) = schedule q.plan ∧
     (∀ r ∈ rows, valid false r ∧ bounded r) ∧
+    (∀ a ∈ rows, ∀ b ∈ rows, a.evidence = b.evidence) ∧
     (∀ a ∈ rows, ∀ b ∈ rows, a.job.side = b.job.side → a.programSha256 = b.programSha256) := by
   simp only [unpack, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
   obtain ⟨_, _, rs, _, hs⟩ := h
@@ -51,7 +52,8 @@ theorem unpack_sound {q : Request} {raw : String} {rows : List Row}
   · cases hs
     rename_i ok
     simp only [acceptable, complete, Bool.and_eq_true, List.all_eq_true, beq_iff_eq] at ok
-    refine ⟨ok.2, ok.1.1.1.1, fun r hr => ⟨ok.1.1.1.2 r hr, ok.1.1.2 r hr⟩, ?_⟩
+    refine ⟨ok.2, ok.1.1.1.1.1, fun r hr => ⟨ok.1.1.1.1.2 r hr, ok.1.1.2 r hr⟩,
+      agree_iff.1 ok.1.1.1.2, ?_⟩
     intro a ha b hb eq
     simpa [eq] using ok.1.2 a ha b hb
   · contradiction
@@ -65,14 +67,14 @@ def pack (q : Request) (obj : Json) : Option String := do
       (obj.getObjVal? "harness").toOption == some (toJson q.base) &&
       (p.getObjVal? "profile").toOption == some (toJson "sample") &&
       (p.getObjVal? "request").toOption == some (toJson q.plan) &&
-      (p.getObjVal? "accepted").toOption == some (toJson accepted) &&
+      (p.getObjVal? "plugins").toOption == some (toJson plugins) &&
       acceptable q rows && (obj.getObjVal? "summary").toOption == some (summary q.plan rows)
     then some (receipt q rows) else none
 
 theorem pack_sound {q : Request} {obj : Json} {raw : String}
     (h : pack q obj = some raw) :
     ∃ rows p, raw = receipt q rows ∧ acceptable q rows ∧ (obj.getObjVal? "plan").toOption = some p ∧
-      (p.getObjVal? "accepted").toOption == some (toJson accepted) ∧
+      (p.getObjVal? "plugins").toOption == some (toJson plugins) ∧
       (obj.getObjVal? "summary").toOption == some (summary q.plan rows) := by
   simp only [pack, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
   obtain ⟨rows, _, p, hp, hs⟩ := h
@@ -91,7 +93,7 @@ def report (q : Request) (raw : String) : Option String := do
   let rows ← unpack q raw
   let ts := pairs rows
   let verdict := if gain q.plan rows then "repeatable" else "inconclusive"
-  return "All 14 scans matched the reference. Each median and range covers five first scans.\n\n" ++
+  return "All 14 scans gave the same reports, with the reference counts. Each median and range covers five first scans.\n\n" ++
     s!"- Base {timing (ts.map (·.baseMs))}\n- Head {timing (ts.map (·.headMs))}\n\n" ++
     s!"First scans were {trend ts}. Speedup is {verdict}."
 

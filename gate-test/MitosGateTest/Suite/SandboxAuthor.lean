@@ -26,8 +26,8 @@ the author policy. It replaced the wrapper `gate/author-sandbox.sh` and the prin
 - the command's standard input `/dev/null` and its standard output and error two pipes of their
   own, whatever the caller hands it;
 - the end-to-end accept of #988: ToyRequire accepted under the author policy, with the Lean kernel
-  only and with `--paranoid`, the judging directory kept under the scratch directory and no record
-  changed. A sampler notes each Lean process's peak address space and resident memory.
+  only and with `--paranoid`, the judging directory kept under the scratch directory and no file of
+  the workspace changed. A sampler notes each Lean process's peak address space and resident memory.
 
 The refusal cases run the gate binary of a fixture repository, a link to the one `lake test`
 built, with `PATH`, `TMPDIR` and the stub's variables in the environment, and with a `lean` stub
@@ -123,7 +123,8 @@ structure Fx where
   tool : FilePath
   scratch : FilePath
   ws : FilePath
-  accepted : FilePath
+  /-- The last directory that the policy checks. -/
+  packages : FilePath
   gate : FilePath
   /-- `lean`, a stub that prints `FIXTURE_TOOL` for `--print-prefix` and exits with
   `FIXTURE_LEAN_EXIT`, and exits 65 when its working directory is not `FIXTURE_REPO`. -/
@@ -156,9 +157,9 @@ def Fx.make (root base : FilePath) : IO Fx := do
   let ws := repo / "examples" / "ws"
   let fx : Fx :=
     { base, repo, tool := base / "tool", scratch := base / "scratch", ws,
-      accepted := ws / "accepted", gate := repo / ".lake" / "build" / "bin" / "mitos-gate",
+      packages := repo / "core" / ".lake" / "packages", gate := repo / ".lake" / "build" / "bin" / "mitos-gate",
       stubBin := base / "fixture-bin", leanBin := base / "lean-bin" }
-  for d in [repo / "core" / "Mitos", repo / "core" / ".lake" / "packages", fx.accepted, fx.tool,
+  for d in [ws, repo / "core" / "Mitos", fx.packages, fx.tool,
       fx.scratch, fx.gate.parent.get!, fx.stubBin, fx.leanBin] do
     IO.FS.createDirAll d
   for f in [repo / "lean-toolchain", repo / "lake-manifest.json", repo / "core" / "lake-manifest.json"] do
@@ -218,23 +219,23 @@ def Fx.cases (fx : Fx) : CheckM Unit := do
   fx.refusal "author preserves toolchain prefix"
     ["--scratch", fx.scratch.toString, "accept", "--workspace", fx.ws.toString] "sandbox: invalid path"
     (tool := some invalidTool)
-  IO.FS.removeDir fx.accepted
+  IO.FS.removeDir fx.packages
   let r ← fx.author ["--scratch", fx.scratch.toString, "accept", "--workspace", "examples/ws"]
   expect "author propagates real policy refusal"
-    (refused "sandbox:" r && Workspace.has r.err "accepted") s!"{r.code}, {repr r.rawOut}, {repr r.err}"
+    (refused "sandbox:" r && Workspace.has r.err "packages") s!"{r.code}, {repr r.rawOut}, {repr r.err}"
   -- The toolchain prefix through a link reaches `authorPolicy` as its real path, which the
-  -- policy checks before `accepted`.
+  -- policy checks before `packages`.
   let link := fx.base / "tool-link"
   Workspace.runOk "ln" #["-s", fx.tool.toString, link.toString]
   let r ← fx.author ["--scratch", fx.scratch.toString, "accept", "--workspace", "examples/ws"]
     (tool := some link)
   expect "author resolves the toolchain prefix"
-    (refused "accepted" r && !Workspace.has r.err "real path") s!"{r.code}, {repr r.rawOut}, {repr r.err}"
+    (refused "packages" r && !Workspace.has r.err "real path") s!"{r.code}, {repr r.rawOut}, {repr r.err}"
   -- A relative scratch directory is taken from the repository, as the workspace is; from the
   -- base, where the gate runs, the path does not exist.
   let r ← fx.author ["--scratch", "examples/ws/../../../scratch", "accept", "--workspace", "examples/ws"]
   expect "author relative scratch taken from the repository"
-    (refused "accepted" r && printedScratch r.err == some fx.scratch.toString)
+    (refused "packages" r && printedScratch r.err == some fx.scratch.toString)
     s!"{r.code}, {repr r.rawOut}, {repr r.err}"
   let before ← fx.base.readDir
   let r ← fx.author ["accept", "--workspace", "examples/ws"]
@@ -248,17 +249,17 @@ def Fx.cases (fx : Fx) : CheckM Unit := do
     (refused "sandbox:" r && kept && printed == (made[0]?.map (·.path.toString)))
     s!"{r.code}, {repr r.rawOut}, {repr r.err}, made {made.map (·.fileName)}"
   -- Through a `TMPDIR` that is a link, the new scratch directory reaches `authorPolicy` as its real
-  -- path, which the policy checks before `accepted`.
+  -- path, which the policy checks before `packages`.
   let tmpReal := fx.base / "tmpdir"
   let tmpLink := fx.base / "tmpdir-link"
   IO.FS.createDir tmpReal
   Workspace.runOk "ln" #["-s", tmpReal.toString, tmpLink.toString]
   let r ← fx.author ["accept", "--workspace", "examples/ws"] (tmpdir := some tmpLink)
   expect "author default scratch through a linked TMPDIR"
-    (refused "accepted" r && !Workspace.has r.err "real path" &&
+    (refused "packages" r && !Workspace.has r.err "real path" &&
       ((printedScratch r.err).map (·.startsWith s!"{tmpReal}/")).getD false)
     s!"{r.code}, {repr r.rawOut}, {repr r.err}"
-  IO.FS.createDir fx.accepted
+  IO.FS.createDir fx.packages
   fx.refusal "author refuses a failed lean --print-prefix"
     ["--scratch", fx.scratch.toString, "accept", "--workspace", fx.ws.toString]
     "could not read toolchain prefix" (leanExit := 3)
@@ -383,7 +384,7 @@ def endToEnd (root base : FilePath) (paranoid : Bool) : CheckM Unit := do
     s!"exit {out.exitCode}: {String.ofList ((out.stdout ++ out.stderr).toList.reverse.take 600).reverse}"
   expect s!"note peak address space {label}: {peaks.note}" true
   let now ← status
-  expect s!"end to end ToyRequire {label}: no record changed" (now == before) now
+  expect s!"end to end ToyRequire {label}: the workspace is unchanged" (now == before) now
 
 def run (ctx : Context) : CheckM Unit := do
   let root ← IO.FS.realPath ctx.root

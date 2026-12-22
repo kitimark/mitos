@@ -7,7 +7,7 @@ public import Models.GhaUses.Examples
 @[expose] public section
 
 /-!
-# Adequacy of the GhaUses model  (pinned in models.lock)
+# Adequacy of the GhaUses model
 
 The model agrees exactly with its golden files. Each golden file's facts are the model's entries
 at the spans the golden file lists, and every key is the text of its span.

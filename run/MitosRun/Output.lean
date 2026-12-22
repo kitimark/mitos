@@ -45,7 +45,7 @@ structure GraphJson where
   deriving ToJson, FromJson
 
 def GraphJson.ofReport (r : Report) : GraphJson :=
-  { repos := r.repos, plugins := r.plugins.map fun p => (p.name, p.record),
+  { repos := r.repos, plugins := r.plugins.map fun p => (p.name, p.digest),
     readings := r.readings, facts := r.graph.facts,
     refused := r.graph.refused, edges := r.graph.evidence, unresolved := r.graph.unresolved, files := r.files,
     skipped := r.skipped, notUtf8Paths := r.notUtf8Paths, pinned := r.pins,
@@ -141,7 +141,7 @@ def mdHead (r : Report) : List String :=
     countLine "pinned" r.pins.length, countLine "pairs" r.pairs.length ]
 
 def mdPlugins (r : Report) : List String :=
-  [ "", "## plugins" ] ++ r.plugins.map fun p => "- " ++ shown p.name ++ " " ++ shown p.record
+  [ "", "## plugins" ] ++ r.plugins.map fun p => "- " ++ shown p.name ++ " " ++ shown p.digest
 
 def mdRepoPairs (r : Report) : List String :=
   [ "", "## repository pairs" ] ++ (pairCounts r.graph.evidence).map pairLine
@@ -154,7 +154,7 @@ def mdPins (r : Report) : List String := [ "", "## pinned files" ] ++ r.pins.map
 def mdPinnedPairs (r : Report) : List String :=
   [ "", "## pinned pairs" ] ++ r.pairs.map fun p => "- " ++ shown p.1 ++ " -> " ++ shown p.2
 
-/-- graph.md as lines: counts, the plugins with the digest of their records, the repository pairs
+/-- graph.md as lines: counts, the plugins with the digest of their inputs, the repository pairs
 with their edge counts, the pinned files and the pinned pairs. Each line is built from a fixed
 text, `shown` names and `Nat.repr` numbers only. -/
 def mdLines (r : Report) : List String :=

@@ -289,15 +289,14 @@ theorem pin_shared (hs : s ∈ segments path) (h : s ∈ pinNames) : areaOf path
     List.any_eq_true.mpr ⟨s, hs, List.elem_iff.mpr h⟩
   simp [this]
 
-/-- The trust roots of the brief that no row narrows (with `examples/`, which every lane reads, and
-the locks). `gate/` is not here: its two narrow rows are the theorems below. -/
+/-- The trust roots of the brief that no row narrows (with `examples/`, which every lane reads). `gate/` is not here: its two narrow rows are the theorems below. -/
 def trustRoots : List String :=
-  ["gate-test", "core", "examples", ".github", "statements.lock", "lean-toolchain",
+  ["gate-test", "core", "examples", ".github", "lean-toolchain",
    "lakefile.toml", "lake-manifest.json"]
 
 /- `trust_shared` is vacuous for an empty list, so these pin the list itself. -/
-#guard trustRoots.length == 8
-#guard ["gate-test", "core", "examples", ".github", "statements.lock", "lean-toolchain",
+#guard trustRoots.length == 7
+#guard ["gate-test", "core", "examples", ".github", "lean-toolchain",
   "lakefile.toml", "lake-manifest.json"].all trustRoots.contains
 
 /-- Production tools, their test sources and shared helpers always select all lanes. -/
@@ -500,7 +499,7 @@ no row names: every lane. #988 is the PR whose Sandbox.lean an import-closure ru
 /- Every trust path, every lakefile or pin name anywhere, and every unknown path: every lane. -/
 #guard [["gate/Main.lean"], ["docs/process.md", "gate/MitosGate/Lint.lean"],
     ["gate-test/MitosGateTest/Discover.lean"], ["eval/cheats/lib_trace_term/expect"],
-    ["examples/acme/Models/GoLex.lean"], ["core/Mitos/Core/Spec.lean"], ["statements.lock"],
+    ["examples/acme/Models/GoLex.lean"], ["core/Mitos/Core/Spec.lean"],
     [".github/workflows/ci.yml"], ["gate/MitosGate/Workflow/CiSelect.lean"], ["run/RunTest.lean"],
     [".claude/scripts/land.sh"], [".claude/scripts/lib/land-snapshot.sh"], ["lean-toolchain"],
     ["eval/score/lakefile.toml"], ["docs/lakefile.toml"], ["tasks/x/.gitattributes"],

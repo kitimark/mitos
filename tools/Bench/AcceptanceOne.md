@@ -17,7 +17,7 @@ lake build mitos-gate
 out=$(mktemp -d)
 bench=tools/Bench/AcceptanceOne.lean
 time lake exe mitos-gate accept --all --lint-only
-time lake exe mitos-gate accept --all --record
+time lake exe mitos-gate accept --all --judge
 time lake env lean -DwarningAsError=true --run "$bench" native 5 "$out/native"
 time lake env lean -DwarningAsError=true --run "$bench" lake 5 "$out/lake"
 lake env lean --run "$bench" compare "$out/lake" "$out/native"
@@ -26,30 +26,29 @@ git diff --exit-code HEAD -- examples/acme
 
 Both modes run one full lint pass, then put every plugin on a single queue.
 Change 5 to any value from 1 to 5 to cap concurrency. The scheduler joins
-every child and returns logs in inventory order. Each record runs in a
-private writable copy of the accepted directory. The gate still creates
+every child and returns logs in inventory order. The gate creates
 a fresh judging directory for every plugin. All three comparators run
 with `--paranoid`. No proof, export or verdict is reused.
 
-* `lake` uses the former two-worker layout's lint and isolated per-plugin commands.
+* `lake` uses the former two-worker layout's lint and per-plugin commands.
 * `native` calls the already built gate with the same child arguments.
-  The full inventory and Git checks run at the batch boundaries. Each
-  private record tree must match the original before it is discarded.
+  The full inventory and Git checks run at the batch boundaries.
   This mode requires a freshly built, trusted gate binary.
 
 The script prints monotonic wall times and Lean profiler events. Concurrent
 times overlap. The outer shell timer includes Lake and Lean startup.
-`verify DIR` rechecks the trial manifest, all file digests, the model lock,
+`verify DIR` rechecks the trial manifest, all file digests,
 lint, complete gate logs and each corpus case against the checkout. It uses the same full-inventory
 transcript check as the PR verifier. `compare`
 also requires both runs to agree on module counts and all corpus results,
 ignoring the built-check duration. To test rejection, copy one completed
-directory, truncate a record log in the copy, and run `verify` on that copy.
+directory, truncate a judgment log in the copy, and run `verify` on that copy.
 
 ## Historical measurements
 
 The local experiments used 36d1cca7 and Lean 4.36.0. The current toolchain
-and the set of paranoid kernels have changed since then. Use the current
+and the set of paranoid kernels have changed since then, and the gate then also wrote and
+compared acceptance records, which are no longer in Git. Use the current
 gate and its verifier together when repeating the trial.
 
 ### Hosted PR baseline before consolidation
@@ -138,5 +137,5 @@ Compare the time from the first acceptance job starting to the last finishing,
 total runner seconds, peak memory and time through `gate`. A local benchmark
 excludes runner setup and artifact transfer. For a controlled comparison,
 alternate the previous pair and single runner on the same revision and cache
-state. Require matching transcripts and clean records in every trial.
+state. Require matching transcripts and a clean workspace in every trial.
 Include a cold run and a failed-child retry.

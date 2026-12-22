@@ -19,10 +19,9 @@ def timed {α : Type} (label : String) (action : IO α) : IO α := do
 def inputs : IO Context := do
   let status ← checked "git" #["status", "--porcelain", "--untracked-files=all", "--", AcceptAll.workspace]
   unless status.isEmpty do throw <| IO.userError "acceptance workspace changed"
-  unless (← AcceptAll.recordsCommitted) == 0 do throw <| IO.userError "dirty records"
   checkout gate true ""
 
-/-- Use the same per-plugin, corpus, model lock and coverage checks as PR CI.
+/-- Use the same per-plugin, corpus and coverage checks as PR CI.
 The trial still uses its own manifest identity. -/
 def verifiedSlot (c : Context) (dir : System.FilePath) : IO Slot := do
   let s ← loadSlot dir c 1 .serial
@@ -34,7 +33,7 @@ def trial (n : Nat) (dir : System.FilePath) (native : Bool) : IO Unit := do
   let c ← inputs
   let log ← timed "lint" (if native then nativeLint c.names else Prod.fst <$> measure (.lint c.names.length))
   let results ← Parallel.runJobs n c.names fun p => do
-    let body ← timed p (if native then nativeRecord p else Prod.fst <$> measure (.record p) true)
+    let body ← timed p (if native then nativeJudge p else Prod.fst <$> measure (.judge p))
     return (p, body)
   let rows ← results.toList.mapM IO.ofExcept
   unless (← inputs) == c do throw <| IO.userError "inputs changed"

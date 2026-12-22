@@ -28,11 +28,6 @@ def run (ctx : Context) : CheckM Unit := do
   for pins in [[], [p, p], [{ p with name := "cslib" }], [{ p with inputRev := "v4.35.0" }],
       [{ p with rev := commit }], [{ p with url := "elsewhere" }]] do
     expect "missing, duplicate or inconsistent release pins fail" (!pinsOK [p] pins)
-  for n in [0, 1, 2, 12] do
-    let lines := String.join (List.replicate n "- Module.Name\n")
-    expect "a failed build does not imply a changed declaration" (lockDifference lines).isNone
-    expect "only the gate's lock diagnostic identifies a lock diff"
-      (lockDifference (lines ++ "+ changed\nstatements.lock is out of date: changed.") == some (n + 1))
   let res ← Workspace.runProc ".github/scripts/bump-lean.test.sh" #["--planner"] (some ctx.root)
     (timeoutMs := some 480000)
   expect "upgrade adapter replays every shell fixture on the gate planner"

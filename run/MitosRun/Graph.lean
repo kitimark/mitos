@@ -391,7 +391,7 @@ theorem assemble_clean_iff {g : Gathered} :
 
 inductive Outcome where
   /-- Nothing was written: a bad argument or table, a fetch or a listing that failed, or a call
-  of `extract` that exited 2, such as for a plugin whose record is not the one recomputed. -/
+  of `extract` that exited 2, such as for a plugin whose inputs changed during the run. -/
   | aborted (why : String)
   | finished (r : Report)
 

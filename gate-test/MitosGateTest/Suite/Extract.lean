@@ -19,13 +19,13 @@ that cuts a character or leaves the file gives no fact.
 
 The program half runs `extract run` on acme's accepted GoMod plugin over the 13 cases of the GoMod
 corpus and compares what the gate reads from the marks with `expected.tsv`; reads what `extract
-emits` prints for each accepted plugin; changes one byte of the
-plugin, and of the record, and requires exit 2 with the plugin named and no run; and runs
+emits` prints for each plugin; takes the digest of the
+plugin's inputs, changes one byte of the plugin or of its corpus, and requires another digest, and
+exit 2 with no run for `--expect` with the old one; and runs
 `extract select` over paths; and runs both with `--cache`, which keeps a worker and serves it only
 to a call with the same inputs. A launch that outlives its limit is stopped, and one that prints too
 much is killed, through `Worker.launch`, the function `extract run` and gate 7 launch with. Its
-program is a stand-in (`bash` in a busy loop, `yes`): a plugin that diverges cannot be accepted, and
-`extract run` refuses one that is not the accepted one before it builds anything.
+program is a stand-in (`bash` in a busy loop, `yes`), so no diverging plugin is needed.
 
 Like `SandboxProbes`, the program half needs a normal user, `bwrap`, unprivileged user namespaces,
 and a core whose packages are built. It fails when they are missing. One case runs for every
@@ -149,21 +149,13 @@ def numberGuard : CheckM Unit := do
   expect "parseMarks refuses a number of 4000000 digits in linear time" (refused && ms < 5000)
     s!"refused {refused} in {ms} ms"
 
-/-! ### The record check's message -/
+/-! ### The digest check -/
 
-def recordMessage : CheckM Unit := do
-  let rec_ := fun (sha : String) (paranoid : Bool) =>
-    s!"\{\n  \"plugin\": \"P\",\n  \"challenge_sha256\": \"{sha}\",\n  \"paranoid\": {paranoid}\n}\n"
-  expectEq "a paranoid record that differs in one field is told that field alone, unquoted"
-    (refusedFields (rec_ "aa" false) (rec_ "aa" true) (rec_ "ba" true)) ["challenge_sha256"]
-  expectEq "so is a record that is not paranoid"
-    (refusedFields (rec_ "aa" false) (rec_ "aa" true) (rec_ "ba" false)) ["challenge_sha256"]
-  expectEq "a record of another shape is told so"
-    (refusedFields (rec_ "aa" false) (rec_ "aa" true) "{}") ["the record's shape"]
-  expectEq "a stray record whose name is not an identifier names no plugin"
-    (pluginNames ["ToyRequire", "not a plugin", "GoMod", "../GoMod", "GoMod.bak"]) ["GoMod", "ToyRequire"]
-  expectEq "plugin names begin with an ASCII letter and then allow digits and underscores"
-    (pluginNames ["", "_A", "9b", "a9_B", "a\x00b", "a\nb", "é", "xβ", "Z"]) ["Z", "a9_B"]
+def digestMessage : CheckM Unit := do
+  expect "without --expect any digest passes" (digestError none "aa").isNone
+  expect "the expected digest passes" (digestError (some "aa") "aa").isNone
+  expect "another digest is refused, and both are named"
+    (((digestError (some "aa") "bb").map fun m => !lacks m "aa" && !lacks m "bb") == some true)
 
 /-! ### Reading keys -/
 
@@ -353,84 +345,82 @@ def thirteen (ctx : Context) : CheckM Unit := do
     (toString (want.map (·.1)))
   IO.eprintln s!"extract run: 13 files, build and run, {ms} ms"
 
+/-- The digest that `extract digest` prints for `plugin`, or its whole output when it is not one
+line `<digest> TAB <plugin>`. -/
+def digestOf (ctx : Context) (ws : FilePath) (plugin : String) : IO String := do
+  let r ← runExtract ctx #["digest", "--workspace", ws.toString, "--plugin", plugin]
+  match r.stdout.splitOn "\t" with
+  | [d, rest] => if r.exitCode == 0 && rest == plugin ++ "\n" then return d
+  | _ => pure ()
+  return s!"exit {r.exitCode}: {r.stdout}{r.stderr}"
+
 def oneByte (ctx : Context) : CheckM Unit := do
   IO.FS.withTempDir fun tmp => do
     let ws := tmp / "acme"
     copyTree (acme ctx) ws
     let case := (corpus ctx.root / "cases" / "cobra").toString
-    let go := runExtract ctx #["run", "--workspace", ws.toString, "--plugin", "GoMod", case]
+    let base := #["run", "--workspace", ws.toString, "--plugin", "GoMod"]
+    let digest ← digestOf ctx ws "GoMod"
+    expect "extract digest prints a SHA-256 for the plugin" (isDigest digest.toList) digest
+    expectEq "the digest of a copy is the digest of the original" (← digestOf ctx (acme ctx) "GoMod")
+      digest
+    let go := runExtract ctx (base ++ #["--expect", digest, case])
     let before ← go
-    expectEq "an untouched copy of the workspace runs" before.exitCode 0
+    expectEq "an untouched copy of the workspace runs with its digest" before.exitCode 0
     let list := tmp / "files"
     IO.FS.writeFile list (case ++ "\x00")
-    let viaList ← runExtract ctx
-      #["run", "--workspace", ws.toString, "--plugin", "GoMod", "--paths-from", list.toString]
+    let viaList ← runExtract ctx (base ++ #["--paths-from", list.toString])
     expectEq "extract run --paths-from prints what the same file as an argument prints"
       viaList.stdout before.stdout
     let plugin := ws / "Plugins" / "GoMod.lean"
-    IO.FS.writeFile plugin ((← IO.FS.readFile plugin) ++ " ")
-    let r ← go
-    expectEq "extract run exits 2 after a one-byte plugin edit" r.exitCode 2
-    expectContains "it names the plugin" r.stderr "GoMod"
-    expectContains "it names the field that differs" r.stderr "plugin_sha256"
-    expect "it ran nothing" r.stdout.isEmpty r.stdout
-    IO.FS.writeFile plugin ((← IO.FS.readFile (acme ctx / "Plugins" / "GoMod.lean")))
-    let record := ws / "accepted" / "GoMod.json"
-    let text ← IO.FS.readFile record
-    let key := "\"challenge_sha256\": \""
-    let first := ((text.splitOn key)[1]?.bind (·.toList.head?)).getD 'x'
-    let other := if first == '0' then '1' else '0'
-    let flipped := text.replace (key.push first) (key.push other)
-    expect "the record edit changes one byte" (flipped != text && flipped.length == text.length)
-      "the record has no challenge_sha256"
-    IO.FS.writeFile record flipped
-    let r ← go
-    expectEq "extract run exits 2 after a one-byte record edit" r.exitCode 2
-    expectContains "it names the plugin for the record too" r.stderr "GoMod"
-    expectContains "it names the field of the record that differs" r.stderr "in challenge_sha256"
-    let message := (r.stderr.splitOn "\n").headD ""
-    expect "it names that field alone and unquoted, the record being paranoid"
-      (lacks message "paranoid" && lacks message "\"challenge_sha256") message
-    IO.FS.writeFile record text
-    let asFalse := text.replace "\"paranoid\": true" "\"paranoid\": false"
-    expect "the record edit to paranoid false changes one line" (asFalse != text) "no paranoid: true line"
-    IO.FS.writeFile record asFalse
-    let r ← go
-    expectEq "a record that is the one recomputed with paranoid false is accepted" r.exitCode 0
-    IO.FS.writeFile record (text.replace "\"paranoid\": true" "\"paranoid\": maybe")
-    let r ← go
-    expectEq "a record whose paranoid is not a boolean is refused" r.exitCode 2
-    IO.FS.writeFile record flipped
-    IO.FS.removeFile record
-    let r ← go
-    expectEq "extract run exits 2 with no record" r.exitCode 2
-    IO.FS.writeFile record text
-    IO.FS.writeFile (ws / "GoMod.json") text
-    IO.FS.writeFile (ws / "GoMod.lean") (← IO.FS.readFile plugin)
+    let source ← IO.FS.readFile plugin
+    let corpusFile := ws / "Models" / "GoMod" / "Corpus" / "pins.tsv"
+    let pins ← IO.FS.readFile corpusFile
+    -- The digest covers the plugin, and every file of Models/, its corpus data too.
+    for (what, file, text) in [("plugin", plugin, source), ("corpus", corpusFile, pins)] do
+      IO.FS.writeFile file (text ++ " ")
+      let changed ← digestOf ctx ws "GoMod"
+      expect s!"a one-byte {what} edit gives another digest"
+        (isDigest changed.toList && changed != digest) changed
+      let r ← go
+      expectEq s!"extract run --expect exits 2 after a one-byte {what} edit" r.exitCode 2
+      expectContains s!"it names the plugin ({what})" r.stderr "GoMod"
+      expectContains s!"it names both digests ({what})" r.stderr
+        s!"its inputs have the digest {changed}, not {digest}"
+      expect s!"it ran nothing ({what})" r.stdout.isEmpty r.stdout
+      IO.FS.writeFile file text
+    let r ← runExtract ctx #["select", "--workspace", ws.toString, "--plugin", "GoMod",
+      "--expect", String.ofList (List.replicate 64 '0'), "--", "go.mod"]
+    expectEq "extract select --expect exits 2 for another digest" r.exitCode 2
+    for (what, args) in [("a digest that is not one", base ++ #["--expect", "xyz", case]),
+        ("no plugin", #["select", "--workspace", ws.toString, "--expect", digest, "--", "go.mod"])] do
+      let r ← runExtract ctx args
+      expectEq s!"extract exits 2 for --expect with {what}" r.exitCode 2
+      expect s!"it prints nothing on standard output ({what})" r.stdout.isEmpty r.stdout
+    IO.FS.writeFile plugin (source ++ "\n-- another accepted plugin\n")
+    let r ← runExtract ctx (base ++ #[case])
+    expectEq "without --expect an edited plugin that gates 0 and 1 pass runs" r.exitCode 0
+    IO.FS.writeFile plugin source
+    IO.FS.writeFile (ws / "GoMod.lean") source
     let r ← runExtract ctx #["run", "--workspace", ws.toString, "--plugin", "../GoMod", case]
     expectEq "extract run exits 2 for a plugin name that is not an identifier" r.exitCode 2
-    expectContains "it refuses the name itself, though accepted/../GoMod.json is a record"
+    expectContains "it refuses the name itself, though Plugins/../GoMod.lean is a file"
       r.stderr "is not a plain identifier"
-    IO.FS.removeFile (ws / "GoMod.json")
     IO.FS.removeFile (ws / "GoMod.lean")
-    IO.FS.removeFile record
-    let r ← runExtract ctx #["run", "--workspace", ws.toString, "--plugin", "GoMod"]
+    let r ← runExtract ctx base
     expectEq "extract run exits 2 with no file" r.exitCode 2
-    IO.FS.writeFile record text
     let marker := tmp / "built-code-ran"
-    let evil := (← IO.FS.readFile (acme ctx / "Plugins" / "GoMod.lean")) ++
-      s!"\n#eval (IO.FS.writeFile \"{marker}\" \"x\" : IO Unit)\n"
-    IO.FS.writeFile plugin evil
-    let sha ← Workspace.runProc "sha256sum" #[plugin.toString]
-    let forged := (text.splitOn "\n").map fun l =>
-      if l.startsWith "  \"plugin_sha256\"" then s!"  \"plugin_sha256\": \"{(sha.stdout.splitOn " ").head!}\"," else l
-    IO.FS.writeFile record ("\n".intercalate forged)
-    let r ← go
-    expectEq "a plugin gate 1 refuses is refused even with a record made for it" r.exitCode 2
-    expectContains "the refusal names gate 1" r.stderr "gate 1"
+    IO.FS.writeFile plugin (source ++ s!"\n#eval (IO.FS.writeFile \"{marker}\" \"x\" : IO Unit)\n")
+    let evil ← digestOf ctx ws "GoMod"
+    expect "extract digest reads a plugin that gate 1 refuses, and builds nothing"
+      (isDigest evil.toList && evil != digest) evil
+    for cmd in [base ++ #["--expect", evil, case],
+        #["select", "--workspace", ws.toString, "--plugin", "GoMod", "--expect", evil, "--", "go.mod"]] do
+      let r ← runExtract ctx cmd
+      expectEq s!"a plugin gate 1 refuses is refused by {cmd[0]!}, even with its digest" r.exitCode 2
+      expectContains s!"the refusal names gate 1 ({cmd[0]!})" r.stderr "gate 1"
     expect "its build-time code did not run" (!(← marker.pathExists)) "the marker file exists"
-    IO.FS.writeFile plugin (← IO.FS.readFile (acme ctx / "Plugins" / "GoMod.lean"))
-    IO.FS.writeFile record text
+    IO.FS.writeFile plugin source
     for secs in ["0", "301", "x"] do
       let t0 ← IO.monoMsNow
       let r ← runExtract ctx #["run", "--workspace", ws.toString, "--plugin", "GoMod", "--seconds", secs, case]
@@ -462,10 +452,13 @@ def oneByte (ctx : Context) : CheckM Unit := do
       (lines[1]?.any fun l => (l.splitOn "\"status\":\"input-too-large\"").length > 1) (toString lines[1]?)
     expect "the file after it is still run" (lines.getLast?.any fun l => (l.splitOn "\"status\":\"ok\"").length > 1)
       (toString lines.getLast?)
-    IO.FS.writeFile (ws / "accepted" / "not a plugin.json") "{}"
     let r ← runExtract ctx #["select", "--workspace", ws.toString, "--", "go.mod", "deps.toy"]
-    expectEq "extract select with no --plugin exits 0 beside a stray record" r.exitCode 0
-    expectEq "it asks the accepted plugins alone" r.stdout "go.mod\tGoMod\ndeps.toy\tToyRequire\n"
+    expectEq "extract select with no --plugin exits 0" r.exitCode 0
+    expectEq "it asks every plugin of Plugins/" r.stdout "go.mod\tGoMod\ndeps.toy\tToyRequire\n"
+    IO.FS.writeFile (ws / "Plugins" / "not a plugin.lean") ""
+    let r ← runExtract ctx #["select", "--workspace", ws.toString, "--", "go.mod"]
+    expectEq "extract select with no --plugin exits 2 beside an invalid plugin name" r.exitCode 2
+    expectContains "it names the stray file" r.stderr "Plugins/not a plugin.lean"
 
 def selecting (ctx : Context) : CheckM Unit := do
   let paths := #["go.mod", "tools/cmd/go.mod", "notgo.mod", "deps.toy", "README.md", "go.mod.orig"]
@@ -523,8 +516,8 @@ def selecting (ctx : Context) : CheckM Unit := do
     expectEq "a list one byte past 64 MiB exits 2" r.exitCode 2
     expectContains "the cap applies before UTF-8 validation" r.stderr "67108865 bytes, more than 67108864"
 
-/-- `extract emits` prints what each accepted model declares: the reviewed lines, written here by
-hand, one per emission, for every record in `accepted/`. -/
+/-- `extract emits` prints what each model declares: the reviewed lines, written here by
+hand, one per emission, for every plugin in `Plugins/`. -/
 def declaring (ctx : Context) : CheckM Unit := do
   let line := fun (identKind kind scope : String) =>
     s!"\{\"identKind\":\"{identKind}\",\"kind\":\"{kind}\",\"len\":0,\"scope\":\"{scope}\",\"start\":0}\n"
@@ -534,9 +527,8 @@ def declaring (ctx : Context) : CheckM Unit := do
       ("GoImport", line "go-module" "requires" "runtime"),
       ("GoMod", line "go-module" "provides" "runtime" ++ line "go-module" "requires" "runtime"),
       ("ToyRequire", line "toy" "requires" "runtime") ]
-  let records ← acceptedPlugins (acme ctx)
-  expectEq "every accepted plugin has a reviewed declaration"
-    records (reviewed.map (·.1))
+  expectEq "every plugin has a reviewed declaration"
+    (← workspacePlugins (acme ctx)).toOption (some (reviewed.map (·.1)))
   let emits := fun (args : Array String) =>
     runExtract ctx (#["emits", "--workspace", (acme ctx).toString] ++ args)
   for (plugin, want) in reviewed do
@@ -566,7 +558,8 @@ def contracts (ctx : Context) (ws cache list : FilePath) : CheckM Unit := do
   let f ← IO.ofExcept (Json.parse (← IO.FS.readFile (dir / "extract.json")))
   let good ← IO.ofExcept (f.getObjValAs? (List String) "accept")
   let bad ← IO.ofExcept (f.getObjValAs? (List String) "reject")
-  expectEq "discovery keeps exactly the accepted names" (pluginNames (bad ++ good)) good
+  expectEq "the naming rule takes exactly the accepted names"
+    ((bad ++ good).filter fun p => (AcceptAll.stem ".lean" (p ++ ".lean")).isSome) good
   let mark ← IO.ofExcept (f.getObjVal? "badMark")
   expect "the gate refuses a negative mark offset" (!(Mark.parse mark).isOk) mark.compress
   let wire ← IO.ofExcept (f.getObjValAs? String "wire")
@@ -586,8 +579,8 @@ def contracts (ctx : Context) (ws cache list : FilePath) : CheckM Unit := do
 
 /-- `--cache`: the first call builds the worker and keeps it; the next `run` and a `select` run the
 kept one with no build and print what a call with no cache prints; an entry whose inputs differ
-from the call's is not used and is left as it is; and an edited plugin is refused by the record
-check before the cache is read. -/
+from the call's is not used and is left as it is; and an edited plugin misses the kept worker, and
+is refused before the cache is read when `--expect` names the old digest. -/
 def caching (ctx : Context) : CheckM Unit := do
   IO.FS.withTempDir fun tmp => do
     let ws := tmp / "acme"
@@ -645,16 +638,22 @@ def caching (ctx : Context) : CheckM Unit := do
     expectEq "and prints what a call with no cache prints" r.stdout plain.stdout
     expectEq "the entry is left as it is" (← IO.FS.readFile stored) other
     IO.FS.writeFile stored text
+    let digest ← digestOf ctx ws "GoMod"
     let plugin := ws / "Plugins" / "GoMod.lean"
     IO.FS.writeFile plugin ((← IO.FS.readFile plugin) ++ " ")
-    let r ← go
-    expectEq "with a kept worker, extract run still exits 2 after a one-byte plugin edit" r.exitCode 2
-    expectContains "the record check names the field" r.stderr "plugin_sha256"
-    let e ← runExtract ctx #["emits", "--workspace", ws.toString, "--plugin", "GoMod", "--cache",
-      cache.toString]
-    expect "and extract emits prints no declaration for it" (e.exitCode == 2 && e.stdout.isEmpty)
+    let expecting := #["--cache", cache.toString, "--expect", digest]
+    let r ← runExtract ctx (runArgs ++ expecting)
+    expectEq "with a kept worker, extract run --expect still exits 2 after a one-byte plugin edit"
+      r.exitCode 2
+    let e ← runExtract ctx (#["emits", "--workspace", ws.toString, "--plugin", "GoMod"] ++ expecting)
+    expect "and extract emits --expect prints no declaration for it" (e.exitCode == 2 && e.stdout.isEmpty)
       s!"exit {e.exitCode}: {e.stdout}"
+    expectContains "it names the old digest" e.stderr digest
     expect "it ran nothing" r.stdout.isEmpty r.stdout
+    let r ← go
+    expectEq "without --expect the edited plugin runs" r.exitCode 0
+    expectContains "the kept worker is not used for the edited plugin" r.stderr "the worker built"
+    expectEq "and its worker is a second entry" (← cacheEntries cache).size 2
 
 /-- Execute the exact encoder embedded in WorkerMain. Compare with the gate's
 library printer even for rejected fields, so no escape can change line framing
@@ -727,7 +726,7 @@ def bridge : CheckM Unit := do
 def run (ctx : Context) : CheckM Unit := do
   grammar
   numberGuard
-  recordMessage
+  digestMessage
   readTable
   bridge
   rootCase ctx

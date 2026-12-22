@@ -20,8 +20,7 @@ RUN = subprocess.run
 
 def comparison():
     reference = dict(files=390, facts=1370, edges=2, unresolved=1366, failed=0, skipped=0,
-                     jsonSha256="579041aee86d52d5ef0aae666d466eb9c35dd260a33b3edd99e57b3416701e93",
-                     markdownSha256="ef59380d3d5fb3167d95bf27942e94e0ac42223ac2ed0a84538370ec820825ba")
+                     jsonSha256="1" * 64, markdownSha256="2" * 64)
     plan = dict(base=REQUEST["base"], head=REQUEST["head"], full=False, headFirst=False)
     rows = []
     for pair in range(1, 8):
@@ -39,10 +38,9 @@ def comparison():
     summary = dict(outcome="equivalent", firstScans="faster", matchingEvidence=reference,
                    speedup="repeatable", pairs=[dict(baseMs=900, headMs=600)] * 5,
                    base=stats(900), head=stats(600))
-    records = Path("examples/acme/accepted")
-    accepted = sorted([f.stem, hashlib.sha256(f.read_bytes()).hexdigest()] for f in records.glob("*.json"))
+    plugins = ["GhaUses", "GoEnv", "GoImport", "GoMod", "ToyRequire"]
     return dict(schema="mitos-bench/1", harness=REQUEST["base"], rows=rows, summary=summary,
-                plan=dict(profile="sample", request=plan, accepted=accepted))
+                plan=dict(profile="sample", request=plan, plugins=plugins))
 
 
 def zipped(data, name="bench.json"):
@@ -196,7 +194,7 @@ class Publisher(unittest.TestCase):
             (b'"run":42', b'"run":43'), (b'"comment":9', b'"comment":10'),
             (b'"GhaUses"', b'"substitute"'),
             (b'"sample"', b'"full"'), (b'a' * 40, b'f' * 40), (b'b' * 40, b'f' * 40),
-            (b'"pr":6', b'"pr":6,"pr":6'), (b'"files":390', b'"files":391'),
+            (b'"pr":6', b'"pr":6,"pr":6'), (b'"files":390', b'"files":391'), (b"1" * 64, b"3" * 64),
             (b'"status":0', b'"status":0,"log":"@attacker"'), (b'"wallMs":900', b'"wallMs":600001'),
             (b'c' * 64, b'd' * 64)]:
             with self.subTest(before=before):

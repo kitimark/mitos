@@ -5,7 +5,7 @@ public import MitosRun.WorkerResponse
 @[expose] public section
 
 /-!
-Run one accepted plugin at a time. Within each path-list budget, give contiguous groups of
+Run one plugin at a time. Within each path-list budget, give contiguous groups of
 files to independent gate calls and collect their responses in input order. The gate retains
 its per-file sandbox, acceptance checks and worker cache.
 -/
@@ -88,7 +88,8 @@ def runAll (s : Setting) (plugin : Plugin) (srcs : List Source) (jobs : Nat := 4
   for c in chunks listBudget (fun (x : Source) => listCost x.work) srcs do
     let results ← runGroups (jobGroups jobs c) fun i group => do
       let paths := s.work / s!"{plugin.name}.run.{i}"
-      let called ← extractRun s.gate s.ws s.root s.cache plugin.name paths (group.map (·.work))
+      let called ← extractRun s.gate s.ws s.root s.cache plugin.name plugin.digest paths
+        (group.map (·.work))
       return settle plugin group called
     for result in results do
       out := out ++ (← orAbort "" result).toArray

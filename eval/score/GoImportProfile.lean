@@ -67,6 +67,6 @@ public def main (args : List String) : IO UInt32 := do
     | IO.eprintln "usage: GoImportProfile.lean CACHE FILE..."
       return 2
   let c : Accept.Config := { workspace := "examples/acme", plugin := "GoImport", model := "" }
-  let inputs ← IO.ofExcept (← checkRecord c)
+  let inputs ← IO.ofExcept (← checkInputs c)
   IO.ofExcept (← withWorker c inputs false (some cache) (profile · (first :: more)))
   return 0

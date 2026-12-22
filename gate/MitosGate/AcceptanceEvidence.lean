@@ -36,39 +36,35 @@ theorem coverage {xs : List String} (h : valid xs) :
 
 inductive Check where
   | lint (count : Nat)
-  | record (plugin : String)
+  | judge (plugin : String)
 
 /-- A successful command must also have emitted the expected receipts. The gate
-checks the records. The verifier checks the full transcript separately. -/
+judges the plugin. The verifier checks the full transcript separately. -/
 def markers (log : String) : List String :=
-  (log.splitOn "\n").filter fun s => s.startsWith "VERDICT:" || s.startsWith "recorded "
+  (log.splitOn "\n").filter fun s => s.startsWith "VERDICT:"
 
 def receipts (check : Check) (log : String) : Bool :=
   markers log == match check with
   | .lint count => List.replicate count "VERDICT: ACCEPTED"
-  | .record p => ["recorded " ++ MitosGate.AcceptAll.recordPath p, "VERDICT: ACCEPTED"]
+  | .judge _ => ["VERDICT: ACCEPTED"]
 
-theorem receipts_record_iff (p log : String) :
-    receipts (.record p) log = true ↔
-    markers log = ["recorded examples/acme/accepted/" ++ p ++ ".json", "VERDICT: ACCEPTED"] := by
-  simp [receipts, MitosGate.AcceptAll.recordPath, ← String.append_assoc]
+theorem receipts_judge_iff (p log : String) :
+    receipts (.judge p) log = true ↔ markers log = ["VERDICT: ACCEPTED"] := by
+  simp [receipts]
 
 /-- These inputs must be obtained independently on the verification runner. -/
 structure Context where
   run : String
   attempt : String
   commit : String
+  /-- The Git tree, which holds every input the gate judges. -/
   tree : String
-  models : String
-  records : List (String × String)
+  names : List String
   deriving Repr, BEq
-
-def Context.names (c : Context) := c.records.map Prod.fst
 
 def Context.valid (c : Context) : Bool :=
   SuitesRecord.isPosDecimal c.run && SuitesRecord.isPosDecimal c.attempt &&
   SuitesRecord.isLowerHex 40 c.commit && SuitesRecord.isLowerHex 40 c.tree &&
-  isDigest c.models.toList && c.records.all (fun r => isDigest r.2.toList) &&
   AcceptanceEvidence.valid c.names
 
 inductive Arm where
@@ -95,13 +91,13 @@ def artifact (pair : Nat) (arm : Arm) : String :=
   s!"accept-{pair}-{arm.label}"
 
 /-- No parsing of submitted metadata. Require byte equality with this encoding.
-The full inventory (including the other worker's records) and the ordered
+The full inventory (including the other worker's plugins) and the ordered
 digests of the actual log files are bound to a single arm of one attempt. -/
 def manifest (c : Context) (pair : Nat) (arm : Arm) (logs : List (String × String)) : String :=
   String.join ([
-    s!"mitos-accept-v1 {c.run} {c.attempt} {pair} {arm.label}\n",
-    s!"git {c.commit} {c.tree}\n", s!"models {c.models}\n"] ++
-    c.records.map (fun (p, h) => s!"record {p} {h}\n") ++
+    s!"mitos-accept-v2 {c.run} {c.attempt} {pair} {arm.label}\n",
+    s!"git {c.commit} {c.tree}\n"] ++
+    c.names.map (fun p => s!"plugin {p}\n") ++
     logs.map (fun (file, h) => s!"log {file} {h}\n"))
 
 def lintLines := ["GATE 0 provenance: PASS", "GATE 1 lint: PASS — 0 violation(s)"]
@@ -145,20 +141,20 @@ def transcript (p log : String) : Option (String × List String) := do
   guard (kernels == "GATE 5 kernels: PASS — nanoda, con-leche, con-ron, paranoid")
   let model := AcceptAll.modelOf p
   guard (adequacy == s!"GATE 6 model adequacy: PASS — {model}.adequate : Mitos.Model.Adequate {model} {model}.examples, examples from Models.{p}.Examples")
-  let "" :: verdict :: path :: revCases := rest.reverse | none
-  guard (verdict == accepted && path == "recorded " ++ AcceptAll.recordPath p)
+  let "" :: verdict :: revCases := rest.reverse | none
+  guard (verdict == accepted)
   guard (corpus summary revCases)
   return (modules, summary :: revCases.reverse)
 
 structure Slot where
   lint : String
-  records : List (String × String)
+  logs : List (String × String)
   deriving Repr, BEq
 
-def Slot.names (s : Slot) := s.records.map Prod.fst
+def Slot.names (s : Slot) := s.logs.map Prod.fst
 
 def Slot.results (s : Slot) : Option (List (String × String × List String)) :=
-  s.records.mapM fun (p, raw) => do return (p, ← transcript p raw)
+  s.logs.mapM fun (p, raw) => do return (p, ← transcript p raw)
 
 def agrees (serial worker : Slot) (arm : Arm) : Bool :=
   match serial.results with
@@ -199,10 +195,10 @@ Use fixed paths and the trusted inventory. Never take a path from an artifact. -
 
 open System (FilePath)
 
-def logName (p : String) := s!"record-{p}.log"
+def logName (p : String) := s!"judge-{p}.log"
 
 def Slot.files (s : Slot) : List (String × String) :=
-  ("lint.log", s.lint) :: s.records.map fun (p, body) => (logName p, body)
+  ("lint.log", s.lint) :: s.logs.map fun (p, body) => (logName p, body)
 
 def Slot.header (s : Slot) (c : Context) (pair : Nat) (arm : Arm) : IO String := do
   let hashes ← s.files.mapM fun (file, body) => do return (file, ← sha256 body)
@@ -231,8 +227,8 @@ def readText (file : FilePath) : IO String := do
 def loadSlot (dir : FilePath) (c : Context) (pair : Nat) (arm : Arm) : IO Slot := do
   let names := arm.select c.names id
   exactDirectory dir ("manifest.txt" :: "lint.log" :: names.map logName)
-  let records ← names.mapM fun p => do return (p, ← readText (dir / logName p))
-  let slot : Slot := ⟨← readText (dir / "lint.log"), records⟩
+  let logs ← names.mapM fun p => do return (p, ← readText (dir / logName p))
+  let slot : Slot := ⟨← readText (dir / "lint.log"), logs⟩
   unless (← readText (dir / "manifest.txt")) == (← slot.header c pair arm) do
     throw <| IO.userError s!"wrong run, revision, inventory or log digest in {dir}"
   return slot

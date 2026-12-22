@@ -2,20 +2,20 @@ module
 
 public import MitosGateTest.Suite
 meta import MitosGateTest.Suite
-public import MitosGateTest.Suite.LockPackageManifest
+public import MitosGateTest.Suite.Manifests
 public import MitosGateTest.Workspace
 
 @[expose] public section
 
 /-!
-Exercise package LEAN_PATH entries through the real lock command. Keep the symlinks on disk
+Exercise package LEAN_PATH entries through the real `mitos-gate manifests`. Keep the symlinks on disk
 and the relative paths unnormalized so the gate must resolve them from the case directory.
 -/
 
-namespace MitosGateTest.Suite.LockPackagePaths
+namespace MitosGateTest.Suite.ManifestsPaths
 
 open Workspace (writeFile runOk)
-open LockPackageManifest (withCleanSpec writeSpec manifest)
+open Manifests (withCleanSpec writeSpec manifest)
 
 def run (ctx : Context) : CheckM Unit :=
   withCleanSpec ctx fun spec => do
@@ -24,12 +24,11 @@ def run (ctx : Context) : CheckM Unit :=
     let outside := spec.tmp / "symout"
     let build := packages / "sympkg/.lake/build"
     writeSpec dir
-    writeFile dir "statements.lock" spec.lock
     for root in [dir, dir / "core"] do writeFile root "lake-manifest.json" (manifest (some "aaa"))
 
     let check (name : String) (entries : List String) (code : UInt32) (terms : List String) :=
       spec.check dir name code
-        (terms ++ ["statements.lock up to date", "every spec module is reached"]) entries
+        (terms ++ ["every spec module is reached"]) entries
 
     IO.FS.createDirAll (outside / "lib/lean")
     IO.FS.createDirAll (packages / "sympkg/.lake")
@@ -52,4 +51,4 @@ def run (ctx : Context) : CheckM Unit :=
 
 @[mitos_suite] def suite : Suite := { module := this_module%, run }
 
-end MitosGateTest.Suite.LockPackagePaths
+end MitosGateTest.Suite.ManifestsPaths

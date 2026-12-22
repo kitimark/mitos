@@ -29,14 +29,38 @@ srcDir = "../../run"
 
 [[lean_lib]]
 name = "GoEnvBench"
+needs = ["pluginSources", "modelSources", "coreSources"]
 
 [[lean_exe]]
 name = "goenv-bench"
 root = "GoEnvBench"
+needs = ["pluginSources", "modelSources", "coreSources"]
 
 [[lean_lib]]
 name = "GoImportBench"
+needs = ["pluginSources", "modelSources", "coreSources"]
 
 [[lean_exe]]
 name = "goimport-bench"
 root = "GoImportBench"
+needs = ["pluginSources", "modelSources", "coreSources"]
+
+# `extractor_sources%` reads these when a benchmark compiles. An edit that leaves the compiled
+# modules the same, such as a comment, would not rebuild the benchmark without them.
+[[input_dir]]
+name = "pluginSources"
+path = "../../examples/acme/Plugins"
+text = true
+filter.extension = ["lean"]
+
+[[input_dir]]
+name = "modelSources"
+path = "../../examples/acme/Models"
+text = true
+filter.extension = ["lean"]
+
+[[input_dir]]
+name = "coreSources"
+path = "../../core/Mitos"
+text = true
+filter.extension = ["lean"]

@@ -385,7 +385,7 @@ def settles : List (String × Bool) :=
     ("settle refuses a line for another file",
       isErr (settle plugP [webSrc, sdkSrc] (.ok (runLine "w0" "ok" webMarks ++ runLine "w9" "ok") 0))),
     ("settle refuses a refused call, naming the plugin",
-      errIs (settle plugP [webSrc] (.refused "bad record")) "plugin P: extract run: bad record"),
+      errIs (settle plugP [webSrc] (.refused "changed inputs")) "plugin P: extract run: changed inputs"),
     ("settle refuses an unexpected exit, naming the plugin and the code",
       errIs (settle plugP [webSrc] (.unexpected 137)) "plugin P: extract run: exited 137"),
     ("selectStep reads the asked paths", okEq (selectStep "P" ["a", "b"] (.ok "a\tP\n" 0)) ["a"]),
@@ -427,7 +427,7 @@ def goEnvOutcomes : List (String × Bool) :=
     ("GoEnv preserves refused marks",
       observe (.ok (runLine "w0" "ok" [m1, m1]) 0) == (1, [.refused .repeated])),
     ("GoEnv aborts on a refusal, a missing reply, a wrong path or an inconsistent exit",
-      [Called.refused "record changed", .ok "" 0, .ok (runLine "w1" "ok") 0,
+      [Called.refused "inputs changed", .ok "" 0, .ok (runLine "w1" "ok") 0,
         .ok (runLine "w0" "timeout") 0].all fun call => observe call == (2, [])) ]
 
 def badMark : Run.Mark := { kind := .requires, identKind := "go-module", span := ⟨900, 3⟩, scope := .runtime }
@@ -580,7 +580,7 @@ def reportShape : List (String × Bool) :=
   let fields := ["edges", "facts", "files", "notUtf8Paths", "pinned", "pinnedPairs", "plugins",
     "readings", "refused", "repos", "skipped", "unresolved", "version"]
   let undeclared : FileEnd := .refused (.undeclared { m1 with identKind := "env" }.emission)
-  [ ("graph.json has the v1 fields and writes a plugin as its name and record",
+  [ ("graph.json has the v1 fields and writes a plugin as its name and digest",
       (match report with
         | .obj o => (o.toList.map (·.1)) == fields
         | _ => false) &&

@@ -738,7 +738,7 @@ def banned : List String :=
     "debug", "Lean" ] ++ runsInTerm ++ libraryWords
 
 /-- The words of `banned` that a model may write (#941): a model may mark declarations
-`noncomputable`. Plugins keep the ban: no lock pins a plugin, and `noncomputable` would let an
+`noncomputable`. Plugins keep the ban: `noncomputable` would let an
 extractor be defined by choice, provable with no code to run. -/
 def modelAllowed : List String := ["noncomputable"]
 
@@ -940,7 +940,7 @@ private def TopCommand.shown : TopCommand → String
   | .sudoSetOption => "sudo set_option"
   | c => kindName c.kind
 
-/-- The commands a model may write. Each one changes what `models.lock` pins, so the list is the
+/-- The commands a model may write. Each one changes what a model can state, so the list is the
 owner's (#941, #948). -/
 private def TopCommand.forModel : List TopCommand :=
   [.moduleDoc, .«namespace», .«section», .«end», .«open», .declaration, .«deriving», .«variable»,

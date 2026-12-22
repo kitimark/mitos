@@ -70,7 +70,7 @@ to catch a mistake in that decoder.
 
 | Record | Contents |
 |---|---|
-| Manifest | Format, model and rule versions, accepted record digests, repository revisions, file policy and coverage by input and model, including skips, refusals and known unsupported forms |
+| Manifest | Format, model and rule versions, plugin input digests, repository revisions, file policy and coverage by input and model, including skips, refusals and known unsupported forms |
 | Source | Snapshot-local ID, repository, commit, path, blob and role |
 | Observation | Unique occurrence ID, source ID, type, scope, origin and named UTF-8 byte offsets, lengths and checked text for offline use |
 
@@ -329,13 +329,13 @@ Move designated test files, expected pairs and automatic benchmark reports into 
 Repository revision pins remain mandatory. A test corpus must never silently restrict a trace.
 
 Full verification independently repeats selection, extraction and admission from trusted
-pins and accepted records, bypasses cached results and compares the entire canonical
+pins and the plugin workspace, bypasses cached results and compares the entire canonical
 snapshot. Never take fetch locations, executables or trust decisions from a report.
 Keep supplied-mark validation and independent byte checks as diagnostics. A consistent
 subset can pass these checks, so only full replay can verify extraction completeness
 for the selected inputs and accepted models.
 
 Retire `mitos-run graph`, v1 `graph.json`, copied chains and old plugin contracts at
-cutover. Reject incompatible snapshots and caches. Regenerate records through acceptance
+cutover. Reject incompatible snapshots and caches. Accept every plugin again
 and rescan from pins. No converter or parallel resolver is required. The
 [Phase 4 exit criteria](../plan/phase-4.md#exit-criteria) define what must still work.

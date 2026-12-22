@@ -161,9 +161,9 @@ if [ "\$1" = update ] && [ "\$#" -eq 1 ]; then
   if [[ $mode == drift && -d core ]]; then echo "$old" >lean-toolchain; fi
   exit 0
 fi
-if [ "\$1" = exe ] && [ "\$2" = mitos-gate ] && [ "\$3" = lock ] && [ "\$4" = --check ]; then
+if [ "\$1" = exe ] && [ "\$2" = mitos-gate ] && [ "\$3" = manifests ]; then
   if [ "$mode" = lockfail ]; then echo '- Some.Import'; exit 1; fi
-  printf '%s\\n' 'statements.lock up to date (1 declarations)'
+  printf '%s\\n' "every manifest holds core pins"
   exit 0
 fi
 printf 'stub lake: unexpected %s\\n' "\$*" >&2
@@ -291,10 +291,10 @@ case_tag_exists() {
   [ "$code" -eq 0 ] || { printf '%s\n' "$out" >&2; return 1; }
   assert_update_order "$LAKE_LOG" "$fx"
   grep -qx 'update core: lake update mathlib' <<<"$out"
-  grep -qx 'lock: unchanged' <<<"$out"
+  grep -qx 'lock: the manifests agree' <<<"$out"
   [ ! -e "$fx/core/lean-toolchain" ]
   [ "$(cat "$fx/core/.lake/packages/mathlib/lean-toolchain")" = "$candidate" ]
-  ! grep -E 'exe mitos-gate lock($| [^-])' "$LAKE_LOG" >/dev/null
+  grep -E 'exe mitos-gate manifests$' "$LAKE_LOG" >/dev/null
 }
 
 case_tag_missing() {
@@ -504,7 +504,7 @@ case_follower_moves() {
   set -e
   [ "$code" -eq 0 ] || { printf '%s\n' "$out" >&2; return 1; }
   grep -qx 'update core: lake update mathlib cslib' <<<"$out"
-  grep -qx 'lock: unchanged' <<<"$out"
+  grep -qx 'lock: the manifests agree' <<<"$out"
   [ "$(cat "$fx/core/.lake/packages/cslib/lean-toolchain")" = "$candidate" ]
 }
 

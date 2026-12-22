@@ -10,19 +10,17 @@ public import MitosGateTest.Workspace
 @[expose] public section
 
 /-!
-`mitos-gate accept --all`, which replaced `.github/scripts/accept-plugins.sh`, run on the gate
-binary: every case of the retired `accept-plugins.test.sh` under its label there (A1 to A32), then
-the cases of what the Lean command does beyond the script (N1 to N34). A message is checked whole,
-as the one `::error::` line the command prints.
+`mitos-gate accept --all`, run on the gate binary. The cases A1 to A23 began in a shell script's
+test, and N1 to N12 cover what the Lean command does beyond that script. A message is checked
+whole, as the one `::error::` line the command prints.
 
-Each case runs the binary at the root of a scratch Git repository whose `examples/acme` holds the
-plugins `GoMod` and `ToyRequire` and their records, with the script test's stub `lake` first on
-`PATH`. The stub logs its arguments, exits 9 unless called as `exe mitos-gate accept` and 8 without
-`--paranoid`, rejects the plugin named by `REJECT` (with exit `REJECT_CODE`, 1 by default), and on
-`--record` writes the record with the core `CORE`. A10 and A16-lint read the live tree. A10: no
-workflow or lane judges a plugin but through `accept --all`, and the command holds no plugin list.
-A16-lint is the script test's Python check, ported: no judged build runs before the lint step has
-passed. Each of the two also rejects mutations of the live files, one for each of its rules.
+Each case runs the binary at the root of a scratch folder whose `examples/acme/Plugins` holds the
+plugins `GoMod` and `ToyRequire`, with a stub `lake` first on `PATH`. The stub logs its arguments,
+exits 9 unless called as `exe mitos-gate accept` and 8 without `--paranoid`, and rejects the plugin
+named by `REJECT` (with exit `REJECT_CODE`, 1 by default). A10 and A16-lint read the live tree. A10:
+no workflow or lane judges a plugin but through `accept --all`, and the command holds no plugin
+list. A16-lint is a port of a Python check: no judged build runs before the lint step has passed.
+Each of the two also rejects mutations of the live files, one for each of its rules.
 -/
 
 namespace MitosGateTest.Suite.AcceptAll
@@ -34,9 +32,7 @@ open WorkflowNoCache (clip replaceOnce Tree liveTree)
 /-- The bound on one call of the gate. -/
 def childMs : Nat := 30000
 
-/-- The script test's stub `lake`, with three additions: `REJECT_CODE`, the `LC_ALL` it sees
-logged to `LAKE_ENV_LOG` when that is set, and on `--record` an empty file left at the path
-`LEAVE` names under `accepted/`, when it is set. -/
+/-- The stub `lake`. It logs the `LC_ALL` it sees to `LAKE_ENV_LOG` when that is set. -/
 def stub : String :=
   "#!/usr/bin/env bash\n" ++
   "set -euo pipefail\n" ++
@@ -44,28 +40,13 @@ def stub : String :=
   "[ -z \"${LAKE_ENV_LOG:-}\" ] || echo \"${LC_ALL-unset}\" >> \"$LAKE_ENV_LOG\"\n" ++
   "[ \"$1 $2 $3\" = \"exe mitos-gate accept\" ] || exit 9\n" ++
   "case \" $* \" in *\" --paranoid \"*) ;; *) exit 8 ;; esac\n" ++
-  "plugin=; model=; record=false\n" ++
+  "plugin=\n" ++
   "while [ $# -gt 0 ]; do\n" ++
-  "  case $1 in --plugin) plugin=$2; shift ;; --model) model=$2; shift ;; --record) record=true ;; esac\n" ++
+  "  case $1 in --plugin) plugin=$2; shift ;; esac\n" ++
   "  shift\n" ++
   "done\n" ++
   "if [ \"$plugin\" = \"${REJECT:-}\" ]; then echo \"VERDICT: REJECTED\"; exit \"${REJECT_CODE:-1}\"; fi\n" ++
-  "if $record; then printf '{\"plugin\": \"%s\", \"model\": \"%s\", \"core\": \"%s\"}\\n' " ++
-  "\"$plugin\" \"$model\" \"${CORE:-c1}\" > \"examples/acme/accepted/$plugin.json\"; fi\n" ++
-  "if $record && [ -n \"${LEAVE:-}\" ]; then\n" ++
-  "  mkdir -p \"$(dirname \"examples/acme/accepted/$LEAVE\")\"; : > \"examples/acme/accepted/$LEAVE\"\n" ++
-  "fi\n" ++
   "echo \"VERDICT: ACCEPTED\"\n"
-
-/-- A `git` that runs each command with the real one, logs its first argument and the `LC_ALL` it
-sees to `GIT_ENV_LOG` when that is set, and fails `git status` when `GIT_FAIL_STATUS` is set. -/
-def gitStub (realGit : String) : String :=
-  "#!/usr/bin/env bash\n" ++
-  "[ -z \"${GIT_ENV_LOG:-}\" ] || echo \"$1 ${LC_ALL-unset}\" >> \"$GIT_ENV_LOG\"\n" ++
-  "if [ \"$1\" = status ] && [ -n \"${GIT_FAIL_STATUS:-}\" ]; then\n" ++
-  "  echo 'fatal: the stub refuses status' >&2; exit 128\n" ++
-  "fi\n" ++
-  s!"exec '{realGit}' \"$@\"\n"
 
 /-- The scratch folders of one run of the suite. -/
 structure Fx where
@@ -80,42 +61,19 @@ namespace Fx
 def repo (fx : Fx) : FilePath := fx.tmp / "repo"
 def acme (fx : Fx) : FilePath := fx.repo / "examples" / "acme"
 def bin (fx : Fx) : FilePath := fx.tmp / "bin"
-def gitBin (fx : Fx) : FilePath := fx.tmp / "gitbin"
 def log (fx : Fx) : FilePath := fx.tmp / "lake.log"
 def envLog (fx : Fx) : FilePath := fx.tmp / "lake-env.log"
-def gitLog (fx : Fx) : FilePath := fx.tmp / "git-env.log"
-
-def recordText (p model : String) : String :=
-  "{\"plugin\": \"" ++ p ++ "\", \"model\": \"" ++ model ++ "\", \"core\": \"c1\"}\n"
-
-/-- The script test's `record`: the record the stub writes for `p` with the core `c1`. -/
-def record (fx : Fx) (p : String) : IO Unit :=
-  IO.FS.writeFile (fx.acme / "accepted" / s!"{p}.json") (recordText p s!"Models.{p}.model")
 
 def plugin (fx : Fx) (p : String) : IO Unit :=
   IO.FS.writeFile (fx.acme / "Plugins" / s!"{p}.lean") ""
 
-def setRecord (fx : Fx) (p text : String) : IO Unit :=
-  IO.FS.writeFile (fx.acme / "accepted" / s!"{p}.json") text
-
-def commit (fx : Fx) (msg : String) : IO Unit := do
-  discard <| Workspace.git fx.repo #["add", "-A"]
-  discard <| Workspace.git fx.repo #["commit", "-qm", msg]
-
-/-- The script test's `fresh`: a repository with the two plugins and their records, committed,
-and an empty log. -/
+/-- A workspace with the two plugins, and an empty log. -/
 def fresh (fx : Fx) : IO Unit := do
   if ← fx.repo.pathExists then IO.FS.removeDirAll fx.repo
   IO.FS.createDirAll (fx.acme / "Plugins")
-  IO.FS.createDirAll (fx.acme / "accepted")
-  for p in ["ToyRequire", "GoMod"] do
-    fx.plugin p
-    fx.record p
-  discard <| Workspace.git fx.repo #["init", "-q"]
-  fx.commit "base"
+  for p in ["ToyRequire", "GoMod"] do fx.plugin p
   IO.FS.writeFile fx.log ""
-  for f in [fx.envLog, fx.gitLog] do
-    if ← f.pathExists then IO.FS.removeFile f
+  if ← fx.envLog.pathExists then IO.FS.removeFile fx.envLog
 
 def lakeLog (fx : Fx) : IO String := IO.FS.readFile fx.log
 
@@ -136,15 +94,13 @@ def Out.all (o : Out) : String := o.out ++ o.err
 def Out.show (o : Out) : String :=
   s!"exit {o.code}, stdout {repr (clip o.out)}, stderr {repr (clip o.err)}"
 
-/-- Run `mitos-gate accept --all <args>` at the root of the scratch repository, with the stub
+/-- Run `mitos-gate accept --all <args>` at the root of the scratch folder, with the stub
 first on `PATH` and the stub's variables unset but those that `env` sets. -/
-def gate (fx : Fx) (args : List String) (env : List (String × String) := [])
-    (pathFirst : List FilePath := []) : IO Out := do
-  let path := ":".intercalate ((pathFirst ++ [fx.bin]).map (·.toString) ++ [fx.path])
+def gate (fx : Fx) (args : List String) (env : List (String × String) := []) : IO Out := do
+  let path := s!"{fx.bin}:{fx.path}"
   let base : List (String × Option String) :=
     [("PATH", some path), ("LAKE_LOG", some fx.log.toString), ("REJECT", none),
-      ("REJECT_CODE", none), ("CORE", none), ("LAKE_ENV_LOG", none), ("LEAVE", none),
-      ("GIT_ENV_LOG", none), ("GIT_FAIL_STATUS", none)]
+      ("REJECT_CODE", none), ("LAKE_ENV_LOG", none)]
   let kept := base.filter fun (p : String × Option String) => !env.any (·.1 == p.1)
   let r ← Workspace.runGate fx.root (#["accept", "--all"] ++ args.toArray) (some fx.repo)
     (kept ++ env.map fun (p : String × String) => (p.1, some p.2)).toArray (some childMs)
@@ -153,24 +109,9 @@ def gate (fx : Fx) (args : List String) (env : List (String × String) := [])
 /-- The one `::error::` line that `accept --all` prints for `msg`. -/
 def errorLine (msg : String) : String := s!"::error::accept --all: {msg}\n"
 
-/-- The messages of `accept --all`, as the script worded them. -/
-def recordedMsg : String :=
-  "a committed record is not what accept --record writes for this tree; re-record it at the " ++
-    "head, after the last rebase"
-def leftMsg (left : String) : String := s!"the gate left files that are not committed: {left}"
-def namesMsg (plugins records : String) : String :=
-  s!"Plugins/ holds [{plugins}] and accepted/ holds records for [{records}]"
-def strayRecords (paths : String) : String :=
-  s!"accepted/ holds something that is not a record: {paths}"
 def strayPlugins (paths : String) : String :=
   s!"Plugins/ holds a nonregular Lean entry, subdirectory or invalid plugin name: {paths}"
-def noRecordMsg : String := "accepted/ holds no record to accept"
-def noPluginMsg (p : String) : String :=
-  s!"examples/acme/accepted/{p}.json does not name the plugin {p}"
-def noModelMsg (p : String) : String :=
-  s!"examples/acme/accepted/{p}.json does not name the model Models.{p}.model, the one plugin " ++
-    s!"{p} is judged against"
-def notOneMsg (p : String) : String := s!"examples/acme/accepted/{p}.json is not one JSON document"
+def noPluginsMsg : String := "Plugins/ holds no plugin to judge"
 
 /-- The call exited `code`, printed `part` when it is not empty, and did not panic. -/
 def expectRun (name : String) (o : Out) (code : UInt32) (part : String := "") : CheckM Unit :=
@@ -199,7 +140,7 @@ def runAcceptance := "  step \"Lint and judge the full inventory\" " ++
 /-- What A10 finds wrong in the command's source, the live plugins, the workflows, the lane script
 and `nightly.yml`. The script test asked the same of `accept-plugins.sh`: no `PLUGINS` array, no
 `mitos-gate accept` but its own in a workflow or the lane script, the accept lane's exact step, and
-the nightly's `--record` and `--no-record` runs. -/
+the nightly's two runs, one on the committed pins and one on the canary's. -/
 def a10Problems (source : String) (plugins : List String) (workflows : List (String × String))
     (lanes nightly : String) : List String :=
   let named := plugins.filter fun p => has source ("\"" ++ p ++ "\"")
@@ -208,17 +149,14 @@ def a10Problems (source : String) (plugins : List String) (workflows : List (Str
   let direct := (workflows ++ [("ci-lane.sh", String.intercalate "\n" rest)]).filter fun (_, text) =>
     MitosGate.Base.Text.count "mitos-gate accept".toList text.toList !=
       MitosGate.Base.Text.count "mitos-gate accept --all".toList text.toList
-  let step := "  step \"Every record is accepted, and the gate writes the committed record\" " ++
-    "lake exe mitos-gate accept --all --record"
-  (named.map fun p => s!"AcceptAll.lean names the plugin {p}, a list the records must give") ++
+  let step := "  step \"Every plugin is accepted\" lake exe mitos-gate accept --all --judge"
+  (named.map fun p => s!"AcceptAll.lean names the plugin {p}, a list Plugins/ must give") ++
   (direct.map fun (n, _) => s!"{n} runs mitos-gate accept but through accept --all") ++
   (if partition == steps then [] else ["the exact PR worker and verifier are required once each"]) ++
   (if (lanes.splitOn "\n").contains step then [] else
-    ["the CI accept lane does not accept every record through accept --all --record"]) ++
-  (if has nightly "mitos-gate accept --all --record" then [] else
-    ["nightly does not run accept --all --record"]) ++
-  (if has nightly "mitos-gate accept --all --no-record" then [] else
-    ["the canary does not run accept --all --no-record"])
+    ["the CI accept lane does not judge every plugin through accept --all --judge"]) ++
+  (if MitosGate.Base.Text.count "mitos-gate accept --all --judge".toList nightly.toList == 2 then []
+    else ["nightly and its canary do not each run accept --all --judge"])
 
 /-! ## A16-lint: the script test's Python check, on the lane script and two workflows -/
 
@@ -480,98 +418,57 @@ def utf8Locale : IO (Option String) := do
       l.toLower == "en_us.utf8" || l.toLower == "en_us.utf-8"
   catch _ => return none
 
-/-- The script test's cases, in its order and under its labels. -/
+/-- The script test's cases, in its order. -/
 def scriptCases (fx : Fx) (live : Tree) (source : String) (plugins : List String) : CheckM Unit := do
   let acme := fx.acme
-  -- A1 to A7: --record
   fx.fresh
-  let o ← gate fx ["--record"]
-  expectRun "A1 both plugins accepted with --paranoid --record, records unchanged" o 0
-  let ls ← fx.logLines
-  expect "A1: two --paranoid --record calls"
-    ((ls.filter (·.endsWith "--paranoid --record")).length == 2) s!"log {repr ls}"
+  let o ← gate fx ["--judge"]
+  expectRun "A1 both plugins accepted with --paranoid" o 0
+  expectEq "A1: one call for each plugin, in byte order" (← fx.logLines)
+    [call "GoMod" "", call "ToyRequire" ""]
   fx.fresh
-  let o ← gate fx ["--record"] [("CORE", "c2")]
-  expectRun "A2 a record that differs from the gate's is red" o 1 (errorLine recordedMsg)
-  discard <| Workspace.git fx.repo #["add", "--", "examples/acme/accepted/"]
-  let o ← gate fx ["--record"] [("CORE", "c2")]
-  expectRun "A2-staged a staged record that matches the gate's is red" o 1
-    (errorLine (leftMsg ("M  examples/acme/accepted/GoMod.json, " ++
-      "M  examples/acme/accepted/ToyRequire.json")))
-  fx.fresh
-  fx.record "Notes"
-  fx.plugin "Notes"
-  let o ← gate fx ["--record"]
-  expectRun "A2-untracked an untracked record that matches the gate's is red" o 1
-    (errorLine (leftMsg "?? examples/acme/accepted/Notes.json"))
-  fx.fresh
-  discard <| Workspace.git fx.repo #["rm", "-q", "examples/acme/accepted/GoMod.json"]
-  let o ← gate fx ["--record"]
-  expectRun "A3 a deleted record is red" o 1
-    (errorLine (namesMsg "GoMod ToyRequire " "ToyRequire "))
-  fx.fresh
-  fx.plugin "Evil"
-  let o ← gate fx ["--record"]
-  expectRun "A4 an extra plugin is red before any accept" o 1
-    (errorLine (namesMsg "Evil GoMod ToyRequire " "GoMod ToyRequire "))
-  noAccept fx "A4"
-  fx.fresh
-  fx.setRecord "Evil" "{}\n"
-  let o ← gate fx ["--record"]
-  expectRun "A5 an orphan record is red" o 1
-    (errorLine (namesMsg "GoMod ToyRequire " "Evil GoMod ToyRequire "))
-  fx.fresh
-  IO.FS.writeFile (acme / "accepted" / ".GoMod.json.1.tmp") ""
-  let o ← gate fx ["--record"]
-  expectRun "A6 a temp file in accepted/ is red" o 1
-    (errorLine (strayRecords "examples/acme/accepted/.GoMod.json.1.tmp"))
-  fx.fresh
-  let o ← gate fx ["--record"] [("REJECT", "GoMod")]
+  let o ← gate fx ["--judge"] [("REJECT", "GoMod")]
   expectRun "A7 a rejected plugin is red" o 1 "VERDICT: REJECTED"
-  -- A8, A9
-  fx.fresh
-  let o ← gate fx ["--no-record"] [("CORE", "c2")]
-  expectRun "A8 --no-record passes no --record and checks no record" o 0
-  let log ← fx.lakeLog
-  expect "A8: --record was not passed" (!has log "--record") s!"log {repr log}"
-  expect "A8: two accepts" ((← fx.logLines).length == 2) s!"log {repr log}"
   fx.fresh
   let o ← gate fx ["--bogus"]
   expectRun "A9 an unknown mode is a usage error" o 2 "usage:"
+  for mode in ["--record", "--no-record"] do
+    fx.fresh
+    let o ← gate fx [mode]
+    expectRun s!"A9 {mode} is a usage error" o 2 "usage:"
+    noAccept fx s!"A9 ({mode})"
   -- A10
   let ps := a10Problems source plugins live.workflows live.lanes
     ((live.workflows.lookup "nightly.yml").getD "")
   expect "A10 every workflow accepts through accept --all, which holds no plugin list"
     (ps.isEmpty && !plugins.isEmpty) s!"{ps}, live plugins {plugins}"
-  -- A11 to A13: --record
-  fx.fresh
-  Workspace.runOk "ln" #["-s", "GoMod.lean", (acme / "Plugins" / "Evil.lean").toString]
-  let o ← gate fx ["--record"]
-  expectRun "A11 an extra symlink plugin is red before any accept" o 1
-    (errorLine (strayPlugins "examples/acme/Plugins/Evil.lean"))
-  noAccept fx "A11"
-  fx.fresh
-  Workspace.writeFile acme "Plugins/Evil/X.lean" ""
-  let o ← gate fx ["--record"]
-  expectRun "A12 a plugin in a subdirectory of Plugins/ is red before any accept" o 1
-    (errorLine (strayPlugins "examples/acme/Plugins/Evil, examples/acme/Plugins/Evil/X.lean"))
-  noAccept fx "A12"
-  fx.fresh
-  Workspace.writeFile acme "Models/X.lean" ""
-  Workspace.runOk "ln" #["-s", "../Models", (acme / "Plugins" / "Evil").toString]
-  let o ← gate fx ["--record"]
-  expectRun "A13 a symlink to a directory in Plugins/ is red before any accept" o 1
-    (errorLine (strayPlugins "examples/acme/Plugins/Evil"))
-  noAccept fx "A13"
+  -- A11 to A13: entries that are not plugins, in every mode
+  for mode in ["--list", "--lint-only", "--judge"] do
+    fx.fresh
+    Workspace.runOk "ln" #["-s", "GoMod.lean", (acme / "Plugins" / "Evil.lean").toString]
+    let o ← gate fx [mode]
+    expectRun s!"A11 an extra symlink plugin is red before any accept ({mode})" o 1
+      (errorLine (strayPlugins "examples/acme/Plugins/Evil.lean"))
+    noAccept fx s!"A11 ({mode})"
+    fx.fresh
+    Workspace.writeFile acme "Plugins/Evil/X.lean" ""
+    let o ← gate fx [mode]
+    expectRun s!"A12 a plugin in a subdirectory of Plugins/ is red before any accept ({mode})" o 1
+      (errorLine (strayPlugins "examples/acme/Plugins/Evil, examples/acme/Plugins/Evil/X.lean"))
+    noAccept fx s!"A12 ({mode})"
+    fx.fresh
+    Workspace.writeFile acme "Models/X.lean" ""
+    Workspace.runOk "ln" #["-s", "../Models", (acme / "Plugins" / "Evil").toString]
+    let o ← gate fx [mode]
+    expectRun s!"A13 a symlink to a directory in Plugins/ is red before any accept ({mode})" o 1
+      (errorLine (strayPlugins "examples/acme/Plugins/Evil"))
+    noAccept fx s!"A13 ({mode})"
   -- A14-lint, A15-lint, A16-lint
   fx.fresh
   let o ← gate fx ["--lint-only"]
-  expectRun "A14-lint --lint-only runs gate 0 and gate 1 for each plugin and does not record" o 0
-  let ls ← fx.logLines
-  expect "A14-lint: two --lint-only calls" ((ls.filter (·.endsWith "--lint-only")).length == 2)
-    s!"log {repr ls}"
-  expect "A14-lint: --record was not passed" (!ls.any (has · "--record")) s!"log {repr ls}"
-  expect "A14-lint: no build ran" (!ls.any (has · " build")) s!"log {repr ls}"
+  expectRun "A14-lint --lint-only runs gate 0 and gate 1 for each plugin" o 0
+  expectEq "A14-lint: two --lint-only calls" (← fx.logLines)
+    [call "GoMod" "--lint-only", call "ToyRequire" "--lint-only"]
   fx.fresh
   let o ← gate fx ["--lint-only"] [("REJECT", "GoMod")]
   expectRun "A15-lint a lint rejection stops the step" o 1 "VERDICT: REJECTED"
@@ -580,156 +477,72 @@ def scriptCases (fx : Fx) (live : Tree) (source : String) (plugins : List String
   let nightly := (live.workflows.lookup "nightly.yml").getD ""
   let lint := lintFirst live.lanes ((live.workflows.lookup "ci.yml").getD "") nightly
   expect "A16-lint judged builds require the lint step to succeed" lint.isNone s!"{lint}"
-  -- A14, A15: --list and a third record
+  -- A14, A15: --list and a third plugin
   fx.fresh
   let o ← gate fx ["--list"]
-  expectRun "A14 --list prints the matrix and runs no accept" o 0
-  expect "A14: the matrix" (o.out == "[\"GoMod\",\"ToyRequire\"]\n" && o.err.isEmpty) o.show
+  expectRun "A14 --list prints the plugins and runs no accept" o 0
+  expect "A14: the list" (o.out == "[\"GoMod\",\"ToyRequire\"]\n" && o.err.isEmpty) o.show
   noAccept fx "A14"
   fx.fresh
   fx.plugin "Docs_2"
-  fx.record "Docs_2"
-  fx.commit "add Docs_2"
   let o ← gate fx ["--list"]
-  expectRun "A15 a third committed record expands the matrix" o 0
-  expect "A15: the matrix" (o.out == "[\"Docs_2\",\"GoMod\",\"ToyRequire\"]\n" && o.err.isEmpty) o.show
+  expectRun "A15 a third plugin expands the list" o 0
+  expect "A15: the list" (o.out == "[\"Docs_2\",\"GoMod\",\"ToyRequire\"]\n" && o.err.isEmpty) o.show
   noAccept fx "A15"
-  for mode in ["--lint-only", "--record"] do
+  for (mode, extra) in [("--lint-only", "--lint-only"), ("--judge", "")] do
     IO.FS.writeFile fx.log ""
     let o ← gate fx [mode]
-    expectRun s!"A15 a new committed record adds one gate call ({mode})" o 0
-    let ls ← fx.logLines
-    expect s!"A15: three gate calls ({mode})" (ls.length == 3) s!"log {repr ls}"
-    for p in ["Docs_2", "GoMod", "ToyRequire"] do
-      expect s!"A15: the call of {p} ({mode})" (ls.contains (call p mode)) s!"log {repr ls}"
+    expectRun s!"A15 a new plugin adds one gate call ({mode})" o 0
+    expectEq s!"A15: three gate calls ({mode})" (← fx.logLines)
+      (["Docs_2", "GoMod", "ToyRequire"].map (call · extra))
   -- A16, A17
-  for mode in ["--record", "--no-record"] do
-    fx.fresh
-    let o ← gate fx [mode, "ToyRequire"]
-    expectRun s!"A16 a named plugin runs alone ({mode})" o 0
-    let log ← fx.lakeLog
-    let want := call "ToyRequire" (if mode == "--record" then mode else "") ++ "\n"
-    expect s!"A16: the one accept call ({mode})" (log == want) s!"log {repr log}, want {repr want}"
   fx.fresh
-  let o ← gate fx ["--record", "Unknown"]
-  expectRun "A17 an unknown plugin is refused" o 1 (errorLine "accepted/ holds no record for Unknown")
+  let o ← gate fx ["--judge", "ToyRequire"]
+  expectRun "A16 a named plugin runs alone" o 0
+  expectEq "A16: the one accept call" (← fx.logLines) [call "ToyRequire" ""]
+  fx.fresh
+  let o ← gate fx ["--judge", "Unknown"]
+  expectRun "A17 an unknown plugin is refused" o 1 (errorLine "there is no plugin Unknown")
   noAccept fx "A17"
-  -- A18: no records
-  for mode in ["--list", "--lint-only", "--record", "--no-record"] do
+  -- A18: no plugins
+  for mode in ["--list", "--lint-only", "--judge"] do
     fx.fresh
-    for p in ["ToyRequire", "GoMod"] do
-      IO.FS.removeFile (acme / "Plugins" / s!"{p}.lean")
-      IO.FS.removeFile (acme / "accepted" / s!"{p}.json")
+    for p in ["ToyRequire", "GoMod"] do IO.FS.removeFile (acme / "Plugins" / s!"{p}.lean")
     let o ← gate fx [mode]
-    expectRun s!"A18 no records is red ({mode})" o 1 (errorLine noRecordMsg)
+    expectRun s!"A18 no plugins is red ({mode})" o 1 (errorLine noPluginsMsg)
     noAccept fx s!"A18 ({mode})"
-  -- A19 to A21: the records
-  fx.fresh
-  fx.setRecord "ToyRequire" (Fx.recordText "ToyRequire" "Models.GoMod.model")
-  let o ← gate fx ["--record", "GoMod"]
-  expectRun "A19 an unselected record with the wrong model is red before any accept" o 1
-    (errorLine (noModelMsg "ToyRequire"))
-  noAccept fx "A19"
-  fx.fresh
-  fx.setRecord "GoMod" "{\n"
-  let o ← gate fx ["--no-record"]
-  expectRun "A20 malformed JSON is red before any accept" o 1 (errorLine (noPluginMsg "GoMod"))
-  noAccept fx "A20"
-  fx.fresh
-  fx.setRecord "GoMod" "{\"plugin\": \"Other\", \"model\": \"Models.GoMod.model\", \"core\": \"c1\"}\n"
-  let o ← gate fx ["--list"]
-  expectRun "A21 a record naming a different plugin is red" o 1 (errorLine (noPluginMsg "GoMod"))
-  noAccept fx "A21"
-  -- A22: extra arguments
-  for args in [["--list", "GoMod"], ["--lint-only", "GoMod"], ["--record", "GoMod", "ToyRequire"],
-      ["--no-record", "GoMod", "ToyRequire"]] do
+  -- A19: extra arguments
+  for args in [["--list", "GoMod"], ["--lint-only", "GoMod"], ["--judge", "GoMod", "ToyRequire"]] do
     fx.fresh
     let o ← gate fx args
     let mode := args.headD ""
-    expectRun s!"A22 extra arguments are a usage error ({mode})" o 2 "usage:"
-    noAccept fx s!"A22 ({mode})"
-  -- A23: byte order, whatever the locale
+    expectRun s!"A19 extra arguments are a usage error ({mode})" o 2 "usage:"
+    noAccept fx s!"A19 ({mode})"
+  -- A20: byte order, whatever the locale
   fx.fresh
-  for p in ["ToyRequire", "GoMod"] do
-    IO.FS.removeFile (acme / "Plugins" / s!"{p}.lean")
-    IO.FS.removeFile (acme / "accepted" / s!"{p}.json")
-  for p in ["Zed", "alpha"] do
-    fx.plugin p
-    fx.record p
+  for p in ["ToyRequire", "GoMod"] do IO.FS.removeFile (acme / "Plugins" / s!"{p}.lean")
+  for p in ["Zed", "alpha"] do fx.plugin p
   let loc ← utf8Locale
   let o ← gate fx ["--list"] (loc.toList.map fun l => ("LC_ALL", l))
-  expectRun s!"A23 --list sorts in the C locale{(loc.map (s!", also under LC_ALL={·}")).getD ""}" o 0
-  expect "A23: the order" (o.out == "[\"Zed\",\"alpha\"]\n" && o.err.isEmpty) o.show
-  -- A24 to A29
+  expectRun s!"A20 --list sorts in the C locale{(loc.map (s!", also under LC_ALL={·}")).getD ""}" o 0
+  expect "A20: the order" (o.out == "[\"Zed\",\"alpha\"]\n" && o.err.isEmpty) o.show
   fx.fresh
-  Workspace.runOk "mv" #[(acme / "accepted" / "GoMod.json").toString, (fx.repo / "GoMod.json").toString]
-  Workspace.runOk "ln" #["-s", "../../../GoMod.json", (acme / "accepted" / "GoMod.json").toString]
-  let o ← gate fx ["--record"]
-  expectRun "A24 a record that links to a regular file outside accepted/ is red before any accept" o 1
-    (errorLine (strayRecords "examples/acme/accepted/GoMod.json"))
-  noAccept fx "A24"
-  for mode in ["--record", "--no-record", "--list"] do
-    fx.fresh
-    fx.setRecord "GoMod" ("{\"plugin\":\"GoMod\",\"model\":\"Models.ToyRequire.model\"}\n" ++
-      "{\"plugin\":\"GoMod\",\"model\":\"Models.GoMod.model\"}\n")
-    let o ← gate fx [mode]
-    expectRun s!"A25 a record of two JSON documents is red before any accept ({mode})" o 1
-      (errorLine (notOneMsg "GoMod"))
-    noAccept fx s!"A25 ({mode})"
-  for mode in ["--record", "--no-record"] do
-    fx.fresh
-    let o ← gate fx [mode, ""]
-    expectRun s!"A26 an empty plugin name is a usage error ({mode})" o 2 "usage:"
-    noAccept fx s!"A26 ({mode})"
-  fx.fresh
-  IO.FS.removeDirAll (acme / "accepted")
-  IO.FS.removeDirAll (acme / "Plugins")
-  let o ← gate fx ["--list"]
-  expectRun "A27 no record directories in a checkout is red" o 1 (errorLine noRecordMsg)
-  noAccept fx "A27"
-  fx.fresh
-  Workspace.runOk "mv" #[(acme / "accepted").toString, (fx.repo / "records").toString]
-  Workspace.runOk "ln" #["-s", "../../records", (acme / "accepted").toString]
-  let o ← gate fx ["--list"]
-  expectRun "A28 the record directory itself must reside in the workspace" o 1
-    (errorLine "accepted/ must be a directory in the workspace, not a symbolic link")
-  noAccept fx "A28"
+  let o ← gate fx ["--judge", ""]
+  expectRun "A21 an empty plugin name is a usage error" o 2 "usage:"
+  noAccept fx "A21"
   fx.fresh
   IO.FS.writeFile (acme / "Plugins" / "README") ""
   let o ← gate fx ["--list"]
-  expectRun "A29 Plugins/ holds only valid plugin files" o 1
+  expectRun "A22 Plugins/ holds only valid plugin files" o 1
     (errorLine (strayPlugins "examples/acme/Plugins/README"))
-  noAccept fx "A29"
-  -- A30, A31: names that are no identifier
+  noAccept fx "A22"
   for name in ["2Docs", "_Docs", "Docs-2"] do
     fx.fresh
-    fx.record name
-    let o ← gate fx ["--record"]
-    expectRun s!"A30 invalid record filename {name}.json" o 1
-      (errorLine (strayRecords s!"examples/acme/accepted/{name}.json"))
-    noAccept fx s!"A30 {name}"
-    fx.fresh
     fx.plugin name
-    let o ← gate fx ["--record"]
-    expectRun s!"A31 invalid plugin filename {name}.lean" o 1
+    let o ← gate fx ["--judge"]
+    expectRun s!"A23 invalid plugin filename {name}.lean" o 1
       (errorLine (strayPlugins s!"examples/acme/Plugins/{name}.lean"))
-    noAccept fx s!"A31 {name}"
-  -- A32: the script edited the record with jq; these are the texts it wrote, compact
-  for (field, kind, text) in [
-      ("plugin", "missing", "{\"model\": \"Models.GoMod.model\", \"core\": \"c1\"}\n"),
-      ("plugin", "array", "{\"plugin\": [\"GoMod\"], \"model\": \"Models.GoMod.model\", \"core\": \"c1\"}\n"),
-      ("model", "missing", "{\"plugin\": \"GoMod\", \"core\": \"c1\"}\n"),
-      ("model", "array", "{\"plugin\": \"GoMod\", \"model\": [\"Models.GoMod.model\"], \"core\": \"c1\"}\n")] do
-    fx.fresh
-    fx.setRecord "GoMod" text
-    let o ← gate fx ["--record"]
-    expectRun s!"A32 invalid {field} field ({kind})" o 1
-      (errorLine (if field == "plugin" then noPluginMsg "GoMod" else noModelMsg "GoMod"))
-    noAccept fx s!"A32 {field} {kind}"
-
-/-- A record of `GoMod` whose `core` is `value`. -/
-def goModWith (value : String) : String :=
-  "{\"plugin\": \"GoMod\", \"model\": \"Models.GoMod.model\", \"core\": " ++ value ++ "}\n"
+    noAccept fx s!"A23 {name}"
 
 /-- The cases of what the Lean command does beyond the script. -/
 def newCases (fx : Fx) : CheckM Unit := do
@@ -739,212 +552,71 @@ def newCases (fx : Fx) : CheckM Unit := do
   expectRun "N1 no mode is a usage error" o 2 "usage:"
   noAccept fx "N1"
   fx.fresh
-  let o ← gate fx ["--no-record"] [("REJECT", "GoMod"), ("REJECT_CODE", "7")]
+  let o ← gate fx ["--judge"] [("REJECT", "GoMod"), ("REJECT_CODE", "7")]
   expectRun "N2 the exit code of the first failed accept is the command's" o 7
   expect "N2: no accept after it" ((← fx.logLines).length == 1) (← fx.lakeLog)
   fx.fresh
   IO.FS.removeDirAll (acme / "Plugins")
   let o ← gate fx ["--list"]
-  expectRun "N3 no Plugins/ holds no plugin" o 1
-    (errorLine (namesMsg "" "GoMod ToyRequire "))
+  expectRun "N3 no Plugins/ holds no plugin" o 1 (errorLine noPluginsMsg)
   noAccept fx "N3"
   fx.fresh
   Workspace.runOk "mv" #[(acme / "Plugins").toString, (fx.repo / "plugins").toString]
   Workspace.runOk "ln" #["-s", "../../plugins", (acme / "Plugins").toString]
   let o ← gate fx ["--list"]
-  expectRun "N4 a Plugins/ that links to a directory holds no plugin, as find did not follow it" o 1
-    (errorLine (namesMsg "" "GoMod ToyRequire "))
+  expectRun "N4 Plugins/ itself must reside in the workspace" o 1
+    (errorLine "Plugins/ must be a directory in the workspace, not a symbolic link")
   noAccept fx "N4"
   fx.fresh
-  IO.FS.removeDirAll (acme / "accepted")
-  IO.FS.writeFile (acme / "accepted") ""
+  IO.FS.removeDirAll (acme / "Plugins")
+  IO.FS.writeFile (acme / "Plugins") ""
   let o ← gate fx ["--list"]
-  expectRun "N5 an accepted/ that is a file holds no record" o 1 (errorLine noRecordMsg)
+  expectRun "N5 a Plugins/ that is a file holds no plugin" o 1 (errorLine noPluginsMsg)
   noAccept fx "N5"
   fx.fresh
-  IO.FS.writeBinFile (acme / "accepted" / "GoMod.json")
-    ((Fx.recordText "GoMod" "Models.GoMod.model").toUTF8 ++ ByteArray.mk #[0xff, 0x0a])
+  IO.FS.writeFile (acme / "Plugins" / "50%.lean") ""
   let o ← gate fx ["--list"]
-  expectRun "N6 a record that is not UTF-8 is red" o 1 (errorLine (noPluginMsg "GoMod"))
-  noAccept fx "N6"
+  expectRun "N6 a message escapes % for the workflow command" o 1
+    (errorLine (strayPlugins "examples/acme/Plugins/50%25.lean"))
+  expect "N6: no raw %" (!has o.err "50%.lean") o.show
   fx.fresh
-  fx.setRecord "GoMod"
-    "{\"plugin\": \"GoMod\", \"plugin\": \"GoMod\", \"model\": \"Models.GoMod.model\"}\n"
+  IO.FS.writeFile (acme / "Plugins" / "a\n::warning::x.lean") ""
   let o ← gate fx ["--list"]
-  expectRun "N7 a record that repeats a key is red, where jq took the last" o 1
-    (errorLine (noPluginMsg "GoMod"))
-  noAccept fx "N7"
-  fx.fresh
-  fx.setRecord "GoMod" ("{\"plugin\": \"Other\", \"model\": \"x\"}\n" ++
-    "{\"plugin\": \"GoMod\", \"model\": \"Models.GoMod.model\"}\n")
-  let o ← gate fx ["--list"]
-  expectRun "N8 the plugin is read from the last document, as jq -e answered for the last" o 1
-    (errorLine (notOneMsg "GoMod"))
-  fx.fresh
-  fx.setRecord "GoMod" ("{\"plugin\": \"GoMod\", \"model\": \"Models.GoMod.model\"}\n" ++
-    "{\"plugin\": \"Other\", \"model\": \"Models.GoMod.model\"}\n")
-  let o ← gate fx ["--list"]
-  expectRun "N9 a last document that names another plugin is red" o 1
-    (errorLine (noPluginMsg "GoMod"))
-  fx.fresh
-  fx.setRecord "GoMod" ("{\"plugin\": \"GoMod\", \"model\": \"Models.GoMod.model\"}\n" ++
-    "{\"plugin\": \"GoMod\", \"model\": \"y\"}\n")
-  let o ← gate fx ["--list"]
-  expectRun "N10 the model may be in any document, as jq's select printed it from any" o 1
-    (errorLine (notOneMsg "GoMod"))
-  fx.fresh
-  fx.setRecord "GoMod" (goModWith "\"c1\"" ++ "1\n")
-  let o ← gate fx ["--list"]
-  expectRun "N11 a last document that is no object is red" o 1 (errorLine (noPluginMsg "GoMod"))
-  fx.fresh
-  fx.setRecord "GoMod" (goModWith "\"\\ud800\"")
-  let o ← gate fx ["--list"]
-  expectRun "N12 a lone high surrogate escape is red, as jq refuses it" o 1
-    (errorLine (noPluginMsg "GoMod"))
-  fx.fresh
-  fx.setRecord "GoMod" (goModWith "\"\\udc00\"")
-  let o ← gate fx ["--list"]
-  expectRun "N13 a lone low surrogate escape passes, as jq takes it" o 0
-  let nest (n : Nat) := String.ofList (List.replicate n '[' ++ List.replicate n ']')
-  fx.fresh
-  fx.setRecord "GoMod" (goModWith (nest 254))
-  let o ← gate fx ["--list"]
-  expectRun "N14 254 arrays in the object pass, as jq's parse stack holds them" o 0
-  fx.fresh
-  fx.setRecord "GoMod" (goModWith (nest 255))
-  let o ← gate fx ["--list"]
-  expectRun "N15 255 arrays in the object are red, as jq's parse stack is full" o 1
-    (errorLine (noPluginMsg "GoMod"))
-  noAccept fx "N15"
-  fx.fresh
-  fx.setRecord "GoMod" ("1true" ++ goModWith "\"c1\"")
-  let o ← gate fx ["--list"]
-  expectRun "N16 a literal that jq reads as one bad token is red as unreadable" o 1
-    (errorLine (noPluginMsg "GoMod"))
-  fx.fresh
-  IO.FS.writeBinFile (acme / "accepted" / "GoMod.json")
-    (ByteArray.mk #[0xef, 0xbb, 0xbf] ++ (goModWith "\"c1\"").toUTF8)
-  let o ← gate fx ["--list"]
-  expectRun "N17 a record that starts with a byte order mark is red" o 1
-    (errorLine (noPluginMsg "GoMod"))
-  fx.fresh
-  fx.setRecord "GoMod" "  \n"
-  let o ← gate fx ["--list"]
-  expectRun "N18 a record with no document is red" o 1 (errorLine (noPluginMsg "GoMod"))
-  fx.fresh
-  fx.setRecord "GoMod" "{\"plugin\": \"Other\"}\n"
-  fx.setRecord "ToyRequire" (Fx.recordText "ToyRequire" "Models.Other.model")
-  let o ← gate fx ["--list"]
-  expectRun "N19 the records are checked in byte order, and the first problem is reported" o 1
-    (errorLine (noPluginMsg "GoMod"))
-  expect "N19: one problem" (!has o.err "ToyRequire") o.show
-  fx.fresh
-  IO.FS.writeFile (acme / "accepted" / "50%.json") ""
-  let o ← gate fx ["--list"]
-  expectRun "N20 a message escapes % for the workflow command" o 1
-    (errorLine (strayRecords "examples/acme/accepted/50%25.json"))
-  expect "N20: no raw %" (!has o.err "50%.json") o.show
-  fx.fresh
-  IO.FS.writeFile (acme / "accepted" / "a\n::warning::x.json") ""
-  let o ← gate fx ["--list"]
-  expectRun "N21 a name with a line break stays on the one ::error:: line" o 1
-    (errorLine (strayRecords "examples/acme/accepted/a\\u{000A}::warning::x.json"))
-  expect "N21: one line" (((MitosGate.Base.Text.linesOf o.err).filter (· ≠ "")).length == 1) o.show
+  expectRun "N7 a name with a line break stays on the one ::error:: line" o 1
+    (errorLine (strayPlugins "examples/acme/Plugins/a\\u{000A}::warning::x.lean"))
+  expect "N7: one line" (((MitosGate.Base.Text.linesOf o.err).filter (· ≠ "")).length == 1) o.show
   fx.fresh
   let strays := ["d", "a", "g", "c", "h", "b", "f", "e"]
-  for s in strays do IO.FS.writeFile (acme / "accepted" / s!"{s}.tmp") ""
+  for s in strays do IO.FS.writeFile (acme / "Plugins" / s!"{s}.tmp") ""
   let o ← gate fx ["--list"]
-  let want := ", ".intercalate ((strays.mergeSort).map (s!"examples/acme/accepted/{·}.tmp"))
-  expect "N22 strays are listed in byte order, one line"
-    (o.code == 1 && o.err == errorLine (strayRecords want)) o.show
+  let want := ", ".intercalate ((strays.mergeSort).map (s!"examples/acme/Plugins/{·}.tmp"))
+  expect "N8 strays are listed in byte order, one line"
+    (o.code == 1 && o.err == errorLine (strayPlugins want)) o.show
   fx.fresh
-  IO.FS.removeDirAll (fx.repo / ".git")
-  let o ← gate fx ["--record"] [("GIT_CEILING_DIRECTORIES", fx.tmp.toString)]
-  expectRun "N23 --record outside a Git repository is red" o 1 (errorLine recordedMsg)
-  fx.fresh
-  IO.FS.writeFile (fx.repo / "README") "untracked\n"
-  IO.FS.writeFile (acme / "Plugins" / "GoMod.lean") "-- changed\n"
-  let o ← gate fx ["--record"]
-  expectRun "N24 --record looks only at accepted/: other files may be uncommitted" o 0
-  fx.fresh
-  fx.setRecord "GoMod" ("{\"plugin\": \"GoMod\", \"model\": \"Models.GoMod.model\", " ++
-    "\"core\": \"c1\", \"note\": \"##[error]forged\"}\n")
-  fx.commit "a record the gate does not write"
-  let o ← gate fx ["--record"]
-  expectRun "N25 a committed record that differs is red" o 1 (errorLine recordedMsg)
-  expect "N25: the diff is printed with no workflow command in it"
-    (has o.out "##\\u{005B}error]forged" && !has o.all "##[error]") o.show
-  for mode in ["--no-record", "--lint-only"] do
-    fx.fresh
-    fx.record "Notes"
-    fx.plugin "Notes"
-    fx.setRecord "GoMod" (Fx.recordText "GoMod" "Models.GoMod.model" ++ "\n")
-    let o ← gate fx [mode]
-    expectRun s!"N26 {mode} does not check the committed records" o 0
-    expect s!"N26: three accepts ({mode})" ((← fx.logLines).length == 3) (← fx.lakeLog)
-  fx.fresh
-  let o ← gate fx ["--no-record"] [("LC_ALL", "POSIX"), ("LAKE_ENV_LOG", fx.envLog.toString)]
-  expectRun "N27 each accept runs under LC_ALL=C" o 0
+  let o ← gate fx ["--judge"] [("LC_ALL", "POSIX"), ("LAKE_ENV_LOG", fx.envLog.toString)]
+  expectRun "N9 each accept runs under LC_ALL=C" o 0
   let seen ← IO.FS.readFile fx.envLog
-  expect "N27: the locale each accept saw" (seen == "C\nC\n") s!"{repr seen}"
-  match ← Workspace.findOnPath "git" with
-  | none => expect "N28 the git on PATH" false "no git"
-  | some realGit =>
-    IO.FS.createDirAll fx.gitBin
-    IO.FS.writeFile (fx.gitBin / "git") (gitStub realGit.toString)
-    Workspace.runOk "chmod" #["+x", (fx.gitBin / "git").toString]
-    fx.fresh
-    let o ← gate fx ["--record"] [("GIT_FAIL_STATUS", "1")] (pathFirst := [fx.gitBin])
-    expect "N28 a git status that fails is red with its exit code"
-      (o.code == 1 && o.err ==
-        errorLine "git status failed with exit 128: fatal: the stub refuses status\\u{000A}")
-      o.show
-    fx.fresh
-    let o ← gate fx ["--record"] [("LC_ALL", "POSIX"), ("GIT_ENV_LOG", fx.gitLog.toString)]
-      (pathFirst := [fx.gitBin])
-    expectRun "N29 each git call runs under LC_ALL=C" o 0
-    let seen ← IO.FS.readFile fx.gitLog
-    expect "N29: the locale each git call saw" (seen == "diff C\nstatus C\n") s!"{repr seen}"
+  expect "N9: the locale each accept saw" (seen == "C\nC\n") s!"{repr seen}"
   fx.fresh
-  let o ← gate fx ["--record", "Unknown"]
-  expect "N30 the message is one workflow error command"
-    (o.code == 1 && o.out.isEmpty && o.err == errorLine "accepted/ holds no record for Unknown")
-    o.show
+  let o ← gate fx ["--judge", "Unknown"]
+  expect "N10 the message is one workflow error command"
+    (o.code == 1 && o.out.isEmpty && o.err == errorLine "there is no plugin Unknown") o.show
   fx.fresh
-  -- the name is `a`, the byte 0xFF and `.json`; Lean's own calls cannot spell it, nor remove it
-  let bad := "\"$1/$(printf 'a\\377.json')\""
-  Workspace.runOk "bash" #["-c", s!"touch {bad}", "_", (acme / "accepted").toString]
+  -- the name is `a`, the byte 0xFF and `.lean`; Lean's own calls cannot spell it, nor remove it
+  let bad := "\"$1/$(printf 'a\\377.lean')\""
+  Workspace.runOk "bash" #["-c", s!"touch {bad}", "_", (acme / "Plugins").toString]
   let o ← gate fx ["--list"]
-  Workspace.runOk "bash" #["-c", s!"mv -- {bad} \"$1/gone\"", "_", (acme / "accepted").toString]
+  Workspace.runOk "bash" #["-c", s!"mv -- {bad} \"$1/gone\"", "_", (acme / "Plugins").toString]
   let lines := (MitosGate.Base.Text.linesOf o.err).filter (· ≠ "")
-  expect "N31 a name that is not UTF-8 stops the command on one ::error:: line"
+  expect "N11 a name that is not UTF-8 stops the command on one ::error:: line"
     (o.code == 1 && o.out.isEmpty && lines.length == 1 && !has o.err "PANIC" &&
       o.err.startsWith "::error::accept --all: stopped on an I/O error: ") o.show
-  noAccept fx "N31"
+  noAccept fx "N11"
   fx.fresh
-  let o ← gate fx ["--record"] [("LEAVE", "tmp/x.json")]
-  expectRun "N32 --record names each file the gate left, also in a folder it made" o 1
-    (errorLine (leftMsg "?? examples/acme/accepted/tmp/x.json"))
-  -- the script passed each of these records: jq 1.7.1 stopped reading at the NUL byte, and it read
-  -- each of these numbers
-  for (kind, text) in [
-      ("a NUL byte and text after the document", goModWith "\"c1\"" ++ "\x00garbage"),
-      ("the number 01", goModWith "01"), ("the number .5", goModWith ".5"),
-      ("the number 5.", goModWith "5."), ("the number +1", goModWith "+1"),
-      ("nan", goModWith "nan"), ("NaN", goModWith "NaN"),
-      ("an exponent above 100000", goModWith "1e100001")] do
-    fx.fresh
-    fx.setRecord "GoMod" text
-    let o ← gate fx ["--no-record"]
-    expectRun s!"N33 a record that jq read is red when Lean's reader refuses it: {kind}" o 1
-      (errorLine (noPluginMsg "GoMod"))
-    noAccept fx s!"N33 {kind}"
-  fx.fresh
-  fx.setRecord "GoMod" (goModWith "\"c1\", \"model\": \"x\"")
-  let o ← gate fx ["--no-record"]
-  expectRun "N34 a record that repeats its model key gets the plugin message, not the model's" o 1
-    (errorLine (noPluginMsg "GoMod"))
-  noAccept fx "N34"
+  Workspace.writeFile acme "accepted/GoMod.json" "not a record\n"
+  Workspace.writeFile acme "models.lock" "not a lock\n"
+  let o ← gate fx ["--judge"]
+  expectRun "N12 files left from the retired records and lock are not read" o 0
 
 /-! ## The mutations of A10 and A16-lint -/
 
@@ -957,18 +629,20 @@ def a10Mutations (live : Tree) (source : String) (plugins : List String) : Check
         live.workflows, live.lanes, nightly),
       ("X2 a workflow judges one plugin itself", source,
         live.workflows.map (fun (n, t) => if n == "nightly.yml" then
-          (n, replaceOnce t "        run: lake exe mitos-gate accept --all --record\n"
-            s!"        run: lake exe mitos-gate accept --all --record && {direct}\n") else (n, t)),
+          (n, replaceOnce t "        run: lake exe mitos-gate accept --all --judge\n"
+            s!"        run: lake exe mitos-gate accept --all --judge && {direct}\n") else (n, t)),
         live.lanes, nightly),
       ("X3 the lane script judges one plugin itself", source, live.workflows,
         replaceOnce live.lanes "accept() {\n" s!"accept() \{\n  {direct}\n", nightly),
-      ("X4 the accept lane does not record", source, live.workflows,
-        replaceOnce live.lanes "lake exe mitos-gate accept --all --record\n"
-          "lake exe mitos-gate accept --all --no-record\n", nightly),
-      ("X5 nightly does not record", source, live.workflows, live.lanes,
-        replaceOnce nightly "mitos-gate accept --all --record" "mitos-gate accept --all --no-record"),
-      ("X6 the canary does not run --no-record", source, live.workflows, live.lanes,
-        replaceOnce nightly "mitos-gate accept --all --no-record" "mitos-gate accept --all --list"),
+      ("X4 the accept lane judges no plugin", source, live.workflows,
+        replaceOnce live.lanes "lake exe mitos-gate accept --all --judge\n"
+          "lake exe mitos-gate accept --all --lint-only\n", nightly),
+      ("X5 nightly judges no plugin", source, live.workflows, live.lanes,
+        replaceOnce nightly "        run: lake exe mitos-gate accept --all --judge\n"
+          "        run: lake exe mitos-gate accept --all --list\n"),
+      ("X6 the canary judges no plugin", source, live.workflows, live.lanes,
+        replaceOnce nightly "          lake exe mitos-gate accept --all --judge\n"
+          "          lake exe mitos-gate accept --all --list\n"),
       ("X7 the PR worker is absent", source, live.workflows,
         replaceOnce live.lanes runAcceptance "  :", nightly),
       ("X8 a second PR verifier", source, live.workflows,
@@ -1002,7 +676,7 @@ def lintMutations (live : Tree) : CheckM Unit := do
         replaceOnce lanes ("eval_lane() {\n" ++ lintLine) ("eval_lane() {\n  # lint first\n\n" ++ lintLine),
         ci, nightly, none),
       ("M5 the lint runs another mode",
-        replaceOnce lanes lintLine (lintLine.replace "--lint-only" "--no-record"), ci, nightly,
+        replaceOnce lanes lintLine (lintLine.replace "--lint-only" "--judge"), ci, nightly,
         some "the first step of eval_lane is not the bare lint"),
       ("M6 a function with a judged build runs outside eval_lane",
         replaceOnce lanes "accept() {\n" "accept() {\n  diff_runner\n", ci, nightly,
@@ -1039,22 +713,7 @@ def lintMutations (live : Tree) : CheckM Unit := do
       | _, _ => false
     expect s!"A16-lint mutation {name}" (changed && ok) s!"changed {changed}, got {got}, want {want}"
 
-/-- Exercise the one-value parser after the jq-compatible scan. A single-document
-reader would conflate two valid documents with a malformed second document. -/
-def parserCases : CheckM Unit := do
-  let parse := MitosGate.AcceptAll.parseDocs
-  let nested := fun n => String.ofList (List.replicate n '[' ++ ['0'] ++ List.replicate n ']')
-  expect "adjacent values keep their order"
-    (parse " \n{}[true] \t\"λ\"" == some [.obj ∅, .arr #[.bool true], .str "λ"])
-  expect "a malformed second document fails the whole read" (parse "{}[").isNone
-  expect "a duplicate key in a later document fails the whole read" (parse "{}\n{\"k\":1,\"k\":2}").isNone
-  expect "a full depth budget is available for each document"
-    ((parse (nested 256 ++ nested 256)).map List.length == some 2)
-  expect "the jq depth boundary still applies after a valid document"
-    (parse ("{}" ++ nested 257)).isNone
-
 def run (ctx : Context) : CheckM Unit := do
-  parserCases
   let root := ctx.root
   let live ← liveTree root
   let source ← IO.FS.readFile (root / "gate" / "MitosGate" / "AcceptAll.lean")

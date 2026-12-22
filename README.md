@@ -26,8 +26,8 @@ each piece of work is an issue in its milestone.
 | Path | What it is |
 |---|---|
 | `core/` | trusted core (Lean): facts, the line layer, extractor obligations; every file may use the pinned libraries |
-| `gate/` | `mitos-gate`: lint, import rule, `statements.lock`, the acceptance pipeline |
-| [`run/`](run/README.md#how-a-scan-runs) | `mitos scan` scans pinned repositories with all accepted plugins and writes dependency evidence |
+| `gate/` | `mitos-gate`: lint, import rule, manifest check, the acceptance pipeline |
+| [`run/`](run/README.md#how-a-scan-runs) | `mitos scan` scans pinned repositories with all plugins and writes dependency evidence |
 | `gate-test/` | `lake test`: the test driver `mitos-test` and its Lean suites, which `mitos-gate` never imports |
 | `examples/acme/` | an example user workspace: a reviewed model and an agent-written plugin |
 | `eval/cheats/` | cheat corpus the gate must reject |

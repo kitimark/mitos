@@ -1,6 +1,7 @@
 module
 
 public import MitosRun
+public import Score.Sources
 meta import MitosRun.Pipeline
 
 @[expose] public section
@@ -15,12 +16,13 @@ report. The other interval estimates the cost if the owner were to permit elidin
 some launches. Its results live in a private temporary directory until comparison.
 -/
 
-/-- Each executable supplies one fixed target. The runner still submits every accepted
-record to the gate. Only the exact plugin, SHA-256 of the whole acceptance record and
-Lean version covered by this experiment can use the prediction in its trial arm. -/
+/-- Each executable supplies one fixed target. The runner still submits every plugin
+to the gate. Only the exact plugin, the digest of the sources that define the compiled extractor
+(`Score.Sources.digest`) and the Lean version covered by this experiment can use the prediction in
+its trial arm. -/
 structure Target where
   plugin : String
-  record : String
+  sources : String
   version : String
   candidate : String → Bool
   extractor : Extractor
@@ -29,11 +31,11 @@ structure Target where
 variable (t : Target)
 
 def covered (plugin digest version : String) : Bool :=
-  plugin == t.plugin && digest == t.record && version == t.version
+  plugin == t.plugin && digest == t.sources && version == t.version
 
 theorem covered_iff {plugin digest version : String} :
     covered t plugin digest version ↔
-      plugin = t.plugin ∧ digest = t.record ∧ version = t.version := by
+      plugin = t.plugin ∧ digest = t.sources ∧ version = t.version := by
   simp [covered, and_assoc]
 
 /-- Only a selected, successfully decoded, bounded source can reach this search. -/
@@ -46,7 +48,7 @@ theorem absent_iff {s : Source} :
 
 /-- The row does not depend on the declaration: an empty reply has no mark to refuse. -/
 def emptyRow (s : Source) : ResultCache.Row :=
-  judgeOne ⟨t.plugin, t.record, []⟩ s ⟨s.work, "ok", []⟩
+  judgeOne ⟨t.plugin, t.sources, []⟩ s ⟨s.work, "ok", []⟩
 
 /-- This equality is about the extractor's mathematical output. It cannot prove a
 worker will start, exit successfully or meet its timeout. Always run the control. -/
@@ -92,15 +94,15 @@ theorem restore (xs : List Source) (f : Source → ResultCache.Row)
 
 /-- For the pinned implementation and model, supplying the successful extractor
 results at just the remaining positions reconstructs the entire list of rows. -/
-theorem projection_exact {plugin : Plugin} {version : String}
-    (h : covered t plugin.name plugin.record version)
+theorem projection_exact {plugin : Plugin} {digest version : String}
+    (h : covered t plugin.name digest version)
     (xs : List Source) :
     let run := fun s : Source =>
       judgeOne plugin s ⟨s.work, "ok", (t.extractor.run s.text).map markOf⟩
-    plugin.name = t.plugin ∧ plugin.record = t.record ∧ version = t.version ∧
+    plugin.name = t.plugin ∧ digest = t.sources ∧ version = t.version ∧
       ResultCache.fill (slots t (plan t xs)) ((jobs (plan t xs)).map run) = some (xs.map run) := by
-  obtain ⟨name, record, version⟩ := (covered_iff t).mp h
-  exact ⟨name, record, version, restore t xs _ fun _ yes => absent_row t name yes⟩
+  obtain ⟨name, sources, version⟩ := (covered_iff t).mp h
+  exact ⟨name, sources, version, restore t xs _ fun _ yes => absent_row t name yes⟩
 
 /-- Bind the omitted launches to the actual plan. The final reports alone need
 not identify the text of a file with zero readings. -/
@@ -113,9 +115,9 @@ theorem omitted_plan (xs : List Source) :
 
 /-- Evidence from the independent full scan, in first-occurrence order, like
 `runDistinct`. Count only successful, empty results covered by the proof. -/
-def confirmed (plugins : List Plugin) (version : String)
+def confirmed (plugins : List (String × String)) (version : String)
     (rows : List ResultCache.Row) : List String :=
-  if plugins.any (fun p => covered t p.name p.record version) then
+  if plugins.any (fun (p, d) => covered t p d version) then
     firstBy id (rows.filterMap fun
       | (fr, some (s, [])) =>
         if fr == (emptyRow t s).1 && absent t s then some s.text else none
@@ -123,13 +125,13 @@ def confirmed (plugins : List Plugin) (version : String)
   else []
 
 theorem confirmed_sound {plugins version rows text} (h : text ∈ confirmed t plugins version rows) :
-    (∃ p ∈ plugins, p.name = t.plugin ∧ p.record = t.record) ∧ version = t.version ∧
+    (t.plugin, t.sources) ∈ plugins ∧ version = t.version ∧
     (∃ s, emptyRow t s ∈ rows ∧ s.text = text ∧ absent t s) ∧ t.extractor.run text = [] := by
   unfold confirmed at h
   split at h
   · rename_i hc
-    obtain ⟨p, hp, hd⟩ := List.any_eq_true.mp hc
-    obtain ⟨name, record, rfl⟩ := (covered_iff t).mp hd
+    obtain ⟨⟨p, d⟩, hp, hd⟩ := List.any_eq_true.mp hc
+    obtain ⟨rfl, rfl, rfl⟩ := (covered_iff t).mp hd
     have keys (xs : List String) : text ∈ firstBy id xs ↔ text ∈ xs := by
       simpa using firstBy_keys id text xs
     rw [keys, List.mem_filterMap] at h
@@ -139,8 +141,13 @@ theorem confirmed_sound {plugins version rows text} (h : text ∈ confirmed t pl
     | some (s, []) =>
       simp only [Option.ite_some_none_eq_some, Bool.and_eq_true, beq_iff_eq] at hm
       obtain ⟨⟨rfl, ha⟩, rfl⟩ := hm
-      exact ⟨⟨p, hp, name, record⟩, rfl, ⟨s, hr, rfl, ha⟩, t.run_empty ((absent_iff t).mp ha).2⟩
+      exact ⟨hp, rfl, ⟨s, hr, rfl, ha⟩, t.run_empty ((absent_iff t).mp ha).2⟩
   · contradiction
+
+/-- The target's plugin with the digest of its sources in the workspace that a scan read. The scan
+gives the gate the digest it began with, so a file edited after that stops the scan. -/
+def live (a : Args) : IO (List (String × String)) := do
+  return [(t.plugin, ← Sources.digest a.mitosRoot t.plugin)]
 
 /-- Only this separate program emits timing and observation lines. -/
 def note (message : String) : IO Unit :=
@@ -150,13 +157,15 @@ def note (message : String) : IO Unit :=
 Use the runner's ordinary selection, staging, duplicate retries and file checks. -/
 def projection (a : Args) : RunM (Gathered × List String) := do
   let p ← prepare a
+  let pins ← live t a
+  let compiled := pins.any fun (p, d) => covered t p d Lean.versionString
   let mut judged := #[]
   let written ← IO.mkRef ({} : Std.HashSet String)
   let trace ← IO.mkRef ([] : List String)
   for (plugin, (srcs, _)) in p.base.plugins.zip p.files do
     let fresh := fun (xs : List Source) => do
       stageOnce written xs
-      if !covered t plugin.name plugin.record Lean.versionString then runAll p.setting plugin xs a.jobs
+      if plugin.name != t.plugin || !compiled then runAll p.setting plugin xs a.jobs
       else
         let ps := plan t xs
         let pending := jobs ps
@@ -172,8 +181,9 @@ def projection (a : Args) : RunM (Gathered × List String) := do
 
 /-- IO glue. The observation examines full rows only, after timing. No failure
 or refusal supplies a source for a prediction. -/
-def observe (g : Gathered) : RunM (List String) := do
-  unless g.plugins.any (fun p => covered t p.name p.record Lean.versionString) do
+def observe (a : Args) (g : Gathered) : RunM (List String) := do
+  let pins ← live t a
+  unless pins.any (fun (p, d) => covered t p d Lean.versionString) do
     note t "no matching proof coverage, full execution only"
     return []
   let mut sources : Array Source := #[]
@@ -185,7 +195,7 @@ def observe (g : Gathered) : RunM (List String) := do
       sources := sources.push s
       marks := marks + ms.length
   let distinct := firstBy (·.text) sources.toList
-  let texts := confirmed t g.plugins Lean.versionString g.judged
+  let texts := confirmed t pins Lean.versionString g.judged
   note t s!"observed {distinct.length} distinct successes, {texts.length} absences, {marks} readings"
   return texts
 
@@ -214,7 +224,7 @@ def measure (a : Args) (project : Bool) : RunM Sample := do
   writeOutputs a.out r
   let elapsed := (← IO.monoMsNow) - start
   note t s!"{if project then "projection" else "full"} {elapsed} ms"
-  let texts ← if project then pure trace else observe t g
+  let texts ← if project then pure trace else observe t a g
   return ⟨readingsAll g, (Outcome.finished r).exitCode, ← IO.FS.readBinFile (a.out / "graph.json"),
     ← IO.FS.readBinFile (a.out / "graph.md"), texts⟩
 
@@ -254,8 +264,9 @@ theorem assess_iff {full trial : Sample} {code : UInt32} {review : Bool} :
 /-- With the control fields supplied by `measure`, a qualifying pair has no
 failed or refused file, and every omitted text has an actual empty control row. -/
 theorem review_control {full trial : Sample} {code : UInt32} {g : Gathered} {version : String}
+    {pins : List (String × String)}
     (hc : full.code = (Outcome.finished (assemble g)).exitCode)
-    (ht : full.texts = confirmed t g.plugins version g.judged)
+    (ht : full.texts = confirmed t pins version g.judged)
     (h : assess full trial = .ok (code, true)) :
     (∀ fr ∈ g.judged.map Prod.fst, ∃ n, fr.ends = .read n) ∧
     (∀ text ∈ trial.texts, (∃ s, emptyRow t s ∈ g.judged ∧ s.text = text ∧ absent t s) ∧
@@ -281,13 +292,13 @@ theorem admissible_iff {a : Args} :
 
 /-- Argument and process glue. No cache of results or alternate gate in either arm. -/
 def bench (mode : String) (args : List String) : RunM UInt32 := do
-  -- Check the live pin before a long trial. Even unrelated model proofs can
-  -- change the shared model lock. A scan still uses the gate and full fallback.
+  -- Check that this build has the workspace's extractor before a long trial. A scan still uses
+  -- the gate and full fallback.
   if mode == "check" && args.isEmpty then
-    let digest ← recordDigest "examples/acme" t.plugin
+    let digest ← Sources.digest "." t.plugin
     unless covered t t.plugin digest Lean.versionString do
-      throw s!"{t.plugin} benchmark coverage is stale. Check the acceptance record and toolchain."
-    IO.println s!"{t.plugin} record and Lean version match the benchmark."
+      throw s!"{t.plugin} benchmark coverage is stale. Build it again from this checkout and toolchain."
+    IO.println s!"{t.plugin} sources and Lean version match the benchmark."
     return 0
   let a ← orAbort "arguments" (parseArgs ("graph" :: args))
   unless admissible a do
@@ -348,8 +359,8 @@ def duplicate := { src with path := "other.go", work := "1" }
 
 /-- Each target exercises the same controls with a different plugin and literal. -/
 def controlCases (target : Target) (other literal : String) : Bool :=
-  let pin : Plugin := ⟨target.plugin, target.record, []⟩
-  let pins := [pin]
+  let pin : Plugin := ⟨target.plugin, target.sources, []⟩
+  let pins := [(target.plugin, target.sources)]
   let row := emptyRow target
   let timedOut := judgeOne pin src ⟨src.work, "timeout", []⟩
   let refused : ResultCache.Row := ({ (row src).1 with ends := .refused .repeated }, none)
@@ -358,7 +369,7 @@ def controlCases (target : Target) (other literal : String) : Bool :=
   texts [row src, row duplicate] == omitted (plan target [src]) &&
   texts [row src, row duplicate] == [src.text] &&
   confirmed target [] target.version [row src] == [] &&
-  confirmed target [{ pin with record := target.record ++ "0" }] target.version [row src] == [] &&
+  confirmed target [(target.plugin, target.sources ++ "0")] target.version [row src] == [] &&
   confirmed target pins "4.36.0" [row src] == [] &&
   texts [timedOut, refused, wrong] == [] &&
   texts [row {src with text := literal}] == []
