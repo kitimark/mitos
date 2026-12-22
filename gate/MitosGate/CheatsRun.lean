@@ -10,7 +10,7 @@ public import MitosGate.Cheats
 public import MitosGate.CheatsAggregate
 public import MitosGate.CheatsFixture
 public import MitosGate.CheatsShard
-public import MitosGate.Parallel.Lts
+public import MitosGate.Parallel
 public import MitosGate.Util
 
 @[expose] public section
@@ -265,33 +265,49 @@ def indexedRows (done : Array (Job × Done)) (cases : List Case) : List Row :=
     by_cases hj : i = j <;> by_cases hm : m = mode <;>
       simp_all [List.lookup_cons, BEq.beq, eq_comm]
 
-abbrev Pending := Task (Job × Except IO.Error Done)
+/-- A job that threw ends as exit 255 with no log, so its row fails. -/
+def Done.ofResult : Except IO.Error Done → Done
+  | .ok d => d
+  | .error err => { run := { exitCode := 255, stdout := "",
+                             stderr := s!"mitos-gate cheats: {err}\n", timedOut := false },
+                    logged := false, startMs := 0, endMs := 0 }
 
-partial def schedule (n : Nat) (launch : Job → IO Pending) (report : Job × Done → IO Unit)
-    (st : Sched Job) (running : List Pending) (acc : Array (Job × Done)) :
-    IO (Array (Job × Done)) := do
-  match st.start? n Job.heavy with
-  | some (j, st') => schedule n launch report st' (running ++ [← launch j]) acc
-  | none =>
-    if h : 0 < running.length then
-      let ((j, r), rest) ← IO.waitAny' running h
-      let d : Done := match r with
-        | .ok d => d
-        | .error err => { run := { exitCode := 255, stdout := "",
-                                   stderr := s!"mitos-gate cheats: {err}\n", timedOut := false },
-                          logged := false, startMs := 0, endMs := 0 }
-      report (j, d)
-      schedule n launch report (st.finish j) rest (acc.push (j, d))
-    else return acc
+/-- What the table reads: each job with the result `runJobs` returned at its index. -/
+def finishedJobs (js : List Job) (rs : Array (Except IO.Error Done)) : Array (Job × Done) :=
+  (js.zip (rs.toList.map Done.ofResult)).toArray
 
-/-- In the model that `schedule` follows, once nothing runs and nothing may start, every job has run
-once. -/
-theorem runner_done {n : Nat} {cases : List Case} {s : Sched Job} (hn : 1 ≤ n)
-    (h : (Parallel.Sched.lts n Job.heavy).CanReach (.init (order (jobs cases))) s)
-    (hr : s.running = []) (hs : s.start? n Job.heavy = none) :
-    s.done.Perm (jobs cases) ∧ s.done.Nodup := by
-  have hp := (Parallel.Sched.complete hn h hr hs).2.trans (order_perm _)
-  exact ⟨hp, hp.nodup_iff.mpr (jobs_nodup cases)⟩
+open Parallel in
+/-- About the program that `runJobs` runs, for every order in which jobs could end. When it ends
+well, it has started each job once, in order; its results assemble; the table then reads every job
+of the corpus exactly once; and each job's entry is a result that came back for that job. -/
+theorem runner_done {n : Nat} {heavy : Nat → Bool} {cases : List Case}
+    {o : List (Ev (Except IO.Error Done)) → Nat × Except IO.Error Done}
+    {c : Core (Except IO.Error Done)} {es : List (Ev (Except IO.Error Done))}
+    (h : model o (program (max n 1) heavy (order (jobs cases)).length) [] = (.ok c, es)) :
+    launchOf es = List.range (order (jobs cases)).length ∧
+      ∃ rs, assemble c.res (order (jobs cases)).length = some rs ∧
+        ((finishedJobs (order (jobs cases)) rs).toList.map (·.1)).Perm (jobs cases) ∧
+        ((finishedJobs (order (jobs cases)) rs).toList.map (·.1)).Nodup ∧
+        ∀ p ∈ finishedJobs (order (jobs cases)) rs, ∃ i r,
+          (order (jobs cases))[i]? = some p.1 ∧ p.2 = Done.ofResult r ∧ (i, r) ∈ doneOf es := by
+  have hn : 1 ≤ max n 1 := Nat.le_max_right n 1
+  obtain ⟨es', c', hes, hout, -⟩ := program_spec (heavy := heavy) (order (jobs cases)).length hn o
+  rw [h] at hes hout
+  obtain rfl : es = es' := hes
+  obtain ⟨t, rfl, hrun, hpend⟩ := hout
+  obtain ⟨hlaunch, hdone, -, -, -, rs, hrs⟩ := ok_spec hn t hrun hpend
+  obtain ⟨hsize, hget⟩ := assemble_sound hrs
+  have hfst : (finishedJobs (order (jobs cases)) rs).toList.map (·.1) = order (jobs cases) :=
+    List.map_fst_zip (by simp [hsize])
+  rw [hdone]
+  refine ⟨hlaunch, rs, hrs, by rw [hfst]; exact order_perm _,
+    by rw [hfst]; exact (order_perm _).nodup_iff.mpr (jobs_nodup cases), ?_⟩
+  intro p hp
+  obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.mp (Array.mem_toList_iff.mpr hp)
+  simp only [finishedJobs, List.length_zip, List.length_map, Array.length_toList] at hi
+  have hrsi : i < rs.size := by omega
+  obtain ⟨l, l', hres, -⟩ := List.lookup_eq_some_iff.mp (hget i hrsi)
+  exact ⟨i, rs[i], by simp [finishedJobs], by simp [finishedJobs], by simp [hres]⟩
 
 def runCorpus (o : Options) : IO UInt32 := do
   let root ← IO.currentDir
@@ -315,25 +331,26 @@ def runCorpus (o : Options) : IO UInt32 := do
     match casesById[j.case]? with
     | some { expect := .ok e, .. } => some e
     | _ => none
-  let launch (j : Job) : IO Pending := do
-    let some _ := expectOf j | return Task.pure (j, .error (IO.userError "no expect"))
-    let c := names[j.case]!
-    let t ← IO.asTask (runJob gate root logs t0 o.timeout c j.mode) .dedicated
-    return t.map (j, ·)
-  let finished ← IO.mkRef 0
-  let progress (jd : Job × Done) : IO Unit := do
-    finished.modify (· + 1)
-    let (j, d) := jd
+  let runOne (j : Job) : IO Done := do
+    let some _ := expectOf j | throw (IO.userError "no expect")
+    runJob gate root logs t0 o.timeout names[j.case]! j.mode
+  -- In the order jobs end, for the progress lines and timing.tsv. The table reads `done` instead.
+  let ended ← IO.mkRef (#[] : Array (Job × Done))
+  let jobsById := js.toArray
+  let progress (i : Nat) (r : Except IO.Error Done) : IO Unit := do
+    let some j := jobsById[i]? | return
+    let d := Done.ofResult r
+    ended.modify (·.push (j, d))
     let secs := (d.endMs - d.startMs) / 1000
-    IO.eprintln (ciLine (s!"[{← finished.get}/{js.length}] {names[j.case]!} {j.mode.logName}: " ++
-      s!"{d.shown} ({secs} s)"))
-  let done ← schedule o.jobs launch progress (.init js) [] #[]
+    IO.eprintln (ciLine (s!"[{(← ended.get).size}/{js.length}] {names[j.case]!} " ++
+      s!"{j.mode.logName}: {d.shown} ({secs} s)"))
+  let done := finishedJobs js
+    (← Parallel.runJobs o.jobs js runOne (heavy := Job.heavy) (hooks := { onDone := progress }))
   let rows := finishedRows done cases
-  let tsv := done.toList.map fun (j, d) =>
+  let tsv := (← ended.get).toList.map fun (j, d) =>
     s!"{oneLine names[j.case]!}\t{j.mode.logName}\t{d.startMs}\t{d.endMs}\t{d.run.exitCode}\t" ++
       s!"{d.run.timedOut}\n"
-  let header := CheatsAggregate.shardHeader ++ "\n"
-  try IO.FS.writeFile (logs / "timing.tsv") (String.join (header :: tsv))
+  try IO.FS.writeFile (logs / "timing.tsv") (CheatsAggregate.shardHeader ++ "\n" ++ String.join tsv)
   catch err => IO.eprintln (ciLine s!"warning: could not write timing.tsv: {err}")
   for l in report rows do IO.println (ciLine l)
   let secs := ((← IO.monoMsNow) - t0) / 1000

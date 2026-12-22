@@ -208,6 +208,12 @@ def run (ctx : Context) : CheckM Unit := do
     expect "a dropped timing mode fails" w.isNone (w.getD "")
 
     fillGood work
+    IO.FS.writeFile (work / "shards/cheat-shard-logs-0/timing.tsv")
+      "one\tfull\t0\t1\t1\tfalse\none\tcomparator\t1\t2\t1\tfalse\n"
+    let w := aggregateWrong "headerless timing" (some "shard 0 timing.tsv does not start with its header") (← agg)
+    expect "a timing file without its header fails" w.isNone (w.getD "")
+
+    fillGood work
     let ws := [aggregateWrong "checks failed" (some "checks=failure") (← agg (checks := "failure")),
       aggregateWrong "shards cancelled" (some "shards=cancelled") (← agg (shards := "cancelled")),
       aggregateWrong "shards skipped" (some "shards=skipped") (← agg (shards := "skipped"))].filterMap id

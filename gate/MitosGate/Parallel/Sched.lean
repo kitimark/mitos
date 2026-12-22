@@ -7,7 +7,7 @@ The job scheduler's model: which jobs may start, which are running, which are do
 run at once, a heavy job runs alone, and the queue is FIFO (`Inv`). Each step keeps `Inv`, and
 `MitosGate.Parallel.Lts` lifts that to every state the scheduler reaches. This module imports no
 library, because `MitosGate.SuitesAudit` audits it with everything it imports. Nothing here runs a
-job. `MitosGate.Parallel` drives it, and `MitosGate.CheatsRun` uses it too.
+job: `MitosGate.Parallel` drives it.
 -/
 
 namespace MitosGate.Parallel
