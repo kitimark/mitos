@@ -2,6 +2,7 @@ module
 
 public import L4YAML.Parser.Composition
 public import MitosGate.Yaml.View
+public import MitosGate.CodeAudit
 public import MitosGate.CtorIdx
 public import Lean.CoreM
 public import Lean.Util.CollectAxioms
@@ -15,6 +16,7 @@ public import Lean.Elab.Command
 public import Lean.Meta
 public import MitosGate.AuditView
 meta import L4YAML.Parser.Composition
+meta import MitosGate.CodeAudit
 meta import MitosGate.Yaml.View
 
 public section
@@ -404,70 +406,94 @@ private def pipelineAgrees (src : String) : Bool :=
 #guard pipelineAgrees "a: |+\n  x\n# tail\nb: {}\n"
 
 section
-open Lean MitosGate.CtorIdx
+open Lean MitosGate.CtorIdx MitosGate.CodeAudit
 
-def safetyReasons (info : ConstantInfo) (totalCompanion : Bool) : List String := Id.run do
-  let mut r := []
-  if info.isUnsafe then r := r ++ ["unsafe"]
-  if info.isPartial && !totalCompanion then r := r ++ ["partial without total companion"]
-  return r
+export MitosGate.CodeAudit (statesSwap proofReasons standardAxioms)
 
-def overrideReasons (env : Environment) (n : Name) : CoreM (List String) := do
-  let some info := env.find? n | return ["unknown declaration"]
-  let companionName := Compiler.mkUnsafeRecName n
-  let companion := env.find? companionName
-  let totalCompanion := match Compiler.isUnsafeRecName? n with
-    | some original => match env.find? original with
-      | some (.defnInfo parent) => parent.safety == .safe
-      | _ => false
-    | none => false
-  let mut r := safetyReasons info totalCompanion
-  if companion.any (·.isUnsafe) then r := r ++ [s!"unsafe companion {companionName}"]
-  if (info matches .opaqueInfo ..) && companion.isSome then
-    r := r ++ [s!"opaque with companion {companionName}"]
-  if let some t := Compiler.getImplementedBy? env n then
-    unless (← generatedCtorIdxImpl env n t) do
-      r := r ++ [s!"implemented_by {t}"]
-  if (getExternAttrData? env n).isSome then r := r ++ ["extern"]
-  return r
+def safetyReasons (info : ConstantInfo) (totalCompanion : Bool) : List String :=
+  (if info.isUnsafe then ["unsafe"] else []) ++
+    (if info.isPartial && !totalCompanion then ["partial without total companion"] else [])
+
+/-- `n` is the compiled body of a safe definition. -/
+def totalCompanion (env : Environment) (n : Name) : Bool :=
+  match Compiler.isUnsafeRecName? n with
+  | some original => match env.find? original with
+    | some (.defnInfo parent) => parent.safety == .safe
+    | _ => false
+  | none => false
+
+/-- Why `n` may run other code than its definition, `csimp` aside. -/
+def overrides (env : Environment) (unranged : Name → Bool) (n : Name) : List String :=
+  match env.find? n with
+  | none => ["unknown declaration"]
+  | some info =>
+    let companionName := Compiler.mkUnsafeRecName n
+    let companion := env.find? companionName
+    safetyReasons info (totalCompanion env n) ++
+      (if companion.any (·.isUnsafe) then [s!"unsafe companion {companionName}"] else []) ++
+      (if (info matches .opaqueInfo ..) && companion.isSome then
+        [s!"opaque with companion {companionName}"] else []) ++
+      (match Compiler.getImplementedBy? env n with
+        | some t => if generated env unranged n t then [] else [s!"implemented_by {t}"]
+        | none => []) ++
+      (if (getExternAttrData? env n).isSome then ["extern"] else [])
+
+theorem overrides_eq_nil_iff {env : Environment} {unranged : Name → Bool} {n : Name} :
+    overrides env unranged n = [] ↔ ∃ info, env.find? n = some info ∧ info.isUnsafe = false ∧
+      (info.isPartial = true → totalCompanion env n = true) ∧
+      (∀ companion, env.find? (Compiler.mkUnsafeRecName n) = some companion →
+        companion.isUnsafe = false ∧ (info matches .opaqueInfo ..) = false) ∧
+      (∀ t, Compiler.getImplementedBy? env n = some t → generated env unranged n t = true) ∧
+      getExternAttrData? env n = none := by
+  unfold overrides safetyReasons
+  dsimp only
+  cases env.find? n with
+  | none => simp
+  | some info =>
+    cases env.find? (Compiler.mkUnsafeRecName n) <;> cases Compiler.getImplementedBy? env n <;>
+      simp [and_assoc] <;> intros <;> rfl
+
+def overrideReasons (env : Environment) (n : Name) : CoreM (List String) :=
+  return overrides env (← unranged env #[n]).contains n
 
 structure CompiledAudit where
   reasons : List String
   replacement : Option Name
 
-def statesSwap (e : Compiler.CSimp.Entry) (type : Expr) : Bool :=
-  match type.eq? with
-  | some (_, .const src us, .const dst vs) =>
-    src == e.fromDeclName && dst == e.toDeclName && us == vs && us.all Level.isParam &&
-      us.eraseDups.length == us.length
-  | _ => false
+/-- `overrides`, with the `csimp` replacement of `n` and why it is not justified. -/
+def compiled (env : Environment) (unranged : Name → Bool) (n : Name) : CompiledAudit :=
+  match csimp? env n with
+  | none => { reasons := overrides env unranged n, replacement := none }
+  | some e => {
+      reasons := overrides env unranged n ++
+        (match env.find? e.thmName with
+          | some info => proofReasons e info (axiomsOf env e.thmName)
+          | none => [s!"csimp theorem {e.thmName} is missing"]) ++
+        (overrides env unranged e.toDeclName).map (s!"csimp replacement {e.toDeclName}: {·}") ++
+        (if (csimp? env e.toDeclName).isSome then
+          [s!"csimp replacement {e.toDeclName} is itself replaced by csimp"] else [])
+      replacement := some e.toDeclName }
 
-def standardAxioms := [``propext, ``Classical.choice, ``Quot.sound]
+theorem compiled_replacement {env : Environment} {unranged : Name → Bool} {n : Name} :
+    (compiled env unranged n).replacement = (csimp? env n).map (·.toDeclName) := by
+  unfold compiled
+  cases csimp? env n <;> rfl
 
-def proofReasons (e : Compiler.CSimp.Entry) (info : ConstantInfo)
-    (axioms : Array Name) : List String := Id.run do
-  let mut r := []
-  unless info matches .thmInfo _ do
-    r := r ++ [s!"csimp {e.thmName} is not a theorem"]
-  unless statesSwap e info.type do
-    r := r ++ [s!"csimp {e.thmName} does not state @{e.fromDeclName} = @{e.toDeclName}"]
-  for a in axioms do
-    unless standardAxioms.contains a do
-      r := r ++ [s!"csimp {e.thmName} uses axiom {a}"]
-  return r
+theorem compiled_reasons_eq_nil_iff {env : Environment} {unranged : Name → Bool} {n : Name} :
+    (compiled env unranged n).reasons = [] ↔ overrides env unranged n = [] ∧
+      ∀ e, csimp? env n = some e →
+        (∃ info, env.find? e.thmName = some info ∧ info.isTheorem = true ∧
+          statesSwap e info.type = true ∧ ∀ a ∈ axiomsOf env e.thmName, a ∈ standardAxioms) ∧
+        overrides env unranged e.toDeclName = [] ∧ csimp? env e.toDeclName = none := by
+  unfold compiled
+  cases csimp? env n with
+  | none => simp
+  | some e =>
+    cases h : env.find? e.thmName <;> simp [h, proofReasons_eq_nil_iff, and_assoc]
 
 def compiledReasons (env : Environment) (n : Name) : CoreM CompiledAudit := do
-  let mut r ← overrideReasons env n
-  let csimps := (Compiler.CSimp.ext.getState env).map
-  let some e := csimps.find? n | return { reasons := r, replacement := none }
-  match env.find? e.thmName with
-  | some info => r := r ++ proofReasons e info (← collectAxioms e.thmName)
-  | none => r := r ++ [s!"csimp theorem {e.thmName} is missing"]
-  for reason in ← overrideReasons env e.toDeclName do
-    r := r ++ [s!"csimp replacement {e.toDeclName}: {reason}"]
-  if (csimps.find? e.toDeclName).isSome then
-    r := r ++ [s!"csimp replacement {e.toDeclName} is itself replaced by csimp"]
-  return { reasons := r, replacement := some e.toDeclName }
+  let found ← unranged env (#[n] ++ ((csimp? env n).map (·.toDeclName)).toArray)
+  return compiled env found.contains n
 
 def vendorCSimpSources (inVendor : Name → Bool)
     (entries : List (Name × Compiler.CSimp.Entry)) : List Name :=
@@ -509,30 +535,152 @@ def vendorFacts : VendorFacts where
   csimpSource := ``L4YAML.Scanner.scanDoubleQuoted
   csimpTarget := ``L4YAML.Scanner.scanDoubleQuotedFast
 
+/-- What the walk reads after `n`: for a judged name its `csimp` replacement and its compiled body,
+if it has them, and then the constants of its type and body. -/
+def successors (env : Environment) (judged : Name → Bool) (n : Name) : Array Name :=
+  match env.find? n with
+  | none => #[]
+  | some info =>
+    (if judged n then
+      ((csimp? env n).map (·.toDeclName)).toArray ++
+        (if (env.find? (Compiler.mkUnsafeRecName n)).isSome then #[Compiler.mkUnsafeRecName n]
+          else #[])
+      else #[]) ++ constantsOf info
+
+/-- The walk should reach `n`: it is a root, or a reached constant leads to it. A judged one also
+leads to its `csimp` replacement and to its compiled body. This names what the environment holds,
+not the functions of the walk. -/
+inductive Reaches (env : Environment) (judged : Name → Bool) (roots : Array Name) : Name → Prop
+  | root {n} : n ∈ roots → Reaches env judged roots n
+  | type {n c m} : Reaches env judged roots n → env.find? n = some c →
+      m ∈ c.type.getUsedConstants → Reaches env judged roots m
+  | body {n c v m} : Reaches env judged roots n → env.find? n = some c →
+      c.value? (allowOpaque := true) = some v → m ∈ v.getUsedConstants → Reaches env judged roots m
+  | csimp {n c e} : Reaches env judged roots n → env.find? n = some c → judged n = true →
+      csimp? env n = some e → Reaches env judged roots e.toDeclName
+  | compiled {n c} : Reaches env judged roots n → env.find? n = some c → judged n = true →
+      (env.find? (Compiler.mkUnsafeRecName n)).isSome = true →
+      Reaches env judged roots (Compiler.mkUnsafeRecName n)
+
+theorem mem_successors {env : Environment} {judged : Name → Bool} {n m : Name} :
+    m ∈ successors env judged n ↔ ∃ c, env.find? n = some c ∧ ((judged n = true ∧
+      ((∃ e, csimp? env n = some e ∧ e.toDeclName = m) ∨
+        (env.find? (Compiler.mkUnsafeRecName n)).isSome = true ∧
+          m = Compiler.mkUnsafeRecName n)) ∨ m ∈ constantsOf c) := by
+  unfold successors
+  cases env.find? n <;> cases judged n <;>
+    cases (env.find? (Compiler.mkUnsafeRecName n)).isSome <;> simp
+
+/-- The walk visits exactly the names it should reach. -/
+theorem reached_iff {env : Environment} {judged : Name → Bool} {roots : Array Name} {n : Name} :
+    Reached (successors env judged) roots n ↔ Reaches env judged roots n := by
+  constructor
+  · rintro ⟨r, hr, hpath⟩
+    induction hpath with
+    | refl => exact .root hr
+    | tail _ hstep ih =>
+      obtain ⟨c, hc, ⟨hj, ⟨e, he, rfl⟩ | ⟨hs, rfl⟩⟩ | hm⟩ := mem_successors.1 hstep
+      · exact .csimp ih hc hj he
+      · exact .compiled ih hc hj hs
+      · rcases mem_constantsOf.1 hm with hm | ⟨v, hv, hm⟩
+        · exact .type ih hc hm
+        · exact .body ih hc hv hm
+  · intro h
+    induction h with
+    | root hr => exact ⟨_, hr, .refl⟩
+    | type _ hc hm ih =>
+      exact ih.step (mem_successors.2 ⟨_, hc, .inr (mem_constantsOf.2 (.inl hm))⟩)
+    | body _ hc hv hm ih =>
+      exact ih.step (mem_successors.2 ⟨_, hc, .inr (mem_constantsOf.2 (.inr ⟨_, hv, hm⟩))⟩)
+    | csimp _ hc hj he ih =>
+      exact ih.step (mem_successors.2 ⟨_, hc, .inl ⟨hj, .inl ⟨_, he, rfl⟩⟩⟩)
+    | compiled _ hc hj hs ih =>
+      exact ih.step (mem_successors.2 ⟨_, hc, .inl ⟨hj, .inr ⟨hs, rfl⟩⟩⟩)
+
+inductive ReachRefusal where
+  | unknown (n : Name)
+  | overridden (n : Name) (reasons : List String)
+  | unfinished
+
+def ReachRefusal.throw {α : Type} : ReachRefusal → CoreM α
+  | .unknown n => throwError "YAML audit: unknown declaration {n}"
+  | .overridden n reasons =>
+    throwError "YAML audit: unsafe or overridden parser dependency {n}: {reasons}"
+  | .unfinished => throwError "YAML audit: the walk did not finish"
+
+/-- The refusal of one reached name. -/
+def reachRefusal? (env : Environment) (unranged : Name → Bool) (judged : Name → Bool) (n : Name) :
+    Option ReachRefusal :=
+  if (env.find? n).isNone then some (.unknown n)
+  else if judged n then
+    match (compiled env unranged n).reasons with
+    | [] => none
+    | reasons => some (.overridden n reasons)
+  else none
+
+/-- The names that `roots` reach, or why the audit refuses them, given the walk's result. -/
+def reachVerdict (env : Environment) (unranged : Name → Bool) (judged : Name → Bool)
+    (order? : Option (Array Name)) : Except ReachRefusal (Array Name) :=
+  match order? with
+  | none => .error .unfinished
+  | some order => match order.toList.findSome? (reachRefusal? env unranged judged) with
+    | some refusal => .error refusal
+    | none => .ok order
+
+theorem reachRefusal?_eq_none_iff {env : Environment} {unranged judged : Name → Bool} {n : Name} :
+    reachRefusal? env unranged judged n = none ↔
+      (env.find? n).isSome = true ∧ (judged n = true → (compiled env unranged n).reasons = []) := by
+  unfold reachRefusal?
+  cases env.find? n <;> cases judged n <;> cases (compiled env unranged n).reasons <;> simp
+
+/-- **The walk accepts exactly when every reached name is declared and every judged one runs its own
+definition or a justified replacement**, if `fuel` is at least the number of constants. -/
+theorem reachVerdict_isOk_iff {env : Environment} {unranged judged : Name → Bool}
+    {roots : Array Name} {names : List Name} (hnames : ∀ n, (env.find? n).isSome = true → n ∈ names)
+    {fuel : Nat} (hfuel : names.length ≤ fuel) :
+    (∃ order, reachVerdict env unranged judged (closure (successors env judged) roots fuel) =
+        .ok order) ↔
+      ∀ n, Reaches env judged roots n → (env.find? n).isSome = true ∧
+        (judged n = true → (compiled env unranged n).reasons = []) := by
+  have huniv : ∀ n, successors env judged n ≠ #[] → n ∈ names := fun n hn => hnames n <| by
+    unfold successors at hn
+    split at hn
+    · simp at hn
+    · simp [*]
+  obtain ⟨order, ho⟩ := Option.isSome_iff_exists.1 (closure_isSome huniv roots hfuel)
+  simp only [ho, reachVerdict, ← reached_iff, ← mem_closure_iff ho, ← reachRefusal?_eq_none_iff,
+    ← Array.mem_toList_iff, ← List.findSome?_eq_none_iff]
+  cases order.toList.findSome? (reachRefusal? env unranged judged) <;> simp
+
+/-- What the walk returns holds the reached names and no others, and each was checked. -/
+theorem reachVerdict_ok {env : Environment} {unranged judged : Name → Bool} {roots : Array Name}
+    {fuel : Nat} {order : Array Name}
+    (h : reachVerdict env unranged judged (closure (successors env judged) roots fuel) =
+      .ok order) (n : Name) :
+    (n ∈ order ↔ Reaches env judged roots n) ∧
+      (n ∈ order → (env.find? n).isSome = true ∧
+        (judged n = true → (compiled env unranged n).reasons = [])) := by
+  unfold reachVerdict at h
+  split at h
+  · cases h
+  · rename_i reached ho
+    split at h
+    · cases h
+    · rename_i hnone
+      cases h
+      exact ⟨(mem_closure_iff ho n).trans reached_iff, fun hn => reachRefusal?_eq_none_iff.1
+        (List.findSome?_eq_none_iff.1 hnone n (by simpa using hn))⟩
+
 def auditReach (env : Environment) (inVendor : Name → Bool)
-    (roots : Array Name) : CoreM NameSet := do
+    (roots : Array Name) : CoreM (Array Name) := do
   let sources := vendorCSimpSources inVendor (Compiler.CSimp.ext.getState env).map.toList
-  let extra := NameSet.ofList sources
-  let mut pending := roots ++ sources.toArray
-  let mut seen : NameSet := {}
-  let mut cursor := 0
-  while cursor < pending.size do
-    let n := pending[cursor]!
-    cursor := cursor + 1
-    unless seen.contains n do
-      seen := seen.insert n
-      let some info := env.find? n | throwError "YAML audit: unknown declaration {n}"
-      if inVendor n || extra.contains n then
-        let audit ← compiledReasons env n
-        unless audit.reasons.isEmpty do
-          throwError "YAML audit: unsafe or overridden parser dependency {n}: {audit.reasons}"
-        if let some twin := audit.replacement then pending := pending.push twin
-        let companionName := Compiler.mkUnsafeRecName n
-        if (env.find? companionName).isSome then pending := pending.push companionName
-      pending := pending ++ info.type.getUsedConstants
-      if let some value := info.value? (allowOpaque := true) then
-        pending := pending ++ value.getUsedConstants
-  return seen
+  let judged (n : Name) := inVendor n || sources.contains n
+  let fuel := env.constants.fold (fun k _ _ => k + 1) 0
+  let order? := closure (successors env judged) (roots ++ sources.toArray) fuel
+  let found ← unranged env (order?.getD #[])
+  match reachVerdict env found.contains judged order? with
+  | .ok order => return order
+  | .error refusal => refusal.throw
 
 #guard standardAxioms == [``propext, ``Classical.choice, ``Quot.sound]
 
