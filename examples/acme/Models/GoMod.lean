@@ -7,27 +7,32 @@ public import Models.GoMod.Tokens
 
 namespace Models.GoMod
 
-def reads (path : String) : Bool :=
+def isGoMod (path : String) : Bool :=
   let fileName := "go.mod".toList
   path.toList == fileName || ('/' :: fileName).isSuffixOf path.toList
 
-theorem reads_root : reads "go.mod" = true := by decide
+/-- Every file named `go.mod` is `source`, wherever it is. The go command finds a module's file by
+that name alone, so the Go file policy (`Models.GoFiles`), which follows how it walks packages, does
+not apply here. -/
+def classify (path : String) : Mitos.FileClass := if isGoMod path then .read .source else .other
 
-theorem reads_nested : reads "tools/cmd/go.mod" = true := by decide
+theorem classify_root : classify "go.mod" = .read .source := by decide
 
-theorem not_reads_longer_name : reads "notgo.mod" = false := by decide
+theorem classify_nested : classify "tools/cmd/go.mod" = .read .source := by decide
 
-theorem not_reads_backup : reads "go.mod.orig" = false := by decide
+theorem classify_longer_name : classify "notgo.mod" = .other := by decide
 
-theorem not_reads_directory : reads "go.mod/README" = false := by decide
+theorem classify_backup : classify "go.mod.orig" = .other := by decide
 
-theorem reads_testdata : reads "testdata/go.mod" = true := by decide
+theorem classify_directory : classify "go.mod/README" = .other := by decide
 
-theorem reads_dot_directory : reads ".hidden/go.mod" = true := by decide
+theorem classify_testdata : classify "testdata/go.mod" = .read .source := by decide
 
-theorem reads_underscore_directory : reads "_scratch/go.mod" = true := by decide
+theorem classify_dot_directory : classify ".hidden/go.mod" = .read .source := by decide
 
-theorem reads_under_testdata : reads "pkg/testdata/extra/go.mod" = true := by decide
+theorem classify_underscore_directory : classify "_scratch/go.mod" = .read .source := by decide
+
+theorem classify_under_testdata : classify "pkg/testdata/extra/go.mod" = .read .source := by decide
 
 inductive Mode where
   | top

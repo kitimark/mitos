@@ -68,8 +68,11 @@ def usage : String := s!"usage:
                                                  did not, 2 when nothing ran: gate 0 or 1 refused the plugin,
                                                  or a failed build
   mitos-gate extract select --workspace <dir> [--plugin <P>]... [--mitos-root <dir>] [--seconds N] [--keep] -- <path>...
-                                                 <path><TAB><plugin> for each path that a plugin's model
-                                                 reads (default: every plugin in Plugins/)
+                                                 <path><TAB><plugin><TAB><class> for each path whose name a
+                                                 plugin's model reads (default: every plugin in
+                                                 Plugins/). The class is source, test, example or
+                                                 generated, or why the model's policy leaves the file
+                                                 out: vendored, testdata or ignored
   mitos-gate extract emits --workspace <dir> --plugin <P> [--mitos-root <dir>] [--seconds N] [--keep]
                                                  the role, identity kind and scope of each fact that a
                                                  plugin's model declares: one line of JSON each,

@@ -162,7 +162,8 @@ def projection (a : Args) : RunM (Gathered × List String) := do
   let mut judged := #[]
   let written ← IO.mkRef ({} : Std.HashSet String)
   let trace ← IO.mkRef ([] : List String)
-  for (plugin, (srcs, _)) in p.base.plugins.zip p.files do
+  for (plugin, f) in p.base.plugins.zip p.files do
+    let srcs := f.sources.toList
     let fresh := fun (xs : List Source) => do
       stageOnce written xs
       if plugin.name != t.plugin || !compiled then runAll p.setting plugin xs a.jobs
@@ -354,7 +355,7 @@ def normal : Args := { repos := "test.tsv", out := "out" }
 #guard !admissible { normal with mitosRoot := "other" }
 #guard !admissible { normal with resultCache := some "results" }
 
-def src : Source := ⟨⟨"repo", "", "rev", ""⟩, "f.go", "package p", "0"⟩
+def src : Source := ⟨⟨"repo", "", "rev", ""⟩, "f.go", "package p", "0", .source⟩
 def duplicate := { src with path := "other.go", work := "1" }
 
 /-- Each target exercises the same controls with a different plugin and literal. -/
@@ -375,7 +376,7 @@ def controlCases (target : Target) (other literal : String) : Bool :=
   texts [row {src with text := literal}] == []
 
 def reading : Run.Reading :=
-  ⟨"repo", "rev", "f.go", "import \"x\"", .extractor "GoImport",
+  ⟨"repo", "rev", "f.go", "import \"x\"", .extractor "GoImport", .source,
     ⟨.requires, "go-module", ⟨8, 1⟩, .runtime⟩⟩
 
 def clean : Sample := ⟨[], 0, ⟨#[]⟩, ⟨#[]⟩, [src.text]⟩

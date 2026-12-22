@@ -1,0 +1,12 @@
+# path	class
+go.mod	source
+tools/cmd/go.mod	source
+examples/go.mod	source
+testdata/go.mod	source
+.hidden/go.mod	source
+_scratch/go.mod	source
+notgo.mod	other
+go.mod.orig	other
+go.mod/README	other
+go.sum	other
+main.go	other

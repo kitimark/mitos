@@ -16,20 +16,18 @@ namespace MitosRun
 open Lean (Json ToJson FromJson toJson fromJson?)
 open Mitos
 
-deriving instance ToJson, FromJson for Mitos.Identity, Mitos.Scope, Mitos.Span, Mitos.FactKind, Mitos.Fact, Mitos.Assumption, Mitos.Located,
+deriving instance ToJson, FromJson for Mitos.Identity, Mitos.Scope, Mitos.Role, Mitos.Exclusion, Mitos.Span, Mitos.FactKind, Mitos.Fact, Mitos.Assumption, Mitos.Located,
   Mitos.Derivation, Mitos.Status, Mitos.RepoKey, Mitos.Edge, Mitos.Chain, Mitos.Run.Mark, Mitos.Run.Evidence
 
 deriving instance ToJson, FromJson for Emission, Repo, MarksProblem, FileEnd, Skip, FileRow,
-  SkipRow, PinRow,
-  RefusedRow
+  SkipRow, ExcludedRow, PinRow, RefusedRow
 
 /-- graph.json. `facts` is `Run.admit rs` and `edges` is `Run.graph Impl.resolve (Run.admit rs)`
-(`build_facts`, `build_evidence`); every fact, in `facts` and in each edge's chain, carries its
-repository, commit, path, span and key, which `run/check-evidence.sh` reads back with git.
-A `refused` file end may hold `undeclared`, which readers before #1118 do not know; every other
-value is as before, so the version stays 1. -/
+(`build_facts`, `build_evidence`). `skipped` lists the gaps, and `excluded` the files that a model's
+policy leaves out. Every fact, in `facts` and in each edge's chain, carries its
+repository, commit, path, span and key, which `run/check-evidence.sh` reads back with git. -/
 structure GraphJson where
-  version : Nat := 1
+  version : Nat := 2
   repos : List Repo
   plugins : List (String × String)
   readings : Nat
@@ -39,6 +37,7 @@ structure GraphJson where
   unresolved : List Nat
   files : List FileRow
   skipped : List SkipRow
+  excluded : List ExcludedRow
   notUtf8Paths : Nat
   pinned : List PinRow
   pinnedPairs : List (String × String)
@@ -48,7 +47,7 @@ def GraphJson.ofReport (r : Report) : GraphJson :=
   { repos := r.repos, plugins := r.plugins.map fun p => (p.name, p.digest),
     readings := r.readings, facts := r.graph.facts,
     refused := r.graph.refused, edges := r.graph.evidence, unresolved := r.graph.unresolved, files := r.files,
-    skipped := r.skipped, notUtf8Paths := r.notUtf8Paths, pinned := r.pins,
+    skipped := r.skipped, excluded := r.excluded, notUtf8Paths := r.notUtf8Paths, pinned := r.pins,
     pinnedPairs := r.pairs }
 
 /-! ## graph.md -/
@@ -137,7 +136,8 @@ def mdHead (r : Report) : List String :=
     countLine "readings" r.readings, countLine "facts" r.graph.facts.length,
     countLine "refused" r.graph.refused.length, countLine "edges" r.graph.evidence.length,
     countLine "unresolved" r.graph.unresolved.length, countLine "files" r.files.length,
-    countLine "skipped" r.skipped.length, countLine "notUtf8" r.notUtf8Paths,
+    countLine "skipped" r.skipped.length, countLine "excluded" r.excluded.length,
+    countLine "notUtf8" r.notUtf8Paths,
     countLine "pinned" r.pins.length, countLine "pairs" r.pairs.length ]
 
 def mdPlugins (r : Report) : List String :=
@@ -223,6 +223,7 @@ theorem mdLines_counts (r : Report) :
     countLine "unresolved" r.graph.unresolved.length ∈ mdLines r ∧
     countLine "files" r.files.length ∈ mdLines r ∧
     countLine "skipped" r.skipped.length ∈ mdLines r ∧
+    countLine "excluded" r.excluded.length ∈ mdLines r ∧
     countLine "notUtf8" r.notUtf8Paths ∈ mdLines r := by
   simp [mdLines, mdHead]
 

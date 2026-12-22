@@ -24,8 +24,8 @@ module: the build of `MitosRun` fails when its imports load a `Mitos.*` module o
 
 /-- The `Mitos.*` modules that `MitosRun` may load. -/
 def MitosRun.coreModules : List String :=
-  ["Mitos.Core.Fact", "Mitos.Core.Graph", "Mitos.Core.Obligations", "Mitos.Core.Spec.Derivations",
-    "Mitos.Core.Spec.Resolve", "Mitos.Core.Spec.Run", "Mitos.Impl.Resolve",
+  ["Mitos.Core.Fact", "Mitos.Core.Graph", "Mitos.Core.Obligations", "Mitos.Core.Role",
+    "Mitos.Core.Spec.Derivations", "Mitos.Core.Spec.Resolve", "Mitos.Core.Spec.Run", "Mitos.Impl.Resolve",
     "Mitos.Proofs.Resolve.Basic", "Mitos.Proofs.Resolve.Edges", "Mitos.Proofs.Run"]
 
 open Lean Elab Command in

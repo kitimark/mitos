@@ -118,25 +118,35 @@ def ioChecks : IO (List (String × Bool)) := do
     readBlobs d os
   let t1 : Tree := { repo, dir, listing }
   let t2 : Tree := { repo := { repo with name := "again" }, dir, listing }
-  let sels : List (String × Std.HashSet String) :=
-    [("p", .ofList ["go.mod", "a.go", "link"]), ("q", .ofList ["a.go", "b.go", "empty", "bin"])]
+  -- "q" reads a.go as a test, and its policy leaves out run.sh, which is never read
+  let sels : List (String × Selection) :=
+    [("p", .ofList [("go.mod", .source), ("a.go", .source), ("link", .source)]),
+     ("q", .ofList [("a.go", .test), ("b.go", .example), ("empty", .source), ("bin", .source),
+       ("run.sh", .vendored)])]
   let s : Setting := { gate := "", ws := tmp, root := tmp, work := tmp / "work", cache := tmp }
   let got ← (gatherAll s sels [t1, t2] counting).run
   let asked ← calls.get
   let oidOf (p : String) : String := ((listing.entries.find? (·.path == p)).map (·.oid)).getD ""
   let gathered := match got with
-    | .ok [(ps, pk), (qs, qk)] =>
-      some ((ps.map fun x => (x.repo.name, x.path, x.text)),
-        pk.map fun k => (k.repo, k.path, k.why), (qs.map fun x => (x.repo.name, x.path, x.text)),
-        qk.map fun k => (k.repo, k.path, k.why))
+    | .ok [p, q] =>
+      let src (x : Source) := (x.repo.name, x.path, x.text, x.role)
+      let skip (k : SkipRow) := (k.repo, k.path, k.why)
+      some (p.sources.toList.map src, p.skipped.toList.map skip, q.sources.toList.map src,
+        q.skipped.toList.map skip)
     | _ => none
+  let left := match got with
+    | .ok [p, q] => p.excluded.isEmpty && q.excluded.toList ==
+        ["fixture", "again"].map fun repo => { plugin := "q", repo, path := "run.sh", why := .vendored }
+    | _ => false
   let written ← match got with
-    | .ok [(ps, _), _] => ps.mapM fun x => do return (← IO.FS.readFile x.work) == x.text
+    | .ok [p, _] => p.sources.toList.mapM fun x => do return (← IO.FS.readFile x.work) == x.text
     | _ => pure [false]
   let delayed := { s with work := tmp / "delayed" }
   let lazyFiles ← (gatherAll delayed sels [t1] (stage := false)).run
   let (shared, unstaged, onDemand, fallback) ← match lazyFiles with
-    | .ok [(p :: _, _), (q :: b :: _, _)] => do
+    | .ok [fp, fq] => do
+      let p :: _ := fp.sources.toList | pure (false, false, false, false)
+      let q :: b :: _ := fq.sources.toList | pure (false, false, false, false)
       let staged ← IO.mkRef ({} : Std.HashSet String)
       let keys ← contentKeys staged [p,q,b]
       let untouched := (← staged.get).isEmpty && !(← System.FilePath.pathExists p.work)
@@ -177,13 +187,14 @@ def ioChecks : IO (List (String × Bool)) := do
                 [oidOf "a.go", oidOf "b.go", oidOf "bin", oidOf "empty", oidOf "go.mod"]]),
     ("gatherAll: each plugin's files, skips and order as one read per plugin gave them",
       gathered == some (
-        [("fixture", "a.go", "package a\n"), ("fixture", "go.mod", "module x\n"),
-         ("again", "a.go", "package a\n"), ("again", "go.mod", "module x\n")],
+        [("fixture", "a.go", "package a\n", .source), ("fixture", "go.mod", "module x\n", .source),
+         ("again", "a.go", "package a\n", .source), ("again", "go.mod", "module x\n", .source)],
         [("fixture", "link", Skip.link), ("again", "link", Skip.link)],
-        [("fixture", "a.go", "package a\n"), ("fixture", "b.go", "package a\n"),
-         ("fixture", "empty", ""), ("again", "a.go", "package a\n"),
-         ("again", "b.go", "package a\n"), ("again", "empty", "")],
+        [("fixture", "a.go", "package a\n", .test), ("fixture", "b.go", "package a\n", .example),
+         ("fixture", "empty", "", .source), ("again", "a.go", "package a\n", .test),
+         ("again", "b.go", "package a\n", .example), ("again", "empty", "", .source)],
         [("fixture", "bin", Skip.notUtf8), ("again", "bin", Skip.notUtf8)])),
+    ("gatherAll: an excluded file is listed for its plugin and never read", left),
     ("gatherAll: each source's file holds its text", written.all id && !written.isEmpty)]
 
 def checks : IO (List (String × Bool)) := do

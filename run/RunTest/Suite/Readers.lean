@@ -170,13 +170,25 @@ def trees : List (String × Bool) :=
 
 def selects : List (String × Bool) :=
   [ ("parseSelect reads the asked lines in order",
-      okEq (parseSelect "P" ["a", "b", "c"] "a\tP\nc\tP\n") ["a", "c"]),
-    ("parseSelect reads the empty answer", okEq (parseSelect "P" ["a"] "") ([] : List String)),
-    ("parseSelect refuses a line for another plugin", isErr (parseSelect "P" ["a"] "a\tQ\n")),
-    ("parseSelect refuses a path not asked", isErr (parseSelect "P" ["a"] "b\tP\n")),
-    ("parseSelect refuses a path twice", isErr (parseSelect "P" ["a"] "a\tP\na\tP\n")),
-    ("parseSelect refuses a reordered answer", isErr (parseSelect "P" ["a", "b"] "b\tP\na\tP\n")),
-    ("parseSelect refuses a missing final newline", isErr (parseSelect "P" ["a"] "a\tP")),
+      okEq (parseSelect "P" ["a", "b", "c"] "a\tP\tsource\nc\tP\ttest\n")
+        [("a", .source), ("c", .test)]),
+    ("parseSelect reads each class but other",
+      (MitosProtocol.PathClass.all.filter fun c => (parseSelect "P" ["a"] s!"a\tP\t{c.tag}\n").isOk) ==
+        [.source, .test, .example, .generated, .vendored, .testdata, .ignored]),
+    ("parseSelect reads the empty answer", okEq (parseSelect "P" ["a"] "") ([] : List Pick)),
+    ("parseSelect refuses a line for another plugin", isErr (parseSelect "P" ["a"] "a\tQ\tsource\n")),
+    ("parseSelect refuses a role for a path the model does not read",
+      isErr (parseSelect "P" ["a"] "a\tP\tother\n")),
+    ("parseSelect refuses an unknown class", isErr (parseSelect "P" ["a"] "a\tP\tproduction\n")),
+    ("parseSelect refuses a line without a class", isErr (parseSelect "P" ["a"] "a\tP\n")),
+    ("parseSelect refuses a path not asked", isErr (parseSelect "P" ["a"] "b\tP\tsource\n")),
+    ("parseSelect refuses a path twice",
+      isErr (parseSelect "P" ["a"] "a\tP\tsource\na\tP\tsource\n")),
+    ("parseSelect refuses a path in two classes",
+      isErr (parseSelect "P" ["a"] "a\tP\tsource\na\tP\ttest\n")),
+    ("parseSelect refuses a reordered answer",
+      isErr (parseSelect "P" ["a", "b"] "b\tP\tsource\na\tP\tsource\n")),
+    ("parseSelect refuses a missing final newline", isErr (parseSelect "P" ["a"] "a\tP\tsource")),
     ("parseSelect refuses a line without a tab", isErr (parseSelect "P" ["a"] "a\n")),
     ("askable refuses a tab and a newline", !askable "a\tb" && !askable "a\nb" && askable "a b") ]
 
@@ -348,7 +360,8 @@ def calls : List (String × Bool) :=
         [.ok "o" 0, .ok "o" 1, .refused "e", .unexpected 3, .unexpected 124, .unexpected 126,
           .unexpected 127, .unexpected 137, .unexpected 139, .unexpected 255]) ]
 
-def srcOf (repo : Repo) (path text work : String) : Source := { repo, path, text, work }
+def srcOf (repo : Repo) (path text work : String) : Source :=
+  { repo, path, text, work, role := .source }
 
 def webRepo : Repo := ⟨"web", "https://example.com/web", oid1, "MIT"⟩
 def sdkRepo : Repo := ⟨"sdk", "https://example.com/sdk", oid2, "MIT"⟩
@@ -388,12 +401,13 @@ def settles : List (String × Bool) :=
       errIs (settle plugP [webSrc] (.refused "changed inputs")) "plugin P: extract run: changed inputs"),
     ("settle refuses an unexpected exit, naming the plugin and the code",
       errIs (settle plugP [webSrc] (.unexpected 137)) "plugin P: extract run: exited 137"),
-    ("selectStep reads the asked paths", okEq (selectStep "P" ["a", "b"] (.ok "a\tP\n" 0)) ["a"]),
+    ("selectStep reads the asked paths", okEq (selectStep "P" ["a", "b"] (.ok "a\tP\ttest\n" 0))
+      [("a", .test)]),
     ("selectStep refuses a refused call, naming the plugin",
       errIs (selectStep "P" ["a"] (.refused "x")) "plugin P: extract select: x"),
     ("selectStep refuses an unexpected exit",
       errIs (selectStep "P" ["a"] (.unexpected 139)) "plugin P: extract select: exited 139"),
-    ("selectStep refuses a path not asked", isErr (selectStep "P" ["a"] (.ok "b\tP\n" 0))),
+    ("selectStep refuses a path not asked", isErr (selectStep "P" ["a"] (.ok "b\tP\tsource\n" 0))),
     ("judgeOne: a refused mark list ends the file",
       (judgeOne plugP webSrc { file := "w0", status := "ok", marks := [m2, m1] }).1.ends ==
         .refused .outOfOrder),
@@ -408,7 +422,7 @@ def fileRow (src : Source) (n : Nat) : FileRow :=
 def cannedGathered : Gathered :=
   { repos := [webRepo, sdkRepo], plugins := [plugP],
     judged := [(fileRow webSrc 2, some (webSrc, webMarks)), (fileRow sdkSrc 1, some (sdkSrc, sdkMarks))],
-    skipped := [], notUtf8Paths := 0, pins := [], expected := none, pinned := [] }
+    skipped := [], excluded := [], notUtf8Paths := 0, pins := [], expected := none, pinned := [] }
 
 /-- The same valid Go input with no environment lookup can still time out.
 Exercise the worker protocol and the finished report together. -/
@@ -436,7 +450,7 @@ def badMark : Run.Mark := { kind := .requires, identKind := "go-module", span :=
 def mbText : String := "aé b😀c"
 
 def mbReading (start len : Nat) : Run.Reading :=
-  { repo := "r", rev := "c", path := "p", text := mbText, origin := .extractor "P",
+  { repo := "r", rev := "c", path := "p", text := mbText, origin := .extractor "P", role := .source,
     mark := { kind := .requires, identKind := "k", span := ⟨start, len⟩, scope := .runtime } }
 
 /-- Every span of `mbText` from each start to each end, one byte past its end included. -/
@@ -517,6 +531,8 @@ def oddReport : Report :=
       repos := [{ webRepo with name := "we b" }, sdkRepo],
       plugins := [{ plugP with name := "GoMod" }, ⟨"bad`name", "x<y>", []⟩],
       skipped := [{ plugin := none, repo := "web", path := "a\tb", why := .unaskable }],
+      excluded := ["vendor/a`b.go", "vendor/c.go"].map fun path =>
+        { plugin := "GoImport", repo := "web", path, why := .vendored },
       notUtf8Paths := 4,
       pins := [{ case := "web", repo := "we b", path := "go.mod", same := true }] }
   assemble g
@@ -535,14 +551,14 @@ def mdChecks : List (String × Bool) :=
       let all := mdLines r
       all.contains "facts: 3" && all.contains "readings: 3" && all.contains "refused: 0" &&
         all.contains "edges: 1" && all.contains "unresolved: 0" && all.contains "files: 2" &&
-        all.contains "skipped: 1" && all.contains "notUtf8: 4" && all.contains "repositories: 2" &&
+        all.contains "skipped: 1" && all.contains "excluded: 2" && all.contains "notUtf8: 4" && all.contains "repositories: 2" &&
         all.contains "plugins: 2" && all.contains "pinned: 1" && all.contains "pairs: 0"),
     ("renderMd: the counts are all different where the fields differ",
       let counts := [3, 3, 0, 1, 0, 2, 1, 4]
       counts.length == 8),
     ("renderMd: the golden file of the canned report", 
       renderMd (assemble cannedGathered) ==
-        "# mitos-run graph\n\nrepositories: 2\nplugins: 1\nreadings: 3\nfacts: 3\nrefused: 0\nedges: 1\nunresolved: 0\nfiles: 2\nskipped: 0\nnotUtf8: 0\npinned: 0\npairs: 0\n\n## plugins\n- P 0123456789abcdef0123456789abcdef012345670123456789abcdef01234567\n\n## repository pairs\n- web -> sdk: 1\n\n## pinned files\n\n## pinned pairs\n") ]
+        "# mitos-run graph\n\nrepositories: 2\nplugins: 1\nreadings: 3\nfacts: 3\nrefused: 0\nedges: 1\nunresolved: 0\nfiles: 2\nskipped: 0\nexcluded: 0\nnotUtf8: 0\npinned: 0\npairs: 0\n\n## plugins\n- P 0123456789abcdef0123456789abcdef012345670123456789abcdef01234567\n\n## repository pairs\n- web -> sdk: 1\n\n## pinned files\n\n## pinned pairs\n") ]
 
 def providerChecks : List (String × Bool) :=
   let report := GraphJson.ofReport (assemble cannedGathered)
@@ -570,21 +586,27 @@ def providerChecks : List (String × Bool) :=
         gap { empty with skipped := oddReport.skipped } &&
         gap { empty with files := [{ fileRow sdkSrc 0 with ends := .refused .binds }] } &&
         gap { empty with files := [{ fileRow sdkSrc 0 with ends := .ended "timeout" }] }),
+    ("providers: policy exclusions are counted and are no gap",
+      let v := view { empty with excluded := oddReport.excluded }
+      v.contains "excluded by policy 2" && v.contains "No matches" && !v.contains "Incomplete"),
+    ("providers: an old report is refused by its version, not by a field it lacks",
+      match readProviders "{\"version\":1,\"facts\":[{}]}" with
+      | .error e => e.contains "unsupported graph.json version 1"
+      | .ok _ => false),
     ("providers: reject malformed and unsupported reports",
-      isErr (readProviders "{}") && isErr (readProviders (Lean.toJson { report with version := 2 }).compress)) ]
+      isErr (readProviders "{}") && isErr (readProviders (Lean.toJson { report with version := 1 }).compress)) ]
 
-/-- A declaration changes no field of graph.json, so a clean v1 report has the bytes it had. A file
-end that refuses an undeclared mark is the one new value. -/
+/-- The fields of graph.json version 2, and the file end that refuses an undeclared mark. -/
 def reportShape : List (String × Bool) :=
   let report := Lean.toJson (GraphJson.ofReport (assemble cannedGathered))
-  let fields := ["edges", "facts", "files", "notUtf8Paths", "pinned", "pinnedPairs", "plugins",
+  let fields := ["edges", "excluded", "facts", "files", "notUtf8Paths", "pinned", "pinnedPairs", "plugins",
     "readings", "refused", "repos", "skipped", "unresolved", "version"]
   let undeclared : FileEnd := .refused (.undeclared { m1 with identKind := "env" }.emission)
-  [ ("graph.json has the v1 fields and writes a plugin as its name and digest",
+  [ ("graph.json has the version 2 fields and writes a plugin as its name and digest",
       (match report with
         | .obj o => (o.toList.map (·.1)) == fields
         | _ => false) &&
-      (report.getObjVal? "version").toOption == some (1 : Nat) &&
+      (report.getObjVal? "version").toOption == some (2 : Nat) &&
       (report.getObjVal? "plugins").toOption ==
         some (.arr #[.arr #[.str "P", .str (oid1 ++ tk 24 oid1)]])),
     ("graph.json names the undeclared emission of a refused file, and reads it back",

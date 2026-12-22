@@ -13,12 +13,14 @@ namespace Mitos.Run.Examples
 
 def needSdk : Reading :=
   { repo := "web", rev := "a1", path := "go.mod", text := "é sdk", origin := .extractor "GoMod"
+    role := .source
     mark := { kind := .requires, identKind := "go-module", span := ⟨3, 3⟩, scope := .runtime } }
 
 def midChar : Reading := { needSdk with mark := { needSdk.mark with span := ⟨1, 2⟩ } }
 
 def provSdk : Reading :=
   { repo := "sdk", rev := "b2", path := "go.mod", text := "module sdk", origin := .extractor "GoMod"
+    role := .source
     mark := { kind := .provides, identKind := "go-module", span := ⟨7, 3⟩, scope := .runtime } }
 
 def readings : List Reading := [needSdk, midChar, provSdk]
@@ -53,7 +55,7 @@ theorem graph_readings {R : Resolver} (hs : Spec.Sound R) :
 theorem forged_key_not_admitted :
     ¬ Admitted readings [{ needFact with fact.ident.key := "sdx" }] := by
   intro h
-  obtain ⟨r, hr, -, -, -, -, -, -, -, -, hkey⟩ := h _ (List.mem_singleton_self _)
+  obtain ⟨r, hr, -, -, -, -, -, -, -, -, -, hkey⟩ := h _ (List.mem_singleton_self _)
   simp only [readings, needFact] at hr
   cases hr
   revert hkey
@@ -68,13 +70,16 @@ theorem moved_fact_not_admitted : ¬ Admitted readings [{ needFact with path := 
 
 def chainReadings : List Reading :=
   [ { repo := "web", rev := "a", path := "app.env", text := "DATABASE_URL", origin := .extractor "env"
+      role := .source
       mark := { kind := .requires, identKind := "env", span := ⟨0, 12⟩, scope := .runtime } },
     { repo := "deploy", rev := "c", path := "web.yaml", text := "DATABASE_URL",
       origin := .humanDeclaredOutsideSource "deploy/web.yaml"
+      role := .source
       mark := { kind := .binds { kind := "svc", key := "orders-db" }, identKind := "env",
                 span := ⟨0, 12⟩, scope := .runtime } },
     { repo := "orders", rev := "d", path := "service.yaml", text := "orders-db",
       origin := .extractor "svc"
+      role := .source
       mark := { kind := .provides, identKind := "svc", span := ⟨0, 9⟩, scope := .runtime } } ]
 
 def movedBind : Located := { Spec.Chains.bindDb with path := "web.yml" }
@@ -154,5 +159,47 @@ theorem moved_provision_not_evidenced :
   simp only [chainReadings, Spec.Chains.provDb] at hr
   cases hr
   exact absurd (congrArg String.toList hpath) (by decide)
+
+/-- One declaration, with the same bytes and the same mark, at four paths that differ in role. -/
+def twin (path : String) (role : Role) : Reading :=
+  { repo := "north", rev := "e", path, text := "Health", origin := .extractor "GoServer", role
+    mark := { kind := .provides, identKind := "rpc", span := ⟨0, 6⟩, scope := .runtime } }
+
+def twins : List Reading :=
+  [twin "server.go" .source, twin "server_test.go" .test, twin "examples/server.go" .example,
+    twin "health.pb.go" .generated]
+
+/-- Equal bytes stay four facts, each with its own path, role and scope. -/
+theorem admit_twins : (admit twins).map (fun l => (l.id, l.path, l.role, l.fact.scope)) =
+    [(0, "server.go", .source, .runtime), (1, "server_test.go", .test, .test),
+      (2, "examples/server.go", .example, .dev), (3, "health.pb.go", .generated, .runtime)] := by
+  decide
+
+/-- Only the source file registers the service. -/
+theorem registrations_twins : (registrations ⟨"rpc", "Health"⟩ (admit twins)).map (·.id) = [0] := by
+  decide
+
+/-- Without the source file there is no registration, though three files still declare it. -/
+theorem no_registration_without_source :
+    (admit twins.tail).length = 3 ∧ registrations ⟨"rpc", "Health"⟩ (admit twins.tail) = [] := by
+  decide
+
+/-- A test's fact passed off as a source file's is not admitted. -/
+theorem forged_role_not_admitted {l : Located} (hid : l.id = 1) :
+    ¬ Admitted twins [{ l with role := .source }] := by
+  intro h
+  obtain ⟨r, hr, -, -, -, -, hrole, -⟩ := h _ (List.mem_singleton_self _)
+  simp only [hid, twins, twin] at hr
+  cases hr
+  cases hrole
+
+/-- Nor is it admitted in the scope its mark gave. -/
+theorem unscoped_test_not_admitted {l : Located} (hid : l.id = 1) :
+    ¬ Admitted twins [{ l with fact.scope := .runtime }] := by
+  intro h
+  obtain ⟨r, hr, -, -, -, -, -, -, -, -, hscope, -⟩ := h _ (List.mem_singleton_self _)
+  simp only [hid, twins, twin] at hr
+  cases hr
+  cases hscope
 
 end Mitos.Run.Examples

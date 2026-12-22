@@ -540,7 +540,8 @@ no row names: every lane. #988 is the PR whose Sandbox.lean an import-closure ru
 #guard
   let inputs := ["tests/contracts/extract.json", "tests/contracts/run.jsonl",
     "tests/contracts/web/go.mod", "tests/contracts/sdk/go.mod", "run/RunTest/mkfixtures.sh",
-    "core/MitosProtocol/Identifier.lean", "core/MitosProtocol/PathList.lean"]
+    "core/MitosProtocol/Identifier.lean", "core/MitosProtocol/PathClass.lean",
+    "core/MitosProtocol/PathList.lean"]
   (inputs.all fun p => select ciLanes [p] == ciLanes) &&
     ("build" :: ciLanes).all fun job => drop job inputs == []
 /- A lane this table does not know runs on any change. -/

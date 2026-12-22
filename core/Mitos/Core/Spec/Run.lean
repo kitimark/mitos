@@ -20,23 +20,33 @@ structure Reading where
   path   : String
   text   : String
   origin : Assumption
+  /-- The model's role for `path`, from the selection of files and never from the mark or a report. -/
+  role   : Role
   mark   : Mark
   deriving DecidableEq, Repr
 
-/-- The reading at position `i` gives the fact with id `i`, keyed by the text at its span.
+/-- The reading at position `i` gives the fact with id `i`, keyed by the text at its span and in
+the scope its file's role allows.
 A reading whose span does not read gives none. -/
 def admit (rs : List Reading) : List Located :=
   rs.zipIdx.filterMap fun (r, i) => (r.mark.span.text r.text.toList).map fun key =>
     { id := i, repo := r.repo, rev := r.rev, path := r.path, origin := r.origin
+      role := r.role
       fact := { kind := r.mark.kind, ident := { kind := r.mark.identKind, key := String.ofList key }
-                span := r.mark.span, scope := r.mark.scope } }
+                span := r.mark.span, scope := r.mark.scope.within r.role } }
 
 def Admitted (rs : List Reading) (fs : List Located) : Prop :=
   ∀ l ∈ fs, ∃ r, rs[l.id]? = some r ∧
-    l.repo = r.repo ∧ l.rev = r.rev ∧ l.path = r.path ∧ l.origin = r.origin ∧
+    l.repo = r.repo ∧ l.rev = r.rev ∧ l.path = r.path ∧ l.origin = r.origin ∧ l.role = r.role ∧
     l.fact.kind = r.mark.kind ∧ l.fact.ident.kind = r.mark.identKind ∧
-    l.fact.span = r.mark.span ∧ l.fact.scope = r.mark.scope ∧
+    l.fact.span = r.mark.span ∧ l.fact.scope = r.mark.scope.within r.role ∧
     l.fact.span.text r.text.toList = some l.fact.ident.key.toList
+
+/-- The declarations of `i` that production can run: in a source file and in runtime scope. A test
+double, an example and a generated stub may declare `i` too, and none of them registers it. -/
+def registrations (i : Identity) (fs : List Located) : List Located :=
+  fs.filter fun l => l.fact.kind == .provides && l.fact.ident == i && l.role == .source &&
+    l.fact.scope == .runtime
 
 structure Evidence where
   edge  : Edge
@@ -66,8 +76,23 @@ theorem admit_admitted (rs : List Reading) : Admitted rs (admit rs) := by
   intro l hl
   simp only [admit, List.mem_filterMap, Option.map_eq_some_iff] at hl
   obtain ⟨⟨r, i⟩, hri, key, hkey, rfl⟩ := hl
-  exact ⟨r, List.mk_mem_zipIdx_iff_getElem?.1 hri, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+  exact ⟨r, List.mk_mem_zipIdx_iff_getElem?.1 hri, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
     by rw [String.toList_ofList]; exact hkey⟩
+
+theorem mem_registrations {i : Identity} {fs : List Located} {l : Located} :
+    l ∈ registrations i fs ↔ l ∈ fs ∧ l.fact.kind = .provides ∧ l.fact.ident = i ∧
+      l.role = .source ∧ l.fact.scope = .runtime := by
+  simp only [registrations, List.mem_filter, Bool.and_eq_true, beq_iff_eq, and_assoc]
+
+/-- A registration comes from a reading of a source file whose mark is in runtime scope. -/
+theorem registration_reading {rs : List Reading} {i : Identity} {l : Located}
+    (h : l ∈ registrations i (admit rs)) :
+    ∃ r, rs[l.id]? = some r ∧ r.role = .source ∧ r.mark.scope = .runtime ∧ l.path = r.path := by
+  obtain ⟨hl, -, -, hrole, hscope⟩ := mem_registrations.1 h
+  obtain ⟨r, hr, -, -, hpath, -, hrole', -, -, -, hscope', -⟩ := admit_admitted rs l hl
+  rw [hrole] at hrole'
+  rw [hscope, ← hrole'] at hscope'
+  exact ⟨r, hr, hrole'.symm, hscope'.symm, hpath⟩
 
 theorem admit_accounts (rs : List Reading) :
     (admit rs).map (·.id) =
@@ -89,15 +114,15 @@ theorem admit_wellFormed (rs : List Reading) : WellFormed (admit rs) := by
 private theorem admitted_eq {rs : List Reading} {fs gs : List Located} (hf : Admitted rs fs)
     (hg : Admitted rs gs) {l l' : Located} (hl : l ∈ fs) (hl' : l' ∈ gs) (hid : l.id = l'.id) :
     l = l' := by
-  obtain ⟨r, hr, h1, h2, h3, h4, h5, h6, h7, h8, h9⟩ := hf l hl
-  obtain ⟨r', hr', h1', h2', h3', h4', h5', h6', h7', h8', h9'⟩ := hg l' hl'
+  obtain ⟨r, hr, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10⟩ := hf l hl
+  obtain ⟨r', hr', h1', h2', h3', h4', h5', h6', h7', h8', h9', h10'⟩ := hg l' hl'
   rw [hid, hr'] at hr
   cases hr
-  obtain ⟨id, repo, rev, path, ⟨kind, ⟨ik, key⟩, span, scope⟩, origin⟩ := l
-  obtain ⟨id', repo', rev', path', ⟨kind', ⟨ik', key'⟩, span', scope'⟩, origin'⟩ := l'
+  obtain ⟨id, repo, rev, path, ⟨kind, ⟨ik, key⟩, span, scope⟩, origin, role⟩ := l
+  obtain ⟨id', repo', rev', path', ⟨kind', ⟨ik', key'⟩, span', scope'⟩, origin', role'⟩ := l'
   dsimp only at *
   subst_vars
-  obtain rfl := String.toList_inj.1 (Option.some.inj (h9.symm.trans h9'))
+  obtain rfl := String.toList_inj.1 (Option.some.inj (h10.symm.trans h10'))
   rfl
 
 theorem eq_admit_iff {rs : List Reading} {fs : List Located} :
@@ -209,7 +234,7 @@ theorem graph_chain_facts_read {R : Resolver} {rs : List Reading} (hs : Spec.Sou
       ∃ r, rs[l.id]? = some r ∧ l.fact.span.text r.text.toList = some l.fact.ident.key.toList := by
   intro x hx l hl
   obtain ⟨-, -, -, -, ha⟩ := graph_evidenced hs (admit_wellFormed rs) (admit_admitted rs) x hx
-  obtain ⟨r, hr, -, -, -, -, -, -, -, -, hk⟩ := ha l hl
+  obtain ⟨r, hr, -, -, -, -, -, -, -, -, -, hk⟩ := ha l hl
   exact ⟨r, hr, hk⟩
 
 private theorem evidence_eq {x y : Evidence} (he : x.edge = y.edge) (hc : x.chain = y.chain) :

@@ -47,7 +47,8 @@ def projectBuild (ctx : Context) : CheckM Unit := do
     let tree := tmp / "source"
     let keep := ["tests/contracts/extract.json", "tests/contracts/run.jsonl",
       "tests/contracts/web/go.mod", "tests/contracts/sdk/go.mod", "run/RunTest/mkfixtures.sh",
-      "core/MitosProtocol/Identifier.lean", "core/MitosProtocol/PathList.lean",
+      "core/MitosProtocol/Identifier.lean", "core/MitosProtocol/PathClass.lean",
+      "core/MitosProtocol/PathList.lean",
       "tools/BenchTest/Suite/Trial.lean", "tools/PRTest/Suite/Land.lean",
       "tools/TestSupport/Offline.lean", ".agents/scripts/pilot-usage.py",
       ".github/scripts/serial-acceptance.patch"]

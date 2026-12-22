@@ -121,7 +121,8 @@ mitos verify "$d/both/graph.json" --repos "$d/repos.tsv" --clones "$d/both/clone
 - **Supplied facts** checks the reported marks against selected files in
   scan order. It rechecks mark limits, order and uniqueness, reads keys from
   their UTF-8 byte spans, and regenerates facts, ids, endpoints, chains,
-  assumptions, unresolved requirements and designated pairs. The entire
+  assumptions, unresolved requirements and designated pairs. Roles, scopes
+  and exclusions come from the workspace's models, never the report. The entire
   report must match, including the plugin input digests, counts and skips.
   A consistent subset can pass. An author could delete a requirement, its
   edge and the corresponding counts or propose a different admissible mark.
@@ -132,20 +133,18 @@ mitos verify "$d/both/graph.json" --repos "$d/repos.tsv" --clones "$d/both/clone
   Both modes display the remaining coverage gaps for policy skips such as
   oversized blobs or unreadable paths.
 - **Kinds** come from each model's reviewed `emits` declaration: the
-  role, identity kind and scope of every fact the model can state. Gate 6 proves
+  fact kind, identity kind and scope of every fact the model can state. Gate 6 proves
   that it covers them. A scan and a verification both
   read it from the plugin's worker with `mitos-gate extract emits`, never from
   the report. A scan refuses a file that has an undeclared mark, and a
-  verification rejects a report that has one. Use `--rescan` to establish which
+  verification rejects a report that has one. A declaration gives the scope
+  before the file's role narrows it, so a fact in a test file has scope
+  `test` although no model declares that scope. Use `--rescan` to establish which
   marks the plugins actually emitted.
 
-The declaration does not change the `version` 1 format. A report with no
-undeclared mark keeps the same fields and values, and a plugin is still its
-name and input digest. The one new value is the `undeclared` reason of a refused
-file, which names the emission. A verifier older than that reason cannot read a
-report that holds it. As before, a verifier accepts a report only for the
-plugin digests it computes, so a report made before a plugin's inputs changed
-needs a new scan.
+A plugin is its name and input digest in graph.json. A verifier accepts a report
+only for the plugin digests it computes, so a report made before a plugin's
+inputs changed needs a new scan.
 
 Supply trusted `--pinned` and `--expect` inputs when verifying a designated
 corpus and its expected pairs. The expected pairs are an external check and
@@ -234,7 +233,8 @@ Stderr reports the number of inputs served from the snapshot, fresh inputs
 before sharing, duplicate calls avoided and the total number of staged files. Every scan
 selects paths through the gate, checks each plugin's inputs digest, reads pinned blobs and
 rebuilds the graph. A worker sees only file contents. Identical bytes can reuse marks
-even after a rename. The current repository, commit and path always come from Git.
+even after a rename. The current repository, commit and path always come from Git, and the
+role from the model.
 The runner rechecks mark order, uniqueness and spans against the current input.
 Empty successes can hit. Failed workers and refused readings have to run again.
 
@@ -329,6 +329,44 @@ An optional online check connects the sampled gRPC commit to v1.85.0.
 ```sh
 git ls-remote https://github.com/grpc/grpc-go refs/tags/v1.85.0
 ```
+
+## File roles and exclusions
+
+A worker reads bytes and never sees a path. The model's `classify`
+gives each path a class, and the runner attaches it after extraction. Equal
+files at two paths therefore keep separate facts, each with its own role.
+`classify` runs in the plugin's worker, so a class is as trustworthy as that
+worker is. A report never supplies one.
+
+| Class | Go files (`GoImport`, `GoEnv`) | Effect on a fact |
+|---|---|---|
+| `source` | Any `.go` file not named below | Keeps the extractor's scope |
+| `test` | Name ends in `_test.go` | Scope `test` |
+| `example` | Under `example/` or `examples/` | Scope `dev` |
+| `generated` | `.pb.go`, `.pb.gw.go`, `zz_generated.*.go` | Keeps the extractor's scope. Not a production registration |
+| `vendored` | Under `vendor/` | Not read, listed in `excluded` |
+| `testdata` | Under `testdata/` | Not read, listed in `excluded` |
+| `ignored` | A folder or file name starts with `_` or `.` | Not read, listed in `excluded` |
+
+`Mitos.Run.registrations` keeps the production registrations: runtime `provides`
+facts from source files. It is a definition for later queries. Edge resolution
+does not use it and matches provided facts whatever their role or scope. Today only
+`GoMod` provides any.
+
+The exclusions apply first. The rules are in
+[`Models/GoFiles.lean`](../examples/acme/Models/GoFiles.lean) and look at names
+only. A test helper outside `_test.go` or generated code under another name
+counts as source. A package that Go builds only when it is named directly, such as one
+under `testdata`, is still left out. The policy makes no exception for standard library imports.
+`GoMod` treats every `go.mod` as source, even under `testdata`, since the Go
+command finds a module by that file name alone (#332). `GhaUses` and
+`ToyRequire` also have only source files.
+
+`excluded` in graph.json names the plugin, repository, path and reason.
+An exclusion follows the reviewed policy, so it does not make coverage
+incomplete. `skipped` still lists the gaps, such as links and oversized blobs.
+Version 2 of graph.json added `role` and `excluded`. The tools refuse
+version 1 reports. Scan again to replace one.
 
 ## When a provider is missing
 

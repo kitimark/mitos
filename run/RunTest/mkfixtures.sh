@@ -36,6 +36,15 @@ init sdk
 cp "$contracts/sdk/go.mod" go.mod
 finish sdk
 
+init roles
+mkdir -p examples vendor pkg/testdata _draft
+printf 'package main\n\nimport "os"\n\nvar home = os.Getenv("HOME")\n' > server.go
+for path in server_test.go examples/server.go health.pb.go \
+  vendor/server.go pkg/testdata/server.go _draft/server.go; do
+  cp server.go "$path"
+done
+finish roles
+
 init dup
 printf 'x\n' > a
 blob=$(git hash-object -w a)

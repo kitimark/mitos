@@ -88,7 +88,7 @@ instance : FromJson Evidence where
 
 /-- The counts of a correct scan, from the reports that Sample.md and README.md describe. -/
 def reference (full : Bool) : Counts :=
-  if full then ⟨57959, 202288, 2715, 199449, 32, 0⟩ else ⟨390, 1370, 2, 1366, 0, 0⟩
+  if full then ⟨47735, 184897, 2512, 182261, 30, 0⟩ else ⟨390, 1370, 2, 1366, 0, 0⟩
 
 structure Row where
   job : Job
@@ -103,7 +103,7 @@ structure Row where
 def valid (full : Bool) (r : Row) : Bool :=
   r.status == 0 && r.evidence.toCounts == reference full && r.wallMs > 0 &&
     (if r.job.mode == "warm" then r.cacheHits == r.evidence.files && r.launches == 0
-     else r.cacheHits == 0 && r.launches == (if full then 55930 else 390))
+     else r.cacheHits == 0 && r.launches == (if full then 47028 else 390))
 
 /-- Every scan, of either arm and in any cache mode, gave the same two reports byte for byte. -/
 def agree (rows : List Row) : Bool :=

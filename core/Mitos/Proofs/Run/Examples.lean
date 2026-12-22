@@ -21,10 +21,13 @@ theorem graph_resolve_chain :
 
 def gapReadings : List Reading :=
   [ { repo := "web", rev := "a1", path := "go.mod", text := "require sdk", origin := .extractor "GoMod"
+      role := .source
       mark := { kind := .requires, identKind := "go-module", span := ⟨8, 3⟩, scope := .runtime } },
     { repo := "web", rev := "a1", path := "go.mod", text := "require sdk", origin := .extractor "GoMod"
+      role := .source
       mark := { kind := .requires, identKind := "go-module", span := ⟨8, 9⟩, scope := .runtime } },
     { repo := "sdk", rev := "b2", path := "go.mod", text := "module sdk", origin := .extractor "GoMod"
+      role := .source
       mark := { kind := .provides, identKind := "go-module", span := ⟨7, 3⟩, scope := .runtime } } ]
 
 theorem graph_resolve_gap :

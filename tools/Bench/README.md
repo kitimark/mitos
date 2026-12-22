@@ -263,6 +263,12 @@ wrong result that both revisions give alike, with the reference
 counts, is therefore not detected here. The gate's own checks and the
 paired and pinned corpora cover correctness.
 
+The full counts follow the [file role policy](../../run/README.md#file-roles-and-exclusions).
+A separate script, with its own copy of the policy, projected them from the reports of
+`d7f125b` and the pinned Git trees before the first scan with roles (#1315). A
+commit from before the policy has other full counts and another report version, so
+it cannot be an arm either.
+
 Before fetching repositories or building workers, the observer checks
 both exported workspaces against the names in `Bench.Compare.plugins`.
 After a change to the plugins or to what they extract, check fresh

@@ -59,15 +59,15 @@ theorem mapError_eq_ok_iff {ε ε' α : Type} {x : Except ε α} {f : ε → ε'
     x.mapError f = .ok a ↔ x = .ok a := by
   cases x <;> simp [Except.mapError]
 
-/-- The paths `extract select` named, out of a worker's answer: a refusal or an unexpected exit
+/-- The paths `extract select` named and their classes, out of a worker's answer: a refusal or an unexpected exit
 aborts, and the plugin is in the message. -/
-def selectStep (plugin : String) (asked : List String) (c : Called) : Except String (List String) :=
+def selectStep (plugin : String) (asked : List String) (c : Called) : Except String (List Pick) :=
   match c with
   | .refused why => .error s!"plugin {plugin}: extract select: {why}"
   | .unexpected code => .error s!"plugin {plugin}: extract select: exited {code}"
   | .ok out _ => (parseSelect plugin asked out).mapError (s!"plugin {plugin}: extract select: " ++ ·)
 
-theorem selectStep_eq_ok_iff {plugin : String} {asked sel : List String} {c : Called} :
+theorem selectStep_eq_ok_iff {plugin : String} {asked : List String} {sel : List Pick} {c : Called} :
     selectStep plugin asked c = .ok sel ↔
       ∃ out code, c = .ok out code ∧ parseSelect plugin asked out = .ok sel := by
   cases c with

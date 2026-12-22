@@ -335,7 +335,7 @@ Keep supplied-mark validation and independent byte checks as diagnostics. A cons
 subset can pass these checks, so only full replay can verify extraction completeness
 for the selected inputs and accepted models.
 
-Retire `mitos-run graph`, v1 `graph.json`, copied chains and old plugin contracts at
+Retire `mitos-run graph`, today's `graph.json`, copied chains and old plugin contracts at
 cutover. Reject incompatible snapshots and caches. Accept every plugin again
 and rescan from pins. No converter or parallel resolver is required. The
 [Phase 4 exit criteria](../plan/phase-4.md#exit-criteria) define what must still work.
