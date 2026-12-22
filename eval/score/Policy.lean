@@ -1,4 +1,10 @@
-import Score
+module
+
+public import Score
+import all Score
+meta import Score
+
+public section
 
 open Score Mitos
 

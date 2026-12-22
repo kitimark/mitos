@@ -179,8 +179,7 @@ each model corpus with its oracle and fails on any change, checks the go.mod pin
 with `run/check-evidence.sh`; mutation testing on the external kernels and the toolchain canary;
 and runs every lane on main.
 
-Every Lean package moves to the module system (`requiresModuleSystem = true`;
-[Milestone 15](https://github.com/kitimark/mitos/milestone/15) tracks the rest), and none sets
+Every Lean package is on the module system (`requiresModuleSystem = true`), and none sets
 `allowNonModules` to hide Lake's warning. An executable root that is a module declares a public
 `main`, because a private one links another `main` from the toolchain that exits 0.
 

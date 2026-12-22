@@ -1,6 +1,7 @@
 name = "mitos-diff"
 defaultTargets = ["mitos-diff"]
 testDriver = "«mitos-diff-test»"
+requiresModuleSystem = true
 
 [leanOptions]
 warningAsError = true

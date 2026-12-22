@@ -1,6 +1,7 @@
 name = "mitos-score"
 defaultTargets = ["mitos-score", "Policy", "LeanImports", "lean-imports", "GoEnvBench", "GoImportBench"]
 packagesDir = "../../core/.lake/packages"
+requiresModuleSystem = true
 
 [[require]]
 name = "acme"

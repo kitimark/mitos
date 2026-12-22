@@ -1,4 +1,8 @@
-import Std.Data.TreeSet
+module
+
+public import Std.Data.TreeSet
+
+public section
 
 namespace Diff
 

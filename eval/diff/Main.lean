@@ -1,3 +1,5 @@
+module
+
 import Diff.Go
 import Diff.Pins
 
@@ -25,7 +27,7 @@ def refreshMain (corpus : String) : IO UInt32 := do
     IO.eprintln e
     return 2
 
-def main (args : List String) : IO UInt32 := do
+public def main (args : List String) : IO UInt32 := do
   match args with
   | "pins" :: rest => pinsMain rest
   | ["--refresh", corpus] =>

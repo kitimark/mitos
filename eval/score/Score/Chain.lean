@@ -1,5 +1,9 @@
-import Mitos.Core.Graph
+module
+
+public import Mitos.Core.Graph
 import Mitos.Core.Lines
+
+public section
 
 namespace Score.Chain
 

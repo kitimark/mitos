@@ -1,6 +1,12 @@
+module
+
 import Lean.Data.Json
-import Diff.Expected
-import Diff.Pins
+public import Diff.Expected
+public import Diff.Pins
+meta import Diff.Expected
+meta import Diff.Pins
+
+public section
 
 namespace Diff
 
@@ -48,7 +54,7 @@ where
         else go (n + 1) rest (c :: acc)
 
 /-- Every case `corpusCases` returns is a case name, one path component below `cases/`. -/
-theorem corpusCases_go_name {n : Nat} {lines acc cs : List String}
+private theorem corpusCases_go_name {n : Nat} {lines acc cs : List String}
     (hacc : ∀ c ∈ acc, caseName c = true) (h : corpusCases.go n lines acc = .ok cs) :
     ∀ c ∈ cs, caseName c = true := by
   induction lines generalizing n acc with
