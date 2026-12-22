@@ -82,16 +82,90 @@ private def isText (k : SyntaxNodeKind) : Bool :=
 def deEscapeIdent (n : Name) : String :=
   n.toString (escape := false)
 
+private def tokenAt (fm : FileMap) (stx : Syntax) (text : String) : Token :=
+  let pos := fm.toPosition (stx.getPos?.getD 0)
+  { text, line := pos.line, col := pos.column + 1 }
+
 @[no_expose]
-partial def tokensOf (fm : FileMap) (stx : Syntax) (acc : Array Token) : Array Token :=
-  let push (text : String) : Array Token :=
-    let pos := fm.toPosition (stx.getPos?.getD 0)
-    acc.push { text, line := pos.line, col := pos.column + 1 }
+def tokensOf (fm : FileMap) (stx : Syntax) (acc : Array Token) : Array Token :=
+  let push (text : String) := acc.push (tokenAt fm stx text)
   match stx with
   | .node _ k args => if isText k then acc else args.foldl (fun a s => tokensOf fm s a) acc
   | .atom _ v => push v
   | .ident _ _ n _ => push (deEscapeIdent n)
   | .missing => acc
+termination_by stx
+
+/-- Carry the first token seen so far, leaving later subtrees untouched once one is found. -/
+@[no_expose]
+def findHead (fm : FileMap) (stx : Syntax) (acc : Option Token) : Option Token :=
+  match stx with
+  | .node _ k args => if isText k then acc else
+    args.foldl (fun a s => match a with
+      | some t => some t
+      | none => findHead fm s none) acc
+  | .atom _ v => acc.or (some (tokenAt fm stx v))
+  | .ident _ _ n _ => acc.or (some (tokenAt fm stx (deEscapeIdent n)))
+  | .missing => acc
+termination_by stx
+
+private theorem findHead_some (fm : FileMap) (stx : Syntax) (t : Token) :
+    findHead fm stx (some t) = some t := by
+  cases stx <;> rw [findHead] <;> try rfl
+  split
+  · rfl
+  · rw [← Array.foldl_toList]
+    generalize Array.toList _ = xs
+    induction xs <;> simp_all
+
+private theorem fold_firstToken (f : Array Token → Syntax → Array Token)
+    (g : Option Token → Syntax → Option Token)
+    (xs : Array Syntax) (a : Array Token) (h : ∀ s ∈ xs, ∀ b, (f b s)[0]? = g b[0]? s) :
+    (xs.foldl f a)[0]? = xs.foldl g a[0]? := by
+  rw [← Array.foldl_toList, ← Array.foldl_toList]
+  replace h : ∀ s ∈ xs.toList, ∀ b, (f b s)[0]? = g b[0]? s := by simpa using h
+  generalize xs.toList = ys at *
+  induction ys generalizing a with
+  | nil => rfl
+  | cons s ys ih =>
+    simp only [List.foldl_cons]
+    rw [ih (f a s) (fun y hy => h y (by simp [hy])), h s (by simp)]
+
+private theorem tokensOf_findHead (fm : FileMap) (stx : Syntax) (a : Array Token) :
+    (tokensOf fm stx a)[0]? = findHead fm stx a[0]? := by
+  cases stx with
+  | node info k args =>
+    rw [tokensOf, findHead]
+    split
+    · rfl
+    · apply fold_firstToken
+      intro s hs b
+      rw [tokensOf_findHead fm s b]
+      cases b[0]? with
+      | none => rfl
+      | some t => exact findHead_some fm s t
+  | missing => rw [tokensOf, findHead]
+  | atom | ident =>
+    rw [tokensOf, findHead, Array.getElem?_push]
+    by_cases h : 0 = a.size
+    · simp [← h]
+    · simp [Array.getElem?_eq_getElem (show 0 < a.size by omega), h]
+termination_by stx
+decreasing_by
+  have := Array.sizeOf_lt_of_mem hs
+  simp only [Syntax.node.sizeOf_spec]
+  omega
+
+/-- The same token the full scan begins with, including the position used for hash commands. -/
+@[no_expose]
+def firstToken (fm : FileMap) (s : Syntax) := (tokensOf fm s #[])[0]?
+
+@[no_expose]
+def firstTokenFast (fm : FileMap) (s : Syntax) := findHead fm s none
+
+@[csimp] theorem firstToken_eq_fast : @firstToken = @firstTokenFast := by
+  funext fm s
+  exact tokensOf_findHead fm s #[]
 
 def headerSyntax (src : String) : IO (Except Violation (FileMap × Syntax)) := do
   let ictx := Parser.mkInputContext src "<source>"
@@ -562,13 +636,13 @@ partial def readings (ictx : Parser.InputContext) (env : Environment) (st : Pars
           continue
         if let some inner := nestedScope? cmd then
           return .error <| at_' ictx.fileMap inner .parseScope
-            s!"gate 1 does not follow the scope command `{(tokensOf ictx.fileMap inner #[])[0]?.map (·.text) |>.getD "?"}` inside `{(tokensOf ictx.fileMap cmd #[])[0]?.map (·.text) |>.getD "?"}`; write it as a command of its own"
+            s!"gate 1 does not follow the scope command `{(firstToken ictx.fileMap inner).map (·.text) |>.getD "?"}` inside `{(firstToken ictx.fileMap cmd).map (·.text) |>.getD "?"}`; write it as a command of its own"
         let b := { b with cmds := if keepHashExitDropEoi cmd then b.cmds.push cmd else b.cmds }
         if Parser.isTerminalCommand cmd then
           if cmd.isOfKind ``Parser.Command.eoi || cmd.isOfKind ``Parser.Command.exit then
             out := out.push (.done b.cmds)
           else
-            let text := ((tokensOf ictx.fileMap cmd #[])[0]?.map (·.text)).getD (toString cmd.getKind)
+            let text := ((firstToken ictx.fileMap cmd).map (·.text)).getD (toString cmd.getKind)
             out := out.push <| .stopped <| at_' ictx.fileMap cmd .parseStop
               s!"Lean's parser stops at `{text}` before the end of the file, so the rest would go unchecked; it is not allowed"
           continue
@@ -816,7 +890,7 @@ private def at_ (fm : FileMap) (stx : Syntax) (rule : Rule) (msg : String) : Vio
   { line := pos.line, col := pos.column + 1, rule, msg }
 
 private def headText (fm : FileMap) (stx : Syntax) : String :=
-  ((tokensOf fm stx #[])[0]?.map (·.text)).getD "?"
+  ((firstToken fm stx).map (·.text)).getD "?"
 
 private def byKind? {α : Type} (all : List α) (kind : α → SyntaxNodeKind) (k : SyntaxNodeKind) :
     Option α :=
@@ -1047,7 +1121,7 @@ private def allCommands (cmds : Array Syntax) : Array Syntax :=
 
 /-- Where each command of `allCommands` begins, as line and column. -/
 private def commandHeads (fm : FileMap) (cmds : Array Syntax) : Array (Nat × Nat) :=
-  (allCommands cmds).filterMap fun c => (tokensOf fm c #[])[0]?.map fun t => (t.line, t.col)
+  (allCommands cmds).filterMap fun c => (firstToken fm c).map fun t => (t.line, t.col)
 
 /-- The closed list of commands for plugins: every command of the file, after any `… in` and inside
 `mutual`, is one that `TopCommand.forPlugin` lists. -/
