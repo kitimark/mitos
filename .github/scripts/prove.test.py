@@ -192,10 +192,10 @@ class ProveTests(unittest.TestCase):
             "cheats aggregate --checks success --shards success --merged merged "
             "shards/cheat-shard-0 shards/cheat-shard-1 shards/cheat-shard-2",
         ])
-        for invalid in (["accept-0"], ["accept-1"], ["accept-0", "accept-1", "accept"]):
+        for invalid in (["accept-0", "accept-1"], ["accept-0", "accept"], ["accept-1"], ["accept-0", "accept-1", "accept"]):
             self.bad(self.run_prove(f, {**ok, "SELECTED": json.dumps(invalid)}))
         calls.unlink()
-        self.good(self.run_prove(f, {**ok, "SELECTED": '["accept-0","accept-1"]'}))
+        self.good(self.run_prove(f, {**ok, "SELECTED": '["accept-0"]'}))
         self.assertEqual(calls.read_text().splitlines(), [f"accept-ci verify success {f.base}/accept-logs"])
         # Preserve the selection but simulate losing a successful receipt in transit.
         script = f.root / ".github/scripts/ci-lane.sh"
@@ -246,14 +246,14 @@ class ProveTests(unittest.TestCase):
         if serial:
             f.git("apply", "--index", "-R", patch)
         normal = dispatch.read_text()
-        split = select(ALL_LANES[:-1] + ["accept-0", "accept-1"])
+        parallel = select(ALL_LANES[:-1] + ["accept-0"])
         self.assertEqual(run("accept").returncode, 2)
-        self.bad(self.run_prove(f, split))
+        self.bad(self.run_prove(f, parallel))
         self.assertIn("accept-ci verify success", (f.base / "calls").read_text())
         f.git("apply", "--index", patch)
         # Only the inventory changes in production. All steps, including prove, stay identical.
         self.assertEqual(dispatch.read_text(), normal.replace(
-            '  if [ "${GITHUB_EVENT_NAME:-}" = pull_request ]; then lanes accept-0 accept-1; else lanes accept; fi',
+            '  if [ "${GITHUB_EVENT_NAME:-}" = pull_request ]; then lanes accept-0; else lanes accept; fi',
             '  lanes accept'))
         control = select(ALL_LANES)
         for worker in ("accept-0", "accept-1"):
@@ -314,8 +314,8 @@ class ProveTests(unittest.TestCase):
         self.assertEqual(lane["strategy"]["matrix"]["lane"], "${{ fromJSON(needs.build.outputs.lanes) }}")
         self.assertIn("accept", subprocess.run(["bash", str(LANES), "--lanes"], capture_output=True, text=True, check=True).stdout.split())
         pr = subprocess.run(["bash", str(LANES), "--pr-lanes"], capture_output=True, text=True, check=True)
-        self.assertEqual(pr.stdout.split(), ALL_LANES[:-1] + ["accept-0", "accept-1"])
-        self.assertIn('accept-0|accept-1) accept_shard "$lane" ;;', source)
+        self.assertEqual(pr.stdout.split(), ALL_LANES[:-1] + ["accept-0"])
+        self.assertIn('accept-0) accept_pr "$lane" ;;', source)
         self.assertIn('/usr/bin/time -v .lake/build/bin/mitos-gate accept-ci run "$1" "$out"', source)
         self.assertEqual(lane["permissions"], {"contents": "read"})
         self.assertNotIn("continue-on-error", lane)

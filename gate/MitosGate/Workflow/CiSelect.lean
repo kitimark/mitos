@@ -417,20 +417,20 @@ def ciLanes : List String :=
 `*_selects_*` theorems above apply to the real lane list. -/
 theorem ciLanes_known : ∀ l ∈ ciLanes, family l ∈ knownFamilies := by decide
 
-/-- Only the serial acceptance job changes on pull requests. Both new workers
-are in the same family, including for selectors predating the change. -/
-def prLanes : List String := ciLanes.dropLast ++ ["accept-0", "accept-1"]
+/-- Only the serial acceptance job changes on pull requests. The numeric suffix
+keeps the same family, including for selectors predating the change. -/
+def prLanes : List String := ciLanes.dropLast ++ ["accept-0"]
 
 theorem prLanes_known : ∀ l ∈ prLanes, family l ∈ knownFamilies := by decide
 
-theorem acceptWorker : ∀ j ∈ ["accept-0", "accept-1"],
+theorem acceptWorker : ∀ j ∈ ["accept-0"],
     j ∈ prLanes ∧ j ∉ ciLanes ∧ family j = "accept" ∧ j ≠ "accept" := by decide
 
 theorem sameReaders (paths files : List String) (job : String)
-    (h : job ∈ ["accept-0", "accept-1"]) :
+    (h : job ∈ ["accept-0"]) :
     (job ∈ select prLanes paths ↔ "accept" ∈ select ciLanes paths) ∧
     drop job files = drop "accept" files := by
-  have inv : ∀ j ∈ ["accept-0", "accept-1"], j ∈ prLanes ∧ family j = family "accept" := by decide
+  have inv : ∀ j ∈ ["accept-0"], j ∈ prLanes ∧ family j = family "accept" := by decide
   obtain ⟨mem, hf⟩ := inv job h
   have old : "accept" ∈ ciLanes := by decide
   simp only [mem_select, mem, old, drop, hf, true_and]

@@ -31,7 +31,7 @@ private writable copy of the accepted directory. The gate still creates
 a fresh judging directory for every plugin. All three comparators run
 with `--paranoid`. No proof, export or verdict is reused.
 
-* `lake` uses the current PR worker's lint and isolated per-plugin commands.
+* `lake` uses the former two-worker layout's lint and isolated per-plugin commands.
 * `native` calls the already built gate with the same child arguments.
   The full inventory and Git checks run at the batch boundaries. Each
   private record tree must match the original before it is discarded.
@@ -40,8 +40,8 @@ with `--paranoid`. No proof, export or verdict is reused.
 The script prints monotonic wall times and Lean profiler events. Concurrent
 times overlap. The outer shell timer includes Lake and Lean startup.
 `verify DIR` rechecks the trial manifest, all file digests, the model lock,
-lint, complete gate logs and each corpus case against the checkout. For the
-existing coverage check it splits the single log set in memory. `compare`
+lint, complete gate logs and each corpus case against the checkout. It uses the same full-inventory
+transcript check as the PR verifier. `compare`
 also requires both runs to agree on module counts and all corpus results,
 ignoring the built-check duration. To test rejection, copy one completed
 directory, truncate a record log in the copy, and run `verify` on that copy.
@@ -52,7 +52,7 @@ The local experiments used 36d1cca7 and Lean 4.36.0. The current toolchain
 and the set of paranoid kernels have changed since then. Use the current
 gate and its verifier together when repeating the trial.
 
-### Hosted PR baseline
+### Hosted PR baseline before consolidation
 
 These are four successful GitHub Actions runs on different revisions with
 the same five plugins. Times come from the workers' `accept-ci total` lines
@@ -131,22 +131,12 @@ output after normalizing only the built-check duration. The example workspace
 stayed clean. A truncated log failed the manifest check. A copy with a case
 removed and the manifest digest updated failed transcript verification.
 
-### Decision
+### Comparing hosted runs
 
-Try the shared queue on a hosted runner before replacing the PR jobs.
-The local result supports consolidation for runner cost. It does not establish
-lower PR latency than two concurrent hosted machines. Compare the time from
-the first acceptance job starting to the last finishing, total runner seconds,
-peak memory and time through `gate`. Alternate the current pair and single
-runner on the same revision and cache state. Require matching transcripts
-and clean records in every trial. Include a cold run and a failed-child retry.
-
-For a production change, keep the serial main control. Give the PR job a
-distinct name such as `accept-one`. Update `Workflow/CiSelect.lean`,
-`Workflow/Evidence.lean`, the lane script, artifact download, verifier and
-routing tests together. The trusted `prove` job must recompute inventory,
-model lock and case expectations from its checkout, require exactly one
-manifest bound to the run, build attempt, revision and tree, and reject
-missing, duplicate or stale results. Use a dedicated one-runner evidence
-format. This benchmark uses local trial identities and must stay outside
-that path. A retry now repeats the full job.
+See [Required PR checks](README.md#required-pr-checks) for the live route.
+Compare the time from the first acceptance job starting to the last finishing,
+total runner seconds, peak memory and time through `gate`. A local benchmark
+excludes runner setup and artifact transfer. For a controlled comparison,
+alternate the previous pair and single runner on the same revision and cache
+state. Require matching transcripts and clean records in every trial.
+Include a cold run and a failed-child retry.

@@ -22,8 +22,7 @@ def checked (cmd : String) (args : Array String) (raw := false) : IO String := d
     throw <| IO.userError s!"{cmd} exited {result.exitCode}"
   return if raw then result.stdout else result.stdout.trimAscii.toString
 
-/-- Each --record reads the whole inventory and checks the entire accepted directory
-against Git. Give it a private copy at the original path, so even an in-progress write
+/-- Give each child a private copy of the accepted directory, so even an in-progress write
 is invisible to siblings. The gate already gives each judgment a fresh build directory. -/
 def isolatedRecord (args : Array String) : IO String :=
   IO.FS.withTempDir fun tmp => do
@@ -31,7 +30,7 @@ def isolatedRecord (args : Array String) : IO String :=
     let dst := ((← IO.FS.realPath tmp) / "accepted").toString
     discard <| checked "cp" #["-R", "--", src, dst]
     let log ← checked "bwrap" (#["--die-with-parent", "--dev-bind", "/", "/", "--bind", dst, src,
-      "--setenv", "GIT_OPTIONAL_LOCKS", "0", "--", "lake"] ++ args) true
+      "--setenv", "GIT_OPTIONAL_LOCKS", "0", "--setenv", "LC_ALL", "C", "--"] ++ args) true
     discard <| checked "diff" #["-qr", "--no-dereference", "--", src, dst]
     return log
 
@@ -41,12 +40,36 @@ def measure (check : Check) (isolated := false) : IO (String × Nat) := do
     | .lint _ => #["--lint-only"]
     | .record p => #["--record", p]
   let start ← IO.monoMsNow
-  let log ← if isolated then isolatedRecord args else checked "lake" args true
+  let log ← if isolated then isolatedRecord (#["lake"] ++ args) else checked "lake" args true
   let elapsed := (← IO.monoMsNow) - start
   unless receipts check log do
     IO.eprintln log
     throw <| IO.userError "unexpected acceptance output"
   return (log, elapsed)
+
+def gate := ".lake/build/bin/mitos-gate"
+
+/-- Process glue. The native inventory reader checks every record and its
+model name. Use the same paranoid child arguments with the prebuilt binary. -/
+def direct (mode : AcceptAll.Mode) (p : String) : Array String :=
+  #[gate] ++ ((AcceptAll.childArgs mode p (AcceptAll.modelOf p)).drop 2).toArray
+
+example : direct .record "P" = #[gate, "accept", "--workspace", "examples/acme",
+  "--plugin", "P", "--model", "Models.P.model", "--paranoid", "--record"] := by decide +kernel
+
+example : direct .lintOnly "P" = #[gate, "accept", "--workspace", "examples/acme",
+  "--plugin", "P", "--model", "Models.P.model", "--paranoid", "--lint-only"] := by decide +kernel
+
+def nativeLint (names : List String) : IO String := do
+  let parts ← names.mapM fun p => checked "env" (#["LC_ALL=C"] ++ direct .lintOnly p) true
+  let log := String.join parts
+  unless log == lintLog names.length do throw <| IO.userError "unexpected lint transcript"
+  return log
+
+def nativeRecord (p : String) : IO String := do
+  let log ← isolatedRecord (direct .record p)
+  unless receipts (.record p) log do throw <| IO.userError s!"invalid receipt for {p}"
+  return log
 
 def inventory (gate : String) : IO (List String) := do
   let text ← checked gate #["accept", "--all", "--list"]
@@ -80,18 +103,23 @@ def checkout (gate : String) (localOnly : Bool) (attemptKey : String) : IO Conte
   unless c.valid do throw <| IO.userError "invalid acceptance context"
   return c
 
-/-- The trial control stays serial. For either partition the existing scheduler joins
-all children and returns their results in inventory order, including any failures. -/
+/-- Process glue. The serial and paired controls keep their Lake commands.
+The PR worker uses the prebuilt gate and a single queue for all plugins.
+Join all children and check every exit before publishing a slot. -/
 def collect (tag : String) (c : Context) (arm : Arm) : IO Slot := do
   let selected := arm.select c.names id
-  let (lint, elapsed) ← measure (.lint c.names.length)
+  let start ← IO.monoMsNow
+  let lint ← if arm == .pr then nativeLint selected else Prod.fst <$> measure (.lint c.names.length)
+  let elapsed := (← IO.monoMsNow) - start
   IO.print lint
   IO.println s!"{tag} lint {elapsed} ms"
   let record := fun (plugin : String) => do
-    let (body, ms) ← measure (.record plugin) (arm != .serial)
-    return (plugin, body, ms)
+    let t ← IO.monoMsNow
+    let body ← if arm == .pr then nativeRecord plugin
+      else Prod.fst <$> measure (.record plugin) (arm != .serial)
+    return (plugin, body, (← IO.monoMsNow) - t)
   let results ← if arm == .serial then selected.mapM record else do
-    let jobs ← Parallel.runJobs 2 selected record
+    let jobs ← Parallel.runJobs (if arm == .pr then 5 else 2) selected record
     jobs.toList.mapM IO.ofExcept
   let records ← results.mapM fun (plugin, body, ms) => do
     IO.print body

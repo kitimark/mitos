@@ -237,7 +237,7 @@ def rules : List (String × List Step × Want) :=
       .problem "prove must plan and confirm the successful checks against the same job results and selection"),
     ("wrong acceptance identity", [edAfter wf "  prove:\n" "needs.build.outputs.attempt" "github.run_attempt"],
       .problem "acceptance must use the build attempt"),
-    ("download one acceptance worker", [ed wf "pattern: accept-*" "pattern: accept-0"],
+    ("download a retired acceptance worker", [ed wf "pattern: accept-*" "pattern: accept-1"],
       .problem "prove must download the acceptance artifacts separately"),
     ("wrong acceptance verifier", [ed ls "accept-ci verify " "accept-ci print "],
       .problem "prove must verify acceptance before confirming it"),

@@ -7,8 +7,8 @@ here=$(cd "$(dirname "$0")/../.." && pwd)
 fail() { printf 'FAIL %s\n' "$*" >&2; exit 1; }
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 all=$(bash "$here/.github/scripts/ci-lane.sh" --lanes | jq -Rnc '[inputs]')
-split=$(bash "$here/.github/scripts/ci-lane.sh" --pr-lanes | jq -Rnc '[inputs]')
-pr=$split
+pr_inventory=$(bash "$here/.github/scripts/ci-lane.sh" --pr-lanes | jq -Rnc '[inputs]')
+pr=$pr_inventory
 expect() { [ "$2" = "$3" ] || fail "$1: got $2, expected $3"; }
 
 # A repository whose HEAD is a merge commit, as actions/checkout gives a pull request.
@@ -69,9 +69,9 @@ for bad in '["core","core"]' '["lean-tests-0"]' '["run-tests-0"]' '["lean-tests-
 done
 expect "a push runs every lane" "$(select_with push '[]' '' 0)" "$all"
 expect "manual dispatch runs the serial control" "$(select_with workflow_dispatch '[]' '' 0)" "$all"
-expect "both PR workers in any order" "$(select_with pull_request '["accept-1","accept-0"]' '' 0)" '["accept-1","accept-0"]'
-for bad in '["accept"]' '["accept-0"]' '["accept-1"]' '["accept-0","accept-1","accept"]' '["accept-0","accept-0"]'; do
-  expect "missing, repeated or serial worker selects the complete PR inventory" "$(select_with pull_request "$bad" '' 0)" "$pr"
+expect "one PR worker" "$(select_with pull_request '["accept-0"]' '' 0)" '["accept-0"]'
+for bad in '["accept"]' '["accept-0","accept-1"]' '["accept-0","accept"]' '["accept-1"]' '["accept-0","accept-1","accept"]' '["accept-0","accept-0"]'; do
+  expect "retired, repeated or serial worker selects the complete PR inventory" "$(select_with pull_request "$bad" '' 0)" "$pr"
 done
 expect "a failing selector runs every lane" "$(select_with pull_request '[]' '' 1)" "$pr"
 expect "an unknown lane runs every lane" "$(select_with pull_request '["core","bogus"]' '' 0)" "$pr"
@@ -232,7 +232,7 @@ printf 'ok   ci-lane.sh project deletes only on a pull request and fails closed\
 
 # Build-free transport test. These are canned responses for the fixtures below.
 # prove.test.py runs the same adapter with the compiled planner and checker.
-export ALL_FIXTURE="$all" PR_FIXTURE="$split"
+export ALL_FIXTURE="$all" PR_FIXTURE="$pr_inventory"
 stub_gate() {
   cat > "$1" <<'STUB'
 #!/bin/sh
@@ -243,7 +243,7 @@ if [ "$1" = workflow ]; then
   [ "$3" != "${STUB_FAIL:-}" ] || exit 1
   case "$SELECTED" in
     "$PR_FIXTURE") want='gate-tests lean-tests run-tests cheat-shard accept' ;;
-    '["accept-0","accept-1"]') want=accept ;;
+    '["accept-0"]') want=accept ;;
     "$ALL_FIXTURE") want='gate-tests lean-tests run-tests cheat-shard' ;;
     '["lean-tests-0","lean-tests-1","lean-tests-2","lean-tests-3","run-tests-0"]') want='lean-tests run-tests' ;;
     '["gate-tests-0"]') want=gate-tests ;;
@@ -281,10 +281,10 @@ prove_with() {
   then echo "pass $(wc -l < calls)"; else echo "fail"; fi
 }
 # Both inventories must remain valid even when only one is deployed for PRs.
-for valid in '["accept"]' '["accept-1","accept-0"]'; do
+for valid in '["accept"]' '["accept-0"]'; do
   expect "valid acceptance selection" "$(bash -c 'source ./funcs.sh; selected_lanes' <<< "$valid")" "$valid"
 done
-for bad in '["accept-0"]' '["accept-1"]' '["accept-0","accept-1","accept"]' '["accept-0","accept-0"]' '["accept","accept"]'; do
+for bad in '["accept-0","accept-1"]' '["accept-0","accept"]' '["accept-1"]' '["accept-0","accept-1","accept"]' '["accept-0","accept-0"]' '["accept","accept"]'; do
   expect "an invalid acceptance selection fails before the gate" \
     "$(bash -c 'source ./funcs.sh; selected_lanes' <<< "$bad" >/dev/null && echo pass || echo fail)" fail
 done
@@ -300,9 +300,9 @@ suites verify --prefix lean-tests --job lane=success --shards 4 lean-test-logs/l
 suites verify --prefix run-tests --job lane=success --shards 1 run-test-logs/run-tests-0
 cheats aggregate --checks success --shards success --merged merged shards/cheat-shard-0 shards/cheat-shard-1 shards/cheat-shard-2"
 pair='["lean-tests-0","lean-tests-1","lean-tests-2","lean-tests-3","run-tests-0"]'
-expect "complete PR verifies every family and both partitions" "$(RUNNER_TEMP=/tmp/ci prove_with success "$split")" "pass 5"
-expect "acceptance checks the real job result and reads the downloaded pair" "$(tail -1 calls)" "accept-ci verify success /tmp/ci/accept-logs"
-expect "failed acceptance verification stops prove" "$(STUB_FAIL=accept-ci RUNNER_TEMP=/tmp/ci prove_with success "$split")" fail
+expect "complete PR verifies every family including acceptance" "$(RUNNER_TEMP=/tmp/ci prove_with success "$pr_inventory")" "pass 5"
+expect "acceptance checks the real job result and reads the downloaded manifest" "$(tail -1 calls)" "accept-ci verify success /tmp/ci/accept-logs"
+expect "failed acceptance verification stops prove" "$(STUB_FAIL=accept-ci RUNNER_TEMP=/tmp/ci prove_with success "$pr_inventory")" fail
 expect "both inventories are required together" "$(prove_with success "$pair")" "pass 2"
 for prefix in lean-tests run-tests; do
   expect "a failed $prefix verification fails prove" "$(FAIL_PREFIX=$prefix prove_with success "$pair")" fail
@@ -402,10 +402,10 @@ expect "a lane that was skipped fails prove" "$(prove_run LANES=skipped)" fail
 expect "a build that failed fails prove" "$(prove_run BUILD=failure)" fail
 expect "rules that failed fail prove" "$(prove_run RULES=failure)" fail
 expect "a cancelled lane fails prove" "$(prove_run LANES=cancelled)" fail
-expect "both workers require their verification" "$(prove_run SELECTED='["accept-0","accept-1"]')" pass
+expect "the PR worker requires verification" "$(prove_run SELECTED='["accept-0"]')" pass
 expect "acceptance is the only receipt" "$(cat calls)" "accept-ci verify success $work/e/tmp/accept-logs"
-expect "one acceptance worker fails" "$(prove_run SELECTED='["accept-0"]')" fail
-expect "a failed verification cannot pass" "$(prove_run STUB_FAIL=accept-ci SELECTED="$split")" fail
+expect "retired acceptance worker fails" "$(prove_run SELECTED='["accept-1"]')" fail
+expect "a failed verification cannot pass" "$(prove_run STUB_FAIL=accept-ci SELECTED="$pr_inventory")" fail
 expect "a failed suites verify fails prove" "$(prove_run STUB_FAIL=suites)" fail
 expect "a failed corpus fails prove" "$(prove_run STUB_FAIL=cheats)" fail
 expect "an aggregate that wrote no merged logs fails prove" "$(prove_run NO_MERGED=1)" fail
