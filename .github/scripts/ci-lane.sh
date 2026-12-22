@@ -210,6 +210,10 @@ scorecard() {
   cat "$out/scorecard.md" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
 }
 
+lean_imports() {
+  lake --dir eval/score exe lean-imports compare eval/oracle/leanimport/testdata/{headers,workspace,mitos}
+}
+
 cheat_run() {
   rm -rf .lake/cheats
   mkdir -p .lake/cheats
@@ -272,6 +276,7 @@ eval_lane() {
   step "eval/diff builds, its go.mod pins match the GoMod corpus, and its lake test passes, with mitos-diff --refresh on the pinned Go" diff_runner
   step "The Go and Python oracles pass eval/oracle/test.sh with the pinned Go and PyYAML: refresh.sh writes and checks a corpus, and every planted mutant is caught" oracle_test
   step "Scorecard on every fixture (precision and recall per edge type against hand labels)" scorecard
+  step "The Lean import reader and its Lake provider rule match the hand labels of eval/oracle/leanimport" lean_imports
 }
 
 eval_prepare() {

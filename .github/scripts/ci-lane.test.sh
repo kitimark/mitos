@@ -40,6 +40,7 @@ eval_lane|bash -c 'cd examples/acme && lake build'
 eval_lane|diff_runner
 eval_lane|oracle_test
 eval_lane|scorecard
+eval_lane|lean_imports
 eval_prepare|lake exe mitos-gate accept --all --lint-only
 eval_prepare|mutants_prepare
 eval_tests|lake exe mitos-gate accept --all --lint-only
@@ -159,6 +160,9 @@ status = subprocess.call(["lake", "--dir", "eval/mutants", "exe", "mitos-mutants
 print(f"prepare resources: {time.monotonic() - start:.2f}s, peak RSS of the largest single process {resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss} KiB (not the tree total)", flush=True)
 sys.exit(status if status >= 0 else 128 - status)
 PYMEM
+}
+lean_imports() {
+  lake --dir eval/score exe lean-imports compare eval/oracle/leanimport/testdata/{headers,workspace,mitos}
 }
 usage() { echo "usage: ci-lane.sh rules | select | build | prove | --lanes | --pr-lanes | <lane>" >&2; exit 2; }
 lane=${1:-}
