@@ -248,11 +248,11 @@ scan. This covers all ordered facts, identities, spans, unresolved
 rows, skips, failures and edges. The full v1 reference derives from
 the two matching #1240 reports with just the five accepted-record
 digests replaced, by those at `16867593` (#1293), then by the Lean
-v4.37.1 records (#1329), the #659 records and the ToyRequire proof
-update. For the proof update, fresh sample and full scans at `b532d8d8`
-reproduced both previous references. Replacing each record digest once
-in each of those four reports reproduced the fresh reports for the
-updated lock byte for byte. Both formats include the SHA-256 of every
+v4.37.1 records (#1329), the #659 records, the ToyRequire proof
+update and the paired Go proofs. For the last change, fresh sample and
+full scans at `d2a89df9` reproduced both previous references. Replacing
+each record digest once in each of those four reports reproduced the
+fresh reports for the updated lock byte for byte. Both formats include the SHA-256 of every
 record, so even a model lock update changes both profiles' report hashes.
 
 Before fetching repositories or building workers, the observer checks

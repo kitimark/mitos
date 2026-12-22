@@ -3,7 +3,7 @@
   "model": "Models.GoMod.model",
   "toolchain": "leanprover/lean4:v4.37.1",
   "plugin_sha256": "44fc9bc707270d6bb9c34be8721f13d29ae7f6bb067f07e431f42803303e2675",
-  "models_lock_sha256": "08b97c20aa21a535206914ca3659f883e14290f3094beb1c71f5c90f99106315",
+  "models_lock_sha256": "8eeeaaa86d915cad454c55f16059bfdef2dcb5f90b2266230d4004e1d88f140e",
   "core_sha256": "2c774c555c1af996a74207697647ac55a02606c6a16e7d0693fb55cbc78d92d9",
   "core_manifest_sha256": "87b0b14af35f0e626103d565a6e3637a9ce5c68fa38200651e5981ecee697667",
   "challenge_sha256": "f8358eed694771f11fcb8d9458b3c2b851e7e06b9181d492dbc01edd6e0d1eca",

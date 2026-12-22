@@ -40,11 +40,11 @@ theorem parsed_revisions {args : List String} {p : Plan} {dest : String}
 /-- Both reports contain these accepted-record digests. Refresh them together
 with both profiles' whole-file hashes after independently checking the reports. -/
 def accepted : List (String × String) := [
-  ("GhaUses", "f7ea3acfc38c492da80fdd3d586ab8b03a020cd4497f4ced358fd37a7afee70e"),
-  ("GoEnv", "bd538c4063a358b590aec516cf41917b264e8655969014412bf4eeded80c31ad"),
-  ("GoImport", "8c2c3f1d86910385354a8cac309fde78135fbe7c142f14161e00d79ac0083e1a"),
-  ("GoMod", "aa3afba2d754afd06b9f22276684d495f22f7f8700f0e51ef8d298d9870a9890"),
-  ("ToyRequire", "4a4cbdbc2b6ce27e4662df10749fd77ff811020a84471449ce166d0f6c127c54")]
+  ("GhaUses", "aaf50c67283499c92d2038f40e66e02135baa30f858d96a5ef69fac2396c4d59"),
+  ("GoEnv", "8d6ad019766dfecdad2d0b01e4a381adeb90a0ad56cdfc5553d3e1bffa1dc77f"),
+  ("GoImport", "02ffb4fb119e25cf3163707754f69ff36009d862e35aec2d1534abb163fcf2e1"),
+  ("GoMod", "0f229012ec91c542ffa813cec589a36fb7ababbc6b91f71d24c9a5d3e75c4651"),
+  ("ToyRequire", "913b761c338ea71d2a609ff1397abbc6897cb808838cb773b579784d3981a77b")]
 
 def plugins := accepted.map Prod.fst
 
@@ -86,12 +86,12 @@ structure Evidence where
 
 def reference (full : Bool) : Evidence :=
   if full then
-    ⟨"3d32ddf8f1f89cfd2b9a1ce6516dd74e0aa5b000d574d01c6cb23ef7f99b79ae",
-     "104b379d78a21bfb5de1a23c6fe1d9e61a47e4c387be6c1d34dd6eac14ed46d4",
+    ⟨"7e3c3999163927a0bf3e9c8bcedcb476739f5f181da938f0794588fe0e19bdda",
+     "af0993f43571ce1e437fdeeca8469d68eaad3f6ef5f76a7808667f803e508ee7",
      57959, 202288, 2715, 199449, 32, 0⟩
   else
-    ⟨"41aa70a7ff931b1589fc1b74c5f8dcb091fff521ff676cbc3d84d410cc4c989e",
-     "f5aa0f98469adbd28edd0c58def0176f7ebb105bab7b00db3b15e7f462c1075a",
+    ⟨"2f4f6fb478e3a85e987bbe200713e44125f08cd0022880650e63ef11b64c7f12",
+     "523bb3d748d7e90b077a53e5956da62a7de409d9860b2a08a5474ff485de9334",
      390, 1370, 2, 1366, 0, 0⟩
 
 structure Row where

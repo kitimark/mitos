@@ -11,7 +11,7 @@ open Mitos MitosRun Score.GoEnv Score.LiteralBench
 
 def target : Target where
   plugin := "GoEnv"
-  record := "bd538c4063a358b590aec516cf41917b264e8655969014412bf4eeded80c31ad"
+  record := "8d6ad019766dfecdad2d0b01e4a381adeb90a0ad56cdfc5553d3e1bffa1dc77f"
   version := "4.37.1"
   candidate := candidate
   extractor := GoEnv.extractor
