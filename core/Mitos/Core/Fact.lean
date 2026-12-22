@@ -37,8 +37,14 @@ def Span.text (sp : Span) (src : List Char) : Option (List Char) := do
   let (t, _) ← splitBytes sp.len rest
   pure t
 
+/-- Use the stored byte sizes so a golden example can be replayed without
+pulling the UTF-8 decoder into its export. -/
 def Span.after (pre key : String) : Span :=
-  ⟨String.utf8Len pre.toList, String.utf8Len key.toList⟩
+  ⟨pre.utf8ByteSize, key.utf8ByteSize⟩
+
+theorem Span.after_eq_utf8Len (pre key : String) :
+    Span.after pre key = ⟨String.utf8Len pre.toList, String.utf8Len key.toList⟩ := by
+  simp only [Span.after, String.utf8Len_toList]
 
 inductive FactKind where
   | provides
@@ -102,6 +108,7 @@ theorem Span.text_eq_some {sp : Span} {src t : List Char} :
 
 theorem Span.text_after (pre key post : String) :
     (Span.after pre key).text (pre ++ key ++ post).toList = some key.toList := by
+  rw [Span.after_eq_utf8Len]
   refine Span.text_eq_some.2 ⟨pre.toList, post.toList, ?_, rfl, rfl⟩
   simp [String.toList_append]
 
