@@ -271,17 +271,41 @@ class OwnerCommand(unittest.TestCase):
                 self.invoke()
         self.assertEqual((self.requests,self.pushes), ([],[]))
 
-    def test_get_retries_failed_reads_and_reports_the_error(self):
-        bad = subprocess.CompletedProcess([], 1, "", "HTTP 502: bad gateway")
-        good = subprocess.CompletedProcess([], 0, '{"ok": true}', "")
-        with patch.object(land, "sleep") as nap:
-            with patch.object(land.subprocess, "run", side_effect=[bad, subprocess.TimeoutExpired("gh", 60), good]) as run:
-                self.assertEqual(real_get("pulls/1"), {"ok": True})
-            self.assertEqual((run.call_count, [c.args[0] for c in nap.call_args_list]), (3, [2, 4]))
-            with patch.object(land.subprocess, "run", return_value=bad) as run:
-                with self.assertRaisesRegex(land.Stop, "4 attempts.*HTTP 502: bad gateway"):
+    def test_get_recovers_on_sixth_read_with_jitter(self):
+        bad = subprocess.CompletedProcess([], 1, "", "gh: unavailable (HTTP 503)")
+        good = subprocess.CompletedProcess([], 0, '[[1], [2]]', "")
+        replies = [bad, subprocess.TimeoutExpired("gh", 60), bad, bad, bad, good]
+        with patch.object(land, "sleep") as nap, redirect_stdout(io.StringIO()) as log, \
+                patch.object(land, "uniform", side_effect=[0.8, 1.2, 1, 1, 1]) as jitter, \
+                patch.object(land.subprocess, "run", side_effect=replies) as run:
+            self.assertEqual(real_get("issues/1/comments?since=private", pages=True), [1, 2])
+        self.assertEqual(run.call_count, 6)
+        self.assertEqual([c.args for c in jitter.call_args_list], [(0.8, 1.2)] * 5)
+        self.assertEqual([c.args[0] for c in nap.call_args_list], [1.6, 4.8, 8, 16, 32])
+        lines = log.getvalue().splitlines()
+        self.assertEqual(len(lines), 6)
+        self.assertIn("attempt 1 failed (HTTP 503), retrying in 1.60s", lines[0])
+        self.assertIn("attempt 2 failed (timed out after 60s)", lines[1])
+        self.assertEqual(lines[-1], "GET issues/1/comments recovered on attempt 6")
+        self.assertNotRegex(log.getvalue(), "private|unavailable")
+
+    def test_get_stops_at_read_limit_without_an_extra_sleep(self):
+        for status, limit in (("HTTP 502", 6), ("HTTP 408", 6), ("HTTP 429", 6), ("HTTP 403", 4), ("", 4)):
+            bad = subprocess.CompletedProcess([], 1, "", f"gh: {status}: bad gateway")
+            reason = status or "gh exit 1"
+            with self.subTest(status=status), patch.object(land, "sleep") as nap, \
+                    patch.object(land.subprocess, "run", return_value=bad) as run, redirect_stdout(io.StringIO()) as log:
+                with self.assertRaisesRegex(land.Stop, f"{limit} attempts.*{reason}") as stopped:
                     real_get("pulls/1")
-                self.assertEqual(run.call_count, land.READ_ATTEMPTS)
+                self.assertEqual((run.call_count, nap.call_count), (limit, limit - 1))
+                self.assertEqual(log.getvalue().splitlines()[-1], f"GET pulls/1 attempt {limit} failed ({reason})")
+                self.assertNotIn("bad gateway", str(stopped.exception) + log.getvalue())
+
+    def test_get_first_success_is_quiet(self):
+        good = subprocess.CompletedProcess([], 0, '{"ok": true}', "")
+        with patch.object(land.subprocess, "run", return_value=good), redirect_stdout(io.StringIO()) as log:
+            self.assertEqual(real_get("pulls/1"), {"ok": True})
+        self.assertEqual(log.getvalue(), "")
 
     def test_command_is_the_body_without_surrounding_whitespace(self):
         for body in ("/land\r\n", " \t/land\n"):

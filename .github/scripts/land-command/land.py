@@ -8,6 +8,7 @@ from time import monotonic, sleep
 from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from random import uniform
 from typing import NamedTuple
 from urllib.parse import quote
 
@@ -21,7 +22,8 @@ OWNER_ID = 31288625
 API = f"https://api.github.com/repos/{REPO}"
 WEB = f"https://github.com/{REPO}"
 API_VERSION = "2026-03-10"
-READ_ATTEMPTS = 4
+READ_ATTEMPTS = 6
+DEFAULT_ATTEMPTS = 4
 READ_BACKOFF = 2
 
 
@@ -176,22 +178,32 @@ def get(path, repository=REPO, *, pages=False):
     args = ["gh", "api", "--hostname", "github.com", "--method", "GET", "-H", "Cache-Control: no-cache"]
     if pages:
         args.extend(["--paginate", "--slurp"])
-    reason = ""
-    for attempt in range(READ_ATTEMPTS):
-        if attempt:
-            sleep(READ_BACKOFF * 2 ** (attempt - 1))
+    endpoint = path.partition("?")[0]
+    for attempt in range(1, READ_ATTEMPTS + 1):
         try:
             result = subprocess.run([*args, f"repos/{repository}/{path}"], capture_output=True, text=True, timeout=60)
         except subprocess.TimeoutExpired:
             reason = "timed out after 60s"
-            continue
-        if result.returncode == 0:
-            break
-        reason = f"exit {result.returncode}: {(result.stderr or result.stdout).strip()[:300]}"
-    else:
-        raise Stop(f"GitHub state could not be read ({path.split('?')[0]}, {READ_ATTEMPTS} attempts): {reason}")
-    data = json.loads(result.stdout)
-    return [row for page in data for row in page] if pages else data
+            transient = True
+        else:
+            if result.returncode == 0:
+                data = json.loads(result.stdout)
+                if attempt > 1:
+                    print(f"GET {endpoint} recovered on attempt {attempt}", flush=True)
+                return [row for page in data for row in page] if pages else data
+            # gh reports both "HTTP 503" and "message (HTTP 503)". Never log the response body.
+            status = re.search(r"\bHTTP ([1-5][0-9]{2})\b", result.stderr or result.stdout)
+            code = int(status[1]) if status else None
+            reason = f"HTTP {code}" if code else f"gh exit {result.returncode}"
+            transient = code in (408, 429) or (code is not None and code >= 500)
+
+        failure = f"GET {endpoint} attempt {attempt} failed ({reason})"
+        if attempt >= (READ_ATTEMPTS if transient else DEFAULT_ATTEMPTS):
+            print(failure, flush=True)
+            raise Stop(f"GitHub state could not be read ({endpoint}, {attempt} attempts): {reason}")
+        delay = READ_BACKOFF * 2 ** (attempt - 1) * uniform(0.8, 1.2)
+        print(f"{failure}, retrying in {delay:.2f}s", flush=True)
+        sleep(delay)
 
 
 def check_transitions(pr, since):
@@ -392,7 +404,7 @@ def pushed(number, source, head, candidate, repository):
     """Git reported the forced update, but GitHub's ref API can still answer with the head before
     it for a moment (#1302's first /land). Read the branch again while it shows that old head, and
     stop on any other commit."""
-    for attempt in range(READ_ATTEMPTS):
+    for attempt in range(DEFAULT_ATTEMPTS):
         if attempt:
             sleep(READ_BACKOFF * 2 ** (attempt - 1))
         now = read_ref(source, repository)
