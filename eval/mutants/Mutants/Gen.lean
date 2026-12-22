@@ -282,33 +282,84 @@ def lineOf (src : String) (pos : Nat) : Nat :=
 
 def sameLine (s : String) : Bool := !s.contains '\n' && !s.contains '\r'
 
-def isSpace (c : Char) : Bool := c == ' ' || c == '\t'
+/-- Is byte `a` the first of a line? Offsets count bytes, as those of `Syntax` do. -/
+def startsLine (bytes : ByteArray) (a : Nat) : Bool :=
+  a == 0 || bytes[a - 1]? == some '\n'.toUInt8
+
+/-- Is byte `a` the first of the source, or after a space or a tab? In UTF-8 the byte of a space, a
+tab or a newline is never part of another character. -/
+def startsWord (bytes : ByteArray) (a : Nat) : Bool :=
+  a == 0 || bytes[a - 1]? == some ' '.toUInt8 || bytes[a - 1]? == some '\t'.toUInt8
+
+/-- The last start of a word before `a`, or `a` itself at the start of a line. -/
+def wordLeft (bytes : ByteArray) (a : Nat) : Nat :=
+  if startsLine bytes a then a
+  else ((List.range a).reverse.find? (startsWord bytes)).getD 0
+
+/-- Move `a` left, a word at a time, until the edit from `a` to the end of `c` applies. -/
+def widenFrom (src : String) (bytes : ByteArray) (c : Cand) (a fuel : Nat) :
+    Option (String × String) :=
+  let find := slice src a c.stop
+  let repl := slice src a c.start ++ c.repl
+  match applyEdit src find repl with
+  | some _ => if find != repl then some (find, repl) else none
+  | none =>
+    match fuel with
+    | 0 => none
+    | f + 1 =>
+      if startsLine bytes a then none else widenFrom src bytes c (wordLeft bytes (a - 1)) f
 
 def widen (src : String) (c : Cand) : Option (String × String) :=
-  let find0 := slice src c.start c.stop
-  if find0.isEmpty then none
-  else
-    let chars := src.toList
-    let rec left (a : Nat) (fuel : Nat) : Nat :=
-      match fuel with
-      | 0 => a
-      | f + 1 =>
-        if a == 0 || chars[a - 1]! == '\n' then a
-        else
-          let a' := (List.range a).reverse.find? (fun i => i == 0 || isSpace chars[i - 1]!)
-          match a' with
-          | some v => if v == a then left (a - 1) f else v
-          | none => 0
-    let rec tryLeft (a : Nat) (fuel : Nat) : Option (String × String) :=
-      let find := slice src a c.stop
-      let repl := slice src a c.start ++ c.repl
-      match applyEdit src find repl with
-      | some _ => if find != repl then some (find, repl) else none
-      | none =>
-        match fuel with
-        | 0 => none
-        | f + 1 => if a == 0 || chars[a - 1]! == '\n' then none else tryLeft (left (a - 1) 64) f
-    tryLeft c.start 12
+  if (slice src c.start c.stop).isEmpty then none else widenFrom src src.toUTF8 c c.start 12
+
+theorem wordLeft_start (bytes : ByteArray) (a : Nat) :
+    startsLine bytes (wordLeft bytes a) ∨ startsWord bytes (wordLeft bytes a) := by
+  unfold wordLeft
+  split
+  · exact .inl ‹_›
+  · right
+    cases h : (List.range a).reverse.find? (startsWord bytes) with
+    | none => simp [startsWord]
+    | some v => exact List.find?_some h
+
+theorem widenFrom_start {src : String} {bytes : ByteArray} {c : Cand} {find repl : String}
+    (fuel : Nat) {a : Nat} (h : widenFrom src bytes c a fuel = some (find, repl)) :
+    ∃ b, (b = a ∨ startsLine bytes b ∨ startsWord bytes b) ∧ find = slice src b c.stop ∧
+      repl = slice src b c.start ++ c.repl ∧ (applyEdit src find repl).isSome := by
+  induction fuel generalizing a with
+  | zero =>
+    unfold widenFrom at h
+    dsimp only at h
+    split at h
+    · rename_i he
+      split at h
+      · cases h; exact ⟨a, .inl rfl, rfl, rfl, by simp [he]⟩
+      · cases h
+    · cases h
+  | succ f ih =>
+    unfold widenFrom at h
+    dsimp only at h
+    split at h
+    · rename_i he
+      split at h
+      · cases h; exact ⟨a, .inl rfl, rfl, rfl, by simp [he]⟩
+      · cases h
+    · split at h
+      · cases h
+      · obtain ⟨b, hb, h'⟩ := ih h
+        exact ⟨b, .inr (hb.elim (· ▸ wordLeft_start ..) id), h'⟩
+
+/-- The edit of a candidate applies, and it starts at the candidate or at the start of a line or a
+word. -/
+theorem widen_start {src : String} {c : Cand} {find repl : String}
+    (h : widen src c = some (find, repl)) :
+    ∃ b, (b = c.start ∨ startsLine src.toUTF8 b ∨ startsWord src.toUTF8 b) ∧
+      find = slice src b c.stop ∧ repl = slice src b c.start ++ c.repl ∧
+      (applyEdit src find repl).isSome := by
+  unfold widen at h
+  split at h
+  · cases h
+  · exact widenFrom_start 12 h
 
 def toOut (file src : String) (c : Cand) : Option Out := do
   let (find, repl) ← widen src c
