@@ -11,7 +11,7 @@ public import MitosGateTest.Workspace
 `MitosGate.Lock.header`, `lock --check` fails on a changed header, and a run given both
 `--check-header` and `--check` is a usage error that writes nothing. The header cases run on copies
 of the repository's lock in scratch directories. The two `lock --check` cases also copy
-`core/Mitos/Core/` and the manifests, link `core/.lake/packages`, and read the spec's compiled
+`core/Mitos/Core/` and the manifests, link `core/.lake/packages` and `core/.lake/build`, and read the spec's compiled
 modules from the `LEAN_PATH` that `lake test` gives the driver, so nothing under the repository is
 written.
 -/
@@ -74,6 +74,7 @@ def run (ctx : Context) : CheckM Unit := do
         MitosGate.copyFile (root / rel) (tmp / d / rel)
       IO.FS.createDirAll (tmp / d / "core" / ".lake")
       Workspace.runOk "ln" #["-s", (root / "core/.lake/packages").toString, (tmp / d / "core/.lake/packages").toString]
+      Workspace.linkCoreBuild root (tmp / d)
 
     expectHeader root "the repository header matches" 0 root
     expectHeader root "a copy of the header matches" 0 (tmp / "good")

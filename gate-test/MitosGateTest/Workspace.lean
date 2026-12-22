@@ -132,6 +132,12 @@ def runLean (file : FilePath) (timeoutMs : Nat) (args : Array String := #[])
     IO IO.Process.Output :=
   runProc "lean" (#["--run", file.toString] ++ args) cwd env (some timeoutMs)
 
+/-- Give the scratch tree `dir` the core build of `src` as its own, by a link. The lock takes a
+module for spec only from the core build of the tree it runs in. -/
+def linkCoreBuild (src dir : FilePath) : IO Unit := do
+  IO.FS.createDirAll (dir / "core/.lake")
+  runOk "ln" #["-s", (src / "core/.lake/build").toString, (dir / "core/.lake/build").toString]
+
 /-- A copy of the repository's core in a scratch directory (`withIsolatedCore`). -/
 structure IsolatedCore where
   /-- The copy's root, which holds what `mitos-gate lock` reads from the repository root. -/

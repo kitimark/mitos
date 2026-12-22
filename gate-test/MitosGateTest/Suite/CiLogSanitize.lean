@@ -101,6 +101,7 @@ def failure (root : FilePath) (c : CiCase) : IO (Option String) := do
           let linked ← Workspace.runProc "ln" #["-s", packages.toString, link.toString]
           unless linked.exitCode == 0 do
             throw (IO.userError s!"could not link {packages}: {linked.stderr}")
+          Workspace.linkCoreBuild root dir
         let out ← Workspace.runGate root c.args.toArray (cwd := dir)
         let bad := (runnerLines out.stdout ++ runnerLines out.stderr).filter (startsCommand ·)
         if let some l := bad.head? then return some s!"a line starts a workflow command: {l}"
