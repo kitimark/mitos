@@ -354,7 +354,35 @@ def checkCoreProbe : CheckM Unit := do
       (!temporary && chosen == root && (← root.readDir).map (·.fileName) == #[other] &&
         (← IO.FS.readFile (root / other)) == "busy")
 
+open MitosGate.Accept in
+def checkModelBuild : CheckM Unit := do
+  IO.FS.withTempDir fun tmp => do
+    let id ← MitosGate.sha256 "test"
+    let some src := modelRun tmp id | throw <| IO.userError "missing run directory"
+    expect "an invocation may not supply a path for compiled modules"
+      (modelRun tmp "../run" == none && modelRun tmp (id ++ "/x") == none &&
+       src == tmp / (".models-" ++ id))
+    let dst := tmp / "private"
+    for f in modelBuildFiles do Workspace.writeFile src f f
+    Workspace.writeFile src "lib/lean/Plugins/ToyRequire.olean" "unexpected"
+    let stamp ← modelBuildStamp src
+    copyModelBuild src dst stamp
+    let files ← IO.ofExcept (← (regularFiles dst).run)
+    expect "only the four modules' artifacts, traces, index and C files enter the private build"
+      (files.size == 28 && files.all modelBuildFiles.contains &&
+       modelArtifacts.all (fun f => files.contains ("lib/lean/" ++ f)))
+    let c := "ir/Models/ToyRequire.c"
+    IO.FS.writeFile (dst / c) "private"
+    expect "the private build cannot change the shared C source" ((← modelBuildStamp src) == stamp)
+    for f in [c, "lib/lean/Models/ToyRequire.trace", "lib/lean/Challenge/ToyRequire.olean"] do
+      IO.FS.writeFile (src / f) "changed"
+      expect s!"a changed {f} cannot seed a build" (!(← (copyModelBuild src dst stamp).toBaseIO).isOk)
+      IO.FS.writeFile (src / f) f
+    IO.FS.removeFile (src / c)
+    expect "an incomplete build cannot seed a judgment" (!(← (copyModelBuild src dst stamp).toBaseIO).isOk)
+
 def run (ctx : Context) : CheckM Unit := do
+  checkModelBuild
   checkCoreProbe
   checkResolution ctx
   checkModelExports
