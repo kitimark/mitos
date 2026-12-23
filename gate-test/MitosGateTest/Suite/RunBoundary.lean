@@ -12,7 +12,7 @@ public import MitosGateTest.Workspace
 `mitos-gate run-boundary`, which holds the checks of `.github/scripts/run-boundary.sh`, and the
 script, which keeps the glue around the build: every case of the retired `run-boundary.test.sh`
 under its label there (B1 to B63), then the cases of what the Lean command does beyond the script
-(N1 to N28).
+(N1 to N29).
 
 The cases run on small Lake trees, as the script test's did: a base with a `core` package, an
 `examples/acme` package that requires it, an `eval/x` package that requires `acme`, and a `run`
@@ -947,6 +947,10 @@ def newCases6 (fx : Fx) : CheckM Unit := do
   refuse fx "N28 a file whose name is not UTF-8, which Lean reads with U+FFFD and finds no entry at"
     (otherMsg "run/a\\u{FFFD}b")
   Workspace.runOk "bash" #["-c", s!"rm {odd}", "bash", fx.tree.toString]
+  for key in ["", "a.b", "1", "[anonymous]", "«name»"] do
+    fx.fresh
+    fx.afterFirst s!"\"{key}\" = 1"
+    refuse fx s!"N29 the quoted key {repr key}, which keeps its text" (outside s!"the key \"{key}\"")
 
 def run (ctx : Context) : CheckM Unit := do
   IO.FS.withTempDir fun tmp => do
