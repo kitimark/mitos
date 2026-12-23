@@ -11,7 +11,7 @@ The lexer is what the Go models read a file through: `GoImport` (P3-010) and `Go
 state their `Holds` over the token positions of `tokens`. A token carries the byte offset of its
 first character and its source text as a `List Char`, never as a `String`: comparing `String`s
 built from a non-ASCII file overflowed nanoda's stack under `--paranoid`
-(`Models/ToyRequire.lean`).
+(`Models/ToyRequire/Adequacy.lean`).
 
 What it reads. Whitespace is skipped. A comment (`// …` to the end of the line, `/* … */`), an
 interpreted string `"…"`, a raw string `` `…` `` and a rune `'…'` are one token each, so a quote
@@ -26,7 +26,7 @@ model reads one, and it inserts no semicolons.
 
 Identifiers. A letter is an ASCII letter, `_` or any non-ASCII character, and an identifier is a
 letter followed by letters and ASCII digits. Go's rule is Unicode letters and digits; the models
-need no more, because a file that Go accepts has only letters there (the workaround of #953).
+need no more, because a file that Go accepts has only letters and digits there (#953).
 U+FEFF is whitespace, so a byte order mark at the start of a file is skipped, as Go does.
 
 The lexer makes no promise on a file that Go rejects. What it does promise, for every file, is
