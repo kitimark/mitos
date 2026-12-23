@@ -16,7 +16,7 @@ def usage : String := "usage: mitos-mutants [--paranoid] [--keep] [--jobs N] [--
   Run from the repository root. Lints each case's Lean text, then judges every case in
   eval/mutants/cases/, or the named ones, with the sandboxed lake comparator. --paranoid also runs
   the external kernels. --keep keeps the workspaces. Logs go to .lake/mutants/. Exit 0: every case
-  as expected and, when no case is named and no --shard is given, every Challenge theorem broken by a
+  as expected and, when no case is named and no --shard is given, every obligation broken by a
   refuted case; 1: not;
   2: could not run.
   --jobs N runs up to N lake comparator builds at once (default 1): the control's and up to three for
@@ -25,14 +25,14 @@ def usage : String := "usage: mitos-mutants [--paranoid] [--keep] [--jobs N] [--
   whatever N is; an exception inside one case's judging marks that case INVALID and the rest still
   run.
   --shard I/N judges the cases at the positions I mod N of the sorted case list: the N shards
-  together judge every case once. A shard has no say on whether every Challenge theorem is broken,
+  together judge every case once. A shard has no say on whether every obligation is broken,
   so it skips that check, and it writes what it judged to the shard record .lake/mutants/shard.tsv.
   It cannot be combined with named cases, and it refuses an empty share. Every judging run first
   deletes the shard record that an earlier run left.
   --aggregate <record>... reads the shard records of the N shards of one run, in any order. When
   they are one record per shard, each judged its share of the same case list with the same
-  Challenge theorems and flags, it prints the case lines, in case-list order, and the report of the
-  unsharded run, the check that every Challenge theorem is broken included, and exits as that run
+  obligations and flags, it prints the case lines, in case-list order, and the report of the
+  unsharded run, the check that every obligation is broken included, and exits as that run
   does, 0 or 1. Its time is the slowest shard's. Exit 2 when the records are not such a set.
   --generate writes candidate cases for one implementation file, Mitos/Impl/*.lean, to <dir>
   (default .lake/mutants-gen/), never to eval/mutants/cases/. Each is a folder with a mutant file
@@ -41,7 +41,7 @@ def usage : String := "usage: mitos-mutants [--paranoid] [--keep] [--jobs N] [--
   --shard I/N keeps the ids at the positions I mod N of that order (before --limit). It reports which current cases a candidate
   reproduces. Judge the candidates with --cases-dir <dir> <id>...: an ill-typed one reads UNBOUND.
   --cases-dir <dir> reads the cases from <dir> in place of eval/mutants/cases/. Name the cases when
-  you do: a whole-folder run also wants every Challenge theorem broken by a refuted case, so a folder
+  you do: a whole-folder run also wants every obligation broken by a refuted case, so a folder
   of generated candidates exits 1. A candidate the comparator still accepts prints as a known gap.
   --prepare writes the workspaces of every case, or of the named ones, to <dir>/<case>/
   (approved run, and refutation run for breaks=) and <dir>/<case>.holes/ (hole run), and judges
@@ -49,19 +49,18 @@ def usage : String := "usage: mitos-mutants [--paranoid] [--keep] [--jobs N] [--
   those that --keep keeps: to run Lake in one, mount core's read-only first, as a judging run does
   (lakeCommand in Main.lean). Exit 1 when a case does not prepare, when the lint refuses a case
   whose manifest has no rejects=lint or does not refuse one whose manifest has it, or, when no case
-  is named and no --shard is given, when no case with breaks= and no rejects= names a Challenge
-  theorem.
+  is named and no --shard is given, when no case with breaks= and no rejects= names an
+  obligation.
   REFUSED BY LINT: the case's Lean text holds code that runs or declares syntax while Lean
   elaborates it, imports a module outside the approved core and the implementation, declares,
   enters or opens a name outside the namespaces it may use, changes an edited file's header, or
   adds, moves or removes a `module`, `prelude`, `public`, `meta` or `all`.
   UNBOUND: the mutant's implementation alone does not build the approved definition holes.
-  A Challenge theorem here is one of core/Challenge/Resolver.lean, which states each obligation of
-  the approved Challenge as a theorem of its own.
-  Before anything else, it builds that file and compares what Lean declares in it
-  and how Lean's parser reads it with what its line reader read, and it builds every Challenge it
-  will generate for the cases and compares what Lean declares in each with what it must state; any
-  difference stops it (exit 2)."
+  An obligation is a constructor of the type that the approved Challenge's one theorem ranges over,
+  and breaks= names constructors. core/comparator.json names the Challenge, its theorem and its
+  definition holes. Before anything else, it builds the Challenge and reads the obligations from the
+  theorem as Lean built it. Then it builds every Challenge it will generate for the cases and compares
+  what Lean declares in each with what it must state; any difference stops it (exit 2)."
 
 structure Config where
   paranoid : Bool := false
@@ -212,7 +211,7 @@ def overlapsSources (rel : System.FilePath) (files : List (String × String)) : 
   | some top => files.any fun (path, _) => pathTop path == some top
 
 #guard overlapsSources ".lake/packages" [("Mitos/Core.lean", "")] == false
-#guard overlapsSources "deps" [("Challenge/Resolver.lean", "")] == false
+#guard overlapsSources "deps" [("Challenge/Core.lean", "")] == false
 #guard overlapsSources "Mitos" [] == false
 #guard overlapsSources "Mitos" [("Mitos/Core.lean", "")]
 #guard overlapsSources "Mitos/Proofs" [("Mitos/Core.lean", "")]
@@ -333,11 +332,17 @@ structure Approved where
   files      : List (String × String)
   config     : Json
   chalModule : String
-  challenge  : List Line
-  theorems   : List String
+  /-- The approved theorem, `∀ o, o` holds. -/
+  thm        : String
   defs       : List String
-  impls      : List String
+  /-- What a generated Challenge imports: the implementation, and what the approved Challenge does. -/
+  imports    : List String
+  /-- What the approved Challenge imports. -/
+  spec       : List String := []
+  obligations : List Obligation := []
   checked    : List String := []
+
+def Approved.names (a : Approved) : List String := a.obligations.map (·.name)
 
 def strs (xs : List String) : Json := Json.arr (xs.toArray.map Json.str)
 
@@ -345,10 +350,9 @@ def holesConfig (a : Approved) : String :=
   ((a.config.setObjVal! "solution_module" (.str "Mitos.Proofs.Holes")).setObjVal!
     "theorem_names" (strs [])).pretty
 
-def refutationConfig (a : Approved) (ts : List String) : String :=
-  let names := Output.refutationNames a.defs ts
+def refutationConfig (a : Approved) (rs : List Refuted) : String :=
   ((((a.config.setObjVal! "challenge_module" (.str "Challenge.Mutant")).setObjVal!
-    "solution_module" (.str "Mitos.Proofs.Refute")).setObjVal! "theorem_names" (strs names)).setObjVal!
+    "solution_module" (.str "Mitos.Proofs.Refute")).setObjVal! "theorem_names" (strs (rs.map (·.name)))).setObjVal!
     "definition_names" (strs [])).pretty
 
 def generated : List String :=
@@ -418,10 +422,13 @@ def prepare (env : Environment) (a : Approved) (casesDir : System.FilePath) (nam
   match m.expect with
   | .survives _ => return { mutant := m, lint, holes, approved := files, refutation := none }
   | .breaks ts =>
-    let chal ← checked (Output.refutationGen a.impls a.defs a.challenge ts)
+    let chal ← checked (Output.refutationGen a.imports a.defs a.obligations ts)
+    let rs ← match refutation a.defs a.obligations ts with
+      | .ok rs => pure rs
+      | .error e => throw e
     let refutation := case?.map fun c =>
       [("Challenge/Mutant.lean", chal), ("Mitos/Proofs/RefuteCase.lean", c.text),
-        ("Mitos/Proofs/Refute.lean", refutationSolution a.defs), ("mutant.json", refutationConfig a ts)]
+        ("Mitos/Proofs/Refute.lean", refutationSolution a.spec rs), ("mutant.json", refutationConfig a rs)]
     return { mutant := m, lint, holes, approved := files, refutation }
 
 def Mutants.Build.log (logDir : System.FilePath) (name : String) (b : Build) : System.FilePath :=
@@ -517,13 +524,8 @@ def generatedFor (a : Approved) (casesDir : System.FilePath) (cases : List Strin
     let src ← try some <$> IO.FS.readFile (casesDir / name / "mutant") catch _ => pure none
     if let some (.ok m) := src.map parse then
       if let .breaks ts := m.expect then
-        gens := add gens (Output.refutationGen a.impls a.defs a.challenge ts)
+        gens := add gens (Output.refutationGen a.imports a.defs a.obligations ts)
   return gens.toList
-
-structure Checked where
-  decls    : Nat
-  commands : Nat
-  gens     : Nat
 
 class Detach (α : Type) where
   detach : α → α
@@ -535,6 +537,8 @@ instance : Detach Unit := ⟨fun _ => ()⟩
 instance : Detach Nat := ⟨fun n => n.repr.toNat!⟩
 instance {α β : Type} [Detach α] [Detach β] : Detach (α × β) :=
   ⟨fun (a, b) => (Detach.detach a, Detach.detach b)⟩
+instance {α : Type} [Detach α] : Detach (List α) := ⟨List.map Detach.detach⟩
+instance : Detach Obligation := ⟨fun o => ⟨Detach.detach o.name, Detach.detach o.stmt⟩⟩
 
 unsafe def withImportUnsafe {α : Type} [Detach α] (m : String)
     (act : Environment → ExceptT String IO α) : ExceptT String IO α := ExceptT.mk do
@@ -551,21 +555,13 @@ unsafe def withImportUnsafe {α : Type} [Detach α] (m : String)
 opaque withImport {α : Type} [Detach α] (m : String) (act : Environment → ExceptT String IO α) :
   ExceptT String IO α
 
-def leanCheck (a : Approved) (gens : List Output.Gen) (log : System.FilePath)
-    (packages : Option ResolvedPackages) (seed : System.FilePath) : ExceptT String IO Checked := do
-  let genPath (k : Nat) : String := s!"Challenge/MutantsOutput{k}.lean"
-  let numbered := (List.range gens.length).zip gens
-  let outProbes ← Output.outProbes.mapM fun p => do
-    match Output.refutationGen a.impls Output.probeDefs p.lines p.breaks with
-    | .ok g => pure (p, g, s!"{moduleOf p.path |>.replace "." "/"}Gen.lean")
-    | .error e => throw s!"{p.path}: {e}"
-  let first := CrossCheck.probes.map fun p => (p.path, p.source)
-  let second := numbered.map (fun (k, g) => (genPath k, g.text)) ++
-    outProbes.flatMap fun (p, g, gp) => [(p.path, p.source), (gp, g.text)]
-  for (p, _) in first ++ second do
-    if a.files.any (·.1 == p) then throw s!"core/{p} exists; the runner writes that path"
-  let chalPath := "/".intercalate (a.chalModule.splitOn ".") ++ ".lean"
-  let some chalSrc := a.files.lookup chalPath | throw s!"core/{chalPath} not found"
+/-- Builds the approved Challenge, reads its obligations from what Lean built, and checks each
+Challenge generated for `cases` the same way. Returns `a` with the obligations and the checked texts. -/
+def leanCheck (a : Approved) (casesDir : System.FilePath) (cases : List String) (log : System.FilePath)
+    (packages : Option ResolvedPackages) (seed : System.FilePath) : ExceptT String IO Approved := do
+  let free (paths : List String) : ExceptT String IO Unit :=
+    for p in paths do
+      if a.files.any (·.1 == p) then throw s!"core/{p} exists; the runner writes that path"
   let dir ← IO.FS.createTempDir
   try
     IO.FS.writeFile log ""
@@ -580,64 +576,48 @@ def leanCheck (a : Approved) (gens : List Output.Gen) (log : System.FilePath)
       unless out.exitCode == 0 do
         let err := ((text.splitOn "\n").find? (·.startsWith "error:")).getD ""
         throw s!"lake build of {what} failed: {err} ({log})"
-    build "the Challenge module and the cross-check's probes" (a.files ++ first)
-      (a.chalModule :: first.map (moduleOf ·.1))
+    build "the Challenge module" a.files [a.chalModule]
     copySpecBuild dir seed
     initSearchPath (← findSysroot) (searchPath dir packages)
-    let load {α : Type} [Detach α] (m : String)
-        (act : Environment → List String → List CrossCheck.Decl → ExceptT String IO α) :
-        ExceptT String IO α :=
-      withImport m fun env => do
-        let some (imps, ds) := CrossCheck.built env m.toName
-          | throw s!"{m}: not in the environment that imports it"
-        act env imps ds
-    let check (aenv : Environment) (am m : String) (g : Output.Gen)
-        (judge : List Output.OutProblem → ExceptT String IO Unit) : ExceptT String IO Unit := do
-      let want ← ExceptT.adapt (s!"{g.what}: {·}") (ExceptT.mk (Output.wantTypes aenv am.toName g.wants))
-      let (imps, found) := Output.theoremsOf (← Output.readOwnData m.toName)
-      judge (Output.outProblems Output.sameType want g.imports imps found)
+    let own ← Output.readOwnData a.chalModule.toName
+    let declared := own.constants.toList.map fun c => (c.name.toString, Output.kindOf c)
+    if let p :: ps := Output.challengeProblems a.thm a.defs declared then
+      throw ("; ".intercalate ((p :: ps).map (·.text)))
+    let spec := (Output.theoremsOf own).1.filter (· != "Init")
     -- One environment at a time. Lean maps an `.olean` at the address it was written for, so an
     -- import while another environment holds the same files reads and relocates all of Mathlib.
-    let decls ← load a.chalModule fun _ imps ds => do
-      let ps := CrossCheck.problems a.challenge a.defs imps ds
-      unless ps.isEmpty do
-        throw ("the refutation reader read the Challenge otherwise than Lean built it: " ++
-          "; ".intercalate (ps.map (·.text)).eraseDups)
-      return ds.length
-    for p in CrossCheck.probes do
-      load (moduleOf p.path) fun _ pi pd => do
-        unless p.caught pi pd do
-          let found := (CrossCheck.problems p.lines p.defs pi pd).map (·.text)
-          throw (s!"the cross-check missed a known misread in {p.path}: " ++
-            s!"expected {p.expect}, found {found}")
-    build "the generated Challenges and the output check's probes" second (second.map (moduleOf ·.1))
-    withImport a.chalModule fun approvedEnv => do
+    let obligations ← withImport a.chalModule fun env => do
+      let os ← ExceptT.mk (Output.obligationsOf env a.thm.toName)
+      ExceptT.mk (pure (Output.textsOf os))
+    let a := { a with obligations, spec, imports := a.imports ++ spec }
+    let gens ← generatedFor a casesDir cases
+    let numbered := (List.range gens.length).zip gens
+    let genPath (k : Nat) : String := s!"Challenge/MutantsOutput{k}.lean"
+    let probes ← match Output.refutationGen a.imports a.defs obligations a.names,
+        refutation a.defs obligations a.names with
+      | .ok g, .ok rs => pure (Output.outProbes g rs)
+      | .error e, _ | _, .error e => throw e
+    let files := numbered.map (fun (k, g) => (genPath k, g.text)) ++ probes.map fun p => (p.path, p.gen.text)
+    free (files.map (·.1))
+    build "the generated Challenges and the output check's probes" files (files.map (moduleOf ·.1))
+    withImport a.chalModule fun env => do
+      let approved ← ExceptT.mk (Output.obligationsOf env a.thm.toName)
+      let check (path : String) (g : Output.Gen) : ExceptT String IO (List Output.OutProblem) := do
+        let want ← ExceptT.adapt (s!"{g.what}: {·}") (ExceptT.mk (Output.wantTypes env approved g.wants))
+        let (imps, found) := Output.theoremsOf (← Output.readOwnData (moduleOf path).toName)
+        return Output.outProblems Output.sameType want g.imports imps found
       for (k, g) in numbered do
-        check approvedEnv a.chalModule (moduleOf (genPath k)) g fun ps =>
-          unless ps.isEmpty do
-            throw (s!"{g.what}, as Lean built it, does not state what it must: " ++
-              "; ".intercalate (ps.map (·.text)))
-    for (p, g, gp) in outProbes do
-      withImport (moduleOf p.path) fun aenv => check aenv (moduleOf p.path) (moduleOf gp) g fun ps => do
-        let found := ps.map (·.key)
+        let ps ← check (genPath k) g
+        unless ps.isEmpty do
+          throw (s!"{g.what}, as Lean built it, does not state what it must: " ++
+            "; ".intercalate (ps.map (·.text)))
+      for p in probes do
+        let found := (← check p.path p.gen).map (·.key)
         unless p.expect.all found.contains do
-          throw s!"the output check missed a known misread in {p.path}: expected {p.expect}, found {found}"
-    -- Last, because an environment with its extensions loaded can never be freed.
-    let penv ← Output.parseEnv (CrossCheck.importNames a.challenge)
-    let parsed (src : String) :
-        ExceptT String IO (List (Nat × String) × List String × List Output.Cmd) :=
-      ExceptT.adapt (s!"Lean's parser stops: {·}") (ExceptT.mk (Output.readParse penv src))
-    let (hdr, pimps, cmds) ← parsed chalSrc
-    let pps := Output.parseProblems a.challenge hdr pimps cmds
-    unless pps.isEmpty do
-      throw ("the refutation reader read the Challenge otherwise than Lean's parser: " ++
-        "; ".intercalate (pps.map (·.text)))
-    for p in Output.parseProbes do
-      let (h, i, c) ← parsed p.source
-      let found := (Output.parseProblems p.lines h i c).map (·.key)
-      unless p.expect.all found.contains do
-        throw s!"the parse check missed a known misread in probe {p.name}: expected {p.expect}, found {found}"
-    return { decls, commands := cmds.length, gens := gens.length }
+          throw s!"the output check missed a known misstatement in {p.path}: expected {p.expect}, found {found}"
+    IO.println (s!"generated Challenges (as Lean built them): {gens.length} state what they must, " ++
+      s!"{probes.length} probes caught")
+    return { a with checked := gens.map (·.text) }
   finally
     IO.FS.removeDirAll dir
 
@@ -757,11 +737,11 @@ def reportLines (scope : Scope) (control : Run) (cases : List String) (rs : List
   let cheats := (rs.filter fun r => r.ok && r.judged matches .ran _ (some _) _).length
   let pass := runPasses scope control cases rs theorems
   let titled (title : String) (ls : List String) : List String := if ls.isEmpty then [] else title :: ls
-  ("\nCHALLENGE THEOREM               BROKEN BY (refuted)" :: table ++
+  ("\nOBLIGATION                      BROKEN BY (refuted)" :: table ++
     titled "\nKNOWN GAPS (the approved Challenge still accepts the mutant)" gapLines ++
-    titled ("\nUNEXPECTED SURVIVORS (the approved Challenge still accepts the mutant: a theorem is " ++
-      "too weak, or the mutant changes nothing the theorems state)") (unexpected.map (clean ·.1)) ++
-    titled "\nUNBROKEN THEOREMS (no case refutes them: add a mutant case that breaks each)"
+    titled ("\nUNEXPECTED SURVIVORS (the approved Challenge still accepts the mutant: an obligation is " ++
+      "too weak, or the mutant changes nothing the obligations state)") (unexpected.map (clean ·.1)) ++
+    titled "\nUNBROKEN OBLIGATIONS (no case refutes them: add a mutant case that breaks each)"
       (unbrokenNow.map clean) ++
     [if pass then
       s!"\nmutants: all {rs.length} cases as expected, {refuted} refuted, {gaps.length} known gap(s), {cheats} cheat case(s) rejected ({secs}s)"
@@ -811,22 +791,17 @@ def readApproved (root : System.FilePath) (skip : String → Bool := fun _ => fa
   let config ← match Json.parse (← IO.FS.readFile (core / "comparator.json")) with
     | .ok j => pure j
     | .error e => throw s!"core/comparator.json: {e}"
-  -- The runner reads one theorem per obligation, and the approved `Challenge.Core` has one for all.
-  -- `Mitos.Spec.correct_iff_twelve` restates this file's list and proves it equivalent to
-  -- `Mitos.Spec.Correct`. Nothing compares the file with that theorem, so an edit here needs review.
-  let chalModule := "Challenge.Resolver"
-  let chalPath := "/".intercalate (chalModule.splitOn ".") ++ ".lean"
-  let some chalSrc := files.lookup chalPath | throw s!"core/{chalPath} not found"
-  let challenge ← match readChallenge chalSrc with
-    | .ok ls => pure ls
-    | .error e => throw s!"core/{chalPath}: {e}"
-  let theorems := challenge.filterMap fun | .thm n _ _ => some n | _ => none
-  let defs ← match config.getObjValAs? (Array String) "definition_names" with
-    | .ok ds => pure ds.toList
-    | .error _ => pure []
-  if let some e := unqualified challenge defs then throw s!"core/{chalPath}: {e}"
-  return { toolchain, files, config, chalModule, challenge, theorems, defs,
-           impls := implModules (files.map (·.1)) }
+  let names (key : String) : ExceptT String IO (List String) :=
+    match config.getObjValAs? (Array String) key with
+    | .ok ns => pure ns.toList
+    | .error e => throw s!"core/comparator.json: {key}: {e}"
+  let chalModule ← match config.getObjValAs? String "challenge_module" with
+    | .ok m => pure m
+    | .error e => throw s!"core/comparator.json: challenge_module: {e}"
+  let [thm] ← names "theorem_names"
+    | throw "core/comparator.json: theorem_names must name one theorem, that every obligation holds"
+  return { toolchain, files, config, chalModule, thm, defs := ← names "definition_names",
+           imports := implModules (files.map (·.1)) }
 
 def runMain (args : List String) (seed : System.FilePath) : IO UInt32 := do
   if let "--aggregate" :: files := args then return ← runAggregate files
@@ -870,22 +845,16 @@ def runMain (args : List String) (seed : System.FilePath) : IO UInt32 := do
   if cases.isEmpty then
     IO.eprintln s!"mitos-mutants: shard {(cfg.shard.map (·.render)).getD ""} of {allCases.length} case(s) holds none"
     return 2
-  let gens ← generatedFor a casesDir cases
   let t0 ← IO.monoMsNow
   -- The test driver prepares beside a judging run in the same checkout, so each has its own log.
   let logName := if cfg.prepare.isSome then "prepare.log" else "challenge.log"
-  let checked ← try (leanCheck a gens (logDir / logName) packages seed).run
+  let checked ← try (leanCheck a casesDir cases (logDir / logName) packages seed).run
     catch e => pure (.error (toString e))
   let a ← match checked with
-  | .ok c =>
+  | .ok a =>
     let secs := ((← IO.monoMsNow) - t0 + 50) / 100
-    IO.println (s!"challenge (reader against Lean's build): AGREE on {c.decls} declarations, " ++
-      s!"{CrossCheck.probes.length} probes caught")
-    IO.println (s!"challenge (reader against Lean's parse): AGREE on {c.commands} commands, " ++
-      s!"{Output.parseProbes.length} probes caught")
-    IO.println (s!"generated Challenges (as Lean built them): {c.gens} state what they must, " ++
-      s!"{Output.outProbes.length} probes caught ({secs / 10}.{secs % 10}s)")
-    pure { a with checked := gens.map (·.text) }
+    IO.println s!"challenge: {a.thm} states {a.obligations.length} obligations ({secs / 10}.{secs % 10}s)"
+    pure a
   | .error e =>
     IO.eprintln s!"mitos-mutants: core/{"/".intercalate (a.chalModule.splitOn ".")}.lean: {clean e}"
     return 2
@@ -894,9 +863,9 @@ def runMain (args : List String) (seed : System.FilePath) : IO UInt32 := do
   let scope := Scope.ofRun cfg.cases cfg.shard.isSome
   if let some out := cfg.prepare then
     let (code, ms) ← writeWorkspaces env a casesDir out cases packages
-    let missing := scope.gaps (unclaimed a.theorems ms)
+    let missing := scope.gaps (unclaimed a.names ms)
     for t in missing do
-      IO.eprintln s!"{clean t}: no case with breaks= and no rejects= names this theorem"
+      IO.eprintln s!"{clean t}: no case with breaks= and no rejects= names this obligation"
     return if code == 0 && missing.isEmpty then 0 else 1
   let start ← IO.monoMsNow
   let w := caseWidth cases
@@ -937,11 +906,11 @@ def runMain (args : List String) (seed : System.FilePath) : IO UInt32 := do
   let results : Array Result := (← recorded.get).map (·.result)
   let rs := results.toList
   let total := ((← IO.monoMsNow) - start) / 1000
-  let (report, pass) := reportLines scope control cases rs a.theorems total
+  let (report, pass) := reportLines scope control cases rs a.names total
   for l in report do IO.println l
   if let some shard := cfg.shard then
     IO.FS.writeFile recordFile <| Aggregate.encode
-      { shard, paranoid := cfg.paranoid, secs := total, control, theorems := a.theorems,
+      { shard, paranoid := cfg.paranoid, secs := total, control, theorems := a.names,
         cases := allCases, results := (← recorded.get).toList }
   return if pass then 0 else 1
 

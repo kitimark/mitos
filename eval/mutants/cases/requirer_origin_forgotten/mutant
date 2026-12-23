@@ -1,5 +1,5 @@
 why=Records only the provision's origin, so retracting the requirement's declaration leaves its edge in place.
-breaks=resolve_assumptions_exact resolve_retract_exact
+breaks=resolve_assumptions_exact
 file=Mitos/Impl/Resolve.lean
 find=[r.origin, p.origin].dedup
 replace=[p.origin]

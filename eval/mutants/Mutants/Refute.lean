@@ -84,8 +84,8 @@ def renderBreaks (m : Mutant) (ts : List String) : String :=
 def sampleMutant : Mutant :=
   { why := "w", expect := .survives "g", edits := [⟨"Mitos/Impl/Resolve.lean", "a", "b"⟩] }
 
-#guard (parse (renderBreaks sampleMutant ["resolve_sound", "resolve_total"])).toOption ==
-  some { sampleMutant with expect := .breaks ["resolve_sound", "resolve_total"] }
+#guard (parse (renderBreaks sampleMutant ["resolve_sound", "resolve_complete"])).toOption ==
+  some { sampleMutant with expect := .breaks ["resolve_sound", "resolve_complete"] }
 
 /-- What the search program printed. -/
 structure Report where
@@ -122,16 +122,15 @@ def sampleReport : Report :=
   { tried := 3, first := some ("resolve_sound", 2), found := [("resolve_sound", 2)] }
 
 #guard (readReport ("warning: x\nsearch: tried 3\nsearch: first resolve_sound 2\n" ++
-    "search: found resolve_sound 2\nsearch: missing resolve_total\n")).toOption ==
-  some { sampleReport with missing := ["resolve_total"] }
+    "search: found resolve_sound 2\nsearch: missing resolve_complete\n")).toOption ==
+  some { sampleReport with missing := ["resolve_complete"] }
 #guard (readReport "search: tried x\n").toOption == none
 #guard (readReport "search: found resolve_sound 2\n").toOption == none
 
 /-- The theorems the search decides; it prints any other name of `breaks=` as missing. -/
 def decided : List String :=
-  ["resolve_sound", "resolve_complete", "resolve_unresolved_exact", "resolve_total",
-    "resolve_assumptions_exact", "resolve_status_honest", "resolve_retract_exact",
-    "resolve_edges_nodup", "resolve_unresolved_nodup", "resolve_assumptions_nodup"]
+  ["resolve_sound", "resolve_complete", "resolve_unresolved_exact", "resolve_assumptions_exact",
+    "resolve_status_honest", "resolve_edges_nodup", "resolve_unresolved_nodup", "resolve_assumptions_nodup"]
 
 inductive Outcome where
   /-- A `Refute.lean` for `found`; `missing` are the `breaks=` theorems it has none for. -/
