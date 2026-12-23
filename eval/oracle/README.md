@@ -130,7 +130,7 @@ them.
   filled module cache, and commit what it writes:
 
   ```text
-  eval/oracle/trace/fetch-pins.sh "$PWD/eval/oracle/testdata/upstream"
+  eval/oracle/trace/fetch-pins.sh "$PWD/eval/oracle/testdata/upstream/ProtoRpc"
   cd eval/oracle/protorpc
   go test ./...
   go run . [--check] ../../../examples/acme/Models/ProtoRpc/Corpus
@@ -187,15 +187,15 @@ imports and their Lake providers. `refresh.sh` does not write them either.
 **The Lean declaration labels.** [`leandecl/`](leandecl/README.md) holds the hand labels of the uses
 of three Lean declarations, with their proof dependencies. `refresh.sh` does not write them either.
 
-**The upstream stubs and protos.** [`testdata/upstream/`](testdata/upstream/) checks the GoGrpcStub
-and ProtoRpc oracles on 12 generated stubs and 12 `.proto` files of Kubernetes, grpc-go, argo-cd,
-etcd, Prometheus, the GitHub CLI and Traefik. The model corpora hold only cases written here, so no
-upstream file is committed: `pins.tsv` names each file by its commit, path, blob and licence, and
-`trace/fetch-pins.sh` puts them in `testdata/upstream/repos/`, which Git ignores. `GoGrpcStub.tsv`
-and `ProtoRpc.tsv` are the rows each oracle reads, with the file's `repository/path` as the case.
-`TestUpstreamGoGrpcStub`, which `test.sh` runs, compares the first, and `protorpc/`'s
-`TestUpstream`, run by hand as above, compares the second. Gate 7 does not run a plugin on these
-files.
+**The upstream files.** [`testdata/upstream/`](testdata/upstream/) checks the oracles of GhaUses,
+GoEnv, GoGrpcStub, GoImport and ProtoRpc on files of the pinned repositories, such as Kubernetes,
+grpc-go, argo-cd, etcd, Prometheus, the GitHub CLI and Traefik. The model corpora hold only cases
+written here, so no upstream file is committed. Each model has a folder `<M>/`: its `pins.tsv` names
+each file by its commit, path, blob and licence, `trace/fetch-pins.sh` puts the files in
+`<M>/repos/`, which Git ignores, and `want.tsv` lists the rows that the oracle reads, with the
+file's `repository/path` as the case. `TestUpstream`, which `test.sh` runs, compares them for the
+four oracles of this module, and `protorpc/`'s `TestUpstream`, run by hand as above, compares
+ProtoRpc. Gate 7 does not run a plugin on these files.
 
 **The Lean impact labels.** [`leanimpact/`](leanimpact/README.md) holds the hand labels of Lean import
 paths and module impact. `refresh.sh` does not write them either.
