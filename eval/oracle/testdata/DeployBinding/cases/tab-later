@@ -1,0 +1,6 @@
+environment: production
+workload: checkout
+env:
+  - name: A
+    value:
+    	x: y

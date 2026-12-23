@@ -1,0 +1,16 @@
+environment: staging
+workload: billing
+env:
+  - name: LEDGER_ADDR
+    value: ledger:50051
+  - name: MAIL_ADDR
+    valueFrom:
+      secretKeyRef:
+        name: mail
+        key: addr
+  - name: TAX_ADDR
+  - name: RATES_ADDR
+    service: rates
+    namespace: shared
+  - name: AUDIT_ADDR
+    service: audit

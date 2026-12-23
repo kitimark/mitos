@@ -1,0 +1,3 @@
+environment: null
+workload: billing
+program: example.test/shop/cmd/billing

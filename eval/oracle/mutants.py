@@ -54,7 +54,7 @@ mutants = [
     ("ghauses refuses only a repeated uses", "ghauses.lean", "    if t ∈ ts then", "    if t = \"uses\" ∧ t ∈ ts then"),
     ("ghauses reads the first of two documents", "ghauses.lean", "  let #[doc] := docs | throw", "  let some doc := docs[0]? | throw"),
     ("ghauses leaves aliases unresolved", "ghauses.lean", "TokenParser.parseYaml src", "TokenParser.parseYamlRaw src"),
-    ("a refusal of ghauses is lost", "ghauses.go", "reading{err: fmt.Errorf(\"ghauses.lean refuses it: %s\", *answer.Refused)}", "reading{}"),
+    ("a refusal of ghauses is lost", "ghauses.go", "reading{err: fmt.Errorf(\"%s refuses it: %s\", program, *answer.Refused)}", "reading{}"),
     ("leanheader keeps the offsets of the text with no CRLF", "leanheader.lean", "    | '\\r' :: '\\n' :: rest => raw := raw + 2; left := left - 1; cs := rest\n", ""),
     ("leanheader ignores a message about a modifier", "leanheader.lean", "messages.toList.head?", "(messages.toList.drop 9).head?"),
     ("leanheader ignores Lake", "leanheader.lean", "  if lake.error?.isNone && lean", "  if true || lake.error?.isNone && lean"),
@@ -153,6 +153,20 @@ mutants = [
     ("the leanimpact case of the isolated root vanishes", "leanimpact/testdata/workspace/outcomes.tsv", "app\tbase\timpact\tapp/App/Alone.lean\t-\tnone\n", ""),
     ("a leanimpact label calls agreeing providers sure", "leanimpact/testdata/workspace/impact.tsv", "Wild.UseTwin\t2\tusetwin-1\tno", "Wild.UseTwin\t2\tusetwin-1\tyes"),
     ("a leanimpact context vanishes", "leanimpact/testdata/workspace/contexts.tsv", "app\tapp\t.\tall\n", ""),
+    ("deploybinding drops the second item", "deploybinding.lean", "(← split rest).mapM", "((← split rest).take 1).mapM"),
+    ("deploybinding takes the service of the first item", "deploybinding.lean", "(\"key\", i.key), (\"service\", v)]", "(\"key\", i.key), (\"service\", (is.findSome? fun i => match i.rest with | .service v => some v | _ => none).getD v)]"),
+    ("deploybinding hides an item gap", "deploybinding.lean", "let os ← answer src", "let os := (← answer src).filter fun o => o.fields.map (·.1) ≠ [\"environment\", \"workload\", \"key\", \"at\"]"),
+    ("deploybinding hides an entry gap", "deploybinding.lean", "    return entryGaps h", "    return []"),
+    ("a file gap of deploybinding needs only one word", "deploybinding.lean", "| some n, some _ =>", "| some n, _ =>"),
+    ("deploybinding accepts a carriage return", "deploybinding.lean", "(0x0b ≤ n && n ≤ 0x1f)", "(0x0b ≤ n && n ≤ 0x1f && n ≠ 0x0d)"),
+    ("deploybinding ignores a word in a deeper line", "deploybinding.lean", "if h.body.any fun l => holds", "if (h.body.filter (!startsBlank ·)).any fun l => holds"),
+    ("deploybinding reads the first line of a longer service", "deploybinding.lean", "      | [], some value =>", "      | _, some value =>"),
+    ("deploybinding accepts any line in an item", "deploybinding.lean", "(plainKey l).isNone || ", ""),
+    ("deploybinding accepts text after a closing quote", "deploybinding.lean", "cs.getLast? = some q && safe cs.dropLast", "cs.contains q"),
+    ("deploybinding ignores a second name", "deploybinding.lean", " || (!deeper l && plainKey l = some \"name\")", ""),
+    ("deploybinding skips a line of tabs", "deploybinding.lean", "(l.chars.dropWhile (· = ' ')).head?.all (· = '#')", "(l.chars.dropWhile blank).head?.all (· = '#')"),
+    ("deploybinding accepts a template", "deploybinding.lean", " && (src.splitOn \"{{\").length = 1", ""),
+    ("deploybinding trusts the lines alone", "deploybinding.lean", "    unless agrees h b (← nodes) do throw \"its nodes hold other texts than its lines\"\n", ""),
     ("a new import has no leanimpact label", "leanimpact/testdata/workspace/repos/app/App/Alone.lean", "def alone := 0", "import Left.Base\ndef alone := 0"),
 ]
 
@@ -172,11 +186,15 @@ def run(i, mutant):
     p.write_text(text.replace(old, new))
     package = "./" + file.split("/")[0] if "/" in file else "."
     # One failing test catches the mutant, so -failfast skips only tests that cannot change the verdict.
-    # Each GhaUses and LeanImport subtest starts Lean. A mutant of another file must fail without them,
-    # but for a rule of expected.go that only LeanImport's rows use.
-    leans = {"GhaUses": "ghauses.", "LeanImport": "leanheader."}
-    skipped = [m for m, own in leans.items() if not file.startswith(own) and not (m == "LeanImport" and "lean.header" in old)]
-    skip = ["-skip", "/^(" + "|".join(skipped) + ")$"]
+    # Each subtest of a Lean oracle starts Lean. A mutant runs those of its own files only, so one of the
+    # shared Go files must fail another test, but for a rule of expected.go that only LeanImport's rows use.
+    leans = {
+        "GhaUses": ["ghauses.lean", "ghauses.go"],
+        "DeployBinding": ["deploybinding.lean", "deploybinding.go", "ghauses.go"],
+        "LeanImport": ["leanheader.lean", "leanheader.go"],
+    }
+    own = [m for m, files in leans.items() if file in files] or (["LeanImport"] if "lean.header" in old else [])
+    skip = ["-skip", "/^(" + "|".join(m for m in leans if m not in own) + ")$"]
     r = subprocess.run(["go", "test", "-count=1", "-failfast", *skip, package], cwd=dir, env=env, capture_output=True, text=True)
     shutil.rmtree(dir)
     return r.returncode != 0

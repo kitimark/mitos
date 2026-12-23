@@ -16,7 +16,7 @@ const upstream = "testdata/upstream"
 
 // readHere lists the models of upstream/ whose oracle is in this module. ProtoRpc's is in protorpc/,
 // whose TestUpstream reads testdata/upstream/ProtoRpc.
-var readHere = []string{"GhaUses", "GoEnv", "GoGrpcStub", "GoImport", "LeanImport"}
+var readHere = []string{"DeployBinding", "GhaUses", "GoEnv", "GoGrpcStub", "GoImport", "LeanImport"}
 
 // upstreamFiles gives each file of a fixture's pins.tsv as repository/path, and fails, and does not
 // skip, when one is not fetched, so that a run without the files is never a pass.

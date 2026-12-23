@@ -1,0 +1,11 @@
+environment: production
+workload: checkout
+"program": example.test/a
+replicas : 3
+ports:	[
+  - x: {
+	y
+- z
+---
+größe: 3
+}

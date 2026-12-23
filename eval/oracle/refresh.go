@@ -24,11 +24,12 @@ type oracle struct {
 }
 
 var oracles = map[string]oracle{
-	"GoImport":   {each(goImport), goTool},
-	"GoEnv":      {each(goEnv), goTool},
-	"GoGrpcStub": {each(goGrpcStub), goTool},
-	"GhaUses":    {ghaUses, ghaUsesTool},
-	"LeanImport": {leanHeader, leanHeaderTool},
+	"GoImport":      {each(goImport), goTool},
+	"GoEnv":         {each(goEnv), goTool},
+	"GoGrpcStub":    {each(goGrpcStub), goTool},
+	"GhaUses":       {ghaUses, l4yamlTool},
+	"DeployBinding": {deployBinding, l4yamlTool},
+	"LeanImport":    {leanHeader, leanHeaderTool},
 }
 
 func each(read func(file string) ([]Observation, error)) func([]string) ([]reading, error) {

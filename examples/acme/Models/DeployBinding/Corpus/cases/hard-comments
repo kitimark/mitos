@@ -1,0 +1,17 @@
+# é: owned by billing
+   
+environment: staging
+  # below
+workload: billing
+    
+env:
+# the ledger
+  - name: LEDGER_ADDR
+
+      # 北 "open
+    service: ledger
+  # - name: OLD_ADDR
+  #   service: old
+  - name: MAIL_ADDR
+    service: mail
+# end

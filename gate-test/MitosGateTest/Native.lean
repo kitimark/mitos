@@ -14,49 +14,34 @@ open System (FilePath)
 def required : List String :=
   [".github/scripts/land-command/test_land.py", "gate/workflow-tree-check.py"]
 
-/-- Each obligation belongs to exactly one driver. An absent family has no
-shards. An active family must have enough obligations for every residue. -/
-def capacity (paths : List String) (count : Option Nat) : Bool :=
-  match count with
-  | none => paths.isEmpty
-  | some n => decide (0 < n ∧ n ≤ paths.length)
+/-- Every one of `count` shards gets at least one of `paths`. -/
+def capacity (paths : List String) (count : Nat) : Bool :=
+  decide (0 < count ∧ count ≤ paths.length)
 
-def covers (inventory old new : List String) (before after : Option Nat) : Bool :=
-  DecideList.sameNames inventory (old ++ new) && capacity old before && capacity new after
+/-- `paths` lists each obligation of `inventory` exactly once and fills `count` shards. -/
+def covers (inventory paths : List String) (count : Nat) : Bool :=
+  DecideList.sameNames inventory paths && capacity paths count
 
-def partitions (paths : List String) : Option Nat → List (List String)
-  | none => []
-  | some n => if 0 < n then (List.range n).map (byMod paths n) else []
+def partitions (paths : List String) (count : Nat) : List (List String) :=
+  (List.range count).map (byMod paths count)
 
-theorem native_cutover : covers required [] required none (some 1) = true := by decide +kernel
+theorem required_covered : covers required required 1 = true := by decide +kernel
 
-theorem capacity_spec {paths : List String} {n : Option Nat} (h : capacity paths n) :
+theorem capacity_spec {paths : List String} {n : Nat} (h : capacity paths n) :
     (partitions paths n).flatten.Perm paths ∧ ∀ shard ∈ partitions paths n, shard ≠ [] := by
-  cases n with
-  | none => simp [capacity] at h; simp [partitions, h]
-  | some n =>
-    simp [capacity] at h
-    simp only [partitions, h.1, ↓reduceIte, ← List.flatMap_def]
-    exact ⟨byMod_join_perm paths h.1, fun shard hs => by
-      obtain ⟨k, hk, rfl⟩ := List.mem_map.mp hs
-      exact byMod_ne_nil_of_length h.1 (List.mem_range.mp hk) h.2⟩
+  simp only [capacity, decide_eq_true_eq] at h
+  simp only [partitions, ← List.flatMap_def]
+  exact ⟨byMod_join_perm paths h.1, fun shard hs => by
+    obtain ⟨k, hk, rfl⟩ := List.mem_map.mp hs
+    exact byMod_ne_nil_of_length h.1 (List.mem_range.mp hk) h.2⟩
 
-theorem coverage {inventory old new : List String} {before after : Option Nat}
-    (h : covers inventory old new before after) :
-    let shards := partitions old before ++ partitions new after
-    shards.flatten.Perm inventory ∧ shards.flatten.Nodup ∧
-      (∀ shard ∈ shards, shard ≠ []) ∧ (before = none → new.Perm inventory) := by
+theorem coverage {inventory paths : List String} {count : Nat} (h : covers inventory paths count) :
+    let shards := partitions paths count
+    shards.flatten.Perm inventory ∧ shards.flatten.Nodup ∧ ∀ shard ∈ shards, shard ≠ [] := by
   simp only [covers, Bool.and_eq_true, DecideList.sameNames_iff] at h
-  obtain ⟨⟨⟨nd, unique, same⟩, left⟩, right⟩ := h
-  have both := ((List.perm_ext_iff_of_nodup nd unique).mpr same).symm
-  have hp := ((capacity_spec left).1.append (capacity_spec right).1).trans both
-  simp only [List.flatten_append]
-  refine ⟨hp, hp.nodup_iff.mpr nd, ?_, ?_⟩
-  · intro s hs
-    exact (List.mem_append.mp hs).elim ((capacity_spec left).2 s) ((capacity_spec right).2 s)
-  · intro off
-    simp [off, capacity] at left
-    simpa [left] using both
+  obtain ⟨⟨nd, unique, same⟩, enough⟩ := h
+  have hp := (capacity_spec enough).1.trans ((List.perm_ext_iff_of_nodup nd unique).mpr same).symm
+  exact ⟨hp, hp.nodup_iff.mpr nd, (capacity_spec enough).2⟩
 
 /-- The same selection API and order as the ordinary driver and the receiver. -/
 def select (xs : List SuiteEntry) (s : Shard) : List SuiteEntry :=
@@ -158,7 +143,7 @@ def execute (root : FilePath) (discover : IO (List SuiteEntry)) (obligations : L
   let inventory ← discover
   if inventory.isEmpty then throw <| IO.userError "the suite inventory is empty"
   let paths := inventory.map (·.path)
-  unless covers obligations [] paths none (some shard.modulus) do
+  unless covers obligations paths shard.modulus do
     throw <| IO.userError "a shard would be empty or an obligation duplicated"
   let original ← snapshot root inventory
   for entry in inventory, bytes in original.2 do
@@ -195,7 +180,7 @@ def run (root : FilePath) (args : List String) : IO UInt32 := do
     let discover := SuitesCli.nativeInventory root
     if opts.list then
       let inventory ← discover
-      unless covers required [] (inventory.map (·.path)) none (some sh.modulus) do
+      unless covers required (inventory.map (·.path)) sh.modulus do
         throw <| IO.userError "invalid native inventory or empty shard"
       for entry in select inventory sh do IO.println entry.path
       return 0

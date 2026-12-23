@@ -1,0 +1,6 @@
+environment: production
+workload: checkout
+env:
+  - name: A
+    service: north
+replicas: 2

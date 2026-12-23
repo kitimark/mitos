@@ -1,0 +1,4 @@
+environment: staging
+workload: billing
+  canary
+program: example.test/shop/cmd/billing

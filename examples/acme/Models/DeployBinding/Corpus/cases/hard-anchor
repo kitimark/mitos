@@ -1,0 +1,6 @@
+environment: staging
+workload: billing
+env: &keys
+  - name: LEDGER_ADDR
+    service: ledger
+copy: *keys

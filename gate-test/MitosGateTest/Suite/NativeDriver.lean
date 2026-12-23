@@ -180,21 +180,18 @@ def tamperCases (ctx : Context) : CheckM Unit := do
 
 def plans : CheckM Unit := do
   let required := Native.required
-  expect "a cutover is complete" (Native.covers required [] required none (some 1))
-  expect "zero capacity cannot stand for retirement" (!Native.covers required [] required (some 0) (some 1))
-  expect "both drivers together may cover the inventory" (Native.covers required
-    (required.take 1) (required.drop 1) (some 1) (some 1))
-  expect "the two remaining children cannot fill three shards"
-    (!Native.covers required [] required none (some 3))
-  expect "neither driver may omit a child" (!Native.covers required [] required.tail none (some 1))
-  expect "the two drivers cannot claim the same child" (!Native.covers required
-    (required.take 1) required (some 1) (some 1))
+  expect "the required children fill one shard" (Native.covers required required 1)
+  expect "zero shards cover nothing" (!Native.covers required required 0)
+  expect "the two children cannot fill three shards" (!Native.covers required required 3)
+  expect "the driver may not omit a child" (!Native.covers required required.tail 1)
+  expect "the driver may not claim a child twice"
+    (!Native.covers required (required.take 1 ++ required) 1)
   let mut ok := true
   for n in List.range 16 do
     let names := (List.range n).map toString
     for count in [1, 2, 3, 4, 5] do
-      let groups := Native.partitions names (some count)
-      unless Native.capacity names (some count) == decide (n ≥ count) do ok := false
+      let groups := Native.partitions names count
+      unless Native.capacity names count == decide (n ≥ count) do ok := false
       for k in List.range count do
         let oracle := ((List.range n).map (k + · * count)).filter (· < n)
         unless groups[k]? == some (oracle.map toString) do ok := false
