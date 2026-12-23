@@ -8,8 +8,8 @@ public import MitosRun.LeanPilot.Provider
 # The role of a Lean file in the pilot (#1390)
 
 `Header` reads a file's bytes and never its path, so two files with the same bytes give the same
-imports. What the path adds is the role. `Mitos.Role` has no class for a cheat fixture, and it is
-part of admission, which the pilot stays out of, so the pilot has its own five classes.
+imports. What the path adds is the role. `Mitos.Role` is part of admission, which the pilot stays out
+of, so the pilot has its own five classes. The policy for admission is `Models/LeanFiles.lean`.
 -/
 
 namespace MitosRun.LeanPilot

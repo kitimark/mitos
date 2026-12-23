@@ -159,21 +159,23 @@ theorem moved_provision_not_evidenced :
     simp only [Chain.bound, List.cons_append, List.nil_append, List.mem_cons, true_or, or_true]))
     (by decide)
 
-/-- One declaration, with the same bytes and the same mark, at four paths that differ in role. -/
+/-- One declaration, with the same bytes and the same mark, at six paths that differ in role. -/
 def twin (path : String) (role : Role) : Reading :=
   { repo := "north", rev := "e", path, text := "Health", origin := .extractor "GoServer", role
     types := [one "server" .runtime "rpc"], mark := ⟨"server", [("name", ⟨0, 6⟩)]⟩ }
 
 def twins : List Reading :=
   [twin "server.go" .source, twin "server_test.go" .test, twin "examples/server.go" .example,
-    twin "health.pb.go" .generated]
+    twin "health.pb.go" .generated, twin "third_party/server.go" .vendored,
+    twin "attacks/server.go" .fixture]
 
 def serverRows : List ViewRow := [⟨"server", .provides, "rpc"⟩]
 
-/-- Equal bytes stay four facts, each with its own path, role and scope. -/
+/-- Equal bytes stay six facts, each with its own path, role and scope. -/
 theorem facts_twins : (facts serverRows twins).map (fun l => (l.id, l.path, l.role, l.fact.scope)) =
     [(0, "server.go", .source, .runtime), (1, "server_test.go", .test, .test),
-      (2, "examples/server.go", .example, .dev), (3, "health.pb.go", .generated, .runtime)] := by
+      (2, "examples/server.go", .example, .dev), (3, "health.pb.go", .generated, .runtime),
+      (4, "third_party/server.go", .vendored, .runtime), (5, "attacks/server.go", .fixture, .test)] := by
   decide
 
 /-- Only the source file registers the service. -/
@@ -181,9 +183,9 @@ theorem registrations_twins :
     (registrations ⟨"rpc", "Health"⟩ (facts serverRows twins)).map (·.id) = [0] := by
   decide
 
-/-- Without the source file there is no registration, though three files still declare it. -/
+/-- Without the source file there is no registration, though five files still declare it. -/
 theorem no_registration_without_source :
-    (facts serverRows twins.tail).length = 3 ∧
+    (facts serverRows twins.tail).length = 5 ∧
       registrations ⟨"rpc", "Health"⟩ (facts serverRows twins.tail) = [] := by
   decide
 

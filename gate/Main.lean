@@ -76,9 +76,10 @@ def usage : String := s!"usage:
   mitos-gate extract select --workspace <dir> [--plugin <P>]... [--mitos-root <dir>] [--seconds N] [--keep] -- <path>...
                                                  <path><TAB><plugin><TAB><class> for each path whose name a
                                                  plugin's model reads (default: every plugin in
-                                                 Plugins/). The class is source, test, example or
-                                                 generated, or why the model's policy leaves the file
-                                                 out: vendored, testdata or ignored
+                                                 Plugins/). The class is source, test, example,
+                                                 generated, vendored-source or fixture, or why the
+                                                 model's policy leaves the file out: vendored,
+                                                 testdata or ignored
   mitos-gate extract types --workspace <dir> --plugin <P> [--mitos-root <dir>] [--seconds N] [--keep]
                                                  the types that a plugin's model declares: one line of
                                                  JSON each, with its scope, site, shapes and keys

@@ -22,6 +22,12 @@ inductive Role where
   /-- Written by a tool, such as a gRPC stub. It is built with the source, so its scope is the
   mark's, and it is not where a service is registered (`Mitos.Run.registrations`). -/
   | generated
+  /-- A copy of another project's code that is built with the source, so its scope is the mark's. A
+  copy that the build does not read as the repository's own is `Exclusion.vendored`. -/
+  | vendored
+  /-- An input of a check, such as an attack that a gate must refuse. It is not code of the
+  repository. -/
+  | fixture
   deriving DecidableEq, Repr
 
 /-- Why the file policy leaves out a file whose name a model would read. -/
@@ -45,9 +51,9 @@ def FileClass.isRead : FileClass → Bool
 
 /-- The scope of a fact that a mark puts in scope `s`, in a file of role `role`. -/
 def Scope.within (s : Scope) : Role → Scope
-  | .test => .test
+  | .test | .fixture => .test
   | .example => .dev
-  | .source | .generated => s
+  | .source | .generated | .vendored => s
 
 @[simp] theorem Scope.within_test (s : Scope) : s.within .test = .test := rfl
 
@@ -57,12 +63,16 @@ def Scope.within (s : Scope) : Role → Scope
 
 @[simp] theorem Scope.within_generated (s : Scope) : s.within .generated = s := rfl
 
+@[simp] theorem Scope.within_vendored (s : Scope) : s.within .vendored = s := rfl
+
+@[simp] theorem Scope.within_fixture (s : Scope) : s.within .fixture = .test := rfl
+
 /-- A fact's scope, read back as a mark's, gives the same fact. -/
 theorem Scope.within_within (s : Scope) (r : Role) : (s.within r).within r = s.within r := by
   cases r <;> rfl
 
 theorem Scope.within_eq_runtime_iff {s : Scope} {r : Role} :
-    s.within r = .runtime ↔ s = .runtime ∧ (r = .source ∨ r = .generated) := by
+    s.within r = .runtime ↔ s = .runtime ∧ (r = .source ∨ r = .generated ∨ r = .vendored) := by
   cases r <;> simp
 
 end Mitos
