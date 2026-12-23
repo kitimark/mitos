@@ -150,6 +150,10 @@ A local or agent build may use Lake's cache for speed. CI and the nightly run ev
 `LAKE_NO_CACHE=1`, and `mitos-gate workflow no-cache` checks that, so a pass that depends on the
 cache is never merge evidence. Confirm cache-sensitive results (trust, cheats, sandbox) in CI.
 
+The CI lanes build every package with `--wfail`, so a warning fails them, one of Lake's own included,
+such as a missing `module` header. Lake has no lakefile key for this, so pass the flag by hand, as in
+`lake build --wfail`. The Challenge stays outside these builds, because its holes are `sorry`.
+
 | Command | Checks | Run it on |
 |---|---|---|
 | `lake build` | the gate and the core spec compile | any Lean change |
@@ -182,8 +186,8 @@ with `run/check-evidence.sh`; mutation testing on the external kernels and the t
 and runs every lane on main.
 
 Every Lean package is on the module system (`requiresModuleSystem = true`), and none sets
-`allowNonModules` to hide Lake's warning. An executable root that is a module declares a public
-`main`, because a private one links another `main` from the toolchain that exits 0.
+`allowNonModules` to hide Lake's warning (`Suite.ModuleSystem`). An executable root that is a module
+declares a public `main`, because a private one links another `main` from the toolchain that exits 0.
 
 ### Lane selection
 

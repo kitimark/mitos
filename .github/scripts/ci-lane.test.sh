@@ -25,7 +25,7 @@ rules|.github/scripts/no-tracked-lake.test.sh
 rules|.github/scripts/run-shellcheck.sh
 rules|.github/scripts/actionlint.sh
 build|project build
-build|lake build "${targets[@]}"
+build|lake build --wfail "${targets[@]}"
 build|standalone_gate
 build|pack_tree
 core|.github/scripts/land-retirement.test.sh
@@ -34,13 +34,14 @@ core|.github/scripts/nightly-baseline.test.sh
 core|python3 -I .github/scripts/prove.test.py
 core|lake exe mitos-gate imports
 core|lake exe mitos-gate manifests
+core|lake --dir core build --wfail
 core|bash -c 'cd core && lake check'
 core|bash -c 'cd core && lake comparator --paranoid'
 core|.github/scripts/run-boundary.sh
 eval_lane|lake exe mitos-gate accept --all --lint-only
-eval_lane|bash -c 'cd examples/acme && lake build'
+eval_lane|bash -c 'cd examples/acme && lake build --wfail'
 eval_lane|mkdir -p "$out"
-eval_lane|.github/scripts/background.sh start mutant-suites lake --dir eval/mutants test -- --jobs 2 --record-dir "$out/mutants"
+eval_lane|.github/scripts/background.sh start mutant-suites lake --dir eval/mutants test --wfail -- --jobs 2 --record-dir "$out/mutants"
 eval_lane|diff_runner
 eval_lane|oracle_test
 eval_lane|scorecard
@@ -270,7 +271,7 @@ check() {
   for fn in $listed; do
     [ -z "$(nonflat "$fn")" ] || fail "$fn is not a flat list of steps: $(nonflat "$fn" | head -1)"
   done
-  [ "$(steps build | tr '\n' '|')" = 'project build|lake build "${targets[@]}"|standalone_gate|pack_tree|' ] \
+  [ "$(steps build | tr '\n' '|')" = 'project build|lake build --wfail "${targets[@]}"|standalone_gate|pack_tree|' ] \
     || fail "build runs more than the projection, the gate build, the ldd check and the pack, so code an agent can merge could run before the tree is packed"
   for fn in $listed; do
     [ "$(steps "$fn")" = "$(sed -n "s/^$fn|//p" <<<"$inventory")" ] \
@@ -283,6 +284,15 @@ check() {
   [ "$(steps accept | tr '\n' '|')" = 'lake exe mitos-gate accept --all --lint-only|lake exe mitos-gate accept --all --judge|' ] \
     || fail "accept does not lint every plugin before it judges them"
   body rules | grep -qE '(^|[^A-Za-z0-9_./-])lake( |$)' && fail "rules runs Lake, so a red build would hide it"
+
+  # A plain `lake build` exits 0 on a warning. `warningAsError` misses Lake's own, such as a missing
+  # `module` header. The programs of `lake test` for the root and run/ come from builds pinned here.
+  got=$(sed '/^[[:space:]]*#/d' "$lane" \
+    | grep -oE "(^|[^[:alnum:]_./-])lake(( --dir [^ ]+)? build| --dir eval/[a-z]+ test)( [^ ')]+)?" \
+    | grep -vE ' (build|test) --wfail$| build --no-build$' || true)
+  [ -z "$got" ] || fail "ci-lane.sh runs$(head -1 <<<"$got") without --wfail right after the command, so a warning passes"
+  [ "$(grep -cFx 'lake --dir run build --wfail || status=$?' "$root/.github/scripts/run-boundary.sh")" = 1 ] \
+    || fail "run-boundary.sh does not build run/ with --wfail, so a warning passes"
 
   if sed 1d "$lane" | grep -nE '\|\| *(true|:)|\|\| *exit 0|set \+o|set \+[a-z]*e|continue-on-error|trap |LAKE_|GITHUB_ENV|^[[:space:]]*(unset|export|declare -x) |--unset|(^|[^[:alnum:]_./-])(env|exec)([^[:alnum:]_-]|$)' >&2 ||
     grep -nE '(^|[^[:alnum:]_-])sudo( |$)' "$lane" >&2; then
@@ -405,29 +415,37 @@ mutate oracle-test-dropped "$sh" $'  step "The Go and Lean oracles pass eval/ora
 mutate missing-eval-lane "$sh" 'core eval gate-tests-0' 'core gate-tests-0'
 mutate split-eval-lane "$sh" 'core eval gate-tests-0' 'core eval eval-1 gate-tests-0'
 mutate eval-dispatch-noop "$sh" '      eval) eval_lane ;;' '      eval) : ;;'
-mutate missing-mutant-tests "$sh" ' lake --dir eval/mutants test -- --jobs 2' ' true -- --jobs 2'
+mutate missing-mutant-tests "$sh" ' lake --dir eval/mutants test --wfail -- --jobs 2' ' true -- --jobs 2'
 mutate swallowed-mutant-tests "$sh" '--record-dir "$out/mutants"' '--record-dir "$out/mutants" || true'
-mutate partial-mutant-tests "$sh" ' eval/mutants test -- ' ' eval/mutants test -- --suite Gen '
-mutate listed-mutant-tests "$sh" ' eval/mutants test -- ' ' eval/mutants test -- --list '
-mutate one-mutant-shard "$sh" ' eval/mutants test -- ' ' eval/mutants test -- --shard 0/2 '
+mutate partial-mutant-tests "$sh" ' eval/mutants test --wfail -- ' ' eval/mutants test --wfail -- --suite Gen '
+mutate listed-mutant-tests "$sh" ' eval/mutants test --wfail -- ' ' eval/mutants test --wfail -- --list '
+mutate one-mutant-shard "$sh" ' eval/mutants test --wfail -- ' ' eval/mutants test --wfail -- --shard 0/2 '
 mutate mutants-not-awaited "$sh" 'background.sh wait mutant-suites' 'background.sh wait mutant-suites || true'
 mutate mutants-awaited-early "$sh" 'eval/oracle/leanimport" lean_imports' 'eval/oracle/leanimport" .github/scripts/background.sh wait mutant-suites'
 mutate comparator-not-paranoid "$sh" "lake comparator --paranoid'" "lake comparator'"
 mutate set-plus-e "$sh" 'cd "$(dirname "$0")/../.."' $'set +e\ncd "$(dirname "$0")/../.."'
 mutate set-o-errexit "$sh" $'cd "$(dirname "$0")/../.."\n' $'cd "$(dirname "$0")/../.."\nset +o errexit\n'
 mutate lake-cache-on "$sh" 'cd "$(dirname "$0")/../.."' $'export LAKE_NO_CACHE=0\ncd "$(dirname "$0")/../.."'
-mutate env-i-in-scorecard "$sh" $'  lake --dir eval/score build\n' $'  env -i HOME="$HOME" PATH="$PATH" lake --dir eval/score build\n'
-mutate sudo-lake-in-scorecard "$sh" $'  lake --dir eval/score build\n' $'  sudo lake --dir eval/score build\n'
+mutate env-i-in-scorecard "$sh" $'  lake --dir eval/score build --wfail\n' $'  env -i HOME="$HOME" PATH="$PATH" lake --dir eval/score build --wfail\n'
+mutate sudo-lake-in-scorecard "$sh" $'  lake --dir eval/score build --wfail\n' $'  sudo lake --dir eval/score build --wfail\n'
 mutate empty-env-in-mutants "$sh" ' lake --dir eval/mutants test' ' env -i lake --dir eval/mutants test'
 mutate handover-after-lane "$sh" $'    step "The handed-over tree is complete, so this lane compiles none of it" handover_is_complete\n    fi\n    case $lane in\n' \
   $'    fi\n    case $lane in\n'
 mutate skip-runner-check "$sh" '.github/scripts/runner-inputs.sh check' 'true'
 mutate handover-fewer-targets "$sh" 'lake build --no-build "${targets[@]}";' 'lake build --no-build;'
+mutate warnings-pass-in-build "$sh" 'lake build --wfail "${targets[@]}"' 'lake build "${targets[@]}"'
+mutate warnings-pass-in-core "$sh" 'lake --dir core build --wfail' 'lake --dir core build'
+mutate warnings-pass-in-acme "$sh" 'examples/acme && lake build --wfail' 'examples/acme && lake build'
+mutate warnings-pass-in-diff "$sh" 'eval/diff build --wfail' 'eval/diff build'
+mutate warnings-pass-in-diff-test "$sh" 'eval/diff test --wfail' 'eval/diff test'
+mutate warnings-pass-in-score "$sh" 'eval/score build --wfail' 'eval/score build'
+mutate warnings-pass-in-mutants "$sh" 'eval/mutants test --wfail -- ' 'eval/mutants test -- --wfail '
+mutate warnings-pass-in-run .github/scripts/run-boundary.sh 'run build --wfail' 'run build'
 mutate impl-in-build "$sh" '  step "The gate binary does not need the toolchain at runtime" standalone_gate' \
   $'  step "Build core\'s implementation and proofs" bash -c \'cd core && lake build\'\n  step "The gate binary does not need the toolchain at runtime" standalone_gate'
 mutate lint-after-build "$sh" \
-  $'  step "Judged files pass gate 1 before any build" lake exe mitos-gate accept --all --lint-only\n  step "Example workspace builds" bash -c \'cd examples/acme && lake build\'' \
-  $'  step "Example workspace builds" bash -c \'cd examples/acme && lake build\'\n  step "Judged files pass gate 1 before any build" lake exe mitos-gate accept --all --lint-only'
+  $'  step "Judged files pass gate 1 before any build" lake exe mitos-gate accept --all --lint-only\n  step "Example workspace builds" bash -c \'cd examples/acme && lake build --wfail\'' \
+  $'  step "Example workspace builds" bash -c \'cd examples/acme && lake build --wfail\'\n  step "Judged files pass gate 1 before any build" lake exe mitos-gate accept --all --lint-only'
 mutate lane-missing-from-script "$sh" 'cheat-shard-{0..2} "$@";' 'cheat-shard-{0..2};'
 mutate missing-accept-worker "$sh" 'then pr_lanes;' 'then lanes;'
 mutate wrong-accept-shard "$sh" '--shard "$1/$accept_shards"' '--shard 0/1'
@@ -500,8 +518,8 @@ mutate project-dropped-from-lanes "$sh" $'    step "On a pull request, delete th
 mutate project-of-another-job "$sh" 'project "$lane"' 'project eval'
 mutate project-after-handover "$sh" $'    step "On a pull request, delete the files this lane does not read" project "$lane"\n      step "The handed-over tree is complete, so this lane compiles none of it" handover_is_complete\n' \
   $'    step "The handed-over tree is complete, so this lane compiles none of it" handover_is_complete\n    step "On a pull request, delete the files this lane does not read" project "$lane"\n'
-mutate project-after-build "$sh" $'  step "On a pull request, delete the files no lane reads, so the tree every lane takes cannot depend on them" project build\n  step "Build the gate, its test driver and fixtures" lake build "${targets[@]}"\n' \
-  $'  step "Build the gate, its test driver and fixtures" lake build "${targets[@]}"\n  step "On a pull request, delete the files no lane reads, so the tree every lane takes cannot depend on them" project build\n'
+mutate project-after-build "$sh" $'  step "On a pull request, delete the files no lane reads, so the tree every lane takes cannot depend on them" project build\n  step "Build the gate, its test driver and fixtures" lake build --wfail "${targets[@]}"\n' \
+  $'  step "Build the gate, its test driver and fixtures" lake build --wfail "${targets[@]}"\n  step "On a pull request, delete the files no lane reads, so the tree every lane takes cannot depend on them" project build\n'
 mutate select-step-after-build "$wf" $'      - name: Choose the lanes by main\'s table, before any code of the pull request runs\n        id: select\n        run: .github/scripts/ci-lane.sh select\n      - name: Build the gate once, and pack the tree\n        run: .github/scripts/ci-lane.sh build\n' \
   $'      - name: Build the gate once, and pack the tree\n        run: .github/scripts/ci-lane.sh build\n      - name: Choose the lanes by main\'s table, before any code of the pull request runs\n        id: select\n        run: .github/scripts/ci-lane.sh select\n'
 mutate selector-from-the-checkout "$sh" 'selector=gate/MitosGate/Workflow/CiSelect.lean' 'selector=gate/MitosGate/Workflow/Other.lean'

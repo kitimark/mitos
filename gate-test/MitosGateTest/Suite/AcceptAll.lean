@@ -659,7 +659,7 @@ def lintMutations (live : Tree) : CheckM Unit := do
   let ci := (live.workflows.lookup "ci.yml").getD ""
   let nightly := (live.workflows.lookup "nightly.yml").getD ""
   let lintLine := "  step \"Judged files pass gate 1 before any build\" lake exe mitos-gate accept --all --lint-only\n"
-  let buildLine := "  step \"Example workspace builds\" bash -c 'cd examples/acme && lake build'\n"
+  let buildLine := "  step \"Example workspace builds\" bash -c 'cd examples/acme && lake build --wfail'\n"
   let lanes := live.lanes
   let gatedBuild := "        if: ${{ success() && steps.judged.outcome == 'success' }}\n" ++
     "        run: cd examples/acme && lake build\n"

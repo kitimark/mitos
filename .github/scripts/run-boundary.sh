@@ -37,7 +37,7 @@ rm -rf run/.lake
 cp run/lake-manifest.json "$hold/lake-manifest.json"
 mv -T examples "$hold/examples"
 status=0
-lake --dir run build || status=$?
+lake --dir run build --wfail || status=$?
 [ "$status" -eq 0 ] || fail "run/ does not build with examples/ moved aside (exit $status)"
 cmp -s "$hold/lake-manifest.json" run/lake-manifest.json \
   || fail "the build changed run/lake-manifest.json, so run/lakefile.toml requires more than the manifest lists"
