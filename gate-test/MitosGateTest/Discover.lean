@@ -5,6 +5,7 @@ public import Lean.Util.Path
 public import MitosGate.DecideList
 public import MitosGate.SuitesVerify
 public import MitosGateTest.Suite
+public import Std.Data.TreeMap.Lemmas
 
 @[expose] public section
 
@@ -78,17 +79,13 @@ def moduleOf (name : String) : Option Name :=
     else if name.startsWith (mutantsDir ++ "/") then `MutantsTest.Suite else suitePrefix
   (FilePath.mk name).fileStem.map (.str pre ·)
 
-/-- `m` put into `ms`, whose paths increase strictly, unless a module with its path is there. -/
-def insertByPath (m : Name) : List Name → List Name
-  | [] => [m]
-  | n :: ns =>
-    if SuiteId.path n < SuiteId.path m then n :: insertByPath m ns
-    else if SuiteId.path m < SuiteId.path n then m :: n :: ns
-    else n :: ns
+/-- `ms` by path. Of the modules that share a path, the last is kept. -/
+def byPath (ms : List Name) : Std.TreeMap String Name :=
+  .ofList (ms.map fun m => (SuiteId.path m, m))
 
-def sortByPath : List Name → List Name
-  | [] => []
-  | m :: ms => insertByPath m (sortByPath ms)
+/-- `ms` in the order of their paths, each path once (`mem_sortByPath`, `sortByPath_pairwise`). -/
+def sortByPath (ms : List Name) : List Name :=
+  (byPath ms).toList.map (·.2)
 
 /-- The modules of the suite files among `names`, a folder's files, in the order of their paths,
 each path once. -/
@@ -136,85 +133,43 @@ def select (names : List String) (read : Name → Option Suite) : Except (List S
   else if (problems (mods.map (foundOf read))).isEmpty then .ok (mods.filterMap read)
   else .error (problems (mods.map (foundOf read)))
 
-theorem mem_insertByPath {m x : Name} {ns : List Name} (h : x ∈ insertByPath m ns) :
-    x = m ∨ x ∈ ns := by
-  induction ns with
-  | nil => simpa [insertByPath] using h
-  | cons n ns ih =>
-    unfold insertByPath at h
-    split at h
-    · rcases List.mem_cons.1 h with rfl | h
-      · exact .inr List.mem_cons_self
-      · exact (ih h).imp id (List.mem_cons_of_mem _)
-    · split at h
-      · simpa using h
-      · exact .inr h
+theorem getElem?_byPath (ms : List Name) (k : String) :
+    (byPath ms)[k]? = ms.findRev? (SuiteId.path · == k) := by
+  rw [byPath, Std.TreeMap.ofList_eq_insertMany_empty, Std.TreeMap.getElem?_insertMany_list]
+  simp only [List.findSomeRev?_eq_findSome?_reverse, List.findRev?_eq_find?_reverse,
+    ← List.map_reverse, List.findSome?_map]
+  induction ms.reverse with
+  | nil => simp
+  | cons a l ih => by_cases h : SuiteId.path a = k <;> simp_all
 
-theorem insertByPath_pairwise {m : Name} {ns : List Name}
-    (h : ns.Pairwise fun a b => SuiteId.path a < SuiteId.path b) :
-    (insertByPath m ns).Pairwise fun a b => SuiteId.path a < SuiteId.path b := by
-  induction ns with
-  | nil => simp [insertByPath]
-  | cons n ns ih =>
-    rw [List.pairwise_cons] at h
-    unfold insertByPath
-    split
-    · next hnm =>
-      refine List.pairwise_cons.2 ⟨fun x hx => ?_, ih h.2⟩
-      rcases mem_insertByPath hx with rfl | hx
-      · exact hnm
-      · exact h.1 x hx
-    · split
-      · next hmn =>
-        refine List.pairwise_cons.2 ⟨fun x hx => ?_, List.pairwise_cons.2 h⟩
-        rcases List.mem_cons.1 hx with rfl | hx
-        · exact hmn
-        · exact Std.lt_trans hmn (h.1 x hx)
-      · exact List.pairwise_cons.2 h
+theorem fst_eq_of_mem_byPath {ms : List Name} {p : String × Name} (h : p ∈ (byPath ms).toList) :
+    p.1 = SuiteId.path p.2 := by
+  rw [Std.TreeMap.mem_toList_iff_getElem?_eq_some, getElem?_byPath,
+    List.findRev?_eq_find?_reverse] at h
+  have := List.find?_some h
+  exact (beq_iff_eq.1 this).symm
+
+/-- Of the modules of `ms` that share a path, `sortByPath` keeps the last. -/
+theorem mem_sortByPath {x : Name} {ms : List Name} :
+    x ∈ sortByPath ms ↔ ms.findRev? (SuiteId.path · == SuiteId.path x) = some x := by
+  rw [← getElem?_byPath, ← Std.TreeMap.mem_toList_iff_getElem?_eq_some, sortByPath, List.mem_map]
+  refine ⟨?_, fun h => ⟨_, h, rfl⟩⟩
+  rintro ⟨p, hp, rfl⟩
+  rwa [← fst_eq_of_mem_byPath hp]
 
 theorem sortByPath_pairwise (ms : List Name) :
-    (sortByPath ms).Pairwise fun a b => SuiteId.path a < SuiteId.path b := by
-  induction ms with
-  | nil => simp [sortByPath]
-  | cons m ms ih => exact insertByPath_pairwise ih
-
-theorem mem_insertByPath_of_mem {m x : Name} {ns : List Name} (h : x ∈ ns) :
-    x ∈ insertByPath m ns := by
-  induction ns with
-  | nil => simp at h
-  | cons n ns ih =>
-    unfold insertByPath
-    split
-    · rcases List.mem_cons.1 h with rfl | h
-      · exact List.mem_cons_self
-      · exact List.mem_cons_of_mem _ (ih h)
-    · split
-      · exact List.mem_cons_of_mem _ h
-      · exact h
-
-theorem exists_path_insertByPath (m : Name) (ns : List Name) :
-    ∃ y ∈ insertByPath m ns, SuiteId.path y = SuiteId.path m := by
-  induction ns with
-  | nil => exact ⟨m, by simp [insertByPath], rfl⟩
-  | cons n ns ih =>
-    unfold insertByPath
-    split
-    · obtain ⟨y, hy, hp⟩ := ih
-      exact ⟨y, List.mem_cons_of_mem _ hy, hp⟩
-    · split
-      · exact ⟨m, List.mem_cons_self, rfl⟩
-      · next h1 h2 =>
-        exact ⟨n, List.mem_cons_self, Std.le_antisymm (Std.not_lt.1 h2) (Std.not_lt.1 h1)⟩
+    (sortByPath ms).Pairwise fun a b => SuiteId.path a < SuiteId.path b :=
+  List.pairwise_map.2 <| Std.TreeMap.ordered_keys_toList.imp_of_mem fun ha hb h => by
+    rw [← fst_eq_of_mem_byPath ha, ← fst_eq_of_mem_byPath hb]
+    exact Std.compare_eq_lt.1 h
 
 theorem exists_path_sortByPath {m : Name} {ms : List Name} (h : m ∈ ms) :
     ∃ y ∈ sortByPath ms, SuiteId.path y = SuiteId.path m := by
-  induction ms with
-  | nil => simp at h
-  | cons n ms ih =>
-    rcases List.mem_cons.1 h with rfl | h
-    · exact exists_path_insertByPath _ _
-    · obtain ⟨y, hy, hp⟩ := ih h
-      exact ⟨y, mem_insertByPath_of_mem hy, hp⟩
+  obtain ⟨y, hy⟩ := Option.isSome_iff_exists.1
+    (List.find?_isSome (p := (SuiteId.path · == SuiteId.path m)) |>.2
+      ⟨m, List.mem_reverse.2 h, beq_self_eq_true _⟩)
+  have hp : SuiteId.path y = SuiteId.path m := by simpa using List.find?_some hy
+  exact ⟨y, mem_sortByPath.2 (by rw [List.findRev?_eq_find?_reverse, hp]; exact hy), hp⟩
 
 /-- Discovery is sorted: the paths of `modulesOf names` increase strictly. -/
 theorem modulesOf_sorted (names : List String) :
