@@ -11,7 +11,7 @@ of their corpus files (`cases/<case>`, `licences/<case>/`): every case of the `c
 of the old `selftest.sh`, as S1 to S14 in its order, then the cases of what the script did that the
 selftest did not test, and of what the Lean command does beyond it (N1 to N19, O1 to O11), and of
 the command line (C1 to C4). Then `mitos-diff --refresh` (`Diff.refresh`) on a scratch copy of the
-GoMod corpus, with the real `go` on `PATH` (R1 to R8): a missing or other Go fails the suite.
+GoMod corpus, with the real `go` on `PATH` (R1 to R9): a missing or other Go fails the suite.
 
 `--online` runs only against a stand-in `curl` that serves files from the scratch folder and logs
 its arguments, so the suite needs no network. It proves the logic around the fetch, not the fetch:
@@ -516,6 +516,18 @@ def refreshCases (fx : Fx) : CheckM Unit := do
   expect "R8 a corpus that is not .../Models/GoMod/Corpus is refused"
     (match r with | .error e => e.endsWith "--refresh writes only a .../Models/GoMod/Corpus" | .ok _ => false)
     (seen r)
+  -- R9: new replaces in a case, two of which differ only in versions, which a row leaves out
+  let c ← fx.freshCorpus
+  let zap := c / "cases" / "zap"
+  IO.FS.writeFile zap ((← IO.FS.readFile zap) ++ "\nreplace (\n\texample.com/old v1.0.0 => example.com/new v1.1.0\n\
+    \texample.com/old v1.2.0 => example.com/new v1.3.0\n\texample.com/lib => ../lib\n)\n")
+  let r ← run c
+  let now ← IO.FS.readFile (c / "expected.tsv")
+  let added := (now.splitOn "\n").filter fun l => !lines.contains l
+  expect "R9 replaces added to a case add their rows, without versions and each once"
+    (isOk r (summary (rows + 2) "written") &&
+      added == ["zap\tgo.replace\tmodule=example.com/lib\ttarget=../lib",
+        "zap\tgo.replace\tmodule=example.com/old\ttarget=example.com/new"]) (seen r)
 
 /-- One check's line of the log, on one line whatever its name holds. -/
 def logLine (name : String) (ok : Bool) (detail : String) : String :=

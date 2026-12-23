@@ -21,19 +21,34 @@ def Stated.ofGoJson (text : String) : Except String Stated := do
     | value => value.getArr?
   let requirements ← requires.mapM fun r =>
     return { path := ← r.getObjValAs? String "Path", version := ← r.getObjValAs? String "Version" }
+  let replaces ← match json.getObjValD "Replace" with
+    | .null => pure #[]
+    | value => value.getArr?
+  let replacements ← replaces.mapM fun r =>
+    return { path := ← (← r.getObjVal? "Old").getObjValAs? String "Path",
+             target := ← (← r.getObjVal? "New").getObjValAs? String "Path" }
   return { modules := if modulePath.isEmpty then [] else [modulePath],
-           requires := requirements.toList }
+           requires := requirements.toList, replaces := replacements.toList }
 
-#guard (Stated.ofGoJson "{\"Module\": {\"Path\": \"\"}, \"Require\": null}").toOption == some ⟨[], []⟩
+#guard (Stated.ofGoJson "{\"Module\": {\"Path\": \"\"}, \"Require\": null}").toOption == some ⟨[], [], []⟩
 
 #guard (Stated.ofGoJson "{\"Module\": {\"Path\": \"m\"}, \"Require\": [{\"Path\": \"a\", \"Version\": \"v1\"}, {\"Path\": \"b\", \"Version\": \"v2\", \"Indirect\": true}]}").toOption ==
-  some ⟨["m"], [⟨"a", "v1"⟩, ⟨"b", "v2"⟩]⟩
+  some ⟨["m"], [⟨"a", "v1"⟩, ⟨"b", "v2"⟩], []⟩
+
+#guard (Stated.ofGoJson "{\"Module\": {\"Path\": \"m\"}, \"Replace\": [{\"Old\": {\"Path\": \"a\", \"Version\": \"v1\"}, \"New\": {\"Path\": \"b\", \"Version\": \"v2\"}}, {\"Old\": {\"Path\": \"c\"}, \"New\": {\"Path\": \"../c\"}}]}").toOption ==
+  some ⟨["m"], [], [⟨"a", "b"⟩, ⟨"c", "../c"⟩]⟩
+
+#guard (Stated.ofGoJson "{\"Module\": {\"Path\": \"m\"}, \"Replace\": [{\"Old\": {\"Path\": \"a\"}}]}").toOption.isNone
+
+#guard (Stated.ofGoJson "{\"Module\": {\"Path\": \"m\"}, \"Replace\": [{\"New\": {\"Path\": \"b\"}}]}").toOption.isNone
 
 #guard (Stated.ofGoJson "{\"Module\": {\"Path\": \"m\"}, \"Require\": [{\"Path\": \"a\"}]}").toOption.isNone
 
 #guard (Stated.ofGoJson "{\"Require\": []}").toOption.isNone
 
 #guard (Stated.ofGoJson "{\"Module\": {\"Path\": \"m\"}, \"Require\": 3}").toOption.isNone
+
+#guard (Stated.ofGoJson "{\"Module\": {\"Path\": \"m\"}, \"Replace\": 3}").toOption.isNone
 
 def goEnv : Array (String × Option String) :=
   #[("GOTOOLCHAIN", some "local"), ("GOWORK", some "off"), ("GOFLAGS", some ""),

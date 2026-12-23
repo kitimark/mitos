@@ -392,6 +392,8 @@ A type that `view` has no row for gives no fact, so its observations reach no
 edge and no unresolved requirement. They count as incomplete coverage: graph.md
 gives their number as `unviewed`, and the viewers and `verify` print it as
 `outside the view`. A new model needs a row in `viewRows` to join the graph.
+`go.replace` has no row: the resolver does not apply a `replace`, so an edge through
+a replaced module can name the wrong provider, and the count says that such lines exist.
 
 ## When a provider is missing
 

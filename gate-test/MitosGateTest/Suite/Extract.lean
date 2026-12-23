@@ -573,7 +573,8 @@ def declaring (ctx : Context) : CheckM Unit := do
       ("GoImport", line "go.import" "runtime" "package"
         [shape "go-package" "package" ["package"], shape "go-package" "package" ["alias", "package"]]),
       ("GoMod", line "go.module" "runtime" "module" [shape "go-module" "module" ["module"]] ++
-        line "go.requirement" "runtime" "module" [shape "go-module" "module" ["module", "version"]]),
+        line "go.requirement" "runtime" "module" [shape "go-module" "module" ["module", "version"]] ++
+        line "go.replace" "runtime" "module" ["{\"fields\":[\"module\",\"target\"]}"]),
       ("ToyRequire", line "toy.requirement" "runtime" "name" [shape "toy" "name" ["name"]]) ]
   expectEq "every plugin has a reviewed declaration"
     (← workspacePlugins (acme ctx)).toOption (some (reviewed.map (·.1)))
@@ -659,7 +660,7 @@ def caching (ctx : Context) : CheckM Unit := do
       "--cache", cache.toString]
     expectEq "extract types with the cache exits 0" declared.exitCode 0
     expectContains "types runs the worker that run kept" declared.stderr "the worker from the cache"
-    expectEq "and prints both types GoMod declares" ((declared.stdout.splitOn "\n").length) 3
+    expectEq "and prints the three types GoMod declares" ((declared.stdout.splitOn "\n").length) 4
     let list := tmp / "paths"
     let byFile (cmd : String) := runExtract ctx #[cmd, "--workspace", ws.toString, "--plugin",
       "GoMod", "--cache", cache.toString, "--paths-from", list.toString]

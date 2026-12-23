@@ -60,9 +60,12 @@ inductive Claim where
   | mark (types : List ObsType) (origin : Assumption) (mark : Run.Mark)
   | stated (fact : Fact) (origin : Assumption)
 
+/-- The resolver does not apply a `replace`, and `Run.view` makes no fact of one, so it is left out by
+name. Any other mark with no fact stays an error of `ingest`. -/
 def factsOf (f : SourceFile) : List Claim :=
   if (Models.GoMod.classify f.path).isRead then
-    (GoMod.marks f.text).map (.mark Models.GoMod.types (.extractor "GoMod")) else
+    ((GoMod.marks f.text).filter (·.type != "go.replace")).map
+      (.mark Models.GoMod.types (.extractor "GoMod")) else
   if Chain.reads f.path then (Chain.facts f.repo f.path f.text).map fun (x, o) => .stated x o else
   if (Models.ToyRequire.classify f.path).isRead then
     (ToyRequire.extractor.run f.text).map
@@ -184,7 +187,8 @@ theorem ingest_eq_ok_located {files : List SourceFile} {read : SourceFile → Li
   simp [hl]
 
 /-- For files that only models read, the scorer resolves what the runner does: `Run.facts` of the
-extractors' marks, through the runner's own view. -/
+extractors' marks, through the runner's own view. `factsOf` leaves out the `go.replace` marks, which
+give no fact but which the runner counts, so the runner's ids can be higher. -/
 theorem ingest_marks {files : List SourceFile} {read : SourceFile → List Claim} {fs : List Located}
     {rs : List Run.Reading} (h : ingest files read = .ok fs)
     (hr : (claims files read).map (fun
