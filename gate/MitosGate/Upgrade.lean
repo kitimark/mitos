@@ -137,13 +137,8 @@ theorem rejects_inconsistent (requested actual : List Pin) (p q : Pin)
   apply Bool.eq_false_iff.mpr
   intro h
   obtain ⟨nd, all⟩ := (pinsOK_iff ..).mp h
-  have mem := all p hp
-  clear all h
-  induction actual with
-  | nil => simp at mem
-  | cons a rest ih =>
-    simp [List.mem_map] at nd mem hq
-    grind
+  obtain ⟨_, _, rfl⟩ := List.append_of_mem (all p hp)
+  grind
 
 private def stringField (t : Table) (key : Name) : Except String String := do
   let some (.string _ s) := t.find? key | throw s!"missing or invalid {key}"

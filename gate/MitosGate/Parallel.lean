@@ -1,6 +1,9 @@
 module
 
+import Batteries.Data.List.Lemmas
 public import Cslib.Foundations.Control.Monad.Free
+import Mathlib.Data.List.Forall2
+import MitosGate.Base.Lookup
 public import MitosGate.IndexMod
 public import MitosGate.Parallel.Lts
 public import MitosGate.Parallel.Reorder
@@ -388,43 +391,19 @@ theorem trace_launch {γ : Type} {n : Nat} {heavy : Nat → Bool} {c c' : Core �
 
 /-! ### Assembling the table -/
 
-def collect {γ : Type} (res : List (Nat × γ)) : List Nat → Option (List γ)
-  | [] => some []
-  | i :: is =>
-    match res.lookup i, collect res is with
-    | some v, some rest => some (v :: rest)
-    | _, _ => none
+def collect {γ : Type} (res : List (Nat × γ)) (is : List Nat) : Option (List γ) :=
+  is.mapM (List.lookup · res)
 
-theorem collect_sound {γ : Type} {res : List (Nat × γ)} :
-    ∀ {is : List Nat} {vs : List γ}, collect res is = some vs →
-      vs.length = is.length ∧ ∀ (j : Nat) (h1 : j < is.length) (h2 : j < vs.length),
-        res.lookup is[j] = some vs[j]
-  | [], vs, h => by
-    simp only [collect, Option.some.injEq] at h
-    subst h
-    simp
-  | i :: is, vs, h => by
-    unfold collect at h
-    cases hl : res.lookup i <;> cases hr : collect res is <;> simp only [hl, hr] at h
-    · cases h
-    · cases h
-    · cases h
-    · rename_i v rest
-      cases h
-      obtain ⟨h1, h2⟩ := collect_sound hr
-      refine ⟨by simp [h1], ?_⟩
-      intro j hj1 hj2
-      cases j with
-      | zero => simpa using hl
-      | succ j => simpa using h2 j (by simpa using hj1) (by simpa using hj2)
+theorem collect_sound {γ : Type} {res : List (Nat × γ)} {is : List Nat} {vs : List γ}
+    (h : collect res is = some vs) :
+    vs.length = is.length ∧ ∀ (j : Nat) (h1 : j < is.length) (h2 : j < vs.length),
+      res.lookup is[j] = some vs[j] :=
+  have h := List.forall₂_iff_get.1 (List.mapM_eq_some_iff_forall₂.1 h)
+  ⟨h.1.symm, h.2⟩
 
-theorem collect_complete {γ : Type} {res : List (Nat × γ)} :
-    ∀ {is : List Nat}, (∀ i ∈ is, ∃ v, res.lookup i = some v) → ∃ vs, collect res is = some vs
-  | [], _ => ⟨[], rfl⟩
-  | i :: is, h => by
-    obtain ⟨v, hv⟩ := h i (by simp)
-    obtain ⟨vs, hvs⟩ := collect_complete (fun j hj => h j (List.mem_cons_of_mem _ hj))
-    exact ⟨v :: vs, by simp only [collect, hv, hvs]⟩
+theorem collect_complete {γ : Type} {res : List (Nat × γ)} {is : List Nat}
+    (h : ∀ i ∈ is, ∃ v, res.lookup i = some v) : ∃ vs, collect res is = some vs :=
+  List.exists_mapM_eq_some_iff.2 h
 
 def assemble {γ : Type} (res : List (Nat × γ)) (len : Nat) : Option (Array γ) :=
   (collect res (List.range len)).map List.toArray
@@ -433,15 +412,9 @@ def assemble {γ : Type} (res : List (Nat × γ)) (len : Nat) : Option (Array γ
 theorem assemble_sound {γ : Type} {res : List (Nat × γ)} {len : Nat} {arr : Array γ}
     (h : assemble res len = some arr) :
     arr.size = len ∧ ∀ (i : Nat) (hi : i < arr.size), res.lookup i = some arr[i] := by
-  unfold assemble at h
-  simp only [Option.map_eq_some_iff] at h
-  obtain ⟨vs, hvs, rfl⟩ := h
+  obtain ⟨vs, hvs, rfl⟩ := Option.map_eq_some_iff.1 h
   obtain ⟨h1, h2⟩ := collect_sound hvs
-  refine ⟨by simpa using h1, ?_⟩
-  intro i hi
-  have hi' : i < (List.range len).length := by simpa [h1] using hi
-  have := h2 i hi' (by simpa using hi)
-  simpa using this
+  exact ⟨by simpa using h1, fun i hi => by simpa using h2 i (h1 ▸ hi) hi⟩
 
 theorem assemble_complete {γ : Type} {res : List (Nat × γ)} {len : Nat}
     (h : ∀ i, i < len → ∃ v, res.lookup i = some v) : ∃ arr, assemble res len = some arr := by
@@ -450,19 +423,8 @@ theorem assemble_complete {γ : Type} {res : List (Nat × γ)} {len : Nat}
   exact ⟨vs.toArray, by simp [assemble, hvs]⟩
 
 theorem lookup_of_mem {γ : Type} {res : List (Nat × γ)} (hnd : (res.map Prod.fst).Nodup)
-    {p : Nat × γ} (hp : p ∈ res) : res.lookup p.1 = some p.2 := by
-  induction res with
-  | nil => cases hp
-  | cons q t ih =>
-    obtain ⟨a, b⟩ := q
-    rw [List.lookup_cons]
-    rcases List.mem_cons.mp hp with rfl | hp
-    · simp
-    · have hnd' := List.nodup_cons.mp (show (a :: t.map Prod.fst).Nodup from hnd)
-      have hne : p.1 ≠ a := fun h => hnd'.1 (h ▸ List.mem_map_of_mem hp)
-      have : (p.1 == a) = false := by simpa using hne
-      rw [this]
-      exact ih hnd'.2 hp
+    {p : Nat × γ} (hp : p ∈ res) : res.lookup p.1 = some p.2 :=
+  (Base.Lookup.lookup_eq_some_iff_mem hnd).2 hp
 
 /-- A run that ends with nothing running and nothing pending has launched every job once, in input
 order; has reported each result once; has released them to `onReady` in input order, each with the
