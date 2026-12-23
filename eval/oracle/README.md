@@ -165,7 +165,7 @@ them.
   Lean takes the header and Lake gives an error, other imports or another `module`, it gives one
   `lean.header-unsupported` instead, at the first word that they read differently. A file that starts
   with a byte order mark is unsupported too. It refuses a file that is not UTF-8, and
-  one with a quotation such as `$x:import`, which Lean's parser takes for an import. The program shares
+  one with `$x:import`, a quotation that Lean's parser takes for an import. The program shares
   no code with the model `Models.LeanImport`.
 
   One limit: the model reads names and keywords, and no other token. So the two can differ on a file

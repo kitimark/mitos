@@ -52,12 +52,15 @@ which Lean reads as a line feed.
   with a lone carriage return after it, or a string with no end. The model reads names and keywords
   only. When such a token stands after the header, touches its last name, or stands in the place of
   `module` or of a name, the model can call a header valid or unsupported that Lean refuses, with the
-  imports before the token, or put `at` at the start of a literal and not inside it.
+  imports before the token. Or it can put `at` before the place where Lean stops: at the start of a
+  literal, or at a modifier that Lean would refuse next. Lean compiles no such file.
 - **A `$`.** Lean's parsers for syntax quotations take `$x:import` for an import and `$x:ident` for a
   name, with no message, and `lean` then fails on the file. The model ends the header at the first, and
-  calls the second invalid.
+  calls the second invalid. They also take `$x` for `module`, `$x:prelude` for `prelude` and `$x:header`
+  for the whole header. The model ends the header there. `lean` prints a panic, loads no import, and
+  can still compile the file.
 
-Lean compiles no such file. The model never leaves out an import that stands before the token.
+In no such file does the model leave out an import that stands before the token.
 -/
 
 namespace Models.LeanImport
