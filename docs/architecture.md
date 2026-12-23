@@ -205,7 +205,8 @@ a library. A measured optimization must also preserve the reference semantics.
 
 In Phase 4, a maintainer at a terminal and a script reading JSON ask the same
 question of the same snapshot. The Lean core computes one typed result. Only
-the rendering changes. A local query needs no running service or Git checkout.
+the rendering changes. A local query needs no running service or Git checkout. The
+types, and the check that a result is well formed, are in `core/Mitos/Core/Query/`.
 
 ```text
 snapshot + typed request → Lean query → typed result ┬→ CLI text
