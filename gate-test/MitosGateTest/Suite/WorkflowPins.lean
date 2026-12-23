@@ -201,6 +201,10 @@ def landPublish : List (String × String × String) :=
     ("unmark-only-on-success", "always() && github.repository", "github.repository"),
     ("hold-trigger", "github.event.comment.body, '/hold')", "github.event.comment.body, 'hold')"),
     ("label-phase", "label.py hold", "label.py unmark"),
+    ("turn-label-stops-land", "        continue-on-error: true\n        timeout-minutes: 1\n", "        timeout-minutes: 1\n"),
+    ("turn-label-unbounded", "        timeout-minutes: 1\n", ""),
+    ("turn-label-token", "GH_TOKEN: ${{ github.token }}\n        run: python3 -IB .github/scripts/land-command/label.py now",
+      "GH_TOKEN: ${{ secrets.PR_UPDATER_APP_KEY }}\n        run: python3 -IB .github/scripts/land-command/label.py now"),
     ("conflict-output", "steps.prepare.outputs.conflict", "steps.prepare.outputs.push"),
     ("conflict-source", "needs.land.outputs.conflict", "github.event.comment.body") ]
 

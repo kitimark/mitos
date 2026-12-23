@@ -1298,7 +1298,10 @@ class OwnerCommand(unittest.TestCase):
         self.assertEqual(job["permissions"], {"contents":"write","pull-requests":"write","issues":"write","actions":"read","checks":"read"})
         self.assertEqual(job["environment"], "trusted")
         self.assertEqual(job["steps"][0]["with"], {"ref":"${{ github.sha }}", "persist-credentials":"false"})
-        self.assertEqual(job["steps"][1]["run"], "python3 -IB .github/scripts/land-command/land.py prepare")
+        self.assertEqual(job["steps"][1], {
+            "name": "Show that the turn started", "continue-on-error": "true", "timeout-minutes": "1",
+            "env": {"GH_TOKEN": "${{ github.token }}"}, "run": "python3 -IB .github/scripts/land-command/label.py now"})
+        self.assertEqual(job["steps"][2]["run"], "python3 -IB .github/scripts/land-command/land.py prepare")
         app = next(step["with"] for step in job["steps"] if step.get("id") == "app")
         self.assertEqual({key: value for key, value in app.items() if key.startswith("permission-")},
                          {"permission-contents": "write", "permission-workflows": "write"})
@@ -1602,7 +1605,7 @@ for _name in [n for n in vars(OwnerCommand) if n.startswith("test") and n not in
 
 
 class LandingLabel(unittest.TestCase):
-    """The `landing` label on stack 969 (27, 29, 30, bottom-up) and on the standalone PR 40."""
+    """The landing labels on stack 969 (27, 29, 30, bottom-up) and on the standalone PR 40."""
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -1612,11 +1615,15 @@ class LandingLabel(unittest.TestCase):
         self.start = datetime.now(timezone.utc) - timedelta(minutes=30)
         self.order, self.closed = [27, 29, 30], set()
         self.rows, self.runs, self.events = {n: [] for n in (27, 29, 30, 40)}, [], {}
-        self.labels, self.failing, self.on_write = set(), set(), None
+        self.queue, self.now, self.failing, self.on_write = set(), set(), set(), None
         self.conflicts, self.heads, self.clean = set(), {n: "a" * 40 for n in self.rows}, set()
         self.enterContext(patch.object(label, "merges_cleanly", lambda pr: pr in self.clean))
         self.enterContext(patch.object(land, "get", self.get))
         self.enterContext(patch.object(label, "write", self.write))
+
+    @property
+    def labels(self):
+        return self.queue | self.now
 
     def say(self, pr, body, **change):
         """A new comment and the workflow run it starts. Returns the run number."""
@@ -1625,7 +1632,8 @@ class LandingLabel(unittest.TestCase):
         comment = {"id": 100 + number, "body": body, "user": self.user, "performed_via_github_app": None,
                    "issue_url": f"{land.API}/issues/{pr}", "created_at": at, "updated_at": at, **change}
         self.rows[pr].append(comment)
-        self.runs.append({"run_number": number, "display_title": f"Land PR {pr}", "created_at": at, "status": "queued"})
+        self.runs.append({"id": 5000 + number, "run_number": number, "display_title": f"Land PR {pr}", "created_at": at,
+                          "status": "pending", "land": "pending"})
         self.events[number] = {"action": "created", "comment": comment, "sender": self.user,
                                "issue": {"state": "open", "number": pr, "pull_request": {"url": f"{land.API}/pulls/{pr}"}},
                                "repository": {"id": land.REPO_ID, "owner": self.user, "full_name": land.REPO}}
@@ -1638,7 +1646,7 @@ class LandingLabel(unittest.TestCase):
         with patch.dict(os.environ, {
                 "GITHUB_REPOSITORY": land.REPO, "GITHUB_EVENT_NAME": "issue_comment", "GITHUB_REF": "refs/heads/main",
                 "GITHUB_RUN_ATTEMPT": "1", "GITHUB_ACTOR": "kitimark", "GITHUB_ACTOR_ID": str(land.OWNER_ID),
-                "GITHUB_EVENT_PATH": str(event), "GITHUB_OUTPUT": str(output), "GITHUB_RUN_NUMBER": str(number),
+                "GITHUB_EVENT_PATH": str(event), "GITHUB_OUTPUT": str(output), "GITHUB_RUN_ID": str(5000 + number),
                 "MARKED": marked, "CONFLICT": conflict}), redirect_stdout(io.StringIO()) as log:
             label.run(phase)
         self.log = log.getvalue()
@@ -1648,8 +1656,13 @@ class LandingLabel(unittest.TestCase):
         number = self.say(pr, "/land")
         return number, self.job("mark", number)
 
+    def turn(self, number):
+        self.runs[number - 1]["land"] = "in_progress"
+        self.job("now", number)
+
     def end(self, number, marked, merged=(), conflict=""):
         self.closed |= set(merged)
+        self.runs[number - 1]["land"] = "completed"
         self.job("unmark", number, marked, conflict)
         self.runs[number - 1]["status"] = "completed"
 
@@ -1661,6 +1674,9 @@ class LandingLabel(unittest.TestCase):
     def get(self, path, repository=land.REPO, *, pages=False):
         if path == label.RUNS:
             return copy.deepcopy({"workflow_runs": self.runs[::-1]})
+        if m := re.fullmatch(r"actions/runs/([0-9]+)/jobs\?per_page=100", path):
+            run = next(run for run in self.runs if run["id"] == int(m[1]))
+            return {"jobs": [{"name": "mark", "status": "completed"}, {"name": "land", "status": run["land"]}]}
         if m := re.fullmatch(r"stacks\?pull_request=([0-9]+)&per_page=100", path):
             if int(m[1]) not in self.order:
                 return []
@@ -1677,7 +1693,7 @@ class LandingLabel(unittest.TestCase):
         name = body["labels"][0] if method == "POST" else path.split("/")[-1]
         if (method, pr, name) in self.failing:
             raise land.Stop("refused")
-        labels = {"landing": self.labels, "conflict": self.conflicts}[name]
+        labels = {"landing:queue": self.queue, "landing:now": self.now, "conflict": self.conflicts}[name]
         if method == "POST":
             self.assertEqual((path, body), (f"issues/{pr}/labels", {"labels": [name]}))
             labels.add(pr)
@@ -1694,6 +1710,96 @@ class LandingLabel(unittest.TestCase):
             self.assertEqual((marked, self.labels), ("40", {40}))
             self.end(number, marked, merged)
             self.assertEqual(self.labels, set())
+
+    def test_turn_swaps_queue_for_now_on_every_covered_pr(self):
+        for pr, covers in ((40, {40}), (29, {27, 29})):
+            number, marked = self.command(pr)
+            self.assertEqual((self.queue, self.now), (covers, set()))
+            self.turn(number)
+            self.assertEqual((self.queue, self.now), (set(), covers))
+            self.end(number, marked)
+            self.assertEqual(self.labels, set())
+
+    def test_only_the_running_land_shows_now(self):
+        low, high = self.command(27), self.command(40)
+        self.turn(low[0])
+        self.assertEqual((self.queue, self.now), ({40}, {27}))
+        self.end(*low, merged=[27])
+        self.turn(high[0])
+        self.assertEqual((self.queue, self.now), (set(), {40}))
+
+    def test_a_queued_land_above_waits_while_the_one_below_runs(self):
+        low = self.command(27)
+        self.turn(low[0])
+        high = self.command(29)
+        self.assertEqual((self.queue, self.now), ({29}, {27}))
+        self.end(*low)
+        self.assertEqual((self.queue, self.now), ({27, 29}, set()))
+        self.turn(high[0])
+        self.assertEqual((self.queue, self.now), (set(), {27, 29}))
+
+    def test_a_repeated_land_goes_back_to_the_queue(self):
+        first = self.command(40)
+        self.turn(first[0])
+        second = self.command(40)
+        self.assertEqual((self.queue, self.now), ({40}, set()))
+        self.turn(second[0])
+        self.end(*first)
+        self.assertEqual((self.queue, self.now), (set(), {40}))
+        self.end(*second)
+        self.assertEqual(self.labels, set())
+
+    def test_a_turn_that_starts_before_or_while_marking_shows_now(self):
+        number = self.say(40, "/land")
+        self.turn(number)
+        self.job("mark", number)
+        self.assertEqual((self.queue, self.now), (set(), {40}))
+        self.end(number, "40")
+        number = self.say(40, "/land")
+        self.on_write = lambda: self.turn(number)
+        self.job("mark", number)
+        self.assertEqual((self.queue, self.now), (set(), {40}))
+
+    def test_a_turn_that_starts_while_unmarking_shows_now(self):
+        first, second = self.command(27), self.command(29)
+        self.on_write = lambda: self.turn(second[0])
+        self.end(*first)
+        self.assertEqual((self.queue, self.now), (set(), {27, 29}))
+
+    def test_a_held_land_shows_nothing_when_its_turn_starts(self):
+        number, _ = self.command(29)
+        self.hold(27)
+        self.turn(number)
+        self.assertEqual(self.labels, set())
+
+    def test_hold_clears_a_running_land_and_a_hold_during_the_swap_wins(self):
+        number, marked = self.command(40)
+        self.turn(number)
+        self.hold(40)
+        self.assertEqual(self.labels, set())
+        self.end(number, marked)
+        number, _ = self.command(40)
+        self.on_write = lambda: self.hold(40)
+        self.turn(number)
+        self.assertEqual(self.labels, set())
+
+    def test_the_step_shows_now_even_if_github_still_lists_its_job_as_waiting(self):
+        number, _ = self.command(40)
+        self.job("now", number)
+        self.assertEqual((self.queue, self.now), (set(), {40}))
+
+    def test_a_job_that_waits_for_a_runner_is_queued(self):
+        for status in ("queued", "waiting", "pending"):
+            number = self.say(40, "/land")
+            self.runs[number - 1]["land"] = status
+            self.job("mark", number)
+            self.assertEqual((self.queue, self.now), ({40}, set()))
+
+    def test_unmark_without_a_list_clears_the_prs_below_too(self):
+        number = self.say(29, "/land")
+        self.turn(number)
+        self.end(number, "")
+        self.assertEqual(self.labels, set())
 
     def test_stack_labels_the_commanded_pr_and_every_open_pr_below(self):
         for pr, covers in ((27, {27}), (29, {27, 29}), (30, {27, 29, 30})):
@@ -1718,6 +1824,8 @@ class LandingLabel(unittest.TestCase):
 
     def test_two_runs_that_end_together_leave_no_label(self):
         first, second = self.command(40), self.command(40)
+        for number, _ in (first, second):
+            self.runs[number - 1]["land"] = "completed"
         self.job("unmark", *second)
         self.job("unmark", *first)
         self.job("unmark", *second)
@@ -1725,8 +1833,10 @@ class LandingLabel(unittest.TestCase):
 
     def test_overlapping_stack_landings_that_end_together_leave_no_label(self):
         low, high = self.command(27), self.command(29)
+        self.runs[low[0] - 1]["land"] = "completed"
         self.job("unmark", *low)
         self.assertEqual(self.labels, {27, 29})
+        self.runs[high[0] - 1]["land"] = "completed"
         self.job("unmark", *high)
         self.assertEqual(self.labels, set())
 
@@ -1788,20 +1898,21 @@ class LandingLabel(unittest.TestCase):
                              ("/land", {"updated_at": "2026-12-23T00:00:00Z"})):
             self.job("mark", self.say(40, body, **change))
             self.assertEqual(self.labels, set())
-        self.labels = {40}
+        self.queue = {40}
         self.job("hold", self.say(40, "do not /hold"))
+        self.job("now", self.say(40, "please /land"))
         self.job("unmark", self.say(40, "please /land"))
         self.assertEqual(self.labels, {40})
 
     def test_failed_calls_warn_and_the_other_prs_still_change(self):
-        self.failing = {("POST", 27, "landing")}
+        self.failing = {("POST", 27, "landing:queue")}
         number, marked = self.command(29)
         self.assertEqual((marked, self.labels), ("27,29", {29}))
-        self.assertIn("::warning::Could not add the landing label on PR #27", self.log)
-        self.labels, self.failing = {27, 29}, {("DELETE", 27, "landing")}
+        self.assertIn("::warning::Could not update the landing label on PR #27", self.log)
+        self.queue, self.failing = {27, 29}, {("DELETE", 27, "landing:queue")}
         self.job("unmark", number, marked)
         self.assertEqual(self.labels, {27})
-        self.assertIn("::warning::Could not remove the landing label on PR #27", self.log)
+        self.assertIn("::warning::Could not update the landing label on PR #27", self.log)
 
     def push(self, pr, head):
         """A push, and land-conflict.yml if the PR has the label when the push happens."""
@@ -1883,7 +1994,6 @@ class LandingLabel(unittest.TestCase):
         number, _ = self.command(40)
         self.end(number, "")
         self.assertEqual(self.labels, set())
-        self.labels = {40}
         self.job("unmark", number, "40;27")
         self.assertIn("::warning::The landing label was not updated (invalid PR list)", self.log)
 
@@ -1900,6 +2010,17 @@ class LandingLabel(unittest.TestCase):
                         self.assertEqual(pr in result, bool(live))
                     if result:
                         self.assertEqual(result, set(range(1, max(result) + 1)))
+
+    def test_wanted_is_now_where_a_running_land_covers_and_queue_where_only_a_waiting_one_does(self):
+        order, ids = [1, 2, 3], (11, 12, 13)
+        for said in itertools.product((None, "/land", "/hold"), repeat=3):
+            last = {pr: (at, word) for pr, at, word in zip(order, ids, said) if word}
+            for states in itertools.product(("waiting", "running", None), repeat=3):
+                waiting, running = ({at for at, state in zip(ids, states) if state == name} for name in ("waiting", "running"))
+                now, any_live = label.covered(order, last, running), label.covered(order, last, waiting | running)
+                self.assertEqual(label.wanted(order, last, waiting, running),
+                                 {**{pr: "landing:queue" for pr in any_live}, **{pr: "landing:now" for pr in now}})
+                self.assertLessEqual(now, any_live)
 
 
 class MergesCleanly(unittest.TestCase):

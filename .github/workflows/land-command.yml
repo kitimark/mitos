@@ -31,6 +31,13 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+      # Display only (docs/land.md). A failure or a timeout here does not stop Land.
+      - name: Show that the turn started
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -IB .github/scripts/land-command/label.py now
       - name: Prepare the candidate
         id: prepare
         env:
@@ -62,7 +69,7 @@ jobs:
           MINT_OUTCOME: ${{ steps.app.outcome }}
         run: python3 -IB .github/scripts/land-command/report.py
 
-  # The `landing` and `conflict` labels (docs/land.md). These jobs stay out of the Land queue and the trusted
+  # The landing and `conflict` labels (docs/land.md). These jobs stay out of the Land queue and the trusted
   # environment. Land never reads the labels, and a failure here never fails the run.
   mark:
     if: >-

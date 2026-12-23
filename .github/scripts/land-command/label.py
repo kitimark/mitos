@@ -1,8 +1,9 @@
-"""Show the `landing` label on the PRs that an unfinished /land covers, and the `conflict` label on
-a PR whose code conflict stopped Land.
+"""Show whether the PRs that an unfinished /land covers wait for their turn (`landing:queue`) or have it
+(`landing:now`), and the `conflict` label on a PR whose code conflict stopped Land.
 
 The labels are display only: Land never reads them, and a failure here is a warning. `mark` runs on
-/land and `hold` on /hold, both outside the Land queue. `unmark` runs after the Land job ends.
+/land and `hold` on /hold, both outside the Land queue. `now` is a step of the Land job, because only
+that job knows when its turn starts. `unmark` runs after the Land job ends.
 `pushed` runs on a push to a PR that has the `conflict` label (land-conflict.yml)."""
 import json
 import os
@@ -16,20 +17,21 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import land
 
-LABEL = "landing"
+NOW = "landing:now"
+QUEUE = "landing:queue"
 CONFLICT = "conflict"
 RUNS = "actions/workflows/land-command.yml/runs?event=issue_comment&per_page=100"
 
 
-def covered(order, last, running):
+def covered(order, last, unfinished):
     """The PRs that a live /land covers. `order` is the open PRs of one stack, bottom-up, `last` maps
-    a PR to its latest owner command (comment ID, word), and `running` holds the comment IDs whose
-    Land run is unfinished. A /land is live while its run is unfinished and no PR it covers has a
+    a PR to its latest owner command (comment ID, word), and `unfinished` holds the comment IDs
+    whose Land job has not ended. A /land is live while that job is unfinished and no PR it covers has a
     later owner command, and it covers its own PR and every open PR below it."""
     out = set()
     for at, pr in enumerate(order):
         comment, said = last.get(pr, (0, None))
-        if said == "/land" and comment in running and all(
+        if said == "/land" and comment in unfinished and all(
                 last[below][0] < comment for below in order[:at] if below in last):
             out.update(order[:at + 1])
     return out
@@ -50,24 +52,40 @@ def open_stack(pr):
     return [*stack.open_below, pr, *stack.open_above] if stack else [pr]
 
 
-def still_covered(order, created, later_only):
-    """The PRs of `order` that another run's live /land covers. The run of a command is the first one
-    for its PR created at or after the comment. With `later_only`, only runs after this one count, so
-    of two runs that end together, the later one always clears the label."""
-    if not order:
-        return set()
-    rows = {pr: row for pr in order if (row := latest_command(pr, created))}
-    runs = land.get(RUNS)["workflow_runs"]
-    running = set()
+def wanted(order, last, waiting, running):
+    """The label of each PR of `order` that a live /land covers. `waiting` and `running` hold the
+    comment IDs whose Land job has not started and has started. A running job wins over a waiting one."""
+    now = covered(order, last, running)
+    return {pr: NOW if pr in now else QUEUE for pr in covered(order, last, waiting | running)}
+
+
+def land_job(run):
+    """Whether the Land job of the run waits, runs or has ended: "waiting", "running" or "ended"."""
+    jobs = land.get(f"actions/runs/{run}/jobs?per_page=100")["jobs"]
+    status = next(job["status"] for job in jobs if job["name"] == "land")
+    return {"in_progress": "running", "completed": "ended"}.get(status, "waiting")
+
+
+def current_labels(order, comment, phase):
+    """The landing label that each covered PR of `order` should have now. The run of a command is the
+    first one for its PR created at or after the comment. This run's own Land job runs in phase `now`
+    and has ended in `unmark`."""
+    rows = {pr: row for pr in order if (row := latest_command(pr, comment["created_at"]))}
+    jobs, runs = {"waiting": set(), "running": set(), "ended": set()}, None
     for pr, row in rows.items():
-        own = [run for run in runs if run["display_title"] == f"Land PR {pr}"
-               and land.timestamp(run["created_at"]) >= land.timestamp(row["created_at"])]
-        run = min(own, key=lambda run: run["run_number"], default=None)
-        this = int(os.environ["GITHUB_RUN_NUMBER"])
-        if run and run["status"] != "completed" and (
-                run["run_number"] > this if later_only else run["run_number"] != this):
-            running.add(row["id"])
-    return covered(order, {pr: (row["id"], land.word(row["body"])) for pr, row in rows.items()}, running)
+        if land.word(row["body"]) != "/land":
+            continue
+        if row["id"] == comment["id"]:
+            job = {"now": "running", "unmark": "ended"}.get(phase) or land_job(os.environ["GITHUB_RUN_ID"])
+        else:
+            runs = runs or land.get(RUNS)["workflow_runs"]
+            own = [run for run in runs if run["display_title"] == f"Land PR {pr}"
+                   and land.timestamp(run["created_at"]) >= land.timestamp(row["created_at"])]
+            run = min(own, key=lambda run: run["run_number"], default=None)
+            job = land_job(run["id"]) if run and run["status"] != "completed" else "ended"
+        jobs[job].add(row["id"])
+    last = {pr: (row["id"], land.word(row["body"])) for pr, row in rows.items()}
+    return wanted(order, last, jobs["waiting"], jobs["running"])
 
 
 def write(method, path, body=None):
@@ -87,29 +105,44 @@ def write(method, path, body=None):
     raise land.Stop(f"GitHub did not confirm {method} {path}")
 
 
-def warn(pr, action, name=LABEL):
+def warn(pr, action, name="landing"):
     land.summary(f"Could not {action} the {name} label on PR #{pr}. This does not affect the merge.", "::warning::")
 
 
-def clear(prs, created, later_only):
-    """Remove the label from each PR, unless it is open and another live /land still covers it.
-    Returns the PRs that another /land covers."""
-    covers = set()
-    kept = {}
-    for pr in prs:
-        try:
-            order = tuple(open_stack(pr)) if land.get(f"pulls/{pr}")["state"] == "open" else ()
-            if order not in kept:
-                kept[order] = still_covered(order, created, later_only)
-            if pr in kept[order]:
-                print(f"PR {pr} keeps the label: another /land covers it", flush=True)
-                covers.add(pr)
+def show(pr, name):
+    """Leave only the landing label `name` on the PR, or none."""
+    if name:
+        write("POST", f"issues/{pr}/labels", {"labels": [name]})
+    for other in (QUEUE, NOW):
+        if other != name:
+            write("DELETE", f"issues/{pr}/labels/{other}")
+    print(f"PR {pr}: {name or 'no landing label'}", flush=True)
+
+
+def settle(prs, comment, phase):
+    """Give each PR the landing label it should have, and none if it is closed or no live /land covers
+    it. Then read again until nothing changed, because a turn that starts or ends, or another command,
+    can make a label old while it is written. Returns the PRs that a live /land covers."""
+    shown, failed = {}, set()
+    for _ in range(3):
+        labels, changed = {}, False
+        for pr in prs:
+            if pr in failed:
                 continue
-            write("DELETE", f"issues/{pr}/labels/{LABEL}")
-            print(f"PR {pr}: label removed", flush=True)
-        except Exception:
-            warn(pr, "remove")
-    return covers
+            try:
+                if pr not in labels:
+                    order = open_stack(pr) if land.get(f"pulls/{pr}")["state"] == "open" else []
+                    found = current_labels(order, comment, phase)
+                    labels.update({number: found.get(number) for number in {pr, *order}})
+                if pr not in shown or shown[pr] != labels[pr]:
+                    shown[pr], changed = labels[pr], True
+                    show(pr, labels[pr])
+            except Exception:
+                failed.add(pr)
+                warn(pr, "update")
+        if not changed:
+            break
+    return {pr for pr, name in shown.items() if name}
 
 
 def merges_cleanly(pr):
@@ -161,27 +194,24 @@ def conflicted(pr, head):
         pushed(pr)
 
 
+def scope(order, pr):
+    """The PRs that a /land on `pr` covers: the PR and every open PR below it in its stack."""
+    return order[:order.index(pr) + 1]
+
+
 def mark(pr, comment):
     order = open_stack(pr)
-    prs = order[:order.index(pr) + 1]
+    prs = scope(order, pr)
     # Written before the first label, so unmark clears a partly marked stack too.
     with open(os.environ["GITHUB_OUTPUT"], "a") as out:
         print("prs=" + ",".join(map(str, prs)), file=out)
-    for number in prs:
-        try:
-            write("POST", f"issues/{number}/labels", {"labels": [LABEL]})
-            print(f"PR {number}: label added", flush=True)
-        except Exception:
-            warn(number, "add")
+    settle(prs, comment, "mark")
     # Land checks the whole stack again, so an earlier conflict no longer counts.
     for number in order:
         try:
             write("DELETE", f"issues/{number}/labels/{CONFLICT}")
         except Exception:
             warn(number, "remove", CONFLICT)
-    # A command that came while the labels went on may have cleared them too early.
-    if any((row := latest_command(number, comment["created_at"])) and row["id"] > comment["id"] for number in prs):
-        clear(prs, comment["created_at"], later_only=False)
 
 
 def main(phase):
@@ -199,19 +229,21 @@ def main(phase):
     comment = event["comment"]
     if phase == "mark":
         mark(pr, comment)
+    elif phase == "now":
+        settle(scope(open_stack(pr), pr), comment, phase)
     elif phase == "unmark":
         marked = os.environ.get("MARKED", "")
         land.require(re.fullmatch(r"([1-9][0-9]*(,[1-9][0-9]*)*)?", marked), "invalid PR list")
         conflict = os.environ.get("CONFLICT", "")
         land.require(re.fullmatch(r"([1-9][0-9]*:[0-9a-f]{40})?", conflict), "invalid conflict")
-        covers = clear([int(n) for n in marked.split(",")] if marked else [pr], comment["created_at"], later_only=True)
+        covers = settle([int(n) for n in marked.split(",")] if marked else scope(open_stack(pr), pr), comment, phase)
         if conflict:
             number, head = conflict.split(":")
             # Another /land that waits on this PR checks it again.
             if int(number) not in covers:
                 conflicted(int(number), head)
     elif phase == "hold":
-        clear(open_stack(pr), comment["created_at"], later_only=False)
+        settle(open_stack(pr), comment, phase)
     else:
         raise land.Stop("unknown label phase")
 
@@ -221,7 +253,7 @@ def run(phase):
         main(phase)
     except Exception as error:
         reason = str(error) if isinstance(error, land.Stop) else type(error).__name__
-        land.summary(f"The {CONFLICT if phase == 'pushed' else LABEL} label was not updated ({reason}). This does not affect the merge.", "::warning::")
+        land.summary(f"The {CONFLICT if phase == 'pushed' else 'landing'} label was not updated ({reason}). This does not affect the merge.", "::warning::")
 
 
 if __name__ == "__main__":
