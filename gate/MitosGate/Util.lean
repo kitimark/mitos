@@ -272,9 +272,9 @@ theorem hexDigit_ne_brace {d : Nat} (h : d < 16) : hexDigit d ≠ '}' := by
   revert d; decide
 
 theorem toNat_lt_char (c : Char) : c.toNat < 0x110000 := by
-  have h := c.valid
-  simp only [UInt32.isValidChar, Nat.isValidChar] at h
-  show c.val.toNat < 0x110000
+  obtain ⟨v, h⟩ := c
+  change v.toNat < 0xD800 ∨ 0xDFFF < v.toNat ∧ v.toNat < 0x110000 at h
+  show v.toNat < 0x110000
   omega
 
 theorem ofHex_hexDigits {n : Nat} (h : n < 0x1000000) : ofHex (hexDigits n) = n := by

@@ -206,11 +206,21 @@ end Search
 
 open Lean
 
-/-- The axioms `n` depends on, as `Lean.collectAxioms` finds them in `env`. -/
+-- One of the two alternatives never runs, whichever Lean builds this.
+set_option linter.unusedTactic false in
+set_option linter.unreachableTactic false in
+/-- The axioms `n` depends on, as `Lean.collectAxioms` finds them in `env`.
+
+From Lean 4.38 an imported constant whose body is not loaded is reported apart from the axioms. It
+counts as an axiom here, so `otherAxioms` refuses it: what it depends on is not known. The first
+alternative is for 4.38 and the second for 4.37, which has no `collectAxiomsCore`. -/
 @[no_expose]
 def axiomsOf (env : Environment) (n : Name) : Array Name :=
   let _ : MonadEnv (StateM Environment) := { getEnv := get, modifyEnv := modify }
-  (collectAxioms n : StateM Environment (Array Name)).run' env
+  by first
+    | exact ((do let r ← collectAxiomsCore n; return r.axioms ++ r.unresolved) :
+        StateM Environment (Array Name)).run' env
+    | exact (collectAxioms n : StateM Environment (Array Name)).run' env
 
 def standardAxioms : List Name := [``propext, ``Classical.choice, ``Quot.sound]
 

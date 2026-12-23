@@ -19,7 +19,7 @@ private def canaryLead : String :=
   ".github/scripts/sample-resources.sh during &\n" ++
   "sampler=$!\n" ++
   "trap 'kill \"$sampler\" 2>/dev/null || true' EXIT\n" ++
-  "lake build\n" ++
+  "lake build --wfail\n" ++
   "(cd core && lake check)\n"
 
 private def canaryLine : String := "lake exe mitos-gate core"

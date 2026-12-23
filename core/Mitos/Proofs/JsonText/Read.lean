@@ -102,6 +102,10 @@ theorem hex4_iff {a b c d : Char} {n : Nat} : hex4 a b c d = some n ↔ Hex4 n [
     cases h with
     | mk hw hx hy hz => simp [hex4, hw, hx, hy, hz]
 
+theorem toNat_valid (c : Char) :
+    c.toNat < 0xD800 ∨ 0xDFFF < c.toNat ∧ c.toNat < 0x110000 :=
+  match c with | ⟨_, valid⟩ => valid
+
 theorem scalar_iff {n : Nat} {c : Char} : scalar? n = some c ↔ c.toNat = n := by
   unfold scalar?
   constructor
@@ -110,7 +114,7 @@ theorem scalar_iff {n : Nat} {c : Char} : scalar? n = some c ↔ c.toNat = n := 
     · next hv => cases h; simp only [Char.ofNat, dite_eq_left hv]; rfl
     · cases h
   · rintro rfl
-    rw [ite_eq_left (show c.toNat.isValidChar from c.valid), Char.ofNat_toNat]
+    rw [ite_eq_left (toNat_valid c), Char.ofNat_toNat]
 
 theorem shortEscape_text {e c : Char} (h : shortEscape e = some c) : CharText c ['\\', e] := by
   unfold shortEscape at h
@@ -158,7 +162,7 @@ theorem readChar_sound {cs r : List Char} {c : Char} (h : readChar cs = some (c,
   · cases h
 
 theorem not_highSurrogate {c : Char} : ¬ (0xD800 ≤ c.toNat ∧ c.toNat < 0xDC00) := by
-  have : c.toNat < 0xD800 ∨ 0xDFFF < c.toNat ∧ c.toNat < 0x110000 := c.valid
+  have := toNat_valid c
   omega
 
 theorem readChar_complete {c : Char} {s : List Char} (h : CharText c s) (r : List Char) :

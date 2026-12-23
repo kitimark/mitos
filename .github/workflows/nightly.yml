@@ -282,7 +282,6 @@ jobs:
             echo "- trying: \`$versions\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
-  # Its builds take no --wfail: a deprecation in the candidate is for the upgrade to fix (#1453).
   canary:
     name: canary (early warning) ${{ matrix.version }}
     needs: resolve
@@ -344,14 +343,14 @@ jobs:
           .github/scripts/sample-resources.sh during &
           sampler=$!
           trap 'kill "$sampler" 2>/dev/null || true' EXIT
-          lake build
+          lake build --wfail
           (cd core && lake check)
           lake exe mitos-gate core
           lake exe mitos-gate accept --all --judge
           # Fresh candidates lack the test-only syntax imports normally built by mitos-test.
-          lake build LintLibraries
+          lake build --wfail LintLibraries
           lake exe mitos-gate cheats --jobs 4
-          lake --dir eval/mutants build
+          lake --dir eval/mutants build --wfail
           lake --dir eval/mutants exe mitos-mutants
           lake --dir eval/mutants exe mitos-mutants --contract json --cases-dir eval/mutants/cases-json
           echo "### canary $VERSION: passed" >> "$GITHUB_STEP_SUMMARY"

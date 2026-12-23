@@ -136,7 +136,8 @@ example (c : Char) : ¬ CharText c "\\uD834".toList := by
   generalize ht : "\\uD834".toList = t at h
   cases h with
   | hex h =>
-    have hv := c.valid
+    have hv : c.toNat < 0xD800 ∨ 0xDFFF < c.toNat ∧ c.toNat < 0x110000 :=
+      match c with | ⟨_, valid⟩ => valid
     generalize hn : c.toNat = n at h
     cases h with
     | mk ha hb hc hd =>
@@ -147,7 +148,6 @@ example (c : Char) : ¬ CharText c "\\uD834".toList := by
       have e3 : hexVal '3' = some 3 := by decide
       have e4 : hexVal '4' = some 4 := by decide
       simp_all
-      have : c.toNat < 0xD800 ∨ 0xDFFF < c.toNat ∧ c.toNat < 0x110000 := hv
       omega
   | pair h1 h2 => cases h1; cases h2; simp at ht
   | _ => simp at ht

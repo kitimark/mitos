@@ -287,12 +287,9 @@ check() {
 
   # A plain `lake build` exits 0 on a warning. `warningAsError` misses Lake's own, such as a missing
   # `module` header. The programs of `lake test` for the root and run/ come from builds pinned here.
-  # The nightly's canary job is left out: a candidate toolchain may deprecate what main still uses.
   local file
   for file in "$lane" "$root/.github/scripts/mutants-warn.sh" "$root"/.github/workflows/*.yml; do
-    got=$(awk -v nightly="$([ "${file##*/}" = nightly.yml ] && echo 1)" '
-        /^  [A-Za-z0-9_-]+:/ { canary = nightly && $1 == "canary:" }
-        !canary && !/^[[:space:]]*#/' "$file" \
+    got=$(grep -vE '^[[:space:]]*#' "$file" \
       | grep -oE "(^|[^[:alnum:]_./-])lake(( (--dir|-d) [^ ]+)? build| (--dir|-d) eval/[a-z]+ test)( [^ ')]+)?" \
       | grep -vE ' (build|test) --wfail$| build --no-build$' || true)
     [ -z "$got" ] || fail "${file##*/} runs $(head -1 <<<"$got") without --wfail right after the command, so a warning passes"
@@ -458,7 +455,9 @@ mutate warnings-pass-in-nightly-diff "$nightly" 'eval/diff build --wfail' 'eval/
 mutate warnings-pass-in-nightly-diff-test "$nightly" 'eval/diff test --wfail' 'eval/diff test'
 mutate warnings-pass-in-nightly-gate "$nightly" 'lake build --wfail mitos-gate' 'lake build mitos-gate'
 mutate warnings-pass-in-nightly-run "$nightly" 'run build --wfail mitos' 'run build mitos'
-mutate warnings-pass-after-canary "$nightly" $'jobs:\n' $'jobs:\n  canary-two:\n    steps:\n      - run: lake build\n'
+mutate warnings-pass-in-canary "$nightly" $'lake build --wfail\n          (cd core' $'lake build\n          (cd core'
+mutate warnings-pass-in-canary-lint "$nightly" 'lake build --wfail LintLibraries' 'lake build LintLibraries'
+mutate warnings-pass-in-canary-mutants "$nightly" $'eval/mutants build --wfail\n          lake' $'eval/mutants build\n          lake'
 mutate warnings-pass-in-bench-gate "$bench" 'lake build --wfail mitos-gate' 'lake build mitos-gate'
 mutate warnings-pass-in-bench-run "$bench" 'lake -d run build --wfail' 'lake -d run build'
 mutate warnings-pass-in-trial-measure "$trial" 'lake build --wfail' 'lake build'
