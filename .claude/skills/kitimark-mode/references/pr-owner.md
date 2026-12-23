@@ -11,9 +11,9 @@ and replies, including on outside PRs. Never call your own work independently re
    behind `main`, Land (`.github/workflows/land-command.yml`) replays it: it rebases the PR onto
    `main` and pushes the replay with a lease pinned to the head the owner commanded.
    On a standalone PR with pending checks, Land enables GitHub squash auto-merge. A later push
-   can land under that command once its required checks pass. Check for active auto-merge
-   before pushing and tell the owner if it needs to stop. Stacked PRs keep their exact heads
-   through checks and submission. A conflict stops Land
+   to a PR that a `/land` covers ends that command, waiting or running. Before pushing, check for
+   the `landing:queue` and `landing:now` labels, and tell the owner that the new head needs a new
+   `/land`. A conflict stops Land
    before it pushes: the run fails with `local Git rebase failed`, and the branch stays as it was.
    The PR then gets a PR owner (see `references/root.md`, Catching the user up), who rebases by
    hand, resolves, reruns the checks and force-pushes with a lease. An outside agent's PR goes

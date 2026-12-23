@@ -1,0 +1,36 @@
+name: Land moved
+
+# Cancels a /land that still waits for its turn once a push changes a PR it covers (docs/land.md).
+# pull_request_target runs this file from the default branch, so it also covers stacked PRs. The job
+# checks out main and never fetches or runs the PR's code. The push of a stack rebase starts one run
+# for each PR, so the runs go one at a time.
+on:
+  pull_request_target:
+    types: [synchronize]
+
+permissions: {}
+
+jobs:
+  cancel:
+    if: >-
+      github.repository == 'kitimark/mitos' && github.repository_id == '1448527965' &&
+      (contains(github.event.pull_request.labels.*.name, 'landing:queue') ||
+      contains(github.event.pull_request.labels.*.name, 'landing:now'))
+    concurrency:
+      group: land-moved
+      queue: max
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+      actions: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: refs/heads/main
+          persist-credentials: false
+      - name: Cancel the waiting Land run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -IB .github/scripts/land-command/moved.py
