@@ -59,9 +59,8 @@ For new statements:
   namespace, so it changes no spec file. `lake exe mitos-gate core` checks that the proofs state
   exactly what the contract states.
 
-Spec paths are `core/Mitos/Core.lean`, `core/Mitos/Core/`,
-`gate/MitosGate/CoreContract.lean`, `examples/acme/Models/` and the pins (see Libraries).
-Keeping spec changes out of an impl PR is a review rule.
+Spec paths are the ones kitimark-mode lists (`.claude/skills/kitimark-mode/SKILL.md`, What stays with
+the user) and the pins (see Libraries). Keeping spec changes out of an impl PR is a review rule.
 
 ### Roles
 
@@ -156,13 +155,8 @@ A local or agent build may use Lake's cache for speed. CI and the nightly run ev
 `LAKE_NO_CACHE=1`, and `mitos-gate workflow no-cache` checks that, so a pass that depends on the
 cache is never merge evidence. Confirm cache-sensitive results (trust, cheats, sandbox) in CI.
 
-Every `lake build` in `.github/` that compiles passes `--wfail`, so a warning fails it, one of
-Lake's own included, such as a missing `module` header: the CI lanes, the nightly and its canary,
-the benchmark, the acceptance trial and `mutants-warn.sh`. `ci-lane.test.sh` refuses one without
-the flag. Lake has no lakefile key for this, so pass the flag by hand, as in `lake build --wfail`.
-`lake comparator` takes no such flag. For core's generated Challenge, `core/lakefile.toml` turns off
-the warning about its `sorry` holes and makes every other Lean warning in it an error, in the canary
-too.
+A warning fails CI. Lake has no lakefile key for this, so pass the flag by hand in a local build, as
+in `lake build --wfail`.
 
 | Command | Checks | Run it on |
 |---|---|---|
@@ -196,9 +190,8 @@ on any change, checks the go.mod pins online, runs
 with `run/check-evidence.sh`; mutation testing on the external kernels and the toolchain canary;
 and runs every lane on main.
 
-Every Lean package is on the module system (`requiresModuleSystem = true`), and none sets
-`allowNonModules` to hide Lake's warning (`Suite.ModuleSystem`). An executable root that is a module
-declares a public `main`, because a private one links another `main` from the toolchain that exits 0.
+An executable root declares a public `main`, because a private one links another `main` from the
+toolchain that exits 0.
 
 ### Lane selection
 
