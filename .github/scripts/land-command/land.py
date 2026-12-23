@@ -105,7 +105,7 @@ def merged_prefix(flags):
     return count
 
 
-def owner_event(env, event):
+def owner_event(env, event, expected="/land"):
     repo, issue, comment = event["repository"], event["issue"], event["comment"]
     pr = issue["number"]
     require(env["GITHUB_REPOSITORY"] == repo["full_name"] == REPO and repo["id"] == REPO_ID
@@ -114,10 +114,10 @@ def owner_event(env, event):
             and env["GITHUB_RUN_ATTEMPT"] == "1" and env["GITHUB_ACTOR_ID"] == str(OWNER_ID)
             and env["GITHUB_ACTOR"] == "kitimark" and owner(event["sender"]), "unexpected workflow invocation")
     require(positive(pr) and issue["state"] == "open" and issue["pull_request"]["url"] == f"{API}/pulls/{pr}"
-            and positive(comment["id"]) and owner(comment["user"]) and word(comment["body"]) == "/land"
+            and positive(comment["id"]) and owner(comment["user"]) and word(comment["body"]) == expected
             and comment.get("performed_via_github_app") is None and comment["created_at"] == comment["updated_at"]
             and timestamp(comment["created_at"]) <= datetime.now(timezone.utc),
-            "expected a fresh original owner /land on this PR")
+            f"expected a fresh original owner {expected} on this PR")
     return pr
 
 

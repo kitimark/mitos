@@ -44,6 +44,22 @@ neither start nor withdraw Land. Only the [sample benchmark](bench.md) can run o
 Land requires no Lean installation. Its offline reference in `tools/PR/Commands.lean`
 and the trusted Python adapter share the cases in `tools/PRTest/grammar.json`.
 
+## The `landing` label
+
+[Open PRs with the `landing` label](https://github.com/kitimark/mitos/pulls?q=is%3Aopen+label%3Alanding)
+are the ones that an unfinished `/land` covers, queued or running. Three jobs beside Land keep it
+(`.github/scripts/land-command/label.py`), outside the queue and without the App token:
+
+- `mark` starts on `/land` and labels the commanded PR and every open PR below it in its stack.
+- `unmark` starts when Land ends, whether it merged, stopped, timed out or was cancelled, and removes
+  the label from the same PRs.
+- `hold` starts on `/hold` and removes the label from the open PRs of the stack.
+
+An open PR keeps the label while another unfinished `/land` covers it. After a `/hold`, a missing
+label means that the hold was seen. Land stops at its next read, and a merge can still get there
+first. The label is display only: Land never reads it, and a failed label change is a warning in the
+run that does not affect the merge. If GitHub is unavailable, a label can stay behind. Remove it by hand.
+
 ## What a job does
 
 1. It reads the command, the PR, its branch and `main`. The PR must be open, not a draft, and
