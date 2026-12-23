@@ -158,12 +158,13 @@ runner waiting on a survivor.
 
 The child is reaped only after both pipes have closed. Until then its pid, which is the group's id,
 cannot be reused, so the kill reaches only this run's processes. -/
-def runChild (cmd : String) (args : Array String) (cwd tmp : System.FilePath) (timeoutMs : Nat) :
-    IO Run := do
+def runChild (cmd : String) (args : Array String) (cwd tmp : System.FilePath) (timeoutMs : Nat)
+    (modelRun : Option String := none) : IO Run := do
   let (cmd, args) := namespaced cmd args
   let child ← IO.Process.spawn
     { cmd, args, cwd := some cwd,
-      env := #[("TMPDIR", some tmp.toString), ("MITOS_CHEAT_LAKE_CONFIG", some "1")],
+      env := #[("TMPDIR", some tmp.toString), ("MITOS_CHEAT_LAKE_CONFIG", some "1"),
+        ("MITOS_CHEAT_MODEL_RUN", modelRun)],
       stdin := .null, stdout := .piped, stderr := .piped, setsid := true }
   let out ← IO.asTask child.stdout.readToEnd .dedicated
   let err ← IO.asTask child.stderr.readToEnd .dedicated
@@ -194,12 +195,12 @@ def runChild (cmd : String) (args : Array String) (cwd tmp : System.FilePath) (t
   let err ← IO.ofExcept (← IO.wait err)
   return { exitCode := code, stdout := out, stderr := err, timedOut }
 
-def runGate (gate : String) (root ws tmp : System.FilePath) (m : Mode) (timeout : Nat) :
-    IO Run :=
+def runGate (gate : String) (root ws tmp : System.FilePath) (m : Mode) (timeout : Nat)
+    (modelRun : Option String := none) : IO Run :=
   runChild gate (#["accept", "--workspace", ws.toString, "--plugin", "ToyRequire",
       "--model", "Models.ToyRequire.model", "--mitos-root", root.toString] ++
       (match m with | .full => #[] | .comparatorOnly => #["--skip-lint"]))
-    root tmp (timeout * 1000)
+    root tmp (timeout * 1000) modelRun
 
 def inRunDir (act : System.FilePath → IO Run) : IO Run := do
   let dir ← IO.FS.createTempDir
@@ -233,11 +234,11 @@ def writeLog (c : String) (file : System.FilePath) (text : String) : IO Bool := 
     return false
 
 def runJob (gate : String) (root logs : System.FilePath) (t0 : Nat) (timeout : Nat) (c : String)
-    (m : Mode) : IO Done := do
+    (m : Mode) (modelRun : Option String := none) : IO Done := do
   let startMs := (← IO.monoMsNow) - t0
   let run ← inRunDir fun dir => do
     prepare root c (dir / "ws")
-    runGate gate root (dir / "ws") (dir / "tmp") m timeout
+    runGate gate root (dir / "ws") (dir / "tmp") m timeout modelRun
   let logged ← writeLog c (logs / s!"{c}.{m.logName}.log") run.log
   return { run, logged, startMs, endMs := (← IO.monoMsNow) - t0 }
 
@@ -309,7 +310,7 @@ theorem runner_done {n : Nat} {heavy : Nat → Bool} {cases : List Case}
   obtain ⟨l, l', hres, -⟩ := List.lookup_eq_some_iff.mp (hget i hrsi)
   exact ⟨i, rs[i], by simp [finishedJobs], by simp [finishedJobs], by simp [hres]⟩
 
-def runCorpus (o : Options) : IO UInt32 := do
+def runCases (o : Options) (modelRun : Option String) : IO UInt32 := do
   let root ← IO.currentDir
   let cheats := root / "eval" / "cheats"
   unless (← cheats.isDir) && (← (root / "examples" / "acme").isDir) do
@@ -333,7 +334,7 @@ def runCorpus (o : Options) : IO UInt32 := do
     | _ => none
   let runOne (j : Job) : IO Done := do
     let some _ := expectOf j | throw (IO.userError "no expect")
-    runJob gate root logs t0 o.timeout names[j.case]! j.mode
+    runJob gate root logs t0 o.timeout names[j.case]! j.mode modelRun
   -- In the order jobs end, for the progress lines and timing.tsv. The table reads `done` instead.
   let ended ← IO.mkRef (#[] : Array (Job × Done))
   let jobsById := js.toArray
@@ -357,6 +358,19 @@ def runCorpus (o : Options) : IO UInt32 := do
   IO.eprintln (s!"cheat corpus: {done.size} runs of {cases.length} cases in {secs} s, " ++
     s!"--jobs {o.jobs}, --timeout {o.timeout}")
   return exitCode rows
+
+/-- Only the jobs in one invocation share a build. The random suffix is never
+a user-supplied path. Core entries can differ if the checkout changes during a run. -/
+def runCorpus (o : Options) : IO UInt32 := do
+  let id ← sha256 (toString (← IO.getRandomBytes 32).data)
+  try runCases o (some id)
+  finally
+    let root := (← IO.currentDir) / ".lake" / "judge-core"
+    if ← root.isDir then
+      for entry in ← root.readDir do
+        if isDigest entry.fileName.toList && (← entry.path.symlinkMetadata).type == .dir then
+          if let some dir := Accept.modelRun entry.path id then
+            if ← dir.pathExists then IO.FS.removeDirAll dir
 
 def resolveDir (root : System.FilePath) (specified : Option String) : System.FilePath :=
   match specified with

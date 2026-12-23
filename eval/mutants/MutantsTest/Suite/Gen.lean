@@ -7,8 +7,9 @@ meta import MitosGateTest.Suite
 
 /-!
 `mitos-mutants --generate` writes the same candidates on a second run, a fixed `--seed` and
-`--limit` pick the same subset, three shards partition the candidates, and it refuses a Proofs file
-and an `--out` inside `eval/mutants/cases/`.
+`--limit` pick the same subset, three shards partition the candidates, text that is not ASCII
+earlier in the file changes no edit, and it refuses a Proofs file and an `--out` inside
+`eval/mutants/cases/`.
 -/
 
 namespace MutantsTest.Suite.Gen
@@ -56,9 +57,23 @@ def testFile (tmp : FilePath) (file : String) : CheckM Unit := do
     shards := shards ++ (← run s!"s{i}" { shard := MitosGate.IndexMod.Shard.mk? 3 i }).map (·.1)
   expect s!"{file}: three shards partition the set" (shards.mergeSort (· ≤ ·) == a.map (·.1))
 
+/-- The edits of a source whose comment repeats `c`. No edit reaches back to the comment. -/
+def editsAfter (c : String) : IO (List (String × String × String)) := do
+  let src := s!"/- {String.join (List.replicate 60 c)} -/\ndef f (x : Nat) : Nat := x + 1\n" ++
+    "def g (x : Nat) : Nat := x + 1\n"
+  match ← Gen.parseIs src "Mitos/Impl/Resolve.lean" with
+  | .error e => throw (IO.userError e)
+  | .ok cmds =>
+    let g := Gen.generateText "Mitos/Impl/Resolve.lean" src cmds
+    pure (g.outs.toList.flatMap fun o => o.mutant.edits.map fun e => (o.id, e.find, e.replace))
+
 def run (_ : Context) : CheckM Unit := IO.FS.withTempDir fun tmp => do
   testFile (tmp / "resolve") "core/Mitos/Impl/Resolve.lean"
   testFile (tmp / "impact") "core/Mitos/Impl/Impact.lean"
+  let ascii ← editsAfter "e"
+  expect "six edits after an ASCII comment" (ascii.length == 6)
+  for c in ["é", "→", "𝔸"] do
+    expect s!"the same edits after a comment of {c}" ((← editsAfter c) == ascii)
   expect "a Proofs file is refused" ((← generate (tmp / "x") "core/Mitos/Proofs/Resolve/Basic.lean") != 0)
   expect "--out inside cases/ is refused"
     ((← generate (cases / "x") "core/Mitos/Impl/Resolve.lean") != 0)

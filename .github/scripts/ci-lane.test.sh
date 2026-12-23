@@ -39,11 +39,13 @@ core|bash -c 'cd core && lake comparator --paranoid'
 core|.github/scripts/run-boundary.sh
 eval_lane|lake exe mitos-gate accept --all --lint-only
 eval_lane|bash -c 'cd examples/acme && lake build'
+eval_lane|mkdir -p "$out"
+eval_lane|.github/scripts/background.sh start mutant-suites lake --dir eval/mutants test -- --jobs 2 --record-dir "$out/mutants"
 eval_lane|diff_runner
 eval_lane|oracle_test
 eval_lane|scorecard
 eval_lane|lean_imports
-eval_lane|lake --dir eval/mutants test -- --jobs 2 --record-dir "$out/mutants"
+eval_lane|.github/scripts/background.sh wait mutant-suites
 gate_tests|/usr/bin/time -v .lake/build/bin/mitos-test --native --shard "$1/$gate_test_shards" --record-dir "$out"
 lean_tests|lake test -- --jobs 4 --shard "$1/$lean_test_shards" --record-dir "$out"
 run_tests|lake --dir run test -- --record-dir "$out"
@@ -408,6 +410,8 @@ mutate swallowed-mutant-tests "$sh" '--record-dir "$out/mutants"' '--record-dir 
 mutate partial-mutant-tests "$sh" ' eval/mutants test -- ' ' eval/mutants test -- --suite Gen '
 mutate listed-mutant-tests "$sh" ' eval/mutants test -- ' ' eval/mutants test -- --list '
 mutate one-mutant-shard "$sh" ' eval/mutants test -- ' ' eval/mutants test -- --shard 0/2 '
+mutate mutants-not-awaited "$sh" 'background.sh wait mutant-suites' 'background.sh wait mutant-suites || true'
+mutate mutants-awaited-early "$sh" 'eval/oracle/leanimport" lean_imports' 'eval/oracle/leanimport" .github/scripts/background.sh wait mutant-suites'
 mutate comparator-not-paranoid "$sh" "lake comparator --paranoid'" "lake comparator'"
 mutate set-plus-e "$sh" 'cd "$(dirname "$0")/../.."' $'set +e\ncd "$(dirname "$0")/../.."'
 mutate set-o-errexit "$sh" $'cd "$(dirname "$0")/../.."\n' $'cd "$(dirname "$0")/../.."\nset +o errexit\n'

@@ -19,10 +19,11 @@ def usage : String := "usage: mitos-mutants [--paranoid] [--keep] [--jobs N] [--
   as expected and, when no case is named and no --shard is given, every Challenge theorem broken by a
   refuted case; 1: not;
   2: could not run.
-  --jobs N judges up to N cases at once (default 1). Each case runs up to three lake comparator
-  builds, so N is the number of heavy builds at once. The lint and the case lines stay in input
-  order whatever N is; an exception inside one case's judging marks that case INVALID and the rest
-  still run.
+  --jobs N runs up to N lake comparator builds at once (default 1): the control's and up to three for
+  each case. With N above 1 a case's later builds can start before its earlier ones end, and one that
+  turns out not to matter is dropped with its log. The lint and the case lines stay in input order
+  whatever N is; an exception inside one case's judging marks that case INVALID and the rest still
+  run.
   --shard I/N judges the cases at the positions I mod N of the sorted case list: the N shards
   together judge every case once. A shard has no say on whether every Challenge theorem is broken,
   so it skips that check, and it writes what it judged to the shard record .lake/mutants/shard.tsv.
@@ -423,50 +424,88 @@ def prepare (env : Environment) (a : Approved) (casesDir : System.FilePath) (nam
         ("Mitos/Proofs/Refute.lean", refutationSolution a.defs), ("mutant.json", refutationConfig a ts)]
     return { mutant := m, lint, holes, approved := files, refutation }
 
-def caseLogs (logDir : System.FilePath) (name : String) : List System.FilePath :=
-  ["refutation", "approved", "holes"].map fun s => logDir / s!"{name}.{s}.log"
+def Mutants.Build.log (logDir : System.FilePath) (name : String) (b : Build) : System.FilePath :=
+  let stem := match b with
+    | .holes => "holes" | .approved => "approved" | .refutation => "refutation"
+  logDir / s!"{name}.{stem}.log"
 
-def removeLogs (logDir : System.FilePath) (name : String) : IO Unit := do
-  for log in caseLogs logDir name do
+def caseLogs (logDir : System.FilePath) (name : String) : List System.FilePath :=
+  Build.all.reverse.map (·.log logDir name)
+
+def removeLogs (logs : List System.FilePath) : IO Unit := do
+  for log in logs do
     if ← log.pathExists then IO.FS.removeFile log
 
-/-- What judging one case produced: the verdict, the milliseconds it took, and the workspaces it
-kept. -/
+/-- What judging one case produced: the verdict, the milliseconds its builds took together, and the
+workspaces they kept. -/
 structure CaseRun where
   judged : Judged
   ms     : Nat
   kept   : List String
 
-/-- Judges one prepared case: the comparator on the holes, the approved and the refutation
-workspaces. The lint and the preparation are done before, in input order, because they read the
-shared Lean environment. -/
-def judgeCase (cfg : Config) (a : Approved) (logDir : System.FilePath)
-    (packages : Option ResolvedPackages) (seed : System.FilePath) (name : String)
-    (prepared : Except String Prepared) :
-    IO CaseRun := do
-  let t0 ← IO.monoMsNow
-  let kept ← IO.mkRef []
-  let judged ← match prepared with
-    | .error e => pure (Judged.invalid e)
-    | .ok p => do
-      let ran := Judged.ran p.mutant.expect p.mutant.rejects
-      if !p.lint.isEmpty then pure (ran { lint := p.lint }) else do
-        let holes ← judge cfg a.toolchain p.holes (some "holes.json")
-          (logDir / s!"{name}.holes.log") packages seed kept
-        if holes != .accepted then pure (ran { holes }) else do
-          let approved ← judge cfg a.toolchain p.approved none
-            (logDir / s!"{name}.approved.log") packages seed kept
-          match approved with
-          | .accepted => pure (ran { holes, approved })
-          | .rejected =>
-            match p.refutation with
-            | none => pure (ran { holes, approved })
-            | some extra =>
-              let refutation ← judge cfg a.toolchain (p.approved ++ extra) (some "mutant.json")
-                (logDir / s!"{name}.refutation.log") packages seed kept
-              pure (ran { holes, approved, refutation })
-          | .failed => pure (ran { holes, approved })
-  return { judged, ms := (← IO.monoMsNow) - t0, kept := ← kept.get }
+/-- One `lake comparator` build that the runner schedules. -/
+inductive Job where
+  | control
+  | case (i : Nat) (build : Build)
+
+def jobsOf (cases : Nat) : List Job :=
+  .control :: (List.range cases).flatMap fun i => Build.all.map (.case i)
+
+/-- What a build produced. `run` is `none` when the case has no such build or did not want it. -/
+structure BuildRun where
+  run  : Option Run := none
+  ms   : Nat := 0
+  kept : List String := []
+
+/-- The workspace of a case's build and the comparator's configuration in it. A case that did not
+prepare, or that the lint refuses, has none. -/
+def workspace? (prepared : Except String Prepared) (b : Build) :
+    Option (List (String × String) × Option String) :=
+  match prepared with
+  | .error _ => none
+  | .ok p =>
+    if !p.lint.isEmpty then none else
+    match b with
+    | .holes => some (p.holes, some "holes.json")
+    | .approved => some (p.approved, none)
+    | .refutation => p.refutation.map fun extra => (p.approved ++ extra, some "mutant.json")
+
+/-- The verdict of a case from what its three builds returned, in the order of `Build.all`. -/
+def settleCase (prepared : Except String Prepared) (builds : List (Except IO.Error BuildRun)) :
+    CaseRun :=
+  let done := builds.filterMap fun | .ok b => some b | .error _ => none
+  let judged := match prepared, builds with
+    | .error e, _ => .invalid e
+    | .ok p, [.ok h, .ok a, .ok r] =>
+      let runs := if p.lint.isEmpty then Runs.settle h.run a.run r.run else { lint := p.lint }
+      .ran p.mutant.expect p.mutant.rejects runs
+    | .ok _, _ =>
+      match builds.findSome? fun | .error e => some e | .ok _ => none with
+      | some e => .invalid s!"uncaught exception: {e}"
+      | none => .invalid "a build of this case has no result"
+  { judged, ms := (done.map (·.ms)).sum, kept := done.flatMap (·.kept) }
+
+/-- Runs one scheduled build. The lint and the preparation are done before, in input order, because
+they read the shared Lean environment. `seen` holds the results of the cases' ended builds. -/
+def runBuild (cfg : Config) (a : Approved) (logDir : System.FilePath)
+    (packages : Option ResolvedPackages) (seed : System.FilePath)
+    (preps : Array (String × Except String Prepared)) (seen : IO.Ref (List ((Nat × Build) × Run)))
+    (job : Job) : IO BuildRun := do
+  let build (files : List (String × String)) (config : Option String) (log : System.FilePath) := do
+    let t0 ← IO.monoMsNow
+    let kept ← IO.mkRef []
+    let run ← judge cfg a.toolchain files config log packages seed kept
+    return { run := some run, ms := (← IO.monoMsNow) - t0, kept := ← kept.get : BuildRun }
+  match job with
+  | .control => build a.files none (logDir / "control.log")
+  | .case i b =>
+    let some (name, prepared) := preps[i]? | return {}
+    let some (files, config) := workspace? prepared b | return {}
+    let known ← seen.get
+    unless b.wanted (known.lookup (i, .holes)) (known.lookup (i, .approved)) do return {}
+    let out ← build files config (b.log logDir name)
+    if let some run := out.run then seen.modify (((i, b), run) :: ·)
+    return out
 
 def generatedFor (a : Approved) (casesDir : System.FilePath) (cases : List String) :
     IO (List Output.Gen) := do
@@ -860,32 +899,42 @@ def runMain (args : List String) (seed : System.FilePath) : IO UInt32 := do
       IO.eprintln s!"{clean t}: no case with breaks= and no rejects= names this theorem"
     return if code == 0 && missing.isEmpty then 0 else 1
   let start ← IO.monoMsNow
-  let controlKept ← IO.mkRef []
-  let control ← judge cfg a.toolchain a.files none (logDir / "control.log") packages seed controlKept
-  for l in ← controlKept.get do IO.println l
-  IO.println (controlLine control)
   let w := caseWidth cases
-  IO.println (headerLine w)
-  let preps ← cases.mapM fun name => do
-    removeLogs logDir name
+  let preps ← cases.toArray.mapM fun name => do
+    removeLogs (caseLogs logDir name)
     pure (name, ← (prepare env a casesDir name).run)
-  let ranOf (r : Except IO.Error CaseRun) : CaseRun :=
-    match r with
-    | .ok c => c
-    | .error e => { judged := .invalid s!"uncaught exception: {e}", ms := 0, kept := [] }
+  let seen ← IO.mkRef []
+  let control ← IO.mkRef Run.failed
+  let builds ← IO.mkRef (#[] : Array (Except IO.Error BuildRun))
   let recorded ← IO.mkRef (#[] : Array Aggregate.CaseRecord)
-  let ran ← MitosGate.Parallel.runJobs cfg.jobs preps
-    (fun (np : String × Except String Prepared) => judgeCase cfg a logDir packages seed np.1 np.2)
-    (hooks := { onReady := fun i r => do
-      if let some (name, _) := preps[i]? then
-        let c := ranOf r
-        let result : Result := { name, judged := c.judged }
-        let cr : Aggregate.CaseRecord :=
-          { result, ms := c.ms, kept := c.kept, evidence := ← rejectionEvidence logDir result }
-        for l in caseLines w cr do IO.println l
-        recorded.modify (·.push cr) })
-  let results : Array Result := (preps.zip ran.toList).toArray.map fun ((name, _), r) =>
-    { name, judged := (ranOf r).judged }
+  let jobs := jobsOf preps.size
+  let jobsById := jobs.toArray
+  -- `onReady` gets the builds in the order of `jobs`, so a case is settled when its last one comes.
+  discard <| MitosGate.Parallel.runJobs cfg.jobs jobs (runBuild cfg a logDir packages seed preps seen)
+    (hooks := { onReady := fun k r => do
+      match jobsById[k]? with
+      | none => pure ()
+      | some .control =>
+        let c ← IO.ofExcept r
+        control.set (c.run.getD .failed)
+        for l in c.kept do IO.println l
+        IO.println (controlLine (← control.get))
+        IO.println (headerLine w)
+      | some (.case i b) =>
+        builds.modify (·.push r)
+        if b == .refutation then
+          let some (name, prepared) := preps[i]? | return
+          let c := settleCase prepared (← builds.get).toList
+          builds.set #[]
+          if let .ran _ _ x := c.judged then
+            removeLogs ((Build.all.filter (!x.has ·)).map (·.log logDir name))
+          let result : Result := { name, judged := c.judged }
+          let cr : Aggregate.CaseRecord :=
+            { result, ms := c.ms, kept := c.kept, evidence := ← rejectionEvidence logDir result }
+          for l in caseLines w cr do IO.println l
+          recorded.modify (·.push cr) })
+  let control ← control.get
+  let results : Array Result := (← recorded.get).map (·.result)
   let rs := results.toList
   let total := ((← IO.monoMsNow) - start) / 1000
   let (report, pass) := reportLines scope control cases rs a.theorems total

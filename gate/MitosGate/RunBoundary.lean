@@ -5,6 +5,12 @@ public import Lean.Data.Json
 public import MitosGate.Base.Text
 public import MitosGate.Util
 import all Init.Data.List.SplitOn.Basic
+import all Init.Data.ToString.Name
+import all Lake.Toml.Data.Dict
+import all Lean.Data.Name
+import Init.Data.Ord.UInt
+import Init.Data.Order.Lemmas
+import Std.Data.TreeMap.Lemmas
 
 @[expose] public section
 
@@ -37,12 +43,15 @@ With `--built`: each `lean_exe` root `R` of `run/lakefile.toml` has a regular fi
 `run/.lake/build/ir/<R with . as />.c` with a line that starts `LEAN_EXPORT lean_object* _lean_main(`.
 
 Each file is read with the reader Lake uses for it, so no file reads one way for the check and
-another for Lake. A value in a message is printed as TOML (`Value.show`).
+another for Lake. A value in a message is printed as TOML (`Value.show`). `ofToml` and `tableOf`
+turn the table Lake reads into the `Table` of step 5, and `lookup_tableOf` shows that the checks read
+the entries Lake reads. Lake's TOML parser itself is trusted.
 -/
 
 namespace MitosGate.RunBoundary
 
 open Lean (Json)
+open Lake.Toml (RBDict)
 open System (FilePath)
 
 /-- A chain of checks with `<|>` passes when each check passes. -/
@@ -656,6 +665,278 @@ def noMainMsg (ir root : String) : String :=
     "in a module a main without public is private, and the linker then takes another main from " ++
     "the toolchain's libraries, one that behaves as lean4export and exits 0"
 
+/-! ## From Lake's table to the checks
+
+The checks above read `tableOf t`, where `t` is the table Lake's reader gives. These theorems
+connect the two for every `t`. Each value keeps its kind; strings, integers and booleans keep their
+value, and arrays and tables keep every entry in order (`ofToml_eq_str` to `ofToml_eq_table`).
+`lookup` reads the entry Lake reads (`lookup_tableOf`) for each key the checks name
+(`checkedKeys_component`), when Lake's index of the table is right (`Indexed`), and the operations
+Lake builds a table with keep it right. Floats, dates and times are kept only as Lake prints them.
+-/
+
+/-- The key `Lake.Toml` gives one name component. -/
+def keyOf : Lean.Name → String
+  | .str .anonymous s => s
+  | k => k.toString
+
+def ofToml : Lake.Toml.Value → Value
+  | .string _ s => .str s
+  | .integer _ n => .int n
+  | .float _ n => .float (toString n)
+  | .boolean _ b => .bool b
+  | .dateTime _ dt => .time (toString dt)
+  | .array _ xs => .arr (xs.toList.map ofToml)
+  | .table' _ t => .table (t.items.toList.map fun kv => (keyOf kv.1, ofToml kv.2))
+termination_by v => v
+decreasing_by
+  · rename_i h
+    have := List.sizeOf_lt_of_mem h
+    cases xs
+    simp_all
+    omega
+  · rename_i h
+    have := List.sizeOf_lt_of_mem h
+    obtain ⟨⟨items⟩, indices⟩ := t
+    obtain ⟨k, v⟩ := kv
+    simp_all
+    omega
+
+/-- The entries of a table, in Lake's order. -/
+def tableOf (t : Lake.Toml.Table) : Table := t.items.toList.map fun kv => (keyOf kv.1, ofToml kv.2)
+
+theorem ofToml_eq_str {v : Lake.Toml.Value} {s : String} :
+    ofToml v = .str s ↔ ∃ r, v = .string r s := by
+  cases v <;> simp [ofToml]
+
+theorem ofToml_eq_int {v : Lake.Toml.Value} {n : Int} :
+    ofToml v = .int n ↔ ∃ r, v = .integer r n := by
+  cases v <;> simp [ofToml]
+
+theorem ofToml_eq_bool {v : Lake.Toml.Value} {b : Bool} :
+    ofToml v = .bool b ↔ ∃ r, v = .boolean r b := by
+  cases v <;> simp [ofToml]
+
+theorem ofToml_eq_arr {v : Lake.Toml.Value} {ys : List Value} :
+    ofToml v = .arr ys ↔ ∃ r xs, v = .array r xs ∧ xs.toList.map ofToml = ys := by
+  cases v <;> simp [ofToml, and_assoc]
+
+theorem ofToml_eq_table {v : Lake.Toml.Value} {kvs : Table} :
+    ofToml v = .table kvs ↔ ∃ r t, v = .table' r t ∧ tableOf t = kvs := by
+  cases v <;> simp [ofToml, tableOf, and_assoc]
+
+/-- The keys the checks look up or allow. -/
+def checkedKeys : List String :=
+  topKeys ++ optionKeys ++ Target.lib.keys ++ Target.exe.keys ++ ["name", "path"]
+
+theorem checkedKeys_component : ∀ s ∈ checkedKeys, isComponent s.toList = true := by
+  decide +kernel
+
+/-- `toString` gives any other name a dot, brackets or only digits, so no two names share a key
+that the checks name. -/
+theorem keyOf_eq {k : Lean.Name} {s : String} (hs : isComponent s.toList = true) :
+    keyOf k = s ↔ k = .str .anonymous s := by
+  have hdot : '.' ∉ s.toList := by
+    intro h
+    cases hl : s.toList with
+    | nil => simp [hl] at h
+    | cons c cs =>
+      simp only [hl, isComponent, Bool.and_eq_true, List.all_eq_true] at hs h
+      rcases List.mem_cons.mp h with rfl | h
+      · exact absurd hs.1 (by decide)
+      · exact absurd (hs.2 _ h) (by decide)
+  constructor
+  · rintro rfl
+    match k with
+    | .str .anonymous s => rfl
+    | .anonymous => exact absurd hs (by decide +kernel)
+    | .num .anonymous n =>
+      have hd : ∀ c ∈ (Nat.repr n).toList, c.isDigit = true := by
+        intro c hc
+        exact Nat.isDigit_of_mem_toDigits (b := 10) (by decide) (by decide)
+          (by simpa using hc)
+      have he : keyOf (.num .anonymous n) = Nat.repr n := by
+        simp [keyOf, Lean.Name.toString, Lean.Name.toStringWithToken, Lean.Name.toStringWithSep]
+      rw [he] at hs
+      cases hl : (Nat.repr n).toList with
+      | nil => simp [hl, isComponent] at hs
+      | cons c cs =>
+        have h1 := hd c (by simp [hl])
+        simp only [hl, isComponent, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hs
+        rcases hs.1 with h2 | rfl
+        · simp [Char.isDigit, Char.isAlpha, Char.isUpper, Char.isLower, UInt32.le_iff_toNat_le]
+            at h1 h2
+          omega
+        · exact absurd h1 (by decide)
+    | .str (.str ..) _ | .str (.num ..) _ | .num (.str ..) _ | .num (.num ..) _ =>
+      exact absurd (by simp [keyOf, Lean.Name.toString, Lean.Name.toStringWithToken,
+        Lean.Name.toStringWithSep]) hdot
+  · rintro rfl
+    rfl
+
+/-! Lake orders its index by `Name.quickCmp`: a lawful order, the order of the hashes and then of the
+parts, last part first. -/
+
+/-- The parts of a name, last first, a number before a string. -/
+def parts : Lean.Name → List (Option String × Nat)
+  | .anonymous => []
+  | .num p n => (none, n) :: parts p
+  | .str p s => (some s, 0) :: parts p
+
+theorem parts_inj : ∀ {a b : Lean.Name}, parts a = parts b → a = b := by
+  intro a b h
+  induction a generalizing b <;> cases b <;> simp_all [parts] <;> grind
+
+section
+attribute [local instance] lexOrd
+
+theorem quickCmp_eq : Lean.Name.quickCmp = compareLex (compareOn (·.hash)) (compareOn parts) := by
+  have hp (x y : Option String × Nat) :
+      compare x y = (compare x.1 y.1).then (compare x.2 y.2) := rfl
+  have h (a b : Lean.Name) : a.quickCmpAux b = compare (parts a) (parts b) := by
+    have hs (x y : String) : compare (some x) (some y) = compare x y := rfl
+    have hl (x : String) : compare none (some x) = .lt := rfl
+    have hg (x : String) : compare (some x) none = .gt := rfl
+    fun_induction Lean.Name.quickCmpAux a b
+    case case2 b hb => cases b <;> simp_all [parts]
+    case case3 a ha => cases a <;> simp_all [parts]
+    case case5 i _ j hij => cases hc : compare i j <;> simp_all [parts, List.compare_eq_compareLex]
+    case case9 i _ j hij => cases hc : compare i j <;> simp_all [parts, List.compare_eq_compareLex]
+    all_goals simp_all [parts, List.compare_eq_compareLex]
+  funext a b
+  simp only [Lean.Name.quickCmp, compareLex, compareOn, h]
+  cases compare a.hash b.hash <;> rfl
+
+instance : Std.TransCmp Lean.Name.quickCmp := quickCmp_eq ▸ inferInstance
+
+instance : Std.LawfulEqCmp Lean.Name.quickCmp where
+  eq_of_compare {a b} h := by
+    simp only [quickCmp_eq, compareLex, compareOn, Ordering.then_eq_eq] at h
+    exact parts_inj (Std.LawfulEqOrd.eq_of_compare h.2)
+end
+
+/-- Lake's index of `t` finds each entry under its key, and nothing else. So `t` holds no key
+twice. -/
+def Indexed (t : RBDict α β cmp) : Prop :=
+  ∀ (k : α) (i : Nat), t.indices[k]? = some i ↔ ∃ h : i < t.items.size, t.items[i].1 = k
+
+section
+variable {cmp : α → α → Ordering} [Std.TransCmp cmp] [Std.LawfulEqCmp cmp] {t : RBDict α β cmp}
+
+omit [Std.LawfulEqCmp cmp] in
+theorem Indexed.empty : Indexed (RBDict.empty : RBDict α β cmp) := by
+  simp [Indexed, RBDict.empty]
+
+omit [Std.TransCmp cmp] [Std.LawfulEqCmp cmp] in
+theorem Indexed.findIdx? (h : Indexed t) {k : α} {j : Fin t.size} :
+    t.findIdx? k = some j ↔ t.items[j].1 = k := by
+  have := h k j
+  simp only [RBDict.findIdx?, Std.TreeMap.get?_eq_getElem?, Option.bind_eq_bind,
+    Option.bind_eq_some_iff]
+  grind
+
+omit [Std.TransCmp cmp] [Std.LawfulEqCmp cmp] in
+/-- Lake's `find?` gives exactly the entries of the table. -/
+theorem Indexed.find? (h : Indexed t) {k : α} {v : β} : t.find? k = some v ↔ (k, v) ∈ t.items := by
+  simp only [RBDict.find?, RBDict.findEntry?, Option.bind_eq_bind, Option.bind_eq_some_iff,
+    h.findIdx?, Array.mem_iff_getElem]
+  constructor
+  · rintro ⟨_, ⟨j, hj, h1⟩, h2⟩
+    cases h1
+    cases h2
+    exact ⟨j, j.2, by rw [← hj]; rfl⟩
+  · rintro ⟨i, hi, he⟩
+    exact ⟨(k, v), ⟨⟨i, hi⟩, by simp [he], by simp [he]⟩, rfl⟩
+
+theorem Indexed.push (h : Indexed t) {k : α} (hk : t.findIdx? k = none) (v : β) :
+    Indexed (t.push k v) := by
+  have hn (i : Nat) (hi : i < t.items.size) : t.items[i].1 ≠ k := fun he => by
+    simp [(h.findIdx? (j := ⟨i, hi⟩)).mpr he] at hk
+  intro k' i
+  have h1 := h k' i
+  simp only [RBDict.push, Std.TreeMap.getElem?_insert, Std.LawfulEqCmp.compare_eq_iff_eq,
+    Array.size_push, Array.getElem_push]
+  grind
+
+theorem Indexed.alter (h : Indexed t) (k : α) (f : Option β → β) : Indexed (t.alter k f) := by
+  unfold RBDict.alter
+  split
+  · intro k' i
+    simp only [h k' i, Array.size_modify, Array.getElem_modify]
+    grind
+  · rename_i hk
+    exact h.push (Option.eq_none_iff_forall_ne_some.mpr hk) _
+
+theorem Indexed.insert (h : Indexed t) (k : α) (v : β) : Indexed (t.insert k v) := by
+  unfold RBDict.insert
+  split
+  · rename_i j hj
+    have := h.findIdx?.mp hj
+    intro k' i
+    simp only [j.2, dite_true, h k' i, Array.size_set, Array.getElem_set]
+    grind
+  · rename_i hk
+    exact h.push (Option.eq_none_iff_forall_ne_some.mpr hk) _
+
+theorem Indexed.append (h : Indexed t) (u : RBDict α β cmp) : Indexed (t ++ u) := by
+  change Indexed (u.items.foldl _ _)
+  rw [← Array.foldl_toList]
+  generalize u.items.toList = l
+  induction l generalizing t with
+  | nil => exact h
+  | cons kv l ih => exact ih (h.insert kv.1 kv.2)
+end
+
+/-- The checks read, under each key they name, the entry Lake reads. -/
+theorem lookup_tableOf {t : Lake.Toml.Table} (h : Indexed t) {s : String}
+    (hs : isComponent s.toList = true) :
+    lookup s (tableOf t) = (t.find? (.str .anonymous s)).map ofToml := by
+  simp only [lookup, tableOf, List.find?_map, Option.map_map]
+  cases hf : t.items.toList.find? ((fun kv => kv.1 == s) ∘ fun kv => (keyOf kv.1, ofToml kv.2)) with
+  | some kv =>
+    have hk := (keyOf_eq hs).mp (by simpa using List.find?_some hf)
+    have hm : (Lean.Name.str .anonymous s, kv.2) ∈ t.items := by
+      simpa [← hk] using List.mem_of_find?_eq_some hf
+    simp [h.find?.mpr hm]
+  | none =>
+    cases hv : t.find? (.str .anonymous s) with
+    | none => rfl
+    | some v =>
+      have := List.find?_eq_none.mp hf _ (Array.mem_toList_iff.mpr (h.find?.mp hv))
+      simp [keyOf] at this
+
+/-- What a lakefile with no schema problem holds where Lake reads it: only allowed top-level keys,
+the shared `packagesDir`, and the one requirement. -/
+theorem schemaProblem_tableOf {t : Lake.Toml.Table} (h : Indexed t)
+    (hp : schemaProblem (tableOf t) = none) :
+    (∀ kv ∈ t.items, ∃ s ∈ topKeys, kv.1 = .str .anonymous s) ∧
+    (∃ r, t.find? `packagesDir = some (.string r "../core/.lake/packages")) ∧
+    ∃ r r' u, t.find? `require = some (.array r #[.table' r' u]) ∧ u.items.size = 2 ∧
+      (Indexed u → (∃ q, u.find? `name = some (.string q "mitos-core")) ∧
+        ∃ q, u.find? `path = some (.string q "../core")) := by
+  have str {t : Lake.Toml.Table} (h : Indexed t) {k v : String} (hk : isComponent k.toList = true)
+      (hl : lookup k (tableOf t) = some (.str v)) :
+      ∃ r, t.find? (.str .anonymous k) = some (.string r v) := by
+    rw [lookup_tableOf h hk, Option.map_eq_some_iff] at hl
+    obtain ⟨w, hw, he⟩ := hl
+    obtain ⟨r, rfl⟩ := ofToml_eq_str.mp he
+    exact ⟨r, hw⟩
+  obtain ⟨hkeys, -, ⟨d, hd, hds⟩, ⟨kvs, hr, hlen, hn, hpath⟩, -⟩ := schemaProblem_eq_none hp
+  refine ⟨fun kv hkv => ?_, ?_, ?_⟩
+  · have hm := hkeys _ (List.mem_map_of_mem (Array.mem_toList_iff.mpr hkv))
+    exact ⟨_, hm, (keyOf_eq (checkedKeys_component _ (by simp [checkedKeys, hm]))).mp rfl⟩
+  · cases d <;> simp [isStr] at hds
+    subst hds
+    exact str h (by decide +kernel) hd
+  · rw [lookup_tableOf h (by decide +kernel), Option.map_eq_some_iff] at hr
+    obtain ⟨w, hw, he⟩ := hr
+    obtain ⟨r, xs, rfl, hxs⟩ := ofToml_eq_arr.mp he
+    obtain ⟨x, hx, hx'⟩ := List.map_eq_singleton_iff.mp hxs
+    obtain ⟨r', u, rfl, rfl⟩ := ofToml_eq_table.mp hx'
+    obtain rfl : xs = #[.table' r' u] := by simpa using congrArg List.toArray hx
+    exact ⟨r, r', u, hw, by simpa [tableOf] using hlen, fun hu =>
+      ⟨str hu (by decide +kernel) hn, str hu (by decide +kernel) hpath⟩⟩
+
 /-! ## The command -/
 
 def kindOf (p : FilePath) : IO Kind := do
@@ -705,27 +986,13 @@ def sameToolchain : IO Bool := do
   try return (← IO.FS.readBinFile "run/lean-toolchain").data == (← IO.FS.readBinFile "lean-toolchain").data
   catch _ => return false
 
-/-- The key `Lake.Toml` gives one name component. -/
-def keyOf : Lean.Name → String
-  | .str .anonymous s => s
-  | k => k.toString
-
-partial def ofToml : Lake.Toml.Value → Value
-  | .string _ s => .str s
-  | .integer _ n => .int n
-  | .float _ n => .float (toString n)
-  | .boolean _ b => .bool b
-  | .dateTime _ dt => .time (toString dt)
-  | .array _ xs => .arr (xs.toList.map ofToml)
-  | .table' _ t => .table (t.items.toList.map fun kv => (keyOf kv.1, ofToml kv.2))
-
 /-- The file as Lake's `loadTomlConfig` reads it: `IO.FS.readFile`, then `Lake.Toml.loadToml`. -/
 def loadTable (path : String) : ExceptT String IO Table := do
   let input ← match ← (IO.FS.readFile path).toBaseIO with
     | .error e => throw (toString e)
     | .ok input => pure input
   match ← (Lake.Toml.loadToml (Lean.Parser.mkInputContext input path)).toBaseIO with
-  | .ok t => return t.items.toList.map fun kv => (keyOf kv.1, ofToml kv.2)
+  | .ok t => return tableOf t
   | .error log => throw ("; ".intercalate (← log.toList.mapM fun m => return trim (← m.toString)))
 
 /-- The file as Lake's manifest reader reads it: `IO.FS.readFile`, then `Json.parse`. -/

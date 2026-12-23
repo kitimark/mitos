@@ -231,7 +231,7 @@ def runCopy (root tmp : FilePath) (judge : FilePath → IO Ran) : CheckM CopyRun
   return { wt, hasToy, probed, before, ran, after := ← treeHash pkgs }
 
 def checks (root exe tmp : FilePath) : CheckM Unit := do
-  let judge (cwd : FilePath) : IO Ran := exec exe.toString #[case] cwd
+  let judge (cwd : FilePath) : IO Ran := exec exe.toString #["--jobs", "4", case] cwd
   -- The checkout writes its own logs. The copy reads sources and copies the packages, then has its
   -- own packages and build tree, so the two runs overlap. Collect the copy's checks and error as data so
   -- we always join the checkout task before cleanup, and record the checks in their original order.

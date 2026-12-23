@@ -29,6 +29,12 @@ def sh (cmd : String) (args : Array String) : IO (UInt32 × String) := do
   let o ← IO.Process.output { cmd, args }
   return (o.exitCode, o.stdout ++ o.stderr)
 
+/-- Runs every action on a thread of its own and gives their results in order. It waits for all of
+them before it throws the first error, so none still writes in the suite's folder afterwards. -/
+def together {α : Type} (actions : List (IO α)) : IO (List α) := do
+  let tasks ← actions.mapM fun act => IO.asTask act .dedicated
+  (← tasks.mapM fun t => IO.wait t).mapM IO.ofExcept
+
 def exists' (p : System.FilePath) : IO Bool := p.pathExists
 
 /-- The entries of a worker cache, less any `.new-` directory a store left; 0 when it is missing. -/
@@ -161,7 +167,7 @@ private def compareScan (bin out : System.FilePath) (flags : List String) (expec
 
 /-- Exercise the installed entry point with its built-in gate, including reuse across
 two commits at the same URL. All caches, clones and fault injection stay in tmp. -/
-private def replay (root tmp : System.FilePath) (webRow header json md : String) :
+private def replay (root tmp clones : System.FilePath) (webRow header json md : String) :
     IO (List (String × Bool)) := do
   let run := root / "run"
   let bin := run / ".lake" / "build" / "bin"
@@ -169,7 +175,7 @@ private def replay (root tmp : System.FilePath) (webRow header json md : String)
   let workers := tmp / "worker-cache"
   let args (repos out : System.FilePath) := #["scan", "--repos", repos.toString, "--out", out.toString,
     "--mitos-root", root.toString, "--workspace", (root / "examples" / "acme").toString,
-    "--clones", (tmp / "clones").toString, "--worker-cache", workers.toString]
+    "--clones", clones.toString, "--worker-cache", workers.toString]
   let cached (repos out : System.FilePath) (jobs : String) :=
     sh cli (args repos out ++ #["--jobs", jobs, "--result-cache", (tmp / "results").toString])
   let same (d : System.FilePath) : IO Bool := do
@@ -206,13 +212,42 @@ private def replay (root tmp : System.FilePath) (webRow header json md : String)
     ".edges == [] and any(.facts[]; .repo == \"sdk\" and .fact.kind == \"provides\" and .fact.ident.key == \"example.com/tools\" and .fact.span.len == 17)",
     (changed / "graph.json").toString]
   let (evidence, _) ← sh (run / "check-evidence.sh").toString
-    #[next.toString, (tmp / "clones").toString, (changed / "graph.json").toString]
+    #[next.toString, clones.toString, (changed / "graph.json").toString]
   let missing := tmp / "missing"
   let alone := tmp / "alone.tsv"
   IO.FS.writeFile alone (header ++ webRow)
   let (cm, lm) ← cached alone missing "1"
   let (vm, unresolved) ← providers missing
   let gap ← compareView bin (missing / "graph.json") 0
+  return [
+    ("cold private results at one job match both ordered reports",
+      c1 == 0 && l1.contains "GoMod: 0 reused, 2 fresh" && (← same cold)),
+    ("warm private results at four jobs match both ordered reports",
+      c4 == 0 && l4.contains "GoMod: 2 reused, 0 fresh" && l4.contains "staged 0 blobs" && (← same warm)),
+    ("both offline viewers preserve gaps and evidence", viewed && gap && lines.contains "Incomplete coverage"),
+    ("a damaged private snapshot forces fresh extraction and both reports still agree",
+      cr == 0 && lr.contains "ignoring GoMod snapshot" && lr.contains "GoMod: 0 reused, 2 fresh" &&
+      (← same repaired)),
+    ("providers shows the two sides of the pinned edge", view == 0 &&
+      lines.contains "web -> sdk  example.com/sdk" && lines.contains "bytes 41+15" && lines.contains "bytes 7+15"),
+    ("changed bytes replace the provider and replay against Git",
+      cc == 0 && lc.contains "GoMod: 1 reused, 1 fresh" && fact == 0 && evidence == 0),
+    ("a fresh Go file without environment lookups has one successful empty GoEnv row",
+      cc == 0 && lc.contains "GoEnv: 0 reused, 1 fresh" && empty == 0),
+    ("a missing provider leaves a successful graph and an unresolved requirement",
+      cm == 0 && lm.contains "GoMod: 1 reused, 0 fresh" && vm == 0 &&
+      unresolved.contains "Unresolved example.com/sdk at web@" && !unresolved.contains "web -> sdk") ]
+
+/-- Extraction through a gate that dies or relabels a mark, on the fixture's first two commits. -/
+private def faults (root tmp clones : System.FilePath) (webRow header : String) :
+    IO (List (String × Bool)) := do
+  let cli := (root / "run" / ".lake" / "build" / "bin" / "mitos").toString
+  let args (repos out : System.FilePath) := #["scan", "--repos", repos.toString, "--out", out.toString,
+    "--mitos-root", root.toString, "--workspace", (root / "examples" / "acme").toString,
+    "--clones", clones.toString, "--worker-cache", (tmp / "worker-cache").toString]
+  let repos := tmp / "repos.tsv"
+  let alone := tmp / "alone-faults.tsv"
+  IO.FS.writeFile alone (header ++ webRow)
   -- A dead process *after* a successful selection must abort the CLI. Keep the
   -- original test of a dead process during selection below as a separate control.
   let stop := tmp / "stop-run.sh"
@@ -244,23 +279,6 @@ exit $code
   return [
     ("a worker's undeclared identity kind is refused, and the same lines unchanged are admitted",
       kept.exitCode == 0 && mismatch.exitCode == 1 && refusal == 0),
-    ("cold private results at one job match both ordered reports",
-      c1 == 0 && l1.contains "GoMod: 0 reused, 2 fresh" && (← same cold)),
-    ("warm private results at four jobs match both ordered reports",
-      c4 == 0 && l4.contains "GoMod: 2 reused, 0 fresh" && l4.contains "staged 0 blobs" && (← same warm)),
-    ("both offline viewers preserve gaps and evidence", viewed && gap && lines.contains "Incomplete coverage"),
-    ("a damaged private snapshot forces fresh extraction and both reports still agree",
-      cr == 0 && lr.contains "ignoring GoMod snapshot" && lr.contains "GoMod: 0 reused, 2 fresh" &&
-      (← same repaired)),
-    ("providers shows the two sides of the pinned edge", view == 0 &&
-      lines.contains "web -> sdk  example.com/sdk" && lines.contains "bytes 41+15" && lines.contains "bytes 7+15"),
-    ("changed bytes replace the provider and replay against Git",
-      cc == 0 && lc.contains "GoMod: 1 reused, 1 fresh" && fact == 0 && evidence == 0),
-    ("a fresh Go file without environment lookups has one successful empty GoEnv row",
-      cc == 0 && lc.contains "GoEnv: 0 reused, 1 fresh" && empty == 0),
-    ("a missing provider leaves a successful graph and an unresolved requirement",
-      cm == 0 && lm.contains "GoMod: 1 reused, 0 fresh" && vm == 0 &&
-      unresolved.contains "Unresolved example.com/sdk at web@" && !unresolved.contains "web -> sdk"),
     ("a failed extraction exits 2 and leaves neither report",
       r.exitCode == 2 && r.stderr.contains "extract run: exited 137" &&
       !(← exists' (lost / "graph.json")) && !(← exists' (lost / "graph.md"))) ]
@@ -323,12 +341,12 @@ private def declarationChecks (base : Gathered) : List (String × Bool) :=
 /-- Compare both verifier verdicts against independent jq edits, including the
 external checker's existing tampering cases. One trusted selection suffices for all
 edits. A real rescan below checks the reference and the coordinated omission. -/
-private def verification (root tmp : System.FilePath) (onReqFact : String → String) :
+private def verification (root tmp clones : System.FilePath) (onReqFact : String → String) :
     IO (List (String × Bool)) := do
   let report := tmp / "out1" / "graph.json"
   let cli := root / "run" / ".lake" / "build" / "bin" / "mitos"
   let flags := ["--repos", (tmp / "repos.tsv").toString, "--mitos-root", root.toString,
-    "--workspace", (root / "examples" / "acme").toString, "--clones", (tmp / "clones").toString,
+    "--workspace", (root / "examples" / "acme").toString, "--clones", clones.toString,
     "--worker-cache", (tmp / "worker-cache").toString]
   let verify (file : System.FilePath) (args : List String) :=
     sh cli.toString (["verify", file.toString] ++ flags ++ args).toArray
@@ -403,15 +421,97 @@ private def verification (root tmp : System.FilePath) (onReqFact : String → St
       m == 2 && missing.contains "missing-report" && f == 2 && failed.contains "missing-pins" &&
         !failed.contains "Full rescan matched") ]
 
+/-- Pinned scans on fixture-graph's repositories: the pairs that `--expect` names, and a pinned file
+unlike its case. They leave `outPin` and `outDiff`, which `offlineQueries` reads. -/
+private def pinnedScans (tmp bin clones : System.FilePath) (commit : String → String)
+    (flags : List String) : IO (List (String × Bool)) := do
+  -- --expect differs from the pinned pairs, and a pin differs from its case
+  let corpus := tmp / "corpus"
+  IO.FS.createDirAll (corpus / "cases")
+  IO.FS.writeFile (corpus / "pins.tsv")
+    ("# case\tpath\trepository\trevision\tlicence (SPDX)\n" ++
+      s!"web\tgo.mod\tfile://{tmp}/web\t{commit "web"}\tMIT\n" ++
+      s!"sdk\tgo.mod\tfile://{tmp}/sdk\t{commit "sdk"}\tMIT\n")
+  let (_, webMod) ← sh "git" #["-C", (tmp / "web").toString, "show", s!"{commit "web"}:go.mod"]
+  IO.FS.writeFile (corpus / "cases" / "web") webMod
+  let (_, sdkMod) ← sh "git" #["-C", (tmp / "sdk").toString, "show", s!"{commit "sdk"}:go.mod"]
+  IO.FS.writeFile (corpus / "cases" / "sdk") sdkMod
+  let expectBad := tmp / "expect.tsv"
+  IO.FS.writeFile expectBad "# requiring\tproviding\nsdk\tweb\n"
+  let expectOk := tmp / "expectOk.tsv"
+  IO.FS.writeFile expectOk "# requiring\tproviding\nweb\tsdk\n"
+  let outPin := tmp / "outPin"
+  let pinned := flags ++ ["--clones", clones.toString] ++ ["--pinned", corpus.toString]
+  let (cPin, pinParity) ← compareScan bin outPin (pinned ++ ["--expect", expectOk.toString]) 0
+  let outExp := tmp / "outExp"
+  let (cExp, expParity) ← compareScan bin outExp (pinned ++ ["--expect", expectBad.toString]) 1
+  IO.FS.writeFile (corpus / "cases" / "web") (webMod ++ "x")
+  let outDiff := tmp / "outDiff"
+  let (cDiff, diffParity) ← compareScan bin outDiff pinned 1
+  return [
+    ("pinned reports, output and provider views agree on exits 0 and 1", pinParity && expParity && diffParity),
+    ("pin-matches: --pinned and --expect that hold give exit 0", cPin == 0),
+    ("expect-differs: pairs unlike --expect give exit 1, graph written",
+      cExp == 1 && (← exists' (outExp / "graph.json"))),
+    ("pin-differs: a pinned file unlike its case gives exit 1, graph written",
+      cDiff == 1 && (← exists' (outDiff / "graph.json"))) ]
+
+/-- Plugins that change by a byte, before a run and during one, and a plugin file with a bad name. -/
+private def editedPlugins (root tmp bin : System.FilePath) (ws gate : String) (plugins : Nat)
+    (flags : String → String → List String) : IO (List (String × Bool)) := do
+  -- One plugin, then one corpus file, changed by a byte. A plugin's digest covers its own source and
+  -- every model's files, as its worker is built from both.
+  let ws2 := tmp / "ws2"
+  discard <| sh "cp" #["-r", ws, ws2.toString]
+  let digests (w : System.FilePath) := do
+    return (← pluginDigests gate w root).toOption.getD []
+  let names := (← digests ws).map (·.1)
+  let d0 ← digests ws2
+  let goMod := ws2 / "Plugins" / "GoMod.lean"
+  let goModText ← IO.FS.readFile goMod
+  IO.FS.writeFile goMod (goModText ++ " ")
+  let d1 ← digests ws2
+  let changed (a b : List (String × String)) := (a.zip b).filterMap fun (x, y) =>
+    if x.2 != y.2 then some x.1 else none
+  -- the plugin changes after the digests were taken: a gate that edits it before `select`
+  let editor := tmp / "editor.sh"
+  let kept := tmp / "GoMod.lean"
+  IO.FS.writeFile kept goModText
+  IO.FS.writeFile editor (s!"#!/bin/sh\ncp '{kept}' '{goMod}'\n" ++
+    s!"[ \"$2\" = digest ] || printf ' ' >> '{goMod}'\nexec '{gate}' \"$@\"\n")
+  discard <| sh "chmod" #["+x", editor.toString]
+  let outEdit := tmp / "outEdit"
+  let (cEdit, editParity) ← compareScan bin outEdit
+    (flags ws2.toString editor.toString ++ ["--worker-cache", (tmp / "worker-cache").toString]) 2 "its inputs have the digest"
+  IO.FS.writeFile goMod goModText
+  let pins := ws2 / "Models" / "GoMod" / "Corpus" / "pins.tsv"
+  IO.FS.writeFile pins ((← IO.FS.readFile pins) ++ " ")
+  let d2 ← digests ws2
+  -- The gate lists the plugins. A name that is no identifier stops the run.
+  let stray := ws2 / "Plugins" / "9b.lean"
+  IO.FS.writeFile stray ""
+  let (_, strayParity) ← compareScan bin (tmp / "outStray") (flags ws2.toString gate) 2
+    "Plugins/9b.lean"
+  return [
+    ("extract digest lists every plugin, in order", names.length == plugins && 2 ≤ plugins),
+    ("a plugin changed by a byte has another digest, and no other plugin has",
+      d0.length == plugins && d1.length == plugins && changed d0 d1 == ["GoMod"]),
+    ("a corpus file changed by a byte gives every plugin another digest",
+      d2.length == plugins && changed d0 d2 == names),
+    ("plugin-byte-changed: a plugin changed during the run aborts with no graph",
+      cEdit == 2 && !(← exists' (outEdit / "graph.json"))),
+    ("a plugin changed during the run aborts both scans even with a warm worker cache", editParity),
+    ("a stray plugin name aborts both scans", strayParity) ]
+
 /-- One Go file's bytes at seven paths of one repository. Each path keeps its own facts, in its own
 role and scope, through the shared duplicate marks and the result cache alike, and the three
 excluded ones are listed and give no fact. No edit of the report can turn a test into source. -/
-private def roles (root tmp : System.FilePath) (repo : String) : IO (List (String × Bool)) := do
+private def roles (root tmp clones : System.FilePath) (repo : String) : IO (List (String × Bool)) := do
   let cli := (root / "run" / ".lake" / "build" / "bin" / "mitos").toString
   let repos := tmp / "roles.tsv"
   IO.FS.writeFile repos ("# name\turl\tcommit\tlicence (SPDX)\n" ++ repo)
   let flags := ["--repos", repos.toString, "--mitos-root", root.toString,
-    "--workspace", (root / "examples" / "acme").toString, "--clones", (tmp / "clones").toString,
+    "--workspace", (root / "examples" / "acme").toString, "--clones", clones.toString,
     "--worker-cache", (tmp / "worker-cache").toString]
   let scan (out : String) := sh cli (["scan", "--out", (tmp / out).toString, "--result-cache",
     (tmp / "roles-results").toString] ++ flags).toArray
@@ -490,15 +590,24 @@ def checks : IO (List (String × Bool)) := do
     fun e => e.fileName.endsWith ".lean").size
   let gate := (root / ".lake" / "build" / "bin" / "mitos-gate").toString
   let clones := tmp / "clones"
+  let scanFlags (w g : String) (repos : System.FilePath) : List String :=
+    ["--repos", repos.toString, "--workspace", w, "--mitos-root", root.toString, "--gate", g]
   let flags (w g : String) (repos : System.FilePath) : List String :=
-    ["--repos", repos.toString, "--workspace", w, "--mitos-root", root.toString,
-      "--gate", g, "--clones", clones.toString]
+    scanFlags w g repos ++ ["--clones", clones.toString]
   let baseWith (w g : String) (repos out : System.FilePath) :=
     ["scan", "--out", out.toString] ++ flags w g repos
   let base := baseWith ws gate
   let out1 := tmp / "out1"
-  let (c1, _) ← sh (bin / "mitos-run").toString
-    (#["graph", "--out", out1.toString] ++ (flags ws gate reposFile).toArray)
+  let out2 := tmp / "out2"
+  let wc := tmp / "worker-cache"
+  -- Two runs that each build every worker, side by side with clones of their own. The second keeps
+  -- its workers in a cache that outlives it, and must write the same bytes.
+  let first := do
+    return (← sh (bin / "mitos-run").toString
+      (#["graph", "--out", out1.toString] ++ (flags ws gate reposFile).toArray)).1
+  let second := productMain (["scan", "--out", out2.toString] ++ scanFlags ws gate reposFile ++
+    ["--clones", (tmp / "clones-second").toString, "--worker-cache", wc.toString, "--jobs", "1"])
+  let [c1, c2] ← together [first, second] | throw (IO.userError "two runs gave no two results")
   let json1 ← try IO.FS.readFile (out1 / "graph.json") catch _ => pure ""
   let md1 ← try IO.FS.readFile (out1 / "graph.md") catch _ => pure ""
   let parsed := Json.parse json1
@@ -539,15 +648,11 @@ def checks : IO (List (String × Bool)) := do
   let (tSpan, oSpan) ← tampered "displaced-span" (onReqFact ".fact.span.start += 1") #[]
   let (tChain, oChain) ← tampered "bad-chain"
     ".edges[0].chain.provision.id = ([.facts[].id] | max + 1)" #[]
-  -- the same run again into a new folder, keeping the workers in a cache that outlives it: the
-  -- same bytes; then once more with that cache full, which builds no worker: the same bytes
-  let out2 := tmp / "out2"
-  let wc := tmp / "worker-cache"
-  let c2 ← productMain (base reposFile out2 ++ ["--worker-cache", wc.toString, "--jobs", "1"])
   let md2 ← IO.FS.readFile (out2 / "graph.md")
   let json2 ← try IO.FS.readFile (out2 / "graph.json") catch _ => pure ""
   let entries ← countEntries wc
   let stamp ← stampOf wc
+  -- once more with that cache full, which builds no worker: the same bytes
   let out3 := tmp / "out3"
   let c3 ← productMain (base reposFile out3 ++ ["--worker-cache", wc.toString, "--jobs", "4"])
   let md3 ← IO.FS.readFile (out3 / "graph.md")
@@ -578,69 +683,28 @@ def checks : IO (List (String × Bool)) := do
   discard <| sh "chmod" #["+x", killer.toString]
   let outKill := tmp / "outKill"
   let cKill ← productMain (baseWith ws killer.toString reposFile outKill)
-  -- --expect differs from the pinned pairs, and a pin differs from its case
-  let corpus := tmp / "corpus"
-  IO.FS.createDirAll (corpus / "cases")
-  IO.FS.writeFile (corpus / "pins.tsv")
-    ("# case\tpath\trepository\trevision\tlicence (SPDX)\n" ++
-      s!"web\tgo.mod\tfile://{tmp}/web\t{commit "web"}\tMIT\n" ++
-      s!"sdk\tgo.mod\tfile://{tmp}/sdk\t{commit "sdk"}\tMIT\n")
-  let (_, webMod) ← sh "git" #["-C", (tmp / "web").toString, "show", s!"{commit "web"}:go.mod"]
-  IO.FS.writeFile (corpus / "cases" / "web") webMod
-  let (_, sdkMod) ← sh "git" #["-C", (tmp / "sdk").toString, "show", s!"{commit "sdk"}:go.mod"]
-  IO.FS.writeFile (corpus / "cases" / "sdk") sdkMod
-  let expectBad := tmp / "expect.tsv"
-  IO.FS.writeFile expectBad "# requiring\tproviding\nsdk\tweb\n"
-  let expectOk := tmp / "expectOk.tsv"
-  IO.FS.writeFile expectOk "# requiring\tproviding\nweb\tsdk\n"
-  let outPin := tmp / "outPin"
-  let workers := ["--worker-cache", wc.toString]
-  let pinned := flags ws gate reposFile ++ workers ++ ["--pinned", corpus.toString]
-  let (cPin, pinParity) ← compareScan bin outPin (pinned ++ ["--expect", expectOk.toString]) 0
-  let outExp := tmp / "outExp"
-  let (cExp, expParity) ← compareScan bin outExp (pinned ++ ["--expect", expectBad.toString]) 1
-  IO.FS.writeFile (corpus / "cases" / "web") (webMod ++ "x")
-  let outDiff := tmp / "outDiff"
-  let (cDiff, diffParity) ← compareScan bin outDiff pinned 1
-  -- One plugin, then one corpus file, changed by a byte. A plugin's digest covers its own source and
-  -- every model's files, as its worker is built from both.
-  let ws2 := tmp / "ws2"
-  discard <| sh "cp" #["-r", ws, ws2.toString]
-  let digests (w : System.FilePath) := do
-    return (← pluginDigests gate w root).toOption.getD []
-  let names := (← digests ws).map (·.1)
-  let d0 ← digests ws2
-  let goMod := ws2 / "Plugins" / "GoMod.lean"
-  let goModText ← IO.FS.readFile goMod
-  IO.FS.writeFile goMod (goModText ++ " ")
-  let d1 ← digests ws2
-  let changed (a b : List (String × String)) := (a.zip b).filterMap fun (x, y) =>
-    if x.2 != y.2 then some x.1 else none
-  -- the plugin changes after the digests were taken: a gate that edits it before `select`
-  let editor := tmp / "editor.sh"
-  let kept := tmp / "GoMod.lean"
-  IO.FS.writeFile kept goModText
-  IO.FS.writeFile editor (s!"#!/bin/sh\ncp '{kept}' '{goMod}'\n" ++
-    s!"[ \"$2\" = digest ] || printf ' ' >> '{goMod}'\nexec '{gate}' \"$@\"\n")
-  discard <| sh "chmod" #["+x", editor.toString]
-  let outEdit := tmp / "outEdit"
-  let (cEdit, editParity) ← compareScan bin outEdit
-    (flags ws2.toString editor.toString reposFile ++ workers) 2 "its inputs have the digest"
-  IO.FS.writeFile goMod goModText
-  let pins := ws2 / "Models" / "GoMod" / "Corpus" / "pins.tsv"
-  IO.FS.writeFile pins ((← IO.FS.readFile pins) ++ " ")
-  let d2 ← digests ws2
-  -- The gate lists the plugins. A name that is no identifier stops the run.
-  let stray := ws2 / "Plugins" / "9b.lean"
-  IO.FS.writeFile stray ""
-  let (_, strayParity) ← compareScan bin (tmp / "outStray") (flags ws2.toString gate reposFile) 2
-    "Plugins/9b.lean"
   let hex := String.ofList (List.replicate 64 'a')
   let digestError (out : String) := (parseDigests out).toOption.isNone
-  let verified ← verification root tmp onReqFact
-  let scans ← replay root tmp (repoLine "web") head json1 md1
-  let classed ← roles root tmp (repoLine "roles")
-  let queries ← offlineQueries bin outPin (tmp / "missing") outDiff
+  -- The groups share only what no run changes: the first run's report, the full worker cache and the
+  -- commits of the fixture. Each has its own clones, because a scan may fetch into them.
+  let own (name : String) : IO System.FilePath := do
+    let dir := tmp / s!"clones-{name}"
+    let (code, err) ← sh "cp" #["-r", clones.toString, dir.toString]
+    unless code == 0 do throw (IO.userError err)
+    return dir
+  let pinned := do
+    pinnedScans tmp bin (← own "pinned") commit
+      (scanFlags ws gate reposFile ++ ["--worker-cache", wc.toString])
+  let edited := do
+    let dir ← own "edited"
+    editedPlugins root tmp bin ws gate plugins fun w g =>
+      scanFlags w g reposFile ++ ["--clones", dir.toString]
+  let verified := do verification root tmp (← own "verified") onReqFact
+  let scans := do replay root tmp (← own "replay") (repoLine "web") head json1 md1
+  let faulty := do faults root tmp (← own "faults") (repoLine "web") head
+  let classed := do roles root tmp (← own "roles") (repoLine "roles")
+  let groups ← together [pinned, edited, scans, faulty, verified, classed]
+  let queries ← offlineQueries bin (tmp / "outPin") (tmp / "missing") (tmp / "outDiff")
   let tests : List (String × Bool) :=
     [ ("the product usage names scan, providers, verify and both queries", help.exitCode == 2 &&
         help.stdout.isEmpty && help.stderr.startsWith "usage: mitos scan " &&
@@ -651,7 +715,6 @@ def checks : IO (List (String × Bool)) := do
         commit "web" == "40828f5b815dbe8e19e27c121c7ee1393e0d4d83" &&
         commit "sdk" == "5428f3ae9c5843c736d200a967f0666b451c3534"),
       ("plugin identifiers reject an empty name or NUL", !validIdent "" && !validIdent "a\x00b"),
-      ("extract digest lists every plugin, in order", names.length == plugins && 2 ≤ plugins),
       ("digest lines keep inner digits and underscores",
         (parseDigests s!"{hex}\tZ\n{hex}\ta9_B\n").toOption == some [("Z", hex), ("a9_B", hex)]),
       ("digest lines refuse a bad name", ["_A", "9b", "é", "xβ", ""].all fun p =>
@@ -660,10 +723,6 @@ def checks : IO (List (String × Bool)) := do
         digestError s!"{hex}a\tZ\n" && digestError s!"{hex.replace "a" "A"}\tZ\n" &&
         digestError s!"{hex}\tZ\n{hex}\tZ\n" && digestError s!"{hex}\tb\n{hex}\ta\n" &&
         digestError s!"{hex}\tZ" && digestError s!"{hex} Z\n" && digestError ""),
-      ("a plugin changed by a byte has another digest, and no other plugin has",
-        d0.length == plugins && d1.length == plugins && changed d0 d1 == ["GoMod"]),
-      ("a corpus file changed by a byte gives every plugin another digest",
-        d2.length == plugins && changed d0 d2 == names),
       ("fixture-graph: the run is clean, exit 0", c1 == 0),
       ("fixture-graph: graph.json is JSON with an edge web to sdk", arr "edges" == 1),
       ("fixture-graph: graph.json holds facts", arr "facts" ≥ 2),
@@ -689,19 +748,9 @@ def checks : IO (List (String × Bool)) := do
       ("bad-repos-row: a row with no URL aborts with no graph", cBad == 2 && !(← exists' (outBad / "graph.json"))),
       ("dup-path-tree: a tree with a path twice aborts with no graph", cDup == 2 && !(← exists' (outDup / "graph.json"))),
       ("worker-killed: a worker that dies aborts with no graph", cKill == 2 && !(← exists' (outKill / "graph.json"))),
-      ("plugin-byte-changed: a plugin changed during the run aborts with no graph",
-        cEdit == 2 && !(← exists' (outEdit / "graph.json"))),
       ("the two CLIs agree on bad repositories and malformed reports", badParity && badView),
-      ("neither CLI allows a result cache with a custom gate", cacheParity),
-      ("a plugin changed during the run aborts both scans even with a warm worker cache", editParity),
-      ("a stray plugin name aborts both scans", strayParity),
-      ("pinned reports, output and provider views agree on exits 0 and 1", pinParity && expParity && diffParity),
-      ("pin-matches: --pinned and --expect that hold give exit 0", cPin == 0),
-      ("expect-differs: pairs unlike --expect give exit 1, graph written",
-        cExp == 1 && (← exists' (outExp / "graph.json"))),
-      ("pin-differs: a pinned file unlike its case gives exit 1, graph written",
-        cDiff == 1 && (← exists' (outDiff / "graph.json"))) ]
+      ("neither CLI allows a result cache with a custom gate", cacheParity) ]
   try IO.FS.removeDirAll tmp catch _ => pure ()
-  return shared ++ tests ++ scans ++ queries ++ verified ++ classed
+  return shared ++ tests ++ groups.flatten ++ queries
 
 end RunTest.Suite.Graph

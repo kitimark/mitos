@@ -135,6 +135,12 @@ def k7 : Planted := ⟨`PlantedK7, plantedHeader [`Init] ++
 public def MitosGate.DecideList.useK7 (n : Nat) : Nat := MitosGate.DecideList.plantedK7 n
 "⟩
 
+/-- `k1` under `MitosGate.CodeAudit`, the search that the audits share. -/
+def k8 : Planted := ⟨`PlantedK8, plantedHeader [`Init] ++ "private def k8Impl (_ : Nat) : Nat := 0
+@[implemented_by k8Impl] private def k8Helper (n : Nat) : Nat := n
+public def MitosGate.CodeAudit.plantedK8 (n : Nat) : Nat := k8Helper n
+"⟩
+
 /-- An audit that `table` does not list. -/
 def extra : Planted := ⟨`PlantedExtra, plantedHeader [`MitosGate.AuditView] ++
   "public def MitosGate.Planted.Extra.audit (_ : MitosGate.AuditView.PrivateView) : Lean.CoreM Unit :=
@@ -169,7 +175,8 @@ def throws : Planted := ⟨`PlantedThrows, plantedHeader [`MitosGate.AuditView] 
   throwError \"planted\"
 "⟩
 
-def plantedModules : List Planted := [k1, k2, k3, k4, k5, k6, k7, extra, forms, initializer, throws]
+def plantedModules : List Planted :=
+  [k1, k2, k3, k4, k5, k6, k7, k8, extra, forms, initializer, throws]
 
 /-- A planted case of an audit: the case's name, the planted module, the audit and its module, and
 the one error line it must give (`errorMatches`, with its `$`). -/
@@ -199,7 +206,9 @@ def cases : List Case :=
       mayRun "_private.PlantedK6.0.k6Inner" "implemented_by _private.PlantedK6.0.k6Impl"⟩,
     ⟨"privatePartialCallee", `PlantedK7, suites, `MitosGate.SuitesAudit,
       mayRun "_private.PlantedK7.0.MitosGate.DecideList.plantedK7._unsafe_rec"
-        "the body of a partial definition"⟩ ]
+        "the body of a partial definition"⟩,
+    ⟨"theSharedSearchIsAudited", `PlantedK8, suites, `MitosGate.SuitesAudit,
+      mayRun "_private.PlantedK8.0.k8Helper" "implemented_by _private.PlantedK8.0.k8Impl"⟩ ]
 
 /-- The text of a child that runs discovery on a planted module, as the suite runs it on the gate,
 and prints each audit that `table` does not list and each initializer. -/

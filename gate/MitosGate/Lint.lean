@@ -167,6 +167,101 @@ def firstTokenFast (fm : FileMap) (s : Syntax) := findHead fm s none
   funext fm s
   exact tokensOf_findHead fm s #[]
 
+/-! ## Walks over syntax
+
+`subterms` lists what a syntax tree holds, and `walk` is the one recursion that the passes over whole
+trees use, so `walk_eq_foldl` proves for each of them that it reaches every node, at any depth, once
+and in source order. -/
+
+private theorem sizeOf_lt_of_mem_getArgs {stx a : Syntax} (h : a ∈ stx.getArgs) :
+    sizeOf a < sizeOf stx := by
+  cases stx with
+  | node i k args =>
+    have := Array.sizeOf_lt_of_mem (show a ∈ args from h)
+    simp only [Syntax.node.sizeOf_spec]
+    omega
+  | _ => simp [Syntax.getArgs, Array.empty] at h
+
+private theorem sizeOf_getElem_lt {stx : Syntax} {k : SyntaxNodeKind} (h : stx.isOfKind k = true)
+    (hk : k ≠ `missing) (i : Nat) : sizeOf stx[i] < sizeOf stx := by
+  have hpos (info : SourceInfo) : 0 < sizeOf info := by cases info <;> simp <;> omega
+  cases stx with
+  | missing => exact absurd (by simpa [Syntax.isOfKind, Syntax.getKind] using h) hk.symm
+  | node info k' args =>
+    change sizeOf (args.getD i .missing) < _
+    rw [Array.getD_eq_getD_getElem?]
+    rcases Nat.lt_or_ge i args.size with hi | hi
+    · rw [Array.getElem?_eq_getElem hi]
+      exact sizeOf_lt_of_mem_getArgs (stx := .node info k' args) (Array.getElem_mem hi)
+    · rw [Array.getElem?_eq_none hi]
+      have := hpos info
+      simp
+      omega
+  | atom info v | ident info _ v _ =>
+    have := hpos info
+    change sizeOf Syntax.missing < _
+    simp
+    omega
+
+/-- `stx` and everything below it, each parent before its children and those from left to right. -/
+@[no_expose]
+def subterms (stx : Syntax) : List Syntax :=
+  stx :: stx.getArgs.toList.attach.flatMap fun ⟨a, _⟩ => subterms a
+termination_by stx
+decreasing_by exact sizeOf_lt_of_mem_getArgs (by simp_all)
+
+theorem subterms_eq (stx : Syntax) :
+    subterms stx = stx :: stx.getArgs.toList.flatMap subterms := by
+  rw [subterms]
+  simp [List.flatMap_subtype]
+
+/-- What `subterms` holds, one level at a time. -/
+theorem mem_subterms_iff {s stx : Syntax} :
+    s ∈ subterms stx ↔ s = stx ∨ ∃ a ∈ stx.getArgs, s ∈ subterms a := by
+  rw [subterms_eq]
+  simp
+
+/-- Fold `f` over `stx` and everything below it. -/
+@[specialize]
+private def walk {α : Type} (f : α → Syntax → α) (stx : Syntax) (acc : α) : α :=
+  match stx with
+  | .node _ _ args => args.foldl (fun a s => walk f s a) (f acc stx)
+  | _ => f acc stx
+termination_by stx
+
+private theorem walk_eq_foldl {α : Type} (f : α → Syntax → α) (stx : Syntax) (acc : α) :
+    walk f stx acc = (subterms stx).foldl f acc := by
+  cases stx with
+  | node i k args =>
+    rw [walk, subterms_eq, List.foldl_cons, List.foldl_flatMap, ← Array.foldl_toList]
+    have h : ∀ s ∈ args.toList, ∀ a, walk f s a = (subterms s).foldl f a :=
+      fun s hs a => walk_eq_foldl f s a
+    change args.toList.foldl _ _ = args.toList.foldl _ _
+    generalize f acc _ = b
+    generalize args.toList = xs at h
+    induction xs generalizing b with
+    | nil => rfl
+    | cons s xs ih =>
+      rw [List.foldl_cons, List.foldl_cons, h s (by simp)]
+      exact ih _ fun s hs => h s (by simp [hs])
+  | _ => rw [walk, subterms_eq] <;> simp [Syntax.getArgs, Array.empty]
+termination_by stx
+decreasing_by exact sizeOf_lt_of_mem_getArgs (stx := .node i k args) (Array.mem_toList_iff.mp hs)
+
+/-- A fold that adds the violations of each element keeps every one of them, and adds no other. -/
+private theorem mem_foldl_iff {α β : Type} {f : Array β → α → Array β} {P : α → β → Prop}
+    (hf : ∀ acc x v, v ∈ f acc x ↔ v ∈ acc ∨ P x v) (xs : List α) (acc : Array β) (v : β) :
+    v ∈ xs.foldl f acc ↔ v ∈ acc ∨ ∃ x ∈ xs, P x v := by
+  induction xs generalizing acc with
+  | nil => simp
+  | cons x xs ih => simp [ih, hf, or_assoc]
+
+private theorem mem_foldl_array_iff {α β : Type} {f : Array β → α → Array β} {P : α → β → Prop}
+    (hf : ∀ acc x v, v ∈ f acc x ↔ v ∈ acc ∨ P x v) (xs : Array α) (acc : Array β) (v : β) :
+    v ∈ xs.foldl f acc ↔ v ∈ acc ∨ ∃ x ∈ xs, P x v := by
+  rw [← Array.foldl_toList, mem_foldl_iff hf]
+  simp
+
 def headerSyntax (src : String) : IO (Except Violation (FileMap × Syntax)) := do
   let ictx := Parser.mkInputContext src "<source>"
   let (header, _, msgs) ← Parser.parseHeader ictx
@@ -353,6 +448,31 @@ def envEdges (env : Environment) (m : Name) : List Loaded.Edge :=
       d.imports.toList.map fun i => (⟨i.module, i.isExported⟩ : Loaded.Edge)).getD []
   | none => []
 
+/-- The search budget needs just the count. Avoid constructing the imports of
+every module as a list of edges before following any of them. -/
+private def importCount (env : Environment) (m : Name) : Nat :=
+  match env.getModuleIdx? m with
+  | none => 0
+  | some idx => (env.header.moduleData[idx.toNat]?.map fun d => d.imports.size).getD 0
+
+private theorem envEdges_length (env : Environment) (m : Name) :
+    (envEdges env m).length = importCount env m := by
+  unfold envEdges importCount
+  cases env.getModuleIdx? m with
+  | none => rfl
+  | some idx => cases h : env.header.moduleData[idx.toNat]? <;> simp [h]
+
+def parserPositions (env : Environment) (mods : Array Name) :=
+  Loaded.positions env.header.moduleNames (envEdges env) mods
+
+@[no_expose]
+def parserPositionsFast (env : Environment) (mods : Array Name) :=
+  Loaded.positionsWithCounts env.header.moduleNames (envEdges env) mods (importCount env)
+
+@[csimp] theorem parserPositions_eq_fast : @parserPositions = @parserPositionsFast := by
+  funext env mods
+  simp only [parserPositions, Loaded.positions_eq_positionsWithCounts, envEdges_length, parserPositionsFast]
+
 /-- Lean's own record of the namespaces each module declares. It is private to `Lean.Namespace`,
 so it is found among the registered extensions by its name. -/
 def namespacesExt? : IO (Option (PersistentEnvExtension EnvExtensionEntry EnvExtensionEntry EnvExtensionState)) := do
@@ -421,7 +541,7 @@ def Context.envFor (c : Context) (mods : Array Name) : IO (Except String Environ
         pure (.error s!"module {m}: {where_}")
       | none =>
         try
-          let some idxs := Loaded.positions env.header.moduleNames (envEdges env) mods
+          let some idxs := parserPositions env mods
             | throw <| IO.userError "the library modules nest deeper than gate 1 follows"
           let pEntries := idxs.map fun i => Parser.parserExtension.ext.getModuleEntries env i
           let pState ← (Parser.parserExtension.ext.addImportedFn pEntries).run { env, opts := {} }
@@ -529,7 +649,7 @@ private def openDecl (b : Branch) (decl : Syntax) : Branch := Id.run do
 
 /-- What a top-level command changes for the parser of the commands after it. `A in B` is Lean's
 `section A B end`. -/
-private partial def applyScope (b : Branch) (cmd : Syntax) : Branch :=
+private def applyScope (b : Branch) (cmd : Syntax) : Branch :=
   let k := cmd.getKind
   if k == ``Parser.Command.namespace then addScopes b true cmd[1].getId
   else if k == ``Parser.Command.section then
@@ -538,33 +658,102 @@ private partial def applyScope (b : Branch) (cmd : Syntax) : Branch :=
   else if k == ``Parser.Command.end then
     popScopes b (if isEmptyNode cmd[1] then 1 else cmd[1][0].getId.getNumParts)
   else if k == ``Parser.Command.open then openDecl b cmd[1]
-  else if k == ``Parser.Command.in then
+  else if h : k == ``Parser.Command.in then
     let b := addScope b false "" b.scope.ns
     popScopes (applyScope (applyScope b cmd[0]) cmd[2]) 1
   else b
+termination_by cmd
+decreasing_by all_goals exact sizeOf_getElem_lt h (by decide) _
 
 private def scopeKinds : List SyntaxNodeKind :=
   [``Parser.Command.namespace, ``Parser.Command.section, ``Parser.Command.end,
    ``Parser.Command.open, ``Parser.Command.in]
 
-private partial def scopeCommandIn (stx : Syntax) : Option Syntax :=
-  stx.getArgs.findSome? fun a => if scopeKinds.contains a.getKind then some a else scopeCommandIn a
+/-- `applyScope` follows no command but those of `scopeKinds`, the kinds that `nestedScope?` looks
+for. -/
+private theorem applyScope_other (b : Branch) (cmd : Syntax) (h : cmd.getKind ∉ scopeKinds) :
+    applyScope b cmd = b := by
+  simp only [scopeKinds, List.mem_cons, List.not_mem_nil, or_false, not_or] at h
+  rw [applyScope]
+  simp [h]
+
+private def scopeCommandIn (stx : Syntax) : Option Syntax :=
+  stx.getArgs.attach.findSome? fun ⟨a, _⟩ =>
+    if scopeKinds.contains a.getKind then some a else scopeCommandIn a
+termination_by stx
+decreasing_by exact sizeOf_lt_of_mem_getArgs ‹_›
+
+private theorem scopeCommandIn_eq_none_iff (stx : Syntax) :
+    scopeCommandIn stx = none ↔
+      ∀ a ∈ stx.getArgs, ∀ s ∈ subterms a, s.getKind ∉ scopeKinds := by
+  rw [scopeCommandIn]
+  simp only [Array.findSome?_eq_none_iff, Array.mem_attach, forall_const, Subtype.forall]
+  refine forall₂_congr fun a ha => ?_
+  rw [subterms_eq]
+  by_cases hk : a.getKind ∈ scopeKinds
+  · simp [hk]
+  · have := scopeCommandIn_eq_none_iff a
+    simp_all
+    grind
+termination_by stx
+decreasing_by exact sizeOf_lt_of_mem_getArgs ha
 
 /-- A scope command that another command holds, such as `whatsnew in open X`: gate 1 does not
 follow it. -/
 @[no_expose]
-partial def nestedScope? (cmd : Syntax) : Option Syntax :=
-  if cmd.isOfKind ``Parser.Command.in then (nestedScope? cmd[0]).orElse fun _ => nestedScope? cmd[2]
+def nestedScope? (cmd : Syntax) : Option Syntax :=
+  if h : cmd.isOfKind ``Parser.Command.in then
+    (nestedScope? cmd[0]).orElse fun _ => nestedScope? cmd[2]
   else scopeCommandIn cmd
+termination_by cmd
+decreasing_by all_goals exact sizeOf_getElem_lt h (by decide) _
 
-private partial def openIds (stx : Syntax) (acc : Array Syntax) : Array Syntax :=
+/-- `InChain cmd c`: `c` is `cmd`, or a side of a `… in` that `cmd` is or holds as a side. These are
+the commands `applyScope` follows. -/
+inductive InChain : Syntax → Syntax → Prop
+  | refl (cmd : Syntax) : InChain cmd cmd
+  | left {cmd c : Syntax} : cmd.isOfKind ``Parser.Command.in → InChain cmd[0] c → InChain cmd c
+  | right {cmd c : Syntax} : cmd.isOfKind ``Parser.Command.in → InChain cmd[2] c → InChain cmd c
+
+/-- `nestedScope?` passes a command exactly when no scope command is below a command of its `… in`
+chain, at any depth. -/
+private theorem nestedScope?_eq_none_iff (cmd : Syntax) :
+    nestedScope? cmd = none ↔
+      ∀ c, InChain cmd c → ¬ c.isOfKind ``Parser.Command.in →
+        ∀ a ∈ c.getArgs, ∀ s ∈ subterms a, s.getKind ∉ scopeKinds := by
+  rw [nestedScope?]
+  by_cases h : cmd.isOfKind ``Parser.Command.in
+  · rw [dite_eq_left h]
+    have h0 := nestedScope?_eq_none_iff cmd[0]
+    have h2 := nestedScope?_eq_none_iff cmd[2]
+    rw [Option.orElse_eq_or, Option.or_eq_none_iff, h0, h2]
+    constructor
+    · rintro ⟨h0, h2⟩ c hc hn
+      cases hc with
+      | refl => exact absurd h hn
+      | left _ hc => exact h0 c hc hn
+      | right _ hc => exact h2 c hc hn
+    · exact fun H => ⟨fun c hc => H c (.left h hc), fun c hc => H c (.right h hc)⟩
+  · rw [dite_eq_right h, scopeCommandIn_eq_none_iff]
+    constructor
+    · intro H c hc _
+      cases hc with
+      | refl => exact H
+      | left h' _ | right h' _ => exact absurd h' h
+    · exact fun H => H cmd (.refl cmd) h
+termination_by cmd
+decreasing_by all_goals exact sizeOf_getElem_lt h (by decide) _
+
+@[inline] private def openIdsAt (acc : Array Syntax) (stx : Syntax) : Array Syntax :=
   let k := stx.getKind
-  let acc :=
-    if k == ``Parser.Command.openSimple then acc ++ stx[0].getArgs
-    else if k == ``Parser.Command.openScoped then acc ++ stx[1].getArgs
-    else if k == ``Parser.Command.openHiding then acc.push stx[0]
-    else acc
-  stx.getArgs.foldl (fun a s => openIds s a) acc
+  if k == ``Parser.Command.openSimple then acc ++ stx[0].getArgs
+  else if k == ``Parser.Command.openScoped then acc ++ stx[1].getArgs
+  else if k == ``Parser.Command.openHiding then acc.push stx[0]
+  else acc
+
+/-- The names that the `open`s of `stx` open, at any depth. -/
+private def openIds (stx : Syntax) (acc : Array Syntax) : Array Syntax :=
+  walk openIdsAt stx acc
 
 def keepHashExitDropEoi (cmd : Syntax) : Bool :=
   !cmd.isOfKind ``Parser.Command.eoi
@@ -826,20 +1015,22 @@ def setOptionKinds : List SyntaxNodeKind :=
   [``Parser.Command.set_option, ``Parser.Term.set_option, ``Parser.Tactic.set_option,
    ``Parser.Tactic.Grind.setOption]
 
+@[inline] private def optionNamesAt (fm : FileMap) (acc : Array (Nat × Nat)) (stx : Syntax) :
+    Array (Nat × Nat) :=
+  match stx with
+  | .node _ k _ =>
+    if setOptionKinds.contains k && stx[1].getPos?.isSome then
+      (tokensOf fm stx[1] #[]).foldl (fun a t => a.push (t.line, t.col)) acc
+    else acc
+  | _ => acc
+
 /-- Where each token of an option name that a `set_option` sets starts, as line and column. A
 plugin or a model may set any option but those `parserOptions` names (the owner, 8 Dec 2026), so
 no word ban reads an option's name: an option that turns a check off, such as
 `debug.skipKernelTC` or `debug.byAsSorry`, leaves a proof that gate 5 or gate 4 refuses. -/
-partial def optionNames (fm : FileMap) (stx : Syntax) (acc : Array (Nat × Nat)) :
-    Array (Nat × Nat) :=
-  match stx with
-  | .node _ k args =>
-    let acc :=
-      if setOptionKinds.contains k && stx[1].getPos?.isSome then
-        (tokensOf fm stx[1] #[]).foldl (fun a t => a.push (t.line, t.col)) acc
-      else acc
-    args.foldl (fun a s => optionNames fm s a) acc
-  | _ => acc
+@[no_expose]
+def optionNames (fm : FileMap) (stx : Syntax) (acc : Array (Nat × Nat)) : Array (Nat × Nat) :=
+  walk (optionNamesAt fm) stx acc
 
 def components (t : String) : List String :=
   (t.splitOn ".").filter (· != "")
@@ -852,6 +1043,38 @@ parser interpret the parsers it runs inside a syntax quotation. Any token that n
 rejected, whichever command sets it: `set_option`, `grind`'s, or Mathlib's `sudo set_option`. -/
 def parserOptions : List (List String) := [["doc", "verso"], ["internal", "parseQuotWithCurrentStage"]]
 
+/-- Get the position only when a token can cause a violation. Parser options take
+precedence over the exemption for the names of other options. -/
+def inspectToken (what : String) (words : WordLookup) (optionTokens commandHeads : Array (Nat × Nat))
+    (before : Array Violation) (text : String) (get : Unit → Token) : Array Violation := Id.run do
+  let mut vs := before
+  let parts := components text
+  if parserOptions.any (·.isPrefixOf parts) then
+    let t := get ()
+    vs := vs.push { line := t.line, col := t.col, rule := .setOption,
+                    msg := s!"`{text}` names an option that changes how Lean parses the file, which gate 1 cannot follow, so it may not be set" }
+  else if text.startsWith "#" then
+    let t := get ()
+    unless optionTokens.contains (t.line, t.col) || commandHeads.contains (t.line, t.col) do
+      vs := vs.push { line := t.line, col := t.col, rule := .hash,
+                      msg := s!"`{text}` is not allowed in {what}; a token that starts with `#` may only begin a command, and the closed list of commands judges that" }
+  else
+    -- Several banned components of one identifier share a single position lookup.
+    let visible := Thunk.mk fun _ =>
+      let t := get ()
+      if optionTokens.contains (t.line, t.col) then none else some t
+    for c in parts do
+      if let some rule := words.find? c then
+        if let some t := visible.get then
+          vs := vs.push { line := t.line, col := t.col, rule,
+                          msg := s!"`{c}` is not allowed in {what}" }
+  return vs
+
+private abbrev TokenCheck := Array Violation → String → (Unit → Token) → Array Violation
+
+private def stepToken (f : TokenCheck) (a : Array Violation) (t : Token) :=
+  f a t.text (fun _ => t)
+
 /-- The bans on tokens. A token that names an option of `parserOptions` is rejected; any other
 token that starts at a position of `optionTokens` is part of an option's name (`optionNames`),
 which no word ban reads. A token that starts with `#` is rejected unless it starts at a position of
@@ -860,25 +1083,77 @@ judges by its kind. Elsewhere it begins a term or a tactic, such as `#[` or Lean
 `#leansearch`, which no list judges. -/
 def tokenRules (toks : Array Token) (what := "plugins") (allowed : List String := [])
     (optionTokens : Array (Nat × Nat) := #[]) (commandHeads : Array (Nat × Nat) := #[]) :
-    Array Violation := Id.run do
+    Array Violation :=
   let words := wordLookup (componentRulesFor allowed)
-  let mut vs : Array Violation := #[]
-  for t in toks do
-    let parts := components t.text
-    if parserOptions.any (·.isPrefixOf parts) then
-      vs := vs.push { line := t.line, col := t.col, rule := .setOption,
-                      msg := s!"`{t.text}` names an option that changes how Lean parses the file, which gate 1 cannot follow, so it may not be set" }
-    else if optionTokens.contains (t.line, t.col) then continue
-    else if t.text.startsWith "#" then
-      unless commandHeads.contains (t.line, t.col) do
-        vs := vs.push { line := t.line, col := t.col, rule := .hash,
-                        msg := s!"`{t.text}` is not allowed in {what}; a token that starts with `#` may only begin a command, and the closed list of commands judges that" }
-    else
-      for c in parts do
-        if let some rule := words.find? c then
-          vs := vs.push { line := t.line, col := t.col, rule,
-                          msg := s!"`{c}` is not allowed in {what}" }
-  return vs
+  toks.foldl (fun vs t => inspectToken what words optionTokens commandHeads vs t.text (fun _ => t)) #[]
+
+/-- Check the tokens during the walk, in the same order as `tokensOf`. -/
+private def scanSyntaxTokens (f : TokenCheck) (fm : FileMap) (stx : Syntax) (a : Array Violation) :
+    Array Violation :=
+  let inspect := fun text => f a text (fun _ => tokenAt fm stx text)
+  match stx with
+  | .node _ k args => if isText k then a else args.foldl (fun v s => scanSyntaxTokens f fm s v) a
+  | .atom _ v => inspect v
+  | .ident _ _ n _ => inspect (deEscapeIdent n)
+  | .missing => a
+termination_by stx
+
+private theorem foldTokens (f : TokenCheck) (fm : FileMap) (xs : Array Syntax) (a : Array Token)
+    (ih : ∀ s ∈ xs, ∀ b, (tokensOf fm s b).foldl (stepToken f) #[] =
+        scanSyntaxTokens f fm s (b.foldl (stepToken f) #[])) :
+    (xs.foldl (fun b s => tokensOf fm s b) a).foldl (stepToken f) #[] =
+      xs.foldl (fun v s => scanSyntaxTokens f fm s v) (a.foldl (stepToken f) #[]) := by
+  rw [← Array.foldl_toList (xs := xs), ← Array.foldl_toList (xs := xs)]
+  replace ih : ∀ s ∈ xs.toList, ∀ b, (tokensOf fm s b).foldl (stepToken f) #[] =
+        scanSyntaxTokens f fm s (b.foldl (stepToken f) #[]) := by simpa using ih
+  generalize xs.toList = ys at *
+  induction ys generalizing a with
+  | nil => rfl
+  | cons s ys rec_ih =>
+    simp only [List.foldl_cons]
+    rw [rec_ih (tokensOf fm s a) (fun y hy => ih y (by simp [hy])), ih s (by simp)]
+
+private theorem scanSyntaxTokens_eq (f : TokenCheck) (fm : FileMap) (s : Syntax) (a : Array Token) :
+    (tokensOf fm s a).foldl (stepToken f) #[] = scanSyntaxTokens f fm s (a.foldl (stepToken f) #[]) := by
+  cases s with
+  | node info k args =>
+    rw [tokensOf, scanSyntaxTokens]
+    split
+    · rfl
+    · apply foldTokens
+      intro t ht b
+      exact scanSyntaxTokens_eq f fm t b
+  | missing => rw [tokensOf, scanSyntaxTokens]
+  | atom | ident =>
+    rw [tokensOf, scanSyntaxTokens, Array.foldl_push]
+    rfl
+termination_by s
+decreasing_by
+  have := Array.sizeOf_lt_of_mem ht
+  simp only [Syntax.node.sizeOf_spec]
+  omega
+
+/-- The reference check collects all positioned tokens before applying the rules. -/
+@[no_expose]
+def checkTokens (fm : FileMap) (header : Syntax) (cmds : Array Syntax) (what : String)
+    (allowed : List String) (optionTokens commandHeads : Array (Nat × Nat)) : Array Violation :=
+  tokenRules (allTokens fm header cmds) what allowed optionTokens commandHeads
+
+/-- Check tokens as we visit them. Computing every column from the start of a long
+line can take quadratic time, even when the line contains no violation. -/
+@[no_expose]
+def checkTokensFast (fm : FileMap) (header : Syntax) (cmds : Array Syntax) (what : String)
+    (allowed : List String) (optionTokens commandHeads : Array (Nat × Nat)) : Array Violation :=
+  let f := inspectToken what (wordLookup (componentRulesFor allowed)) optionTokens commandHeads
+  cmds.foldl (fun vs s => scanSyntaxTokens f fm s vs) (scanSyntaxTokens f fm header #[])
+
+@[csimp] theorem checkTokens_eq_fast : @checkTokens = @checkTokensFast := by
+  funext fm header cmds what allowed opts heads
+  let f := inspectToken what (wordLookup (componentRulesFor allowed)) opts heads
+  change (allTokens fm header cmds).foldl (stepToken f) #[] = _
+  unfold allTokens
+  rw [foldTokens f fm cmds _ (fun s _ b => scanSyntaxTokens_eq f fm s b), scanSyntaxTokens_eq]
+  rfl
 
 private def kindName (k : SyntaxNodeKind) : String :=
   match k with
@@ -981,6 +1256,17 @@ private def declarationRules (fm : FileMap) (cmd : Syntax) : Array Violation :=
   else #[at_ fm cmd .modelModifier
     "declaration modifiers other than a doc comment, attributes, `private`, `protected`, `noncomputable` and `nonrec` are not allowed in models"]
 
+/-- A model's rules for one command of a `mutual` block. -/
+private def mutualRules (fm : FileMap) (vs : Array Violation) (d : Syntax) : Array Violation :=
+  if d.isOfKind ``Parser.Command.declaration then vs ++ declarationRules fm d
+  else vs.push <| at_ fm d .command
+    s!"command `{headText fm d}` ({kindName d.getKind}) is not allowed in a model's `mutual` block, which may hold only declarations"
+
+private theorem mem_mutualRules {fm : FileMap} (vs : Array Violation) (d : Syntax) (v : Violation) :
+    v ∈ mutualRules fm vs d ↔ v ∈ vs ∨ v ∈ mutualRules fm #[] d := by
+  unfold mutualRules
+  split <;> simp
+
 /-- A model's rules for a command of `forModel`. -/
 private def TopCommand.modelAdmit (fm : FileMap) : TopCommand → Syntax → Array Violation
   | .moduleDoc, _ => #[]
@@ -994,11 +1280,7 @@ private def TopCommand.modelAdmit (fm : FileMap) : TopCommand → Syntax → Arr
     if modifierAllowed cmd[0] then #[]
     else #[at_ fm cmd .modelModifier "`variable` may have no modifier but `private` in models"]
   | .«universe», _ => #[]
-  | .«mutual», cmd =>
-    cmd[1].getArgs.foldl (init := (#[] : Array Violation)) fun vs d =>
-      if d.isOfKind ``Parser.Command.declaration then vs ++ declarationRules fm d
-      else vs.push <| at_ fm d .command
-        s!"command `{headText fm d}` ({kindName d.getKind}) is not allowed in a model's `mutual` block, which may hold only declarations"
+  | .«mutual», cmd => cmd[1].getArgs.foldl (mutualRules fm) #[]
   | .setOption, _ => #[]
   -- not on `forModel`, so `topRules` never admits them for a model
   | .«attribute», _ | .check, _ | .print, _ | .irreducibleDef, _ | .sudoSetOption, _ => #[]
@@ -1081,39 +1363,182 @@ private theorem pluginTopRules_other (fm : FileMap) (cmd : Syntax)
   unfold pluginTopRules
   exact topRules_other _ _ _ _ _ cmd h
 
-private partial def nestedRules (fm : FileMap) (stx : Syntax) (vs : Array Violation) :
-    Array Violation :=
+@[inline] private def nestedRulesAt (fm : FileMap) (vs : Array Violation) (stx : Syntax) : Array Violation :=
   match stx with
-  | .node _ k args =>
-    let vs :=
-      if k == ``Parser.Command.computedFields then
-        vs.push <| at_ fm stx .modelComputedFields
-          "computed fields (`with`) are not allowed in models"
-      else vs
-    args.foldl (fun a s => nestedRules fm s a) vs
+  | .node _ k _ =>
+    if k == ``Parser.Command.computedFields then
+      vs.push <| at_ fm stx .modelComputedFields
+        "computed fields (`with`) are not allowed in models"
+    else vs
   | _ => vs
+
+private def nestedRules (fm : FileMap) (stx : Syntax) (vs : Array Violation) : Array Violation :=
+  walk (nestedRulesAt fm) stx vs
+
+private theorem mem_nestedRules {fm : FileMap} {stx : Syntax} {vs : Array Violation}
+    {v : Violation} :
+    v ∈ nestedRules fm stx vs ↔ v ∈ vs ∨ ∃ s ∈ subterms stx, v ∈ nestedRulesAt fm #[] s := by
+  rw [nestedRules, walk_eq_foldl]
+  refine mem_foldl_iff (fun acc s v => ?_) _ _ _
+  unfold nestedRulesAt
+  split
+  · split <;> simp
+  · simp
 
 /-- The command that `set_option … in` prefixes, under every such prefix: a model may set any
 option for one command it may write. -/
-private partial def underSetOption (cmd : Syntax) : Syntax :=
-  if cmd.isOfKind ``Parser.Command.in && cmd[0].isOfKind ``Parser.Command.set_option then
+private def underSetOption (cmd : Syntax) : Syntax :=
+  if h : cmd.isOfKind ``Parser.Command.in && cmd[0].isOfKind ``Parser.Command.set_option then
     underSetOption cmd[2]
   else cmd
+termination_by cmd
+decreasing_by exact sizeOf_getElem_lt (Bool.and_eq_true_iff.mp h).1 (by decide) _
 
-private partial def commandRules (fm : FileMap) (cmds : Array Syntax) : Array Violation := Id.run do
-  let mut vs : Array Violation := #[]
-  for cmd in cmds do
-    for v in modelTopRules fm (underSetOption cmd) do
-      vs := vs.push v
-  return cmds.foldl (fun a c => nestedRules fm c a) vs
+private def commandRules (fm : FileMap) (cmds : Array Syntax) : Array Violation :=
+  cmds.foldl (fun vs cmd => nestedRules fm cmd vs) <|
+    cmds.foldl (fun vs cmd => vs ++ modelTopRules fm (underSetOption cmd)) #[]
 
 /-- The commands `cmd` is made of, each of which Lean elaborates as a command: both sides of every
 `A in B`, and a `mutual` block with each command in it. -/
-private partial def commandsOf (cmd : Syntax) : Array Syntax :=
-  if cmd.isOfKind ``Parser.Command.in then commandsOf cmd[0] ++ commandsOf cmd[2]
-  else if cmd.isOfKind ``Parser.Command.mutual then
-    cmd[1].getArgs.foldl (fun a c => a ++ commandsOf c) #[cmd]
+private def commandsOf (cmd : Syntax) : Array Syntax :=
+  if h : cmd.isOfKind ``Parser.Command.in then commandsOf cmd[0] ++ commandsOf cmd[2]
+  else if h : cmd.isOfKind ``Parser.Command.mutual then
+    cmd[1].getArgs.attach.foldl (fun a ⟨c, _⟩ => a ++ commandsOf c) #[cmd]
   else #[cmd]
+termination_by cmd
+decreasing_by
+  · exact sizeOf_getElem_lt h (by decide) _
+  · exact sizeOf_getElem_lt h (by decide) _
+  · exact Nat.lt_trans (sizeOf_lt_of_mem_getArgs ‹_›) (sizeOf_getElem_lt h (by decide) _)
+
+/-- `Elaborates cmd c`: Lean elaborates `c` as a command when it elaborates `cmd`. `A in B` is
+`section A B end` (`expandInCmd`) and a `mutual` block's commands are the arguments of its second
+child (`elabMutual`), so `c` is `cmd` or one of these, at any depth. -/
+inductive Elaborates : Syntax → Syntax → Prop
+  | refl (cmd : Syntax) : Elaborates cmd cmd
+  | left {cmd c : Syntax} :
+    cmd.isOfKind ``Parser.Command.in → Elaborates cmd[0] c → Elaborates cmd c
+  | right {cmd c : Syntax} :
+    cmd.isOfKind ``Parser.Command.in → Elaborates cmd[2] c → Elaborates cmd c
+  | mutual {cmd d c : Syntax} :
+    cmd.isOfKind ``Parser.Command.mutual → d ∈ cmd[1].getArgs → Elaborates d c → Elaborates cmd c
+
+private theorem commandsOf_mutual {cmd : Syntax} (h : cmd.isOfKind ``Parser.Command.mutual)
+    (c : Syntax) : c ∈ commandsOf cmd ↔ c = cmd ∨ ∃ d ∈ cmd[1].getArgs, c ∈ commandsOf d := by
+  have hin : ¬ cmd.isOfKind ``Parser.Command.in := by
+    simp only [Syntax.isOfKind, beq_iff_eq] at h ⊢
+    rw [h]; decide
+  rw [commandsOf, dite_eq_right hin, dite_eq_left h,
+    mem_foldl_array_iff (P := fun x v => v ∈ commandsOf x.1) (by simp)]
+  simp
+
+/-- `commandsOf` returns every command that Lean elaborates in `cmd`, and nothing else. The `… in`
+nodes are the one exception: their two sides stand for them. -/
+private theorem mem_commandsOf_iff {cmd c : Syntax} :
+    c ∈ commandsOf cmd ↔ Elaborates cmd c ∧ ¬ c.isOfKind ``Parser.Command.in := by
+  by_cases hin : cmd.isOfKind ``Parser.Command.in
+  · rw [commandsOf, dite_eq_left hin, Array.mem_append, mem_commandsOf_iff (cmd := cmd[0]),
+      mem_commandsOf_iff (cmd := cmd[2])]
+    constructor
+    · rintro (⟨h, hn⟩ | ⟨h, hn⟩)
+      · exact ⟨.left hin h, hn⟩
+      · exact ⟨.right hin h, hn⟩
+    · rintro ⟨h, hn⟩
+      cases h with
+      | refl => exact absurd hin hn
+      | left _ h => exact .inl ⟨h, hn⟩
+      | right _ h => exact .inr ⟨h, hn⟩
+      | «mutual» hm _ _ =>
+        simp only [Syntax.isOfKind, beq_iff_eq] at hin hm
+        exact absurd (hin.symm.trans hm) (by decide)
+  · by_cases hm : cmd.isOfKind ``Parser.Command.mutual
+    · rw [commandsOf_mutual hm]
+      constructor
+      · rintro (rfl | ⟨d, hd, h⟩)
+        · exact ⟨.refl _, hin⟩
+        · have := (mem_commandsOf_iff (cmd := d)).mp h
+          exact ⟨.mutual hm hd this.1, this.2⟩
+      · rintro ⟨h, hn⟩
+        have : c = cmd ∨ ∃ d ∈ cmd[1].getArgs, Elaborates d c := by
+          cases h with
+          | refl => exact .inl rfl
+          | left h _ | right h _ => exact absurd h hin
+          | «mutual» _ hd h => exact .inr ⟨_, hd, h⟩
+        rcases this with rfl | ⟨d, hd, h⟩
+        · exact .inl rfl
+        · exact .inr ⟨d, hd, mem_commandsOf_iff.mpr ⟨h, hn⟩⟩
+    · rw [commandsOf, dite_eq_right hin, dite_eq_right hm]
+      constructor
+      · intro h
+        obtain rfl : c = cmd := by simpa using h
+        exact ⟨.refl _, hin⟩
+      · rintro ⟨h, -⟩
+        cases h with
+        | refl => simp
+        | left h _ | right h _ => exact absurd h hin
+        | «mutual» h _ _ => exact absurd h hm
+termination_by cmd
+decreasing_by
+  · exact sizeOf_getElem_lt hin (by decide) _
+  · exact sizeOf_getElem_lt hin (by decide) _
+  all_goals exact Nat.lt_trans (sizeOf_lt_of_mem_getArgs hd) (sizeOf_getElem_lt hm (by decide) _)
+
+/-- A model command that the model rules pass holds no command, after `… in` or inside `mutual`,
+that they would reject on its own. -/
+private theorem modelTopRules_commandsOf {fm : FileMap} {cmd c : Syntax}
+    (h : modelTopRules fm (underSetOption cmd) = #[]) (hc : c ∈ commandsOf cmd) :
+    modelTopRules fm c = #[] := by
+  by_cases hin : cmd.isOfKind ``Parser.Command.in
+  · by_cases hs : cmd[0].isOfKind ``Parser.Command.set_option
+    · rw [underSetOption, dite_eq_left (by simp [hin, hs])] at h
+      rw [commandsOf, dite_eq_left hin, Array.mem_append] at hc
+      rcases hc with hc | hc
+      · have hk : cmd[0].getKind = TopCommand.kind .setOption := by
+          simpa [Syntax.isOfKind, TopCommand.kind] using hs
+        rw [commandsOf, dite_eq_right (by simp [Syntax.isOfKind, hk, TopCommand.kind]),
+          dite_eq_right (by simp [Syntax.isOfKind, hk, TopCommand.kind])] at hc
+        obtain rfl : c = cmd[0] := by simpa using hc
+        rw [modelTopRules, topRules, hk]
+        rfl
+      · exact modelTopRules_commandsOf h hc
+    · rw [underSetOption, dite_eq_right (by simp [hs])] at h
+      have hk : cmd.getKind = ``Parser.Command.in := by simpa [Syntax.isOfKind] using hin
+      have := topRules_other fm "models" "each also after `set_option … in`" TopCommand.forModel
+        (TopCommand.modelAdmit fm) cmd (by rw [hk]; decide)
+      rw [← modelTopRules, h] at this
+      simp at this
+  · rw [underSetOption, dite_eq_right (by simp [hin])] at h
+    by_cases hm : cmd.isOfKind ``Parser.Command.mutual
+    · rcases (commandsOf_mutual hm c).mp hc with rfl | ⟨d, hd, hc⟩
+      · exact h
+      · have hk : cmd.getKind = TopCommand.kind .«mutual» := by
+          simpa [Syntax.isOfKind, TopCommand.kind] using hm
+        rw [modelTopRules, topRules, hk] at h
+        have hv (v : Violation) : v ∉ TopCommand.modelAdmit fm .«mutual» cmd :=
+          fun hv => by
+            rw [show TopCommand.modelAdmit fm .«mutual» cmd = #[] from h] at hv
+            simp at hv
+        simp only [TopCommand.modelAdmit] at hv
+        by_cases hdecl : d.isOfKind ``Parser.Command.declaration
+        · have hkd : d.getKind = TopCommand.kind .declaration := by
+            simpa [Syntax.isOfKind, TopCommand.kind] using hdecl
+          rw [commandsOf, dite_eq_right (by simp [Syntax.isOfKind, hkd, TopCommand.kind]),
+            dite_eq_right (by simp [Syntax.isOfKind, hkd, TopCommand.kind])] at hc
+          obtain rfl : c = d := by simpa using hc
+          rw [modelTopRules, topRules, hkd]
+          change declarationRules fm c = #[]
+          refine Array.eq_empty_iff_forall_not_mem.mpr fun v hvd => hv v ?_
+          refine (mem_foldl_array_iff (P := fun d v => v ∈ mutualRules fm #[] d) mem_mutualRules _ _ _).mpr
+            (.inr ⟨c, hd, ?_⟩)
+          simpa [mutualRules, hdecl] using hvd
+        · exact absurd ((mem_foldl_array_iff (P := fun d v => v ∈ mutualRules fm #[] d) mem_mutualRules
+            _ _ _).mpr (.inr ⟨d, hd, by
+              simp only [mutualRules, hdecl]; exact Array.mem_push_self⟩)) (hv _)
+    · rw [commandsOf, dite_eq_right hin, dite_eq_right hm] at hc
+      obtain rfl : c = cmd := by simpa using hc
+      exact h
+termination_by cmd
+decreasing_by exact sizeOf_getElem_lt hin (by decide) _
 
 /-- Every command of `cmds`, after any `… in` and inside `mutual` (`commandsOf`). -/
 private def allCommands (cmds : Array Syntax) : Array Syntax :=
@@ -1139,23 +1564,39 @@ private def attributeRejected (fm : FileMap) (words : List Rule) (attr : Syntax)
   !Attribute.all.any (·.admit attr) &&
     (components (headText fm attr)).all fun c => (wordRule? words c).isNone
 
-/-- The closed list of attributes and the bans on syntax kinds, anywhere in a command. -/
-private partial def syntaxRules (fm : FileMap) (what : String) (words : List Rule) (stx : Syntax)
-    (vs : Array Violation) : Array Violation :=
+/-- The closed list of attributes and the bans on syntax kinds, for one node. -/
+@[inline] private def syntaxRulesAt (fm : FileMap) (what : String) (words : List Rule)
+    (vs : Array Violation) (stx : Syntax) : Array Violation :=
   match stx with
-  | .node _ k args =>
+  | .node _ k _ =>
     let vs :=
       if k == ``Parser.Term.attrInstance && attributeRejected fm words stx[1] then
         vs.push <| at_ fm stx[1] .attr
           s!"attribute `{headText fm stx[1]}` is not allowed in {what}; they may use only {attributeNames}, because an attribute can run the declaration it tags"
       else vs
     let name := k.toString (escape := false)
-    let vs :=
-      if bannedKinds.contains name && !evaluatesOnlyALiteral k stx then
-        vs.push <| at_ fm stx (.bannedKind name) s!"`{headText fm stx}` ({kindName k}) is not allowed in {what}"
-      else vs
-    args.foldl (fun a s => syntaxRules fm what words s a) vs
+    if bannedKinds.contains name && !evaluatesOnlyALiteral k stx then
+      vs.push <| at_ fm stx (.bannedKind name) s!"`{headText fm stx}` ({kindName k}) is not allowed in {what}"
+    else vs
   | _ => vs
+
+/-- `syntaxRulesAt` for every node of a command. -/
+private def syntaxRules (fm : FileMap) (what : String) (words : List Rule) (stx : Syntax)
+    (vs : Array Violation) : Array Violation :=
+  walk (syntaxRulesAt fm what words) stx vs
+
+/-- `syntaxRules` reports what `syntaxRulesAt` finds at any node, however deep, and nothing else. -/
+private theorem mem_syntaxRules {fm : FileMap} {what : String} {words : List Rule} {stx : Syntax}
+    {vs : Array Violation} {v : Violation} :
+    v ∈ syntaxRules fm what words stx vs ↔
+      v ∈ vs ∨ ∃ s ∈ subterms stx, v ∈ syntaxRulesAt fm what words #[] s := by
+  rw [syntaxRules, walk_eq_foldl]
+  refine mem_foldl_iff (fun acc s v => ?_) _ _ _
+  unfold syntaxRulesAt
+  split
+  · dsimp only
+    split <;> split <;> simp [or_assoc]
+  · simp
 
 /-- Check `src` with `rules` on every reading Lean's parse can be, each violation once. -/
 private def checkReadings (c : Context) (src : String)
@@ -1177,21 +1618,160 @@ private def checkReadings (c : Context) (src : String)
 private def sharedRules (fm : FileMap) (header : Syntax) (cmds : Array Syntax) (what : String)
     (allowed : List String) : Array Violation :=
   let words := componentRulesFor allowed
-  tokenRules (allTokens fm header cmds) what allowed
+  checkTokens fm header cmds what allowed
       (cmds.foldl (fun a cmd => optionNames fm cmd a) #[]) (commandHeads fm cmds) ++
     cmds.foldl (fun a cmd => syntaxRules fm what words cmd a) #[]
 
+/-- What gate 1 rejects in one reading of a plugin. -/
+private def pluginRules (allowedImports : List String) (fm : FileMap) (header : Syntax)
+    (cmds : Array Syntax) : Array Violation :=
+  importRules fm header allowedImports .judged ++ sharedRules fm header cmds "plugins" [] ++
+    pluginCommandRules fm cmds
+
+/-- What gate 1 rejects in one reading of a model. -/
+private def modelRules (allowedImports : List String) (fm : FileMap) (header : Syntax)
+    (cmds : Array Syntax) : Array Violation :=
+  importRules fm header allowedImports .judged ++
+    sharedRules fm header cmds "models" modelAllowed ++ commandRules fm cmds
+
+/-! ### Nesting hides nothing
+
+For every file: a command that Lean elaborates is judged under any `… in` and inside `mutual`, and a
+node of a banned kind or attribute is reported at any depth. -/
+
+private theorem mem_sharedRules_of_node {fm : FileMap} {header : Syntax} {cmds : Array Syntax}
+    {what : String} {allowed : List String} {cmd s : Syntax} {v : Violation} (hcmd : cmd ∈ cmds)
+    (hs : s ∈ subterms cmd) (hv : v ∈ syntaxRulesAt fm what (componentRulesFor allowed) #[] s) :
+    v ∈ sharedRules fm header cmds what allowed :=
+  Array.mem_append_right _ <|
+    (mem_foldl_array_iff (f := fun a cmd => syntaxRules fm what _ cmd a)
+      (fun _ _ _ => mem_syntaxRules) cmds #[] v).mpr (.inr ⟨cmd, hcmd, s, hs, hv⟩)
+
+private theorem mem_pluginRules_of_node {fm : FileMap} {header : Syntax} {cmds : Array Syntax}
+    {imports : List String} {cmd s : Syntax} {v : Violation} (hcmd : cmd ∈ cmds)
+    (hs : s ∈ subterms cmd)
+    (hv : v ∈ syntaxRulesAt fm "plugins" (componentRulesFor []) #[] s) :
+    v ∈ pluginRules imports fm header cmds :=
+  Array.mem_append_left _ (Array.mem_append_right _ (mem_sharedRules_of_node hcmd hs hv))
+
+private theorem mem_modelRules_of_node {fm : FileMap} {header : Syntax} {cmds : Array Syntax}
+    {imports : List String} {cmd s : Syntax} {v : Violation} (hcmd : cmd ∈ cmds)
+    (hs : s ∈ subterms cmd)
+    (hv : v ∈ syntaxRulesAt fm "models" (componentRulesFor modelAllowed) #[] s) :
+    v ∈ modelRules imports fm header cmds :=
+  Array.mem_append_left _ (Array.mem_append_right _ (mem_sharedRules_of_node hcmd hs hv))
+
+private theorem syntaxRulesAt_bannedKind (fm : FileMap) (what : String) (words : List Rule)
+    {i : SourceInfo} {k : SyntaxNodeKind} {args : Array Syntax}
+    (hk : k.toString (escape := false) ∈ bannedKinds)
+    (hlit : ¬ evaluatesOnlyALiteral k (.node i k args)) :
+    ∃ v ∈ syntaxRulesAt fm what words #[] (.node i k args),
+      v.rule = .bannedKind (k.toString (escape := false)) := by
+  simp only [syntaxRulesAt]
+  rw [ite_eq_left (c := (bannedKinds.contains _ && _) = true) (by simp [hk, hlit])]
+  exact ⟨_, Array.mem_push_self, rfl⟩
+
+private theorem syntaxRulesAt_attribute (fm : FileMap) (what : String) (words : List Rule)
+    {i : SourceInfo} {args : Array Syntax}
+    (h : attributeRejected fm words (Syntax.node i ``Parser.Term.attrInstance args)[1]) :
+    ∃ v ∈ syntaxRulesAt fm what words #[] (.node i ``Parser.Term.attrInstance args),
+      v.rule = .attr := by
+  simp only [syntaxRulesAt, h, beq_self_eq_true, Bool.and_self, ite_true]
+  split
+  · exact ⟨_, Array.mem_push_of_mem _ Array.mem_push_self, rfl⟩
+  · exact ⟨_, Array.mem_push_self, rfl⟩
+
+/-- A node of a banned syntax kind is reported at any depth, in a plugin and in a model. -/
+private theorem bannedKind_reported {fm : FileMap} {header : Syntax} {cmds : Array Syntax}
+    {imports : List String} {cmd : Syntax} {i : SourceInfo} {k : SyntaxNodeKind}
+    {args : Array Syntax} (hcmd : cmd ∈ cmds) (hs : .node i k args ∈ subterms cmd)
+    (hk : k.toString (escape := false) ∈ bannedKinds)
+    (hlit : ¬ evaluatesOnlyALiteral k (.node i k args)) :
+    (∃ v ∈ pluginRules imports fm header cmds,
+        v.rule = .bannedKind (k.toString (escape := false))) ∧
+      ∃ v ∈ modelRules imports fm header cmds,
+        v.rule = .bannedKind (k.toString (escape := false)) := by
+  obtain ⟨v, hv, hr⟩ := syntaxRulesAt_bannedKind fm "plugins" (componentRulesFor []) hk hlit
+  obtain ⟨w, hw, hr'⟩ :=
+    syntaxRulesAt_bannedKind fm "models" (componentRulesFor modelAllowed) hk hlit
+  exact ⟨⟨v, mem_pluginRules_of_node hcmd hs hv, hr⟩, w, mem_modelRules_of_node hcmd hs hw, hr'⟩
+
+/-- An attribute off the closed list is reported at any depth. One that a word ban names is left to
+that ban (`attributeRejected`). -/
+private theorem attribute_reported {fm : FileMap} {header : Syntax} {cmds : Array Syntax}
+    {imports : List String} {cmd : Syntax} {i : SourceInfo} {args : Array Syntax}
+    (hcmd : cmd ∈ cmds) (hs : .node i ``Parser.Term.attrInstance args ∈ subterms cmd) :
+    let attr := (Syntax.node i ``Parser.Term.attrInstance args)[1]
+    (attributeRejected fm (componentRulesFor []) attr →
+        ∃ v ∈ pluginRules imports fm header cmds, v.rule = .attr) ∧
+      (attributeRejected fm (componentRulesFor modelAllowed) attr →
+        ∃ v ∈ modelRules imports fm header cmds, v.rule = .attr) := by
+  constructor <;> intro h
+  · obtain ⟨v, hv, hr⟩ := syntaxRulesAt_attribute fm "plugins" _ h
+    exact ⟨v, mem_pluginRules_of_node hcmd hs hv, hr⟩
+  · obtain ⟨v, hv, hr⟩ := syntaxRulesAt_attribute fm "models" _ h
+    exact ⟨v, mem_modelRules_of_node hcmd hs hv, hr⟩
+
+/-- The rules judge every command of a plugin that Lean elaborates, however it is nested, and
+report nothing else as a command. -/
+private theorem mem_pluginCommandRules {fm : FileMap} {cmds : Array Syntax} {v : Violation} :
+    v ∈ pluginCommandRules fm cmds ↔
+      ∃ cmd ∈ cmds, ∃ c, Elaborates cmd c ∧ ¬ c.isOfKind ``Parser.Command.in ∧
+        v ∈ pluginTopRules fm c := by
+  rw [pluginCommandRules, mem_foldl_array_iff (P := fun c v => v ∈ pluginTopRules fm c) (by simp)]
+  simp only [allCommands, mem_foldl_array_iff (P := fun cmd c => c ∈ commandsOf cmd)
+    (f := fun a cmd => a ++ commandsOf cmd) (by simp), mem_commandsOf_iff]
+  grind
+
+/-- A command off the closed list is reported wherever Lean elaborates one in a plugin. -/
+private theorem plugin_command_reported {fm : FileMap} {header : Syntax} {cmds : Array Syntax}
+    {imports : List String} {cmd c : Syntax} (hcmd : cmd ∈ cmds) (hc : Elaborates cmd c)
+    (hin : ¬ c.isOfKind ``Parser.Command.in)
+    (hk : ∀ t ∈ TopCommand.forPlugin, t.kind ≠ c.getKind) :
+    ∃ v ∈ pluginRules imports fm header cmds, v.rule = .command := by
+  have h := pluginTopRules_other fm c hk
+  obtain ⟨v, hv, hr⟩ := Array.mem_map.mp (h ▸ Array.mem_singleton_self Rule.command)
+  exact ⟨v, Array.mem_append_right _ (mem_pluginCommandRules.mpr ⟨cmd, hcmd, c, hc, hin, hv⟩), hr⟩
+
+/-- In a model that passes, every command Lean elaborates, however nested, is one that
+`TopCommand.forModel` lists and passes that command's rules, and no node is a computed field. -/
+private theorem modelRules_nil {fm : FileMap} {header : Syntax} {cmds : Array Syntax}
+    {imports : List String} (h : modelRules imports fm header cmds = #[]) {cmd : Syntax}
+    (hcmd : cmd ∈ cmds) :
+    (∀ c, Elaborates cmd c → ¬ c.isOfKind ``Parser.Command.in →
+      modelTopRules fm c = #[] ∧ ∃ t ∈ TopCommand.forModel, t.kind = c.getKind) ∧
+    ∀ i args, .node i ``Parser.Command.computedFields args ∉ subterms cmd := by
+  have hr : commandRules fm cmds = #[] := (Array.append_eq_empty_iff.mp h).2
+  have hv (v : Violation) : ¬ ((v ∈ #[] ∨ ∃ c ∈ cmds, v ∈ modelTopRules fm (underSetOption c)) ∨
+      ∃ c ∈ cmds, ∃ s ∈ subterms c, v ∈ nestedRulesAt fm #[] s) := by
+    rw [← mem_foldl_array_iff (f := fun vs cmd => vs ++ modelTopRules fm (underSetOption cmd))
+        (by simp),
+      ← mem_foldl_array_iff (f := fun vs cmd => nestedRules fm cmd vs)
+        fun _ _ _ => mem_nestedRules]
+    change v ∉ commandRules fm cmds
+    simp [hr]
+  constructor
+  · intro c hc hin
+    have hc := modelTopRules_commandsOf
+      (Array.eq_empty_iff_forall_not_mem.mpr fun v hc => hv v (.inl (.inr ⟨cmd, hcmd, hc⟩)))
+      (mem_commandsOf_iff.mpr ⟨hc, hin⟩)
+    refine ⟨hc, Classical.byContradiction fun hk => ?_⟩
+    have := topRules_other fm "models" "each also after `set_option … in`" TopCommand.forModel
+      (TopCommand.modelAdmit fm) c (fun t ht hk' => hk ⟨t, ht, hk'⟩)
+    rw [← modelTopRules, hc] at this
+    simp at this
+  · intro i args hs
+    refine hv (at_ fm (.node i ``Parser.Command.computedFields args) .modelComputedFields
+      "computed fields (`with`) are not allowed in models") (.inr ⟨cmd, hcmd, _, hs, ?_⟩)
+    simp [nestedRulesAt]
+
 @[no_expose]
 def check (c : Context) (allowedImports : List String) (src : String) : IO (Array Violation) :=
-  checkReadings c src fun fm header cmds =>
-    importRules fm header allowedImports .judged ++ sharedRules fm header cmds "plugins" [] ++
-      pluginCommandRules fm cmds
+  checkReadings c src (pluginRules allowedImports)
 
 @[no_expose]
 def checkModel (c : Context) (allowedImports : List String) (src : String) :
     IO (Array Violation) :=
-  checkReadings c src fun fm header cmds =>
-    importRules fm header allowedImports .judged ++ sharedRules fm header cmds "models" modelAllowed ++
-      commandRules fm cmds
+  checkReadings c src (modelRules allowedImports)
 
 end MitosGate.Lint

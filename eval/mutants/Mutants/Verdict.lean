@@ -108,6 +108,57 @@ theorem Stage.rejected_outcome {s : Stage} {x : Runs} (h : s.rejected x = true) 
   cases s <;> simp only [Stage.rejected, Bool.and_eq_true, beq_iff_eq] at h <;>
     simp only [ne_eq, outcome_refuted_iff, outcome_survived_iff] <;> cases l <;> simp_all
 
+/-- One `lake comparator` build of a case. -/
+inductive Build where
+  | holes
+  | approved
+  | refutation
+  deriving Repr, DecidableEq
+
+def Build.all : List Build := [.holes, .approved, .refutation]
+
+/-- Whether a build can still count, from what the case's earlier builds have said so far. `none` is
+a build that has not ended, so a build may start before the ones it depends on. -/
+def Build.wanted (holes approved : Option Run) : Build → Bool
+  | .holes => true
+  | .approved => holes == none || holes == some .accepted
+  | .refutation => (holes == none || holes == some .accepted) &&
+      (approved == none || approved == some .rejected)
+
+/-- The builds that count: the approved one only after accepted holes, and the refutation only after
+a rejected approved one. Builds that ran early and turned out not to matter are dropped. -/
+def Runs.settle (holes approved refutation : Option Run) : Runs :=
+  if holes != some .accepted then { holes }
+  else if approved != some .rejected then { holes, approved }
+  else { holes, approved, refutation }
+
+/-- The runs of a case whose builds go one after another, each only when the one before calls for it:
+what `--jobs 1` does, and what the verdicts are defined on. -/
+def Runs.inTurn (holes approved : Run) (refutation : Option Run) : Runs :=
+  match holes, approved with
+  | .accepted, .rejected => { holes, approved, refutation }
+  | .accepted, _ => { holes, approved }
+  | _, _ => { holes }
+
+/-- `seen` is what one build knew of another when it started: nothing yet, or its result. -/
+def Seen (seen : Option Run) (r : Run) : Prop := seen = none ∨ seen = some r
+
+/-- Whenever each build started, and so whatever it knew of the others and whether it was skipped, the
+case settles to the runs of the builds in turn. `h₂` and `h₃`, `a₃` are what the approved build and the
+refutation saw. -/
+theorem Runs.settle_eq_inTurn (h a : Run) (r : Option Run) {h₂ h₃ a₃ : Option Run}
+    (s₂ : Seen h₂ h) (s₃ : Seen h₃ h) (t₃ : Seen a₃ a) :
+    Runs.settle (some h) (if Build.wanted h₂ none .approved then some a else none)
+      (if Build.wanted h₃ a₃ .refutation then r else none) = Runs.inTurn h a r := by
+  rcases s₂ with rfl | rfl <;> rcases s₃ with rfl | rfl <;> rcases t₃ with rfl | rfl <;>
+    cases h <;> cases a <;> cases r <;> rfl
+
+/-- Whether the settled runs hold the build, and so whether its log says something of the case. -/
+def Runs.has (x : Runs) : Build → Bool
+  | .holes => x.holes.isSome
+  | .approved => x.approved.isSome
+  | .refutation => x.refutation.isSome
+
 inductive Judged where
   | invalid (why : String)
   | ran (expect : Expect) (rejects : Option Stage) (runs : Runs)
