@@ -281,6 +281,65 @@ done"#
   expect "a line that is not a mark is bad output" (match r.status with | .badOutput _ => true | _ => false)
     (repr r.status |>.pretty)
 
+/-! ### Many files through one worker -/
+
+/-- A worker of `run-batch`'s protocol in bash: each file's body says what to do. -/
+def batchScript (marker : String) : String := s!"# {marker}
+while IFS= read -r n; do
+  [ -z \"$n\" ] && exit 0
+  IFS= read -r -N \"$n\" body
+  case \"$body\" in
+    slow) while :; do :; done ;;
+    crash) kill -KILL $$ ;;
+    big) out=$(printf 'a%.0s' $(seq 5000)) ;;
+    bad) out=$'nope\\n' ;;
+    *) out='\{\"fields\":[\{\"len\":0,\"name\":\"x\",\"start\":0}],\"type\":\"'\"$body\"'\"}'$'\\n' ;;
+  esac
+  printf '%s\\n%s' \"$\{#out}\" \"$out\"
+done"
+
+/-- The same worker as `run`, one file in a process: every file it ends well is the type `alone`. -/
+def aloneScript : String := "body=$(cat)
+case \"$body\" in
+  crash) kill -KILL $$ ;;
+  bad) echo nope ;;
+  *) echo '{\"fields\":[{\"len\":0,\"name\":\"x\",\"start\":0}],\"type\":\"alone\"}' ;;
+esac"
+
+def batchChecks (unique : String) : CheckM Unit := do
+  let bash ← usrBin "bash"
+  let marker := s!"extract-batch-{unique}"
+  let policy ← IO.ofExcept ((← Sandbox.workerPolicy bash).tighten 2)
+  let whole ← Sandbox.workerPolicy bash
+  let go := fun (whole : Sandbox.Policy) (seconds : Nat) (inputs : Array (Option ByteArray)) => do
+    let got ← IO.mkRef (#[] : Array FileResult)
+    runFiles policy whole bash seconds inputs (fun r => got.modify (·.push r)) { output := 4096 }
+      #["-c", aloneScript, "worker"] #["-c", batchScript marker, "worker"]
+    got.get
+  let rowsOf := fun (rs : Array FileResult) =>
+    rs.toList.map fun r => (r.status.tag, r.marks.toList.map (·.type))
+  let text := fun (s : String) => some s.toUTF8
+  let t0 ← IO.monoMsNow
+  let rs ← go whole 2 #[text "a", text "b", text "slow", text "c", text "crash", text "d", text "big",
+    text "bad", text "e", none, some (ByteArray.mk #[0xff]), text "f"]
+  let ms := (← IO.monoMsNow) - t0
+  let rows := rowsOf rs
+  expectEq "a batch settles each file as one process per file would"
+    (rows.map fun r => (r.1.splitOn ":").head!)
+    ["ok", "ok", "timeout", "ok", "killed", "ok", "output-too-large", "bad-output", "ok",
+      "input-too-large", "ok", "ok"]
+  expectEq "the files a batch settles are read by the batch, the rest alone" (rows.map (·.2))
+    [["a"], ["b"], [], ["c"], [], ["d"], [], [], ["e"], [], ["alone"], ["f"]]
+  expect "a file past its time costs that time once, not a retry" (ms < 12000) s!"{ms} ms"
+  IO.sleep 500
+  let left ← SandboxProbes.live marker
+  SandboxProbes.reap marker
+  expect "nothing of a batch that was stopped is left running" left.isEmpty (toString left)
+  -- a limit that leaves a batch no room for one file runs every file alone
+  let rs ← go whole 296 #[text "a", text "b"]
+  expectEq "files whose time does not fit in a batch run alone" (rowsOf rs)
+    [("ok", ["alone"]), ("ok", ["alone"])]
+
 /-! ### A root caller -/
 
 /-- `Worker.launch` of `true` through the launch fixture's `worker-launch`, behind
@@ -789,6 +848,7 @@ def run (ctx : Context) : CheckM Unit := do
   | .error e => expect "the host can run a worker" false e
   | .ok _ =>
     launchChecks s!"{(← IO.monoNanosNow) % 1000000000}"
+    batchChecks s!"{(← IO.monoNanosNow) % 1000000000}"
     thirteen ctx
     oneByte ctx
     selecting ctx

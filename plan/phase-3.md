@@ -121,7 +121,10 @@ below keep the words of their time.
 - **One way to run a plugin, and it never names a key.** After gates 0 to 6 pass, the gate builds a
   worker program in the judging directory and runs it under the `worker` policy of
   `gate/MitosGate/Sandbox.lean`. `mitos-run` calls the same worker through
-  `mitos-gate extract`, which runs a plugin only when gates 0 and 1 pass on it. (Until the acceptance records left
+  `mitos-gate extract`, which runs a plugin only when gates 0 and 1 pass on it. `extract run` hands
+  one sandboxed worker process many files in turn (`Worker.runFiles`); each file keeps its own time
+  limit and output cap, and a file that its batch cannot settle runs again in a process of its own.
+  (Until the acceptance records left
   Git, it also compared a record of gate 0's inputs with `accepted/<P>.json`.) The worker prints marks (fact kind, identity
   kind, byte span, scope) with no key. The trusted side reads each key from bytes it holds:
   `Run.admit` with core's `Span.text` in the runner, and gate 7 from gate 0's copy of the
