@@ -119,14 +119,8 @@ def CorpusReject.render : CorpusReject → String
   | .missingLog k name mode => s!"shard {k} has no {mode} log for {name}"
   | .tableDrops k name => s!"shard {k} table drops {name} or marks it failed"
 
-def jobOk (i : AggregateInput) : Bool :=
-  i.checks == "success" && i.shardsJob == "success"
-
 def jobReject (i : AggregateInput) : CorpusReject :=
   .jobs (Conclusion.parse i.checks) (Conclusion.parse i.shardsJob)
-
-def countOk (i : AggregateInput) : Bool :=
-  i.count != 0 && i.shards.length == i.count
 
 def dirOk (i : AggregateInput) : Bool :=
   !i.directory.isEmpty

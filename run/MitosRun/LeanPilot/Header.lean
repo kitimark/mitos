@@ -98,11 +98,6 @@ inductive ProblemKind where
   | nameBoundary
   deriving DecidableEq, Repr
 
-/-- Whether the reader does not trust a header that Lean may accept. -/
-def ProblemKind.isUnsupported : ProblemKind → Bool
-  | .byteOrderMark | .gluedKeyword | .lineBreakInName | .nameBoundary => true
-  | _ => false
-
 def ProblemKind.label : ProblemKind → String
   | .notUtf8 => "invalid:not-utf8"
   | .tab => "invalid:tab"
