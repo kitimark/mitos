@@ -30,8 +30,7 @@ name = "LeanImports"
 name = "lean-imports"
 root = "LeanImports.Main"
 
-# Opt-in experiment. Only the evaluation package sees both the runner and acme.
-# CI elaborates the driver, proofs and guards. Link only on explicit request.
+# Only the evaluation package sees both the runner and acme.
 [[lean_lib]]
 name = "MitosRun"
 srcDir = "../../run"

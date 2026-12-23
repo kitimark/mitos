@@ -18,9 +18,8 @@ open System (FilePath)
 
 /-! ## The cheat runner's timeout
 
-At a run's timeout, `CheatsRun.runChild` sends SIGKILL to the run's whole process group through
-`Child.kill`, whose docstring says SIGTERM. Each case runs a `bash` child through
-`CheatsRun.inRunDir` and `runChild` with a 1 s timeout. -/
+At a run's timeout, `CheatsRun.runChild` sends SIGKILL to the run's whole process group. Each
+case runs a `bash` child through `CheatsRun.inRunDir` and `runChild` with a 1 s timeout. -/
 
 structure TimeoutCase where
   name : String

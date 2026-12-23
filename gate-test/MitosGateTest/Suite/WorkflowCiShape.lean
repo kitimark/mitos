@@ -9,9 +9,9 @@ public import MitosGateTest.Workspace
 
 /-!
 `mitos-gate workflow ci-shape` on the gate binary: the cases of the retired
-`.github/scripts/cheat-shard.test.sh`, and the 55 mutations that `gate-tests.test.py` ran it on.
+`.github/scripts/cheat-shard.test.sh`, and the 54 mutations that `gate-tests.test.py` ran it on.
 
-The live `ci.yml` and `ci-lane.sh` are accepted. Each of the 55 mutations is one copy of them with one
+The live `ci.yml` and `ci-lane.sh` are accepted. Each of the 54 mutations is one copy of them with one
 change, written as `gate-tests.test.py` wrote it (Python's `replace`: every occurrence, or the first
 where it passed a count), and rejected with exit 1 and the script's own diagnostic, where the test
 asserted only that the script failed with `FAIL` on standard error. Every call checks the exit code,

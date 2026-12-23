@@ -176,10 +176,10 @@ regular file. -/
 def tools : List String := [shell, unshare, timer, bwrap, prlimit]
 
 /-- The one step of the launch that is not Lean: bash closes every descriptor above 2, then starts
-`unshare` with an empty environment. Lean v4.36.0 has no call that closes a descriptor the process
-did not open, and `IO.Process.spawn` hands the child every descriptor without close-on-exec, the
-`/dev/null` that its own `.null` opens included. Descriptors 0 to 2 need no check here: `spawnArgs`
-gives the launch `/dev/null` or a new pipe and two new pipes, whatever the caller holds. -/
+`unshare` with an empty environment. Lean has no call that closes a descriptor the process did not
+open, and `IO.Process.spawn` hands the child every descriptor without close-on-exec. Descriptors 0
+to 2 need no check here: `spawnArgs` gives the launch `/dev/null` or a new pipe and two new pipes,
+whatever the caller holds. -/
 def closer := r#"[[ -d /proc/self/fd && -r /proc/self/fd && -x /proc/self/fd ]] || exit 125
 for f in /proc/self/fd/*; do
   n=${f##*/}

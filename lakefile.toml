@@ -63,8 +63,8 @@ needs = ["mitos-gate", "LintLibraries"]
 name = "LintLibraries"
 srcDir = "gate-test"
 roots = ["LintLibraries"]
-# Both dyadic cheat cases build a fresh worker. Prepare the pinned tactic's native objects
-# once so the two private worker builds can reuse them from the read-only package tree.
+# The dyadic and inclusion cheat cases build a fresh worker each. Prepare the pinned tactic's
+# native objects once so those private worker builds can reuse them from the read-only package tree.
 needs = ["mathlib/+Mathlib.Tactic.Inclusion.Extension.IntervalDyadicReal.Tactic:linkInfoNoExport"]
 
 [[lean_lib]]

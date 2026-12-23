@@ -11,8 +11,7 @@ public import MitosRun.Output
 public import MitosRun.Cli
 
 /-!
-The pure readers of `MitosRun`, at run time: a `#guard` cannot run a definition of another module,
-so each fixture here is a check of the suite. Each refusal class of each reader has a line.
+The pure readers of `MitosRun`, at run time. Each refusal class of each reader has a line.
 -/
 
 public section
