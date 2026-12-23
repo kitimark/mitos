@@ -292,7 +292,8 @@ private def reviewed : List (String × List Mitos.ObsType) :=
    ("GoEnv", [type "go.env-read" .runtime "key" "env" [["key"]]]),
    ("GoImport", [type "go.import" .runtime "package" "go-package" [["package"], ["alias", "package"]]]),
    ("GoMod", [type "go.module" .runtime "module" "go-module" [["module"]],
-     type "go.requirement" .runtime "module" "go-module" [["module", "version"]]]),
+     type "go.requirement" .runtime "module" "go-module" [["module", "version"]],
+     { name := "go.replace", scope := .runtime, site := "module", shapes := [⟨["module", "target"], none⟩] }]),
    ("ToyRequire", [type "toy.requirement" .runtime "name" "toy" [["name"]]])]
 
 /-- For each plugin, with the declaration its built worker printed: a mark of each declared type and
@@ -304,11 +305,12 @@ private def declarationChecks (base : Gathered) : List (String × Bool) :=
   let all := reviewed.flatMap (·.2)
   ("each model declares what was reviewed",
     base.plugins.map (fun p => (p.name, p.types)) == reviewed) ::
-  ("the view has one row for each declared type, in the kinds that the edges had before the types",
+  ("the view has one row for each declared type with a key, in the kinds that the edges had before the types",
     viewRows == [⟨"go.module", .provides, "go-module"⟩, ⟨"go.requirement", .requires, "go-module"⟩,
       ⟨"go.import", .requires, "go-module"⟩, ⟨"go.env-read", .requires, "env"⟩,
       ⟨"gha.uses", .requires, "gha-uses"⟩, ⟨"toy.requirement", .requires, "toy"⟩] &&
-    (viewRows.map (·.type)).mergeSort == (all.map (·.name)).mergeSort) ::
+    (viewRows.map (·.type)).mergeSort ==
+      ((all.filter fun t => t.shapes.any (·.key.isSome)).map (·.name)).mergeSort) ::
   base.plugins.flatMap fun plugin =>
   [Mitos.Role.source, .test, .example, .generated].flatMap fun role =>
     let src : Source := ⟨⟨"r", "url", "rev", "MIT"⟩, "file", "abcd", "0", role⟩
@@ -354,7 +356,8 @@ private def declarationChecks (base : Gathered) : List (String × Bool) :=
      (s!"{plugin.name}: each declared type and shape is admitted and verifies in role {repr role}",
         !own.isEmpty && own.all fun (t, fields) =>
           (judge t fields).1.ends == .read 1 && agrees (forge t fields) true &&
-          (forge t fields).facts.length == 1),
+          -- The view makes a fact only of a type that has a key.
+          (forge t fields).facts.length == if t.shapes.any (·.key.isSome) then 1 else 0),
      (s!"{plugin.name}: every other type or field list is refused and does not verify in role {repr role}",
         foreign.length ≥ 5 && !reshaped.isEmpty && (foreign ++ reshaped).all fun (t, fields) =>
           (judge t fields).1.ends == .refused (.undeclared t.name fields) && (judge t fields).2.isNone &&

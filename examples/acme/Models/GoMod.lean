@@ -38,11 +38,15 @@ inductive Mode where
   | top
   | block (verb : List Char)
 
-/-- What a line states: the module's path, or a required path and its version, which is the whole
-second token as the file writes it. -/
+/-- What a line states: the module's path, a required path and its version, which is the whole
+second token as the file writes it, or a replaced path and its target. The target is a module path or
+a folder. A `replace` may name a version of either side, and this entry leaves both out: a reader of
+it has to assume that every version of the path is replaced. As with `require`, the entry does not say
+that Go accepts the line, such as a module path with no version as the target. -/
 inductive Entry where
   | module (path : Stretch)
   | requirement (path version : Stretch)
+  | replacement (path target : Stretch)
 
 inductive Reading where
   | blank
@@ -55,11 +59,34 @@ def moduleVerb : List Char := ['m', 'o', 'd', 'u', 'l', 'e']
 
 def requireVerb : List Char := ['r', 'e', 'q', 'u', 'i', 'r', 'e']
 
+def replaceVerb : List Char := ['r', 'e', 'p', 'l', 'a', 'c', 'e']
+
+def arrow : List Char := ['=', '>']
+
+/-- The target after the arrow that starts the list: it ends the line, or one version follows it. -/
+def targetOf : List Token → Option Token
+  | [.word _ sign, target] | [.word _ sign, target, _] => if sign = arrow then some target else none
+  | _ => none
+
+def Token.isArrow : Token → Bool
+  | .word _ sign => sign = arrow
+  | _ => false
+
+/-- `path => target` or `path version => target`. As in Go, an arrow right after the path decides that
+no version stands there, whether or not the rest can be read. -/
+def replacementOf : List Token → Option Entry
+  | path :: rest =>
+    match path.path?,
+        (targetOf (if rest.head?.any Token.isArrow then rest else rest.tail)).bind Token.path? with
+    | some path, some target => some (.replacement path target)
+    | _, _ => none
+  | [] => none
+
 def entryOf (verb : List Char) : List Token → Option Entry
   | [path] => if verb = moduleVerb then path.path?.map .module else none
   | [path, version] =>
     if verb = requireVerb then path.path?.map (.requirement · version.raw) else none
-  | _ => none
+  | args => if verb = replaceVerb then replacementOf args else none
 
 def statement (verb : List Char) (args : List Token) : Reading :=
   match entryOf verb args with
@@ -107,6 +134,8 @@ def Entry.observation : Entry → Mitos.Observation
   | .module path => { type := "go.module", fields := [field "module" path] }
   | .requirement path version =>
     { type := "go.requirement", fields := [field "module" path, field "version" version] }
+  | .replacement path target =>
+    { type := "go.replace", fields := [field "module" path, field "target" target] }
 
 def observations (s : String) : List Mitos.Observation := (entries s).map Entry.observation
 
@@ -116,15 +145,17 @@ def types : List Mitos.ObsType :=
                   key := some { kind := "go-module", parts := [.field "module"] } }] },
    { name := "go.requirement", scope := .runtime, site := "module"
      shapes := [{ fields := ["module", "version"],
-                  key := some { kind := "go-module", parts := [.field "module"] } }] }]
+                  key := some { kind := "go-module", parts := [.field "module"] } }] },
+   { name := "go.replace", scope := .runtime, site := "module"
+     shapes := [{ fields := ["module", "target"], key := none }] }]
 
 def model : Mitos.Model where
   types := types
   Holds s o := o ∈ observations s
 
-/-- The path, which is the site of both types. -/
+/-- The path, which is the site of every type. -/
 def Entry.path : Entry → Stretch
-  | .module path | .requirement path _ => path
+  | .module path | .requirement path _ | .replacement path _ => path
 
 theorem conforms (entry : Entry) : Mitos.Conforms types entry.observation := by
   cases entry <;> rfl
@@ -134,17 +165,48 @@ theorem site_observation (entry : Entry) :
       some ⟨entry.path.1, String.utf8Len entry.path.2⟩ := by
   cases entry <;> rfl
 
-/-- Both stretches of an entry read in its line. -/
+/-- Every stretch of an entry reads in its line. -/
 def Entry.ReadsIn (offset : Nat) (line : List Char) : Entry → Prop
   | .module path => GoMod.ReadsIn offset line path
   | .requirement path version =>
     GoMod.ReadsIn offset line path ∧ GoMod.ReadsIn offset line version
+  | .replacement path target =>
+    GoMod.ReadsIn offset line path ∧ GoMod.ReadsIn offset line target
 
 theorem Entry.ReadsIn.path {offset : Nat} {line : List Char} {entry : Entry}
     (h : entry.ReadsIn offset line) : GoMod.ReadsIn offset line entry.path := by
   cases entry with
   | module path => exact h
   | requirement path version => exact h.1
+  | replacement path target => exact h.1
+
+theorem mem_of_targetOf {args : List Token} {target : Token} (h : targetOf args = some target) :
+    target ∈ args := by
+  unfold targetOf at h
+  split at h
+  · split at h <;> cases h
+    simp
+  · split at h <;> cases h
+    simp
+  · cases h
+
+theorem replacementOf_readsIn {offset : Nat} {line : List Char} {args : List Token} {entry : Entry}
+    (ha : ∀ token ∈ args, token ∈ tokens offset line) (h : replacementOf args = some entry) :
+    entry.ReadsIn offset line := by
+  unfold replacementOf at h
+  split at h
+  · rename_i path rest
+    split at h
+    · rename_i hp ht
+      cases h
+      obtain ⟨target, ht, hs⟩ := Option.bind_eq_some_iff.1 ht
+      refine ⟨tokens_path (ha _ List.mem_cons_self) hp,
+        tokens_path (ha _ (List.mem_cons_of_mem _ ?_)) hs⟩
+      split at ht
+      · exact mem_of_targetOf ht
+      · exact List.mem_of_mem_tail (mem_of_targetOf ht)
+    · cases h
+  · cases h
 
 theorem entryOf_readsIn {offset : Nat} {line verb : List Char} {args : List Token} {entry : Entry}
     (ha : ∀ token ∈ args, token ∈ tokens offset line) (h : entryOf verb args = some entry) :
@@ -160,7 +222,9 @@ theorem entryOf_readsIn {offset : Nat} {line verb : List Char} {args : List Toke
       exact ⟨tokens_path (ha _ List.mem_cons_self) hp,
         tokens_raw (ha _ (List.mem_cons_of_mem _ List.mem_cons_self))⟩
     · cases h
-  · cases h
+  · split at h
+    · exact replacementOf_readsIn ha h
+    · cases h
 
 theorem statement_readsIn {offset : Nat} {line verb : List Char} {args : List Token}
     {entry : Entry} (ha : ∀ token ∈ args, token ∈ tokens offset line)
@@ -238,7 +302,7 @@ theorem observations_read {s : String} {o : Mitos.Observation} (h : o ∈ observ
   | module path =>
     cases List.mem_singleton.1 hf
     exact readsIn_text hl hread _
-  | requirement path version =>
+  | requirement path version | replacement path target =>
     simp only [Entry.observation, List.mem_cons, List.not_mem_nil, or_false] at hf
     rcases hf with rfl | rfl
     · exact readsIn_text hl hread.1 _

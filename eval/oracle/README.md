@@ -52,6 +52,7 @@ eval/oracle/refresh.sh --check
   |---|---|---|
   | GoMod (written by `eval/diff --refresh`, not by this tool) | `go.module` | `module` |
   | | `go.requirement` | `module`, `version` |
+  | | `go.replace` | `module`, `target` |
   | GoImport | `go.import` | `alias` when the import has a name, `package` |
   | GoEnv | `go.env-read` | `key` |
   | GhaUses | `gha.uses` | `value` |
