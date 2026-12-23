@@ -299,8 +299,8 @@ private def reviewed : List (String × List Mitos.ObsType) :=
 /-- For each plugin, with the declaration its built worker printed: a mark of each declared type and
 shape is admitted and its report verifies, in every role; a well-formed mark of another type or field
 list is refused. A report forged by a writer with other types, whose every other part is consistent,
-is refused too, unless its observation is the very one that the declared types give: in a test or
-example file the role sets the scope, so another declared scope does not show. -/
+is refused too, unless its observation is the very one that the declared types give: in a test,
+example or fixture file the role sets the scope, so another declared scope does not show. -/
 private def declarationChecks (base : Gathered) : List (String × Bool) :=
   let all := reviewed.flatMap (·.2)
   ("each model declares what was reviewed",
@@ -312,7 +312,7 @@ private def declarationChecks (base : Gathered) : List (String × Bool) :=
     (viewRows.map (·.type)).mergeSort ==
       ((all.filter fun t => t.shapes.any (·.key.isSome)).map (·.name)).mergeSort) ::
   base.plugins.flatMap fun plugin =>
-  [Mitos.Role.source, .test, .example, .generated].flatMap fun role =>
+  [Mitos.Role.source, .test, .example, .generated, .vendored, .fixture].flatMap fun role =>
     let src : Source := ⟨⟨"r", "url", "rev", "MIT"⟩, "file", "abcd", "0", role⟩
     let gathered (judged : List ResultCache.Row) : Gathered :=
       { repos := [src.repo], plugins := [plugin], judged, skipped := [], excluded := [],

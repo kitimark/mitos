@@ -173,7 +173,7 @@ def selects : List (String × Bool) :=
         [("a", .source), ("c", .test)]),
     ("parseSelect reads each class but other",
       (MitosProtocol.PathClass.all.filter fun c => (parseSelect "P" ["a"] s!"a\tP\t{c.tag}\n").isOk) ==
-        [.source, .test, .example, .generated, .vendored, .testdata, .ignored]),
+        [.source, .test, .example, .generated, .vendoredSource, .fixture, .vendored, .testdata, .ignored]),
     ("parseSelect reads the empty answer", okEq (parseSelect "P" ["a"] "") ([] : List Pick)),
     ("parseSelect refuses a line for another plugin", isErr (parseSelect "P" ["a"] "a\tQ\tsource\n")),
     ("parseSelect refuses a role for a path the model does not read",

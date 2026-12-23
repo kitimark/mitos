@@ -346,6 +346,8 @@ worker is. A report never supplies one.
 | `test` | Name ends in `_test.go`, or under a folder named `test`, `tests`, `testing`, `testutil`, `testutils`, `mock`, `mocks`, `fake` or `fakes` | Scope `test` |
 | `example` | Under `example/` or `examples/` | Scope `dev` |
 | `generated` | `.pb.go`, `.pb.gw.go`, `zz_generated.*.go` | Keeps the extractor's scope. Not a production registration |
+| `vendored-source` | None | Keeps the extractor's scope. Not a production registration |
+| `fixture` | None | Scope `test` |
 | `vendored` | Under `vendor/` | Not read, listed in `excluded` |
 | `testdata` | Under `testdata/` | Not read, listed in `excluded` |
 | `ignored` | A folder or file name starts with `_` or `.` | Not read, listed in `excluded` |
@@ -366,6 +368,10 @@ under `testdata`, is still left out. The policy makes no exception for standard 
 `GoMod` treats every `go.mod` as source, even under `testdata`, since the Go
 command finds a module by that file name alone (#332). `GhaUses` and
 `ToyRequire` also have only source files.
+
+[`Models/LeanFiles.lean`](../examples/acme/Models/LeanFiles.lean) holds the same kind of policy for
+Lean files, and no accepted plugin uses it yet (#1390). It reads a copy under `vendor/` as
+`vendored-source` and a cheat case, a mutant or a file under `testdata/` as `fixture`.
 
 `excluded` in graph.json names the plugin, repository, path and reason.
 An exclusion follows the reviewed policy, so it does not make coverage

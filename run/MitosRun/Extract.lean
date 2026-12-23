@@ -135,10 +135,17 @@ def fileClass : PathClass → FileClass
   | .test => .read .test
   | .example => .read .example
   | .generated => .read .generated
+  | .vendoredSource => .read .vendored
+  | .fixture => .read .fixture
   | .vendored => .excluded .vendored
   | .testdata => .excluded .testdata
   | .ignored => .excluded .ignored
   | .other => .other
+
+theorem fileClass_copy_and_fixture :
+    (PathClass.ofTag? "vendored-source").map fileClass = some (.read .vendored) ∧
+    (PathClass.ofTag? "fixture").map fileClass = some (.read .fixture) := by
+  decide
 
 theorem fileClass_injective {a b : PathClass} (h : fileClass a = fileClass b) : a = b := by
   cases a <;> cases b <;> simp [fileClass] at h ⊢
