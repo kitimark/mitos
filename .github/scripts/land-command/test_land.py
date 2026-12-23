@@ -4,6 +4,7 @@ import http.client
 from contextlib import redirect_stdout
 from email.message import Message
 import io
+import itertools
 import json
 import os
 import re
@@ -20,6 +21,7 @@ from unittest.mock import Mock, patch
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import land
 real_get = land.get
+import label
 import report
 sys.path.append(str(land.ROOT / "gate"))
 import workflow_tree
@@ -1274,7 +1276,7 @@ class OwnerCommand(unittest.TestCase):
         wf = workflow_tree.load(land.ROOT / ".github/workflows/land-command.yml")
         self.assertEqual(wf["on"], {"issue_comment":{"types":["created"]}})
         self.assertEqual(wf["permissions"], {})
-        self.assertEqual(set(wf["jobs"]), {"land"})
+        self.assertEqual(set(wf["jobs"]), {"land", "mark", "unmark", "hold"})
         job = wf["jobs"]["land"]
         self.assertEqual(job["concurrency"], {"group":"land-owner-commands", "queue":"max"})
         for guard in ("github.actor_id == '31288625'", "github.run_attempt == 1", "github.ref == 'refs/heads/main'"):
@@ -1286,6 +1288,13 @@ class OwnerCommand(unittest.TestCase):
         app = next(step["with"] for step in job["steps"] if step.get("id") == "app")
         self.assertEqual({key: value for key, value in app.items() if key.startswith("permission-")},
                          {"permission-contents": "write", "permission-workflows": "write"})
+        for name in ("mark", "unmark", "hold"):
+            job = wf["jobs"][name]
+            self.assertEqual(job["permissions"], {"contents": "read", "pull-requests": "write", "actions": "read"})
+            self.assertFalse({"environment", "concurrency"} & set(job))
+            self.assertNotIn("secrets.", json.dumps(job))
+            self.assertEqual(job["steps"][-1]["run"], f"python3 -IB .github/scripts/land-command/label.py {name}")
+        self.assertEqual(wf["jobs"]["unmark"]["needs"], ["mark", "land"])
 
 
 class StackCommand(OwnerCommand):
@@ -1562,6 +1571,248 @@ class StackCommand(OwnerCommand):
 
 for _name in [n for n in vars(OwnerCommand) if n.startswith("test") and n not in vars(StackCommand)]:
     setattr(StackCommand, _name, None)
+
+
+class LandingLabel(unittest.TestCase):
+    """The `landing` label on stack 969 (27, 29, 30, bottom-up) and on the standalone PR 40."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.user = {"id": land.OWNER_ID, "login": "kitimark", "type": "User"}
+        self.start = datetime.now(timezone.utc) - timedelta(minutes=30)
+        self.order, self.closed = [27, 29, 30], set()
+        self.rows, self.runs, self.events = {n: [] for n in (27, 29, 30, 40)}, [], {}
+        self.labels, self.failing, self.on_write = set(), set(), None
+        self.enterContext(patch.object(land, "get", self.get))
+        self.enterContext(patch.object(label, "write", self.write))
+
+    def say(self, pr, body, **change):
+        """A new comment and the workflow run it starts. Returns the run number."""
+        number = len(self.runs) + 1
+        at = (self.start + timedelta(seconds=10 * number)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        comment = {"id": 100 + number, "body": body, "user": self.user, "performed_via_github_app": None,
+                   "issue_url": f"{land.API}/issues/{pr}", "created_at": at, "updated_at": at, **change}
+        self.rows[pr].append(comment)
+        self.runs.append({"run_number": number, "display_title": f"Land PR {pr}", "created_at": at, "status": "queued"})
+        self.events[number] = {"action": "created", "comment": comment, "sender": self.user,
+                               "issue": {"state": "open", "number": pr, "pull_request": {"url": f"{land.API}/pulls/{pr}"}},
+                               "repository": {"id": land.REPO_ID, "owner": self.user, "full_name": land.REPO}}
+        return number
+
+    def job(self, phase, number, marked=""):
+        event, output = self.root / "event.json", self.root / "output"
+        event.write_text(json.dumps(self.events[number]))
+        output.write_text("")
+        with patch.dict(os.environ, {
+                "GITHUB_REPOSITORY": land.REPO, "GITHUB_EVENT_NAME": "issue_comment", "GITHUB_REF": "refs/heads/main",
+                "GITHUB_RUN_ATTEMPT": "1", "GITHUB_ACTOR": "kitimark", "GITHUB_ACTOR_ID": str(land.OWNER_ID),
+                "GITHUB_EVENT_PATH": str(event), "GITHUB_OUTPUT": str(output), "GITHUB_RUN_NUMBER": str(number),
+                "MARKED": marked}), redirect_stdout(io.StringIO()) as log:
+            label.run(phase)
+        self.log = log.getvalue()
+        return output.read_text().strip().removeprefix("prs=")
+
+    def command(self, pr):
+        number = self.say(pr, "/land")
+        return number, self.job("mark", number)
+
+    def end(self, number, marked, merged=()):
+        self.closed |= set(merged)
+        self.job("unmark", number, marked)
+        self.runs[number - 1]["status"] = "completed"
+
+    def hold(self, pr):
+        number = self.say(pr, "/hold")
+        self.job("hold", number)
+        self.runs[number - 1]["status"] = "completed"
+
+    def get(self, path, repository=land.REPO, *, pages=False):
+        if path == label.RUNS:
+            return copy.deepcopy({"workflow_runs": self.runs[::-1]})
+        if m := re.fullmatch(r"stacks\?pull_request=([0-9]+)&per_page=100", path):
+            if int(m[1]) not in self.order:
+                return []
+            return [{"number": 969, "pull_requests": [
+                {"number": n, "state": "closed" if n in self.closed else "open"} for n in self.order]}]
+        if m := re.fullmatch(r"pulls/([0-9]+)", path):
+            return {"state": "closed" if int(m[1]) in self.closed else "open"}
+        if (m := re.fullmatch(r"issues/([0-9]+)/comments\?since=.*", path)) and pages:
+            return copy.deepcopy(self.rows[int(m[1])])
+        raise AssertionError("unexpected GET " + path)
+
+    def write(self, method, path, body=None):
+        pr = int(path.split("/")[1])
+        if (method, pr) in self.failing:
+            raise land.Stop("refused")
+        if method == "POST":
+            self.assertEqual((path, body), (f"issues/{pr}/labels", {"labels": ["landing"]}))
+            self.labels.add(pr)
+        else:
+            self.assertEqual((method, path, body), ("DELETE", f"issues/{pr}/labels/landing", None))
+            self.labels.discard(pr)
+        if self.on_write:
+            hook, self.on_write = self.on_write, None
+            hook()
+
+    def test_standalone_label_lasts_from_the_command_to_the_end(self):
+        for merged in ([], [40]):
+            number, marked = self.command(40)
+            self.assertEqual((marked, self.labels), ("40", {40}))
+            self.end(number, marked, merged)
+            self.assertEqual(self.labels, set())
+
+    def test_stack_labels_the_commanded_pr_and_every_open_pr_below(self):
+        for pr, covers in ((27, {27}), (29, {27, 29}), (30, {27, 29, 30})):
+            number, marked = self.command(pr)
+            self.assertEqual(self.labels, covers)
+            self.end(number, marked)
+            self.assertEqual(self.labels, set())
+        self.closed = {27}
+        self.assertEqual(self.command(29)[1], "29")
+
+    def test_partial_stack_merge_clears_merged_and_open_prs(self):
+        number, marked = self.command(30)
+        self.end(number, marked, [27])
+        self.assertEqual(self.labels, set())
+
+    def test_repeated_land_keeps_the_label_until_the_newer_run_ends(self):
+        first, second = self.command(40), self.command(40)
+        self.end(*first)
+        self.assertEqual(self.labels, {40})
+        self.end(*second)
+        self.assertEqual(self.labels, set())
+
+    def test_two_runs_that_end_together_leave_no_label(self):
+        first, second = self.command(40), self.command(40)
+        self.job("unmark", *second)
+        self.job("unmark", *first)
+        self.job("unmark", *second)
+        self.assertEqual(self.labels, set())
+
+    def test_overlapping_stack_landings_that_end_together_leave_no_label(self):
+        low, high = self.command(27), self.command(29)
+        self.job("unmark", *low)
+        self.assertEqual(self.labels, {27, 29})
+        self.job("unmark", *high)
+        self.assertEqual(self.labels, set())
+
+    def test_only_an_unfinished_run_of_the_latest_command_keeps_the_label(self):
+        low, high = self.command(27), self.command(30)
+        self.runs[high[0] - 1]["status"] = "completed"
+        # This comment starts a run on the same PR, but it is not the run of the ended /land.
+        self.say(30, "a later note on /land")
+        self.job("unmark", *low)
+        self.assertEqual(self.labels, {29, 30})
+
+    def test_an_edited_later_command_does_not_keep_the_label(self):
+        number, marked = self.command(40)
+        self.say(40, "/land", updated_at="2030-01-01T00:00:00Z")
+        self.end(number, marked)
+        self.assertEqual(self.labels, set())
+
+    def test_failed_lower_land_leaves_the_label_of_a_queued_land_above(self):
+        low, high = self.command(27), self.command(29)
+        self.end(*low)
+        self.assertEqual(self.labels, {27, 29})
+        self.end(*high, merged=[27, 29])
+        self.assertEqual(self.labels, set())
+
+    def test_merged_pr_loses_the_label_while_the_land_above_waits(self):
+        low, _ = self.command(27), self.command(29)
+        self.end(*low, merged=[27])
+        self.assertEqual(self.labels, {29})
+
+    def test_hold_anywhere_clears_the_whole_landing(self):
+        for held in (27, 29, 30):
+            number, marked = self.command(30)
+            self.hold(held)
+            self.assertEqual(self.labels, set(), held)
+            self.end(number, marked)
+
+    def test_hold_above_keeps_a_land_below(self):
+        low, high = self.command(27), self.command(30)
+        self.hold(29)
+        self.assertEqual(self.labels, {27})
+        self.end(*low)
+        self.end(*high)
+        self.assertEqual(self.labels, set())
+
+    def test_hold_while_marking_clears_the_label_again(self):
+        self.on_write = lambda: self.rows[27].append(dict(self.rows[29][-1], id=900, body="/hold"))
+        self.command(29)
+        self.assertEqual(self.labels, set())
+
+    def test_an_ended_land_does_not_keep_the_label(self):
+        self.end(*self.command(30))
+        number, marked = self.command(29)
+        self.end(number, marked)
+        self.assertEqual(self.labels, set())
+
+    def test_only_an_exact_owner_command_changes_labels(self):
+        stranger = {"id": 5, "login": "someone", "type": "User"}
+        for body, change in (("please /land", {}), ("/hold", {}), ("/land", {"user": stranger}),
+                             ("/land", {"updated_at": "2026-12-23T00:00:00Z"})):
+            self.job("mark", self.say(40, body, **change))
+            self.assertEqual(self.labels, set())
+        self.labels = {40}
+        self.job("hold", self.say(40, "do not /hold"))
+        self.job("unmark", self.say(40, "please /land"))
+        self.assertEqual(self.labels, {40})
+
+    def test_failed_calls_warn_and_the_other_prs_still_change(self):
+        self.failing = {("POST", 27)}
+        number, marked = self.command(29)
+        self.assertEqual((marked, self.labels), ("27,29", {29}))
+        self.assertIn("::warning::Could not add the landing label on PR #27", self.log)
+        self.labels, self.failing = {27, 29}, {("DELETE", 27)}
+        self.job("unmark", number, marked)
+        self.assertEqual(self.labels, {27})
+        self.assertIn("::warning::Could not remove the landing label on PR #27", self.log)
+
+    def test_unmark_without_a_list_clears_the_commanded_pr(self):
+        number, _ = self.command(40)
+        self.end(number, "")
+        self.assertEqual(self.labels, set())
+        self.labels = {40}
+        self.job("unmark", number, "40;27")
+        self.assertIn("::warning::The landing label was not updated (invalid PR list)", self.log)
+
+    def test_covered_matches_its_statement_on_every_small_stack(self):
+        order = [1, 2, 3]
+        for ids in itertools.permutations((11, 12, 13)):
+            for said in itertools.product((None, "/land", "/hold"), repeat=3):
+                last = {pr: (at, word) for pr, at, word in zip(order, ids, said) if word}
+                for running in itertools.chain.from_iterable(itertools.combinations(ids, k) for k in range(4)):
+                    result = label.covered(order, last, set(running))
+                    for pr in order:
+                        live = [c for c in order if c >= pr and c in last and last[c][1] == "/land" and last[c][0] in running
+                                and max(last[q][0] for q in order if q <= c and q in last) == last[c][0]]
+                        self.assertEqual(pr in result, bool(live))
+                    if result:
+                        self.assertEqual(result, set(range(1, max(result) + 1)))
+
+
+class LabelWrite(unittest.TestCase):
+    def run_with(self, *results):
+        with patch.object(subprocess, "run", side_effect=results) as run, patch.object(land, "sleep") as wait:
+            try:
+                label.write("DELETE", "issues/40/labels/landing")
+            finally:
+                self.calls, self.waits = run.call_args_list, wait.call_args_list
+
+    def test_write_retries_and_accepts_an_absent_label(self):
+        done = lambda code, stderr="": subprocess.CompletedProcess([], code, "", stderr)
+        self.run_with(done(0))
+        self.assertEqual(self.calls[0].args[0], ["gh", "api", "--hostname", "github.com", "--method", "DELETE", "--silent",
+                                                 f"repos/{land.REPO}/issues/40/labels/landing"])
+        self.run_with(done(1, "gh: Label does not exist (HTTP 404)"))
+        self.assertEqual(len(self.calls), 1)
+        self.run_with(done(1, "gh: (HTTP 503)"), subprocess.TimeoutExpired("gh", 30), done(0))
+        self.assertEqual([c.args for c in self.waits], [(2,), (4,)])
+        with self.assertRaisesRegex(land.Stop, "did not confirm DELETE"):
+            self.run_with(*[done(1, "gh: (HTTP 403)")] * 3)
 
 
 class LocalGitGuards(unittest.TestCase):

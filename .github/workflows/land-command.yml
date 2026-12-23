@@ -59,3 +59,79 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           MINT_OUTCOME: ${{ steps.app.outcome }}
         run: python3 -IB .github/scripts/land-command/report.py
+
+  # The `landing` label (docs/land.md). These jobs stay out of the Land queue and the trusted
+  # environment. Land never reads the label, and a failure here never fails the run.
+  mark:
+    if: >-
+      github.repository == 'kitimark/mitos' && github.repository_id == '1448527965' &&
+      github.ref == 'refs/heads/main' && github.run_attempt == 1 &&
+      github.actor_id == '31288625' && github.event.issue.pull_request &&
+      !github.event.comment.performed_via_github_app && contains(github.event.comment.body, '/land')
+    continue-on-error: true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+      actions: read
+    outputs:
+      prs: ${{ steps.mark.outputs.prs }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Label the PRs this command covers
+        id: mark
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -IB .github/scripts/land-command/label.py mark
+
+  unmark:
+    needs: [mark, land]
+    if: >-
+      always() && github.repository == 'kitimark/mitos' && github.repository_id == '1448527965' &&
+      github.ref == 'refs/heads/main' && github.run_attempt == 1 &&
+      github.actor_id == '31288625' && github.event.issue.pull_request &&
+      !github.event.comment.performed_via_github_app && contains(github.event.comment.body, '/land')
+    continue-on-error: true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+      actions: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Remove the label once Land ends
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MARKED: ${{ needs.mark.outputs.prs }}
+        run: python3 -IB .github/scripts/land-command/label.py unmark
+
+  hold:
+    if: >-
+      github.repository == 'kitimark/mitos' && github.repository_id == '1448527965' &&
+      github.ref == 'refs/heads/main' && github.run_attempt == 1 &&
+      github.actor_id == '31288625' && github.event.issue.pull_request &&
+      !github.event.comment.performed_via_github_app && contains(github.event.comment.body, '/hold')
+    continue-on-error: true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+      actions: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Remove the label from the held landing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -IB .github/scripts/land-command/label.py hold

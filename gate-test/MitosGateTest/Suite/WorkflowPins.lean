@@ -191,7 +191,16 @@ def landPublish : List (String × String × String) :=
       "GH_TOKEN: ${{ steps.app.outputs.token }}\n          MINT_OUTCOME"),
     ("merge-identity",
       "GH_TOKEN: ${{ github.token }}\n        run: python3 -IB .github/scripts/land-command/land.py merge",
-      "GH_TOKEN: ${{ steps.app.outputs.token }}\n        run: python3 -IB .github/scripts/land-command/land.py merge") ]
+      "GH_TOKEN: ${{ steps.app.outputs.token }}\n        run: python3 -IB .github/scripts/land-command/land.py merge"),
+    ("label-environment", "  mark:\n", "  mark:\n    environment: trusted\n"),
+    ("label-queue", "  mark:\n", "  mark:\n    concurrency: land-owner-commands\n"),
+    ("label-permission", "      contents: read\n      pull-requests: write",
+      "      contents: write\n      pull-requests: write"),
+    ("label-blocks-land", "  land:\n", "  land:\n    needs: mark\n"),
+    ("unmark-early", "needs: [mark, land]", "needs: [mark]"),
+    ("unmark-only-on-success", "always() && github.repository", "github.repository"),
+    ("hold-trigger", "github.event.comment.body, '/hold')", "github.event.comment.body, 'hold')"),
+    ("label-phase", "label.py hold", "label.py unmark") ]
 
 /-! ## The CI workflow -/
 
