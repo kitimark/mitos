@@ -18,7 +18,7 @@ The pure half reads worker output as the gate does: `Mark.parse` takes the close
 refuses what is off it, and `readObservations` reads the text of each field from the bytes the gate
 holds, so one span that cuts a character or leaves the file refuses the whole file.
 
-The program half runs `extract run` on acme's accepted GoMod plugin over the 13 cases of the GoMod
+The program half runs `extract run` on acme's accepted GoMod plugin over the 8 cases of the GoMod
 corpus and compares what the gate reads from the marks with `expected.tsv`; reads what `extract
 types` prints for each plugin; takes the digest of the
 plugin's inputs, changes one byte of the plugin or of its corpus, and requires another digest, and
@@ -393,12 +393,12 @@ def runExtract (ctx : Context) (args : Array String) : IO IO.Process.Output :=
 
 def acme (ctx : Context) : FilePath := ctx.root / "examples" / "acme"
 
-def thirteen (ctx : Context) : CheckM Unit := do
+def everyCase (ctx : Context) : CheckM Unit := do
   let dir := corpus ctx.root
   let pins ← IO.FS.readFile (dir / "pins.tsv")
   let names := (pins.splitOn "\n").filterMap fun l =>
     if l.isEmpty || l.startsWith "#" then none else (l.splitOn "\t").head?
-  expectEq "the corpus has 13 go.mod cases" names.length 13
+  expectEq "the corpus has 8 go.mod cases" names.length 8
   let triage ← IO.FS.readFile (dir / "triage.tsv")
   expect "the corpus has no triage line"
     ((triage.splitOn "\n").all fun l => l.isEmpty || l.startsWith "#") "triage.tsv has a line"
@@ -408,9 +408,9 @@ def thirteen (ctx : Context) : CheckM Unit := do
   let out ← runExtract ctx
     (#["run", "--workspace", (acme ctx).toString, "--plugin", "GoMod"] ++ files)
   let ms := (← IO.monoMsNow) - t0
-  expectEq "extract run on the 13 cases exits 0" out.exitCode 0
+  expectEq "extract run on the 8 cases exits 0" out.exitCode 0
   unless out.exitCode == 0 do
-    expect "extract run on the 13 cases prints its marks" false s!"{out.stdout}{out.stderr}"
+    expect "extract run on the 8 cases prints its marks" false s!"{out.stdout}{out.stderr}"
     return
   let lines := (out.stdout.splitOn "\n").filter (!·.isEmpty)
   expectEq "extract run prints one line per file" lines.length names.length
@@ -437,7 +437,7 @@ def thirteen (ctx : Context) : CheckM Unit := do
           s!"{got.length} observations, expected.tsv has {exp.length}; first difference: {(got.zip exp).find? (fun (a, b) => a != b)}"
   expect "expected.tsv names no case the run did not read" (want.all fun (c, _) => names.contains c)
     (toString (want.map (·.1)))
-  IO.eprintln s!"extract run: 13 files, build and run, {ms} ms"
+  IO.eprintln s!"extract run: {names.length} files, build and run, {ms} ms"
 
 /-- The digest that `extract digest` prints for `plugin`, or its whole output when it is not one
 line `<digest> TAB <plugin>`. -/
@@ -452,7 +452,7 @@ def oneByte (ctx : Context) : CheckM Unit := do
   IO.FS.withTempDir fun tmp => do
     let ws := tmp / "acme"
     copyTree (acme ctx) ws
-    let case := (corpus ctx.root / "cases" / "cobra").toString
+    let case := (corpus ctx.root / "cases" / "hard-block").toString
     let base := #["run", "--workspace", ws.toString, "--plugin", "GoMod"]
     let digest ← digestOf ctx ws "GoMod"
     expect "extract digest prints a SHA-256 for the plugin" (isDigest digest.toList) digest
@@ -694,7 +694,7 @@ def caching (ctx : Context) : CheckM Unit := do
     let ws := tmp / "acme"
     copyTree (acme ctx) ws
     let cache := tmp / "cache"
-    let case := (corpus ctx.root / "cases" / "cobra").toString
+    let case := (corpus ctx.root / "cases" / "hard-block").toString
     let runArgs := #["run", "--workspace", ws.toString, "--plugin", "GoMod", case]
     let plain ← runExtract ctx runArgs
     expectEq "extract run with no cache exits 0" plain.exitCode 0
@@ -849,7 +849,7 @@ def run (ctx : Context) : CheckM Unit := do
   | .ok _ =>
     launchChecks s!"{(← IO.monoNanosNow) % 1000000000}"
     batchChecks s!"{(← IO.monoNanosNow) % 1000000000}"
-    thirteen ctx
+    everyCase ctx
     oneByte ctx
     selecting ctx
     declaring ctx

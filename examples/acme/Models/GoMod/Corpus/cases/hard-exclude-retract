@@ -1,0 +1,16 @@
+module example.com/retract
+
+go 1.22
+
+require example.com/a v1.3.0
+
+exclude example.com/a v1.2.0
+
+exclude (
+	example.com/b v1.0.0
+	example.com/b v1.0.1
+)
+
+retract v1.0.0 // published by mistake
+
+retract [v1.1.0, v1.1.9]

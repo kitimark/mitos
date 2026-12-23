@@ -285,11 +285,11 @@ def runDistinct (plugin : Plugin) (inputs : List Source)
   return all
 
 /-- Each pinned file: whether the blob at its path, at its repository's commit, is byte for byte
-the corpus's `cases/<case>`. -/
+the fetched fixture's `repos/<case>/<path>`. -/
 def checkPins (corpus : System.FilePath) (ts : List Tree) (pins : List Pinned) : RunM (List PinRow) :=
   pins.mapM fun q => do
     let some t := ts.find? (·.repo.name == q.repo.name) | throw s!"case {q.case}: no tree"
-    let case ← IO.FS.readBinFile (corpus / "cases" / q.case)
+    let case ← IO.FS.readBinFile (corpus / "repos" / q.case / q.path)
     let same := (← readAt t.dir q.repo.commit q.path).any (·.data == case.data)
     return { case := q.case, repo := q.repo.name, path := q.path, same }
 
@@ -309,7 +309,7 @@ def prepare (a : Args) : RunM Prepared := do
   let pinned ← match a.pinned with
     | none => pure []
     | some c => do
-      let ps ← orAbort s!"{c}/pins.tsv" (readPins (← readText (c / "pins.tsv")))
+      let ps ← orAbort s!"{c}/pins.tsv" (readFetchedPins (← readText (c / "pins.tsv")))
       orAbort s!"{c}/pins.tsv" (pinJoin repos ps)
   let expected ← a.expect.mapM fun e => do orAbort e.toString (readPairs (← readText e))
   if ← a.out.pathExists then throw s!"{a.out} exists; --out takes a new directory"
