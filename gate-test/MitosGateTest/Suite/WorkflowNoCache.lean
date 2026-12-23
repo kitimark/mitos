@@ -10,17 +10,18 @@ public import MitosGateTest.Workspace
 `mitos-gate workflow no-cache` on the gate binary: the cases of the retired
 `gate/lake-no-cache-test.sh` and `gate/lake-no-cache-check.py`.
 
-The live workflows and `ci-lane.sh` are accepted. Each of the script's 41 mutations is one copy of
-them with one change, rejected with exit 1 and a diagnostic that names the file, the job and the step
-(or the lane script) and says what is wrong, where the script asserted only that it found a problem.
+The live workflows and `ci-lane.sh` are accepted. Each of the script's mutations that
+still applies is one copy of them with one change, rejected with exit 1 and a diagnostic that names
+the file, the job and the step (or the lane script) and says what is wrong, where the script asserted
+only that it found a problem.
 Its one accepted change, a write to `GITHUB_ENV` in a job that runs no Lake, is accepted. Every call
 checks the exit code, that standard output is empty, the exact standard error and that no `PANIC` is
 on it. The cases after the script's are new: the three `env` shapes that are no mapping, the
 precedence of the step, job and workflow `env`, the file-name rule, the two checks of the list of Lake
 jobs, and the exit-2 refusals.
 
-`MitosGate.Workflow.NoCache` states what its matchers accept, and `Suite.Reachability` and this suite's
-live case keep the pattern list and the workflows in step.
+`MitosGate.Workflow.NoCache` states what its matchers accept, and this suite's live case
+keeps the pattern list and the workflows in step.
 -/
 
 namespace MitosGateTest.Suite.WorkflowNoCache
@@ -240,9 +241,7 @@ def run (ctx : Context) : CheckM Unit := do
         ("accept-ci-run", ".lake/build/bin/mitos-gate accept-ci run --shard 0/1 --jobs 5 out"),
         ("accept-lint-only", ".lake/build/bin/mitos-gate accept --all --lint-only"),
         ("run-boundary", ".github/scripts/run-boundary.sh"),
-        ("test-boundary", ".github/scripts/run-boundary.test.sh"),
         ("test-run", "lake --dir run test -- --record-dir out"),
-        ("test-run-script", "run/test.sh"),
         ("lane-script", ".github/scripts/ci-lane.sh core")] do
       mutate root tmp live name "extra.yml" (pure' fun _ => extraJob command)
         (.lines ["extra.yml/b/steps[0]: LAKE_NO_CACHE is None, want '1'"])
@@ -271,7 +270,6 @@ def run (ctx : Context) : CheckM Unit := do
     for (name, command) in [("step-bump-lean", "bump-lean.sh --dry"),
         ("step-app-token-test", ".github/scripts/app-token.test.sh"),
         ("step-native-run", ".lake/build/bin/mitos-test --native --shard 0/1"),
-        ("step-gate-tests-run", "python3 -I .github/scripts/gate-tests.py run --shard 0/3 --out out"),
         ("step-cheats", ".lake/build/bin/mitos-gate cheats --jobs 4"), ("step-bare-lake", "lake"),
         ("step-lake-after-paren", "(lake build)")] do
       mutate root tmp live name "extra.yml" (pure' fun _ => extraJob command)

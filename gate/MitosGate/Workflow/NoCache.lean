@@ -15,8 +15,8 @@ open Yaml Base.Text
 the variable, passes `--try-cache` or writes `GITHUB_ENV`. This replaces `gate/lake-no-cache-check.py`.
 
 Lean core has no regular expressions. Each pattern of the old script is a function on characters
-below, written as the same search over the same alternatives, and `Suite.WorkflowNoCache` pins the
-verdicts that the Python patterns gave. One alternative has moved since: `acceptCall` names
+below, written as the same search over the alternatives that still name something in the tree, and
+`Suite.WorkflowNoCache` pins the verdicts that the Python patterns gave. One alternative has moved since: `acceptCall` names
 `mitos-gate accept --all`, which replaced `accept-plugins.sh` with the same modes, and
 `mitos-gate accept-ci run`, which runs the checks for its shard. The text of a
 workflow step comes from the YAML reader, which admits only LF and printable ASCII, so `\s` and
@@ -79,10 +79,9 @@ def acceptCall (cs : List Char) : Bool :=
       |>.bind spaces1 |>.bind (lit "--")).any fun r =>
       List.isPrefixOf "judge".toList r || List.isPrefixOf "lint-only".toList r
 
-/-- Keep both historical spellings guarded after the vendor build moved to the Lean suites. -/
+/-- `mitos-test --native`, which runs the `gate-tests` lane. -/
 def gateTestsRun (cs : List Char) : Bool :=
-  ((lit "gate-tests.py" cs).bind spaces1).any (List.isPrefixOf "run".toList) ||
-    ((lit "mitos-test" cs).bind spaces1).any (List.isPrefixOf "--native".toList)
+  ((lit "mitos-test" cs).bind spaces1).any (List.isPrefixOf "--native".toList)
 
 /-- `mitos-gate\s+cheats(?!\s+aggregate\b)` -/
 def cheatsCall (cs : List Char) : Bool :=
@@ -91,8 +90,7 @@ def cheatsCall (cs : List Char) : Bool :=
 
 /-- The alternatives of `LAKE_STEP_RE` that name a script. -/
 def stepScripts : List String :=
-  ["bump-lean.sh", "run-boundary.sh", "run-boundary.test.sh", "run/test.sh", "app-token.test.sh",
-    "ci-lane.sh"]
+  ["bump-lean.sh", "run-boundary.sh", "app-token.test.sh", "ci-lane.sh"]
 
 /-- The old `LAKE_STEP_RE`: the text of a step that runs Lake. -/
 def isLakeStep (s : String) : Bool :=

@@ -93,8 +93,6 @@ def edAfter (file anchor pat new : String) : Step := modify file fun s => do
   let some i := indexFrom cs pat.toList a | .error s!"no {repr pat} after {repr anchor}"
   return String.ofList (cs.take i ++ new.toList ++ cs.drop (i + pat.length))
 
-def add (file text : String) : Step := fun t => .ok (t ++ [(file, text)])
-
 def drop (file : String) : Step := fun t => .ok (t.filter (·.1 != file))
 
 def apply (steps : List Step) (t : Tree) : Except String Tree := steps.foldlM (fun t s => s t) t
@@ -228,7 +226,7 @@ def rules : List (String × List Step × Want) :=
     ("native execution omitted", [ed ls "mitos-test --native" "mitos-test"], .problem "gate-tests executor changed or can skip"),
     ("native artifacts merged", [ed wf "merge-multiple: false" "merge-multiple: true"],
       .problem "prove must keep every native artifact in its own directory"),
-    -- the partition script and the reader
+    -- the evidence and the reader
     ("plan skipped", [ed ls "workflow evidence plan " "workflow evidence skip "],
       .problem "prove must plan and confirm the successful checks against the same job results and selection"),
     ("evidence receipt check skipped", [ed ls "workflow evidence confirm " "workflow evidence skip "],
@@ -243,8 +241,6 @@ def rules : List (String × List Step × Want) :=
       .problem "prove must verify acceptance before confirming it"),
     ("missing acceptance receipt", [ed ls "verified+=(accept)" ":"],
       .problem "prove must verify acceptance before confirming it"),
-    ("the partition script is in the tree", [add "scripts/cheat-partition.sh" "#!/bin/sh\n"],
-      .problem "cheat-partition.sh is still in the tree"),
     ("a ci.yml the reader refuses", [ed wf "  rules:\n" "  rules: &rules\n"],
       .problem ".github/workflows/ci.yml: refused at jobs.rules: anchor"),
     -- the shard lanes and the hand-over
@@ -253,10 +249,6 @@ def rules : List (String × List Step × Want) :=
       .problem "a shard does not call mitos-gate cheats --shard"),
     ("a shard that builds a name array", [inFunction "cheat_run" "  mapfile -t names < .lake/cheats/shard-cases"],
       .problem "the shard step still builds a bash name array"),
-    ("ci.yml names the partition script in a comment", [ed wf "name: ci\n" "# cheat-partition.sh\nname: ci\n"],
-      .problem "CI still calls cheat-partition.sh"),
-    ("the lane script names the partition script with any character for its dot",
-      [inFunction "rules" "  # cheat-partitionXsh"], .problem "CI still calls cheat-partition.sh"),
     ("a shard that does not keep its exit status", [ed ls "> .lake/cheats/table.txt || status=$?" "> .lake/cheats/table.txt || status=1"],
       .problem "the shard step does not keep the exit status"),
     ("a shard that does not refuse an empty case list", [ed ls "shard-cases is empty" "shard-cases has no names"],
@@ -320,8 +312,6 @@ def rules : List (String × List Step × Want) :=
       .problem "prove does not download the gate-tests artifacts"),
     ("prove downloads other cheat logs", [ed wf "pattern: cheat-shard-*" "pattern: cheat-*"],
       .problem "prove does not download the cheat shard logs"),
-    ("ci.yml names gate-tests.py verify", [ed wf "name: ci\n" "# gate-tests.py verify\nname: ci\n"],
-      .problem "ci.yml still calls gate-tests.py verify"),
     ("prove runs suites verify four times", [inFunction "verify_selected" "  # gate-bin/mitos-gate suites verify, three times"],
       .problem "prove must run suites verify exactly three times, once each for gate-tests, lean-tests and run-tests"),
     ("the run/ record is verified without its prefix", [ed ls " --prefix run-tests " " --prefix=run-tests "],
@@ -425,11 +415,6 @@ def rules : List (String × List Step × Want) :=
       .problem "gate-tests runs its shard other than once"),
     ("the lane script names the protocol test twice", [inFunction "rules" "  # prove.test.py runs in core"],
       .problem "CI does not test the gate-tests protocol exactly once"),
-    ("ci.yml runs the serial suite loop", [ed wf "name: ci\n" "# for t in gate/*-test.sh; do\nname: ci\n"],
-      .problem "CI still runs the serial suite loop"),
-    ("a loop over one gate suite is not the serial loop", [inFunction "rules" "  for t in gate/x-test.sh; do \"$t\"; done"], .ok),
-    ("the lane script runs the serial suite loop", [inFunction "rules" "  for t in gate/*-test.sh; do \"$t\"; done"],
-      .problem "CI still runs the serial suite loop"),
     ("a script line of ci.yml names continue-on-error", [ed wf "          # cancel-superseded-body\n" "          # cancel-superseded-body\n          # continue-on-error: no\n"],
       .problem "a job hides a failure"),
     ("a job hides its failure", [ed wf "  scorecard-comment:\n" "  scorecard-comment:\n    continue-on-error: true\n"],
