@@ -496,7 +496,10 @@ case_follower_moves() {
   grep -qxF 'rev = "v4.34.0"' "$fx/core/lakefile.toml"
   grep -qxF 'rev = "main"' "$fx/core/lakefile.toml"
   grep -qF 'ls-remote --tags https://github.com/leanprover/cslib refs/tags/v4.36.0-rc2' "$GIT_LOG"
-  ! grep -q 'example.invalid' "$GIT_LOG"
+  if grep 'example.invalid' "$GIT_LOG" >&2; then
+    printf 'git was asked about a library that does not follow\n' >&2
+    return 1
+  fi
   [ ! -s "$LAKE_LOG" ]
   set +e
   out=$(run_bump "$fx" "$stubs" --lock 2>&1)
