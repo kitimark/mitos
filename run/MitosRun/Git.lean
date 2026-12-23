@@ -2,6 +2,7 @@ module
 
 public import MitosRun.Tables
 public import MitosRun.CatFile
+public import MitosProtocol.ByteSplit
 public import Std.Data.HashSet
 public import Std.Data.HashMap
 
@@ -341,15 +342,14 @@ structure Listing where
   entries : List TreeEntry
   notUtf8 : Nat
 
-/-- The pieces of `bytes` between NULs, the empty piece after the last NUL left out. -/
-def splitNul (bytes : ByteArray) : List ByteArray := Id.run do
-  let mut out : Array ByteArray := #[]
-  let mut start := 0
-  for i in [0:bytes.size] do
-    if bytes[i]! == 0 then
-      out := out.push (bytes.extract start i)
-      start := i + 1
-  return out.toList
+/-- The pieces of `bytes` that a NUL ends. What follows the last NUL is left out: nothing, in git's
+output. -/
+def splitNul (bytes : ByteArray) : List ByteArray :=
+  (MitosProtocol.ByteSplit.split 0 bytes).dropLast
+
+theorem splitNul_eq (bytes : ByteArray) :
+    (splitNul bytes).map (·.data.toList) = (bytes.data.toList.splitOn 0).dropLast := by
+  rw [splitNul, List.map_dropLast, MitosProtocol.ByteSplit.split_eq]
 
 /-- The entries of the tree of `r.commit` in the clone `dir`: the bytes split at NUL, each piece
 decoded, then read by `parseTree` over the pieces that decode. -/

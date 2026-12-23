@@ -9,6 +9,7 @@ public import MitosGate.SuitesAudit
 public import MitosGate.SuitesRecord
 public import MitosGate.SuitesVerify
 public import MitosGate.Util
+public import MitosProtocol.ByteSplit
 public import Mathlib.Data.List.Sort
 import all MitosGate.Base.Text
 import all Init.Data.Repr
@@ -135,22 +136,6 @@ private def gitBytes (root : System.FilePath) (args : Array String) : IO ByteArr
     throw <| IO.userError s!"git {args.toList.headD ""} failed (exit {code}): {trim err}"
   return out
 
-private def splitBytes (sep : UInt8) (b : ByteArray) : List ByteArray := Id.run do
-  let mut out : Array ByteArray := #[]
-  let mut start := 0
-  for i in [:b.size] do
-    if b[i]! == sep then
-      out := out.push (b.extract start i)
-      start := i + 1
-  out := out.push (b.extract start b.size)
-  return out.toList
-
-private def splitFirstByte (sep : UInt8) (b : ByteArray) : Option (ByteArray × ByteArray) := Id.run do
-  for i in [:b.size] do
-    if b[i]! == sep then
-      return some (b.extract 0 i, b.extract (i + 1) b.size)
-  return none
-
 private def readIdentity (root : System.FilePath) : IO CheckoutIdentity := do
   let runStr := (← IO.getEnv "GITHUB_RUN_ID").getD ""
   if hrun : isPosDecimal runStr = true then
@@ -236,10 +221,10 @@ def discoverInventory (root : System.FilePath) (spec : InventorySpec)
     else
       throw <| IO.userError s!"unsafe suite path: {relPath}"
   let lsTreeBytes ← gitBytes root #["ls-tree", "-z", s!"HEAD:{spec.dir}"]
-  let records := (splitBytes 0 lsTreeBytes).filter (!·.isEmpty)
+  let records := (MitosProtocol.ByteSplit.split 0 lsTreeBytes).filter (!·.isEmpty)
   let mut tracked : List String := []
   for rec in records do
-    let some (metaBytes, nameBytes) := splitFirstByte 9 rec
+    let some (metaBytes, nameBytes) := MitosProtocol.ByteSplit.splitFirst 9 rec
       | throw <| IO.userError "malformed git ls-tree record"
     let some metaStr := String.fromUTF8? metaBytes
       | throw <| IO.userError "non-UTF-8 git ls-tree metadata"
