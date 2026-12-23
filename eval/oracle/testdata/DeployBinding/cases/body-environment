@@ -1,0 +1,4 @@
+environment: production
+workload: checkout
+labels:
+  "environment": staging

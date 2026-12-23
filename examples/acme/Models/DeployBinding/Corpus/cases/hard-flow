@@ -1,0 +1,1 @@
+{program: example.test/shop/cmd/billing, workload: billing, environment: staging}

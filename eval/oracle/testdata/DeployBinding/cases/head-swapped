@@ -1,0 +1,3 @@
+workload: checkout
+environment: production
+program: example.test/a

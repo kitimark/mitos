@@ -1,0 +1,14 @@
+environment: production
+workload: checkout
+# one
+env:
+
+# two
+  - name: STATUS_ADDR
+# three
+
+    service: north
+  # name "
+    
+  - name: BARE
+    # service: south

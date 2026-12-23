@@ -16,8 +16,8 @@ eval/oracle/refresh.sh --check
   at least one corpus, so a builder cannot rewrite another row's corpus by accident.
 - `--check` alone covers every `examples/acme/Models/*/Corpus`. `--check` writes nothing: it
   prints a unified diff of what would change.
-- It needs Go at the release in `eval/diff/.go-version` (1.24.7) on `PATH`. For a GhaUses corpus,
-  it also needs Lean and a current `lake build L4YAML.Parser.Composition`, which `lake build`
+- It needs Go at the release in `eval/diff/.go-version` (1.24.7) on `PATH`. For a GhaUses or
+  DeployBinding corpus, it also needs Lean and a current `lake build L4YAML.Parser.Composition`, which `lake build`
   includes. It uses no network.
 - It prints one line per corpus on stdout: `<M>: <n> cases, <r> rows, <state> (<tool>)`, with
   `<state>` `written`, `unchanged` or, under `--check`, `differs` (then the diff follows), and
@@ -61,6 +61,9 @@ eval/oracle/refresh.sh --check
   | | `grpc.stub-service` | `package`, `register`, `descriptor`, `service` |
   | ProtoRpc (written by [`protorpc/`](#protorpc), not by this tool) | `proto.rpc` | `package` when the file has one, `service`, `method` |
   | | `proto.rpc-gap` | `method` |
+  | DeployBinding | `deploy.workload` | `environment`, `workload`, `program` |
+  | | `deploy.binding` | `environment`, `workload`, `key`, `service` |
+  | | `deploy.binding-gap` | `environment`, `workload`, `key`, `at` for an item, `environment`, `workload`, `at` for an entry, `at` for a file |
 
 - text: the value that the tool reads, after unquoting and unescaping. It is not the source text.
   It is non-empty, valid UTF-8, and has no character U+0000 to U+001F or U+007F. A case with a text
@@ -153,6 +156,58 @@ them.
   - **A hidden `uses:`.** After U+2028 or U+0085 in a comment, L4YAML and the model read the rest of
     the line as comment. YamlDotNet 5.3.0, which the source of GitHub's runner references, starts a
     new line there and reads a `uses:` on it. The `unicode-break` fixture pins that no row is written.
+- **DeployBinding** (`deploybinding.lean`): one deployment file of a small YAML form says which program
+  a workload runs in an environment, or which service each of its environment variables points to:
+
+  ```yaml
+  environment: production
+  workload: checkout
+  env:
+    - name: STATUS_ADDR
+      service: north
+  ```
+
+  The other body is the one line `program: example.test/shop/cmd/a`. The words of the rules:
+  - Only LF ends a line. A line that is empty, holds only spaces, or is a comment (`#` after zero or
+    more spaces) is skipped everywhere.
+  - A scalar is an ASCII letter and then ASCII letters, digits or any of `-._/~+`. It is none of
+    `y n yes no on off true false null` in any letter case. A line `X: <scalar>` has one space after
+    the colon and nothing after the scalar.
+  - A word has no ASCII letter or digit, `_` or `-` next to it, and its letter case counts. The first
+    word of a line is its first run of characters that are not spaces or tabs.
+  - A file is clean when it has no U+0000 to U+0008, U+000B to U+001F, U+007F to U+009F, U+2028,
+    U+2029, U+FEFF, U+FFFE or U+FFFF, and nowhere holds `{{`, also not in a comment.
+  - A plain key is one or more ASCII letters, digits, `.`, `_`, `/` or `-`. The safe characters are
+    the ASCII letters and digits, the space and `-._/~+:@%=,#$()`. A safe value is zero or more safe
+    characters, or the same between two `"` or two `'` with nothing after the second quote.
+  - A clean file has a head when its first two lines that are not skipped are `environment: <scalar>`
+    and `workload: <scalar>`, and a third one starts with no space or tab. The body is the lines from
+    the third on that are not skipped.
+
+  The first rule that fits gives all rows of the file:
+  1. A head, and the body is one line `program: <scalar>`: one `deploy.workload`.
+  2. A head, and the body is `env:` and then only items, at least one: one row for each. An item is
+     a line `  - name: <scalar>` and the lines after it that start with four spaces. The first of
+     these has no space or tab as its fifth character. Each is spaces, a plain key, a colon, and
+     then nothing or a space and a safe value. None whose fifth character is not a space has the
+     plain key `name`. An item whose only other line is `    service: <scalar>` is a
+     `deploy.binding`. Any other item is a `deploy.binding-gap` whose `at` is the first word of its
+     second line, or its key when it has one line.
+  3. A head, and no body line holds the word `environment` or `workload`: one `deploy.binding-gap` for
+     each body line that starts with no space or tab. `at` is the first word of that line.
+  4. The file, with its comments, holds the words `environment` and `workload`: one
+     `deploy.binding-gap` whose `at` is `environment`.
+  5. Otherwise there is no row.
+
+  The oracle reads a file from its lines and from the nodes of L4YAML. Under rules 1 and 2 the two
+  must agree on the form and on each text, or the case is refused. In an item gap they must agree on
+  the key and on whether it has other lines. The oracle also refuses text that is not UTF-8, and an
+  L4YAML error under rules 1 and 2, such as `value: a: b`. Files under rules 3 to 5 need not be
+  YAML. `findWord_sound`, `findWord_none` and `split_lines` prove that a word is found when it is
+  there and that no line of the items is lost.
+
+  One limit: a key that YAML spells with an escape, such as `"environ\u006dent":`, holds no word. Such
+  a file has no row, and the `escaped-words` fixture pins this.
 
 **What the oracle does not evaluate.** A `uses:` value that holds a `${{ }}` expression is a row
 as YAML reads it, unchanged: the oracle runs no expression, reads no matrix and resolves no input.
@@ -187,15 +242,17 @@ imports and their Lake providers. `refresh.sh` does not write them either.
 **The Lean declaration labels.** [`leandecl/`](leandecl/README.md) holds the hand labels of the uses
 of three Lean declarations, with their proof dependencies. `refresh.sh` does not write them either.
 
-**The upstream files.** [`testdata/upstream/`](testdata/upstream/) checks the oracles of GhaUses,
-GoEnv, GoGrpcStub, GoImport and ProtoRpc on files of the pinned repositories, such as Kubernetes,
+**The upstream files.** [`testdata/upstream/`](testdata/upstream/) checks the oracles of DeployBinding,
+GhaUses, GoEnv, GoGrpcStub, GoImport and ProtoRpc on files of the pinned repositories, such as Kubernetes,
 grpc-go, argo-cd, etcd, Prometheus, the GitHub CLI and Traefik. The model corpora hold only cases
 written here, so no upstream file is committed. Each model has a folder `<M>/`: its `pins.tsv` names
 each file by its commit, path, blob and licence, `trace/fetch-pins.sh` puts the files in
 `<M>/repos/`, which Git ignores, and `want.tsv` lists the rows that the oracle reads, with the
 file's `repository/path` as the case. `TestUpstream`, which `test.sh` runs, compares them for the
-four oracles of this module, and `protorpc/`'s `TestUpstream`, run by hand as above, compares
-ProtoRpc. Gate 7 does not run a plugin on these files.
+five oracles of this module, and `protorpc/`'s `TestUpstream`, run by hand as above, compares
+ProtoRpc. No file of DeployBinding
+has the form that it reads, so four give no row, and one, whose prose holds both words, gives a gap.
+Gate 7 does not run a plugin on these files.
 
 **The Lean impact labels.** [`leanimpact/`](leanimpact/README.md) holds the hand labels of Lean import
 paths and module impact. `refresh.sh` does not write them either.
