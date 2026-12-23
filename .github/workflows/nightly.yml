@@ -40,7 +40,7 @@ jobs:
       - name: Resources before the heavy steps
         run: .github/scripts/sample-resources.sh before
 
-      - run: lake build
+      - run: lake build --wfail
       - run: lake exe mitos-gate imports
       - run: lake exe mitos-gate manifests
       - run: cd core && lake check
@@ -53,7 +53,7 @@ jobs:
         run: lake exe mitos-gate accept --all --lint-only
       - name: Example workspace builds
         if: ${{ success() && steps.judged.outcome == 'success' }}
-        run: cd examples/acme && lake build
+        run: cd examples/acme && lake build --wfail
       - name: Every plugin in examples/acme/Plugins is accepted
         id: accept
         if: ${{ success() && steps.judged.outcome == 'success' }}
@@ -63,7 +63,7 @@ jobs:
 
       - name: Build the mutant runner
         if: ${{ !cancelled() }}
-        run: lake --dir eval/mutants build
+        run: lake --dir eval/mutants build --wfail
 
       - name: Mutation testing (paranoid)
         if: ${{ !cancelled() }}
@@ -89,7 +89,7 @@ jobs:
         if: ${{ !cancelled() && steps.judged.outcome == 'success' }}
         shell: bash
         run: |
-          lake --dir eval/score build
+          lake --dir eval/score build --wfail
           base=()
           if [ -f "$RUNNER_TEMP/base/numbers.tsv" ]; then base=("$RUNNER_TEMP/base/numbers.tsv"); fi
           status=0
@@ -170,8 +170,8 @@ jobs:
       - name: Build eval/diff and run its lake test, which runs mitos-diff --refresh with the pinned Go
         if: ${{ success() && steps.judged.outcome == 'success' }}
         run: |
-          lake --dir eval/diff build
-          lake --dir eval/diff test
+          lake --dir eval/diff build --wfail
+          lake --dir eval/diff test --wfail
 
       - name: The pins match the GoMod corpus's bytes, sum.golang.org and the reviewed licence sources
         if: ${{ !cancelled() && steps.judged.outcome == 'success' }}
@@ -206,8 +206,8 @@ jobs:
         id: runner
         if: ${{ !cancelled() && steps.judged.outcome == 'success' }}
         run: |
-          lake build mitos-gate
-          lake --dir run build mitos
+          lake build --wfail mitos-gate
+          lake --dir run build --wfail mitos
 
       - name: The graph on the 13 pinned repositories, with exactly the 20 designated GoMod pairs
         id: graph
@@ -280,6 +280,7 @@ jobs:
             echo "- trying: \`$versions\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
+  # Its builds take no --wfail: a deprecation in the candidate is for the upgrade to fix (#1453).
   canary:
     name: canary (early warning) ${{ matrix.version }}
     needs: resolve

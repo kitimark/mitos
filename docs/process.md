@@ -150,9 +150,12 @@ A local or agent build may use Lake's cache for speed. CI and the nightly run ev
 `LAKE_NO_CACHE=1`, and `mitos-gate workflow no-cache` checks that, so a pass that depends on the
 cache is never merge evidence. Confirm cache-sensitive results (trust, cheats, sandbox) in CI.
 
-The CI lanes build every package with `--wfail`, so a warning fails them, one of Lake's own included,
-such as a missing `module` header. Lake has no lakefile key for this, so pass the flag by hand, as in
-`lake build --wfail`. The Challenge stays outside these builds, because its holes are `sorry`.
+Every `lake build` in `.github/` that compiles passes `--wfail`, so a warning fails it, one of
+Lake's own included, such as a missing `module` header: the CI lanes, the nightly, the benchmark,
+the acceptance trial and `mutants-warn.sh`. `ci-lane.test.sh` refuses one without the flag. Two
+builds go without it. The nightly's canary tries a newer Lean, whose deprecations are for the
+upgrade to fix, and `lake comparator` builds a Challenge, whose holes are `sorry`. Lake has no
+lakefile key for this, so pass the flag by hand, as in `lake build --wfail`.
 
 | Command | Checks | Run it on |
 |---|---|---|

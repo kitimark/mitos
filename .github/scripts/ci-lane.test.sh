@@ -287,10 +287,16 @@ check() {
 
   # A plain `lake build` exits 0 on a warning. `warningAsError` misses Lake's own, such as a missing
   # `module` header. The programs of `lake test` for the root and run/ come from builds pinned here.
-  got=$(sed '/^[[:space:]]*#/d' "$lane" \
-    | grep -oE "(^|[^[:alnum:]_./-])lake(( --dir [^ ]+)? build| --dir eval/[a-z]+ test)( [^ ')]+)?" \
-    | grep -vE ' (build|test) --wfail$| build --no-build$' || true)
-  [ -z "$got" ] || fail "ci-lane.sh runs$(head -1 <<<"$got") without --wfail right after the command, so a warning passes"
+  # The nightly's canary job is left out: a candidate toolchain may deprecate what main still uses.
+  local file
+  for file in "$lane" "$root/.github/scripts/mutants-warn.sh" "$root"/.github/workflows/*.yml; do
+    got=$(awk -v nightly="$([ "${file##*/}" = nightly.yml ] && echo 1)" '
+        /^  [A-Za-z0-9_-]+:/ { canary = nightly && $1 == "canary:" }
+        !canary && !/^[[:space:]]*#/' "$file" \
+      | grep -oE "(^|[^[:alnum:]_./-])lake(( (--dir|-d) [^ ]+)? build| (--dir|-d) eval/[a-z]+ test)( [^ ')]+)?" \
+      | grep -vE ' (build|test) --wfail$| build --no-build$' || true)
+    [ -z "$got" ] || fail "${file##*/} runs $(head -1 <<<"$got") without --wfail right after the command, so a warning passes"
+  done
   [ "$(grep -cFx 'lake --dir run build --wfail || status=$?' "$root/.github/scripts/run-boundary.sh")" = 1 ] \
     || fail "run-boundary.sh does not build run/ with --wfail, so a warning passes"
 
@@ -440,6 +446,21 @@ mutate warnings-pass-in-diff "$sh" 'eval/diff build --wfail' 'eval/diff build'
 mutate warnings-pass-in-diff-test "$sh" 'eval/diff test --wfail' 'eval/diff test'
 mutate warnings-pass-in-score "$sh" 'eval/score build --wfail' 'eval/score build'
 mutate warnings-pass-in-mutants "$sh" 'eval/mutants test --wfail -- ' 'eval/mutants test -- --wfail '
+nightly=.github/workflows/nightly.yml bench=.github/workflows/bench.yml trial=.github/workflows/accept-trial.yml
+mutate warnings-pass-in-nightly-root "$nightly" ' - run: lake build --wfail' ' - run: lake build'
+mutate warnings-pass-in-nightly-acme "$nightly" 'examples/acme && lake build --wfail' 'examples/acme && lake build'
+mutate warnings-pass-in-nightly-mutants "$nightly" 'eval/mutants build --wfail' 'eval/mutants build'
+mutate warnings-pass-in-nightly-score "$nightly" 'eval/score build --wfail' 'eval/score build'
+mutate warnings-pass-in-nightly-diff "$nightly" 'eval/diff build --wfail' 'eval/diff build'
+mutate warnings-pass-in-nightly-diff-test "$nightly" 'eval/diff test --wfail' 'eval/diff test'
+mutate warnings-pass-in-nightly-gate "$nightly" 'lake build --wfail mitos-gate' 'lake build mitos-gate'
+mutate warnings-pass-in-nightly-run "$nightly" 'run build --wfail mitos' 'run build mitos'
+mutate warnings-pass-after-canary "$nightly" $'jobs:\n' $'jobs:\n  canary-two:\n    steps:\n      - run: lake build\n'
+mutate warnings-pass-in-bench-gate "$bench" 'lake build --wfail mitos-gate' 'lake build mitos-gate'
+mutate warnings-pass-in-bench-run "$bench" 'lake -d run build --wfail' 'lake -d run build'
+mutate warnings-pass-in-trial-measure "$trial" 'lake build --wfail' 'lake build'
+mutate warnings-pass-in-trial-verify "$trial" $'inventory reader\n        run: lake build --wfail' $'inventory reader\n        run: lake build'
+mutate warnings-pass-in-mutants-warn .github/scripts/mutants-warn.sh 'eval/mutants build --wfail' 'eval/mutants build'
 mutate warnings-pass-in-run .github/scripts/run-boundary.sh 'run build --wfail' 'run build'
 mutate impl-in-build "$sh" '  step "The gate binary does not need the toolchain at runtime" standalone_gate' \
   $'  step "Build core\'s implementation and proofs" bash -c \'cd core && lake build\'\n  step "The gate binary does not need the toolchain at runtime" standalone_gate'
